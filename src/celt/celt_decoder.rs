@@ -1453,7 +1453,8 @@ fn celt_decode_lost(
                     i += 1;
                 }
             } else if s1 < s2 {
-                let ratio: f32 = celt_sqrt((0.5 * s1 + 1.0) / (s2 + 1.0));
+                // Upstream's SHR32(S1,1) is a no-op in the float build.
+                let ratio: f32 = celt_sqrt((s1 + 1.0) / (s2 + 1.0));
                 let mut i = 0;
                 while i < overlap {
                     let tmp_g: f32 = Q15ONE - window[i as usize] * (1.0f32 - ratio);
