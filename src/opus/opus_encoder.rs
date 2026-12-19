@@ -2885,12 +2885,6 @@ impl OpusEncoder {
                 self.silk_mode.min_internal_sample_rate = 8000;
             }
             self.silk_mode.max_internal_sample_rate = 16000;
-            // At 96 kHz, force SILK to 16 kHz since we don't have 8/12 kHz resamplers for 96 kHz.
-            #[cfg(feature = "qext")]
-            if self.fs == 96000 {
-                self.silk_mode.max_internal_sample_rate = 16000;
-                self.silk_mode.desired_internal_sample_rate = 16000;
-            }
             if self.mode == MODE_SILK_ONLY {
                 let mut effective_max_rate: i32 = max_rate;
                 if frame_rate > 50 {
@@ -2913,6 +2907,12 @@ impl OpusEncoder {
                         } else {
                             self.silk_mode.desired_internal_sample_rate
                         };
+                }
+                // At 96 kHz, force SILK to 16 kHz since we don't have 8/12 kHz resamplers for 96 kHz.
+                #[cfg(feature = "qext")]
+                if self.fs == 96000 {
+                    self.silk_mode.max_internal_sample_rate = 16000;
+                    self.silk_mode.desired_internal_sample_rate = 16000;
                 }
             }
             self.silk_mode.use_cbr = (self.use_vbr == 0) as i32;
