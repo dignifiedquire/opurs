@@ -28,24 +28,25 @@ pub struct OpusExtensionData {
 /// Count the number of extensions (excluding real padding, separators, and
 /// repeat indicators, but including repeated extensions).
 ///
+/// The count ends at the first malformed extension.
+///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count
 pub fn opus_packet_extensions_count(data: &[u8], nb_frames: i32) -> Result<i32, ErrorCode> {
     let mut iter = OpusExtensionIterator::new(data, nb_frames);
     iter.set_frame_max(nb_frames);
     iter.reset();
     let mut count = 0;
-    loop {
-        match iter.next()? {
-            Some(_) => count += 1,
-            None => return Ok(count),
-        }
+    while let Ok(Some(_)) = iter.next() {
+        count += 1;
     }
+    Ok(count)
 }
 
 /// Count the number of extensions for each frame.
 ///
 /// Counts exclude real padding, frame separators, and repeat indicators, but
-/// include repeated extension payloads.
+/// include repeated extension payloads. The count ends at the first malformed
+/// extension.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count_ext
 pub fn opus_packet_extensions_count_ext(
@@ -62,7 +63,7 @@ pub fn opus_packet_extensions_count_ext(
 
     let mut iter = OpusExtensionIterator::new(data, nb_frames);
     let mut count = 0;
-    while let Some(ext) = iter.next()? {
+    while let Ok(Some(ext)) = iter.next() {
         nb_frame_exts[ext.frame as usize] += 1;
         count += 1;
     }
