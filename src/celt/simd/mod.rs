@@ -74,8 +74,7 @@ pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch
 /// SIMD-accelerated pitch cross-correlation.
 /// Dispatches to AVX2 on x86 or NEON on aarch64, with scalar fallback.
 ///
-/// Upstream x86 RTCD maps `celt_pitch_xcorr` to scalar for non-AVX2 arches,
-/// unlike other pitch helpers that use SSE. Keep this behavior for parity.
+/// Below AVX2, upstream x86 RTCD runs `celt_pitch_xcorr_c` with the SSE kernels.
 #[inline(always)]
 pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
     #[cfg(target_arch = "aarch64")]
@@ -89,8 +88,32 @@ pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arc
         return x86::celt_pitch_xcorr_avx2_dispatch(x, y, xcorr, len);
     }
 
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if arch.has_sse() {
+        return celt_pitch_xcorr_c(x, y, xcorr, len, arch);
+    }
+
     let _ = arch;
     super::pitch::celt_pitch_xcorr_scalar(x, y, xcorr, len);
+}
+
+/// Computes the pitch cross-correlation with the dispatched kernels.
+///
+/// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+fn celt_pitch_xcorr_c(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
+    let max_pitch = xcorr.len();
+    let mut i = 0;
+    while i + 3 < max_pitch {
+        let mut sum = [0.0f32; 4];
+        xcorr_kernel(&x[..len], &y[i..], &mut sum, len, arch);
+        xcorr[i..i + 4].copy_from_slice(&sum);
+        i += 4;
+    }
+    while i < max_pitch {
+        xcorr[i] = celt_inner_prod(x, &y[i..], len, arch);
+        i += 1;
+    }
 }
 
 /// SIMD-accelerated constant-coefficient comb filter.
