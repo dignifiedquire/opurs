@@ -445,6 +445,7 @@ fn silk_plc_conceal(
     /**************************************/
     ps_dec.s_plc.rand_seed = rand_seed;
     ps_dec.s_plc.rand_scale_q14 = rand_scale_q14;
+    ps_dec.s_plc.ltpcoef_q14 = b_q14;
     ps_dec_ctrl.pitch_l.fill(lag);
 }
 
