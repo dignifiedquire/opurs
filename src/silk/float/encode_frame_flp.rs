@@ -179,7 +179,7 @@ pub fn silk_encode_frame_flp(
         {
             let ps_enc = &mut *ps_enc;
             let ltp_mem = ps_enc.s_cmn.ltp_mem_length;
-            let la_shape = (LA_SHAPE_MS * ps_enc.s_cmn.fs_k_hz) as usize;
+            let la_shape = ps_enc.s_cmn.la_shape as usize;
             let x_start = ltp_mem - la_shape;
             let nb_subfr = ps_enc.s_cmn.nb_subfr;
             let subfr_len = ps_enc.s_cmn.subfr_length;
