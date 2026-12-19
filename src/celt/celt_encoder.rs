@@ -1891,7 +1891,7 @@ fn tone_lpc(x: &[f32], len: usize, delay: usize, lpc: &mut [f32; 2]) -> bool {
     // Solve A*x=b, where A=[r00, r01; r01, r11] and b=[r02; r12].
     // Since r12_combined == r01, we use r01 for both.
     let den = r00 * r11 - r01 * r01;
-    if den < 0.001 * r00 * r11 {
+    if den < 0.001 * (r00 * r11) {
         return true; // fail
     }
     let num1 = r02 * r11 - r01 * r01; // r01 * r12, but r12 == r01
@@ -1931,11 +1931,10 @@ fn tone_detect(
     const MAX_TONE: usize = 2400;
     debug_assert!(n <= MAX_TONE);
     let mut x = [0.0_f32; MAX_TONE];
-    // Shift by SIG_SHIFT+2 (+3 for stereo) to account for HF gain from the
-    // preemphasis filter. In float build this reduces to averaging channels.
+    // C's shifts are no-ops in the float build, so stereo sums the channels.
     if coded_channels == 2 {
         for i in 0..n {
-            x[i] = (input[i] * 0.5) + (input[i + n] * 0.5);
+            x[i] = input[i] + input[i + n];
         }
     } else {
         x[..n].copy_from_slice(&input[..n]);
@@ -1947,10 +1946,11 @@ fn tone_detect(
         fail = tone_lpc(&x, n, delay, &mut lpc);
     }
     // Check that our filter has complex roots.
-    if !fail && lpc[0] * lpc[0] + 3.999999 * lpc[1] < 0.0 {
+    // C's 3.999999 constant and acos are double precision.
+    if !fail && f64::from(lpc[0] * lpc[0]) + 3.999999 * f64::from(lpc[1]) < 0.0 {
         // Squared radius of the poles.
         *toneishness = -lpc[1];
-        (0.5 * lpc[0]).acos() / delay as f32
+        (f64::from(0.5 * lpc[0]).acos() / delay as f64) as f32
     } else {
         *toneishness = 0.0;
         -1.0
