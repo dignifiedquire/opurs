@@ -6,6 +6,13 @@
 //!
 //! Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
+#[cfg(feature = "tools")]
+use std::sync::atomic::{AtomicI32, Ordering};
+
+/// The highest C arch level [`opus_select_arch`] returns, or -1 for no cap.
+#[cfg(feature = "tools")]
+static ARCH_CAP: AtomicI32 = AtomicI32::new(-1);
+
 /// CPU architecture level for SIMD dispatch, mirroring upstream C RTCD.
 ///
 /// Variants are platform-gated: x86 ISA variants only exist on x86/x86_64,
@@ -106,6 +113,69 @@ impl Arch {
     #[inline]
     pub fn has_dotprod(self) -> bool {
         matches!(self, Self::DotProd)
+    }
+
+    /// Returns the C arch level of this tier.
+    #[cfg(feature = "tools")]
+    pub(crate) fn level(self) -> i32 {
+        match self {
+            Self::Scalar => 0,
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            Self::Sse => 1,
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            Self::Sse2 => 2,
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            Self::Sse4_1 => 3,
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+            Self::Avx2 => 4,
+            #[cfg(target_arch = "aarch64")]
+            Self::Neon => 3,
+            #[cfg(target_arch = "aarch64")]
+            Self::DotProd => 4,
+            #[cfg(target_arch = "arm")]
+            Self::Edsp => 1,
+            #[cfg(target_arch = "arm")]
+            Self::Media => 2,
+            #[cfg(target_arch = "arm")]
+            Self::Neon => 3,
+        }
+    }
+
+    /// Returns the highest tier at or below a C arch level.
+    #[cfg(feature = "tools")]
+    pub(crate) fn from_level(level: i32) -> Self {
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        let arch = match level {
+            ..=0 => Self::Scalar,
+            1 => Self::Sse,
+            2 => Self::Sse2,
+            3 => Self::Sse4_1,
+            _ => Self::Avx2,
+        };
+        #[cfg(target_arch = "aarch64")]
+        let arch = match level {
+            ..=2 => Self::Scalar,
+            3 => Self::Neon,
+            _ => Self::DotProd,
+        };
+        #[cfg(target_arch = "arm")]
+        let arch = match level {
+            ..=0 => Self::Scalar,
+            1 => Self::Edsp,
+            2 => Self::Media,
+            _ => Self::Neon,
+        };
+        #[cfg(not(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "arm"
+        )))]
+        let arch = {
+            let _ = level;
+            Self::Scalar
+        };
+        arch
     }
 }
 
@@ -209,8 +279,27 @@ fn fuzz_downgrade_arch(arch: Arch) -> Arch {
 /// the result is stored in state and passed through dispatch calls.
 ///
 /// When the `simd` feature is disabled, always returns [`Arch::Scalar`].
-#[cfg(feature = "simd")]
 pub fn opus_select_arch() -> Arch {
+    let arch = detect_arch();
+    #[cfg(feature = "tools")]
+    let arch = match ARCH_CAP.load(Ordering::Relaxed) {
+        cap if cap >= 0 && arch.level() > cap => Arch::from_level(cap),
+        _ => arch,
+    };
+    arch
+}
+
+/// Caps the tier [`opus_select_arch`] returns at a C arch level, or removes the cap when negative.
+///
+/// Encoders and decoders select their tier when created, so the cap applies to those created
+/// afterwards.
+#[cfg(feature = "tools")]
+pub(crate) fn set_arch_cap(level: i32) {
+    ARCH_CAP.store(level, Ordering::Relaxed);
+}
+
+#[cfg(feature = "simd")]
+pub(crate) fn detect_arch() -> Arch {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         // Use Rust's safe x86 runtime feature detection.
@@ -341,9 +430,8 @@ pub fn opus_select_arch() -> Arch {
     }
 }
 
-/// When `simd` feature is disabled, always returns [`Arch::Scalar`].
 #[cfg(not(feature = "simd"))]
-pub fn opus_select_arch() -> Arch {
+pub(crate) fn detect_arch() -> Arch {
     Arch::Scalar
 }
 

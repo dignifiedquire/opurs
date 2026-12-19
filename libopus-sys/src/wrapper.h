@@ -1,6 +1,9 @@
 #include "../opus/include/opus_multistream.h"
 #include "../opus/include/opus_custom.h"
 
+/* Caps the tier opus_select_arch() returns, or removes the cap when negative (arch_cap.c). */
+void opurs_set_arch_cap(int cap);
+
 #ifdef ENABLE_DEEP_PLC
 int opus_dnn_weights_blob_size(void);
 int opus_dnn_write_weights_blob(unsigned char *buf);
