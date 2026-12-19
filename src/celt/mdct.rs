@@ -107,6 +107,10 @@ pub fn mdct_forward(
     {
         for i in 0..n4 {
             let t = Complex::new(trig_real[i], trig_imag[i]);
+            // With QEXT, C scales the post-rotation twiddles instead.
+            #[cfg(feature = "qext")]
+            let yc = f[i] * t;
+            #[cfg(not(feature = "qext"))]
             let yc = scale * (f[i] * t);
             f2[st.bitrev[i] as usize] = yc;
         }
@@ -118,6 +122,9 @@ pub fn mdct_forward(
     /* Post-rotate */
     {
         for i in 0..n4 {
+            #[cfg(feature = "qext")]
+            let t = Complex::new(trig_real[i] * scale, trig_imag[i] * scale);
+            #[cfg(not(feature = "qext"))]
             let t = Complex::new(trig_real[i], trig_imag[i]);
             let yc = (f2[i] * t).conj().neg();
             out[2 * i * output_stride] = yc.re;

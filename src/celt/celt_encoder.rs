@@ -440,8 +440,15 @@ impl OpusCustomEncoder {
         self.signalling = signalling;
     }
 
+    /// Sets the bitrate, clamped to 750 kb/s per channel, as upstream's `OPUS_SET_BITRATE` does.
+    ///
+    /// Upstream rejects values of 500 or less other than `OPUS_BITRATE_MAX`, so those leave the
+    /// bitrate unchanged.
     pub fn set_bitrate(&mut self, bitrate: i32) {
-        self.bitrate = bitrate;
+        if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
+            return;
+        }
+        self.bitrate = bitrate.min(750000 * self.channels);
     }
 
     pub fn set_vbr(&mut self, vbr: i32) {
@@ -912,12 +919,23 @@ fn celt_preemphasis(
             i += 1;
         }
     }
-    i = 0;
-    while i < n_i32 {
-        let x_0: f32 = inp[i as usize];
-        inp[i as usize] = x_0 - m;
-        m = coef0 * x_0;
-        i += 1;
+    if coef[1] != 0.0 {
+        // Only the 96 kHz mode has a non-zero coef[1], and it uses an IIR pre-emphasis.
+        let coef1 = coef[1];
+        let coef2 = coef[2];
+        for x in &mut inp[..n_i32 as usize] {
+            let tmp = coef2 * *x;
+            *x = tmp + m;
+            m = coef1 * *x - coef0 * tmp;
+        }
+    } else {
+        i = 0;
+        while i < n_i32 {
+            let x_0: f32 = inp[i as usize];
+            inp[i as usize] = x_0 - m;
+            m = coef0 * x_0;
+            i += 1;
+        }
     }
     *mem = m;
 }
@@ -1457,6 +1475,7 @@ fn dynalloc_analysis(
     spread_weight: &mut [i32],
     tone_freq: f32,
     toneishness: f32,
+    qext_scale: i32,
 ) -> f32 {
     let mut i: i32;
     let mut c: i32;
@@ -1474,7 +1493,7 @@ fn dynalloc_analysis(
         noise_floor[i as usize] =
             0.0625f32 * log_n[i as usize] as f32 + 0.5f32 + (9 - lsb_depth) as f32
                 - E_MEANS[i as usize]
-                + 0.0062f64 as f32 * ((i + 5) * (i + 5)) as f32;
+                + 0.0062f32 * (i + 5) as f32 * (i + 5) as f32;
         i += 1;
     }
     c = 0;
@@ -1748,7 +1767,10 @@ fn dynalloc_analysis(
         }
         // Compensate for Opus' under-allocation on tones.
         if toneishness > 0.98 {
-            let freq_bin = (0.5 + tone_freq as f64 * 120.0 / std::f64::consts::PI) as i32;
+            // C multiplies in float, then divides by `M_PI` in double.
+            let freq_bin = (0.5
+                + f64::from(qext_scale as f32 * tone_freq * 120.0) / std::f64::consts::PI)
+                .floor() as i32;
             for i in start..end {
                 if freq_bin >= e_bands[i as usize] as i32
                     && freq_bin <= e_bands[(i + 1) as usize] as i32
@@ -1871,7 +1893,7 @@ fn tone_lpc(x: &[f32], len: usize, delay: usize, lpc: &mut [f32; 2]) -> bool {
     // Solve A*x=b, where A=[r00, r01; r01, r11] and b=[r02; r12].
     // Since r12_combined == r01, we use r01 for both.
     let den = r00 * r11 - r01 * r01;
-    if den < 0.001 * r00 * r11 {
+    if den < 0.001 * (r00 * r11) {
         return true; // fail
     }
     let num1 = r02 * r11 - r01 * r01; // r01 * r12, but r12 == r01
@@ -1911,11 +1933,10 @@ fn tone_detect(
     const MAX_TONE: usize = 2400;
     debug_assert!(n <= MAX_TONE);
     let mut x = [0.0_f32; MAX_TONE];
-    // Shift by SIG_SHIFT+2 (+3 for stereo) to account for HF gain from the
-    // preemphasis filter. In float build this reduces to averaging channels.
+    // C's shifts are no-ops in the float build, so stereo sums the channels.
     if coded_channels == 2 {
         for i in 0..n {
-            x[i] = (input[i] * 0.5) + (input[i + n] * 0.5);
+            x[i] = input[i] + input[i + n];
         }
     } else {
         x[..n].copy_from_slice(&input[..n]);
@@ -1927,10 +1948,11 @@ fn tone_detect(
         fail = tone_lpc(&x, n, delay, &mut lpc);
     }
     // Check that our filter has complex roots.
-    if !fail && lpc[0] * lpc[0] + 3.999999 * lpc[1] < 0.0 {
+    // C's 3.999999 constant and acos are double precision.
+    if !fail && f64::from(lpc[0] * lpc[0]) + 3.999999 * f64::from(lpc[1]) < 0.0 {
         // Squared radius of the poles.
         *toneishness = -lpc[1];
-        (0.5 * lpc[0]).acos() / delay as f32
+        (f64::from(0.5 * lpc[0]).acos() / delay as f64) as f32
     } else {
         *toneishness = 0.0;
         -1.0
@@ -1988,12 +2010,13 @@ fn run_prefilter(
         // If we detect that the signal is dominated by a single tone, don't rely
         // on the standard pitch estimator, as it can become unreliable.
         let mut multiple = 1i32;
-        let mut tf = tone_freq * qext_scale as f32;
+        let mut tone_freq = tone_freq;
         // Using aliased version of the postfilter above 24 kHz.
         // Threshold is purposely slightly above pi to avoid triggering for fs=48kHz.
-        if tf >= 3.1416f32 {
-            tf = 3.141593f32 - tf;
+        if tone_freq * qext_scale as f32 >= 3.1416f32 {
+            tone_freq = 3.141593f32 - tone_freq;
         }
+        let tf = tone_freq * qext_scale as f32;
         // If the pitch is too high for our post-filter, apply pitch doubling
         // until we can get something that fits.
         while tf >= multiple as f32 * 0.39 {
@@ -3127,6 +3150,7 @@ pub fn celt_encode_with_ec<'b>(
         &mut spread_weight,
         tone_freq,
         toneishness,
+        qext_scale,
     );
     let mut tf_res = [0i32; MAX_BANDS_ENC];
     if enable_tf_analysis != 0 {

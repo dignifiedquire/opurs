@@ -1,0 +1,254 @@
+#![cfg(feature = "tools")]
+
+mod test_common;
+
+use opurs::internals::{
+    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
+    OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+};
+use opurs::opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY};
+use opurs::tools::parity::{EncoderControl, EncoderOp, EncoderPair, Pcm};
+use opurs::{Application, Channels, SampleRate};
+use proptest::prelude::*;
+use proptest::test_runner::TestCaseError;
+use test_common::signal::{render, signal, Signal};
+
+/// Sample rates the encoder accepts.
+#[cfg(not(feature = "qext"))]
+const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
+#[cfg(feature = "qext")]
+const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
+/// Valid frame durations, in units of 2.5 ms.
+const FRAME_UNITS: &[usize] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
+/// Bytes of the largest output buffer.
+const MAX_PACKET: u16 = 4000;
+
+/// The sample format of an encode call.
+#[derive(Clone, Copy, Debug)]
+enum Format {
+    I16,
+    I24,
+    /// Floats scaled by the given factor, so factors above 1 overdrive the input.
+    F32(f32),
+}
+
+/// The length of an encode call's input.
+#[derive(Clone, Copy, Debug)]
+enum Duration {
+    /// A valid duration, in units of 2.5 ms.
+    Units(usize),
+    /// A raw number of samples per channel, mostly invalid.
+    Samples(u16),
+}
+
+/// The encoder actions for a single frame.
+#[derive(Clone, Debug)]
+struct Step {
+    before: Vec<EncoderOp>,
+    signal: Signal,
+    duration: Duration,
+    format: Format,
+    max_bytes: u16,
+}
+
+/// An encoder configuration and the frames it encodes.
+#[derive(Clone, Debug)]
+struct Scenario {
+    sample_rate: i32,
+    channels: i32,
+    application: i32,
+    steps: Vec<Step>,
+}
+
+fn flag() -> impl Strategy<Value = i32> {
+    -1..=2i32
+}
+
+fn encoder_control() -> impl Strategy<Value = EncoderControl> {
+    let rate = prop_oneof![
+        prop_oneof![
+            Just(OPUS_AUTO),
+            Just(OPUS_BITRATE_MAX),
+            -10..=0i32,
+            500..=2_000_000i32
+        ]
+        .prop_map(EncoderControl::Bitrate),
+        (-1..=11i32).prop_map(EncoderControl::Complexity),
+        flag().prop_map(EncoderControl::Vbr),
+        flag().prop_map(EncoderControl::VbrConstraint),
+        (-1..=3i32).prop_map(EncoderControl::InbandFec),
+        (-1..=101i32).prop_map(EncoderControl::PacketLossPerc),
+        flag().prop_map(EncoderControl::Dtx),
+    ];
+    let shape = prop_oneof![
+        prop_oneof![
+            Just(OPUS_APPLICATION_VOIP),
+            Just(OPUS_APPLICATION_AUDIO),
+            Just(OPUS_APPLICATION_RESTRICTED_LOWDELAY),
+            Just(0)
+        ]
+        .prop_map(EncoderControl::Application),
+        prop_oneof![
+            Just(OPUS_AUTO),
+            Just(OPUS_SIGNAL_VOICE),
+            Just(OPUS_SIGNAL_MUSIC),
+            Just(0)
+        ]
+        .prop_map(EncoderControl::Signal),
+        prop_oneof![Just(OPUS_AUTO), 1100..=1106i32].prop_map(EncoderControl::Bandwidth),
+        (1100..=1106i32).prop_map(EncoderControl::MaxBandwidth),
+        prop_oneof![Just(OPUS_AUTO), -1..=3i32].prop_map(EncoderControl::ForceChannels),
+        (7..=25i32).prop_map(EncoderControl::LsbDepth),
+        (OPUS_FRAMESIZE_ARG - 1..=OPUS_FRAMESIZE_120_MS + 1)
+            .prop_map(EncoderControl::ExpertFrameDuration),
+        flag().prop_map(EncoderControl::PredictionDisabled),
+        flag().prop_map(EncoderControl::PhaseInversionDisabled),
+        prop_oneof![
+            Just(OPUS_AUTO),
+            Just(MODE_SILK_ONLY),
+            Just(MODE_HYBRID),
+            Just(MODE_CELT_ONLY),
+            Just(999)
+        ]
+        .prop_map(EncoderControl::ForceMode),
+    ];
+    prop_oneof![rate, shape]
+}
+
+fn control_op() -> impl Strategy<Value = EncoderOp> {
+    prop_oneof![
+        20 => encoder_control().prop_map(EncoderOp::Set),
+        1 => Just(EncoderOp::Reset),
+    ]
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    (
+        prop::collection::vec(control_op(), 0..4),
+        signal(),
+        prop_oneof![
+            8 => prop::sample::select(FRAME_UNITS).prop_map(Duration::Units),
+            1 => (0..6_000u16).prop_map(Duration::Samples),
+        ],
+        prop_oneof![
+            Just(Format::I16),
+            Just(Format::I24),
+            prop_oneof![Just(1.0f32), Just(4.0f32)].prop_map(Format::F32),
+        ],
+        prop_oneof![
+            6 => Just(MAX_PACKET),
+            1 => 0..=200u16,
+        ],
+    )
+        .prop_map(|(before, signal, duration, format, max_bytes)| Step {
+            before,
+            signal,
+            duration,
+            format,
+            max_bytes,
+        })
+}
+
+fn scenario() -> impl Strategy<Value = Scenario> {
+    (
+        prop::sample::select(SAMPLE_RATES),
+        1..=2i32,
+        prop::sample::select(
+            &[
+                OPUS_APPLICATION_VOIP,
+                OPUS_APPLICATION_AUDIO,
+                OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+                OPUS_APPLICATION_RESTRICTED_SILK,
+                OPUS_APPLICATION_RESTRICTED_CELT,
+            ][..],
+        ),
+        prop::collection::vec(step(), 1..24),
+    )
+        .prop_map(|(sample_rate, channels, application, steps)| Scenario {
+            sample_rate,
+            channels,
+            application,
+            steps,
+        })
+}
+
+/// Converts 16-bit samples to `format`.
+fn convert(samples: Vec<i16>, format: Format) -> Pcm {
+    match format {
+        Format::I16 => Pcm::I16(samples),
+        Format::I24 => Pcm::I24(samples.into_iter().map(|s| i32::from(s) << 8).collect()),
+        Format::F32(scale) => Pcm::F32(
+            samples
+                .into_iter()
+                .map(|s| f32::from(s) / 32768.0 * scale)
+                .collect(),
+        ),
+    }
+}
+
+/// Turns the scenario's steps into encoder operations.
+fn build_encoder_ops(scenario: &Scenario) -> Vec<EncoderOp> {
+    let channels = usize::try_from(scenario.channels).expect("1 or 2 channels");
+    let rate = usize::try_from(scenario.sample_rate).expect("positive rate");
+    let mut t = 0u64;
+    let mut ops = Vec::new();
+    for step in &scenario.steps {
+        ops.extend(step.before.iter().cloned());
+        let frame_size = match step.duration {
+            Duration::Units(units) => rate / 400 * units,
+            Duration::Samples(samples) => usize::from(samples),
+        };
+        let samples = render(
+            &step.signal,
+            frame_size,
+            channels,
+            scenario.sample_rate,
+            &mut t,
+        );
+        ops.push(EncoderOp::Encode {
+            pcm: convert(samples, step.format),
+            max_bytes: step.max_bytes,
+        });
+    }
+    ops
+}
+
+/// Formats `op` for a failure message, showing a frame's sample count only.
+fn format_op(op: &EncoderOp) -> String {
+    match op {
+        EncoderOp::Encode { pcm, max_bytes } => {
+            let format = match pcm {
+                Pcm::I16(_) => "i16",
+                Pcm::I24(_) => "i24",
+                Pcm::F32(_) => "f32",
+            };
+            format!(
+                "Encode {{ {format}, samples: {}, max_bytes: {max_bytes} }}",
+                pcm.len()
+            )
+        }
+        EncoderOp::Set(_) | EncoderOp::Reset => format!("{op:?}"),
+    }
+}
+
+/// Runs `scenario` through opurs and C and fails on the first divergence.
+fn run(scenario: &Scenario) -> Result<(), TestCaseError> {
+    let sample_rate = SampleRate::try_from(scenario.sample_rate).expect("valid rate");
+    let channels = Channels::try_from(scenario.channels).expect("valid channels");
+    let application = Application::try_from(scenario.application).expect("valid application");
+    let mut pair = EncoderPair::new(sample_rate, channels, application)
+        .map_err(|d| TestCaseError::fail(format!("create: {d:?}")))?;
+    for (index, op) in build_encoder_ops(scenario).iter().enumerate() {
+        pair.apply(op)
+            .map_err(|d| TestCaseError::fail(format!("op {index} {}: {d:?}", format_op(op))))?;
+    }
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn encoder_matches_c(scenario in scenario()) {
+        run(&scenario)?;
+    }
+}

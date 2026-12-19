@@ -640,12 +640,14 @@ impl OpusEncoder {
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
-        self.celt_enc.disable_inv = disabled as i32;
+        if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+            self.celt_enc.disable_inv = disabled as i32;
+        }
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn phase_inversion_disabled(&self) -> bool {
-        self.celt_enc.disable_inv != 0
+        self.application != OPUS_APPLICATION_RESTRICTED_SILK && self.celt_enc.disable_inv != 0
     }
 
     /// Enable or disable QEXT (Quality Extension / Opus HD).
@@ -2138,10 +2140,7 @@ impl OpusEncoder {
         };
         #[cfg(not(feature = "qext"))]
         let packet_size_cap = 1276;
-        // orig_max_data_bytes: the actual packet buffer limit before the per-frame
-        // 1276-byte cap is applied in the frame encoder path.
-        let orig_max_data_bytes = (packet_size_cap * 6).min(out_data_bytes);
-        max_data_bytes = orig_max_data_bytes;
+        max_data_bytes = (packet_size_cap * 6).min(out_data_bytes);
         let multiframe_fixed = self.multiframe_fixed_bitrate_valid != 0;
         self.range_final = 0;
         if frame_size <= 0 || max_data_bytes <= 0 {
@@ -2623,8 +2622,9 @@ impl OpusEncoder {
             );
             return ret;
         }
-        // Match upstream frame-native behavior: single-frame payload encoding is
-        // limited to 1276 bytes even when the top-level packet budget is larger.
+        // C passes the CBR-reduced `max_data_bytes` to `opus_encode_frame_native` as its
+        // padding bound, then limits the payload to 1276 bytes.
+        let orig_max_data_bytes = max_data_bytes;
         max_data_bytes = max_data_bytes.min(1276);
         if self.multiframe_fixed_bitrate_valid != 0 {
             self.mode = self.multiframe_fixed_mode;
@@ -2685,6 +2685,10 @@ impl OpusEncoder {
             if redundancy_bytes == 0 {
                 redundancy = 0;
             }
+        }
+        if self.application == OPUS_APPLICATION_RESTRICTED_SILK {
+            redundancy = 0;
+            redundancy_bytes = 0;
         }
         let bits_target: i32 = (8 * (max_data_bytes - redundancy_bytes)).min(bitrate_to_bits(
             self.bitrate_bps,
@@ -2881,12 +2885,6 @@ impl OpusEncoder {
                 self.silk_mode.min_internal_sample_rate = 8000;
             }
             self.silk_mode.max_internal_sample_rate = 16000;
-            // At 96 kHz, force SILK to 16 kHz since we don't have 8/12 kHz resamplers for 96 kHz.
-            #[cfg(feature = "qext")]
-            if self.fs == 96000 {
-                self.silk_mode.max_internal_sample_rate = 16000;
-                self.silk_mode.desired_internal_sample_rate = 16000;
-            }
             if self.mode == MODE_SILK_ONLY {
                 let mut effective_max_rate: i32 = max_rate;
                 if frame_rate > 50 {
@@ -2909,6 +2907,12 @@ impl OpusEncoder {
                         } else {
                             self.silk_mode.desired_internal_sample_rate
                         };
+                }
+                // At 96 kHz, force SILK to 16 kHz since we don't have 8/12 kHz resamplers for 96 kHz.
+                #[cfg(feature = "qext")]
+                if self.fs == 96000 {
+                    self.silk_mode.max_internal_sample_rate = 16000;
+                    self.silk_mode.desired_internal_sample_rate = 16000;
                 }
             }
             self.silk_mode.use_cbr = (self.use_vbr == 0) as i32;
@@ -2944,7 +2948,7 @@ impl OpusEncoder {
                 );
                 self.silk_mode.max_bits = bitrate_to_bits(max_bit_rate, self.fs, frame_size);
             }
-            if prefill != 0 {
+            if prefill != 0 && self.application != OPUS_APPLICATION_RESTRICTED_SILK {
                 let mut zero: i32 = 0;
                 let prefill_offset: i32 =
                     self.channels * (self.encoder_buffer - self.delay_compensation - self.fs / 400);
@@ -3031,13 +3035,15 @@ impl OpusEncoder {
                 return 1;
             }
             if self.silk_mode.opus_can_switch != 0 {
-                redundancy_bytes = compute_redundancy_bytes(
-                    max_data_bytes,
-                    self.bitrate_bps,
-                    frame_rate,
-                    self.stream_channels,
-                );
-                redundancy = (redundancy_bytes != 0) as i32;
+                if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+                    redundancy_bytes = compute_redundancy_bytes(
+                        max_data_bytes,
+                        self.bitrate_bps,
+                        frame_rate,
+                        self.stream_channels,
+                    );
+                    redundancy = (redundancy_bytes != 0) as i32;
+                }
                 celt_to_silk = 0;
                 self.silk_bw_switch = 1;
             }
@@ -3063,23 +3069,12 @@ impl OpusEncoder {
         self.celt_enc.bitrate = -1;
         if self.mode != MODE_SILK_ONLY {
             let mut celt_pred: f32 = 2_f32;
-            self.celt_enc.vbr = 0;
             if self.silk_mode.reduced_dependency != 0 {
                 celt_pred = 0 as f32;
             }
             let celt_pred_i = celt_pred as i32;
             self.celt_enc.disable_pf = (celt_pred_i <= 1) as i32;
             self.celt_enc.force_intra = (celt_pred_i == 0) as i32;
-            if self.mode == MODE_HYBRID {
-                if self.use_vbr != 0 {
-                    self.celt_enc.bitrate = self.bitrate_bps - self.silk_mode.bit_rate;
-                    self.celt_enc.constrained_vbr = 0;
-                }
-            } else if self.use_vbr != 0 {
-                self.celt_enc.vbr = 1;
-                self.celt_enc.constrained_vbr = self.vbr_constraint;
-                self.celt_enc.bitrate = self.bitrate_bps;
-            }
         }
         let vla_1 = (self.channels * self.fs / 400) as usize;
         let mut tmp_prefill: Vec<f32> = ::std::vec::from_elem(0., vla_1);
@@ -3259,6 +3254,30 @@ impl OpusEncoder {
         }
         self.celt_enc.start = start_band;
         if self.mode != MODE_SILK_ONLY {
+            // C configures VBR before the prefill, so the prefill updates the VBR state.
+            self.celt_enc.vbr = self.use_vbr;
+            if self.mode == MODE_HYBRID {
+                if self.use_vbr != 0 {
+                    self.celt_enc
+                        .set_bitrate(self.bitrate_bps - self.silk_mode.bit_rate);
+                    self.celt_enc.constrained_vbr = 0;
+                }
+            } else if self.use_vbr != 0 {
+                self.celt_enc.vbr = 1;
+                self.celt_enc.constrained_vbr = self.vbr_constraint;
+                self.celt_enc.set_bitrate(self.bitrate_bps);
+            }
+            // With DRED in CBR mode, CELT runs VBR and DRED fills the remaining bytes.
+            #[cfg(feature = "dred")]
+            if self.use_vbr == 0 && self.dred_duration > 0 {
+                let mut celt_bitrate = self.bitrate_bps;
+                self.celt_enc.vbr = 1;
+                self.celt_enc.constrained_vbr = 0;
+                if self.mode == MODE_HYBRID {
+                    celt_bitrate -= self.silk_mode.bit_rate;
+                }
+                self.celt_enc.set_bitrate(celt_bitrate);
+            }
             if self.mode != self.prev_mode && self.prev_mode > 0 {
                 let mut dummy_0: [u8; 2] = [0; 2];
                 self.celt_enc.reset();
@@ -3278,25 +3297,6 @@ impl OpusEncoder {
                 self.celt_enc.force_intra = 1;
             }
             if ec_tell(&enc) <= 8 * nb_compr_bytes {
-                if redundancy != 0
-                    && celt_to_silk != 0
-                    && self.mode == MODE_HYBRID
-                    && self.use_vbr != 0
-                {
-                    self.celt_enc.bitrate = self.bitrate_bps - self.silk_mode.bit_rate;
-                }
-                self.celt_enc.vbr = self.use_vbr;
-                // When using DRED CBR, make the CELT part VBR and have DRED pick up the slack.
-                #[cfg(feature = "dred")]
-                if self.use_vbr == 0 && self.dred_duration > 0 {
-                    let mut celt_bitrate = self.bitrate_bps;
-                    self.celt_enc.vbr = 1;
-                    self.celt_enc.constrained_vbr = 0;
-                    if self.mode == MODE_HYBRID {
-                        celt_bitrate -= self.silk_mode.bit_rate;
-                    }
-                    self.celt_enc.bitrate = celt_bitrate;
-                }
                 #[cfg(feature = "qext")]
                 let mut celt_compr_bytes = nb_compr_bytes;
                 #[cfg(not(feature = "qext"))]

@@ -5,21 +5,29 @@ use std::ptr::{self, NonNull};
 use libopus_sys as c;
 
 use crate::opus::opus_defines::{
-    OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
-    OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST,
-    OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-    OPUS_GET_PITCH_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST, OPUS_OK, OPUS_RESET_STATE,
-    OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BANDWIDTH_REQUEST, OPUS_SET_BITRATE_REQUEST,
-    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DRED_DURATION_REQUEST, OPUS_SET_DTX_REQUEST,
-    OPUS_SET_EXPERT_FRAME_DURATION_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_GAIN_REQUEST,
-    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
-    OPUS_SET_MAX_BANDWIDTH_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
+    OPUS_AUTO, OPUS_BAD_ARG, OPUS_GET_APPLICATION_REQUEST, OPUS_GET_BANDWIDTH_REQUEST,
+    OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_DTX_REQUEST,
+    OPUS_GET_EXPERT_FRAME_DURATION_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
+    OPUS_GET_FORCE_CHANNELS_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST,
+    OPUS_GET_INBAND_FEC_REQUEST, OPUS_GET_IN_DTX_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
+    OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST, OPUS_GET_MAX_BANDWIDTH_REQUEST,
+    OPUS_GET_PACKET_LOSS_PERC_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
+    OPUS_GET_PITCH_REQUEST, OPUS_GET_PREDICTION_DISABLED_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST,
+    OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST, OPUS_GET_VBR_REQUEST, OPUS_OK,
+    OPUS_RESET_STATE, OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BANDWIDTH_REQUEST,
+    OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DRED_DURATION_REQUEST,
+    OPUS_SET_DTX_REQUEST, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST,
+    OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST,
+    OPUS_SET_LSB_DEPTH_REQUEST, OPUS_SET_MAX_BANDWIDTH_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
     OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_SET_PREDICTION_DISABLED_REQUEST,
     OPUS_SET_QEXT_REQUEST, OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
     OPUS_SET_VBR_REQUEST,
 };
 use crate::opus::opus_private::{OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST};
-use crate::{Channels, ErrorCode, OpusDecoder, SampleRate};
+use crate::{
+    Application, Bandwidth, Bitrate, Channels, ErrorCode, FrameSize, OpusDecoder, OpusEncoder,
+    SampleRate, Signal,
+};
 
 /// Bytes reserved for one encoded packet.
 const MAX_PACKET: usize = 4000;
@@ -150,7 +158,7 @@ impl DecoderState {
 /// A difference between opurs and C.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Divergence {
-    /// Decoder creation returned different status codes.
+    /// Creation returned different status codes on the two sides.
     Creation {
         /// The opurs status code.
         rust: i32,
@@ -173,12 +181,28 @@ pub enum Divergence {
         /// The C sample bits.
         c: u32,
     },
-    /// The getters reported different state after an operation.
-    State {
+    /// The first differing byte of an encoded packet.
+    Byte {
+        /// The byte index.
+        index: usize,
+        /// The opurs byte.
+        rust: u8,
+        /// The C byte.
+        c: u8,
+    },
+    /// The decoder getters reported different state after an operation.
+    DecoderState {
         /// The opurs state.
         rust: DecoderState,
         /// The C state.
         c: DecoderState,
+    },
+    /// The encoder getters reported different state after an operation.
+    EncoderState {
+        /// The opurs state.
+        rust: Box<EncoderState>,
+        /// The C state.
+        c: Box<EncoderState>,
     },
 }
 
@@ -249,7 +273,7 @@ impl DecoderPair {
         if rust == c {
             Ok(())
         } else {
-            Err(Divergence::State { rust, c })
+            Err(Divergence::DecoderState { rust, c })
         }
     }
 
@@ -401,6 +425,365 @@ impl Drop for CDecoder {
     }
 }
 
+/// An encoder control with the raw value C receives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EncoderControl {
+    /// The `OPUS_SET_APPLICATION` request.
+    Application(i32),
+    /// The `OPUS_SET_BITRATE` request.
+    Bitrate(i32),
+    /// The `OPUS_SET_COMPLEXITY` request.
+    Complexity(i32),
+    /// The `OPUS_SET_SIGNAL` request.
+    Signal(i32),
+    /// The `OPUS_SET_BANDWIDTH` request.
+    Bandwidth(i32),
+    /// The `OPUS_SET_MAX_BANDWIDTH` request.
+    MaxBandwidth(i32),
+    /// The `OPUS_SET_VBR` request.
+    Vbr(i32),
+    /// The `OPUS_SET_VBR_CONSTRAINT` request.
+    VbrConstraint(i32),
+    /// The `OPUS_SET_FORCE_CHANNELS` request.
+    ForceChannels(i32),
+    /// The `OPUS_SET_INBAND_FEC` request.
+    InbandFec(i32),
+    /// The `OPUS_SET_PACKET_LOSS_PERC` request.
+    PacketLossPerc(i32),
+    /// The `OPUS_SET_DTX` request.
+    Dtx(i32),
+    /// The `OPUS_SET_LSB_DEPTH` request.
+    LsbDepth(i32),
+    /// The `OPUS_SET_EXPERT_FRAME_DURATION` request.
+    ExpertFrameDuration(i32),
+    /// The `OPUS_SET_PREDICTION_DISABLED` request.
+    PredictionDisabled(i32),
+    /// The `OPUS_SET_PHASE_INVERSION_DISABLED` request.
+    PhaseInversionDisabled(i32),
+    /// The private `OPUS_SET_FORCE_MODE` request.
+    ForceMode(i32),
+}
+
+impl EncoderControl {
+    /// Returns the C request and its value.
+    fn request(self) -> (i32, i32) {
+        match self {
+            Self::Application(v) => (OPUS_SET_APPLICATION_REQUEST, v),
+            Self::Bitrate(v) => (OPUS_SET_BITRATE_REQUEST, v),
+            Self::Complexity(v) => (OPUS_SET_COMPLEXITY_REQUEST, v),
+            Self::Signal(v) => (OPUS_SET_SIGNAL_REQUEST, v),
+            Self::Bandwidth(v) => (OPUS_SET_BANDWIDTH_REQUEST, v),
+            Self::MaxBandwidth(v) => (OPUS_SET_MAX_BANDWIDTH_REQUEST, v),
+            Self::Vbr(v) => (OPUS_SET_VBR_REQUEST, v),
+            Self::VbrConstraint(v) => (OPUS_SET_VBR_CONSTRAINT_REQUEST, v),
+            Self::ForceChannels(v) => (OPUS_SET_FORCE_CHANNELS_REQUEST, v),
+            Self::InbandFec(v) => (OPUS_SET_INBAND_FEC_REQUEST, v),
+            Self::PacketLossPerc(v) => (OPUS_SET_PACKET_LOSS_PERC_REQUEST, v),
+            Self::Dtx(v) => (OPUS_SET_DTX_REQUEST, v),
+            Self::LsbDepth(v) => (OPUS_SET_LSB_DEPTH_REQUEST, v),
+            Self::ExpertFrameDuration(v) => (OPUS_SET_EXPERT_FRAME_DURATION_REQUEST, v),
+            Self::PredictionDisabled(v) => (OPUS_SET_PREDICTION_DISABLED_REQUEST, v),
+            Self::PhaseInversionDisabled(v) => (OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, v),
+            Self::ForceMode(v) => (OPUS_SET_FORCE_MODE_REQUEST, v),
+        }
+    }
+}
+
+/// A buffer of interleaved samples in one of the encode API's formats.
+#[derive(Clone, Debug)]
+pub enum Pcm {
+    /// 16-bit integers for `encode` and `opus_encode`.
+    I16(Vec<i16>),
+    /// 24-bit integers in `i32` for `encode24` and `opus_encode24`.
+    I24(Vec<i32>),
+    /// Floats for `encode_float` and `opus_encode_float`.
+    F32(Vec<f32>),
+}
+
+impl Pcm {
+    /// Returns the number of interleaved samples.
+    pub fn len(&self) -> usize {
+        match self {
+            Self::I16(samples) => samples.len(),
+            Self::I24(samples) => samples.len(),
+            Self::F32(samples) => samples.len(),
+        }
+    }
+
+    /// Returns whether there are no samples.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// An operation on an encoder.
+#[derive(Clone, Debug)]
+pub enum EncoderOp {
+    /// Encodes `pcm` into at most `max_bytes` bytes. The length of `pcm` sets the frame size.
+    Encode {
+        /// The input samples.
+        pcm: Pcm,
+        /// The size of the output buffer.
+        max_bytes: u16,
+    },
+    /// Applies an encoder control.
+    Set(EncoderControl),
+    /// Resets the encoder state.
+    Reset,
+}
+
+/// An encoder's state as its getters report it, with C's integer encodings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncoderState {
+    /// The application.
+    pub application: i32,
+    /// The bitrate in bits per second.
+    pub bitrate: i32,
+    /// The complexity.
+    pub complexity: i32,
+    /// The signal type, or `OPUS_AUTO`.
+    pub signal: i32,
+    /// The bandwidth of the last packet.
+    pub bandwidth: i32,
+    /// The maximum bandwidth.
+    pub max_bandwidth: i32,
+    /// 1 if VBR is on.
+    pub vbr: i32,
+    /// 1 if VBR is constrained.
+    pub vbr_constraint: i32,
+    /// The forced channel count, or `OPUS_AUTO`.
+    pub force_channels: i32,
+    /// The in-band FEC setting.
+    pub inband_fec: i32,
+    /// The expected packet loss in percent.
+    pub packet_loss_perc: i32,
+    /// 1 if DTX is on.
+    pub dtx: i32,
+    /// The input bit depth.
+    pub lsb_depth: i32,
+    /// The expert frame duration setting.
+    pub expert_frame_duration: i32,
+    /// 1 if prediction is disabled.
+    pub prediction_disabled: i32,
+    /// 1 if stereo phase inversion is disabled.
+    pub phase_inversion_disabled: i32,
+    /// The lookahead in samples.
+    pub lookahead: i32,
+    /// 1 if the last packet was a DTX frame.
+    pub in_dtx: i32,
+    /// The range coder state after the last encode.
+    pub final_range: u32,
+}
+
+impl EncoderState {
+    fn from_rust(encoder: &OpusEncoder) -> Self {
+        Self {
+            application: i32::from(encoder.application()),
+            bitrate: encoder.bitrate(),
+            complexity: encoder.complexity(),
+            signal: encoder.signal().map_or(OPUS_AUTO, i32::from),
+            bandwidth: encoder.bandwidth(),
+            max_bandwidth: i32::from(encoder.max_bandwidth()),
+            vbr: i32::from(encoder.vbr()),
+            vbr_constraint: i32::from(encoder.vbr_constraint()),
+            force_channels: encoder.force_channels().map_or(OPUS_AUTO, i32::from),
+            inband_fec: encoder.inband_fec(),
+            packet_loss_perc: encoder.packet_loss_perc(),
+            dtx: i32::from(encoder.dtx()),
+            lsb_depth: encoder.lsb_depth(),
+            expert_frame_duration: i32::from(encoder.expert_frame_duration()),
+            prediction_disabled: i32::from(encoder.prediction_disabled()),
+            phase_inversion_disabled: i32::from(encoder.phase_inversion_disabled()),
+            lookahead: encoder.lookahead(),
+            in_dtx: i32::from(encoder.in_dtx()),
+            final_range: encoder.final_range(),
+        }
+    }
+
+    fn from_c(encoder: &mut CEncoder) -> Self {
+        Self {
+            application: encoder.get(OPUS_GET_APPLICATION_REQUEST),
+            bitrate: encoder.get(OPUS_GET_BITRATE_REQUEST),
+            complexity: encoder.get(OPUS_GET_COMPLEXITY_REQUEST),
+            signal: encoder.get(OPUS_GET_SIGNAL_REQUEST),
+            bandwidth: encoder.get(OPUS_GET_BANDWIDTH_REQUEST),
+            max_bandwidth: encoder.get(OPUS_GET_MAX_BANDWIDTH_REQUEST),
+            vbr: encoder.get(OPUS_GET_VBR_REQUEST),
+            vbr_constraint: encoder.get(OPUS_GET_VBR_CONSTRAINT_REQUEST),
+            force_channels: encoder.get(OPUS_GET_FORCE_CHANNELS_REQUEST),
+            inband_fec: encoder.get(OPUS_GET_INBAND_FEC_REQUEST),
+            packet_loss_perc: encoder.get(OPUS_GET_PACKET_LOSS_PERC_REQUEST),
+            dtx: encoder.get(OPUS_GET_DTX_REQUEST),
+            lsb_depth: encoder.get(OPUS_GET_LSB_DEPTH_REQUEST),
+            expert_frame_duration: encoder.get(OPUS_GET_EXPERT_FRAME_DURATION_REQUEST),
+            prediction_disabled: encoder.get(OPUS_GET_PREDICTION_DISABLED_REQUEST),
+            phase_inversion_disabled: encoder.get(OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST),
+            lookahead: encoder.get(OPUS_GET_LOOKAHEAD_REQUEST),
+            in_dtx: encoder.get(OPUS_GET_IN_DTX_REQUEST),
+            final_range: encoder.final_range(),
+        }
+    }
+}
+
+/// An opurs encoder and a C encoder fed the same operations.
+pub struct EncoderPair {
+    rust: Box<OpusEncoder>,
+    c: CEncoder,
+}
+
+impl EncoderPair {
+    /// Creates both encoders.
+    pub fn new(
+        sample_rate: SampleRate,
+        channels: Channels,
+        application: Application,
+    ) -> Result<Self, Divergence> {
+        let rust = OpusEncoder::new(sample_rate, channels, application).map(Box::new);
+        let c = CEncoder::new(sample_rate.into(), channels.into(), application.into());
+        match (rust, c) {
+            (Ok(rust), Ok(c)) => Ok(Self { rust, c }),
+            (rust, c) => Err(Divergence::Creation {
+                rust: rust.map_or_else(i32::from, |_| OPUS_OK),
+                c: c.map_or_else(|code| code, |_| OPUS_OK),
+            }),
+        }
+    }
+
+    /// Applies `op` to both encoders and compares results and state.
+    ///
+    /// A control whose opurs setter returns nothing is compared by state alone.
+    pub fn apply(&mut self, op: &EncoderOp) -> Result<(), Divergence> {
+        match op {
+            EncoderOp::Encode { pcm, max_bytes } => self.encode(pcm, *max_bytes)?,
+            EncoderOp::Set(control) => {
+                let (request, value) = control.request();
+                let c = self.c.set(request, value);
+                if let Some(rust) = self.set_rust(*control) {
+                    compare_codes(rust, c)?;
+                }
+            }
+            EncoderOp::Reset => {
+                self.rust.reset();
+                compare_codes(OPUS_OK, self.c.reset())?;
+            }
+        }
+        let rust = EncoderState::from_rust(&self.rust);
+        let c = EncoderState::from_c(&mut self.c);
+        if rust == c {
+            Ok(())
+        } else {
+            Err(Divergence::EncoderState {
+                rust: Box::new(rust),
+                c: Box::new(c),
+            })
+        }
+    }
+
+    /// Applies `control` to the opurs encoder and returns its C status, or `None` for a setter
+    /// returning nothing.
+    ///
+    /// A value without an opurs representation counts as `OPUS_BAD_ARG`.
+    fn set_rust(&mut self, control: EncoderControl) -> Option<i32> {
+        let rust = &mut self.rust;
+        let status = match control {
+            EncoderControl::Application(v) => match Application::try_from(v) {
+                Ok(application) => to_status(rust.set_application(application).map(|()| OPUS_OK)),
+                Err(code) => i32::from(code),
+            },
+            EncoderControl::Bitrate(v) => {
+                rust.set_bitrate(Bitrate::from(v));
+                return None;
+            }
+            EncoderControl::Complexity(v) => to_status(rust.set_complexity(v).map(|()| OPUS_OK)),
+            EncoderControl::Signal(v) if v == OPUS_AUTO => {
+                rust.set_signal(None);
+                OPUS_OK
+            }
+            EncoderControl::Signal(v) => match Signal::try_from(v) {
+                Ok(signal) => {
+                    rust.set_signal(Some(signal));
+                    OPUS_OK
+                }
+                Err(code) => i32::from(code),
+            },
+            EncoderControl::Bandwidth(v) if v == OPUS_AUTO => {
+                rust.set_bandwidth(None);
+                OPUS_OK
+            }
+            EncoderControl::Bandwidth(v) => match Bandwidth::try_from(v) {
+                Ok(bandwidth) => {
+                    rust.set_bandwidth(Some(bandwidth));
+                    OPUS_OK
+                }
+                Err(code) => i32::from(code),
+            },
+            EncoderControl::MaxBandwidth(v) => match Bandwidth::try_from(v) {
+                Ok(bandwidth) => {
+                    rust.set_max_bandwidth(bandwidth);
+                    OPUS_OK
+                }
+                Err(code) => i32::from(code),
+            },
+            EncoderControl::Vbr(v) => set_flag(v, |on| rust.set_vbr(on)),
+            EncoderControl::VbrConstraint(v) => set_flag(v, |on| rust.set_vbr_constraint(on)),
+            EncoderControl::ForceChannels(v) if v == OPUS_AUTO => {
+                to_status(rust.set_force_channels(None).map(|()| OPUS_OK))
+            }
+            EncoderControl::ForceChannels(v) => match Channels::try_from(v) {
+                Ok(channels) => {
+                    to_status(rust.set_force_channels(Some(channels)).map(|()| OPUS_OK))
+                }
+                Err(code) => i32::from(code),
+            },
+            EncoderControl::InbandFec(v) => to_status(rust.set_inband_fec(v).map(|()| OPUS_OK)),
+            EncoderControl::PacketLossPerc(v) => {
+                to_status(rust.set_packet_loss_perc(v).map(|()| OPUS_OK))
+            }
+            EncoderControl::Dtx(v) => set_flag(v, |on| rust.set_dtx(on)),
+            EncoderControl::LsbDepth(v) => to_status(rust.set_lsb_depth(v).map(|()| OPUS_OK)),
+            EncoderControl::ExpertFrameDuration(v) => match FrameSize::try_from(v) {
+                Ok(frame_size) => {
+                    rust.set_expert_frame_duration(frame_size);
+                    OPUS_OK
+                }
+                Err(code) => i32::from(code),
+            },
+            EncoderControl::PredictionDisabled(v) => {
+                set_flag(v, |on| rust.set_prediction_disabled(on))
+            }
+            EncoderControl::PhaseInversionDisabled(v) => {
+                set_flag(v, |on| rust.set_phase_inversion_disabled(on))
+            }
+            EncoderControl::ForceMode(v) => to_status(rust.set_force_mode(v).map(|()| OPUS_OK)),
+        };
+        Some(status)
+    }
+
+    /// Encodes on both sides and compares return values and packet bytes.
+    fn encode(&mut self, pcm: &Pcm, max_bytes: u16) -> Result<(), Divergence> {
+        let mut rust = vec![0u8; usize::from(max_bytes)];
+        let mut c = vec![0u8; usize::from(max_bytes)];
+        let rust_ret = match pcm {
+            Pcm::I16(samples) => to_status(self.rust.encode(samples, &mut rust)),
+            Pcm::I24(samples) => to_status(self.rust.encode24(samples, &mut rust)),
+            Pcm::F32(samples) => to_status(self.rust.encode_float(samples, &mut rust)),
+        };
+        let c_ret = self.c.encode_into(pcm, &mut c);
+        compare_codes(rust_ret, c_ret)?;
+        let len = usize::try_from(c_ret).unwrap_or(0);
+        let first = rust
+            .iter()
+            .zip(&c)
+            .take(len)
+            .enumerate()
+            .find(|(_, (r, c))| r != c);
+        match first {
+            Some((index, (&rust, &c))) => Err(Divergence::Byte { index, rust, c }),
+            None => Ok(()),
+        }
+    }
+}
+
 /// A C encoder producing reference packets.
 pub struct CEncoder {
     encoder: NonNull<c::OpusEncoder>,
@@ -430,6 +813,80 @@ impl CEncoder {
         // SAFETY: the encoder lives until drop, and every request in `ENCODER_INT_REQUESTS`
         // has a handler reading exactly one `opus_int32`, given as `value`.
         unsafe { c::opus_encoder_ctl(self.encoder.as_ptr(), request, value) }
+    }
+
+    /// Returns an encoder control value, or `i32::MIN` if the control fails.
+    ///
+    /// The C handler of `request` must write one `opus_int32` through its pointer argument.
+    fn get(&mut self, request: i32) -> i32 {
+        let mut value = i32::MIN;
+        // SAFETY: the encoder lives until drop, and every caller passes a request with a
+        // handler writing exactly one `opus_int32` through the pointer to the local `value`.
+        unsafe { c::opus_encoder_ctl(self.encoder.as_ptr(), request, &raw mut value) };
+        value
+    }
+
+    fn final_range(&mut self) -> u32 {
+        let mut value = 0u32;
+        // SAFETY: the encoder lives until drop, and this request's handler writes exactly
+        // one `opus_uint32` through the pointer to the local `value`.
+        unsafe {
+            c::opus_encoder_ctl(
+                self.encoder.as_ptr(),
+                OPUS_GET_FINAL_RANGE_REQUEST,
+                &raw mut value,
+            )
+        };
+        value
+    }
+
+    fn reset(&mut self) -> i32 {
+        // SAFETY: the encoder lives until drop, and this request's handler reads no argument.
+        unsafe { c::opus_encoder_ctl(self.encoder.as_ptr(), OPUS_RESET_STATE) }
+    }
+
+    /// Encodes `pcm` into `output` and returns the C return value.
+    ///
+    /// The frame size is `pcm.len() / channels`, as opurs derives it.
+    fn encode_into(&mut self, pcm: &Pcm, output: &mut [u8]) -> i32 {
+        let frame_size = i32::try_from(pcm.len() / self.channels).unwrap_or(i32::MAX);
+        let max_bytes = i32::try_from(output.len()).unwrap_or(i32::MAX);
+        let encoder = self.encoder.as_ptr();
+        match pcm {
+            // SAFETY: the encoder lives until drop, `samples` holds at least the
+            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes.
+            Pcm::I16(samples) => unsafe {
+                c::opus_encode(
+                    encoder,
+                    samples.as_ptr(),
+                    frame_size,
+                    output.as_mut_ptr(),
+                    max_bytes,
+                )
+            },
+            // SAFETY: the encoder lives until drop, `samples` holds at least the
+            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes.
+            Pcm::I24(samples) => unsafe {
+                c::opus_encode24(
+                    encoder,
+                    samples.as_ptr(),
+                    frame_size,
+                    output.as_mut_ptr(),
+                    max_bytes,
+                )
+            },
+            // SAFETY: the encoder lives until drop, `samples` holds at least the
+            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes.
+            Pcm::F32(samples) => unsafe {
+                c::opus_encode_float(
+                    encoder,
+                    samples.as_ptr(),
+                    frame_size,
+                    output.as_mut_ptr(),
+                    max_bytes,
+                )
+            },
+        }
     }
 
     /// Encodes one frame of interleaved `pcm`, or returns the C error code.
@@ -471,6 +928,16 @@ fn to_status<T: TryInto<i32>>(result: Result<T, ErrorCode>) -> i32 {
         Ok(value) => value.try_into().unwrap_or(i32::MAX),
         Err(code) => i32::from(code),
     }
+}
+
+/// Applies a 0/1 C flag through `set`, and returns `OPUS_BAD_ARG` for any other value.
+fn set_flag(value: i32, set: impl FnOnce(bool)) -> i32 {
+    match value {
+        0 => set(false),
+        1 => set(true),
+        _ => return OPUS_BAD_ARG,
+    }
+    OPUS_OK
 }
 
 fn compare_codes(rust: i32, c: i32) -> Result<(), Divergence> {

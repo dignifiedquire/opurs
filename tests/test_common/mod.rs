@@ -8,6 +8,8 @@
 //! test as a separate binary, so items used by only a subset of tests appear
 //! unused in the others.
 
+pub mod signal;
+
 // ---------------------------------------------------------------------------
 // Deterministic RNG — Marsaglia MWC, matches upstream fast_rand() exactly
 // ---------------------------------------------------------------------------

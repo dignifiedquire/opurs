@@ -2563,32 +2563,22 @@ pub fn quant_all_bands<'a>(
                     _y_save[..n].copy_from_slice(&y_band[..n]);
                     // Try theta_round = -1
                     ctx.theta_round = -1;
-                    let (lowband_ref, lowband_out_ref_theta): (
-                        Option<&mut [f32]>,
-                        Option<&mut [f32]>,
-                    ) = if last != 0 {
-                        (
-                            if effective_lowband != -1 {
-                                Some(&mut _norm[effective_lowband as usize..])
-                            } else {
-                                None
-                            },
-                            None,
-                        )
+                    // The lowband can overlap this band's output, and C reads it before writing
+                    // the output, so each attempt reads a copy taken right before it.
+                    let mut lowband_theta_buf = [0.0f32; 176];
+                    if effective_lowband != -1 {
+                        let lb_start = effective_lowband as usize;
+                        lowband_theta_buf[..n].copy_from_slice(&_norm[lb_start..lb_start + n]);
+                    }
+                    let lowband_ref = if effective_lowband != -1 {
+                        Some(&mut lowband_theta_buf[..n])
                     } else {
-                        debug_assert!(
-                            effective_lowband == -1
-                                || (effective_lowband as usize + n <= norm_band_out_off)
-                        );
-                        let (norm_low, norm_out) = _norm.split_at_mut(norm_band_out_off);
-                        (
-                            if effective_lowband != -1 {
-                                Some(&mut norm_low[effective_lowband as usize..])
-                            } else {
-                                None
-                            },
-                            Some(norm_out),
-                        )
+                        None
+                    };
+                    let lowband_out_ref_theta = if last != 0 {
+                        None
+                    } else {
+                        Some(&mut _norm[norm_band_out_off..])
                     };
                     x_cm = quant_band_stereo(
                         &mut ctx,
@@ -2639,31 +2629,20 @@ pub fn quant_all_bands<'a>(
                             dual_stereo,
                         );
                     }
-                    let (lowband_ref2, lowband_out_ref2): (Option<&mut [f32]>, Option<&mut [f32]>) =
-                        if last != 0 {
-                            (
-                                if effective_lowband != -1 {
-                                    Some(&mut _norm[effective_lowband as usize..])
-                                } else {
-                                    None
-                                },
-                                None,
-                            )
-                        } else {
-                            debug_assert!(
-                                effective_lowband == -1
-                                    || (effective_lowband as usize + n <= norm_band_out_off)
-                            );
-                            let (norm_low, norm_out) = _norm.split_at_mut(norm_band_out_off);
-                            (
-                                if effective_lowband != -1 {
-                                    Some(&mut norm_low[effective_lowband as usize..])
-                                } else {
-                                    None
-                                },
-                                Some(norm_out),
-                            )
-                        };
+                    if effective_lowband != -1 {
+                        let lb_start = effective_lowband as usize;
+                        lowband_theta_buf[..n].copy_from_slice(&_norm[lb_start..lb_start + n]);
+                    }
+                    let lowband_ref2 = if effective_lowband != -1 {
+                        Some(&mut lowband_theta_buf[..n])
+                    } else {
+                        None
+                    };
+                    let lowband_out_ref2 = if last != 0 {
+                        None
+                    } else {
+                        Some(&mut _norm[norm_band_out_off..])
+                    };
                     let scratch2: Option<&mut [f32]> = if have_scratch {
                         if use_alloc_scratch {
                             Some(&mut _lowband_scratch)
