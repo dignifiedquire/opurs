@@ -472,7 +472,7 @@ pub fn remove_doubling(
     let mut xcorr: [f32; 3] = [0.0; 3];
     let mut best_xy: f32;
     let mut best_yy: f32;
-    let offset: i32;
+
     let minperiod0: i32 = minperiod;
     maxperiod /= 2;
     minperiod /= 2;
@@ -570,13 +570,13 @@ pub fn remove_doubling(
             arch,
         );
     }
-    if xcorr[2] - xcorr[0] > 0.7f32 * (xcorr[1] - xcorr[0]) {
-        offset = 1;
+    let offset: i32 = if xcorr[2] - xcorr[0] > 0.7f32 * (xcorr[1] - xcorr[0]) {
+        1
     } else if xcorr[0] - xcorr[2] > 0.7f32 * (xcorr[1] - xcorr[2]) {
-        offset = -1;
+        -1
     } else {
-        offset = 0;
-    }
+        0
+    };
     if pg > g {
         pg = g;
     }

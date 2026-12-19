@@ -2206,14 +2206,13 @@ impl OpusEncoder {
         }
         if !multiframe_fixed && analysis_info.valid != 0 {
             if self.signal_type == OPUS_AUTO {
-                let prob: f32;
-                if self.prev_mode == 0 {
-                    prob = analysis_info.music_prob;
+                let prob: f32 = if self.prev_mode == 0 {
+                    analysis_info.music_prob
                 } else if self.prev_mode == MODE_CELT_ONLY {
-                    prob = analysis_info.music_prob_max;
+                    analysis_info.music_prob_max
                 } else {
-                    prob = analysis_info.music_prob_min;
-                }
+                    analysis_info.music_prob_min
+                };
                 self.voice_ratio = (0.5 + (100.0 * (1.0 - prob))).floor() as i32;
             }
             let analysis_bandwidth: i32 = analysis_info.bandwidth;
@@ -2529,18 +2528,19 @@ impl OpusEncoder {
             self.bandwidth = OPUS_BANDWIDTH_NARROWBAND;
         }
         if !multiframe_fixed && self.detected_bandwidth != 0 && self.user_bandwidth == OPUS_AUTO {
-            let min_detected_bandwidth: i32;
-            if equiv_rate <= 18000 * self.stream_channels && self.mode == MODE_CELT_ONLY {
-                min_detected_bandwidth = OPUS_BANDWIDTH_NARROWBAND;
+            let min_detected_bandwidth: i32 = if equiv_rate <= 18000 * self.stream_channels
+                && self.mode == MODE_CELT_ONLY
+            {
+                OPUS_BANDWIDTH_NARROWBAND
             } else if equiv_rate <= 24000 * self.stream_channels && self.mode == MODE_CELT_ONLY {
-                min_detected_bandwidth = OPUS_BANDWIDTH_MEDIUMBAND;
+                OPUS_BANDWIDTH_MEDIUMBAND
             } else if equiv_rate <= 30000 * self.stream_channels {
-                min_detected_bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+                OPUS_BANDWIDTH_WIDEBAND
             } else if equiv_rate <= 44000 * self.stream_channels {
-                min_detected_bandwidth = OPUS_BANDWIDTH_SUPERWIDEBAND;
+                OPUS_BANDWIDTH_SUPERWIDEBAND
             } else {
-                min_detected_bandwidth = OPUS_BANDWIDTH_FULLBAND;
-            }
+                OPUS_BANDWIDTH_FULLBAND
+            };
             self.detected_bandwidth = if self.detected_bandwidth > min_detected_bandwidth {
                 self.detected_bandwidth
             } else {
