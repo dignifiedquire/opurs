@@ -1475,6 +1475,7 @@ fn dynalloc_analysis(
     spread_weight: &mut [i32],
     tone_freq: f32,
     toneishness: f32,
+    qext_scale: i32,
 ) -> f32 {
     let mut i: i32;
     let mut c: i32;
@@ -1767,8 +1768,9 @@ fn dynalloc_analysis(
         // Compensate for Opus' under-allocation on tones.
         if toneishness > 0.98 {
             // C multiplies in float, then divides by `M_PI` in double.
-            let freq_bin =
-                (0.5 + f64::from(tone_freq * 120.0) / std::f64::consts::PI).floor() as i32;
+            let freq_bin = (0.5
+                + f64::from(qext_scale as f32 * tone_freq * 120.0) / std::f64::consts::PI)
+                .floor() as i32;
             for i in start..end {
                 if freq_bin >= e_bands[i as usize] as i32
                     && freq_bin <= e_bands[(i + 1) as usize] as i32
@@ -2008,12 +2010,13 @@ fn run_prefilter(
         // If we detect that the signal is dominated by a single tone, don't rely
         // on the standard pitch estimator, as it can become unreliable.
         let mut multiple = 1i32;
-        let mut tf = tone_freq * qext_scale as f32;
+        let mut tone_freq = tone_freq;
         // Using aliased version of the postfilter above 24 kHz.
         // Threshold is purposely slightly above pi to avoid triggering for fs=48kHz.
-        if tf >= 3.1416f32 {
-            tf = 3.141593f32 - tf;
+        if tone_freq * qext_scale as f32 >= 3.1416f32 {
+            tone_freq = 3.141593f32 - tone_freq;
         }
+        let tf = tone_freq * qext_scale as f32;
         // If the pitch is too high for our post-filter, apply pitch doubling
         // until we can get something that fits.
         while tf >= multiple as f32 * 0.39 {
@@ -3147,6 +3150,7 @@ pub fn celt_encode_with_ec<'b>(
         &mut spread_weight,
         tone_freq,
         toneishness,
+        qext_scale,
     );
     let mut tf_res = [0i32; MAX_BANDS_ENC];
     if enable_tf_analysis != 0 {
