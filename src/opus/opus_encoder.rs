@@ -640,12 +640,14 @@ impl OpusEncoder {
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
-        self.celt_enc.disable_inv = disabled as i32;
+        if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+            self.celt_enc.disable_inv = disabled as i32;
+        }
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn phase_inversion_disabled(&self) -> bool {
-        self.celt_enc.disable_inv != 0
+        self.application != OPUS_APPLICATION_RESTRICTED_SILK && self.celt_enc.disable_inv != 0
     }
 
     /// Enable or disable QEXT (Quality Extension / Opus HD).
