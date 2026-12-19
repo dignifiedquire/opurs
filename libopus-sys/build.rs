@@ -486,12 +486,22 @@ fn build_opus() {
         opus_build_dir.display()
     );
 
-    // Re-run on any changes to sources, headers, or .mk files
+    // Re-run on any changes to sources, headers, or .mk files. Cargo reruns the build script on
+    // every build when a watched path is missing, so extra sources are watched where they live.
     for source in sources.iter().chain(headers.iter()) {
+        if extra_sources
+            .iter()
+            .any(|(_, rel_dest)| rel_dest.as_path() == Path::new(source))
+        {
+            continue;
+        }
         println!(
             "cargo:rerun-if-changed={}",
             opus_source_path.join(source).display()
         );
+    }
+    for (abs_src, _) in &extra_sources {
+        println!("cargo:rerun-if-changed={}", abs_src.display());
     }
     for mk_file in &[
         "opus_sources.mk",
