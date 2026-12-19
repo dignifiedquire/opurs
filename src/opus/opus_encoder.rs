@@ -3072,13 +3072,14 @@ impl OpusEncoder {
             self.celt_enc.force_intra = (celt_pred_i == 0) as i32;
             if self.mode == MODE_HYBRID {
                 if self.use_vbr != 0 {
-                    self.celt_enc.bitrate = self.bitrate_bps - self.silk_mode.bit_rate;
+                    self.celt_enc
+                        .set_bitrate(self.bitrate_bps - self.silk_mode.bit_rate);
                     self.celt_enc.constrained_vbr = 0;
                 }
             } else if self.use_vbr != 0 {
                 self.celt_enc.vbr = 1;
                 self.celt_enc.constrained_vbr = self.vbr_constraint;
-                self.celt_enc.bitrate = self.bitrate_bps;
+                self.celt_enc.set_bitrate(self.bitrate_bps);
             }
         }
         let vla_1 = (self.channels * self.fs / 400) as usize;
@@ -3283,7 +3284,8 @@ impl OpusEncoder {
                     && self.mode == MODE_HYBRID
                     && self.use_vbr != 0
                 {
-                    self.celt_enc.bitrate = self.bitrate_bps - self.silk_mode.bit_rate;
+                    self.celt_enc
+                        .set_bitrate(self.bitrate_bps - self.silk_mode.bit_rate);
                 }
                 self.celt_enc.vbr = self.use_vbr;
                 // When using DRED CBR, make the CELT part VBR and have DRED pick up the slack.
@@ -3295,7 +3297,7 @@ impl OpusEncoder {
                     if self.mode == MODE_HYBRID {
                         celt_bitrate -= self.silk_mode.bit_rate;
                     }
-                    self.celt_enc.bitrate = celt_bitrate;
+                    self.celt_enc.set_bitrate(celt_bitrate);
                 }
                 #[cfg(feature = "qext")]
                 let mut celt_compr_bytes = nb_compr_bytes;

@@ -440,8 +440,15 @@ impl OpusCustomEncoder {
         self.signalling = signalling;
     }
 
+    /// Sets the bitrate, clamped to 750 kb/s per channel, as upstream's `OPUS_SET_BITRATE` does.
+    ///
+    /// Upstream rejects values of 500 or less other than `OPUS_BITRATE_MAX`, so those leave the
+    /// bitrate unchanged.
     pub fn set_bitrate(&mut self, bitrate: i32) {
-        self.bitrate = bitrate;
+        if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
+            return;
+        }
+        self.bitrate = bitrate.min(750000 * self.channels);
     }
 
     pub fn set_vbr(&mut self, vbr: i32) {
