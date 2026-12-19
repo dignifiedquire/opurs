@@ -1194,7 +1194,7 @@ fn opus_decode_frame(
             i += 1;
         }
     }
-    if data.is_none() {
+    if len <= 1 {
         st.range_final = 0;
     } else {
         st.range_final ^= redundant_rng;

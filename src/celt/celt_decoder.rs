@@ -113,14 +113,14 @@ fn qext_hash_slice(x: &[f32]) -> u64 {
 pub const PLC_PITCH_LAG_MAX: i32 = 720;
 pub const PLC_PITCH_LAG_MIN: i32 = 100;
 pub const DECODE_BUFFER_SIZE: usize = 2048;
-const SIG_SAT: f32 = 536_870_911.0;
 const FROM_OPUS_TABLE: [u8; 16] = [
     0x80, 0x88, 0x90, 0x98, 0x40, 0x48, 0x50, 0x58, 0x20, 0x28, 0x30, 0x38, 0x00, 0x08, 0x10, 0x18,
 ];
 
+/// Returns `x` unchanged, as upstream's float `SATURATE` does.
 #[inline]
 fn saturate_sig(x: f32) -> f32 {
-    x.clamp(-SIG_SAT, SIG_SAT)
+    x
 }
 
 #[inline]
@@ -1453,7 +1453,8 @@ fn celt_decode_lost(
                     i += 1;
                 }
             } else if s1 < s2 {
-                let ratio: f32 = celt_sqrt((0.5 * s1 + 1.0) / (s2 + 1.0));
+                // Upstream's SHR32(S1,1) is a no-op in the float build.
+                let ratio: f32 = celt_sqrt((s1 + 1.0) / (s2 + 1.0));
                 let mut i = 0;
                 while i < overlap {
                     let tmp_g: f32 = Q15ONE - window[i as usize] * (1.0f32 - ratio);

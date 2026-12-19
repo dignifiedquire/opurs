@@ -17,7 +17,6 @@ pub const TF_SELECT_TABLE: [[i8; 8]; 4] = [
 
 pub const COMBFILTER_MAXPERIOD: i32 = 1024;
 pub const COMBFILTER_MINPERIOD: i32 = 15;
-const SIG_SAT: f32 = 536_870_911.0;
 
 const GAINS: [[f32; 3]; 3] = [
     [0.306_640_63_f32, 0.217_041_02_f32, 0.129_638_67_f32],
@@ -25,9 +24,10 @@ const GAINS: [[f32; 3]; 3] = [
     [0.799_804_7_f32, 0.100_097_656_f32, 0.0f32],
 ];
 
+/// Returns `x` unchanged, as upstream's float `SATURATE` does.
 #[inline]
 fn saturate_sig(x: f32) -> f32 {
-    x.clamp(-SIG_SAT, SIG_SAT)
+    x
 }
 
 #[cfg(feature = "qext")]
