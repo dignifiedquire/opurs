@@ -483,23 +483,22 @@ pub fn unquant_coarse_energy(
     for i in start..end {
         let mut ch = 0;
         loop {
-            let qi: i32;
             let tell = ec_tell(dec);
-            if budget - tell >= 15 {
+            let qi: i32 = if budget - tell >= 15 {
                 let pi = 2 * (i.min(20));
-                qi = ec_laplace_decode(
+                ec_laplace_decode(
                     dec,
                     ((prob_model[pi as usize] as i32) << 7) as u32,
                     (prob_model[(pi + 1) as usize] as i32) << 6,
-                );
+                )
             } else if budget - tell >= 2 {
                 let raw = ec_dec_icdf(dec, &SMALL_ENERGY_ICDF, 2);
-                qi = raw >> 1 ^ -(raw & 1);
+                raw >> 1 ^ -(raw & 1)
             } else if budget - tell >= 1 {
-                qi = -ec_dec_bit_logp(dec, 1);
+                -ec_dec_bit_logp(dec, 1)
             } else {
-                qi = -1;
-            }
+                -1
+            };
             let q = qi as f32;
             old_ebands[(i + ch * nb_ebands) as usize] =
                 (-9.0f32).max(old_ebands[(i + ch * nb_ebands) as usize]);

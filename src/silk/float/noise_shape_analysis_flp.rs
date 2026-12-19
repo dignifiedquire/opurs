@@ -146,7 +146,7 @@ pub fn silk_noise_shape_analysis_flp(
     let n_segs: i32;
     let mut snr_adj_d_b: f32;
     let mut harm_shape_gain: f32;
-    let tilt: f32;
+
     let mut nrg: f32;
     let mut log_energy: f32;
     let mut log_energy_prev: f32;
@@ -301,7 +301,7 @@ pub fn silk_noise_shape_analysis_flp(
                 * (ps_enc.s_cmn.input_quality_bands_q15[0_usize] as f32 * (1.0f32 / 32768.0f32)
                     - 1.0f32));
     strength *= ps_enc.s_cmn.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-    if ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
+    let tilt: f32 = if ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
         k = 0;
         while k < ps_enc.s_cmn.nb_subfr as i32 {
             b = 0.2f32 / ps_enc.s_cmn.fs_k_hz as f32
@@ -310,11 +310,11 @@ pub fn silk_noise_shape_analysis_flp(
             ps_enc_ctrl.lf_ar_shp[k as usize] = 1.0f32 - b - b * strength;
             k += 1;
         }
-        tilt = -HP_NOISE_COEF
+        -HP_NOISE_COEF
             - (1_f32 - HP_NOISE_COEF)
                 * HARM_HP_NOISE_COEF
                 * ps_enc.s_cmn.speech_activity_q8 as f32
-                * (1.0f32 / 256.0f32);
+                * (1.0f32 / 256.0f32)
     } else {
         b = 1.3f32 / ps_enc.s_cmn.fs_k_hz as f32;
         ps_enc_ctrl.lf_ma_shp[0_usize] = -1.0f32 + b;
@@ -325,8 +325,8 @@ pub fn silk_noise_shape_analysis_flp(
             ps_enc_ctrl.lf_ar_shp[k as usize] = ps_enc_ctrl.lf_ar_shp[0_usize];
             k += 1;
         }
-        tilt = -HP_NOISE_COEF;
-    }
+        -HP_NOISE_COEF
+    };
     if USE_HARM_SHAPING != 0 && ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
         harm_shape_gain = HARMONIC_SHAPING;
         harm_shape_gain += HIGH_RATE_OR_LOW_QUALITY_HARMONIC_SHAPING

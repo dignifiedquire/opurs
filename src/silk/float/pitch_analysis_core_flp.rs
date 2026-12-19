@@ -74,7 +74,7 @@ pub fn silk_pitch_analysis_core_flp(
     let mut lag_new: i32;
     let mut cbk_size: i32;
     let mut lag_log2: f32;
-    let prev_lag_log2: f32;
+
     let mut delta_lag_log2_sqr: f32;
     let mut energies_st3: [[[f32; 5]; 34]; 4] = [[[0.; 5]; 34]; 4];
     let mut cross_corr_st3: [[[f32; 5]; 34]; 4] = [[[0.; 5]; 34]; 4];
@@ -314,16 +314,16 @@ pub fn silk_pitch_analysis_core_flp(
     ccmax_b = -1000.0f32;
     cbimax = 0;
     lag = -1;
-    if prev_lag > 0 {
+    let prev_lag_log2: f32 = if prev_lag > 0 {
         if fs_k_hz == 12 {
             prev_lag = ((prev_lag as u32) << 1) as i32 / 3;
         } else if fs_k_hz == 16 {
             prev_lag >>= 1;
         }
-        prev_lag_log2 = silk_log2(prev_lag as f32 as f64);
+        silk_log2(prev_lag as f32 as f64)
     } else {
-        prev_lag_log2 = 0 as f32;
-    }
+        0 as f32
+    };
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         cbk_size = PE_NB_CBKS_STAGE2_EXT as i32;
         lag_cb = &SILK_CB_LAGS_STAGE2;

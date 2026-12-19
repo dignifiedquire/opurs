@@ -309,22 +309,20 @@ pub fn silk_decode(
     n = 0;
     while n < dec_control.n_channels_internal {
         if n == 0 || has_side != 0 {
-            let cond_coding_0: i32;
             let frame_index: i32 = channel_state[0].n_frames_decoded - n;
-            if frame_index <= 0 {
-                cond_coding_0 = CODE_INDEPENDENTLY;
+            let cond_coding_0: i32 = if frame_index <= 0 {
+                CODE_INDEPENDENTLY
             } else if lost_flag == FLAG_DECODE_LBRR {
-                cond_coding_0 =
-                    if channel_state[n as usize].lbrr_flags[(frame_index - 1) as usize] != 0 {
-                        CODE_CONDITIONALLY
-                    } else {
-                        CODE_INDEPENDENTLY
-                    };
+                if channel_state[n as usize].lbrr_flags[(frame_index - 1) as usize] != 0 {
+                    CODE_CONDITIONALLY
+                } else {
+                    CODE_INDEPENDENTLY
+                }
             } else if n > 0 && ps_dec.prev_decode_only_middle {
-                cond_coding_0 = CODE_INDEPENDENTLY_NO_LTP_SCALING;
+                CODE_INDEPENDENTLY_NO_LTP_SCALING
             } else {
-                cond_coding_0 = CODE_CONDITIONALLY;
-            }
+                CODE_CONDITIONALLY
+            };
             let ch_off = if n == 0 { ch0_off } else { ch1_off };
             let out_slice = &mut samples_out1_tmp_storage[ch_off + 2..ch_off + 2 + frame_len];
 

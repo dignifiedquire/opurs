@@ -1909,12 +1909,12 @@ fn run_test(
                 );
 
                 std::fs::write(
-                    dump_directory.join(format!("{}_upstream.dec", &name_base)),
+                    dump_directory.join(format!("{}_upstream.dec", name_base)),
                     &upstream_decoded,
                 )
                 .expect("writing upstream decode dump");
                 std::fs::write(
-                    dump_directory.join(format!("{}_rust.dec", &name_base)),
+                    dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
                 )
                 .expect("writing rust decode dump");
@@ -2025,12 +2025,12 @@ fn run_test(
                         "mono"
                     );
                     std::fs::write(
-                        dump_directory.join(format!("{}_rust.dec", &name_base)),
+                        dump_directory.join(format!("{}_rust.dec", name_base)),
                         &rust_decoded,
                     )
                     .expect("writing compliance decode dump");
                     std::fs::write(
-                        dump_directory.join(format!("{}_upstream.dec", &name_base)),
+                        dump_directory.join(format!("{}_upstream.dec", name_base)),
                         &upstream_decoded,
                     )
                     .expect("writing upstream compliance decode dump");
@@ -2067,7 +2067,7 @@ fn run_test(
                 );
 
                 std::fs::write(
-                    dump_directory.join(format!("{}_rust.dec", &name_base)),
+                    dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
                 )
                 .expect("writing compliance decode dump");
@@ -2280,12 +2280,12 @@ fn run_test(
                 );
 
                 std::fs::write(
-                    dump_directory.join(format!("{}_upstream.dec", &name_base)),
+                    dump_directory.join(format!("{}_upstream.dec", name_base)),
                     &upstream_decoded,
                 )
                 .expect("writing upstream dnn decode dump");
                 std::fs::write(
-                    dump_directory.join(format!("{}_rust.dec", &name_base)),
+                    dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
                 )
                 .expect("writing rust dnn decode dump");
@@ -2405,22 +2405,22 @@ fn run_test(
             if let Some(dump_directory) = dump_directory {
                 let name_base = format!("{}_ms_{}", test_vector.suite.as_str(), test_vector.name);
                 std::fs::write(
-                    dump_directory.join(format!("{}_upstream.enc", &name_base)),
+                    dump_directory.join(format!("{}_upstream.enc", name_base)),
                     &upstream_encoded,
                 )
                 .expect("writing upstream multistream encode dump");
                 std::fs::write(
-                    dump_directory.join(format!("{}_rust.enc", &name_base)),
+                    dump_directory.join(format!("{}_rust.enc", name_base)),
                     &rust_encoded,
                 )
                 .expect("writing rust multistream encode dump");
                 std::fs::write(
-                    dump_directory.join(format!("{}_upstream.dec", &name_base)),
+                    dump_directory.join(format!("{}_upstream.dec", name_base)),
                     &upstream_decoded,
                 )
                 .expect("writing upstream multistream decode dump");
                 std::fs::write(
-                    dump_directory.join(format!("{}_rust.dec", &name_base)),
+                    dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
                 )
                 .expect("writing rust multistream decode dump");
@@ -2824,22 +2824,22 @@ fn run_test(
                     let name_base =
                         format!("{}_proj_{}", test_vector.suite.as_str(), test_vector.name);
                     std::fs::write(
-                        dump_directory.join(format!("{}_upstream.enc", &name_base)),
+                        dump_directory.join(format!("{}_upstream.enc", name_base)),
                         &upstream_dump,
                     )
                     .expect("writing upstream projection encode dump");
                     std::fs::write(
-                        dump_directory.join(format!("{}_rust.enc", &name_base)),
+                        dump_directory.join(format!("{}_rust.enc", name_base)),
                         &rust_dump,
                     )
                     .expect("writing rust projection encode dump");
                     std::fs::write(
-                        dump_directory.join(format!("{}_upstream.dec", &name_base)),
+                        dump_directory.join(format!("{}_upstream.dec", name_base)),
                         &upstream_decode_dump,
                     )
                     .expect("writing upstream projection decode dump");
                     std::fs::write(
-                        dump_directory.join(format!("{}_rust.dec", &name_base)),
+                        dump_directory.join(format!("{}_rust.dec", name_base)),
                         &rust_decode_dump,
                     )
                     .expect("writing rust projection decode dump");

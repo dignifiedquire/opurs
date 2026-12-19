@@ -2,7 +2,11 @@
 set -euo pipefail
 
 : "${OPUS_OPUSHD_TEST_VECTORS_URL:?OPUS_OPUSHD_TEST_VECTORS_URL is required}"
+: "${OPUS_OPUSHD_TEST_VECTORS_SHA256:?OPUS_OPUSHD_TEST_VECTORS_SHA256 is required}"
 : "${OPUS_DRED_TEST_VECTORS_URL:?OPUS_DRED_TEST_VECTORS_URL is required}"
+: "${OPUS_DRED_TEST_VECTORS_SHA256:?OPUS_DRED_TEST_VECTORS_SHA256 is required}"
+
+verify=$(dirname "$0")/verify_sha256.sh
 
 need_opushd=0
 need_dred=0
@@ -24,6 +28,7 @@ if [ "$need_opushd" -eq 1 ]; then
   if [ ! -f opushd_testvectors.tar.gz ]; then
     curl -L "$OPUS_OPUSHD_TEST_VECTORS_URL" -o opushd_testvectors.tar.gz
   fi
+  "$verify" opushd_testvectors.tar.gz "$OPUS_OPUSHD_TEST_VECTORS_SHA256"
   rm -rf opushd_tmp
   mkdir -p opushd_tmp
   tar -xzf opushd_testvectors.tar.gz -C opushd_tmp
@@ -35,6 +40,7 @@ if [ "$need_dred" -eq 1 ]; then
   if [ ! -f dred_testvectors.tar.gz ]; then
     curl -L "$OPUS_DRED_TEST_VECTORS_URL" -o dred_testvectors.tar.gz
   fi
+  "$verify" dred_testvectors.tar.gz "$OPUS_DRED_TEST_VECTORS_SHA256"
   rm -rf dred_tmp
   mkdir -p dred_tmp
   tar -xzf dred_testvectors.tar.gz -C dred_tmp

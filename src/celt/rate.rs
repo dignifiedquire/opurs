@@ -561,16 +561,23 @@ fn ec_enc_depth(enc: &mut EcCtx, depth: i32, cap: i32, last: &mut i32) {
 /// Upstream C: celt/rate.c:ec_dec_depth
 #[cfg(feature = "qext")]
 fn ec_dec_depth(dec: &mut EcCtx, cap: i32, last: &mut i32) -> i32 {
-    let sym;
-    if *last == 0 {
+    let sym = if *last == 0 {
         let s = ec_dec_icdf(dec, &LAST_ZERO, 7);
-        sym = if s == 2 { 3 } else { s };
+        if s == 2 {
+            3
+        } else {
+            s
+        }
     } else if *last == cap {
         let s = ec_dec_icdf(dec, &LAST_CAP, 7);
-        sym = if s == 2 { 3 } else { s };
+        if s == 2 {
+            3
+        } else {
+            s
+        }
     } else {
-        sym = ec_dec_icdf(dec, &LAST_OTHER, 7);
-    }
+        ec_dec_icdf(dec, &LAST_OTHER, 7)
+    };
     let depth = if sym == 0 {
         0
     } else if sym == 1 {

@@ -16,9 +16,14 @@ env:
   OPUS_DNN_DATA_SHA256: a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e
   OPUS_DNN_DATA_CACHE_KEY: dnn-weights-opus-upstream-a5177ec6-v2
   OPUS_TEST_VECTORS_URL: https://www.ietf.org/proceedings/98/slides/materials-98-codec-opus-newvectors-00.tar.gz
-  OPUS_OPUSHD_TEST_VECTORS_URL: https://media.xiph.org/opus/ietf/opushd_testvectors.tar.gz
+  OPUS_TEST_VECTORS_SHA256: 6b26a22f9ba87b2b836906a9bb7afec5f8e54d49553b1200382520ee6fedfa55
+  # The v01 archive matches libopus 1.6.1. xiph replaced opushd_testvectors.tar.gz on
+  # 2026-06-12 with vectors for the changed QEXT bitstream of upstream main.
+  OPUS_OPUSHD_TEST_VECTORS_URL: https://media.xiph.org/opus/ietf/opushd_testvectors_v01.tar.gz
+  OPUS_OPUSHD_TEST_VECTORS_SHA256: 18c86962229b9dfff31b8c31b77e296c317110f682086d3e308c82a8f3b56688
   OPUS_DRED_TEST_VECTORS_URL: https://media.xiph.org/opus/ietf/dred_testvectors.tar.gz
-  OPUS_TEST_VECTORS_CACHE_KEY: opus-newvectors-materials98-v2
+  OPUS_DRED_TEST_VECTORS_SHA256: 0af7a068783d9d1397a67ed7896615d0777fb69fa258e4f192dea4f61226ad31
+  OPUS_TEST_VECTORS_CACHE_KEY: opus-newvectors-materials98-v3
 
 jobs:
   fuzz:
@@ -83,7 +88,7 @@ jobs:
       - name: Checkout upstream libopus tree
         run: |
           mkdir -p ../libopus
-          git clone --depth=1 https://gitlab.xiph.org/xiph/opus.git ../libopus/opus
+          git clone --depth=1 --branch v1.6.1 https://gitlab.xiph.org/xiph/opus.git ../libopus/opus
       - name: Validate Upstream C references
         run: ./scripts/check_upstream_refs.sh
 
@@ -285,6 +290,7 @@ jobs:
         shell: bash
         run: |
           curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
+          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
           tar -xzf vectors.tar.gz
       - name: Ensure OpusHD and DRED vectors
         shell: bash
@@ -491,6 +497,7 @@ jobs:
         shell: bash
         run: |
           curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
+          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
           tar -xzf vectors.tar.gz
       - name: Ensure OpusHD and DRED vectors
         shell: bash
@@ -591,6 +598,7 @@ jobs:
         shell: bash
         run: |
           curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
+          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
           tar -xzf vectors.tar.gz
       - name: Ensure OpusHD and DRED vectors (major platforms)
         if: matrix.major_platform
@@ -722,6 +730,7 @@ jobs:
         if: steps.test-vectors-cache.outputs.cache-hit != 'true'
         run: |
           curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
+          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
           tar -xzf vectors.tar.gz
       - name: Run DNN vector tests (full matrix)
         run: cargo run --release --features tools-dnn --target ${{ matrix.target }} --example run_vectors2 -- --dnn-only --matrix full opus_newvectors

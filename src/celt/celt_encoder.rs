@@ -1787,7 +1787,7 @@ fn dynalloc_analysis(
         i = start;
         while i < end {
             let boost: i32;
-            let boost_bits: i32;
+
             follower[i as usize] = if follower[i as usize] < 4_f32 {
                 follower[i as usize]
             } else {
@@ -1795,16 +1795,16 @@ fn dynalloc_analysis(
             };
             let width: i32 =
                 (channels * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32)) << lm;
-            if width < 6 {
+            let boost_bits: i32 = if width < 6 {
                 boost = follower[i as usize] as i32;
-                boost_bits = (boost * width) << BITRES;
+                (boost * width) << BITRES
             } else if width > 48 {
                 boost = (follower[i as usize] * 8_f32) as i32;
-                boost_bits = ((boost * width) << BITRES) / 8;
+                ((boost * width) << BITRES) / 8
             } else {
                 boost = (follower[i as usize] * width as f32 / 6_f32) as i32;
-                boost_bits = (boost * 6) << BITRES;
-            }
+                (boost * 6) << BITRES
+            };
             if (vbr == 0 || constrained_vbr != 0 && is_transient == 0)
                 && (tot_boost + boost_bits) >> BITRES >> 3 > 2 * effective_bytes / 3
             {
@@ -3490,18 +3490,17 @@ pub fn celt_encode_with_ec<'b>(
     bits -= anti_collapse_rsv;
     signal_bandwidth = end - 1;
     if st.analysis.valid != 0 {
-        let min_bandwidth: i32;
-        if equiv_rate < 32000 * channels {
-            min_bandwidth = 13;
+        let min_bandwidth: i32 = if equiv_rate < 32000 * channels {
+            13
         } else if equiv_rate < 48000 * channels {
-            min_bandwidth = 16;
+            16
         } else if equiv_rate < 60000 * channels {
-            min_bandwidth = 18;
+            18
         } else if equiv_rate < 80000 * channels {
-            min_bandwidth = 19;
+            19
         } else {
-            min_bandwidth = 20;
-        }
+            20
+        };
         signal_bandwidth = if st.analysis.bandwidth > min_bandwidth {
             st.analysis.bandwidth
         } else {

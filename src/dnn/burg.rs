@@ -181,8 +181,7 @@ pub fn silk_burg_analysis(
         }
     }
 
-    let nrg_f;
-    if reached_max_gain {
+    let nrg_f = if reached_max_gain {
         // Convert to float
         for k in 0..d {
             a[k] = -af[k] as f32;
@@ -192,7 +191,7 @@ pub fn silk_burg_analysis(
             c0 -= silk_energy_flp(&x[s * subfr_length..s * subfr_length + d]);
         }
         // Approximate residual energy
-        nrg_f = c0 * inv_gain;
+        c0 * inv_gain
     } else {
         // Compute residual energy and store coefficients
         let mut nrg = caf[0];
@@ -203,8 +202,8 @@ pub fn silk_burg_analysis(
             tmp1 += atmp * atmp;
             a[k] = -atmp as f32;
         }
-        nrg_f = nrg - FIND_LPC_COND_FAC * c0 * tmp1;
-    }
+        nrg - FIND_LPC_COND_FAC * c0 * tmp1
+    };
 
     // Return residual energy
     if nrg_f < 0.0 {

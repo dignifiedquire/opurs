@@ -58,6 +58,10 @@ clap = { version = "4", features = ["derive"], optional = true }
 rayon = { version = "1.7", optional = true }
 indicatif = { version = "0.17", features = ["rayon"], optional = true }
 
+[lints.clippy]
+# Index loops mirror the upstream C loops they port.
+needless_range_loop = "allow"
+
 [dev-dependencies]
 getrandom = "0.2.15"
 insta = "1.29.0"

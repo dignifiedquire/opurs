@@ -588,15 +588,14 @@ pub fn silk_encode_api(
                 }
             }
             if channel_rate_bps > 0 {
-                let cond_coding_0: i32;
                 silk_control_snr(&mut ps_enc.state_fxx[n as usize].s_cmn, channel_rate_bps);
-                if ps_enc.state_fxx[0].s_cmn.n_frames_encoded - n <= 0 {
-                    cond_coding_0 = CODE_INDEPENDENTLY;
+                let cond_coding_0: i32 = if ps_enc.state_fxx[0].s_cmn.n_frames_encoded - n <= 0 {
+                    CODE_INDEPENDENTLY
                 } else if n > 0 && ps_enc.prev_decode_only_middle != 0 {
-                    cond_coding_0 = CODE_INDEPENDENTLY_NO_LTP_SCALING;
+                    CODE_INDEPENDENTLY_NO_LTP_SCALING
                 } else {
-                    cond_coding_0 = CODE_CONDITIONALLY;
-                }
+                    CODE_CONDITIONALLY
+                };
                 let ps_range_enc = ps_range_enc.as_deref_mut();
                 ret = silk_encode_frame_flp(
                     &mut ps_enc.state_fxx[n as usize],
