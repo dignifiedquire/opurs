@@ -919,12 +919,23 @@ fn celt_preemphasis(
             i += 1;
         }
     }
-    i = 0;
-    while i < n_i32 {
-        let x_0: f32 = inp[i as usize];
-        inp[i as usize] = x_0 - m;
-        m = coef0 * x_0;
-        i += 1;
+    if coef[1] != 0.0 {
+        // Only the 96 kHz mode has a non-zero coef[1], and it uses an IIR pre-emphasis.
+        let coef1 = coef[1];
+        let coef2 = coef[2];
+        for x in &mut inp[..n_i32 as usize] {
+            let tmp = coef2 * *x;
+            *x = tmp + m;
+            m = coef1 * *x - coef0 * tmp;
+        }
+    } else {
+        i = 0;
+        while i < n_i32 {
+            let x_0: f32 = inp[i as usize];
+            inp[i as usize] = x_0 - m;
+            m = coef0 * x_0;
+            i += 1;
+        }
     }
     *mem = m;
 }
