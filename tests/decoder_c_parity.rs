@@ -1,5 +1,7 @@
 #![cfg(feature = "tools")]
 
+use std::f64::consts::TAU;
+
 use opurs::internals::{
     OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP, OPUS_AUTO,
     OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND,
@@ -12,7 +14,7 @@ use opurs::internals::{
 use opurs::opus_private::{
     MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_SET_FORCE_MODE_REQUEST,
 };
-use opurs::tools::parity::{CEncoder, DecoderOp, DecoderPair, SampleFormat};
+use opurs::tools::parity::{CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use opurs::{opus_packet_get_nb_samples, opus_packet_parse, Channels, SampleRate};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -21,6 +23,7 @@ use proptest::test_runner::TestCaseError;
 const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
 #[cfg(feature = "qext")]
 const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
+/// Encoder frame durations, in units of 2.5 ms.
 const FRAME_UNITS: &[i32] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
 
 #[derive(Clone, Debug)]
@@ -32,6 +35,8 @@ enum Signal {
     Impulses { period: u16, amplitude: i16 },
 }
 
+/// A run of frames sharing a signal and frame duration, after `controls` are applied to the
+/// encoder.
 #[derive(Clone, Debug)]
 struct Segment {
     controls: Vec<(i32, i32)>,
@@ -48,6 +53,7 @@ struct Stream {
     segments: Vec<Segment>,
 }
 
+/// The `frame_size` of a decode call: the packet's duration, 120 ms, or a raw value.
 #[derive(Clone, Copy, Debug)]
 enum FrameSize {
     Exact,
@@ -55,6 +61,7 @@ enum FrameSize {
     Raw(u16),
 }
 
+/// What happens to a packet on its way to the decoder.
 #[derive(Clone, Debug)]
 enum Reception {
     Received,
@@ -64,12 +71,14 @@ enum Reception {
     LostWithFec,
 }
 
+/// Whether a scenario may lose packets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Network {
     Reliable,
     Lossy,
 }
 
+/// The decoder actions for a single packet.
 #[derive(Clone, Debug)]
 struct Step {
     control: Option<DecoderOp>,
@@ -78,6 +87,7 @@ struct Step {
     frame_size: FrameSize,
 }
 
+/// A stream and a decoder, with `steps` applied to the packets in turn and repeated as needed.
 #[derive(Clone, Debug)]
 struct Scenario {
     stream: Stream,
@@ -174,10 +184,30 @@ fn stream() -> impl Strategy<Value = Stream> {
         })
 }
 
+/// Caps a decoder rate at 48 kHz, because opurs 96 kHz decoders reject SILK and hybrid packets
+/// (ledger `perf-architecture/qext-96k-silk-decode-rejected`).
+fn cap_decoder_rate(rate: i32) -> i32 {
+    rate.min(48_000)
+}
+
+/// Lowers complexities 5 to 10 to 4 when deep PLC is compiled in.
+///
+/// From complexity 5, C conceals with its built-in DNN weights. The port neither
+/// loads them by default nor uses them for CELT (ledger
+/// `dnn-osce-dred/decoder-dnn-weights-not-autoloaded` and
+/// `celt-codec/deep-plc-celt-conceal-missing`).
+fn cap_decoder_complexity(complexity: i32) -> i32 {
+    if cfg!(feature = "deep-plc") && (5..=10).contains(&complexity) {
+        4
+    } else {
+        complexity
+    }
+}
+
 fn decoder_control() -> impl Strategy<Value = DecoderOp> {
     prop_oneof![
         (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
-        (-1..=11i32).prop_map(DecoderOp::SetComplexity),
+        (-1..=11i32).prop_map(|c| DecoderOp::SetComplexity(cap_decoder_complexity(c))),
         any::<bool>().prop_map(DecoderOp::SetPhaseInversionDisabled),
         any::<bool>().prop_map(DecoderOp::SetIgnoreExtensions),
         Just(DecoderOp::Reset),
@@ -227,7 +257,7 @@ fn step(network: Network) -> impl Strategy<Value = Step> {
 fn scenario(network: Network) -> impl Strategy<Value = Scenario> {
     (
         stream(),
-        prop::sample::select(SAMPLE_RATES),
+        prop::sample::select(SAMPLE_RATES).prop_map(cap_decoder_rate),
         1..=2i32,
         prop::collection::vec(step(network), 1..48),
     )
@@ -239,6 +269,7 @@ fn scenario(network: Network) -> impl Strategy<Value = Scenario> {
         })
 }
 
+/// Renders one frame of interleaved PCM, advancing the sample clock `t`.
 fn render(signal: &Signal, frame_size: usize, channels: usize, rate: i32, t: &mut u64) -> Vec<i16> {
     let mut noise = (*t as u32).wrapping_mul(2_654_435_761) | 1;
     let mut pcm = Vec::with_capacity(frame_size * channels);
@@ -249,11 +280,10 @@ fn render(signal: &Signal, frame_size: usize, channels: usize, rate: i32, t: &mu
             let sample = match *signal {
                 Signal::Silence => 0.0,
                 Signal::Sine { hz, amplitude } => {
-                    f64::from(amplitude)
-                        * (std::f64::consts::TAU * f64::from(hz) * hz_scale * phase).sin()
+                    f64::from(amplitude) * (TAU * f64::from(hz) * hz_scale * phase).sin()
                 }
                 Signal::Square { hz, amplitude } => {
-                    let s = (std::f64::consts::TAU * f64::from(hz) * hz_scale * phase).sin();
+                    let s = (TAU * f64::from(hz) * hz_scale * phase).sin();
                     f64::from(amplitude) * s.signum()
                 }
                 Signal::Noise { amplitude } => {
@@ -277,6 +307,7 @@ fn render(signal: &Signal, frame_size: usize, channels: usize, rate: i32, t: &mu
     pcm
 }
 
+/// Encodes `stream` with the C encoder and returns its packets.
 fn encode(stream: &Stream) -> Vec<Vec<u8>> {
     let mut encoder = CEncoder::new(stream.sample_rate, stream.channels, stream.application)
         .expect("C encoder accepts every generated configuration");
@@ -306,17 +337,26 @@ fn encode(stream: &Stream) -> Vec<Vec<u8>> {
     packets
 }
 
-fn conceals(op: &DecoderOp) -> bool {
+/// Returns whether `op` runs loss handling: concealment for an empty or one-byte frame, or FEC
+/// decoding.
+fn runs_loss_handling(op: &DecoderOp) -> bool {
     match op {
-        DecoderOp::Decode { packet, fec, .. } => {
-            *fec || packet.is_empty()
+        DecoderOp::Decode { packet, part, .. } => {
+            *part == PacketPart::Fec
+                || packet.is_empty()
                 || opus_packet_parse(packet)
                     .is_ok_and(|parsed| parsed.frames.iter().any(|f| f.size <= 1))
         }
-        _ => false,
+        DecoderOp::SetGain(_)
+        | DecoderOp::SetComplexity(_)
+        | DecoderOp::SetPhaseInversionDisabled(_)
+        | DecoderOp::SetIgnoreExtensions(_)
+        | DecoderOp::Reset => false,
     }
 }
 
+/// Turns `packets` into decoder operations by the scenario's steps, dropping loss handling on a
+/// reliable network.
 fn build_decoder_ops(scenario: &Scenario, packets: &[Vec<u8>], network: Network) -> Vec<DecoderOp> {
     let rate = scenario.decoder_rate;
     let max = u16::try_from(rate / 1000 * 120).expect("120 ms fits u16");
@@ -334,45 +374,49 @@ fn build_decoder_ops(scenario: &Scenario, packets: &[Vec<u8>], network: Network)
             FrameSize::Max => max,
             FrameSize::Raw(n) => n,
         };
-        let (packet, fec) = match step.reception {
-            Reception::Received => (packet.clone(), false),
+        let (packet, part) = match step.reception {
+            Reception::Received => (packet.clone(), PacketPart::Audio),
             Reception::Corrupted { at, xor } => {
                 let mut corrupted = packet.clone();
                 if !corrupted.is_empty() {
                     let at = at % corrupted.len();
                     corrupted[at] ^= xor;
                 }
-                (corrupted, false)
+                (corrupted, PacketPart::Audio)
             }
-            Reception::Truncated { keep } => (packet[..keep % (packet.len() + 1)].to_vec(), false),
-            Reception::Lost => (Vec::new(), false),
+            Reception::Truncated { keep } => (
+                packet[..keep % (packet.len() + 1)].to_vec(),
+                PacketPart::Audio,
+            ),
+            Reception::Lost => (Vec::new(), PacketPart::Audio),
             Reception::LostWithFec => match packets.get(index + 1) {
-                Some(next) => (next.clone(), true),
-                None => (Vec::new(), false),
+                Some(next) => (next.clone(), PacketPart::Fec),
+                None => (Vec::new(), PacketPart::Audio),
             },
         };
         let decode = DecoderOp::Decode {
             packet,
+            part,
             format: step.format,
             frame_size,
-            fec,
         };
-        if network == Network::Lossy || !conceals(&decode) {
+        if network == Network::Lossy || !runs_loss_handling(&decode) {
             ops.push(decode);
         }
     }
     ops
 }
 
+/// Formats `op` for a failure message, showing a packet's length and TOC byte only.
 fn format_op(op: &DecoderOp) -> String {
     match op {
         DecoderOp::Decode {
             packet,
+            part,
             format,
             frame_size,
-            fec,
         } => format!(
-            "Decode {{ len: {}, toc: {:?}, format: {format:?}, frame_size: {frame_size}, fec: {fec} }}",
+            "Decode {{ len: {}, toc: {:?}, {part:?}, {format:?}, frame_size: {frame_size} }}",
             packet.len(),
             packet.first()
         ),
@@ -380,6 +424,7 @@ fn format_op(op: &DecoderOp) -> String {
     }
 }
 
+/// Runs `scenario` through opurs and C and fails on the first divergence.
 fn run(scenario: &Scenario, network: Network) -> Result<(), TestCaseError> {
     let packets = encode(&scenario.stream);
     let sample_rate = SampleRate::try_from(scenario.decoder_rate).expect("valid rate");

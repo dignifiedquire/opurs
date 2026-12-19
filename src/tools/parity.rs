@@ -9,19 +9,63 @@ use crate::opus::opus_defines::{
     OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST,
     OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
     OPUS_GET_PITCH_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST, OPUS_OK, OPUS_RESET_STATE,
-    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
-    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+    OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BANDWIDTH_REQUEST, OPUS_SET_BITRATE_REQUEST,
+    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DRED_DURATION_REQUEST, OPUS_SET_DTX_REQUEST,
+    OPUS_SET_EXPERT_FRAME_DURATION_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_GAIN_REQUEST,
+    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
+    OPUS_SET_MAX_BANDWIDTH_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
+    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_SET_PREDICTION_DISABLED_REQUEST,
+    OPUS_SET_QEXT_REQUEST, OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
+    OPUS_SET_VBR_REQUEST,
 };
+use crate::opus::opus_private::{OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST};
 use crate::{Channels, ErrorCode, OpusDecoder, SampleRate};
 
+/// Bytes reserved for one encoded packet.
 const MAX_PACKET: usize = 4000;
+
+/// Encoder requests whose C handler reads exactly one `opus_int32` argument.
+const ENCODER_INT_REQUESTS: [i32; 20] = [
+    OPUS_SET_APPLICATION_REQUEST,
+    OPUS_SET_BITRATE_REQUEST,
+    OPUS_SET_FORCE_CHANNELS_REQUEST,
+    OPUS_SET_MAX_BANDWIDTH_REQUEST,
+    OPUS_SET_BANDWIDTH_REQUEST,
+    OPUS_SET_DTX_REQUEST,
+    OPUS_SET_COMPLEXITY_REQUEST,
+    OPUS_SET_INBAND_FEC_REQUEST,
+    OPUS_SET_PACKET_LOSS_PERC_REQUEST,
+    OPUS_SET_VBR_REQUEST,
+    OPUS_SET_VOICE_RATIO_REQUEST,
+    OPUS_SET_VBR_CONSTRAINT_REQUEST,
+    OPUS_SET_SIGNAL_REQUEST,
+    OPUS_SET_LSB_DEPTH_REQUEST,
+    OPUS_SET_EXPERT_FRAME_DURATION_REQUEST,
+    OPUS_SET_PREDICTION_DISABLED_REQUEST,
+    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+    OPUS_SET_DRED_DURATION_REQUEST,
+    OPUS_SET_QEXT_REQUEST,
+    OPUS_SET_FORCE_MODE_REQUEST,
+];
 
 /// A sample format of the decode API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SampleFormat {
+    /// 16-bit integers as `decode` and `opus_decode` write them.
     I16,
+    /// 24-bit integers in `i32` as `decode24` and `opus_decode24` write them.
     I24,
+    /// Floats as `decode_float` and `opus_decode_float` write them.
     F32,
+}
+
+/// The part of a packet a decode call reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PacketPart {
+    /// The packet's own frames.
+    Audio,
+    /// The in-band FEC data for the frame before the packet.
+    Fec,
 }
 
 /// An operation on a decoder.
@@ -29,29 +73,47 @@ pub enum SampleFormat {
 pub enum DecoderOp {
     /// Decodes `packet`, or conceals a lost packet when it is empty.
     Decode {
+        /// The packet, empty for a lost one.
         packet: Vec<u8>,
+        /// The part of `packet` to decode.
+        part: PacketPart,
+        /// The output sample format.
         format: SampleFormat,
+        /// The most samples per channel to decode, or to conceal for a lost packet.
         frame_size: u16,
-        fec: bool,
     },
+    /// Sets the output gain in Q8 dB.
     SetGain(i32),
+    /// Sets the decoder complexity.
     SetComplexity(i32),
+    /// Sets whether stereo phase inversion is disabled.
     SetPhaseInversionDisabled(bool),
+    /// Sets whether packet extensions are ignored.
     SetIgnoreExtensions(bool),
+    /// Resets the decoder state.
     Reset,
 }
 
 /// A decoder's state as its getters report it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecoderState {
+    /// The range coder state after the last decode.
     pub final_range: u32,
+    /// The duration of the last packet, in samples per channel.
     pub last_packet_duration: i32,
+    /// The bandwidth of the last packet.
     pub bandwidth: i32,
+    /// The pitch period of the last frame.
     pub pitch: i32,
+    /// The output gain in Q8 dB.
     pub gain: i32,
+    /// The output sample rate.
     pub sample_rate: i32,
+    /// The decoder complexity.
     pub complexity: i32,
+    /// 1 if stereo phase inversion is disabled.
     pub phase_inversion_disabled: i32,
+    /// 1 if packet extensions are ignored.
     pub ignore_extensions: i32,
 }
 
@@ -88,22 +150,34 @@ impl DecoderState {
 /// A difference between opurs and C.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Divergence {
+    /// Decoder creation returned different status codes.
     Creation {
+        /// The opurs status code.
         rust: i32,
+        /// The C status code.
         c: i32,
     },
+    /// An operation returned different values or error codes.
     ReturnCode {
+        /// The opurs return value.
         rust: i32,
+        /// The C return value.
         c: i32,
     },
     /// The first differing output sample, as raw bits.
     Sample {
+        /// The interleaved sample index.
         index: usize,
+        /// The opurs sample bits.
         rust: u32,
+        /// The C sample bits.
         c: u32,
     },
+    /// The getters reported different state after an operation.
     State {
+        /// The opurs state.
         rust: DecoderState,
+        /// The C state.
         c: DecoderState,
     },
 }
@@ -138,10 +212,10 @@ impl DecoderPair {
         match op {
             DecoderOp::Decode {
                 packet,
+                part,
                 format,
                 frame_size,
-                fec,
-            } => self.decode(packet, *format, *frame_size, *fec)?,
+            } => self.decode(packet, *part, *format, *frame_size)?,
             DecoderOp::SetGain(gain) => compare_codes(
                 to_status(self.rust.set_gain(*gain).map(|()| OPUS_OK)),
                 self.c.set(OPUS_SET_GAIN_REQUEST, *gain),
@@ -179,12 +253,16 @@ impl DecoderPair {
         }
     }
 
+    /// Decodes on both sides and compares return values and output samples.
+    ///
+    /// The C decoder writes up to `frame_size * channels` samples, so every output buffer
+    /// holds that many.
     fn decode(
         &mut self,
         packet: &[u8],
+        part: PacketPart,
         format: SampleFormat,
         frame_size: u16,
-        fec: bool,
     ) -> Result<(), Divergence> {
         let len = usize::from(frame_size) * self.channels;
         let frame_size = i32::from(frame_size);
@@ -194,15 +272,16 @@ impl DecoderPair {
             packet.as_ptr()
         };
         let data_len = i32::try_from(packet.len()).unwrap_or(i32::MAX);
+        let fec = part == PacketPart::Fec;
         let decode_fec = i32::from(fec);
         let decoder = self.c.0.as_ptr();
-        // The C decoder writes up to `frame_size * channels` samples, so every
-        // output buffer below must hold `len` samples.
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
                 let rust_ret = to_status(self.rust.decode(packet, &mut rust, frame_size, fec));
+                // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
+                // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decode(
                         decoder,
@@ -221,6 +300,8 @@ impl DecoderPair {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
                 let rust_ret = to_status(self.rust.decode24(packet, &mut rust, frame_size, fec));
+                // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
+                // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decode24(
                         decoder,
@@ -245,6 +326,8 @@ impl DecoderPair {
                 let mut c = vec![0f32; len];
                 let rust_ret =
                     to_status(self.rust.decode_float(packet, &mut rust, frame_size, fec));
+                // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
+                // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
                     c::opus_decode_float(
                         decoder,
@@ -261,44 +344,59 @@ impl DecoderPair {
     }
 }
 
+/// A C decoder, destroyed on drop.
 struct CDecoder(NonNull<c::OpusDecoder>);
 
 impl CDecoder {
     fn new(sample_rate: i32, channels: i32) -> Result<Self, i32> {
         let mut error = OPUS_OK;
-        let decoder = unsafe { c::opus_decoder_create(sample_rate, channels, &mut error) };
+        // SAFETY: `error` is a live `i32` the call writes its status into.
+        let decoder = unsafe { c::opus_decoder_create(sample_rate, channels, &raw mut error) };
         NonNull::new(decoder).map(Self).ok_or(error)
     }
 
+    /// Applies a decoder control whose C handler reads one `opus_int32`.
     fn set(&mut self, request: i32, value: i32) -> i32 {
+        // SAFETY: the decoder lives until drop, and every caller passes a request with a
+        // handler reading exactly one `opus_int32`, given as `value`.
         unsafe { c::opus_decoder_ctl(self.0.as_ptr(), request, value) }
     }
 
+    /// Returns a decoder control value, or `i32::MIN` if the control fails.
+    ///
+    /// The C handler of `request` must write one `opus_int32` through its pointer argument.
     fn get(&mut self, request: i32) -> i32 {
         let mut value = i32::MIN;
-        unsafe { c::opus_decoder_ctl(self.0.as_ptr(), request, &mut value as *mut i32) };
+        // SAFETY: the decoder lives until drop, and every caller passes a request with a
+        // handler writing exactly one `opus_int32` through the pointer to the local `value`.
+        unsafe { c::opus_decoder_ctl(self.0.as_ptr(), request, &raw mut value) };
         value
     }
 
     fn final_range(&mut self) -> u32 {
         let mut value = 0u32;
+        // SAFETY: the decoder lives until drop, and this request's handler writes exactly
+        // one `opus_uint32` through the pointer to the local `value`.
         unsafe {
             c::opus_decoder_ctl(
                 self.0.as_ptr(),
                 OPUS_GET_FINAL_RANGE_REQUEST,
-                &mut value as *mut u32,
+                &raw mut value,
             )
         };
         value
     }
 
     fn reset(&mut self) -> i32 {
+        // SAFETY: the decoder lives until drop, and this request's handler reads no argument.
         unsafe { c::opus_decoder_ctl(self.0.as_ptr(), OPUS_RESET_STATE) }
     }
 }
 
 impl Drop for CDecoder {
     fn drop(&mut self) {
+        // SAFETY: the pointer comes from `opus_decoder_create`, and `drop` runs once, so the
+        // decoder is destroyed exactly once and never used afterwards.
         unsafe { c::opus_decoder_destroy(self.0.as_ptr()) };
     }
 }
@@ -313,15 +411,24 @@ impl CEncoder {
     /// Creates an encoder, or returns the C error code.
     pub fn new(sample_rate: i32, channels: i32, application: i32) -> Result<Self, i32> {
         let mut error = OPUS_OK;
+        // SAFETY: `error` is a live `i32` the call writes its status into.
         let encoder =
-            unsafe { c::opus_encoder_create(sample_rate, channels, application, &mut error) };
+            unsafe { c::opus_encoder_create(sample_rate, channels, application, &raw mut error) };
         let encoder = NonNull::new(encoder).ok_or(error)?;
         let channels = usize::try_from(channels).map_err(|_| OPUS_BAD_ARG)?;
         Ok(Self { encoder, channels })
     }
 
-    /// Applies an integer encoder control and returns the C status code.
+    /// Applies an encoder control taking one integer and returns the C status code.
+    ///
+    /// A request whose C handler takes anything but one `opus_int32` returns `OPUS_BAD_ARG`
+    /// without reaching C.
     pub fn set(&mut self, request: i32, value: i32) -> i32 {
+        if !ENCODER_INT_REQUESTS.contains(&request) {
+            return OPUS_BAD_ARG;
+        }
+        // SAFETY: the encoder lives until drop, and every request in `ENCODER_INT_REQUESTS`
+        // has a handler reading exactly one `opus_int32`, given as `value`.
         unsafe { c::opus_encoder_ctl(self.encoder.as_ptr(), request, value) }
     }
 
@@ -332,13 +439,16 @@ impl CEncoder {
             return Err(OPUS_BAD_ARG);
         }
         let mut packet = vec![0u8; MAX_PACKET];
+        let max_bytes = i32::try_from(packet.len()).unwrap_or(i32::MAX);
+        // SAFETY: the encoder lives until drop, `pcm` holds the `frame_size * channels`
+        // samples C reads, and `packet` holds the `max_bytes` bytes C may write.
         let ret = unsafe {
             c::opus_encode(
                 self.encoder.as_ptr(),
                 pcm.as_ptr(),
                 frame_size,
                 packet.as_mut_ptr(),
-                MAX_PACKET as i32,
+                max_bytes,
             )
         };
         let len = usize::try_from(ret).map_err(|_| ret)?;
@@ -349,10 +459,13 @@ impl CEncoder {
 
 impl Drop for CEncoder {
     fn drop(&mut self) {
+        // SAFETY: the pointer comes from `opus_encoder_create`, and `drop` runs once, so the
+        // encoder is destroyed exactly once and never used afterwards.
         unsafe { c::opus_encoder_destroy(self.encoder.as_ptr()) };
     }
 }
 
+/// Converts an opurs result to the matching C return value.
 fn to_status<T: TryInto<i32>>(result: Result<T, ErrorCode>) -> i32 {
     match result {
         Ok(value) => value.try_into().unwrap_or(i32::MAX),
@@ -368,6 +481,7 @@ fn compare_codes(rust: i32, c: i32) -> Result<(), Divergence> {
     }
 }
 
+/// Compares return values, then the returned samples bit for bit.
 fn compare_output<T: Copy>(
     rust_ret: i32,
     c_ret: i32,
