@@ -423,7 +423,8 @@ impl OpusRepacketizer {
             pad_amount = if pad { maxlen - tot_size } else { 0 };
             if ext_count > 0 {
                 // Figure out how much space we need for the extensions
-                match opus_packet_extensions_generate_size(&all_extensions, count) {
+                let max_len = usize::try_from(maxlen - tot_size).unwrap_or(0);
+                match opus_packet_extensions_generate_size(&all_extensions, count, max_len) {
                     Ok(size) => ext_len = size as i32,
                     Err(e) => return e.into(),
                 }
