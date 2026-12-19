@@ -2140,10 +2140,7 @@ impl OpusEncoder {
         };
         #[cfg(not(feature = "qext"))]
         let packet_size_cap = 1276;
-        // orig_max_data_bytes: the actual packet buffer limit before the per-frame
-        // 1276-byte cap is applied in the frame encoder path.
-        let orig_max_data_bytes = (packet_size_cap * 6).min(out_data_bytes);
-        max_data_bytes = orig_max_data_bytes;
+        max_data_bytes = (packet_size_cap * 6).min(out_data_bytes);
         let multiframe_fixed = self.multiframe_fixed_bitrate_valid != 0;
         self.range_final = 0;
         if frame_size <= 0 || max_data_bytes <= 0 {
@@ -2625,8 +2622,9 @@ impl OpusEncoder {
             );
             return ret;
         }
-        // Match upstream frame-native behavior: single-frame payload encoding is
-        // limited to 1276 bytes even when the top-level packet budget is larger.
+        // C passes the CBR-reduced `max_data_bytes` to `opus_encode_frame_native` as its
+        // padding bound, then limits the payload to 1276 bytes.
+        let orig_max_data_bytes = max_data_bytes;
         max_data_bytes = max_data_bytes.min(1276);
         if self.multiframe_fixed_bitrate_valid != 0 {
             self.mode = self.multiframe_fixed_mode;
