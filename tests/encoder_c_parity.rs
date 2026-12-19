@@ -8,7 +8,7 @@ use opurs::internals::{
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
 use opurs::opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY};
-use opurs::tools::parity::{EncoderControl, EncoderOp, EncoderPair, Pcm};
+use opurs::tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm};
 use opurs::{Application, Channels, SampleRate};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -246,9 +246,14 @@ fn run(scenario: &Scenario) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+fn arch_level() -> impl Strategy<Value = i32> {
+    prop::sample::select(parity::arch_levels())
+}
+
 proptest! {
     #[test]
-    fn encoder_matches_c(scenario in scenario()) {
+    fn encoder_matches_c(scenario in scenario(), level in arch_level()) {
+        parity::set_arch_cap(level);
         run(&scenario)?;
     }
 }

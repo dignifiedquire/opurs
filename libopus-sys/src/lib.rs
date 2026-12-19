@@ -1173,6 +1173,12 @@ pub type __builtin_va_list = *mut ::std::os::raw::c_char;
  * include only the stable wrapper surface, while parity tests also call
  * internal C symbols. */
 
+unsafe extern "C" {
+    /// Caps the tier `opus_select_arch` returns at a C arch level, or removes the cap when
+    /// negative.
+    pub fn opurs_set_arch_cap(cap: ::std::os::raw::c_int);
+}
+
 #[cfg(feature = "deep-plc")]
 unsafe extern "C" {
     pub fn opus_dnn_weights_blob_size() -> ::std::os::raw::c_int;

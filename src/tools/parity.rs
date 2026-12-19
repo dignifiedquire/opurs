@@ -1208,6 +1208,35 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+/// Caps the SIMD tier of encoders and decoders created afterwards at a C arch level, on both sides.
+///
+/// A negative level removes the cap. The cap is process-wide, so tests setting it must each run
+/// in their own process, as nextest runs them.
+pub fn set_arch_cap(level: i32) {
+    crate::arch::set_arch_cap(level);
+    // SAFETY: the call stores `level` in a C global and reads nothing.
+    unsafe { c::opurs_set_arch_cap(level) };
+}
+
+/// Returns the C arch levels opurs and C select for encoders and decoders created now.
+pub fn selected_arch_levels() -> (i32, i32) {
+    // SAFETY: the call takes no arguments and only reads CPU features and the cap.
+    #[cfg(feature = "simd")]
+    let c = unsafe { c::opus_select_arch() };
+    // Without SIMD, the C build has no runtime detection, and `opus_select_arch` returns 0.
+    #[cfg(not(feature = "simd"))]
+    let c = 0;
+    (crate::arch::opus_select_arch().level(), c)
+}
+
+/// Returns the C arch levels both sides can run on this machine, lowest first.
+pub fn arch_levels() -> Vec<i32> {
+    let detected = crate::arch::detect_arch().level();
+    // The C build presumes NEON on aarch64, so C runs NEON kernels at every level below 3.
+    let lowest = if cfg!(target_arch = "aarch64") { 3 } else { 0 };
+    (lowest.min(detected)..=detected).collect()
+}
+
 /// Compares the packet parsers, the packet queries and the extension parser on `packet`.
 pub fn compare_queries(packet: &[u8]) -> Result<(), Divergence> {
     for parser in [Parser::Public, Parser::Undelimited, Parser::SelfDelimited] {

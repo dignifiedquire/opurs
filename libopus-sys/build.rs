@@ -245,6 +245,18 @@ fn build_opus() {
     headers.extend(get_sources(&celt_headers_mk, "CELT_HEAD"));
     headers.extend(get_sources(&silk_headers_mk, "SILK_HEAD"));
 
+    // `arch_cap.c` compiles the CPU detection file itself, with `opus_select_arch` renamed, so
+    // the detection file is copied into the build tree but not compiled on its own.
+    for detection in ["celt/x86/x86cpu.c", "celt/arm/armcpu.c"] {
+        if let Some(index) = sources.iter().position(|source| source == detection) {
+            headers.push(sources.remove(index));
+        }
+    }
+    extra_sources.push((
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/arch_cap.c"),
+        PathBuf::from("celt/arch_cap.c"),
+    ));
+
     // DNN sources and headers (feature-gated)
     if deep_plc {
         let lpcnet_sources_mk = lpcnet_sources_mk

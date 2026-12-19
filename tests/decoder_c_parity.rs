@@ -14,7 +14,7 @@ use opurs::internals::{
 use opurs::opus_private::{
     MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_SET_FORCE_MODE_REQUEST,
 };
-use opurs::tools::parity::{CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
+use opurs::tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use opurs::{opus_packet_get_nb_samples, opus_packet_parse, Channels, SampleRate};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -384,14 +384,26 @@ fn run(scenario: &Scenario, network: Network) -> Result<(), TestCaseError> {
     Ok(())
 }
 
+fn arch_level() -> impl Strategy<Value = i32> {
+    prop::sample::select(parity::arch_levels())
+}
+
 proptest! {
     #[test]
-    fn decoder_matches_c_on_received_packets(scenario in scenario(Network::Reliable)) {
+    fn decoder_matches_c_on_received_packets(
+        scenario in scenario(Network::Reliable),
+        level in arch_level(),
+    ) {
+        parity::set_arch_cap(level);
         run(&scenario, Network::Reliable)?;
     }
 
     #[test]
-    fn decoder_matches_c_through_packet_loss(scenario in scenario(Network::Lossy)) {
+    fn decoder_matches_c_through_packet_loss(
+        scenario in scenario(Network::Lossy),
+        level in arch_level(),
+    ) {
+        parity::set_arch_cap(level);
         run(&scenario, Network::Lossy)?;
     }
 }
