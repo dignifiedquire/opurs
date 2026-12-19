@@ -18,7 +18,7 @@ pub const EXTENSION_ID_MIN: i32 = 3;
 /// Extension data associated with a specific frame in an Opus packet.
 ///
 /// Upstream C: src/opus_private.h:opus_extension_data
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpusExtensionData {
     pub id: i32,
     pub frame: i32,
