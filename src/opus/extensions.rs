@@ -18,7 +18,7 @@ pub const EXTENSION_ID_MIN: i32 = 3;
 /// Extension data associated with a specific frame in an Opus packet.
 ///
 /// Upstream C: src/opus_private.h:opus_extension_data
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpusExtensionData {
     pub id: i32,
     pub frame: i32,
@@ -28,24 +28,25 @@ pub struct OpusExtensionData {
 /// Count the number of extensions (excluding real padding, separators, and
 /// repeat indicators, but including repeated extensions).
 ///
+/// The count ends at the first malformed extension.
+///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count
 pub fn opus_packet_extensions_count(data: &[u8], nb_frames: i32) -> Result<i32, ErrorCode> {
     let mut iter = OpusExtensionIterator::new(data, nb_frames);
     iter.set_frame_max(nb_frames);
     iter.reset();
     let mut count = 0;
-    loop {
-        match iter.next()? {
-            Some(_) => count += 1,
-            None => return Ok(count),
-        }
+    while let Ok(Some(_)) = iter.next() {
+        count += 1;
     }
+    Ok(count)
 }
 
 /// Count the number of extensions for each frame.
 ///
 /// Counts exclude real padding, frame separators, and repeat indicators, but
-/// include repeated extension payloads.
+/// include repeated extension payloads. The count ends at the first malformed
+/// extension.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count_ext
 pub fn opus_packet_extensions_count_ext(
@@ -62,7 +63,7 @@ pub fn opus_packet_extensions_count_ext(
 
     let mut iter = OpusExtensionIterator::new(data, nb_frames);
     let mut count = 0;
-    while let Some(ext) = iter.next()? {
+    while let Ok(Some(ext)) = iter.next() {
         nb_frame_exts[ext.frame as usize] += 1;
         count += 1;
     }
@@ -164,7 +165,8 @@ pub fn opus_packet_extensions_generate(
     nb_frames: i32,
     pad: bool,
 ) -> Result<usize, ErrorCode> {
-    generate_extensions_internal(Some(output), extensions, nb_frames, pad)
+    let len = output.len();
+    generate_extensions_internal(Some(output), len, extensions, nb_frames, pad)
 }
 
 struct ExtWriter<'a> {
@@ -174,11 +176,10 @@ struct ExtWriter<'a> {
 }
 
 impl<'a> ExtWriter<'a> {
-    /// Construct a writer over an optional output buffer.
+    /// Construct a writer of at most `len` bytes over an optional output buffer.
     ///
     /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-    fn new(out: Option<&'a mut [u8]>) -> Self {
-        let len = out.as_ref().map_or(0, |b| b.len());
+    fn new(out: Option<&'a mut [u8]>, len: usize) -> Self {
         Self { out, len, pos: 0 }
     }
 
@@ -193,7 +194,7 @@ impl<'a> ExtWriter<'a> {
     ///
     /// Upstream C: src/extensions.c:opus_packet_extensions_generate
     fn put(&mut self, byte: u8) -> Result<(), ErrorCode> {
-        if self.out.is_some() && self.pos >= self.len {
+        if self.pos >= self.len {
             return Err(ErrorCode::BufferTooSmall);
         }
         if let Some(buf) = self.out.as_deref_mut() {
@@ -207,7 +208,7 @@ impl<'a> ExtWriter<'a> {
     ///
     /// Upstream C: src/extensions.c:opus_packet_extensions_generate
     fn put_slice(&mut self, data: &[u8]) -> Result<(), ErrorCode> {
-        if self.out.is_some() && self.len.saturating_sub(self.pos) < data.len() {
+        if self.len.saturating_sub(self.pos) < data.len() {
             return Err(ErrorCode::BufferTooSmall);
         }
         if let Some(buf) = self.out.as_deref_mut() {
@@ -277,6 +278,7 @@ fn write_extension(
 /// Upstream C: `src/extensions.c:opus_packet_extensions_generate`.
 fn generate_extensions_internal(
     out: Option<&mut [u8]>,
+    len: usize,
     extensions: &[OpusExtensionData],
     nb_frames: i32,
     pad: bool,
@@ -286,7 +288,7 @@ fn generate_extensions_internal(
     }
 
     let nb_extensions = extensions.len();
-    let mut writer = ExtWriter::new(out);
+    let mut writer = ExtWriter::new(out, len);
 
     let mut frame_min_idx = [0i32; 48];
     let mut frame_max_idx = [0i32; 48];
@@ -786,11 +788,13 @@ impl<'a> OpusExtensionIterator<'a> {
 /// Generate extension data, returning the required size without writing.
 ///
 /// This is equivalent to calling generate with a None output to measure the size.
+/// Sizes over `max_len` fail with `BufferTooSmall`.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate (with data=NULL)
 pub fn opus_packet_extensions_generate_size(
     extensions: &[OpusExtensionData],
     nb_frames: i32,
+    max_len: usize,
 ) -> Result<usize, ErrorCode> {
-    generate_extensions_internal(None, extensions, nb_frames, false)
+    generate_extensions_internal(None, max_len, extensions, nb_frames, false)
 }

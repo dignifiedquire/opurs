@@ -4,6 +4,10 @@ use std::ptr::{self, NonNull};
 
 use libopus_sys as c;
 
+use crate::opus::extensions::{
+    opus_packet_extensions_count, opus_packet_extensions_parse, OpusExtensionData,
+};
+use crate::opus::opus_defines::OPUS_ALLOC_FAIL;
 use crate::opus::opus_defines::{
     OPUS_AUTO, OPUS_BAD_ARG, OPUS_GET_APPLICATION_REQUEST, OPUS_GET_BANDWIDTH_REQUEST,
     OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_DTX_REQUEST,
@@ -24,9 +28,14 @@ use crate::opus::opus_defines::{
     OPUS_SET_VBR_REQUEST,
 };
 use crate::opus::opus_private::{OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST};
+use crate::opus::packet::opus_packet_parse_impl;
+use crate::opus::repacketizer::opus_packet_pad_impl;
 use crate::{
+    opus_multistream_packet_pad, opus_multistream_packet_unpad, opus_packet_get_bandwidth,
+    opus_packet_get_nb_channels, opus_packet_get_nb_frames, opus_packet_get_nb_samples,
+    opus_packet_get_samples_per_frame, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
     Application, Bandwidth, Bitrate, Channels, ErrorCode, FrameSize, OpusDecoder, OpusEncoder,
-    SampleRate, Signal,
+    OpusRepacketizer, SampleRate, Signal,
 };
 
 /// Bytes reserved for one encoded packet.
@@ -55,6 +64,9 @@ const ENCODER_INT_REQUESTS: [i32; 20] = [
     OPUS_SET_QEXT_REQUEST,
     OPUS_SET_FORCE_MODE_REQUEST,
 ];
+
+/// Sample rates the packet queries are compared at.
+const QUERY_RATES: [i32; 6] = [8000, 12000, 16000, 24000, 48000, 96000];
 
 /// A sample format of the decode API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +215,31 @@ pub enum Divergence {
         rust: Box<EncoderState>,
         /// The C state.
         c: Box<EncoderState>,
+    },
+    /// A packet query returned different values.
+    Query {
+        /// The query.
+        query: Query,
+        /// The opurs value.
+        rust: i32,
+        /// The C value.
+        c: i32,
+    },
+    /// A parser reported different layouts or error codes.
+    Parse {
+        /// The parser.
+        parser: Parser,
+        /// The opurs layout or error code.
+        rust: Result<PacketLayout, i32>,
+        /// The C layout or error code.
+        c: Result<PacketLayout, i32>,
+    },
+    /// The extension parser returned different extensions or error codes.
+    Extensions {
+        /// The opurs extensions or error code.
+        rust: Result<Vec<OpusExtensionData>, i32>,
+        /// The C extensions or error code.
+        c: Result<Vec<OpusExtensionData>, i32>,
     },
 }
 
@@ -770,17 +807,7 @@ impl EncoderPair {
         };
         let c_ret = self.c.encode_into(pcm, &mut c);
         compare_codes(rust_ret, c_ret)?;
-        let len = usize::try_from(c_ret).unwrap_or(0);
-        let first = rust
-            .iter()
-            .zip(&c)
-            .take(len)
-            .enumerate()
-            .find(|(_, (r, c))| r != c);
-        match first {
-            Some((index, (&rust, &c))) => Err(Divergence::Byte { index, rust, c }),
-            None => Ok(()),
-        }
+        compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
     }
 }
 
@@ -922,6 +949,586 @@ impl Drop for CEncoder {
     }
 }
 
+/// A value a packet or repacketizer query returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Query {
+    /// `opus_packet_get_nb_frames`.
+    NbFrames,
+    /// `opus_packet_get_nb_samples` at the given sample rate.
+    NbSamples(i32),
+    /// `opus_packet_get_samples_per_frame` at the given sample rate.
+    SamplesPerFrame(i32),
+    /// `opus_packet_get_bandwidth`.
+    Bandwidth,
+    /// `opus_packet_get_nb_channels`.
+    Channels,
+    /// `opus_packet_has_lbrr`.
+    HasLbrr,
+    /// `opus_packet_extensions_count` on the packet's padding.
+    ExtensionCount,
+    /// `opus_repacketizer_get_nb_frames`.
+    QueuedFrames,
+}
+
+/// A packet parser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parser {
+    /// `opus_packet_parse`.
+    Public,
+    /// `opus_packet_parse_impl` on a packet ending where its buffer ends.
+    Undelimited,
+    /// `opus_packet_parse_impl` on a self-delimited packet, as multistream packets carry them.
+    SelfDelimited,
+}
+
+/// A packet's layout as a parser reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PacketLayout {
+    /// The TOC byte.
+    pub toc: u8,
+    /// The offset and size of each frame.
+    pub frames: Vec<(usize, i32)>,
+    /// The offset of the first frame.
+    pub payload_offset: i32,
+    /// The offset just past the padding, zero for [`Parser::Public`].
+    pub packet_offset: i32,
+    /// The padding length, zero for [`Parser::Public`].
+    pub padding_len: i32,
+}
+
+/// The padding `opus_packet_pad_impl` adds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadMode {
+    /// Pads to the requested length, as CBR encoding does.
+    Fill,
+    /// Adds only the padding the extensions need.
+    Extensions,
+}
+
+/// An operation on a repacketizer.
+#[derive(Clone, Debug)]
+pub enum RepacketizerOp {
+    /// Drops the queued frames.
+    Init,
+    /// Queues the frames of a packet.
+    Cat(Vec<u8>),
+    /// Writes queued frames `begin..end` as one packet into a buffer of `max_len` bytes.
+    OutRange {
+        /// The first frame.
+        begin: i32,
+        /// The end of the frame range, exclusive.
+        end: i32,
+        /// The output buffer size.
+        max_len: u16,
+    },
+    /// Writes every queued frame as one packet into a buffer of `max_len` bytes.
+    Out {
+        /// The output buffer size.
+        max_len: u16,
+    },
+}
+
+/// An opurs repacketizer and a C repacketizer fed the same operations.
+pub struct RepacketizerPair {
+    rust: OpusRepacketizer,
+    c: CRepacketizer,
+}
+
+impl RepacketizerPair {
+    /// Creates both repacketizers.
+    pub fn new() -> Result<Self, Divergence> {
+        let c = CRepacketizer::new().ok_or(Divergence::Creation {
+            rust: OPUS_OK,
+            c: OPUS_ALLOC_FAIL,
+        })?;
+        Ok(Self {
+            rust: OpusRepacketizer::default(),
+            c,
+        })
+    }
+
+    /// Applies `op` to both repacketizers and compares results and queued frame counts.
+    pub fn apply(&mut self, op: &RepacketizerOp) -> Result<(), Divergence> {
+        match op {
+            RepacketizerOp::Init => {
+                self.rust.init();
+                self.c.init();
+            }
+            RepacketizerOp::Cat(packet) => {
+                let rust = to_status(self.rust.cat(packet).map(|()| OPUS_OK));
+                compare_codes(rust, self.c.cat(packet))?;
+            }
+            RepacketizerOp::OutRange {
+                begin,
+                end,
+                max_len,
+            } => {
+                let mut rust = vec![0u8; usize::from(*max_len)];
+                let mut c = rust.clone();
+                let rust_ret = to_status(self.rust.out_range(*begin, *end, &mut rust));
+                let c_ret = self.c.out_range(*begin, *end, &mut c);
+                compare_codes(rust_ret, c_ret)?;
+                compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
+            }
+            RepacketizerOp::Out { max_len } => {
+                let mut rust = vec![0u8; usize::from(*max_len)];
+                let mut c = rust.clone();
+                let rust_ret = to_status(self.rust.out(&mut rust));
+                let c_ret = self.c.out(&mut c);
+                compare_codes(rust_ret, c_ret)?;
+                compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
+            }
+        }
+        compare_query(
+            Query::QueuedFrames,
+            self.rust.nb_frames(),
+            self.c.nb_frames(),
+        )
+    }
+}
+
+/// A C repacketizer, with the packets its queued frames point into.
+struct CRepacketizer {
+    repacketizer: NonNull<c::OpusRepacketizer>,
+    // C keeps pointers into each packet given to `cat` and reads them when writing output, so
+    // the packets live here until the next `init`. Moving a `Box` does not move its bytes.
+    packets: Vec<Box<[u8]>>,
+}
+
+impl CRepacketizer {
+    fn new() -> Option<Self> {
+        // SAFETY: the call takes no arguments and returns null or a new repacketizer.
+        let repacketizer = NonNull::new(unsafe { c::opus_repacketizer_create() })?;
+        Some(Self {
+            repacketizer,
+            packets: Vec::new(),
+        })
+    }
+
+    fn init(&mut self) {
+        // SAFETY: the repacketizer lives until drop.
+        unsafe { c::opus_repacketizer_init(self.repacketizer.as_ptr()) };
+        self.packets.clear();
+    }
+
+    fn cat(&mut self, packet: &[u8]) -> i32 {
+        let packet: Box<[u8]> = packet.into();
+        // SAFETY: the repacketizer lives until drop, and `packet` holds the `len` bytes C reads.
+        // C keeps pointers into `packet`, and `self.packets` keeps it unchanged until `init`.
+        let ret = unsafe {
+            c::opus_repacketizer_cat(self.repacketizer.as_ptr(), packet.as_ptr(), c_len(&packet))
+        };
+        self.packets.push(packet);
+        ret
+    }
+
+    fn nb_frames(&mut self) -> i32 {
+        // SAFETY: the repacketizer lives until drop.
+        unsafe { c::opus_repacketizer_get_nb_frames(self.repacketizer.as_ptr()) }
+    }
+
+    fn out_range(&mut self, begin: i32, end: i32, output: &mut [u8]) -> i32 {
+        // SAFETY: the repacketizer lives until drop, every queued frame points into a packet
+        // `self.packets` keeps unchanged until `init`, and `output` holds the bytes C may write.
+        unsafe {
+            c::opus_repacketizer_out_range(
+                self.repacketizer.as_ptr(),
+                begin,
+                end,
+                output.as_mut_ptr(),
+                c_len(output),
+            )
+        }
+    }
+
+    fn out(&mut self, output: &mut [u8]) -> i32 {
+        // SAFETY: the repacketizer lives until drop, every queued frame points into a packet
+        // `self.packets` keeps unchanged until `init`, and `output` holds the bytes C may write.
+        unsafe {
+            c::opus_repacketizer_out(
+                self.repacketizer.as_ptr(),
+                output.as_mut_ptr(),
+                c_len(output),
+            )
+        }
+    }
+}
+
+impl Drop for CRepacketizer {
+    fn drop(&mut self) {
+        // SAFETY: the pointer comes from `opus_repacketizer_create`, and `drop` runs once, so
+        // the repacketizer is destroyed exactly once and never used afterwards.
+        unsafe { c::opus_repacketizer_destroy(self.repacketizer.as_ptr()) };
+    }
+}
+
+/// A single extension as C's `opus_extension_data` lays it out.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CExtension {
+    id: i32,
+    frame: i32,
+    data: *const u8,
+    len: i32,
+}
+
+// These functions are internal to libopus and declared in its `src/opus_private.h`.
+unsafe extern "C" {
+    #[link_name = "opus_packet_parse_impl"]
+    fn c_packet_parse_impl(
+        data: *const u8,
+        len: i32,
+        self_delimited: i32,
+        out_toc: *mut u8,
+        frames: *mut *const u8,
+        size: *mut i16,
+        payload_offset: *mut i32,
+        packet_offset: *mut i32,
+        padding: *mut *const u8,
+        padding_len: *mut i32,
+    ) -> i32;
+    #[link_name = "opus_packet_pad_impl"]
+    fn c_packet_pad_impl(
+        data: *mut u8,
+        len: i32,
+        new_len: i32,
+        pad: i32,
+        extensions: *const CExtension,
+        nb_extensions: i32,
+    ) -> i32;
+    #[link_name = "opus_packet_extensions_count"]
+    fn c_packet_extensions_count(data: *const u8, len: i32, nb_frames: i32) -> i32;
+    #[link_name = "opus_packet_extensions_parse"]
+    fn c_packet_extensions_parse(
+        data: *const u8,
+        len: i32,
+        extensions: *mut CExtension,
+        nb_extensions: *mut i32,
+        nb_frames: i32,
+    ) -> i32;
+}
+
+/// Compares the packet parsers, the packet queries and the extension parser on `packet`.
+pub fn compare_queries(packet: &[u8]) -> Result<(), Divergence> {
+    for parser in [Parser::Public, Parser::Undelimited, Parser::SelfDelimited] {
+        let rust = rust_layout(packet, parser);
+        let c = c_layout(packet, parser);
+        if rust != c {
+            return Err(Divergence::Parse { parser, rust, c });
+        }
+    }
+    let data = packet.as_ptr();
+    let len = c_len(packet);
+    // SAFETY: `packet` holds the `len` bytes C reads.
+    let c_frames = unsafe { c::opus_packet_get_nb_frames(data, len) };
+    compare_query(
+        Query::NbFrames,
+        to_status(opus_packet_get_nb_frames(packet)),
+        c_frames,
+    )?;
+    for rate in QUERY_RATES {
+        // SAFETY: `packet` holds the `len` bytes C reads.
+        let c_samples = unsafe { c::opus_packet_get_nb_samples(data, len, rate) };
+        let rust_samples = to_status(opus_packet_get_nb_samples(packet, rate));
+        compare_query(Query::NbSamples(rate), rust_samples, c_samples)?;
+    }
+    // The remaining C queries read the TOC byte without a length check.
+    let Some(&toc) = packet.first() else {
+        return Ok(());
+    };
+    // SAFETY: `packet` holds the TOC byte and the `len` bytes C reads.
+    let c_lbrr = unsafe { c::opus_packet_has_lbrr(data, len) };
+    let rust_lbrr = OpusDecoder::packet_has_lbrr(packet).map(i32::from);
+    compare_query(Query::HasLbrr, to_status(rust_lbrr), c_lbrr)?;
+    // SAFETY: `packet` holds the TOC byte C reads.
+    let c_bandwidth = unsafe { c::opus_packet_get_bandwidth(data) };
+    let rust_bandwidth = i32::from(opus_packet_get_bandwidth(toc));
+    compare_query(Query::Bandwidth, rust_bandwidth, c_bandwidth)?;
+    // SAFETY: `packet` holds the TOC byte C reads.
+    let c_channels = unsafe { c::opus_packet_get_nb_channels(data) };
+    let rust_channels = i32::from(opus_packet_get_nb_channels(toc));
+    compare_query(Query::Channels, rust_channels, c_channels)?;
+    for rate in QUERY_RATES {
+        // SAFETY: `packet` holds the TOC byte C reads.
+        let c_samples = unsafe { c::opus_packet_get_samples_per_frame(data, rate) };
+        let rust_samples = opus_packet_get_samples_per_frame(toc, rate);
+        compare_query(Query::SamplesPerFrame(rate), rust_samples, c_samples)?;
+    }
+    compare_extensions(packet)
+}
+
+/// Compares `opus_packet_pad` growing `packet` to `new_len` bytes.
+pub fn compare_pad(packet: &[u8], new_len: i32) -> Result<(), Divergence> {
+    let len = c_len(packet);
+    let mut rust = buffer_with(packet, new_len);
+    let mut c = rust.clone();
+    let rust_ret = to_status(opus_packet_pad(&mut rust, len, new_len).map(|()| OPUS_OK));
+    // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes.
+    let c_ret = unsafe { c::opus_packet_pad(c.as_mut_ptr(), len, new_len) };
+    compare_codes(rust_ret, c_ret)?;
+    let written = if c_ret == OPUS_OK { c.len() } else { 0 };
+    compare_bytes(&rust, &c, written)
+}
+
+/// Compares `opus_packet_pad_impl` growing `packet` to `new_len` bytes with `extensions`.
+pub fn compare_pad_with_extensions(
+    packet: &[u8],
+    new_len: i32,
+    mode: PadMode,
+    extensions: &[OpusExtensionData],
+) -> Result<(), Divergence> {
+    let len = c_len(packet);
+    let mut rust = buffer_with(packet, new_len);
+    let mut c = rust.clone();
+    let rust_ret = opus_packet_pad_impl(&mut rust, len, new_len, mode == PadMode::Fill, extensions);
+    let c_extensions: Vec<CExtension> = extensions
+        .iter()
+        .map(|extension| CExtension {
+            id: extension.id,
+            frame: extension.frame,
+            data: extension.data.as_ptr(),
+            len: c_len(&extension.data),
+        })
+        .collect();
+    // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes, and each entry of
+    // `c_extensions` points to the `len` bytes of an extension in `extensions`.
+    let c_ret = unsafe {
+        c_packet_pad_impl(
+            c.as_mut_ptr(),
+            len,
+            new_len,
+            i32::from(mode == PadMode::Fill),
+            c_extensions.as_ptr(),
+            c_len(&c_extensions),
+        )
+    };
+    compare_codes(rust_ret, c_ret)?;
+    let written = if c_ret == OPUS_OK {
+        c.len()
+    } else {
+        usize::try_from(c_ret).unwrap_or(0)
+    };
+    compare_bytes(&rust, &c, written)
+}
+
+/// Compares `opus_packet_unpad` on `packet`.
+pub fn compare_unpad(packet: &[u8]) -> Result<(), Divergence> {
+    let mut rust = packet.to_vec();
+    let mut c = packet.to_vec();
+    let rust_ret = to_status(opus_packet_unpad(&mut rust));
+    // SAFETY: `c` holds the `len` bytes C reads and rewrites in place.
+    let c_ret = unsafe { c::opus_packet_unpad(c.as_mut_ptr(), c_len(packet)) };
+    compare_codes(rust_ret, c_ret)?;
+    compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
+}
+
+/// Compares `opus_multistream_packet_pad` growing the last of `streams` packets in `packet`.
+pub fn compare_multistream_pad(
+    packet: &[u8],
+    new_len: i32,
+    streams: i32,
+) -> Result<(), Divergence> {
+    let len = c_len(packet);
+    let mut rust = buffer_with(packet, new_len);
+    let mut c = rust.clone();
+    let rust_ret =
+        to_status(opus_multistream_packet_pad(&mut rust, len, new_len, streams).map(|()| OPUS_OK));
+    // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes.
+    let c_ret = unsafe { c::opus_multistream_packet_pad(c.as_mut_ptr(), len, new_len, streams) };
+    compare_codes(rust_ret, c_ret)?;
+    let written = if c_ret == OPUS_OK { c.len() } else { 0 };
+    compare_bytes(&rust, &c, written)
+}
+
+/// Compares `opus_multistream_packet_unpad` on a packet of `streams` streams.
+pub fn compare_multistream_unpad(packet: &[u8], streams: i32) -> Result<(), Divergence> {
+    let len = c_len(packet);
+    let mut rust = packet.to_vec();
+    let mut c = packet.to_vec();
+    let rust_ret = to_status(opus_multistream_packet_unpad(&mut rust, len, streams));
+    // SAFETY: `c` holds the `len` bytes C reads and rewrites in place.
+    let c_ret = unsafe { c::opus_multistream_packet_unpad(c.as_mut_ptr(), len, streams) };
+    compare_codes(rust_ret, c_ret)?;
+    compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
+}
+
+fn rust_layout(packet: &[u8], parser: Parser) -> Result<PacketLayout, i32> {
+    if parser == Parser::Public {
+        let parsed = opus_packet_parse(packet).map_err(i32::from)?;
+        return Ok(PacketLayout {
+            toc: parsed.toc,
+            frames: parsed
+                .frames
+                .iter()
+                .map(|frame| (frame.offset, i32::try_from(frame.size).unwrap_or(i32::MAX)))
+                .collect(),
+            payload_offset: i32::try_from(parsed.payload_offset).unwrap_or(i32::MAX),
+            packet_offset: 0,
+            padding_len: 0,
+        });
+    }
+    let mut toc = 0u8;
+    let mut offsets = [0usize; 48];
+    let mut sizes = [0i16; 48];
+    let mut payload_offset = 0;
+    let mut packet_offset = 0;
+    let mut padding_len = 0;
+    let count = opus_packet_parse_impl(
+        packet,
+        parser == Parser::SelfDelimited,
+        Some(&mut toc),
+        Some(&mut offsets),
+        &mut sizes,
+        Some(&mut payload_offset),
+        Some(&mut packet_offset),
+        Some(&mut padding_len),
+    );
+    let count = usize::try_from(count).map_err(|_| count)?;
+    Ok(PacketLayout {
+        toc,
+        frames: offsets
+            .iter()
+            .zip(sizes)
+            .take(count)
+            .map(|(&offset, size)| (offset, i32::from(size)))
+            .collect(),
+        payload_offset,
+        packet_offset,
+        padding_len,
+    })
+}
+
+fn c_layout(packet: &[u8], parser: Parser) -> Result<PacketLayout, i32> {
+    let data = packet.as_ptr();
+    let len = c_len(packet);
+    let mut toc = 0u8;
+    let mut frames = [ptr::null::<u8>(); 48];
+    let mut sizes = [0i16; 48];
+    let mut payload_offset = 0;
+    let mut packet_offset = 0;
+    let mut padding = ptr::null::<u8>();
+    let mut padding_len = 0;
+    let count = match parser {
+        // SAFETY: `packet` holds the `len` bytes C reads, `frames` and `sizes` hold the 48
+        // entries C may write, and every other pointer is to a live local C writes once.
+        Parser::Public => unsafe {
+            c::opus_packet_parse(
+                data,
+                len,
+                &raw mut toc,
+                frames.as_mut_ptr(),
+                sizes.as_mut_ptr(),
+                &raw mut payload_offset,
+            )
+        },
+        // SAFETY: `packet` holds the `len` bytes C reads, `frames` and `sizes` hold the 48
+        // entries C may write, and every other pointer is to a live local C writes once.
+        Parser::Undelimited | Parser::SelfDelimited => unsafe {
+            c_packet_parse_impl(
+                data,
+                len,
+                i32::from(parser == Parser::SelfDelimited),
+                &raw mut toc,
+                frames.as_mut_ptr(),
+                sizes.as_mut_ptr(),
+                &raw mut payload_offset,
+                &raw mut packet_offset,
+                &raw mut padding,
+                &raw mut padding_len,
+            )
+        },
+    };
+    let count = usize::try_from(count).map_err(|_| count)?;
+    Ok(PacketLayout {
+        toc,
+        frames: frames
+            .iter()
+            .zip(sizes)
+            .take(count)
+            .map(|(frame, size)| (frame.addr().wrapping_sub(data.addr()), i32::from(size)))
+            .collect(),
+        payload_offset,
+        packet_offset,
+        padding_len,
+    })
+}
+
+/// Compares the extension count and the parsed extensions in `packet`'s padding.
+fn compare_extensions(packet: &[u8]) -> Result<(), Divergence> {
+    let Ok(layout) = rust_layout(packet, Parser::Undelimited) else {
+        return Ok(());
+    };
+    let end = usize::try_from(layout.packet_offset).unwrap_or(0);
+    let start = end.saturating_sub(usize::try_from(layout.padding_len).unwrap_or(0));
+    let padding = packet.get(start..end).unwrap_or_default();
+    let nb_frames = c_len(&layout.frames);
+    let rust_count = to_status(opus_packet_extensions_count(padding, nb_frames));
+    // SAFETY: `padding` holds the `len` bytes C reads.
+    let c_count = unsafe { c_packet_extensions_count(padding.as_ptr(), c_len(padding), nb_frames) };
+    compare_query(Query::ExtensionCount, rust_count, c_count)?;
+    let capacity = c_count.max(0);
+    let rust = opus_packet_extensions_parse(padding, capacity, nb_frames).map_err(i32::from);
+    let empty = CExtension {
+        id: 0,
+        frame: 0,
+        data: ptr::null(),
+        len: 0,
+    };
+    let mut parsed = vec![empty; usize::try_from(capacity).unwrap_or(0)];
+    let mut nb_parsed = capacity;
+    // SAFETY: `padding` holds the `len` bytes C reads, and `parsed` holds the `nb_parsed`
+    // entries C may write.
+    let c_ret = unsafe {
+        c_packet_extensions_parse(
+            padding.as_ptr(),
+            c_len(padding),
+            parsed.as_mut_ptr(),
+            &raw mut nb_parsed,
+            nb_frames,
+        )
+    };
+    let c = if c_ret < 0 {
+        Err(c_ret)
+    } else {
+        let count = usize::try_from(nb_parsed).unwrap_or(0);
+        Ok(parsed
+            .iter()
+            .take(count)
+            .map(|extension| {
+                // C points each extension's data into `padding`.
+                let offset = extension.data.addr().wrapping_sub(padding.as_ptr().addr());
+                let len = usize::try_from(extension.len).unwrap_or(0);
+                let data = offset
+                    .checked_add(len)
+                    .and_then(|end| padding.get(offset..end))
+                    .map_or_else(Vec::new, <[u8]>::to_vec);
+                OpusExtensionData {
+                    id: extension.id,
+                    frame: extension.frame,
+                    data,
+                }
+            })
+            .collect())
+    };
+    if rust == c {
+        Ok(())
+    } else {
+        Err(Divergence::Extensions { rust, c })
+    }
+}
+
+/// Returns `packet` in a zeroed buffer of `max(packet.len(), new_len)` bytes.
+fn buffer_with(packet: &[u8], new_len: i32) -> Vec<u8> {
+    let mut buffer = packet.to_vec();
+    buffer.resize(packet.len().max(usize::try_from(new_len).unwrap_or(0)), 0);
+    buffer
+}
+
+/// Returns a slice's length as the `opus_int32` C takes.
+fn c_len<T>(items: &[T]) -> i32 {
+    i32::try_from(items.len()).unwrap_or(i32::MAX)
+}
+
 /// Converts an opurs result to the matching C return value.
 fn to_status<T: TryInto<i32>>(result: Result<T, ErrorCode>) -> i32 {
     match result {
@@ -945,6 +1552,28 @@ fn compare_codes(rust: i32, c: i32) -> Result<(), Divergence> {
         Ok(())
     } else {
         Err(Divergence::ReturnCode { rust, c })
+    }
+}
+
+fn compare_query(query: Query, rust: i32, c: i32) -> Result<(), Divergence> {
+    if rust == c {
+        Ok(())
+    } else {
+        Err(Divergence::Query { query, rust, c })
+    }
+}
+
+/// Compares the first `len` bytes of two outputs.
+fn compare_bytes(rust: &[u8], c: &[u8], len: usize) -> Result<(), Divergence> {
+    let first = rust
+        .iter()
+        .zip(c)
+        .take(len)
+        .enumerate()
+        .find(|(_, (r, c))| r != c);
+    match first {
+        Some((index, (&rust, &c))) => Err(Divergence::Byte { index, rust, c }),
+        None => Ok(()),
     }
 }
 

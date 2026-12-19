@@ -8,7 +8,7 @@ use crate::opus::analysis::DownmixInput;
 use crate::opus::opus_defines::{OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_OK, OPUS_UNIMPLEMENTED};
 use crate::opus::opus_encoder::{frame_size_select, OpusEncoder};
 use crate::opus::opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout};
-use crate::opus::repacketizer::{FrameSource, OpusRepacketizer};
+use crate::opus::repacketizer::OpusRepacketizer;
 
 /// Multistream Opus encoder state.
 ///
@@ -1134,16 +1134,7 @@ fn make_self_delimited(packet: &[u8]) -> Result<Vec<u8>, i32> {
     }
     let mut buffer = packet.to_vec();
     buffer.resize(packet.len() + 2, 0);
-    let ret = rp.out_range_impl(
-        0,
-        rp.nb_frames(),
-        &mut buffer,
-        true,
-        false,
-        FrameSource::Slice {
-            data: vec![packet; rp.nb_frames() as usize],
-        },
-    );
+    let ret = rp.out_range_impl(0, rp.nb_frames(), &mut buffer, true, false);
     if ret < 0 {
         return Err(ret);
     }
