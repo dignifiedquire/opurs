@@ -2686,6 +2686,10 @@ impl OpusEncoder {
                 redundancy = 0;
             }
         }
+        if self.application == OPUS_APPLICATION_RESTRICTED_SILK {
+            redundancy = 0;
+            redundancy_bytes = 0;
+        }
         let bits_target: i32 = (8 * (max_data_bytes - redundancy_bytes)).min(bitrate_to_bits(
             self.bitrate_bps,
             self.fs,
@@ -3031,13 +3035,15 @@ impl OpusEncoder {
                 return 1;
             }
             if self.silk_mode.opus_can_switch != 0 {
-                redundancy_bytes = compute_redundancy_bytes(
-                    max_data_bytes,
-                    self.bitrate_bps,
-                    frame_rate,
-                    self.stream_channels,
-                );
-                redundancy = (redundancy_bytes != 0) as i32;
+                if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+                    redundancy_bytes = compute_redundancy_bytes(
+                        max_data_bytes,
+                        self.bitrate_bps,
+                        frame_rate,
+                        self.stream_channels,
+                    );
+                    redundancy = (redundancy_bytes != 0) as i32;
+                }
                 celt_to_silk = 0;
                 self.silk_bw_switch = 1;
             }
