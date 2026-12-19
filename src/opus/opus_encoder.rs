@@ -2944,7 +2944,7 @@ impl OpusEncoder {
                 );
                 self.silk_mode.max_bits = bitrate_to_bits(max_bit_rate, self.fs, frame_size);
             }
-            if prefill != 0 {
+            if prefill != 0 && self.application != OPUS_APPLICATION_RESTRICTED_SILK {
                 let mut zero: i32 = 0;
                 let prefill_offset: i32 =
                     self.channels * (self.encoder_buffer - self.delay_compensation - self.fs / 400);
