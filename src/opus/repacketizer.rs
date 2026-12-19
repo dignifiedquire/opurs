@@ -42,7 +42,10 @@ use crate::opus_packet_get_samples_per_frame;
 pub struct OpusRepacketizer {
     toc: u8,
     nb_frames: i32,
+    // Each frame is an offset into `data`. `data` holds a copy of every packet queued since the
+    // last `init`, so output never reads the caller's buffers.
     frames: [usize; 48],
+    data: Vec<u8>,
     len: [i16; 48],
     framesize: i32,
     paddings: [Option<Vec<u8>>; 48],
@@ -58,6 +61,7 @@ impl Default for OpusRepacketizer {
             toc: 0,
             nb_frames: 0,
             frames: [0; 48],
+            data: Vec::new(),
             len: [0; 48],
             framesize: 0,
             paddings: std::array::from_fn(|_| None),
@@ -79,6 +83,7 @@ impl OpusRepacketizer {
     /// Upstream C: src/repacketizer.c:opus_repacketizer_init
     pub fn init(&mut self) {
         self.nb_frames = 0;
+        self.data.clear();
         self.paddings = std::array::from_fn(|_| None);
         self.padding_nb_frames = [0; 48];
     }
@@ -182,6 +187,14 @@ impl OpusRepacketizer {
         }
         self.padding_nb_frames[base] = num_frames as u8;
 
+        // The parser wrote frame offsets into this packet, so they move with its copy.
+        let offset = self.data.len();
+        let end = (packet_offset.max(0) as usize).min(data.len());
+        self.data.extend_from_slice(&data[..end]);
+        for frame in &mut self.frames[base..base + num_frames as usize] {
+            *frame += offset;
+        }
+
         self.nb_frames += curr_nb_frames;
 
         let mut idx = base + 1;
@@ -230,14 +243,7 @@ impl OpusRepacketizer {
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range
     pub fn out_range(&mut self, begin: i32, end: i32, data: &mut [u8]) -> Result<usize, ErrorCode> {
-        let ret = self.out_range_impl(
-            begin,
-            end,
-            data,
-            false,
-            false,
-            FrameSource::Data { offset: 0 },
-        );
+        let ret = self.out_range_impl(begin, end, data, false, false);
         if ret < 0 {
             Err(ErrorCode::from(ret))
         } else {
@@ -264,14 +270,7 @@ impl OpusRepacketizer {
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out
     pub fn out(&mut self, data: &mut [u8]) -> Result<usize, ErrorCode> {
-        let ret = self.out_range_impl(
-            0,
-            self.nb_frames,
-            data,
-            false,
-            false,
-            FrameSource::Data { offset: 0 },
-        );
+        let ret = self.out_range_impl(0, self.nb_frames, data, false, false);
         if ret < 0 {
             Err(ErrorCode::from(ret))
         } else {
@@ -289,9 +288,8 @@ impl OpusRepacketizer {
         data: &mut [u8],
         self_delimited: bool,
         pad: bool,
-        frame_source: FrameSource<'_>,
     ) -> i32 {
-        self.out_range_impl_ext(begin, end, data, self_delimited, pad, frame_source, &[])
+        self.out_range_impl_ext(begin, end, data, self_delimited, pad, &[])
     }
 
     /// Like `out_range_impl` but also embeds extension data into the packet padding.
@@ -304,7 +302,6 @@ impl OpusRepacketizer {
         data: &mut [u8],
         self_delimited: bool,
         pad: bool,
-        frame_source: FrameSource<'_>,
         extensions: &[OpusExtensionData],
     ) -> i32 {
         use crate::opus::extensions::{
@@ -468,21 +465,9 @@ impl OpusRepacketizer {
                 let sdlen = encode_size(len[(count - 1) as usize] as i32, &mut data[ptr..]);
                 ptr += sdlen;
             }
-            for (i, (len, frame)) in len.iter().zip(frames).enumerate().take(count as _) {
-                let len = *len as usize;
-                let frame = *frame;
-                match frame_source {
-                    FrameSource::Data { offset } => {
-                        let frame = frame + offset;
-                        data.copy_within(frame..frame + len, ptr);
-                    }
-                    FrameSource::Slice {
-                        data: ref frame_sources,
-                    } => {
-                        let source = frame_sources[i];
-                        data[ptr..ptr + len].copy_from_slice(&source[frame..frame + len]);
-                    }
-                }
+            for (&len, &frame) in len.iter().zip(frames).take(count as _) {
+                let len = len as usize;
+                data[ptr..ptr + len].copy_from_slice(&self.data[frame..frame + len]);
                 ptr += len;
             }
 
@@ -513,23 +498,9 @@ impl OpusRepacketizer {
         }
 
         // Copy payload frames (non-Code 3 path).
-        for (i, (len, frame)) in len.iter().zip(frames).enumerate().take(count as _) {
-            let len = *len as usize;
-            let frame = *frame;
-            match frame_source {
-                FrameSource::Data { offset } => {
-                    // The source frames are inside the output buffer
-                    let frame = frame + offset;
-                    data.copy_within(frame..frame + len, ptr);
-                }
-                FrameSource::Slice {
-                    data: ref frame_sources,
-                } => {
-                    // The source frames are inside the provided slices
-                    let source = frame_sources[i];
-                    data[ptr..ptr + len].copy_from_slice(&source[frame..frame + len]);
-                }
-            }
+        for (&len, &frame) in len.iter().zip(frames).take(count as _) {
+            let len = len as usize;
+            data[ptr..ptr + len].copy_from_slice(&self.data[frame..frame + len]);
             ptr += len;
         }
         if pad {
@@ -539,13 +510,6 @@ impl OpusRepacketizer {
 
         tot_size
     }
-}
-
-pub(crate) enum FrameSource<'a> {
-    /// Frames are pointers directly into `data`, with a potential `offset`.
-    Data { offset: usize },
-    /// Frames are pointers into the given slice
-    Slice { data: Vec<&'a [u8]> },
 }
 
 /// Pad a packet and optionally embed extension data.
@@ -579,11 +543,8 @@ pub fn opus_packet_pad_impl(
         return OPUS_BAD_ARG;
     }
 
-    // Copy the original packet data so we can rewrite in place
-    let copy = data[..len as usize].to_vec();
-
     let mut rp = OpusRepacketizer::default();
-    let ret = rp.cat_impl(&copy, false);
+    let ret = rp.cat_impl(&data[..len as usize], false);
     if ret != OPUS_OK {
         return ret;
     }
@@ -594,9 +555,6 @@ pub fn opus_packet_pad_impl(
         &mut data[..new_len as usize],
         false,
         pad,
-        FrameSource::Slice {
-            data: vec![&copy; rp.nb_frames as usize],
-        },
         extensions,
     )
 }
@@ -645,14 +603,7 @@ pub fn opus_packet_unpad(data: &mut [u8]) -> Result<usize, ErrorCode> {
     for i in 0..rp.nb_frames as usize {
         rp.paddings[i] = None;
     }
-    let ret = rp.out_range_impl(
-        0,
-        rp.nb_frames,
-        data,
-        false,
-        false,
-        FrameSource::Data { offset: 0 },
-    );
+    let ret = rp.out_range_impl(0, rp.nb_frames, data, false, false);
     debug_assert!(ret > 0 && ret <= data.len() as _);
     Ok(ret as usize)
 }
@@ -756,9 +707,9 @@ pub fn opus_multistream_packet_unpad(
             return Err(ErrorCode::from(ret));
         }
 
-        let packet = data[src_offset..src_offset + packet_offset as usize].to_vec();
         let mut rp = OpusRepacketizer::default();
-        let ret = rp.cat_impl(&packet, self_delimited);
+        let packet = &data[src_offset..src_offset + packet_offset as usize];
+        let ret = rp.cat_impl(packet, self_delimited);
         if ret < 0 {
             return Err(ErrorCode::from(ret));
         }
@@ -772,9 +723,6 @@ pub fn opus_multistream_packet_unpad(
             &mut data[dst_offset..dst_offset + remaining as usize],
             self_delimited,
             false,
-            FrameSource::Slice {
-                data: vec![&packet; rp.nb_frames as usize],
-            },
         );
         if ret < 0 {
             return Err(ErrorCode::from(ret));

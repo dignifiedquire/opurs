@@ -4,7 +4,6 @@
 
 use crate::enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal};
 use crate::error::ErrorCode;
-use crate::opus::repacketizer::FrameSource;
 
 const Q15ONE: f32 = 1.0;
 const EPSILON: f32 = 1e-15;
@@ -1536,7 +1535,6 @@ fn encode_multiframe_packet(
     }
 
     let mut curr_pos = 0usize;
-    let mut offsets = Vec::new();
     for i in 0..nb_frames {
         let mut curr_max =
             (bitrate_to_bits(st.bitrate_bps, st.fs, frame_size) / 8).min(max_len_sum / nb_frames);
@@ -1596,7 +1594,6 @@ fn encode_multiframe_packet(
         }
 
         ret = rp.cat_impl(&tmp_data[curr_pos..curr_pos + tmp_len as usize], false);
-        offsets.push((curr_pos, curr_pos + tmp_len as usize));
         if ret < 0 {
             return OPUS_INTERNAL_ERROR;
         }
@@ -1604,17 +1601,12 @@ fn encode_multiframe_packet(
         curr_pos += tmp_len as usize;
     }
 
-    let offsets = offsets
-        .into_iter()
-        .map(|(start, end)| &tmp_data[start..end])
-        .collect();
     ret = rp.out_range_impl(
         0,
         nb_frames,
         &mut data[..repacketize_len as usize],
         false,
         st.use_vbr == 0 && dtx_count != nb_frames,
-        FrameSource::Slice { data: offsets },
     );
     if ret < 0 {
         return OPUS_INTERNAL_ERROR;
