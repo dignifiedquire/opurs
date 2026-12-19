@@ -1481,7 +1481,7 @@ fn dynalloc_analysis(
         noise_floor[i as usize] =
             0.0625f32 * log_n[i as usize] as f32 + 0.5f32 + (9 - lsb_depth) as f32
                 - E_MEANS[i as usize]
-                + 0.0062f64 as f32 * ((i + 5) * (i + 5)) as f32;
+                + 0.0062f32 * (i + 5) as f32 * (i + 5) as f32;
         i += 1;
     }
     c = 0;
@@ -1755,7 +1755,9 @@ fn dynalloc_analysis(
         }
         // Compensate for Opus' under-allocation on tones.
         if toneishness > 0.98 {
-            let freq_bin = (0.5 + tone_freq as f64 * 120.0 / std::f64::consts::PI) as i32;
+            // C multiplies in float, then divides by `M_PI` in double.
+            let freq_bin =
+                (0.5 + f64::from(tone_freq * 120.0) / std::f64::consts::PI).floor() as i32;
             for i in start..end {
                 if freq_bin >= e_bands[i as usize] as i32
                     && freq_bin <= e_bands[(i + 1) as usize] as i32
