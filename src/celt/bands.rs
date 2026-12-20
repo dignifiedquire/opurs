@@ -47,6 +47,8 @@ struct BandCtx<'a, 'b> {
     theta_round: i32,
     disable_inv: i32,
     avoid_split_noise: i32,
+    /// Scratch for the pulses `alg_unquant` decodes, zeroed once per frame instead of per band.
+    pulse_scratch: [i32; 176],
     #[cfg(feature = "qext")]
     ext_ec: &'b mut EcCtx<'a>,
     #[cfg(feature = "qext")]
@@ -1269,6 +1271,7 @@ fn quant_partition(
             } else {
                 cm = alg_unquant(
                     &mut x[..n as usize],
+                    &mut ctx.pulse_scratch,
                     n,
                     k,
                     spread,
@@ -2053,6 +2056,7 @@ pub fn quant_all_bands<'a>(
         disable_inv,
         theta_round: 0,
         avoid_split_noise: (blocks > 1) as i32,
+        pulse_scratch: [0; 176],
         #[cfg(feature = "qext")]
         ext_ec,
         #[cfg(feature = "qext")]
