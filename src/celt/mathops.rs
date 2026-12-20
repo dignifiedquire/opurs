@@ -105,13 +105,11 @@ pub fn celt_atan2p_norm(y: f32, x: f32) -> f32 {
 pub fn celt_maxabs16(x: &[f32]) -> f32 {
     let mut maxval: f32 = 0.0;
     let mut minval: f32 = 0.0;
+    // Upstream's MAX16 and MIN16 pick `v` whenever the comparison fails, which decides NaN and
+    // signed zeros.
     for &v in x {
-        if v > maxval {
-            maxval = v;
-        }
-        if v < minval {
-            minval = v;
-        }
+        maxval = if maxval > v { maxval } else { v };
+        minval = if minval < v { minval } else { v };
     }
     if maxval > -minval {
         maxval
