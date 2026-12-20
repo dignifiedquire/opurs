@@ -204,11 +204,14 @@ impl LPCNetEncState {
         }
     }
 
-    /// Initialize encoder state.
+    /// Initialize encoder state, keeping the PitchDNN model loaded.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_init
     pub fn init(&mut self) {
+        // Upstream reloads its built-in PitchDNN weights here.
+        let model = std::mem::take(&mut self.pitchdnn.model);
         *self = LPCNetEncState::new();
+        self.pitchdnn.model = model;
     }
 
     /// Load model weights.

@@ -12,7 +12,7 @@ fn mirrored_int8_name(name: &str) -> Option<String> {
     Some(format!("{stem}_weights_int8"))
 }
 
-fn strip_debug_float_mirrors(mut arrays: Vec<WeightArray>) -> Vec<WeightArray> {
+pub(crate) fn strip_debug_float_mirrors(mut arrays: Vec<WeightArray>) -> Vec<WeightArray> {
     // Upstream DISABLE_DEBUG_FLOAT omits only the float mirrors for quantized
     // layers (those that also provide *_weights_int8). Keep pure-float layers.
     let names: HashSet<String> = arrays.iter().map(|a| a.name.clone()).collect();
