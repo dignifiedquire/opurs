@@ -5,7 +5,8 @@
 
 use crate::error::ErrorCode;
 use crate::opus::opus_defines::{
-    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP,
+    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP,
 };
 
 /// Typed multistream channel layout.
@@ -150,7 +151,9 @@ impl OpusMultistreamConfig {
             || cfg!(feature = "qext") && sample_rate == 96000;
         let valid_application = application == OPUS_APPLICATION_VOIP
             || application == OPUS_APPLICATION_AUDIO
-            || application == OPUS_APPLICATION_RESTRICTED_LOWDELAY;
+            || application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
+            || application == OPUS_APPLICATION_RESTRICTED_SILK
+            || application == OPUS_APPLICATION_RESTRICTED_CELT;
         if !valid_fs || !valid_application {
             return Err(ErrorCode::BadArg);
         }
@@ -174,7 +177,9 @@ impl OpusMultistreamConfig {
     pub fn set_application(&mut self, application: i32) -> Result<(), ErrorCode> {
         let valid_application = application == OPUS_APPLICATION_VOIP
             || application == OPUS_APPLICATION_AUDIO
-            || application == OPUS_APPLICATION_RESTRICTED_LOWDELAY;
+            || application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
+            || application == OPUS_APPLICATION_RESTRICTED_SILK
+            || application == OPUS_APPLICATION_RESTRICTED_CELT;
         if !valid_application {
             return Err(ErrorCode::BadArg);
         }
