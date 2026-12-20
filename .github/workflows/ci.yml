@@ -990,6 +990,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --no-deps -p opurs --features dnn
+      - name: Doctests
+        run: cargo test --doc -p opurs --features dnn
 
   unsafe-audit:
     name: Unsafe audit

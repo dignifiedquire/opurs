@@ -18,6 +18,19 @@ static ARCH_CAP: AtomicI32 = AtomicI32::new(-1);
 /// Variants are platform-gated: x86 ISA variants only exist on x86/x86_64,
 /// ARM variants only on aarch64. [`Scalar`](Arch::Scalar) is always available.
 ///
+/// A value other than `Scalar` proves that runtime detection found its CPU features, because only
+/// [`opus_select_arch`] and [`Arch::capped`] produce one outside this crate. Each tier's features
+/// include those of every lower tier.
+///
+/// ```compile_fail,E0639
+/// #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+/// let _tier = opurs::arch::Arch::Avx2;
+/// #[cfg(target_arch = "aarch64")]
+/// let _tier = opurs::arch::Arch::DotProd;
+/// #[cfg(target_arch = "arm")]
+/// let _tier = opurs::arch::Arch::Neon;
+/// ```
+///
 /// C RTCD arch levels for reference:
 /// - x86:     0=none, 1=SSE, 2=SSE2, 3=SSE4.1, 4=AVX2
 /// - aarch64: 0=none, ..., 3=NEON, 4=DOTPROD
@@ -30,34 +43,43 @@ pub enum Arch {
     // -- x86 / x86_64 --
     /// x86 SSE (128-bit float SIMD). C arch level 1.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[non_exhaustive]
     Sse,
     /// x86 SSE2 (128-bit integer SIMD). C arch level 2.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[non_exhaustive]
     Sse2,
     /// x86 SSE4.1 (extended integer SIMD). C arch level 3.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[non_exhaustive]
     Sse4_1,
     /// x86 AVX2 + FMA (256-bit SIMD). C arch level 4.
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[non_exhaustive]
     Avx2,
 
     // -- aarch64 --
     /// ARM NEON (128-bit SIMD, always available on aarch64). C arch level 3.
     #[cfg(target_arch = "aarch64")]
+    #[non_exhaustive]
     Neon,
     /// ARM NEON + DOTPROD (dot product instructions). C arch level 4.
     #[cfg(target_arch = "aarch64")]
+    #[non_exhaustive]
     DotProd,
 
     // -- arm (32-bit) --
     /// ARM EDSP. C arch level 1.
     #[cfg(target_arch = "arm")]
+    #[non_exhaustive]
     Edsp,
     /// ARM MEDIA. C arch level 2.
     #[cfg(target_arch = "arm")]
+    #[non_exhaustive]
     Media,
     /// ARM NEON. C arch level 3.
     #[cfg(target_arch = "arm")]
+    #[non_exhaustive]
     Neon,
 }
 
@@ -116,8 +138,7 @@ impl Arch {
     }
 
     /// Returns the C arch level of this tier.
-    #[cfg(feature = "tools")]
-    pub(crate) fn level(self) -> i32 {
+    pub fn level(self) -> i32 {
         match self {
             Self::Scalar => 0,
             #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -141,9 +162,20 @@ impl Arch {
         }
     }
 
-    /// Returns the highest tier at or below a C arch level.
-    #[cfg(feature = "tools")]
-    pub(crate) fn from_level(level: i32) -> Self {
+    /// Returns the highest tier at or below both this tier and a C arch level.
+    ///
+    /// The result never exceeds this tier, so it keeps the guarantee that detection found its
+    /// features.
+    pub fn capped(self, level: i32) -> Self {
+        if self.level() <= level {
+            self
+        } else {
+            Self::from_level(level)
+        }
+    }
+
+    /// Returns the highest tier at or below a C arch level, whether or not the CPU has it.
+    fn from_level(level: i32) -> Self {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         let arch = match level {
             ..=0 => Self::Scalar,
@@ -283,7 +315,7 @@ pub fn opus_select_arch() -> Arch {
     let arch = detect_arch();
     #[cfg(feature = "tools")]
     let arch = match ARCH_CAP.load(Ordering::Relaxed) {
-        cap if cap >= 0 && arch.level() > cap => Arch::from_level(cap),
+        cap if cap >= 0 => arch.capped(cap),
         _ => arch,
     };
     arch
