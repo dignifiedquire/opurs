@@ -129,7 +129,8 @@ fn compute_band_energy_inverse(band_e: &mut [f32], x: &[KissFftCpx]) {
             let frac = j as f32 / band_size as f32;
             let idx = EBAND5MS[i] * WINDOW_SIZE_5MS + j;
             let tmp = x[idx].re * x[idx].re + x[idx].im * x[idx].im;
-            let tmp = 1.0 / (tmp + 1e-9);
+            // Upstream adds the double `1e-9` and divides in double.
+            let tmp = (1.0 / (f64::from(tmp) + 1e-9)) as f32;
             sum[i] += (1.0 - frac) * tmp;
             sum[i + 1] += frac * tmp;
         }
@@ -323,9 +324,8 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
     let mut x = [0.0f32; WINDOW_SIZE];
     x[0] = 1.0;
     for i in 0..order {
-        // C: -burg_lpc[i]*pow(.995, i+1) — .995 is double, i+1 promoted to double, result is double.
-        // burg_lpc[i] (float) * double → double, truncated to float on assignment.
-        x[i + 1] = (-burg_lpc[i] as f64 * (0.995f64).powi(i as i32 + 1)) as f32;
+        // Upstream computes the decay with libm `pow`.
+        x[i + 1] = (f64::from(-burg_lpc[i]) * 0.995f64.powf((i + 1) as f64)) as f32;
     }
 
     // FFT of LPC impulse response
@@ -336,10 +336,11 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
     let mut eburg = [0.0f32; NB_BANDS];
     compute_band_energy_inverse(&mut eburg, &lpc_fft);
 
-    // Scale by gain and window normalization
-    let scale = 0.45 * g * (1.0 / (WINDOW_SIZE as f32 * WINDOW_SIZE as f32 * WINDOW_SIZE as f32));
+    // Scale by gain and window normalization, in double as upstream's `.45` makes it.
+    let window_cube = WINDOW_SIZE as f32 * WINDOW_SIZE as f32 * WINDOW_SIZE as f32;
+    let scale = 0.45 * f64::from(g) * f64::from(1.0 / window_cube);
     for eburg_i in eburg.iter_mut().take(NB_BANDS) {
-        *eburg_i *= scale;
+        *eburg_i = (f64::from(*eburg_i) * scale) as f32;
     }
 
     // Log and clamp
@@ -350,9 +351,11 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
         // C: log10(1e-2+Eburg[i]) — 1e-2 is double, Eburg[i] promoted to double, result is double,
         // truncated to float on assignment.
         ly[i] = (1e-2f64 + eburg[i] as f64).log10() as f32;
-        ly[i] = ly[i].max(log_max - 8.0).max(follow - 2.5);
-        log_max = log_max.max(ly[i]);
-        follow = (follow - 2.5).max(ly[i]);
+        // Upstream's `MAX16` is a ternary, so a NaN on its right side wins.
+        let max16 = |a: f32, b: f32| if a > b { a } else { b };
+        ly[i] = max16(log_max - 8.0, max16(follow - 2.5, ly[i]));
+        log_max = max16(log_max, ly[i]);
+        follow = max16(follow - 2.5, ly[i]);
     }
 
     // DCT
