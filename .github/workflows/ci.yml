@@ -354,6 +354,8 @@ jobs:
             profile: dev
           - name: windows-i686
             profile: dev
+          # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+          - name: ${{ github.event_name == 'pull_request' && 'macos-x86_64' || 'none' }}
         include:
           - name: linux-x86_64
             os: ubuntu-latest
@@ -434,6 +436,8 @@ jobs:
             features: dred
           - name: windows-x86_64
             features: osce
+          # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+          - name: ${{ github.event_name == 'pull_request' && 'macos-arm64' || 'none' }}
       fail-fast: false
     steps:
       - uses: actions/checkout@v4
@@ -546,6 +550,9 @@ jobs:
           - macos-x86_64
           - windows-x86_64
           - windows-i686
+        exclude:
+          # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+          - name: ${{ github.event_name == 'pull_request' && 'macos-x86_64' || 'none' }}
         include:
           - name: linux-x86_64
             os: ubuntu-latest
@@ -732,6 +739,9 @@ jobs:
           - linux-x86_64
           - macos-arm64
           - windows-x86_64
+        exclude:
+          # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+          - name: ${{ github.event_name == 'pull_request' && 'macos-arm64' || 'none' }}
         include:
           - name: linux-x86_64
             os: ubuntu-latest
