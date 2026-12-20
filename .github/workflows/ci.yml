@@ -588,20 +588,36 @@ jobs:
         include:
           - name: linux-x86_64
             os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
           - name: macos-arm64
             os: macos-15
+            target: aarch64-apple-darwin
           - name: windows-x86_64
             os: windows-latest
+            target: x86_64-pc-windows-msvc
+          # gcc, unlike clang, compiles i686 scalar float code to x87 unless told otherwise.
+          - name: linux-i686-gcc
+            os: ubuntu-latest
+            target: i686-unknown-linux-gnu
+            packages: gcc-multilib
+            cc: gcc
       fail-fast: false
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: parity-harness-${{ matrix.name }}
       - uses: taiki-e/install-action@nextest
+      - name: Install multilib (Linux i686)
+        if: matrix.packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.packages }}
       - name: Setup clang
-        if: runner.os != 'macos'
+        if: runner.os != 'macos' && matrix.cc != 'gcc'
         uses: aminya/setup-cpp@v1
         with:
           compiler: llvm
@@ -624,7 +640,7 @@ jobs:
           popd >/dev/null
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs --cargo-profile=release --features tools-dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features)"
+        run: cargo nextest run -p opurs --cargo-profile=release --target ${{ matrix.target }} --features tools-dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features) | test(xcorr_inner_dual_comb_match_upstream_c_simd)"
 
   test-vectors:
     name: Vectors (${{ matrix.name }})
