@@ -43,7 +43,7 @@ use crate::silk::control_codec::silk_control_encoder;
 use crate::silk::control_snr::silk_control_snr;
 use crate::silk::define::{
     CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
-    ENCODER_NUM_CHANNELS, TYPE_NO_VOICE_ACTIVITY,
+    ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, TYPE_NO_VOICE_ACTIVITY,
 };
 use crate::silk::encode_indices::silk_encode_indices;
 use crate::silk::encode_pulses::silk_encode_pulses;
@@ -260,8 +260,8 @@ pub fn silk_encode_api(
     let n_samples_to_buffer_max = 10 * n_blocks_of10ms * ps_enc.state_fxx[0].s_cmn.fs_k_hz;
     let n_samples_from_input_max = n_samples_to_buffer_max * ps_enc.state_fxx[0].s_cmn.api_fs_hz
         / (ps_enc.state_fxx[0].s_cmn.fs_k_hz * 1000);
-    // n_samples_from_input_max max: 10 * 6 * 16 * 48000 / (16 * 1000) = 2880
-    const MAX_BUF: usize = 2880;
+    // Upstream sizes this to `nSamplesFromInputMax`, at most a 60 ms payload at the API rate.
+    const MAX_BUF: usize = 60 * MAX_API_FS_KHZ as usize;
     debug_assert!((n_samples_from_input_max as usize) <= MAX_BUF);
     let mut buf = [0i16; MAX_BUF];
     loop {
