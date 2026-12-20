@@ -7,6 +7,7 @@
 
 use super::nnet::*;
 use crate::arch::Arch;
+use std::sync::Arc;
 
 // --- Constants from pitchdnn_data.h ---
 
@@ -128,7 +129,7 @@ pub fn init_pitchdnn(arrays: &[WeightArray]) -> Option<PitchDNN> {
 /// Upstream C: dnn/pitchdnn.h:PitchDNNState
 #[derive(Clone)]
 pub struct PitchDNNState {
-    pub model: PitchDNN,
+    pub model: Arc<PitchDNN>,
     pub gru_state: Vec<f32>,
     pub xcorr_mem1: Vec<f32>,
     pub xcorr_mem2: Vec<f32>,
@@ -144,7 +145,7 @@ impl Default for PitchDNNState {
 impl PitchDNNState {
     pub fn new() -> Self {
         PitchDNNState {
-            model: PitchDNN::default(),
+            model: Arc::default(),
             gru_state: vec![0.0; GRU_1_STATE_SIZE],
             xcorr_mem1: vec![0.0; (NB_XCORR_FEATURES + 2) * 2],
             xcorr_mem2: vec![0.0; (NB_XCORR_FEATURES + 2) * 2 * 8],
@@ -158,15 +159,20 @@ impl PitchDNNState {
     pub fn init(&mut self, arrays: &[WeightArray]) -> bool {
         match init_pitchdnn(arrays) {
             Some(model) => {
-                self.model = model;
-                self.gru_state.fill(0.0);
-                self.xcorr_mem1.fill(0.0);
-                self.xcorr_mem2.fill(0.0);
-                self.xcorr_mem3.fill(0.0);
+                self.set_model(Arc::new(model));
                 true
             }
             None => false,
         }
+    }
+
+    /// Installs `model` and clears the per-frame state.
+    pub(crate) fn set_model(&mut self, model: Arc<PitchDNN>) {
+        self.model = model;
+        self.gru_state.fill(0.0);
+        self.xcorr_mem1.fill(0.0);
+        self.xcorr_mem2.fill(0.0);
+        self.xcorr_mem3.fill(0.0);
     }
 
     /// Initialize from a serialized DNN weight blob in one call.

@@ -12,6 +12,7 @@ use super::coding::compute_quantizer;
 use super::config::*;
 use super::rdovae_dec::{dred_rdovae_decode_all, init_rdovaedec, RDOVAEDec};
 use super::stats::*;
+use std::sync::Arc;
 
 /// DRED data parsed from a packet.
 ///
@@ -49,7 +50,7 @@ impl OpusDRED {
 ///
 /// Upstream C: uses OpusDREDDecoder in opus API
 pub struct OpusDREDDecoder {
-    pub(crate) model: RDOVAEDec,
+    pub(crate) model: Arc<RDOVAEDec>,
     pub(crate) loaded: bool,
 }
 
@@ -62,7 +63,7 @@ impl Default for OpusDREDDecoder {
 impl OpusDREDDecoder {
     pub fn new() -> Self {
         OpusDREDDecoder {
-            model: RDOVAEDec::default(),
+            model: Arc::default(),
             loaded: false,
         }
     }
@@ -71,7 +72,7 @@ impl OpusDREDDecoder {
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match init_rdovaedec(arrays) {
             Some(model) => {
-                self.model = model;
+                self.model = Arc::new(model);
                 self.loaded = true;
                 true
             }
@@ -84,8 +85,14 @@ impl OpusDREDDecoder {
     /// Requires the `builtin-weights` feature.
     #[cfg(feature = "builtin-weights")]
     pub fn load_dnn_weights(&mut self) -> bool {
-        let arrays = super::super::weights::compiled_weights();
-        self.load_model(&arrays)
+        match super::super::weights::builtin_rdovae_dec() {
+            Some(model) => {
+                self.model = model;
+                self.loaded = true;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Load model from an external binary weight blob.

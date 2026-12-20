@@ -14,6 +14,7 @@ use crate::celt::celt_lpc::celt_fir_c;
 use crate::celt::kiss_fft::KissFftCpx;
 use crate::celt::mathops::celt_log2;
 use crate::celt::pitch::{celt_inner_prod, celt_pitch_xcorr};
+use std::sync::Arc;
 
 // --- Constants ---
 
@@ -204,12 +205,18 @@ impl LPCNetEncState {
         }
     }
 
-    /// Initialize encoder state, keeping the PitchDNN model loaded.
+    /// Clears the encoder state and installs the built-in PitchDNN model.
+    ///
+    /// Without `builtin-weights` it keeps the loaded model. Upstream's
+    /// `USE_WEIGHTS_FILE` build clears it.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_init
     pub fn init(&mut self) {
-        // Upstream reloads its built-in PitchDNN weights here.
-        let model = std::mem::take(&mut self.pitchdnn.model);
+        #[cfg(feature = "builtin-weights")]
+        let model =
+            crate::dnn::weights::builtin_pitchdnn().unwrap_or_else(|| self.pitchdnn.model.clone());
+        #[cfg(not(feature = "builtin-weights"))]
+        let model = self.pitchdnn.model.clone();
         *self = LPCNetEncState::new();
         self.pitchdnn.model = model;
     }
@@ -494,7 +501,7 @@ pub fn lpcnet_compute_single_frame_features_float(
 /// Upstream C: dnn/lpcnet_private.h:LPCNetPLCState
 #[derive(Clone)]
 pub struct LPCNetPLCState {
-    pub model: PLCModel,
+    pub model: Arc<PLCModel>,
     pub fargan: FARGANState,
     pub enc: LPCNetEncState,
     pub loaded: bool,
@@ -525,7 +532,7 @@ impl Default for LPCNetPLCState {
 impl LPCNetPLCState {
     pub fn new() -> Self {
         LPCNetPLCState {
-            model: PLCModel::default(),
+            model: Arc::default(),
             fargan: FARGANState::new(),
             enc: LPCNetEncState::new(),
             loaded: false,
@@ -581,7 +588,7 @@ impl LPCNetPLCState {
             Some(model) => model,
             None => return false,
         };
-        self.model = model;
+        self.model = Arc::new(model);
 
         if !self.enc.load_model(arrays) {
             return false;
@@ -603,13 +610,34 @@ impl LPCNetPLCState {
             Some(m) => m,
             None => return false,
         };
-        self.model = model;
+        self.model = Arc::new(model);
         if !self.enc.load_model(arrays) {
             return false;
         }
         if !self.fargan.init(arrays) {
             return false;
         }
+        self.loaded = true;
+        true
+    }
+
+    /// Installs the shared built-in PLC, FARGAN and PitchDNN models, as [`Self::load_model`]
+    /// does for parsed arrays.
+    ///
+    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
+    #[cfg(feature = "builtin-weights")]
+    pub fn load_builtin(&mut self) -> bool {
+        use crate::dnn::weights::{builtin_fargan, builtin_pitchdnn, builtin_plcmodel};
+
+        let (Some(model), Some(pitchdnn), Some(fargan)) =
+            (builtin_plcmodel(), builtin_pitchdnn(), builtin_fargan())
+        else {
+            return false;
+        };
+        self.model = model;
+        self.enc.pitchdnn.set_model(pitchdnn);
+        self.fargan.model = fargan;
+        self.fargan.reset();
         self.loaded = true;
         true
     }

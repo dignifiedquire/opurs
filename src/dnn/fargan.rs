@@ -10,6 +10,7 @@ use super::nnet::*;
 use super::pitchdnn::PITCH_MAX_PERIOD;
 use super::weights::load_weights;
 use crate::arch::Arch;
+use std::sync::Arc;
 
 // --- Constants from fargan_data.h ---
 
@@ -325,7 +326,7 @@ pub fn init_fargan(arrays: &[WeightArray]) -> Option<FARGAN> {
 /// Upstream C: dnn/fargan.h:FARGANState
 #[derive(Clone)]
 pub struct FARGANState {
-    pub model: FARGAN,
+    pub model: Arc<FARGAN>,
     pub cont_initialized: bool,
     pub deemph_mem: f32,
     pub pitch_buf: Vec<f32>,
@@ -346,7 +347,7 @@ impl Default for FARGANState {
 impl FARGANState {
     pub fn new() -> Self {
         let mut st = FARGANState {
-            model: FARGAN::default(),
+            model: Arc::default(),
             cont_initialized: false,
             deemph_mem: 0.0,
             pitch_buf: vec![0.0; PITCH_MAX_PERIOD],
@@ -368,8 +369,13 @@ impl FARGANState {
         self.reset();
         #[cfg(feature = "builtin-weights")]
         {
-            let arrays = crate::dnn::weights::compiled_weights();
-            self.init(&arrays)
+            match crate::dnn::weights::builtin_fargan() {
+                Some(model) => {
+                    self.model = model;
+                    true
+                }
+                None => false,
+            }
         }
         #[cfg(not(feature = "builtin-weights"))]
         {
@@ -383,7 +389,7 @@ impl FARGANState {
     pub fn init(&mut self, arrays: &[WeightArray]) -> bool {
         match init_fargan(arrays) {
             Some(model) => {
-                self.model = model;
+                self.model = Arc::new(model);
                 self.reset();
                 true
             }

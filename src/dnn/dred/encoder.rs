@@ -15,6 +15,7 @@ use super::coding::compute_quantizer;
 use super::config::*;
 use super::rdovae_enc::{dred_rdovae_encode_dframe, init_rdovaeenc, RDOVAEEnc, RDOVAEEncState};
 use super::stats::*;
+use std::sync::Arc;
 
 const RESAMPLING_ORDER: usize = 8;
 /// Upstream C: celt/arch.h:VERY_SMALL
@@ -29,7 +30,7 @@ const MAX_DOWNMIX_BUFFER: usize = 960 * 2;
 /// Upstream C: dnn/dred_encoder.h:DREDEnc
 #[derive(Clone)]
 pub struct DREDEnc {
-    pub model: RDOVAEEnc,
+    pub model: Arc<RDOVAEEnc>,
     pub lpcnet_enc_state: LPCNetEncState,
     pub rdovae_enc: RDOVAEEncState,
     pub loaded: bool,
@@ -57,7 +58,7 @@ impl Default for DREDEnc {
 impl DREDEnc {
     pub fn new() -> Self {
         DREDEnc {
-            model: RDOVAEEnc::default(),
+            model: Arc::default(),
             lpcnet_enc_state: LPCNetEncState::new(),
             rdovae_enc: RDOVAEEncState::new(),
             loaded: false,
@@ -81,7 +82,7 @@ impl DREDEnc {
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match init_rdovaeenc(arrays) {
             Some(model) => {
-                self.model = model;
+                self.model = Arc::new(model);
                 if !self.lpcnet_enc_state.load_model(arrays) {
                     return false;
                 }
@@ -90,6 +91,21 @@ impl DREDEnc {
             }
             None => false,
         }
+    }
+
+    /// Installs the shared built-in RDOVAE encoder and PitchDNN models, as
+    /// [`Self::load_model`] does for parsed arrays.
+    #[cfg(feature = "builtin-weights")]
+    pub fn load_builtin(&mut self) -> bool {
+        use crate::dnn::weights::{builtin_pitchdnn, builtin_rdovae_enc};
+
+        let (Some(model), Some(pitchdnn)) = (builtin_rdovae_enc(), builtin_pitchdnn()) else {
+            return false;
+        };
+        self.model = model;
+        self.lpcnet_enc_state.pitchdnn.set_model(pitchdnn);
+        self.loaded = true;
+        true
     }
 
     /// Reset encoder state (preserves model weights).
@@ -117,20 +133,11 @@ impl DREDEnc {
         self.channels = channels;
         self.loaded = false;
         #[cfg(feature = "builtin-weights")]
-        {
-            use crate::dnn::weights::strip_debug_float_mirrors;
-
-            // Upstream builds with DISABLE_DEBUG_FLOAT, so quantized layers run on int8 weights.
-            let arrays = strip_debug_float_mirrors(super::rdovae_enc_data::rdovaeenc_arrays());
-            if let Some(model) = init_rdovaeenc(&arrays) {
-                self.model = model;
-                self.loaded = true;
-            }
-            // Upstream's reset loads the built-in PitchDNN weights in `pitchdnn_init`.
-            self.lpcnet_enc_state.load_model(&strip_debug_float_mirrors(
-                crate::dnn::pitchdnn_data::pitchdnn_arrays(),
-            ));
+        if let Some(model) = crate::dnn::weights::builtin_rdovae_enc() {
+            self.model = model;
+            self.loaded = true;
         }
+        // The reset installs the built-in PitchDNN model, as upstream's `pitchdnn_init` does.
         self.reset();
     }
 }
