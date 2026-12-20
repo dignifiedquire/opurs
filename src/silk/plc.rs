@@ -3,6 +3,8 @@
 //! Upstream c: `silk/PLC.c`
 
 use crate::arch::Arch;
+#[cfg(feature = "deep-plc")]
+use crate::celt::float_cast::double_to_int;
 
 use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 // const BWE_COEF: f64 = 0.99;
@@ -75,7 +77,7 @@ pub fn silk_plc(
         #[cfg(feature = "deep-plc")]
         {
             if let Some(lpcnet) = lpcnet {
-                if lpcnet.loaded && ps_dec.s_plc.fs_k_hz == 16 {
+                if ps_dec.s_plc.fs_k_hz == 16 {
                     let subfr_length = ps_dec.subfr_length;
                     for k in (0..ps_dec.nb_subfr).step_by(2) {
                         crate::dnn::lpcnet::lpcnet_plc_update(
@@ -417,9 +419,11 @@ fn silk_plc_conceal(
                     // the traditional PLC state stays consistent.
                     let s_lpc_ptr = &mut s_ltp_q14[s_lpc_off..];
                     for _i in 0..ps_dec.frame_length {
-                        s_lpc_ptr[MAX_LPC_ORDER + _i] = (0.5
-                            + frame[_i] as f32 * ((1 << 24) as f32) / prev_gain_q10[1] as f32)
-                            as i32;
+                        // Upstream scales in float and adds `.5` in double before `floor`.
+                        let scaled =
+                            f32::from(frame[_i]) * (1 << 24) as f32 / prev_gain_q10[1] as f32;
+                        s_lpc_ptr[MAX_LPC_ORDER + _i] =
+                            double_to_int((0.5 + f64::from(scaled)).floor());
                     }
                 } else {
                     let subfr_length = ps_dec.subfr_length;

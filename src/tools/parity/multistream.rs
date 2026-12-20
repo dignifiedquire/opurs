@@ -350,6 +350,10 @@ impl MultistreamDecoderPair {
                 self.rust.reset();
                 compare_codes(OPUS_OK, self.c.reset())?;
             }
+            // Multistream and projection decoders have no DRED API.
+            #[cfg(feature = "dred")]
+            DecoderOp::DredParse { .. } | DecoderOp::DredProcess | DecoderOp::DredDecode { .. } => {
+            }
         }
         let rust = self.rust.state();
         let c = self.c.state();

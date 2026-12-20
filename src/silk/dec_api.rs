@@ -306,6 +306,7 @@ pub fn silk_decode(
                 && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize] == 1)
             as i32
     };
+    channel_state[0].s_plc.enable_deep_plc = dec_control.enable_deep_plc;
     n = 0;
     while n < dec_control.n_channels_internal {
         if n == 0 || has_side != 0 {

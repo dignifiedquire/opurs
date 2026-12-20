@@ -25,7 +25,7 @@ pub const NB_TOTAL_FEATURES: usize = 36;
 const PITCH_FRAME_SIZE: usize = 320;
 const PITCH_BUF_SIZE: usize = PITCH_MAX_PERIOD + PITCH_FRAME_SIZE;
 
-pub const PLC_MAX_FEC: usize = 102;
+pub const PLC_MAX_FEC: usize = 104;
 const CONT_VECTORS: usize = 5;
 
 const PITCH_IF_MAX_FREQ: usize = 30;
@@ -648,17 +648,13 @@ pub fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
             st.fec_skip += 1;
         }
         Some(f) => {
-            if st.fec_fill_pos == PLC_MAX_FEC {
-                // Shift buffer
-                for i in st.fec_read_pos..st.fec_fill_pos {
-                    let src = st.fec[i].clone();
-                    st.fec[i - st.fec_read_pos] = src;
-                }
-                st.fec_fill_pos -= st.fec_read_pos;
-                st.fec_read_pos = 0;
+            // A DRED packet carries at most `PLC_MAX_FEC` feature vectors, and the buffer is
+            // cleared before each DRED decode.
+            debug_assert!(st.fec_fill_pos < PLC_MAX_FEC);
+            if let Some(slot) = st.fec.get_mut(st.fec_fill_pos) {
+                slot[..NB_FEATURES].copy_from_slice(&f[..NB_FEATURES]);
+                st.fec_fill_pos += 1;
             }
-            st.fec[st.fec_fill_pos][..NB_FEATURES].copy_from_slice(&f[..NB_FEATURES]);
-            st.fec_fill_pos += 1;
         }
     }
 }
@@ -740,23 +736,7 @@ fn queue_features(st: &mut LPCNetPLCState, features: &[f32]) {
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
 pub fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
-    st.enc = LPCNetEncState::new();
-    for row in st.fec.iter_mut() {
-        row.fill(0.0);
-    }
-    st.analysis_gap = true;
-    st.fec_read_pos = 0;
-    st.fec_fill_pos = 0;
-    st.fec_skip = 0;
-    st.analysis_pos = PLC_BUF_SIZE;
-    st.predict_pos = PLC_BUF_SIZE;
-    st.pcm.fill(0.0);
-    st.blend = 0;
-    st.features.fill(0.0);
-    st.cont_features.fill(0.0);
-    st.loss_count = 0;
-    st.plc_net = PLCNetState::new();
-    st.plc_bak = [PLCNetState::new(), PLCNetState::new()];
+    st.reset();
 }
 
 /// Update PLC state with a good (received) frame.

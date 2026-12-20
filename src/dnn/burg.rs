@@ -7,7 +7,8 @@
 
 const MAX_FRAME_SIZE: usize = 384;
 const SILK_MAX_ORDER_LPC: usize = 16;
-const FIND_LPC_COND_FAC: f64 = 1e-5;
+/// Upstream defines this as the float `1e-5f`.
+const FIND_LPC_COND_FAC: f32 = 1e-5;
 
 /// Sum of squares of a float array, computed in double precision.
 ///
@@ -91,7 +92,7 @@ pub fn silk_burg_analysis(
     // Initialize
     let mut caf = [0.0f64; SILK_MAX_ORDER_LPC + 1];
     let mut cab = [0.0f64; SILK_MAX_ORDER_LPC + 1];
-    caf[0] = c0 + FIND_LPC_COND_FAC * c0 + 1e-9;
+    caf[0] = c0 + f64::from(FIND_LPC_COND_FAC) * c0 + f64::from(1e-9f32);
     cab[0] = caf[0];
     let mut inv_gain: f64 = 1.0;
     let mut reached_max_gain = false;
@@ -104,9 +105,10 @@ pub fn silk_burg_analysis(
             let mut tmp1 = x_ptr[n] as f64;
             let mut tmp2 = x_ptr[subfr_length - n - 1] as f64;
             for k in 0..n {
-                c_first_row[k] -= x_ptr[n] as f64 * x_ptr[n - k - 1] as f64;
+                // Upstream multiplies these sample pairs in float.
+                c_first_row[k] -= f64::from(x_ptr[n] * x_ptr[n - k - 1]);
                 c_last_row[k] -=
-                    x_ptr[subfr_length - n - 1] as f64 * x_ptr[subfr_length - n + k] as f64;
+                    f64::from(x_ptr[subfr_length - n - 1] * x_ptr[subfr_length - n + k]);
                 let atmp = af[k];
                 tmp1 += x_ptr[n - k - 1] as f64 * atmp;
                 tmp2 += x_ptr[subfr_length - n + k] as f64 * atmp;
@@ -176,8 +178,8 @@ pub fn silk_burg_analysis(
         // Update C * Af and C * Ab
         for k in 0..=n + 1 {
             let t1 = caf[k];
-            caf[k] += rc * cab[n - k + 1];
-            cab[n - k + 1] += rc * t1;
+            caf[k] += rc * cab[n + 1 - k];
+            cab[n + 1 - k] += rc * t1;
         }
     }
 
@@ -202,13 +204,14 @@ pub fn silk_burg_analysis(
             tmp1 += atmp * atmp;
             a[k] = -atmp as f32;
         }
-        nrg - FIND_LPC_COND_FAC * c0 * tmp1
+        nrg - f64::from(FIND_LPC_COND_FAC) * c0 * tmp1
     };
 
-    // Return residual energy
-    if nrg_f < 0.0 {
+    // Upstream converts to float before comparing, so a tiny negative energy stays -0.0.
+    let nrg_f = nrg_f as f32;
+    if 0.0 > nrg_f {
         0.0
     } else {
-        nrg_f as f32
+        nrg_f
     }
 }
