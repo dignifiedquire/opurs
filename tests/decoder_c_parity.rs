@@ -16,9 +16,9 @@ use opurs::internals::{
 use opurs::opus_private::{
     MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_SET_FORCE_MODE_REQUEST,
 };
-#[cfg(feature = "tools-dnn")]
-use opurs::tools::parity::DredFeatureDecode;
 use opurs::tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
+#[cfg(feature = "tools-dnn")]
+use opurs::tools::parity::{DredFeatureDecode, OsceBwe};
 use opurs::{opus_packet_get_nb_samples, opus_packet_parse, Channels, SampleRate};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -142,12 +142,14 @@ struct Step {
     frame_size: FrameSize,
 }
 
-/// A stream and a decoder, with `steps` applied to the packets in turn and repeated as needed.
+/// A stream and a decoder, with `decoder_setup` applied first and `steps` applied to the
+/// packets in turn and repeated as needed.
 #[derive(Clone, Debug)]
 struct Scenario {
     stream: Stream,
     decoder_rate: i32,
     decoder_channels: i32,
+    decoder_setup: Vec<DecoderOp>,
     steps: Vec<Step>,
 }
 
@@ -266,12 +268,67 @@ fn cap_decoder_rate(rate: i32) -> i32 {
 
 fn decoder_control() -> impl Strategy<Value = DecoderOp> {
     prop_oneof![
-        (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
-        (-1..=11i32).prop_map(DecoderOp::SetComplexity),
-        any::<bool>().prop_map(DecoderOp::SetPhaseInversionDisabled),
-        any::<bool>().prop_map(DecoderOp::SetIgnoreExtensions),
-        Just(DecoderOp::Reset),
+        1 => (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
+        1 => (-1..=11i32).prop_map(DecoderOp::SetComplexity),
+        1 => any::<bool>().prop_map(DecoderOp::SetPhaseInversionDisabled),
+        1 => any::<bool>().prop_map(DecoderOp::SetIgnoreExtensions),
+        1 => Just(DecoderOp::Reset),
+        osce_bwe_weight() => osce_bwe_control(),
     ]
+}
+
+#[cfg(feature = "tools-dnn")]
+fn osce_bwe_weight() -> u32 {
+    1
+}
+
+#[cfg(not(feature = "tools-dnn"))]
+fn osce_bwe_weight() -> u32 {
+    0
+}
+
+#[cfg(feature = "tools-dnn")]
+fn osce_bwe_control() -> BoxedStrategy<DecoderOp> {
+    prop_oneof![Just(OsceBwe::Disabled), Just(OsceBwe::Enabled)]
+        .prop_map(DecoderOp::SetOsceBwe)
+        .boxed()
+}
+
+#[cfg(not(feature = "tools-dnn"))]
+fn osce_bwe_control() -> BoxedStrategy<DecoderOp> {
+    Just(DecoderOp::Reset).boxed()
+}
+
+/// Decoder controls run before the first packet, and encoder controls added to the first
+/// segment, that let the OSCE bandwidth extension run.
+#[derive(Clone, Debug, Default)]
+struct OsceBweSetup {
+    decoder_ops: Vec<DecoderOp>,
+    encoder_controls: Vec<(i32, i32)>,
+}
+
+/// Returns a setup enabling the OSCE bandwidth extension in a third of the scenarios, two
+/// thirds of them with the encoder capped at wideband.
+#[cfg(feature = "tools-dnn")]
+fn osce_bwe_setup() -> impl Strategy<Value = OsceBweSetup> {
+    let wideband_cap = prop_oneof![
+        2 => Just(vec![(OPUS_SET_MAX_BANDWIDTH_REQUEST, OPUS_BANDWIDTH_WIDEBAND)]),
+        1 => Just(Vec::new()),
+    ];
+    let enabled =
+        (4..=10i32, wideband_cap).prop_map(|(complexity, encoder_controls)| OsceBweSetup {
+            decoder_ops: vec![
+                DecoderOp::SetComplexity(complexity),
+                DecoderOp::SetOsceBwe(OsceBwe::Enabled),
+            ],
+            encoder_controls,
+        });
+    prop_oneof![2 => Just(OsceBweSetup::default()), 1 => enabled]
+}
+
+#[cfg(not(feature = "tools-dnn"))]
+fn osce_bwe_setup() -> impl Strategy<Value = OsceBweSetup> {
+    Just(OsceBweSetup::default())
 }
 
 fn reception(network: Network) -> BoxedStrategy<Reception> {
@@ -383,14 +440,27 @@ fn scenario(network: Network) -> impl Strategy<Value = Scenario> {
         stream(),
         prop::sample::select(SAMPLE_RATES).prop_map(cap_decoder_rate),
         1..=2i32,
+        osce_bwe_setup(),
         prop::collection::vec(step(network), 1..48),
     )
-        .prop_map(|(stream, decoder_rate, decoder_channels, steps)| Scenario {
-            stream,
-            decoder_rate,
-            decoder_channels,
-            steps,
-        })
+        .prop_map(
+            |(mut stream, mut decoder_rate, decoder_channels, setup, steps)| {
+                // The extension only runs on SILK decoded at 48 kHz.
+                if !setup.decoder_ops.is_empty() {
+                    decoder_rate = 48_000;
+                }
+                if let Some(first) = stream.segments.first_mut() {
+                    first.controls.splice(0..0, setup.encoder_controls);
+                }
+                Scenario {
+                    stream,
+                    decoder_rate,
+                    decoder_channels,
+                    decoder_setup: setup.decoder_ops,
+                    steps,
+                }
+            },
+        )
 }
 
 /// Encodes `stream` with the C encoder and returns its packets.
@@ -435,6 +505,8 @@ fn runs_loss_handling(op: &DecoderOp) -> bool {
         }
         #[cfg(feature = "tools-dnn")]
         DecoderOp::DredParse { .. } | DecoderOp::DredProcess | DecoderOp::DredDecode { .. } => true,
+        #[cfg(feature = "tools-dnn")]
+        DecoderOp::SetOsceBwe(_) => false,
         DecoderOp::SetGain(_)
         | DecoderOp::SetComplexity(_)
         | DecoderOp::SetPhaseInversionDisabled(_)
@@ -603,10 +675,8 @@ fn run(scenario: &Scenario, network: Network) -> Result<(), TestCaseError> {
     let channels = Channels::try_from(scenario.decoder_channels).expect("valid channels");
     let mut pair = DecoderPair::new(sample_rate, channels)
         .map_err(|d| TestCaseError::fail(format!("create: {d:?}")))?;
-    for (index, op) in build_decoder_ops(scenario, &packets, network)
-        .iter()
-        .enumerate()
-    {
+    let ops = build_decoder_ops(scenario, &packets, network);
+    for (index, op) in scenario.decoder_setup.iter().chain(&ops).enumerate() {
         pair.apply(op)
             .map_err(|d| TestCaseError::fail(format!("op {index} {}: {d:?}", format_op(op))))?;
     }

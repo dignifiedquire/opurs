@@ -5,10 +5,14 @@ use std::ptr::{self, NonNull};
 
 use libopus_sys as c;
 
+#[cfg(feature = "tools-dnn")]
+use super::OsceBwe;
 use super::{
     compare_bytes, compare_codes, compare_output, set_flag, to_status, DecoderOp, Divergence,
     EncoderControl, EncoderOp, PacketPart, Pcm, SampleFormat, ENCODER_INT_REQUESTS,
 };
+#[cfg(feature = "tools-dnn")]
+use crate::opus::opus_defines::OPUS_SET_OSCE_BWE_REQUEST;
 use crate::opus::opus_defines::{
     OPUS_AUTO, OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST,
     OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_GAIN_REQUEST,
@@ -345,6 +349,13 @@ impl MultistreamDecoderPair {
             DecoderOp::SetIgnoreExtensions(ignore) => {
                 let request = OPUS_SET_IGNORE_EXTENSIONS_REQUEST;
                 compare_codes(OPUS_UNIMPLEMENTED, self.c.set(request, i32::from(*ignore)))?;
+            }
+            // C's multistream decoders do not implement this request, so only C sees it.
+            #[cfg(feature = "tools-dnn")]
+            DecoderOp::SetOsceBwe(bwe) => {
+                let enabled = i32::from(*bwe == OsceBwe::Enabled);
+                let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, enabled);
+                compare_codes(OPUS_UNIMPLEMENTED, c)?;
             }
             DecoderOp::Reset => {
                 self.rust.reset();

@@ -49,6 +49,7 @@ int osce_test_gru_lace_fnet(float *out, unsigned int seed);
 int osce_test_dense_tanh_lace_tconv(float *out, unsigned int seed);
 int osce_test_compute_conv2d_3x3(float *out, unsigned int seed);
 int osce_test_adacomb_intermediates(float *out, unsigned int seed);
+void osce_test_bwe_features(float *features, float *last_spec, const short *xq, int num_samples);
 #endif
 
 #ifdef OPUS_X86_MAY_HAVE_SSE

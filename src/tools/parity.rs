@@ -34,6 +34,8 @@ use crate::opus::opus_defines::{
     OPUS_SET_QEXT_REQUEST, OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
     OPUS_SET_VBR_REQUEST,
 };
+#[cfg(feature = "tools-dnn")]
+use crate::opus::opus_defines::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
 use crate::opus::opus_private::{OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST};
 use crate::opus::packet::opus_packet_parse_impl;
 use crate::opus::repacketizer::opus_packet_pad_impl;
@@ -105,6 +107,16 @@ pub enum DredFeatureDecode {
     Later,
 }
 
+/// Whether the OSCE bandwidth extension may extend wideband SILK to fullband.
+#[cfg(feature = "tools-dnn")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OsceBwe {
+    /// The extension never runs.
+    Disabled,
+    /// The extension runs where upstream's conditions allow it.
+    Enabled,
+}
+
 /// An operation on a decoder.
 #[derive(Clone, Debug)]
 pub enum DecoderOp {
@@ -127,6 +139,9 @@ pub enum DecoderOp {
     SetPhaseInversionDisabled(bool),
     /// Sets whether packet extensions are ignored.
     SetIgnoreExtensions(bool),
+    /// Sets whether the OSCE bandwidth extension is enabled.
+    #[cfg(feature = "tools-dnn")]
+    SetOsceBwe(OsceBwe),
     /// Resets the decoder state.
     Reset,
     /// Parses the DRED data of `packet` into the pair's DRED state.
@@ -177,6 +192,9 @@ pub struct DecoderState {
     pub phase_inversion_disabled: i32,
     /// 1 if packet extensions are ignored.
     pub ignore_extensions: i32,
+    /// 1 if the OSCE bandwidth extension is enabled.
+    #[cfg(feature = "tools-dnn")]
+    pub osce_bwe: i32,
 }
 
 impl DecoderState {
@@ -191,6 +209,8 @@ impl DecoderState {
             complexity: decoder.complexity(),
             phase_inversion_disabled: i32::from(decoder.phase_inversion_disabled()),
             ignore_extensions: i32::from(decoder.ignore_extensions()),
+            #[cfg(feature = "tools-dnn")]
+            osce_bwe: i32::from(decoder.osce_bwe()),
         }
     }
 
@@ -205,6 +225,8 @@ impl DecoderState {
             complexity: decoder.get(OPUS_GET_COMPLEXITY_REQUEST),
             phase_inversion_disabled: decoder.get(OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST),
             ignore_extensions: decoder.get(OPUS_GET_IGNORE_EXTENSIONS_REQUEST),
+            #[cfg(feature = "tools-dnn")]
+            osce_bwe: decoder.get(OPUS_GET_OSCE_BWE_REQUEST),
         }
     }
 }
@@ -377,6 +399,13 @@ impl DecoderPair {
                 let c = self
                     .c
                     .set(OPUS_SET_IGNORE_EXTENSIONS_REQUEST, i32::from(*ignore));
+                compare_codes(OPUS_OK, c)?;
+            }
+            #[cfg(feature = "tools-dnn")]
+            DecoderOp::SetOsceBwe(bwe) => {
+                let enabled = *bwe == OsceBwe::Enabled;
+                self.rust.set_osce_bwe(enabled);
+                let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, i32::from(enabled));
                 compare_codes(OPUS_OK, c)?;
             }
             DecoderOp::Reset => {

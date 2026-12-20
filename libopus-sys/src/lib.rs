@@ -1286,6 +1286,12 @@ unsafe extern "C" {
         out: *mut f32,
         seed: ::std::os::raw::c_uint,
     ) -> ::std::os::raw::c_int;
+    pub fn osce_test_bwe_features(
+        features: *mut f32,
+        last_spec: *mut f32,
+        xq: *const i16,
+        num_samples: ::std::os::raw::c_int,
+    );
 }
 
 #[cfg(feature = "simd")]
