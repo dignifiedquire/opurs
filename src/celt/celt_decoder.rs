@@ -14,9 +14,11 @@ use crate::celt::entcode::{ec_get_error, ec_tell, ec_tell_frac, BITRES};
 use crate::celt::entdec::{
     ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint, EcDec,
 };
-use crate::celt::float_cast::{celt_float2int16, float2int};
+use crate::celt::float_cast::{float2int, float2int16};
 use crate::celt::mathops::celt_sqrt;
 use crate::celt::mdct::mdct_backward;
+#[cfg(feature = "qext")]
+use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 use crate::celt::modes::{opus_custom_mode_create, OpusCustomMode, MAX_PERIOD};
 use crate::celt::pitch;
 use crate::celt::quant_bands::{
@@ -466,7 +468,11 @@ impl OpusCustomDecoder {
         if ret < 0 {
             Err(ErrorCode::from(ret))
         } else {
-            celt_float2int16(&out, pcm, ret as usize * channels);
+            // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
+            let n = ret as usize * channels;
+            for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                *sample = float2int16(x);
+            }
             Ok(ret as usize)
         }
     }
@@ -1711,6 +1717,8 @@ pub fn celt_decode_with_ec(
     #[cfg(feature = "deep-plc")] lpcnet: Option<&mut crate::dnn::lpcnet::LPCNetPLCState>,
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
 ) -> i32 {
+    #[cfg(feature = "qext")]
+    let mut qext_payload: Option<&[u8]> = qext_payload;
     let coded_channels: i32 = st.channels as i32;
     let mut channels: i32 = st.stream_channels as i32;
     let mut len: i32 = data.map_or(0, |d| d.len() as i32);
@@ -1769,6 +1777,17 @@ pub fn celt_decode_with_ec(
                     padding -= 1;
                     if len <= 0 || padding < 0 {
                         return OPUS_INVALID_PACKET;
+                    }
+                    // The padding carries a QEXT payload after its extension ID byte.
+                    #[cfg(feature = "qext")]
+                    {
+                        let id = cursor + len as usize;
+                        qext_payload = match d.get(id) {
+                            Some(&byte) if i32::from(byte) == QEXT_EXTENSION_ID << 1 => {
+                                d.get(id + 1..id + 1 + padding as usize)
+                            }
+                            _ => None,
+                        };
                     }
                 }
             } else {

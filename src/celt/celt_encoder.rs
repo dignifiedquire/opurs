@@ -460,16 +460,27 @@ impl OpusCustomEncoder {
         self.constrained_vbr = constrained_vbr;
     }
 
+    /// Sets the complexity. Values outside 0 to 10 leave it unchanged, as upstream rejects them.
     pub fn set_complexity(&mut self, complexity: i32) {
-        self.complexity = complexity;
+        if (0..=10).contains(&complexity) {
+            self.complexity = complexity;
+        }
     }
 
+    /// Sets the expected packet loss. Values outside 0 to 100 leave it unchanged, as upstream
+    /// rejects them.
     pub fn set_loss_rate(&mut self, loss_rate: i32) {
-        self.loss_rate = loss_rate;
+        if (0..=100).contains(&loss_rate) {
+            self.loss_rate = loss_rate;
+        }
     }
 
+    /// Sets the input bit depth. Values outside 8 to 24 leave it unchanged, as upstream rejects
+    /// them.
     pub fn set_lsb_depth(&mut self, lsb_depth: i32) {
-        self.lsb_depth = lsb_depth;
+        if (8..=24).contains(&lsb_depth) {
+            self.lsb_depth = lsb_depth;
+        }
     }
 
     #[cfg(feature = "qext")]
@@ -2604,7 +2615,6 @@ pub fn celt_encode_with_ec<'b>(
     } else {
         1275
     };
-    nb_available_bytes = nb_compressed_bytes - nb_filled_bytes;
     if st.vbr != 0 && st.bitrate != OPUS_BITRATE_MAX {
         vbr_rate = (st.bitrate * 6 / (6 * mode.fs / frame_size)) << BITRES;
         if st.signalling != 0 {
@@ -2614,33 +2624,25 @@ pub fn celt_encode_with_ec<'b>(
     } else {
         let mut tmp: i32;
         vbr_rate = 0;
-        tmp = st.bitrate * frame_size;
+        // Upstream's `opus_int32` arithmetic overflows for 96 kHz frames at high bitrates, and
+        // optimized builds wrap it.
+        tmp = st.bitrate.wrapping_mul(frame_size);
         if tell > 1 {
-            tmp += tell * mode.fs;
+            tmp = tmp.wrapping_add(tell * mode.fs);
         }
         if st.bitrate != OPUS_BITRATE_MAX {
-            nb_compressed_bytes = if 2
-                > (if nb_compressed_bytes
-                    < (tmp + 4 * mode.fs) / (8 * mode.fs) - (st.signalling != 0) as i32
-                {
-                    nb_compressed_bytes
-                } else {
-                    (tmp + 4 * mode.fs) / (8 * mode.fs) - (st.signalling != 0) as i32
-                }) {
-                2
-            } else if nb_compressed_bytes
-                < (tmp + 4 * mode.fs) / (8 * mode.fs) - (st.signalling != 0) as i32
-            {
-                nb_compressed_bytes
-            } else {
-                (tmp + 4 * mode.fs) / (8 * mode.fs) - (st.signalling != 0) as i32
-            };
+            let budget =
+                tmp.wrapping_add(4 * mode.fs) / (8 * mode.fs) - (st.signalling != 0) as i32;
+            // Upstream raises the budget to 2 bytes even when a custom header leaves 1, and then
+            // writes past the caller's buffer.
+            nb_compressed_bytes = nb_compressed_bytes.min(2.max(nb_compressed_bytes.min(budget)));
             if let Some(enc) = enc.as_mut() {
                 ec_enc_shrink(enc, nb_compressed_bytes as u32);
             }
         }
         effective_bytes = nb_compressed_bytes - nb_filled_bytes;
     }
+    nb_available_bytes = nb_compressed_bytes - nb_filled_bytes;
     equiv_rate =
         ((nb_compressed_bytes * 8 * 50) << (3 - lm)) - (40 * channels + 20) * ((400 >> lm) - 50);
     if st.bitrate != OPUS_BITRATE_MAX {
