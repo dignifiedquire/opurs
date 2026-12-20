@@ -81,6 +81,12 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
         (-1..=101i32).prop_map(EncoderControl::PacketLossPerc),
         flag().prop_map(EncoderControl::Dtx),
     ];
+    // DRED needs a duration and a loss rate, so it gets a larger share of the controls.
+    #[cfg(feature = "tools-dnn")]
+    let rate = prop_oneof![
+        3 => rate,
+        2 => prop_oneof![-1..=105i32, 1..=104i32].prop_map(EncoderControl::DredDuration),
+    ];
     let shape = prop_oneof![
         prop_oneof![
             Just(OPUS_APPLICATION_VOIP),
@@ -164,13 +170,36 @@ fn scenario() -> impl Strategy<Value = Scenario> {
             ][..],
         ),
         prop::collection::vec(step(), 1..24),
+        dred_setup(),
     )
-        .prop_map(|(sample_rate, channels, application, steps)| Scenario {
-            sample_rate,
-            channels,
-            application,
-            steps,
+        .prop_map(|(sample_rate, channels, application, mut steps, setup)| {
+            if let Some(first) = steps.first_mut() {
+                first.before.splice(0..0, setup);
+            }
+            Scenario {
+                sample_rate,
+                channels,
+                application,
+                steps,
+            }
         })
+}
+
+/// Returns controls that enable DRED from the first frame in half the scenarios.
+#[cfg(feature = "tools-dnn")]
+fn dred_setup() -> impl Strategy<Value = Vec<EncoderOp>> {
+    prop_oneof![
+        Just(Vec::new()),
+        (1..=50i32, 1..=104i32).prop_map(|(loss, duration)| vec![
+            EncoderOp::Set(EncoderControl::PacketLossPerc(loss)),
+            EncoderOp::Set(EncoderControl::DredDuration(duration)),
+        ]),
+    ]
+}
+
+#[cfg(not(feature = "tools-dnn"))]
+fn dred_setup() -> impl Strategy<Value = Vec<EncoderOp>> {
+    Just(Vec::new())
 }
 
 /// Converts 16-bit samples to `format`.
@@ -309,5 +338,35 @@ fn restricted_silk_stereo_after_long_frames_matches_c() {
         ] {
             pair.apply(&op).expect("matches C");
         }
+    }
+}
+
+#[cfg(feature = "tools-dnn")]
+#[test]
+fn dred_after_long_silence_matches_c() {
+    let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
+        .expect("valid encoder");
+    for control in [
+        EncoderControl::PacketLossPerc(20),
+        EncoderControl::DredDuration(104),
+    ] {
+        pair.apply(&EncoderOp::Set(control)).expect("matches C");
+    }
+    let mut t = 0;
+    for frame in 0..80 {
+        let signal = if frame < 10 {
+            Signal::Sine {
+                hz: 440,
+                amplitude: 8000,
+            }
+        } else {
+            Signal::Silence
+        };
+        let pcm = Pcm::I16(render(&signal, 960, 1, 48000, &mut t));
+        pair.apply(&EncoderOp::Encode {
+            pcm,
+            max_bytes: MAX_PACKET,
+        })
+        .expect("matches C");
     }
 }

@@ -494,6 +494,9 @@ macro_rules! set_control {
                 }
                 status
             }
+            // C's multistream and projection encoders have no DRED request.
+            #[cfg(feature = "dred")]
+            EncoderControl::DredDuration(_) => OPUS_UNIMPLEMENTED,
         };
         Some(status)
     }};

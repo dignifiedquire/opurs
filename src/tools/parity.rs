@@ -527,6 +527,9 @@ pub enum EncoderControl {
     PhaseInversionDisabled(i32),
     /// The private `OPUS_SET_FORCE_MODE` request.
     ForceMode(i32),
+    /// The `OPUS_SET_DRED_DURATION` request.
+    #[cfg(feature = "dred")]
+    DredDuration(i32),
 }
 
 impl EncoderControl {
@@ -550,6 +553,8 @@ impl EncoderControl {
             Self::PredictionDisabled(v) => (OPUS_SET_PREDICTION_DISABLED_REQUEST, v),
             Self::PhaseInversionDisabled(v) => (OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, v),
             Self::ForceMode(v) => (OPUS_SET_FORCE_MODE_REQUEST, v),
+            #[cfg(feature = "dred")]
+            Self::DredDuration(v) => (OPUS_SET_DRED_DURATION_REQUEST, v),
         }
     }
 }
@@ -638,6 +643,9 @@ pub struct EncoderState {
     pub in_dtx: i32,
     /// The range coder state after the last encode.
     pub final_range: u32,
+    /// The DRED duration in 10 ms frames.
+    #[cfg(feature = "dred")]
+    pub dred_duration: i32,
 }
 
 impl EncoderState {
@@ -662,6 +670,8 @@ impl EncoderState {
             lookahead: encoder.lookahead(),
             in_dtx: i32::from(encoder.in_dtx()),
             final_range: encoder.final_range(),
+            #[cfg(feature = "dred")]
+            dred_duration: encoder.dred_duration(),
         }
     }
 
@@ -686,6 +696,8 @@ impl EncoderState {
             lookahead: encoder.get(OPUS_GET_LOOKAHEAD_REQUEST),
             in_dtx: encoder.get(OPUS_GET_IN_DTX_REQUEST),
             final_range: encoder.final_range(),
+            #[cfg(feature = "dred")]
+            dred_duration: encoder.get(crate::opus::opus_defines::OPUS_GET_DRED_DURATION_REQUEST),
         }
     }
 }
@@ -820,6 +832,10 @@ impl EncoderPair {
                 set_flag(v, |on| rust.set_phase_inversion_disabled(on))
             }
             EncoderControl::ForceMode(v) => to_status(rust.set_force_mode(v).map(|()| OPUS_OK)),
+            #[cfg(feature = "dred")]
+            EncoderControl::DredDuration(v) => {
+                to_status(rust.set_dred_duration(v).map(|()| OPUS_OK))
+            }
         };
         Some(status)
     }
