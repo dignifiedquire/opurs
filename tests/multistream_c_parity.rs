@@ -224,23 +224,14 @@ fn encoder_scenario() -> impl Strategy<Value = EncoderScenario> {
         prop::sample::select(APPLICATIONS),
         prop::collection::vec(encoder_step(), 1..16),
     )
-        .prop_map(|(sample_rate, layout, application, mut steps)| {
-            // opurs diverges on the packet after a RESTRICTED_SILK packet longer than 60 ms,
-            // in the single-stream encoder (ledger `opus-enc/restricted-silk-multiframe-leak`).
-            if application == OPUS_APPLICATION_RESTRICTED_SILK {
-                for step in &mut steps {
-                    if let EncoderStep::Encode { frame_units, .. } = step {
-                        *frame_units = (*frame_units).min(24);
-                    }
-                }
-            }
-            EncoderScenario {
+        .prop_map(
+            |(sample_rate, layout, application, steps)| EncoderScenario {
                 sample_rate,
                 layout,
                 application,
                 steps,
-            }
-        })
+            },
+        )
 }
 
 fn stream() -> impl Strategy<Value = Stream> {
