@@ -35,7 +35,7 @@ fn projection_encoder_soa_create_smoke() {
 }
 
 #[test]
-fn projection_encoder_unsupported_order_returns_bad_arg() {
+fn projection_encoder_unsupported_order_returns_alloc_fail() {
     let mut streams = 0i32;
     let mut coupled = 0i32;
     let err = OpusProjectionEncoder::new(
@@ -48,7 +48,7 @@ fn projection_encoder_unsupported_order_returns_bad_arg() {
     )
     .err()
     .expect("order beyond available matrices should fail");
-    assert_eq!(err, ErrorCode::BadArg);
+    assert_eq!(err, ErrorCode::AllocFail);
 }
 
 #[test]

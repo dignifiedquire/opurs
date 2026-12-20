@@ -100,16 +100,17 @@ impl OpusProjectionEncoder {
         coupled_streams: &mut i32,
         application: Application,
     ) -> Result<Self, ErrorCode> {
-        let (s, c, order_plus_one) =
-            get_streams_from_channels(channels, mapping_family).map_err(ErrorCode::from)?;
-        *streams = s;
-        *coupled_streams = c;
-
+        // Upstream's create reports a layout its size calculation rejects as an allocation
+        // failure.
+        let (s, c, order_plus_one) = get_streams_from_channels(channels, mapping_family)
+            .map_err(|_| ErrorCode::AllocFail)?;
         let Some((mixing_matrix_def, demixing_matrix_def)) =
             projection_matrices_for_order_plus_one(order_plus_one)
         else {
-            return Err(ErrorCode::BadArg);
+            return Err(ErrorCode::AllocFail);
         };
+        *streams = s;
+        *coupled_streams = c;
         let mixing_matrix = MappingMatrix::new(
             mixing_matrix_def.rows,
             mixing_matrix_def.cols,
