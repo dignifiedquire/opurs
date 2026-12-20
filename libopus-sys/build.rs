@@ -32,6 +32,10 @@ fn get_sources(mk: &HashMap<String, Vec<String>>, var: &str) -> Vec<String> {
         .clone()
 }
 
+// The C reference is compiled at release optimization in every profile, because upstream code
+// that overflows signed integers computes different results at other levels.
+const C_OPT_LEVEL: u32 = 3;
+
 const OPUS_INCLUDES: &[&str] = &[
     ".",
     "include",
@@ -403,6 +407,7 @@ fn build_opus() {
     let mut build = cc::Build::new();
     build
         .std("c11")
+        .opt_level(C_OPT_LEVEL)
         .includes(
             OPUS_INCLUDES
                 .iter()
@@ -443,6 +448,7 @@ fn build_opus() {
         let mut simd_build = cc::Build::new();
         simd_build
             .std("c11")
+            .opt_level(C_OPT_LEVEL)
             .includes(
                 OPUS_INCLUDES
                     .iter()
