@@ -793,6 +793,16 @@ impl OpusEncoder {
         self.detected_bandwidth = 0;
         self.nb_no_activity_ms_q1 = 0;
         self.peak_signal_energy = 0.0;
+        // Upstream clears the DRED settings too, but not `silk_mode.use_dred`.
+        #[cfg(feature = "dred")]
+        {
+            self.dred_duration = 0;
+            self.dred_q0 = 0;
+            self.dred_d_q = 0;
+            self.dred_qmax = 0;
+            self.dred_target_chunks = 0;
+            self.activity_mem.fill(0);
+        }
         self.nonfinal_frame = 0;
         self.range_final = 0;
 
@@ -3261,6 +3271,13 @@ impl OpusEncoder {
                     // Add temporary extension type and version bytes.
                     buf[0] = b'D';
                     buf[1] = DRED_EXPERIMENTAL_VERSION as u8;
+                    // Upstream's activity scan can read 8 bytes past `activity_mem`, into the
+                    // `nonfinal_frame` and `rangeFinal` fields that follow it in memory.
+                    let len = self.activity_mem.len();
+                    let mut activity = [0u8; DRED_MAX_FRAMES * 4 + 8];
+                    activity[..len].copy_from_slice(&self.activity_mem);
+                    activity[len..len + 4].copy_from_slice(&self.nonfinal_frame.to_ne_bytes());
+                    activity[len + 4..].copy_from_slice(&self.range_final.to_ne_bytes());
                     let dred_bytes = dred_encode_silk_frame(
                         &mut self.dred_encoder,
                         &mut buf[DRED_EXPERIMENTAL_BYTES..],
@@ -3269,7 +3286,7 @@ impl OpusEncoder {
                         self.dred_q0,
                         self.dred_d_q,
                         self.dred_qmax,
-                        &self.activity_mem,
+                        &activity,
                         self.arch,
                     );
                     if dred_bytes > 0 {

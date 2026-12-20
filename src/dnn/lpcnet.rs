@@ -204,11 +204,14 @@ impl LPCNetEncState {
         }
     }
 
-    /// Initialize encoder state.
+    /// Initialize encoder state, keeping the PitchDNN model loaded.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_init
     pub fn init(&mut self) {
+        // Upstream reloads its built-in PitchDNN weights here.
+        let model = std::mem::take(&mut self.pitchdnn.model);
         *self = LPCNetEncState::new();
+        self.pitchdnn.model = model;
     }
 
     /// Load model weights.
@@ -308,11 +311,9 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
         // C_MULC: prod = X[i] * conj(prev_if[i])
         let prod_r = x_fft_i.re * prev_if_i.re + x_fft_i.im * prev_if_i.im;
         let prod_i = x_fft_i.im * prev_if_i.re - x_fft_i.re * prev_if_i.im;
-        // C: 1.f/sqrt(1e-15f + prod.r*prod.r + prod.i*prod.i) — sqrt(float) promotes to double,
-        // 1.f / double → double, truncated to float on assignment.
-        let norm_1 = (1.0f64
-            / (1e-15f64 + prod_r as f64 * prod_r as f64 + prod_i as f64 * prod_i as f64).sqrt())
-            as f32;
+        // Upstream sums in float, then takes the root and reciprocal in double.
+        let energy = 1e-15f32 + prod_r * prod_r + prod_i * prod_i;
+        let norm_1 = (1.0f64 / f64::from(energy).sqrt()) as f32;
         st.if_features[3 * i - 2] = prod_r * norm_1;
         st.if_features[3 * i - 1] = prod_i * norm_1;
         st.if_features[3 * i] = ((1.0 / 64.0)
@@ -403,7 +404,8 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
     let mut ener_norm = vec![0.0f32; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD];
 
     for (i, ener_norm_i) in ener_norm.iter_mut().enumerate() {
-        let ener = 1.0 + ener0 as f64 + ener1;
+        // Upstream adds 1 in float before adding the double `ener1`.
+        let ener = f64::from(1.0f32 + ener0) + ener1;
         st.xcorr_features[i] = 2.0 * xcorr[i];
         *ener_norm_i = ener as f32;
         ener1 +=
@@ -439,13 +441,10 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
         FRAME_SIZE,
         arch,
     );
-    // C: xy/sqrt(1+xx*yy) — sqrt(float) promotes to double, result is double,
-    // xy (float) / double → double, truncated to float on assignment.
-    let frame_corr = (xy as f64 / (1.0f64 + xx as f64 * yy as f64).sqrt()) as f32;
-    // C: log(1.f+exp(5.f*frame_corr))/log(1+exp(5.f)) — all math in double precision
-    // (exp/log promote float args to double), result truncated to float on assignment.
-    let frame_corr =
-        ((1.0f64 + (5.0f64 * frame_corr as f64).exp()).ln() / (1.0f64 + 5.0f64.exp()).ln()) as f32;
+    // Upstream computes `1+xx*yy` and `5.f*frame_corr` in float and the rest in double.
+    let frame_corr = (f64::from(xy) / f64::from(1.0f32 + xx * yy).sqrt()) as f32;
+    let frame_corr = ((1.0f64 + f64::from(5.0f32 * frame_corr).exp()).ln()
+        / (1.0f64 + 5.0f64.exp()).ln()) as f32;
 
     st.features[NB_BANDS] = st.dnn_pitch;
     st.features[NB_BANDS + 1] = frame_corr - 0.5;

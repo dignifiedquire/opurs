@@ -16,6 +16,15 @@ pub mod x86;
 #[cfg(target_arch = "aarch64")]
 pub mod aarch64;
 
+/// Returns whether the target or the CPU has SSE2, the condition for the SSE2 kernels.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[inline]
+fn has_sse2_kernels(arch: Arch) -> bool {
+    // Upstream compiles its generic DNN code against `vec_avx.h` whenever `__SSE2__` is
+    // defined, so its tiers below SSE2 run the SSE2 arithmetic on such targets.
+    cfg!(target_feature = "sse2") || arch.has_sse2()
+}
+
 // -- Dispatch functions --
 // Each function selects the best available SIMD implementation at runtime,
 // falling back to the scalar version.
@@ -43,7 +52,7 @@ pub fn sgemv(
                 x86::sgemv_avx2_dispatch(out, weights, rows, cols, col_stride, x);
                 return;
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 x86::sgemv_sse2_dispatch(out, weights, rows, cols, col_stride, x);
                 return;
             }
@@ -75,7 +84,7 @@ pub fn sparse_sgemv8x4(
                 x86::sparse_sgemv8x4_avx2_dispatch(out, w, idx, rows, x);
                 return;
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 x86::sparse_sgemv8x4_sse2_dispatch(out, w, idx, rows, x);
                 return;
             }
@@ -118,7 +127,7 @@ pub fn cgemv8x4(
                 super::vec::cgemv8x4_scalar_su_ssse3(out, w, scale, rows, cols, x);
                 return;
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 // SSE2 fallback path (no maddubs saturation) still uses USE_SU_BIAS quantization.
                 super::vec::cgemv8x4_scalar_su(out, w, scale, rows, cols, x);
                 return;
@@ -168,7 +177,7 @@ pub fn sparse_cgemv8x4(
                 super::vec::sparse_cgemv8x4_scalar_su_ssse3(out, w, idx, scale, rows, cols, x);
                 return;
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 // SSE2 fallback path (no maddubs saturation) still uses USE_SU_BIAS quantization.
                 super::vec::sparse_cgemv8x4_scalar_su(out, w, idx, scale, rows, cols, x);
                 return;
@@ -208,7 +217,7 @@ pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
             if _arch.has_avx2() {
                 return x86::tanh_approx_avx2_dispatch(x);
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 return x86::tanh_approx_sse2_dispatch(x);
             }
         }
@@ -234,7 +243,7 @@ pub fn sigmoid_approx(x: f32, _arch: Arch) -> f32 {
             if _arch.has_avx2() {
                 return x86::sigmoid_approx_avx2_dispatch(x);
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 return x86::sigmoid_approx_sse2_dispatch(x);
             }
         }
@@ -263,7 +272,7 @@ pub fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
             if _arch.has_sse4_1() {
                 return x86::lpcnet_exp_sse4_1_dispatch(x);
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 return x86::lpcnet_exp_sse2_dispatch(x);
             }
         }
@@ -287,7 +296,7 @@ pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
                 x86::vec_tanh_avx2_dispatch(y, x);
                 return;
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 x86::vec_tanh_sse2_dispatch(y, x);
                 return;
             }
@@ -312,7 +321,7 @@ pub fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
                 x86::vec_sigmoid_avx2_dispatch(y, x);
                 return;
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 x86::vec_sigmoid_sse2_dispatch(y, x);
                 return;
             }
@@ -372,7 +381,7 @@ pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
                 x86::softmax_sse4_1_dispatch(y, x);
                 return;
             }
-            if _arch.has_sse2() {
+            if has_sse2_kernels(_arch) {
                 x86::softmax_sse2_dispatch(y, x);
                 return;
             }

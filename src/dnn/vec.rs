@@ -14,6 +14,29 @@ pub const SCALE_1: f32 = 1.0 / 128.0 / 127.0;
 
 const MAX_INPUTS: usize = 2048;
 
+/// Returns `(int)v` as x86 computes it, with `i32::MIN` for NaN and values out of range.
+#[inline]
+fn x86_f64_to_i32(v: f64) -> i32 {
+    if v.is_nan() || v >= 2_147_483_648.0 || v < -2_147_483_648.0 {
+        i32::MIN
+    } else {
+        v as i32
+    }
+}
+
+/// Quantizes an input as `vec.h` does: `(int)floor(.5+127*x)`, with `127*x` in float.
+#[inline]
+fn quantize_to_i8(x: f32) -> i8 {
+    x86_f64_to_i32((0.5f64 + f64::from(127.0f32 * x)).floor()) as i8
+}
+
+/// Quantizes an input as `vec_avx.h` does without AVX2: `127+(int)floor(.5+127*x)`, with
+/// `127*x` in float and the sum wrapped into an `unsigned char`.
+#[inline]
+fn quantize_to_u8(x: f32) -> u8 {
+    127i32.wrapping_add(x86_f64_to_i32((0.5f64 + f64::from(127.0f32 * x)).floor())) as u8
+}
+
 // Keep float literals aligned with upstream C constants.
 /// Fast 2^x approximation via IEEE 754 bit manipulation.
 ///
@@ -377,7 +400,7 @@ pub fn cgemv8x4_scalar(
     // Quantize input to int8
     let mut x = [0i8; MAX_INPUTS];
     for i in 0..cols {
-        x[i] = (0.5f64 + 127.0f64 * _x[i] as f64).floor() as i8;
+        x[i] = quantize_to_i8(_x[i]);
     }
     out[..rows].fill(0.0);
     let mut w_pos = 0;
@@ -417,7 +440,7 @@ pub fn cgemv8x4_scalar_su(
 ) {
     let mut x = [0u8; MAX_INPUTS];
     for i in 0..cols {
-        x[i] = (127.0f64 + (0.5f64 + 127.0f64 * _x[i] as f64).floor()) as u8;
+        x[i] = quantize_to_u8(_x[i]);
     }
     let mut acc = vec![0i32; rows];
     let mut w_pos = 0;
@@ -463,7 +486,7 @@ pub fn cgemv8x4_scalar_su_ssse3(
 ) {
     let mut x = [0u8; MAX_INPUTS];
     for i in 0..cols {
-        x[i] = (127.0f64 + (0.5f64 + 127.0f64 * _x[i] as f64).floor()) as u8;
+        x[i] = quantize_to_u8(_x[i]);
     }
     let mut acc = vec![0i32; rows];
     let mut w_pos = 0;
@@ -507,7 +530,7 @@ pub fn sparse_cgemv8x4_scalar(
     // Quantize input to int8
     let mut x = [0i8; MAX_INPUTS];
     for i in 0..cols {
-        x[i] = (0.5f64 + 127.0f64 * _x[i] as f64).floor() as i8;
+        x[i] = quantize_to_i8(_x[i]);
     }
     out[..rows].fill(0.0);
     let mut w_pos = 0;
@@ -553,7 +576,7 @@ pub fn sparse_cgemv8x4_scalar_su(
 ) {
     let mut x = [0u8; MAX_INPUTS];
     for i in 0..cols {
-        x[i] = (127.0f64 + (0.5f64 + 127.0f64 * _x[i] as f64).floor()) as u8;
+        x[i] = quantize_to_u8(_x[i]);
     }
     let mut acc = vec![0i32; rows];
     let mut w_pos = 0;
@@ -597,7 +620,7 @@ pub fn sparse_cgemv8x4_scalar_su_ssse3(
 ) {
     let mut x = [0u8; MAX_INPUTS];
     for i in 0..cols {
-        x[i] = (127.0f64 + (0.5f64 + 127.0f64 * _x[i] as f64).floor()) as u8;
+        x[i] = quantize_to_u8(_x[i]);
     }
     let mut acc = vec![0i32; rows];
     let mut w_pos = 0;

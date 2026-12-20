@@ -6,6 +6,7 @@
 use crate::arch::Arch;
 use crate::celt::entcode::{ec_tell, EcCtxSaved};
 use crate::celt::entenc::{ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_encode, EcEnc};
+use crate::celt::float_cast::float2int16;
 use crate::celt::laplace::ec_laplace_encode_p0;
 use crate::dnn::lpcnet::{lpcnet_compute_single_frame_features_float, LPCNetEncState};
 use crate::dnn::nnet::*;
@@ -16,6 +17,8 @@ use super::rdovae_enc::{dred_rdovae_encode_dframe, init_rdovaeenc, RDOVAEEnc, RD
 use super::stats::*;
 
 const RESAMPLING_ORDER: usize = 8;
+/// Upstream C: celt/arch.h:VERY_SMALL
+const VERY_SMALL: f32 = 1e-30;
 #[cfg(feature = "qext")]
 const MAX_DOWNMIX_BUFFER: usize = 1920 * 2;
 #[cfg(not(feature = "qext"))]
@@ -115,11 +118,18 @@ impl DREDEnc {
         self.loaded = false;
         #[cfg(feature = "builtin-weights")]
         {
-            let arrays = super::rdovae_enc_data::rdovaeenc_arrays();
+            use crate::dnn::weights::strip_debug_float_mirrors;
+
+            // Upstream builds with DISABLE_DEBUG_FLOAT, so quantized layers run on int8 weights.
+            let arrays = strip_debug_float_mirrors(super::rdovae_enc_data::rdovaeenc_arrays());
             if let Some(model) = init_rdovaeenc(&arrays) {
                 self.model = model;
                 self.loaded = true;
             }
+            // Upstream's reset loads the built-in PitchDNN weights in `pitchdnn_init`.
+            self.lpcnet_enc_state.load_model(&strip_debug_float_mirrors(
+                crate::dnn::pitchdnn_data::pitchdnn_arrays(),
+            ));
         }
         self.reset();
     }
@@ -179,15 +189,12 @@ fn dred_convert_to_16k(
     let mut downmix = vec![0.0f32; MAX_DOWNMIX_BUFFER];
     if channels == 1 {
         for i in 0..in_len {
-            downmix[up * i] = (up as f32 * input[i] * 32768.0)
-                .clamp(-32768.0, 32767.0)
-                .round();
+            downmix[up * i] = f32::from(float2int16(up as f32 * input[i])) + VERY_SMALL;
         }
     } else {
         for i in 0..in_len {
-            downmix[up * i] = (0.5 * up as f32 * (input[2 * i] + input[2 * i + 1]) * 32768.0)
-                .clamp(-32768.0, 32767.0)
-                .round();
+            let mix = 0.5 * up as f32 * (input[2 * i] + input[2 * i + 1]);
+            downmix[up * i] = f32::from(float2int16(mix)) + VERY_SMALL;
         }
     }
 
@@ -393,8 +400,9 @@ pub fn dred_compute_latents(
 ) {
     debug_assert!(enc.loaded, "libopus: assert(enc->loaded) called");
     let frame_size16k = frame_size * 16000 / enc.fs as usize;
-    let curr_offset16k = 40 + extra_delay * 16000 / enc.fs as usize - enc.input_buffer_fill;
-    enc.dred_offset = (curr_offset16k as f32 + 20.0).floor() as i32 / 40;
+    let curr_offset16k =
+        40 + (extra_delay * 16000 / enc.fs as usize) as i32 - enc.input_buffer_fill as i32;
+    enc.dred_offset = ((curr_offset16k as f32 + 20.0) / 40.0).floor() as i32;
     enc.latent_offset = 0;
 
     let mut remaining16k = frame_size16k;
@@ -473,13 +481,10 @@ fn dred_encode_latents(
 }
 
 /// Check if voice is active at a given offset.
+///
+/// Upstream C: dnn/dred_encoder.c:dred_voice_active
 fn dred_voice_active(activity_mem: &[u8], offset: usize) -> bool {
-    for i in 0..16 {
-        if activity_mem[8 * offset + i] == 1 {
-            return true;
-        }
-    }
-    false
+    (0..16).any(|i| activity_mem.get(8 * offset + i) == Some(&1))
 }
 
 /// Encode DRED data into a byte buffer using entropy coding.
@@ -522,7 +527,7 @@ pub fn dred_encode_silk_frame(
     ec_enc_uint(&mut ec_encoder, q0 as u32, 16);
     ec_enc_uint(&mut ec_encoder, dq as u32, 8);
     let total_offset = 16 - (enc.dred_offset - extra_dred_offset * 8);
-    assert!(total_offset >= 0);
+    debug_assert!(total_offset >= 0);
     if total_offset > 31 {
         ec_enc_uint(&mut ec_encoder, 1, 2);
         ec_enc_uint(&mut ec_encoder, (total_offset >> 5) as u32, 256);
@@ -533,9 +538,9 @@ pub fn dred_encode_silk_frame(
     }
 
     // Encode qmax
-    assert!(qmax >= q0);
+    debug_assert!(qmax >= q0);
     if q0 < 14 && dq > 0 {
-        assert!(qmax > q0);
+        debug_assert!(qmax > q0);
         let nvals = (15 - (q0 + 1)) as u32;
         if qmax >= 15 {
             ec_encode(&mut ec_encoder, 0, nvals, 2 * nvals);
@@ -564,9 +569,10 @@ pub fn dred_encode_silk_frame(
     let mut ec_bak: EcCtxSaved = ec_encoder.save();
     let mut prev_active = false;
     let mut dred_encoded = 0;
-    let limit = (2 * max_chunks).min(enc.latents_buffer_fill - latent_offset - 1);
-    let mut i = 0;
-    while i < limit {
+    let limit =
+        (2 * max_chunks as i32).min(enc.latents_buffer_fill as i32 - latent_offset as i32 - 1);
+    let mut i = 0usize;
+    while (i as i32) < limit {
         let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
         let offset = q_level as usize * DRED_LATENT_DIM;
         dred_encode_latents(

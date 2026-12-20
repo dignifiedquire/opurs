@@ -396,6 +396,13 @@ unsafe fn vdotprod_native(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4
     out
 }
 
+/// Quantizes an input as upstream's NEON loop does, tail included: `127*x` rounded to
+/// nearest-even, then narrowed by truncation.
+#[inline]
+fn quantize_neon(x: f32) -> i8 {
+    (127.0f32 * x).round_ties_even() as i32 as i16 as i8
+}
+
 /// NEON dense int8 matrix-vector multiply (8x4 blocking).
 /// Port of `vec_neon.h:cgemv8x4`.
 ///
@@ -424,7 +431,7 @@ pub unsafe fn cgemv8x4_neon(
         qi += 8;
     }
     while qi < cols {
-        x[qi] = (0.5f64 + 127.0f64 * _x[qi] as f64).floor() as i8;
+        x[qi] = quantize_neon(_x[qi]);
         qi += 1;
     }
 
@@ -509,7 +516,7 @@ pub unsafe fn cgemv8x4_dotprod(
         qi += 8;
     }
     while qi < cols {
-        x[qi] = (0.5f64 + 127.0f64 * _x[qi] as f64).floor() as i8;
+        x[qi] = quantize_neon(_x[qi]);
         qi += 1;
     }
 
@@ -596,7 +603,7 @@ pub unsafe fn sparse_cgemv8x4_neon(
         qi += 8;
     }
     while qi < cols {
-        x[qi] = (0.5f64 + 127.0f64 * _x[qi] as f64).floor() as i8;
+        x[qi] = quantize_neon(_x[qi]);
         qi += 1;
     }
 
@@ -662,7 +669,7 @@ pub unsafe fn sparse_cgemv8x4_dotprod(
         qi += 8;
     }
     while qi < cols {
-        x[qi] = (0.5f64 + 127.0f64 * _x[qi] as f64).floor() as i8;
+        x[qi] = quantize_neon(_x[qi]);
         qi += 1;
     }
 

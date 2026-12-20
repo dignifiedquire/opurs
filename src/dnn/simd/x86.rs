@@ -662,6 +662,21 @@ pub unsafe fn sparse_sgemv8x4_sse2(
 // Dense int8 GEMV
 // =========================================================================
 
+/// Quantizes an input as upstream's AVX2 loop does, tail included.
+///
+/// The fused `127*x+127` is rounded to nearest-even, out-of-range values become `i32::MIN`,
+/// and the two unsigned packs saturate through 16 bits.
+#[inline]
+fn quantize_avx2(x: f32) -> u8 {
+    let v = x.mul_add(127.0, 127.0).round_ties_even();
+    let i = if v.is_nan() || v >= 2_147_483_648.0 || v < -2_147_483_648.0 {
+        i32::MIN
+    } else {
+        v as i32
+    };
+    (i.clamp(0, 65535) as u16 as i16).clamp(0, 255) as u8
+}
+
 /// Quantize f32 input to u8: x[i] = 127 + round(127 * _x[i]).
 /// Port of `vec_avx.h:vector_ps_to_epi8` (AVX2 path).
 #[target_feature(enable = "avx2", enable = "fma")]
@@ -683,7 +698,7 @@ unsafe fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
     }
     // Scalar tail
     while i < len {
-        dst[i] = (127.0f64 + (0.5f64 + 127.0f64 * src[i] as f64).floor()) as u8;
+        dst[i] = quantize_avx2(src[i]);
         i += 1;
     }
 }
@@ -871,7 +886,8 @@ pub fn sgemv_sse2_dispatch(
     col_stride: usize,
     x: &[f32],
 ) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
+    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
+    // the CPU reports SSE2, so the SSE2 instructions exist.
     unsafe { sgemv_sse2(out, weights, rows, cols, col_stride, x) }
 }
 
@@ -895,7 +911,8 @@ pub fn sparse_sgemv8x4_sse2_dispatch(
     rows: usize,
     x: &[f32],
 ) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
+    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
+    // the CPU reports SSE2, so the SSE2 instructions exist.
     unsafe { sparse_sgemv8x4_sse2(out, w, idx, rows, x) }
 }
 
@@ -934,7 +951,8 @@ pub fn tanh_approx_avx2_dispatch(x: f32) -> f32 {
 
 #[inline(always)]
 pub fn tanh_approx_sse2_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
+    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
+    // the CPU reports SSE2, so the SSE2 instructions exist.
     unsafe { tanh_approx_sse2(x) }
 }
 
@@ -946,7 +964,8 @@ pub fn sigmoid_approx_avx2_dispatch(x: f32) -> f32 {
 
 #[inline(always)]
 pub fn sigmoid_approx_sse2_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
+    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
+    // the CPU reports SSE2, so the SSE2 instructions exist.
     unsafe { sigmoid_approx_sse2(x) }
 }
 
@@ -958,7 +977,8 @@ pub fn lpcnet_exp_avx2_dispatch(x: f32) -> f32 {
 
 #[inline(always)]
 pub fn lpcnet_exp_sse2_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
+    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
+    // the CPU reports SSE2, so the SSE2 instructions exist.
     unsafe { lpcnet_exp_sse2(x) }
 }
 
@@ -976,7 +996,8 @@ pub fn vec_tanh_avx2_dispatch(y: &mut [f32], x: &[f32]) {
 
 #[inline(always)]
 pub fn vec_tanh_sse2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
+    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
+    // the CPU reports SSE2, so the SSE2 instructions exist.
     unsafe { vec_tanh_sse2(y, x) }
 }
 
@@ -988,7 +1009,8 @@ pub fn vec_sigmoid_avx2_dispatch(y: &mut [f32], x: &[f32]) {
 
 #[inline(always)]
 pub fn vec_sigmoid_sse2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
+    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
+    // the CPU reports SSE2, so the SSE2 instructions exist.
     unsafe { vec_sigmoid_sse2(y, x) }
 }
 
@@ -1000,7 +1022,8 @@ pub fn softmax_avx2_dispatch(y: &mut [f32], x: &[f32]) {
 
 #[inline(always)]
 pub fn softmax_sse2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
+    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
+    // the CPU reports SSE2, so the SSE2 instructions exist.
     unsafe { softmax_sse2(y, x) }
 }
 
