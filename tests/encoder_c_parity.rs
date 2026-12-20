@@ -370,3 +370,40 @@ fn dred_after_long_silence_matches_c() {
         .expect("matches C");
     }
 }
+
+#[test]
+fn silk_quantizer_overflow_wraps_as_c_does() {
+    let step = |before, signal, units| Step {
+        before,
+        signal,
+        duration: Duration::Units(units),
+        format: Format::I16,
+        max_bytes: 4000,
+    };
+    let scenario = Scenario {
+        sample_rate: 8000,
+        channels: 2,
+        application: OPUS_APPLICATION_VOIP,
+        steps: vec![
+            step(Vec::new(), Signal::Silence, 2),
+            step(
+                vec![EncoderOp::Set(EncoderControl::Vbr(0))],
+                Signal::Silence,
+                1,
+            ),
+            step(Vec::new(), Signal::Silence, 4),
+            step(
+                vec![EncoderOp::Set(EncoderControl::Bitrate(-1))],
+                Signal::Sine {
+                    hz: 16653,
+                    amplitude: -10475,
+                },
+                40,
+            ),
+        ],
+    };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        run(&scenario).expect("matches C");
+    }
+}
