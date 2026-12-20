@@ -257,11 +257,11 @@ fn op_pvq_search_n2(
         iy[1] = 0;
         up_iy[1] = 0;
         *refine = 0;
-        return (k as f64 * k as f64 * up as f64 * up as f64) as f32;
+        return k as f32 * k as f32 * up as f32 * up as f32;
     }
     let rcp_sum = 1.0f32 / sum;
     iy[0] = (0.5 + k as f32 * x[0] * rcp_sum).floor() as i32;
-    up_iy[0] = (0.5 + up as f32 * k as f32 * x[0] * rcp_sum).floor() as i32;
+    up_iy[0] = (0.5 + (up * k) as f32 * x[0] * rcp_sum).floor() as i32;
     // Constrain up_iy within ±(up-1)/2 of up*iy
     up_iy[0] = (up * iy[0] - (up - 1) / 2).max((up * iy[0] + (up - 1) / 2).min(up_iy[0]));
     let offset = up_iy[0] - up * iy[0];
@@ -274,32 +274,36 @@ fn op_pvq_search_n2(
     } else {
         *refine = offset;
     }
-    (up_iy[0] as f64 * up_iy[0] as f64 + up_iy[1] as f64 * up_iy[1] as f64) as f32
+    // `opus_val64` is a float in the float build.
+    up_iy[0] as f32 * up_iy[0] as f32 + up_iy[1] as f32 * up_iy[1] as f32
 }
 
 /// Refine PVQ quantization by adjusting integer pulse counts.
+///
+/// `iy0` is `None` where upstream passes `iy` as its own reference.
 ///
 /// Upstream C: celt/vq.c:op_pvq_refine
 #[cfg(feature = "qext")]
 fn op_pvq_refine(
     xn: &[f32],
     iy: &mut [i32],
-    iy0: &[i32],
+    iy0: Option<&[i32]>,
     k: i32,
     up: i32,
     margin: i32,
     n: i32,
 ) -> bool {
-    let same = std::ptr::eq(iy.as_ptr(), iy0.as_ptr());
     let mut rounding = vec![0.0f32; n as usize];
     let mut iysum: i32 = 0;
 
     for ((&x_n, iy_i), rounding_i) in xn.iter().zip(iy.iter_mut()).zip(rounding.iter_mut()) {
-        let tmp = (k as f32 * 256.0) * x_n; // MULT32_32_Q31(SHL32(k,8), xn[i]) → k*256*xn in float
-        *iy_i = (0.5 + tmp).floor() as i32;
-        *rounding_i = tmp - (*iy_i as f32 * 128.0); // tmp - SHL32(iy[i], 7)
+        // The float build's `SHL32` does not shift, so `tmp` is `k * xn[i]` in pulses, and the
+        // rounding adds the double `.5`.
+        let tmp = k as f32 * x_n;
+        *iy_i = (0.5 + f64::from(tmp)).floor() as i32;
+        *rounding_i = tmp - *iy_i as f32;
     }
-    if !same {
+    if let Some(iy0) = iy0 {
         for (iy_i, &iy0_i) in iy.iter_mut().zip(iy0.iter()) {
             *iy_i = (up * iy0_i + up - 1).min((up * iy0_i - up + 1).max(*iy_i));
         }
@@ -313,8 +317,10 @@ fn op_pvq_refine(
         let mut roundval: f32 = -1000000.0 * dir as f32;
         let mut roundpos: usize = 0;
         for (i, &rounding_i) in rounding.iter().enumerate() {
+            // Where `iy0` is `iy` itself, the distance is always 0.
+            let base = iy0.map_or(iy[i], |iy0| iy0[i]);
             if (rounding_i - roundval) * dir as f32 > 0.0
-                && (iy[i] - up * iy0[i]).abs() < (margin - 1)
+                && (iy[i] - up * base).abs() < (margin - 1)
                 && !(dir == -1 && iy[i] == 0)
             {
                 roundval = rounding_i;
@@ -322,7 +328,7 @@ fn op_pvq_refine(
             }
         }
         iy[roundpos] += dir;
-        rounding[roundpos] -= dir as f32 * 32768.0; // SHL32(dir, 15)
+        rounding[roundpos] -= dir as f32;
         iysum += dir;
     }
     false // success
@@ -355,33 +361,31 @@ fn op_pvq_search_extra(
             *x_n = x_i.abs() * rcp_sum;
         }
     }
-    // First pass: refine base quantization
-    let iy0_copy: Vec<i32> = iy.to_vec();
-    failed = failed || op_pvq_refine(&xn, iy, &iy0_copy, k, 1, k + 1, n_i32);
-    // Second pass: refine upsampled quantization constrained by base
-    let iy_copy: Vec<i32> = iy.to_vec();
-    failed = failed || op_pvq_refine(&xn, up_iy, &iy_copy, up * k, up, up, n_i32);
+    // Upstream refines `iy` against itself, then `up_iy` against the refined `iy`.
+    failed = failed || op_pvq_refine(&xn, iy, None, k, 1, k + 1, n_i32);
+    failed = failed || op_pvq_refine(&xn, up_iy, Some(&iy[..n_usize]), up * k, up, up, n_i32);
     if failed {
         iy[0] = k;
         iy[1..].fill(0);
         up_iy[0] = up * k;
         up_iy[1..].fill(0);
     }
-    let mut yy: f64 = 0.0;
+    // `opus_val64` is a float in the float build.
+    let mut yy: f32 = 0.0;
     for (((&x_i, iy_i), up_iy_i), refine_i) in x
         .iter()
         .zip(iy.iter_mut())
         .zip(up_iy.iter_mut())
         .zip(refine.iter_mut())
     {
-        yy += *up_iy_i as f64 * *up_iy_i as f64;
+        yy += *up_iy_i as f32 * *up_iy_i as f32;
         if x_i < 0.0 {
             *iy_i = -*iy_i;
             *up_iy_i = -*up_iy_i;
         }
         *refine_i = *up_iy_i - up * *iy_i;
     }
-    yy as f32
+    yy
 }
 
 /// Encode refinement value with adaptive bit allocation.
@@ -833,4 +837,28 @@ pub fn stereo_itheta(x: &[f32], y: &[f32], stereo: i32, n: i32, _arch: Arch) -> 
     let mid = celt_sqrt(emid);
     let side = celt_sqrt(eside);
     (0.5f32 + 65536.0 * 16384.0 * celt_atan2p_norm(side, mid)).floor() as i32
+}
+
+#[cfg(all(test, feature = "qext"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refine_rounds_halves_in_double_as_upstream_does() {
+        let mut iy = [0i32; 3];
+        let failed = op_pvq_refine(&[0.49999997, 0.49999997, 6e-8], &mut iy, None, 1, 1, 2, 3);
+        assert!(!failed);
+        assert_eq!(iy, [1, 0, 0]);
+    }
+
+    #[test]
+    fn search_extra_sums_energy_in_float_as_upstream_does() {
+        let x = [0.44199997, 0.545, 0.268, -0.12500001, -0.20200002];
+        let mut iy = [0i32; 5];
+        let mut up_iy = [0i32; 5];
+        let mut refine = [0i32; 5];
+        let yy = op_pvq_search_extra(&x, &mut iy, &mut up_iy, 5, 2047, &mut refine, 5);
+        assert_eq!(up_iy, [2859, 3526, 1734, -809, -1307]);
+        assert_eq!(yy, 25976040.0);
+    }
 }

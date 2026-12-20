@@ -361,8 +361,6 @@ impl OpusCustomEncoder {
             None,
             #[cfg(feature = "qext")]
             None,
-            #[cfg(feature = "qext")]
-            0,
         );
         if ret < 0 {
             Err(ErrorCode::from(ret))
@@ -392,8 +390,6 @@ impl OpusCustomEncoder {
             None,
             #[cfg(feature = "qext")]
             None,
-            #[cfg(feature = "qext")]
-            0,
         );
         if ret < 0 {
             Err(ErrorCode::from(ret))
@@ -427,8 +423,6 @@ impl OpusCustomEncoder {
             None,
             #[cfg(feature = "qext")]
             None,
-            #[cfg(feature = "qext")]
-            0,
         );
         if ret < 0 {
             Err(ErrorCode::from(ret))
@@ -483,9 +477,13 @@ impl OpusCustomEncoder {
         }
     }
 
+    /// Enables QEXT with 1 and disables it with 0. Other values leave it unchanged, as upstream
+    /// rejects them.
     #[cfg(feature = "qext")]
     pub fn set_enable_qext(&mut self, enable_qext: i32) {
-        self.enable_qext = enable_qext;
+        if (0..=1).contains(&enable_qext) {
+            self.enable_qext = enable_qext;
+        }
     }
 }
 
@@ -2327,6 +2325,7 @@ fn compute_vbr(
     has_surround_mask: i32,
     surround_masking: f32,
     temporal_vbr: f32,
+    #[cfg(feature = "qext")] enable_qext: i32,
 ) -> i32 {
     // The target rate in 8th bits per frame.
     let mut target: i32;
@@ -2406,7 +2405,14 @@ fn compute_vbr(
     }
     let mut floor_depth: i32;
 
+    #[cfg(not(feature = "qext"))]
     let bins: i32 = (e_bands[(nb_ebands - 2) as usize] as i32) << lm;
+    #[cfg(feature = "qext")]
+    let bins: i32 = if enable_qext != 0 {
+        mode.short_mdct_size << lm
+    } else {
+        (e_bands[(nb_ebands - 2) as usize] as i32) << lm
+    };
     floor_depth = (((channels * bins) << 3) as f32 * max_depth) as i32;
     floor_depth = if floor_depth > target >> 2 {
         floor_depth
@@ -2456,8 +2462,7 @@ pub fn celt_encode_with_ec<'b>(
     compressed: &'b mut [u8],
     mut nb_compressed_bytes: i32,
     mut enc: Option<&mut EcEnc<'b>>,
-    #[cfg(feature = "qext")] qext_payload: Option<&mut [u8]>,
-    #[cfg(feature = "qext")] qext_bytes: i32,
+    #[cfg(feature = "qext")] mut toc: Option<&'b mut u8>,
 ) -> i32 {
     let mut i: i32;
     let mut c: i32;
@@ -2535,15 +2540,13 @@ pub fn celt_encode_with_ec<'b>(
     let max_period = COMBFILTER_MAXPERIOD * qext_scale;
     // Max channels * nb_ebands: 2 * (21 + 14) = 70; use 80 for headroom.
     const MAX_C_BANDS: usize = 80;
-    // QEXT: Initialize extension entropy encoder from payload buffer
+    // The QEXT payload coder stays empty until the QEXT budget is known.
     #[cfg(feature = "qext")]
-    let mut _qext_empty_buf = [0u8; 0];
+    let mut ext_enc = ec_enc_init(&mut []);
     #[cfg(feature = "qext")]
-    let mut ext_enc = if let Some(payload) = qext_payload {
-        ec_enc_init(payload)
-    } else {
-        ec_enc_init(&mut _qext_empty_buf)
-    };
+    let mut qext_bytes: i32 = 0;
+    #[cfg(feature = "qext")]
+    let mut qext_padding_len_bytes: i32 = 0;
     #[cfg(feature = "qext")]
     let mut qext_end: i32 = 0;
     #[cfg(feature = "qext")]
@@ -2610,11 +2613,16 @@ pub fn celt_encode_with_ec<'b>(
         wrote_custom_header = true;
         nb_compressed_bytes -= 1;
     }
-    nb_compressed_bytes = if nb_compressed_bytes < 1275 {
-        nb_compressed_bytes
+    // The main payload has at most 1275 bytes, plus any QEXT data.
+    #[cfg(feature = "qext")]
+    let packet_size_cap = if st.enable_qext != 0 {
+        crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP
     } else {
         1275
     };
+    #[cfg(not(feature = "qext"))]
+    let packet_size_cap = 1275;
+    nb_compressed_bytes = nb_compressed_bytes.min(packet_size_cap);
     if st.vbr != 0 && st.bitrate != OPUS_BITRATE_MAX {
         vbr_rate = (st.bitrate * 6 / (6 * mode.fs / frame_size)) << BITRES;
         if st.signalling != 0 {
@@ -2655,8 +2663,19 @@ pub fn celt_encode_with_ec<'b>(
     let enc = if let Some(enc) = enc {
         enc
     } else {
-        let end_off = compressed_offset + nb_compressed_bytes as usize;
-        _enc = ec_enc_init(&mut compressed[compressed_offset..end_off]);
+        #[cfg(feature = "qext")]
+        let body = {
+            let (header, body) = compressed.split_at_mut(compressed_offset);
+            // Upstream sets the QEXT code 3 bits in the byte before the frame. Without a custom
+            // header that byte lies before the caller's buffer.
+            if toc.is_none() {
+                toc = header.last_mut();
+            }
+            body
+        };
+        #[cfg(not(feature = "qext"))]
+        let body = &mut compressed[compressed_offset..];
+        _enc = ec_enc_init(&mut body[..nb_compressed_bytes as usize]);
         &mut _enc
     };
     if vbr_rate > 0 && st.constrained_vbr != 0 {
@@ -2731,6 +2750,13 @@ pub fn celt_encode_with_ec<'b>(
             effective_bytes = nb_compressed_bytes;
             total_bits = nb_compressed_bytes * 8;
             nb_available_bytes = 2;
+            ec_enc_shrink(enc, nb_compressed_bytes as u32);
+        }
+        #[cfg(feature = "qext")]
+        if vbr_rate <= 0 && st.enable_qext != 0 {
+            nb_compressed_bytes = nb_compressed_bytes.min(1275);
+            nb_available_bytes = nb_compressed_bytes - nb_filled_bytes;
+            total_bits = nb_compressed_bytes * 8;
             ec_enc_shrink(enc, nb_compressed_bytes as u32);
         }
         tell = nb_compressed_bytes * 8;
@@ -3387,17 +3413,20 @@ pub fn celt_encode_with_ec<'b>(
         ec_enc_icdf(enc, alloc_trim, &TRIM_ICDF, 7);
         tell = ec_tell_frac(enc) as i32;
     }
+    // In VBR mode the frame must keep enough bytes that the decoder's bust-prevention logic has
+    // not triggered yet, and in hybrid mode the 37 bits that signal a redundant frame.
+    let mut min_allowed: i32 =
+        ((tell + total_boost + ((1) << (BITRES + 3)) - 1) >> (BITRES + 3)) + 2;
+    if hybrid != 0 {
+        min_allowed = min_allowed
+            .max((tell0_frac + ((37) << 3) + total_boost + ((1) << (3 + 3)) - 1) >> (3 + 3));
+    }
     if vbr_rate > 0 {
         let mut delta: i32;
         let mut target: i32;
         let mut base_target: i32;
-        let mut min_allowed: i32;
         let lm_diff: i32 = mode.max_lm - lm;
-        nb_compressed_bytes = if nb_compressed_bytes < 1275 >> (3 - lm) {
-            nb_compressed_bytes
-        } else {
-            1275 >> (3 - lm)
-        };
+        nb_compressed_bytes = nb_compressed_bytes.min(packet_size_cap >> (3 - lm));
         if hybrid == 0 {
             base_target = vbr_rate - ((40 * channels + 20) << BITRES);
         } else {
@@ -3430,6 +3459,8 @@ pub fn celt_encode_with_ec<'b>(
                 energy_mask.is_some() as i32,
                 surround_masking,
                 temporal_vbr,
+                #[cfg(feature = "qext")]
+                st.enable_qext,
             );
         } else {
             target = base_target;
@@ -3449,16 +3480,6 @@ pub fn celt_encode_with_ec<'b>(
             }
         }
         target += tell;
-        min_allowed = ((tell + total_boost + ((1) << (BITRES + 3)) - 1) >> (BITRES + 3)) + 2;
-        if hybrid != 0 {
-            min_allowed = if min_allowed
-                > (tell0_frac + ((37) << 3) + total_boost + ((1) << (3 + 3)) - 1) >> (3 + 3)
-            {
-                min_allowed
-            } else {
-                (tell0_frac + ((37) << 3) + total_boost + ((1) << (3 + 3)) - 1) >> (3 + 3)
-            };
-        }
         nb_available_bytes = (target + ((1) << (BITRES + 2))) >> (BITRES + 3);
         nb_available_bytes = if min_allowed > nb_available_bytes {
             min_allowed
@@ -3502,6 +3523,98 @@ pub fn celt_encode_with_ec<'b>(
             nb_available_bytes
         };
         ec_enc_shrink(enc, nb_compressed_bytes as u32);
+    }
+    #[cfg(feature = "qext")]
+    if st.enable_qext != 0 {
+        use crate::celt::modes::data_96000::{NB_QEXT_BANDS, QEXT_EXTENSION_ID};
+        use crate::opus::opus_encoder::bitrate_to_bits;
+
+        // QEXT gets no bits for the first 80 kb/s per channel, then 80% of the excess.
+        let offset = bitrate_to_bits(channels * 80000, mode.fs, frame_size) / 8;
+        qext_bytes =
+            (nb_compressed_bytes - 1275).max(0.max((nb_compressed_bytes - offset) * 4 / 5));
+        if qext_bytes > 20 {
+            let mut target: i32 = ((nb_compressed_bytes - qext_bytes / 3) * 8) << BITRES;
+            if vbr_rate == 0 {
+                target -= (40 * channels + 20) << BITRES;
+                let tf_estimate2 = 1.0f32.min(2.0 * tf_estimate);
+                target = compute_vbr(
+                    mode,
+                    &st.analysis,
+                    target,
+                    lm,
+                    equiv_rate,
+                    st.last_coded_bands,
+                    channels,
+                    st.intensity,
+                    st.constrained_vbr,
+                    st.stereo_saving,
+                    tot_boost,
+                    tf_estimate2,
+                    pitch_change,
+                    max_depth,
+                    st.lfe,
+                    energy_mask.is_some() as i32,
+                    surround_masking,
+                    temporal_vbr,
+                    st.enable_qext,
+                );
+                target += tell;
+            }
+            let scale = 1.0f32 - toneishness * toneishness;
+            qext_bytes = (qext_bytes as f32
+                + scale * ((nb_compressed_bytes - target / (8 << BITRES)) - qext_bytes) as f32)
+                as i32;
+            qext_bytes = (nb_compressed_bytes - 1275).max(21.max(qext_bytes));
+        }
+        let padding_len_bytes = (qext_bytes + 253) / 254;
+        qext_bytes = qext_bytes.min(nb_compressed_bytes - min_allowed - padding_len_bytes - 1);
+        qext_padding_len_bytes = (qext_bytes + 253) / 254;
+        if qext_bytes > 20 {
+            // Upstream turns the frame into a code 3 packet with one frame and padding: the
+            // padding length, the CELT frame, then the QEXT extension ID and payload.
+            let header_bytes = 1 + qext_padding_len_bytes as usize;
+            let new_compressed_bytes =
+                nb_compressed_bytes - qext_bytes - qext_padding_len_bytes - 1;
+            ec_enc_shrink(enc, new_compressed_bytes as u32);
+            if let Some(toc) = toc {
+                *toc |= 0x03;
+            }
+            let buf = std::mem::take(&mut enc.buf);
+            let frame_len = new_compressed_bytes as usize;
+            buf.copy_within(..frame_len, header_bytes);
+            let (header, rest) = buf.split_at_mut(header_bytes);
+            header[0] = 0x41;
+            header[1..header_bytes - 1].fill(255);
+            header[header_bytes - 1] = if qext_bytes % 254 == 0 {
+                254
+            } else {
+                (qext_bytes % 254) as u8
+            };
+            let (frame, ext) = rest.split_at_mut(frame_len);
+            enc.buf = frame;
+            ext[0] = (QEXT_EXTENSION_ID << 1) as u8;
+            qext_bytes -= 1;
+            let payload = &mut ext[1..1 + qext_bytes as usize];
+            payload.fill(0);
+            ext_enc = ec_enc_init(payload);
+            nb_compressed_bytes = new_compressed_bytes;
+            if end == nb_ebands
+                && (mode.fs == 48000 || mode.fs == 96000)
+                && (mode.short_mdct_size == 120 * qext_scale
+                    || mode.short_mdct_size == 90 * qext_scale)
+            {
+                qext_mode = Some(compute_qext_mode(mode));
+                qext_end = if qext_scale == 2 {
+                    NB_QEXT_BANDS as i32
+                } else {
+                    2
+                };
+                ec_enc_bit_logp(&mut ext_enc, (qext_end == NB_QEXT_BANDS as i32) as i32, 1);
+            }
+        } else {
+            qext_bytes = 0;
+        }
     }
     let mut fine_quant = [0i32; MAX_BANDS_ENC];
     let mut pulses = [0i32; MAX_BANDS_ENC];
@@ -3585,25 +3698,9 @@ pub fn celt_encode_with_ec<'b>(
         enc,
         channels,
     );
-    // QEXT: Compute QEXT mode and band energies after first-pass fine energy
+    // QEXT: Compute band energies after first-pass fine energy
     #[cfg(feature = "qext")]
     {
-        use crate::celt::modes::data_96000::NB_QEXT_BANDS;
-
-        if qext_bytes > 0
-            && end == nb_ebands
-            && (mode.fs == 48000 || mode.fs == 96000)
-            && (mode.short_mdct_size == 120 * qext_scale || mode.short_mdct_size == 90 * qext_scale)
-        {
-            let qext_mode_struct = compute_qext_mode(mode);
-            qext_end = if qext_scale == 2 {
-                NB_QEXT_BANDS as i32
-            } else {
-                2
-            };
-            qext_mode = Some(qext_mode_struct);
-        }
-
         if let Some(ref qm) = qext_mode {
             // Compute band energies at higher frequency resolution
             compute_band_energies(qm, &freq, &mut qext_band_e, qext_end, channels, lm, st.arch);
@@ -3670,7 +3767,8 @@ pub fn celt_encode_with_ec<'b>(
     let mut error_bak = [0.0f32; MAX_C_BANDS];
     #[cfg(feature = "qext")]
     {
-        let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(&ext_enc) as i32 - 1;
+        // Upstream subtracts the main coder's position, as the decoder does.
+        let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(enc) as i32 - 1;
         clt_compute_extra_allocation(
             mode,
             qext_mode.as_ref(),
@@ -4033,15 +4131,19 @@ pub fn celt_encode_with_ec<'b>(
         st.consec_transient = 0;
     }
     st.rng = enc.rng;
-    // QEXT: XOR ext_enc RNG into encoder state and finalize
+    ec_enc_done(enc);
+    // QEXT: finalize the payload, count it in the packet and fold its range into the state.
     #[cfg(feature = "qext")]
     {
+        ec_enc_done(&mut ext_enc);
         if qext_bytes > 0 {
-            ec_enc_done(&mut ext_enc);
+            nb_compressed_bytes += qext_padding_len_bytes + 2 + qext_bytes;
             st.rng ^= ext_enc.rng;
         }
+        if ec_get_error(&ext_enc) != 0 {
+            return OPUS_INTERNAL_ERROR;
+        }
     }
-    ec_enc_done(enc);
     if wrote_custom_header {
         nb_compressed_bytes += 1;
     }

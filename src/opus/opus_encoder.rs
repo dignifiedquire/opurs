@@ -1066,57 +1066,6 @@ pub(crate) fn bitrate_to_bits(bitrate: i32, fs: i32, frame_size: i32) -> i32 {
     bitrate * 6 / (6 * fs / frame_size)
 }
 
-#[cfg(feature = "qext")]
-/// Upstream C: src/opus_encoder.c:opus_encode_native
-#[inline]
-fn qext_padding_len(qext_total_bytes: i32) -> i32 {
-    (qext_total_bytes + 253) / 254
-}
-
-#[cfg(feature = "qext")]
-/// Upstream C: src/opus_encoder.c:opus_encode_native
-fn qext_allocation(total_celt_bytes: i32, fs: i32, frame_size: i32, channels: i32) -> (i32, i32) {
-    // Mirror upstream CELT QEXT allocation split from celt_encode_with_ec:
-    // compute total QEXT bytes (including extension ID), then derive
-    // core CELT bytes and extension payload bytes (excluding extension ID).
-    let offset = bitrate_to_bits(channels * 80000, fs, frame_size) / 8;
-    let mut qext_total_bytes =
-        (total_celt_bytes - 1275).max((total_celt_bytes - offset).max(0) * 4 / 5);
-
-    if qext_total_bytes <= 20 {
-        return (total_celt_bytes, 0);
-    }
-
-    let padding_len = qext_padding_len(qext_total_bytes);
-    // Keep at least two bytes for the CELT frame body.
-    let max_qext_total = total_celt_bytes - 2 - padding_len - 1;
-    qext_total_bytes = qext_total_bytes.min(max_qext_total);
-    if qext_total_bytes <= 20 {
-        return (total_celt_bytes, 0);
-    }
-
-    let core_bytes = total_celt_bytes - qext_total_bytes - padding_len - 1;
-    if core_bytes < 2 {
-        return (total_celt_bytes, 0);
-    }
-
-    // CELT receives payload bytes (total minus one-byte extension ID header).
-    (core_bytes, qext_total_bytes - 1)
-}
-
-#[cfg(all(feature = "qext", feature = "dred"))]
-/// Upstream C: src/opus_encoder.c:opus_encode_native
-#[inline]
-fn qext_reserved_packet_bytes(qext_payload_bytes: i32) -> i32 {
-    if qext_payload_bytes <= 0 {
-        0
-    } else {
-        // Reserve code-3 conversion overhead (+1), extension header (+1),
-        // payload bytes, and padding length encoding bytes.
-        qext_payload_bytes + ((qext_payload_bytes + 253) / 254) + 2
-    }
-}
-
 /// Upstream C: src/opus_encoder.c:user_bitrate_to_bitrate
 fn user_bitrate_to_bitrate(st: &OpusEncoder, mut frame_size: i32, max_data_bytes: i32) -> i32 {
     if frame_size == 0 {
@@ -1735,8 +1684,6 @@ fn encode_silk_to_celt_redundancy(
         None,
         #[cfg(feature = "qext")]
         None,
-        #[cfg(feature = "qext")]
-        0,
     );
     if err < 0 {
         return Err(OPUS_INTERNAL_ERROR);
@@ -1786,8 +1733,6 @@ fn encode_celt_to_silk_redundancy(
         None,
         #[cfg(feature = "qext")]
         None,
-        #[cfg(feature = "qext")]
-        0,
     );
     let err_0 = celt_encode_with_ec(
         celt_enc,
@@ -1798,8 +1743,6 @@ fn encode_celt_to_silk_redundancy(
         None,
         #[cfg(feature = "qext")]
         None,
-        #[cfg(feature = "qext")]
-        0,
     );
     if err_0 < 0 {
         return Err(OPUS_INTERNAL_ERROR);
@@ -2485,10 +2428,10 @@ impl OpusEncoder {
             self.fs,
             frame_size,
         )) - 8;
-        // Reserve/clear TOC byte before arithmetic coding so any carry into this
-        // prefix byte is preserved.
-        data[0] = 0;
-        let mut enc = ec_enc_init(&mut data[1..orig_max_data_bytes as usize]);
+        // CELT sets the code 3 bits of the TOC byte when it adds QEXT data.
+        let (toc, payload) = data[..orig_max_data_bytes as usize].split_at_mut(1);
+        toc[0] = 0;
+        let mut enc = ec_enc_init(payload);
         let vla = ((total_buffer + frame_size) * self.channels) as usize;
         let mut pcm_buf: Vec<f32> = ::std::vec::from_elem(0., vla);
         {
@@ -3023,10 +2966,6 @@ impl OpusEncoder {
         let mut redundancy_tmp = vec![0u8; redundancy_bytes.max(0) as usize];
         // Where to copy redundancy_tmp into data[] (offset from data start). 0 = no copy needed.
         let mut redundancy_copy_off: usize = 0;
-        #[cfg(feature = "qext")]
-        let mut qext_payload: Option<Vec<u8>> = None;
-        #[cfg(feature = "qext")]
-        let mut qext_payload_bytes = 0;
         if redundancy != 0 && celt_to_silk != 0 {
             match encode_silk_to_celt_redundancy(
                 &mut self.celt_enc,
@@ -3081,47 +3020,24 @@ impl OpusEncoder {
                     None,
                     #[cfg(feature = "qext")]
                     None,
-                    #[cfg(feature = "qext")]
-                    0,
                 );
                 self.celt_enc.disable_pf = 1;
                 self.celt_enc.force_intra = 1;
             }
             if ec_tell(&enc) <= 8 * nb_compr_bytes {
                 #[cfg(feature = "qext")]
-                let mut celt_compr_bytes = nb_compr_bytes;
-                #[cfg(not(feature = "qext"))]
-                let celt_compr_bytes = nb_compr_bytes;
-                #[cfg(feature = "qext")]
                 if self.mode == MODE_CELT_ONLY {
                     self.celt_enc.enable_qext = self.enable_qext;
-                    if self.enable_qext != 0 {
-                        let (core_bytes, payload_bytes) = qext_allocation(
-                            nb_compr_bytes,
-                            self.fs,
-                            frame_size,
-                            self.stream_channels,
-                        );
-                        if payload_bytes > 0 {
-                            celt_compr_bytes = core_bytes;
-                            qext_payload_bytes = payload_bytes;
-                            qext_payload = Some(vec![0u8; payload_bytes as usize]);
-                        }
-                    }
                 }
-                #[cfg(feature = "qext")]
-                let qext_payload_slice = qext_payload.as_deref_mut();
                 ret = celt_encode_with_ec(
                     &mut self.celt_enc,
                     &pcm_buf,
                     frame_size,
                     &mut [],
-                    celt_compr_bytes,
+                    nb_compr_bytes,
                     Some(&mut enc),
                     #[cfg(feature = "qext")]
-                    qext_payload_slice,
-                    #[cfg(feature = "qext")]
-                    qext_payload_bytes,
+                    Some(&mut toc[0]),
                 );
                 #[cfg(feature = "qext")]
                 {
@@ -3142,6 +3058,13 @@ impl OpusEncoder {
                 }
             }
         }
+        // Outside the SILK-only mode upstream reports CELT's final range, with the QEXT coder's
+        // range folded in. It keeps CELT's previous range when no budget was left for CELT.
+        let frame_rng = if self.mode == MODE_SILK_ONLY {
+            enc.rng
+        } else {
+            self.celt_enc.rng
+        };
         if redundancy != 0 && celt_to_silk == 0 {
             match encode_celt_to_silk_redundancy(
                 &mut self.celt_enc,
@@ -3164,7 +3087,6 @@ impl OpusEncoder {
             }
         }
         // Save enc state and drop it so we can write to data[] directly.
-        let enc_rng = enc.rng;
         let enc_tell = ec_tell(&enc);
         // Move `enc` to a throwaway binding so it is dropped now, releasing
         // the mutable borrow of `data[1..]` before direct writes below.
@@ -3181,7 +3103,7 @@ impl OpusEncoder {
             curr_bandwidth,
             self.stream_channels,
         );
-        self.range_final = enc_rng ^ redundant_rng;
+        self.range_final = frame_rng ^ redundant_rng;
         if to_celt != 0 {
             self.prev_mode = MODE_CELT_ONLY;
         } else {
@@ -3225,22 +3147,12 @@ impl OpusEncoder {
             }
         }
         ret += 1 + redundancy_bytes;
-        #[cfg(any(feature = "dred", feature = "qext"))]
+        #[cfg(feature = "dred")]
         let mut apply_padding = self.use_vbr == 0;
-        #[cfg(not(any(feature = "dred", feature = "qext")))]
+        #[cfg(not(feature = "dred"))]
         let apply_padding = self.use_vbr == 0;
-        #[cfg(any(feature = "dred", feature = "qext"))]
+        #[cfg(feature = "dred")]
         let mut extensions: Vec<crate::opus::extensions::OpusExtensionData> = Vec::new();
-        #[cfg(feature = "qext")]
-        if let Some(payload) = qext_payload.take() {
-            if !payload.is_empty() {
-                extensions.push(crate::opus::extensions::OpusExtensionData {
-                    id: crate::celt::modes::data_96000::QEXT_EXTENSION_ID,
-                    frame: 0,
-                    data: payload,
-                });
-            }
-        }
         #[cfg(feature = "dred")]
         {
             use crate::dnn::dred::config::{
@@ -3260,10 +3172,6 @@ impl OpusEncoder {
                 // padding length, and extension number.
                 let mut dred_bytes_left =
                     (DRED_MAX_DATA_SIZE as i32).min(orig_max_data_bytes - ret - 3);
-                #[cfg(feature = "qext")]
-                {
-                    dred_bytes_left -= qext_reserved_packet_bytes(qext_payload_bytes);
-                }
                 // Account for the extra bytes required to signal large padding length.
                 dred_bytes_left -= (dred_bytes_left + 1 + DRED_EXPERIMENTAL_BYTES as i32) / 255;
                 // Check whether we actually have something to encode.
@@ -3303,7 +3211,7 @@ impl OpusEncoder {
                 }
             }
         }
-        #[cfg(any(feature = "dred", feature = "qext"))]
+        #[cfg(feature = "dred")]
         if !extensions.is_empty() {
             use crate::opus::repacketizer::opus_packet_pad_impl;
             ret = opus_packet_pad_impl(
