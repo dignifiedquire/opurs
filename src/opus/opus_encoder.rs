@@ -97,18 +97,6 @@ pub struct OpusEncoder {
     pub(crate) peak_signal_energy: f32,
     pub(crate) nonfinal_frame: i32,
     pub(crate) range_final: u32,
-    /// When set, multiframes reuse the already-selected packet bitrate instead
-    /// of recomputing it per subframe.
-    pub(crate) multiframe_fixed_bitrate_bps: i32,
-    pub(crate) multiframe_fixed_bitrate_valid: i32,
-    pub(crate) multiframe_fixed_mode: i32,
-    pub(crate) multiframe_fixed_bandwidth: i32,
-    pub(crate) multiframe_fixed_stream_channels: i32,
-    pub(crate) multiframe_fixed_equiv_rate: i32,
-    pub(crate) multiframe_fixed_prefill: i32,
-    pub(crate) multiframe_fixed_celt_to_silk: i32,
-    pub(crate) multiframe_frame_redundancy: i32,
-    pub(crate) multiframe_frame_to_celt: i32,
     #[cfg(feature = "dred")]
     pub(crate) dred_encoder: crate::dnn::dred::encoder::DREDEnc,
     #[cfg(feature = "dred")]
@@ -269,16 +257,6 @@ impl OpusEncoder {
             peak_signal_energy: 0.0,
             nonfinal_frame: 0,
             range_final: 0,
-            multiframe_fixed_bitrate_bps: 0,
-            multiframe_fixed_bitrate_valid: 0,
-            multiframe_fixed_mode: 0,
-            multiframe_fixed_bandwidth: 0,
-            multiframe_fixed_stream_channels: 0,
-            multiframe_fixed_equiv_rate: 0,
-            multiframe_fixed_prefill: 0,
-            multiframe_fixed_celt_to_silk: 0,
-            multiframe_frame_redundancy: 0,
-            multiframe_frame_to_celt: 0,
             #[cfg(feature = "dred")]
             dred_encoder: crate::dnn::dred::encoder::DREDEnc::new(),
             #[cfg(feature = "dred")]
@@ -1435,259 +1413,6 @@ fn decide_dtx_mode(activity: i32, nb_no_activity_ms_q1: &mut i32, frame_size_ms_
     }
     0
 }
-/// Upstream C: src/opus_encoder.c:opus_encode_native (multiframe branch)
-#[inline(never)]
-#[allow(clippy::too_many_arguments)]
-fn encode_multiframe_packet(
-    st: &mut OpusEncoder,
-    pcm: &[f32],
-    nb_frames: i32,
-    frame_size: i32,
-    data: &mut [u8],
-    out_data_bytes: i32,
-    max_data_bytes: i32,
-    redundancy: i32,
-    celt_to_silk: i32,
-    prefill: i32,
-    fixed_equiv_rate: i32,
-    to_celt: i32,
-    lsb_depth: i32,
-    analysis_available: bool,
-    float_api: i32,
-) -> i32 {
-    let mut ret: i32;
-    let mut dtx_count: i32 = 0;
-    let mut tot_size: i32 = 0;
-
-    // Worst cases:
-    // 2 frames: Code 2 with different compressed sizes
-    // >2 frames: Code 3 VBR
-    let base_header_bytes = if nb_frames == 2 {
-        3
-    } else {
-        2 + (nb_frames - 1) * 2
-    };
-    let max_header_bytes = {
-        #[cfg(feature = "qext")]
-        {
-            // Cover the use of separators for extension signaling during repacketization.
-            if st.enable_qext != 0 {
-                base_header_bytes + (nb_frames - 1) + 1
-            } else {
-                base_header_bytes
-            }
-        }
-        #[cfg(not(feature = "qext"))]
-        {
-            base_header_bytes
-        }
-    };
-    let repacketize_len = if st.use_vbr != 0 || st.user_bitrate_bps == OPUS_BITRATE_MAX {
-        out_data_bytes
-    } else if max_data_bytes < out_data_bytes {
-        max_data_bytes
-    } else {
-        out_data_bytes
-    };
-    let max_len_sum = nb_frames + repacketize_len - max_header_bytes;
-    if max_len_sum <= 0 {
-        return OPUS_INTERNAL_ERROR;
-    }
-    #[cfg(feature = "qext")]
-    let frame_size_cap = if st.enable_qext != 0 {
-        crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP
-    } else {
-        1276
-    };
-    #[cfg(not(feature = "qext"))]
-    let frame_size_cap = 1276;
-    let mut tmp_data: Vec<u8> = vec![0u8; max_len_sum as usize];
-    let mut rp = OpusRepacketizer::default();
-    let bak_mode = st.user_forced_mode;
-    let bak_bandwidth = st.user_bandwidth;
-    let bak_fixed_bitrate_bps = st.multiframe_fixed_bitrate_bps;
-    let bak_fixed_bitrate_valid = st.multiframe_fixed_bitrate_valid;
-    let bak_fixed_mode = st.multiframe_fixed_mode;
-    let bak_fixed_bandwidth = st.multiframe_fixed_bandwidth;
-    let bak_fixed_stream_channels = st.multiframe_fixed_stream_channels;
-    let bak_fixed_equiv_rate = st.multiframe_fixed_equiv_rate;
-    let bak_fixed_prefill = st.multiframe_fixed_prefill;
-    let bak_fixed_celt_to_silk = st.multiframe_fixed_celt_to_silk;
-    let bak_frame_redundancy = st.multiframe_frame_redundancy;
-    let bak_frame_to_celt = st.multiframe_frame_to_celt;
-    st.user_forced_mode = st.mode;
-    st.user_bandwidth = st.bandwidth;
-    st.multiframe_fixed_bitrate_bps = st.bitrate_bps;
-    st.multiframe_fixed_bitrate_valid = 1;
-    st.multiframe_fixed_mode = st.mode;
-    st.multiframe_fixed_bandwidth = st.bandwidth;
-    st.multiframe_fixed_stream_channels = st.stream_channels;
-    st.multiframe_fixed_equiv_rate = fixed_equiv_rate;
-    st.multiframe_fixed_prefill = prefill;
-    st.multiframe_fixed_celt_to_silk = celt_to_silk;
-    st.multiframe_frame_redundancy = 0;
-    st.multiframe_frame_to_celt = 0;
-    let bak_to_mono = st.silk_mode.to_mono;
-    if bak_to_mono != 0 {
-        st.force_channels = 1;
-    } else {
-        st.prev_channels = st.stream_channels;
-    }
-
-    let mut curr_pos = 0usize;
-    for i in 0..nb_frames {
-        let mut curr_max =
-            (bitrate_to_bits(st.bitrate_bps, st.fs, frame_size) / 8).min(max_len_sum / nb_frames);
-
-        #[cfg(feature = "qext")]
-        if st.enable_qext != 0 {
-            // Leave room for signaling the extension size once we repacketize.
-            curr_max -= curr_max / 254;
-        }
-        curr_max = curr_max.min(max_len_sum - tot_size);
-        curr_max = curr_max.min(frame_size_cap);
-        if curr_max <= 0 {
-            return OPUS_INTERNAL_ERROR;
-        }
-
-        st.silk_mode.to_mono = 0;
-        st.nonfinal_frame = (i < nb_frames - 1) as i32;
-        let frame_to_celt = (to_celt != 0 && i == nb_frames - 1) as i32;
-        let frame_redundancy =
-            (redundancy != 0 && (frame_to_celt != 0 || (to_celt == 0 && i == 0))) as i32;
-        st.multiframe_frame_to_celt = frame_to_celt;
-        st.multiframe_frame_redundancy = frame_redundancy;
-
-        let pcm_offset = (i * (st.channels * frame_size)) as usize;
-        let mut frame_analysis_info = AnalysisInfo::default();
-        if analysis_available {
-            st.analysis.get_info(&mut frame_analysis_info, frame_size);
-        }
-
-        // When switching from SILK/Hybrid to CELT, only ask for a switch at the last frame
-        if frame_to_celt != 0 {
-            st.user_forced_mode = MODE_CELT_ONLY;
-        }
-        let tmp_len = st.encode_native(
-            &pcm[pcm_offset..],
-            frame_size,
-            &mut tmp_data[curr_pos..(curr_pos + curr_max as usize)],
-            curr_max,
-            lsb_depth,
-            None,
-            0,
-            0,
-            0,
-            0,
-            if analysis_available {
-                Some(&frame_analysis_info)
-            } else {
-                None
-            },
-            float_api,
-        );
-        if tmp_len < 0 {
-            return OPUS_INTERNAL_ERROR;
-        }
-        if tmp_len == 1 {
-            dtx_count += 1;
-        }
-
-        ret = rp.cat_impl(&tmp_data[curr_pos..curr_pos + tmp_len as usize], false);
-        if ret < 0 {
-            return OPUS_INTERNAL_ERROR;
-        }
-        tot_size += tmp_len;
-        curr_pos += tmp_len as usize;
-    }
-
-    ret = rp.out_range_impl(
-        0,
-        nb_frames,
-        &mut data[..repacketize_len as usize],
-        false,
-        st.use_vbr == 0 && dtx_count != nb_frames,
-    );
-    if ret < 0 {
-        return OPUS_INTERNAL_ERROR;
-    }
-
-    // Discard configs that were forced locally for the purpose of repacketization
-    st.user_forced_mode = bak_mode;
-    st.user_bandwidth = bak_bandwidth;
-    st.silk_mode.to_mono = bak_to_mono;
-    st.multiframe_fixed_bitrate_bps = bak_fixed_bitrate_bps;
-    st.multiframe_fixed_bitrate_valid = bak_fixed_bitrate_valid;
-    st.multiframe_fixed_mode = bak_fixed_mode;
-    st.multiframe_fixed_bandwidth = bak_fixed_bandwidth;
-    st.multiframe_fixed_stream_channels = bak_fixed_stream_channels;
-    st.multiframe_fixed_equiv_rate = bak_fixed_equiv_rate;
-    st.multiframe_fixed_prefill = bak_fixed_prefill;
-    st.multiframe_fixed_celt_to_silk = bak_fixed_celt_to_silk;
-    st.multiframe_frame_redundancy = bak_frame_redundancy;
-    st.multiframe_frame_to_celt = bak_frame_to_celt;
-
-    // Add DRED extension to the repacketized output
-    #[cfg(feature = "dred")]
-    {
-        use crate::dnn::dred::config::{
-            DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
-            DRED_MAX_DATA_SIZE, DRED_MIN_BYTES, DRED_NUM_REDUNDANCY_FRAMES,
-        };
-        use crate::dnn::dred::encoder::dred_encode_silk_frame;
-        use crate::opus::extensions::OpusExtensionData;
-        use crate::opus::repacketizer::opus_packet_pad_impl;
-
-        if st.dred_duration > 0 && st.dred_encoder.loaded {
-            let mut buf = [0u8; DRED_MAX_DATA_SIZE];
-            let mut dred_chunks =
-                ((st.dred_duration + 5) / 4).min(DRED_NUM_REDUNDANCY_FRAMES as i32 / 2);
-            if st.use_vbr != 0 {
-                dred_chunks = dred_chunks.min(st.dred_target_chunks);
-            }
-            let mut dred_bytes_left = (DRED_MAX_DATA_SIZE as i32).min(out_data_bytes - ret - 3);
-            dred_bytes_left -= (dred_bytes_left + 1 + DRED_EXPERIMENTAL_BYTES as i32) / 255;
-            if dred_chunks >= 1
-                && dred_bytes_left >= (DRED_MIN_BYTES + DRED_EXPERIMENTAL_BYTES) as i32
-            {
-                buf[0] = b'D';
-                buf[1] = DRED_EXPERIMENTAL_VERSION as u8;
-                let dred_bytes = dred_encode_silk_frame(
-                    &mut st.dred_encoder,
-                    &mut buf[DRED_EXPERIMENTAL_BYTES..],
-                    dred_chunks as usize,
-                    (dred_bytes_left - DRED_EXPERIMENTAL_BYTES as i32) as usize,
-                    st.dred_q0,
-                    st.dred_d_q,
-                    st.dred_qmax,
-                    &st.activity_mem,
-                    st.arch,
-                );
-                if dred_bytes > 0 {
-                    let total_dred_bytes = dred_bytes + DRED_EXPERIMENTAL_BYTES;
-                    let extension = OpusExtensionData {
-                        id: DRED_EXTENSION_ID,
-                        frame: 0,
-                        data: buf[..total_dred_bytes].to_vec(),
-                    };
-                    ret = opus_packet_pad_impl(
-                        data,
-                        ret,
-                        out_data_bytes,
-                        st.use_vbr == 0,
-                        &[extension],
-                    );
-                    if ret < 0 {
-                        return OPUS_INTERNAL_ERROR;
-                    }
-                }
-            }
-        }
-    }
-
-    ret
-}
-
 /// Upstream C: src/opus_encoder.c:dred_bits_table
 #[cfg(feature = "dred")]
 const DRED_BITS_TABLE: [f32; 16] = [
@@ -1921,7 +1646,7 @@ fn init_silk_after_celt(st: &mut OpusEncoder) {
 }
 
 /// Cold path: apply HB gain fade when gain is changing.
-/// Upstream C: src/opus_encoder.c:opus_encode_native
+/// Upstream C: src/opus_encoder.c:opus_encode_frame_native
 #[cold]
 #[inline(never)]
 fn apply_hb_gain_fade(
@@ -1948,7 +1673,7 @@ fn apply_hb_gain_fade(
 }
 
 /// Cold path: apply stereo fade when stereo width is changing.
-/// Upstream C: src/opus_encoder.c:opus_encode_native
+/// Upstream C: src/opus_encoder.c:opus_encode_frame_native
 #[cold]
 #[inline(never)]
 fn apply_stereo_fade(
@@ -1975,7 +1700,7 @@ fn apply_stereo_fade(
 }
 
 /// Cold path: encode SILK→CELT redundancy frame.
-/// Upstream C: src/opus_encoder.c:opus_encode_native
+/// Upstream C: src/opus_encoder.c:opus_encode_frame_native
 #[cold]
 #[inline(never)]
 fn encode_silk_to_celt_redundancy(
@@ -2010,7 +1735,7 @@ fn encode_silk_to_celt_redundancy(
 }
 
 /// Cold path: encode CELT→SILK redundancy frame (two CELT encode calls).
-/// Upstream C: src/opus_encoder.c:opus_encode_native
+/// Upstream C: src/opus_encoder.c:opus_encode_frame_native
 #[cold]
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -2086,41 +1811,20 @@ impl OpusEncoder {
         c1: i32,
         c2: i32,
         analysis_channels: i32,
-        precomputed_analysis_info: Option<&AnalysisInfo>,
         float_api: i32,
     ) -> i32 {
         let mut i: i32;
-        let mut ret: i32 = 0;
-        let mut n_bytes: i32 = 0;
+        let mut ret: i32;
         let mut prefill: i32 = 0;
-        let mut start_band: i32 = 0;
         let mut redundancy: i32 = 0;
-        let mut redundancy_bytes: i32 = 0;
         let mut celt_to_silk: i32 = 0;
-        let mut nb_compr_bytes: i32;
         let mut to_celt: i32 = 0;
-        let mut redundant_rng: u32 = 0;
-        let mut voice_est: i32 = 0;
+        let mut voice_est: i32;
         let mut equiv_rate: i32;
-        let mut frame_rate: i32;
-        let max_rate: i32;
         let mut curr_bandwidth: i32;
-        let mut hb_gain: f32;
         let mut max_data_bytes: i32;
-        let mut analysis_info: AnalysisInfo = AnalysisInfo {
-            valid: 0,
-            tonality: 0.,
-            tonality_slope: 0.,
-            noisiness: 0.,
-            activity: 0.,
-            music_prob: 0.,
-            music_prob_min: 0.,
-            music_prob_max: 0.,
-            bandwidth: 0,
-            activity_probability: 0.,
-            max_pitch_ratio: 0.,
-            leak_boost: [0; 19],
-        };
+        let mut cbr_bytes: i32 = -1;
+        let mut analysis_info = AnalysisInfo::default();
         let mut analysis_read_pos_bak: i32 = -1;
         let mut analysis_read_subframe_bak: i32 = -1;
 
@@ -2133,7 +1837,6 @@ impl OpusEncoder {
         #[cfg(not(feature = "qext"))]
         let packet_size_cap = 1276;
         max_data_bytes = (packet_size_cap * 6).min(out_data_bytes);
-        let multiframe_fixed = self.multiframe_fixed_bitrate_valid != 0;
         self.range_final = 0;
         if frame_size <= 0 || max_data_bytes <= 0 {
             return OPUS_BAD_ARG;
@@ -2141,31 +1844,19 @@ impl OpusEncoder {
         if max_data_bytes == 1 && self.fs == frame_size * 10 {
             return OPUS_BUFFER_TOO_SMALL;
         }
-        let delay_compensation: i32 = if self.application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
-            || self.application == OPUS_APPLICATION_RESTRICTED_CELT
-            || self.application == OPUS_APPLICATION_RESTRICTED_SILK
-        {
-            0
-        } else {
-            self.delay_compensation
-        };
         lsb_depth = if lsb_depth < self.lsb_depth {
             lsb_depth
         } else {
             self.lsb_depth
         };
         let celt_mode = self.celt_enc.mode;
-        let is_silence: i32 = is_digital_silence(
+        let mut is_silence: i32 = is_digital_silence(
             &pcm[..(frame_size * self.channels) as usize],
             frame_size,
             self.channels,
             lsb_depth,
         );
-        analysis_info.valid = 0;
-        if let Some(info) = precomputed_analysis_info {
-            analysis_info = *info;
-        } else if !multiframe_fixed
-            && self.silk_mode.complexity >= 7
+        if self.silk_mode.complexity >= 7
             && self.fs >= 16000
             && self.fs <= 48000
             && self.application != OPUS_APPLICATION_RESTRICTED_SILK
@@ -2184,18 +1875,16 @@ impl OpusEncoder {
                 lsb_depth,
                 &mut analysis_info,
             );
-        } else if !multiframe_fixed && self.analysis.initialized != 0 {
+        } else if self.analysis.initialized != 0 {
             self.analysis.reset();
         }
         // Reset voice_ratio if this frame is not silent or if analysis is disabled.
         // Otherwise, preserve voice_ratio from the last non-silent frame.
-        if !multiframe_fixed && is_silence == 0 {
+        if is_silence == 0 {
             self.voice_ratio = -1;
         }
-        if !multiframe_fixed {
-            self.detected_bandwidth = 0;
-        }
-        if !multiframe_fixed && analysis_info.valid != 0 {
+        self.detected_bandwidth = 0;
+        if analysis_info.valid != 0 {
             if self.signal_type == OPUS_AUTO {
                 let prob: f32 = if self.prev_mode == 0 {
                     analysis_info.music_prob
@@ -2220,9 +1909,7 @@ impl OpusEncoder {
             }
         }
         // Track the peak signal energy
-        if !multiframe_fixed
-            && (analysis_info.valid == 0
-                || analysis_info.activity_probability > DTX_ACTIVITY_THRESHOLD)
+        if (analysis_info.valid == 0 || analysis_info.activity_probability > DTX_ACTIVITY_THRESHOLD)
             && is_silence == 0
         {
             let pcm_slice = &pcm[..(frame_size * self.channels) as usize];
@@ -2230,26 +1917,20 @@ impl OpusEncoder {
             let decayed = 0.999f32 * self.peak_signal_energy;
             self.peak_signal_energy = if decayed > energy { decayed } else { energy };
         }
-        let stereo_width: f32 =
-            if !multiframe_fixed && self.channels == 2 && self.force_channels != 1 {
-                compute_stereo_width(
-                    &pcm[..(frame_size * 2) as usize],
-                    frame_size,
-                    self.fs,
-                    &mut self.width_mem,
-                )
-            } else {
-                0 as f32
-            };
-        let total_buffer: i32 = delay_compensation;
-        if self.multiframe_fixed_bitrate_valid != 0 {
-            self.bitrate_bps = self.multiframe_fixed_bitrate_bps;
+        let stereo_width: f32 = if self.channels == 2 && self.force_channels != 1 {
+            compute_stereo_width(
+                &pcm[..(frame_size * 2) as usize],
+                frame_size,
+                self.fs,
+                &mut self.width_mem,
+            )
         } else {
-            self.bitrate_bps = user_bitrate_to_bitrate(&*self, frame_size, max_data_bytes);
-        }
-        frame_rate = self.fs / frame_size;
-        if !multiframe_fixed && self.use_vbr == 0 {
-            let cbr_bytes: i32 = ((bitrate_to_bits(self.bitrate_bps, self.fs, frame_size) + 4) / 8)
+            0 as f32
+        };
+        self.bitrate_bps = user_bitrate_to_bitrate(&*self, frame_size, max_data_bytes);
+        let frame_rate: i32 = self.fs / frame_size;
+        if self.use_vbr == 0 {
+            cbr_bytes = ((bitrate_to_bits(self.bitrate_bps, self.fs, frame_size) + 4) / 8)
                 .min(max_data_bytes);
             self.bitrate_bps = bits_to_bitrate(cbr_bytes * 8, self.fs, frame_size);
             max_data_bytes = if 1 > cbr_bytes { 1 } else { cbr_bytes };
@@ -2261,11 +1942,9 @@ impl OpusEncoder {
             self.bitrate_bps -= dbr;
             dbr
         };
-        if !multiframe_fixed
-            && (max_data_bytes < 3
-                || self.bitrate_bps < 3 * frame_rate * 8
-                || frame_rate < 50
-                    && (max_data_bytes * frame_rate < 300 || self.bitrate_bps < 2400))
+        if max_data_bytes < 3
+            || self.bitrate_bps < 3 * frame_rate * 8
+            || frame_rate < 50 && (max_data_bytes * frame_rate < 300 || self.bitrate_bps < 2400)
         {
             return encode_low_bitrate_frame(
                 self,
@@ -2275,125 +1954,112 @@ impl OpusEncoder {
                 out_data_bytes,
             );
         }
-        if !multiframe_fixed {
-            max_rate = bits_to_bitrate(max_data_bytes * 8, self.fs, frame_size);
-            equiv_rate = compute_equiv_rate(
-                self.bitrate_bps,
-                self.channels,
-                self.fs / frame_size,
-                self.use_vbr,
-                0,
-                self.silk_mode.complexity,
-                self.silk_mode.packet_loss_percentage,
-            );
-            if self.signal_type == OPUS_SIGNAL_VOICE {
-                voice_est = 127;
-            } else if self.signal_type == OPUS_SIGNAL_MUSIC {
-                voice_est = 0;
-            } else if self.voice_ratio >= 0 {
-                voice_est = (self.voice_ratio * 327) >> 8;
-                if self.application == OPUS_APPLICATION_AUDIO {
-                    voice_est = if voice_est < 115 { voice_est } else { 115 };
-                }
-            } else if self.application == OPUS_APPLICATION_VOIP {
-                voice_est = 115;
-            } else {
-                voice_est = 48;
+        let max_rate: i32 = bits_to_bitrate(max_data_bytes * 8, self.fs, frame_size);
+        equiv_rate = compute_equiv_rate(
+            self.bitrate_bps,
+            self.channels,
+            self.fs / frame_size,
+            self.use_vbr,
+            0,
+            self.silk_mode.complexity,
+            self.silk_mode.packet_loss_percentage,
+        );
+        if self.signal_type == OPUS_SIGNAL_VOICE {
+            voice_est = 127;
+        } else if self.signal_type == OPUS_SIGNAL_MUSIC {
+            voice_est = 0;
+        } else if self.voice_ratio >= 0 {
+            voice_est = (self.voice_ratio * 327) >> 8;
+            if self.application == OPUS_APPLICATION_AUDIO {
+                voice_est = if voice_est < 115 { voice_est } else { 115 };
             }
-            if self.force_channels != OPUS_AUTO && self.channels == 2 {
-                self.stream_channels = self.force_channels;
-            } else if self.channels == 2 {
-                let mut stereo_threshold: i32 = STEREO_MUSIC_THRESHOLD
-                    + ((voice_est * voice_est * (STEREO_VOICE_THRESHOLD - STEREO_MUSIC_THRESHOLD))
-                        >> 14);
-                if self.stream_channels == 2 {
-                    stereo_threshold -= 1000;
-                } else {
-                    stereo_threshold += 1000;
-                }
-                self.stream_channels = if equiv_rate > stereo_threshold { 2 } else { 1 };
+        } else if self.application == OPUS_APPLICATION_VOIP {
+            voice_est = 115;
+        } else {
+            voice_est = 48;
+        }
+        if self.force_channels != OPUS_AUTO && self.channels == 2 {
+            self.stream_channels = self.force_channels;
+        } else if self.channels == 2 {
+            let mut stereo_threshold: i32 = STEREO_MUSIC_THRESHOLD
+                + ((voice_est * voice_est * (STEREO_VOICE_THRESHOLD - STEREO_MUSIC_THRESHOLD))
+                    >> 14);
+            if self.stream_channels == 2 {
+                stereo_threshold -= 1000;
             } else {
-                self.stream_channels = self.channels;
+                stereo_threshold += 1000;
             }
-            equiv_rate = compute_equiv_rate(
-                self.bitrate_bps,
-                self.stream_channels,
-                self.fs / frame_size,
-                self.use_vbr,
-                0,
-                self.silk_mode.complexity,
-                self.silk_mode.packet_loss_percentage,
-            );
-            self.silk_mode.use_dtx =
-                (self.use_dtx != 0 && !(analysis_info.valid != 0 || is_silence != 0)) as i32;
-            if self.application == OPUS_APPLICATION_RESTRICTED_SILK {
-                self.mode = MODE_SILK_ONLY;
-            } else if self.application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
-                || self.application == OPUS_APPLICATION_RESTRICTED_CELT
+            self.stream_channels = if equiv_rate > stereo_threshold { 2 } else { 1 };
+        } else {
+            self.stream_channels = self.channels;
+        }
+        equiv_rate = compute_equiv_rate(
+            self.bitrate_bps,
+            self.stream_channels,
+            self.fs / frame_size,
+            self.use_vbr,
+            0,
+            self.silk_mode.complexity,
+            self.silk_mode.packet_loss_percentage,
+        );
+        self.silk_mode.use_dtx =
+            (self.use_dtx != 0 && !(analysis_info.valid != 0 || is_silence != 0)) as i32;
+        if self.application == OPUS_APPLICATION_RESTRICTED_SILK {
+            self.mode = MODE_SILK_ONLY;
+        } else if self.application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
+            || self.application == OPUS_APPLICATION_RESTRICTED_CELT
+        {
+            self.mode = MODE_CELT_ONLY;
+        } else if self.user_forced_mode == OPUS_AUTO {
+            let mode_voice: i32 = ((1.0f32 - stereo_width) * MODE_THRESHOLDS[0][0] as f32
+                + stereo_width * MODE_THRESHOLDS[1][0] as f32)
+                as i32;
+            let mode_music: i32 = ((1.0f32 - stereo_width) * MODE_THRESHOLDS[1][1] as f32
+                + stereo_width * MODE_THRESHOLDS[1][1] as f32)
+                as i32;
+            let mut threshold: i32 =
+                mode_music + ((voice_est * voice_est * (mode_voice - mode_music)) >> 14);
+            if self.application == OPUS_APPLICATION_VOIP {
+                threshold += 8000;
+            }
+            if self.prev_mode == MODE_CELT_ONLY {
+                threshold -= 4000;
+            } else if self.prev_mode > 0 {
+                threshold += 4000;
+            }
+            self.mode = if equiv_rate >= threshold {
+                MODE_CELT_ONLY
+            } else {
+                MODE_SILK_ONLY
+            };
+            if self.silk_mode.use_in_band_fec != 0
+                && self.silk_mode.packet_loss_percentage > (128 - voice_est) >> 4
+                && (self.fec_config != 2 || voice_est > 25)
             {
-                self.mode = MODE_CELT_ONLY;
-            } else if self.user_forced_mode == OPUS_AUTO {
-                let mode_voice: i32 = ((1.0f32 - stereo_width) * MODE_THRESHOLDS[0][0] as f32
-                    + stereo_width * MODE_THRESHOLDS[1][0] as f32)
-                    as i32;
-                let mode_music: i32 = ((1.0f32 - stereo_width) * MODE_THRESHOLDS[1][1] as f32
-                    + stereo_width * MODE_THRESHOLDS[1][1] as f32)
-                    as i32;
-                let mut threshold: i32 =
-                    mode_music + ((voice_est * voice_est * (mode_voice - mode_music)) >> 14);
-                if self.application == OPUS_APPLICATION_VOIP {
-                    threshold += 8000;
-                }
-                if self.prev_mode == MODE_CELT_ONLY {
-                    threshold -= 4000;
-                } else if self.prev_mode > 0 {
-                    threshold += 4000;
-                }
-                self.mode = if equiv_rate >= threshold {
-                    MODE_CELT_ONLY
-                } else {
-                    MODE_SILK_ONLY
-                };
-                if self.silk_mode.use_in_band_fec != 0
-                    && self.silk_mode.packet_loss_percentage > (128 - voice_est) >> 4
-                    && (self.fec_config != 2 || voice_est > 25)
-                {
-                    self.mode = MODE_SILK_ONLY;
-                }
-                if self.silk_mode.use_dtx != 0 && voice_est > 100 {
-                    self.mode = MODE_SILK_ONLY;
-                }
-                if max_data_bytes
-                    < bitrate_to_bits(
-                        if frame_rate > 50 { 9000 } else { 6000 },
-                        self.fs,
-                        frame_size,
-                    ) / 8
-                {
-                    self.mode = MODE_CELT_ONLY;
-                }
-            } else {
-                self.mode = self.user_forced_mode;
+                self.mode = MODE_SILK_ONLY;
             }
-            if self.mode != MODE_CELT_ONLY && frame_size < self.fs / 100 {
-                self.mode = MODE_CELT_ONLY;
+            if self.silk_mode.use_dtx != 0 && voice_est > 100 {
+                self.mode = MODE_SILK_ONLY;
             }
-            if self.lfe != 0 && self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+            if max_data_bytes
+                < bitrate_to_bits(
+                    if frame_rate > 50 { 9000 } else { 6000 },
+                    self.fs,
+                    frame_size,
+                ) / 8
+            {
                 self.mode = MODE_CELT_ONLY;
             }
         } else {
-            frame_rate = self.fs / frame_size;
-            max_rate = bits_to_bitrate(max_data_bytes * 8, self.fs, frame_size);
-            self.mode = self.multiframe_fixed_mode;
-            self.bandwidth = self.multiframe_fixed_bandwidth;
-            self.stream_channels = self.multiframe_fixed_stream_channels;
-            redundancy = self.multiframe_frame_redundancy;
-            celt_to_silk = self.multiframe_fixed_celt_to_silk;
-            prefill = self.multiframe_fixed_prefill;
-            to_celt = self.multiframe_frame_to_celt;
+            self.mode = self.user_forced_mode;
         }
-        if !multiframe_fixed
-            && self.prev_mode > 0
+        if self.mode != MODE_CELT_ONLY && frame_size < self.fs / 100 {
+            self.mode = MODE_CELT_ONLY;
+        }
+        if self.lfe != 0 && self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+            self.mode = MODE_CELT_ONLY;
+        }
+        if self.prev_mode > 0
             && (self.mode != MODE_CELT_ONLY && self.prev_mode == MODE_CELT_ONLY
                 || self.mode == MODE_CELT_ONLY && self.prev_mode != MODE_CELT_ONLY)
         {
@@ -2408,18 +2074,16 @@ impl OpusEncoder {
                 }
             }
         }
-        if !multiframe_fixed {
-            if self.stream_channels == 1
-                && self.prev_channels == 2
-                && self.silk_mode.to_mono == 0
-                && self.mode != MODE_CELT_ONLY
-                && self.prev_mode != MODE_CELT_ONLY
-            {
-                self.silk_mode.to_mono = 1;
-                self.stream_channels = 2;
-            } else {
-                self.silk_mode.to_mono = 0;
-            }
+        if self.stream_channels == 1
+            && self.prev_channels == 2
+            && self.silk_mode.to_mono == 0
+            && self.mode != MODE_CELT_ONLY
+            && self.prev_mode != MODE_CELT_ONLY
+        {
+            self.silk_mode.to_mono = 1;
+            self.stream_channels = 2;
+        } else {
+            self.silk_mode.to_mono = 0;
         }
         equiv_rate = compute_equiv_rate(
             self.bitrate_bps,
@@ -2430,14 +2094,13 @@ impl OpusEncoder {
             self.silk_mode.complexity,
             self.silk_mode.packet_loss_percentage,
         );
-        if !multiframe_fixed && self.mode != MODE_CELT_ONLY && self.prev_mode == MODE_CELT_ONLY {
+        if self.mode != MODE_CELT_ONLY && self.prev_mode == MODE_CELT_ONLY {
             init_silk_after_celt(self);
             prefill = 1;
         }
-        if !multiframe_fixed
-            && (self.mode == MODE_CELT_ONLY
-                || self.first != 0
-                || self.silk_mode.allow_bandwidth_switch != 0)
+        if self.mode == MODE_CELT_ONLY
+            || self.first != 0
+            || self.silk_mode.allow_bandwidth_switch != 0
         {
             let voice_bandwidth_thresholds: &[i32];
             let music_bandwidth_thresholds: &[i32];
@@ -2518,7 +2181,7 @@ impl OpusEncoder {
         if self.fs <= 8000 && self.bandwidth > OPUS_BANDWIDTH_NARROWBAND {
             self.bandwidth = OPUS_BANDWIDTH_NARROWBAND;
         }
-        if !multiframe_fixed && self.detected_bandwidth != 0 && self.user_bandwidth == OPUS_AUTO {
+        if self.detected_bandwidth != 0 && self.user_bandwidth == OPUS_AUTO {
             let min_detected_bandwidth: i32 = if equiv_rate <= 18000 * self.stream_channels
                 && self.mode == MODE_CELT_ONLY
             {
@@ -2543,16 +2206,14 @@ impl OpusEncoder {
                 self.detected_bandwidth
             };
         }
-        if !multiframe_fixed {
-            self.silk_mode.lbrr_coded = decide_fec(
-                self.silk_mode.use_in_band_fec,
-                self.silk_mode.packet_loss_percentage,
-                self.silk_mode.lbrr_coded,
-                self.mode,
-                &mut self.bandwidth,
-                equiv_rate,
-            );
-        }
+        self.silk_mode.lbrr_coded = decide_fec(
+            self.silk_mode.use_in_band_fec,
+            self.silk_mode.packet_loss_percentage,
+            self.silk_mode.lbrr_coded,
+            self.mode,
+            &mut self.bandwidth,
+            equiv_rate,
+        );
         if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
             self.celt_enc.lsb_depth = lsb_depth;
         }
@@ -2575,75 +2236,200 @@ impl OpusEncoder {
         if self.mode == MODE_HYBRID && curr_bandwidth <= OPUS_BANDWIDTH_WIDEBAND {
             self.mode = MODE_SILK_ONLY;
         }
+        // Frames over 60 ms, and hybrid or CELT frames over 20 ms, are coded as several frames.
         if frame_size > self.fs / 50 && self.mode != MODE_SILK_ONLY || frame_size > 3 * self.fs / 50
         {
-            let enc_frame_size: i32;
-
-            if self.mode == MODE_SILK_ONLY {
+            let enc_frame_size: i32 = if self.mode == MODE_SILK_ONLY {
                 if frame_size == 2 * self.fs / 25 {
-                    enc_frame_size = self.fs / 25;
+                    self.fs / 25
                 } else if frame_size == 3 * self.fs / 25 {
-                    enc_frame_size = 3 * self.fs / 50;
+                    3 * self.fs / 50
                 } else {
-                    enc_frame_size = self.fs / 50;
+                    self.fs / 50
                 }
             } else {
-                enc_frame_size = self.fs / 50;
-            }
+                self.fs / 50
+            };
             let nb_frames: i32 = frame_size / enc_frame_size;
             if analysis_read_pos_bak != -1 {
+                // Rewind the analysis to the first frame, so it is read one frame at a time.
                 self.analysis.read_pos = analysis_read_pos_bak;
                 self.analysis.read_subframe = analysis_read_subframe_bak;
             }
-            ret = encode_multiframe_packet(
-                self,
-                &pcm[..(frame_size * self.channels) as usize],
+            // The worst cases are code 2 with different sizes for 2 frames, and code 3 VBR.
+            let max_header_bytes: i32 = if nb_frames == 2 {
+                3
+            } else {
+                2 + (nb_frames - 1) * 2
+            };
+            // Extensions add separators, and can add one padding-length byte.
+            #[cfg(feature = "qext")]
+            let max_header_bytes = if self.enable_qext != 0 {
+                max_header_bytes + (nb_frames - 1) + 1
+            } else {
+                max_header_bytes
+            };
+            let repacketize_len: i32 =
+                if self.use_vbr != 0 || self.user_bitrate_bps == OPUS_BITRATE_MAX {
+                    out_data_bytes
+                } else {
+                    cbr_bytes.min(out_data_bytes)
+                };
+            let max_len_sum: i32 = nb_frames + repacketize_len - max_header_bytes;
+            let Ok(tmp_data_len) = usize::try_from(max_len_sum) else {
+                return OPUS_INTERNAL_ERROR;
+            };
+            let mut tmp_data: Vec<u8> = vec![0u8; tmp_data_len];
+            let mut rp = OpusRepacketizer::default();
+            let bak_to_mono = self.silk_mode.to_mono;
+            // C never restores force_channels after a multiframe packet.
+            if bak_to_mono != 0 {
+                self.force_channels = 1;
+            } else {
+                self.prev_channels = self.stream_channels;
+            }
+            let mut tot_size: i32 = 0;
+            let mut dtx_count: i32 = 0;
+            for i in 0..nb_frames {
+                // DRED goes into the first non-DTX frame.
+                let first_frame = (i == 0 || i == dtx_count) as i32;
+                self.silk_mode.to_mono = 0;
+                self.nonfinal_frame = (i < nb_frames - 1) as i32;
+                // A switch from SILK or hybrid to CELT happens on the last frame.
+                let frame_to_celt = (to_celt != 0 && i == nb_frames - 1) as i32;
+                let frame_redundancy =
+                    (redundancy != 0 && (frame_to_celt != 0 || (to_celt == 0 && i == 0))) as i32;
+                let mut curr_max = (bitrate_to_bits(self.bitrate_bps, self.fs, enc_frame_size) / 8)
+                    .min(max_len_sum / nb_frames);
+                #[cfg(feature = "dred")]
+                {
+                    let dred_bytes = bitrate_to_bits(dred_bitrate_bps, self.fs, frame_size) / 8;
+                    curr_max = curr_max.min((max_len_sum - dred_bytes) / nb_frames);
+                    if first_frame != 0 {
+                        curr_max += dred_bytes;
+                    }
+                }
+                // Leave room to signal the extension size after repacketizing.
+                #[cfg(feature = "qext")]
+                if self.enable_qext != 0 {
+                    curr_max -= curr_max / 254;
+                }
+                curr_max = curr_max.min(max_len_sum - tot_size);
+                // C has no defined behavior for a budget below one byte.
+                if curr_max < 1 {
+                    return OPUS_INTERNAL_ERROR;
+                }
+                if analysis_read_pos_bak != -1 {
+                    self.analysis.get_info(&mut analysis_info, enc_frame_size);
+                }
+                let frame_pcm = &pcm[(i * self.channels * enc_frame_size) as usize..];
+                is_silence =
+                    is_digital_silence(frame_pcm, enc_frame_size, self.channels, lsb_depth);
+                let curr_data = &mut tmp_data[tot_size as usize..(tot_size + curr_max) as usize];
+                let tmp_len = self.encode_frame_native(
+                    frame_pcm,
+                    enc_frame_size,
+                    curr_data,
+                    curr_max,
+                    float_api,
+                    first_frame,
+                    #[cfg(feature = "dred")]
+                    dred_bitrate_bps,
+                    &analysis_info,
+                    is_silence,
+                    frame_redundancy,
+                    celt_to_silk,
+                    prefill,
+                    equiv_rate,
+                    frame_to_celt,
+                );
+                if tmp_len < 0 {
+                    return OPUS_INTERNAL_ERROR;
+                } else if tmp_len == 1 {
+                    dtx_count += 1;
+                }
+                let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
+                if rp.cat_impl(frame, false) < 0 {
+                    return OPUS_INTERNAL_ERROR;
+                }
+                tot_size += tmp_len;
+            }
+            ret = rp.out_range_impl(
+                0,
                 nb_frames,
-                enc_frame_size,
+                &mut data[..repacketize_len as usize],
+                false,
+                self.use_vbr == 0 && dtx_count != nb_frames,
+            );
+            if ret < 0 {
+                ret = OPUS_INTERNAL_ERROR;
+            }
+            self.silk_mode.to_mono = bak_to_mono;
+            ret
+        } else {
+            self.encode_frame_native(
+                pcm,
+                frame_size,
                 data,
-                out_data_bytes,
                 max_data_bytes,
+                float_api,
+                1,
+                #[cfg(feature = "dred")]
+                dred_bitrate_bps,
+                &analysis_info,
+                is_silence,
                 redundancy,
                 celt_to_silk,
                 prefill,
                 equiv_rate,
                 to_celt,
-                lsb_depth,
-                analysis_read_pos_bak != -1,
-                float_api,
-            );
-            return ret;
+            )
         }
-        // C passes the CBR-reduced `max_data_bytes` to `opus_encode_frame_native` as its
-        // padding bound, then limits the payload to 1276 bytes.
-        let orig_max_data_bytes = max_data_bytes;
-        max_data_bytes = max_data_bytes.min(1276);
-        if self.multiframe_fixed_bitrate_valid != 0 {
-            self.mode = self.multiframe_fixed_mode;
-            self.bandwidth = self.multiframe_fixed_bandwidth;
-            self.stream_channels = self.multiframe_fixed_stream_channels;
-            redundancy = self.multiframe_frame_redundancy;
-            celt_to_silk = self.multiframe_fixed_celt_to_silk;
-            prefill = self.multiframe_fixed_prefill;
-            equiv_rate = self.multiframe_fixed_equiv_rate;
-            to_celt = self.multiframe_frame_to_celt;
-            // Keep fixed multiframe settings internally consistent with Opus mode/bandwidth constraints.
-            if self.mode == MODE_CELT_ONLY && self.bandwidth == OPUS_BANDWIDTH_MEDIUMBAND {
-                self.bandwidth = OPUS_BANDWIDTH_WIDEBAND;
-            }
-            if self.lfe != 0 {
-                self.bandwidth = OPUS_BANDWIDTH_NARROWBAND;
-            }
-            if self.mode == MODE_SILK_ONLY && self.bandwidth > OPUS_BANDWIDTH_WIDEBAND {
-                self.mode = MODE_HYBRID;
-            }
-            if self.mode == MODE_HYBRID && self.bandwidth <= OPUS_BANDWIDTH_WIDEBAND {
-                self.mode = MODE_SILK_ONLY;
-            }
-            curr_bandwidth = self.bandwidth;
-        }
-        // Compute activity decision (in C 1.6.1 this is in opus_encode_frame_native,
-        // after mode/bandwidth decisions have been made)
+    }
+
+    /// Upstream C: src/opus_encoder.c:opus_encode_frame_native
+    #[allow(clippy::too_many_arguments)]
+    fn encode_frame_native(
+        &mut self,
+        pcm: &[f32],
+        frame_size: i32,
+        data: &mut [u8],
+        orig_max_data_bytes: i32,
+        float_api: i32,
+        first_frame: i32,
+        #[cfg(feature = "dred")] dred_bitrate_bps: i32,
+        analysis_info: &AnalysisInfo,
+        is_silence: i32,
+        mut redundancy: i32,
+        mut celt_to_silk: i32,
+        mut prefill: i32,
+        equiv_rate: i32,
+        to_celt: i32,
+    ) -> i32 {
+        #[cfg(not(feature = "dred"))]
+        let _ = first_frame;
+        let mut i: i32;
+        let mut ret: i32 = 0;
+        let mut n_bytes: i32 = 0;
+        let mut start_band: i32 = 0;
+        let mut redundancy_bytes: i32 = 0;
+        let mut nb_compr_bytes: i32;
+        let mut redundant_rng: u32 = 0;
+        let mut hb_gain: f32;
+        let max_data_bytes: i32 = orig_max_data_bytes.min(1276);
+        self.range_final = 0;
+        let celt_mode = self.celt_enc.mode;
+        let mut curr_bandwidth: i32 = self.bandwidth;
+        let delay_compensation: i32 = if self.application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
+            || self.application == OPUS_APPLICATION_RESTRICTED_CELT
+            || self.application == OPUS_APPLICATION_RESTRICTED_SILK
+        {
+            0
+        } else {
+            self.delay_compensation
+        };
+        let total_buffer: i32 = delay_compensation;
+        let frame_rate: i32 = self.fs / frame_size;
         let mut activity: i32 = VAD_NO_DECISION;
         if is_silence != 0 {
             activity = (is_silence == 0) as i32;
@@ -2769,7 +2555,7 @@ impl OpusEncoder {
                 let frame_size_400hz = (frame_size * 400 / self.fs) as usize;
                 crate::dnn::dred::encoder::dred_compute_latents(
                     &mut self.dred_encoder,
-                    &pcm_buf,
+                    &pcm_buf[(total_buffer * self.channels) as usize..],
                     frame_size as usize,
                     total_buffer as usize,
                     self.arch,
@@ -2878,7 +2664,8 @@ impl OpusEncoder {
             }
             self.silk_mode.max_internal_sample_rate = 16000;
             if self.mode == MODE_SILK_ONLY {
-                let mut effective_max_rate: i32 = max_rate;
+                let mut effective_max_rate: i32 =
+                    bits_to_bitrate(max_data_bytes * 8, self.fs, frame_size);
                 if frame_rate > 50 {
                     effective_max_rate = effective_max_rate * 2 / 3;
                 }
@@ -3197,7 +2984,7 @@ impl OpusEncoder {
             }
             #[cfg(feature = "dred")]
             if self.dred_duration > 0 {
-                let dred_bytes = dred_bitrate_bps / (frame_rate * 8);
+                let dred_bytes = bitrate_to_bits(dred_bitrate_bps, self.fs, frame_size) / 8;
                 // Allow CELT to steal up to 25% of the remaining bits.
                 let mut max_celt_bytes = nb_compr_bytes - dred_bytes * 3 / 4;
                 // But try to give CELT at least 5 bytes to prevent a mismatch with
@@ -3209,7 +2996,7 @@ impl OpusEncoder {
             ec_enc_shrink(&mut enc, nb_compr_bytes as u32);
         }
         if redundancy != 0 || self.mode != MODE_SILK_ONLY {
-            self.celt_enc.analysis = analysis_info;
+            self.celt_enc.analysis = *analysis_info;
         }
         if self.mode == MODE_HYBRID {
             let mut info: SILKInfo = SILKInfo {
@@ -3334,12 +3121,12 @@ impl OpusEncoder {
                 if redundancy != 0
                     && celt_to_silk != 0
                     && self.mode == MODE_HYBRID
-                    && self.use_vbr != 0
+                    && nb_compr_bytes != ret
                 {
                     // Redundancy data will be copied from redundancy_tmp to data[1+ret..]
                     // after enc is dropped.
                     redundancy_copy_off = 1 + ret as usize;
-                    nb_compr_bytes += redundancy_bytes;
+                    nb_compr_bytes = ret + redundancy_bytes;
                 }
             }
         }
@@ -3450,7 +3237,7 @@ impl OpusEncoder {
             };
             use crate::dnn::dred::encoder::dred_encode_silk_frame;
 
-            if self.dred_duration > 0 && self.dred_encoder.loaded {
+            if self.dred_duration > 0 && self.dred_encoder.loaded && first_frame != 0 {
                 let mut buf = [0u8; DRED_MAX_DATA_SIZE];
                 let mut dred_chunks =
                     ((self.dred_duration + 5) / 4).min(DRED_NUM_REDUNDANCY_FRAMES as i32 / 2);
@@ -3559,7 +3346,6 @@ fn opus_encode(
         0,
         -2,
         st.channels,
-        None,
         0,
     )
 }
@@ -3587,7 +3373,6 @@ fn opus_encode_float(
         0,
         -2,
         st.channels,
-        None,
         1,
     )
 }
@@ -3624,7 +3409,6 @@ fn opus_encode24(
         0,
         -2,
         st.channels,
-        None,
         1,
     )
 }
