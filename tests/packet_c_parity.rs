@@ -339,3 +339,19 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn soft_clip_keeps_nan_samples_as_c_does() {
+    let input = [0.5f32, 3.0, f32::NAN, -2.5, 0.25, f32::NAN, 1.5, -0.5];
+    let mut rust = input;
+    let mut rust_mem = [0.0f32; 2];
+    opurs::opus_pcm_soft_clip(&mut rust, 4, 2, &mut rust_mem);
+    let mut c = input;
+    let mut c_mem = [0.0f32; 2];
+    // SAFETY: `c` holds 4 frames of 2 channels and `c_mem` one float per channel, which is all C
+    // reads and writes.
+    unsafe { libopus_sys::opus_pcm_soft_clip(c.as_mut_ptr(), 4, 2, c_mem.as_mut_ptr()) };
+    let bits = |samples: &[f32]| samples.iter().map(|s| s.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&rust), bits(&c));
+    assert_eq!(bits(&rust_mem), bits(&c_mem));
+}
