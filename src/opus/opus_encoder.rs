@@ -2378,7 +2378,7 @@ impl OpusEncoder {
             if self.mode != MODE_CELT_ONLY && frame_size < self.fs / 100 {
                 self.mode = MODE_CELT_ONLY;
             }
-            if self.lfe != 0 {
+            if self.lfe != 0 && self.application != OPUS_APPLICATION_RESTRICTED_SILK {
                 self.mode = MODE_CELT_ONLY;
             }
         } else {
