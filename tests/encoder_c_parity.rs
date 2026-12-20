@@ -257,3 +257,57 @@ proptest! {
         run(&scenario)?;
     }
 }
+
+#[test]
+fn restricted_silk_stereo_after_long_frames_matches_c() {
+    let mut pair = EncoderPair::new(
+        SampleRate::Hz8000,
+        Channels::Stereo,
+        Application::RestrictedSilk,
+    )
+    .expect("valid encoder");
+    let mut t = 0;
+    for (signal, units, bitrate) in [
+        (Signal::Noise { amplitude: 9462 }, 24, 40000),
+        (
+            Signal::Sine {
+                hz: 8945,
+                amplitude: 10788,
+            },
+            4,
+            44000,
+        ),
+        (
+            Signal::Sine {
+                hz: 8511,
+                amplitude: -21091,
+            },
+            32,
+            40000,
+        ),
+        (
+            Signal::Square {
+                hz: 1629,
+                amplitude: 2888,
+            },
+            8,
+            40000,
+        ),
+    ] {
+        // The input is the coupled stream of a four-channel multistream encoder, where the
+        // gain rounding first showed.
+        let samples = render(&signal, 8000 / 400 * units, 4, 8000, &mut t)
+            .chunks(4)
+            .flat_map(|frame| [frame[0], frame[1]])
+            .collect();
+        for op in [
+            EncoderOp::Set(EncoderControl::Bitrate(bitrate)),
+            EncoderOp::Encode {
+                pcm: Pcm::I16(samples),
+                max_bytes: MAX_PACKET,
+            },
+        ] {
+            pair.apply(&op).expect("matches C");
+        }
+    }
+}
