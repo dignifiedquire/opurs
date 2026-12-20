@@ -419,6 +419,21 @@ jobs:
             os: macos-15
           - name: windows-x86_64
             os: windows-latest
+        # The feature subsets differ only in cfg gating, which Linux and the DNN clippy jobs
+        # cover, so the other platforms run the full DNN set.
+        exclude:
+          - name: macos-arm64
+            features: deep-plc
+          - name: macos-arm64
+            features: dred
+          - name: macos-arm64
+            features: osce
+          - name: windows-x86_64
+            features: deep-plc
+          - name: windows-x86_64
+            features: dred
+          - name: windows-x86_64
+            features: osce
       fail-fast: false
     steps:
       - uses: actions/checkout@v4
@@ -627,10 +642,10 @@ jobs:
         run: cargo test --release --features tools --target ${{ matrix.target }} --test vector_regressions
       - name: Run test vectors (full matrix on major platforms)
         if: matrix.major_platform
-        run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- --suite classic --matrix full --jobs 1 opus_newvectors
+        run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- --suite classic --matrix full opus_newvectors
       - name: Run test vectors with qext (full matrix on major platforms)
         if: matrix.major_platform
-        run: cargo run --release --features "tools,qext" --target ${{ matrix.target }} --example run_vectors2 -- --suite classic --matrix full --jobs 1 --ignore-extensions opus_newvectors
+        run: cargo run --release --features "tools,qext" --target ${{ matrix.target }} --example run_vectors2 -- --suite classic --matrix full --ignore-extensions opus_newvectors
       - name: Run multistream strict full-matrix vectors (major platforms)
         if: matrix.major_platform
         run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
