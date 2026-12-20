@@ -7,51 +7,60 @@ after it are older; see [Older measurements](#older-measurements).
 
 - `codec_comparison` encodes and decodes 1 second of 48 kHz audio in 20 ms
   frames at complexity 10. Each time is a Criterion median.
-- Both sides use their default runtime SIMD dispatch. Neither is built with
-  `target-cpu`.
-- The C library is built three ways:
+- Both sides use their default runtime SIMD dispatch, and C selects its highest
+  level on both machines (DOTPROD on the M4, AVX2 on the Xeon). Neither side is
+  built with `target-cpu`.
+- The C library is built five ways:
   - **Reference**: the parity build, at `-O3` with strict floating point
-    (`-ffp-contract=off`, plus `-ffp-model=strict` with clang). Its output
-    matches Rust's exactly.
-  - **Stock, no FMA**: upstream's default autotools flags (`-O2`) with
-    `CFLAGS=-ffp-contract=off`. Its output also matches Rust's exactly (all
-    1,473 strict vectors on aarch64). This is the like-for-like comparison.
-  - **Stock**: upstream's default flags. On aarch64, clang fuses multiply-adds,
-    so its output differs: 114 of 1,416 classic vectors match. gcc does not fuse
-    in the C11 mode the build uses, so on x86_64 it matches the build above.
-- Each ratio divides the Rust time by the C time from the same run. The Rust
-  column is the median of the three runs.
+    (`-ffp-contract=off`, plus `-ffp-model=strict` with clang).
+  - **Autotools and Meson default**: `-O2` (autoconf's default, and Meson's
+    `debugoptimized`), via `OPUS_SYS_STOCK_FLAGS=1`.
+  - **CMake default**: `-O3` (CMake's `Release`), via `OPUS_SYS_STOCK_FLAGS=1
+    CFLAGS=-O3`.
+  - Both defaults again with `-ffp-contract=off` added.
+- On aarch64, clang fuses multiply-adds by default, so the two default builds
+  change the output (114 of 1,416 classic vectors match); only the reference and
+  the `-ffp-contract=off` builds produce Rust's output (all 1,473 strict vectors).
+  On x86_64, gcc does not fuse in these modes, and every build produces Rust's
+  output (all 1,473 strict vectors for `-O2` and `-O3`).
+- The ratio columns divide Rust's time by the fastest C build of each kind. The
+  Rust column is the median over the five runs.
+- Upstream's optional `FLOAT_APPROX` and `OPUS_FAST_MATH` builds are faster but
+  off by default and change the output, so they are not measured.
 
 ## End-to-End Codec: Rust vs C
 
 ### aarch64: Apple M4 Max, Apple clang 21, rustc 1.100
 
-| Operation | Configuration | Rust | C reference | C stock, no FMA | C stock | Rust / reference | Rust / stock, no FMA | Rust / stock |
-|---|---|---|---|---|---|---|---|---|
-| Encode | 64 kbps stereo | 3.90 ms | 3.67 ms | 3.16 ms | 3.10 ms | 1.06x | 1.19x | 1.31x |
-| Encode | 128 kbps stereo | 4.81 ms | 4.66 ms | 4.01 ms | 3.99 ms | 1.04x | 1.18x | 1.21x |
-| Encode | 16 kbps mono VoIP | 5.30 ms | 5.97 ms | 5.67 ms | 5.28 ms | 0.88x | 0.93x | 1.01x |
-| Encode | 64 kbps mono VoIP | 2.76 ms | 2.58 ms | 2.37 ms | 2.20 ms | 1.07x | 1.18x | 1.20x |
-| Decode | 64 kbps stereo | 882 us | 834 us | 816 us | 790 us | 1.06x | 1.07x | 1.12x |
-| Decode | 128 kbps stereo | 1.07 ms | 993 us | 973 us | 944 us | 1.07x | 1.09x | 1.13x |
+| Operation | Configuration | Rust | C reference (`-O3`, strict) | C autotools and Meson (`-O2`) | C CMake (`-O3`) | Rust / fastest C with Rust's output | Rust / fastest C |
+|---|---|---|---|---|---|---|---|
+| Encode | 64 kbps stereo | 3.70 ms | 3.41 ms | 2.99 ms | 3.02 ms | 1.27x | 1.27x |
+| Encode | 128 kbps stereo | 4.56 ms | 4.38 ms | 3.84 ms | 4.03 ms | 1.19x | 1.19x |
+| Encode | 16 kbps mono VoIP | 5.19 ms | 5.76 ms | 5.13 ms | 5.57 ms | 1.01x | 1.01x |
+| Encode | 64 kbps mono VoIP | 2.41 ms | 2.48 ms | 2.14 ms | 2.47 ms | 1.14x | 1.14x |
+| Decode | 64 kbps stereo | 809 us | 799 us | 772 us | 808 us | 1.03x | 1.05x |
+| Decode | 128 kbps stereo | 1.00 ms | 956 us | 926 us | 1.02 ms | 1.06x | 1.08x |
 
-Run-to-run variation on this laptop is up to 5 percent; the 1.31x is from a Rust
-run 5 to 8 percent slower than the other two.
+Run-to-run variation on this laptop is up to 5 percent, so differences of that
+size between C builds are noise.
 
 ### x86_64: Intel Xeon Platinum 8358P, Debian gcc 14, rustc 1.99, one pinned core
 
-| Operation | Configuration | Rust | C reference | C stock, no FMA | C stock | Rust / reference | Rust / stock, no FMA | Rust / stock |
-|---|---|---|---|---|---|---|---|---|
-| Encode | 64 kbps stereo | 7.45 ms | 7.28 ms | 7.53 ms | 7.52 ms | 1.03x | 0.99x | 0.99x |
-| Encode | 128 kbps stereo | 9.56 ms | 9.02 ms | 9.29 ms | 9.29 ms | 1.07x | 1.03x | 1.02x |
-| Encode | 16 kbps mono VoIP | 12.01 ms | 10.90 ms | 11.74 ms | 11.74 ms | 1.10x | 1.03x | 1.02x |
-| Encode | 64 kbps mono VoIP | 4.72 ms | 5.01 ms | 4.94 ms | 5.10 ms | 0.94x | 0.95x | 0.93x |
-| Decode | 64 kbps stereo | 1.90 ms | 1.87 ms | 2.05 ms | 2.06 ms | 1.01x | 0.93x | 0.93x |
-| Decode | 128 kbps stereo | 2.44 ms | 2.34 ms | 2.55 ms | 2.55 ms | 1.04x | 0.96x | 0.96x |
+| Operation | Configuration | Rust | C reference (`-O3`, strict) | C autotools and Meson (`-O2`) | C CMake (`-O3`) | Rust / fastest C with Rust's output | Rust / fastest C |
+|---|---|---|---|---|---|---|---|
+| Encode | 64 kbps stereo | 7.48 ms | 7.28 ms | 7.50 ms | 7.61 ms | 1.03x | 1.03x |
+| Encode | 128 kbps stereo | 9.33 ms | 9.03 ms | 9.29 ms | 9.45 ms | 1.03x | 1.03x |
+| Encode | 16 kbps mono VoIP | 11.95 ms | 10.96 ms | 11.74 ms | 10.87 ms | 1.10x | 1.10x |
+| Encode | 64 kbps mono VoIP | 4.63 ms | 4.84 ms | 4.94 ms | 4.83 ms | 0.96x | 0.96x |
+| Decode | 64 kbps stereo | 1.85 ms | 1.87 ms | 2.05 ms | 1.87 ms | 0.99x | 0.99x |
+| Decode | 128 kbps stereo | 2.40 ms | 2.34 ms | 2.54 ms | 2.34 ms | 1.03x | 1.03x |
 
-On x86_64, Rust is faster than upstream's default build on decode and within
-3 percent on encode. On aarch64, it is 7 to 9 percent slower on decode and
-about 18 percent slower on CELT encode than the like-for-like C build.
+On x86_64, Rust is within 3 percent of the fastest C build on decode and CELT
+encode, faster on 64 kbps mono encode, and 10 percent slower on 16 kbps SILK
+encode. On aarch64, against the fastest C build with the same output, it is 3 to
+6 percent slower on decode, 14 to 27 percent slower on CELT encode, and level on
+16 kbps SILK encode. Upstream's default floating-point model lets clang optimize
+loops across the encoder that the strict reference build does not.
 
 ## Older measurements
 
