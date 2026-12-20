@@ -1108,7 +1108,6 @@ impl OpusMSEncoder {
                 c1,
                 c2,
                 channels,
-                None,
                 float_api,
             );
             if len < 0 {

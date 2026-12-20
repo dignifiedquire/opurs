@@ -7,7 +7,6 @@ use crate::silk::define::{CODE_CONDITIONALLY, TYPE_VOICED};
 use crate::silk::float::sigproc_flp::silk_sigmoid;
 use crate::silk::float::structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP};
 use crate::silk::gain_quant::silk_gains_quant;
-use crate::silk::mathops::silk_exp2;
 use crate::silk::tables_other::SILK_QUANTIZATION_OFFSETS_Q10;
 use crate::silk::tuning_parameters::{
     LAMBDA_CODING_QUALITY, LAMBDA_DELAYED_DECISIONS, LAMBDA_INPUT_QUALITY, LAMBDA_OFFSET,
@@ -34,9 +33,10 @@ pub fn silk_process_gains_flp(
             k += 1;
         }
     }
-    let inv_max_sqr_val: f32 =
-        silk_exp2(0.33f32 * (21.0f32 - ps_enc.s_cmn.snr_d_b_q7 as f32 * (1.0 / 128.0)))
-            / ps_enc.s_cmn.subfr_length as f32;
+    // C divides in double before rounding to float.
+    let inv_max_sqr_val: f32 = (2f64
+        .powf((0.33f32 * (21.0f32 - ps_enc.s_cmn.snr_d_b_q7 as f32 * (1.0 / 128.0))) as f64)
+        / ps_enc.s_cmn.subfr_length as f64) as f32;
     k = 0;
     while k < ps_enc.s_cmn.nb_subfr as i32 {
         gain = ps_enc_ctrl.gains[k as usize];
