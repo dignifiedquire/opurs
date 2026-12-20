@@ -189,3 +189,22 @@ pub fn op_pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) 
     let _ = arch;
     super::vq::op_pvq_search_c(x, iy, k, n, arch)
 }
+
+/// Runs `op_pvq_search` in caller-provided scratch.
+#[inline(always)]
+pub(crate) fn op_pvq_search_in(
+    x: &mut [f32],
+    iy: &mut [i32],
+    k: i32,
+    n: i32,
+    arch: Arch,
+    scratch: &mut super::vq::PvqSearchScratch,
+) -> f32 {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if arch.has_sse2() {
+        return x86::op_pvq_search_sse2_dispatch_in(x, iy, k, n, scratch);
+    }
+
+    let _ = arch;
+    super::vq::op_pvq_search_c_in(x, iy, k, n, scratch)
+}

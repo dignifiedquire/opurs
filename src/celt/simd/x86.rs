@@ -657,6 +657,34 @@ pub fn op_pvq_search_sse2_dispatch(x: &mut [f32], iy: &mut [i32], k: i32, n: i32
     unsafe { op_pvq_search_sse2(x, iy, k, n) }
 }
 
+/// Runs `op_pvq_search_sse2` in caller-provided scratch.
+#[inline(always)]
+pub(crate) fn op_pvq_search_sse2_dispatch_in(
+    x: &mut [f32],
+    iy: &mut [i32],
+    k: i32,
+    n: i32,
+    scratch: &mut crate::celt::vq::PvqSearchScratch,
+) -> f32 {
+    let len = n as usize + 3;
+    if len > crate::celt::vq::PVQ_SCRATCH_LEN {
+        return op_pvq_search_sse2_dispatch(x, iy, k, n);
+    }
+    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`, and each scratch slice holds the
+    // N+3 values the kernel reads and writes.
+    unsafe {
+        op_pvq_search_sse2_in(
+            x,
+            iy,
+            k,
+            n,
+            &mut scratch.x[..len],
+            &mut scratch.y[..len],
+            &mut scratch.signy[..len],
+        )
+    }
+}
+
 #[cfg(all(test, feature = "tools"))]
 mod tests {
     use super::{
