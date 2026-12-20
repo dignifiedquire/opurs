@@ -36,6 +36,12 @@ fn get_sources(mk: &HashMap<String, Vec<String>>, var: &str) -> Vec<String> {
 // that overflows signed integers computes different results at other levels.
 const C_OPT_LEVEL: u32 = 3;
 
+// When set, the C library is built as upstream's autotools build is by default: -O2 and the
+// compiler's own floating-point contraction. Its output no longer matches Rust, so only the
+// benchmarks use it, with a target directory of their own.
+const STOCK_FLAGS_ENV: &str = "OPUS_SYS_STOCK_FLAGS";
+const STOCK_OPT_LEVEL: u32 = 2;
+
 const OPUS_INCLUDES: &[&str] = &[
     ".",
     "include",
@@ -90,6 +96,12 @@ const CONFIG_H: &str = r##"
 "##;
 
 fn build_opus() {
+    let stock_flags = env::var_os(STOCK_FLAGS_ENV).is_some();
+    let opt_level = if stock_flags {
+        STOCK_OPT_LEVEL
+    } else {
+        C_OPT_LEVEL
+    };
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
     let opus_build_dir = out_dir.join("opus_build");
     let opus_build_src_dir = out_dir.join("opus_src");
@@ -407,7 +419,7 @@ fn build_opus() {
     let mut build = cc::Build::new();
     build
         .std("c11")
-        .opt_level(C_OPT_LEVEL)
+        .opt_level(opt_level)
         .includes(
             OPUS_INCLUDES
                 .iter()
@@ -420,14 +432,16 @@ fn build_opus() {
     // Disable FMA fusion and other FP trickery that Rust doesn't do.
     // Important for reproducible bit-exact output on FMA-capable CPUs (like Arm64).
     let compiler = build.get_compiler();
-    if compiler.is_like_clang() || compiler.is_like_gnu() {
-        build.flag("-ffp-contract=off");
-    }
-    if compiler.is_like_clang() {
-        build.flag("-ffp-model=strict");
-    }
-    if compiler.is_like_msvc() {
-        build.flag("/fp:strict");
+    if !stock_flags {
+        if compiler.is_like_clang() || compiler.is_like_gnu() {
+            build.flag("-ffp-contract=off");
+        }
+        if compiler.is_like_clang() {
+            build.flag("-ffp-model=strict");
+        }
+        if compiler.is_like_msvc() {
+            build.flag("/fp:strict");
+        }
     }
 
     // On 32-bit x86, the default C compiler uses x87 FPU (80-bit extended precision)
@@ -448,7 +462,7 @@ fn build_opus() {
         let mut simd_build = cc::Build::new();
         simd_build
             .std("c11")
-            .opt_level(C_OPT_LEVEL)
+            .opt_level(opt_level)
             .includes(
                 OPUS_INCLUDES
                     .iter()
@@ -459,14 +473,16 @@ fn build_opus() {
 
         // Copy the same FP and platform flags
         let compiler = simd_build.get_compiler();
-        if compiler.is_like_clang() || compiler.is_like_gnu() {
-            simd_build.flag("-ffp-contract=off");
-        }
-        if compiler.is_like_clang() {
-            simd_build.flag("-ffp-model=strict");
-        }
-        if compiler.is_like_msvc() {
-            simd_build.flag("/fp:strict");
+        if !stock_flags {
+            if compiler.is_like_clang() || compiler.is_like_gnu() {
+                simd_build.flag("-ffp-contract=off");
+            }
+            if compiler.is_like_clang() {
+                simd_build.flag("-ffp-model=strict");
+            }
+            if compiler.is_like_msvc() {
+                simd_build.flag("/fp:strict");
+            }
         }
         // Scalar float code in these files, such as the `celt_inner_prod_sse` tail, needs the
         // main build's SSE2 math on 32-bit x86. gcc compiles it to x87 otherwise.
@@ -545,6 +561,7 @@ fn build_opus() {
         );
     }
     println!("cargo:rerun-if-env-changed=OSCE_DUMP_DEBUG");
+    println!("cargo:rerun-if-env-changed={STOCK_FLAGS_ENV}");
 }
 
 fn main() {
