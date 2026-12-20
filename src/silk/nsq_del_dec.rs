@@ -736,7 +736,7 @@ fn silk_noise_shape_quantizer_del_dec(
             n_lf_q14 = ((n_lf_q14 as u32) << 2) as i32;
 
             tmp1 = n_ar_q14.saturating_add(n_lf_q14);
-            tmp2 = n_ltp_q14 + lpc_pred_q14;
+            tmp2 = n_ltp_q14.wrapping_add(lpc_pred_q14);
             tmp1 = tmp2.saturating_sub(tmp1);
             tmp1 = if 4 == 1 {
                 (tmp1 >> 1) + (tmp1 & 1)
@@ -811,9 +811,9 @@ fn silk_noise_shape_quantizer_del_dec(
                 exc_q14 = -exc_q14;
             }
             lpc_exc_q14 = exc_q14 + ltp_pred_q14;
-            xq_q14 = lpc_exc_q14 + lpc_pred_q14;
-            ps_sample_state[k][0].diff_q14 = xq_q14 - ((x_q10_i as u32) << 4) as i32;
-            s_lf_ar_shp_q14 = ps_sample_state[k][0].diff_q14 - n_ar_q14;
+            xq_q14 = lpc_exc_q14.wrapping_add(lpc_pred_q14);
+            ps_sample_state[k][0].diff_q14 = xq_q14.wrapping_sub(((x_q10_i as u32) << 4) as i32);
+            s_lf_ar_shp_q14 = ps_sample_state[k][0].diff_q14.wrapping_sub(n_ar_q14);
             ps_sample_state[k][0].s_ltp_shp_q14 = s_lf_ar_shp_q14.saturating_sub(n_lf_q14);
             ps_sample_state[k][0].lf_ar_q14 = s_lf_ar_shp_q14;
             ps_sample_state[k][0].lpc_exc_q14 = lpc_exc_q14;
@@ -824,9 +824,9 @@ fn silk_noise_shape_quantizer_del_dec(
                 exc_q14 = -exc_q14;
             }
             lpc_exc_q14 = exc_q14 + ltp_pred_q14;
-            xq_q14 = lpc_exc_q14 + lpc_pred_q14;
-            ps_sample_state[k][1].diff_q14 = xq_q14 - ((x_q10_i as u32) << 4) as i32;
-            s_lf_ar_shp_q14 = ps_sample_state[k][1].diff_q14 - n_ar_q14;
+            xq_q14 = lpc_exc_q14.wrapping_add(lpc_pred_q14);
+            ps_sample_state[k][1].diff_q14 = xq_q14.wrapping_sub(((x_q10_i as u32) << 4) as i32);
+            s_lf_ar_shp_q14 = ps_sample_state[k][1].diff_q14.wrapping_sub(n_ar_q14);
             ps_sample_state[k][1].s_ltp_shp_q14 = s_lf_ar_shp_q14.saturating_sub(n_lf_q14);
             ps_sample_state[k][1].lf_ar_q14 = s_lf_ar_shp_q14;
             ps_sample_state[k][1].lpc_exc_q14 = lpc_exc_q14;

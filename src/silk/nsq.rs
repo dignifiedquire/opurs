@@ -661,7 +661,7 @@ fn silk_noise_shape_quantizer(
         lpc_idx += 1;
         nsq.s_lpc_q14[lpc_idx] = xq_q14;
 
-        nsq.s_diff_shp_q14 = xq_q14 - ((x_sc_q10[_i] as u32) << 4) as i32;
+        nsq.s_diff_shp_q14 = xq_q14.wrapping_sub(((x_sc_q10[_i] as u32) << 4) as i32);
         s_lf_ar_shp_q14 = nsq
             .s_diff_shp_q14
             .wrapping_sub(((n_ar_q12 as u32) << 2) as i32);
