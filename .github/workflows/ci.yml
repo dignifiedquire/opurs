@@ -29,7 +29,7 @@ jobs:
   fuzz:
     name: Fuzz (${{ github.event_name == 'schedule' && 'daily-10m' || 'ci-60s' }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       FUZZ_SECONDS: ${{ github.event_name == 'schedule' && '600' || '60' }}
     steps:
@@ -37,20 +37,52 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
         with:
+          workspaces: fuzz
           key: fuzz-${{ github.event_name }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
+      - name: Cache DNN weight data
+        id: dnn-weights
+        uses: actions/cache@v4
+        with:
+          path: |
+            libopus-sys/opus/dnn/*_data.*
+            libopus-sys/opus/dnn/dred_rdovae_constants.h
+          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
+      - name: Download DNN weight data (upstream model bundle)
+        if: steps.dnn-weights.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pushd libopus-sys/opus >/dev/null
+          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
+          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
+          popd >/dev/null
+      # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
+      - name: Build fuzzers
+        working-directory: fuzz
+        run: cargo fuzz build --features dnn --target x86_64-unknown-linux-gnu
       - name: Run decode_fuzzer
         working-directory: fuzz
         run: |
-          cargo fuzz run decode_fuzzer --target x86_64-unknown-linux-gnu -- \
+          cargo fuzz run --features dnn decode_fuzzer --target x86_64-unknown-linux-gnu -- \
             -max_total_time=${FUZZ_SECONDS} \
             -max_len=1000000
+      - name: Run encode_fuzzer
+        working-directory: fuzz
+        run: |
+          cargo fuzz run --features dnn encode_fuzzer --target x86_64-unknown-linux-gnu -- \
+            -max_total_time=${FUZZ_SECONDS}
+      - name: Run dred_fuzzer
+        working-directory: fuzz
+        run: |
+          cargo fuzz run --features dnn dred_fuzzer --target x86_64-unknown-linux-gnu -- \
+            -max_total_time=${FUZZ_SECONDS}
       - name: Run extensions_fuzzer
         working-directory: fuzz
         run: |
-          cargo fuzz run extensions_fuzzer --target x86_64-unknown-linux-gnu -- \
+          cargo fuzz run --features dnn extensions_fuzzer --target x86_64-unknown-linux-gnu -- \
             -max_total_time=${FUZZ_SECONDS}
 
   msrv:

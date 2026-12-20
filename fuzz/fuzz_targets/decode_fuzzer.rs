@@ -1,140 +1,141 @@
-//! Opus decode fuzzer — ported from upstream opus_decode_fuzzer.c
+//! Compares opurs with C decoding the input format of upstream's opus_decode_fuzzer.c.
 //!
-//! Treats input data as concatenated packets encoded by opus_demo:
-//!   bytes 0..3: packet length (big-endian)
-//!   bytes 4..7: encoder final range (byte 4 bit 0 reused as FEC flag)
+//! The input is a sequence of records as opus_demo writes them:
+//!   bytes 0..3: packet length (big-endian), 0 for a lost packet
+//!   bytes 4..7: encoder final range, reused as below
 //!   bytes 8+  : Opus packet including ToC
+//!
+//! Byte 4 holds the FEC flag in bit 0, as upstream, the sample format in bits 1-2 and the frame
+//! size in bits 3-7. Bytes 5..7 of the first record select the arch level, decoder rate and
+//! channels. Those of later records select a control applied before the decode.
 //!
 //! Run with: cargo +nightly fuzz run decode_fuzzer
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use libopus_sys::{
-    opus_decode as c_opus_decode, opus_decoder_create as c_opus_decoder_create,
-    opus_decoder_destroy as c_opus_decoder_destroy, OpusDecoder as COpusDecoder, OPUS_OK,
+#[cfg(feature = "dnn")]
+use opurs::tools::parity::OsceBwe;
+use opurs::tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
+use opurs::{
+    opus_packet_get_bandwidth, opus_packet_get_nb_channels, Bandwidth, Channels, SampleRate,
 };
-use opurs::{opus_packet_get_bandwidth, opus_packet_get_nb_channels, Bandwidth, OpusDecoder};
 
-const MAX_FRAME_SAMP: i32 = 5760;
 const MAX_PACKET: usize = 1500;
 /// 4 bytes packet length + 4 bytes encoder final range
 const SETUP_BYTE_COUNT: usize = 8;
-const MAX_DECODES: i32 = 12;
-
-const SAMP_FREQS: [i32; 5] = [8000, 12000, 16000, 24000, 48000];
-
-struct CDecoder(*mut COpusDecoder);
-
-impl CDecoder {
-    fn new(fs: i32, channels: i32) -> Option<Self> {
-        let mut err = 0i32;
-        // SAFETY: The sample rate/channels come from valid Opus ToC parsing.
-        let ptr = unsafe { c_opus_decoder_create(fs, channels, &mut err as *mut _) };
-        if ptr.is_null() || err != OPUS_OK as i32 {
-            return None;
-        }
-        Some(Self(ptr))
-    }
-
-    fn decode(&mut self, packet: &[u8], pcm: &mut [i16], frame_size: i32, fec: bool) {
-        // SAFETY: `self.0` is a valid decoder pointer from `opus_decoder_create`.
-        // Packet/PCM pointers are valid for the provided lengths.
-        let _ = unsafe {
-            c_opus_decode(
-                self.0,
-                packet.as_ptr(),
-                packet.len() as i32,
-                pcm.as_mut_ptr(),
-                frame_size,
-                i32::from(fec),
-            )
-        };
-    }
-}
-
-impl Drop for CDecoder {
-    fn drop(&mut self) {
-        // SAFETY: Decoder pointer was allocated by `opus_decoder_create`.
-        unsafe { c_opus_decoder_destroy(self.0) };
-    }
-}
+const MAX_DECODES: usize = 12;
+/// Decoder rates for byte 6 of the first record, after 0 for the first packet's bandwidth.
+const SAMPLE_RATES: [SampleRate; 6] = [
+    SampleRate::Hz8000,
+    SampleRate::Hz12000,
+    SampleRate::Hz16000,
+    SampleRate::Hz24000,
+    SampleRate::Hz48000,
+    SampleRate::Hz96000,
+];
+/// Frame sizes in 2.5 ms units for frame size values 16..=31. Lower values select 120 ms for a
+/// packet and the last packet's duration for a loss, as upstream.
+const FRAME_UNITS: [i32; 16] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 49];
 
 fuzz_target!(|data: &[u8]| {
-    // Not enough data to set up the decoder (+1 for the ToC byte)
-    if data.len() < SETUP_BYTE_COUNT + 1 {
+    let (Some(setup), Some(&toc)) = (data.get(..SETUP_BYTE_COUNT), data.get(SETUP_BYTE_COUNT))
+    else {
         return;
-    }
-
-    // Parse ToC from the first packet to determine sample rate and channels
-    let toc = data[SETUP_BYTE_COUNT];
-    let bandwidth = opus_packet_get_bandwidth(toc);
-    let bw_idx = match bandwidth {
-        Bandwidth::Narrowband => 0,
-        Bandwidth::Mediumband => 1,
-        Bandwidth::Wideband => 2,
-        Bandwidth::Superwideband => 3,
-        Bandwidth::Fullband => 4,
     };
-    let fs = SAMP_FREQS[bw_idx];
-    let ch = opus_packet_get_nb_channels(toc);
-    let channels = i32::from(ch);
-
-    let sample_rate = match opurs::SampleRate::try_from(fs) {
-        Ok(sr) => sr,
-        Err(_) => return,
+    let levels = parity::arch_levels();
+    parity::set_arch_cap(levels[usize::from(setup[5]) % levels.len()]);
+    let sample_rate = match usize::from(setup[6]) % (SAMPLE_RATES.len() + 1) {
+        0 => pick_rate(opus_packet_get_bandwidth(toc)),
+        n => SAMPLE_RATES[n - 1],
     };
-    let mut dec = match OpusDecoder::new(sample_rate, ch) {
-        Ok(d) => d,
-        Err(_) => return,
+    let channels = match setup[7] % 3 {
+        0 => opus_packet_get_nb_channels(toc),
+        1 => Channels::Mono,
+        _ => Channels::Stereo,
     };
-    let mut c_dec = match CDecoder::new(fs, channels) {
-        Some(d) => d,
-        None => return,
-    };
+    let mut pair = DecoderPair::new(sample_rate, channels)
+        .unwrap_or_else(|divergence| panic!("decoder creation diverged: {divergence:?}"));
+    let unit = i32::from(sample_rate) / 400;
 
-    let mut pcm = vec![0i16; MAX_FRAME_SAMP as usize * channels as usize];
-    let mut c_pcm = vec![0i16; MAX_FRAME_SAMP as usize * channels as usize];
-
-    let mut i = 0usize;
-    let mut num_decodes = 0;
-    while i + SETUP_BYTE_COUNT < data.len() && {
-        num_decodes += 1;
-        num_decodes <= MAX_DECODES
-    } {
-        let len = (data[i] as u32) << 24
-            | (data[i + 1] as u32) << 16
-            | (data[i + 2] as u32) << 8
-            | (data[i + 3] as u32);
-        let len = len as i32;
-        if len > MAX_PACKET as i32 || len < 0 || i + SETUP_BYTE_COUNT + len as usize > data.len() {
+    let mut i = 0;
+    for record in 0..MAX_DECODES {
+        if i + SETUP_BYTE_COUNT >= data.len() {
             break;
         }
-        let len = len as usize;
-
-        // Byte 4 is repurposed: bit 0 determines if FEC is used
-        let fec = data[i + 4] & 1 != 0;
-
-        if len == 0 {
-            // Lost packet — use PLC
-            let frame_size = dec.last_packet_duration();
-            let _ = dec.decode(
-                &[],
-                &mut pcm[..frame_size as usize * channels as usize],
-                frame_size,
-                fec,
-            );
-            c_dec.decode(
-                &[],
-                &mut c_pcm[..frame_size as usize * channels as usize],
-                frame_size,
-                fec,
-            );
-        } else {
-            let packet = &data[i + SETUP_BYTE_COUNT..i + SETUP_BYTE_COUNT + len];
-            let _ = dec.decode(packet, &mut pcm, MAX_FRAME_SAMP, fec);
-            c_dec.decode(packet, &mut c_pcm, MAX_FRAME_SAMP, fec);
+        let header = &data[i..i + SETUP_BYTE_COUNT];
+        let len = u32::from_be_bytes([header[0], header[1], header[2], header[3]]);
+        let start = i + SETUP_BYTE_COUNT;
+        let Some(packet) = usize::try_from(len)
+            .ok()
+            .filter(|&len| len <= MAX_PACKET)
+            .and_then(|len| data.get(start..start + len))
+        else {
+            break;
+        };
+        if record > 0 {
+            if let Some(op) = select_control(header[5], header[6], header[7]) {
+                apply(&mut pair, &op);
+            }
         }
-
-        i += SETUP_BYTE_COUNT + len;
+        let part = if header[4] & 1 == 1 {
+            PacketPart::Fec
+        } else {
+            PacketPart::Audio
+        };
+        let format = match (header[4] >> 1) & 3 {
+            1 => SampleFormat::I24,
+            2 => SampleFormat::F32,
+            _ => SampleFormat::I16,
+        };
+        let frame_size = match usize::from(header[4] >> 3).checked_sub(16) {
+            Some(index) => FRAME_UNITS[index] * unit,
+            None if packet.is_empty() => pair.last_packet_duration(),
+            None => 48 * unit,
+        };
+        let op = DecoderOp::Decode {
+            packet: packet.to_vec(),
+            part,
+            format,
+            frame_size: u16::try_from(frame_size).unwrap_or(u16::MAX),
+        };
+        apply(&mut pair, &op);
+        i = start + packet.len();
     }
 });
+
+/// Returns the decoder rate upstream's fuzzer picks for a packet's bandwidth.
+fn pick_rate(bandwidth: Bandwidth) -> SampleRate {
+    match bandwidth {
+        Bandwidth::Narrowband => SampleRate::Hz8000,
+        Bandwidth::Mediumband => SampleRate::Hz12000,
+        Bandwidth::Wideband => SampleRate::Hz16000,
+        Bandwidth::Superwideband => SampleRate::Hz24000,
+        Bandwidth::Fullband => SampleRate::Hz48000,
+    }
+}
+
+/// Returns the control bytes 5..7 of a record select, or `None` for no control.
+fn select_control(kind: u8, value: u8, low: u8) -> Option<DecoderOp> {
+    match kind % 8 {
+        0 => Some(DecoderOp::SetGain(i32::from(i16::from_be_bytes([
+            value, low,
+        ])))),
+        1 => Some(DecoderOp::SetComplexity(i32::from(value % 13) - 1)),
+        2 => Some(DecoderOp::SetPhaseInversionDisabled(value & 1 == 1)),
+        3 => Some(DecoderOp::SetIgnoreExtensions(value & 1 == 1)),
+        4 => Some(DecoderOp::Reset),
+        #[cfg(feature = "dnn")]
+        5 => Some(DecoderOp::SetOsceBwe(if value & 1 == 1 {
+            OsceBwe::Enabled
+        } else {
+            OsceBwe::Disabled
+        })),
+        _ => None,
+    }
+}
+
+fn apply(pair: &mut DecoderPair, op: &DecoderOp) {
+    if let Err(divergence) = pair.apply(op) {
+        panic!("{op:?} diverged: {divergence:?}");
+    }
+}
