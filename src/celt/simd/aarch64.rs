@@ -12,9 +12,8 @@ use core::arch::aarch64::*;
 /// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
 pub unsafe fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
-    debug_assert!(len > 0);
-    debug_assert!(x.len() >= len);
-    debug_assert!(y.len() >= len + 3);
+    // The loads below reach x[len - 1] and y[len + 2]; the final-element load needs len > 0.
+    assert!(len > 0 && x.len() >= len && y.len() >= len + 3);
 
     let xi = x.as_ptr();
     let mut yi = y.as_ptr();
@@ -107,8 +106,7 @@ pub unsafe fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
 /// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
 pub unsafe fn celt_inner_prod_neon(x: &[f32], y: &[f32], n: usize) -> f32 {
-    debug_assert!(x.len() >= n);
-    debug_assert!(y.len() >= n);
+    assert!(x.len() >= n && y.len() >= n);
 
     let mut xy_f32x4 = vdupq_n_f32(0.0);
     let mut i = 0usize;
@@ -153,9 +151,7 @@ pub unsafe fn celt_inner_prod_neon(x: &[f32], y: &[f32], n: usize) -> f32 {
 /// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
 pub unsafe fn dual_inner_prod_neon(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
-    debug_assert!(x.len() >= n);
-    debug_assert!(y01.len() >= n);
-    debug_assert!(y02.len() >= n);
+    assert!(x.len() >= n && y01.len() >= n && y02.len() >= n);
 
     let mut xy01_f32x4 = vdupq_n_f32(0.0);
     let mut xy02_f32x4 = vdupq_n_f32(0.0);

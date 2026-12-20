@@ -9,8 +9,8 @@ use core::arch::x86::*;
 use core::arch::x86_64::*;
 
 use crate::silk::define::{
-    DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
-    TYPE_VOICED,
+    DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH,
+    NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
 };
 use crate::silk::inlines::{silk_div32_varq, silk_inverse32_varq};
 use crate::silk::nsq_del_dec::{
@@ -31,9 +31,8 @@ pub unsafe fn silk_noise_shape_quantizer_short_prediction_sse4_1(
     order: i32,
 ) -> i32 {
     let b = buf32.len();
-    debug_assert!(b >= order as usize);
-    debug_assert!(coef16.len() >= order as usize);
-    debug_assert!(order == 10 || order == 16);
+    // The loads below read buf32[b - order..b] and coef16[..order].
+    assert!((order == 10 || order == 16) && b >= order as usize && coef16.len() >= order as usize);
 
     let mut out: i32 = order >> 1;
 
@@ -351,6 +350,16 @@ pub unsafe fn silk_noise_shape_quantizer_10_16_sse4_1(
     length: i32,
     table: &[[i32; 4]; 64],
 ) {
+    // The raw loads below read a_q12[..16], ar_shp_q13[..8], b_q14[..4] and, when voiced,
+    // s_ltp_q15 from p0 - 3 to p0 + length - 1; the stores reach nsq.xq[xq_off + length - 1].
+    assert!(a_q12.len() >= 16 && ar_shp_q13.len() >= 10);
+    assert!(length >= 0 && length as usize <= MAX_SUB_FRAME_LENGTH);
+    assert!(xq_off + length as usize <= nsq.xq.len());
+    if signal_type == TYPE_VOICED {
+        let p0 = nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2;
+        assert!(b_q14.len() >= LTP_ORDER && p0 >= 4);
+        assert!(p0 as usize + length as usize <= s_ltp_q15.len());
+    }
     let rdo_offset = (lambda_q10 >> 1) - 512;
 
     let mut shp_lag_idx = (nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
@@ -381,8 +390,10 @@ pub unsafe fn silk_noise_shape_quantizer_10_16_sse4_1(
 
     let ps_lpc_ptr = nsq.s_lpc_q14.as_ptr().add(lpc_idx);
 
+    // Upstream loads psLPC_Q14[-16..-12], which starts one element before the buffer. That lane
+    // is shifted out before it is used, so this loads [-15..-12] and moves it up one lane.
     let mut tempa = _mm_shuffle_epi8(
-        _mm_loadu_si128(ps_lpc_ptr.sub(16) as *const __m128i),
+        _mm_slli_si128(_mm_loadu_si128(ps_lpc_ptr.sub(15) as *const __m128i), 4),
         split_pattern,
     );
     let mut tempb = _mm_shuffle_epi8(
@@ -676,6 +687,8 @@ pub unsafe fn silk_nsq_del_dec_scale_states_sse4_1(
     signal_type: i32,
     decision_delay: i32,
 ) {
+    // The raw loads and stores below cover x16[..subfr_length] and x_sc_q10[..subfr_length].
+    assert!(x16.len() >= ps_enc_c.subfr_length && x_sc_q10.len() >= ps_enc_c.subfr_length);
     let lag = pitch_l[subfr as usize];
     let mut inv_gain_q31 = silk_inverse32_varq(gains_q16[subfr as usize].max(1), 47);
 
@@ -721,6 +734,8 @@ pub unsafe fn silk_nsq_del_dec_scale_states_sse4_1(
 
         // SIMD scaling of s_ltp_shp_q14
         let xmm_gain_adj = _mm_set1_epi32(gain_adj_q16);
+        assert!(nsq.s_ltp_shp_buf_idx >= ps_enc_c.ltp_mem_length as i32);
+        assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
         let shp_start = (nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
         let shp_end = nsq.s_ltp_shp_buf_idx as usize;
         let mut j = shp_start;
@@ -819,6 +834,15 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
     let mut pred_lag_idx = (nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2) as usize;
     let gain_q10: i32 = gain_q16 >> 6;
 
+    // The raw loads below read a_q12[..8] (a_q12[..16] at order 16), b_q14[..4] and, when voiced,
+    // s_ltp_q15 from p0 - 3 to p0 + length - 1; each state's s_lpc_q14 rows reach length + 14.
+    assert!(a_q12.len() >= 8 && a_q12.len() >= predict_lpcorder as usize);
+    assert!(length >= 0 && length as usize <= MAX_SUB_FRAME_LENGTH);
+    if signal_type == TYPE_VOICED {
+        let p0 = nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2;
+        assert!(b_q14.len() >= LTP_ORDER && p0 >= 4);
+        assert!(p0 as usize + length as usize <= s_ltp_q15.len());
+    }
     let rdo_offset = (lambda_q10 >> 1) - 512;
 
     // Pre-load a_q12 coefficients into SIMD registers
@@ -1214,6 +1238,9 @@ pub unsafe fn silk_vq_wmat_ec_sse4_1(
     neg_x_x_q24[3] = -(((x_x_q17[3] as u32) << 7) as i32);
     neg_x_x_q24[4] = -(((x_x_q17[4] as u32) << 7) as i32);
 
+    // The raw loads below read xx_q17[1..5] and cb_q7 up to row l - 1.
+    assert!(l >= 0 && xx_q17.len() >= LTP_ORDER * LTP_ORDER);
+    assert!(cb_q7.len() >= LTP_ORDER * l as usize);
     // Load XX_Q17[1..5] and create two shuffled views for the first row SIMD computation
     // v_XX_31_Q17 = [XX_Q17[1], XX_Q17[2], XX_Q17[3], XX_Q17[4]]
     let v_xx_31_q17 = _mm_loadu_si128(xx_q17.as_ptr().add(1) as *const __m128i);
@@ -1309,7 +1336,6 @@ pub unsafe fn silk_vq_wmat_ec_sse4_1(
 // Port of silk/x86/NSQ_del_dec_avx2.c
 // ============================================================================
 
-use crate::silk::define::MAX_SUB_FRAME_LENGTH;
 const RAND_MULTIPLIER_I32: i32 = 196314165;
 const RAND_INCREMENT_I32: i32 = 907633515;
 
@@ -1719,7 +1745,9 @@ unsafe fn silk_lpc_analysis_filter_avx2(
     len: i32,
     order: i32,
 ) {
-    debug_assert!(order == 10 || order == 16);
+    // The loads below read input[i - order..=i] for i < len, and b[..order].
+    assert!((order == 10 || order == 16) && b.len() >= order as usize);
+    assert!(len <= order || len as usize <= input.len());
 
     for _i in order..len {
         let in_ptr = input.as_ptr().add(_i as usize);
@@ -2172,6 +2200,8 @@ unsafe fn silk_nsq_del_dec_scale_states_avx2(
     signal_type: i32,
     decision_delay: i32,
 ) {
+    // The raw loads and stores below cover x16[..subfr_length] and x_sc_q10[..subfr_length].
+    assert!(x16.len() >= ps_enc_c.subfr_length && x_sc_q10.len() >= ps_enc_c.subfr_length);
     let lag = pitch_l[subfr as usize];
     let mut inv_gain_q31 = silk_inverse32_varq(gains_q16[subfr as usize].max(1), 47);
 
@@ -2213,6 +2243,8 @@ unsafe fn silk_nsq_del_dec_scale_states_avx2(
         let gain_adj_q16 = silk_div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
 
         // Scale long-term shaping state
+        assert!(nsq.s_ltp_shp_buf_idx >= ps_enc_c.ltp_mem_length as i32);
+        assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
         let shp_start = (nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
         let shp_end = nsq.s_ltp_shp_buf_idx as usize;
         let mut jj = shp_start;
