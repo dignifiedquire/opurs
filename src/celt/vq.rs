@@ -123,6 +123,13 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
     collapse_mask
 }
 
+/// Marks the branch that calls it as unlikely.
+// Upstream marks the best-pulse update `opus_unlikely`, so it stays a rarely taken branch. As a
+// conditional select it would chain every iteration to the previous one's best values.
+#[cold]
+#[inline]
+fn cold_path() {}
+
 /// Upstream C: celt/vq.c:op_pvq_search_c
 pub fn op_pvq_search_c(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, _arch: Arch) -> f32 {
     let mut sum: f32 = 0.0;
@@ -188,6 +195,7 @@ pub fn op_pvq_search_c(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, _arch: Arc
             let ryy = yy + y[j];
             let rxy2 = rxy * rxy;
             if best_den * rxy2 > ryy * best_num {
+                cold_path();
                 best_den = ryy;
                 best_num = rxy2;
                 best_id = j;
