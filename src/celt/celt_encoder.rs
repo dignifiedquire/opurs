@@ -866,7 +866,7 @@ fn compute_mdcts(
     }
 }
 /// Upstream C: celt/celt_encoder.c:celt_preemphasis
-fn celt_preemphasis(
+pub(crate) fn celt_preemphasis(
     pcmp: &[f32],
     inp: &mut [f32],
     n_i32: i32,
