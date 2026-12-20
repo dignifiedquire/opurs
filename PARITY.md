@@ -86,9 +86,6 @@ compared on one machine.
 
 - Deep lockstep runs (thousands of cases instead of 256) happen by hand
   before merges, not in CI.
-- Upstream tests not yet ported: the float math tests (`test_atan2`,
-  `testdiv`, `test_cos`, `testcelt_float2int16`,
-  `testopus_limit2_checkwithin1`).
 
 ## Upstream behavior kept for exactness
 
