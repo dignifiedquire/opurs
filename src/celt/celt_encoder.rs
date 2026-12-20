@@ -320,6 +320,7 @@ impl OpusCustomEncoder {
         self.overlap_max = 0.0;
         self.stereo_saving = 0.0;
         self.intensity = 0;
+        self.energy_mask_len = 0;
         self.spec_avg = 0.0;
         (&mut self.in_mem)[..cc * overlap].fill(0.0);
         #[cfg(feature = "qext")]
