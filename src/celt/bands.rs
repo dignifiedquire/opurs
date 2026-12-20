@@ -23,18 +23,6 @@ use crate::silk::macros::EC_CLZ0;
 const EPSILON: f32 = 1e-15f32;
 const Q15ONE: f32 = 1.0f32;
 const NORM_SCALING: f32 = 1.0f32;
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_hash_band(x: &[f32]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &v in x {
-        for b in v.to_ne_bytes() {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-    }
-    h
-}
 
 pub const SPREAD_NONE: i32 = 0;
 pub const SPREAD_LIGHT: i32 = 1;
@@ -984,25 +972,6 @@ fn compute_theta(
     sctx.qalloc = qalloc;
     #[cfg(feature = "qext")]
     {
-        if std::env::var_os("OPURS_QEXT_TRACE").is_some() && encode == 0 && i == 0 {
-            eprintln!(
-                "[rust theta] i={} N={} stereo={} qn={} b={} qalloc={} itheta={} itheta_q30={} delta={} imid={} iside={} ext_b={} tell={} ext_tell={}",
-                i,
-                n,
-                stereo,
-                qn,
-                *b,
-                qalloc,
-                itheta,
-                itheta_q30,
-                sctx.delta,
-                imid,
-                iside,
-                ctx.ext_b,
-                ec_tell_frac(ec),
-                ec_tell_frac(&*ctx.ext_ec),
-            );
-        }
         sctx.itheta_q30 = itheta_q30;
     }
 }
@@ -1081,20 +1050,6 @@ fn quant_partition(
     mut fill: i32,
     ec: &mut EcCtx,
 ) -> u32 {
-    #[cfg(feature = "qext")]
-    let qp_trace = std::env::var_os("OPURS_QEXT_TRACE").is_some() && ctx.encode == 0 && ctx.i == 20;
-    #[cfg(feature = "qext")]
-    if qp_trace {
-        eprintln!(
-            "[rust qp] enter n={} b={} blocks={} lm={} ext_b={} xh={:016x}",
-            n,
-            b,
-            blocks,
-            lm,
-            ctx.ext_b,
-            qext_hash_band(&x[..n as usize]),
-        );
-    }
     let b0 = blocks;
     let mut cm: u32;
     let encode = ctx.encode;
@@ -1415,19 +1370,6 @@ fn quant_partition(
                 }
             }
         }
-    }
-    #[cfg(feature = "qext")]
-    if qp_trace {
-        eprintln!(
-            "[rust qp] exit  n={} b={} blocks={} lm={} ext_b={} cm={} xh={:016x}",
-            n,
-            b,
-            blocks,
-            lm,
-            ctx.ext_b,
-            cm,
-            qext_hash_band(&x[..n as usize]),
-        );
     }
     cm
 }
@@ -1873,18 +1815,6 @@ fn quant_band_stereo(
             {
                 ctx.ext_b = saved_ext_b / 2 + qext_extra;
             }
-            #[cfg(feature = "qext")]
-            if std::env::var_os("OPURS_QEXT_TRACE").is_some() && encode == 0 && ctx.i == 20 {
-                eprintln!(
-                    "[rust stereo] mid call i={} n={} mbits={} sbits={} ext_b={} xh_pre={:016x}",
-                    ctx.i,
-                    n,
-                    mbits,
-                    sbits,
-                    ctx.ext_b,
-                    qext_hash_band(&x[..n as usize]),
-                );
-            }
             cm = quant_band(
                 ctx,
                 x,
@@ -1899,15 +1829,6 @@ fn quant_band_stereo(
                 fill,
                 ec,
             );
-            #[cfg(feature = "qext")]
-            if std::env::var_os("OPURS_QEXT_TRACE").is_some() && encode == 0 && ctx.i == 20 {
-                eprintln!(
-                    "[rust stereo] mid done i={} n={} xh_post={:016x}",
-                    ctx.i,
-                    n,
-                    qext_hash_band(&x[..n as usize]),
-                );
-            }
             rebalance = mbits - (rebalance - ctx.remaining_bits);
             if rebalance > (3) << BITRES && itheta != 0 {
                 sbits += rebalance - ((3) << BITRES);
@@ -1934,15 +1855,6 @@ fn quant_band_stereo(
                 fill >> blocks,
                 ec,
             );
-            #[cfg(feature = "qext")]
-            if std::env::var_os("OPURS_QEXT_TRACE").is_some() && encode == 0 && ctx.i == 20 {
-                eprintln!(
-                    "[rust stereo] side done i={} n={} yh_post={:016x}",
-                    ctx.i,
-                    n,
-                    qext_hash_band(&y[..n as usize]),
-                );
-            }
         } else {
             #[cfg(feature = "qext")]
             let qext_extra = {
@@ -2001,19 +1913,6 @@ fn quant_band_stereo(
         }
     }
     if ctx.resynth != 0 {
-        #[cfg(feature = "qext")]
-        if std::env::var_os("OPURS_QEXT_TRACE").is_some() && encode == 0 && ctx.i == 20 {
-            eprintln!(
-                "[rust stereo] pre i={} n={} itheta={} mid={:.9} inv={} xh={:016x} yh={:016x}",
-                ctx.i,
-                n,
-                itheta,
-                mid,
-                inv,
-                qext_hash_band(&x[..n as usize]),
-                qext_hash_band(&y[..n as usize])
-            );
-        }
         if n != 2 {
             stereo_merge(&mut x[..n as usize], &mut y[..n as usize], mid, n, ctx.arch);
         }
@@ -2021,19 +1920,6 @@ fn quant_band_stereo(
             for y in y[..n as usize].iter_mut() {
                 *y = -*y;
             }
-        }
-        #[cfg(feature = "qext")]
-        if std::env::var_os("OPURS_QEXT_TRACE").is_some() && encode == 0 && ctx.i == 20 {
-            eprintln!(
-                "[rust stereo] post i={} n={} itheta={} mid={:.9} inv={} xh={:016x} yh={:016x}",
-                ctx.i,
-                n,
-                itheta,
-                mid,
-                inv,
-                qext_hash_band(&x[..n as usize]),
-                qext_hash_band(&y[..n as usize])
-            );
         }
     }
     cm
@@ -2178,8 +2064,6 @@ pub fn quant_all_bands<'a>(
         #[cfg(not(feature = "qext"))]
         _lifetime: core::marker::PhantomData,
     };
-    #[cfg(feature = "qext")]
-    let qext_band_trace = std::env::var_os("OPURS_QEXT_TRACE").is_some();
 
     let mut i = start;
     while i < end {
@@ -2260,18 +2144,6 @@ pub fn quant_all_bands<'a>(
                 ext_b = 0;
             }
             ctx.ext_b = ext_b;
-            if qext_band_trace {
-                eprintln!(
-                    "[rust qext bands] pre i={} b={} ext_b={} ec_tell={} ext_tell={} rem={} tf={}",
-                    i,
-                    b,
-                    ext_b,
-                    ec_tell_frac(ec),
-                    ec_tell_frac(&*ctx.ext_ec),
-                    ctx.remaining_bits,
-                    tf_res[i as usize]
-                );
-            }
         }
         if resynth != 0
             && (m_stride * e_bands[i as usize] as i32 - n_i32
@@ -2760,34 +2632,6 @@ pub fn quant_all_bands<'a>(
         }
         collapse_masks[(i * channels) as usize] = x_cm as u8;
         collapse_masks[(i * channels + channels - 1) as usize] = y_cm as u8;
-        #[cfg(feature = "qext")]
-        if qext_band_trace {
-            let xh = if use_norm_xy {
-                qext_hash_band(&_norm[..n])
-            } else {
-                qext_hash_band(&x_band_src[band_start..band_start + n])
-            };
-            let yh = if has_y {
-                if use_norm_xy {
-                    qext_hash_band(&_norm[n..2 * n])
-                } else {
-                    qext_hash_band(&y_mut.as_deref().unwrap()[band_start..band_start + n])
-                }
-            } else {
-                0
-            };
-            eprintln!(
-                "[rust qext bands] post i={} ec_tell={} ext_tell={} x_cm={} y_cm={} seed={} xh={:016x} yh={:016x}",
-                i,
-                ec_tell_frac(ec),
-                ec_tell_frac(&*ctx.ext_ec),
-                x_cm,
-                y_cm,
-                ctx.seed,
-                xh,
-                yh
-            );
-        }
         balance += pulses[i as usize] + tell;
         update_lowband = (b > n_i32 << BITRES) as i32;
         ctx.avoid_split_noise = 0;
