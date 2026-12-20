@@ -15,7 +15,9 @@ use crate::celt::quant_bands::E_MEANS;
 use crate::celt::rate::{
     bits2pulses, get_pulses, pulses2bits, QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE,
 };
-use crate::celt::vq::{alg_quant, alg_unquant, renormalise_vector, stereo_itheta};
+use crate::celt::vq::{
+    alg_quant, alg_unquant, renormalise_vector, stereo_itheta, PvqSearchScratch,
+};
 #[cfg(feature = "qext")]
 use crate::celt::vq::{cubic_quant, cubic_unquant};
 use crate::silk::macros::EC_CLZ0;
@@ -47,8 +49,11 @@ struct BandCtx<'a, 'b> {
     theta_round: i32,
     disable_inv: i32,
     avoid_split_noise: i32,
-    /// Scratch for the pulses `alg_unquant` decodes, zeroed once per frame instead of per band.
-    pulse_scratch: [i32; 176],
+    /// Scratch for the pulses `alg_quant` and `alg_unquant` code, zeroed once per frame instead of
+    /// per band, with room for the SSE2 search's N+3 padding.
+    pulse_scratch: [i32; 180],
+    /// Scratch for the encoder's PVQ searches, created only when encoding.
+    search_scratch: Option<PvqSearchScratch>,
     #[cfg(feature = "qext")]
     ext_ec: &'b mut EcCtx<'a>,
     #[cfg(feature = "qext")]
@@ -1253,8 +1258,11 @@ fn quant_partition(
         if q != 0 {
             let k = get_pulses(q);
             if encode != 0 {
+                let search = ctx.search_scratch.get_or_insert_with(PvqSearchScratch::new);
                 cm = alg_quant(
                     &mut x[..n as usize],
+                    &mut ctx.pulse_scratch,
+                    search,
                     n,
                     k,
                     spread,
@@ -2056,7 +2064,12 @@ pub fn quant_all_bands<'a>(
         disable_inv,
         theta_round: 0,
         avoid_split_noise: (blocks > 1) as i32,
-        pulse_scratch: [0; 176],
+        pulse_scratch: [0; 180],
+        search_scratch: if encode != 0 {
+            Some(PvqSearchScratch::new())
+        } else {
+            None
+        },
         #[cfg(feature = "qext")]
         ext_ec,
         #[cfg(feature = "qext")]

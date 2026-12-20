@@ -20,18 +20,58 @@ use crate::celt::entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint};
 
 const EPSILON: f32 = 1e-15f32;
 
+/// Values each PVQ search scratch array holds: the largest CELT band plus the SSE2 padding.
+pub(crate) const PVQ_SCRATCH_LEN: usize = 176 + 3;
+
+/// Scratch the PVQ searches write before they read, kept per frame so bands skip zeroing it.
+pub(crate) struct PvqSearchScratch {
+    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+    pub(crate) x: [f32; PVQ_SCRATCH_LEN],
+    pub(crate) y: [f32; PVQ_SCRATCH_LEN],
+    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+    pub(crate) signy: [f32; PVQ_SCRATCH_LEN],
+    pub(crate) signx: [i32; PVQ_SCRATCH_LEN],
+}
+
+impl PvqSearchScratch {
+    pub(crate) const fn new() -> Self {
+        Self {
+            #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+            x: [0.0; PVQ_SCRATCH_LEN],
+            y: [0.0; PVQ_SCRATCH_LEN],
+            #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+            signy: [0.0; PVQ_SCRATCH_LEN],
+            signx: [0; PVQ_SCRATCH_LEN],
+        }
+    }
+}
+
 /// Dispatch wrapper for `op_pvq_search`.
 #[cfg(feature = "simd")]
 #[inline]
-fn op_pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
-    super::simd::op_pvq_search(x, iy, k, n, arch)
+fn op_pvq_search(
+    x: &mut [f32],
+    iy: &mut [i32],
+    k: i32,
+    n: i32,
+    arch: Arch,
+    scratch: &mut PvqSearchScratch,
+) -> f32 {
+    super::simd::op_pvq_search_in(x, iy, k, n, arch, scratch)
 }
 
 /// Dispatch wrapper for `op_pvq_search` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
-fn op_pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
-    op_pvq_search_c(x, iy, k, n, arch)
+fn op_pvq_search(
+    x: &mut [f32],
+    iy: &mut [i32],
+    k: i32,
+    n: i32,
+    _arch: Arch,
+    scratch: &mut PvqSearchScratch,
+) -> f32 {
+    op_pvq_search_c_in(x, iy, k, n, scratch)
 }
 
 /// Upstream C: celt/vq.c:exp_rotation1
@@ -132,17 +172,28 @@ fn cold_path() {}
 
 /// Upstream C: celt/vq.c:op_pvq_search_c
 pub fn op_pvq_search_c(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, _arch: Arch) -> f32 {
+    op_pvq_search_c_in(x, iy, k, n, &mut PvqSearchScratch::new())
+}
+
+/// Runs `op_pvq_search_c` in caller-provided scratch.
+pub(crate) fn op_pvq_search_c_in(
+    x: &mut [f32],
+    iy: &mut [i32],
+    k: i32,
+    n: i32,
+    scratch: &mut PvqSearchScratch,
+) -> f32 {
     let mut sum: f32 = 0.0;
     let mut xy: f32;
     let mut yy: f32;
     let n = n as usize;
-    // Max CELT band size is 176; use stack buffers.
+    // Max CELT band size is 176.
     debug_assert!(n <= 176);
-    let mut y = [0.0f32; 176];
-    let mut signx = [0i32; 176];
     // Pre-slice to hoist bounds checks out of the hot loops.
     let x = &mut x[..n];
     let iy = &mut iy[..n];
+    let y = &mut scratch.y[..n];
+    let signx = &mut scratch.signx[..n];
 
     for j in 0..n {
         signx[j] = (x[j] < 0.0) as i32;
@@ -272,6 +323,8 @@ fn op_pvq_refine(
     n: i32,
 ) -> bool {
     let mut rounding = vec![0.0f32; n as usize];
+    // Upstream's loops run over N; `iy` can be longer scratch holding other bands' pulses.
+    let iy = &mut iy[..n as usize];
     let mut iysum: i32 = 0;
 
     for ((&x_n, iy_i), rounding_i) in xn.iter().zip(iy.iter_mut()).zip(rounding.iter_mut()) {
@@ -507,6 +560,8 @@ pub fn cubic_unquant(x: &mut [f32], n: i32, res: i32, b: i32, dec: &mut EcDec, g
 #[allow(clippy::too_many_arguments)]
 pub fn alg_quant(
     x: &mut [f32],
+    iy: &mut [i32],
+    search: &mut PvqSearchScratch,
     n: i32,
     k: i32,
     spread: i32,
@@ -520,9 +575,8 @@ pub fn alg_quant(
 ) -> u32 {
     debug_assert!(k > 0);
     debug_assert!(n > 1);
-    // Max CELT band size is 176, n+3 <= 179; use stack buffer.
-    debug_assert!((n as usize + 3) <= 180);
-    let mut iy = [0i32; 180];
+    // Max CELT band size is 176; the SSE2 search writes up to n+3 pulses.
+    debug_assert!((n as usize + 3) <= iy.len());
     exp_rotation(x, n, 1, b, k, spread);
 
     #[cfg(feature = "qext")]
@@ -536,7 +590,7 @@ pub fn alg_quant(
             let mut up_iy = [0i32; 2];
             let mut refine = 0i32;
             let up = (1 << extra_bits) - 1;
-            let yy = op_pvq_search_n2(x, &mut iy, &mut up_iy, k, up, &mut refine);
+            let yy = op_pvq_search_n2(x, iy, &mut up_iy, k, up, &mut refine);
             collapse_mask = extract_collapse_mask(&up_iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
             ec_enc_uint(ext_enc, (refine + (up - 1) / 2) as u32, up as u32);
@@ -549,7 +603,7 @@ pub fn alg_quant(
             let mut up_iy = vec![0i32; n_usize];
             let mut refine = vec![0i32; n_usize];
             let up = (1 << extra_bits) - 1;
-            let yy = op_pvq_search_extra(x, &mut iy, &mut up_iy, k, up, &mut refine, n);
+            let yy = op_pvq_search_extra(x, iy, &mut up_iy, k, up, &mut refine, n);
             collapse_mask = extract_collapse_mask(&up_iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
             let use_entropy =
@@ -565,11 +619,11 @@ pub fn alg_quant(
                 exp_rotation(x, n, -1, b, k, spread);
             }
         } else {
-            let yy = op_pvq_search(x, &mut iy, k, n, arch);
-            collapse_mask = extract_collapse_mask(&iy, n, b);
+            let yy = op_pvq_search(x, iy, k, n, arch, search);
+            collapse_mask = extract_collapse_mask(iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
             if resynth != 0 {
-                normalise_residual(&iy, x, n, yy, gain);
+                normalise_residual(iy, x, n, yy, gain);
                 exp_rotation(x, n, -1, b, k, spread);
             }
         }
@@ -577,11 +631,11 @@ pub fn alg_quant(
 
     #[cfg(not(feature = "qext"))]
     {
-        let yy = op_pvq_search(x, &mut iy, k, n, arch);
-        collapse_mask = extract_collapse_mask(&iy, n, b);
+        let yy = op_pvq_search(x, iy, k, n, arch, search);
+        collapse_mask = extract_collapse_mask(iy, n, b);
         encode_pulses(&iy[..n as usize], k, enc);
         if resynth != 0 {
-            normalise_residual(&iy, x, n, yy, gain);
+            normalise_residual(iy, x, n, yy, gain);
             exp_rotation(x, n, -1, b, k, spread);
         }
     }
