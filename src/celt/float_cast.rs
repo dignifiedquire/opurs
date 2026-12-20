@@ -49,6 +49,20 @@ pub fn celt_float2int16(input: &[f32], output: &mut [i16], cnt: usize) {
     }
 }
 
+/// Returns C's `(int)x` as the target computes it: x86 gives `i32::MIN` for NaN and values out
+/// of range, and other targets saturate, with NaN as 0.
+#[cfg(feature = "deep-plc")]
+#[inline]
+pub fn double_to_int(x: f64) -> i32 {
+    if cfg!(any(target_arch = "x86", target_arch = "x86_64"))
+        && (x.is_nan() || x >= 2_147_483_648.0 || x <= -2_147_483_649.0)
+    {
+        i32::MIN
+    } else {
+        x as i32
+    }
+}
+
 ///
 /// Matches upstream conversion semantics by target:
 /// - x86/x86_64: use SSE `cvtss2si` (honors current MXCSR rounding mode)

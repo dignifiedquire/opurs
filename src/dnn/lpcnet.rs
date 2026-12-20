@@ -740,23 +740,7 @@ fn queue_features(st: &mut LPCNetPLCState, features: &[f32]) {
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
 pub fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
-    st.enc = LPCNetEncState::new();
-    for row in st.fec.iter_mut() {
-        row.fill(0.0);
-    }
-    st.analysis_gap = true;
-    st.fec_read_pos = 0;
-    st.fec_fill_pos = 0;
-    st.fec_skip = 0;
-    st.analysis_pos = PLC_BUF_SIZE;
-    st.predict_pos = PLC_BUF_SIZE;
-    st.pcm.fill(0.0);
-    st.blend = 0;
-    st.features.fill(0.0);
-    st.cont_features.fill(0.0);
-    st.loss_count = 0;
-    st.plc_net = PLCNetState::new();
-    st.plc_bak = [PLCNetState::new(), PLCNetState::new()];
+    st.reset();
 }
 
 /// Update PLC state with a good (received) frame.
