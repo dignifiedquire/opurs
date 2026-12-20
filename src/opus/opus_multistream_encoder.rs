@@ -57,8 +57,7 @@ pub(crate) enum ChannelSource<'a> {
 impl ChannelSource<'_> {
     /// Copies `frame_size` samples of `src_channel` into every `dst_stride`-th entry of `dst`.
     ///
-    /// Upstream C: src/opus_multistream_encoder.c:opus_copy_channel_in_short,
-    /// opus_copy_channel_in_int24, opus_copy_channel_in_float
+    /// Upstream C: src/opus_multistream_encoder.c:opus_copy_channel_in_short, src/opus_multistream_encoder.c:opus_copy_channel_in_int24, src/opus_multistream_encoder.c:opus_copy_channel_in_float
     fn copy_channel_in(
         &self,
         dst: &mut [f32],
