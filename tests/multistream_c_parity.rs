@@ -1,0 +1,482 @@
+#![cfg(feature = "tools")]
+
+mod test_common;
+
+use opurs::internals::{
+    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BANDWIDTH_FULLBAND,
+    OPUS_BANDWIDTH_NARROWBAND, OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS,
+    OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+};
+use opurs::opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY};
+use opurs::tools::parity::{
+    self, CMultistreamEncoder, DecoderOp, EncoderControl, EncoderLayout, EncoderOp,
+    MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, SampleFormat,
+};
+use opurs::{Application, SampleRate};
+use proptest::prelude::*;
+use proptest::test_runner::TestCaseError;
+use test_common::signal::{render, signal, Signal};
+
+#[cfg(not(feature = "qext"))]
+const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
+#[cfg(feature = "qext")]
+const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
+/// Encoder frame durations, in units of 2.5 ms.
+const FRAME_UNITS: &[usize] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
+const APPLICATIONS: &[i32] = &[
+    OPUS_APPLICATION_VOIP,
+    OPUS_APPLICATION_AUDIO,
+    OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+    OPUS_APPLICATION_RESTRICTED_SILK,
+    OPUS_APPLICATION_RESTRICTED_CELT,
+];
+/// Ambisonics channel counts of orders 0 to 3, with and without two non-diegetic channels.
+const AMBISONICS_CHANNELS: &[i32] = &[1, 3, 4, 6, 9, 11, 16, 18];
+/// Bytes of the largest output buffer.
+const MAX_PACKET: u16 = 20_000;
+
+#[derive(Clone, Copy, Debug)]
+enum Format {
+    I16,
+    I24,
+    F32,
+}
+
+#[derive(Clone, Debug)]
+enum EncoderStep {
+    Control(EncoderControl),
+    Encode {
+        signal: Signal,
+        frame_units: usize,
+        format: Format,
+        max_bytes: u16,
+    },
+    Reset,
+}
+
+#[derive(Clone, Debug)]
+struct EncoderScenario {
+    sample_rate: i32,
+    layout: EncoderLayout,
+    application: i32,
+    steps: Vec<EncoderStep>,
+}
+
+/// A run of frames sharing a signal and frame duration, after `controls` are applied.
+#[derive(Clone, Debug)]
+struct Segment {
+    controls: Vec<EncoderControl>,
+    signal: Signal,
+    frame_units: usize,
+    frames: usize,
+}
+
+#[derive(Clone, Debug)]
+struct Stream {
+    sample_rate: i32,
+    layout: EncoderLayout,
+    application: i32,
+    segments: Vec<Segment>,
+}
+
+/// The `frame_size` of a decode call: the packet's duration, 120 ms, or a raw value.
+#[derive(Clone, Copy, Debug)]
+enum DecodeSize {
+    Exact,
+    Max,
+    Raw(u16),
+}
+
+/// What happens to a packet on its way to the decoder.
+#[derive(Clone, Debug)]
+enum Reception {
+    Received,
+    Corrupted { at: usize, xor: u8 },
+    Truncated { keep: usize },
+    Lost,
+    LostWithFec,
+}
+
+#[derive(Clone, Debug)]
+struct DecoderStep {
+    control: Option<DecoderOp>,
+    reception: Reception,
+    format: SampleFormat,
+    size: DecodeSize,
+}
+
+#[derive(Clone, Debug)]
+struct DecoderScenario {
+    stream: Stream,
+    decoder_rate: i32,
+    steps: Vec<DecoderStep>,
+}
+
+fn explicit_layout() -> impl Strategy<Value = EncoderLayout> {
+    (1..=4i32, 0..=4i32, 1..=8i32)
+        .prop_flat_map(|(streams, coupled, channels)| {
+            let coupled_streams = coupled.min(streams);
+            let decoded = u8::try_from(streams + coupled_streams).unwrap_or(u8::MAX);
+            let entry = prop_oneof![8 => 0..decoded, 1 => Just(255u8)];
+            let mapping = prop::collection::vec(entry, usize::try_from(channels).unwrap_or(1));
+            (Just((streams, coupled_streams, channels)), mapping)
+        })
+        .prop_map(
+            |((streams, coupled_streams, channels), mapping)| EncoderLayout::Explicit {
+                channels,
+                streams,
+                coupled_streams,
+                mapping,
+            },
+        )
+}
+
+fn layout() -> impl Strategy<Value = EncoderLayout> {
+    let surround = |channels: BoxedStrategy<i32>, mapping_family: i32| {
+        channels.prop_map(move |channels| EncoderLayout::Surround {
+            channels,
+            mapping_family,
+        })
+    };
+    prop_oneof![
+        1 => surround((1..=2i32).boxed(), 0),
+        3 => surround((1..=8i32).boxed(), 1),
+        2 => surround(prop::sample::select(AMBISONICS_CHANNELS).boxed(), 2),
+        1 => surround((1..=8i32).boxed(), 255),
+        2 => prop::sample::select(AMBISONICS_CHANNELS)
+            .prop_map(|channels| EncoderLayout::Projection { channels }),
+        2 => explicit_layout(),
+        1 => (0..=12i32, -1..=4i32).prop_map(|(channels, mapping_family)| EncoderLayout::Surround {
+            channels,
+            mapping_family,
+        }),
+    ]
+}
+
+fn encoder_control() -> impl Strategy<Value = EncoderControl> {
+    let bandwidth = prop_oneof![
+        Just(OPUS_AUTO),
+        Just(OPUS_BANDWIDTH_NARROWBAND),
+        Just(OPUS_BANDWIDTH_WIDEBAND),
+        Just(OPUS_BANDWIDTH_FULLBAND),
+        Just(0),
+    ];
+    prop_oneof![
+        4 => prop_oneof![Just(OPUS_AUTO), Just(OPUS_BITRATE_MAX), -10..=0i32, 500..=2_000_000i32]
+            .prop_map(EncoderControl::Bitrate),
+        2 => (-1..=11i32).prop_map(EncoderControl::Complexity),
+        1 => (-1..=2i32).prop_map(EncoderControl::Vbr),
+        1 => (-1..=2i32).prop_map(EncoderControl::VbrConstraint),
+        1 => bandwidth.clone().prop_map(EncoderControl::Bandwidth),
+        1 => bandwidth.prop_map(EncoderControl::MaxBandwidth),
+        1 => prop_oneof![Just(OPUS_AUTO), Just(OPUS_SIGNAL_VOICE), Just(OPUS_SIGNAL_MUSIC), Just(0)]
+            .prop_map(EncoderControl::Signal),
+        1 => prop::sample::select(APPLICATIONS).prop_map(EncoderControl::Application),
+        1 => (-1..=3i32).prop_map(EncoderControl::InbandFec),
+        1 => (-1..=101i32).prop_map(EncoderControl::PacketLossPerc),
+        1 => (-1..=2i32).prop_map(EncoderControl::Dtx),
+        1 => (7..=25i32).prop_map(EncoderControl::LsbDepth),
+        // C stores any duration and fails at the next encode, while opurs rejects an invalid
+        // one when it is set, so only valid durations are compared.
+        1 => (OPUS_FRAMESIZE_ARG..=OPUS_FRAMESIZE_120_MS).prop_map(EncoderControl::ExpertFrameDuration),
+        1 => (-1..=2i32).prop_map(EncoderControl::PredictionDisabled),
+        1 => (-1..=2i32).prop_map(EncoderControl::PhaseInversionDisabled),
+        1 => prop_oneof![Just(OPUS_AUTO), Just(1), Just(2), Just(3)]
+            .prop_map(EncoderControl::ForceChannels),
+        1 => prop_oneof![
+            Just(OPUS_AUTO),
+            Just(MODE_SILK_ONLY),
+            Just(MODE_HYBRID),
+            Just(MODE_CELT_ONLY)
+        ]
+        .prop_map(EncoderControl::ForceMode),
+    ]
+}
+
+fn format() -> impl Strategy<Value = Format> {
+    prop_oneof![Just(Format::I16), Just(Format::I24), Just(Format::F32)]
+}
+
+fn encoder_step() -> impl Strategy<Value = EncoderStep> {
+    prop_oneof![
+        2 => encoder_control().prop_map(EncoderStep::Control),
+        6 => (
+            signal(),
+            prop::sample::select(FRAME_UNITS),
+            format(),
+            prop_oneof![3 => Just(MAX_PACKET), 1 => 0u16..=600],
+        )
+            .prop_map(|(signal, frame_units, format, max_bytes)| EncoderStep::Encode {
+                signal,
+                frame_units,
+                format,
+                max_bytes,
+            }),
+        1 => Just(EncoderStep::Reset),
+    ]
+}
+
+fn encoder_scenario() -> impl Strategy<Value = EncoderScenario> {
+    (
+        prop::sample::select(SAMPLE_RATES),
+        layout(),
+        prop::sample::select(APPLICATIONS),
+        prop::collection::vec(encoder_step(), 1..16),
+    )
+        .prop_map(|(sample_rate, layout, application, mut steps)| {
+            // opurs diverges on the packet after a RESTRICTED_SILK packet longer than 60 ms,
+            // in the single-stream encoder (ledger `opus-enc/restricted-silk-multiframe-leak`).
+            if application == OPUS_APPLICATION_RESTRICTED_SILK {
+                for step in &mut steps {
+                    if let EncoderStep::Encode { frame_units, .. } = step {
+                        *frame_units = (*frame_units).min(24);
+                    }
+                }
+            }
+            EncoderScenario {
+                sample_rate,
+                layout,
+                application,
+                steps,
+            }
+        })
+}
+
+fn stream() -> impl Strategy<Value = Stream> {
+    let segment = (
+        prop::collection::vec(encoder_control(), 0..4),
+        signal(),
+        prop::sample::select(FRAME_UNITS),
+        1..=6usize,
+    )
+        .prop_map(|(controls, signal, frame_units, frames)| Segment {
+            controls,
+            signal,
+            frame_units,
+            frames,
+        });
+    (
+        prop::sample::select(SAMPLE_RATES),
+        layout(),
+        prop::sample::select(&APPLICATIONS[..3]),
+        prop::collection::vec(segment, 1..=3),
+    )
+        .prop_map(|(sample_rate, layout, application, segments)| Stream {
+            sample_rate,
+            layout,
+            application,
+            segments,
+        })
+}
+
+/// Lowers complexities 5 to 10 to 4 when deep PLC is compiled in, as the decoder harness does
+/// (ledger `dnn-osce-dred/decoder-dnn-weights-not-autoloaded`).
+fn cap_decoder_complexity(complexity: i32) -> i32 {
+    if cfg!(feature = "deep-plc") && (5..=10).contains(&complexity) {
+        4
+    } else {
+        complexity
+    }
+}
+
+fn decoder_step() -> impl Strategy<Value = DecoderStep> {
+    let control = prop_oneof![
+        (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
+        (-1..=11i32).prop_map(|c| DecoderOp::SetComplexity(cap_decoder_complexity(c))),
+        any::<bool>().prop_map(DecoderOp::SetPhaseInversionDisabled),
+        any::<bool>().prop_map(DecoderOp::SetIgnoreExtensions),
+        Just(DecoderOp::Reset),
+    ];
+    let reception = prop_oneof![
+        6 => Just(Reception::Received),
+        1 => (any::<usize>(), 1..=255u8).prop_map(|(at, xor)| Reception::Corrupted { at, xor }),
+        1 => any::<usize>().prop_map(|keep| Reception::Truncated { keep }),
+        1 => Just(Reception::Lost),
+        1 => Just(Reception::LostWithFec),
+    ];
+    let format = prop_oneof![
+        Just(SampleFormat::I16),
+        Just(SampleFormat::I24),
+        Just(SampleFormat::F32),
+    ];
+    let size = prop_oneof![
+        6 => Just(DecodeSize::Exact),
+        2 => Just(DecodeSize::Max),
+        1 => (0..=6000u16).prop_map(DecodeSize::Raw),
+    ];
+    (
+        prop::option::weighted(0.1, control),
+        reception,
+        format,
+        size,
+    )
+        .prop_map(|(control, reception, format, size)| DecoderStep {
+            control,
+            reception,
+            format,
+            size,
+        })
+}
+
+fn decoder_scenario() -> impl Strategy<Value = DecoderScenario> {
+    (
+        stream(),
+        // opurs 96 kHz decoders reject SILK and hybrid packets (PLAN.md P0-12).
+        prop::sample::select(&SAMPLE_RATES[..5]),
+        prop::collection::vec(decoder_step(), 1..24),
+    )
+        .prop_map(|(stream, decoder_rate, steps)| DecoderScenario {
+            stream,
+            decoder_rate,
+            steps,
+        })
+}
+
+fn arch_level() -> impl Strategy<Value = i32> {
+    prop::sample::select(parity::arch_levels())
+}
+
+fn convert(pcm: Vec<i16>, format: Format) -> Pcm {
+    match format {
+        Format::I16 => Pcm::I16(pcm),
+        Format::I24 => Pcm::I24(pcm.into_iter().map(|s| i32::from(s) << 8).collect()),
+        Format::F32 => Pcm::F32(pcm.into_iter().map(|s| f32::from(s) / 32768.0).collect()),
+    }
+}
+
+fn frame_size(frame_units: usize, rate: i32) -> usize {
+    frame_units * usize::try_from(rate).unwrap_or(0) / 400
+}
+
+fn fail(context: &str, divergence: parity::Divergence) -> TestCaseError {
+    TestCaseError::fail(format!("{context}: {divergence:?}"))
+}
+
+fn run_encoder(scenario: &EncoderScenario) -> Result<(), TestCaseError> {
+    let sample_rate = SampleRate::try_from(scenario.sample_rate).expect("valid rate");
+    let application = Application::try_from(scenario.application).expect("valid application");
+    let Some(mut pair) = MultistreamEncoderPair::new(sample_rate, &scenario.layout, application)
+        .map_err(|d| fail("create", d))?
+    else {
+        return Ok(());
+    };
+    let channels = usize::try_from(pair.layout().channels).expect("positive channels");
+    let mut t = 0;
+    for (index, step) in scenario.steps.iter().enumerate() {
+        let op = match step {
+            EncoderStep::Control(control) => EncoderOp::Set(*control),
+            EncoderStep::Reset => EncoderOp::Reset,
+            EncoderStep::Encode {
+                signal,
+                frame_units,
+                format,
+                max_bytes,
+            } => {
+                let size = frame_size(*frame_units, scenario.sample_rate);
+                let pcm = render(signal, size, channels, scenario.sample_rate, &mut t);
+                EncoderOp::Encode {
+                    pcm: convert(pcm, *format),
+                    max_bytes: *max_bytes,
+                }
+            }
+        };
+        pair.apply(&op)
+            .map_err(|d| fail(&format!("op {index}"), d))?;
+    }
+    Ok(())
+}
+
+/// A packet and its duration in 2.5 ms units.
+type TimedPacket = (Vec<u8>, usize);
+
+/// Encodes `stream` with the C encoder and returns it with its packets, or `None` if C rejects
+/// the layout.
+fn encode(stream: &Stream) -> Option<(CMultistreamEncoder, Vec<TimedPacket>)> {
+    let mut encoder =
+        CMultistreamEncoder::new(stream.sample_rate, &stream.layout, stream.application).ok()?;
+    let channels = usize::try_from(encoder.layout().channels).ok()?;
+    let mut t = 0;
+    let mut packets = Vec::new();
+    for segment in &stream.segments {
+        for control in &segment.controls {
+            encoder.set(*control);
+        }
+        let size = frame_size(segment.frame_units, stream.sample_rate);
+        for _ in 0..segment.frames {
+            let pcm = render(&segment.signal, size, channels, stream.sample_rate, &mut t);
+            if let Ok(packet) = encoder.encode(&Pcm::I16(pcm), MAX_PACKET) {
+                packets.push((packet, segment.frame_units));
+            }
+        }
+    }
+    Some((encoder, packets))
+}
+
+fn run_decoder(scenario: &DecoderScenario) -> Result<(), TestCaseError> {
+    let Some((encoder, packets)) = encode(&scenario.stream) else {
+        return Ok(());
+    };
+    if packets.is_empty() {
+        return Ok(());
+    }
+    let sample_rate = SampleRate::try_from(scenario.decoder_rate).expect("valid rate");
+    let Some(mut pair) = MultistreamDecoderPair::new(sample_rate, encoder.layout())
+        .map_err(|d| fail("create", d))?
+    else {
+        return Ok(());
+    };
+    for (index, step) in scenario.steps.iter().enumerate() {
+        if let Some(control) = &step.control {
+            pair.apply(control)
+                .map_err(|d| fail(&format!("control {index}"), d))?;
+        }
+        let (packet, frame_units) = &packets[index % packets.len()];
+        let exact = u16::try_from(frame_size(*frame_units, scenario.decoder_rate)).unwrap_or(0);
+        let frame_size = match step.size {
+            DecodeSize::Exact => exact,
+            DecodeSize::Max => u16::try_from(scenario.decoder_rate * 3 / 25).unwrap_or(0),
+            DecodeSize::Raw(size) => size,
+        };
+        let (packet, part, frame_size) = match step.reception {
+            Reception::Received => (packet.clone(), PacketPart::Audio, frame_size),
+            Reception::Corrupted { at, xor } => {
+                let mut packet = packet.clone();
+                if !packet.is_empty() {
+                    let at = at % packet.len();
+                    packet[at] ^= xor;
+                }
+                (packet, PacketPart::Audio, frame_size)
+            }
+            Reception::Truncated { keep } => {
+                let keep = keep % (packet.len() + 1);
+                (packet[..keep].to_vec(), PacketPart::Audio, frame_size)
+            }
+            Reception::Lost => (Vec::new(), PacketPart::Audio, exact),
+            Reception::LostWithFec => (packet.clone(), PacketPart::Fec, exact),
+        };
+        let op = DecoderOp::Decode {
+            packet,
+            part,
+            format: step.format,
+            frame_size,
+        };
+        pair.apply(&op)
+            .map_err(|d| fail(&format!("decode {index}"), d))?;
+    }
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn multistream_encoder_matches_c(scenario in encoder_scenario(), level in arch_level()) {
+        parity::set_arch_cap(level);
+        run_encoder(&scenario)?;
+    }
+
+    #[test]
+    fn multistream_decoder_matches_c(scenario in decoder_scenario(), level in arch_level()) {
+        parity::set_arch_cap(level);
+        run_decoder(&scenario)?;
+    }
+}

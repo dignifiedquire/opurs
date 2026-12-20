@@ -129,7 +129,7 @@ impl OpusProjectionDecoder {
         if frame_size <= 0 {
             return Err(ErrorCode::BadArg);
         }
-        let frame_size = frame_size as usize;
+        let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
@@ -186,7 +186,7 @@ impl OpusProjectionDecoder {
         if frame_size <= 0 {
             return Err(ErrorCode::BadArg);
         }
-        let frame_size = frame_size as usize;
+        let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
@@ -227,7 +227,7 @@ impl OpusProjectionDecoder {
         if frame_size <= 0 {
             return Err(ErrorCode::BadArg);
         }
-        let frame_size = frame_size as usize;
+        let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {

@@ -1464,4 +1464,39 @@ unsafe extern "C" {
         frame_size: ::std::os::raw::c_int,
         decode_fec: ::std::os::raw::c_int,
     ) -> ::std::os::raw::c_int;
+    pub fn opus_projection_encode24(
+        st: *mut ::std::os::raw::c_void,
+        pcm: *const opus_int32,
+        frame_size: ::std::os::raw::c_int,
+        data: *mut ::std::os::raw::c_uchar,
+        max_data_bytes: opus_int32,
+    ) -> ::std::os::raw::c_int;
+    pub fn opus_projection_encode_float(
+        st: *mut ::std::os::raw::c_void,
+        pcm: *const f32,
+        frame_size: ::std::os::raw::c_int,
+        data: *mut ::std::os::raw::c_uchar,
+        max_data_bytes: opus_int32,
+    ) -> ::std::os::raw::c_int;
+    pub fn opus_projection_decode24(
+        st: *mut ::std::os::raw::c_void,
+        data: *const ::std::os::raw::c_uchar,
+        len: opus_int32,
+        pcm: *mut opus_int32,
+        frame_size: ::std::os::raw::c_int,
+        decode_fec: ::std::os::raw::c_int,
+    ) -> ::std::os::raw::c_int;
+    pub fn opus_projection_decode_float(
+        st: *mut ::std::os::raw::c_void,
+        data: *const ::std::os::raw::c_uchar,
+        len: opus_int32,
+        pcm: *mut f32,
+        frame_size: ::std::os::raw::c_int,
+        decode_fec: ::std::os::raw::c_int,
+    ) -> ::std::os::raw::c_int;
+    pub fn opus_projection_decoder_ctl(
+        st: *mut ::std::os::raw::c_void,
+        request: ::std::os::raw::c_int,
+        ...
+    ) -> ::std::os::raw::c_int;
 }

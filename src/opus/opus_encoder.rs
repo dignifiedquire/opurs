@@ -1066,13 +1066,13 @@ fn gain_fade(
 
 /// Upstream C: celt/celt.h:bits_to_bitrate
 #[inline]
-fn bits_to_bitrate(bits: i32, fs: i32, frame_size: i32) -> i32 {
+pub(crate) fn bits_to_bitrate(bits: i32, fs: i32, frame_size: i32) -> i32 {
     bits * (6 * fs / frame_size) / 6
 }
 
 /// Upstream C: celt/celt.h:bitrate_to_bits
 #[inline]
-fn bitrate_to_bits(bitrate: i32, fs: i32, frame_size: i32) -> i32 {
+pub(crate) fn bitrate_to_bits(bitrate: i32, fs: i32, frame_size: i32) -> i32 {
     bitrate * 6 / (6 * fs / frame_size)
 }
 
@@ -2378,7 +2378,7 @@ impl OpusEncoder {
             if self.mode != MODE_CELT_ONLY && frame_size < self.fs / 100 {
                 self.mode = MODE_CELT_ONLY;
             }
-            if self.lfe != 0 {
+            if self.lfe != 0 && self.application != OPUS_APPLICATION_RESTRICTED_SILK {
                 self.mode = MODE_CELT_ONLY;
             }
         } else {

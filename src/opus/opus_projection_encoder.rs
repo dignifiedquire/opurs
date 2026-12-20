@@ -9,7 +9,7 @@ use crate::opus::analysis::DownmixInput;
 use crate::opus::mapping_matrix::MappingMatrix;
 use crate::opus::opus_defines::{OPUS_BAD_ARG, OPUS_OK};
 use crate::opus::opus_encoder::OpusEncoder;
-use crate::opus::opus_multistream_encoder::OpusMSEncoder;
+use crate::opus::opus_multistream_encoder::{ChannelSource, OpusMSEncoder};
 use crate::opus::projection_matrices::projection_matrices_for_order_plus_one;
 
 /// Projection Opus encoder state.
@@ -100,16 +100,17 @@ impl OpusProjectionEncoder {
         coupled_streams: &mut i32,
         application: Application,
     ) -> Result<Self, ErrorCode> {
-        let (s, c, order_plus_one) =
-            get_streams_from_channels(channels, mapping_family).map_err(ErrorCode::from)?;
-        *streams = s;
-        *coupled_streams = c;
-
+        // Upstream's create reports a layout its size calculation rejects as an allocation
+        // failure.
+        let (s, c, order_plus_one) = get_streams_from_channels(channels, mapping_family)
+            .map_err(|_| ErrorCode::AllocFail)?;
         let Some((mixing_matrix_def, demixing_matrix_def)) =
             projection_matrices_for_order_plus_one(order_plus_one)
         else {
-            return Err(ErrorCode::BadArg);
+            return Err(ErrorCode::AllocFail);
         };
+        *streams = s;
+        *coupled_streams = c;
         let mixing_matrix = MappingMatrix::new(
             mixing_matrix_def.rows,
             mixing_matrix_def.cols,
@@ -188,7 +189,7 @@ impl OpusProjectionEncoder {
         let analysis_frame_size = frame_size;
         let frame_size = analysis_frame_size as usize;
         let channels = self.channels as usize;
-        if pcm.len() != frame_size * channels || data.is_empty() {
+        if pcm.len() != frame_size * channels {
             return Err(ErrorCode::BadArg);
         }
         let input_channels = (self.streams + self.coupled_streams) as usize;
@@ -204,13 +205,13 @@ impl OpusProjectionEncoder {
             )?;
         }
         let analysis_input = DownmixInput::Int(pcm);
-        let ret = self.encoder.encode_float_with_analysis(
-            &mixed,
+        let ret = self.encoder.encode_native(
+            &ChannelSource::Float(&mixed),
             analysis_frame_size,
-            16,
-            0,
-            Some(&analysis_input),
             data,
+            16,
+            &analysis_input,
+            0,
         );
         if ret < 0 {
             Err(ErrorCode::from(ret))
@@ -234,7 +235,7 @@ impl OpusProjectionEncoder {
         let analysis_frame_size = frame_size;
         let frame_size = analysis_frame_size as usize;
         let channels = self.channels as usize;
-        if pcm.len() != frame_size * channels || data.is_empty() {
+        if pcm.len() != frame_size * channels {
             return Err(ErrorCode::BadArg);
         }
         let input_channels = (self.streams + self.coupled_streams) as usize;
@@ -250,13 +251,13 @@ impl OpusProjectionEncoder {
             )?;
         }
         let analysis_input = DownmixInput::Float(pcm);
-        let ret = self.encoder.encode_float_with_analysis(
-            &mixed,
+        let ret = self.encoder.encode_native(
+            &ChannelSource::Float(&mixed),
             analysis_frame_size,
-            24,
-            1,
-            Some(&analysis_input),
             data,
+            24,
+            &analysis_input,
+            1,
         );
         if ret < 0 {
             Err(ErrorCode::from(ret))
@@ -280,7 +281,7 @@ impl OpusProjectionEncoder {
         let analysis_frame_size = frame_size;
         let frame_size = analysis_frame_size as usize;
         let channels = self.channels as usize;
-        if pcm.len() != frame_size * channels || data.is_empty() {
+        if pcm.len() != frame_size * channels {
             return Err(ErrorCode::BadArg);
         }
         let input_channels = (self.streams + self.coupled_streams) as usize;
@@ -295,14 +296,23 @@ impl OpusProjectionEncoder {
                 frame_size,
             )?;
         }
-        let analysis_input = DownmixInput::Int24(pcm);
-        let ret = self.encoder.encode_float_with_analysis(
-            &mixed,
+        // Upstream analyzes this input with `downmix_int`, reading the 32-bit samples as
+        // 16-bit halves in memory order.
+        let halves: Vec<i16> = pcm
+            .iter()
+            .flat_map(|sample| {
+                let [b0, b1, b2, b3] = sample.to_ne_bytes();
+                [i16::from_ne_bytes([b0, b1]), i16::from_ne_bytes([b2, b3])]
+            })
+            .collect();
+        let analysis_input = DownmixInput::Int(&halves);
+        let ret = self.encoder.encode_native(
+            &ChannelSource::Float(&mixed),
             analysis_frame_size,
-            24,
-            0,
-            Some(&analysis_input),
             data,
+            24,
+            &analysis_input,
+            0,
         );
         if ret < 0 {
             Err(ErrorCode::from(ret))

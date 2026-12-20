@@ -27,7 +27,7 @@ pub struct OpusMSDecoder {
 
 impl OpusMSDecoder {
     #[inline]
-    fn max_decode_frame_size(&self) -> i32 {
+    pub(crate) fn max_decode_frame_size(&self) -> i32 {
         self.sample_rate / 25 * 3
     }
 
@@ -241,7 +241,8 @@ impl OpusMSDecoder {
         }
 
         let do_plc = data.is_empty();
-        let mut frame_size = frame_size;
+        // Upstream limits the frame size to 120 ms before decoding any stream.
+        let mut frame_size = frame_size.min(self.max_decode_frame_size());
         if !do_plc && data.len() < (2 * self.layout.streams() - 1) as usize {
             return Err(OPUS_INVALID_PACKET);
         }
