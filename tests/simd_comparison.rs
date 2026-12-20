@@ -17,6 +17,11 @@ use opurs::internals::{
     xcorr_kernel, Arch,
 };
 
+/// Returns the detected arch tier, lowered to a C arch level.
+fn tier(level: i32) -> Arch {
+    opurs::internals::opus_select_arch().capped(level)
+}
+
 /// Simple deterministic pseudo-random number generator
 struct Rng(u64);
 impl Rng {
@@ -68,7 +73,7 @@ fn compare_celt_inner_prod_sse() {
             let x: Vec<f32> = (0..n).map(|_| rng.next_f32()).collect();
             let y: Vec<f32> = (0..n).map(|_| rng.next_f32()).collect();
 
-            let rust_result = celt_inner_prod(&x, &y, n, Arch::Sse);
+            let rust_result = celt_inner_prod(&x, &y, n, tier(1));
             let c_result = unsafe { celt_inner_prod_sse(x.as_ptr(), y.as_ptr(), n as i32) };
 
             if rust_result.to_bits() != c_result.to_bits() {
@@ -101,7 +106,7 @@ fn compare_dual_inner_prod_sse() {
             let y01: Vec<f32> = (0..n).map(|_| rng.next_f32()).collect();
             let y02: Vec<f32> = (0..n).map(|_| rng.next_f32()).collect();
 
-            let (rust_xy1, rust_xy2) = dual_inner_prod(&x, &y01, &y02, n, Arch::Sse);
+            let (rust_xy1, rust_xy2) = dual_inner_prod(&x, &y01, &y02, n, tier(1));
             let (mut c_xy1, mut c_xy2) = (0.0f32, 0.0f32);
             unsafe {
                 dual_inner_prod_sse(
@@ -149,7 +154,7 @@ fn compare_xcorr_kernel_sse() {
             ];
 
             let mut rust_sum = init_sum;
-            xcorr_kernel(&x, &y, &mut rust_sum, len, Arch::Sse);
+            xcorr_kernel(&x, &y, &mut rust_sum, len, tier(1));
             let mut c_sum = init_sum;
             unsafe {
                 xcorr_kernel_sse(x.as_ptr(), y.as_ptr(), c_sum.as_mut_ptr(), len as i32);
@@ -201,7 +206,7 @@ fn compare_comb_filter_const_sse() {
                 g10,
                 g11,
                 g12,
-                Arch::Sse,
+                tier(1),
             );
 
             // C version: x pointer is at x_start, uses negative indexing for x[-T-2..]
@@ -256,7 +261,7 @@ fn compare_op_pvq_search_sse2() {
                 let mut rust_iy = vec![0i32; N];
                 let mut c_iy = vec![0i32; N];
 
-                let rust_yy = op_pvq_search(&mut rust_X, &mut rust_iy, K, N as i32, Arch::Sse2);
+                let rust_yy = op_pvq_search(&mut rust_X, &mut rust_iy, K, N as i32, tier(2));
                 let c_yy = unsafe {
                     op_pvq_search_sse2(c_X.as_mut_ptr(), c_iy.as_mut_ptr(), K, N as i32, 4)
                 };
@@ -293,7 +298,7 @@ fn compare_celt_pitch_xcorr_avx2() {
             let y: Vec<f32> = (0..len + max_pitch).map(|_| rng.next_f32()).collect();
 
             let mut rust_xcorr = vec![0.0f32; max_pitch];
-            celt_pitch_xcorr(&x, &y, &mut rust_xcorr, len, Arch::Avx2);
+            celt_pitch_xcorr(&x, &y, &mut rust_xcorr, len, tier(4));
 
             let mut c_xcorr = vec![0.0f32; max_pitch];
             unsafe {
