@@ -988,7 +988,7 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
 #[test]
 fn projection_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
     let (mut enc, streams, coupled_streams, demixing) = make_projection_codec_pair();
-    enc.set_bitrate(Bitrate::Bits(192_000));
+    enc.set_bitrate(Bitrate::Bits(256_000));
     enc.set_complexity(10).expect("set complexity");
     enc.set_qext(true);
 
@@ -1322,7 +1322,7 @@ rust_rng_with_ext={}, c_rng_with_ext={}",
 #[test]
 fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
     let (mut enc, streams, coupled_streams, demixing) = make_projection_codec_pair();
-    enc.set_bitrate(Bitrate::Bits(192_000));
+    enc.set_bitrate(Bitrate::Bits(256_000));
     enc.set_complexity(10).expect("set complexity");
     enc.set_qext(true);
 

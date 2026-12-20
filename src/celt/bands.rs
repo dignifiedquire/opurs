@@ -2488,6 +2488,12 @@ pub fn quant_all_bands<'a>(
                 x_cm as i32,
                 ec,
             );
+            // Upstream's decoder scratch for the last effective band is that band of X, so Y's
+            // copy of its lowband into the scratch overwrites the decoded X.
+            let scratch_is_x_band = need_x_scratch && !can_use_x_tail_scratch;
+            if scratch_is_x_band {
+                _lowband_scratch[..n].copy_from_slice(&x_band_src[band_start..band_start + n]);
+            }
             // Same lowband copy approach for channel 2.
             let mut lowband_y_buf = [0.0f32; 176];
             if effective_lowband != -1 {
@@ -2533,6 +2539,9 @@ pub fn quant_all_bands<'a>(
                 y_cm as i32,
                 ec,
             );
+            if scratch_is_x_band {
+                x_band_src[band_start..band_start + n].copy_from_slice(&_lowband_scratch[..n]);
+            }
         } else {
             // Copy lowband data to a temp buffer so lowband_out can borrow _norm mutably.
             // The lowband read range may overlap with the lowband_out write range.
@@ -2558,6 +2567,8 @@ pub fn quant_all_bands<'a>(
                     );
                     let cm: u32 = x_cm | y_cm;
                     let ec_save = ec.save();
+                    #[cfg(feature = "qext")]
+                    let ext_ec_save = ctx.ext_ec.save();
                     let ctx_save = ctx.snapshot();
                     _x_save[..n].copy_from_slice(&x_band[..n]);
                     _y_save[..n].copy_from_slice(&y_band[..n]);
@@ -2598,6 +2609,8 @@ pub fn quant_all_bands<'a>(
                         + w[1] * celt_inner_prod(&_y_save[..n], &y_band[..n], n, arch);
                     let cm2: u32 = x_cm;
                     let ec_save2 = ec.save();
+                    #[cfg(feature = "qext")]
+                    let ext_ec_save2 = ctx.ext_ec.save();
                     let ctx_save2 = ctx.snapshot();
                     _x_save2[..n].copy_from_slice(&x_band[..n]);
                     _y_save2[..n].copy_from_slice(&y_band[..n]);
@@ -2613,8 +2626,15 @@ pub fn quant_all_bands<'a>(
                     debug_assert!(save_bytes <= MAX_SAVE);
                     let mut bytes_save = [0u8; MAX_SAVE];
                     bytes_save[..save_bytes].copy_from_slice(&ec.buf[nstart_bytes..nend_bytes]);
+                    // The QEXT payload can exceed `MAX_SAVE` bytes.
+                    #[cfg(feature = "qext")]
+                    let ext_bytes = ext_ec_save.offs as usize..ext_ec_save.storage as usize;
+                    #[cfg(feature = "qext")]
+                    let ext_bytes_save = ctx.ext_ec.buf[ext_bytes.clone()].to_vec();
                     // Restore state for round +1
                     ec.restore(ec_save);
+                    #[cfg(feature = "qext")]
+                    ctx.ext_ec.restore(ext_ec_save);
                     ctx.restore(ctx_save);
                     x_band[..n].copy_from_slice(&_x_save[..n]);
                     y_band[..n].copy_from_slice(&_y_save[..n]);
@@ -2686,6 +2706,11 @@ pub fn quant_all_bands<'a>(
                                 .copy_from_slice(&_norm_save2[..n]);
                         }
                         ec.buf[nstart_bytes..nend_bytes].copy_from_slice(&bytes_save[..save_bytes]);
+                        #[cfg(feature = "qext")]
+                        {
+                            ctx.ext_ec.restore(ext_ec_save2);
+                            ctx.ext_ec.buf[ext_bytes].copy_from_slice(&ext_bytes_save);
+                        }
                     }
                 } else {
                     ctx.theta_round = 0;

@@ -512,6 +512,9 @@ macro_rules! set_control {
             // C's multistream and projection encoders have no DRED request.
             #[cfg(feature = "dred")]
             EncoderControl::DredDuration(_) => OPUS_UNIMPLEMENTED,
+            // C forwards this request to every stream.
+            #[cfg(feature = "qext")]
+            EncoderControl::Qext(v) => set_flag(v, |on| rust.set_qext(on)),
         };
         Some(status)
     }};

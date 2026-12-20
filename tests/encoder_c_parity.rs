@@ -119,6 +119,8 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
         ]
         .prop_map(EncoderControl::ForceMode),
     ];
+    #[cfg(feature = "qext")]
+    let shape = prop_oneof![5 => shape, 1 => flag().prop_map(EncoderControl::Qext)];
     prop_oneof![rate, shape]
 }
 

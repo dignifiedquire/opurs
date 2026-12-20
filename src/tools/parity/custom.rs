@@ -54,6 +54,9 @@ pub enum CustomEncoderControl {
     LsbDepth(i32),
     /// `CELT_SET_SIGNALLING`.
     Signalling(i32),
+    /// `OPUS_SET_QEXT`.
+    #[cfg(feature = "qext")]
+    Qext(i32),
 }
 
 impl CustomEncoderControl {
@@ -67,6 +70,8 @@ impl CustomEncoderControl {
             Self::PacketLossPerc(v) => (OPUS_SET_PACKET_LOSS_PERC_REQUEST, v),
             Self::LsbDepth(v) => (OPUS_SET_LSB_DEPTH_REQUEST, v),
             Self::Signalling(v) => (CELT_SET_SIGNALLING_REQUEST, v),
+            #[cfg(feature = "qext")]
+            Self::Qext(v) => (OPUS_SET_QEXT_REQUEST, v),
         }
     }
 }
@@ -223,6 +228,8 @@ impl CustomEncoderPair {
                     CustomEncoderControl::PacketLossPerc(v) => rust.set_loss_rate(v),
                     CustomEncoderControl::LsbDepth(v) => rust.set_lsb_depth(v),
                     CustomEncoderControl::Signalling(v) => rust.set_signalling(v),
+                    #[cfg(feature = "qext")]
+                    CustomEncoderControl::Qext(v) => rust.set_enable_qext(v),
                 }
             }
             CustomEncoderOp::Reset => {

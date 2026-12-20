@@ -144,7 +144,7 @@ fn sample_format() -> impl Strategy<Value = SampleFormat> {
 }
 
 fn encoder_control() -> impl Strategy<Value = CustomEncoderControl> {
-    prop_oneof![
+    let control = prop_oneof![
         (-1..=11i32).prop_map(CustomEncoderControl::Complexity),
         prop_oneof![Just(OPUS_BITRATE_MAX), -10..=600i32, 500..=1_600_000i32]
             .prop_map(CustomEncoderControl::Bitrate),
@@ -153,7 +153,10 @@ fn encoder_control() -> impl Strategy<Value = CustomEncoderControl> {
         (-1..=101i32).prop_map(CustomEncoderControl::PacketLossPerc),
         (7..=25i32).prop_map(CustomEncoderControl::LsbDepth),
         (-1..=2i32).prop_map(CustomEncoderControl::Signalling),
-    ]
+    ];
+    #[cfg(feature = "qext")]
+    let control = prop_oneof![7 => control, 2 => (-1..=2i32).prop_map(CustomEncoderControl::Qext)];
+    control
 }
 
 fn encoder_op() -> impl Strategy<Value = CustomEncoderOp> {
@@ -379,29 +382,6 @@ fn encode(scenario: &DecoderScenario) -> Vec<Vec<u8>> {
 }
 
 /// Turns the packets into decoder operations by the scenario's steps.
-/// Returns, per encoded frame, whether the C encoder had QEXT enabled.
-#[cfg(feature = "qext")]
-fn qext_frames(scenario: &DecoderScenario) -> Vec<bool> {
-    let mut enabled = false;
-    scenario
-        .segments
-        .iter()
-        .flat_map(|segment| {
-            for &(request, value) in &segment.controls {
-                if request == OPUS_SET_QEXT_REQUEST && (0..=1).contains(&value) {
-                    enabled = value == 1;
-                }
-            }
-            std::iter::repeat_n(enabled, segment.frames)
-        })
-        .collect()
-}
-
-#[cfg(not(feature = "qext"))]
-fn qext_frames(scenario: &DecoderScenario) -> Vec<bool> {
-    vec![false; scenario.segments.iter().map(|s| s.frames).sum()]
-}
-
 fn build_decoder_ops(scenario: &DecoderScenario, packets: &[Vec<u8>]) -> Vec<CustomDecoderOp> {
     let (_, short_mdct_size) = scenario.mode;
     let durations: Vec<u16> = scenario
@@ -412,7 +392,6 @@ fn build_decoder_ops(scenario: &DecoderScenario, packets: &[Vec<u8>]) -> Vec<Cus
             std::iter::repeat_n(samples, s.frames)
         })
         .collect();
-    let qext = qext_frames(scenario);
     let mut ops = Vec::new();
     for (index, (packet, &duration)) in packets.iter().zip(&durations).enumerate() {
         let step = &scenario.steps[index % scenario.steps.len()];
@@ -420,11 +399,6 @@ fn build_decoder_ops(scenario: &DecoderScenario, packets: &[Vec<u8>]) -> Vec<Cus
             ops.push(control.clone());
         }
         let packet = match step.reception {
-            // Damage can turn payload bytes into a QEXT payload, which opurs decodes differently
-            // from C (PLAN.md P2 item 1), so frames encoded with QEXT arrive intact.
-            Reception::Corrupted { .. } | Reception::Truncated { .. } if qext[index] => {
-                packet.clone()
-            }
             Reception::Received => packet.clone(),
             Reception::Corrupted { at, xor } => {
                 let mut packet = packet.clone();

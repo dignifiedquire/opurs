@@ -860,6 +860,9 @@ pub enum EncoderControl {
     /// The `OPUS_SET_DRED_DURATION` request.
     #[cfg(feature = "dred")]
     DredDuration(i32),
+    /// The `OPUS_SET_QEXT` request.
+    #[cfg(feature = "qext")]
+    Qext(i32),
 }
 
 impl EncoderControl {
@@ -885,6 +888,8 @@ impl EncoderControl {
             Self::ForceMode(v) => (OPUS_SET_FORCE_MODE_REQUEST, v),
             #[cfg(feature = "dred")]
             Self::DredDuration(v) => (OPUS_SET_DRED_DURATION_REQUEST, v),
+            #[cfg(feature = "qext")]
+            Self::Qext(v) => (OPUS_SET_QEXT_REQUEST, v),
         }
     }
 }
@@ -976,6 +981,9 @@ pub struct EncoderState {
     /// The DRED duration in 10 ms frames.
     #[cfg(feature = "dred")]
     pub dred_duration: i32,
+    /// 1 if QEXT is enabled.
+    #[cfg(feature = "qext")]
+    pub qext: i32,
 }
 
 impl EncoderState {
@@ -1002,6 +1010,8 @@ impl EncoderState {
             final_range: encoder.final_range(),
             #[cfg(feature = "dred")]
             dred_duration: encoder.dred_duration(),
+            #[cfg(feature = "qext")]
+            qext: i32::from(encoder.qext()),
         }
     }
 
@@ -1028,6 +1038,8 @@ impl EncoderState {
             final_range: encoder.final_range(),
             #[cfg(feature = "dred")]
             dred_duration: encoder.get(crate::opus::opus_defines::OPUS_GET_DRED_DURATION_REQUEST),
+            #[cfg(feature = "qext")]
+            qext: encoder.get(crate::opus::opus_defines::OPUS_GET_QEXT_REQUEST),
         }
     }
 }
@@ -1166,6 +1178,8 @@ impl EncoderPair {
             EncoderControl::DredDuration(v) => {
                 to_status(rust.set_dred_duration(v).map(|()| OPUS_OK))
             }
+            #[cfg(feature = "qext")]
+            EncoderControl::Qext(v) => set_flag(v, |on| rust.set_qext(on)),
         };
         Some(status)
     }

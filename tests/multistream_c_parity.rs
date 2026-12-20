@@ -162,7 +162,7 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
         Just(OPUS_BANDWIDTH_FULLBAND),
         Just(0),
     ];
-    prop_oneof![
+    let control = prop_oneof![
         4 => prop_oneof![Just(OPUS_AUTO), Just(OPUS_BITRATE_MAX), -10..=0i32, 500..=2_000_000i32]
             .prop_map(EncoderControl::Bitrate),
         2 => (-1..=11i32).prop_map(EncoderControl::Complexity),
@@ -191,7 +191,10 @@ fn encoder_control() -> impl Strategy<Value = EncoderControl> {
             Just(MODE_CELT_ONLY)
         ]
         .prop_map(EncoderControl::ForceMode),
-    ]
+    ];
+    #[cfg(feature = "qext")]
+    let control = prop_oneof![20 => control, 1 => (-1..=2i32).prop_map(EncoderControl::Qext)];
+    control
 }
 
 fn format() -> impl Strategy<Value = Format> {

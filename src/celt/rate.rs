@@ -805,29 +805,28 @@ pub fn clt_compute_extra_allocation(
             let iu = i as usize;
             sum += ncoef[iu] as f32 * flat_e[iu];
         }
+        // The float build's `SHL32(x, 10)` leaves `x` unscaled, so the budget and caps stay in
+        // whole bits here.
         let total_shifted = total >> BITRES;
-        let mut fill: f32 = ((total_shifted as f32) * 1024.0 + sum) / tot_samples as f32;
+        let mut fill: f32 = (total_shifted as f32 + sum) / tot_samples as f32;
 
         // Iteratively refine the fill level considering depth min and cap.
         for _iter in 0..10 {
             sum = 0.0;
             for i in start..tot_bands {
                 let iu = i as usize;
-                let clamped = (flat_e[iu] - fill)
-                    .max(min_arr[iu])
-                    .min(cap[iu] as f32 * 1024.0);
+                let clamped = (flat_e[iu] - fill).max(min_arr[iu]).min(cap[iu] as f32);
                 sum += ncoef[iu] as f32 * clamped;
             }
-            fill -= ((total_shifted as f32) * 1024.0 - sum) / tot_samples as f32;
+            fill -= (total_shifted as f32 - sum) / tot_samples as f32;
         }
 
         // Convert fill level to depth and encode
         for i in start..tot_bands {
             let iu = i as usize;
-            let clamped = (flat_e[iu] - fill)
-                .max(min_arr[iu])
-                .min(cap[iu] as f32 * 1024.0);
-            depth[iu] = (0.5 + 4.0 * clamped).floor() as i32;
+            let clamped = (flat_e[iu] - fill).max(min_arr[iu]).min(cap[iu] as f32);
+            // Upstream rounds with the double `.5`.
+            depth[iu] = (0.5 + f64::from(4.0 * clamped)).floor() as i32;
 
             if ec_tell_frac(ec) + 80 < (ec.storage * 8) << BITRES {
                 ec_enc_depth(ec, depth[iu], 4 * cap[iu], &mut last);
