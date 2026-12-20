@@ -1,7 +1,7 @@
 //! x86/x86_64 AVX2+FMA SIMD implementations for DNN vector primitives.
 //!
 //! All functions require `#[target_feature(enable = "avx2", enable = "fma")]`
-//! and are called only after cpufeatures detection confirms AVX2+FMA support.
+//! and are called only after runtime feature detection confirms AVX2+FMA support.
 //!
 //! Port of `dnn/vec_avx.h` from libopus 1.6.1.
 
@@ -214,7 +214,7 @@ unsafe fn exp4_approx_sse4_1(x: __m128) -> __m128 {
 /// Scalar tanh via AVX2 broadcast. Port of `vec_avx.h:tanh_approx` (AVX path).
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn tanh_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
@@ -225,7 +225,7 @@ pub unsafe fn tanh_approx_avx2(x: f32) -> f32 {
 /// Scalar sigmoid via AVX2 broadcast. Port of `vec_avx.h:sigmoid_approx` (AVX path).
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn sigmoid_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
@@ -236,7 +236,7 @@ pub unsafe fn sigmoid_approx_avx2(x: f32) -> f32 {
 /// Scalar tanh via SSE2 broadcast. Port of non-AVX `vec_avx.h:tanh_approx`.
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn tanh_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
@@ -247,7 +247,7 @@ pub unsafe fn tanh_approx_sse2(x: f32) -> f32 {
 /// Scalar sigmoid via SSE2 broadcast. Port of non-AVX `vec_avx.h:sigmoid_approx`.
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn sigmoid_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
@@ -258,7 +258,7 @@ pub unsafe fn sigmoid_approx_sse2(x: f32) -> f32 {
 /// Scalar exp via AVX2 broadcast. Port of `vec_avx.h:lpcnet_exp` (AVX path).
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn lpcnet_exp_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
@@ -269,7 +269,7 @@ pub unsafe fn lpcnet_exp_avx2(x: f32) -> f32 {
 /// Scalar exp via SSE2 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn lpcnet_exp_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
@@ -280,7 +280,7 @@ pub unsafe fn lpcnet_exp_sse2(x: f32) -> f32 {
 /// Scalar exp via SSE4.1 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
 ///
 /// # Safety
-/// Requires SSE4.1 support (checked by caller via cpufeatures).
+/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
 pub unsafe fn lpcnet_exp_sse4_1(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
@@ -296,7 +296,7 @@ pub unsafe fn lpcnet_exp_sse4_1(x: f32) -> f32 {
 /// Port of `vec_avx.h:vec_tanh` (AVX path).
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn vec_tanh_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -319,7 +319,7 @@ pub unsafe fn vec_tanh_avx2(y: &mut [f32], x: &[f32]) {
 /// Port of `vec_avx.h:vec_sigmoid` (AVX path).
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn vec_sigmoid_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -340,7 +340,7 @@ pub unsafe fn vec_sigmoid_avx2(y: &mut [f32], x: &[f32]) {
 /// SSE2 batch tanh approximation. Port of non-AVX `vec_avx.h:vec_tanh`.
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn vec_tanh_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -360,7 +360,7 @@ pub unsafe fn vec_tanh_sse2(y: &mut [f32], x: &[f32]) {
 /// SSE2 batch sigmoid approximation. Port of non-AVX `vec_avx.h:vec_sigmoid`.
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn vec_sigmoid_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -381,7 +381,7 @@ pub unsafe fn vec_sigmoid_sse2(y: &mut [f32], x: &[f32]) {
 /// Port of `vec_avx.h:softmax`.
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn softmax_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -402,7 +402,7 @@ pub unsafe fn softmax_avx2(y: &mut [f32], x: &[f32]) {
 /// SSE2 batch softmax (unnormalized exp). Port of non-AVX `vec_avx.h:softmax`.
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn softmax_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -422,7 +422,7 @@ pub unsafe fn softmax_sse2(y: &mut [f32], x: &[f32]) {
 /// SSE4.1 batch softmax (unnormalized exp). Port of non-AVX `vec_avx.h:softmax`.
 ///
 /// # Safety
-/// Requires SSE4.1 support (checked by caller via cpufeatures).
+/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
 pub unsafe fn softmax_sse4_1(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -447,7 +447,7 @@ pub unsafe fn softmax_sse4_1(y: &mut [f32], x: &[f32]) {
 /// Port of `vec_avx.h:sgemv`.
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn sgemv_avx2(
     out: &mut [f32],
@@ -514,7 +514,7 @@ pub unsafe fn sgemv_avx2(
 /// Port of non-AVX `vec_avx.h:sgemv`.
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn sgemv_sse2(
     out: &mut [f32],
@@ -554,7 +554,7 @@ pub unsafe fn sgemv_sse2(
 /// Port of `vec_avx.h:sparse_sgemv8x4`.
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn sparse_sgemv8x4_avx2(
     out: &mut [f32],
@@ -602,7 +602,7 @@ pub unsafe fn sparse_sgemv8x4_avx2(
 /// Port of non-AVX `vec_avx.h:sparse_sgemv8x4`.
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn sparse_sgemv8x4_sse2(
     out: &mut [f32],
@@ -723,7 +723,7 @@ unsafe fn opus_mm256_dpbusds_epi32(src: __m256i, a: __m256i, b: __m256i) -> __m2
 /// Uses unsigned u8 quantization (127 + round(127*x)) with dpbusds emulation.
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn cgemv8x4_avx2(
     out: &mut [f32],
@@ -792,7 +792,7 @@ pub unsafe fn cgemv8x4_avx2(
 /// Port of `vec_avx.h:sparse_cgemv8x4`.
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn sparse_cgemv8x4_avx2(
     out: &mut [f32],

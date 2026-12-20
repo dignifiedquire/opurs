@@ -45,9 +45,6 @@ itertools = "0.13.0"
 # idiomatic error types
 thiserror = "2"
 
-# runtime CPU feature detection for SIMD dispatch
-cpufeatures = { version = "0.2", optional = true }
-
 # for dumping data in ent-dump
 hex = { version = "0.4.3", optional = true }
 
@@ -127,7 +124,7 @@ assertions = ["libopus-sys?/assertions"]
 
 # SIMD acceleration via platform intrinsics (SSE/AVX on x86, NEON on aarch64)
 # When tools is also enabled, forwards simd to libopus-sys for C SIMD compilation
-simd = ["dep:cpufeatures", "libopus-sys?/simd"]
+simd = ["libopus-sys?/simd"]
 
 # dumps calls to entropy coder to console for easier upstream divergence debugging
 # (it's not _only_ entropy coder actually, there are some additional prints where it was found necessary)

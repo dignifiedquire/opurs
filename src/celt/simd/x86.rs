@@ -1,7 +1,7 @@
 //! x86/x86_64 SIMD implementations for CELT functions.
 //!
 //! SSE, SSE2, SSE4.1, and AVX2 intrinsics for pitch analysis and related functions.
-//! All functions require `#[target_feature]` and are called only after cpufeatures detection.
+//! All functions require `#[target_feature]` and are called only after runtime feature detection.
 
 #[cfg(target_arch = "x86")]
 use core::arch::x86::*;
@@ -12,7 +12,7 @@ use core::arch::x86_64::*;
 /// Port of `celt/x86/pitch_sse.c:xcorr_kernel_sse`.
 ///
 /// # Safety
-/// Requires SSE support (checked by caller via cpufeatures).
+/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
 pub unsafe fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
@@ -88,7 +88,7 @@ pub unsafe fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: us
 /// Uses FMA (`_mm256_fmadd_ps`) to match C reference exactly.
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
     debug_assert!(x.len() >= len);
@@ -165,7 +165,7 @@ unsafe fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize
 /// Tail uses scalar `celt_inner_prod` (dispatched to SSE via RTCD), matching C.
 ///
 /// # Safety
-/// Requires AVX2+FMA support (checked by caller via cpufeatures).
+/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 pub unsafe fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
@@ -198,7 +198,7 @@ pub unsafe fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len
 /// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse`.
 ///
 /// # Safety
-/// Requires SSE support (checked by caller via cpufeatures).
+/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
 pub unsafe fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
     debug_assert!(x.len() >= n);
@@ -237,7 +237,7 @@ pub unsafe fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
 /// Port of `celt/x86/pitch_sse.c:dual_inner_prod_sse`.
 ///
 /// # Safety
-/// Requires SSE support (checked by caller via cpufeatures).
+/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
 pub unsafe fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
     debug_assert!(x.len() >= n);
@@ -291,7 +291,7 @@ pub unsafe fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize)
 /// which may produce slightly different results from scalar (this matches C behavior).
 ///
 /// # Safety
-/// Requires SSE2 support (checked by caller via cpufeatures).
+/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
     let n = n_i32 as usize;
@@ -462,7 +462,7 @@ pub unsafe fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32
 /// offsets into the buffer slices.
 ///
 /// # Safety
-/// Requires SSE support (checked by caller via cpufeatures).
+/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
 pub unsafe fn comb_filter_const_sse(
     y: &mut [f32],
@@ -515,7 +515,7 @@ pub unsafe fn comb_filter_const_sse(
 /// SSE implementation of in-place `comb_filter_const`.
 ///
 /// # Safety
-/// Requires SSE support (checked by caller via cpufeatures).
+/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
 pub unsafe fn comb_filter_const_inplace_sse(
     buf: &mut [f32],
