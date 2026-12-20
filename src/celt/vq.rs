@@ -581,10 +581,13 @@ pub fn alg_quant(
     collapse_mask
 }
 
+/// `iy` is scratch of at least `n` values, overwritten with the decoded pulses.
+///
 /// Upstream C: celt/vq.c:alg_unquant
 #[inline]
 pub fn alg_unquant(
     x: &mut [f32],
+    iy: &mut [i32],
     n: i32,
     k: i32,
     spread: i32,
@@ -596,7 +599,6 @@ pub fn alg_unquant(
 ) -> u32 {
     debug_assert!(k > 0);
     debug_assert!(n > 1);
-    let mut iy = [0i32; 176];
     #[cfg(feature = "qext")]
     let mut ryy = decode_pulses(&mut iy[..n as usize], k, dec);
     #[cfg(not(feature = "qext"))]
@@ -661,9 +663,9 @@ pub fn alg_unquant(
 
     #[cfg(feature = "qext")]
     let _ = yy_shift; // used by fixed-point only
-    normalise_residual(&iy, x, n, ryy, gain);
+    normalise_residual(iy, x, n, ryy, gain);
     exp_rotation(x, n, -1, b, k, spread);
-    extract_collapse_mask(&iy, n, b)
+    extract_collapse_mask(iy, n, b)
 }
 
 /// Upstream C: celt/vq.c:renormalise_vector

@@ -47,6 +47,8 @@ struct BandCtx<'a, 'b> {
     theta_round: i32,
     disable_inv: i32,
     avoid_split_noise: i32,
+    /// Scratch for the pulses `alg_unquant` decodes, zeroed once per frame instead of per band.
+    pulse_scratch: [i32; 176],
     #[cfg(feature = "qext")]
     ext_ec: &'b mut EcCtx<'a>,
     #[cfg(feature = "qext")]
@@ -1269,6 +1271,7 @@ fn quant_partition(
             } else {
                 cm = alg_unquant(
                     &mut x[..n as usize],
+                    &mut ctx.pulse_scratch,
                     n,
                     k,
                     spread,
@@ -2005,7 +2008,11 @@ pub fn quant_all_bands<'a>(
     let blocks: i32 = if short_blocks != 0 { m_stride } else { 1 };
     let norm_size = (m_stride * e_bands[m.nb_ebands - 1] as i32 - norm_offset) as usize;
     // channels * norm_size max: 2 * m_stride * e_bands[last]. Stereo QEXT 96kHz = 2 * 8 * 240 = 3840.
+    // Without QEXT only the 48 kHz mode exists, so it is 2 * 8 * 78.
+    #[cfg(feature = "qext")]
     const MAX_NORM: usize = 6000;
+    #[cfg(not(feature = "qext"))]
+    const MAX_NORM: usize = 2 * 8 * 78;
     debug_assert!(channels as usize * norm_size <= MAX_NORM);
     let mut _norm = [0.0f32; MAX_NORM];
 
@@ -2049,6 +2056,7 @@ pub fn quant_all_bands<'a>(
         disable_inv,
         theta_round: 0,
         avoid_split_noise: (blocks > 1) as i32,
+        pulse_scratch: [0; 176],
         #[cfg(feature = "qext")]
         ext_ec,
         #[cfg(feature = "qext")]
@@ -2065,6 +2073,12 @@ pub fn quant_all_bands<'a>(
         _lifetime: core::marker::PhantomData,
     };
 
+    // Each band copies its lowband into these before reading them, so they are zeroed once per
+    // call instead of once per band.
+    let mut lowband_x_buf = [0.0f32; 176];
+    let mut lowband_y_buf = [0.0f32; 176];
+    let mut lowband_buf = [0.0f32; 176];
+    let mut lowband_theta_buf = [0.0f32; 176];
     let mut i = start;
     while i < end {
         let mut effective_lowband: i32 = -1;
@@ -2327,7 +2341,6 @@ pub fn quant_all_bands<'a>(
             // Copy lowband data to a temp buffer so we can give lowband_out a &mut into _norm.
             // The lowband read range [effective_lowband..effective_lowband+n_i32] may overlap with
             // the lowband_out write range [norm_band_out_off..], so we can't split_at_mut.
-            let mut lowband_x_buf = [0.0f32; 176];
             if effective_lowband != -1 {
                 let lb_start = effective_lowband as usize;
                 lowband_x_buf[..n].copy_from_slice(&norm1[lb_start..lb_start + n]);
@@ -2367,7 +2380,6 @@ pub fn quant_all_bands<'a>(
                 _lowband_scratch[..n].copy_from_slice(&x_band_src[band_start..band_start + n]);
             }
             // Same lowband copy approach for channel 2.
-            let mut lowband_y_buf = [0.0f32; 176];
             if effective_lowband != -1 {
                 let lb_start = effective_lowband as usize;
                 lowband_y_buf[..n].copy_from_slice(&norm2[lb_start..lb_start + n]);
@@ -2417,7 +2429,6 @@ pub fn quant_all_bands<'a>(
         } else {
             // Copy lowband data to a temp buffer so lowband_out can borrow _norm mutably.
             // The lowband read range may overlap with the lowband_out write range.
-            let mut lowband_buf = [0.0f32; 176];
             if effective_lowband != -1 {
                 let lb_start = effective_lowband as usize;
                 lowband_buf[..n].copy_from_slice(&_norm[lb_start..lb_start + n]);
@@ -2448,7 +2459,6 @@ pub fn quant_all_bands<'a>(
                     ctx.theta_round = -1;
                     // The lowband can overlap this band's output, and C reads it before writing
                     // the output, so each attempt reads a copy taken right before it.
-                    let mut lowband_theta_buf = [0.0f32; 176];
                     if effective_lowband != -1 {
                         let lb_start = effective_lowband as usize;
                         lowband_theta_buf[..n].copy_from_slice(&_norm[lb_start..lb_start + n]);
