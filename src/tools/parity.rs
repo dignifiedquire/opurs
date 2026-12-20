@@ -4,8 +4,14 @@ use std::ptr::{self, NonNull};
 
 use libopus_sys as c;
 
+mod custom;
 mod multistream;
 
+pub use custom::{
+    compare_custom_creation, CCustomEncoder, CustomDecoderOp, CustomDecoderPair,
+    CustomDecoderState, CustomEncoderControl, CustomEncoderOp, CustomEncoderPair,
+    CustomEncoderState,
+};
 pub use multistream::{
     CMultistreamEncoder, ChannelMap, EncoderLayout, MultistreamDecoderPair,
     MultistreamDecoderState, MultistreamEncoderPair, MultistreamEncoderState, StreamLayout,
@@ -318,6 +324,20 @@ pub enum Divergence {
         rust: MultistreamDecoderState,
         /// The C state.
         c: MultistreamDecoderState,
+    },
+    /// The custom encoder getters reported different state.
+    CustomEncoderState {
+        /// The opurs state.
+        rust: CustomEncoderState,
+        /// The C state.
+        c: CustomEncoderState,
+    },
+    /// The custom decoder getters reported different state.
+    CustomDecoderState {
+        /// The opurs state.
+        rust: CustomDecoderState,
+        /// The C state.
+        c: CustomDecoderState,
     },
     /// A DRED parse reported different `dred_end` values.
     DredEnd {
