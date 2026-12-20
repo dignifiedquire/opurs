@@ -736,8 +736,10 @@ impl OpusEncoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(all(feature = "dred", feature = "builtin-weights"))]
     pub fn load_dnn_weights(&mut self) -> Result<(), ErrorCode> {
-        let arrays = crate::dnn::weights::compiled_weights();
-        self.load_dnn_from_arrays(&arrays)
+        if !self.dred_encoder.load_builtin() {
+            return Err(ErrorCode::InternalError);
+        }
+        Ok(())
     }
 
     /// Load DNN models from an external binary weight blob.

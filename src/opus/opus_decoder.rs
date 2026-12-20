@@ -117,6 +117,10 @@ impl OpusDecoder {
 
         st.celt_dec.signalling = 0;
         st.celt_dec.arch = opus_select_arch();
+        // Upstream's init loads the built-in OSCE models in `silk_InitDecoder` and the PLC,
+        // FARGAN and PitchDNN models in `lpcnet_plc_init`.
+        #[cfg(feature = "builtin-weights")]
+        st.load_dnn_weights()?;
 
         Ok(st)
     }
@@ -504,18 +508,21 @@ impl OpusDecoder {
         self.dec_control.enable_osce_bwe
     }
 
-    /// Load DNN models from compiled-in weight data.
+    /// Loads the built-in deep PLC and OSCE models, replacing any loaded from a blob.
     ///
-    /// Loads Deep PLC (always), OSCE (if `osce` feature), and DRED decoder
-    /// weights. Returns `Ok(())` on success.
+    /// [`OpusDecoder::new`] already loads them, as upstream's decoder init does.
     ///
-    /// Requires the `builtin-weights` feature.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    #[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
+    /// Upstream C: src/opus_decoder.c:opus_decoder_init
+    #[cfg(feature = "builtin-weights")]
     pub fn load_dnn_weights(&mut self) -> Result<(), ErrorCode> {
-        let arrays = crate::dnn::weights::compiled_weights();
-        self.load_dnn_from_arrays(&arrays)
+        if !self.lpcnet.load_builtin() {
+            return Err(ErrorCode::InternalError);
+        }
+        #[cfg(feature = "osce")]
+        if !crate::dnn::osce::osce_load_builtin_models(&mut self.silk_dec.osce_model) {
+            return Err(ErrorCode::InternalError);
+        }
+        Ok(())
     }
 
     /// Load DNN models from an external binary weight blob.

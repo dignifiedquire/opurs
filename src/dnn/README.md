@@ -61,18 +61,20 @@ Models require weight data to function. Two loading methods are available:
 
 ### Compiled-in weights (recommended)
 
-When DNN features are enabled, weight data is compiled directly into the binary
-from the `*_data.rs` files (~4.7 MB total across all models):
+With the `builtin-weights` feature, weight data is compiled directly into the
+binary from the `*_data.rs` files (~4.7 MB total across all models). Encoders
+and decoders load it at creation, as upstream does, so no call is needed:
 
 ```rust
-// Encoder (requires "dred" feature)
-let mut encoder = OpusEncoder::new(48000, 1, OPUS_APPLICATION_VOIP)?;
-encoder.load_dnn_weights()?;
+// Loads the DRED encoder models (requires "dred").
+let encoder = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)?;
 
-// Decoder (requires "deep-plc" feature)
-let mut decoder = OpusDecoder::new(48000, 1)?;
-decoder.load_dnn_weights()?;
+// Loads the deep PLC and OSCE models.
+let decoder = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono)?;
 ```
+
+Each model is built once per process and shared by every encoder and decoder.
+`load_dnn_weights()` reinstalls the built-in models after a blob load.
 
 ### Runtime loading from blob
 

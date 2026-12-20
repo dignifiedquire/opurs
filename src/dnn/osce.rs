@@ -14,6 +14,7 @@ use crate::dnn::nnet::*;
 
 use crate::celt::kiss_fft::KissFftCpx;
 use crate::silk::structs::{silk_decoder_control, silk_decoder_state};
+use std::sync::Arc;
 
 // ========== OSCE Config (osce_config.h) ==========
 
@@ -753,9 +754,9 @@ pub struct OSCEBWE {
 #[derive(Clone, Default)]
 pub struct OSCEModel {
     pub loaded: bool,
-    pub lace: Option<LACE>,
-    pub nolace: Option<NoLACE>,
-    pub bbwenet: Option<BBWENet>,
+    pub lace: Option<Arc<LACE>>,
+    pub nolace: Option<Arc<NoLACE>>,
+    pub bbwenet: Option<Arc<BBWENet>>,
 }
 
 /// Combined OSCE state (features + method-specific runtime state).
@@ -1606,9 +1607,23 @@ pub fn init_bbwenet(arrays: &[WeightArray]) -> Option<BBWENet> {
 
 /// Load OSCE models from parsed weight arrays.
 pub fn osce_load_models_from_arrays(model: &mut OSCEModel, arrays: &[WeightArray]) -> bool {
-    model.lace = init_lace(arrays);
-    model.nolace = init_nolace(arrays);
-    model.bbwenet = init_bbwenet(arrays);
+    model.lace = init_lace(arrays).map(Arc::new);
+    model.nolace = init_nolace(arrays).map(Arc::new);
+    model.bbwenet = init_bbwenet(arrays).map(Arc::new);
+    model.loaded = model.lace.is_some() && model.nolace.is_some() && model.bbwenet.is_some();
+    model.loaded
+}
+
+/// Installs the shared built-in LACE, NoLACE and BBWENet models.
+///
+/// Upstream C: dnn/osce.c:osce_load_models
+#[cfg(feature = "builtin-weights")]
+pub fn osce_load_builtin_models(model: &mut OSCEModel) -> bool {
+    use crate::dnn::weights::{builtin_bbwenet, builtin_lace, builtin_nolace};
+
+    model.lace = builtin_lace();
+    model.nolace = builtin_nolace();
+    model.bbwenet = builtin_bbwenet();
     model.loaded = model.lace.is_some() && model.nolace.is_some() && model.bbwenet.is_some();
     model.loaded
 }
@@ -1620,8 +1635,7 @@ pub fn osce_load_models(model: &mut OSCEModel, data: &[u8]) -> bool {
     if data.is_empty() {
         #[cfg(feature = "builtin-weights")]
         {
-            let arrays = crate::dnn::weights::compiled_weights();
-            return osce_load_models_from_arrays(model, &arrays);
+            return osce_load_builtin_models(model);
         }
         #[cfg(not(feature = "builtin-weights"))]
         {
