@@ -55,7 +55,7 @@ pub struct LinearLayer {
     pub subias: Vec<f32>,
     pub weights: Vec<i8>,
     pub float_weights: Vec<f32>,
-    pub weights_idx: Vec<i32>,
+    pub weights_idx: SparseIndex,
     pub diag: Vec<f32>,
     pub scale: Vec<f32>,
     pub nb_inputs: usize,
@@ -173,14 +173,7 @@ fn compute_linear_c(linear: &LinearLayer, out: &mut [f32], input: &[f32], arch: 
 
     if !linear.float_weights.is_empty() {
         if !linear.weights_idx.is_empty() {
-            sparse_sgemv8x4(
-                out,
-                &linear.float_weights,
-                &linear.weights_idx,
-                n,
-                input,
-                arch,
-            );
+            sparse_sgemv8x4(out, &linear.float_weights, &linear.weights_idx, input, arch);
         } else {
             sgemv(out, &linear.float_weights, n, m, n, input, arch);
         }
@@ -192,8 +185,6 @@ fn compute_linear_c(linear: &LinearLayer, out: &mut [f32], input: &[f32], arch: 
                 &linear.weights,
                 &linear.weights_idx,
                 &linear.scale,
-                n,
-                m,
                 input,
                 arch,
             );
@@ -893,45 +884,9 @@ fn find_idx_check(
     name: &str,
     nb_inputs: usize,
     nb_outputs: usize,
-) -> Option<(Vec<i32>, usize)> {
+) -> Option<SparseIndex> {
     let idx_array = find_array(arrays, name)?;
-    let idx_data = bytes_as_i32(&idx_array.data);
-
-    let mut remain = idx_data.len() as i32;
-    let mut out_remain = nb_outputs as i32;
-    let mut idx_pos = 0usize;
-    let mut total_blocks = 0usize;
-
-    // These checks come from upstream e4f35662, after 1.6.1. The sparse kernels read a negative
-    // position out of bounds.
-    let nb_inputs = i32::try_from(nb_inputs).ok()?;
-    while remain > 0 {
-        // Each group of 8 outputs lists at most one block per 4 inputs.
-        if out_remain < 8 {
-            return None;
-        }
-        let nb_blocks = *idx_data.get(idx_pos)?;
-        if nb_blocks < 0 || nb_blocks >= remain || nb_blocks > nb_inputs / 4 {
-            return None;
-        }
-        idx_pos += 1;
-        for _ in 0..nb_blocks as usize {
-            let pos = *idx_data.get(idx_pos)?;
-            idx_pos += 1;
-            if pos < 0 || pos > nb_inputs - 4 || (pos & 0x3) != 0 {
-                return None;
-            }
-        }
-        out_remain -= 8;
-        remain -= nb_blocks + 1;
-        total_blocks += nb_blocks as usize;
-    }
-
-    if out_remain != 0 {
-        return None;
-    }
-
-    Some((idx_data, total_blocks))
+    SparseIndex::new(bytes_as_i32(&idx_array.data), nb_outputs, nb_inputs)
 }
 
 /// Helper to interpret raw bytes as a slice of i8.
@@ -971,9 +926,9 @@ pub fn linear_init(
         layer.subias = bytes_as_f32(data);
     }
     if !weights_idx_name.is_empty() {
-        let (idx_data, total_blocks) =
-            find_idx_check(arrays, weights_idx_name, nb_inputs, nb_outputs)?;
-        layer.weights_idx = idx_data;
+        let idx = find_idx_check(arrays, weights_idx_name, nb_inputs, nb_outputs)?;
+        let total_blocks = idx.blocks();
+        layer.weights_idx = idx;
 
         if !weights_name.is_empty() {
             let data = find_array_check(arrays, weights_name, 32 * total_blocks)?;
@@ -1202,8 +1157,8 @@ mod tests {
     #[test]
     fn sparse_index_accepts_aligned_positions_inside_the_input() {
         let arrays = setup_sparse_index(&[2, 0, 12]);
-        let (_, total_blocks) = find_idx_check(&arrays, "layer_weights_idx", 16, 8).unwrap();
-        assert_eq!(total_blocks, 2);
+        let idx = find_idx_check(&arrays, "layer_weights_idx", 16, 8).unwrap();
+        assert_eq!(idx.blocks(), 2);
     }
 
     #[test]
@@ -1337,7 +1292,7 @@ mod tests {
         }];
         let layer = linear_init(&arrays, "", "", "", "", "idx", "", "", 16, 8)
             .expect("valid sparse index stream should be accepted");
-        assert_eq!(layer.weights_idx, vec![2, 0, 4]);
+        assert_eq!(layer.weights_idx.as_slice(), &[2, 0, 4]);
         assert_eq!(layer.nb_inputs, 16);
         assert_eq!(layer.nb_outputs, 8);
     }
