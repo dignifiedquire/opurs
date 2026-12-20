@@ -294,11 +294,46 @@ pub unsafe fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize)
 /// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
 pub unsafe fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
+    // Standard CELT bands hold at most 176 coefficients. The scratch is padded to N+3 for SIMD
+    // overread and sentinel values, as upstream's ALLOCs are.
+    const STACK_LEN: usize = 176 + 3;
+    let len = n_i32 as usize + 3;
+    if len <= STACK_LEN {
+        let mut x = [0.0f32; STACK_LEN];
+        let mut y = [0.0f32; STACK_LEN];
+        let mut signy = [0.0f32; STACK_LEN];
+        op_pvq_search_sse2_in(
+            x_in,
+            iy,
+            k,
+            n_i32,
+            &mut x[..len],
+            &mut y[..len],
+            &mut signy[..len],
+        )
+    } else {
+        let mut x = vec![0.0f32; len];
+        let mut y = vec![0.0f32; len];
+        let mut signy = vec![0.0f32; len];
+        op_pvq_search_sse2_in(x_in, iy, k, n_i32, &mut x, &mut y, &mut signy)
+    }
+}
+
+/// Runs `op_pvq_search_sse2` in caller-provided scratch of N+3 values each.
+///
+/// # Safety
+/// Requires SSE2 support (checked by the caller's runtime detection).
+#[target_feature(enable = "sse2")]
+unsafe fn op_pvq_search_sse2_in(
+    x_in: &mut [f32],
+    iy: &mut [i32],
+    k: i32,
+    n_i32: i32,
+    x: &mut [f32],
+    y: &mut [f32],
+    signy: &mut [f32],
+) -> f32 {
     let n = n_i32 as usize;
-    // Pad to N+3 for safe SIMD overread + sentinel values.
-    let mut x = vec![0.0f32; n + 3];
-    let mut y = vec![0.0f32; n + 3];
-    let mut signy = vec![0.0f32; n + 3];
 
     x[..n].copy_from_slice(&x_in[..n]);
     x[n] = 0.0;
