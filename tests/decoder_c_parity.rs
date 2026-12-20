@@ -2,6 +2,8 @@
 
 mod test_common;
 
+#[cfg(feature = "tools-dnn")]
+use opurs::internals::OPUS_SET_DRED_DURATION_REQUEST;
 use opurs::internals::{
     OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP, OPUS_AUTO,
     OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND,
@@ -14,6 +16,8 @@ use opurs::internals::{
 use opurs::opus_private::{
     MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_SET_FORCE_MODE_REQUEST,
 };
+#[cfg(feature = "tools-dnn")]
+use opurs::tools::parity::DredFeatureDecode;
 use opurs::tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use opurs::{opus_packet_get_nb_samples, opus_packet_parse, Channels, SampleRate};
 use proptest::prelude::*;
@@ -57,10 +61,69 @@ enum FrameSize {
 #[derive(Clone, Debug)]
 enum Reception {
     Received,
-    Corrupted { at: usize, xor: u8 },
-    Truncated { keep: usize },
+    Corrupted {
+        at: usize,
+        xor: u8,
+    },
+    Truncated {
+        keep: usize,
+    },
     Lost,
     LostWithFec,
+    /// The packet is lost and concealed from the DRED data of a later packet.
+    #[cfg(feature = "tools-dnn")]
+    LostWithDred(DredRecovery),
+}
+
+/// The recovery of a lost packet from the DRED data `ahead` packets later.
+#[cfg(feature = "tools-dnn")]
+#[derive(Clone, Debug)]
+struct DredRecovery {
+    ahead: usize,
+    damage: DredDamage,
+    max_dred_samples: DredSamples,
+    sampling_rate: i32,
+    decode_step: DredDecodeStep,
+    offset: DredOffset,
+}
+
+/// What happens to the packet carrying the DRED data.
+#[cfg(feature = "tools-dnn")]
+#[derive(Clone, Copy, Debug)]
+enum DredDamage {
+    Intact,
+    Corrupted { at: usize, xor: u8 },
+    Truncated { keep: usize },
+    Emptied,
+}
+
+/// The `max_dred_samples` of a DRED parse.
+#[cfg(feature = "tools-dnn")]
+#[derive(Clone, Copy, Debug)]
+enum DredSamples {
+    /// Enough to reach back to the start of the lost packet.
+    Needed,
+    Raw(i32),
+}
+
+/// The step decoding the DRED features of a parse.
+#[cfg(feature = "tools-dnn")]
+#[derive(Clone, Copy, Debug)]
+enum DredDecodeStep {
+    AtParse,
+    AtProcess,
+    /// The parse defers the decoding and nothing processes it, so the decode finds no features.
+    Never,
+}
+
+/// The `dred_offset` of a DRED decode.
+#[cfg(feature = "tools-dnn")]
+#[derive(Clone, Copy, Debug)]
+enum DredOffset {
+    /// The audio between the lost packet and the DRED packet.
+    Natural,
+    Shifted(i32),
+    Raw(i32),
 }
 
 /// Whether a scenario may lose packets.
@@ -110,6 +173,11 @@ fn encoder_control() -> impl Strategy<Value = (i32, i32)> {
         (0..=100).prop_map(|v| (OPUS_SET_PACKET_LOSS_PERC_REQUEST, v)),
         (0..=1).prop_map(|v| (OPUS_SET_DTX_REQUEST, v)),
     ];
+    #[cfg(feature = "tools-dnn")]
+    let rate = prop_oneof![
+        4 => rate,
+        1 => (0..=104).prop_map(|v| (OPUS_SET_DRED_DURATION_REQUEST, v)),
+    ];
     let shape = prop_oneof![
         bandwidth().prop_map(|v| (OPUS_SET_BANDWIDTH_REQUEST, v)),
         bandwidth().prop_map(|v| (OPUS_SET_MAX_BANDWIDTH_REQUEST, v)),
@@ -156,13 +224,38 @@ fn stream() -> impl Strategy<Value = Stream> {
             ][..],
         ),
         prop::collection::vec(segment, 1..=4),
+        dred_setup(),
     )
-        .prop_map(|(sample_rate, channels, application, segments)| Stream {
-            sample_rate,
-            channels,
-            application,
-            segments,
-        })
+        .prop_map(
+            |(sample_rate, channels, application, mut segments, setup)| {
+                if let Some(first) = segments.first_mut() {
+                    first.controls.splice(0..0, setup);
+                }
+                Stream {
+                    sample_rate,
+                    channels,
+                    application,
+                    segments,
+                }
+            },
+        )
+}
+
+/// Returns encoder controls that enable DRED from the first frame in half the streams.
+#[cfg(feature = "tools-dnn")]
+fn dred_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
+    prop_oneof![
+        Just(Vec::new()),
+        (1..=50i32, 1..=104i32).prop_map(|(loss, duration)| vec![
+            (OPUS_SET_PACKET_LOSS_PERC_REQUEST, loss),
+            (OPUS_SET_DRED_DURATION_REQUEST, duration),
+        ]),
+    ]
+}
+
+#[cfg(not(feature = "tools-dnn"))]
+fn dred_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
+    Just(Vec::new())
 }
 
 /// Caps a decoder rate at 48 kHz, because opurs 96 kHz decoders reject SILK and hybrid packets
@@ -171,24 +264,10 @@ fn cap_decoder_rate(rate: i32) -> i32 {
     rate.min(48_000)
 }
 
-/// Lowers complexities 5 to 10 to 4 when deep PLC is compiled in.
-///
-/// From complexity 5, C conceals with its built-in DNN weights. The port neither
-/// loads them by default nor uses them for CELT (ledger
-/// `dnn-osce-dred/decoder-dnn-weights-not-autoloaded` and
-/// `celt-codec/deep-plc-celt-conceal-missing`).
-fn cap_decoder_complexity(complexity: i32) -> i32 {
-    if cfg!(feature = "deep-plc") && (5..=10).contains(&complexity) {
-        4
-    } else {
-        complexity
-    }
-}
-
 fn decoder_control() -> impl Strategy<Value = DecoderOp> {
     prop_oneof![
         (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
-        (-1..=11i32).prop_map(|c| DecoderOp::SetComplexity(cap_decoder_complexity(c))),
+        (-1..=11i32).prop_map(DecoderOp::SetComplexity),
         any::<bool>().prop_map(DecoderOp::SetPhaseInversionDisabled),
         any::<bool>().prop_map(DecoderOp::SetIgnoreExtensions),
         Just(DecoderOp::Reset),
@@ -207,9 +286,73 @@ fn reception(network: Network) -> BoxedStrategy<Reception> {
             4 => received,
             1 => Just(Reception::Lost),
             1 => Just(Reception::LostWithFec),
+            dred_weight() => dred_recovery(),
         ]
         .boxed(),
     }
+}
+
+#[cfg(feature = "tools-dnn")]
+fn dred_weight() -> u32 {
+    2
+}
+
+#[cfg(not(feature = "tools-dnn"))]
+fn dred_weight() -> u32 {
+    0
+}
+
+#[cfg(feature = "tools-dnn")]
+fn dred_recovery() -> BoxedStrategy<Reception> {
+    (
+        1..=4usize,
+        prop_oneof![
+            12 => Just(DredDamage::Intact),
+            2 => (any::<usize>(), 1..=255u8)
+                .prop_map(|(at, xor)| DredDamage::Corrupted { at, xor }),
+            1 => any::<usize>().prop_map(|keep| DredDamage::Truncated { keep }),
+            1 => Just(DredDamage::Emptied),
+        ],
+        prop_oneof![
+            6 => Just(DredSamples::Needed),
+            2 => (-1_000..=200_000i32).prop_map(DredSamples::Raw),
+            1 => any::<i32>().prop_map(DredSamples::Raw),
+        ],
+        prop_oneof![
+            3 => Just(48_000),
+            1 => prop::sample::select(&[8_000, 16_000, 44_100, 96_000][..]),
+        ],
+        prop_oneof![
+            Just(DredDecodeStep::AtParse),
+            Just(DredDecodeStep::AtProcess),
+            Just(DredDecodeStep::Never),
+        ],
+        prop_oneof![
+            8 => Just(DredOffset::Natural),
+            4 => (-960..=960i32).prop_map(DredOffset::Shifted),
+            2 => (-100_000..=200_000i32).prop_map(DredOffset::Raw),
+            1 => prop_oneof![Just(i32::MIN), Just(i32::MAX), any::<i32>()]
+                .prop_map(DredOffset::Raw),
+        ],
+    )
+        .prop_map(
+            |(ahead, damage, max_dred_samples, sampling_rate, decode_step, offset)| {
+                Reception::LostWithDred(DredRecovery {
+                    ahead,
+                    damage,
+                    max_dred_samples,
+                    sampling_rate,
+                    decode_step,
+                    offset,
+                })
+            },
+        )
+        .boxed()
+}
+
+#[cfg(not(feature = "tools-dnn"))]
+fn dred_recovery() -> BoxedStrategy<Reception> {
+    Just(Reception::Lost).boxed()
 }
 
 fn step(network: Network) -> impl Strategy<Value = Step> {
@@ -290,12 +433,76 @@ fn runs_loss_handling(op: &DecoderOp) -> bool {
                 || opus_packet_parse(packet)
                     .is_ok_and(|parsed| parsed.frames.iter().any(|f| f.size <= 1))
         }
+        #[cfg(feature = "tools-dnn")]
+        DecoderOp::DredParse { .. } | DecoderOp::DredProcess | DecoderOp::DredDecode { .. } => true,
         DecoderOp::SetGain(_)
         | DecoderOp::SetComplexity(_)
         | DecoderOp::SetPhaseInversionDisabled(_)
         | DecoderOp::SetIgnoreExtensions(_)
         | DecoderOp::Reset => false,
     }
+}
+
+/// Returns the DRED operations recovering the packet at `index` with `recovery`, or `None`
+/// if no packet follows far enough.
+#[cfg(feature = "tools-dnn")]
+fn dred_ops(
+    recovery: &DredRecovery,
+    packets: &[Vec<u8>],
+    index: usize,
+    rate: i32,
+    format: SampleFormat,
+    frame_size: u16,
+) -> Option<Vec<DecoderOp>> {
+    let source = index + recovery.ahead;
+    let mut packet = packets.get(source)?.clone();
+    match recovery.damage {
+        DredDamage::Intact => {}
+        DredDamage::Corrupted { at, xor } => {
+            if !packet.is_empty() {
+                let at = at % packet.len();
+                packet[at] ^= xor;
+            }
+        }
+        DredDamage::Truncated { keep } => packet.truncate(keep % (packet.len() + 1)),
+        DredDamage::Emptied => packet.clear(),
+    }
+    let natural: i32 = packets[index..source]
+        .iter()
+        .map(|p| opus_packet_get_nb_samples(p, rate).map_or(0, |n| n as i32))
+        .sum();
+    let max_dred_samples = match recovery.max_dred_samples {
+        DredSamples::Needed => {
+            let needed = i64::from(natural) + i64::from(frame_size);
+            i32::try_from(needed * i64::from(recovery.sampling_rate) / i64::from(rate))
+                .unwrap_or(i32::MAX)
+        }
+        DredSamples::Raw(n) => n,
+    };
+    let feature_decode = match recovery.decode_step {
+        DredDecodeStep::AtParse => DredFeatureDecode::AtParse,
+        DredDecodeStep::AtProcess | DredDecodeStep::Never => DredFeatureDecode::Later,
+    };
+    let mut ops = vec![DecoderOp::DredParse {
+        packet,
+        max_dred_samples,
+        sampling_rate: recovery.sampling_rate,
+        feature_decode,
+    }];
+    if let DredDecodeStep::AtProcess = recovery.decode_step {
+        ops.push(DecoderOp::DredProcess);
+    }
+    let dred_offset = match recovery.offset {
+        DredOffset::Natural => natural,
+        DredOffset::Shifted(shift) => natural.saturating_add(shift),
+        DredOffset::Raw(offset) => offset,
+    };
+    ops.push(DecoderOp::DredDecode {
+        dred_offset,
+        format,
+        frame_size,
+    });
+    Some(ops)
 }
 
 /// Turns `packets` into decoder operations by the scenario's steps, dropping loss handling on a
@@ -336,6 +543,16 @@ fn build_decoder_ops(scenario: &Scenario, packets: &[Vec<u8>], network: Network)
                 Some(next) => (next.clone(), PacketPart::Fec),
                 None => (Vec::new(), PacketPart::Audio),
             },
+            #[cfg(feature = "tools-dnn")]
+            Reception::LostWithDred(ref recovery) => {
+                match dred_ops(recovery, packets, index, rate, step.format, frame_size) {
+                    Some(dred) if network == Network::Lossy => {
+                        ops.extend(dred);
+                        continue;
+                    }
+                    _ => (Vec::new(), PacketPart::Audio),
+                }
+            }
         };
         let decode = DecoderOp::Decode {
             packet,
@@ -360,6 +577,18 @@ fn format_op(op: &DecoderOp) -> String {
             frame_size,
         } => format!(
             "Decode {{ len: {}, toc: {:?}, {part:?}, {format:?}, frame_size: {frame_size} }}",
+            packet.len(),
+            packet.first()
+        ),
+        #[cfg(feature = "tools-dnn")]
+        DecoderOp::DredParse {
+            packet,
+            max_dred_samples,
+            sampling_rate,
+            feature_decode,
+        } => format!(
+            "DredParse {{ len: {}, toc: {:?}, max_dred_samples: {max_dred_samples}, \
+             sampling_rate: {sampling_rate}, {feature_decode:?} }}",
             packet.len(),
             packet.first()
         ),
@@ -405,5 +634,46 @@ proptest! {
     ) {
         parity::set_arch_cap(level);
         run(&scenario, Network::Lossy)?;
+    }
+}
+
+#[cfg(feature = "tools-dnn")]
+#[test]
+fn dred_decode_at_extreme_offsets_matches_c() {
+    let stream = Stream {
+        sample_rate: 48_000,
+        channels: 1,
+        application: OPUS_APPLICATION_VOIP,
+        segments: vec![Segment {
+            controls: vec![
+                (OPUS_SET_PACKET_LOSS_PERC_REQUEST, 20),
+                (OPUS_SET_DRED_DURATION_REQUEST, 100),
+            ],
+            signal: Signal::Sine {
+                hz: 440,
+                amplitude: 8000,
+            },
+            frame_units: 8,
+            frames: 20,
+        }],
+    };
+    let packets = encode(&stream);
+    let mut pair = DecoderPair::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
+    for dred_offset in [i32::MIN, i32::MAX] {
+        for op in [
+            DecoderOp::DredParse {
+                packet: packets[19].clone(),
+                max_dred_samples: 48_000,
+                sampling_rate: 48_000,
+                feature_decode: DredFeatureDecode::AtParse,
+            },
+            DecoderOp::DredDecode {
+                dred_offset,
+                format: SampleFormat::F32,
+                frame_size: 960,
+            },
+        ] {
+            pair.apply(&op).expect("matches C");
+        }
     }
 }
