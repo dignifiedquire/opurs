@@ -78,6 +78,10 @@ fn op_pvq_search(
 #[inline]
 fn exp_rotation1(x: &mut [f32], len: i32, stride: i32, c: f32, s: f32) {
     let ms: f32 = -s;
+    if stride == 1 {
+        exp_rotation1_stride1(&mut x[..len as usize], c, s, ms);
+        return;
+    }
     // Forward pass
     let fwd_end = len - stride;
     if fwd_end > 0 {
@@ -98,6 +102,38 @@ fn exp_rotation1(x: &mut [f32], len: i32, stride: i32, c: f32, s: f32) {
             x[i] = c * x1 + ms * x2;
         }
     }
+}
+
+/// Runs `exp_rotation1` with a stride of 1, carrying the value each step rewrites into the next.
+///
+/// Each step rotates `x[i]` with `x[i + 1]`, which the previous step just wrote. Keeping that value
+/// in a register spares a store-to-load round trip per step; the arithmetic is unchanged.
+#[inline]
+fn exp_rotation1_stride1(x: &mut [f32], c: f32, s: f32, ms: f32) {
+    let len = x.len();
+    if len < 2 {
+        return;
+    }
+    // Forward pass: step i writes x[i] for good and x[i + 1] for step i + 1 to read.
+    let mut x1 = x[0];
+    for i in 0..len - 1 {
+        let x2 = x[i + 1];
+        let next = c * x2 + s * x1;
+        x[i] = c * x1 + ms * x2;
+        x1 = next;
+    }
+    x[len - 1] = x1;
+    // Backward pass: step i writes x[i + 1] for good and x[i] for step i - 1 to read.
+    if len < 3 {
+        return;
+    }
+    let mut x2 = x[len - 2];
+    for i in (0..len - 2).rev() {
+        let x1 = x[i];
+        x[i + 1] = c * x2 + s * x1;
+        x2 = c * x1 + ms * x2;
+    }
+    x[0] = x2;
 }
 
 /// Upstream C: celt/vq.c:exp_rotation
