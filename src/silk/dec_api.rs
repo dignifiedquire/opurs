@@ -38,7 +38,8 @@ use crate::silk::decode_pulses::silk_decode_pulses;
 use crate::silk::decoder_set_fs::silk_decoder_set_fs;
 use crate::silk::define::{
     CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING, MAX_API_FS_KHZ,
-    MAX_FRAME_LENGTH, SHELL_CODEC_FRAME_LENGTH, TYPE_NO_VOICE_ACTIVITY, TYPE_VOICED,
+    MAX_FRAME_LENGTH, MAX_FRAME_LENGTH_MS, SHELL_CODEC_FRAME_LENGTH, TYPE_NO_VOICE_ACTIVITY,
+    TYPE_VOICED,
 };
 use crate::silk::errors::{
     SILK_DEC_INVALID_FRAME_SIZE, SILK_DEC_INVALID_SAMPLING_FREQUENCY, SILK_NO_ERROR,
@@ -387,8 +388,8 @@ pub fn silk_decode(
     *n_samples_out = n_samples_out_dec * dec_control.api_sample_rate
         / (channel_state[0].fs_k_hz as i16 as i32 * 1000);
 
-    // Max: API rate 48kHz, 20ms frame = 960 samples
-    let mut samples_out2_tmp = [0i16; 960];
+    // Upstream sizes this to `*nSamplesOut`, at most a 20 ms frame at the API rate.
+    let mut samples_out2_tmp = [0i16; MAX_FRAME_LENGTH_MS * MAX_API_FS_KHZ as usize];
 
     #[cfg(feature = "osce")]
     let mut resamp_buffer = [0i16; 3 * MAX_FRAME_LENGTH];

@@ -260,12 +260,6 @@ fn dred_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
     Just(Vec::new())
 }
 
-/// Caps a decoder rate at 48 kHz, because opurs 96 kHz decoders reject SILK and hybrid packets
-/// (ledger `perf-architecture/qext-96k-silk-decode-rejected`).
-fn cap_decoder_rate(rate: i32) -> i32 {
-    rate.min(48_000)
-}
-
 fn decoder_control() -> impl Strategy<Value = DecoderOp> {
     prop_oneof![
         1 => (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
@@ -438,7 +432,7 @@ fn step(network: Network) -> impl Strategy<Value = Step> {
 fn scenario(network: Network) -> impl Strategy<Value = Scenario> {
     (
         stream(),
-        prop::sample::select(SAMPLE_RATES).prop_map(cap_decoder_rate),
+        prop::sample::select(SAMPLE_RATES),
         1..=2i32,
         osce_bwe_setup(),
         prop::collection::vec(step(network), 1..48),
