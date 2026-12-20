@@ -313,8 +313,7 @@ fn decoder_step() -> impl Strategy<Value = DecoderStep> {
 fn decoder_scenario() -> impl Strategy<Value = DecoderScenario> {
     (
         stream(),
-        // opurs 96 kHz decoders reject SILK and hybrid packets (PLAN.md P0-12).
-        prop::sample::select(&SAMPLE_RATES[..5]),
+        prop::sample::select(SAMPLE_RATES),
         prop::collection::vec(decoder_step(), 1..24),
     )
         .prop_map(|(stream, decoder_rate, steps)| DecoderScenario {
