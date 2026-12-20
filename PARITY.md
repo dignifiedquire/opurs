@@ -37,17 +37,16 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
   - [x] DRED parse, process and decode. **lockstep** (`tools-dnn`)
   - [x] OSCE LACE and NoLACE. **lockstep** (`tools-dnn`)
   - [x] OSCE bandwidth extension. **lockstep**, **unit** (`tests/osce_bwe_features.rs`)
-  - [x] 96 kHz output and QEXT payloads (`qext`). **lockstep** for 96 kHz
-    decoding, **vectors** for QEXT streams. Arbitrary QEXT payloads diverge
-    (in progress).
+  - [x] 96 kHz output and QEXT payloads (`qext`), including damaged
+    payloads. **lockstep**, **vectors**
   - [x] Built-in DNN weights, loaded at creation as upstream does
     (`builtin-weights`), and weight blobs (`set_dnn_blob`). **unit**
 - [x] Encoder (`OpusEncoder`): all five applications, every control, 8 to
   48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
   frames, CBR, VBR, CVBR, DTX and FEC. **lockstep**, **vectors**
   - [x] DRED encoding. **lockstep** (`tools-dnn`)
-  - [x] QEXT encoding (`OPUS_SET_QEXT`). **none**: not yet byte-exact (in
-    progress)
+  - [x] QEXT encoding (`OPUS_SET_QEXT`), including the multistream and
+    custom encoders. **lockstep**
 - [x] Multistream encoder and decoder, mapping families 1 (surround),
   2 (ambisonics) and 255. **lockstep**, **vectors**
 - [x] Projection encoder and decoder (ambisonics with mixing matrices, mapping
@@ -85,7 +84,6 @@ compared on one machine.
 
 ## Not compared yet
 
-- QEXT encoder bytes, and decoding of arbitrary QEXT payloads (in progress).
 - Deep lockstep runs (thousands of cases instead of 256) happen by hand
   before merges, not in CI.
 - aarch64 C arch levels 0 to 2, lockstep runs on i686, and a gcc-built i686
@@ -105,3 +103,7 @@ opurs reproduces these upstream behaviors so that its output stays identical:
   `silk_ADD32`; the overflow is evaluated in 64 bits, as optimized C builds do.
 - Where upstream's 32-bit arithmetic overflows (for example the CBR budget at
   96 kHz), opurs wraps, as optimized C builds do.
+- On crafted QEXT payloads, upstream's decoder uses a band of its output as
+  scratch space, so dual stereo overwrites that band; opurs reproduces this.
+- When the budget leaves no room for CELT, the reported final range keeps
+  CELT's previous value, as upstream's does.
