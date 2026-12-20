@@ -33,9 +33,8 @@ pub unsafe fn silk_noise_shape_quantizer_short_prediction_neon(
     order: i32,
 ) -> i32 {
     let b = buf32.len();
-    debug_assert!(b >= order as usize);
-    debug_assert!(coef16.len() >= order as usize);
-    debug_assert!(order == 10 || order == 16);
+    // The loads below read buf32[b - order..b] and coef16[..order].
+    assert!((order == 10 || order == 16) && b >= order as usize && coef16.len() >= order as usize);
 
     let mut out: i32 = order >> 1;
 
@@ -101,6 +100,8 @@ pub unsafe fn silk_nsq_noise_shape_feedback_loop_neon(
     order: i32,
 ) -> i32 {
     if order == 8 {
+        // This branch loads and stores data1[..8] and loads coef[..8].
+        assert!(data1.len() >= 8 && coef.len() >= 8);
         // a00 = [data0, data0, data0, data0]
         let a00 = vdupq_n_s32(data0);
         // a01 = [data1[0], data1[1], data1[2], data1[3]]
@@ -368,6 +369,8 @@ pub unsafe fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
         return crate::silk::lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c(a_q12);
     }
 
+    // The widening loop below stores whole groups of 8 into atmp_qa.
+    assert!(order <= SILK_MAX_ORDER_LPC);
     let mut atmp_qa = [0i32; SILK_MAX_ORDER_LPC];
 
     // Use NEON to widen a_q12 from i16 to i32 and shift left by (QA - 12) = 12
@@ -508,7 +511,8 @@ unsafe fn neon_short_prediction_create_arch_coef(
     coefs: &[i16],
     order: i32,
 ) {
-    debug_assert!(order == 10 || order == 16);
+    // The loads below read coefs[..order].
+    assert!((order == 10 || order == 16) && coefs.len() >= order as usize);
 
     let t_s16x8 = vld1q_s16(coefs.as_ptr());
     let t_s16x8 = vrev64q_s16(t_s16x8);
@@ -734,6 +738,13 @@ unsafe fn neon_copy_winner_state(
     xq_off: usize,
     nsq: &mut silk_nsq_state,
 ) {
+    // The vector stores below reach back decision_delay samples from p_off in pulses, from xq_off
+    // in nsq.xq and from s_ltp_shp_buf_idx in nsq.s_ltp_shp_q14.
+    assert!(decision_delay >= 0);
+    let delay = decision_delay as usize;
+    assert!(delay <= p_off && p_off <= pulses.len() && delay <= xq_off && xq_off <= nsq.xq.len());
+    assert!(nsq.s_ltp_shp_buf_idx >= decision_delay);
+    assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
     let gain_lo = vdup_n_s32(((gain & 0x0000FFFF) as u32 as i32) << 15);
     let gain_hi = vdup_n_s32(gain >> 16);
     let shift_v = vdupq_n_s32(-shift);
@@ -854,6 +865,10 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
     smpl_buf_idx: &mut i32,
     decision_delay: i32,
 ) {
+    // The pre-shift below loads all MAX_SHAPE_LPC_ORDER shaping coefficients, and the short-term
+    // prediction reads 16 rows of dd.s_lpc_q14 from row i < length.
+    assert!(ar_shp_q13.len() >= MAX_SHAPE_LPC_ORDER as usize);
+    assert!(length >= 0 && length as usize <= MAX_SUB_FRAME_LENGTH);
     let warping_v = vdup_n_s32(((warping_q16 as u32) << 16) as i32 >> 1);
     let lf_shp_q29 = ((lf_shp_q14 as u32) << 16) as i32 >> 1;
     let mut ar_shp_q28 = [0i32; MAX_SHAPE_LPC_ORDER as usize];
@@ -1268,11 +1283,8 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
     }
 
     // Copy LPC state for next subframe
-    std::ptr::copy(
-        dd.s_lpc_q14[length as usize..].as_ptr(),
-        dd.s_lpc_q14.as_mut_ptr(),
-        NSQ_LPC_BUF_LENGTH,
-    );
+    dd.s_lpc_q14
+        .copy_within(length as usize..length as usize + NSQ_LPC_BUF_LENGTH, 0);
 }
 
 /// NEON scale_states for del_dec quantizer.
@@ -1297,6 +1309,8 @@ unsafe fn neon_scale_states(
     let mut inv_gain_q31 = silk_inverse32_varq(gains_q16[subfr as usize].max(1), 47);
 
     let inv_gain_q26 = ((inv_gain_q31 >> 4) + 1) >> 1;
+    // The loop below reads x16[..subfr_length] and writes x_sc_q10[..subfr_length].
+    assert!(x16.len() >= cfg.subfr_length && x_sc_q10.len() >= cfg.subfr_length);
     neon_smulww_loop(
         x16.as_ptr(),
         inv_gain_q26,
@@ -1308,6 +1322,10 @@ unsafe fn neon_scale_states(
         if subfr == 0 {
             inv_gain_q31 = ((silk_smulwb(inv_gain_q31, ltp_scale_q14) as u32) << 2) as i32;
         }
+        // The loop below covers s_ltp and s_ltp_q15 from start up to s_ltp_buf_idx.
+        assert!(lag + LTP_ORDER as i32 / 2 >= 0);
+        assert!(nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2 >= 0);
+        assert!(nsq.s_ltp_buf_idx as usize <= s_ltp.len().min(s_ltp_q15.len()));
         let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
         let count = lag + LTP_ORDER as i32 / 2;
         neon_smulww_loop(
@@ -1319,6 +1337,15 @@ unsafe fn neon_scale_states(
     }
 
     if gains_q16[subfr as usize] != nsq.prev_gain_q16 {
+        // The loops below cover s_ltp_shp_q14 from s_ltp_shp_buf_idx - ltp_mem_length to
+        // s_ltp_shp_buf_idx and, when voiced, s_ltp_q15 up to s_ltp_buf_idx - decision_delay.
+        assert!(nsq.s_ltp_shp_buf_idx >= cfg.ltp_mem_length as i32);
+        assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
+        if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
+            assert!(nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2 >= 0);
+            assert!(decision_delay >= 0 && nsq.s_ltp_buf_idx >= decision_delay);
+            assert!((nsq.s_ltp_buf_idx - decision_delay) as usize <= s_ltp_q15.len());
+        }
         let gain_adj = silk_div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
 
         if (-65536..65536).contains(&gain_adj) {
@@ -1509,7 +1536,9 @@ pub unsafe fn silk_nsq_del_dec_neon(
         let b_off = (k * LTP_ORDER as i32) as usize;
         let b_q14 = &ltpcoef_q14[b_off..b_off + LTP_ORDER];
         let ar_off = (k * MAX_SHAPE_LPC_ORDER) as usize;
-        let ar_q13 = &ar_q13[ar_off..ar_off + ps_enc_c.shaping_lpcorder as usize];
+        // The NEON quantizer pre-shifts all MAX_SHAPE_LPC_ORDER coefficients of the row and uses
+        // the first shaping_lpcorder of them.
+        let ar_q13 = &ar_q13[ar_off..ar_off + MAX_SHAPE_LPC_ORDER as usize];
 
         debug_assert!(harm_shape_gain_q14[k as usize] >= 0);
         let mut hsp = harm_shape_gain_q14[k as usize] >> 2;
