@@ -278,7 +278,7 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
 ];
 
 /// Upstream C: celt/cwrs.c:CELT_PVQ_U (macro table lookup)
-#[inline]
+#[inline(always)]
 fn pvq_u(n: u32, k: u32) -> u32 {
     // N = MIN(n, k)
     // K = MAX(n, k)
@@ -306,7 +306,8 @@ fn unext(u: &mut [u32], mut ui0: u32) {
 }
 
 /// Upstream C (SMALL_FOOTPRINT): celt/cwrs.c:ncwrs_urow
-#[inline]
+#[cold]
+#[inline(never)]
 fn pvq_u_fallback(n: u32, k: u32) -> u32 {
     if n == 0 {
         return (k == 0) as u32;
