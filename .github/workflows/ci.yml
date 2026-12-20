@@ -628,6 +628,9 @@ jobs:
       - name: Run test vectors (full matrix on major platforms)
         if: matrix.major_platform
         run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- --suite classic --matrix full --jobs 1 opus_newvectors
+      - name: Run test vectors with qext (full matrix on major platforms)
+        if: matrix.major_platform
+        run: cargo run --release --features "tools,qext" --target ${{ matrix.target }} --example run_vectors2 -- --suite classic --matrix full --jobs 1 --ignore-extensions opus_newvectors
       - name: Run multistream strict full-matrix vectors (major platforms)
         if: matrix.major_platform
         run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
