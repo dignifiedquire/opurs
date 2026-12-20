@@ -1,51 +1,64 @@
 # Benchmarks
 
-Last updated: February 26, 2026
+The end-to-end comparison below was measured on December 20, 2026. The sections
+after it are older; see [Older measurements](#older-measurements).
 
-This update was rerun sequentially on:
-- macOS arm64 (Apple M4), `rustc 1.93.1`
-- `CARGO_TARGET_DIR=target-local`
-- `RUSTFLAGS="-C target-cpu=native"`
+## Method
 
-## End-to-End Codec: Rust vs C (both with SIMD)
+- `codec_comparison` encodes and decodes 1 second of 48 kHz audio in 20 ms
+  frames at complexity 10. Each time is a Criterion median.
+- Both sides use their default runtime SIMD dispatch. Neither is built with
+  `target-cpu`.
+- The C library is built three ways:
+  - **Reference**: the parity build, at `-O3` with strict floating point
+    (`-ffp-contract=off`, plus `-ffp-model=strict` with clang). Its output
+    matches Rust's exactly.
+  - **Stock, no FMA**: upstream's default autotools flags (`-O2`) with
+    `CFLAGS=-ffp-contract=off`. Its output also matches Rust's exactly (all
+    1,473 strict vectors on aarch64). This is the like-for-like comparison.
+  - **Stock**: upstream's default flags. On aarch64, clang fuses multiply-adds,
+    so its output differs: 114 of 1,416 classic vectors match. gcc does not fuse
+    in the C11 mode the build uses, so on x86_64 it matches the build above.
+- Each ratio divides the Rust time by the C time from the same run. The Rust
+  column is the median of the three runs.
 
-### aarch64 (Apple Silicon M4, NEON)
+## End-to-End Codec: Rust vs C
 
-| Operation | Configuration | Rust | C (NEON) | Ratio |
-|-----------|--------------|------|----------|-------|
-| Encode | 64 kbps stereo | 4.09 ms | 3.77 ms | 1.09x |
-| Encode | 128 kbps stereo | 5.42 ms | 4.92 ms | 1.10x |
-| Decode | 64 kbps stereo | 986 us | 893 us | 1.10x |
-| Decode | 128 kbps stereo | 1.22 ms | 1.08 ms | 1.13x |
-| Encode | 16 kbps mono VOIP | 5.70 ms | 6.29 ms | **0.91x (Rust faster)** |
-| Encode | 64 kbps mono VOIP | 3.02 ms | 2.82 ms | 1.07x |
+### aarch64: Apple M4 Max, Apple clang 21, rustc 1.100
 
-Rust is **within ~7-13% of C** on these end-to-end paths. SILK-heavy 16 kbps VOIP
-encoding remains faster than C on this machine.
+| Operation | Configuration | Rust | C reference | C stock, no FMA | C stock | Rust / reference | Rust / stock, no FMA | Rust / stock |
+|---|---|---|---|---|---|---|---|---|
+| Encode | 64 kbps stereo | 3.90 ms | 3.67 ms | 3.16 ms | 3.10 ms | 1.06x | 1.19x | 1.31x |
+| Encode | 128 kbps stereo | 4.81 ms | 4.66 ms | 4.01 ms | 3.99 ms | 1.04x | 1.18x | 1.21x |
+| Encode | 16 kbps mono VoIP | 5.30 ms | 5.97 ms | 5.67 ms | 5.28 ms | 0.88x | 0.93x | 1.01x |
+| Encode | 64 kbps mono VoIP | 2.76 ms | 2.58 ms | 2.37 ms | 2.20 ms | 1.07x | 1.18x | 1.20x |
+| Decode | 64 kbps stereo | 882 us | 834 us | 816 us | 790 us | 1.06x | 1.07x | 1.12x |
+| Decode | 128 kbps stereo | 1.07 ms | 993 us | 973 us | 944 us | 1.07x | 1.09x | 1.13x |
 
-### x86_64 Linux (AVX2)
+Run-to-run variation on this laptop is up to 5 percent; the 1.31x is from a Rust
+run 5 to 8 percent slower than the other two.
 
-Historical run (not rerun in this arm64 update):
+### x86_64: Intel Xeon Platinum 8358P, Debian gcc 14, rustc 1.99, one pinned core
 
-| Operation | Configuration | Rust | C (SIMD) | Ratio |
-|-----------|--------------|------|----------|-------|
-| Encode | 16 kbps mono VOIP | 8.36 ms | 7.75 ms | 1.08x |
-| Encode | 64 kbps mono VOIP | 3.39 ms | 2.95 ms | 1.15x |
-| Encode | 64 kbps stereo | 4.95 ms | 4.32 ms | 1.15x |
-| Encode | 128 kbps stereo | 6.82 ms | 5.42 ms | 1.26x |
-| Decode | 64 kbps stereo | 1.29 ms | 1.10 ms | 1.18x |
-| Decode | 128 kbps stereo | 1.70 ms | 1.43 ms | 1.19x |
+| Operation | Configuration | Rust | C reference | C stock, no FMA | C stock | Rust / reference | Rust / stock, no FMA | Rust / stock |
+|---|---|---|---|---|---|---|---|---|
+| Encode | 64 kbps stereo | 7.45 ms | 7.28 ms | 7.53 ms | 7.52 ms | 1.03x | 0.99x | 0.99x |
+| Encode | 128 kbps stereo | 9.56 ms | 9.02 ms | 9.29 ms | 9.29 ms | 1.07x | 1.03x | 1.02x |
+| Encode | 16 kbps mono VoIP | 12.01 ms | 10.90 ms | 11.74 ms | 11.74 ms | 1.10x | 1.03x | 1.02x |
+| Encode | 64 kbps mono VoIP | 4.72 ms | 5.01 ms | 4.94 ms | 5.10 ms | 0.94x | 0.95x | 0.93x |
+| Decode | 64 kbps stereo | 1.90 ms | 1.87 ms | 2.05 ms | 2.06 ms | 1.01x | 0.93x | 0.93x |
+| Decode | 128 kbps stereo | 2.44 ms | 2.34 ms | 2.55 ms | 2.55 ms | 1.04x | 0.96x | 0.96x |
 
-All measurements at 48 kHz, 20 ms frames, complexity 10, 1 second of audio (50 frames).
+On x86_64, Rust is faster than upstream's default build on decode and within
+3 percent on encode. On aarch64, it is 7 to 9 percent slower on decode and
+about 18 percent slower on CELT encode than the like-for-like C build.
 
-### Progress vs initial baseline
+## Older measurements
 
-| Operation | Pre-SIMD | Post-SIMD | Current (aarch64) | Current (x86) |
-|-----------|----------|-----------|-------------------|----------------|
-| Encode 16k mono VOIP | 1.29x | 1.10x | **0.91x** | 1.08x |
-| Encode 64k mono VOIP | 1.30x | 1.12x | **1.07x** | 1.15x |
-| Decode 64k stereo | 1.50x | 1.43x | **1.10x** | 1.18x |
-| Decode 128k stereo | 1.43x | 1.41x | **1.13x** | 1.19x |
+The sections below are from February 26, 2026, on an Apple M4 with rustc 1.93.1
+and `RUSTFLAGS="-C target-cpu=native"` for Rust only, against the strict
+reference build. They predate many parity and performance changes and are kept
+for history.
 
 ## End-to-End Codec: Rust-only
 
@@ -394,9 +407,6 @@ silk_NSQ_del_dec:          NEON > scalar
 ## Running Benchmarks
 
 ```bash
-# Recommended: use target-cpu=native for best results
-export RUSTFLAGS="-C target-cpu=native"
-
 # Individual function benchmarks (Rust only, scalar vs SIMD dispatch)
 cargo bench --bench pitch
 cargo bench --bench silk
@@ -412,8 +422,15 @@ cargo bench --features "dnn,builtin-weights" --bench dnn_codec
 # Per-function comparison: Rust vs C (scalar + SIMD)
 cargo bench --features tools --bench comparison
 
-# End-to-end codec comparison: Rust vs C (with SIMD)
+# End-to-end codec comparison: Rust vs C (with SIMD), against the reference build
 cargo bench --features tools --bench codec_comparison
+
+# The same against upstream's default flags, with and without FMA, each in its
+# own target directory so the parity builds stay untouched
+OPUS_SYS_STOCK_FLAGS=1 CFLAGS=-ffp-contract=off CARGO_TARGET_DIR=target/bench-nofma \
+  cargo bench --features tools --bench codec_comparison
+OPUS_SYS_STOCK_FLAGS=1 CARGO_TARGET_DIR=target/bench-stock \
+  cargo bench --features tools --bench codec_comparison
 
 # DNN comparison: Rust vs C for DRED/OSCE/PLC
 cargo bench --features tools-dnn --bench dnn_comparison
@@ -433,12 +450,10 @@ cargo bench --features tools --bench projection
 
 ## Notes
 
-- SIMD paths produce valid but potentially different floating-point results from scalar
-  (due to different accumulation order). This is expected and matches libopus C behavior.
-- Bit-exact comparison with C reference is verified using scalar mode only
-  (`--no-default-features --features tools`).
-- aarch64 NEON is compile-time dispatched (always available on AArch64).
-- x86 features detected at runtime via `cpufeatures` crate (cached after first check).
+- SIMD paths can differ from scalar in accumulation order, as libopus's do. opurs
+  matches the C reference at each SIMD level; see [PARITY.md](PARITY.md).
+- aarch64 NEON is always available; DOTPROD is detected at runtime.
+- x86 features are detected at runtime with `is_x86_feature_detected!`.
 - `--no-default-features` disables all SIMD, falling through to scalar.
 - C SIMD is automatically compiled when both `tools` and `simd` features are active.
   The `simd` feature forwards to `libopus-sys/simd` via optional dependency forwarding.
