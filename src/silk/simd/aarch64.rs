@@ -909,9 +909,11 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
         // Harmonic noise shaping (shared)
         let n_ltp;
         if lag > 0 {
-            let sum =
-                nsq.s_ltp_shp_q14[shp_lag_idx].wrapping_add(nsq.s_ltp_shp_q14[shp_lag_idx - 2]);
-            let mut v = silk_smulwb(sum, harm_shape_packed);
+            // Upstream's NEON quantizer adds these with `silk_ADD32`, where its other quantizers
+            // saturate, and optimizing compilers evaluate the overflowing sum in 64 bits.
+            let sum = i64::from(nsq.s_ltp_shp_q14[shp_lag_idx])
+                + i64::from(nsq.s_ltp_shp_q14[shp_lag_idx - 2]);
+            let mut v = ((sum * i64::from(harm_shape_packed as i16)) >> 16) as i32;
             v = (v as i64
                 + ((nsq.s_ltp_shp_q14[shp_lag_idx - 1] as i64 * (harm_shape_packed as i64 >> 16))
                     >> 16)) as i32;
