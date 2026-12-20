@@ -4,6 +4,13 @@ use std::ptr::{self, NonNull};
 
 use libopus_sys as c;
 
+mod multistream;
+
+pub use multistream::{
+    CMultistreamEncoder, ChannelMap, EncoderLayout, MultistreamDecoderPair,
+    MultistreamDecoderState, MultistreamEncoderPair, MultistreamEncoderState, StreamLayout,
+};
+
 use crate::opus::extensions::{
     opus_packet_extensions_count, opus_packet_extensions_parse, OpusExtensionData,
 };
@@ -233,6 +240,27 @@ pub enum Divergence {
         rust: Result<PacketLayout, i32>,
         /// The C layout or error code.
         c: Result<PacketLayout, i32>,
+    },
+    /// The encoders chose different stream layouts.
+    StreamLayout {
+        /// The opurs layout.
+        rust: Box<StreamLayout>,
+        /// The C layout.
+        c: Box<StreamLayout>,
+    },
+    /// The multistream or projection encoder getters reported different state.
+    MultistreamEncoderState {
+        /// The opurs state.
+        rust: MultistreamEncoderState,
+        /// The C state.
+        c: MultistreamEncoderState,
+    },
+    /// The multistream or projection decoder getters reported different state.
+    MultistreamDecoderState {
+        /// The opurs state.
+        rust: MultistreamDecoderState,
+        /// The C state.
+        c: MultistreamDecoderState,
     },
     /// The extension parser returned different extensions or error codes.
     Extensions {
