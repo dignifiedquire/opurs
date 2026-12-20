@@ -16,8 +16,8 @@ use core::arch::x86_64::*;
 #[target_feature(enable = "sse")]
 pub unsafe fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
-    debug_assert!(x.len() >= len);
-    debug_assert!(y.len() >= len + 3);
+    // The loads below reach x[len - 1] and y[len + 2].
+    assert!(x.len() >= len && y.len() >= len + 3);
 
     let mut xsum1 = _mm_loadu_ps(sum.as_ptr());
     let mut xsum2 = _mm_setzero_ps();
@@ -91,8 +91,8 @@ pub unsafe fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: us
 /// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
 unsafe fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
-    debug_assert!(x.len() >= len);
-    debug_assert!(y.len() >= len + 7);
+    // The loads below reach x[len - 1] and y[len + 6].
+    assert!(x.len() >= len && y.len() >= len + 7);
 
     let mut xsum0 = _mm256_setzero_ps();
     let mut xsum1 = _mm256_setzero_ps();
@@ -201,8 +201,7 @@ pub unsafe fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len
 /// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
 pub unsafe fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
-    debug_assert!(x.len() >= n);
-    debug_assert!(y.len() >= n);
+    assert!(x.len() >= n && y.len() >= n);
 
     let mut sum = _mm_setzero_ps();
     let mut i = 0usize;
@@ -240,9 +239,7 @@ pub unsafe fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
 /// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
 pub unsafe fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
-    debug_assert!(x.len() >= n);
-    debug_assert!(y01.len() >= n);
-    debug_assert!(y02.len() >= n);
+    assert!(x.len() >= n && y01.len() >= n && y02.len() >= n);
 
     let mut sum1 = _mm_setzero_ps();
     let mut sum2 = _mm_setzero_ps();
@@ -297,6 +294,7 @@ pub unsafe fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32
     // Standard CELT bands hold at most 176 coefficients. The scratch is padded to N+3 for SIMD
     // overread and sentinel values, as upstream's ALLOCs are.
     const STACK_LEN: usize = 176 + 3;
+    assert!(n_i32 >= 0);
     let len = n_i32 as usize + 3;
     if len <= STACK_LEN {
         let mut x = [0.0f32; STACK_LEN];
@@ -333,7 +331,12 @@ unsafe fn op_pvq_search_sse2_in(
     y: &mut [f32],
     signy: &mut [f32],
 ) -> f32 {
+    assert!(n_i32 >= 0);
     let n = n_i32 as usize;
+    // The 4-wide loops below reach index round_up(n, 4) - 1 of each buffer, and the sentinels
+    // fill x[n + 2] and y[n + 2].
+    assert!(x.len() >= n + 3 && y.len() >= n + 3 && signy.len() >= n + 3);
+    assert!(iy.len() >= (n + 3) & !3);
 
     x[..n].copy_from_slice(&x_in[..n]);
     x[n] = 0.0;
@@ -510,8 +513,12 @@ pub unsafe fn comb_filter_const_sse(
     g11: f32,
     g12: f32,
 ) {
+    // The loads below reach from x[x_start - t - 2] to x[x_start + n - 1], and the stores reach
+    // y[y_start + n - 1].
+    assert!(t_i32 >= 2 && n_i32 >= 0);
     let t = t_i32 as usize;
     let n = n_i32 as usize;
+    assert!(x_start >= t + 2 && x_start + n <= x.len() && y_start + n <= y.len());
     let g10v = _mm_set1_ps(g10);
     let g11v = _mm_set1_ps(g11);
     let g12v = _mm_set1_ps(g12);
@@ -563,8 +570,11 @@ pub unsafe fn comb_filter_const_inplace_sse(
 ) {
     debug_assert!(t_i32 >= 15);
 
+    // The loads below reach from buf[start - t - 2] to buf[start + n - 1].
+    assert!(t_i32 >= 2 && n_i32 >= 0);
     let t = t_i32 as usize;
     let n = n_i32 as usize;
+    assert!(start >= t + 2 && start + n <= buf.len());
     let g10v = _mm_set1_ps(g10);
     let g11v = _mm_set1_ps(g11);
     let g12v = _mm_set1_ps(g12);
