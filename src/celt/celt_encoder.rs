@@ -2723,10 +2723,12 @@ pub fn celt_encode_with_ec<'b>(
     let mut in_0 = [0.0f32; MAX_IN];
     let main_len = (channels * (n_i32 - overlap) / st.upsample) as usize;
     let overlap_len = (channels * overlap / st.upsample) as usize;
-    sample_max = if st.overlap_max > celt_maxabs16(&pcm[..main_len]) {
+    // Upstream's MAX32 macro evaluates the maximum twice; once gives the same value.
+    let main_max = celt_maxabs16(&pcm[..main_len]);
+    sample_max = if st.overlap_max > main_max {
         st.overlap_max
     } else {
-        celt_maxabs16(&pcm[..main_len])
+        main_max
     };
     st.overlap_max = celt_maxabs16(&pcm[main_len..main_len + overlap_len]);
     sample_max = if sample_max > st.overlap_max {
