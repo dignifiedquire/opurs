@@ -86,8 +86,8 @@ compared on one machine.
 ## Not compared yet
 
 - QEXT encoder bytes, and decoding of arbitrary QEXT payloads (in progress).
-- Deep lockstep runs (thousands of cases, and x86 level 4 beyond what CI
-  runners offer) happen by hand before merges, not in CI.
+- Deep lockstep runs (thousands of cases instead of 256) happen by hand
+  before merges, not in CI.
 - aarch64 C arch levels 0 to 2, lockstep runs on i686, and a gcc-built i686
   C reference.
 - The fuzzers (`fuzz/`) run both decoders but do not compare their output.
