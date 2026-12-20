@@ -28,30 +28,31 @@ after it are older; see [Older measurements](#older-measurements).
 
 | Operation | Configuration | Rust | C reference | C stock, no FMA | C stock | Rust / reference | Rust / stock, no FMA | Rust / stock |
 |---|---|---|---|---|---|---|---|---|
-| Encode | 64 kbps stereo | 3.90 ms | 3.67 ms | 3.16 ms | 3.10 ms | 1.06x | 1.19x | 1.31x |
-| Encode | 128 kbps stereo | 4.81 ms | 4.66 ms | 4.01 ms | 3.99 ms | 1.04x | 1.18x | 1.21x |
-| Encode | 16 kbps mono VoIP | 5.30 ms | 5.97 ms | 5.67 ms | 5.28 ms | 0.88x | 0.93x | 1.01x |
-| Encode | 64 kbps mono VoIP | 2.76 ms | 2.58 ms | 2.37 ms | 2.20 ms | 1.07x | 1.18x | 1.20x |
-| Decode | 64 kbps stereo | 882 us | 834 us | 816 us | 790 us | 1.06x | 1.07x | 1.12x |
-| Decode | 128 kbps stereo | 1.07 ms | 993 us | 973 us | 944 us | 1.07x | 1.09x | 1.13x |
+| Encode | 64 kbps stereo | 3.70 ms | 3.41 ms | 3.12 ms | 2.99 ms | 1.02x | 1.19x | 1.24x |
+| Encode | 128 kbps stereo | 4.56 ms | 4.38 ms | 3.89 ms | 3.84 ms | 0.98x | 1.17x | 1.19x |
+| Encode | 16 kbps mono VoIP | 5.10 ms | 5.76 ms | 5.16 ms | 5.13 ms | 0.88x | 0.99x | 1.01x |
+| Encode | 64 kbps mono VoIP | 2.39 ms | 2.48 ms | 2.14 ms | 2.14 ms | 0.96x | 1.12x | 1.13x |
+| Decode | 64 kbps stereo | 809 us | 799 us | 794 us | 772 us | 1.00x | 1.02x | 1.05x |
+| Decode | 128 kbps stereo | 1.00 ms | 956 us | 951 us | 926 us | 1.04x | 1.05x | 1.09x |
 
-Run-to-run variation on this laptop is up to 5 percent; the 1.31x is from a Rust
-run 5 to 8 percent slower than the other two.
+Run-to-run variation on this laptop is up to 5 percent.
 
 ### x86_64: Intel Xeon Platinum 8358P, Debian gcc 14, rustc 1.99, one pinned core
 
 | Operation | Configuration | Rust | C reference | C stock, no FMA | C stock | Rust / reference | Rust / stock, no FMA | Rust / stock |
 |---|---|---|---|---|---|---|---|---|
-| Encode | 64 kbps stereo | 7.45 ms | 7.28 ms | 7.53 ms | 7.52 ms | 1.03x | 0.99x | 0.99x |
-| Encode | 128 kbps stereo | 9.56 ms | 9.02 ms | 9.29 ms | 9.29 ms | 1.07x | 1.03x | 1.02x |
-| Encode | 16 kbps mono VoIP | 12.01 ms | 10.90 ms | 11.74 ms | 11.74 ms | 1.10x | 1.03x | 1.02x |
-| Encode | 64 kbps mono VoIP | 4.72 ms | 5.01 ms | 4.94 ms | 5.10 ms | 0.94x | 0.95x | 0.93x |
-| Decode | 64 kbps stereo | 1.90 ms | 1.87 ms | 2.05 ms | 2.06 ms | 1.01x | 0.93x | 0.93x |
-| Decode | 128 kbps stereo | 2.44 ms | 2.34 ms | 2.55 ms | 2.55 ms | 1.04x | 0.96x | 0.96x |
+| Encode | 64 kbps stereo | 7.48 ms | 7.28 ms | 7.50 ms | 7.50 ms | 1.03x | 1.00x | 1.00x |
+| Encode | 128 kbps stereo | 9.33 ms | 9.03 ms | 9.28 ms | 9.29 ms | 1.03x | 1.00x | 1.00x |
+| Encode | 16 kbps mono VoIP | 11.95 ms | 10.96 ms | 11.74 ms | 11.74 ms | 1.09x | 1.02x | 1.02x |
+| Encode | 64 kbps mono VoIP | 4.63 ms | 4.84 ms | 4.93 ms | 4.94 ms | 0.96x | 0.94x | 0.94x |
+| Decode | 64 kbps stereo | 1.87 ms | 1.87 ms | 2.05 ms | 2.05 ms | 1.00x | 0.92x | 0.90x |
+| Decode | 128 kbps stereo | 2.41 ms | 2.34 ms | 2.56 ms | 2.54 ms | 1.03x | 0.95x | 0.94x |
 
-On x86_64, Rust is faster than upstream's default build on decode and within
-3 percent on encode. On aarch64, it is 7 to 9 percent slower on decode and
-about 18 percent slower on CELT encode than the like-for-like C build.
+On x86_64, Rust is 6 to 10 percent faster than upstream's default build on
+decode and level with it on encode. On aarch64, it is 2 to 5 percent slower on
+decode and 12 to 19 percent slower on CELT encode than the like-for-like C
+build; upstream's default floating-point model lets clang optimize loops across
+the encoder that its strict reference build does not.
 
 ## Older measurements
 
