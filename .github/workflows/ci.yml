@@ -338,7 +338,6 @@ jobs:
           - linux-x86_64
           - linux-i686
           - macos-arm64
-          - macos-x86_64
           - windows-x86_64
           - windows-i686
         profile: [release, dev]
@@ -348,14 +347,10 @@ jobs:
             profile: dev
           - name: macos-arm64
             profile: dev
-          - name: macos-x86_64
-            profile: dev
           - name: windows-x86_64
             profile: dev
           - name: windows-i686
             profile: dev
-          # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
-          - name: ${{ github.event_name == 'pull_request' && 'macos-x86_64' || 'none' }}
         include:
           - name: linux-x86_64
             os: ubuntu-latest
@@ -370,10 +365,6 @@ jobs:
             os: macos-15
             target: aarch64-apple-darwin
             major_platform: true
-          - name: macos-x86_64
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            major_platform: true
           - name: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -383,7 +374,7 @@ jobs:
             target: i686-pc-windows-msvc
             major_platform: false
       fail-fast: false
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -400,6 +391,22 @@ jobs:
       - name: Run tests
         run: cargo nextest run -p opurs --cargo-profile=${{ matrix.profile }} --target ${{ matrix.target }}
 
+  test-macos-intel:
+    # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+    if: github.event_name != 'pull_request'
+    name: Test (${{ matrix.name }}, ${{ matrix.profile }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - name: macos-x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            major_platform: true
+            profile: release
+      fail-fast: false
+    steps: *test-steps
+
   test-dnn:
     name: Test DNN (${{ matrix.name }}, ${{ matrix.features }})
     runs-on: ${{ matrix.os }}
@@ -407,7 +414,6 @@ jobs:
       matrix:
         name:
           - linux-x86_64
-          - macos-arm64
           - windows-x86_64
         features:
           - deep-plc
@@ -417,29 +423,19 @@ jobs:
         include:
           - name: linux-x86_64
             os: ubuntu-latest
-          - name: macos-arm64
-            os: macos-15
           - name: windows-x86_64
             os: windows-latest
         # The feature subsets differ only in cfg gating, which Linux and the DNN clippy jobs
         # cover, so the other platforms run the full DNN set.
         exclude:
-          - name: macos-arm64
-            features: deep-plc
-          - name: macos-arm64
-            features: dred
-          - name: macos-arm64
-            features: osce
           - name: windows-x86_64
             features: deep-plc
           - name: windows-x86_64
             features: dred
           - name: windows-x86_64
             features: osce
-          # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
-          - name: ${{ github.event_name == 'pull_request' && 'macos-arm64' || 'none' }}
       fail-fast: false
-    steps:
+    steps: &test-dnn-steps
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -448,6 +444,20 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - name: Run tests
         run: cargo nextest run -p opurs --cargo-profile=release --features "${{ matrix.features }}"
+
+  test-dnn-macos:
+    # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+    if: github.event_name != 'pull_request'
+    name: Test DNN (${{ matrix.name }}, ${{ matrix.features }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            features: dnn
+      fail-fast: false
+    steps: *test-dnn-steps
 
   test-features:
     name: Test Features (${{ matrix.name }}, ${{ matrix.feature-name }})
@@ -547,12 +557,8 @@ jobs:
           - linux-x86_64
           - linux-i686
           - macos-arm64
-          - macos-x86_64
           - windows-x86_64
           - windows-i686
-        exclude:
-          # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
-          - name: ${{ github.event_name == 'pull_request' && 'macos-x86_64' || 'none' }}
         include:
           - name: linux-x86_64
             os: ubuntu-latest
@@ -567,10 +573,6 @@ jobs:
             os: macos-15
             target: aarch64-apple-darwin
             major_platform: true
-          - name: macos-x86_64
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            major_platform: false
           - name: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -580,7 +582,7 @@ jobs:
             target: i686-pc-windows-msvc
             major_platform: false
       fail-fast: false
-    steps:
+    steps: &vectors-steps
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -664,6 +666,21 @@ jobs:
         if: ${{ !matrix.major_platform }}
         run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors
 
+  test-vectors-macos-intel:
+    # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+    if: github.event_name != 'pull_request'
+    name: Vectors (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - name: macos-x86_64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            major_platform: false
+      fail-fast: false
+    steps: *vectors-steps
+
   test-vectors-qext:
     name: QEXT Vectors (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -737,23 +754,16 @@ jobs:
       matrix:
         name:
           - linux-x86_64
-          - macos-arm64
           - windows-x86_64
-        exclude:
-          # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
-          - name: ${{ github.event_name == 'pull_request' && 'macos-arm64' || 'none' }}
         include:
           - name: linux-x86_64
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-          - name: macos-arm64
-            os: macos-15
-            target: aarch64-apple-darwin
           - name: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
       fail-fast: false
-    steps:
+    steps: &vectors-dnn-steps
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -802,6 +812,20 @@ jobs:
           tar -xzf vectors.tar.gz
       - name: Run DNN vector tests (full matrix)
         run: cargo run --release --features tools-dnn --target ${{ matrix.target }} --example run_vectors2 -- --dnn-only --matrix full opus_newvectors
+
+  test-vectors-dnn-macos:
+    # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
+    if: github.event_name != 'pull_request'
+    name: DNN Vectors (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+      fail-fast: false
+    steps: *vectors-dnn-steps
 
   test-no-simd:
     name: Test no-simd (linux-x86_64)
