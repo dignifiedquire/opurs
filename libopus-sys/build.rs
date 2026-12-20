@@ -468,6 +468,14 @@ fn build_opus() {
         if compiler.is_like_msvc() {
             simd_build.flag("/fp:strict");
         }
+        // Scalar float code in these files, such as the `celt_inner_prod_sse` tail, needs the
+        // main build's SSE2 math on 32-bit x86. gcc compiles it to x87 otherwise.
+        if (target.starts_with("i686") || target.starts_with("i586"))
+            && (compiler.is_like_clang() || compiler.is_like_gnu())
+        {
+            simd_build.flag("-msse2");
+            simd_build.flag("-mfpmath=sse");
+        }
 
         // Add arch-specific flags
         if compiler.is_like_clang() || compiler.is_like_gnu() {
