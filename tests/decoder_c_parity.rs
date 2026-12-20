@@ -4,6 +4,8 @@ mod test_common;
 
 #[cfg(feature = "tools-dnn")]
 use opurs::internals::OPUS_SET_DRED_DURATION_REQUEST;
+#[cfg(feature = "qext")]
+use opurs::internals::OPUS_SET_QEXT_REQUEST;
 use opurs::internals::{
     OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP, OPUS_AUTO,
     OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND,
@@ -199,6 +201,8 @@ fn encoder_control() -> impl Strategy<Value = (i32, i32)> {
         ]
         .prop_map(|v| (OPUS_SET_FORCE_MODE_REQUEST, v)),
     ];
+    #[cfg(feature = "qext")]
+    let shape = prop_oneof![5 => shape, 1 => (0..=1).prop_map(|v| (OPUS_SET_QEXT_REQUEST, v))];
     prop_oneof![rate, shape]
 }
 
@@ -227,9 +231,11 @@ fn stream() -> impl Strategy<Value = Stream> {
         ),
         prop::collection::vec(segment, 1..=4),
         dred_setup(),
+        qext_setup(),
     )
         .prop_map(
-            |(sample_rate, channels, application, mut segments, setup)| {
+            |(sample_rate, channels, application, mut segments, mut setup, qext)| {
+                setup.extend(qext);
                 if let Some(first) = segments.first_mut() {
                     first.controls.splice(0..0, setup);
                 }
@@ -257,6 +263,20 @@ fn dred_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
 
 #[cfg(not(feature = "tools-dnn"))]
 fn dred_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
+    Just(Vec::new())
+}
+
+/// Returns encoder controls that enable QEXT from the first frame in a third of the streams.
+#[cfg(feature = "qext")]
+fn qext_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
+    prop_oneof![
+        2 => Just(Vec::new()),
+        1 => Just(vec![(OPUS_SET_QEXT_REQUEST, 1)]),
+    ]
+}
+
+#[cfg(not(feature = "qext"))]
+fn qext_setup() -> impl Strategy<Value = Vec<(i32, i32)>> {
     Just(Vec::new())
 }
 
