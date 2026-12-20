@@ -217,6 +217,45 @@ mod dred_tests {
         assert!(enc.loaded, "DREDEnc.loaded should be true");
     }
 
+    fn setup_blob_with_negative_sparse_position(index_name: &str) -> Vec<u8> {
+        let mut arrays = get_weights();
+        let index = arrays
+            .iter_mut()
+            .find(|a| a.name == index_name)
+            .expect("sparse index array");
+        let mut offset = 0;
+        loop {
+            let entry: [u8; 4] = index.data[offset..offset + 4].try_into().unwrap();
+            if i32::from_le_bytes(entry) > 0 {
+                break;
+            }
+            offset += 4;
+        }
+        index.data[offset + 4..offset + 8].copy_from_slice(&(-4i32).to_le_bytes());
+        write_weights(&arrays)
+    }
+
+    #[test]
+    fn dred_decoder_rejects_a_blob_with_a_negative_sparse_position() {
+        let blob = setup_blob_with_negative_sparse_position("dec_output_weights_idx");
+        let mut dec = opurs::dnn::dred::decoder::OpusDREDDecoder::new();
+        assert!(!dec.set_dnn_blob(&blob));
+        assert!(dec.set_dnn_blob(&write_weights(&get_weights())));
+    }
+
+    #[test]
+    fn encoder_rejects_a_blob_with_a_negative_sparse_position() {
+        let blob = setup_blob_with_negative_sparse_position("gdense1_weights_idx");
+        let mut enc = opurs::OpusEncoder::new(
+            opurs::SampleRate::Hz48000,
+            opurs::Channels::Mono,
+            opurs::Application::Audio,
+        )
+        .unwrap();
+        assert!(enc.set_dnn_blob(&blob).is_err());
+        assert!(enc.set_dnn_blob(&write_weights(&get_weights())).is_ok());
+    }
+
     #[test]
     fn dred_decoder_full_load() {
         let arrays = get_weights();

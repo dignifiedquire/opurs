@@ -902,16 +902,23 @@ fn find_idx_check(
     let mut idx_pos = 0usize;
     let mut total_blocks = 0usize;
 
+    // These checks come from upstream e4f35662, after 1.6.1. The sparse kernels read a negative
+    // position out of bounds.
+    let nb_inputs = i32::try_from(nb_inputs).ok()?;
     while remain > 0 {
+        // Each group of 8 outputs lists at most one block per 4 inputs.
+        if out_remain < 8 {
+            return None;
+        }
         let nb_blocks = *idx_data.get(idx_pos)?;
-        if nb_blocks < 0 || remain < nb_blocks + 1 {
+        if nb_blocks < 0 || nb_blocks >= remain || nb_blocks > nb_inputs / 4 {
             return None;
         }
         idx_pos += 1;
         for _ in 0..nb_blocks as usize {
             let pos = *idx_data.get(idx_pos)?;
             idx_pos += 1;
-            if pos + 3 >= nb_inputs as i32 || (pos & 0x3) != 0 {
+            if pos < 0 || pos > nb_inputs - 4 || (pos & 0x3) != 0 {
                 return None;
             }
         }
@@ -1180,6 +1187,55 @@ mod tests {
         compute_gated_activation(&layer, &mut out, &input, ACTIVATION_LINEAR, Arch::default());
         assert!((out[0] - 2.25).abs() < 1e-6);
         assert!((out[1] - 0.25).abs() < 1e-6);
+    }
+
+    fn setup_sparse_index(values: &[i32]) -> Vec<WeightArray> {
+        let data = i32_bytes(values);
+        vec![WeightArray {
+            name: "layer_weights_idx".into(),
+            type_id: WEIGHT_TYPE_INT,
+            size: data.len(),
+            data,
+        }]
+    }
+
+    #[test]
+    fn sparse_index_accepts_aligned_positions_inside_the_input() {
+        let arrays = setup_sparse_index(&[2, 0, 12]);
+        let (_, total_blocks) = find_idx_check(&arrays, "layer_weights_idx", 16, 8).unwrap();
+        assert_eq!(total_blocks, 2);
+    }
+
+    #[test]
+    fn sparse_index_rejects_negative_positions() {
+        let arrays = setup_sparse_index(&[1, -4]);
+        assert!(find_idx_check(&arrays, "layer_weights_idx", 16, 8).is_none());
+    }
+
+    #[test]
+    fn sparse_index_rejects_positions_past_the_input() {
+        let arrays = setup_sparse_index(&[1, 16]);
+        assert!(find_idx_check(&arrays, "layer_weights_idx", 16, 8).is_none());
+    }
+
+    #[test]
+    fn sparse_index_rejects_huge_values_without_overflow() {
+        let huge_position = setup_sparse_index(&[1, i32::MAX]);
+        assert!(find_idx_check(&huge_position, "layer_weights_idx", 16, 8).is_none());
+        let huge_count = setup_sparse_index(&[i32::MAX]);
+        assert!(find_idx_check(&huge_count, "layer_weights_idx", 16, 8).is_none());
+    }
+
+    #[test]
+    fn sparse_index_rejects_more_blocks_than_the_input_holds() {
+        let arrays = setup_sparse_index(&[5, 0, 4, 8, 12, 0]);
+        assert!(find_idx_check(&arrays, "layer_weights_idx", 16, 8).is_none());
+    }
+
+    #[test]
+    fn sparse_index_rejects_groups_past_the_outputs() {
+        let arrays = setup_sparse_index(&[1, 0, 1, 4]);
+        assert!(find_idx_check(&arrays, "layer_weights_idx", 16, 8).is_none());
     }
 
     #[test]
