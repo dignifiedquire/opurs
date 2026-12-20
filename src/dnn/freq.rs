@@ -209,11 +209,12 @@ fn lpcn_lpc(lpc: &mut [f32], rc: &mut [f32], ac: &[f32], p: usize) -> f32 {
         for j in 0..i {
             rr += lpc[j] * ac[i - j];
         }
-        rr += ac[i + 1] / 8.0; // SHR32(ac[i+1], 3)
-        let r = -(rr * 8.0) / error; // -SHL32(rr, 3) / error
+        // The float build defines `SHR32` and `SHL32` as no-ops.
+        rr += ac[i + 1];
+        let r = -rr / error;
         rc[i] = r;
         // Update LPC coefficients and total error
-        lpc[i] = r / 8.0; // SHR32(r, 3)
+        lpc[i] = r;
         for j in 0..(i + 1) >> 1 {
             let tmp1 = lpc[j];
             let tmp2 = lpc[i - 1 - j];
@@ -248,11 +249,11 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
     let mut ac = [0.0f32; LPC_ORDER + 1];
     ac[..LPC_ORDER + 1].copy_from_slice(&x_auto[..LPC_ORDER + 1]);
 
-    // -40 dB noise floor
-    ac[0] += ac[0] * 1e-4 + 320.0 / 12.0 / 38.0;
-    // Lag windowing
+    // -40 dB noise floor. Upstream evaluates this in double, with `320/12` an integer division.
+    ac[0] = (f64::from(ac[0]) + (f64::from(ac[0]) * 1e-4 + f64::from(320 / 12) / 38.0)) as f32;
+    // Lag windowing, also in double.
     for (i, ac_i) in ac.iter_mut().enumerate().skip(1).take(LPC_ORDER) {
-        *ac_i *= 1.0 - 6e-5 * (i * i) as f32;
+        *ac_i = (f64::from(*ac_i) * (1.0 - 6e-5 * i as f64 * i as f64)) as f32;
     }
     let mut rc = [0.0f32; LPC_ORDER];
     lpcn_lpc(lpc, &mut rc, &ac, LPC_ORDER)
