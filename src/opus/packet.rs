@@ -42,8 +42,11 @@ pub(crate) fn opus_pcm_soft_clip_impl(
     // non-linearity can handle. At the point where the signal reaches +/-2,
     // the derivative will be zero anyway, so this doesn't introduce any
     // discontinuity in the derivative.
+    // Upstream's FMAX and FMIN are comparisons that keep a NaN sample; `f32::max` and `f32::min`
+    // would replace it with a bound.
     for sample in pcm[..frame_size * channels].iter_mut() {
-        *sample = (-2.0f32).max((2.0f32).min(*sample));
+        let floored = if -2.0f32 > *sample { -2.0 } else { *sample };
+        *sample = if 2.0f32 < floored { 2.0 } else { floored };
     }
 
     for c in 0..channels {
