@@ -101,6 +101,8 @@ CPU features are detected at runtime on x86 via CPUID. On aarch64, NEON is alway
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for build commands, testing, benchmarks, CLI examples, and commit conventions.
 
+See [PARITY.md](PARITY.md) for what is ported, how each part is compared with libopus, and what is not compared yet.
+
 See [BENCHMARKS.md](BENCHMARKS.md) for detailed performance results and Rust-vs-C comparisons.
 
 ## Origin
