@@ -18,7 +18,9 @@ pub use multistream::{
 };
 
 use crate::opus::extensions::{
-    opus_packet_extensions_count, opus_packet_extensions_parse, OpusExtensionData,
+    opus_packet_extensions_count, opus_packet_extensions_count_ext,
+    opus_packet_extensions_generate, opus_packet_extensions_parse,
+    opus_packet_extensions_parse_ext, OpusExtensionData,
 };
 use crate::opus::opus_defines::OPUS_ALLOC_FAIL;
 use crate::opus::opus_defines::{
@@ -452,6 +454,13 @@ impl DecoderPair {
         } else {
             Err(Divergence::DecoderState { rust, c })
         }
+    }
+
+    /// Returns the duration of the last packet in samples per channel.
+    ///
+    /// [`apply`](Self::apply) compares this value on both sides, so it is read from opurs.
+    pub fn last_packet_duration(&self) -> i32 {
+        self.rust.last_packet_duration()
     }
 
     /// Decodes on both sides and compares return values and output samples.
@@ -1354,6 +1363,8 @@ pub enum Query {
     HasLbrr,
     /// `opus_packet_extensions_count` on the packet's padding.
     ExtensionCount,
+    /// The count `opus_packet_extensions_count_ext` reports for the given frame.
+    FrameExtensionCount(usize),
     /// `opus_repacketizer_get_nb_frames`.
     QueuedFrames,
 }
@@ -1384,7 +1395,7 @@ pub struct PacketLayout {
     pub padding_len: i32,
 }
 
-/// The padding `opus_packet_pad_impl` adds.
+/// The padding `opus_packet_pad_impl` or `opus_packet_extensions_generate` adds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadMode {
     /// Pads to the requested length, as CBR encoding does.
@@ -1560,6 +1571,27 @@ struct CExtension {
     len: i32,
 }
 
+impl CExtension {
+    const EMPTY: Self = Self {
+        id: 0,
+        frame: 0,
+        data: ptr::null(),
+        len: 0,
+    };
+}
+
+/// Points at the extension's data, so the result is valid only while `extension` lives.
+impl From<&OpusExtensionData> for CExtension {
+    fn from(extension: &OpusExtensionData) -> Self {
+        Self {
+            id: extension.id,
+            frame: extension.frame,
+            data: extension.data.as_ptr(),
+            len: c_len(&extension.data),
+        }
+    }
+}
+
 // These functions are internal to libopus and declared in its `src/opus_private.h`.
 unsafe extern "C" {
     #[link_name = "opus_packet_parse_impl"]
@@ -1593,6 +1625,31 @@ unsafe extern "C" {
         extensions: *mut CExtension,
         nb_extensions: *mut i32,
         nb_frames: i32,
+    ) -> i32;
+    #[link_name = "opus_packet_extensions_count_ext"]
+    fn c_packet_extensions_count_ext(
+        data: *const u8,
+        len: i32,
+        nb_frame_exts: *mut i32,
+        nb_frames: i32,
+    ) -> i32;
+    #[link_name = "opus_packet_extensions_parse_ext"]
+    fn c_packet_extensions_parse_ext(
+        data: *const u8,
+        len: i32,
+        extensions: *mut CExtension,
+        nb_extensions: *mut i32,
+        nb_frame_exts: *const i32,
+        nb_frames: i32,
+    ) -> i32;
+    #[link_name = "opus_packet_extensions_generate"]
+    fn c_packet_extensions_generate(
+        data: *mut u8,
+        len: i32,
+        extensions: *const CExtension,
+        nb_extensions: i32,
+        nb_frames: i32,
+        pad: i32,
     ) -> i32;
 }
 
@@ -1698,15 +1755,7 @@ pub fn compare_pad_with_extensions(
     let mut rust = buffer_with(packet, new_len);
     let mut c = rust.clone();
     let rust_ret = opus_packet_pad_impl(&mut rust, len, new_len, mode == PadMode::Fill, extensions);
-    let c_extensions: Vec<CExtension> = extensions
-        .iter()
-        .map(|extension| CExtension {
-            id: extension.id,
-            frame: extension.frame,
-            data: extension.data.as_ptr(),
-            len: c_len(&extension.data),
-        })
-        .collect();
+    let c_extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
     // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes, and each entry of
     // `c_extensions` points to the `len` bytes of an extension in `extensions`.
     let c_ret = unsafe {
@@ -1870,7 +1919,7 @@ fn c_layout(packet: &[u8], parser: Parser) -> Result<PacketLayout, i32> {
     })
 }
 
-/// Compares the extension count and the parsed extensions in `packet`'s padding.
+/// Compares the extension counters, parsers and generator on `packet`'s padding.
 fn compare_extensions(packet: &[u8]) -> Result<(), Divergence> {
     let Ok(layout) = rust_layout(packet, Parser::Undelimited) else {
         return Ok(());
@@ -1878,55 +1927,149 @@ fn compare_extensions(packet: &[u8]) -> Result<(), Divergence> {
     let end = usize::try_from(layout.packet_offset).unwrap_or(0);
     let start = end.saturating_sub(usize::try_from(layout.padding_len).unwrap_or(0));
     let padding = packet.get(start..end).unwrap_or_default();
-    let nb_frames = c_len(&layout.frames);
-    let rust_count = to_status(opus_packet_extensions_count(padding, nb_frames));
-    // SAFETY: `padding` holds the `len` bytes C reads.
-    let c_count = unsafe { c_packet_extensions_count(padding.as_ptr(), c_len(padding), nb_frames) };
+    compare_extension_payload(padding, c_len(&layout.frames))
+}
+
+/// Compares the extension counters, parsers and generator on the extensions of `nb_frames` frames.
+///
+/// C asserts that `nb_frames` is in 0..=48, so this compares nothing outside that range.
+pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), Divergence> {
+    if !(0..=48).contains(&nb_frames) {
+        return Ok(());
+    }
+    let data = payload.as_ptr();
+    let len = c_len(payload);
+    let rust_count = to_status(opus_packet_extensions_count(payload, nb_frames));
+    // SAFETY: `payload` holds the `len` bytes C reads.
+    let c_count = unsafe { c_packet_extensions_count(data, len, nb_frames) };
     compare_query(Query::ExtensionCount, rust_count, c_count)?;
+
+    let mut rust_frame_counts = [0i32; 48];
+    let mut frame_counts = [0i32; 48];
+    let rust_count = to_status(opus_packet_extensions_count_ext(
+        payload,
+        &mut rust_frame_counts,
+        nb_frames,
+    ));
+    // SAFETY: `payload` holds the `len` bytes C reads, and `frame_counts` holds 48 counts, of
+    // which C writes only the first `nb_frames`.
+    let c_count =
+        unsafe { c_packet_extensions_count_ext(data, len, frame_counts.as_mut_ptr(), nb_frames) };
+    compare_query(Query::ExtensionCount, rust_count, c_count)?;
+    for (frame, (&rust, &c)) in rust_frame_counts.iter().zip(&frame_counts).enumerate() {
+        compare_query(Query::FrameExtensionCount(frame), rust, c)?;
+    }
+
     let capacity = c_count.max(0);
-    let rust = opus_packet_extensions_parse(padding, capacity, nb_frames).map_err(i32::from);
-    let empty = CExtension {
-        id: 0,
-        frame: 0,
-        data: ptr::null(),
-        len: 0,
-    };
-    let mut parsed = vec![empty; usize::try_from(capacity).unwrap_or(0)];
+    let rust = opus_packet_extensions_parse(payload, capacity, nb_frames).map_err(i32::from);
+    let mut parsed = vec![CExtension::EMPTY; usize::try_from(capacity).unwrap_or(0)];
     let mut nb_parsed = capacity;
-    // SAFETY: `padding` holds the `len` bytes C reads, and `parsed` holds the `nb_parsed`
+    // SAFETY: `payload` holds the `len` bytes C reads, and `parsed` holds the `nb_parsed`
     // entries C may write.
     let c_ret = unsafe {
         c_packet_extensions_parse(
-            padding.as_ptr(),
-            c_len(padding),
+            data,
+            len,
             parsed.as_mut_ptr(),
             &raw mut nb_parsed,
             nb_frames,
         )
     };
-    let c = if c_ret < 0 {
-        Err(c_ret)
-    } else {
-        let count = usize::try_from(nb_parsed).unwrap_or(0);
-        Ok(parsed
-            .iter()
-            .take(count)
-            .map(|extension| {
-                // C points each extension's data into `padding`.
-                let offset = extension.data.addr().wrapping_sub(padding.as_ptr().addr());
-                let len = usize::try_from(extension.len).unwrap_or(0);
-                let data = offset
-                    .checked_add(len)
-                    .and_then(|end| padding.get(offset..end))
-                    .map_or_else(Vec::new, <[u8]>::to_vec);
-                OpusExtensionData {
-                    id: extension.id,
-                    frame: extension.frame,
-                    data,
-                }
-            })
-            .collect())
+    compare_extension_lists(rust, copy_c_extensions(payload, c_ret, &parsed, nb_parsed))?;
+
+    let rust = opus_packet_extensions_parse_ext(payload, capacity, &frame_counts, nb_frames)
+        .map_err(i32::from);
+    let mut parsed = vec![CExtension::EMPTY; usize::try_from(capacity).unwrap_or(0)];
+    let mut nb_parsed = capacity;
+    // SAFETY: `payload` holds the `len` bytes C reads, `parsed` the `nb_parsed` entries C may
+    // write, and `frame_counts` the counts of all `nb_frames` frames C reads.
+    let c_ret = unsafe {
+        c_packet_extensions_parse_ext(
+            data,
+            len,
+            parsed.as_mut_ptr(),
+            &raw mut nb_parsed,
+            frame_counts.as_ptr(),
+            nb_frames,
+        )
     };
+    let c = copy_c_extensions(payload, c_ret, &parsed, nb_parsed);
+    compare_extension_lists(rust, c.clone())?;
+
+    let Ok(extensions) = c else {
+        return Ok(());
+    };
+    for mode in [PadMode::Extensions, PadMode::Fill] {
+        compare_generate(&extensions, nb_frames, payload.len(), mode)?;
+    }
+    Ok(())
+}
+
+/// Compares `opus_packet_extensions_generate` writing `extensions` into `len` bytes.
+fn compare_generate(
+    extensions: &[OpusExtensionData],
+    nb_frames: i32,
+    len: usize,
+    mode: PadMode,
+) -> Result<(), Divergence> {
+    let pad = mode == PadMode::Fill;
+    let mut rust = vec![0u8; len];
+    let mut c = vec![0u8; len];
+    let rust_ret = to_status(opus_packet_extensions_generate(
+        &mut rust, extensions, nb_frames, pad,
+    ));
+    let c_extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
+    // SAFETY: `c` holds the `len` bytes C may write, and each entry of `c_extensions` points to
+    // the `len` bytes of an extension in `extensions`.
+    let c_ret = unsafe {
+        c_packet_extensions_generate(
+            c.as_mut_ptr(),
+            c_len(&c),
+            c_extensions.as_ptr(),
+            c_len(&c_extensions),
+            nb_frames,
+            i32::from(pad),
+        )
+    };
+    compare_codes(rust_ret, c_ret)?;
+    compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
+}
+
+/// Copies the first `count` extensions C parsed out of `payload`, or returns C's error code.
+fn copy_c_extensions(
+    payload: &[u8],
+    c_ret: i32,
+    parsed: &[CExtension],
+    count: i32,
+) -> Result<Vec<OpusExtensionData>, i32> {
+    if c_ret < 0 {
+        return Err(c_ret);
+    }
+    let extensions = parsed
+        .iter()
+        .take(usize::try_from(count).unwrap_or(0))
+        .map(|extension| {
+            // C points each extension's data into `payload`.
+            let offset = extension.data.addr().wrapping_sub(payload.as_ptr().addr());
+            let len = usize::try_from(extension.len).unwrap_or(0);
+            let data = offset
+                .checked_add(len)
+                .and_then(|end| payload.get(offset..end))
+                .map_or_else(Vec::new, <[u8]>::to_vec);
+            OpusExtensionData {
+                id: extension.id,
+                frame: extension.frame,
+                data,
+            }
+        })
+        .collect();
+    Ok(extensions)
+}
+
+fn compare_extension_lists(
+    rust: Result<Vec<OpusExtensionData>, i32>,
+    c: Result<Vec<OpusExtensionData>, i32>,
+) -> Result<(), Divergence> {
     if rust == c {
         Ok(())
     } else {
