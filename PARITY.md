@@ -79,15 +79,15 @@ compared on one machine.
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `tools-dnn`, 256 cases each, Linux x86_64 only; vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus); quick vectors on i686 Linux and Windows |
+| CI, every pull request | lockstep harnesses with `tools-dnn` and `qext` on Linux x86_64, macOS arm64 and Windows x86_64, 256 cases each; vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus); quick vectors on i686 Linux and Windows |
 | CI, main and nightly | the above, plus Intel macOS and the macOS DNN jobs |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `tools-dnn` |
 
 ## Not compared yet
 
 - QEXT encoder bytes, and decoding of arbitrary QEXT payloads (in progress).
-- Lockstep harnesses with `qext`, on aarch64 or on Windows in CI. These run by
-  hand before merges.
+- Deep lockstep runs (thousands of cases, and x86 level 4 beyond what CI
+  runners offer) happen by hand before merges, not in CI.
 - aarch64 C arch levels 0 to 2, lockstep runs on i686, and a gcc-built i686
   C reference.
 - The fuzzers (`fuzz/`) run both decoders but do not compare their output.
