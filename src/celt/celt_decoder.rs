@@ -100,25 +100,6 @@ fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
     }
 }
 
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_trace_enabled() -> bool {
-    std::env::var_os("OPURS_QEXT_TRACE").is_some()
-}
-
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_hash_slice(x: &[f32]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &v in x {
-        for b in v.to_ne_bytes() {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-    }
-    h
-}
-
 pub const PLC_PITCH_LAG_MAX: i32 = 720;
 pub const PLC_PITCH_LAG_MIN: i32 = 100;
 pub const DECODE_BUFFER_SIZE: usize = 2048;
@@ -760,8 +741,6 @@ fn celt_synthesis(
     #[cfg(feature = "qext")]
     let qext_stride = crate::celt::modes::data_96000::NB_QEXT_BANDS;
     #[cfg(feature = "qext")]
-    let synth_trace = qext_trace_enabled() && qext_mode.is_some();
-    #[cfg(feature = "qext")]
     if mode.fs != 96000 {
         qext_end = 2;
     }
@@ -924,13 +903,6 @@ fn celt_synthesis(
             silence,
         );
         #[cfg(feature = "qext")]
-        if synth_trace {
-            eprintln!(
-                "[rust synth] ch0 base_h={:016x}",
-                qext_hash_slice(&freq[..n])
-            );
-        }
-        #[cfg(feature = "qext")]
         if let Some(qm) = qext_mode {
             denormalise_bands(
                 qm,
@@ -943,12 +915,6 @@ fn celt_synthesis(
                 downsample,
                 silence,
             );
-            if synth_trace {
-                eprintln!(
-                    "[rust synth] ch0 qext_h={:016x}",
-                    qext_hash_slice(&freq[..n])
-                );
-            }
         }
         b = 0;
         while b < blocks {
@@ -964,13 +930,6 @@ fn celt_synthesis(
             );
             b += 1;
         }
-        #[cfg(feature = "qext")]
-        if synth_trace {
-            eprintln!(
-                "[rust synth] ch0 out_h={:016x}",
-                qext_hash_slice(&out_syn_ch0[..n])
-            );
-        }
         // Process channel 1 (if stereo)
         if coded_channels >= 2 {
             denormalise_bands(
@@ -985,13 +944,6 @@ fn celt_synthesis(
                 silence,
             );
             #[cfg(feature = "qext")]
-            if synth_trace {
-                eprintln!(
-                    "[rust synth] ch1 base_h={:016x}",
-                    qext_hash_slice(&freq[..n])
-                );
-            }
-            #[cfg(feature = "qext")]
             if let Some(qm) = qext_mode {
                 denormalise_bands(
                     qm,
@@ -1004,12 +956,6 @@ fn celt_synthesis(
                     downsample,
                     silence,
                 );
-                if synth_trace {
-                    eprintln!(
-                        "[rust synth] ch1 qext_h={:016x}",
-                        qext_hash_slice(&freq[..n])
-                    );
-                }
             }
             b = 0;
             while b < blocks {
@@ -1024,13 +970,6 @@ fn celt_synthesis(
                     blocks as usize,
                 );
                 b += 1;
-            }
-            #[cfg(feature = "qext")]
-            if synth_trace {
-                eprintln!(
-                    "[rust synth] ch1 out_h={:016x}",
-                    qext_hash_slice(&out_syn_ch1[..n])
-                );
             }
         }
     }
@@ -2111,8 +2050,6 @@ fn celt_decode_body(
         channels,
         lm,
     );
-    #[cfg(feature = "qext")]
-    let qext_trace = qext_trace_enabled();
 
     // QEXT: Set up extension decoder and decode QEXT band energies
     #[cfg(feature = "qext")]
@@ -2146,14 +2083,6 @@ fn celt_decode_body(
             ext_dec_buf = Vec::new();
             ext_dec = ec_dec_init(&mut ext_dec_buf);
             qext_bytes = 0;
-        }
-        if qext_trace && qext_bytes > 0 {
-            eprintln!(
-                "[rust qext] init bytes={} tell_frac={} rng={}",
-                qext_bytes,
-                ec_tell_frac(&ext_dec),
-                ext_dec.rng
-            );
         }
 
         if qext_bytes > 0
@@ -2189,16 +2118,6 @@ fn celt_decode_body(
                 channels,
                 lm,
             );
-            if qext_trace {
-                eprintln!(
-                    "[rust qext] after coarse end={} intensity={} dual={} tell_frac={} rng={}",
-                    qext_end,
-                    qext_intensity,
-                    qext_dual_stereo,
-                    ec_tell_frac(&ext_dec),
-                    ext_dec.rng
-                );
-            }
             qext_mode = Some(qext_mode_struct);
         } else {
             qext_mode = None;
@@ -2330,15 +2249,6 @@ fn celt_decode_body(
             0.0, // tone_freq (encoder only)
             0.0, // toneishness (encoder only)
         );
-        if qext_trace && qext_bytes > 0 {
-            eprintln!(
-                "[rust qext] after extra alloc tell_frac={} rng={} p0={} q0={}",
-                ec_tell_frac(&ext_dec),
-                ext_dec.rng,
-                extra_pulses.get(start as usize).copied().unwrap_or(0),
-                extra_quant.get(start as usize).copied().unwrap_or(0)
-            );
-        }
         if qext_bytes > 0 {
             unquant_fine_energy(
                 mode,
@@ -2350,13 +2260,6 @@ fn celt_decode_body(
                 &mut ext_dec,
                 channels,
             );
-            if qext_trace {
-                eprintln!(
-                    "[rust qext] after base fine tell_frac={} rng={}",
-                    ec_tell_frac(&ext_dec),
-                    ext_dec.rng
-                );
-            }
         }
     }
 
@@ -2446,16 +2349,6 @@ fn celt_decode_body(
             &cap,
         );
     }
-    #[cfg(feature = "qext")]
-    if qext_trace && qext_bytes > 0 {
-        eprintln!(
-            "[rust qext] after base bands tell_frac={} rng={} st_rng={} x_hash={:016x}",
-            ec_tell_frac(&ext_dec),
-            ext_dec.rng,
-            st.rng,
-            qext_hash_slice(&x[..(channels * n_i32) as usize]),
-        );
-    }
     // QEXT: Decode high-frequency band residuals
     #[cfg(feature = "qext")]
     {
@@ -2484,13 +2377,6 @@ fn celt_decode_body(
                 &mut ext_dec,
                 channels,
             );
-            if qext_trace {
-                eprintln!(
-                    "[rust qext] after qext fine tell_frac={} rng={}",
-                    ec_tell_frac(&ext_dec),
-                    ext_dec.rng
-                );
-            }
             if channels == 2 {
                 let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
                 quant_all_bands(
@@ -2559,15 +2445,6 @@ fn celt_decode_body(
                     0,
                     #[cfg(feature = "qext")]
                     &[],
-                );
-            }
-            if qext_trace {
-                eprintln!(
-                    "[rust qext] after qext bands tell_frac={} rng={} st_rng={} x_hash={:016x}",
-                    ec_tell_frac(&ext_dec),
-                    ext_dec.rng,
-                    st.rng,
-                    qext_hash_slice(&x[..(channels * n_i32) as usize]),
                 );
             }
         }
@@ -2650,18 +2527,6 @@ fn celt_decode_body(
     }
     {
         let out_syn_len = n + overlap as usize;
-        #[cfg(feature = "qext")]
-        if qext_trace && qext_bytes > 0 {
-            let old_h = qext_hash_slice(&st.old_ebands[..(2 * nb_ebands) as usize]);
-            let qext_h = qext_hash_slice(&st.qext_old_band_e[..]);
-            eprintln!(
-                "[rust qext] pre synth x_hash={:016x} old_h={:016x} qext_h={:016x} qext_end={}",
-                qext_hash_slice(&x[..(channels * n_i32) as usize]),
-                old_h,
-                qext_h,
-                qext_end
-            );
-        }
         let (ch0, ch1_region) = st.decode_mem.split_at_mut(chan_stride);
         celt_synthesis(
             mode,
@@ -2689,19 +2554,6 @@ fn celt_decode_body(
             #[cfg(feature = "qext")]
             qext_end,
         );
-        #[cfg(feature = "qext")]
-        if qext_trace && qext_bytes > 0 {
-            let h0 = qext_hash_slice(&ch0[out_syn_off..out_syn_off + n]);
-            if coded_channels >= 2 {
-                let h1 = qext_hash_slice(&ch1_region[out_syn_off..out_syn_off + n]);
-                eprintln!(
-                    "[rust qext] post synth ch0_hash={:016x} ch1_hash={:016x}",
-                    h0, h1
-                );
-            } else {
-                eprintln!("[rust qext] post synth ch0_hash={:016x}", h0);
-            }
-        }
     }
     c = 0;
     loop {
@@ -2718,21 +2570,6 @@ fn celt_decode_body(
         {
             let ch_off = c as usize * chan_stride;
             let dm_slice = &mut st.decode_mem[ch_off..ch_off + chan_stride];
-            #[cfg(feature = "qext")]
-            if qext_trace && qext_bytes > 0 {
-                eprintln!(
-                    "[rust qext] pf pre ch={} h={:016x} p0={} p1={} n0={} g0={:.9} g1={:.9} t0={} t1={}",
-                    c,
-                    qext_hash_slice(&dm_slice[out_syn_off..out_syn_off + n]),
-                    st.postfilter_period_old,
-                    st.postfilter_period,
-                    mode.short_mdct_size,
-                    st.postfilter_gain_old,
-                    st.postfilter_gain,
-                    st.postfilter_tapset_old,
-                    st.postfilter_tapset
-                );
-            }
             comb_filter_inplace(
                 dm_slice,
                 out_syn_off,
@@ -2747,14 +2584,6 @@ fn celt_decode_body(
                 overlap,
                 st.arch,
             );
-            #[cfg(feature = "qext")]
-            if qext_trace && qext_bytes > 0 {
-                eprintln!(
-                    "[rust qext] pf post0 ch={} h={:016x}",
-                    c,
-                    qext_hash_slice(&dm_slice[out_syn_off..out_syn_off + n])
-                );
-            }
             if lm != 0 {
                 comb_filter_inplace(
                     dm_slice,
@@ -2770,21 +2599,6 @@ fn celt_decode_body(
                     overlap,
                     st.arch,
                 );
-                #[cfg(feature = "qext")]
-                if qext_trace && qext_bytes > 0 {
-                    eprintln!(
-                        "[rust qext] pf post1 ch={} h={:016x} p0={} p1={} n1={} g0={:.9} g1={:.9} t0={} t1={}",
-                        c,
-                        qext_hash_slice(&dm_slice[out_syn_off..out_syn_off + n]),
-                        st.postfilter_period,
-                        postfilter_pitch,
-                        n_i32 - mode.short_mdct_size,
-                        st.postfilter_gain,
-                        postfilter_gain,
-                        st.postfilter_tapset,
-                        postfilter_tapset
-                    );
-                }
             }
         }
         c += 1;
@@ -2859,12 +2673,6 @@ fn celt_decode_body(
     st.rng = dec.rng;
     #[cfg(feature = "qext")]
     if qext_bytes > 0 {
-        if qext_trace {
-            eprintln!(
-                "[rust qext] final prexor dec_rng={} ext_rng={} st_rng_before={}",
-                dec.rng, ext_dec.rng, st.rng
-            );
-        }
         st.rng ^= ext_dec.rng;
     }
     {
@@ -2873,30 +2681,6 @@ fn celt_decode_body(
                 &st.decode_mem[c * chan_stride + out_syn_off..c * chan_stride + out_syn_off + n]
             })
             .collect();
-        #[cfg(feature = "qext")]
-        if qext_trace && qext_bytes > 0 {
-            let h0 = qext_hash_slice(in_ch[0]);
-            if coded_channels >= 2 {
-                let h1 = qext_hash_slice(in_ch[1]);
-                eprintln!(
-                    "[rust qext] pre deemph ch0_hash={:016x} ch1_hash={:016x}",
-                    h0, h1
-                );
-            } else {
-                eprintln!("[rust qext] pre deemph ch0_hash={:016x}", h0);
-            }
-            eprintln!(
-                "[rust qext] deemph cfg n={} c={} downsample={} accum={} coef0={:.9} coef1={:.9} coef2={:.9} coef3={:.9}",
-                n_i32,
-                coded_channels,
-                st.downsample,
-                accum,
-                mode.preemph[0],
-                mode.preemph[1],
-                mode.preemph[2],
-                mode.preemph[3]
-            );
-        }
         let pcm_len = (frame_size / st.downsample * coded_channels) as usize;
         deemphasis(
             &in_ch,
@@ -2908,16 +2692,6 @@ fn celt_decode_body(
             &mut st.preemph_mem_d,
             accum,
         );
-        #[cfg(feature = "qext")]
-        if qext_trace && qext_bytes > 0 {
-            let head = pcm_len.min(12);
-            eprintln!(
-                "[rust qext] post deemph pcm_h={:016x} mem0={:016x}",
-                qext_hash_slice(&pcm[..pcm_len]),
-                qext_hash_slice(&st.preemph_mem_d[..coded_channels as usize])
-            );
-            eprintln!("[rust qext] post deemph head={:?}", &pcm[..head]);
-        }
     }
     st.loss_duration = 0;
     st.plc_duration = 0;

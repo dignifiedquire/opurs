@@ -48,9 +48,6 @@
 #include "mathops.h"
 #include "float_cast.h"
 #include <stdarg.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
 #include "celt_lpc.h"
 #include "vq.h"
 
@@ -73,41 +70,6 @@
 #define FRAME_PLC_PERIODIC 3
 #define FRAME_PLC_NEURAL   4
 #define FRAME_DRED         5
-
-#ifdef ENABLE_QEXT
-static int qext_trace_enabled(void) {
-   static int init = 0;
-   static int enabled = 0;
-   if (!init) {
-      enabled = getenv("OPURS_QEXT_TRACE") != NULL;
-      init = 1;
-   }
-   return enabled;
-}
-
-static void qext_tracef(const char *fmt, ...) {
-   va_list ap;
-   if (!qext_trace_enabled()) return;
-   va_start(ap, fmt);
-   fprintf(stderr, "[c qext] ");
-   vfprintf(stderr, fmt, ap);
-   fprintf(stderr, "\n");
-   va_end(ap);
-}
-
-static unsigned long long qext_hash_sig(const celt_sig *x, int n) {
-   int i, j;
-   unsigned long long h = 0xcbf29ce484222325ULL;
-   for (i = 0; i < n; i++) {
-      const unsigned char *p = (const unsigned char *)&x[i];
-      for (j = 0; j < (int)sizeof(celt_sig); j++) {
-         h ^= (unsigned long long)p[j];
-         h *= 0x100000001b3ULL;
-      }
-   }
-   return h;
-}
-#endif
 
 /**********************************************************************/
 /*                                                                    */
@@ -531,24 +493,12 @@ void celt_synthesis(const CELTMode *mode, celt_norm *X, celt_sig * out_syn[],
          denormalise_bands(mode, X+c*N, freq, oldBandE+c*nbEBands, start, effEnd, M,
                downsample, silence);
 #ifdef ENABLE_QEXT
-         if (qext_trace_enabled() && qext_mode) {
-            qext_tracef("synth ch%d base_h=%016llx", c, qext_hash_sig(freq, N));
-         }
-         if (qext_mode) {
+         if (qext_mode)
             denormalise_bands(qext_mode, X+c*N, freq, qext_bandLogE+c*NB_QEXT_BANDS, 0, qext_end, M,
                            downsample, silence);
-            if (qext_trace_enabled()) {
-               qext_tracef("synth ch%d qext_h=%016llx", c, qext_hash_sig(freq, N));
-            }
-         }
 #endif
          for (b=0;b<B;b++)
             clt_mdct_backward(&mode->mdct, &freq[b], out_syn[c]+NB*b, mode->window, overlap, shift, B, arch);
-#ifdef ENABLE_QEXT
-         if (qext_trace_enabled() && qext_mode) {
-            qext_tracef("synth ch%d out_h=%016llx", c, qext_hash_sig(out_syn[c], N));
-         }
-#endif
       } while (++c<CC);
    }
    /* Saturate IMDCT output so that we can't overflow in the pitch postfilter
@@ -1242,10 +1192,6 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    } else {
       ec_dec_init(&ext_dec, NULL, 0);
    }
-   if (qext_bytes > 0) {
-      qext_tracef("init bytes=%d tell_frac=%d rng=%u",
-            qext_bytes, ec_tell_frac(&ext_dec), ext_dec.rng);
-   }
 #endif
 #if defined(CUSTOM_MODES) || defined(ENABLE_OPUS_CUSTOM_API)
    if (st->signalling && data!=NULL)
@@ -1522,8 +1468,6 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
       qext_intra_ener = ec_tell(&ext_dec)+3<=qext_bytes*8 ? ec_dec_bit_logp(&ext_dec, 3) : 0;
       unquant_coarse_energy(qext_mode, 0, qext_end, st->qext_oldBandE,
             qext_intra_ener, &ext_dec, C, LM);
-      qext_tracef("after coarse end=%d intensity=%d dual=%d tell_frac=%d rng=%u",
-            qext_end, qext_intensity, qext_dual_stereo, ec_tell_frac(&ext_dec), ext_dec.rng);
    }
    ALLOC(extra_quant, nbEBands+NB_QEXT_BANDS, int);
    ALLOC(extra_pulses, nbEBands+NB_QEXT_BANDS, int);
@@ -1531,13 +1475,7 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    clt_compute_extra_allocation(mode, qext_mode, start, end, qext_end, NULL, NULL,
          qext_bits, extra_pulses, extra_quant, C, LM, &ext_dec, 0, 0, 0);
    if (qext_bytes > 0) {
-      qext_tracef("after extra alloc tell_frac=%d rng=%u p0=%d q0=%d",
-            ec_tell_frac(&ext_dec), ext_dec.rng, extra_pulses[start], extra_quant[start]);
-   }
-   if (qext_bytes > 0) {
       unquant_fine_energy(mode, start, end, oldBandE, fine_quant, extra_quant, &ext_dec, C);
-      qext_tracef("after base fine tell_frac=%d rng=%u",
-            ec_tell_frac(&ext_dec), ext_dec.rng);
    }
 #endif
 
@@ -1554,12 +1492,6 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
          st->arch, st->disable_inv
          ARG_QEXT(&ext_dec) ARG_QEXT(extra_pulses)
          ARG_QEXT(qext_bytes*(8<<BITRES)) ARG_QEXT(cap));
-#ifdef ENABLE_QEXT
-   if (qext_bytes > 0) {
-      qext_tracef("after base bands tell_frac=%d rng=%u st_rng=%u x_hash=%016llx",
-            ec_tell_frac(&ext_dec), ext_dec.rng, st->rng, qext_hash_sig(X, C*N));
-   }
-#endif
 
 #ifdef ENABLE_QEXT
    if (qext_mode) {
@@ -1574,14 +1506,10 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
       ext_balance = qext_bytes*(8<<BITRES) - ec_tell_frac(&ext_dec);
       for (i=0;i<qext_end;i++) ext_balance -= extra_pulses[nbEBands+i] + C*(extra_quant[nbEBands+1]<<BITRES);
       unquant_fine_energy(qext_mode, 0, qext_end, st->qext_oldBandE, NULL, &extra_quant[nbEBands], &ext_dec, C);
-      qext_tracef("after qext fine tell_frac=%d rng=%u",
-            ec_tell_frac(&ext_dec), ext_dec.rng);
       quant_all_bands(0, qext_mode, 0, qext_end, X, C==2 ? X+N : NULL, qext_collapse_masks,
             NULL, &extra_pulses[nbEBands], shortBlocks, spread_decision, qext_dual_stereo, qext_intensity, zeros,
             qext_bytes*(8<<BITRES), ext_balance, &ext_dec, LM, qext_end, &st->rng, 0,
             st->arch, st->disable_inv, &dummy_dec, zeros, 0, NULL);
-      qext_tracef("after qext bands tell_frac=%d rng=%u st_rng=%u x_hash=%016llx",
-            ec_tell_frac(&ext_dec), ext_dec.rng, st->rng, qext_hash_sig(X, C*N));
    }
 #endif
 
@@ -1603,63 +1531,19 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    if (st->prefilter_and_fold) {
       prefilter_and_fold(st, N);
    }
-#ifdef ENABLE_QEXT
-   if (qext_bytes > 0) {
-      qext_tracef("pre synth x_hash=%016llx old_h=%016llx qext_h=%016llx qext_end=%d",
-            qext_hash_sig(X, C*N),
-            qext_hash_sig((const celt_sig *)oldBandE, 2*nbEBands),
-            qext_hash_sig((const celt_sig *)st->qext_oldBandE, 2*NB_QEXT_BANDS),
-            qext_end);
-   }
-#endif
    celt_synthesis(mode, X, out_syn, oldBandE, start, effEnd,
                   C, CC, isTransient, LM, st->downsample, silence, st->arch ARG_QEXT(qext_mode) ARG_QEXT(st->qext_oldBandE) ARG_QEXT(qext_end));
-#ifdef ENABLE_QEXT
-   if (qext_bytes > 0) {
-      if (CC >= 2) {
-         qext_tracef("post synth ch0_hash=%016llx ch1_hash=%016llx",
-               qext_hash_sig(out_syn[0], N), qext_hash_sig(out_syn[1], N));
-      } else {
-         qext_tracef("post synth ch0_hash=%016llx", qext_hash_sig(out_syn[0], N));
-      }
-   }
-#endif
 
    c=0; do {
       st->postfilter_period=IMAX(st->postfilter_period, COMBFILTER_MINPERIOD);
       st->postfilter_period_old=IMAX(st->postfilter_period_old, COMBFILTER_MINPERIOD);
-#ifdef ENABLE_QEXT
-      if (qext_bytes > 0) {
-         qext_tracef("pf pre ch=%d h=%016llx p0=%d p1=%d n0=%d g0=%.9f g1=%.9f t0=%d t1=%d",
-               c, qext_hash_sig(out_syn[c], N),
-               st->postfilter_period_old, st->postfilter_period, mode->shortMdctSize,
-               (double)st->postfilter_gain_old, (double)st->postfilter_gain,
-               st->postfilter_tapset_old, st->postfilter_tapset);
-      }
-#endif
       comb_filter(out_syn[c], out_syn[c], st->postfilter_period_old, st->postfilter_period, mode->shortMdctSize,
             st->postfilter_gain_old, st->postfilter_gain, st->postfilter_tapset_old, st->postfilter_tapset,
             mode->window, overlap, st->arch);
-#ifdef ENABLE_QEXT
-      if (qext_bytes > 0) {
-         qext_tracef("pf post0 ch=%d h=%016llx", c, qext_hash_sig(out_syn[c], N));
-      }
-#endif
       if (LM!=0)
-      {
          comb_filter(out_syn[c]+mode->shortMdctSize, out_syn[c]+mode->shortMdctSize, st->postfilter_period, postfilter_pitch, N-mode->shortMdctSize,
                st->postfilter_gain, postfilter_gain, st->postfilter_tapset, postfilter_tapset,
                mode->window, overlap, st->arch);
-#ifdef ENABLE_QEXT
-         if (qext_bytes > 0) {
-            qext_tracef("pf post1 ch=%d h=%016llx p0=%d p1=%d n1=%d g0=%.9f g1=%.9f t0=%d t1=%d",
-                  c, qext_hash_sig(out_syn[c], N),
-                  st->postfilter_period, postfilter_pitch, N-mode->shortMdctSize,
-                  (double)st->postfilter_gain, (double)postfilter_gain,
-                  st->postfilter_tapset, postfilter_tapset);
-         }
-#endif
-      }
 
    } while (++c<CC);
    st->postfilter_period_old = st->postfilter_period;
@@ -1708,39 +1592,10 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    } while (++c<2);
    st->rng = dec->rng;
 #ifdef ENABLE_QEXT
-   if (qext_bytes) {
-      qext_tracef("final prexor dec_rng=%u ext_rng=%u st_rng_before=%u",
-            dec->rng, ext_dec.rng, st->rng);
-      st->rng = st->rng ^ ext_dec.rng;
-   }
-   if (qext_bytes) {
-      if (CC >= 2) {
-         qext_tracef("pre deemph ch0_hash=%016llx ch1_hash=%016llx",
-               qext_hash_sig(out_syn[0], N), qext_hash_sig(out_syn[1], N));
-      } else {
-         qext_tracef("pre deemph ch0_hash=%016llx", qext_hash_sig(out_syn[0], N));
-      }
-      qext_tracef("deemph cfg n=%d c=%d downsample=%d accum=%d coef0=%.9f coef1=%.9f coef2=%.9f coef3=%.9f",
-            N, CC, st->downsample, accum,
-            (double)mode->preemph[0], (double)mode->preemph[1],
-            (double)mode->preemph[2], (double)mode->preemph[3]);
-   }
+   if (qext_bytes) st->rng = st->rng ^ ext_dec.rng;
 #endif
 
    deemphasis(out_syn, pcm, N, CC, st->downsample, mode->preemph, st->preemph_memD, accum);
-#ifdef ENABLE_QEXT
-   if (qext_bytes) {
-      int h;
-      qext_tracef("post deemph pcm_h=%016llx mem0=%016llx",
-            qext_hash_sig((const celt_sig *)pcm, (frame_size/st->downsample)*CC),
-            qext_hash_sig(st->preemph_memD, CC));
-      h = IMIN(12, (frame_size/st->downsample)*CC);
-      qext_tracef("post deemph head %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f %.9f",
-            h > 0 ? pcm[0] : 0, h > 1 ? pcm[1] : 0, h > 2 ? pcm[2] : 0, h > 3 ? pcm[3] : 0,
-            h > 4 ? pcm[4] : 0, h > 5 ? pcm[5] : 0, h > 6 ? pcm[6] : 0, h > 7 ? pcm[7] : 0,
-            h > 8 ? pcm[8] : 0, h > 9 ? pcm[9] : 0, h > 10 ? pcm[10] : 0, h > 11 ? pcm[11] : 0);
-   }
-#endif
    st->loss_duration = 0;
    st->plc_duration = 0;
    st->last_frame_type = FRAME_NORMAL;

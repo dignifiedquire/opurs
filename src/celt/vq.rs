@@ -20,36 +20,6 @@ use crate::celt::entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint};
 
 const EPSILON: f32 = 1e-15f32;
 
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_trace_enabled_vq() -> bool {
-    std::env::var_os("OPURS_QEXT_TRACE").is_some()
-}
-
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_hash_i32(x: &[i32]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &v in x {
-        h ^= v as u32 as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    h
-}
-
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_hash_f32(x: &[f32]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &v in x {
-        for b in v.to_ne_bytes() {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-    }
-    h
-}
-
 /// Dispatch wrapper for `op_pvq_search`.
 #[cfg(feature = "simd")]
 #[inline]
@@ -431,8 +401,6 @@ fn ec_dec_refine(dec: &mut EcDec, up: i32, extra_bits: i32, use_entropy: bool) -
 #[cfg(feature = "qext")]
 fn cubic_synthesis(x: &mut [f32], iy: &[i32], n: i32, k: i32, face: usize, sign: bool, gain: f32) {
     let n = n as usize;
-    #[cfg(feature = "qext")]
-    let trace = qext_trace_enabled_vq();
     for (x_i, &iy_i) in x.iter_mut().zip(iy.iter()).take(n) {
         *x_i = (1 + 2 * iy_i) as f32 - k as f32;
     }
@@ -441,34 +409,8 @@ fn cubic_synthesis(x: &mut [f32], iy: &[i32], n: i32, k: i32, face: usize, sign:
     // Match upstream float path semantics: C computes `1.f/sqrt(sum)` with `sqrt`
     // operating in double precision before rounding back to float.
     let mag = (1.0f64 / (sum as f64).sqrt()) as f32;
-    #[cfg(feature = "qext")]
-    if trace {
-        eprintln!(
-            "[rust cubic] synth pre n={} k={} face={} sign={} sum={:.9} mag={:.9} iyh={:016x}",
-            n,
-            k,
-            face,
-            if sign { 1 } else { 0 },
-            sum,
-            mag,
-            qext_hash_i32(&iy[..n]),
-        );
-    }
     for x_i in x.iter_mut().take(n) {
         *x_i *= mag * gain;
-    }
-    #[cfg(feature = "qext")]
-    if trace {
-        eprintln!(
-            "[rust cubic] synth post n={} k={} xh={:016x} x0={:.9} x1={:.9} x2={:.9} x3={:.9}",
-            n,
-            k,
-            qext_hash_f32(&x[..n]),
-            x[0],
-            if n > 1 { x[1] } else { 0.0 },
-            if n > 2 { x[2] } else { 0.0 },
-            if n > 3 { x[3] } else { 0.0 },
-        );
     }
 }
 
@@ -533,8 +475,6 @@ pub fn cubic_unquant(x: &mut [f32], n: i32, res: i32, b: i32, dec: &mut EcDec, g
     let n_i32 = n;
     let n_usize = n_i32 as usize;
     let mut k = 1 << res;
-    #[cfg(feature = "qext")]
-    let trace = qext_trace_enabled_vq();
     if b != 1 {
         k = 1.max(k - 1);
     }
@@ -551,33 +491,7 @@ pub fn cubic_unquant(x: &mut [f32], n: i32, res: i32, b: i32, dec: &mut EcDec, g
         }
     }
     iy[face] = 0;
-    #[cfg(feature = "qext")]
-    if trace {
-        eprintln!(
-            "[rust cubic] unq pre n={} res={} b={} k={} tell={} face={} sign={} iyh={:016x}",
-            n,
-            res,
-            b,
-            k,
-            ec_tell(dec),
-            face,
-            if sign { 1 } else { 0 },
-            qext_hash_i32(&iy[..n_usize]),
-        );
-    }
     cubic_synthesis(x, &iy, n_i32, k, face, sign, gain);
-    #[cfg(feature = "qext")]
-    if trace {
-        eprintln!(
-            "[rust cubic] unq post n={} res={} b={} k={} tell={} xh={:016x}",
-            n,
-            res,
-            b,
-            k,
-            ec_tell(dec),
-            qext_hash_f32(&x[..n_usize]),
-        );
-    }
     (1u32 << b) - 1
 }
 
@@ -746,63 +660,10 @@ pub fn alg_unquant(
     }
 
     #[cfg(feature = "qext")]
-    let vq_trace = qext_trace_enabled_vq();
-    #[cfg(feature = "qext")]
-    if vq_trace {
-        eprintln!(
-            "[rust vq] pre n={} k={} b={} extra={} tell={} iyh={:016x} ryy={:.8} gain={:.9} iy0={} iy1={} iy2={} iy3={}",
-            n,
-            k,
-            b,
-            extra_bits,
-            ec_tell(dec),
-            qext_hash_i32(&iy[..n as usize]),
-            ryy,
-            gain,
-            iy[0],
-            if n > 1 { iy[1] } else { 0 },
-            if n > 2 { iy[2] } else { 0 },
-            if n > 3 { iy[3] } else { 0 }
-        );
-    }
-
-    #[cfg(feature = "qext")]
     let _ = yy_shift; // used by fixed-point only
     normalise_residual(&iy, x, n, ryy, gain);
-    #[cfg(feature = "qext")]
-    if vq_trace {
-        eprintln!(
-            "[rust vq] norm n={} k={} b={} extra={} xh={:016x} x0={:.9} x1={:.9} x2={:.9} x3={:.9} b0={:08x} b1={:08x} b2={:08x} b3={:08x}",
-            n,
-            k,
-            b,
-            extra_bits,
-            qext_hash_f32(&x[..n as usize]),
-            x[0],
-            if n > 1 { x[1] } else { 0.0 },
-            if n > 2 { x[2] } else { 0.0 },
-            if n > 3 { x[3] } else { 0.0 },
-            x[0].to_bits(),
-            if n > 1 { x[1].to_bits() } else { 0 },
-            if n > 2 { x[2].to_bits() } else { 0 },
-            if n > 3 { x[3].to_bits() } else { 0 }
-        );
-    }
     exp_rotation(x, n, -1, b, k, spread);
-    let cm = extract_collapse_mask(&iy, n, b);
-    #[cfg(feature = "qext")]
-    if vq_trace {
-        eprintln!(
-            "[rust vq] post n={} k={} b={} extra={} xh={:016x} cm={}",
-            n,
-            k,
-            b,
-            extra_bits,
-            qext_hash_f32(&x[..n as usize]),
-            cm
-        );
-    }
-    cm
+    extract_collapse_mask(&iy, n, b)
 }
 
 /// Upstream C: celt/vq.c:renormalise_vector
