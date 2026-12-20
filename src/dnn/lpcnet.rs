@@ -25,7 +25,7 @@ pub const NB_TOTAL_FEATURES: usize = 36;
 const PITCH_FRAME_SIZE: usize = 320;
 const PITCH_BUF_SIZE: usize = PITCH_MAX_PERIOD + PITCH_FRAME_SIZE;
 
-pub const PLC_MAX_FEC: usize = 102;
+pub const PLC_MAX_FEC: usize = 104;
 const CONT_VECTORS: usize = 5;
 
 const PITCH_IF_MAX_FREQ: usize = 30;
@@ -648,17 +648,13 @@ pub fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
             st.fec_skip += 1;
         }
         Some(f) => {
-            if st.fec_fill_pos == PLC_MAX_FEC {
-                // Shift buffer
-                for i in st.fec_read_pos..st.fec_fill_pos {
-                    let src = st.fec[i].clone();
-                    st.fec[i - st.fec_read_pos] = src;
-                }
-                st.fec_fill_pos -= st.fec_read_pos;
-                st.fec_read_pos = 0;
+            // A DRED packet carries at most `PLC_MAX_FEC` feature vectors, and the buffer is
+            // cleared before each DRED decode.
+            debug_assert!(st.fec_fill_pos < PLC_MAX_FEC);
+            if let Some(slot) = st.fec.get_mut(st.fec_fill_pos) {
+                slot[..NB_FEATURES].copy_from_slice(&f[..NB_FEATURES]);
+                st.fec_fill_pos += 1;
             }
-            st.fec[st.fec_fill_pos][..NB_FEATURES].copy_from_slice(&f[..NB_FEATURES]);
-            st.fec_fill_pos += 1;
         }
     }
 }

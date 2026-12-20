@@ -217,7 +217,7 @@ pub fn dred_ec_decode(
 /// Upstream C: src/opus_decoder.c:opus_dred_process
 pub fn opus_dred_process(dred_dec: &OpusDREDDecoder, dred: &mut OpusDRED) {
     debug_assert!(dred_dec.loaded, "libopus: assert(dec->loaded) called");
-    if dred.process_stage != 1 || dred.nb_latents <= 0 {
+    if dred.process_stage != 1 {
         return;
     }
     dred_rdovae_decode_all(
