@@ -438,55 +438,46 @@ impl CCustomEncoder {
 
     /// Encodes `pcm` into `output` and returns the C return value.
     ///
-    /// The frame size is `pcm.len() / channels`. C may write one byte past a 2-byte `output`,
-    /// and that byte is dropped.
+    /// The frame size is `pcm.len() / channels`. C may write one byte before `output` and one
+    /// past a 2-byte `output`, and both bytes are dropped.
     pub fn encode_into(&mut self, pcm: &Pcm, output: &mut [u8]) -> i32 {
-        let mut buffer = vec![0u8; output.len() + 1];
-        let ret = self.encode_with_spare_byte(pcm, &mut buffer);
-        output.copy_from_slice(&buffer[..output.len()]);
+        let mut buffer = vec![0u8; output.len() + 2];
+        let ret = self.encode_with_spare_bytes(pcm, &mut buffer);
+        output.copy_from_slice(&buffer[1..=output.len()]);
         ret
     }
 
-    /// Encodes into all but the last byte of `buffer`.
-    fn encode_with_spare_byte(&mut self, pcm: &Pcm, buffer: &mut [u8]) -> i32 {
+    /// Encodes into `buffer` without its first and last bytes.
+    // With QEXT and no signalling, upstream sets the code 3 bits in the byte before its output
+    // (`compressed[-1] |= 0x03`), and CBR can write one byte past a 2-byte output.
+    fn encode_with_spare_bytes(&mut self, pcm: &Pcm, buffer: &mut [u8]) -> i32 {
         let frame_size = i32::try_from(pcm.len() / self.channels.max(1)).unwrap_or(i32::MAX);
-        let max_bytes = i32::try_from(buffer.len() - 1).unwrap_or(i32::MAX);
-        let output = buffer;
+        let max_bytes = i32::try_from(buffer.len().saturating_sub(2)).unwrap_or(i32::MAX);
+        // Derived from the whole buffer, so C's writes to either spare byte stay inside it.
+        let output = buffer.as_mut_ptr().wrapping_add(1);
         let encoder = self.encoder.as_ptr();
         match pcm {
             // SAFETY: the encoder lives until drop, `samples` holds the
-            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes plus
-            // the one byte C may write past them.
+            // `frame_size * channels` samples C reads, and `output` points one byte into
+            // `buffer`, which holds the byte before it, `max_bytes` bytes and one byte past them.
             Pcm::I16(samples) => unsafe {
-                c::opus_custom_encode(
-                    encoder,
-                    samples.as_ptr(),
-                    frame_size,
-                    output.as_mut_ptr(),
-                    max_bytes,
-                )
+                c::opus_custom_encode(encoder, samples.as_ptr(), frame_size, output, max_bytes)
             },
             // SAFETY: the encoder lives until drop, `samples` holds the
-            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes plus
-            // the one byte C may write past them.
+            // `frame_size * channels` samples C reads, and `output` points one byte into
+            // `buffer`, which holds the byte before it, `max_bytes` bytes and one byte past them.
             Pcm::I24(samples) => unsafe {
-                c::opus_custom_encode24(
-                    encoder,
-                    samples.as_ptr(),
-                    frame_size,
-                    output.as_mut_ptr(),
-                    max_bytes,
-                )
+                c::opus_custom_encode24(encoder, samples.as_ptr(), frame_size, output, max_bytes)
             },
             // SAFETY: the encoder lives until drop, `samples` holds the
-            // `frame_size * channels` samples C reads, and `output` holds `max_bytes` bytes plus
-            // the one byte C may write past them.
+            // `frame_size * channels` samples C reads, and `output` points one byte into
+            // `buffer`, which holds the byte before it, `max_bytes` bytes and one byte past them.
             Pcm::F32(samples) => unsafe {
                 c::opus_custom_encode_float(
                     encoder,
                     samples.as_ptr(),
                     frame_size,
-                    output.as_mut_ptr(),
+                    output,
                     max_bytes,
                 )
             },
