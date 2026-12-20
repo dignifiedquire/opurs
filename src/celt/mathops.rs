@@ -158,7 +158,6 @@ pub fn celt_cos_norm(x: f32) -> f32 {
 /// approximation that must match the C reference exactly for QEXT bit-exactness.
 ///
 /// Upstream C: celt/mathops.h:celt_cos_norm2
-#[cfg(any(feature = "qext", feature = "osce"))]
 #[inline]
 #[allow(clippy::approx_constant, clippy::excessive_precision)]
 pub fn celt_cos_norm2(x: f32) -> f32 {

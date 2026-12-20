@@ -112,7 +112,10 @@ pub mod internals {
     };
 
     // -- CELT mathops --
-    pub use crate::celt::mathops::{celt_cos_norm, celt_exp2, celt_log2, celt_sqrt, isqrt32};
+    pub use crate::celt::float_cast::{celt_float2int16, float2int16};
+    pub use crate::celt::mathops::{
+        celt_atan2p_norm, celt_cos_norm, celt_cos_norm2, celt_exp2, celt_log2, celt_sqrt, isqrt32,
+    };
 
     // -- CELT bands (bitexact trig, spread constants) --
     pub use crate::celt::bands::{bitexact_cos, bitexact_log2tan, SPREAD_NORMAL};
