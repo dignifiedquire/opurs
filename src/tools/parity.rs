@@ -366,13 +366,8 @@ pub struct DecoderPair {
 
 impl DecoderPair {
     /// Creates both decoders.
-    ///
-    /// With `tools-dnn`, the opurs decoder loads the built-in DNN weights that C loads at
-    /// creation.
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Divergence> {
         let rust = OpusDecoder::new(sample_rate, channels).map(Box::new);
-        #[cfg(feature = "tools-dnn")]
-        let rust = rust.and_then(|mut decoder| decoder.load_dnn_weights().map(|()| decoder));
         let c = CDecoder::new(sample_rate.into(), channels.into());
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Self {

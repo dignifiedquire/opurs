@@ -261,20 +261,10 @@ fn stream() -> impl Strategy<Value = Stream> {
         })
 }
 
-/// Lowers complexities 5 to 10 to 4 when deep PLC is compiled in, as the decoder harness does
-/// (ledger `dnn-osce-dred/decoder-dnn-weights-not-autoloaded`).
-fn cap_decoder_complexity(complexity: i32) -> i32 {
-    if cfg!(feature = "deep-plc") && (5..=10).contains(&complexity) {
-        4
-    } else {
-        complexity
-    }
-}
-
 fn decoder_step() -> impl Strategy<Value = DecoderStep> {
     let control = prop_oneof![
         (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
-        (-1..=11i32).prop_map(|c| DecoderOp::SetComplexity(cap_decoder_complexity(c))),
+        (-1..=11i32).prop_map(DecoderOp::SetComplexity),
         any::<bool>().prop_map(DecoderOp::SetPhaseInversionDisabled),
         any::<bool>().prop_map(DecoderOp::SetIgnoreExtensions),
         Just(DecoderOp::Reset),
