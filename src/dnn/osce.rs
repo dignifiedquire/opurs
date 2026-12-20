@@ -2956,7 +2956,7 @@ fn interpol_3_2(state: &mut ResampState, x_out: &mut [f32], x_in: &[f32], num_sa
 ///
 /// Upstream C: dnn/osce.c:apply_valin_activation
 fn apply_valin_activation(x: &mut [f32]) {
-    use crate::celt::mathops::celt_cos_norm2;
+    use crate::celt::mathops::{celt_cos_norm2, celt_log};
 
     let len = x.len();
     debug_assert!(len <= 2 * BBWENET_TDSHAPE2_FRAME_SIZE);
@@ -2966,12 +2966,11 @@ fn apply_valin_activation(x: &mut [f32]) {
         *y_i = x_i.abs() + 1e-6;
     }
     for y_i in y.iter_mut().take(len) {
-        // C: celt_log(y[i]) = log(y[i]) via double precision
-        *y_i = (*y_i as f64).ln() as f32;
+        *y_i = celt_log(*y_i);
     }
     for (x_i, &y_i) in x.iter_mut().zip(y.iter()).take(len) {
-        // C: celt_sin(y[i]) = celt_cos_norm2(0.5f*PI*y[i] - 1.0f)
-        let arg = 0.5 * std::f32::consts::PI * y_i - 1.0;
+        // Upstream's `celt_sin` forms its argument in double, because `PI` is a double.
+        let arg = (0.5 * std::f64::consts::PI * f64::from(y_i) - 1.0) as f32;
         *x_i *= celt_cos_norm2(arg);
     }
 }
@@ -3331,7 +3330,8 @@ pub fn osce_bwe_calculate_features(
         // Instantaneous frequency
         let mut spec = vec![0.0f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2];
         for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
-            spec[2 * k] = OSCE_BWE_WINDOW_SIZE as f32 * fft_buffer[k].re + 1e-9;
+            // Upstream's `1e-9` here is a double, so the sum rounds once from double.
+            spec[2 * k] = (f64::from(OSCE_BWE_WINDOW_SIZE as f32 * fft_buffer[k].re) + 1e-9) as f32;
             spec[2 * k + 1] = OSCE_BWE_WINDOW_SIZE as f32 * fft_buffer[k].im;
 
             let re1 = spec[2 * k];
@@ -3342,9 +3342,10 @@ pub fn osce_bwe_calculate_features(
             let aux_i = im1 * re2 - re1 * im2;
             // C uses double-precision sqrt
             let aux_abs = ((aux_r * aux_r + aux_i * aux_i) as f64).sqrt() as f32;
-            features[instafreq_offset + k] = aux_r / (aux_abs + 1e-9);
+            let denom = f64::from(aux_abs) + 1e-9;
+            features[instafreq_offset + k] = (f64::from(aux_r) / denom) as f32;
             features[instafreq_offset + k + OSCE_BWE_MAX_INSTAFREQ_BIN + 1] =
-                aux_i / (aux_abs + 1e-9);
+                (f64::from(aux_i) / denom) as f32;
         }
 
         // ERB-scale magnitude spectrogram
@@ -3366,9 +3367,9 @@ pub fn osce_bwe_calculate_features(
         );
 
         for k in 0..OSCE_BWE_NUM_BANDS {
-            // C: log(lmspec[k] + 1e-9) — log() is double precision
-            let val = (features[lmspec_offset + k] + 1e-9) as f64;
-            features[lmspec_offset + k] = std::hint::black_box(val).ln() as f32;
+            // Upstream adds the double `1e-9` and takes the log in double.
+            let val = f64::from(features[lmspec_offset + k]) + 1e-9;
+            features[lmspec_offset + k] = val.ln() as f32;
         }
 
         // Update instafreq buffer

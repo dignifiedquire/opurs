@@ -882,4 +882,18 @@ int osce_test_adacomb_intermediates(
     return 0;
 }
 
+#ifdef ENABLE_OSCE_BWE
+#include "osce_features.h"
+
+/* Runs osce_bwe_calculate_features on xq from a freshly reset BWE state, writing
+ * 2 * OSCE_BWE_FEATURE_DIM features and the final last_spec. */
+void osce_test_bwe_features(float *features, float *last_spec, const opus_int16 *xq, int num_samples)
+{
+    silk_OSCE_BWE_struct bwe;
+    osce_bwe_reset(&bwe);
+    osce_bwe_calculate_features(&bwe.features, features, xq, num_samples);
+    memcpy(last_spec, bwe.features.last_spec, sizeof(bwe.features.last_spec));
+}
+#endif /* ENABLE_OSCE_BWE */
+
 #endif /* ENABLE_OSCE */
