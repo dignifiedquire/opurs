@@ -275,7 +275,7 @@ impl OpusMSDecoder {
             let mut tmp = vec![0f32; frame_size as usize * stream_channels];
             let self_delimited = stream_id + 1 != self.layout.streams() as usize;
             let mut packet_offset = 0i32;
-            let ret = self.decoders[stream_id].decode_native(
+            let ret = match self.decoders[stream_id].decode_native(
                 payload,
                 &mut tmp,
                 frame_size,
@@ -289,7 +289,10 @@ impl OpusMSDecoder {
                 soft_clip,
                 None,
                 0,
-            );
+            ) {
+                Ok(ret) => ret,
+                Err(err) => return Err(err.code()),
+            };
             if ret <= 0 {
                 return Err(ret);
             }
