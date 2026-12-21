@@ -1217,8 +1217,8 @@ fn decide_fec(
             return 1;
         } else if packet_loss_perc <= 5 {
             return 0;
-        } else if let Some(narrower) = bandwidth.narrower() {
-            *bandwidth = narrower;
+        } else if let Some(narrower_bandwidth) = bandwidth.narrow() {
+            *bandwidth = narrower_bandwidth;
         } else {
             break;
         }
@@ -2070,10 +2070,10 @@ impl OpusEncoder {
                 if equiv_rate >= threshold_0 {
                     break;
                 }
-                let Some(narrower) = bandwidth.narrower() else {
+                let Some(narrower_bandwidth) = bandwidth.narrow() else {
                     break;
                 };
-                bandwidth = narrower;
+                bandwidth = narrower_bandwidth;
                 if bandwidth == Bandwidth::Narrowband {
                     break;
                 }

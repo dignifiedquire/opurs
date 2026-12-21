@@ -139,8 +139,8 @@ c_enum! {
 }
 
 impl Bandwidth {
-    /// Returns the next narrower bandwidth, or `None` for narrowband.
-    pub(crate) fn narrower(self) -> Option<Self> {
+    /// Returns the bandwidth one step narrower, or `None` for narrowband.
+    pub(crate) fn narrow(self) -> Option<Self> {
         match self {
             Bandwidth::Narrowband => None,
             Bandwidth::Mediumband => Some(Bandwidth::Narrowband),
@@ -547,12 +547,12 @@ mod tests {
     }
 
     #[test]
-    fn bandwidth_narrower_decrements_the_upstream_value() {
+    fn bandwidth_narrow_decrements_the_upstream_value() {
         for raw in 1102..=1105 {
-            let narrower = Bandwidth::try_from(raw).ok().and_then(Bandwidth::narrower);
-            assert_eq!(narrower.map(i32::from), Some(raw - 1));
+            let narrower_bandwidth = Bandwidth::try_from(raw).ok().and_then(Bandwidth::narrow);
+            assert_eq!(narrower_bandwidth.map(i32::from), Some(raw - 1));
         }
-        assert_eq!(Bandwidth::Narrowband.narrower(), None);
+        assert_eq!(Bandwidth::Narrowband.narrow(), None);
     }
 
     #[test]
