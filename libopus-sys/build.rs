@@ -44,6 +44,10 @@ const C_OPT_LEVEL: u32 = 3;
 const STOCK_FLAGS_ENV: &str = "OPUS_SYS_STOCK_FLAGS";
 const STOCK_OPT_LEVEL: u32 = 2;
 
+// This variable selects upstream's fixed-point build (`FIXED_POINT`) with Makefile.am's sources.
+// opurs ports only the float build, so only benchmarks use it, in a target directory of their own.
+const FIXED_POINT_ENV: &str = "OPUS_SYS_FIXED_POINT";
+
 const OPUS_INCLUDES: &[&str] = &[
     ".",
     "include",
@@ -99,6 +103,7 @@ const CONFIG_H: &str = r##"
 
 fn build_opus() {
     let stock_flags = env::var_os(STOCK_FLAGS_ENV).is_some();
+    let fixed_point = env::var_os(FIXED_POINT_ENV).is_some();
     let opt_level = if stock_flags {
         STOCK_OPT_LEVEL
     } else {
@@ -157,7 +162,14 @@ fn build_opus() {
     sources.extend(get_sources(&opus_sources_mk, "OPUS_SOURCES_FLOAT"));
     sources.extend(get_sources(&celt_sources_mk, "CELT_SOURCES"));
     sources.extend(get_sources(&silk_sources_mk, "SILK_SOURCES"));
-    sources.extend(get_sources(&silk_sources_mk, "SILK_SOURCES_FLOAT"));
+    sources.extend(get_sources(
+        &silk_sources_mk,
+        if fixed_point {
+            "SILK_SOURCES_FIXED"
+        } else {
+            "SILK_SOURCES_FLOAT"
+        },
+    ));
 
     // Parse lpcnet_sources.mk early so it's accessible in the SIMD block
     let lpcnet_sources_mk = if deep_plc {
@@ -200,6 +212,12 @@ fn build_opus() {
                     get_sources(&silk_sources_mk, "SILK_SOURCES_SSE4_1"),
                     "-msse4.1",
                 ));
+                if fixed_point {
+                    simd_groups.push((
+                        get_sources(&silk_sources_mk, "SILK_SOURCES_FIXED_SSE4_1"),
+                        "-msse4.1",
+                    ));
+                }
             }
             if x86_may_have_avx2 {
                 simd_groups.push((
@@ -210,10 +228,12 @@ fn build_opus() {
                     get_sources(&silk_sources_mk, "SILK_SOURCES_AVX2"),
                     "-mavx -mfma -mavx2",
                 ));
-                simd_groups.push((
-                    get_sources(&silk_sources_mk, "SILK_SOURCES_FLOAT_AVX2"),
-                    "-mavx -mfma -mavx2",
-                ));
+                if !fixed_point {
+                    simd_groups.push((
+                        get_sources(&silk_sources_mk, "SILK_SOURCES_FLOAT_AVX2"),
+                        "-mavx -mfma -mavx2",
+                    ));
+                }
             } else {
                 println!(
                     "cargo:warning=AVX/AVX2/FMA compile flags not supported; disabling x86 AVX2 MAY_HAVE paths"
@@ -242,6 +262,12 @@ fn build_opus() {
             sources.extend(get_sources(&silk_sources_mk, "SILK_SOURCES_ARM_RTCD"));
             sources.extend(get_sources(&celt_sources_mk, "CELT_SOURCES_ARM_NEON_INTR"));
             sources.extend(get_sources(&silk_sources_mk, "SILK_SOURCES_ARM_NEON_INTR"));
+            if fixed_point {
+                sources.extend(get_sources(
+                    &silk_sources_mk,
+                    "SILK_SOURCES_FIXED_ARM_NEON_INTR",
+                ));
+            }
             if let Some(ref lpcnet_mk) = lpcnet_sources_mk {
                 sources.extend(get_sources(lpcnet_mk, "DNN_SOURCES_ARM_RTCD"));
                 sources.extend(get_sources(lpcnet_mk, "DNN_SOURCES_NEON"));
@@ -351,6 +377,9 @@ fn build_opus() {
 
     // Write config.h with optional DNN and SIMD defines
     let mut config = CONFIG_H.to_string();
+    if fixed_point {
+        config.push_str("#define FIXED_POINT 1\n");
+    }
     if deep_plc {
         config.push_str("#define ENABLE_DEEP_PLC 1\n");
     }
@@ -566,6 +595,7 @@ fn build_opus() {
     }
     println!("cargo:rerun-if-env-changed=OSCE_DUMP_DEBUG");
     println!("cargo:rerun-if-env-changed={STOCK_FLAGS_ENV}");
+    println!("cargo:rerun-if-env-changed={FIXED_POINT_ENV}");
 }
 
 fn main() {
