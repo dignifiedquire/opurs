@@ -1,0 +1,386 @@
+//! Measures the memory each codec uses, in Rust and in C: state size, and stack and heap per call.
+
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    panic::{self, AssertUnwindSafe},
+    sync::atomic::{AtomicUsize, Ordering::Relaxed},
+};
+
+use libopus_sys as c;
+use opurs::{Application, Bitrate, Channels, Complexity, OpusDecoder, OpusEncoder, SampleRate};
+
+const SAMPLE_RATE: i32 = 48000;
+const FRAME_SIZE: usize = 960;
+const FRAMES: usize = 50;
+const MAX_PACKET: usize = 1500;
+const PAGE_SIZE: usize = 4096;
+const STACK_SIZE: usize = 8 << 20;
+const PAINT: u8 = 0xA5;
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
+static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// The system allocator, counting live bytes, their peak, and allocations.
+struct CountingAllocator;
+
+impl CountingAllocator {
+    fn record(size: usize) {
+        ALLOCATIONS.fetch_add(1, Relaxed);
+        let live = LIVE.fetch_add(size, Relaxed) + size;
+        PEAK.fetch_max(live, Relaxed);
+    }
+}
+
+// SAFETY: every method forwards its arguments unchanged to `System`, which upholds the
+// `GlobalAlloc` contract, and the counters never affect the memory handed out.
+unsafe impl GlobalAlloc for CountingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller upholds `alloc`'s contract for `layout`, as `System` requires.
+        let ptr = unsafe { System.alloc(layout) };
+        if !ptr.is_null() {
+            Self::record(layout.size());
+        }
+        ptr
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: the caller upholds `alloc_zeroed`'s contract for `layout`, as `System` requires.
+        let ptr = unsafe { System.alloc_zeroed(layout) };
+        if !ptr.is_null() {
+            Self::record(layout.size());
+        }
+        ptr
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: the caller passes a block this allocator returned for `layout`, and every such
+        // block comes from `System`.
+        unsafe { System.dealloc(ptr, layout) };
+        LIVE.fetch_sub(layout.size(), Relaxed);
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // SAFETY: the caller passes a block this allocator returned for `layout` and a valid
+        // `new_size`, and every such block comes from `System`.
+        let new = unsafe { System.realloc(ptr, layout, new_size) };
+        if !new.is_null() {
+            LIVE.fetch_sub(layout.size(), Relaxed);
+            Self::record(new_size);
+        }
+        new
+    }
+}
+
+/// A single page of a measurement stack, aligned for every target.
+#[derive(Clone)]
+#[repr(align(4096))]
+struct Page([u8; PAGE_SIZE]);
+
+/// Peak memory use of a single measured run.
+struct Usage {
+    stack: usize,
+    heap_peak: usize,
+    allocations: usize,
+}
+
+/// Runs `f` on a painted stack, and returns the stack and heap it used.
+fn measure(f: impl FnOnce()) -> Usage {
+    assert_eq!(
+        psm::StackDirection::new(),
+        psm::StackDirection::Descending,
+        "the stack scan assumes a descending stack"
+    );
+    let mut stack = vec![Page([PAINT; PAGE_SIZE]); STACK_SIZE / PAGE_SIZE];
+    let base = stack.as_mut_ptr().cast::<u8>();
+    let live = LIVE.load(Relaxed);
+    PEAK.store(live, Relaxed);
+    ALLOCATIONS.store(0, Relaxed);
+    // SAFETY: `base` points to STACK_SIZE writable bytes aligned to 4096, a multiple of every
+    // target's stack alignment, nothing reads or writes `stack` until `on_stack` returns, and the
+    // callback catches every panic, so it never unwinds.
+    let result = unsafe {
+        psm::on_stack(base, STACK_SIZE, || {
+            panic::catch_unwind(AssertUnwindSafe(f))
+        })
+    };
+    let heap_peak = PEAK.load(Relaxed) - live;
+    let allocations = ALLOCATIONS.load(Relaxed);
+    if let Err(payload) = result {
+        panic::resume_unwind(payload);
+    }
+    let untouched = stack
+        .iter()
+        .flat_map(|page| page.0)
+        .take_while(|&byte| byte == PAINT)
+        .count();
+    assert!(untouched > 0, "the measurement stack overflowed");
+    Usage {
+        stack: STACK_SIZE - untouched,
+        heap_peak,
+        allocations,
+    }
+}
+
+/// An encoder configuration of the codec_comparison benchmark.
+struct Config {
+    label: &'static str,
+    channels: Channels,
+    application: Application,
+    bitrate: i32,
+}
+
+const CONFIGS: [Config; 4] = [
+    Config {
+        label: "64 kbps stereo",
+        channels: Channels::Stereo,
+        application: Application::Audio,
+        bitrate: 64000,
+    },
+    Config {
+        label: "128 kbps stereo",
+        channels: Channels::Stereo,
+        application: Application::Audio,
+        bitrate: 128000,
+    },
+    Config {
+        label: "16 kbps mono VoIP",
+        channels: Channels::Mono,
+        application: Application::Voip,
+        bitrate: 16000,
+    },
+    Config {
+        label: "64 kbps mono VoIP",
+        channels: Channels::Mono,
+        application: Application::Voip,
+        bitrate: 64000,
+    },
+];
+
+fn count_channels(channels: Channels) -> usize {
+    match channels {
+        Channels::Mono => 1,
+        Channels::Stereo => 2,
+    }
+}
+
+/// Returns `frames` frames of the codec_comparison benchmark's test signal.
+fn generate_pcm(frames: usize, channels: usize) -> Vec<i16> {
+    let mut pcm = Vec::with_capacity(frames * FRAME_SIZE * channels);
+    let mut phase1: f64 = 0.0;
+    let mut phase2: f64 = 0.0;
+    let freq1 = 440.0 / f64::from(SAMPLE_RATE);
+    let freq2 = 1000.0 / f64::from(SAMPLE_RATE);
+    for i in 0..frames * FRAME_SIZE {
+        let sample = ((phase1 * std::f64::consts::TAU).sin() * 16000.0
+            + (phase2 * std::f64::consts::TAU).sin() * 8000.0) as i16;
+        pcm.extend(std::iter::repeat_n(sample, channels));
+        phase1 += freq1;
+        phase2 += freq2;
+        if i % 4800 == 0 {
+            phase1 += 0.001;
+        }
+    }
+    pcm
+}
+
+fn create_rust_encoder(config: &Config) -> OpusEncoder {
+    let mut encoder = OpusEncoder::new(SampleRate::Hz48000, config.channels, config.application)
+        .expect("encoder creation failed");
+    encoder.set_bitrate(Bitrate::try_from(config.bitrate).expect("valid bitrate"));
+    encoder.set_complexity(Complexity::try_from(10).expect("valid complexity"));
+    encoder
+}
+
+fn create_c_encoder(config: &Config) -> *mut c::OpusEncoder {
+    let mut error = 0;
+    // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
+    let encoder = unsafe {
+        c::opus_encoder_create(
+            SAMPLE_RATE,
+            i32::from(config.channels),
+            i32::from(config.application),
+            &mut error,
+        )
+    };
+    assert!(
+        !encoder.is_null() && error == 0,
+        "C encoder creation failed"
+    );
+    // SAFETY: `encoder` is a live C encoder, and both requests take one int argument.
+    unsafe {
+        c::opus_encoder_ctl(encoder, c::OPUS_SET_BITRATE_REQUEST as i32, config.bitrate);
+        c::opus_encoder_ctl(encoder, c::OPUS_SET_COMPLEXITY_REQUEST as i32, 10);
+    }
+    encoder
+}
+
+/// Returns the packets the Rust encoder makes from `pcm` with `config`.
+fn encode_packets(config: &Config, pcm: &[i16]) -> Vec<Vec<u8>> {
+    let mut encoder = create_rust_encoder(config);
+    let mut packet = [0u8; MAX_PACKET];
+    pcm.chunks_exact(FRAME_SIZE * count_channels(config.channels))
+        .map(|frame| {
+            let len = encoder.encode(frame, &mut packet).expect("encode failed");
+            packet[..len].to_vec()
+        })
+        .collect()
+}
+
+/// Returns the bytes of a value of type `T` plus the heap its constructor keeps.
+fn measure_rust_state<T>(make: impl FnOnce() -> T) -> (usize, usize, T) {
+    let before = LIVE.load(Relaxed);
+    let value = make();
+    let heap = LIVE.load(Relaxed) - before;
+    (size_of::<T>(), heap, value)
+}
+
+fn print_state_sizes() {
+    println!("| Codec | Rust struct | Rust heap | Rust total | C |");
+    println!("|---|---|---|---|---|");
+    for channels in [Channels::Mono, Channels::Stereo] {
+        let name = match channels {
+            Channels::Mono => "mono",
+            Channels::Stereo => "stereo",
+        };
+        let (size, heap, _encoder) = measure_rust_state(|| {
+            OpusEncoder::new(SampleRate::Hz48000, channels, Application::Audio)
+                .expect("encoder creation failed")
+        });
+        // SAFETY: the size query takes a plain channel count and reads no memory.
+        let c_size = unsafe { c::opus_encoder_get_size(i32::from(channels)) };
+        println!(
+            "| Encoder, {name} | {} | {} | {} | {} |",
+            format_bytes(size),
+            format_bytes(heap),
+            format_bytes(size + heap),
+            format_bytes(c_size as usize)
+        );
+        let (size, heap, _decoder) = measure_rust_state(|| {
+            OpusDecoder::new(SampleRate::Hz48000, channels).expect("decoder creation failed")
+        });
+        // SAFETY: the size query takes a plain channel count and reads no memory.
+        let c_size = unsafe { c::opus_decoder_get_size(i32::from(channels)) };
+        println!(
+            "| Decoder, {name} | {} | {} | {} | {} |",
+            format_bytes(size),
+            format_bytes(heap),
+            format_bytes(size + heap),
+            format_bytes(c_size as usize)
+        );
+    }
+}
+
+fn print_per_call() {
+    let empty = measure(|| ()).stack;
+    println!(
+        "| Operation | Configuration | Rust stack | C stack | Rust heap peak | Rust allocations |"
+    );
+    println!("|---|---|---|---|---|---|");
+    for config in &CONFIGS {
+        let channels = count_channels(config.channels);
+        let pcm = generate_pcm(FRAMES, channels);
+        let mut packet = [0u8; MAX_PACKET];
+
+        let mut encoder = create_rust_encoder(config);
+        let rust = measure(|| {
+            for frame in pcm.chunks_exact(FRAME_SIZE * channels) {
+                encoder.encode(frame, &mut packet).expect("encode failed");
+            }
+        });
+        let c_encoder = create_c_encoder(config);
+        let c = measure(|| {
+            for frame in pcm.chunks_exact(FRAME_SIZE * channels) {
+                // SAFETY: `c_encoder` is a live C encoder, `frame` holds FRAME_SIZE samples per
+                // channel, and `packet` has MAX_PACKET writable bytes.
+                let len = unsafe {
+                    c::opus_encode(
+                        c_encoder,
+                        frame.as_ptr(),
+                        FRAME_SIZE as i32,
+                        packet.as_mut_ptr(),
+                        MAX_PACKET as i32,
+                    )
+                };
+                assert!(len > 0, "C encode failed");
+            }
+        });
+        // SAFETY: `c_encoder` came from `opus_encoder_create` and is not used again.
+        unsafe { c::opus_encoder_destroy(c_encoder) };
+        print_row("Encode", config.label, &rust, &c, empty);
+
+        let packets = encode_packets(config, &pcm);
+        let mut out = vec![0i16; FRAME_SIZE * channels];
+        let mut decoder =
+            OpusDecoder::new(SampleRate::Hz48000, config.channels).expect("decoder failed");
+        let rust = measure(|| {
+            for packet in &packets {
+                decoder
+                    .decode(packet, &mut out, FRAME_SIZE as i32, false)
+                    .expect("decode failed");
+            }
+        });
+        let mut error = 0;
+        // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
+        let c_decoder =
+            unsafe { c::opus_decoder_create(SAMPLE_RATE, i32::from(config.channels), &mut error) };
+        assert!(
+            !c_decoder.is_null() && error == 0,
+            "C decoder creation failed"
+        );
+        let c = measure(|| {
+            for packet in &packets {
+                // SAFETY: `c_decoder` is a live C decoder, `packet` is readable for its length,
+                // and `out` has room for FRAME_SIZE samples per channel.
+                let samples = unsafe {
+                    c::opus_decode(
+                        c_decoder,
+                        packet.as_ptr(),
+                        packet.len() as i32,
+                        out.as_mut_ptr(),
+                        FRAME_SIZE as i32,
+                        0,
+                    )
+                };
+                assert!(samples > 0, "C decode failed");
+            }
+        });
+        // SAFETY: `c_decoder` came from `opus_decoder_create` and is not used again.
+        unsafe { c::opus_decoder_destroy(c_decoder) };
+        print_row("Decode", config.label, &rust, &c, empty);
+    }
+}
+
+fn print_row(operation: &str, label: &str, rust: &Usage, c: &Usage, empty: usize) {
+    println!(
+        "| {operation} | {label} | {} | {} | {} | {} |",
+        format_bytes(rust.stack - empty),
+        format_bytes(c.stack - empty),
+        format_bytes(rust.heap_peak),
+        rust.allocations
+    );
+}
+
+/// Formats a byte count with thousands separators.
+fn format_bytes(count: usize) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    format!("{out} B")
+}
+
+fn main() {
+    print_state_sizes();
+    println!();
+    println!("Per call, over {FRAMES} frames of 20 ms:");
+    println!();
+    print_per_call();
+}

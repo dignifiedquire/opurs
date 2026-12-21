@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prints the stripped sizes of minimal opurs and libopus programs as a Markdown table, for
+# Cargo's default release settings with libopus at -O2, and for size-optimized settings with
+# libopus at -Os.
+
+cd "$(dirname "$0")/.."
+programs=(size_baseline size_opurs size_libopus size_opurs_decoder size_libopus_decoder)
+
+measure() {
+    local name=$1
+    shift
+    local dir="target/binary-size-$name"
+    local args=()
+    for program in "${programs[@]}"; do
+        args+=(--example "$program")
+    done
+    env "$@" CARGO_TARGET_DIR="$dir" CARGO_PROFILE_RELEASE_DEBUG=false \
+        CARGO_PROFILE_RELEASE_STRIP=true OPUS_SYS_STOCK_FLAGS=1 \
+        cargo build -q --release -p opurs-tools "${args[@]}"
+    local baseline
+    baseline=$(wc -c < "$dir/release/examples/size_baseline")
+    for program in "${programs[@]:1}"; do
+        local size
+        size=$(wc -c < "$dir/release/examples/$program")
+        printf '| %s | %s | %d | %d |\n' "$name" "$program" "$size" "$((size - baseline))"
+    done
+}
+
+echo "| Settings | Program | Stripped binary (bytes) | Over an empty program (bytes) |"
+echo "|---|---|---|---|"
+measure default CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+measure size CFLAGS=-Os CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=fat \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_PANIC=abort
