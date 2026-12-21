@@ -3,7 +3,7 @@ name = "opurs"
 authors = ["DCNick3", "Friedel Ziegelmayer"]
 version = "0.3.0"
 edition = "2021"
-rust-version = "1.87"
+rust-version = "1.89"
 
 repository = "https://github.com/dignifiedquire/opurs"
 description = "Pure Rust Opus codec, bit-exact with libopus 1.6.1"
@@ -56,6 +56,9 @@ rayon = { version = "1.7", optional = true }
 [lints.clippy]
 # Index loops mirror the upstream C loops they port.
 needless_range_loop = "allow"
+# MSRV 1.89 enables this lint (`as_chunks` is stable since 1.88). Its sites include the SIMD
+# kernels, so the conversion is benchmarked separately.
+chunks_exact_to_as_chunks = "allow"
 
 [dev-dependencies]
 indicatif = { version = "0.17", features = ["rayon"] }
