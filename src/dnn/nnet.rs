@@ -907,7 +907,6 @@ pub fn linear_init(
     nb_inputs: usize,
     nb_outputs: usize,
 ) -> Option<LinearLayer> {
-    // This check comes from upstream 36cd617b, after 1.6.1.
     if nb_inputs > MAX_INPUTS {
         return None;
     }

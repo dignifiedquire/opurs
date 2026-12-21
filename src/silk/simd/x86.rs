@@ -1058,8 +1058,7 @@ fn silk_add_sat32(a: i32, b: i32) -> i32 {
 }
 
 /// SIMD shift right with rounding for 4 x i32.
-// The add wraps as in 1.6.1. Upstream 212d66c2 rounds without overflow and so changes the output
-// for a lane within 2^(bits-1) of i32::MAX.
+// The add wraps for a lane within 2^(bits-1) of i32::MAX, as in the C AVX2 kernel.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn silk_mm_srai_round_epi32(a: __m128i, bits: i32) -> __m128i {

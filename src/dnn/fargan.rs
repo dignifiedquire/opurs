@@ -445,8 +445,7 @@ fn fargan_period(features: &[f32]) -> i32 {
     let period = (0.5
         + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
     .floor() as i32;
-    // A period below 1 makes 1.6.1 read past pitch_buf. Upstream 28796b57 clamps every period to
-    // 32..=256 and so changes defined 1.6.1 output. Only this undefined case takes its bound.
+    // A period below 1 would read past the end of pitch_buf.
     if period < 1 {
         PITCH_MIN_PERIOD as i32
     } else {
@@ -809,7 +808,7 @@ mod tests {
     }
 
     #[test]
-    fn fargan_period_keeps_1_6_1_periods_outside_32_to_256() {
+    fn fargan_period_keeps_periods_from_1_to_31_and_above_256() {
         assert_eq!(fargan_period(&setup_features(2.0)), 23);
         assert_eq!(fargan_period(&setup_features(-2.0)), 362);
     }
