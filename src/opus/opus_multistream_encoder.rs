@@ -18,7 +18,7 @@ use crate::{
     error::Error,
     opus::{
         analysis::DownmixInput,
-        opus_defines::{OPUS_FRAMESIZE_ARG, OPUS_OK},
+        opus_defines::OPUS_OK,
         opus_encoder::{OpusEncoder, bitrate_to_bits, bits_to_bitrate, frame_size_select},
         opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
         repacketizer::OpusRepacketizer,
@@ -403,7 +403,9 @@ impl OpusMSEncoder {
         let application = self
             .encoders
             .first()
-            .map_or(self.config.application(), |encoder| encoder.application);
+            .map_or(self.config.application(), |encoder| {
+                encoder.application as i32
+            });
         // Every stream and the config hold the code of an `Application`, so the fallback is
         // never used.
         Application::try_from(application).unwrap_or(Application::Audio)
@@ -941,9 +943,10 @@ impl OpusMSEncoder {
         let celt_mode = first.celt_enc.mode;
 
         let frame_size = frame_size_select(
-            application,
+            // The config holds the code of an `Application`, so the fallback is never used.
+            Application::try_from(application).unwrap_or(Application::Audio),
             analysis_frame_size,
-            self.variable_duration.map_or(OPUS_FRAMESIZE_ARG, i32::from),
+            self.variable_duration,
             fs,
         );
         if frame_size <= 0 {

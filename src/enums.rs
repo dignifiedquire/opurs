@@ -138,6 +138,19 @@ c_enum! {
     }
 }
 
+impl Bandwidth {
+    /// Returns the next narrower bandwidth, or `None` for narrowband.
+    pub(crate) fn narrower(self) -> Option<Self> {
+        match self {
+            Bandwidth::Narrowband => None,
+            Bandwidth::Mediumband => Some(Bandwidth::Narrowband),
+            Bandwidth::Wideband => Some(Bandwidth::Mediumband),
+            Bandwidth::Superwideband => Some(Bandwidth::Wideband),
+            Bandwidth::Fullband => Some(Bandwidth::Superwideband),
+        }
+    }
+}
+
 c_enum! {
     /// Signal type hint for the encoder.
     ///
@@ -531,6 +544,15 @@ mod tests {
             assert_eq!(Bandwidth::try_from(raw).unwrap(), variant);
             assert_eq!(i32::from(variant), raw);
         }
+    }
+
+    #[test]
+    fn bandwidth_narrower_decrements_the_upstream_value() {
+        for raw in 1102..=1105 {
+            let narrower = Bandwidth::try_from(raw).ok().and_then(Bandwidth::narrower);
+            assert_eq!(narrower.map(i32::from), Some(raw - 1));
+        }
+        assert_eq!(Bandwidth::Narrowband.narrower(), None);
     }
 
     #[test]
