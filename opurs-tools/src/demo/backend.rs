@@ -125,12 +125,12 @@ pub(crate) trait OpusBackendTrait {
 }
 
 mod rust_backend {
+    use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED};
     #[cfg(feature = "qext")]
     use opurs::Qext;
     use opurs::{
         Application, Bitrate, Channels, Dtx, Error, Extensions, InbandFec, OpusDecoder,
         OpusEncoder, OpusMSDecoder, OpusMSEncoder, RateControl, SampleRate,
-        internals::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED},
     };
     #[cfg(feature = "dred")]
     use opurs::{OpusDRED, OpusDREDDecoder};

@@ -14,11 +14,12 @@ use std::{
 use clap::{Parser, ValueEnum};
 use indicatif::ParallelProgressIterator;
 use itertools::iproduct;
+use libopus_sys::OPUS_APPLICATION_AUDIO;
 use opurs::{
     Application as OpusApplication, Bitrate as OpusBitrate, OpusProjectionDecoder,
     OpusProjectionEncoder, SampleRate as OpusSampleRate,
     internals::{
-        OPUS_APPLICATION_AUDIO, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
+        OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
         OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
     },
 };

@@ -5,10 +5,9 @@ mod test_common;
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
     LsbDepth, OpusDecoder, OpusEncoder, OpusRepacketizer, PacketLoss, Prediction, RateControl,
-    SampleRate, Signal,
-    internals::{OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET},
-    opus_packet_get_bandwidth, opus_packet_get_nb_frames, opus_packet_get_nb_samples,
-    opus_packet_get_samples_per_frame, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
+    SampleRate, Signal, opus_packet_get_bandwidth, opus_packet_get_nb_frames,
+    opus_packet_get_nb_samples, opus_packet_get_samples_per_frame, opus_packet_pad,
+    opus_packet_parse, opus_packet_unpad,
 };
 use test_common::error_code;
 
@@ -941,7 +940,7 @@ fn test_enc_api_inner() {
 
     // OPUS_SET_BANDWIDTH / OPUS_GET_BANDWIDTH
     // Invalid bandwidth values rejected by try_from
-    assert!(Bandwidth::try_from(OPUS_BUFFER_TOO_SMALL).is_err());
+    assert!(Bandwidth::try_from(Error::BufferTooSmall as i32).is_err());
     cfgs += 1;
     assert!(Bandwidth::try_from(1105 + 1).is_err());
     cfgs += 1;
@@ -973,7 +972,7 @@ fn test_enc_api_inner() {
     println!("    OPUS_GET_BANDWIDTH ........................... OK.");
 
     // OPUS_SET_MAX_BANDWIDTH / OPUS_GET_MAX_BANDWIDTH
-    assert!(Bandwidth::try_from(OPUS_BUFFER_TOO_SMALL).is_err());
+    assert!(Bandwidth::try_from(Error::BufferTooSmall as i32).is_err());
     cfgs += 1;
     assert!(Bandwidth::try_from(1105 + 1).is_err());
     cfgs += 1;
@@ -1257,7 +1256,7 @@ fn test_repacketizer_api_0() {
                             if if cnt <= maxp && k <= 1275 * i {
                                 (ret != 0) as i32
                             } else {
-                                (ret != OPUS_INVALID_PACKET) as i32
+                                (ret != Error::InvalidPacket as i32) as i32
                             } != 0
                             {
                                 panic!("assertion failed at upstream test_opus_api.c:1542");
@@ -1321,7 +1320,7 @@ fn test_repacketizer_api_0() {
                             if rp.out(&mut po[..0]).is_ok() {
                                 panic!("assertion failed at upstream test_opus_api.c:1583");
                             }
-                        } else if ret != OPUS_BAD_ARG {
+                        } else if ret != Error::BadArg as i32 {
                             panic!("assertion failed at upstream test_opus_api.c:1585");
                         }
                         cnt += 1;
@@ -1442,7 +1441,7 @@ fn test_repacketizer_api_1() {
                 }
                 rcnt_0 += 1;
                 sum += i - 1;
-            } else if cat_ret != OPUS_INVALID_PACKET {
+            } else if cat_ret != Error::InvalidPacket as i32 {
                 panic!("assertion failed at upstream test_opus_api.c:1665");
             }
             len_0 = sum

@@ -24,10 +24,8 @@ pub use input::{
     DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs,
     MultistreamEncodeArgs, MultistreamLayout, SampleRate, parse_multistream_mapping,
 };
-use opurs::{
-    internals::{OPUS_AUTO, OPUS_FRAMESIZE_ARG},
-    opus_strerror,
-};
+use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG};
+use opurs::opus_strerror;
 
 pub use self::backend::OpusBackend;
 use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend};

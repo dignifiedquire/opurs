@@ -6,10 +6,13 @@
 
 extern crate opurs;
 
-use libopus_sys::{opus_encode, opus_encoder_create, opus_encoder_ctl, opus_encoder_destroy};
+use libopus_sys::{
+    OPUS_APPLICATION_AUDIO, opus_encode, opus_encoder_create, opus_encoder_ctl,
+    opus_encoder_destroy,
+};
 use opurs::{
     Application, Channels, Complexity, SampleRate,
-    internals::{OPUS_APPLICATION_AUDIO, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST},
+    internals::{OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST},
 };
 
 /// Simple deterministic PRNG for audio generation

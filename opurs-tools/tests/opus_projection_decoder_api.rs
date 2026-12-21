@@ -4,17 +4,16 @@ use std::{
 };
 
 use libopus_sys::{
-    OPUS_APPLICATION_AUDIO, opus_multistream_encode, opus_multistream_encoder_create,
-    opus_multistream_encoder_destroy,
+    OPUS_APPLICATION_AUDIO, OPUS_BAD_ARG, OPUS_OK, opus_multistream_encode,
+    opus_multistream_encoder_create, opus_multistream_encoder_destroy,
 };
 use opurs::{
     Application, Complexity, OpusProjectionDecoder, OpusProjectionEncoder, PhaseInversion,
     SampleRate,
     internals::{
-        OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
-        OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
-        OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST,
-        OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST, OPUS_OK,
+        OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_GAIN_REQUEST,
+        OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
+        OPUS_GET_SAMPLE_RATE_REQUEST, OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
         OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
         OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
         OPUS_SET_GAIN_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
@@ -167,7 +166,7 @@ fn projection_decoder_decode_parity_with_c() {
             1,
             1,
             [0u8, 1u8].as_ptr(),
-            OPUS_APPLICATION_AUDIO as i32,
+            OPUS_APPLICATION_AUDIO,
             &mut c_error,
         )
     };
@@ -258,7 +257,7 @@ fn projection_decoder_higher_order_parity_with_c() {
                 3,
                 &mut streams,
                 &mut coupled,
-                OPUS_APPLICATION_AUDIO as i32,
+                OPUS_APPLICATION_AUDIO,
                 &mut c_error,
             )
         };
@@ -384,7 +383,7 @@ fn projection_decoder_ctl_value_parity_with_c() {
             3,
             &mut streams,
             &mut coupled,
-            OPUS_APPLICATION_AUDIO as i32,
+            OPUS_APPLICATION_AUDIO,
             &mut c_error,
         )
     };
@@ -547,7 +546,7 @@ fn projection_decoder_state_access_parity_with_c() {
             3,
             &mut streams,
             &mut coupled,
-            OPUS_APPLICATION_AUDIO as i32,
+            OPUS_APPLICATION_AUDIO,
             &mut c_error,
         )
     };
@@ -695,7 +694,7 @@ fn projection_creation_arguments_matrix_parity_with_c() {
                 3,
                 &mut c_streams,
                 &mut c_coupled,
-                OPUS_APPLICATION_AUDIO as i32,
+                OPUS_APPLICATION_AUDIO,
                 &mut c_error,
             )
         };
@@ -806,7 +805,7 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
                 3,
                 &mut streams,
                 &mut coupled,
-                OPUS_APPLICATION_AUDIO as i32,
+                OPUS_APPLICATION_AUDIO,
                 &mut c_error,
             )
         };
@@ -969,7 +968,7 @@ fn projection_plc_and_fec_parity_with_c() {
             3,
             &mut streams,
             &mut coupled,
-            OPUS_APPLICATION_AUDIO as i32,
+            OPUS_APPLICATION_AUDIO,
             &mut c_error,
         )
     };

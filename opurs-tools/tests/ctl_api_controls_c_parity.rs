@@ -3,8 +3,9 @@ use std::ffi::c_void;
 
 #[cfg(feature = "qext")]
 use libopus_sys::{
-    opus_decode as c_opus_decode, opus_encoder_create as c_opus_encoder_create,
-    opus_encoder_ctl as c_opus_encoder_ctl, opus_encoder_destroy as c_opus_encoder_destroy,
+    OPUS_APPLICATION_AUDIO, opus_decode as c_opus_decode,
+    opus_encoder_create as c_opus_encoder_create, opus_encoder_ctl as c_opus_encoder_ctl,
+    opus_encoder_destroy as c_opus_encoder_destroy,
     opus_multistream_decode as c_opus_multistream_decode,
     opus_multistream_decoder_create as c_opus_multistream_decoder_create,
     opus_multistream_decoder_ctl as c_opus_multistream_decoder_ctl,
@@ -20,8 +21,6 @@ use libopus_sys::{
 };
 #[cfg(all(feature = "osce", feature = "dnn"))]
 use opurs::OsceBwe;
-#[cfg(feature = "qext")]
-use opurs::internals::OPUS_APPLICATION_AUDIO;
 #[cfg(feature = "qext")]
 use opurs::internals::{
     OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST, OPUS_GET_QEXT_REQUEST,

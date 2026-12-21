@@ -9,292 +9,204 @@
 
 use crate::{
     error::Error,
-    opus::{
-        opus_defines::*,
-        opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
-    },
+    opus::opus_defines::{OPUS_AUTO, OPUS_BITRATE_MAX},
 };
 
-/// Intended application profile for the Opus encoder.
+/// Defines an enum with upstream's `i32` values as its discriminants, and its `i32` conversions.
 ///
-/// Controls trade-offs between speech intelligibility, audio fidelity,
-/// and latency.
-///
-/// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Application {
-    /// Best for most VoIP/videoconference applications where listening
-    /// quality and intelligibility matter most.
-    Voip,
-    /// Best for broadcast/high-fidelity application where the decoded
-    /// audio should be as close as possible to the input.
-    Audio,
-    /// Only use when lowest-achievable latency is what matters most.
-    /// Voice-optimized modes will not be used.
-    RestrictedLowDelay,
-    /// Restricted SILK mode.
-    RestrictedSilk,
-    /// Restricted CELT mode.
-    RestrictedCelt,
-}
-
-impl TryFrom<i32> for Application {
-    type Error = Error;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            OPUS_APPLICATION_VOIP => Ok(Application::Voip),
-            OPUS_APPLICATION_AUDIO => Ok(Application::Audio),
-            OPUS_APPLICATION_RESTRICTED_LOWDELAY => Ok(Application::RestrictedLowDelay),
-            OPUS_APPLICATION_RESTRICTED_SILK => Ok(Application::RestrictedSilk),
-            OPUS_APPLICATION_RESTRICTED_CELT => Ok(Application::RestrictedCelt),
-            _ => Err(Error::BadArg),
+/// `TryFrom<i32>` rejects any other value with `Error::BadArg`, unless an `impl` line before the
+/// enum gives the error type and value, and attributes for both conversions.
+macro_rules! c_enum {
+    (
+        $(#[$conversion:meta])*
+        impl TryFrom<i32, Error = $error:ty> else |$value:ident| $reject:expr;
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident {
+            $(
+                $(#[doc = $doc:literal])*
+                $(#[error($($message:tt)*)])?
+                $(#[cfg($cfg:meta)])?
+                $variant:ident = $c_value:literal,
+            )+
         }
+    ) => {
+        $(#[$meta])*
+        #[repr(i32)]
+        $vis enum $name {
+            $(
+                $(#[doc = $doc])*
+                $(#[error($($message)*)])?
+                $(#[cfg($cfg)])?
+                $variant = $c_value,
+            )+
+        }
+
+        impl $name {
+            /// Returns the variant with upstream's value `value`, or `None` for any other value.
+            fn from_i32(value: i32) -> ::core::option::Option<Self> {
+                match value {
+                    $($(#[cfg($cfg)])? $c_value => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        $(#[$conversion])*
+        impl TryFrom<i32> for $name {
+            type Error = $error;
+
+            fn try_from($value: i32) -> ::core::result::Result<Self, Self::Error> {
+                Self::from_i32($value).ok_or($reject)
+            }
+        }
+
+        $(#[$conversion])*
+        impl From<$name> for i32 {
+            fn from(value: $name) -> Self {
+                value as i32
+            }
+        }
+    };
+    ($(#[$meta:meta])* $vis:vis enum $name:ident { $($variants:tt)+ }) => {
+        c_enum! {
+            impl TryFrom<i32, Error = $crate::Error> else |value| $crate::Error::BadArg;
+            $(#[$meta])*
+            $vis enum $name { $($variants)+ }
+        }
+    };
+}
+pub(crate) use c_enum;
+
+c_enum! {
+    /// Intended application profile for the Opus encoder.
+    ///
+    /// Controls trade-offs between speech intelligibility, audio fidelity,
+    /// and latency.
+    ///
+    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Application {
+        /// Best for most VoIP/videoconference applications where listening
+        /// quality and intelligibility matter most.
+        Voip = 2048,
+        /// Best for broadcast/high-fidelity application where the decoded
+        /// audio should be as close as possible to the input.
+        Audio = 2049,
+        /// Only use when lowest-achievable latency is what matters most.
+        /// Voice-optimized modes will not be used.
+        RestrictedLowDelay = 2051,
+        /// Restricted SILK mode.
+        RestrictedSilk = 2052,
+        /// Restricted CELT mode.
+        RestrictedCelt = 2053,
     }
 }
 
-impl From<Application> for i32 {
-    fn from(value: Application) -> Self {
-        match value {
-            Application::Voip => OPUS_APPLICATION_VOIP,
-            Application::Audio => OPUS_APPLICATION_AUDIO,
-            Application::RestrictedLowDelay => OPUS_APPLICATION_RESTRICTED_LOWDELAY,
-            Application::RestrictedSilk => OPUS_APPLICATION_RESTRICTED_SILK,
-            Application::RestrictedCelt => OPUS_APPLICATION_RESTRICTED_CELT,
-        }
+c_enum! {
+    /// Channel count configuration.
+    ///
+    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__encoder.html>
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Channels {
+        /// Mono (single channel).
+        Mono = 1,
+        /// Stereo (two channels, interleaved).
+        Stereo = 2,
     }
 }
 
-/// Channel count configuration.
-///
-/// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__encoder.html>
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Channels {
-    /// Mono (single channel).
-    Mono,
-    /// Stereo (two channels, interleaved).
-    Stereo,
-}
-
-impl TryFrom<i32> for Channels {
-    type Error = Error;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            1 => Ok(Channels::Mono),
-            2 => Ok(Channels::Stereo),
-            _ => Err(Error::BadArg),
-        }
+c_enum! {
+    /// Audio bandwidth.
+    ///
+    /// Represents a resolved bandwidth, the actual frequency range used for
+    /// encoding or decoded from a packet. When configuring the encoder, use
+    /// `Option<Bandwidth>` where `None` means auto-detection.
+    ///
+    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Bandwidth {
+        /// 4 kHz passband.
+        Narrowband = 1101,
+        /// 6 kHz passband.
+        Mediumband = 1102,
+        /// 8 kHz passband.
+        Wideband = 1103,
+        /// 12 kHz passband.
+        Superwideband = 1104,
+        /// 20 kHz passband (full audio range).
+        Fullband = 1105,
     }
 }
 
-impl From<Channels> for i32 {
-    fn from(value: Channels) -> Self {
-        match value {
-            Channels::Mono => 1,
-            Channels::Stereo => 2,
-        }
+c_enum! {
+    /// Signal type hint for the encoder.
+    ///
+    /// Providing a hint allows the encoder to make better mode decisions.
+    /// When configuring the encoder, use `Option<Signal>` where `None` means
+    /// auto-detection.
+    ///
+    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Signal {
+        /// Bias toward LPC or Hybrid modes, optimized for speech.
+        Voice = 3001,
+        /// Bias toward MDCT modes, optimized for music.
+        Music = 3002,
     }
 }
 
-/// Audio bandwidth.
-///
-/// Represents a resolved bandwidth — the actual frequency range used for
-/// encoding or decoded from a packet. When configuring the encoder, use
-/// `Option<Bandwidth>` where `None` means auto-detection.
-///
-/// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Bandwidth {
-    /// 4 kHz passband.
-    Narrowband,
-    /// 6 kHz passband.
-    Mediumband,
-    /// 8 kHz passband.
-    Wideband,
-    /// 12 kHz passband.
-    Superwideband,
-    /// 20 kHz passband (full audio range).
-    Fullband,
-}
-
-impl TryFrom<i32> for Bandwidth {
-    type Error = Error;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            OPUS_BANDWIDTH_NARROWBAND => Ok(Bandwidth::Narrowband),
-            OPUS_BANDWIDTH_MEDIUMBAND => Ok(Bandwidth::Mediumband),
-            OPUS_BANDWIDTH_WIDEBAND => Ok(Bandwidth::Wideband),
-            OPUS_BANDWIDTH_SUPERWIDEBAND => Ok(Bandwidth::Superwideband),
-            OPUS_BANDWIDTH_FULLBAND => Ok(Bandwidth::Fullband),
-            _ => Err(Error::BadArg),
-        }
+c_enum! {
+    /// Expert frame duration control for the encoder.
+    ///
+    /// The encoder setter takes `Option<FrameDuration>`, where `None` (the default)
+    /// uses the duration of the frame given to `encode`.
+    ///
+    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum FrameDuration {
+        /// Use 2.5 ms frames.
+        Ms2_5 = 5001,
+        /// Use 5 ms frames.
+        Ms5 = 5002,
+        /// Use 10 ms frames.
+        Ms10 = 5003,
+        /// Use 20 ms frames.
+        Ms20 = 5004,
+        /// Use 40 ms frames.
+        Ms40 = 5005,
+        /// Use 60 ms frames.
+        Ms60 = 5006,
+        /// Use 80 ms frames.
+        Ms80 = 5007,
+        /// Use 100 ms frames.
+        Ms100 = 5008,
+        /// Use 120 ms frames.
+        Ms120 = 5009,
     }
 }
 
-impl From<Bandwidth> for i32 {
-    fn from(value: Bandwidth) -> Self {
-        match value {
-            Bandwidth::Narrowband => OPUS_BANDWIDTH_NARROWBAND,
-            Bandwidth::Mediumband => OPUS_BANDWIDTH_MEDIUMBAND,
-            Bandwidth::Wideband => OPUS_BANDWIDTH_WIDEBAND,
-            Bandwidth::Superwideband => OPUS_BANDWIDTH_SUPERWIDEBAND,
-            Bandwidth::Fullband => OPUS_BANDWIDTH_FULLBAND,
-        }
-    }
-}
-
-/// Signal type hint for the encoder.
-///
-/// Providing a hint allows the encoder to make better mode decisions.
-/// When configuring the encoder, use `Option<Signal>` where `None` means
-/// auto-detection.
-///
-/// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Signal {
-    /// Bias toward LPC or Hybrid modes, optimized for speech.
-    Voice,
-    /// Bias toward MDCT modes, optimized for music.
-    Music,
-}
-
-impl TryFrom<i32> for Signal {
-    type Error = Error;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            OPUS_SIGNAL_VOICE => Ok(Signal::Voice),
-            OPUS_SIGNAL_MUSIC => Ok(Signal::Music),
-            _ => Err(Error::BadArg),
-        }
-    }
-}
-
-impl From<Signal> for i32 {
-    fn from(value: Signal) -> Self {
-        match value {
-            Signal::Voice => OPUS_SIGNAL_VOICE,
-            Signal::Music => OPUS_SIGNAL_MUSIC,
-        }
-    }
-}
-
-/// Expert frame duration control for the encoder.
-///
-/// The encoder setter takes `Option<FrameDuration>`, where `None` (the default)
-/// uses the duration of the frame given to `encode`.
-///
-/// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum FrameDuration {
-    /// Use 2.5 ms frames.
-    Ms2_5,
-    /// Use 5 ms frames.
-    Ms5,
-    /// Use 10 ms frames.
-    Ms10,
-    /// Use 20 ms frames.
-    Ms20,
-    /// Use 40 ms frames.
-    Ms40,
-    /// Use 60 ms frames.
-    Ms60,
-    /// Use 80 ms frames.
-    Ms80,
-    /// Use 100 ms frames.
-    Ms100,
-    /// Use 120 ms frames.
-    Ms120,
-}
-
-impl TryFrom<i32> for FrameDuration {
-    type Error = Error;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            OPUS_FRAMESIZE_2_5_MS => Ok(FrameDuration::Ms2_5),
-            OPUS_FRAMESIZE_5_MS => Ok(FrameDuration::Ms5),
-            OPUS_FRAMESIZE_10_MS => Ok(FrameDuration::Ms10),
-            OPUS_FRAMESIZE_20_MS => Ok(FrameDuration::Ms20),
-            OPUS_FRAMESIZE_40_MS => Ok(FrameDuration::Ms40),
-            OPUS_FRAMESIZE_60_MS => Ok(FrameDuration::Ms60),
-            OPUS_FRAMESIZE_80_MS => Ok(FrameDuration::Ms80),
-            OPUS_FRAMESIZE_100_MS => Ok(FrameDuration::Ms100),
-            OPUS_FRAMESIZE_120_MS => Ok(FrameDuration::Ms120),
-            _ => Err(Error::BadArg),
-        }
-    }
-}
-
-impl From<FrameDuration> for i32 {
-    fn from(value: FrameDuration) -> Self {
-        match value {
-            FrameDuration::Ms2_5 => OPUS_FRAMESIZE_2_5_MS,
-            FrameDuration::Ms5 => OPUS_FRAMESIZE_5_MS,
-            FrameDuration::Ms10 => OPUS_FRAMESIZE_10_MS,
-            FrameDuration::Ms20 => OPUS_FRAMESIZE_20_MS,
-            FrameDuration::Ms40 => OPUS_FRAMESIZE_40_MS,
-            FrameDuration::Ms60 => OPUS_FRAMESIZE_60_MS,
-            FrameDuration::Ms80 => OPUS_FRAMESIZE_80_MS,
-            FrameDuration::Ms100 => OPUS_FRAMESIZE_100_MS,
-            FrameDuration::Ms120 => OPUS_FRAMESIZE_120_MS,
-        }
-    }
-}
-
-/// Audio sample rate for the Opus codec.
-///
-/// All standard Opus sample rates are supported. The 96 kHz rate is only
-/// available when the `qext` feature is enabled.
-///
-/// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__encoder.html>
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum SampleRate {
-    /// 8000 Hz (narrowband telephony).
-    Hz8000,
-    /// 12000 Hz (mediumband).
-    Hz12000,
-    /// 16000 Hz (wideband telephony).
-    Hz16000,
-    /// 24000 Hz.
-    Hz24000,
-    /// 48000 Hz (full audio, default).
-    Hz48000,
-    /// 96000 Hz (QEXT extended range; requires `qext` feature).
-    #[cfg(feature = "qext")]
-    Hz96000,
-}
-
-impl TryFrom<i32> for SampleRate {
-    type Error = Error;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            8000 => Ok(SampleRate::Hz8000),
-            12000 => Ok(SampleRate::Hz12000),
-            16000 => Ok(SampleRate::Hz16000),
-            24000 => Ok(SampleRate::Hz24000),
-            48000 => Ok(SampleRate::Hz48000),
-            #[cfg(feature = "qext")]
-            96000 => Ok(SampleRate::Hz96000),
-            _ => Err(Error::BadArg),
-        }
-    }
-}
-
-impl From<SampleRate> for i32 {
-    fn from(value: SampleRate) -> Self {
-        match value {
-            SampleRate::Hz8000 => 8000,
-            SampleRate::Hz12000 => 12000,
-            SampleRate::Hz16000 => 16000,
-            SampleRate::Hz24000 => 24000,
-            SampleRate::Hz48000 => 48000,
-            #[cfg(feature = "qext")]
-            SampleRate::Hz96000 => 96000,
-        }
+c_enum! {
+    /// Audio sample rate for the Opus codec.
+    ///
+    /// All standard Opus sample rates are supported. The 96 kHz rate is only
+    /// available when the `qext` feature is enabled.
+    ///
+    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__encoder.html>
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum SampleRate {
+        /// 8000 Hz (narrowband telephony).
+        Hz8000 = 8000,
+        /// 12000 Hz (mediumband).
+        Hz12000 = 12000,
+        /// 16000 Hz (wideband telephony).
+        Hz16000 = 16000,
+        /// 24000 Hz.
+        Hz24000 = 24000,
+        /// 48000 Hz (full audio, default).
+        Hz48000 = 48000,
+        /// 96000 Hz (QEXT extended range, requires the `qext` feature).
+        #[cfg(feature = "qext")]
+        Hz96000 = 96000,
     }
 }
 
@@ -462,191 +374,106 @@ pub enum RateControl {
     ConstrainedVbr,
 }
 
-/// In-band forward error correction setting of the encoder.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum InbandFec {
-    /// No in-band FEC (default).
-    Disabled,
-    /// In-band FEC, switching to SILK at high loss rates to carry it.
-    Enabled,
-    /// In-band FEC without a switch to SILK for music.
-    EnabledWithoutSilkSwitch,
-}
-
-/// Converts the value of upstream's `OPUS_SET_INBAND_FEC` request.
-impl TryFrom<i32> for InbandFec {
-    type Error = Error;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            0 => Ok(InbandFec::Disabled),
-            1 => Ok(InbandFec::Enabled),
-            2 => Ok(InbandFec::EnabledWithoutSilkSwitch),
-            _ => Err(Error::BadArg),
-        }
+c_enum! {
+    /// In-band forward error correction setting of the encoder.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum InbandFec {
+        /// No in-band FEC (default).
+        Disabled = 0,
+        /// In-band FEC, switching to SILK at high loss rates to carry it.
+        Enabled = 1,
+        /// In-band FEC without a switch to SILK for music.
+        EnabledWithoutSilkSwitch = 2,
     }
 }
 
-/// Returns the value of upstream's `OPUS_SET_INBAND_FEC` request.
-impl From<InbandFec> for i32 {
-    fn from(value: InbandFec) -> Self {
-        match value {
-            InbandFec::Disabled => 0,
-            InbandFec::Enabled => 1,
-            InbandFec::EnabledWithoutSilkSwitch => 2,
-        }
+c_enum! {
+    /// Codec mode of an Opus frame.
+    ///
+    /// The encoder setter takes `Option<Mode>`, where `None` (the default) lets the encoder choose.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Mode {
+        /// SILK only, for speech at low bitrates.
+        SilkOnly = 1000,
+        /// SILK for the low band and CELT for the high band.
+        Hybrid = 1001,
+        /// CELT only, for music and low delay.
+        CeltOnly = 1002,
     }
 }
 
-/// Codec mode of an Opus frame.
-///
-/// The encoder setter takes `Option<Mode>`, where `None` (the default) lets the encoder choose.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Mode {
-    /// SILK only, for speech at low bitrates.
-    SilkOnly,
-    /// SILK for the low band and CELT for the high band.
-    Hybrid,
-    /// CELT only, for music and low delay.
-    CeltOnly,
-}
-
-/// Converts upstream's `MODE_*` value.
-impl TryFrom<i32> for Mode {
-    type Error = Error;
-
-    fn try_from(value: i32) -> Result<Self, Self::Error> {
-        match value {
-            MODE_SILK_ONLY => Ok(Mode::SilkOnly),
-            MODE_HYBRID => Ok(Mode::Hybrid),
-            MODE_CELT_ONLY => Ok(Mode::CeltOnly),
-            _ => Err(Error::BadArg),
-        }
+c_enum! {
+    /// Discontinuous transmission setting of the encoder.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Dtx {
+        /// Every frame is sent (default).
+        Disabled = 0,
+        /// Silent frames are reduced to occasional comfort noise updates.
+        Enabled = 1,
     }
 }
 
-/// Returns upstream's `MODE_*` value.
-impl From<Mode> for i32 {
-    fn from(value: Mode) -> Self {
-        match value {
-            Mode::SilkOnly => MODE_SILK_ONLY,
-            Mode::Hybrid => MODE_HYBRID,
-            Mode::CeltOnly => MODE_CELT_ONLY,
-        }
+c_enum! {
+    /// Stereo phase inversion setting of intensity stereo.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum PhaseInversion {
+        /// Intensity stereo may invert the phase of a channel (default).
+        Enabled = 0,
+        /// No phase inversion, for better mono downmixes.
+        Disabled = 1,
     }
 }
 
-/// Implements the conversions of an on/off setting to and from the 0 or 1 of its upstream request.
-macro_rules! request_flag {
-    ($name:ident, $request:literal, $zero:ident, $one:ident) => {
-        #[doc = concat!("Converts the 0 or 1 of upstream's `", $request, "` request.")]
-        impl TryFrom<i32> for $name {
-            type Error = Error;
-
-            fn try_from(value: i32) -> Result<Self, Self::Error> {
-                match value {
-                    0 => Ok($name::$zero),
-                    1 => Ok($name::$one),
-                    _ => Err(Error::BadArg),
-                }
-            }
-        }
-
-        #[doc = concat!("Returns the 0 or 1 of upstream's `", $request, "` request.")]
-        impl From<$name> for i32 {
-            fn from(value: $name) -> Self {
-                match value {
-                    $name::$zero => 0,
-                    $name::$one => 1,
-                }
-            }
-        }
-    };
-}
-
-/// Discontinuous transmission setting of the encoder.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Dtx {
-    /// Every frame is sent (default).
-    Disabled,
-    /// Silent frames are reduced to occasional comfort noise updates.
-    Enabled,
-}
-
-request_flag!(Dtx, "OPUS_SET_DTX", Disabled, Enabled);
-
-/// Stereo phase inversion setting of intensity stereo.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum PhaseInversion {
-    /// Intensity stereo may invert the phase of a channel (default).
-    Enabled,
-    /// No phase inversion, for better mono downmixes.
-    Disabled,
-}
-
-request_flag!(
-    PhaseInversion,
-    "OPUS_SET_PHASE_INVERSION_DISABLED",
-    Enabled,
-    Disabled
-);
-
-/// Inter-frame prediction setting of the encoder.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Prediction {
-    /// Frames may depend on earlier frames (default).
-    Enabled,
-    /// Every frame decodes on its own, at a cost in quality.
-    Disabled,
-}
-
-request_flag!(
-    Prediction,
-    "OPUS_SET_PREDICTION_DISABLED",
-    Enabled,
-    Disabled
-);
-
-/// Quality extension (Opus HD) setting of the encoder.
-#[cfg(feature = "qext")]
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Qext {
-    /// Standard Opus packets (default).
-    Disabled,
-    /// Packets with the extended bands and precision of the quality extension.
-    Enabled,
+c_enum! {
+    /// Inter-frame prediction setting of the encoder.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Prediction {
+        /// Frames may depend on earlier frames (default).
+        Enabled = 0,
+        /// Every frame decodes on its own, at a cost in quality.
+        Disabled = 1,
+    }
 }
 
 #[cfg(feature = "qext")]
-request_flag!(Qext, "OPUS_SET_QEXT", Disabled, Enabled);
-
-/// OSCE bandwidth extension setting of the decoder.
-#[cfg(feature = "osce")]
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum OsceBwe {
-    /// The extension never runs (default).
-    Disabled,
-    /// The extension may extend wideband SILK to fullband.
-    Enabled,
+c_enum! {
+    /// Quality extension (Opus HD) setting of the encoder.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Qext {
+        /// Standard Opus packets (default).
+        Disabled = 0,
+        /// Packets with the extended bands and precision of the quality extension.
+        Enabled = 1,
+    }
 }
 
 #[cfg(feature = "osce")]
-request_flag!(OsceBwe, "OPUS_SET_OSCE_BWE", Disabled, Enabled);
-
-/// Packet extension setting of the decoder.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Extensions {
-    /// Extensions in the packet padding are decoded (default).
-    Enabled,
-    /// Extensions are ignored.
-    Disabled,
+c_enum! {
+    /// OSCE bandwidth extension setting of the decoder.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum OsceBwe {
+        /// The extension never runs (default).
+        Disabled = 0,
+        /// The extension may extend wideband SILK to fullband.
+        Enabled = 1,
+    }
 }
 
-request_flag!(Extensions, "OPUS_SET_IGNORE_EXTENSIONS", Enabled, Disabled);
+c_enum! {
+    /// Packet extension setting of the decoder.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Extensions {
+        /// Extensions in the packet padding are decoded (default).
+        Enabled = 0,
+        /// Extensions are ignored.
+        Disabled = 1,
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::opus::opus_defines::OPUS_FRAMESIZE_ARG;
 
     #[test]
     fn application_try_from_valid() {
@@ -816,9 +643,9 @@ mod tests {
     #[test]
     fn mode_matches_upstream_mode_constants() {
         let pairs = [
-            (Mode::SilkOnly, MODE_SILK_ONLY),
-            (Mode::Hybrid, MODE_HYBRID),
-            (Mode::CeltOnly, MODE_CELT_ONLY),
+            (Mode::SilkOnly, 1000),
+            (Mode::Hybrid, 1001),
+            (Mode::CeltOnly, 1002),
         ];
         for (variant, raw) in pairs {
             assert_eq!(Mode::try_from(raw), Ok(variant));

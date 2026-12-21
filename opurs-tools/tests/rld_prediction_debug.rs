@@ -2,12 +2,14 @@
 
 extern crate opurs;
 
-use libopus_sys::{opus_encode, opus_encoder_create, opus_encoder_ctl, opus_encoder_destroy};
+use libopus_sys::{
+    OPUS_APPLICATION_RESTRICTED_LOWDELAY, opus_encode, opus_encoder_create, opus_encoder_ctl,
+    opus_encoder_destroy,
+};
 use opurs::{
     Application, Bitrate, Channels, Complexity, Prediction, SampleRate,
     internals::{
-        OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_SET_BITRATE_REQUEST,
-        OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_PREDICTION_DISABLED_REQUEST,
+        OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_PREDICTION_DISABLED_REQUEST,
     },
 };
 

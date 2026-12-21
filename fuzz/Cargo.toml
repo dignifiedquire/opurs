@@ -13,6 +13,7 @@ dnn = ["opurs-tools/dnn"]
 
 [dependencies]
 libfuzzer-sys = "0.4"
+libopus-sys = { path = "../libopus-sys" }
 opurs = { path = ".." }
 
 # The targets compare opurs with C. The `fuzzing` feature of libopus-sys randomizes C's arch and

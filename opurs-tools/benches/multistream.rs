@@ -98,7 +98,7 @@ fn create_c_encoder(layout: LayoutCase, bitrate: i32) -> *mut libopus_sys::OpusM
             layout.streams,
             layout.coupled_streams,
             layout.mapping.as_ptr(),
-            opurs::internals::OPUS_APPLICATION_AUDIO,
+            libopus_sys::OPUS_APPLICATION_AUDIO,
             &mut err as *mut _,
         )
     };

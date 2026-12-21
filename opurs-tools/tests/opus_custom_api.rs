@@ -3,12 +3,12 @@
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use libopus_sys::{
-    opus_custom_decode24, opus_custom_decoder_create, opus_custom_decoder_ctl,
+    OPUS_OK, opus_custom_decode24, opus_custom_decoder_create, opus_custom_decoder_ctl,
     opus_custom_decoder_destroy, opus_custom_encode24, opus_custom_encoder_create,
     opus_custom_encoder_ctl, opus_custom_encoder_destroy, opus_custom_mode_create,
     opus_custom_mode_destroy,
 };
-use opurs::{OpusCustomDecoder, OpusCustomEncoder, arch::opus_select_arch, internals::OPUS_OK};
+use opurs::{OpusCustomDecoder, OpusCustomEncoder, arch::opus_select_arch};
 
 fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();

@@ -6,7 +6,7 @@
 
 mod test_common;
 
-use opurs::{OpusDRED, OpusDREDDecoder, internals::OPUS_OK};
+use opurs::{OpusDRED, OpusDREDDecoder};
 use test_common::TestRng;
 
 const DEFAULT_ITERS: usize = 20_000;
@@ -50,7 +50,7 @@ fn dred_random_parse_process() {
         if res1 > 0 {
             let src = dred.clone();
             let res2 = dred_dec.process(&src, &mut dred);
-            assert_eq!(res2, OPUS_OK, "process should succeed if parse succeeds");
+            assert_eq!(res2, 0, "process should succeed if parse succeeds");
             assert!(res1 >= dred_end, "end before beginning");
         }
     }

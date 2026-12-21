@@ -31,16 +31,7 @@ use crate::{
     },
     opus::{
         analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState},
-        opus_defines::{
-            OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT,
-            OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_RESTRICTED_SILK,
-            OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG, OPUS_BANDWIDTH_FULLBAND,
-            OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND, OPUS_BANDWIDTH_SUPERWIDEBAND,
-            OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX, OPUS_BUFFER_TOO_SMALL,
-            OPUS_FRAMESIZE_2_5_MS, OPUS_FRAMESIZE_40_MS, OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG,
-            OPUS_INTERNAL_ERROR, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
-        },
-        opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
+        opus_defines::{OPUS_AUTO, OPUS_BITRATE_MAX, OPUS_FRAMESIZE_ARG},
     },
     opus_packet_pad,
     silk::{
@@ -230,7 +221,7 @@ impl OpusEncoder {
             force_channels: OPUS_AUTO,
             signal_type: OPUS_AUTO,
             user_bandwidth: OPUS_AUTO,
-            max_bandwidth: OPUS_BANDWIDTH_FULLBAND,
+            max_bandwidth: Bandwidth::Fullband as i32,
             user_forced_mode: OPUS_AUTO,
             voice_ratio: -1,
             fs,
@@ -240,8 +231,8 @@ impl OpusEncoder {
             bitrate_bps: 3000 + fs * channels,
             user_bitrate_bps: OPUS_AUTO,
             lsb_depth: 24,
-            encoder_buffer: if application != OPUS_APPLICATION_RESTRICTED_CELT
-                && application != OPUS_APPLICATION_RESTRICTED_SILK
+            encoder_buffer: if application != Application::RestrictedCelt as i32
+                && application != Application::RestrictedSilk as i32
             {
                 fs / 100
             } else {
@@ -257,11 +248,11 @@ impl OpusEncoder {
             variable_hp_smth2_q15: ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32,
             prev_hb_gain: Q15ONE,
             hp_mem: [0.0; 4],
-            mode: MODE_HYBRID,
+            mode: Mode::Hybrid as i32,
             prev_mode: 0,
             prev_channels: 0,
             prev_framesize: 0,
-            bandwidth: OPUS_BANDWIDTH_FULLBAND,
+            bandwidth: Bandwidth::Fullband as i32,
             auto_bandwidth: 0,
             silk_bw_switch: 0,
             first: 1,
@@ -367,14 +358,14 @@ impl OpusEncoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_application(&mut self, app: Application) -> Result<(), Error> {
         let value = i32::from(app);
-        if self.application == OPUS_APPLICATION_RESTRICTED_SILK
-            || self.application == OPUS_APPLICATION_RESTRICTED_CELT
+        if self.application == Application::RestrictedSilk as i32
+            || self.application == Application::RestrictedCelt as i32
         {
             return Err(Error::BadArg);
         }
-        if (value != OPUS_APPLICATION_VOIP
-            && value != OPUS_APPLICATION_AUDIO
-            && value != OPUS_APPLICATION_RESTRICTED_LOWDELAY)
+        if (value != Application::Voip as i32
+            && value != Application::Audio as i32
+            && value != Application::RestrictedLowDelay as i32)
             || (self.first == 0 && self.application != value)
         {
             return Err(Error::BadArg);
@@ -643,14 +634,15 @@ impl OpusEncoder {
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
-        if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+        if self.application != Application::RestrictedSilk as i32 {
             self.celt_enc.disable_inv = i32::from(phase_inversion);
         }
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn phase_inversion(&self) -> PhaseInversion {
-        if self.application != OPUS_APPLICATION_RESTRICTED_SILK && self.celt_enc.disable_inv != 0 {
+        if self.application != Application::RestrictedSilk as i32 && self.celt_enc.disable_inv != 0
+        {
             PhaseInversion::Disabled
         } else {
             PhaseInversion::Enabled
@@ -704,8 +696,8 @@ impl OpusEncoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn lookahead(&self) -> i32 {
         let mut la = self.fs / 400;
-        if self.application != OPUS_APPLICATION_RESTRICTED_LOWDELAY
-            && self.application != OPUS_APPLICATION_RESTRICTED_CELT
+        if self.application != Application::RestrictedLowDelay as i32
+            && self.application != Application::RestrictedCelt as i32
         {
             la += self.delay_compensation;
         }
@@ -720,7 +712,7 @@ impl OpusEncoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn in_dtx(&self) -> bool {
         if self.silk_mode.use_dtx != 0
-            && (self.prev_mode == MODE_SILK_ONLY || self.prev_mode == MODE_HYBRID)
+            && (self.prev_mode == Mode::SilkOnly as i32 || self.prev_mode == Mode::Hybrid as i32)
         {
             let silk_enc = &self.silk_enc;
             if silk_enc.state_fxx[0].s_cmn.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX {
@@ -761,7 +753,7 @@ impl OpusEncoder {
     /// Load DNN models from compiled-in weight data.
     ///
     /// Returns `Ok(())` if all encoder-side models loaded successfully,
-    /// or `Err(OPUS_INTERNAL_ERROR)` if loading failed.
+    /// or `Err(Error::InternalError)` if loading failed.
     ///
     /// Requires the `builtin-weights` feature.
     ///
@@ -847,8 +839,8 @@ impl OpusEncoder {
         self.hybrid_stereo_width_q14 = ((1) << 14) as i16;
         self.prev_hb_gain = Q15ONE;
         self.first = 1;
-        self.mode = MODE_HYBRID;
-        self.bandwidth = OPUS_BANDWIDTH_FULLBAND;
+        self.mode = Mode::Hybrid as i32;
+        self.bandwidth = Bandwidth::Fullband as i32;
         self.variable_hp_smth2_q15 = ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32;
         #[cfg(feature = "dred")]
         self.dred_encoder.reset();
@@ -862,11 +854,11 @@ fn gen_toc(mode: i32, mut framerate: i32, bandwidth: i32, channels: i32) -> u8 {
         framerate <<= 1;
         period += 1;
     }
-    if mode == MODE_SILK_ONLY {
-        toc = ((bandwidth - OPUS_BANDWIDTH_NARROWBAND) << 5) as u8;
+    if mode == Mode::SilkOnly as i32 {
+        toc = ((bandwidth - Bandwidth::Narrowband as i32) << 5) as u8;
         toc = (toc as i32 | (period - 2) << 3) as u8;
-    } else if mode == MODE_CELT_ONLY {
-        let mut tmp: i32 = bandwidth - OPUS_BANDWIDTH_MEDIUMBAND;
+    } else if mode == Mode::CeltOnly as i32 {
+        let mut tmp: i32 = bandwidth - Bandwidth::Mediumband as i32;
         if tmp < 0 {
             tmp = 0;
         }
@@ -875,7 +867,7 @@ fn gen_toc(mode: i32, mut framerate: i32, bandwidth: i32, channels: i32) -> u8 {
         toc = (toc as i32 | period << 3) as u8;
     } else {
         toc = 0x60;
-        toc = (toc as i32 | (bandwidth - OPUS_BANDWIDTH_SUPERWIDEBAND) << 4) as u8;
+        toc = (toc as i32 | (bandwidth - Bandwidth::Superwideband as i32) << 4) as u8;
         toc = (toc as i32 | (period - 2) << 3) as u8;
     }
     toc = (toc as i32 | ((channels == 2) as i32) << 2) as u8;
@@ -1127,11 +1119,13 @@ pub fn frame_size_select(
     }
     if variable_duration == OPUS_FRAMESIZE_ARG {
         new_size = frame_size;
-    } else if (OPUS_FRAMESIZE_2_5_MS..=OPUS_FRAMESIZE_120_MS).contains(&variable_duration) {
-        if variable_duration <= OPUS_FRAMESIZE_40_MS {
-            new_size = (fs / 400) << (variable_duration - OPUS_FRAMESIZE_2_5_MS);
+    } else if (FrameDuration::Ms2_5 as i32..=FrameDuration::Ms120 as i32)
+        .contains(&variable_duration)
+    {
+        if variable_duration <= FrameDuration::Ms40 as i32 {
+            new_size = (fs / 400) << (variable_duration - FrameDuration::Ms2_5 as i32);
         } else {
-            new_size = (variable_duration - OPUS_FRAMESIZE_2_5_MS - 2) * fs / 50;
+            new_size = (variable_duration - FrameDuration::Ms2_5 as i32 - 2) * fs / 50;
         }
     } else {
         return -1;
@@ -1151,7 +1145,7 @@ pub fn frame_size_select(
     {
         return -1;
     }
-    if application == OPUS_APPLICATION_RESTRICTED_SILK && new_size < fs / 100 {
+    if application == Application::RestrictedSilk as i32 && new_size < fs / 100 {
         return -1;
     }
     new_size
@@ -1252,15 +1246,15 @@ fn decide_fec(
     bandwidth: &mut i32,
     rate: i32,
 ) -> i32 {
-    if use_in_band_fec == 0 || packet_loss_perc == 0 || mode == MODE_CELT_ONLY {
+    if use_in_band_fec == 0 || packet_loss_perc == 0 || mode == Mode::CeltOnly as i32 {
         return 0;
     }
     let orig_bandwidth: i32 = *bandwidth;
     loop {
         let hysteresis: i32 =
-            FEC_THRESHOLDS[(2 * (*bandwidth - OPUS_BANDWIDTH_NARROWBAND) + 1) as usize];
+            FEC_THRESHOLDS[(2 * (*bandwidth - Bandwidth::Narrowband as i32) + 1) as usize];
         let mut lbrr_rate_thres_bps: i32 =
-            FEC_THRESHOLDS[(2 * (*bandwidth - OPUS_BANDWIDTH_NARROWBAND)) as usize];
+            FEC_THRESHOLDS[(2 * (*bandwidth - Bandwidth::Narrowband as i32)) as usize];
         if last_fec == 1 {
             lbrr_rate_thres_bps -= hysteresis;
         }
@@ -1281,7 +1275,7 @@ fn decide_fec(
         } else if packet_loss_perc <= 5 {
             return 0;
         } else {
-            if *bandwidth <= OPUS_BANDWIDTH_NARROWBAND {
+            if *bandwidth <= Bandwidth::Narrowband as i32 {
                 break;
             }
             *bandwidth -= 1;
@@ -1335,7 +1329,7 @@ fn compute_silk_rate_for_hybrid(
     if vbr == 0 {
         silk_rate += 100;
     }
-    if bandwidth == OPUS_BANDWIDTH_SUPERWIDEBAND {
+    if bandwidth == Bandwidth::Superwideband as i32 {
         silk_rate += 300;
     }
     silk_rate *= channels;
@@ -1363,12 +1357,12 @@ fn compute_equiv_rate(
         equiv -= equiv / 12;
     }
     equiv = equiv * (90 + complexity) / 100;
-    if mode == MODE_SILK_ONLY || mode == MODE_HYBRID {
+    if mode == Mode::SilkOnly as i32 || mode == Mode::Hybrid as i32 {
         if complexity < 2 {
             equiv = equiv * 4 / 5;
         }
         equiv -= equiv * loss / (6 * loss + 10);
-    } else if mode == MODE_CELT_ONLY {
+    } else if mode == Mode::CeltOnly as i32 {
         if complexity < 5 {
             equiv = equiv * 9 / 10;
         }
@@ -1549,25 +1543,25 @@ fn encode_low_bitrate_frame(
 ) -> i32 {
     let mut tocmode: i32 = st.mode;
     let mut bw: i32 = if st.bandwidth == 0 {
-        OPUS_BANDWIDTH_NARROWBAND
+        Bandwidth::Narrowband as i32
     } else {
         st.bandwidth
     };
     let mut packet_code: i32 = 0;
     let mut num_multiframes: i32 = 0;
     if tocmode == 0 {
-        tocmode = MODE_SILK_ONLY;
+        tocmode = Mode::SilkOnly as i32;
     }
     if frame_rate > 100 {
-        tocmode = MODE_CELT_ONLY;
+        tocmode = Mode::CeltOnly as i32;
     }
-    if frame_rate == 25 && tocmode != MODE_SILK_ONLY {
+    if frame_rate == 25 && tocmode != Mode::SilkOnly as i32 {
         frame_rate = 50;
         packet_code = 1;
     }
     if frame_rate <= 16 {
-        if out_data_bytes == 1 || tocmode == MODE_SILK_ONLY && frame_rate != 10 {
-            tocmode = MODE_SILK_ONLY;
+        if out_data_bytes == 1 || tocmode == Mode::SilkOnly as i32 && frame_rate != 10 {
+            tocmode = Mode::SilkOnly as i32;
             packet_code = (frame_rate <= 12) as i32;
             frame_rate = if frame_rate == 12 { 25 } else { 16 };
         } else {
@@ -1576,12 +1570,12 @@ fn encode_low_bitrate_frame(
             packet_code = 3;
         }
     }
-    if tocmode == MODE_SILK_ONLY && bw > OPUS_BANDWIDTH_WIDEBAND {
-        bw = OPUS_BANDWIDTH_WIDEBAND;
-    } else if tocmode == MODE_CELT_ONLY && bw == OPUS_BANDWIDTH_MEDIUMBAND {
-        bw = OPUS_BANDWIDTH_NARROWBAND;
-    } else if tocmode == MODE_HYBRID && bw <= OPUS_BANDWIDTH_SUPERWIDEBAND {
-        bw = OPUS_BANDWIDTH_SUPERWIDEBAND;
+    if tocmode == Mode::SilkOnly as i32 && bw > Bandwidth::Wideband as i32 {
+        bw = Bandwidth::Wideband as i32;
+    } else if tocmode == Mode::CeltOnly as i32 && bw == Bandwidth::Mediumband as i32 {
+        bw = Bandwidth::Narrowband as i32;
+    } else if tocmode == Mode::Hybrid as i32 && bw <= Bandwidth::Superwideband as i32 {
+        bw = Bandwidth::Superwideband as i32;
     }
     data[0] = gen_toc(tocmode, frame_rate, bw, st.stream_channels);
     data[0] = (data[0] as i32 | packet_code) as u8;
@@ -1598,7 +1592,7 @@ fn encode_low_bitrate_frame(
         if opus_packet_pad(&mut data[..max_data_bytes as usize], ret, max_data_bytes).is_ok() {
             ret = max_data_bytes;
         } else {
-            ret = OPUS_INTERNAL_ERROR;
+            ret = Error::InternalError as i32;
         }
     }
     ret
@@ -1720,7 +1714,7 @@ fn encode_silk_to_celt_redundancy(
         None,
     );
     if err < 0 {
-        return Err(OPUS_INTERNAL_ERROR);
+        return Err(Error::InternalError as i32);
     }
     let redundant_rng = celt_enc.rng;
     celt_enc.reset();
@@ -1754,7 +1748,7 @@ fn encode_celt_to_silk_redundancy(
     celt_enc.force_intra = 1;
     celt_enc.vbr = 0;
     celt_enc.bitrate = -1;
-    if mode == MODE_HYBRID {
+    if mode == Mode::Hybrid as i32 {
         *nb_compr_bytes = ret;
         ec_enc_shrink(enc, *nb_compr_bytes as u32);
     }
@@ -1779,7 +1773,7 @@ fn encode_celt_to_silk_redundancy(
         None,
     );
     if err_0 < 0 {
-        return Err(OPUS_INTERNAL_ERROR);
+        return Err(Error::InternalError as i32);
     }
     let redundant_rng = celt_enc.rng;
     Ok((redundant_rng, 1 + *nb_compr_bytes as usize))
@@ -1828,10 +1822,10 @@ impl OpusEncoder {
         max_data_bytes = (packet_size_cap * 6).min(out_data_bytes);
         self.range_final = 0;
         if frame_size <= 0 || max_data_bytes <= 0 {
-            return OPUS_BAD_ARG;
+            return Error::BadArg as i32;
         }
         if max_data_bytes == 1 && self.fs == frame_size * 10 {
-            return OPUS_BUFFER_TOO_SMALL;
+            return Error::BufferTooSmall as i32;
         }
         lsb_depth = if lsb_depth < self.lsb_depth {
             lsb_depth
@@ -1848,7 +1842,7 @@ impl OpusEncoder {
         if self.silk_mode.complexity >= 7
             && self.fs >= 16000
             && self.fs <= 48000
-            && self.application != OPUS_APPLICATION_RESTRICTED_SILK
+            && self.application != Application::RestrictedSilk as i32
         {
             analysis_read_pos_bak = self.analysis.read_pos;
             analysis_read_subframe_bak = self.analysis.read_subframe;
@@ -1877,7 +1871,7 @@ impl OpusEncoder {
             if self.signal_type == OPUS_AUTO {
                 let prob: f32 = if self.prev_mode == 0 {
                     analysis_info.music_prob
-                } else if self.prev_mode == MODE_CELT_ONLY {
+                } else if self.prev_mode == Mode::CeltOnly as i32 {
                     analysis_info.music_prob_max
                 } else {
                     analysis_info.music_prob_min
@@ -1886,15 +1880,15 @@ impl OpusEncoder {
             }
             let analysis_bandwidth: i32 = analysis_info.bandwidth;
             if analysis_bandwidth <= 12 {
-                self.detected_bandwidth = OPUS_BANDWIDTH_NARROWBAND;
+                self.detected_bandwidth = Bandwidth::Narrowband as i32;
             } else if analysis_bandwidth <= 14 {
-                self.detected_bandwidth = OPUS_BANDWIDTH_MEDIUMBAND;
+                self.detected_bandwidth = Bandwidth::Mediumband as i32;
             } else if analysis_bandwidth <= 16 {
-                self.detected_bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+                self.detected_bandwidth = Bandwidth::Wideband as i32;
             } else if analysis_bandwidth <= 18 {
-                self.detected_bandwidth = OPUS_BANDWIDTH_SUPERWIDEBAND;
+                self.detected_bandwidth = Bandwidth::Superwideband as i32;
             } else {
-                self.detected_bandwidth = OPUS_BANDWIDTH_FULLBAND;
+                self.detected_bandwidth = Bandwidth::Fullband as i32;
             }
         }
         // Track the peak signal energy
@@ -1953,16 +1947,16 @@ impl OpusEncoder {
             self.silk_mode.complexity,
             self.silk_mode.packet_loss_percentage,
         );
-        if self.signal_type == OPUS_SIGNAL_VOICE {
+        if self.signal_type == Signal::Voice as i32 {
             voice_est = 127;
-        } else if self.signal_type == OPUS_SIGNAL_MUSIC {
+        } else if self.signal_type == Signal::Music as i32 {
             voice_est = 0;
         } else if self.voice_ratio >= 0 {
             voice_est = (self.voice_ratio * 327) >> 8;
-            if self.application == OPUS_APPLICATION_AUDIO {
+            if self.application == Application::Audio as i32 {
                 voice_est = if voice_est < 115 { voice_est } else { 115 };
             }
-        } else if self.application == OPUS_APPLICATION_VOIP {
+        } else if self.application == Application::Voip as i32 {
             voice_est = 115;
         } else {
             voice_est = 48;
@@ -1993,12 +1987,12 @@ impl OpusEncoder {
         );
         self.silk_mode.use_dtx =
             (self.use_dtx != 0 && !(analysis_info.valid != 0 || is_silence != 0)) as i32;
-        if self.application == OPUS_APPLICATION_RESTRICTED_SILK {
-            self.mode = MODE_SILK_ONLY;
-        } else if self.application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
-            || self.application == OPUS_APPLICATION_RESTRICTED_CELT
+        if self.application == Application::RestrictedSilk as i32 {
+            self.mode = Mode::SilkOnly as i32;
+        } else if self.application == Application::RestrictedLowDelay as i32
+            || self.application == Application::RestrictedCelt as i32
         {
-            self.mode = MODE_CELT_ONLY;
+            self.mode = Mode::CeltOnly as i32;
         } else if self.user_forced_mode == OPUS_AUTO {
             let mode_voice: i32 = ((1.0f32 - stereo_width) * MODE_THRESHOLDS[0][0] as f32
                 + stereo_width * MODE_THRESHOLDS[1][0] as f32)
@@ -2008,27 +2002,27 @@ impl OpusEncoder {
                 as i32;
             let mut threshold: i32 =
                 mode_music + ((voice_est * voice_est * (mode_voice - mode_music)) >> 14);
-            if self.application == OPUS_APPLICATION_VOIP {
+            if self.application == Application::Voip as i32 {
                 threshold += 8000;
             }
-            if self.prev_mode == MODE_CELT_ONLY {
+            if self.prev_mode == Mode::CeltOnly as i32 {
                 threshold -= 4000;
             } else if self.prev_mode > 0 {
                 threshold += 4000;
             }
             self.mode = if equiv_rate >= threshold {
-                MODE_CELT_ONLY
+                Mode::CeltOnly as i32
             } else {
-                MODE_SILK_ONLY
+                Mode::SilkOnly as i32
             };
             if self.silk_mode.use_in_band_fec != 0
                 && self.silk_mode.packet_loss_percentage > (128 - voice_est) >> 4
                 && (self.fec_config != 2 || voice_est > 25)
             {
-                self.mode = MODE_SILK_ONLY;
+                self.mode = Mode::SilkOnly as i32;
             }
             if self.silk_mode.use_dtx != 0 && voice_est > 100 {
-                self.mode = MODE_SILK_ONLY;
+                self.mode = Mode::SilkOnly as i32;
             }
             if max_data_bytes
                 < bitrate_to_bits(
@@ -2037,23 +2031,23 @@ impl OpusEncoder {
                     frame_size,
                 ) / 8
             {
-                self.mode = MODE_CELT_ONLY;
+                self.mode = Mode::CeltOnly as i32;
             }
         } else {
             self.mode = self.user_forced_mode;
         }
-        if self.mode != MODE_CELT_ONLY && frame_size < self.fs / 100 {
-            self.mode = MODE_CELT_ONLY;
+        if self.mode != Mode::CeltOnly as i32 && frame_size < self.fs / 100 {
+            self.mode = Mode::CeltOnly as i32;
         }
-        if self.lfe != 0 && self.application != OPUS_APPLICATION_RESTRICTED_SILK {
-            self.mode = MODE_CELT_ONLY;
+        if self.lfe != 0 && self.application != Application::RestrictedSilk as i32 {
+            self.mode = Mode::CeltOnly as i32;
         }
         if self.prev_mode > 0
-            && (self.mode != MODE_CELT_ONLY && self.prev_mode == MODE_CELT_ONLY
-                || self.mode == MODE_CELT_ONLY && self.prev_mode != MODE_CELT_ONLY)
+            && (self.mode != Mode::CeltOnly as i32 && self.prev_mode == Mode::CeltOnly as i32
+                || self.mode == Mode::CeltOnly as i32 && self.prev_mode != Mode::CeltOnly as i32)
         {
             redundancy = 1;
-            celt_to_silk = (self.mode != MODE_CELT_ONLY) as i32;
+            celt_to_silk = (self.mode != Mode::CeltOnly as i32) as i32;
             if celt_to_silk == 0 {
                 if frame_size >= self.fs / 100 {
                     self.mode = self.prev_mode;
@@ -2066,8 +2060,8 @@ impl OpusEncoder {
         if self.stream_channels == 1
             && self.prev_channels == 2
             && self.silk_mode.to_mono == 0
-            && self.mode != MODE_CELT_ONLY
-            && self.prev_mode != MODE_CELT_ONLY
+            && self.mode != Mode::CeltOnly as i32
+            && self.prev_mode != Mode::CeltOnly as i32
         {
             self.silk_mode.to_mono = 1;
             self.stream_channels = 2;
@@ -2083,18 +2077,18 @@ impl OpusEncoder {
             self.silk_mode.complexity,
             self.silk_mode.packet_loss_percentage,
         );
-        if self.mode != MODE_CELT_ONLY && self.prev_mode == MODE_CELT_ONLY {
+        if self.mode != Mode::CeltOnly as i32 && self.prev_mode == Mode::CeltOnly as i32 {
             init_silk_after_celt(self);
             prefill = 1;
         }
-        if self.mode == MODE_CELT_ONLY
+        if self.mode == Mode::CeltOnly as i32
             || self.first != 0
             || self.silk_mode.allow_bandwidth_switch != 0
         {
             let voice_bandwidth_thresholds: &[i32];
             let music_bandwidth_thresholds: &[i32];
             let mut bandwidth_thresholds: [i32; 8] = [0; 8];
-            let mut bandwidth: i32 = OPUS_BANDWIDTH_FULLBAND;
+            let mut bandwidth: i32 = Bandwidth::Fullband as i32;
             if self.channels == 2 && self.force_channels != 1 {
                 voice_bandwidth_thresholds = &STEREO_VOICE_BANDWIDTH_THRESHOLDS;
                 music_bandwidth_thresholds = &STEREO_MUSIC_BANDWIDTH_THRESHOLDS;
@@ -2114,9 +2108,9 @@ impl OpusEncoder {
             }
             loop {
                 let mut threshold_0: i32 =
-                    bandwidth_thresholds[(2 * (bandwidth - OPUS_BANDWIDTH_MEDIUMBAND)) as usize];
+                    bandwidth_thresholds[(2 * (bandwidth - Bandwidth::Mediumband as i32)) as usize];
                 let hysteresis: i32 = bandwidth_thresholds
-                    [(2 * (bandwidth - OPUS_BANDWIDTH_MEDIUMBAND) + 1) as usize];
+                    [(2 * (bandwidth - Bandwidth::Mediumband as i32) + 1) as usize];
                 if self.first == 0 {
                     if self.auto_bandwidth >= bandwidth {
                         threshold_0 -= hysteresis;
@@ -2128,21 +2122,21 @@ impl OpusEncoder {
                     break;
                 }
                 bandwidth -= 1;
-                if bandwidth <= OPUS_BANDWIDTH_NARROWBAND {
+                if bandwidth <= Bandwidth::Narrowband as i32 {
                     break;
                 }
             }
-            if bandwidth == OPUS_BANDWIDTH_MEDIUMBAND {
-                bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+            if bandwidth == Bandwidth::Mediumband as i32 {
+                bandwidth = Bandwidth::Wideband as i32;
             }
             self.auto_bandwidth = bandwidth;
             self.bandwidth = self.auto_bandwidth;
             if self.first == 0
-                && self.mode != MODE_CELT_ONLY
+                && self.mode != Mode::CeltOnly as i32
                 && self.silk_mode.in_wbmode_without_variable_lp == 0
-                && self.bandwidth > OPUS_BANDWIDTH_WIDEBAND
+                && self.bandwidth > Bandwidth::Wideband as i32
             {
-                self.bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+                self.bandwidth = Bandwidth::Wideband as i32;
             }
         }
         if self.bandwidth > self.max_bandwidth {
@@ -2151,38 +2145,40 @@ impl OpusEncoder {
         if self.user_bandwidth != OPUS_AUTO {
             self.bandwidth = self.user_bandwidth;
         }
-        if self.mode != MODE_CELT_ONLY && max_rate < 15000 {
+        if self.mode != Mode::CeltOnly as i32 && max_rate < 15000 {
             self.bandwidth = if self.bandwidth < 1103 {
                 self.bandwidth
             } else {
                 1103
             };
         }
-        if self.fs <= 24000 && self.bandwidth > OPUS_BANDWIDTH_SUPERWIDEBAND {
-            self.bandwidth = OPUS_BANDWIDTH_SUPERWIDEBAND;
+        if self.fs <= 24000 && self.bandwidth > Bandwidth::Superwideband as i32 {
+            self.bandwidth = Bandwidth::Superwideband as i32;
         }
-        if self.fs <= 16000 && self.bandwidth > OPUS_BANDWIDTH_WIDEBAND {
-            self.bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+        if self.fs <= 16000 && self.bandwidth > Bandwidth::Wideband as i32 {
+            self.bandwidth = Bandwidth::Wideband as i32;
         }
-        if self.fs <= 12000 && self.bandwidth > OPUS_BANDWIDTH_MEDIUMBAND {
-            self.bandwidth = OPUS_BANDWIDTH_MEDIUMBAND;
+        if self.fs <= 12000 && self.bandwidth > Bandwidth::Mediumband as i32 {
+            self.bandwidth = Bandwidth::Mediumband as i32;
         }
-        if self.fs <= 8000 && self.bandwidth > OPUS_BANDWIDTH_NARROWBAND {
-            self.bandwidth = OPUS_BANDWIDTH_NARROWBAND;
+        if self.fs <= 8000 && self.bandwidth > Bandwidth::Narrowband as i32 {
+            self.bandwidth = Bandwidth::Narrowband as i32;
         }
         if self.detected_bandwidth != 0 && self.user_bandwidth == OPUS_AUTO {
             let min_detected_bandwidth: i32 = if equiv_rate <= 18000 * self.stream_channels
-                && self.mode == MODE_CELT_ONLY
+                && self.mode == Mode::CeltOnly as i32
             {
-                OPUS_BANDWIDTH_NARROWBAND
-            } else if equiv_rate <= 24000 * self.stream_channels && self.mode == MODE_CELT_ONLY {
-                OPUS_BANDWIDTH_MEDIUMBAND
+                Bandwidth::Narrowband as i32
+            } else if equiv_rate <= 24000 * self.stream_channels
+                && self.mode == Mode::CeltOnly as i32
+            {
+                Bandwidth::Mediumband as i32
             } else if equiv_rate <= 30000 * self.stream_channels {
-                OPUS_BANDWIDTH_WIDEBAND
+                Bandwidth::Wideband as i32
             } else if equiv_rate <= 44000 * self.stream_channels {
-                OPUS_BANDWIDTH_SUPERWIDEBAND
+                Bandwidth::Superwideband as i32
             } else {
-                OPUS_BANDWIDTH_FULLBAND
+                Bandwidth::Fullband as i32
             };
             self.detected_bandwidth = if self.detected_bandwidth > min_detected_bandwidth {
                 self.detected_bandwidth
@@ -2203,32 +2199,33 @@ impl OpusEncoder {
             &mut self.bandwidth,
             equiv_rate,
         );
-        if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+        if self.application != Application::RestrictedSilk as i32 {
             self.celt_enc.lsb_depth = lsb_depth;
         }
-        if self.mode == MODE_CELT_ONLY && self.bandwidth == OPUS_BANDWIDTH_MEDIUMBAND {
-            self.bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+        if self.mode == Mode::CeltOnly as i32 && self.bandwidth == Bandwidth::Mediumband as i32 {
+            self.bandwidth = Bandwidth::Wideband as i32;
         }
         if self.lfe != 0 {
-            self.bandwidth = OPUS_BANDWIDTH_NARROWBAND;
+            self.bandwidth = Bandwidth::Narrowband as i32;
         }
         curr_bandwidth = self.bandwidth;
-        if self.application == OPUS_APPLICATION_RESTRICTED_SILK
-            && curr_bandwidth > OPUS_BANDWIDTH_WIDEBAND
+        if self.application == Application::RestrictedSilk as i32
+            && curr_bandwidth > Bandwidth::Wideband as i32
         {
-            self.bandwidth = OPUS_BANDWIDTH_WIDEBAND;
-            curr_bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+            self.bandwidth = Bandwidth::Wideband as i32;
+            curr_bandwidth = Bandwidth::Wideband as i32;
         }
-        if self.mode == MODE_SILK_ONLY && curr_bandwidth > OPUS_BANDWIDTH_WIDEBAND {
-            self.mode = MODE_HYBRID;
+        if self.mode == Mode::SilkOnly as i32 && curr_bandwidth > Bandwidth::Wideband as i32 {
+            self.mode = Mode::Hybrid as i32;
         }
-        if self.mode == MODE_HYBRID && curr_bandwidth <= OPUS_BANDWIDTH_WIDEBAND {
-            self.mode = MODE_SILK_ONLY;
+        if self.mode == Mode::Hybrid as i32 && curr_bandwidth <= Bandwidth::Wideband as i32 {
+            self.mode = Mode::SilkOnly as i32;
         }
         // Frames over 60 ms, and hybrid or CELT frames over 20 ms, are coded as several frames.
-        if frame_size > self.fs / 50 && self.mode != MODE_SILK_ONLY || frame_size > 3 * self.fs / 50
+        if frame_size > self.fs / 50 && self.mode != Mode::SilkOnly as i32
+            || frame_size > 3 * self.fs / 50
         {
-            let enc_frame_size: i32 = if self.mode == MODE_SILK_ONLY {
+            let enc_frame_size: i32 = if self.mode == Mode::SilkOnly as i32 {
                 if frame_size == 2 * self.fs / 25 {
                     self.fs / 25
                 } else if frame_size == 3 * self.fs / 25 {
@@ -2266,7 +2263,7 @@ impl OpusEncoder {
                 };
             let max_len_sum: i32 = nb_frames + repacketize_len - max_header_bytes;
             let Ok(tmp_data_len) = usize::try_from(max_len_sum) else {
-                return OPUS_INTERNAL_ERROR;
+                return Error::InternalError as i32;
             };
             let mut tmp_data: Vec<u8> = vec![0u8; tmp_data_len];
             let mut rp = OpusRepacketizer::default();
@@ -2306,7 +2303,7 @@ impl OpusEncoder {
                 curr_max = curr_max.min(max_len_sum - tot_size);
                 // C has no defined behavior for a budget below one byte.
                 if curr_max < 1 {
-                    return OPUS_INTERNAL_ERROR;
+                    return Error::InternalError as i32;
                 }
                 if analysis_read_pos_bak != -1 {
                     self.analysis.get_info(&mut analysis_info, enc_frame_size);
@@ -2333,13 +2330,13 @@ impl OpusEncoder {
                     frame_to_celt,
                 );
                 if tmp_len < 0 {
-                    return OPUS_INTERNAL_ERROR;
+                    return Error::InternalError as i32;
                 } else if tmp_len == 1 {
                     dtx_count += 1;
                 }
                 let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
                 if rp.cat_impl(frame, false) < 0 {
-                    return OPUS_INTERNAL_ERROR;
+                    return Error::InternalError as i32;
                 }
                 tot_size += tmp_len;
             }
@@ -2351,7 +2348,7 @@ impl OpusEncoder {
                 self.use_vbr == 0 && dtx_count != nb_frames,
             );
             if ret < 0 {
-                ret = OPUS_INTERNAL_ERROR;
+                ret = Error::InternalError as i32;
             }
             self.silk_mode.to_mono = bak_to_mono;
             ret
@@ -2409,9 +2406,9 @@ impl OpusEncoder {
         self.range_final = 0;
         let celt_mode = self.celt_enc.mode;
         let mut curr_bandwidth: i32 = self.bandwidth;
-        let delay_compensation: i32 = if self.application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
-            || self.application == OPUS_APPLICATION_RESTRICTED_CELT
-            || self.application == OPUS_APPLICATION_RESTRICTED_SILK
+        let delay_compensation: i32 = if self.application == Application::RestrictedLowDelay as i32
+            || self.application == Application::RestrictedCelt as i32
+            || self.application == Application::RestrictedSilk as i32
         {
             0
         } else {
@@ -2428,7 +2425,7 @@ impl OpusEncoder {
                 let noise_energy = compute_frame_energy(pcm, frame_size, self.channels, self.arch);
                 activity = (self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * noise_energy) as i32;
             }
-        } else if self.mode == MODE_CELT_ONLY {
+        } else if self.mode == Mode::CeltOnly as i32 {
             let noise_energy = compute_frame_energy(pcm, frame_size, self.channels, self.arch);
             // Boosting peak energy a bit because we didn't just average the active frames.
             activity = (self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * 0.5 * noise_energy) as i32;
@@ -2439,7 +2436,7 @@ impl OpusEncoder {
             self.silk_bw_switch = 0;
             prefill = 2;
         }
-        if self.mode == MODE_CELT_ONLY {
+        if self.mode == Mode::CeltOnly as i32 {
             redundancy = 0;
         }
         if redundancy != 0 {
@@ -2453,7 +2450,7 @@ impl OpusEncoder {
                 redundancy = 0;
             }
         }
-        if self.application == OPUS_APPLICATION_RESTRICTED_SILK {
+        if self.application == Application::RestrictedSilk as i32 {
             redundancy = 0;
             redundancy_bytes = 0;
         }
@@ -2473,7 +2470,7 @@ impl OpusEncoder {
             let len = (total_buffer * self.channels) as usize;
             pcm_buf[..len].copy_from_slice(&self.delay_buffer[src_off..src_off + len]);
         }
-        let hp_freq_smth1: i32 = if self.mode == MODE_CELT_ONLY {
+        let hp_freq_smth1: i32 = if self.mode == Mode::CeltOnly as i32 {
             ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
         } else {
             self.silk_enc.state_fxx[0].s_cmn.variable_hp_smth1_q15
@@ -2491,7 +2488,7 @@ impl OpusEncoder {
             let skip_hp = self.enable_qext != 0;
             #[cfg(not(feature = "qext"))]
             let skip_hp = false;
-            if self.application == OPUS_APPLICATION_VOIP {
+            if self.application == Application::Voip as i32 {
                 hp_cutoff(
                     pcm_slice,
                     cutoff_hz,
@@ -2561,12 +2558,12 @@ impl OpusEncoder {
             }
         }
         hb_gain = Q15ONE;
-        if self.mode != MODE_CELT_ONLY {
+        if self.mode != Mode::CeltOnly as i32 {
             let celt_rate: i32;
             let vla_0 = (self.channels * frame_size) as usize;
             let mut pcm_silk: Vec<f32> = ::std::vec::from_elem(0.0, vla_0);
             let total_bit_rate: i32 = bits_to_bitrate(bits_target, self.fs, frame_size);
-            if self.mode == MODE_HYBRID {
+            if self.mode == Mode::Hybrid as i32 {
                 self.silk_mode.bit_rate = compute_silk_rate_for_hybrid(
                     total_bit_rate,
                     curr_bandwidth,
@@ -2589,10 +2586,10 @@ impl OpusEncoder {
                 let mut c: i32;
                 let mut end: i32 = 17;
                 let mut srate: i16 = 16000;
-                if self.bandwidth == OPUS_BANDWIDTH_NARROWBAND {
+                if self.bandwidth == Bandwidth::Narrowband as i32 {
                     end = 13;
                     srate = 8000;
-                } else if self.bandwidth == OPUS_BANDWIDTH_MEDIUMBAND {
+                } else if self.bandwidth == Bandwidth::Mediumband as i32 {
                     end = 15;
                     srate = 12000;
                 }
@@ -2623,8 +2620,8 @@ impl OpusEncoder {
                 } else {
                     -(2) * self.silk_mode.bit_rate / 3
                 };
-                if self.bandwidth == OPUS_BANDWIDTH_SUPERWIDEBAND
-                    || self.bandwidth == OPUS_BANDWIDTH_FULLBAND
+                if self.bandwidth == Bandwidth::Superwideband as i32
+                    || self.bandwidth == Bandwidth::Fullband as i32
                 {
                     self.silk_mode.bit_rate += 3 * rate_offset / 5;
                 } else {
@@ -2634,21 +2631,21 @@ impl OpusEncoder {
             self.silk_mode.payload_size_ms = 1000 * frame_size / self.fs;
             self.silk_mode.n_channels_api = self.channels;
             self.silk_mode.n_channels_internal = self.stream_channels;
-            if curr_bandwidth == OPUS_BANDWIDTH_NARROWBAND {
+            if curr_bandwidth == Bandwidth::Narrowband as i32 {
                 self.silk_mode.desired_internal_sample_rate = 8000;
-            } else if curr_bandwidth == OPUS_BANDWIDTH_MEDIUMBAND {
+            } else if curr_bandwidth == Bandwidth::Mediumband as i32 {
                 self.silk_mode.desired_internal_sample_rate = 12000;
             } else {
                 debug_assert!(self.mode == 1001 || curr_bandwidth == 1103);
                 self.silk_mode.desired_internal_sample_rate = 16000;
             }
-            if self.mode == MODE_HYBRID {
+            if self.mode == Mode::Hybrid as i32 {
                 self.silk_mode.min_internal_sample_rate = 16000;
             } else {
                 self.silk_mode.min_internal_sample_rate = 8000;
             }
             self.silk_mode.max_internal_sample_rate = 16000;
-            if self.mode == MODE_SILK_ONLY {
+            if self.mode == Mode::SilkOnly as i32 {
                 let mut effective_max_rate: i32 =
                     bits_to_bitrate(max_data_bytes * 8, self.fs, frame_size);
                 if frame_rate > 50 {
@@ -2683,15 +2680,15 @@ impl OpusEncoder {
             self.silk_mode.max_bits = (max_data_bytes - 1) * 8;
             if redundancy != 0 && redundancy_bytes >= 2 {
                 self.silk_mode.max_bits -= redundancy_bytes * 8 + 1;
-                if self.mode == MODE_HYBRID {
+                if self.mode == Mode::Hybrid as i32 {
                     self.silk_mode.max_bits -= 20;
                 }
             }
             if self.silk_mode.use_cbr != 0 {
                 #[cfg(feature = "dred")]
-                let switch_silk_to_vbr = self.mode == MODE_HYBRID || dred_bitrate_bps > 0;
+                let switch_silk_to_vbr = self.mode == Mode::Hybrid as i32 || dred_bitrate_bps > 0;
                 #[cfg(not(feature = "dred"))]
-                let switch_silk_to_vbr = self.mode == MODE_HYBRID;
+                let switch_silk_to_vbr = self.mode == Mode::Hybrid as i32;
                 if switch_silk_to_vbr {
                     // When we have non-SILK data to encode, switch SILK to VBR with cap.
                     // Any variations will be absorbed by CELT and/or DRED.
@@ -2701,7 +2698,7 @@ impl OpusEncoder {
                     self.silk_mode.max_bits = 0.max(self.silk_mode.max_bits - other_bits * 3 / 4);
                     self.silk_mode.use_cbr = 0;
                 }
-            } else if self.mode == MODE_HYBRID {
+            } else if self.mode == Mode::Hybrid as i32 {
                 let max_bit_rate: i32 = compute_silk_rate_for_hybrid(
                     self.silk_mode.max_bits * self.fs / frame_size,
                     curr_bandwidth,
@@ -2712,7 +2709,7 @@ impl OpusEncoder {
                 );
                 self.silk_mode.max_bits = bitrate_to_bits(max_bit_rate, self.fs, frame_size);
             }
-            if prefill != 0 && self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+            if prefill != 0 && self.application != Application::RestrictedSilk as i32 {
                 let mut zero: i32 = 0;
                 let prefill_offset: i32 =
                     self.channels * (self.encoder_buffer - self.delay_compensation - self.fs / 400);
@@ -2765,15 +2762,15 @@ impl OpusEncoder {
                 activity,
             );
             if ret != 0 {
-                return OPUS_INTERNAL_ERROR;
+                return Error::InternalError as i32;
             }
-            if self.mode == MODE_SILK_ONLY {
+            if self.mode == Mode::SilkOnly as i32 {
                 if self.silk_mode.internal_sample_rate == 8000 {
-                    curr_bandwidth = OPUS_BANDWIDTH_NARROWBAND;
+                    curr_bandwidth = Bandwidth::Narrowband as i32;
                 } else if self.silk_mode.internal_sample_rate == 12000 {
-                    curr_bandwidth = OPUS_BANDWIDTH_MEDIUMBAND;
+                    curr_bandwidth = Bandwidth::Mediumband as i32;
                 } else if self.silk_mode.internal_sample_rate == 16000 {
-                    curr_bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+                    curr_bandwidth = Bandwidth::Wideband as i32;
                 }
             } else {
                 debug_assert!(self.silk_mode.internal_sample_rate == 16000)
@@ -2799,7 +2796,7 @@ impl OpusEncoder {
                 return 1;
             }
             if self.silk_mode.opus_can_switch != 0 {
-                if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
+                if self.application != Application::RestrictedSilk as i32 {
                     redundancy_bytes = compute_redundancy_bytes(
                         max_data_bytes,
                         self.bitrate_bps,
@@ -2813,25 +2810,25 @@ impl OpusEncoder {
             }
         }
         let mut endband: i32 = 21;
-        match curr_bandwidth {
-            OPUS_BANDWIDTH_NARROWBAND => {
+        match Bandwidth::try_from(curr_bandwidth) {
+            Ok(Bandwidth::Narrowband) => {
                 endband = 13;
             }
-            OPUS_BANDWIDTH_MEDIUMBAND | OPUS_BANDWIDTH_WIDEBAND => {
+            Ok(Bandwidth::Mediumband | Bandwidth::Wideband) => {
                 endband = 17;
             }
-            OPUS_BANDWIDTH_SUPERWIDEBAND => {
+            Ok(Bandwidth::Superwideband) => {
                 endband = 19;
             }
-            OPUS_BANDWIDTH_FULLBAND => {
+            Ok(Bandwidth::Fullband) => {
                 endband = 21;
             }
-            _ => {}
+            Err(_) => {}
         }
         self.celt_enc.end = endband;
         self.celt_enc.stream_channels = self.stream_channels;
         self.celt_enc.bitrate = -1;
-        if self.mode != MODE_SILK_ONLY {
+        if self.mode != Mode::SilkOnly as i32 {
             let mut celt_pred: f32 = 2_f32;
             if self.silk_mode.reduced_dependency != 0 {
                 celt_pred = 0 as f32;
@@ -2842,7 +2839,7 @@ impl OpusEncoder {
         }
         let vla_1 = (self.channels * self.fs / 400) as usize;
         let mut tmp_prefill: Vec<f32> = ::std::vec::from_elem(0., vla_1);
-        if self.mode != MODE_SILK_ONLY && self.mode != self.prev_mode && self.prev_mode > 0 {
+        if self.mode != Mode::SilkOnly as i32 && self.mode != self.prev_mode && self.prev_mode > 0 {
             {
                 let src_off =
                     ((self.encoder_buffer - total_buffer - self.fs / 400) * self.channels) as usize;
@@ -2883,7 +2880,7 @@ impl OpusEncoder {
             );
         }
         self.prev_hb_gain = hb_gain;
-        if self.mode != MODE_HYBRID || self.stream_channels == 1 {
+        if self.mode != Mode::Hybrid as i32 || self.stream_channels == 1 {
             if equiv_rate > 32000 {
                 self.silk_mode.stereo_width_q14 = 16384;
             } else if equiv_rate < 16000 {
@@ -2911,16 +2908,16 @@ impl OpusEncoder {
             );
             self.hybrid_stereo_width_q14 = self.silk_mode.stereo_width_q14 as i16;
         }
-        if self.mode != MODE_CELT_ONLY
-            && ec_tell(&enc) + 17 + 20 * (self.mode == MODE_HYBRID) as i32
+        if self.mode != Mode::CeltOnly as i32
+            && ec_tell(&enc) + 17 + 20 * (self.mode == Mode::Hybrid as i32) as i32
                 <= 8 * (max_data_bytes - 1)
         {
-            if self.mode == MODE_HYBRID {
+            if self.mode == Mode::Hybrid as i32 {
                 ec_enc_bit_logp(&mut enc, redundancy, 12);
             }
             if redundancy != 0 {
                 ec_enc_bit_logp(&mut enc, celt_to_silk, 1);
-                let max_redundancy: i32 = if self.mode == MODE_HYBRID {
+                let max_redundancy: i32 = if self.mode == Mode::Hybrid as i32 {
                     max_data_bytes - 1 - ((ec_tell(&enc) + 8 + 3 + 7) >> 3)
                 } else {
                     max_data_bytes - 1 - ((ec_tell(&enc) + 7) >> 3)
@@ -2942,7 +2939,7 @@ impl OpusEncoder {
                 } else {
                     redundancy_bytes
                 };
-                if self.mode == MODE_HYBRID {
+                if self.mode == Mode::Hybrid as i32 {
                     ec_enc_uint(&mut enc, (redundancy_bytes - 2) as u32, 256);
                 }
             }
@@ -2953,17 +2950,17 @@ impl OpusEncoder {
             self.silk_bw_switch = 0;
             redundancy_bytes = 0;
         }
-        if self.mode != MODE_CELT_ONLY {
+        if self.mode != Mode::CeltOnly as i32 {
             start_band = 17;
         }
-        if self.mode == MODE_SILK_ONLY {
+        if self.mode == Mode::SilkOnly as i32 {
             ret = (ec_tell(&enc) + 7) >> 3;
             ec_enc_done(&mut enc);
             nb_compr_bytes = ret;
         } else {
             nb_compr_bytes = max_data_bytes - 1 - redundancy_bytes;
             #[cfg(feature = "qext")]
-            if self.mode == MODE_CELT_ONLY && self.enable_qext != 0 {
+            if self.mode == Mode::CeltOnly as i32 && self.enable_qext != 0 {
                 debug_assert!(redundancy_bytes == 0);
                 nb_compr_bytes = orig_max_data_bytes - 1;
             }
@@ -2980,10 +2977,10 @@ impl OpusEncoder {
             }
             ec_enc_shrink(&mut enc, nb_compr_bytes as u32);
         }
-        if redundancy != 0 || self.mode != MODE_SILK_ONLY {
+        if redundancy != 0 || self.mode != Mode::SilkOnly as i32 {
             self.celt_enc.analysis = *analysis_info;
         }
-        if self.mode == MODE_HYBRID {
+        if self.mode == Mode::Hybrid as i32 {
             let mut info: SILKInfo = SILKInfo {
                 signal_type: 0,
                 offset: 0,
@@ -3013,10 +3010,10 @@ impl OpusEncoder {
             }
         }
         self.celt_enc.start = start_band;
-        if self.mode != MODE_SILK_ONLY {
+        if self.mode != Mode::SilkOnly as i32 {
             // C configures VBR before the prefill, so the prefill updates the VBR state.
             self.celt_enc.vbr = self.use_vbr;
-            if self.mode == MODE_HYBRID {
+            if self.mode == Mode::Hybrid as i32 {
                 if self.use_vbr != 0 {
                     self.set_celt_bitrate(self.bitrate_bps - self.silk_mode.bit_rate);
                     self.celt_enc.constrained_vbr = 0;
@@ -3032,7 +3029,7 @@ impl OpusEncoder {
                 let mut celt_bitrate = self.bitrate_bps;
                 self.celt_enc.vbr = 1;
                 self.celt_enc.constrained_vbr = 0;
-                if self.mode == MODE_HYBRID {
+                if self.mode == Mode::Hybrid as i32 {
                     celt_bitrate -= self.silk_mode.bit_rate;
                 }
                 self.set_celt_bitrate(celt_bitrate);
@@ -3055,7 +3052,7 @@ impl OpusEncoder {
             }
             if ec_tell(&enc) <= 8 * nb_compr_bytes {
                 #[cfg(feature = "qext")]
-                if self.mode == MODE_CELT_ONLY {
+                if self.mode == Mode::CeltOnly as i32 {
                     self.celt_enc.enable_qext = self.enable_qext;
                 }
                 ret = celt_encode_with_ec(
@@ -3073,11 +3070,11 @@ impl OpusEncoder {
                     self.celt_enc.enable_qext = 0;
                 }
                 if ret < 0 {
-                    return OPUS_INTERNAL_ERROR;
+                    return Error::InternalError as i32;
                 }
                 if redundancy != 0
                     && celt_to_silk != 0
-                    && self.mode == MODE_HYBRID
+                    && self.mode == Mode::Hybrid as i32
                     && nb_compr_bytes != ret
                 {
                     // Redundancy data will be copied from redundancy_tmp to data[1+ret..]
@@ -3089,7 +3086,7 @@ impl OpusEncoder {
         }
         // Outside the SILK-only mode upstream reports CELT's final range, with the QEXT coder's
         // range folded in. It keeps CELT's previous range when no budget was left for CELT.
-        let frame_rng = if self.mode == MODE_SILK_ONLY {
+        let frame_rng = if self.mode == Mode::SilkOnly as i32 {
             enc.rng
         } else {
             self.celt_enc.rng
@@ -3134,7 +3131,7 @@ impl OpusEncoder {
         );
         self.range_final = frame_rng ^ redundant_rng;
         if to_celt != 0 {
-            self.prev_mode = MODE_CELT_ONLY;
+            self.prev_mode = Mode::CeltOnly as i32;
         } else {
             self.prev_mode = self.mode;
         }
@@ -3162,12 +3159,12 @@ impl OpusEncoder {
         }
         if enc_tell > (max_data_bytes - 1) * 8 {
             if max_data_bytes < 2 {
-                return OPUS_BUFFER_TOO_SMALL;
+                return Error::BufferTooSmall as i32;
             }
             data[1] = 0;
             ret = 1;
             self.range_final = 0;
-        } else if self.mode == MODE_SILK_ONLY && redundancy == 0 {
+        } else if self.mode == Mode::SilkOnly as i32 && redundancy == 0 {
             // ret is relative to data+1 (the body), so data.offset(ret) when data was
             // at +1 means data[1 + ret] in the original buffer. But after data.offset(-1),
             // data.offset(ret) = original data[ret]. We need to check data[ret] for trailing zeros.
@@ -3253,7 +3250,7 @@ impl OpusEncoder {
                 &extensions,
             );
             if ret < 0 {
-                return OPUS_INTERNAL_ERROR;
+                return Error::InternalError as i32;
             }
             apply_padding = false;
         }
@@ -3265,7 +3262,7 @@ impl OpusEncoder {
             )
             .is_err()
             {
-                return OPUS_INTERNAL_ERROR;
+                return Error::InternalError as i32;
             }
             ret = orig_max_data_bytes;
         }
@@ -3286,7 +3283,7 @@ fn opus_encode(
         st.fs,
     );
     if frame_size <= 0 {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
     let vla = (frame_size * st.channels) as usize;
     let mut in_0: Vec<f32> = vec![0.0; vla];
@@ -3349,7 +3346,7 @@ fn opus_encode24(
         st.fs,
     );
     if frame_size <= 0 {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
     let vla = (frame_size * st.channels) as usize;
     let mut in_0: Vec<f32> = vec![0.0; vla];
@@ -3374,28 +3371,32 @@ fn opus_encode24(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::opus::opus_defines::{OPUS_FRAMESIZE_5_MS, OPUS_FRAMESIZE_10_MS};
 
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {
         assert_eq!(
             frame_size_select(
-                OPUS_APPLICATION_RESTRICTED_SILK,
+                Application::RestrictedSilk as i32,
                 960,
-                OPUS_FRAMESIZE_5_MS,
+                FrameDuration::Ms5 as i32,
                 48000,
             ),
             -1
         );
         assert_eq!(
-            frame_size_select(OPUS_APPLICATION_VOIP, 960, OPUS_FRAMESIZE_5_MS, 48000),
+            frame_size_select(
+                Application::Voip as i32,
+                960,
+                FrameDuration::Ms5 as i32,
+                48000
+            ),
             240
         );
         assert_eq!(
             frame_size_select(
-                OPUS_APPLICATION_RESTRICTED_SILK,
+                Application::RestrictedSilk as i32,
                 960,
-                OPUS_FRAMESIZE_10_MS,
+                FrameDuration::Ms10 as i32,
                 48000,
             ),
             480

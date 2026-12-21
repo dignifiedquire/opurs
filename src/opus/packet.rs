@@ -2,11 +2,7 @@
 //!
 //! Upstream C: `src/opus.c`
 
-use crate::{
-    arch::Arch,
-    error::Error,
-    opus::opus_defines::{OPUS_BAD_ARG, OPUS_INVALID_PACKET},
-};
+use crate::{arch::Arch, error::Error};
 
 /// Applies soft-clipping to bring a float signal within `[-1, 1]`.
 ///
@@ -240,7 +236,7 @@ pub fn opus_packet_parse_impl(
 ) -> i32 {
     let len = data.len() as i32;
     if len < 0 {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
     assert!(
         len as usize <= data.len(),
@@ -253,7 +249,7 @@ pub fn opus_packet_parse_impl(
     }
 
     if data.is_empty() || len == 0 {
-        return OPUS_INVALID_PACKET;
+        return Error::InvalidPacket as i32;
     }
 
     // the number of encoded frames
@@ -283,7 +279,7 @@ pub fn opus_packet_parse_impl(
             is_cbr = true;
             if !self_delimited {
                 if len & 0x1 != 0 {
-                    return OPUS_INVALID_PACKET;
+                    return Error::InvalidPacket as i32;
                 }
                 last_size = len / 2;
                 // If last_size doesn't fit in size[0], we'll catch it later
@@ -296,7 +292,7 @@ pub fn opus_packet_parse_impl(
             let bytes = parse_size(data, len, &mut size[0]);
             len -= bytes;
             if size[0] < 0 || size[0] as i32 > len {
-                return OPUS_INVALID_PACKET;
+                return Error::InvalidPacket as i32;
             }
             data = &data[bytes as usize..];
             offset += bytes as usize;
@@ -305,7 +301,7 @@ pub fn opus_packet_parse_impl(
         _ => {
             // Multiple CBR/VBR frames (from 0 to 120 ms)
             if len < 1 {
-                return OPUS_INVALID_PACKET;
+                return Error::InvalidPacket as i32;
             }
             // Number of frames encoded in bits 0 to 5
             let ch = data[0];
@@ -313,7 +309,7 @@ pub fn opus_packet_parse_impl(
             offset += 1;
             count = ch as i32 & 0x3f;
             if count <= 0 || framesize * count > 5760 {
-                return OPUS_INVALID_PACKET;
+                return Error::InvalidPacket as i32;
             }
             len -= 1;
 
@@ -322,7 +318,7 @@ pub fn opus_packet_parse_impl(
             if has_padding {
                 loop {
                     if len <= 0 {
-                        return OPUS_INVALID_PACKET;
+                        return Error::InvalidPacket as i32;
                     }
                     let p = data[0] as _;
                     data = &data[1..];
@@ -340,7 +336,7 @@ pub fn opus_packet_parse_impl(
                 }
             }
             if len < 0 {
-                return OPUS_INVALID_PACKET;
+                return Error::InvalidPacket as i32;
             }
 
             // VBR flag is bit 7
@@ -352,20 +348,20 @@ pub fn opus_packet_parse_impl(
                     let bytes = parse_size(data, len, &mut size[i as usize]);
                     len -= bytes;
                     if (size[i as usize] as i32) < 0 || size[i as usize] as i32 > len {
-                        return OPUS_INVALID_PACKET;
+                        return Error::InvalidPacket as i32;
                     }
                     data = &data[bytes as usize..];
                     offset += bytes as usize;
                     last_size -= bytes + size[i as usize] as i32;
                 }
                 if last_size < 0 {
-                    return OPUS_INVALID_PACKET;
+                    return Error::InvalidPacket as i32;
                 }
             } else if !self_delimited {
                 // CBR case
                 last_size = len / count;
                 if last_size * count != len {
-                    return OPUS_INVALID_PACKET;
+                    return Error::InvalidPacket as i32;
                 }
                 for i in 0..count - 1 {
                     size[i as usize] = last_size as i16;
@@ -379,7 +375,7 @@ pub fn opus_packet_parse_impl(
         let bytes = parse_size(data, len, &mut size[count as usize - 1]);
         len -= bytes;
         if size[count as usize - 1] < 0 || size[(count - 1) as usize] as i32 > len {
-            return OPUS_INVALID_PACKET;
+            return Error::InvalidPacket as i32;
         }
         data = &data[bytes as usize..];
         offset += bytes as usize;
@@ -387,20 +383,20 @@ pub fn opus_packet_parse_impl(
         // For CBR packets, apply the size to all the frames.
         if is_cbr {
             if size[(count - 1) as usize] as i32 * count > len {
-                return OPUS_INVALID_PACKET;
+                return Error::InvalidPacket as i32;
             }
             for i in 0..count - 1 {
                 size[i as usize] = size[(count - 1) as usize];
             }
         } else if bytes + size[(count - 1) as usize] as i32 > last_size {
-            return OPUS_INVALID_PACKET;
+            return Error::InvalidPacket as i32;
         }
     } else {
         // Because it's not encoded explicitly, it's possible the size of the
         // last packet (or all the packets, for the CBR case) is larger than
         // 1275. Reject them here.
         if last_size > 1275 {
-            return OPUS_INVALID_PACKET;
+            return Error::InvalidPacket as i32;
         }
         size[(count - 1) as usize] = last_size as i16;
     }
@@ -415,7 +411,7 @@ pub fn opus_packet_parse_impl(
         }
         let size = size[i] as usize;
         if size > data.len() {
-            return OPUS_INVALID_PACKET;
+            return Error::InvalidPacket as i32;
         }
         data = &data[size..];
         offset += size;

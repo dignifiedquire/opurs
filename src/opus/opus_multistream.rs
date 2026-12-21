@@ -3,14 +3,7 @@
 //! `src/opus_multistream_decoder.c`
 //! Upstream C: `src/opus_multistream.c`, `src/opus_multistream_encoder.c`,
 
-use crate::{
-    error::Error,
-    opus::opus_defines::{
-        OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT,
-        OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_RESTRICTED_SILK,
-        OPUS_APPLICATION_VOIP,
-    },
-};
+use crate::{enums::Application, error::Error};
 
 /// Typed multistream channel layout.
 ///
@@ -152,11 +145,11 @@ impl OpusMultistreamConfig {
             || sample_rate == 12000
             || sample_rate == 8000
             || cfg!(feature = "qext") && sample_rate == 96000;
-        let valid_application = application == OPUS_APPLICATION_VOIP
-            || application == OPUS_APPLICATION_AUDIO
-            || application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
-            || application == OPUS_APPLICATION_RESTRICTED_SILK
-            || application == OPUS_APPLICATION_RESTRICTED_CELT;
+        let valid_application = application == Application::Voip as i32
+            || application == Application::Audio as i32
+            || application == Application::RestrictedLowDelay as i32
+            || application == Application::RestrictedSilk as i32
+            || application == Application::RestrictedCelt as i32;
         if !valid_fs || !valid_application {
             return Err(Error::BadArg);
         }
@@ -178,11 +171,11 @@ impl OpusMultistreamConfig {
     }
 
     pub fn set_application(&mut self, application: i32) -> Result<(), Error> {
-        let valid_application = application == OPUS_APPLICATION_VOIP
-            || application == OPUS_APPLICATION_AUDIO
-            || application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
-            || application == OPUS_APPLICATION_RESTRICTED_SILK
-            || application == OPUS_APPLICATION_RESTRICTED_CELT;
+        let valid_application = application == Application::Voip as i32
+            || application == Application::Audio as i32
+            || application == Application::RestrictedLowDelay as i32
+            || application == Application::RestrictedSilk as i32
+            || application == Application::RestrictedCelt as i32;
         if !valid_application {
             return Err(Error::BadArg);
         }

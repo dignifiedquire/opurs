@@ -1,12 +1,13 @@
 mod test_common;
 
+use libopus_sys::OPUS_BITRATE_MAX;
 #[cfg(feature = "qext")]
 use opurs::internals::OPUS_SET_QEXT_REQUEST;
 use opurs::{
     Bitrate, Channels, OpusCustomEncoder,
     internals::{
-        OPUS_BITRATE_MAX, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
-        OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
+        OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
+        OPUS_SET_VBR_REQUEST,
     },
 };
 use opurs_tools::parity::{

@@ -2,91 +2,52 @@
 //!
 //! See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__errorcodes.html>
 
-use crate::opus::opus_defines::{
-    OPUS_ALLOC_FAIL, OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET,
-    OPUS_INVALID_STATE, OPUS_UNIMPLEMENTED,
-};
+use crate::enums::c_enum;
 
-/// Opus errors.
-///
-/// Maps the upstream `OPUS_*` error constants to a Rust-idiomatic error enum.
-///
-/// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__errorcodes.html>
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
-pub enum Error {
-    /// One or more invalid/out of range arguments.
-    #[error("invalid argument")]
-    BadArg,
-    /// Not enough bytes allocated in the buffer.
-    #[error("buffer too small")]
-    BufferTooSmall,
-    /// The compressed data passed is corrupted.
-    #[error("corrupted stream")]
-    InvalidPacket,
-    /// An internal error was detected.
-    #[error("internal error")]
-    InternalError,
-    /// Invalid/unsupported request number.
-    #[error("request not implemented")]
-    Unimplemented,
-    /// An encoder or decoder structure is invalid or already freed.
-    #[error("invalid state")]
-    InvalidState,
-    /// Memory allocation has failed.
-    #[error("memory allocation failed")]
-    AllocFail,
+c_enum! {
+    #[cfg(feature = "internals")]
+    impl TryFrom<i32, Error = i32> else |code| code;
+    /// Opus errors.
+    ///
+    /// Maps the upstream `OPUS_*` error constants to a Rust-idiomatic error enum.
+    ///
+    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__errorcodes.html>
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
+    pub enum Error {
+        /// One or more invalid/out of range arguments.
+        #[error("invalid argument")]
+        BadArg = -1,
+        /// Not enough bytes allocated in the buffer.
+        #[error("buffer too small")]
+        BufferTooSmall = -2,
+        /// The compressed data passed is corrupted.
+        #[error("corrupted stream")]
+        InvalidPacket = -4,
+        /// An internal error was detected.
+        #[error("internal error")]
+        InternalError = -3,
+        /// Invalid/unsupported request number.
+        #[error("request not implemented")]
+        Unimplemented = -5,
+        /// An encoder or decoder structure is invalid or already freed.
+        #[error("invalid state")]
+        InvalidState = -6,
+        /// Memory allocation has failed.
+        #[error("memory allocation failed")]
+        AllocFail = -7,
+    }
 }
 
 impl Error {
-    /// Returns the error for an upstream status code, or `None` for a code upstream never returns.
-    fn try_from_code(code: i32) -> Option<Self> {
-        match code {
-            OPUS_BAD_ARG => Some(Error::BadArg),
-            OPUS_BUFFER_TOO_SMALL => Some(Error::BufferTooSmall),
-            OPUS_INTERNAL_ERROR => Some(Error::InternalError),
-            OPUS_INVALID_PACKET => Some(Error::InvalidPacket),
-            OPUS_UNIMPLEMENTED => Some(Error::Unimplemented),
-            OPUS_INVALID_STATE => Some(Error::InvalidState),
-            OPUS_ALLOC_FAIL => Some(Error::AllocFail),
-            _ => None,
-        }
-    }
-
     /// Returns the error for the negative status code of a ported C function.
     pub(crate) fn from_code(code: i32) -> Self {
         // A ported function returns only upstream's codes, so any other value is an internal bug.
-        Self::try_from_code(code).unwrap_or(Error::InternalError)
+        Self::from_i32(code).unwrap_or(Error::InternalError)
     }
 
     /// Returns the upstream status code of the error.
     pub(crate) fn code(self) -> i32 {
-        match self {
-            Error::BadArg => OPUS_BAD_ARG,
-            Error::BufferTooSmall => OPUS_BUFFER_TOO_SMALL,
-            Error::InternalError => OPUS_INTERNAL_ERROR,
-            Error::InvalidPacket => OPUS_INVALID_PACKET,
-            Error::Unimplemented => OPUS_UNIMPLEMENTED,
-            Error::InvalidState => OPUS_INVALID_STATE,
-            Error::AllocFail => OPUS_ALLOC_FAIL,
-        }
-    }
-}
-
-/// Converts an upstream status code, or returns a code upstream never returns as the error.
-#[cfg(feature = "internals")]
-impl TryFrom<i32> for Error {
-    type Error = i32;
-
-    fn try_from(code: i32) -> core::result::Result<Self, i32> {
-        Self::try_from_code(code).ok_or(code)
-    }
-}
-
-/// Returns the upstream status code of the error.
-#[cfg(feature = "internals")]
-impl From<Error> for i32 {
-    fn from(error: Error) -> Self {
-        error.code()
+        self as i32
     }
 }
 
