@@ -924,12 +924,14 @@ fn prefilter_and_fold(st: &mut OpusCustomDecoder, n_i32: i32) {
     let mut c = 0;
     loop {
         let ch_off = c as usize * chan_stride;
-        let mut etmp = vec![0.0f32; overlap_u];
+        // The overlap is 120, or 240 at 96 kHz.
+        let mut etmp = [0.0f32; 240];
+        let etmp = &mut etmp[..overlap_u];
 
         // Apply the pre-filter to the MDCT overlap for the next frame because
         // the post-filter will be re-applied in the decoder after the MDCT overlap.
         comb_filter(
-            &mut etmp,
+            etmp,
             0,
             &st.decode_mem[ch_off..ch_off + chan_stride],
             decode_buffer_size - n,
@@ -1258,7 +1260,13 @@ fn celt_decode_lost(
         debug_assert!((max_period as usize) + LPC_ORDER <= MAX_EXC);
         let mut _exc = [0.0f32; MAX_EXC];
         debug_assert!((exc_length as usize) <= MAX_EXC);
-        let mut fir_tmp = [0.0f32; MAX_EXC];
+        // The windowed autocorrelation and the IIR filter also use this as scratch, the filter
+        // for up to N + overlap + LPC_ORDER values.
+        #[cfg(not(feature = "qext"))]
+        const MAX_FIR_TMP: usize = MAX_EXC;
+        #[cfg(feature = "qext")]
+        const MAX_FIR_TMP: usize = 1920 + 240 + LPC_ORDER;
+        let mut fir_tmp = [0.0f32; MAX_FIR_TMP];
         // exc = _exc[LPC_ORDER..], so exc[i] = _exc[LPC_ORDER + i]
         let exc_off = LPC_ORDER;
         let window = mode.window;
@@ -1282,6 +1290,7 @@ fn celt_decode_lost(
                     Some(&window[..overlap_u]),
                     overlap_u,
                     LPC_ORDER,
+                    &mut fir_tmp,
                     st.arch,
                 );
                 ac[0] *= 1.0001f32;
@@ -1366,6 +1375,7 @@ fn celt_decode_lost(
                     &st.lpc[lpc_start..lpc_start + LPC_ORDER],
                     LPC_ORDER,
                     &mut lpc_mem,
+                    &mut fir_tmp,
                     st.arch,
                 );
             }
@@ -1632,14 +1642,12 @@ pub fn celt_decode_with_ec(
             lpcnet,
         );
         {
-            let in_ch: Vec<&[f32]> = (0..coded_channels as usize)
-                .map(|c| {
-                    &st.decode_mem[c * chan_stride + out_syn_off..c * chan_stride + out_syn_off + n]
-                })
-                .collect();
+            let in_ch: [&[f32]; 2] = std::array::from_fn(|c| {
+                &st.decode_mem[c * chan_stride + out_syn_off..c * chan_stride + out_syn_off + n]
+            });
             let pcm_len = (frame_size / st.downsample * coded_channels) as usize;
             deemphasis(
-                &in_ch,
+                &in_ch[..coded_channels as usize],
                 &mut pcm[..pcm_len],
                 n_i32,
                 coded_channels,
@@ -2070,12 +2078,17 @@ fn celt_decode_body(
     );
 
     // QEXT: Compute extra allocation and decode QEXT fine energy
+    // The mode's 21 bands and the QEXT bands.
     #[cfg(feature = "qext")]
-    let mut extra_pulses =
-        vec![0i32; nb_ebands as usize + crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let extra_len = nb_ebands as usize + crate::celt::modes::data_96000::NB_QEXT_BANDS;
     #[cfg(feature = "qext")]
-    let mut extra_quant =
-        vec![0i32; nb_ebands as usize + crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let mut extra_pulses = [0i32; 21 + crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    #[cfg(feature = "qext")]
+    let extra_pulses = &mut extra_pulses[..extra_len];
+    #[cfg(feature = "qext")]
+    let mut extra_quant = [0i32; 21 + crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    #[cfg(feature = "qext")]
+    let extra_quant = &mut extra_quant[..extra_len];
     #[cfg(feature = "qext")]
     {
         let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(dec) as i32 - 1;
@@ -2088,8 +2101,8 @@ fn celt_decode_body(
             None, // bandLogE (encoder only)
             None, // qext_bandLogE (encoder only)
             qext_bits,
-            &mut extra_pulses,
-            &mut extra_quant,
+            extra_pulses,
+            extra_quant,
             channels,
             lm,
             &mut ext_dec,
@@ -2156,7 +2169,7 @@ fn celt_decode_body(
             #[cfg(feature = "qext")]
             &mut ext_dec,
             #[cfg(feature = "qext")]
-            &extra_pulses,
+            extra_pulses,
             #[cfg(feature = "qext")]
             (qext_bytes * (8 << BITRES)),
             #[cfg(feature = "qext")]
@@ -2190,7 +2203,7 @@ fn celt_decode_body(
             #[cfg(feature = "qext")]
             &mut ext_dec,
             #[cfg(feature = "qext")]
-            &extra_pulses,
+            extra_pulses,
             #[cfg(feature = "qext")]
             (qext_bytes * (8 << BITRES)),
             #[cfg(feature = "qext")]
@@ -2206,7 +2219,10 @@ fn celt_decode_body(
             let mut qext_collapse_masks = [0u8; 2 * NB_QEXT_BANDS];
             let mut dummy_buf = [0u8; 0];
             let mut dummy_dec = ec_dec_init(&mut dummy_buf);
-            let zeros = vec![0i32; nb_ebands as usize];
+            let zeros = [0i32; 21];
+            let zeros = &zeros[..nb_ebands as usize];
+            let mut tf_res = [0i32; 21];
+            let tf_res = &mut tf_res[..nb_ebands as usize];
             let ext_balance = {
                 let mut bal = qext_bytes * (8 << BITRES) - ec_tell_frac(&ext_dec) as i32;
                 for j in 0..qext_end {
@@ -2241,7 +2257,7 @@ fn celt_decode_body(
                     spread_decision,
                     qext_dual_stereo,
                     qext_intensity,
-                    &mut zeros.clone(),
+                    tf_res,
                     qext_bytes * (8 << BITRES),
                     ext_balance,
                     &mut ext_dec,
@@ -2254,7 +2270,7 @@ fn celt_decode_body(
                     #[cfg(feature = "qext")]
                     &mut dummy_dec,
                     #[cfg(feature = "qext")]
-                    &zeros,
+                    zeros,
                     #[cfg(feature = "qext")]
                     0,
                     #[cfg(feature = "qext")]
@@ -2275,7 +2291,7 @@ fn celt_decode_body(
                     spread_decision,
                     qext_dual_stereo,
                     qext_intensity,
-                    &mut zeros.clone(),
+                    tf_res,
                     qext_bytes * (8 << BITRES),
                     ext_balance,
                     &mut ext_dec,
@@ -2288,7 +2304,7 @@ fn celt_decode_body(
                     #[cfg(feature = "qext")]
                     &mut dummy_dec,
                     #[cfg(feature = "qext")]
-                    &zeros,
+                    zeros,
                     #[cfg(feature = "qext")]
                     0,
                     #[cfg(feature = "qext")]
@@ -2306,12 +2322,12 @@ fn celt_decode_body(
         if qext_bytes > 0 {
             // Upstream passes NULL old_band_e when QEXT payload is present:
             // keep base-band history unchanged during finalise.
-            let mut dummy_old = vec![0.0f32; (channels * nb_ebands) as usize];
+            let mut dummy_old = [0.0f32; 2 * 21];
             unquant_energy_finalise(
                 mode,
                 start,
                 end,
-                &mut dummy_old,
+                &mut dummy_old[..(channels * nb_ebands) as usize],
                 &fine_quant,
                 &fine_priority,
                 len * 8 - ec_tell(dec),
@@ -2524,14 +2540,12 @@ fn celt_decode_body(
         st.rng ^= ext_dec.rng;
     }
     {
-        let in_ch: Vec<&[f32]> = (0..coded_channels as usize)
-            .map(|c| {
-                &st.decode_mem[c * chan_stride + out_syn_off..c * chan_stride + out_syn_off + n]
-            })
-            .collect();
+        let in_ch: [&[f32]; 2] = std::array::from_fn(|c| {
+            &st.decode_mem[c * chan_stride + out_syn_off..c * chan_stride + out_syn_off + n]
+        });
         let pcm_len = (frame_size / st.downsample * coded_channels) as usize;
         deemphasis(
-            &in_ch,
+            &in_ch[..coded_channels as usize],
             &mut pcm[..pcm_len],
             n_i32,
             coded_channels,

@@ -6,10 +6,25 @@ use crate::{
     arch::Arch,
     celt::{
         celt_lpc::{_celt_autocorr, _celt_lpc},
+        common::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD},
         entcode::celt_udiv,
         mathops::celt_sqrt,
     },
 };
+
+// The longest pitch search input is the decoder's PLC buffer, or a QEXT encoder frame.
+#[cfg(not(feature = "qext"))]
+const MAX_SEARCH_LEN: usize = 1328;
+#[cfg(feature = "qext")]
+const MAX_SEARCH_LEN: usize = 1920;
+// QEXT doubles the encoder's comb filter periods, the longest lags.
+#[cfg(not(feature = "qext"))]
+const MAX_QEXT_SCALE: usize = 1;
+#[cfg(feature = "qext")]
+const MAX_QEXT_SCALE: usize = 2;
+const MAX_DOUBLING_PERIOD: usize = COMBFILTER_MAXPERIOD as usize * MAX_QEXT_SCALE;
+const MAX_SEARCH_PITCH: usize =
+    MAX_DOUBLING_PERIOD - 3 * COMBFILTER_MINPERIOD as usize * MAX_QEXT_SCALE;
 
 #[inline]
 fn celt_max32(a: f32, b: f32) -> f32 {
@@ -314,7 +329,7 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
         x_lp[0] += 0.25f32 * x[1][offset] + 0.5f32 * x[1][0];
     }
 
-    _celt_autocorr(&x_lp[..len], &mut ac, None, 0, 4, arch);
+    _celt_autocorr(&x_lp[..len], &mut ac, None, 0, 4, &mut [], arch);
 
     // Noise floor -40 dB.
     ac[0] *= 1.0001f32;
@@ -373,11 +388,16 @@ pub fn celt_pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
 pub fn pitch_search(x_lp: &[f32], y: &[f32], len: i32, max_pitch: i32, arch: Arch) -> i32 {
     debug_assert!(len > 0);
     debug_assert!(max_pitch > 0);
+    debug_assert!(len as usize <= MAX_SEARCH_LEN);
+    debug_assert!(max_pitch as usize <= MAX_SEARCH_PITCH);
     let lag: i32 = len + max_pitch;
 
-    let mut x_lp4: Vec<f32> = vec![0.0; (len >> 2) as usize];
-    let mut y_lp4: Vec<f32> = vec![0.0; (lag >> 2) as usize];
-    let mut xcorr: Vec<f32> = vec![0.0; (max_pitch >> 1) as usize];
+    let mut x_lp4 = [0.0f32; MAX_SEARCH_LEN >> 2];
+    let mut y_lp4 = [0.0f32; (MAX_SEARCH_LEN + MAX_SEARCH_PITCH) >> 2];
+    let mut xcorr = [0.0f32; MAX_SEARCH_PITCH >> 1];
+    let x_lp4 = &mut x_lp4[..(len >> 2) as usize];
+    let y_lp4 = &mut y_lp4[..(lag >> 2) as usize];
+    let xcorr = &mut xcorr[..(max_pitch >> 1) as usize];
 
     for j in 0..(len >> 2) as usize {
         x_lp4[j] = x_lp[2 * j];
@@ -388,8 +408,8 @@ pub fn pitch_search(x_lp: &[f32], y: &[f32], len: i32, max_pitch: i32, arch: Arc
 
     // Coarse search with 4x decimation.
     celt_pitch_xcorr(
-        &x_lp4,
-        &y_lp4,
+        x_lp4,
+        y_lp4,
         &mut xcorr[..(max_pitch >> 2) as usize],
         (len >> 2) as usize,
         arch,
@@ -397,7 +417,7 @@ pub fn pitch_search(x_lp: &[f32], y: &[f32], len: i32, max_pitch: i32, arch: Arc
 
     let best_pitch = find_best_pitch(
         &xcorr[..(max_pitch >> 2) as usize],
-        &y_lp4,
+        y_lp4,
         (len >> 2) as usize,
         (max_pitch >> 2) as usize,
     );
@@ -486,7 +506,8 @@ pub fn remove_doubling(
     }
     let t0_val: i32 = *t0;
     t = t0_val;
-    let mut yy_lookup: Vec<f32> = vec![0.0; (maxperiod + 1) as usize];
+    let mut yy_lookup = [0.0f32; MAX_DOUBLING_PERIOD / 2 + 1];
+    let yy_lookup = &mut yy_lookup[..(maxperiod + 1) as usize];
     let (xx_val, xy_val) = dual_inner_prod(
         &x[x_off..],
         &x[x_off..],
