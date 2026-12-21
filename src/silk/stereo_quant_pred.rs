@@ -2,9 +2,11 @@
 //!
 //! Upstream c: `silk/stereo_quant_pred.c`
 
-use crate::silk::define::{STEREO_QUANT_SUB_STEPS, STEREO_QUANT_TAB_SIZE};
-use crate::silk::tables_other::SILK_STEREO_PRED_QUANT_Q13;
-use crate::silk::typedefs::SILK_INT32_MAX;
+use crate::silk::{
+    define::{STEREO_QUANT_SUB_STEPS, STEREO_QUANT_TAB_SIZE},
+    tables_other::SILK_STEREO_PRED_QUANT_Q13,
+    typedefs::SILK_INT32_MAX,
+};
 
 /// Upstream c: silk/stereo_quant_pred.c:silk_stereo_quant_pred
 pub fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {

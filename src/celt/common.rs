@@ -2,8 +2,7 @@
 //!
 //! Upstream C: `celt/celt.c`, `celt/celt.h`
 
-use crate::arch::Arch;
-use crate::celt::modes::OpusCustomMode;
+use crate::{arch::Arch, celt::modes::OpusCustomMode};
 
 pub const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 pub const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];

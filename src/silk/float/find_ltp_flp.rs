@@ -2,11 +2,18 @@
 //!
 //! Upstream c: `silk/float/find_LTP_FLP.c`
 
-use crate::silk::float::corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp};
-use crate::silk::float::energy_flp::silk_energy_flp;
-use crate::silk::tuning_parameters::LTP_CORR_INV_MAX;
-use crate::util::nalgebra::MatrixViewRMut;
 use nalgebra::{Const, Dim, DimMul, DimProd, Dyn, VectorView};
+
+use crate::{
+    silk::{
+        float::{
+            corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
+            energy_flp::silk_energy_flp,
+        },
+        tuning_parameters::LTP_CORR_INV_MAX,
+    },
+    util::nalgebra::MatrixViewRMut,
+};
 
 const LTP_ORDER: usize = crate::silk::define::LTP_ORDER;
 type LtpOrder = Const<{ LTP_ORDER }>;

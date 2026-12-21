@@ -2,11 +2,13 @@
 //!
 //! Upstream c: `silk/init_encoder.c`
 
-use crate::arch::Arch;
-use crate::silk::float::structs_flp::silk_encoder_state_FLP;
-use crate::silk::lin2log::silk_lin2log;
-use crate::silk::tuning_parameters::VARIABLE_HP_MIN_CUTOFF_HZ;
-use crate::silk::vad::silk_vad_init;
+use crate::{
+    arch::Arch,
+    silk::{
+        float::structs_flp::silk_encoder_state_FLP, lin2log::silk_lin2log,
+        tuning_parameters::VARIABLE_HP_MIN_CUTOFF_HZ, vad::silk_vad_init,
+    },
+};
 
 /// Upstream c: silk/init_encoder.c:silk_init_encoder
 pub fn silk_init_encoder(ps_enc: &mut silk_encoder_state_FLP, arch: Arch) -> i32 {

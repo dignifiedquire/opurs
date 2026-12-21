@@ -1,8 +1,9 @@
+use std::io::{Cursor, Read};
+
 /// Compare C and Rust float decode output sample-by-sample to find exact divergence point.
 ///
 /// Usage: cargo run --release --features tools --example float_decode_compare -- opus_newvectors [vector_num]
 use byteorder::{BigEndian, ReadBytesExt};
-use std::io::{Cursor, Read};
 
 const MAX_FRAME_SIZE: usize = 5760;
 const MAX_PACKET: usize = 1500;

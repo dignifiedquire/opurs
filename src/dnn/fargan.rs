@@ -5,12 +5,15 @@
 //!
 //! Upstream C: `dnn/fargan.c`, `dnn/fargan.h`, `dnn/fargan_data.h`
 
-use super::freq::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS};
-use super::nnet::*;
-use super::pitchdnn::PITCH_MAX_PERIOD;
-use super::weights::load_weights;
-use crate::arch::Arch;
 use std::sync::Arc;
+
+use super::{
+    freq::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS},
+    nnet::*,
+    pitchdnn::PITCH_MAX_PERIOD,
+    weights::load_weights,
+};
+use crate::arch::Arch;
 
 // --- Constants from fargan_data.h ---
 

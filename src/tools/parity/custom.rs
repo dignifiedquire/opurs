@@ -5,19 +5,21 @@ use std::ptr::{self, NonNull};
 use libopus_sys as c;
 
 use super::{
-    compare_bytes, compare_codes, compare_output, to_status, Divergence, Pcm, SampleFormat,
+    Divergence, Pcm, SampleFormat, compare_bytes, compare_codes, compare_output, to_status,
 };
-use crate::arch::opus_select_arch;
-use crate::celt::modes::opus_custom_mode_create;
-use crate::opus::opus_defines::{
-    OPUS_BAD_ARG, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
-    OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST,
-    OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_PITCH_REQUEST, OPUS_OK, OPUS_RESET_STATE,
-    OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
-    OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_QEXT_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
-    OPUS_SET_VBR_REQUEST,
+use crate::{
+    Channels, OpusCustomDecoder, OpusCustomEncoder,
+    arch::opus_select_arch,
+    celt::modes::opus_custom_mode_create,
+    opus::opus_defines::{
+        OPUS_BAD_ARG, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
+        OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST,
+        OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_PITCH_REQUEST, OPUS_OK,
+        OPUS_RESET_STATE, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
+        OPUS_SET_LSB_DEPTH_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_QEXT_REQUEST,
+        OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
+    },
 };
-use crate::{Channels, OpusCustomDecoder, OpusCustomEncoder};
 
 /// Upstream C: celt/celt.h:CELT_GET_AND_CLEAR_ERROR_REQUEST
 const CELT_GET_AND_CLEAR_ERROR_REQUEST: i32 = 10007;

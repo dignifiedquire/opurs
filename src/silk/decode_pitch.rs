@@ -2,12 +2,15 @@
 //!
 //! Upstream c: `silk/decode_pitch.c`
 
-use crate::silk::pitch_est_tables::{
-    PE_MAX_LAG_MS, PE_MAX_NB_SUBFR, PE_MAX_NB_SUBFR_OVER_2, PE_MIN_LAG_MS, PE_NB_CBKS_STAGE2_10MS,
-    PE_NB_CBKS_STAGE2_EXT, PE_NB_CBKS_STAGE3_10MS, PE_NB_CBKS_STAGE3_MAX, SILK_CB_LAGS_STAGE2,
-    SILK_CB_LAGS_STAGE2_10_MS, SILK_CB_LAGS_STAGE3, SILK_CB_LAGS_STAGE3_10_MS,
+use crate::silk::{
+    pitch_est_tables::{
+        PE_MAX_LAG_MS, PE_MAX_NB_SUBFR, PE_MAX_NB_SUBFR_OVER_2, PE_MIN_LAG_MS,
+        PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT, PE_NB_CBKS_STAGE3_10MS,
+        PE_NB_CBKS_STAGE3_MAX, SILK_CB_LAGS_STAGE2, SILK_CB_LAGS_STAGE2_10_MS, SILK_CB_LAGS_STAGE3,
+        SILK_CB_LAGS_STAGE3_10_MS,
+    },
+    sigproc_fix::silk_limit,
 };
-use crate::silk::sigproc_fix::silk_limit;
 
 ///
 /// Pitch analyzer function

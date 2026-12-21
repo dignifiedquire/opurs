@@ -2,8 +2,7 @@
 //!
 //! Upstream c: `silk/bwexpander_32.c`
 
-use crate::silk::macros::silk_smulww;
-use crate::silk::sigproc_fix::silk_rshift_round;
+use crate::silk::{macros::silk_smulww, sigproc_fix::silk_rshift_round};
 
 ///
 /// Chirp (bandwidth expand) LP AR filter

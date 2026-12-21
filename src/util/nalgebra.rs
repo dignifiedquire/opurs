@@ -1,6 +1,6 @@
 //! Nalgebra row-major view helpers.
 
-use nalgebra::{Dim, Matrix, Scalar, ViewStorage, ViewStorageMut, U1};
+use nalgebra::{Dim, Matrix, Scalar, U1, ViewStorage, ViewStorageMut};
 
 // provide type-aliases for row-major views and functions for their construction
 

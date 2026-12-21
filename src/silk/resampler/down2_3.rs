@@ -2,12 +2,13 @@
 //!
 //! Upstream c: `silk/resampler_down2_3.c`
 
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 use arrayref::array_mut_ref;
 
-use super::ar2::silk_resampler_private_ar2;
-use super::rom::SILK_RESAMPLER_2_3_COEFS_LQ;
-use crate::silk::resampler::RESAMPLER_MAX_BATCH_SIZE_IN;
+use super::{ar2::silk_resampler_private_ar2, rom::SILK_RESAMPLER_2_3_COEFS_LQ};
+use crate::silk::{
+    resampler::RESAMPLER_MAX_BATCH_SIZE_IN,
+    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+};
 
 const ORDER_FIR: usize = 4;
 

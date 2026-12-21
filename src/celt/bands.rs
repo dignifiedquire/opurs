@@ -2,25 +2,25 @@
 //!
 //! Upstream C: `celt/bands.c`
 
-use crate::arch::Arch;
-use crate::celt::entcode::{celt_sudiv, celt_udiv, ec_tell_frac, EcCtx, BITRES};
-use crate::celt::entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode};
-use crate::celt::entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode};
 #[cfg(feature = "qext")]
 use crate::celt::mathops::celt_cos_norm2;
-use crate::celt::mathops::{celt_exp2, celt_rsqrt, celt_rsqrt_norm, celt_sqrt, isqrt32};
-use crate::celt::modes::OpusCustomMode;
-use crate::celt::pitch::{celt_inner_prod, dual_inner_prod};
-use crate::celt::quant_bands::E_MEANS;
-use crate::celt::rate::{
-    bits2pulses, get_pulses, pulses2bits, QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE,
-};
-use crate::celt::vq::{
-    alg_quant, alg_unquant, renormalise_vector, stereo_itheta, PvqSearchScratch,
-};
 #[cfg(feature = "qext")]
 use crate::celt::vq::{cubic_quant, cubic_unquant};
-use crate::silk::macros::EC_CLZ0;
+use crate::{
+    arch::Arch,
+    celt::{
+        entcode::{BITRES, EcCtx, celt_sudiv, celt_udiv, ec_tell_frac},
+        entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode},
+        entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode},
+        mathops::{celt_exp2, celt_rsqrt, celt_rsqrt_norm, celt_sqrt, isqrt32},
+        modes::OpusCustomMode,
+        pitch::{celt_inner_prod, dual_inner_prod},
+        quant_bands::E_MEANS,
+        rate::{QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE, bits2pulses, get_pulses, pulses2bits},
+        vq::{PvqSearchScratch, alg_quant, alg_unquant, renormalise_vector, stereo_itheta},
+    },
+    silk::macros::EC_CLZ0,
+};
 
 const EPSILON: f32 = 1e-15f32;
 const Q15ONE: f32 = 1.0f32;

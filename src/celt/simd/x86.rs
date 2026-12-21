@@ -79,7 +79,6 @@ fn storeu_ps(v: &mut [f32], i: usize, a: __m128) {
 
 /// SSE implementation of `xcorr_kernel`.
 /// Port of `celt/x86/pitch_sse.c:xcorr_kernel_sse`.
-///
 #[target_feature(enable = "sse")]
 pub fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
@@ -135,7 +134,6 @@ pub fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
 /// Port of `celt/x86/pitch_avx.c:xcorr_kernel_avx`.
 /// Computes 8 cross-correlation results simultaneously using 256-bit vectors.
 /// Uses FMA (`_mm256_fmadd_ps`) to match C reference exactly.
-///
 #[target_feature(enable = "avx2", enable = "fma")]
 fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
     // The loads below reach x[len - 1] and y[len + 6].
@@ -209,7 +207,6 @@ fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
 /// AVX2 implementation of `celt_pitch_xcorr`.
 /// Processes 8 correlations at a time using `xcorr_kernel_avx2`.
 /// Tail uses scalar `celt_inner_prod` (dispatched to SSE via RTCD), matching C.
-///
 #[target_feature(enable = "avx2", enable = "fma")]
 pub fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
@@ -240,7 +237,6 @@ pub fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize
 
 /// SSE implementation of `celt_inner_prod`.
 /// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse`.
-///
 #[target_feature(enable = "sse")]
 pub fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
     let (x, y) = (&x[..n], &y[..n]);
@@ -318,7 +314,6 @@ pub fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f3
 ///
 /// Uses `_mm_rsqrt_ps` for approximate reciprocal sqrt in the greedy pulse search,
 /// which may produce slightly different results from scalar (this matches C behavior).
-///
 #[target_feature(enable = "sse2")]
 pub fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
     // Standard CELT bands hold at most 176 coefficients. The scratch is padded to N+3 for SIMD
@@ -527,7 +522,6 @@ pub(crate) fn op_pvq_search_sse2_in(
 /// Processes 4 samples at a time using shuffles to slide the pitch-tap window.
 /// The C version takes raw pointers with negative indexing; here we use explicit
 /// offsets into the buffer slices.
-///
 #[target_feature(enable = "sse")]
 pub fn comb_filter_const_sse(
     y: &mut [f32],

@@ -1,5 +1,5 @@
 use opurs::{
-    opus_packet_get_bandwidth, opus_packet_get_nb_channels, Bandwidth, OpusDecoder, SampleRate,
+    Bandwidth, OpusDecoder, SampleRate, opus_packet_get_bandwidth, opus_packet_get_nb_channels,
 };
 
 const MAX_FRAME_SAMP: i32 = 5760;

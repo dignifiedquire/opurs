@@ -2,12 +2,14 @@
 //!
 //! Upstream c: `silk/resampler_private_down_FIR.c`
 
-use super::ar2::silk_resampler_private_ar2;
-use super::rom::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2};
-use crate::silk::resampler::{
-    ResamplerParams, RESAMPLER_MAX_BATCH_SIZE_IN, SILK_RESAMPLER_MAX_FIR_ORDER,
+use super::{
+    ar2::silk_resampler_private_ar2,
+    rom::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
 };
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
+use crate::silk::{
+    resampler::{RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams, SILK_RESAMPLER_MAX_FIR_ORDER},
+    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+};
 
 #[derive(Copy, Clone)]
 pub struct ResamplerDownFirParams {

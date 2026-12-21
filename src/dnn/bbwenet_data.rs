@@ -3,7 +3,7 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
-use crate::dnn::nnet::{WeightArray, WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8};
+use crate::dnn::nnet::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
 
 static BBWENET_FNET_CONV1_WEIGHTS_FLOAT: &[u8] = &[
     0x85, 0xf1, 0xc2, 0xbc, 0x9b, 0x9b, 0x96, 0xbb, 0x45, 0x11, 0x1f, 0xbe, 0xea, 0x01, 0x60, 0xbd,

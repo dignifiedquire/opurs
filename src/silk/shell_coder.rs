@@ -6,12 +6,18 @@
 
 //! shell coder; pulse-subframe length is hardcoded
 
-use crate::celt::entdec::{ec_dec_icdf, EcDec};
-use crate::celt::entenc::{ec_enc_icdf, EcEnc};
-use crate::silk::define::SHELL_CODEC_FRAME_LENGTH;
-use crate::silk::tables_pulses_per_block::{
-    SILK_SHELL_CODE_TABLE0, SILK_SHELL_CODE_TABLE1, SILK_SHELL_CODE_TABLE2, SILK_SHELL_CODE_TABLE3,
-    SILK_SHELL_CODE_TABLE_OFFSETS,
+use crate::{
+    celt::{
+        entdec::{EcDec, ec_dec_icdf},
+        entenc::{EcEnc, ec_enc_icdf},
+    },
+    silk::{
+        define::SHELL_CODEC_FRAME_LENGTH,
+        tables_pulses_per_block::{
+            SILK_SHELL_CODE_TABLE_OFFSETS, SILK_SHELL_CODE_TABLE0, SILK_SHELL_CODE_TABLE1,
+            SILK_SHELL_CODE_TABLE2, SILK_SHELL_CODE_TABLE3,
+        },
+    },
 };
 
 /// Upstream c: silk/shell_coder.c:combine_pulses

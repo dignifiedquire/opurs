@@ -2,26 +2,31 @@
 //!
 //! Upstream c: `silk/float/pitch_analysis_core_FLP.c`
 
-use crate::arch::Arch;
-
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
-
-use crate::celt::pitch::celt_pitch_xcorr;
-use crate::silk::float::energy_flp::silk_energy_flp;
-use crate::silk::float::inner_product_flp::silk_inner_product_flp;
-use crate::silk::float::sigproc_flp::{silk_float2short_array, silk_log2, silk_short2float_array};
-use crate::silk::float::sort_flp::silk_insertion_sort_decreasing_flp;
-use crate::silk::pitch_est_tables::{
-    PE_FLATCONTOUR_BIAS, PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR, PE_MIN_LAG_MS,
-    PE_NB_CBKS_STAGE2, PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT, PE_NB_CBKS_STAGE3_10MS,
-    PE_NB_CBKS_STAGE3_MAX, PE_NB_STAGE3_LAGS, PE_PREVLAG_BIAS, PE_SHORTLAG_BIAS,
-    PE_SUBFR_LENGTH_MS, SILK_CB_LAGS_STAGE2, SILK_CB_LAGS_STAGE2_10_MS, SILK_CB_LAGS_STAGE3,
-    SILK_CB_LAGS_STAGE3_10_MS, SILK_LAG_RANGE_STAGE3, SILK_LAG_RANGE_STAGE3_10_MS,
-    SILK_NB_CBK_SEARCHS_STAGE3, SILK_PE_MIN_COMPLEX,
-};
-use crate::silk::resampler::{silk_resampler_down2, silk_resampler_down2_3};
-use crate::silk::sigproc_fix::{silk_max_int, silk_min_int};
 use arrayref::array_mut_ref;
+
+use crate::{
+    arch::Arch,
+    celt::pitch::celt_pitch_xcorr,
+    silk::{
+        float::{
+            energy_flp::silk_energy_flp,
+            inner_product_flp::silk_inner_product_flp,
+            sigproc_flp::{silk_float2short_array, silk_log2, silk_short2float_array},
+            sort_flp::silk_insertion_sort_decreasing_flp,
+        },
+        pitch_est_tables::{
+            PE_FLATCONTOUR_BIAS, PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR,
+            PE_MIN_LAG_MS, PE_NB_CBKS_STAGE2, PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT,
+            PE_NB_CBKS_STAGE3_10MS, PE_NB_CBKS_STAGE3_MAX, PE_NB_STAGE3_LAGS, PE_PREVLAG_BIAS,
+            PE_SHORTLAG_BIAS, PE_SUBFR_LENGTH_MS, SILK_CB_LAGS_STAGE2, SILK_CB_LAGS_STAGE2_10_MS,
+            SILK_CB_LAGS_STAGE3, SILK_CB_LAGS_STAGE3_10_MS, SILK_LAG_RANGE_STAGE3,
+            SILK_LAG_RANGE_STAGE3_10_MS, SILK_NB_CBK_SEARCHS_STAGE3, SILK_PE_MIN_COMPLEX,
+        },
+        resampler::{silk_resampler_down2, silk_resampler_down2_3},
+        sigproc_fix::{silk_max_int, silk_min_int},
+        typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+    },
+};
 
 /// Upstream c: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments)]

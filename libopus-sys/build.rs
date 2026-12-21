@@ -1,6 +1,8 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    collections::HashMap,
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 /// Parses a `.mk` file containing variable assignments of the form:
 /// ```text
@@ -213,7 +215,9 @@ fn build_opus() {
                     "-mavx -mfma -mavx2",
                 ));
             } else {
-                println!("cargo:warning=AVX/AVX2/FMA compile flags not supported; disabling x86 AVX2 MAY_HAVE paths");
+                println!(
+                    "cargo:warning=AVX/AVX2/FMA compile flags not supported; disabling x86 AVX2 MAY_HAVE paths"
+                );
             }
             if let Some(ref lpcnet_mk) = lpcnet_sources_mk {
                 sources.extend(get_sources(lpcnet_mk, "DNN_SOURCES_X86_RTCD"));

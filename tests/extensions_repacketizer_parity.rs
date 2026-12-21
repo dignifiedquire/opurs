@@ -1,11 +1,12 @@
-use opurs::internals::OPUS_BAD_ARG;
-use opurs::internals::{
-    opus_packet_extensions_count, opus_packet_extensions_count_ext,
-    opus_packet_extensions_generate, opus_packet_extensions_parse,
-    opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
-    OpusExtensionData,
+use opurs::{
+    Application, Channels, OpusEncoder, OpusRepacketizer, SampleRate,
+    internals::{
+        OPUS_BAD_ARG, OpusExtensionData, opus_packet_extensions_count,
+        opus_packet_extensions_count_ext, opus_packet_extensions_generate,
+        opus_packet_extensions_parse, opus_packet_extensions_parse_ext, opus_packet_pad_impl,
+        opus_packet_parse_impl,
+    },
 };
-use opurs::{Application, Channels, OpusEncoder, OpusRepacketizer, SampleRate};
 
 #[cfg(feature = "tools")]
 #[repr(C)]
@@ -98,28 +99,40 @@ fn extension_repeat_roundtrip_count_parse_matches() {
 
     let parsed = opus_packet_extensions_parse(payload, 16, 3).expect("parse");
     assert_eq!(parsed.len(), exts.len());
-    assert!(parsed
-        .iter()
-        .any(|e| e.frame == 0 && e.id == 3 && e.data == vec![0x10]));
-    assert!(parsed
-        .iter()
-        .any(|e| e.frame == 1 && e.id == 3 && e.data == vec![0x11]));
-    assert!(parsed
-        .iter()
-        .any(|e| e.frame == 2 && e.id == 3 && e.data == vec![0x12]));
+    assert!(
+        parsed
+            .iter()
+            .any(|e| e.frame == 0 && e.id == 3 && e.data == vec![0x10])
+    );
+    assert!(
+        parsed
+            .iter()
+            .any(|e| e.frame == 1 && e.id == 3 && e.data == vec![0x11])
+    );
+    assert!(
+        parsed
+            .iter()
+            .any(|e| e.frame == 2 && e.id == 3 && e.data == vec![0x12])
+    );
 
     let parsed_ext =
         opus_packet_extensions_parse_ext(payload, 16, &per_frame, 3).expect("parse_ext");
     assert_eq!(parsed_ext.len(), exts.len());
-    assert!(parsed_ext
-        .iter()
-        .any(|e| e.frame == 0 && e.id == 3 && e.data == vec![0x10]));
-    assert!(parsed_ext
-        .iter()
-        .any(|e| e.frame == 1 && e.id == 3 && e.data == vec![0x11]));
-    assert!(parsed_ext
-        .iter()
-        .any(|e| e.frame == 2 && e.id == 3 && e.data == vec![0x12]));
+    assert!(
+        parsed_ext
+            .iter()
+            .any(|e| e.frame == 0 && e.id == 3 && e.data == vec![0x10])
+    );
+    assert!(
+        parsed_ext
+            .iter()
+            .any(|e| e.frame == 1 && e.id == 3 && e.data == vec![0x11])
+    );
+    assert!(
+        parsed_ext
+            .iter()
+            .any(|e| e.frame == 2 && e.id == 3 && e.data == vec![0x12])
+    );
 }
 
 #[test]

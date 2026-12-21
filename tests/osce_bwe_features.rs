@@ -1,8 +1,8 @@
 #![cfg(feature = "tools-dnn")]
 
 use opurs::dnn::osce::{
-    osce_bwe_calculate_features, osce_bwe_reset, OSCEBWE, OSCE_BWE_FEATURE_DIM,
-    OSCE_BWE_MAX_INSTAFREQ_BIN,
+    OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, OSCEBWE, osce_bwe_calculate_features,
+    osce_bwe_reset,
 };
 
 const SAMPLES: usize = 320;

@@ -2,20 +2,25 @@
 //!
 //! Upstream c: `silk/decode_indices.c`
 
-use crate::celt::entdec::{ec_dec_icdf, EcDec};
-use crate::silk::define::{
-    CODE_CONDITIONALLY, CODE_INDEPENDENTLY, MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE, TYPE_VOICED,
+use crate::{
+    celt::entdec::{EcDec, ec_dec_icdf},
+    silk::{
+        define::{
+            CODE_CONDITIONALLY, CODE_INDEPENDENTLY, MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE,
+            TYPE_VOICED,
+        },
+        nlsf_unpack::silk_nlsf_unpack,
+        structs::silk_decoder_state,
+        tables_gain::{SILK_DELTA_GAIN_ICDF, SILK_GAIN_ICDF},
+        tables_ltp::{SILK_LTP_GAIN_ICDF_PTRS, SILK_LTP_PER_INDEX_ICDF},
+        tables_other::{
+            SILK_LTPSCALE_ICDF, SILK_NLSF_EXT_ICDF, SILK_NLSF_INTERPOLATION_FACTOR_ICDF,
+            SILK_TYPE_OFFSET_NO_VAD_ICDF, SILK_TYPE_OFFSET_VAD_ICDF, SILK_UNIFORM4_ICDF,
+            SILK_UNIFORM8_ICDF,
+        },
+        tables_pitch_lag::{SILK_PITCH_DELTA_ICDF, SILK_PITCH_LAG_ICDF},
+    },
 };
-use crate::silk::nlsf_unpack::silk_nlsf_unpack;
-use crate::silk::structs::silk_decoder_state;
-use crate::silk::tables_gain::{SILK_DELTA_GAIN_ICDF, SILK_GAIN_ICDF};
-use crate::silk::tables_ltp::{SILK_LTP_GAIN_ICDF_PTRS, SILK_LTP_PER_INDEX_ICDF};
-use crate::silk::tables_other::{
-    SILK_LTPSCALE_ICDF, SILK_NLSF_EXT_ICDF, SILK_NLSF_INTERPOLATION_FACTOR_ICDF,
-    SILK_TYPE_OFFSET_NO_VAD_ICDF, SILK_TYPE_OFFSET_VAD_ICDF, SILK_UNIFORM4_ICDF,
-    SILK_UNIFORM8_ICDF,
-};
-use crate::silk::tables_pitch_lag::{SILK_PITCH_DELTA_ICDF, SILK_PITCH_LAG_ICDF};
 
 ///
 /// Decode side-information parameters from payload

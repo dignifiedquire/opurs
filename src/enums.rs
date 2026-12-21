@@ -7,8 +7,7 @@
 //!
 //! See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
 
-use crate::error::ErrorCode;
-use crate::opus::opus_defines::*;
+use crate::{error::ErrorCode, opus::opus_defines::*};
 
 /// Intended application profile for the Opus encoder.
 ///

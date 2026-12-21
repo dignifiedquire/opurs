@@ -5,9 +5,10 @@
 //!
 //! Upstream C: `dnn/pitchdnn.c`, `dnn/pitchdnn.h`, `dnn/pitchdnn_data.h`
 
+use std::sync::Arc;
+
 use super::nnet::*;
 use crate::arch::Arch;
-use std::sync::Arc;
 
 // --- Constants from pitchdnn_data.h ---
 

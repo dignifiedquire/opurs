@@ -2,15 +2,18 @@
 //!
 //! Upstream C: `src/opus_projection_encoder.c`
 
-use crate::enums::Application;
-use crate::enums::{Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal};
-use crate::error::ErrorCode;
-use crate::opus::analysis::DownmixInput;
-use crate::opus::mapping_matrix::MappingMatrix;
-use crate::opus::opus_defines::{OPUS_BAD_ARG, OPUS_OK};
-use crate::opus::opus_encoder::OpusEncoder;
-use crate::opus::opus_multistream_encoder::{ChannelSource, OpusMSEncoder};
-use crate::opus::projection_matrices::projection_matrices_for_order_plus_one;
+use crate::{
+    enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal},
+    error::ErrorCode,
+    opus::{
+        analysis::DownmixInput,
+        mapping_matrix::MappingMatrix,
+        opus_defines::{OPUS_BAD_ARG, OPUS_OK},
+        opus_encoder::OpusEncoder,
+        opus_multistream_encoder::{ChannelSource, OpusMSEncoder},
+        projection_matrices::projection_matrices_for_order_plus_one,
+    },
+};
 
 /// Projection Opus encoder state.
 ///

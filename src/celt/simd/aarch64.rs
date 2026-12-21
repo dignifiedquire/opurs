@@ -119,41 +119,43 @@ pub fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
 #[target_feature(enable = "neon")]
 pub unsafe fn celt_inner_prod_neon(x: &[f32], y: &[f32], n: usize) -> f32 {
     assert!(x.len() >= n && y.len() >= n);
+    // SAFETY: the assert above keeps every load below inside x[..n] and y[..n].
+    unsafe {
+        let mut xy_f32x4 = vdupq_n_f32(0.0);
+        let mut i = 0usize;
 
-    let mut xy_f32x4 = vdupq_n_f32(0.0);
-    let mut i = 0usize;
+        // Process 8 floats at a time with ONE accumulator (matching C exactly)
+        while i + 7 < n {
+            let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
+            let y_f32x4 = vld1q_f32(y.as_ptr().add(i));
+            xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
+            let x_f32x4 = vld1q_f32(x.as_ptr().add(i + 4));
+            let y_f32x4 = vld1q_f32(y.as_ptr().add(i + 4));
+            xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
+            i += 8;
+        }
 
-    // Process 8 floats at a time with ONE accumulator (matching C exactly)
-    while i + 7 < n {
-        let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
-        let y_f32x4 = vld1q_f32(y.as_ptr().add(i));
-        xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
-        let x_f32x4 = vld1q_f32(x.as_ptr().add(i + 4));
-        let y_f32x4 = vld1q_f32(y.as_ptr().add(i + 4));
-        xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
-        i += 8;
+        // Process remaining 4
+        if n - i >= 4 {
+            let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
+            let y_f32x4 = vld1q_f32(y.as_ptr().add(i));
+            xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
+            i += 4;
+        }
+
+        // Horizontal sum
+        let xy_f32x2 = vadd_f32(vget_low_f32(xy_f32x4), vget_high_f32(xy_f32x4));
+        let xy_f32x2 = vpadd_f32(xy_f32x2, xy_f32x2);
+        let mut xy = vget_lane_f32(xy_f32x2, 0);
+
+        // Handle remaining elements
+        while i < n {
+            xy += *x.get_unchecked(i) * *y.get_unchecked(i);
+            i += 1;
+        }
+
+        xy
     }
-
-    // Process remaining 4
-    if n - i >= 4 {
-        let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
-        let y_f32x4 = vld1q_f32(y.as_ptr().add(i));
-        xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
-        i += 4;
-    }
-
-    // Horizontal sum
-    let xy_f32x2 = vadd_f32(vget_low_f32(xy_f32x4), vget_high_f32(xy_f32x4));
-    let xy_f32x2 = vpadd_f32(xy_f32x2, xy_f32x2);
-    let mut xy = vget_lane_f32(xy_f32x2, 0);
-
-    // Handle remaining elements
-    while i < n {
-        xy += *x.get_unchecked(i) * *y.get_unchecked(i);
-        i += 1;
-    }
-
-    xy
 }
 
 /// NEON implementation of `dual_inner_prod`.
@@ -164,55 +166,57 @@ pub unsafe fn celt_inner_prod_neon(x: &[f32], y: &[f32], n: usize) -> f32 {
 #[target_feature(enable = "neon")]
 pub unsafe fn dual_inner_prod_neon(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
     assert!(x.len() >= n && y01.len() >= n && y02.len() >= n);
+    // SAFETY: the assert above keeps every load below inside x[..n], y01[..n] and y02[..n].
+    unsafe {
+        let mut xy01_f32x4 = vdupq_n_f32(0.0);
+        let mut xy02_f32x4 = vdupq_n_f32(0.0);
+        let mut i = 0usize;
 
-    let mut xy01_f32x4 = vdupq_n_f32(0.0);
-    let mut xy02_f32x4 = vdupq_n_f32(0.0);
-    let mut i = 0usize;
+        // Process 8 at a time with interleaved accumulation (matching C exactly)
+        while i + 7 < n {
+            let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
+            let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i));
+            let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i));
+            xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
+            xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
+            let x_f32x4 = vld1q_f32(x.as_ptr().add(i + 4));
+            let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i + 4));
+            let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i + 4));
+            xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
+            xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
+            i += 8;
+        }
 
-    // Process 8 at a time with interleaved accumulation (matching C exactly)
-    while i + 7 < n {
-        let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
-        let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i));
-        let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i));
-        xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
-        xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
-        let x_f32x4 = vld1q_f32(x.as_ptr().add(i + 4));
-        let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i + 4));
-        let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i + 4));
-        xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
-        xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
-        i += 8;
+        // Process remaining 4
+        if n - i >= 4 {
+            let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
+            let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i));
+            let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i));
+            xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
+            xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
+            i += 4;
+        }
+
+        // Horizontal sum for xy01
+        let xy01_f32x2 = vadd_f32(vget_low_f32(xy01_f32x4), vget_high_f32(xy01_f32x4));
+        let xy01_f32x2 = vpadd_f32(xy01_f32x2, xy01_f32x2);
+        let mut xy01 = vget_lane_f32(xy01_f32x2, 0);
+
+        // Horizontal sum for xy02
+        let xy02_f32x2 = vadd_f32(vget_low_f32(xy02_f32x4), vget_high_f32(xy02_f32x4));
+        let xy02_f32x2 = vpadd_f32(xy02_f32x2, xy02_f32x2);
+        let mut xy02 = vget_lane_f32(xy02_f32x2, 0);
+
+        // Handle remaining elements
+        while i < n {
+            let xi = *x.get_unchecked(i);
+            xy01 += xi * *y01.get_unchecked(i);
+            xy02 += xi * *y02.get_unchecked(i);
+            i += 1;
+        }
+
+        (xy01, xy02)
     }
-
-    // Process remaining 4
-    if n - i >= 4 {
-        let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
-        let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i));
-        let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i));
-        xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
-        xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
-        i += 4;
-    }
-
-    // Horizontal sum for xy01
-    let xy01_f32x2 = vadd_f32(vget_low_f32(xy01_f32x4), vget_high_f32(xy01_f32x4));
-    let xy01_f32x2 = vpadd_f32(xy01_f32x2, xy01_f32x2);
-    let mut xy01 = vget_lane_f32(xy01_f32x2, 0);
-
-    // Horizontal sum for xy02
-    let xy02_f32x2 = vadd_f32(vget_low_f32(xy02_f32x4), vget_high_f32(xy02_f32x4));
-    let xy02_f32x2 = vpadd_f32(xy02_f32x2, xy02_f32x2);
-    let mut xy02 = vget_lane_f32(xy02_f32x2, 0);
-
-    // Handle remaining elements
-    while i < n {
-        let xi = *x.get_unchecked(i);
-        xy01 += xi * *y01.get_unchecked(i);
-        xy02 += xi * *y02.get_unchecked(i);
-        i += 1;
-    }
-
-    (xy01, xy02)
 }
 
 /// NEON implementation of `celt_pitch_xcorr`.

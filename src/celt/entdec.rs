@@ -4,8 +4,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::celt::entcode::{celt_udiv, EcCtx, EcWindow, EC_UINT_BITS, EC_WINDOW_SIZE};
-use crate::silk::macros::EC_CLZ0;
+use crate::{
+    celt::entcode::{EC_UINT_BITS, EC_WINDOW_SIZE, EcCtx, EcWindow, celt_udiv},
+    silk::macros::EC_CLZ0,
+};
 
 /// Upstream C: celt/entdec.h:ec_dec
 pub type EcDec<'a> = EcCtx<'a>;

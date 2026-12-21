@@ -5,16 +5,18 @@
 //!
 //! Upstream C: `dnn/lpcnet_enc.c`, `dnn/lpcnet_plc.c`, `dnn/lpcnet_private.h`
 
-use super::fargan::*;
-use super::freq::*;
-use super::nnet::*;
-use super::pitchdnn::*;
-use crate::arch::Arch;
-use crate::celt::celt_lpc::celt_fir_c;
-use crate::celt::kiss_fft::KissFftCpx;
-use crate::celt::mathops::celt_log2;
-use crate::celt::pitch::{celt_inner_prod, celt_pitch_xcorr};
 use std::sync::Arc;
+
+use super::{fargan::*, freq::*, nnet::*, pitchdnn::*};
+use crate::{
+    arch::Arch,
+    celt::{
+        celt_lpc::celt_fir_c,
+        kiss_fft::KissFftCpx,
+        mathops::celt_log2,
+        pitch::{celt_inner_prod, celt_pitch_xcorr},
+    },
+};
 
 // --- Constants ---
 

@@ -2,11 +2,11 @@
 //!
 //! Upstream c: `silk/process_NLSFs.c`
 
-use crate::silk::interpolate::silk_interpolate;
-use crate::silk::nlsf2a::silk_nlsf2a;
-use crate::silk::nlsf_encode::silk_nlsf_encode;
-use crate::silk::nlsf_vq_weights_laroia::silk_nlsf_vq_weights_laroia;
-use crate::silk::structs::silk_encoder_state;
+use crate::silk::{
+    interpolate::silk_interpolate, nlsf_encode::silk_nlsf_encode,
+    nlsf_vq_weights_laroia::silk_nlsf_vq_weights_laroia, nlsf2a::silk_nlsf2a,
+    structs::silk_encoder_state,
+};
 
 /// Upstream c: silk/process_NLSFs.c:silk_process_NLSFs
 pub fn silk_process_nlsfs(

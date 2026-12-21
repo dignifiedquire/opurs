@@ -2,8 +2,10 @@
 //!
 //! Upstream C: `celt/celt_lpc.c`
 
-use crate::arch::Arch;
-use crate::celt::pitch::{celt_pitch_xcorr, xcorr_kernel};
+use crate::{
+    arch::Arch,
+    celt::pitch::{celt_pitch_xcorr, xcorr_kernel},
+};
 
 pub const LPC_ORDER: usize = 24;
 

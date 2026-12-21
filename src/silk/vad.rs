@@ -4,19 +4,21 @@
 
 #[cfg(not(feature = "simd"))]
 use crate::arch::Arch;
-use crate::silk::ana_filt_bank_1::silk_ana_filt_bank_1;
-use crate::silk::define::{
-    VAD_INTERNAL_SUBFRAMES, VAD_NEGATIVE_OFFSET_Q5, VAD_NOISE_LEVEL_SMOOTH_COEF_Q16, VAD_N_BANDS,
-};
-use crate::silk::inlines::silk_sqrt_approx;
-use crate::silk::lin2log::silk_lin2log;
-use crate::silk::sigm_q15::silk_sigm_q15;
-use crate::silk::sigproc_fix::{silk_max_32, silk_max_int, silk_min_int};
-use crate::silk::structs::{silk_VAD_state, silk_encoder_state};
-use crate::silk::typedefs::{SILK_INT32_MAX, SILK_UINT8_MAX};
-
 #[cfg(feature = "simd")]
 use crate::silk::simd::silk_vad_energy;
+use crate::silk::{
+    ana_filt_bank_1::silk_ana_filt_bank_1,
+    define::{
+        VAD_INTERNAL_SUBFRAMES, VAD_N_BANDS, VAD_NEGATIVE_OFFSET_Q5,
+        VAD_NOISE_LEVEL_SMOOTH_COEF_Q16,
+    },
+    inlines::silk_sqrt_approx,
+    lin2log::silk_lin2log,
+    sigm_q15::silk_sigm_q15,
+    sigproc_fix::{silk_max_32, silk_max_int, silk_min_int},
+    structs::{silk_VAD_state, silk_encoder_state},
+    typedefs::{SILK_INT32_MAX, SILK_UINT8_MAX},
+};
 
 /// Scalar VAD energy: sum of (x[_i] >> 3)^2.
 #[cfg(not(feature = "simd"))]

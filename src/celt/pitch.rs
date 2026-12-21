@@ -2,18 +2,18 @@
 //!
 //! Upstream C: `celt/pitch.c`
 
-use crate::arch::Arch;
-use crate::celt::celt_lpc::{_celt_autocorr, _celt_lpc};
-use crate::celt::entcode::celt_udiv;
-use crate::celt::mathops::celt_sqrt;
+use crate::{
+    arch::Arch,
+    celt::{
+        celt_lpc::{_celt_autocorr, _celt_lpc},
+        entcode::celt_udiv,
+        mathops::celt_sqrt,
+    },
+};
 
 #[inline]
 fn celt_max32(a: f32, b: f32) -> f32 {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    if a > b { a } else { b }
 }
 
 // -- Dispatch wrappers --

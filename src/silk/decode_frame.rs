@@ -2,26 +2,27 @@
 //!
 //! Upstream c: `silk/decode_frame.c`
 
-use crate::arch::Arch;
-use crate::celt::entdec::EcDec;
-
 #[cfg(feature = "osce")]
 use crate::celt::entcode::ec_tell;
-#[cfg(feature = "osce")]
-use crate::dnn::osce::{osce_enhance_frame, osce_reset, OSCEModel};
-
-use crate::silk::cng::silk_cng;
-use crate::silk::dec_api::{FLAG_DECODE_LBRR, FLAG_DECODE_NORMAL};
-use crate::silk::decode_core::silk_decode_core;
-use crate::silk::decode_indices::silk_decode_indices;
-use crate::silk::decode_parameters::silk_decode_parameters;
-use crate::silk::decode_pulses::silk_decode_pulses;
-use crate::silk::define::{MAX_FRAME_LENGTH, SHELL_CODEC_FRAME_LENGTH};
-use crate::silk::plc::{silk_plc, silk_plc_glue_frames};
-use crate::silk::structs::{silk_decoder_control, silk_decoder_state};
-
 #[cfg(feature = "deep-plc")]
 use crate::dnn::lpcnet::LPCNetPLCState;
+#[cfg(feature = "osce")]
+use crate::dnn::osce::{OSCEModel, osce_enhance_frame, osce_reset};
+use crate::{
+    arch::Arch,
+    celt::entdec::EcDec,
+    silk::{
+        cng::silk_cng,
+        dec_api::{FLAG_DECODE_LBRR, FLAG_DECODE_NORMAL},
+        decode_core::silk_decode_core,
+        decode_indices::silk_decode_indices,
+        decode_parameters::silk_decode_parameters,
+        decode_pulses::silk_decode_pulses,
+        define::{MAX_FRAME_LENGTH, SHELL_CODEC_FRAME_LENGTH},
+        plc::{silk_plc, silk_plc_glue_frames},
+        structs::{silk_decoder_control, silk_decoder_state},
+    },
+};
 
 ///
 /// Decodes a SILK frame, writing `ps_dec.frame_length` samples to `p_out`.

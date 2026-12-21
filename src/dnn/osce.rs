@@ -7,14 +7,18 @@
 
 #![allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 
-use crate::arch::Arch;
-use crate::dnn::freq::{forward_transform, NB_BANDS};
-use crate::dnn::nndsp::*;
-use crate::dnn::nnet::*;
-
-use crate::celt::kiss_fft::KissFftCpx;
-use crate::silk::structs::{silk_decoder_control, silk_decoder_state};
 use std::sync::Arc;
+
+use crate::{
+    arch::Arch,
+    celt::kiss_fft::KissFftCpx,
+    dnn::{
+        freq::{NB_BANDS, forward_transform},
+        nndsp::*,
+        nnet::*,
+    },
+    silk::structs::{silk_decoder_control, silk_decoder_state},
+};
 
 // ========== OSCE Config (osce_config.h) ==========
 
@@ -2661,8 +2665,7 @@ pub fn osce_enhance_frame(
 
     #[cfg(feature = "osce-dump-debug")]
     {
-        use std::io::Write;
-        use std::sync::Mutex;
+        use std::{io::Write, sync::Mutex};
         static FEAT_FILE: std::sync::LazyLock<Mutex<std::fs::File>> =
             std::sync::LazyLock::new(|| {
                 Mutex::new(std::fs::File::create("/tmp/osce_rs_features.bin").unwrap())
@@ -2739,8 +2742,7 @@ pub fn osce_enhance_frame(
 
     #[cfg(feature = "osce-dump-debug")]
     {
-        use std::io::Write;
-        use std::sync::Mutex;
+        use std::{io::Write, sync::Mutex};
         static IN_F: std::sync::LazyLock<Mutex<std::fs::File>> = std::sync::LazyLock::new(|| {
             Mutex::new(std::fs::File::create("/tmp/osce_rs_in_buffer.bin").unwrap())
         });
@@ -3001,7 +3003,7 @@ fn bbwe_feature_net(
     arch: Arch,
 ) {
     use crate::dnn::nnet::{
-        compute_generic_conv1d, compute_generic_dense, compute_generic_gru, ACTIVATION_TANH,
+        ACTIVATION_TANH, compute_generic_conv1d, compute_generic_dense, compute_generic_gru,
     };
 
     debug_assert_eq!(BBWENET_FNET_GRU_STATE_SIZE, BBWENET_FNET_TCONV_OUT_CHANNELS);

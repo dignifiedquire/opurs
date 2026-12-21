@@ -2,13 +2,12 @@
 //!
 //! Upstream c: `silk/check_control_input.c`
 
-use crate::silk::define::ENCODER_NUM_CHANNELS;
-use crate::silk::enc_api::silk_EncControlStruct;
 pub use crate::silk::errors::{
     SILK_ENC_FS_NOT_SUPPORTED, SILK_ENC_INVALID_CBR_SETTING, SILK_ENC_INVALID_COMPLEXITY_SETTING,
     SILK_ENC_INVALID_DTX_SETTING, SILK_ENC_INVALID_INBAND_FEC_SETTING, SILK_ENC_INVALID_LOSS_RATE,
     SILK_ENC_INVALID_NUMBER_OF_CHANNELS_ERROR, SILK_ENC_PACKET_SIZE_NOT_SUPPORTED, SILK_NO_ERROR,
 };
+use crate::silk::{define::ENCODER_NUM_CHANNELS, enc_api::silk_EncControlStruct};
 
 /// Upstream c: silk/check_control_input.c:check_control_input
 #[inline]

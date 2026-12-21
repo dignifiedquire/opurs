@@ -2,10 +2,14 @@
 //!
 //! Upstream c: `silk/structs.h`
 
-use crate::arch::Arch;
-use crate::silk::define::{LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_NB_SUBFR};
-use crate::silk::resampler::ResamplerState;
-use crate::silk::tables_nlsf_cb_nb_mb::SILK_NLSF_CB_NB_MB;
+use crate::{
+    arch::Arch,
+    silk::{
+        define::{LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_NB_SUBFR},
+        resampler::ResamplerState,
+        tables_nlsf_cb_nb_mb::SILK_NLSF_CB_NB_MB,
+    },
+};
 
 #[derive(Copy, Clone)]
 #[repr(C)]

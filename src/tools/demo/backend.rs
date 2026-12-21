@@ -125,10 +125,10 @@ pub(crate) trait OpusBackendTrait {
 }
 
 mod rust_backend {
-    use crate::opus::opus_defines::{OPUS_AUTO, OPUS_UNIMPLEMENTED};
     use crate::{
         Application, Bitrate, Channels, OpusDecoder, OpusEncoder, OpusMSDecoder, OpusMSEncoder,
         SampleRate,
+        opus::opus_defines::{OPUS_AUTO, OPUS_UNIMPLEMENTED},
     };
     #[cfg(feature = "dred")]
     use crate::{OpusDRED, OpusDREDDecoder};
@@ -243,7 +243,9 @@ mod rust_backend {
             #[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
             {
                 let _ = st;
-                panic!("compiled-in DNN weights require the 'builtin-weights' feature; use --weights <path> instead");
+                panic!(
+                    "compiled-in DNN weights require the 'builtin-weights' feature; use --weights <path> instead"
+                );
             }
         }
 
@@ -310,7 +312,9 @@ mod rust_backend {
             #[cfg(not(all(feature = "deep-plc", feature = "builtin-weights")))]
             {
                 let _ = st;
-                panic!("compiled-in DNN weights require the 'builtin-weights' feature; use --weights <path> instead");
+                panic!(
+                    "compiled-in DNN weights require the 'builtin-weights' feature; use --weights <path> instead"
+                );
             }
         }
 
@@ -548,20 +552,20 @@ mod rust_backend {
 pub(crate) use rust_backend::RustLibopusBackend;
 
 mod libopus {
-    use libopus_sys::{
-        opus_decode24, opus_decoder_create, opus_decoder_ctl, opus_decoder_destroy, opus_encode,
-        opus_encoder_create, opus_encoder_ctl, opus_encoder_destroy, opus_multistream_decode,
-        opus_multistream_decoder_create, opus_multistream_decoder_ctl,
-        opus_multistream_decoder_destroy, opus_multistream_encode, opus_multistream_encoder_create,
-        opus_multistream_encoder_ctl, opus_multistream_encoder_destroy, opus_packet_has_lbrr,
-    };
     #[cfg(feature = "dred")]
     use libopus_sys::{
-        opus_decoder_dred_decode24, opus_dred_alloc, opus_dred_decoder_create,
-        opus_dred_decoder_ctl, opus_dred_decoder_destroy, opus_dred_free, opus_dred_parse,
-        OpusDRED, OpusDREDDecoder,
+        OpusDRED, OpusDREDDecoder, opus_decoder_dred_decode24, opus_dred_alloc,
+        opus_dred_decoder_create, opus_dred_decoder_ctl, opus_dred_decoder_destroy, opus_dred_free,
+        opus_dred_parse,
     };
-    use libopus_sys::{OpusDecoder, OpusEncoder, OpusMSDecoder, OpusMSEncoder};
+    use libopus_sys::{
+        OpusDecoder, OpusEncoder, OpusMSDecoder, OpusMSEncoder, opus_decode24, opus_decoder_create,
+        opus_decoder_ctl, opus_decoder_destroy, opus_encode, opus_encoder_create, opus_encoder_ctl,
+        opus_encoder_destroy, opus_multistream_decode, opus_multistream_decoder_create,
+        opus_multistream_decoder_ctl, opus_multistream_decoder_destroy, opus_multistream_encode,
+        opus_multistream_encoder_create, opus_multistream_encoder_ctl,
+        opus_multistream_encoder_destroy, opus_packet_has_lbrr,
+    };
 
     use crate::opus::opus_defines::{
         OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
@@ -593,11 +597,7 @@ mod libopus {
         ) -> Result<*mut OpusEncoder, i32> {
             let mut error = 0;
             let res = unsafe { opus_encoder_create(fs, channels, application, &mut error) };
-            if res.is_null() {
-                Err(error)
-            } else {
-                Ok(res)
-            }
+            if res.is_null() { Err(error) } else { Ok(res) }
         }
 
         fn enc_set_bitrate(st: &mut *mut OpusEncoder, val: i32) {
@@ -676,11 +676,7 @@ mod libopus {
                     data.len() as i32,
                 )
             };
-            if ret < 0 {
-                Err(ret)
-            } else {
-                Ok(())
-            }
+            if ret < 0 { Err(ret) } else { Ok(()) }
         }
 
         fn opus_encoder_destroy(st: *mut OpusEncoder) {
@@ -690,11 +686,7 @@ mod libopus {
         fn opus_decoder_create(fs: i32, channels: i32) -> Result<*mut OpusDecoder, i32> {
             let mut error = 0;
             let res = unsafe { opus_decoder_create(fs, channels, &mut error) };
-            if res.is_null() {
-                Err(error)
-            } else {
-                Ok(res)
-            }
+            if res.is_null() { Err(error) } else { Ok(res) }
         }
 
         fn opus_decode24(
@@ -760,11 +752,7 @@ mod libopus {
                     data.len() as i32,
                 )
             };
-            if ret < 0 {
-                Err(ret)
-            } else {
-                Ok(())
-            }
+            if ret < 0 { Err(ret) } else { Ok(()) }
         }
 
         fn opus_decoder_destroy(st: *mut OpusDecoder) {
@@ -775,11 +763,7 @@ mod libopus {
         fn dred_decoder_create() -> Result<Self::DredDecoder, i32> {
             let mut error = 0;
             let dec = unsafe { opus_dred_decoder_create(&mut error) };
-            if dec.is_null() {
-                Err(error)
-            } else {
-                Ok(dec)
-            }
+            if dec.is_null() { Err(error) } else { Ok(dec) }
         }
 
         #[cfg(feature = "dred")]
@@ -791,11 +775,7 @@ mod libopus {
         fn dred_alloc() -> Result<Self::DredState, i32> {
             let mut error = 0;
             let dred = unsafe { opus_dred_alloc(&mut error) };
-            if dred.is_null() {
-                Err(error)
-            } else {
-                Ok(dred)
-            }
+            if dred.is_null() { Err(error) } else { Ok(dred) }
         }
 
         #[cfg(feature = "dred")]
@@ -819,11 +799,7 @@ mod libopus {
                     data.len() as i32,
                 )
             };
-            if ret < 0 {
-                Err(ret)
-            } else {
-                Ok(())
-            }
+            if ret < 0 { Err(ret) } else { Ok(()) }
         }
 
         #[cfg(feature = "dred")]
@@ -882,11 +858,7 @@ mod libopus {
                     &mut error,
                 )
             };
-            if res.is_null() {
-                Err(error)
-            } else {
-                Ok(res)
-            }
+            if res.is_null() { Err(error) } else { Ok(res) }
         }
 
         fn ms_enc_set_bitrate(st: &mut Self::MSEncoder, val: i32) {
@@ -984,11 +956,7 @@ mod libopus {
                     &mut error,
                 )
             };
-            if res.is_null() {
-                Err(error)
-            } else {
-                Ok(res)
-            }
+            if res.is_null() { Err(error) } else { Ok(res) }
         }
 
         fn opus_multistream_decode(

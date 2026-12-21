@@ -2,13 +2,14 @@
 //!
 //! Upstream C: `tests/test_opus_extensions.c`
 
-use opurs::internals::{
-    opus_packet_extensions_count, opus_packet_extensions_count_ext,
-    opus_packet_extensions_generate, opus_packet_extensions_parse,
-    opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
-    OpusExtensionData,
+use opurs::{
+    Application, Channels, ErrorCode, OpusEncoder, OpusRepacketizer, SampleRate,
+    internals::{
+        OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
+        opus_packet_extensions_generate, opus_packet_extensions_parse,
+        opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
+    },
 };
-use opurs::{Application, Channels, ErrorCode, OpusEncoder, OpusRepacketizer, SampleRate};
 
 fn ext(id: i32, frame: i32, data: &[u8]) -> OpusExtensionData {
     OpusExtensionData {

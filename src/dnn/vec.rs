@@ -725,7 +725,7 @@ pub fn sparse_cgemv8x4_scalar_su_ssse3(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arch::{opus_select_arch, Arch};
+    use crate::arch::{Arch, opus_select_arch};
 
     fn select_arch() -> Arch {
         opus_select_arch()

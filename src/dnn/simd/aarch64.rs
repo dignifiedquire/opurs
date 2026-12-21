@@ -5,8 +5,7 @@
 //!
 //! Port of `dnn/vec_neon.h` from libopus 1.6.1.
 
-use core::arch::aarch64::*;
-use core::arch::asm;
+use core::arch::{aarch64::*, asm};
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "neon")]

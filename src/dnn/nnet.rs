@@ -840,11 +840,7 @@ fn find_array<'a>(arrays: &'a [WeightArray], name: &str) -> Option<&'a WeightArr
 /// Find a named array and verify its size matches.
 fn find_array_check<'a>(arrays: &'a [WeightArray], name: &str, size: usize) -> Option<&'a [u8]> {
     let a = find_array(arrays, name)?;
-    if a.size == size {
-        Some(&a.data)
-    } else {
-        None
-    }
+    if a.size == size { Some(&a.data) } else { None }
 }
 
 /// Find an optional named array and validate size when present.
@@ -934,23 +930,21 @@ pub fn linear_init(
             let data = find_array_check(arrays, weights_name, 32 * total_blocks)?;
             layer.weights = bytes_as_i8(data);
         }
-        if !float_weights_name.is_empty() {
-            if let Some(data) = opt_array_check(arrays, float_weights_name, 32 * total_blocks * 4)?
-            {
-                layer.float_weights = bytes_as_f32(data);
-            }
+        if !float_weights_name.is_empty()
+            && let Some(data) = opt_array_check(arrays, float_weights_name, 32 * total_blocks * 4)?
+        {
+            layer.float_weights = bytes_as_f32(data);
         }
     } else {
         if !weights_name.is_empty() {
             let data = find_array_check(arrays, weights_name, nb_inputs * nb_outputs)?;
             layer.weights = bytes_as_i8(data);
         }
-        if !float_weights_name.is_empty() {
-            if let Some(data) =
+        if !float_weights_name.is_empty()
+            && let Some(data) =
                 opt_array_check(arrays, float_weights_name, nb_inputs * nb_outputs * 4)?
-            {
-                layer.float_weights = bytes_as_f32(data);
-            }
+        {
+            layer.float_weights = bytes_as_f32(data);
         }
     }
     if !diag_name.is_empty() {

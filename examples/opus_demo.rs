@@ -1,13 +1,15 @@
 #![forbid(unsafe_code)]
 
 use clap::{Parser, Subcommand};
-use opurs::opus_get_version_string;
-use opurs::tools::demo::{
-    opus_demo_adjust_length, opus_demo_adjust_length_multistream, opus_demo_decode,
-    opus_demo_decode_multistream, opus_demo_encode, opus_demo_encode_multistream,
-    parse_multistream_mapping, Application, Bandwidth, Channels, CommonOptions, Complexity,
-    DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs,
-    MultistreamEncodeArgs, MultistreamLayout, OpusBackend, SampleRate, MAX_PACKET,
+use opurs::{
+    opus_get_version_string,
+    tools::demo::{
+        Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
+        EncodeArgs, EncoderOptions, FrameSize, MAX_PACKET, MultistreamDecodeArgs,
+        MultistreamEncodeArgs, MultistreamLayout, OpusBackend, SampleRate, opus_demo_adjust_length,
+        opus_demo_adjust_length_multistream, opus_demo_decode, opus_demo_decode_multistream,
+        opus_demo_encode, opus_demo_encode_multistream, parse_multistream_mapping,
+    },
 };
 
 #[derive(Parser, Debug, Clone)]

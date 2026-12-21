@@ -4,11 +4,6 @@
 
 #[cfg(feature = "qext")]
 use crate::celt::entcode::ec_tell_frac;
-use crate::celt::entcode::{celt_udiv, EcCtx, BITRES};
-use crate::celt::entdec::{ec_dec_bit_logp, ec_dec_uint};
-use crate::celt::entenc::{ec_enc_bit_logp, ec_enc_uint};
-use crate::celt::modes::OpusCustomMode;
-
 #[cfg(feature = "qext")]
 use crate::celt::entdec::ec_dec_icdf;
 #[cfg(feature = "qext")]
@@ -17,6 +12,12 @@ use crate::celt::entenc::ec_enc_icdf;
 use crate::celt::modes::data_96000::NB_QEXT_BANDS;
 #[cfg(feature = "qext")]
 use crate::celt::quant_bands::E_MEANS;
+use crate::celt::{
+    entcode::{BITRES, EcCtx, celt_udiv},
+    entdec::{ec_dec_bit_logp, ec_dec_uint},
+    entenc::{ec_enc_bit_logp, ec_enc_uint},
+    modes::OpusCustomMode,
+};
 
 pub const FINE_OFFSET: i32 = 21;
 pub const MAX_FINE_BITS: i32 = 8;
@@ -563,18 +564,10 @@ fn ec_enc_depth(enc: &mut EcCtx, depth: i32, cap: i32, last: &mut i32) {
 fn ec_dec_depth(dec: &mut EcCtx, cap: i32, last: &mut i32) -> i32 {
     let sym = if *last == 0 {
         let s = ec_dec_icdf(dec, &LAST_ZERO, 7);
-        if s == 2 {
-            3
-        } else {
-            s
-        }
+        if s == 2 { 3 } else { s }
     } else if *last == cap {
         let s = ec_dec_icdf(dec, &LAST_CAP, 7);
-        if s == 2 {
-            3
-        } else {
-            s
-        }
+        if s == 2 { 3 } else { s }
     } else {
         ec_dec_icdf(dec, &LAST_OTHER, 7)
     };
@@ -612,11 +605,7 @@ fn median_of_5_val16(x: &[f32]) -> f32 {
         std::mem::swap(&mut t1, &mut t4);
     }
     if t2 > t1 {
-        if t1 < t3 {
-            t2.min(t3)
-        } else {
-            t4.min(t1)
-        }
+        if t1 < t3 { t2.min(t3) } else { t4.min(t1) }
     } else if t2 < t3 {
         t1.min(t3)
     } else {

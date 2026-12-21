@@ -2,7 +2,7 @@
 //!
 //! Run with: `cargo bench --features tools --bench multistream`
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys::{
     opus_multistream_decode as c_opus_multistream_decode,
     opus_multistream_decoder_create as c_opus_multistream_decoder_create,

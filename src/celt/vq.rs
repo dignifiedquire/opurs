@@ -2,21 +2,24 @@
 //!
 //! Upstream C: `celt/vq.c`
 
-use crate::arch::Arch;
-use crate::celt::bands::SPREAD_NONE;
-use crate::celt::cwrs::{decode_pulses, encode_pulses};
-use crate::celt::entcode::celt_udiv;
-use crate::celt::entdec::EcDec;
-use crate::celt::entenc::EcEnc;
-use crate::celt::mathops::{celt_atan2p_norm, celt_cos_norm, celt_rsqrt_norm, celt_sqrt};
-use crate::celt::pitch::celt_inner_prod;
-
 #[cfg(feature = "qext")]
 use crate::celt::entcode::ec_tell;
 #[cfg(feature = "qext")]
 use crate::celt::entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint};
 #[cfg(feature = "qext")]
 use crate::celt::entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint};
+use crate::{
+    arch::Arch,
+    celt::{
+        bands::SPREAD_NONE,
+        cwrs::{decode_pulses, encode_pulses},
+        entcode::celt_udiv,
+        entdec::EcDec,
+        entenc::EcEnc,
+        mathops::{celt_atan2p_norm, celt_cos_norm, celt_rsqrt_norm, celt_sqrt},
+        pitch::celt_inner_prod,
+    },
+};
 
 const EPSILON: f32 = 1e-15f32;
 

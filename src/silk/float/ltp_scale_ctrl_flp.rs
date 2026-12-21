@@ -2,11 +2,13 @@
 //!
 //! Upstream c: `silk/float/LTP_scale_ctrl_FLP.c`
 
-use crate::silk::define::CODE_INDEPENDENTLY;
-use crate::silk::float::structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP};
-use crate::silk::log2lin::silk_log2lin;
-use crate::silk::macros::silk_smulbb;
-use crate::silk::tables_other::SILK_LTPSCALES_TABLE_Q14;
+use crate::silk::{
+    define::CODE_INDEPENDENTLY,
+    float::structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP},
+    log2lin::silk_log2lin,
+    macros::silk_smulbb,
+    tables_other::SILK_LTPSCALES_TABLE_Q14,
+};
 
 /// Upstream c: silk/float/LTP_scale_ctrl_FLP.c:silk_LTP_scale_ctrl_FLP
 pub fn silk_ltp_scale_ctrl_flp(

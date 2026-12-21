@@ -8,8 +8,10 @@
 //! Unlike CELT/SILK (which require bit-exactness), DNN inference is approximate,
 //! so FMA instructions are used freely.
 
-use crate::arch::Arch;
-use crate::dnn::vec::{SparseIndex, MAX_INT8_COLS};
+use crate::{
+    arch::Arch,
+    dnn::vec::{MAX_INT8_COLS, SparseIndex},
+};
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod x86;
@@ -44,9 +46,10 @@ pub fn sgemv(
     // The kernels take each of the cols columns as col_stride weights, read the first rows of
     // them and x[..cols], and write out[..rows].
     assert!(out.len() >= rows && x.len() >= cols && col_stride >= rows);
-    assert!(cols
-        .checked_mul(col_stride)
-        .is_some_and(|n| n <= weights.len()));
+    assert!(
+        cols.checked_mul(col_stride)
+            .is_some_and(|n| n <= weights.len())
+    );
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         // SAFETY: this code compiles only for targets that enable NEON.

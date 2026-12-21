@@ -44,13 +44,11 @@ pub const STATIC_MODE_LIST: [&OpusCustomMode; 2] = [
     &static_modes_float::MODE48000_960_120,
     &data_96000::MODE96000_1920_240,
 ];
-use crate::celt::mdct::MdctLookup;
-use crate::error::ErrorCode;
-
 #[cfg(feature = "qext")]
 use self::data_96000::{
     NB_QEXT_BANDS, QEXT_EBANDS_180, QEXT_EBANDS_240, QEXT_LOGN_180, QEXT_LOGN_240,
 };
+use crate::{celt::mdct::MdctLookup, error::ErrorCode};
 
 const EBAND5MS: [i16; 22] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100,

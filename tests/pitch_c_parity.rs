@@ -154,8 +154,7 @@ fn pitch_primitives_match_c_scalar() {
 
 #[test]
 fn comb_filter_matches_c_scalar() {
-    use opurs::arch::Arch;
-    use opurs::internals::comb_filter as rust_comb_filter;
+    use opurs::{arch::Arch, internals::comb_filter as rust_comb_filter};
 
     let mut rng = Rng::new(0x1234_5678_9abc_def0);
     let c_arch = 0;

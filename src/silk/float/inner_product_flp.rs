@@ -2,8 +2,10 @@
 //!
 //! Upstream c: `silk/float/inner_product_FLP.c`
 
-use nalgebra::constraint::{DimEq, ShapeConstraint};
-use nalgebra::{Dim, Matrix, RawStorage, U1};
+use nalgebra::{
+    Dim, Matrix, RawStorage, U1,
+    constraint::{DimEq, ShapeConstraint},
+};
 
 ///
 /// Inner product of two silk_float arrays, with result as double.

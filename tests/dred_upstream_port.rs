@@ -6,8 +6,7 @@
 
 mod test_common;
 
-use opurs::internals::OPUS_OK;
-use opurs::{OpusDRED, OpusDREDDecoder};
+use opurs::{OpusDRED, OpusDREDDecoder, internals::OPUS_OK};
 use test_common::TestRng;
 
 const DEFAULT_ITERS: usize = 20_000;

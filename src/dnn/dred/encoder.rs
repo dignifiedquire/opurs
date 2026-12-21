@@ -3,19 +3,27 @@
 //!
 //! Upstream C: `dnn/dred_encoder.c`, `dnn/dred_encoder.h`
 
-use crate::arch::Arch;
-use crate::celt::entcode::{ec_tell, EcCtxSaved};
-use crate::celt::entenc::{ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_encode, EcEnc};
-use crate::celt::float_cast::float2int16;
-use crate::celt::laplace::ec_laplace_encode_p0;
-use crate::dnn::lpcnet::{lpcnet_compute_single_frame_features_float, LPCNetEncState};
-use crate::dnn::nnet::*;
-
-use super::coding::compute_quantizer;
-use super::config::*;
-use super::rdovae_enc::{dred_rdovae_encode_dframe, init_rdovaeenc, RDOVAEEnc, RDOVAEEncState};
-use super::stats::*;
 use std::sync::Arc;
+
+use super::{
+    coding::compute_quantizer,
+    config::*,
+    rdovae_enc::{RDOVAEEnc, RDOVAEEncState, dred_rdovae_encode_dframe, init_rdovaeenc},
+    stats::*,
+};
+use crate::{
+    arch::Arch,
+    celt::{
+        entcode::{EcCtxSaved, ec_tell},
+        entenc::{EcEnc, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_encode},
+        float_cast::float2int16,
+        laplace::ec_laplace_encode_p0,
+    },
+    dnn::{
+        lpcnet::{LPCNetEncState, lpcnet_compute_single_frame_features_float},
+        nnet::*,
+    },
+};
 
 const RESAMPLING_ORDER: usize = 8;
 /// Upstream C: celt/arch.h:VERY_SMALL
@@ -621,7 +629,7 @@ pub fn dred_encode_silk_frame(
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "qext")]
-    use super::{dred_convert_to_16k, RESAMPLING_ORDER};
+    use super::{RESAMPLING_ORDER, dred_convert_to_16k};
 
     #[cfg(feature = "qext")]
     #[test]

@@ -1,9 +1,10 @@
+use std::io::{Cursor, Read};
+
 /// Check if C opus_decode_float is deterministic (C vs C, same decoder, same packet).
 /// This verifies whether the C library 1.6.1 is internally consistent.
 ///
 /// Usage: cargo run --release --features tools --example c_only_decode_check -- opus_newvectors
 use byteorder::{BigEndian, ReadBytesExt};
-use std::io::{Cursor, Read};
 
 const MAX_FRAME_SIZE: usize = 5760;
 const MAX_PACKET: usize = 1500;

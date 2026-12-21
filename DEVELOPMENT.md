@@ -152,5 +152,7 @@ Pre-commit checks:
 cargo build
 cargo nextest run -p opurs
 cargo clippy --all --all-targets --features tools -- -D warnings
-cargo fmt --check
+cargo make format-check
 ```
+
+`cargo make format` formats the workspace and the fuzz crate with the project's rustfmt options; plain `cargo fmt` does not apply them.

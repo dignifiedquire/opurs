@@ -4,10 +4,12 @@
 
 #[cfg(feature = "dred")]
 use crate::celt::entdec::ec_dec_icdf16;
-use crate::celt::entdec::{ec_dec_update, ec_decode_bin, EcDec};
 #[cfg(feature = "dred")]
 use crate::celt::entenc::ec_enc_icdf16;
-use crate::celt::entenc::{ec_encode_bin, EcEnc};
+use crate::celt::{
+    entdec::{EcDec, ec_dec_update, ec_decode_bin},
+    entenc::{EcEnc, ec_encode_bin},
+};
 
 /// Upstream C: celt/laplace.c
 pub const LAPLACE_LOG_MINP: i32 = 0;

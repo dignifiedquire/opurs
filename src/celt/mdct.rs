@@ -9,10 +9,12 @@
     unused_assignments
 )]
 
-use crate::celt::kiss_fft::{opus_fft_impl, KissFftState};
+use std::ops::Neg as _;
+
 use num_complex::Complex;
 use num_traits::Zero as _;
-use std::ops::Neg as _;
+
+use crate::celt::kiss_fft::{KissFftState, opus_fft_impl};
 
 /// Upstream C: celt/mdct.h:mdct_lookup
 #[derive(Copy, Clone, Debug, PartialEq)]

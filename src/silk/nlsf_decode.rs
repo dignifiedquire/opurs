@@ -2,10 +2,10 @@
 //!
 //! Upstream c: `silk/NLSF_decode.c`
 
-use crate::silk::nlsf_stabilize::silk_nlsf_stabilize;
-use crate::silk::nlsf_unpack::silk_nlsf_unpack;
-
-use crate::silk::structs::silk_NLSF_CB_struct;
+use crate::silk::{
+    nlsf_stabilize::silk_nlsf_stabilize, nlsf_unpack::silk_nlsf_unpack,
+    structs::silk_NLSF_CB_struct,
+};
 
 ///
 /// Predictive dequantizer for nlsf residuals

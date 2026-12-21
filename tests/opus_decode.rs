@@ -9,9 +9,9 @@
 mod test_common;
 
 use opurs::{
-    opus_packet_get_nb_channels, opus_pcm_soft_clip, Channels, ErrorCode, OpusDecoder, SampleRate,
+    Channels, ErrorCode, OpusDecoder, SampleRate, opus_packet_get_nb_channels, opus_pcm_soft_clip,
 };
-use test_common::{debruijn2, TestRng};
+use test_common::{TestRng, debruijn2};
 
 /// Convert a Result<usize, ErrorCode> to i32, matching the C API convention.
 fn res_to_i32(r: Result<usize, ErrorCode>) -> i32 {

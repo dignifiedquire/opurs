@@ -4,14 +4,18 @@
 //! This file is auto-generated from the C static mode tables.
 //! Upstream C: `celt/static_modes_float.h` (ENABLE_QEXT sections)
 
-use super::static_modes_float::{
-    CACHE_BITS50, CACHE_CAPS50, CACHE_INDEX50, FFT_BITREV120, FFT_BITREV240, FFT_BITREV480,
-    LOG_N400,
+use super::{
+    BAND_ALLOCATION, EBAND5MS,
+    static_modes_float::{
+        CACHE_BITS50, CACHE_CAPS50, CACHE_INDEX50, FFT_BITREV120, FFT_BITREV240, FFT_BITREV480,
+        LOG_N400,
+    },
 };
-use super::{BAND_ALLOCATION, EBAND5MS};
-use crate::celt::kiss_fft::{KissFftState, KissTwiddleCpx};
-use crate::celt::mdct::MdctLookup;
-use crate::celt::modes::{OpusCustomMode, PulseCache};
+use crate::celt::{
+    kiss_fft::{KissFftState, KissTwiddleCpx},
+    mdct::MdctLookup,
+    modes::{OpusCustomMode, PulseCache},
+};
 
 macro_rules! c {
     ($re:literal, $im:literal) => {

@@ -1,16 +1,18 @@
 #![cfg(feature = "tools")]
 
 use libopus_sys::{
-    opus_encode as c_opus_encode, opus_encoder_create as c_opus_encoder_create,
-    opus_encoder_ctl as c_opus_encoder_ctl, opus_encoder_destroy as c_opus_encoder_destroy,
-    OpusEncoder as COpusEncoder,
+    OpusEncoder as COpusEncoder, opus_encode as c_opus_encode,
+    opus_encoder_create as c_opus_encoder_create, opus_encoder_ctl as c_opus_encoder_ctl,
+    opus_encoder_destroy as c_opus_encoder_destroy,
 };
-use opurs::internals::{
-    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_SILK,
-    OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_GET_BITRATE_REQUEST,
-    OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BITRATE_REQUEST,
+use opurs::{
+    Application, Bitrate, Channels, OpusEncoder, SampleRate,
+    internals::{
+        OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_SILK,
+        OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_GET_BITRATE_REQUEST,
+        OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BITRATE_REQUEST,
+    },
 };
-use opurs::{Application, Bitrate, Channels, OpusEncoder, SampleRate};
 
 const OPUS_SET_LFE_REQUEST: i32 = 10024;
 const OPUS_SET_ENERGY_MASK_REQUEST: i32 = 10026;

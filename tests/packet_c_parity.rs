@@ -1,11 +1,10 @@
 #![cfg(feature = "tools")]
 
-use opurs::internals::OpusExtensionData;
-use opurs::tools::parity::{self, Divergence, PadMode, RepacketizerOp, RepacketizerPair};
-use proptest::collection::vec;
-use proptest::prelude::*;
-use proptest::sample::Index;
-use proptest::test_runner::TestCaseError;
+use opurs::{
+    internals::OpusExtensionData,
+    tools::parity::{self, Divergence, PadMode, RepacketizerOp, RepacketizerPair},
+};
+use proptest::{collection::vec, prelude::*, sample::Index, test_runner::TestCaseError};
 
 /// The end of a generated packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

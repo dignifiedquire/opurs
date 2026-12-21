@@ -2,13 +2,15 @@
 //!
 //! Upstream c: `celt/quant_bands.c`
 
-use crate::celt::entcode::{ec_tell, ec_tell_frac};
-use crate::celt::entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, EcDec};
-use crate::celt::entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_icdf, EcEnc};
-use crate::celt::laplace::{ec_laplace_decode, ec_laplace_encode};
-use crate::celt::mathops::celt_log2;
-use crate::celt::modes::OpusCustomMode;
-use crate::celt::rate::MAX_FINE_BITS;
+use crate::celt::{
+    entcode::{ec_tell, ec_tell_frac},
+    entdec::{EcDec, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf},
+    entenc::{EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_icdf},
+    laplace::{ec_laplace_decode, ec_laplace_encode},
+    mathops::celt_log2,
+    modes::OpusCustomMode,
+    rate::MAX_FINE_BITS,
+};
 
 pub const E_MEANS: [f32; 25] = [
     6.437_5_f32,
@@ -222,11 +224,7 @@ fn quant_coarse_energy_impl(
             }
         }
     }
-    if lfe != 0 {
-        0
-    } else {
-        badness
-    }
+    if lfe != 0 { 0 } else { badness }
 }
 
 /// Upstream c: celt/quant_bands.c:quant_coarse_energy

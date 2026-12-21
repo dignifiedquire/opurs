@@ -1,9 +1,9 @@
 #![cfg(feature = "tools")]
 
 use opurs::tools::demo::{
-    opus_demo_decode_multistream, opus_demo_encode_multistream, parse_multistream_mapping,
     Application, Bandwidth, CommonOptions, EncoderOptions, MultistreamDecodeArgs,
     MultistreamEncodeArgs, MultistreamLayout, OpusBackend, SampleRate,
+    opus_demo_decode_multistream, opus_demo_encode_multistream, parse_multistream_mapping,
 };
 
 fn build_pcm_bytes(channels: usize, frames: usize) -> Vec<u8> {

@@ -6,13 +6,12 @@
 //! Requires the `tools` feature to link against libopus-sys.
 //! Run with: `cargo bench --features tools --bench codec_comparison`
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys::{
-    opus_decode as c_opus_decode, opus_decoder_create as c_opus_decoder_create,
-    opus_decoder_destroy as c_opus_decoder_destroy, opus_encode as c_opus_encode,
-    opus_encoder_create as c_opus_encoder_create, opus_encoder_ctl as c_opus_encoder_ctl,
-    opus_encoder_destroy as c_opus_encoder_destroy, OpusDecoder as COpusDecoder,
-    OpusEncoder as COpusEncoder,
+    OpusDecoder as COpusDecoder, OpusEncoder as COpusEncoder, opus_decode as c_opus_decode,
+    opus_decoder_create as c_opus_decoder_create, opus_decoder_destroy as c_opus_decoder_destroy,
+    opus_encode as c_opus_encode, opus_encoder_create as c_opus_encoder_create,
+    opus_encoder_ctl as c_opus_encoder_ctl, opus_encoder_destroy as c_opus_encoder_destroy,
 };
 
 const SAMPLE_RATE: i32 = 48000;

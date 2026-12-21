@@ -2,8 +2,10 @@
 //!
 //! Upstream C: `celt/cwrs.c`
 
-use crate::celt::entdec::{ec_dec_uint, EcDec};
-use crate::celt::entenc::{ec_enc_uint, EcEnc};
+use crate::celt::{
+    entdec::{EcDec, ec_dec_uint},
+    entenc::{EcEnc, ec_enc_uint},
+};
 
 /*Although derived separately, the pulse vector coding scheme is equivalent to
  a Pyramid Vector Quantizer \cite{Fis86}.
@@ -283,10 +285,10 @@ fn pvq_u(n: u32, k: u32) -> u32 {
     // N = MIN(n, k)
     // K = MAX(n, k)
     let (n, k) = if n < k { (n, k) } else { (k, n) };
-    if let Some(row) = PVQ_U_DATA2.get(n as usize) {
-        if let Some(value) = row.get(k as usize) {
-            return *value;
-        }
+    if let Some(row) = PVQ_U_DATA2.get(n as usize)
+        && let Some(value) = row.get(k as usize)
+    {
+        return *value;
     }
     pvq_u_fallback(n, k)
 }

@@ -1,7 +1,7 @@
 //! Temporary debug tool for comparing Rust vs C decode/encode outputs
 use opurs::tools::demo::{
-    opus_demo_decode, opus_demo_encode, Application, Channels, DecodeArgs, DnnOptions, EncodeArgs,
-    EncoderOptions, FrameSize, OpusBackend, SampleRate,
+    Application, Channels, DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, FrameSize,
+    OpusBackend, SampleRate, opus_demo_decode, opus_demo_encode,
 };
 
 fn main() {

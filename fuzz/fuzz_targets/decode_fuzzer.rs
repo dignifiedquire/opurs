@@ -15,9 +15,9 @@
 use libfuzzer_sys::fuzz_target;
 #[cfg(feature = "dnn")]
 use opurs::tools::parity::OsceBwe;
-use opurs::tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use opurs::{
-    opus_packet_get_bandwidth, opus_packet_get_nb_channels, Bandwidth, Channels, SampleRate,
+    Bandwidth, Channels, SampleRate, opus_packet_get_bandwidth, opus_packet_get_nb_channels,
+    tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat},
 };
 
 const MAX_PACKET: usize = 1500;
@@ -72,10 +72,10 @@ fuzz_target!(|data: &[u8]| {
         else {
             break;
         };
-        if record > 0 {
-            if let Some(op) = select_control(header[5], header[6], header[7]) {
-                apply(&mut pair, &op);
-            }
+        if record > 0
+            && let Some(op) = select_control(header[5], header[6], header[7])
+        {
+            apply(&mut pair, &op);
         }
         let part = if header[4] & 1 == 1 {
             PacketPart::Fec

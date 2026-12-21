@@ -2,14 +2,18 @@
 //!
 //! Upstream C: `src/repacketizer.c`
 
-use crate::error::ErrorCode;
-use crate::opus::extensions::OpusExtensionData;
-use crate::opus::opus_decoder::opus_packet_get_nb_frames_raw;
-use crate::opus::opus_defines::{
-    OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET, OPUS_OK,
+use crate::{
+    error::ErrorCode,
+    opus::{
+        extensions::OpusExtensionData,
+        opus_decoder::opus_packet_get_nb_frames_raw,
+        opus_defines::{
+            OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET, OPUS_OK,
+        },
+        packet::{encode_size, opus_packet_parse_impl},
+    },
+    opus_packet_get_samples_per_frame,
 };
-use crate::opus::packet::{encode_size, opus_packet_parse_impl};
-use crate::opus_packet_get_samples_per_frame;
 
 /// The repacketizer can be used to merge multiple Opus packets into a single
 /// packet or alternatively to split Opus packets that have previously been

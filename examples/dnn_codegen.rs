@@ -13,13 +13,12 @@
 //!   - osce_lace_data.rs   (osce)
 //!   - osce_nolace_data.rs (osce)
 
+use std::{fmt::Write as FmtWrite, fs, path::Path};
+
 use opurs::dnn::nnet::{
-    parse_weights, WeightArray, WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8,
-    WEIGHT_TYPE_QWEIGHT,
+    WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,
+    parse_weights,
 };
-use std::fmt::Write as FmtWrite;
-use std::fs;
-use std::path::Path;
 
 /// Model descriptor for code generation.
 struct ModelDesc {

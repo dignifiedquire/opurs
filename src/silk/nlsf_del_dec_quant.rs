@@ -2,10 +2,10 @@
 //!
 //! Upstream c: `silk/NLSF_del_dec_quant.c`
 
-use crate::silk::define::{
-    NLSF_QUANT_DEL_DEC_STATES, NLSF_QUANT_MAX_AMPLITUDE, NLSF_QUANT_MAX_AMPLITUDE_EXT,
+use crate::silk::{
+    define::{NLSF_QUANT_DEL_DEC_STATES, NLSF_QUANT_MAX_AMPLITUDE, NLSF_QUANT_MAX_AMPLITUDE_EXT},
+    typedefs::SILK_INT32_MAX,
 };
-use crate::silk::typedefs::SILK_INT32_MAX;
 
 /// Upstream c: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
 pub fn silk_nlsf_del_dec_quant(

@@ -2,7 +2,7 @@
 //!
 //! Upstream C: tests/test_opus_padding.c
 
-use opurs::{opus_get_version_string, Channels, OpusDecoder, SampleRate};
+use opurs::{Channels, OpusDecoder, SampleRate, opus_get_version_string};
 
 /// Test that a crafted large padding packet returns OPUS_INVALID_PACKET
 /// rather than causing a buffer overflow.

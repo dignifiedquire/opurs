@@ -1,31 +1,4 @@
 #[cfg(all(feature = "tools", feature = "qext"))]
-use opurs::internals::OPUS_APPLICATION_AUDIO;
-#[cfg(all(feature = "tools", feature = "qext"))]
-use opurs::internals::{
-    ec_dec_bit_logp as r_ec_dec_bit_logp, ec_dec_init as r_ec_dec_init,
-    ec_dec_uint as r_ec_dec_uint, ec_tell_frac as r_ec_tell_frac,
-};
-#[cfg(feature = "qext")]
-use opurs::internals::{
-    opus_packet_extensions_generate, opus_packet_extensions_parse, opus_packet_parse_impl,
-    OpusExtensionData,
-};
-#[cfg(all(feature = "tools", feature = "qext"))]
-use opurs::internals::{
-    OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST, OPUS_GET_QEXT_REQUEST,
-    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_QEXT_REQUEST,
-};
-#[cfg(all(feature = "osce", feature = "tools-dnn"))]
-use opurs::internals::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
-#[cfg(feature = "qext")]
-use opurs::{opus_multistream_packet_unpad, opus_packet_pad, opus_packet_unpad};
-use opurs::{
-    Application, Channels, OpusDecoder, OpusMSDecoder, OpusProjectionDecoder,
-    OpusProjectionEncoder, SampleRate,
-};
-#[cfg(any(feature = "qext", feature = "osce"))]
-use opurs::{Bitrate, OpusEncoder, OpusMSEncoder};
-#[cfg(all(feature = "tools", feature = "qext"))]
 use std::ffi::c_void;
 
 #[cfg(all(feature = "tools", feature = "qext"))]
@@ -48,6 +21,33 @@ use libopus_sys::{
     opus_decoder_create as c_opus_decoder_create, opus_decoder_ctl as c_opus_decoder_ctl,
     opus_decoder_destroy as c_opus_decoder_destroy,
 };
+#[cfg(all(feature = "tools", feature = "qext"))]
+use opurs::internals::OPUS_APPLICATION_AUDIO;
+#[cfg(all(feature = "tools", feature = "qext"))]
+use opurs::internals::{
+    OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST, OPUS_GET_QEXT_REQUEST,
+    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_QEXT_REQUEST,
+};
+#[cfg(all(feature = "osce", feature = "tools-dnn"))]
+use opurs::internals::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
+#[cfg(feature = "qext")]
+use opurs::internals::{
+    OpusExtensionData, opus_packet_extensions_generate, opus_packet_extensions_parse,
+    opus_packet_parse_impl,
+};
+#[cfg(all(feature = "tools", feature = "qext"))]
+use opurs::internals::{
+    ec_dec_bit_logp as r_ec_dec_bit_logp, ec_dec_init as r_ec_dec_init,
+    ec_dec_uint as r_ec_dec_uint, ec_tell_frac as r_ec_tell_frac,
+};
+use opurs::{
+    Application, Channels, OpusDecoder, OpusMSDecoder, OpusProjectionDecoder,
+    OpusProjectionEncoder, SampleRate,
+};
+#[cfg(any(feature = "qext", feature = "osce"))]
+use opurs::{Bitrate, OpusEncoder, OpusMSEncoder};
+#[cfg(feature = "qext")]
+use opurs::{opus_multistream_packet_unpad, opus_packet_pad, opus_packet_unpad};
 
 #[cfg(all(feature = "tools", feature = "qext"))]
 #[repr(C)]
@@ -879,7 +879,9 @@ rust_qext_hdr={rust_hdr:?}, c_qext_hdr={c_hdr:?}",
                     qext_head = first_qext_payload(&packet)
                         .map(|p| p.into_iter().take(16).collect::<Vec<_>>())
                         .unwrap_or_default(),
-                    c_qext_len = first_qext_payload_c(&packet).as_ref().map_or(0, |p| p.len()),
+                    c_qext_len = first_qext_payload_c(&packet)
+                        .as_ref()
+                        .map_or(0, |p| p.len()),
                     c_qext_head = first_qext_payload_c(&packet)
                         .map(|p| p.into_iter().take(16).collect::<Vec<_>>())
                         .unwrap_or_default(),
@@ -981,7 +983,9 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
         }
     }
 
-    panic!("failed to find a multistream QEXT packet where extension-aware decode differs from unpadded");
+    panic!(
+        "failed to find a multistream QEXT packet where extension-aware decode differs from unpadded"
+    );
 }
 
 #[cfg(feature = "qext")]
@@ -1091,7 +1095,8 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
             "extension-aware decode return code should be deterministic on malformed extensions"
         );
         assert!(
-            ret_with_ext_a.as_ref().copied() == Ok(FRAME_SIZE_20MS_96K as usize) || ret_with_ext_a.is_err(),
+            ret_with_ext_a.as_ref().copied() == Ok(FRAME_SIZE_20MS_96K as usize)
+                || ret_with_ext_a.is_err(),
             "unexpected extension-aware decode return code on malformed extension packet: {ret_with_ext_a:?}"
         );
         if ret_with_ext_a.as_ref().copied() == Ok(FRAME_SIZE_20MS_96K as usize) {
@@ -1105,7 +1110,8 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
             );
         }
         assert_eq!(
-            ret_ignore.unwrap(), FRAME_SIZE_20MS_96K as usize,
+            ret_ignore.unwrap(),
+            FRAME_SIZE_20MS_96K as usize,
             "ignore_extensions decode return code should stay valid for malformed extension packets"
         );
         let (_ret_ignore_b, pcm_ignore_b, rng_ignore_b) = decode_single_raw(&malformed, true);
@@ -1220,12 +1226,14 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
         );
         let (_ret_ignore_b, pcm_ignore_b, rng_ignore_b) = decode_ms_raw(&malformed, true);
         assert_eq!(
-            pcm_ignore_a, pcm_ignore_b,
+            pcm_ignore_a,
+            pcm_ignore_b,
             "multistream ignore_extensions decode output should be deterministic (seed={seed}, packet_len={})",
             malformed.len()
         );
         assert_eq!(
-            rng_ignore_a, rng_ignore_b,
+            rng_ignore_a,
+            rng_ignore_b,
             "multistream ignore_extensions decode final range should be deterministic (seed={seed}, packet_len={})",
             malformed.len()
         );

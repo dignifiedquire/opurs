@@ -13,18 +13,18 @@ mod up2_hq;
 mod down2;
 mod down2_3;
 
-use down_fir::{silk_resampler_private_down_fir, ResamplerDownFirParams, ResamplerDownFirState};
-use iir_fir::{silk_resampler_private_iir_fir, ResamplerIirFirState};
+use std::cmp::Ordering;
+
+use down_fir::{ResamplerDownFirParams, ResamplerDownFirState, silk_resampler_private_down_fir};
+pub use down2::silk_resampler_down2;
+pub use down2_3::silk_resampler_down2_3;
+use iir_fir::{ResamplerIirFirState, silk_resampler_private_iir_fir};
 use rom::{
     RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
     SILK_RESAMPLER_1_2_COEFS, SILK_RESAMPLER_1_3_COEFS, SILK_RESAMPLER_1_4_COEFS,
     SILK_RESAMPLER_1_6_COEFS, SILK_RESAMPLER_2_3_COEFS, SILK_RESAMPLER_3_4_COEFS,
 };
-use std::cmp::Ordering;
-use up2_hq::{silk_resampler_private_up2_hq, ResamplerUp2HqState};
-
-pub use down2::silk_resampler_down2;
-pub use down2_3::silk_resampler_down2_3;
+use up2_hq::{ResamplerUp2HqState, silk_resampler_private_up2_hq};
 
 const RESAMPLER_MAX_BATCH_SIZE_MS: i32 = 10;
 #[cfg(feature = "qext")]
@@ -331,7 +331,7 @@ pub fn silk_resampler(s: &mut ResamplerState, out: &mut [i16], in_0: &[i16]) -> 
             silk_resampler_private_iir_fir(&s.params, state, delay_out, delay_in);
             silk_resampler_private_iir_fir(&s.params, state, rest_out, rest_in);
         }
-        ResamplerMode::DownFir(ref params, state) => {
+        ResamplerMode::DownFir(params, state) => {
             silk_resampler_private_down_fir(&s.params, params, state, delay_out, delay_in);
             silk_resampler_private_down_fir(&s.params, params, state, rest_out, rest_in);
         }

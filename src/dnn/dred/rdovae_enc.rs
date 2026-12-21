@@ -2,10 +2,8 @@
 //!
 //! Upstream C: `dnn/dred_rdovae_enc.c`, `dnn/dred_rdovae_enc.h`, `dnn/dred_rdovae_enc_data.h`
 
-use crate::arch::Arch;
-use crate::dnn::nnet::*;
-
 use super::config::*;
+use crate::{arch::Arch, dnn::nnet::*};
 
 // --- Layer size constants from dred_rdovae_enc_data.h ---
 

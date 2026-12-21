@@ -4,16 +4,19 @@ mod test_common;
 
 #[cfg(feature = "qext")]
 use opurs::internals::OPUS_SET_QEXT_REQUEST;
-use opurs::internals::{OPUS_BITRATE_MAX, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST};
-use opurs::internals::{OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST};
-use opurs::tools::parity::{
-    self, compare_custom_creation, CCustomEncoder, CustomDecoderOp, CustomDecoderPair,
-    CustomEncoderControl, CustomEncoderOp, CustomEncoderPair, Pcm, SampleFormat,
+use opurs::{
+    Channels, OpusCustomEncoder,
+    internals::{
+        OPUS_BITRATE_MAX, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
+        OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
+    },
+    tools::parity::{
+        self, CCustomEncoder, CustomDecoderOp, CustomDecoderPair, CustomEncoderControl,
+        CustomEncoderOp, CustomEncoderPair, Pcm, SampleFormat, compare_custom_creation,
+    },
 };
-use opurs::{Channels, OpusCustomEncoder};
-use proptest::prelude::*;
-use proptest::test_runner::TestCaseError;
-use test_common::signal::{render, signal, Signal};
+use proptest::{prelude::*, test_runner::TestCaseError};
+use test_common::signal::{Signal, render, signal};
 
 /// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
 const CELT_SET_SIGNALLING_REQUEST: i32 = 10016;

@@ -2,9 +2,11 @@
 //!
 //! Upstream C: `src/opus.c`
 
-use crate::arch::Arch;
-use crate::error::ErrorCode;
-use crate::opus::opus_defines::{OPUS_BAD_ARG, OPUS_INVALID_PACKET};
+use crate::{
+    arch::Arch,
+    error::ErrorCode,
+    opus::opus_defines::{OPUS_BAD_ARG, OPUS_INVALID_PACKET},
+};
 
 /// Applies soft-clipping to bring a float signal within `[-1, 1]`.
 ///

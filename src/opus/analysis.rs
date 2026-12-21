@@ -214,13 +214,16 @@ pub const DETECT_SIZE: i32 = 100;
 pub const NB_FRAMES: i32 = 8;
 pub const NB_TBANDS: i32 = 18;
 const M_PI: f64 = std::f64::consts::PI;
-use crate::arch::{opus_select_arch, Arch};
-use crate::celt::float_cast::{float2int, CELT_SIG_SCALE};
-use crate::celt::kiss_fft::{opus_fft_c, KissFftCpx};
-use crate::celt::mathops::{celt_log10, celt_sqrt, fast_atan2f};
-use crate::celt::modes::OpusCustomMode;
-
-use crate::opus::mlp::analysis_mlp::run_analysis_mlp;
+use crate::{
+    arch::{Arch, opus_select_arch},
+    celt::{
+        float_cast::{CELT_SIG_SCALE, float2int},
+        kiss_fft::{KissFftCpx, opus_fft_c},
+        mathops::{celt_log10, celt_sqrt, fast_atan2f},
+        modes::OpusCustomMode,
+    },
+    opus::mlp::analysis_mlp::run_analysis_mlp,
+};
 
 #[allow(clippy::approx_constant)]
 const LOG2_E_UPSTREAM: f32 = 1.442695f32;
@@ -1687,9 +1690,10 @@ impl TonalityAnalysisState {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     #[cfg(feature = "tools")]
     use core::ffi::c_void;
+
+    use super::*;
 
     #[cfg(feature = "tools")]
     unsafe extern "C" {

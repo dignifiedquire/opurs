@@ -5,8 +5,9 @@
 
 #![allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 
-use crate::celt::kiss_fft::{KissFftState, KissTwiddleCpx};
 use num_complex::Complex32;
+
+use crate::celt::kiss_fft::{KissFftState, KissTwiddleCpx};
 
 /// Bit-reversal table for the 320-point FFT.
 ///

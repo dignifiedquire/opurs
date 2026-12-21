@@ -2,15 +2,19 @@
 //!
 //! Upstream C: `src/opus_multistream_decoder.c`
 
-use crate::celt::float_cast::{float2int, float2int16};
-use crate::enums::{Channels, SampleRate};
-use crate::error::ErrorCode;
-use crate::opus::opus_decoder::{opus_packet_get_nb_samples_raw, OpusDecoder};
-use crate::opus::opus_defines::{
-    OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET, OPUS_OK,
+use crate::{
+    celt::float_cast::{float2int, float2int16},
+    enums::{Channels, SampleRate},
+    error::ErrorCode,
+    opus::{
+        opus_decoder::{OpusDecoder, opus_packet_get_nb_samples_raw},
+        opus_defines::{
+            OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET, OPUS_OK,
+        },
+        opus_multistream::OpusMultistreamLayout,
+        packet::opus_packet_parse_impl,
+    },
 };
-use crate::opus::opus_multistream::OpusMultistreamLayout;
-use crate::opus::packet::opus_packet_parse_impl;
 
 /// Multistream Opus decoder state.
 ///

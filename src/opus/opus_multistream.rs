@@ -3,10 +3,13 @@
 //! `src/opus_multistream_decoder.c`
 //! Upstream C: `src/opus_multistream.c`, `src/opus_multistream_encoder.c`,
 
-use crate::error::ErrorCode;
-use crate::opus::opus_defines::{
-    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
-    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP,
+use crate::{
+    error::ErrorCode,
+    opus::opus_defines::{
+        OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT,
+        OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_RESTRICTED_SILK,
+        OPUS_APPLICATION_VOIP,
+    },
 };
 
 /// Typed multistream channel layout.

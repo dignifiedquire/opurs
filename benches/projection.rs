@@ -2,7 +2,9 @@
 //!
 //! Run with: `cargo bench --features tools --bench projection`
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
+use std::ffi::c_void;
+
+use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys::{
     opus_projection_ambisonics_encoder_create as c_opus_projection_ambisonics_encoder_create,
     opus_projection_decode as c_opus_projection_decode,
@@ -12,15 +14,14 @@ use libopus_sys::{
     opus_projection_encoder_ctl as c_opus_projection_encoder_ctl,
     opus_projection_encoder_destroy as c_opus_projection_encoder_destroy,
 };
-use opurs::internals::{
-    OPUS_APPLICATION_AUDIO, OPUS_OK, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
-    OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
-    OPUS_SET_COMPLEXITY_REQUEST,
-};
 use opurs::{
     Application, Bitrate, MappingMatrix, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate,
+    internals::{
+        OPUS_APPLICATION_AUDIO, OPUS_OK, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
+        OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
+        OPUS_SET_COMPLEXITY_REQUEST,
+    },
 };
-use std::ffi::c_void;
 
 const SAMPLE_RATE: i32 = 48_000;
 const MAPPING_FAMILY_AMBISONICS: i32 = 3;

@@ -2,12 +2,16 @@
 //!
 //! Upstream c: `silk/init_decoder.c`
 
-use crate::arch::{opus_select_arch, Arch};
-use crate::silk::cng::silk_cng_reset;
-use crate::silk::plc::silk_plc_reset;
-use crate::silk::resampler::ResamplerState;
-use crate::silk::structs::{silk_CNG_struct, silk_PLC_struct, silk_decoder_state, SideInfoIndices};
-use crate::silk::tables_nlsf_cb_wb::SILK_NLSF_CB_WB;
+use crate::{
+    arch::{Arch, opus_select_arch},
+    silk::{
+        cng::silk_cng_reset,
+        plc::silk_plc_reset,
+        resampler::ResamplerState,
+        structs::{SideInfoIndices, silk_CNG_struct, silk_PLC_struct, silk_decoder_state},
+        tables_nlsf_cb_wb::SILK_NLSF_CB_WB,
+    },
+};
 
 /// Reset decoder state, preserving model data (OSCE, etc.).
 ///

@@ -6,12 +6,12 @@
 //! Requires the `tools` feature to link against libopus-sys.
 //! Run with: `cargo bench --features tools --bench comparison`
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 #[cfg(all(feature = "simd", target_arch = "aarch64"))]
 use libopus_sys::CELT_PITCH_XCORR_IMPL;
-use libopus_sys::{celt_pitch_xcorr_c, silk_inner_product_FLP_c};
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 use libopus_sys::{PITCH_XCORR_IMPL, SILK_INNER_PRODUCT_FLP_IMPL};
+use libopus_sys::{celt_pitch_xcorr_c, silk_inner_product_FLP_c};
 
 fn generate_signal(len: usize, seed: u32) -> Vec<f32> {
     let mut v = Vec::with_capacity(len);

@@ -2,15 +2,21 @@
 //!
 //! Upstream c: `silk/float/process_gains_FLP.c`
 
-use crate::celt::mathops::celt_sqrt;
-use crate::silk::define::{CODE_CONDITIONALLY, TYPE_VOICED};
-use crate::silk::float::sigproc_flp::silk_sigmoid;
-use crate::silk::float::structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP};
-use crate::silk::gain_quant::silk_gains_quant;
-use crate::silk::tables_other::SILK_QUANTIZATION_OFFSETS_Q10;
-use crate::silk::tuning_parameters::{
-    LAMBDA_CODING_QUALITY, LAMBDA_DELAYED_DECISIONS, LAMBDA_INPUT_QUALITY, LAMBDA_OFFSET,
-    LAMBDA_QUANT_OFFSET, LAMBDA_SPEECH_ACT,
+use crate::{
+    celt::mathops::celt_sqrt,
+    silk::{
+        define::{CODE_CONDITIONALLY, TYPE_VOICED},
+        float::{
+            sigproc_flp::silk_sigmoid,
+            structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP},
+        },
+        gain_quant::silk_gains_quant,
+        tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
+        tuning_parameters::{
+            LAMBDA_CODING_QUALITY, LAMBDA_DELAYED_DECISIONS, LAMBDA_INPUT_QUALITY, LAMBDA_OFFSET,
+            LAMBDA_QUANT_OFFSET, LAMBDA_SPEECH_ACT,
+        },
+    },
 };
 
 /// Upstream c: silk/float/process_gains_FLP.c:silk_process_gains_FLP

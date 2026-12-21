@@ -1,31 +1,34 @@
 //! Lockstep comparison of the multistream and projection codecs with C.
 
-use std::ffi::c_void;
-use std::ptr::{self, NonNull};
+use std::{
+    ffi::c_void,
+    ptr::{self, NonNull},
+};
 
 use libopus_sys as c;
 
 #[cfg(feature = "tools-dnn")]
 use super::OsceBwe;
 use super::{
-    compare_bytes, compare_codes, compare_output, set_flag, to_status, DecoderOp, Divergence,
-    EncoderControl, EncoderOp, PacketPart, Pcm, SampleFormat, ENCODER_INT_REQUESTS,
+    DecoderOp, Divergence, ENCODER_INT_REQUESTS, EncoderControl, EncoderOp, PacketPart, Pcm,
+    SampleFormat, compare_bytes, compare_codes, compare_output, set_flag, to_status,
 };
 #[cfg(feature = "tools-dnn")]
 use crate::opus::opus_defines::OPUS_SET_OSCE_BWE_REQUEST;
-use crate::opus::opus_defines::{
-    OPUS_AUTO, OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST,
-    OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_GAIN_REQUEST,
-    OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_LOOKAHEAD_REQUEST,
-    OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_OK,
-    OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
-    OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_RESET_STATE,
-    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
-    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_UNIMPLEMENTED,
-};
 use crate::{
     Application, Bandwidth, Bitrate, Channels, FrameSize, OpusMSDecoder, OpusMSEncoder,
     OpusProjectionDecoder, OpusProjectionEncoder, SampleRate, Signal,
+    opus::opus_defines::{
+        OPUS_AUTO, OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST,
+        OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_GAIN_REQUEST,
+        OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_LOOKAHEAD_REQUEST,
+        OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_OK,
+        OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST,
+        OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
+        OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_RESET_STATE,
+        OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
+        OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_UNIMPLEMENTED,
+    },
 };
 
 /// The mapping family of an ambisonics projection.

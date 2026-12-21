@@ -4,10 +4,11 @@
 
 mod test_common;
 
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
 use opurs::{
     Application, Bitrate, MappingMatrix, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate,
 };
-use std::sync::{Mutex, MutexGuard, OnceLock};
 use test_common::TestRng;
 
 const BUFFER_SIZE: usize = 960;

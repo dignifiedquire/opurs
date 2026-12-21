@@ -2,16 +2,20 @@
 //!
 //! Upstream c: `silk/NLSF2A.c`
 
-use crate::arch::Arch;
-use crate::silk::bwexpander_32::silk_bwexpander_32;
-use crate::silk::define::{LSF_COS_TAB_SZ_FIX, MAX_LPC_STABILIZE_ITERATIONS};
-use crate::silk::lpc_fit::silk_lpc_fit;
 #[cfg(not(feature = "simd"))]
 use crate::silk::lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c;
-use crate::silk::sigproc_fix::{silk_rshift_round, silk_rshift_round64, SILK_MAX_ORDER_LPC};
 #[cfg(feature = "simd")]
 use crate::silk::simd::silk_lpc_inverse_pred_gain;
-use crate::silk::table_lsf_cos::SILK_LSFCOSTAB_FIX_Q12;
+use crate::{
+    arch::Arch,
+    silk::{
+        bwexpander_32::silk_bwexpander_32,
+        define::{LSF_COS_TAB_SZ_FIX, MAX_LPC_STABILIZE_ITERATIONS},
+        lpc_fit::silk_lpc_fit,
+        sigproc_fix::{SILK_MAX_ORDER_LPC, silk_rshift_round, silk_rshift_round64},
+        table_lsf_cos::SILK_LSFCOSTAB_FIX_Q12,
+    },
+};
 
 pub const QA: i32 = 16;
 

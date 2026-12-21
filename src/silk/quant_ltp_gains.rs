@@ -2,20 +2,24 @@
 //!
 //! Upstream c: `silk/quant_LTP_gains.c`
 
-use crate::arch::Arch;
-
-use crate::silk::define::LTP_ORDER;
-use crate::silk::lin2log::silk_lin2log;
-use crate::silk::log2lin::silk_log2lin;
 #[cfg(feature = "simd")]
 use crate::silk::simd::silk_vq_wmat_ec;
-use crate::silk::tables_ltp::{
-    SILK_LTP_GAIN_BITS_Q5_PTRS, SILK_LTP_VQ_GAIN_PTRS_Q7, SILK_LTP_VQ_PTRS_Q7, SILK_LTP_VQ_SIZES,
-};
-use crate::silk::tuning_parameters::MAX_SUM_LOG_GAIN_DB;
-use crate::silk::typedefs::SILK_INT32_MAX;
 #[cfg(not(feature = "simd"))]
-use crate::silk::vq_wmat_ec::{silk_vq_wmat_ec_c, SilkVqWmatEcParams};
+use crate::silk::vq_wmat_ec::{SilkVqWmatEcParams, silk_vq_wmat_ec_c};
+use crate::{
+    arch::Arch,
+    silk::{
+        define::LTP_ORDER,
+        lin2log::silk_lin2log,
+        log2lin::silk_log2lin,
+        tables_ltp::{
+            SILK_LTP_GAIN_BITS_Q5_PTRS, SILK_LTP_VQ_GAIN_PTRS_Q7, SILK_LTP_VQ_PTRS_Q7,
+            SILK_LTP_VQ_SIZES,
+        },
+        tuning_parameters::MAX_SUM_LOG_GAIN_DB,
+        typedefs::SILK_INT32_MAX,
+    },
+};
 
 /// Upstream c: silk/quant_LTP_gains.c:silk_quant_LTP_gains
 pub fn silk_quant_ltp_gains(

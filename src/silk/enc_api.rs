@@ -32,33 +32,39 @@ pub struct silk_EncControlStruct {
     pub signal_type: i32,
     pub offset: i32,
 }
-use crate::arch::Arch;
-use crate::celt::entcode::ec_tell;
-use crate::celt::entenc::{ec_enc_icdf, ec_enc_patch_initial_bits, EcEnc};
-use crate::celt::float_cast::float2int16;
-use crate::silk::errors::{SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES, SILK_NO_ERROR};
-
-use crate::silk::check_control_input::check_control_input;
-use crate::silk::control_codec::silk_control_encoder;
-use crate::silk::control_snr::silk_control_snr;
-use crate::silk::define::{
-    CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
-    ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, TYPE_NO_VOICE_ACTIVITY,
-};
-use crate::silk::encode_indices::silk_encode_indices;
-use crate::silk::encode_pulses::silk_encode_pulses;
-use crate::silk::float::encode_frame_flp::{silk_encode_do_vad_flp, silk_encode_frame_flp};
-use crate::silk::float::structs_flp::{silk_encoder, silk_shape_state_FLP};
-use crate::silk::init_encoder::silk_init_encoder;
-use crate::silk::resampler::silk_resampler;
-
-use crate::silk::hp_variable_cutoff::silk_hp_variable_cutoff;
-use crate::silk::stereo_encode_pred::{silk_stereo_encode_mid_only, silk_stereo_encode_pred};
-use crate::silk::stereo_lr_to_ms::silk_stereo_lr_to_ms;
-use crate::silk::structs::{silk_LP_state, silk_nsq_state};
-use crate::silk::tables_other::{SILK_LBRR_FLAGS_ICDF_PTR, SILK_QUANTIZATION_OFFSETS_Q10};
-use crate::silk::tuning_parameters::{
-    BITRESERVOIR_DECAY_TIME_MS, MAX_BANDWIDTH_SWITCH_DELAY_MS, SPEECH_ACTIVITY_DTX_THRES,
+use crate::{
+    arch::Arch,
+    celt::{
+        entcode::ec_tell,
+        entenc::{EcEnc, ec_enc_icdf, ec_enc_patch_initial_bits},
+        float_cast::float2int16,
+    },
+    silk::{
+        check_control_input::check_control_input,
+        control_codec::silk_control_encoder,
+        control_snr::silk_control_snr,
+        define::{
+            CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
+            ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, TYPE_NO_VOICE_ACTIVITY,
+        },
+        encode_indices::silk_encode_indices,
+        encode_pulses::silk_encode_pulses,
+        errors::{SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES, SILK_NO_ERROR},
+        float::{
+            encode_frame_flp::{silk_encode_do_vad_flp, silk_encode_frame_flp},
+            structs_flp::{silk_encoder, silk_shape_state_FLP},
+        },
+        hp_variable_cutoff::silk_hp_variable_cutoff,
+        init_encoder::silk_init_encoder,
+        resampler::silk_resampler,
+        stereo_encode_pred::{silk_stereo_encode_mid_only, silk_stereo_encode_pred},
+        stereo_lr_to_ms::silk_stereo_lr_to_ms,
+        structs::{silk_LP_state, silk_nsq_state},
+        tables_other::{SILK_LBRR_FLAGS_ICDF_PTR, SILK_QUANTIZATION_OFFSETS_Q10},
+        tuning_parameters::{
+            BITRESERVOIR_DECAY_TIME_MS, MAX_BANDWIDTH_SWITCH_DELAY_MS, SPEECH_ACTIVITY_DTX_THRES,
+        },
+    },
 };
 
 /// Upstream c: silk/enc_API.c:silk_InitEncoder
