@@ -2,9 +2,9 @@
 //!
 //! Upstream c: `silk/control_audio_bandwidth.c`
 
-use crate::silk::define::TRANSITION_FRAMES;
-use crate::silk::enc_api::silk_EncControlStruct;
-use crate::silk::structs::silk_encoder_state;
+use crate::silk::{
+    define::TRANSITION_FRAMES, enc_api::silk_EncControlStruct, structs::silk_encoder_state,
+};
 /// Upstream c: silk/control_audio_bandwidth.c:silk_control_audio_bandwidth
 pub fn silk_control_audio_bandwidth(
     ps_enc_c: &mut silk_encoder_state,

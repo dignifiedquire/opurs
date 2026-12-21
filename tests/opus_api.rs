@@ -1,11 +1,11 @@
 #![allow(unused_assignments)]
 
-use opurs::internals::{OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET};
 use opurs::{
-    opus_packet_get_bandwidth, opus_packet_get_nb_frames, opus_packet_get_nb_samples,
-    opus_packet_get_samples_per_frame, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
     Application, Bandwidth, Bitrate, Channels, ErrorCode, FrameSize, OpusDecoder, OpusEncoder,
     OpusRepacketizer, SampleRate, Signal,
+    internals::{OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET},
+    opus_packet_get_bandwidth, opus_packet_get_nb_frames, opus_packet_get_nb_samples,
+    opus_packet_get_samples_per_frame, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
 };
 
 const OPUS_RATES: [i32; 5] = [48000, 24000, 16000, 12000, 8000];
@@ -1261,11 +1261,7 @@ fn test_repacketizer_api_0() {
                             }
                         }
                         rcnt = if k <= 1275 * i {
-                            if cnt < maxp {
-                                cnt
-                            } else {
-                                maxp
-                            }
+                            if cnt < maxp { cnt } else { maxp }
                         } else {
                             0
                         };

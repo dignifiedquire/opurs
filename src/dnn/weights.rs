@@ -3,10 +3,11 @@
 //! Provides compiled-in weight data (from the `*_data.rs` modules) and
 //! runtime loading via `parse_weights()`.
 
-use super::nnet::{parse_weights, WeightArray};
 use std::collections::HashSet;
 #[cfg(feature = "builtin-weights")]
 use std::sync::{Arc, OnceLock};
+
+use super::nnet::{WeightArray, parse_weights};
 
 #[inline]
 fn mirrored_int8_name(name: &str) -> Option<String> {

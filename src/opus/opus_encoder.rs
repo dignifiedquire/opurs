@@ -2,43 +2,52 @@
 //!
 //! Upstream C: `src/opus_encoder.c`
 
-use crate::enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal};
-use crate::error::ErrorCode;
+use crate::{
+    enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal},
+    error::ErrorCode,
+};
 
 const Q15ONE: f32 = 1.0;
 const EPSILON: f32 = 1e-15;
 const VERY_SMALL: f32 = 1e-30;
-use crate::arch::{opus_select_arch, Arch};
-use crate::celt::celt_encoder::{celt_encode_with_ec, OpusCustomEncoder, SILKInfo};
-use crate::celt::entcode::ec_tell;
-use crate::celt::entenc::EcEnc;
-use crate::celt::entenc::{ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint};
-use crate::celt::mathops::{celt_exp2, celt_maxabs16, celt_sqrt};
-use crate::celt::pitch::celt_inner_prod;
-
 #[cfg(feature = "dred")]
 use crate::dnn::dred::config::DRED_MAX_FRAMES;
-use crate::opus::analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState};
-use crate::opus::opus_defines::{
-    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
-    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG,
-    OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND,
-    OPUS_BANDWIDTH_SUPERWIDEBAND, OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX, OPUS_BUFFER_TOO_SMALL,
-    OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_2_5_MS, OPUS_FRAMESIZE_40_MS, OPUS_FRAMESIZE_ARG,
-    OPUS_INTERNAL_ERROR, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+use crate::{
+    OpusRepacketizer,
+    arch::{Arch, opus_select_arch},
+    celt::{
+        celt_encoder::{OpusCustomEncoder, SILKInfo, celt_encode_with_ec},
+        entcode::ec_tell,
+        entenc::{EcEnc, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint},
+        mathops::{celt_exp2, celt_maxabs16, celt_sqrt},
+        pitch::celt_inner_prod,
+    },
+    opus::{
+        analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState},
+        opus_defines::{
+            OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT,
+            OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_RESTRICTED_SILK,
+            OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG, OPUS_BANDWIDTH_FULLBAND,
+            OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND, OPUS_BANDWIDTH_SUPERWIDEBAND,
+            OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX, OPUS_BUFFER_TOO_SMALL,
+            OPUS_FRAMESIZE_2_5_MS, OPUS_FRAMESIZE_40_MS, OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG,
+            OPUS_INTERNAL_ERROR, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+        },
+        opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
+    },
+    opus_packet_pad,
+    silk::{
+        define::{
+            DTX_ACTIVITY_THRESHOLD, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
+            TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION,
+        },
+        enc_api::{silk_EncControlStruct, silk_encode_api, silk_init_encoder_api},
+        float::structs_flp::silk_encoder,
+        lin2log::silk_lin2log,
+        log2lin::silk_log2lin,
+        tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
+    },
 };
-use crate::opus::opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY};
-use crate::silk::define::{
-    DTX_ACTIVITY_THRESHOLD, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
-    TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION,
-};
-use crate::silk::enc_api::silk_EncControlStruct;
-use crate::silk::enc_api::{silk_encode_api, silk_init_encoder_api};
-use crate::silk::float::structs_flp::silk_encoder;
-use crate::silk::lin2log::silk_lin2log;
-use crate::silk::log2lin::silk_log2lin;
-use crate::silk::tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2};
-use crate::{opus_packet_pad, OpusRepacketizer};
 
 #[derive(Clone)]
 #[repr(C)]
@@ -1390,8 +1399,10 @@ fn estimate_dred_bitrate(
     target_bits: i32,
     target_chunks: &mut i32,
 ) -> i32 {
-    use crate::dnn::dred::coding::compute_quantizer;
-    use crate::dnn::dred::config::{DRED_EXPERIMENTAL_BYTES, DRED_NUM_REDUNDANCY_FRAMES};
+    use crate::dnn::dred::{
+        coding::compute_quantizer,
+        config::{DRED_EXPERIMENTAL_BYTES, DRED_NUM_REDUNDANCY_FRAMES},
+    };
 
     // Signaling DRED costs 3 bytes.
     let mut bits: f32 = 8.0 * (3 + DRED_EXPERIMENTAL_BYTES) as f32;
@@ -2569,11 +2580,7 @@ impl OpusEncoder {
                         let em_val = self.energy_masking[(21 * c + i) as usize];
                         let mut mask: f32 =
                             if (if em_val < 0.5f32 { em_val } else { 0.5f32 }) > -2.0f32 {
-                                if em_val < 0.5f32 {
-                                    em_val
-                                } else {
-                                    0.5f32
-                                }
+                                if em_val < 0.5f32 { em_val } else { 0.5f32 }
                             } else {
                                 -2.0f32
                             };
@@ -3155,11 +3162,13 @@ impl OpusEncoder {
         let mut extensions: Vec<crate::opus::extensions::OpusExtensionData> = Vec::new();
         #[cfg(feature = "dred")]
         {
-            use crate::dnn::dred::config::{
-                DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
-                DRED_MAX_DATA_SIZE, DRED_MIN_BYTES, DRED_NUM_REDUNDANCY_FRAMES,
+            use crate::dnn::dred::{
+                config::{
+                    DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
+                    DRED_MAX_DATA_SIZE, DRED_MIN_BYTES, DRED_NUM_REDUNDANCY_FRAMES,
+                },
+                encoder::dred_encode_silk_frame,
             };
-            use crate::dnn::dred::encoder::dred_encode_silk_frame;
 
             if self.dred_duration > 0 && self.dred_encoder.loaded && first_frame != 0 {
                 let mut buf = [0u8; DRED_MAX_DATA_SIZE];
@@ -3343,7 +3352,7 @@ fn opus_encode24(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::opus::opus_defines::{OPUS_FRAMESIZE_10_MS, OPUS_FRAMESIZE_5_MS};
+    use crate::opus::opus_defines::{OPUS_FRAMESIZE_5_MS, OPUS_FRAMESIZE_10_MS};
 
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {

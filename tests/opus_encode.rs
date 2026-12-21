@@ -10,12 +10,11 @@
 
 mod test_common;
 
-use opurs::internals::OPUS_AUTO;
 use opurs::{
-    opus_packet_pad, opus_packet_parse, opus_packet_unpad, Application, Bandwidth, Bitrate,
-    Channels, FrameSize, OpusDecoder, OpusEncoder, SampleRate, Signal,
+    Application, Bandwidth, Bitrate, Channels, FrameSize, OpusDecoder, OpusEncoder, SampleRate,
+    Signal, internals::OPUS_AUTO, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
 };
-use test_common::{debruijn2, TestRng};
+use test_common::{TestRng, debruijn2};
 
 /// Fixed seed matching upstream test (argv[1] = 42).
 const TEST_SEED: u32 = 42;

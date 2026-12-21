@@ -2,9 +2,9 @@
 //!
 //! Upstream C: `celt/mathops.c`
 
-use crate::silk::macros::EC_CLZ0;
-
 use std::f32::consts::PI;
+
+use crate::silk::macros::EC_CLZ0;
 
 pub const C_A: f32 = 0.43157974f32;
 pub const C_B: f32 = 0.678_484_f32;
@@ -111,11 +111,7 @@ pub fn celt_maxabs16(x: &[f32]) -> f32 {
         maxval = if maxval > v { maxval } else { v };
         minval = if minval < v { minval } else { v };
     }
-    if maxval > -minval {
-        maxval
-    } else {
-        -minval
-    }
+    if maxval > -minval { maxval } else { -minval }
 }
 
 // the functions below are analogous to the macros defined in mathops.h header.

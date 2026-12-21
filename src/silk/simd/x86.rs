@@ -8,16 +8,18 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
-use crate::silk::define::{
-    DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH,
-    NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
+use crate::silk::{
+    define::{
+        DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH,
+        NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
+    },
+    inlines::{silk_div32_varq, silk_inverse32_varq},
+    nsq_del_dec::{
+        NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, copy_del_dec_state_partial,
+    },
+    sigproc_fix::silk_rand,
+    structs::{NsqConfig, SideInfoIndices, silk_encoder_state, silk_nsq_state},
 };
-use crate::silk::inlines::{silk_div32_varq, silk_inverse32_varq};
-use crate::silk::nsq_del_dec::{
-    copy_del_dec_state_partial, NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair,
-};
-use crate::silk::sigproc_fix::silk_rand;
-use crate::silk::structs::{silk_encoder_state, silk_nsq_state, NsqConfig, SideInfoIndices};
 
 /// Loads `v[i..i + 8]`.
 #[target_feature(enable = "sse2")]
@@ -185,7 +187,6 @@ pub fn silk_noise_shape_quantizer_short_prediction_sse4_1(
 /// SSE2 implementation of VAD energy accumulation.
 /// Computes sum of (X[_i] >> 3)^2 for _i in 0..len.
 /// Port of `silk/x86/VAD_sse4_1.c` inner loop (uses only SSE2 instructions).
-///
 #[target_feature(enable = "sse2")]
 pub fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
     let mut acc = _mm_setzero_si128();
@@ -351,7 +352,6 @@ pub fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
 
 /// SSE4.1 implementation of `silk_nsq_del_dec_scale_states`.
 /// SIMD-accelerated input scaling and gain adjustment loops.
-///
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
 pub fn silk_nsq_del_dec_scale_states_sse4_1(
@@ -469,7 +469,6 @@ pub fn silk_nsq_del_dec_scale_states_sse4_1(
 
 /// SSE4.1 implementation of `silk_noise_shape_quantizer_del_dec`.
 /// SIMD-accelerated LPC and LTP prediction with scalar noise shaping and quantization.
-///
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
 pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
@@ -1966,8 +1965,7 @@ pub fn silk_nsq_del_dec_avx2(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    use crate::silk::define::MAX_LPC_ORDER;
-    use crate::silk::tables_other::SILK_QUANTIZATION_OFFSETS_Q10;
+    use crate::silk::{define::MAX_LPC_ORDER, tables_other::SILK_QUANTIZATION_OFFSETS_Q10};
 
     let ltp_mem_len = ps_enc_c.ltp_mem_length;
     let frame_len = ps_enc_c.frame_length;

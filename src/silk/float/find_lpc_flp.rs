@@ -2,14 +2,18 @@
 //!
 //! Upstream c: `silk/float/find_LPC_FLP.c`
 
-use crate::silk::define::MAX_NB_SUBFR;
-use crate::silk::float::burg_modified_flp::silk_burg_modified_flp;
-use crate::silk::float::energy_flp::silk_energy_flp;
-use crate::silk::float::lpc_analysis_filter_flp::silk_lpc_analysis_filter_flp;
-use crate::silk::float::wrappers_flp::{silk_a2nlsf_flp, silk_nlsf2a_flp};
-use crate::silk::interpolate::silk_interpolate;
-use crate::silk::structs::silk_encoder_state;
-use crate::silk::typedefs::SILK_FLOAT_MAX;
+use crate::silk::{
+    define::MAX_NB_SUBFR,
+    float::{
+        burg_modified_flp::silk_burg_modified_flp,
+        energy_flp::silk_energy_flp,
+        lpc_analysis_filter_flp::silk_lpc_analysis_filter_flp,
+        wrappers_flp::{silk_a2nlsf_flp, silk_nlsf2a_flp},
+    },
+    interpolate::silk_interpolate,
+    structs::silk_encoder_state,
+    typedefs::SILK_FLOAT_MAX,
+};
 
 /// Upstream c: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
 pub fn silk_find_lpc_flp(

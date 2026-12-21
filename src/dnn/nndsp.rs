@@ -2,10 +2,11 @@
 //!
 //! Upstream C: `dnn/nndsp.c`, `dnn/nndsp.h`
 
-use crate::arch::Arch;
-use crate::celt::mathops::celt_log;
-use crate::celt::pitch::celt_pitch_xcorr;
-use crate::dnn::nnet::*;
+use crate::{
+    arch::Arch,
+    celt::{mathops::celt_log, pitch::celt_pitch_xcorr},
+    dnn::nnet::*,
+};
 
 pub const ADACONV_MAX_KERNEL_SIZE: usize = 32;
 pub const ADACONV_MAX_INPUT_CHANNELS: usize = 3;

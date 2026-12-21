@@ -2,16 +2,21 @@
 //!
 //! Upstream c: `silk/encode_pulses.c`
 
-use crate::celt::entenc::{ec_enc_icdf, EcEnc};
-use crate::silk::code_signs::silk_encode_signs;
-use crate::silk::define::{N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH, SILK_MAX_PULSES};
-use crate::silk::shell_coder::silk_shell_encoder;
-use crate::silk::tables_other::SILK_LSB_ICDF;
-use crate::silk::tables_pulses_per_block::{
-    SILK_MAX_PULSES_TABLE, SILK_PULSES_PER_BLOCK_BITS_Q5, SILK_PULSES_PER_BLOCK_ICDF,
-    SILK_RATE_LEVELS_BITS_Q5, SILK_RATE_LEVELS_ICDF,
-};
 use itertools::izip;
+
+use crate::{
+    celt::entenc::{EcEnc, ec_enc_icdf},
+    silk::{
+        code_signs::silk_encode_signs,
+        define::{N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH, SILK_MAX_PULSES},
+        shell_coder::silk_shell_encoder,
+        tables_other::SILK_LSB_ICDF,
+        tables_pulses_per_block::{
+            SILK_MAX_PULSES_TABLE, SILK_PULSES_PER_BLOCK_BITS_Q5, SILK_PULSES_PER_BLOCK_ICDF,
+            SILK_RATE_LEVELS_BITS_Q5, SILK_RATE_LEVELS_ICDF,
+        },
+    },
+};
 
 /// Upstream c: silk/encode_pulses.c:combine_and_check
 #[inline]

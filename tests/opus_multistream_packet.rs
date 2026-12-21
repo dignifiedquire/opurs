@@ -3,11 +3,13 @@
 
 #![cfg(feature = "tools")]
 
-use libopus_sys::opus_multistream_packet_pad as c_multistream_packet_pad;
-use libopus_sys::opus_multistream_packet_unpad as c_multistream_packet_unpad;
+use libopus_sys::{
+    opus_multistream_packet_pad as c_multistream_packet_pad,
+    opus_multistream_packet_unpad as c_multistream_packet_unpad,
+};
 use opurs::{
-    opus_multistream_packet_pad, opus_multistream_packet_unpad, opus_packet_parse, Application,
-    Channels, ErrorCode, OpusEncoder, ParsedPacket, SampleRate,
+    Application, Channels, ErrorCode, OpusEncoder, ParsedPacket, SampleRate,
+    opus_multistream_packet_pad, opus_multistream_packet_unpad, opus_packet_parse,
 };
 
 fn encode_size(size: i32, out: &mut [u8]) -> usize {

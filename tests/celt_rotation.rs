@@ -7,7 +7,7 @@
 /// Upstream C: celt/tests/test_unit_rotation.c
 mod test_common;
 
-use opurs::internals::{exp_rotation, SPREAD_NORMAL};
+use opurs::internals::{SPREAD_NORMAL, exp_rotation};
 use test_common::TestRng;
 
 /// Test rotation for given (N, K) parameters.

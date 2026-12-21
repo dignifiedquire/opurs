@@ -2,19 +2,21 @@
 //!
 //! Upstream c: `silk/float/wrappers_FLP.c`
 
-use crate::arch::Arch;
-use crate::silk::a2nlsf::silk_a2nlsf;
-use crate::silk::nlsf2a::silk_nlsf2a;
-
-use crate::silk::define::{LTP_ORDER, MAX_SHAPE_LPC_ORDER, TYPE_VOICED};
-use crate::silk::float::sigproc_flp::silk_float2int;
-use crate::silk::float::structs_flp::silk_encoder_control_FLP;
-use crate::silk::nsq::silk_nsq;
-use crate::silk::nsq_del_dec::silk_nsq_del_dec;
-use crate::silk::process_nlsfs::silk_process_nlsfs;
-use crate::silk::quant_ltp_gains::silk_quant_ltp_gains;
-use crate::silk::structs::{silk_encoder_state, silk_nsq_state, NsqConfig, SideInfoIndices};
-use crate::silk::tables_other::SILK_LTPSCALES_TABLE_Q14;
+use crate::{
+    arch::Arch,
+    silk::{
+        a2nlsf::silk_a2nlsf,
+        define::{LTP_ORDER, MAX_SHAPE_LPC_ORDER, TYPE_VOICED},
+        float::{sigproc_flp::silk_float2int, structs_flp::silk_encoder_control_FLP},
+        nlsf2a::silk_nlsf2a,
+        nsq::silk_nsq,
+        nsq_del_dec::silk_nsq_del_dec,
+        process_nlsfs::silk_process_nlsfs,
+        quant_ltp_gains::silk_quant_ltp_gains,
+        structs::{NsqConfig, SideInfoIndices, silk_encoder_state, silk_nsq_state},
+        tables_other::SILK_LTPSCALES_TABLE_Q14,
+    },
+};
 
 /// Upstream c: silk/float/wrappers_FLP.c:silk_A2NLSF_FLP
 pub fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {

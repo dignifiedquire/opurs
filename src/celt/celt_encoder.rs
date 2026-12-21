@@ -2,10 +2,12 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
-use crate::arch::Arch;
-use crate::celt::bands::{
-    compute_band_energies, haar1, hysteresis_decision, normalise_bands, quant_all_bands,
-    spreading_decision, SPREAD_AGGRESSIVE, SPREAD_NONE, SPREAD_NORMAL,
+use crate::{
+    arch::Arch,
+    celt::bands::{
+        SPREAD_AGGRESSIVE, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies, haar1,
+        hysteresis_decision, normalise_bands, quant_all_bands, spreading_decision,
+    },
 };
 
 const CELT_SIG_SCALE: f32 = 32768.0;
@@ -17,32 +19,37 @@ pub struct SILKInfo {
     pub offset: i32,
 }
 
-use crate::celt::common::{
-    comb_filter, init_caps, resampling_factor, SPREAD_ICDF, TAPSET_ICDF, TF_SELECT_TABLE, TRIM_ICDF,
-};
-use crate::celt::common::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD};
-use crate::celt::entcode::{ec_get_error, ec_tell, ec_tell_frac, BITRES};
-use crate::celt::entenc::{
-    ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init, ec_enc_shrink,
-    ec_enc_uint, EcEnc,
-};
-use crate::celt::mathops::{celt_exp2, celt_log2, celt_maxabs16, celt_sqrt};
-use crate::celt::mdct::mdct_forward;
 #[cfg(feature = "qext")]
 use crate::celt::modes::compute_qext_mode;
-use crate::celt::modes::{opus_custom_mode_create, OpusCustomMode};
-use crate::celt::pitch::{celt_inner_prod, pitch_downsample, pitch_search, remove_doubling};
-use crate::celt::quant_bands::{
-    amp2_log2, quant_coarse_energy, quant_energy_finalise, quant_fine_energy, E_MEANS,
-};
-use crate::celt::rate::clt_compute_allocation;
 #[cfg(feature = "qext")]
 use crate::celt::rate::clt_compute_extra_allocation;
-
-use crate::error::ErrorCode;
-use crate::opus::analysis::AnalysisInfo;
-use crate::opus::opus_defines::{OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_INTERNAL_ERROR};
-use crate::silk::macros::EC_CLZ0;
+use crate::{
+    celt::{
+        common::{
+            COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, SPREAD_ICDF, TAPSET_ICDF, TF_SELECT_TABLE,
+            TRIM_ICDF, comb_filter, init_caps, resampling_factor,
+        },
+        entcode::{BITRES, ec_get_error, ec_tell, ec_tell_frac},
+        entenc::{
+            EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
+            ec_enc_shrink, ec_enc_uint,
+        },
+        mathops::{celt_exp2, celt_log2, celt_maxabs16, celt_sqrt},
+        mdct::mdct_forward,
+        modes::{OpusCustomMode, opus_custom_mode_create},
+        pitch::{celt_inner_prod, pitch_downsample, pitch_search, remove_doubling},
+        quant_bands::{
+            E_MEANS, amp2_log2, quant_coarse_energy, quant_energy_finalise, quant_fine_energy,
+        },
+        rate::clt_compute_allocation,
+    },
+    error::ErrorCode,
+    opus::{
+        analysis::AnalysisInfo,
+        opus_defines::{OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_INTERNAL_ERROR},
+    },
+    silk::macros::EC_CLZ0,
+};
 
 ///
 /// The C version uses a flexible array member (`in_mem[1]`) at the end of the struct
@@ -1415,22 +1422,14 @@ fn median_of_5(x: &[f32]) -> f32 {
     }
     if t2 > t1 {
         if t1 < t3 {
-            if t2 < t3 {
-                t2
-            } else {
-                t3
-            }
+            if t2 < t3 { t2 } else { t3 }
         } else if t4 < t1 {
             t4
         } else {
             t1
         }
     } else if t2 < t3 {
-        if t1 < t3 {
-            t1
-        } else {
-            t3
-        }
+        if t1 < t3 { t1 } else { t3 }
     } else if t2 < t4 {
         t2
     } else {
@@ -2683,11 +2682,7 @@ pub fn celt_encode_with_ec<'b>(
         let max_allowed: i32 = if (if (if tell == 1 { 2 } else { 0 })
             > (vbr_rate + vbr_bound - st.vbr_reservoir) >> (3 + 3)
         {
-            if tell == 1 {
-                2
-            } else {
-                0
-            }
+            if tell == 1 { 2 } else { 0 }
         } else {
             (vbr_rate + vbr_bound - st.vbr_reservoir) >> (3 + 3)
         }) < nb_available_bytes
@@ -2695,11 +2690,7 @@ pub fn celt_encode_with_ec<'b>(
             if (if tell == 1 { 2 } else { 0 })
                 > (vbr_rate + vbr_bound - st.vbr_reservoir) >> (3 + 3)
             {
-                if tell == 1 {
-                    2
-                } else {
-                    0
-                }
+                if tell == 1 { 2 } else { 0 }
             } else {
                 (vbr_rate + vbr_bound - st.vbr_reservoir) >> (3 + 3)
             }
@@ -2947,111 +2938,108 @@ pub fn celt_encode_with_ec<'b>(
     } else {
         Some(&st.energy_mask[..(coded_channels * nb_ebands) as usize])
     };
-    if let Some(energy_mask) = energy_mask {
-        if hybrid == 0 && st.lfe == 0 {
-            let mut midband: i32;
-            let mut count_dynalloc: i32;
-            let mut mask_avg: f32 = 0 as f32;
-            let mut diff: f32 = 0 as f32;
-            let mut count: i32 = 0;
-            let mask_end: i32 = if 2 > st.last_coded_bands {
-                2
-            } else {
-                st.last_coded_bands
-            };
-            c = 0;
-            while c < channels {
-                i = 0;
-                while i < mask_end {
-                    let mut mask: f32;
-                    mask = if (if energy_mask[(nb_ebands * c + i) as usize] < 0.25f32 {
+    if let Some(energy_mask) = energy_mask
+        && hybrid == 0
+        && st.lfe == 0
+    {
+        let mut midband: i32;
+        let mut count_dynalloc: i32;
+        let mut mask_avg: f32 = 0 as f32;
+        let mut diff: f32 = 0 as f32;
+        let mut count: i32 = 0;
+        let mask_end: i32 = if 2 > st.last_coded_bands {
+            2
+        } else {
+            st.last_coded_bands
+        };
+        c = 0;
+        while c < channels {
+            i = 0;
+            while i < mask_end {
+                let mut mask: f32;
+                mask = if (if energy_mask[(nb_ebands * c + i) as usize] < 0.25f32 {
+                    energy_mask[(nb_ebands * c + i) as usize]
+                } else {
+                    0.25f32
+                }) > -2.0f32
+                {
+                    if energy_mask[(nb_ebands * c + i) as usize] < 0.25f32 {
                         energy_mask[(nb_ebands * c + i) as usize]
                     } else {
                         0.25f32
-                    }) > -2.0f32
-                    {
-                        if energy_mask[(nb_ebands * c + i) as usize] < 0.25f32 {
-                            energy_mask[(nb_ebands * c + i) as usize]
-                        } else {
-                            0.25f32
-                        }
-                    } else {
-                        -2.0f32
-                    };
-                    if mask > 0 as f32 {
-                        mask *= 0.5f32;
                     }
-                    mask_avg += mask
-                        * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32) as f32;
-                    count += e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32;
-                    diff += mask * (1 + 2 * i - mask_end) as f32;
-                    i += 1;
-                }
-                c += 1;
-            }
-            assert!(count > 0);
-            mask_avg /= count as f32;
-            mask_avg += 0.2f32;
-            diff = diff * 6_f32 / (channels * (mask_end - 1) * (mask_end + 1) * mask_end) as f32;
-            diff *= 0.5f32;
-            diff = if (if diff < 0.031f32 { diff } else { 0.031f32 }) > -0.031f32 {
-                if diff < 0.031f32 {
-                    diff
                 } else {
-                    0.031f32
+                    -2.0f32
+                };
+                if mask > 0 as f32 {
+                    mask *= 0.5f32;
                 }
-            } else {
-                -0.031f32
-            };
-            midband = 0;
-            while (e_bands[(midband + 1) as usize] as i32) < e_bands[mask_end as usize] as i32 / 2 {
-                midband += 1;
-            }
-            count_dynalloc = 0;
-            i = 0;
-            while i < mask_end {
-                let mut unmask: f32;
-                let lin: f32 = mask_avg + diff * (i - midband) as f32;
-                if channels == 2 {
-                    unmask = if energy_mask[i as usize] > energy_mask[(nb_ebands + i) as usize] {
-                        energy_mask[i as usize]
-                    } else {
-                        energy_mask[(nb_ebands + i) as usize]
-                    };
-                } else {
-                    unmask = energy_mask[i as usize];
-                }
-                unmask = if unmask < 0.0f32 { unmask } else { 0.0f32 };
-                unmask -= lin;
-                if unmask > 0.25f32 {
-                    surround_dynalloc[i as usize] = unmask - 0.25f32;
-                    count_dynalloc += 1;
-                }
+                mask_avg +=
+                    mask * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32) as f32;
+                count += e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32;
+                diff += mask * (1 + 2 * i - mask_end) as f32;
                 i += 1;
             }
-            if count_dynalloc >= 3 {
-                mask_avg += 0.25f32;
-                if mask_avg > 0 as f32 {
-                    mask_avg = 0 as f32;
-                    diff = 0 as f32;
-                    surround_dynalloc[..mask_end as usize].fill(0.0);
+            c += 1;
+        }
+        assert!(count > 0);
+        mask_avg /= count as f32;
+        mask_avg += 0.2f32;
+        diff = diff * 6_f32 / (channels * (mask_end - 1) * (mask_end + 1) * mask_end) as f32;
+        diff *= 0.5f32;
+        diff = if (if diff < 0.031f32 { diff } else { 0.031f32 }) > -0.031f32 {
+            if diff < 0.031f32 { diff } else { 0.031f32 }
+        } else {
+            -0.031f32
+        };
+        midband = 0;
+        while (e_bands[(midband + 1) as usize] as i32) < e_bands[mask_end as usize] as i32 / 2 {
+            midband += 1;
+        }
+        count_dynalloc = 0;
+        i = 0;
+        while i < mask_end {
+            let mut unmask: f32;
+            let lin: f32 = mask_avg + diff * (i - midband) as f32;
+            if channels == 2 {
+                unmask = if energy_mask[i as usize] > energy_mask[(nb_ebands + i) as usize] {
+                    energy_mask[i as usize]
                 } else {
-                    i = 0;
-                    while i < mask_end {
-                        surround_dynalloc[i as usize] =
-                            if 0 as f32 > surround_dynalloc[i as usize] - 0.25f32 {
-                                0 as f32
-                            } else {
-                                surround_dynalloc[i as usize] - 0.25f32
-                            };
-                        i += 1;
-                    }
+                    energy_mask[(nb_ebands + i) as usize]
+                };
+            } else {
+                unmask = energy_mask[i as usize];
+            }
+            unmask = if unmask < 0.0f32 { unmask } else { 0.0f32 };
+            unmask -= lin;
+            if unmask > 0.25f32 {
+                surround_dynalloc[i as usize] = unmask - 0.25f32;
+                count_dynalloc += 1;
+            }
+            i += 1;
+        }
+        if count_dynalloc >= 3 {
+            mask_avg += 0.25f32;
+            if mask_avg > 0 as f32 {
+                mask_avg = 0 as f32;
+                diff = 0 as f32;
+                surround_dynalloc[..mask_end as usize].fill(0.0);
+            } else {
+                i = 0;
+                while i < mask_end {
+                    surround_dynalloc[i as usize] =
+                        if 0 as f32 > surround_dynalloc[i as usize] - 0.25f32 {
+                            0 as f32
+                        } else {
+                            surround_dynalloc[i as usize] - 0.25f32
+                        };
+                    i += 1;
                 }
             }
-            mask_avg += 0.2f32;
-            surround_trim = 64_f32 * diff;
-            surround_masking = mask_avg;
         }
+        mask_avg += 0.2f32;
+        surround_trim = 64_f32 * diff;
+        surround_masking = mask_avg;
     }
     if st.lfe == 0 {
         let mut follow: f32 = -10.0f32;
@@ -3528,8 +3516,10 @@ pub fn celt_encode_with_ec<'b>(
     }
     #[cfg(feature = "qext")]
     if st.enable_qext != 0 {
-        use crate::celt::modes::data_96000::{NB_QEXT_BANDS, QEXT_EXTENSION_ID};
-        use crate::opus::opus_encoder::bitrate_to_bits;
+        use crate::{
+            celt::modes::data_96000::{NB_QEXT_BANDS, QEXT_EXTENSION_ID},
+            opus::opus_encoder::bitrate_to_bits,
+        };
 
         // QEXT gets no bits for the first 80 kb/s per channel, then 80% of the excess.
         let offset = bitrate_to_bits(channels * 80000, mode.fs, frame_size) / 8;

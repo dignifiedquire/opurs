@@ -3,7 +3,7 @@
 //!
 //! Run with: `cargo bench --features "dnn,builtin-weights" --bench dnn_codec`
 
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 
 const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE: usize = 960; // 20ms at 48kHz

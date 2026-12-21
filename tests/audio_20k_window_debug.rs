@@ -1,10 +1,11 @@
 #![cfg(feature = "tools")]
 
-use opurs::tools::demo::{
-    opus_demo_encode, Application, Channels, DnnOptions, EncodeArgs, EncoderOptions, FrameSize,
-    OpusBackend, SampleRate,
-};
 use std::path::PathBuf;
+
+use opurs::tools::demo::{
+    Application, Channels, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, OpusBackend,
+    SampleRate, opus_demo_encode,
+};
 
 fn first_mux_packet_diff(upstream: &[u8], rust: &[u8]) -> Option<(usize, String)> {
     let mut upos = 0usize;

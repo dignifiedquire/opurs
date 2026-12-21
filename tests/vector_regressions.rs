@@ -2,11 +2,12 @@
 
 #![cfg(feature = "tools")]
 
-use opurs::tools::demo::{
-    opus_demo_encode, Application, Channels, DnnOptions, EncodeArgs, EncoderOptions, FrameSize,
-    OpusBackend, SampleRate,
-};
 use std::path::PathBuf;
+
+use opurs::tools::demo::{
+    Application, Channels, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, OpusBackend,
+    SampleRate, opus_demo_encode,
+};
 
 const TESTVECTOR11_PREFIX_SECONDS: usize = 3;
 

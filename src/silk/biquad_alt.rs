@@ -2,8 +2,10 @@
 //!
 //! Upstream c: `silk/biquad_alt.c`
 
-use crate::silk::macros::{silk_smlawb, silk_smulwb};
-use crate::silk::sigproc_fix::{silk_rshift_round, silk_sat16};
+use crate::silk::{
+    macros::{silk_smlawb, silk_smulwb},
+    sigproc_fix::{silk_rshift_round, silk_sat16},
+};
 
 ///
 /// Second Order ARMA filter, alternative implementation

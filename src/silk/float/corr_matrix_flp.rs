@@ -2,9 +2,11 @@
 //!
 //! Upstream c: `silk/float/corrMatrix_FLP.c`
 
-use crate::silk::float::inner_product_flp::silk_inner_product2_flp;
-use crate::util::nalgebra::MatrixViewRMut;
-use nalgebra::{Dim, DimAdd, DimDiff, DimSub, DimSum, VectorView, U1};
+use nalgebra::{Dim, DimAdd, DimDiff, DimSub, DimSum, U1, VectorView};
+
+use crate::{
+    silk::float::inner_product_flp::silk_inner_product2_flp, util::nalgebra::MatrixViewRMut,
+};
 
 // Correlation matrix computations for LS estimate.
 

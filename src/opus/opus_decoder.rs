@@ -2,29 +2,35 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
-use crate::arch::opus_select_arch;
-use crate::celt::celt_decoder::{celt_decode_with_ec, celt_decoder_init, OpusCustomDecoder};
-use crate::celt::entcode::ec_tell;
-use crate::celt::entdec::EcDec;
-use crate::celt::entdec::{ec_dec_bit_logp, ec_dec_init, ec_dec_uint};
-use crate::celt::float_cast::{celt_float2int16, float2int};
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
-use crate::celt::mathops::celt_exp2;
-use crate::enums::{Channels, SampleRate};
-use crate::error::ErrorCode;
-use crate::opus::opus_defines::{
-    OPUS_BAD_ARG, OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND,
-    OPUS_BANDWIDTH_SUPERWIDEBAND, OPUS_BANDWIDTH_WIDEBAND, OPUS_BUFFER_TOO_SMALL,
-    OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET,
-};
 #[cfg(feature = "dred")]
 use crate::opus::opus_defines::{OPUS_OK, OPUS_UNIMPLEMENTED};
-use crate::opus::opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY};
-use crate::opus::packet::{opus_packet_parse, opus_packet_parse_impl, opus_pcm_soft_clip_impl};
-use crate::opus_packet_get_samples_per_frame;
-use crate::silk::dec_api::{silk_DecControlStruct, silk_decoder};
-use crate::silk::dec_api::{silk_decode, silk_init_decoder, silk_reset_decoder};
+use crate::{
+    arch::opus_select_arch,
+    celt::{
+        celt_decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
+        entcode::ec_tell,
+        entdec::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint},
+        float_cast::{celt_float2int16, float2int},
+        mathops::celt_exp2,
+    },
+    enums::{Channels, SampleRate},
+    error::ErrorCode,
+    opus::{
+        opus_defines::{
+            OPUS_BAD_ARG, OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND,
+            OPUS_BANDWIDTH_NARROWBAND, OPUS_BANDWIDTH_SUPERWIDEBAND, OPUS_BANDWIDTH_WIDEBAND,
+            OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET,
+        },
+        opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
+        packet::{opus_packet_parse, opus_packet_parse_impl, opus_pcm_soft_clip_impl},
+    },
+    opus_packet_get_samples_per_frame,
+    silk::dec_api::{
+        silk_DecControlStruct, silk_decode, silk_decoder, silk_init_decoder, silk_reset_decoder,
+    },
+};
 #[cfg(feature = "dred")]
 use crate::{
     dnn::dred::{
@@ -33,7 +39,7 @@ use crate::{
             DRED_NUM_FEATURES, DRED_NUM_REDUNDANCY_FRAMES,
         },
         decoder::{
-            dred_ec_decode, opus_dred_process as dred_process_impl, OpusDRED, OpusDREDDecoder,
+            OpusDRED, OpusDREDDecoder, dred_ec_decode, opus_dred_process as dred_process_impl,
         },
     },
     dnn::lpcnet::{lpcnet_plc_fec_add, lpcnet_plc_fec_clear},
@@ -1214,11 +1220,7 @@ fn opus_decode_frame(
     }
     st.prev_mode = mode;
     st.prev_redundancy = (redundancy != 0 && celt_to_silk == 0) as i32;
-    if celt_ret < 0 {
-        celt_ret
-    } else {
-        audiosize
-    }
+    if celt_ret < 0 { celt_ret } else { audiosize }
 }
 
 #[cfg(feature = "dred")]
@@ -1691,11 +1693,7 @@ pub fn opus_packet_get_bandwidth(toc: u8) -> crate::enums::Bandwidth {
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
 pub(crate) fn opus_packet_get_nb_channels_raw(toc: u8) -> i32 {
-    if toc as i32 & 0x4 != 0 {
-        2
-    } else {
-        1
-    }
+    if toc as i32 & 0x4 != 0 { 2 } else { 1 }
 }
 
 /// Return the stream channel count encoded in the TOC byte.

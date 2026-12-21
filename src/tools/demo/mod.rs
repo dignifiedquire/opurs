@@ -17,20 +17,21 @@
 mod backend;
 mod input;
 
-pub use self::backend::OpusBackend;
-use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend};
+use std::io::{Cursor, Read, Write};
 
-pub use input::Complexity as complexity;
+use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 pub use input::{
-    parse_multistream_mapping, Application, Bandwidth, Channels, CommonOptions, Complexity,
+    Application, Bandwidth, Channels, CommonOptions, Complexity as complexity, Complexity,
     DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs,
-    MultistreamEncodeArgs, MultistreamLayout, SampleRate,
+    MultistreamEncodeArgs, MultistreamLayout, SampleRate, parse_multistream_mapping,
 };
 
-use crate::opus::opus_defines::{OPUS_AUTO, OPUS_FRAMESIZE_ARG};
-use crate::opus_strerror;
-use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
-use std::io::{Cursor, Read, Write};
+pub use self::backend::OpusBackend;
+use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend};
+use crate::{
+    opus::opus_defines::{OPUS_AUTO, OPUS_FRAMESIZE_ARG},
+    opus_strerror,
+};
 
 pub const MAX_PACKET: usize = 1500;
 const MAX_FRAME_SIZE: usize = 48000 * 2;
@@ -252,25 +253,26 @@ fn opus_demo_decode_impl<B: OpusBackendTrait>(
         #[cfg(feature = "dred")]
         let mut dred_input = 0i32;
         #[cfg(feature = "dred")]
-        if !lost && lost_count > 0 {
-            if let Some((dred_dec, dred)) = dred_state.as_mut() {
-                let mut output_samples = B::dec_get_last_packet_duration(&mut dec);
-                if output_samples <= 0 {
-                    output_samples = (usize::from(sample_rate) as i32 / 50).max(1);
-                }
-                let max_dred_samples =
-                    (usize::from(sample_rate) as i32).min((lost_count * output_samples).max(0));
-                let mut dred_end = 0;
-                let ret = B::dred_parse(
-                    dred_dec,
-                    dred,
-                    packet_slice,
-                    max_dred_samples,
-                    usize::from(sample_rate) as i32,
-                    &mut dred_end,
-                );
-                dred_input = if ret > 0 { ret } else { 0 };
+        if !lost
+            && lost_count > 0
+            && let Some((dred_dec, dred)) = dred_state.as_mut()
+        {
+            let mut output_samples = B::dec_get_last_packet_duration(&mut dec);
+            if output_samples <= 0 {
+                output_samples = (usize::from(sample_rate) as i32 / 50).max(1);
             }
+            let max_dred_samples =
+                (usize::from(sample_rate) as i32).min((lost_count * output_samples).max(0));
+            let mut dred_end = 0;
+            let ret = B::dred_parse(
+                dred_dec,
+                dred,
+                packet_slice,
+                max_dred_samples,
+                usize::from(sample_rate) as i32,
+                &mut dred_end,
+            );
+            dred_input = if ret > 0 { ret } else { 0 };
         }
 
         for fr in 0..run_decoder {
@@ -577,8 +579,9 @@ fn opus_demo_decode_multistream_impl<B: OpusBackendTrait>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::panic::{self, AssertUnwindSafe};
+
+    use super::*;
 
     fn panic_message(err: Box<dyn std::any::Any + Send>) -> String {
         if let Some(s) = err.downcast_ref::<&str>() {

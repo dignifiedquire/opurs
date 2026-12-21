@@ -5,8 +5,11 @@
 #![forbid(unsafe_code)]
 
 use clap::Parser;
-use opurs::tools::demo::{Channels, SampleRate};
-use opurs::tools::{opus_compare, CompareParams, CompareResult};
+use opurs::tools::{
+    CompareParams, CompareResult,
+    demo::{Channels, SampleRate},
+    opus_compare,
+};
 
 #[derive(Parser)]
 struct Args {

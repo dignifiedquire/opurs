@@ -31,28 +31,30 @@ pub struct silk_DecControlStruct {
 pub const FLAG_DECODE_NORMAL: i32 = 0;
 pub const FLAG_DECODE_LBRR: i32 = 2;
 pub const FLAG_PACKET_LOST: i32 = 1;
-use crate::celt::entdec::{ec_dec_bit_logp, ec_dec_icdf, EcDec};
-use crate::silk::decode_frame::silk_decode_frame;
-use crate::silk::decode_indices::silk_decode_indices;
-use crate::silk::decode_pulses::silk_decode_pulses;
-use crate::silk::decoder_set_fs::silk_decoder_set_fs;
-use crate::silk::define::{
-    CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING, MAX_API_FS_KHZ,
-    MAX_FRAME_LENGTH, MAX_FRAME_LENGTH_MS, SHELL_CODEC_FRAME_LENGTH, TYPE_NO_VOICE_ACTIVITY,
-    TYPE_VOICED,
+use crate::{
+    celt::entdec::{EcDec, ec_dec_bit_logp, ec_dec_icdf},
+    silk::{
+        decode_frame::silk_decode_frame,
+        decode_indices::silk_decode_indices,
+        decode_pulses::silk_decode_pulses,
+        decoder_set_fs::silk_decoder_set_fs,
+        define::{
+            CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
+            MAX_API_FS_KHZ, MAX_FRAME_LENGTH, MAX_FRAME_LENGTH_MS, SHELL_CODEC_FRAME_LENGTH,
+            TYPE_NO_VOICE_ACTIVITY, TYPE_VOICED,
+        },
+        errors::{SILK_DEC_INVALID_FRAME_SIZE, SILK_DEC_INVALID_SAMPLING_FREQUENCY, SILK_NO_ERROR},
+        init_decoder::{
+            silk_decoder_state_new, silk_init_decoder as silk_init_decoder_state,
+            silk_reset_decoder as silk_reset_decoder_state,
+        },
+        resampler::silk_resampler,
+        stereo_decode_pred::{silk_stereo_decode_mid_only, silk_stereo_decode_pred},
+        stereo_ms_to_lr::silk_stereo_ms_to_lr,
+        structs::{silk_decoder_state, stereo_dec_state},
+        tables_other::SILK_LBRR_FLAGS_ICDF_PTR,
+    },
 };
-use crate::silk::errors::{
-    SILK_DEC_INVALID_FRAME_SIZE, SILK_DEC_INVALID_SAMPLING_FREQUENCY, SILK_NO_ERROR,
-};
-use crate::silk::init_decoder::{
-    silk_decoder_state_new, silk_init_decoder as silk_init_decoder_state,
-    silk_reset_decoder as silk_reset_decoder_state,
-};
-use crate::silk::resampler::silk_resampler;
-use crate::silk::stereo_decode_pred::{silk_stereo_decode_mid_only, silk_stereo_decode_pred};
-use crate::silk::stereo_ms_to_lr::silk_stereo_ms_to_lr;
-use crate::silk::structs::{silk_decoder_state, stereo_dec_state};
-use crate::silk::tables_other::SILK_LBRR_FLAGS_ICDF_PTR;
 
 #[derive(Clone)]
 #[repr(C)]
@@ -412,8 +414,8 @@ pub fn silk_decode(
         #[cfg(feature = "osce")]
         {
             use crate::dnn::osce::{
-                osce_bwe, osce_bwe_cross_fade_10ms, osce_bwe_reset, OSCE_MODE_HYBRID,
-                OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
+                OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY, osce_bwe,
+                osce_bwe_cross_fade_10ms, osce_bwe_reset,
             };
 
             if dec_control.osce_extended_mode == OSCE_MODE_SILK_BBWE {
@@ -544,8 +546,7 @@ pub fn silk_decode(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::arch::Arch;
-    use crate::celt::entdec::ec_dec_init;
+    use crate::{arch::Arch, celt::entdec::ec_dec_init};
 
     fn baseline_control() -> silk_DecControlStruct {
         silk_DecControlStruct {

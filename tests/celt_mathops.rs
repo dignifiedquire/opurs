@@ -1,3 +1,5 @@
+use std::{f32::consts::FRAC_2_PI, f64::consts::PI};
+
 /// Tests for CELT math operations matching upstream `celt/tests/test_unit_mathops.c`.
 ///
 /// This is the floating-point (non-FIXED_POINT) variant. The upstream C test
@@ -9,8 +11,6 @@ use opurs::internals::{
     bitexact_cos, bitexact_log2tan, celt_atan2p_norm, celt_cos_norm2, celt_exp2, celt_float2int16,
     celt_log2, celt_sqrt, float2int16,
 };
-use std::f32::consts::FRAC_2_PI;
-use std::f64::consts::PI;
 
 ///
 /// Validates the bitexact_cos() lookup/interpolation table by computing a

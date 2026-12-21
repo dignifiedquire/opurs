@@ -1,4 +1,4 @@
-use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 
 fn generate_i32_signal(len: usize, seed: u32) -> Vec<i32> {
     let mut v = Vec::with_capacity(len);

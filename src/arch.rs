@@ -213,8 +213,10 @@ impl Arch {
 
 #[cfg(all(feature = "simd", feature = "fuzzing", not(feature = "tools")))]
 fn fuzz_random_u32() -> u32 {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::{
+        sync::atomic::{AtomicU64, Ordering},
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     static SEED: AtomicU64 = AtomicU64::new(0);
 

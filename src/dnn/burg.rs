@@ -209,9 +209,5 @@ pub fn silk_burg_analysis(
 
     // Upstream converts to float before comparing, so a tiny negative energy stays -0.0.
     let nrg_f = nrg_f as f32;
-    if 0.0 > nrg_f {
-        0.0
-    } else {
-        nrg_f
-    }
+    if 0.0 > nrg_f { 0.0 } else { nrg_f }
 }

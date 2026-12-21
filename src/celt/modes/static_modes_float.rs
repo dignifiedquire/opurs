@@ -894,6 +894,8 @@ pub(crate) static MODE48000_960_120: OpusCustomMode = OpusCustomMode {
 pub static STATIC_MODE_LIST: [&OpusCustomMode; 1] = [&MODE48000_960_120];
 
 use super::{BAND_ALLOCATION, EBAND5MS};
-use crate::celt::kiss_fft::{KissFftState, KissTwiddleCpx};
-use crate::celt::mdct::MdctLookup;
-use crate::celt::modes::{OpusCustomMode, PulseCache};
+use crate::celt::{
+    kiss_fft::{KissFftState, KissTwiddleCpx},
+    mdct::MdctLookup,
+    modes::{OpusCustomMode, PulseCache},
+};

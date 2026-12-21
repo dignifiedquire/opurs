@@ -2,10 +2,13 @@
 //!
 //! Upstream c: `silk/float/burg_modified_FLP.c`
 
-use crate::arch::Arch;
-use crate::silk::float::energy_flp::silk_energy_flp;
-use crate::silk::float::inner_product_flp::silk_inner_product_flp;
-use crate::silk::tuning_parameters::FIND_LPC_COND_FAC;
+use crate::{
+    arch::Arch,
+    silk::{
+        float::{energy_flp::silk_energy_flp, inner_product_flp::silk_inner_product_flp},
+        tuning_parameters::FIND_LPC_COND_FAC,
+    },
+};
 
 /// Upstream c: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
 pub fn silk_burg_modified_flp(

@@ -3,7 +3,7 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
-use crate::dnn::nnet::{WeightArray, WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8};
+use crate::dnn::nnet::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
 
 static NOLACE_PITCH_EMBEDDING_WEIGHTS_FLOAT: &[u8] = &[
     0xc4, 0x92, 0xe8, 0xbf, 0xb5, 0x30, 0xa7, 0xbe, 0xa4, 0xf9, 0x88, 0x3d, 0x95, 0x77, 0x0c, 0x3e,

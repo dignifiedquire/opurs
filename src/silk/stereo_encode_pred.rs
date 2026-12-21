@@ -2,10 +2,12 @@
 //!
 //! Upstream c: `silk/stereo_encode_pred.c`
 
-use crate::celt::entenc::{ec_enc_icdf, EcEnc};
-use crate::silk::tables_other::{
-    SILK_STEREO_ONLY_CODE_MID_ICDF, SILK_STEREO_PRED_JOINT_ICDF, SILK_UNIFORM3_ICDF,
-    SILK_UNIFORM5_ICDF,
+use crate::{
+    celt::entenc::{EcEnc, ec_enc_icdf},
+    silk::tables_other::{
+        SILK_STEREO_ONLY_CODE_MID_ICDF, SILK_STEREO_PRED_JOINT_ICDF, SILK_UNIFORM3_ICDF,
+        SILK_UNIFORM5_ICDF,
+    },
 };
 
 /// Upstream c: silk/stereo_encode_pred.c:silk_stereo_encode_pred

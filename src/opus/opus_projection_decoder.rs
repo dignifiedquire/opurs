@@ -2,12 +2,14 @@
 //!
 //! Upstream C: `src/opus_projection_decoder.c`
 
-use crate::enums::SampleRate;
-use crate::error::ErrorCode;
-use crate::opus::mapping_matrix::MappingMatrix;
-use crate::opus::opus_decoder::OpusDecoder;
-use crate::opus::opus_defines::OPUS_OK;
-use crate::opus::opus_multistream_decoder::OpusMSDecoder;
+use crate::{
+    enums::SampleRate,
+    error::ErrorCode,
+    opus::{
+        mapping_matrix::MappingMatrix, opus_decoder::OpusDecoder, opus_defines::OPUS_OK,
+        opus_multistream_decoder::OpusMSDecoder,
+    },
+};
 
 /// Projection Opus decoder state.
 ///

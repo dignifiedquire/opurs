@@ -2,35 +2,32 @@
 //!
 //! Upstream C: `celt/celt_decoder.c`
 
-use crate::celt::bands::{
-    anti_collapse, celt_lcg_rand, denormalise_bands, quant_all_bands, SPREAD_NORMAL,
-};
-use crate::celt::celt_lpc::{_celt_autocorr, _celt_lpc, celt_fir_c, celt_iir, LPC_ORDER};
-use crate::celt::common::{
-    comb_filter, comb_filter_inplace, init_caps, resampling_factor, COMBFILTER_MINPERIOD,
-    SPREAD_ICDF, TAPSET_ICDF, TF_SELECT_TABLE, TRIM_ICDF,
-};
-use crate::celt::entcode::{ec_get_error, ec_tell, ec_tell_frac, BITRES};
-use crate::celt::entdec::{
-    ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint, EcDec,
-};
-use crate::celt::float_cast::{float2int, float2int16};
-use crate::celt::mathops::celt_sqrt;
-use crate::celt::mdct::mdct_backward;
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
-use crate::celt::modes::{opus_custom_mode_create, OpusCustomMode, MAX_PERIOD};
-use crate::celt::pitch;
-use crate::celt::quant_bands::{
-    unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy,
-};
-use crate::celt::rate::clt_compute_allocation;
-use crate::celt::vq::renormalise_vector;
-
-use crate::arch::{opus_select_arch, Arch};
-use crate::error::ErrorCode;
-use crate::opus::opus_defines::{
-    OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET,
+use crate::{
+    arch::{Arch, opus_select_arch},
+    celt::{
+        bands::{SPREAD_NORMAL, anti_collapse, celt_lcg_rand, denormalise_bands, quant_all_bands},
+        celt_lpc::{_celt_autocorr, _celt_lpc, LPC_ORDER, celt_fir_c, celt_iir},
+        common::{
+            COMBFILTER_MINPERIOD, SPREAD_ICDF, TAPSET_ICDF, TF_SELECT_TABLE, TRIM_ICDF,
+            comb_filter, comb_filter_inplace, init_caps, resampling_factor,
+        },
+        entcode::{BITRES, ec_get_error, ec_tell, ec_tell_frac},
+        entdec::{EcDec, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint},
+        float_cast::{float2int, float2int16},
+        mathops::celt_sqrt,
+        mdct::mdct_backward,
+        modes::{MAX_PERIOD, OpusCustomMode, opus_custom_mode_create},
+        pitch,
+        quant_bands::{unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy},
+        rate::clt_compute_allocation,
+        vq::renormalise_vector,
+    },
+    error::ErrorCode,
+    opus::opus_defines::{
+        OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET,
+    },
 };
 
 const Q15ONE: f32 = 1.0;
@@ -1185,17 +1182,17 @@ fn celt_decode_lost(
         curr_frame_type = FRAME_PLC_NOISE;
     }
     #[cfg(feature = "deep-plc")]
-    if start == 0 {
-        if let Some(ref lpcnet) = lpcnet {
-            if lpcnet.loaded && mode.fs != 96000 {
-                if st.complexity >= 5 && st.plc_duration < 80 && st.skip_plc == 0 {
-                    curr_frame_type = FRAME_PLC_NEURAL;
-                }
-                #[cfg(feature = "dred")]
-                if lpcnet.fec_fill_pos > lpcnet.fec_read_pos {
-                    curr_frame_type = FRAME_DRED;
-                }
-            }
+    if start == 0
+        && let Some(ref lpcnet) = lpcnet
+        && lpcnet.loaded
+        && mode.fs != 96000
+    {
+        if st.complexity >= 5 && st.plc_duration < 80 && st.skip_plc == 0 {
+            curr_frame_type = FRAME_PLC_NEURAL;
+        }
+        #[cfg(feature = "dred")]
+        if lpcnet.fec_fill_pos > lpcnet.fec_read_pos {
+            curr_frame_type = FRAME_DRED;
         }
     }
     if curr_frame_type == FRAME_PLC_NOISE {
@@ -1388,16 +1385,17 @@ fn celt_decode_lost(
             fade = 0.8f32;
         }
         #[cfg(feature = "deep-plc")]
-        if curr_neural && !last_neural {
-            if let Some(lpcnet) = lpcnet.as_deref_mut() {
-                update_plc_state(
-                    lpcnet,
-                    &st.decode_mem,
-                    chan_stride,
-                    &mut st.plc_preemphasis_mem,
-                    channels as usize,
-                );
-            }
+        if curr_neural
+            && !last_neural
+            && let Some(lpcnet) = lpcnet.as_deref_mut()
+        {
+            update_plc_state(
+                lpcnet,
+                &st.decode_mem,
+                chan_stride,
+                &mut st.plc_preemphasis_mem,
+                channels as usize,
+            );
         }
         let exc_length: i32 = if 2 * pitch_index < max_period {
             2 * pitch_index
@@ -1556,80 +1554,77 @@ fn celt_decode_lost(
             }
         }
         #[cfg(feature = "deep-plc")]
-        if curr_neural {
-            if let Some(lpcnet) = lpcnet {
-                use crate::dnn::freq::{FRAME_SIZE, PREEMPHASIS};
+        if curr_neural && let Some(lpcnet) = lpcnet {
+            use crate::dnn::freq::{FRAME_SIZE, PREEMPHASIS};
 
-                let base = decode_buffer_size - n;
-                // The periodic concealment's first `overlap` samples, kept for the cross-fade.
-                let mut buf_copy = [0f32; 2 * 240];
+            let base = decode_buffer_size - n;
+            // The periodic concealment's first `overlap` samples, kept for the cross-fade.
+            let mut buf_copy = [0f32; 2 * 240];
+            for c in 0..channels as usize {
+                let start = c * chan_stride + base;
+                buf_copy[c * overlap_u..(c + 1) * overlap_u]
+                    .copy_from_slice(&st.decode_mem[start..start + overlap_u]);
+            }
+            // The PLC covers the frame, the resampling delay and the overlap at the end.
+            let samples_needed16k = (n + SINC_ORDER + overlap_u) / 3;
+            if !last_neural {
+                st.plc_fill = 0;
+            }
+            while st.plc_fill < samples_needed16k {
+                let fill = st.plc_fill;
+                crate::dnn::lpcnet::lpcnet_plc_conceal(
+                    lpcnet,
+                    &mut st.plc_pcm[fill..fill + FRAME_SIZE],
+                    st.arch,
+                );
+                st.plc_fill += FRAME_SIZE;
+            }
+            let buf = &mut st.decode_mem[..chan_stride];
+            let pcm16k = &st.plc_pcm;
+            let tap = |pcm: i16, coef: f32| (3 * i32::from(pcm)) as f32 * coef;
+            for i in 0..(n + overlap_u) / 3 {
+                let mut sum = 0f32;
+                for j in 0..17 {
+                    sum += tap(pcm16k[i + j], SINC_FILTER[3 * j]);
+                }
+                buf[base + 3 * i] = sum;
+                let mut sum = 0f32;
+                for j in 0..16 {
+                    sum += tap(pcm16k[i + j + 1], SINC_FILTER[3 * j + 2]);
+                }
+                buf[base + 3 * i + 1] = sum;
+                let mut sum = 0f32;
+                for j in 0..16 {
+                    sum += tap(pcm16k[i + j + 1], SINC_FILTER[3 * j + 1]);
+                }
+                buf[base + 3 * i + 2] = sum;
+            }
+            st.plc_pcm.copy_within(n / 3..st.plc_fill, 0);
+            st.plc_fill -= n / 3;
+            let buf = &mut st.decode_mem[..chan_stride];
+            for sample in &mut buf[base..base + n] {
+                let tmp = *sample;
+                *sample -= PREEMPHASIS * st.plc_preemphasis_mem;
+                st.plc_preemphasis_mem = tmp;
+            }
+            let mut overlap_mem = st.plc_preemphasis_mem;
+            for sample in &mut buf[decode_buffer_size..decode_buffer_size + overlap_u] {
+                let tmp = *sample;
+                *sample -= PREEMPHASIS * overlap_mem;
+                overlap_mem = tmp;
+            }
+            // The neural PLC is mono, so both channels get its output.
+            if channels == 2 {
+                st.decode_mem
+                    .copy_within(..decode_buffer_size + overlap_u, chan_stride);
+            }
+            // The first neural frame fades in from the periodic concealment over 2.5 ms.
+            if !last_neural {
                 for c in 0..channels as usize {
                     let start = c * chan_stride + base;
-                    buf_copy[c * overlap_u..(c + 1) * overlap_u]
-                        .copy_from_slice(&st.decode_mem[start..start + overlap_u]);
-                }
-                // The PLC covers the frame, the resampling delay and the overlap at the end.
-                let samples_needed16k = (n + SINC_ORDER + overlap_u) / 3;
-                if !last_neural {
-                    st.plc_fill = 0;
-                }
-                while st.plc_fill < samples_needed16k {
-                    let fill = st.plc_fill;
-                    crate::dnn::lpcnet::lpcnet_plc_conceal(
-                        lpcnet,
-                        &mut st.plc_pcm[fill..fill + FRAME_SIZE],
-                        st.arch,
-                    );
-                    st.plc_fill += FRAME_SIZE;
-                }
-                let buf = &mut st.decode_mem[..chan_stride];
-                let pcm16k = &st.plc_pcm;
-                let tap = |pcm: i16, coef: f32| (3 * i32::from(pcm)) as f32 * coef;
-                for i in 0..(n + overlap_u) / 3 {
-                    let mut sum = 0f32;
-                    for j in 0..17 {
-                        sum += tap(pcm16k[i + j], SINC_FILTER[3 * j]);
-                    }
-                    buf[base + 3 * i] = sum;
-                    let mut sum = 0f32;
-                    for j in 0..16 {
-                        sum += tap(pcm16k[i + j + 1], SINC_FILTER[3 * j + 2]);
-                    }
-                    buf[base + 3 * i + 1] = sum;
-                    let mut sum = 0f32;
-                    for j in 0..16 {
-                        sum += tap(pcm16k[i + j + 1], SINC_FILTER[3 * j + 1]);
-                    }
-                    buf[base + 3 * i + 2] = sum;
-                }
-                st.plc_pcm.copy_within(n / 3..st.plc_fill, 0);
-                st.plc_fill -= n / 3;
-                let buf = &mut st.decode_mem[..chan_stride];
-                for sample in &mut buf[base..base + n] {
-                    let tmp = *sample;
-                    *sample -= PREEMPHASIS * st.plc_preemphasis_mem;
-                    st.plc_preemphasis_mem = tmp;
-                }
-                let mut overlap_mem = st.plc_preemphasis_mem;
-                for sample in &mut buf[decode_buffer_size..decode_buffer_size + overlap_u] {
-                    let tmp = *sample;
-                    *sample -= PREEMPHASIS * overlap_mem;
-                    overlap_mem = tmp;
-                }
-                // The neural PLC is mono, so both channels get its output.
-                if channels == 2 {
-                    st.decode_mem
-                        .copy_within(..decode_buffer_size + overlap_u, chan_stride);
-                }
-                // The first neural frame fades in from the periodic concealment over 2.5 ms.
-                if !last_neural {
-                    for c in 0..channels as usize {
-                        let start = c * chan_stride + base;
-                        for i in 0..overlap_u {
-                            st.decode_mem[start + i] = (1.0 - window[i])
-                                * buf_copy[c * overlap_u + i]
-                                + window[i] * st.decode_mem[start + i];
-                        }
+                    for i in 0..overlap_u {
+                        st.decode_mem[start + i] = (1.0 - window[i]) * buf_copy[c * overlap_u + i]
+                            + window[i] * st.decode_mem[start + i];
                     }
                 }
             }
@@ -2072,8 +2067,7 @@ fn celt_decode_body(
     let qext_mode: Option<OpusCustomMode>;
     #[cfg(feature = "qext")]
     {
-        use crate::celt::modes::compute_qext_mode;
-        use crate::celt::modes::data_96000::NB_QEXT_BANDS;
+        use crate::celt::modes::{compute_qext_mode, data_96000::NB_QEXT_BANDS};
 
         if let Some(payload) = qext_payload {
             ext_dec_buf = payload.to_vec();

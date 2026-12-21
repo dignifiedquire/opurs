@@ -2,13 +2,18 @@
 //!
 //! Upstream c: `silk/decode_pulses.c`
 
-use crate::celt::entdec::{ec_dec_icdf, EcDec};
-use crate::silk::code_signs::silk_decode_signs;
-use crate::silk::define::{N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH, SILK_MAX_PULSES};
-use crate::silk::shell_coder::silk_shell_decoder;
-use crate::silk::tables_other::SILK_LSB_ICDF;
-use crate::silk::tables_pulses_per_block::{SILK_PULSES_PER_BLOCK_ICDF, SILK_RATE_LEVELS_ICDF};
 use itertools::izip;
+
+use crate::{
+    celt::entdec::{EcDec, ec_dec_icdf},
+    silk::{
+        code_signs::silk_decode_signs,
+        define::{N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH, SILK_MAX_PULSES},
+        shell_coder::silk_shell_decoder,
+        tables_other::SILK_LSB_ICDF,
+        tables_pulses_per_block::{SILK_PULSES_PER_BLOCK_ICDF, SILK_RATE_LEVELS_ICDF},
+    },
+};
 
 ///
 /// Decode quantization indices of excitation

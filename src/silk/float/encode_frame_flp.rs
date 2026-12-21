@@ -2,27 +2,35 @@
 //!
 //! Upstream c: `silk/float/encode_frame_FLP.c`
 
-use crate::celt::entcode::{ec_tell, EcCtxSaved};
-use crate::celt::entenc::EcEnc;
-use crate::silk::define::{
-    CODE_CONDITIONALLY, LA_SHAPE_MS, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
-    N_LEVELS_QGAIN, TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, VAD_NO_ACTIVITY,
+use crate::{
+    celt::{
+        entcode::{EcCtxSaved, ec_tell},
+        entenc::EcEnc,
+    },
+    silk::{
+        define::{
+            CODE_CONDITIONALLY, LA_SHAPE_MS, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
+            NB_SPEECH_FRAMES_BEFORE_DTX, TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, VAD_NO_ACTIVITY,
+        },
+        encode_indices::silk_encode_indices,
+        encode_pulses::silk_encode_pulses,
+        float::{
+            find_pitch_lags_flp::silk_find_pitch_lags_flp,
+            find_pred_coefs_flp::silk_find_pred_coefs_flp,
+            noise_shape_analysis_flp::silk_noise_shape_analysis_flp,
+            process_gains_flp::silk_process_gains_flp,
+            sigproc_flp::silk_short2float_array,
+            structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP},
+            wrappers_flp::silk_nsq_wrapper_flp,
+        },
+        gain_quant::{silk_gains_dequant, silk_gains_id, silk_gains_quant},
+        lp_variable_cutoff::silk_lp_variable_cutoff,
+        sigproc_fix::silk_min_int,
+        structs::silk_nsq_state,
+        tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES},
+        vad::silk_vad_get_sa_q8,
+    },
 };
-use crate::silk::encode_indices::silk_encode_indices;
-use crate::silk::encode_pulses::silk_encode_pulses;
-use crate::silk::float::find_pitch_lags_flp::silk_find_pitch_lags_flp;
-use crate::silk::float::find_pred_coefs_flp::silk_find_pred_coefs_flp;
-use crate::silk::float::noise_shape_analysis_flp::silk_noise_shape_analysis_flp;
-use crate::silk::float::process_gains_flp::silk_process_gains_flp;
-use crate::silk::float::sigproc_flp::silk_short2float_array;
-use crate::silk::float::structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP};
-use crate::silk::float::wrappers_flp::silk_nsq_wrapper_flp;
-use crate::silk::gain_quant::{silk_gains_dequant, silk_gains_id, silk_gains_quant};
-use crate::silk::lp_variable_cutoff::silk_lp_variable_cutoff;
-use crate::silk::sigproc_fix::silk_min_int;
-use crate::silk::structs::silk_nsq_state;
-use crate::silk::tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES};
-use crate::silk::vad::silk_vad_get_sa_q8;
 
 /// Upstream c: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
 pub fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activity: i32) {

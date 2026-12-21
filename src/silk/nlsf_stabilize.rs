@@ -5,11 +5,12 @@
 //!  - High effort to achieve a modification with minimum
 //!    Euclidean distance to input vector
 //!  - Output are sorted nlsf coefficients
-//!
 
-use crate::silk::sigproc_fix::{silk_max_int, silk_min_int};
-use crate::silk::sort::silk_insertion_sort_increasing_all_values_int16;
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
+use crate::silk::{
+    sigproc_fix::{silk_max_int, silk_min_int},
+    sort::silk_insertion_sort_increasing_all_values_int16,
+    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+};
 
 pub const MAX_LOOPS: i32 = 20;
 

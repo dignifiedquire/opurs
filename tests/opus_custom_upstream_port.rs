@@ -6,16 +6,17 @@
 
 mod test_common;
 
-use opurs::arch::opus_select_arch;
-use opurs::internals::{
-    OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET,
+use std::{
+    f64::consts::PI,
+    sync::{Mutex, MutexGuard, OnceLock},
 };
+
 use opurs::{
     Application, Bitrate, Channels, OpusCustomDecoder, OpusCustomEncoder, OpusDecoder, OpusEncoder,
     SampleRate,
+    arch::opus_select_arch,
+    internals::{OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET},
 };
-use std::f64::consts::PI;
-use std::sync::{Mutex, MutexGuard, OnceLock};
 use test_common::TestRng;
 
 const MAX_PACKET: usize = 1500;

@@ -2,8 +2,10 @@
 //!
 //! Upstream c: `silk/LPC_fit.c`
 
-use crate::silk::bwexpander_32::silk_bwexpander_32;
-use crate::silk::sigproc_fix::{silk_rshift_round, silk_sat16, SILK_FIX_CONST};
+use crate::silk::{
+    bwexpander_32::silk_bwexpander_32,
+    sigproc_fix::{SILK_FIX_CONST, silk_rshift_round, silk_sat16},
+};
 
 ///
 /// Convert int32 coefficients to int16 coefs and make sure there's no wrap-around

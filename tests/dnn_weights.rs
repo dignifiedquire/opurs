@@ -5,8 +5,10 @@
 
 #![cfg(feature = "tools-dnn")]
 
-use opurs::dnn::nnet::{parse_weights, write_weights};
-use opurs::dnn::weights::compiled_weights;
+use opurs::dnn::{
+    nnet::{parse_weights, write_weights},
+    weights::compiled_weights,
+};
 
 /// Helper: get the reference weight blob from the C library.
 fn c_reference_blob() -> Vec<u8> {

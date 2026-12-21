@@ -6,8 +6,10 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use opurs::tools::parity::{self, DecoderOp, DecoderPair, Divergence, PacketPart, SampleFormat};
-use opurs::{opus_packet_unpad, Channels, SampleRate};
+use opurs::{
+    Channels, SampleRate, opus_packet_unpad,
+    tools::parity::{self, DecoderOp, DecoderPair, Divergence, PacketPart, SampleFormat},
+};
 
 const MAX_FRAMES: u8 = 48;
 const MAX_DECODE_FRAME_SIZE: u16 = 1920;

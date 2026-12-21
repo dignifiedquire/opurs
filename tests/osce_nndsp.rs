@@ -13,9 +13,7 @@
 
 #![cfg(feature = "tools-dnn")]
 
-use opurs::dnn::nndsp::*;
-use opurs::dnn::osce::*;
-use opurs::dnn::weights::compiled_weights;
+use opurs::dnn::{nndsp::*, osce::*, weights::compiled_weights};
 
 /// Same xorshift32 PRNG as the C test harness.
 struct Prng(u32);
@@ -528,8 +526,7 @@ fn test_compute_linear_nolace_af2() {
 /// Verify tanh_approx is bit-exact between Rust and C.
 #[test]
 fn test_tanh_approx() {
-    use opurs::dnn::nnet::compute_linear;
-    use opurs::dnn::simd::tanh_approx;
+    use opurs::dnn::{nnet::compute_linear, simd::tanh_approx};
 
     let arch = opurs::arch::opus_select_arch();
     let arrays = compiled_weights();
@@ -638,7 +635,7 @@ fn detected_tiers() -> Vec<(opurs::arch::Arch, i32, &'static str)> {
 /// Verify compute_activation EXP path respects forced arch tiers like upstream RTCD.
 #[test]
 fn test_compute_activation_exp_arch_tiers_match_c() {
-    use opurs::dnn::nnet::{compute_activation, ACTIVATION_EXP};
+    use opurs::dnn::nnet::{ACTIVATION_EXP, compute_activation};
 
     let n = 23usize;
     let mut prng = Prng::new(SEED);
@@ -662,8 +659,7 @@ fn test_compute_activation_exp_arch_tiers_match_c() {
 /// Test compute_generic_gru on LACE fnet GRU (int8 weights, 2 steps).
 #[test]
 fn test_gru_lace_fnet() {
-    use opurs::dnn::nnet::compute_generic_gru;
-    use opurs::dnn::osce::LACE_COND_DIM;
+    use opurs::dnn::{nnet::compute_generic_gru, osce::LACE_COND_DIM};
 
     let arch = opurs::arch::opus_select_arch();
     let arrays = compiled_weights();
@@ -705,7 +701,7 @@ fn test_gru_lace_fnet() {
 /// Test compute_generic_dense with ACTIVATION_TANH on LACE fnet_tconv (int8 weights, 128->512).
 #[test]
 fn test_dense_tanh_lace_tconv() {
-    use opurs::dnn::nnet::{compute_generic_dense, ACTIVATION_TANH};
+    use opurs::dnn::nnet::{ACTIVATION_TANH, compute_generic_dense};
 
     let arch = opurs::arch::opus_select_arch();
     let arrays = compiled_weights();
@@ -735,7 +731,7 @@ fn test_dense_tanh_lace_tconv() {
 /// Test compute_conv2d on a deterministic 3x3 setup against upstream C.
 #[test]
 fn test_compute_conv2d_3x3() {
-    use opurs::dnn::nnet::{compute_conv2d, Conv2dLayer, ACTIVATION_TANH};
+    use opurs::dnn::nnet::{ACTIVATION_TANH, Conv2dLayer, compute_conv2d};
 
     const IN_CHANNELS: usize = 3;
     const OUT_CHANNELS: usize = 2;
@@ -788,11 +784,13 @@ fn test_compute_conv2d_3x3() {
 /// Step-by-step bit-exact comparison of adacomb intermediates between Rust and C.
 #[test]
 fn test_adacomb_intermediates() {
-    use opurs::dnn::nndsp::*;
-    use opurs::dnn::nnet::{
-        compute_generic_dense, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_TANH,
+    use opurs::{
+        dnn::{
+            nndsp::*,
+            nnet::{ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_TANH, compute_generic_dense},
+        },
+        internals::celt_pitch_xcorr,
     };
-    use opurs::internals::celt_pitch_xcorr;
 
     let arch = opurs::arch::opus_select_arch();
     let arrays = compiled_weights();

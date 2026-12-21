@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
 
-use std::fs::File;
-use std::io::{Read, Seek, Write};
+use std::{
+    fs::File,
+    io::{Read, Seek, Write},
+};
 
 use clap::Parser;
-use opurs::{opus_strerror, OpusRepacketizer};
+use opurs::{OpusRepacketizer, opus_strerror};
 
 #[derive(Parser)]
 #[command(about = "Opus repacketizer demo")]

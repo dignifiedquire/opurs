@@ -6,16 +6,20 @@
 
 use std::f64::consts::TAU;
 
-use libfuzzer_sys::arbitrary::{Result, Unstructured};
-use libfuzzer_sys::fuzz_target;
-use opurs::internals::{
-    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP, OPUS_AUTO,
-    OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC,
-    OPUS_SIGNAL_VOICE,
+use libfuzzer_sys::{
+    arbitrary::{Result, Unstructured},
+    fuzz_target,
 };
-use opurs::opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY};
-use opurs::tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm};
-use opurs::{Application, Channels, SampleRate};
+use opurs::{
+    Application, Channels, SampleRate,
+    internals::{
+        OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP,
+        OPUS_AUTO, OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC,
+        OPUS_SIGNAL_VOICE,
+    },
+    opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
+    tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm},
+};
 
 const SAMPLE_RATES: [SampleRate; 6] = [
     SampleRate::Hz8000,

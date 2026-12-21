@@ -2,10 +2,7 @@
 //!
 //! Upstream c: `silk/VQ_WMat_EC.c`
 
-use crate::silk::lin2log::silk_lin2log;
-
-use crate::silk::define::LTP_ORDER;
-use crate::silk::typedefs::SILK_INT32_MAX;
+use crate::silk::{define::LTP_ORDER, lin2log::silk_lin2log, typedefs::SILK_INT32_MAX};
 
 pub struct SilkVqWmatEcParams<'a> {
     pub xx_q17: &'a [i32],

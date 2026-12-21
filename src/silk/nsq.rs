@@ -131,16 +131,20 @@ pub fn silk_nsq_noise_shape_feedback_loop(
     silk_nsq_noise_shape_feedback_loop_c(data0, data1, coef, order)
 }
 
-use crate::arch::Arch;
-use crate::silk::define::{
-    HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
-    TYPE_VOICED,
+use crate::{
+    arch::Arch,
+    silk::{
+        define::{
+            HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
+            TYPE_VOICED,
+        },
+        inlines::{silk_div32_varq, silk_inverse32_varq},
+        lpc_analysis_filter::silk_lpc_analysis_filter,
+        sigproc_fix::silk_rand,
+        structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
+        tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
+    },
 };
-use crate::silk::inlines::{silk_div32_varq, silk_inverse32_varq};
-use crate::silk::lpc_analysis_filter::silk_lpc_analysis_filter;
-use crate::silk::sigproc_fix::silk_rand;
-use crate::silk::structs::{silk_nsq_state, NsqConfig, SideInfoIndices};
-use crate::silk::tables_other::SILK_QUANTIZATION_OFFSETS_Q10;
 
 /// Dispatch wrapper for nsq, matching upstream `silk_nsq` RTCD surface.
 #[cfg(feature = "simd")]

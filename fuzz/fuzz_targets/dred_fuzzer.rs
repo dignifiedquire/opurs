@@ -7,13 +7,15 @@
 //! Run with: cargo +nightly fuzz run --features dnn dred_fuzzer
 #![no_main]
 
-use libfuzzer_sys::arbitrary::{Result, Unstructured};
-use libfuzzer_sys::fuzz_target;
-use opurs::internals::{opus_packet_pad_impl, OpusExtensionData};
-use opurs::tools::parity::{
-    self, DecoderOp, DecoderPair, DredFeatureDecode, PacketPart, SampleFormat,
+use libfuzzer_sys::{
+    arbitrary::{Result, Unstructured},
+    fuzz_target,
 };
-use opurs::{Channels, SampleRate};
+use opurs::{
+    Channels, SampleRate,
+    internals::{OpusExtensionData, opus_packet_pad_impl},
+    tools::parity::{self, DecoderOp, DecoderPair, DredFeatureDecode, PacketPart, SampleFormat},
+};
 
 const SAMPLE_RATES: [SampleRate; 6] = [
     SampleRate::Hz8000,

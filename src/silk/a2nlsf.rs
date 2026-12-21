@@ -2,12 +2,10 @@
 //!
 //! Upstream c: `silk/A2NLSF.c`
 
-use crate::silk::bwexpander_32::silk_bwexpander_32;
-use crate::silk::sigproc_fix::silk_min_32;
-use crate::silk::typedefs::SILK_INT16_MAX;
-
-use crate::silk::define::LSF_COS_TAB_SZ_FIX;
-use crate::silk::table_lsf_cos::SILK_LSFCOSTAB_FIX_Q12;
+use crate::silk::{
+    bwexpander_32::silk_bwexpander_32, define::LSF_COS_TAB_SZ_FIX, sigproc_fix::silk_min_32,
+    table_lsf_cos::SILK_LSFCOSTAB_FIX_Q12, typedefs::SILK_INT16_MAX,
+};
 
 pub const BIN_DIV_STEPS_A2NLSF_FIX: i32 = 3;
 pub const MAX_ITERATIONS_A2NLSF_FIX: i32 = 16;

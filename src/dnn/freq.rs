@@ -5,9 +5,11 @@
 //!
 //! Upstream C: `dnn/freq.c`, `dnn/freq.h`
 
-use super::burg::silk_burg_analysis;
-use super::lpcnet_tables::{kfft, DCT_TABLE, HALF_WINDOW};
-use crate::celt::kiss_fft::{opus_fft_c, KissFftCpx};
+use super::{
+    burg::silk_burg_analysis,
+    lpcnet_tables::{DCT_TABLE, HALF_WINDOW, kfft},
+};
+use crate::celt::kiss_fft::{KissFftCpx, opus_fft_c};
 
 // --- Constants ---
 

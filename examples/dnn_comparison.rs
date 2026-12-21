@@ -8,12 +8,13 @@
 //!
 //! Input must be raw 16-bit signed LE PCM, 48kHz, stereo (matching IETF test vectors).
 
+use std::path::PathBuf;
+
 use clap::Parser;
 use opurs::tools::demo::{
-    opus_demo_decode, opus_demo_encode, Application, Channels, Complexity, DecodeArgs, DnnOptions,
-    EncodeArgs, EncoderOptions, OpusBackend, SampleRate,
+    Application, Channels, Complexity, DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions,
+    OpusBackend, SampleRate, opus_demo_decode, opus_demo_encode,
 };
-use std::path::PathBuf;
 
 #[derive(Parser)]
 #[command(about = "Bit-exact DNN comparison: Rust vs C reference")]

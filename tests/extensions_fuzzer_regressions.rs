@@ -1,9 +1,12 @@
-use opurs::internals::{
-    opus_packet_extensions_count, opus_packet_extensions_count_ext,
-    opus_packet_extensions_generate, opus_packet_extensions_parse,
-    opus_packet_extensions_parse_ext,
+use opurs::{
+    Channels, OpusDecoder, SampleRate,
+    internals::{
+        opus_packet_extensions_count, opus_packet_extensions_count_ext,
+        opus_packet_extensions_generate, opus_packet_extensions_parse,
+        opus_packet_extensions_parse_ext,
+    },
+    opus_packet_unpad,
 };
-use opurs::{opus_packet_unpad, Channels, OpusDecoder, SampleRate};
 
 const MAX_FRAMES: usize = 48;
 const MAX_EXTENSIONS: i32 = 256;

@@ -13,8 +13,8 @@ use libopus_sys::{
     op_pvq_search_sse2, opus_select_arch, xcorr_kernel_sse,
 };
 use opurs::internals::{
-    celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod, op_pvq_search,
-    xcorr_kernel, Arch,
+    Arch, celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod, op_pvq_search,
+    xcorr_kernel,
 };
 
 /// Returns the detected arch tier, lowered to a C arch level.
@@ -80,7 +80,9 @@ fn compare_celt_inner_prod_sse() {
                 if mismatches < 10 {
                     eprintln!(
                         "celt_inner_prod_sse MISMATCH: n={n} trial={trial} rust={rust_result:.10e} ({:#010x}) c={c_result:.10e} ({:#010x}) diff={:.2e}",
-                        rust_result.to_bits(), c_result.to_bits(), (rust_result - c_result).abs()
+                        rust_result.to_bits(),
+                        c_result.to_bits(),
+                        (rust_result - c_result).abs()
                     );
                 }
                 mismatches += 1;
@@ -232,8 +234,10 @@ fn compare_comb_filter_const_sse() {
                         .unwrap();
                     eprintln!(
                         "comb_filter_const_sse MISMATCH: T={T} N={N} first_diff_at={first_diff}\n  rust[{first_diff}]={:.10e} ({:#010x})\n  c   [{first_diff}]={:.10e} ({:#010x})",
-                        rust_y[x_start + first_diff], rust_y[x_start + first_diff].to_bits(),
-                        c_y[x_start + first_diff], c_y[x_start + first_diff].to_bits(),
+                        rust_y[x_start + first_diff],
+                        rust_y[x_start + first_diff].to_bits(),
+                        c_y[x_start + first_diff],
+                        c_y[x_start + first_diff].to_bits(),
                     );
                 }
                 mismatches += 1;

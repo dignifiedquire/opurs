@@ -2,14 +2,15 @@
 //!
 //! Upstream c: `silk/gain_quant.c`
 
-use crate::silk::lin2log::silk_lin2log;
-use crate::silk::log2lin::silk_log2lin;
-use crate::silk::sigproc_fix::silk_limit;
-
-use crate::silk::define::{
-    MAX_DELTA_GAIN_QUANT, MAX_QGAIN_DB, MIN_DELTA_GAIN_QUANT, MIN_QGAIN_DB, N_LEVELS_QGAIN,
+use crate::silk::{
+    define::{
+        MAX_DELTA_GAIN_QUANT, MAX_QGAIN_DB, MIN_DELTA_GAIN_QUANT, MIN_QGAIN_DB, N_LEVELS_QGAIN,
+    },
+    lin2log::silk_lin2log,
+    log2lin::silk_log2lin,
+    macros::silk_smulwb,
+    sigproc_fix::silk_limit,
 };
-use crate::silk::macros::silk_smulwb;
 
 const OFFSET: i32 = MIN_QGAIN_DB * 128 / 6 + 16 * 128;
 const SCALE_Q16: i32 =

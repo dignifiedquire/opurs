@@ -409,17 +409,16 @@ fn generate_extensions_internal(
     }
 
     debug_assert_eq!(written, nb_extensions);
-    if pad {
-        if let Some(buf) = writer.out.as_deref_mut() {
-            if writer.pos < buf.len() {
-                let padding = buf.len() - writer.pos;
-                buf.copy_within(0..writer.pos, padding);
-                for byte in &mut buf[..padding] {
-                    *byte = 0x01;
-                }
-                writer.pos += padding;
-            }
+    if pad
+        && let Some(buf) = writer.out.as_deref_mut()
+        && writer.pos < buf.len()
+    {
+        let padding = buf.len() - writer.pos;
+        buf.copy_within(0..writer.pos, padding);
+        for byte in &mut buf[..padding] {
+            *byte = 0x01;
         }
+        writer.pos += padding;
     }
 
     Ok(writer.pos())

@@ -3,32 +3,39 @@
 //! This tool compares Rust and upstream libopus through shared `opus_demo` helpers.
 //! It can run strict parity checks, upstream-style compliance checks, or both.
 
-use clap::{Parser, ValueEnum};
-use itertools::iproduct;
-use rayon::iter::{IntoParallelIterator, ParallelIterator};
-use rayon::ThreadPoolBuilder;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::c_void,
+    fmt::Write,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
+use clap::{Parser, ValueEnum};
 use indicatif::ParallelProgressIterator;
-use opurs::internals::{
-    OPUS_APPLICATION_AUDIO, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
-    OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
-};
-use opurs::tools::demo::{
-    opus_demo_decode, opus_demo_decode_multistream, opus_demo_encode, opus_demo_encode_multistream,
-    Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
-    EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs, MultistreamEncodeArgs,
-    MultistreamLayout, OpusBackend, SampleRate,
-};
-use opurs::tools::{opus_compare, CompareParams};
+use itertools::iproduct;
 use opurs::{
     Application as OpusApplication, Bitrate as OpusBitrate, OpusProjectionDecoder,
     OpusProjectionEncoder, SampleRate as OpusSampleRate,
+    internals::{
+        OPUS_APPLICATION_AUDIO, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
+        OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
+    },
+    tools::{
+        CompareParams,
+        demo::{
+            Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
+            EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs, MultistreamEncodeArgs,
+            MultistreamLayout, OpusBackend, SampleRate, opus_demo_decode,
+            opus_demo_decode_multistream, opus_demo_encode, opus_demo_encode_multistream,
+        },
+        opus_compare,
+    },
 };
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::c_void;
-use std::fmt::Write;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use rayon::{
+    ThreadPoolBuilder,
+    iter::{IntoParallelIterator, ParallelIterator},
+};
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, ValueEnum)]
 enum RunMode {
@@ -2535,7 +2542,7 @@ fn run_test(
                     Err(err) => {
                         return TestResult::fail(format!(
                             "Rust projection encoder create failed: {err}"
-                        ))
+                        ));
                     }
                 };
 
@@ -2595,7 +2602,7 @@ fn run_test(
                     Err(err) => {
                         return TestResult::fail(format!(
                             "Rust projection decoder create failed: {err}"
-                        ))
+                        ));
                     }
                 };
                 let mut rust_dec_rust = match OpusProjectionDecoder::new(
@@ -2610,7 +2617,7 @@ fn run_test(
                     Err(err) => {
                         return TestResult::fail(format!(
                             "Rust projection decoder create failed: {err}"
-                        ))
+                        ));
                     }
                 };
 

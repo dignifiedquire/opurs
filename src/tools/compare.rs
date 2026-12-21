@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
+use std::{f32::consts::PI, fmt::Display};
+
 use super::demo::{Channels, SampleRate};
-use std::f32::consts::PI;
-use std::fmt::Display;
 
 fn read_pcm16(raw_data: &[u8], nchannels: usize) -> (Vec<f32>, usize) {
     let mut samples = Vec::new();

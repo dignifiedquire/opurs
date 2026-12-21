@@ -6,25 +6,26 @@ mod test_common;
 use opurs::internals::OPUS_SET_DRED_DURATION_REQUEST;
 #[cfg(feature = "qext")]
 use opurs::internals::OPUS_SET_QEXT_REQUEST;
-use opurs::internals::{
-    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP, OPUS_AUTO,
-    OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND,
-    OPUS_BANDWIDTH_SUPERWIDEBAND, OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX,
-    OPUS_SET_BANDWIDTH_REQUEST, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
-    OPUS_SET_DTX_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST,
-    OPUS_SET_MAX_BANDWIDTH_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_SIGNAL_REQUEST,
-    OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
-};
-use opurs::opus_private::{
-    MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_SET_FORCE_MODE_REQUEST,
-};
-use opurs::tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 #[cfg(feature = "tools-dnn")]
 use opurs::tools::parity::{DredFeatureDecode, OsceBwe};
-use opurs::{opus_packet_get_nb_samples, opus_packet_parse, Channels, SampleRate};
-use proptest::prelude::*;
-use proptest::test_runner::TestCaseError;
-use test_common::signal::{render, signal, Signal};
+use opurs::{
+    Channels, SampleRate,
+    internals::{
+        OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP,
+        OPUS_AUTO, OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND,
+        OPUS_BANDWIDTH_SUPERWIDEBAND, OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX,
+        OPUS_SET_BANDWIDTH_REQUEST, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
+        OPUS_SET_DTX_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST,
+        OPUS_SET_MAX_BANDWIDTH_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_SIGNAL_REQUEST,
+        OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST, OPUS_SIGNAL_MUSIC,
+        OPUS_SIGNAL_VOICE,
+    },
+    opus_packet_get_nb_samples, opus_packet_parse,
+    opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_SET_FORCE_MODE_REQUEST},
+    tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat},
+};
+use proptest::{prelude::*, test_runner::TestCaseError};
+use test_common::signal::{Signal, render, signal};
 
 #[cfg(not(feature = "qext"))]
 const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];

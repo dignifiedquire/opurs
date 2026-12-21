@@ -4,8 +4,10 @@
 
 #![cfg(all(feature = "dnn", feature = "builtin-weights"))]
 
-use opurs::dnn::nnet::{write_weights, WeightArray};
-use opurs::dnn::weights::compiled_weights;
+use opurs::dnn::{
+    nnet::{WeightArray, write_weights},
+    weights::compiled_weights,
+};
 
 fn get_weights() -> Vec<WeightArray> {
     compiled_weights()

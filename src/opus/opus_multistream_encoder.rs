@@ -2,26 +2,27 @@
 //!
 //! Upstream C: `src/opus_multistream_encoder.c`
 
-use crate::arch::{opus_select_arch, Arch};
-use crate::celt::bands::compute_band_energies;
-use crate::celt::celt_encoder::celt_preemphasis;
-use crate::celt::common::resampling_factor;
-use crate::celt::mathops::celt_log2;
-use crate::celt::mdct::mdct_forward;
-use crate::celt::modes::OpusCustomMode;
-use crate::celt::pitch::celt_inner_prod;
-use crate::celt::quant_bands::amp2_log2;
-use crate::enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal};
-use crate::error::ErrorCode;
-use crate::opus::analysis::DownmixInput;
-use crate::opus::opus_defines::{
-    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR,
-    OPUS_OK, OPUS_UNIMPLEMENTED,
+use crate::{
+    arch::{Arch, opus_select_arch},
+    celt::{
+        bands::compute_band_energies, celt_encoder::celt_preemphasis, common::resampling_factor,
+        mathops::celt_log2, mdct::mdct_forward, modes::OpusCustomMode, pitch::celt_inner_prod,
+        quant_bands::amp2_log2,
+    },
+    enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal},
+    error::ErrorCode,
+    opus::{
+        analysis::DownmixInput,
+        opus_defines::{
+            OPUS_APPLICATION_RESTRICTED_SILK, OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL,
+            OPUS_INTERNAL_ERROR, OPUS_OK, OPUS_UNIMPLEMENTED,
+        },
+        opus_encoder::{OpusEncoder, bitrate_to_bits, bits_to_bitrate, frame_size_select},
+        opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
+        opus_private::MODE_CELT_ONLY,
+        repacketizer::OpusRepacketizer,
+    },
 };
-use crate::opus::opus_encoder::{bitrate_to_bits, bits_to_bitrate, frame_size_select, OpusEncoder};
-use crate::opus::opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout};
-use crate::opus::opus_private::MODE_CELT_ONLY;
-use crate::opus::repacketizer::OpusRepacketizer;
 
 /// The longest CELT overlap.
 #[cfg(not(feature = "qext"))]
@@ -1172,11 +1173,7 @@ fn log_sum(a: f32, b: f32) -> f32 {
 ///
 /// Upstream C: celt/arch.h:MAX32
 fn max32(a: f32, b: f32) -> f32 {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    if a > b { a } else { b }
 }
 
 /// Computes each channel's band energies relative to the masking of the other channels.

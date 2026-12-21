@@ -2,21 +2,23 @@
 
 mod test_common;
 
-use opurs::internals::{
-    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
-    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BANDWIDTH_FULLBAND,
-    OPUS_BANDWIDTH_NARROWBAND, OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS,
-    OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+use opurs::{
+    Application, SampleRate,
+    internals::{
+        OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT,
+        OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_RESTRICTED_SILK,
+        OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_NARROWBAND,
+        OPUS_BANDWIDTH_WIDEBAND, OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG,
+        OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+    },
+    opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
+    tools::parity::{
+        self, CMultistreamEncoder, DecoderOp, EncoderControl, EncoderLayout, EncoderOp,
+        MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, SampleFormat,
+    },
 };
-use opurs::opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY};
-use opurs::tools::parity::{
-    self, CMultistreamEncoder, DecoderOp, EncoderControl, EncoderLayout, EncoderOp,
-    MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, SampleFormat,
-};
-use opurs::{Application, SampleRate};
-use proptest::prelude::*;
-use proptest::test_runner::TestCaseError;
-use test_common::signal::{render, signal, Signal};
+use proptest::{prelude::*, test_runner::TestCaseError};
+use test_common::signal::{Signal, render, signal};
 
 #[cfg(not(feature = "qext"))]
 const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];

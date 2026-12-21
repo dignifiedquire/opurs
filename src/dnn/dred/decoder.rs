@@ -2,17 +2,23 @@
 //!
 //! Upstream C: `dnn/dred_decoder.c`, `dnn/dred_decoder.h`
 
-use crate::arch::opus_select_arch;
-use crate::celt::entcode::ec_tell;
-use crate::celt::entdec::{ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode, EcDec};
-use crate::celt::laplace::ec_laplace_decode_p0;
-use crate::dnn::nnet::WeightArray;
-
-use super::coding::compute_quantizer;
-use super::config::*;
-use super::rdovae_dec::{dred_rdovae_decode_all, init_rdovaedec, RDOVAEDec};
-use super::stats::*;
 use std::sync::Arc;
+
+use super::{
+    coding::compute_quantizer,
+    config::*,
+    rdovae_dec::{RDOVAEDec, dred_rdovae_decode_all, init_rdovaedec},
+    stats::*,
+};
+use crate::{
+    arch::opus_select_arch,
+    celt::{
+        entcode::ec_tell,
+        entdec::{EcDec, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode},
+        laplace::ec_laplace_decode_p0,
+    },
+    dnn::nnet::WeightArray,
+};
 
 /// DRED data parsed from a packet.
 ///

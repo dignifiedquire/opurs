@@ -1,20 +1,27 @@
 #![cfg(feature = "tools")]
 
+use std::{
+    ffi::c_void,
+    sync::{Mutex, MutexGuard, OnceLock},
+};
+
 use libopus_sys::{
-    opus_multistream_encode, opus_multistream_encoder_create, opus_multistream_encoder_destroy,
-    OPUS_APPLICATION_AUDIO,
+    OPUS_APPLICATION_AUDIO, opus_multistream_encode, opus_multistream_encoder_create,
+    opus_multistream_encoder_destroy,
 };
-use opurs::internals::{
-    OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_GAIN_REQUEST,
-    OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-    OPUS_GET_SAMPLE_RATE_REQUEST, OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST, OPUS_OK,
-    OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST,
-    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_INBAND_FEC_REQUEST,
-    OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+use opurs::{
+    Application, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate,
+    internals::{
+        OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
+        OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
+        OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST,
+        OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST, OPUS_OK,
+        OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
+        OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
+        OPUS_SET_GAIN_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
+        OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+    },
 };
-use opurs::{Application, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate};
-use std::ffi::c_void;
-use std::sync::{Mutex, MutexGuard, OnceLock};
 
 unsafe extern "C" {
     fn opus_projection_ambisonics_encoder_create(

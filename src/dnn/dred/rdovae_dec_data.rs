@@ -3,7 +3,7 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
-use crate::dnn::nnet::{WeightArray, WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8};
+use crate::dnn::nnet::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WeightArray};
 
 static DEC_DENSE1_WEIGHTS_FLOAT: &[u8] = &[
     0xf0, 0x01, 0x6e, 0xb7, 0x5c, 0x33, 0x34, 0x35, 0x01, 0x99, 0x63, 0xb6, 0x18, 0x28, 0x80, 0xbc,

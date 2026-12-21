@@ -3,36 +3,39 @@
 
 #![cfg(feature = "tools")]
 
-use libopus_sys::{
-    opus_multistream_decode, opus_multistream_decode24, opus_multistream_decode_float,
-    opus_multistream_decoder_create, opus_multistream_decoder_destroy,
-    opus_multistream_decoder_get_size, opus_multistream_encode, opus_multistream_encode24,
-    opus_multistream_encode_float, opus_multistream_encoder_create,
-    opus_multistream_encoder_destroy, opus_multistream_encoder_get_size,
-    opus_multistream_surround_encoder_create, opus_multistream_surround_encoder_get_size,
-    opus_multistream_surround_encoder_init,
+use std::{
+    alloc::{Layout, alloc_zeroed, dealloc},
+    sync::{Mutex, MutexGuard, OnceLock},
 };
-use opurs::internals::{
-    OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG,
-    OPUS_GET_APPLICATION_REQUEST, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
-    OPUS_GET_DTX_REQUEST, OPUS_GET_FORCE_CHANNELS_REQUEST, OPUS_GET_GAIN_REQUEST,
-    OPUS_GET_INBAND_FEC_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST,
-    OPUS_GET_PACKET_LOSS_PERC_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-    OPUS_GET_PREDICTION_DISABLED_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST, OPUS_GET_SIGNAL_REQUEST,
-    OPUS_GET_VBR_CONSTRAINT_REQUEST, OPUS_GET_VBR_REQUEST,
-    OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST, OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
-    OPUS_OK, OPUS_SET_APPLICATION_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DTX_REQUEST,
-    OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_INBAND_FEC_REQUEST,
-    OPUS_SET_LSB_DEPTH_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
-    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_SET_PREDICTION_DISABLED_REQUEST,
-    OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
-    OPUS_SIGNAL_VOICE, OPUS_UNIMPLEMENTED,
+
+use libopus_sys::{
+    opus_multistream_decode, opus_multistream_decode_float, opus_multistream_decode24,
+    opus_multistream_decoder_create, opus_multistream_decoder_destroy,
+    opus_multistream_decoder_get_size, opus_multistream_encode, opus_multistream_encode_float,
+    opus_multistream_encode24, opus_multistream_encoder_create, opus_multistream_encoder_destroy,
+    opus_multistream_encoder_get_size, opus_multistream_surround_encoder_create,
+    opus_multistream_surround_encoder_get_size, opus_multistream_surround_encoder_init,
 };
 use opurs::{
     Application, Bitrate, Channels, ErrorCode, OpusMSDecoder, OpusMSEncoder, SampleRate, Signal,
+    internals::{
+        OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG,
+        OPUS_GET_APPLICATION_REQUEST, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
+        OPUS_GET_DTX_REQUEST, OPUS_GET_FORCE_CHANNELS_REQUEST, OPUS_GET_GAIN_REQUEST,
+        OPUS_GET_INBAND_FEC_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
+        OPUS_GET_LSB_DEPTH_REQUEST, OPUS_GET_PACKET_LOSS_PERC_REQUEST,
+        OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_GET_PREDICTION_DISABLED_REQUEST,
+        OPUS_GET_SAMPLE_RATE_REQUEST, OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST,
+        OPUS_GET_VBR_REQUEST, OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
+        OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST, OPUS_OK, OPUS_SET_APPLICATION_REQUEST,
+        OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DTX_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST,
+        OPUS_SET_GAIN_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
+        OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+        OPUS_SET_PREDICTION_DISABLED_REQUEST, OPUS_SET_SIGNAL_REQUEST,
+        OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST, OPUS_SIGNAL_VOICE,
+        OPUS_UNIMPLEMENTED,
+    },
 };
-use std::alloc::{alloc_zeroed, dealloc, Layout};
-use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// Convert a Result<usize, ErrorCode> to i32, matching the C API convention.
 fn res_to_i32(r: Result<usize, ErrorCode>) -> i32 {
@@ -907,11 +910,7 @@ fn multistream_constructor_matrix_parity_sampled() {
                     (0..channels)
                         .map(|i| {
                             let max = streams + coupled;
-                            if max > 0 {
-                                (i % max) as u8
-                            } else {
-                                0
-                            }
+                            if max > 0 { (i % max) as u8 } else { 0 }
                         })
                         .collect(),
                 );
@@ -975,11 +974,7 @@ fn multistream_encoder_constructor_matrix_parity_sampled() {
                     (0..channels)
                         .map(|i| {
                             let max = streams + coupled;
-                            if max > 0 {
-                                (i % max) as u8
-                            } else {
-                                0
-                            }
+                            if max > 0 { (i % max) as u8 } else { 0 }
                         })
                         .collect(),
                 );

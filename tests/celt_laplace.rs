@@ -8,8 +8,8 @@
 mod test_common;
 
 use opurs::internals::{
-    ec_dec_init, ec_enc_done, ec_enc_init, ec_laplace_decode, ec_laplace_encode, LAPLACE_MINP,
-    LAPLACE_NMIN,
+    LAPLACE_MINP, LAPLACE_NMIN, ec_dec_init, ec_enc_done, ec_enc_init, ec_laplace_decode,
+    ec_laplace_encode,
 };
 use test_common::TestRng;
 

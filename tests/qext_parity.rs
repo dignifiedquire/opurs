@@ -4,11 +4,12 @@
 
 mod test_common;
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
 use opurs::tools::demo::{
-    opus_demo_decode, opus_demo_encode, Application, Channels, DecodeArgs, DnnOptions, EncodeArgs,
-    EncoderOptions, FrameSize, OpusBackend, SampleRate,
+    Application, Channels, DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, FrameSize,
+    OpusBackend, SampleRate, opus_demo_decode, opus_demo_encode,
 };
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use test_common::TestRng;
 
 fn deterministic_pcm_bytes(sample_rate: SampleRate, channels: Channels, frames: usize) -> Vec<u8> {

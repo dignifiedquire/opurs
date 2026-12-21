@@ -2,27 +2,31 @@
 //!
 //! Upstream c: `silk/float/noise_shape_analysis_FLP.c`
 
-use crate::celt::mathops::celt_sqrt;
-use crate::silk::define::{MAX_SHAPE_LPC_ORDER, MIN_QGAIN_DB, TYPE_VOICED, USE_HARM_SHAPING};
-use crate::silk::float::structs_flp::{
-    silk_encoder_control_FLP, silk_encoder_state_FLP, silk_shape_state_FLP,
+use crate::{
+    celt::mathops::celt_sqrt,
+    silk::{
+        define::{MAX_SHAPE_LPC_ORDER, MIN_QGAIN_DB, TYPE_VOICED, USE_HARM_SHAPING},
+        float::{
+            apply_sine_window_flp::silk_apply_sine_window_flp,
+            autocorrelation_flp::silk_autocorrelation_flp,
+            bwexpander_flp::silk_bwexpander_flp,
+            energy_flp::silk_energy_flp,
+            k2a_flp::silk_k2a_flp,
+            schur_flp::silk_schur_flp,
+            sigproc_flp::{silk_log2, silk_sigmoid},
+            structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP, silk_shape_state_FLP},
+            warped_autocorrelation_flp::silk_warped_autocorrelation_flp,
+        },
+        mathops::silk_exp2,
+        tuning_parameters::{
+            BANDWIDTH_EXPANSION, BG_SNR_DECR_DB, ENERGY_VARIATION_THRESHOLD_QNT_OFFSET,
+            FIND_PITCH_WHITE_NOISE_FRACTION, HARM_HP_NOISE_COEF, HARM_SNR_INCR_DB,
+            HARMONIC_SHAPING, HIGH_RATE_OR_LOW_QUALITY_HARMONIC_SHAPING, HP_NOISE_COEF,
+            LOW_FREQ_SHAPING, LOW_QUALITY_LOW_FREQ_SHAPING_DECR, SHAPE_WHITE_NOISE_FRACTION,
+            SUBFR_SMTH_COEF,
+        },
+    },
 };
-use crate::silk::tuning_parameters::{
-    BANDWIDTH_EXPANSION, BG_SNR_DECR_DB, ENERGY_VARIATION_THRESHOLD_QNT_OFFSET,
-    FIND_PITCH_WHITE_NOISE_FRACTION, HARMONIC_SHAPING, HARM_HP_NOISE_COEF, HARM_SNR_INCR_DB,
-    HIGH_RATE_OR_LOW_QUALITY_HARMONIC_SHAPING, HP_NOISE_COEF, LOW_FREQ_SHAPING,
-    LOW_QUALITY_LOW_FREQ_SHAPING_DECR, SHAPE_WHITE_NOISE_FRACTION, SUBFR_SMTH_COEF,
-};
-
-use crate::silk::float::apply_sine_window_flp::silk_apply_sine_window_flp;
-use crate::silk::float::autocorrelation_flp::silk_autocorrelation_flp;
-use crate::silk::float::bwexpander_flp::silk_bwexpander_flp;
-use crate::silk::float::energy_flp::silk_energy_flp;
-use crate::silk::float::k2a_flp::silk_k2a_flp;
-use crate::silk::float::schur_flp::silk_schur_flp;
-use crate::silk::float::sigproc_flp::{silk_log2, silk_sigmoid};
-use crate::silk::float::warped_autocorrelation_flp::silk_warped_autocorrelation_flp;
-use crate::silk::mathops::silk_exp2;
 
 /// Upstream c: silk/float/noise_shape_analysis_FLP.c:warped_gain
 #[inline]

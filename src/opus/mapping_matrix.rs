@@ -2,9 +2,11 @@
 //!
 //! Upstream C: `src/mapping_matrix.c`
 
-use crate::celt::float_cast::{float2int, float2int16};
-use crate::error::ErrorCode;
-use crate::opus::opus_private::align;
+use crate::{
+    celt::float_cast::{float2int, float2int16},
+    error::ErrorCode,
+    opus::opus_private::align,
+};
 
 #[inline]
 fn matrix_index(rows: usize, row: usize, col: usize) -> usize {

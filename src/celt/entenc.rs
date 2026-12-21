@@ -4,16 +4,17 @@
 
 #![forbid(unsafe_code)]
 
-use crate::celt::entcode::{celt_udiv, EcCtx, EcWindow, EC_UINT_BITS, EC_WINDOW_SIZE};
+use crate::celt::entcode::{EC_UINT_BITS, EC_WINDOW_SIZE, EcCtx, EcWindow, celt_udiv};
 
 /// Upstream C: celt/entenc.h:ec_enc
 pub type EcEnc<'a> = EcCtx<'a>;
 
-use crate::celt::entcode::{
-    EC_CODE_BITS, EC_CODE_BOT, EC_CODE_SHIFT, EC_CODE_TOP, EC_SYM_BITS, EC_SYM_MAX,
+use crate::{
+    celt::entcode::{
+        EC_CODE_BITS, EC_CODE_BOT, EC_CODE_SHIFT, EC_CODE_TOP, EC_SYM_BITS, EC_SYM_MAX,
+    },
+    silk::macros::EC_CLZ0,
 };
-
-use crate::silk::macros::EC_CLZ0;
 
 /// Upstream C: celt/entenc.c:ec_write_byte
 #[inline]

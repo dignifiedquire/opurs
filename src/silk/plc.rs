@@ -2,11 +2,12 @@
 //!
 //! Upstream c: `silk/PLC.c`
 
-use crate::arch::Arch;
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::double_to_int;
-
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
+use crate::{
+    arch::Arch,
+    silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+};
 // const BWE_COEF: f64 = 0.99;
 
 /// 0.7 in Q14
@@ -16,23 +17,23 @@ const V_PITCH_GAIN_START_MAX_Q14: i32 = 15565;
 
 pub const RAND_BUF_MASK: i32 = RAND_BUF_SIZE - 1;
 pub const RAND_BUF_SIZE: i32 = 128;
-use crate::silk::bwexpander::silk_bwexpander;
-use crate::silk::define::{
-    LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED,
-};
-use crate::silk::inlines::{silk_inverse32_varq, silk_sqrt_approx};
-use crate::silk::lpc_analysis_filter::silk_lpc_analysis_filter;
 #[cfg(not(feature = "simd"))]
 use crate::silk::lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c;
-use crate::silk::macros::{silk_clz32, silk_smlawb, silk_smulbb, silk_smulww};
-use crate::silk::sigproc_fix::{
-    silk_lshift_sat32, silk_max_16, silk_max_32, silk_max_int, silk_min_32, silk_min_int,
-    silk_rand, silk_rshift_round, silk_sat16, SILK_FIX_CONST,
-};
 #[cfg(feature = "simd")]
 use crate::silk::simd::silk_lpc_inverse_pred_gain;
-use crate::silk::structs::{silk_decoder_control, silk_decoder_state};
-use crate::silk::sum_sqr_shift::silk_sum_sqr_shift;
+use crate::silk::{
+    bwexpander::silk_bwexpander,
+    define::{LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED},
+    inlines::{silk_inverse32_varq, silk_sqrt_approx},
+    lpc_analysis_filter::silk_lpc_analysis_filter,
+    macros::{silk_clz32, silk_smlawb, silk_smulbb, silk_smulww},
+    sigproc_fix::{
+        SILK_FIX_CONST, silk_lshift_sat32, silk_max_16, silk_max_32, silk_max_int, silk_min_32,
+        silk_min_int, silk_rand, silk_rshift_round, silk_sat16,
+    },
+    structs::{silk_decoder_control, silk_decoder_state},
+    sum_sqr_shift::silk_sum_sqr_shift,
+};
 
 pub const NB_ATT: i32 = 2;
 const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
@@ -76,15 +77,15 @@ pub fn silk_plc(
         silk_plc_update(ps_dec, ps_dec_ctrl);
         #[cfg(feature = "deep-plc")]
         {
-            if let Some(lpcnet) = lpcnet {
-                if ps_dec.s_plc.fs_k_hz == 16 {
-                    let subfr_length = ps_dec.subfr_length;
-                    for k in (0..ps_dec.nb_subfr).step_by(2) {
-                        crate::dnn::lpcnet::lpcnet_plc_update(
-                            lpcnet,
-                            &frame[k * subfr_length..(k + 2) * subfr_length],
-                        );
-                    }
+            if let Some(lpcnet) = lpcnet
+                && ps_dec.s_plc.fs_k_hz == 16
+            {
+                let subfr_length = ps_dec.subfr_length;
+                for k in (0..ps_dec.nb_subfr).step_by(2) {
+                    crate::dnn::lpcnet::lpcnet_plc_update(
+                        lpcnet,
+                        &frame[k * subfr_length..(k + 2) * subfr_length],
+                    );
                 }
             }
         }
@@ -403,36 +404,36 @@ fn silk_plc_conceal(
     /* Deep PLC: override traditional PLC output with neural concealment */
     #[cfg(feature = "deep-plc")]
     {
-        if let Some(lpcnet) = lpcnet {
-            if lpcnet.loaded && ps_dec.s_plc.fs_k_hz == 16 {
-                let run_deep_plc = ps_dec.s_plc.enable_deep_plc || lpcnet.fec_fill_pos != 0;
-                if run_deep_plc {
-                    let subfr_length = ps_dec.subfr_length;
-                    for k in (0..ps_dec.nb_subfr).step_by(2) {
-                        crate::dnn::lpcnet::lpcnet_plc_conceal(
-                            lpcnet,
-                            &mut frame[k * subfr_length..(k + 2) * subfr_length],
-                            _arch,
-                        );
-                    }
-                    // Reconstruct LPC state from neural PLC output so that
-                    // the traditional PLC state stays consistent.
-                    let s_lpc_ptr = &mut s_ltp_q14[s_lpc_off..];
-                    for _i in 0..ps_dec.frame_length {
-                        // Upstream scales in float and adds `.5` in double before `floor`.
-                        let scaled =
-                            f32::from(frame[_i]) * (1 << 24) as f32 / prev_gain_q10[1] as f32;
-                        s_lpc_ptr[MAX_LPC_ORDER + _i] =
-                            double_to_int((0.5 + f64::from(scaled)).floor());
-                    }
-                } else {
-                    let subfr_length = ps_dec.subfr_length;
-                    for k in (0..ps_dec.nb_subfr).step_by(2) {
-                        crate::dnn::lpcnet::lpcnet_plc_update(
-                            lpcnet,
-                            &frame[k * subfr_length..(k + 2) * subfr_length],
-                        );
-                    }
+        if let Some(lpcnet) = lpcnet
+            && lpcnet.loaded
+            && ps_dec.s_plc.fs_k_hz == 16
+        {
+            let run_deep_plc = ps_dec.s_plc.enable_deep_plc || lpcnet.fec_fill_pos != 0;
+            if run_deep_plc {
+                let subfr_length = ps_dec.subfr_length;
+                for k in (0..ps_dec.nb_subfr).step_by(2) {
+                    crate::dnn::lpcnet::lpcnet_plc_conceal(
+                        lpcnet,
+                        &mut frame[k * subfr_length..(k + 2) * subfr_length],
+                        _arch,
+                    );
+                }
+                // Reconstruct LPC state from neural PLC output so that
+                // the traditional PLC state stays consistent.
+                let s_lpc_ptr = &mut s_ltp_q14[s_lpc_off..];
+                for _i in 0..ps_dec.frame_length {
+                    // Upstream scales in float and adds `.5` in double before `floor`.
+                    let scaled = f32::from(frame[_i]) * (1 << 24) as f32 / prev_gain_q10[1] as f32;
+                    s_lpc_ptr[MAX_LPC_ORDER + _i] =
+                        double_to_int((0.5 + f64::from(scaled)).floor());
+                }
+            } else {
+                let subfr_length = ps_dec.subfr_length;
+                for k in (0..ps_dec.nb_subfr).step_by(2) {
+                    crate::dnn::lpcnet::lpcnet_plc_update(
+                        lpcnet,
+                        &frame[k * subfr_length..(k + 2) * subfr_length],
+                    );
                 }
             }
         }

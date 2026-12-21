@@ -4,11 +4,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::silk::resampler::{ResamplerParams, RESAMPLER_MAX_BATCH_SIZE_IN};
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
-
-use super::rom::{RESAMPLER_ORDER_FIR_12, SILK_RESAMPLER_FRAC_FIR_12};
-use super::up2_hq::{silk_resampler_private_up2_hq, ResamplerUp2HqState};
+use super::{
+    rom::{RESAMPLER_ORDER_FIR_12, SILK_RESAMPLER_FRAC_FIR_12},
+    up2_hq::{ResamplerUp2HqState, silk_resampler_private_up2_hq},
+};
+use crate::silk::{
+    resampler::{RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams},
+    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+};
 
 #[derive(Default, Copy, Clone)]
 pub struct ResamplerIirFirState {
