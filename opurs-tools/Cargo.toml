@@ -12,6 +12,7 @@ clap = { version = "4", features = ["derive"] }
 rayon = "1.7"
 indicatif = { version = "0.17", features = ["rayon"] }
 itertools = "0.13.0"
+psm = "0.1.32"
 
 [dev-dependencies]
 proptest = "1.12"
