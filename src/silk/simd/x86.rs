@@ -19,13 +19,71 @@ use crate::silk::nsq_del_dec::{
 use crate::silk::sigproc_fix::silk_rand;
 use crate::silk::structs::{silk_encoder_state, silk_nsq_state, NsqConfig, SideInfoIndices};
 
+/// Loads `v[i..i + 8]`.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn loadu_i16x8(v: &[i16], i: usize) -> __m128i {
+    let v = &v[i..i + 8];
+    // SAFETY: `v` holds the 16 bytes the unaligned load reads.
+    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+}
+
+/// Loads `v[i..i + 4]` into the low 64 bits and zeroes the rest.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn loadl_i16x4(v: &[i16], i: usize) -> __m128i {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 8 bytes the load reads.
+    unsafe { _mm_loadl_epi64(v.as_ptr() as *const __m128i) }
+}
+
+/// Loads `v[i..i + 4]`.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn loadu_i32x4(v: &[i32], i: usize) -> __m128i {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 16 bytes the unaligned load reads.
+    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+}
+
+/// Stores `a` into `v[i..i + 4]`.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn storeu_i32x4(v: &mut [i32], i: usize, a: __m128i) {
+    let v = &mut v[i..i + 4];
+    // SAFETY: `v` holds the 16 bytes the unaligned store writes.
+    unsafe { _mm_storeu_si128(v.as_mut_ptr() as *mut __m128i, a) }
+}
+
+/// Loads `v[i..i + 4]`.
+#[target_feature(enable = "sse")]
+#[inline]
+fn loadu_ps(v: &[f32], i: usize) -> __m128 {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 floats the unaligned load reads.
+    unsafe { _mm_loadu_ps(v.as_ptr()) }
+}
+
+/// Returns the 4 bytes of `v[i..i + 4]` as an `i32` in memory order.
+#[inline]
+fn read_i32_i8(v: &[i8], i: usize) -> i32 {
+    let v = &v[i..i + 4];
+    i32::from_ne_bytes([v[0] as u8, v[1] as u8, v[2] as u8, v[3] as u8])
+}
+
+/// Returns the 4 bytes of `v[i..i + 2]` as an `i32` in memory order.
+#[inline]
+fn read_i32_i16(v: &[i16], i: usize) -> i32 {
+    let v = &v[i..i + 2];
+    let [a0, a1] = v[0].to_ne_bytes();
+    let [b0, b1] = v[1].to_ne_bytes();
+    i32::from_ne_bytes([a0, a1, b0, b1])
+}
+
 /// SSE4.1 implementation of `silk_noise_shape_quantizer_short_prediction`.
 /// Port of `silk/x86/NSQ_sse4_1.c`.
-///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
-pub unsafe fn silk_noise_shape_quantizer_short_prediction_sse4_1(
+pub fn silk_noise_shape_quantizer_short_prediction_sse4_1(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -41,18 +99,19 @@ pub unsafe fn silk_noise_shape_quantizer_short_prediction_sse4_1(
     // buf32[b-2] with coef16[1], etc. When loading buf32 in memory order
     // [b-8..b-5] and [b-4..b-1], we must reverse the coefficient order within
     // each group so the pairings are correct.
-    let buf_ptr = buf32.as_ptr().add(b - 8);
-    let b0 = _mm_loadu_si128(buf_ptr as *const __m128i); // [b-8, b-7, b-6, b-5]
-    let b1 = _mm_loadu_si128(buf_ptr.add(4) as *const __m128i); // [b-4, b-3, b-2, b-1]
+    let top = &buf32[b - 8..];
+    let b0 = loadu_i32x4(top, 0); // [b-8, b-7, b-6, b-5]
+    let b1 = loadu_i32x4(top, 4); // [b-4, b-3, b-2, b-1]
+    let coef_top = &coef16[..8];
 
     // Load coef16[4..8] and reverse to [7,6,5,4] so b0*c0 gives correct pairings
     let c0 = _mm_shuffle_epi32(
-        _mm_cvtepi16_epi32(_mm_loadl_epi64(coef16.as_ptr().add(4) as *const __m128i)),
+        _mm_cvtepi16_epi32(loadl_i16x4(coef_top, 4)),
         0x1B, // reverse: 3,2,1,0
     );
     // Load coef16[0..4] and reverse to [3,2,1,0] so b1*c1 gives correct pairings
     let c1 = _mm_shuffle_epi32(
-        _mm_cvtepi16_epi32(_mm_loadl_epi64(coef16.as_ptr() as *const __m128i)),
+        _mm_cvtepi16_epi32(loadl_i16x4(coef_top, 0)),
         0x1B, // reverse: 3,2,1,0
     );
 
@@ -75,19 +134,14 @@ pub unsafe fn silk_noise_shape_quantizer_short_prediction_sse4_1(
     );
 
     if order == 16 {
-        let buf_ptr2 = buf32.as_ptr().add(b - 16);
-        let b2 = _mm_loadu_si128(buf_ptr2 as *const __m128i);
-        let b3 = _mm_loadu_si128(buf_ptr2.add(4) as *const __m128i);
+        let low = &buf32[b - 16..b - 8];
+        let b2 = loadu_i32x4(low, 0);
+        let b3 = loadu_i32x4(low, 4);
+        let coef_low = &coef16[8..16];
 
         // Reverse coefficient order within each group (same reason as above)
-        let c2 = _mm_shuffle_epi32(
-            _mm_cvtepi16_epi32(_mm_loadl_epi64(coef16.as_ptr().add(12) as *const __m128i)),
-            0x1B,
-        );
-        let c3 = _mm_shuffle_epi32(
-            _mm_cvtepi16_epi32(_mm_loadl_epi64(coef16.as_ptr().add(8) as *const __m128i)),
-            0x1B,
-        );
+        let c2 = _mm_shuffle_epi32(_mm_cvtepi16_epi32(loadl_i16x4(coef_low, 4)), 0x1B);
+        let c3 = _mm_shuffle_epi32(_mm_cvtepi16_epi32(loadl_i16x4(coef_low, 0)), 0x1B);
 
         let p2_lo = _mm_mul_epi32(b2, c2);
         let p2_hi = _mm_mul_epi32(_mm_srli_si128(b2, 4), _mm_srli_si128(c2, 4));
@@ -132,23 +186,19 @@ pub unsafe fn silk_noise_shape_quantizer_short_prediction_sse4_1(
 /// Computes sum of (X[_i] >> 3)^2 for _i in 0..len.
 /// Port of `silk/x86/VAD_sse4_1.c` inner loop (uses only SSE2 instructions).
 ///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
-    let n = x.len();
+pub fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
     let mut acc = _mm_setzero_si128();
-    let mut _i = 0usize;
+    let (body, tail) = x.split_at(x.len() & !7);
 
     // Process 8 samples at a time
-    while _i + 7 < n {
-        let xmm = _mm_loadu_si128(x.as_ptr().add(_i) as *const __m128i);
+    for x8 in body.chunks_exact(8) {
+        let xmm = loadu_i16x8(x8, 0);
         // Arithmetic right shift by 3 (stays in i16)
         let shifted = _mm_srai_epi16(xmm, 3);
         // Multiply pairs of i16 and sum adjacent pairs → 4 x i32
         let squared = _mm_madd_epi16(shifted, shifted);
         acc = _mm_add_epi32(acc, squared);
-        _i += 8;
     }
 
     // Horizontal sum of 4 x i32
@@ -159,10 +209,9 @@ pub unsafe fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
     let mut result = _mm_cvtsi128_si32(acc);
 
     // Handle remaining elements
-    while _i < n {
-        let x_tmp = (*x.get_unchecked(_i) as i32) >> 3;
+    for &xi in tail {
+        let x_tmp = (xi as i32) >> 3;
         result += (x_tmp as i16 as i32) * (x_tmp as i16 as i32);
-        _i += 1;
     }
 
     result
@@ -170,22 +219,16 @@ pub unsafe fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
 
 /// SSE4.1 full-function VAD entry.
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_vad_get_sa_q8`.
-///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
-pub unsafe fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
+pub fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
     crate::silk::vad::silk_vad_get_sa_q8_c(ps_enc_c, p_in)
 }
 
 /// SSE4.1 full-function nsq entry.
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_nsq`.
-///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn silk_nsq_sse4_1(
+pub fn silk_nsq_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -223,12 +266,9 @@ pub unsafe fn silk_nsq_sse4_1(
 
 /// SSE4.1 full-function nsq-del-dec entry.
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_nsq_del_dec` (SSE tier).
-///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn silk_nsq_del_dec_sse4_1(
+pub fn silk_nsq_del_dec_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -267,41 +307,32 @@ pub unsafe fn silk_nsq_del_dec_sse4_1(
 /// AVX2+FMA implementation of `silk_inner_product_flp`.
 /// f32→f64 inner product using dual 256-bit accumulators with fused multiply-add.
 /// Port of `silk/float/x86/inner_product_FLP_avx2.c`.
-///
-/// # Safety
-/// Requires AVX2 and FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
+pub fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
     let n = data1.len().min(data2.len());
+    let mut d1 = data1[..n].chunks_exact(8);
+    let mut d2 = data2[..n].chunks_exact(8);
     let mut accum1 = _mm256_setzero_pd();
     let mut accum2 = _mm256_setzero_pd();
-    let mut _i = 0usize;
 
     // Main loop: 8 f32s per iteration (two groups of 4 → 4 f64s each)
-    while _i + 7 < n {
-        let x1f = _mm_loadu_ps(data1.as_ptr().add(_i));
-        let x2f = _mm_loadu_ps(data2.as_ptr().add(_i));
-        let x1d = _mm256_cvtps_pd(x1f);
-        let x2d = _mm256_cvtps_pd(x2f);
+    for (a, b) in d1.by_ref().zip(d2.by_ref()) {
+        let x1d = _mm256_cvtps_pd(loadu_ps(a, 0));
+        let x2d = _mm256_cvtps_pd(loadu_ps(b, 0));
         accum1 = _mm256_fmadd_pd(x1d, x2d, accum1);
 
-        let x1f = _mm_loadu_ps(data1.as_ptr().add(_i + 4));
-        let x2f = _mm_loadu_ps(data2.as_ptr().add(_i + 4));
-        let x1d = _mm256_cvtps_pd(x1f);
-        let x2d = _mm256_cvtps_pd(x2f);
+        let x1d = _mm256_cvtps_pd(loadu_ps(a, 4));
+        let x2d = _mm256_cvtps_pd(loadu_ps(b, 4));
         accum2 = _mm256_fmadd_pd(x1d, x2d, accum2);
-
-        _i += 8;
     }
 
     // Secondary loop: 4 f32s for remainder 4-7
-    while _i + 3 < n {
-        let x1f = _mm_loadu_ps(data1.as_ptr().add(_i));
-        let x2f = _mm_loadu_ps(data2.as_ptr().add(_i));
-        let x1d = _mm256_cvtps_pd(x1f);
-        let x2d = _mm256_cvtps_pd(x2f);
+    let (mut r1, mut r2) = (d1.remainder(), d2.remainder());
+    if r1.len() >= 4 {
+        let x1d = _mm256_cvtps_pd(loadu_ps(r1, 0));
+        let x2d = _mm256_cvtps_pd(loadu_ps(r2, 0));
         accum1 = _mm256_fmadd_pd(x1d, x2d, accum1);
-        _i += 4;
+        (r1, r2) = (&r1[4..], &r2[4..]);
     }
 
     // Horizontal reduction: combine two accumulators, then reduce 4 f64s → 1
@@ -311,9 +342,8 @@ pub unsafe fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
     let mut result = _mm256_cvtsd_f64(accum1);
 
     // Scalar tail for remaining 0-3 elements
-    while _i < n {
-        result += *data1.get_unchecked(_i) as f64 * *data2.get_unchecked(_i) as f64;
-        _i += 1;
+    for (a, b) in r1.iter().zip(r2) {
+        result += *a as f64 * *b as f64;
     }
 
     result
@@ -322,11 +352,9 @@ pub unsafe fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
 /// SSE4.1 implementation of `silk_nsq_del_dec_scale_states`.
 /// SIMD-accelerated input scaling and gain adjustment loops.
 ///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn silk_nsq_del_dec_scale_states_sse4_1(
+pub fn silk_nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut [NSQ_del_dec_struct],
@@ -352,21 +380,20 @@ pub unsafe fn silk_nsq_del_dec_scale_states_sse4_1(
     // SIMD input scaling: x_sc_q10[_i] = silk_smulww(x16[_i], inv_gain_q26)
     let xmm_inv_gain = _mm_set1_epi32(inv_gain_q26);
     let subfr_len = ps_enc_c.subfr_length;
-    let mut _i = 0usize;
-    while _i + 3 < subfr_len {
-        let xmm_x16 = _mm_cvtepi16_epi32(_mm_loadl_epi64(x16.as_ptr().add(_i) as *const __m128i));
+    let mut xs = x16[..subfr_len].chunks_exact(4);
+    let mut outs = x_sc_q10[..subfr_len].chunks_exact_mut(4);
+    for (x4, out4) in xs.by_ref().zip(outs.by_ref()) {
+        let xmm_x16 = _mm_cvtepi16_epi32(loadl_i16x4(x4, 0));
         let xmm_odd = _mm_shuffle_epi32(xmm_x16, 0x39);
         let mut r_even = _mm_mul_epi32(xmm_x16, xmm_inv_gain);
         let r_odd = _mm_mul_epi32(xmm_odd, xmm_inv_gain);
         r_even = _mm_srli_epi64(r_even, 16);
         let r_odd_s = _mm_slli_epi64(r_odd, 16);
         let result = _mm_blend_epi16(r_even, r_odd_s, 0xCC);
-        _mm_storeu_si128(x_sc_q10.as_mut_ptr().add(_i) as *mut __m128i, result);
-        _i += 4;
+        storeu_i32x4(out4, 0, result);
     }
-    while _i < subfr_len {
-        x_sc_q10[_i] = ((x16[_i] as i64 * inv_gain_q26 as i64) >> 16) as i32;
-        _i += 1;
+    for (x, out) in xs.remainder().iter().zip(outs.into_remainder()) {
+        *out = ((*x as i64 * inv_gain_q26 as i64) >> 16) as i32;
     }
 
     // LTP state rewhitening (scalar)
@@ -393,25 +420,19 @@ pub unsafe fn silk_nsq_del_dec_scale_states_sse4_1(
         assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
         let shp_start = (nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
         let shp_end = nsq.s_ltp_shp_buf_idx as usize;
-        let mut j = shp_start;
-        while j + 3 < shp_end {
-            let vals = _mm_loadu_si128(nsq.s_ltp_shp_q14.as_ptr().add(j) as *const __m128i);
+        let mut shp = nsq.s_ltp_shp_q14[shp_start..shp_end].chunks_exact_mut(4);
+        for v4 in shp.by_ref() {
+            let vals = loadu_i32x4(v4, 0);
             let vals_odd = _mm_shuffle_epi32(vals, 0x39);
             let mut r_even = _mm_mul_epi32(vals, xmm_gain_adj);
             let r_odd = _mm_mul_epi32(vals_odd, xmm_gain_adj);
             r_even = _mm_srli_epi64(r_even, 16);
             let r_odd_s = _mm_slli_epi64(r_odd, 16);
             let result = _mm_blend_epi16(r_even, r_odd_s, 0xCC);
-            _mm_storeu_si128(
-                nsq.s_ltp_shp_q14.as_mut_ptr().add(j) as *mut __m128i,
-                result,
-            );
-            j += 4;
+            storeu_i32x4(v4, 0, result);
         }
-        while j < shp_end {
-            nsq.s_ltp_shp_q14[j] =
-                ((gain_adj_q16 as i64 * nsq.s_ltp_shp_q14[j] as i64) >> 16) as i32;
-            j += 1;
+        for v in shp.into_remainder() {
+            *v = ((gain_adj_q16 as i64 * *v as i64) >> 16) as i32;
         }
 
         // Scale LTP prediction state
@@ -449,11 +470,9 @@ pub unsafe fn silk_nsq_del_dec_scale_states_sse4_1(
 /// SSE4.1 implementation of `silk_noise_shape_quantizer_del_dec`.
 /// SIMD-accelerated LPC and LTP prediction with scalar noise shaping and quantization.
 ///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
+pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut [NSQ_del_dec_struct],
     signal_type: i32,
@@ -501,12 +520,12 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
     let rdo_offset = (lambda_q10 >> 1) - 512;
 
     // Pre-load a_q12 coefficients into SIMD registers
-    let a_q12_0123 = _mm_cvtepi16_epi32(_mm_loadl_epi64(a_q12.as_ptr() as *const __m128i));
-    let a_q12_4567 = _mm_cvtepi16_epi32(_mm_loadl_epi64(a_q12.as_ptr().add(4) as *const __m128i));
+    let a_q12_0123 = _mm_cvtepi16_epi32(loadl_i16x4(a_q12, 0));
+    let a_q12_4567 = _mm_cvtepi16_epi32(loadl_i16x4(a_q12, 4));
     let (a_q12_89_ab, a_q12_cdef) = if predict_lpcorder == 16 {
         (
-            _mm_cvtepi16_epi32(_mm_loadl_epi64(a_q12.as_ptr().add(8) as *const __m128i)),
-            _mm_cvtepi16_epi32(_mm_loadl_epi64(a_q12.as_ptr().add(12) as *const __m128i)),
+            _mm_cvtepi16_epi32(loadl_i16x4(a_q12, 8)),
+            _mm_cvtepi16_epi32(loadl_i16x4(a_q12, 12)),
         )
     } else {
         (_mm_setzero_si128(), _mm_setzero_si128())
@@ -514,7 +533,7 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
 
     // Pre-load b_q14 for LTP
     let b_q14_0123 = if signal_type == TYPE_VOICED {
-        _mm_cvtepi16_epi32(_mm_loadl_epi64(b_q14.as_ptr() as *const __m128i))
+        _mm_cvtepi16_epi32(loadl_i16x4(b_q14, 0))
     } else {
         _mm_setzero_si128()
     };
@@ -524,8 +543,7 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
         let mut ltp_pred_q14: i32;
         if signal_type == TYPE_VOICED {
             ltp_pred_q14 = 2;
-            let pred_vals =
-                _mm_loadu_si128(s_ltp_q15.as_ptr().add(pred_lag_idx - 3) as *const __m128i);
+            let pred_vals = loadu_i32x4(s_ltp_q15, pred_lag_idx - 3);
             let pred_rev = _mm_shuffle_epi32(pred_vals, 0x1B);
             let tmpa = _mm_srli_epi64(_mm_mul_epi32(pred_rev, b_q14_0123), 16);
             let pred_rot = _mm_shuffle_epi32(pred_rev, 0x39);
@@ -569,14 +587,14 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
             ps_dd.seed = silk_rand(ps_dd.seed);
 
             // ---- SIMD LPC prediction ----
-            let lpc_idx = NSQ_LPC_BUF_LENGTH - 1 + _i;
-            let ps_lpc_ptr = ps_dd.s_lpc_q14.as_ptr().add(lpc_idx);
+            // The 16 LPC states ending at index NSQ_LPC_BUF_LENGTH - 1 + _i.
+            let lpc = &ps_dd.s_lpc_q14[_i..NSQ_LPC_BUF_LENGTH + _i];
             let mut lpc_pred_q14: i32 = predict_lpcorder >> 1;
 
             let mut acc = _mm_setzero_si128();
 
             // Step 1: coefficients 0-3
-            let lpc_vals = _mm_loadu_si128(ps_lpc_ptr.sub(3) as *const __m128i);
+            let lpc_vals = loadu_i32x4(lpc, 12);
             let lpc_rev = _mm_shuffle_epi32(lpc_vals, 0x1B);
             acc = _mm_add_epi32(acc, _mm_srli_epi64(_mm_mul_epi32(lpc_rev, a_q12_0123), 16));
             let lpc_rot = _mm_shuffle_epi32(lpc_rev, 0x39);
@@ -584,7 +602,7 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
             acc = _mm_add_epi32(acc, _mm_srli_epi64(_mm_mul_epi32(lpc_rot, a_rot), 16));
 
             // Step 2: coefficients 4-7
-            let lpc_vals = _mm_loadu_si128(ps_lpc_ptr.sub(7) as *const __m128i);
+            let lpc_vals = loadu_i32x4(lpc, 8);
             let lpc_rev = _mm_shuffle_epi32(lpc_vals, 0x1B);
             acc = _mm_add_epi32(acc, _mm_srli_epi64(_mm_mul_epi32(lpc_rev, a_q12_4567), 16));
             let lpc_rot = _mm_shuffle_epi32(lpc_rev, 0x39);
@@ -593,7 +611,7 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
 
             if predict_lpcorder == 16 {
                 // Step 3: coefficients 8-11
-                let lpc_vals = _mm_loadu_si128(ps_lpc_ptr.sub(11) as *const __m128i);
+                let lpc_vals = loadu_i32x4(lpc, 4);
                 let lpc_rev = _mm_shuffle_epi32(lpc_vals, 0x1B);
                 acc = _mm_add_epi32(acc, _mm_srli_epi64(_mm_mul_epi32(lpc_rev, a_q12_89_ab), 16));
                 let lpc_rot = _mm_shuffle_epi32(lpc_rev, 0x39);
@@ -601,7 +619,7 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
                 acc = _mm_add_epi32(acc, _mm_srli_epi64(_mm_mul_epi32(lpc_rot, a_rot), 16));
 
                 // Step 4: coefficients 12-15
-                let lpc_vals = _mm_loadu_si128(ps_lpc_ptr.sub(15) as *const __m128i);
+                let lpc_vals = loadu_i32x4(lpc, 0);
                 let lpc_rev = _mm_shuffle_epi32(lpc_vals, 0x1B);
                 acc = _mm_add_epi32(acc, _mm_srli_epi64(_mm_mul_epi32(lpc_rev, a_q12_cdef), 16));
                 let lpc_rot = _mm_shuffle_epi32(lpc_rev, 0x39);
@@ -615,12 +633,10 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
                 let hi = _mm_shuffle_epi32(acc, 0x0E);
                 acc = _mm_add_epi32(acc, hi);
                 lpc_pred_q14 += _mm_cvtsi128_si32(acc);
-                lpc_pred_q14 = (lpc_pred_q14 as i64
-                    + ((*ps_lpc_ptr.sub(8) as i64 * a_q12[8] as i64) >> 16))
-                    as i32;
-                lpc_pred_q14 = (lpc_pred_q14 as i64
-                    + ((*ps_lpc_ptr.sub(9) as i64 * a_q12[9] as i64) >> 16))
-                    as i32;
+                lpc_pred_q14 =
+                    (lpc_pred_q14 as i64 + ((lpc[7] as i64 * a_q12[8] as i64) >> 16)) as i32;
+                lpc_pred_q14 =
+                    (lpc_pred_q14 as i64 + ((lpc[6] as i64 * a_q12[9] as i64) >> 16)) as i32;
             }
 
             lpc_pred_q14 = ((lpc_pred_q14 as u32) << 4) as i32;
@@ -867,12 +883,9 @@ pub unsafe fn silk_noise_shape_quantizer_del_dec_sse4_1(
 /// Entropy-constrained matrix-weighted VQ for 5-element LTP coefficient vectors.
 /// The SSE4.1 optimization accelerates the first row's off-diagonal dot product
 /// using `_mm_mul_epi32` (32x32→64 widening multiply).
-///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn silk_vq_wmat_ec_sse4_1(
+pub fn silk_vq_wmat_ec_sse4_1(
     ind: &mut i8,
     res_nrg_q15: &mut i32,
     rate_dist_q8: &mut i32,
@@ -898,7 +911,7 @@ pub unsafe fn silk_vq_wmat_ec_sse4_1(
     assert!(cb_q7.len() >= LTP_ORDER * l as usize);
     // Load XX_Q17[1..5] and create two shuffled views for the first row SIMD computation
     // v_XX_31_Q17 = [XX_Q17[1], XX_Q17[2], XX_Q17[3], XX_Q17[4]]
-    let v_xx_31_q17 = _mm_loadu_si128(xx_q17.as_ptr().add(1) as *const __m128i);
+    let v_xx_31_q17 = loadu_i32x4(xx_q17, 1);
     // v_XX_42_Q17 = [XX_Q17[2], XX_Q17[3], XX_Q17[4], XX_Q17[1]]
     let v_xx_42_q17 = _mm_shuffle_epi32(v_xx_31_q17, 0x39); // _MM_SHUFFLE(0,3,2,1)
 
@@ -920,9 +933,8 @@ pub unsafe fn silk_vq_wmat_ec_sse4_1(
 
         // First row of XX_Q17 — SIMD accelerated
         // Sign-extend cb_row_Q7[1..5] from i8 to i32
-        let cb_ptr = cb_q7.as_ptr().add(cb_row_off + 1);
         let v_cb_row_31_q7 =
-            _mm_cvtepi8_epi32(_mm_cvtsi32_si128((cb_ptr as *const i32).read_unaligned()));
+            _mm_cvtepi8_epi32(_mm_cvtsi32_si128(read_i32_i8(cb_q7, cb_row_off + 1)));
         let v_cb_row_42_q7 = _mm_shuffle_epi32(v_cb_row_31_q7, 0x39);
 
         // Widening multiply: XX_Q17[_i] * cb_Q7[j] -> i64, then horizontal sum
@@ -998,7 +1010,7 @@ const RAND_INCREMENT_I32: i32 = 907633515;
 /// Equivalent to c: `silk_cvtepi64_epi32_high`
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_cvtepi64_epi32_high(num: __m256i) -> __m128i {
+fn silk_cvtepi64_epi32_high(num: __m256i) -> __m128i {
     _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(
         num,
         _mm256_set_epi32(0, 0, 0, 0, 7, 5, 3, 1),
@@ -1057,7 +1069,7 @@ fn silk_add_sat32(a: i32, b: i32) -> i32 {
 /// SIMD shift right with rounding for 4 x i32.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_srai_round_epi32(a: __m128i, bits: i32) -> __m128i {
+fn silk_mm_srai_round_epi32(a: __m128i, bits: i32) -> __m128i {
     debug_assert!(bits > 0 && bits < 31);
     _mm_sra_epi32(
         _mm_add_epi32(a, _mm_set1_epi32(1 << (bits - 1))),
@@ -1068,7 +1080,7 @@ unsafe fn silk_mm_srai_round_epi32(a: __m128i, bits: i32) -> __m128i {
 /// SIMD saturating add for 4 x i32.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_add_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
+fn silk_mm_add_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
     let r = _mm_add_epi32(a, b);
     let of = _mm_and_si128(_mm_xor_si128(a, r), _mm_xor_si128(b, r));
     let sat = _mm_add_epi32(_mm_srli_epi32(a, 31), _mm_set1_epi32(0x7FFFFFFF));
@@ -1078,7 +1090,7 @@ unsafe fn silk_mm_add_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
 /// SIMD saturating sub for 4 x i32.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_sub_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
+fn silk_mm_sub_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
     let r = _mm_sub_epi32(a, b);
     let of = _mm_andnot_si128(_mm_xor_si128(b, r), _mm_xor_si128(a, r));
     let sat = _mm_add_epi32(_mm_srli_epi32(a, 31), _mm_set1_epi32(0x7FFFFFFF));
@@ -1088,7 +1100,7 @@ unsafe fn silk_mm_sub_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
 /// SIMD saturating sub for 8 x i32 (256-bit).
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm256_sub_sat_epi32(a: __m256i, b: __m256i) -> __m256i {
+fn silk_mm256_sub_sat_epi32(a: __m256i, b: __m256i) -> __m256i {
     let r = _mm256_sub_epi32(a, b);
     let of = _mm256_andnot_si256(_mm256_xor_si256(b, r), _mm256_xor_si256(a, r));
     let sat = _mm256_add_epi32(_mm256_srli_epi32(a, 31), _mm256_set1_epi32(0x7FFFFFFF));
@@ -1098,7 +1110,7 @@ unsafe fn silk_mm256_sub_sat_epi32(a: __m256i, b: __m256i) -> __m256i {
 /// Clamp each 32-bit lane to [min(limit1,limit2), max(limit1,limit2)].
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_limit_epi32(num: __m128i, limit1: i32, limit2: i32) -> __m128i {
+fn silk_mm_limit_epi32(num: __m128i, limit1: i32, limit2: i32) -> __m128i {
     let lo = limit1.min(limit2);
     let hi = limit1.max(limit2);
     let num = _mm_min_epi32(num, _mm_set1_epi32(hi));
@@ -1108,21 +1120,21 @@ unsafe fn silk_mm_limit_epi32(num: __m128i, limit1: i32, limit2: i32) -> __m128i
 /// Conditional negate: if cond < 0 then -num, else num.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_sign_epi32(num: __m128i, cond: __m128i) -> __m128i {
+fn silk_mm_sign_epi32(num: __m128i, cond: __m128i) -> __m128i {
     _mm_sign_epi32(num, _mm_or_si128(cond, _mm_set1_epi32(1)))
 }
 
 /// 256-bit conditional negate: if cond < 0 then -num, else num.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm256_sign_epi32(num: __m256i, cond: __m256i) -> __m256i {
+fn silk_mm256_sign_epi32(num: __m256i, cond: __m256i) -> __m256i {
     _mm256_sign_epi32(num, _mm256_or_si256(cond, _mm256_set1_epi32(1)))
 }
 
 /// (a32 * b32) >> 16  for 4 x i32 (sign-extended to 64-bit, multiply, shift, pack back)
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_smulww_epi32(a: __m128i, b: i32) -> __m128i {
+fn silk_mm_smulww_epi32(a: __m128i, b: i32) -> __m128i {
     silk_cvtepi64_epi32_high(_mm256_slli_epi64(
         _mm256_mul_epi32(_mm256_cvtepi32_epi64(a), _mm256_set1_epi32(b)),
         16,
@@ -1132,7 +1144,7 @@ unsafe fn silk_mm_smulww_epi32(a: __m128i, b: i32) -> __m128i {
 /// (a32 * (i16)(b32)) >> 16  for 4 x i32
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_smulwb_epi32(a: __m128i, b: i32) -> __m128i {
+fn silk_mm_smulwb_epi32(a: __m128i, b: i32) -> __m128i {
     silk_cvtepi64_epi32_high(_mm256_mul_epi32(
         _mm256_cvtepi32_epi64(a),
         _mm256_set1_epi32((b as u32).wrapping_shl(16) as i32),
@@ -1142,7 +1154,7 @@ unsafe fn silk_mm_smulwb_epi32(a: __m128i, b: i32) -> __m128i {
 /// i16 x i16 -> i32 multiply (low 16 bits of each 32-bit lane)
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm256_smulbb_epi32(a: __m256i, b: __m256i) -> __m256i {
+fn silk_mm256_smulbb_epi32(a: __m256i, b: __m256i) -> __m256i {
     let ff: i8 = -1; // 0xFF
     let msk = _mm256_set_epi8(
         ff, ff, ff, ff, ff, ff, ff, ff, 13, 12, 9, 8, 5, 4, 1, 0, ff, ff, ff, ff, ff, ff, ff, ff,
@@ -1158,7 +1170,7 @@ unsafe fn silk_mm256_smulbb_epi32(a: __m256i, b: __m256i) -> __m256i {
 /// Reverse 8 x i32 elements in a 256-bit vector.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm256_reverse_epi32(v: __m256i) -> __m256i {
+fn silk_mm256_reverse_epi32(v: __m256i) -> __m256i {
     let v = _mm256_shuffle_epi32(v, 0x1B);
     _mm256_permute4x64_epi64(v, 0x4E)
 }
@@ -1166,7 +1178,7 @@ unsafe fn silk_mm256_reverse_epi32(v: __m256i) -> __m256i {
 /// Horizontal sum of 8 x i32 in a 256-bit vector.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm256_hsum_epi32(v: __m256i) -> i32 {
+fn silk_mm256_hsum_epi32(v: __m256i) -> i32 {
     let sum = _mm_add_epi32(
         _mm256_extracti128_si256(v, 1),
         _mm256_extracti128_si256(v, 0),
@@ -1179,7 +1191,7 @@ unsafe fn silk_mm256_hsum_epi32(v: __m256i) -> i32 {
 /// Horizontal min of 4 x i32.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_hmin_epi32(num: __m128i) -> __m128i {
+fn silk_mm_hmin_epi32(num: __m128i) -> __m128i {
     let num = _mm_min_epi32(num, _mm_shuffle_epi32(num, 0x4E));
     _mm_min_epi32(num, _mm_shuffle_epi32(num, 0xB1))
 }
@@ -1187,7 +1199,7 @@ unsafe fn silk_mm_hmin_epi32(num: __m128i) -> __m128i {
 /// Horizontal max of 4 x i32.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_hmax_epi32(num: __m128i) -> __m128i {
+fn silk_mm_hmax_epi32(num: __m128i) -> __m128i {
     let num = _mm_max_epi32(num, _mm_shuffle_epi32(num, 0x4E));
     _mm_max_epi32(num, _mm_shuffle_epi32(num, 0xB1))
 }
@@ -1195,7 +1207,7 @@ unsafe fn silk_mm_hmax_epi32(num: __m128i) -> __m128i {
 /// Horizontal min of 4 x i32, with masked lanes set to MAX.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_mask_hmin_epi32(num: __m128i, mask: __m128i) -> __m128i {
+fn silk_mm_mask_hmin_epi32(num: __m128i, mask: __m128i) -> __m128i {
     let num = _mm_blendv_epi8(num, _mm_set1_epi32(i32::MAX), mask);
     silk_mm_hmin_epi32(num)
 }
@@ -1203,7 +1215,7 @@ unsafe fn silk_mm_mask_hmin_epi32(num: __m128i, mask: __m128i) -> __m128i {
 /// Horizontal max of 4 x i32, with masked lanes set to MIN.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm_mask_hmax_epi32(num: __m128i, mask: __m128i) -> __m128i {
+fn silk_mm_mask_hmax_epi32(num: __m128i, mask: __m128i) -> __m128i {
     let num = _mm_blendv_epi8(num, _mm_set1_epi32(i32::MIN), mask);
     silk_mm_hmax_epi32(num)
 }
@@ -1211,7 +1223,7 @@ unsafe fn silk_mm_mask_hmax_epi32(num: __m128i, mask: __m128i) -> __m128i {
 /// SIMD RNG: seed = seed * RAND_MULTIPLIER + RAND_INCREMENT
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_mm256_rand_epi32(seed: __m128i) -> __m128i {
+fn silk_mm256_rand_epi32(seed: __m128i) -> __m128i {
     let seed = _mm_mullo_epi32(seed, _mm_set1_epi32(RAND_MULTIPLIER_I32));
     _mm_add_epi32(seed, _mm_set1_epi32(RAND_INCREMENT_I32))
 }
@@ -1219,7 +1231,7 @@ unsafe fn silk_mm256_rand_epi32(seed: __m128i) -> __m128i {
 /// Find the index (0-3) of the first lane in `a` that equals `b` (broadcast min/max).
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_index_of_first_equal_epi32(a: __m128i, b: __m128i) -> i32 {
+fn silk_index_of_first_equal_epi32(a: __m128i, b: __m128i) -> i32 {
     let mask = _mm_movemask_epi8(_mm_cmpeq_epi32(a, b)) as u32 & 0x1111;
     debug_assert!(mask != 0);
     mask.trailing_zeros() as i32 >> 2
@@ -1228,7 +1240,7 @@ unsafe fn silk_index_of_first_equal_epi32(a: __m128i, b: __m128i) -> i32 {
 /// Convert a lane index (0-3) to a byte shuffle selector.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_index_to_selector(index: i32) -> __m128i {
+fn silk_index_to_selector(index: i32) -> __m128i {
     debug_assert!(index < 4);
     let index = index << 2;
     _mm_set_epi8(
@@ -1254,7 +1266,7 @@ unsafe fn silk_index_to_selector(index: i32) -> __m128i {
 /// Extract the winner's value from a 4-lane vector using the selector.
 #[target_feature(enable = "avx2")]
 #[inline]
-unsafe fn silk_select_winner(num: __m128i, selector: __m128i) -> i32 {
+fn silk_select_winner(num: __m128i, selector: __m128i) -> i32 {
     _mm_cvtsi128_si32(_mm_shuffle_epi8(num, selector))
 }
 
@@ -1262,7 +1274,7 @@ unsafe fn silk_select_winner(num: __m128i, selector: __m128i) -> i32 {
 /// buf32[idx] is the most recent sample; we go backwards from there.
 /// coef16[0] pairs with buf32[idx], coef16[1] with buf32[idx-1], etc.
 #[target_feature(enable = "avx2")]
-unsafe fn silk_noise_shape_quantizer_short_prediction_x4(
+fn silk_noise_shape_quantizer_short_prediction_x4(
     buf32: &[__m128i],
     idx: usize,
     coef16: &[i16],
@@ -1393,37 +1405,27 @@ unsafe fn silk_noise_shape_quantizer_short_prediction_x4(
 /// AVX2 LPC analysis filter.
 /// Sets first `order` samples of `out` to zero, then computes the FIR filter.
 #[target_feature(enable = "avx2")]
-unsafe fn silk_lpc_analysis_filter_avx2(
-    out: &mut [i16],
-    input: &[i16],
-    b: &[i16],
-    len: i32,
-    order: i32,
-) {
+fn silk_lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: i32, order: i32) {
     // The loads below read input[i - order..=i] for i < len, and b[..order].
     assert!((order == 10 || order == 16) && b.len() >= order as usize);
     assert!(len <= order || len as usize <= input.len());
 
     for _i in order..len {
-        let in_ptr = input.as_ptr().add(_i as usize);
+        let i = _i as usize;
 
-        let in_v = _mm256_cvtepi16_epi32(_mm_loadu_si128(in_ptr.sub(8) as *const __m128i));
-        let b_v = _mm256_cvtepi16_epi32(_mm_loadu_si128(b.as_ptr() as *const __m128i));
+        let in_v = _mm256_cvtepi16_epi32(loadu_i16x8(input, i - 8));
+        let b_v = _mm256_cvtepi16_epi32(loadu_i16x8(b, 0));
         let mut sum = _mm256_mullo_epi32(in_v, silk_mm256_reverse_epi32(b_v));
 
         if order > 10 {
-            let in_v = _mm256_cvtepi16_epi32(_mm_loadu_si128(in_ptr.sub(16) as *const __m128i));
-            let b_v = _mm256_cvtepi16_epi32(_mm_loadu_si128(b.as_ptr().add(8) as *const __m128i));
+            let in_v = _mm256_cvtepi16_epi32(loadu_i16x8(input, i - 16));
+            let b_v = _mm256_cvtepi16_epi32(loadu_i16x8(b, 8));
             let b_v = silk_mm256_reverse_epi32(b_v);
             sum = _mm256_add_epi32(sum, _mm256_mullo_epi32(in_v, b_v));
         } else {
             // order == 10: only need 2 more coefficients
-            let in_v = _mm256_cvtepi16_epi32(_mm_cvtsi32_si128(
-                (in_ptr.sub(10) as *const i32).read_unaligned(),
-            ));
-            let b_v = _mm256_cvtepi16_epi32(_mm_cvtsi32_si128(
-                (b.as_ptr().add(8) as *const i32).read_unaligned(),
-            ));
+            let in_v = _mm256_cvtepi16_epi32(_mm_cvtsi32_si128(read_i32_i16(input, i - 10)));
+            let b_v = _mm256_cvtepi16_epi32(_mm_cvtsi32_si128(read_i32_i16(b, 8)));
             let b_v = _mm256_shuffle_epi32(b_v, 0x01);
             sum = _mm256_add_epi32(sum, _mm256_mullo_epi32(in_v, b_v));
         }
@@ -1431,7 +1433,7 @@ unsafe fn silk_lpc_analysis_filter_avx2(
         let out32_q12 = silk_mm256_hsum_epi32(sum);
 
         // Subtract prediction: silk_LSHIFT(in[_i], 12) - out32_q12
-        let out32_q12 = ((*in_ptr as i32 as u32) << 12) as i32 - out32_q12;
+        let out32_q12 = ((input[i] as i32 as u32) << 12) as i32 - out32_q12;
 
         // Scale to Q0 with rounding
         let out32 = silk_sar_round_32(out32_q12, 12);
@@ -1457,16 +1459,15 @@ struct NsqDelDecSampleAvx2 {
     shape_q14: __m128i,
 }
 
-impl Default for NsqDelDecSampleAvx2 {
-    fn default() -> Self {
-        unsafe {
-            Self {
-                rand_state: _mm_setzero_si128(),
-                q_q10: _mm_setzero_si128(),
-                xq_q14: _mm_setzero_si128(),
-                pred_q15: _mm_setzero_si128(),
-                shape_q14: _mm_setzero_si128(),
-            }
+impl NsqDelDecSampleAvx2 {
+    #[target_feature(enable = "sse2")]
+    fn new_zeroed() -> Self {
+        Self {
+            rand_state: _mm_setzero_si128(),
+            q_q10: _mm_setzero_si128(),
+            xq_q14: _mm_setzero_si128(),
+            pred_q15: _mm_setzero_si128(),
+            shape_q14: _mm_setzero_si128(),
         }
     }
 }
@@ -1485,7 +1486,8 @@ struct NsqDelDecAvx2 {
 }
 
 impl NsqDelDecAvx2 {
-    unsafe fn new_zeroed() -> Self {
+    #[target_feature(enable = "sse2")]
+    fn new_zeroed() -> Self {
         Self {
             s_lpc_q14: [_mm_setzero_si128(); MAX_SUB_FRAME_LENGTH + NSQ_LPC_BUF_LENGTH],
             lf_ar_q14: _mm_setzero_si128(),
@@ -1494,7 +1496,7 @@ impl NsqDelDecAvx2 {
             rd_q10: _mm_setzero_si128(),
             diff_q14: _mm_setzero_si128(),
             s_ar2_q14: [_mm_setzero_si128(); MAX_SHAPE_LPC_ORDER as usize],
-            samples: [NsqDelDecSampleAvx2::default(); DECISION_DELAY as usize],
+            samples: [NsqDelDecSampleAvx2::new_zeroed(); DECISION_DELAY as usize],
         }
     }
 }
@@ -1502,7 +1504,7 @@ impl NsqDelDecAvx2 {
 /// Inner quantizer for one subframe, AVX2 SoA version.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
-unsafe fn silk_noise_shape_quantizer_del_dec_avx2(
+fn silk_noise_shape_quantizer_del_dec_avx2(
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut NsqDelDecAvx2,
     signal_type: i32,
@@ -1840,7 +1842,7 @@ unsafe fn silk_noise_shape_quantizer_del_dec_avx2(
 /// Scale states helper, AVX2 SoA version.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
-unsafe fn silk_nsq_del_dec_scale_states_avx2(
+fn silk_nsq_del_dec_scale_states_avx2(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut NsqDelDecAvx2,
@@ -1862,19 +1864,16 @@ unsafe fn silk_nsq_del_dec_scale_states_avx2(
 
     // Scale input
     let inv_gain_q26 = silk_sar_round_32(inv_gain_q31, 5);
-    let mut ii = 0usize;
-    while ii + 3 < ps_enc_c.subfr_length {
-        let x = _mm256_cvtepi16_epi64(_mm_loadl_epi64(x16.as_ptr().add(ii) as *const __m128i));
+    let subfr_len = ps_enc_c.subfr_length;
+    let mut xs = x16[..subfr_len].chunks_exact(4);
+    let mut outs = x_sc_q10[..subfr_len].chunks_exact_mut(4);
+    for (x4, out4) in xs.by_ref().zip(outs.by_ref()) {
+        let x = _mm256_cvtepi16_epi64(loadl_i16x4(x4, 0));
         let x = _mm256_slli_epi64(_mm256_mul_epi32(x, _mm256_set1_epi32(inv_gain_q26)), 16);
-        _mm_storeu_si128(
-            x_sc_q10.as_mut_ptr().add(ii) as *mut __m128i,
-            silk_cvtepi64_epi32_high(x),
-        );
-        ii += 4;
+        storeu_i32x4(out4, 0, silk_cvtepi64_epi32_high(x));
     }
-    while ii < ps_enc_c.subfr_length {
-        x_sc_q10[ii] = ((x16[ii] as i64 * inv_gain_q26 as i64) >> 16) as i32;
-        ii += 1;
+    for (x, out) in xs.remainder().iter().zip(outs.into_remainder()) {
+        *out = ((*x as i64 * inv_gain_q26 as i64) >> 16) as i32;
     }
 
     // After rewhitening the LTP state is un-scaled, so scale with inv_gain_Q16
@@ -1902,19 +1901,16 @@ unsafe fn silk_nsq_del_dec_scale_states_avx2(
         assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
         let shp_start = (nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
         let shp_end = nsq.s_ltp_shp_buf_idx as usize;
-        let mut jj = shp_start;
-        while jj + 3 < shp_end {
-            let p = nsq.s_ltp_shp_q14.as_mut_ptr().add(jj);
-            _mm_storeu_si128(
-                p as *mut __m128i,
-                silk_mm_smulww_epi32(_mm_loadu_si128(p as *const __m128i), gain_adj_q16),
+        let mut shp = nsq.s_ltp_shp_q14[shp_start..shp_end].chunks_exact_mut(4);
+        for v4 in shp.by_ref() {
+            storeu_i32x4(
+                v4,
+                0,
+                silk_mm_smulww_epi32(loadu_i32x4(v4, 0), gain_adj_q16),
             );
-            jj += 4;
         }
-        while jj < shp_end {
-            nsq.s_ltp_shp_q14[jj] =
-                ((nsq.s_ltp_shp_q14[jj] as i64 * gain_adj_q16 as i64) >> 16) as i32;
-            jj += 1;
+        for v in shp.into_remainder() {
+            *v = ((*v as i64 * gain_adj_q16 as i64) >> 16) as i32;
         }
 
         // Scale long-term prediction state
@@ -1951,12 +1947,9 @@ unsafe fn silk_nsq_del_dec_scale_states_avx2(
 
 /// Complete AVX2 nsq del_dec outer function.
 /// Replaces the entire `silk_nsq_del_dec_c` when n_states_delayed_decision is 3 or 4 and AVX2 available.
-///
-/// # Safety
-/// Requires AVX2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn silk_nsq_del_dec_avx2(
+pub fn silk_nsq_del_dec_avx2(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,

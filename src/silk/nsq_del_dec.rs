@@ -473,6 +473,7 @@ pub fn silk_nsq_del_dec_c(
                 n_states as i32,
                 &mut smpl_buf_idx,
                 decision_delay,
+                ps_enc_c.arch,
             );
         } else {
             silk_noise_shape_quantizer_del_dec(
