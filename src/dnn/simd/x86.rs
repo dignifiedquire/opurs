@@ -1,7 +1,4 @@
-//! x86/x86_64 AVX2+FMA SIMD implementations for DNN vector primitives.
-//!
-//! All functions require `#[target_feature(enable = "avx2", enable = "fma")]`
-//! and are called only after runtime feature detection confirms AVX2+FMA support.
+//! x86/x86_64 SSE2, SSE4.1 and AVX2+FMA implementations of the DNN vector primitives.
 //!
 //! Port of `dnn/vec_avx.h`.
 
@@ -9,6 +6,8 @@
 use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
+
+use crate::dnn::vec::quantize_to_u8;
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
@@ -71,6 +70,23 @@ fn broadcast_u8x4(v: &[u8], i: usize) -> __m256i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 bytes the unaligned load reads.
     _mm256_broadcastd_epi32(unsafe { _mm_loadu_si32(v.as_ptr() as *const _) })
+}
+
+/// Loads the 16 bytes of `v[i..i + 16]`.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn loadu_si128(v: &[i8], i: usize) -> __m128i {
+    let v = &v[i..i + 16];
+    // SAFETY: `v` holds the 16 bytes the unaligned load reads.
+    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+}
+
+/// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn set1_u8x4(v: &[u8], i: usize) -> __m128i {
+    let v = &v[i..i + 4];
+    _mm_set1_epi32(i32::from_ne_bytes([v[0], v[1], v[2], v[3]]))
 }
 
 // =========================================================================
@@ -615,6 +631,34 @@ fn opus_mm256_dpbusds_epi32(src: __m256i, a: __m256i, b: __m256i) -> __m256i {
     _mm256_add_epi32(src, tmp)
 }
 
+/// Adds the dot product of each 4 unsigned bytes of `a` with the signed bytes of `b` to `src`.
+/// Port of the SSE2 `vec_avx.h:mm_dpbusds_epi32`.
+///
+/// Each 32-bit sum is exact.
+#[inline]
+#[target_feature(enable = "sse2")]
+fn dpbusds_sse2(src: __m128i, a: __m128i, b: __m128i) -> __m128i {
+    let ah = _mm_srli_epi16(a, 8);
+    let bh = _mm_srai_epi16(b, 8);
+    let al = _mm_srli_epi16(_mm_slli_epi16(a, 8), 8);
+    let bl = _mm_srai_epi16(_mm_slli_epi16(b, 8), 8);
+    let tmp = _mm_add_epi32(_mm_madd_epi16(ah, bh), _mm_madd_epi16(al, bl));
+    _mm_add_epi32(src, tmp)
+}
+
+/// Adds the dot product of each 4 unsigned bytes of `a` with the signed bytes of `b` to `src`.
+/// Port of the SSSE3 `vec_avx.h:opus_mm256_dpbusds_epi32`.
+///
+/// Each sum of two adjacent byte products saturates to 16 bits.
+#[inline]
+#[target_feature(enable = "ssse3")]
+fn dpbusds_ssse3(src: __m128i, a: __m128i, b: __m128i) -> __m128i {
+    let ones = _mm_set1_epi16(1);
+    let tmp = _mm_maddubs_epi16(a, b);
+    let tmp = _mm_madd_epi16(tmp, ones);
+    _mm_add_epi32(src, tmp)
+}
+
 /// AVX2 dense int8 matrix-vector multiply (8x4 blocking).
 /// Port of `vec_avx.h:cgemv8x4`.
 ///
@@ -654,6 +698,81 @@ pub fn cgemv8x4_avx2(
         }
         let vout = _mm256_cvtepi32_ps(vy0);
         storeu_ps256(out8, 0, _mm256_mul_ps(vout, loadu_ps256(scale8, 0)));
+    }
+}
+
+// C unrolls the block loops of the SSE kernels below 4 times. Each block's dot product is added
+// to the sums on its own, so the unrolling does not change the result.
+
+/// SSE2 dense int8 matrix-vector multiply (8x4 blocking).
+/// Port of non-AVX2 `vec_avx.h:cgemv8x4` with the SSE2 dot product.
+#[target_feature(enable = "sse2")]
+pub fn cgemv8x4_sse2(
+    out: &mut [f32],
+    w: &[i8],
+    scale: &[f32],
+    rows: usize,
+    cols: usize,
+    _x: &[f32],
+) {
+    const MAX_INPUTS: usize = 2048;
+    let mut x = [0u8; MAX_INPUTS];
+    for (xi, &v) in x.iter_mut().zip(&_x[..cols]) {
+        *xi = quantize_to_u8(v);
+    }
+
+    let xq = &x[..cols];
+    let mut w = w;
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let (wrow, rest) = w.split_at(8 * cols);
+        w = rest;
+        let mut vy0 = _mm_setzero_si128();
+        let mut vy4 = _mm_setzero_si128();
+        for (x4, w32) in xq.chunks_exact(4).zip(wrow.chunks_exact(32)) {
+            let vx = set1_u8x4(x4, 0);
+            vy0 = dpbusds_sse2(vy0, vx, loadu_si128(w32, 0));
+            vy4 = dpbusds_sse2(vy4, vx, loadu_si128(w32, 16));
+        }
+        let vout0 = _mm_mul_ps(_mm_cvtepi32_ps(vy0), loadu_ps(scale8, 0));
+        let vout4 = _mm_mul_ps(_mm_cvtepi32_ps(vy4), loadu_ps(scale8, 4));
+        storeu_ps(out8, 0, vout0);
+        storeu_ps(out8, 4, vout4);
+    }
+}
+
+/// SSE4.1 dense int8 matrix-vector multiply (8x4 blocking).
+/// Port of non-AVX2 `vec_avx.h:cgemv8x4` with the SSSE3 dot product.
+#[target_feature(enable = "sse4.1")]
+pub fn cgemv8x4_sse4_1(
+    out: &mut [f32],
+    w: &[i8],
+    scale: &[f32],
+    rows: usize,
+    cols: usize,
+    _x: &[f32],
+) {
+    const MAX_INPUTS: usize = 2048;
+    let mut x = [0u8; MAX_INPUTS];
+    for (xi, &v) in x.iter_mut().zip(&_x[..cols]) {
+        *xi = quantize_to_u8(v);
+    }
+
+    let xq = &x[..cols];
+    let mut w = w;
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let (wrow, rest) = w.split_at(8 * cols);
+        w = rest;
+        let mut vy0 = _mm_setzero_si128();
+        let mut vy4 = _mm_setzero_si128();
+        for (x4, w32) in xq.chunks_exact(4).zip(wrow.chunks_exact(32)) {
+            let vx = set1_u8x4(x4, 0);
+            vy0 = dpbusds_ssse3(vy0, vx, loadu_si128(w32, 0));
+            vy4 = dpbusds_ssse3(vy4, vx, loadu_si128(w32, 16));
+        }
+        let vout0 = _mm_mul_ps(_mm_cvtepi32_ps(vy0), loadu_ps(scale8, 0));
+        let vout4 = _mm_mul_ps(_mm_cvtepi32_ps(vy4), loadu_ps(scale8, 4));
+        storeu_ps(out8, 0, vout0);
+        storeu_ps(out8, 4, vout4);
     }
 }
 
@@ -707,6 +826,92 @@ pub fn sparse_cgemv8x4_avx2(
         }
         let vout = _mm256_cvtepi32_ps(vy0);
         storeu_ps256(out8, 0, _mm256_mul_ps(vout, loadu_ps256(scale8, 0)));
+    }
+}
+
+/// SSE2 sparse int8 matrix-vector multiply (8x4 block sparse).
+/// Port of non-AVX2 `vec_avx.h:sparse_cgemv8x4` with the SSE2 dot product.
+#[target_feature(enable = "sse2")]
+pub fn sparse_cgemv8x4_sse2(
+    out: &mut [f32],
+    w: &[i8],
+    idx: &[i32],
+    scale: &[f32],
+    rows: usize,
+    cols: usize,
+    _x: &[f32],
+) {
+    const MAX_INPUTS: usize = 2048;
+    // The 4 spare bytes let a position masked to MAX_INPUTS - 1 read 4 bytes in bounds. The
+    // SparseIndex keeps every position below cols, so the mask never changes one.
+    let mut x = [0u8; MAX_INPUTS + 4];
+    for (xi, &v) in x.iter_mut().zip(&_x[..cols]) {
+        *xi = quantize_to_u8(v);
+    }
+    let at = |pos: i32| pos as usize & (MAX_INPUTS - 1);
+
+    let (mut idx, mut w) = (idx, w);
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let Some((&colblocks, rest)) = idx.split_first() else {
+            break;
+        };
+        let (ids, rest) = rest.split_at(colblocks as usize);
+        let (wg, wrest) = w.split_at(32 * colblocks as usize);
+        (idx, w) = (rest, wrest);
+        let mut vy0 = _mm_setzero_si128();
+        let mut vy4 = _mm_setzero_si128();
+        for (&pos, w32) in ids.iter().zip(wg.chunks_exact(32)) {
+            let vx = set1_u8x4(&x, at(pos));
+            vy0 = dpbusds_sse2(vy0, vx, loadu_si128(w32, 0));
+            vy4 = dpbusds_sse2(vy4, vx, loadu_si128(w32, 16));
+        }
+        let vout0 = _mm_mul_ps(_mm_cvtepi32_ps(vy0), loadu_ps(scale8, 0));
+        let vout4 = _mm_mul_ps(_mm_cvtepi32_ps(vy4), loadu_ps(scale8, 4));
+        storeu_ps(out8, 0, vout0);
+        storeu_ps(out8, 4, vout4);
+    }
+}
+
+/// SSE4.1 sparse int8 matrix-vector multiply (8x4 block sparse).
+/// Port of non-AVX2 `vec_avx.h:sparse_cgemv8x4` with the SSSE3 dot product.
+#[target_feature(enable = "sse4.1")]
+pub fn sparse_cgemv8x4_sse4_1(
+    out: &mut [f32],
+    w: &[i8],
+    idx: &[i32],
+    scale: &[f32],
+    rows: usize,
+    cols: usize,
+    _x: &[f32],
+) {
+    const MAX_INPUTS: usize = 2048;
+    // The 4 spare bytes let a position masked to MAX_INPUTS - 1 read 4 bytes in bounds. The
+    // SparseIndex keeps every position below cols, so the mask never changes one.
+    let mut x = [0u8; MAX_INPUTS + 4];
+    for (xi, &v) in x.iter_mut().zip(&_x[..cols]) {
+        *xi = quantize_to_u8(v);
+    }
+    let at = |pos: i32| pos as usize & (MAX_INPUTS - 1);
+
+    let (mut idx, mut w) = (idx, w);
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let Some((&colblocks, rest)) = idx.split_first() else {
+            break;
+        };
+        let (ids, rest) = rest.split_at(colblocks as usize);
+        let (wg, wrest) = w.split_at(32 * colblocks as usize);
+        (idx, w) = (rest, wrest);
+        let mut vy0 = _mm_setzero_si128();
+        let mut vy4 = _mm_setzero_si128();
+        for (&pos, w32) in ids.iter().zip(wg.chunks_exact(32)) {
+            let vx = set1_u8x4(&x, at(pos));
+            vy0 = dpbusds_ssse3(vy0, vx, loadu_si128(w32, 0));
+            vy4 = dpbusds_ssse3(vy4, vx, loadu_si128(w32, 16));
+        }
+        let vout0 = _mm_mul_ps(_mm_cvtepi32_ps(vy0), loadu_ps(scale8, 0));
+        let vout4 = _mm_mul_ps(_mm_cvtepi32_ps(vy4), loadu_ps(scale8, 4));
+        storeu_ps(out8, 0, vout0);
+        storeu_ps(out8, 4, vout4);
     }
 }
 

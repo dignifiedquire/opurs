@@ -597,6 +597,30 @@ int osce_test_compute_activation_exp_arch(
     return n;
 }
 
+/* Runs compute_linear at an explicit arch tier on an int8 layer without bias.
+ * A NULL idx makes the layer dense. out gets nb_outputs floats. */
+void osce_test_compute_linear_int8_layer(
+    float *out,
+    const opus_int8 *weights,
+    const int *idx,
+    const float *scale,
+    int nb_inputs,
+    int nb_outputs,
+    const float *in,
+    int arch
+)
+{
+    LinearLayer layer;
+
+    OPUS_CLEAR(&layer, 1);
+    layer.weights = weights;
+    layer.weights_idx = idx;
+    layer.scale = scale;
+    layer.nb_inputs = nb_inputs;
+    layer.nb_outputs = nb_outputs;
+    compute_linear(&layer, out, in, arch);
+}
+
 /* Runs compute_activation at an explicit arch tier on the given input. */
 void osce_test_compute_activation_input_arch(
     float *out,

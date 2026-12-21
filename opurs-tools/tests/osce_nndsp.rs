@@ -657,6 +657,96 @@ fn test_compute_activation_exp_arch_tiers_match_c() {
 }
 
 #[test]
+fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
+    use opurs::dnn::{
+        nnet::{LinearLayer, compute_linear},
+        vec::SparseIndex,
+    };
+
+    const ROWS: usize = 16;
+    const COLS: usize = 20;
+    // The first two rows of each 8-row block meet inputs quantized to 254 in each block's first
+    // byte pair. SSSE3 saturates these pair sums to 16 bits, and SSE2 keeps them exact.
+    let mut prng = Prng::new(SEED);
+    let input: Vec<f32> = (0..COLS)
+        .map(|j| {
+            if j % 4 < 2 {
+                1.0
+            } else {
+                prng.next_float() * 1.2
+            }
+        })
+        .collect();
+    let weights: Vec<i8> = (0..ROWS * COLS)
+        .map(|i| match (i / 4) % 8 {
+            0 => 127,
+            1 => -128,
+            _ => (prng.next_float() * 127.0) as i8,
+        })
+        .collect();
+    let scale: Vec<f32> = (0..ROWS).map(|i| 0.001 * (i + 1) as f32).collect();
+    let idx = vec![3, 0, 8, 16, 5, 0, 4, 8, 12, 16];
+    let dense = LinearLayer {
+        weights: weights.clone(),
+        scale: scale.clone(),
+        nb_inputs: COLS,
+        nb_outputs: ROWS,
+        ..Default::default()
+    };
+    let sparse = LinearLayer {
+        weights: weights[..32 * 8].to_vec(),
+        weights_idx: SparseIndex::new(idx.clone(), ROWS, COLS).expect("valid index"),
+        ..dense.clone()
+    };
+
+    let mut c_outputs = Vec::new();
+    for (arch, c_arch, name) in detected_tiers() {
+        for (kind, layer, c_idx) in [
+            ("dense", &dense, std::ptr::null()),
+            ("sparse", &sparse, idx.as_ptr()),
+        ] {
+            let mut c_out = vec![0.0f32; ROWS];
+            // SAFETY: C reads 32 weights per block of the layer, ROWS scales, COLS inputs and `idx`,
+            // and writes ROWS outputs. The vectors hold all of them.
+            unsafe {
+                libopus_sys::osce_test_compute_linear_int8_layer(
+                    c_out.as_mut_ptr(),
+                    layer.weights.as_ptr(),
+                    c_idx,
+                    scale.as_ptr(),
+                    COLS as i32,
+                    ROWS as i32,
+                    input.as_ptr(),
+                    c_arch,
+                )
+            };
+
+            let mut rust_out = vec![0.0f32; ROWS];
+            compute_linear(layer, &mut rust_out, &input, arch);
+
+            let label = format!("compute_linear_int8_{kind}_pair_overflow_tier_{name}");
+            compare_outputs(&label, &rust_out, &c_out);
+            c_outputs.push((c_arch, kind, c_out));
+        }
+    }
+
+    for kind in ["dense", "sparse"] {
+        let at = |level| {
+            c_outputs
+                .iter()
+                .find(|(c_arch, k, _)| *c_arch == level && *k == kind)
+                .map(|(_, _, out)| out)
+        };
+        if let (Some(sse2), Some(sse4_1)) = (at(2), at(3)) {
+            assert_ne!(
+                sse2, sse4_1,
+                "{kind}: C's SSE2 and SSE4.1 sums must differ here"
+            );
+        }
+    }
+}
+
+#[test]
 fn test_compute_activation_edge_inputs_tiers_match_c() {
     use std::f32::consts::LN_2;
 
