@@ -91,6 +91,8 @@ pub struct OpusEncoder {
     pub(crate) auto_bandwidth: Option<Bandwidth>,
     pub(crate) silk_bw_switch: i32,
     pub(crate) first: i32,
+    /// Whether the next inactive frame would be dropped by DTX.
+    pub(crate) in_dtx: bool,
     /// Energy mask for surround encoding (set by multistream encoder).
     /// `energy_masking_len == 0` means no mask is active.
     pub(crate) energy_masking: [f32; 2 * 21],
@@ -253,6 +255,7 @@ impl OpusEncoder {
             auto_bandwidth: None,
             silk_bw_switch: 0,
             first: 1,
+            in_dtx: false,
             energy_masking: [0.0; 2 * 21],
             energy_masking_len: 0,
             width_mem: StereoWidthState {
@@ -672,7 +675,7 @@ impl OpusEncoder {
             }
             true
         } else if self.use_dtx != 0 {
-            self.nb_no_activity_ms_q1 >= NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2
+            self.in_dtx
         } else {
             false
         }
@@ -749,6 +752,7 @@ impl OpusEncoder {
         self.auto_bandwidth = None;
         self.silk_bw_switch = 0;
         self.first = 0;
+        self.in_dtx = false;
         self.energy_masking = [0.0; 2 * 21];
         self.energy_masking_len = 0;
         self.width_mem = StereoWidthState {
@@ -1335,13 +1339,19 @@ fn compute_frame_energy(pcm: &[f32], frame_size: i32, channels: i32, _arch: Arch
     celt_inner_prod(s, s, len, _arch) / len as f32
 }
 /// Upstream C: src/opus_encoder.c:decide_dtx_mode
-fn decide_dtx_mode(activity: i32, nb_no_activity_ms_q1: &mut i32, frame_size_ms_q1: i32) -> i32 {
+fn decide_dtx_mode(
+    activity: i32,
+    nb_no_activity_ms_q1: &mut i32,
+    frame_size_ms_q1: i32,
+    in_dtx: &mut bool,
+) -> i32 {
+    let mut dtx_drop = 0;
     if activity == 0 {
         *nb_no_activity_ms_q1 += frame_size_ms_q1;
         if *nb_no_activity_ms_q1 > NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2 {
             if *nb_no_activity_ms_q1 <= (NB_SPEECH_FRAMES_BEFORE_DTX + MAX_CONSECUTIVE_DTX) * 20 * 2
             {
-                return 1;
+                dtx_drop = 1;
             } else {
                 *nb_no_activity_ms_q1 = NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2;
             }
@@ -1349,7 +1359,9 @@ fn decide_dtx_mode(activity: i32, nb_no_activity_ms_q1: &mut i32, frame_size_ms_
     } else {
         *nb_no_activity_ms_q1 = 0;
     }
-    0
+    // `in_dtx` is also set on frames sent during DTX, since the next inactive frame would be dropped.
+    *in_dtx = *nb_no_activity_ms_q1 >= NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2;
+    dtx_drop
 }
 /// Upstream C: src/opus_encoder.c:dred_bits_table
 #[cfg(feature = "dred")]
@@ -3091,6 +3103,7 @@ impl OpusEncoder {
                 activity,
                 &mut self.nb_no_activity_ms_q1,
                 2 * 1000 * frame_size / self.fs,
+                &mut self.in_dtx,
             ) != 0
             {
                 self.range_final = 0;
@@ -3104,6 +3117,7 @@ impl OpusEncoder {
             }
         } else {
             self.nb_no_activity_ms_q1 = 0;
+            self.in_dtx = false;
         }
         if enc_tell > (max_data_bytes - 1) * 8 {
             if max_data_bytes < 2 {

@@ -117,6 +117,7 @@ output is unchanged wherever 1.6.1 is defined.
 | 212d66c2, part | The AVX2 delayed-decision quantizer rounds its scalar shifts as `silk_RSHIFT_ROUND` does, without overflow. |
 | 677070ed | The encoder rejects a frame size above the sample rate, where its duration checks overflow. |
 | 2fdc185d | After a failed SILK PLC, the decoder zero-fills only the rest of the frame. |
+| 18d0565b | `in_dtx()` reads a flag the DTX decision sets, which changes no output. |
 
 These upstream fixes are not in opurs yet:
 
