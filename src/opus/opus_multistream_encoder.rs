@@ -18,7 +18,7 @@ use crate::{
     error::Error,
     opus::{
         analysis::DownmixInput,
-        opus_defines::{OPUS_FRAMESIZE_ARG, OPUS_OK},
+        opus_defines::OPUS_OK,
         opus_encoder::{OpusEncoder, bitrate_to_bits, bits_to_bitrate, frame_size_select},
         opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
         repacketizer::OpusRepacketizer,
@@ -403,7 +403,9 @@ impl OpusMSEncoder {
         let application = self
             .encoders
             .first()
-            .map_or(self.config.application(), |encoder| encoder.application);
+            .map_or(self.config.application(), |encoder| {
+                encoder.application as i32
+            });
         // Every stream and the config hold the code of an `Application`, so the fallback is
         // never used.
         Application::try_from(application).unwrap_or(Application::Audio)
@@ -941,9 +943,10 @@ impl OpusMSEncoder {
         let celt_mode = first.celt_enc.mode;
 
         let frame_size = frame_size_select(
-            application,
+            // The config holds the code of an `Application`, so the fallback is never used.
+            Application::try_from(application).unwrap_or(Application::Audio),
             analysis_frame_size,
-            self.variable_duration.map_or(OPUS_FRAMESIZE_ARG, i32::from),
+            self.variable_duration,
             fs,
         );
         if frame_size <= 0 {
@@ -1087,7 +1090,7 @@ impl OpusMSEncoder {
             {
                 encoder.set_bitrate(bitrate);
             }
-            let len = encoder.encode_native(
+            let len = match encoder.encode_native(
                 &buf[..frame_size as usize * stream_channels],
                 frame_size,
                 &mut tmp_data,
@@ -1099,10 +1102,10 @@ impl OpusMSEncoder {
                 c2,
                 channels,
                 float_api,
-            );
-            if len < 0 {
-                return len;
-            }
+            ) {
+                Ok(len) => len,
+                Err(error) => return error.code(),
+            };
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
             let mut rp = OpusRepacketizer::default();
             if rp.cat_impl(&tmp_data[..len as usize], false) != OPUS_OK {
