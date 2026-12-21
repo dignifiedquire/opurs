@@ -485,7 +485,7 @@ pub fn adashape_process_frame(
         arch,
     );
 
-    // Interpolation stage (new in 1.6.1)
+    // Interpolation stage
     // When interpolate_k=1, hidden_dim=frame_size, inner loop runs once with alpha=1.0 → no-op
     for i in 0..hidden_dim {
         for k in 0..interpolate_k {
