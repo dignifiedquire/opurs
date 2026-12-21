@@ -9,16 +9,17 @@ cargo-fuzz = true
 
 [features]
 # Adds the DNN models on both sides, for deep PLC, OSCE, DRED and the DRED fuzzer.
-dnn = ["opurs/tools-dnn"]
+dnn = ["opurs-tools/dnn"]
 
 [dependencies]
 libfuzzer-sys = "0.4"
+opurs = { path = ".." }
 
-# The targets compare opurs with C. The `fuzzing` feature randomizes each side's arch and encoder
-# decisions independently, so neither side may enable it.
-[dependencies.opurs]
-path = ".."
-features = ["tools", "qext"]
+# The targets compare opurs with C. The `fuzzing` feature of libopus-sys randomizes C's arch and
+# encoder decisions, so it must stay off.
+[dependencies.opurs-tools]
+path = "../opurs-tools"
+features = ["qext"]
 
 [workspace]
 members = ["."]

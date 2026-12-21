@@ -1,0 +1,66 @@
+[package]
+name = "opurs-tools"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+opurs = { path = "..", default-features = false, features = ["internals"] }
+libopus-sys = { path = "../libopus-sys" }
+byteorder = "1.4"
+clap = { version = "4", features = ["derive"] }
+rayon = "1.7"
+indicatif = { version = "0.17", features = ["rayon"] }
+itertools = "0.13.0"
+
+[dev-dependencies]
+proptest = "1.12"
+criterion = { version = "0.5", features = ["html_reports"] }
+
+# The same allowances as the opurs crate.
+[lints.clippy]
+needless_range_loop = "allow"
+chunks_exact_to_as_chunks = "allow"
+
+[features]
+default = ["simd"]
+simd = ["opurs/simd", "libopus-sys/simd"]
+qext = ["opurs/qext", "libopus-sys/qext"]
+deep-plc = ["opurs/deep-plc", "libopus-sys/deep-plc"]
+dred = ["deep-plc", "opurs/dred", "libopus-sys/dred"]
+osce = ["deep-plc", "opurs/osce", "libopus-sys/osce"]
+builtin-weights = ["deep-plc", "opurs/builtin-weights"]
+# All DNN features on both sides, with the models compiled in.
+dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn"]
+ent-dump = ["opurs/ent-dump"]
+assertions = ["opurs/assertions", "libopus-sys/assertions"]
+
+[[bin]]
+name = "dnn_codegen"
+required-features = ["dnn"]
+
+[[bin]]
+name = "dnn_comparison"
+required-features = ["dnn"]
+
+[[bench]]
+name = "comparison"
+harness = false
+
+[[bench]]
+name = "codec_comparison"
+harness = false
+
+[[bench]]
+name = "multistream"
+harness = false
+
+[[bench]]
+name = "projection"
+harness = false
+
+[[bench]]
+name = "dnn_comparison"
+harness = false
+required-features = ["dnn"]

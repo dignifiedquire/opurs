@@ -18,8 +18,8 @@ use opurs::{
         OPUS_SIGNAL_VOICE,
     },
     opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
-    tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm},
 };
+use opurs_tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm};
 
 const SAMPLE_RATES: [SampleRate; 6] = [
     SampleRate::Hz8000,

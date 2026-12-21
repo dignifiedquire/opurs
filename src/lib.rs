@@ -12,9 +12,6 @@ mod silk;
 #[cfg(feature = "deep-plc")]
 pub mod dnn;
 
-#[cfg(feature = "tools")]
-pub mod tools;
-
 pub mod arch;
 pub mod util;
 

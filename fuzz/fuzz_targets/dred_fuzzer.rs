@@ -14,7 +14,9 @@ use libfuzzer_sys::{
 use opurs::{
     Channels, SampleRate,
     internals::{OpusExtensionData, opus_packet_pad_impl},
-    tools::parity::{self, DecoderOp, DecoderPair, DredFeatureDecode, PacketPart, SampleFormat},
+};
+use opurs_tools::parity::{
+    self, DecoderOp, DecoderPair, DredFeatureDecode, PacketPart, SampleFormat,
 };
 
 const SAMPLE_RATES: [SampleRate; 6] = [

@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `tests/test_opus_custom.c`
 
-#![cfg(feature = "tools")]
-
 mod test_common;
 
 use std::{
