@@ -106,7 +106,7 @@ The `*_data.rs` files are auto-generated from the upstream C weight arrays.
 To regenerate after updating upstream libopus:
 
 ```bash
-cargo run --features tools-dnn --example dnn_codegen
+cargo run -p opurs-tools --features dnn --bin dnn_codegen
 ```
 
 This extracts the compiled-in C weights via `libopus-sys` and emits Rust source.

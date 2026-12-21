@@ -14,14 +14,14 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
 - `-ffp-contract=off` and a strict floating-point model (`/fp:strict` on MSVC)
 - runtime CPU detection, `ENABLE_HARDENING` and `ENABLE_OPUS_CUSTOM_API`
 - `ENABLE_QEXT` with the `qext` feature
-- deep PLC, DRED and OSCE (including BWE) with the `tools-dnn` feature
+- deep PLC, DRED and OSCE (including BWE) with the `dnn` feature of `opurs-tools`
 
 ## Legend
 
 - `[x]` ported, `[ ]` not ported
 - **lockstep**: a proptest harness drives opurs and C with the same random
   operations and compares every return code, output byte or sample, and getter,
-  at every C arch level the machine can run (`tests/*_c_parity.rs`)
+  at every C arch level the machine can run (`opurs-tools/tests/*_c_parity.rs`)
 - **vectors**: the IETF and xiph test vectors through `run_vectors2`, bit-exact
 - **unit**: targeted tests against C or ports of upstream's own tests
 - **none**: not compared with C
@@ -33,10 +33,10 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
   **lockstep**, **vectors**
   - [x] Classic packet loss concealment. **lockstep**
   - [x] In-band FEC (LBRR). **lockstep**
-  - [x] Deep PLC, SILK and CELT neural concealment. **lockstep** (`tools-dnn`)
-  - [x] DRED parse, process and decode. **lockstep** (`tools-dnn`)
-  - [x] OSCE LACE and NoLACE. **lockstep** (`tools-dnn`)
-  - [x] OSCE bandwidth extension. **lockstep**, **unit** (`tests/osce_bwe_features.rs`)
+  - [x] Deep PLC, SILK and CELT neural concealment. **lockstep** (`dnn`)
+  - [x] DRED parse, process and decode. **lockstep** (`dnn`)
+  - [x] OSCE LACE and NoLACE. **lockstep** (`dnn`)
+  - [x] OSCE bandwidth extension. **lockstep**, **unit** (`opurs-tools/tests/osce_bwe_features.rs`)
   - [x] 96 kHz output and QEXT payloads (`qext`), including damaged
     payloads. **lockstep**, **vectors**
   - [x] Built-in DNN weights, loaded at creation as upstream does
@@ -44,7 +44,7 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
 - [x] Encoder (`OpusEncoder`): all five applications, every control, 8 to
   48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
   frames, CBR, VBR, CVBR, DTX and FEC. **lockstep**, **vectors**
-  - [x] DRED encoding. **lockstep** (`tools-dnn`)
+  - [x] DRED encoding. **lockstep** (`dnn`)
   - [x] QEXT encoding (`OPUS_SET_QEXT`), including the multistream and
     custom encoders. **lockstep**
 - [x] Multistream encoder and decoder, mapping families 1 (surround),
@@ -52,9 +52,9 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
 - [x] Projection encoder and decoder (ambisonics with mixing matrices, mapping
   family 3). **lockstep**, **vectors**
 - [x] Packet parsing, padding, repacketizer and extensions. **lockstep**
-  (`tests/packet_c_parity.rs`)
+  (`opurs-tools/tests/packet_c_parity.rs`)
 - [x] Custom API (`OpusCustomEncoder`, `OpusCustomDecoder`) for the static
-  modes. **lockstep** (`tests/custom_c_parity.rs`)
+  modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`)
   - [ ] Custom controls without an opurs setter: start and end band,
     prediction, stream channels, phase inversion, input clipping, LFE, and the
     getters
@@ -78,9 +78,9 @@ compared on one machine.
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `tools-dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each; vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus); quick vectors on i686 Linux and Windows; the four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
 | CI, main and nightly | the above, plus Intel macOS and the macOS DNN jobs; nightly, the fuzzers run 10 min each |
-| Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `tools-dnn` |
+| Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
 ## Not compared yet
 
