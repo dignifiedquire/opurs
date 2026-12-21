@@ -13,12 +13,12 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-#[cfg(feature = "dnn")]
-use opurs::tools::parity::OsceBwe;
 use opurs::{
     Bandwidth, Channels, SampleRate, opus_packet_get_bandwidth, opus_packet_get_nb_channels,
-    tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat},
 };
+#[cfg(feature = "dnn")]
+use opurs_tools::parity::OsceBwe;
+use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
 const MAX_PACKET: usize = 1500;
 /// 4 bytes packet length + 4 bytes encoder final range

@@ -136,7 +136,7 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --all --all-targets --features tools -- -D warnings
+      - run: cargo clippy --workspace --all-targets -- -D warnings
 
   clippy-dnn:
     name: Clippy DNN (${{ matrix.features }})
@@ -222,7 +222,7 @@ jobs:
           sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
           rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
           popd >/dev/null
-      - run: cargo clippy --all --all-targets --features tools-dnn -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn -- -D warnings
 
   bench-smoke:
     name: Bench smoke (linux-x86_64)
@@ -236,29 +236,29 @@ jobs:
       - name: Build function-level benches (pitch, silk, vq, codec)
         run: cargo bench --bench pitch --bench silk --bench vq --bench codec --no-run
       - name: Build tools-dependent benches (comparison, codec_comparison, multistream, projection)
-        run: cargo bench --features tools --bench comparison --bench codec_comparison --bench multistream --bench projection --no-run
+        run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection --no-run
       - name: Build DNN function-level bench
         run: cargo bench --features deep-plc --bench dnn --no-run
       - name: Build DNN codec end-to-end bench
         run: cargo bench --features "dnn,builtin-weights" --bench dnn_codec --no-run
       - name: Run short multistream encode bench slices
-        run: cargo bench --features tools --bench multistream -- multistream_encode_cmp/rust/1ch_10ms_32000
+        run: cargo bench -p opurs-tools --bench multistream -- multistream_encode_cmp/rust/1ch_10ms_32000
       - name: Run short multistream encode C slice
-        run: cargo bench --features tools --bench multistream -- multistream_encode_cmp/c/1ch_10ms_32000
+        run: cargo bench -p opurs-tools --bench multistream -- multistream_encode_cmp/c/1ch_10ms_32000
       - name: Run short multistream decode bench slice
-        run: cargo bench --features tools --bench multistream -- multistream_decode_cmp/rust/1ch_10ms_32000
+        run: cargo bench -p opurs-tools --bench multistream -- multistream_decode_cmp/rust/1ch_10ms_32000
       - name: Run short multistream decode C slice
-        run: cargo bench --features tools --bench multistream -- multistream_decode_cmp/c/1ch_10ms_32000
+        run: cargo bench -p opurs-tools --bench multistream -- multistream_decode_cmp/c/1ch_10ms_32000
       - name: Run short projection encode bench slices
-        run: cargo bench --features tools --bench projection -- projection_encode_cmp/rust/4ch_10ms_96000
+        run: cargo bench -p opurs-tools --bench projection -- projection_encode_cmp/rust/4ch_10ms_96000
       - name: Run short projection encode C slice
-        run: cargo bench --features tools --bench projection -- projection_encode_cmp/c/4ch_10ms_96000
+        run: cargo bench -p opurs-tools --bench projection -- projection_encode_cmp/c/4ch_10ms_96000
       - name: Run short projection decode bench slice
-        run: cargo bench --features tools --bench projection -- projection_decode_cmp/rust/4ch_10ms_96000
+        run: cargo bench -p opurs-tools --bench projection -- projection_decode_cmp/rust/4ch_10ms_96000
       - name: Run short projection decode C slice
-        run: cargo bench --features tools --bench projection -- projection_decode_cmp/c/4ch_10ms_96000
+        run: cargo bench -p opurs-tools --bench projection -- projection_decode_cmp/c/4ch_10ms_96000
       - name: Run short projection matrix-apply bench slice
-        run: cargo bench --features tools --bench projection -- projection_matrix_apply/4ch_10ms
+        run: cargo bench -p opurs-tools --bench projection -- projection_matrix_apply/4ch_10ms
       - name: Generate benchmark summary
         run: |
           ./scripts/criterion_multistream_summary.sh target/criterion target/criterion/multistream-smoke-summary.md
@@ -287,11 +287,11 @@ jobs:
         with:
           key: examples-smoke
       - name: Check opus_demo top-level help
-        run: cargo run --release --features tools --example opus_demo -- --help
+        run: cargo run --release -p opurs-tools --bin opus_demo -- --help
       - name: Check opus_demo multistream help
-        run: cargo run --release --features tools --example opus_demo -- ms-enc-dec --help
+        run: cargo run --release -p opurs-tools --bin opus_demo -- ms-enc-dec --help
       - name: Run multistream demo example
-        run: cargo run --release --features tools --example multistream_demo
+        run: cargo run --release --example multistream_demo
 
   test-tools-smoke:
     name: Tools tests smoke (linux-x86_64)
@@ -313,13 +313,13 @@ jobs:
             dred_testvectors.tar.gz
           key: ${{ runner.os }}-${{ env.OPUS_TEST_VECTORS_CACHE_KEY }}
       - name: Run multistream tooling tests
-        run: cargo test --features tools --test tools_multistream
+        run: cargo test -p opurs-tools --test tools_multistream
       - name: Run multistream API parity tests
-        run: cargo test --features tools --test opus_multistream_api
+        run: cargo test -p opurs-tools --test opus_multistream_api
       - name: Run projection decoder API parity tests
-        run: cargo test --features tools --test opus_projection_decoder_api
+        run: cargo test -p opurs-tools --test opus_projection_decoder_api
       - name: Run projection encoder API parity tests
-        run: cargo test --features tools --test opus_projection_encoder_api
+        run: cargo test -p opurs-tools --test opus_projection_encoder_api
       - name: Download test vectors
         if: steps.test-vectors-cache.outputs.cache-hit != 'true'
         shell: bash
@@ -331,9 +331,9 @@ jobs:
         shell: bash
         run: ./scripts/ensure_extended_vectors.sh
       - name: Run multistream strict full-matrix vector parity
-        run: cargo run --release --features tools --example run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
+        run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
       - name: Run projection strict full-matrix vector parity
-        run: cargo run --release --features tools --example run_vectors2 -- opus_newvectors --suite projection --mode parity --matrix full --strict-bitexact
+        run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite projection --mode parity --matrix full --strict-bitexact
 
   test-projection-parity:
     name: Projection parity (${{ matrix.name }})
@@ -360,9 +360,9 @@ jobs:
         with:
           key: test-projection-parity-${{ matrix.name }}
       - name: Run projection decoder API parity tests
-        run: cargo test --features tools --test opus_projection_decoder_api
+        run: cargo test -p opurs-tools --test opus_projection_decoder_api
       - name: Run projection encoder API parity tests
-        run: cargo test --features tools --test opus_projection_encoder_api
+        run: cargo test -p opurs-tools --test opus_projection_encoder_api
 
   test:
     name: Test (${{ matrix.name }}, ${{ matrix.profile }})
@@ -579,9 +579,9 @@ jobs:
           rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
           popd >/dev/null
       - name: Run weight verification and integration tests
-        run: cargo nextest run --features tools-dnn --cargo-profile=release
+        run: cargo nextest run --workspace --features opurs-tools/dnn --cargo-profile=release
       - name: Build DNN comparison bench (Rust vs C)
-        run: cargo bench --features tools-dnn --bench dnn_comparison --no-run
+        run: cargo bench -p opurs-tools --features dnn --bench dnn_comparison --no-run
 
   parity-harness:
     name: Parity harness (${{ matrix.name }})
@@ -643,7 +643,7 @@ jobs:
           popd >/dev/null
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs --cargo-profile=release --target ${{ matrix.target }} --features tools-dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features)"
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features)"
 
   test-vectors:
     name: Vectors (${{ matrix.name }})
@@ -708,7 +708,7 @@ jobs:
         with:
           compiler: llvm
       - name: Build (release)
-        run: cargo build --release --features tools --target ${{ matrix.target }}
+        run: cargo build --release -p opurs-tools --target ${{ matrix.target }}
       - name: Download test vectors
         if: steps.test-vectors-cache.outputs.cache-hit != 'true'
         shell: bash
@@ -740,16 +740,16 @@ jobs:
           popd >/dev/null
       - name: Run focused classic vector regressions (major platforms)
         if: matrix.major_platform
-        run: cargo test --release --features tools --target ${{ matrix.target }} --test vector_regressions
+        run: cargo test --release -p opurs-tools --target ${{ matrix.target }} --test vector_regressions
       - name: Run test vectors (full matrix on major platforms)
         if: matrix.major_platform
-        run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- --suite classic --matrix full opus_newvectors
+        run: cargo run --release -p opurs-tools --target ${{ matrix.target }} --bin run_vectors2 -- --suite classic --matrix full opus_newvectors
       - name: Run multistream strict full-matrix vectors (major platforms)
         if: matrix.major_platform
-        run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
+        run: cargo run --release -p opurs-tools --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
       - name: Run projection strict full-matrix vectors (major platforms)
         if: matrix.major_platform
-        run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors --suite projection --mode parity --matrix full --strict-bitexact
+        run: cargo run --release -p opurs-tools --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors --suite projection --mode parity --matrix full --strict-bitexact
       - name: Require dred-opus vectors (major platforms)
         if: matrix.major_platform
         shell: bash
@@ -758,10 +758,10 @@ jobs:
           compgen -G "opus_newvectors/vector*_opus.bit" > /dev/null
       - name: Run dred-opus full-matrix vectors (major platforms)
         if: matrix.major_platform
-        run: cargo run --release --features tools-dnn --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors --suite dred-opus --mode compliance --matrix full
+        run: cargo run --release -p opurs-tools --features dnn --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors --suite dred-opus --mode compliance --matrix full
       - name: Run test vectors (quick matrix on non-major platforms)
         if: ${{ !matrix.major_platform }}
-        run: cargo run --release --features tools --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors
+        run: cargo run --release -p opurs-tools --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors
 
   test-vectors-macos-intel:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
@@ -828,21 +828,21 @@ jobs:
         shell: bash
         run: ./scripts/ensure_extended_vectors.sh
       - name: Run test vectors with qext (full matrix)
-        run: cargo run --release --features "tools,qext" --target ${{ matrix.target }} --example run_vectors2 -- --suite classic --matrix full --ignore-extensions opus_newvectors
+        run: cargo run --release -p opurs-tools --features qext --target ${{ matrix.target }} --bin run_vectors2 -- --suite classic --matrix full --ignore-extensions opus_newvectors
       - name: Require qext vectors
         shell: bash
         run: |
           set -euo pipefail
           compgen -G "opus_newvectors/qext_vector*.bit" > /dev/null
       - name: Run qext strict full-matrix vectors
-        run: cargo run --release --features "tools,qext" --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors --suite qext --mode parity --matrix full --strict-bitexact
+        run: cargo run --release -p opurs-tools --features qext --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors --suite qext --mode parity --matrix full --strict-bitexact
       - name: Require qext-fuzz vectors
         shell: bash
         run: |
           set -euo pipefail
           compgen -G "opus_newvectors/qext_vector*fuzz.bit" > /dev/null
       - name: Run qext-fuzz strict full-matrix vectors
-        run: cargo run --release --features "tools,qext" --target ${{ matrix.target }} --example run_vectors2 -- opus_newvectors --suite qext-fuzz --mode parity --matrix full --strict-bitexact
+        run: cargo run --release -p opurs-tools --features qext --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors --suite qext-fuzz --mode parity --matrix full --strict-bitexact
 
   test-vectors-dnn:
     name: DNN Vectors (${{ matrix.name }})
@@ -899,7 +899,7 @@ jobs:
           rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
           popd >/dev/null
       - name: Build (release)
-        run: cargo build --release --features tools-dnn --target ${{ matrix.target }}
+        run: cargo build --release -p opurs-tools --features dnn --target ${{ matrix.target }}
       - name: Download test vectors
         shell: bash
         if: steps.test-vectors-cache.outputs.cache-hit != 'true'
@@ -908,7 +908,7 @@ jobs:
           ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
           tar -xzf vectors.tar.gz
       - name: Run DNN vector tests (full matrix)
-        run: cargo run --release --features tools-dnn --target ${{ matrix.target }} --example run_vectors2 -- --dnn-only --matrix full opus_newvectors
+        run: cargo run --release -p opurs-tools --features dnn --target ${{ matrix.target }} --bin run_vectors2 -- --dnn-only --matrix full opus_newvectors
 
   test-vectors-dnn-macos:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.

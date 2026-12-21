@@ -1,0 +1,411 @@
+mod test_common;
+
+use opurs::{
+    Application, Channels, SampleRate,
+    internals::{
+        OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT,
+        OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_RESTRICTED_SILK,
+        OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS,
+        OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+    },
+    opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
+};
+use opurs_tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm};
+use proptest::{prelude::*, test_runner::TestCaseError};
+use test_common::signal::{Signal, render, signal};
+
+/// Sample rates the encoder accepts.
+#[cfg(not(feature = "qext"))]
+const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
+#[cfg(feature = "qext")]
+const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
+/// Valid frame durations, in units of 2.5 ms.
+const FRAME_UNITS: &[usize] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
+/// Bytes of the largest output buffer.
+const MAX_PACKET: u16 = 4000;
+
+/// The sample format of an encode call.
+#[derive(Clone, Copy, Debug)]
+enum Format {
+    I16,
+    I24,
+    /// Floats scaled by the given factor, so factors above 1 overdrive the input.
+    F32(f32),
+}
+
+/// The length of an encode call's input.
+#[derive(Clone, Copy, Debug)]
+enum Duration {
+    /// A valid duration, in units of 2.5 ms.
+    Units(usize),
+    /// A raw number of samples per channel, mostly invalid.
+    Samples(u16),
+}
+
+/// The encoder actions for a single frame.
+#[derive(Clone, Debug)]
+struct Step {
+    before: Vec<EncoderOp>,
+    signal: Signal,
+    duration: Duration,
+    format: Format,
+    max_bytes: u16,
+}
+
+/// An encoder configuration and the frames it encodes.
+#[derive(Clone, Debug)]
+struct Scenario {
+    sample_rate: i32,
+    channels: i32,
+    application: i32,
+    steps: Vec<Step>,
+}
+
+fn flag() -> impl Strategy<Value = i32> {
+    -1..=2i32
+}
+
+fn encoder_control() -> impl Strategy<Value = EncoderControl> {
+    let rate = prop_oneof![
+        prop_oneof![
+            Just(OPUS_AUTO),
+            Just(OPUS_BITRATE_MAX),
+            -10..=0i32,
+            500..=2_000_000i32
+        ]
+        .prop_map(EncoderControl::Bitrate),
+        (-1..=11i32).prop_map(EncoderControl::Complexity),
+        flag().prop_map(EncoderControl::Vbr),
+        flag().prop_map(EncoderControl::VbrConstraint),
+        (-1..=3i32).prop_map(EncoderControl::InbandFec),
+        (-1..=101i32).prop_map(EncoderControl::PacketLossPerc),
+        flag().prop_map(EncoderControl::Dtx),
+    ];
+    // DRED needs a duration and a loss rate, so it gets a larger share of the controls.
+    #[cfg(feature = "dnn")]
+    let rate = prop_oneof![
+        3 => rate,
+        2 => prop_oneof![-1..=105i32, 1..=104i32].prop_map(EncoderControl::DredDuration),
+    ];
+    let shape = prop_oneof![
+        prop_oneof![
+            Just(OPUS_APPLICATION_VOIP),
+            Just(OPUS_APPLICATION_AUDIO),
+            Just(OPUS_APPLICATION_RESTRICTED_LOWDELAY),
+            Just(0)
+        ]
+        .prop_map(EncoderControl::Application),
+        prop_oneof![
+            Just(OPUS_AUTO),
+            Just(OPUS_SIGNAL_VOICE),
+            Just(OPUS_SIGNAL_MUSIC),
+            Just(0)
+        ]
+        .prop_map(EncoderControl::Signal),
+        prop_oneof![Just(OPUS_AUTO), 1100..=1106i32].prop_map(EncoderControl::Bandwidth),
+        (1100..=1106i32).prop_map(EncoderControl::MaxBandwidth),
+        prop_oneof![Just(OPUS_AUTO), -1..=3i32].prop_map(EncoderControl::ForceChannels),
+        (7..=25i32).prop_map(EncoderControl::LsbDepth),
+        (OPUS_FRAMESIZE_ARG - 1..=OPUS_FRAMESIZE_120_MS + 1)
+            .prop_map(EncoderControl::ExpertFrameDuration),
+        flag().prop_map(EncoderControl::PredictionDisabled),
+        flag().prop_map(EncoderControl::PhaseInversionDisabled),
+        prop_oneof![
+            Just(OPUS_AUTO),
+            Just(MODE_SILK_ONLY),
+            Just(MODE_HYBRID),
+            Just(MODE_CELT_ONLY),
+            Just(999)
+        ]
+        .prop_map(EncoderControl::ForceMode),
+    ];
+    #[cfg(feature = "qext")]
+    let shape = prop_oneof![5 => shape, 1 => flag().prop_map(EncoderControl::Qext)];
+    prop_oneof![rate, shape]
+}
+
+fn control_op() -> impl Strategy<Value = EncoderOp> {
+    prop_oneof![
+        20 => encoder_control().prop_map(EncoderOp::Set),
+        1 => Just(EncoderOp::Reset),
+    ]
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    (
+        prop::collection::vec(control_op(), 0..4),
+        signal(),
+        prop_oneof![
+            8 => prop::sample::select(FRAME_UNITS).prop_map(Duration::Units),
+            1 => (0..6_000u16).prop_map(Duration::Samples),
+        ],
+        prop_oneof![
+            Just(Format::I16),
+            Just(Format::I24),
+            prop_oneof![Just(1.0f32), Just(4.0f32)].prop_map(Format::F32),
+        ],
+        prop_oneof![
+            6 => Just(MAX_PACKET),
+            1 => 0..=200u16,
+        ],
+    )
+        .prop_map(|(before, signal, duration, format, max_bytes)| Step {
+            before,
+            signal,
+            duration,
+            format,
+            max_bytes,
+        })
+}
+
+fn scenario() -> impl Strategy<Value = Scenario> {
+    (
+        prop::sample::select(SAMPLE_RATES),
+        1..=2i32,
+        prop::sample::select(
+            &[
+                OPUS_APPLICATION_VOIP,
+                OPUS_APPLICATION_AUDIO,
+                OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+                OPUS_APPLICATION_RESTRICTED_SILK,
+                OPUS_APPLICATION_RESTRICTED_CELT,
+            ][..],
+        ),
+        prop::collection::vec(step(), 1..24),
+        dred_setup(),
+    )
+        .prop_map(|(sample_rate, channels, application, mut steps, setup)| {
+            if let Some(first) = steps.first_mut() {
+                first.before.splice(0..0, setup);
+            }
+            Scenario {
+                sample_rate,
+                channels,
+                application,
+                steps,
+            }
+        })
+}
+
+/// Returns controls that enable DRED from the first frame in half the scenarios.
+#[cfg(feature = "dnn")]
+fn dred_setup() -> impl Strategy<Value = Vec<EncoderOp>> {
+    prop_oneof![
+        Just(Vec::new()),
+        (1..=50i32, 1..=104i32).prop_map(|(loss, duration)| vec![
+            EncoderOp::Set(EncoderControl::PacketLossPerc(loss)),
+            EncoderOp::Set(EncoderControl::DredDuration(duration)),
+        ]),
+    ]
+}
+
+#[cfg(not(feature = "dnn"))]
+fn dred_setup() -> impl Strategy<Value = Vec<EncoderOp>> {
+    Just(Vec::new())
+}
+
+/// Converts 16-bit samples to `format`.
+fn convert(samples: Vec<i16>, format: Format) -> Pcm {
+    match format {
+        Format::I16 => Pcm::I16(samples),
+        Format::I24 => Pcm::I24(samples.into_iter().map(|s| i32::from(s) << 8).collect()),
+        Format::F32(scale) => Pcm::F32(
+            samples
+                .into_iter()
+                .map(|s| f32::from(s) / 32768.0 * scale)
+                .collect(),
+        ),
+    }
+}
+
+/// Turns the scenario's steps into encoder operations.
+fn build_encoder_ops(scenario: &Scenario) -> Vec<EncoderOp> {
+    let channels = usize::try_from(scenario.channels).expect("1 or 2 channels");
+    let rate = usize::try_from(scenario.sample_rate).expect("positive rate");
+    let mut t = 0u64;
+    let mut ops = Vec::new();
+    for step in &scenario.steps {
+        ops.extend(step.before.iter().cloned());
+        let frame_size = match step.duration {
+            Duration::Units(units) => rate / 400 * units,
+            Duration::Samples(samples) => usize::from(samples),
+        };
+        let samples = render(
+            &step.signal,
+            frame_size,
+            channels,
+            scenario.sample_rate,
+            &mut t,
+        );
+        ops.push(EncoderOp::Encode {
+            pcm: convert(samples, step.format),
+            max_bytes: step.max_bytes,
+        });
+    }
+    ops
+}
+
+/// Formats `op` for a failure message, showing a frame's sample count only.
+fn format_op(op: &EncoderOp) -> String {
+    match op {
+        EncoderOp::Encode { pcm, max_bytes } => {
+            let format = match pcm {
+                Pcm::I16(_) => "i16",
+                Pcm::I24(_) => "i24",
+                Pcm::F32(_) => "f32",
+            };
+            format!(
+                "Encode {{ {format}, samples: {}, max_bytes: {max_bytes} }}",
+                pcm.len()
+            )
+        }
+        EncoderOp::Set(_) | EncoderOp::Reset => format!("{op:?}"),
+    }
+}
+
+/// Runs `scenario` through opurs and C and fails on the first divergence.
+fn run(scenario: &Scenario) -> Result<(), TestCaseError> {
+    let sample_rate = SampleRate::try_from(scenario.sample_rate).expect("valid rate");
+    let channels = Channels::try_from(scenario.channels).expect("valid channels");
+    let application = Application::try_from(scenario.application).expect("valid application");
+    let mut pair = EncoderPair::new(sample_rate, channels, application)
+        .map_err(|d| TestCaseError::fail(format!("create: {d:?}")))?;
+    for (index, op) in build_encoder_ops(scenario).iter().enumerate() {
+        pair.apply(op)
+            .map_err(|d| TestCaseError::fail(format!("op {index} {}: {d:?}", format_op(op))))?;
+    }
+    Ok(())
+}
+
+fn arch_level() -> impl Strategy<Value = i32> {
+    prop::sample::select(parity::arch_levels())
+}
+
+proptest! {
+    #[test]
+    fn encoder_matches_c(scenario in scenario(), level in arch_level()) {
+        parity::set_arch_cap(level);
+        run(&scenario)?;
+    }
+}
+
+#[test]
+fn restricted_silk_stereo_after_long_frames_matches_c() {
+    let mut pair = EncoderPair::new(
+        SampleRate::Hz8000,
+        Channels::Stereo,
+        Application::RestrictedSilk,
+    )
+    .expect("valid encoder");
+    let mut t = 0;
+    for (signal, units, bitrate) in [
+        (Signal::Noise { amplitude: 9462 }, 24, 40000),
+        (
+            Signal::Sine {
+                hz: 8945,
+                amplitude: 10788,
+            },
+            4,
+            44000,
+        ),
+        (
+            Signal::Sine {
+                hz: 8511,
+                amplitude: -21091,
+            },
+            32,
+            40000,
+        ),
+        (
+            Signal::Square {
+                hz: 1629,
+                amplitude: 2888,
+            },
+            8,
+            40000,
+        ),
+    ] {
+        // The input is the coupled stream of a four-channel multistream encoder, where the
+        // gain rounding first showed.
+        let samples = render(&signal, 8000 / 400 * units, 4, 8000, &mut t)
+            .chunks(4)
+            .flat_map(|frame| [frame[0], frame[1]])
+            .collect();
+        for op in [
+            EncoderOp::Set(EncoderControl::Bitrate(bitrate)),
+            EncoderOp::Encode {
+                pcm: Pcm::I16(samples),
+                max_bytes: MAX_PACKET,
+            },
+        ] {
+            pair.apply(&op).expect("matches C");
+        }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_after_long_silence_matches_c() {
+    let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
+        .expect("valid encoder");
+    for control in [
+        EncoderControl::PacketLossPerc(20),
+        EncoderControl::DredDuration(104),
+    ] {
+        pair.apply(&EncoderOp::Set(control)).expect("matches C");
+    }
+    let mut t = 0;
+    for frame in 0..80 {
+        let signal = if frame < 10 {
+            Signal::Sine {
+                hz: 440,
+                amplitude: 8000,
+            }
+        } else {
+            Signal::Silence
+        };
+        let pcm = Pcm::I16(render(&signal, 960, 1, 48000, &mut t));
+        pair.apply(&EncoderOp::Encode {
+            pcm,
+            max_bytes: MAX_PACKET,
+        })
+        .expect("matches C");
+    }
+}
+
+#[test]
+fn silk_quantizer_overflow_wraps_as_c_does() {
+    let step = |before, signal, units| Step {
+        before,
+        signal,
+        duration: Duration::Units(units),
+        format: Format::I16,
+        max_bytes: 4000,
+    };
+    let scenario = Scenario {
+        sample_rate: 8000,
+        channels: 2,
+        application: OPUS_APPLICATION_VOIP,
+        steps: vec![
+            step(Vec::new(), Signal::Silence, 2),
+            step(
+                vec![EncoderOp::Set(EncoderControl::Vbr(0))],
+                Signal::Silence,
+                1,
+            ),
+            step(Vec::new(), Signal::Silence, 4),
+            step(
+                vec![EncoderOp::Set(EncoderControl::Bitrate(-1))],
+                Signal::Sine {
+                    hz: 16653,
+                    amplitude: -10475,
+                },
+                40,
+            ),
+        ],
+    };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        run(&scenario).expect("matches C");
+    }
+}

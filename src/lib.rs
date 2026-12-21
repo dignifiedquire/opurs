@@ -12,9 +12,6 @@ mod silk;
 #[cfg(feature = "deep-plc")]
 pub mod dnn;
 
-#[cfg(feature = "tools")]
-pub mod tools;
-
 pub mod arch;
 pub mod util;
 
@@ -68,6 +65,8 @@ pub use crate::{
 // Prefer pub(crate) in the source modules; these re-exports make them
 // accessible to integration tests without making the celt/silk modules public.
 pub mod internals {
+    #[cfg(feature = "internals")]
+    pub use crate::arch::{detect_arch, set_arch_cap};
     #[cfg(feature = "simd")]
     pub use crate::celt::simd::op_pvq_search;
     #[cfg(feature = "simd")]

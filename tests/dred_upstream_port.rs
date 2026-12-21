@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `tests/test_opus_dred.c:test_random_dred`
 
-#![cfg(feature = "tools-dnn")]
+#![cfg(all(feature = "dred", feature = "builtin-weights"))]
 
 mod test_common;
 

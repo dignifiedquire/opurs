@@ -183,7 +183,7 @@ Raw outputs for this update are in `target-local/bench-logs/2026-02-26-arm64/`.
 
 ## Projection Benchmark Coverage
 
-Projection benchmark suite (`benches/projection.rs`) now covers:
+Projection benchmark suite (`opurs-tools/benches/projection.rs`) now covers:
 - End-to-end encode throughput (`projection_encode_cmp`) for Rust vs upstream C
 - End-to-end decode throughput (`projection_decode_cmp`) for Rust vs upstream C
 - Matrix apply hot path (`projection_matrix_apply`) on Rust demixing path
@@ -192,7 +192,7 @@ Run:
 
 ```bash
 CARGO_TARGET_DIR=target-local RUSTFLAGS="-C target-cpu=native" \
-  cargo bench --features tools --bench projection
+  cargo bench -p opurs-tools --bench projection
 ```
 
 ## Per-Function: Rust vs C (with SIMD)
@@ -429,26 +429,26 @@ cargo bench --bench codec
 cargo bench --features "dnn,builtin-weights" --bench dnn_codec
 
 # Per-function comparison: Rust vs C (scalar + SIMD)
-cargo bench --features tools --bench comparison
+cargo bench -p opurs-tools --bench comparison
 
 # End-to-end codec comparison: Rust vs C (with SIMD), against the reference build
-cargo bench --features tools --bench codec_comparison
+cargo bench -p opurs-tools --bench codec_comparison
 
 # The same against upstream's default flags, with and without FMA, each in its
 # own target directory so the parity builds stay untouched
 OPUS_SYS_STOCK_FLAGS=1 CFLAGS=-ffp-contract=off CARGO_TARGET_DIR=target/bench-nofma \
-  cargo bench --features tools --bench codec_comparison
+  cargo bench -p opurs-tools --bench codec_comparison
 OPUS_SYS_STOCK_FLAGS=1 CARGO_TARGET_DIR=target/bench-stock \
-  cargo bench --features tools --bench codec_comparison
+  cargo bench -p opurs-tools --bench codec_comparison
 
 # DNN comparison: Rust vs C for DRED/OSCE/PLC
-cargo bench --features tools-dnn --bench dnn_comparison
+cargo bench -p opurs-tools --features dnn --bench dnn_comparison
 
 # Multistream comparison matrix: Rust vs C
-cargo bench --features tools --bench multistream
+cargo bench -p opurs-tools --bench multistream
 
 # Projection comparison matrix + matrix apply
-cargo bench --features tools --bench projection
+cargo bench -p opurs-tools --bench projection
 
 # Summarize Criterion multistream outputs to Markdown
 ./scripts/criterion_multistream_summary.sh target/criterion target/criterion/multistream-summary.md
@@ -464,8 +464,8 @@ cargo bench --features tools --bench projection
 - aarch64 NEON is always available; DOTPROD is detected at runtime.
 - x86 features are detected at runtime with `is_x86_feature_detected!`.
 - `--no-default-features` disables all SIMD, falling through to scalar.
-- C SIMD is automatically compiled when both `tools` and `simd` features are active.
-  The `simd` feature forwards to `libopus-sys/simd` via optional dependency forwarding.
+- C SIMD is compiled when the `simd` feature of `opurs-tools` is active, as it is by default.
+  The feature switches `opurs/simd` and `libopus-sys/simd` together.
 - Bench profile uses `lto = "thin"` and `codegen-units = 1` for consistent, optimized results.
 - C reference on aarch64 has no NEON variant for `silk_inner_product_FLP` (only x86 has AVX2);
   Rust provides NEON dispatch for this function, giving a consistent advantage on ARM.
