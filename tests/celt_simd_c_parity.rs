@@ -9,6 +9,10 @@ use opurs::internals::{
     dual_inner_prod, op_pvq_search, opus_select_arch, xcorr_kernel,
 };
 
+// The scalar PVQ search sizes its scratch for CELT's largest band. Only the SSE2 kernel takes any
+// length.
+const MAX_SCALAR_PVQ_N: usize = 176;
+
 type OpPvqSearchFn =
     unsafe extern "C" fn(x: *mut f32, iy: *mut i32, k: i32, n: i32, arch: i32) -> f32;
 type XcorrKernelFn = unsafe extern "C" fn(x: *const f32, y: *const f32, sum: *mut f32, len: i32);
@@ -88,6 +92,9 @@ fn op_pvq_search_matches_c_at_every_tier() {
             let k = 1 + (rng.next_u32() % 220) as i32;
             let x = rng.vec(n);
             for &(arch, level) in &tiers {
+                if n > MAX_SCALAR_PVQ_N && !arch.has_sse2() {
+                    continue;
+                }
                 let mut x_c = x.clone();
                 let mut x_r = x.clone();
                 let mut iy_c = vec![0i32; n + 4];
