@@ -5,7 +5,7 @@ use opurs::{
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext,
     },
-    opus_packet_unpad,
+    packet::unpad,
 };
 
 const MAX_FRAMES: usize = 48;
@@ -47,7 +47,7 @@ fn extensions_fuzzer_crash_i_zict_ea_does_not_panic() {
 
         let packet = payload.to_vec();
         let mut unpadded = packet.clone();
-        if let Ok(unpadded_len) = opus_packet_unpad(&mut unpadded) {
+        if let Ok(unpadded_len) = unpad(&mut unpadded) {
             unpadded.truncate(unpadded_len);
         }
 

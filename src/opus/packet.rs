@@ -2,7 +2,16 @@
 //!
 //! Upstream C: `src/opus.c`
 
-use crate::{arch::Arch, error::Error};
+use std::fmt;
+
+use crate::{
+    arch::Arch,
+    enums::{Bandwidth, Channels, Mode, SampleRate},
+    error::{Error, Result},
+};
+
+/// The most frames a packet holds: 120 ms of 2.5 ms frames.
+const MAX_FRAMES: usize = 48;
 
 /// Applies soft-clipping to bring a float signal within `[-1, 1]`.
 ///
@@ -128,19 +137,32 @@ pub(crate) fn opus_pcm_soft_clip_impl(
     }
 }
 
-/// Applies soft clipping to interleaved float PCM in-place.
+/// A smooth limiter keeping interleaved float PCM within `[-1, 1]`.
 ///
-/// This is the public wrapper over the core soft-clipping routine and carries
-/// softclip state across calls in `softclip_mem`.
-///
-/// Upstream C: include/opus.h:opus_pcm_soft_clip
-pub fn opus_pcm_soft_clip(
-    pcm: &mut [f32],
-    frame_size: usize,
-    channels: usize,
-    softclip_mem: &mut [f32],
-) {
-    opus_pcm_soft_clip_impl(pcm, frame_size, channels, softclip_mem, Arch::default());
+/// Each channel's curve carries over from one [`SoftClip::apply`] call to the next, so
+/// consecutive frames join without a discontinuity.
+#[derive(Clone, Debug)]
+pub struct SoftClip {
+    // The clipping coefficient of each channel at the end of the last frame, C's `softclip_mem`.
+    mem: Vec<f32>,
+}
+
+impl SoftClip {
+    /// Creates a soft clipper for PCM of `channels` interleaved channels.
+    pub fn new(channels: usize) -> SoftClip {
+        SoftClip {
+            mem: vec![0.0; channels],
+        }
+    }
+
+    /// Clips the whole frames in `pcm` in place, leaving any trailing partial frame unchanged.
+    ///
+    /// Upstream C: include/opus.h:opus_pcm_soft_clip
+    pub fn apply(&mut self, pcm: &mut [f32]) {
+        let channels = self.mem.len();
+        let frame_size = pcm.len().checked_div(channels).unwrap_or(0);
+        opus_pcm_soft_clip_impl(pcm, frame_size, channels, &mut self.mem, Arch::default());
+    }
 }
 
 /// Encode a frame size in Opus variable-length size format.
@@ -430,63 +452,232 @@ pub fn opus_packet_parse_impl(
     count
 }
 
-/// A single frame within a parsed Opus packet.
-#[derive(Debug, Clone)]
-pub struct PacketFrame {
-    /// Byte offset of this frame within the original packet data.
-    pub offset: usize,
-    /// Size of this frame in bytes.
-    pub size: usize,
+/// A single unit of transmitted Opus data, parsed into frames and padding borrowed from its bytes.
+#[derive(Clone)]
+pub struct Packet<'a> {
+    toc: u8,
+    frames: [&'a [u8]; MAX_FRAMES],
+    count: usize,
+    padding: &'a [u8],
 }
 
-/// Result of parsing an Opus packet with [`opus_packet_parse`].
-#[derive(Debug, Clone)]
-pub struct ParsedPacket {
-    /// Table-of-contents byte from the packet header.
-    pub toc: u8,
-    /// Per-frame offset and size information.
-    pub frames: Vec<PacketFrame>,
-    /// Byte offset of the payload (first frame data) within the packet.
-    pub payload_offset: usize,
-}
-
-/// Parse an opus packet into one or more frames.
-///
-/// Opus_decode will perform this operation internally so most applications do
-/// not need to use this function.
-///
-/// Returns a [`ParsedPacket`] with the TOC byte, per-frame offsets/sizes,
-/// and the payload offset within the packet.
-///
-/// Upstream C: include/opus.h:opus_packet_parse
-pub fn opus_packet_parse(data: &[u8]) -> Result<ParsedPacket, Error> {
-    let mut toc: u8 = 0;
-    let mut frame_offsets = [0usize; 48];
-    let mut size = [0i16; 48];
-    let mut payload_offset: i32 = 0;
-
-    let count = opus_packet_parse_impl(
-        data,
-        false,
-        Some(&mut toc),
-        Some(&mut frame_offsets[..]),
-        &mut size,
-        Some(&mut payload_offset),
-        None,
-        None,
-    );
-    if count < 0 {
-        return Err(Error::from_code(count));
-    }
-    let frames = (0..count as usize)
-        .map(|i| PacketFrame {
-            offset: frame_offsets[i],
-            size: size[i] as usize,
+impl<'a> Packet<'a> {
+    /// Parses `data` as a single Opus packet, laid out as RFC 6716 section 3 describes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidPacket`] if `data` is not a valid packet.
+    ///
+    /// Upstream C: include/opus.h:opus_packet_parse
+    pub fn parse(data: &'a [u8]) -> Result<Packet<'a>> {
+        let mut toc = 0;
+        let mut offsets = [0; MAX_FRAMES];
+        let mut sizes = [0; MAX_FRAMES];
+        let mut packet_offset = 0;
+        let mut padding_len = 0;
+        let count = opus_packet_parse_impl(
+            data,
+            false,
+            Some(&mut toc),
+            Some(&mut offsets),
+            &mut sizes,
+            None,
+            Some(&mut packet_offset),
+            Some(&mut padding_len),
+        );
+        let count = usize::try_from(count).map_err(|_| Error::from_code(count))?;
+        let mut frames: [&[u8]; MAX_FRAMES] = [&[]; MAX_FRAMES];
+        for ((frame, &offset), &size) in frames.iter_mut().zip(&offsets).zip(&sizes).take(count) {
+            let size = usize::try_from(size).map_err(|_| Error::InvalidPacket)?;
+            *frame = data
+                .get(offset..offset + size)
+                .ok_or(Error::InvalidPacket)?;
+        }
+        let end = usize::try_from(packet_offset).map_err(|_| Error::InvalidPacket)?;
+        let len = usize::try_from(padding_len).map_err(|_| Error::InvalidPacket)?;
+        let padding = end
+            .checked_sub(len)
+            .and_then(|start| data.get(start..end))
+            .ok_or(Error::InvalidPacket)?;
+        Ok(Packet {
+            toc,
+            frames,
+            count,
+            padding,
         })
-        .collect();
-    Ok(ParsedPacket {
-        toc,
-        frames,
-        payload_offset: payload_offset as usize,
-    })
+    }
+
+    /// Returns the audio bandwidth of the packet.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+    pub fn bandwidth(&self) -> Bandwidth {
+        opus_packet_get_bandwidth(self.toc)
+    }
+
+    /// Returns the channel count of the packet.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+    pub fn channels(&self) -> Channels {
+        opus_packet_get_nb_channels(self.toc)
+    }
+
+    /// Returns the codec mode of the packet.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+    pub fn mode(&self) -> Mode {
+        opus_packet_get_mode(self.toc)
+    }
+
+    /// Returns the frames of the packet, in order.
+    pub fn frames(&self) -> impl ExactSizeIterator<Item = &'a [u8]> {
+        self.frames.iter().take(self.count).copied()
+    }
+
+    /// Returns the samples per channel in each frame at `rate`.
+    ///
+    /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+    pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
+        usize::try_from(opus_packet_get_samples_per_frame(self.toc, i32::from(rate)))
+            .unwrap_or_default()
+    }
+
+    /// Returns the samples per channel in the packet at `rate`.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+    pub fn samples(&self, rate: SampleRate) -> usize {
+        self.count * self.samples_per_frame(rate)
+    }
+
+    /// Returns the padding after the last frame.
+    pub fn padding(&self) -> &'a [u8] {
+        self.padding
+    }
+
+    /// Returns whether the first frame carries SILK in-band FEC (LBRR) data.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_has_lbrr
+    pub fn has_lbrr(&self) -> bool {
+        if self.mode() == Mode::CeltOnly {
+            return false;
+        }
+        let Some(&first) = self.frames[0].first() else {
+            return false;
+        };
+        // The LBRR flags follow one VAD flag per 20 ms SILK frame.
+        let silk_frames = (opus_packet_get_samples_per_frame(self.toc, 48_000) / 960).max(1);
+        let mut lbrr = first >> (7 - silk_frames) & 0x1;
+        if self.channels() == Channels::Stereo {
+            lbrr |= first >> (6 - 2 * silk_frames) & 0x1;
+        }
+        lbrr != 0
+    }
+}
+
+impl fmt::Debug for Packet<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Packet")
+            .field("toc", &self.toc)
+            .field("frames", &self.frames.get(..self.count).unwrap_or_default())
+            .field("padding", &self.padding)
+            .finish()
+    }
+}
+
+/// Returns the audio bandwidth the TOC byte `toc` signals.
+///
+/// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+pub(crate) fn opus_packet_get_bandwidth(toc: u8) -> Bandwidth {
+    if toc & 0x80 != 0 {
+        match toc >> 5 & 0x3 {
+            0 => Bandwidth::Narrowband,
+            1 => Bandwidth::Wideband,
+            2 => Bandwidth::Superwideband,
+            _ => Bandwidth::Fullband,
+        }
+    } else if toc & 0x60 == 0x60 {
+        if toc & 0x10 != 0 {
+            Bandwidth::Fullband
+        } else {
+            Bandwidth::Superwideband
+        }
+    } else {
+        match toc >> 5 & 0x3 {
+            0 => Bandwidth::Narrowband,
+            1 => Bandwidth::Mediumband,
+            _ => Bandwidth::Wideband,
+        }
+    }
+}
+
+/// Returns the channel count the TOC byte `toc` signals.
+///
+/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+pub(crate) fn opus_packet_get_nb_channels(toc: u8) -> Channels {
+    if toc & 0x4 != 0 {
+        Channels::Stereo
+    } else {
+        Channels::Mono
+    }
+}
+
+/// Returns the codec mode the TOC byte `toc` signals.
+///
+/// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+pub(crate) fn opus_packet_get_mode(toc: u8) -> Mode {
+    if toc & 0x80 != 0 {
+        Mode::CeltOnly
+    } else if toc & 0x60 == 0x60 {
+        Mode::Hybrid
+    } else {
+        Mode::SilkOnly
+    }
+}
+
+/// Returns the frame count the first two bytes of `packet` signal, or a negative `OPUS_*` code.
+///
+/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
+pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
+    if packet.is_empty() {
+        return Error::BadArg as i32;
+    }
+    let count = packet[0] & 0x3;
+    if count == 0 {
+        1
+    } else if count != 3 {
+        2
+    } else if packet.len() < 2 {
+        Error::InvalidPacket as i32
+    } else {
+        (packet[1] & 0x3f) as i32
+    }
+}
+
+/// Returns the samples per channel `packet` decodes to at `fs` Hz, or a negative `OPUS_*` code.
+///
+/// Reads only the first two bytes, and rejects packets longer than 120 ms.
+///
+/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
+    let count: i32 = opus_packet_get_nb_frames(packet);
+    if count < 0 {
+        return count;
+    }
+    let samples = count * opus_packet_get_samples_per_frame(packet[0], fs);
+    if samples * 25 > fs * 3 {
+        Error::InvalidPacket as i32
+    } else {
+        samples
+    }
+}
+
+/// Returns the samples per channel `packet` decodes to at `fs` Hz.
+///
+/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+pub(crate) fn opus_packet_get_nb_samples(packet: &[u8], fs: i32) -> Result<usize> {
+    let ret = opus_packet_get_nb_samples_raw(packet, fs);
+    if ret < 0 {
+        Err(Error::from_code(ret))
+    } else {
+        Ok(ret as usize)
+    }
 }

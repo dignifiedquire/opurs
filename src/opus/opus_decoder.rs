@@ -19,8 +19,11 @@ use crate::{
     },
     enums::{Bandwidth, Channels, Complexity, Extensions, Mode, PhaseInversion, SampleRate},
     error::Error,
-    opus::packet::{opus_packet_parse, opus_packet_parse_impl, opus_pcm_soft_clip_impl},
-    opus_packet_get_samples_per_frame,
+    opus::packet::{
+        opus_packet_get_bandwidth, opus_packet_get_mode, opus_packet_get_nb_channels,
+        opus_packet_get_nb_samples, opus_packet_get_nb_samples_raw,
+        opus_packet_get_samples_per_frame, opus_packet_parse_impl, opus_pcm_soft_clip_impl,
+    },
     silk::dec_api::{
         silk_DecControlStruct, silk_decode, silk_decoder, silk_init_decoder, silk_reset_decoder,
     },
@@ -122,42 +125,6 @@ impl OpusDecoder {
         st.load_dnn_weights()?;
 
         Ok(st)
-    }
-
-    /// Check whether an Opus packet carries LBRR (in-band FEC) data.
-    ///
-    /// Returns:
-    /// Returns `Ok(true)` if LBRR is present, `Ok(false)` if not.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_packet_has_lbrr
-    pub fn packet_has_lbrr(packet: &[u8]) -> Result<bool, Error> {
-        if packet.is_empty() {
-            return Err(Error::BadArg);
-        }
-
-        let packet_mode = opus_packet_get_mode(packet);
-        if packet_mode == Mode::CeltOnly {
-            return Ok(false);
-        }
-
-        let packet_frame_size = opus_packet_get_samples_per_frame(packet[0], 48_000);
-        let mut nb_frames = 1;
-        if packet_frame_size > 960 {
-            nb_frames = packet_frame_size / 960;
-        }
-
-        let packet_stream_channels = opus_packet_get_nb_channels_raw(packet[0]);
-        let parsed = opus_packet_parse(packet)?;
-        if parsed.frames.is_empty() || parsed.frames[0].size == 0 {
-            return Ok(false);
-        }
-
-        let frame0_offset = parsed.frames[0].offset;
-        let mut lbrr = ((packet[frame0_offset] >> (7 - nb_frames)) & 0x1) as i32;
-        if packet_stream_channels == 2 {
-            lbrr |= ((packet[frame0_offset] >> (6 - 2 * nb_frames)) & 0x1) as i32;
-        }
-        Ok(lbrr != 0)
     }
 
     /// Decode an Opus packet into interleaved `i16` PCM samples.
@@ -612,18 +579,6 @@ fn smooth_fade(
             i += 1;
         }
         c += 1;
-    }
-}
-/// Decode the packet mode from the TOC byte.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_mode
-fn opus_packet_get_mode(data: &[u8]) -> Mode {
-    if data[0] as i32 & 0x80 != 0 {
-        Mode::CeltOnly
-    } else if data[0] as i32 & 0x60 == 0x60 {
-        Mode::Hybrid
-    } else {
-        Mode::SilkOnly
     }
 }
 /// Upstream C: src/opus_decoder.c:opus_decode_frame
@@ -1291,7 +1246,7 @@ impl OpusDecoder {
             return Ok(pcm_count);
         }
 
-        let packet_mode = opus_packet_get_mode(data);
+        let packet_mode = opus_packet_get_mode(data[0]);
         let packet_bandwidth = opus_packet_get_bandwidth(data[0]);
         let packet_frame_size = opus_packet_get_samples_per_frame(data[0], fs);
         let packet_stream_channels = opus_packet_get_nb_channels(data[0]);
@@ -1610,119 +1565,6 @@ impl OpusDREDDecoder {
         }
         dred_process_impl(self, dst);
         OPUS_OK
-    }
-}
-
-/// Return packet bandwidth from the TOC byte (raw `i32` for internal use).
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
-pub(crate) fn opus_packet_get_bandwidth_raw(toc: u8) -> i32 {
-    let mut bandwidth: i32;
-    if toc as i32 & 0x80 != 0 {
-        bandwidth = Bandwidth::Mediumband as i32 + (toc as i32 >> 5 & 0x3);
-        if bandwidth == Bandwidth::Mediumband as i32 {
-            bandwidth = Bandwidth::Narrowband as i32;
-        }
-    } else if toc as i32 & 0x60 == 0x60 {
-        bandwidth = if toc as i32 & 0x10 != 0 {
-            Bandwidth::Fullband as i32
-        } else {
-            Bandwidth::Superwideband as i32
-        };
-    } else {
-        bandwidth = Bandwidth::Narrowband as i32 + (toc as i32 >> 5 & 0x3);
-    }
-    bandwidth
-}
-
-/// Return packet bandwidth from the TOC byte.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
-pub fn opus_packet_get_bandwidth(toc: u8) -> crate::enums::Bandwidth {
-    // All branches produce valid OPUS_BANDWIDTH_* constants
-    crate::enums::Bandwidth::try_from(opus_packet_get_bandwidth_raw(toc)).unwrap()
-}
-
-/// Return the stream channel count from the TOC byte (raw `i32` for internal use).
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
-pub(crate) fn opus_packet_get_nb_channels_raw(toc: u8) -> i32 {
-    if toc as i32 & 0x4 != 0 { 2 } else { 1 }
-}
-
-/// Return the stream channel count encoded in the TOC byte.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
-pub fn opus_packet_get_nb_channels(toc: u8) -> crate::enums::Channels {
-    if toc as i32 & 0x4 != 0 {
-        crate::enums::Channels::Stereo
-    } else {
-        crate::enums::Channels::Mono
-    }
-}
-
-/// Return the number of frames in an Opus packet (raw `i32` for internal use).
-///
-/// Returns a negative `OPUS_*` code on malformed/truncated headers.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
-pub(crate) fn opus_packet_get_nb_frames_raw(packet: &[u8]) -> i32 {
-    if packet.is_empty() {
-        return Error::BadArg as i32;
-    }
-    let count = packet[0] & 0x3;
-    if count == 0 {
-        1
-    } else if count != 3 {
-        2
-    } else if packet.len() < 2 {
-        Error::InvalidPacket as i32
-    } else {
-        (packet[1] & 0x3f) as i32
-    }
-}
-
-/// Return the number of frames in an Opus packet.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
-pub fn opus_packet_get_nb_frames(packet: &[u8]) -> Result<usize, crate::error::Error> {
-    let ret = opus_packet_get_nb_frames_raw(packet);
-    if ret < 0 {
-        Err(crate::error::Error::from_code(ret))
-    } else {
-        Ok(ret as usize)
-    }
-}
-
-/// Return decoded sample count for a packet at the given sample rate (raw `i32` for internal use).
-///
-/// Enforces the Opus 120 ms maximum packet duration.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
-    let count: i32 = opus_packet_get_nb_frames_raw(packet);
-    if count < 0 {
-        return count;
-    }
-    let samples = count * opus_packet_get_samples_per_frame(packet[0], fs);
-    if samples * 25 > fs * 3 {
-        Error::InvalidPacket as i32
-    } else {
-        samples
-    }
-}
-
-/// Return decoded sample count for a packet at the given sample rate.
-///
-/// Enforces the Opus 120 ms maximum packet duration.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub fn opus_packet_get_nb_samples(packet: &[u8], fs: i32) -> Result<usize, crate::error::Error> {
-    let ret = opus_packet_get_nb_samples_raw(packet, fs);
-    if ret < 0 {
-        Err(crate::error::Error::from_code(ret))
-    } else {
-        Ok(ret as usize)
     }
 }
 

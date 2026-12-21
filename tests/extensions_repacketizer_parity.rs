@@ -1,10 +1,11 @@
 use opurs::{
-    Application, Channels, Error, OpusEncoder, OpusRepacketizer, SampleRate,
+    Application, Channels, Error, OpusEncoder, SampleRate,
     internals::{
         OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
+    packet::Repacketizer,
 };
 
 fn encode_mono_packet(seed: i16) -> Vec<u8> {
@@ -131,12 +132,12 @@ fn repacketizer_preserves_extensions_across_concatenation() {
     );
     assert!(p1_len > 0);
 
-    let mut rp = OpusRepacketizer::default();
-    rp.cat(&p0_ext[..p0_len as usize]).unwrap();
-    rp.cat(&p1_ext[..p1_len as usize]).unwrap();
+    let mut rp = Repacketizer::new();
+    rp.push(&p0_ext[..p0_len as usize]).unwrap();
+    rp.push(&p1_ext[..p1_len as usize]).unwrap();
 
     let mut out = vec![0u8; (p0_len + p1_len + 128) as usize];
-    let out_len = rp.out(&mut out).unwrap();
+    let out_len = rp.emit(0..rp.frame_count(), &mut out).unwrap();
     assert!(out_len > 0);
 
     let mut toc = 0u8;

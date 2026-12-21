@@ -1,10 +1,17 @@
 use opurs::{
-    Application, Bitrate, Channels, Dtx, InbandFec, OpusDecoder, OpusEncoder, PacketLoss,
-    SampleRate,
+    Application, Bitrate, Channels, Dtx, Error, InbandFec, OpusEncoder, PacketLoss, SampleRate,
+    packet::Packet,
 };
 
 fn c_has_lbrr(packet: &[u8]) -> i32 {
     unsafe { libopus_sys::opus_packet_has_lbrr(packet.as_ptr(), packet.len() as i32) }
+}
+
+fn rust_has_lbrr(packet: &[u8]) -> i32 {
+    match Packet::parse(packet) {
+        Ok(parsed) => i32::from(parsed.has_lbrr()),
+        Err(e) => i32::from(e),
+    }
 }
 
 #[test]
@@ -22,12 +29,13 @@ fn packet_has_lbrr_matches_c_for_fixed_packets() {
 
     for packet in packets {
         let c = c_has_lbrr(packet);
-        // Convert Result<bool, Error> to i32 to compare with C
-        let rust = match OpusDecoder::packet_has_lbrr(packet) {
-            Ok(v) => v as i32,
-            Err(e) => i32::from(e),
-        };
-        assert_eq!(rust, c, "packet={packet:?}");
+        let rust = rust_has_lbrr(packet);
+        // C answers 0 for a CELT-only TOC without parsing, so it accepts invalid CELT packets.
+        if packet[0] & 0x80 != 0 && rust == i32::from(Error::InvalidPacket) {
+            assert_eq!(c, 0, "packet={packet:?}");
+        } else {
+            assert_eq!(rust, c, "packet={packet:?}");
+        }
     }
 }
 
@@ -55,10 +63,7 @@ fn packet_has_lbrr_matches_c_on_real_encoded_packets_and_finds_lbrr() {
         let packet = &out[..bytes];
 
         let c = c_has_lbrr(packet);
-        let rust = match OpusDecoder::packet_has_lbrr(packet) {
-            Ok(v) => v as i32,
-            Err(e) => i32::from(e),
-        };
+        let rust = rust_has_lbrr(packet);
         assert_eq!(rust, c, "frame={frame_idx}, packet_len={bytes}");
         if rust == 1 {
             saw_lbrr = true;

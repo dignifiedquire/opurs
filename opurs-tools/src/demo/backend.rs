@@ -130,7 +130,7 @@ mod rust_backend {
     use opurs::Qext;
     use opurs::{
         Application, Bitrate, Channels, Dtx, Error, Extensions, InbandFec, OpusDecoder,
-        OpusEncoder, OpusMSDecoder, OpusMSEncoder, RateControl, SampleRate,
+        OpusEncoder, OpusMSDecoder, OpusMSEncoder, RateControl, SampleRate, packet::Packet,
     };
     #[cfg(feature = "dred")]
     use opurs::{OpusDRED, OpusDREDDecoder};
@@ -333,7 +333,7 @@ mod rust_backend {
         }
 
         fn packet_has_lbrr(data: &[u8]) -> i32 {
-            match OpusDecoder::packet_has_lbrr(data) {
+            match Packet::parse(data).map(|packet| packet.has_lbrr()) {
                 Ok(true) => 1,
                 Ok(false) => 0,
                 Err(e) => i32::from(e),

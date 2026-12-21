@@ -9,10 +9,10 @@ use crate::{
     enums::{Bandwidth, Channels, Complexity, Extensions, PhaseInversion, SampleRate},
     error::Error,
     opus::{
-        opus_decoder::{OpusDecoder, opus_packet_get_nb_samples_raw},
+        opus_decoder::OpusDecoder,
         opus_defines::OPUS_OK,
         opus_multistream::OpusMultistreamLayout,
-        packet::opus_packet_parse_impl,
+        packet::{opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
     },
 };
 

@@ -5,8 +5,8 @@ use libopus_sys::{
     opus_multistream_packet_unpad as c_multistream_packet_unpad,
 };
 use opurs::{
-    Application, Channels, Error, OpusEncoder, ParsedPacket, SampleRate,
-    opus_multistream_packet_pad, opus_multistream_packet_unpad, opus_packet_parse,
+    Application, Channels, Error, OpusEncoder, SampleRate,
+    packet::{Packet, pad_multistream, unpad_multistream},
 };
 
 fn encode_size(size: i32, out: &mut [u8]) -> usize {
@@ -32,19 +32,15 @@ fn encode_mono_packet(seed: i16) -> Vec<u8> {
 }
 
 fn to_self_delimited_single_frame(packet: &[u8]) -> Vec<u8> {
-    let ParsedPacket {
-        toc,
-        frames,
-        payload_offset: _,
-    } = opus_packet_parse(packet).expect("opus_packet_parse failed");
+    let parsed = Packet::parse(packet).expect("packet parse failed");
+    let frames: Vec<&[u8]> = parsed.frames().collect();
     assert_eq!(frames.len(), 1, "expected a single-frame packet");
-    let frame_len = frames[0].size;
-    let frame_off = frames[0].offset;
-    let mut out = vec![0u8; 2 + frame_len];
-    out[0] = toc;
-    let sz = encode_size(frame_len as i32, &mut out[1..]);
-    out.truncate(1 + sz + frame_len);
-    out[(1 + sz)..].copy_from_slice(&packet[frame_off..frame_off + frame_len]);
+    let frame = frames[0];
+    let mut out = vec![0u8; 2 + frame.len()];
+    out[0] = packet[0];
+    let sz = encode_size(frame.len() as i32, &mut out[1..]);
+    out.truncate(1 + sz + frame.len());
+    out[(1 + sz)..].copy_from_slice(frame);
     out
 }
 
@@ -66,7 +62,7 @@ fn multistream_packet_pad_matches_upstream_c() {
     rust_buf[..base.len()].copy_from_slice(&base);
     let mut c_buf = rust_buf.clone();
 
-    opus_multistream_packet_pad(&mut rust_buf, len, new_len, 2).expect("rust pad failed");
+    pad_multistream(&mut rust_buf, base.len(), 2).expect("rust pad failed");
     let c_ret = unsafe { c_multistream_packet_pad(c_buf.as_mut_ptr(), len, new_len, 2) };
 
     assert_eq!(c_ret, 0, "c pad failed");
@@ -85,13 +81,12 @@ fn multistream_packet_unpad_matches_upstream_c() {
 
     let mut src = vec![0u8; new_len as usize];
     src[..base.len()].copy_from_slice(&base);
-    opus_multistream_packet_pad(&mut src, len, new_len, 2).expect("failed to build padded packet");
+    pad_multistream(&mut src, base.len(), 2).expect("failed to build padded packet");
 
     let mut rust_buf = src.clone();
     let mut c_buf = src.clone();
 
-    let rust_ret =
-        opus_multistream_packet_unpad(&mut rust_buf, new_len, 2).expect("rust unpad failed");
+    let rust_ret = unpad_multistream(&mut rust_buf, 2).expect("rust unpad failed");
     let c_ret = unsafe { c_multistream_packet_unpad(c_buf.as_mut_ptr(), new_len, 2) };
 
     assert_eq!(rust_ret as i32, c_ret, "return code mismatch");
@@ -108,7 +103,7 @@ fn multistream_packet_pad_bad_arg_parity() {
     let mut rust_buf = vec![0u8; 16];
     let mut c_buf = rust_buf.clone();
 
-    let rust_ret = opus_multistream_packet_pad(&mut rust_buf, 0, 8, 2);
+    let rust_ret = pad_multistream(&mut rust_buf[..8], 0, 2);
     let c_ret = unsafe { c_multistream_packet_pad(c_buf.as_mut_ptr(), 0, 8, 2) };
 
     assert_eq!(rust_ret, Err(Error::BadArg));

@@ -3,12 +3,13 @@
 //! Upstream C: `tests/test_opus_extensions.c`
 
 use opurs::{
-    Application, Channels, Error, OpusEncoder, OpusRepacketizer, SampleRate,
+    Application, Channels, Error, OpusEncoder, SampleRate,
     internals::{
         OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
+    packet::Repacketizer,
 };
 
 fn ext(id: i32, frame: i32, data: &[u8]) -> OpusExtensionData {
@@ -440,14 +441,14 @@ fn repacketizer_out_range_impl() {
     let p2_len = opus_packet_pad_impl(&mut p2_ext, p2.len() as i32, p2_ext_cap, false, &exts);
     assert!(p2_len > 0, "pad third packet failed: {p2_len}");
 
-    let mut rp = OpusRepacketizer::default();
-    rp.cat(&p0_ext[..p0_len as usize]).unwrap();
-    rp.cat(&p1).unwrap();
-    rp.cat(&p2_ext[..p2_len as usize]).unwrap();
+    let mut rp = Repacketizer::new();
+    rp.push(&p0_ext[..p0_len as usize]).unwrap();
+    rp.push(&p1).unwrap();
+    rp.push(&p2_ext[..p2_len as usize]).unwrap();
 
     let mut packet_out = vec![0u8; 2048];
-    let out_len = rp.out_range(0, 3, &mut packet_out).unwrap();
-    assert!(out_len > 0, "out_range returned zero");
+    let out_len = rp.emit(0..3, &mut packet_out).unwrap();
+    assert!(out_len > 0, "emit returned zero");
 
     let mut sizes = [0i16; 48];
     let mut packet_offset = 0i32;

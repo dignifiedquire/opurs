@@ -6,7 +6,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use opurs::{Channels, Extensions, SampleRate, opus_packet_unpad};
+use opurs::{Channels, Extensions, SampleRate, packet::unpad};
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, Divergence, PacketPart, SampleFormat};
 
 const MAX_FRAMES: u8 = 48;
@@ -28,7 +28,7 @@ fuzz_target!(|data: &[u8]| {
     check("unpad", parity::compare_unpad(payload));
 
     let mut unpadded = payload.to_vec();
-    if let Ok(unpadded_len) = opus_packet_unpad(&mut unpadded) {
+    if let Ok(unpadded_len) = unpad(&mut unpadded) {
         unpadded.truncate(unpadded_len);
     }
     let levels = parity::arch_levels();

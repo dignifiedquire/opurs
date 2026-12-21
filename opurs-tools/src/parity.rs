@@ -42,16 +42,14 @@ use opurs::OsceBwe;
 use opurs::Qext;
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, Extensions, FrameDuration,
-    InbandFec, LsbDepth, Mode, OpusDecoder, OpusEncoder, OpusRepacketizer, PacketLoss,
-    PhaseInversion, Prediction, RateControl, SampleRate, Signal,
+    InbandFec, LsbDepth, Mode, OpusDecoder, OpusEncoder, PacketLoss, PhaseInversion, Prediction,
+    RateControl, SampleRate, Signal,
     internals::{
         OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
-    opus_multistream_packet_pad, opus_multistream_packet_unpad, opus_packet_get_bandwidth,
-    opus_packet_get_nb_channels, opus_packet_get_nb_frames, opus_packet_get_nb_samples,
-    opus_packet_get_samples_per_frame, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
+    packet::{Packet, Repacketizer, pad, pad_multistream, unpad, unpad_multistream},
 };
 
 /// Bytes reserved for one encoded packet.
@@ -1367,6 +1365,10 @@ pub enum Query {
     Channels,
     /// `opus_packet_has_lbrr`.
     HasLbrr,
+    /// The offset just past the padding, as `opus_packet_parse_impl` reports it.
+    PaddingEnd,
+    /// The padding length, as `opus_packet_parse_impl` reports it.
+    PaddingLen,
     /// `opus_packet_extensions_count` on the packet's padding.
     ExtensionCount,
     /// The count `opus_packet_extensions_count_ext` reports for the given frame.
@@ -1435,7 +1437,7 @@ pub enum RepacketizerOp {
 
 /// An opurs repacketizer and a C repacketizer fed the same operations.
 pub struct RepacketizerPair {
-    rust: OpusRepacketizer,
+    rust: Repacketizer,
     c: CRepacketizer,
 }
 
@@ -1447,7 +1449,7 @@ impl RepacketizerPair {
             c: OPUS_ALLOC_FAIL,
         })?;
         Ok(Self {
-            rust: OpusRepacketizer::default(),
+            rust: Repacketizer::new(),
             c,
         })
     }
@@ -1456,11 +1458,11 @@ impl RepacketizerPair {
     pub fn apply(&mut self, op: &RepacketizerOp) -> Result<(), Divergence> {
         match op {
             RepacketizerOp::Init => {
-                self.rust.init();
+                self.rust.clear();
                 self.c.init();
             }
             RepacketizerOp::Cat(packet) => {
-                let rust = to_status(self.rust.cat(packet).map(|()| OPUS_OK));
+                let rust = to_status(self.rust.push(packet).map(|()| OPUS_OK));
                 compare_codes(rust, self.c.cat(packet))?;
             }
             RepacketizerOp::OutRange {
@@ -1470,7 +1472,11 @@ impl RepacketizerPair {
             } => {
                 let mut rust = vec![0u8; usize::from(*max_len)];
                 let mut c = rust.clone();
-                let rust_ret = to_status(self.rust.out_range(*begin, *end, &mut rust));
+                let rust_ret = match (usize::try_from(*begin), usize::try_from(*end)) {
+                    (Ok(begin), Ok(end)) => to_status(self.rust.emit(begin..end, &mut rust)),
+                    // A negative bound has no `Range<usize>`, and C rejects it as a bad range.
+                    _ => i32::from(Error::BadArg),
+                };
                 let c_ret = self.c.out_range(*begin, *end, &mut c);
                 compare_codes(rust_ret, c_ret)?;
                 compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
@@ -1478,7 +1484,7 @@ impl RepacketizerPair {
             RepacketizerOp::Out { max_len } => {
                 let mut rust = vec![0u8; usize::from(*max_len)];
                 let mut c = rust.clone();
-                let rust_ret = to_status(self.rust.out(&mut rust));
+                let rust_ret = to_status(self.rust.emit(0..self.rust.frame_count(), &mut rust));
                 let c_ret = self.c.out(&mut c);
                 compare_codes(rust_ret, c_ret)?;
                 compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))?;
@@ -1486,7 +1492,7 @@ impl RepacketizerPair {
         }
         compare_query(
             Query::QueuedFrames,
-            self.rust.nb_frames(),
+            c_count(self.rust.frame_count()),
             self.c.nb_frames(),
         )
     }
@@ -1697,44 +1703,50 @@ pub fn compare_queries(packet: &[u8]) -> Result<(), Divergence> {
             return Err(Divergence::Parse { parser, rust, c });
         }
     }
+    // Queries need a parsed packet, and the layouts above show C rejects the packets opurs does.
+    if let Ok(parsed) = Packet::parse(packet) {
+        compare_packet_queries(packet, &parsed)?;
+    }
+    compare_extensions(packet)
+}
+
+/// Compares the queries on `parsed`, parsed from `packet`, with C's on `packet`.
+fn compare_packet_queries(packet: &[u8], parsed: &Packet<'_>) -> Result<(), Divergence> {
     let data = packet.as_ptr();
     let len = c_len(packet);
     // SAFETY: `packet` holds the `len` bytes C reads.
     let c_frames = unsafe { c::opus_packet_get_nb_frames(data, len) };
-    compare_query(
-        Query::NbFrames,
-        to_status(opus_packet_get_nb_frames(packet)),
-        c_frames,
-    )?;
+    compare_query(Query::NbFrames, c_count(parsed.frames().len()), c_frames)?;
     for rate in QUERY_RATES {
+        let Ok(sample_rate) = SampleRate::try_from(rate) else {
+            continue;
+        };
         // SAFETY: `packet` holds the `len` bytes C reads.
         let c_samples = unsafe { c::opus_packet_get_nb_samples(data, len, rate) };
-        let rust_samples = to_status(opus_packet_get_nb_samples(packet, rate));
+        let rust_samples = c_count(parsed.samples(sample_rate));
         compare_query(Query::NbSamples(rate), rust_samples, c_samples)?;
-    }
-    // The remaining C queries read the TOC byte without a length check.
-    let Some(&toc) = packet.first() else {
-        return Ok(());
-    };
-    // SAFETY: `packet` holds the TOC byte and the `len` bytes C reads.
-    let c_lbrr = unsafe { c::opus_packet_has_lbrr(data, len) };
-    let rust_lbrr = OpusDecoder::packet_has_lbrr(packet).map(i32::from);
-    compare_query(Query::HasLbrr, to_status(rust_lbrr), c_lbrr)?;
-    // SAFETY: `packet` holds the TOC byte C reads.
-    let c_bandwidth = unsafe { c::opus_packet_get_bandwidth(data) };
-    let rust_bandwidth = i32::from(opus_packet_get_bandwidth(toc));
-    compare_query(Query::Bandwidth, rust_bandwidth, c_bandwidth)?;
-    // SAFETY: `packet` holds the TOC byte C reads.
-    let c_channels = unsafe { c::opus_packet_get_nb_channels(data) };
-    let rust_channels = i32::from(opus_packet_get_nb_channels(toc));
-    compare_query(Query::Channels, rust_channels, c_channels)?;
-    for rate in QUERY_RATES {
         // SAFETY: `packet` holds the TOC byte C reads.
         let c_samples = unsafe { c::opus_packet_get_samples_per_frame(data, rate) };
-        let rust_samples = opus_packet_get_samples_per_frame(toc, rate);
+        let rust_samples = c_count(parsed.samples_per_frame(sample_rate));
         compare_query(Query::SamplesPerFrame(rate), rust_samples, c_samples)?;
     }
-    compare_extensions(packet)
+    // SAFETY: `packet` holds the `len` bytes C reads.
+    let c_lbrr = unsafe { c::opus_packet_has_lbrr(data, len) };
+    compare_query(Query::HasLbrr, i32::from(parsed.has_lbrr()), c_lbrr)?;
+    // SAFETY: `packet` holds the TOC byte C reads.
+    let c_bandwidth = unsafe { c::opus_packet_get_bandwidth(data) };
+    compare_query(Query::Bandwidth, i32::from(parsed.bandwidth()), c_bandwidth)?;
+    // SAFETY: `packet` holds the TOC byte C reads.
+    let c_channels = unsafe { c::opus_packet_get_nb_channels(data) };
+    compare_query(Query::Channels, i32::from(parsed.channels()), c_channels)?;
+    let (c_end, c_padding_len) = match c_layout(packet, Parser::Undelimited) {
+        Ok(layout) => (layout.packet_offset, layout.padding_len),
+        Err(code) => (code, code),
+    };
+    let padding = parsed.padding();
+    let end = padding.as_ptr().addr() - data.addr() + padding.len();
+    compare_query(Query::PaddingEnd, c_count(end), c_end)?;
+    compare_query(Query::PaddingLen, c_count(padding.len()), c_padding_len)
 }
 
 /// Compares `opus_packet_pad` growing `packet` to `new_len` bytes.
@@ -1742,7 +1754,11 @@ pub fn compare_pad(packet: &[u8], new_len: i32) -> Result<(), Divergence> {
     let len = c_len(packet);
     let mut rust = buffer_with(packet, new_len);
     let mut c = rust.clone();
-    let rust_ret = to_status(opus_packet_pad(&mut rust, len, new_len).map(|()| OPUS_OK));
+    let rust_ret = match usize::try_from(new_len) {
+        Ok(new_len) => to_status(pad(&mut rust[..new_len], packet.len()).map(|()| OPUS_OK)),
+        // A negative length has no buffer, and C rejects it as shorter than the packet.
+        Err(_) => i32::from(Error::BadArg),
+    };
     // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes.
     let c_ret = unsafe { c::opus_packet_pad(c.as_mut_ptr(), len, new_len) };
     compare_codes(rust_ret, c_ret)?;
@@ -1787,7 +1803,7 @@ pub fn compare_pad_with_extensions(
 pub fn compare_unpad(packet: &[u8]) -> Result<(), Divergence> {
     let mut rust = packet.to_vec();
     let mut c = packet.to_vec();
-    let rust_ret = to_status(opus_packet_unpad(&mut rust));
+    let rust_ret = to_status(unpad(&mut rust));
     // SAFETY: `c` holds the `len` bytes C reads and rewrites in place.
     let c_ret = unsafe { c::opus_packet_unpad(c.as_mut_ptr(), c_len(packet)) };
     compare_codes(rust_ret, c_ret)?;
@@ -1798,43 +1814,57 @@ pub fn compare_unpad(packet: &[u8]) -> Result<(), Divergence> {
 pub fn compare_multistream_pad(
     packet: &[u8],
     new_len: i32,
-    streams: i32,
+    streams: usize,
 ) -> Result<(), Divergence> {
     let len = c_len(packet);
     let mut rust = buffer_with(packet, new_len);
     let mut c = rust.clone();
-    let rust_ret =
-        to_status(opus_multistream_packet_pad(&mut rust, len, new_len, streams).map(|()| OPUS_OK));
+    let rust_ret = match usize::try_from(new_len) {
+        Ok(new_len) => to_status(
+            pad_multistream(&mut rust[..new_len], packet.len(), streams).map(|()| OPUS_OK),
+        ),
+        // A negative length has no buffer, and C rejects it as shorter than the packet.
+        Err(_) => i32::from(Error::BadArg),
+    };
+    let c_streams = c_count(streams);
     // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes.
-    let c_ret = unsafe { c::opus_multistream_packet_pad(c.as_mut_ptr(), len, new_len, streams) };
+    let c_ret = unsafe { c::opus_multistream_packet_pad(c.as_mut_ptr(), len, new_len, c_streams) };
     compare_codes(rust_ret, c_ret)?;
     let written = if c_ret == OPUS_OK { c.len() } else { 0 };
     compare_bytes(&rust, &c, written)
 }
 
 /// Compares `opus_multistream_packet_unpad` on a packet of `streams` streams.
-pub fn compare_multistream_unpad(packet: &[u8], streams: i32) -> Result<(), Divergence> {
+pub fn compare_multistream_unpad(packet: &[u8], streams: usize) -> Result<(), Divergence> {
     let len = c_len(packet);
     let mut rust = packet.to_vec();
     let mut c = packet.to_vec();
-    let rust_ret = to_status(opus_multistream_packet_unpad(&mut rust, len, streams));
+    let rust_ret = to_status(unpad_multistream(&mut rust, streams));
+    let c_streams = c_count(streams);
     // SAFETY: `c` holds the `len` bytes C reads and rewrites in place.
-    let c_ret = unsafe { c::opus_multistream_packet_unpad(c.as_mut_ptr(), len, streams) };
+    let c_ret = unsafe { c::opus_multistream_packet_unpad(c.as_mut_ptr(), len, c_streams) };
     compare_codes(rust_ret, c_ret)?;
     compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
 }
 
 fn rust_layout(packet: &[u8], parser: Parser) -> Result<PacketLayout, i32> {
     if parser == Parser::Public {
-        let parsed = opus_packet_parse(packet).map_err(i32::from)?;
+        let parsed = Packet::parse(packet).map_err(i32::from)?;
+        let frames: Vec<(usize, i32)> = parsed
+            .frames()
+            .map(|frame| {
+                (
+                    frame.as_ptr().addr() - packet.as_ptr().addr(),
+                    c_count(frame.len()),
+                )
+            })
+            .collect();
+        // `Packet` reports no TOC byte or payload offset. C's are the first input byte and the
+        // first frame's offset.
         return Ok(PacketLayout {
-            toc: parsed.toc,
-            frames: parsed
-                .frames
-                .iter()
-                .map(|frame| (frame.offset, i32::try_from(frame.size).unwrap_or(i32::MAX)))
-                .collect(),
-            payload_offset: i32::try_from(parsed.payload_offset).unwrap_or(i32::MAX),
+            toc: packet.first().copied().unwrap_or_default(),
+            payload_offset: frames.first().map_or(0, |&(offset, _)| c_count(offset)),
+            frames,
             packet_offset: 0,
             padding_len: 0,
         });
@@ -2092,7 +2122,12 @@ fn buffer_with(packet: &[u8], new_len: i32) -> Vec<u8> {
 
 /// Returns a slice's length as the `opus_int32` C takes.
 fn c_len<T>(items: &[T]) -> i32 {
-    i32::try_from(items.len()).unwrap_or(i32::MAX)
+    c_count(items.len())
+}
+
+/// Returns a count as the `int` C takes or returns.
+fn c_count(count: usize) -> i32 {
+    i32::try_from(count).unwrap_or(i32::MAX)
 }
 
 /// Converts an opurs result to the matching C return value.

@@ -13,7 +13,7 @@ mod test_common;
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Mode,
     OpusDecoder, OpusEncoder, PacketLoss, Prediction, RateControl, SampleRate, Signal,
-    opus_packet_pad, opus_packet_parse, opus_packet_unpad,
+    packet::{Packet, pad, unpad},
 };
 use test_common::{TestRng, debruijn2, narrow};
 
@@ -465,23 +465,16 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
                 enc_final_range = enc.final_range();
 
                 if rng.next_u32() & 3 == 0 {
-                    let pad = 1;
-                    assert!(
-                        opus_packet_pad(&mut packet[..(len + pad) as usize], len, len + pad)
-                            .is_ok()
-                    );
-                    len += pad;
+                    let extra = 1;
+                    assert!(pad(&mut packet[..(len + extra) as usize], len as usize).is_ok());
+                    len += extra;
                 }
                 if rng.next_u32() & 7 == 0 {
-                    assert!(
-                        opus_packet_pad(&mut packet[..(len + 256) as usize], len, len + 256)
-                            .is_ok()
-                    );
+                    assert!(pad(&mut packet[..(len + 256) as usize], len as usize).is_ok());
                     len += 256;
                 }
                 if rng.next_u32() & 3 == 0 {
-                    len = opus_packet_unpad(&mut packet[..len as usize])
-                        .expect("opus_packet_unpad failed") as i32;
+                    len = unpad(&mut packet[..len as usize]).expect("unpad failed") as i32;
                 }
 
                 let out_samples = dec
@@ -586,14 +579,15 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
         dec_final_range = dec.final_range();
         assert_eq!(dec_final_range, enc_final_range);
 
-        let parsed = opus_packet_parse(&packet[..len as usize]).expect("packet parse failed");
-        assert!(!parsed.frames.is_empty());
+        let parsed = Packet::parse(&packet[..len as usize]).expect("packet parse failed");
+        let first = parsed.frames().next().expect("packet has no frames");
+        let payload_offset = first.as_ptr().addr() - packet.as_ptr().addr();
 
         if rng.next_u32() & 1023 == 0 {
             len = 0;
         }
 
-        let mut j = parsed.frames[0].offset as i32; // frame offset within packet
+        let mut j = payload_offset as i32;
         while j < len {
             for jj in 0..8 {
                 packet[j as usize] = (packet[j as usize] as i32
