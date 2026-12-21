@@ -6,9 +6,9 @@ use core::arch::aarch64::*;
 
 use crate::silk::{
     define::{
-        DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_PREDICTION_POWER_GAIN,
-        MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, QUANT_LEVEL_ADJUST_Q10,
-        TYPE_VOICED,
+        DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER,
+        MAX_PREDICTION_POWER_GAIN, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH,
+        QUANT_LEVEL_ADJUST_Q10, TYPE_VOICED,
     },
     inlines::{silk_div32_varq, silk_inverse32_varq},
     lpc_analysis_filter::silk_lpc_analysis_filter,
@@ -487,9 +487,9 @@ struct NeonDelDecStates {
 }
 
 impl NeonDelDecStates {
-    fn new_zeroed() -> Box<Self> {
+    fn new_zeroed() -> Self {
         let zero = [0; NEON_MAX_DEL_DEC_STATES];
-        Box::new(Self {
+        Self {
             s_lpc_q14: [zero; MAX_SUB_FRAME_LENGTH + NSQ_LPC_BUF_LENGTH],
             rand_state: [zero; DECISION_DELAY as usize],
             q_q10: [zero; DECISION_DELAY as usize],
@@ -502,7 +502,7 @@ impl NeonDelDecStates {
             seed: zero,
             seed_init: zero,
             rd_q10: zero,
-        })
+        }
     }
 }
 
@@ -1526,9 +1526,12 @@ pub fn silk_nsq_del_dec_neon(
         1
     };
 
-    let mut s_ltp_q15 = vec![0i32; ltp_mem_len + frame_len];
-    let mut s_ltp = vec![0i16; ltp_mem_len + frame_len];
-    let mut x_sc_q10 = vec![0i32; subfr_len];
+    let mut s_ltp_q15 = [0i32; 2 * MAX_FRAME_LENGTH];
+    let s_ltp_q15 = &mut s_ltp_q15[..ltp_mem_len + frame_len];
+    let mut s_ltp = [0i16; 2 * MAX_FRAME_LENGTH];
+    let s_ltp = &mut s_ltp[..ltp_mem_len + frame_len];
+    let mut x_sc_q10 = [0i32; MAX_SUB_FRAME_LENGTH];
+    let x_sc_q10 = &mut x_sc_q10[..subfr_len];
     let mut delayed_gain_q10 = [0i32; DECISION_DELAY as usize];
 
     let mut pxq_off = ltp_mem_len;
@@ -1604,9 +1607,9 @@ pub fn silk_nsq_del_dec_neon(
             nsq,
             &mut dd,
             &x16[x16_off..x16_off + subfr_len],
-            &mut x_sc_q10,
-            &s_ltp,
-            &mut s_ltp_q15,
+            x_sc_q10,
+            s_ltp,
+            s_ltp_q15,
             k,
             ltp_scale_q14,
             gains_q16,
@@ -1622,11 +1625,11 @@ pub fn silk_nsq_del_dec_neon(
             nsq,
             &mut dd,
             ps_indices.signal_type as i32,
-            &x_sc_q10,
+            x_sc_q10,
             pulses,
             pulses_off,
             pxq_off,
-            &mut s_ltp_q15,
+            s_ltp_q15,
             &mut delayed_gain_q10,
             a_q12,
             b_q14,

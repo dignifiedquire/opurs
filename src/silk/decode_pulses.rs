@@ -6,7 +6,7 @@ use crate::{
     celt::entdec::{EcDec, ec_dec_icdf},
     silk::{
         code_signs::silk_decode_signs,
-        define::{N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH, SILK_MAX_PULSES},
+        define::{MAX_FRAME_LENGTH, N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH, SILK_MAX_PULSES},
         shell_coder::silk_shell_decoder,
         tables_other::SILK_LSB_ICDF,
         tables_pulses_per_block::{SILK_PULSES_PER_BLOCK_ICDF, SILK_RATE_LEVELS_ICDF},
@@ -132,8 +132,8 @@ pub fn silk_decode_pulses(
     if padded_frame_length == frame_length {
         decode_pulse_blocks(pulses);
     } else {
-        let mut pulses_padded = vec![0i16; padded_frame_length];
-        decode_pulse_blocks(&mut pulses_padded);
+        let mut pulses_padded = [0i16; MAX_FRAME_LENGTH];
+        decode_pulse_blocks(&mut pulses_padded[..padded_frame_length]);
         pulses.copy_from_slice(&pulses_padded[..frame_length]);
     }
 }

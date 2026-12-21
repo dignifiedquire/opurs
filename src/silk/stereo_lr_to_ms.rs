@@ -3,7 +3,7 @@
 //! Upstream c: `silk/stereo_LR_to_MS.c`
 
 use crate::silk::{
-    define::{LA_SHAPE_MS, STEREO_INTERP_LEN_MS},
+    define::{LA_SHAPE_MS, MAX_FRAME_LENGTH, STEREO_INTERP_LEN_MS},
     inlines::silk_div32_varq,
     sigproc_fix::silk_max_int,
     stereo_find_predictor::silk_stereo_find_predictor,
@@ -46,8 +46,8 @@ pub fn silk_stereo_lr_to_ms(
 
     // x1[0..frame_length+2] — mid is written in-place into x1
     // side is a separate buffer
-    let vla = (frame_length + 2) as usize;
-    let mut side: Vec<i16> = ::std::vec::from_elem(0, vla);
+    let mut side = [0i16; MAX_FRAME_LENGTH + 2];
+    let side = &mut side[..frame_length as usize + 2];
 
     // Compute mid and side from L/R
     // mid[n] = round((x1[n] + x2[n]) / 2), stored in x1[n]
@@ -74,10 +74,10 @@ pub fn silk_stereo_lr_to_ms(
         .copy_from_slice(&side[frame_length as usize..frame_length as usize + 2]);
 
     // LP/HP decomposition of mid and side
-    let vla_0 = frame_length as usize;
-    let mut lp_mid: Vec<i16> = ::std::vec::from_elem(0, vla_0);
-    let vla_1 = frame_length as usize;
-    let mut hp_mid: Vec<i16> = ::std::vec::from_elem(0, vla_1);
+    let mut lp_mid = [0i16; MAX_FRAME_LENGTH];
+    let lp_mid = &mut lp_mid[..frame_length as usize];
+    let mut hp_mid = [0i16; MAX_FRAME_LENGTH];
+    let hp_mid = &mut hp_mid[..frame_length as usize];
     n = 0;
     while n < frame_length {
         // mid = x1
@@ -91,10 +91,10 @@ pub fn silk_stereo_lr_to_ms(
         hp_mid[n as usize] = (x1[(n + 1) as usize] as i32 - sum) as i16;
         n += 1;
     }
-    let vla_2 = frame_length as usize;
-    let mut lp_side: Vec<i16> = ::std::vec::from_elem(0, vla_2);
-    let vla_3 = frame_length as usize;
-    let mut hp_side: Vec<i16> = ::std::vec::from_elem(0, vla_3);
+    let mut lp_side = [0i16; MAX_FRAME_LENGTH];
+    let lp_side = &mut lp_side[..frame_length as usize];
+    let mut hp_side = [0i16; MAX_FRAME_LENGTH];
+    let hp_side = &mut hp_side[..frame_length as usize];
     n = 0;
     while n < frame_length {
         sum = (((side[n as usize] as i32
@@ -119,16 +119,16 @@ pub fn silk_stereo_lr_to_ms(
         >> 16) as i32;
     pred_q13[0_usize] = silk_stereo_find_predictor(
         &mut lp_ratio_q14,
-        &lp_mid,
-        &lp_side,
+        lp_mid,
+        lp_side,
         &mut (&mut state.mid_side_amp_q0)[0..2],
         frame_length,
         smooth_coef_q16,
     );
     pred_q13[1_usize] = silk_stereo_find_predictor(
         &mut hp_ratio_q14,
-        &hp_mid,
-        &hp_side,
+        hp_mid,
+        hp_side,
         &mut (&mut state.mid_side_amp_q0)[2..4],
         frame_length,
         smooth_coef_q16,
