@@ -12,6 +12,7 @@ use opurs::{
     Channels, Error, OpusDecoder, SampleRate,
     packet::{Packet, SoftClip},
 };
+use rand_core::Rng;
 use test_common::{TestRng, debruijn2, error_code};
 
 /// Convert a Result<usize, Error> to i32, matching the C API convention.

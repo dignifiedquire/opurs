@@ -1,31 +1,17 @@
+mod test_common;
+
 use opurs::internals::{
     pitch_downsample as rust_pitch_downsample, pitch_search as rust_pitch_search,
     remove_doubling as rust_remove_doubling,
 };
-
-struct Rng(u64);
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(seed)
-    }
-    fn next_u32(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 32) as u32
-    }
-    fn next_f32(&mut self) -> f32 {
-        let v = self.next_u32() as f32 / (u32::MAX as f32);
-        2.0 * v - 1.0
-    }
-}
+use rand_core::Rng;
+use test_common::TestRng;
 
 #[test]
 fn pitch_primitives_match_c_scalar() {
     use opurs::arch::Arch;
 
-    let mut rng = Rng::new(0xdecafbad_u64);
+    let mut rng = TestRng::from_iseed(0xdecafbad);
     let c_arch = 0;
     let arch = Arch::Scalar;
 
@@ -154,7 +140,7 @@ fn pitch_primitives_match_c_scalar() {
 fn comb_filter_matches_c_scalar() {
     use opurs::{arch::Arch, internals::comb_filter as rust_comb_filter};
 
-    let mut rng = Rng::new(0x1234_5678_9abc_def0);
+    let mut rng = TestRng::from_iseed(0x9abc_def0);
     let c_arch = 0;
     for _ in 0..500 {
         let n = 60 + (rng.next_u32() % 120) as i32;

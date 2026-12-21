@@ -7,6 +7,8 @@
 
 extern crate opurs;
 
+mod test_common;
+
 use libopus_sys::{
     celt_inner_prod_sse, celt_pitch_xcorr_avx2, comb_filter_const_sse, dual_inner_prod_sse,
     op_pvq_search_sse2, opus_select_arch, xcorr_kernel_sse,
@@ -15,28 +17,11 @@ use opurs::internals::{
     Arch, celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod, op_pvq_search,
     xcorr_kernel,
 };
+use test_common::TestRng;
 
 /// Returns the detected arch tier, lowered to a C arch level.
 fn tier(level: i32) -> Arch {
     opurs::internals::opus_select_arch().capped(level)
-}
-
-/// Simple deterministic pseudo-random number generator
-struct Rng(u64);
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Rng(seed)
-    }
-    fn next_u32(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 33) as u32
-    }
-    fn next_f32(&mut self) -> f32 {
-        (self.next_u32() as f32 / u32::MAX as f32) * 2.0 - 1.0
-    }
 }
 
 #[test]
@@ -62,7 +47,7 @@ fn compare_celt_inner_prod_sse() {
     if !is_x86_feature_detected!("sse") {
         return;
     }
-    let mut rng = Rng::new(42);
+    let mut rng = TestRng::from_iseed(42);
     let mut mismatches = 0;
 
     for n in [
@@ -98,7 +83,7 @@ fn compare_dual_inner_prod_sse() {
     if !is_x86_feature_detected!("sse") {
         return;
     }
-    let mut rng = Rng::new(123);
+    let mut rng = TestRng::from_iseed(123);
     let mut mismatches = 0;
 
     for n in [4, 8, 12, 16, 17, 20, 24, 32, 48, 64, 100, 240, 960] {
@@ -140,7 +125,7 @@ fn compare_xcorr_kernel_sse() {
     if !is_x86_feature_detected!("sse") {
         return;
     }
-    let mut rng = Rng::new(456);
+    let mut rng = TestRng::from_iseed(456);
     let mut mismatches = 0;
 
     for len in [4, 8, 12, 16, 17, 20, 24, 32, 48, 64, 100, 240] {
@@ -182,7 +167,7 @@ fn compare_comb_filter_const_sse() {
     if !is_x86_feature_detected!("sse") {
         return;
     }
-    let mut rng = Rng::new(789);
+    let mut rng = TestRng::from_iseed(789);
     let mut mismatches = 0;
 
     for T in [18, 24, 36, 48, 64, 120] {
@@ -253,7 +238,7 @@ fn compare_op_pvq_search_sse2() {
     if !is_x86_feature_detected!("sse2") {
         return;
     }
-    let mut rng = Rng::new(999);
+    let mut rng = TestRng::from_iseed(999);
     let mut mismatches = 0;
 
     for N in [4, 8, 12, 16, 20, 24, 32, 48, 64, 80, 96, 120, 160, 192, 240] {
@@ -292,7 +277,7 @@ fn compare_celt_pitch_xcorr_avx2() {
     if !is_x86_feature_detected!("avx2") || !is_x86_feature_detected!("fma") {
         return;
     }
-    let mut rng = Rng::new(777);
+    let mut rng = TestRng::from_iseed(777);
     let mut mismatches = 0;
 
     for len in [18, 24, 48, 64, 120, 240, 480, 960] {

@@ -3,6 +3,9 @@
 //! This tool compares Rust and upstream libopus through shared `opus_demo` helpers.
 //! It can run strict parity checks, upstream-style compliance checks, or both.
 
+#[path = "../../../tests/test_common/rng.rs"]
+mod test_rng;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::c_void,
@@ -32,10 +35,12 @@ use opurs_tools::{
     },
     opus_compare,
 };
+use rand_core::Rng;
 use rayon::{
     ThreadPoolBuilder,
     iter::{IntoParallelIterator, ParallelIterator},
 };
+use test_rng::TestRng;
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, ValueEnum)]
 enum RunMode {
@@ -676,11 +681,10 @@ fn load_dred_opus_vectors(vector_dir: &Path) -> Vec<TestVector> {
 
 fn synth_multistream_pcm(channels: usize, samples_per_channel: usize, seed: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(channels * samples_per_channel * 2);
-    let mut state = seed;
+    let mut rng = TestRng::from_iseed(seed);
     for i in 0..samples_per_channel {
         for ch in 0..channels {
-            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            let noise = ((state >> 16) & 0x7fff) as i16 - 16384;
+            let noise = ((rng.next_u32() >> 16) & 0x7fff) as i16 - 16384;
             let tone = ((i as i32 * 29 + ch as i32 * 113) & 0x7fff) as i16 - 16384;
             let sample = noise.wrapping_add(tone.wrapping_shr(1));
             out.extend_from_slice(&sample.to_le_bytes());
@@ -1015,11 +1019,10 @@ fn load_multistream_vectors(_vector_dir: &Path) -> Vec<TestVector> {
 
 fn synth_projection_pcm(channels: usize, samples_per_channel: usize, seed: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(channels * samples_per_channel * 2);
-    let mut state = seed;
+    let mut rng = TestRng::from_iseed(seed);
     for i in 0..samples_per_channel {
         for ch in 0..channels {
-            state = state.wrapping_mul(1103515245).wrapping_add(12345);
-            let noise = ((state >> 16) & 0x7fff) as i16 - 16384;
+            let noise = ((rng.next_u32() >> 16) & 0x7fff) as i16 - 16384;
             let tone = ((i as i32 * 37 + ch as i32 * 89) & 0x7fff) as i16 - 16384;
             let sample = noise.wrapping_add(tone.wrapping_shr(2));
             out.extend_from_slice(&sample.to_le_bytes());

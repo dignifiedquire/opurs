@@ -723,8 +723,13 @@ pub fn sparse_cgemv8x4_scalar_su_ssse3(
 
 #[cfg(test)]
 mod tests {
+    use rand_core::Rng;
+
     use super::*;
-    use crate::arch::{Arch, opus_select_arch};
+    use crate::{
+        arch::{Arch, opus_select_arch},
+        test_rng::TestRng,
+    };
 
     fn select_arch() -> Arch {
         opus_select_arch()
@@ -732,10 +737,9 @@ mod tests {
 
     fn gen_signal(len: usize, seed: u32) -> Vec<f32> {
         let mut v = Vec::with_capacity(len);
-        let mut state = seed;
+        let mut rng = TestRng::from_iseed(seed);
         for _ in 0..len {
-            state = state.wrapping_mul(1103515245).wrapping_add(12345);
-            v.push((state as i32 >> 16) as f32 / 32768.0);
+            v.push(rng.next_f32());
         }
         v
     }
@@ -746,10 +750,9 @@ mod tests {
 
     fn gen_weights_i8(n: usize, seed: u32) -> Vec<i8> {
         let mut v = Vec::with_capacity(n);
-        let mut state = seed;
+        let mut rng = TestRng::from_iseed(seed);
         for _ in 0..n {
-            state = state.wrapping_mul(1103515245).wrapping_add(12345);
-            v.push(((state >> 16) as i32 % 128) as i8);
+            v.push((rng.next_u32() % 128) as i8);
         }
         v
     }

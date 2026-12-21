@@ -8,6 +8,7 @@
 mod test_common;
 
 use opurs::internals::{SPREAD_NORMAL, exp_rotation};
+use rand_core::Rng;
 use test_common::TestRng;
 
 /// Test rotation for given (N, K) parameters.
