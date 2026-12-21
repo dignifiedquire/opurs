@@ -2,8 +2,10 @@
 //!
 //! Upstream C: `src/opus_projection_decoder.c`
 
+#[cfg(feature = "osce")]
+use crate::enums::OsceBwe;
 use crate::{
-    enums::SampleRate,
+    enums::{Bandwidth, Complexity, Extensions, PhaseInversion, SampleRate},
     error::Error,
     opus::{
         mapping_matrix::MappingMatrix, opus_decoder::OpusDecoder, opus_defines::OPUS_OK,
@@ -267,30 +269,30 @@ impl OpusProjectionDecoder {
     /// Set decoder complexity.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), Error> {
-        self.decoder.set_complexity(complexity)
+    pub fn set_complexity(&mut self, complexity: Complexity) {
+        self.decoder.set_complexity(complexity);
     }
 
     /// Enable or disable phase inversion in intensity stereo.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
-        self.decoder.set_phase_inversion_disabled(disabled);
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
+        self.decoder.set_phase_inversion(phase_inversion);
     }
 
     /// Enable or disable packet extension parsing.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_ignore_extensions(&mut self, ignore: bool) {
-        self.decoder.set_ignore_extensions(ignore);
+    pub fn set_extensions(&mut self, extensions: Extensions) {
+        self.decoder.set_extensions(extensions);
     }
 
     /// Enable or disable OSCE bandwidth extension.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn set_osce_bwe(&mut self, enabled: bool) {
-        self.decoder.set_osce_bwe(enabled);
+    pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
+        self.decoder.set_osce_bwe(bwe);
     }
 
     /// Reset decoder state.
@@ -314,32 +316,32 @@ impl OpusProjectionDecoder {
         self.decoder.gain()
     }
 
-    /// Return decoder output sample rate in Hz.
+    /// Return decoder output sample rate.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn sample_rate(&self) -> i32 {
+    pub fn sample_rate(&self) -> SampleRate {
         self.decoder.sample_rate()
     }
 
     /// Return current complexity setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn complexity(&self) -> i32 {
+    pub fn complexity(&self) -> Complexity {
         self.decoder.complexity()
     }
 
     /// Return bandwidth of the last decoded packet.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn bandwidth(&self) -> i32 {
+    pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.decoder.bandwidth()
     }
 
-    /// Return whether phase inversion is disabled.
+    /// Return the phase inversion setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn phase_inversion_disabled(&self) -> bool {
-        self.decoder.phase_inversion_disabled()
+    pub fn phase_inversion(&self) -> PhaseInversion {
+        self.decoder.phase_inversion()
     }
 
     /// Return duration of last decoded packet in samples per channel.
@@ -349,18 +351,18 @@ impl OpusProjectionDecoder {
         self.decoder.last_packet_duration()
     }
 
-    /// Return whether packet extensions are ignored.
+    /// Return the packet extension setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn ignore_extensions(&self) -> bool {
-        self.decoder.ignore_extensions()
+    pub fn extensions(&self) -> Extensions {
+        self.decoder.extensions()
     }
 
     /// Return whether OSCE BWE is enabled.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn osce_bwe(&self) -> bool {
+    pub fn osce_bwe(&self) -> OsceBwe {
         self.decoder.osce_bwe()
     }
 

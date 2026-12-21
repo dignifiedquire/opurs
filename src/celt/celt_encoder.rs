@@ -23,6 +23,8 @@ pub struct SILKInfo {
 use crate::celt::modes::compute_qext_mode;
 #[cfg(feature = "qext")]
 use crate::celt::rate::clt_compute_extra_allocation;
+#[cfg(feature = "qext")]
+use crate::enums::Qext;
 use crate::{
     celt::{
         common::{
@@ -43,6 +45,7 @@ use crate::{
         },
         rate::clt_compute_allocation,
     },
+    enums::{Bitrate, Complexity, LsbDepth, PacketLoss, RateControl},
     error::Error,
     opus::{
         analysis::AnalysisInfo,
@@ -444,53 +447,52 @@ impl OpusCustomEncoder {
 
     /// Sets the bitrate, clamped to 750 kb/s per channel, as upstream's `OPUS_SET_BITRATE` does.
     ///
-    /// Upstream rejects values of 500 or less other than `OPUS_BITRATE_MAX`, so those leave the
-    /// bitrate unchanged.
-    pub fn set_bitrate(&mut self, bitrate: i32) {
+    /// Upstream rejects `Bitrate::Auto` and rates of 500 or less, so those leave the bitrate
+    /// unchanged.
+    pub fn set_bitrate(&mut self, bitrate: Bitrate) {
+        let bitrate = i32::from(bitrate);
         if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
             return;
         }
         self.bitrate = bitrate.min(750000 * self.channels);
     }
 
-    pub fn set_vbr(&mut self, vbr: i32) {
-        self.vbr = vbr;
-    }
-
-    pub fn set_constrained_vbr(&mut self, constrained_vbr: i32) {
-        self.constrained_vbr = constrained_vbr;
-    }
-
-    /// Sets the complexity. Values outside 0 to 10 leave it unchanged, as upstream rejects them.
-    pub fn set_complexity(&mut self, complexity: i32) {
-        if (0..=10).contains(&complexity) {
-            self.complexity = complexity;
+    /// Sets the bitrate control mode.
+    ///
+    /// `RateControl::Cbr` keeps the constraint of the previous mode, and QEXT reads it in CBR.
+    pub fn set_rate_control(&mut self, rate_control: RateControl) {
+        match rate_control {
+            RateControl::Cbr => self.vbr = 0,
+            RateControl::Vbr => {
+                self.vbr = 1;
+                self.constrained_vbr = 0;
+            }
+            RateControl::ConstrainedVbr => {
+                self.vbr = 1;
+                self.constrained_vbr = 1;
+            }
         }
     }
 
-    /// Sets the expected packet loss. Values outside 0 to 100 leave it unchanged, as upstream
-    /// rejects them.
-    pub fn set_loss_rate(&mut self, loss_rate: i32) {
-        if (0..=100).contains(&loss_rate) {
-            self.loss_rate = loss_rate;
-        }
+    /// Sets the complexity.
+    pub fn set_complexity(&mut self, complexity: Complexity) {
+        self.complexity = i32::from(complexity.get());
     }
 
-    /// Sets the input bit depth. Values outside 8 to 24 leave it unchanged, as upstream rejects
-    /// them.
-    pub fn set_lsb_depth(&mut self, lsb_depth: i32) {
-        if (8..=24).contains(&lsb_depth) {
-            self.lsb_depth = lsb_depth;
-        }
+    /// Sets the expected packet loss.
+    pub fn set_loss_rate(&mut self, loss: PacketLoss) {
+        self.loss_rate = i32::from(loss.get());
     }
 
-    /// Enables QEXT with 1 and disables it with 0. Other values leave it unchanged, as upstream
-    /// rejects them.
+    /// Sets the input bit depth.
+    pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
+        self.lsb_depth = i32::from(depth.get());
+    }
+
+    /// Enables or disables QEXT.
     #[cfg(feature = "qext")]
-    pub fn set_enable_qext(&mut self, enable_qext: i32) {
-        if (0..=1).contains(&enable_qext) {
-            self.enable_qext = enable_qext;
-        }
+    pub fn set_qext(&mut self, qext: Qext) {
+        self.enable_qext = i32::from(qext);
     }
 
     #[cfg(feature = "internals")]

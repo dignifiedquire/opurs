@@ -14,7 +14,8 @@ use libopus_sys::{
     opus_multistream_surround_encoder_get_size, opus_multistream_surround_encoder_init,
 };
 use opurs::{
-    Application, Bitrate, Channels, Error, OpusMSDecoder, OpusMSEncoder, SampleRate, Signal,
+    Application, Bitrate, Channels, Complexity, Dtx, Error, InbandFec, LsbDepth, OpusMSDecoder,
+    OpusMSEncoder, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
     internals::{
         OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG,
         OPUS_GET_APPLICATION_REQUEST, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
@@ -879,19 +880,17 @@ fn multistream_encoder_ctl_propagation_smoke() {
     let _guard = test_guard();
     let mut enc =
         OpusMSEncoder::new(SampleRate::Hz48000, 2, 2, 0, &[0, 1], Application::Audio).unwrap();
-    enc.set_bitrate(Bitrate::Bits(64000));
-    enc.set_vbr(true);
-    enc.set_vbr_constraint(true);
-    enc.set_complexity(7).unwrap();
-    enc.set_inband_fec(1).unwrap();
-    enc.set_packet_loss_perc(9).unwrap();
+    enc.set_bitrate(Bitrate::BitsPerSecond(64000));
+    enc.set_rate_control(RateControl::ConstrainedVbr);
+    enc.set_complexity(Complexity::try_from(7).unwrap());
+    enc.set_inband_fec(InbandFec::Enabled);
+    enc.set_packet_loss_perc(PacketLoss::try_from(9).unwrap());
 
     assert!(enc.bitrate() > 0);
-    assert!(enc.vbr());
-    assert!(enc.vbr_constraint());
-    assert_eq!(enc.complexity(), 7);
-    assert_eq!(enc.inband_fec(), 1);
-    assert_eq!(enc.packet_loss_perc(), 9);
+    assert_eq!(enc.rate_control(), RateControl::ConstrainedVbr);
+    assert_eq!(enc.complexity().get(), 7);
+    assert_eq!(enc.inband_fec(), InbandFec::Enabled);
+    assert_eq!(enc.packet_loss_perc().get(), 9);
 }
 
 #[test]
@@ -1251,13 +1250,12 @@ fn multistream_encoder_ctl_value_parity_with_c() {
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
-    rust.set_complexity(6).unwrap();
-    rust.set_application(OPUS_APPLICATION_VOIP).unwrap();
-    rust.set_inband_fec(1).unwrap();
-    rust.set_packet_loss_perc(11).unwrap();
-    rust.set_vbr(true);
-    rust.set_vbr_constraint(true);
-    rust.set_dtx(true);
+    rust.set_complexity(Complexity::try_from(6).unwrap());
+    rust.set_application(Application::Voip).unwrap();
+    rust.set_inband_fec(InbandFec::Enabled);
+    rust.set_packet_loss_perc(PacketLoss::try_from(11).unwrap());
+    rust.set_rate_control(RateControl::ConstrainedVbr);
+    rust.set_dtx(Dtx::Enabled);
     rust.set_force_channels(Some(Channels::Mono)).unwrap();
 
     unsafe {
@@ -1326,13 +1324,16 @@ fn multistream_encoder_ctl_value_parity_with_c() {
         );
     }
 
-    assert_eq!(rust.complexity(), c_complexity);
-    assert_eq!(rust.application(), c_application);
-    assert_eq!(rust.inband_fec(), c_fec);
-    assert_eq!(rust.packet_loss_perc(), c_loss);
-    assert_eq!(rust.vbr() as i32, c_vbr);
-    assert_eq!(rust.vbr_constraint() as i32, c_cvbr);
-    assert_eq!(rust.dtx() as i32, c_dtx);
+    assert_eq!(i32::from(rust.complexity().get()), c_complexity);
+    assert_eq!(i32::from(rust.application()), c_application);
+    assert_eq!(i32::from(rust.inband_fec()), c_fec);
+    assert_eq!(i32::from(rust.packet_loss_perc().get()), c_loss);
+    assert_eq!(i32::from(rust.rate_control() != RateControl::Cbr), c_vbr);
+    assert_eq!(
+        i32::from(rust.rate_control() == RateControl::ConstrainedVbr),
+        c_cvbr
+    );
+    assert_eq!(i32::from(rust.dtx()), c_dtx);
     assert_eq!(
         rust.force_channels().map_or(OPUS_AUTO, i32::from),
         c_force_channels
@@ -1360,10 +1361,10 @@ fn multistream_encoder_extra_ctl_value_parity_with_c() {
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
-    rust.set_lsb_depth(18).unwrap();
+    rust.set_lsb_depth(LsbDepth::try_from(18).unwrap());
     rust.set_signal(Some(Signal::Voice));
-    rust.set_prediction_disabled(true);
-    rust.set_phase_inversion_disabled(true);
+    rust.set_prediction(Prediction::Disabled);
+    rust.set_phase_inversion(PhaseInversion::Disabled);
 
     unsafe {
         libopus_sys::opus_multistream_encoder_ctl(c_ptr, OPUS_SET_LSB_DEPTH_REQUEST, 18i32);
@@ -1411,10 +1412,10 @@ fn multistream_encoder_extra_ctl_value_parity_with_c() {
         );
     }
 
-    assert_eq!(rust.lsb_depth(), c_lsb_depth);
+    assert_eq!(i32::from(rust.lsb_depth().get()), c_lsb_depth);
     assert_eq!(rust.signal().map_or(OPUS_AUTO, i32::from), c_signal);
-    assert_eq!(rust.prediction_disabled() as i32, c_pred_disabled);
-    assert_eq!(rust.phase_inversion_disabled() as i32, c_phase_inv_disabled);
+    assert_eq!(i32::from(rust.prediction()), c_pred_disabled);
+    assert_eq!(i32::from(rust.phase_inversion()), c_phase_inv_disabled);
 
     unsafe { opus_multistream_encoder_destroy(c_ptr) };
 }
@@ -1429,9 +1430,9 @@ fn multistream_decoder_ctl_value_parity_with_c() {
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
-    rust.set_complexity(5).unwrap();
+    rust.set_complexity(Complexity::try_from(5).unwrap());
     rust.set_gain(321).unwrap();
-    rust.set_phase_inversion_disabled(true);
+    rust.set_phase_inversion(PhaseInversion::Disabled);
 
     unsafe {
         libopus_sys::opus_multistream_decoder_ctl(c_ptr, OPUS_SET_COMPLEXITY_REQUEST, 5i32);
@@ -1518,11 +1519,11 @@ fn multistream_decoder_ctl_value_parity_with_c() {
         );
     }
 
-    assert_eq!(rust.complexity(), c_complexity);
+    assert_eq!(i32::from(rust.complexity().get()), c_complexity);
     assert_eq!(rust.gain(), c_gain);
-    assert_eq!(rust.phase_inversion_disabled() as i32, c_phase_inv_disabled);
-    assert_eq!(rust.bandwidth(), c_bandwidth);
-    assert_eq!(rust.sample_rate(), c_sample_rate);
+    assert_eq!(i32::from(rust.phase_inversion()), c_phase_inv_disabled);
+    assert_eq!(rust.bandwidth().map_or(0, i32::from), c_bandwidth);
+    assert_eq!(i32::from(rust.sample_rate()), c_sample_rate);
     assert_eq!(rust.last_packet_duration(), c_last_packet_duration);
 
     unsafe { opus_multistream_decoder_destroy(c_ptr) };
@@ -1595,8 +1596,7 @@ fn multistream_encoder_state_access_parity_with_c() {
 
     rust.encoder_state_mut(1)
         .expect("rust stream1")
-        .set_complexity(3)
-        .expect("set complexity");
+        .set_complexity(Complexity::try_from(3).unwrap());
     unsafe {
         libopus_sys::opus_encoder_ctl(c_state1, OPUS_SET_COMPLEXITY_REQUEST, 3i32);
     }
@@ -1616,8 +1616,8 @@ fn multistream_encoder_state_access_parity_with_c() {
         libopus_sys::opus_encoder_ctl(c_state1, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c1 as *mut _);
     }
 
-    assert_eq!(rust_c0, c_c0);
-    assert_eq!(rust_c1, c_c1);
+    assert_eq!(i32::from(rust_c0.get()), c_c0);
+    assert_eq!(i32::from(rust_c1.get()), c_c1);
     assert_ne!(rust_c0, rust_c1);
 
     unsafe { opus_multistream_encoder_destroy(c_ptr) };
@@ -1685,7 +1685,7 @@ fn multistream_decoder_state_access_parity_with_c() {
         .expect("set gain");
     rust.decoder_state_mut(1)
         .expect("rust stream1")
-        .set_phase_inversion_disabled(true);
+        .set_phase_inversion(PhaseInversion::Disabled);
     unsafe {
         libopus_sys::opus_decoder_ctl(c_state1, OPUS_SET_GAIN_REQUEST, 123i32);
         libopus_sys::opus_decoder_ctl(c_state1, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, 1i32);
@@ -1696,11 +1696,11 @@ fn multistream_decoder_state_access_parity_with_c() {
     let rust_phase0 = rust
         .decoder_state_mut(0)
         .expect("rust stream0")
-        .phase_inversion_disabled();
+        .phase_inversion();
     let rust_phase1 = rust
         .decoder_state_mut(1)
         .expect("rust stream1")
-        .phase_inversion_disabled();
+        .phase_inversion();
     let mut c_gain0 = 0i32;
     let mut c_gain1 = 0i32;
     let mut c_phase0 = 0i32;
@@ -1722,8 +1722,8 @@ fn multistream_decoder_state_access_parity_with_c() {
 
     assert_eq!(rust_gain0, c_gain0);
     assert_eq!(rust_gain1, c_gain1);
-    assert_eq!(rust_phase0 as i32, c_phase0);
-    assert_eq!(rust_phase1 as i32, c_phase1);
+    assert_eq!(i32::from(rust_phase0), c_phase0);
+    assert_eq!(i32::from(rust_phase1), c_phase1);
 
     unsafe { opus_multistream_decoder_destroy(c_ptr) };
 }

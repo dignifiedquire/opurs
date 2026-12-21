@@ -13,11 +13,12 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use opurs::{
-    Bandwidth, Channels, SampleRate, opus_packet_get_bandwidth, opus_packet_get_nb_channels,
-};
 #[cfg(feature = "dnn")]
-use opurs_tools::parity::OsceBwe;
+use opurs::OsceBwe;
+use opurs::{
+    Bandwidth, Channels, Extensions, PhaseInversion, SampleRate, opus_packet_get_bandwidth,
+    opus_packet_get_nb_channels,
+};
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
 const MAX_PACKET: usize = 1500;
@@ -121,8 +122,16 @@ fn select_control(kind: u8, value: u8, low: u8) -> Option<DecoderOp> {
             value, low,
         ])))),
         1 => Some(DecoderOp::SetComplexity(i32::from(value % 13) - 1)),
-        2 => Some(DecoderOp::SetPhaseInversionDisabled(value & 1 == 1)),
-        3 => Some(DecoderOp::SetIgnoreExtensions(value & 1 == 1)),
+        2 => Some(DecoderOp::SetPhaseInversion(if value & 1 == 1 {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
+        })),
+        3 => Some(DecoderOp::SetExtensions(if value & 1 == 1 {
+            Extensions::Disabled
+        } else {
+            Extensions::Enabled
+        })),
         4 => Some(DecoderOp::Reset),
         #[cfg(feature = "dnn")]
         5 => Some(DecoderOp::SetOsceBwe(if value & 1 == 1 {

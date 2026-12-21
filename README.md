@@ -52,10 +52,10 @@ println!("Decoded {} samples per channel", samples);
 ### Configuration
 
 ```rust
-use opurs::{Bitrate, Signal};
+use opurs::{Bitrate, Complexity, Signal};
 
-encoder.set_bitrate(Bitrate::Bits(128000));
-encoder.set_complexity(10).unwrap();
+encoder.set_bitrate(Bitrate::BitsPerSecond(128000));
+encoder.set_complexity(Complexity::try_from(10).unwrap());
 encoder.set_signal(Signal::Music).unwrap();
 ```
 

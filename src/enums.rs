@@ -1,4 +1,4 @@
-//! Typed enums replacing raw `OPUS_*` integer constants.
+//! Value types for the `OPUS_*` integer constants and ranges of the C API.
 //!
 //! These types are designed for Rust users. Where the C API uses `OPUS_AUTO`
 //! as a sentinel value, the Rust API uses `Option<T>` instead — the `Auto`
@@ -7,7 +7,13 @@
 //!
 //! See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
 
-use crate::{error::Error, opus::opus_defines::*};
+use crate::{
+    error::Error,
+    opus::{
+        opus_defines::*,
+        opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY},
+    },
+};
 
 /// Intended application profile for the Opus encoder.
 ///
@@ -25,7 +31,7 @@ pub enum Application {
     Audio,
     /// Only use when lowest-achievable latency is what matters most.
     /// Voice-optimized modes will not be used.
-    LowDelay,
+    RestrictedLowDelay,
     /// Restricted SILK mode.
     RestrictedSilk,
     /// Restricted CELT mode.
@@ -39,7 +45,7 @@ impl TryFrom<i32> for Application {
         match value {
             OPUS_APPLICATION_VOIP => Ok(Application::Voip),
             OPUS_APPLICATION_AUDIO => Ok(Application::Audio),
-            OPUS_APPLICATION_RESTRICTED_LOWDELAY => Ok(Application::LowDelay),
+            OPUS_APPLICATION_RESTRICTED_LOWDELAY => Ok(Application::RestrictedLowDelay),
             OPUS_APPLICATION_RESTRICTED_SILK => Ok(Application::RestrictedSilk),
             OPUS_APPLICATION_RESTRICTED_CELT => Ok(Application::RestrictedCelt),
             _ => Err(Error::BadArg),
@@ -52,7 +58,7 @@ impl From<Application> for i32 {
         match value {
             Application::Voip => OPUS_APPLICATION_VOIP,
             Application::Audio => OPUS_APPLICATION_AUDIO,
-            Application::LowDelay => OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+            Application::RestrictedLowDelay => OPUS_APPLICATION_RESTRICTED_LOWDELAY,
             Application::RestrictedSilk => OPUS_APPLICATION_RESTRICTED_SILK,
             Application::RestrictedCelt => OPUS_APPLICATION_RESTRICTED_CELT,
         }
@@ -177,14 +183,12 @@ impl From<Signal> for i32 {
 
 /// Expert frame duration control for the encoder.
 ///
-/// These values control the frame size used by the encoder. `Arg` (the
-/// default) uses the frame size from the `encode` call's input length.
+/// The encoder setter takes `Option<FrameDuration>`, where `None` (the default)
+/// uses the duration of the frame given to `encode`.
 ///
 /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum FrameSize {
-    /// Select frame size from the argument (default).
-    Arg,
+pub enum FrameDuration {
     /// Use 2.5 ms frames.
     Ms2_5,
     /// Use 5 ms frames.
@@ -205,39 +209,37 @@ pub enum FrameSize {
     Ms120,
 }
 
-impl TryFrom<i32> for FrameSize {
+impl TryFrom<i32> for FrameDuration {
     type Error = Error;
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
-            OPUS_FRAMESIZE_ARG => Ok(FrameSize::Arg),
-            OPUS_FRAMESIZE_2_5_MS => Ok(FrameSize::Ms2_5),
-            OPUS_FRAMESIZE_5_MS => Ok(FrameSize::Ms5),
-            OPUS_FRAMESIZE_10_MS => Ok(FrameSize::Ms10),
-            OPUS_FRAMESIZE_20_MS => Ok(FrameSize::Ms20),
-            OPUS_FRAMESIZE_40_MS => Ok(FrameSize::Ms40),
-            OPUS_FRAMESIZE_60_MS => Ok(FrameSize::Ms60),
-            OPUS_FRAMESIZE_80_MS => Ok(FrameSize::Ms80),
-            OPUS_FRAMESIZE_100_MS => Ok(FrameSize::Ms100),
-            OPUS_FRAMESIZE_120_MS => Ok(FrameSize::Ms120),
+            OPUS_FRAMESIZE_2_5_MS => Ok(FrameDuration::Ms2_5),
+            OPUS_FRAMESIZE_5_MS => Ok(FrameDuration::Ms5),
+            OPUS_FRAMESIZE_10_MS => Ok(FrameDuration::Ms10),
+            OPUS_FRAMESIZE_20_MS => Ok(FrameDuration::Ms20),
+            OPUS_FRAMESIZE_40_MS => Ok(FrameDuration::Ms40),
+            OPUS_FRAMESIZE_60_MS => Ok(FrameDuration::Ms60),
+            OPUS_FRAMESIZE_80_MS => Ok(FrameDuration::Ms80),
+            OPUS_FRAMESIZE_100_MS => Ok(FrameDuration::Ms100),
+            OPUS_FRAMESIZE_120_MS => Ok(FrameDuration::Ms120),
             _ => Err(Error::BadArg),
         }
     }
 }
 
-impl From<FrameSize> for i32 {
-    fn from(value: FrameSize) -> Self {
+impl From<FrameDuration> for i32 {
+    fn from(value: FrameDuration) -> Self {
         match value {
-            FrameSize::Arg => OPUS_FRAMESIZE_ARG,
-            FrameSize::Ms2_5 => OPUS_FRAMESIZE_2_5_MS,
-            FrameSize::Ms5 => OPUS_FRAMESIZE_5_MS,
-            FrameSize::Ms10 => OPUS_FRAMESIZE_10_MS,
-            FrameSize::Ms20 => OPUS_FRAMESIZE_20_MS,
-            FrameSize::Ms40 => OPUS_FRAMESIZE_40_MS,
-            FrameSize::Ms60 => OPUS_FRAMESIZE_60_MS,
-            FrameSize::Ms80 => OPUS_FRAMESIZE_80_MS,
-            FrameSize::Ms100 => OPUS_FRAMESIZE_100_MS,
-            FrameSize::Ms120 => OPUS_FRAMESIZE_120_MS,
+            FrameDuration::Ms2_5 => OPUS_FRAMESIZE_2_5_MS,
+            FrameDuration::Ms5 => OPUS_FRAMESIZE_5_MS,
+            FrameDuration::Ms10 => OPUS_FRAMESIZE_10_MS,
+            FrameDuration::Ms20 => OPUS_FRAMESIZE_20_MS,
+            FrameDuration::Ms40 => OPUS_FRAMESIZE_40_MS,
+            FrameDuration::Ms60 => OPUS_FRAMESIZE_60_MS,
+            FrameDuration::Ms80 => OPUS_FRAMESIZE_80_MS,
+            FrameDuration::Ms100 => OPUS_FRAMESIZE_100_MS,
+            FrameDuration::Ms120 => OPUS_FRAMESIZE_120_MS,
         }
     }
 }
@@ -347,7 +349,7 @@ impl From<ChannelCount> for usize {
 ///
 /// `Auto` lets the encoder select a bitrate based on the configuration.
 /// `Max` uses the maximum bitrate allowed for the packet size.
-/// `Bits(n)` specifies an explicit target bitrate in bits per second.
+/// `BitsPerSecond(n)` specifies an explicit target bitrate.
 ///
 /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__encoderctls.html>
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -357,28 +359,290 @@ pub enum Bitrate {
     /// Maximum bitrate allowed by the packet size.
     Max,
     /// Explicit bitrate in bits per second.
-    Bits(i32),
+    BitsPerSecond(u32),
 }
 
-impl From<i32> for Bitrate {
-    fn from(value: i32) -> Self {
+/// Converts the value of upstream's `OPUS_SET_BITRATE` request, rejecting other values of 0 or
+/// less as upstream does.
+impl TryFrom<i32> for Bitrate {
+    type Error = Error;
+
+    fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
-            OPUS_AUTO => Bitrate::Auto,
-            OPUS_BITRATE_MAX => Bitrate::Max,
-            other => Bitrate::Bits(other),
+            OPUS_AUTO => Ok(Bitrate::Auto),
+            OPUS_BITRATE_MAX => Ok(Bitrate::Max),
+            bits => u32::try_from(bits)
+                .ok()
+                .filter(|&bits| bits > 0)
+                .map(Bitrate::BitsPerSecond)
+                .ok_or(Error::BadArg),
         }
     }
 }
 
+/// Returns the value of upstream's `OPUS_SET_BITRATE` request, saturating at `i32::MAX`.
 impl From<Bitrate> for i32 {
     fn from(value: Bitrate) -> Self {
         match value {
             Bitrate::Auto => OPUS_AUTO,
             Bitrate::Max => OPUS_BITRATE_MAX,
-            Bitrate::Bits(bits) => bits,
+            Bitrate::BitsPerSecond(bits) => i32::try_from(bits).unwrap_or(i32::MAX),
         }
     }
 }
+
+/// Defines a `u8` newtype holding a value of the range an upstream setter accepts.
+macro_rules! bounded_u8 {
+    ($(#[$doc:meta])* $name:ident, $min:literal..=$max:literal) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+        pub struct $name(u8);
+
+        impl $name {
+            /// Returns the value as a number.
+            pub const fn get(self) -> u8 {
+                self.0
+            }
+
+            /// Returns a value the codec stores as `i32`, clamped into the range.
+            pub(crate) fn saturating_from(value: i32) -> Self {
+                Self(value.clamp($min, $max) as u8)
+            }
+        }
+
+        impl TryFrom<u8> for $name {
+            type Error = Error;
+
+            fn try_from(value: u8) -> Result<Self, Self::Error> {
+                if ($min..=$max).contains(&value) {
+                    Ok(Self(value))
+                } else {
+                    Err(Error::BadArg)
+                }
+            }
+        }
+    };
+}
+
+bounded_u8!(
+    /// A complexity from 0 to 10, the range upstream's `OPUS_SET_COMPLEXITY` accepts.
+    Complexity,
+    0..=10
+);
+
+bounded_u8!(
+    /// A packet loss percentage from 0 to 100, the range upstream's `OPUS_SET_PACKET_LOSS_PERC`
+    /// accepts.
+    PacketLoss,
+    0..=100
+);
+
+bounded_u8!(
+    /// An input bit depth from 8 to 24, the range upstream's `OPUS_SET_LSB_DEPTH` accepts.
+    LsbDepth,
+    8..=24
+);
+
+#[cfg(feature = "dred")]
+bounded_u8!(
+    /// A DRED duration from 0 to 104 frames of 10 ms, the range upstream's
+    /// `OPUS_SET_DRED_DURATION` accepts.
+    DredDuration,
+    0..=104
+);
+
+/// Bitrate control mode of the encoder.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum RateControl {
+    /// Constant bitrate.
+    Cbr,
+    /// Variable bitrate without a constraint.
+    Vbr,
+    /// Variable bitrate with at most one frame of buffering delay at the nominal bitrate (default).
+    ConstrainedVbr,
+}
+
+/// In-band forward error correction setting of the encoder.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum InbandFec {
+    /// No in-band FEC (default).
+    Disabled,
+    /// In-band FEC, switching to SILK at high loss rates to carry it.
+    Enabled,
+    /// In-band FEC without a switch to SILK for music.
+    EnabledWithoutSilkSwitch,
+}
+
+/// Converts the value of upstream's `OPUS_SET_INBAND_FEC` request.
+impl TryFrom<i32> for InbandFec {
+    type Error = Error;
+
+    fn try_from(value: i32) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(InbandFec::Disabled),
+            1 => Ok(InbandFec::Enabled),
+            2 => Ok(InbandFec::EnabledWithoutSilkSwitch),
+            _ => Err(Error::BadArg),
+        }
+    }
+}
+
+/// Returns the value of upstream's `OPUS_SET_INBAND_FEC` request.
+impl From<InbandFec> for i32 {
+    fn from(value: InbandFec) -> Self {
+        match value {
+            InbandFec::Disabled => 0,
+            InbandFec::Enabled => 1,
+            InbandFec::EnabledWithoutSilkSwitch => 2,
+        }
+    }
+}
+
+/// Codec mode of an Opus frame.
+///
+/// The encoder setter takes `Option<Mode>`, where `None` (the default) lets the encoder choose.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Mode {
+    /// SILK only, for speech at low bitrates.
+    SilkOnly,
+    /// SILK for the low band and CELT for the high band.
+    Hybrid,
+    /// CELT only, for music and low delay.
+    CeltOnly,
+}
+
+/// Converts upstream's `MODE_*` value.
+impl TryFrom<i32> for Mode {
+    type Error = Error;
+
+    fn try_from(value: i32) -> Result<Self, Self::Error> {
+        match value {
+            MODE_SILK_ONLY => Ok(Mode::SilkOnly),
+            MODE_HYBRID => Ok(Mode::Hybrid),
+            MODE_CELT_ONLY => Ok(Mode::CeltOnly),
+            _ => Err(Error::BadArg),
+        }
+    }
+}
+
+/// Returns upstream's `MODE_*` value.
+impl From<Mode> for i32 {
+    fn from(value: Mode) -> Self {
+        match value {
+            Mode::SilkOnly => MODE_SILK_ONLY,
+            Mode::Hybrid => MODE_HYBRID,
+            Mode::CeltOnly => MODE_CELT_ONLY,
+        }
+    }
+}
+
+/// Implements the conversions of an on/off setting to and from the 0 or 1 of its upstream request.
+macro_rules! request_flag {
+    ($name:ident, $request:literal, $zero:ident, $one:ident) => {
+        #[doc = concat!("Converts the 0 or 1 of upstream's `", $request, "` request.")]
+        impl TryFrom<i32> for $name {
+            type Error = Error;
+
+            fn try_from(value: i32) -> Result<Self, Self::Error> {
+                match value {
+                    0 => Ok($name::$zero),
+                    1 => Ok($name::$one),
+                    _ => Err(Error::BadArg),
+                }
+            }
+        }
+
+        #[doc = concat!("Returns the 0 or 1 of upstream's `", $request, "` request.")]
+        impl From<$name> for i32 {
+            fn from(value: $name) -> Self {
+                match value {
+                    $name::$zero => 0,
+                    $name::$one => 1,
+                }
+            }
+        }
+    };
+}
+
+/// Discontinuous transmission setting of the encoder.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Dtx {
+    /// Every frame is sent (default).
+    Disabled,
+    /// Silent frames are reduced to occasional comfort noise updates.
+    Enabled,
+}
+
+request_flag!(Dtx, "OPUS_SET_DTX", Disabled, Enabled);
+
+/// Stereo phase inversion setting of intensity stereo.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum PhaseInversion {
+    /// Intensity stereo may invert the phase of a channel (default).
+    Enabled,
+    /// No phase inversion, for better mono downmixes.
+    Disabled,
+}
+
+request_flag!(
+    PhaseInversion,
+    "OPUS_SET_PHASE_INVERSION_DISABLED",
+    Enabled,
+    Disabled
+);
+
+/// Inter-frame prediction setting of the encoder.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Prediction {
+    /// Frames may depend on earlier frames (default).
+    Enabled,
+    /// Every frame decodes on its own, at a cost in quality.
+    Disabled,
+}
+
+request_flag!(
+    Prediction,
+    "OPUS_SET_PREDICTION_DISABLED",
+    Enabled,
+    Disabled
+);
+
+/// Quality extension (Opus HD) setting of the encoder.
+#[cfg(feature = "qext")]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Qext {
+    /// Standard Opus packets (default).
+    Disabled,
+    /// Packets with the extended bands and precision of the quality extension.
+    Enabled,
+}
+
+#[cfg(feature = "qext")]
+request_flag!(Qext, "OPUS_SET_QEXT", Disabled, Enabled);
+
+/// OSCE bandwidth extension setting of the decoder.
+#[cfg(feature = "osce")]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum OsceBwe {
+    /// The extension never runs (default).
+    Disabled,
+    /// The extension may extend wideband SILK to fullband.
+    Enabled,
+}
+
+#[cfg(feature = "osce")]
+request_flag!(OsceBwe, "OPUS_SET_OSCE_BWE", Disabled, Enabled);
+
+/// Packet extension setting of the decoder.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Extensions {
+    /// Extensions in the packet padding are decoded (default).
+    Enabled,
+    /// Extensions are ignored.
+    Disabled,
+}
+
+request_flag!(Extensions, "OPUS_SET_IGNORE_EXTENSIONS", Enabled, Disabled);
 
 #[cfg(test)]
 mod tests {
@@ -388,7 +652,10 @@ mod tests {
     fn application_try_from_valid() {
         assert_eq!(Application::try_from(2048).unwrap(), Application::Voip);
         assert_eq!(Application::try_from(2049).unwrap(), Application::Audio);
-        assert_eq!(Application::try_from(2051).unwrap(), Application::LowDelay);
+        assert_eq!(
+            Application::try_from(2051).unwrap(),
+            Application::RestrictedLowDelay
+        );
         assert_eq!(
             Application::try_from(2052).unwrap(),
             Application::RestrictedSilk
@@ -409,7 +676,7 @@ mod tests {
     fn application_into_i32() {
         assert_eq!(i32::from(Application::Voip), 2048);
         assert_eq!(i32::from(Application::Audio), 2049);
-        assert_eq!(i32::from(Application::LowDelay), 2051);
+        assert_eq!(i32::from(Application::RestrictedLowDelay), 2051);
         assert_eq!(i32::from(Application::RestrictedSilk), 2052);
         assert_eq!(i32::from(Application::RestrictedCelt), 2053);
     }
@@ -458,38 +725,132 @@ mod tests {
     }
 
     #[test]
-    fn frame_size_all_variants() {
+    fn frame_duration_all_variants() {
         let pairs = [
-            (FrameSize::Arg, 5000),
-            (FrameSize::Ms2_5, 5001),
-            (FrameSize::Ms5, 5002),
-            (FrameSize::Ms10, 5003),
-            (FrameSize::Ms20, 5004),
-            (FrameSize::Ms40, 5005),
-            (FrameSize::Ms60, 5006),
-            (FrameSize::Ms80, 5007),
-            (FrameSize::Ms100, 5008),
-            (FrameSize::Ms120, 5009),
+            (FrameDuration::Ms2_5, 5001),
+            (FrameDuration::Ms5, 5002),
+            (FrameDuration::Ms10, 5003),
+            (FrameDuration::Ms20, 5004),
+            (FrameDuration::Ms40, 5005),
+            (FrameDuration::Ms60, 5006),
+            (FrameDuration::Ms80, 5007),
+            (FrameDuration::Ms100, 5008),
+            (FrameDuration::Ms120, 5009),
         ];
         for (variant, raw) in pairs {
-            assert_eq!(FrameSize::try_from(raw).unwrap(), variant);
+            assert_eq!(FrameDuration::try_from(raw).unwrap(), variant);
             assert_eq!(i32::from(variant), raw);
         }
     }
 
     #[test]
+    fn frame_duration_leaves_framesize_arg_to_none() {
+        assert_eq!(
+            FrameDuration::try_from(OPUS_FRAMESIZE_ARG),
+            Err(Error::BadArg)
+        );
+    }
+
+    #[test]
     fn bitrate_from_i32() {
-        assert_eq!(Bitrate::from(OPUS_AUTO), Bitrate::Auto);
-        assert_eq!(Bitrate::from(OPUS_BITRATE_MAX), Bitrate::Max);
-        assert_eq!(Bitrate::from(64000), Bitrate::Bits(64000));
-        assert_eq!(Bitrate::from(0), Bitrate::Bits(0));
+        assert_eq!(Bitrate::try_from(OPUS_AUTO), Ok(Bitrate::Auto));
+        assert_eq!(Bitrate::try_from(OPUS_BITRATE_MAX), Ok(Bitrate::Max));
+        assert_eq!(Bitrate::try_from(64000), Ok(Bitrate::BitsPerSecond(64000)));
+        assert_eq!(Bitrate::try_from(0), Err(Error::BadArg));
+        assert_eq!(Bitrate::try_from(-2), Err(Error::BadArg));
     }
 
     #[test]
     fn bitrate_into_i32() {
         assert_eq!(i32::from(Bitrate::Auto), OPUS_AUTO);
         assert_eq!(i32::from(Bitrate::Max), OPUS_BITRATE_MAX);
-        assert_eq!(i32::from(Bitrate::Bits(128000)), 128000);
+        assert_eq!(i32::from(Bitrate::BitsPerSecond(128000)), 128000);
+        assert_eq!(i32::from(Bitrate::BitsPerSecond(u32::MAX)), i32::MAX);
+    }
+
+    fn filter_u8<T: TryFrom<u8>>() -> Vec<u8> {
+        (0..=u8::MAX)
+            .filter(|&value| T::try_from(value).is_ok())
+            .collect()
+    }
+
+    #[test]
+    fn newtypes_accept_exactly_the_ranges_upstream_setters_accept() {
+        assert_eq!(filter_u8::<Complexity>(), (0..=10).collect::<Vec<_>>());
+        assert_eq!(filter_u8::<PacketLoss>(), (0..=100).collect::<Vec<_>>());
+        assert_eq!(filter_u8::<LsbDepth>(), (8..=24).collect::<Vec<_>>());
+    }
+
+    #[cfg(feature = "dred")]
+    #[test]
+    fn dred_duration_reaches_dred_max_frames() {
+        let max = crate::dnn::dred::config::DRED_MAX_FRAMES;
+        assert_eq!(
+            filter_u8::<DredDuration>(),
+            (0..=max as u8).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn newtypes_return_their_value() {
+        assert_eq!(Complexity::try_from(7).map(Complexity::get), Ok(7));
+        assert_eq!(PacketLoss::try_from(42).map(PacketLoss::get), Ok(42));
+        assert_eq!(LsbDepth::try_from(16).map(LsbDepth::get), Ok(16));
+    }
+
+    #[test]
+    fn inband_fec_accepts_upstream_0_to_2() {
+        let pairs = [
+            (InbandFec::Disabled, 0),
+            (InbandFec::Enabled, 1),
+            (InbandFec::EnabledWithoutSilkSwitch, 2),
+        ];
+        for (variant, raw) in pairs {
+            assert_eq!(InbandFec::try_from(raw), Ok(variant));
+            assert_eq!(i32::from(variant), raw);
+        }
+        assert_eq!(InbandFec::try_from(-1), Err(Error::BadArg));
+        assert_eq!(InbandFec::try_from(3), Err(Error::BadArg));
+    }
+
+    #[test]
+    fn mode_matches_upstream_mode_constants() {
+        let pairs = [
+            (Mode::SilkOnly, MODE_SILK_ONLY),
+            (Mode::Hybrid, MODE_HYBRID),
+            (Mode::CeltOnly, MODE_CELT_ONLY),
+        ];
+        for (variant, raw) in pairs {
+            assert_eq!(Mode::try_from(raw), Ok(variant));
+            assert_eq!(i32::from(variant), raw);
+        }
+        assert_eq!(Mode::try_from(OPUS_AUTO), Err(Error::BadArg));
+    }
+
+    #[test]
+    fn requests_that_disable_map_1_to_off() {
+        assert_eq!(i32::from(PhaseInversion::Disabled), 1);
+        assert_eq!(i32::from(Prediction::Disabled), 1);
+        assert_eq!(i32::from(Extensions::Disabled), 1);
+        assert_eq!(PhaseInversion::try_from(0), Ok(PhaseInversion::Enabled));
+        assert_eq!(Prediction::try_from(0), Ok(Prediction::Enabled));
+        assert_eq!(Extensions::try_from(0), Ok(Extensions::Enabled));
+    }
+
+    #[test]
+    fn requests_that_enable_map_1_to_on() {
+        assert_eq!(Dtx::try_from(1), Ok(Dtx::Enabled));
+        assert_eq!(i32::from(Dtx::Disabled), 0);
+    }
+
+    #[test]
+    fn flag_requests_reject_values_other_than_0_and_1() {
+        for value in [-1, 2] {
+            assert_eq!(Dtx::try_from(value), Err(Error::BadArg));
+            assert_eq!(PhaseInversion::try_from(value), Err(Error::BadArg));
+            assert_eq!(Prediction::try_from(value), Err(Error::BadArg));
+            assert_eq!(Extensions::try_from(value), Err(Error::BadArg));
+        }
     }
 
     #[test]
@@ -541,9 +902,19 @@ mod tests {
         assert_copy::<Channels>();
         assert_copy::<Bandwidth>();
         assert_copy::<Signal>();
-        assert_copy::<FrameSize>();
+        assert_copy::<FrameDuration>();
         assert_copy::<Bitrate>();
         assert_copy::<SampleRate>();
         assert_copy::<ChannelCount>();
+        assert_copy::<Complexity>();
+        assert_copy::<PacketLoss>();
+        assert_copy::<LsbDepth>();
+        assert_copy::<RateControl>();
+        assert_copy::<InbandFec>();
+        assert_copy::<Mode>();
+        assert_copy::<Dtx>();
+        assert_copy::<PhaseInversion>();
+        assert_copy::<Prediction>();
+        assert_copy::<Extensions>();
     }
 }

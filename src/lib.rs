@@ -14,8 +14,16 @@ pub mod dnn;
 
 pub mod arch;
 
+#[cfg(feature = "dred")]
+pub use enums::DredDuration;
+#[cfg(feature = "osce")]
+pub use enums::OsceBwe;
+#[cfg(feature = "qext")]
+pub use enums::Qext;
 pub use enums::{
-    Application, Bandwidth, Bitrate, ChannelCount, Channels, FrameSize, SampleRate, Signal,
+    Application, Bandwidth, Bitrate, ChannelCount, Channels, Complexity, Dtx, Extensions,
+    FrameDuration, InbandFec, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl,
+    SampleRate, Signal,
 };
 pub use error::{Error, Result};
 

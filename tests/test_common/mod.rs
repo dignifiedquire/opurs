@@ -130,3 +130,9 @@ pub fn error_code(error: Error) -> i32 {
         Error::AllocFail => OPUS_ALLOC_FAIL,
     }
 }
+
+/// Converts an upstream test's integer to a `u8` value type, panicking on a value upstream rejects.
+pub fn narrow<T: TryFrom<u8, Error = Error>>(value: i32) -> T {
+    let value = u8::try_from(value).expect("value should fit a u8");
+    T::try_from(value).expect("value should be in the accepted range")
+}

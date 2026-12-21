@@ -3,7 +3,10 @@
 //! Upstream C: `src/opus_encoder.c`
 
 use crate::{
-    enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal},
+    enums::{
+        Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec,
+        LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
+    },
     error::Error,
 };
 
@@ -12,6 +15,10 @@ const EPSILON: f32 = 1e-15;
 const VERY_SMALL: f32 = 1e-30;
 #[cfg(feature = "dred")]
 use crate::dnn::dred::config::DRED_MAX_FRAMES;
+#[cfg(feature = "dred")]
+use crate::enums::DredDuration;
+#[cfg(feature = "qext")]
+use crate::enums::Qext;
 use crate::{
     OpusRepacketizer,
     arch::{Arch, opus_select_arch},
@@ -152,6 +159,13 @@ const FEC_THRESHOLDS: [i32; 10] = [
 ];
 
 impl OpusEncoder {
+    /// Sets the CELT bitrate, skipping a rate of 0 or less as upstream's `OPUS_SET_BITRATE` does.
+    fn set_celt_bitrate(&mut self, bitrate: i32) {
+        if let Ok(bitrate) = Bitrate::try_from(bitrate) {
+            self.celt_enc.set_bitrate(bitrate);
+        }
+    }
+
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[inline]
     fn sync_celt_controls(&mut self) {
@@ -397,18 +411,15 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), Error> {
-        if !(0..=10).contains(&complexity) {
-            return Err(Error::BadArg);
-        }
+    pub fn set_complexity(&mut self, complexity: Complexity) {
+        let complexity = i32::from(complexity.get());
         self.silk_mode.complexity = complexity;
         self.celt_enc.complexity = complexity;
-        Ok(())
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn complexity(&self) -> i32 {
-        self.silk_mode.complexity
+    pub fn complexity(&self) -> Complexity {
+        Complexity::saturating_from(self.silk_mode.complexity)
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
@@ -484,9 +495,11 @@ impl OpusEncoder {
         }
     }
 
+    /// Returns the bandwidth of the last frame, or `None` after a reset until the next encode.
+    ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn bandwidth(&self) -> i32 {
-        self.bandwidth
+    pub fn bandwidth(&self) -> Option<Bandwidth> {
+        Bandwidth::try_from(self.bandwidth).ok()
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
@@ -505,24 +518,26 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_vbr(&mut self, enabled: bool) {
-        self.use_vbr = enabled as i32;
-        self.silk_mode.use_cbr = (!enabled) as i32;
+    pub fn set_rate_control(&mut self, rate_control: RateControl) {
+        let (use_vbr, vbr_constraint) = match rate_control {
+            RateControl::Cbr => (0, self.vbr_constraint),
+            RateControl::Vbr => (1, 0),
+            RateControl::ConstrainedVbr => (1, 1),
+        };
+        self.use_vbr = use_vbr;
+        self.silk_mode.use_cbr = 1 - use_vbr;
+        self.vbr_constraint = vbr_constraint;
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn vbr(&self) -> bool {
-        self.use_vbr != 0
-    }
-
-    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_vbr_constraint(&mut self, enabled: bool) {
-        self.vbr_constraint = enabled as i32;
-    }
-
-    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn vbr_constraint(&self) -> bool {
-        self.vbr_constraint != 0
+    pub fn rate_control(&self) -> RateControl {
+        if self.use_vbr == 0 {
+            RateControl::Cbr
+        } else if self.vbr_constraint == 0 {
+            RateControl::Vbr
+        } else {
+            RateControl::ConstrainedVbr
+        }
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
@@ -551,89 +566,95 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_inband_fec(&mut self, value: i32) -> Result<(), Error> {
-        if !(0..=2).contains(&value) {
-            return Err(Error::BadArg);
-        }
+    pub fn set_inband_fec(&mut self, fec: InbandFec) {
+        let value = i32::from(fec);
         self.fec_config = value;
         self.silk_mode.use_in_band_fec = (value != 0) as i32;
-        Ok(())
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn inband_fec(&self) -> i32 {
-        self.fec_config
-    }
-
-    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, pct: i32) -> Result<(), Error> {
-        if !(0..=100).contains(&pct) {
-            return Err(Error::BadArg);
+    pub fn inband_fec(&self) -> InbandFec {
+        match self.fec_config {
+            0 => InbandFec::Disabled,
+            1 => InbandFec::Enabled,
+            _ => InbandFec::EnabledWithoutSilkSwitch,
         }
+    }
+
+    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
+        let pct = i32::from(loss.get());
         self.silk_mode.packet_loss_percentage = pct;
         self.celt_enc.loss_rate = pct;
-        Ok(())
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn packet_loss_perc(&self) -> i32 {
-        self.silk_mode.packet_loss_percentage
+    pub fn packet_loss_perc(&self) -> PacketLoss {
+        PacketLoss::saturating_from(self.silk_mode.packet_loss_percentage)
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_dtx(&mut self, enabled: bool) {
-        self.use_dtx = enabled as i32;
+    pub fn set_dtx(&mut self, dtx: Dtx) {
+        self.use_dtx = i32::from(dtx);
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn dtx(&self) -> bool {
-        self.use_dtx != 0
-    }
-
-    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_lsb_depth(&mut self, depth: i32) -> Result<(), Error> {
-        if !(8..=24).contains(&depth) {
-            return Err(Error::BadArg);
+    pub fn dtx(&self) -> Dtx {
+        if self.use_dtx != 0 {
+            Dtx::Enabled
+        } else {
+            Dtx::Disabled
         }
-        self.lsb_depth = depth;
-        Ok(())
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn lsb_depth(&self) -> i32 {
-        self.lsb_depth
+    pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
+        self.lsb_depth = i32::from(depth.get());
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_expert_frame_duration(&mut self, fs: FrameSize) {
-        self.variable_duration = fs.into();
+    pub fn lsb_depth(&self) -> LsbDepth {
+        LsbDepth::saturating_from(self.lsb_depth)
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn expert_frame_duration(&self) -> FrameSize {
-        FrameSize::try_from(self.variable_duration).unwrap()
+    pub fn set_expert_frame_duration(&mut self, duration: Option<FrameDuration>) {
+        self.variable_duration = duration.map_or(OPUS_FRAMESIZE_ARG, i32::from);
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_prediction_disabled(&mut self, disabled: bool) {
-        self.silk_mode.reduced_dependency = disabled as i32;
+    pub fn expert_frame_duration(&self) -> Option<FrameDuration> {
+        FrameDuration::try_from(self.variable_duration).ok()
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn prediction_disabled(&self) -> bool {
-        self.silk_mode.reduced_dependency != 0
+    pub fn set_prediction(&mut self, prediction: Prediction) {
+        self.silk_mode.reduced_dependency = i32::from(prediction);
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
+    pub fn prediction(&self) -> Prediction {
+        if self.silk_mode.reduced_dependency != 0 {
+            Prediction::Disabled
+        } else {
+            Prediction::Enabled
+        }
+    }
+
+    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         if self.application != OPUS_APPLICATION_RESTRICTED_SILK {
-            self.celt_enc.disable_inv = disabled as i32;
+            self.celt_enc.disable_inv = i32::from(phase_inversion);
         }
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn phase_inversion_disabled(&self) -> bool {
-        self.application != OPUS_APPLICATION_RESTRICTED_SILK && self.celt_enc.disable_inv != 0
+    pub fn phase_inversion(&self) -> PhaseInversion {
+        if self.application != OPUS_APPLICATION_RESTRICTED_SILK && self.celt_enc.disable_inv != 0 {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
+        }
     }
 
     /// Enable or disable QEXT (Quality Extension / Opus HD).
@@ -644,35 +665,40 @@ impl OpusEncoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "qext")]
-    pub fn set_qext(&mut self, enabled: bool) {
-        self.enable_qext = enabled as i32;
+    pub fn set_qext(&mut self, qext: Qext) {
+        self.enable_qext = i32::from(qext);
     }
 
     /// Returns whether QEXT is enabled.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "qext")]
-    pub fn qext(&self) -> bool {
-        self.enable_qext != 0
-    }
-
-    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_force_mode(&mut self, mode: i32) -> Result<(), Error> {
-        if !(MODE_SILK_ONLY..=MODE_CELT_ONLY).contains(&mode) && mode != OPUS_AUTO {
-            return Err(Error::BadArg);
+    pub fn qext(&self) -> Qext {
+        if self.enable_qext != 0 {
+            Qext::Enabled
+        } else {
+            Qext::Disabled
         }
-        self.user_forced_mode = mode;
-        Ok(())
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn channels(&self) -> i32 {
-        self.channels
+    pub fn set_force_mode(&mut self, mode: Option<Mode>) {
+        self.user_forced_mode = mode.map_or(OPUS_AUTO, i32::from);
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn sample_rate(&self) -> i32 {
-        self.fs
+    pub fn channels(&self) -> Channels {
+        if self.channels == 2 {
+            Channels::Stereo
+        } else {
+            Channels::Mono
+        }
+    }
+
+    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    pub fn sample_rate(&self) -> SampleRate {
+        // `new` takes a `SampleRate`, so the fallback is never used.
+        SampleRate::try_from(self.fs).unwrap_or(SampleRate::Hz48000)
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
@@ -714,25 +740,22 @@ impl OpusEncoder {
         }
     }
 
-    /// Set the DRED duration in frames (0 to disable, max DRED_MAX_FRAMES).
+    /// Set the DRED duration in frames (0 to disable).
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
-    pub fn set_dred_duration(&mut self, value: i32) -> Result<(), Error> {
-        if value < 0 || value > DRED_MAX_FRAMES as i32 {
-            return Err(Error::BadArg);
-        }
+    pub fn set_dred_duration(&mut self, duration: DredDuration) {
+        let value = i32::from(duration.get());
         self.dred_duration = value;
         self.silk_mode.use_dred = if value != 0 { 1 } else { 0 };
-        Ok(())
     }
 
     /// Get the current DRED duration setting.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
-    pub fn dred_duration(&self) -> i32 {
-        self.dred_duration
+    pub fn dred_duration(&self) -> DredDuration {
+        DredDuration::saturating_from(self.dred_duration)
     }
 
     /// Load DNN models from compiled-in weight data.
@@ -2995,14 +3018,13 @@ impl OpusEncoder {
             self.celt_enc.vbr = self.use_vbr;
             if self.mode == MODE_HYBRID {
                 if self.use_vbr != 0 {
-                    self.celt_enc
-                        .set_bitrate(self.bitrate_bps - self.silk_mode.bit_rate);
+                    self.set_celt_bitrate(self.bitrate_bps - self.silk_mode.bit_rate);
                     self.celt_enc.constrained_vbr = 0;
                 }
             } else if self.use_vbr != 0 {
                 self.celt_enc.vbr = 1;
                 self.celt_enc.constrained_vbr = self.vbr_constraint;
-                self.celt_enc.set_bitrate(self.bitrate_bps);
+                self.set_celt_bitrate(self.bitrate_bps);
             }
             // With DRED in CBR mode, CELT runs VBR and DRED fills the remaining bytes.
             #[cfg(feature = "dred")]
@@ -3013,7 +3035,7 @@ impl OpusEncoder {
                 if self.mode == MODE_HYBRID {
                     celt_bitrate -= self.silk_mode.bit_rate;
                 }
-                self.celt_enc.set_bitrate(celt_bitrate);
+                self.set_celt_bitrate(celt_bitrate);
             }
             if self.mode != self.prev_mode && self.prev_mode > 0 {
                 let mut dummy_0: [u8; 2] = [0; 2];

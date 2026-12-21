@@ -3,8 +3,9 @@
 mod test_common;
 
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Error, FrameSize, OpusDecoder, OpusEncoder,
-    OpusRepacketizer, SampleRate, Signal,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
+    LsbDepth, OpusDecoder, OpusEncoder, OpusRepacketizer, PacketLoss, Prediction, RateControl,
+    SampleRate, Signal,
     internals::{OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET},
     opus_packet_get_bandwidth, opus_packet_get_nb_frames, opus_packet_get_nb_samples,
     opus_packet_get_samples_per_frame, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
@@ -65,12 +66,16 @@ fn test_dec_api() {
     // request codes is not exposed in the safe API.
 
     let i = dec.bandwidth();
-    assert_eq!(i, 0, "OPUS_GET_BANDWIDTH initial value should be 0");
+    assert_eq!(i, None, "OPUS_GET_BANDWIDTH initial value should be unset");
     println!("    OPUS_GET_BANDWIDTH ........................... OK.");
     cfgs += 1;
 
     let i = dec.sample_rate();
-    assert_eq!(i, 48000, "OPUS_GET_SAMPLE_RATE should be 48000");
+    assert_eq!(
+        i,
+        SampleRate::Hz48000,
+        "OPUS_GET_SAMPLE_RATE should be 48000"
+    );
     println!("    OPUS_GET_SAMPLE_RATE ......................... OK.");
     cfgs += 1;
 
@@ -817,8 +822,12 @@ fn test_enc_api_inner() {
 
     // Valid creation with LOW_DELAY application, check lookahead
     {
-        let enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::LowDelay)
-            .expect("failed to create encoder with LOW_DELAY");
+        let enc = OpusEncoder::new(
+            SampleRate::Hz48000,
+            Channels::Stereo,
+            Application::RestrictedLowDelay,
+        )
+        .expect("failed to create encoder with LOW_DELAY");
         let i = enc.lookahead();
         assert!(
             (0..=32766).contains(&i),
@@ -852,7 +861,11 @@ fn test_enc_api_inner() {
     println!("    OPUS_GET_LOOKAHEAD ........................... OK.");
 
     let i = enc.sample_rate();
-    assert_eq!(i, 48000, "OPUS_GET_SAMPLE_RATE should be 48000");
+    assert_eq!(
+        i,
+        SampleRate::Hz48000,
+        "OPUS_GET_SAMPLE_RATE should be 48000"
+    );
     cfgs += 1;
     println!("    OPUS_GET_SAMPLE_RATE ......................... OK.");
 
@@ -879,13 +892,13 @@ fn test_enc_api_inner() {
         enc.set_application(app).is_ok(),
         "set_application(LowDelay) failed"
     );
-    assert_eq!(enc.application(), Application::LowDelay);
+    assert_eq!(enc.application(), Application::RestrictedLowDelay);
     println!("    OPUS_SET_APPLICATION ......................... OK.");
     println!("    OPUS_GET_APPLICATION ......................... OK.");
     cfgs += 6;
 
     // OPUS_SET_BITRATE / OPUS_GET_BITRATE
-    enc.set_bitrate(Bitrate::Bits(1073741832));
+    enc.set_bitrate(Bitrate::BitsPerSecond(1073741832));
     cfgs += 1;
     let i = enc.bitrate();
     assert!(
@@ -894,15 +907,14 @@ fn test_enc_api_inner() {
     );
     cfgs += 1;
     // Invalid non-positive explicit bitrate values are ignored (upstream CTL rejects them).
-    enc.set_bitrate(Bitrate::Bits(256000));
+    enc.set_bitrate(Bitrate::BitsPerSecond(256000));
     let prev = enc.bitrate();
-    enc.set_bitrate(Bitrate::Bits(0));
+    enc.set_bitrate(Bitrate::BitsPerSecond(0));
     assert_eq!(enc.bitrate(), prev);
-    enc.set_bitrate(Bitrate::Bits(-12345));
-    assert_eq!(enc.bitrate(), prev);
-    enc.set_bitrate(Bitrate::Bits(500));
+    assert_eq!(Bitrate::try_from(-12345), Err(Error::BadArg));
+    enc.set_bitrate(Bitrate::BitsPerSecond(500));
     assert_eq!(enc.bitrate(), 500);
-    enc.set_bitrate(Bitrate::Bits(256000));
+    enc.set_bitrate(Bitrate::BitsPerSecond(256000));
     assert_eq!(enc.bitrate(), 256000);
     println!("    OPUS_SET_BITRATE ............................. OK.");
     println!("    OPUS_GET_BITRATE ............................. OK.");
@@ -944,8 +956,16 @@ fn test_enc_api_inner() {
     println!("    OPUS_SET_BANDWIDTH ........................... OK.");
     let i = enc.bandwidth();
     assert!(
-        i == 1101 || i == 1102 || i == 1103 || i == 1105 || i == -1000,
-        "get_bandwidth returned unexpected {i}"
+        matches!(
+            i,
+            None | Some(
+                Bandwidth::Narrowband
+                    | Bandwidth::Mediumband
+                    | Bandwidth::Wideband
+                    | Bandwidth::Fullband
+            )
+        ),
+        "get_bandwidth returned unexpected {i:?}"
     );
     cfgs += 1;
     enc.set_bandwidth(None);
@@ -978,85 +998,73 @@ fn test_enc_api_inner() {
     println!("    OPUS_GET_MAX_BANDWIDTH ....................... OK.");
 
     // OPUS_SET_DTX / OPUS_GET_DTX
-    // With the safe bool API, invalid integer values (-1, 2) don't apply.
-    enc.set_dtx(true);
-    assert!(enc.dtx());
-    enc.set_dtx(false);
-    assert!(!enc.dtx());
+    assert!(Dtx::try_from(-1).is_err());
+    assert!(Dtx::try_from(2).is_err());
+    enc.set_dtx(Dtx::Enabled);
+    assert_eq!(enc.dtx(), Dtx::Enabled);
+    enc.set_dtx(Dtx::Disabled);
+    assert_eq!(enc.dtx(), Dtx::Disabled);
     println!("    OPUS_SET_DTX ................................. OK.");
     println!("    OPUS_GET_DTX ................................. OK.");
     cfgs += 6;
 
     // OPUS_SET_COMPLEXITY / OPUS_GET_COMPLEXITY
     assert!(
-        enc.set_complexity(-1).is_err(),
-        "set_complexity(-1) should fail"
+        Complexity::try_from(11).is_err(),
+        "complexity 11 should fail"
     );
-    assert!(
-        enc.set_complexity(11).is_err(),
-        "set_complexity(11) should fail"
-    );
-    assert!(enc.set_complexity(0).is_ok());
-    assert_eq!(enc.complexity(), 0);
-    assert!(enc.set_complexity(10).is_ok());
-    assert_eq!(enc.complexity(), 10);
+    enc.set_complexity(Complexity::try_from(0).unwrap());
+    assert_eq!(enc.complexity().get(), 0);
+    enc.set_complexity(Complexity::try_from(10).unwrap());
+    assert_eq!(enc.complexity().get(), 10);
     println!("    OPUS_SET_COMPLEXITY .......................... OK.");
     println!("    OPUS_GET_COMPLEXITY .......................... OK.");
     cfgs += 6;
 
     // OPUS_SET_INBAND_FEC / OPUS_GET_INBAND_FEC
     assert!(
-        enc.set_inband_fec(-1).is_err(),
-        "set_inband_fec(-1) should fail"
+        InbandFec::try_from(-1).is_err(),
+        "inband fec -1 should fail"
     );
-    assert!(
-        enc.set_inband_fec(3).is_err(),
-        "set_inband_fec(3) should fail"
-    );
-    enc.set_inband_fec(1).unwrap();
-    assert_eq!(enc.inband_fec(), 1);
-    enc.set_inband_fec(0).unwrap();
-    assert_eq!(enc.inband_fec(), 0);
-    enc.set_inband_fec(2).unwrap();
-    assert_eq!(enc.inband_fec(), 2);
-    enc.set_inband_fec(0).unwrap();
+    assert!(InbandFec::try_from(3).is_err(), "inband fec 3 should fail");
+    enc.set_inband_fec(InbandFec::Enabled);
+    assert_eq!(enc.inband_fec(), InbandFec::Enabled);
+    enc.set_inband_fec(InbandFec::Disabled);
+    assert_eq!(enc.inband_fec(), InbandFec::Disabled);
+    enc.set_inband_fec(InbandFec::EnabledWithoutSilkSwitch);
+    assert_eq!(enc.inband_fec(), InbandFec::EnabledWithoutSilkSwitch);
+    enc.set_inband_fec(InbandFec::Disabled);
     println!("    OPUS_SET_INBAND_FEC .......................... OK.");
     println!("    OPUS_GET_INBAND_FEC .......................... OK.");
     cfgs += 6;
 
     // OPUS_SET_PACKET_LOSS_PERC / OPUS_GET_PACKET_LOSS_PERC
     assert!(
-        enc.set_packet_loss_perc(-1).is_err(),
-        "set_packet_loss_perc(-1) should fail"
+        PacketLoss::try_from(101).is_err(),
+        "packet loss 101 should fail"
     );
-    assert!(
-        enc.set_packet_loss_perc(101).is_err(),
-        "set_packet_loss_perc(101) should fail"
-    );
-    assert!(enc.set_packet_loss_perc(100).is_ok());
-    assert_eq!(enc.packet_loss_perc(), 100);
-    assert!(enc.set_packet_loss_perc(0).is_ok());
-    assert_eq!(enc.packet_loss_perc(), 0);
+    enc.set_packet_loss_perc(PacketLoss::try_from(100).unwrap());
+    assert_eq!(enc.packet_loss_perc().get(), 100);
+    enc.set_packet_loss_perc(PacketLoss::try_from(0).unwrap());
+    assert_eq!(enc.packet_loss_perc().get(), 0);
     println!("    OPUS_SET_PACKET_LOSS_PERC .................... OK.");
     println!("    OPUS_GET_PACKET_LOSS_PERC .................... OK.");
     cfgs += 6;
 
     // OPUS_SET_VBR / OPUS_GET_VBR
-    // With the safe bool API, invalid integer values don't apply.
-    enc.set_vbr(true);
-    assert!(enc.vbr());
-    enc.set_vbr(false);
-    assert!(!enc.vbr());
+    enc.set_rate_control(RateControl::ConstrainedVbr);
+    assert_eq!(enc.rate_control(), RateControl::ConstrainedVbr);
+    enc.set_rate_control(RateControl::Cbr);
+    assert_eq!(enc.rate_control(), RateControl::Cbr);
     println!("    OPUS_SET_VBR ................................. OK.");
     println!("    OPUS_GET_VBR ................................. OK.");
     cfgs += 6;
 
     // OPUS_SET_VBR_CONSTRAINT / OPUS_GET_VBR_CONSTRAINT
-    // With the safe bool API, invalid integer values don't apply.
-    enc.set_vbr_constraint(true);
-    assert!(enc.vbr_constraint());
-    enc.set_vbr_constraint(false);
-    assert!(!enc.vbr_constraint());
+    enc.set_rate_control(RateControl::Vbr);
+    assert_eq!(enc.rate_control(), RateControl::Vbr);
+    enc.set_rate_control(RateControl::ConstrainedVbr);
+    assert_eq!(enc.rate_control(), RateControl::ConstrainedVbr);
     println!("    OPUS_SET_VBR_CONSTRAINT ...................... OK.");
     println!("    OPUS_GET_VBR_CONSTRAINT ...................... OK.");
     cfgs += 6;
@@ -1073,65 +1081,61 @@ fn test_enc_api_inner() {
     cfgs += 6;
 
     // OPUS_SET_LSB_DEPTH / OPUS_GET_LSB_DEPTH
-    assert!(
-        enc.set_lsb_depth(7).is_err(),
-        "set_lsb_depth(7) should fail"
-    );
-    assert!(
-        enc.set_lsb_depth(25).is_err(),
-        "set_lsb_depth(25) should fail"
-    );
-    assert!(enc.set_lsb_depth(16).is_ok());
-    assert_eq!(enc.lsb_depth(), 16);
-    assert!(enc.set_lsb_depth(24).is_ok());
-    assert_eq!(enc.lsb_depth(), 24);
+    assert!(LsbDepth::try_from(7).is_err(), "lsb depth 7 should fail");
+    assert!(LsbDepth::try_from(25).is_err(), "lsb depth 25 should fail");
+    enc.set_lsb_depth(LsbDepth::try_from(16).unwrap());
+    assert_eq!(enc.lsb_depth().get(), 16);
+    enc.set_lsb_depth(LsbDepth::try_from(24).unwrap());
+    assert_eq!(enc.lsb_depth().get(), 24);
     println!("    OPUS_SET_LSB_DEPTH ........................... OK.");
     println!("    OPUS_GET_LSB_DEPTH ........................... OK.");
     cfgs += 6;
 
     // OPUS_GET_PREDICTION_DISABLED (initial value)
-    assert!(
-        !enc.prediction_disabled(),
-        "prediction_disabled initial should be false"
+    assert_eq!(
+        enc.prediction(),
+        Prediction::Enabled,
+        "prediction should start enabled"
     );
     cfgs += 1;
 
     // OPUS_SET_PREDICTION_DISABLED / OPUS_GET_PREDICTION_DISABLED
-    // With the safe bool API, invalid integer values don't apply.
-    enc.set_prediction_disabled(true);
-    assert!(enc.prediction_disabled());
-    enc.set_prediction_disabled(false);
-    assert!(!enc.prediction_disabled());
+    assert!(Prediction::try_from(-1).is_err());
+    assert!(Prediction::try_from(2).is_err());
+    enc.set_prediction(Prediction::Disabled);
+    assert_eq!(enc.prediction(), Prediction::Disabled);
+    enc.set_prediction(Prediction::Enabled);
+    assert_eq!(enc.prediction(), Prediction::Enabled);
     println!("    OPUS_SET_PREDICTION_DISABLED ................. OK.");
     println!("    OPUS_GET_PREDICTION_DISABLED ................. OK.");
     cfgs += 6;
 
     // OPUS_SET_EXPERT_FRAME_DURATION / OPUS_GET_EXPERT_FRAME_DURATION
-    enc.set_expert_frame_duration(FrameSize::Ms2_5);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms2_5));
     cfgs += 1;
-    enc.set_expert_frame_duration(FrameSize::Ms5);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms5));
     cfgs += 1;
-    enc.set_expert_frame_duration(FrameSize::Ms10);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms10));
     cfgs += 1;
-    enc.set_expert_frame_duration(FrameSize::Ms20);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms20));
     cfgs += 1;
-    enc.set_expert_frame_duration(FrameSize::Ms40);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms40));
     cfgs += 1;
-    enc.set_expert_frame_duration(FrameSize::Ms60);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms60));
     cfgs += 1;
-    enc.set_expert_frame_duration(FrameSize::Ms80);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms80));
     cfgs += 1;
-    enc.set_expert_frame_duration(FrameSize::Ms100);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms100));
     cfgs += 1;
-    enc.set_expert_frame_duration(FrameSize::Ms120);
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms120));
     cfgs += 1;
     // Invalid values rejected by try_from
-    assert!(FrameSize::try_from(0).is_err());
-    assert!(FrameSize::try_from(-1).is_err());
-    enc.set_expert_frame_duration(FrameSize::Ms60);
-    assert_eq!(enc.expert_frame_duration(), FrameSize::Ms60);
-    enc.set_expert_frame_duration(FrameSize::Arg);
-    assert_eq!(enc.expert_frame_duration(), FrameSize::Arg);
+    assert!(FrameDuration::try_from(0).is_err());
+    assert!(FrameDuration::try_from(-1).is_err());
+    enc.set_expert_frame_duration(Some(FrameDuration::Ms60));
+    assert_eq!(enc.expert_frame_duration(), Some(FrameDuration::Ms60));
+    enc.set_expert_frame_duration(None);
+    assert_eq!(enc.expert_frame_duration(), None);
     println!("    OPUS_SET_EXPERT_FRAME_DURATION ............... OK.");
     println!("    OPUS_GET_EXPERT_FRAME_DURATION ............... OK.");
     cfgs += 6;

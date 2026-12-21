@@ -4,7 +4,7 @@ use libopus_sys::{
     opus_encoder_destroy as c_opus_encoder_destroy,
 };
 use opurs::{
-    Application, Bitrate, Channels, OpusEncoder, SampleRate,
+    Application, Bitrate, Channels, Error, OpusEncoder, SampleRate,
     internals::{
         OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_SILK,
         OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_GET_BITRATE_REQUEST,
@@ -161,21 +161,21 @@ fn bitrate_ctl_semantics_match_c() {
         c_ret
     }
 
-    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Bits(64_000));
+    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(64_000));
     let baseline = rust_enc.bitrate();
 
-    let c_ret_zero = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Bits(0));
+    let c_ret_zero = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(0));
     assert_eq!(c_ret_zero, OPUS_BAD_ARG);
     assert_eq!(rust_enc.bitrate(), baseline);
 
-    let c_ret_negative = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Bits(-12_345));
-    assert_eq!(c_ret_negative, OPUS_BAD_ARG);
-    assert_eq!(rust_enc.bitrate(), baseline);
+    assert_eq!(Bitrate::try_from(-12_345), Err(Error::BadArg));
+    assert_eq!(c_enc.set_bitrate(-12_345), OPUS_BAD_ARG);
+    assert_eq!(c_enc.bitrate(), baseline);
 
-    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Bits(1));
+    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(1));
     assert_eq!(rust_enc.bitrate(), 500);
 
-    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Bits(1_000_000));
+    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(1_000_000));
     assert_eq!(rust_enc.bitrate(), 750_000);
 
     let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Auto);

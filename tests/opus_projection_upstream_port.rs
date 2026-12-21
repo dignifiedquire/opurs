@@ -275,7 +275,7 @@ fn projection_upstream_encode_decode_pipeline() {
     .expect("projection encoder create");
 
     let bitrate_bps = (64 * 18) * 1000 * (streams + coupled);
-    enc.set_bitrate(Bitrate::Bits(bitrate_bps));
+    enc.set_bitrate(Bitrate::try_from(bitrate_bps).unwrap());
 
     let matrix_size = enc.demixing_matrix_size();
     assert!(matrix_size > 0, "demixing matrix size must be positive");

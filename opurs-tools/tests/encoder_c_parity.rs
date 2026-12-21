@@ -12,7 +12,10 @@ use opurs::{
 };
 use opurs_tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm};
 use proptest::{prelude::*, test_runner::TestCaseError};
-use test_common::signal::{Signal, render, signal};
+use test_common::{
+    CONTROL_PROBES, encoder_controls,
+    signal::{Signal, render, signal},
+};
 
 /// Sample rates the encoder accepts.
 #[cfg(not(feature = "qext"))]
@@ -286,6 +289,19 @@ proptest! {
     fn encoder_matches_c(scenario in scenario(), level in arch_level()) {
         parity::set_arch_cap(level);
         run(&scenario)?;
+    }
+}
+
+#[test]
+fn typed_controls_reject_the_values_c_rejects() {
+    let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)
+        .expect("both encoders accept the configuration");
+    for &value in CONTROL_PROBES {
+        for control in encoder_controls(value) {
+            if let Err(divergence) = pair.apply(&EncoderOp::Set(control)) {
+                panic!("{control:?}: {divergence:?}");
+            }
+        }
     }
 }
 

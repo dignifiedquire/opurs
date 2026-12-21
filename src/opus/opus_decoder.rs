@@ -4,6 +4,8 @@
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
+#[cfg(feature = "osce")]
+use crate::enums::OsceBwe;
 #[cfg(feature = "dred")]
 use crate::opus::opus_defines::{OPUS_OK, OPUS_UNIMPLEMENTED};
 use crate::{
@@ -15,7 +17,7 @@ use crate::{
         float_cast::{celt_float2int16, float2int},
         mathops::celt_exp2,
     },
-    enums::{Channels, SampleRate},
+    enums::{Bandwidth, Channels, Complexity, Extensions, PhaseInversion, SampleRate},
     error::Error,
     opus::{
         opus_defines::{
@@ -75,8 +77,12 @@ pub struct OpusDecoder {
 }
 impl OpusDecoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn channels(&self) -> i32 {
-        self.channels
+    pub fn channels(&self) -> Channels {
+        if self.channels == 2 {
+            Channels::Stereo
+        } else {
+            Channels::Mono
+        }
     }
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<OpusDecoder, Error> {
@@ -431,14 +437,17 @@ impl OpusDecoder {
         self.decode_gain
     }
 
+    /// Returns the bandwidth of the last packet, or `None` before the first packet.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn bandwidth(&self) -> i32 {
-        self.bandwidth
+    pub fn bandwidth(&self) -> Option<Bandwidth> {
+        Bandwidth::try_from(self.bandwidth).ok()
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn sample_rate(&self) -> i32 {
-        self.fs
+    pub fn sample_rate(&self) -> SampleRate {
+        // `new` takes a `SampleRate`, so the fallback is never used.
+        SampleRate::try_from(self.fs).unwrap_or(SampleRate::Hz48000)
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
@@ -461,38 +470,43 @@ impl OpusDecoder {
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
-        self.celt_dec.disable_inv = disabled as i32;
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
+        self.celt_dec.disable_inv = i32::from(phase_inversion);
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn phase_inversion_disabled(&self) -> bool {
-        self.celt_dec.disable_inv != 0
-    }
-
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn set_complexity(&mut self, value: i32) -> Result<(), Error> {
-        if !(0..=10).contains(&value) {
-            return Err(Error::BadArg);
+    pub fn phase_inversion(&self) -> PhaseInversion {
+        if self.celt_dec.disable_inv != 0 {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
         }
-        self.complexity = value;
-        self.celt_dec.complexity = value;
-        Ok(())
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn complexity(&self) -> i32 {
-        self.complexity
+    pub fn set_complexity(&mut self, complexity: Complexity) {
+        let complexity = i32::from(complexity.get());
+        self.complexity = complexity;
+        self.celt_dec.complexity = complexity;
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn set_ignore_extensions(&mut self, value: bool) {
-        self.ignore_extensions = value;
+    pub fn complexity(&self) -> Complexity {
+        Complexity::saturating_from(self.complexity)
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn ignore_extensions(&self) -> bool {
-        self.ignore_extensions
+    pub fn set_extensions(&mut self, extensions: Extensions) {
+        self.ignore_extensions = extensions == Extensions::Disabled;
+    }
+
+    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    pub fn extensions(&self) -> Extensions {
+        if self.ignore_extensions {
+            Extensions::Disabled
+        } else {
+            Extensions::Enabled
+        }
     }
 
     /// Enable or disable OSCE bandwidth extension (BWE).
@@ -502,16 +516,20 @@ impl OpusDecoder {
     /// audio to fullband using a neural network.
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn set_osce_bwe(&mut self, value: bool) {
-        self.dec_control.enable_osce_bwe = value;
+    pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
+        self.dec_control.enable_osce_bwe = bwe == OsceBwe::Enabled;
     }
 
     /// Returns whether OSCE bandwidth extension is enabled.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn osce_bwe(&self) -> bool {
-        self.dec_control.enable_osce_bwe
+    pub fn osce_bwe(&self) -> OsceBwe {
+        if self.dec_control.enable_osce_bwe {
+            OsceBwe::Enabled
+        } else {
+            OsceBwe::Disabled
+        }
     }
 
     /// Loads the built-in deep PLC and OSCE models, replacing any loaded from a blob.

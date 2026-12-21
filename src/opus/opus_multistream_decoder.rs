@@ -2,9 +2,11 @@
 //!
 //! Upstream C: `src/opus_multistream_decoder.c`
 
+#[cfg(feature = "osce")]
+use crate::enums::OsceBwe;
 use crate::{
     celt::float_cast::{float2int, float2int16},
-    enums::{Channels, SampleRate},
+    enums::{Bandwidth, Channels, Complexity, Extensions, PhaseInversion, SampleRate},
     error::Error,
     opus::{
         opus_decoder::{OpusDecoder, opus_packet_get_nb_samples_raw},
@@ -100,12 +102,13 @@ impl OpusMSDecoder {
         }
     }
 
-    /// Return decoder sample rate in Hz.
+    /// Return decoder sample rate.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_init
     #[inline]
-    pub fn sample_rate(&self) -> i32 {
-        self.sample_rate
+    pub fn sample_rate(&self) -> SampleRate {
+        // `new` takes a `SampleRate`, so the fallback is never used.
+        SampleRate::try_from(self.sample_rate).unwrap_or(SampleRate::Hz48000)
     }
 
     /// Return the channel mapping layout.
@@ -321,19 +324,18 @@ impl OpusMSDecoder {
     /// Set complexity for all child decoders.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), Error> {
+    pub fn set_complexity(&mut self, complexity: Complexity) {
         for decoder in &mut self.decoders {
-            decoder.set_complexity(complexity)?;
+            decoder.set_complexity(complexity);
         }
-        Ok(())
     }
 
     /// Enable or disable packet extension parsing.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn set_ignore_extensions(&mut self, ignore: bool) {
+    pub fn set_extensions(&mut self, extensions: Extensions) {
         for decoder in &mut self.decoders {
-            decoder.set_ignore_extensions(ignore);
+            decoder.set_extensions(extensions);
         }
     }
 
@@ -341,18 +343,18 @@ impl OpusMSDecoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn set_osce_bwe(&mut self, enabled: bool) {
+    pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
         for decoder in &mut self.decoders {
-            decoder.set_osce_bwe(enabled);
+            decoder.set_osce_bwe(bwe);
         }
     }
 
     /// Enable or disable phase inversion in intensity stereo.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         for decoder in &mut self.decoders {
-            decoder.set_phase_inversion_disabled(disabled);
+            decoder.set_phase_inversion(phase_inversion);
         }
     }
 
@@ -388,31 +390,26 @@ impl OpusMSDecoder {
     /// Return current packet bandwidth.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn bandwidth(&self) -> i32 {
-        self.decoders
-            .first()
-            .map(OpusDecoder::bandwidth)
-            .unwrap_or(0)
+    pub fn bandwidth(&self) -> Option<Bandwidth> {
+        self.decoders.first().and_then(OpusDecoder::bandwidth)
     }
 
     /// Return current complexity setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn complexity(&self) -> i32 {
+    pub fn complexity(&self) -> Complexity {
         self.decoders
             .first()
-            .map(OpusDecoder::complexity)
-            .unwrap_or(0)
+            .map_or(Complexity::saturating_from(0), OpusDecoder::complexity)
     }
 
-    /// Return whether phase inversion is disabled.
+    /// Return the phase inversion setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn phase_inversion_disabled(&self) -> bool {
+    pub fn phase_inversion(&self) -> PhaseInversion {
         self.decoders
             .first()
-            .map(OpusDecoder::phase_inversion_disabled)
-            .unwrap_or(false)
+            .map_or(PhaseInversion::Enabled, OpusDecoder::phase_inversion)
     }
 
     /// Return duration of last decoded packet in samples per channel.
@@ -425,25 +422,23 @@ impl OpusMSDecoder {
             .unwrap_or(0)
     }
 
-    /// Return whether packet extensions are ignored.
+    /// Return the packet extension setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn ignore_extensions(&self) -> bool {
+    pub fn extensions(&self) -> Extensions {
         self.decoders
             .first()
-            .map(OpusDecoder::ignore_extensions)
-            .unwrap_or(false)
+            .map_or(Extensions::Enabled, OpusDecoder::extensions)
     }
 
     /// Return whether OSCE BWE is enabled.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn osce_bwe(&self) -> bool {
+    pub fn osce_bwe(&self) -> OsceBwe {
         self.decoders
             .first()
-            .map(OpusDecoder::osce_bwe)
-            .unwrap_or(false)
+            .map_or(OsceBwe::Disabled, OpusDecoder::osce_bwe)
     }
 }
 

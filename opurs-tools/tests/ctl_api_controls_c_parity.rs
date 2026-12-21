@@ -18,6 +18,8 @@ use libopus_sys::{
     opus_decoder_create as c_opus_decoder_create, opus_decoder_ctl as c_opus_decoder_ctl,
     opus_decoder_destroy as c_opus_decoder_destroy,
 };
+#[cfg(all(feature = "osce", feature = "dnn"))]
+use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::internals::OPUS_APPLICATION_AUDIO;
 #[cfg(feature = "qext")]
@@ -44,6 +46,8 @@ use opurs::{
 };
 #[cfg(any(feature = "qext", feature = "dnn"))]
 use opurs::{Channels, OpusDecoder, SampleRate};
+#[cfg(feature = "qext")]
+use opurs::{Complexity, Extensions, Qext};
 #[cfg(feature = "qext")]
 use opurs::{opus_multistream_packet_unpad, opus_packet_pad, opus_packet_unpad};
 
@@ -319,10 +323,10 @@ fn decode_qext_header_c(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
 #[cfg(feature = "qext")]
 fn decode_single_raw(
     packet: &[u8],
-    ignore_extensions: bool,
+    extensions: Extensions,
 ) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
     let mut dec = OpusDecoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
-    dec.set_ignore_extensions(ignore_extensions);
+    dec.set_extensions(extensions);
 
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 2];
     let ret = dec.decode(packet, &mut pcm, FRAME_SIZE_20MS_96K, false);
@@ -330,11 +334,11 @@ fn decode_single_raw(
 }
 
 #[cfg(feature = "qext")]
-fn decode_single_c(packet: &[u8], ignore_extensions: bool) -> (i32, Vec<i16>, u32) {
+fn decode_single_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
     let mut err = 0i32;
     let dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &mut err as *mut _) };
     assert!(!dec.is_null(), "c decoder create failed: {err}");
-    if ignore_extensions {
+    if extensions == Extensions::Disabled {
         let set_ret = unsafe { c_opus_decoder_ctl(dec, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, 1i32) };
         assert_eq!(set_ret, 0, "c set ignore_extensions failed: {set_ret}");
     }
@@ -358,8 +362,8 @@ fn decode_single_c(packet: &[u8], ignore_extensions: bool) -> (i32, Vec<i16>, u3
 }
 
 #[cfg(feature = "qext")]
-fn decode_single(packet: &[u8], ignore_extensions: bool) -> (Vec<i16>, u32) {
-    let (ret, pcm, final_range) = decode_single_raw(packet, ignore_extensions);
+fn decode_single(packet: &[u8], extensions: Extensions) -> (Vec<i16>, u32) {
+    let (ret, pcm, final_range) = decode_single_raw(packet, extensions);
     assert_eq!(
         ret.unwrap(),
         FRAME_SIZE_20MS_96K as usize,
@@ -371,11 +375,11 @@ fn decode_single(packet: &[u8], ignore_extensions: bool) -> (Vec<i16>, u32) {
 #[cfg(feature = "qext")]
 fn decode_ms_raw(
     packet: &[u8],
-    ignore_extensions: bool,
+    extensions: Extensions,
 ) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
     let mut dec =
         OpusMSDecoder::new(SampleRate::Hz96000, 2, 1, 1, &[0, 1]).expect("ms decoder create");
-    dec.set_ignore_extensions(ignore_extensions);
+    dec.set_extensions(extensions);
 
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 2];
     let ret = dec.decode(packet, &mut pcm, FRAME_SIZE_20MS_96K, false);
@@ -383,14 +387,14 @@ fn decode_ms_raw(
 }
 
 #[cfg(feature = "qext")]
-fn decode_ms_c(packet: &[u8], ignore_extensions: bool) -> (i32, Vec<i16>, u32) {
+fn decode_ms_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
     let mut err = 0i32;
     let mapping = [0u8, 1u8];
     let dec = unsafe {
         c_opus_multistream_decoder_create(SAMPLE_RATE_96K, 2, 1, 1, mapping.as_ptr(), &mut err)
     };
     assert!(!dec.is_null(), "c ms decoder create failed: {err}");
-    if ignore_extensions {
+    if extensions == Extensions::Disabled {
         let set_ret = unsafe {
             c_opus_multistream_decoder_ctl(dec, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, 1i32)
         };
@@ -417,8 +421,8 @@ fn decode_ms_c(packet: &[u8], ignore_extensions: bool) -> (i32, Vec<i16>, u32) {
 }
 
 #[cfg(feature = "qext")]
-fn decode_ms(packet: &[u8], ignore_extensions: bool) -> (Vec<i16>, u32) {
-    let (ret, pcm, final_range) = decode_ms_raw(packet, ignore_extensions);
+fn decode_ms(packet: &[u8], extensions: Extensions) -> (Vec<i16>, u32) {
+    let (ret, pcm, final_range) = decode_ms_raw(packet, extensions);
     assert_eq!(
         ret.unwrap(),
         FRAME_SIZE_20MS_96K as usize,
@@ -454,15 +458,10 @@ fn decode_projection(
     streams: i32,
     coupled_streams: i32,
     demixing: &[u8],
-    ignore_extensions: bool,
+    extensions: Extensions,
 ) -> (Vec<i16>, u32) {
-    let (ret, pcm, final_range) = decode_projection_raw(
-        packet,
-        streams,
-        coupled_streams,
-        demixing,
-        ignore_extensions,
-    );
+    let (ret, pcm, final_range) =
+        decode_projection_raw(packet, streams, coupled_streams, demixing, extensions);
     assert_eq!(
         ret.unwrap(),
         FRAME_SIZE_20MS_96K as usize,
@@ -477,12 +476,12 @@ fn decode_projection_raw(
     streams: i32,
     coupled_streams: i32,
     demixing: &[u8],
-    ignore_extensions: bool,
+    extensions: Extensions,
 ) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
     let mut dec =
         OpusProjectionDecoder::new(SampleRate::Hz96000, 4, streams, coupled_streams, demixing)
             .expect("projection decoder create");
-    dec.set_ignore_extensions(ignore_extensions);
+    dec.set_extensions(extensions);
 
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 4];
     let ret = dec.decode(packet, &mut pcm, FRAME_SIZE_20MS_96K, false);
@@ -495,7 +494,7 @@ fn decode_projection_c(
     streams: i32,
     coupled_streams: i32,
     demixing: &[u8],
-    ignore_extensions: bool,
+    extensions: Extensions,
 ) -> (i32, Vec<i16>, u32) {
     let mut err = 0i32;
     let dec = unsafe {
@@ -510,7 +509,7 @@ fn decode_projection_c(
         )
     };
     assert!(!dec.is_null(), "c projection decoder create failed: {err}");
-    if ignore_extensions {
+    if extensions == Extensions::Disabled {
         let set_ret =
             unsafe { opus_projection_decoder_ctl(dec, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, 1i32) };
         assert_eq!(
@@ -719,15 +718,15 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
         unsafe { c_opus_encoder_create(SAMPLE_RATE_96K, 2, OPUS_APPLICATION_AUDIO, &mut c_err) };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_err}");
 
-    for enabled in [false, true, false] {
-        rust_enc.set_qext(enabled);
-        let set_ret = unsafe { c_opus_encoder_ctl(c_enc, OPUS_SET_QEXT_REQUEST, enabled as i32) };
+    for qext in [Qext::Disabled, Qext::Enabled, Qext::Disabled] {
+        rust_enc.set_qext(qext);
+        let set_ret = unsafe { c_opus_encoder_ctl(c_enc, OPUS_SET_QEXT_REQUEST, i32::from(qext)) };
         assert_eq!(set_ret, 0, "c encoder set qext failed: {set_ret}");
 
         let mut c_qext = 0i32;
         let get_ret = unsafe { c_opus_encoder_ctl(c_enc, OPUS_GET_QEXT_REQUEST, &mut c_qext) };
         assert_eq!(get_ret, 0, "c encoder get qext failed: {get_ret}");
-        assert_eq!(rust_enc.qext() as i32, c_qext);
+        assert_eq!(i32::from(rust_enc.qext()), c_qext);
     }
     unsafe { c_opus_encoder_destroy(c_enc) };
 
@@ -736,11 +735,14 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
     let c_dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
-    for enabled in [false, true, false] {
-        rust_dec.set_ignore_extensions(enabled);
-        let set_ret = unsafe {
-            c_opus_decoder_ctl(c_dec, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, enabled as i32)
-        };
+    for extensions in [
+        Extensions::Enabled,
+        Extensions::Disabled,
+        Extensions::Enabled,
+    ] {
+        rust_dec.set_extensions(extensions);
+        let request = OPUS_SET_IGNORE_EXTENSIONS_REQUEST;
+        let set_ret = unsafe { c_opus_decoder_ctl(c_dec, request, i32::from(extensions)) };
         assert_eq!(
             set_ret, 0,
             "c decoder set ignore_extensions failed: {set_ret}"
@@ -753,7 +755,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
             get_ret, 0,
             "c decoder get ignore_extensions failed: {get_ret}"
         );
-        assert_eq!(rust_dec.ignore_extensions() as i32, c_ignore);
+        assert_eq!(i32::from(rust_dec.extensions()), c_ignore);
     }
     unsafe { c_opus_decoder_destroy(c_dec) };
 
@@ -774,10 +776,10 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
     };
     assert!(!c_ms_enc.is_null(), "c ms encoder create failed: {c_err}");
 
-    for enabled in [false, true, false] {
-        rust_ms_enc.set_qext(enabled);
+    for qext in [Qext::Disabled, Qext::Enabled, Qext::Disabled] {
+        rust_ms_enc.set_qext(qext);
         let set_ret = unsafe {
-            c_opus_multistream_encoder_ctl(c_ms_enc, OPUS_SET_QEXT_REQUEST, enabled as i32)
+            c_opus_multistream_encoder_ctl(c_ms_enc, OPUS_SET_QEXT_REQUEST, i32::from(qext))
         };
         assert_eq!(set_ret, 0, "c ms encoder set qext failed: {set_ret}");
 
@@ -785,7 +787,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
         let get_ret =
             unsafe { c_opus_multistream_encoder_ctl(c_ms_enc, OPUS_GET_QEXT_REQUEST, &mut c_qext) };
         assert_eq!(get_ret, 0, "c ms encoder get qext failed: {get_ret}");
-        assert_eq!(rust_ms_enc.qext() as i32, c_qext);
+        assert_eq!(i32::from(rust_ms_enc.qext()), c_qext);
     }
     unsafe { c_opus_multistream_encoder_destroy(c_ms_enc) };
 }
@@ -796,9 +798,9 @@ fn decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
     for seed in 1..=40u32 {
         let mut enc = OpusEncoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
             .expect("encoder create");
-        enc.set_bitrate(Bitrate::Bits(128_000));
-        enc.set_complexity(10).expect("set complexity");
-        enc.set_qext(true);
+        enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
+        enc.set_complexity(Complexity::try_from(10).unwrap());
+        enc.set_qext(Qext::Enabled);
 
         let pcm = stereo_pcm(seed);
         let mut packet = vec![0u8; 4000];
@@ -815,13 +817,15 @@ fn decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
         let unpadded_len = opus_packet_unpad(&mut unpadded).expect("packet unpad failed");
         unpadded.truncate(unpadded_len);
 
-        let (pcm_with_ext, rng_with_ext) = decode_single(&packet, false);
-        let (pcm_ignored, rng_ignored) = decode_single(&packet, true);
-        let (pcm_unpadded, rng_unpadded) = decode_single(&unpadded, false);
+        let (pcm_with_ext, rng_with_ext) = decode_single(&packet, Extensions::Enabled);
+        let (pcm_ignored, rng_ignored) = decode_single(&packet, Extensions::Disabled);
+        let (pcm_unpadded, rng_unpadded) = decode_single(&unpadded, Extensions::Enabled);
         {
-            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) = decode_single_c(&packet, false);
+            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) =
+                decode_single_c(&packet, Extensions::Enabled);
             assert_eq!(c_ret_with_ext, FRAME_SIZE_20MS_96K);
-            let (c_ret_ignore, c_pcm_ignore, c_rng_ignore) = decode_single_c(&packet, true);
+            let (c_ret_ignore, c_pcm_ignore, c_rng_ignore) =
+                decode_single_c(&packet, Extensions::Disabled);
             assert_eq!(c_ret_ignore, FRAME_SIZE_20MS_96K);
             if pcm_with_ext != c_pcm_with_ext {
                 let first_diff = pcm_with_ext
@@ -877,7 +881,7 @@ rust_qext_hdr={rust_hdr:?}, c_qext_hdr={c_hdr:?}",
             assert_eq!(rng_ignored, c_rng_ignore);
 
             let (c_ret_unpadded, c_pcm_unpadded, c_rng_unpadded) =
-                decode_single_c(&unpadded, false);
+                decode_single_c(&unpadded, Extensions::Enabled);
             assert_eq!(c_ret_unpadded, FRAME_SIZE_20MS_96K);
             assert_eq!(pcm_unpadded, c_pcm_unpadded);
             assert_eq!(rng_unpadded, c_rng_unpadded);
@@ -906,9 +910,9 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
     for seed in 1..=40u32 {
         let mut enc = OpusMSEncoder::new(SampleRate::Hz96000, 2, 1, 1, &[0, 1], Application::Audio)
             .expect("ms encoder create");
-        enc.set_bitrate(Bitrate::Bits(128_000));
-        enc.set_complexity(10).expect("set complexity");
-        enc.set_qext(true);
+        enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
+        enc.set_complexity(Complexity::try_from(10).unwrap());
+        enc.set_qext(Qext::Enabled);
 
         let pcm = stereo_pcm(seed.wrapping_add(1000));
         let mut packet = vec![0u8; 4000];
@@ -929,16 +933,18 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
             .expect("multistream packet unpad failed");
         unpadded.truncate(unpadded_len);
 
-        let (pcm_with_ext, rng_with_ext) = decode_ms(&packet, false);
-        let (pcm_ignored, rng_ignored) = decode_ms(&packet, true);
-        let (pcm_unpadded, rng_unpadded) = decode_ms(&unpadded, false);
+        let (pcm_with_ext, rng_with_ext) = decode_ms(&packet, Extensions::Enabled);
+        let (pcm_ignored, rng_ignored) = decode_ms(&packet, Extensions::Disabled);
+        let (pcm_unpadded, rng_unpadded) = decode_ms(&unpadded, Extensions::Enabled);
         {
-            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) = decode_ms_c(&packet, false);
+            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) =
+                decode_ms_c(&packet, Extensions::Enabled);
             assert_eq!(c_ret_with_ext, FRAME_SIZE_20MS_96K);
             assert_eq!(pcm_with_ext, c_pcm_with_ext);
             assert_eq!(rng_with_ext, c_rng_with_ext);
 
-            let (c_ret_unpadded, c_pcm_unpadded, c_rng_unpadded) = decode_ms_c(&unpadded, false);
+            let (c_ret_unpadded, c_pcm_unpadded, c_rng_unpadded) =
+                decode_ms_c(&unpadded, Extensions::Enabled);
             assert_eq!(c_ret_unpadded, FRAME_SIZE_20MS_96K);
             assert_eq!(pcm_unpadded, c_pcm_unpadded);
             assert_eq!(rng_unpadded, c_rng_unpadded);
@@ -969,9 +975,9 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
 #[test]
 fn projection_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
     let (mut enc, streams, coupled_streams, demixing) = make_projection_codec_pair();
-    enc.set_bitrate(Bitrate::Bits(256_000));
-    enc.set_complexity(10).expect("set complexity");
-    enc.set_qext(true);
+    enc.set_bitrate(Bitrate::BitsPerSecond(256_000));
+    enc.set_complexity(Complexity::try_from(10).unwrap());
+    enc.set_qext(Qext::Enabled);
 
     for seed in 1..=60u32 {
         let pcm = quad_pcm(seed.wrapping_add(2000));
@@ -991,21 +997,46 @@ fn projection_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_pa
         };
         unpadded.truncate(unpadded_len);
 
-        let (pcm_with_ext, rng_with_ext) =
-            decode_projection(&packet, streams, coupled_streams, &demixing, false);
-        let (pcm_ignored, rng_ignored) =
-            decode_projection(&packet, streams, coupled_streams, &demixing, true);
-        let (pcm_unpadded, rng_unpadded) =
-            decode_projection(&unpadded, streams, coupled_streams, &demixing, false);
+        let (pcm_with_ext, rng_with_ext) = decode_projection(
+            &packet,
+            streams,
+            coupled_streams,
+            &demixing,
+            Extensions::Enabled,
+        );
+        let (pcm_ignored, rng_ignored) = decode_projection(
+            &packet,
+            streams,
+            coupled_streams,
+            &demixing,
+            Extensions::Disabled,
+        );
+        let (pcm_unpadded, rng_unpadded) = decode_projection(
+            &unpadded,
+            streams,
+            coupled_streams,
+            &demixing,
+            Extensions::Enabled,
+        );
         {
-            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) =
-                decode_projection_c(&packet, streams, coupled_streams, &demixing, false);
+            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) = decode_projection_c(
+                &packet,
+                streams,
+                coupled_streams,
+                &demixing,
+                Extensions::Enabled,
+            );
             assert_eq!(c_ret_with_ext, FRAME_SIZE_20MS_96K);
             assert_eq!(pcm_with_ext, c_pcm_with_ext);
             assert_eq!(rng_with_ext, c_rng_with_ext);
 
-            let (c_ret_unpadded, c_pcm_unpadded, c_rng_unpadded) =
-                decode_projection_c(&unpadded, streams, coupled_streams, &demixing, false);
+            let (c_ret_unpadded, c_pcm_unpadded, c_rng_unpadded) = decode_projection_c(
+                &unpadded,
+                streams,
+                coupled_streams,
+                &demixing,
+                Extensions::Enabled,
+            );
             assert_eq!(c_ret_unpadded, FRAME_SIZE_20MS_96K);
             assert_eq!(pcm_unpadded, c_pcm_unpadded);
             assert_eq!(rng_unpadded, c_rng_unpadded);
@@ -1036,9 +1067,9 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
     for seed in 1..=80u32 {
         let mut enc = OpusEncoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
             .expect("encoder create");
-        enc.set_bitrate(Bitrate::Bits(128_000));
-        enc.set_complexity(10).expect("set complexity");
-        enc.set_qext(true);
+        enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
+        enc.set_complexity(Complexity::try_from(10).unwrap());
+        enc.set_qext(Qext::Enabled);
 
         let pcm = stereo_pcm(seed.wrapping_add(5000));
         let mut packet = vec![0u8; 4000];
@@ -1058,14 +1089,17 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
             None => continue,
         };
 
-        let (ret_ignore, pcm_ignore, rng_ignore) = decode_single_raw(&malformed, true);
+        let (ret_ignore, pcm_ignore, rng_ignore) =
+            decode_single_raw(&malformed, Extensions::Disabled);
         assert_eq!(
             ret_ignore.unwrap(),
             FRAME_SIZE_20MS_96K as usize,
             "ignore_extensions decode failed on malformed extension packet"
         );
-        let (ret_with_ext_a, pcm_with_ext_a, rng_with_ext_a) = decode_single_raw(&malformed, false);
-        let (ret_with_ext_b, pcm_with_ext_b, rng_with_ext_b) = decode_single_raw(&malformed, false);
+        let (ret_with_ext_a, pcm_with_ext_a, rng_with_ext_a) =
+            decode_single_raw(&malformed, Extensions::Enabled);
+        let (ret_with_ext_b, pcm_with_ext_b, rng_with_ext_b) =
+            decode_single_raw(&malformed, Extensions::Enabled);
         assert_eq!(
             ret_with_ext_a, ret_with_ext_b,
             "extension-aware decode return code should be deterministic on malformed extensions"
@@ -1090,7 +1124,8 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
             FRAME_SIZE_20MS_96K as usize,
             "ignore_extensions decode return code should stay valid for malformed extension packets"
         );
-        let (_ret_ignore_b, pcm_ignore_b, rng_ignore_b) = decode_single_raw(&malformed, true);
+        let (_ret_ignore_b, pcm_ignore_b, rng_ignore_b) =
+            decode_single_raw(&malformed, Extensions::Disabled);
         assert_eq!(
             pcm_ignore, pcm_ignore_b,
             "ignore_extensions decode output should be deterministic on malformed extensions"
@@ -1101,8 +1136,9 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
         );
         {
             let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) =
-                decode_single_c(&malformed, false);
-            let (c_ret_ignore, c_pcm_ignore, c_rng_ignore) = decode_single_c(&malformed, true);
+                decode_single_c(&malformed, Extensions::Enabled);
+            let (c_ret_ignore, c_pcm_ignore, c_rng_ignore) =
+                decode_single_c(&malformed, Extensions::Disabled);
             let ret_with_ext_a_i32 = match ret_with_ext_a {
                 Ok(v) => v as i32,
                 Err(e) => i32::from(e),
@@ -1174,9 +1210,9 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
     for seed in 1..=80u32 {
         let mut enc = OpusMSEncoder::new(SampleRate::Hz96000, 2, 1, 1, &[0, 1], Application::Audio)
             .expect("ms encoder create");
-        enc.set_bitrate(Bitrate::Bits(128_000));
-        enc.set_complexity(10).expect("set complexity");
-        enc.set_qext(true);
+        enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
+        enc.set_complexity(Complexity::try_from(10).unwrap());
+        enc.set_qext(Qext::Enabled);
 
         let pcm = stereo_pcm(seed.wrapping_add(6000));
         let mut packet = vec![0u8; 4000];
@@ -1193,13 +1229,15 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
             None => continue,
         };
 
-        let (ret_ignore, pcm_ignore_a, rng_ignore_a) = decode_ms_raw(&malformed, true);
+        let (ret_ignore, pcm_ignore_a, rng_ignore_a) =
+            decode_ms_raw(&malformed, Extensions::Disabled);
         assert_eq!(
             ret_ignore.unwrap(),
             FRAME_SIZE_20MS_96K as usize,
             "multistream ignore_extensions decode failed on malformed extension packet"
         );
-        let (_ret_ignore_b, pcm_ignore_b, rng_ignore_b) = decode_ms_raw(&malformed, true);
+        let (_ret_ignore_b, pcm_ignore_b, rng_ignore_b) =
+            decode_ms_raw(&malformed, Extensions::Disabled);
         assert_eq!(
             pcm_ignore_a,
             pcm_ignore_b,
@@ -1213,8 +1251,10 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
             malformed.len()
         );
 
-        let (ret_with_ext_a, pcm_with_ext_a, rng_with_ext_a) = decode_ms_raw(&malformed, false);
-        let (ret_with_ext_b, pcm_with_ext_b, rng_with_ext_b) = decode_ms_raw(&malformed, false);
+        let (ret_with_ext_a, pcm_with_ext_a, rng_with_ext_a) =
+            decode_ms_raw(&malformed, Extensions::Enabled);
+        let (ret_with_ext_b, pcm_with_ext_b, rng_with_ext_b) =
+            decode_ms_raw(&malformed, Extensions::Enabled);
         assert_eq!(
             ret_with_ext_a, ret_with_ext_b,
             "multistream extension-aware decode return code should be deterministic"
@@ -1235,7 +1275,8 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
             );
         }
         {
-            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) = decode_ms_c(&malformed, false);
+            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) =
+                decode_ms_c(&malformed, Extensions::Enabled);
             let ret_with_ext_a_i32 = match ret_with_ext_a {
                 Ok(v) => v as i32,
                 Err(e) => i32::from(e),
@@ -1276,7 +1317,7 @@ rust_rng_with_ext={}, c_rng_with_ext={}",
             malformed_unpadded.truncate(malformed_unpadded_len);
 
             let (c_ret_ignore, c_pcm_ignore, c_rng_ignore) =
-                decode_ms_c(&malformed_unpadded, false);
+                decode_ms_c(&malformed_unpadded, Extensions::Enabled);
             let ret_ignore_i32 = match ret_ignore {
                 Ok(v) => v as i32,
                 Err(e) => i32::from(e),
@@ -1304,9 +1345,9 @@ rust_rng_with_ext={}, c_rng_with_ext={}",
 #[test]
 fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
     let (mut enc, streams, coupled_streams, demixing) = make_projection_codec_pair();
-    enc.set_bitrate(Bitrate::Bits(256_000));
-    enc.set_complexity(10).expect("set complexity");
-    enc.set_qext(true);
+    enc.set_bitrate(Bitrate::BitsPerSecond(256_000));
+    enc.set_complexity(Complexity::try_from(10).unwrap());
+    enc.set_qext(Qext::Enabled);
 
     for seed in 1..=100u32 {
         let packet = match build_projection_packet_with_forced_qext(
@@ -1324,15 +1365,25 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
             None => continue,
         };
 
-        let (ret_ignore, pcm_ignore_a, rng_ignore_a) =
-            decode_projection_raw(&malformed, streams, coupled_streams, &demixing, true);
+        let (ret_ignore, pcm_ignore_a, rng_ignore_a) = decode_projection_raw(
+            &malformed,
+            streams,
+            coupled_streams,
+            &demixing,
+            Extensions::Disabled,
+        );
         assert_eq!(
             ret_ignore.unwrap(),
             FRAME_SIZE_20MS_96K as usize,
             "projection ignore_extensions decode failed on mutated extension packet"
         );
-        let (_ret_ignore_b, pcm_ignore_b, rng_ignore_b) =
-            decode_projection_raw(&malformed, streams, coupled_streams, &demixing, true);
+        let (_ret_ignore_b, pcm_ignore_b, rng_ignore_b) = decode_projection_raw(
+            &malformed,
+            streams,
+            coupled_streams,
+            &demixing,
+            Extensions::Disabled,
+        );
         assert_eq!(
             pcm_ignore_a, pcm_ignore_b,
             "projection ignore_extensions decode output should be deterministic"
@@ -1342,10 +1393,20 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
             "projection ignore_extensions decode final range should be deterministic"
         );
 
-        let (ret_with_ext_a, pcm_with_ext_a, rng_with_ext_a) =
-            decode_projection_raw(&malformed, streams, coupled_streams, &demixing, false);
-        let (ret_with_ext_b, pcm_with_ext_b, rng_with_ext_b) =
-            decode_projection_raw(&malformed, streams, coupled_streams, &demixing, false);
+        let (ret_with_ext_a, pcm_with_ext_a, rng_with_ext_a) = decode_projection_raw(
+            &malformed,
+            streams,
+            coupled_streams,
+            &demixing,
+            Extensions::Enabled,
+        );
+        let (ret_with_ext_b, pcm_with_ext_b, rng_with_ext_b) = decode_projection_raw(
+            &malformed,
+            streams,
+            coupled_streams,
+            &demixing,
+            Extensions::Enabled,
+        );
         assert_eq!(
             ret_with_ext_a, ret_with_ext_b,
             "projection extension-aware decode return code should be deterministic"
@@ -1366,8 +1427,13 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
             );
         }
         {
-            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) =
-                decode_projection_c(&malformed, streams, coupled_streams, &demixing, false);
+            let (c_ret_with_ext, c_pcm_with_ext, c_rng_with_ext) = decode_projection_c(
+                &malformed,
+                streams,
+                coupled_streams,
+                &demixing,
+                Extensions::Enabled,
+            );
             let ret_with_ext_a_i32 = match ret_with_ext_a {
                 Ok(v) => v as i32,
                 Err(e) => i32::from(e),
@@ -1401,7 +1467,7 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
                 streams,
                 coupled_streams,
                 &demixing,
-                false,
+                Extensions::Enabled,
             );
             let ret_ignore_i32 = match ret_ignore {
                 Ok(v) => v as i32,
@@ -1435,17 +1501,17 @@ fn osce_bwe_ctl_get_path_matches_c() {
     let c_dec = unsafe { c_opus_decoder_create(48_000, 1, &mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
-    for enabled in [false, true, false] {
-        rust_dec.set_osce_bwe(enabled);
+    for bwe in [OsceBwe::Disabled, OsceBwe::Enabled, OsceBwe::Disabled] {
+        rust_dec.set_osce_bwe(bwe);
         let set_ret =
-            unsafe { c_opus_decoder_ctl(c_dec, OPUS_SET_OSCE_BWE_REQUEST, enabled as i32) };
+            unsafe { c_opus_decoder_ctl(c_dec, OPUS_SET_OSCE_BWE_REQUEST, i32::from(bwe)) };
         assert_eq!(set_ret, 0, "c decoder set osce_bwe failed: {set_ret}");
 
         let mut c_osce_bwe = 0i32;
         let get_ret =
             unsafe { c_opus_decoder_ctl(c_dec, OPUS_GET_OSCE_BWE_REQUEST, &mut c_osce_bwe) };
         assert_eq!(get_ret, 0, "c decoder get osce_bwe failed: {get_ret}");
-        assert_eq!(rust_dec.osce_bwe() as i32, c_osce_bwe);
+        assert_eq!(i32::from(rust_dec.osce_bwe()), c_osce_bwe);
     }
     unsafe { c_opus_decoder_destroy(c_dec) };
 }

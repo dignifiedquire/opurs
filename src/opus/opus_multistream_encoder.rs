@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/opus_multistream_encoder.c`
 
+#[cfg(feature = "qext")]
+use crate::enums::Qext;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
@@ -9,17 +11,19 @@ use crate::{
         mathops::celt_log2, mdct::mdct_forward, modes::OpusCustomMode, pitch::celt_inner_prod,
         quant_bands::amp2_log2,
     },
-    enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal},
+    enums::{
+        Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec,
+        LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
+    },
     error::Error,
     opus::{
         analysis::DownmixInput,
         opus_defines::{
             OPUS_APPLICATION_RESTRICTED_SILK, OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL,
-            OPUS_INTERNAL_ERROR, OPUS_OK, OPUS_UNIMPLEMENTED,
+            OPUS_FRAMESIZE_ARG, OPUS_INTERNAL_ERROR, OPUS_OK, OPUS_UNIMPLEMENTED,
         },
         opus_encoder::{OpusEncoder, bitrate_to_bits, bits_to_bitrate, frame_size_select},
         opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
-        opus_private::MODE_CELT_ONLY,
         repacketizer::OpusRepacketizer,
     },
 };
@@ -105,7 +109,7 @@ pub struct OpusMSEncoder {
     mapping_type: MappingType,
     /// The stream carrying the LFE channel, or -1.
     lfe_stream: i32,
-    variable_duration: FrameSize,
+    variable_duration: Option<FrameDuration>,
     arch: Arch,
     /// The MDCT overlap of each channel's surround analysis.
     window_mem: Vec<f32>,
@@ -271,7 +275,7 @@ impl OpusMSEncoder {
             requested_bitrate: Bitrate::Auto,
             mapping_type,
             lfe_stream,
-            variable_duration: FrameSize::Arg,
+            variable_duration: None,
             arch: opus_select_arch(),
             window_mem: vec![0.0; surround_channels * MAX_OVERLAP],
             preemph_mem: vec![0.0; surround_channels],
@@ -385,22 +389,27 @@ impl OpusMSEncoder {
         self.config.layout()
     }
 
-    /// Return encoder sample rate in Hz.
+    /// Return encoder sample rate.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_init
     #[inline]
-    pub fn sample_rate(&self) -> i32 {
-        self.config.sample_rate()
+    pub fn sample_rate(&self) -> SampleRate {
+        // The config holds the rate of a `SampleRate`, so the fallback is never used.
+        SampleRate::try_from(self.config.sample_rate()).unwrap_or(SampleRate::Hz48000)
     }
 
     /// Returns the first stream's application mode.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[inline]
-    pub fn application(&self) -> i32 {
-        self.encoders
+    pub fn application(&self) -> Application {
+        let application = self
+            .encoders
             .first()
-            .map_or(self.config.application(), |encoder| encoder.application)
+            .map_or(self.config.application(), |encoder| encoder.application);
+        // Every stream and the config hold the code of an `Application`, so the fallback is
+        // never used.
+        Application::try_from(application).unwrap_or(Application::Audio)
     }
 
     /// Resets every stream encoder and the surround analysis state.
@@ -438,15 +447,21 @@ impl OpusMSEncoder {
 
     /// Sets the total bitrate the next encode splits across the streams.
     ///
-    /// Clamps explicit bitrates to 500 to 750,000 bits per second per channel and ignores
-    /// values of 0 or less.
+    /// Clamps explicit bitrates to 500 to 750,000 bits per second per channel and ignores 0.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
         let channels = self.layout().channels();
         self.requested_bitrate = match bitrate {
-            Bitrate::Bits(bps) if bps <= 0 => return,
-            Bitrate::Bits(bps) => Bitrate::Bits(bps.max(500 * channels).min(750_000 * channels)),
+            Bitrate::BitsPerSecond(0) => return,
+            Bitrate::BitsPerSecond(bps) => {
+                let bps = i32::try_from(bps).unwrap_or(i32::MAX);
+                Bitrate::BitsPerSecond(
+                    bps.max(500 * channels)
+                        .min(750_000 * channels)
+                        .cast_unsigned(),
+                )
+            }
             other => other,
         };
     }
@@ -454,10 +469,9 @@ impl OpusMSEncoder {
     /// Set encoder application mode for all child encoders.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_application(&mut self, application: i32) -> Result<(), Error> {
-        let app = Application::try_from(application).map_err(|_| Error::BadArg)?;
+    pub fn set_application(&mut self, application: Application) -> Result<(), Error> {
         for encoder in &mut self.encoders {
-            encoder.set_application(app)?;
+            encoder.set_application(application)?;
         }
         Ok(())
     }
@@ -465,28 +479,18 @@ impl OpusMSEncoder {
     /// Set encoder complexity for all child encoders.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), Error> {
+    pub fn set_complexity(&mut self, complexity: Complexity) {
         for encoder in &mut self.encoders {
-            encoder.set_complexity(complexity)?;
-        }
-        Ok(())
-    }
-
-    /// Enable or disable variable bitrate mode.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_vbr(&mut self, enabled: bool) {
-        for encoder in &mut self.encoders {
-            encoder.set_vbr(enabled);
+            encoder.set_complexity(complexity);
         }
     }
 
-    /// Enable or disable VBR constraint.
+    /// Set the bitrate control mode for all child encoders.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_vbr_constraint(&mut self, enabled: bool) {
+    pub fn set_rate_control(&mut self, rate_control: RateControl) {
         for encoder in &mut self.encoders {
-            encoder.set_vbr_constraint(enabled);
+            encoder.set_rate_control(rate_control);
         }
     }
 
@@ -520,29 +524,27 @@ impl OpusMSEncoder {
     /// Enable or disable in-band FEC.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_inband_fec(&mut self, value: i32) -> Result<(), Error> {
+    pub fn set_inband_fec(&mut self, fec: InbandFec) {
         for encoder in &mut self.encoders {
-            encoder.set_inband_fec(value)?;
+            encoder.set_inband_fec(fec);
         }
-        Ok(())
     }
 
     /// Set expected packet loss percentage.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, pct: i32) -> Result<(), Error> {
+    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
         for encoder in &mut self.encoders {
-            encoder.set_packet_loss_perc(pct)?;
+            encoder.set_packet_loss_perc(loss);
         }
-        Ok(())
     }
 
     /// Enable or disable discontinuous transmission (DTX).
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_dtx(&mut self, enabled: bool) {
+    pub fn set_dtx(&mut self, dtx: Dtx) {
         for encoder in &mut self.encoders {
-            encoder.set_dtx(enabled);
+            encoder.set_dtx(dtx);
         }
     }
 
@@ -559,36 +561,35 @@ impl OpusMSEncoder {
     /// Set input PCM bit depth hint.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_lsb_depth(&mut self, depth: i32) -> Result<(), Error> {
+    pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
         for encoder in &mut self.encoders {
-            encoder.set_lsb_depth(depth)?;
+            encoder.set_lsb_depth(depth);
         }
-        Ok(())
     }
 
     /// Set expert frame duration request.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_expert_frame_duration(&mut self, fs: FrameSize) {
+    pub fn set_expert_frame_duration(&mut self, duration: Option<FrameDuration>) {
         // Upstream leaves the streams' durations unchanged.
-        self.variable_duration = fs;
+        self.variable_duration = duration;
     }
 
     /// Enable or disable inter-frame prediction.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_prediction_disabled(&mut self, disabled: bool) {
+    pub fn set_prediction(&mut self, prediction: Prediction) {
         for encoder in &mut self.encoders {
-            encoder.set_prediction_disabled(disabled);
+            encoder.set_prediction(prediction);
         }
     }
 
     /// Enable or disable phase inversion in intensity stereo.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         for encoder in &mut self.encoders {
-            encoder.set_phase_inversion_disabled(disabled);
+            encoder.set_phase_inversion(phase_inversion);
         }
     }
 
@@ -596,9 +597,9 @@ impl OpusMSEncoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[cfg(feature = "qext")]
-    pub fn set_qext(&mut self, enabled: bool) {
+    pub fn set_qext(&mut self, qext: Qext) {
         for encoder in &mut self.encoders {
-            encoder.set_qext(enabled);
+            encoder.set_qext(qext);
         }
     }
 
@@ -626,38 +627,26 @@ impl OpusMSEncoder {
     /// Return current complexity setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn complexity(&self) -> i32 {
+    pub fn complexity(&self) -> Complexity {
         self.encoders
             .first()
-            .map(OpusEncoder::complexity)
-            .unwrap_or(0)
+            .map_or(Complexity::saturating_from(0), OpusEncoder::complexity)
     }
 
-    /// Return whether VBR is enabled.
+    /// Return the bitrate control mode.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn vbr(&self) -> bool {
-        self.encoders.first().map(OpusEncoder::vbr).unwrap_or(false)
-    }
-
-    /// Return whether constrained VBR is enabled.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn vbr_constraint(&self) -> bool {
+    pub fn rate_control(&self) -> RateControl {
         self.encoders
             .first()
-            .map(OpusEncoder::vbr_constraint)
-            .unwrap_or(false)
+            .map_or(RateControl::Cbr, OpusEncoder::rate_control)
     }
 
     /// Return currently selected output bandwidth.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn bandwidth(&self) -> i32 {
-        self.encoders
-            .first()
-            .map(OpusEncoder::bandwidth)
-            .unwrap_or(0)
+    pub fn bandwidth(&self) -> Option<Bandwidth> {
+        self.encoders.first().and_then(OpusEncoder::bandwidth)
     }
 
     /// Return configured maximum bandwidth.
@@ -680,28 +669,29 @@ impl OpusMSEncoder {
     /// Return in-band FEC setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn inband_fec(&self) -> i32 {
+    pub fn inband_fec(&self) -> InbandFec {
         self.encoders
             .first()
-            .map(OpusEncoder::inband_fec)
-            .unwrap_or(0)
+            .map_or(InbandFec::Disabled, OpusEncoder::inband_fec)
     }
 
     /// Return expected packet loss percentage setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn packet_loss_perc(&self) -> i32 {
-        self.encoders
-            .first()
-            .map(OpusEncoder::packet_loss_perc)
-            .unwrap_or(0)
+    pub fn packet_loss_perc(&self) -> PacketLoss {
+        self.encoders.first().map_or(
+            PacketLoss::saturating_from(0),
+            OpusEncoder::packet_loss_perc,
+        )
     }
 
     /// Return whether DTX is enabled.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn dtx(&self) -> bool {
-        self.encoders.first().map(OpusEncoder::dtx).unwrap_or(false)
+    pub fn dtx(&self) -> Dtx {
+        self.encoders
+            .first()
+            .map_or(Dtx::Disabled, OpusEncoder::dtx)
     }
 
     /// Return forced channel setting.
@@ -714,49 +704,45 @@ impl OpusMSEncoder {
     /// Return input bit depth hint.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn lsb_depth(&self) -> i32 {
+    pub fn lsb_depth(&self) -> LsbDepth {
         self.encoders
             .first()
-            .map(OpusEncoder::lsb_depth)
-            .unwrap_or(0)
+            .map_or(LsbDepth::saturating_from(24), OpusEncoder::lsb_depth)
     }
 
     /// Return expert frame duration setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn expert_frame_duration(&self) -> FrameSize {
+    pub fn expert_frame_duration(&self) -> Option<FrameDuration> {
         self.variable_duration
     }
 
-    /// Return whether inter-frame prediction is disabled.
+    /// Return the inter-frame prediction setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn prediction_disabled(&self) -> bool {
+    pub fn prediction(&self) -> Prediction {
         self.encoders
             .first()
-            .map(OpusEncoder::prediction_disabled)
-            .unwrap_or(false)
+            .map_or(Prediction::Enabled, OpusEncoder::prediction)
     }
 
-    /// Return whether phase inversion is disabled.
+    /// Return the phase inversion setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn phase_inversion_disabled(&self) -> bool {
+    pub fn phase_inversion(&self) -> PhaseInversion {
         self.encoders
             .first()
-            .map(OpusEncoder::phase_inversion_disabled)
-            .unwrap_or(false)
+            .map_or(PhaseInversion::Enabled, OpusEncoder::phase_inversion)
     }
 
     /// Return whether QEXT is enabled.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[cfg(feature = "qext")]
-    pub fn qext(&self) -> bool {
+    pub fn qext(&self) -> Qext {
         self.encoders
             .first()
-            .map(OpusEncoder::qext)
-            .unwrap_or(false)
+            .map_or(Qext::Disabled, OpusEncoder::qext)
     }
 
     /// Return effective target bitrate for the stream set.
@@ -851,7 +837,7 @@ impl OpusMSEncoder {
     ///
     /// Upstream C: src/opus_multistream_encoder.c:rate_allocation
     fn rate_allocation(&self, frame_size: i32) -> (Vec<i32>, i32) {
-        let fs = self.sample_rate();
+        let fs = self.config.sample_rate();
         let mut rates = if self.mapping_type == MappingType::Ambisonics {
             self.ambisonics_rate_allocation(frame_size, fs)
         } else {
@@ -879,7 +865,7 @@ impl OpusMSEncoder {
         let bitrate = match self.requested_bitrate {
             Bitrate::Auto => nb_normal * (channel_offset + fs + 10000) + 8000 * nb_lfe,
             Bitrate::Max => nb_normal * 750000 + nb_lfe * 128000,
-            Bitrate::Bits(bits) => bits,
+            Bitrate::BitsPerSecond(bits) => i32::try_from(bits).unwrap_or(i32::MAX),
         };
 
         // The LFE gets a basic allocation, at most 1/20 of the rate beyond band energies.
@@ -923,7 +909,7 @@ impl OpusMSEncoder {
         let total_rate = match self.requested_bitrate {
             Bitrate::Auto => (coupled + streams) * (fs + 60 * fs / frame_size) + streams * 15000,
             Bitrate::Max => nb_channels * 750000,
-            Bitrate::Bits(bits) => bits,
+            Bitrate::BitsPerSecond(bits) => i32::try_from(bits).unwrap_or(i32::MAX),
         };
         // Ambisonic (uncoupled) and non-diegetic (coupled) streams get equal rates.
         let per_stream_rate = total_rate / streams;
@@ -953,14 +939,14 @@ impl OpusMSEncoder {
         let Some(first) = self.encoders.first() else {
             return OPUS_BAD_ARG;
         };
-        let fs = first.sample_rate();
+        let fs = first.fs;
         let vbr = first.use_vbr;
         let celt_mode = first.celt_enc.mode;
 
         let frame_size = frame_size_select(
             application,
             analysis_frame_size,
-            i32::from(self.variable_duration),
+            self.variable_duration.map_or(OPUS_FRAMESIZE_ARG, i32::from),
             fs,
         );
         if frame_size <= 0 {
@@ -1005,7 +991,8 @@ impl OpusMSEncoder {
                         max_data_bytes.min((bitrate_to_bits(rate_sum, fs, frame_size) + 4) / 8);
                 }
                 Bitrate::Max => {}
-                Bitrate::Bits(bits) => {
+                Bitrate::BitsPerSecond(bits) => {
+                    let bits = i32::try_from(bits).unwrap_or(i32::MAX);
                     max_data_bytes = max_data_bytes
                         .min(smallest_packet.max((bitrate_to_bits(bits, fs, frame_size) + 4) / 8));
                 }
@@ -1014,7 +1001,10 @@ impl OpusMSEncoder {
         let bitrate_bps = i32::from(self.requested_bitrate);
         for (s, (encoder, &rate)) in self.encoders.iter_mut().zip(&bitrates).enumerate() {
             let s = s as i32;
-            encoder.set_bitrate(Bitrate::Bits(rate));
+            // Upstream passes the raw rate, and a rate of 0 or less leaves the stream unchanged.
+            if let Ok(bitrate) = Bitrate::try_from(rate) {
+                encoder.set_bitrate(bitrate);
+            }
             match self.mapping_type {
                 MappingType::Surround => {
                     // Upstream compares the raw setting, so `OPUS_AUTO` and
@@ -1035,12 +1025,12 @@ impl OpusMSEncoder {
                     encoder.set_bandwidth(Some(bandwidth));
                     if s < coupled {
                         // Stereo CELT on coupled streams preserves the spatial image.
-                        let _ = encoder.set_force_mode(MODE_CELT_ONLY);
+                        encoder.set_force_mode(Some(Mode::CeltOnly));
                         let _ = encoder.set_force_channels(Some(Channels::Stereo));
                     }
                 }
                 MappingType::Ambisonics => {
-                    let _ = encoder.set_force_mode(MODE_CELT_ONLY);
+                    encoder.set_force_mode(Some(Mode::CeltOnly));
                 }
                 MappingType::None => {}
             }
@@ -1093,8 +1083,12 @@ impl OpusMSEncoder {
             if s != streams - 1 {
                 curr_max -= if curr_max > 253 { 2 } else { 1 };
             }
-            if vbr == 0 && s == streams - 1 {
-                encoder.set_bitrate(Bitrate::Bits(bits_to_bitrate(curr_max * 8, fs, frame_size)));
+            if vbr == 0
+                && s == streams - 1
+                && let Ok(bitrate) =
+                    Bitrate::try_from(bits_to_bitrate(curr_max * 8, fs, frame_size))
+            {
+                encoder.set_bitrate(bitrate);
             }
             let len = encoder.encode_native(
                 &buf[..frame_size as usize * stream_channels],

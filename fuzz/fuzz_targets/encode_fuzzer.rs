@@ -32,7 +32,7 @@ const SAMPLE_RATES: [SampleRate; 6] = [
 const APPLICATIONS: [Application; 5] = [
     Application::Voip,
     Application::Audio,
-    Application::LowDelay,
+    Application::RestrictedLowDelay,
     Application::RestrictedSilk,
     Application::RestrictedCelt,
 ];

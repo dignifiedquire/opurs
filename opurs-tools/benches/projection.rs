@@ -15,7 +15,8 @@ use libopus_sys::{
     opus_projection_encoder_destroy as c_opus_projection_encoder_destroy,
 };
 use opurs::{
-    Application, Bitrate, MappingMatrix, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate,
+    Application, Bitrate, Complexity, MappingMatrix, OpusProjectionDecoder, OpusProjectionEncoder,
+    SampleRate,
     internals::{
         OPUS_APPLICATION_AUDIO, OPUS_OK, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
         OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
@@ -69,8 +70,8 @@ fn create_rust_encoder(channels: i32, bitrate: i32) -> (opurs::OpusProjectionEnc
         Application::Audio,
     )
     .expect("rust projection encoder create");
-    enc.set_bitrate(Bitrate::Bits(bitrate));
-    enc.set_complexity(10).expect("set complexity");
+    enc.set_bitrate(Bitrate::try_from(bitrate).unwrap());
+    enc.set_complexity(Complexity::try_from(10).unwrap());
     (enc, streams, coupled_streams)
 }
 
