@@ -321,11 +321,7 @@ pub fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
                 // crates cannot construct a SIMD tier of `Arch`.
                 return unsafe { x86::lpcnet_exp_avx2(x) };
             }
-            if _arch.has_sse4_1() {
-                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                return unsafe { x86::lpcnet_exp_sse4_1(x) };
-            }
+            // C's SSE4.1 build computes the SSE2 exponential.
             if has_sse2_kernels(_arch) {
                 // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
                 // found it, because other crates cannot construct a SIMD tier of `Arch`.
@@ -446,12 +442,7 @@ pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
                 unsafe { x86::softmax_avx2(y, x) };
                 return;
             }
-            if _arch.has_sse4_1() {
-                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::softmax_sse4_1(y, x) };
-                return;
-            }
+            // C's SSE4.1 build computes the SSE2 exponential.
             if has_sse2_kernels(_arch) {
                 // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
                 // found it, because other crates cannot construct a SIMD tier of `Arch`.

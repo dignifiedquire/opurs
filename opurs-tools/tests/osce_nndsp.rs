@@ -656,6 +656,60 @@ fn test_compute_activation_exp_arch_tiers_match_c() {
     }
 }
 
+#[test]
+fn test_compute_activation_edge_inputs_tiers_match_c() {
+    use std::f32::consts::LN_2;
+
+    use opurs::dnn::nnet::{
+        ACTIVATION_EXP, ACTIVATION_SIGMOID, ACTIVATION_SWISH, ACTIVATION_TANH, compute_activation,
+    };
+
+    // C's SSE exponential computes floor(x) by rounding `x - 0.5`. A true floor differs from it
+    // where `x` is a tiny negative value or an odd integer. Multiples of ln 2 make odd integers.
+    let mut input = vec![
+        -1e-10,
+        -1e-30,
+        -0.0,
+        0.0,
+        LN_2,
+        3.0 * LN_2,
+        -LN_2,
+        -3.0 * LN_2,
+        60.0,
+        -60.0,
+    ];
+    let mut prng = Prng::new(SEED);
+    input.extend((0..13).map(|_| prng.next_float() * 8.0));
+    let n = input.len();
+
+    for activation in [
+        ACTIVATION_SIGMOID,
+        ACTIVATION_TANH,
+        ACTIVATION_SWISH,
+        ACTIVATION_EXP,
+    ] {
+        for (arch, c_arch, name) in detected_tiers() {
+            let mut c_out = vec![0.0f32; n];
+            // SAFETY: C reads n floats of `input` and writes n floats of `c_out`, and both hold n.
+            unsafe {
+                libopus_sys::osce_test_compute_activation_input_arch(
+                    c_out.as_mut_ptr(),
+                    input.as_ptr(),
+                    n as i32,
+                    activation,
+                    c_arch,
+                )
+            };
+
+            let mut rust_out = vec![0.0f32; n];
+            compute_activation(&mut rust_out, &input, n, activation, arch);
+
+            let label = format!("compute_activation_{activation}_edge_inputs_tier_{name}");
+            compare_outputs(&label, &rust_out, &c_out);
+        }
+    }
+}
+
 /// Test compute_generic_gru on LACE fnet GRU (int8 weights, 2 steps).
 #[test]
 fn test_gru_lace_fnet() {

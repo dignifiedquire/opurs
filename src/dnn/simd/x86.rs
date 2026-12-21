@@ -215,41 +215,10 @@ fn exp4_approx_sse2(x: __m128) -> __m128 {
     let x = _mm_mul_ps(x, log2_e);
     let x = _mm_max_ps(min_in, _mm_min_ps(max_in, x));
 
-    // Match vec_avx.h SSE2 fallback floor emulation when SSE4.1 floor is absent:
-    // floor(x) ~= cvtps_epi32(x - 0.5) converted back to float.
+    // C emulates floor(x) as cvtps_epi32(x - 0.5) in its SSE4.1 build as well, because
+    // vec_avx.h tests `__SSE_4_1__`, a macro no compiler defines.
     let half = _mm_set1_ps(0.5);
     let xf = _mm_cvtepi32_ps(_mm_cvtps_epi32(_mm_sub_ps(x, half)));
-    let i = _mm_cvtps_epi32(xf);
-    let x = _mm_sub_ps(x, xf);
-
-    let y = _mm_add_ps(
-        _mm_mul_ps(
-            _mm_add_ps(_mm_mul_ps(_mm_add_ps(_mm_mul_ps(k3, x), k2), x), k1),
-            x,
-        ),
-        k0,
-    );
-    let i = _mm_slli_epi32(i, 23);
-    _mm_castsi128_ps(_mm_and_si128(mask, _mm_add_epi32(i, _mm_castps_si128(y))))
-}
-
-/// SSE4.1 fast 2^x approximation via IEEE 754 bit manipulation.
-/// Port of non-AVX `vec_avx.h:exp4_approx` when `_mm_floor_ps` is available.
-#[target_feature(enable = "sse4.1")]
-#[allow(clippy::approx_constant)]
-fn exp4_approx_sse4_1(x: __m128) -> __m128 {
-    let k0 = _mm_set1_ps(0.999_925_2);
-    let k1 = _mm_set1_ps(0.69583354);
-    let k2 = _mm_set1_ps(0.22606716);
-    let k3 = _mm_set1_ps(0.078_024_52);
-    let log2_e = _mm_set1_ps(1.442_695);
-    let max_in = _mm_set1_ps(50.0);
-    let min_in = _mm_set1_ps(-50.0);
-    let mask = _mm_set1_epi32(0x7fff_ffffu32 as i32);
-
-    let x = _mm_mul_ps(x, log2_e);
-    let x = _mm_max_ps(min_in, _mm_min_ps(max_in, x));
-    let xf = _mm_floor_ps(x);
     let i = _mm_cvtps_epi32(xf);
     let x = _mm_sub_ps(x, xf);
 
@@ -319,14 +288,6 @@ pub fn lpcnet_exp_avx2(x: f32) -> f32 {
 pub fn lpcnet_exp_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = exp4_approx_sse2(xv);
-    _mm_cvtss_f32(yv)
-}
-
-/// Scalar exp via SSE4.1 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
-#[target_feature(enable = "sse4.1")]
-pub fn lpcnet_exp_sse4_1(x: f32) -> f32 {
-    let xv = _mm_set1_ps(x);
-    let yv = exp4_approx_sse4_1(xv);
     _mm_cvtss_f32(yv)
 }
 
@@ -422,20 +383,6 @@ pub fn softmax_sse2(y: &mut [f32], x: &[f32]) {
     }
     for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
         *yi = lpcnet_exp_sse2(xi);
-    }
-}
-
-/// SSE4.1 batch softmax (unnormalized exp). Port of non-AVX `vec_avx.h:softmax`.
-#[target_feature(enable = "sse4.1")]
-pub fn softmax_sse4_1(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
-        storeu_ps(yw, 0, exp4_approx_sse4_1(loadu_ps(xw, 0)));
-    }
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = lpcnet_exp_sse4_1(xi);
     }
 }
 
