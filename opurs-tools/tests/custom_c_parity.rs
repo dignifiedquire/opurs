@@ -6,7 +6,7 @@ use libopus_sys::{
     OPUS_BITRATE_MAX, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
     OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
 };
-use opurs::{Bitrate, Channels, OpusCustomEncoder};
+use opurs::{Bitrate, Channels, SampleRate, custom};
 use opurs_tools::parity::{
     self, CCustomEncoder, CustomDecoderOp, CustomDecoderPair, CustomEncoderControl,
     CustomEncoderOp, CustomEncoderPair, Pcm, SampleFormat, compare_custom_creation,
@@ -474,13 +474,12 @@ fn arch_level() -> impl Strategy<Value = i32> {
 
 #[test]
 fn custom_cbr_encode_into_two_bytes_matches_max_bitrate() {
-    let arch = opurs::arch::opus_select_arch();
     let pcm: Vec<i16> = (0..120)
         .map(|i| if i % 7 == 0 { 3000 } else { 0 })
         .collect();
-    let mut cbr = OpusCustomEncoder::new(48_000, 1, arch).expect("valid encoder");
+    let mut cbr = custom::Encoder::new(SampleRate::Hz48000, Channels::Mono).expect("valid encoder");
     cbr.set_bitrate(Bitrate::BitsPerSecond(6_000));
-    let mut max = OpusCustomEncoder::new(48_000, 1, arch).expect("valid encoder");
+    let mut max = custom::Encoder::new(SampleRate::Hz48000, Channels::Mono).expect("valid encoder");
     let mut cbr_packet = [0u8; 2];
     let mut max_packet = [0u8; 2];
     let cbr_len = cbr.encode(&pcm, &mut cbr_packet).expect("encodes");

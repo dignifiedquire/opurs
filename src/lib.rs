@@ -6,6 +6,7 @@ mod enums;
 mod error;
 
 mod celt;
+pub mod custom;
 mod opus;
 pub mod packet;
 mod silk;
@@ -28,31 +29,22 @@ pub use enums::{
 };
 pub use error::{Error, Result};
 
-// =====
-// opus_custom.h
-// =====
-pub use crate::celt::celt_decoder::OpusCustomDecoder;
 // opus_libinfo
 pub use crate::celt::common::{opus_get_version_string, opus_strerror};
-// NOTE: we don't support opus custom modes, so no opus_custom_destroy here
-pub use crate::celt::modes::{OpusCustomMode, opus_custom_mode_create};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::decoder::{OpusDRED, OpusDREDDecoder};
 // Public API types
 pub use crate::opus::mapping_matrix::MappingMatrix;
 // expose opus_private
 pub use crate::opus::opus_private;
-pub use crate::{
-    celt::celt_encoder::OpusCustomEncoder,
-    opus::{
-        opus_decoder::OpusDecoder,
-        opus_encoder::OpusEncoder,
-        opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
-        opus_multistream_decoder::OpusMSDecoder,
-        opus_multistream_encoder::OpusMSEncoder,
-        opus_projection_decoder::OpusProjectionDecoder,
-        opus_projection_encoder::OpusProjectionEncoder,
-    },
+pub use crate::opus::{
+    opus_decoder::OpusDecoder,
+    opus_encoder::OpusEncoder,
+    opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
+    opus_multistream_decoder::OpusMSDecoder,
+    opus_multistream_encoder::OpusMSEncoder,
+    opus_projection_decoder::OpusProjectionDecoder,
+    opus_projection_encoder::OpusProjectionEncoder,
 };
 
 // =====
