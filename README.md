@@ -71,7 +71,7 @@ encoder.set_signal(Signal::Music).unwrap();
 | `dnn` | no | Enables all DNN features (`deep-plc` + `dred` + `osce`) |
 | `builtin-weights` | no | Compile ~4.7 MB of DNN weight data into the binary |
 | `ent-dump` | no | Hex dumps of entropy coder calls for debugging divergence from C |
-| `tools` | no | Testing/comparison tools and CLI examples (pulls in `libopus-sys`, `clap`, `rayon`, `indicatif`) |
+| `tools` | no | Testing/comparison tools and CLI examples (pulls in `libopus-sys`, `clap`, `rayon`) |
 
 ### DNN features
 
