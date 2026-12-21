@@ -9,7 +9,7 @@
 /// Upstream C: celt/tests/test_unit_mdct.c
 mod test_common;
 
-use opurs::internals::{mdct_backward, mdct_forward};
+use opurs::internals::{mdct_backward, mdct_forward, opus_custom_mode_create};
 use test_common::TestRng;
 
 /// Reference forward MDCT check: compare actual output with DCT-IV formula.
@@ -63,7 +63,7 @@ fn check_inverse(input: &[f32], output: &[f32], nfft: usize) -> f64 {
 }
 
 fn test_mdct_forward(nfft: usize) {
-    let mode = opurs::opus_custom_mode_create(48000, 960).expect("Failed to create mode");
+    let mode = opus_custom_mode_create(48000, 960).expect("Failed to create mode");
 
     let shift = match nfft {
         1920 => 0,
@@ -97,7 +97,7 @@ fn test_mdct_forward(nfft: usize) {
 }
 
 fn test_mdct_inverse(nfft: usize) {
-    let mode = opurs::opus_custom_mode_create(48000, 960).expect("Failed to create mode");
+    let mode = opus_custom_mode_create(48000, 960).expect("Failed to create mode");
 
     let shift = match nfft {
         1920 => 0,

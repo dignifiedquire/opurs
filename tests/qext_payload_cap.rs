@@ -1,9 +1,6 @@
 #![cfg(feature = "qext")]
 
-use opurs::{
-    Application, Bandwidth, Channels, Mode, OpusCustomDecoder, OpusDecoder, OpusEncoder,
-    SampleRate, arch::opus_select_arch,
-};
+use opurs::{Application, Bandwidth, Channels, Mode, OpusDecoder, OpusEncoder, SampleRate, custom};
 
 const FRAME_SIZE: usize = 960;
 const OVERFLOWING_PAYLOAD_LEN: usize = 1 << 25;
@@ -53,10 +50,10 @@ fn custom_decoder_ignores_an_in_band_qext_payload_whose_bit_budget_overflows() {
     let frame = setup_celt_frame();
     let packet = setup_packet_with_qext_payload(&frame, OVERFLOWING_PAYLOAD_LEN);
     let decode = |data: &[u8]| {
-        let mut dec = OpusCustomDecoder::new(48000, 1, opus_select_arch()).expect("valid decoder");
+        let mut dec =
+            custom::Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
         let mut pcm = vec![0i16; FRAME_SIZE];
-        dec.decode(data, &mut pcm, FRAME_SIZE as i32)
-            .expect("decodes");
+        dec.decode(data, &mut pcm).expect("decodes");
         pcm
     };
     assert_eq!(decode(&packet), decode(&frame));

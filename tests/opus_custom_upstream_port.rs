@@ -12,9 +12,8 @@ use std::{
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Bitrate, Channels, Complexity, Error, LsbDepth, OpusCustomDecoder,
-    OpusCustomEncoder, OpusDecoder, OpusEncoder, PacketLoss, RateControl, SampleRate,
-    arch::opus_select_arch,
+    Application, Bitrate, Channels, Complexity, Error, LsbDepth, OpusDecoder, OpusEncoder,
+    PacketLoss, RateControl, SampleRate, custom,
 };
 use test_common::{TestRng, error_code};
 
@@ -32,13 +31,13 @@ enum SampleFormat {
 
 #[derive(Clone)]
 enum RustEncoder {
-    Custom(Box<OpusCustomEncoder>),
+    Custom(Box<custom::Encoder>),
     Opus(Box<OpusEncoder>),
 }
 
 #[derive(Clone)]
 enum RustDecoder {
-    Custom(Box<OpusCustomDecoder>),
+    Custom(Box<custom::Decoder>),
     Opus(Box<OpusDecoder>),
 }
 
@@ -157,7 +156,7 @@ fn apply_encoder_settings(enc: &mut RustEncoder, settings: CaseSettings) {
                 st.set_rate_control(mode);
             }
             st.set_complexity(complexity);
-            st.set_loss_rate(loss);
+            st.set_packet_loss_perc(loss);
             st.set_lsb_depth(depth);
             #[cfg(feature = "qext")]
             st.set_qext(qext);
@@ -219,15 +218,15 @@ fn decode_frame(
     let result = match (dec, format) {
         (RustDecoder::Custom(st), SampleFormat::I16) => {
             let mut out = vec![0i16; frame_size as usize * channels];
-            st.decode(packet, &mut out, frame_size)
+            st.decode(packet, &mut out)
         }
         (RustDecoder::Custom(st), SampleFormat::I24) => {
             let mut out = vec![0i32; frame_size as usize * channels];
-            st.decode24(packet, &mut out, frame_size)
+            st.decode24(packet, &mut out)
         }
         (RustDecoder::Custom(st), SampleFormat::Float) => {
             let mut out = vec![0f32; frame_size as usize * channels];
-            st.decode_float(packet, &mut out, frame_size)
+            st.decode_float(packet, &mut out)
         }
         (RustDecoder::Opus(st), SampleFormat::I16) => {
             let mut out = vec![0i16; frame_size as usize * channels];
@@ -257,7 +256,7 @@ fn decode_corrupt_i16(
     let result = match dec {
         RustDecoder::Custom(st) => {
             let mut out = vec![0i16; frame_size as usize * channels];
-            st.decode(packet, &mut out, frame_size)
+            st.decode(packet, &mut out)
         }
         RustDecoder::Opus(st) => {
             let mut out = vec![0i16; frame_size as usize * channels];
@@ -398,11 +397,13 @@ fn custom_upstream_mixed_api_matrix() {
             }
         }
 
-        let arch = opus_select_arch();
         let mut enc = if custom_encode {
             RustEncoder::Custom(Box::new(
-                OpusCustomEncoder::new(sample_rate, ch, arch)
-                    .unwrap_or_else(|e| panic!("custom encoder create failed: {e}")),
+                custom::Encoder::new(
+                    SampleRate::try_from(sample_rate).unwrap(),
+                    Channels::try_from(ch).unwrap(),
+                )
+                .unwrap_or_else(|e| panic!("custom encoder create failed: {e}")),
             ))
         } else {
             RustEncoder::Opus(Box::new(
@@ -417,8 +418,11 @@ fn custom_upstream_mixed_api_matrix() {
 
         let mut dec = if custom_decode {
             RustDecoder::Custom(Box::new(
-                OpusCustomDecoder::new(sample_rate, ch as usize, arch)
-                    .unwrap_or_else(|e| panic!("custom decoder create failed: {e}")),
+                custom::Decoder::new(
+                    SampleRate::try_from(sample_rate).unwrap(),
+                    Channels::try_from(ch).unwrap(),
+                )
+                .unwrap_or_else(|e| panic!("custom decoder create failed: {e}")),
             ))
         } else {
             RustDecoder::Opus(Box::new(

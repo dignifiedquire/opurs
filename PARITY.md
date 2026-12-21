@@ -53,7 +53,7 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
   family 3). **lockstep**, **vectors**
 - [x] Packet parsing, padding, repacketizer and extensions. **lockstep**
   (`opurs-tools/tests/packet_c_parity.rs`)
-- [x] Custom API (`OpusCustomEncoder`, `OpusCustomDecoder`) for the static
+- [x] Custom API (`custom::Encoder`, `custom::Decoder`) for the static
   modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`)
   - [ ] Custom controls without an opurs setter: start and end band,
     prediction, stream channels, phase inversion, input clipping, LFE, and the

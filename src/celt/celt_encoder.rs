@@ -23,8 +23,6 @@ pub struct SILKInfo {
 use crate::celt::modes::compute_qext_mode;
 #[cfg(feature = "qext")]
 use crate::celt::rate::clt_compute_extra_allocation;
-#[cfg(feature = "qext")]
-use crate::enums::Qext;
 use crate::{
     celt::{
         common::{
@@ -45,7 +43,7 @@ use crate::{
         },
         rate::clt_compute_allocation,
     },
-    enums::{Bitrate, Complexity, LsbDepth, PacketLoss, RateControl},
+    enums::Bitrate,
     error::Error,
     opus::{analysis::AnalysisInfo, opus_defines::OPUS_BITRATE_MAX},
     silk::macros::EC_CLZ0,
@@ -343,105 +341,6 @@ impl OpusCustomEncoder {
         self.qext_old_band_e.fill(0.0);
     }
 
-    /// Encode interleaved `i16` PCM into compressed CELT.
-    ///
-    /// Returns number of bytes written to `compressed` on success.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode
-    pub fn encode(&mut self, pcm: &[i16], compressed: &mut [u8]) -> Result<usize, Error> {
-        let channels = self.channels as usize;
-        if channels == 0 || pcm.is_empty() || !pcm.len().is_multiple_of(channels) {
-            return Err(Error::BadArg);
-        }
-        let frame_size = (pcm.len() / channels) as i32;
-        let required = pcm.len();
-        let mut input = vec![0.0f32; required];
-        for i in 0..required {
-            input[i] = (1.0f32 / 32768.0f32) * pcm[i] as f32;
-        }
-        let ret = celt_encode_with_ec(
-            self,
-            &input,
-            frame_size,
-            compressed,
-            compressed.len() as i32,
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
-    }
-
-    /// Encode interleaved `f32` PCM into compressed CELT.
-    ///
-    /// Returns number of bytes written to `compressed` on success.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode_float
-    pub fn encode_float(&mut self, pcm: &[f32], compressed: &mut [u8]) -> Result<usize, Error> {
-        let channels = self.channels as usize;
-        if channels == 0 || pcm.is_empty() || !pcm.len().is_multiple_of(channels) {
-            return Err(Error::BadArg);
-        }
-        let frame_size = (pcm.len() / channels) as i32;
-        let required = pcm.len();
-        let ret = celt_encode_with_ec(
-            self,
-            &pcm[..required],
-            frame_size,
-            compressed,
-            compressed.len() as i32,
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
-    }
-
-    /// Encode interleaved 24-bit `i32` PCM into compressed CELT.
-    ///
-    /// Returns number of bytes written to `compressed` on success.
-    ///
-    /// Upstream C: celt/celt_encoder.c:opus_custom_encode24
-    pub fn encode24(&mut self, pcm: &[i32], compressed: &mut [u8]) -> Result<usize, Error> {
-        let channels = self.channels as usize;
-        if channels == 0 || pcm.is_empty() || !pcm.len().is_multiple_of(channels) {
-            return Err(Error::BadArg);
-        }
-        let frame_size = (pcm.len() / channels) as i32;
-        let required = pcm.len();
-        let mut input = vec![0.0f32; required];
-        for i in 0..required {
-            input[i] = (1.0f32 / 32768.0f32 / 256.0f32) * pcm[i] as f32;
-        }
-        let ret = celt_encode_with_ec(
-            self,
-            &input,
-            frame_size,
-            compressed,
-            compressed.len() as i32,
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
-    }
-
-    pub fn set_signalling(&mut self, signalling: i32) {
-        self.signalling = signalling;
-    }
-
     /// Sets the bitrate, clamped to 750 kb/s per channel, as upstream's `OPUS_SET_BITRATE` does.
     ///
     /// Upstream rejects `Bitrate::Auto` and rates of 500 or less, so those leave the bitrate
@@ -452,62 +351,6 @@ impl OpusCustomEncoder {
             return;
         }
         self.bitrate = bitrate.min(750000 * self.channels);
-    }
-
-    /// Sets the bitrate control mode.
-    ///
-    /// `RateControl::Cbr` keeps the constraint of the previous mode, and QEXT reads it in CBR.
-    pub fn set_rate_control(&mut self, rate_control: RateControl) {
-        match rate_control {
-            RateControl::Cbr => self.vbr = 0,
-            RateControl::Vbr => {
-                self.vbr = 1;
-                self.constrained_vbr = 0;
-            }
-            RateControl::ConstrainedVbr => {
-                self.vbr = 1;
-                self.constrained_vbr = 1;
-            }
-        }
-    }
-
-    /// Sets the complexity.
-    pub fn set_complexity(&mut self, complexity: Complexity) {
-        self.complexity = i32::from(complexity.get());
-    }
-
-    /// Sets the expected packet loss.
-    pub fn set_loss_rate(&mut self, loss: PacketLoss) {
-        self.loss_rate = i32::from(loss.get());
-    }
-
-    /// Sets the input bit depth.
-    pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
-        self.lsb_depth = i32::from(depth.get());
-    }
-
-    /// Enables or disables QEXT.
-    #[cfg(feature = "qext")]
-    pub fn set_qext(&mut self, qext: Qext) {
-        self.enable_qext = i32::from(qext);
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn lsb_depth(&self) -> i32 {
-        self.lsb_depth
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn disable_inv(&self) -> i32 {
-        self.disable_inv
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn rng(&self) -> u32 {
-        self.rng
     }
 }
 

@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `celt/celt_decoder.c`
 
+#[cfg(feature = "deep-plc")]
+use crate::celt::float_cast::float2int;
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 use crate::{
@@ -15,7 +17,6 @@ use crate::{
         },
         entcode::{BITRES, ec_get_error, ec_tell, ec_tell_frac},
         entdec::{EcDec, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint},
-        float_cast::{float2int, float2int16},
         mathops::celt_sqrt,
         mdct::mdct_backward,
         modes::{MAX_PERIOD, OpusCustomMode, opus_custom_mode_create},
@@ -358,13 +359,6 @@ fn opus_custom_decoder_init(
 }
 
 impl OpusCustomDecoder {
-    /// Upstream C: celt/celt_decoder.c:celt_decoder_init
-    pub fn new(sampling_rate: i32, channels: usize, arch: Arch) -> Result<Self, i32> {
-        let mut st = celt_decoder_init(sampling_rate, channels)?;
-        st.arch = arch;
-        Ok(st)
-    }
-
     /// Reset the decoder state to initial defaults.
     ///
     /// Zeros all transient state fields (rng, error, postfilter, decode memory,
@@ -402,189 +396,6 @@ impl OpusCustomDecoder {
         self.background_log_e.fill(0.0);
         #[cfg(feature = "qext")]
         self.qext_old_band_e.fill(0.0);
-    }
-
-    /// Decode compressed CELT into interleaved `i16` PCM.
-    ///
-    /// Returns number of decoded samples per channel on success.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode
-    pub fn decode(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [i16],
-        frame_size: i32,
-    ) -> Result<usize, Error> {
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
-        let channels = self.channels;
-        let required = match (frame_size as usize).checked_mul(channels) {
-            Some(v) => v,
-            None => return Err(Error::BadArg),
-        };
-        if pcm.len() < required {
-            return Err(Error::BadArg);
-        }
-        let mut out = vec![0.0f32; required];
-        let packet = if data.is_empty() { None } else { Some(data) };
-        let ret = celt_decode_with_ec(
-            self,
-            packet,
-            &mut out[..required],
-            frame_size,
-            None,
-            0,
-            #[cfg(feature = "deep-plc")]
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
-            let n = ret as usize * channels;
-            for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                *sample = float2int16(x);
-            }
-            Ok(ret as usize)
-        }
-    }
-
-    /// Decode compressed CELT into interleaved `f32` PCM.
-    ///
-    /// Returns number of decoded samples per channel on success.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode_float
-    pub fn decode_float(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [f32],
-        frame_size: i32,
-    ) -> Result<usize, Error> {
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
-        let channels = self.channels;
-        let required = match (frame_size as usize).checked_mul(channels) {
-            Some(v) => v,
-            None => return Err(Error::BadArg),
-        };
-        if pcm.len() < required {
-            return Err(Error::BadArg);
-        }
-        let packet = if data.is_empty() { None } else { Some(data) };
-        let ret = celt_decode_with_ec(
-            self,
-            packet,
-            &mut pcm[..required],
-            frame_size,
-            None,
-            0,
-            #[cfg(feature = "deep-plc")]
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
-    }
-
-    /// Decode compressed CELT into interleaved 24-bit `i32` PCM.
-    ///
-    /// Returns number of decoded samples per channel on success.
-    ///
-    /// Upstream C: celt/celt_decoder.c:opus_custom_decode24
-    pub fn decode24(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [i32],
-        frame_size: i32,
-    ) -> Result<usize, Error> {
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
-        let channels = self.channels;
-        let required = match (frame_size as usize).checked_mul(channels) {
-            Some(v) => v,
-            None => return Err(Error::BadArg),
-        };
-        if pcm.len() < required {
-            return Err(Error::BadArg);
-        }
-        let mut out = vec![0.0f32; required];
-        let packet = if data.is_empty() { None } else { Some(data) };
-        let ret = celt_decode_with_ec(
-            self,
-            packet,
-            &mut out[..required],
-            frame_size,
-            None,
-            0,
-            #[cfg(feature = "deep-plc")]
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            for i in 0..(ret as usize * channels) {
-                pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
-            }
-            Ok(ret as usize)
-        }
-    }
-
-    pub fn set_signalling(&mut self, signalling: i32) {
-        self.signalling = signalling;
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn complexity(&self) -> i32 {
-        self.complexity
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn overlap(&self) -> usize {
-        self.overlap
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn downsample(&self) -> i32 {
-        self.downsample
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn postfilter_period(&self) -> i32 {
-        self.postfilter_period
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn rng(&self) -> u32 {
-        self.rng
-    }
-
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn disable_inv(&self) -> i32 {
-        self.disable_inv
-    }
-
-    /// Returns the error flag and clears it.
-    #[cfg(feature = "internals")]
-    #[doc(hidden)]
-    pub fn take_error(&mut self) -> i32 {
-        std::mem::take(&mut self.error)
     }
 }
 

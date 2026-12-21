@@ -1,0 +1,353 @@
+//! The Opus Custom codec: CELT frames without the Opus layer.
+
+#[cfg(feature = "qext")]
+use crate::enums::Qext;
+use crate::{
+    arch::opus_select_arch,
+    celt::{
+        celt_decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
+        celt_encoder::{OpusCustomEncoder, celt_encode_with_ec},
+        float_cast::{float2int, float2int16},
+        modes::STATIC_MODE_LIST,
+    },
+    enums::{Bitrate, Channels, Complexity, LsbDepth, PacketLoss, RateControl, SampleRate},
+    error::{Error, Result},
+};
+
+/// Packet header setting of a custom encoder or decoder.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Header {
+    /// Each packet starts with an Opus TOC byte and decodes as an Opus packet (default).
+    Enabled,
+    /// Packets hold the CELT frame alone.
+    Disabled,
+}
+
+/// A CELT-only coder turning PCM into Opus Custom packets.
+///
+/// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
+#[derive(Clone)]
+pub struct Encoder {
+    celt: OpusCustomEncoder,
+}
+
+impl Encoder {
+    /// Creates an encoder for the static mode running at `rate`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
+    ///
+    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
+    pub fn new(rate: SampleRate, channels: Channels) -> Result<Encoder> {
+        let celt =
+            OpusCustomEncoder::new(mode_rate(rate)?, i32::from(channels), opus_select_arch())
+                .map_err(Error::from_code)?;
+        Ok(Encoder { celt })
+    }
+
+    /// Encodes the interleaved `i16` frame `pcm` into `out` and returns the bytes written.
+    ///
+    /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms.
+    ///
+    /// Upstream C: celt/celt_encoder.c:opus_custom_encode
+    pub fn encode(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
+        let pcm: Vec<f32> = pcm
+            .iter()
+            .map(|&x| (1.0f32 / 32768.0f32) * f32::from(x))
+            .collect();
+        self.encode_native(&pcm, out)
+    }
+
+    /// Encodes an `f32` frame as [`Encoder::encode`] does.
+    ///
+    /// Upstream C: celt/celt_encoder.c:opus_custom_encode_float
+    pub fn encode_float(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
+        self.encode_native(pcm, out)
+    }
+
+    /// Encodes a 24-bit `i32` frame as [`Encoder::encode`] does.
+    ///
+    /// Upstream C: celt/celt_encoder.c:opus_custom_encode24
+    pub fn encode24(&mut self, pcm: &[i32], out: &mut [u8]) -> Result<usize> {
+        let pcm: Vec<f32> = pcm
+            .iter()
+            .map(|&x| (1.0f32 / 32768.0f32 / 256.0f32) * x as f32)
+            .collect();
+        self.encode_native(&pcm, out)
+    }
+
+    fn encode_native(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
+        let frame_size = frame_size(pcm.len(), self.celt.channels as usize)?;
+        let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
+        let ret = celt_encode_with_ec(
+            &mut self.celt,
+            pcm,
+            frame_size,
+            out,
+            max_bytes,
+            None,
+            #[cfg(feature = "qext")]
+            None,
+        );
+        usize::try_from(ret).map_err(|_| Error::from_code(ret))
+    }
+
+    /// Sets the bitrate, clamped to 750 kb/s per channel.
+    ///
+    /// [`Bitrate::Auto`] and rates of 500 b/s or less leave the bitrate unchanged, as C rejects
+    /// them.
+    pub fn set_bitrate(&mut self, bitrate: Bitrate) {
+        self.celt.set_bitrate(bitrate);
+    }
+
+    /// Sets the bitrate control mode.
+    ///
+    /// [`RateControl::Cbr`] keeps the constraint of the previous mode, and QEXT reads it in CBR.
+    pub fn set_rate_control(&mut self, rate_control: RateControl) {
+        match rate_control {
+            RateControl::Cbr => self.celt.vbr = 0,
+            RateControl::Vbr => {
+                self.celt.vbr = 1;
+                self.celt.constrained_vbr = 0;
+            }
+            RateControl::ConstrainedVbr => {
+                self.celt.vbr = 1;
+                self.celt.constrained_vbr = 1;
+            }
+        }
+    }
+
+    /// Sets the complexity.
+    pub fn set_complexity(&mut self, complexity: Complexity) {
+        self.celt.complexity = i32::from(complexity.get());
+    }
+
+    /// Sets the expected packet loss.
+    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
+        self.celt.loss_rate = i32::from(loss.get());
+    }
+
+    /// Sets the input bit depth.
+    pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
+        self.celt.lsb_depth = i32::from(depth.get());
+    }
+
+    /// Returns the input bit depth.
+    pub fn lsb_depth(&self) -> LsbDepth {
+        LsbDepth::saturating_from(self.celt.lsb_depth)
+    }
+
+    /// Enables or disables QEXT.
+    #[cfg(feature = "qext")]
+    pub fn set_qext(&mut self, qext: Qext) {
+        self.celt.enable_qext = i32::from(qext);
+    }
+
+    /// Sets whether packets start with an Opus TOC byte.
+    pub fn set_header(&mut self, header: Header) {
+        self.celt.signalling = i32::from(header == Header::Enabled);
+    }
+
+    /// Returns the range coder state after the last packet.
+    pub fn final_range(&self) -> u32 {
+        self.celt.rng
+    }
+
+    /// Clears the state carried between packets, keeping the settings.
+    pub fn reset(&mut self) {
+        self.celt.reset();
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn disable_inv(&self) -> i32 {
+        self.celt.disable_inv
+    }
+}
+
+/// A CELT-only coder turning Opus Custom packets into PCM.
+///
+/// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
+#[derive(Clone)]
+pub struct Decoder {
+    celt: OpusCustomDecoder,
+}
+
+impl Decoder {
+    /// Creates a decoder for the static mode running at `rate`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
+    ///
+    /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
+    pub fn new(rate: SampleRate, channels: Channels) -> Result<Decoder> {
+        let celt =
+            celt_decoder_init(mode_rate(rate)?, channels as usize).map_err(Error::from_code)?;
+        Ok(Decoder { celt })
+    }
+
+    /// Decodes `packet` into the interleaved `i16` PCM `pcm` and returns the samples per channel.
+    ///
+    /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms. With [`Header::Enabled`] the TOC byte
+    /// of a received packet sets the duration instead, and `pcm` may be longer. An empty `packet`
+    /// conceals a lost frame.
+    ///
+    /// Upstream C: celt/celt_decoder.c:opus_custom_decode
+    pub fn decode(&mut self, packet: &[u8], pcm: &mut [i16]) -> Result<usize> {
+        let mut out = vec![0.0f32; pcm.len()];
+        let samples = self.decode_native(packet, &mut out)?;
+        // C converts each sample with `RES2INT16`, never the SIMD batch conversion.
+        let n = samples * self.celt.channels;
+        for (sample, &x) in pcm.iter_mut().zip(&out).take(n) {
+            *sample = float2int16(x);
+        }
+        Ok(samples)
+    }
+
+    /// Decodes into `f32` PCM as [`Decoder::decode`] does.
+    ///
+    /// Upstream C: celt/celt_decoder.c:opus_custom_decode_float
+    pub fn decode_float(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize> {
+        self.decode_native(packet, pcm)
+    }
+
+    /// Decodes into 24-bit `i32` PCM as [`Decoder::decode`] does.
+    ///
+    /// Upstream C: celt/celt_decoder.c:opus_custom_decode24
+    pub fn decode24(&mut self, packet: &[u8], pcm: &mut [i32]) -> Result<usize> {
+        let mut out = vec![0.0f32; pcm.len()];
+        let samples = self.decode_native(packet, &mut out)?;
+        let n = samples * self.celt.channels;
+        for (sample, &x) in pcm.iter_mut().zip(&out).take(n) {
+            *sample = float2int(32768.0f32 * 256.0f32 * x);
+        }
+        Ok(samples)
+    }
+
+    fn decode_native(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize> {
+        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
+        let packet = if packet.is_empty() {
+            None
+        } else {
+            Some(packet)
+        };
+        let ret = celt_decode_with_ec(
+            &mut self.celt,
+            packet,
+            pcm,
+            frame_size,
+            None,
+            0,
+            #[cfg(feature = "deep-plc")]
+            None,
+            #[cfg(feature = "qext")]
+            None,
+        );
+        usize::try_from(ret).map_err(|_| Error::from_code(ret))
+    }
+
+    /// Sets whether packets start with an Opus TOC byte.
+    pub fn set_header(&mut self, header: Header) {
+        self.celt.signalling = i32::from(header == Header::Enabled);
+    }
+
+    /// Returns the range coder state after the last packet.
+    pub fn final_range(&self) -> u32 {
+        self.celt.rng
+    }
+
+    /// Clears the state carried between packets, keeping the settings.
+    ///
+    /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl
+    pub fn reset(&mut self) {
+        self.celt.reset();
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn complexity(&self) -> i32 {
+        self.celt.complexity
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn overlap(&self) -> usize {
+        self.celt.overlap
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn downsample(&self) -> i32 {
+        self.celt.downsample
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn postfilter_period(&self) -> i32 {
+        self.celt.postfilter_period
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn disable_inv(&self) -> i32 {
+        self.celt.disable_inv
+    }
+
+    /// Returns the error flag and clears it.
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn take_error(&mut self) -> i32 {
+        std::mem::take(&mut self.celt.error)
+    }
+}
+
+/// Returns `rate` in Hz if a static mode runs at it.
+fn mode_rate(rate: SampleRate) -> Result<i32> {
+    let fs = i32::from(rate);
+    if STATIC_MODE_LIST.iter().any(|mode| mode.fs == fs) {
+        Ok(fs)
+    } else {
+        Err(Error::BadArg)
+    }
+}
+
+/// Returns the samples per channel in `len` interleaved samples, rejecting a partial frame.
+fn frame_size(len: usize, channels: usize) -> Result<i32> {
+    if len == 0 || !len.is_multiple_of(channels) {
+        return Err(Error::BadArg);
+    }
+    i32::try_from(len / channels).map_err(|_| Error::BadArg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_rejects_a_rate_without_a_static_mode() {
+        for rate in [
+            SampleRate::Hz8000,
+            SampleRate::Hz12000,
+            SampleRate::Hz16000,
+            SampleRate::Hz24000,
+        ] {
+            assert_eq!(
+                Encoder::new(rate, Channels::Mono).err(),
+                Some(Error::BadArg)
+            );
+            assert_eq!(
+                Decoder::new(rate, Channels::Mono).err(),
+                Some(Error::BadArg)
+            );
+        }
+    }
+
+    #[test]
+    fn decode_rejects_a_partial_frame() {
+        let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("48 kHz");
+        let mut pcm = [0i16; 2 * 120 + 1];
+        assert_eq!(decoder.decode(&[], &mut pcm), Err(Error::BadArg));
+    }
+}

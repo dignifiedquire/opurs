@@ -8,7 +8,10 @@ use libopus_sys::{
     opus_custom_encoder_ctl, opus_custom_encoder_destroy, opus_custom_mode_create,
     opus_custom_mode_destroy,
 };
-use opurs::{OpusCustomDecoder, OpusCustomEncoder, arch::opus_select_arch};
+use opurs::{
+    Channels, SampleRate,
+    custom::{self, Header},
+};
 
 fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -36,11 +39,11 @@ fn custom_encode24_matches_upstream_c() {
     let frame_size = 960;
     let channels = 2;
     let pcm = deterministic_pcm24(frame_size, channels as usize);
-    let arch = opus_select_arch();
+    let rust_channels = Channels::try_from(channels).expect("valid channel count");
 
-    let mut rust_enc = OpusCustomEncoder::new(48000, channels, arch)
+    let mut rust_enc = custom::Encoder::new(SampleRate::Hz48000, rust_channels)
         .unwrap_or_else(|err| panic!("rust custom encoder init failed: {err}"));
-    rust_enc.set_signalling(0);
+    rust_enc.set_header(Header::Disabled);
 
     let mut err = OPUS_OK;
     let mode = unsafe { opus_custom_mode_create(48000, frame_size, &mut err) };
@@ -92,11 +95,11 @@ fn custom_decode24_matches_upstream_c() {
     let frame_size = 960;
     let channels = 2;
     let pcm = deterministic_pcm24(frame_size, channels as usize);
-    let arch = opus_select_arch();
+    let rust_channels = Channels::try_from(channels).expect("valid channel count");
 
-    let mut rust_dec = OpusCustomDecoder::new(48000, channels as usize, arch)
+    let mut rust_dec = custom::Decoder::new(SampleRate::Hz48000, rust_channels)
         .unwrap_or_else(|err| panic!("rust custom decoder init failed: {err}"));
-    rust_dec.set_signalling(0);
+    rust_dec.set_header(Header::Disabled);
 
     let mut err = OPUS_OK;
     let mode = unsafe { opus_custom_mode_create(48000, frame_size, &mut err) };
@@ -137,7 +140,7 @@ fn custom_decode24_matches_upstream_c() {
     let mut c_out = vec![0i32; frame_size as usize * channels as usize];
 
     let rust_ret = rust_dec
-        .decode24(&packet[..packet_len as usize], &mut rust_out, frame_size)
+        .decode24(&packet[..packet_len as usize], &mut rust_out)
         .expect("custom decode24 failed");
     let c_ret = unsafe {
         opus_custom_decode24(

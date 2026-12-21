@@ -14,8 +14,9 @@ use libopus_sys::{
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Bitrate, Channels, Complexity, LsbDepth, OpusCustomDecoder, OpusCustomEncoder, PacketLoss,
-    arch::opus_select_arch, opus_custom_mode_create,
+    Bitrate, Channels, Complexity, Error, LsbDepth, PacketLoss, SampleRate,
+    custom::{self, Header},
+    internals::{OpusCustomMode, opus_custom_mode_create},
 };
 
 use super::{
@@ -154,15 +155,37 @@ pub fn compare_custom_creation(
         (Ok(rust), Ok(c)) => (rust, c),
         (rust, c) => return creation_codes(rust.err(), c.err()),
     };
-    let rust = OpusCustomEncoder::new(rust_mode.fs(), channels, opus_select_arch()).err();
+    // C also creates a codec with no channels, and `Channels` cannot express one.
+    if channels == 0 {
+        creation_codes(None, CCustomEncoder::with_mode(c_mode, channels).err())?;
+        return creation_codes(None, CCustomDecoder::with_mode(c_mode, channels).err());
+    }
+    let rust = Channels::try_from(channels)
+        .and_then(|channels| custom::Encoder::new(mode_rate(rust_mode)?, channels))
+        .err()
+        .map(i32::from);
     let c = CCustomEncoder::with_mode(c_mode, channels).err();
     creation_codes(rust, c)?;
-    let rust = usize::try_from(channels)
-        .map_err(|_| OPUS_BAD_ARG)
-        .and_then(|channels| OpusCustomDecoder::new(rust_mode.fs(), channels, opus_select_arch()))
-        .err();
+    let rust = Channels::try_from(channels)
+        .and_then(|channels| custom::Decoder::new(mode_rate(rust_mode)?, channels))
+        .err()
+        .map(i32::from);
     let c = CCustomDecoder::with_mode(c_mode, channels).err();
     creation_codes(rust, c)
+}
+
+/// Returns the sample rate of `mode`.
+fn mode_rate(mode: &OpusCustomMode) -> Result<SampleRate, Error> {
+    SampleRate::try_from(mode.fs())
+}
+
+/// Returns the [`Header`] of a `CELT_SET_SIGNALLING` value, as C reads any nonzero value as enabled.
+fn to_header(value: i32) -> Header {
+    if value == 0 {
+        Header::Disabled
+    } else {
+        Header::Enabled
+    }
 }
 
 /// Compares two creation results, given as their error codes.
@@ -178,7 +201,7 @@ fn creation_codes(rust: Option<i32>, c: Option<i32>) -> Result<(), Divergence> {
 
 /// An opurs custom encoder and a C custom encoder fed the same operations.
 pub struct CustomEncoderPair {
-    rust: Box<OpusCustomEncoder>,
+    rust: Box<custom::Encoder>,
     c: CCustomEncoder,
     vbr: VbrFlags,
 }
@@ -187,11 +210,10 @@ impl CustomEncoderPair {
     /// Creates both encoders for the mode `opus_custom_mode_create(sample_rate, frame_size)`
     /// returns.
     pub fn new(sample_rate: i32, frame_size: i32, channels: Channels) -> Result<Self, Divergence> {
-        let channels = i32::from(channels);
         let rust = opus_custom_mode_create(sample_rate, frame_size)
-            .map_err(i32::from)
-            .and_then(|mode| OpusCustomEncoder::new(mode.fs(), channels, opus_select_arch()));
-        let c = CCustomEncoder::new(sample_rate, frame_size, channels);
+            .and_then(|mode| custom::Encoder::new(mode_rate(mode)?, channels))
+            .map_err(i32::from);
+        let c = CCustomEncoder::new(sample_rate, frame_size, i32::from(channels));
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Self {
                 rust: Box::new(rust),
@@ -236,9 +258,9 @@ impl CustomEncoderPair {
             }
         }
         let rust = CustomEncoderState {
-            lsb_depth: self.rust.lsb_depth(),
+            lsb_depth: i32::from(self.rust.lsb_depth().get()),
             phase_inversion_disabled: self.rust.disable_inv(),
-            final_range: self.rust.rng(),
+            final_range: self.rust.final_range(),
         };
         let c = self.c.state();
         if rust == c {
@@ -276,13 +298,15 @@ impl CustomEncoderPair {
                 .vbr
                 .set_constraint(flag(v), |mode| rust.set_rate_control(mode)),
             CustomEncoderControl::PacketLossPerc(v) => {
-                set_or_reject(narrow::<PacketLoss>(v), |loss| rust.set_loss_rate(loss))
+                set_or_reject(narrow::<PacketLoss>(v), |loss| {
+                    rust.set_packet_loss_perc(loss)
+                })
             }
             CustomEncoderControl::LsbDepth(v) => {
                 set_or_reject(narrow::<LsbDepth>(v), |depth| rust.set_lsb_depth(depth))
             }
             CustomEncoderControl::Signalling(v) => {
-                rust.set_signalling(v);
+                rust.set_header(to_header(v));
                 OPUS_OK
             }
             #[cfg(feature = "qext")]
@@ -296,7 +320,7 @@ impl CustomEncoderPair {
 
 /// An opurs custom decoder and a C custom decoder fed the same operations.
 pub struct CustomDecoderPair {
-    rust: Box<OpusCustomDecoder>,
+    rust: Box<custom::Decoder>,
     c: CCustomDecoder,
     channels: usize,
 }
@@ -307,8 +331,8 @@ impl CustomDecoderPair {
     pub fn new(sample_rate: i32, frame_size: i32, channels: Channels) -> Result<Self, Divergence> {
         let count = if channels == Channels::Mono { 1 } else { 2 };
         let rust = opus_custom_mode_create(sample_rate, frame_size)
-            .map_err(i32::from)
-            .and_then(|mode| OpusCustomDecoder::new(mode.fs(), count, opus_select_arch()));
+            .and_then(|mode| custom::Decoder::new(mode_rate(mode)?, channels))
+            .map_err(i32::from);
         let c = CMode::new(sample_rate, frame_size)
             .and_then(|mode| CCustomDecoder::with_mode(mode, i32::from(channels)));
         match (rust, c) {
@@ -333,7 +357,7 @@ impl CustomDecoderPair {
                 frame_size,
             } => self.decode(packet, *format, *frame_size)?,
             CustomDecoderOp::Signalling(value) => {
-                self.rust.set_signalling(*value);
+                self.rust.set_header(to_header(*value));
                 compare_codes(OPUS_OK, self.c.set_signalling(*value))?;
             }
             CustomDecoderOp::Reset => {
@@ -346,7 +370,7 @@ impl CustomDecoderPair {
             complexity: rust.complexity(),
             lookahead: rust.overlap() as i32 / rust.downsample(),
             pitch: rust.postfilter_period(),
-            final_range: rust.rng(),
+            final_range: rust.final_range(),
             phase_inversion_disabled: rust.disable_inv(),
             error: rust.take_error(),
         };
@@ -371,7 +395,7 @@ impl CustomDecoderPair {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
-                let rust_ret = to_status(self.rust.decode(packet, &mut rust, frame_size));
+                let rust_ret = to_status(self.rust.decode(packet, &mut rust));
                 let c_ret = self.c.decode16(packet, &mut c, frame_size);
                 compare_output(rust_ret, c_ret, &rust, &c, self.channels, |s| {
                     u32::from(s.cast_unsigned())
@@ -380,7 +404,7 @@ impl CustomDecoderPair {
             SampleFormat::I24 => {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
-                let rust_ret = to_status(self.rust.decode24(packet, &mut rust, frame_size));
+                let rust_ret = to_status(self.rust.decode24(packet, &mut rust));
                 let c_ret = self.c.decode24(packet, &mut c, frame_size);
                 compare_output(
                     rust_ret,
@@ -394,7 +418,7 @@ impl CustomDecoderPair {
             SampleFormat::F32 => {
                 let mut rust = vec![0f32; len];
                 let mut c = vec![0f32; len];
-                let rust_ret = to_status(self.rust.decode_float(packet, &mut rust, frame_size));
+                let rust_ret = to_status(self.rust.decode_float(packet, &mut rust));
                 let c_ret = self.c.decode_float(packet, &mut c, frame_size);
                 compare_output(rust_ret, c_ret, &rust, &c, self.channels, f32::to_bits)
             }
