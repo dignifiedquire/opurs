@@ -1426,7 +1426,7 @@ fn silk_lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len:
         let out32_q12 = silk_mm256_hsum_epi32(sum);
 
         // Subtract prediction: silk_LSHIFT(in[_i], 12) - out32_q12
-        let out32_q12 = ((input[i] as i32 as u32) << 12) as i32 - out32_q12;
+        let out32_q12 = (((input[i] as i32 as u32) << 12) as i32).wrapping_sub(out32_q12);
 
         // Scale to Q0 with rounding
         let out32 = silk_rshift_round(out32_q12, 12);
@@ -2212,22 +2212,43 @@ mod tests {
     use super::*;
     use crate::silk::lpc_analysis_filter::silk_lpc_analysis_filter;
 
+    fn run_scalar_and_avx2(input: &[i16; 17], b: &[i16; 16]) -> Option<([i16; 17], [i16; 17])> {
+        if !std::is_x86_feature_detected!("avx2") {
+            return None;
+        }
+        let mut scalar = [0i16; 17];
+        silk_lpc_analysis_filter(&mut scalar, input, b);
+        let mut avx2 = [0i16; 17];
+        // SAFETY: runtime detection above found AVX2, the only feature this function enables.
+        unsafe { silk_lpc_analysis_filter_avx2(&mut avx2, input, b, 17, 16) };
+        Some((scalar, avx2))
+    }
+
     #[test]
     fn avx2_lpc_analysis_filter_rounds_like_scalar_near_i32_max() {
-        if !std::is_x86_feature_detected!("avx2") {
-            return;
-        }
         // The prediction for sample 16 is 1000 - 2^31, so its Q12 residual is i32::MAX - 1000.
         let mut input = [0i16; 17];
         input[13..16].copy_from_slice(&[5, 32767, 32767]);
         let mut b = [0i16; 16];
         b[..3].copy_from_slice(&[-32768, -32768, -12907]);
-        let mut scalar = [0i16; 17];
-        silk_lpc_analysis_filter(&mut scalar, &input, &b);
-        let mut avx2 = [0i16; 17];
-        // SAFETY: runtime detection above found AVX2, the only feature this function enables.
-        unsafe { silk_lpc_analysis_filter_avx2(&mut avx2, &input, &b, 17, 16) };
+        let Some((scalar, avx2)) = run_scalar_and_avx2(&input, &b) else {
+            return;
+        };
         assert_eq!(scalar[16], i16::MAX);
+        assert_eq!(avx2, scalar);
+    }
+
+    #[test]
+    fn avx2_lpc_analysis_filter_wraps_the_residual_like_scalar() {
+        // Sample 16 in Q12 minus a prediction near -2^31 overflows an i32.
+        let mut input = [0i16; 17];
+        input[14..].copy_from_slice(&[32767, 32767, 32767]);
+        let mut b = [0i16; 16];
+        b[..2].copy_from_slice(&[-32768, -32768]);
+        let Some((scalar, avx2)) = run_scalar_and_avx2(&input, &b) else {
+            return;
+        };
+        assert_eq!(scalar[16], i16::MIN);
         assert_eq!(avx2, scalar);
     }
 }
