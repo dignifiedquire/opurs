@@ -2,27 +2,22 @@
 //!
 //! Upstream c: `silk/float/find_pred_coefs_FLP.c`
 
-use nalgebra::{Const, Dyn, VectorView};
-
-use crate::{
-    silk::{
-        define::{
-            LTP_ORDER, MAX_LPC_ORDER, MAX_NB_SUBFR, MAX_PREDICTION_POWER_GAIN,
-            MAX_PREDICTION_POWER_GAIN_AFTER_RESET, TYPE_VOICED,
-        },
-        float::{
-            find_lpc_flp::silk_find_lpc_flp,
-            find_ltp_flp::silk_find_ltp_flp,
-            ltp_analysis_filter_flp::silk_ltp_analysis_filter_flp,
-            ltp_scale_ctrl_flp::silk_ltp_scale_ctrl_flp,
-            residual_energy_flp::silk_residual_energy_flp,
-            scale_copy_vector_flp::silk_scale_copy_vector_flp,
-            structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP},
-            wrappers_flp::{silk_process_nlsfs_flp, silk_quant_ltp_gains_flp},
-        },
-        mathops::silk_exp2,
+use crate::silk::{
+    define::{
+        LTP_ORDER, MAX_LPC_ORDER, MAX_NB_SUBFR, MAX_PREDICTION_POWER_GAIN,
+        MAX_PREDICTION_POWER_GAIN_AFTER_RESET, TYPE_VOICED,
     },
-    util::nalgebra::make_viewr_mut_generic,
+    float::{
+        find_lpc_flp::silk_find_lpc_flp,
+        find_ltp_flp::silk_find_ltp_flp,
+        ltp_analysis_filter_flp::silk_ltp_analysis_filter_flp,
+        ltp_scale_ctrl_flp::silk_ltp_scale_ctrl_flp,
+        residual_energy_flp::silk_residual_energy_flp,
+        scale_copy_vector_flp::silk_scale_copy_vector_flp,
+        structs_flp::{silk_encoder_control_FLP, silk_encoder_state_FLP},
+        wrappers_flp::{silk_process_nlsfs_flp, silk_quant_ltp_gains_flp},
+    },
+    mathops::silk_exp2,
 };
 
 /// Upstream c: silk/float/find_pred_coefs_FLP.c:silk_find_pred_coefs_FLP
@@ -53,27 +48,14 @@ pub fn silk_find_pred_coefs_flp(
         let nb_subfr = ps_enc.s_cmn.nb_subfr;
         let subfr_length = ps_enc.s_cmn.subfr_length;
 
-        const LTP_ORDER: usize = crate::silk::define::LTP_ORDER;
-
-        let mut xxltp_mat = make_viewr_mut_generic(
-            &mut xxltp,
-            Dyn(nb_subfr * LTP_ORDER),
-            Const::<{ LTP_ORDER }>,
-        );
-
-        let mut x_xltp_mat =
-            make_viewr_mut_generic(&mut x_xltp, Dyn(nb_subfr), Const::<{ LTP_ORDER }>);
-
         let r_ptr = ps_enc.s_cmn.ltp_mem_length;
         // res_pitch is passed already offset to start at -ltp_mem_length
-        let lag = VectorView::<i32, Dyn>::from_slice(&(&ps_enc_ctrl.pitch_l)[..nb_subfr], nb_subfr);
-
         silk_find_ltp_flp(
-            &mut xxltp_mat,
-            &mut x_xltp_mat,
+            &mut xxltp,
+            &mut x_xltp,
             res_pitch,
             r_ptr,
-            &lag,
+            &ps_enc_ctrl.pitch_l[..nb_subfr],
             subfr_length,
         );
         silk_quant_ltp_gains_flp(

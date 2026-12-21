@@ -2,21 +2,15 @@
 //!
 //! Upstream c: `silk/float/find_LTP_FLP.c`
 
-use nalgebra::{Const, Dim, DimMul, DimProd, Dyn, VectorView};
-
-use crate::{
-    silk::{
-        float::{
-            corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
-            energy_flp::silk_energy_flp,
-        },
-        tuning_parameters::LTP_CORR_INV_MAX,
+use crate::silk::{
+    float::{
+        corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
+        energy_flp::silk_energy_flp,
     },
-    util::nalgebra::MatrixViewRMut,
+    tuning_parameters::LTP_CORR_INV_MAX,
 };
 
 const LTP_ORDER: usize = crate::silk::define::LTP_ORDER;
-type LtpOrder = Const<{ LTP_ORDER }>;
 
 ///
 /// LTP analysis
@@ -30,40 +24,36 @@ type LtpOrder = Const<{ LTP_ORDER }>;
 /// nb_subfr                                    /* I    number of subframes
 /// ```
 /// Upstream c: silk/float/find_LTP_FLP.c:silk_find_ltp_flp
-pub fn silk_find_ltp_flp<NbSubfr>(
-    xx: &mut MatrixViewRMut<f32, DimProd<NbSubfr, LtpOrder>, LtpOrder>,
-    x_x: &mut MatrixViewRMut<f32, NbSubfr, LtpOrder>,
+pub fn silk_find_ltp_flp(
+    xx: &mut [f32],
+    x_x: &mut [f32],
     r: &[f32],
     mut r_ptr: usize,
-    lag: &VectorView<i32, NbSubfr>,
+    lag: &[i32],
     subfr_length: usize,
-) where
-    NbSubfr: Dim,
-    NbSubfr: DimMul<LtpOrder>,
-{
-    let (nb_subfr_x_order, _) = xx.shape_generic();
-    let (nb_subfr, _) = x_x.shape_generic();
+) {
+    let nb_subfr = lag.len();
+    let xx = &mut xx[..nb_subfr * LTP_ORDER * LTP_ORDER];
+    let x_x = &mut x_x[..nb_subfr * LTP_ORDER];
 
-    assert_eq!(nb_subfr_x_order.value(), nb_subfr.value() * LTP_ORDER);
-    assert_eq!(lag.shape().0, nb_subfr.value());
+    for ((xx_ptr, x_x_ptr), &lag) in xx
+        .chunks_exact_mut(LTP_ORDER * LTP_ORDER)
+        .zip(x_x.chunks_exact_mut(LTP_ORDER))
+        .zip(lag)
+    {
+        let r_frame = &r[r_ptr..][..subfr_length];
+        let lag_frame = &r[r_ptr - lag as usize - LTP_ORDER / 2..][..subfr_length + LTP_ORDER - 1];
 
-    for k in 0..nb_subfr.value() {
-        let r_frame = VectorView::<f32, Dyn>::from_slice(&r[r_ptr..], subfr_length);
-        let lag_frame = VectorView::<f32, Dyn>::from_slice(
-            &r[r_ptr - lag[k] as usize - LTP_ORDER / 2..],
-            subfr_length + LTP_ORDER - 1,
-        );
-
-        let mut xx_ptr = xx.fixed_view_mut::<{ LTP_ORDER }, { LTP_ORDER }>(k * LTP_ORDER, 0);
-        let mut x_x_ptr = x_x.fixed_view_mut::<1, { LTP_ORDER }>(k, 0);
-
-        silk_corr_matrix_flp(&lag_frame, Dyn(subfr_length), &mut xx_ptr);
-        silk_corr_vector_flp(&lag_frame, &r_frame, &mut x_x_ptr);
+        silk_corr_matrix_flp(lag_frame, subfr_length, xx_ptr, LTP_ORDER);
+        silk_corr_vector_flp(lag_frame, r_frame, x_x_ptr);
 
         let xx = silk_energy_flp(&r[r_ptr..][..subfr_length + LTP_ORDER]) as f32;
-        let temp = 1.0 / xx.max(LTP_CORR_INV_MAX * 0.5 * (xx_ptr[(0, 0)] + xx_ptr[(4, 4)]) + 1.0);
-        xx_ptr *= temp;
-        x_x_ptr *= temp;
+        let temp = 1.0
+            / xx.max(
+                LTP_CORR_INV_MAX * 0.5 * (xx_ptr[0] + xx_ptr[LTP_ORDER * LTP_ORDER - 1]) + 1.0,
+            );
+        xx_ptr.iter_mut().for_each(|v| *v *= temp);
+        x_x_ptr.iter_mut().for_each(|v| *v *= temp);
 
         r_ptr += subfr_length;
     }

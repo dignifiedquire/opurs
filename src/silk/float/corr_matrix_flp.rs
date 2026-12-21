@@ -2,11 +2,7 @@
 //!
 //! Upstream c: `silk/float/corrMatrix_FLP.c`
 
-use nalgebra::{Dim, DimAdd, DimDiff, DimSub, DimSum, U1, VectorView};
-
-use crate::{
-    silk::float::inner_product_flp::silk_inner_product2_flp, util::nalgebra::MatrixViewRMut,
-};
+use crate::silk::float::inner_product_flp::silk_inner_product2_flp;
 
 // Correlation matrix computations for LS estimate.
 
@@ -21,25 +17,13 @@ use crate::{
 /// xt      O    x'*t correlation vector [Order]
 /// ```
 /// Upstream c: silk/float/corrMatrix_FLP.c:silk_corr_vector_flp
-pub fn silk_corr_vector_flp<Len, OrderDim>(
-    x: &VectorView<f32, DimDiff<DimSum<Len, OrderDim>, U1>>,
-    t: &VectorView<f32, Len>,
-    // accept a row vector because it's more convenient
-    xt: &mut MatrixViewRMut<f32, U1, OrderDim>,
-) where
-    Len: Dim,
-    OrderDim: Dim,
-    Len: DimAdd<OrderDim>,
-    <Len as DimAdd<OrderDim>>::Output: DimSub<U1>,
-{
-    let (x_len, _) = x.shape_generic();
-    let (len, _) = t.shape_generic();
-    let (_, order_dim) = xt.shape_generic();
-    assert_eq!(x_len.value(), len.add(order_dim).sub(U1).value());
+pub fn silk_corr_vector_flp(x: &[f32], t: &[f32], xt: &mut [f32]) {
+    let len = t.len();
+    let order = xt.len();
+    assert_eq!(x.len(), len + order - 1);
 
-    for lag in 0..order_dim.value() {
-        let ptr1 = x.generic_view::<Len, U1>((order_dim.value() - 1 - lag, 0), (len, U1));
-        xt[lag] = silk_inner_product2_flp(&ptr1, t) as f32;
+    for (lag, xt) in xt.iter_mut().enumerate() {
+        *xt = silk_inner_product2_flp(&x[order - 1 - lag..][..len], t) as f32;
     }
 }
 
@@ -53,37 +37,27 @@ pub fn silk_corr_vector_flp<Len, OrderDim>(
 /// xx      O   x'*x correlation matrix [Order x Order]
 /// ```
 /// Upstream c: silk/float/corrMatrix_FLP.c:silk_corr_matrix_flp
-pub fn silk_corr_matrix_flp<Dx, Len, OrderDim>(
-    x: &VectorView<f32, Dx>,
-    len: Len,
-    xx: &mut MatrixViewRMut<f32, OrderDim, OrderDim, OrderDim, U1>,
-) where
-    Dx: Dim,
-    Len: Dim,
-    OrderDim: Dim,
-{
-    let (order_dim, _) = xx.shape_generic();
-    assert_eq!(x.shape().0, len.value() + order_dim.value() - 1);
+pub fn silk_corr_matrix_flp(x: &[f32], len: usize, xx: &mut [f32], order: usize) {
+    assert_eq!(x.len(), len + order - 1);
+    assert_eq!(xx.len(), order * order);
 
-    let window_at = |lag: usize| x.generic_view((order_dim.value() - 1 - lag, 0), (len, U1));
-    let hvalue_at = |lag: usize| x[order_dim.value() - 1 - lag];
-    let tvalue_at = |lag: usize| x[order_dim.value() + len.value() - 1 - lag];
-
-    let order = order_dim.value();
+    let window_at = |lag: usize| &x[order - 1 - lag..][..len];
+    let hvalue_at = |lag: usize| x[order - 1 - lag];
+    let tvalue_at = |lag: usize| x[order + len - 1 - lag];
 
     // calculate the diagonal by using a sliding window
     for lag in 0..order {
         // use a sliding window
-        let mut energy = silk_inner_product2_flp(&window_at(0), &window_at(lag));
-        xx[(lag, 0)] = energy as f32;
-        xx[(0, lag)] = energy as f32;
+        let mut energy = silk_inner_product2_flp(window_at(0), window_at(lag));
+        xx[lag * order] = energy as f32;
+        xx[lag] = energy as f32;
 
         for j in 1..(order - lag) {
             energy +=
                 // yes, this is how it's done in the c impl: the sliding window diff is calculated as an f32
                 (hvalue_at(j) * hvalue_at(lag + j) - tvalue_at(j) * tvalue_at(lag + j)) as f64;
-            xx[(lag + j, j)] = energy as f32;
-            xx[(j, lag + j)] = energy as f32;
+            xx[(lag + j) * order + j] = energy as f32;
+            xx[j * order + lag + j] = energy as f32;
         }
     }
 }

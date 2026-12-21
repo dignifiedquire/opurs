@@ -13,7 +13,6 @@ mod silk;
 pub mod dnn;
 
 pub mod arch;
-pub mod util;
 
 pub use enums::{
     Application, Bandwidth, Bitrate, ChannelCount, Channels, FrameSize, SampleRate, Signal,
