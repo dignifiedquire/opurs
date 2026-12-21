@@ -635,13 +635,15 @@ impl<'a> OpusExtensionIterator<'a> {
                 }
 
                 let curr_data0 = self.curr_pos;
+                // C stores the negative length here, so every later call fails as well.
                 let (new_pos, new_len, header_size) = skip_extension_payload(
                     self.data,
                     self.curr_pos,
                     self.curr_len,
                     repeat_id_byte,
                     self.trailing_short_len,
-                )?;
+                )
+                .inspect_err(|_| self.curr_len = -1)?;
                 self.curr_pos = new_pos;
                 self.curr_len = new_len;
 
@@ -711,8 +713,10 @@ impl<'a> OpusExtensionIterator<'a> {
             let l = id_byte & 1;
 
             let (new_pos, new_len, header_size) =
-                skip_extension_full(self.data, self.curr_pos, self.curr_len)
-                    .map_err(|_| ErrorCode::InvalidPacket)?;
+                skip_extension_full(self.data, self.curr_pos, self.curr_len).map_err(|_| {
+                    self.curr_len = -1;
+                    ErrorCode::InvalidPacket
+                })?;
             self.curr_pos = new_pos;
             self.curr_len = new_len;
 
@@ -797,4 +801,18 @@ pub fn opus_packet_extensions_generate_size(
     max_len: usize,
 ) -> Result<usize, ErrorCode> {
     generate_extensions_internal(None, max_len, extensions, nb_frames, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iterator_stays_failed_after_a_malformed_repeated_extension() {
+        let padding = [0xf9, 0x01, 0xaa, 0x04, 0x05, 0xbb];
+        let mut iter = OpusExtensionIterator::new(&padding, 3);
+        assert_eq!(iter.next().map(|e| e.map(|e| e.frame)), Ok(Some(0)));
+        assert!(matches!(iter.next(), Err(ErrorCode::InvalidPacket)));
+        assert!(matches!(iter.next(), Err(ErrorCode::InvalidPacket)));
+    }
 }
