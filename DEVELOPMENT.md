@@ -86,7 +86,7 @@ cargo bench --features tools --bench codec_comparison
 
 ## CLI Examples
 
-All require `--features tools` (which pulls in `libopus-sys`, `clap`, `rayon`, `indicatif`).
+All require `--features tools` (which pulls in `libopus-sys`, `clap`, `rayon`).
 
 ### opus_demo
 

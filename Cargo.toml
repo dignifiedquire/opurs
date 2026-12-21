@@ -35,7 +35,6 @@ bytemuck = "1.16.1"
 
 # for slicing arrays to other arrays
 arrayref = "0.3.7"
-const-chunks = "0.3.0"
 
 nalgebra = "0.33.0"
 
@@ -53,13 +52,13 @@ libopus-sys = { path = "libopus-sys", optional = true }
 byteorder = { version = "1.4", optional = true }
 clap = { version = "4", features = ["derive"], optional = true }
 rayon = { version = "1.7", optional = true }
-indicatif = { version = "0.17", features = ["rayon"], optional = true }
 
 [lints.clippy]
 # Index loops mirror the upstream C loops they port.
 needless_range_loop = "allow"
 
 [dev-dependencies]
+indicatif = { version = "0.17", features = ["rayon"] }
 getrandom = "0.2.15"
 insta = "1.29.0"
 proptest = "1.12"
@@ -131,7 +130,7 @@ simd = ["libopus-sys?/simd"]
 ent-dump = ["hex"]
 
 # testing and comparison tools (enables examples that depend on upstream C libopus)
-tools = ["dep:libopus-sys", "dep:byteorder", "dep:clap", "dep:rayon", "dep:indicatif"]
+tools = ["dep:libopus-sys", "dep:byteorder", "dep:clap", "dep:rayon"]
 
 # DNN features (neural audio processing)
 deep-plc = []          # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcnet
