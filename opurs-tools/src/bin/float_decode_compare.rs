@@ -3,7 +3,7 @@ use std::io::{Cursor, Read};
 /// Compare C and Rust float decode output sample-by-sample to find exact divergence point.
 ///
 /// Usage: cargo run --release -p opurs-tools --bin float_decode_compare -- opus_newvectors [vector_num]
-use byteorder::{BigEndian, ReadBytesExt};
+use opurs_tools::demo::read_packet_header;
 
 const MAX_FRAME_SIZE: usize = 5760;
 const MAX_PACKET: usize = 1500;
@@ -37,8 +37,7 @@ fn main() {
 
     let mut frame_idx = 0;
     while cursor.position() < data.len() as u64 {
-        let data_bytes = cursor.read_u32::<BigEndian>().unwrap();
-        let _enc_range = cursor.read_u32::<BigEndian>().unwrap();
+        let (data_bytes, _enc_range) = read_packet_header(&mut cursor).unwrap();
         let pkt = &mut packet[..data_bytes as usize];
         cursor.read_exact(pkt).unwrap();
 
@@ -183,8 +182,7 @@ fn main() {
     let mut batch_int16_diffs: u64 = 0;
     let mut frame_idx2 = 0;
     while cursor2.position() < data.len() as u64 {
-        let data_bytes = cursor2.read_u32::<BigEndian>().unwrap();
-        let _enc_range = cursor2.read_u32::<BigEndian>().unwrap();
+        let (data_bytes, _enc_range) = read_packet_header(&mut cursor2).unwrap();
         let pkt = &mut packet[..data_bytes as usize];
         cursor2.read_exact(pkt).unwrap();
 

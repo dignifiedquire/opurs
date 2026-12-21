@@ -8,7 +8,6 @@ publish = false
 [dependencies]
 opurs = { path = "..", default-features = false, features = ["internals"] }
 libopus-sys = { path = "../libopus-sys" }
-byteorder = "1.4"
 clap = { version = "4", features = ["derive"] }
 rayon = "1.7"
 indicatif = { version = "0.17", features = ["rayon"] }
@@ -18,10 +17,8 @@ itertools = "0.13.0"
 proptest = "1.12"
 criterion = { version = "0.5", features = ["html_reports"] }
 
-# The same allowances as the opurs crate.
-[lints.clippy]
-needless_range_loop = "allow"
-chunks_exact_to_as_chunks = "allow"
+[lints]
+workspace = true
 
 [features]
 default = ["simd"]
