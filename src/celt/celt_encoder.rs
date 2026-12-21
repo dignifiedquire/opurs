@@ -492,6 +492,24 @@ impl OpusCustomEncoder {
             self.enable_qext = enable_qext;
         }
     }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn lsb_depth(&self) -> i32 {
+        self.lsb_depth
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn disable_inv(&self) -> i32 {
+        self.disable_inv
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn rng(&self) -> u32 {
+        self.rng
+    }
 }
 
 #[cfg(all(test, feature = "qext"))]

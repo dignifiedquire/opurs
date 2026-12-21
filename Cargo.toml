@@ -137,7 +137,10 @@ simd = ["dep:cpufeatures", "libopus-sys?/simd"]
 ent-dump = ["hex"]
 
 # testing and comparison tools (enables examples that depend on upstream C libopus)
-tools = ["dep:libopus-sys", "dep:byteorder", "dep:clap", "dep:rayon"]
+tools = ["internals", "dep:libopus-sys", "dep:byteorder", "dep:clap", "dep:rayon"]
+
+# Hooks for the parity tools: the arch cap and accessors for custom codec state.
+internals = []
 
 # DNN features (neural audio processing)
 deep-plc = []          # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcnet
@@ -152,9 +155,6 @@ qext = ["libopus-sys?/qext"]
 
 # Pass DNN features through to libopus-sys (for tools that need C weight data)
 tools-dnn = ["tools", "dnn", "builtin-weights", "libopus-sys/dnn"]
-# Rust fuzzing behavior (random arch downgrade and codec randomization).
-# Intentionally does not forward to libopus-sys so tools/parity tests remain deterministic.
-fuzzing = []
 
 [[example]]
 name = "run_vectors2"

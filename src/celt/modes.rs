@@ -23,6 +23,15 @@ pub struct OpusCustomMode {
     #[cfg(feature = "qext")]
     pub(crate) qext_cache: PulseCache,
 }
+
+#[cfg(feature = "internals")]
+impl OpusCustomMode {
+    #[doc(hidden)]
+    pub fn fs(&self) -> i32 {
+        self.fs
+    }
+}
+
 /// Upstream C: celt/modes.h:PulseCache
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct PulseCache {

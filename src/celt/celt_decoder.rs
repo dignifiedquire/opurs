@@ -546,6 +546,49 @@ impl OpusCustomDecoder {
     pub fn set_signalling(&mut self, signalling: i32) {
         self.signalling = signalling;
     }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn complexity(&self) -> i32 {
+        self.complexity
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn overlap(&self) -> usize {
+        self.overlap
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn downsample(&self) -> i32 {
+        self.downsample
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn postfilter_period(&self) -> i32 {
+        self.postfilter_period
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn rng(&self) -> u32 {
+        self.rng
+    }
+
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn disable_inv(&self) -> i32 {
+        self.disable_inv
+    }
+
+    /// Returns the error flag and clears it.
+    #[cfg(feature = "internals")]
+    #[doc(hidden)]
+    pub fn take_error(&mut self) -> i32 {
+        std::mem::take(&mut self.error)
+    }
 }
 
 /// Upstream C: celt/celt_decoder.c:deemphasis_stereo_simple

@@ -6,11 +6,11 @@
 //!
 //! Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
-#[cfg(feature = "tools")]
+#[cfg(feature = "internals")]
 use std::sync::atomic::{AtomicI32, Ordering};
 
 /// The highest C arch level [`opus_select_arch`] returns, or -1 for no cap.
-#[cfg(feature = "tools")]
+#[cfg(feature = "internals")]
 static ARCH_CAP: AtomicI32 = AtomicI32::new(-1);
 
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
@@ -222,101 +222,6 @@ impl Arch {
     }
 }
 
-#[cfg(all(feature = "simd", feature = "fuzzing", not(feature = "tools")))]
-fn fuzz_random_u32() -> u32 {
-    use std::{
-        sync::atomic::{AtomicU64, Ordering},
-        time::{SystemTime, UNIX_EPOCH},
-    };
-
-    static SEED: AtomicU64 = AtomicU64::new(0);
-
-    let mut seed = SEED.load(Ordering::Relaxed);
-    if seed == 0 {
-        let t = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos() as u64;
-        seed = t ^ ((&SEED as *const AtomicU64 as usize) as u64);
-    }
-
-    loop {
-        let next = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-        match SEED.compare_exchange_weak(seed, next, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return (next >> 32) as u32,
-            Err(cur) => seed = cur,
-        }
-    }
-}
-
-#[cfg(all(
-    feature = "simd",
-    feature = "fuzzing",
-    not(feature = "tools"),
-    any(target_arch = "x86", target_arch = "x86_64")
-))]
-fn fuzz_downgrade_arch(arch: Arch) -> Arch {
-    let max = match arch {
-        Arch::Scalar => 0,
-        Arch::Sse => 1,
-        Arch::Sse2 => 2,
-        Arch::Sse4_1 => 3,
-        Arch::Avx2 => 4,
-    };
-    let arch = fuzz_random_u32() % (max + 1);
-    match arch {
-        0 => Arch::Scalar,
-        1 => Arch::Sse,
-        2 => Arch::Sse2,
-        3 => Arch::Sse4_1,
-        4 => Arch::Avx2,
-        _ => Arch::Scalar,
-    }
-}
-
-#[cfg(all(
-    feature = "simd",
-    feature = "fuzzing",
-    not(feature = "tools"),
-    target_arch = "aarch64"
-))]
-fn fuzz_downgrade_arch(arch: Arch) -> Arch {
-    let max = match arch {
-        Arch::Scalar => 0,
-        Arch::Neon => 3,
-        Arch::DotProd => 4,
-    };
-    let arch = fuzz_random_u32() % (max + 1);
-    match arch {
-        4 => Arch::DotProd,
-        3 => Arch::Neon,
-        _ => Arch::Scalar,
-    }
-}
-
-#[cfg(all(
-    feature = "simd",
-    feature = "fuzzing",
-    not(feature = "tools"),
-    target_arch = "arm"
-))]
-fn fuzz_downgrade_arch(arch: Arch) -> Arch {
-    let max = match arch {
-        Arch::Scalar => 0,
-        Arch::Edsp => 1,
-        Arch::Media => 2,
-        Arch::Neon => 3,
-    };
-    let arch = fuzz_random_u32() % (max + 1);
-    match arch {
-        0 => Arch::Scalar,
-        1 => Arch::Edsp,
-        2 => Arch::Media,
-        3 => Arch::Neon,
-        _ => Arch::Scalar,
-    }
-}
-
 /// Detect the highest supported SIMD architecture at runtime.
 ///
 /// Mirrors upstream C `opus_select_arch()` from `celt/x86/x86cpu.c` and
@@ -326,7 +231,7 @@ fn fuzz_downgrade_arch(arch: Arch) -> Arch {
 /// When the `simd` feature is disabled, always returns [`Arch::Scalar`].
 pub fn opus_select_arch() -> Arch {
     let arch = detect_arch();
-    #[cfg(feature = "tools")]
+    #[cfg(feature = "internals")]
     let arch = match ARCH_CAP.load(Ordering::Relaxed) {
         cap if cap >= 0 => arch.capped(cap),
         _ => arch,
@@ -338,13 +243,15 @@ pub fn opus_select_arch() -> Arch {
 ///
 /// Encoders and decoders select their tier when created, so the cap applies to those created
 /// afterwards.
-#[cfg(feature = "tools")]
-pub(crate) fn set_arch_cap(level: i32) {
+#[cfg(feature = "internals")]
+#[doc(hidden)]
+pub fn set_arch_cap(level: i32) {
     ARCH_CAP.store(level, Ordering::Relaxed);
 }
 
 #[cfg(feature = "simd")]
-pub(crate) fn detect_arch() -> Arch {
+#[doc(hidden)]
+pub fn detect_arch() -> Arch {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         let hw_sse = cpuid_sse::get();
@@ -374,11 +281,6 @@ pub(crate) fn detect_arch() -> Arch {
         if hw_avx2 {
             arch = Arch::Avx2;
         }
-
-        #[cfg(all(feature = "fuzzing", not(feature = "tools")))]
-        {
-            arch = fuzz_downgrade_arch(arch);
-        }
         arch
     }
 
@@ -387,16 +289,13 @@ pub(crate) fn detect_arch() -> Arch {
         // C assumes NEON on aarch64 and detects DOTPROD from the kernel's ASIMDDP capability on
         // Linux and from hw.optional.arm.FEAT_DotProd on Apple, as cpufeatures does. Other
         // operating systems get DOTPROD only when the target enables it at compile time.
-        let arch = if !cfg!(target_feature = "neon") {
+        if !cfg!(target_feature = "neon") {
             Arch::Scalar
         } else if cpuid_dotprod::get() {
             Arch::DotProd
         } else {
             Arch::Neon
-        };
-        #[cfg(all(feature = "fuzzing", not(feature = "tools")))]
-        let arch = fuzz_downgrade_arch(arch);
-        arch
+        }
     }
 
     #[cfg(target_arch = "arm")]
@@ -454,9 +353,6 @@ pub(crate) fn detect_arch() -> Arch {
             return arch;
         }
 
-        #[cfg(all(feature = "fuzzing", not(feature = "tools")))]
-        let arch = fuzz_downgrade_arch(arch);
-
         return arch;
     }
 
@@ -472,7 +368,8 @@ pub(crate) fn detect_arch() -> Arch {
 }
 
 #[cfg(not(feature = "simd"))]
-pub(crate) fn detect_arch() -> Arch {
+#[doc(hidden)]
+pub fn detect_arch() -> Arch {
     Arch::Scalar
 }
 
@@ -490,11 +387,7 @@ mod tests {
         assert!(!Arch::Neon.has_dotprod());
     }
 
-    #[cfg(all(
-        feature = "simd",
-        not(all(feature = "fuzzing", not(feature = "tools"))),
-        any(target_arch = "x86", target_arch = "x86_64")
-    ))]
+    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
     #[test]
     fn x86_detection_matches_std() {
         let ladder = [
@@ -509,7 +402,6 @@ mod tests {
 
     #[cfg(all(
         feature = "simd",
-        not(all(feature = "fuzzing", not(feature = "tools"))),
         target_arch = "aarch64",
         any(target_os = "linux", target_os = "android", target_vendor = "apple")
     ))]

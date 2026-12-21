@@ -152,12 +152,12 @@ pub fn compare_custom_creation(
         (Ok(rust), Ok(c)) => (rust, c),
         (rust, c) => return creation_codes(rust.err(), c.err()),
     };
-    let rust = OpusCustomEncoder::new(rust_mode.fs, channels, opus_select_arch()).err();
+    let rust = OpusCustomEncoder::new(rust_mode.fs(), channels, opus_select_arch()).err();
     let c = CCustomEncoder::with_mode(c_mode, channels).err();
     creation_codes(rust, c)?;
     let rust = usize::try_from(channels)
         .map_err(|_| OPUS_BAD_ARG)
-        .and_then(|channels| OpusCustomDecoder::new(rust_mode.fs, channels, opus_select_arch()))
+        .and_then(|channels| OpusCustomDecoder::new(rust_mode.fs(), channels, opus_select_arch()))
         .err();
     let c = CCustomDecoder::with_mode(c_mode, channels).err();
     creation_codes(rust, c)
@@ -187,7 +187,7 @@ impl CustomEncoderPair {
         let channels = i32::from(channels);
         let rust = opus_custom_mode_create(sample_rate, frame_size)
             .map_err(i32::from)
-            .and_then(|mode| OpusCustomEncoder::new(mode.fs, channels, opus_select_arch()));
+            .and_then(|mode| OpusCustomEncoder::new(mode.fs(), channels, opus_select_arch()));
         let c = CCustomEncoder::new(sample_rate, frame_size, channels);
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Self {
@@ -240,9 +240,9 @@ impl CustomEncoderPair {
             }
         }
         let rust = CustomEncoderState {
-            lsb_depth: self.rust.lsb_depth,
-            phase_inversion_disabled: self.rust.disable_inv,
-            final_range: self.rust.rng,
+            lsb_depth: self.rust.lsb_depth(),
+            phase_inversion_disabled: self.rust.disable_inv(),
+            final_range: self.rust.rng(),
         };
         let c = self.c.state();
         if rust == c {
@@ -267,7 +267,7 @@ impl CustomDecoderPair {
         let count = if channels == Channels::Mono { 1 } else { 2 };
         let rust = opus_custom_mode_create(sample_rate, frame_size)
             .map_err(i32::from)
-            .and_then(|mode| OpusCustomDecoder::new(mode.fs, count, opus_select_arch()));
+            .and_then(|mode| OpusCustomDecoder::new(mode.fs(), count, opus_select_arch()));
         let c = CMode::new(sample_rate, frame_size)
             .and_then(|mode| CCustomDecoder::with_mode(mode, i32::from(channels)));
         match (rust, c) {
@@ -302,12 +302,12 @@ impl CustomDecoderPair {
         }
         let rust = &mut self.rust;
         let rust = CustomDecoderState {
-            complexity: rust.complexity,
-            lookahead: rust.overlap as i32 / rust.downsample,
-            pitch: rust.postfilter_period,
-            final_range: rust.rng,
-            phase_inversion_disabled: rust.disable_inv,
-            error: std::mem::take(&mut rust.error),
+            complexity: rust.complexity(),
+            lookahead: rust.overlap() as i32 / rust.downsample(),
+            pitch: rust.postfilter_period(),
+            final_range: rust.rng(),
+            phase_inversion_disabled: rust.disable_inv(),
+            error: rust.take_error(),
         };
         let c = self.c.state();
         if rust == c {
