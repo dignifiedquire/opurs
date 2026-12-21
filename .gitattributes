@@ -1,0 +1,2 @@
+# The pvq_u test compares this table byte for byte, so checkouts must keep LF line endings.
+src/celt/cwrs_pvq_u_table.txt text eol=lf

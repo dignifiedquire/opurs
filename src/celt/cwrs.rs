@@ -508,6 +508,6 @@ mod test {
             }
         }
 
-        insta::assert_snapshot!("pvq_u_table", table);
+        assert_eq!(table, include_str!("cwrs_pvq_u_table.txt"));
     }
 }

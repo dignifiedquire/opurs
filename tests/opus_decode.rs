@@ -474,11 +474,9 @@ fn test_decoder_fuzz() {
         .wrapping_add(skip as u32)
         .wrapping_add(3) as i32;
 
-    let t = {
-        let mut buf = [0u8];
-        getrandom::getrandom(&mut buf).unwrap();
-        buf[0] as usize & 0x3
-    };
+    // C draws this index from rand(), which it never seeds, so each C library picks one fixed
+    // decoder. A separate generator keeps fast_rand()'s sequence as in C.
+    let t = (TestRng::new(TEST_SEED).next_u32() & 3) as usize;
 
     for i in 0..4096 {
         packet[0] = (modes[i] as i32 * 4) as u8;

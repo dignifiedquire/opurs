@@ -24,3 +24,6 @@ dred = ["deep-plc"]
 osce = ["deep-plc"]
 dnn = ["deep-plc", "dred", "osce"]
 fuzzing = []
+
+[lints]
+workspace = true

@@ -19,7 +19,6 @@ mod input;
 
 use std::io::{Cursor, Read, Write};
 
-use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 pub use input::{
     Application, Bandwidth, Channels, CommonOptions, Complexity as complexity, Complexity,
     DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs,
@@ -35,6 +34,23 @@ use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend
 
 pub const MAX_PACKET: usize = 1500;
 const MAX_FRAME_SIZE: usize = 48000 * 2;
+
+/// Reads an `opus_demo` packet header: the payload length and the encoder's final range.
+pub fn read_packet_header(r: &mut impl Read) -> std::io::Result<(u32, u32)> {
+    let mut header = [0u8; 8];
+    r.read_exact(&mut header)?;
+    let [l0, l1, l2, l3, f0, f1, f2, f3] = header;
+    Ok((
+        u32::from_be_bytes([l0, l1, l2, l3]),
+        u32::from_be_bytes([f0, f1, f2, f3]),
+    ))
+}
+
+/// Writes an `opus_demo` packet header.
+pub fn write_packet_header(w: &mut impl Write, len: u32, final_range: u32) -> std::io::Result<()> {
+    w.write_all(&len.to_be_bytes())?;
+    w.write_all(&final_range.to_be_bytes())
+}
 
 /// Encode an opus stream, like `opus_demo -e`
 ///
@@ -137,8 +153,7 @@ fn opus_demo_encode_impl<B: OpusBackendTrait>(
         #[cfg(feature = "ent-dump")]
         eprintln!("END encoding packet @ 0x{:x}", fpos);
 
-        output.write_i32::<BigEndian>(data.len() as i32).unwrap();
-        output.write_u32::<BigEndian>(enc_final_range).unwrap();
+        write_packet_header(&mut output, data.len() as u32, enc_final_range).unwrap();
         output.write_all(data).unwrap();
     }
 
@@ -233,8 +248,7 @@ fn opus_demo_decode_impl<B: OpusBackendTrait>(
     let mut output = Vec::<u8>::new();
 
     while cursor.position() < len as u64 {
-        let data_bytes = cursor.read_u32::<BigEndian>().unwrap();
-        let enc_final_range = cursor.read_u32::<BigEndian>().unwrap();
+        let (data_bytes, enc_final_range) = read_packet_header(&mut cursor).unwrap();
 
         if data_bytes as usize > packet.len() {
             packet.resize(data_bytes as usize, 0);
@@ -510,8 +524,7 @@ fn opus_demo_encode_multistream_impl<B: OpusBackendTrait>(
         }
         let packet = &buffer[..res as usize];
         let enc_final_range = B::ms_enc_get_final_range(&mut enc);
-        output.write_i32::<BigEndian>(packet.len() as i32).unwrap();
-        output.write_u32::<BigEndian>(enc_final_range).unwrap();
+        write_packet_header(&mut output, packet.len() as u32, enc_final_range).unwrap();
         output.write_all(packet).unwrap();
     }
 
@@ -550,8 +563,7 @@ fn opus_demo_decode_multistream_impl<B: OpusBackendTrait>(
     let mut samples = vec![0i16; MAX_FRAME_SIZE * channels];
     let mut output = Vec::<u8>::new();
     while cursor.position() < len as u64 {
-        let data_bytes = cursor.read_u32::<BigEndian>().unwrap();
-        let _enc_final_range = cursor.read_u32::<BigEndian>().unwrap();
+        let (data_bytes, _enc_final_range) = read_packet_header(&mut cursor).unwrap();
         if data_bytes as usize > packet.len() {
             packet.resize(data_bytes as usize, 0);
         }
@@ -597,8 +609,7 @@ mod tests {
     fn decode_large_packet_does_not_panic_on_packet_slice_bounds() {
         let packet_len = MAX_PACKET + 1024;
         let mut stream = Vec::new();
-        stream.write_u32::<BigEndian>(packet_len as u32).unwrap();
-        stream.write_u32::<BigEndian>(0).unwrap();
+        write_packet_header(&mut stream, packet_len as u32, 0).unwrap();
         stream.resize(stream.len() + packet_len, 0);
 
         let args = DecodeArgs {
