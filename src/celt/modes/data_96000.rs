@@ -12,6 +12,7 @@ use super::{
     },
 };
 use crate::celt::{
+    entcode::BITRES,
     kiss_fft::{KissFftState, KissTwiddleCpx},
     mdct::MdctLookup,
     modes::{OpusCustomMode, PulseCache},
@@ -29,6 +30,11 @@ pub const QEXT_EXTENSION_ID: i32 = 124;
 /// Maximum QEXT packet size in bits.
 /// Upstream C: celt/modes.h:QEXT_PACKET_SIZE_CAP
 pub const QEXT_PACKET_SIZE_CAP: i32 = 3825;
+
+/// Maximum QEXT payload size in bytes the decoder uses.
+// Upstream 93ac0e06 caps payloads at 12000 bytes and so drops payloads 1.6.1 decodes. This cap
+// drops only payloads with a bit budget past i32::MAX in 1.6.1.
+pub const QEXT_PAYLOAD_SIZE_CAP: usize = (i32::MAX >> (3 + BITRES)) as usize;
 
 /// Number of extra frequency bands above 20 kHz.
 /// Upstream C: celt/modes.h:NB_QEXT_BANDS
