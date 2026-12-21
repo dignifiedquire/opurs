@@ -159,6 +159,19 @@ pub fn compute_activation(
     compute_activation_c(output, input, n, activation, arch)
 }
 
+/// Applies an activation to `x[..n]` in place.
+fn compute_activation_inplace(x: &mut [f32], n: usize, activation: i32, arch: Arch) {
+    // Every kernel maps runs of 4 or 8 values independently and finishes with a scalar tail,
+    // so chunks of a multiple of 8 values give the same output as a single pass.
+    const CHUNK: usize = 256;
+    let mut tmp = [0.0f32; CHUNK];
+    for chunk in x[..n].chunks_mut(CHUNK) {
+        let len = chunk.len();
+        tmp[..len].copy_from_slice(chunk);
+        compute_activation(chunk, &tmp[..len], len, activation, arch);
+    }
+}
+
 // --- Linear computation ---
 
 /// Compute affine transform: out = W*in + bias + diag*in
@@ -267,9 +280,7 @@ pub fn compute_generic_dense(
     arch: Arch,
 ) {
     compute_linear(layer, output, input, arch);
-    let n = layer.nb_outputs;
-    let tmp = output[..n].to_vec();
-    compute_activation(&mut output[..n], &tmp, n, activation, arch);
+    compute_activation_inplace(output, layer.nb_outputs, activation, arch);
 }
 
 /// GRU layer: standard z/r/h gated recurrent unit.
@@ -288,25 +299,28 @@ pub fn compute_generic_gru(
     debug_assert!(input_weights.nb_outputs == recurrent_weights.nb_outputs);
 
     let n = recurrent_weights.nb_inputs;
-    let mut zrh = vec![0.0f32; 3 * n];
-    let mut recur = vec![0.0f32; 3 * n];
+    debug_assert!(n <= MAX_RNN_NEURONS_ALL);
+    let mut zrh = [0.0f32; 3 * MAX_RNN_NEURONS_ALL];
+    let zrh = &mut zrh[..3 * n];
+    let mut recur = [0.0f32; 3 * MAX_RNN_NEURONS_ALL];
+    let recur = &mut recur[..3 * n];
 
-    compute_linear(input_weights, &mut zrh, input, arch);
-    compute_linear(recurrent_weights, &mut recur, state, arch);
+    compute_linear(input_weights, zrh, input, arch);
+    compute_linear(recurrent_weights, recur, state, arch);
 
     // z and r: add recurrent, then sigmoid
     for i in 0..2 * n {
         zrh[i] += recur[i];
     }
-    let tmp_zr = zrh[..2 * n].to_vec();
-    compute_activation(&mut zrh[..2 * n], &tmp_zr, 2 * n, ACTIVATION_SIGMOID, arch);
+    compute_activation_inplace(zrh, 2 * n, ACTIVATION_SIGMOID, arch);
 
     // h: add r-gated recurrent, then tanh
     for i in 0..n {
         zrh[2 * n + i] += recur[2 * n + i] * zrh[n + i]; // r[i] gates recurrent
     }
-    let mut h = vec![0.0f32; n];
-    compute_activation(&mut h, &zrh[2 * n..], n, ACTIVATION_TANH, arch);
+    let mut h = [0.0f32; MAX_RNN_NEURONS_ALL];
+    let h = &mut h[..n];
+    compute_activation(h, &zrh[2 * n..], n, ACTIVATION_TANH, arch);
 
     // state = z*state + (1-z)*h
     for i in 0..n {
@@ -320,10 +334,10 @@ pub fn compute_generic_gru(
 pub fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32], arch: Arch) {
     debug_assert!(layer.nb_inputs == layer.nb_outputs);
     let n = layer.nb_outputs;
-    let mut act = vec![0.0f32; n];
-    compute_linear(layer, &mut act, input, arch);
-    let tmp = act.clone();
-    compute_activation(&mut act, &tmp, n, ACTIVATION_SIGMOID, arch);
+    let mut act = [0.0f32; MAX_INPUTS];
+    let act = &mut act[..n];
+    compute_linear(layer, act, input, arch);
+    compute_activation_inplace(act, n, ACTIVATION_SIGMOID, arch);
     if std::ptr::eq(output.as_ptr(), input.as_ptr()) {
         for i in 0..n {
             output[i] *= act[i];
@@ -347,10 +361,10 @@ pub fn compute_gated_activation(
 ) {
     debug_assert!(layer.nb_inputs == layer.nb_outputs);
     let n = layer.nb_outputs;
-    let mut act = vec![0.0f32; n];
-    compute_linear(layer, &mut act, input, arch);
-    let tmp = act.clone();
-    compute_activation(&mut act, &tmp, n, activation, arch);
+    let mut act = [0.0f32; MAX_INPUTS];
+    let act = &mut act[..n];
+    compute_linear(layer, act, input, arch);
+    compute_activation_inplace(act, n, activation, arch);
     if std::ptr::eq(output.as_ptr(), input.as_ptr()) {
         for i in 0..n {
             output[i] *= act[i];
@@ -363,6 +377,9 @@ pub fn compute_gated_activation(
 }
 
 const MAX_CONV_INPUTS_ALL: usize = 1536; // DRED_MAX_CONV_INPUTS
+
+/// The widest GRU, the PLC model's.
+const MAX_RNN_NEURONS_ALL: usize = 192;
 
 /// Causal 1D convolution: linear(concat(mem, input)) + activation.
 ///
@@ -378,7 +395,7 @@ pub fn compute_generic_conv1d(
     activation: i32,
     arch: Arch,
 ) {
-    let mut tmp = vec![0.0f32; MAX_CONV_INPUTS_ALL];
+    let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
     debug_assert!(layer.nb_inputs <= MAX_CONV_INPUTS_ALL);
     let hist_size = layer.nb_inputs - input_size;
     if hist_size > 0 {
@@ -386,9 +403,7 @@ pub fn compute_generic_conv1d(
     }
     tmp[hist_size..hist_size + input_size].copy_from_slice(&input[..input_size]);
     compute_linear(layer, output, &tmp, arch);
-    let n = layer.nb_outputs;
-    let out_tmp = output[..n].to_vec();
-    compute_activation(&mut output[..n], &out_tmp, n, activation, arch);
+    compute_activation_inplace(output, layer.nb_outputs, activation, arch);
     if hist_size > 0 {
         mem[..hist_size].copy_from_slice(&tmp[input_size..input_size + hist_size]);
     }
@@ -407,7 +422,7 @@ pub fn compute_generic_conv1d_dilation(
     activation: i32,
     arch: Arch,
 ) {
-    let mut tmp = vec![0.0f32; MAX_CONV_INPUTS_ALL];
+    let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
     let ksize = layer.nb_inputs / input_size;
     debug_assert!(layer.nb_inputs <= MAX_CONV_INPUTS_ALL);
 
@@ -424,15 +439,7 @@ pub fn compute_generic_conv1d_dilation(
     tmp[(ksize - 1) * input_size..ksize * input_size].copy_from_slice(&input[..input_size]);
 
     compute_linear(layer, output, &tmp, arch);
-    let mut out_copy = output[..layer.nb_outputs].to_vec();
-    compute_activation(
-        &mut out_copy,
-        &output[..layer.nb_outputs],
-        layer.nb_outputs,
-        activation,
-        arch,
-    );
-    output[..layer.nb_outputs].copy_from_slice(&out_copy);
+    compute_activation_inplace(output, layer.nb_outputs, activation, arch);
 
     if dilation == 1 {
         let hist_size = layer.nb_inputs - input_size;
@@ -538,7 +545,7 @@ fn compute_conv2d_c(
 ) {
     let time_stride = conv.in_channels * (height + conv.kheight - 1);
     debug_assert!(conv.ktime * time_stride <= MAX_CONV2D_INPUTS);
-    let mut in_buf = vec![0.0f32; MAX_CONV2D_INPUTS];
+    let mut in_buf = [0.0f32; MAX_CONV2D_INPUTS];
 
     // Copy history from mem, then current input
     let hist_size = conv.ktime.saturating_sub(1) * time_stride;
@@ -580,16 +587,7 @@ fn compute_conv2d_c(
     }
 
     for i in 0..conv.out_channels {
-        let start = i * hstride;
-        let mut tmp = out[start..start + height].to_vec();
-        compute_activation(
-            &mut tmp,
-            &out[start..start + height],
-            height,
-            activation,
-            arch,
-        );
-        out[start..start + height].copy_from_slice(&tmp);
+        compute_activation_inplace(&mut out[i * hstride..], height, activation, arch);
     }
 }
 

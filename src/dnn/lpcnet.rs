@@ -143,15 +143,15 @@ pub fn init_plcmodel(arrays: &[WeightArray]) -> Option<PLCModel> {
 
 #[derive(Clone)]
 struct PLCNetState {
-    gru1_state: Vec<f32>,
-    gru2_state: Vec<f32>,
+    gru1_state: [f32; PLC_GRU1_STATE_SIZE],
+    gru2_state: [f32; PLC_GRU2_STATE_SIZE],
 }
 
 impl PLCNetState {
     fn new() -> Self {
         PLCNetState {
-            gru1_state: vec![0.0; PLC_GRU1_STATE_SIZE],
-            gru2_state: vec![0.0; PLC_GRU2_STATE_SIZE],
+            gru1_state: [0.0; PLC_GRU1_STATE_SIZE],
+            gru2_state: [0.0; PLC_GRU2_STATE_SIZE],
         }
     }
 }
@@ -298,12 +298,12 @@ fn frame_analysis(
 ///
 /// Upstream C: dnn/lpcnet_enc.c:compute_frame_features
 pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch) {
-    let mut aligned_in = vec![0.0f32; FRAME_SIZE];
+    let mut aligned_in = [0.0f32; FRAME_SIZE];
     aligned_in[..TRAINING_OFFSET]
         .copy_from_slice(&st.analysis_mem[OVERLAP_SIZE - TRAINING_OFFSET..OVERLAP_SIZE]);
 
-    let mut x_fft = vec![KissFftCpx::default(); FREQ_SIZE];
-    let mut ex = vec![0.0f32; NB_BANDS];
+    let mut x_fft = [KissFftCpx::ZERO; FREQ_SIZE];
+    let mut ex = [0.0f32; NB_BANDS];
     frame_analysis(st, &mut x_fft, &mut ex, input);
 
     // Instantaneous frequency features
@@ -358,7 +358,7 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
     aligned_in[TRAINING_OFFSET..FRAME_SIZE].copy_from_slice(&input[..FRAME_SIZE - TRAINING_OFFSET]);
 
     // FIR filtering for LP residual
-    let mut x = vec![0.0f32; FRAME_SIZE + LPC_ORDER];
+    let mut x = [0.0f32; FRAME_SIZE + LPC_ORDER];
     x[..LPC_ORDER].copy_from_slice(&st.pitch_mem);
     x[LPC_ORDER..LPC_ORDER + FRAME_SIZE].copy_from_slice(&aligned_in);
     st.pitch_mem
@@ -381,7 +381,7 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
     let lp_b: [f32; 2] = [-0.84946, 1.0];
     let lp_a: [f32; 2] = [-1.54220, 0.70781];
     // Need to biquad in-place on lp_buf[PITCH_MAX_PERIOD..]
-    let mut lp_tmp = vec![0.0f32; FRAME_SIZE];
+    let mut lp_tmp = [0.0f32; FRAME_SIZE];
     lp_tmp.copy_from_slice(&st.lp_buf[PITCH_MAX_PERIOD..PITCH_MAX_PERIOD + FRAME_SIZE]);
     biquad(
         &mut st.lp_buf[PITCH_MAX_PERIOD..PITCH_MAX_PERIOD + FRAME_SIZE],
@@ -393,7 +393,7 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
     );
 
     // Pitch cross-correlation
-    let mut xcorr = vec![0.0f32; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD];
+    let mut xcorr = [0.0f32; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD];
     let buf = &st.exc_buf;
     celt_pitch_xcorr(
         &buf[PITCH_MAX_PERIOD..PITCH_MAX_PERIOD + FRAME_SIZE],
@@ -410,7 +410,7 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
         arch,
     );
     let mut ener1: f64 = celt_inner_prod(buf, buf, FRAME_SIZE, arch) as f64;
-    let mut ener_norm = vec![0.0f32; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD];
+    let mut ener_norm = [0.0f32; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD];
 
     for (i, ener_norm_i) in ener_norm.iter_mut().enumerate() {
         // Upstream adds 1 in float before adding the double `ener1`.
@@ -468,12 +468,12 @@ pub fn lpcnet_compute_single_frame_features(
     features: &mut [f32],
     arch: Arch,
 ) {
-    let mut x = vec![0.0f32; FRAME_SIZE];
+    let mut x = [0.0f32; FRAME_SIZE];
     for i in 0..FRAME_SIZE {
         x[i] = pcm[i] as f32;
     }
     // In-place preemphasis: C does preemphasis(x, mem, x, coef, N)
-    let tmp = x.clone();
+    let tmp = x;
     preemphasis(&mut x, &mut st.mem_preemph, &tmp, PREEMPHASIS, FRAME_SIZE);
     compute_frame_features(st, &x, arch);
     features[..NB_TOTAL_FEATURES].copy_from_slice(&st.features[..NB_TOTAL_FEATURES]);
@@ -488,9 +488,9 @@ pub fn lpcnet_compute_single_frame_features_float(
     features: &mut [f32],
     arch: Arch,
 ) {
-    let mut x = vec![0.0f32; FRAME_SIZE];
+    let mut x = [0.0f32; FRAME_SIZE];
     x[..FRAME_SIZE].copy_from_slice(&pcm[..FRAME_SIZE]);
-    let tmp = x.clone();
+    let tmp = x;
     preemphasis(&mut x, &mut st.mem_preemph, &tmp, PREEMPHASIS, FRAME_SIZE);
     compute_frame_features(st, &x, arch);
     features[..NB_TOTAL_FEATURES].copy_from_slice(&st.features[..NB_TOTAL_FEATURES]);
@@ -701,7 +701,7 @@ pub fn lpcnet_plc_fec_clear(st: &mut LPCNetPLCState) {
 /// Compute PLC prediction from features.
 fn compute_plc_pred(st: &mut LPCNetPLCState, out: &mut [f32], input: &[f32], arch: Arch) {
     debug_assert!(st.loaded);
-    let mut tmp = vec![0.0f32; PLC_DENSE_IN_OUT_SIZE];
+    let mut tmp = [0.0f32; PLC_DENSE_IN_OUT_SIZE];
     compute_generic_dense(
         &st.model.plc_dense_in,
         &mut tmp,
@@ -720,7 +720,7 @@ fn compute_plc_pred(st: &mut LPCNetPLCState, out: &mut [f32], input: &[f32], arc
         &st.model.plc_gru2_input,
         &st.model.plc_gru2_recurrent,
         &mut st.plc_net.gru2_state,
-        &st.plc_net.gru1_state.clone(),
+        &st.plc_net.gru1_state,
         arch,
     );
     compute_generic_dense(
@@ -740,14 +740,14 @@ fn get_fec_or_pred(st: &mut LPCNetPLCState, out: &mut [f32], arch: Arch) -> bool
         out[..NB_FEATURES].copy_from_slice(&st.fec[st.fec_read_pos][..NB_FEATURES]);
         st.fec_read_pos += 1;
         // Update PLC state using FEC (without Burg features)
-        let mut plc_features = vec![0.0f32; 2 * NB_BANDS + NB_FEATURES + 1];
+        let mut plc_features = [0.0f32; 2 * NB_BANDS + NB_FEATURES + 1];
         plc_features[2 * NB_BANDS..2 * NB_BANDS + NB_FEATURES].copy_from_slice(&out[..NB_FEATURES]);
         plc_features[2 * NB_BANDS + NB_FEATURES] = -1.0;
-        let mut discard = vec![0.0f32; NB_FEATURES];
+        let mut discard = [0.0f32; NB_FEATURES];
         compute_plc_pred(st, &mut discard, &plc_features, arch);
         true
     } else {
-        let zeros = vec![0.0f32; 2 * NB_BANDS + NB_FEATURES + 1];
+        let zeros = [0.0f32; 2 * NB_BANDS + NB_FEATURES + 1];
         compute_plc_pred(st, out, &zeros, arch);
         if st.fec_skip > 0 {
             st.fec_skip -= 1;
@@ -757,9 +757,9 @@ fn get_fec_or_pred(st: &mut LPCNetPLCState, out: &mut [f32], arch: Arch) -> bool
 }
 
 /// Queue features into the continuation feature buffer.
-fn queue_features(st: &mut LPCNetPLCState, features: &[f32]) {
-    st.cont_features.copy_within(NB_FEATURES.., 0);
-    st.cont_features[(CONT_VECTORS - 1) * NB_FEATURES..].copy_from_slice(&features[..NB_FEATURES]);
+fn queue_features(cont_features: &mut [f32], features: &[f32]) {
+    cont_features.copy_within(NB_FEATURES.., 0);
+    cont_features[(CONT_VECTORS - 1) * NB_FEATURES..].copy_from_slice(&features[..NB_FEATURES]);
 }
 
 /// Reset PLC state (preserving model weights).
@@ -806,26 +806,25 @@ pub fn lpcnet_plc_conceal(st: &mut LPCNetPLCState, pcm: &mut [i16], arch: Arch) 
         st.plc_net = st.plc_bak[0].clone();
 
         while st.analysis_pos + FRAME_SIZE <= PLC_BUF_SIZE {
-            let mut x = vec![0.0f32; FRAME_SIZE];
+            let mut x = [0.0f32; FRAME_SIZE];
             debug_assert!(st.analysis_pos < PLC_BUF_SIZE);
             for (i, x_i) in x.iter_mut().enumerate().take(FRAME_SIZE) {
                 *x_i = 32768.0 * st.pcm[st.analysis_pos + i];
             }
-            let mut plc_features = vec![0.0f32; 2 * NB_BANDS + NB_FEATURES + 1];
+            let mut plc_features = [0.0f32; 2 * NB_BANDS + NB_FEATURES + 1];
             burg_cepstral_analysis(&mut plc_features, &x);
 
             lpcnet_compute_single_frame_features_float(&mut st.enc, &x, &mut st.features, arch);
 
             if (!st.analysis_gap || count > 0) && st.analysis_pos >= st.predict_pos {
-                let features_copy = st.features.clone();
-                queue_features(st, &features_copy);
+                queue_features(&mut st.cont_features, &st.features);
                 plc_features[2 * NB_BANDS..2 * NB_BANDS + NB_FEATURES]
                     .copy_from_slice(&st.features[..NB_FEATURES]);
                 plc_features[2 * NB_BANDS + NB_FEATURES] = 1.0;
                 st.plc_bak[0] = st.plc_bak[1].clone();
                 st.plc_bak[1] = st.plc_net.clone();
                 // C: compute_plc_pred(st, st->features, plc_features) — output to st->features, but discarded
-                let mut feat_discard = vec![0.0f32; NB_FEATURES];
+                let mut feat_discard = [0.0f32; NB_FEATURES];
                 compute_plc_pred(st, &mut feat_discard, &plc_features, arch);
             }
             st.analysis_pos += FRAME_SIZE;
@@ -835,28 +834,29 @@ pub fn lpcnet_plc_conceal(st: &mut LPCNetPLCState, pcm: &mut [i16], arch: Arch) 
         // Two prediction steps
         st.plc_bak[0] = st.plc_bak[1].clone();
         st.plc_bak[1] = st.plc_net.clone();
-        let mut feat_tmp = vec![0.0f32; NB_FEATURES];
+        let mut feat_tmp = [0.0f32; NB_FEATURES];
         get_fec_or_pred(st, &mut feat_tmp, arch);
         st.features[..NB_FEATURES].copy_from_slice(&feat_tmp);
-        let features_copy = st.features.clone();
-        queue_features(st, &features_copy);
+        queue_features(&mut st.cont_features, &st.features);
 
         st.plc_bak[0] = st.plc_bak[1].clone();
         st.plc_bak[1] = st.plc_net.clone();
         get_fec_or_pred(st, &mut feat_tmp, arch);
         st.features[..NB_FEATURES].copy_from_slice(&feat_tmp);
-        let features_copy = st.features.clone();
-        queue_features(st, &features_copy);
+        queue_features(&mut st.cont_features, &st.features);
 
-        let pcm_slice = st.pcm[PLC_BUF_SIZE - FARGAN_CONT_SAMPLES..].to_vec();
-        let cont_features = st.cont_features.clone();
-        fargan_cont(&mut st.fargan, &pcm_slice, &cont_features, arch);
+        fargan_cont(
+            &mut st.fargan,
+            &st.pcm[PLC_BUF_SIZE - FARGAN_CONT_SAMPLES..],
+            &st.cont_features,
+            arch,
+        );
         st.analysis_gap = false;
     }
 
     st.plc_bak[0] = st.plc_bak[1].clone();
     st.plc_bak[1] = st.plc_net.clone();
-    let mut feat_tmp = vec![0.0f32; NB_FEATURES];
+    let mut feat_tmp = [0.0f32; NB_FEATURES];
     if get_fec_or_pred(st, &mut feat_tmp, arch) {
         st.loss_count = 0;
     } else {
@@ -872,10 +872,8 @@ pub fn lpcnet_plc_conceal(st: &mut LPCNetPLCState, pcm: &mut [i16], arch: Arch) 
         st.features[0] = (-15.0f32).max(st.features[0] + ATT_TABLE[st.loss_count as usize]);
     }
 
-    let features_copy = st.features.clone();
-    fargan_synthesize_int(&mut st.fargan, pcm, &features_copy, arch);
-    let features_copy = st.features.clone();
-    queue_features(st, &features_copy);
+    fargan_synthesize_int(&mut st.fargan, pcm, &st.features, arch);
+    queue_features(&mut st.cont_features, &st.features);
 
     if st.analysis_pos >= FRAME_SIZE {
         st.analysis_pos -= FRAME_SIZE;

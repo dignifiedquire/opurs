@@ -67,8 +67,8 @@ const COMPENSATION: [f32; NB_BANDS] = [
 /// Upstream C: dnn/freq.c:forward_transform
 pub fn forward_transform(out: &mut [KissFftCpx], input: &[f32]) {
     let fft_state = kfft();
-    let mut x = vec![KissFftCpx::default(); WINDOW_SIZE];
-    let mut y = vec![KissFftCpx::default(); WINDOW_SIZE];
+    let mut x = [KissFftCpx::ZERO; WINDOW_SIZE];
+    let mut y = [KissFftCpx::ZERO; WINDOW_SIZE];
     for i in 0..WINDOW_SIZE {
         x[i].re = input[i];
         x[i].im = 0.0;
@@ -82,8 +82,8 @@ pub fn forward_transform(out: &mut [KissFftCpx], input: &[f32]) {
 /// Upstream C: dnn/freq.c:inverse_transform
 pub fn inverse_transform(out: &mut [f32], input: &[KissFftCpx]) {
     let fft_state = kfft();
-    let mut x = vec![KissFftCpx::default(); WINDOW_SIZE];
-    let mut y = vec![KissFftCpx::default(); WINDOW_SIZE];
+    let mut x = [KissFftCpx::ZERO; WINDOW_SIZE];
+    let mut y = [KissFftCpx::ZERO; WINDOW_SIZE];
     x[..FREQ_SIZE].copy_from_slice(&input[..FREQ_SIZE]);
     // Mirror conjugate for real-valued IFFT
     for i in FREQ_SIZE..WINDOW_SIZE {
@@ -242,7 +242,7 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
     let mut xr = [0.0f32; FREQ_SIZE];
     interp_band_gain(&mut xr, ex);
     xr[FREQ_SIZE - 1] = 0.0;
-    let mut x_auto_cpx = vec![KissFftCpx::default(); FREQ_SIZE];
+    let mut x_auto_cpx = [KissFftCpx::ZERO; FREQ_SIZE];
     for i in 0..FREQ_SIZE {
         x_auto_cpx[i].re = xr[i];
         x_auto_cpx[i].im = 0.0;
@@ -331,7 +331,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
     }
 
     // FFT of LPC impulse response
-    let mut lpc_fft = vec![KissFftCpx::default(); FREQ_SIZE];
+    let mut lpc_fft = [KissFftCpx::ZERO; FREQ_SIZE];
     forward_transform(&mut lpc_fft, &x);
 
     // Inverse band energy

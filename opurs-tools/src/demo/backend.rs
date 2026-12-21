@@ -400,9 +400,7 @@ mod rust_backend {
         }
 
         #[cfg(feature = "dred")]
-        fn dred_free(st: Self::DredState) {
-            drop(st);
-        }
+        fn dred_free(_st: Self::DredState) {}
 
         #[cfg(feature = "dred")]
         fn dred_load_dnn_weights(st: &mut Self::DredDecoder) -> Result<(), i32> {

@@ -96,9 +96,9 @@ fn zeroed_decoder_state() -> silk_decoder_state {
         arch: Arch::Scalar,
         s_plc: silk_PLC_struct::default(),
         #[cfg(feature = "osce")]
-        osce: crate::dnn::osce::OSCEState::default(),
+        osce: Box::default(),
         #[cfg(feature = "osce")]
-        osce_bwe: crate::dnn::osce::OSCEBWE::default(),
+        osce_bwe: Box::default(),
     }
 }
 
@@ -106,7 +106,12 @@ fn zeroed_decoder_state() -> silk_decoder_state {
 ///
 /// Upstream c: silk/init_decoder.c:silk_init_decoder
 pub fn silk_init_decoder(dec: &mut silk_decoder_state) -> i32 {
-    *dec = zeroed_decoder_state();
+    // The reset sets every other field, so clearing the OSCE states in place zeroes the whole state.
+    #[cfg(feature = "osce")]
+    {
+        *dec.osce = crate::dnn::osce::OSCEState::default();
+        *dec.osce_bwe = crate::dnn::osce::OSCEBWE::default();
+    }
     silk_reset_decoder(dec)
 }
 

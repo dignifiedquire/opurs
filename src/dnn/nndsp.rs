@@ -27,21 +27,19 @@ const TENV_EPSILON: f32 = 1.52587890625e-05f32;
 /// Upstream C: dnn/nndsp.h:AdaConvState
 #[derive(Clone)]
 pub struct AdaConvState {
-    pub history: Vec<f32>,
-    pub last_kernel: Vec<f32>,
+    pub history: [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
+    pub last_kernel:
+        [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS],
     pub last_gain: f32,
 }
 
 impl Default for AdaConvState {
     fn default() -> Self {
         AdaConvState {
-            history: vec![0.0; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
-            last_kernel: vec![
-                0.0;
-                ADACONV_MAX_KERNEL_SIZE
-                    * ADACONV_MAX_INPUT_CHANNELS
-                    * ADACONV_MAX_OUTPUT_CHANNELS
-            ],
+            history: [0.0; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
+            last_kernel: [0.0; ADACONV_MAX_KERNEL_SIZE
+                * ADACONV_MAX_INPUT_CHANNELS
+                * ADACONV_MAX_OUTPUT_CHANNELS],
             last_gain: 0.0,
         }
     }
@@ -50,8 +48,8 @@ impl Default for AdaConvState {
 /// Upstream C: dnn/nndsp.h:AdaCombState
 #[derive(Clone)]
 pub struct AdaCombState {
-    pub history: Vec<f32>,
-    pub last_kernel: Vec<f32>,
+    pub history: [f32; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
+    pub last_kernel: [f32; ADACOMB_MAX_KERNEL_SIZE],
     pub last_global_gain: f32,
     pub last_pitch_lag: i32,
 }
@@ -59,8 +57,8 @@ pub struct AdaCombState {
 impl Default for AdaCombState {
     fn default() -> Self {
         AdaCombState {
-            history: vec![0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
-            last_kernel: vec![0.0; ADACOMB_MAX_KERNEL_SIZE],
+            history: [0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
+            last_kernel: [0.0; ADACOMB_MAX_KERNEL_SIZE],
             last_global_gain: 0.0,
             last_pitch_lag: 0,
         }
@@ -70,18 +68,18 @@ impl Default for AdaCombState {
 /// Upstream C: dnn/nndsp.h:AdaShapeState
 #[derive(Clone)]
 pub struct AdaShapeState {
-    pub conv_alpha1f_state: Vec<f32>,
-    pub conv_alpha1t_state: Vec<f32>,
-    pub conv_alpha2_state: Vec<f32>,
+    pub conv_alpha1f_state: [f32; ADASHAPE_MAX_INPUT_DIM],
+    pub conv_alpha1t_state: [f32; ADASHAPE_MAX_INPUT_DIM],
+    pub conv_alpha2_state: [f32; ADASHAPE_MAX_FRAME_SIZE],
     pub interpolate_state: [f32; 1],
 }
 
 impl Default for AdaShapeState {
     fn default() -> Self {
         AdaShapeState {
-            conv_alpha1f_state: vec![0.0; ADASHAPE_MAX_INPUT_DIM],
-            conv_alpha1t_state: vec![0.0; ADASHAPE_MAX_INPUT_DIM],
-            conv_alpha2_state: vec![0.0; ADASHAPE_MAX_FRAME_SIZE],
+            conv_alpha1f_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
+            conv_alpha1t_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
+            conv_alpha2_state: [0.0; ADASHAPE_MAX_FRAME_SIZE],
             interpolate_state: [0.0],
         }
     }
@@ -176,18 +174,12 @@ pub fn adaconv_process_frame(
     debug_assert_eq!(left_padding, kernel_size - 1); // only causal version supported
     debug_assert!(kernel_size < frame_size);
 
-    let mut output_buffer = vec![0.0f32; ADACONV_MAX_FRAME_SIZE * ADACONV_MAX_OUTPUT_CHANNELS];
-    let mut kernel_buffer =
-        vec![
-            0.0f32;
-            ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS
-        ];
-    let mut input_buffer = vec![
-        0.0f32;
-        ADACONV_MAX_INPUT_CHANNELS
-            * (ADACONV_MAX_FRAME_SIZE + ADACONV_MAX_KERNEL_SIZE)
-    ];
-    let mut gain_buffer = vec![0.0f32; ADACONV_MAX_OUTPUT_CHANNELS];
+    let mut output_buffer = [0.0f32; ADACONV_MAX_FRAME_SIZE * ADACONV_MAX_OUTPUT_CHANNELS];
+    let mut kernel_buffer = [0.0f32;
+        ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS];
+    let mut input_buffer =
+        [0.0f32; ADACONV_MAX_INPUT_CHANNELS * (ADACONV_MAX_FRAME_SIZE + ADACONV_MAX_KERNEL_SIZE)];
+    let mut gain_buffer = [0.0f32; ADACONV_MAX_OUTPUT_CHANNELS];
 
     // Prepare input: history + new samples per channel
     for i_in in 0..in_channels {
@@ -228,7 +220,7 @@ pub fn adaconv_process_frame(
             let mut kernel0 = [0.0f32; ADACONV_MAX_KERNEL_SIZE];
             let mut kernel1 = [0.0f32; ADACONV_MAX_KERNEL_SIZE];
             let mut channel_buffer0 = [0.0f32; ADACONV_MAX_OVERLAP_SIZE];
-            let mut channel_buffer1 = vec![0.0f32; ADACONV_MAX_FRAME_SIZE];
+            let mut channel_buffer1 = [0.0f32; ADACONV_MAX_FRAME_SIZE];
 
             let k0_start = kernel_index!(i_out, i_in, 0, in_channels, kernel_size);
             kernel0[..kernel_size]
@@ -271,8 +263,8 @@ pub fn adaconv_process_frame(
         let p_base = i_in * (frame_size + kernel_size) + kernel_size;
         let src_start = p_base + frame_size - kernel_size;
         let hist_start = i_in * kernel_size;
-        let saved: Vec<f32> = input_buffer[src_start..src_start + kernel_size].to_vec();
-        state.history[hist_start..hist_start + kernel_size].copy_from_slice(&saved);
+        state.history[hist_start..hist_start + kernel_size]
+            .copy_from_slice(&input_buffer[src_start..src_start + kernel_size]);
     }
     state.last_kernel[..kernel_size * in_channels * out_channels]
         .copy_from_slice(&kernel_buffer[..kernel_size * in_channels * out_channels]);
@@ -302,11 +294,11 @@ pub fn adacomb_process_frame(
     window: &[f32],
     arch: Arch,
 ) {
-    let mut output_buffer = vec![0.0f32; ADACOMB_MAX_FRAME_SIZE];
-    let mut output_buffer_last = vec![0.0f32; ADACOMB_MAX_FRAME_SIZE];
-    let mut kernel_buffer = vec![0.0f32; ADACOMB_MAX_KERNEL_SIZE];
+    let mut output_buffer = [0.0f32; ADACOMB_MAX_FRAME_SIZE];
+    let mut output_buffer_last = [0.0f32; ADACOMB_MAX_FRAME_SIZE];
+    let mut kernel_buffer = [0.0f32; ADACOMB_MAX_KERNEL_SIZE];
     let mut input_buffer =
-        vec![0.0f32; ADACOMB_MAX_FRAME_SIZE + ADACOMB_MAX_LAG + ADACOMB_MAX_KERNEL_SIZE];
+        [0.0f32; ADACOMB_MAX_FRAME_SIZE + ADACOMB_MAX_LAG + ADACOMB_MAX_KERNEL_SIZE];
 
     // Prepare input buffer
     let hist_len = kernel_size + ADACOMB_MAX_LAG;
@@ -422,9 +414,9 @@ pub fn adashape_process_frame(
     let f = 1.0f32 / avg_pool_k as f32;
     debug_assert!(feature_dim + tenv_size + 1 < ADASHAPE_MAX_INPUT_DIM);
 
-    let mut in_buffer = vec![0.0f32; ADASHAPE_MAX_INPUT_DIM + ADASHAPE_MAX_FRAME_SIZE];
-    let mut out_buffer = vec![0.0f32; ADASHAPE_MAX_FRAME_SIZE];
-    let mut tmp_buffer = vec![0.0f32; ADASHAPE_MAX_FRAME_SIZE];
+    let mut in_buffer = [0.0f32; ADASHAPE_MAX_INPUT_DIM + ADASHAPE_MAX_FRAME_SIZE];
+    let mut out_buffer = [0.0f32; ADASHAPE_MAX_FRAME_SIZE];
+    let mut tmp_buffer = [0.0f32; ADASHAPE_MAX_FRAME_SIZE];
 
     in_buffer[..feature_dim].copy_from_slice(&features[..feature_dim]);
 
@@ -497,7 +489,7 @@ pub fn adashape_process_frame(
     }
 
     // Shape signal
-    let exp_in = out_buffer.clone();
+    let exp_in = out_buffer;
     compute_activation(&mut out_buffer, &exp_in, frame_size, ACTIVATION_EXP, arch);
     for i in 0..frame_size {
         x_out[i] = out_buffer[i] * x_in[i];

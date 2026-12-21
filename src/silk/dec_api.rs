@@ -66,6 +66,9 @@ pub struct silk_decoder {
     pub prev_decode_only_middle: bool,
     #[cfg(feature = "osce")]
     pub osce_model: crate::dnn::osce::OSCEModel,
+    /// Scratch for the bandwidth extension of both channels.
+    #[cfg(feature = "osce")]
+    pub osce_bwe_scratch: Vec<f32>,
 }
 pub fn silk_init_decoder() -> silk_decoder {
     silk_decoder {
@@ -76,6 +79,8 @@ pub fn silk_init_decoder() -> silk_decoder {
         prev_decode_only_middle: false,
         #[cfg(feature = "osce")]
         osce_model: crate::dnn::osce::OSCEModel::default(),
+        #[cfg(feature = "osce")]
+        osce_bwe_scratch: vec![0.0; crate::dnn::osce::OSCE_BWE_SCRATCH_SIZE],
     }
 }
 
@@ -429,6 +434,7 @@ pub fn silk_decode(
                     resample_out,
                     resample_input,
                     n_samples_out_dec as usize,
+                    &mut ps_dec.osce_bwe_scratch,
                     arch,
                 );
 
@@ -459,6 +465,7 @@ pub fn silk_decode(
                         &mut resamp_buffer,
                         resample_input,
                         n_samples_out_dec as usize,
+                        &mut ps_dec.osce_bwe_scratch,
                         arch,
                     );
                     osce_bwe_cross_fade_10ms(resample_out, &resamp_buffer, 480);

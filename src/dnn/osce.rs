@@ -70,6 +70,10 @@ pub const OSCE_BWE_OUTPUT_DELAY: usize = 21;
 pub const BBWENET_FEATURE_DIM: usize = 114;
 pub const BBWENET_FRAME_SIZE16: usize = 80;
 pub const BBWENET_COND_DIM: usize = 128;
+/// Floats in each of BBWENet's two working buffers.
+const BBWENET_BUFFER_SIZE: usize = 3 * 3 * 4 * 3 * BBWENET_FRAME_SIZE16;
+/// Floats in the scratch [`osce_bwe`] takes.
+pub const OSCE_BWE_SCRATCH_SIZE: usize = 2 * BBWENET_BUFFER_SIZE;
 
 pub const BBWENET_FNET_CONV1_OUT_SIZE: usize = 128;
 pub const BBWENET_FNET_CONV1_IN_SIZE: usize = 114;
@@ -449,7 +453,7 @@ pub struct OSCEFeatureState {
     pub pitch_hangover_count: usize,
     pub last_lag: i32,
     pub last_type: i32,
-    pub signal_history: Vec<f32>,
+    pub signal_history: [f32; OSCE_FEATURES_MAX_HISTORY],
     pub reset: i32,
 }
 
@@ -460,7 +464,7 @@ impl Default for OSCEFeatureState {
             pitch_hangover_count: 0,
             last_lag: 0,
             last_type: 0,
-            signal_history: vec![0.0; OSCE_FEATURES_MAX_HISTORY],
+            signal_history: [0.0; OSCE_FEATURES_MAX_HISTORY],
             reset: 0,
         }
     }
@@ -501,8 +505,8 @@ pub struct LACE {
 /// Upstream C: dnn/osce_structs.h:LACEState
 #[derive(Clone)]
 pub struct LACEState {
-    pub feature_net_conv2_state: Vec<f32>,
-    pub feature_net_gru_state: Vec<f32>,
+    pub feature_net_conv2_state: [f32; 384],
+    pub feature_net_gru_state: [f32; LACE_COND_DIM],
     pub cf1_state: AdaCombState,
     pub cf2_state: AdaCombState,
     pub af1_state: AdaConvState,
@@ -513,8 +517,8 @@ pub struct LACEState {
 impl Default for LACEState {
     fn default() -> Self {
         LACEState {
-            feature_net_conv2_state: vec![0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
-            feature_net_gru_state: vec![0.0; LACE_COND_DIM],
+            feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
+            feature_net_gru_state: [0.0; LACE_COND_DIM],
             cf1_state: AdaCombState::default(),
             cf2_state: AdaCombState::default(),
             af1_state: AdaConvState::default(),
@@ -579,13 +583,13 @@ pub struct NoLACE {
 /// Upstream C: dnn/osce_structs.h:NoLACEState
 #[derive(Clone)]
 pub struct NoLACEState {
-    pub feature_net_conv2_state: Vec<f32>,
-    pub feature_net_gru_state: Vec<f32>,
-    pub post_cf1_state: Vec<f32>,
-    pub post_cf2_state: Vec<f32>,
-    pub post_af1_state: Vec<f32>,
-    pub post_af2_state: Vec<f32>,
-    pub post_af3_state: Vec<f32>,
+    pub feature_net_conv2_state: [f32; 384],
+    pub feature_net_gru_state: [f32; NOLACE_COND_DIM],
+    pub post_cf1_state: [f32; NOLACE_COND_DIM],
+    pub post_cf2_state: [f32; NOLACE_COND_DIM],
+    pub post_af1_state: [f32; NOLACE_COND_DIM],
+    pub post_af2_state: [f32; NOLACE_COND_DIM],
+    pub post_af3_state: [f32; NOLACE_COND_DIM],
     pub cf1_state: AdaCombState,
     pub cf2_state: AdaCombState,
     pub af1_state: AdaConvState,
@@ -602,13 +606,13 @@ pub struct NoLACEState {
 impl Default for NoLACEState {
     fn default() -> Self {
         NoLACEState {
-            feature_net_conv2_state: vec![0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
-            feature_net_gru_state: vec![0.0; NOLACE_COND_DIM],
-            post_cf1_state: vec![0.0; NOLACE_COND_DIM],
-            post_cf2_state: vec![0.0; NOLACE_COND_DIM],
-            post_af1_state: vec![0.0; NOLACE_COND_DIM],
-            post_af2_state: vec![0.0; NOLACE_COND_DIM],
-            post_af3_state: vec![0.0; NOLACE_COND_DIM],
+            feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
+            feature_net_gru_state: [0.0; NOLACE_COND_DIM],
+            post_cf1_state: [0.0; NOLACE_COND_DIM],
+            post_cf2_state: [0.0; NOLACE_COND_DIM],
+            post_af1_state: [0.0; NOLACE_COND_DIM],
+            post_af2_state: [0.0; NOLACE_COND_DIM],
+            post_af3_state: [0.0; NOLACE_COND_DIM],
             cf1_state: AdaCombState::default(),
             cf2_state: AdaCombState::default(),
             af1_state: AdaConvState::default(),
@@ -673,10 +677,10 @@ pub struct BBWENETLayers {
 /// Upstream C: dnn/osce_structs.h:BBWENetState
 #[derive(Clone)]
 pub struct BBWENetState {
-    pub feature_net_conv1_state: Vec<f32>,
-    pub feature_net_conv2_state: Vec<f32>,
-    pub feature_net_gru_state: Vec<f32>,
-    pub output_buffer: Vec<i16>,
+    pub feature_net_conv1_state: [f32; BBWENET_FNET_CONV1_STATE_SIZE],
+    pub feature_net_conv2_state: [f32; BBWENET_FNET_CONV2_STATE_SIZE],
+    pub feature_net_gru_state: [f32; BBWENET_FNET_GRU_STATE_SIZE],
+    pub output_buffer: [i16; OSCE_BWE_OUTPUT_DELAY],
     pub af1_state: AdaConvState,
     pub af2_state: AdaConvState,
     pub af3_state: AdaConvState,
@@ -688,10 +692,10 @@ pub struct BBWENetState {
 impl Default for BBWENetState {
     fn default() -> Self {
         BBWENetState {
-            feature_net_conv1_state: vec![0.0; BBWENET_FNET_CONV1_STATE_SIZE],
-            feature_net_conv2_state: vec![0.0; BBWENET_FNET_CONV2_STATE_SIZE],
-            feature_net_gru_state: vec![0.0; BBWENET_FNET_GRU_STATE_SIZE],
-            output_buffer: vec![0; OSCE_BWE_OUTPUT_DELAY],
+            feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE],
+            feature_net_conv2_state: [0.0; BBWENET_FNET_CONV2_STATE_SIZE],
+            feature_net_gru_state: [0.0; BBWENET_FNET_GRU_STATE_SIZE],
+            output_buffer: [0; OSCE_BWE_OUTPUT_DELAY],
             af1_state: AdaConvState::default(),
             af2_state: AdaConvState::default(),
             af3_state: AdaConvState::default(),
@@ -722,15 +726,15 @@ pub struct BBWENet {
 /// Upstream C: dnn/osce_structs.h:OSCEBWEFeatureState
 #[derive(Clone)]
 pub struct OSCEBWEFeatureState {
-    pub signal_history: Vec<f32>,
-    pub last_spec: Vec<f32>,
+    pub signal_history: [f32; OSCE_BWE_HALF_WINDOW_SIZE],
+    pub last_spec: [f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
 }
 
 impl Default for OSCEBWEFeatureState {
     fn default() -> Self {
         OSCEBWEFeatureState {
-            signal_history: vec![0.0; OSCE_BWE_HALF_WINDOW_SIZE],
-            last_spec: vec![0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
+            signal_history: [0.0; OSCE_BWE_HALF_WINDOW_SIZE],
+            last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
         }
     }
 }
@@ -1840,7 +1844,8 @@ pub fn osce_calculate_features(
     numbits[0] = num_bits as f32;
     numbits[1] = osce_features.numbits_smooth;
 
-    let mut buffer = vec![0.0f32; OSCE_FEATURES_MAX_HISTORY + num_samples];
+    let mut buffer = [0.0f32; OSCE_FEATURES_MAX_HISTORY + OSCE_MAX_FEATURE_FRAMES * 80];
+    let buffer = &mut buffer[..OSCE_FEATURES_MAX_HISTORY + num_samples];
     for n in 0..num_samples {
         buffer[OSCE_FEATURES_MAX_HISTORY + n] = xq[n] as f32 / (1 << 15) as f32;
     }
@@ -1888,7 +1893,7 @@ pub fn osce_calculate_features(
         // Autocorrelation around pitch lag
         calculate_acorr(
             &mut features[base + OSCE_ACORR_START..],
-            &buffer,
+            buffer,
             frame_offset,
             periods[k],
         );
@@ -1968,9 +1973,13 @@ pub fn lace_feature_net(
     periods: &[i32],
     arch: Arch,
 ) {
-    let max_dim = LACE_COND_DIM.max(LACE_HIDDEN_FEATURE_DIM);
-    let mut input_buffer = vec![0.0f32; 4 * max_dim];
-    let mut output_buffer = vec![0.0f32; 4 * max_dim];
+    const MAX_DIM: usize = if LACE_COND_DIM > LACE_HIDDEN_FEATURE_DIM {
+        LACE_COND_DIM
+    } else {
+        LACE_HIDDEN_FEATURE_DIM
+    };
+    let mut input_buffer = [0.0f32; 4 * MAX_DIM];
+    let mut output_buffer = [0.0f32; 4 * MAX_DIM];
     let mut numbits_embedded = [0.0f32; 2 * LACE_NUMBITS_EMBEDDING_DIM];
 
     // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
@@ -2074,8 +2083,8 @@ pub fn lace_process_20ms_frame(
     periods: &[i32],
     arch: Arch,
 ) {
-    let mut feature_buffer = vec![0.0f32; 4 * LACE_COND_DIM];
-    let mut output_buffer = vec![0.0f32; 4 * LACE_FRAME_SIZE];
+    let mut feature_buffer = [0.0f32; 4 * LACE_COND_DIM];
+    let mut output_buffer = [0.0f32; 4 * LACE_FRAME_SIZE];
 
     // Pre-emphasis
     for i in 0..4 * LACE_FRAME_SIZE {
@@ -2097,7 +2106,8 @@ pub fn lace_process_20ms_frame(
     // 1st comb filtering
     for sf in 0..4 {
         let buf_start = sf * LACE_FRAME_SIZE;
-        let x_buf: Vec<f32> = output_buffer[buf_start..buf_start + LACE_FRAME_SIZE].to_vec();
+        let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
+        x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
         adacomb_process_frame(
             &mut state.cf1_state,
             &mut output_buffer[buf_start..],
@@ -2123,7 +2133,8 @@ pub fn lace_process_20ms_frame(
     // 2nd comb filtering
     for sf in 0..4 {
         let buf_start = sf * LACE_FRAME_SIZE;
-        let x_buf: Vec<f32> = output_buffer[buf_start..buf_start + LACE_FRAME_SIZE].to_vec();
+        let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
+        x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
         adacomb_process_frame(
             &mut state.cf2_state,
             &mut output_buffer[buf_start..],
@@ -2149,7 +2160,8 @@ pub fn lace_process_20ms_frame(
     // Adaptive filtering
     for sf in 0..4 {
         let buf_start = sf * LACE_FRAME_SIZE;
-        let x_buf: Vec<f32> = output_buffer[buf_start..buf_start + LACE_FRAME_SIZE].to_vec();
+        let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
+        x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
         adaconv_process_frame(
             &mut state.af1_state,
             &mut output_buffer[buf_start..],
@@ -2193,9 +2205,13 @@ fn nolace_feature_net(
     periods: &[i32],
     arch: Arch,
 ) {
-    let max_dim = NOLACE_COND_DIM.max(NOLACE_HIDDEN_FEATURE_DIM);
-    let mut input_buffer = vec![0.0f32; 4 * max_dim];
-    let mut output_buffer = vec![0.0f32; 4 * max_dim];
+    const MAX_DIM: usize = if NOLACE_COND_DIM > NOLACE_HIDDEN_FEATURE_DIM {
+        NOLACE_COND_DIM
+    } else {
+        NOLACE_HIDDEN_FEATURE_DIM
+    };
+    let mut input_buffer = [0.0f32; 4 * MAX_DIM];
+    let mut output_buffer = [0.0f32; 4 * MAX_DIM];
     let mut numbits_embedded = [0.0f32; 2 * NOLACE_NUMBITS_EMBEDDING_DIM];
 
     // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
@@ -2296,10 +2312,10 @@ pub fn nolace_process_20ms_frame(
     periods: &[i32],
     arch: Arch,
 ) {
-    let mut feature_buffer = vec![0.0f32; 4 * NOLACE_COND_DIM];
-    let mut feature_transform_buffer = vec![0.0f32; 4 * NOLACE_COND_DIM];
-    let mut x_buffer1 = vec![0.0f32; 8 * NOLACE_FRAME_SIZE];
-    let mut x_buffer2 = vec![0.0f32; 8 * NOLACE_FRAME_SIZE];
+    let mut feature_buffer = [0.0f32; 4 * NOLACE_COND_DIM];
+    let mut feature_transform_buffer = [0.0f32; 4 * NOLACE_COND_DIM];
+    let mut x_buffer1 = [0.0f32; 8 * NOLACE_FRAME_SIZE];
+    let mut x_buffer2 = [0.0f32; 8 * NOLACE_FRAME_SIZE];
 
     // Pre-emphasis
     for i in 0..4 * NOLACE_FRAME_SIZE {
@@ -2321,7 +2337,8 @@ pub fn nolace_process_20ms_frame(
     // 1st comb filtering + post conv
     for sf in 0..4 {
         let buf_start = sf * NOLACE_FRAME_SIZE;
-        let x_buf: Vec<f32> = x_buffer1[buf_start..buf_start + NOLACE_FRAME_SIZE].to_vec();
+        let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE];
+        x_buf.copy_from_slice(&x_buffer1[buf_start..buf_start + NOLACE_FRAME_SIZE]);
         adacomb_process_frame(
             &mut state.cf1_state,
             &mut x_buffer1[buf_start..],
@@ -2358,7 +2375,8 @@ pub fn nolace_process_20ms_frame(
     // 2nd comb filtering + post conv
     for sf in 0..4 {
         let buf_start = sf * NOLACE_FRAME_SIZE;
-        let x_buf: Vec<f32> = x_buffer1[buf_start..buf_start + NOLACE_FRAME_SIZE].to_vec();
+        let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE];
+        x_buf.copy_from_slice(&x_buffer1[buf_start..buf_start + NOLACE_FRAME_SIZE]);
         adacomb_process_frame(
             &mut state.cf2_state,
             &mut x_buffer1[buf_start..],
@@ -2396,7 +2414,8 @@ pub fn nolace_process_20ms_frame(
     for sf in 0..4 {
         let in_start = sf * NOLACE_FRAME_SIZE;
         let out_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF1_OUT_CHANNELS;
-        let x_buf: Vec<f32> = x_buffer1[in_start..in_start + NOLACE_FRAME_SIZE].to_vec();
+        let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE];
+        x_buf.copy_from_slice(&x_buffer1[in_start..in_start + NOLACE_FRAME_SIZE]);
         adaconv_process_frame(
             &mut state.af1_state,
             &mut x_buffer2[out_start..],
@@ -2433,7 +2452,8 @@ pub fn nolace_process_20ms_frame(
     // 1st shape-mix: TDShape1 on 2nd channel + AF2 (2→2)
     for sf in 0..4 {
         let ch2_start = sf * NOLACE_AF1_OUT_CHANNELS * NOLACE_FRAME_SIZE + NOLACE_FRAME_SIZE;
-        let ch2_buf: Vec<f32> = x_buffer2[ch2_start..ch2_start + NOLACE_FRAME_SIZE].to_vec();
+        let mut ch2_buf = [0.0f32; NOLACE_FRAME_SIZE];
+        ch2_buf.copy_from_slice(&x_buffer2[ch2_start..ch2_start + NOLACE_FRAME_SIZE]);
         adashape_process_frame(
             &mut state.tdshape1_state,
             &mut x_buffer2[ch2_start..],
@@ -2451,8 +2471,10 @@ pub fn nolace_process_20ms_frame(
 
         let in_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF2_IN_CHANNELS;
         let out_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF2_OUT_CHANNELS;
-        let x_buf: Vec<f32> =
-            x_buffer2[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF2_IN_CHANNELS].to_vec();
+        let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE * NOLACE_AF2_IN_CHANNELS];
+        x_buf.copy_from_slice(
+            &x_buffer2[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF2_IN_CHANNELS],
+        );
         adaconv_process_frame(
             &mut state.af2_state,
             &mut x_buffer1[out_start..],
@@ -2489,7 +2511,8 @@ pub fn nolace_process_20ms_frame(
     // 2nd shape-mix: TDShape2 on 2nd channel + AF3 (2→2)
     for sf in 0..4 {
         let ch2_start = sf * NOLACE_AF2_OUT_CHANNELS * NOLACE_FRAME_SIZE + NOLACE_FRAME_SIZE;
-        let ch2_buf: Vec<f32> = x_buffer1[ch2_start..ch2_start + NOLACE_FRAME_SIZE].to_vec();
+        let mut ch2_buf = [0.0f32; NOLACE_FRAME_SIZE];
+        ch2_buf.copy_from_slice(&x_buffer1[ch2_start..ch2_start + NOLACE_FRAME_SIZE]);
         adashape_process_frame(
             &mut state.tdshape2_state,
             &mut x_buffer1[ch2_start..],
@@ -2507,8 +2530,10 @@ pub fn nolace_process_20ms_frame(
 
         let in_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF3_IN_CHANNELS;
         let out_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF3_OUT_CHANNELS;
-        let x_buf: Vec<f32> =
-            x_buffer1[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF3_IN_CHANNELS].to_vec();
+        let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE * NOLACE_AF3_IN_CHANNELS];
+        x_buf.copy_from_slice(
+            &x_buffer1[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF3_IN_CHANNELS],
+        );
         adaconv_process_frame(
             &mut state.af3_state,
             &mut x_buffer2[out_start..],
@@ -2545,7 +2570,8 @@ pub fn nolace_process_20ms_frame(
     // 3rd shape-mix: TDShape3 on 2nd channel + AF4 (2→1)
     for sf in 0..4 {
         let ch2_start = sf * NOLACE_AF3_OUT_CHANNELS * NOLACE_FRAME_SIZE + NOLACE_FRAME_SIZE;
-        let ch2_buf: Vec<f32> = x_buffer2[ch2_start..ch2_start + NOLACE_FRAME_SIZE].to_vec();
+        let mut ch2_buf = [0.0f32; NOLACE_FRAME_SIZE];
+        ch2_buf.copy_from_slice(&x_buffer2[ch2_start..ch2_start + NOLACE_FRAME_SIZE]);
         adashape_process_frame(
             &mut state.tdshape3_state,
             &mut x_buffer2[ch2_start..],
@@ -2563,8 +2589,10 @@ pub fn nolace_process_20ms_frame(
 
         let in_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF4_IN_CHANNELS;
         let out_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF4_OUT_CHANNELS;
-        let x_buf: Vec<f32> =
-            x_buffer2[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF4_IN_CHANNELS].to_vec();
+        let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE * NOLACE_AF4_IN_CHANNELS];
+        x_buf.copy_from_slice(
+            &x_buffer2[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF4_IN_CHANNELS],
+        );
         adaconv_process_frame(
             &mut state.af4_state,
             &mut x_buffer1[out_start..],
@@ -2866,7 +2894,7 @@ fn upsamp_2x(state: &mut ResampState, x_out: &mut [f32], x_in: &[f32], num_sampl
     debug_assert!(num_samples > 1);
     debug_assert!(num_samples < 4 * BBWENET_FRAME_SIZE16);
 
-    let mut buffer = vec![0.0f32; num_samples];
+    let mut buffer = [0.0f32; 4 * BBWENET_FRAME_SIZE16];
     buffer[..num_samples].copy_from_slice(&x_in[..num_samples]);
 
     let (s_even, s_rest) = state.upsamp_buffer.split_at_mut(1);
@@ -2922,7 +2950,7 @@ fn interpol_3_2(state: &mut ResampState, x_out: &mut [f32], x_in: &[f32], num_sa
     debug_assert!(num_samples < 8 * BBWENET_FRAME_SIZE16);
     debug_assert!(num_samples.is_multiple_of(2));
 
-    let mut buffer = vec![0.0f32; num_samples + DELAY_SAMPLES];
+    let mut buffer = [0.0f32; 8 * BBWENET_FRAME_SIZE16 + DELAY_SAMPLES];
     buffer[..DELAY_SAMPLES].copy_from_slice(&state.interpol_buffer);
     buffer[DELAY_SAMPLES..DELAY_SAMPLES + num_samples].copy_from_slice(&x_in[..num_samples]);
 
@@ -2977,7 +3005,8 @@ fn apply_valin_activation(x: &mut [f32]) {
     let len = x.len();
     debug_assert!(len <= 2 * BBWENET_TDSHAPE2_FRAME_SIZE);
 
-    let mut y = vec![0.0f32; len];
+    let mut y = [0.0f32; 2 * BBWENET_TDSHAPE2_FRAME_SIZE];
+    let y = &mut y[..len];
     for (y_i, &x_i) in y.iter_mut().zip(x.iter()) {
         *y_i = x_i.abs() + 1e-6;
     }
@@ -3010,8 +3039,8 @@ fn bbwe_feature_net(
     debug_assert_eq!(BBWENET_FNET_TCONV_OUT_CHANNELS, BBWENET_FNET_CONV2_OUT_SIZE);
     debug_assert_eq!(BBWENET_FNET_CONV2_OUT_SIZE, BBWENET_FNET_CONV1_OUT_SIZE);
 
-    let mut input_buffer = vec![0.0f32; 4 * BBWENET_FNET_GRU_STATE_SIZE];
-    let mut output_buffer = vec![0.0f32; 4 * BBWENET_FNET_GRU_STATE_SIZE];
+    let mut input_buffer = [0.0f32; 4 * BBWENET_FNET_GRU_STATE_SIZE];
+    let mut output_buffer = [0.0f32; 4 * BBWENET_FNET_GRU_STATE_SIZE];
 
     // First conv layer
     for i_frame in 0..num_frames {
@@ -3092,14 +3121,14 @@ fn bbwenet_process_frames(
     x_in: &[f32],
     features: &[f32],
     num_frames: usize,
+    scratch: &mut [f32],
     arch: Arch,
 ) {
     let num_subframes = 2 * num_frames;
-    let mut latent_features = vec![0.0f32; 4 * BBWENET_COND_DIM];
-    // 3 channels × 4 subframes × 3×FRAME_SIZE16 = enough for 48kHz
-    let buf_size = 3 * 3 * 4 * 3 * BBWENET_FRAME_SIZE16;
-    let mut x_buffer1 = vec![0.0f32; buf_size];
-    let mut x_buffer2 = vec![0.0f32; buf_size];
+    let mut latent_features = [0.0f32; 4 * BBWENET_COND_DIM];
+    // C zeroes both buffers on every call.
+    scratch.fill(0.0);
+    let (x_buffer1, x_buffer2) = scratch.split_at_mut(BBWENET_BUFFER_SIZE);
 
     // Feature net
     bbwe_feature_net(
@@ -3150,7 +3179,8 @@ fn bbwenet_process_frames(
             let dst_offset = i_sub * BBWENET_TDSHAPE1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS
                 + i_ch * BBWENET_TDSHAPE1_FRAME_SIZE;
             // Need temporary buffer since x_buffer1 is the source
-            let src: Vec<f32> = x_buffer1[src_offset..src_offset + BBWENET_AF1_FRAME_SIZE].to_vec();
+            let mut src = [0.0f32; BBWENET_AF1_FRAME_SIZE];
+            src.copy_from_slice(&x_buffer1[src_offset..src_offset + BBWENET_AF1_FRAME_SIZE]);
             upsamp_2x(
                 &mut state.resampler_state[i_ch],
                 &mut x_buffer2[dst_offset..dst_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
@@ -3164,8 +3194,9 @@ fn bbwenet_process_frames(
             + BBWENET_TDSHAPE1_FRAME_SIZE;
         let feat_offset = i_sub * BBWENET_COND_DIM;
         // Need to copy x_in for in-place processing
-        let shape_in: Vec<f32> =
-            x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE].to_vec();
+        let mut shape_in = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE];
+        shape_in
+            .copy_from_slice(&x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE]);
         adashape_process_frame(
             &mut state.tdshape1_state,
             &mut x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
@@ -3227,8 +3258,8 @@ fn bbwenet_process_frames(
                 + i_ch * BBWENET_TDSHAPE1_FRAME_SIZE;
             let dst_offset = i_sub * BBWENET_AF3_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS
                 + i_ch * BBWENET_TDSHAPE2_FRAME_SIZE;
-            let src: Vec<f32> =
-                x_buffer1[src_offset..src_offset + BBWENET_TDSHAPE1_FRAME_SIZE].to_vec();
+            let mut src = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE];
+            src.copy_from_slice(&x_buffer1[src_offset..src_offset + BBWENET_TDSHAPE1_FRAME_SIZE]);
             interpol_3_2(
                 &mut state.resampler_state[i_ch],
                 &mut x_buffer2[dst_offset..dst_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
@@ -3241,8 +3272,9 @@ fn bbwenet_process_frames(
         let shape_offset = i_sub * BBWENET_AF2_OUT_CHANNELS * BBWENET_TDSHAPE2_FRAME_SIZE
             + BBWENET_TDSHAPE2_FRAME_SIZE;
         let feat_offset = i_sub * BBWENET_COND_DIM;
-        let shape_in: Vec<f32> =
-            x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE].to_vec();
+        let mut shape_in = [0.0f32; BBWENET_TDSHAPE2_FRAME_SIZE];
+        shape_in
+            .copy_from_slice(&x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE]);
         adashape_process_frame(
             &mut state.tdshape2_state,
             &mut x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
@@ -3344,7 +3376,7 @@ pub fn osce_bwe_calculate_features(
         forward_transform(&mut fft_buffer, &buffer);
 
         // Instantaneous frequency
-        let mut spec = vec![0.0f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2];
+        let mut spec = [0.0f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2];
         for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
             // Upstream's `1e-9` here is a double, so the sum rounds once from double.
             spec[2 * k] = (f64::from(OSCE_BWE_WINDOW_SIZE as f32 * fft_buffer[k].re) + 1e-9) as f32;
@@ -3449,6 +3481,7 @@ pub fn osce_bwe(
     xq48: &mut [i16],
     xq16: &[i16],
     xq16_len: usize,
+    scratch: &mut [f32],
     arch: Arch,
 ) {
     debug_assert!(xq16_len == 160 || xq16_len == 320);
@@ -3461,25 +3494,28 @@ pub fn osce_bwe(
     let num_frames = xq16_len / 160;
 
     // Scale input to float [-1, 1]
-    let mut in_buffer = vec![0.0f32; xq16_len];
+    let mut in_buffer = [0.0f32; 320];
+    let in_buffer = &mut in_buffer[..xq16_len];
     for i in 0..xq16_len {
         in_buffer[i] = xq16[i] as f32 * (1.0 / 32768.0);
     }
 
     // Calculate features
-    let mut features = vec![0.0f32; 2 * OSCE_BWE_FEATURE_DIM];
+    let mut features = [0.0f32; 2 * OSCE_BWE_FEATURE_DIM];
     osce_bwe_calculate_features(&mut h_osce_bwe.features, &mut features, xq16, xq16_len);
 
     // Process frames through BBWENet
     let out_len = 3 * xq16_len;
-    let mut out_buffer = vec![0.0f32; out_len];
+    let mut out_buffer = [0.0f32; 3 * 320];
+    let out_buffer = &mut out_buffer[..out_len];
     bbwenet_process_frames(
         bbwenet,
         &mut h_osce_bwe.state.bbwenet,
-        &mut out_buffer,
-        &in_buffer,
+        out_buffer,
+        in_buffer,
         &features,
         num_frames,
+        scratch,
         arch,
     );
 

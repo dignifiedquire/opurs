@@ -208,7 +208,7 @@ pub fn compute_pitchdnn(
     let model = &st.model;
 
     // IF path: two dense upsamplers
-    let mut if1_out = vec![0.0f32; DENSE_IF_UPSAMPLER_1_OUT_SIZE];
+    let mut if1_out = [0.0f32; DENSE_IF_UPSAMPLER_1_OUT_SIZE];
     compute_generic_dense(
         &model.dense_if_upsampler_1,
         &mut if1_out,
@@ -217,7 +217,7 @@ pub fn compute_pitchdnn(
         arch,
     );
 
-    let mut downsampler_in = vec![0.0f32; NB_XCORR_FEATURES + DENSE_IF_UPSAMPLER_2_OUT_SIZE];
+    let mut downsampler_in = [0.0f32; NB_XCORR_FEATURES + DENSE_IF_UPSAMPLER_2_OUT_SIZE];
     compute_generic_dense(
         &model.dense_if_upsampler_2,
         &mut downsampler_in[NB_XCORR_FEATURES..],
@@ -227,8 +227,8 @@ pub fn compute_pitchdnn(
     );
 
     // Xcorr path: two conv2d layers
-    let mut conv1_tmp1 = vec![0.0f32; (NB_XCORR_FEATURES + 2) * 8];
-    let mut conv1_tmp2 = vec![0.0f32; (NB_XCORR_FEATURES + 2) * 8];
+    let mut conv1_tmp1 = [0.0f32; (NB_XCORR_FEATURES + 2) * 8];
+    let mut conv1_tmp2 = [0.0f32; (NB_XCORR_FEATURES + 2) * 8];
     conv1_tmp1[1..1 + NB_XCORR_FEATURES].copy_from_slice(&xcorr_features[..NB_XCORR_FEATURES]);
 
     compute_conv2d(
@@ -253,7 +253,7 @@ pub fn compute_pitchdnn(
     );
 
     // Merge -> downsampler -> GRU -> upsampler
-    let mut downsampler_out = vec![0.0f32; DENSE_DOWNSAMPLER_OUT_SIZE];
+    let mut downsampler_out = [0.0f32; DENSE_DOWNSAMPLER_OUT_SIZE];
     compute_generic_dense(
         &model.dense_downsampler,
         &mut downsampler_out,
@@ -270,7 +270,7 @@ pub fn compute_pitchdnn(
         arch,
     );
 
-    let mut output = vec![0.0f32; DENSE_FINAL_UPSAMPLER_OUT_SIZE];
+    let mut output = [0.0f32; DENSE_FINAL_UPSAMPLER_OUT_SIZE];
     compute_generic_dense(
         &model.dense_final_upsampler,
         &mut output,
