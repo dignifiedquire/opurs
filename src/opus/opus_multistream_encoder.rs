@@ -10,7 +10,7 @@ use crate::{
         quant_bands::amp2_log2,
     },
     enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal},
-    error::ErrorCode,
+    error::Error,
     opus::{
         analysis::DownmixInput,
         opus_defines::{
@@ -212,7 +212,7 @@ impl OpusMSEncoder {
         coupled_streams: i32,
         mapping: &[u8],
         application: Application,
-    ) -> Result<Self, ErrorCode> {
+    ) -> Result<Self, Error> {
         Self::with_mapping_type(
             sample_rate,
             channels,
@@ -238,10 +238,10 @@ impl OpusMSEncoder {
         application: Application,
         mapping_type: MappingType,
         lfe_stream: i32,
-    ) -> Result<Self, ErrorCode> {
+    ) -> Result<Self, Error> {
         let layout = OpusMultistreamLayout::new(channels, streams, coupled_streams, mapping)?;
         if !layout.validate_for_encoder() {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let config =
             OpusMultistreamConfig::new(sample_rate.into(), application.into(), layout.clone())?;
@@ -302,7 +302,7 @@ impl OpusMSEncoder {
                 *self = st;
                 OPUS_OK
             }
-            Err(err) => err.into(),
+            Err(err) => err.code(),
         }
     }
 
@@ -335,7 +335,7 @@ impl OpusMSEncoder {
                 *self = st;
                 OPUS_OK
             }
-            Err(err) => err.into(),
+            Err(err) => err.code(),
         }
     }
 
@@ -350,9 +350,9 @@ impl OpusMSEncoder {
         coupled_streams: &mut i32,
         mapping: &mut [u8],
         application: Application,
-    ) -> Result<Self, ErrorCode> {
+    ) -> Result<Self, Error> {
         surround_layout(channels, mapping_family, streams, coupled_streams, mapping)
-            .map_err(ErrorCode::from)?;
+            .map_err(Error::from_code)?;
         let lfe_stream = if mapping_family == 1 && channels >= 6 {
             *streams - 1
         } else {
@@ -417,25 +417,23 @@ impl OpusMSEncoder {
     /// Borrow a specific child stream encoder by stream index.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn encoder_state(&self, stream_id: i32) -> Result<&OpusEncoder, ErrorCode> {
+    pub fn encoder_state(&self, stream_id: i32) -> Result<&OpusEncoder, Error> {
         if stream_id < 0 || stream_id >= self.layout().streams() {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
-        self.encoders
-            .get(stream_id as usize)
-            .ok_or(ErrorCode::BadArg)
+        self.encoders.get(stream_id as usize).ok_or(Error::BadArg)
     }
 
     /// Mutably borrow a specific child stream encoder by stream index.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn encoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusEncoder, ErrorCode> {
+    pub fn encoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusEncoder, Error> {
         if stream_id < 0 || stream_id >= self.layout().streams() {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.encoders
             .get_mut(stream_id as usize)
-            .ok_or(ErrorCode::BadArg)
+            .ok_or(Error::BadArg)
     }
 
     /// Sets the total bitrate the next encode splits across the streams.
@@ -456,8 +454,8 @@ impl OpusMSEncoder {
     /// Set encoder application mode for all child encoders.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_application(&mut self, application: i32) -> Result<(), ErrorCode> {
-        let app = Application::try_from(application).map_err(|_| ErrorCode::BadArg)?;
+    pub fn set_application(&mut self, application: i32) -> Result<(), Error> {
+        let app = Application::try_from(application).map_err(|_| Error::BadArg)?;
         for encoder in &mut self.encoders {
             encoder.set_application(app)?;
         }
@@ -467,7 +465,7 @@ impl OpusMSEncoder {
     /// Set encoder complexity for all child encoders.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), ErrorCode> {
+    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), Error> {
         for encoder in &mut self.encoders {
             encoder.set_complexity(complexity)?;
         }
@@ -522,7 +520,7 @@ impl OpusMSEncoder {
     /// Enable or disable in-band FEC.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_inband_fec(&mut self, value: i32) -> Result<(), ErrorCode> {
+    pub fn set_inband_fec(&mut self, value: i32) -> Result<(), Error> {
         for encoder in &mut self.encoders {
             encoder.set_inband_fec(value)?;
         }
@@ -532,7 +530,7 @@ impl OpusMSEncoder {
     /// Set expected packet loss percentage.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, pct: i32) -> Result<(), ErrorCode> {
+    pub fn set_packet_loss_perc(&mut self, pct: i32) -> Result<(), Error> {
         for encoder in &mut self.encoders {
             encoder.set_packet_loss_perc(pct)?;
         }
@@ -551,7 +549,7 @@ impl OpusMSEncoder {
     /// Set forced mono/stereo behavior.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), ErrorCode> {
+    pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), Error> {
         for encoder in &mut self.encoders {
             encoder.set_force_channels(channels)?;
         }
@@ -561,7 +559,7 @@ impl OpusMSEncoder {
     /// Set input PCM bit depth hint.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_lsb_depth(&mut self, depth: i32) -> Result<(), ErrorCode> {
+    pub fn set_lsb_depth(&mut self, depth: i32) -> Result<(), Error> {
         for encoder in &mut self.encoders {
             encoder.set_lsb_depth(depth)?;
         }
@@ -778,10 +776,10 @@ impl OpusMSEncoder {
         pcm: &[i16],
         frame_size: i32,
         output: &mut [u8],
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         let channels = self.layout().channels() as usize;
         if frame_size <= 0 || pcm.len() != frame_size as usize * channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let analysis = DownmixInput::Int(pcm);
         let ret = self.encode_native(
@@ -792,7 +790,7 @@ impl OpusMSEncoder {
             &analysis,
             0,
         );
-        usize::try_from(ret).map_err(|_| ErrorCode::from(ret))
+        usize::try_from(ret).map_err(|_| Error::from_code(ret))
     }
 
     /// Encode one interleaved `f32` frame across all streams.
@@ -805,10 +803,10 @@ impl OpusMSEncoder {
         pcm: &[f32],
         frame_size: i32,
         output: &mut [u8],
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         let channels = self.layout().channels() as usize;
         if frame_size <= 0 || pcm.len() != frame_size as usize * channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let analysis = DownmixInput::Float(pcm);
         let ret = self.encode_native(
@@ -819,7 +817,7 @@ impl OpusMSEncoder {
             &analysis,
             1,
         );
-        usize::try_from(ret).map_err(|_| ErrorCode::from(ret))
+        usize::try_from(ret).map_err(|_| Error::from_code(ret))
     }
 
     /// Encode one interleaved 24-bit frame (`i32`) across all streams.
@@ -832,10 +830,10 @@ impl OpusMSEncoder {
         pcm: &[i32],
         frame_size: i32,
         output: &mut [u8],
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         let channels = self.layout().channels() as usize;
         if frame_size <= 0 || pcm.len() != frame_size as usize * channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let analysis = DownmixInput::Int24(pcm);
         let ret = self.encode_native(
@@ -846,7 +844,7 @@ impl OpusMSEncoder {
             &analysis,
             0,
         );
-        usize::try_from(ret).map_err(|_| ErrorCode::from(ret))
+        usize::try_from(ret).map_err(|_| Error::from_code(ret))
     }
 
     /// Splits the bitrate across the streams and returns the per-stream rates and their sum.

@@ -43,7 +43,7 @@ use crate::{
         },
         rate::clt_compute_allocation,
     },
-    error::ErrorCode,
+    error::Error,
     opus::{
         analysis::AnalysisInfo,
         opus_defines::{OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_INTERNAL_ERROR},
@@ -348,10 +348,10 @@ impl OpusCustomEncoder {
     /// Returns number of bytes written to `compressed` on success.
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encode
-    pub fn encode(&mut self, pcm: &[i16], compressed: &mut [u8]) -> Result<usize, ErrorCode> {
+    pub fn encode(&mut self, pcm: &[i16], compressed: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         if channels == 0 || pcm.is_empty() || !pcm.len().is_multiple_of(channels) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = (pcm.len() / channels) as i32;
         let required = pcm.len();
@@ -370,7 +370,7 @@ impl OpusCustomEncoder {
             None,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -381,10 +381,10 @@ impl OpusCustomEncoder {
     /// Returns number of bytes written to `compressed` on success.
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encode_float
-    pub fn encode_float(&mut self, pcm: &[f32], compressed: &mut [u8]) -> Result<usize, ErrorCode> {
+    pub fn encode_float(&mut self, pcm: &[f32], compressed: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         if channels == 0 || pcm.is_empty() || !pcm.len().is_multiple_of(channels) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = (pcm.len() / channels) as i32;
         let required = pcm.len();
@@ -399,7 +399,7 @@ impl OpusCustomEncoder {
             None,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -410,10 +410,10 @@ impl OpusCustomEncoder {
     /// Returns number of bytes written to `compressed` on success.
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encode24
-    pub fn encode24(&mut self, pcm: &[i32], compressed: &mut [u8]) -> Result<usize, ErrorCode> {
+    pub fn encode24(&mut self, pcm: &[i32], compressed: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         if channels == 0 || pcm.is_empty() || !pcm.len().is_multiple_of(channels) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = (pcm.len() / channels) as i32;
         let required = pcm.len();
@@ -432,7 +432,7 @@ impl OpusCustomEncoder {
             None,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }

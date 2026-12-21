@@ -4,7 +4,7 @@
 
 use crate::{
     enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal},
-    error::ErrorCode,
+    error::Error,
 };
 
 const Q15ONE: f32 = 1.0;
@@ -168,7 +168,7 @@ impl OpusEncoder {
         sample_rate: SampleRate,
         channels: Channels,
         application: Application,
-    ) -> Result<OpusEncoder, ErrorCode> {
+    ) -> Result<OpusEncoder, Error> {
         let fs: i32 = sample_rate.into();
         let channels: i32 = channels.into();
         let application: i32 = application.into();
@@ -178,7 +178,7 @@ impl OpusEncoder {
         let mut silk_mode = silk_EncControlStruct::default();
         let ret = silk_init_encoder_api(&mut silk_enc, arch, &mut silk_mode);
         if ret != 0 {
-            return Err(ErrorCode::InternalError);
+            return Err(Error::InternalError);
         }
         silk_mode.n_channels_api = channels;
         silk_mode.n_channels_internal = channels;
@@ -197,7 +197,7 @@ impl OpusEncoder {
         silk_mode.reduced_dependency = 0;
 
         // Build CELT encoder state
-        let mut celt_enc = OpusCustomEncoder::new(fs, channels, arch).map_err(ErrorCode::from)?;
+        let mut celt_enc = OpusCustomEncoder::new(fs, channels, arch).map_err(Error::from_code)?;
         celt_enc.signalling = 0;
         celt_enc.complexity = silk_mode.complexity;
 
@@ -301,11 +301,11 @@ impl OpusEncoder {
     /// Returns the number of bytes written into `output` on success.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode
-    pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, ErrorCode> {
+    pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = pcm.len() as i32 / self.channels;
         let ret = opus_encode(self, pcm, frame_size, output);
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -322,11 +322,11 @@ impl OpusEncoder {
     /// Returns the number of bytes written into `output` on success.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode_float
-    pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, ErrorCode> {
+    pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = pcm.len() as i32 / self.channels;
         let ret = opus_encode_float(self, pcm, frame_size, output);
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -338,11 +338,11 @@ impl OpusEncoder {
     /// aligned in i32 as in upstream `opus_encode24` APIs).
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode24
-    pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, ErrorCode> {
+    pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = pcm.len() as i32 / self.channels;
         let ret = opus_encode24(self, pcm, frame_size, output);
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -351,19 +351,19 @@ impl OpusEncoder {
     // -- Type-safe CTL getters and setters --
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_application(&mut self, app: Application) -> Result<(), ErrorCode> {
+    pub fn set_application(&mut self, app: Application) -> Result<(), Error> {
         let value = i32::from(app);
         if self.application == OPUS_APPLICATION_RESTRICTED_SILK
             || self.application == OPUS_APPLICATION_RESTRICTED_CELT
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         if (value != OPUS_APPLICATION_VOIP
             && value != OPUS_APPLICATION_AUDIO
             && value != OPUS_APPLICATION_RESTRICTED_LOWDELAY)
             || (self.first == 0 && self.application != value)
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.application = value;
         self.analysis.application = value;
@@ -397,9 +397,9 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), ErrorCode> {
+    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), Error> {
         if !(0..=10).contains(&complexity) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.silk_mode.complexity = complexity;
         self.celt_enc.complexity = complexity;
@@ -458,11 +458,11 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:OPUS_SET_ENERGY_MASK_REQUEST
-    pub fn set_energy_mask(&mut self, mask: Option<&[f32]>) -> Result<(), ErrorCode> {
+    pub fn set_energy_mask(&mut self, mask: Option<&[f32]>) -> Result<(), Error> {
         if let Some(mask) = mask {
             let expected = (self.channels * 21) as usize;
             if mask.len() != expected {
-                return Err(ErrorCode::BadArg);
+                return Err(Error::BadArg);
             }
             self.energy_masking.fill(0.0);
             self.energy_masking[..expected].copy_from_slice(mask);
@@ -526,12 +526,12 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), ErrorCode> {
+    pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), Error> {
         let raw = match channels {
             Some(c) => {
                 let v: i32 = c.into();
                 if v > self.channels {
-                    return Err(ErrorCode::BadArg);
+                    return Err(Error::BadArg);
                 }
                 v
             }
@@ -551,9 +551,9 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_inband_fec(&mut self, value: i32) -> Result<(), ErrorCode> {
+    pub fn set_inband_fec(&mut self, value: i32) -> Result<(), Error> {
         if !(0..=2).contains(&value) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.fec_config = value;
         self.silk_mode.use_in_band_fec = (value != 0) as i32;
@@ -566,9 +566,9 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, pct: i32) -> Result<(), ErrorCode> {
+    pub fn set_packet_loss_perc(&mut self, pct: i32) -> Result<(), Error> {
         if !(0..=100).contains(&pct) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.silk_mode.packet_loss_percentage = pct;
         self.celt_enc.loss_rate = pct;
@@ -591,9 +591,9 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_lsb_depth(&mut self, depth: i32) -> Result<(), ErrorCode> {
+    pub fn set_lsb_depth(&mut self, depth: i32) -> Result<(), Error> {
         if !(8..=24).contains(&depth) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.lsb_depth = depth;
         Ok(())
@@ -657,9 +657,9 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_force_mode(&mut self, mode: i32) -> Result<(), ErrorCode> {
+    pub fn set_force_mode(&mut self, mode: i32) -> Result<(), Error> {
         if !(MODE_SILK_ONLY..=MODE_CELT_ONLY).contains(&mode) && mode != OPUS_AUTO {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.user_forced_mode = mode;
         Ok(())
@@ -718,9 +718,9 @@ impl OpusEncoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
-    pub fn set_dred_duration(&mut self, value: i32) -> Result<(), ErrorCode> {
+    pub fn set_dred_duration(&mut self, value: i32) -> Result<(), Error> {
         if value < 0 || value > DRED_MAX_FRAMES as i32 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.dred_duration = value;
         self.silk_mode.use_dred = if value != 0 { 1 } else { 0 };
@@ -744,9 +744,9 @@ impl OpusEncoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(all(feature = "dred", feature = "builtin-weights"))]
-    pub fn load_dnn_weights(&mut self) -> Result<(), ErrorCode> {
+    pub fn load_dnn_weights(&mut self) -> Result<(), Error> {
         if !self.dred_encoder.load_builtin() {
-            return Err(ErrorCode::InternalError);
+            return Err(Error::InternalError);
         }
         Ok(())
     }
@@ -757,8 +757,8 @@ impl OpusEncoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
-    pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), ErrorCode> {
-        let arrays = crate::dnn::weights::load_weights(data).ok_or(ErrorCode::BadArg)?;
+    pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
+        let arrays = crate::dnn::weights::load_weights(data).ok_or(Error::BadArg)?;
         self.load_dnn_from_arrays(&arrays)
     }
 
@@ -766,9 +766,9 @@ impl OpusEncoder {
     fn load_dnn_from_arrays(
         &mut self,
         arrays: &[crate::dnn::nnet::WeightArray],
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         if !self.dred_encoder.load_model(arrays) {
-            return Err(ErrorCode::InternalError);
+            return Err(Error::InternalError);
         }
         Ok(())
     }
@@ -3423,11 +3423,11 @@ mod tests {
             OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
         assert_eq!(
             enc.set_application(Application::RestrictedSilk),
-            Err(ErrorCode::BadArg)
+            Err(Error::BadArg)
         );
         assert_eq!(
             enc.set_application(Application::RestrictedCelt),
-            Err(ErrorCode::BadArg)
+            Err(Error::BadArg)
         );
 
         let mut enc_restricted = OpusEncoder::new(
@@ -3438,7 +3438,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             enc_restricted.set_application(Application::Audio),
-            Err(ErrorCode::BadArg)
+            Err(Error::BadArg)
         );
     }
 

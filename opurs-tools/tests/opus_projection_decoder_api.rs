@@ -147,7 +147,7 @@ fn projection_decoder_create_parity_with_c() {
             "projection decoder create parity mismatch"
         );
         if let Err(err) = rust {
-            assert_eq!(err, opurs::ErrorCode::BadArg);
+            assert_eq!(err, opurs::Error::BadArg);
             assert_eq!(c_error, OPUS_BAD_ARG);
         }
     }
@@ -578,13 +578,10 @@ fn projection_decoder_state_access_parity_with_c() {
         "c projection decoder create failed: {c_error}"
     );
 
-    assert_eq!(
-        rust.decoder_state_mut(-1).err(),
-        Some(opurs::ErrorCode::BadArg)
-    );
+    assert_eq!(rust.decoder_state_mut(-1).err(), Some(opurs::Error::BadArg));
     assert_eq!(
         rust.decoder_state_mut(streams).err(),
-        Some(opurs::ErrorCode::BadArg)
+        Some(opurs::Error::BadArg)
     );
 
     let mut c_state: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();

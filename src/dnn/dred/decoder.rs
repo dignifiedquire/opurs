@@ -113,10 +113,10 @@ impl OpusDREDDecoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_dred_decoder_create
     #[cfg(feature = "builtin-weights")]
-    pub fn create() -> Result<Self, crate::ErrorCode> {
+    pub fn create() -> Result<Self, crate::Error> {
         let mut dec = Self::new();
         if !dec.load_dnn_weights() {
-            return Err(crate::ErrorCode::from(
+            return Err(crate::Error::from_code(
                 crate::opus::opus_defines::OPUS_INTERNAL_ERROR,
             ));
         }

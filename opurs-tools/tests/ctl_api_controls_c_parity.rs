@@ -320,7 +320,7 @@ fn decode_qext_header_c(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
 fn decode_single_raw(
     packet: &[u8],
     ignore_extensions: bool,
-) -> (Result<usize, opurs::ErrorCode>, Vec<i16>, u32) {
+) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
     let mut dec = OpusDecoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
     dec.set_ignore_extensions(ignore_extensions);
 
@@ -372,7 +372,7 @@ fn decode_single(packet: &[u8], ignore_extensions: bool) -> (Vec<i16>, u32) {
 fn decode_ms_raw(
     packet: &[u8],
     ignore_extensions: bool,
-) -> (Result<usize, opurs::ErrorCode>, Vec<i16>, u32) {
+) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
     let mut dec =
         OpusMSDecoder::new(SampleRate::Hz96000, 2, 1, 1, &[0, 1]).expect("ms decoder create");
     dec.set_ignore_extensions(ignore_extensions);
@@ -478,7 +478,7 @@ fn decode_projection_raw(
     coupled_streams: i32,
     demixing: &[u8],
     ignore_extensions: bool,
-) -> (Result<usize, opurs::ErrorCode>, Vec<i16>, u32) {
+) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
     let mut dec =
         OpusProjectionDecoder::new(SampleRate::Hz96000, 4, streams, coupled_streams, demixing)
             .expect("projection decoder create");

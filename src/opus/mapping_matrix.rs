@@ -4,7 +4,7 @@
 
 use crate::{
     celt::float_cast::{float2int, float2int16},
-    error::ErrorCode,
+    error::Error,
     opus::opus_private::align,
 };
 
@@ -38,14 +38,14 @@ impl MappingMatrix {
     }
 
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_init
-    pub fn new(rows: i32, cols: i32, gain: i32, data: &[i16]) -> Result<Self, ErrorCode> {
+    pub fn new(rows: i32, cols: i32, gain: i32, data: &[i16]) -> Result<Self, Error> {
         if Self::size(rows, cols) == 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let rows = rows as usize;
         let cols = cols as usize;
         if data.len() != rows * cols {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         Ok(Self {
             rows,
@@ -55,9 +55,9 @@ impl MappingMatrix {
         })
     }
 
-    pub fn from_bytes_le(rows: i32, cols: i32, gain: i32, data: &[u8]) -> Result<Self, ErrorCode> {
+    pub fn from_bytes_le(rows: i32, cols: i32, gain: i32, data: &[u8]) -> Result<Self, Error> {
         if !data.len().is_multiple_of(2) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let mut values = Vec::with_capacity(data.len() / 2);
         for chunk in data.chunks_exact(2) {
@@ -96,12 +96,12 @@ impl MappingMatrix {
         output_rows: usize,
         frame_size: usize,
         output_row: usize,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         if input_rows == 0 || output_rows == 0 || frame_size == 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         if input_rows > self.cols || output_rows > self.rows || output_row >= self.rows {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         Ok(())
     }
@@ -115,12 +115,12 @@ impl MappingMatrix {
         output_row: usize,
         output_rows: usize,
         frame_size: usize,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         self.validate_multiply_dims(input_rows, output_rows, frame_size, output_row)?;
         if input.len() < input_rows * frame_size
             || output.len() <= output_rows.saturating_mul(frame_size.saturating_sub(1))
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         for i in 0..frame_size {
@@ -143,15 +143,15 @@ impl MappingMatrix {
         output: &mut [f32],
         output_rows: usize,
         frame_size: usize,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         if input_row >= self.cols {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.validate_multiply_dims(input_rows, output_rows, frame_size, 0)?;
         if input.len() <= input_rows.saturating_mul(frame_size.saturating_sub(1))
             || output.len() < output_rows * frame_size
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         for i in 0..frame_size {
@@ -173,12 +173,12 @@ impl MappingMatrix {
         output_row: usize,
         output_rows: usize,
         frame_size: usize,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         self.validate_multiply_dims(input_rows, output_rows, frame_size, output_row)?;
         if input.len() < input_rows * frame_size
             || output.len() <= output_rows.saturating_mul(frame_size.saturating_sub(1))
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         for i in 0..frame_size {
@@ -202,15 +202,15 @@ impl MappingMatrix {
         output: &mut [i16],
         output_rows: usize,
         frame_size: usize,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         if input_row >= self.cols {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.validate_multiply_dims(input_rows, output_rows, frame_size, 0)?;
         if input.len() <= input_rows.saturating_mul(frame_size.saturating_sub(1))
             || output.len() < output_rows * frame_size
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         for i in 0..frame_size {
@@ -236,15 +236,15 @@ impl MappingMatrix {
         output: &mut [i16],
         output_rows: usize,
         frame_size: usize,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         if input_row >= self.cols {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.validate_multiply_dims(input_rows, output_rows, frame_size, 0)?;
         if input.len() <= input_rows.saturating_mul(frame_size.saturating_sub(1))
             || output.len() < output_rows * frame_size
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         for i in 0..frame_size {
@@ -269,12 +269,12 @@ impl MappingMatrix {
         output_row: usize,
         output_rows: usize,
         frame_size: usize,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         self.validate_multiply_dims(input_rows, output_rows, frame_size, output_row)?;
         if input.len() < input_rows * frame_size
             || output.len() <= output_rows.saturating_mul(frame_size.saturating_sub(1))
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         for i in 0..frame_size {
@@ -298,15 +298,15 @@ impl MappingMatrix {
         output: &mut [i32],
         output_rows: usize,
         frame_size: usize,
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         if input_row >= self.cols {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.validate_multiply_dims(input_rows, output_rows, frame_size, 0)?;
         if input.len() <= input_rows.saturating_mul(frame_size.saturating_sub(1))
             || output.len() < output_rows * frame_size
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         for i in 0..frame_size {

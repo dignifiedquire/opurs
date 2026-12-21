@@ -17,7 +17,7 @@ pub mod arch;
 pub use enums::{
     Application, Bandwidth, Bitrate, ChannelCount, Channels, FrameSize, SampleRate, Signal,
 };
-pub use error::{ErrorCode, Result as OpusResult};
+pub use error::{Error, Result};
 
 // =====
 // opus_custom.h

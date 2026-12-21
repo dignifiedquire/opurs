@@ -19,7 +19,7 @@ fn packet_has_lbrr_matches_c_for_fixed_packets() {
 
     for packet in packets {
         let c = c_has_lbrr(packet);
-        // Convert Result<bool, ErrorCode> to i32 to compare with C
+        // Convert Result<bool, Error> to i32 to compare with C
         let rust = match OpusDecoder::packet_has_lbrr(packet) {
             Ok(v) => v as i32,
             Err(e) => i32::from(e),

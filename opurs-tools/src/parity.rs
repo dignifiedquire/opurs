@@ -18,7 +18,7 @@ pub use multistream::{
 #[cfg(feature = "dnn")]
 use opurs::internals::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, ErrorCode, FrameSize, OpusDecoder, OpusEncoder,
+    Application, Bandwidth, Bitrate, Channels, Error, FrameSize, OpusDecoder, OpusEncoder,
     OpusRepacketizer, SampleRate, Signal,
     internals::{
         OPUS_ALLOC_FAIL, OPUS_AUTO, OPUS_BAD_ARG, OPUS_GET_APPLICATION_REQUEST,
@@ -2084,7 +2084,7 @@ fn c_len<T>(items: &[T]) -> i32 {
 }
 
 /// Converts an opurs result to the matching C return value.
-fn to_status<T: TryInto<i32>>(result: Result<T, ErrorCode>) -> i32 {
+fn to_status<T: TryInto<i32>>(result: Result<T, Error>) -> i32 {
     match result {
         Ok(value) => value.try_into().unwrap_or(i32::MAX),
         Err(code) => i32::from(code),

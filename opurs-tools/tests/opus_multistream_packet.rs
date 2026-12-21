@@ -5,7 +5,7 @@ use libopus_sys::{
     opus_multistream_packet_unpad as c_multistream_packet_unpad,
 };
 use opurs::{
-    Application, Channels, ErrorCode, OpusEncoder, ParsedPacket, SampleRate,
+    Application, Channels, Error, OpusEncoder, ParsedPacket, SampleRate,
     opus_multistream_packet_pad, opus_multistream_packet_unpad, opus_packet_parse,
 };
 
@@ -111,6 +111,6 @@ fn multistream_packet_pad_bad_arg_parity() {
     let rust_ret = opus_multistream_packet_pad(&mut rust_buf, 0, 8, 2);
     let c_ret = unsafe { c_multistream_packet_pad(c_buf.as_mut_ptr(), 0, 8, 2) };
 
-    assert_eq!(rust_ret, Err(ErrorCode::BadArg));
-    assert_eq!(c_ret, i32::from(ErrorCode::BadArg));
+    assert_eq!(rust_ret, Err(Error::BadArg));
+    assert_eq!(c_ret, i32::from(Error::BadArg));
 }

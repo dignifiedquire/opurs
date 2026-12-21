@@ -953,11 +953,11 @@ macro_rules! on_decoder {
 }
 
 impl RustDecoder {
-    fn set_gain(&mut self, gain: i32) -> Result<(), opurs::ErrorCode> {
+    fn set_gain(&mut self, gain: i32) -> Result<(), opurs::Error> {
         on_decoder!(self, decoder => decoder.set_gain(gain))
     }
 
-    fn set_complexity(&mut self, complexity: i32) -> Result<(), opurs::ErrorCode> {
+    fn set_complexity(&mut self, complexity: i32) -> Result<(), opurs::Error> {
         on_decoder!(self, decoder => decoder.set_complexity(complexity))
     }
 

@@ -4,7 +4,7 @@
 
 use crate::{
     arch::Arch,
-    error::ErrorCode,
+    error::Error,
     opus::opus_defines::{OPUS_BAD_ARG, OPUS_INVALID_PACKET},
 };
 
@@ -463,7 +463,7 @@ pub struct ParsedPacket {
 /// and the payload offset within the packet.
 ///
 /// Upstream C: include/opus.h:opus_packet_parse
-pub fn opus_packet_parse(data: &[u8]) -> Result<ParsedPacket, ErrorCode> {
+pub fn opus_packet_parse(data: &[u8]) -> Result<ParsedPacket, Error> {
     let mut toc: u8 = 0;
     let mut frame_offsets = [0usize; 48];
     let mut size = [0i16; 48];
@@ -480,7 +480,7 @@ pub fn opus_packet_parse(data: &[u8]) -> Result<ParsedPacket, ErrorCode> {
         None,
     );
     if count < 0 {
-        return Err(ErrorCode::from(count));
+        return Err(Error::from_code(count));
     }
     let frames = (0..count as usize)
         .map(|i| PacketFrame {

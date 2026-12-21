@@ -1,4 +1,4 @@
-use opurs::{Application, ErrorCode, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate};
+use opurs::{Application, Error, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate};
 
 #[test]
 fn projection_encoder_foa_create_smoke() {
@@ -48,7 +48,7 @@ fn projection_encoder_unsupported_order_returns_alloc_fail() {
     )
     .err()
     .expect("order beyond available matrices should fail");
-    assert_eq!(err, ErrorCode::AllocFail);
+    assert_eq!(err, Error::AllocFail);
 }
 
 #[test]

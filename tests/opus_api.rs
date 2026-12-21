@@ -1,12 +1,15 @@
 #![allow(unused_assignments)]
 
+mod test_common;
+
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, ErrorCode, FrameSize, OpusDecoder, OpusEncoder,
+    Application, Bandwidth, Bitrate, Channels, Error, FrameSize, OpusDecoder, OpusEncoder,
     OpusRepacketizer, SampleRate, Signal,
     internals::{OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET},
     opus_packet_get_bandwidth, opus_packet_get_nb_frames, opus_packet_get_nb_samples,
     opus_packet_get_samples_per_frame, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
 };
+use test_common::error_code;
 
 const OPUS_RATES: [i32; 5] = [48000, 24000, 16000, 12000, 8000];
 
@@ -156,26 +159,22 @@ fn test_dec_api() {
     packet[0] = 3;
     assert_eq!(
         opus_packet_get_nb_samples(&packet[..1], 24000),
-        Err(ErrorCode::InvalidPacket)
+        Err(Error::InvalidPacket)
     );
     packet[0] = ((63) << 2 | 3) as u8;
     packet[1] = 63;
-    assert_eq!(
-        opus_packet_get_nb_samples(&[], 24000),
-        Err(ErrorCode::BadArg)
-    );
+    assert_eq!(opus_packet_get_nb_samples(&[], 24000), Err(Error::BadArg));
     assert_eq!(
         opus_packet_get_nb_samples(&packet[..2], 48000),
-        Err(ErrorCode::InvalidPacket)
+        Err(Error::InvalidPacket)
     );
     assert!(dec.nb_samples(&packet[..2]).is_err());
     println!("    opus_{{packet,decoder}}_get_nb_samples() ....... OK.");
     cfgs += 9;
-    assert_eq!(opus_packet_get_nb_frames(&[]), Err(ErrorCode::BadArg));
+    assert_eq!(opus_packet_get_nb_frames(&[]), Err(Error::BadArg));
 
     for i in 0..256 {
-        let l1res: [Result<usize, ErrorCode>; 4] =
-            [Ok(1), Ok(2), Ok(2), Err(ErrorCode::InvalidPacket)];
+        let l1res: [Result<usize, Error>; 4] = [Ok(1), Ok(2), Ok(2), Err(Error::InvalidPacket)];
         packet[0] = i as u8;
         assert_eq!(
             l1res[(packet[0] as i32 & 3) as usize],
@@ -1249,7 +1248,7 @@ fn test_repacketizer_api_0() {
                             let cat_ret = rp.cat(&packet[..len as usize]);
                             let ret = match cat_ret {
                                 Ok(()) => 0i32,
-                                Err(e) => i32::from(e),
+                                Err(e) => error_code(e),
                             };
                             if if cnt <= maxp && k <= 1275 * i {
                                 (ret != 0) as i32
@@ -1271,7 +1270,7 @@ fn test_repacketizer_api_0() {
                         let ret = match rp.out_range(0, rcnt * i, &mut po[..1276 * 48 + 48 * 2 + 2])
                         {
                             Ok(v) => v as i32,
-                            Err(e) => i32::from(e),
+                            Err(e) => error_code(e),
                         };
                         if rcnt > 0 {
                             let mut len: i32 = 0;
@@ -1290,7 +1289,7 @@ fn test_repacketizer_api_0() {
                             }
                             let out_ret = match rp.out(&mut po[..len as usize]) {
                                 Ok(v) => v as i32,
-                                Err(e) => i32::from(e),
+                                Err(e) => error_code(e),
                             };
                             if out_ret != len {
                                 panic!("assertion failed at upstream test_opus_api.c:1558");
@@ -1340,21 +1339,21 @@ fn test_repacketizer_api_0() {
     }
     i = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     };
     if i != 4 + 8 + 2 || po[0] as i32 & 3 != 3 || po[1] as i32 & 63 != 3 || po[1] as i32 >> 7 != 0 {
         panic!("assertion failed at upstream test_opus_api.c:1601");
     }
     i = match rp.out_range(0, 1, &mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     };
     if i != 5 || po[0] as i32 & 3 != 0 {
         panic!("assertion failed at upstream test_opus_api.c:1604");
     }
     i = match rp.out_range(1, 2, &mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     };
     if i != 5 || po[0] as i32 & 3 != 0 {
         panic!("assertion failed at upstream test_opus_api.c:1607");
@@ -1370,7 +1369,7 @@ fn test_repacketizer_api_0() {
     }
     i = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     };
     if i != 2 + 8 + 2 + 2
         || po[0] as i32 & 3 != 3
@@ -1390,7 +1389,7 @@ fn test_repacketizer_api_0() {
     }
     i = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     };
     if i != 2 + 1 + 1 + 1 + 4 + 2 + 4 + 2 || po[0] & 3 != 3 || po[1] & 63 != 4 || po[1] >> 7 != 1 {
         panic!("assertion failed at upstream test_opus_api.c:1631");
@@ -1406,7 +1405,7 @@ fn test_repacketizer_api_0() {
     }
     i = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     };
     if i != 2 + 4 + 4 + 4 + 4 || po[0] & 3 != 3 || po[1] & 63 != 4 || po[1] >> 7 != 0 {
         panic!("assertion failed at upstream test_opus_api.c:1643");
@@ -1431,7 +1430,7 @@ fn test_repacketizer_api_1() {
             let mut len_0: i32 = 0;
             let cat_ret = match rp.cat(&packet[..i as usize]) {
                 Ok(()) => 0i32,
-                Err(e) => i32::from(e),
+                Err(e) => error_code(e),
             };
             if rcnt_0 < maxi_0 {
                 if cat_ret != 0 {
@@ -1452,7 +1451,7 @@ fn test_repacketizer_api_1() {
                 });
             let out_val = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
                 Ok(v) => v as i32,
-                Err(e) => i32::from(e),
+                Err(e) => error_code(e),
             };
             if out_val != len_0 {
                 panic!("assertion failed at upstream test_opus_api.c:1668");
@@ -1468,7 +1467,7 @@ fn test_repacketizer_api_1() {
             }
             let out_val = match rp.out(&mut po[..len_0 as usize]) {
                 Ok(v) => v as i32,
-                Err(e) => i32::from(e),
+                Err(e) => error_code(e),
             };
             if out_val != len_0 {
                 panic!("assertion failed at upstream test_opus_api.c:1673");
@@ -1510,23 +1509,23 @@ fn test_repacketizer_api_1() {
     if opus_packet_pad(&mut po[..4], 4, 4).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1705");
     }
-    if opus_packet_pad(&mut po[..5], 4, 5) != Err(ErrorCode::InvalidPacket) {
+    if opus_packet_pad(&mut po[..5], 4, 5) != Err(Error::InvalidPacket) {
         panic!("assertion failed at upstream test_opus_api.c:1709");
     }
-    if opus_packet_pad(&mut po[..5], 0, 5) != Err(ErrorCode::BadArg) {
+    if opus_packet_pad(&mut po[..5], 0, 5) != Err(Error::BadArg) {
         panic!("assertion failed at upstream test_opus_api.c:1713");
     }
-    if opus_packet_unpad(&mut po[..0]) != Err(ErrorCode::BadArg) {
+    if opus_packet_unpad(&mut po[..0]) != Err(Error::BadArg) {
         panic!("assertion failed at upstream test_opus_api.c:1717");
     }
-    if opus_packet_unpad(&mut po[..4]) != Err(ErrorCode::InvalidPacket) {
+    if opus_packet_unpad(&mut po[..4]) != Err(Error::InvalidPacket) {
         panic!("assertion failed at upstream test_opus_api.c:1721");
     }
     po[0] = 0;
     po[1] = 0;
     po[2] = 0;
 
-    if opus_packet_pad(&mut po, 5, 4) != Err(ErrorCode::BadArg) {
+    if opus_packet_pad(&mut po, 5, 4) != Err(Error::BadArg) {
         panic!("assertion failed at upstream test_opus_api.c:1728");
     }
 }

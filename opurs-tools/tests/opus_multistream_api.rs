@@ -14,7 +14,7 @@ use libopus_sys::{
     opus_multistream_surround_encoder_get_size, opus_multistream_surround_encoder_init,
 };
 use opurs::{
-    Application, Bitrate, Channels, ErrorCode, OpusMSDecoder, OpusMSEncoder, SampleRate, Signal,
+    Application, Bitrate, Channels, Error, OpusMSDecoder, OpusMSEncoder, SampleRate, Signal,
     internals::{
         OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG,
         OPUS_GET_APPLICATION_REQUEST, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
@@ -34,8 +34,8 @@ use opurs::{
     },
 };
 
-/// Convert a Result<usize, ErrorCode> to i32, matching the C API convention.
-fn res_to_i32(r: Result<usize, ErrorCode>) -> i32 {
+/// Convert a Result<usize, Error> to i32, matching the C API convention.
+fn res_to_i32(r: Result<usize, Error>) -> i32 {
     match r {
         Ok(v) => v as i32,
         Err(e) => i32::from(e),
@@ -147,7 +147,7 @@ fn multistream_encoder_constructor_parity_with_c() {
             case.mapping
         );
         if let Err(err) = rust {
-            assert_eq!(err, opurs::ErrorCode::BadArg);
+            assert_eq!(err, opurs::Error::BadArg);
             assert_eq!(c_error, OPUS_BAD_ARG);
         }
     }
@@ -228,7 +228,7 @@ fn multistream_decoder_constructor_parity_with_c() {
             case.mapping
         );
         if let Err(err) = rust {
-            assert_eq!(err, opurs::ErrorCode::BadArg);
+            assert_eq!(err, opurs::Error::BadArg);
             assert_eq!(c_error, OPUS_BAD_ARG);
         }
     }
@@ -528,7 +528,7 @@ fn multistream_surround_unimplemented_paths_match_upstream_c() {
         };
         assert_eq!(
             rust_create_err,
-            opurs::ErrorCode::Unimplemented,
+            opurs::Error::Unimplemented,
             "unexpected rust create error (channels={channels}, family={mapping_family})"
         );
 
@@ -1547,14 +1547,8 @@ fn multistream_encoder_state_access_parity_with_c() {
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
-    assert_eq!(
-        rust.encoder_state_mut(-1).err(),
-        Some(opurs::ErrorCode::BadArg)
-    );
-    assert_eq!(
-        rust.encoder_state_mut(2).err(),
-        Some(opurs::ErrorCode::BadArg)
-    );
+    assert_eq!(rust.encoder_state_mut(-1).err(), Some(opurs::Error::BadArg));
+    assert_eq!(rust.encoder_state_mut(2).err(), Some(opurs::Error::BadArg));
 
     let mut c_state: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
     let c_bad_neg = unsafe {
@@ -1639,14 +1633,8 @@ fn multistream_decoder_state_access_parity_with_c() {
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
-    assert_eq!(
-        rust.decoder_state_mut(-1).err(),
-        Some(opurs::ErrorCode::BadArg)
-    );
-    assert_eq!(
-        rust.decoder_state_mut(2).err(),
-        Some(opurs::ErrorCode::BadArg)
-    );
+    assert_eq!(rust.decoder_state_mut(-1).err(), Some(opurs::Error::BadArg));
+    assert_eq!(rust.decoder_state_mut(2).err(), Some(opurs::Error::BadArg));
 
     let mut c_state: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
     let c_bad_neg = unsafe {

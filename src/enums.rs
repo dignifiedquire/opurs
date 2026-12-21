@@ -7,7 +7,7 @@
 //!
 //! See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
 
-use crate::{error::ErrorCode, opus::opus_defines::*};
+use crate::{error::Error, opus::opus_defines::*};
 
 /// Intended application profile for the Opus encoder.
 ///
@@ -33,7 +33,7 @@ pub enum Application {
 }
 
 impl TryFrom<i32> for Application {
-    type Error = ErrorCode;
+    type Error = Error;
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
@@ -42,7 +42,7 @@ impl TryFrom<i32> for Application {
             OPUS_APPLICATION_RESTRICTED_LOWDELAY => Ok(Application::LowDelay),
             OPUS_APPLICATION_RESTRICTED_SILK => Ok(Application::RestrictedSilk),
             OPUS_APPLICATION_RESTRICTED_CELT => Ok(Application::RestrictedCelt),
-            _ => Err(ErrorCode::BadArg),
+            _ => Err(Error::BadArg),
         }
     }
 }
@@ -71,13 +71,13 @@ pub enum Channels {
 }
 
 impl TryFrom<i32> for Channels {
-    type Error = ErrorCode;
+    type Error = Error;
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
             1 => Ok(Channels::Mono),
             2 => Ok(Channels::Stereo),
-            _ => Err(ErrorCode::BadArg),
+            _ => Err(Error::BadArg),
         }
     }
 }
@@ -113,7 +113,7 @@ pub enum Bandwidth {
 }
 
 impl TryFrom<i32> for Bandwidth {
-    type Error = ErrorCode;
+    type Error = Error;
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
@@ -122,7 +122,7 @@ impl TryFrom<i32> for Bandwidth {
             OPUS_BANDWIDTH_WIDEBAND => Ok(Bandwidth::Wideband),
             OPUS_BANDWIDTH_SUPERWIDEBAND => Ok(Bandwidth::Superwideband),
             OPUS_BANDWIDTH_FULLBAND => Ok(Bandwidth::Fullband),
-            _ => Err(ErrorCode::BadArg),
+            _ => Err(Error::BadArg),
         }
     }
 }
@@ -155,13 +155,13 @@ pub enum Signal {
 }
 
 impl TryFrom<i32> for Signal {
-    type Error = ErrorCode;
+    type Error = Error;
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
             OPUS_SIGNAL_VOICE => Ok(Signal::Voice),
             OPUS_SIGNAL_MUSIC => Ok(Signal::Music),
-            _ => Err(ErrorCode::BadArg),
+            _ => Err(Error::BadArg),
         }
     }
 }
@@ -206,7 +206,7 @@ pub enum FrameSize {
 }
 
 impl TryFrom<i32> for FrameSize {
-    type Error = ErrorCode;
+    type Error = Error;
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
@@ -220,7 +220,7 @@ impl TryFrom<i32> for FrameSize {
             OPUS_FRAMESIZE_80_MS => Ok(FrameSize::Ms80),
             OPUS_FRAMESIZE_100_MS => Ok(FrameSize::Ms100),
             OPUS_FRAMESIZE_120_MS => Ok(FrameSize::Ms120),
-            _ => Err(ErrorCode::BadArg),
+            _ => Err(Error::BadArg),
         }
     }
 }
@@ -266,7 +266,7 @@ pub enum SampleRate {
 }
 
 impl TryFrom<i32> for SampleRate {
-    type Error = ErrorCode;
+    type Error = Error;
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
@@ -277,7 +277,7 @@ impl TryFrom<i32> for SampleRate {
             48000 => Ok(SampleRate::Hz48000),
             #[cfg(feature = "qext")]
             96000 => Ok(SampleRate::Hz96000),
-            _ => Err(ErrorCode::BadArg),
+            _ => Err(Error::BadArg),
         }
     }
 }
@@ -307,12 +307,12 @@ pub struct ChannelCount(u8);
 impl ChannelCount {
     /// Create a validated channel count.
     ///
-    /// Returns `Err(ErrorCode::BadArg)` if `n` is not in `1..=255`.
-    pub fn try_new(n: i32) -> Result<Self, ErrorCode> {
+    /// Returns `Err(Error::BadArg)` if `n` is not in `1..=255`.
+    pub fn try_new(n: i32) -> Result<Self, Error> {
         if (1..=255).contains(&n) {
             Ok(ChannelCount(n as u8))
         } else {
-            Err(ErrorCode::BadArg)
+            Err(Error::BadArg)
         }
     }
 

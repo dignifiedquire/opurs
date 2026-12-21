@@ -8,6 +8,14 @@
 //! test as a separate binary, so items used by only a subset of tests appear
 //! unused in the others.
 
+use opurs::{
+    Error,
+    internals::{
+        OPUS_ALLOC_FAIL, OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR,
+        OPUS_INVALID_PACKET, OPUS_INVALID_STATE, OPUS_UNIMPLEMENTED,
+    },
+};
+
 // ---------------------------------------------------------------------------
 // Deterministic RNG — Marsaglia MWC, matches upstream fast_rand() exactly
 // ---------------------------------------------------------------------------
@@ -107,5 +115,18 @@ fn debruijn2_impl(t: &mut [u8], pos: &mut usize, output: &mut [u8], k: i32, x: i
             t[x as usize] = i as u8;
             debruijn2_impl(t, pos, output, k, x + 1, x);
         }
+    }
+}
+
+/// Returns the upstream status code of `error`, as upstream's tests compare codes.
+pub fn error_code(error: Error) -> i32 {
+    match error {
+        Error::BadArg => OPUS_BAD_ARG,
+        Error::BufferTooSmall => OPUS_BUFFER_TOO_SMALL,
+        Error::InvalidPacket => OPUS_INVALID_PACKET,
+        Error::InternalError => OPUS_INTERNAL_ERROR,
+        Error::Unimplemented => OPUS_UNIMPLEMENTED,
+        Error::InvalidState => OPUS_INVALID_STATE,
+        Error::AllocFail => OPUS_ALLOC_FAIL,
     }
 }

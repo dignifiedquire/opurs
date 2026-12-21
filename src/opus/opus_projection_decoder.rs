@@ -4,7 +4,7 @@
 
 use crate::{
     enums::SampleRate,
-    error::ErrorCode,
+    error::Error,
     opus::{
         mapping_matrix::MappingMatrix, opus_decoder::OpusDecoder, opus_defines::OPUS_OK,
         opus_multistream_decoder::OpusMSDecoder,
@@ -57,17 +57,17 @@ impl OpusProjectionDecoder {
         streams: i32,
         coupled_streams: i32,
         demixing_matrix: &[u8],
-    ) -> Result<Self, ErrorCode> {
+    ) -> Result<Self, Error> {
         let input_channels = streams + coupled_streams;
         if channels <= 0 || input_channels <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let expected_matrix_size = (input_channels as i64)
             .checked_mul(channels as i64)
             .and_then(|v| v.checked_mul(2))
-            .ok_or(ErrorCode::BadArg)? as usize;
+            .ok_or(Error::BadArg)? as usize;
         if demixing_matrix.len() != expected_matrix_size {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let demixing_matrix =
@@ -114,7 +114,7 @@ impl OpusProjectionDecoder {
                 *self = st;
                 OPUS_OK
             }
-            Err(err) => err.into(),
+            Err(err) => err.code(),
         }
     }
 
@@ -127,22 +127,22 @@ impl OpusProjectionDecoder {
         pcm: &mut [i16],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         // Match upstream short-decode behavior: decode native streams with soft clipping enabled.
         let (stream_pcm, decoded) = self
             .decoder
             .decode_streams_native(data, frame_size as i32, decode_fec, 1)
-            .map_err(ErrorCode::from)?;
+            .map_err(Error::from_code)?;
 
         let mut input_pcm = vec![0f32; decoded * input_channels];
         let coupled = self.coupled_streams as usize;
@@ -184,15 +184,15 @@ impl OpusProjectionDecoder {
         pcm: &mut [f32],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let mut input_pcm = vec![0f32; frame_size * input_channels];
@@ -225,15 +225,15 @@ impl OpusProjectionDecoder {
         pcm: &mut [i32],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let mut input_pcm = vec![0f32; frame_size * input_channels];
@@ -260,14 +260,14 @@ impl OpusProjectionDecoder {
     /// Set decode gain.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_gain(&mut self, gain: i32) -> Result<(), ErrorCode> {
+    pub fn set_gain(&mut self, gain: i32) -> Result<(), Error> {
         self.decoder.set_gain(gain)
     }
 
     /// Set decoder complexity.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), ErrorCode> {
+    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), Error> {
         self.decoder.set_complexity(complexity)
     }
 
@@ -367,14 +367,14 @@ impl OpusProjectionDecoder {
     /// Borrow a child stream decoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn decoder_state(&self, stream_id: i32) -> Result<&OpusDecoder, ErrorCode> {
+    pub fn decoder_state(&self, stream_id: i32) -> Result<&OpusDecoder, Error> {
         self.decoder.decoder_state(stream_id)
     }
 
     /// Mutably borrow a child stream decoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusDecoder, ErrorCode> {
+    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusDecoder, Error> {
         self.decoder.decoder_state_mut(stream_id)
     }
 }

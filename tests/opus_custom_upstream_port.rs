@@ -15,7 +15,7 @@ use opurs::{
     arch::opus_select_arch,
     internals::{OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET},
 };
-use test_common::TestRng;
+use test_common::{TestRng, error_code};
 
 const MAX_PACKET: usize = 1500;
 const NUM_ENCODERS: usize = 5;
@@ -182,7 +182,7 @@ fn encode_frame(
     };
     match result {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     }
 }
 
@@ -221,7 +221,7 @@ fn decode_frame(
     };
     match result {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     }
 }
 
@@ -243,7 +243,7 @@ fn decode_corrupt_i16(
     };
     match result {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     }
 }
 
