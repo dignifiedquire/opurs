@@ -6,7 +6,7 @@ use std::{
 };
 
 use clap::Parser;
-use opurs::{OpusRepacketizer, opus_strerror};
+use opurs::{opus_strerror, packet::Repacketizer};
 
 #[derive(Parser)]
 #[command(about = "Opus repacketizer demo")]
@@ -50,13 +50,13 @@ fn main() {
     let mut fin = File::open(&args.input).expect("opening input file");
     let mut fout = File::create(&args.output).expect("opening output file");
 
-    let mut rp = OpusRepacketizer::default();
+    let mut rp = Repacketizer::new();
     let mut eof = false;
     while !eof {
         #[allow(unused_assignments)]
         let mut err: i32 = 0;
         let mut nb_packets: usize = args.merge;
-        rp.init();
+        rp.clear();
         let mut i: usize = 0;
         while i < nb_packets {
             let mut ch: [u8; 4] = [0; 4];
@@ -77,7 +77,7 @@ fn main() {
                 if is_eof(&mut fin) {
                     eof = true;
                     break;
-                } else if let Err(e) = rp.cat(&packets[i][..len[i] as usize]) {
+                } else if let Err(e) = rp.push(&packets[i][..len[i] as usize]) {
                     err = i32::from(e);
                     eprintln!("opus_repacketizer_cat() failed: {}", opus_strerror(err));
                     break;
@@ -91,7 +91,7 @@ fn main() {
             break;
         }
         if !args.split {
-            match rp.out(&mut output_packet) {
+            match rp.emit(0..rp.frame_count(), &mut output_packet) {
                 Ok(out_len) => {
                     let int_field: [u8; 4] = (out_len as i32).to_be_bytes();
                     fout.write_all(&int_field).unwrap();
@@ -109,10 +109,10 @@ fn main() {
                 }
             }
         } else {
-            let nb_frames = rp.nb_frames();
+            let nb_frames = rp.frame_count();
             let mut i = 0;
             while i < nb_frames {
-                match rp.out_range(i, i + 1, &mut output_packet) {
+                match rp.emit(i..i + 1, &mut output_packet) {
                     Ok(out_len) => {
                         let int_field: [u8; 4] = (out_len as i32).to_be_bytes();
                         fout.write_all(&int_field).unwrap();

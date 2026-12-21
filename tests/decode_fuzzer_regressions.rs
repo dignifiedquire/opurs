@@ -1,6 +1,4 @@
-use opurs::{
-    Bandwidth, OpusDecoder, SampleRate, opus_packet_get_bandwidth, opus_packet_get_nb_channels,
-};
+use opurs::{Bandwidth, OpusDecoder, SampleRate, packet::Packet};
 
 const MAX_FRAME_SAMP: i32 = 5760;
 const MAX_PACKET: usize = 1500;
@@ -24,8 +22,9 @@ fn decode_fuzzer_crash_162fefed_does_not_panic() {
             return;
         }
 
-        let toc = data[SETUP_BYTE_COUNT];
-        let bandwidth = opus_packet_get_bandwidth(toc);
+        let toc = [data[SETUP_BYTE_COUNT] & 0xfc];
+        let config = Packet::parse(&toc).unwrap();
+        let bandwidth = config.bandwidth();
         let bw_idx = match bandwidth {
             Bandwidth::Narrowband => 0,
             Bandwidth::Mediumband => 1,
@@ -34,7 +33,7 @@ fn decode_fuzzer_crash_162fefed_does_not_panic() {
             Bandwidth::Fullband => 4,
         };
         let fs = SAMP_FREQS[bw_idx];
-        let ch = opus_packet_get_nb_channels(toc);
+        let ch = config.channels();
         let channels = i32::from(ch);
 
         let sample_rate = match SampleRate::try_from(fs) {

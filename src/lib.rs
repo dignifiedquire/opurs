@@ -7,6 +7,7 @@ mod error;
 
 mod celt;
 mod opus;
+pub mod packet;
 mod silk;
 
 #[cfg(feature = "deep-plc")]
@@ -44,24 +45,13 @@ pub use crate::opus::opus_private;
 pub use crate::{
     celt::celt_encoder::OpusCustomEncoder,
     opus::{
-        opus_decoder::{
-            OpusDecoder, opus_packet_get_bandwidth, opus_packet_get_nb_channels,
-            opus_packet_get_nb_frames, opus_packet_get_nb_samples,
-        },
+        opus_decoder::OpusDecoder,
         opus_encoder::OpusEncoder,
         opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
         opus_multistream_decoder::OpusMSDecoder,
         opus_multistream_encoder::OpusMSEncoder,
         opus_projection_decoder::OpusProjectionDecoder,
         opus_projection_encoder::OpusProjectionEncoder,
-        packet::{
-            PacketFrame, ParsedPacket, opus_packet_get_samples_per_frame, opus_packet_parse,
-            opus_pcm_soft_clip,
-        },
-        repacketizer::{
-            OpusRepacketizer, opus_multistream_packet_pad, opus_multistream_packet_unpad,
-            opus_packet_pad, opus_packet_unpad,
-        },
     },
 };
 

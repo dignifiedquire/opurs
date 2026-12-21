@@ -1,4 +1,4 @@
-use opurs::internals::OpusExtensionData;
+use opurs::{internals::OpusExtensionData, packet::SoftClip};
 use opurs_tools::parity::{self, Divergence, PadMode, RepacketizerOp, RepacketizerPair};
 use proptest::{collection::vec, prelude::*, sample::Index, test_runner::TestCaseError};
 
@@ -215,7 +215,7 @@ fn packet() -> impl Strategy<Value = Vec<u8>> {
 }
 
 /// A multistream packet and the stream count given to the multistream functions.
-fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, i32)> {
+fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, usize)> {
     (vec(packet_spec(0u8..64), 1..=4), -1i32..=1).prop_map(|(specs, miscount)| {
         let last = specs.len() - 1;
         let packet = specs
@@ -236,7 +236,7 @@ fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, i32)> {
         } else {
             streams + miscount
         };
-        (packet, streams)
+        (packet, streams as usize)
     })
 }
 
@@ -335,18 +335,41 @@ proptest! {
     }
 }
 
+fn assert_soft_clip_matches_c<const N: usize>(channels: usize, frames: &[[f32; N]]) {
+    let mut clip = SoftClip::new(channels);
+    let mut c_mem = vec![0.0f32; channels];
+    let frame_size = i32::try_from(N / channels).unwrap();
+    let bits = |samples: &[f32]| samples.iter().map(|s| s.to_bits()).collect::<Vec<_>>();
+    for (index, input) in frames.iter().enumerate() {
+        let mut rust = *input;
+        clip.apply(&mut rust);
+        let mut c = *input;
+        // SAFETY: C reads and writes `frame_size` frames of `channels` channels in `c` and one
+        // float per channel in `c_mem`, and both buffers hold exactly that.
+        unsafe {
+            libopus_sys::opus_pcm_soft_clip(
+                c.as_mut_ptr(),
+                frame_size,
+                i32::try_from(channels).unwrap(),
+                c_mem.as_mut_ptr(),
+            )
+        };
+        assert_eq!(bits(&rust), bits(&c), "frame {index}");
+    }
+}
+
 #[test]
 fn soft_clip_keeps_nan_samples_as_c_does() {
-    let input = [0.5f32, 3.0, f32::NAN, -2.5, 0.25, f32::NAN, 1.5, -0.5];
-    let mut rust = input;
-    let mut rust_mem = [0.0f32; 2];
-    opurs::opus_pcm_soft_clip(&mut rust, 4, 2, &mut rust_mem);
-    let mut c = input;
-    let mut c_mem = [0.0f32; 2];
-    // SAFETY: `c` holds 4 frames of 2 channels and `c_mem` one float per channel, which is all C
-    // reads and writes.
-    unsafe { libopus_sys::opus_pcm_soft_clip(c.as_mut_ptr(), 4, 2, c_mem.as_mut_ptr()) };
-    let bits = |samples: &[f32]| samples.iter().map(|s| s.to_bits()).collect::<Vec<_>>();
-    assert_eq!(bits(&rust), bits(&c));
-    assert_eq!(bits(&rust_mem), bits(&c_mem));
+    assert_soft_clip_matches_c(
+        2,
+        &[
+            [0.5, 3.0, f32::NAN, -2.5, 0.25, f32::NAN, 1.5, -0.5],
+            [0.9, -0.9, 0.4, -0.4, 0.0, 0.0, -0.3, 0.3],
+        ],
+    );
+}
+
+#[test]
+fn soft_clip_carries_its_curve_into_the_next_frame_as_c_does() {
+    assert_soft_clip_matches_c(1, &[[0.0, 0.5, 1.5, 1.2], [0.8, 0.4, 0.0, -0.3]]);
 }

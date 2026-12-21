@@ -21,7 +21,7 @@ use crate::{
         opus_defines::OPUS_OK,
         opus_encoder::{OpusEncoder, bitrate_to_bits, bits_to_bitrate, frame_size_select},
         opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
-        repacketizer::OpusRepacketizer,
+        repacketizer::Repacketizer,
     },
 };
 
@@ -1107,14 +1107,14 @@ impl OpusMSEncoder {
                 Err(error) => return error.code(),
             };
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
-            let mut rp = OpusRepacketizer::default();
+            let mut rp = Repacketizer::default();
             if rp.cat_impl(&tmp_data[..len as usize], false) != OPUS_OK {
                 return Error::InternalError as i32;
             }
             let last = s == streams - 1;
             let len = rp.out_range_impl(
                 0,
-                rp.nb_frames(),
+                rp.frame_count() as i32,
                 &mut data[tot_size as usize..max_data_bytes as usize],
                 !last,
                 vbr == 0 && last,

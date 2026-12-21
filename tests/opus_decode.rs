@@ -9,7 +9,8 @@
 mod test_common;
 
 use opurs::{
-    Channels, Error, OpusDecoder, SampleRate, opus_packet_get_nb_channels, opus_pcm_soft_clip,
+    Channels, Error, OpusDecoder, SampleRate,
+    packet::{Packet, SoftClip},
 };
 use test_common::{TestRng, debruijn2, error_code};
 
@@ -181,7 +182,7 @@ fn test_decoder_all_2byte_prefixes() {
         packet[2] = 255;
 
         // Verify channel count from packet header
-        let nb_channels = i32::from(opus_packet_get_nb_channels(packet[0]));
+        let nb_channels = i32::from(Packet::parse(&packet[..1]).unwrap().channels());
         assert_eq!(
             nb_channels,
             (i & 1) + 1,
@@ -548,14 +549,14 @@ fn test_decoder_fuzz() {
 #[allow(clippy::needless_range_loop)]
 fn test_soft_clip() {
     let mut x = [0f32; 1024];
-    let mut s = [0f32; 8];
 
     // Single-channel soft clip at varying offsets
+    let mut mono = SoftClip::new(1);
     for i in 0..1024usize {
         for j in 0..1024 {
             x[j] = (j & 255) as f32 * (1.0 / 32.0) - 4.0;
         }
-        opus_pcm_soft_clip(&mut x[i..], 1024 - i, 1, &mut s);
+        mono.apply(&mut x[i..]);
         for j in i..1024 {
             assert!(
                 x[j] <= 1.0,
@@ -575,7 +576,7 @@ fn test_soft_clip() {
         for j in 0..1024 {
             x[j] = (j & 255) as f32 * (1.0 / 32.0) - 4.0;
         }
-        opus_pcm_soft_clip(&mut x, 1024 / channels, channels, &mut s);
+        SoftClip::new(channels).apply(&mut x);
         for j in 0..(1024 / channels * channels) {
             assert!(
                 x[j] <= 1.0,
@@ -591,6 +592,8 @@ fn test_soft_clip() {
     }
 
     // Edge cases: zero samples, zero channels
-    opus_pcm_soft_clip(&mut x, 0, 1, &mut s);
-    opus_pcm_soft_clip(&mut x, 1, 0, &mut s);
+    let before = x;
+    SoftClip::new(1).apply(&mut []);
+    SoftClip::new(0).apply(&mut x);
+    assert_eq!(before, x);
 }

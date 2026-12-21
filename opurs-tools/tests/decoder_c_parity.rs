@@ -17,9 +17,7 @@ use libopus_sys::{
 };
 #[cfg(feature = "dnn")]
 use opurs::OsceBwe;
-use opurs::{
-    Channels, Extensions, PhaseInversion, SampleRate, opus_packet_get_nb_samples, opus_packet_parse,
-};
+use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 #[cfg(feature = "dnn")]
 use opurs_tools::parity::DredFeatureDecode;
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
@@ -518,6 +516,14 @@ fn encode(stream: &Stream) -> Vec<Vec<u8>> {
     packets
 }
 
+/// Returns the samples per channel `packet` decodes to at `rate` Hz, or `None` if it is invalid.
+fn packet_samples(packet: &[u8], rate: i32) -> Option<usize> {
+    let rate = SampleRate::try_from(rate).ok()?;
+    Packet::parse(packet)
+        .ok()
+        .map(|parsed| parsed.samples(rate))
+}
+
 /// Returns whether `op` runs loss handling: concealment for an empty or one-byte frame, or FEC
 /// decoding.
 fn runs_loss_handling(op: &DecoderOp) -> bool {
@@ -525,8 +531,7 @@ fn runs_loss_handling(op: &DecoderOp) -> bool {
         DecoderOp::Decode { packet, part, .. } => {
             *part == PacketPart::Fec
                 || packet.is_empty()
-                || opus_packet_parse(packet)
-                    .is_ok_and(|parsed| parsed.frames.iter().any(|f| f.size <= 1))
+                || Packet::parse(packet).is_ok_and(|parsed| parsed.frames().any(|f| f.len() <= 1))
         }
         #[cfg(feature = "dnn")]
         DecoderOp::DredParse { .. } | DecoderOp::DredProcess | DecoderOp::DredDecode { .. } => true,
@@ -566,7 +571,7 @@ fn dred_ops(
     }
     let natural: i32 = packets[index..source]
         .iter()
-        .map(|p| opus_packet_get_nb_samples(p, rate).map_or(0, |n| n as i32))
+        .map(|p| packet_samples(p, rate).map_or(0, |n| n as i32))
         .sum();
     let max_dred_samples = match recovery.max_dred_samples {
         DredSamples::Needed => {
@@ -613,9 +618,7 @@ fn build_decoder_ops(scenario: &Scenario, packets: &[Vec<u8>], network: Network)
         if let Some(control) = &step.control {
             ops.push(control.clone());
         }
-        let duration = opus_packet_get_nb_samples(packet, rate)
-            .ok()
-            .and_then(|n| u16::try_from(n).ok());
+        let duration = packet_samples(packet, rate).and_then(|n| u16::try_from(n).ok());
         let frame_size = match step.frame_size {
             FrameSize::Exact => duration.unwrap_or(max),
             FrameSize::Max => max,

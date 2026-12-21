@@ -39,6 +39,8 @@ use opurs::internals::{
     ec_dec_uint as r_ec_dec_uint, ec_tell_frac as r_ec_tell_frac,
 };
 #[cfg(feature = "qext")]
+use opurs::packet::{pad, unpad, unpad_multistream};
+#[cfg(feature = "qext")]
 use opurs::{
     Application, Bitrate, OpusEncoder, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder,
     OpusProjectionEncoder,
@@ -47,8 +49,6 @@ use opurs::{
 use opurs::{Channels, OpusDecoder, SampleRate};
 #[cfg(feature = "qext")]
 use opurs::{Complexity, Extensions, Qext};
-#[cfg(feature = "qext")]
-use opurs::{opus_multistream_packet_unpad, opus_packet_pad, opus_packet_unpad};
 
 #[cfg(feature = "qext")]
 #[repr(C)]
@@ -675,13 +675,7 @@ fn build_projection_packet_with_forced_qext(
     let new_last_len = old_last_len + 64;
     let mut padded = vec![0u8; packet.len() + 64];
     padded[..packet.len()].copy_from_slice(&packet);
-    if opus_packet_pad(
-        &mut padded[last_off..last_off + new_last_len],
-        old_last_len as i32,
-        new_last_len as i32,
-    )
-    .is_err()
-    {
+    if pad(&mut padded[last_off..last_off + new_last_len], old_last_len).is_err() {
         return None;
     }
     padded.truncate(last_off + new_last_len);
@@ -813,7 +807,7 @@ fn decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
         }
 
         let mut unpadded = packet.clone();
-        let unpadded_len = opus_packet_unpad(&mut unpadded).expect("packet unpad failed");
+        let unpadded_len = unpad(&mut unpadded).expect("packet unpad failed");
         unpadded.truncate(unpadded_len);
 
         let (pcm_with_ext, rng_with_ext) = decode_single(&packet, Extensions::Enabled);
@@ -927,9 +921,8 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
         }
 
         let mut unpadded = packet.clone();
-        let unpadded_cap = unpadded.len() as i32;
-        let unpadded_len = opus_multistream_packet_unpad(&mut unpadded, unpadded_cap, 1)
-            .expect("multistream packet unpad failed");
+        let unpadded_len =
+            unpad_multistream(&mut unpadded, 1).expect("multistream packet unpad failed");
         unpadded.truncate(unpadded_len);
 
         let (pcm_with_ext, rng_with_ext) = decode_ms(&packet, Extensions::Enabled);
@@ -988,9 +981,7 @@ fn projection_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_pa
         packet.truncate(len);
 
         let mut unpadded = packet.clone();
-        let unpadded_cap = unpadded.len() as i32;
-        let unpadded_len = match opus_multistream_packet_unpad(&mut unpadded, unpadded_cap, streams)
-        {
+        let unpadded_len = match unpad_multistream(&mut unpadded, streams as usize) {
             Ok(len) if len < packet.len() => len,
             _ => continue,
         };
@@ -1309,10 +1300,8 @@ rust_rng_with_ext={}, c_rng_with_ext={}",
                 );
             }
             let mut malformed_unpadded = malformed.clone();
-            let malformed_unpadded_cap = malformed_unpadded.len() as i32;
-            let malformed_unpadded_len =
-                opus_multistream_packet_unpad(&mut malformed_unpadded, malformed_unpadded_cap, 1)
-                    .expect("multistream malformed packet unpad failed");
+            let malformed_unpadded_len = unpad_multistream(&mut malformed_unpadded, 1)
+                .expect("multistream malformed packet unpad failed");
             malformed_unpadded.truncate(malformed_unpadded_len);
 
             let (c_ret_ignore, c_pcm_ignore, c_rng_ignore) =
@@ -1452,13 +1441,9 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
                 );
             }
             let mut malformed_unpadded = malformed.clone();
-            let malformed_unpadded_cap = malformed_unpadded.len() as i32;
-            let malformed_unpadded_len = opus_multistream_packet_unpad(
-                &mut malformed_unpadded,
-                malformed_unpadded_cap,
-                streams,
-            )
-            .expect("projection malformed packet unpad failed");
+            let malformed_unpadded_len =
+                unpad_multistream(&mut malformed_unpadded, streams as usize)
+                    .expect("projection malformed packet unpad failed");
             malformed_unpadded.truncate(malformed_unpadded_len);
 
             let (c_ret_ignore, c_pcm_ignore, c_rng_ignore) = decode_projection_c(

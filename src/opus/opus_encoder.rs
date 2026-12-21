@@ -20,7 +20,6 @@ use crate::enums::DredDuration;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
-    OpusRepacketizer,
     arch::{Arch, opus_select_arch},
     celt::{
         celt_encoder::{OpusCustomEncoder, SILKInfo, celt_encode_with_ec},
@@ -29,8 +28,10 @@ use crate::{
         mathops::{celt_exp2, celt_maxabs16, celt_sqrt},
         pitch::celt_inner_prod,
     },
-    opus::analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState},
-    opus_packet_pad,
+    opus::{
+        analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState},
+        repacketizer::{Repacketizer, pad},
+    },
     silk::{
         define::{
             DTX_ACTIVITY_THRESHOLD, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
@@ -1529,7 +1530,7 @@ fn encode_low_bitrate_frame(
         data[1] = num_multiframes as u8;
     }
     if st.use_vbr == 0 {
-        if opus_packet_pad(&mut data[..max_data_bytes as usize], ret, max_data_bytes).is_err() {
+        if pad(&mut data[..max_data_bytes as usize], ret as usize).is_err() {
             return Err(Error::InternalError);
         }
         ret = max_data_bytes;
@@ -2220,7 +2221,7 @@ impl OpusEncoder {
                 return Err(Error::InternalError);
             };
             let mut tmp_data: Vec<u8> = vec![0u8; tmp_data_len];
-            let mut rp = OpusRepacketizer::default();
+            let mut rp = Repacketizer::default();
             let bak_to_mono = self.silk_mode.to_mono;
             // C never restores force_channels after a multiframe packet.
             if bak_to_mono != 0 {
@@ -3198,10 +3199,9 @@ impl OpusEncoder {
             apply_padding = false;
         }
         if apply_padding {
-            if opus_packet_pad(
+            if pad(
                 &mut data[..orig_max_data_bytes as usize],
-                ret,
-                orig_max_data_bytes,
+                usize::try_from(ret).unwrap_or_default(),
             )
             .is_err()
             {

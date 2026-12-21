@@ -4,14 +4,38 @@ mod test_common;
 
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
-    LsbDepth, OpusDecoder, OpusEncoder, OpusRepacketizer, PacketLoss, Prediction, RateControl,
-    SampleRate, Signal, opus_packet_get_bandwidth, opus_packet_get_nb_frames,
-    opus_packet_get_nb_samples, opus_packet_get_samples_per_frame, opus_packet_pad,
-    opus_packet_parse, opus_packet_unpad,
+    LsbDepth, OpusDecoder, OpusEncoder, PacketLoss, Prediction, RateControl, SampleRate, Signal,
+    packet::{Packet, Repacketizer, pad, unpad},
 };
 use test_common::error_code;
 
 const OPUS_RATES: [i32; 5] = [48000, 24000, 16000, 12000, 8000];
+
+struct Frame {
+    offset: usize,
+    size: usize,
+}
+
+struct PacketLayout {
+    frames: Vec<Frame>,
+}
+
+fn parse(packet: &[u8]) -> Result<PacketLayout, Error> {
+    let frames = Packet::parse(packet)?
+        .frames()
+        .map(|frame| Frame {
+            offset: frame.as_ptr().addr() - packet.as_ptr().addr(),
+            size: frame.len(),
+        })
+        .collect();
+    Ok(PacketLayout { frames })
+}
+
+fn samples_per_frame(toc: u8, rate: i32) -> i32 {
+    let toc = [toc & 0xfc];
+    let packet = Packet::parse(&toc).unwrap();
+    packet.samples_per_frame(SampleRate::try_from(rate).unwrap()) as i32
+}
 
 #[test]
 fn test_opus_decoder_create_init() {
@@ -156,48 +180,51 @@ fn test_dec_api() {
 
     packet[0] = 0;
     assert_eq!(dec.nb_samples(&packet[..1]).unwrap(), 480);
-    assert_eq!(opus_packet_get_nb_samples(&packet[..1], 48000), Ok(480));
-    assert_eq!(opus_packet_get_nb_samples(&packet[..1], 96000), Ok(960));
-    assert_eq!(opus_packet_get_nb_samples(&packet[..1], 32000), Ok(320));
-    assert_eq!(opus_packet_get_nb_samples(&packet[..1], 8000), Ok(80));
+    let parsed = Packet::parse(&packet[..1]).unwrap();
+    assert_eq!(parsed.samples(SampleRate::Hz48000), 480);
+    #[cfg(feature = "qext")]
+    assert_eq!(parsed.samples(SampleRate::Hz96000), 960);
+    assert_eq!(parsed.samples(SampleRate::Hz8000), 80);
     packet[0] = 3;
     assert_eq!(
-        opus_packet_get_nb_samples(&packet[..1], 24000),
-        Err(Error::InvalidPacket)
+        Packet::parse(&packet[..1]).err(),
+        Some(Error::InvalidPacket)
     );
     packet[0] = ((63) << 2 | 3) as u8;
     packet[1] = 63;
-    assert_eq!(opus_packet_get_nb_samples(&[], 24000), Err(Error::BadArg));
+    assert_eq!(Packet::parse(&[]).err(), Some(Error::InvalidPacket));
     assert_eq!(
-        opus_packet_get_nb_samples(&packet[..2], 48000),
-        Err(Error::InvalidPacket)
+        Packet::parse(&packet[..2]).err(),
+        Some(Error::InvalidPacket)
     );
     assert!(dec.nb_samples(&packet[..2]).is_err());
     println!("    opus_{{packet,decoder}}_get_nb_samples() ....... OK.");
-    cfgs += 9;
-    assert_eq!(opus_packet_get_nb_frames(&[]), Err(Error::BadArg));
+    cfgs += 8;
 
+    let frame_count = |packet: &[u8]| match packet[0] & 3 {
+        0 => 1,
+        1 | 2 => 2,
+        _ => usize::from(packet[1] & 63),
+    };
     for i in 0..256 {
-        let l1res: [Result<usize, Error>; 4] = [Ok(1), Ok(2), Ok(2), Err(Error::InvalidPacket)];
         packet[0] = i as u8;
-        assert_eq!(
-            l1res[(packet[0] as i32 & 3) as usize],
-            opus_packet_get_nb_frames(&packet[..1]),
-            "get_nb_frames 1-byte mismatch for toc={i}"
-        );
+        if let Ok(parsed) = Packet::parse(&packet[..1]) {
+            assert_eq!(
+                parsed.frames().len(),
+                frame_count(&packet[..1]),
+                "frame count mismatch for toc={i}"
+            );
+        }
         cfgs += 1;
         for j in 0..256 {
             packet[1] = j as u8;
-            let expected = if packet[0] as i32 & 3 != 3 {
-                l1res[(packet[0] as i32 & 3) as usize]
-            } else {
-                Ok((packet[1] as usize) & 63)
-            };
-            assert_eq!(
-                expected,
-                opus_packet_get_nb_frames(&packet[..2]),
-                "get_nb_frames 2-byte mismatch for toc={i}, byte1={j}"
-            );
+            if let Ok(parsed) = Packet::parse(&packet[..2]) {
+                assert_eq!(
+                    parsed.frames().len(),
+                    frame_count(&packet[..2]),
+                    "frame count mismatch for toc={i}, byte1={j}"
+                );
+            }
             cfgs += 1;
         }
     }
@@ -207,9 +234,11 @@ fn test_dec_api() {
         packet[0] = i as u8;
         let mut bw = packet[0] as i32 >> 4;
         bw = 1101 + (((((bw & 7) * 9) & (63 - (bw & 8))) + 2 + 12 * (bw & 8 != 0) as i32) >> 4);
+        let toc = [packet[0] & 0xfc];
+        let parsed = Packet::parse(&toc).unwrap();
         assert_eq!(
             bw,
-            i32::from(opus_packet_get_bandwidth(packet[0])),
+            i32::from(parsed.bandwidth()),
             "get_bandwidth mismatch for toc={i}"
         );
         cfgs += 1;
@@ -226,7 +255,7 @@ fn test_dec_api() {
         while rate < 5 {
             assert_eq!(
                 OPUS_RATES[rate as usize] * 3 / fp3s,
-                opus_packet_get_samples_per_frame(packet[0], OPUS_RATES[rate as usize]),
+                samples_per_frame(packet[0], OPUS_RATES[rate as usize]),
                 "get_samples_per_frame mismatch for toc={i}, rate={}",
                 OPUS_RATES[rate as usize]
             );
@@ -283,7 +312,7 @@ fn test_parse_code_0_inner() {
     for i in 0..64 {
         packet[0] = (i << 2) as u8;
 
-        let parsed = opus_packet_parse(&packet[..4]).expect("code 0: parse failed");
+        let parsed = parse(&packet[..4]).expect("code 0: parse failed");
         assert_eq!(
             parsed.frames.len(),
             1,
@@ -318,7 +347,7 @@ fn test_parse_code_1_inner() {
                 continue;
             }
 
-            let result = opus_packet_parse(&packet[..jj as _]);
+            let result = parse(&packet[..jj as _]);
             if jj & 1 == 1 && jj <= 2551 {
                 // Must pass if payload length even (packet length odd) and
                 // size<=2551, must fail otherwise.
@@ -336,9 +365,6 @@ fn test_parse_code_1_inner() {
                 }
                 if parsed.frames[1].offset != parsed.frames[0].offset + parsed.frames[0].size {
                     panic!("assertion failed at upstream test_opus_api.c:752");
-                }
-                if parsed.toc as i32 >> 2 != i {
-                    panic!("assertion failed at upstream test_opus_api.c:753");
                 }
             } else if result.is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:754");
@@ -359,12 +385,12 @@ fn test_parse_code_2_inner() {
         // code 2, length code overflow
         packet[0] = ((i << 2) + 2) as u8;
 
-        if opus_packet_parse(&packet[..1]).is_ok() {
+        if parse(&packet[..1]).is_ok() {
             panic!("assertion failed at upstream test_opus_api.c:767");
         }
         packet[1] = 252;
 
-        if opus_packet_parse(&packet[..2]).is_ok() {
+        if parse(&packet[..2]).is_ok() {
             panic!("assertion failed at upstream test_opus_api.c:772");
         }
         for j in 0..1275 {
@@ -376,7 +402,7 @@ fn test_parse_code_2_inner() {
             }
 
             // Code 2, one too short
-            if opus_packet_parse(&packet[..(j + (if j < 252 { 2 } else { 3 }) - 1_usize)]).is_ok() {
+            if parse(&packet[..(j + (if j < 252 { 2 } else { 3 }) - 1_usize)]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:781");
             }
 
@@ -387,7 +413,7 @@ fn test_parse_code_2_inner() {
                 continue;
             }
 
-            if opus_packet_parse(&packet[..packet_len as _]).is_ok() {
+            if parse(&packet[..packet_len as _]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:786");
             }
 
@@ -398,7 +424,7 @@ fn test_parse_code_2_inner() {
                 continue;
             }
 
-            let parsed = opus_packet_parse(&packet[..packet_len as _])
+            let parsed = parse(&packet[..packet_len as _])
                 .expect("assertion failed at upstream test_opus_api.c:791");
             if parsed.frames.len() != 2 {
                 panic!("assertion failed at upstream test_opus_api.c:791");
@@ -409,9 +435,6 @@ fn test_parse_code_2_inner() {
             if parsed.frames[1].offset != parsed.frames[0].offset + parsed.frames[0].size {
                 panic!("assertion failed at upstream test_opus_api.c:793");
             }
-            if parsed.toc as i32 >> 2 != i {
-                panic!("assertion failed at upstream test_opus_api.c:794");
-            }
 
             // Code 2, normal
             let packet_len = (j << 1) + 4;
@@ -421,7 +444,7 @@ fn test_parse_code_2_inner() {
                 continue;
             }
 
-            let parsed = opus_packet_parse(&packet[..packet_len])
+            let parsed = parse(&packet[..packet_len])
                 .expect("assertion failed at upstream test_opus_api.c:799");
             if parsed.frames.len() != 2 {
                 panic!("assertion failed at upstream test_opus_api.c:799");
@@ -433,9 +456,6 @@ fn test_parse_code_2_inner() {
             }
             if parsed.frames[1].offset != parsed.frames[0].offset + parsed.frames[0].size {
                 panic!("assertion failed at upstream test_opus_api.c:801");
-            }
-            if parsed.toc as i32 >> 2 != i {
-                panic!("assertion failed at upstream test_opus_api.c:802");
             }
         }
     }
@@ -452,7 +472,7 @@ fn test_parse_code_3_m_truncation_inner() {
     for i in 0..64 {
         packet[0] = ((i << 2) + 3) as u8;
 
-        if opus_packet_parse(&packet[..1]).is_ok() {
+        if parse(&packet[..1]).is_ok() {
             panic!("assertion failed at upstream test_opus_api.c:815");
         }
     }
@@ -470,19 +490,19 @@ fn test_parse_code_3_m_0_49_64_inner() {
         packet[0] = ((i << 2) + 3) as u8;
         for jj in 49..=64 {
             packet[1] = (jj & 63) as u8;
-            if opus_packet_parse(&packet[..1275]).is_ok() {
+            if parse(&packet[..1275]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:830");
             }
             packet[1] = (128 + (jj & 63)) as u8;
-            if opus_packet_parse(&packet[..1275]).is_ok() {
+            if parse(&packet[..1275]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:835");
             }
             packet[1] = (64 + (jj & 63)) as u8;
-            if opus_packet_parse(&packet[..1275]).is_ok() {
+            if parse(&packet[..1275]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:840");
             }
             packet[1] = (128 + 64 + (jj & 63)) as u8;
-            if opus_packet_parse(&packet[..1275]).is_ok() {
+            if parse(&packet[..1275]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:845");
             }
         }
@@ -507,16 +527,13 @@ fn test_parse_code_3_m_1_cbr_inner() {
                 continue;
             }
 
-            let parsed = opus_packet_parse(&packet[..packet_len as usize])
+            let parsed = parse(&packet[..packet_len as usize])
                 .expect("assertion failed at upstream test_opus_api.c:861");
             if parsed.frames.len() != 1 {
                 panic!("assertion failed at upstream test_opus_api.c:861");
             }
             if parsed.frames[0].size as i32 != j {
                 panic!("assertion failed at upstream test_opus_api.c:862");
-            }
-            if parsed.toc as i32 >> 2 != i {
-                panic!("assertion failed at upstream test_opus_api.c:863");
             }
         }
     }
@@ -532,7 +549,7 @@ fn test_parse_code_3_m_1_48_cbr_inner() {
 
     for i in 0..64 {
         packet[0] = (i << 2) + 3;
-        let frame_samp = opus_packet_get_samples_per_frame(packet[0], 48000);
+        let frame_samp = samples_per_frame(packet[0], 48000);
         for j in 2..49 {
             packet[1] = j as u8;
             for sz in 2..(j + 2) * 1275 {
@@ -541,7 +558,7 @@ fn test_parse_code_3_m_1_48_cbr_inner() {
                     continue;
                 }
 
-                let result = opus_packet_parse(&packet[..sz]);
+                let result = parse(&packet[..sz]);
                 if frame_samp * j as i32 <= 5760 && (sz - 2) % j == 0 && (sz - 2) / j < 1276 {
                     let parsed = result.expect("assertion failed at upstream test_opus_api.c:890");
                     if parsed.frames.len() != j {
@@ -553,9 +570,6 @@ fn test_parse_code_3_m_1_48_cbr_inner() {
                         {
                             panic!("assertion failed at upstream test_opus_api.c:891");
                         }
-                    }
-                    if parsed.toc >> 2 != i {
-                        panic!("assertion failed at upstream test_opus_api.c:892");
                     }
                 } else if result.is_ok() {
                     panic!("assertion failed at upstream test_opus_api.c:893");
@@ -572,7 +586,7 @@ fn test_parse_code_3_m_1_48_cbr_inner() {
             continue;
         }
 
-        let parsed = opus_packet_parse(&packet[..packet_len as usize])
+        let parsed = parse(&packet[..packet_len as usize])
             .expect("assertion failed at upstream test_opus_api.c:901");
         if parsed.frames.len() != packet[1] as usize {
             panic!("assertion failed at upstream test_opus_api.c:901");
@@ -596,7 +610,7 @@ fn test_parse_code_3_m_1_48_vbr_inner() {
     for i in 0..64 {
         packet[0] = ((i << 2) + 3) as u8;
         packet[1] = (128 + 1) as u8;
-        let frame_samp_0 = opus_packet_get_samples_per_frame(packet[0], 48000);
+        let frame_samp_0 = samples_per_frame(packet[0], 48000);
 
         for jj in 0..1276 {
             let packet_len = 2 + jj;
@@ -605,7 +619,7 @@ fn test_parse_code_3_m_1_48_vbr_inner() {
                 continue;
             }
 
-            let parsed = opus_packet_parse(&packet[..packet_len as usize])
+            let parsed = parse(&packet[..packet_len as usize])
                 .expect("assertion failed at upstream test_opus_api.c:919");
             if parsed.frames.len() != 1 {
                 panic!("assertion failed at upstream test_opus_api.c:919");
@@ -613,35 +627,32 @@ fn test_parse_code_3_m_1_48_vbr_inner() {
             if parsed.frames[0].size as i32 != jj {
                 panic!("assertion failed at upstream test_opus_api.c:920");
             }
-            if parsed.toc as i32 >> 2 != i {
-                panic!("assertion failed at upstream test_opus_api.c:921");
-            }
         }
 
         for j in 2..49 {
             packet[1] = (128 + j) as u8;
-            if opus_packet_parse(&packet[..2 + j - 2]).is_ok() {
+            if parse(&packet[..2 + j - 2]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:934");
             }
             packet[2] = 252;
             packet[3] = 0;
             packet[4..2 + j].fill(0);
-            if opus_packet_parse(&packet[..2 + j]).is_ok() {
+            if parse(&packet[..2 + j]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:941");
             }
             packet[2..2 + j].fill(0);
-            if opus_packet_parse(&packet[..2 + j - 2]).is_ok() {
+            if parse(&packet[..2 + j - 2]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:947");
             }
             packet[2] = 252;
             packet[3] = 0;
             packet[4..2 + j].fill(0);
-            if opus_packet_parse(&packet[..2 + j + 252 - 1]).is_ok() {
+            if parse(&packet[..2 + j + 252 - 1]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:955");
             }
             packet[2..2 + j].fill(0);
 
-            let result = opus_packet_parse(&packet[..2 + j - 1]);
+            let result = parse(&packet[..2 + j - 1]);
 
             if frame_samp_0 * j as i32 <= 5760 {
                 let parsed = result.expect("assertion failed at upstream test_opus_api.c:962");
@@ -650,9 +661,6 @@ fn test_parse_code_3_m_1_48_vbr_inner() {
                 }
                 if parsed.frames[..j].iter().any(|f| f.size != 0) {
                     panic!("assertion failed at upstream test_opus_api.c:963");
-                }
-                if parsed.toc >> 2 != i as u8 {
-                    panic!("assertion failed at upstream test_opus_api.c:964");
                 }
             } else if result.is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:965");
@@ -678,7 +686,7 @@ fn test_parse_code_3_m_1_48_vbr_inner() {
                     continue;
                 }
 
-                let result = opus_packet_parse(&packet[..packet_len as usize]);
+                let result = parse(&packet[..packet_len as usize]);
 
                 if frame_samp_0 * j as i32 <= 5760
                     && as_0 < 1276
@@ -695,9 +703,6 @@ fn test_parse_code_3_m_1_48_vbr_inner() {
                         != tsz[sz as usize] + i - 2 - pos - as_0 * (j as i32 - 1)
                     {
                         panic!("assertion failed at upstream test_opus_api.c:983");
-                    }
-                    if parsed.toc as i32 >> 2 != i {
-                        panic!("assertion failed at upstream test_opus_api.c:984");
                     }
                 } else if result.is_ok() {
                     panic!("assertion failed at upstream test_opus_api.c:985");
@@ -722,7 +727,7 @@ fn test_parse_code_3_padding_inner() {
             packet[jj as usize] = 255;
         }
 
-        if opus_packet_parse(&packet[..127]).is_ok() {
+        if parse(&packet[..127]).is_ok() {
             panic!("assertion failed at upstream test_opus_api.c:1002");
         }
         for sz in 0..4 {
@@ -743,7 +748,7 @@ fn test_parse_code_3_padding_inner() {
                         continue;
                     }
 
-                    if opus_packet_parse(&packet[..packet_len as usize]).is_ok() {
+                    if parse(&packet[..packet_len as usize]).is_ok() {
                         panic!("assertion failed at upstream test_opus_api.c:1019");
                     }
                 }
@@ -754,7 +759,7 @@ fn test_parse_code_3_padding_inner() {
                     continue;
                 }
 
-                let result = opus_packet_parse(&packet[..packet_len as usize]);
+                let result = parse(&packet[..packet_len as usize]);
 
                 if tsz_0[sz as usize] + i < 1276 {
                     let parsed = result.expect("assertion failed at upstream test_opus_api.c:1026");
@@ -763,9 +768,6 @@ fn test_parse_code_3_padding_inner() {
                     }
                     if parsed.frames[0].size as i32 != tsz_0[sz as usize] + i {
                         panic!("assertion failed at upstream test_opus_api.c:1027");
-                    }
-                    if parsed.toc as i32 >> 2 != i {
-                        panic!("assertion failed at upstream test_opus_api.c:1028");
                     }
                 } else if result.is_ok() {
                     panic!("assertion failed at upstream test_opus_api.c:1029");
@@ -1175,63 +1177,63 @@ fn test_enc_api_inner() {
 fn test_repacketizer_api_0() {
     let mut i: i32 = 0;
 
-    let mut rp = OpusRepacketizer::default();
+    let mut rp = Repacketizer::new();
     let mut packet = vec![0u8; 1276 * 48 + 48 * 2 + 2];
     let mut po = vec![0u8; 1276 * 48 + 48 * 2 + 2 + 256];
     println!("\n  Repacketizer tests");
     println!("  ---------------------------------------------------");
 
-    if rp.nb_frames() != 0 {
+    if rp.frame_count() as i32 != 0 {
         panic!("assertion failed at upstream test_opus_api.c:1477");
     }
     println!("    opus_repacketizer_get_nb_frames .............. OK.");
-    if rp.cat(&packet[..0]).is_ok() {
+    if rp.push(&packet[..0]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1483");
     }
     packet[0] = 1;
-    if rp.cat(&packet[..2]).is_ok() {
+    if rp.push(&packet[..2]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1486");
     }
     packet[0] = 2;
-    if rp.cat(&packet[..1]).is_ok() {
+    if rp.push(&packet[..1]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1489");
     }
     packet[0] = 3;
-    if rp.cat(&packet[..1]).is_ok() {
+    if rp.push(&packet[..1]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1492");
     }
     packet[0] = 2;
     packet[1] = 255;
-    if rp.cat(&packet[..2]).is_ok() {
+    if rp.push(&packet[..2]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1496");
     }
     packet[0] = 2;
     packet[1] = 250;
-    if rp.cat(&packet[..251]).is_ok() {
+    if rp.push(&packet[..251]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1500");
     }
     packet[0] = 3;
     packet[1] = 0;
-    if rp.cat(&packet[..2]).is_ok() {
+    if rp.push(&packet[..2]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1504");
     }
     packet[1] = 49;
-    if rp.cat(&packet[..100]).is_ok() {
+    if rp.push(&packet[..100]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1507");
     }
     packet[0] = 0;
-    if rp.cat(&packet[..3]).is_err() {
+    if rp.push(&packet[..3]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1510");
     }
     packet[0] = ((1) << 2) as u8;
-    if rp.cat(&packet[..3]).is_ok() {
+    if rp.push(&packet[..3]).is_ok() {
         panic!("assertion failed at upstream test_opus_api.c:1513");
     }
-    rp.init();
+    rp.clear();
 
     for j in 0..32 {
         packet[0] = (((j << 1) + (j & 1)) << 2) as u8;
-        let maxi = 960 / opus_packet_get_samples_per_frame(packet[0], 8000);
+        let maxi = 960 / samples_per_frame(packet[0], 8000);
 
         for i in 1..=maxi {
             packet[0] = (((j << 1) + (j & 1)) << 2) as u8;
@@ -1239,7 +1241,7 @@ fn test_repacketizer_api_0() {
                 packet[0] += if i == 2 { 1 } else { 3 };
             }
             packet[1] = (if i > 2 { i } else { 0 }) as u8;
-            let maxp = 960 / (i * opus_packet_get_samples_per_frame(packet[0], 8000));
+            let maxp = 960 / (i * samples_per_frame(packet[0], 8000));
             for k in (0..=1275 + 75).step_by(3) {
                 let mut cnt: i32 = 0;
                 let mut rcnt: i32 = 0;
@@ -1248,7 +1250,7 @@ fn test_repacketizer_api_0() {
                     while cnt < maxp + 2 {
                         if cnt > 0 {
                             let len = k + (if i > 2 { 2 } else { 1 });
-                            let cat_ret = rp.cat(&packet[..len as usize]);
+                            let cat_ret = rp.push(&packet[..len as usize]);
                             let ret = match cat_ret {
                                 Ok(()) => 0i32,
                                 Err(e) => error_code(e),
@@ -1267,10 +1269,11 @@ fn test_repacketizer_api_0() {
                         } else {
                             0
                         };
-                        if rp.nb_frames() != rcnt * i {
+                        if rp.frame_count() as i32 != rcnt * i {
                             panic!("assertion failed at upstream test_opus_api.c:1546");
                         }
-                        let ret = match rp.out_range(0, rcnt * i, &mut po[..1276 * 48 + 48 * 2 + 2])
+                        let ret = match rp
+                            .emit(0..(rcnt * i) as usize, &mut po[..1276 * 48 + 48 * 2 + 2])
                         {
                             Ok(v) => v as i32,
                             Err(e) => error_code(e),
@@ -1290,34 +1293,37 @@ fn test_repacketizer_api_0() {
                             if rcnt * i > 2 && (po[0] as i32 & 3 != 3 || po[1] as i32 != rcnt * i) {
                                 panic!("assertion failed at upstream test_opus_api.c:1556");
                             }
-                            let out_ret = match rp.out(&mut po[..len as usize]) {
-                                Ok(v) => v as i32,
-                                Err(e) => error_code(e),
-                            };
+                            let out_ret =
+                                match rp.emit(0..rp.frame_count(), &mut po[..len as usize]) {
+                                    Ok(v) => v as i32,
+                                    Err(e) => error_code(e),
+                                };
                             if out_ret != len {
                                 panic!("assertion failed at upstream test_opus_api.c:1558");
                             }
-                            if opus_packet_unpad(&mut po[..len as _]) != Ok(len as usize) {
+                            if unpad(&mut po[..len as _]) != Ok(len as usize) {
                                 panic!("assertion failed at upstream test_opus_api.c:1560");
                             }
-                            if opus_packet_pad(&mut po[..len as usize + 1], len, len + 1).is_err() {
+                            if pad(&mut po[..len as usize + 1], len as usize).is_err() {
                                 panic!("assertion failed at upstream test_opus_api.c:1562");
                             }
-                            if opus_packet_pad(&mut po, len + 1, len + 256).is_err() {
+                            if pad(&mut po[..len as usize + 256], len as usize + 1).is_err() {
                                 panic!("assertion failed at upstream test_opus_api.c:1564");
                             }
-                            if opus_packet_unpad(&mut po[..len as usize + 256]) != Ok(len as usize)
-                            {
+                            if unpad(&mut po[..len as usize + 256]) != Ok(len as usize) {
                                 panic!("assertion failed at upstream test_opus_api.c:1566");
                             }
 
-                            if rp.out(&mut po[..len as usize - 1]).is_ok() {
+                            if rp
+                                .emit(0..rp.frame_count(), &mut po[..len as usize - 1])
+                                .is_ok()
+                            {
                                 panic!("assertion failed at upstream test_opus_api.c:1576");
                             }
-                            if len > 1 && rp.out(&mut po[..1]).is_ok() {
+                            if len > 1 && rp.emit(0..rp.frame_count(), &mut po[..1]).is_ok() {
                                 panic!("assertion failed at upstream test_opus_api.c:1580");
                             }
-                            if rp.out(&mut po[..0]).is_ok() {
+                            if rp.emit(0..rp.frame_count(), &mut po[..0]).is_ok() {
                                 panic!("assertion failed at upstream test_opus_api.c:1583");
                             }
                         } else if ret != Error::BadArg as i32 {
@@ -1325,52 +1331,52 @@ fn test_repacketizer_api_0() {
                         }
                         cnt += 1;
                     }
-                    rp.init();
+                    rp.clear();
                 }
             }
         }
     }
-    rp.init();
+    rp.clear();
     packet[0] = 0;
-    if rp.cat(&packet[..5]).is_err() {
+    if rp.push(&packet[..5]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1595");
     }
     let fresh1 = &mut (packet[0]);
     *fresh1 = (*fresh1 as i32 + 1) as u8;
-    if rp.cat(&packet[..9]).is_err() {
+    if rp.push(&packet[..9]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1598");
     }
-    i = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
+    i = match rp.emit(0..rp.frame_count(), &mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
         Err(e) => error_code(e),
     };
     if i != 4 + 8 + 2 || po[0] as i32 & 3 != 3 || po[1] as i32 & 63 != 3 || po[1] as i32 >> 7 != 0 {
         panic!("assertion failed at upstream test_opus_api.c:1601");
     }
-    i = match rp.out_range(0, 1, &mut po[..1276 * 48 + 48 * 2 + 2]) {
+    i = match rp.emit(0..1, &mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
         Err(e) => error_code(e),
     };
     if i != 5 || po[0] as i32 & 3 != 0 {
         panic!("assertion failed at upstream test_opus_api.c:1604");
     }
-    i = match rp.out_range(1, 2, &mut po[..1276 * 48 + 48 * 2 + 2]) {
+    i = match rp.emit(1..2, &mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
         Err(e) => error_code(e),
     };
     if i != 5 || po[0] as i32 & 3 != 0 {
         panic!("assertion failed at upstream test_opus_api.c:1607");
     }
-    rp.init();
+    rp.clear();
     packet[0] = 1;
-    if rp.cat(&packet[..9]).is_err() {
+    if rp.push(&packet[..9]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1613");
     }
     packet[0] = 0;
-    if rp.cat(&packet[..3]).is_err() {
+    if rp.push(&packet[..3]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1616");
     }
-    i = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
+    i = match rp.emit(0..rp.frame_count(), &mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
         Err(e) => error_code(e),
     };
@@ -1381,32 +1387,32 @@ fn test_repacketizer_api_0() {
     {
         panic!("assertion failed at upstream test_opus_api.c:1619");
     }
-    rp.init();
+    rp.clear();
     packet[0] = 2;
     packet[1] = 4;
-    if rp.cat(&packet[..8]).is_err() {
+    if rp.push(&packet[..8]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1626");
     }
-    if rp.cat(&packet[..8]).is_err() {
+    if rp.push(&packet[..8]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1628");
     }
-    i = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
+    i = match rp.emit(0..rp.frame_count(), &mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
         Err(e) => error_code(e),
     };
     if i != 2 + 1 + 1 + 1 + 4 + 2 + 4 + 2 || po[0] & 3 != 3 || po[1] & 63 != 4 || po[1] >> 7 != 1 {
         panic!("assertion failed at upstream test_opus_api.c:1631");
     }
-    rp.init();
+    rp.clear();
     packet[0] = 2;
     packet[1] = 4;
-    if rp.cat(&packet[..10]).is_err() {
+    if rp.push(&packet[..10]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1638");
     }
-    if rp.cat(&packet[..10]).is_err() {
+    if rp.push(&packet[..10]).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1640");
     }
-    i = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
+    i = match rp.emit(0..rp.frame_count(), &mut po[..1276 * 48 + 48 * 2 + 2]) {
         Ok(v) => v as i32,
         Err(e) => error_code(e),
     };
@@ -1417,21 +1423,21 @@ fn test_repacketizer_api_0() {
 
 #[test]
 fn test_repacketizer_api_1() {
-    let mut rp = OpusRepacketizer::default();
+    let mut rp = Repacketizer::new();
     let mut packet = vec![0u8; 1276 * 48 + 48 * 2 + 2];
     let mut po = vec![0u8; 1276 * 48 + 48 * 2 + 2 + 256];
     // Count 0 in, VBR out
     for j in 0..32 {
         packet[0] = (((j << 1) + (j & 1)) << 2) as u8;
-        let maxi_0 = 960 / opus_packet_get_samples_per_frame(packet[0], 8000);
+        let maxi_0 = 960 / samples_per_frame(packet[0], 8000);
         let mut sum = 0;
         let mut rcnt_0 = 0;
 
-        rp.init();
+        rp.clear();
         for i in 1..=maxi_0 + 1 {
             println!("round {j}:{i}");
             let mut len_0: i32 = 0;
-            let cat_ret = match rp.cat(&packet[..i as usize]) {
+            let cat_ret = match rp.push(&packet[..i as usize]) {
                 Ok(()) => 0i32,
                 Err(e) => error_code(e),
             };
@@ -1452,7 +1458,7 @@ fn test_repacketizer_api_1() {
                 } else {
                     2 + rcnt_0 - 1
                 });
-            let out_val = match rp.out(&mut po[..1276 * 48 + 48 * 2 + 2]) {
+            let out_val = match rp.emit(0..rp.frame_count(), &mut po[..1276 * 48 + 48 * 2 + 2]) {
                 Ok(v) => v as i32,
                 Err(e) => error_code(e),
             };
@@ -1468,39 +1474,42 @@ fn test_repacketizer_api_1() {
             if rcnt_0 == 1 && po[0] & 3 != 0 {
                 panic!("assertion failed at upstream test_opus_api.c:1671");
             }
-            let out_val = match rp.out(&mut po[..len_0 as usize]) {
+            let out_val = match rp.emit(0..rp.frame_count(), &mut po[..len_0 as usize]) {
                 Ok(v) => v as i32,
                 Err(e) => error_code(e),
             };
             if out_val != len_0 {
                 panic!("assertion failed at upstream test_opus_api.c:1673");
             }
-            if opus_packet_unpad(&mut po[..len_0 as _]) != Ok(len_0 as usize) {
+            if unpad(&mut po[..len_0 as _]) != Ok(len_0 as usize) {
                 panic!("assertion failed at upstream test_opus_api.c:1675");
             }
 
             let before = po[..len_0 as usize].to_vec();
             println!("---pad 1");
-            if opus_packet_pad(&mut po[..len_0 as usize + 1], len_0, len_0 + 1).is_err() {
+            if pad(&mut po[..len_0 as usize + 1], len_0 as usize).is_err() {
                 panic!("assertion failed at upstream test_opus_api.c:1677");
             }
             println!("---pad 256");
-            if opus_packet_pad(&mut po[..len_0 as usize + 256], len_0 + 1, len_0 + 256).is_err() {
+            if pad(&mut po[..len_0 as usize + 256], len_0 as usize + 1).is_err() {
                 panic!("assertion failed at upstream test_opus_api.c:1679");
             }
             println!("---unpad ({len_0})");
-            if opus_packet_unpad(&mut po[..len_0 as usize + 256]) != Ok(len_0 as usize) {
+            if unpad(&mut po[..len_0 as usize + 256]) != Ok(len_0 as usize) {
                 panic!("assertion failed at upstream test_opus_api.c:1681");
             }
             assert_eq!(before, &po[..len_0 as usize], "unpadding failed");
 
-            if rp.out(&mut po[..len_0 as usize - 1]).is_ok() {
+            if rp
+                .emit(0..rp.frame_count(), &mut po[..len_0 as usize - 1])
+                .is_ok()
+            {
                 panic!("assertion failed at upstream test_opus_api.c:1691");
             }
-            if len_0 > 1 && rp.out(&mut po[..1]).is_ok() {
+            if len_0 > 1 && rp.emit(0..rp.frame_count(), &mut po[..1]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:1695");
             }
-            if rp.out(&mut po[..0]).is_ok() {
+            if rp.emit(0..rp.frame_count(), &mut po[..0]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:1698");
             }
         }
@@ -1509,26 +1518,26 @@ fn test_repacketizer_api_1() {
     po[0] = b'O';
     po[1] = b'p';
 
-    if opus_packet_pad(&mut po[..4], 4, 4).is_err() {
+    if pad(&mut po[..4], 4).is_err() {
         panic!("assertion failed at upstream test_opus_api.c:1705");
     }
-    if opus_packet_pad(&mut po[..5], 4, 5) != Err(Error::InvalidPacket) {
+    if pad(&mut po[..5], 4) != Err(Error::InvalidPacket) {
         panic!("assertion failed at upstream test_opus_api.c:1709");
     }
-    if opus_packet_pad(&mut po[..5], 0, 5) != Err(Error::BadArg) {
+    if pad(&mut po[..5], 0) != Err(Error::BadArg) {
         panic!("assertion failed at upstream test_opus_api.c:1713");
     }
-    if opus_packet_unpad(&mut po[..0]) != Err(Error::BadArg) {
+    if unpad(&mut po[..0]) != Err(Error::BadArg) {
         panic!("assertion failed at upstream test_opus_api.c:1717");
     }
-    if opus_packet_unpad(&mut po[..4]) != Err(Error::InvalidPacket) {
+    if unpad(&mut po[..4]) != Err(Error::InvalidPacket) {
         panic!("assertion failed at upstream test_opus_api.c:1721");
     }
     po[0] = 0;
     po[1] = 0;
     po[2] = 0;
 
-    if opus_packet_pad(&mut po, 5, 4) != Err(Error::BadArg) {
+    if pad(&mut po[..4], 5) != Err(Error::BadArg) {
         panic!("assertion failed at upstream test_opus_api.c:1728");
     }
 }

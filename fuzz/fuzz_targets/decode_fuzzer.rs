@@ -15,10 +15,7 @@
 use libfuzzer_sys::fuzz_target;
 #[cfg(feature = "dnn")]
 use opurs::OsceBwe;
-use opurs::{
-    Bandwidth, Channels, Extensions, PhaseInversion, SampleRate, opus_packet_get_bandwidth,
-    opus_packet_get_nb_channels,
-};
+use opurs::{Bandwidth, Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
 const MAX_PACKET: usize = 1500;
@@ -43,14 +40,20 @@ fuzz_target!(|data: &[u8]| {
     else {
         return;
     };
+    // A TOC byte alone is a valid code 0 packet, so the first packet's configuration parses on
+    // any input.
+    let toc = [toc & 0xfc];
+    let Ok(config) = Packet::parse(&toc) else {
+        return;
+    };
     let levels = parity::arch_levels();
     parity::set_arch_cap(levels[usize::from(setup[5]) % levels.len()]);
     let sample_rate = match usize::from(setup[6]) % (SAMPLE_RATES.len() + 1) {
-        0 => pick_rate(opus_packet_get_bandwidth(toc)),
+        0 => pick_rate(config.bandwidth()),
         n => SAMPLE_RATES[n - 1],
     };
     let channels = match setup[7] % 3 {
-        0 => opus_packet_get_nb_channels(toc),
+        0 => config.channels(),
         1 => Channels::Mono,
         _ => Channels::Stereo,
     };
