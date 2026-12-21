@@ -10,7 +10,7 @@ use std::sync::Arc;
 use super::{
     freq::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS},
     nnet::*,
-    pitchdnn::PITCH_MAX_PERIOD,
+    pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD},
     weights::load_weights,
 };
 use crate::arch::Arch;
@@ -440,6 +440,20 @@ pub fn fargan_load_model(st: &mut FARGANState, data: &[u8]) -> bool {
 
 // --- Conditioning network ---
 
+/// Returns the pitch period a feature frame selects.
+fn fargan_period(features: &[f32]) -> i32 {
+    let period = (0.5
+        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
+    .floor() as i32;
+    // A period below 1 makes 1.6.1 read past pitch_buf. Upstream 28796b57 clamps every period to
+    // 32..=256 and so changes defined 1.6.1 output. Only this undefined case takes its bound.
+    if period < 1 {
+        PITCH_MIN_PERIOD as i32
+    } else {
+        period
+    }
+}
+
 /// Compute conditioning vector from features and pitch period.
 ///
 /// Upstream C: dnn/fargan.c:compute_fargan_cond
@@ -719,9 +733,7 @@ pub fn fargan_cont(st: &mut FARGANState, pcm0: &[f32], features0: &[f32], arch: 
     for i in 0..5 {
         let features = &features0[i * NB_FEATURES..];
         st.last_period = period;
-        period = (0.5
-            + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
-        .floor() as i32;
+        period = fargan_period(features);
         compute_fargan_cond(st, &mut cond, features, period, arch);
     }
 
@@ -761,9 +773,7 @@ pub fn fargan_cont(st: &mut FARGANState, pcm0: &[f32], features0: &[f32], arch: 
 pub fn fargan_synthesize(st: &mut FARGANState, pcm: &mut [f32], features: &[f32], arch: Arch) {
     debug_assert!(st.cont_initialized);
     let mut cond = vec![0.0f32; COND_NET_FDENSE2_OUT_SIZE];
-    let period = (0.5
-        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
-    .floor() as i32;
+    let period = fargan_period(features);
     compute_fargan_cond(st, &mut cond, features, period, arch);
     for subframe in 0..FARGAN_NB_SUBFRAMES {
         run_fargan_subframe(
@@ -785,5 +795,47 @@ pub fn fargan_synthesize_int(st: &mut FARGANState, pcm: &mut [i16], features: &[
     fargan_synthesize(st, &mut fpcm, features, arch);
     for i in 0..LPCNET_FRAME_SIZE {
         pcm[i] = (0.5 + (32768.0 * fpcm[i]).clamp(-32767.0, 32767.0)).floor() as i16;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup_features(pitch: f32) -> [f32; NB_FEATURES] {
+        let mut features = [0.0; NB_FEATURES];
+        features[NB_BANDS] = pitch;
+        features
+    }
+
+    #[test]
+    fn fargan_period_keeps_1_6_1_periods_outside_32_to_256() {
+        assert_eq!(fargan_period(&setup_features(2.0)), 23);
+        assert_eq!(fargan_period(&setup_features(-2.0)), 362);
+    }
+
+    #[test]
+    fn fargan_period_raises_periods_below_one_to_the_minimum() {
+        assert_eq!(fargan_period(&setup_features(8.0)), PITCH_MIN_PERIOD as i32);
+        assert_eq!(
+            fargan_period(&setup_features(f32::NAN)),
+            PITCH_MIN_PERIOD as i32
+        );
+    }
+
+    #[cfg(feature = "builtin-weights")]
+    #[test]
+    fn fargan_synthesizes_from_a_pitch_feature_past_7_5() {
+        let mut st = FARGANState::new();
+        let features0: Vec<f32> = (0..5).flat_map(|_| setup_features(8.0)).collect();
+        fargan_cont(
+            &mut st,
+            &[0.0; FARGAN_CONT_SAMPLES],
+            &features0,
+            Arch::default(),
+        );
+        let mut pcm = [0.0; FARGAN_FRAME_SIZE];
+        fargan_synthesize(&mut st, &mut pcm, &setup_features(8.0), Arch::default());
+        assert!(pcm.iter().all(|x| x.is_finite()));
     }
 }
