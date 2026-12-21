@@ -104,8 +104,8 @@ fn create_c_encoder(layout: LayoutCase, bitrate: i32) -> *mut libopus_sys::OpusM
     };
     assert!(!enc.is_null(), "c ms encoder create failed: {err}");
     unsafe {
-        c_opus_multistream_encoder_ctl(enc, opurs::internals::OPUS_SET_BITRATE_REQUEST, bitrate);
-        c_opus_multistream_encoder_ctl(enc, opurs::internals::OPUS_SET_COMPLEXITY_REQUEST, 10i32);
+        c_opus_multistream_encoder_ctl(enc, libopus_sys::OPUS_SET_BITRATE_REQUEST, bitrate);
+        c_opus_multistream_encoder_ctl(enc, libopus_sys::OPUS_SET_COMPLEXITY_REQUEST, 10i32);
     }
     enc
 }

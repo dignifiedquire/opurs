@@ -14,6 +14,13 @@ use libopus_sys::{
     opus_multistream_encoder_ctl as c_opus_multistream_encoder_ctl,
     opus_multistream_encoder_destroy as c_opus_multistream_encoder_destroy,
 };
+#[cfg(feature = "qext")]
+use libopus_sys::{
+    OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST, OPUS_GET_QEXT_REQUEST,
+    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_QEXT_REQUEST,
+};
+#[cfg(all(feature = "osce", feature = "dnn"))]
+use libopus_sys::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
 #[cfg(any(feature = "qext", all(feature = "dnn", feature = "osce")))]
 use libopus_sys::{
     opus_decoder_create as c_opus_decoder_create, opus_decoder_ctl as c_opus_decoder_ctl,
@@ -21,13 +28,6 @@ use libopus_sys::{
 };
 #[cfg(all(feature = "osce", feature = "dnn"))]
 use opurs::OsceBwe;
-#[cfg(feature = "qext")]
-use opurs::internals::{
-    OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST, OPUS_GET_QEXT_REQUEST,
-    OPUS_SET_IGNORE_EXTENSIONS_REQUEST, OPUS_SET_QEXT_REQUEST,
-};
-#[cfg(all(feature = "osce", feature = "dnn"))]
-use opurs::internals::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
 #[cfg(feature = "qext")]
 use opurs::internals::{
     OpusExtensionData, opus_packet_extensions_generate, opus_packet_extensions_parse,

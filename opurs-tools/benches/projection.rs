@@ -6,7 +6,9 @@ use std::ffi::c_void;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys::{
-    OPUS_APPLICATION_AUDIO, OPUS_OK,
+    OPUS_APPLICATION_AUDIO, OPUS_OK, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
+    OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
+    OPUS_SET_COMPLEXITY_REQUEST,
     opus_projection_ambisonics_encoder_create as c_opus_projection_ambisonics_encoder_create,
     opus_projection_decode as c_opus_projection_decode,
     opus_projection_decoder_create as c_opus_projection_decoder_create,
@@ -18,11 +20,6 @@ use libopus_sys::{
 use opurs::{
     Application, Bitrate, Complexity, MappingMatrix, OpusProjectionDecoder, OpusProjectionEncoder,
     SampleRate,
-    internals::{
-        OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
-        OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
-        OPUS_SET_COMPLEXITY_REQUEST,
-    },
 };
 
 const SAMPLE_RATE: i32 = 48_000;

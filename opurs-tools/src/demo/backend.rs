@@ -624,13 +624,13 @@ mod rust_backend {
 pub(crate) use rust_backend::RustLibopusBackend;
 
 mod libopus {
-    #[cfg(feature = "dred")]
     use libopus_sys::{
-        OpusDRED, OpusDREDDecoder, opus_decoder_dred_decode24, opus_dred_alloc,
-        opus_dred_decoder_create, opus_dred_decoder_ctl, opus_dred_decoder_destroy, opus_dred_free,
-        opus_dred_parse,
-    };
-    use libopus_sys::{
+        OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
+        OPUS_GET_LOOKAHEAD_REQUEST, OPUS_SET_BANDWIDTH_REQUEST, OPUS_SET_BITRATE_REQUEST,
+        OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DNN_BLOB_REQUEST, OPUS_SET_DRED_DURATION_REQUEST,
+        OPUS_SET_DTX_REQUEST, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST,
+        OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
+        OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
         OpusDecoder, OpusEncoder, OpusMSDecoder, OpusMSEncoder, opus_decode24, opus_decoder_create,
         opus_decoder_ctl, opus_decoder_destroy, opus_encode, opus_encoder_create, opus_encoder_ctl,
         opus_encoder_destroy, opus_multistream_decode, opus_multistream_decoder_create,
@@ -638,13 +638,11 @@ mod libopus {
         opus_multistream_encoder_create, opus_multistream_encoder_ctl,
         opus_multistream_encoder_destroy, opus_packet_has_lbrr,
     };
-    use opurs::internals::{
-        OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
-        OPUS_GET_LOOKAHEAD_REQUEST, OPUS_SET_BANDWIDTH_REQUEST, OPUS_SET_BITRATE_REQUEST,
-        OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DNN_BLOB_REQUEST, OPUS_SET_DRED_DURATION_REQUEST,
-        OPUS_SET_DTX_REQUEST, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST,
-        OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
-        OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
+    #[cfg(feature = "dred")]
+    use libopus_sys::{
+        OpusDRED, OpusDREDDecoder, opus_decoder_dred_decode24, opus_dred_alloc,
+        opus_dred_decoder_create, opus_dred_decoder_ctl, opus_dred_decoder_destroy, opus_dred_free,
+        opus_dred_parse,
     };
     const OPUS_SET_QEXT_REQUEST: i32 = 4056;
     const OPUS_SET_IGNORE_EXTENSIONS_REQUEST: i32 = 4058;

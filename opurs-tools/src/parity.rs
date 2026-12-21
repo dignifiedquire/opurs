@@ -11,7 +11,27 @@ pub use custom::{
     CCustomEncoder, CustomDecoderOp, CustomDecoderPair, CustomDecoderState, CustomEncoderControl,
     CustomEncoderOp, CustomEncoderPair, CustomEncoderState, compare_custom_creation,
 };
-use libopus_sys::{OPUS_ALLOC_FAIL, OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_OK};
+use libopus_sys::{
+    OPUS_ALLOC_FAIL, OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_APPLICATION_REQUEST,
+    OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
+    OPUS_GET_DTX_REQUEST, OPUS_GET_EXPERT_FRAME_DURATION_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
+    OPUS_GET_FORCE_CHANNELS_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_IGNORE_EXTENSIONS_REQUEST,
+    OPUS_GET_IN_DTX_REQUEST, OPUS_GET_INBAND_FEC_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
+    OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST, OPUS_GET_MAX_BANDWIDTH_REQUEST,
+    OPUS_GET_PACKET_LOSS_PERC_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
+    OPUS_GET_PITCH_REQUEST, OPUS_GET_PREDICTION_DISABLED_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST,
+    OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST, OPUS_GET_VBR_REQUEST, OPUS_OK,
+    OPUS_RESET_STATE, OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BANDWIDTH_REQUEST,
+    OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DRED_DURATION_REQUEST,
+    OPUS_SET_DTX_REQUEST, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST,
+    OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
+    OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST, OPUS_SET_MAX_BANDWIDTH_REQUEST,
+    OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
+    OPUS_SET_PREDICTION_DISABLED_REQUEST, OPUS_SET_QEXT_REQUEST, OPUS_SET_SIGNAL_REQUEST,
+    OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST,
+};
+#[cfg(feature = "dnn")]
+use libopus_sys::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
 pub use multistream::{
     CMultistreamEncoder, ChannelMap, EncoderLayout, MultistreamDecoderPair,
     MultistreamDecoderState, MultistreamEncoderPair, MultistreamEncoderState, StreamLayout,
@@ -20,38 +40,18 @@ pub use multistream::{
 use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::Qext;
-#[cfg(feature = "dnn")]
-use opurs::internals::{OPUS_GET_OSCE_BWE_REQUEST, OPUS_SET_OSCE_BWE_REQUEST};
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, Extensions, FrameDuration,
     InbandFec, LsbDepth, Mode, OpusDecoder, OpusEncoder, OpusRepacketizer, PacketLoss,
     PhaseInversion, Prediction, RateControl, SampleRate, Signal,
     internals::{
-        OPUS_GET_APPLICATION_REQUEST, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST,
-        OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_DTX_REQUEST, OPUS_GET_EXPERT_FRAME_DURATION_REQUEST,
-        OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_FORCE_CHANNELS_REQUEST, OPUS_GET_GAIN_REQUEST,
-        OPUS_GET_IGNORE_EXTENSIONS_REQUEST, OPUS_GET_IN_DTX_REQUEST, OPUS_GET_INBAND_FEC_REQUEST,
-        OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_LOOKAHEAD_REQUEST,
-        OPUS_GET_LSB_DEPTH_REQUEST, OPUS_GET_MAX_BANDWIDTH_REQUEST,
-        OPUS_GET_PACKET_LOSS_PERC_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-        OPUS_GET_PITCH_REQUEST, OPUS_GET_PREDICTION_DISABLED_REQUEST, OPUS_GET_SAMPLE_RATE_REQUEST,
-        OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST, OPUS_GET_VBR_REQUEST,
-        OPUS_RESET_STATE, OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BANDWIDTH_REQUEST,
-        OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DRED_DURATION_REQUEST,
-        OPUS_SET_DTX_REQUEST, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST,
-        OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_GAIN_REQUEST, OPUS_SET_IGNORE_EXTENSIONS_REQUEST,
-        OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST, OPUS_SET_MAX_BANDWIDTH_REQUEST,
-        OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
-        OPUS_SET_PREDICTION_DISABLED_REQUEST, OPUS_SET_QEXT_REQUEST, OPUS_SET_SIGNAL_REQUEST,
-        OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST, OpusExtensionData,
-        opus_packet_extensions_count, opus_packet_extensions_count_ext,
+        OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
     opus_multistream_packet_pad, opus_multistream_packet_unpad, opus_packet_get_bandwidth,
     opus_packet_get_nb_channels, opus_packet_get_nb_frames, opus_packet_get_nb_samples,
     opus_packet_get_samples_per_frame, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
-    opus_private::{OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_VOICE_RATIO_REQUEST},
 };
 
 /// Bytes reserved for one encoded packet.
@@ -1039,9 +1039,9 @@ impl EncoderState {
             in_dtx: encoder.get(OPUS_GET_IN_DTX_REQUEST),
             final_range: encoder.final_range(),
             #[cfg(feature = "dred")]
-            dred_duration: encoder.get(opurs::internals::OPUS_GET_DRED_DURATION_REQUEST),
+            dred_duration: encoder.get(c::OPUS_GET_DRED_DURATION_REQUEST),
             #[cfg(feature = "qext")]
-            qext: encoder.get(opurs::internals::OPUS_GET_QEXT_REQUEST),
+            qext: encoder.get(c::OPUS_GET_QEXT_REQUEST),
         }
     }
 }
