@@ -39,8 +39,8 @@ fn bench_short_prediction(c: &mut Criterion) {
             b.iter(|| {
                 black_box(
                     opurs::internals::silk_noise_shape_quantizer_short_prediction_c(
-                        &buf32,
-                        &coef16,
+                        black_box(&buf32),
+                        black_box(&coef16),
                         order as i32,
                     ),
                 )
@@ -51,8 +51,8 @@ fn bench_short_prediction(c: &mut Criterion) {
             b.iter(|| {
                 black_box(
                     opurs::internals::silk_noise_shape_quantizer_short_prediction(
-                        &buf32,
-                        &coef16,
+                        black_box(&buf32),
+                        black_box(&coef16),
                         order as i32,
                         arch,
                     ),
