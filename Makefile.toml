@@ -29,7 +29,7 @@ end
 description = "Run bit-exact vector tests (downloads vectors if needed)"
 dependencies = ["download-vectors"]
 command = "cargo"
-args = ["run", "--release", "--features", "tools", "--example", "run_vectors2", "--", "${VECTORS_DIR}"]
+args = ["run", "--release", "-p", "opurs-tools", "--bin", "run_vectors2", "--", "${VECTORS_DIR}"]
 
 # --- DNN weight data ---
 
@@ -101,7 +101,7 @@ dependencies = ["format-check"]
 script_runner = "@duckscript"
 script = '''
 echo "==> cargo clippy"
-code = exec cargo clippy --all --all-targets --features tools -- -D warnings
+code = exec cargo clippy --workspace --all-targets -- -D warnings
 assert_eq ${code} 0 "cargo clippy failed"
 
 echo "==> cargo nextest run"

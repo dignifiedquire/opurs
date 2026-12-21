@@ -23,7 +23,7 @@ is_generated_dnn_artifact() {
   return 1
 }
 
-rg -n "Upstream C:" src tests > "$tmp_refs"
+rg -n "Upstream C:" src tests opurs-tools > "$tmp_refs"
 
 fail=0
 while IFS=: read -r file line text; do
