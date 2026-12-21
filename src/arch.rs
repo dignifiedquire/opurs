@@ -13,6 +13,17 @@ use std::sync::atomic::{AtomicI32, Ordering};
 #[cfg(feature = "tools")]
 static ARCH_CAP: AtomicI32 = AtomicI32::new(-1);
 
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+cpufeatures::new!(cpuid_sse, "sse");
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+cpufeatures::new!(cpuid_sse2, "sse2");
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+cpufeatures::new!(cpuid_sse4_1, "sse4.1");
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+cpufeatures::new!(cpuid_avx2_fma, "avx2", "fma");
+#[cfg(all(feature = "simd", target_arch = "aarch64"))]
+cpufeatures::new!(cpuid_dotprod, "dotprod");
+
 /// CPU architecture level for SIMD dispatch, mirroring upstream C RTCD.
 ///
 /// Variants are platform-gated: x86 ISA variants only exist on x86/x86_64,
@@ -336,11 +347,10 @@ pub(crate) fn set_arch_cap(level: i32) {
 pub(crate) fn detect_arch() -> Arch {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        // Use Rust's safe x86 runtime feature detection.
-        let hw_sse = std::is_x86_feature_detected!("sse");
-        let hw_sse2 = std::is_x86_feature_detected!("sse2");
-        let hw_sse4_1 = std::is_x86_feature_detected!("sse4.1");
-        let hw_avx2 = std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
+        let hw_sse = cpuid_sse::get();
+        let hw_sse2 = cpuid_sse2::get();
+        let hw_sse4_1 = cpuid_sse4_1::get();
+        let hw_avx2 = cpuid_avx2_fma::get();
 
         let mut arch = Arch::Scalar;
         if hw_sse {
@@ -374,15 +384,12 @@ pub(crate) fn detect_arch() -> Arch {
 
     #[cfg(target_arch = "aarch64")]
     {
-        // Mirror upstream armcpu.c:opus_select_arch_impl():
-        //   NEON is always available on aarch64.
-        //   DOTPROD detected via platform-specific methods:
-        //     Linux:   /proc/cpuinfo "asimddp" flag
-        //     macOS:   sysctlbyname("hw.optional.arm.FEAT_DotProd")
-        //     FreeBSD: elf_aux_info AT_HWCAP / HWCAP_ASIMDDP
-        //
-        // Rust's std::arch mirrors these platform-specific detection methods.
-        let arch = if std::arch::is_aarch64_feature_detected!("dotprod") {
+        // C assumes NEON on aarch64 and detects DOTPROD from the kernel's ASIMDDP capability on
+        // Linux and from hw.optional.arm.FEAT_DotProd on Apple, as cpufeatures does. Other
+        // operating systems get DOTPROD only when the target enables it at compile time.
+        let arch = if !cfg!(target_feature = "neon") {
+            Arch::Scalar
+        } else if cpuid_dotprod::get() {
             Arch::DotProd
         } else {
             Arch::Neon
@@ -481,5 +488,38 @@ mod tests {
         assert!(Arch::DotProd.has_neon());
         assert!(Arch::Neon.has_neon());
         assert!(!Arch::Neon.has_dotprod());
+    }
+
+    #[cfg(all(
+        feature = "simd",
+        not(all(feature = "fuzzing", not(feature = "tools"))),
+        any(target_arch = "x86", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn x86_detection_matches_std() {
+        let ladder = [
+            std::is_x86_feature_detected!("sse"),
+            std::is_x86_feature_detected!("sse2"),
+            std::is_x86_feature_detected!("sse4.1"),
+            std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma"),
+        ];
+        let level = ladder.iter().take_while(|&&found| found).count() as i32;
+        assert_eq!(super::detect_arch().level(), level);
+    }
+
+    #[cfg(all(
+        feature = "simd",
+        not(all(feature = "fuzzing", not(feature = "tools"))),
+        target_arch = "aarch64",
+        any(target_os = "linux", target_os = "android", target_vendor = "apple")
+    ))]
+    #[test]
+    fn aarch64_detection_matches_std() {
+        let expected = if std::arch::is_aarch64_feature_detected!("dotprod") {
+            Arch::DotProd
+        } else {
+            Arch::Neon
+        };
+        assert_eq!(super::detect_arch(), expected);
     }
 }
