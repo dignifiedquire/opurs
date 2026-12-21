@@ -41,15 +41,12 @@ pub fn sgemv(
     x: &[f32],
     _arch: Arch,
 ) {
-    // The kernels read weights up to (cols - 1) * col_stride + rows - 1 and x[..cols], and
-    // write out[..rows].
-    assert!(out.len() >= rows && x.len() >= cols);
-    if rows > 0 && cols > 0 {
-        let needed = (cols - 1)
-            .checked_mul(col_stride)
-            .and_then(|n| n.checked_add(rows));
-        assert!(needed.is_some_and(|n| n <= weights.len()));
-    }
+    // The kernels take each of the cols columns as col_stride weights, read the first rows of
+    // them and x[..cols], and write out[..rows].
+    assert!(out.len() >= rows && x.len() >= cols && col_stride >= rows);
+    assert!(cols
+        .checked_mul(col_stride)
+        .is_some_and(|n| n <= weights.len()));
     #[cfg(target_arch = "aarch64")]
     {
         aarch64::sgemv_neon_dispatch(out, weights, rows, cols, col_stride, x);
@@ -59,11 +56,15 @@ pub fn sgemv(
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                x86::sgemv_avx2_dispatch(out, weights, rows, cols, col_stride, x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::sgemv_avx2(out, weights, rows, cols, col_stride, x) };
                 return;
             }
             if has_sse2_kernels(_arch) {
-                x86::sgemv_sse2_dispatch(out, weights, rows, cols, col_stride, x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::sgemv_sse2(out, weights, rows, cols, col_stride, x) };
                 return;
             }
         }
@@ -90,11 +91,15 @@ pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32],
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                x86::sparse_sgemv8x4_avx2_dispatch(out, w, idx, rows, x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::sparse_sgemv8x4_avx2(out, w, idx, rows, x) };
                 return;
             }
             if has_sse2_kernels(_arch) {
-                x86::sparse_sgemv8x4_sse2_dispatch(out, w, idx, rows, x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::sparse_sgemv8x4_sse2(out, w, idx, rows, x) };
                 return;
             }
         }
@@ -133,7 +138,9 @@ pub fn cgemv8x4(
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                x86::cgemv8x4_avx2_dispatch(out, w, scale, rows, cols, x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::cgemv8x4_avx2(out, w, scale, rows, cols, x) };
                 return;
             }
             // Upstream x86 SSE4.1 path emulates dpbusds with maddubs i16 saturation.
@@ -188,7 +195,9 @@ pub fn sparse_cgemv8x4(
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                x86::sparse_cgemv8x4_avx2_dispatch(out, w, idx, scale, rows, cols, x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::sparse_cgemv8x4_avx2(out, w, idx, scale, rows, cols, x) };
                 return;
             }
             // Upstream x86 SSE4.1 path emulates dpbusds with maddubs i16 saturation.
@@ -234,10 +243,14 @@ pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                return x86::tanh_approx_avx2_dispatch(x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                return unsafe { x86::tanh_approx_avx2(x) };
             }
             if has_sse2_kernels(_arch) {
-                return x86::tanh_approx_sse2_dispatch(x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                return unsafe { x86::tanh_approx_sse2(x) };
             }
         }
 
@@ -260,10 +273,14 @@ pub fn sigmoid_approx(x: f32, _arch: Arch) -> f32 {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                return x86::sigmoid_approx_avx2_dispatch(x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                return unsafe { x86::sigmoid_approx_avx2(x) };
             }
             if has_sse2_kernels(_arch) {
-                return x86::sigmoid_approx_sse2_dispatch(x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                return unsafe { x86::sigmoid_approx_sse2(x) };
             }
         }
 
@@ -286,13 +303,19 @@ pub fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                return x86::lpcnet_exp_avx2_dispatch(x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                return unsafe { x86::lpcnet_exp_avx2(x) };
             }
             if _arch.has_sse4_1() {
-                return x86::lpcnet_exp_sse4_1_dispatch(x);
+                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                return unsafe { x86::lpcnet_exp_sse4_1(x) };
             }
             if has_sse2_kernels(_arch) {
-                return x86::lpcnet_exp_sse2_dispatch(x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                return unsafe { x86::lpcnet_exp_sse2(x) };
             }
         }
 
@@ -312,11 +335,15 @@ pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                x86::vec_tanh_avx2_dispatch(y, x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::vec_tanh_avx2(y, x) };
                 return;
             }
             if has_sse2_kernels(_arch) {
-                x86::vec_tanh_sse2_dispatch(y, x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::vec_tanh_sse2(y, x) };
                 return;
             }
         }
@@ -337,11 +364,15 @@ pub fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                x86::vec_sigmoid_avx2_dispatch(y, x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::vec_sigmoid_avx2(y, x) };
                 return;
             }
             if has_sse2_kernels(_arch) {
-                x86::vec_sigmoid_sse2_dispatch(y, x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::vec_sigmoid_sse2(y, x) };
                 return;
             }
         }
@@ -393,15 +424,21 @@ pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
             if _arch.has_avx2() {
-                x86::softmax_avx2_dispatch(y, x);
+                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::softmax_avx2(y, x) };
                 return;
             }
             if _arch.has_sse4_1() {
-                x86::softmax_sse4_1_dispatch(y, x);
+                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::softmax_sse4_1(y, x) };
                 return;
             }
             if has_sse2_kernels(_arch) {
-                x86::softmax_sse2_dispatch(y, x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::softmax_sse2(y, x) };
                 return;
             }
         }
