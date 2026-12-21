@@ -533,7 +533,7 @@ fn runs_loss_handling(op: &DecoderOp) -> bool {
                 || packet.is_empty()
                 || Packet::parse(packet).is_ok_and(|parsed| parsed.frames().any(|f| f.len() <= 1))
         }
-        #[cfg(feature = "dnn")]
+        #[cfg(feature = "dred")]
         DecoderOp::DredParse { .. } | DecoderOp::DredProcess | DecoderOp::DredDecode { .. } => true,
         #[cfg(feature = "dnn")]
         DecoderOp::SetOsceBwe(_) => false,
