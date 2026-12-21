@@ -17,7 +17,7 @@ use crate::silk::{
     nsq_del_dec::{
         NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, copy_del_dec_state_partial,
     },
-    sigproc_fix::silk_rand,
+    sigproc_fix::{silk_rand, silk_rshift_round},
     structs::{NsqConfig, SideInfoIndices, silk_encoder_state, silk_nsq_state},
 };
 
@@ -1032,14 +1032,6 @@ fn silk_sat16(num: i32) -> i16 {
     num as i16
 }
 
-/// Shift right with rounding: (a + (1 << (bits-1))) >> bits
-#[inline]
-fn silk_sar_round_32(a: i32, bits: i32) -> i32 {
-    debug_assert!(bits > 0 && bits < 31);
-    let a = a.wrapping_add(1 << (bits - 1));
-    a >> bits
-}
-
 /// Multiply and shift with rounding: ((a as i64) * (b as i64) + (1 << (bits+15))) >> (bits + 16)
 #[inline]
 fn silk_sar_round_smulww(a: i32, b: i32, bits: i32) -> i64 {
@@ -1066,6 +1058,8 @@ fn silk_add_sat32(a: i32, b: i32) -> i32 {
 }
 
 /// SIMD shift right with rounding for 4 x i32.
+// The add wraps as in 1.6.1. Upstream 212d66c2 rounds without overflow and so changes the output
+// for a lane within 2^(bits-1) of i32::MAX.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn silk_mm_srai_round_epi32(a: __m128i, bits: i32) -> __m128i {
@@ -1435,7 +1429,7 @@ fn silk_lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len:
         let out32_q12 = ((input[i] as i32 as u32) << 12) as i32 - out32_q12;
 
         // Scale to Q0 with rounding
-        let out32 = silk_sar_round_32(out32_q12, 12);
+        let out32 = silk_rshift_round(out32_q12, 12);
 
         // Saturate output
         out[_i as usize] = silk_sat16(out32);
@@ -1800,7 +1794,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
         // Write samples from winner to output and long-term filter states
         if subfr > 0 || _i as i32 >= decision_delay {
             pulses[pulses_off + _i - decision_delay as usize] =
-                silk_sar_round_32(silk_select_winner(last_q_q10, winner_selector), 10) as i8;
+                silk_rshift_round(silk_select_winner(last_q_q10, winner_selector), 10) as i8;
             nsq.xq[pxq_off + _i - decision_delay as usize] = silk_sat16(silk_sar_round_smulww(
                 silk_select_winner(last_xq_q14, winner_selector),
                 delayed_gain_q10[last_smple_idx as usize],
@@ -1862,7 +1856,7 @@ fn silk_nsq_del_dec_scale_states_avx2(
     let mut inv_gain_q31 = silk_inverse32_varq(gains_q16[subfr as usize].max(1), 47);
 
     // Scale input
-    let inv_gain_q26 = silk_sar_round_32(inv_gain_q31, 5);
+    let inv_gain_q26 = silk_rshift_round(inv_gain_q31, 5);
     let subfr_len = ps_enc_c.subfr_length;
     let mut xs = x16[..subfr_len].chunks_exact(4);
     let mut outs = x_sc_q10[..subfr_len].chunks_exact_mut(4);
@@ -2080,7 +2074,7 @@ pub fn silk_nsq_del_dec_avx2(
                         last_smple_idx = (last_smple_idx + DECISION_DELAY - 1) % DECISION_DELAY;
                         let ps_sample = &ps_del_dec.samples[last_smple_idx as usize];
                         pulses[(pulses_off as isize + (ii - decision_delay) as isize) as usize] =
-                            silk_sar_round_32(
+                            silk_rshift_round(
                                 silk_select_winner(ps_sample.q_q10, winner_selector),
                                 10,
                             ) as i8;
@@ -2185,7 +2179,7 @@ pub fn silk_nsq_del_dec_avx2(
         let ps_sample = &ps_del_dec.samples[last_smple_idx as usize];
 
         pulses[(pulses_off as isize + (ii - decision_delay) as isize) as usize] =
-            silk_sar_round_32(silk_select_winner(ps_sample.q_q10, winner_selector), 10) as i8;
+            silk_rshift_round(silk_select_winner(ps_sample.q_q10, winner_selector), 10) as i8;
         nsq.xq[(pxq_off as isize + (ii - decision_delay) as isize) as usize] =
             silk_sat16(silk_sar_round_smulww(
                 silk_select_winner(ps_sample.xq_q14, winner_selector),
@@ -2211,4 +2205,29 @@ pub fn silk_nsq_del_dec_avx2(
     nsq.xq.copy_within(frame_len..frame_len + ltp_mem_len, 0);
     nsq.s_ltp_shp_q14
         .copy_within(frame_len..frame_len + ltp_mem_len, 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::silk::lpc_analysis_filter::silk_lpc_analysis_filter;
+
+    #[test]
+    fn avx2_lpc_analysis_filter_rounds_like_scalar_near_i32_max() {
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        // The prediction for sample 16 is 1000 - 2^31, so its Q12 residual is i32::MAX - 1000.
+        let mut input = [0i16; 17];
+        input[13..16].copy_from_slice(&[5, 32767, 32767]);
+        let mut b = [0i16; 16];
+        b[..3].copy_from_slice(&[-32768, -32768, -12907]);
+        let mut scalar = [0i16; 17];
+        silk_lpc_analysis_filter(&mut scalar, &input, &b);
+        let mut avx2 = [0i16; 17];
+        // SAFETY: runtime detection above found AVX2, the only feature this function enables.
+        unsafe { silk_lpc_analysis_filter_avx2(&mut avx2, &input, &b, 17, 16) };
+        assert_eq!(scalar[16], i16::MAX);
+        assert_eq!(avx2, scalar);
+    }
 }
