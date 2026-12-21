@@ -1,6 +1,4 @@
-use opurs::{
-    Application, ErrorCode, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder, SampleRate,
-};
+use opurs::{Application, Error, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder, SampleRate};
 
 fn identity_demixing_matrix_le(channels: i32) -> Vec<u8> {
     let rows = channels as usize;
@@ -22,7 +20,7 @@ fn projection_decoder_create_rejects_wrong_matrix_size() {
     let err = OpusProjectionDecoder::new(SampleRate::Hz48000, 2, 1, 1, &matrix)
         .err()
         .expect("create should fail on bad matrix size");
-    assert_eq!(err, ErrorCode::BadArg);
+    assert_eq!(err, Error::BadArg);
 }
 
 #[test]

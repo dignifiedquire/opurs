@@ -4,19 +4,19 @@ extern crate opurs;
 
 use libopus_sys::{opus_encode, opus_encoder_create, opus_encoder_ctl, opus_encoder_destroy};
 use opurs::{
-    Application, Bitrate, Channels, SampleRate,
+    Application, Bitrate, Channels, Complexity, Prediction, SampleRate,
     internals::{
         OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_SET_BITRATE_REQUEST,
         OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_PREDICTION_DISABLED_REQUEST,
     },
 };
 
-fn first_diff_frame(prediction_disabled: bool) -> Option<(usize, usize, usize)> {
+fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
     let sample_rate: i32 = 48000;
     let channels: i32 = 2;
     let frame_size: i32 = 960;
     let bitrate: i32 = 10_000;
-    let complexity: i32 = 10;
+    let complexity: u8 = 10;
 
     let pcm_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../opus_newvectors/testvector11.dec");
@@ -31,12 +31,12 @@ fn first_diff_frame(prediction_disabled: bool) -> Option<(usize, usize, usize)> 
     let mut rust_enc = opurs::OpusEncoder::new(
         SampleRate::try_from(sample_rate).unwrap(),
         Channels::try_from(channels).unwrap(),
-        Application::LowDelay,
+        Application::RestrictedLowDelay,
     )
     .expect("rust encoder create");
-    rust_enc.set_bitrate(Bitrate::Bits(bitrate));
-    rust_enc.set_complexity(complexity).unwrap();
-    rust_enc.set_prediction_disabled(prediction_disabled);
+    rust_enc.set_bitrate(Bitrate::try_from(bitrate).unwrap());
+    rust_enc.set_complexity(Complexity::try_from(complexity).unwrap());
+    rust_enc.set_prediction(prediction);
 
     let mut c_err = 0;
     let c_enc = unsafe {
@@ -50,11 +50,11 @@ fn first_diff_frame(prediction_disabled: bool) -> Option<(usize, usize, usize)> 
     assert!(!c_enc.is_null(), "c encoder create failed: {c_err}");
     unsafe {
         opus_encoder_ctl(c_enc, OPUS_SET_BITRATE_REQUEST, bitrate);
-        opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, complexity);
+        opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
         opus_encoder_ctl(
             c_enc,
             OPUS_SET_PREDICTION_DISABLED_REQUEST,
-            if prediction_disabled { 1 } else { 0 },
+            i32::from(prediction),
         );
     }
 
@@ -85,8 +85,8 @@ fn first_diff_frame(prediction_disabled: bool) -> Option<(usize, usize, usize)> 
 #[test]
 #[ignore]
 fn debug_rld_prediction_toggle() {
-    let normal = first_diff_frame(false);
-    let pred_off = first_diff_frame(true);
+    let normal = first_diff_frame(Prediction::Enabled);
+    let pred_off = first_diff_frame(Prediction::Disabled);
     eprintln!("prediction_disabled=false first diff: {normal:?}");
     eprintln!("prediction_disabled=true first diff:  {pred_off:?}");
 }

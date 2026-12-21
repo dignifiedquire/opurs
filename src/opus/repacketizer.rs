@@ -3,7 +3,7 @@
 //! Upstream C: `src/repacketizer.c`
 
 use crate::{
-    error::ErrorCode,
+    error::Error,
     opus::{
         extensions::OpusExtensionData,
         opus_decoder::opus_packet_get_nb_frames_raw,
@@ -125,10 +125,10 @@ impl OpusRepacketizer {
     /// audio stored in the repacketizer state to more than 120 ms.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_cat
-    pub fn cat(&mut self, data: &[u8]) -> Result<(), ErrorCode> {
+    pub fn cat(&mut self, data: &[u8]) -> Result<(), Error> {
         let ret = self.cat_impl(data, false);
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(())
         }
@@ -246,10 +246,10 @@ impl OpusRepacketizer {
     /// - `OPUS_BUFFER_TOO_SMALL`: `maxlen` was insufficient to contain the complete output packet.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range
-    pub fn out_range(&mut self, begin: i32, end: i32, data: &mut [u8]) -> Result<usize, ErrorCode> {
+    pub fn out_range(&mut self, begin: i32, end: i32, data: &mut [u8]) -> Result<usize, Error> {
         let ret = self.out_range_impl(begin, end, data, false, false);
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -273,10 +273,10 @@ impl OpusRepacketizer {
     /// - `OPUS_BUFFER_TOO_SMALL`: `maxlen` was insufficient to contain the complete output packet.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out
-    pub fn out(&mut self, data: &mut [u8]) -> Result<usize, ErrorCode> {
+    pub fn out(&mut self, data: &mut [u8]) -> Result<usize, Error> {
         let ret = self.out_range_impl(0, self.nb_frames, data, false, false);
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -430,7 +430,7 @@ impl OpusRepacketizer {
                 let max_len = usize::try_from(maxlen - tot_size).unwrap_or(0);
                 match opus_packet_extensions_generate_size(&all_extensions, count, max_len) {
                     Ok(size) => ext_len = size as i32,
-                    Err(e) => return e.into(),
+                    Err(e) => return e.code(),
                 }
                 if !pad {
                     pad_amount = ext_len
@@ -576,12 +576,12 @@ pub fn opus_packet_pad_impl(
 /// - `OPUS_INVALID_PACKET`:  data did not contain a valid Opus packet.
 ///
 /// Upstream C: src/repacketizer.c:opus_packet_pad
-pub fn opus_packet_pad(data: &mut [u8], len: i32, new_len: i32) -> Result<(), ErrorCode> {
+pub fn opus_packet_pad(data: &mut [u8], len: i32, new_len: i32) -> Result<(), Error> {
     let ret = opus_packet_pad_impl(data, len, new_len, true, &[]);
     if ret >= 0 {
         Ok(())
     } else {
-        Err(ErrorCode::from(ret))
+        Err(Error::from_code(ret))
     }
 }
 
@@ -596,14 +596,14 @@ pub fn opus_packet_pad(data: &mut [u8], len: i32, new_len: i32) -> Result<(), Er
 /// - `OPUS_INVALID_PACKET`: data did not contain a valid Opus packet.
 ///
 /// Upstream C: src/repacketizer.c:opus_packet_unpad
-pub fn opus_packet_unpad(data: &mut [u8]) -> Result<usize, ErrorCode> {
+pub fn opus_packet_unpad(data: &mut [u8]) -> Result<usize, Error> {
     if data.is_empty() {
-        return Err(ErrorCode::BadArg);
+        return Err(Error::BadArg);
     }
     let mut rp = OpusRepacketizer::default();
     let ret = rp.cat_impl(data, false);
     if ret < 0 {
-        return Err(ErrorCode::from(ret));
+        return Err(Error::from_code(ret));
     }
     for i in 0..rp.nb_frames as usize {
         rp.paddings[i] = None;
@@ -621,17 +621,17 @@ pub fn opus_multistream_packet_pad(
     len: i32,
     new_len: i32,
     nb_streams: i32,
-) -> Result<(), ErrorCode> {
+) -> Result<(), Error> {
     if len < 1 {
-        return Err(ErrorCode::BadArg);
+        return Err(Error::BadArg);
     }
     if len == new_len {
         return Ok(());
     } else if len > new_len {
-        return Err(ErrorCode::BadArg);
+        return Err(Error::BadArg);
     }
     if len as usize > data.len() || new_len as usize > data.len() {
-        return Err(ErrorCode::BadArg);
+        return Err(Error::BadArg);
     }
 
     let amount = new_len - len;
@@ -641,7 +641,7 @@ pub fn opus_multistream_packet_pad(
     // Seek to the final stream packet (self-delimited for all preceding streams).
     for _ in 0..nb_streams - 1 {
         if remaining <= 0 {
-            return Err(ErrorCode::InvalidPacket);
+            return Err(Error::InvalidPacket);
         }
         let mut toc = 0u8;
         let mut size = [0i16; 48];
@@ -657,7 +657,7 @@ pub fn opus_multistream_packet_pad(
             None,
         );
         if count < 0 {
-            return Err(ErrorCode::from(count));
+            return Err(Error::from_code(count));
         }
         offset += packet_offset as usize;
         remaining -= packet_offset;
@@ -677,12 +677,12 @@ pub fn opus_multistream_packet_unpad(
     data: &mut [u8],
     len: i32,
     nb_streams: i32,
-) -> Result<usize, ErrorCode> {
+) -> Result<usize, Error> {
     if len < 1 {
-        return Err(ErrorCode::BadArg);
+        return Err(Error::BadArg);
     }
     if len as usize > data.len() {
-        return Err(ErrorCode::BadArg);
+        return Err(Error::BadArg);
     }
 
     let mut src_offset = 0usize;
@@ -692,7 +692,7 @@ pub fn opus_multistream_packet_unpad(
     for stream in 0..nb_streams {
         let self_delimited = stream != nb_streams - 1;
         if remaining <= 0 {
-            return Err(ErrorCode::InvalidPacket);
+            return Err(Error::InvalidPacket);
         }
 
         let mut toc = 0u8;
@@ -709,14 +709,14 @@ pub fn opus_multistream_packet_unpad(
             None,
         );
         if ret < 0 {
-            return Err(ErrorCode::from(ret));
+            return Err(Error::from_code(ret));
         }
 
         let mut rp = OpusRepacketizer::default();
         let packet = &data[src_offset..src_offset + packet_offset as usize];
         let ret = rp.cat_impl(packet, self_delimited);
         if ret < 0 {
-            return Err(ErrorCode::from(ret));
+            return Err(Error::from_code(ret));
         }
         for i in 0..rp.nb_frames as usize {
             rp.paddings[i] = None;
@@ -730,7 +730,7 @@ pub fn opus_multistream_packet_unpad(
             false,
         );
         if ret < 0 {
-            return Err(ErrorCode::from(ret));
+            return Err(Error::from_code(ret));
         }
 
         dst_offset += ret as usize;

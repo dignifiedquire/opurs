@@ -4,7 +4,7 @@
 //! Upstream C: `src/opus_multistream.c`, `src/opus_multistream_encoder.c`,
 
 use crate::{
-    error::ErrorCode,
+    error::Error,
     opus::opus_defines::{
         OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT,
         OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_RESTRICTED_SILK,
@@ -33,10 +33,10 @@ impl OpusMultistreamLayout {
         streams: i32,
         coupled_streams: i32,
         mapping: &[u8],
-    ) -> Result<Self, ErrorCode> {
+    ) -> Result<Self, Error> {
         if !is_valid_shape(channels, streams, coupled_streams) || mapping.len() != channels as usize
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let layout = Self {
             nb_channels: channels as u8,
@@ -45,7 +45,7 @@ impl OpusMultistreamLayout {
             mapping: mapping.to_vec(),
         };
         if !layout.validate_layout() {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         Ok(layout)
     }
@@ -145,7 +145,7 @@ impl OpusMultistreamConfig {
         sample_rate: i32,
         application: i32,
         layout: OpusMultistreamLayout,
-    ) -> Result<Self, ErrorCode> {
+    ) -> Result<Self, Error> {
         let valid_fs = sample_rate == 48000
             || sample_rate == 24000
             || sample_rate == 16000
@@ -158,7 +158,7 @@ impl OpusMultistreamConfig {
             || application == OPUS_APPLICATION_RESTRICTED_SILK
             || application == OPUS_APPLICATION_RESTRICTED_CELT;
         if !valid_fs || !valid_application {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         Ok(Self {
             sample_rate,
@@ -177,14 +177,14 @@ impl OpusMultistreamConfig {
         self.application
     }
 
-    pub fn set_application(&mut self, application: i32) -> Result<(), ErrorCode> {
+    pub fn set_application(&mut self, application: i32) -> Result<(), Error> {
         let valid_application = application == OPUS_APPLICATION_VOIP
             || application == OPUS_APPLICATION_AUDIO
             || application == OPUS_APPLICATION_RESTRICTED_LOWDELAY
             || application == OPUS_APPLICATION_RESTRICTED_SILK
             || application == OPUS_APPLICATION_RESTRICTED_CELT;
         if !valid_application {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.application = application;
         Ok(())
@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn validate_layout_rejects_mapping_out_of_range() {
         let layout = OpusMultistreamLayout::new(2, 1, 1, &[0, 2]);
-        assert_eq!(layout, Err(ErrorCode::BadArg));
+        assert_eq!(layout, Err(Error::BadArg));
     }
 
     #[test]

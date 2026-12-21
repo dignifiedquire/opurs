@@ -5,6 +5,7 @@
 //! Run with: `cargo bench --bench codec`
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+use opurs::Complexity;
 
 const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE_20MS: usize = 960; // 48000 * 20 / 1000
@@ -41,8 +42,8 @@ fn pre_encode(pcm: &[i16], channels: i32, bitrate: i32) -> Vec<Vec<u8>> {
         opurs::Application::Audio,
     )
     .unwrap();
-    encoder.set_bitrate(opurs::Bitrate::Bits(bitrate));
-    encoder.set_complexity(10).unwrap();
+    encoder.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
+    encoder.set_complexity(Complexity::try_from(10).unwrap());
 
     let frame_samples = FRAME_SIZE_20MS * channels as usize;
     let mut packets = Vec::new();
@@ -75,8 +76,8 @@ fn bench_encode(c: &mut Criterion) {
                 opurs::Application::Audio,
             )
             .unwrap();
-            encoder.set_bitrate(opurs::Bitrate::Bits(bitrate));
-            encoder.set_complexity(10).unwrap();
+            encoder.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
+            encoder.set_complexity(Complexity::try_from(10).unwrap());
             let mut output = vec![0u8; 1500];
 
             b.iter(|| {
@@ -144,8 +145,8 @@ fn bench_encode_mono(c: &mut Criterion) {
                 opurs::Application::Voip,
             )
             .unwrap();
-            encoder.set_bitrate(opurs::Bitrate::Bits(bitrate));
-            encoder.set_complexity(10).unwrap();
+            encoder.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
+            encoder.set_complexity(Complexity::try_from(10).unwrap());
             let mut output = vec![0u8; 1500];
 
             b.iter(|| {

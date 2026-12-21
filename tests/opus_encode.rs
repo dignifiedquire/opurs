@@ -11,10 +11,11 @@
 mod test_common;
 
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, FrameSize, OpusDecoder, OpusEncoder, SampleRate,
-    Signal, internals::OPUS_AUTO, opus_packet_pad, opus_packet_parse, opus_packet_unpad,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Mode,
+    OpusDecoder, OpusEncoder, PacketLoss, Prediction, RateControl, SampleRate, Signal,
+    opus_packet_pad, opus_packet_parse, opus_packet_unpad,
 };
-use test_common::{TestRng, debruijn2};
+use test_common::{TestRng, debruijn2, narrow};
 
 /// Fixed seed matching upstream test (argv[1] = 42).
 const TEST_SEED: u32 = 42;
@@ -70,25 +71,25 @@ fn generate_music(buf: &mut [i16], len: usize, rng: &mut TestRng) {
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn get_frame_size_enum(frame_size: i32, sampling_rate: i32) -> FrameSize {
+fn get_frame_size_enum(frame_size: i32, sampling_rate: i32) -> FrameDuration {
     if frame_size == sampling_rate / 400 {
-        FrameSize::Ms2_5
+        FrameDuration::Ms2_5
     } else if frame_size == sampling_rate / 200 {
-        FrameSize::Ms5
+        FrameDuration::Ms5
     } else if frame_size == sampling_rate / 100 {
-        FrameSize::Ms10
+        FrameDuration::Ms10
     } else if frame_size == sampling_rate / 50 {
-        FrameSize::Ms20
+        FrameDuration::Ms20
     } else if frame_size == sampling_rate / 25 {
-        FrameSize::Ms40
+        FrameDuration::Ms40
     } else if frame_size == 3 * sampling_rate / 50 {
-        FrameSize::Ms60
+        FrameDuration::Ms60
     } else if frame_size == 4 * sampling_rate / 50 {
-        FrameSize::Ms80
+        FrameDuration::Ms80
     } else if frame_size == 5 * sampling_rate / 50 {
-        FrameSize::Ms100
+        FrameDuration::Ms100
     } else if frame_size == 6 * sampling_rate / 50 {
-        FrameSize::Ms120
+        FrameDuration::Ms120
     } else {
         panic!("Invalid frame size {frame_size} for sample rate {sampling_rate}");
     }
@@ -180,9 +181,9 @@ fn test_regression_ec_enc_shrink_assert() {
 
     let mut enc =
         OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
-    enc.set_complexity(10).unwrap();
-    enc.set_packet_loss_perc(6).unwrap();
-    enc.set_bitrate(Bitrate::Bits(6000));
+    enc.set_complexity(Complexity::try_from(10).unwrap());
+    enc.set_packet_loss_perc(PacketLoss::try_from(6).unwrap());
+    enc.set_bitrate(Bitrate::BitsPerSecond(6000));
     let data_len = enc
         .encode(&pcm1, &mut data)
         .expect("ec_enc_shrink_assert: first encode failed");
@@ -192,10 +193,10 @@ fn test_regression_ec_enc_shrink_assert() {
     );
 
     enc.set_signal(Some(Signal::Voice));
-    enc.set_prediction_disabled(true);
+    enc.set_prediction(Prediction::Disabled);
     enc.set_bandwidth(Some(Bandwidth::Superwideband));
-    enc.set_inband_fec(1).unwrap();
-    enc.set_bitrate(Bitrate::Bits(15600));
+    enc.set_inband_fec(InbandFec::Enabled);
+    enc.set_bitrate(Bitrate::BitsPerSecond(15600));
     let data_len = enc
         .encode(&pcm2, &mut data[..122])
         .expect("ec_enc_shrink_assert: second encode failed");
@@ -205,7 +206,7 @@ fn test_regression_ec_enc_shrink_assert() {
     );
 
     enc.set_signal(Some(Signal::Music));
-    enc.set_bitrate(Bitrate::Bits(27000));
+    enc.set_bitrate(Bitrate::BitsPerSecond(27000));
     let pcm3 = [0i16; 2880];
     let data_len = enc
         .encode(&pcm3, &mut data[..122])
@@ -223,11 +224,11 @@ fn test_regression_ec_enc_shrink_assert2() {
 
     let mut enc =
         OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
-    enc.set_complexity(6).unwrap();
+    enc.set_complexity(Complexity::try_from(6).unwrap());
     enc.set_signal(Some(Signal::Voice));
     enc.set_bandwidth(Some(Bandwidth::Fullband));
-    enc.set_packet_loss_perc(26).unwrap();
-    enc.set_bitrate(Bitrate::Bits(27000));
+    enc.set_packet_loss_perc(PacketLoss::try_from(26).unwrap());
+    enc.set_bitrate(Bitrate::BitsPerSecond(27000));
 
     let pcm = [0i16; 960];
     let data_len = enc
@@ -273,18 +274,18 @@ fn test_regression_silk_gain_assert() {
     pcm2[120] = 32767;
 
     let mut enc = OpusEncoder::new(SampleRate::Hz8000, Channels::Mono, Application::Audio).unwrap();
-    enc.set_complexity(3).unwrap();
+    enc.set_complexity(Complexity::try_from(3).unwrap());
     enc.set_max_bandwidth(Bandwidth::Narrowband);
-    enc.set_bitrate(Bitrate::Bits(6000));
+    enc.set_bitrate(Bitrate::BitsPerSecond(6000));
     let data_len = enc
         .encode(&pcm1, &mut data)
         .expect("silk_gain_assert: first encode failed");
     assert!(data_len > 0, "silk_gain_assert: first encode returned zero");
 
-    enc.set_vbr(false);
-    enc.set_complexity(0).unwrap();
+    enc.set_rate_control(RateControl::Cbr);
+    enc.set_complexity(Complexity::try_from(0).unwrap());
     enc.set_max_bandwidth(Bandwidth::Mediumband);
-    enc.set_bitrate(Bitrate::Bits(2867));
+    enc.set_bitrate(Bitrate::BitsPerSecond(2867));
     let data_len = enc
         .encode(&pcm2, &mut data)
         .expect("silk_gain_assert: second encode failed");
@@ -359,16 +360,24 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
     // Test invalid settings
     enc.set_bandwidth(None);
     // -2 is an invalid force mode value; it should return Err(BAD_ARG)
-    assert!(enc.set_force_mode(-2).is_err());
+    assert!(Mode::try_from(-2).is_err());
     // Invalid frame size (500 samples) should return Err
     assert!(enc.encode(&inbuf[..500 * 2], &mut packet[..1500]).is_err());
 
     // Main encode/decode loop across rate control modes and codec modes
     for rc in 0..3 {
-        enc.set_vbr(rc < 2);
-        enc.set_vbr_constraint(rc == 1);
-        enc.set_vbr_constraint(rc == 1);
-        enc.set_inband_fec((rc == 0) as i32).unwrap();
+        let rate_control = match rc {
+            0 => RateControl::Vbr,
+            1 => RateControl::ConstrainedVbr,
+            _ => RateControl::Cbr,
+        };
+        enc.set_rate_control(rate_control);
+        let fec = if rc == 0 {
+            InbandFec::Enabled
+        } else {
+            InbandFec::Disabled
+        };
+        enc.set_inband_fec(fec);
 
         let modes: [i32; 13] = [0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2];
         let rates: [i32; 13] = [
@@ -412,30 +421,29 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
                 }
                 if rng.next_u32().wrapping_rem(10) == 0 {
                     let complex = rng.next_u32().wrapping_rem(11) as i32;
-                    enc.set_complexity(complex).unwrap();
+                    enc.set_complexity(narrow(complex));
                 }
                 if rng.next_u32().wrapping_rem(50) == 0 {
                     dec.reset();
                 }
-                enc.set_inband_fec((rc == 0) as i32).unwrap();
+                enc.set_inband_fec(fec);
                 // SET_FORCE_MODE: 1000 + modes[j]
-                enc.set_force_mode(1000 + modes[j]).unwrap();
+                enc.set_force_mode(Some(Mode::try_from(1000 + modes[j]).unwrap()));
                 rng.next_u32();
-                enc.set_dtx(rng.next_u32() & 1 != 0);
-                enc.set_bitrate(Bitrate::Bits(rate));
+                enc.set_dtx(Dtx::try_from((rng.next_u32() & 1) as i32).unwrap());
+                enc.set_bitrate(Bitrate::try_from(rate).unwrap());
                 enc.set_force_channels(if rates[j] >= 64000 {
                     Some(Channels::Stereo)
                 } else {
                     Some(Channels::Mono)
                 })
                 .unwrap();
-                enc.set_complexity((count >> 2) % 11).unwrap();
+                enc.set_complexity(narrow((count >> 2) % 11));
                 rng.next_u32();
                 rng.next_u32();
-                enc.set_packet_loss_perc(
+                enc.set_packet_loss_perc(narrow(
                     (rng.next_u32() & 15 & rng.next_u32().wrapping_rem(15)) as i32,
-                )
-                .unwrap();
+                ));
                 let mut bw = (if modes[j] == 0 {
                     1101u32.wrapping_add(rng.next_u32().wrapping_rem(3))
                 } else if modes[j] == 1 {
@@ -540,10 +548,10 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
 
     // Frame size switching test
     // SET_FORCE_MODE with OPUS_AUTO
-    enc.set_force_mode(OPUS_AUTO).unwrap();
+    enc.set_force_mode(None);
     enc.set_force_channels(None).unwrap();
-    enc.set_inband_fec(0).unwrap();
-    enc.set_dtx(false);
+    enc.set_inband_fec(InbandFec::Disabled);
+    enc.set_dtx(Dtx::Disabled);
 
     let mut bitrate_bps: i32 = 512000;
     let mut fsize = rng.next_u32().wrapping_rem(31) as i32;
@@ -556,7 +564,7 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
         let frame_size_1 = fsizes[db62[fsize as usize] as usize];
         let offset = i % (48000 * 30 - 5760);
 
-        enc.set_bitrate(Bitrate::Bits(bitrate_bps));
+        enc.set_bitrate(Bitrate::try_from(bitrate_bps).unwrap());
         let pcm_start = (offset << 1) as usize;
         let pcm_end = pcm_start + (frame_size_1 * 2) as usize; // 2 channels
         let mut len = enc
@@ -716,28 +724,31 @@ fn fuzz_encoder_settings(num_encoders: i32, num_setting_changes: i32, rng: &mut 
 
             force_channel = force_channel.min(num_channels);
 
-            enc.set_bitrate(Bitrate::from(bitrate));
+            enc.set_bitrate(Bitrate::try_from(bitrate).unwrap());
             enc.set_force_channels(if force_channel == -1000 {
                 None
             } else {
                 Some(Channels::try_from(force_channel).unwrap())
             })
             .unwrap();
-            enc.set_vbr(vbr != 0);
-            enc.set_vbr_constraint(vbr_constraint != 0);
-            enc.set_complexity(complexity).unwrap();
+            enc.set_rate_control(match (vbr, vbr_constraint) {
+                (0, _) => RateControl::Cbr,
+                (_, 0) => RateControl::Vbr,
+                _ => RateControl::ConstrainedVbr,
+            });
+            enc.set_complexity(narrow(complexity));
             enc.set_max_bandwidth(Bandwidth::try_from(max_bw).unwrap());
             enc.set_signal(if sig == -1000 {
                 None
             } else {
                 Some(Signal::try_from(sig).unwrap())
             });
-            enc.set_inband_fec(inband_fec).unwrap();
-            enc.set_packet_loss_perc(pkt_loss).unwrap();
-            enc.set_lsb_depth(lsb_depth).unwrap();
-            enc.set_prediction_disabled(pred_disabled != 0);
-            enc.set_dtx(dtx != 0);
-            enc.set_expert_frame_duration(frame_size_enum);
+            enc.set_inband_fec(InbandFec::try_from(inband_fec).unwrap());
+            enc.set_packet_loss_perc(narrow(pkt_loss));
+            enc.set_lsb_depth(narrow(lsb_depth));
+            enc.set_prediction(Prediction::try_from(pred_disabled).unwrap());
+            enc.set_dtx(Dtx::try_from(dtx).unwrap());
+            enc.set_expert_frame_duration(Some(frame_size_enum));
 
             assert_eq!(
                 test_encode(&mut enc, num_channels, frame_size, &mut dec, rng),

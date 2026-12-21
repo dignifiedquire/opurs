@@ -4,6 +4,8 @@
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
+#[cfg(feature = "osce")]
+use crate::enums::OsceBwe;
 #[cfg(feature = "dred")]
 use crate::opus::opus_defines::{OPUS_OK, OPUS_UNIMPLEMENTED};
 use crate::{
@@ -15,8 +17,8 @@ use crate::{
         float_cast::{celt_float2int16, float2int},
         mathops::celt_exp2,
     },
-    enums::{Channels, SampleRate},
-    error::ErrorCode,
+    enums::{Bandwidth, Channels, Complexity, Extensions, PhaseInversion, SampleRate},
+    error::Error,
     opus::{
         opus_defines::{
             OPUS_BAD_ARG, OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND,
@@ -75,16 +77,20 @@ pub struct OpusDecoder {
 }
 impl OpusDecoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn channels(&self) -> i32 {
-        self.channels
+    pub fn channels(&self) -> Channels {
+        if self.channels == 2 {
+            Channels::Stereo
+        } else {
+            Channels::Mono
+        }
     }
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
-    pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<OpusDecoder, ErrorCode> {
+    pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<OpusDecoder, Error> {
         let fs: i32 = sample_rate.into();
         let channels: i32 = channels.into();
 
         let mut st = OpusDecoder {
-            celt_dec: celt_decoder_init(fs, channels as usize).map_err(ErrorCode::from)?,
+            celt_dec: celt_decoder_init(fs, channels as usize).map_err(Error::from_code)?,
             silk_dec: silk_init_decoder(),
             channels,
             fs,
@@ -137,9 +143,9 @@ impl OpusDecoder {
     /// Returns `Ok(true)` if LBRR is present, `Ok(false)` if not.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_has_lbrr
-    pub fn packet_has_lbrr(packet: &[u8]) -> Result<bool, ErrorCode> {
+    pub fn packet_has_lbrr(packet: &[u8]) -> Result<bool, Error> {
         if packet.is_empty() {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let packet_mode = opus_packet_get_mode(packet);
@@ -182,9 +188,9 @@ impl OpusDecoder {
         pcm: &mut [i16],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let mut frame_size = frame_size;
         if !data.is_empty() && !decode_fec {
@@ -192,7 +198,7 @@ impl OpusDecoder {
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
             } else {
-                return Err(ErrorCode::InvalidPacket);
+                return Err(Error::InvalidPacket);
             }
         }
         debug_assert!(self.channels == 1 || self.channels == 2);
@@ -210,7 +216,7 @@ impl OpusDecoder {
             0,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             celt_float2int16(&out, pcm, (ret * self.channels) as usize);
             Ok(ret as usize)
@@ -232,9 +238,9 @@ impl OpusDecoder {
         pcm: &mut [f32],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let ret = self.decode_native(
             data,
@@ -248,7 +254,7 @@ impl OpusDecoder {
             0,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -263,9 +269,9 @@ impl OpusDecoder {
         pcm: &mut [i32],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let mut frame_size = frame_size;
         if !data.is_empty() && !decode_fec {
@@ -273,7 +279,7 @@ impl OpusDecoder {
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
             } else {
-                return Err(ErrorCode::InvalidPacket);
+                return Err(Error::InvalidPacket);
             }
         }
         debug_assert!(self.channels == 1 || self.channels == 2);
@@ -291,7 +297,7 @@ impl OpusDecoder {
             0,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             for i in 0..(ret * self.channels) as usize {
                 pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
@@ -310,9 +316,9 @@ impl OpusDecoder {
         dred_offset: i32,
         pcm: &mut [i16],
         frame_size: i32,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         debug_assert!(self.channels == 1 || self.channels == 2);
         let mut out = vec![0.0f32; (frame_size * self.channels) as usize];
@@ -328,7 +334,7 @@ impl OpusDecoder {
             dred_offset,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
             let n = (ret * self.channels) as usize;
@@ -349,9 +355,9 @@ impl OpusDecoder {
         dred_offset: i32,
         pcm: &mut [i32],
         frame_size: i32,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         debug_assert!(self.channels == 1 || self.channels == 2);
         let mut out = vec![0.0f32; (frame_size * self.channels) as usize];
@@ -367,7 +373,7 @@ impl OpusDecoder {
             dred_offset,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             for i in 0..(ret * self.channels) as usize {
                 pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
@@ -386,9 +392,9 @@ impl OpusDecoder {
         dred_offset: i32,
         pcm: &mut [f32],
         frame_size: i32,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let ret = self.decode_native(
             &[],
@@ -402,7 +408,7 @@ impl OpusDecoder {
             dred_offset,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -411,16 +417,16 @@ impl OpusDecoder {
     /// Return decoded sample count for a packet using the decoder sample rate.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_get_nb_samples
-    pub fn nb_samples(&self, packet: &[u8]) -> Result<usize, ErrorCode> {
+    pub fn nb_samples(&self, packet: &[u8]) -> Result<usize, Error> {
         opus_packet_get_nb_samples(packet, self.fs)
     }
 
     // -- Type-safe CTL getters and setters --
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn set_gain(&mut self, gain: i32) -> Result<(), ErrorCode> {
+    pub fn set_gain(&mut self, gain: i32) -> Result<(), Error> {
         if !(-32768..=32767).contains(&gain) {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         self.decode_gain = gain;
         Ok(())
@@ -431,14 +437,17 @@ impl OpusDecoder {
         self.decode_gain
     }
 
+    /// Returns the bandwidth of the last packet, or `None` before the first packet.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn bandwidth(&self) -> i32 {
-        self.bandwidth
+    pub fn bandwidth(&self) -> Option<Bandwidth> {
+        Bandwidth::try_from(self.bandwidth).ok()
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn sample_rate(&self) -> i32 {
-        self.fs
+    pub fn sample_rate(&self) -> SampleRate {
+        // `new` takes a `SampleRate`, so the fallback is never used.
+        SampleRate::try_from(self.fs).unwrap_or(SampleRate::Hz48000)
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
@@ -461,38 +470,43 @@ impl OpusDecoder {
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
-        self.celt_dec.disable_inv = disabled as i32;
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
+        self.celt_dec.disable_inv = i32::from(phase_inversion);
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn phase_inversion_disabled(&self) -> bool {
-        self.celt_dec.disable_inv != 0
-    }
-
-    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn set_complexity(&mut self, value: i32) -> Result<(), ErrorCode> {
-        if !(0..=10).contains(&value) {
-            return Err(ErrorCode::BadArg);
+    pub fn phase_inversion(&self) -> PhaseInversion {
+        if self.celt_dec.disable_inv != 0 {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
         }
-        self.complexity = value;
-        self.celt_dec.complexity = value;
-        Ok(())
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn complexity(&self) -> i32 {
-        self.complexity
+    pub fn set_complexity(&mut self, complexity: Complexity) {
+        let complexity = i32::from(complexity.get());
+        self.complexity = complexity;
+        self.celt_dec.complexity = complexity;
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn set_ignore_extensions(&mut self, value: bool) {
-        self.ignore_extensions = value;
+    pub fn complexity(&self) -> Complexity {
+        Complexity::saturating_from(self.complexity)
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn ignore_extensions(&self) -> bool {
-        self.ignore_extensions
+    pub fn set_extensions(&mut self, extensions: Extensions) {
+        self.ignore_extensions = extensions == Extensions::Disabled;
+    }
+
+    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    pub fn extensions(&self) -> Extensions {
+        if self.ignore_extensions {
+            Extensions::Disabled
+        } else {
+            Extensions::Enabled
+        }
     }
 
     /// Enable or disable OSCE bandwidth extension (BWE).
@@ -502,16 +516,20 @@ impl OpusDecoder {
     /// audio to fullband using a neural network.
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn set_osce_bwe(&mut self, value: bool) {
-        self.dec_control.enable_osce_bwe = value;
+    pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
+        self.dec_control.enable_osce_bwe = bwe == OsceBwe::Enabled;
     }
 
     /// Returns whether OSCE bandwidth extension is enabled.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn osce_bwe(&self) -> bool {
-        self.dec_control.enable_osce_bwe
+    pub fn osce_bwe(&self) -> OsceBwe {
+        if self.dec_control.enable_osce_bwe {
+            OsceBwe::Enabled
+        } else {
+            OsceBwe::Disabled
+        }
     }
 
     /// Loads the built-in deep PLC and OSCE models, replacing any loaded from a blob.
@@ -520,13 +538,13 @@ impl OpusDecoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
     #[cfg(feature = "builtin-weights")]
-    pub fn load_dnn_weights(&mut self) -> Result<(), ErrorCode> {
+    pub fn load_dnn_weights(&mut self) -> Result<(), Error> {
         if !self.lpcnet.load_builtin() {
-            return Err(ErrorCode::InternalError);
+            return Err(Error::InternalError);
         }
         #[cfg(feature = "osce")]
         if !crate::dnn::osce::osce_load_builtin_models(&mut self.silk_dec.osce_model) {
-            return Err(ErrorCode::InternalError);
+            return Err(Error::InternalError);
         }
         Ok(())
     }
@@ -537,8 +555,8 @@ impl OpusDecoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
-    pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), ErrorCode> {
-        let arrays = crate::dnn::weights::load_weights(data).ok_or(ErrorCode::BadArg)?;
+    pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
+        let arrays = crate::dnn::weights::load_weights(data).ok_or(Error::BadArg)?;
         self.load_dnn_from_arrays(&arrays)
     }
 
@@ -546,9 +564,9 @@ impl OpusDecoder {
     fn load_dnn_from_arrays(
         &mut self,
         arrays: &[crate::dnn::nnet::WeightArray],
-    ) -> Result<(), ErrorCode> {
+    ) -> Result<(), Error> {
         if !self.lpcnet.load_model(arrays) {
-            return Err(ErrorCode::InternalError);
+            return Err(Error::InternalError);
         }
         #[cfg(feature = "osce")]
         {
@@ -556,7 +574,7 @@ impl OpusDecoder {
                 &mut self.silk_dec.osce_model,
                 arrays,
             ) {
-                return Err(ErrorCode::InternalError);
+                return Err(Error::InternalError);
             }
         }
         Ok(())
@@ -1553,7 +1571,7 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, i32> {
     let mut iter = crate::opus::extensions::OpusExtensionIterator::new(padding, nb_frames);
 
     loop {
-        match iter.find(DRED_EXTENSION_ID)? {
+        match iter.find(DRED_EXTENSION_ID).map_err(Error::code)? {
             None => return Ok(None),
             Some(ext) => {
                 let payload_start = ext.data_offset;
@@ -1731,10 +1749,10 @@ pub(crate) fn opus_packet_get_nb_frames_raw(packet: &[u8]) -> i32 {
 /// Return the number of frames in an Opus packet.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
-pub fn opus_packet_get_nb_frames(packet: &[u8]) -> Result<usize, crate::error::ErrorCode> {
+pub fn opus_packet_get_nb_frames(packet: &[u8]) -> Result<usize, crate::error::Error> {
     let ret = opus_packet_get_nb_frames_raw(packet);
     if ret < 0 {
-        Err(crate::error::ErrorCode::from(ret))
+        Err(crate::error::Error::from_code(ret))
     } else {
         Ok(ret as usize)
     }
@@ -1763,13 +1781,10 @@ pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
 /// Enforces the Opus 120 ms maximum packet duration.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub fn opus_packet_get_nb_samples(
-    packet: &[u8],
-    fs: i32,
-) -> Result<usize, crate::error::ErrorCode> {
+pub fn opus_packet_get_nb_samples(packet: &[u8], fs: i32) -> Result<usize, crate::error::Error> {
     let ret = opus_packet_get_nb_samples_raw(packet, fs);
     if ret < 0 {
-        Err(crate::error::ErrorCode::from(ret))
+        Err(crate::error::Error::from_code(ret))
     } else {
         Ok(ret as usize)
     }

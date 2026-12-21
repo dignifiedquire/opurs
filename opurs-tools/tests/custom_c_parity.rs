@@ -3,7 +3,7 @@ mod test_common;
 #[cfg(feature = "qext")]
 use opurs::internals::OPUS_SET_QEXT_REQUEST;
 use opurs::{
-    Channels, OpusCustomEncoder,
+    Bitrate, Channels, OpusCustomEncoder,
     internals::{
         OPUS_BITRATE_MAX, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
         OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
@@ -14,7 +14,10 @@ use opurs_tools::parity::{
     CustomEncoderOp, CustomEncoderPair, Pcm, SampleFormat, compare_custom_creation,
 };
 use proptest::{prelude::*, test_runner::TestCaseError};
-use test_common::signal::{Signal, render, signal};
+use test_common::{
+    CONTROL_PROBES,
+    signal::{Signal, render, signal},
+};
 
 /// Upstream C: celt/celt.h:CELT_SET_SIGNALLING_REQUEST
 const CELT_SET_SIGNALLING_REQUEST: i32 = 10016;
@@ -478,7 +481,7 @@ fn custom_cbr_encode_into_two_bytes_matches_max_bitrate() {
         .map(|i| if i % 7 == 0 { 3000 } else { 0 })
         .collect();
     let mut cbr = OpusCustomEncoder::new(48_000, 1, arch).expect("valid encoder");
-    cbr.set_bitrate(6_000);
+    cbr.set_bitrate(Bitrate::BitsPerSecond(6_000));
     let mut max = OpusCustomEncoder::new(48_000, 1, arch).expect("valid encoder");
     let mut cbr_packet = [0u8; 2];
     let mut max_packet = [0u8; 2];
@@ -515,5 +518,26 @@ proptest! {
     fn custom_decoder_matches_c(scenario in decoder_scenario(), level in arch_level()) {
         parity::set_arch_cap(level);
         run_decoder(&scenario)?;
+    }
+}
+
+#[test]
+fn typed_controls_reject_the_values_c_rejects() {
+    let mut pair = CustomEncoderPair::new(48_000, 960, Channels::Stereo).expect("valid encoder");
+    for &value in CONTROL_PROBES {
+        for control in [
+            CustomEncoderControl::Complexity(value),
+            CustomEncoderControl::Bitrate(value),
+            CustomEncoderControl::Vbr(value),
+            CustomEncoderControl::VbrConstraint(value),
+            CustomEncoderControl::PacketLossPerc(value),
+            CustomEncoderControl::LsbDepth(value),
+            #[cfg(feature = "qext")]
+            CustomEncoderControl::Qext(value),
+        ] {
+            if let Err(divergence) = pair.apply(&CustomEncoderOp::Set(control)) {
+                panic!("{control:?}: {divergence:?}");
+            }
+        }
     }
 }

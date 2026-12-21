@@ -3,8 +3,10 @@
 use std::ptr::{self, NonNull};
 
 use libopus_sys as c;
+#[cfg(feature = "qext")]
+use opurs::Qext;
 use opurs::{
-    Channels, OpusCustomDecoder, OpusCustomEncoder,
+    Bitrate, Channels, Complexity, LsbDepth, OpusCustomDecoder, OpusCustomEncoder, PacketLoss,
     arch::opus_select_arch,
     internals::{
         OPUS_BAD_ARG, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
@@ -18,7 +20,8 @@ use opurs::{
 };
 
 use super::{
-    Divergence, Pcm, SampleFormat, compare_bytes, compare_codes, compare_output, to_status,
+    Divergence, Pcm, SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, narrow,
+    set_or_reject, to_status,
 };
 
 /// Upstream C: celt/celt.h:CELT_GET_AND_CLEAR_ERROR_REQUEST
@@ -178,6 +181,7 @@ fn creation_codes(rust: Option<i32>, c: Option<i32>) -> Result<(), Divergence> {
 pub struct CustomEncoderPair {
     rust: Box<OpusCustomEncoder>,
     c: CCustomEncoder,
+    vbr: VbrFlags,
 }
 
 impl CustomEncoderPair {
@@ -193,6 +197,7 @@ impl CustomEncoderPair {
             (Ok(rust), Ok(c)) => Ok(Self {
                 rust: Box::new(rust),
                 c,
+                vbr: VbrFlags::new(0),
             }),
             (rust, c) => Err(Divergence::Creation {
                 rust: rust.map_or_else(|code| code, |_| OPUS_OK),
@@ -203,7 +208,8 @@ impl CustomEncoderPair {
 
     /// Applies `op` to both encoders and compares results and state.
     ///
-    /// opurs setters return nothing, so a control is compared by its effect alone.
+    /// A control whose opurs value type cannot reject what C rejects is compared by its effect
+    /// alone.
     pub fn apply(&mut self, op: &CustomEncoderOp) -> Result<(), Divergence> {
         match op {
             CustomEncoderOp::Encode { pcm, max_bytes } => {
@@ -220,18 +226,9 @@ impl CustomEncoderPair {
             }
             CustomEncoderOp::Set(control) => {
                 let (request, value) = control.request();
-                self.c.set(request, value);
-                let rust = &mut self.rust;
-                match *control {
-                    CustomEncoderControl::Complexity(v) => rust.set_complexity(v),
-                    CustomEncoderControl::Bitrate(v) => rust.set_bitrate(v),
-                    CustomEncoderControl::Vbr(v) => rust.set_vbr(v),
-                    CustomEncoderControl::VbrConstraint(v) => rust.set_constrained_vbr(v),
-                    CustomEncoderControl::PacketLossPerc(v) => rust.set_loss_rate(v),
-                    CustomEncoderControl::LsbDepth(v) => rust.set_lsb_depth(v),
-                    CustomEncoderControl::Signalling(v) => rust.set_signalling(v),
-                    #[cfg(feature = "qext")]
-                    CustomEncoderControl::Qext(v) => rust.set_enable_qext(v),
+                let c = self.c.set(request, value);
+                if let Some(rust) = self.set_rust(*control) {
+                    compare_codes(rust, c)?;
                 }
             }
             CustomEncoderOp::Reset => {
@@ -250,6 +247,51 @@ impl CustomEncoderPair {
         } else {
             Err(Divergence::CustomEncoderState { rust, c })
         }
+    }
+}
+
+impl CustomEncoderPair {
+    /// Applies `control` to the opurs encoder and returns its C status, or `None` for a bitrate.
+    ///
+    /// C also rejects the automatic bitrate and rates up to 500, and the opurs setter ignores them.
+    fn set_rust(&mut self, control: CustomEncoderControl) -> Option<i32> {
+        let rust = &mut self.rust;
+        // C takes any VBR value and reads it as a flag.
+        let flag = |value: i32| i32::from(value != 0);
+        let status = match control {
+            CustomEncoderControl::Complexity(v) => {
+                set_or_reject(narrow::<Complexity>(v), |complexity| {
+                    rust.set_complexity(complexity)
+                })
+            }
+            CustomEncoderControl::Bitrate(v) => {
+                if let Ok(bitrate) = Bitrate::try_from(v) {
+                    rust.set_bitrate(bitrate);
+                }
+                return None;
+            }
+            CustomEncoderControl::Vbr(v) => self
+                .vbr
+                .set_vbr(flag(v), |mode| rust.set_rate_control(mode)),
+            CustomEncoderControl::VbrConstraint(v) => self
+                .vbr
+                .set_constraint(flag(v), |mode| rust.set_rate_control(mode)),
+            CustomEncoderControl::PacketLossPerc(v) => {
+                set_or_reject(narrow::<PacketLoss>(v), |loss| rust.set_loss_rate(loss))
+            }
+            CustomEncoderControl::LsbDepth(v) => {
+                set_or_reject(narrow::<LsbDepth>(v), |depth| rust.set_lsb_depth(depth))
+            }
+            CustomEncoderControl::Signalling(v) => {
+                rust.set_signalling(v);
+                OPUS_OK
+            }
+            #[cfg(feature = "qext")]
+            CustomEncoderControl::Qext(v) => {
+                set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext))
+            }
+        };
+        Some(status)
     }
 }
 

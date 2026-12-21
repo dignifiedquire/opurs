@@ -57,7 +57,7 @@ pub const STATIC_MODE_LIST: [&OpusCustomMode; 2] = [
 use self::data_96000::{
     NB_QEXT_BANDS, QEXT_EBANDS_180, QEXT_EBANDS_240, QEXT_LOGN_180, QEXT_LOGN_240,
 };
-use crate::{celt::mdct::MdctLookup, error::ErrorCode};
+use crate::{celt::mdct::MdctLookup, error::Error};
 
 const EBAND5MS: [i16; 22] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100,
@@ -77,10 +77,7 @@ const BAND_ALLOCATION: [u8; 231] = [
 ];
 
 /// Upstream C: celt/modes.c:opus_custom_mode_create
-pub fn opus_custom_mode_create(
-    fs: i32,
-    frame_size: i32,
-) -> Result<&'static OpusCustomMode, ErrorCode> {
+pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static OpusCustomMode, Error> {
     for mode in STATIC_MODE_LIST {
         for j in 0..4 {
             if fs == mode.fs && frame_size << j == mode.short_mdct_size * mode.nb_short_mdcts {
@@ -88,7 +85,7 @@ pub fn opus_custom_mode_create(
             }
         }
     }
-    Err(ErrorCode::BadArg)
+    Err(Error::BadArg)
 }
 
 /// Build a temporary QEXT mode from the base mode.

@@ -2552,7 +2552,7 @@ fn run_test(
                     ));
                 }
 
-                rust_enc.set_bitrate(OpusBitrate::Bits(projection_case.bitrate as i32));
+                rust_enc.set_bitrate(OpusBitrate::BitsPerSecond(projection_case.bitrate));
                 let c_ret = unsafe {
                     opus_projection_encoder_ctl(
                         c_enc,

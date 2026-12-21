@@ -2,9 +2,14 @@
 //!
 //! Upstream C: `src/opus_projection_encoder.c`
 
+#[cfg(feature = "qext")]
+use crate::enums::Qext;
 use crate::{
-    enums::{Application, Bandwidth, Bitrate, Channels, FrameSize, SampleRate, Signal},
-    error::ErrorCode,
+    enums::{
+        Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec,
+        LsbDepth, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
+    },
+    error::Error,
     opus::{
         analysis::DownmixInput,
         mapping_matrix::MappingMatrix,
@@ -102,15 +107,15 @@ impl OpusProjectionEncoder {
         streams: &mut i32,
         coupled_streams: &mut i32,
         application: Application,
-    ) -> Result<Self, ErrorCode> {
+    ) -> Result<Self, Error> {
         // Upstream's create reports a layout its size calculation rejects as an allocation
         // failure.
-        let (s, c, order_plus_one) = get_streams_from_channels(channels, mapping_family)
-            .map_err(|_| ErrorCode::AllocFail)?;
+        let (s, c, order_plus_one) =
+            get_streams_from_channels(channels, mapping_family).map_err(|_| Error::AllocFail)?;
         let Some((mixing_matrix_def, demixing_matrix_def)) =
             projection_matrices_for_order_plus_one(order_plus_one)
         else {
-            return Err(ErrorCode::AllocFail);
+            return Err(Error::AllocFail);
         };
         *streams = s;
         *coupled_streams = c;
@@ -133,7 +138,7 @@ impl OpusProjectionEncoder {
             || channels > demixing_matrix.rows() as i32
             || input_channels > demixing_matrix.cols() as i32
         {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let mapping = (0..channels).map(|idx| idx as u8).collect::<Vec<_>>();
@@ -173,7 +178,7 @@ impl OpusProjectionEncoder {
                 *self = st;
                 OPUS_OK
             }
-            Err(err) => err.into(),
+            Err(err) => err.code(),
         }
     }
 
@@ -185,15 +190,15 @@ impl OpusProjectionEncoder {
         pcm: &[i16],
         frame_size: i32,
         data: &mut [u8],
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let analysis_frame_size = frame_size;
         let frame_size = analysis_frame_size as usize;
         let channels = self.channels as usize;
         if pcm.len() != frame_size * channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let input_channels = (self.streams + self.coupled_streams) as usize;
         let mut mixed = vec![0f32; frame_size * input_channels];
@@ -217,7 +222,7 @@ impl OpusProjectionEncoder {
             0,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -231,15 +236,15 @@ impl OpusProjectionEncoder {
         pcm: &[f32],
         frame_size: i32,
         data: &mut [u8],
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let analysis_frame_size = frame_size;
         let frame_size = analysis_frame_size as usize;
         let channels = self.channels as usize;
         if pcm.len() != frame_size * channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let input_channels = (self.streams + self.coupled_streams) as usize;
         let mut mixed = vec![0f32; frame_size * input_channels];
@@ -263,7 +268,7 @@ impl OpusProjectionEncoder {
             1,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -277,15 +282,15 @@ impl OpusProjectionEncoder {
         pcm: &[i32],
         frame_size: i32,
         data: &mut [u8],
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let analysis_frame_size = frame_size;
         let frame_size = analysis_frame_size as usize;
         let channels = self.channels as usize;
         if pcm.len() != frame_size * channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let input_channels = (self.streams + self.coupled_streams) as usize;
         let mut mixed = vec![0f32; frame_size * input_channels];
@@ -318,7 +323,7 @@ impl OpusProjectionEncoder {
             0,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -343,10 +348,10 @@ impl OpusProjectionEncoder {
     /// `dst.len()` must equal [`Self::demixing_matrix_size`].
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn copy_demixing_matrix(&self, dst: &mut [u8]) -> Result<(), ErrorCode> {
+    pub fn copy_demixing_matrix(&self, dst: &mut [u8]) -> Result<(), Error> {
         let expected = self.demixing_matrix_size() as usize;
         if dst.len() != expected {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let rows = self.demixing_matrix.rows();
@@ -369,7 +374,7 @@ impl OpusProjectionEncoder {
     /// Set encoder application mode.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_application(&mut self, application: i32) -> Result<(), ErrorCode> {
+    pub fn set_application(&mut self, application: Application) -> Result<(), Error> {
         self.encoder.set_application(application)
     }
 
@@ -383,22 +388,15 @@ impl OpusProjectionEncoder {
     /// Set encoder complexity.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), ErrorCode> {
-        self.encoder.set_complexity(complexity)
+    pub fn set_complexity(&mut self, complexity: Complexity) {
+        self.encoder.set_complexity(complexity);
     }
 
-    /// Enable or disable VBR.
+    /// Set the bitrate control mode.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_vbr(&mut self, enabled: bool) {
-        self.encoder.set_vbr(enabled);
-    }
-
-    /// Enable or disable constrained VBR.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_vbr_constraint(&mut self, enabled: bool) {
-        self.encoder.set_vbr_constraint(enabled);
+    pub fn set_rate_control(&mut self, rate_control: RateControl) {
+        self.encoder.set_rate_control(rate_control);
     }
 
     /// Set requested target bandwidth.
@@ -425,65 +423,65 @@ impl OpusProjectionEncoder {
     /// Enable or disable in-band FEC.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_inband_fec(&mut self, value: i32) -> Result<(), ErrorCode> {
-        self.encoder.set_inband_fec(value)
+    pub fn set_inband_fec(&mut self, fec: InbandFec) {
+        self.encoder.set_inband_fec(fec);
     }
 
     /// Set expected packet loss percentage.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, pct: i32) -> Result<(), ErrorCode> {
-        self.encoder.set_packet_loss_perc(pct)
+    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
+        self.encoder.set_packet_loss_perc(loss);
     }
 
     /// Enable or disable discontinuous transmission (DTX).
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_dtx(&mut self, enabled: bool) {
-        self.encoder.set_dtx(enabled);
+    pub fn set_dtx(&mut self, dtx: Dtx) {
+        self.encoder.set_dtx(dtx);
     }
 
     /// Set forced mono/stereo behavior.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), ErrorCode> {
+    pub fn set_force_channels(&mut self, channels: Option<Channels>) -> Result<(), Error> {
         self.encoder.set_force_channels(channels)
     }
 
     /// Set input PCM bit depth hint.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_lsb_depth(&mut self, depth: i32) -> Result<(), ErrorCode> {
-        self.encoder.set_lsb_depth(depth)
+    pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
+        self.encoder.set_lsb_depth(depth);
     }
 
     /// Set expert frame duration request.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_expert_frame_duration(&mut self, fs: FrameSize) {
-        self.encoder.set_expert_frame_duration(fs);
+    pub fn set_expert_frame_duration(&mut self, duration: Option<FrameDuration>) {
+        self.encoder.set_expert_frame_duration(duration);
     }
 
     /// Enable or disable inter-frame prediction.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_prediction_disabled(&mut self, disabled: bool) {
-        self.encoder.set_prediction_disabled(disabled);
+    pub fn set_prediction(&mut self, prediction: Prediction) {
+        self.encoder.set_prediction(prediction);
     }
 
     /// Enable or disable phase inversion in intensity stereo.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
-        self.encoder.set_phase_inversion_disabled(disabled);
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
+        self.encoder.set_phase_inversion(phase_inversion);
     }
 
     /// Enable or disable QEXT encoding.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[cfg(feature = "qext")]
-    pub fn set_qext(&mut self, enabled: bool) {
-        self.encoder.set_qext(enabled);
+    pub fn set_qext(&mut self, qext: Qext) {
+        self.encoder.set_qext(qext);
     }
 
     /// Reset encoder state.
@@ -496,21 +494,21 @@ impl OpusProjectionEncoder {
     /// Borrow a child stream encoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn encoder_state(&self, stream_id: i32) -> Result<&OpusEncoder, ErrorCode> {
+    pub fn encoder_state(&self, stream_id: i32) -> Result<&OpusEncoder, Error> {
         self.encoder.encoder_state(stream_id)
     }
 
     /// Mutably borrow a child stream encoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn encoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusEncoder, ErrorCode> {
+    pub fn encoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusEncoder, Error> {
         self.encoder.encoder_state_mut(stream_id)
     }
 
     /// Return application mode.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn application(&self) -> i32 {
+    pub fn application(&self) -> Application {
         self.encoder.application()
     }
 
@@ -524,28 +522,21 @@ impl OpusProjectionEncoder {
     /// Return complexity setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn complexity(&self) -> i32 {
+    pub fn complexity(&self) -> Complexity {
         self.encoder.complexity()
     }
 
-    /// Return whether VBR is enabled.
+    /// Return the bitrate control mode.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn vbr(&self) -> bool {
-        self.encoder.vbr()
-    }
-
-    /// Return whether constrained VBR is enabled.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn vbr_constraint(&self) -> bool {
-        self.encoder.vbr_constraint()
+    pub fn rate_control(&self) -> RateControl {
+        self.encoder.rate_control()
     }
 
     /// Return currently selected output bandwidth.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn bandwidth(&self) -> i32 {
+    pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.encoder.bandwidth()
     }
 
@@ -566,21 +557,21 @@ impl OpusProjectionEncoder {
     /// Return in-band FEC setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn inband_fec(&self) -> i32 {
+    pub fn inband_fec(&self) -> InbandFec {
         self.encoder.inband_fec()
     }
 
     /// Return expected packet loss percentage setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn packet_loss_perc(&self) -> i32 {
+    pub fn packet_loss_perc(&self) -> PacketLoss {
         self.encoder.packet_loss_perc()
     }
 
     /// Return whether DTX is enabled.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn dtx(&self) -> bool {
+    pub fn dtx(&self) -> Dtx {
         self.encoder.dtx()
     }
 
@@ -594,36 +585,36 @@ impl OpusProjectionEncoder {
     /// Return input bit depth hint.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn lsb_depth(&self) -> i32 {
+    pub fn lsb_depth(&self) -> LsbDepth {
         self.encoder.lsb_depth()
     }
 
     /// Return expert frame duration setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn expert_frame_duration(&self) -> FrameSize {
+    pub fn expert_frame_duration(&self) -> Option<FrameDuration> {
         self.encoder.expert_frame_duration()
     }
 
-    /// Return whether inter-frame prediction is disabled.
+    /// Return the inter-frame prediction setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn prediction_disabled(&self) -> bool {
-        self.encoder.prediction_disabled()
+    pub fn prediction(&self) -> Prediction {
+        self.encoder.prediction()
     }
 
-    /// Return whether phase inversion is disabled.
+    /// Return the phase inversion setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn phase_inversion_disabled(&self) -> bool {
-        self.encoder.phase_inversion_disabled()
+    pub fn phase_inversion(&self) -> PhaseInversion {
+        self.encoder.phase_inversion()
     }
 
     /// Return whether QEXT is enabled.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[cfg(feature = "qext")]
-    pub fn qext(&self) -> bool {
+    pub fn qext(&self) -> Qext {
         self.encoder.qext()
     }
 

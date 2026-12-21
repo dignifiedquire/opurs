@@ -12,6 +12,7 @@ use libopus_sys::{
     opus_multistream_encoder_ctl as c_opus_multistream_encoder_ctl,
     opus_multistream_encoder_destroy as c_opus_multistream_encoder_destroy,
 };
+use opurs::Complexity;
 
 const SAMPLE_RATE: i32 = 48_000;
 const MAX_PACKET: usize = 4000;
@@ -83,8 +84,8 @@ fn create_rust_encoder(layout: LayoutCase, bitrate: i32) -> opurs::OpusMSEncoder
         opurs::Application::Audio,
     )
     .expect("rust ms encoder create");
-    enc.set_bitrate(opurs::Bitrate::Bits(bitrate));
-    enc.set_complexity(10).expect("set complexity");
+    enc.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
+    enc.set_complexity(Complexity::try_from(10).unwrap());
     enc
 }
 

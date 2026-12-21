@@ -1,7 +1,7 @@
 mod test_common;
 
 use opurs::{
-    Application, SampleRate,
+    Application, Extensions, PhaseInversion, SampleRate,
     internals::{
         OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT,
         OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_RESTRICTED_SILK,
@@ -16,7 +16,10 @@ use opurs_tools::parity::{
     MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, SampleFormat,
 };
 use proptest::{prelude::*, test_runner::TestCaseError};
-use test_common::signal::{Signal, render, signal};
+use test_common::{
+    CONTROL_PROBES, encoder_controls,
+    signal::{Signal, render, signal},
+};
 
 #[cfg(not(feature = "qext"))]
 const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
@@ -268,8 +271,16 @@ fn decoder_step() -> impl Strategy<Value = DecoderStep> {
     let control = prop_oneof![
         (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
         (-1..=11i32).prop_map(DecoderOp::SetComplexity),
-        any::<bool>().prop_map(DecoderOp::SetPhaseInversionDisabled),
-        any::<bool>().prop_map(DecoderOp::SetIgnoreExtensions),
+        any::<bool>().prop_map(|disabled| DecoderOp::SetPhaseInversion(if disabled {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
+        })),
+        any::<bool>().prop_map(|ignored| DecoderOp::SetExtensions(if ignored {
+            Extensions::Disabled
+        } else {
+            Extensions::Enabled
+        })),
         Just(DecoderOp::Reset),
     ];
     let reception = prop_oneof![
@@ -461,5 +472,43 @@ proptest! {
     fn multistream_decoder_matches_c(scenario in decoder_scenario(), level in arch_level()) {
         parity::set_arch_cap(level);
         run_decoder(&scenario)?;
+    }
+}
+
+#[test]
+fn typed_controls_reject_the_values_c_rejects() {
+    let layouts = [
+        EncoderLayout::Surround {
+            channels: 6,
+            mapping_family: 1,
+        },
+        EncoderLayout::Projection { channels: 9 },
+    ];
+    for layout in &layouts {
+        let mut encoder =
+            MultistreamEncoderPair::new(SampleRate::Hz48000, layout, Application::Audio)
+                .expect("both encoders accept the layout")
+                .expect("valid layout");
+        for &value in CONTROL_PROBES {
+            // C's multistream encoder stores any duration and fails the next encode instead.
+            let controls = encoder_controls(value).into_iter().filter(|control| {
+                !matches!(control, EncoderControl::ExpertFrameDuration(v)
+                    if !(OPUS_FRAMESIZE_ARG..=OPUS_FRAMESIZE_120_MS).contains(v))
+            });
+            for control in controls {
+                if let Err(divergence) = encoder.apply(&EncoderOp::Set(control)) {
+                    panic!("{layout:?} {control:?}: {divergence:?}");
+                }
+            }
+        }
+        let mut decoder = MultistreamDecoderPair::new(SampleRate::Hz48000, encoder.layout())
+            .expect("both decoders accept the layout")
+            .expect("valid layout");
+        for &value in CONTROL_PROBES {
+            let op = DecoderOp::SetComplexity(value);
+            if let Err(divergence) = decoder.apply(&op) {
+                panic!("{layout:?} {op:?}: {divergence:?}");
+            }
+        }
     }
 }

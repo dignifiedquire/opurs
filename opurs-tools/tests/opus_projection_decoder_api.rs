@@ -8,7 +8,8 @@ use libopus_sys::{
     opus_multistream_encoder_destroy,
 };
 use opurs::{
-    Application, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate,
+    Application, Complexity, OpusProjectionDecoder, OpusProjectionEncoder, PhaseInversion,
+    SampleRate,
     internals::{
         OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
         OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
@@ -147,7 +148,7 @@ fn projection_decoder_create_parity_with_c() {
             "projection decoder create parity mismatch"
         );
         if let Err(err) = rust {
-            assert_eq!(err, opurs::ErrorCode::BadArg);
+            assert_eq!(err, opurs::Error::BadArg);
             assert_eq!(c_error, OPUS_BAD_ARG);
         }
     }
@@ -452,9 +453,9 @@ fn projection_decoder_ctl_value_parity_with_c() {
         "c projection decoder create failed: {c_error}"
     );
 
-    rust.set_complexity(5).unwrap();
+    rust.set_complexity(Complexity::try_from(5).unwrap());
     rust.set_gain(321).unwrap();
-    rust.set_phase_inversion_disabled(true);
+    rust.set_phase_inversion(PhaseInversion::Disabled);
 
     unsafe {
         opus_projection_decoder_ctl(c_ptr, OPUS_SET_COMPLEXITY_REQUEST, 5i32);
@@ -521,11 +522,11 @@ fn projection_decoder_ctl_value_parity_with_c() {
         );
     }
 
-    assert_eq!(rust.complexity(), c_complexity);
+    assert_eq!(i32::from(rust.complexity().get()), c_complexity);
     assert_eq!(rust.gain(), c_gain);
-    assert_eq!(rust.phase_inversion_disabled() as i32, c_phase_inv_disabled);
-    assert_eq!(rust.bandwidth(), c_bandwidth);
-    assert_eq!(rust.sample_rate(), c_sample_rate);
+    assert_eq!(i32::from(rust.phase_inversion()), c_phase_inv_disabled);
+    assert_eq!(rust.bandwidth().map_or(0, i32::from), c_bandwidth);
+    assert_eq!(i32::from(rust.sample_rate()), c_sample_rate);
     assert_eq!(rust.last_packet_duration(), c_last_packet_duration);
 
     unsafe { opus_projection_decoder_destroy(c_ptr) };
@@ -578,13 +579,10 @@ fn projection_decoder_state_access_parity_with_c() {
         "c projection decoder create failed: {c_error}"
     );
 
-    assert_eq!(
-        rust.decoder_state_mut(-1).err(),
-        Some(opurs::ErrorCode::BadArg)
-    );
+    assert_eq!(rust.decoder_state_mut(-1).err(), Some(opurs::Error::BadArg));
     assert_eq!(
         rust.decoder_state_mut(streams).err(),
-        Some(opurs::ErrorCode::BadArg)
+        Some(opurs::Error::BadArg)
     );
 
     let mut c_state: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
@@ -633,7 +631,7 @@ fn projection_decoder_state_access_parity_with_c() {
     rust.decoder_state_mut(1).unwrap().set_gain(123).unwrap();
     rust.decoder_state_mut(1)
         .unwrap()
-        .set_phase_inversion_disabled(true);
+        .set_phase_inversion(PhaseInversion::Disabled);
     unsafe {
         libopus_sys::opus_decoder_ctl(c_state1, OPUS_SET_GAIN_REQUEST, 123i32);
         libopus_sys::opus_decoder_ctl(c_state1, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, 1i32);
@@ -641,14 +639,8 @@ fn projection_decoder_state_access_parity_with_c() {
 
     let rust_gain0 = rust.decoder_state_mut(0).unwrap().gain();
     let rust_gain1 = rust.decoder_state_mut(1).unwrap().gain();
-    let rust_phase0 = rust
-        .decoder_state_mut(0)
-        .unwrap()
-        .phase_inversion_disabled();
-    let rust_phase1 = rust
-        .decoder_state_mut(1)
-        .unwrap()
-        .phase_inversion_disabled();
+    let rust_phase0 = rust.decoder_state_mut(0).unwrap().phase_inversion();
+    let rust_phase1 = rust.decoder_state_mut(1).unwrap().phase_inversion();
 
     let mut c_gain0 = 0i32;
     let mut c_gain1 = 0i32;
@@ -671,8 +663,8 @@ fn projection_decoder_state_access_parity_with_c() {
 
     assert_eq!(rust_gain0, c_gain0);
     assert_eq!(rust_gain1, c_gain1);
-    assert_eq!(rust_phase0 as i32, c_phase0);
-    assert_eq!(rust_phase1 as i32, c_phase1);
+    assert_eq!(i32::from(rust_phase0), c_phase0);
+    assert_eq!(i32::from(rust_phase1), c_phase1);
 
     unsafe { opus_projection_decoder_destroy(c_ptr) };
 }

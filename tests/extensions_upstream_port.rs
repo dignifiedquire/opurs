@@ -3,7 +3,7 @@
 //! Upstream C: `tests/test_opus_extensions.c`
 
 use opurs::{
-    Application, Channels, ErrorCode, OpusEncoder, OpusRepacketizer, SampleRate,
+    Application, Channels, Error, OpusEncoder, OpusRepacketizer, SampleRate,
     internals::{
         OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
@@ -139,11 +139,7 @@ fn extensions_generate_fail() {
     for len in 0..23usize {
         let mut packet = [0xFEu8; 100];
         let res = opus_packet_extensions_generate(&mut packet[..len], &exts, 11, true);
-        assert_eq!(
-            res,
-            Err(ErrorCode::BufferTooSmall),
-            "expected buffer-too-small"
-        );
+        assert_eq!(res, Err(Error::BufferTooSmall), "expected buffer-too-small");
         assert!(
             packet[len..].iter().all(|&x| x == 0xFE),
             "tail bytes should remain undisturbed"
@@ -153,27 +149,27 @@ fn extensions_generate_fail() {
     let mut packet = [0u8; 100];
     assert_eq!(
         opus_packet_extensions_generate(&mut packet, &[ext(256, 0, b"a")], 11, true),
-        Err(ErrorCode::BadArg)
+        Err(Error::BadArg)
     );
     assert_eq!(
         opus_packet_extensions_generate(&mut packet, &[ext(2, 0, b"a")], 11, true),
-        Err(ErrorCode::BadArg)
+        Err(Error::BadArg)
     );
     assert_eq!(
         opus_packet_extensions_generate(&mut packet, &[ext(33, 11, b"a")], 49, true),
-        Err(ErrorCode::BadArg)
+        Err(Error::BadArg)
     );
     assert_eq!(
         opus_packet_extensions_generate(&mut packet, &[ext(33, -1, b"a")], 11, true),
-        Err(ErrorCode::BadArg)
+        Err(Error::BadArg)
     );
     assert_eq!(
         opus_packet_extensions_generate(&mut packet, &[ext(33, 11, b"a")], 11, true),
-        Err(ErrorCode::BadArg)
+        Err(Error::BadArg)
     );
     assert_eq!(
         opus_packet_extensions_generate(&mut packet, &[ext(3, 0, b"abcd")], 1, true),
-        Err(ErrorCode::BadArg)
+        Err(Error::BadArg)
     );
 }
 
@@ -219,7 +215,7 @@ fn extensions_parse_zero() {
 
     let parsed = opus_packet_extensions_parse(&packet[..len], 0, 2);
     assert!(
-        matches!(parsed, Err(ErrorCode::BufferTooSmall)),
+        matches!(parsed, Err(Error::BufferTooSmall)),
         "expected OPUS_BUFFER_TOO_SMALL, got {parsed:?}"
     );
 }
@@ -244,25 +240,25 @@ fn extensions_parse_fail() {
     packet[4] = 255;
     assert!(matches!(
         opus_packet_extensions_parse(&packet[..len], 10, 11),
-        Err(ErrorCode::InvalidPacket)
+        Err(Error::InvalidPacket)
     ));
 
     len = opus_packet_extensions_generate(&mut packet, &exts[..4], 11, false).expect("generate");
     assert!(matches!(
         opus_packet_extensions_parse(&packet[..len], 10, 5),
-        Err(ErrorCode::InvalidPacket)
+        Err(Error::InvalidPacket)
     ));
 
     packet[14] = 255;
     assert!(matches!(
         opus_packet_extensions_parse(&packet[..len], 10, 11),
-        Err(ErrorCode::InvalidPacket)
+        Err(Error::InvalidPacket)
     ));
 
     len = opus_packet_extensions_generate(&mut packet, &exts[..4], 11, false).expect("generate");
     assert!(matches!(
         opus_packet_extensions_parse(&packet[..len], 1, 11),
-        Err(ErrorCode::BufferTooSmall)
+        Err(Error::BufferTooSmall)
     ));
 
     len = opus_packet_extensions_generate(&mut packet, &exts, 11, false).expect("generate");
@@ -271,7 +267,7 @@ fn extensions_parse_fail() {
     assert!(
         matches!(
             tail_err,
-            Err(ErrorCode::InvalidPacket) | Err(ErrorCode::BufferTooSmall) | Err(ErrorCode::BadArg)
+            Err(Error::InvalidPacket) | Err(Error::BufferTooSmall) | Err(Error::BadArg)
         ),
         "expected invalid-packet or buffer-too-small, got {tail_err:?}"
     );
@@ -413,9 +409,9 @@ fn random_extensions_parse() {
             }
             Err(err) => {
                 assert!(
-                    err == ErrorCode::BufferTooSmall
-                        || err == ErrorCode::InvalidPacket
-                        || err == ErrorCode::BadArg,
+                    err == Error::BufferTooSmall
+                        || err == Error::InvalidPacket
+                        || err == Error::BadArg,
                     "unexpected parse error {err}"
                 );
             }

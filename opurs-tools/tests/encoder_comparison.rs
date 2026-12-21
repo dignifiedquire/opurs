@@ -8,7 +8,7 @@ extern crate opurs;
 
 use libopus_sys::{opus_encode, opus_encoder_create, opus_encoder_ctl, opus_encoder_destroy};
 use opurs::{
-    Application, Channels, SampleRate,
+    Application, Channels, Complexity, SampleRate,
     internals::{OPUS_APPLICATION_AUDIO, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST},
 };
 
@@ -36,7 +36,7 @@ fn compare_encoder_frame_by_frame() {
     let channels: i32 = 2;
     let frame_size: i32 = 960; // 20ms at 48kHz
     let bitrate: i32 = 64000;
-    let complexity: i32 = 10;
+    let complexity: u8 = 10;
     let num_frames = 500;
 
     // Create Rust encoder
@@ -46,8 +46,8 @@ fn compare_encoder_frame_by_frame() {
         Application::Audio,
     )
     .expect("Rust encoder create failed");
-    rust_enc.set_bitrate(opurs::Bitrate::Bits(bitrate));
-    let _ = rust_enc.set_complexity(complexity);
+    rust_enc.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
+    rust_enc.set_complexity(Complexity::try_from(complexity).unwrap());
 
     // Create C encoder
     let mut c_error: i32 = 0;
@@ -56,7 +56,7 @@ fn compare_encoder_frame_by_frame() {
     assert!(!c_enc.is_null(), "C encoder create failed: {c_error}");
     unsafe {
         opus_encoder_ctl(c_enc, OPUS_SET_BITRATE_REQUEST, bitrate);
-        opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, complexity);
+        opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
     }
 
     let mut rng = Rng::new(12345);
@@ -124,7 +124,7 @@ fn compare_encoder_low_bitrate() {
     let channels: i32 = 1;
     let frame_size: i32 = 960;
     let bitrate: i32 = 10000;
-    let complexity: i32 = 10;
+    let complexity: u8 = 10;
     let num_frames = 200;
 
     let mut rust_enc = opurs::OpusEncoder::new(
@@ -133,8 +133,8 @@ fn compare_encoder_low_bitrate() {
         Application::Audio,
     )
     .expect("Rust encoder create failed");
-    rust_enc.set_bitrate(opurs::Bitrate::Bits(bitrate));
-    let _ = rust_enc.set_complexity(complexity);
+    rust_enc.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
+    rust_enc.set_complexity(Complexity::try_from(complexity).unwrap());
 
     let mut c_error: i32 = 0;
     let c_enc =
@@ -142,7 +142,7 @@ fn compare_encoder_low_bitrate() {
     assert!(!c_enc.is_null());
     unsafe {
         opus_encoder_ctl(c_enc, OPUS_SET_BITRATE_REQUEST, bitrate);
-        opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, complexity);
+        opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
     }
 
     let mut rng = Rng::new(12345);

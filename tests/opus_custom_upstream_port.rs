@@ -9,13 +9,15 @@ use std::{
     sync::{Mutex, MutexGuard, OnceLock},
 };
 
+#[cfg(feature = "qext")]
+use opurs::Qext;
 use opurs::{
-    Application, Bitrate, Channels, OpusCustomDecoder, OpusCustomEncoder, OpusDecoder, OpusEncoder,
-    SampleRate,
+    Application, Bitrate, Channels, Complexity, LsbDepth, OpusCustomDecoder, OpusCustomEncoder,
+    OpusDecoder, OpusEncoder, PacketLoss, RateControl, SampleRate,
     arch::opus_select_arch,
     internals::{OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET},
 };
-use test_common::TestRng;
+use test_common::{TestRng, error_code};
 
 const MAX_PACKET: usize = 1500;
 const NUM_ENCODERS: usize = 5;
@@ -46,9 +48,9 @@ struct CaseSettings {
     bitrate: i32,
     vbr: bool,
     vbr_constraint: bool,
-    complexity: i32,
-    packet_loss_perc: i32,
-    lsb_depth: i32,
+    complexity: u8,
+    packet_loss_perc: u8,
+    lsb_depth: u8,
     #[cfg(feature = "qext")]
     qext: bool,
 }
@@ -123,32 +125,54 @@ fn to_i24(input: &[f32]) -> Vec<i32> {
         .collect()
 }
 
+/// Returns the modes setting upstream's VBR flag, then its constraint flag, as `settings` picks.
+///
+/// `Cbr` keeps the constraint, so it follows the VBR mode carrying the constraint.
+fn rate_controls(settings: CaseSettings) -> Vec<RateControl> {
+    let mut modes = vec![if settings.vbr_constraint {
+        RateControl::ConstrainedVbr
+    } else {
+        RateControl::Vbr
+    }];
+    if !settings.vbr {
+        modes.push(RateControl::Cbr);
+    }
+    modes
+}
+
 fn apply_encoder_settings(enc: &mut RustEncoder, settings: CaseSettings) {
+    let bitrate = Bitrate::try_from(settings.bitrate).expect("bitrate should be valid");
+    let complexity = Complexity::try_from(settings.complexity).expect("complexity should be valid");
+    let loss = PacketLoss::try_from(settings.packet_loss_perc).expect("loss should be valid");
+    let depth = LsbDepth::try_from(settings.lsb_depth).expect("lsb depth should be valid");
+    #[cfg(feature = "qext")]
+    let qext = if settings.qext {
+        Qext::Enabled
+    } else {
+        Qext::Disabled
+    };
     match enc {
         RustEncoder::Custom(st) => {
-            st.set_bitrate(settings.bitrate);
-            st.set_vbr(settings.vbr as i32);
-            st.set_constrained_vbr(settings.vbr_constraint as i32);
-            st.set_complexity(settings.complexity);
-            st.set_loss_rate(settings.packet_loss_perc);
-            st.set_lsb_depth(settings.lsb_depth);
-            #[cfg(feature = "qext")]
-            {
-                st.set_enable_qext(settings.qext as i32);
+            st.set_bitrate(bitrate);
+            for mode in rate_controls(settings) {
+                st.set_rate_control(mode);
             }
+            st.set_complexity(complexity);
+            st.set_loss_rate(loss);
+            st.set_lsb_depth(depth);
+            #[cfg(feature = "qext")]
+            st.set_qext(qext);
         }
         RustEncoder::Opus(st) => {
-            st.set_bitrate(Bitrate::Bits(settings.bitrate));
-            st.set_vbr(settings.vbr);
-            st.set_vbr_constraint(settings.vbr_constraint);
-            st.set_complexity(settings.complexity)
-                .expect("set complexity should be valid");
-            st.set_packet_loss_perc(settings.packet_loss_perc)
-                .expect("set packet loss should be valid");
-            st.set_lsb_depth(settings.lsb_depth)
-                .expect("set lsb depth should be valid");
+            st.set_bitrate(bitrate);
+            for mode in rate_controls(settings) {
+                st.set_rate_control(mode);
+            }
+            st.set_complexity(complexity);
+            st.set_packet_loss_perc(loss);
+            st.set_lsb_depth(depth);
             #[cfg(feature = "qext")]
-            st.set_qext(settings.qext);
+            st.set_qext(qext);
         }
     }
 }
@@ -182,7 +206,7 @@ fn encode_frame(
     };
     match result {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     }
 }
 
@@ -221,7 +245,7 @@ fn decode_frame(
     };
     match result {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     }
 }
 
@@ -243,7 +267,7 @@ fn decode_corrupt_i16(
     };
     match result {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     }
 }
 
@@ -386,7 +410,7 @@ fn custom_upstream_mixed_api_matrix() {
                 OpusEncoder::new(
                     SampleRate::try_from(sample_rate).unwrap(),
                     Channels::try_from(ch).unwrap(),
-                    Application::LowDelay,
+                    Application::RestrictedLowDelay,
                 )
                 .unwrap_or_else(|e| panic!("opus encoder create failed: {e}")),
             ))
@@ -408,7 +432,7 @@ fn custom_upstream_mixed_api_matrix() {
         };
 
         if let RustEncoder::Opus(st) = &mut enc {
-            st.set_application(Application::LowDelay)
+            st.set_application(Application::RestrictedLowDelay)
                 .expect("application set should be valid");
         }
 

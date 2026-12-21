@@ -6,15 +6,18 @@ use std::{
 };
 
 use libopus_sys as c;
+#[cfg(feature = "qext")]
+use opurs::Qext;
 #[cfg(feature = "dnn")]
 use opurs::internals::OPUS_SET_OSCE_BWE_REQUEST;
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, FrameSize, OpusMSDecoder, OpusMSEncoder,
-    OpusProjectionDecoder, OpusProjectionEncoder, SampleRate, Signal,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, LsbDepth,
+    Mode, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder, OpusProjectionEncoder, PacketLoss,
+    PhaseInversion, Prediction, SampleRate, Signal,
     internals::{
-        OPUS_AUTO, OPUS_BAD_ARG, OPUS_GET_BANDWIDTH_REQUEST, OPUS_GET_BITRATE_REQUEST,
-        OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_GAIN_REQUEST,
-        OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_LOOKAHEAD_REQUEST,
+        OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_BANDWIDTH_REQUEST,
+        OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
+        OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_LOOKAHEAD_REQUEST,
         OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_OK,
         OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST,
         OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
@@ -24,11 +27,10 @@ use opurs::{
     },
 };
 
-#[cfg(feature = "dnn")]
-use super::OsceBwe;
 use super::{
     DecoderOp, Divergence, ENCODER_INT_REQUESTS, EncoderControl, EncoderOp, PacketPart, Pcm,
-    SampleFormat, compare_bytes, compare_codes, compare_output, set_flag, to_status,
+    SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, narrow, set_or_reject,
+    to_option, to_status,
 };
 
 /// The mapping family of an ambisonics projection.
@@ -128,6 +130,7 @@ pub struct MultistreamEncoderPair {
     c: CEncoder,
     channels: usize,
     layout: StreamLayout,
+    vbr: VbrFlags,
 }
 
 impl MultistreamEncoderPair {
@@ -230,6 +233,7 @@ impl MultistreamEncoderPair {
                     c,
                     channels: usize::try_from(c_layout.channels).unwrap_or(0),
                     layout: c_layout,
+                    vbr: VbrFlags::new(1),
                 }))
             }
             (Err(rust), Err(c)) if i32::from(rust) == c => Ok(None),
@@ -252,9 +256,7 @@ impl MultistreamEncoderPair {
             EncoderOp::Set(control) => {
                 let (request, value) = control.request();
                 let c = self.c.set(request, value);
-                if let Some(rust) = self.rust.set(*control) {
-                    compare_codes(rust, c)?;
-                }
+                compare_codes(self.rust.set(*control, &mut self.vbr), c)?;
             }
             EncoderOp::Reset => {
                 self.rust.reset();
@@ -340,24 +342,28 @@ impl MultistreamDecoderPair {
                 compare_codes(rust, self.c.set(OPUS_SET_GAIN_REQUEST, *gain))?;
             }
             DecoderOp::SetComplexity(complexity) => {
-                let rust = to_status(self.rust.set_complexity(*complexity).map(|()| OPUS_OK));
+                let rust = set_or_reject(narrow::<Complexity>(*complexity), |complexity| {
+                    self.rust.set_complexity(complexity)
+                });
                 compare_codes(rust, self.c.set(OPUS_SET_COMPLEXITY_REQUEST, *complexity))?;
             }
-            DecoderOp::SetPhaseInversionDisabled(disabled) => {
-                self.rust.set_phase_inversion_disabled(*disabled);
+            DecoderOp::SetPhaseInversion(phase_inversion) => {
+                self.rust.set_phase_inversion(*phase_inversion);
                 let request = OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST;
-                compare_codes(OPUS_OK, self.c.set(request, i32::from(*disabled)))?;
+                compare_codes(OPUS_OK, self.c.set(request, i32::from(*phase_inversion)))?;
             }
             // C's multistream decoders do not implement this request, so only C sees it.
-            DecoderOp::SetIgnoreExtensions(ignore) => {
+            DecoderOp::SetExtensions(extensions) => {
                 let request = OPUS_SET_IGNORE_EXTENSIONS_REQUEST;
-                compare_codes(OPUS_UNIMPLEMENTED, self.c.set(request, i32::from(*ignore)))?;
+                compare_codes(
+                    OPUS_UNIMPLEMENTED,
+                    self.c.set(request, i32::from(*extensions)),
+                )?;
             }
             // C's multistream decoders do not implement this request, so only C sees it.
             #[cfg(feature = "dnn")]
             DecoderOp::SetOsceBwe(bwe) => {
-                let enabled = i32::from(*bwe == OsceBwe::Enabled);
-                let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, enabled);
+                let c = self.c.set(OPUS_SET_OSCE_BWE_REQUEST, i32::from(*bwe));
                 compare_codes(OPUS_UNIMPLEMENTED, c)?;
             }
             DecoderOp::Reset => {
@@ -428,18 +434,21 @@ enum RustEncoder {
 
 /// Applies an [`EncoderControl`] to an opurs multistream or projection encoder.
 ///
-/// Both types have the same setters. Evaluates to the status C would return, or `None` for
-/// `OPUS_SET_BITRATE`, as its setter has no status.
+/// Both types have the same setters. Evaluates to the status C would return.
 macro_rules! set_control {
-    ($encoder:expr, $control:expr) => {{
+    ($encoder:expr, $control:expr, $vbr:expr) => {{
         let rust = $encoder;
-        let status = match $control {
-            EncoderControl::Application(v) => to_status(rust.set_application(v).map(|()| OPUS_OK)),
+        match $control {
+            EncoderControl::Application(v) => match Application::try_from(v) {
+                Ok(application) => to_status(rust.set_application(application).map(|()| OPUS_OK)),
+                Err(code) => i32::from(code),
+            },
             EncoderControl::Bitrate(v) => {
-                rust.set_bitrate(Bitrate::from(v));
-                return None;
+                set_or_reject(Bitrate::try_from(v), |bitrate| rust.set_bitrate(bitrate))
             }
-            EncoderControl::Complexity(v) => to_status(rust.set_complexity(v).map(|()| OPUS_OK)),
+            EncoderControl::Complexity(v) => set_or_reject(narrow::<Complexity>(v), |complexity| {
+                rust.set_complexity(complexity)
+            }),
             EncoderControl::Signal(v) if v == OPUS_AUTO => {
                 rust.set_signal(None);
                 OPUS_OK
@@ -469,8 +478,10 @@ macro_rules! set_control {
                 }
                 Err(code) => i32::from(code),
             },
-            EncoderControl::Vbr(v) => set_flag(v, |on| rust.set_vbr(on)),
-            EncoderControl::VbrConstraint(v) => set_flag(v, |on| rust.set_vbr_constraint(on)),
+            EncoderControl::Vbr(v) => $vbr.set_vbr(v, |mode| rust.set_rate_control(mode)),
+            EncoderControl::VbrConstraint(v) => {
+                $vbr.set_constraint(v, |mode| rust.set_rate_control(mode))
+            }
             EncoderControl::ForceChannels(v) if v == OPUS_AUTO => {
                 to_status(rust.set_force_channels(None).map(|()| OPUS_OK))
             }
@@ -480,54 +491,55 @@ macro_rules! set_control {
                 }
                 Err(code) => i32::from(code),
             },
-            EncoderControl::InbandFec(v) => to_status(rust.set_inband_fec(v).map(|()| OPUS_OK)),
-            EncoderControl::PacketLossPerc(v) => {
-                to_status(rust.set_packet_loss_perc(v).map(|()| OPUS_OK))
+            EncoderControl::InbandFec(v) => {
+                set_or_reject(InbandFec::try_from(v), |fec| rust.set_inband_fec(fec))
             }
-            EncoderControl::Dtx(v) => set_flag(v, |on| rust.set_dtx(on)),
-            EncoderControl::LsbDepth(v) => to_status(rust.set_lsb_depth(v).map(|()| OPUS_OK)),
-            EncoderControl::ExpertFrameDuration(v) => match FrameSize::try_from(v) {
-                Ok(frame_size) => {
-                    rust.set_expert_frame_duration(frame_size);
-                    OPUS_OK
-                }
-                Err(code) => i32::from(code),
-            },
+            EncoderControl::PacketLossPerc(v) => set_or_reject(narrow::<PacketLoss>(v), |loss| {
+                rust.set_packet_loss_perc(loss)
+            }),
+            EncoderControl::Dtx(v) => set_or_reject(Dtx::try_from(v), |dtx| rust.set_dtx(dtx)),
+            EncoderControl::LsbDepth(v) => {
+                set_or_reject(narrow::<LsbDepth>(v), |depth| rust.set_lsb_depth(depth))
+            }
+            EncoderControl::ExpertFrameDuration(v) => set_or_reject(
+                to_option::<FrameDuration>(v, OPUS_FRAMESIZE_ARG),
+                |duration| rust.set_expert_frame_duration(duration),
+            ),
             EncoderControl::PredictionDisabled(v) => {
-                set_flag(v, |on| rust.set_prediction_disabled(on))
+                set_or_reject(Prediction::try_from(v), |prediction| {
+                    rust.set_prediction(prediction)
+                })
             }
             EncoderControl::PhaseInversionDisabled(v) => {
-                set_flag(v, |on| rust.set_phase_inversion_disabled(on))
+                set_or_reject(PhaseInversion::try_from(v), |phase_inversion| {
+                    rust.set_phase_inversion(phase_inversion)
+                })
             }
-            // C forwards this private request to every stream and stops at the first error.
+            // C forwards this private request to every stream, and every stream rejects alike.
             EncoderControl::ForceMode(v) => {
-                let mut status = OPUS_OK;
-                let mut stream = 0;
-                while let Ok(encoder) = rust.encoder_state_mut(stream) {
-                    status = to_status(encoder.set_force_mode(v).map(|()| OPUS_OK));
-                    if status != OPUS_OK {
-                        break;
+                set_or_reject(to_option::<Mode>(v, OPUS_AUTO), |mode| {
+                    let mut stream = 0;
+                    while let Ok(encoder) = rust.encoder_state_mut(stream) {
+                        encoder.set_force_mode(mode);
+                        stream += 1;
                     }
-                    stream += 1;
-                }
-                status
+                })
             }
             // C's multistream and projection encoders have no DRED request.
             #[cfg(feature = "dred")]
             EncoderControl::DredDuration(_) => OPUS_UNIMPLEMENTED,
             // C forwards this request to every stream.
             #[cfg(feature = "qext")]
-            EncoderControl::Qext(v) => set_flag(v, |on| rust.set_qext(on)),
-        };
-        Some(status)
+            EncoderControl::Qext(v) => set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext)),
+        }
     }};
 }
 
 impl RustEncoder {
-    fn set(&mut self, control: EncoderControl) -> Option<i32> {
+    fn set(&mut self, control: EncoderControl, vbr: &mut VbrFlags) -> i32 {
         match self {
-            Self::Multistream(encoder) => set_control!(encoder.as_mut(), control),
-            Self::Projection(encoder) => set_control!(encoder.as_mut(), control),
+            Self::Multistream(encoder) => set_control!(encoder.as_mut(), control, vbr),
+            Self::Projection(encoder) => set_control!(encoder.as_mut(), control, vbr),
         }
     }
 
@@ -567,15 +579,15 @@ impl RustEncoder {
                 final_range: encoder.final_range(),
                 bitrate: encoder.bitrate(),
                 lookahead: encoder.lookahead(),
-                complexity: encoder.complexity(),
-                bandwidth: encoder.bandwidth(),
+                complexity: i32::from(encoder.complexity().get()),
+                bandwidth: encoder.bandwidth().map_or(0, i32::from),
             },
             Self::Projection(encoder) => MultistreamEncoderState {
                 final_range: encoder.final_range(),
                 bitrate: encoder.bitrate(),
                 lookahead: encoder.lookahead(),
-                complexity: encoder.complexity(),
-                bandwidth: encoder.bandwidth(),
+                complexity: i32::from(encoder.complexity().get()),
+                bandwidth: encoder.bandwidth().map_or(0, i32::from),
             },
         }
     }
@@ -953,16 +965,16 @@ macro_rules! on_decoder {
 }
 
 impl RustDecoder {
-    fn set_gain(&mut self, gain: i32) -> Result<(), opurs::ErrorCode> {
+    fn set_gain(&mut self, gain: i32) -> Result<(), opurs::Error> {
         on_decoder!(self, decoder => decoder.set_gain(gain))
     }
 
-    fn set_complexity(&mut self, complexity: i32) -> Result<(), opurs::ErrorCode> {
-        on_decoder!(self, decoder => decoder.set_complexity(complexity))
+    fn set_complexity(&mut self, complexity: Complexity) {
+        on_decoder!(self, decoder => decoder.set_complexity(complexity));
     }
 
-    fn set_phase_inversion_disabled(&mut self, disabled: bool) {
-        on_decoder!(self, decoder => decoder.set_phase_inversion_disabled(disabled));
+    fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
+        on_decoder!(self, decoder => decoder.set_phase_inversion(phase_inversion));
     }
 
     fn reset(&mut self) {
@@ -986,9 +998,9 @@ impl RustDecoder {
             final_range: decoder.final_range(),
             last_packet_duration: decoder.last_packet_duration(),
             gain: decoder.gain(),
-            bandwidth: decoder.bandwidth(),
-            complexity: decoder.complexity(),
-            phase_inversion_disabled: i32::from(decoder.phase_inversion_disabled()),
+            bandwidth: decoder.bandwidth().map_or(0, i32::from),
+            complexity: i32::from(decoder.complexity().get()),
+            phase_inversion_disabled: i32::from(decoder.phase_inversion()),
         })
     }
 }

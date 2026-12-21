@@ -125,15 +125,45 @@ pub(crate) trait OpusBackendTrait {
 }
 
 mod rust_backend {
+    #[cfg(feature = "qext")]
+    use opurs::Qext;
     use opurs::{
-        Application, Bitrate, Channels, OpusDecoder, OpusEncoder, OpusMSDecoder, OpusMSEncoder,
-        SampleRate,
-        internals::{OPUS_AUTO, OPUS_UNIMPLEMENTED},
+        Application, Bitrate, Channels, Dtx, Error, Extensions, InbandFec, OpusDecoder,
+        OpusEncoder, OpusMSDecoder, OpusMSEncoder, RateControl, SampleRate,
+        internals::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED},
     };
     #[cfg(feature = "dred")]
     use opurs::{OpusDRED, OpusDREDDecoder};
 
     pub struct RustLibopusBackend;
+
+    /// Converts a C control value to a `u8` value type, panicking on a value C rejects.
+    fn narrow<T: TryFrom<u8, Error = Error>>(value: i32) -> T {
+        u8::try_from(value)
+            .map_err(|_| Error::BadArg)
+            .and_then(T::try_from)
+            .unwrap()
+    }
+
+    /// Returns the mode `OPUS_SET_VBR(value)` selects for an encoder in `current`.
+    ///
+    /// A CBR encoder hides its constraint, so turning VBR on selects the constrained default.
+    fn select_vbr(value: i32, current: RateControl) -> RateControl {
+        match (value, current) {
+            (0, _) => RateControl::Cbr,
+            (_, RateControl::Vbr) => RateControl::Vbr,
+            _ => RateControl::ConstrainedVbr,
+        }
+    }
+
+    /// Returns the VBR mode `OPUS_SET_VBR_CONSTRAINT(value)` selects.
+    fn select_constraint(value: i32) -> RateControl {
+        if value == 0 {
+            RateControl::Vbr
+        } else {
+            RateControl::ConstrainedVbr
+        }
+    }
 
     impl super::OpusBackendTrait for RustLibopusBackend {
         type Encoder = Box<OpusEncoder>;
@@ -159,7 +189,9 @@ mod rust_backend {
         }
 
         fn enc_set_bitrate(st: &mut Box<OpusEncoder>, val: i32) {
-            st.set_bitrate(Bitrate::from(val));
+            if let Ok(bitrate) = Bitrate::try_from(val) {
+                st.set_bitrate(bitrate);
+            }
         }
         fn enc_set_bandwidth(st: &mut Box<OpusEncoder>, val: i32) {
             let bw = if val == OPUS_AUTO {
@@ -170,13 +202,17 @@ mod rust_backend {
             st.set_bandwidth(bw);
         }
         fn enc_set_vbr(st: &mut Box<OpusEncoder>, val: i32) {
-            st.set_vbr(val != 0);
+            st.set_rate_control(select_vbr(val, st.rate_control()));
         }
         fn enc_set_vbr_constraint(st: &mut Box<OpusEncoder>, val: i32) {
-            st.set_vbr_constraint(val != 0);
+            let current = st.rate_control();
+            st.set_rate_control(select_constraint(val));
+            if current == RateControl::Cbr {
+                st.set_rate_control(RateControl::Cbr);
+            }
         }
         fn enc_set_complexity(st: &mut Box<OpusEncoder>, val: i32) {
-            st.set_complexity(val).unwrap();
+            st.set_complexity(narrow(val));
         }
         fn enc_set_force_channels(st: &mut Box<OpusEncoder>, val: i32) {
             let ch = if val == OPUS_AUTO {
@@ -187,17 +223,30 @@ mod rust_backend {
             st.set_force_channels(ch).unwrap();
         }
         fn enc_set_dtx(st: &mut Box<OpusEncoder>, val: i32) {
-            st.set_dtx(val != 0);
+            st.set_dtx(if val != 0 {
+                Dtx::Enabled
+            } else {
+                Dtx::Disabled
+            });
         }
         fn enc_set_lsb_depth(st: &mut Box<OpusEncoder>, val: i32) {
-            st.set_lsb_depth(val).unwrap();
+            st.set_lsb_depth(narrow(val));
         }
         fn enc_set_expert_frame_duration(st: &mut Box<OpusEncoder>, val: i32) {
-            st.set_expert_frame_duration(val.try_into().unwrap());
+            let duration = if val == OPUS_FRAMESIZE_ARG {
+                None
+            } else {
+                Some(val.try_into().unwrap())
+            };
+            st.set_expert_frame_duration(duration);
         }
         fn enc_set_qext(st: &mut Box<OpusEncoder>, val: i32) {
             #[cfg(feature = "qext")]
-            st.set_qext(val != 0);
+            st.set_qext(if val != 0 {
+                Qext::Enabled
+            } else {
+                Qext::Disabled
+            });
             #[cfg(not(feature = "qext"))]
             {
                 let _ = st;
@@ -219,7 +268,8 @@ mod rust_backend {
             frame_size: i32,
             data: &mut [u8],
         ) -> i32 {
-            match st.encode(&pcm[..(frame_size as usize * st.channels() as usize)], data) {
+            let channels = i32::from(st.channels()) as usize;
+            match st.encode(&pcm[..(frame_size as usize * channels)], data) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }
@@ -227,7 +277,7 @@ mod rust_backend {
 
         fn enc_set_dred_duration(st: &mut Box<OpusEncoder>, val: i32) {
             #[cfg(feature = "dred")]
-            st.set_dred_duration(val).unwrap();
+            st.set_dred_duration(narrow(val));
             #[cfg(not(feature = "dred"))]
             {
                 let _ = st;
@@ -299,11 +349,15 @@ mod rust_backend {
         }
 
         fn dec_set_complexity(st: &mut Box<OpusDecoder>, val: i32) {
-            st.set_complexity(val).unwrap();
+            st.set_complexity(narrow(val));
         }
 
         fn dec_set_ignore_extensions(st: &mut Box<OpusDecoder>, val: i32) {
-            st.set_ignore_extensions(val != 0);
+            st.set_extensions(if val != 0 {
+                Extensions::Disabled
+            } else {
+                Extensions::Enabled
+            });
         }
 
         fn dec_load_dnn_weights(st: &mut Box<OpusDecoder>) -> Result<(), i32> {
@@ -432,7 +486,9 @@ mod rust_backend {
         }
 
         fn ms_enc_set_bitrate(st: &mut Self::MSEncoder, val: i32) {
-            st.set_bitrate(Bitrate::from(val));
+            if let Ok(bitrate) = Bitrate::try_from(val) {
+                st.set_bitrate(bitrate);
+            }
         }
 
         fn ms_enc_set_bandwidth(st: &mut Self::MSEncoder, val: i32) {
@@ -445,23 +501,27 @@ mod rust_backend {
         }
 
         fn ms_enc_set_vbr(st: &mut Self::MSEncoder, val: i32) {
-            st.set_vbr(val != 0);
+            st.set_rate_control(select_vbr(val, st.rate_control()));
         }
 
         fn ms_enc_set_vbr_constraint(st: &mut Self::MSEncoder, val: i32) {
-            st.set_vbr_constraint(val != 0);
+            let current = st.rate_control();
+            st.set_rate_control(select_constraint(val));
+            if current == RateControl::Cbr {
+                st.set_rate_control(RateControl::Cbr);
+            }
         }
 
         fn ms_enc_set_complexity(st: &mut Self::MSEncoder, val: i32) {
-            st.set_complexity(val).unwrap();
+            st.set_complexity(narrow(val));
         }
 
         fn ms_enc_set_inband_fec(st: &mut Self::MSEncoder, val: i32) {
-            st.set_inband_fec(val).unwrap();
+            st.set_inband_fec(InbandFec::try_from(val).unwrap());
         }
 
         fn ms_enc_set_packet_loss_perc(st: &mut Self::MSEncoder, val: i32) {
-            st.set_packet_loss_perc(val).unwrap();
+            st.set_packet_loss_perc(narrow(val));
         }
 
         fn ms_enc_set_force_channels(st: &mut Self::MSEncoder, val: i32) {
@@ -474,12 +534,20 @@ mod rust_backend {
         }
 
         fn ms_enc_set_dtx(st: &mut Self::MSEncoder, val: i32) {
-            st.set_dtx(val != 0);
+            st.set_dtx(if val != 0 {
+                Dtx::Enabled
+            } else {
+                Dtx::Disabled
+            });
         }
 
         fn ms_enc_set_qext(st: &mut Self::MSEncoder, val: i32) {
             #[cfg(feature = "qext")]
-            st.set_qext(val != 0);
+            st.set_qext(if val != 0 {
+                Qext::Enabled
+            } else {
+                Qext::Disabled
+            });
             #[cfg(not(feature = "qext"))]
             {
                 let _ = st;
@@ -539,11 +607,15 @@ mod rust_backend {
         }
 
         fn ms_dec_set_complexity(st: &mut Self::MSDecoder, val: i32) {
-            st.set_complexity(val).unwrap();
+            st.set_complexity(narrow(val));
         }
 
         fn ms_dec_set_ignore_extensions(st: &mut Self::MSDecoder, val: i32) {
-            st.set_ignore_extensions(val != 0);
+            st.set_extensions(if val != 0 {
+                Extensions::Disabled
+            } else {
+                Extensions::Enabled
+            });
         }
 
         fn opus_multistream_decoder_destroy(_st: Self::MSDecoder) {}

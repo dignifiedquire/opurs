@@ -1,11 +1,13 @@
 mod test_common;
 
 #[cfg(feature = "dnn")]
+use opurs::OsceBwe;
+#[cfg(feature = "dnn")]
 use opurs::internals::OPUS_SET_DRED_DURATION_REQUEST;
 #[cfg(feature = "qext")]
 use opurs::internals::OPUS_SET_QEXT_REQUEST;
 use opurs::{
-    Channels, SampleRate,
+    Channels, Extensions, PhaseInversion, SampleRate,
     internals::{
         OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP,
         OPUS_AUTO, OPUS_BANDWIDTH_FULLBAND, OPUS_BANDWIDTH_MEDIUMBAND, OPUS_BANDWIDTH_NARROWBAND,
@@ -19,11 +21,14 @@ use opurs::{
     opus_packet_get_nb_samples, opus_packet_parse,
     opus_private::{MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_SET_FORCE_MODE_REQUEST},
 };
-use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 #[cfg(feature = "dnn")]
-use opurs_tools::parity::{DredFeatureDecode, OsceBwe};
+use opurs_tools::parity::DredFeatureDecode;
+use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use proptest::{prelude::*, test_runner::TestCaseError};
-use test_common::signal::{Signal, render, signal};
+use test_common::{
+    CONTROL_PROBES,
+    signal::{Signal, render, signal},
+};
 
 #[cfg(not(feature = "qext"))]
 const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000];
@@ -283,8 +288,16 @@ fn decoder_control() -> impl Strategy<Value = DecoderOp> {
     prop_oneof![
         1 => (-40_000..40_000i32).prop_map(DecoderOp::SetGain),
         1 => (-1..=11i32).prop_map(DecoderOp::SetComplexity),
-        1 => any::<bool>().prop_map(DecoderOp::SetPhaseInversionDisabled),
-        1 => any::<bool>().prop_map(DecoderOp::SetIgnoreExtensions),
+        1 => any::<bool>().prop_map(|disabled| DecoderOp::SetPhaseInversion(if disabled {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
+        })),
+        1 => any::<bool>().prop_map(|ignored| DecoderOp::SetExtensions(if ignored {
+            Extensions::Disabled
+        } else {
+            Extensions::Enabled
+        })),
         1 => Just(DecoderOp::Reset),
         osce_bwe_weight() => osce_bwe_control(),
     ]
@@ -522,8 +535,8 @@ fn runs_loss_handling(op: &DecoderOp) -> bool {
         DecoderOp::SetOsceBwe(_) => false,
         DecoderOp::SetGain(_)
         | DecoderOp::SetComplexity(_)
-        | DecoderOp::SetPhaseInversionDisabled(_)
-        | DecoderOp::SetIgnoreExtensions(_)
+        | DecoderOp::SetPhaseInversion(_)
+        | DecoderOp::SetExtensions(_)
         | DecoderOp::Reset => false,
     }
 }
@@ -757,6 +770,17 @@ fn dred_decode_at_extreme_offsets_matches_c() {
             },
         ] {
             pair.apply(&op).expect("matches C");
+        }
+    }
+}
+
+#[test]
+fn typed_complexity_rejects_the_values_c_rejects() {
+    let mut pair = DecoderPair::new(SampleRate::Hz48000, Channels::Stereo).expect("valid decoder");
+    for &value in CONTROL_PROBES {
+        let op = DecoderOp::SetComplexity(value);
+        if let Err(divergence) = pair.apply(&op) {
+            panic!("{op:?}: {divergence:?}");
         }
     }
 }

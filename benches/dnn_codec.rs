@@ -4,6 +4,7 @@
 //! Run with: `cargo bench --features "dnn,builtin-weights" --bench dnn_codec`
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+use opurs::{Complexity, PacketLoss};
 
 const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE: usize = 960; // 20ms at 48kHz
@@ -31,8 +32,8 @@ fn pre_encode_packets(bitrate: i32) -> Vec<Vec<u8>> {
         opurs::Application::Voip,
     )
     .unwrap();
-    enc.set_bitrate(opurs::Bitrate::Bits(bitrate));
-    enc.set_complexity(10).unwrap();
+    enc.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
+    enc.set_complexity(Complexity::try_from(10).unwrap());
 
     let mut packets = Vec::new();
     let mut output = vec![0u8; 4000];
@@ -65,12 +66,12 @@ fn bench_dred_encode(c: &mut Criterion) {
                     opurs::Application::Voip,
                 )
                 .unwrap();
-                enc.set_bitrate(opurs::Bitrate::Bits(bitrate));
-                enc.set_complexity(10).unwrap();
-                enc.set_packet_loss_perc(10).unwrap();
+                enc.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
+                enc.set_complexity(Complexity::try_from(10).unwrap());
+                enc.set_packet_loss_perc(PacketLoss::try_from(10).unwrap());
                 #[cfg(feature = "builtin-weights")]
                 enc.load_dnn_weights().unwrap();
-                enc.set_dred_duration(dred_dur).unwrap();
+                enc.set_dred_duration(opurs::DredDuration::try_from(dred_dur).unwrap());
 
                 let mut output = vec![0u8; 8000];
                 b.iter(|| {
@@ -112,10 +113,10 @@ fn bench_osce_decode(c: &mut Criterion) {
                 let mut dec =
                     opurs::OpusDecoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono)
                         .unwrap();
-                dec.set_complexity(complexity).unwrap();
+                dec.set_complexity(Complexity::try_from(complexity).unwrap());
                 #[cfg(feature = "builtin-weights")]
                 dec.load_dnn_weights().unwrap();
-                dec.set_osce_bwe(true);
+                dec.set_osce_bwe(opurs::OsceBwe::Enabled);
 
                 let mut pcm_out = vec![0i16; FRAME_SIZE];
                 b.iter(|| {
@@ -147,7 +148,7 @@ fn bench_deep_plc(c: &mut Criterion) {
                 let mut dec =
                     opurs::OpusDecoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono)
                         .unwrap();
-                dec.set_complexity(complexity).unwrap();
+                dec.set_complexity(Complexity::try_from(complexity).unwrap());
                 #[cfg(feature = "builtin-weights")]
                 dec.load_dnn_weights().unwrap();
 
@@ -185,9 +186,9 @@ fn bench_qext_encode(c: &mut Criterion) {
             opurs::Application::Audio,
         )
         .unwrap();
-        enc.set_bitrate(opurs::Bitrate::Bits(320000));
-        enc.set_complexity(10).unwrap();
-        enc.set_qext(true);
+        enc.set_bitrate(opurs::Bitrate::BitsPerSecond(320000));
+        enc.set_complexity(Complexity::try_from(10).unwrap());
+        enc.set_qext(opurs::Qext::Enabled);
 
         let mut output = vec![0u8; 8000];
         b.iter(|| {
@@ -213,9 +214,9 @@ fn bench_qext_decode(c: &mut Criterion) {
         opurs::Application::Audio,
     )
     .unwrap();
-    enc.set_bitrate(opurs::Bitrate::Bits(320000));
-    enc.set_complexity(10).unwrap();
-    enc.set_qext(true);
+    enc.set_bitrate(opurs::Bitrate::BitsPerSecond(320000));
+    enc.set_complexity(Complexity::try_from(10).unwrap());
+    enc.set_qext(opurs::Qext::Enabled);
 
     let mut packets = Vec::new();
     let mut output = vec![0u8; 8000];

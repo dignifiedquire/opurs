@@ -24,7 +24,7 @@ use crate::{
         rate::clt_compute_allocation,
         vq::renormalise_vector,
     },
-    error::ErrorCode,
+    error::Error,
     opus::opus_defines::{
         OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET,
     },
@@ -417,17 +417,17 @@ impl OpusCustomDecoder {
         data: &[u8],
         pcm: &mut [i16],
         frame_size: i32,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let channels = self.channels;
         let required = match (frame_size as usize).checked_mul(channels) {
             Some(v) => v,
-            None => return Err(ErrorCode::BadArg),
+            None => return Err(Error::BadArg),
         };
         if pcm.len() < required {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let mut out = vec![0.0f32; required];
         let packet = if data.is_empty() { None } else { Some(data) };
@@ -444,7 +444,7 @@ impl OpusCustomDecoder {
             None,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
             let n = ret as usize * channels;
@@ -465,17 +465,17 @@ impl OpusCustomDecoder {
         data: &[u8],
         pcm: &mut [f32],
         frame_size: i32,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let channels = self.channels;
         let required = match (frame_size as usize).checked_mul(channels) {
             Some(v) => v,
-            None => return Err(ErrorCode::BadArg),
+            None => return Err(Error::BadArg),
         };
         if pcm.len() < required {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let packet = if data.is_empty() { None } else { Some(data) };
         let ret = celt_decode_with_ec(
@@ -491,7 +491,7 @@ impl OpusCustomDecoder {
             None,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             Ok(ret as usize)
         }
@@ -507,17 +507,17 @@ impl OpusCustomDecoder {
         data: &[u8],
         pcm: &mut [i32],
         frame_size: i32,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let channels = self.channels;
         let required = match (frame_size as usize).checked_mul(channels) {
             Some(v) => v,
-            None => return Err(ErrorCode::BadArg),
+            None => return Err(Error::BadArg),
         };
         if pcm.len() < required {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let mut out = vec![0.0f32; required];
         let packet = if data.is_empty() { None } else { Some(data) };
@@ -534,7 +534,7 @@ impl OpusCustomDecoder {
             None,
         );
         if ret < 0 {
-            Err(ErrorCode::from(ret))
+            Err(Error::from_code(ret))
         } else {
             for i in 0..(ret as usize * channels) {
                 pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);

@@ -2,9 +2,11 @@
 //!
 //! Upstream C: `src/opus_projection_decoder.c`
 
+#[cfg(feature = "osce")]
+use crate::enums::OsceBwe;
 use crate::{
-    enums::SampleRate,
-    error::ErrorCode,
+    enums::{Bandwidth, Complexity, Extensions, PhaseInversion, SampleRate},
+    error::Error,
     opus::{
         mapping_matrix::MappingMatrix, opus_decoder::OpusDecoder, opus_defines::OPUS_OK,
         opus_multistream_decoder::OpusMSDecoder,
@@ -57,17 +59,17 @@ impl OpusProjectionDecoder {
         streams: i32,
         coupled_streams: i32,
         demixing_matrix: &[u8],
-    ) -> Result<Self, ErrorCode> {
+    ) -> Result<Self, Error> {
         let input_channels = streams + coupled_streams;
         if channels <= 0 || input_channels <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let expected_matrix_size = (input_channels as i64)
             .checked_mul(channels as i64)
             .and_then(|v| v.checked_mul(2))
-            .ok_or(ErrorCode::BadArg)? as usize;
+            .ok_or(Error::BadArg)? as usize;
         if demixing_matrix.len() != expected_matrix_size {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let demixing_matrix =
@@ -114,7 +116,7 @@ impl OpusProjectionDecoder {
                 *self = st;
                 OPUS_OK
             }
-            Err(err) => err.into(),
+            Err(err) => err.code(),
         }
     }
 
@@ -127,22 +129,22 @@ impl OpusProjectionDecoder {
         pcm: &mut [i16],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         // Match upstream short-decode behavior: decode native streams with soft clipping enabled.
         let (stream_pcm, decoded) = self
             .decoder
             .decode_streams_native(data, frame_size as i32, decode_fec, 1)
-            .map_err(ErrorCode::from)?;
+            .map_err(Error::from_code)?;
 
         let mut input_pcm = vec![0f32; decoded * input_channels];
         let coupled = self.coupled_streams as usize;
@@ -184,15 +186,15 @@ impl OpusProjectionDecoder {
         pcm: &mut [f32],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let mut input_pcm = vec![0f32; frame_size * input_channels];
@@ -225,15 +227,15 @@ impl OpusProjectionDecoder {
         pcm: &mut [i32],
         frame_size: i32,
         decode_fec: bool,
-    ) -> Result<usize, ErrorCode> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
         let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
-            return Err(ErrorCode::BadArg);
+            return Err(Error::BadArg);
         }
 
         let mut input_pcm = vec![0f32; frame_size * input_channels];
@@ -260,37 +262,37 @@ impl OpusProjectionDecoder {
     /// Set decode gain.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_gain(&mut self, gain: i32) -> Result<(), ErrorCode> {
+    pub fn set_gain(&mut self, gain: i32) -> Result<(), Error> {
         self.decoder.set_gain(gain)
     }
 
     /// Set decoder complexity.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_complexity(&mut self, complexity: i32) -> Result<(), ErrorCode> {
-        self.decoder.set_complexity(complexity)
+    pub fn set_complexity(&mut self, complexity: Complexity) {
+        self.decoder.set_complexity(complexity);
     }
 
     /// Enable or disable phase inversion in intensity stereo.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_phase_inversion_disabled(&mut self, disabled: bool) {
-        self.decoder.set_phase_inversion_disabled(disabled);
+    pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
+        self.decoder.set_phase_inversion(phase_inversion);
     }
 
     /// Enable or disable packet extension parsing.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn set_ignore_extensions(&mut self, ignore: bool) {
-        self.decoder.set_ignore_extensions(ignore);
+    pub fn set_extensions(&mut self, extensions: Extensions) {
+        self.decoder.set_extensions(extensions);
     }
 
     /// Enable or disable OSCE bandwidth extension.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn set_osce_bwe(&mut self, enabled: bool) {
-        self.decoder.set_osce_bwe(enabled);
+    pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
+        self.decoder.set_osce_bwe(bwe);
     }
 
     /// Reset decoder state.
@@ -314,32 +316,32 @@ impl OpusProjectionDecoder {
         self.decoder.gain()
     }
 
-    /// Return decoder output sample rate in Hz.
+    /// Return decoder output sample rate.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn sample_rate(&self) -> i32 {
+    pub fn sample_rate(&self) -> SampleRate {
         self.decoder.sample_rate()
     }
 
     /// Return current complexity setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn complexity(&self) -> i32 {
+    pub fn complexity(&self) -> Complexity {
         self.decoder.complexity()
     }
 
     /// Return bandwidth of the last decoded packet.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn bandwidth(&self) -> i32 {
+    pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.decoder.bandwidth()
     }
 
-    /// Return whether phase inversion is disabled.
+    /// Return the phase inversion setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn phase_inversion_disabled(&self) -> bool {
-        self.decoder.phase_inversion_disabled()
+    pub fn phase_inversion(&self) -> PhaseInversion {
+        self.decoder.phase_inversion()
     }
 
     /// Return duration of last decoded packet in samples per channel.
@@ -349,32 +351,32 @@ impl OpusProjectionDecoder {
         self.decoder.last_packet_duration()
     }
 
-    /// Return whether packet extensions are ignored.
+    /// Return the packet extension setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn ignore_extensions(&self) -> bool {
-        self.decoder.ignore_extensions()
+    pub fn extensions(&self) -> Extensions {
+        self.decoder.extensions()
     }
 
     /// Return whether OSCE BWE is enabled.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[cfg(feature = "osce")]
-    pub fn osce_bwe(&self) -> bool {
+    pub fn osce_bwe(&self) -> OsceBwe {
         self.decoder.osce_bwe()
     }
 
     /// Borrow a child stream decoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn decoder_state(&self, stream_id: i32) -> Result<&OpusDecoder, ErrorCode> {
+    pub fn decoder_state(&self, stream_id: i32) -> Result<&OpusDecoder, Error> {
         self.decoder.decoder_state(stream_id)
     }
 
     /// Mutably borrow a child stream decoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusDecoder, ErrorCode> {
+    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusDecoder, Error> {
         self.decoder.decoder_state_mut(stream_id)
     }
 }

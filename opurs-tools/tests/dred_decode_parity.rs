@@ -57,7 +57,7 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
     let c_ret = unsafe {
         libopus_sys::opus_decoder_dred_decode_float(c_dec, ptr::null(), 0, c_out.as_mut_ptr(), 960)
     };
-    // Method returns Result<usize, ErrorCode>; C returns i32. Compare raw values.
+    // The method returns a Result and C an i32, so the raw values are compared.
     let rust_ret_raw = match rust_ret {
         Ok(n) => n as i32,
         Err(e) => i32::from(e),

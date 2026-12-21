@@ -3,7 +3,8 @@
 //! Upstream C: `tests/opus_encode_regressions.c`
 
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, OpusEncoder, OpusMSEncoder, OpusProjectionEncoder,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, InbandFec, LsbDepth, OpusEncoder,
+    OpusMSEncoder, OpusProjectionEncoder, PacketLoss, PhaseInversion, Prediction, RateControl,
     SampleRate, Signal,
 };
 
@@ -40,24 +41,23 @@ fn regression_mscbr_encode_fail10() {
         254,
         1,
         &mapping,
-        Application::LowDelay,
+        Application::RestrictedLowDelay,
     )
     .expect("multistream encoder create failed");
 
     enc.set_signal(Some(Signal::Voice));
-    enc.set_vbr(false);
-    enc.set_vbr_constraint(false);
-    enc.set_prediction_disabled(false);
+    enc.set_rate_control(RateControl::Cbr);
+    enc.set_prediction(Prediction::Enabled);
     let _ = enc.set_force_channels(Some(Channels::Stereo));
-    enc.set_phase_inversion_disabled(true);
-    enc.set_dtx(true);
-    let _ = enc.set_complexity(2);
+    enc.set_phase_inversion(PhaseInversion::Disabled);
+    enc.set_dtx(Dtx::Enabled);
+    enc.set_complexity(Complexity::try_from(2).unwrap());
     enc.set_max_bandwidth(Bandwidth::Narrowband);
     enc.set_bandwidth(None);
-    let _ = enc.set_lsb_depth(14);
-    let _ = enc.set_inband_fec(0);
-    let _ = enc.set_packet_loss_perc(57);
-    enc.set_bitrate(Bitrate::Bits(3_642_675));
+    enc.set_lsb_depth(LsbDepth::try_from(14).unwrap());
+    enc.set_inband_fec(InbandFec::Disabled);
+    enc.set_packet_loss_perc(PacketLoss::try_from(57).unwrap());
+    enc.set_bitrate(Bitrate::BitsPerSecond(3_642_675));
 
     let pcm = vec![0i16; 20 * 255];
     let mut data = vec![0u8; 627_300];
@@ -78,24 +78,23 @@ fn regression_mscbr_encode_fail() {
         189,
         3,
         &mapping,
-        Application::LowDelay,
+        Application::RestrictedLowDelay,
     )
     .expect("multistream encoder create failed");
 
     enc.set_signal(Some(Signal::Music));
-    enc.set_vbr(false);
-    enc.set_vbr_constraint(false);
-    enc.set_prediction_disabled(false);
+    enc.set_rate_control(RateControl::Cbr);
+    enc.set_prediction(Prediction::Enabled);
     let _ = enc.set_force_channels(None);
-    enc.set_phase_inversion_disabled(false);
-    enc.set_dtx(false);
-    let _ = enc.set_complexity(0);
+    enc.set_phase_inversion(PhaseInversion::Enabled);
+    enc.set_dtx(Dtx::Disabled);
+    enc.set_complexity(Complexity::try_from(0).unwrap());
     enc.set_max_bandwidth(Bandwidth::Mediumband);
     enc.set_bandwidth(None);
-    let _ = enc.set_lsb_depth(8);
-    let _ = enc.set_inband_fec(0);
-    let _ = enc.set_packet_loss_perc(0);
-    enc.set_bitrate(Bitrate::Bits(15_360));
+    enc.set_lsb_depth(LsbDepth::try_from(8).unwrap());
+    enc.set_inband_fec(InbandFec::Disabled);
+    enc.set_packet_loss_perc(PacketLoss::try_from(0).unwrap());
+    enc.set_bitrate(Bitrate::BitsPerSecond(15_360));
 
     let pcm = vec![0i16; 20 * 192];
     let mut data = vec![0u8; 472_320];
@@ -111,7 +110,7 @@ fn regression_mscbr_encode_fail() {
 fn regression_analysis_overflow() {
     let mut enc = OpusEncoder::new(SampleRate::Hz16000, Channels::Stereo, Application::Audio)
         .expect("encoder create failed");
-    enc.set_complexity(10).expect("set complexity failed");
+    enc.set_complexity(Complexity::try_from(10).unwrap());
 
     let pcm = vec![1e9f32; 320 * 2];
     let mut data = [0u8; 200];
@@ -135,7 +134,7 @@ fn regression_projection_overflow2() {
         3,
         &mut streams,
         &mut coupled_streams,
-        Application::LowDelay,
+        Application::RestrictedLowDelay,
     )
     .expect("projection encoder create failed");
 
@@ -194,8 +193,12 @@ fn regression_projection_overflow3() {
 #[cfg(feature = "qext")]
 #[test]
 fn regression_qext_stereo_overflow() {
-    let mut enc = OpusEncoder::new(SampleRate::Hz96000, Channels::Stereo, Application::LowDelay)
-        .expect("encoder create failed");
+    let mut enc = OpusEncoder::new(
+        SampleRate::Hz96000,
+        Channels::Stereo,
+        Application::RestrictedLowDelay,
+    )
+    .expect("encoder create failed");
 
     let pcm = vec![32767i16; 11_520 * 2];
     let mut data = [0u8; 2000];
@@ -212,8 +215,8 @@ fn regression_qext_stereo_overflow() {
 fn regression_qext_repacketize_fail() {
     let mut enc = OpusEncoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)
         .expect("encoder create failed");
-    enc.set_vbr(false);
-    enc.set_qext(true);
+    enc.set_rate_control(RateControl::Cbr);
+    enc.set_qext(opurs::Qext::Enabled);
     enc.set_bitrate(Bitrate::Max);
 
     let mut pcm = vec![0i16; 960];
@@ -249,17 +252,16 @@ fn regression_celt_ec_internal_error() {
     .expect("surround encoder create failed");
 
     enc.set_signal(Some(Signal::Music));
-    enc.set_vbr(false);
-    enc.set_vbr_constraint(false);
-    enc.set_prediction_disabled(true);
-    enc.set_phase_inversion_disabled(false);
-    enc.set_dtx(false);
-    let _ = enc.set_complexity(0);
+    enc.set_rate_control(RateControl::Cbr);
+    enc.set_prediction(Prediction::Disabled);
+    enc.set_phase_inversion(PhaseInversion::Enabled);
+    enc.set_dtx(Dtx::Disabled);
+    enc.set_complexity(Complexity::try_from(0).unwrap());
     enc.set_max_bandwidth(Bandwidth::Narrowband);
     enc.set_bandwidth(None);
-    let _ = enc.set_lsb_depth(8);
-    let _ = enc.set_inband_fec(0);
-    let _ = enc.set_packet_loss_perc(0);
+    enc.set_lsb_depth(LsbDepth::try_from(8).unwrap());
+    enc.set_inband_fec(InbandFec::Disabled);
+    enc.set_packet_loss_perc(PacketLoss::try_from(0).unwrap());
     enc.set_bitrate(Bitrate::Auto);
 
     let mut data = vec![0u8; 2460];
@@ -274,18 +276,17 @@ fn regression_celt_ec_internal_error() {
 
     for idx in 0..4u32 {
         enc.set_signal(Some(Signal::Music));
-        enc.set_vbr(false);
-        enc.set_vbr_constraint(true);
-        enc.set_prediction_disabled(true);
-        enc.set_phase_inversion_disabled(false);
-        enc.set_dtx(true);
-        let _ = enc.set_complexity(10);
+        enc.set_rate_control(RateControl::Cbr);
+        enc.set_prediction(Prediction::Disabled);
+        enc.set_phase_inversion(PhaseInversion::Enabled);
+        enc.set_dtx(Dtx::Enabled);
+        enc.set_complexity(Complexity::try_from(10).unwrap());
         enc.set_max_bandwidth(Bandwidth::Fullband);
         enc.set_bandwidth(Some(Bandwidth::Fullband));
-        let _ = enc.set_lsb_depth(18);
-        let _ = enc.set_inband_fec(1);
-        let _ = enc.set_packet_loss_perc(90);
-        enc.set_bitrate(Bitrate::Bits(280_130));
+        enc.set_lsb_depth(LsbDepth::try_from(18).unwrap());
+        enc.set_inband_fec(InbandFec::Enabled);
+        enc.set_packet_loss_perc(PacketLoss::try_from(90).unwrap());
+        enc.set_bitrate(Bitrate::BitsPerSecond(280_130));
 
         let mut pcm = mostly_constant_pcm_i16(160, -9510, 0xABCD_0000u32.wrapping_add(idx));
         if !pcm.is_empty() {
@@ -302,18 +303,17 @@ fn regression_celt_ec_internal_error() {
     }
 
     enc.set_signal(Some(Signal::Voice));
-    enc.set_vbr(false);
-    enc.set_vbr_constraint(true);
-    enc.set_prediction_disabled(true);
-    enc.set_phase_inversion_disabled(true);
-    enc.set_dtx(true);
-    let _ = enc.set_complexity(0);
+    enc.set_rate_control(RateControl::Cbr);
+    enc.set_prediction(Prediction::Disabled);
+    enc.set_phase_inversion(PhaseInversion::Disabled);
+    enc.set_dtx(Dtx::Enabled);
+    enc.set_complexity(Complexity::try_from(0).unwrap());
     enc.set_max_bandwidth(Bandwidth::Narrowband);
     enc.set_bandwidth(None);
-    let _ = enc.set_lsb_depth(12);
-    let _ = enc.set_inband_fec(0);
-    let _ = enc.set_packet_loss_perc(41);
-    enc.set_bitrate(Bitrate::Bits(21_425));
+    enc.set_lsb_depth(LsbDepth::try_from(12).unwrap());
+    enc.set_inband_fec(InbandFec::Disabled);
+    enc.set_packet_loss_perc(PacketLoss::try_from(41).unwrap());
+    enc.set_bitrate(Bitrate::BitsPerSecond(21_425));
     let pcm_last = patterned_pcm_i16(40, 0xCAFE_BABE);
     let data_len = enc
         .encode(&pcm_last, 40, &mut data)
@@ -342,18 +342,17 @@ fn regression_surround_analysis_uninit() {
     .expect("surround encoder create failed");
 
     enc.set_signal(Some(Signal::Voice));
-    enc.set_vbr(true);
-    enc.set_vbr_constraint(true);
-    enc.set_prediction_disabled(false);
+    enc.set_rate_control(RateControl::ConstrainedVbr);
+    enc.set_prediction(Prediction::Enabled);
     let _ = enc.set_force_channels(None);
-    enc.set_phase_inversion_disabled(false);
-    enc.set_dtx(false);
-    let _ = enc.set_complexity(0);
+    enc.set_phase_inversion(PhaseInversion::Enabled);
+    enc.set_dtx(Dtx::Disabled);
+    enc.set_complexity(Complexity::try_from(0).unwrap());
     enc.set_max_bandwidth(Bandwidth::Narrowband);
     enc.set_bandwidth(Some(Bandwidth::Narrowband));
-    let _ = enc.set_lsb_depth(8);
-    let _ = enc.set_inband_fec(1);
-    enc.set_bitrate(Bitrate::Bits(84_315));
+    enc.set_lsb_depth(LsbDepth::try_from(8).unwrap());
+    enc.set_inband_fec(InbandFec::Enabled);
+    enc.set_bitrate(Bitrate::BitsPerSecond(84_315));
 
     let mut data = vec![0u8; 7380];
     let pcm0 = patterned_pcm_i16(960 * 3, 0x00C0_FFEE);
@@ -366,19 +365,18 @@ fn regression_surround_analysis_uninit() {
     );
 
     enc.set_signal(Some(Signal::Music));
-    enc.set_vbr(true);
-    enc.set_vbr_constraint(false);
-    enc.set_prediction_disabled(true);
+    enc.set_rate_control(RateControl::Vbr);
+    enc.set_prediction(Prediction::Disabled);
     let _ = enc.set_force_channels(None);
-    enc.set_phase_inversion_disabled(true);
-    enc.set_dtx(true);
-    let _ = enc.set_complexity(6);
+    enc.set_phase_inversion(PhaseInversion::Disabled);
+    enc.set_dtx(Dtx::Enabled);
+    enc.set_complexity(Complexity::try_from(6).unwrap());
     enc.set_max_bandwidth(Bandwidth::Narrowband);
     enc.set_bandwidth(None);
-    let _ = enc.set_lsb_depth(9);
-    let _ = enc.set_inband_fec(1);
-    let _ = enc.set_packet_loss_perc(5);
-    enc.set_bitrate(Bitrate::Bits(775_410));
+    enc.set_lsb_depth(LsbDepth::try_from(9).unwrap());
+    enc.set_inband_fec(InbandFec::Enabled);
+    enc.set_packet_loss_perc(PacketLoss::try_from(5).unwrap());
+    enc.set_bitrate(Bitrate::BitsPerSecond(775_410));
 
     let pcm1 = mostly_constant_pcm_i16(1440 * 3, -13365, 0x0BAD_F00D);
     let data_len = enc
@@ -416,7 +414,7 @@ fn regression_projection_overflow() {
         Application::Audio,
     )
     .expect("projection encoder create failed");
-    enc.set_qext(true);
+    enc.set_qext(opurs::Qext::Enabled);
 
     let pcm = patterned_pcm_i16(1920 * 36, 0xDEAD_BEEF);
     let mut data = vec![0u8; 10_000];
@@ -442,8 +440,8 @@ fn regression_projection_overflow4() {
         Application::Audio,
     )
     .expect("projection encoder create failed");
-    enc.set_qext(true);
-    enc.set_bitrate(Bitrate::Bits(256_000));
+    enc.set_qext(opurs::Qext::Enabled);
+    enc.set_bitrate(Bitrate::BitsPerSecond(256_000));
 
     let pcm = mostly_constant_pcm_i16(480 * 36, -32640, 0xBADC_0FFE);
     let mut data = vec![0u8; 1000];
@@ -471,13 +469,13 @@ fn regression_qext_dred_combination() {
         Application::Voip,
     )
     .expect("surround encoder create failed");
-    let _ = enc.set_complexity(3);
-    let _ = enc.set_packet_loss_perc(12);
-    enc.set_qext(true);
+    enc.set_complexity(Complexity::try_from(3).unwrap());
+    enc.set_packet_loss_perc(PacketLoss::try_from(12).unwrap());
+    enc.set_qext(opurs::Qext::Enabled);
     if let Ok(stream_enc) = enc.encoder_state_mut(0) {
-        let _ = stream_enc.set_dred_duration(103);
+        stream_enc.set_dred_duration(opurs::DredDuration::try_from(103).unwrap());
     }
-    enc.set_bitrate(Bitrate::Bits(755_850));
+    enc.set_bitrate(Bitrate::BitsPerSecond(755_850));
 
     let mut pcm = mostly_constant_pcm_i16(320 * 5, -2057, 0xA11C_E55E);
     if pcm.len() >= 25 {

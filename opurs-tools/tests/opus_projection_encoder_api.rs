@@ -5,7 +5,8 @@ use std::{
 };
 
 use opurs::{
-    Application, Channels, OpusProjectionEncoder, SampleRate, Signal,
+    Application, Channels, Complexity, Dtx, InbandFec, OpusProjectionEncoder, PacketLoss,
+    PhaseInversion, Prediction, RateControl, SampleRate, Signal,
     internals::{
         OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG,
         OPUS_BUFFER_TOO_SMALL, OPUS_GET_APPLICATION_REQUEST, OPUS_GET_COMPLEXITY_REQUEST,
@@ -672,17 +673,16 @@ fn projection_encoder_ctl_value_parity_with_c() {
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
-    rust.set_complexity(6).unwrap();
-    rust.set_application(OPUS_APPLICATION_VOIP).unwrap();
-    rust.set_inband_fec(1).unwrap();
-    rust.set_packet_loss_perc(11).unwrap();
-    rust.set_vbr(true);
-    rust.set_vbr_constraint(true);
-    rust.set_dtx(true);
+    rust.set_complexity(Complexity::try_from(6).unwrap());
+    rust.set_application(Application::Voip).unwrap();
+    rust.set_inband_fec(InbandFec::Enabled);
+    rust.set_packet_loss_perc(PacketLoss::try_from(11).unwrap());
+    rust.set_rate_control(RateControl::ConstrainedVbr);
+    rust.set_dtx(Dtx::Enabled);
     rust.set_force_channels(Some(Channels::Mono)).unwrap();
     rust.set_signal(Some(Signal::Voice));
-    rust.set_prediction_disabled(true);
-    rust.set_phase_inversion_disabled(true);
+    rust.set_prediction(Prediction::Disabled);
+    rust.set_phase_inversion(PhaseInversion::Disabled);
 
     unsafe {
         opus_projection_encoder_ctl(c_ptr, OPUS_SET_COMPLEXITY_REQUEST, 6i32);
@@ -755,20 +755,23 @@ fn projection_encoder_ctl_value_parity_with_c() {
         );
     }
 
-    assert_eq!(rust.complexity(), c_complexity);
-    assert_eq!(rust.application(), c_application);
-    assert_eq!(rust.inband_fec(), c_fec);
-    assert_eq!(rust.packet_loss_perc(), c_loss);
-    assert_eq!(rust.vbr() as i32, c_vbr);
-    assert_eq!(rust.vbr_constraint() as i32, c_cvbr);
-    assert_eq!(rust.dtx() as i32, c_dtx);
+    assert_eq!(i32::from(rust.complexity().get()), c_complexity);
+    assert_eq!(i32::from(rust.application()), c_application);
+    assert_eq!(i32::from(rust.inband_fec()), c_fec);
+    assert_eq!(i32::from(rust.packet_loss_perc().get()), c_loss);
+    assert_eq!(i32::from(rust.rate_control() != RateControl::Cbr), c_vbr);
+    assert_eq!(
+        i32::from(rust.rate_control() == RateControl::ConstrainedVbr),
+        c_cvbr
+    );
+    assert_eq!(i32::from(rust.dtx()), c_dtx);
     assert_eq!(
         rust.force_channels().map_or(OPUS_AUTO, i32::from),
         c_force_channels
     );
     assert_eq!(rust.signal().map_or(OPUS_AUTO, i32::from), c_signal);
-    assert_eq!(rust.prediction_disabled() as i32, c_pred_disabled);
-    assert_eq!(rust.phase_inversion_disabled() as i32, c_phase_inv_disabled);
+    assert_eq!(i32::from(rust.prediction()), c_pred_disabled);
+    assert_eq!(i32::from(rust.phase_inversion()), c_phase_inv_disabled);
 
     unsafe { opus_projection_encoder_destroy(c_ptr) };
 }
@@ -805,14 +808,8 @@ fn projection_encoder_state_access_parity_with_c() {
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
-    assert_eq!(
-        rust.encoder_state_mut(-1).err(),
-        Some(opurs::ErrorCode::BadArg)
-    );
-    assert_eq!(
-        rust.encoder_state_mut(2).err(),
-        Some(opurs::ErrorCode::BadArg)
-    );
+    assert_eq!(rust.encoder_state_mut(-1).err(), Some(opurs::Error::BadArg));
+    assert_eq!(rust.encoder_state_mut(2).err(), Some(opurs::Error::BadArg));
 
     let mut c_state: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
     let c_bad_neg = unsafe {
@@ -859,8 +856,7 @@ fn projection_encoder_state_access_parity_with_c() {
 
     rust.encoder_state_mut(1)
         .expect("rust stream1")
-        .set_complexity(3)
-        .expect("set complexity");
+        .set_complexity(Complexity::try_from(3).unwrap());
     unsafe {
         libopus_sys::opus_encoder_ctl(c_state1, OPUS_SET_COMPLEXITY_REQUEST, 3i32);
     }
@@ -879,8 +875,8 @@ fn projection_encoder_state_access_parity_with_c() {
         libopus_sys::opus_encoder_ctl(c_state0, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c0 as *mut _);
         libopus_sys::opus_encoder_ctl(c_state1, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c1 as *mut _);
     }
-    assert_eq!(rust_c0, c_c0);
-    assert_eq!(rust_c1, c_c1);
+    assert_eq!(i32::from(rust_c0.get()), c_c0);
+    assert_eq!(i32::from(rust_c1.get()), c_c1);
     assert_ne!(rust_c0, rust_c1);
 
     unsafe { opus_projection_encoder_destroy(c_ptr) };

@@ -1,4 +1,7 @@
-use opurs::{Application, Bitrate, Channels, OpusDecoder, OpusEncoder, SampleRate};
+use opurs::{
+    Application, Bitrate, Channels, Dtx, InbandFec, OpusDecoder, OpusEncoder, PacketLoss,
+    SampleRate,
+};
 
 fn c_has_lbrr(packet: &[u8]) -> i32 {
     unsafe { libopus_sys::opus_packet_has_lbrr(packet.as_ptr(), packet.len() as i32) }
@@ -19,7 +22,7 @@ fn packet_has_lbrr_matches_c_for_fixed_packets() {
 
     for packet in packets {
         let c = c_has_lbrr(packet);
-        // Convert Result<bool, ErrorCode> to i32 to compare with C
+        // Convert Result<bool, Error> to i32 to compare with C
         let rust = match OpusDecoder::packet_has_lbrr(packet) {
             Ok(v) => v as i32,
             Err(e) => i32::from(e),
@@ -32,10 +35,10 @@ fn packet_has_lbrr_matches_c_for_fixed_packets() {
 fn packet_has_lbrr_matches_c_on_real_encoded_packets_and_finds_lbrr() {
     let mut enc =
         OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip).expect("encoder");
-    enc.set_inband_fec(1).expect("set inband fec");
-    enc.set_packet_loss_perc(40).expect("set packet loss");
-    enc.set_bitrate(Bitrate::Bits(32_000));
-    enc.set_dtx(false);
+    enc.set_inband_fec(InbandFec::Enabled);
+    enc.set_packet_loss_perc(PacketLoss::try_from(40).unwrap());
+    enc.set_bitrate(Bitrate::BitsPerSecond(32_000));
+    enc.set_dtx(Dtx::Disabled);
 
     let frame_size = 960usize;
     let mut pcm = vec![0i16; frame_size];

@@ -9,15 +9,15 @@
 mod test_common;
 
 use opurs::{
-    Channels, ErrorCode, OpusDecoder, SampleRate, opus_packet_get_nb_channels, opus_pcm_soft_clip,
+    Channels, Error, OpusDecoder, SampleRate, opus_packet_get_nb_channels, opus_pcm_soft_clip,
 };
-use test_common::{TestRng, debruijn2};
+use test_common::{TestRng, debruijn2, error_code};
 
-/// Convert a Result<usize, ErrorCode> to i32, matching the C API convention.
-fn res_to_i32(r: Result<usize, ErrorCode>) -> i32 {
+/// Convert a Result<usize, Error> to i32, matching the C API convention.
+fn res_to_i32(r: Result<usize, Error>) -> i32 {
     match r {
         Ok(v) => v as i32,
-        Err(e) => i32::from(e),
+        Err(e) => error_code(e),
     }
 }
 
