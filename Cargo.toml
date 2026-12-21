@@ -33,7 +33,6 @@ num-complex = { version = "0.4.6", features = ["bytemuck"] }
 # for casting slices between different types
 bytemuck = "1.16.1"
 
-nalgebra = "0.33.0"
 
 # idiomatic error types
 thiserror = "2"
