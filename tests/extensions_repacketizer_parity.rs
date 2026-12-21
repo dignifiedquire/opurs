@@ -1,10 +1,9 @@
 use opurs::{
-    Application, Channels, OpusEncoder, OpusRepacketizer, SampleRate,
+    Application, Channels, Error, OpusEncoder, OpusRepacketizer, SampleRate,
     internals::{
-        OPUS_BAD_ARG, OpusExtensionData, opus_packet_extensions_count,
-        opus_packet_extensions_count_ext, opus_packet_extensions_generate,
-        opus_packet_extensions_parse, opus_packet_extensions_parse_ext, opus_packet_pad_impl,
-        opus_packet_parse_impl,
+        OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
+        opus_packet_extensions_generate, opus_packet_extensions_parse,
+        opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
 };
 
@@ -181,7 +180,7 @@ fn repacketizer_preserves_extensions_across_concatenation() {
 fn packet_pad_impl_rejects_len_beyond_buffer() {
     let mut packet = vec![0u8; 4];
     let ret = opus_packet_pad_impl(&mut packet, 5, 6, true, &[]);
-    assert_eq!(ret, OPUS_BAD_ARG);
+    assert_eq!(ret, Error::BadArg as i32);
 }
 
 #[test]
@@ -189,5 +188,5 @@ fn packet_pad_impl_rejects_new_len_beyond_buffer() {
     let mut packet = vec![0u8; 4];
     packet[0] = 0xF8;
     let ret = opus_packet_pad_impl(&mut packet, 1, 5, true, &[]);
-    assert_eq!(ret, OPUS_BAD_ARG);
+    assert_eq!(ret, Error::BadArg as i32);
 }

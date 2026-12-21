@@ -10,9 +10,7 @@ use crate::{
     error::Error,
     opus::{
         opus_decoder::{OpusDecoder, opus_packet_get_nb_samples_raw},
-        opus_defines::{
-            OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET, OPUS_OK,
-        },
+        opus_defines::OPUS_OK,
         opus_multistream::OpusMultistreamLayout,
         packet::opus_packet_parse_impl,
     },
@@ -244,20 +242,20 @@ impl OpusMSDecoder {
         soft_clip: i32,
     ) -> Result<(Vec<Vec<f32>>, usize), i32> {
         if frame_size <= 0 {
-            return Err(OPUS_BAD_ARG);
+            return Err(Error::BadArg as i32);
         }
 
         let do_plc = data.is_empty();
         // Upstream limits the frame size to 120 ms before decoding any stream.
         let mut frame_size = frame_size.min(self.max_decode_frame_size());
         if !do_plc && data.len() < (2 * self.layout.streams() - 1) as usize {
-            return Err(OPUS_INVALID_PACKET);
+            return Err(Error::InvalidPacket as i32);
         }
         if !do_plc {
             let samples =
                 multistream_packet_validate(data, self.layout.streams(), self.sample_rate)?;
             if samples > frame_size {
-                return Err(OPUS_BUFFER_TOO_SMALL);
+                return Err(Error::BufferTooSmall as i32);
             }
         }
 
@@ -272,7 +270,7 @@ impl OpusMSDecoder {
                 1usize
             };
             if !do_plc && remaining <= 0 {
-                return Err(OPUS_INTERNAL_ERROR);
+                return Err(Error::InternalError as i32);
             }
             let mut tmp = vec![0f32; frame_size as usize * stream_channels];
             let self_delimited = stream_id + 1 != self.layout.streams() as usize;
@@ -298,7 +296,7 @@ impl OpusMSDecoder {
 
             if !do_plc {
                 if packet_offset <= 0 || packet_offset > remaining {
-                    return Err(OPUS_INVALID_PACKET);
+                    return Err(Error::InvalidPacket as i32);
                 }
                 payload = &payload[packet_offset as usize..];
                 remaining -= packet_offset;
@@ -449,7 +447,7 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
 
     for stream_idx in 0..nb_streams {
         if remaining <= 0 {
-            return Err(OPUS_INVALID_PACKET);
+            return Err(Error::InvalidPacket as i32);
         }
 
         let mut toc = 0u8;
@@ -469,12 +467,12 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
             return Err(count);
         }
         if packet_offset <= 0 || packet_offset > remaining {
-            return Err(OPUS_INVALID_PACKET);
+            return Err(Error::InvalidPacket as i32);
         }
 
         let tmp_samples = opus_packet_get_nb_samples_raw(&payload[..packet_offset as usize], fs);
         if stream_idx != 0 && samples != tmp_samples {
-            return Err(OPUS_INVALID_PACKET);
+            return Err(Error::InvalidPacket as i32);
         }
         samples = tmp_samples;
         payload = &payload[packet_offset as usize..];

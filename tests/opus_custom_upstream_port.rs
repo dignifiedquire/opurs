@@ -12,10 +12,9 @@ use std::{
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Bitrate, Channels, Complexity, LsbDepth, OpusCustomDecoder, OpusCustomEncoder,
-    OpusDecoder, OpusEncoder, PacketLoss, RateControl, SampleRate,
+    Application, Bitrate, Channels, Complexity, Error, LsbDepth, OpusCustomDecoder,
+    OpusCustomEncoder, OpusDecoder, OpusEncoder, PacketLoss, RateControl, SampleRate,
     arch::opus_select_arch,
-    internals::{OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_BUFFER_TOO_SMALL, OPUS_INVALID_PACKET},
 };
 use test_common::{TestRng, error_code};
 
@@ -332,9 +331,9 @@ fn run_case(mut enc: RustEncoder, mut dec: RustDecoder, cfg: &RunConfig, rng: &m
         let err = decode_corrupt_i16(&mut dec_copy, &corrupt, cfg.frame_size as i32, cfg.channels);
         assert!(
             err > 0
-                || err == OPUS_BAD_ARG
-                || err == OPUS_INVALID_PACKET
-                || err == OPUS_BUFFER_TOO_SMALL,
+                || err == Error::BadArg as i32
+                || err == Error::InvalidPacket as i32
+                || err == Error::BufferTooSmall as i32,
             "unexpected corrupt-stream decode result: {err}"
         );
 
@@ -373,7 +372,7 @@ fn custom_upstream_mixed_api_matrix() {
         64000,
         96000,
         510000,
-        OPUS_BITRATE_MAX,
+        i32::from(Bitrate::Max),
     ];
     let vbr_values = [false, true, true];
     let vbr_constraint_values = [false, true, true];

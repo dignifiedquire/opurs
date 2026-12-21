@@ -18,10 +18,7 @@ use crate::{
     error::Error,
     opus::{
         analysis::DownmixInput,
-        opus_defines::{
-            OPUS_APPLICATION_RESTRICTED_SILK, OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL,
-            OPUS_FRAMESIZE_ARG, OPUS_INTERNAL_ERROR, OPUS_OK, OPUS_UNIMPLEMENTED,
-        },
+        opus_defines::{OPUS_FRAMESIZE_ARG, OPUS_OK},
         opus_encoder::{OpusEncoder, bitrate_to_bits, bits_to_bitrate, frame_size_select},
         opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
         repacketizer::OpusRepacketizer,
@@ -937,7 +934,7 @@ impl OpusMSEncoder {
         let application = self.config.application();
         let mut max_data_bytes = i32::try_from(data.len()).unwrap_or(i32::MAX);
         let Some(first) = self.encoders.first() else {
-            return OPUS_BAD_ARG;
+            return Error::BadArg as i32;
         };
         let fs = first.fs;
         let vbr = first.use_vbr;
@@ -950,7 +947,7 @@ impl OpusMSEncoder {
             fs,
         );
         if frame_size <= 0 {
-            return OPUS_BAD_ARG;
+            return Error::BadArg as i32;
         }
 
         // The smallest packet the encoder can produce, with an extra ToC byte per stream for
@@ -960,12 +957,12 @@ impl OpusMSEncoder {
             smallest_packet += streams;
         }
         if max_data_bytes < smallest_packet {
-            return OPUS_BUFFER_TOO_SMALL;
+            return Error::BufferTooSmall as i32;
         }
         let mut buf = vec![0f32; 2 * frame_size as usize];
 
         let surround_masks = self.mapping_type == MappingType::Surround
-            && application != OPUS_APPLICATION_RESTRICTED_SILK;
+            && application != Application::RestrictedSilk as i32;
         let mut band_smr = vec![0f32; 21 * channels as usize];
         if surround_masks {
             surround_analysis(
@@ -1045,7 +1042,7 @@ impl OpusMSEncoder {
                     self.layout().left_channel(s, -1),
                     self.layout().right_channel(s, -1),
                 ) else {
-                    return OPUS_BAD_ARG;
+                    return Error::BadArg as i32;
                 };
                 let channel_count = channels as usize;
                 let size = frame_size as usize;
@@ -1058,7 +1055,7 @@ impl OpusMSEncoder {
                 (left as i32, right as i32)
             } else {
                 let Some(chan) = self.layout().mono_channel(s, -1) else {
-                    return OPUS_BAD_ARG;
+                    return Error::BadArg as i32;
                 };
                 pcm.copy_channel_in(&mut buf, 1, channels as usize, chan, frame_size as usize);
                 if surround_masks {
@@ -1109,7 +1106,7 @@ impl OpusMSEncoder {
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
             let mut rp = OpusRepacketizer::default();
             if rp.cat_impl(&tmp_data[..len as usize], false) != OPUS_OK {
-                return OPUS_INTERNAL_ERROR;
+                return Error::InternalError as i32;
             }
             let last = s == streams - 1;
             let len = rp.out_range_impl(
@@ -1314,7 +1311,7 @@ fn surround_layout(
     mapping: &mut [u8],
 ) -> Result<(), i32> {
     if !(1..=255).contains(&channels) || mapping.len() < channels as usize {
-        return Err(OPUS_BAD_ARG);
+        return Err(Error::BadArg as i32);
     }
 
     match mapping_family {
@@ -1332,7 +1329,7 @@ fn surround_layout(
                 mapping[1] = 1;
                 Ok(())
             }
-            _ => Err(OPUS_UNIMPLEMENTED),
+            _ => Err(Error::Unimplemented as i32),
         },
         1 if channels <= 8 => {
             let layout = VORBIS_MAPPINGS[(channels - 1) as usize];
@@ -1350,7 +1347,7 @@ fn surround_layout(
             Ok(())
         }
         2 => {
-            let (s, c) = validate_ambisonics(channels).ok_or(OPUS_BAD_ARG)?;
+            let (s, c) = validate_ambisonics(channels).ok_or(Error::BadArg as i32)?;
             *streams = s;
             *coupled_streams = c;
 
@@ -1369,7 +1366,7 @@ fn surround_layout(
             }
             Ok(())
         }
-        _ => Err(OPUS_UNIMPLEMENTED),
+        _ => Err(Error::Unimplemented as i32),
     }
 }
 

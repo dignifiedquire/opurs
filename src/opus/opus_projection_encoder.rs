@@ -13,7 +13,7 @@ use crate::{
     opus::{
         analysis::DownmixInput,
         mapping_matrix::MappingMatrix,
-        opus_defines::{OPUS_BAD_ARG, OPUS_OK},
+        opus_defines::OPUS_OK,
         opus_encoder::OpusEncoder,
         opus_multistream_encoder::{ChannelSource, OpusMSEncoder},
         projection_matrices::projection_matrices_for_order_plus_one,
@@ -39,7 +39,7 @@ pub struct OpusProjectionEncoder {
 fn get_order_plus_one_from_channels(channels: i32) -> Result<i32, i32> {
     // Allowed: (1+n)^2 + 2j where n in [0,14], j in {0,1}.
     if !(1..=227).contains(&channels) {
-        return Err(OPUS_BAD_ARG);
+        return Err(Error::BadArg as i32);
     }
     let mut order_plus_one = 0i32;
     while (order_plus_one + 1) * (order_plus_one + 1) <= channels {
@@ -48,14 +48,14 @@ fn get_order_plus_one_from_channels(channels: i32) -> Result<i32, i32> {
     let acn_channels = order_plus_one * order_plus_one;
     let nondiegetic_channels = channels - acn_channels;
     if nondiegetic_channels != 0 && nondiegetic_channels != 2 {
-        return Err(OPUS_BAD_ARG);
+        return Err(Error::BadArg as i32);
     }
     Ok(order_plus_one)
 }
 
 fn get_streams_from_channels(channels: i32, mapping_family: i32) -> Result<(i32, i32, i32), i32> {
     if mapping_family != 3 {
-        return Err(OPUS_BAD_ARG);
+        return Err(Error::BadArg as i32);
     }
     let order_plus_one = get_order_plus_one_from_channels(channels)?;
     let streams = (channels + 1) / 2;
