@@ -3,7 +3,7 @@
 //! All functions require `#[target_feature(enable = "avx2", enable = "fma")]`
 //! and are called only after runtime feature detection confirms AVX2+FMA support.
 //!
-//! Port of `dnn/vec_avx.h` from libopus 1.6.1.
+//! Port of `dnn/vec_avx.h`.
 
 #[cfg(target_arch = "x86")]
 use core::arch::x86::*;

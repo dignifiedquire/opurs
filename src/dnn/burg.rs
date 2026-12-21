@@ -27,7 +27,8 @@ fn silk_energy_flp(data: &[f32]) -> f64 {
     for &x in remainder {
         result += x as f64 * x as f64;
     }
-    debug_assert!(result >= 0.0);
+    #[cfg(feature = "assertions")]
+    assert!(result >= 0.0);
     result
 }
 
@@ -138,12 +139,15 @@ pub fn silk_burg_analysis(
             nrg_b += cab[k + 1] * atmp;
             nrg_f += caf[k + 1] * atmp;
         }
-        debug_assert!(nrg_f > 0.0);
-        debug_assert!(nrg_b > 0.0);
+        #[cfg(feature = "assertions")]
+        assert!(nrg_f > 0.0);
+        #[cfg(feature = "assertions")]
+        assert!(nrg_b > 0.0);
 
         // Calculate reflection coefficient
         let mut rc = -2.0 * num / (nrg_f + nrg_b);
-        debug_assert!(rc > -1.0 && rc < 1.0);
+        #[cfg(feature = "assertions")]
+        assert!(rc > -1.0 && rc < 1.0);
 
         // Update inverse prediction gain
         let tmp1 = inv_gain * (1.0 - rc * rc);
@@ -210,4 +214,18 @@ pub fn silk_burg_analysis(
     // Upstream converts to float before comparing, so a tiny negative energy stays -0.0.
     let nrg_f = nrg_f as f32;
     if 0.0 > nrg_f { 0.0 } else { nrg_f }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(not(feature = "assertions"))]
+    #[test]
+    fn silk_burg_analysis_accepts_nan_input() {
+        let mut a = [0.0; SILK_MAX_ORDER_LPC];
+        let mut x = [0.0; 160];
+        x[10] = f32::NAN;
+        silk_burg_analysis(&mut a, &x, 1e-3, x.len(), 1, SILK_MAX_ORDER_LPC);
+    }
 }

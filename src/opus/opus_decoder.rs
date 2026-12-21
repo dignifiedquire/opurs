@@ -1058,9 +1058,7 @@ fn opus_decode_frame(
         }
         st.range_final = dec.rng;
     }
-    // In older C code: SILK decoded to int16 buffer, then mixed here.
-    // In C 1.6.1: SILK decodes to float directly into pcm, CELT accumulates on top.
-    // The mixing loop is no longer needed.
+    // SILK decodes into `pcm` and CELT accumulates on top of it, so nothing is mixed here.
     let celt_mode = celt_dec.mode;
     let window = &celt_mode.window;
     if redundancy != 0 && celt_to_silk == 0 {

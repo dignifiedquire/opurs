@@ -2107,9 +2107,12 @@ fn celt_decode_body(
     let qext_mode: Option<OpusCustomMode>;
     #[cfg(feature = "qext")]
     {
-        use crate::celt::modes::{compute_qext_mode, data_96000::NB_QEXT_BANDS};
+        use crate::celt::modes::{
+            compute_qext_mode,
+            data_96000::{NB_QEXT_BANDS, QEXT_PAYLOAD_SIZE_CAP},
+        };
 
-        if let Some(payload) = qext_payload {
+        if let Some(payload) = qext_payload.filter(|p| p.len() <= QEXT_PAYLOAD_SIZE_CAP) {
             ext_dec_buf = payload.to_vec();
             ext_dec = ec_dec_init(&mut ext_dec_buf);
             qext_bytes = payload.len() as i32;

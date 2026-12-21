@@ -101,3 +101,31 @@ opurs reproduces these upstream behaviors so that its output stays identical:
   scratch space, so dual stereo overwrites that band; opurs reproduces this.
 - When the budget leaves no room for CELT, the reported final range keeps
   CELT's previous value, as upstream's does.
+
+## Upstream fixes beyond 1.6.1
+
+opurs carries these fixes from upstream libopus commits newer than 1.6.1. Each
+changes behavior only where 1.6.1 reads out of bounds, overflows or aborts, so
+output is unchanged wherever 1.6.1 is defined.
+
+| Upstream | What it guards |
+|---|---|
+| e4f35662, 36cd617b | A DNN weight blob is rejected when a sparse index holds a negative, unaligned or out-of-range position, or a layer takes more than 2048 inputs. No model layer takes more than 768. |
+| 28796b57, part | A FARGAN pitch period below 1 becomes 32, so the pitch loop stays inside its buffer. |
+| e6ea66c2 | The DNN Burg analysis checks its energies and reflection coefficients only with the `assertions` feature. |
+| 93ac0e06, part | The decoder ignores a QEXT payload of 2^25 bytes or more, where the bit budget overflows 32 bits. |
+| 212d66c2, part | The AVX2 delayed-decision quantizer rounds its scalar shifts as `silk_RSHIFT_ROUND` does, without overflow. |
+
+These upstream fixes are not in opurs yet:
+
+| Upstream | Why |
+|---|---|
+| 28796b57, rest | It also clamps FARGAN pitch periods from 1 to 31 and above 256, which 1.6.1 handles. |
+| 4f9a2708 | It clamps decoded DRED latents to -1024 to 1024, where 1.6.1 decodes crafted values up to about 32767. |
+| 431e82cf | It changes the generic `lpcnet_exp2` at -50 and from 50 to 256, where 1.6.1 is defined. |
+| a47aa584 | It ends the DRED encoder's silence scan one latent early, which changes the coded offset for a partly filled buffer. |
+| 831277c0 | It stops `dred_voice_active` at the end of `activity_mem`. 1.6.1 reads the 8 bytes after it, and opurs reproduces that read until a47aa584 lands. |
+| 93ac0e06, rest | It ignores QEXT payloads over 12000 bytes, which 1.6.1 decodes. |
+| 212d66c2, rest | Its SIMD shift rounds without overflow. In 1.6.1 that shift wraps a lane within 2^(bits-1) of `i32::MAX`, so a saturated residual quantizes differently at the AVX2 tier. |
+| 677070ed | It rejects a `frame_size` whose duration check overflows. It changes no defined output and is not ported yet. |
+| 2fdc185d | It zero-fills only the rest of a frame after a failed SILK PLC. It changes no defined output and is not ported yet. |

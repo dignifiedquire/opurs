@@ -12,7 +12,7 @@ pub const SCALE: f32 = 128.0 * 127.0;
 /// Inverse scale factor: `1.0 / (128.0 * 127.0)`
 pub const SCALE_1: f32 = 1.0 / 128.0 / 127.0;
 
-const MAX_INPUTS: usize = 2048;
+pub(crate) const MAX_INPUTS: usize = 2048;
 
 /// The most input columns the int8 kernels accept.
 ///
@@ -36,8 +36,7 @@ pub struct SparseIndex {
 
 impl SparseIndex {
     /// Returns the index if it describes a matrix of `rows` outputs and `cols` inputs.
-    // These checks come from upstream e4f35662, after 1.6.1. The sparse kernels read a negative
-    // position out of bounds.
+    // The sparse kernels would read out of bounds at a negative position.
     pub fn new(idx: Vec<i32>, rows: usize, cols: usize) -> Option<SparseIndex> {
         let nb_inputs = i32::try_from(cols).ok()?;
         let mut remain = i32::try_from(idx.len()).ok()?;

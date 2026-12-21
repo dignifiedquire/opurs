@@ -179,7 +179,7 @@ pub fn celt_cos_norm2(x: f32) -> f32 {
 }
 
 ///
-/// C 1.6.1: `celt_log2(x) * 0.6931471805599453f`
+/// Computed as `celt_log2(x) * 0.6931471805599453f`, as C does.
 /// Upstream C: celt/mathops.h:celt_log
 #[cfg(feature = "osce")]
 #[inline]

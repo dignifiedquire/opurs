@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/mlp.c`
 
-/// Rational approximation of tanh(x), matching upstream v1.6.1.
+/// Returns a rational approximation of tanh(x).
 ///
 /// Upstream C: `src/mlp.c:tansig_approx`
 #[inline]
