@@ -12,7 +12,7 @@ pub const SCALE: f32 = 128.0 * 127.0;
 /// Inverse scale factor: `1.0 / (128.0 * 127.0)`
 pub const SCALE_1: f32 = 1.0 / 128.0 / 127.0;
 
-const MAX_INPUTS: usize = 2048;
+pub(crate) const MAX_INPUTS: usize = 2048;
 
 /// The most input columns the int8 kernels accept.
 ///

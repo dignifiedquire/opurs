@@ -907,6 +907,10 @@ pub fn linear_init(
     nb_inputs: usize,
     nb_outputs: usize,
 ) -> Option<LinearLayer> {
+    // This check comes from upstream 36cd617b, after 1.6.1.
+    if nb_inputs > MAX_INPUTS {
+        return None;
+    }
     let mut layer = LinearLayer {
         nb_inputs,
         nb_outputs,
@@ -1274,6 +1278,45 @@ mod tests {
         }];
         let layer = linear_init(&arrays, "", "", "", "", "idx", "", "", 16, 8);
         assert!(layer.is_none());
+    }
+
+    fn setup_int8_weights(nb_inputs: usize) -> Vec<WeightArray> {
+        vec![WeightArray {
+            name: "w".into(),
+            type_id: WEIGHT_TYPE_INT8,
+            size: nb_inputs * 8,
+            data: vec![0; nb_inputs * 8],
+        }]
+    }
+
+    #[test]
+    fn linear_init_rejects_more_inputs_than_max_inputs() {
+        let fits = linear_init(
+            &setup_int8_weights(2048),
+            "",
+            "",
+            "w",
+            "",
+            "",
+            "",
+            "",
+            2048,
+            8,
+        );
+        assert!(fits.is_some());
+        let too_wide = linear_init(
+            &setup_int8_weights(2049),
+            "",
+            "",
+            "w",
+            "",
+            "",
+            "",
+            "",
+            2049,
+            8,
+        );
+        assert!(too_wide.is_none());
     }
 
     #[test]
