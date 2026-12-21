@@ -155,4 +155,4 @@ cargo clippy --all --all-targets --features tools -- -D warnings
 cargo make format-check
 ```
 
-`cargo make format` formats the workspace and the fuzz crate with the project's rustfmt options; plain `cargo fmt` does not apply them.
+`cargo make format` formats the workspace and the fuzz crate with the project's rustfmt options. Plain `cargo fmt` does not apply them.
