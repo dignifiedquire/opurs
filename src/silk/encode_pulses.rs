@@ -2,8 +2,6 @@
 //!
 //! Upstream c: `silk/encode_pulses.c`
 
-use itertools::izip;
-
 use crate::{
     celt::entenc::{EcEnc, ec_enc_icdf},
     silk::{
@@ -91,11 +89,11 @@ pub fn silk_encode_pulses(
     let mut sum_pulses = [0i32; MAX_ITER];
     let mut n_rshifts = [0i32; MAX_ITER];
 
-    for (abs_pulses_ptr, n_rshifts, sum_pulses) in izip!(
-        abs_pulses[..padded_frame_length].chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH),
-        n_rshifts[..iter].iter_mut(),
-        sum_pulses[..iter].iter_mut()
-    ) {
+    for ((abs_pulses_ptr, n_rshifts), sum_pulses) in abs_pulses[..padded_frame_length]
+        .chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH)
+        .zip(n_rshifts[..iter].iter_mut())
+        .zip(sum_pulses[..iter].iter_mut())
+    {
         *n_rshifts = 0;
         loop {
             let mut pulses_comb: [i32; SHELL_CODEC_FRAME_LENGTH] = [0; 16];
@@ -140,17 +138,14 @@ pub fn silk_encode_pulses(
         let mut rate_level_index = 0;
         let mut min_sum_bits_q5 = i32::MAX;
 
-        for (k, (n_bits_ptr, sum_bits_q5)) in izip!(
-            SILK_PULSES_PER_BLOCK_BITS_Q5.iter(),
-            SILK_RATE_LEVELS_BITS_Q5[(signal_type >> 1) as usize]
-        )
-        .enumerate()
+        for (k, (n_bits_ptr, sum_bits_q5)) in SILK_PULSES_PER_BLOCK_BITS_Q5
+            .iter()
+            .zip(SILK_RATE_LEVELS_BITS_Q5[(signal_type >> 1) as usize])
+            .enumerate()
         {
             let mut sum_bits_q5 = sum_bits_q5 as i32;
 
-            for (&n_rshifts, &sum_pulses) in
-                izip!(n_rshifts[..iter].iter(), sum_pulses[..iter].iter())
-            {
+            for (&n_rshifts, &sum_pulses) in n_rshifts[..iter].iter().zip(&sum_pulses[..iter]) {
                 sum_bits_q5 += n_bits_ptr[if n_rshifts > 0 {
                     SILK_MAX_PULSES + 1
                 } else {
@@ -178,7 +173,7 @@ pub fn silk_encode_pulses(
     /* Sum-Weighted-Pulses Encoding                    */
     /***************************************************/
     let cdf_ptr = &SILK_PULSES_PER_BLOCK_ICDF[rate_level_index];
-    for (&sum_pulse, &n_rshifts) in izip!(&sum_pulses[..iter], &n_rshifts[..iter]) {
+    for (&sum_pulse, &n_rshifts) in sum_pulses[..iter].iter().zip(&n_rshifts[..iter]) {
         if n_rshifts == 0 {
             ec_enc_icdf(ps_range_enc, sum_pulse, cdf_ptr, 8);
         } else {
@@ -205,10 +200,10 @@ pub fn silk_encode_pulses(
     /******************/
     /* Shell Encoding */
     /******************/
-    for (&sum_pulses, abs_pulses_frame) in izip!(
-        &sum_pulses[..iter],
-        abs_pulses[..padded_frame_length].chunks_exact(SHELL_CODEC_FRAME_LENGTH)
-    ) {
+    for (&sum_pulses, abs_pulses_frame) in sum_pulses[..iter]
+        .iter()
+        .zip(abs_pulses[..padded_frame_length].chunks_exact(SHELL_CODEC_FRAME_LENGTH))
+    {
         if sum_pulses > 0 {
             silk_shell_encoder(ps_range_enc, abs_pulses_frame);
         }
@@ -217,10 +212,10 @@ pub fn silk_encode_pulses(
     /****************/
     /* LSB Encoding */
     /****************/
-    for (pulse_frame, &n_rshifts) in izip!(
-        pulses_frame.chunks_exact(SHELL_CODEC_FRAME_LENGTH),
-        &n_rshifts[..iter]
-    ) {
+    for (pulse_frame, &n_rshifts) in pulses_frame
+        .chunks_exact(SHELL_CODEC_FRAME_LENGTH)
+        .zip(&n_rshifts[..iter])
+    {
         if n_rshifts > 0 {
             let n_ls = n_rshifts - 1;
 

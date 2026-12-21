@@ -2,8 +2,6 @@
 //!
 //! Upstream c: `silk/resampler_down2_3.c`
 
-use arrayref::array_mut_ref;
-
 use super::{ar2::silk_resampler_private_ar2, rom::SILK_RESAMPLER_2_3_COEFS_LQ};
 use crate::silk::{
     resampler::RESAMPLER_MAX_BATCH_SIZE_IN,
@@ -27,8 +25,9 @@ pub fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut in_
 
     loop {
         n_samples_in = in_0.len().min(RESAMPLER_MAX_BATCH_SIZE_IN);
+        let [_, _, _, _, ar2_state @ ..] = &mut *s;
         silk_resampler_private_ar2(
-            array_mut_ref![s, ORDER_FIR, 2],
+            ar2_state,
             &mut buf[ORDER_FIR..][..n_samples_in],
             &in_0[..n_samples_in],
             &SILK_RESAMPLER_2_3_COEFS_LQ,

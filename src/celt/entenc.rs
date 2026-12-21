@@ -341,6 +341,9 @@ pub fn ec_enc_done(this: &mut EcEnc) {
     #[cfg(feature = "ent-dump")]
     eprintln!(
         "ec_enc_done(): {}",
-        hex::encode(&this.buf[..this.storage as usize])
+        this.buf[..this.storage as usize]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
     );
 }

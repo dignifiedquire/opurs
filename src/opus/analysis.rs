@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `src/analysis.c`
 
-use num_traits::Zero;
-
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
 pub struct AnalysisInfo {
@@ -1071,8 +1069,8 @@ fn tonality_analysis(
         tonal.write_pos -= DETECT_SIZE;
     }
     let is_silence: i32 = is_digital_silence(&tonal.inmem, 720, 1, lsb_depth);
-    let mut in_0: [KissFftCpx; 480] = [KissFftCpx::zero(); 480];
-    let mut out: [KissFftCpx; 480] = [KissFftCpx::zero(); 480];
+    let mut in_0: [KissFftCpx; 480] = [KissFftCpx::ZERO; 480];
+    let mut out: [KissFftCpx; 480] = [KissFftCpx::ZERO; 480];
     let mut tonality: [f32; 240] = [0.; 240];
     let mut noisiness: [f32; 240] = [0.; 240];
     i = 0;

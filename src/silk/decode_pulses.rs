@@ -2,8 +2,6 @@
 //!
 //! Upstream c: `silk/decode_pulses.c`
 
-use itertools::izip;
-
 use crate::{
     celt::entdec::{EcDec, ec_dec_icdf},
     silk::{
@@ -60,7 +58,7 @@ pub fn silk_decode_pulses(
     /* Sum-Weighted-Pulses Decoding                    */
     /***************************************************/
     let cdf_ptr = &SILK_PULSES_PER_BLOCK_ICDF[rate_level_index as usize];
-    for (out_n_lshifts, out_sum_pulse) in izip!(n_lshifts.iter_mut(), sum_pulses.iter_mut()) {
+    for (out_n_lshifts, out_sum_pulse) in n_lshifts.iter_mut().zip(sum_pulses.iter_mut()) {
         let mut n_lshifts = 0;
         let mut sum_pulses = ec_dec_icdf(ps_range_dec, cdf_ptr, 8);
         /* LSB indication */
@@ -82,10 +80,10 @@ pub fn silk_decode_pulses(
         /***************************************************/
         /* Shell decoding                                  */
         /***************************************************/
-        for (&sum_pulses, pulses_frame) in izip!(
-            sum_pulses.iter(),
-            pulses_buf.chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH)
-        ) {
+        for (&sum_pulses, pulses_frame) in sum_pulses
+            .iter()
+            .zip(pulses_buf.chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH))
+        {
             if sum_pulses > 0 {
                 silk_shell_decoder(pulses_frame, ps_range_dec, sum_pulses);
             } else {
@@ -96,11 +94,11 @@ pub fn silk_decode_pulses(
         /***************************************************/
         /* LSB Decoding                                    */
         /***************************************************/
-        for (&n_lshifts, sum_pulses, pulses_frame) in izip!(
-            n_lshifts.iter(),
-            sum_pulses.iter_mut(),
-            pulses_buf.chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH)
-        ) {
+        for ((&n_lshifts, sum_pulses), pulses_frame) in n_lshifts
+            .iter()
+            .zip(sum_pulses.iter_mut())
+            .zip(pulses_buf.chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH))
+        {
             if n_lshifts > 0 {
                 for pulse in pulses_frame {
                     let mut abs_q = *pulse as i32;
