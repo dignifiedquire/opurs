@@ -8,6 +8,51 @@
 use core::arch::aarch64::*;
 use core::arch::asm;
 
+/// Loads `v[i..i + 4]`.
+#[target_feature(enable = "neon")]
+#[inline]
+fn ld1q_f32(v: &[f32], i: usize) -> float32x4_t {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 floats the load reads.
+    unsafe { vld1q_f32(v.as_ptr()) }
+}
+
+/// Stores `a` into `v[i..i + 4]`.
+#[target_feature(enable = "neon")]
+#[inline]
+fn st1q_f32(v: &mut [f32], i: usize, a: float32x4_t) {
+    let v = &mut v[i..i + 4];
+    // SAFETY: `v` holds the 4 floats the store writes.
+    unsafe { vst1q_f32(v.as_mut_ptr(), a) }
+}
+
+/// Loads the 16 bytes of `v[i..i + 16]`.
+#[target_feature(enable = "neon")]
+#[inline]
+fn ld1q_s8(v: &[i8], i: usize) -> int8x16_t {
+    let v = &v[i..i + 16];
+    // SAFETY: `v` holds the 16 bytes the load reads.
+    unsafe { vld1q_s8(v.as_ptr()) }
+}
+
+/// Stores `a` into `v[i..i + 8]`.
+#[target_feature(enable = "neon")]
+#[inline]
+fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
+    let v = &mut v[i..i + 8];
+    // SAFETY: `v` holds the 8 bytes the store writes.
+    unsafe { vst1_s8(v.as_mut_ptr(), a) }
+}
+
+/// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.
+#[target_feature(enable = "neon")]
+#[inline]
+fn dup_s8x4(v: &[i8], i: usize) -> int8x16_t {
+    let v = &v[i..i + 4];
+    let word = i32::from_ne_bytes([v[0] as u8, v[1] as u8, v[2] as u8, v[3] as u8]);
+    vreinterpretq_s8_s32(vdupq_n_s32(word))
+}
+
 // =========================================================================
 // Activation helpers
 // =========================================================================
@@ -16,7 +61,7 @@ use core::arch::asm;
 /// Port of `vec_neon.h:exp4_approx`.
 #[target_feature(enable = "neon")]
 #[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-unsafe fn exp4_approx(x: float32x4_t) -> float32x4_t {
+fn exp4_approx(x: float32x4_t) -> float32x4_t {
     let x = vmaxq_f32(vminq_f32(x, vdupq_n_f32(88.0)), vdupq_n_f32(-88.0));
 
     // exp(x) = exp2(x/log(2)); add 127 for the exponent later
@@ -44,7 +89,7 @@ unsafe fn exp4_approx(x: float32x4_t) -> float32x4_t {
 /// Port of `vec_neon.h:tanh4_approx`.
 #[target_feature(enable = "neon")]
 #[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-unsafe fn tanh4_approx(x: float32x4_t) -> float32x4_t {
+fn tanh4_approx(x: float32x4_t) -> float32x4_t {
     let n0 = vdupq_n_f32(952.52801514);
     let n1 = vdupq_n_f32(96.39235687);
     let n2 = vdupq_n_f32(0.60863042);
@@ -67,7 +112,7 @@ unsafe fn tanh4_approx(x: float32x4_t) -> float32x4_t {
 /// Port of `vec_neon.h:sigmoid4_approx`.
 #[target_feature(enable = "neon")]
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-unsafe fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
+fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
     let n0 = vdupq_n_f32(238.13200378);
     let n1 = vdupq_n_f32(6.02452230);
     let n2 = vdupq_n_f32(0.00950985);
@@ -97,11 +142,8 @@ unsafe fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
 
 /// Scalar lpcnet_exp via NEON exp4_approx.
 /// Port of `vec_neon.h:lpcnet_exp` (NEON override).
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn lpcnet_exp_neon(x: f32) -> f32 {
+pub fn lpcnet_exp_neon(x: f32) -> f32 {
     let xv = vdupq_n_f32(x);
     let yv = exp4_approx(xv);
     vgetq_lane_f32(yv, 0)
@@ -109,11 +151,8 @@ pub unsafe fn lpcnet_exp_neon(x: f32) -> f32 {
 
 /// Scalar tanh_approx via NEON tanh4_approx.
 /// Port of `vec_neon.h:tanh_approx` (NEON override).
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn tanh_approx_neon(x: f32) -> f32 {
+pub fn tanh_approx_neon(x: f32) -> f32 {
     let xv = vdupq_n_f32(x);
     let yv = tanh4_approx(xv);
     vgetq_lane_f32(yv, 0)
@@ -121,11 +160,8 @@ pub unsafe fn tanh_approx_neon(x: f32) -> f32 {
 
 /// Scalar sigmoid_approx via NEON sigmoid4_approx.
 /// Port of `vec_neon.h:sigmoid_approx` (NEON override).
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn sigmoid_approx_neon(x: f32) -> f32 {
+pub fn sigmoid_approx_neon(x: f32) -> f32 {
     let xv = vdupq_n_f32(x);
     let yv = sigmoid4_approx(xv);
     vgetq_lane_f32(yv, 0)
@@ -137,69 +173,51 @@ pub unsafe fn sigmoid_approx_neon(x: f32) -> f32 {
 
 /// NEON batch tanh approximation.
 /// Port of `vec_neon.h:vec_tanh`.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn vec_tanh_neon(y: &mut [f32], x: &[f32]) {
+pub fn vec_tanh_neon(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 4 <= n {
-        let xv = vld1q_f32(x.as_ptr().add(i));
-        let yv = tanh4_approx(xv);
-        vst1q_f32(y.as_mut_ptr().add(i), yv);
-        i += 4;
+    let mut xs = x[..n].chunks_exact(4);
+    let mut ys = y[..n].chunks_exact_mut(4);
+    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
+        st1q_f32(y4, 0, tanh4_approx(ld1q_f32(x4, 0)));
     }
     // Scalar tail: C uses lpcnet_exp (NEON version) based formula
-    while i < n {
-        let ex2 = lpcnet_exp_neon(2.0 * x[i]);
-        y[i] = (ex2 - 1.0) / (ex2 + 1.0);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        let ex2 = lpcnet_exp_neon(2.0 * xi);
+        *yi = (ex2 - 1.0) / (ex2 + 1.0);
     }
 }
 
 /// NEON batch sigmoid approximation.
 /// Port of `vec_neon.h:vec_sigmoid`.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn vec_sigmoid_neon(y: &mut [f32], x: &[f32]) {
+pub fn vec_sigmoid_neon(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 4 <= n {
-        let xv = vld1q_f32(x.as_ptr().add(i));
-        let yv = sigmoid4_approx(xv);
-        vst1q_f32(y.as_mut_ptr().add(i), yv);
-        i += 4;
+    let mut xs = x[..n].chunks_exact(4);
+    let mut ys = y[..n].chunks_exact_mut(4);
+    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
+        st1q_f32(y4, 0, sigmoid4_approx(ld1q_f32(x4, 0)));
     }
     // Scalar tail: C uses lpcnet_exp (NEON version) based formula
-    while i < n {
-        let ex = lpcnet_exp_neon(x[i]);
-        y[i] = ex / (ex + 1.0);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        let ex = lpcnet_exp_neon(xi);
+        *yi = ex / (ex + 1.0);
     }
 }
 
 /// NEON batch softmax (unnormalized exp).
 /// Port of `vec_neon.h:softmax`.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn softmax_neon(y: &mut [f32], x: &[f32]) {
+pub fn softmax_neon(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 4 <= n {
-        let xv = vld1q_f32(x.as_ptr().add(i));
-        let yv = exp4_approx(xv);
-        vst1q_f32(y.as_mut_ptr().add(i), yv);
-        i += 4;
+    let mut xs = x[..n].chunks_exact(4);
+    let mut ys = y[..n].chunks_exact_mut(4);
+    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
+        st1q_f32(y4, 0, exp4_approx(ld1q_f32(x4, 0)));
     }
     // Scalar tail: use NEON lpcnet_exp for consistency
-    while i < n {
-        y[i] = lpcnet_exp_neon(x[i]);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        *yi = lpcnet_exp_neon(xi);
     }
 }
 
@@ -209,11 +227,8 @@ pub unsafe fn softmax_neon(y: &mut [f32], x: &[f32]) {
 
 /// NEON dense float matrix-vector multiply: out = weights^T * x.
 /// Port of `vec_neon.h:sgemv` (dispatches to sgemv16x1/sgemv8x1).
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn sgemv_neon(
+pub fn sgemv_neon(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -239,7 +254,7 @@ pub unsafe fn sgemv_neon(
 /// NEON sgemv for 16-aligned rows.
 /// Port of `vec_neon.h:sgemv16x1`.
 #[target_feature(enable = "neon")]
-unsafe fn sgemv16x1_neon(
+fn sgemv16x1_neon(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -254,20 +269,19 @@ unsafe fn sgemv16x1_neon(
         let mut y8_11 = vdupq_n_f32(0.0);
         let mut y12_15 = vdupq_n_f32(0.0);
 
-        for (j, &xj_scalar) in x.iter().enumerate().take(cols) {
-            let w = weights.as_ptr().add(j * col_stride + i);
+        for (c, &xj_scalar) in weights.chunks_exact(col_stride).zip(&x[..cols]) {
+            let w = &c[i..i + 16];
             let xj = vdupq_n_f32(xj_scalar);
-            y0_3 = vfmaq_f32(y0_3, vld1q_f32(w), xj);
-            y4_7 = vfmaq_f32(y4_7, vld1q_f32(w.add(4)), xj);
-            y8_11 = vfmaq_f32(y8_11, vld1q_f32(w.add(8)), xj);
-            y12_15 = vfmaq_f32(y12_15, vld1q_f32(w.add(12)), xj);
+            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w, 0), xj);
+            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w, 4), xj);
+            y8_11 = vfmaq_f32(y8_11, ld1q_f32(w, 8), xj);
+            y12_15 = vfmaq_f32(y12_15, ld1q_f32(w, 12), xj);
         }
 
-        let y = out.as_mut_ptr().add(i);
-        vst1q_f32(y, y0_3);
-        vst1q_f32(y.add(4), y4_7);
-        vst1q_f32(y.add(8), y8_11);
-        vst1q_f32(y.add(12), y12_15);
+        st1q_f32(out, i, y0_3);
+        st1q_f32(out, i + 4, y4_7);
+        st1q_f32(out, i + 8, y8_11);
+        st1q_f32(out, i + 12, y12_15);
 
         i += 16;
     }
@@ -276,7 +290,7 @@ unsafe fn sgemv16x1_neon(
 /// NEON sgemv for 8-aligned rows.
 /// Port of `vec_neon.h:sgemv8x1`.
 #[target_feature(enable = "neon")]
-unsafe fn sgemv8x1_neon(
+fn sgemv8x1_neon(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -289,16 +303,15 @@ unsafe fn sgemv8x1_neon(
         let mut y0_3 = vdupq_n_f32(0.0);
         let mut y4_7 = vdupq_n_f32(0.0);
 
-        for (j, &xj_scalar) in x.iter().enumerate().take(cols) {
-            let w = weights.as_ptr().add(j * col_stride + i);
+        for (c, &xj_scalar) in weights.chunks_exact(col_stride).zip(&x[..cols]) {
+            let w = &c[i..i + 8];
             let xj = vdupq_n_f32(xj_scalar);
-            y0_3 = vfmaq_f32(y0_3, vld1q_f32(w), xj);
-            y4_7 = vfmaq_f32(y4_7, vld1q_f32(w.add(4)), xj);
+            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w, 0), xj);
+            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w, 4), xj);
         }
 
-        let y = out.as_mut_ptr().add(i);
-        vst1q_f32(y, y0_3);
-        vst1q_f32(y.add(4), y4_7);
+        st1q_f32(out, i, y0_3);
+        st1q_f32(out, i + 4, y4_7);
 
         i += 8;
     }
@@ -310,54 +323,42 @@ unsafe fn sgemv8x1_neon(
 
 /// NEON sparse float matrix-vector multiply (8x4 block sparse).
 /// Port of `vec_neon.h:sparse_sgemv8x4` (scalar version — NEON optimized).
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn sparse_sgemv8x4_neon(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-) {
-    let mut w_pos = 0;
-    let mut idx_pos = 0;
+pub fn sparse_sgemv8x4_neon(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
+    let (mut idx, mut w) = (idx, w);
 
-    for i in (0..rows).step_by(8) {
-        let cols = idx[idx_pos] as usize;
-        idx_pos += 1;
+    for out8 in out[..rows].chunks_exact_mut(8) {
+        let Some((&cols, rest)) = idx.split_first() else {
+            break;
+        };
+        let (ids, rest) = rest.split_at(cols as usize);
+        let (wg, wrest) = w.split_at(32 * cols as usize);
+        (idx, w) = (rest, wrest);
         let mut y0_3 = vdupq_n_f32(0.0);
         let mut y4_7 = vdupq_n_f32(0.0);
 
-        for _j in 0..cols {
-            let pos = idx[idx_pos] as usize;
-            idx_pos += 1;
+        for (&pos, w32) in ids.iter().zip(wg.chunks_exact(32)) {
+            let x4 = &x[pos as usize..][..4];
 
-            let wp = w.as_ptr().add(w_pos);
+            let xj0 = vdupq_n_f32(x4[0]);
+            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w32, 0), xj0);
+            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w32, 4), xj0);
 
-            let xj0 = vld1q_dup_f32(&x[pos]);
-            y0_3 = vfmaq_f32(y0_3, vld1q_f32(wp), xj0);
-            y4_7 = vfmaq_f32(y4_7, vld1q_f32(wp.add(4)), xj0);
+            let xj1 = vdupq_n_f32(x4[1]);
+            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w32, 8), xj1);
+            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w32, 12), xj1);
 
-            let xj1 = vld1q_dup_f32(&x[pos + 1]);
-            y0_3 = vfmaq_f32(y0_3, vld1q_f32(wp.add(8)), xj1);
-            y4_7 = vfmaq_f32(y4_7, vld1q_f32(wp.add(12)), xj1);
+            let xj2 = vdupq_n_f32(x4[2]);
+            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w32, 16), xj2);
+            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w32, 20), xj2);
 
-            let xj2 = vld1q_dup_f32(&x[pos + 2]);
-            y0_3 = vfmaq_f32(y0_3, vld1q_f32(wp.add(16)), xj2);
-            y4_7 = vfmaq_f32(y4_7, vld1q_f32(wp.add(20)), xj2);
-
-            let xj3 = vld1q_dup_f32(&x[pos + 3]);
-            y0_3 = vfmaq_f32(y0_3, vld1q_f32(wp.add(24)), xj3);
-            y4_7 = vfmaq_f32(y4_7, vld1q_f32(wp.add(28)), xj3);
-
-            w_pos += 32;
+            let xj3 = vdupq_n_f32(x4[3]);
+            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w32, 24), xj3);
+            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w32, 28), xj3);
         }
 
-        let y = out.as_mut_ptr().add(i);
-        vst1q_f32(y, y0_3);
-        vst1q_f32(y.add(4), y4_7);
+        st1q_f32(out8, 0, y0_3);
+        st1q_f32(out8, 4, y4_7);
     }
 }
 
@@ -370,7 +371,7 @@ pub unsafe fn sparse_sgemv8x4_neon(
 /// Port of `vec_neon.h:vdotprod` (non-DOTPROD path).
 #[inline]
 #[target_feature(enable = "neon")]
-unsafe fn vdotprod_emulated(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
+fn vdotprod_emulated(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
     vpadalq_s16(
         acc,
         vpaddq_s16(
@@ -384,15 +385,19 @@ unsafe fn vdotprod_emulated(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32
 /// Port of `vec_neon.h:vdotprod` under `__ARM_FEATURE_DOTPROD`.
 #[inline]
 #[target_feature(enable = "dotprod")]
-unsafe fn vdotprod_native(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
+fn vdotprod_native(acc: int32x4_t, a: int8x16_t, b: int8x16_t) -> int32x4_t {
     let mut out = acc;
-    asm!(
-        "sdot {out:v}.4s, {a:v}.16b, {b:v}.16b",
-        out = inout(vreg) out,
-        a = in(vreg) a,
-        b = in(vreg) b,
-        options(pure, nomem, nostack)
-    );
+    // SAFETY: this function enables `dotprod`, so `sdot` exists, and the instruction reads and
+    // writes only the three vector registers given here.
+    unsafe {
+        asm!(
+            "sdot {out:v}.4s, {a:v}.16b, {b:v}.16b",
+            out = inout(vreg) out,
+            a = in(vreg) a,
+            b = in(vreg) b,
+            options(pure, nomem, nostack)
+        );
+    }
     out
 }
 
@@ -405,19 +410,29 @@ fn quantize_neon(x: f32) -> i8 {
 
 const MAX_INPUTS: usize = 2048;
 
-/// Inputs quantized to 8 bits, aligned so that each group of 4 loads as an `i32`.
-#[repr(C, align(16))]
-struct QuantizedInputs([i8; MAX_INPUTS]);
+/// Quantizes `src` into `dst[..src.len()]` as upstream's NEON loop does.
+#[target_feature(enable = "neon")]
+fn quantize_inputs(dst: &mut [i8], src: &[f32]) {
+    let const127 = vdupq_n_f32(127.0);
+    let mut ds = dst[..src.len()].chunks_exact_mut(8);
+    let mut ss = src.chunks_exact(8);
+    for (d8, s8) in ds.by_ref().zip(ss.by_ref()) {
+        let xi0 = vcvtnq_s32_f32(vmulq_f32(const127, ld1q_f32(s8, 0)));
+        let xi4 = vcvtnq_s32_f32(vmulq_f32(const127, ld1q_f32(s8, 4)));
+        let x_short = vcombine_s16(vmovn_s32(xi0), vmovn_s32(xi4));
+        st1_s8(d8, 0, vmovn_s16(x_short));
+    }
+    for (d, &s) in ds.into_remainder().iter_mut().zip(ss.remainder()) {
+        *d = quantize_neon(s);
+    }
+}
 
 /// NEON dense int8 matrix-vector multiply (8x4 blocking).
 /// Port of `vec_neon.h:cgemv8x4`.
 ///
 /// Uses signed i8 quantization: round(127 * x).
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn cgemv8x4_neon(
+pub fn cgemv8x4_neon(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -425,72 +440,44 @@ pub unsafe fn cgemv8x4_neon(
     cols: usize,
     _x: &[f32],
 ) {
-    let mut x_buf = QuantizedInputs([0; MAX_INPUTS]);
-    let x = &mut x_buf.0;
-    let const127 = vdupq_n_f32(127.0);
-    let mut qi = 0;
-    while qi + 8 <= cols {
-        let xi0 = vcvtnq_s32_f32(vmulq_f32(const127, vld1q_f32(_x.as_ptr().add(qi))));
-        let xi4 = vcvtnq_s32_f32(vmulq_f32(const127, vld1q_f32(_x.as_ptr().add(qi + 4))));
-        let x_short = vcombine_s16(vmovn_s32(xi0), vmovn_s32(xi4));
-        vst1_s8(x.as_mut_ptr().add(qi), vmovn_s16(x_short));
-        qi += 8;
-    }
-    while qi < cols {
-        x[qi] = quantize_neon(_x[qi]);
-        qi += 1;
-    }
+    let mut x = [0i8; MAX_INPUTS];
+    quantize_inputs(&mut x, &_x[..cols]);
+    let xq = &x[..cols];
 
-    let mut w_pos = 0;
-    for i in (0..rows).step_by(8) {
+    let mut w = w;
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let (wrow, rest) = w.split_at(8 * cols);
+        w = rest;
         let mut acc0 = vdupq_n_s32(0);
         let mut acc1 = vdupq_n_s32(0);
         let mut acc2 = vdupq_n_s32(0);
         let mut acc3 = vdupq_n_s32(0);
-        let mut j = 0;
 
         // Unrolled by 2
-        while j + 8 <= cols {
-            let vx0: int8x16_t =
-                vreinterpretq_s8_s32(vld1q_dup_s32(x.as_ptr().add(j) as *const i32));
-            let vw0 = vld1q_s8(w.as_ptr().add(w_pos));
-            let vw1 = vld1q_s8(w.as_ptr().add(w_pos + 16));
-            acc0 = vdotprod_emulated(acc0, vw0, vx0);
-            acc1 = vdotprod_emulated(acc1, vw1, vx0);
+        let xs = xq.chunks_exact(8);
+        let ws = wrow.chunks_exact(64);
+        let (xr, wr) = (xs.remainder(), ws.remainder());
+        for (x8, w64) in xs.zip(ws) {
+            let vx0 = dup_s8x4(x8, 0);
+            acc0 = vdotprod_emulated(acc0, ld1q_s8(w64, 0), vx0);
+            acc1 = vdotprod_emulated(acc1, ld1q_s8(w64, 16), vx0);
 
-            let vx1: int8x16_t =
-                vreinterpretq_s8_s32(vld1q_dup_s32(x.as_ptr().add(j + 4) as *const i32));
-            let vw2 = vld1q_s8(w.as_ptr().add(w_pos + 32));
-            let vw3 = vld1q_s8(w.as_ptr().add(w_pos + 48));
-            acc2 = vdotprod_emulated(acc2, vw2, vx1);
-            acc3 = vdotprod_emulated(acc3, vw3, vx1);
-
-            w_pos += 64;
-            j += 8;
+            let vx1 = dup_s8x4(x8, 4);
+            acc2 = vdotprod_emulated(acc2, ld1q_s8(w64, 32), vx1);
+            acc3 = vdotprod_emulated(acc3, ld1q_s8(w64, 48), vx1);
         }
 
         acc0 = vaddq_s32(acc0, acc2);
         acc1 = vaddq_s32(acc1, acc3);
 
-        while j < cols {
-            let vx: int8x16_t =
-                vreinterpretq_s8_s32(vld1q_dup_s32(x.as_ptr().add(j) as *const i32));
-            let vw0 = vld1q_s8(w.as_ptr().add(w_pos));
-            let vw1 = vld1q_s8(w.as_ptr().add(w_pos + 16));
-            acc0 = vdotprod_emulated(acc0, vw0, vx);
-            acc1 = vdotprod_emulated(acc1, vw1, vx);
-            w_pos += 32;
-            j += 4;
+        for (x4, w32) in xr.chunks_exact(4).zip(wr.chunks_exact(32)) {
+            let vx = dup_s8x4(x4, 0);
+            acc0 = vdotprod_emulated(acc0, ld1q_s8(w32, 0), vx);
+            acc1 = vdotprod_emulated(acc1, ld1q_s8(w32, 16), vx);
         }
 
-        vst1q_f32(
-            out.as_mut_ptr().add(i),
-            vmulq_f32(vld1q_f32(scale.as_ptr().add(i)), vcvtq_f32_s32(acc0)),
-        );
-        vst1q_f32(
-            out.as_mut_ptr().add(i + 4),
-            vmulq_f32(vld1q_f32(scale.as_ptr().add(i + 4)), vcvtq_f32_s32(acc1)),
-        );
+        st1q_f32(out8, 0, vmulq_f32(ld1q_f32(scale8, 0), vcvtq_f32_s32(acc0)));
+        st1q_f32(out8, 4, vmulq_f32(ld1q_f32(scale8, 4), vcvtq_f32_s32(acc1)));
     }
 }
 
@@ -498,11 +485,8 @@ pub unsafe fn cgemv8x4_neon(
 ///
 /// Upstream has distinct RTCD slots for NEON vs DOTPROD. The Rust path keeps
 /// a dedicated dispatch target and currently reuses the same implementation.
-///
-/// # Safety
-/// Requires aarch64 DOTPROD support at runtime.
 #[target_feature(enable = "dotprod")]
-pub unsafe fn cgemv8x4_dotprod(
+pub fn cgemv8x4_dotprod(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -510,71 +494,44 @@ pub unsafe fn cgemv8x4_dotprod(
     cols: usize,
     _x: &[f32],
 ) {
-    let mut x_buf = QuantizedInputs([0; MAX_INPUTS]);
-    let x = &mut x_buf.0;
-    let const127 = vdupq_n_f32(127.0);
-    let mut qi = 0;
-    while qi + 8 <= cols {
-        let xi0 = vcvtnq_s32_f32(vmulq_f32(const127, vld1q_f32(_x.as_ptr().add(qi))));
-        let xi4 = vcvtnq_s32_f32(vmulq_f32(const127, vld1q_f32(_x.as_ptr().add(qi + 4))));
-        let x_short = vcombine_s16(vmovn_s32(xi0), vmovn_s32(xi4));
-        vst1_s8(x.as_mut_ptr().add(qi), vmovn_s16(x_short));
-        qi += 8;
-    }
-    while qi < cols {
-        x[qi] = quantize_neon(_x[qi]);
-        qi += 1;
-    }
+    let mut x = [0i8; MAX_INPUTS];
+    quantize_inputs(&mut x, &_x[..cols]);
+    let xq = &x[..cols];
 
-    let mut w_pos = 0;
-    for i in (0..rows).step_by(8) {
+    let mut w = w;
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let (wrow, rest) = w.split_at(8 * cols);
+        w = rest;
         let mut acc0 = vdupq_n_s32(0);
         let mut acc1 = vdupq_n_s32(0);
         let mut acc2 = vdupq_n_s32(0);
         let mut acc3 = vdupq_n_s32(0);
-        let mut j = 0;
 
-        while j + 8 <= cols {
-            let vx0: int8x16_t =
-                vreinterpretq_s8_s32(vld1q_dup_s32(x.as_ptr().add(j) as *const i32));
-            let vw0 = vld1q_s8(w.as_ptr().add(w_pos));
-            let vw1 = vld1q_s8(w.as_ptr().add(w_pos + 16));
-            acc0 = vdotprod_native(acc0, vw0, vx0);
-            acc1 = vdotprod_native(acc1, vw1, vx0);
+        // Unrolled by 2
+        let xs = xq.chunks_exact(8);
+        let ws = wrow.chunks_exact(64);
+        let (xr, wr) = (xs.remainder(), ws.remainder());
+        for (x8, w64) in xs.zip(ws) {
+            let vx0 = dup_s8x4(x8, 0);
+            acc0 = vdotprod_native(acc0, ld1q_s8(w64, 0), vx0);
+            acc1 = vdotprod_native(acc1, ld1q_s8(w64, 16), vx0);
 
-            let vx1: int8x16_t =
-                vreinterpretq_s8_s32(vld1q_dup_s32(x.as_ptr().add(j + 4) as *const i32));
-            let vw2 = vld1q_s8(w.as_ptr().add(w_pos + 32));
-            let vw3 = vld1q_s8(w.as_ptr().add(w_pos + 48));
-            acc2 = vdotprod_native(acc2, vw2, vx1);
-            acc3 = vdotprod_native(acc3, vw3, vx1);
-
-            w_pos += 64;
-            j += 8;
+            let vx1 = dup_s8x4(x8, 4);
+            acc2 = vdotprod_native(acc2, ld1q_s8(w64, 32), vx1);
+            acc3 = vdotprod_native(acc3, ld1q_s8(w64, 48), vx1);
         }
 
         acc0 = vaddq_s32(acc0, acc2);
         acc1 = vaddq_s32(acc1, acc3);
 
-        while j < cols {
-            let vx: int8x16_t =
-                vreinterpretq_s8_s32(vld1q_dup_s32(x.as_ptr().add(j) as *const i32));
-            let vw0 = vld1q_s8(w.as_ptr().add(w_pos));
-            let vw1 = vld1q_s8(w.as_ptr().add(w_pos + 16));
-            acc0 = vdotprod_native(acc0, vw0, vx);
-            acc1 = vdotprod_native(acc1, vw1, vx);
-            w_pos += 32;
-            j += 4;
+        for (x4, w32) in xr.chunks_exact(4).zip(wr.chunks_exact(32)) {
+            let vx = dup_s8x4(x4, 0);
+            acc0 = vdotprod_native(acc0, ld1q_s8(w32, 0), vx);
+            acc1 = vdotprod_native(acc1, ld1q_s8(w32, 16), vx);
         }
 
-        vst1q_f32(
-            out.as_mut_ptr().add(i),
-            vmulq_f32(vld1q_f32(scale.as_ptr().add(i)), vcvtq_f32_s32(acc0)),
-        );
-        vst1q_f32(
-            out.as_mut_ptr().add(i + 4),
-            vmulq_f32(vld1q_f32(scale.as_ptr().add(i + 4)), vcvtq_f32_s32(acc1)),
-        );
+        st1q_f32(out8, 0, vmulq_f32(ld1q_f32(scale8, 0), vcvtq_f32_s32(acc0)));
+        st1q_f32(out8, 4, vmulq_f32(ld1q_f32(scale8, 4), vcvtq_f32_s32(acc1)));
     }
 }
 
@@ -584,11 +541,8 @@ pub unsafe fn cgemv8x4_dotprod(
 
 /// NEON sparse int8 matrix-vector multiply (8x4 block sparse).
 /// Port of `vec_neon.h:sparse_cgemv8x4`.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn sparse_cgemv8x4_neon(
+pub fn sparse_cgemv8x4_neon(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],
@@ -597,52 +551,31 @@ pub unsafe fn sparse_cgemv8x4_neon(
     cols: usize,
     _x: &[f32],
 ) {
-    let mut x_buf = QuantizedInputs([0; MAX_INPUTS]);
-    let x = &mut x_buf.0;
-    let const127 = vdupq_n_f32(127.0);
-    let mut qi = 0;
-    while qi + 8 <= cols {
-        let xi0 = vcvtnq_s32_f32(vmulq_f32(const127, vld1q_f32(_x.as_ptr().add(qi))));
-        let xi4 = vcvtnq_s32_f32(vmulq_f32(const127, vld1q_f32(_x.as_ptr().add(qi + 4))));
-        let x_short = vcombine_s16(vmovn_s32(xi0), vmovn_s32(xi4));
-        vst1_s8(x.as_mut_ptr().add(qi), vmovn_s16(x_short));
-        qi += 8;
-    }
-    while qi < cols {
-        x[qi] = quantize_neon(_x[qi]);
-        qi += 1;
-    }
+    // The 4 spare bytes let a position masked to MAX_INPUTS - 1 read 4 bytes in bounds. The
+    // SparseIndex keeps every position below cols, so the mask never changes one.
+    let mut x = [0i8; MAX_INPUTS + 4];
+    quantize_inputs(&mut x, &_x[..cols]);
+    let at = |pos: i32| pos as usize & (MAX_INPUTS - 1);
 
-    let mut w_pos = 0;
-    let mut idx_pos = 0;
-
-    for i in (0..rows).step_by(8) {
-        let colblocks = idx[idx_pos] as usize;
-        idx_pos += 1;
+    let (mut idx, mut w) = (idx, w);
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let Some((&colblocks, rest)) = idx.split_first() else {
+            break;
+        };
+        let (ids, rest) = rest.split_at(colblocks as usize);
+        let (wg, wrest) = w.split_at(32 * colblocks as usize);
+        (idx, w) = (rest, wrest);
         let mut acc0 = vdupq_n_s32(0);
         let mut acc1 = vdupq_n_s32(0);
 
-        for _j in 0..colblocks {
-            let pos = idx[idx_pos] as usize;
-            idx_pos += 1;
-
-            let vx: int8x16_t =
-                vreinterpretq_s8_s32(vld1q_dup_s32(x.as_ptr().add(pos) as *const i32));
-            let vw0 = vld1q_s8(w.as_ptr().add(w_pos));
-            let vw1 = vld1q_s8(w.as_ptr().add(w_pos + 16));
-            acc0 = vdotprod_emulated(acc0, vw0, vx);
-            acc1 = vdotprod_emulated(acc1, vw1, vx);
-            w_pos += 32;
+        for (&pos, w32) in ids.iter().zip(wg.chunks_exact(32)) {
+            let vx = dup_s8x4(&x, at(pos));
+            acc0 = vdotprod_emulated(acc0, ld1q_s8(w32, 0), vx);
+            acc1 = vdotprod_emulated(acc1, ld1q_s8(w32, 16), vx);
         }
 
-        vst1q_f32(
-            out.as_mut_ptr().add(i),
-            vmulq_f32(vld1q_f32(scale.as_ptr().add(i)), vcvtq_f32_s32(acc0)),
-        );
-        vst1q_f32(
-            out.as_mut_ptr().add(i + 4),
-            vmulq_f32(vld1q_f32(scale.as_ptr().add(i + 4)), vcvtq_f32_s32(acc1)),
-        );
+        st1q_f32(out8, 0, vmulq_f32(ld1q_f32(scale8, 0), vcvtq_f32_s32(acc0)));
+        st1q_f32(out8, 4, vmulq_f32(ld1q_f32(scale8, 4), vcvtq_f32_s32(acc1)));
     }
 }
 
@@ -650,11 +583,8 @@ pub unsafe fn sparse_cgemv8x4_neon(
 ///
 /// Upstream has distinct RTCD slots for NEON vs DOTPROD. The Rust path keeps
 /// a dedicated dispatch target and currently reuses the same implementation.
-///
-/// # Safety
-/// Requires aarch64 DOTPROD support at runtime.
 #[target_feature(enable = "dotprod")]
-pub unsafe fn sparse_cgemv8x4_dotprod(
+pub fn sparse_cgemv8x4_dotprod(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],
@@ -663,168 +593,32 @@ pub unsafe fn sparse_cgemv8x4_dotprod(
     cols: usize,
     _x: &[f32],
 ) {
-    let mut x_buf = QuantizedInputs([0; MAX_INPUTS]);
-    let x = &mut x_buf.0;
-    let const127 = vdupq_n_f32(127.0);
-    let mut qi = 0;
-    while qi + 8 <= cols {
-        let xi0 = vcvtnq_s32_f32(vmulq_f32(const127, vld1q_f32(_x.as_ptr().add(qi))));
-        let xi4 = vcvtnq_s32_f32(vmulq_f32(const127, vld1q_f32(_x.as_ptr().add(qi + 4))));
-        let x_short = vcombine_s16(vmovn_s32(xi0), vmovn_s32(xi4));
-        vst1_s8(x.as_mut_ptr().add(qi), vmovn_s16(x_short));
-        qi += 8;
-    }
-    while qi < cols {
-        x[qi] = quantize_neon(_x[qi]);
-        qi += 1;
-    }
+    // The 4 spare bytes let a position masked to MAX_INPUTS - 1 read 4 bytes in bounds. The
+    // SparseIndex keeps every position below cols, so the mask never changes one.
+    let mut x = [0i8; MAX_INPUTS + 4];
+    quantize_inputs(&mut x, &_x[..cols]);
+    let at = |pos: i32| pos as usize & (MAX_INPUTS - 1);
 
-    let mut w_pos = 0;
-    let mut idx_pos = 0;
-
-    for i in (0..rows).step_by(8) {
-        let colblocks = idx[idx_pos] as usize;
-        idx_pos += 1;
+    let (mut idx, mut w) = (idx, w);
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let Some((&colblocks, rest)) = idx.split_first() else {
+            break;
+        };
+        let (ids, rest) = rest.split_at(colblocks as usize);
+        let (wg, wrest) = w.split_at(32 * colblocks as usize);
+        (idx, w) = (rest, wrest);
         let mut acc0 = vdupq_n_s32(0);
         let mut acc1 = vdupq_n_s32(0);
 
-        for _j in 0..colblocks {
-            let pos = idx[idx_pos] as usize;
-            idx_pos += 1;
-
-            let vx: int8x16_t =
-                vreinterpretq_s8_s32(vld1q_dup_s32(x.as_ptr().add(pos) as *const i32));
-            let vw0 = vld1q_s8(w.as_ptr().add(w_pos));
-            let vw1 = vld1q_s8(w.as_ptr().add(w_pos + 16));
-            acc0 = vdotprod_native(acc0, vw0, vx);
-            acc1 = vdotprod_native(acc1, vw1, vx);
-            w_pos += 32;
+        for (&pos, w32) in ids.iter().zip(wg.chunks_exact(32)) {
+            let vx = dup_s8x4(&x, at(pos));
+            acc0 = vdotprod_native(acc0, ld1q_s8(w32, 0), vx);
+            acc1 = vdotprod_native(acc1, ld1q_s8(w32, 16), vx);
         }
 
-        vst1q_f32(
-            out.as_mut_ptr().add(i),
-            vmulq_f32(vld1q_f32(scale.as_ptr().add(i)), vcvtq_f32_s32(acc0)),
-        );
-        vst1q_f32(
-            out.as_mut_ptr().add(i + 4),
-            vmulq_f32(vld1q_f32(scale.as_ptr().add(i + 4)), vcvtq_f32_s32(acc1)),
-        );
+        st1q_f32(out8, 0, vmulq_f32(ld1q_f32(scale8, 0), vcvtq_f32_s32(acc0)));
+        st1q_f32(out8, 4, vmulq_f32(ld1q_f32(scale8, 4), vcvtq_f32_s32(acc1)));
     }
-}
-
-#[inline(always)]
-pub fn sgemv_neon_dispatch(
-    out: &mut [f32],
-    weights: &[f32],
-    rows: usize,
-    cols: usize,
-    col_stride: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { sgemv_neon(out, weights, rows, cols, col_stride, x) }
-}
-
-#[inline(always)]
-pub fn sparse_sgemv8x4_neon_dispatch(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { sparse_sgemv8x4_neon(out, w, idx, rows, x) }
-}
-
-#[inline(always)]
-pub fn cgemv8x4_dotprod_dispatch(
-    out: &mut [f32],
-    w: &[i8],
-    scale: &[f32],
-    rows: usize,
-    cols: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_dotprod()`.
-    unsafe { cgemv8x4_dotprod(out, w, scale, rows, cols, x) }
-}
-
-#[inline(always)]
-pub fn cgemv8x4_neon_dispatch(
-    out: &mut [f32],
-    w: &[i8],
-    scale: &[f32],
-    rows: usize,
-    cols: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { cgemv8x4_neon(out, w, scale, rows, cols, x) }
-}
-
-#[inline(always)]
-pub fn sparse_cgemv8x4_dotprod_dispatch(
-    out: &mut [f32],
-    w: &[i8],
-    idx: &[i32],
-    scale: &[f32],
-    rows: usize,
-    cols: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_dotprod()`.
-    unsafe { sparse_cgemv8x4_dotprod(out, w, idx, scale, rows, cols, x) }
-}
-
-#[inline(always)]
-pub fn sparse_cgemv8x4_neon_dispatch(
-    out: &mut [f32],
-    w: &[i8],
-    idx: &[i32],
-    scale: &[f32],
-    rows: usize,
-    cols: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { sparse_cgemv8x4_neon(out, w, idx, scale, rows, cols, x) }
-}
-
-#[inline(always)]
-pub fn tanh_approx_neon_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { tanh_approx_neon(x) }
-}
-
-#[inline(always)]
-pub fn sigmoid_approx_neon_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { sigmoid_approx_neon(x) }
-}
-
-#[inline(always)]
-pub fn lpcnet_exp_neon_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { lpcnet_exp_neon(x) }
-}
-
-#[inline(always)]
-pub fn vec_tanh_neon_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { vec_tanh_neon(y, x) }
-}
-
-#[inline(always)]
-pub fn vec_sigmoid_neon_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { vec_sigmoid_neon(y, x) }
-}
-
-#[inline(always)]
-pub fn softmax_neon_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_neon()`.
-    unsafe { softmax_neon(y, x) }
 }
 
 #[cfg(test)]
@@ -870,6 +664,7 @@ mod tests {
         let mut out_dotprod = vec![0.0f32; rows];
 
         vec::cgemv8x4_scalar(&mut out_scalar, &w, &scale, rows, cols, &x);
+        // SAFETY: the test returned early unless runtime detection found DOTPROD.
         unsafe {
             cgemv8x4_dotprod(&mut out_dotprod, &w, &scale, rows, cols, &x);
         }
@@ -902,6 +697,7 @@ mod tests {
         let mut out_dotprod = vec![0.0f32; rows];
 
         vec::sparse_cgemv8x4_scalar(&mut out_scalar, &w, &idx, &scale, rows, cols, &x);
+        // SAFETY: the test returned early unless runtime detection found DOTPROD.
         unsafe {
             sparse_cgemv8x4_dotprod(&mut out_dotprod, &w, &idx, &scale, rows, cols, &x);
         }
