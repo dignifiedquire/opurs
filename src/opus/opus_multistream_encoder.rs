@@ -1090,7 +1090,7 @@ impl OpusMSEncoder {
             {
                 encoder.set_bitrate(bitrate);
             }
-            let len = encoder.encode_native(
+            let len = match encoder.encode_native(
                 &buf[..frame_size as usize * stream_channels],
                 frame_size,
                 &mut tmp_data,
@@ -1102,10 +1102,10 @@ impl OpusMSEncoder {
                 c2,
                 channels,
                 float_api,
-            );
-            if len < 0 {
-                return len;
-            }
+            ) {
+                Ok(len) => len,
+                Err(error) => return error.code(),
+            };
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
             let mut rp = OpusRepacketizer::default();
             if rp.cat_impl(&tmp_data[..len as usize], false) != OPUS_OK {

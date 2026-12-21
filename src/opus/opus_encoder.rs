@@ -304,12 +304,8 @@ impl OpusEncoder {
     /// Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = pcm.len() as i32 / self.channels as i32;
-        let ret = opus_encode(self, pcm, frame_size, output);
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        let len = opus_encode(self, pcm, frame_size, output)?;
+        Ok(len as usize)
     }
 
     /// Encode an audio frame from interleaved `f32` PCM samples.
@@ -325,12 +321,8 @@ impl OpusEncoder {
     /// Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = pcm.len() as i32 / self.channels as i32;
-        let ret = opus_encode_float(self, pcm, frame_size, output);
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        let len = opus_encode_float(self, pcm, frame_size, output)?;
+        Ok(len as usize)
     }
 
     /// Encode an audio frame from interleaved 24-bit PCM samples in `i32`.
@@ -341,12 +333,8 @@ impl OpusEncoder {
     /// Upstream C: src/opus_encoder.c:opus_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = pcm.len() as i32 / self.channels as i32;
-        let ret = opus_encode24(self, pcm, frame_size, output);
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        let len = opus_encode24(self, pcm, frame_size, output)?;
+        Ok(len as usize)
     }
 
     // -- Type-safe CTL getters and setters --
@@ -1498,7 +1486,7 @@ fn encode_low_bitrate_frame(
     max_data_bytes: i32,
     mut frame_rate: i32,
     out_data_bytes: i32,
-) -> i32 {
+) -> Result<i32, Error> {
     // Upstream also maps a mode and bandwidth of 0 here. Neither typed field can hold 0.
     let mut tocmode = st.mode;
     let mut bw = st.bandwidth;
@@ -1541,13 +1529,12 @@ fn encode_low_bitrate_frame(
         data[1] = num_multiframes as u8;
     }
     if st.use_vbr == 0 {
-        if opus_packet_pad(&mut data[..max_data_bytes as usize], ret, max_data_bytes).is_ok() {
-            ret = max_data_bytes;
-        } else {
-            ret = Error::InternalError as i32;
+        if opus_packet_pad(&mut data[..max_data_bytes as usize], ret, max_data_bytes).is_err() {
+            return Err(Error::InternalError);
         }
+        ret = max_data_bytes;
     }
-    ret
+    Ok(ret)
 }
 
 /// Cold path: reinitialize SILK encoder after switching from CELT-only mode.
@@ -1651,7 +1638,7 @@ fn encode_silk_to_celt_redundancy(
     redundancy_bytes: i32,
     nb_compr_bytes: i32,
     fs: i32,
-) -> Result<(u32, usize), i32> {
+) -> Result<(u32, usize), Error> {
     celt_enc.start = 0;
     celt_enc.vbr = 0;
     celt_enc.bitrate = -1;
@@ -1666,7 +1653,7 @@ fn encode_silk_to_celt_redundancy(
         None,
     );
     if err < 0 {
-        return Err(Error::InternalError as i32);
+        return Err(Error::InternalError);
     }
     let redundant_rng = celt_enc.rng;
     celt_enc.reset();
@@ -1690,7 +1677,7 @@ fn encode_celt_to_silk_redundancy(
     channels: i32,
     fs: i32,
     mode: Mode,
-) -> Result<(u32, usize), i32> {
+) -> Result<(u32, usize), Error> {
     let mut dummy_1: [u8; 2] = [0; 2];
     let n2 = fs / 200;
     let n4 = fs / 400;
@@ -1725,7 +1712,7 @@ fn encode_celt_to_silk_redundancy(
         None,
     );
     if err_0 < 0 {
-        return Err(Error::InternalError as i32);
+        return Err(Error::InternalError);
     }
     let redundant_rng = celt_enc.rng;
     Ok((redundant_rng, 1 + *nb_compr_bytes as usize))
@@ -1747,9 +1734,8 @@ impl OpusEncoder {
         c2: i32,
         analysis_channels: i32,
         float_api: i32,
-    ) -> i32 {
+    ) -> Result<i32, Error> {
         let mut i: i32;
-        let mut ret: i32;
         let mut prefill: i32 = 0;
         let mut redundancy: i32 = 0;
         let mut celt_to_silk: i32 = 0;
@@ -1774,10 +1760,10 @@ impl OpusEncoder {
         max_data_bytes = (packet_size_cap * 6).min(out_data_bytes);
         self.range_final = 0;
         if frame_size <= 0 || max_data_bytes <= 0 {
-            return Error::BadArg as i32;
+            return Err(Error::BadArg);
         }
         if max_data_bytes == 1 && self.fs == frame_size * 10 {
-            return Error::BufferTooSmall as i32;
+            return Err(Error::BufferTooSmall);
         }
         lsb_depth = if lsb_depth < self.lsb_depth {
             lsb_depth
@@ -2231,7 +2217,7 @@ impl OpusEncoder {
             };
             let max_len_sum: i32 = nb_frames + repacketize_len - max_header_bytes;
             let Ok(tmp_data_len) = usize::try_from(max_len_sum) else {
-                return Error::InternalError as i32;
+                return Err(Error::InternalError);
             };
             let mut tmp_data: Vec<u8> = vec![0u8; tmp_data_len];
             let mut rp = OpusRepacketizer::default();
@@ -2271,7 +2257,7 @@ impl OpusEncoder {
                 curr_max = curr_max.min(max_len_sum - tot_size);
                 // C has no defined behavior for a budget below one byte.
                 if curr_max < 1 {
-                    return Error::InternalError as i32;
+                    return Err(Error::InternalError);
                 }
                 if analysis_read_pos_bak != -1 {
                     self.analysis.get_info(&mut analysis_info, enc_frame_size);
@@ -2280,46 +2266,47 @@ impl OpusEncoder {
                 is_silence =
                     is_digital_silence(frame_pcm, enc_frame_size, self.channels as i32, lsb_depth);
                 let curr_data = &mut tmp_data[tot_size as usize..(tot_size + curr_max) as usize];
-                let tmp_len = self.encode_frame_native(
-                    frame_pcm,
-                    enc_frame_size,
-                    curr_data,
-                    curr_max,
-                    float_api,
-                    first_frame,
-                    #[cfg(feature = "dred")]
-                    dred_bitrate_bps,
-                    &analysis_info,
-                    is_silence,
-                    frame_redundancy,
-                    celt_to_silk,
-                    prefill,
-                    equiv_rate,
-                    frame_to_celt,
-                );
-                if tmp_len < 0 {
-                    return Error::InternalError as i32;
-                } else if tmp_len == 1 {
+                let tmp_len = self
+                    .encode_frame_native(
+                        frame_pcm,
+                        enc_frame_size,
+                        curr_data,
+                        curr_max,
+                        float_api,
+                        first_frame,
+                        #[cfg(feature = "dred")]
+                        dred_bitrate_bps,
+                        &analysis_info,
+                        is_silence,
+                        frame_redundancy,
+                        celt_to_silk,
+                        prefill,
+                        equiv_rate,
+                        frame_to_celt,
+                    )
+                    // Upstream reports any failure of a single frame as an internal error.
+                    .map_err(|_| Error::InternalError)?;
+                if tmp_len == 1 {
                     dtx_count += 1;
                 }
                 let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
                 if rp.cat_impl(frame, false) < 0 {
-                    return Error::InternalError as i32;
+                    return Err(Error::InternalError);
                 }
                 tot_size += tmp_len;
             }
-            ret = rp.out_range_impl(
+            let ret = rp.out_range_impl(
                 0,
                 nb_frames,
                 &mut data[..repacketize_len as usize],
                 false,
                 self.use_vbr == 0 && dtx_count != nb_frames,
             );
-            if ret < 0 {
-                ret = Error::InternalError as i32;
-            }
             self.silk_mode.to_mono = bak_to_mono;
-            ret
+            if ret < 0 {
+                return Err(Error::InternalError);
+            }
+            Ok(ret)
         } else {
             self.encode_frame_native(
                 pcm,
@@ -2359,7 +2346,7 @@ impl OpusEncoder {
         mut prefill: i32,
         equiv_rate: i32,
         to_celt: i32,
-    ) -> i32 {
+    ) -> Result<i32, Error> {
         #[cfg(not(feature = "dred"))]
         let _ = first_frame;
         let mut i: i32;
@@ -2732,7 +2719,7 @@ impl OpusEncoder {
                 activity,
             );
             if ret != 0 {
-                return Error::InternalError as i32;
+                return Err(Error::InternalError);
             }
             if self.mode == Mode::SilkOnly {
                 if self.silk_mode.internal_sample_rate == 8000 {
@@ -2763,7 +2750,7 @@ impl OpusEncoder {
                     curr_bandwidth,
                     self.stream_channels,
                 );
-                return 1;
+                return Ok(1);
             }
             if self.silk_mode.opus_can_switch != 0 {
                 if self.application != Application::RestrictedSilk {
@@ -2959,20 +2946,14 @@ impl OpusEncoder {
         // Where to copy redundancy_tmp into data[] (offset from data start). 0 = no copy needed.
         let mut redundancy_copy_off: usize = 0;
         if redundancy != 0 && celt_to_silk != 0 {
-            match encode_silk_to_celt_redundancy(
+            (redundant_rng, redundancy_copy_off) = encode_silk_to_celt_redundancy(
                 &mut self.celt_enc,
                 &pcm_buf,
                 &mut redundancy_tmp,
                 redundancy_bytes,
                 nb_compr_bytes,
                 self.fs,
-            ) {
-                Ok((rng, off)) => {
-                    redundant_rng = rng;
-                    redundancy_copy_off = off;
-                }
-                Err(e) => return e,
-            }
+            )?;
         }
         self.celt_enc.start = start_band;
         if self.mode != Mode::SilkOnly {
@@ -3038,7 +3019,7 @@ impl OpusEncoder {
                     self.celt_enc.enable_qext = 0;
                 }
                 if ret < 0 {
-                    return Error::InternalError as i32;
+                    return Err(Error::InternalError);
                 }
                 if redundancy != 0
                     && celt_to_silk != 0
@@ -3060,7 +3041,7 @@ impl OpusEncoder {
             self.celt_enc.rng
         };
         if redundancy != 0 && celt_to_silk == 0 {
-            match encode_celt_to_silk_redundancy(
+            (redundant_rng, redundancy_copy_off) = encode_celt_to_silk_redundancy(
                 &mut self.celt_enc,
                 &pcm_buf,
                 &mut redundancy_tmp,
@@ -3072,13 +3053,7 @@ impl OpusEncoder {
                 self.channels as i32,
                 self.fs,
                 self.mode,
-            ) {
-                Ok((rng, off)) => {
-                    redundant_rng = rng;
-                    redundancy_copy_off = off;
-                }
-                Err(e) => return e,
-            }
+            )?;
         }
         // Save enc state and drop it so we can write to data[] directly.
         let enc_tell = ec_tell(&enc);
@@ -3120,14 +3095,14 @@ impl OpusEncoder {
                     curr_bandwidth,
                     self.stream_channels,
                 );
-                return 1;
+                return Ok(1);
             }
         } else {
             self.nb_no_activity_ms_q1 = 0;
         }
         if enc_tell > (max_data_bytes - 1) * 8 {
             if max_data_bytes < 2 {
-                return Error::BufferTooSmall as i32;
+                return Err(Error::BufferTooSmall);
             }
             data[1] = 0;
             ret = 1;
@@ -3218,7 +3193,7 @@ impl OpusEncoder {
                 &extensions,
             );
             if ret < 0 {
-                return Error::InternalError as i32;
+                return Err(Error::InternalError);
             }
             apply_padding = false;
         }
@@ -3230,11 +3205,11 @@ impl OpusEncoder {
             )
             .is_err()
             {
-                return Error::InternalError as i32;
+                return Err(Error::InternalError);
             }
             ret = orig_max_data_bytes;
         }
-        ret
+        Ok(ret)
     }
 }
 /// Upstream C: src/opus_encoder.c:opus_encode
@@ -3243,7 +3218,7 @@ fn opus_encode(
     pcm: &[i16],
     analysis_frame_size: i32,
     data: &mut [u8],
-) -> i32 {
+) -> Result<i32, Error> {
     let frame_size = frame_size_select(
         st.application,
         analysis_frame_size,
@@ -3251,7 +3226,7 @@ fn opus_encode(
         st.fs,
     );
     if frame_size <= 0 {
-        return Error::BadArg as i32;
+        return Err(Error::BadArg);
     }
     let vla = (frame_size * st.channels as i32) as usize;
     let mut in_0: Vec<f32> = vec![0.0; vla];
@@ -3278,7 +3253,7 @@ fn opus_encode_float(
     pcm: &[f32],
     analysis_frame_size: i32,
     data: &mut [u8],
-) -> i32 {
+) -> Result<i32, Error> {
     let frame_size = frame_size_select(
         st.application,
         analysis_frame_size,
@@ -3306,7 +3281,7 @@ fn opus_encode24(
     pcm: &[i32],
     analysis_frame_size: i32,
     data: &mut [u8],
-) -> i32 {
+) -> Result<i32, Error> {
     let frame_size = frame_size_select(
         st.application,
         analysis_frame_size,
@@ -3314,7 +3289,7 @@ fn opus_encode24(
         st.fs,
     );
     if frame_size <= 0 {
-        return Error::BadArg as i32;
+        return Err(Error::BadArg);
     }
     let vla = (frame_size * st.channels as i32) as usize;
     let mut in_0: Vec<f32> = vec![0.0; vla];
