@@ -26,7 +26,7 @@ fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
         pcm.push(i16::from_le_bytes([ch[0], ch[1]]));
     }
 
-    let mut rust_enc = opurs::OpusEncoder::new(
+    let mut rust_enc = opurs::Encoder::new(
         SampleRate::try_from(sample_rate).unwrap(),
         Channels::try_from(channels).unwrap(),
         Application::RestrictedLowDelay,

@@ -129,8 +129,8 @@ mod rust_backend {
     #[cfg(feature = "qext")]
     use opurs::Qext;
     use opurs::{
-        Application, Bitrate, Channels, Dtx, Error, Extensions, InbandFec, OpusDecoder,
-        OpusEncoder, OpusMSDecoder, OpusMSEncoder, RateControl, SampleRate, packet::Packet,
+        Application, Bitrate, Channels, Decoder, Dtx, Encoder, Error, Extensions, InbandFec, Input,
+        OpusMSDecoder, OpusMSEncoder, RateControl, SampleRate, packet::Packet,
     };
     #[cfg(feature = "dred")]
     use opurs::{OpusDRED, OpusDREDDecoder};
@@ -143,6 +143,14 @@ mod rust_backend {
             .map_err(|_| Error::BadArg)
             .and_then(T::try_from)
             .unwrap()
+    }
+
+    /// Returns the first `frame_size` samples per channel of `pcm`, or `None` if it holds fewer.
+    fn slice_frame(pcm: &mut [i32], frame_size: i32, channels: Channels) -> Option<&mut [i32]> {
+        let len = usize::try_from(frame_size)
+            .ok()?
+            .checked_mul(usize::from(channels as u8))?;
+        pcm.get_mut(..len)
     }
 
     /// Returns the mode `OPUS_SET_VBR(value)` selects for an encoder in `current`.
@@ -166,8 +174,8 @@ mod rust_backend {
     }
 
     impl super::OpusBackendTrait for RustLibopusBackend {
-        type Encoder = Box<OpusEncoder>;
-        type Decoder = Box<OpusDecoder>;
+        type Encoder = Box<Encoder>;
+        type Decoder = Box<Decoder>;
         type MSEncoder = Box<OpusMSEncoder>;
         type MSDecoder = Box<OpusMSDecoder>;
         #[cfg(feature = "dred")]
@@ -179,21 +187,21 @@ mod rust_backend {
             fs: i32,
             channels: i32,
             application: i32,
-        ) -> Result<Box<OpusEncoder>, i32> {
+        ) -> Result<Box<Encoder>, i32> {
             let sample_rate = SampleRate::try_from(fs).map_err(i32::from)?;
             let channels = Channels::try_from(channels).map_err(i32::from)?;
             let application = Application::try_from(application).map_err(i32::from)?;
-            OpusEncoder::new(sample_rate, channels, application)
+            Encoder::new(sample_rate, channels, application)
                 .map(Box::new)
                 .map_err(|e| e.into())
         }
 
-        fn enc_set_bitrate(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_bitrate(st: &mut Box<Encoder>, val: i32) {
             if let Ok(bitrate) = Bitrate::try_from(val) {
                 st.set_bitrate(bitrate);
             }
         }
-        fn enc_set_bandwidth(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_bandwidth(st: &mut Box<Encoder>, val: i32) {
             let bw = if val == OPUS_AUTO {
                 None
             } else {
@@ -201,20 +209,20 @@ mod rust_backend {
             };
             st.set_bandwidth(bw);
         }
-        fn enc_set_vbr(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_vbr(st: &mut Box<Encoder>, val: i32) {
             st.set_rate_control(select_vbr(val, st.rate_control()));
         }
-        fn enc_set_vbr_constraint(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_vbr_constraint(st: &mut Box<Encoder>, val: i32) {
             let current = st.rate_control();
             st.set_rate_control(select_constraint(val));
             if current == RateControl::Cbr {
                 st.set_rate_control(RateControl::Cbr);
             }
         }
-        fn enc_set_complexity(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_complexity(st: &mut Box<Encoder>, val: i32) {
             st.set_complexity(narrow(val));
         }
-        fn enc_set_force_channels(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_force_channels(st: &mut Box<Encoder>, val: i32) {
             let ch = if val == OPUS_AUTO {
                 None
             } else {
@@ -222,17 +230,17 @@ mod rust_backend {
             };
             st.set_force_channels(ch).unwrap();
         }
-        fn enc_set_dtx(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_dtx(st: &mut Box<Encoder>, val: i32) {
             st.set_dtx(if val != 0 {
                 Dtx::Enabled
             } else {
                 Dtx::Disabled
             });
         }
-        fn enc_set_lsb_depth(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_lsb_depth(st: &mut Box<Encoder>, val: i32) {
             st.set_lsb_depth(narrow(val));
         }
-        fn enc_set_expert_frame_duration(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_expert_frame_duration(st: &mut Box<Encoder>, val: i32) {
             let duration = if val == OPUS_FRAMESIZE_ARG {
                 None
             } else {
@@ -240,7 +248,7 @@ mod rust_backend {
             };
             st.set_expert_frame_duration(duration);
         }
-        fn enc_set_qext(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_qext(st: &mut Box<Encoder>, val: i32) {
             #[cfg(feature = "qext")]
             st.set_qext(if val != 0 {
                 Qext::Enabled
@@ -255,15 +263,15 @@ mod rust_backend {
                 }
             }
         }
-        fn enc_get_lookahead(st: &mut Box<OpusEncoder>) -> i32 {
-            st.lookahead()
+        fn enc_get_lookahead(st: &mut Box<Encoder>) -> i32 {
+            st.lookahead() as i32
         }
-        fn enc_get_final_range(st: &mut Box<OpusEncoder>) -> u32 {
+        fn enc_get_final_range(st: &mut Box<Encoder>) -> u32 {
             st.final_range()
         }
 
         fn opus_encode(
-            st: &mut Box<OpusEncoder>,
+            st: &mut Box<Encoder>,
             pcm: &[i16],
             frame_size: i32,
             data: &mut [u8],
@@ -275,7 +283,7 @@ mod rust_backend {
             }
         }
 
-        fn enc_set_dred_duration(st: &mut Box<OpusEncoder>, val: i32) {
+        fn enc_set_dred_duration(st: &mut Box<Encoder>, val: i32) {
             #[cfg(feature = "dred")]
             st.set_dred_duration(narrow(val));
             #[cfg(not(feature = "dred"))]
@@ -287,7 +295,7 @@ mod rust_backend {
             }
         }
 
-        fn enc_load_dnn_weights(st: &mut Box<OpusEncoder>) -> Result<(), i32> {
+        fn enc_load_dnn_weights(st: &mut Box<Encoder>) -> Result<(), i32> {
             #[cfg(all(feature = "dred", feature = "builtin-weights"))]
             return st.load_dnn_weights().map_err(i32::from);
             #[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
@@ -299,7 +307,7 @@ mod rust_backend {
             }
         }
 
-        fn enc_set_dnn_blob(st: &mut Box<OpusEncoder>, data: &[u8]) -> Result<(), i32> {
+        fn enc_set_dnn_blob(st: &mut Box<Encoder>, data: &[u8]) -> Result<(), i32> {
             #[cfg(feature = "dred")]
             return st.set_dnn_blob(data).map_err(i32::from);
             #[cfg(not(feature = "dred"))]
@@ -309,24 +317,32 @@ mod rust_backend {
             }
         }
 
-        fn opus_encoder_destroy(_st: Box<OpusEncoder>) {}
+        fn opus_encoder_destroy(_st: Box<Encoder>) {}
 
-        fn opus_decoder_create(fs: i32, channels: i32) -> Result<Box<OpusDecoder>, i32> {
+        fn opus_decoder_create(fs: i32, channels: i32) -> Result<Box<Decoder>, i32> {
             let sample_rate = SampleRate::try_from(fs).map_err(i32::from)?;
             let channels = Channels::try_from(channels).map_err(i32::from)?;
-            OpusDecoder::new(sample_rate, channels)
+            Decoder::new(sample_rate, channels)
                 .map(Box::new)
                 .map_err(|e| e.into())
         }
 
         fn opus_decode24(
-            st: &mut Box<OpusDecoder>,
+            st: &mut Box<Decoder>,
             data: &[u8],
             pcm: &mut [i32],
             frame_size: i32,
             decode_fec: i32,
         ) -> i32 {
-            match st.decode24(data, pcm, frame_size, decode_fec != 0) {
+            let input = match (decode_fec != 0, data.is_empty()) {
+                (true, _) => Input::Fec(data),
+                (false, true) => Input::Lost,
+                (false, false) => Input::Packet(data),
+            };
+            let Some(pcm) = slice_frame(pcm, frame_size, st.channels()) else {
+                return i32::from(Error::BadArg);
+            };
+            match st.decode24(input, pcm) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }
@@ -340,19 +356,19 @@ mod rust_backend {
             }
         }
 
-        fn dec_get_final_range(st: &mut Box<OpusDecoder>) -> u32 {
+        fn dec_get_final_range(st: &mut Box<Decoder>) -> u32 {
             st.final_range()
         }
 
-        fn dec_get_last_packet_duration(st: &mut Box<OpusDecoder>) -> i32 {
-            st.last_packet_duration()
+        fn dec_get_last_packet_duration(st: &mut Box<Decoder>) -> i32 {
+            st.last_packet_duration() as i32
         }
 
-        fn dec_set_complexity(st: &mut Box<OpusDecoder>, val: i32) {
+        fn dec_set_complexity(st: &mut Box<Decoder>, val: i32) {
             st.set_complexity(narrow(val));
         }
 
-        fn dec_set_ignore_extensions(st: &mut Box<OpusDecoder>, val: i32) {
+        fn dec_set_ignore_extensions(st: &mut Box<Decoder>, val: i32) {
             st.set_extensions(if val != 0 {
                 Extensions::Disabled
             } else {
@@ -360,7 +376,7 @@ mod rust_backend {
             });
         }
 
-        fn dec_load_dnn_weights(st: &mut Box<OpusDecoder>) -> Result<(), i32> {
+        fn dec_load_dnn_weights(st: &mut Box<Decoder>) -> Result<(), i32> {
             #[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
             return st.load_dnn_weights().map_err(i32::from);
             #[cfg(not(all(feature = "deep-plc", feature = "builtin-weights")))]
@@ -372,7 +388,7 @@ mod rust_backend {
             }
         }
 
-        fn dec_set_dnn_blob(st: &mut Box<OpusDecoder>, data: &[u8]) -> Result<(), i32> {
+        fn dec_set_dnn_blob(st: &mut Box<Decoder>, data: &[u8]) -> Result<(), i32> {
             #[cfg(feature = "deep-plc")]
             return st.set_dnn_blob(data).map_err(i32::from);
             #[cfg(not(feature = "deep-plc"))]
@@ -382,7 +398,7 @@ mod rust_backend {
             }
         }
 
-        fn opus_decoder_destroy(_st: Box<OpusDecoder>) {}
+        fn opus_decoder_destroy(_st: Box<Decoder>) {}
 
         #[cfg(feature = "dred")]
         fn dred_decoder_create() -> Result<Self::DredDecoder, i32> {
@@ -463,7 +479,10 @@ mod rust_backend {
             pcm: &mut [i32],
             frame_size: i32,
         ) -> i32 {
-            match dec.decode_dred24(dred, dred_offset, pcm, frame_size) {
+            let Some(pcm) = slice_frame(pcm, frame_size, dec.channels()) else {
+                return i32::from(Error::BadArg);
+            };
+            match dec.decode_dred24(dred, dred_offset, pcm) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }

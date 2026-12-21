@@ -8,7 +8,7 @@ use crate::{
     enums::{Bandwidth, Complexity, Extensions, PhaseInversion, SampleRate},
     error::Error,
     opus::{
-        mapping_matrix::MappingMatrix, opus_decoder::OpusDecoder, opus_defines::OPUS_OK,
+        mapping_matrix::MappingMatrix, opus_decoder::Decoder, opus_defines::OPUS_OK,
         opus_multistream_decoder::OpusMSDecoder,
     },
 };
@@ -369,14 +369,14 @@ impl OpusProjectionDecoder {
     /// Borrow a child stream decoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn decoder_state(&self, stream_id: i32) -> Result<&OpusDecoder, Error> {
+    pub fn decoder_state(&self, stream_id: i32) -> Result<&Decoder, Error> {
         self.decoder.decoder_state(stream_id)
     }
 
     /// Mutably borrow a child stream decoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusDecoder, Error> {
+    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut Decoder, Error> {
         self.decoder.decoder_state_mut(stream_id)
     }
 }

@@ -4,7 +4,7 @@
 
 use std::ptr;
 
-use opurs::{Application, Channels, OpusDecoder, OpusEncoder, SampleRate};
+use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
 
 fn max_abs_diff(a: &[f32], b: &[f32]) -> f32 {
     a.iter()
@@ -15,7 +15,7 @@ fn max_abs_diff(a: &[f32], b: &[f32]) -> f32 {
 
 #[test]
 fn dred_decode_float_stage0_matches_c_null_dred_path() {
-    let mut enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
+    let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
         .expect("rust encoder");
     let input: Vec<i16> = (0..960)
         .map(|i| (((i * 73 + 19) % 32768) as i16).wrapping_sub(16384))
@@ -24,7 +24,7 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
     let packet_len = enc.encode(&input, &mut packet).expect("encode failed");
     assert!(packet_len > 0, "encode returned zero");
 
-    let mut rust_dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("rust decoder");
+    let mut rust_dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("rust decoder");
 
     let mut c_err = 0i32;
     let c_dec = unsafe { libopus_sys::opus_decoder_create(48_000, 1, &mut c_err) };
@@ -33,7 +33,7 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
     let mut rust_ref = vec![0.0f32; 960];
     let mut c_ref = vec![0.0f32; 960];
     let rust_ref_ret = rust_dec
-        .decode_float(&packet[..packet_len], &mut rust_ref, 960, false)
+        .decode_float(Input::Packet(&packet[..packet_len]), &mut rust_ref)
         .unwrap();
     let c_ref_ret = unsafe {
         libopus_sys::opus_decode_float(
@@ -53,7 +53,7 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
     let dred = opurs::dnn::dred::decoder::OpusDRED::new();
     let mut rust_out = vec![0.0f32; 960];
     let mut c_out = vec![0.0f32; 960];
-    let rust_ret = rust_dec.decode_dred_float(&dred, 0, &mut rust_out, 960);
+    let rust_ret = rust_dec.decode_dred_float(&dred, 0, &mut rust_out);
     let c_ret = unsafe {
         libopus_sys::opus_decoder_dred_decode_float(c_dec, ptr::null(), 0, c_out.as_mut_ptr(), 960)
     };

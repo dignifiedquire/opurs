@@ -12,7 +12,7 @@ use libopus_sys::{
     opus_encode as c_opus_encode, opus_encoder_create as c_opus_encoder_create,
     opus_encoder_ctl as c_opus_encoder_ctl, opus_encoder_destroy as c_opus_encoder_destroy,
 };
-use opurs::Complexity;
+use opurs::{Complexity, Input};
 
 const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE_20MS: usize = 960; // 48000 * 20 / 1000
@@ -47,7 +47,7 @@ fn generate_pcm(num_frames: usize, channels: usize) -> Vec<i16> {
 
 /// Pre-encode audio using Rust encoder to produce packets for decode benchmarks.
 fn pre_encode_rust(pcm: &[i16], channels: i32, bitrate: i32) -> Vec<Vec<u8>> {
-    let mut encoder = opurs::OpusEncoder::new(
+    let mut encoder = opurs::Encoder::new(
         opurs::SampleRate::Hz48000,
         opurs::Channels::try_from(channels).unwrap(),
         opurs::Application::Audio,
@@ -82,7 +82,7 @@ fn bench_encode_comparison(c: &mut Criterion) {
 
         // Rust encoder (with SIMD dispatch)
         group.bench_with_input(BenchmarkId::new("rust", &label), &bitrate, |b, &bitrate| {
-            let mut encoder = opurs::OpusEncoder::new(
+            let mut encoder = opurs::Encoder::new(
                 opurs::SampleRate::Hz48000,
                 opurs::Channels::try_from(channels).unwrap(),
                 opurs::Application::Audio,
@@ -151,7 +151,7 @@ fn bench_decode_comparison(c: &mut Criterion) {
 
         // Rust decoder
         group.bench_with_input(BenchmarkId::new("rust", &label), &packets, |b, packets| {
-            let mut decoder = opurs::OpusDecoder::new(
+            let mut decoder = opurs::Decoder::new(
                 opurs::SampleRate::Hz48000,
                 opurs::Channels::try_from(channels).unwrap(),
             )
@@ -161,9 +161,7 @@ fn bench_decode_comparison(c: &mut Criterion) {
             b.iter(|| {
                 let mut total_samples = 0usize;
                 for packet in packets {
-                    total_samples += decoder
-                        .decode(packet, &mut out_pcm, FRAME_SIZE_20MS as i32, false)
-                        .unwrap();
+                    total_samples += decoder.decode(Input::Packet(packet), &mut out_pcm).unwrap();
                 }
                 black_box(total_samples)
             })
@@ -215,7 +213,7 @@ fn bench_encode_mono_comparison(c: &mut Criterion) {
 
         // Rust encoder
         group.bench_with_input(BenchmarkId::new("rust", &label), &bitrate, |b, &bitrate| {
-            let mut encoder = opurs::OpusEncoder::new(
+            let mut encoder = opurs::Encoder::new(
                 opurs::SampleRate::Hz48000,
                 opurs::Channels::try_from(channels).unwrap(),
                 opurs::Application::Voip,

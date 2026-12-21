@@ -26,7 +26,7 @@ fn compare_encoder_frame_by_frame() {
     let num_frames = 500;
 
     // Create Rust encoder
-    let mut rust_enc = opurs::OpusEncoder::new(
+    let mut rust_enc = opurs::Encoder::new(
         SampleRate::try_from(sample_rate).unwrap(),
         Channels::try_from(channels).unwrap(),
         Application::Audio,
@@ -113,7 +113,7 @@ fn compare_encoder_low_bitrate() {
     let complexity: u8 = 10;
     let num_frames = 200;
 
-    let mut rust_enc = opurs::OpusEncoder::new(
+    let mut rust_enc = opurs::Encoder::new(
         SampleRate::try_from(sample_rate).unwrap(),
         Channels::try_from(channels).unwrap(),
         Application::Audio,

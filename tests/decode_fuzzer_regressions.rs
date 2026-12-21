@@ -1,4 +1,4 @@
-use opurs::{Bandwidth, OpusDecoder, SampleRate, packet::Packet};
+use opurs::{Bandwidth, Decoder, Input, SampleRate, packet::Packet};
 
 const MAX_FRAME_SAMP: i32 = 5760;
 const MAX_PACKET: usize = 1500;
@@ -40,7 +40,7 @@ fn decode_fuzzer_crash_162fefed_does_not_panic() {
             Ok(sr) => sr,
             Err(_) => return,
         };
-        let mut dec = match OpusDecoder::new(sample_rate, ch) {
+        let mut dec = match Decoder::new(sample_rate, ch) {
             Ok(dec) => dec,
             Err(_) => return,
         };
@@ -68,15 +68,16 @@ fn decode_fuzzer_crash_162fefed_does_not_panic() {
 
             if len == 0 {
                 let frame_size = dec.last_packet_duration();
-                let _ = dec.decode(
-                    &[],
-                    &mut pcm[..frame_size as usize * channels as usize],
-                    frame_size,
-                    fec,
-                );
+                let input = if fec { Input::Fec(&[]) } else { Input::Lost };
+                let _ = dec.decode(input, &mut pcm[..frame_size * channels as usize]);
             } else {
                 let packet = &data[i + SETUP_BYTE_COUNT..i + SETUP_BYTE_COUNT + len];
-                let _ = dec.decode(packet, &mut pcm, MAX_FRAME_SAMP, fec);
+                let input = if fec {
+                    Input::Fec(packet)
+                } else {
+                    Input::Packet(packet)
+                };
+                let _ = dec.decode(input, &mut pcm);
             }
 
             i += SETUP_BYTE_COUNT + len;

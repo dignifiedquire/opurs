@@ -248,7 +248,7 @@ mod dred_tests {
     #[test]
     fn encoder_rejects_a_blob_with_a_negative_sparse_position() {
         let blob = setup_blob_with_negative_sparse_position("gdense1_weights_idx");
-        let mut enc = opurs::OpusEncoder::new(
+        let mut enc = opurs::Encoder::new(
             opurs::SampleRate::Hz48000,
             opurs::Channels::Mono,
             opurs::Application::Audio,
@@ -347,7 +347,7 @@ mod osce_tests {
 #[cfg(feature = "dred")]
 #[test]
 fn encoder_load_dnn_weights() {
-    let mut enc = opurs::OpusEncoder::new(
+    let mut enc = opurs::Encoder::new(
         opurs::SampleRate::Hz48000,
         opurs::Channels::Mono,
         opurs::Application::Audio,
@@ -361,8 +361,7 @@ fn encoder_load_dnn_weights() {
 
 #[test]
 fn decoder_load_dnn_weights() {
-    let mut dec =
-        opurs::OpusDecoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono).unwrap();
+    let mut dec = opurs::Decoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono).unwrap();
     assert!(
         dec.load_dnn_weights().is_ok(),
         "Decoder DNN weight load failed"

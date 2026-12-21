@@ -14,7 +14,7 @@ use crate::{
         analysis::DownmixInput,
         mapping_matrix::MappingMatrix,
         opus_defines::OPUS_OK,
-        opus_encoder::OpusEncoder,
+        opus_encoder::Encoder,
         opus_multistream_encoder::{ChannelSource, OpusMSEncoder},
         projection_matrices::projection_matrices_for_order_plus_one,
     },
@@ -494,14 +494,14 @@ impl OpusProjectionEncoder {
     /// Borrow a child stream encoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn encoder_state(&self, stream_id: i32) -> Result<&OpusEncoder, Error> {
+    pub fn encoder_state(&self, stream_id: i32) -> Result<&Encoder, Error> {
         self.encoder.encoder_state(stream_id)
     }
 
     /// Mutably borrow a child stream encoder by stream index.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn encoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusEncoder, Error> {
+    pub fn encoder_state_mut(&mut self, stream_id: i32) -> Result<&mut Encoder, Error> {
         self.encoder.encoder_state_mut(stream_id)
     }
 

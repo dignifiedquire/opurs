@@ -67,10 +67,10 @@ and decoders load it at creation, as upstream does, so no call is needed:
 
 ```rust
 // Loads the DRED encoder models (requires "dred").
-let encoder = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)?;
+let encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)?;
 
 // Loads the deep PLC and OSCE models.
-let decoder = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono)?;
+let decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono)?;
 ```
 
 Each model is built once per process and shared by every encoder and decoder.

@@ -47,12 +47,10 @@ use crate::{
 
 #[derive(Clone)]
 #[repr(C)]
-/// Opus encoder state.
-///
-/// This contains the complete encoder state and can be reused across calls.
+/// A codec state compressing mono or stereo audio into Opus packets.
 ///
 /// Upstream C: include/opus.h:OpusEncoder
-pub struct OpusEncoder {
+pub struct Encoder {
     pub(crate) silk_enc: silk_encoder,
     pub(crate) celt_enc: OpusCustomEncoder,
     pub(crate) silk_mode: silk_EncControlStruct,
@@ -149,7 +147,7 @@ const FEC_THRESHOLDS: [i32; 10] = [
     12000, 1000, 14000, 1000, 16000, 1000, 20000, 1000, 22000, 1000,
 ];
 
-impl OpusEncoder {
+impl Encoder {
     /// Sets the CELT bitrate, skipping a rate of 0 or less as upstream's `OPUS_SET_BITRATE` does.
     fn set_celt_bitrate(&mut self, bitrate: i32) {
         if let Ok(bitrate) = Bitrate::try_from(bitrate) {
@@ -173,7 +171,7 @@ impl OpusEncoder {
         sample_rate: SampleRate,
         channels: Channels,
         application: Application,
-    ) -> Result<OpusEncoder, Error> {
+    ) -> Result<Encoder, Error> {
         let fs: i32 = sample_rate.into();
         let arch = opus_select_arch();
         // Build silk encoder state
@@ -210,7 +208,7 @@ impl OpusEncoder {
         analysis.init(fs);
         analysis.application = application as i32;
 
-        let st = OpusEncoder {
+        let st = Encoder {
             silk_enc,
             celt_enc,
             silk_mode,
@@ -297,46 +295,38 @@ impl OpusEncoder {
         Ok(st)
     }
 
-    /// Encode an audio frame from interleaved `i16` PCM samples.
+    /// Encodes a frame of interleaved `i16` samples into `output`, and returns the bytes written.
     ///
-    /// `pcm` must contain `frame_size * channels` samples where `frame_size`
-    /// is one of the valid Opus frame sizes for the configured sample rate.
-    /// `output` is the buffer for the encoded packet.
-    ///
-    /// Returns the number of bytes written into `output` on success.
+    /// The frame size is `pcm.len()` divided by the channel count, and must be a valid Opus frame
+    /// size at the encoder's sample rate.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = pcm.len() as i32 / self.channels as i32;
+        let frame_size = self.channels.frame_size(pcm.len())?;
         let len = opus_encode(self, pcm, frame_size, output)?;
         Ok(len as usize)
     }
 
-    /// Encode an audio frame from interleaved `f32` PCM samples.
+    /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
     ///
-    /// `pcm` must contain `frame_size * channels` samples where `frame_size`
-    /// is one of the valid Opus frame sizes for the configured sample rate.
-    /// Samples should be in the range `[-1.0, 1.0]`; values outside this
-    /// range are supported but will be clipped on decoding.
-    /// `output` is the buffer for the encoded packet.
-    ///
-    /// Returns the number of bytes written into `output` on success.
+    /// The frame size is as for [`encode`](Self::encode). Samples are nominally in `[-1.0, 1.0]`,
+    /// and the decoder clips louder ones.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = pcm.len() as i32 / self.channels as i32;
+        let frame_size = self.channels.frame_size(pcm.len())?;
         let len = opus_encode_float(self, pcm, frame_size, output)?;
         Ok(len as usize)
     }
 
-    /// Encode an audio frame from interleaved 24-bit PCM samples in `i32`.
+    /// Encodes a frame of interleaved 24-bit samples in `i32` into `output`, and returns the bytes
+    /// written.
     ///
-    /// Input samples are expected to represent 24-bit values (typically left-
-    /// aligned in i32 as in upstream `opus_encode24` APIs).
+    /// The frame size is as for [`encode`](Self::encode).
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = pcm.len() as i32 / self.channels as i32;
+        let frame_size = self.channels.frame_size(pcm.len())?;
         let len = opus_encode24(self, pcm, frame_size, output)?;
         Ok(len as usize)
     }
@@ -379,9 +369,12 @@ impl OpusEncoder {
         };
     }
 
+    /// Returns the bitrate the encoder targets, in bits per second.
+    ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn bitrate(&self) -> i32 {
-        user_bitrate_to_bitrate(self, self.prev_framesize, 1276)
+    pub fn bitrate(&self) -> u32 {
+        // Every bitrate setting gives a positive rate.
+        user_bitrate_to_bitrate(self, self.prev_framesize, 1276) as u32
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
@@ -417,19 +410,14 @@ impl OpusEncoder {
     }
 
     /// Upstream C: src/opus_encoder.c:OPUS_SET_LFE_REQUEST
+    #[doc(hidden)]
     pub fn set_lfe(&mut self, enabled: bool) {
         self.lfe = enabled as i32;
         self.sync_celt_controls();
     }
 
-    /// Return whether LFE encoding mode is enabled.
-    ///
-    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn lfe(&self) -> bool {
-        self.lfe != 0
-    }
-
     /// Upstream C: src/opus_encoder.c:OPUS_SET_ENERGY_MASK_REQUEST
+    #[doc(hidden)]
     pub fn set_energy_mask(&mut self, mask: Option<&[f32]>) -> Result<(), Error> {
         if let Some(mask) = mask {
             let expected = self.channels as usize * 21;
@@ -447,20 +435,11 @@ impl OpusEncoder {
         Ok(())
     }
 
-    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn energy_mask(&self) -> Option<&[f32]> {
-        if self.energy_masking_len == 0 {
-            None
-        } else {
-            Some(&self.energy_masking[..self.energy_masking_len])
-        }
-    }
-
-    /// Returns the bandwidth of the last frame, or `None` after a reset until the next encode.
+    /// Returns the bandwidth of the last frame, or fullband before the first frame.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn bandwidth(&self) -> Option<Bandwidth> {
-        Some(self.bandwidth)
+    pub fn bandwidth(&self) -> Bandwidth {
+        self.bandwidth
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
@@ -626,7 +605,10 @@ impl OpusEncoder {
         }
     }
 
+    /// Forces the coding mode of every frame, or lets the encoder choose with `None`.
+    ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[doc(hidden)]
     pub fn set_force_mode(&mut self, mode: Option<Mode>) {
         self.user_forced_mode = mode;
     }
@@ -642,15 +624,17 @@ impl OpusEncoder {
         SampleRate::try_from(self.fs).unwrap_or(SampleRate::Hz48000)
     }
 
+    /// Returns the samples per channel the encoder delays its input by.
+    ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn lookahead(&self) -> i32 {
+    pub fn lookahead(&self) -> usize {
         let mut la = self.fs / 400;
         if self.application != Application::RestrictedLowDelay
             && self.application != Application::RestrictedCelt
         {
             la += self.delay_compensation;
         }
-        la
+        la as usize
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
@@ -1038,7 +1022,7 @@ pub(crate) fn bitrate_to_bits(bitrate: i32, fs: i32, frame_size: i32) -> i32 {
 }
 
 /// Upstream C: src/opus_encoder.c:user_bitrate_to_bitrate
-fn user_bitrate_to_bitrate(st: &OpusEncoder, mut frame_size: i32, max_data_bytes: i32) -> i32 {
+fn user_bitrate_to_bitrate(st: &Encoder, mut frame_size: i32, max_data_bytes: i32) -> i32 {
     if frame_size == 0 {
         frame_size = st.fs / 400;
     }
@@ -1402,7 +1386,7 @@ fn estimate_dred_bitrate(
 
 /// Upstream C: src/opus_encoder.c:compute_dred_bitrate
 #[cfg(feature = "dred")]
-fn compute_dred_bitrate(st: &mut OpusEncoder, bitrate_bps: i32, frame_size: i32) -> i32 {
+fn compute_dred_bitrate(st: &mut Encoder, bitrate_bps: i32, frame_size: i32) -> i32 {
     use crate::silk::macros::EC_CLZ0;
 
     let bitrate_offset: i32;
@@ -1498,7 +1482,7 @@ fn compute_redundancy_bytes(
 #[cold]
 #[inline(never)]
 fn encode_low_bitrate_frame(
-    st: &mut OpusEncoder,
+    st: &mut Encoder,
     data: &mut [u8],
     max_data_bytes: i32,
     mut frame_rate: i32,
@@ -1558,7 +1542,7 @@ fn encode_low_bitrate_frame(
 /// Upstream C: src/opus_encoder.c:opus_encode_native
 #[cold]
 #[inline(never)]
-fn init_silk_after_celt(st: &mut OpusEncoder) {
+fn init_silk_after_celt(st: &mut Encoder) {
     let mut dummy: silk_EncControlStruct = silk_EncControlStruct {
         n_channels_api: 0,
         n_channels_internal: 0,
@@ -1735,7 +1719,7 @@ fn encode_celt_to_silk_redundancy(
     Ok((redundant_rng, 1 + *nb_compr_bytes as usize))
 }
 
-impl OpusEncoder {
+impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encode_native
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn encode_native(
@@ -3232,7 +3216,7 @@ impl OpusEncoder {
 }
 /// Upstream C: src/opus_encoder.c:opus_encode
 fn opus_encode(
-    st: &mut OpusEncoder,
+    st: &mut Encoder,
     pcm: &[i16],
     analysis_frame_size: i32,
     data: &mut [u8],
@@ -3267,7 +3251,7 @@ fn opus_encode(
 }
 /// Upstream C: src/opus_encoder.c:opus_encode_float
 fn opus_encode_float(
-    st: &mut OpusEncoder,
+    st: &mut Encoder,
     pcm: &[f32],
     analysis_frame_size: i32,
     data: &mut [u8],
@@ -3295,7 +3279,7 @@ fn opus_encode_float(
 
 /// Upstream C: src/opus_encoder.c:opus_encode24
 fn opus_encode24(
-    st: &mut OpusEncoder,
+    st: &mut Encoder,
     pcm: &[i32],
     analysis_frame_size: i32,
     data: &mut [u8],
@@ -3391,7 +3375,7 @@ mod tests {
 
     #[test]
     fn restricted_applications_set_expected_buffer_and_lookahead() {
-        let enc_silk = OpusEncoder::new(
+        let enc_silk = Encoder::new(
             SampleRate::Hz48000,
             Channels::Stereo,
             Application::RestrictedSilk,
@@ -3400,7 +3384,7 @@ mod tests {
         assert_eq!(enc_silk.encoder_buffer, 0);
         assert_eq!(enc_silk.lookahead(), 48000 / 400 + 48000 / 250);
 
-        let enc_celt = OpusEncoder::new(
+        let enc_celt = Encoder::new(
             SampleRate::Hz48000,
             Channels::Stereo,
             Application::RestrictedCelt,
@@ -3410,7 +3394,7 @@ mod tests {
         assert_eq!(enc_celt.lookahead(), 48000 / 400);
 
         let enc_audio =
-            OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
+            Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
         assert_eq!(enc_audio.encoder_buffer, 48000 / 100);
         assert_eq!(enc_audio.lookahead(), 48000 / 400 + 48000 / 250);
     }
@@ -3418,7 +3402,7 @@ mod tests {
     #[test]
     fn set_bandwidth_auto_resets_silk_internal_rate_to_16k() {
         let mut enc =
-            OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
+            Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
         enc.set_max_bandwidth(Bandwidth::Narrowband);
         assert_eq!(enc.silk_mode.max_internal_sample_rate, 8000);
 
@@ -3429,7 +3413,7 @@ mod tests {
     #[test]
     fn set_application_rejects_restricted_modes_and_restricted_instances() {
         let mut enc =
-            OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
+            Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
         assert_eq!(
             enc.set_application(Application::RestrictedSilk),
             Err(Error::BadArg)
@@ -3439,7 +3423,7 @@ mod tests {
             Err(Error::BadArg)
         );
 
-        let mut enc_restricted = OpusEncoder::new(
+        let mut enc_restricted = Encoder::new(
             SampleRate::Hz48000,
             Channels::Stereo,
             Application::RestrictedSilk,
@@ -3451,11 +3435,30 @@ mod tests {
         );
     }
 
+    #[test]
+    fn encoder_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Encoder>();
+    }
+
+    #[test]
+    fn encode_rejects_a_partial_frame() {
+        let mut enc =
+            Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
+        let mut packet = [0u8; 1500];
+        assert_eq!(enc.encode(&[0; 961], &mut packet), Err(Error::BadArg));
+        assert_eq!(
+            enc.encode_float(&[0.0; 961], &mut packet),
+            Err(Error::BadArg)
+        );
+        assert_eq!(enc.encode24(&[0; 961], &mut packet), Err(Error::BadArg));
+        assert!(enc.encode(&[0; 960], &mut packet).is_ok());
+    }
+
     #[cfg(feature = "dred")]
     #[test]
     fn dred_encoder_init_tracks_encoder_rate_and_channels() {
-        let enc =
-            OpusEncoder::new(SampleRate::Hz24000, Channels::Stereo, Application::Audio).unwrap();
+        let enc = Encoder::new(SampleRate::Hz24000, Channels::Stereo, Application::Audio).unwrap();
         assert_eq!(enc.dred_encoder.fs, 24000);
         assert_eq!(enc.dred_encoder.channels, 2);
     }
@@ -3463,8 +3466,7 @@ mod tests {
     #[cfg(all(feature = "dred", feature = "builtin-weights"))]
     #[test]
     fn dred_encoder_init_auto_loads_builtin_model() {
-        let enc =
-            OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
+        let enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
         assert!(enc.dred_encoder.loaded);
     }
 }

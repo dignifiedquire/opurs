@@ -1,5 +1,5 @@
 use opurs::{
-    Channels, Extensions, OpusDecoder, SampleRate,
+    Channels, Decoder, Extensions, Input, SampleRate,
     internals::{
         opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
@@ -56,10 +56,10 @@ fn extensions_fuzzer_crash_i_zict_ea_does_not_panic() {
                 let Ok(sr) = SampleRate::try_from(96_000) else {
                     continue;
                 };
-                if let Ok(mut dec) = OpusDecoder::new(sr, Channels::Stereo) {
+                if let Ok(mut dec) = Decoder::new(sr, Channels::Stereo) {
                     dec.set_extensions(extensions);
                     let mut pcm = vec![0i16; MAX_DECODE_FRAME_SIZE as usize * 2];
-                    let _ = dec.decode(candidate, &mut pcm, MAX_DECODE_FRAME_SIZE, false);
+                    let _ = dec.decode(Input::Packet(candidate), &mut pcm);
                 }
             }
         }

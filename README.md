@@ -27,26 +27,29 @@ opurs = "0.3"
 ### Encoding
 
 ```rust
-use opurs::{OpusEncoder, Application};
+use opurs::{Application, Channels, Encoder, SampleRate};
 
-let mut encoder = OpusEncoder::new(48000, 2, Application::Audio).unwrap();
-let input: Vec<i16> = vec![0i16; 960]; // 20ms at 48kHz
-let mut output = vec![0u8; 4000];
+let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio).unwrap();
+let input = vec![0i16; 960 * 2]; // 20 ms of stereo at 48 kHz
+let mut packet = vec![0u8; 4000];
 
-let len = encoder.encode(&input, &mut output).unwrap();
+let len = encoder.encode(&input, &mut packet).unwrap();
 println!("Encoded {} bytes", len);
 ```
 
 ### Decoding
 
 ```rust
-use opurs::OpusDecoder;
+use opurs::{Channels, Decoder, Input, SampleRate};
 
-let mut decoder = OpusDecoder::new(48000, 2).unwrap();
-let mut output = vec![0i16; 960 * 2]; // stereo
+let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+let mut output = vec![0i16; 960 * 2]; // 20 ms of stereo at 48 kHz
 
-let samples = decoder.decode(Some(encoded_packet), &mut output, false).unwrap();
+let samples = decoder.decode(Input::Packet(&packet[..len]), &mut output).unwrap();
 println!("Decoded {} samples per channel", samples);
+
+// Conceals a lost packet for the duration of `output`.
+decoder.decode(Input::Lost, &mut output).unwrap();
 ```
 
 ### Configuration
@@ -56,7 +59,7 @@ use opurs::{Bitrate, Complexity, Signal};
 
 encoder.set_bitrate(Bitrate::BitsPerSecond(128000));
 encoder.set_complexity(Complexity::try_from(10).unwrap());
-encoder.set_signal(Signal::Music).unwrap();
+encoder.set_signal(Some(Signal::Music));
 ```
 
 ## Cargo Features

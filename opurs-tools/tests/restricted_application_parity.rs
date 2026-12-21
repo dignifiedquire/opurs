@@ -5,7 +5,7 @@ use libopus_sys::{
     opus_encode as c_opus_encode, opus_encoder_create as c_opus_encoder_create,
     opus_encoder_ctl as c_opus_encoder_ctl, opus_encoder_destroy as c_opus_encoder_destroy,
 };
-use opurs::{Application, Bitrate, Channels, Error, OpusEncoder, SampleRate};
+use opurs::{Application, Bitrate, Channels, Encoder, Error, SampleRate};
 
 const OPUS_SET_LFE_REQUEST: i32 = 10024;
 const OPUS_SET_ENERGY_MASK_REQUEST: i32 = 10026;
@@ -68,7 +68,7 @@ impl Drop for CEncoder {
 
 #[test]
 fn restricted_silk_sub_10ms_encode_matches_c() {
-    let mut rust_enc = OpusEncoder::new(
+    let mut rust_enc = Encoder::new(
         SampleRate::Hz48000,
         Channels::Mono,
         Application::RestrictedSilk,
@@ -93,8 +93,8 @@ fn restricted_silk_sub_10ms_encode_matches_c() {
 
 #[test]
 fn set_application_restricted_modes_match_c() {
-    let mut rust_enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
-        .expect("rust create");
+    let mut rust_enc =
+        Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip).expect("rust create");
     let mut c_enc = CEncoder::new(OPUS_APPLICATION_VOIP);
 
     for restricted in [
@@ -114,7 +114,7 @@ fn set_application_restricted_modes_match_c() {
         assert_eq!(rust_ret, OPUS_BAD_ARG, "restricted app should be rejected");
     }
 
-    let mut rust_restricted = OpusEncoder::new(
+    let mut rust_restricted = Encoder::new(
         SampleRate::Hz48000,
         Channels::Mono,
         Application::RestrictedSilk,
@@ -139,15 +139,15 @@ fn set_application_restricted_modes_match_c() {
 
 #[test]
 fn bitrate_ctl_semantics_match_c() {
-    let mut rust_enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
-        .expect("rust create");
+    let mut rust_enc =
+        Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).expect("rust create");
     let mut c_enc = CEncoder::new(OPUS_APPLICATION_AUDIO);
 
-    fn set_and_compare(rust_enc: &mut OpusEncoder, c_enc: &mut CEncoder, input: Bitrate) -> i32 {
+    fn set_and_compare(rust_enc: &mut Encoder, c_enc: &mut CEncoder, input: Bitrate) -> i32 {
         let raw: i32 = input.into();
         rust_enc.set_bitrate(input);
         let c_ret = c_enc.set_bitrate(raw);
-        let rust_bitrate = rust_enc.bitrate();
+        let rust_bitrate = i32::try_from(rust_enc.bitrate()).expect("bitrate fits i32");
         let c_bitrate = c_enc.bitrate();
         assert_eq!(
             rust_bitrate, c_bitrate,
@@ -165,7 +165,7 @@ fn bitrate_ctl_semantics_match_c() {
 
     assert_eq!(Bitrate::try_from(-12_345), Err(Error::BadArg));
     assert_eq!(c_enc.set_bitrate(-12_345), OPUS_BAD_ARG);
-    assert_eq!(c_enc.bitrate(), baseline);
+    assert_eq!(i32::try_from(baseline), Ok(c_enc.bitrate()));
 
     let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(1));
     assert_eq!(rust_enc.bitrate(), 500);
@@ -182,17 +182,17 @@ fn bitrate_ctl_semantics_match_c() {
     let c_ret_auto = c_enc.set_bitrate(OPUS_AUTO);
     rust_enc.set_bitrate(Bitrate::Auto);
     assert_eq!(c_ret_auto, 0);
-    assert_eq!(rust_enc.bitrate(), c_enc.bitrate());
+    assert_eq!(i32::try_from(rust_enc.bitrate()), Ok(c_enc.bitrate()));
 
     let c_ret_max = c_enc.set_bitrate(OPUS_BITRATE_MAX);
     rust_enc.set_bitrate(Bitrate::Max);
     assert_eq!(c_ret_max, 0);
-    assert_eq!(rust_enc.bitrate(), c_enc.bitrate());
+    assert_eq!(i32::try_from(rust_enc.bitrate()), Ok(c_enc.bitrate()));
 }
 
 #[test]
 fn lfe_ctl_semantics_match_c() {
-    let mut rust_enc = OpusEncoder::new(
+    let mut rust_enc = Encoder::new(
         SampleRate::Hz48000,
         Channels::Mono,
         Application::RestrictedCelt,
@@ -234,7 +234,7 @@ fn lfe_ctl_semantics_match_c() {
 
 #[test]
 fn energy_mask_ctl_semantics_match_c() {
-    let mut rust_enc = OpusEncoder::new(
+    let mut rust_enc = Encoder::new(
         SampleRate::Hz48000,
         Channels::Mono,
         Application::RestrictedCelt,

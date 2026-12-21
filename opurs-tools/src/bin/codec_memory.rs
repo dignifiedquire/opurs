@@ -6,7 +6,7 @@ use std::{
 };
 
 use libopus_sys as c;
-use opurs::{Application, Bitrate, Channels, Complexity, OpusDecoder, OpusEncoder, SampleRate};
+use opurs::{Application, Bitrate, Channels, Complexity, Decoder, Encoder, Input, SampleRate};
 
 const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE: usize = 960;
@@ -223,8 +223,8 @@ fn generate_pcm(frames: usize, channels: usize) -> Vec<i16> {
     pcm
 }
 
-fn create_rust_encoder(config: &Config) -> OpusEncoder {
-    let mut encoder = OpusEncoder::new(SampleRate::Hz48000, config.channels, config.application)
+fn create_rust_encoder(config: &Config) -> Encoder {
+    let mut encoder = Encoder::new(SampleRate::Hz48000, config.channels, config.application)
         .expect("encoder creation failed");
     encoder.set_bitrate(Bitrate::try_from(config.bitrate).expect("valid bitrate"));
     encoder.set_complexity(Complexity::try_from(10).expect("valid complexity"));
@@ -283,7 +283,7 @@ fn print_state_sizes() {
             Channels::Stereo => "stereo",
         };
         let (size, heap, _encoder) = measure_rust_state(|| {
-            OpusEncoder::new(SampleRate::Hz48000, channels, Application::Audio)
+            Encoder::new(SampleRate::Hz48000, channels, Application::Audio)
                 .expect("encoder creation failed")
         });
         // SAFETY: the size query takes a plain channel count and reads no memory.
@@ -296,7 +296,7 @@ fn print_state_sizes() {
             format_bytes(c_size as usize)
         );
         let (size, heap, _decoder) = measure_rust_state(|| {
-            OpusDecoder::new(SampleRate::Hz48000, channels).expect("decoder creation failed")
+            Decoder::new(SampleRate::Hz48000, channels).expect("decoder creation failed")
         });
         // SAFETY: the size query takes a plain channel count and reads no memory.
         let c_size = unsafe { c::opus_decoder_get_size(i32::from(channels)) };
@@ -351,11 +351,11 @@ fn print_per_call() {
         let packets = encode_packets(config, &pcm);
         let mut out = vec![0i16; FRAME_SIZE * channels];
         let mut decoder =
-            OpusDecoder::new(SampleRate::Hz48000, config.channels).expect("decoder failed");
+            Decoder::new(SampleRate::Hz48000, config.channels).expect("decoder failed");
         let rust = measure(|| {
             for packet in &packets {
                 decoder
-                    .decode(packet, &mut out, FRAME_SIZE as i32, false)
+                    .decode(Input::Packet(packet), &mut out)
                     .expect("decode failed");
             }
         });
