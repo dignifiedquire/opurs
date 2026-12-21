@@ -381,55 +381,6 @@ pub fn silk_nsq_del_dec(
     );
 }
 
-/// Run the SSE4.1 nsq inner quantizer (specialized for order 10/16).
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub fn silk_noise_shape_quantizer_10_16_sse4_1(
-    nsq: &mut super::structs::silk_nsq_state,
-    signal_type: i32,
-    x_sc_q10: &[i32],
-    pulses: &mut [i8],
-    xq_off: usize,
-    s_ltp_q15: &mut [i32],
-    a_q12: &[i16],
-    b_q14: &[i16],
-    ar_shp_q13: &[i16],
-    lag: i32,
-    harm_shape_firpacked_q14: i32,
-    tilt_q14: i32,
-    lf_shp_q14: i32,
-    gain_q16: i32,
-    lambda_q10: i32,
-    offset_q10: i32,
-    length: i32,
-    table: &[[i32; 4]; 64],
-) {
-    // SAFETY: call sites gate this wrapper with `use_nsq_sse4_1`.
-    unsafe {
-        x86::silk_noise_shape_quantizer_10_16_sse4_1(
-            nsq,
-            signal_type,
-            x_sc_q10,
-            pulses,
-            xq_off,
-            s_ltp_q15,
-            a_q12,
-            b_q14,
-            ar_shp_q13,
-            lag,
-            harm_shape_firpacked_q14,
-            tilt_q14,
-            lf_shp_q14,
-            gain_q16,
-            lambda_q10,
-            offset_q10,
-            length,
-            table,
-        );
-    }
-}
-
 /// Run the SSE4.1 nsq del_dec scale_states.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]

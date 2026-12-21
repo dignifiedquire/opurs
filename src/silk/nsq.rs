@@ -132,8 +132,6 @@ pub fn silk_nsq_noise_shape_feedback_loop(
 }
 
 use crate::arch::Arch;
-#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-use crate::silk::define::QUANT_LEVEL_ADJUST_Q10;
 use crate::silk::define::{
     HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
     TYPE_VOICED,
@@ -252,20 +250,6 @@ pub fn silk_nsq_c(
     let offset_q10 = SILK_QUANTIZATION_OFFSETS_Q10[(ps_indices.signal_type as i32 >> 1) as usize]
         [ps_indices.quant_offset_type as usize] as i32;
 
-    // Precompute quantization lookup table for SSE4.1 path (x86 only)
-    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-    let (use_simd_quantizer, table) = {
-        let use_it = super::simd::use_nsq_sse4_1(ps_enc_c.arch)
-            && ps_enc_c.shaping_lpcorder == 10
-            && ps_enc_c.predict_lpcorder == 16;
-        let table = if use_it {
-            build_quantization_table(offset_q10, lambda_q10)
-        } else {
-            [[0i32; 4]; 64]
-        };
-        (use_it, table)
-    };
-
     let lsf_interpolation_flag: i32 = if ps_indices.nlsfinterp_coef_q2 as i32 == 4 {
         0
     } else {
@@ -332,55 +316,6 @@ pub fn silk_nsq_c(
             pitch_l,
             ps_indices.signal_type as i32,
         );
-        #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-        {
-            if use_simd_quantizer {
-                super::simd::silk_noise_shape_quantizer_10_16_sse4_1(
-                    nsq,
-                    ps_indices.signal_type as i32,
-                    &x_sc_q10,
-                    &mut pulses[pulses_off..pulses_off + subfr_len],
-                    pxq_off,
-                    &mut s_ltp_q15,
-                    a_q12,
-                    b_q14,
-                    ar_shp_q13,
-                    lag,
-                    harm_shape_firpacked_q14,
-                    tilt_q14[k as usize],
-                    lf_shp_q14[k as usize],
-                    gains_q16[k as usize],
-                    lambda_q10,
-                    offset_q10,
-                    subfr_len as i32,
-                    &table,
-                );
-            } else {
-                silk_noise_shape_quantizer(
-                    nsq,
-                    ps_indices.signal_type as i32,
-                    &x_sc_q10,
-                    &mut pulses[pulses_off..pulses_off + subfr_len],
-                    pxq_off,
-                    &mut s_ltp_q15,
-                    a_q12,
-                    b_q14,
-                    ar_shp_q13,
-                    lag,
-                    harm_shape_firpacked_q14,
-                    tilt_q14[k as usize],
-                    lf_shp_q14[k as usize],
-                    gains_q16[k as usize],
-                    lambda_q10,
-                    offset_q10,
-                    subfr_len as i32,
-                    ps_enc_c.shaping_lpcorder,
-                    ps_enc_c.predict_lpcorder,
-                    ps_enc_c.arch,
-                );
-            }
-        }
-        #[cfg(not(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64"))))]
         silk_noise_shape_quantizer(
             nsq,
             ps_indices.signal_type as i32,
@@ -759,73 +694,4 @@ fn silk_nsq_scale_states(
 
         nsq.prev_gain_q16 = gains_q16[subfr as usize];
     }
-}
-
-/// Build the precomputed quantization lookup table used by the SSE4.1 quantizer.
-/// Port of the table initialization from `silk/x86/NSQ_sse4_1.c:silk_nsq_sse4_1`.
-///
-/// table[32 + q1_q0] = [q1_q10, q2_q10, 2*(q1_q10 - q2_q10), rd1_q20 - rd2_q20 + q1² - q2²]
-#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-fn build_quantization_table(offset_q10: i32, lambda_q10: i32) -> [[i32; 4]; 64] {
-    let mut table = [[0i32; 4]; 64];
-
-    // q1_q0 == 0
-    {
-        let q1_q10 = offset_q10;
-        let q2_q10 = offset_q10 + (1024 - QUANT_LEVEL_ADJUST_Q10);
-        let rd1_q20 = q1_q10 * lambda_q10;
-        let rd2_q20 = q2_q10 * lambda_q10;
-        table[32] = [
-            q1_q10,
-            q2_q10,
-            2 * (q1_q10 - q2_q10),
-            (rd1_q20 - rd2_q20) + (q1_q10 * q1_q10 - q2_q10 * q2_q10),
-        ];
-    }
-
-    // q1_q0 == -1
-    {
-        let q1_q10 = offset_q10 - (1024 - QUANT_LEVEL_ADJUST_Q10);
-        let q2_q10 = offset_q10;
-        let rd1_q20 = -q1_q10 * lambda_q10;
-        let rd2_q20 = q2_q10 * lambda_q10;
-        table[31] = [
-            q1_q10,
-            q2_q10,
-            2 * (q1_q10 - q2_q10),
-            (rd1_q20 - rd2_q20) + (q1_q10 * q1_q10 - q2_q10 * q2_q10),
-        ];
-    }
-
-    // q1_q0 > 0 (k = 1..31)
-    for k in 1..=31 {
-        let tmp1 = offset_q10 + (k << 10);
-        let q1_q10 = tmp1 - QUANT_LEVEL_ADJUST_Q10;
-        let q2_q10 = tmp1 - QUANT_LEVEL_ADJUST_Q10 + 1024;
-        let rd1_q20 = q1_q10 * lambda_q10;
-        let rd2_q20 = q2_q10 * lambda_q10;
-        table[(32 + k) as usize] = [
-            q1_q10,
-            q2_q10,
-            2 * (q1_q10 - q2_q10),
-            (rd1_q20 - rd2_q20) + (q1_q10 * q1_q10 - q2_q10 * q2_q10),
-        ];
-    }
-
-    // q1_q0 < -1 (k = -32..-2)
-    for k in -32..=-2 {
-        let tmp1 = offset_q10 + (k << 10);
-        let q1_q10 = tmp1 + QUANT_LEVEL_ADJUST_Q10;
-        let q2_q10 = tmp1 + QUANT_LEVEL_ADJUST_Q10 + 1024;
-        let rd1_q20 = -q1_q10 * lambda_q10;
-        let rd2_q20 = -q2_q10 * lambda_q10;
-        table[(32 + k) as usize] = [
-            q1_q10,
-            q2_q10,
-            2 * (q1_q10 - q2_q10),
-            (rd1_q20 - rd2_q20) + (q1_q10 * q1_q10 - q2_q10 * q2_q10),
-        ];
-    }
-
-    table
 }
