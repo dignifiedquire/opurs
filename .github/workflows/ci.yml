@@ -224,6 +224,60 @@ jobs:
           popd >/dev/null
       - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn -- -D warnings
 
+  check-features:
+    name: Check Features (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: opurs
+            cargo-args: -p opurs --all-targets
+            features: >-
+              assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
+              qext dred,builtin-weights qext,dnn
+          - name: workspace
+            cargo-args: --workspace --all-targets
+            features: >-
+              opurs-tools/qext opurs-tools/deep-plc opurs-tools/dred opurs-tools/osce
+              opurs-tools/builtin-weights opurs-tools/dnn opurs-tools/ent-dump opurs-tools/assertions
+              opurs-tools/dred,opurs-tools/builtin-weights opurs-tools/qext,opurs-tools/dnn
+      fail-fast: false
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: check-features-${{ matrix.name }}
+      - name: Cache DNN weight data
+        if: matrix.name == 'workspace'
+        id: dnn-weights
+        uses: actions/cache@v4
+        with:
+          path: |
+            libopus-sys/opus/dnn/*_data.*
+            libopus-sys/opus/dnn/dred_rdovae_constants.h
+          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
+      - name: Download DNN weight data (upstream model bundle)
+        if: matrix.name == 'workspace' && steps.dnn-weights.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pushd libopus-sys/opus >/dev/null
+          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
+          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
+          popd >/dev/null
+      - name: Check each feature set with and without the default features
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo check ${{ matrix.cargo-args }} --no-default-features
+          for features in ${{ matrix.features }}; do
+            cargo check ${{ matrix.cargo-args }} --no-default-features --features "$features"
+            cargo check ${{ matrix.cargo-args }} --features "$features"
+          done
+
   bench-smoke:
     name: Bench smoke (linux-x86_64)
     runs-on: ubuntu-latest
