@@ -116,9 +116,7 @@ impl OpusDREDDecoder {
     pub fn create() -> Result<Self, crate::Error> {
         let mut dec = Self::new();
         if !dec.load_dnn_weights() {
-            return Err(crate::Error::from_code(
-                crate::opus::opus_defines::OPUS_INTERNAL_ERROR,
-            ));
+            return Err(crate::Error::InternalError);
         }
         Ok(dec)
     }

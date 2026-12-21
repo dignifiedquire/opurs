@@ -47,10 +47,7 @@ use crate::{
     },
     enums::{Bitrate, Complexity, LsbDepth, PacketLoss, RateControl},
     error::Error,
-    opus::{
-        analysis::AnalysisInfo,
-        opus_defines::{OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_INTERNAL_ERROR},
-    },
+    opus::{analysis::AnalysisInfo, opus_defines::OPUS_BITRATE_MAX},
     silk::macros::EC_CLZ0,
 };
 
@@ -180,10 +177,10 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
 }
 
 impl OpusCustomEncoder {
-    /// Create a new CELT encoder. Returns Err(OPUS_INTERNAL_ERROR) on failure.
+    /// Create a new CELT encoder. Returns Err(Error::InternalError as i32) on failure.
     pub fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, i32> {
         if !(0..=2).contains(&channels) {
-            return Err(OPUS_BAD_ARG);
+            return Err(Error::BadArg as i32);
         }
         #[cfg(feature = "qext")]
         let (mode, upsample) = if sampling_rate == 96000 {
@@ -202,7 +199,7 @@ impl OpusCustomEncoder {
         #[cfg(feature = "qext")]
         let qext_scale = qext_scale_for_mode(mode);
         if upsample == 0 {
-            return Err(OPUS_BAD_ARG);
+            return Err(Error::BadArg as i32);
         }
 
         let mut st = OpusCustomEncoder {
@@ -553,7 +550,7 @@ mod tests {
     fn encoder_new_invalid_sampling_rate_returns_bad_arg() {
         assert!(matches!(
             OpusCustomEncoder::new(12345, 2, Arch::Scalar),
-            Err(OPUS_BAD_ARG)
+            Err(code) if code == Error::BadArg as i32
         ));
     }
 
@@ -561,7 +558,7 @@ mod tests {
     fn encoder_new_invalid_channels_returns_bad_arg() {
         assert!(matches!(
             OpusCustomEncoder::new(48000, 3, Arch::Scalar),
-            Err(OPUS_BAD_ARG)
+            Err(code) if code == Error::BadArg as i32
         ));
     }
 }
@@ -2589,7 +2586,7 @@ pub fn celt_encode_with_ec<'b>(
     let hybrid: i32 = (start != 0) as i32;
     tf_estimate = 0 as f32;
     if nb_compressed_bytes < 2 || pcm.is_empty() {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
     frame_size *= st.upsample;
     lm = 0;
@@ -2600,7 +2597,7 @@ pub fn celt_encode_with_ec<'b>(
         lm += 1;
     }
     if lm > mode.max_lm {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
     let m_stride: i32 = (1) << lm;
     let n_i32: i32 = m_stride * mode.short_mdct_size;
@@ -2618,12 +2615,12 @@ pub fn celt_encode_with_ec<'b>(
         end = 1.max(mode.eff_ebands - tmp);
         st.end = end;
         if nb_compressed_bytes < 2 || compressed.is_empty() {
-            return OPUS_BAD_ARG;
+            return Error::BadArg as i32;
         }
         let mut c0: u8 = ((tmp << 5) | (lm << 3) | (((channels == 2) as i32) << 2)) as u8;
         if should_convert_custom_signalling_header(mode) {
             let Some(opus_c0) = to_opus_header_byte(c0) else {
-                return OPUS_BAD_ARG;
+                return Error::BadArg as i32;
             };
             c0 = opus_c0;
         }
@@ -4153,14 +4150,14 @@ pub fn celt_encode_with_ec<'b>(
             st.rng ^= ext_enc.rng;
         }
         if ec_get_error(&ext_enc) != 0 {
-            return OPUS_INTERNAL_ERROR;
+            return Error::InternalError as i32;
         }
     }
     if wrote_custom_header {
         nb_compressed_bytes += 1;
     }
     if ec_get_error(enc) != 0 {
-        OPUS_INTERNAL_ERROR
+        Error::InternalError as i32
     } else {
         nb_compressed_bytes
     }

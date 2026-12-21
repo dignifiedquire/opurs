@@ -25,9 +25,6 @@ use crate::{
         vq::renormalise_vector,
     },
     error::Error,
-    opus::opus_defines::{
-        OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET,
-    },
 };
 
 const Q15ONE: f32 = 1.0;
@@ -283,7 +280,7 @@ pub fn celt_decoder_init(sampling_rate: i32, channels: usize) -> Result<OpusCust
     let mut st = opus_custom_decoder_init(mode, channels)?;
     st.downsample = downsample;
     if st.downsample == 0 {
-        return Err(OPUS_BAD_ARG);
+        return Err(Error::BadArg as i32);
     }
 
     Ok(st)
@@ -303,7 +300,7 @@ fn opus_custom_decoder_init(
     channels: usize,
 ) -> Result<OpusCustomDecoder, i32> {
     if channels > 2 {
-        return Err(OPUS_BAD_ARG);
+        return Err(Error::BadArg as i32);
     }
     #[cfg(feature = "qext")]
     let qext_scale = qext_scale_for_mode(mode);
@@ -1718,7 +1715,7 @@ pub fn celt_decode_with_ec(
             let mut data0 = d[cursor];
             if should_convert_custom_signalling_header(mode) {
                 let Some(v) = from_opus_header_byte(data0) else {
-                    return OPUS_INVALID_PACKET;
+                    return Error::InvalidPacket as i32;
                 };
                 data0 = v;
             }
@@ -1730,7 +1727,7 @@ pub fn celt_decode_with_ec(
                 cursor += 1;
                 len -= 1;
                 if len <= 0 {
-                    return OPUS_INVALID_PACKET;
+                    return Error::InvalidPacket as i32;
                 }
                 if d[cursor] & 0x40 != 0 {
                     cursor += 1;
@@ -1739,7 +1736,7 @@ pub fn celt_decode_with_ec(
                     let mut padding = 0i32;
                     loop {
                         if len <= 0 || cursor >= d.len() {
-                            return OPUS_INVALID_PACKET;
+                            return Error::InvalidPacket as i32;
                         }
                         p = d[cursor] as i32;
                         cursor += 1;
@@ -1753,7 +1750,7 @@ pub fn celt_decode_with_ec(
                     }
                     padding -= 1;
                     if len <= 0 || padding < 0 {
-                        return OPUS_INVALID_PACKET;
+                        return Error::InvalidPacket as i32;
                     }
                     // The padding carries a QEXT payload after its extension ID byte.
                     #[cfg(feature = "qext")]
@@ -1772,14 +1769,14 @@ pub fn celt_decode_with_ec(
                 len -= 1;
             }
             if lm > mode.max_lm {
-                return OPUS_INVALID_PACKET;
+                return Error::InvalidPacket as i32;
             }
             if frame_size < (mode.short_mdct_size << lm) {
-                return OPUS_BUFFER_TOO_SMALL;
+                return Error::BufferTooSmall as i32;
             }
             frame_size = mode.short_mdct_size << lm;
             if len < 0 || cursor + len as usize > d.len() {
-                return OPUS_INVALID_PACKET;
+                return Error::InvalidPacket as i32;
             }
             packet_data = Some(&d[cursor..cursor + len as usize]);
         } else {
@@ -1790,7 +1787,7 @@ pub fn celt_decode_with_ec(
                 lm += 1;
             }
             if lm > mode.max_lm {
-                return OPUS_BAD_ARG;
+                return Error::BadArg as i32;
             }
         }
     } else {
@@ -1801,12 +1798,12 @@ pub fn celt_decode_with_ec(
             lm += 1;
         }
         if lm > mode.max_lm {
-            return OPUS_BAD_ARG;
+            return Error::BadArg as i32;
         }
     }
     let m_stride: i32 = (1) << lm;
     if !(0..=1275).contains(&len) {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
     let n_i32: i32 = m_stride * mode.short_mdct_size;
     let n = n_i32 as usize;
@@ -2735,7 +2732,7 @@ fn celt_decode_body(
     st.last_frame_type = FRAME_NORMAL;
     st.prefilter_and_fold = 0;
     if ec_tell(dec) > 8 * len {
-        return OPUS_INTERNAL_ERROR;
+        return Error::InternalError as i32;
     }
     if ec_get_error(dec) != 0 {
         st.error = 1;
@@ -2789,12 +2786,18 @@ mod tests {
 
     #[test]
     fn decoder_init_invalid_sampling_rate_returns_bad_arg() {
-        assert!(matches!(celt_decoder_init(12345, 2), Err(OPUS_BAD_ARG)));
+        assert!(matches!(
+            celt_decoder_init(12345, 2),
+            Err(code) if code == Error::BadArg as i32
+        ));
     }
 
     #[test]
     fn decoder_init_invalid_channel_count_returns_bad_arg() {
-        assert!(matches!(celt_decoder_init(48000, 3), Err(OPUS_BAD_ARG)));
+        assert!(matches!(
+            celt_decoder_init(48000, 3),
+            Err(code) if code == Error::BadArg as i32
+        ));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use libopus_sys as _;
-use opurs::internals::{OPUS_INVALID_PACKET, opus_packet_parse_impl};
+use libopus_sys::OPUS_INVALID_PACKET;
+use opurs::internals::opus_packet_parse_impl;
 
 unsafe extern "C" {
     #[link_name = "opus_packet_parse_impl"]

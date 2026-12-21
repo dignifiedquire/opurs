@@ -7,9 +7,7 @@ use crate::{
     opus::{
         extensions::OpusExtensionData,
         opus_decoder::opus_packet_get_nb_frames_raw,
-        opus_defines::{
-            OPUS_BAD_ARG, OPUS_BUFFER_TOO_SMALL, OPUS_INTERNAL_ERROR, OPUS_INVALID_PACKET, OPUS_OK,
-        },
+        opus_defines::OPUS_OK,
         packet::{encode_size, opus_packet_parse_impl},
     },
     opus_packet_get_samples_per_frame,
@@ -118,7 +116,7 @@ impl OpusRepacketizer {
     ///
     /// The parameter `data` contains the actual packet data.
     ///
-    /// If `OPUS_INVALID_PACKET` is returned: The packet did not have a valid TOC sequence,
+    /// If `Error::InvalidPacket` is returned: The packet did not have a valid TOC sequence,
     /// the packet's TOC sequence was not compatible
     /// with previously submitted packets (because the coding mode, audio bandwidth, frame size,
     /// or channel count did not match), or adding this packet would increase the total amount of
@@ -140,22 +138,22 @@ impl OpusRepacketizer {
     pub(crate) fn cat_impl(&mut self, data: &[u8], self_delimited: bool) -> i32 {
         // Validate TOC compatibility with previously queued frames.
         if data.is_empty() {
-            return OPUS_INVALID_PACKET;
+            return Error::InvalidPacket as i32;
         }
         if self.nb_frames == 0 {
             self.toc = data[0];
             self.framesize = opus_packet_get_samples_per_frame(data[0], 8000);
         } else if self.toc & 0xfc != data[0] & 0xfc {
-            return OPUS_INVALID_PACKET;
+            return Error::InvalidPacket as i32;
         }
         let curr_nb_frames = opus_packet_get_nb_frames_raw(data);
         if curr_nb_frames < 1 {
-            return OPUS_INVALID_PACKET;
+            return Error::InvalidPacket as i32;
         }
 
         // Check the 120 ms maximum packet size
         if (curr_nb_frames + self.nb_frames) * self.framesize > 960 {
-            return OPUS_INVALID_PACKET;
+            return Error::InvalidPacket as i32;
         }
 
         let mut tmp_toc: u8 = 0;
@@ -181,7 +179,7 @@ impl OpusRepacketizer {
                 || packet_offset < 0
                 || packet_offset as usize > data.len()
             {
-                return OPUS_INVALID_PACKET;
+                return Error::InvalidPacket as i32;
             }
             let end = packet_offset as usize;
             let start = end - padding_len as usize;
@@ -241,9 +239,9 @@ impl OpusRepacketizer {
     /// [`OpusRepacketizer::init`].
     ///
     /// Returns the total size of the output packet on success, or an error code on failure.
-    /// - `OPUS_BAD_ARG`: `[begin,end)` was an invalid range of frames (begin < 0, begin >= end, or end >
+    /// - `Error::BadArg`: `[begin,end)` was an invalid range of frames (begin < 0, begin >= end, or end >
     ///   `OpusRepacketizer::nb_frames`).
-    /// - `OPUS_BUFFER_TOO_SMALL`: `maxlen` was insufficient to contain the complete output packet.
+    /// - `Error::BufferTooSmall`: `maxlen` was insufficient to contain the complete output packet.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range
     pub fn out_range(&mut self, begin: i32, end: i32, data: &mut [u8]) -> Result<usize, Error> {
@@ -270,7 +268,7 @@ impl OpusRepacketizer {
     ///
     /// Returns the total size of the output packet on success, or an error code
     ///          on failure.
-    /// - `OPUS_BUFFER_TOO_SMALL`: `maxlen` was insufficient to contain the complete output packet.
+    /// - `Error::BufferTooSmall`: `maxlen` was insufficient to contain the complete output packet.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out
     pub fn out(&mut self, data: &mut [u8]) -> Result<usize, Error> {
@@ -313,7 +311,7 @@ impl OpusRepacketizer {
         };
 
         if begin < 0 || begin >= end || end > self.nb_frames {
-            return OPUS_BAD_ARG;
+            return Error::BadArg as i32;
         }
 
         let maxlen = data.len() as i32;
@@ -334,7 +332,7 @@ impl OpusRepacketizer {
                     self.padding_nb_frames[slot] as i32,
                 ) {
                     Ok(v) => v,
-                    Err(_) => return OPUS_INTERNAL_ERROR,
+                    Err(_) => return Error::InternalError as i32,
                 };
                 for ext in &mut frame_exts {
                     ext.frame += frame_idx - begin;
@@ -355,7 +353,7 @@ impl OpusRepacketizer {
             // Code 0
             tot_size += len[0] as i32 + 1;
             if tot_size > maxlen {
-                return OPUS_BUFFER_TOO_SMALL;
+                return Error::BufferTooSmall as i32;
             }
             data[ptr] = self.toc & 0xfc;
             ptr += 1;
@@ -364,7 +362,7 @@ impl OpusRepacketizer {
                 // Code 1
                 tot_size += 2 * len[0] as i32 + 1;
                 if tot_size > maxlen {
-                    return OPUS_BUFFER_TOO_SMALL;
+                    return Error::BufferTooSmall as i32;
                 }
                 data[ptr] = self.toc & 0xfc | 0x1;
                 ptr += 1;
@@ -372,7 +370,7 @@ impl OpusRepacketizer {
                 // Code 2
                 tot_size += len[0] as i32 + len[1] as i32 + 2 + (len[0] >= 252) as i32;
                 if tot_size > maxlen {
-                    return OPUS_BUFFER_TOO_SMALL;
+                    return Error::BufferTooSmall as i32;
                 }
                 data[ptr] = self.toc & 0xfc | 0x2;
                 ptr += 1;
@@ -408,7 +406,7 @@ impl OpusRepacketizer {
                 }
                 tot_size += len[(count - 1) as usize] as i32;
                 if tot_size > maxlen {
-                    return OPUS_BUFFER_TOO_SMALL;
+                    return Error::BufferTooSmall as i32;
                 }
                 data[ptr] = self.toc & 0xfc | 0x3;
                 ptr += 1;
@@ -417,7 +415,7 @@ impl OpusRepacketizer {
             } else {
                 tot_size += count * len[0] as i32 + 2;
                 if tot_size > maxlen {
-                    return OPUS_BUFFER_TOO_SMALL;
+                    return Error::BufferTooSmall as i32;
                 }
                 data[ptr] = (self.toc as i32 & 0xfc | 0x3) as u8;
                 ptr += 1;
@@ -445,7 +443,7 @@ impl OpusRepacketizer {
                 let nb_255s = (pad_amount - 1) / 255;
                 data[1] |= 0x40;
                 if tot_size + ext_len + nb_255s + 1 > maxlen {
-                    return OPUS_BUFFER_TOO_SMALL;
+                    return Error::BufferTooSmall as i32;
                 }
                 ext_begin = (tot_size + pad_amount - ext_len) as usize;
                 // Prepend 0x01 padding
@@ -537,15 +535,15 @@ pub fn opus_packet_pad_impl(
     extensions: &[OpusExtensionData],
 ) -> i32 {
     if len < 1 {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
     if len == new_len {
         return OPUS_OK;
     } else if len > new_len {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
     if len as usize > data.len() || new_len as usize > data.len() {
-        return OPUS_BAD_ARG;
+        return Error::BadArg as i32;
     }
 
     let mut rp = OpusRepacketizer::default();
@@ -572,8 +570,8 @@ pub fn opus_packet_pad_impl(
 ///
 /// Returns
 /// - `OPUS_OK`: on success.
-/// - `OPUS_BAD_ARG`:  len was less than 1 or new_len was less than len.
-/// - `OPUS_INVALID_PACKET`:  data did not contain a valid Opus packet.
+/// - `Error::BadArg`:  len was less than 1 or new_len was less than len.
+/// - `Error::InvalidPacket`:  data did not contain a valid Opus packet.
 ///
 /// Upstream C: src/repacketizer.c:opus_packet_pad
 pub fn opus_packet_pad(data: &mut [u8], len: i32, new_len: i32) -> Result<(), Error> {
@@ -592,8 +590,8 @@ pub fn opus_packet_pad(data: &mut [u8], len: i32, new_len: i32) -> Result<(), Er
 /// - `len`: The size of the packet. This must be at least 1.
 ///
 /// Returns the new size of the output packet on success, or an error code on failure.
-/// - `OPUS_BAD_ARG`: len was less than 1.
-/// - `OPUS_INVALID_PACKET`: data did not contain a valid Opus packet.
+/// - `Error::BadArg`: len was less than 1.
+/// - `Error::InvalidPacket`: data did not contain a valid Opus packet.
 ///
 /// Upstream C: src/repacketizer.c:opus_packet_unpad
 pub fn opus_packet_unpad(data: &mut [u8]) -> Result<usize, Error> {
