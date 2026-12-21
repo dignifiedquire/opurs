@@ -2,7 +2,6 @@
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
-    panic::{self, AssertUnwindSafe},
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
@@ -13,9 +12,6 @@ const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE: usize = 960;
 const FRAMES: usize = 50;
 const MAX_PACKET: usize = 1500;
-const PAGE_SIZE: usize = 4096;
-const STACK_SIZE: usize = 8 << 20;
-const PAINT: u8 = 0xA5;
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -75,53 +71,93 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 }
 
-/// A single page of a measurement stack, aligned for every target.
-#[derive(Clone)]
-#[repr(align(4096))]
-struct Page([u8; PAGE_SIZE]);
+psm::psm_stack_manipulation! {
+    yes {
+        use std::panic::{self, AssertUnwindSafe};
+
+        const PAGE_SIZE: usize = 4096;
+        const STACK_SIZE: usize = 8 << 20;
+        const PAINT: u8 = 0xA5;
+
+        /// A single page of a measurement stack, aligned for every target.
+        #[derive(Clone)]
+        #[repr(align(4096))]
+        struct Page([u8; PAGE_SIZE]);
+
+        /// A stack filled with a pattern, to find how much of it a call overwrites.
+        struct PaintedStack(Vec<Page>);
+
+        impl PaintedStack {
+            fn new() -> Self {
+                assert_eq!(
+                    psm::StackDirection::new(),
+                    psm::StackDirection::Descending,
+                    "the stack scan assumes a descending stack"
+                );
+                Self(vec![Page([PAINT; PAGE_SIZE]); STACK_SIZE / PAGE_SIZE])
+            }
+
+            /// Runs `f` on this stack, and returns the bytes it used.
+            fn run(&mut self, f: impl FnOnce()) -> Option<usize> {
+                let base = self.0.as_mut_ptr().cast::<u8>();
+                // SAFETY: `base` points to STACK_SIZE writable bytes aligned to 4096, a multiple of
+                // every target's stack alignment, nothing reads or writes the pages until
+                // `on_stack` returns, and the callback catches every panic, so it never unwinds.
+                let result = unsafe {
+                    psm::on_stack(base, STACK_SIZE, || {
+                        panic::catch_unwind(AssertUnwindSafe(f))
+                    })
+                };
+                if let Err(payload) = result {
+                    panic::resume_unwind(payload);
+                }
+                let untouched = self
+                    .0
+                    .iter()
+                    .flat_map(|page| page.0)
+                    .take_while(|&byte| byte == PAINT)
+                    .count();
+                assert!(untouched > 0, "the measurement stack overflowed");
+                Some(STACK_SIZE - untouched)
+            }
+        }
+    }
+    no {
+        /// The current stack, because this target cannot switch stacks.
+        struct PaintedStack;
+
+        impl PaintedStack {
+            fn new() -> Self {
+                Self
+            }
+
+            /// Runs `f` without measuring its stack.
+            fn run(&mut self, f: impl FnOnce()) -> Option<usize> {
+                f();
+                None
+            }
+        }
+    }
+}
 
 /// Peak memory use of a single measured run.
 struct Usage {
-    stack: usize,
+    stack: Option<usize>,
     heap_peak: usize,
     allocations: usize,
 }
 
-/// Runs `f` on a painted stack, and returns the stack and heap it used.
+/// Runs `f` on a painted stack where the target allows it, and returns the stack and heap it used.
 fn measure(f: impl FnOnce()) -> Usage {
-    assert_eq!(
-        psm::StackDirection::new(),
-        psm::StackDirection::Descending,
-        "the stack scan assumes a descending stack"
-    );
-    let mut stack = vec![Page([PAINT; PAGE_SIZE]); STACK_SIZE / PAGE_SIZE];
-    let base = stack.as_mut_ptr().cast::<u8>();
+    let mut stack = PaintedStack::new();
     let live = LIVE.load(Relaxed);
     PEAK.store(live, Relaxed);
     ALLOCATIONS.store(0, Relaxed);
-    // SAFETY: `base` points to STACK_SIZE writable bytes aligned to 4096, a multiple of every
-    // target's stack alignment, nothing reads or writes `stack` until `on_stack` returns, and the
-    // callback catches every panic, so it never unwinds.
-    let result = unsafe {
-        psm::on_stack(base, STACK_SIZE, || {
-            panic::catch_unwind(AssertUnwindSafe(f))
-        })
-    };
-    let heap_peak = PEAK.load(Relaxed) - live;
-    let allocations = ALLOCATIONS.load(Relaxed);
-    if let Err(payload) = result {
-        panic::resume_unwind(payload);
-    }
-    let untouched = stack
-        .iter()
-        .flat_map(|page| page.0)
-        .take_while(|&byte| byte == PAINT)
-        .count();
-    assert!(untouched > 0, "the measurement stack overflowed");
+    let used = stack.run(f);
     Usage {
-        stack: STACK_SIZE - untouched,
-        heap_peak,
-        allocations,
+        stack: used,
+        heap_peak: PEAK.load(Relaxed) - live,
+        allocations: ALLOCATIONS.load(Relaxed),
     }
 }
 
@@ -354,14 +390,22 @@ fn print_per_call() {
     }
 }
 
-fn print_row(operation: &str, label: &str, rust: &Usage, c: &Usage, empty: usize) {
+fn print_row(operation: &str, label: &str, rust: &Usage, c: &Usage, empty: Option<usize>) {
     println!(
         "| {operation} | {label} | {} | {} | {} | {} |",
-        format_bytes(rust.stack - empty),
-        format_bytes(c.stack - empty),
+        format_stack(rust.stack, empty),
+        format_stack(c.stack, empty),
         format_bytes(rust.heap_peak),
         rust.allocations
     );
+}
+
+/// Formats the stack a call used beyond an empty call, or says the target cannot measure it.
+fn format_stack(used: Option<usize>, empty: Option<usize>) -> String {
+    match (used, empty) {
+        (Some(used), Some(empty)) => format_bytes(used - empty),
+        _ => "not measured".to_string(),
+    }
 }
 
 /// Formats a byte count with thousands separators.
