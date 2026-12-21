@@ -25,6 +25,8 @@ pub enum DownmixInput<'a> {
     Float(&'a [f32]),
     Int(&'a [i16]),
     Int24(&'a [i32]),
+    /// 24-bit samples read as 16-bit samples in memory order, two per sample.
+    Int24AsInt(&'a [i32]),
 }
 
 impl<'a> DownmixInput<'a> {
@@ -80,29 +82,19 @@ impl<'a> DownmixInput<'a> {
                 }
             }
             DownmixInput::Int(x) => {
-                let mut j = 0;
-                while j < subframe {
-                    y[j as usize] = x[((j + offset) * channels + c1) as usize] as f32;
-                    j += 1;
-                }
-                if c2 > -1 {
-                    j = 0;
-                    while j < subframe {
-                        y[j as usize] += x[((j + offset) * channels + c2) as usize] as i32 as f32;
-                        j += 1;
-                    }
-                } else if c2 == -2 {
-                    let mut c_idx = 1;
-                    while c_idx < channels {
-                        j = 0;
-                        while j < subframe {
-                            y[j as usize] +=
-                                x[((j + offset) * channels + c_idx) as usize] as i32 as f32;
-                            j += 1;
-                        }
-                        c_idx += 1;
-                    }
-                }
+                downmix_int(|i| x[i], y, subframe, offset, c1, c2, channels);
+            }
+            DownmixInput::Int24AsInt(x) => {
+                let x = |i: usize| {
+                    let [b0, b1, b2, b3] = x[i / 2].to_ne_bytes();
+                    let half = if i.is_multiple_of(2) {
+                        [b0, b1]
+                    } else {
+                        [b2, b3]
+                    };
+                    i16::from_ne_bytes(half)
+                };
+                downmix_int(x, y, subframe, offset, c1, c2, channels);
             }
             DownmixInput::Int24(x) => {
                 let mut j = 0;
@@ -129,6 +121,42 @@ impl<'a> DownmixInput<'a> {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Downmixes interleaved 16-bit input, reading sample `i` as `x(i)`.
+///
+/// Upstream C: src/opus_encoder.c:downmix_int
+fn downmix_int(
+    x: impl Fn(usize) -> i16,
+    y: &mut [f32],
+    subframe: i32,
+    offset: i32,
+    c1: i32,
+    c2: i32,
+    channels: i32,
+) {
+    let mut j = 0;
+    while j < subframe {
+        y[j as usize] = x(((j + offset) * channels + c1) as usize) as f32;
+        j += 1;
+    }
+    if c2 > -1 {
+        j = 0;
+        while j < subframe {
+            y[j as usize] += x(((j + offset) * channels + c2) as usize) as i32 as f32;
+            j += 1;
+        }
+    } else if c2 == -2 {
+        let mut c_idx = 1;
+        while c_idx < channels {
+            j = 0;
+            while j < subframe {
+                y[j as usize] += x(((j + offset) * channels + c_idx) as usize) as i32 as f32;
+                j += 1;
+            }
+            c_idx += 1;
         }
     }
 }
@@ -663,8 +691,10 @@ fn downmix_and_resample(
         subframe = subframe * 2 / 3;
         offset = offset * 2 / 3;
     }
-    let mut tmp: Vec<f32> = vec![0.0; subframe as usize];
-    input.downmix(&mut tmp, subframe, offset, c1, c2, c);
+    // At most ANALYSIS_BUF_SIZE samples at 24 kHz, so twice that at 48 kHz.
+    let mut tmp = [0.0f32; 2 * ANALYSIS_BUF_SIZE as usize];
+    let tmp = &mut tmp[..subframe as usize];
+    input.downmix(tmp, subframe, offset, c1, c2, c);
     if (c2 == -2 && c == 2) || c2 > -1 {
         j = 0;
         while j < subframe {
@@ -673,11 +703,12 @@ fn downmix_and_resample(
         }
     }
     if fs == 48000 {
-        ret = silk_resampler_down2_hp(s, y, &tmp, subframe);
+        ret = silk_resampler_down2_hp(s, y, tmp, subframe);
     } else if fs == 24000 {
         y[..subframe as usize].copy_from_slice(&tmp[..subframe as usize]);
     } else if fs == 16000 {
-        let mut tmp3x: Vec<f32> = vec![0.0; (3 * subframe) as usize];
+        let mut tmp3x = [0.0f32; 2 * ANALYSIS_BUF_SIZE as usize];
+        let tmp3x = &mut tmp3x[..(3 * subframe) as usize];
         j = 0;
         while j < subframe {
             tmp3x[(3 * j) as usize] = tmp[j as usize];
@@ -685,7 +716,7 @@ fn downmix_and_resample(
             tmp3x[(3 * j + 2) as usize] = tmp[j as usize];
             j += 1;
         }
-        silk_resampler_down2_hp(s, y, &tmp3x, 3 * subframe);
+        silk_resampler_down2_hp(s, y, tmp3x, 3 * subframe);
     }
     ret *= 1.0f32 / 32768.0 / 32768.0;
     ret

@@ -22,18 +22,11 @@ use crate::{
 #[derive(Clone)]
 pub struct OpusProjectionDecoder {
     channels: i32,
-    streams: i32,
-    coupled_streams: i32,
     demixing_matrix: MappingMatrix,
     decoder: OpusMSDecoder,
 }
 
 impl OpusProjectionDecoder {
-    #[inline]
-    fn input_channels(&self) -> i32 {
-        self.streams + self.coupled_streams
-    }
-
     /// Upstream-style sizing helper.
     ///
     /// Returns zero for invalid stream shapes, non-zero for valid shapes.
@@ -87,8 +80,6 @@ impl OpusProjectionDecoder {
 
         Ok(Self {
             channels,
-            streams,
-            coupled_streams,
             demixing_matrix,
             decoder,
         })
@@ -135,46 +126,38 @@ impl OpusProjectionDecoder {
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
-        let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
             return Err(Error::BadArg);
         }
 
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
         // Match upstream short-decode behavior: decode native streams with soft clipping enabled.
-        let (stream_pcm, decoded) = self
-            .decoder
-            .decode_streams_native(data, frame_size as i32, decode_fec, 1)
-            .map_err(Error::from_code)?;
-
-        let mut input_pcm = vec![0f32; decoded * input_channels];
-        let coupled = self.coupled_streams as usize;
-        for input_row in 0..input_channels {
-            let (stream_idx, stream_ch, stream_channels) = if input_row < coupled * 2 {
-                (input_row / 2, input_row & 1, 2usize)
-            } else {
-                (coupled + input_row - coupled * 2, 0usize, 1usize)
-            };
-            let src = &stream_pcm[stream_idx];
-            for frame in 0..decoded {
-                input_pcm[frame * input_channels + input_row] =
-                    src[frame * stream_channels + stream_ch];
-            }
-        }
-
-        let output = &mut pcm[..decoded * output_channels];
-        output.fill(0);
-        for input_row in 0..input_channels {
-            self.demixing_matrix.multiply_channel_out_short(
-                &input_pcm[input_row..],
-                input_row,
-                input_channels,
-                output,
-                output_channels,
-                decoded,
-            )?;
-        }
-
-        Ok(decoded)
+        self.decoder
+            .decode_streams_native(
+                data,
+                frame_size as i32,
+                decode_fec,
+                1,
+                |input_row, src, src_stride, frame_size| {
+                    let output = &mut output[..frame_size * output_channels];
+                    if input_row == 0 {
+                        output.fill(0);
+                    }
+                    match src {
+                        Some(src) => matrix.multiply_channel_out_short(
+                            src,
+                            input_row,
+                            src_stride,
+                            output,
+                            output_channels,
+                            frame_size,
+                        ),
+                        None => Ok(()),
+                    }
+                },
+            )
+            .map_err(Error::from_code)
     }
 
     /// Decode a projection packet to interleaved `f32` PCM.
@@ -192,30 +175,37 @@ impl OpusProjectionDecoder {
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
-        let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
             return Err(Error::BadArg);
         }
 
-        let mut input_pcm = vec![0f32; frame_size * input_channels];
-        let decoded =
-            self.decoder
-                .decode_float(data, &mut input_pcm, frame_size as i32, decode_fec)?;
-
-        let output = &mut pcm[..decoded * output_channels];
-        output.fill(0.0);
-        for input_row in 0..input_channels {
-            self.demixing_matrix.multiply_channel_out_float(
-                &input_pcm[input_row..],
-                input_row,
-                input_channels,
-                output,
-                output_channels,
-                decoded,
-            )?;
-        }
-
-        Ok(decoded)
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
+        self.decoder
+            .decode_streams_native(
+                data,
+                frame_size as i32,
+                decode_fec,
+                0,
+                |input_row, src, src_stride, frame_size| {
+                    let output = &mut output[..frame_size * output_channels];
+                    if input_row == 0 {
+                        output.fill(0.0);
+                    }
+                    match src {
+                        Some(src) => matrix.multiply_channel_out_float(
+                            src,
+                            input_row,
+                            src_stride,
+                            output,
+                            output_channels,
+                            frame_size,
+                        ),
+                        None => Ok(()),
+                    }
+                },
+            )
+            .map_err(Error::from_code)
     }
 
     /// Decode a projection packet to interleaved 24-bit (`i32`) PCM.
@@ -233,30 +223,37 @@ impl OpusProjectionDecoder {
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let output_channels = self.channels as usize;
-        let input_channels = self.input_channels() as usize;
         if pcm.len() < frame_size * output_channels {
             return Err(Error::BadArg);
         }
 
-        let mut input_pcm = vec![0f32; frame_size * input_channels];
-        let decoded =
-            self.decoder
-                .decode_float(data, &mut input_pcm, frame_size as i32, decode_fec)?;
-
-        let output = &mut pcm[..decoded * output_channels];
-        output.fill(0);
-        for input_row in 0..input_channels {
-            self.demixing_matrix.multiply_channel_out_int24(
-                &input_pcm[input_row..],
-                input_row,
-                input_channels,
-                output,
-                output_channels,
-                decoded,
-            )?;
-        }
-
-        Ok(decoded)
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
+        self.decoder
+            .decode_streams_native(
+                data,
+                frame_size as i32,
+                decode_fec,
+                0,
+                |input_row, src, src_stride, frame_size| {
+                    let output = &mut output[..frame_size * output_channels];
+                    if input_row == 0 {
+                        output.fill(0);
+                    }
+                    match src {
+                        Some(src) => matrix.multiply_channel_out_int24(
+                            src,
+                            input_row,
+                            src_stride,
+                            output,
+                            output_channels,
+                            frame_size,
+                        ),
+                        None => Ok(()),
+                    }
+                },
+            )
+            .map_err(Error::from_code)
     }
 
     /// Set decode gain.
