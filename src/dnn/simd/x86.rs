@@ -10,6 +10,69 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
+/// Loads `v[i..i + 4]`.
+#[target_feature(enable = "sse")]
+#[inline]
+fn loadu_ps(v: &[f32], i: usize) -> __m128 {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 floats the unaligned load reads.
+    unsafe { _mm_loadu_ps(v.as_ptr()) }
+}
+
+/// Stores `a` into `v[i..i + 4]`.
+#[target_feature(enable = "sse")]
+#[inline]
+fn storeu_ps(v: &mut [f32], i: usize, a: __m128) {
+    let v = &mut v[i..i + 4];
+    // SAFETY: `v` holds the 4 floats the unaligned store writes.
+    unsafe { _mm_storeu_ps(v.as_mut_ptr(), a) }
+}
+
+/// Loads `v[i..i + 8]`.
+#[target_feature(enable = "avx")]
+#[inline]
+fn loadu_ps256(v: &[f32], i: usize) -> __m256 {
+    let v = &v[i..i + 8];
+    // SAFETY: `v` holds the 8 floats the unaligned load reads.
+    unsafe { _mm256_loadu_ps(v.as_ptr()) }
+}
+
+/// Stores `a` into `v[i..i + 8]`.
+#[target_feature(enable = "avx")]
+#[inline]
+fn storeu_ps256(v: &mut [f32], i: usize, a: __m256) {
+    let v = &mut v[i..i + 8];
+    // SAFETY: `v` holds the 8 floats the unaligned store writes.
+    unsafe { _mm256_storeu_ps(v.as_mut_ptr(), a) }
+}
+
+/// Loads the 32 bytes of `v[i..i + 32]`.
+#[target_feature(enable = "avx")]
+#[inline]
+fn loadu_si256(v: &[i8], i: usize) -> __m256i {
+    let v = &v[i..i + 32];
+    // SAFETY: `v` holds the 32 bytes the unaligned load reads.
+    unsafe { _mm256_loadu_si256(v.as_ptr() as *const __m256i) }
+}
+
+/// Stores `a` into `v[i..i + 32]`.
+#[target_feature(enable = "avx")]
+#[inline]
+fn storeu_si256(v: &mut [u8], i: usize, a: __m256i) {
+    let v = &mut v[i..i + 32];
+    // SAFETY: `v` holds the 32 bytes the unaligned store writes.
+    unsafe { _mm256_storeu_si256(v.as_mut_ptr() as *mut __m256i, a) }
+}
+
+/// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn broadcast_u8x4(v: &[u8], i: usize) -> __m256i {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 bytes the unaligned load reads.
+    _mm256_broadcastd_epi32(unsafe { _mm_loadu_si32(v.as_ptr() as *const _) })
+}
+
 // =========================================================================
 // Activation helpers
 // =========================================================================
@@ -18,7 +81,7 @@ use core::arch::x86_64::*;
 /// Port of `vec_avx.h:exp8_approx` (AVX2 path).
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-unsafe fn exp8_approx(x: __m256) -> __m256 {
+fn exp8_approx(x: __m256) -> __m256 {
     let k0 = _mm256_set1_ps(0.99992522);
     let k1 = _mm256_set1_ps(0.69583354);
     let k2 = _mm256_set1_ps(0.22606716);
@@ -45,7 +108,7 @@ unsafe fn exp8_approx(x: __m256) -> __m256 {
 /// Port of `vec_avx.h:tanh8_approx`.
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-unsafe fn tanh8_approx(x: __m256) -> __m256 {
+fn tanh8_approx(x: __m256) -> __m256 {
     let n0 = _mm256_set1_ps(952.52801514);
     let n1 = _mm256_set1_ps(96.39235687);
     let n2 = _mm256_set1_ps(0.60863042);
@@ -68,7 +131,7 @@ unsafe fn tanh8_approx(x: __m256) -> __m256 {
 /// Port of `vec_avx.h:sigmoid8_approx`.
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-unsafe fn sigmoid8_approx(x: __m256) -> __m256 {
+fn sigmoid8_approx(x: __m256) -> __m256 {
     let n0 = _mm256_set1_ps(238.13200378);
     let n1 = _mm256_set1_ps(6.02452230);
     let n2 = _mm256_set1_ps(0.00950985);
@@ -92,7 +155,7 @@ unsafe fn sigmoid8_approx(x: __m256) -> __m256 {
 /// Port of non-AVX `vec_avx.h:tanh4_approx`.
 #[target_feature(enable = "sse2")]
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-unsafe fn tanh4_approx_sse2(x: __m128) -> __m128 {
+fn tanh4_approx_sse2(x: __m128) -> __m128 {
     let n0 = _mm_set1_ps(952.52801514);
     let n1 = _mm_set1_ps(96.39235687);
     let n2 = _mm_set1_ps(0.60863042);
@@ -115,7 +178,7 @@ unsafe fn tanh4_approx_sse2(x: __m128) -> __m128 {
 /// Port of non-AVX `vec_avx.h:sigmoid4_approx`.
 #[target_feature(enable = "sse2")]
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-unsafe fn sigmoid4_approx_sse2(x: __m128) -> __m128 {
+fn sigmoid4_approx_sse2(x: __m128) -> __m128 {
     let n0 = _mm_set1_ps(238.13200378);
     let n1 = _mm_set1_ps(6.02452230);
     let n2 = _mm_set1_ps(0.00950985);
@@ -139,7 +202,7 @@ unsafe fn sigmoid4_approx_sse2(x: __m128) -> __m128 {
 /// Port of non-AVX `vec_avx.h:exp4_approx`.
 #[target_feature(enable = "sse2")]
 #[allow(clippy::approx_constant)]
-unsafe fn exp4_approx_sse2(x: __m128) -> __m128 {
+fn exp4_approx_sse2(x: __m128) -> __m128 {
     let k0 = _mm_set1_ps(0.999_925_2);
     let k1 = _mm_set1_ps(0.69583354);
     let k2 = _mm_set1_ps(0.22606716);
@@ -174,7 +237,7 @@ unsafe fn exp4_approx_sse2(x: __m128) -> __m128 {
 /// Port of non-AVX `vec_avx.h:exp4_approx` when `_mm_floor_ps` is available.
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::approx_constant)]
-unsafe fn exp4_approx_sse4_1(x: __m128) -> __m128 {
+fn exp4_approx_sse4_1(x: __m128) -> __m128 {
     let k0 = _mm_set1_ps(0.999_925_2);
     let k1 = _mm_set1_ps(0.69583354);
     let k2 = _mm_set1_ps(0.22606716);
@@ -212,77 +275,56 @@ unsafe fn exp4_approx_sse4_1(x: __m128) -> __m128 {
 // applies. We must match this behavior for bit-exactness with C.
 
 /// Scalar tanh via AVX2 broadcast. Port of `vec_avx.h:tanh_approx` (AVX path).
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn tanh_approx_avx2(x: f32) -> f32 {
+pub fn tanh_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = tanh8_approx(xv);
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
 }
 
 /// Scalar sigmoid via AVX2 broadcast. Port of `vec_avx.h:sigmoid_approx` (AVX path).
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn sigmoid_approx_avx2(x: f32) -> f32 {
+pub fn sigmoid_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = sigmoid8_approx(xv);
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
 }
 
 /// Scalar tanh via SSE2 broadcast. Port of non-AVX `vec_avx.h:tanh_approx`.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn tanh_approx_sse2(x: f32) -> f32 {
+pub fn tanh_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = tanh4_approx_sse2(xv);
     _mm_cvtss_f32(yv)
 }
 
 /// Scalar sigmoid via SSE2 broadcast. Port of non-AVX `vec_avx.h:sigmoid_approx`.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn sigmoid_approx_sse2(x: f32) -> f32 {
+pub fn sigmoid_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = sigmoid4_approx_sse2(xv);
     _mm_cvtss_f32(yv)
 }
 
 /// Scalar exp via AVX2 broadcast. Port of `vec_avx.h:lpcnet_exp` (AVX path).
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn lpcnet_exp_avx2(x: f32) -> f32 {
+pub fn lpcnet_exp_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = exp8_approx(xv);
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
 }
 
 /// Scalar exp via SSE2 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn lpcnet_exp_sse2(x: f32) -> f32 {
+pub fn lpcnet_exp_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = exp4_approx_sse2(xv);
     _mm_cvtss_f32(yv)
 }
 
 /// Scalar exp via SSE4.1 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
-///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
-pub unsafe fn lpcnet_exp_sse4_1(x: f32) -> f32 {
+pub fn lpcnet_exp_sse4_1(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = exp4_approx_sse4_1(xv);
     _mm_cvtss_f32(yv)
@@ -294,148 +336,106 @@ pub unsafe fn lpcnet_exp_sse4_1(x: f32) -> f32 {
 
 /// AVX2 batch tanh approximation.
 /// Port of `vec_avx.h:vec_tanh` (AVX path).
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn vec_tanh_avx2(y: &mut [f32], x: &[f32]) {
+pub fn vec_tanh_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 8 <= n {
-        let xv = _mm256_loadu_ps(x.as_ptr().add(i));
-        let yv = tanh8_approx(xv);
-        _mm256_storeu_ps(y.as_mut_ptr().add(i), yv);
-        i += 8;
+    let mut xs = x[..n].chunks_exact(8);
+    let mut ys = y[..n].chunks_exact_mut(8);
+    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
+        storeu_ps256(yw, 0, tanh8_approx(loadu_ps256(xw, 0)));
     }
     // Scalar tail: use broadcast-and-extract to match C's vec_avx.h which
     // redefines tanh_approx to use tanh8_approx (with _mm256_rcp_ps).
-    while i < n {
-        y[i] = tanh_approx_avx2(x[i]);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        *yi = tanh_approx_avx2(xi);
     }
 }
 
 /// AVX2 batch sigmoid approximation.
 /// Port of `vec_avx.h:vec_sigmoid` (AVX path).
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn vec_sigmoid_avx2(y: &mut [f32], x: &[f32]) {
+pub fn vec_sigmoid_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 8 <= n {
-        let xv = _mm256_loadu_ps(x.as_ptr().add(i));
-        let yv = sigmoid8_approx(xv);
-        _mm256_storeu_ps(y.as_mut_ptr().add(i), yv);
-        i += 8;
+    let mut xs = x[..n].chunks_exact(8);
+    let mut ys = y[..n].chunks_exact_mut(8);
+    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
+        storeu_ps256(yw, 0, sigmoid8_approx(loadu_ps256(xw, 0)));
     }
     // Scalar tail: use broadcast-and-extract to match C's vec_avx.h.
-    while i < n {
-        y[i] = sigmoid_approx_avx2(x[i]);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        *yi = sigmoid_approx_avx2(xi);
     }
 }
 
 /// SSE2 batch tanh approximation. Port of non-AVX `vec_avx.h:vec_tanh`.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn vec_tanh_sse2(y: &mut [f32], x: &[f32]) {
+pub fn vec_tanh_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 4 <= n {
-        let xv = _mm_loadu_ps(x.as_ptr().add(i));
-        let yv = tanh4_approx_sse2(xv);
-        _mm_storeu_ps(y.as_mut_ptr().add(i), yv);
-        i += 4;
+    let mut xs = x[..n].chunks_exact(4);
+    let mut ys = y[..n].chunks_exact_mut(4);
+    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
+        storeu_ps(yw, 0, tanh4_approx_sse2(loadu_ps(xw, 0)));
     }
-    while i < n {
-        y[i] = tanh_approx_sse2(x[i]);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        *yi = tanh_approx_sse2(xi);
     }
 }
 
 /// SSE2 batch sigmoid approximation. Port of non-AVX `vec_avx.h:vec_sigmoid`.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn vec_sigmoid_sse2(y: &mut [f32], x: &[f32]) {
+pub fn vec_sigmoid_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 4 <= n {
-        let xv = _mm_loadu_ps(x.as_ptr().add(i));
-        let yv = sigmoid4_approx_sse2(xv);
-        _mm_storeu_ps(y.as_mut_ptr().add(i), yv);
-        i += 4;
+    let mut xs = x[..n].chunks_exact(4);
+    let mut ys = y[..n].chunks_exact_mut(4);
+    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
+        storeu_ps(yw, 0, sigmoid4_approx_sse2(loadu_ps(xw, 0)));
     }
-    while i < n {
-        y[i] = sigmoid_approx_sse2(x[i]);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        *yi = sigmoid_approx_sse2(xi);
     }
 }
 
 /// AVX2 batch softmax (unnormalized exp).
 /// Port of `vec_avx.h:softmax`.
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn softmax_avx2(y: &mut [f32], x: &[f32]) {
+pub fn softmax_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 8 <= n {
-        let xv = _mm256_loadu_ps(x.as_ptr().add(i));
-        let yv = exp8_approx(xv);
-        _mm256_storeu_ps(y.as_mut_ptr().add(i), yv);
-        i += 8;
+    let mut xs = x[..n].chunks_exact(8);
+    let mut ys = y[..n].chunks_exact_mut(8);
+    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
+        storeu_ps256(yw, 0, exp8_approx(loadu_ps256(xw, 0)));
     }
     // Scalar tail: use broadcast-and-extract to match C's vec_avx.h.
-    while i < n {
-        y[i] = lpcnet_exp_avx2(x[i]);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        *yi = lpcnet_exp_avx2(xi);
     }
 }
 
 /// SSE2 batch softmax (unnormalized exp). Port of non-AVX `vec_avx.h:softmax`.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn softmax_sse2(y: &mut [f32], x: &[f32]) {
+pub fn softmax_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 4 <= n {
-        let xv = _mm_loadu_ps(x.as_ptr().add(i));
-        let yv = exp4_approx_sse2(xv);
-        _mm_storeu_ps(y.as_mut_ptr().add(i), yv);
-        i += 4;
+    let mut xs = x[..n].chunks_exact(4);
+    let mut ys = y[..n].chunks_exact_mut(4);
+    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
+        storeu_ps(yw, 0, exp4_approx_sse2(loadu_ps(xw, 0)));
     }
-    while i < n {
-        y[i] = lpcnet_exp_sse2(x[i]);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        *yi = lpcnet_exp_sse2(xi);
     }
 }
 
 /// SSE4.1 batch softmax (unnormalized exp). Port of non-AVX `vec_avx.h:softmax`.
-///
-/// # Safety
-/// Requires SSE4.1 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse4.1")]
-pub unsafe fn softmax_sse4_1(y: &mut [f32], x: &[f32]) {
+pub fn softmax_sse4_1(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
-    let mut i = 0;
-    while i + 4 <= n {
-        let xv = _mm_loadu_ps(x.as_ptr().add(i));
-        let yv = exp4_approx_sse4_1(xv);
-        _mm_storeu_ps(y.as_mut_ptr().add(i), yv);
-        i += 4;
+    let mut xs = x[..n].chunks_exact(4);
+    let mut ys = y[..n].chunks_exact_mut(4);
+    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
+        storeu_ps(yw, 0, exp4_approx_sse4_1(loadu_ps(xw, 0)));
     }
-    while i < n {
-        y[i] = lpcnet_exp_sse4_1(x[i]);
-        i += 1;
+    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
+        *yi = lpcnet_exp_sse4_1(xi);
     }
 }
 
@@ -445,11 +445,8 @@ pub unsafe fn softmax_sse4_1(y: &mut [f32], x: &[f32]) {
 
 /// AVX2+FMA dense float matrix-vector multiply: out = weights^T * x.
 /// Port of `vec_avx.h:sgemv`.
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn sgemv_avx2(
+pub fn sgemv_avx2(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -463,40 +460,38 @@ pub unsafe fn sgemv_avx2(
     while i + 16 <= rows {
         let mut vy0 = _mm256_setzero_ps();
         let mut vy8 = _mm256_setzero_ps();
-        for (j, &xj) in x.iter().take(cols).enumerate() {
+        for (c, &xj) in weights.chunks_exact(col_stride).zip(&x[..cols]) {
             let vxj = _mm256_set1_ps(xj);
-            let w = weights.as_ptr().add(j * col_stride + i);
-            let vw0 = _mm256_loadu_ps(w);
-            vy0 = _mm256_fmadd_ps(vw0, vxj, vy0);
-            let vw8 = _mm256_loadu_ps(w.add(8));
-            vy8 = _mm256_fmadd_ps(vw8, vxj, vy8);
+            let w = &c[i..i + 16];
+            vy0 = _mm256_fmadd_ps(loadu_ps256(w, 0), vxj, vy0);
+            vy8 = _mm256_fmadd_ps(loadu_ps256(w, 8), vxj, vy8);
         }
-        _mm256_storeu_ps(out.as_mut_ptr().add(i), vy0);
-        _mm256_storeu_ps(out.as_mut_ptr().add(i + 8), vy8);
+        storeu_ps256(out, i, vy0);
+        storeu_ps256(out, i + 8, vy8);
         i += 16;
     }
 
     // 8-row blocks
     while i + 8 <= rows {
         let mut vy0 = _mm256_setzero_ps();
-        for (j, &xj) in x.iter().take(cols).enumerate() {
+        for (c, &xj) in weights.chunks_exact(col_stride).zip(&x[..cols]) {
             let vxj = _mm256_set1_ps(xj);
-            let vw = _mm256_loadu_ps(weights.as_ptr().add(j * col_stride + i));
+            let vw = loadu_ps256(c, i);
             vy0 = _mm256_fmadd_ps(vw, vxj, vy0);
         }
-        _mm256_storeu_ps(out.as_mut_ptr().add(i), vy0);
+        storeu_ps256(out, i, vy0);
         i += 8;
     }
 
     // 4-row blocks (SSE)
     while i + 4 <= rows {
         let mut vy0 = _mm_setzero_ps();
-        for (j, &xj) in x.iter().take(cols).enumerate() {
+        for (c, &xj) in weights.chunks_exact(col_stride).zip(&x[..cols]) {
             let vxj = _mm_set1_ps(xj);
-            let vw = _mm_loadu_ps(weights.as_ptr().add(j * col_stride + i));
+            let vw = loadu_ps(c, i);
             vy0 = _mm_fmadd_ps(vw, vxj, vy0);
         }
-        _mm_storeu_ps(out.as_mut_ptr().add(i), vy0);
+        storeu_ps(out, i, vy0);
         i += 4;
     }
 
@@ -512,11 +507,8 @@ pub unsafe fn sgemv_avx2(
 
 /// SSE2 dense float matrix-vector multiply: out = weights^T * x.
 /// Port of non-AVX `vec_avx.h:sgemv`.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn sgemv_sse2(
+pub fn sgemv_sse2(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -528,12 +520,12 @@ pub unsafe fn sgemv_sse2(
 
     while i + 4 <= rows {
         let mut vy = _mm_setzero_ps();
-        for (j, &xj) in x.iter().take(cols).enumerate() {
+        for (c, &xj) in weights.chunks_exact(col_stride).zip(&x[..cols]) {
             let vxj = _mm_set1_ps(xj);
-            let vw = _mm_loadu_ps(weights.as_ptr().add(j * col_stride + i));
+            let vw = loadu_ps(c, i);
             vy = _mm_add_ps(vy, _mm_mul_ps(vw, vxj));
         }
-        _mm_storeu_ps(out.as_mut_ptr().add(i), vy);
+        storeu_ps(out, i, vy);
         i += 4;
     }
 
@@ -552,109 +544,68 @@ pub unsafe fn sgemv_sse2(
 
 /// AVX2+FMA sparse float matrix-vector multiply (8x4 block sparse).
 /// Port of `vec_avx.h:sparse_sgemv8x4`.
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn sparse_sgemv8x4_avx2(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-) {
-    let mut w_pos = 0;
-    let mut idx_pos = 0;
+pub fn sparse_sgemv8x4_avx2(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
+    let (mut idx, mut w) = (idx, w);
 
-    for i in (0..rows).step_by(8) {
-        let cols = idx[idx_pos] as usize;
-        idx_pos += 1;
+    for out8 in out[..rows].chunks_exact_mut(8) {
+        let Some((&cols, rest)) = idx.split_first() else {
+            break;
+        };
+        let (ids, rest) = rest.split_at(cols as usize);
+        let (wg, wrest) = w.split_at(32 * cols as usize);
+        (idx, w) = (rest, wrest);
         let mut vy0 = _mm256_setzero_ps();
 
-        for _j in 0..cols {
-            let id = idx[idx_pos] as usize;
-            idx_pos += 1;
+        for (&id, w32) in ids.iter().zip(wg.chunks_exact(32)) {
+            let x4 = &x[id as usize..][..4];
 
-            let vxj = _mm256_broadcast_ss(&x[id]);
-            let vw = _mm256_loadu_ps(w.as_ptr().add(w_pos));
-            vy0 = _mm256_fmadd_ps(vw, vxj, vy0);
+            let vxj = _mm256_set1_ps(x4[0]);
+            vy0 = _mm256_fmadd_ps(loadu_ps256(w32, 0), vxj, vy0);
 
-            let vxj = _mm256_broadcast_ss(&x[id + 1]);
-            let vw = _mm256_loadu_ps(w.as_ptr().add(w_pos + 8));
-            vy0 = _mm256_fmadd_ps(vw, vxj, vy0);
+            let vxj = _mm256_set1_ps(x4[1]);
+            vy0 = _mm256_fmadd_ps(loadu_ps256(w32, 8), vxj, vy0);
 
-            let vxj = _mm256_broadcast_ss(&x[id + 2]);
-            let vw = _mm256_loadu_ps(w.as_ptr().add(w_pos + 16));
-            vy0 = _mm256_fmadd_ps(vw, vxj, vy0);
+            let vxj = _mm256_set1_ps(x4[2]);
+            vy0 = _mm256_fmadd_ps(loadu_ps256(w32, 16), vxj, vy0);
 
-            let vxj = _mm256_broadcast_ss(&x[id + 3]);
-            let vw = _mm256_loadu_ps(w.as_ptr().add(w_pos + 24));
-            vy0 = _mm256_fmadd_ps(vw, vxj, vy0);
-
-            w_pos += 32;
+            let vxj = _mm256_set1_ps(x4[3]);
+            vy0 = _mm256_fmadd_ps(loadu_ps256(w32, 24), vxj, vy0);
         }
 
-        _mm256_storeu_ps(out.as_mut_ptr().add(i), vy0);
+        storeu_ps256(out8, 0, vy0);
     }
 }
 
 /// SSE2 sparse float matrix-vector multiply (8x4 block sparse).
 /// Port of non-AVX `vec_avx.h:sparse_sgemv8x4`.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn sparse_sgemv8x4_sse2(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-) {
-    let mut w_pos = 0usize;
-    let mut idx_pos = 0usize;
+pub fn sparse_sgemv8x4_sse2(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
+    let (mut idx, mut w) = (idx, w);
 
-    for i in (0..rows).step_by(8) {
-        let cols = idx[idx_pos] as usize;
-        idx_pos += 1;
+    for out8 in out[..rows].chunks_exact_mut(8) {
+        let Some((&cols, rest)) = idx.split_first() else {
+            break;
+        };
+        let (ids, rest) = rest.split_at(cols as usize);
+        let (wg, wrest) = w.split_at(32 * cols as usize);
+        (idx, w) = (rest, wrest);
         let mut vy0 = _mm_setzero_ps();
         let mut vy1 = _mm_setzero_ps();
 
-        for _ in 0..cols {
-            let id = idx[idx_pos] as usize;
-            idx_pos += 1;
-
-            let vx0 = _mm_set1_ps(x[id]);
-            let vw0 = _mm_loadu_ps(w.as_ptr().add(w_pos));
-            let vw1 = _mm_loadu_ps(w.as_ptr().add(w_pos + 4));
-            vy0 = _mm_add_ps(vy0, _mm_mul_ps(vw0, vx0));
-            vy1 = _mm_add_ps(vy1, _mm_mul_ps(vw1, vx0));
-            w_pos += 8;
-
-            let vx1 = _mm_set1_ps(x[id + 1]);
-            let vw0 = _mm_loadu_ps(w.as_ptr().add(w_pos));
-            let vw1 = _mm_loadu_ps(w.as_ptr().add(w_pos + 4));
-            vy0 = _mm_add_ps(vy0, _mm_mul_ps(vw0, vx1));
-            vy1 = _mm_add_ps(vy1, _mm_mul_ps(vw1, vx1));
-            w_pos += 8;
-
-            let vx2 = _mm_set1_ps(x[id + 2]);
-            let vw0 = _mm_loadu_ps(w.as_ptr().add(w_pos));
-            let vw1 = _mm_loadu_ps(w.as_ptr().add(w_pos + 4));
-            vy0 = _mm_add_ps(vy0, _mm_mul_ps(vw0, vx2));
-            vy1 = _mm_add_ps(vy1, _mm_mul_ps(vw1, vx2));
-            w_pos += 8;
-
-            let vx3 = _mm_set1_ps(x[id + 3]);
-            let vw0 = _mm_loadu_ps(w.as_ptr().add(w_pos));
-            let vw1 = _mm_loadu_ps(w.as_ptr().add(w_pos + 4));
-            vy0 = _mm_add_ps(vy0, _mm_mul_ps(vw0, vx3));
-            vy1 = _mm_add_ps(vy1, _mm_mul_ps(vw1, vx3));
-            w_pos += 8;
+        for (&id, w32) in ids.iter().zip(wg.chunks_exact(32)) {
+            let x4 = &x[id as usize..][..4];
+            for (k, &xk) in x4.iter().enumerate() {
+                let vx = _mm_set1_ps(xk);
+                let vw0 = loadu_ps(w32, 8 * k);
+                let vw1 = loadu_ps(w32, 8 * k + 4);
+                vy0 = _mm_add_ps(vy0, _mm_mul_ps(vw0, vx));
+                vy1 = _mm_add_ps(vy1, _mm_mul_ps(vw1, vx));
+            }
         }
 
-        _mm_storeu_ps(out.as_mut_ptr().add(i), vy0);
-        _mm_storeu_ps(out.as_mut_ptr().add(i + 4), vy1);
+        storeu_ps(out8, 0, vy0);
+        storeu_ps(out8, 4, vy1);
     }
 }
 
@@ -680,11 +631,11 @@ fn quantize_avx2(x: f32) -> u8 {
 /// Quantize f32 input to u8: x[i] = 127 + round(127 * _x[i]).
 /// Port of `vec_avx.h:vector_ps_to_epi8` (AVX2 path).
 #[target_feature(enable = "avx2", enable = "fma")]
-unsafe fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
+fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
     let const127 = _mm256_set1_ps(127.0);
     let mut i = 0;
     while i + 8 <= len {
-        let xf = _mm256_loadu_ps(src.as_ptr().add(i));
+        let xf = loadu_ps256(src, i);
         let xf = _mm256_fmadd_ps(xf, const127, const127);
         let xi = _mm256_cvtps_epi32(xf);
         // Pack i32 -> u16 -> u8 (unsigned saturation)
@@ -693,7 +644,7 @@ unsafe fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
         let xi = _mm256_packus_epi16(xi, _mm256_setzero_si256());
         // The result has 8 bytes in a scrambled order; fix with permute
         let xi = _mm256_permutevar8x32_epi32(xi, _mm256_setr_epi32(0, 1, 0, 0, 0, 0, 0, 0));
-        _mm256_storeu_si256(dst.as_mut_ptr().add(i) as *mut __m256i, xi);
+        storeu_si256(dst, i, xi);
         i += 8;
     }
     // Scalar tail
@@ -710,7 +661,7 @@ unsafe fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
 /// sum(a[k]*b[k]) and accumulate into src (i32x8).
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn opus_mm256_dpbusds_epi32(src: __m256i, a: __m256i, b: __m256i) -> __m256i {
+fn opus_mm256_dpbusds_epi32(src: __m256i, a: __m256i, b: __m256i) -> __m256i {
     let ones = _mm256_set1_epi16(1);
     let tmp = _mm256_maddubs_epi16(a, b);
     let tmp = _mm256_madd_epi16(tmp, ones);
@@ -721,11 +672,8 @@ unsafe fn opus_mm256_dpbusds_epi32(src: __m256i, a: __m256i, b: __m256i) -> __m2
 /// Port of `vec_avx.h:cgemv8x4`.
 ///
 /// Uses unsigned u8 quantization (127 + round(127*x)) with dpbusds emulation.
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn cgemv8x4_avx2(
+pub fn cgemv8x4_avx2(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -737,50 +685,28 @@ pub unsafe fn cgemv8x4_avx2(
     let mut x = [0u8; MAX_INPUTS];
     vector_ps_to_u8(&mut x, _x, cols);
 
-    let mut w_pos = 0;
-    for i in (0..rows).step_by(8) {
+    // C runs its 16-column loop while at least 13 columns remain. Since cols is a multiple of
+    // 4, that is while 16 remain.
+    let xq = &x[..cols];
+    let mut w = w;
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let (wrow, rest) = w.split_at(8 * cols);
+        w = rest;
         let mut vy0 = _mm256_setzero_si256();
-        let mut j = 0;
-
-        // Unrolled by 4: process 4 groups of 4 columns per iteration.
-        // Must match C condition `j < cols - 12` (enters when 13+ columns remain)
-        // rather than `j + 16 <= cols` (16+ remain), because _mm256_maddubs_epi16
-        // uses saturating i16 addition internally — different accumulation grouping
-        // produces different results.
-        while j + 12 < cols {
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(j) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(j + 4) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(j + 8) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(j + 12) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-
-            j += 16;
+        let xs = xq.chunks_exact(16);
+        let ws = wrow.chunks_exact(128);
+        let (xr, wr) = (xs.remainder(), ws.remainder());
+        for (x16, w128) in xs.zip(ws) {
+            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x16, 0), loadu_si256(w128, 0));
+            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x16, 4), loadu_si256(w128, 32));
+            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x16, 8), loadu_si256(w128, 64));
+            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x16, 12), loadu_si256(w128, 96));
         }
-        while j < cols {
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(j) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-            j += 4;
+        for (x4, w32) in xr.chunks_exact(4).zip(wr.chunks_exact(32)) {
+            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x4, 0), loadu_si256(w32, 0));
         }
-
         let vout = _mm256_cvtepi32_ps(vy0);
-        let vscale = _mm256_loadu_ps(scale.as_ptr().add(i));
-        _mm256_storeu_ps(out.as_mut_ptr().add(i), _mm256_mul_ps(vout, vscale));
+        storeu_ps256(out8, 0, _mm256_mul_ps(vout, loadu_ps256(scale8, 0)));
     }
 }
 
@@ -790,11 +716,8 @@ pub unsafe fn cgemv8x4_avx2(
 
 /// AVX2 sparse int8 matrix-vector multiply (8x4 block sparse).
 /// Port of `vec_avx.h:sparse_cgemv8x4`.
-///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn sparse_cgemv8x4_avx2(
+pub fn sparse_cgemv8x4_avx2(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],
@@ -804,233 +727,40 @@ pub unsafe fn sparse_cgemv8x4_avx2(
     _x: &[f32],
 ) {
     const MAX_INPUTS: usize = 2048;
-    let mut x = [0u8; MAX_INPUTS];
+    // The 4 spare bytes let a position masked to MAX_INPUTS - 1 read 4 bytes in bounds. The
+    // SparseIndex keeps every position below cols, so the mask never changes one.
+    let mut x = [0u8; MAX_INPUTS + 4];
     vector_ps_to_u8(&mut x, _x, cols);
+    let at = |pos: i32| pos as usize & (MAX_INPUTS - 1);
 
-    let mut w_pos = 0;
-    let mut idx_pos = 0;
+    let (mut idx, mut w) = (idx, w);
 
-    for i in (0..rows).step_by(8) {
-        let colblocks = idx[idx_pos] as usize;
-        idx_pos += 1;
+    for (out8, scale8) in out[..rows].chunks_exact_mut(8).zip(scale.chunks_exact(8)) {
+        let Some((&colblocks, rest)) = idx.split_first() else {
+            break;
+        };
+        let (ids, rest) = rest.split_at(colblocks as usize);
+        let (wg, wrest) = w.split_at(32 * colblocks as usize);
+        (idx, w) = (rest, wrest);
         let mut vy0 = _mm256_setzero_si256();
-        let mut j = 0;
-
-        // Unrolled by 4
-        while j + 4 <= colblocks {
-            let pos = idx[idx_pos] as usize;
-            idx_pos += 1;
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(pos) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-
-            let pos = idx[idx_pos] as usize;
-            idx_pos += 1;
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(pos) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-
-            let pos = idx[idx_pos] as usize;
-            idx_pos += 1;
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(pos) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-
-            let pos = idx[idx_pos] as usize;
-            idx_pos += 1;
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(pos) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-
-            j += 4;
+        let ids4 = ids.chunks_exact(4);
+        let ws = wg.chunks_exact(128);
+        let (idr, wr) = (ids4.remainder(), ws.remainder());
+        for (p, w128) in ids4.zip(ws) {
+            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(p[0])), loadu_si256(w128, 0));
+            vy0 =
+                opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(p[1])), loadu_si256(w128, 32));
+            vy0 =
+                opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(p[2])), loadu_si256(w128, 64));
+            vy0 =
+                opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(p[3])), loadu_si256(w128, 96));
         }
-        while j < colblocks {
-            let pos = idx[idx_pos] as usize;
-            idx_pos += 1;
-            let vxj = _mm256_broadcastd_epi32(_mm_loadu_si32(x.as_ptr().add(pos) as *const _));
-            let vw = _mm256_loadu_si256(w.as_ptr().add(w_pos) as *const __m256i);
-            vy0 = opus_mm256_dpbusds_epi32(vy0, vxj, vw);
-            w_pos += 32;
-            j += 1;
+        for (&pos, w32) in idr.iter().zip(wr.chunks_exact(32)) {
+            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(pos)), loadu_si256(w32, 0));
         }
-
         let vout = _mm256_cvtepi32_ps(vy0);
-        let vscale = _mm256_loadu_ps(scale.as_ptr().add(i));
-        _mm256_storeu_ps(out.as_mut_ptr().add(i), _mm256_mul_ps(vout, vscale));
+        storeu_ps256(out8, 0, _mm256_mul_ps(vout, loadu_ps256(scale8, 0)));
     }
-}
-
-#[inline(always)]
-pub fn sgemv_avx2_dispatch(
-    out: &mut [f32],
-    weights: &[f32],
-    rows: usize,
-    cols: usize,
-    col_stride: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { sgemv_avx2(out, weights, rows, cols, col_stride, x) }
-}
-
-#[inline(always)]
-pub fn sgemv_sse2_dispatch(
-    out: &mut [f32],
-    weights: &[f32],
-    rows: usize,
-    cols: usize,
-    col_stride: usize,
-    x: &[f32],
-) {
-    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
-    // the CPU reports SSE2, so the SSE2 instructions exist.
-    unsafe { sgemv_sse2(out, weights, rows, cols, col_stride, x) }
-}
-
-#[inline(always)]
-pub fn sparse_sgemv8x4_avx2_dispatch(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { sparse_sgemv8x4_avx2(out, w, idx, rows, x) }
-}
-
-#[inline(always)]
-pub fn sparse_sgemv8x4_sse2_dispatch(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-) {
-    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
-    // the CPU reports SSE2, so the SSE2 instructions exist.
-    unsafe { sparse_sgemv8x4_sse2(out, w, idx, rows, x) }
-}
-
-#[inline(always)]
-pub fn cgemv8x4_avx2_dispatch(
-    out: &mut [f32],
-    w: &[i8],
-    scale: &[f32],
-    rows: usize,
-    cols: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { cgemv8x4_avx2(out, w, scale, rows, cols, x) }
-}
-
-#[inline(always)]
-pub fn sparse_cgemv8x4_avx2_dispatch(
-    out: &mut [f32],
-    w: &[i8],
-    idx: &[i32],
-    scale: &[f32],
-    rows: usize,
-    cols: usize,
-    x: &[f32],
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { sparse_cgemv8x4_avx2(out, w, idx, scale, rows, cols, x) }
-}
-
-#[inline(always)]
-pub fn tanh_approx_avx2_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { tanh_approx_avx2(x) }
-}
-
-#[inline(always)]
-pub fn tanh_approx_sse2_dispatch(x: f32) -> f32 {
-    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
-    // the CPU reports SSE2, so the SSE2 instructions exist.
-    unsafe { tanh_approx_sse2(x) }
-}
-
-#[inline(always)]
-pub fn sigmoid_approx_avx2_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { sigmoid_approx_avx2(x) }
-}
-
-#[inline(always)]
-pub fn sigmoid_approx_sse2_dispatch(x: f32) -> f32 {
-    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
-    // the CPU reports SSE2, so the SSE2 instructions exist.
-    unsafe { sigmoid_approx_sse2(x) }
-}
-
-#[inline(always)]
-pub fn lpcnet_exp_avx2_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { lpcnet_exp_avx2(x) }
-}
-
-#[inline(always)]
-pub fn lpcnet_exp_sse2_dispatch(x: f32) -> f32 {
-    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
-    // the CPU reports SSE2, so the SSE2 instructions exist.
-    unsafe { lpcnet_exp_sse2(x) }
-}
-
-#[inline(always)]
-pub fn lpcnet_exp_sse4_1_dispatch(x: f32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse4_1()`.
-    unsafe { lpcnet_exp_sse4_1(x) }
-}
-
-#[inline(always)]
-pub fn vec_tanh_avx2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { vec_tanh_avx2(y, x) }
-}
-
-#[inline(always)]
-pub fn vec_tanh_sse2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
-    // the CPU reports SSE2, so the SSE2 instructions exist.
-    unsafe { vec_tanh_sse2(y, x) }
-}
-
-#[inline(always)]
-pub fn vec_sigmoid_avx2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { vec_sigmoid_avx2(y, x) }
-}
-
-#[inline(always)]
-pub fn vec_sigmoid_sse2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
-    // the CPU reports SSE2, so the SSE2 instructions exist.
-    unsafe { vec_sigmoid_sse2(y, x) }
-}
-
-#[inline(always)]
-pub fn softmax_avx2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { softmax_avx2(y, x) }
-}
-
-#[inline(always)]
-pub fn softmax_sse2_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: the dispatch layer reaches this only when the target is compiled with SSE2 or
-    // the CPU reports SSE2, so the SSE2 instructions exist.
-    unsafe { softmax_sse2(y, x) }
-}
-
-#[inline(always)]
-pub fn softmax_sse4_1_dispatch(y: &mut [f32], x: &[f32]) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse4_1()`.
-    unsafe { softmax_sse4_1(y, x) }
 }
 
 #[cfg(test)]
