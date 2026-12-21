@@ -49,17 +49,17 @@ use crate::{
 pub struct OpusDecoder {
     pub(crate) celt_dec: OpusCustomDecoder,
     pub(crate) silk_dec: silk_decoder,
-    pub(crate) channels: i32,
-    pub(crate) fs: i32,
+    pub(crate) channels: Channels,
+    pub(crate) fs: SampleRate,
     pub(crate) dec_control: silk_DecControlStruct,
     pub(crate) decode_gain: i32,
     pub(crate) complexity: i32,
     #[cfg(feature = "deep-plc")]
     pub(crate) lpcnet: crate::dnn::lpcnet::LPCNetPLCState,
-    pub(crate) stream_channels: i32,
-    pub(crate) bandwidth: i32,
-    pub(crate) mode: i32,
-    pub(crate) prev_mode: i32,
+    pub(crate) stream_channels: Channels,
+    pub(crate) bandwidth: Option<Bandwidth>,
+    pub(crate) mode: Option<Mode>,
+    pub(crate) prev_mode: Option<Mode>,
     pub(crate) frame_size: i32,
     pub(crate) prev_redundancy: i32,
     pub(crate) last_packet_duration: i32,
@@ -70,22 +70,17 @@ pub struct OpusDecoder {
 impl OpusDecoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn channels(&self) -> Channels {
-        if self.channels == 2 {
-            Channels::Stereo
-        } else {
-            Channels::Mono
-        }
+        self.channels
     }
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<OpusDecoder, Error> {
-        let fs: i32 = sample_rate.into();
-        let channels: i32 = channels.into();
+        let fs = i32::from(sample_rate);
 
         let mut st = OpusDecoder {
             celt_dec: celt_decoder_init(fs, channels as usize).map_err(Error::from_code)?,
             silk_dec: silk_init_decoder(),
             channels,
-            fs,
+            fs: sample_rate,
             dec_control: silk_DecControlStruct {
                 n_channels_api: channels as usize,
                 n_channels_internal: 0,
@@ -108,9 +103,9 @@ impl OpusDecoder {
             #[cfg(feature = "deep-plc")]
             lpcnet: crate::dnn::lpcnet::LPCNetPLCState::new(),
             stream_channels: channels,
-            bandwidth: 0,
-            mode: 0,
-            prev_mode: 0,
+            bandwidth: None,
+            mode: None,
+            prev_mode: None,
             frame_size: fs / 400,
             prev_redundancy: 0,
             last_packet_duration: 0,
@@ -141,7 +136,7 @@ impl OpusDecoder {
         }
 
         let packet_mode = opus_packet_get_mode(packet);
-        if packet_mode == Mode::CeltOnly as i32 {
+        if packet_mode == Mode::CeltOnly {
             return Ok(false);
         }
 
@@ -186,15 +181,15 @@ impl OpusDecoder {
         }
         let mut frame_size = frame_size;
         if !data.is_empty() && !decode_fec {
-            let nb_samples = opus_packet_get_nb_samples_raw(data, self.fs);
+            let nb_samples = opus_packet_get_nb_samples_raw(data, i32::from(self.fs));
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
             } else {
                 return Err(Error::InvalidPacket);
             }
         }
-        debug_assert!(self.channels == 1 || self.channels == 2);
-        let vla = (frame_size * self.channels) as usize;
+        let channels = i32::from(self.channels);
+        let vla = (frame_size * channels) as usize;
         let mut out: Vec<f32> = vec![0.0; vla];
         let ret = self.decode_native(
             data,
@@ -206,13 +201,9 @@ impl OpusDecoder {
             1,
             None,
             0,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            celt_float2int16(&out, pcm, (ret * self.channels) as usize);
-            Ok(ret as usize)
-        }
+        )?;
+        celt_float2int16(&out, pcm, (ret * channels) as usize);
+        Ok(ret as usize)
     }
 
     /// Decode an Opus packet into interleaved `f32` PCM samples.
@@ -244,12 +235,8 @@ impl OpusDecoder {
             0,
             None,
             0,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        )?;
+        Ok(ret as usize)
     }
 
     /// Decode an Opus packet into interleaved 24-bit PCM samples in `i32`.
@@ -267,15 +254,15 @@ impl OpusDecoder {
         }
         let mut frame_size = frame_size;
         if !data.is_empty() && !decode_fec {
-            let nb_samples = opus_packet_get_nb_samples_raw(data, self.fs);
+            let nb_samples = opus_packet_get_nb_samples_raw(data, i32::from(self.fs));
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
             } else {
                 return Err(Error::InvalidPacket);
             }
         }
-        debug_assert!(self.channels == 1 || self.channels == 2);
-        let vla = (frame_size * self.channels) as usize;
+        let channels = i32::from(self.channels);
+        let vla = (frame_size * channels) as usize;
         let mut out: Vec<f32> = vec![0.0; vla];
         let ret = self.decode_native(
             data,
@@ -287,15 +274,11 @@ impl OpusDecoder {
             0,
             None,
             0,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            for i in 0..(ret * self.channels) as usize {
-                pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
-            }
-            Ok(ret as usize)
+        )?;
+        for i in 0..(ret * channels) as usize {
+            pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
         }
+        Ok(ret as usize)
     }
 
     /// Decode PLC audio using a pre-parsed DRED state into interleaved `i16`.
@@ -312,8 +295,8 @@ impl OpusDecoder {
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        debug_assert!(self.channels == 1 || self.channels == 2);
-        let mut out = vec![0.0f32; (frame_size * self.channels) as usize];
+        let channels = i32::from(self.channels);
+        let mut out = vec![0.0f32; (frame_size * channels) as usize];
         let ret = self.decode_native(
             &[],
             &mut out,
@@ -324,17 +307,13 @@ impl OpusDecoder {
             1,
             Some(dred),
             dred_offset,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
-            let n = (ret * self.channels) as usize;
-            for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                *sample = float2int16(x);
-            }
-            Ok(ret as usize)
+        )?;
+        // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
+        let n = (ret * channels) as usize;
+        for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+            *sample = float2int16(x);
         }
+        Ok(ret as usize)
     }
 
     /// Decode PLC audio using a pre-parsed DRED state into interleaved `i32` (24-bit range).
@@ -351,8 +330,8 @@ impl OpusDecoder {
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        debug_assert!(self.channels == 1 || self.channels == 2);
-        let mut out = vec![0.0f32; (frame_size * self.channels) as usize];
+        let channels = i32::from(self.channels);
+        let mut out = vec![0.0f32; (frame_size * channels) as usize];
         let ret = self.decode_native(
             &[],
             &mut out,
@@ -363,15 +342,11 @@ impl OpusDecoder {
             1,
             Some(dred),
             dred_offset,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            for i in 0..(ret * self.channels) as usize {
-                pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
-            }
-            Ok(ret as usize)
+        )?;
+        for i in 0..(ret * channels) as usize {
+            pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
         }
+        Ok(ret as usize)
     }
 
     /// Decode PLC audio using a pre-parsed DRED state into interleaved `f32`.
@@ -398,19 +373,15 @@ impl OpusDecoder {
             0,
             Some(dred),
             dred_offset,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        )?;
+        Ok(ret as usize)
     }
 
     /// Return decoded sample count for a packet using the decoder sample rate.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_get_nb_samples
     pub fn nb_samples(&self, packet: &[u8]) -> Result<usize, Error> {
-        opus_packet_get_nb_samples(packet, self.fs)
+        opus_packet_get_nb_samples(packet, i32::from(self.fs))
     }
 
     // -- Type-safe CTL getters and setters --
@@ -433,13 +404,12 @@ impl OpusDecoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn bandwidth(&self) -> Option<Bandwidth> {
-        Bandwidth::try_from(self.bandwidth).ok()
+        self.bandwidth
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn sample_rate(&self) -> SampleRate {
-        // `new` takes a `SampleRate`, so the fallback is never used.
-        SampleRate::try_from(self.fs).unwrap_or(SampleRate::Hz48000)
+        self.fs
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
@@ -449,7 +419,7 @@ impl OpusDecoder {
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn pitch(&mut self) -> i32 {
-        if self.prev_mode == Mode::CeltOnly as i32 {
+        if self.prev_mode == Some(Mode::CeltOnly) {
             self.celt_dec.postfilter_period
         } else {
             self.dec_control.prev_pitch_lag
@@ -581,10 +551,10 @@ impl OpusDecoder {
         #[cfg(feature = "deep-plc")]
         crate::dnn::lpcnet::lpcnet_plc_reset(&mut self.lpcnet);
         self.stream_channels = self.channels;
-        self.bandwidth = 0;
-        self.mode = 0;
-        self.prev_mode = 0;
-        self.frame_size = self.fs / 400;
+        self.bandwidth = None;
+        self.mode = None;
+        self.prev_mode = None;
+        self.frame_size = i32::from(self.fs) / 400;
         self.prev_redundancy = 0;
         self.last_packet_duration = 0;
         self.softclip_mem = [0.0; 2];
@@ -596,16 +566,7 @@ impl OpusDecoder {
 ///
 /// Upstream C: src/opus_decoder.c:validate_opus_decoder
 fn validate_opus_decoder(st: &OpusDecoder) {
-    debug_assert!(st.channels == 1 || st.channels == 2);
-    debug_assert!(
-        st.fs == 48000
-            || st.fs == 24000
-            || st.fs == 16000
-            || st.fs == 12000
-            || st.fs == 8000
-            || cfg!(feature = "qext") && st.fs == 96000
-    );
-    debug_assert!(st.dec_control.api_sample_rate == st.fs);
+    debug_assert!(st.dec_control.api_sample_rate == i32::from(st.fs));
     debug_assert!(
         st.dec_control.internal_sample_rate == 0
             || st.dec_control.internal_sample_rate == 16000
@@ -625,7 +586,6 @@ fn validate_opus_decoder(st: &OpusDecoder) {
             || st.dec_control.payload_size_ms == 40
             || st.dec_control.payload_size_ms == 60
     );
-    debug_assert!(st.stream_channels == 1 || st.stream_channels == 2);
 }
 
 /// Blend two overlapping signal segments using the CELT overlap window.
@@ -636,11 +596,12 @@ fn smooth_fade(
     in2: &[f32],
     out: &mut [f32],
     overlap: i32,
-    channels: i32,
+    channels: Channels,
     window: &[f32],
-    fs: i32,
+    fs: SampleRate,
 ) {
-    let inc: i32 = 48000 / fs;
+    let channels = i32::from(channels);
+    let inc: i32 = 48000 / i32::from(fs);
     let mut c: i32 = 0;
     while c < channels {
         let mut i: i32 = 0;
@@ -656,13 +617,13 @@ fn smooth_fade(
 /// Decode the packet mode from the TOC byte.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
-fn opus_packet_get_mode(data: &[u8]) -> i32 {
+fn opus_packet_get_mode(data: &[u8]) -> Mode {
     if data[0] as i32 & 0x80 != 0 {
-        Mode::CeltOnly as i32
+        Mode::CeltOnly
     } else if data[0] as i32 & 0x60 == 0x60 {
-        Mode::Hybrid as i32
+        Mode::Hybrid
     } else {
-        Mode::SilkOnly as i32
+        Mode::SilkOnly
     }
 }
 /// Upstream C: src/opus_decoder.c:opus_decode_frame
@@ -673,7 +634,7 @@ fn opus_decode_frame(
     mut frame_size: i32,
     decode_fec: i32,
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
-) -> i32 {
+) -> Result<i32, Error> {
     let mut i: i32;
     let mut silk_ret: i32;
     let mut celt_ret: i32 = 0;
@@ -689,7 +650,7 @@ fn opus_decode_frame(
     const MAX_DATA_COPY: usize = 1275;
     let mut data_copy = [0u8; MAX_DATA_COPY];
     let data_copy_len = match data {
-        Some(d) if d.len() > MAX_DATA_COPY => return Error::InvalidPacket as i32,
+        Some(d) if d.len() > MAX_DATA_COPY => return Err(Error::InvalidPacket),
         Some(d) => {
             data_copy[..d.len()].copy_from_slice(d);
             d.len()
@@ -716,8 +677,8 @@ fn opus_decode_frame(
     let mut pcm_transition_celt_size: i32;
 
     let mut audiosize: i32;
-    let mode: i32;
-    let bandwidth: i32;
+    let mode: Option<Mode>;
+    let bandwidth: Option<Bandwidth>;
     let mut transition: i32 = 0;
     let mut start_band: i32;
     let mut redundancy: i32 = 0;
@@ -729,17 +690,19 @@ fn opus_decode_frame(
 
     let mut len = data.map_or(0i32, |d| d.len() as i32);
     let data = if len <= 1 { None } else { data };
-    let f20: i32 = st.fs / 50;
+    let channels = i32::from(st.channels);
+    let fs = i32::from(st.fs);
+    let f20: i32 = fs / 50;
     let f10: i32 = f20 >> 1;
     let f5: i32 = f10 >> 1;
     let f2_5: i32 = f5 >> 1;
     if frame_size < f2_5 {
-        return Error::BufferTooSmall as i32;
+        return Err(Error::BufferTooSmall);
     }
-    frame_size = if frame_size < st.fs / 25 * 3 {
+    frame_size = if frame_size < fs / 25 * 3 {
         frame_size
     } else {
-        st.fs / 25 * 3
+        fs / 25 * 3
     };
     if data.is_none() {
         frame_size = if frame_size < st.frame_size {
@@ -756,16 +719,16 @@ fn opus_decode_frame(
     } else {
         audiosize = frame_size;
         mode = if st.prev_redundancy != 0 {
-            Mode::CeltOnly as i32
+            Some(Mode::CeltOnly)
         } else {
             st.prev_mode
         };
-        bandwidth = 0;
-        if mode == 0 {
-            for sample in pcm[..(audiosize * st.channels) as usize].iter_mut() {
+        bandwidth = None;
+        if mode.is_none() {
+            for sample in pcm[..(audiosize * channels) as usize].iter_mut() {
                 *sample = 0 as f32;
             }
-            return audiosize;
+            return Ok(audiosize);
         }
         if audiosize > f20 {
             let mut pcm_off: usize = 0;
@@ -778,40 +741,37 @@ fn opus_decode_frame(
                     0,
                     #[cfg(feature = "qext")]
                     None,
-                );
-                if ret < 0 {
-                    return ret;
-                }
-                pcm_off += (ret * st.channels) as usize;
+                )?;
+                pcm_off += (ret * channels) as usize;
                 audiosize -= ret;
                 if audiosize <= 0 {
                     break;
                 }
             }
-            return frame_size;
+            return Ok(frame_size);
         } else if audiosize < f20 {
             if audiosize > f10 {
                 audiosize = f10;
-            } else if mode != Mode::SilkOnly as i32 && audiosize > f5 && audiosize < f10 {
+            } else if mode != Some(Mode::SilkOnly) && audiosize > f5 && audiosize < f10 {
                 audiosize = f5;
             }
         }
     }
-    let celt_accum: i32 = (mode != Mode::CeltOnly as i32) as i32;
+    let celt_accum: i32 = (mode != Some(Mode::CeltOnly)) as i32;
     pcm_transition_silk_size = 1;
     pcm_transition_celt_size = 1;
     if data.is_some()
-        && st.prev_mode > 0
-        && (mode == Mode::CeltOnly as i32
-            && st.prev_mode != Mode::CeltOnly as i32
+        && st.prev_mode.is_some()
+        && (mode == Some(Mode::CeltOnly)
+            && st.prev_mode != Some(Mode::CeltOnly)
             && st.prev_redundancy == 0
-            || mode != Mode::CeltOnly as i32 && st.prev_mode == Mode::CeltOnly as i32)
+            || mode != Some(Mode::CeltOnly) && st.prev_mode == Some(Mode::CeltOnly))
     {
         transition = 1;
-        if mode == Mode::CeltOnly as i32 {
-            pcm_transition_celt_size = f5 * st.channels;
+        if mode == Some(Mode::CeltOnly) {
+            pcm_transition_celt_size = f5 * channels;
         } else {
-            pcm_transition_silk_size = f5 * st.channels;
+            pcm_transition_silk_size = f5 * channels;
         }
     }
     // f5 * channels max: 480 * 2 = 960 (QEXT 96kHz stereo).
@@ -819,8 +779,9 @@ fn opus_decode_frame(
     let vla = pcm_transition_celt_size as usize;
     debug_assert!(vla <= MAX_F5_CH);
     let mut pcm_transition_celt = [0.0f32; MAX_F5_CH];
-    if transition != 0 && mode == Mode::CeltOnly as i32 {
-        opus_decode_frame(
+    if transition != 0 && mode == Some(Mode::CeltOnly) {
+        // Upstream ignores the result of the transition frame.
+        let _ = opus_decode_frame(
             st,
             None,
             &mut pcm_transition_celt,
@@ -831,15 +792,15 @@ fn opus_decode_frame(
         );
     }
     if audiosize > frame_size {
-        return Error::BadArg as i32;
+        return Err(Error::BadArg);
     } else {
         frame_size = audiosize;
     }
     // In hybrid/SILK mode, SILK decodes directly into pcm (float).
     // If frame_size < f10, we need a temp buffer since SILK needs at least f10.
     let pcm_too_small = frame_size < f10;
-    let pcm_silk_size: i32 = if mode != Mode::CeltOnly as i32 && pcm_too_small {
-        f10 * st.channels
+    let pcm_silk_size: i32 = if mode != Some(Mode::CeltOnly) && pcm_too_small {
+        f10 * channels
     } else {
         1
     };
@@ -848,30 +809,29 @@ fn opus_decode_frame(
     let vla_0 = pcm_silk_size as usize;
     debug_assert!(vla_0 <= MAX_F10_CH);
     let mut pcm_silk = [0.0f32; MAX_F10_CH];
-    if mode != Mode::CeltOnly as i32 {
+    if mode != Some(Mode::CeltOnly) {
         let mut decoded_samples: i32;
         let mut pcm_ptr_off: usize = 0;
-        if st.prev_mode == Mode::CeltOnly as i32 {
+        if st.prev_mode == Some(Mode::CeltOnly) {
             silk_reset_decoder(&mut st.silk_dec);
         }
-        st.dec_control.payload_size_ms = if 10 > 1000 * audiosize / st.fs {
+        st.dec_control.payload_size_ms = if 10 > 1000 * audiosize / fs {
             10
         } else {
-            1000 * audiosize / st.fs
+            1000 * audiosize / fs
         };
         if data.is_some() {
-            st.dec_control.n_channels_internal = st.stream_channels;
-            if mode == Mode::SilkOnly as i32 {
-                if bandwidth == Bandwidth::Narrowband as i32 {
-                    st.dec_control.internal_sample_rate = 8000;
-                } else if bandwidth == Bandwidth::Mediumband as i32 {
-                    st.dec_control.internal_sample_rate = 12000;
-                } else if bandwidth == Bandwidth::Wideband as i32 {
-                    st.dec_control.internal_sample_rate = 16000;
-                } else {
-                    st.dec_control.internal_sample_rate = 16000;
-                    debug_assert!(false, "libopus: assert(0) called");
-                }
+            st.dec_control.n_channels_internal = i32::from(st.stream_channels);
+            if mode == Some(Mode::SilkOnly) {
+                st.dec_control.internal_sample_rate = match bandwidth {
+                    Some(Bandwidth::Narrowband) => 8000,
+                    Some(Bandwidth::Mediumband) => 12000,
+                    Some(Bandwidth::Wideband) => 16000,
+                    _ => {
+                        debug_assert!(false, "libopus: assert(0) called");
+                        16000
+                    }
+                };
             } else {
                 st.dec_control.internal_sample_rate = 16000;
             }
@@ -891,21 +851,21 @@ fn opus_decode_frame(
             // BWE mode selection
             if st.complexity >= 4
                 && st.dec_control.enable_osce_bwe
-                && st.fs == 48000
+                && fs == 48000
                 && st.dec_control.internal_sample_rate == 16000
-                && (mode == Mode::SilkOnly as i32 || data.is_none())
+                && (mode == Some(Mode::SilkOnly) || data.is_none())
             {
                 // Request WB -> FB signal extension
                 st.dec_control.osce_extended_mode = crate::dnn::osce::OSCE_MODE_SILK_BBWE;
             } else {
                 // At this point, mode can only be Mode::SilkOnly or Mode::Hybrid
-                st.dec_control.osce_extended_mode = if mode == Mode::SilkOnly as i32 {
+                st.dec_control.osce_extended_mode = if mode == Some(Mode::SilkOnly) {
                     crate::dnn::osce::OSCE_MODE_SILK_ONLY
                 } else {
                     crate::dnn::osce::OSCE_MODE_HYBRID
                 };
             }
-            if st.prev_mode == Mode::CeltOnly as i32 {
+            if st.prev_mode == Some(Mode::CeltOnly) {
                 // Update extended mode for CELT->SILK transition
                 st.dec_control.prev_osce_extended_mode = crate::dnn::osce::OSCE_MODE_CELT_ONLY;
             }
@@ -945,38 +905,38 @@ fn opus_decode_frame(
                     } else {
                         &mut pcm[pcm_ptr_off..]
                     };
-                    for s in silk_out[..(frame_size * st.channels) as usize].iter_mut() {
+                    for s in silk_out[..(frame_size * channels) as usize].iter_mut() {
                         *s = 0.;
                     }
                 } else {
-                    return Error::InternalError as i32;
+                    return Err(Error::InternalError);
                 }
             }
-            pcm_ptr_off += (silk_frame_size * st.channels) as usize;
+            pcm_ptr_off += (silk_frame_size * channels) as usize;
             decoded_samples += silk_frame_size;
             if decoded_samples >= frame_size {
                 break;
             }
         }
         if pcm_too_small {
-            pcm[..(frame_size * st.channels) as usize]
-                .copy_from_slice(&pcm_silk[..(frame_size * st.channels) as usize]);
+            pcm[..(frame_size * channels) as usize]
+                .copy_from_slice(&pcm_silk[..(frame_size * channels) as usize]);
         }
     }
     start_band = 0;
     if decode_fec == 0
-        && mode != Mode::CeltOnly as i32
+        && mode != Some(Mode::CeltOnly)
         && data.is_some()
-        && ec_tell(&dec) + 17 + 20 * (mode == Mode::Hybrid as i32) as i32 <= 8 * len
+        && ec_tell(&dec) + 17 + 20 * (mode == Some(Mode::Hybrid)) as i32 <= 8 * len
     {
-        if mode == Mode::Hybrid as i32 {
+        if mode == Some(Mode::Hybrid) {
             redundancy = ec_dec_bit_logp(&mut dec, 12);
         } else {
             redundancy = 1;
         }
         if redundancy != 0 {
             celt_to_silk = ec_dec_bit_logp(&mut dec, 1);
-            redundancy_bytes = if mode == Mode::Hybrid as i32 {
+            redundancy_bytes = if mode == Some(Mode::Hybrid) {
                 ec_dec_uint(&mut dec, 256) as i32 + 2
             } else {
                 len - ((ec_tell(&dec) + 7) >> 3)
@@ -990,7 +950,7 @@ fn opus_decode_frame(
             dec.storage = (dec.storage as u32).wrapping_sub(redundancy_bytes as u32) as u32 as u32;
         }
     }
-    if mode != Mode::CeltOnly as i32 {
+    if mode != Some(Mode::CeltOnly) {
         start_band = 17;
     }
     if redundancy != 0 {
@@ -1000,8 +960,9 @@ fn opus_decode_frame(
     let vla_1 = pcm_transition_silk_size as usize;
     debug_assert!(vla_1 <= MAX_F5_CH);
     let mut pcm_transition_silk = [0.0f32; MAX_F5_CH];
-    if transition != 0 && mode != Mode::CeltOnly as i32 {
-        opus_decode_frame(
+    if transition != 0 && mode != Some(Mode::CeltOnly) {
+        // Upstream ignores the result of the transition frame.
+        let _ = opus_decode_frame(
             st,
             None,
             &mut pcm_transition_silk,
@@ -1014,29 +975,16 @@ fn opus_decode_frame(
 
     let celt_dec = &mut st.celt_dec;
 
-    if bandwidth != 0 {
-        let mut endband: i32 = 21;
-        match Bandwidth::try_from(bandwidth) {
-            Ok(Bandwidth::Narrowband) => {
-                endband = 13;
-            }
-            Ok(Bandwidth::Mediumband | Bandwidth::Wideband) => {
-                endband = 17;
-            }
-            Ok(Bandwidth::Superwideband) => {
-                endband = 19;
-            }
-            Ok(Bandwidth::Fullband) => {
-                endband = 21;
-            }
-            Err(_) => {
-                debug_assert!(false, "libopus: assert(0) called");
-            }
-        }
-        celt_dec.end = endband;
+    if let Some(bandwidth) = bandwidth {
+        celt_dec.end = match bandwidth {
+            Bandwidth::Narrowband => 13,
+            Bandwidth::Mediumband | Bandwidth::Wideband => 17,
+            Bandwidth::Superwideband => 19,
+            Bandwidth::Fullband => 21,
+        };
     }
     celt_dec.stream_channels = st.stream_channels as usize;
-    let redundant_audio_size: i32 = if redundancy != 0 { f5 * st.channels } else { 1 };
+    let redundant_audio_size: i32 = if redundancy != 0 { f5 * channels } else { 1 };
     let vla_2 = redundant_audio_size as usize;
     debug_assert!(vla_2 <= MAX_F5_CH);
     let mut redundant_audio = [0.0f32; MAX_F5_CH];
@@ -1058,13 +1006,13 @@ fn opus_decode_frame(
     }
     celt_dec.start = start_band;
     #[cfg(feature = "osce")]
-    let celt_decode_enabled = mode != Mode::SilkOnly as i32
+    let celt_decode_enabled = mode != Some(Mode::SilkOnly)
         && st.dec_control.osce_extended_mode != crate::dnn::osce::OSCE_MODE_SILK_BBWE;
     #[cfg(not(feature = "osce"))]
-    let celt_decode_enabled = mode != Mode::SilkOnly as i32;
+    let celt_decode_enabled = mode != Some(Mode::SilkOnly);
     if celt_decode_enabled {
         let celt_frame_size: i32 = if f20 < frame_size { f20 } else { frame_size };
-        if mode != st.prev_mode && st.prev_mode > 0 && st.prev_redundancy == 0 {
+        if mode != st.prev_mode && st.prev_mode.is_some() && st.prev_redundancy == 0 {
             celt_dec.reset();
         }
         celt_ret = celt_decode_with_ec(
@@ -1074,7 +1022,7 @@ fn opus_decode_frame(
             } else {
                 data.as_ref().map(|d| &d[..len as usize])
             },
-            &mut pcm[..(celt_frame_size * st.channels) as usize],
+            &mut pcm[..(celt_frame_size * channels) as usize],
             celt_frame_size,
             Some(&mut dec),
             celt_accum,
@@ -1087,18 +1035,18 @@ fn opus_decode_frame(
     } else {
         let silence: [u8; 2] = [0xff, 0xff];
         if celt_accum == 0 {
-            for sample in pcm[..(frame_size * st.channels) as usize].iter_mut() {
+            for sample in pcm[..(frame_size * channels) as usize].iter_mut() {
                 *sample = 0 as f32;
             }
         }
-        if st.prev_mode == Mode::Hybrid as i32
+        if st.prev_mode == Some(Mode::Hybrid)
             && !(redundancy != 0 && celt_to_silk != 0 && st.prev_redundancy != 0)
         {
             celt_dec.start = 0;
             celt_decode_with_ec(
                 celt_dec,
                 Some(&silence[..2]),
-                &mut pcm[..(f2_5 * st.channels) as usize],
+                &mut pcm[..(f2_5 * channels) as usize],
                 f2_5,
                 None,
                 celt_accum,
@@ -1131,10 +1079,10 @@ fn opus_decode_frame(
             None,
         );
         redundant_rng = celt_dec.rng;
-        let fade_off = (st.channels * (frame_size - f2_5)) as usize;
-        let red_off = (st.channels * f2_5) as usize;
+        let fade_off = (channels * (frame_size - f2_5)) as usize;
+        let red_off = (channels * f2_5) as usize;
         // Need a temporary copy for the in1 argument since pcm is also out
-        let copy_len = (f2_5 * st.channels) as usize;
+        let copy_len = (f2_5 * channels) as usize;
         debug_assert!(copy_len <= MAX_F2_5_CH);
         let mut in1_copy = [0.0f32; MAX_F2_5_CH];
         in1_copy[..copy_len].copy_from_slice(&pcm[fade_off..fade_off + copy_len]);
@@ -1150,21 +1098,20 @@ fn opus_decode_frame(
     }
     if redundancy != 0
         && celt_to_silk != 0
-        && (st.prev_mode != Mode::SilkOnly as i32 || st.prev_redundancy != 0)
+        && (st.prev_mode != Some(Mode::SilkOnly) || st.prev_redundancy != 0)
     {
         c = 0;
-        while c < st.channels {
+        while c < channels {
             i = 0;
             while i < f2_5 {
-                pcm[(st.channels * i + c) as usize] =
-                    redundant_audio[(st.channels * i + c) as usize];
+                pcm[(channels * i + c) as usize] = redundant_audio[(channels * i + c) as usize];
                 i += 1;
             }
             c += 1;
         }
-        let red_off = (st.channels * f2_5) as usize;
+        let red_off = (channels * f2_5) as usize;
         // Need a temporary copy for the in2 argument since pcm is also out
-        let copy_len2 = (f2_5 * st.channels) as usize;
+        let copy_len2 = (f2_5 * channels) as usize;
         debug_assert!(copy_len2 <= MAX_F2_5_CH);
         let mut in2_copy = [0.0f32; MAX_F2_5_CH];
         in2_copy[..copy_len2].copy_from_slice(&pcm[red_off..red_off + copy_len2]);
@@ -1179,13 +1126,13 @@ fn opus_decode_frame(
         );
     }
     if transition != 0 {
-        let pcm_transition: &[f32] = if mode == Mode::CeltOnly as i32 {
+        let pcm_transition: &[f32] = if mode == Some(Mode::CeltOnly) {
             &pcm_transition_celt
         } else {
             &pcm_transition_silk
         };
         if audiosize >= f5 {
-            let ch_f2_5 = (st.channels * f2_5) as usize;
+            let ch_f2_5 = (channels * f2_5) as usize;
             pcm[..ch_f2_5].copy_from_slice(&pcm_transition[..ch_f2_5]);
             // Need a temporary copy for the in2 argument since pcm is also out
             debug_assert!(ch_f2_5 <= MAX_F2_5_CH);
@@ -1202,7 +1149,7 @@ fn opus_decode_frame(
             );
         } else {
             // Need a temporary copy since pcm is both in2 and out
-            let fade_len = (f2_5 * st.channels) as usize;
+            let fade_len = (f2_5 * channels) as usize;
             debug_assert!(fade_len <= MAX_F2_5_CH);
             let mut in2_copy = [0.0f32; MAX_F2_5_CH];
             in2_copy[..fade_len].copy_from_slice(&pcm[..fade_len]);
@@ -1220,7 +1167,7 @@ fn opus_decode_frame(
     if st.decode_gain != 0 {
         let gain: f32 = celt_exp2(6.488_141e-4_f32 * st.decode_gain as f32);
         i = 0;
-        while i < frame_size * st.channels {
+        while i < frame_size * channels {
             pcm[i as usize] *= gain;
             i += 1;
         }
@@ -1232,7 +1179,11 @@ fn opus_decode_frame(
     }
     st.prev_mode = mode;
     st.prev_redundancy = (redundancy != 0 && celt_to_silk == 0) as i32;
-    if celt_ret < 0 { celt_ret } else { audiosize }
+    if celt_ret < 0 {
+        Err(Error::from_code(celt_ret))
+    } else {
+        Ok(audiosize)
+    }
 }
 
 #[cfg(feature = "dred")]
@@ -1251,7 +1202,7 @@ fn stage_dred_features_for_decode(
     }
 
     lpcnet_plc_fec_clear(&mut st.lpcnet);
-    let f10 = st.fs / 100;
+    let f10 = i32::from(st.fs) / 100;
     let init_frames = if st.lpcnet.blend == 0 { 2 } else { 0 };
     let features_per_frame = 1.max(frame_size / f10);
     let needed_feature_frames = init_frames + features_per_frame;
@@ -1298,18 +1249,20 @@ impl OpusDecoder {
         #[cfg(feature = "dred")] dred: Option<&OpusDRED>,
         #[cfg(not(feature = "dred"))] _dred: Option<&()>,
         dred_offset: i32,
-    ) -> i32 {
+    ) -> Result<i32, Error> {
         let mut i: i32;
         let mut nb_samples: usize = 0;
         let mut offset: i32 = 0;
         let mut toc: u8 = 0;
         let mut size: [i16; 48] = [0; 48];
         validate_opus_decoder(&*self);
+        let channels = i32::from(self.channels);
+        let fs = i32::from(self.fs);
         if !(0..=1).contains(&decode_fec) {
-            return Error::BadArg as i32;
+            return Err(Error::BadArg);
         }
-        if (decode_fec != 0 || data.is_empty()) && frame_size % (self.fs / 400) != 0 {
-            return Error::BadArg as i32;
+        if (decode_fec != 0 || data.is_empty()) && frame_size % (fs / 400) != 0 {
+            return Err(Error::BadArg);
         }
         #[cfg(feature = "dred")]
         if let Some(dred) = dred {
@@ -1324,15 +1277,12 @@ impl OpusDecoder {
                 let ret = opus_decode_frame(
                     self,
                     None,
-                    &mut pcm[(pcm_count * self.channels) as usize..],
+                    &mut pcm[(pcm_count * channels) as usize..],
                     frame_size - pcm_count,
                     0,
                     #[cfg(feature = "qext")]
                     None,
-                );
-                if ret < 0 {
-                    return ret;
-                }
+                )?;
                 pcm_count += ret;
                 if pcm_count >= frame_size {
                     break;
@@ -1340,13 +1290,13 @@ impl OpusDecoder {
             }
             debug_assert_eq!(pcm_count, frame_size);
             self.last_packet_duration = pcm_count;
-            return pcm_count;
+            return Ok(pcm_count);
         }
 
         let packet_mode = opus_packet_get_mode(data);
-        let packet_bandwidth = opus_packet_get_bandwidth_raw(data[0]);
-        let packet_frame_size = opus_packet_get_samples_per_frame(data[0], self.fs);
-        let packet_stream_channels = opus_packet_get_nb_channels_raw(data[0]);
+        let packet_bandwidth = opus_packet_get_bandwidth(data[0]);
+        let packet_frame_size = opus_packet_get_samples_per_frame(data[0], fs);
+        let packet_stream_channels = opus_packet_get_nb_channels(data[0]);
         let mut padding_len: i32 = 0;
         let mut parsed_packet_offset: i32 = 0;
         let count = opus_packet_parse_impl(
@@ -1363,7 +1313,7 @@ impl OpusDecoder {
             *out_offset = parsed_packet_offset;
         }
         if count < 0 {
-            return count;
+            return Err(Error::from_code(count));
         }
         // For self-delimited multistream packets, extensions belong to the current
         // sub-packet, not the whole remaining payload.
@@ -1385,10 +1335,9 @@ impl OpusDecoder {
         let mut data = &data[offset as usize..];
         if decode_fec != 0 {
             let duration_copy: i32 = self.last_packet_duration;
-            let mut ret_0: i32;
             if frame_size < packet_frame_size
-                || packet_mode == Mode::CeltOnly as i32
-                || self.mode == Mode::CeltOnly as i32
+                || packet_mode == Mode::CeltOnly
+                || self.mode == Some(Mode::CeltOnly)
             {
                 return self.decode_native(
                     &[][..],
@@ -1403,7 +1352,7 @@ impl OpusDecoder {
                 );
             }
             if frame_size - packet_frame_size != 0 {
-                ret_0 = self.decode_native(
+                let ret_0 = match self.decode_native(
                     &[][..],
                     pcm,
                     frame_size - packet_frame_size,
@@ -1413,38 +1362,36 @@ impl OpusDecoder {
                     soft_clip,
                     None,
                     0,
-                );
-                if ret_0 < 0 {
-                    self.last_packet_duration = duration_copy;
-                    return ret_0;
-                }
+                ) {
+                    Ok(ret_0) => ret_0,
+                    Err(err) => {
+                        self.last_packet_duration = duration_copy;
+                        return Err(err);
+                    }
+                };
                 debug_assert_eq!(ret_0, frame_size - packet_frame_size);
             }
-            self.mode = packet_mode;
-            self.bandwidth = packet_bandwidth;
+            self.mode = Some(packet_mode);
+            self.bandwidth = Some(packet_bandwidth);
             self.frame_size = packet_frame_size;
             self.stream_channels = packet_stream_channels;
-            ret_0 = opus_decode_frame(
+            opus_decode_frame(
                 self,
                 Some(&data[..size[0] as usize]),
-                &mut pcm[(self.channels * (frame_size - packet_frame_size)) as usize..],
+                &mut pcm[(channels * (frame_size - packet_frame_size)) as usize..],
                 packet_frame_size,
                 1,
                 #[cfg(feature = "qext")]
                 None,
-            );
-            if ret_0 < 0 {
-                return ret_0;
-            } else {
-                self.last_packet_duration = frame_size;
-                return frame_size;
-            }
+            )?;
+            self.last_packet_duration = frame_size;
+            return Ok(frame_size);
         }
         if count * packet_frame_size > frame_size {
-            return Error::BufferTooSmall as i32;
+            return Err(Error::BufferTooSmall);
         }
-        self.mode = packet_mode;
-        self.bandwidth = packet_bandwidth;
+        self.mode = Some(packet_mode);
+        self.bandwidth = Some(packet_bandwidth);
         self.frame_size = packet_frame_size;
         self.stream_channels = packet_stream_channels;
         #[cfg(feature = "qext")]
@@ -1498,15 +1445,12 @@ impl OpusDecoder {
             let ret_1 = opus_decode_frame(
                 self,
                 Some(&data[..size[i as usize] as usize]),
-                &mut pcm[(nb_samples * self.channels as usize)..],
+                &mut pcm[(nb_samples * channels as usize)..],
                 frame_size - nb_samples as i32,
                 0,
                 #[cfg(feature = "qext")]
                 qext_payload_vec.as_deref(),
-            );
-            if ret_1 < 0 {
-                return ret_1;
-            }
+            )?;
             debug_assert_eq!(ret_1, packet_frame_size);
             data = &data[size[i as usize] as usize..];
             nb_samples += ret_1 as usize;
@@ -1517,7 +1461,7 @@ impl OpusDecoder {
             opus_pcm_soft_clip_impl(
                 pcm,
                 nb_samples,
-                self.channels as usize,
+                channels as usize,
                 &mut self.softclip_mem,
                 self.celt_dec.arch,
             );
@@ -1525,12 +1469,12 @@ impl OpusDecoder {
             self.softclip_mem[1_usize] = 0 as f32;
             self.softclip_mem[0_usize] = self.softclip_mem[1_usize];
         }
-        nb_samples as i32
+        Ok(nb_samples as i32)
     }
 }
 
 #[cfg(feature = "dred")]
-fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, i32> {
+fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, Error> {
     let mut sizes = [0i16; 48];
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
@@ -1545,7 +1489,7 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, i32> {
         Some(&mut padding_len),
     );
     if nb_frames < 0 {
-        return Err(nb_frames);
+        return Err(Error::from_code(nb_frames));
     }
     if padding_len <= 0 {
         return Ok(None);
@@ -1557,7 +1501,7 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, i32> {
         data.len()
     };
     if packet_len > data.len() || packet_len < padding_len as usize {
-        return Err(Error::InvalidPacket as i32);
+        return Err(Error::InvalidPacket);
     }
     let padding_start = packet_len - padding_len as usize;
     let padding = &data[padding_start..packet_len];
@@ -1565,7 +1509,7 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, i32> {
     let mut iter = crate::opus::extensions::OpusExtensionIterator::new(padding, nb_frames);
 
     loop {
-        match iter.find(DRED_EXTENSION_ID).map_err(Error::code)? {
+        match iter.find(DRED_EXTENSION_ID)? {
             None => return Ok(None),
             Some(ext) => {
                 let payload_start = ext.data_offset;
@@ -1611,7 +1555,7 @@ impl OpusDREDDecoder {
         dred.process_stage = -1;
         let payload = match dred_find_payload(data) {
             Ok(payload) => payload,
-            Err(err) => return err,
+            Err(err) => return err.code(),
         };
 
         let Some((start, payload_len, dred_frame_offset)) = payload else {
