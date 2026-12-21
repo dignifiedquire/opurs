@@ -8,25 +8,94 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
+/// Loads `v[i..i + 4]`.
+#[target_feature(enable = "sse")]
+#[inline]
+fn loadu_ps(v: &[f32], i: usize) -> __m128 {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 floats the unaligned load reads.
+    unsafe { _mm_loadu_ps(v.as_ptr()) }
+}
+
+/// Loads `v[i..i + 4]`.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn loadu_si128(v: &[i32], i: usize) -> __m128i {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 integers the unaligned load reads.
+    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+}
+
+/// Stores `a` into `v[i..i + 4]`.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn storeu_si128(v: &mut [i32], i: usize, a: __m128i) {
+    let v = &mut v[i..i + 4];
+    // SAFETY: `v` holds the 4 integers the unaligned store writes.
+    unsafe { _mm_storeu_si128(v.as_mut_ptr() as *mut __m128i, a) }
+}
+
+/// Loads `v[i..i + 8]`.
+#[target_feature(enable = "avx")]
+#[inline]
+fn loadu_ps256(v: &[f32], i: usize) -> __m256 {
+    let v = &v[i..i + 8];
+    // SAFETY: `v` holds the 8 floats the unaligned load reads.
+    unsafe { _mm256_loadu_ps(v.as_ptr()) }
+}
+
+/// Loads the first `n < 8` values of `v[i..]` into the low lanes and zeroes the rest.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn maskload_ps256(v: &[f32], i: usize, n: usize) -> __m256 {
+    const MASK_TABLE: [i32; 15] = [-1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mask = &MASK_TABLE[7 - n..15 - n];
+    let v = &v[i..i + n];
+    // SAFETY: `mask` holds the 8 lanes the mask load reads. The masked load reads only the
+    // lanes whose mask is set, which are the first `n` and lie in `v`.
+    unsafe {
+        let m = _mm256_loadu_si256(mask.as_ptr() as *const __m256i);
+        _mm256_maskload_ps(v.as_ptr(), m)
+    }
+}
+
+/// Stores `a` into `v[i..i + 8]`.
+#[target_feature(enable = "avx")]
+#[inline]
+fn storeu_ps256(v: &mut [f32], i: usize, a: __m256) {
+    let v = &mut v[i..i + 8];
+    // SAFETY: `v` holds the 8 floats the unaligned store writes.
+    unsafe { _mm256_storeu_ps(v.as_mut_ptr(), a) }
+}
+
+/// Stores `a` into `v[i..i + 4]`.
+#[target_feature(enable = "sse")]
+#[inline]
+fn storeu_ps(v: &mut [f32], i: usize, a: __m128) {
+    let v = &mut v[i..i + 4];
+    // SAFETY: `v` holds the 4 floats the unaligned store writes.
+    unsafe { _mm_storeu_ps(v.as_mut_ptr(), a) }
+}
+
 /// SSE implementation of `xcorr_kernel`.
 /// Port of `celt/x86/pitch_sse.c:xcorr_kernel_sse`.
 ///
-/// # Safety
-/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
-pub unsafe fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
+pub fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
     // The loads below reach x[len - 1] and y[len + 2].
     assert!(x.len() >= len && y.len() >= len + 3);
 
-    let mut xsum1 = _mm_loadu_ps(sum.as_ptr());
+    let mut xsum1 = loadu_ps(sum, 0);
     let mut xsum2 = _mm_setzero_ps();
 
-    let mut j = 0usize;
-    while j + 3 < len {
-        let x0 = _mm_loadu_ps(x.as_ptr().add(j));
-        let yj = _mm_loadu_ps(y.as_ptr().add(j));
-        let y3 = _mm_loadu_ps(y.as_ptr().add(j + 3));
+    // Each step reads x[j..j + 4] and the 7 values y[j..j + 7] its two loads cover.
+    let xs = x[..len].chunks_exact(4);
+    let mut j = len - xs.remainder().len();
+    for (x4, y7) in xs.zip(y.windows(7).step_by(4)) {
+        let x0 = loadu_ps(x4, 0);
+        let yj = loadu_ps(y7, 0);
+        let y3 = loadu_ps(y7, 3);
 
         // sum[0..4] += x[j+0] * y[j+0..j+3]
         xsum1 = _mm_add_ps(xsum1, _mm_mul_ps(_mm_shuffle_ps(x0, x0, 0x00), yj));
@@ -42,44 +111,24 @@ pub unsafe fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: us
         );
         // sum[0..4] += x[j+3] * y[j+3..j+6]
         xsum2 = _mm_add_ps(xsum2, _mm_mul_ps(_mm_shuffle_ps(x0, x0, 0xff), y3));
-
-        j += 4;
     }
 
     // Handle remaining 1-3 elements.
     // Must match C accumulation order exactly: alternate xsum1/xsum2
     // for each remaining element, then combine at the end.
     if j < len {
-        xsum1 = _mm_add_ps(
-            xsum1,
-            _mm_mul_ps(
-                _mm_load1_ps(x.as_ptr().add(j)),
-                _mm_loadu_ps(y.as_ptr().add(j)),
-            ),
-        );
+        xsum1 = _mm_add_ps(xsum1, _mm_mul_ps(_mm_set1_ps(x[j]), loadu_ps(y, j)));
         j += 1;
         if j < len {
-            xsum2 = _mm_add_ps(
-                xsum2,
-                _mm_mul_ps(
-                    _mm_load1_ps(x.as_ptr().add(j)),
-                    _mm_loadu_ps(y.as_ptr().add(j)),
-                ),
-            );
+            xsum2 = _mm_add_ps(xsum2, _mm_mul_ps(_mm_set1_ps(x[j]), loadu_ps(y, j)));
             j += 1;
             if j < len {
-                xsum1 = _mm_add_ps(
-                    xsum1,
-                    _mm_mul_ps(
-                        _mm_load1_ps(x.as_ptr().add(j)),
-                        _mm_loadu_ps(y.as_ptr().add(j)),
-                    ),
-                );
+                xsum1 = _mm_add_ps(xsum1, _mm_mul_ps(_mm_set1_ps(x[j]), loadu_ps(y, j)));
             }
         }
     }
 
-    _mm_storeu_ps(sum.as_mut_ptr(), _mm_add_ps(xsum1, xsum2));
+    storeu_ps(sum, 0, _mm_add_ps(xsum1, xsum2));
 }
 
 /// AVX2+FMA implementation of 8-wide `xcorr_kernel`.
@@ -87,10 +136,8 @@ pub unsafe fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: us
 /// Computes 8 cross-correlation results simultaneously using 256-bit vectors.
 /// Uses FMA (`_mm256_fmadd_ps`) to match C reference exactly.
 ///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-unsafe fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
+fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
     // The loads below reach x[len - 1] and y[len + 6].
     assert!(x.len() >= len && y.len() >= len + 7);
 
@@ -103,35 +150,34 @@ unsafe fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize
     let mut xsum6 = _mm256_setzero_ps();
     let mut xsum7 = _mm256_setzero_ps();
 
-    let mut i = 0usize;
-    while i + 7 < len {
-        let x0 = _mm256_loadu_ps(x.as_ptr().add(i));
-        xsum0 = _mm256_fmadd_ps(x0, _mm256_loadu_ps(y.as_ptr().add(i)), xsum0);
-        xsum1 = _mm256_fmadd_ps(x0, _mm256_loadu_ps(y.as_ptr().add(i + 1)), xsum1);
-        xsum2 = _mm256_fmadd_ps(x0, _mm256_loadu_ps(y.as_ptr().add(i + 2)), xsum2);
-        xsum3 = _mm256_fmadd_ps(x0, _mm256_loadu_ps(y.as_ptr().add(i + 3)), xsum3);
-        xsum4 = _mm256_fmadd_ps(x0, _mm256_loadu_ps(y.as_ptr().add(i + 4)), xsum4);
-        xsum5 = _mm256_fmadd_ps(x0, _mm256_loadu_ps(y.as_ptr().add(i + 5)), xsum5);
-        xsum6 = _mm256_fmadd_ps(x0, _mm256_loadu_ps(y.as_ptr().add(i + 6)), xsum6);
-        xsum7 = _mm256_fmadd_ps(x0, _mm256_loadu_ps(y.as_ptr().add(i + 7)), xsum7);
-        i += 8;
+    // Each step reads x[i..i + 8] and the 15 values y[i..i + 15] its 8 shifted loads cover.
+    let xs = x[..len].chunks_exact(8);
+    let i = len - xs.remainder().len();
+    for (x8, y15) in xs.zip(y.windows(15).step_by(8)) {
+        let x0 = loadu_ps256(x8, 0);
+        xsum0 = _mm256_fmadd_ps(x0, loadu_ps256(y15, 0), xsum0);
+        xsum1 = _mm256_fmadd_ps(x0, loadu_ps256(y15, 1), xsum1);
+        xsum2 = _mm256_fmadd_ps(x0, loadu_ps256(y15, 2), xsum2);
+        xsum3 = _mm256_fmadd_ps(x0, loadu_ps256(y15, 3), xsum3);
+        xsum4 = _mm256_fmadd_ps(x0, loadu_ps256(y15, 4), xsum4);
+        xsum5 = _mm256_fmadd_ps(x0, loadu_ps256(y15, 5), xsum5);
+        xsum6 = _mm256_fmadd_ps(x0, loadu_ps256(y15, 6), xsum6);
+        xsum7 = _mm256_fmadd_ps(x0, loadu_ps256(y15, 7), xsum7);
     }
 
     // Handle remaining 1-7 elements with masked loads.
     // This matches upstream `celt/x86/pitch_avx.c` exactly.
     if i < len {
-        const MASK_TABLE: [i32; 15] = [-1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0];
-        let remaining = len - i;
-        let m = _mm256_loadu_si256(MASK_TABLE.as_ptr().add(7 - remaining) as *const __m256i);
-        let x0 = _mm256_maskload_ps(x.as_ptr().add(i), m);
-        xsum0 = _mm256_fmadd_ps(x0, _mm256_maskload_ps(y.as_ptr().add(i), m), xsum0);
-        xsum1 = _mm256_fmadd_ps(x0, _mm256_maskload_ps(y.as_ptr().add(i + 1), m), xsum1);
-        xsum2 = _mm256_fmadd_ps(x0, _mm256_maskload_ps(y.as_ptr().add(i + 2), m), xsum2);
-        xsum3 = _mm256_fmadd_ps(x0, _mm256_maskload_ps(y.as_ptr().add(i + 3), m), xsum3);
-        xsum4 = _mm256_fmadd_ps(x0, _mm256_maskload_ps(y.as_ptr().add(i + 4), m), xsum4);
-        xsum5 = _mm256_fmadd_ps(x0, _mm256_maskload_ps(y.as_ptr().add(i + 5), m), xsum5);
-        xsum6 = _mm256_fmadd_ps(x0, _mm256_maskload_ps(y.as_ptr().add(i + 6), m), xsum6);
-        xsum7 = _mm256_fmadd_ps(x0, _mm256_maskload_ps(y.as_ptr().add(i + 7), m), xsum7);
+        let n = len - i;
+        let x0 = maskload_ps256(x, i, n);
+        xsum0 = _mm256_fmadd_ps(x0, maskload_ps256(y, i, n), xsum0);
+        xsum1 = _mm256_fmadd_ps(x0, maskload_ps256(y, i + 1, n), xsum1);
+        xsum2 = _mm256_fmadd_ps(x0, maskload_ps256(y, i + 2, n), xsum2);
+        xsum3 = _mm256_fmadd_ps(x0, maskload_ps256(y, i + 3, n), xsum3);
+        xsum4 = _mm256_fmadd_ps(x0, maskload_ps256(y, i + 4, n), xsum4);
+        xsum5 = _mm256_fmadd_ps(x0, maskload_ps256(y, i + 5, n), xsum5);
+        xsum6 = _mm256_fmadd_ps(x0, maskload_ps256(y, i + 6, n), xsum6);
+        xsum7 = _mm256_fmadd_ps(x0, maskload_ps256(y, i + 7, n), xsum7);
     }
 
     // 8 horizontal sums
@@ -157,17 +203,15 @@ unsafe fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize
     xsum1 = _mm256_hadd_ps(xsum2, xsum3);
     // Compute [0 1 2 3 4 5 6 7]
     xsum0 = _mm256_hadd_ps(xsum0, xsum1);
-    _mm256_storeu_ps(sum.as_mut_ptr(), xsum0);
+    storeu_ps256(sum, 0, xsum0);
 }
 
 /// AVX2 implementation of `celt_pitch_xcorr`.
 /// Processes 8 correlations at a time using `xcorr_kernel_avx2`.
 /// Tail uses scalar `celt_inner_prod` (dispatched to SSE via RTCD), matching C.
 ///
-/// # Safety
-/// Requires AVX2+FMA support (checked by the caller's runtime detection).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub unsafe fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
+pub fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     debug_assert!(x.len() >= len);
@@ -197,21 +241,15 @@ pub unsafe fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len
 /// SSE implementation of `celt_inner_prod`.
 /// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse`.
 ///
-/// # Safety
-/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
-pub unsafe fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
-    assert!(x.len() >= n && y.len() >= n);
+pub fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
+    let (x, y) = (&x[..n], &y[..n]);
+    let mut xs = x.chunks_exact(4);
+    let mut ys = y.chunks_exact(4);
 
     let mut sum = _mm_setzero_ps();
-    let mut i = 0usize;
-
-    // Process 4 floats at a time
-    while i + 3 < n {
-        let xv = _mm_loadu_ps(x.as_ptr().add(i));
-        let yv = _mm_loadu_ps(y.as_ptr().add(i));
-        sum = _mm_add_ps(sum, _mm_mul_ps(xv, yv));
-        i += 4;
+    for (xc, yc) in xs.by_ref().zip(ys.by_ref()) {
+        sum = _mm_add_ps(sum, _mm_mul_ps(loadu_ps(xc, 0), loadu_ps(yc, 0)));
     }
 
     // Horizontal sum: sum all 4 lanes
@@ -220,13 +258,11 @@ pub unsafe fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
     let hi2 = _mm_shuffle_ps(sum, sum, 0x55);
     sum = _mm_add_ss(sum, hi2);
 
-    let mut result: f32 = 0.0;
-    _mm_store_ss(&mut result, sum);
+    let mut result: f32 = _mm_cvtss_f32(sum);
 
     // Handle remaining elements
-    while i < n {
-        result += *x.get_unchecked(i) * *y.get_unchecked(i);
-        i += 1;
+    for (a, b) in xs.remainder().iter().zip(ys.remainder()) {
+        result += a * b;
     }
 
     result
@@ -234,24 +270,19 @@ pub unsafe fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
 
 /// SSE implementation of `dual_inner_prod`.
 /// Port of `celt/x86/pitch_sse.c:dual_inner_prod_sse`.
-///
-/// # Safety
-/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
-pub unsafe fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
-    assert!(x.len() >= n && y01.len() >= n && y02.len() >= n);
+pub fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
+    let (x, y01, y02) = (&x[..n], &y01[..n], &y02[..n]);
+    let mut xs = x.chunks_exact(4);
+    let mut y1s = y01.chunks_exact(4);
+    let mut y2s = y02.chunks_exact(4);
 
     let mut sum1 = _mm_setzero_ps();
     let mut sum2 = _mm_setzero_ps();
-    let mut i = 0usize;
-
-    while i + 3 < n {
-        let xv = _mm_loadu_ps(x.as_ptr().add(i));
-        let y1v = _mm_loadu_ps(y01.as_ptr().add(i));
-        let y2v = _mm_loadu_ps(y02.as_ptr().add(i));
-        sum1 = _mm_add_ps(sum1, _mm_mul_ps(xv, y1v));
-        sum2 = _mm_add_ps(sum2, _mm_mul_ps(xv, y2v));
-        i += 4;
+    for ((xc, y1c), y2c) in xs.by_ref().zip(y1s.by_ref()).zip(y2s.by_ref()) {
+        let xv = loadu_ps(xc, 0);
+        sum1 = _mm_add_ps(sum1, _mm_mul_ps(xv, loadu_ps(y1c, 0)));
+        sum2 = _mm_add_ps(sum2, _mm_mul_ps(xv, loadu_ps(y2c, 0)));
     }
 
     // Horizontal sum for sum1
@@ -259,23 +290,24 @@ pub unsafe fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize)
     sum1 = _mm_add_ps(sum1, hi1);
     let hi1b = _mm_shuffle_ps(sum1, sum1, 0x55);
     sum1 = _mm_add_ss(sum1, hi1b);
-    let mut xy01: f32 = 0.0;
-    _mm_store_ss(&mut xy01, sum1);
+    let mut xy01 = _mm_cvtss_f32(sum1);
 
     // Horizontal sum for sum2
     let hi2 = _mm_movehl_ps(sum2, sum2);
     sum2 = _mm_add_ps(sum2, hi2);
     let hi2b = _mm_shuffle_ps(sum2, sum2, 0x55);
     sum2 = _mm_add_ss(sum2, hi2b);
-    let mut xy02: f32 = 0.0;
-    _mm_store_ss(&mut xy02, sum2);
+    let mut xy02 = _mm_cvtss_f32(sum2);
 
     // Handle remaining elements
-    while i < n {
-        let xi = *x.get_unchecked(i);
-        xy01 += xi * *y01.get_unchecked(i);
-        xy02 += xi * *y02.get_unchecked(i);
-        i += 1;
+    for ((xi, y1), y2) in xs
+        .remainder()
+        .iter()
+        .zip(y1s.remainder())
+        .zip(y2s.remainder())
+    {
+        xy01 += xi * y1;
+        xy02 += xi * y2;
     }
 
     (xy01, xy02)
@@ -287,10 +319,8 @@ pub unsafe fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize)
 /// Uses `_mm_rsqrt_ps` for approximate reciprocal sqrt in the greedy pulse search,
 /// which may produce slightly different results from scalar (this matches C behavior).
 ///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-pub unsafe fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
+pub fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
     // Standard CELT bands hold at most 176 coefficients. The scratch is padded to N+3 for SIMD
     // overread and sentinel values, as upstream's ALLOCs are.
     const STACK_LEN: usize = 176 + 3;
@@ -318,11 +348,8 @@ pub unsafe fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32
 }
 
 /// Runs `op_pvq_search_sse2` in caller-provided scratch of N+3 values each.
-///
-/// # Safety
-/// Requires SSE2 support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse2")]
-unsafe fn op_pvq_search_sse2_in(
+pub(crate) fn op_pvq_search_sse2_in(
     x_in: &mut [f32],
     iy: &mut [i32],
     k: i32,
@@ -337,6 +364,8 @@ unsafe fn op_pvq_search_sse2_in(
     // fill x[n + 2] and y[n + 2].
     assert!(x.len() >= n + 3 && y.len() >= n + 3 && signy.len() >= n + 3);
     assert!(iy.len() >= (n + 3) & !3);
+    // The 4-wide loops run over round_up(n, 4) values of each buffer.
+    let m = (n + 3) & !3;
 
     x[..n].copy_from_slice(&x_in[..n]);
     x[n] = 0.0;
@@ -348,18 +377,21 @@ unsafe fn op_pvq_search_sse2_in(
 
     // Initialize: compute |X|, save signs, clear y and iy
     let mut sums = _mm_setzero_ps();
-    let mut j = 0usize;
-    while j < n {
-        let x4 = _mm_loadu_ps(x.as_ptr().add(j));
+    let chunks = x[..m]
+        .chunks_exact_mut(4)
+        .zip(y[..m].chunks_exact_mut(4))
+        .zip(iy[..m].chunks_exact_mut(4))
+        .zip(signy[..m].chunks_exact_mut(4));
+    for (((xc, yc), iyc), sc) in chunks {
+        let x4 = loadu_ps(xc, 0);
         let s4 = _mm_cmplt_ps(x4, _mm_setzero_ps());
         // Get rid of the sign
         let x4 = _mm_andnot_ps(signmask, x4);
         sums = _mm_add_ps(sums, x4);
-        _mm_storeu_ps(y.as_mut_ptr().add(j), _mm_setzero_ps());
-        _mm_storeu_si128(iy.as_mut_ptr().add(j) as *mut __m128i, _mm_setzero_si128());
-        _mm_storeu_ps(x.as_mut_ptr().add(j), x4);
-        _mm_storeu_ps(signy.as_mut_ptr().add(j), s4);
-        j += 4;
+        storeu_ps(yc, 0, _mm_setzero_ps());
+        storeu_si128(iyc, 0, _mm_setzero_si128());
+        storeu_ps(xc, 0, x4);
+        storeu_ps(sc, 0, s4);
     }
 
     // Horizontal sum of sums
@@ -388,19 +420,21 @@ unsafe fn op_pvq_search_sse2_in(
         let mut yy4 = _mm_setzero_ps();
         let mut pulses_sum = _mm_setzero_si128();
 
-        j = 0;
-        while j < n {
-            let x4 = _mm_loadu_ps(x.as_ptr().add(j));
+        let chunks = x[..m]
+            .chunks_exact(4)
+            .zip(iy[..m].chunks_exact_mut(4))
+            .zip(y[..m].chunks_exact_mut(4));
+        for ((xc, iyc), yc) in chunks {
+            let x4 = loadu_ps(xc, 0);
             let rx4 = _mm_mul_ps(x4, rcp4);
             let iy4 = _mm_cvttps_epi32(rx4);
             pulses_sum = _mm_add_epi32(pulses_sum, iy4);
-            _mm_storeu_si128(iy.as_mut_ptr().add(j) as *mut __m128i, iy4);
+            storeu_si128(iyc, 0, iy4);
             let y4 = _mm_cvtepi32_ps(iy4);
             xy4 = _mm_add_ps(xy4, _mm_mul_ps(x4, y4));
             yy4 = _mm_add_ps(yy4, _mm_mul_ps(y4, y4));
             // Double y[] so we don't have to do it in the search loop
-            _mm_storeu_ps(y.as_mut_ptr().add(j), _mm_add_ps(y4, y4));
-            j += 4;
+            storeu_ps(yc, 0, _mm_add_ps(y4, y4));
         }
 
         // Horizontal sum of pulses
@@ -439,17 +473,15 @@ unsafe fn op_pvq_search_sse2_in(
     // Greedy per-pulse search
     for _i in 0..pulses_left {
         yy += 1.0;
-        let xy4 = _mm_load1_ps(&xy);
-        let yy4 = _mm_load1_ps(&yy);
+        let xy4 = _mm_set1_ps(xy);
+        let yy4 = _mm_set1_ps(yy);
         let mut max = _mm_setzero_ps();
         let mut pos = _mm_setzero_si128();
         let mut count = _mm_set_epi32(3, 2, 1, 0);
 
-        j = 0;
-        while j < n {
-            let x4 = _mm_loadu_ps(x.as_ptr().add(j));
-            let y4 = _mm_loadu_ps(y.as_ptr().add(j));
-            let x4 = _mm_add_ps(x4, xy4);
+        for (xc, yc) in x[..m].chunks_exact(4).zip(y[..m].chunks_exact(4)) {
+            let x4 = _mm_add_ps(loadu_ps(xc, 0), xy4);
+            let y4 = loadu_ps(yc, 0);
             let y4 = _mm_add_ps(y4, yy4);
             let y4 = _mm_rsqrt_ps(y4);
             let r4 = _mm_mul_ps(x4, y4);
@@ -461,7 +493,6 @@ unsafe fn op_pvq_search_sse2_in(
             // Update max
             max = _mm_max_ps(max, r4);
             count = _mm_add_epi32(count, fours);
-            j += 4;
         }
 
         // Horizontal max
@@ -480,13 +511,11 @@ unsafe fn op_pvq_search_sse2_in(
     }
 
     // Restore original signs
-    j = 0;
-    while j < n {
-        let y4 = _mm_loadu_si128(iy.as_ptr().add(j) as *const __m128i);
-        let s4 = _mm_castps_si128(_mm_loadu_ps(signy.as_ptr().add(j)));
+    for (iyc, sc) in iy[..m].chunks_exact_mut(4).zip(signy[..m].chunks_exact(4)) {
+        let y4 = loadu_si128(iyc, 0);
+        let s4 = _mm_castps_si128(loadu_ps(sc, 0));
         let y4 = _mm_xor_si128(_mm_add_epi32(y4, s4), s4);
-        _mm_storeu_si128(iy.as_mut_ptr().add(j) as *mut __m128i, y4);
-        j += 4;
+        storeu_si128(iyc, 0, y4);
     }
 
     yy
@@ -499,10 +528,8 @@ unsafe fn op_pvq_search_sse2_in(
 /// The C version takes raw pointers with negative indexing; here we use explicit
 /// offsets into the buffer slices.
 ///
-/// # Safety
-/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
-pub unsafe fn comb_filter_const_sse(
+pub fn comb_filter_const_sse(
     y: &mut [f32],
     y_start: usize,
     x: &[f32],
@@ -524,13 +551,17 @@ pub unsafe fn comb_filter_const_sse(
     let g12v = _mm_set1_ps(g12);
 
     // x0v = x[x_start - T - 2 .. x_start - T + 2] (the initial 4-sample window)
-    let mut x0v = _mm_loadu_ps(x.as_ptr().add(x_start - t - 2));
+    let mut x0v = loadu_ps(x, x_start - t - 2);
 
-    let mut i = 0usize;
-    while i + 3 < n {
-        let xp = x_start + i - t - 2;
-        let yi = _mm_loadu_ps(x.as_ptr().add(x_start + i));
-        let x4v = _mm_loadu_ps(x.as_ptr().add(xp + 4));
+    // Each step reads x[x_start + i..][..4] and the delayed x[x_start + i - t + 2..][..4], and
+    // writes y[y_start + i..][..4], for i < n rounded down to 4.
+    let n4 = n & !3;
+    let current = x[x_start..x_start + n4].chunks_exact(4);
+    let delayed = x[x_start - t + 2..x_start - t + 2 + n4].chunks_exact(4);
+    let out = y[y_start..y_start + n4].chunks_exact_mut(4);
+    for ((xc, dc), yc) in current.zip(delayed).zip(out) {
+        let yi = loadu_ps(xc, 0);
+        let x4v = loadu_ps(dc, 0);
 
         // Construct shifted windows using shuffles (matches C #else path)
         let x2v = _mm_shuffle_ps(x0v, x4v, 0x4e); // [x0[2],x0[3],x4[0],x4[1]]
@@ -546,8 +577,7 @@ pub unsafe fn comb_filter_const_sse(
         let yi = _mm_add_ps(yi, yi2);
 
         x0v = x4v;
-        _mm_storeu_ps(y.as_mut_ptr().add(y_start + i), yi);
-        i += 4;
+        storeu_ps(yc, 0, yi);
     }
 
     // Intentionally no scalar tail: upstream SSE path only processes i < N-3.
@@ -555,11 +585,8 @@ pub unsafe fn comb_filter_const_sse(
 }
 
 /// SSE implementation of in-place `comb_filter_const`.
-///
-/// # Safety
-/// Requires SSE support (checked by the caller's runtime detection).
 #[target_feature(enable = "sse")]
-pub unsafe fn comb_filter_const_inplace_sse(
+pub fn comb_filter_const_inplace_sse(
     buf: &mut [f32],
     start: usize,
     t_i32: i32,
@@ -580,13 +607,13 @@ pub unsafe fn comb_filter_const_inplace_sse(
     let g12v = _mm_set1_ps(g12);
 
     // x0v = buf[start - T - 2 .. start - T + 2]
-    let mut x0v = _mm_loadu_ps(buf.as_ptr().add(start - t - 2));
+    let mut x0v = loadu_ps(buf, start - t - 2);
 
     let mut i = 0usize;
     while i + 3 < n {
         let xp = start + i - t - 2;
-        let yi = _mm_loadu_ps(buf.as_ptr().add(start + i));
-        let x4v = _mm_loadu_ps(buf.as_ptr().add(xp + 4));
+        let yi = loadu_ps(buf, start + i);
+        let x4v = loadu_ps(buf, xp + 4);
 
         let x2v = _mm_shuffle_ps(x0v, x4v, 0x4e);
         let x1v = _mm_shuffle_ps(x0v, x2v, 0x99);
@@ -600,99 +627,11 @@ pub unsafe fn comb_filter_const_inplace_sse(
         let yi = _mm_add_ps(yi, yi2);
 
         x0v = x4v;
-        _mm_storeu_ps(buf.as_mut_ptr().add(start + i), yi);
+        storeu_ps(buf, start + i, yi);
         i += 4;
     }
 
     // Intentionally no scalar tail: upstream SSE path only processes i < N-3.
-}
-
-#[inline(always)]
-pub fn xcorr_kernel_sse_dispatch(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse()`.
-    unsafe { xcorr_kernel_sse(x, y, sum, len) }
-}
-
-#[inline(always)]
-pub fn celt_inner_prod_sse_dispatch(x: &[f32], y: &[f32], n: usize) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse()`.
-    unsafe { celt_inner_prod_sse(x, y, n) }
-}
-
-#[inline(always)]
-pub fn dual_inner_prod_sse_dispatch(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse()`.
-    unsafe { dual_inner_prod_sse(x, y01, y02, n) }
-}
-
-#[inline(always)]
-pub fn celt_pitch_xcorr_avx2_dispatch(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
-    // SAFETY: Dispatch layer gates this on `arch.has_avx2()`.
-    unsafe { celt_pitch_xcorr_avx2(x, y, xcorr, len) }
-}
-
-#[inline(always)]
-pub fn comb_filter_const_sse_dispatch(
-    y: &mut [f32],
-    y_start: usize,
-    x: &[f32],
-    x_start: usize,
-    t: i32,
-    n: i32,
-    g10: f32,
-    g11: f32,
-    g12: f32,
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse()`.
-    unsafe { comb_filter_const_sse(y, y_start, x, x_start, t, n, g10, g11, g12) }
-}
-
-#[inline(always)]
-pub fn comb_filter_const_inplace_sse_dispatch(
-    buf: &mut [f32],
-    start: usize,
-    t: i32,
-    n: i32,
-    g10: f32,
-    g11: f32,
-    g12: f32,
-) {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse()`.
-    unsafe { comb_filter_const_inplace_sse(buf, start, t, n, g10, g11, g12) }
-}
-
-#[inline(always)]
-pub fn op_pvq_search_sse2_dispatch(x: &mut [f32], iy: &mut [i32], k: i32, n: i32) -> f32 {
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`.
-    unsafe { op_pvq_search_sse2(x, iy, k, n) }
-}
-
-/// Runs `op_pvq_search_sse2` in caller-provided scratch.
-#[inline(always)]
-pub(crate) fn op_pvq_search_sse2_dispatch_in(
-    x: &mut [f32],
-    iy: &mut [i32],
-    k: i32,
-    n: i32,
-    scratch: &mut crate::celt::vq::PvqSearchScratch,
-) -> f32 {
-    let len = n as usize + 3;
-    if len > crate::celt::vq::PVQ_SCRATCH_LEN {
-        return op_pvq_search_sse2_dispatch(x, iy, k, n);
-    }
-    // SAFETY: Dispatch layer gates this on `arch.has_sse2()`, and each scratch slice holds the
-    // N+3 values the kernel reads and writes.
-    unsafe {
-        op_pvq_search_sse2_in(
-            x,
-            iy,
-            k,
-            n,
-            &mut scratch.x[..len],
-            &mut scratch.y[..len],
-            &mut scratch.signy[..len],
-        )
-    }
 }
 
 #[cfg(all(test, feature = "tools"))]
