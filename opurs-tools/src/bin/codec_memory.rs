@@ -248,8 +248,8 @@ fn create_c_encoder(config: &Config) -> *mut c::OpusEncoder {
     );
     // SAFETY: `encoder` is a live C encoder, and both requests take one int argument.
     unsafe {
-        c::opus_encoder_ctl(encoder, c::OPUS_SET_BITRATE_REQUEST as i32, config.bitrate);
-        c::opus_encoder_ctl(encoder, c::OPUS_SET_COMPLEXITY_REQUEST as i32, 10);
+        c::opus_encoder_ctl(encoder, c::OPUS_SET_BITRATE_REQUEST, config.bitrate);
+        c::opus_encoder_ctl(encoder, c::OPUS_SET_COMPLEXITY_REQUEST, 10);
     }
     encoder
 }

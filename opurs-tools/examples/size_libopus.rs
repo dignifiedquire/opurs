@@ -10,7 +10,7 @@ fn main() {
     let mut error = 0;
     // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
     let encoder =
-        unsafe { c::opus_encoder_create(48000, 2, c::OPUS_APPLICATION_AUDIO as i32, &mut error) };
+        unsafe { c::opus_encoder_create(48000, 2, c::OPUS_APPLICATION_AUDIO, &mut error) };
     assert!(!encoder.is_null(), "encoder creation failed");
     // SAFETY: `encoder` is a live encoder, `pcm` holds 960 stereo samples, and `packet` has 1500
     // writable bytes.
