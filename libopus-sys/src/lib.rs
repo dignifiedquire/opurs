@@ -1278,6 +1278,13 @@ unsafe extern "C" {
         seed: ::std::os::raw::c_uint,
         arch: ::std::os::raw::c_int,
     ) -> ::std::os::raw::c_int;
+    pub fn osce_test_compute_activation_input_arch(
+        out: *mut f32,
+        in_: *const f32,
+        n: ::std::os::raw::c_int,
+        activation: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
     pub fn osce_test_gru_lace_fnet(
         out: *mut f32,
         seed: ::std::os::raw::c_uint,

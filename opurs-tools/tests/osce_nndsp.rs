@@ -632,6 +632,35 @@ fn detected_tiers() -> Vec<(opurs::arch::Arch, i32, &'static str)> {
         .collect()
 }
 
+#[test]
+fn test_compute_activation_softmax_tiers_match_c() {
+    use opurs::dnn::nnet::{ACTIVATION_SOFTMAX, compute_activation};
+
+    let n = 23usize;
+    let mut prng = Prng::new(SEED);
+    let input: Vec<f32> = (0..n).map(|_| prng.next_float() * 8.0).collect();
+
+    for (arch, c_arch, name) in detected_tiers() {
+        let mut c_out = vec![0.0f32; n];
+        // SAFETY: C reads n floats of `input` and writes n floats of `c_out`, and both hold n.
+        unsafe {
+            libopus_sys::osce_test_compute_activation_input_arch(
+                c_out.as_mut_ptr(),
+                input.as_ptr(),
+                n as i32,
+                ACTIVATION_SOFTMAX,
+                c_arch,
+            )
+        };
+
+        let mut rust_out = vec![0.0f32; n];
+        compute_activation(&mut rust_out, &input, n, ACTIVATION_SOFTMAX, arch);
+
+        let label = format!("compute_activation_softmax_tier_{name}");
+        compare_outputs(&label, &rust_out, &c_out);
+    }
+}
+
 /// Verify compute_activation EXP path respects forced arch tiers like upstream RTCD.
 #[test]
 fn test_compute_activation_exp_arch_tiers_match_c() {

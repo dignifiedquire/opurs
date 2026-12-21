@@ -597,6 +597,18 @@ int osce_test_compute_activation_exp_arch(
     return n;
 }
 
+/* Runs compute_activation at an explicit arch tier on the given input. */
+void osce_test_compute_activation_input_arch(
+    float *out,
+    const float *in,
+    int n,
+    int activation,
+    int arch
+)
+{
+    compute_activation(out, in, n, activation, arch);
+}
+
 /* Test compute_generic_gru on LACE fnet GRU layers (int8 weights).
  * Runs 2 GRU steps. out gets 2*LACE_COND_DIM floats (state after each step). */
 int osce_test_gru_lace_fnet(
