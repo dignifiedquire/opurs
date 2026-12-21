@@ -85,11 +85,22 @@ fn bench_inner_product_flp(c: &mut Criterion) {
         let d1 = generate_f32_signal(n, 42);
         let d2 = generate_f32_signal(n, 123);
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &_n| {
-            b.iter(|| black_box(opurs::internals::silk_inner_product_flp_scalar(&d1, &d2)))
+            b.iter(|| {
+                black_box(opurs::internals::silk_inner_product_flp_scalar(
+                    black_box(&d1),
+                    black_box(&d2),
+                ))
+            })
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &_n| {
             let arch = opurs::internals::opus_select_arch();
-            b.iter(|| black_box(opurs::internals::silk_inner_product_flp(&d1, &d2, arch)))
+            b.iter(|| {
+                black_box(opurs::internals::silk_inner_product_flp(
+                    black_box(&d1),
+                    black_box(&d2),
+                    arch,
+                ))
+            })
         });
     }
     group.finish();

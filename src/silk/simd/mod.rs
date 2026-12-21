@@ -35,6 +35,8 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse4_1() {
+        // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+        // crates cannot construct a SIMD tier of `Arch`.
         return unsafe {
             x86::silk_noise_shape_quantizer_short_prediction_sse4_1(buf32, coef16, order)
         };
@@ -57,6 +59,8 @@ pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2() {
+        // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
+        // other crates cannot construct a SIMD tier of `Arch`.
         return unsafe { x86::silk_inner_product_flp_avx2(data1, data2) };
     }
 
@@ -70,6 +74,8 @@ pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
 pub fn silk_vad_energy(x: &[i16], arch: Arch) -> i32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {
+        // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
+        // crates cannot construct a SIMD tier of `Arch`.
         return unsafe { x86::silk_vad_energy_sse2(x) };
     }
 
@@ -82,6 +88,8 @@ pub fn silk_vad_energy(x: &[i16], arch: Arch) -> i32 {
 pub fn silk_vad_get_sa_q8(ps_enc_c: &mut super::structs::silk_encoder_state, p_in: &[i16]) -> i32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if ps_enc_c.arch.has_sse4_1() {
+        // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+        // crates cannot construct a SIMD tier of `Arch`.
         return unsafe { x86::silk_vad_get_sa_q8_sse4_1(ps_enc_c, p_in) };
     }
 
@@ -140,6 +148,8 @@ pub fn silk_vq_wmat_ec(
 ) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse4_1() {
+        // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+        // crates cannot construct a SIMD tier of `Arch`.
         unsafe {
             x86::silk_vq_wmat_ec_sse4_1(
                 ind,
@@ -225,6 +235,8 @@ pub fn silk_nsq(
 ) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if ps_enc_c.arch.has_sse4_1() {
+        // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+        // crates cannot construct a SIMD tier of `Arch`.
         unsafe {
             x86::silk_nsq_sse4_1(
                 ps_enc_c,
@@ -291,6 +303,8 @@ pub fn silk_nsq_del_dec(
         if ps_enc_c.arch.has_avx2()
             && use_nsq_del_dec_avx2(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision)
         {
+            // SAFETY: `ps_enc_c.arch.has_avx2()` holds only when runtime detection found AVX2 and
+            // FMA, because other crates cannot construct a SIMD tier of `Arch`.
             unsafe {
                 x86::silk_nsq_del_dec_avx2(
                     ps_enc_c,
@@ -313,6 +327,8 @@ pub fn silk_nsq_del_dec(
             return;
         }
         if ps_enc_c.arch.has_sse4_1() {
+            // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1,
+            // because other crates cannot construct a SIMD tier of `Arch`.
             unsafe {
                 x86::silk_nsq_del_dec_sse4_1(
                     ps_enc_c,
@@ -401,7 +417,9 @@ pub fn silk_nsq_del_dec_scale_states_sse4_1(
     signal_type: i32,
     decision_delay: i32,
 ) {
-    // SAFETY: call sites gate this wrapper with `use_nsq_sse4_1`.
+    assert!(ps_enc_c.arch.has_sse4_1());
+    // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+    // crates cannot construct a SIMD tier of `Arch`.
     unsafe {
         x86::silk_nsq_del_dec_scale_states_sse4_1(
             ps_enc_c,
@@ -458,7 +476,9 @@ pub fn silk_nsq_del_dec_avx2(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    // SAFETY: call sites gate this wrapper with `use_nsq_del_dec_avx2`.
+    assert!(ps_enc_c.arch.has_avx2());
+    // SAFETY: `ps_enc_c.arch.has_avx2()` holds only when runtime detection found AVX2 and FMA,
+    // because other crates cannot construct a SIMD tier of `Arch`.
     unsafe {
         x86::silk_nsq_del_dec_avx2(
             ps_enc_c,
@@ -512,8 +532,11 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
     n_states_delayed_decision: i32,
     smpl_buf_idx: &mut i32,
     decision_delay: i32,
+    arch: Arch,
 ) {
-    // SAFETY: call sites gate this wrapper with `use_nsq_sse4_1`.
+    assert!(arch.has_sse4_1());
+    // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+    // crates cannot construct a SIMD tier of `Arch`.
     unsafe {
         x86::silk_noise_shape_quantizer_del_dec_sse4_1(
             nsq,
