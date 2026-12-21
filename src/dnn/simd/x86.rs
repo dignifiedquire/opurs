@@ -787,6 +787,7 @@ mod tests {
         crate::dnn::vec::sgemv_scalar(&mut out_scalar, &weights, rows, cols, col_stride, &x);
 
         let mut out_sse2 = vec![0.0f32; rows];
+        // SAFETY: the test returned early unless runtime detection found SSE2.
         unsafe {
             sgemv_sse2(&mut out_sse2, &weights, rows, cols, col_stride, &x);
         }
@@ -812,6 +813,7 @@ mod tests {
         crate::dnn::vec::sparse_sgemv8x4_scalar(&mut out_scalar, &w, &idx, rows, &x);
 
         let mut out_sse2 = vec![0.0f32; rows];
+        // SAFETY: the test returned early unless runtime detection found SSE2.
         unsafe {
             sparse_sgemv8x4_sse2(&mut out_sse2, &w, &idx, rows, &x);
         }
