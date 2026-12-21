@@ -219,6 +219,6 @@ pub mod internals {
     pub use crate::dnn::vec::{
         cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar, sparse_cgemv8x4,
         sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar, vec_sigmoid,
-        vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
+        vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar, SparseIndex,
     };
 }

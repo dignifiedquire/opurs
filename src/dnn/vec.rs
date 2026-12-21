@@ -14,6 +14,94 @@ pub const SCALE_1: f32 = 1.0 / 128.0 / 127.0;
 
 const MAX_INPUTS: usize = 2048;
 
+/// The most input columns the int8 kernels accept.
+///
+/// The AVX2 input quantizer stores 32 bytes at each multiple of 8 below the column count, so it
+/// writes up to byte `8 * (cols / 8) + 23` of its `MAX_INPUTS`-byte buffer.
+#[cfg(feature = "simd")]
+pub(crate) const MAX_INT8_COLS: usize = MAX_INPUTS - 20;
+
+/// A validated block index of an 8x4 block-sparse matrix.
+///
+/// For each group of 8 output rows the index lists the group's block count, then the first input
+/// column of each block. Every column is a multiple of 4 with 4 columns in range, so the sparse
+/// kernels can read inputs and weights without checking each block.
+#[derive(Clone, Debug, Default)]
+pub struct SparseIndex {
+    idx: Vec<i32>,
+    rows: usize,
+    cols: usize,
+    blocks: usize,
+}
+
+impl SparseIndex {
+    /// Returns the index if it describes a matrix of `rows` outputs and `cols` inputs.
+    // These checks come from upstream e4f35662, after 1.6.1. The sparse kernels read a negative
+    // position out of bounds.
+    pub fn new(idx: Vec<i32>, rows: usize, cols: usize) -> Option<SparseIndex> {
+        let nb_inputs = i32::try_from(cols).ok()?;
+        let mut remain = i32::try_from(idx.len()).ok()?;
+        let mut out_remain = i32::try_from(rows).ok()?;
+        let mut pos_idx = 0usize;
+        let mut blocks = 0usize;
+        while remain > 0 {
+            // Each group of 8 outputs lists at most one block per 4 inputs.
+            if out_remain < 8 {
+                return None;
+            }
+            let nb_blocks = *idx.get(pos_idx)?;
+            if nb_blocks < 0 || nb_blocks >= remain || nb_blocks > nb_inputs / 4 {
+                return None;
+            }
+            pos_idx += 1;
+            for _ in 0..nb_blocks as usize {
+                let pos = *idx.get(pos_idx)?;
+                pos_idx += 1;
+                if pos < 0 || pos > nb_inputs - 4 || (pos & 0x3) != 0 {
+                    return None;
+                }
+            }
+            out_remain -= 8;
+            remain -= nb_blocks + 1;
+            blocks += nb_blocks as usize;
+        }
+        if out_remain != 0 {
+            return None;
+        }
+        Some(SparseIndex {
+            idx,
+            rows,
+            cols,
+            blocks,
+        })
+    }
+
+    /// Returns the raw index stream.
+    pub fn as_slice(&self) -> &[i32] {
+        &self.idx
+    }
+
+    /// Returns the number of output rows.
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
+    /// Returns the number of input columns.
+    pub fn cols(&self) -> usize {
+        self.cols
+    }
+
+    /// Returns the number of 8x4 blocks; the weights hold `32 * blocks` values.
+    pub fn blocks(&self) -> usize {
+        self.blocks
+    }
+
+    /// Returns true when the index lists no groups.
+    pub fn is_empty(&self) -> bool {
+        self.idx.is_empty()
+    }
+}
+
 /// Returns `(int)v` as x86 computes it, with `i32::MIN` for NaN and values out of range.
 #[inline]
 fn x86_f64_to_i32(v: f64) -> i32 {
@@ -217,29 +305,15 @@ pub fn sgemv(
 /// Dispatch wrapper for `sparse_sgemv8x4`.
 #[cfg(feature = "simd")]
 #[inline]
-pub fn sparse_sgemv8x4(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-    arch: Arch,
-) {
-    super::simd::sparse_sgemv8x4(out, w, idx, rows, x, arch)
+pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], arch: Arch) {
+    super::simd::sparse_sgemv8x4(out, w, idx, x, arch)
 }
 
 /// Dispatch wrapper for `sparse_sgemv8x4` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub fn sparse_sgemv8x4(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-    _arch: Arch,
-) {
-    sparse_sgemv8x4_scalar(out, w, idx, rows, x)
+pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], _arch: Arch) {
+    sparse_sgemv8x4_scalar(out, w, idx.as_slice(), idx.rows(), x)
 }
 
 /// Dispatch wrapper for `cgemv8x4`.
@@ -278,14 +352,12 @@ pub fn cgemv8x4(
 pub fn sparse_cgemv8x4(
     out: &mut [f32],
     w: &[i8],
-    idx: &[i32],
+    idx: &SparseIndex,
     scale: &[f32],
-    rows: usize,
-    cols: usize,
     x: &[f32],
     arch: Arch,
 ) {
-    super::simd::sparse_cgemv8x4(out, w, idx, scale, rows, cols, x, arch)
+    super::simd::sparse_cgemv8x4(out, w, idx, scale, x, arch)
 }
 
 /// Dispatch wrapper for `sparse_cgemv8x4` (scalar-only build).
@@ -294,14 +366,12 @@ pub fn sparse_cgemv8x4(
 pub fn sparse_cgemv8x4(
     out: &mut [f32],
     w: &[i8],
-    idx: &[i32],
+    idx: &SparseIndex,
     scale: &[f32],
-    rows: usize,
-    cols: usize,
     x: &[f32],
     _arch: Arch,
 ) {
-    sparse_cgemv8x4_scalar(out, w, idx, scale, rows, cols, x)
+    sparse_cgemv8x4_scalar(out, w, idx.as_slice(), scale, idx.rows(), idx.cols(), x)
 }
 
 /// Dense float matrix-vector multiply: out = weights^T * x — scalar implementation.
@@ -862,7 +932,8 @@ mod tests {
         let mut out_scalar = vec![0.0f32; rows];
         let mut out_dispatch = vec![0.0f32; rows];
         sparse_sgemv8x4_scalar(&mut out_scalar, &w, &idx, rows, &x);
-        sparse_sgemv8x4(&mut out_dispatch, &w, &idx, rows, &x, arch);
+        let sparse = SparseIndex::new(idx.clone(), rows, 8).expect("valid index");
+        sparse_sgemv8x4(&mut out_dispatch, &w, &sparse, &x, arch);
         for i in 0..rows {
             let tol = out_scalar[i].abs() * 1e-4 + 1e-4;
             assert!(
@@ -887,7 +958,8 @@ mod tests {
         let scale: Vec<f32> = (0..rows).map(|i| 0.01 + 0.001 * i as f32).collect();
         let x = gen_signal(cols, 99);
         let mut out = vec![0.0f32; rows];
-        sparse_cgemv8x4(&mut out, &w, &idx, &scale, rows, cols, &x, arch);
+        let sparse = SparseIndex::new(idx, rows, cols).expect("valid index");
+        sparse_cgemv8x4(&mut out, &w, &sparse, &scale, &x, arch);
         for (i, out_i) in out.iter().enumerate().take(rows) {
             assert!(
                 out_i.is_finite(),

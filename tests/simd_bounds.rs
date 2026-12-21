@@ -63,3 +63,66 @@ fn comb_filter_const_rejects_short_history() {
 fn silk_lpc_inverse_pred_gain_rejects_more_than_24_coefficients() {
     silk_lpc_inverse_pred_gain(&[0; 32], opus_select_arch());
 }
+
+#[cfg(feature = "deep-plc")]
+mod dnn {
+    use opurs::internals::{
+        cgemv8x4, opus_select_arch, sgemv, sparse_cgemv8x4, sparse_sgemv8x4, SparseIndex,
+    };
+
+    #[test]
+    #[should_panic]
+    fn sgemv_rejects_short_weights() {
+        let mut out = [0.0; 16];
+        sgemv(
+            &mut out,
+            &[1.0; 128],
+            16,
+            16,
+            16,
+            &[1.0; 16],
+            opus_select_arch(),
+        );
+    }
+
+    #[test]
+    #[should_panic]
+    fn cgemv8x4_rejects_more_columns_than_the_quantizer_holds() {
+        let cols = 2032;
+        let mut out = [0.0; 8];
+        let w = vec![1i8; 8 * cols];
+        let x = vec![0.5; cols];
+        cgemv8x4(&mut out, &w, &[1.0; 8], 8, cols, &x, opus_select_arch());
+    }
+
+    #[test]
+    #[should_panic]
+    fn sparse_sgemv8x4_rejects_short_weights() {
+        let idx = SparseIndex::new(vec![2, 0, 4], 8, 8).expect("the index is valid");
+        let mut out = [0.0; 8];
+        sparse_sgemv8x4(&mut out, &[1.0; 32], &idx, &[1.0; 8], opus_select_arch());
+    }
+
+    #[test]
+    #[should_panic]
+    fn sparse_cgemv8x4_rejects_short_weights() {
+        let idx = SparseIndex::new(vec![2, 0, 4], 8, 8).expect("the index is valid");
+        let mut out = [0.0; 8];
+        sparse_cgemv8x4(
+            &mut out,
+            &[1; 32],
+            &idx,
+            &[1.0; 8],
+            &[0.5; 8],
+            opus_select_arch(),
+        );
+    }
+
+    #[test]
+    fn sparse_index_rejects_positions_past_the_input() {
+        assert!(SparseIndex::new(vec![1, 8], 8, 8).is_none());
+        assert!(SparseIndex::new(vec![1, -4], 8, 8).is_none());
+        assert!(SparseIndex::new(vec![1, 2], 8, 8).is_none());
+        assert!(SparseIndex::new(vec![1, 4], 8, 8).is_some());
+    }
+}

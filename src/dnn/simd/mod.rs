@@ -9,12 +9,13 @@
 //! so FMA instructions are used freely.
 
 use crate::arch::Arch;
+use crate::dnn::vec::{SparseIndex, MAX_INT8_COLS};
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub mod x86;
+mod x86;
 
 #[cfg(target_arch = "aarch64")]
-pub mod aarch64;
+mod aarch64;
 
 /// Returns whether the target or the CPU has SSE2, the condition for the SSE2 kernels.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -40,6 +41,15 @@ pub fn sgemv(
     x: &[f32],
     _arch: Arch,
 ) {
+    // The kernels read weights up to (cols - 1) * col_stride + rows - 1 and x[..cols], and
+    // write out[..rows].
+    assert!(out.len() >= rows && x.len() >= cols);
+    if rows > 0 && cols > 0 {
+        let needed = (cols - 1)
+            .checked_mul(col_stride)
+            .and_then(|n| n.checked_add(rows));
+        assert!(needed.is_some_and(|n| n <= weights.len()));
+    }
     #[cfg(target_arch = "aarch64")]
     {
         aarch64::sgemv_neon_dispatch(out, weights, rows, cols, col_stride, x);
@@ -64,14 +74,13 @@ pub fn sgemv(
 
 /// SIMD-accelerated sparse float matrix-vector multiply (8x4 block sparse).
 #[inline]
-pub fn sparse_sgemv8x4(
-    out: &mut [f32],
-    w: &[f32],
-    idx: &[i32],
-    rows: usize,
-    x: &[f32],
-    _arch: Arch,
-) {
+pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], _arch: Arch) {
+    // The kernels write 8 outputs per group, read 32 weights per block and read x at the
+    // positions the index lists.
+    let rows = idx.rows();
+    assert!(out.len() >= rows && x.len() >= idx.cols());
+    assert!(idx.blocks().checked_mul(32).is_some_and(|n| n <= w.len()));
+    let idx = idx.as_slice();
     #[cfg(target_arch = "aarch64")]
     {
         aarch64::sparse_sgemv8x4_neon_dispatch(out, w, idx, rows, x);
@@ -105,6 +114,11 @@ pub fn cgemv8x4(
     x: &[f32],
     _arch: Arch,
 ) {
+    // The kernels handle 8 rows and 4 columns at a time, quantize x[..cols] into a
+    // MAX_INT8_COLS-sized buffer, read rows * cols weights and write out[..rows].
+    assert!(rows.is_multiple_of(8) && cols.is_multiple_of(4) && cols <= MAX_INT8_COLS);
+    assert!(x.len() >= cols && out.len() >= rows && scale.len() >= rows);
+    assert!(rows.checked_mul(cols).is_some_and(|n| n <= w.len()));
     #[cfg(target_arch = "aarch64")]
     {
         if _arch.has_dotprod() {
@@ -148,13 +162,18 @@ pub fn cgemv8x4(
 pub fn sparse_cgemv8x4(
     out: &mut [f32],
     w: &[i8],
-    idx: &[i32],
+    idx: &SparseIndex,
     scale: &[f32],
-    rows: usize,
-    cols: usize,
     x: &[f32],
     _arch: Arch,
 ) {
+    // The kernels quantize x[..cols] into a MAX_INT8_COLS-sized buffer, read 32 weights per
+    // block and write 8 outputs per group.
+    let (rows, cols) = (idx.rows(), idx.cols());
+    assert!(cols <= MAX_INT8_COLS && x.len() >= cols);
+    assert!(out.len() >= rows && scale.len() >= rows);
+    assert!(idx.blocks().checked_mul(32).is_some_and(|n| n <= w.len()));
+    let idx = idx.as_slice();
     #[cfg(target_arch = "aarch64")]
     {
         if _arch.has_dotprod() {

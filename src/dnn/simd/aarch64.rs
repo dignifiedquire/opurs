@@ -403,6 +403,12 @@ fn quantize_neon(x: f32) -> i8 {
     (127.0f32 * x).round_ties_even() as i32 as i16 as i8
 }
 
+const MAX_INPUTS: usize = 2048;
+
+/// Inputs quantized to 8 bits, aligned so that each group of 4 loads as an `i32`.
+#[repr(C, align(16))]
+struct QuantizedInputs([i8; MAX_INPUTS]);
+
 /// NEON dense int8 matrix-vector multiply (8x4 blocking).
 /// Port of `vec_neon.h:cgemv8x4`.
 ///
@@ -419,8 +425,8 @@ pub unsafe fn cgemv8x4_neon(
     cols: usize,
     _x: &[f32],
 ) {
-    const MAX_INPUTS: usize = 2048;
-    let mut x = [0i8; MAX_INPUTS];
+    let mut x_buf = QuantizedInputs([0; MAX_INPUTS]);
+    let x = &mut x_buf.0;
     let const127 = vdupq_n_f32(127.0);
     let mut qi = 0;
     while qi + 8 <= cols {
@@ -504,8 +510,8 @@ pub unsafe fn cgemv8x4_dotprod(
     cols: usize,
     _x: &[f32],
 ) {
-    const MAX_INPUTS: usize = 2048;
-    let mut x = [0i8; MAX_INPUTS];
+    let mut x_buf = QuantizedInputs([0; MAX_INPUTS]);
+    let x = &mut x_buf.0;
     let const127 = vdupq_n_f32(127.0);
     let mut qi = 0;
     while qi + 8 <= cols {
@@ -591,8 +597,8 @@ pub unsafe fn sparse_cgemv8x4_neon(
     cols: usize,
     _x: &[f32],
 ) {
-    const MAX_INPUTS: usize = 2048;
-    let mut x = [0i8; MAX_INPUTS];
+    let mut x_buf = QuantizedInputs([0; MAX_INPUTS]);
+    let x = &mut x_buf.0;
     let const127 = vdupq_n_f32(127.0);
     let mut qi = 0;
     while qi + 8 <= cols {
@@ -657,8 +663,8 @@ pub unsafe fn sparse_cgemv8x4_dotprod(
     cols: usize,
     _x: &[f32],
 ) {
-    const MAX_INPUTS: usize = 2048;
-    let mut x = [0i8; MAX_INPUTS];
+    let mut x_buf = QuantizedInputs([0; MAX_INPUTS]);
+    let x = &mut x_buf.0;
     let const127 = vdupq_n_f32(127.0);
     let mut qi = 0;
     while qi + 8 <= cols {

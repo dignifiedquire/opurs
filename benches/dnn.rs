@@ -219,6 +219,8 @@ fn bench_sparse_sgemv8x4(c: &mut Criterion) {
                 idx.push(((j * 4) % cols) as i32);
             }
         }
+        let sparse = opurs::internals::SparseIndex::new(idx.clone(), rows, cols)
+            .expect("the benchmark index is valid");
         let label = format!("{}x{}_d{}", rows, cols, density);
 
         group.bench_with_input(BenchmarkId::new("scalar", &label), &rows, |b, &rows| {
@@ -241,8 +243,7 @@ fn bench_sparse_sgemv8x4(c: &mut Criterion) {
                 opurs::internals::sparse_sgemv8x4(
                     &mut out,
                     black_box(&w),
-                    &idx,
-                    rows,
+                    &sparse,
                     black_box(&x),
                     arch,
                 );
@@ -270,6 +271,8 @@ fn bench_sparse_cgemv8x4(c: &mut Criterion) {
                 idx.push(((j * 4) % cols) as i32);
             }
         }
+        let sparse = opurs::internals::SparseIndex::new(idx.clone(), rows, cols)
+            .expect("the benchmark index is valid");
         let label = format!("{}x{}_d{}", rows, cols, density);
 
         group.bench_with_input(BenchmarkId::new("scalar", &label), &rows, |b, &rows| {
@@ -294,10 +297,8 @@ fn bench_sparse_cgemv8x4(c: &mut Criterion) {
                 opurs::internals::sparse_cgemv8x4(
                     &mut out,
                     black_box(&w),
-                    &idx,
+                    &sparse,
                     &scale,
-                    rows,
-                    cols,
                     black_box(&x),
                     arch,
                 );
