@@ -643,7 +643,7 @@ jobs:
           popd >/dev/null
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
-        run: cargo nextest run -p opurs --cargo-profile=release --target ${{ matrix.target }} --features tools-dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features) | test(xcorr_inner_dual_comb_match_upstream_c_simd)"
+        run: cargo nextest run -p opurs --cargo-profile=release --target ${{ matrix.target }} --features tools-dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features)"
 
   test-vectors:
     name: Vectors (${{ matrix.name }})

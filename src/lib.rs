@@ -69,9 +69,9 @@ pub use crate::{
 // accessible to integration tests without making the celt/silk modules public.
 pub mod internals {
     #[cfg(feature = "simd")]
-    pub use crate::celt::simd::comb_filter_const;
-    #[cfg(feature = "simd")]
     pub use crate::celt::simd::op_pvq_search;
+    #[cfg(feature = "simd")]
+    pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
     #[cfg(feature = "deep-plc")]
     pub use crate::dnn::vec::{
         SparseIndex, cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar,
@@ -117,6 +117,7 @@ pub mod internals {
             vq::{exp_rotation, op_pvq_search_c},
         },
         opus::{
+            analysis::DownmixInput,
             extensions::{
                 OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
                 opus_packet_extensions_generate, opus_packet_extensions_parse,
