@@ -115,6 +115,7 @@ output is unchanged wherever 1.6.1 is defined.
 | e6ea66c2 | The DNN Burg analysis checks its energies and reflection coefficients only with the `assertions` feature. |
 | 93ac0e06, part | The decoder ignores a QEXT payload of 2^25 bytes or more, where the bit budget overflows 32 bits. |
 | 212d66c2, part | The AVX2 delayed-decision quantizer rounds its scalar shifts as `silk_RSHIFT_ROUND` does, without overflow. |
+| 677070ed | The encoder rejects a frame size above the sample rate, where its duration checks overflow. |
 
 These upstream fixes are not in opurs yet:
 
@@ -127,5 +128,4 @@ These upstream fixes are not in opurs yet:
 | 831277c0 | It stops `dred_voice_active` at the end of `activity_mem`. 1.6.1 reads the 8 bytes after it, and opurs reproduces that read until a47aa584 lands. |
 | 93ac0e06, rest | It ignores QEXT payloads over 12000 bytes, which 1.6.1 decodes. |
 | 212d66c2, rest | Its SIMD shift rounds without overflow. In 1.6.1 that shift wraps a lane within 2^(bits-1) of `i32::MAX`, so a saturated residual quantizes differently at the AVX2 tier. |
-| 677070ed | It rejects a `frame_size` whose duration check overflows. It changes no defined output and is not ported yet. |
 | 2fdc185d | It zero-fills only the rest of a frame after a failed SILK PLC. It changes no defined output and is not ported yet. |

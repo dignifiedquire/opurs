@@ -1077,6 +1077,10 @@ pub fn frame_size_select(
     if new_size > frame_size {
         return -1;
     }
+    // A size above `fs` is never valid and would overflow the checks below.
+    if new_size > fs {
+        return -1;
+    }
     if 400 * new_size != fs
         && 200 * new_size != fs
         && 100 * new_size != fs
@@ -3361,6 +3365,14 @@ mod tests {
             );
         }
         assert_eq!(frame_size_select(Application::Audio, 960, None, 48000), 960);
+    }
+
+    #[test]
+    fn frame_size_select_rejects_a_size_whose_duration_check_wraps() {
+        assert_eq!(
+            frame_size_select(Application::Audio, 1_073_741_864, None, 8000),
+            -1
+        );
     }
 
     #[test]
