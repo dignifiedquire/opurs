@@ -53,6 +53,10 @@ byteorder = { version = "1.4", optional = true }
 clap = { version = "4", features = ["derive"], optional = true }
 rayon = { version = "1.7", optional = true }
 
+[target.'cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
+# runtime CPU feature detection for the simd feature
+cpufeatures = { version = "0.3.2", optional = true }
+
 [lints.clippy]
 # Index loops mirror the upstream C loops they port.
 needless_range_loop = "allow"
@@ -126,7 +130,7 @@ assertions = ["libopus-sys?/assertions"]
 
 # SIMD acceleration via platform intrinsics (SSE/AVX on x86, NEON on aarch64)
 # When tools is also enabled, forwards simd to libopus-sys for C SIMD compilation
-simd = ["libopus-sys?/simd"]
+simd = ["dep:cpufeatures", "libopus-sys?/simd"]
 
 # dumps calls to entropy coder to console for easier upstream divergence debugging
 # (it's not _only_ entropy coder actually, there are some additional prints where it was found necessary)
