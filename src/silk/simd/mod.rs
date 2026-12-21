@@ -28,6 +28,8 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 ) -> i32 {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
         return unsafe {
             aarch64::silk_noise_shape_quantizer_short_prediction_neon(buf32, coef16, order)
         };
@@ -54,6 +56,8 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
         return unsafe { aarch64::silk_inner_product_flp_neon(data1, data2) };
     }
 
@@ -118,6 +122,8 @@ pub fn silk_nsq_noise_shape_feedback_loop(
 ) -> i32 {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
         return unsafe {
             aarch64::silk_nsq_noise_shape_feedback_loop_neon(data0, data1, coef, order)
         };
@@ -192,6 +198,8 @@ pub fn silk_vq_wmat_ec(
 pub fn silk_lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
         return unsafe { aarch64::silk_lpc_inverse_pred_gain_neon(a_q12) };
     }
 
@@ -355,6 +363,8 @@ pub fn silk_nsq_del_dec(
     #[cfg(target_arch = "aarch64")]
     {
         if use_neon_nsq_del_dec(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision) {
+            // SAFETY: every aarch64 target includes NEON, and `use_neon_nsq_del_dec` returns true
+            // only when `arch.has_neon()` confirms the NEON tier was selected.
             unsafe {
                 aarch64::silk_nsq_del_dec_neon(
                     ps_enc_c,
@@ -606,7 +616,9 @@ pub fn silk_nsq_del_dec_neon(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    // SAFETY: call sites gate this wrapper with `use_neon_nsq_del_dec`.
+    assert!(ps_enc_c.arch.has_neon());
+    // SAFETY: every aarch64 target includes NEON, and `ps_enc_c.arch.has_neon()` confirms the NEON
+    // tier was selected.
     unsafe {
         aarch64::silk_nsq_del_dec_neon(
             ps_enc_c,

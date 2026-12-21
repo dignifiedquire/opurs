@@ -21,13 +21,74 @@ use crate::silk::structs::{silk_nsq_state, NsqConfig, SideInfoIndices};
 use crate::silk::tables_other::SILK_QUANTIZATION_OFFSETS_Q10;
 use crate::silk::typedefs::SILK_INT32_MAX;
 
+/// Loads `v[i..i + 4]`.
+#[inline(always)]
+fn ld1q_s32(v: &[i32], i: usize) -> int32x4_t {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 values the load reads.
+    unsafe { vld1q_s32(v.as_ptr()) }
+}
+
+/// Loads `v[i..i + 2]`.
+#[inline(always)]
+fn ld1_s32(v: &[i32], i: usize) -> int32x2_t {
+    let v = &v[i..i + 2];
+    // SAFETY: `v` holds the 2 values the load reads.
+    unsafe { vld1_s32(v.as_ptr()) }
+}
+
+/// Stores `a` into `v[i..i + 4]`.
+#[inline(always)]
+fn st1q_s32(v: &mut [i32], i: usize, a: int32x4_t) {
+    let v = &mut v[i..i + 4];
+    // SAFETY: `v` holds the 4 values the store writes.
+    unsafe { vst1q_s32(v.as_mut_ptr(), a) }
+}
+
+/// Loads `v[i..i + 8]`.
+#[inline(always)]
+fn ld1q_s16(v: &[i16], i: usize) -> int16x8_t {
+    let v = &v[i..i + 8];
+    // SAFETY: `v` holds the 8 values the load reads.
+    unsafe { vld1q_s16(v.as_ptr()) }
+}
+
+/// Loads `v[i..i + 4]`.
+#[inline(always)]
+fn ld1_s16(v: &[i16], i: usize) -> int16x4_t {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 values the load reads.
+    unsafe { vld1_s16(v.as_ptr()) }
+}
+
+/// Stores `a` into `v[i..i + 4]`.
+#[inline(always)]
+fn st1_s16(v: &mut [i16], i: usize, a: int16x4_t) {
+    let v = &mut v[i..i + 4];
+    // SAFETY: `v` holds the 4 values the store writes.
+    unsafe { vst1_s16(v.as_mut_ptr(), a) }
+}
+
+/// Stores `a` into `v[i..i + 8]`.
+#[inline(always)]
+fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
+    let v = &mut v[i..i + 8];
+    // SAFETY: `v` holds the 8 values the store writes.
+    unsafe { vst1_s8(v.as_mut_ptr(), a) }
+}
+
+/// Loads `v[i..i + 4]`.
+#[inline(always)]
+fn ld1q_f32(v: &[f32], i: usize) -> float32x4_t {
+    let v = &v[i..i + 4];
+    // SAFETY: `v` holds the 4 values the load reads.
+    unsafe { vld1q_f32(v.as_ptr()) }
+}
+
 /// NEON implementation of `silk_noise_shape_quantizer_short_prediction`.
 /// Port of `silk/arm/NSQ_neon.h`.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn silk_noise_shape_quantizer_short_prediction_neon(
+pub fn silk_noise_shape_quantizer_short_prediction_neon(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -42,31 +103,16 @@ pub unsafe fn silk_noise_shape_quantizer_short_prediction_neon(
     // buf32 is indexed backwards from end, coef16 forwards
     let mut acc = vdupq_n_s64(0);
 
-    // Process first 8 elements (order 10 has 10, order 16 has 16)
-    let iterations = if order == 16 { 4 } else { 2 };
-
-    for k in 0..iterations {
-        let base = b - (k * 4 + 4);
-        let coef_base = k * 4;
-
-        let buf = vld1q_s32(buf32.as_ptr().add(base));
-
-        // Sign-extend 4 x i16 to 4 x i32, then reverse order so that
-        // buf[base+_i] pairs with coef16[coef_base + 3 - _i] (matching the
-        // scalar code where buf32[b-1-j] pairs with coef16[j]).
-        let c16 = vld1_s16(coef16.as_ptr().add(coef_base));
-        let coef_fwd = vmovl_s16(c16);
-        // Reverse 4 x i32: vrev64q reverses within 64-bit halves, then swap halves
-        let coef = vextq_s32(vrev64q_s32(coef_fwd), vrev64q_s32(coef_fwd), 2);
-
-        // We need (buf[_i] * coef[_i]) >> 16 for each element
-        // Use widening multiply: i32 * i32 -> i64, then >> 16
-        let prod_lo = vmull_s32(vget_low_s32(buf), vget_low_s32(coef));
-        let prod_hi = vmull_s32(vget_high_s32(buf), vget_high_s32(coef));
-
-        // Shift right by 16 and accumulate
-        acc = vaddq_s64(acc, vshrq_n_s64(prod_lo, 16));
-        acc = vaddq_s64(acc, vshrq_n_s64(prod_hi, 16));
+    // Process the first 8 elements, then 8 more for order 16
+    let top = &buf32[b - 8..];
+    let coef_top = &coef16[..8];
+    acc = neon_smlawb_rev4(acc, ld1q_s32(top, 4), ld1_s16(coef_top, 0));
+    acc = neon_smlawb_rev4(acc, ld1q_s32(top, 0), ld1_s16(coef_top, 4));
+    if order == 16 {
+        let low = &buf32[b - 16..b - 8];
+        let coef_low = &coef16[8..16];
+        acc = neon_smlawb_rev4(acc, ld1q_s32(low, 4), ld1_s16(coef_low, 0));
+        acc = neon_smlawb_rev4(acc, ld1q_s32(low, 0), ld1_s16(coef_low, 4));
     }
 
     // Horizontal sum of i64 accumulator
@@ -81,6 +127,24 @@ pub unsafe fn silk_noise_shape_quantizer_short_prediction_neon(
     out
 }
 
+/// Adds `(buf[_i] * c16[3 - _i]) >> 16` for the 4 lanes into the 64-bit lanes of `acc`.
+#[target_feature(enable = "neon")]
+#[inline]
+fn neon_smlawb_rev4(acc: int64x2_t, buf: int32x4_t, c16: int16x4_t) -> int64x2_t {
+    // The scalar code pairs buf32[b-1-j] with coef16[j], so the coefficients are reversed.
+    let coef_fwd = vmovl_s16(c16);
+    // Reverse 4 x i32: vrev64q reverses within 64-bit halves, then swap halves
+    let coef = vextq_s32(vrev64q_s32(coef_fwd), vrev64q_s32(coef_fwd), 2);
+
+    // Use widening multiply: i32 * i32 -> i64, then >> 16
+    let prod_lo = vmull_s32(vget_low_s32(buf), vget_low_s32(coef));
+    let prod_hi = vmull_s32(vget_high_s32(buf), vget_high_s32(coef));
+
+    // Shift right by 16 and accumulate
+    let acc = vaddq_s64(acc, vshrq_n_s64(prod_lo, 16));
+    vaddq_s64(acc, vshrq_n_s64(prod_hi, 16))
+}
+
 /// NEON implementation of `silk_nsq_noise_shape_feedback_loop`.
 /// Port of `silk/arm/NSQ_neon.c:silk_nsq_noise_shape_feedback_loop_neon`.
 ///
@@ -89,11 +153,8 @@ pub unsafe fn silk_noise_shape_quantizer_short_prediction_neon(
 /// the c code comments: "we do not drop the lower 16 bits of each multiply,
 /// but wait until the end to truncate precision". This is encoder-only and
 /// does not affect decoder output.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn silk_nsq_noise_shape_feedback_loop_neon(
+pub fn silk_nsq_noise_shape_feedback_loop_neon(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
@@ -105,15 +166,15 @@ pub unsafe fn silk_nsq_noise_shape_feedback_loop_neon(
         // a00 = [data0, data0, data0, data0]
         let a00 = vdupq_n_s32(data0);
         // a01 = [data1[0], data1[1], data1[2], data1[3]]
-        let a01 = vld1q_s32(data1.as_ptr());
+        let a01 = ld1q_s32(data1, 0);
 
         // a0 = [data0, data1[0], data1[1], data1[2]] (insert data0 as first element)
         let a0 = vextq_s32(a00, a01, 3);
         // a1 = [data1[3], data1[4], data1[5], data1[6]]
-        let a1 = vld1q_s32(data1.as_ptr().add(3));
+        let a1 = ld1q_s32(data1, 3);
 
         // Load and widen coefficients from i16 to i32
-        let coef16 = vld1q_s16(coef.as_ptr());
+        let coef16 = ld1q_s16(coef, 0);
         let coef0 = vmovl_s16(vget_low_s16(coef16));
         let coef1 = vmovl_s16(vget_high_s16(coef16));
 
@@ -131,8 +192,8 @@ pub unsafe fn silk_nsq_noise_shape_feedback_loop_neon(
         let out = vget_lane_s32::<0>(d);
 
         // Shift data1: store a0 and a1 back
-        vst1q_s32(data1.as_mut_ptr(), a0);
-        vst1q_s32(data1.as_mut_ptr().add(4), a1);
+        st1q_s32(data1, 0, a0);
+        st1q_s32(data1, 4, a1);
 
         return out;
     }
@@ -143,20 +204,18 @@ pub unsafe fn silk_nsq_noise_shape_feedback_loop_neon(
 
 /// NEON implementation of `silk_inner_product_flp`.
 /// f32→f64 inner product using NEON widening conversion and FMA.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn silk_inner_product_flp_neon(data1: &[f32], data2: &[f32]) -> f64 {
+pub fn silk_inner_product_flp_neon(data1: &[f32], data2: &[f32]) -> f64 {
     let n = data1.len().min(data2.len());
+    let (data1, data2) = (&data1[..n], &data2[..n]);
     let mut acc1 = vdupq_n_f64(0.0);
     let mut acc2 = vdupq_n_f64(0.0);
     let mut _i = 0usize;
 
     // Main loop: 4 f32s per iteration → 2 pairs of f64s
     while _i + 3 < n {
-        let x = vld1q_f32(data1.as_ptr().add(_i));
-        let y = vld1q_f32(data2.as_ptr().add(_i));
+        let x = ld1q_f32(data1, _i);
+        let y = ld1q_f32(data2, _i);
 
         // Low 2 elements: f32 → f64
         let x_lo = vcvt_f64_f32(vget_low_f32(x));
@@ -177,7 +236,7 @@ pub unsafe fn silk_inner_product_flp_neon(data1: &[f32], data2: &[f32]) -> f64 {
 
     // Scalar tail for remaining 0-3 elements
     while _i < n {
-        result += *data1.get_unchecked(_i) as f64 * *data2.get_unchecked(_i) as f64;
+        result += data1[_i] as f64 * data2[_i] as f64;
         _i += 1;
     }
 
@@ -196,11 +255,8 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
 ///
 /// The NEON version processes 4 AR coefficients at a time and uses a clever
 /// overflow detection scheme based on narrowing shifts.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-unsafe fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: usize) -> i32 {
+fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: usize) -> i32 {
     let mut max_s32x4 = vdupq_n_s32(i32::MIN);
     let mut min_s32x4 = vdupq_n_s32(i32::MAX);
     let mut inv_gain_q30 = SILK_FIX_CONST!(1.0, 30);
@@ -241,8 +297,8 @@ unsafe fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], or
         let mut n = 0usize;
         while n + 4 <= half {
             // Load forward and backward elements
-            let tmp1_s32x4 = vld1q_s32(a_qa.as_ptr().add(n));
-            let tmp2_raw = vld1q_s32(a_qa.as_ptr().add(k - n - 4));
+            let tmp1_s32x4 = ld1q_s32(a_qa, n);
+            let tmp2_raw = ld1q_s32(a_qa, k - n - 4);
             // Reverse tmp2: vrev64q reverses within 64-bit halves, then swap halves
             let tmp2_s32x4 = vcombine_s32(
                 vget_high_s32(vrev64q_s32(tmp2_raw)),
@@ -283,8 +339,8 @@ unsafe fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], or
             // Store results: r1 reversed back
             let r1_rev = vrev64q_s32(r1_s32x4);
             let r1_final = vcombine_s32(vget_high_s32(r1_rev), vget_low_s32(r1_rev));
-            vst1q_s32(a_qa.as_mut_ptr().add(n), r0_s32x4);
-            vst1q_s32(a_qa.as_mut_ptr().add(k - n - 4), r1_final);
+            st1q_s32(a_qa, n, r0_s32x4);
+            st1q_s32(a_qa, k - n - 4, r1_final);
 
             n += 4;
         }
@@ -358,11 +414,8 @@ unsafe fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], or
 ///
 /// Uses NEON widening shifts for Q12→QA conversion and NEON pairwise adds
 /// for DC response accumulation.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
+pub fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
     let order = a_q12.len();
 
     if SILK_MAX_ORDER_LPC != 24 || (order & 1) != 0 {
@@ -379,18 +432,11 @@ pub unsafe fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
     let leftover = order & 7;
     let mut dc_acc = vdupq_n_s32(0);
 
-    for g in 0..groups_of_8 {
-        let off = g * 8;
-        let t = vld1q_s16(a_q12.as_ptr().add(off));
+    for (src, dst) in a_q12.chunks_exact(8).zip(atmp_qa.chunks_exact_mut(8)) {
+        let t = ld1q_s16(src, 0);
         dc_acc = vpadalq_s16(dc_acc, t);
-        vst1q_s32(
-            atmp_qa.as_mut_ptr().add(off),
-            vshll_n_s16::<12>(vget_low_s16(t)),
-        );
-        vst1q_s32(
-            atmp_qa.as_mut_ptr().add(off + 4),
-            vshll_n_s16::<12>(vget_high_s16(t)),
-        );
+        st1q_s32(dst, 0, vshll_n_s16::<12>(vget_low_s16(t)));
+        st1q_s32(dst, 4, vshll_n_s16::<12>(vget_high_s16(t)));
     }
 
     // Horizontal sum of dc_acc
@@ -441,15 +487,21 @@ struct NeonDelDecStates {
 
 impl NeonDelDecStates {
     fn new_zeroed() -> Box<Self> {
-        // Use a boxed allocation to avoid stack overflow from the large struct
-        unsafe {
-            let layout = std::alloc::Layout::new::<Self>();
-            let ptr = std::alloc::alloc_zeroed(layout) as *mut Self;
-            if ptr.is_null() {
-                std::alloc::handle_alloc_error(layout);
-            }
-            Box::from_raw(ptr)
-        }
+        let zero = [0; NEON_MAX_DEL_DEC_STATES];
+        Box::new(Self {
+            s_lpc_q14: [zero; MAX_SUB_FRAME_LENGTH + NSQ_LPC_BUF_LENGTH],
+            rand_state: [zero; DECISION_DELAY as usize],
+            q_q10: [zero; DECISION_DELAY as usize],
+            xq_q14: [zero; DECISION_DELAY as usize],
+            pred_q15: [zero; DECISION_DELAY as usize],
+            shape_q14: [zero; DECISION_DELAY as usize],
+            s_ar2_q14: [zero; MAX_SHAPE_LPC_ORDER as usize],
+            lf_ar_q14: zero,
+            diff_q14: zero,
+            seed: zero,
+            seed_init: zero,
+            rd_q10: zero,
+        })
     }
 }
 
@@ -486,7 +538,7 @@ fn neon_rshift_round_sat16(val: i32, shift: i32) -> i16 {
 /// SMLAWB on NEON vectors: out + vqdmulhq_lane_s32(in, coef, 0)
 #[target_feature(enable = "neon")]
 #[inline]
-unsafe fn neon_smlawb_lane0(
+fn neon_smlawb_lane0(
     out_s32x4: int32x4_t,
     in_s32x4: int32x4_t,
     coef_s32x2: int32x2_t,
@@ -496,7 +548,7 @@ unsafe fn neon_smlawb_lane0(
 
 #[target_feature(enable = "neon")]
 #[inline]
-unsafe fn neon_smlawb_lane1(
+fn neon_smlawb_lane1(
     out_s32x4: int32x4_t,
     in_s32x4: int32x4_t,
     coef_s32x2: int32x2_t,
@@ -506,7 +558,7 @@ unsafe fn neon_smlawb_lane1(
 
 /// Create arch-specific coefficients for short-term prediction (reversed, widened to i32 << 15).
 #[target_feature(enable = "neon")]
-unsafe fn neon_short_prediction_create_arch_coef(
+fn neon_short_prediction_create_arch_coef(
     out: &mut [i32; MAX_LPC_ORDER],
     coefs: &[i16],
     order: i32,
@@ -514,79 +566,64 @@ unsafe fn neon_short_prediction_create_arch_coef(
     // The loads below read coefs[..order].
     assert!((order == 10 || order == 16) && coefs.len() >= order as usize);
 
-    let t_s16x8 = vld1q_s16(coefs.as_ptr());
+    let t_s16x8 = ld1q_s16(coefs, 0);
     let t_s16x8 = vrev64q_s16(t_s16x8);
     let t2 = vshll_n_s16::<15>(vget_high_s16(t_s16x8));
     let t3 = vshll_n_s16::<15>(vget_low_s16(t_s16x8));
 
     let (t0, t1);
     if order == 16 {
-        let t_s16x8b = vld1q_s16(coefs.as_ptr().add(8));
+        let t_s16x8b = ld1q_s16(coefs, 8);
         let t_s16x8b = vrev64q_s16(t_s16x8b);
         t0 = vshll_n_s16::<15>(vget_high_s16(t_s16x8b));
         t1 = vshll_n_s16::<15>(vget_low_s16(t_s16x8b));
     } else {
         let zero = vdupq_n_s32(0);
-        let t_s16x4 = vld1_s16(coefs.as_ptr().add(6));
+        let t_s16x4 = ld1_s16(coefs, 6);
         let t_s16x4 = vrev64_s16(t_s16x4);
         let tmp = vshll_n_s16::<15>(t_s16x4);
         t1 = vcombine_s32(vget_low_s32(zero), vget_low_s32(tmp));
         t0 = zero;
     }
 
-    vst1q_s32(out.as_mut_ptr(), t0);
-    vst1q_s32(out.as_mut_ptr().add(4), t1);
-    vst1q_s32(out.as_mut_ptr().add(8), t2);
-    vst1q_s32(out.as_mut_ptr().add(12), t3);
+    st1q_s32(out, 0, t0);
+    st1q_s32(out, 4, t1);
+    st1q_s32(out, 8, t2);
+    st1q_s32(out, 12, t3);
 }
 
 /// NEON short-term prediction for the SoA del_dec quantizer.
 #[target_feature(enable = "neon")]
 #[inline]
-unsafe fn neon_short_prediction_local(
-    buf32: *const [i32; NEON_MAX_DEL_DEC_STATES],
+fn neon_short_prediction_local(
+    buf32: &[[i32; NEON_MAX_DEL_DEC_STATES]],
     a_q12_arch: &[i32; MAX_LPC_ORDER],
     order: i32,
 ) -> int32x4_t {
-    let a0 = vld1q_s32(a_q12_arch.as_ptr());
-    let a1 = vld1q_s32(a_q12_arch.as_ptr().add(4));
-    let a2 = vld1q_s32(a_q12_arch.as_ptr().add(8));
-    let a3 = vld1q_s32(a_q12_arch.as_ptr().add(12));
+    let buf32 = &buf32[..MAX_LPC_ORDER];
+    let a0 = ld1q_s32(a_q12_arch, 0);
+    let a1 = ld1q_s32(a_q12_arch, 4);
+    let a2 = ld1q_s32(a_q12_arch, 8);
+    let a3 = ld1q_s32(a_q12_arch, 12);
 
     let mut pred = vdupq_n_s32(order >> 1);
 
-    pred = neon_smlawb_lane0(pred, vld1q_s32((*buf32.add(0)).as_ptr()), vget_low_s32(a0));
-    pred = neon_smlawb_lane1(pred, vld1q_s32((*buf32.add(1)).as_ptr()), vget_low_s32(a0));
-    pred = neon_smlawb_lane0(pred, vld1q_s32((*buf32.add(2)).as_ptr()), vget_high_s32(a0));
-    pred = neon_smlawb_lane1(pred, vld1q_s32((*buf32.add(3)).as_ptr()), vget_high_s32(a0));
-    pred = neon_smlawb_lane0(pred, vld1q_s32((*buf32.add(4)).as_ptr()), vget_low_s32(a1));
-    pred = neon_smlawb_lane1(pred, vld1q_s32((*buf32.add(5)).as_ptr()), vget_low_s32(a1));
-    pred = neon_smlawb_lane0(pred, vld1q_s32((*buf32.add(6)).as_ptr()), vget_high_s32(a1));
-    pred = neon_smlawb_lane1(pred, vld1q_s32((*buf32.add(7)).as_ptr()), vget_high_s32(a1));
-    pred = neon_smlawb_lane0(pred, vld1q_s32((*buf32.add(8)).as_ptr()), vget_low_s32(a2));
-    pred = neon_smlawb_lane1(pred, vld1q_s32((*buf32.add(9)).as_ptr()), vget_low_s32(a2));
-    pred = neon_smlawb_lane0(
-        pred,
-        vld1q_s32((*buf32.add(10)).as_ptr()),
-        vget_high_s32(a2),
-    );
-    pred = neon_smlawb_lane1(
-        pred,
-        vld1q_s32((*buf32.add(11)).as_ptr()),
-        vget_high_s32(a2),
-    );
-    pred = neon_smlawb_lane0(pred, vld1q_s32((*buf32.add(12)).as_ptr()), vget_low_s32(a3));
-    pred = neon_smlawb_lane1(pred, vld1q_s32((*buf32.add(13)).as_ptr()), vget_low_s32(a3));
-    pred = neon_smlawb_lane0(
-        pred,
-        vld1q_s32((*buf32.add(14)).as_ptr()),
-        vget_high_s32(a3),
-    );
-    pred = neon_smlawb_lane1(
-        pred,
-        vld1q_s32((*buf32.add(15)).as_ptr()),
-        vget_high_s32(a3),
-    );
+    pred = neon_smlawb_lane0(pred, ld1q_s32(&buf32[0], 0), vget_low_s32(a0));
+    pred = neon_smlawb_lane1(pred, ld1q_s32(&buf32[1], 0), vget_low_s32(a0));
+    pred = neon_smlawb_lane0(pred, ld1q_s32(&buf32[2], 0), vget_high_s32(a0));
+    pred = neon_smlawb_lane1(pred, ld1q_s32(&buf32[3], 0), vget_high_s32(a0));
+    pred = neon_smlawb_lane0(pred, ld1q_s32(&buf32[4], 0), vget_low_s32(a1));
+    pred = neon_smlawb_lane1(pred, ld1q_s32(&buf32[5], 0), vget_low_s32(a1));
+    pred = neon_smlawb_lane0(pred, ld1q_s32(&buf32[6], 0), vget_high_s32(a1));
+    pred = neon_smlawb_lane1(pred, ld1q_s32(&buf32[7], 0), vget_high_s32(a1));
+    pred = neon_smlawb_lane0(pred, ld1q_s32(&buf32[8], 0), vget_low_s32(a2));
+    pred = neon_smlawb_lane1(pred, ld1q_s32(&buf32[9], 0), vget_low_s32(a2));
+    pred = neon_smlawb_lane0(pred, ld1q_s32(&buf32[10], 0), vget_high_s32(a2));
+    pred = neon_smlawb_lane1(pred, ld1q_s32(&buf32[11], 0), vget_high_s32(a2));
+    pred = neon_smlawb_lane0(pred, ld1q_s32(&buf32[12], 0), vget_low_s32(a3));
+    pred = neon_smlawb_lane1(pred, ld1q_s32(&buf32[13], 0), vget_low_s32(a3));
+    pred = neon_smlawb_lane0(pred, ld1q_s32(&buf32[14], 0), vget_high_s32(a3));
+    pred = neon_smlawb_lane1(pred, ld1q_s32(&buf32[15], 0), vget_high_s32(a3));
 
     pred
 }
@@ -594,76 +631,75 @@ unsafe fn neon_short_prediction_local(
 /// SMULWB for 8 i16 elements producing 8 i32 results.
 #[target_feature(enable = "neon")]
 #[inline]
-unsafe fn neon_smulwb_8(a: *const i16, b: int32x2_t, o: *mut i32) {
-    let a_s16x8 = vld1q_s16(a);
+fn neon_smulwb_8(a: &[i16], b: int32x2_t, o: &mut [i32]) {
+    let a_s16x8 = ld1q_s16(a, 0);
     let o0 = vqdmulhq_lane_s32::<0>(vshll_n_s16::<15>(vget_low_s16(a_s16x8)), b);
     let o1 = vqdmulhq_lane_s32::<0>(vshll_n_s16::<15>(vget_high_s16(a_s16x8)), b);
-    vst1q_s32(o, o0);
-    vst1q_s32(o.add(4), o1);
+    st1q_s32(o, 0, o0);
+    st1q_s32(o, 4, o1);
 }
 
 /// SMULWW with small b (|b| < 65536) applied to 4 elements in-place.
 #[target_feature(enable = "neon")]
 #[inline]
-unsafe fn neon_smulww_small_4(a: *mut i32, b: int32x2_t) {
-    let v = vld1q_s32(a);
-    vst1q_s32(a, vqdmulhq_lane_s32::<0>(v, b));
+fn neon_smulww_small_4(a: &mut [i32; 4], b: int32x2_t) {
+    let v = ld1q_s32(a, 0);
+    st1q_s32(a, 0, vqdmulhq_lane_s32::<0>(v, b));
 }
 
 /// SMULWW with small b applied to 8 elements in-place.
 #[target_feature(enable = "neon")]
 #[inline]
-unsafe fn neon_smulww_small_8(a: *mut i32, b: int32x2_t) {
-    let v0 = vld1q_s32(a);
-    let v1 = vld1q_s32(a.add(4));
-    vst1q_s32(a, vqdmulhq_lane_s32::<0>(v0, b));
-    vst1q_s32(a.add(4), vqdmulhq_lane_s32::<0>(v1, b));
+fn neon_smulww_small_8(a: &mut [i32], b: int32x2_t) {
+    let v0 = ld1q_s32(a, 0);
+    let v1 = ld1q_s32(a, 4);
+    st1q_s32(a, 0, vqdmulhq_lane_s32::<0>(v0, b));
+    st1q_s32(a, 4, vqdmulhq_lane_s32::<0>(v1, b));
 }
 
 /// Full SMULWW applied to 4 elements in-place (for large b values).
 /// b lane 0 = (gain & 0xFFFF) << 15, lane 1 = gain >> 16
 #[target_feature(enable = "neon")]
 #[inline]
-unsafe fn neon_smulww_4(a: *mut i32, b: int32x2_t) {
-    let v = vld1q_s32(a);
+fn neon_smulww_4(a: &mut [i32; 4], b: int32x2_t) {
+    let v = ld1q_s32(a, 0);
     let mut o = vqdmulhq_lane_s32::<0>(v, b);
     o = vmlaq_lane_s32::<1>(o, v, b);
-    vst1q_s32(a, o);
+    st1q_s32(a, 0, o);
 }
 
 /// Full SMULWW applied to 8 elements in-place.
 #[target_feature(enable = "neon")]
 #[inline]
-unsafe fn neon_smulww_8(a: *mut i32, b: int32x2_t) {
-    let v0 = vld1q_s32(a);
-    let v1 = vld1q_s32(a.add(4));
+fn neon_smulww_8(a: &mut [i32], b: int32x2_t) {
+    let v0 = ld1q_s32(a, 0);
+    let v1 = ld1q_s32(a, 4);
     let mut o0 = vqdmulhq_lane_s32::<0>(v0, b);
     let mut o1 = vqdmulhq_lane_s32::<0>(v1, b);
     o0 = vmlaq_lane_s32::<1>(o0, v0, b);
     o1 = vmlaq_lane_s32::<1>(o1, v1, b);
-    vst1q_s32(a, o0);
-    vst1q_s32(a.add(4), o1);
+    st1q_s32(a, 0, o0);
+    st1q_s32(a, 4, o1);
 }
 
 /// SMULWW loop: compute o[_i] = silk_smulww(a[_i], b) using NEON.
 #[target_feature(enable = "neon")]
-unsafe fn neon_smulww_loop(a: *const i16, b: i32, o: *mut i32, count: i32) {
+fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
     let b_v = vdup_n_s32(b);
-    let mut _i = 0i32;
-    while _i < count - 7 {
-        neon_smulwb_8(a.offset(_i as isize), b_v, o.offset(_i as isize));
-        _i += 8;
+    let mut a8 = a.chunks_exact(8);
+    let mut o8 = o[..a.len()].chunks_exact_mut(8);
+    for (a, o) in a8.by_ref().zip(o8.by_ref()) {
+        neon_smulwb_8(a, b_v, o);
     }
-    while _i < count {
-        *o.offset(_i as isize) = silk_smulww(*a.offset(_i as isize) as i32, b);
-        _i += 1;
+    for (&a, o) in a8.remainder().iter().zip(o8.into_remainder()) {
+        *o = silk_smulww(a as i32, b);
     }
 }
 
 /// Copy winner state data to output buffers (8 samples at a time).
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
-unsafe fn neon_copy_winner_kernel(
+fn neon_copy_winner_kernel(
     dd: &NeonDelDecStates,
     offset: i32,
     last_idx: usize,
@@ -679,27 +715,27 @@ unsafe fn neon_copy_winner_kernel(
     nsq: &mut silk_nsq_state,
 ) {
     // Load q_q10 from winner state
-    t0 = vld1q_lane_s32::<0>(&dd.q_q10[last_idx][winner], t0);
-    t0 = vld1q_lane_s32::<1>(&dd.q_q10[last_idx - 1][winner], t0);
-    t0 = vld1q_lane_s32::<2>(&dd.q_q10[last_idx - 2][winner], t0);
-    t0 = vld1q_lane_s32::<3>(&dd.q_q10[last_idx - 3][winner], t0);
-    t1 = vld1q_lane_s32::<0>(&dd.q_q10[last_idx - 4][winner], t1);
-    t1 = vld1q_lane_s32::<1>(&dd.q_q10[last_idx - 5][winner], t1);
-    t1 = vld1q_lane_s32::<2>(&dd.q_q10[last_idx - 6][winner], t1);
-    t1 = vld1q_lane_s32::<3>(&dd.q_q10[last_idx - 7][winner], t1);
+    t0 = vsetq_lane_s32::<0>(dd.q_q10[last_idx][winner], t0);
+    t0 = vsetq_lane_s32::<1>(dd.q_q10[last_idx - 1][winner], t0);
+    t0 = vsetq_lane_s32::<2>(dd.q_q10[last_idx - 2][winner], t0);
+    t0 = vsetq_lane_s32::<3>(dd.q_q10[last_idx - 3][winner], t0);
+    t1 = vsetq_lane_s32::<0>(dd.q_q10[last_idx - 4][winner], t1);
+    t1 = vsetq_lane_s32::<1>(dd.q_q10[last_idx - 5][winner], t1);
+    t1 = vsetq_lane_s32::<2>(dd.q_q10[last_idx - 6][winner], t1);
+    t1 = vsetq_lane_s32::<3>(dd.q_q10[last_idx - 7][winner], t1);
     let t_s16x8 = vcombine_s16(vrshrn_n_s32::<10>(t0), vrshrn_n_s32::<10>(t1));
     let dst = (p_off as isize + offset as isize) as usize;
-    vst1_s8(pulses.as_mut_ptr().add(dst), vmovn_s16(t_s16x8));
+    st1_s8(pulses, dst, vmovn_s16(t_s16x8));
 
     // Load xq_q14, apply gain and shift
-    t0 = vld1q_lane_s32::<0>(&dd.xq_q14[last_idx][winner], t0);
-    t0 = vld1q_lane_s32::<1>(&dd.xq_q14[last_idx - 1][winner], t0);
-    t0 = vld1q_lane_s32::<2>(&dd.xq_q14[last_idx - 2][winner], t0);
-    t0 = vld1q_lane_s32::<3>(&dd.xq_q14[last_idx - 3][winner], t0);
-    t1 = vld1q_lane_s32::<0>(&dd.xq_q14[last_idx - 4][winner], t1);
-    t1 = vld1q_lane_s32::<1>(&dd.xq_q14[last_idx - 5][winner], t1);
-    t1 = vld1q_lane_s32::<2>(&dd.xq_q14[last_idx - 6][winner], t1);
-    t1 = vld1q_lane_s32::<3>(&dd.xq_q14[last_idx - 7][winner], t1);
+    t0 = vsetq_lane_s32::<0>(dd.xq_q14[last_idx][winner], t0);
+    t0 = vsetq_lane_s32::<1>(dd.xq_q14[last_idx - 1][winner], t0);
+    t0 = vsetq_lane_s32::<2>(dd.xq_q14[last_idx - 2][winner], t0);
+    t0 = vsetq_lane_s32::<3>(dd.xq_q14[last_idx - 3][winner], t0);
+    t1 = vsetq_lane_s32::<0>(dd.xq_q14[last_idx - 4][winner], t1);
+    t1 = vsetq_lane_s32::<1>(dd.xq_q14[last_idx - 5][winner], t1);
+    t1 = vsetq_lane_s32::<2>(dd.xq_q14[last_idx - 6][winner], t1);
+    t1 = vsetq_lane_s32::<3>(dd.xq_q14[last_idx - 7][winner], t1);
     let mut o0 = vqdmulhq_lane_s32::<0>(t0, gain_lo);
     let mut o1 = vqdmulhq_lane_s32::<0>(t1, gain_lo);
     o0 = vmlaq_lane_s32::<0>(o0, t0, gain_hi);
@@ -707,26 +743,26 @@ unsafe fn neon_copy_winner_kernel(
     o0 = vrshlq_s32(o0, shift);
     o1 = vrshlq_s32(o1, shift);
     let xdst = (xq_off as isize + offset as isize) as usize;
-    vst1_s16(nsq.xq.as_mut_ptr().add(xdst), vqmovn_s32(o0));
-    vst1_s16(nsq.xq.as_mut_ptr().add(xdst + 4), vqmovn_s32(o1));
+    st1_s16(&mut nsq.xq, xdst, vqmovn_s32(o0));
+    st1_s16(&mut nsq.xq, xdst + 4, vqmovn_s32(o1));
 
     // Load shape_q14
-    t0 = vld1q_lane_s32::<0>(&dd.shape_q14[last_idx][winner], t0);
-    t0 = vld1q_lane_s32::<1>(&dd.shape_q14[last_idx - 1][winner], t0);
-    t0 = vld1q_lane_s32::<2>(&dd.shape_q14[last_idx - 2][winner], t0);
-    t0 = vld1q_lane_s32::<3>(&dd.shape_q14[last_idx - 3][winner], t0);
-    t1 = vld1q_lane_s32::<0>(&dd.shape_q14[last_idx - 4][winner], t1);
-    t1 = vld1q_lane_s32::<1>(&dd.shape_q14[last_idx - 5][winner], t1);
-    t1 = vld1q_lane_s32::<2>(&dd.shape_q14[last_idx - 6][winner], t1);
-    t1 = vld1q_lane_s32::<3>(&dd.shape_q14[last_idx - 7][winner], t1);
+    t0 = vsetq_lane_s32::<0>(dd.shape_q14[last_idx][winner], t0);
+    t0 = vsetq_lane_s32::<1>(dd.shape_q14[last_idx - 1][winner], t0);
+    t0 = vsetq_lane_s32::<2>(dd.shape_q14[last_idx - 2][winner], t0);
+    t0 = vsetq_lane_s32::<3>(dd.shape_q14[last_idx - 3][winner], t0);
+    t1 = vsetq_lane_s32::<0>(dd.shape_q14[last_idx - 4][winner], t1);
+    t1 = vsetq_lane_s32::<1>(dd.shape_q14[last_idx - 5][winner], t1);
+    t1 = vsetq_lane_s32::<2>(dd.shape_q14[last_idx - 6][winner], t1);
+    t1 = vsetq_lane_s32::<3>(dd.shape_q14[last_idx - 7][winner], t1);
     let shp_base = (nsq.s_ltp_shp_buf_idx + offset) as usize;
-    vst1q_s32(nsq.s_ltp_shp_q14.as_mut_ptr().add(shp_base), t0);
-    vst1q_s32(nsq.s_ltp_shp_q14.as_mut_ptr().add(shp_base + 4), t1);
+    st1q_s32(&mut nsq.s_ltp_shp_q14, shp_base, t0);
+    st1q_s32(&mut nsq.s_ltp_shp_q14, shp_base + 4, t1);
 }
 
 /// Copy winner state outputs using the vectorized kernel plus scalar tail.
 #[target_feature(enable = "neon")]
-unsafe fn neon_copy_winner_state(
+fn neon_copy_winner_state(
     dd: &NeonDelDecStates,
     decision_delay: i32,
     smpl_buf_idx: i32,
@@ -836,7 +872,7 @@ unsafe fn neon_copy_winner_state(
 /// `xq_off` is the offset into `nsq.xq` for output.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
-unsafe fn neon_noise_shape_quantizer_del_dec(
+fn neon_noise_shape_quantizer_del_dec(
     nsq: &mut silk_nsq_state,
     dd: &mut NeonDelDecStates,
     signal_type: i32,
@@ -885,13 +921,15 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
     {
         let mut j = 0i32;
         while j < MAX_SHAPE_LPC_ORDER - 7 {
-            let t = vld1q_s16(ar_shp_q13.as_ptr().add(j as usize));
-            vst1q_s32(
-                ar_shp_q28.as_mut_ptr().add(j as usize),
+            let t = ld1q_s16(ar_shp_q13, j as usize);
+            st1q_s32(
+                &mut ar_shp_q28,
+                j as usize,
                 vshll_n_s16::<15>(vget_low_s16(t)),
             );
-            vst1q_s32(
-                ar_shp_q28.as_mut_ptr().add(j as usize + 4),
+            st1q_s32(
+                &mut ar_shp_q28,
+                j as usize + 4,
                 vshll_n_s16::<15>(vget_high_s16(t)),
             );
             j += 8;
@@ -939,27 +977,27 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
         }
 
         // PRNG
-        let mut seed_v = vld1q_s32(dd.seed.as_ptr());
+        let mut seed_v = ld1q_s32(&dd.seed, 0);
         seed_v =
             vreinterpretq_s32_u32(vmlaq_u32(rand_inc, vreinterpretq_u32_s32(seed_v), rand_mul));
-        vst1q_s32(dd.seed.as_mut_ptr(), seed_v);
+        st1q_s32(&mut dd.seed, 0, seed_v);
 
         // Short-term prediction (NEON)
-        let buf_ptr = dd.s_lpc_q14[NSQ_LPC_BUF_LENGTH - 16 + _i..].as_ptr();
-        let mut lpc_v = neon_short_prediction_local(buf_ptr, &a_q12_arch, predict_order);
+        let rows = &dd.s_lpc_q14[NSQ_LPC_BUF_LENGTH - 16 + _i..];
+        let mut lpc_v = neon_short_prediction_local(rows, &a_q12_arch, predict_order);
         lpc_v = vshlq_n_s32::<4>(lpc_v);
 
         // Noise shape feedback
         let mut tmp2_v = neon_smlawb_lane0(
-            vld1q_s32(dd.diff_q14.as_ptr()),
-            vld1q_s32(dd.s_ar2_q14[0].as_ptr()),
+            ld1q_s32(&dd.diff_q14, 0),
+            ld1q_s32(&dd.s_ar2_q14[0], 0),
             warping_v,
         );
-        let mut tmp1_v = vsubq_s32(vld1q_s32(dd.s_ar2_q14[1].as_ptr()), tmp2_v);
-        tmp1_v = neon_smlawb_lane0(vld1q_s32(dd.s_ar2_q14[0].as_ptr()), tmp1_v, warping_v);
-        vst1q_s32(dd.s_ar2_q14[0].as_mut_ptr(), tmp2_v);
+        let mut tmp1_v = vsubq_s32(ld1q_s32(&dd.s_ar2_q14[1], 0), tmp2_v);
+        tmp1_v = neon_smlawb_lane0(ld1q_s32(&dd.s_ar2_q14[0], 0), tmp1_v, warping_v);
+        st1q_s32(&mut dd.s_ar2_q14[0], 0, tmp2_v);
 
-        let mut ar_v2 = vld1_s32(ar_shp_q28.as_ptr());
+        let mut ar_v2 = ld1_s32(&ar_shp_q28, 0);
         let mut n_ar_v = vaddq_s32(
             vdupq_n_s32(shaping_order >> 1),
             vqdmulhq_lane_s32::<0>(tmp2_v, ar_v2),
@@ -967,50 +1005,43 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
 
         let mut j = 2i32;
         while j < shaping_order {
-            tmp2_v = vsubq_s32(vld1q_s32(dd.s_ar2_q14[j as usize].as_ptr()), tmp1_v);
+            tmp2_v = vsubq_s32(ld1q_s32(&dd.s_ar2_q14[j as usize], 0), tmp1_v);
             tmp2_v = neon_smlawb_lane0(
-                vld1q_s32(dd.s_ar2_q14[(j - 1) as usize].as_ptr()),
+                ld1q_s32(&dd.s_ar2_q14[(j - 1) as usize], 0),
                 tmp2_v,
                 warping_v,
             );
-            vst1q_s32(dd.s_ar2_q14[(j - 1) as usize].as_mut_ptr(), tmp1_v);
+            st1q_s32(&mut dd.s_ar2_q14[(j - 1) as usize], 0, tmp1_v);
             n_ar_v = vaddq_s32(n_ar_v, vqdmulhq_lane_s32::<1>(tmp1_v, ar_v2));
 
-            tmp1_v = vsubq_s32(vld1q_s32(dd.s_ar2_q14[(j + 1) as usize].as_ptr()), tmp2_v);
-            tmp1_v = neon_smlawb_lane0(
-                vld1q_s32(dd.s_ar2_q14[j as usize].as_ptr()),
-                tmp1_v,
-                warping_v,
-            );
-            vst1q_s32(dd.s_ar2_q14[j as usize].as_mut_ptr(), tmp2_v);
-            ar_v2 = vld1_s32(ar_shp_q28.as_ptr().add(j as usize));
+            tmp1_v = vsubq_s32(ld1q_s32(&dd.s_ar2_q14[(j + 1) as usize], 0), tmp2_v);
+            tmp1_v = neon_smlawb_lane0(ld1q_s32(&dd.s_ar2_q14[j as usize], 0), tmp1_v, warping_v);
+            st1q_s32(&mut dd.s_ar2_q14[j as usize], 0, tmp2_v);
+            ar_v2 = ld1_s32(&ar_shp_q28, j as usize);
             n_ar_v = vaddq_s32(n_ar_v, vqdmulhq_lane_s32::<0>(tmp2_v, ar_v2));
 
             j += 2;
         }
-        vst1q_s32(
-            dd.s_ar2_q14[(shaping_order - 1) as usize].as_mut_ptr(),
-            tmp1_v,
-        );
+        st1q_s32(&mut dd.s_ar2_q14[(shaping_order - 1) as usize], 0, tmp1_v);
         n_ar_v = vaddq_s32(n_ar_v, vqdmulhq_lane_s32::<1>(tmp1_v, ar_v2));
         n_ar_v = vshlq_n_s32::<1>(n_ar_v); // Q11 -> Q12
         n_ar_v = vaddq_s32(
             n_ar_v,
             vqdmulhq_n_s32(
-                vld1q_s32(dd.lf_ar_q14.as_ptr()),
+                ld1q_s32(&dd.lf_ar_q14, 0),
                 ((tilt_q14 as u32) << 16) as i32 >> 1,
             ),
         );
         n_ar_v = vshlq_n_s32::<2>(n_ar_v); // Q12 -> Q14
 
         let mut n_lf_v = vqdmulhq_n_s32(
-            vld1q_s32(dd.shape_q14[*smpl_buf_idx as usize].as_ptr()),
+            ld1q_s32(&dd.shape_q14[*smpl_buf_idx as usize], 0),
             lf_shp_q29,
         );
         n_lf_v = vaddq_s32(
             n_lf_v,
             vqdmulhq_n_s32(
-                vld1q_s32(dd.lf_ar_q14.as_ptr()),
+                ld1q_s32(&dd.lf_ar_q14, 0),
                 ((lf_shp_q14 >> 16) as u32 as i32) << 15,
             ),
         );
@@ -1097,19 +1128,19 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
             rd2 = vmlal_s16(rd2, rr2, rr2);
             rd2 = vshrq_n_s32::<10>(rd2);
 
-            let rd_v = vld1q_s32(dd.rd_q10.as_ptr());
+            let rd_v = ld1q_s32(&dd.rd_q10, 0);
             let best_rd = vaddq_s32(rd_v, vminq_s32(rd1, rd2));
             let second_rd = vaddq_s32(rd_v, vmaxq_s32(rd1, rd2));
-            vst1q_s32(ss[0].rd_q10.as_mut_ptr(), best_rd);
-            vst1q_s32(ss[1].rd_q10.as_mut_ptr(), second_rd);
+            st1q_s32(&mut ss[0].rd_q10, 0, best_rd);
+            st1q_s32(&mut ss[1].rd_q10, 0, second_rd);
 
             let cmp = vcltq_s32(rd1, rd2);
             let q1w = vmovl_s16(q1_s16);
             let q2w = vmovl_s16(q2_s16);
             q_best = vbslq_s32(cmp, q1w, q2w);
             q_second = vbslq_s32(cmp, q2w, q1w);
-            vst1q_s32(ss[0].q_q10.as_mut_ptr(), q_best);
-            vst1q_s32(ss[1].q_q10.as_mut_ptr(), q_second);
+            st1q_s32(&mut ss[0].q_q10, 0, q_best);
+            st1q_s32(&mut ss[1].q_q10, 0, q_second);
         }
 
         // Update states for best (sample 0)
@@ -1118,12 +1149,12 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
             let lpc_exc = vaddq_s32(exc, vdupq_n_s32(ltp_pred));
             let xq_v = vaddq_s32(lpc_exc, lpc_v);
             let diff = vsubq_s32(xq_v, vshlq_n_s32::<4>(vdupq_n_s32(x_q10_i)));
-            vst1q_s32(ss[0].diff_q14.as_mut_ptr(), diff);
+            st1q_s32(&mut ss[0].diff_q14, 0, diff);
             let slf = vsubq_s32(diff, n_ar_v);
-            vst1q_s32(ss[0].s_ltp_shp_q14.as_mut_ptr(), vsubq_s32(slf, n_lf_v));
-            vst1q_s32(ss[0].lf_ar_q14.as_mut_ptr(), slf);
-            vst1q_s32(ss[0].lpc_exc_q14.as_mut_ptr(), lpc_exc);
-            vst1q_s32(ss[0].xq_q14.as_mut_ptr(), xq_v);
+            st1q_s32(&mut ss[0].s_ltp_shp_q14, 0, vsubq_s32(slf, n_lf_v));
+            st1q_s32(&mut ss[0].lf_ar_q14, 0, slf);
+            st1q_s32(&mut ss[0].lpc_exc_q14, 0, lpc_exc);
+            st1q_s32(&mut ss[0].xq_q14, 0, xq_v);
         }
         // Update states for second-best (sample 1)
         {
@@ -1131,12 +1162,12 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
             let lpc_exc = vaddq_s32(exc, vdupq_n_s32(ltp_pred));
             let xq_v = vaddq_s32(lpc_exc, lpc_v);
             let diff = vsubq_s32(xq_v, vshlq_n_s32::<4>(vdupq_n_s32(x_q10_i)));
-            vst1q_s32(ss[1].diff_q14.as_mut_ptr(), diff);
+            st1q_s32(&mut ss[1].diff_q14, 0, diff);
             let slf = vsubq_s32(diff, n_ar_v);
-            vst1q_s32(ss[1].s_ltp_shp_q14.as_mut_ptr(), vsubq_s32(slf, n_lf_v));
-            vst1q_s32(ss[1].lf_ar_q14.as_mut_ptr(), slf);
-            vst1q_s32(ss[1].lpc_exc_q14.as_mut_ptr(), lpc_exc);
-            vst1q_s32(ss[1].xq_q14.as_mut_ptr(), xq_v);
+            st1q_s32(&mut ss[1].s_ltp_shp_q14, 0, vsubq_s32(slf, n_lf_v));
+            st1q_s32(&mut ss[1].lf_ar_q14, 0, slf);
+            st1q_s32(&mut ss[1].lpc_exc_q14, 0, lpc_exc);
+            st1q_s32(&mut ss[1].xq_q14, 0, xq_v);
         }
 
         *smpl_buf_idx = if *smpl_buf_idx != 0 {
@@ -1174,16 +1205,16 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
         let winner_rand = dd.rand_state[last_idx][winner];
         {
             let t = vmvnq_u32(vceqq_s32(
-                vld1q_s32(dd.rand_state[last_idx].as_ptr()),
+                ld1q_s32(&dd.rand_state[last_idx], 0),
                 vdupq_n_s32(winner_rand),
             ));
             let penalty = vshrq_n_u32::<5>(t);
-            let mut s0r = vld1q_s32(ss[0].rd_q10.as_ptr());
-            let mut s1r = vld1q_s32(ss[1].rd_q10.as_ptr());
+            let mut s0r = ld1q_s32(&ss[0].rd_q10, 0);
+            let mut s1r = ld1q_s32(&ss[1].rd_q10, 0);
             s0r = vaddq_s32(s0r, vreinterpretq_s32_u32(penalty));
             s1r = vaddq_s32(s1r, vreinterpretq_s32_u32(penalty));
-            vst1q_s32(ss[0].rd_q10.as_mut_ptr(), s0r);
-            vst1q_s32(ss[1].rd_q10.as_mut_ptr(), s1r);
+            st1q_s32(&mut ss[0].rd_q10, 0, s0r);
+            st1q_s32(&mut ss[1].rd_q10, 0, s1r);
 
             let mut rd_max = ss[0].rd_q10[0];
             let mut rd_min2 = ss[1].rd_q10[0];
@@ -1247,38 +1278,39 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
         nsq.s_ltp_buf_idx += 1;
 
         // Update all states with best candidate
-        vst1q_s32(
-            dd.lf_ar_q14.as_mut_ptr(),
-            vld1q_s32(ss[0].lf_ar_q14.as_ptr()),
+        st1q_s32(&mut dd.lf_ar_q14, 0, ld1q_s32(&ss[0].lf_ar_q14, 0));
+        st1q_s32(&mut dd.diff_q14, 0, ld1q_s32(&ss[0].diff_q14, 0));
+        st1q_s32(
+            &mut dd.s_lpc_q14[NSQ_LPC_BUF_LENGTH + _i],
+            0,
+            ld1q_s32(&ss[0].xq_q14, 0),
         );
-        vst1q_s32(dd.diff_q14.as_mut_ptr(), vld1q_s32(ss[0].diff_q14.as_ptr()));
-        vst1q_s32(
-            dd.s_lpc_q14[NSQ_LPC_BUF_LENGTH + _i].as_mut_ptr(),
-            vld1q_s32(ss[0].xq_q14.as_ptr()),
+        st1q_s32(
+            &mut dd.xq_q14[*smpl_buf_idx as usize],
+            0,
+            ld1q_s32(&ss[0].xq_q14, 0),
         );
-        vst1q_s32(
-            dd.xq_q14[*smpl_buf_idx as usize].as_mut_ptr(),
-            vld1q_s32(ss[0].xq_q14.as_ptr()),
+        let q_v = ld1q_s32(&ss[0].q_q10, 0);
+        st1q_s32(&mut dd.q_q10[*smpl_buf_idx as usize], 0, q_v);
+        st1q_s32(
+            &mut dd.pred_q15[*smpl_buf_idx as usize],
+            0,
+            vshlq_n_s32::<1>(ld1q_s32(&ss[0].lpc_exc_q14, 0)),
         );
-        let q_v = vld1q_s32(ss[0].q_q10.as_ptr());
-        vst1q_s32(dd.q_q10[*smpl_buf_idx as usize].as_mut_ptr(), q_v);
-        vst1q_s32(
-            dd.pred_q15[*smpl_buf_idx as usize].as_mut_ptr(),
-            vshlq_n_s32::<1>(vld1q_s32(ss[0].lpc_exc_q14.as_ptr())),
-        );
-        vst1q_s32(
-            dd.shape_q14[*smpl_buf_idx as usize].as_mut_ptr(),
-            vld1q_s32(ss[0].s_ltp_shp_q14.as_ptr()),
+        st1q_s32(
+            &mut dd.shape_q14[*smpl_buf_idx as usize],
+            0,
+            ld1q_s32(&ss[0].s_ltp_shp_q14, 0),
         );
 
         let q_rounded = vrshrq_n_s32::<10>(q_v);
         let seed_upd = vreinterpretq_s32_u32(vaddq_u32(
-            vreinterpretq_u32_s32(vld1q_s32(dd.seed.as_ptr())),
+            vreinterpretq_u32_s32(ld1q_s32(&dd.seed, 0)),
             vreinterpretq_u32_s32(q_rounded),
         ));
-        vst1q_s32(dd.seed.as_mut_ptr(), seed_upd);
-        vst1q_s32(dd.rand_state[*smpl_buf_idx as usize].as_mut_ptr(), seed_upd);
-        vst1q_s32(dd.rd_q10.as_mut_ptr(), vld1q_s32(ss[0].rd_q10.as_ptr()));
+        st1q_s32(&mut dd.seed, 0, seed_upd);
+        st1q_s32(&mut dd.rand_state[*smpl_buf_idx as usize], 0, seed_upd);
+        st1q_s32(&mut dd.rd_q10, 0, ld1q_s32(&ss[0].rd_q10, 0));
         delayed_gain_q10[*smpl_buf_idx as usize] = gain_q10;
     }
 
@@ -1290,7 +1322,7 @@ unsafe fn neon_noise_shape_quantizer_del_dec(
 /// NEON scale_states for del_dec quantizer.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
-unsafe fn neon_scale_states(
+fn neon_scale_states(
     cfg: &NsqConfig,
     nsq: &mut silk_nsq_state,
     dd: &mut NeonDelDecStates,
@@ -1312,10 +1344,9 @@ unsafe fn neon_scale_states(
     // The loop below reads x16[..subfr_length] and writes x_sc_q10[..subfr_length].
     assert!(x16.len() >= cfg.subfr_length && x_sc_q10.len() >= cfg.subfr_length);
     neon_smulww_loop(
-        x16.as_ptr(),
+        &x16[..cfg.subfr_length],
         inv_gain_q26,
-        x_sc_q10.as_mut_ptr(),
-        cfg.subfr_length as i32,
+        &mut x_sc_q10[..cfg.subfr_length],
     );
 
     if nsq.rewhite_flag != 0 {
@@ -1327,13 +1358,8 @@ unsafe fn neon_scale_states(
         assert!(nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2 >= 0);
         assert!(nsq.s_ltp_buf_idx as usize <= s_ltp.len().min(s_ltp_q15.len()));
         let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
-        let count = lag + LTP_ORDER as i32 / 2;
-        neon_smulww_loop(
-            s_ltp.as_ptr().add(start),
-            inv_gain_q31,
-            s_ltp_q15.as_mut_ptr().add(start),
-            count,
-        );
+        let end = nsq.s_ltp_buf_idx as usize;
+        neon_smulww_loop(&s_ltp[start..end], inv_gain_q31, &mut s_ltp_q15[start..end]);
     }
 
     if gains_q16[subfr as usize] != nsq.prev_gain_q16 {
@@ -1353,41 +1379,37 @@ unsafe fn neon_scale_states(
 
             let shp_start = (nsq.s_ltp_shp_buf_idx - cfg.ltp_mem_length as i32) as usize;
             let shp_end = nsq.s_ltp_shp_buf_idx as usize;
-            let mut ii = shp_start;
-            while ii + 7 < shp_end {
-                neon_smulww_small_8(nsq.s_ltp_shp_q14.as_mut_ptr().add(ii), gv);
-                ii += 8;
+            let mut shp = nsq.s_ltp_shp_q14[shp_start..shp_end].chunks_exact_mut(8);
+            for v8 in shp.by_ref() {
+                neon_smulww_small_8(v8, gv);
             }
-            while ii < shp_end {
-                nsq.s_ltp_shp_q14[ii] = silk_smulww(gain_adj, nsq.s_ltp_shp_q14[ii]);
-                ii += 1;
+            for v in shp.into_remainder() {
+                *v = silk_smulww(gain_adj, *v);
             }
 
             if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
                 let ps = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
                 let pe = (nsq.s_ltp_buf_idx - decision_delay) as usize;
-                let mut ii = ps;
-                while ii + 7 < pe {
-                    neon_smulww_small_8(s_ltp_q15.as_mut_ptr().add(ii), gv);
-                    ii += 8;
+                let mut ltp = s_ltp_q15[ps..pe].chunks_exact_mut(8);
+                for v8 in ltp.by_ref() {
+                    neon_smulww_small_8(v8, gv);
                 }
-                while ii < pe {
-                    s_ltp_q15[ii] = silk_smulww(gain_adj, s_ltp_q15[ii]);
-                    ii += 1;
+                for v in ltp.into_remainder() {
+                    *v = silk_smulww(gain_adj, *v);
                 }
             }
 
-            neon_smulww_small_4(dd.lf_ar_q14.as_mut_ptr(), gv);
-            neon_smulww_small_4(dd.diff_q14.as_mut_ptr(), gv);
+            neon_smulww_small_4(&mut dd.lf_ar_q14, gv);
+            neon_smulww_small_4(&mut dd.diff_q14, gv);
             for ii in 0..NSQ_LPC_BUF_LENGTH {
-                neon_smulww_small_4(dd.s_lpc_q14[ii].as_mut_ptr(), gv);
+                neon_smulww_small_4(&mut dd.s_lpc_q14[ii], gv);
             }
             for ii in 0..MAX_SHAPE_LPC_ORDER as usize {
-                neon_smulww_small_4(dd.s_ar2_q14[ii].as_mut_ptr(), gv);
+                neon_smulww_small_4(&mut dd.s_ar2_q14[ii], gv);
             }
             for ii in 0..DECISION_DELAY as usize {
-                neon_smulww_small_4(dd.pred_q15[ii].as_mut_ptr(), gv);
-                neon_smulww_small_4(dd.shape_q14[ii].as_mut_ptr(), gv);
+                neon_smulww_small_4(&mut dd.pred_q15[ii], gv);
+                neon_smulww_small_4(&mut dd.shape_q14[ii], gv);
             }
         } else {
             let mut gv = vdup_n_s32(((gain_adj & 0x0000FFFF) as u32 as i32) << 15);
@@ -1395,41 +1417,37 @@ unsafe fn neon_scale_states(
 
             let shp_start = (nsq.s_ltp_shp_buf_idx - cfg.ltp_mem_length as i32) as usize;
             let shp_end = nsq.s_ltp_shp_buf_idx as usize;
-            let mut ii = shp_start;
-            while ii + 7 < shp_end {
-                neon_smulww_8(nsq.s_ltp_shp_q14.as_mut_ptr().add(ii), gv);
-                ii += 8;
+            let mut shp = nsq.s_ltp_shp_q14[shp_start..shp_end].chunks_exact_mut(8);
+            for v8 in shp.by_ref() {
+                neon_smulww_8(v8, gv);
             }
-            while ii < shp_end {
-                nsq.s_ltp_shp_q14[ii] = silk_smulww(gain_adj, nsq.s_ltp_shp_q14[ii]);
-                ii += 1;
+            for v in shp.into_remainder() {
+                *v = silk_smulww(gain_adj, *v);
             }
 
             if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
                 let ps = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
                 let pe = (nsq.s_ltp_buf_idx - decision_delay) as usize;
-                let mut ii = ps;
-                while ii + 7 < pe {
-                    neon_smulww_8(s_ltp_q15.as_mut_ptr().add(ii), gv);
-                    ii += 8;
+                let mut ltp = s_ltp_q15[ps..pe].chunks_exact_mut(8);
+                for v8 in ltp.by_ref() {
+                    neon_smulww_8(v8, gv);
                 }
-                while ii < pe {
-                    s_ltp_q15[ii] = silk_smulww(gain_adj, s_ltp_q15[ii]);
-                    ii += 1;
+                for v in ltp.into_remainder() {
+                    *v = silk_smulww(gain_adj, *v);
                 }
             }
 
-            neon_smulww_4(dd.lf_ar_q14.as_mut_ptr(), gv);
-            neon_smulww_4(dd.diff_q14.as_mut_ptr(), gv);
+            neon_smulww_4(&mut dd.lf_ar_q14, gv);
+            neon_smulww_4(&mut dd.diff_q14, gv);
             for ii in 0..NSQ_LPC_BUF_LENGTH {
-                neon_smulww_4(dd.s_lpc_q14[ii].as_mut_ptr(), gv);
+                neon_smulww_4(&mut dd.s_lpc_q14[ii], gv);
             }
             for ii in 0..MAX_SHAPE_LPC_ORDER as usize {
-                neon_smulww_4(dd.s_ar2_q14[ii].as_mut_ptr(), gv);
+                neon_smulww_4(&mut dd.s_ar2_q14[ii], gv);
             }
             for ii in 0..DECISION_DELAY as usize {
-                neon_smulww_4(dd.pred_q15[ii].as_mut_ptr(), gv);
-                neon_smulww_4(dd.shape_q14[ii].as_mut_ptr(), gv);
+                neon_smulww_4(&mut dd.pred_q15[ii], gv);
+                neon_smulww_4(&mut dd.shape_q14[ii], gv);
             }
         }
 
@@ -1439,12 +1457,9 @@ unsafe fn neon_scale_states(
 
 /// NEON nsq del_dec: complete outer function replacing `silk_nsq_del_dec_c`
 /// when 2 < n_states_delayed_decision <= 4 on aarch64.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn silk_nsq_del_dec_neon(
+pub fn silk_nsq_del_dec_neon(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -1475,26 +1490,18 @@ pub unsafe fn silk_nsq_del_dec_neon(
         dd.seed[k] = (k as i32 + ps_indices.seed as i32) & 3;
         dd.seed_init[k] = dd.seed[k];
     }
-    vst1q_s32(
-        dd.lf_ar_q14.as_mut_ptr(),
-        vld1q_dup_s32(&nsq.s_lf_ar_shp_q14),
-    );
-    vst1q_s32(dd.diff_q14.as_mut_ptr(), vld1q_dup_s32(&nsq.s_diff_shp_q14));
-    vst1q_s32(
-        dd.shape_q14[0].as_mut_ptr(),
-        vld1q_dup_s32(&nsq.s_ltp_shp_q14[ltp_mem_len - 1]),
+    st1q_s32(&mut dd.lf_ar_q14, 0, vdupq_n_s32(nsq.s_lf_ar_shp_q14));
+    st1q_s32(&mut dd.diff_q14, 0, vdupq_n_s32(nsq.s_diff_shp_q14));
+    st1q_s32(
+        &mut dd.shape_q14[0],
+        0,
+        vdupq_n_s32(nsq.s_ltp_shp_q14[ltp_mem_len - 1]),
     );
     for ii in 0..NSQ_LPC_BUF_LENGTH {
-        vst1q_s32(
-            dd.s_lpc_q14[ii].as_mut_ptr(),
-            vld1q_dup_s32(&nsq.s_lpc_q14[ii]),
-        );
+        st1q_s32(&mut dd.s_lpc_q14[ii], 0, vdupq_n_s32(nsq.s_lpc_q14[ii]));
     }
     for ii in 0..nsq.s_ar2_q14.len() {
-        vst1q_s32(
-            dd.s_ar2_q14[ii].as_mut_ptr(),
-            vld1q_dup_s32(&nsq.s_ar2_q14[ii]),
-        );
+        st1q_s32(&mut dd.s_ar2_q14[ii], 0, vdupq_n_s32(nsq.s_ar2_q14[ii]));
     }
 
     let offset_q10 = SILK_QUANTIZATION_OFFSETS_Q10[(ps_indices.signal_type as i32 >> 1) as usize]
@@ -1558,9 +1565,9 @@ pub unsafe fn silk_nsq_del_dec_neon(
                         }
                     }
                     dd.rd_q10[winner] -= SILK_INT32_MAX >> 4;
-                    let mut rv = vld1q_s32(dd.rd_q10.as_ptr());
+                    let mut rv = ld1q_s32(&dd.rd_q10, 0);
                     rv = vaddq_s32(rv, vdupq_n_s32(SILK_INT32_MAX >> 4));
-                    vst1q_s32(dd.rd_q10.as_mut_ptr(), rv);
+                    st1q_s32(&mut dd.rd_q10, 0, rv);
 
                     neon_copy_winner_state(
                         &dd,
@@ -1674,11 +1681,11 @@ pub unsafe fn silk_nsq_del_dec_neon(
     let mut t_v = vdupq_n_s32(0);
     let mut ii = 0usize;
     while ii + 3 < NSQ_LPC_BUF_LENGTH {
-        t_v = vld1q_lane_s32::<0>(&dd.s_lpc_q14[ii][winner], t_v);
-        t_v = vld1q_lane_s32::<1>(&dd.s_lpc_q14[ii + 1][winner], t_v);
-        t_v = vld1q_lane_s32::<2>(&dd.s_lpc_q14[ii + 2][winner], t_v);
-        t_v = vld1q_lane_s32::<3>(&dd.s_lpc_q14[ii + 3][winner], t_v);
-        vst1q_s32(nsq.s_lpc_q14.as_mut_ptr().add(ii), t_v);
+        t_v = vsetq_lane_s32::<0>(dd.s_lpc_q14[ii][winner], t_v);
+        t_v = vsetq_lane_s32::<1>(dd.s_lpc_q14[ii + 1][winner], t_v);
+        t_v = vsetq_lane_s32::<2>(dd.s_lpc_q14[ii + 2][winner], t_v);
+        t_v = vsetq_lane_s32::<3>(dd.s_lpc_q14[ii + 3][winner], t_v);
+        st1q_s32(&mut nsq.s_lpc_q14, ii, t_v);
         ii += 4;
     }
     while ii < NSQ_LPC_BUF_LENGTH {
@@ -1690,11 +1697,11 @@ pub unsafe fn silk_nsq_del_dec_neon(
     let sar2_len = nsq.s_ar2_q14.len();
     ii = 0;
     while ii + 3 < sar2_len {
-        t_v = vld1q_lane_s32::<0>(&dd.s_ar2_q14[ii][winner], t_v);
-        t_v = vld1q_lane_s32::<1>(&dd.s_ar2_q14[ii + 1][winner], t_v);
-        t_v = vld1q_lane_s32::<2>(&dd.s_ar2_q14[ii + 2][winner], t_v);
-        t_v = vld1q_lane_s32::<3>(&dd.s_ar2_q14[ii + 3][winner], t_v);
-        vst1q_s32(nsq.s_ar2_q14.as_mut_ptr().add(ii), t_v);
+        t_v = vsetq_lane_s32::<0>(dd.s_ar2_q14[ii][winner], t_v);
+        t_v = vsetq_lane_s32::<1>(dd.s_ar2_q14[ii + 1][winner], t_v);
+        t_v = vsetq_lane_s32::<2>(dd.s_ar2_q14[ii + 2][winner], t_v);
+        t_v = vsetq_lane_s32::<3>(dd.s_ar2_q14[ii + 3][winner], t_v);
+        st1q_s32(&mut nsq.s_ar2_q14, ii, t_v);
         ii += 4;
     }
     while ii < sar2_len {
