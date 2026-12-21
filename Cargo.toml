@@ -28,25 +28,15 @@ debug = true
 
 [dependencies]
 # for complex numbers impl
-num-traits = "0.2.16"
-num-complex = { version = "0.4.1", features = ["bytemuck"] }
+num-complex = { version = "0.4.6", features = ["bytemuck"] }
 
 # for casting slices between different types
 bytemuck = "1.16.1"
 
-# for slicing arrays to other arrays
-arrayref = "0.3.7"
-
 nalgebra = "0.33.0"
-
-# iterate over stuff
-itertools = "0.13.0"
 
 # idiomatic error types
 thiserror = "2"
-
-# for dumping data in ent-dump
-hex = { version = "0.4.3", optional = true }
 
 [target.'cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
 # runtime CPU feature detection for the simd feature
@@ -101,7 +91,7 @@ simd = ["dep:cpufeatures"]
 
 # dumps calls to entropy coder to console for easier upstream divergence debugging
 # (it's not _only_ entropy coder actually, there are some additional prints where it was found necessary)
-ent-dump = ["hex"]
+ent-dump = []
 
 # Hooks for the parity tools: the arch cap and accessors for custom codec state.
 internals = []

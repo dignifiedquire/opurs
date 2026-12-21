@@ -12,7 +12,6 @@
 use std::ops::Neg as _;
 
 use num_complex::Complex;
-use num_traits::Zero as _;
 
 use crate::celt::kiss_fft::{KissFftState, opus_fft_impl};
 
@@ -64,7 +63,7 @@ pub fn mdct_forward(
     // n4 = mdct_size / 4; max 960 (QEXT 96kHz).
     const MAX_N4: usize = 960;
     debug_assert!(n4 <= MAX_N4);
-    let mut f = [Complex::zero(); MAX_N4];
+    let mut f = [Complex::ZERO; MAX_N4];
 
     /* Consider the input to be composed of four blocks: [a, b, c, d] */
     /* Window, shuffle, fold */
@@ -103,7 +102,7 @@ pub fn mdct_forward(
         }
     }
 
-    let mut f2 = [Complex::zero(); MAX_N4];
+    let mut f2 = [Complex::ZERO; MAX_N4];
 
     /* Pre-rotation */
     {

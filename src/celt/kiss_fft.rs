@@ -4,7 +4,6 @@
 
 #![forbid(unsafe_code)]
 
-use num_traits::Zero;
 /// Upstream C: celt/kiss_fft.h:kiss_fft_cpx
 pub type KissFftCpx = num_complex::Complex32;
 /// Upstream C: celt/kiss_fft.h:kiss_twiddle_cpx
@@ -74,7 +73,7 @@ fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, 
             chunk[3].im = scratch0.im + scratch1.re;
         }
     } else {
-        let mut scratch: [KissFftCpx; 6] = [KissFftCpx::zero(); 6];
+        let mut scratch: [KissFftCpx; 6] = [KissFftCpx::ZERO; 6];
         let m = m as usize;
         let m2 = 2 * m;
         let m3 = 3 * m;
@@ -108,7 +107,7 @@ fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, 
 fn kf_bfly3(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, n: i32, mm: i32) {
     let m = m as usize;
     let m2 = 2 * m;
-    let mut scratch: [KissFftCpx; 5] = [KissFftCpx::zero(); 5];
+    let mut scratch: [KissFftCpx; 5] = [KissFftCpx::ZERO; 5];
     let epi3 = st.twiddles[fstride * m];
     let tw = st.twiddles;
     for i in 0..n {
@@ -138,7 +137,7 @@ fn kf_bfly3(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, 
 /// Upstream C: celt/kiss_fft.c:kf_bfly5
 #[inline]
 fn kf_bfly5(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, n: i32, mm: i32) {
-    let mut scratch: [KissFftCpx; 13] = [KissFftCpx::zero(); 13];
+    let mut scratch: [KissFftCpx; 13] = [KissFftCpx::ZERO; 13];
     let ya = st.twiddles[fstride * m as usize];
     let yb = st.twiddles[fstride * m as usize * 2];
     let tw = st.twiddles;

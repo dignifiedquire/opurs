@@ -2,8 +2,6 @@
 //!
 //! Upstream c: `silk/float/pitch_analysis_core_FLP.c`
 
-use arrayref::array_mut_ref;
-
 use crate::{
     arch::Arch,
     celt::pitch::celt_pitch_xcorr,
@@ -108,7 +106,7 @@ pub fn silk_pitch_analysis_core_flp(
             &mut frame_16_fix[..frame_length as usize],
             &frame[..frame_length as usize],
         );
-        let filt_state = array_mut_ref![filt_state, 0, 2];
+        let [filt_state @ .., _, _, _, _] = &mut filt_state;
         filt_state.fill(0);
         silk_resampler_down2(
             filt_state,
@@ -143,7 +141,7 @@ pub fn silk_pitch_analysis_core_flp(
         );
     }
     {
-        let filt_state = array_mut_ref![filt_state, 0, 2];
+        let [filt_state @ .., _, _, _, _] = &mut filt_state;
         filt_state.fill(0);
         silk_resampler_down2(
             filt_state,
