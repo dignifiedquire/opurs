@@ -14,7 +14,7 @@ use crate::dnn::vec::{SparseIndex, MAX_INT8_COLS};
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod x86;
 
-#[cfg(target_arch = "aarch64")]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 mod aarch64;
 
 /// Returns whether the target or the CPU has SSE2, the condition for the SSE2 kernels.
@@ -47,11 +47,12 @@ pub fn sgemv(
     assert!(cols
         .checked_mul(col_stride)
         .is_some_and(|n| n <= weights.len()));
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        aarch64::sgemv_neon_dispatch(out, weights, rows, cols, col_stride, x);
+        // SAFETY: this code compiles only for targets that enable NEON.
+        unsafe { aarch64::sgemv_neon(out, weights, rows, cols, col_stride, x) };
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -82,11 +83,12 @@ pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32],
     assert!(out.len() >= rows && x.len() >= idx.cols());
     assert!(idx.blocks().checked_mul(32).is_some_and(|n| n <= w.len()));
     let idx = idx.as_slice();
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        aarch64::sparse_sgemv8x4_neon_dispatch(out, w, idx, rows, x);
+        // SAFETY: this code compiles only for targets that enable NEON.
+        unsafe { aarch64::sparse_sgemv8x4_neon(out, w, idx, rows, x) };
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -124,16 +126,19 @@ pub fn cgemv8x4(
     assert!(rows.is_multiple_of(8) && cols.is_multiple_of(4) && cols <= MAX_INT8_COLS);
     assert!(x.len() >= cols && out.len() >= rows && scale.len() >= rows);
     assert!(rows.checked_mul(cols).is_some_and(|n| n <= w.len()));
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         if _arch.has_dotprod() {
-            aarch64::cgemv8x4_dotprod_dispatch(out, w, scale, rows, cols, x);
+            // SAFETY: `_arch.has_dotprod()` holds only when runtime detection found DOTPROD, because
+            // other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { aarch64::cgemv8x4_dotprod(out, w, scale, rows, cols, x) };
         } else {
-            aarch64::cgemv8x4_neon_dispatch(out, w, scale, rows, cols, x);
+            // SAFETY: this code compiles only for targets that enable NEON.
+            unsafe { aarch64::cgemv8x4_neon(out, w, scale, rows, cols, x) };
         }
     }
 
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -181,16 +186,19 @@ pub fn sparse_cgemv8x4(
     assert!(out.len() >= rows && scale.len() >= rows);
     assert!(idx.blocks().checked_mul(32).is_some_and(|n| n <= w.len()));
     let idx = idx.as_slice();
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         if _arch.has_dotprod() {
-            aarch64::sparse_cgemv8x4_dotprod_dispatch(out, w, idx, scale, rows, cols, x);
+            // SAFETY: `_arch.has_dotprod()` holds only when runtime detection found DOTPROD, because
+            // other crates cannot construct a SIMD tier of `Arch`.
+            unsafe { aarch64::sparse_cgemv8x4_dotprod(out, w, idx, scale, rows, cols, x) };
         } else {
-            aarch64::sparse_cgemv8x4_neon_dispatch(out, w, idx, scale, rows, cols, x);
+            // SAFETY: this code compiles only for targets that enable NEON.
+            unsafe { aarch64::sparse_cgemv8x4_neon(out, w, idx, scale, rows, cols, x) };
         }
     }
 
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -234,11 +242,12 @@ pub fn sparse_cgemv8x4(
 /// reciprocal) rather than true division, producing slightly different results.
 #[inline]
 pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        aarch64::tanh_approx_neon_dispatch(x)
+        // SAFETY: this code compiles only for targets that enable NEON.
+        unsafe { aarch64::tanh_approx_neon(x) }
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -264,11 +273,12 @@ pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
 /// On x86 with AVX2: broadcasts into __m256, calls sigmoid8_approx, extracts lane 0.
 #[inline]
 pub fn sigmoid_approx(x: f32, _arch: Arch) -> f32 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        aarch64::sigmoid_approx_neon_dispatch(x)
+        // SAFETY: this code compiles only for targets that enable NEON.
+        unsafe { aarch64::sigmoid_approx_neon(x) }
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -294,11 +304,12 @@ pub fn sigmoid_approx(x: f32, _arch: Arch) -> f32 {
 /// On x86 with AVX2: broadcasts into __m256, calls exp8_approx, extracts lane 0.
 #[inline]
 pub fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        aarch64::lpcnet_exp_neon_dispatch(x)
+        // SAFETY: this code compiles only for targets that enable NEON.
+        unsafe { aarch64::lpcnet_exp_neon(x) }
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -326,11 +337,12 @@ pub fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
 /// SIMD-accelerated batch tanh approximation.
 #[inline]
 pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        aarch64::vec_tanh_neon_dispatch(y, x);
+        // SAFETY: this code compiles only for targets that enable NEON.
+        unsafe { aarch64::vec_tanh_neon(y, x) };
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -355,11 +367,12 @@ pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
 /// SIMD-accelerated batch sigmoid approximation.
 #[inline]
 pub fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        aarch64::vec_sigmoid_neon_dispatch(y, x);
+        // SAFETY: this code compiles only for targets that enable NEON.
+        unsafe { aarch64::vec_sigmoid_neon(y, x) };
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -415,11 +428,12 @@ pub fn use_su_bias(arch: Arch) -> bool {
 /// SIMD-accelerated batch softmax (unnormalized exp).
 #[inline]
 pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
-        aarch64::softmax_neon_dispatch(y, x);
+        // SAFETY: this code compiles only for targets that enable NEON.
+        unsafe { aarch64::softmax_neon(y, x) };
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
