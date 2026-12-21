@@ -14,6 +14,12 @@ use crate::{
     error::{Error, Result},
 };
 
+/// The samples in a stereo frame of the longest duration a static mode codes.
+#[cfg(not(feature = "qext"))]
+const MAX_FRAME_SAMPLES: usize = 2 * 960;
+#[cfg(feature = "qext")]
+const MAX_FRAME_SAMPLES: usize = 2 * 1920;
+
 /// Packet header setting of a custom encoder or decoder.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Header {
@@ -52,11 +58,13 @@ impl Encoder {
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encode
     pub fn encode(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
-        let pcm: Vec<f32> = pcm
-            .iter()
-            .map(|&x| (1.0f32 / 32768.0f32) * f32::from(x))
-            .collect();
-        self.encode_native(&pcm, out)
+        // The encoder rejects a longer frame with the same error.
+        let mut buf = [0.0f32; MAX_FRAME_SAMPLES];
+        let buf = buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
+        for (y, &x) in buf.iter_mut().zip(pcm) {
+            *y = (1.0f32 / 32768.0f32) * f32::from(x);
+        }
+        self.encode_native(buf, out)
     }
 
     /// Encodes an `f32` frame as [`Encoder::encode`] does.
@@ -70,11 +78,13 @@ impl Encoder {
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encode24
     pub fn encode24(&mut self, pcm: &[i32], out: &mut [u8]) -> Result<usize> {
-        let pcm: Vec<f32> = pcm
-            .iter()
-            .map(|&x| (1.0f32 / 32768.0f32 / 256.0f32) * x as f32)
-            .collect();
-        self.encode_native(&pcm, out)
+        // The encoder rejects a longer frame with the same error.
+        let mut buf = [0.0f32; MAX_FRAME_SAMPLES];
+        let buf = buf.get_mut(..pcm.len()).ok_or(Error::BadArg)?;
+        for (y, &x) in buf.iter_mut().zip(pcm) {
+            *y = (1.0f32 / 32768.0f32 / 256.0f32) * x as f32;
+        }
+        self.encode_native(buf, out)
     }
 
     fn encode_native(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
@@ -196,8 +206,11 @@ impl Decoder {
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decode
     pub fn decode(&mut self, packet: &[u8], pcm: &mut [i16]) -> Result<usize> {
-        let mut out = vec![0.0f32; pcm.len()];
-        let samples = self.decode_native(packet, &mut out)?;
+        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
+        // The decoder writes a single frame, whatever length `pcm` has.
+        let mut out = [0.0f32; MAX_FRAME_SAMPLES];
+        let len = pcm.len().min(MAX_FRAME_SAMPLES);
+        let samples = self.decode_native(packet, frame_size, &mut out[..len])?;
         // C converts each sample with `RES2INT16`, never the SIMD batch conversion.
         let n = samples * self.celt.channels;
         for (sample, &x) in pcm.iter_mut().zip(&out).take(n) {
@@ -210,15 +223,19 @@ impl Decoder {
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decode_float
     pub fn decode_float(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize> {
-        self.decode_native(packet, pcm)
+        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
+        self.decode_native(packet, frame_size, pcm)
     }
 
     /// Decodes into 24-bit `i32` PCM as [`Decoder::decode`] does.
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decode24
     pub fn decode24(&mut self, packet: &[u8], pcm: &mut [i32]) -> Result<usize> {
-        let mut out = vec![0.0f32; pcm.len()];
-        let samples = self.decode_native(packet, &mut out)?;
+        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
+        // The decoder writes a single frame, whatever length `pcm` has.
+        let mut out = [0.0f32; MAX_FRAME_SAMPLES];
+        let len = pcm.len().min(MAX_FRAME_SAMPLES);
+        let samples = self.decode_native(packet, frame_size, &mut out[..len])?;
         let n = samples * self.celt.channels;
         for (sample, &x) in pcm.iter_mut().zip(&out).take(n) {
             *sample = float2int(32768.0f32 * 256.0f32 * x);
@@ -226,8 +243,7 @@ impl Decoder {
         Ok(samples)
     }
 
-    fn decode_native(&mut self, packet: &[u8], pcm: &mut [f32]) -> Result<usize> {
-        let frame_size = frame_size(pcm.len(), self.celt.channels)?;
+    fn decode_native(&mut self, packet: &[u8], frame_size: i32, pcm: &mut [f32]) -> Result<usize> {
         let packet = if packet.is_empty() {
             None
         } else {
