@@ -24,6 +24,26 @@ pub struct MdctLookup<'a> {
     pub trig: &'a [&'a [f32]; 4],
 }
 
+/// Rotates the FFT output from both ends at once, its first half in `yp0` and its second in `yp1`.
+// Two arguments tell LLVM that the halves do not alias, and it vectorizes the loop only then.
+#[inline]
+fn post_rotate(yp0: &mut [Complex<f32>], yp1: &mut [Complex<f32>], trig: &[f32]) {
+    let half = yp0.len();
+    let yp1 = &mut yp1[..half];
+    let (trig_real, trig_imag) = trig.split_at(2 * half);
+    let (re0, re1) = trig_real.split_at(half);
+    let (im0, im1) = trig_imag[..2 * half].split_at(half);
+    for i in 0..half {
+        let j = half - 1 - i;
+        let x0 = yp0[i];
+        let x1 = yp1[j];
+        let t0 = Complex::new(re0[i], im0[i]);
+        let t1 = Complex::new(re1[j], im1[j]);
+        yp0[i] = Complex::new(x0.im * t0.re + x0.re * t0.im, x1.im * t1.im - x1.re * t1.re);
+        yp1[j] = Complex::new(x1.im * t1.re + x1.re * t1.im, x0.im * t0.im - x0.re * t0.re);
+    }
+}
+
 /// Upstream C: celt/mdct.c:clt_mdct_forward_c
 #[inline]
 pub fn mdct_forward(
@@ -153,18 +173,21 @@ pub fn mdct_backward(
     let o = overlap;
     let o2 = overlap / 2;
 
-    debug_assert_eq!(l.kfft[shift].nfft, n4);
+    let st = l.kfft[shift];
+    debug_assert_eq!(st.nfft, n4);
 
     debug_assert_eq!(window.len(), o);
     debug_assert_eq!(trig.len(), n2);
+    debug_assert_eq!(n4 % 2, 0);
 
     debug_assert_eq!(input.len(), n2 * input_stride);
+    let input = &input[..n2 * input_stride];
 
     debug_assert_eq!(out.len(), n2 + o);
     let out = &mut out[..n2 + o];
 
     let trig_real = &trig[..n4];
-    let trig_imag = &trig[n4..];
+    let trig_imag = &trig[n4..][..n4];
 
     let outmid_scalar = &mut out[o2..][..n2];
 
@@ -173,63 +196,36 @@ pub fn mdct_backward(
 
     /* Pre-rotate */
     {
-        for i in 0..n4 {
-            let xr = input[2 * i * input_stride]; /* xf: even indices */
-            let xi = input[(n2 - 1 - 2 * i) * input_stride]; /* xb: odd indices reversed */
+        let bitrev = &st.bitrev[..n4];
+        let xf = input.chunks_exact(2 * input_stride); /* even indices */
+        let xb = input.rchunks_exact(2 * input_stride); /* odd indices reversed */
+        for (i, (xf, xb)) in (0..n4).zip(xf.zip(xb)) {
+            let x = Complex::new(xf[0], xb[input_stride]);
             let t = Complex::new(trig_real[i], trig_imag[i]);
-            let x = Complex::new(xr, xi);
-            let y = x * t;
-            outmid[l.kfft[shift].bitrev[i] as usize] = y;
+            outmid[bitrev[i] as usize] = x * t;
         }
     }
-    opus_fft_impl(l.kfft[shift], outmid);
+    opus_fft_impl(st, outmid);
 
     /* Post-rotate and de-shuffle from both ends of the buffer at once to make
     it in-place. */
-    /* Loop to (N4+1)>>1 to handle odd N4. When N4 is odd, the
-    middle pair will be computed twice. */
-    // additional asserts to maybe help the optimizer remove bounds checks
-    debug_assert_eq!(outmid.len(), n4);
-    debug_assert_eq!(trig_real.len(), n4);
-    debug_assert_eq!(trig_imag.len(), n4);
-    for i in 0..n4.div_ceil(2) {
-        // NB: unlike the loops in ctl_mdct_forward_c, the yp0 and yp1 "pointers" are NOT disjoint because they are stepped only by 1
-        // so yp0 and yp1 can alias, especially when N4 is odd
-        let yp0 = i;
-        let yp1 = n4 - i - 1;
-
-        fn swap(Complex { re, im }: Complex<f32>) -> Complex<f32> {
-            Complex { re: im, im: re }
-        }
-
-        /* We swap real and imag because we're using an FFT instead of an IFFT. */
-        let x = swap(outmid[yp0]);
-        let t = swap(Complex::new(trig_real[i], trig_imag[i]));
-        /* We'd scale up by 2 here, but instead it's done when mixing the windows */
-        let y = swap(x * t);
-
-        /* We swap real and imag because we're using an FFT instead of an IFFT. */
-        let x = swap(outmid[yp1]);
-        outmid[yp0].re = y.re;
-        outmid[yp1].im = y.im;
-
-        let t = swap(Complex::new(trig_real[n4 - i - 1], trig_imag[n4 - i - 1]));
-        /* We'd scale up by 2 here, but instead it's done when mixing the windows */
-        let y = swap(x * t);
-        outmid[yp1].re = y.re;
-        outmid[yp0].im = y.im;
-    }
+    let (yp0, yp1) = outmid.split_at_mut(n4 / 2);
+    post_rotate(yp0, yp1, trig);
 
     /* Mirror on both sides for TDAC */
     {
+        let (yp1, xp1) = out[..o].split_at_mut(o2);
+        let (wp1, wp2) = window.split_at(o2);
+        // Lengths that LLVM knows to be equal let it vectorize the loop.
+        let (xp1, wp2) = (&mut xp1[..o2], &wp2[..o2]);
         for i in 0..o2 {
-            let j = o - 1 - i;
-            let x1 = out[j];
-            let x2 = out[i];
-            let wf = window[i];
-            let wb = window[j];
-            out[i] = wb * x2 - wf * x1;
-            out[j] = wf * x2 + wb * x1;
+            let j = o2 - 1 - i;
+            let x1 = xp1[j];
+            let x2 = yp1[i];
+            let wf = wp1[i];
+            let wb = wp2[j];
+            yp1[i] = wb * x2 - wf * x1;
+            xp1[j] = wf * x2 + wb * x1;
         }
     }
 }
