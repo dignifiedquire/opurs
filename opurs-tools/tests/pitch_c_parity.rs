@@ -2,6 +2,8 @@
 
 mod test_common;
 
+use std::ptr;
+
 use opurs::internals::{
     pitch_downsample as rust_pitch_downsample, pitch_search as rust_pitch_search,
     remove_doubling as rust_remove_doubling,
@@ -217,7 +219,7 @@ fn comb_filter_matches_c_scalar() {
                 if overlap > 0 {
                     window.as_ptr()
                 } else {
-                    std::ptr::null()
+                    ptr::null()
                 },
                 overlap,
                 c_arch,

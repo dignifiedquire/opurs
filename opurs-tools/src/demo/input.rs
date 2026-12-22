@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{path::PathBuf, str::FromStr};
 
 use libopus_sys::{
     OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_APPLICATION_VOIP,
@@ -397,5 +397,5 @@ pub struct MultistreamDecodeArgs {
 #[derive(Debug, Clone, Default)]
 pub struct DnnOptions {
     /// Path to an external weights blob file. If `None`, compiled-in weights are used.
-    pub weights_file: Option<std::path::PathBuf>,
+    pub weights_file: Option<PathBuf>,
 }

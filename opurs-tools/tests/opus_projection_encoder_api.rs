@@ -1,5 +1,6 @@
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
+use core::{f32::consts::TAU, ptr};
 use std::{
     ffi::c_void,
     sync::{Mutex, MutexGuard, OnceLock},
@@ -285,7 +286,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 pcm_i16[i * channels as usize + ch] = base as i16;
                 pcm_f32[i * channels as usize + ch] = ((base as f32) / 32768.0)
                     * 0.75
-                    * (1.0 + (i as f32 / frame_size as f32 * core::f32::consts::TAU).sin() * 0.2);
+                    * (1.0 + (i as f32 / frame_size as f32 * TAU).sin() * 0.2);
                 pcm_i24[i * channels as usize + ch] = base << 8;
             }
         }
@@ -759,7 +760,7 @@ fn projection_encoder_state_access_parity_with_c() {
 
     assert!(rust.stream_mut(2).is_none());
 
-    let mut c_state: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
+    let mut c_state: *mut libopus_sys::OpusEncoder = ptr::null_mut();
     // SAFETY: `c_ptr` is a live C projection encoder, and this request reads one `opus_int32`
     // stream index and writes one pointer into the live local `c_state` if a stream has that index.
     let c_bad_neg = unsafe {
@@ -783,8 +784,8 @@ fn projection_encoder_state_access_parity_with_c() {
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
     assert_eq!(c_bad_high, OPUS_BAD_ARG);
 
-    let mut c_state0: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
-    let mut c_state1: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
+    let mut c_state0: *mut libopus_sys::OpusEncoder = ptr::null_mut();
+    let mut c_state1: *mut libopus_sys::OpusEncoder = ptr::null_mut();
     // SAFETY: `c_ptr` is a live C projection encoder, and this request reads one `opus_int32`
     // stream index and writes one pointer into the live local `c_state0` if a stream has that
     // index.
