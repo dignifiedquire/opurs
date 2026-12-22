@@ -165,14 +165,14 @@ pub struct Encoder {
 /// Helper state for stereo width tracking during analysis.
 ///
 /// Upstream C: src/opus_encoder.c:StereoWidthState
-pub struct StereoWidthState {
+pub(crate) struct StereoWidthState {
     pub xx: f32,
     pub xy: f32,
     pub yy: f32,
     pub smoothed_width: f32,
     pub max_follower: f32,
 }
-pub const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
+pub(crate) const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
 const MONO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 const MONO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 const STEREO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] =
@@ -1152,7 +1152,7 @@ fn user_bitrate_to_bitrate(st: &Encoder, mut frame_size: i32, max_data_bytes: i3
 }
 
 /// Upstream C: src/opus_encoder.c:frame_size_select
-pub fn frame_size_select(
+pub(crate) fn frame_size_select(
     application: Application,
     frame_size: i32,
     variable_duration: Option<FrameDuration>,
@@ -1205,7 +1205,7 @@ pub fn frame_size_select(
 
 /// Upstream C: src/opus_encoder.c:compute_stereo_width
 #[inline(never)]
-pub fn compute_stereo_width(
+pub(crate) fn compute_stereo_width(
     pcm: &[f32],
     frame_size: i32,
     fs: i32,
@@ -1427,7 +1427,12 @@ fn compute_equiv_rate(
     equiv
 }
 /// Upstream C: src/analysis.c:is_digital_silence
-pub fn is_digital_silence(pcm: &[f32], frame_size: i32, channels: i32, lsb_depth: i32) -> i32 {
+pub(crate) fn is_digital_silence(
+    pcm: &[f32],
+    frame_size: i32,
+    channels: i32,
+    lsb_depth: i32,
+) -> i32 {
     let sample_max = celt_maxabs16(&pcm[..(frame_size * channels) as usize]);
     (sample_max <= 1_f32 / ((1) << lsb_depth) as f32) as i32
 }

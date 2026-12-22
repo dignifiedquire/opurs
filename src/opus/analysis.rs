@@ -4,7 +4,7 @@
 
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct AnalysisInfo {
+pub(crate) struct AnalysisInfo {
     pub valid: i32,
     pub tonality: f32,
     pub tonality_slope: f32,
@@ -18,7 +18,7 @@ pub struct AnalysisInfo {
     pub max_pitch_ratio: f32,
     pub leak_boost: [u8; 19],
 }
-pub const LEAK_BANDS: i32 = 19;
+pub(crate) const LEAK_BANDS: i32 = 19;
 
 /// Safe representation of interleaved PCM input for downmixing.
 pub enum DownmixInput<'a> {
@@ -163,7 +163,7 @@ fn downmix_int(
 
 #[derive(Clone)]
 #[repr(C)]
-pub struct TonalityAnalysisState {
+pub(crate) struct TonalityAnalysisState {
     pub arch: Arch,
     pub application: i32,
     pub fs: i32,
@@ -238,13 +238,13 @@ impl Default for TonalityAnalysisState {
         }
     }
 }
-pub const ANALYSIS_BUF_SIZE: i32 = 720;
+pub(crate) const ANALYSIS_BUF_SIZE: i32 = 720;
 /// At most `ANALYSIS_BUF_SIZE` samples at 24 kHz, so twice that at 48 kHz, and the same once the
 /// 16 kHz input is tripled.
 const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE as usize;
-pub const DETECT_SIZE: i32 = 100;
-pub const NB_FRAMES: i32 = 8;
-pub const NB_TBANDS: i32 = 18;
+pub(crate) const DETECT_SIZE: i32 = 100;
+pub(crate) const NB_FRAMES: i32 = 8;
+pub(crate) const NB_TBANDS: i32 = 18;
 const M_PI: f64 = std::f64::consts::PI;
 use crate::{
     arch::{Arch, opus_select_arch},
@@ -636,7 +636,7 @@ const ANALYSIS_WINDOW: [f32; 240] = [
 const TBANDS: [i32; 19] = [
     4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 136, 160, 192, 240,
 ];
-pub const NB_TONAL_SKIP_BANDS: i32 = 9;
+pub(crate) const NB_TONAL_SKIP_BANDS: i32 = 9;
 fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i32) -> f32 {
     let len2: i32 = in_len / 2;
     let mut in32: f32;
@@ -727,13 +727,13 @@ pub fn downmix_and_resample(
     ret
 }
 impl TonalityAnalysisState {
-    pub fn init(&mut self, fs: i32) {
+    pub(crate) fn init(&mut self, fs: i32) {
         self.arch = opus_select_arch();
         self.fs = fs;
         self.reset();
     }
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         // Zero everything from `angle` onwards, preserving arch, application, fs
         self.angle = [0.0; 240];
         self.d_angle = [0.0; 240];
@@ -779,7 +779,7 @@ impl TonalityAnalysisState {
         }; 100];
     }
 
-    pub fn get_info(&mut self, info_out: &mut AnalysisInfo, len: i32) {
+    pub(crate) fn get_info(&mut self, info_out: &mut AnalysisInfo, len: i32) {
         let mut pos: i32;
         let mut curr_lookahead: i32;
         let mut tonality_max: f32;
@@ -993,8 +993,8 @@ const STD_FEATURE_BIAS: [f32; 9] = [
     1.116868f32,
     1.918795f32,
 ];
-pub const LEAKAGE_OFFSET: f32 = 2.5f32;
-pub const LEAKAGE_SLOPE: f32 = 2.0f32;
+pub(crate) const LEAKAGE_OFFSET: f32 = 2.5f32;
+pub(crate) const LEAKAGE_SLOPE: f32 = 2.0f32;
 
 fn tonality_analysis(
     tonal: &mut TonalityAnalysisState,
@@ -1674,7 +1674,7 @@ fn tonality_analysis(
 }
 impl TonalityAnalysisState {
     #[allow(clippy::too_many_arguments)]
-    pub fn run_analysis(
+    pub(crate) fn run_analysis(
         &mut self,
         celt_mode: &OpusCustomMode,
         input: Option<&DownmixInput<'_>>,
