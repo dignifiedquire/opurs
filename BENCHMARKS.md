@@ -110,31 +110,34 @@ noise.
 
 The same on all three machines, for the encoder and decoder of the Opus API:
 
-| Codec | opurs (struct, no heap) | C float | C fixed-point |
-|---|---|---|---|
-| Encoder, mono | 53,704 B | 31,668 B | 29,276 B |
-| Encoder, stereo | 53,704 B | 48,684 B | 43,900 B |
-| Decoder, mono | 44,520 B | 18,468 B | 18,404 B |
-| Decoder, stereo | 44,520 B | 27,236 B | 27,124 B |
+| Codec | opurs struct | opurs heap | opurs total | C float | C fixed-point |
+|---|---|---|---|---|---|
+| Encoder, mono | 53,768 B | 11,348 B | 65,116 B | 31,668 B | 29,276 B |
+| Encoder, stereo | 53,768 B | 11,348 B | 65,116 B | 48,684 B | 43,900 B |
+| Decoder, mono | 44,544 B | 8,288 B | 52,832 B | 18,468 B | 18,404 B |
+| Decoder, stereo | 44,544 B | 8,288 B | 52,832 B | 27,236 B | 27,124 B |
 
 opurs sizes every state for stereo and for the QEXT extension's 96 kHz buffers,
-where C sizes them for the channel count and the build.
+where C sizes them for the channel count and the build. The heap holds scratch
+buffers allocated with the codec, which C keeps on the stack.
 
 ### Per call
 
 Measured with `codec_memory` over 50 frames of 20 ms. The stack is the most
 either side used in one call. C allocates no heap memory after creating a codec.
+The allocations opurs still makes per frame are in its Opus encoder and decoder
+layer.
 
 | Operation | Configuration | opurs stack (aarch64) | C stack (aarch64) | opurs stack (x86_64) | C stack (x86_64) | opurs heap per frame |
 |---|---|---|---|---|---|---|
-| Encode | 64 kbps stereo | 103,888 B | 59,440 B | 106,336 B | 60,048 B | 8 allocations, 22,708 B peak |
-| Encode | 128 kbps stereo | 103,904 B | 59,440 B | 106,368 B | 60,048 B | 8 allocations, 22,708 B peak |
-| Encode | 16 kbps mono VoIP | 102,912 B | 40,640 B | 105,456 B | 40,256 B | 8 to 10 allocations, up to 21,648 B peak |
-| Encode | 64 kbps mono VoIP | 103,552 B | 33,312 B | 106,048 B | 33,120 B | 8 allocations, 13,780 B peak |
-| Decode | 64 kbps stereo | 61,040 B | 24,912 B | 63,408 B | 24,976 B | 2 allocations, 7,712 B peak |
-| Decode | 128 kbps stereo | 61,056 B | 24,944 B | 63,472 B | 24,976 B | 2 allocations, 7,712 B peak |
-| Decode | 16 kbps mono VoIP | 60,064 B | 13,976 B | 62,560 B | 14,288 B | 2 allocations, 3,856 B peak |
-| Decode | 64 kbps mono VoIP | 60,704 B | 14,496 B | 63,120 B | 14,496 B | 2 allocations, 3,856 B peak |
+| Encode | 64 kbps stereo | 103,792 B | 59,440 B | 106,240 B | 60,048 B | 3 allocations, 17,856 B peak |
+| Encode | 128 kbps stereo | 103,808 B | 59,440 B | 106,272 B | 60,048 B | 3 allocations, 17,856 B peak |
+| Encode | 16 kbps mono VoIP | 102,816 B | 40,624 B | 105,360 B | 40,256 B | 5 allocations on average, 13,536 B peak |
+| Encode | 64 kbps mono VoIP | 103,456 B | 33,312 B | 105,952 B | 33,120 B | 3 allocations, 8,928 B peak |
+| Decode | 64 kbps stereo | 60,976 B | 24,912 B | 63,328 B | 24,976 B | 1 allocation, 7,680 B peak |
+| Decode | 128 kbps stereo | 60,992 B | 24,944 B | 63,392 B | 24,976 B | 1 allocation, 7,680 B peak |
+| Decode | 16 kbps mono VoIP | 60,000 B | 13,976 B | 62,480 B | 14,288 B | 1 allocation, 3,840 B peak |
+| Decode | 64 kbps mono VoIP | 60,640 B | 14,496 B | 63,040 B | 14,496 B | 1 allocation, 3,840 B peak |
 
 ## Binary size
 
