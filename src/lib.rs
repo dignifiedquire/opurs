@@ -1,4 +1,37 @@
-//! Pure Rust implementation of the Opus audio codec, bit-exact with libopus 1.6.1.
+//! A Rust port of libopus 1.6.1, bit-exact with the C reference's float build.
+//!
+//! [`Encoder`] compresses interleaved PCM into Opus packets, and [`Decoder`] turns packets back
+//! into PCM. The frame size of each call is the length of its PCM slice divided by the channel
+//! count. Settings take typed values such as [`Bitrate`] and [`Complexity`].
+//!
+//! ```
+//! use opurs::{Application, Bitrate, Channels, Decoder, Encoder, Input, SampleRate};
+//!
+//! let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)?;
+//! encoder.set_bitrate(Bitrate::BitsPerSecond(24_000));
+//! let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono)?;
+//!
+//! // A 20 ms frame at 48 kHz.
+//! let mut packet = [0u8; 1500];
+//! let len = encoder.encode(&[0i16; 960], &mut packet)?;
+//!
+//! let mut pcm = [0i16; 960];
+//! let samples = decoder.decode(Input::Packet(&packet[..len]), &mut pcm)?;
+//! assert_eq!(samples, 960);
+//! # Ok::<(), opurs::Error>(())
+//! ```
+//!
+//! The modules hold the other codecs and the packet tools:
+//!
+//! - [`multistream`]: several mono and stereo streams in one packet, for surround audio.
+//! - [`projection`]: Ambisonics coded through mixing and demixing matrices.
+//! - [`packet`]: packet parsing, repacketizing, padding and soft clipping.
+//! - `dred` (feature `dred`): neural redundancy for recovering lost packets.
+//! - [`custom`]: the CELT-only Opus Custom codec.
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod readme {}
 
 extern crate core;
 

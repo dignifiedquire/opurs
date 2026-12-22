@@ -56,6 +56,45 @@ impl Dred {
 
 /// The RDOVAE model, and the parser for the redundancy in packet extensions.
 ///
+/// # Examples
+///
+/// ```
+/// # #[cfg(feature = "builtin-weights")]
+/// # {
+/// use opurs::{
+///     Application, Bitrate, Channels, Decoder, DredDuration, Encoder, PacketLoss, SampleRate,
+///     dred::{Dred, DredDecoder, Processing},
+/// };
+///
+/// let rate = SampleRate::Hz16000;
+/// let mut encoder = Encoder::new(rate, Channels::Mono, Application::Voip)?;
+/// encoder.set_bitrate(Bitrate::BitsPerSecond(32_000));
+/// encoder.set_dred_duration(DredDuration::try_from(10)?);
+/// encoder.set_packet_loss_perc(PacketLoss::try_from(20)?);
+///
+/// // Encodes 500 ms of a tone in 20 ms frames, keeping the last packet.
+/// let tone: Vec<i16> = (0..8000)
+///     .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
+///     .collect();
+/// let mut packet = [0u8; 1500];
+/// let mut len = 0;
+/// for frame in tone.chunks(320) {
+///     len = encoder.encode(frame, &mut packet)?;
+/// }
+///
+/// // The packet carries up to 100 ms of redundancy for the audio before it.
+/// let mut dred = Dred::new();
+/// let span = DredDecoder::new()?.parse(&packet[..len], 1600, rate, Processing::Now, &mut dred)?;
+/// assert!(span.available >= 320);
+///
+/// // Conceals the lost 20 ms right before the packet.
+/// let mut decoder = Decoder::new(rate, Channels::Mono)?;
+/// let mut pcm = [0i16; 320];
+/// assert_eq!(decoder.decode_dred(&dred, 320, &mut pcm)?, 320);
+/// # }
+/// # Ok::<(), opurs::Error>(())
+/// ```
+///
 /// Upstream C: src/opus_decoder.c:OpusDREDDecoder
 pub struct DredDecoder {
     pub(crate) model: Arc<RDOVAEDec>,

@@ -78,39 +78,29 @@ macro_rules! c_enum {
 pub(crate) use c_enum;
 
 c_enum! {
-    /// Intended application profile for the Opus encoder.
-    ///
-    /// Controls trade-offs between speech intelligibility, audio fidelity,
-    /// and latency.
-    ///
-    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
+    /// An application profile, the use an encoder tunes its mode decisions for.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Application {
-        /// Best for most VoIP/videoconference applications where listening
-        /// quality and intelligibility matter most.
+        /// Speech for calls, favoring intelligibility.
         Voip = 2048,
-        /// Best for broadcast/high-fidelity application where the decoded
-        /// audio should be as close as possible to the input.
+        /// Music and broadcast, favoring fidelity to the input.
         Audio = 2049,
-        /// Only use when lowest-achievable latency is what matters most.
-        /// Voice-optimized modes will not be used.
+        /// Every frame in CELT, with the lowest delay.
         RestrictedLowDelay = 2051,
-        /// Restricted SILK mode.
+        /// Every frame in SILK.
         RestrictedSilk = 2052,
-        /// Restricted CELT mode.
+        /// Every frame in CELT.
         RestrictedCelt = 2053,
     }
 }
 
 c_enum! {
-    /// Channel count configuration.
-    ///
-    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__encoder.html>
+    /// A channel count of an Opus encoder or decoder.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Channels {
-        /// Mono (single channel).
+        /// A single channel.
         Mono = 1,
-        /// Stereo (two channels, interleaved).
+        /// Two channels, interleaved left first.
         Stereo = 2,
     }
 }
@@ -132,13 +122,7 @@ impl Channels {
 }
 
 c_enum! {
-    /// Audio bandwidth.
-    ///
-    /// Represents a resolved bandwidth, the actual frequency range used for
-    /// encoding or decoded from a packet. When configuring the encoder, use
-    /// `Option<Bandwidth>` where `None` means auto-detection.
-    ///
-    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
+    /// An audio bandwidth, the frequency range a frame codes.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Bandwidth {
         /// 4 kHz passband.
@@ -149,7 +133,7 @@ c_enum! {
         Wideband = 1103,
         /// 12 kHz passband.
         Superwideband = 1104,
-        /// 20 kHz passband (full audio range).
+        /// 20 kHz passband.
         Fullband = 1105,
     }
 }
@@ -168,29 +152,18 @@ impl Bandwidth {
 }
 
 c_enum! {
-    /// Signal type hint for the encoder.
-    ///
-    /// Providing a hint allows the encoder to make better mode decisions.
-    /// When configuring the encoder, use `Option<Signal>` where `None` means
-    /// auto-detection.
-    ///
-    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
+    /// A signal type hint, biasing the encoder's mode decisions.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Signal {
-        /// Bias toward LPC or Hybrid modes, optimized for speech.
+        /// A speech signal, biasing toward SILK and hybrid modes.
         Voice = 3001,
-        /// Bias toward MDCT modes, optimized for music.
+        /// A music signal, biasing toward CELT.
         Music = 3002,
     }
 }
 
 c_enum! {
-    /// Expert frame duration control for the encoder.
-    ///
-    /// The encoder setter takes `Option<FrameDuration>`, where `None` (the default)
-    /// uses the duration of the frame given to `encode`.
-    ///
-    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
+    /// A duration of a coded frame.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum FrameDuration {
         /// Use 2.5 ms frames.
@@ -215,42 +188,35 @@ c_enum! {
 }
 
 c_enum! {
-    /// Audio sample rate for the Opus codec.
-    ///
-    /// All standard Opus sample rates are supported. The 96 kHz rate is only
-    /// available when the `qext` feature is enabled.
-    ///
-    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__encoder.html>
+    /// A sample rate of the audio an encoder takes or a decoder produces.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum SampleRate {
-        /// 8000 Hz (narrowband telephony).
+        /// 8 kHz.
         Hz8000 = 8000,
-        /// 12000 Hz (mediumband).
+        /// 12 kHz.
         Hz12000 = 12000,
-        /// 16000 Hz (wideband telephony).
+        /// 16 kHz.
         Hz16000 = 16000,
-        /// 24000 Hz.
+        /// 24 kHz.
         Hz24000 = 24000,
-        /// 48000 Hz (full audio, default).
+        /// 48 kHz.
         Hz48000 = 48000,
-        /// 96000 Hz (QEXT extended range, requires the `qext` feature).
+        /// 96 kHz, with the `qext` feature.
         #[cfg(feature = "qext")]
         Hz96000 = 96000,
     }
 }
 
-/// A validated channel count (1..=255).
-///
-/// For mono/stereo, use [`Channels::Mono`] / [`Channels::Stereo`] and convert
-/// via `.into()`. For multistream/projection with more than 2 channels, use
-/// [`ChannelCount::try_new`].
+/// A channel count from 1 to 255.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
 pub struct ChannelCount(u8);
 
 impl ChannelCount {
-    /// Create a validated channel count.
+    /// Creates a channel count.
     ///
-    /// Returns `Err(Error::BadArg)` if `n` is not in `1..=255`.
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] unless `n` is from 1 to 255.
     pub fn try_new(n: i32) -> Result<Self, Error> {
         if (1..=255).contains(&n) {
             Ok(ChannelCount(n as u8))
@@ -259,7 +225,7 @@ impl ChannelCount {
         }
     }
 
-    /// Return the channel count as an `i32`.
+    /// Returns the channel count as an `i32`.
     pub fn get(self) -> i32 {
         self.0 as i32
     }
@@ -286,20 +252,14 @@ impl From<ChannelCount> for usize {
     }
 }
 
-/// Bitrate configuration for the Opus encoder.
-///
-/// `Auto` lets the encoder select a bitrate based on the configuration.
-/// `Max` uses the maximum bitrate allowed for the packet size.
-/// `BitsPerSecond(n)` specifies an explicit target bitrate.
-///
-/// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__encoderctls.html>
+/// A target bitrate of an encoder.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Bitrate {
-    /// Let the encoder choose the bitrate automatically.
+    /// A bitrate the encoder derives from its sample rate, channels and frame size.
     Auto,
-    /// Maximum bitrate allowed by the packet size.
+    /// The highest bitrate the output buffer allows.
     Max,
-    /// Explicit bitrate in bits per second.
+    /// A bitrate in bits per second.
     BitsPerSecond(u32),
 }
 
