@@ -4,20 +4,24 @@ use std::{f32::consts::PI, fmt::Display};
 
 use super::demo::{Channels, SampleRate};
 
-fn read_pcm16(raw_data: &[u8], nchannels: usize) -> (Vec<f32>, usize) {
+fn read_pcm16(raw_data: &[u8], nchannels: usize) -> Result<(Vec<f32>, usize), CompareError> {
     let mut samples = Vec::new();
 
-    for chunk in raw_data.chunks_exact(2) {
-        let chunk = chunk.try_into().unwrap();
+    for &chunk in raw_data.as_chunks::<2>().0 {
         let sample = i16::from_le_bytes(chunk) as i32;
         let sample = (sample & 0xffff ^ 0x8000) - 0x8000;
         samples.push(sample as f32);
     }
 
     let len = samples.len();
-    assert_eq!(len % nchannels, 0);
+    if len % nchannels != 0 {
+        return Err(CompareError::PartialFrame {
+            samples: len,
+            channels: nchannels,
+        });
+    }
 
-    (samples, len / nchannels)
+    Ok((samples, len / nchannels))
 }
 
 struct BandEnergyParams<'a> {
@@ -128,6 +132,18 @@ impl Default for CompareParams {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum CompareError {
+    #[error("sampling rate must be 8000, 12000, 16000, 24000, or 48000")]
+    SampleRate,
+    #[error("{samples} samples do not fill whole frames of {channels} channels")]
+    PartialFrame { samples: usize, channels: usize },
+    #[error("sample counts do not match ({reference}!={tested})")]
+    Length { reference: usize, tested: usize },
+    #[error("insufficient sample data ({0}<{min})", min = TEST_WIN_SIZE)]
+    TooShort(usize),
+}
+
 #[derive(Debug, Copy, Clone)]
 pub struct CompareResult {
     pub error: f64,
@@ -154,7 +170,14 @@ impl Display for CompareResult {
     }
 }
 
-pub fn opus_compare(params: CompareParams, true_file: &[u8], tested_file: &[u8]) -> CompareResult {
+pub fn opus_compare(
+    params: CompareParams,
+    true_file: &[u8],
+    tested_file: &[u8],
+) -> Result<CompareResult, CompareError> {
+    if matches!(params.sample_rate, SampleRate::R96000) {
+        return Err(CompareError::SampleRate);
+    }
     let nchannels: usize = params.channels.into();
     let sample_rate: usize = params.sample_rate.into();
 
@@ -168,7 +191,7 @@ pub fn opus_compare(params: CompareParams, true_file: &[u8], tested_file: &[u8])
     };
     let yfreqs = NFREQS / downsample;
 
-    let (mut x, xlength) = read_pcm16(true_file, 2);
+    let (mut x, xlength) = read_pcm16(true_file, 2)?;
 
     if nchannels == 1 {
         for xi in 0..xlength {
@@ -176,15 +199,17 @@ pub fn opus_compare(params: CompareParams, true_file: &[u8], tested_file: &[u8])
         }
     }
 
-    let (y, ylength) = read_pcm16(tested_file, nchannels);
+    let (y, ylength) = read_pcm16(tested_file, nchannels)?;
 
-    assert_eq!(xlength, ylength * downsample, "Sample counts do not match");
-    assert!(
-        xlength >= TEST_WIN_SIZE,
-        "Insufficient sample data ({}<{})",
-        xlength,
-        TEST_WIN_SIZE
-    );
+    if xlength != ylength * downsample {
+        return Err(CompareError::Length {
+            reference: xlength,
+            tested: ylength * downsample,
+        });
+    }
+    if xlength < TEST_WIN_SIZE {
+        return Err(CompareError::TooShort(xlength));
+    }
 
     let nframes = (xlength - TEST_WIN_SIZE + TEST_WIN_STEP) / TEST_WIN_STEP;
 
@@ -337,5 +362,5 @@ pub fn opus_compare(params: CompareParams, true_file: &[u8], tested_file: &[u8])
     let error = (error / nframes as f64).powf(1.0 / 16.0);
     let quality = 100.0 * (1.0 - 0.5 * (1.0 + error).ln() / 1.13f64.ln());
 
-    CompareResult { error, quality }
+    Ok(CompareResult { error, quality })
 }

@@ -4,4 +4,4 @@ mod compare;
 pub mod demo;
 pub mod parity;
 
-pub use compare::{CompareParams, CompareResult, opus_compare};
+pub use compare::{CompareError, CompareParams, CompareResult, opus_compare};

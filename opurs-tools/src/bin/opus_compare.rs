@@ -4,9 +4,11 @@
 
 #![forbid(unsafe_code)]
 
+use std::{io, path::PathBuf, process::ExitCode};
+
 use clap::Parser;
 use opurs_tools::{
-    CompareParams, CompareResult,
+    CompareError, CompareParams, CompareResult,
     demo::{Channels, SampleRate},
     opus_compare,
 };
@@ -14,23 +16,54 @@ use opurs_tools::{
 #[derive(Parser)]
 struct Args {
     /// Whether to compare in stereo or mono
-    #[arg(short)]
+    #[arg(short, long)]
     stereo: bool,
 
     /// The sampling rate to use
-    #[arg(short = 'r')]
+    #[arg(short = 'r', long = "rate", default_value = "48000")]
     sample_rate: SampleRate,
 
     /// The true file to compare to
-    true_file: std::path::PathBuf,
+    true_file: PathBuf,
 
     /// The tested file to compare
-    tested_file: std::path::PathBuf,
+    tested_file: PathBuf,
 }
 
-fn main() {
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    #[error("reading {path}: {source}")]
+    Read { path: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Compare(#[from] CompareError),
+}
+
+fn main() -> ExitCode {
     let args: Args = Args::parse();
 
+    let CompareResult { error, quality } = match compare(&args) {
+        Ok(result) => result,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    if quality < 0f64 {
+        eprintln!("Test vector FAILS");
+        eprintln!("Internal weighted error is {}", error);
+        ExitCode::FAILURE
+    } else {
+        eprintln!("Test vector PASSES");
+        eprintln!(
+            "Opus quality metric: {} % (internal weighted error is {})",
+            quality, error
+        );
+        ExitCode::SUCCESS
+    }
+}
+
+fn compare(args: &Args) -> Result<CompareResult, Error> {
     let params = CompareParams {
         sample_rate: args.sample_rate,
         channels: if args.stereo {
@@ -40,20 +73,15 @@ fn main() {
         },
     };
 
-    let fin1 = std::fs::read(args.true_file).expect("Could not read true file");
-    let fin2 = std::fs::read(args.tested_file).expect("Could not read comparing file");
-
-    let CompareResult { error, quality } = opus_compare(params, &fin1, &fin2);
-
-    if quality < 0f64 {
-        eprintln!("Test vector FAILS");
-        eprintln!("Internal weighted error is {}", error);
-        std::process::exit(1);
-    } else {
-        eprintln!("Test vector PASSES");
-        eprintln!(
-            "Opus quality metric: {} % (internal weighted error is {})",
-            quality, error
-        );
+    let read = |path: &PathBuf| {
+        std::fs::read(path).map_err(|source| Error::Read {
+            path: path.clone(),
+            source,
+        })
     };
+    let fin1 = read(&args.true_file)?;
+    let fin2 = read(&args.tested_file)?;
+
+    let result = opus_compare(params, &fin1, &fin2)?;
+    Ok(result)
 }
