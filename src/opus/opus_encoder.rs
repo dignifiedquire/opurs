@@ -3633,7 +3633,7 @@ mod tests {
                 let mut enc = Encoder::new(rate, channels, Application::Audio).expect("encoder");
                 enc.set_complexity(Complexity::try_from(complexity).expect("complexity"));
                 #[cfg(feature = "qext")]
-                enc.set_qext(crate::Qext::Enabled);
+                enc.set_qext(Qext::Enabled);
                 enc
             };
             let (mut clean, mut stale) = (new_encoder(), new_encoder());
