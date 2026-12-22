@@ -680,7 +680,8 @@ pub fn haar1(x: &mut [f32], n0: i32, stride: i32) {
     }
 }
 
-/// Runs `haar1` with a constant stride, which lets it vectorize.
+/// Runs `haar1` with a stride of `STRIDE`.
+// A constant stride lets the loop vectorize.
 fn haar1_stride<const STRIDE: usize>(x: &mut [f32]) {
     let (pairs, _) = x.as_chunks_mut::<STRIDE>().0.as_chunks_mut::<2>();
     for [first, second] in pairs {
