@@ -6,7 +6,7 @@ EXPECTED=113
 
 cd "$(dirname "$0")/.."
 
-# The sed call drops comments, and `-w` skips the name of the `unsafe_code` lint.
+# The sed call drops comments, and `-w` skips the `unsafe_code` lint.
 count="$(find src -name '*.rs' -exec sed 's://.*::' {} + | { grep -ow unsafe || true; } | wc -l | tr -d ' ')"
 
 if [ "$count" -gt "$EXPECTED" ]; then
