@@ -10,6 +10,8 @@ use super::{
     rdovae_dec::{RDOVAEDec, dred_rdovae_decode_all, init_rdovaedec},
     stats::*,
 };
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::weights::builtin_rdovae_dec;
 use crate::{
     arch::opus_select_arch,
     celt::{
@@ -111,7 +113,7 @@ impl DredDecoder {
     pub fn new() -> Result<DredDecoder> {
         #[cfg(feature = "builtin-weights")]
         let decoder = DredDecoder {
-            model: crate::dnn::weights::builtin_rdovae_dec().ok_or(Error::InternalError)?,
+            model: builtin_rdovae_dec().ok_or(Error::InternalError)?,
             loaded: true,
         };
         #[cfg(not(feature = "builtin-weights"))]
