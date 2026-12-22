@@ -2541,10 +2541,10 @@ fn run_test(
                         usize::from(projection_case.sample_rate) as i32,
                         projection_case.channels,
                         3,
-                        &mut c_streams,
-                        &mut c_coupled,
+                        &raw mut c_streams,
+                        &raw mut c_coupled,
                         OPUS_APPLICATION_AUDIO,
-                        &mut c_error,
+                        &raw mut c_error,
                     )
                 };
                 if c_enc.is_null() {
@@ -2673,7 +2673,7 @@ fn run_test(
                         c_coupled,
                         demix.as_mut_ptr(),
                         demix_size,
-                        &mut c_error,
+                        &raw mut c_error,
                     )
                 };
                 if c_dec_upstream.is_null() {
@@ -2691,7 +2691,7 @@ fn run_test(
                         c_coupled,
                         demix.as_mut_ptr(),
                         demix_size,
-                        &mut c_error,
+                        &raw mut c_error,
                     )
                 };
                 if c_dec_rust.is_null() {

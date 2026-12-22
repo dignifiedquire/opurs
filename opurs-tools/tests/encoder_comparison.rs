@@ -40,7 +40,7 @@ fn compare_encoder_frame_by_frame() {
     let c_enc =
         // SAFETY: C validates every argument, and it writes its status into the live local
         // `c_error`.
-        unsafe { opus_encoder_create(sample_rate, channels, OPUS_APPLICATION_AUDIO, &mut c_error) };
+        unsafe { opus_encoder_create(sample_rate, channels, OPUS_APPLICATION_AUDIO, &raw mut c_error) };
     assert!(!c_enc.is_null(), "C encoder create failed: {c_error}");
     // SAFETY: `c_enc` is a live C encoder, and each of these requests reads exactly one
     // `opus_int32`.
@@ -133,7 +133,7 @@ fn compare_encoder_low_bitrate() {
     let c_enc =
         // SAFETY: C validates every argument, and it writes its status into the live local
         // `c_error`.
-        unsafe { opus_encoder_create(sample_rate, channels, OPUS_APPLICATION_AUDIO, &mut c_error) };
+        unsafe { opus_encoder_create(sample_rate, channels, OPUS_APPLICATION_AUDIO, &raw mut c_error) };
     assert!(!c_enc.is_null());
     // SAFETY: `c_enc` is a live C encoder, and each of these requests reads exactly one
     // `opus_int32`.

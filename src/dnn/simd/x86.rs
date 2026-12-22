@@ -51,7 +51,7 @@ fn storeu_ps256(v: &mut [f32], i: usize, a: __m256) {
 fn loadu_si256(v: &[i8], i: usize) -> __m256i {
     let v = &v[i..i + 32];
     // SAFETY: `v` holds the 32 bytes the unaligned load reads.
-    unsafe { _mm256_loadu_si256(v.as_ptr() as *const __m256i) }
+    unsafe { _mm256_loadu_si256(v.as_ptr().cast::<__m256i>()) }
 }
 
 /// Stores `a` into `v[i..i + 32]`.
@@ -60,7 +60,7 @@ fn loadu_si256(v: &[i8], i: usize) -> __m256i {
 fn storeu_si256(v: &mut [u8], i: usize, a: __m256i) {
     let v = &mut v[i..i + 32];
     // SAFETY: `v` holds the 32 bytes the unaligned store writes.
-    unsafe { _mm256_storeu_si256(v.as_mut_ptr() as *mut __m256i, a) }
+    unsafe { _mm256_storeu_si256(v.as_mut_ptr().cast::<__m256i>(), a) }
 }
 
 /// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.
@@ -69,7 +69,7 @@ fn storeu_si256(v: &mut [u8], i: usize, a: __m256i) {
 fn broadcast_u8x4(v: &[u8], i: usize) -> __m256i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 bytes the unaligned load reads.
-    _mm256_broadcastd_epi32(unsafe { _mm_loadu_si32(v.as_ptr() as *const _) })
+    _mm256_broadcastd_epi32(unsafe { _mm_loadu_si32(v.as_ptr()) })
 }
 
 /// Loads the 16 bytes of `v[i..i + 16]`.
@@ -78,7 +78,7 @@ fn broadcast_u8x4(v: &[u8], i: usize) -> __m256i {
 fn loadu_si128(v: &[i8], i: usize) -> __m128i {
     let v = &v[i..i + 16];
     // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.

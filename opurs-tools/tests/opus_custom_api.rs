@@ -53,13 +53,13 @@ fn custom_encode24_matches_upstream_c() {
     let mut err = OPUS_OK;
     // SAFETY: C only compares the arguments with its static modes, and it writes its status into
     // the live local `err`.
-    let mode = unsafe { opus_custom_mode_create(48000, frame_size, &mut err) };
+    let mode = unsafe { opus_custom_mode_create(48000, frame_size, &raw mut err) };
     assert!(!mode.is_null(), "C mode create failed");
     assert_eq!(err, OPUS_OK, "C mode create error");
 
     // SAFETY: `mode` is a live C mode, C validates `channels`, and it writes its status into the
     // live local `err`.
-    let c_enc = unsafe { opus_custom_encoder_create(mode, channels, &mut err) };
+    let c_enc = unsafe { opus_custom_encoder_create(mode, channels, &raw mut err) };
     assert!(!c_enc.is_null(), "C encoder create failed");
     assert_eq!(err, OPUS_OK, "C encoder create error");
     assert_eq!(
@@ -118,13 +118,13 @@ fn custom_decode24_matches_upstream_c() {
     let mut err = OPUS_OK;
     // SAFETY: C only compares the arguments with its static modes, and it writes its status into
     // the live local `err`.
-    let mode = unsafe { opus_custom_mode_create(48000, frame_size, &mut err) };
+    let mode = unsafe { opus_custom_mode_create(48000, frame_size, &raw mut err) };
     assert!(!mode.is_null(), "C mode create failed");
     assert_eq!(err, OPUS_OK, "C mode create error");
 
     // SAFETY: `mode` is a live C mode, C validates `channels`, and it writes its status into the
     // live local `err`.
-    let c_enc = unsafe { opus_custom_encoder_create(mode, channels, &mut err) };
+    let c_enc = unsafe { opus_custom_encoder_create(mode, channels, &raw mut err) };
     assert!(!c_enc.is_null(), "C encoder create failed");
     assert_eq!(err, OPUS_OK, "C encoder create error");
     assert_eq!(
@@ -137,7 +137,7 @@ fn custom_decode24_matches_upstream_c() {
 
     // SAFETY: `mode` is a live C mode, C validates `channels`, and it writes its status into the
     // live local `err`.
-    let c_dec = unsafe { opus_custom_decoder_create(mode, channels, &mut err) };
+    let c_dec = unsafe { opus_custom_decoder_create(mode, channels, &raw mut err) };
     assert!(!c_dec.is_null(), "C decoder create failed");
     assert_eq!(err, OPUS_OK, "C decoder create error");
     assert_eq!(

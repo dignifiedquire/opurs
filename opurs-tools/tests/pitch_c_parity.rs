@@ -95,7 +95,7 @@ fn pitch_primitives_match_c_scalar() {
                 y_c.as_mut_ptr(),
                 n,
                 max_pitch,
-                &mut pitch_c,
+                &raw mut pitch_c,
                 c_arch,
             );
         }
@@ -128,7 +128,7 @@ fn pitch_primitives_match_c_scalar() {
                 maxperiod,
                 minperiod,
                 n,
-                &mut t0_c,
+                &raw mut t0_c,
                 prev_period,
                 prev_gain,
                 c_arch,

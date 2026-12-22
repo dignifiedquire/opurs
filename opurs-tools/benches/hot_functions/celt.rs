@@ -301,7 +301,7 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
                     channels,
                     upsample,
                     PREEMPHASIS.as_ptr(),
-                    &mut c_mem,
+                    &raw mut c_mem,
                     clip,
                 );
             },

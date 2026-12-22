@@ -236,14 +236,7 @@ impl Repacketizer {
         self_delimited: bool,
         pad: bool,
     ) -> i32 {
-        self.out_range_impl_ext(
-            begin,
-            end,
-            data,
-            self_delimited,
-            pad,
-            &[] as &[OpusExtensionData],
-        )
+        self.out_range_impl_ext::<Vec<u8>>(begin, end, data, self_delimited, pad, &[])
     }
 
     /// Like `out_range_impl` but also embeds extension data into the packet padding.

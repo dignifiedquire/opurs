@@ -23,7 +23,7 @@ impl CEncoder {
     fn new(application: i32) -> Self {
         let mut err = 0i32;
         // SAFETY: C validates every argument, and it writes its status into the live local `err`.
-        let ptr = unsafe { c_opus_encoder_create(48_000, 1, application, &mut err) };
+        let ptr = unsafe { c_opus_encoder_create(48_000, 1, application, &raw mut err) };
         assert!(
             !ptr.is_null(),
             "C opus_encoder_create failed: app={application}, err={err}"

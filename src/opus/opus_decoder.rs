@@ -1395,7 +1395,7 @@ impl Decoder {
         // For self-delimited multistream packets, extensions belong to the current
         // sub-packet, not the whole remaining payload.
         #[cfg(feature = "qext")]
-        let padding_data = if padding_len > 0 && !self.ignore_extensions {
+        let padding_data: &[u8] = if padding_len > 0 && !self.ignore_extensions {
             let packet_len = if self_delimited && parsed_packet_offset > 0 {
                 parsed_packet_offset as usize
             } else {
@@ -1404,10 +1404,10 @@ impl Decoder {
             if packet_len >= padding_len as usize && packet_len <= data.len() {
                 &data[packet_len - padding_len as usize..packet_len]
             } else {
-                &[] as &[u8]
+                &[]
             }
         } else {
-            &[] as &[u8]
+            &[]
         };
         let mut data = &data[offset as usize..];
         if part == PacketPart::Fec {

@@ -135,7 +135,7 @@ fn projection_decoder_create_counts_parity_with_c() {
                 coupled,
                 matrix.as_ptr() as *mut u8,
                 matrix.len() as i32,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         let c_ok = !c_ptr.is_null();
@@ -173,7 +173,7 @@ fn projection_decoder_create_parity_with_c() {
                 1,
                 matrix.as_ptr() as *mut u8,
                 matrix.len() as i32,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         let c_ok = !c_ptr.is_null();
@@ -210,7 +210,7 @@ fn projection_decoder_decode_parity_with_c() {
             1,
             [0u8, 1u8].as_ptr(),
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_error}");
@@ -250,7 +250,7 @@ fn projection_decoder_decode_parity_with_c() {
             1,
             matrix.as_ptr() as *mut u8,
             matrix.len() as i32,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(
@@ -303,10 +303,10 @@ fn projection_decoder_higher_order_parity_with_c() {
                 48000,
                 channels,
                 3,
-                &mut streams,
-                &mut coupled,
+                &raw mut streams,
+                &raw mut coupled,
                 OPUS_APPLICATION_AUDIO,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         assert!(
@@ -380,7 +380,7 @@ fn projection_decoder_higher_order_parity_with_c() {
                 coupled,
                 matrix.as_ptr() as *mut u8,
                 matrix.len() as i32,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         assert!(
@@ -437,10 +437,10 @@ fn projection_decoder_ctl_value_parity_with_c() {
             48000,
             channels,
             3,
-            &mut streams,
-            &mut coupled,
+            &raw mut streams,
+            &raw mut coupled,
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(
@@ -508,7 +508,7 @@ fn projection_decoder_ctl_value_parity_with_c() {
             coupled,
             matrix.as_ptr() as *mut u8,
             matrix.len() as i32,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(
@@ -558,31 +558,19 @@ fn projection_decoder_ctl_value_parity_with_c() {
     // SAFETY: `c_ptr` is a live C projection decoder, and each of these requests writes exactly one
     // `opus_int32` into the live local it is given.
     unsafe {
-        opus_projection_decoder_ctl(
-            c_ptr,
-            OPUS_GET_COMPLEXITY_REQUEST,
-            &mut c_complexity as *mut _,
-        );
-        opus_projection_decoder_ctl(c_ptr, OPUS_GET_GAIN_REQUEST, &mut c_gain as *mut _);
+        opus_projection_decoder_ctl(c_ptr, OPUS_GET_COMPLEXITY_REQUEST, &raw mut c_complexity);
+        opus_projection_decoder_ctl(c_ptr, OPUS_GET_GAIN_REQUEST, &raw mut c_gain);
         opus_projection_decoder_ctl(
             c_ptr,
             OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-            &mut c_phase_inv_disabled as *mut _,
+            &raw mut c_phase_inv_disabled,
         );
-        opus_projection_decoder_ctl(
-            c_ptr,
-            OPUS_GET_BANDWIDTH_REQUEST,
-            &mut c_bandwidth as *mut _,
-        );
-        opus_projection_decoder_ctl(
-            c_ptr,
-            OPUS_GET_SAMPLE_RATE_REQUEST,
-            &mut c_sample_rate as *mut _,
-        );
+        opus_projection_decoder_ctl(c_ptr, OPUS_GET_BANDWIDTH_REQUEST, &raw mut c_bandwidth);
+        opus_projection_decoder_ctl(c_ptr, OPUS_GET_SAMPLE_RATE_REQUEST, &raw mut c_sample_rate);
         opus_projection_decoder_ctl(
             c_ptr,
             OPUS_GET_LAST_PACKET_DURATION_REQUEST,
-            &mut c_last_packet_duration as *mut _,
+            &raw mut c_last_packet_duration,
         );
     }
 
@@ -612,10 +600,10 @@ fn projection_decoder_state_access_parity_with_c() {
             48000,
             channels,
             3,
-            &mut streams,
-            &mut coupled,
+            &raw mut streams,
+            &raw mut coupled,
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(
@@ -639,7 +627,7 @@ fn projection_decoder_state_access_parity_with_c() {
             coupled,
             matrix.as_ptr() as *mut u8,
             matrix.len() as i32,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(
@@ -657,7 +645,7 @@ fn projection_decoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
             -1i32,
-            &mut c_state as *mut _,
+            &raw mut c_state,
         )
     };
     // SAFETY: `c_ptr` is a live C projection decoder, and this request reads one `opus_int32`
@@ -667,7 +655,7 @@ fn projection_decoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
             streams,
-            &mut c_state as *mut _,
+            &raw mut c_state,
         )
     };
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
@@ -683,7 +671,7 @@ fn projection_decoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
             0i32,
-            &mut c_state0 as *mut _,
+            &raw mut c_state0,
         )
     };
     // SAFETY: `c_ptr` is a live C projection decoder, and this request reads one `opus_int32`
@@ -694,7 +682,7 @@ fn projection_decoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
             1i32,
-            &mut c_state1 as *mut _,
+            &raw mut c_state1,
         )
     };
     assert_eq!(c_ret0, OPUS_OK);
@@ -725,17 +713,17 @@ fn projection_decoder_state_access_parity_with_c() {
     // SAFETY: `c_state0` and `c_state1` point to live C decoders inside `c_ptr`, and each of these
     // requests writes exactly one `opus_int32` into the live local it is given.
     unsafe {
-        libopus_sys::opus_decoder_ctl(c_state0, OPUS_GET_GAIN_REQUEST, &mut c_gain0 as *mut _);
-        libopus_sys::opus_decoder_ctl(c_state1, OPUS_GET_GAIN_REQUEST, &mut c_gain1 as *mut _);
+        libopus_sys::opus_decoder_ctl(c_state0, OPUS_GET_GAIN_REQUEST, &raw mut c_gain0);
+        libopus_sys::opus_decoder_ctl(c_state1, OPUS_GET_GAIN_REQUEST, &raw mut c_gain1);
         libopus_sys::opus_decoder_ctl(
             c_state0,
             OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-            &mut c_phase0 as *mut _,
+            &raw mut c_phase0,
         );
         libopus_sys::opus_decoder_ctl(
             c_state1,
             OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-            &mut c_phase1 as *mut _,
+            &raw mut c_phase1,
         );
     }
 
@@ -770,10 +758,10 @@ fn projection_creation_arguments_matrix_parity_with_c() {
                 48000,
                 i32::from(channels),
                 3,
-                &mut c_streams,
-                &mut c_coupled,
+                &raw mut c_streams,
+                &raw mut c_coupled,
                 OPUS_APPLICATION_AUDIO,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         let c_enc_ok = !c_enc.is_null();
@@ -825,7 +813,7 @@ fn projection_creation_arguments_matrix_parity_with_c() {
                     c_coupled,
                     matrix.as_ptr() as *mut u8,
                     matrix.len() as i32,
-                    &mut c_dec_error,
+                    &raw mut c_dec_error,
                 )
             };
             let c_dec_ok = !c_dec.is_null();
@@ -894,10 +882,10 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
                 48000,
                 channels,
                 3,
-                &mut streams,
-                &mut coupled,
+                &raw mut streams,
+                &raw mut coupled,
                 OPUS_APPLICATION_AUDIO,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         assert!(
@@ -946,7 +934,7 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
                     coupled,
                     matrix.as_ptr() as *mut u8,
                     matrix.len() as i32,
-                    &mut c_dec_error,
+                    &raw mut c_dec_error,
                 )
             };
             assert!(
@@ -1050,10 +1038,10 @@ fn projection_plc_and_fec_parity_with_c() {
             48000,
             channels,
             3,
-            &mut streams,
-            &mut coupled,
+            &raw mut streams,
+            &raw mut coupled,
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(
@@ -1121,7 +1109,7 @@ fn projection_plc_and_fec_parity_with_c() {
             coupled,
             matrix.as_ptr() as *mut u8,
             matrix.len() as i32,
-            &mut c_dec_error,
+            &raw mut c_dec_error,
         )
     };
     assert!(
@@ -1176,7 +1164,7 @@ fn projection_plc_and_fec_parity_with_c() {
             coupled,
             matrix.as_ptr() as *mut u8,
             matrix.len() as i32,
-            &mut c_dec_error,
+            &raw mut c_dec_error,
         )
     };
     assert!(

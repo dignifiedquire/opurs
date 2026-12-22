@@ -32,7 +32,7 @@ use crate::silk::{
 fn loadu_i16x8(v: &[i16], i: usize) -> __m128i {
     let v = &v[i..i + 8];
     // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Loads `v[i..i + 4]` into the low 64 bits and zeroes the rest.
@@ -41,7 +41,7 @@ fn loadu_i16x8(v: &[i16], i: usize) -> __m128i {
 fn loadl_i16x4(v: &[i16], i: usize) -> __m128i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 8 bytes the load reads.
-    unsafe { _mm_loadl_epi64(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadl_epi64(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Loads `v[i..i + 4]`.
@@ -50,7 +50,7 @@ fn loadl_i16x4(v: &[i16], i: usize) -> __m128i {
 fn loadu_i32x4(v: &[i32], i: usize) -> __m128i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Stores `a` into `v[i..i + 4]`.
@@ -59,7 +59,7 @@ fn loadu_i32x4(v: &[i32], i: usize) -> __m128i {
 fn storeu_i32x4(v: &mut [i32], i: usize, a: __m128i) {
     let v = &mut v[i..i + 4];
     // SAFETY: `v` holds the 16 bytes the unaligned store writes.
-    unsafe { _mm_storeu_si128(v.as_mut_ptr() as *mut __m128i, a) }
+    unsafe { _mm_storeu_si128(v.as_mut_ptr().cast::<__m128i>(), a) }
 }
 
 /// Loads `v[i..i + 4]`.

@@ -111,7 +111,7 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
                         );
                     }
                     black_box(&xcorr);
-                })
+                });
             },
         );
 
@@ -184,7 +184,7 @@ fn bench_silk_inner_product_flp_comparison(c: &mut Criterion) {
                     d2.as_ptr(),
                     n as i32,
                 ))
-            })
+            });
         });
     }
     group.finish();

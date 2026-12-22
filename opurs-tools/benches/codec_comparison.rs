@@ -135,7 +135,7 @@ impl CEncoder {
                 48000,
                 case.channels as i32,
                 case.application as i32,
-                &mut error,
+                &raw mut error,
             )
         };
         let encoder = NonNull::new(encoder).expect("the C encoder is created");
@@ -179,7 +179,7 @@ impl CDecoder {
     fn new(channels: Channels) -> CDecoder {
         let mut error = 0;
         // SAFETY: the arguments are plain integers, and `error` outlives the call.
-        let decoder = unsafe { c::opus_decoder_create(48000, channels as i32, &mut error) };
+        let decoder = unsafe { c::opus_decoder_create(48000, channels as i32, &raw mut error) };
         CDecoder(NonNull::new(decoder).expect("the C decoder is created"))
     }
 

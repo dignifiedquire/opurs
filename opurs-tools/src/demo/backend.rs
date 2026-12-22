@@ -798,7 +798,7 @@ mod libopus {
             let mut error = 0;
             // SAFETY: C validates every argument, and it writes its status into the live local
             // `error`.
-            let res = unsafe { opus_encoder_create(fs, channels, application, &mut error) };
+            let res = unsafe { opus_encoder_create(fs, channels, application, &raw mut error) };
             if res.is_null() { Err(error) } else { Ok(res) }
         }
 
@@ -871,14 +871,14 @@ mod libopus {
             let mut val: i32 = 0;
             // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
             // request writes exactly one `opus_int32` into the live local `val`.
-            unsafe { opus_encoder_ctl(*st, OPUS_GET_LOOKAHEAD_REQUEST, &mut val as *mut _) };
+            unsafe { opus_encoder_ctl(*st, OPUS_GET_LOOKAHEAD_REQUEST, &raw mut val) };
             val
         }
         fn enc_get_final_range(st: &mut *mut OpusEncoder) -> u32 {
             let mut val: u32 = 0;
             // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
             // request writes exactly one `opus_uint32` into the live local `val`.
-            unsafe { opus_encoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &mut val as *mut _) };
+            unsafe { opus_encoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &raw mut val) };
             val
         }
 
@@ -975,7 +975,7 @@ mod libopus {
             let mut error = 0;
             // SAFETY: C validates every argument, and it writes its status into the live local
             // `error`.
-            let res = unsafe { opus_decoder_create(fs, channels, &mut error) };
+            let res = unsafe { opus_decoder_create(fs, channels, &raw mut error) };
             if res.is_null() { Err(error) } else { Ok(res) }
         }
 
@@ -1011,7 +1011,7 @@ mod libopus {
             let mut val: u32 = 0;
             // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and this
             // request writes exactly one `opus_uint32` into the live local `val`.
-            unsafe { opus_decoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &mut val as *mut _) };
+            unsafe { opus_decoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &raw mut val) };
             val
         }
 
@@ -1019,13 +1019,7 @@ mod libopus {
             let mut val: i32 = 0;
             // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and this
             // request writes exactly one `opus_int32` into the live local `val`.
-            unsafe {
-                opus_decoder_ctl(
-                    *st,
-                    OPUS_GET_LAST_PACKET_DURATION_REQUEST,
-                    &mut val as *mut _,
-                )
-            };
+            unsafe { opus_decoder_ctl(*st, OPUS_GET_LAST_PACKET_DURATION_REQUEST, &raw mut val) };
             val
         }
 
@@ -1076,7 +1070,7 @@ mod libopus {
         fn dred_decoder_create() -> Result<Self::DredDecoder, i32> {
             let mut error = 0;
             // SAFETY: C writes its status into the live local `error`.
-            let dec = unsafe { opus_dred_decoder_create(&mut error) };
+            let dec = unsafe { opus_dred_decoder_create(&raw mut error) };
             if dec.is_null() { Err(error) } else { Ok(dec) }
         }
 
@@ -1091,7 +1085,7 @@ mod libopus {
         fn dred_alloc() -> Result<Self::DredState, i32> {
             let mut error = 0;
             // SAFETY: C writes its status into the live local `error`.
-            let dred = unsafe { opus_dred_alloc(&mut error) };
+            let dred = unsafe { opus_dred_alloc(&raw mut error) };
             if dred.is_null() { Err(error) } else { Ok(dred) }
         }
 
@@ -1143,7 +1137,7 @@ mod libopus {
                     data.len() as i32,
                     max_dred_samples,
                     sampling_rate,
-                    dred_end as *mut _,
+                    dred_end,
                     0,
                 )
             }
@@ -1184,7 +1178,7 @@ mod libopus {
                     coupled_streams,
                     mapping.as_ptr(),
                     application,
-                    &mut error,
+                    &raw mut error,
                 )
             };
             if res.is_null() { Err(error) } else { Ok(res) }
@@ -1254,9 +1248,7 @@ mod libopus {
             let mut val: i32 = 0;
             // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
             // value, and this request writes exactly one `opus_int32` into the live local `val`.
-            unsafe {
-                opus_multistream_encoder_ctl(*st, OPUS_GET_LOOKAHEAD_REQUEST, &mut val as *mut _)
-            };
+            unsafe { opus_multistream_encoder_ctl(*st, OPUS_GET_LOOKAHEAD_REQUEST, &raw mut val) };
             val
         }
 
@@ -1265,7 +1257,7 @@ mod libopus {
             // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
             // value, and this request writes exactly one `opus_uint32` into the live local `val`.
             unsafe {
-                opus_multistream_encoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &mut val as *mut _)
+                opus_multistream_encoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &raw mut val)
             };
             val
         }
@@ -1313,7 +1305,7 @@ mod libopus {
                     streams,
                     coupled_streams,
                     mapping.as_ptr(),
-                    &mut error,
+                    &raw mut error,
                 )
             };
             if res.is_null() { Err(error) } else { Ok(res) }

@@ -107,8 +107,8 @@ fn compare_dual_inner_prod_sse() {
                     y01.as_ptr(),
                     y02.as_ptr(),
                     n as i32,
-                    &mut c_xy1,
-                    &mut c_xy2,
+                    &raw mut c_xy1,
+                    &raw mut c_xy2,
                 );
             }
 

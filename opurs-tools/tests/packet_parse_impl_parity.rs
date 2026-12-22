@@ -43,8 +43,8 @@ fn c_parse_impl_for_padding(data: &[u8]) -> (i32, *const u8, i32) {
             size.as_mut_ptr(),
             ptr::null_mut(),
             ptr::null_mut(),
-            &mut padding_ptr,
-            &mut padding_len,
+            &raw mut padding_ptr,
+            &raw mut padding_len,
         )
     };
     (ret, padding_ptr, padding_len)
