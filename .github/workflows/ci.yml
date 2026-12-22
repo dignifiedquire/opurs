@@ -137,6 +137,8 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The test targets enable `internals` through a dev-dependency, so the library is also linted on its own.
+      - run: cargo clippy -p opurs --lib -- -D warnings
 
   clippy-dnn:
     name: Clippy DNN (${{ matrix.features }})
@@ -164,6 +166,7 @@ jobs:
         with:
           key: clippy-dnn-${{ matrix.cache-key }}
       - run: cargo clippy -p opurs --all-targets --features "${{ matrix.features }}" -- -D warnings
+      - run: cargo clippy -p opurs --lib --features "${{ matrix.features }}" -- -D warnings
 
   clippy-features:
     name: Clippy Features (${{ matrix.name }})
@@ -193,6 +196,7 @@ jobs:
         with:
           key: clippy-features-${{ matrix.cache-key }}
       - run: cargo clippy -p opurs --all-targets ${{ matrix.cargo-args }} -- -D warnings
+      - run: cargo clippy -p opurs --lib ${{ matrix.cargo-args }} -- -D warnings
 
   clippy-tools-dnn:
     name: Clippy tools-dnn
@@ -232,6 +236,13 @@ jobs:
         include:
           - name: opurs
             cargo-args: -p opurs --all-targets
+            features: >-
+              assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
+              qext dred,builtin-weights qext,dnn
+          # Test targets turn on `internals` through the crate's dev-dependency on itself, so
+          # the library alone is checked without it.
+          - name: opurs-lib
+            cargo-args: -p opurs --lib
             features: >-
               assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
               qext dred,builtin-weights qext,dnn

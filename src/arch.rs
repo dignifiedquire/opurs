@@ -35,11 +35,11 @@ cpufeatures::new!(cpuid_dotprod, "dotprod");
 ///
 /// ```compile_fail,E0639
 /// #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-/// let _tier = opurs::arch::Arch::Avx2;
+/// let _tier = opurs::internals::Arch::Avx2;
 /// #[cfg(target_arch = "aarch64")]
-/// let _tier = opurs::arch::Arch::DotProd;
+/// let _tier = opurs::internals::Arch::DotProd;
 /// #[cfg(target_arch = "arm")]
-/// let _tier = opurs::arch::Arch::Neon;
+/// let _tier = opurs::internals::Arch::Neon;
 /// ```
 ///
 /// C RTCD arch levels for reference:

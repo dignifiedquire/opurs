@@ -5,7 +5,10 @@ use libopus_sys::{
     opus_encode as c_opus_encode, opus_encoder_create as c_opus_encoder_create,
     opus_encoder_ctl as c_opus_encoder_ctl, opus_encoder_destroy as c_opus_encoder_destroy,
 };
-use opurs::{Application, Bitrate, Channels, Encoder, Error, Lfe, SampleRate};
+use opurs::{
+    Application, Bitrate, Channels, Encoder, Error, SampleRate,
+    internals::{self, Lfe},
+};
 
 const OPUS_SET_LFE_REQUEST: i32 = 10024;
 const OPUS_SET_ENERGY_MASK_REQUEST: i32 = 10026;
@@ -205,7 +208,7 @@ fn lfe_ctl_semantics_match_c() {
     let mut rust_packet = vec![0u8; 1276];
     let mut c_packet = vec![0u8; 1276];
 
-    rust_enc.set_lfe(Lfe::Enabled);
+    internals::set_lfe(&mut rust_enc, Lfe::Enabled);
     assert_eq!(c_enc.set_lfe(Lfe::Enabled), 0, "C OPUS_SET_LFE(1) failed");
 
     let rust_len = rust_enc
@@ -219,7 +222,7 @@ fn lfe_ctl_semantics_match_c() {
         "LFE encode payload mismatch"
     );
 
-    rust_enc.set_lfe(Lfe::Disabled);
+    internals::set_lfe(&mut rust_enc, Lfe::Disabled);
     assert_eq!(c_enc.set_lfe(Lfe::Disabled), 0, "C OPUS_SET_LFE(0) failed");
 
     let rust_len = rust_enc
@@ -252,9 +255,7 @@ fn energy_mask_ctl_semantics_match_c() {
         *value = -0.2 + i as f32 * 0.01;
     }
 
-    rust_enc
-        .set_energy_mask(Some(&mask))
-        .expect("rust set_energy_mask");
+    internals::set_energy_mask(&mut rust_enc, Some(&mask)).expect("rust set_energy_mask");
     assert_eq!(
         c_enc.set_energy_mask(Some(&mask)),
         0,
@@ -272,9 +273,7 @@ fn energy_mask_ctl_semantics_match_c() {
         "energy-mask encode payload mismatch"
     );
 
-    rust_enc
-        .set_energy_mask(None)
-        .expect("rust clear energy_mask");
+    internals::set_energy_mask(&mut rust_enc, None).expect("rust clear energy_mask");
     assert_eq!(
         c_enc.set_energy_mask(None),
         0,

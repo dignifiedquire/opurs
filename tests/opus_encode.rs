@@ -12,7 +12,7 @@ mod test_common;
 
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, FrameDuration,
-    InbandFec, Mode, PacketLoss, Prediction, RateControl, SampleRate, Signal,
+    InbandFec, Mode, PacketLoss, Prediction, RateControl, SampleRate, Signal, internals,
     packet::{Packet, pad, unpad},
 };
 use rand_core::Rng;
@@ -427,7 +427,7 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
                 }
                 enc.set_inband_fec(fec);
                 // SET_FORCE_MODE: 1000 + modes[j]
-                enc.set_force_mode(Some(Mode::try_from(1000 + modes[j]).unwrap()));
+                internals::set_force_mode(&mut enc, Some(Mode::try_from(1000 + modes[j]).unwrap()));
                 rng.next_u32();
                 enc.set_dtx(Dtx::try_from((rng.next_u32() & 1) as i32).unwrap());
                 enc.set_bitrate(Bitrate::try_from(rate).unwrap());
@@ -540,7 +540,7 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
 
     // Frame size switching test
     // SET_FORCE_MODE with OPUS_AUTO
-    enc.set_force_mode(None);
+    internals::set_force_mode(&mut enc, None);
     enc.set_force_channels(None).unwrap();
     enc.set_inband_fec(InbandFec::Disabled);
     enc.set_dtx(Dtx::Disabled);

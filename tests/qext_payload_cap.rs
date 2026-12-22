@@ -1,6 +1,8 @@
 #![cfg(feature = "qext")]
 
-use opurs::{Application, Bandwidth, Channels, Decoder, Encoder, Input, Mode, SampleRate, custom};
+use opurs::{
+    Application, Bandwidth, Channels, Decoder, Encoder, Input, Mode, SampleRate, custom, internals,
+};
 
 const FRAME_SIZE: usize = 960;
 const OVERFLOWING_PAYLOAD_LEN: usize = 1 << 25;
@@ -8,7 +10,7 @@ const OVERFLOWING_PAYLOAD_LEN: usize = 1 << 25;
 fn setup_celt_frame() -> Vec<u8> {
     let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
         .expect("valid encoder");
-    enc.set_force_mode(Some(Mode::CeltOnly));
+    internals::set_force_mode(&mut enc, Some(Mode::CeltOnly));
     enc.set_bandwidth(Some(Bandwidth::Fullband));
     let pcm: Vec<i16> = (0..FRAME_SIZE)
         .map(|i| ((i as f32 * 0.05).sin() * 8000.0) as i16)

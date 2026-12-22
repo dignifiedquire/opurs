@@ -611,8 +611,7 @@ impl Decoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `data` is not a weight blob, and [`Error::InternalError`] if it
-    /// lacks a model.
+    /// Returns [`Error::BadArg`] if `data` is not a weight blob or lacks a model.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
@@ -626,19 +625,20 @@ impl Decoder {
         &mut self,
         arrays: &[crate::dnn::nnet::WeightArray],
     ) -> Result<(), Error> {
-        if !self.lpcnet.load_model(arrays) {
-            return Err(Error::InternalError);
-        }
+        let plc_loaded = self.lpcnet.load_model(arrays);
+        // Upstream loads the OSCE models even after the PLC models fail, and a failed OSCE load
+        // disables OSCE.
         #[cfg(feature = "osce")]
-        {
-            if !crate::dnn::osce::osce_load_models_from_arrays(
-                &mut self.silk_dec.osce_model,
-                arrays,
-            ) {
-                return Err(Error::InternalError);
-            }
+        let osce_loaded =
+            crate::dnn::osce::osce_load_models_from_arrays(&mut self.silk_dec.osce_model, arrays);
+        #[cfg(not(feature = "osce"))]
+        let osce_loaded = true;
+        // Upstream signals this failure with 1, a value outside the Opus error codes.
+        if plc_loaded && osce_loaded {
+            Ok(())
+        } else {
+            Err(Error::BadArg)
         }
-        Ok(())
     }
 
     /// Clears the state carried between packets, keeping the settings.
@@ -1730,6 +1730,16 @@ mod tests {
             dec.decode(Input::Lost, &mut [0; 2 * 100]),
             Err(Error::BadArg)
         );
+    }
+
+    #[cfg(all(feature = "osce", feature = "builtin-weights"))]
+    #[test]
+    fn set_dnn_blob_without_osce_layers_unloads_osce() {
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
+        assert!(dec.silk_dec.osce_model.loaded);
+        let blob = crate::dnn::nnet::write_weights(&crate::dnn::pitchdnn_data::pitchdnn_arrays());
+        assert_eq!(dec.set_dnn_blob(&blob), Err(Error::BadArg));
+        assert!(!dec.silk_dec.osce_model.loaded);
     }
 
     #[cfg(feature = "dred")]

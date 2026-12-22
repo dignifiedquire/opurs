@@ -23,9 +23,10 @@ use opurs::OsceBwe;
 use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 #[cfg(feature = "dnn")]
 use opurs::{
-    dnn::dred::config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
     dred::Processing,
-    internals::{OpusExtensionData, opus_packet_pad_impl},
+    internals::{
+        DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID, OpusExtensionData, opus_packet_pad_impl,
+    },
 };
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use proptest::{prelude::*, test_runner::TestCaseError};
