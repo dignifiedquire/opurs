@@ -182,7 +182,7 @@ fn test_regression_ec_enc_shrink_assert() {
 
     let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
     enc.set_complexity(Complexity::try_from(10).unwrap());
-    enc.set_packet_loss_perc(PacketLoss::try_from(6).unwrap());
+    enc.set_packet_loss(PacketLoss::try_from(6).unwrap());
     enc.set_bitrate(Bitrate::try_from(6000).unwrap());
     let data_len = enc
         .encode(&pcm1, &mut data)
@@ -226,7 +226,7 @@ fn test_regression_ec_enc_shrink_assert2() {
     enc.set_complexity(Complexity::try_from(6).unwrap());
     enc.set_signal(Some(Signal::Voice));
     enc.set_bandwidth(Some(Bandwidth::Fullband));
-    enc.set_packet_loss_perc(PacketLoss::try_from(26).unwrap());
+    enc.set_packet_loss(PacketLoss::try_from(26).unwrap());
     enc.set_bitrate(Bitrate::try_from(27000).unwrap());
 
     let pcm = [0i16; 960];
@@ -440,7 +440,7 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
                 enc.set_complexity(narrow((count >> 2) % 11));
                 rng.next_u32();
                 rng.next_u32();
-                enc.set_packet_loss_perc(narrow(
+                enc.set_packet_loss(narrow(
                     (rng.next_u32() & 15 & rng.next_u32().wrapping_rem(15)) as i32,
                 ));
                 let mut bw = (if modes[j] == 0 {
@@ -747,11 +747,11 @@ fn fuzz_encoder_settings(num_encoders: i32, num_setting_changes: i32, rng: &mut 
                 Some(Signal::try_from(sig).unwrap())
             });
             enc.set_inband_fec(InbandFec::try_from(inband_fec).unwrap());
-            enc.set_packet_loss_perc(narrow(pkt_loss));
+            enc.set_packet_loss(narrow(pkt_loss));
             enc.set_lsb_depth(narrow(lsb_depth));
             enc.set_prediction(Prediction::try_from(pred_disabled).unwrap());
             enc.set_dtx(Dtx::try_from(dtx).unwrap());
-            enc.set_expert_frame_duration(Some(frame_size_enum));
+            enc.set_frame_duration(Some(frame_size_enum));
 
             assert_eq!(
                 test_encode(&mut enc, num_channels, frame_size, &mut dec, rng),

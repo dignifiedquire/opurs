@@ -54,33 +54,29 @@ pub fn silk_stereo_ms_to_lr(
         16,
     );
 
-    for n in 0..STEREO_INTERP_LEN_MS * fs_k_hz {
+    let predict_side = |side: &mut i16, mid: &[i16], pred0_q13: i32, pred1_q13: i32| {
+        let sum = (mid[0] as i32 + mid[2] as i32 + ((mid[1] as i32) << 1)) << 9; /* Q11 */
+        let sum = silk_smlawb((*side as i32) << 8, sum, pred0_q13); /* Q8  */
+        let sum = silk_smlawb(sum, (mid[1] as i32) << 11, pred1_q13); /* Q8  */
+        *side = silk_sat16(silk_rshift_round(sum, 8)) as i16;
+    };
+    let interp_length = STEREO_INTERP_LEN_MS * fs_k_hz;
+    let (interp_side, side) = x2[1..=frame_length].split_at_mut(interp_length);
+    for (side, mid) in interp_side.iter_mut().zip(x1.windows(3)) {
         pred0_q13 += delta0_q13;
         pred1_q13 += delta1_q13;
-        let sum = (x1[n] as i32 + x1[n + 2] as i32 + ((x1[n + 1] as i32) << 1)) << 9; /* Q11 */
-        let sum = silk_smlawb((x2[n + 1] as i32) << 8, sum, pred0_q13); /* Q8  */
-        let sum = silk_smlawb(sum, (x1[n + 1] as i32) << 11, pred1_q13); /* Q8  */
-        x2[n + 1] = silk_sat16(silk_rshift_round(sum, 8)) as i16;
+        predict_side(side, mid, pred0_q13, pred1_q13);
     }
-
-    let pred0_q13 = pred_q13[0];
-    let pred1_q13 = pred_q13[1];
-
-    for n in STEREO_INTERP_LEN_MS * fs_k_hz..frame_length {
-        let sum = (x1[n] as i32 + x1[n + 2] as i32 + ((x1[n + 1] as i32) << 1)) << 9; /* Q11 */
-        let sum = silk_smlawb((x2[n + 1] as i32) << 8, sum, pred0_q13); /* Q8  */
-        let sum = silk_smlawb(sum, (x1[n + 1] as i32) << 11, pred1_q13); /* Q8  */
-        x2[n + 1] = silk_sat16(silk_rshift_round(sum, 8)) as i16;
+    for (side, mid) in side.iter_mut().zip(x1[interp_length..].windows(3)) {
+        predict_side(side, mid, pred_q13[0], pred_q13[1]);
     }
     state.pred_prev_q13[0] = pred_q13[0] as i16;
     state.pred_prev_q13[1] = pred_q13[1] as i16;
 
     /* Convert to left/right signals */
-    for n in 0..frame_length {
-        let sum = x1[n + 1] as i32 + x2[n + 1] as i32;
-        let diff = x1[n + 1] as i32 - x2[n + 1] as i32;
-
-        x1[n + 1] = silk_sat16(sum) as i16;
-        x2[n + 1] = silk_sat16(diff) as i16;
+    for (x1, x2) in std::iter::zip(&mut x1[1..=frame_length], &mut x2[1..=frame_length]) {
+        let (mid, side) = (*x1, *x2);
+        *x1 = mid.saturating_add(side);
+        *x2 = mid.saturating_sub(side);
     }
 }

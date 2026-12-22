@@ -22,7 +22,6 @@ use crate::{
         },
         resampler::{silk_resampler_down2, silk_resampler_down2_3},
         sigproc_fix::{silk_max_int, silk_min_int},
-        typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
     },
 };
 
@@ -79,8 +78,6 @@ pub fn silk_pitch_analysis_core_flp(
     let mut lag_log2: f32;
 
     let mut delta_lag_log2_sqr: f32;
-    let mut energies_st3: [[[f32; 5]; 34]; 4] = [[[0.; 5]; 34]; 4];
-    let mut cross_corr_st3: [[[f32; 5]; 34]; 4] = [[[0.; 5]; 34]; 4];
     let mut lag_counter: i32;
 
     let mut nb_cbk_search: i32;
@@ -149,25 +146,11 @@ pub fn silk_pitch_analysis_core_flp(
             &frame_8_fix[..frame_length_8k_hz as usize],
         );
     }
-    silk_short2float_array(
-        &mut frame_4k_hz[..frame_length_4k_hz as usize],
-        &frame_4_fix[..frame_length_4k_hz as usize],
-    );
-    _i = frame_length_4k_hz - 1;
-    while _i > 0 {
-        frame_4k_hz[_i as usize] = (if frame_4k_hz[_i as usize] as i32 as f32
-            + frame_4k_hz[(_i - 1) as usize]
-            > SILK_INT16_MAX as f32
-        {
-            SILK_INT16_MAX as f32
-        } else if frame_4k_hz[_i as usize] as i32 as f32 + frame_4k_hz[(_i - 1) as usize]
-            < SILK_INT16_MIN as f32
-        {
-            SILK_INT16_MIN as f32
-        } else {
-            frame_4k_hz[_i as usize] as i32 as f32 + frame_4k_hz[(_i - 1) as usize]
-        }) as i16 as f32;
-        _i -= 1;
+    // Low-pass filter
+    let frame_4_fix = &frame_4_fix[..frame_length_4k_hz as usize];
+    frame_4k_hz[0] = frame_4_fix[0] as f32;
+    for (out, pair) in frame_4k_hz[1..].iter_mut().zip(frame_4_fix.windows(2)) {
+        *out = pair[0].saturating_add(pair[1]) as f32;
     }
     // c is already zero-initialized above
     // target_off tracks position in frame_4k_hz
@@ -414,6 +397,8 @@ pub fn silk_pitch_analysis_core_flp(
         lag_new = lag;
         cbimax = 0;
         ccmax = -1000.0f32;
+        let mut energies_st3 = [[[0.0; 5]; 34]; 4];
+        let mut cross_corr_st3 = [[[0.0; 5]; 34]; 4];
         silk_p_ana_calc_corr_st3(
             &mut cross_corr_st3,
             frame,

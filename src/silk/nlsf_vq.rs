@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/NLSF_VQ.c`
 
+use crate::silk::define::MAX_LPC_ORDER;
+
 ///
 /// Compute quantization errors for an lpc_order element input vector for a VQ codebook
 /// Upstream c: silk/NLSF_VQ.c:silk_NLSF_VQ
@@ -26,29 +28,22 @@ pub fn silk_nlsf_vq(
 
     assert_eq!(lpc_order & 1, 0);
 
-    let mut diff_q15: i32;
-    let mut diffw_q24: i32;
-    let mut sum_error_q24: i32;
-    let mut pred_q24: i32;
-    let mut cb_q8_ptr = p_cb_q8;
-    let mut w_q9_ptr = p_wght_q9;
-
-    for err in err_q24.iter_mut() {
-        sum_error_q24 = 0;
-        pred_q24 = 0;
-
-        for m in (0..=lpc_order - 2).rev().step_by(2) {
-            diff_q15 = in_q15[m + 1] as i32 - ((cb_q8_ptr[m + 1] as i32 as u32) << 7) as i32;
-            diffw_q24 = diff_q15 as i16 as i32 * w_q9_ptr[m + 1] as i32;
-            sum_error_q24 += (diffw_q24 - (pred_q24 >> 1)).abs();
-            pred_q24 = diffw_q24;
-            diff_q15 = in_q15[m] as i32 - ((cb_q8_ptr[m] as i32 as u32) << 7) as i32;
-            diffw_q24 = diff_q15 as i16 as i32 * w_q9_ptr[m] as i32;
-            sum_error_q24 += (diffw_q24 - (pred_q24 >> 1)).abs();
-            pred_q24 = diffw_q24;
+    debug_assert!(lpc_order <= MAX_LPC_ORDER);
+    let codebook = p_cb_q8
+        .chunks_exact(lpc_order)
+        .zip(p_wght_q9.chunks_exact(lpc_order));
+    for (err, (cb_q8, w_q9)) in err_q24.iter_mut().zip(codebook) {
+        // Each coefficient is predicted from the one above it, and the last one from zero.
+        let mut diffw_q24 = [0i32; MAX_LPC_ORDER + 1];
+        for (((diffw_q24, &in_q15), &cb_q8), &w_q9) in
+            diffw_q24.iter_mut().zip(in_q15).zip(cb_q8).zip(w_q9)
+        {
+            let diff_q15 = in_q15 as i32 - ((cb_q8 as i32) << 7);
+            *diffw_q24 = diff_q15 as i16 as i32 * w_q9 as i32;
         }
-        *err = sum_error_q24;
-        cb_q8_ptr = &cb_q8_ptr[lpc_order..];
-        w_q9_ptr = &w_q9_ptr[lpc_order..];
+        *err = diffw_q24[..=lpc_order]
+            .windows(2)
+            .map(|pair| (pair[0] - (pair[1] >> 1)).abs())
+            .sum();
     }
 }

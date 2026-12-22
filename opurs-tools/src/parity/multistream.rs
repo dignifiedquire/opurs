@@ -482,16 +482,16 @@ macro_rules! set_control {
             EncoderControl::InbandFec(v) => {
                 set_or_reject(InbandFec::try_from(v), |fec| rust.set_inband_fec(fec))
             }
-            EncoderControl::PacketLossPerc(v) => set_or_reject(narrow::<PacketLoss>(v), |loss| {
-                rust.set_packet_loss_perc(loss)
-            }),
+            EncoderControl::PacketLossPerc(v) => {
+                set_or_reject(narrow::<PacketLoss>(v), |loss| rust.set_packet_loss(loss))
+            }
             EncoderControl::Dtx(v) => set_or_reject(Dtx::try_from(v), |dtx| rust.set_dtx(dtx)),
             EncoderControl::LsbDepth(v) => {
                 set_or_reject(narrow::<LsbDepth>(v), |depth| rust.set_lsb_depth(depth))
             }
             EncoderControl::ExpertFrameDuration(v) => set_or_reject(
                 to_option::<FrameDuration>(v, OPUS_FRAMESIZE_ARG),
-                |duration| rust.set_expert_frame_duration(duration),
+                |duration| rust.set_frame_duration(duration),
             ),
             EncoderControl::PredictionDisabled(v) => {
                 set_or_reject(Prediction::try_from(v), |prediction| {
