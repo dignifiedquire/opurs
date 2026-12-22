@@ -53,6 +53,11 @@ impl SineSlope {
 }
 
 /// Upstream c: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
-pub fn silk_apply_sine_window_flp(px_win: &mut [f32], px: &[f32], win_type: i32, length: i32) {
+pub(crate) fn silk_apply_sine_window_flp(
+    px_win: &mut [f32],
+    px: &[f32],
+    win_type: i32,
+    length: i32,
+) {
     SineSlope::new(win_type, length as usize).apply(px_win, px);
 }

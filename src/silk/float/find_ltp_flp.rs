@@ -27,7 +27,7 @@ const LTP_ORDER: usize = crate::silk::define::LTP_ORDER;
 /// nb_subfr                                    /* I    number of subframes
 /// ```
 /// Upstream c: silk/float/find_LTP_FLP.c:silk_find_ltp_flp
-pub fn silk_find_ltp_flp(
+pub(crate) fn silk_find_ltp_flp(
     xx: &mut [f32],
     x_x: &mut [f32],
     r: &[f32],

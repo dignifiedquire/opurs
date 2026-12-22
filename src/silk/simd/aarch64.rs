@@ -81,7 +81,7 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
 /// NEON implementation of `silk_noise_shape_quantizer_short_prediction`.
 /// Port of `silk/arm/NSQ_neon.h`.
 #[target_feature(enable = "neon")]
-pub fn silk_noise_shape_quantizer_short_prediction_neon(
+pub(crate) fn silk_noise_shape_quantizer_short_prediction_neon(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -147,7 +147,7 @@ fn neon_smlawb_rev4(acc: int64x2_t, buf: int32x4_t, c16: int16x4_t) -> int64x2_t
 /// but wait until the end to truncate precision". This is encoder-only and
 /// does not affect decoder output.
 #[target_feature(enable = "neon")]
-pub fn silk_nsq_noise_shape_feedback_loop_neon(
+pub(crate) fn silk_nsq_noise_shape_feedback_loop_neon(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
@@ -367,7 +367,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
 /// Uses NEON widening shifts for Q12→QA conversion and NEON pairwise adds
 /// for DC response accumulation.
 #[target_feature(enable = "neon")]
-pub fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
+pub(crate) fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
     let order = a_q12.len();
 
     if SILK_MAX_ORDER_LPC != 24 || (order & 1) != 0 {
@@ -1444,7 +1444,7 @@ fn neon_scale_states(
 /// when 2 < n_states_delayed_decision <= 4 on aarch64.
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_neon(
+pub(crate) fn silk_nsq_del_dec_neon(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,

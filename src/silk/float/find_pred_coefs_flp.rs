@@ -21,7 +21,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/float/find_pred_coefs_FLP.c:silk_find_pred_coefs_FLP
-pub fn silk_find_pred_coefs_flp(
+pub(crate) fn silk_find_pred_coefs_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,
     res_pitch: &[f32],
