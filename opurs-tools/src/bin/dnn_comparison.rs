@@ -8,7 +8,7 @@
 //!
 //! Input must be raw 16-bit signed LE PCM, 48kHz, stereo (matching IETF test vectors).
 
-use std::path::PathBuf;
+use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use opurs_tools::demo::{
@@ -45,10 +45,16 @@ struct TestResult {
     decode_match: bool,
 }
 
-fn main() {
+fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    let pcm = std::fs::read(&cli.input).expect("failed to read input PCM file");
+    let pcm = match std::fs::read(&cli.input) {
+        Ok(pcm) => pcm,
+        Err(err) => {
+            eprintln!("error: reading {}: {err}", cli.input.display());
+            return ExitCode::FAILURE;
+        }
+    };
     eprintln!(
         "Input: {} ({} bytes, {:.2}s at 48kHz stereo)",
         cli.input.display(),
@@ -167,8 +173,9 @@ fn main() {
 
     if all_pass {
         eprintln!("\nAll tests PASSED: Rust DNN output is bit-exact with C reference.");
+        ExitCode::SUCCESS
     } else {
         eprintln!("\nSome tests FAILED: Rust DNN output differs from C reference.");
-        std::process::exit(1);
+        ExitCode::FAILURE
     }
 }
