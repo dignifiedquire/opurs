@@ -4,34 +4,9 @@
 //! runtime loading via `parse_weights()`.
 
 #[cfg(feature = "builtin-weights")]
-use std::{
-    collections::HashSet,
-    sync::{Arc, OnceLock},
-};
+use std::sync::{Arc, OnceLock};
 
 use super::nnet::{WeightArray, parse_weights};
-
-#[cfg(feature = "builtin-weights")]
-#[inline]
-fn mirrored_int8_name(name: &str) -> Option<String> {
-    let stem = name.strip_suffix("_weights_float")?;
-    Some(format!("{stem}_weights_int8"))
-}
-
-#[cfg(feature = "builtin-weights")]
-pub(crate) fn strip_debug_float_mirrors(mut arrays: Vec<WeightArray>) -> Vec<WeightArray> {
-    // Upstream DISABLE_DEBUG_FLOAT omits only the float mirrors for quantized
-    // layers (those that also provide *_weights_int8). Keep pure-float layers.
-    let names: HashSet<String> = arrays.iter().map(|a| a.name.clone()).collect();
-    arrays.retain(|a| {
-        if let Some(int8_name) = mirrored_int8_name(&a.name) {
-            !names.contains(int8_name.as_str())
-        } else {
-            true
-        }
-    });
-    arrays
-}
 
 /// Return all compiled-in weight arrays.
 ///
@@ -56,7 +31,7 @@ pub fn compiled_weights() -> Vec<WeightArray> {
         arrays.extend(super::osce_nolace_data::nolacelayers_arrays());
         arrays.extend(super::bbwenet_data::bbwenetlayers_arrays());
     }
-    strip_debug_float_mirrors(arrays)
+    arrays
 }
 
 /// Parse a binary weight blob into weight arrays.
@@ -76,8 +51,7 @@ fn shared_builtin<M>(
     arrays: fn() -> Vec<WeightArray>,
     init: fn(&[WeightArray]) -> Option<M>,
 ) -> Option<Arc<M>> {
-    cell.get_or_init(|| init(&strip_debug_float_mirrors(arrays())).map(Arc::new))
-        .clone()
+    cell.get_or_init(|| init(&arrays()).map(Arc::new)).clone()
 }
 
 /// Returns the shared built-in PitchDNN model.

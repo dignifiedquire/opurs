@@ -62,7 +62,7 @@ Models require weight data to function. Two loading methods are available:
 ### Compiled-in weights (recommended)
 
 With the `builtin-weights` feature, weight data is compiled directly into the
-binary from the `*_data.rs` files (~4.7 MB total across all models). Encoders
+binary from the `*_data.rs` files (~4.2 MB total across all models). Encoders
 and decoders load it at creation, as upstream does, so no call is needed:
 
 ```rust
