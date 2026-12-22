@@ -670,19 +670,38 @@ fn interleave_hadamard(x: &mut [f32], n0: i32, stride: i32, hadamard: i32, tmp: 
 
 /// Upstream C: celt/bands.c:haar1
 #[inline]
-pub(crate) fn haar1(x: &mut [f32], mut n0: i32, stride: i32) {
-    let total = n0 as usize * stride as usize;
-    let x = &mut x[..total];
-    n0 >>= 1;
-    for i in 0..stride as usize {
-        for j in 0..n0 as usize {
-            let idx0 = stride as usize * 2 * j + i;
-            let idx1 = stride as usize * (2 * j + 1) + i;
-            let tmp1 = FRAC_1_SQRT_2 * x[idx0];
-            let tmp2 = FRAC_1_SQRT_2 * x[idx1];
-            x[idx0] = tmp1 + tmp2;
-            x[idx1] = tmp1 - tmp2;
+pub(crate) fn haar1(x: &mut [f32], n0: i32, stride: i32) {
+    let x = &mut x[..n0 as usize * stride as usize];
+    match stride {
+        1 => haar1_stride::<1>(x),
+        2 => haar1_stride::<2>(x),
+        4 => haar1_stride::<4>(x),
+        8 => haar1_stride::<8>(x),
+        _ => {
+            for pair in x.chunks_exact_mut(2 * stride as usize) {
+                let (first, second) = pair.split_at_mut(stride as usize);
+                haar1_pair(first, second);
+            }
         }
+    }
+}
+
+/// Runs `haar1` with a stride of `STRIDE`.
+// A constant stride lets the loop vectorize.
+fn haar1_stride<const STRIDE: usize>(x: &mut [f32]) {
+    let (pairs, _) = x.as_chunks_mut::<STRIDE>().0.as_chunks_mut::<2>();
+    for [first, second] in pairs {
+        haar1_pair(first, second);
+    }
+}
+
+#[inline(always)]
+fn haar1_pair(first: &mut [f32], second: &mut [f32]) {
+    for (a, b) in first.iter_mut().zip(second) {
+        let tmp1 = FRAC_1_SQRT_2 * *a;
+        let tmp2 = FRAC_1_SQRT_2 * *b;
+        *a = tmp1 + tmp2;
+        *b = tmp1 - tmp2;
     }
 }
 
