@@ -20,7 +20,7 @@ use crate::{
         entcode::{BITRES, EcCtx, celt_sudiv, celt_udiv, ec_tell_frac},
         entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode},
         entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode},
-        mathops::{celt_exp2, celt_rsqrt, celt_rsqrt_norm, celt_sqrt, isqrt32},
+        mathops::{celt_exp2, celt_rsqrt, celt_rsqrt_norm, celt_sqrt},
         modes::OpusCustomMode,
         pitch::{celt_inner_prod, dual_inner_prod},
         quant_bands::E_MEANS,
@@ -900,16 +900,19 @@ fn compute_theta(
             } else {
                 let fm = ec_decode(ec, ft_0 as u32) as i32;
                 if fm < ((qn >> 1) * ((qn >> 1) + 1)) >> 1 {
-                    itheta = ((isqrt32((8_u32).wrapping_mul(fm as u32).wrapping_add(1)))
+                    itheta = (((8_u32).wrapping_mul(fm as u32).wrapping_add(1).isqrt())
                         .wrapping_sub(1)
                         >> 1) as i32;
                     fs_0 = itheta + 1;
                     let fl_0 = (itheta * (itheta + 1)) >> 1;
                     ec_dec_update(ec, fl_0 as u32, (fl_0 + fs_0) as u32, ft_0 as u32);
                 } else {
-                    itheta = (((2 * (qn + 1)) as u32).wrapping_sub(isqrt32(
-                        (8_u32).wrapping_mul((ft_0 - fm - 1) as u32).wrapping_add(1),
-                    )) >> 1) as i32;
+                    itheta = (((2 * (qn + 1)) as u32).wrapping_sub(
+                        (8_u32)
+                            .wrapping_mul((ft_0 - fm - 1) as u32)
+                            .wrapping_add(1)
+                            .isqrt(),
+                    ) >> 1) as i32;
                     fs_0 = qn + 1 - itheta;
                     let fl_0 = ft_0 - (((qn + 1 - itheta) * (qn + 2 - itheta)) >> 1);
                     ec_dec_update(ec, fl_0 as u32, (fl_0 + fs_0) as u32, ft_0 as u32);
