@@ -2,12 +2,11 @@
 //!
 //! Upstream c: `silk/float/energy_FLP.c`
 
+use crate::silk::float::inner_product_flp::silk_inner_product_flp_scalar;
+
+/// Returns the sum of squares, in the same order at every SIMD level.
 ///
-/// Sum of squares of a float array, with result as a double
 /// Upstream c: silk/float/SigProc_FLP.h:silk_energy_FLP
 pub fn silk_energy_flp(data: &[f32]) -> f64 {
-    // opus sources unfold it manually, but LLVM seems to be able to 4x unfold it by itself
-    // SIMD might still be nice idk
-    data.iter()
-        .fold(0.0f64, |acc, &x| acc + x as f64 * x as f64)
+    silk_inner_product_flp_scalar(data, data)
 }

@@ -1731,7 +1731,8 @@ mod tests {
             let mut seed = 1;
             let mut modes = Vec::new();
             for i in 0..60 {
-                enc.set_bitrate(Bitrate::BitsPerSecond([12_000, 36_000, 128_000][i / 5 % 3]));
+                let bitrate = [12_000, 36_000, 128_000][i / 5 % 3];
+                enc.set_bitrate(Bitrate::try_from(bitrate).expect("bitrate"));
                 let input: Vec<f32> = (0..frame_size * coded as usize)
                     .map(|_| {
                         seed = celt_lcg_rand(seed);

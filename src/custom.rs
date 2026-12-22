@@ -108,10 +108,11 @@ impl Encoder {
 
     /// Sets the bitrate, clamped to 750 kb/s per channel.
     ///
-    /// [`Bitrate::Auto`] and rates of 500 b/s or less leave the bitrate unchanged, as C rejects
-    /// them.
-    pub fn set_bitrate(&mut self, bitrate: Bitrate) {
-        self.celt.set_bitrate(bitrate);
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
+    pub fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<()> {
+        self.celt.set_bitrate(bitrate)
     }
 
     /// Sets the bitrate control mode.

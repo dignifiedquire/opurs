@@ -126,6 +126,9 @@ pub use crate::{
     },
     silk::{
         float::{
+            burg_modified_flp::silk_burg_modified_flp,
+            corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
+            energy_flp::silk_energy_flp,
             inner_product_flp::{silk_inner_product_flp, silk_inner_product_flp_scalar},
             residual_energy_flp::silk_residual_energy_covar_flp,
         },

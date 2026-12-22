@@ -19,36 +19,22 @@ pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], _arch: crate::arch::
     silk_inner_product_flp_scalar(data1, data2)
 }
 
-/// Scalar implementation of f32→f64 inner product.
+/// Returns the inner product as C's scalar code sums it, four products at a time.
+///
+/// The encoder's output depends on this order.
 pub fn silk_inner_product_flp_scalar(data1: &[f32], data2: &[f32]) -> f64 {
-    data1
-        .iter()
-        .zip(data2.iter())
-        .map(|(&x1, &x2)| x1 as f64 * x2 as f64)
-        .sum()
-}
-
-/// Returns the inner product of two equal-length slices as `f64`.
-pub fn silk_inner_product2_flp(lhs: &[f32], rhs: &[f32]) -> f64 {
-    assert_eq!(lhs.len(), rhs.len());
-
-    // Eight accumulators, paired as below, fix the summation order the encoder output depends on.
-    let (lhs_blocks, lhs_tail) = lhs.as_chunks::<8>();
-    let (rhs_blocks, rhs_tail) = rhs.as_chunks::<8>();
-    let mut acc = [0.0f64; 8];
-    for (l, r) in lhs_blocks.iter().zip(rhs_blocks) {
-        for i in 0..8 {
-            acc[i] += l[i] as f64 * r[i] as f64;
-        }
+    let len = data1.len().min(data2.len());
+    let (blocks1, tail1) = data1[..len].as_chunks::<4>();
+    let (blocks2, tail2) = data2[..len].as_chunks::<4>();
+    let mut result = 0.0;
+    for (x, y) in blocks1.iter().zip(blocks2) {
+        result += x[0] as f64 * y[0] as f64
+            + x[1] as f64 * y[1] as f64
+            + x[2] as f64 * y[2] as f64
+            + x[3] as f64 * y[3] as f64;
     }
-
-    let mut res = 0.0;
-    res += acc[0] + acc[4];
-    res += acc[1] + acc[5];
-    res += acc[2] + acc[6];
-    res += acc[3] + acc[7];
-    for (&l, &r) in lhs_tail.iter().zip(rhs_tail) {
-        res += l as f64 * r as f64;
+    for (&x, &y) in tail1.iter().zip(tail2) {
+        result += x as f64 * y as f64;
     }
-    res
+    result
 }
