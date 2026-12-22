@@ -2,8 +2,24 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
+use std::mem;
+
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
+#[cfg(all(feature = "builtin-weights", feature = "osce"))]
+use crate::dnn::osce::osce_load_builtin_models;
+#[cfg(all(feature = "deep-plc", feature = "osce"))]
+use crate::dnn::osce::osce_load_models_from_arrays;
+#[cfg(feature = "osce")]
+use crate::dnn::osce::{
+    OSCE_MODE_CELT_ONLY, OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
+};
+#[cfg(feature = "deep-plc")]
+use crate::dnn::{
+    lpcnet::{LPCNetPLCState, lpcnet_plc_reset},
+    nnet::WeightArray,
+    weights::load_weights,
+};
 #[cfg(feature = "osce")]
 use crate::enums::OsceBwe;
 use crate::{
@@ -26,6 +42,8 @@ use crate::{
         silk_DecControlStruct, silk_decode, silk_decoder, silk_init_decoder, silk_reset_decoder,
     },
 };
+#[cfg(feature = "qext")]
+use crate::{celt::modes::data_96000::QEXT_EXTENSION_ID, opus::extensions::ExtensionRef};
 #[cfg(feature = "dred")]
 use crate::{
     dnn::dred::{
@@ -119,7 +137,7 @@ pub struct Decoder {
     pub(crate) decode_gain: i32,
     pub(crate) complexity: Complexity,
     #[cfg(feature = "deep-plc")]
-    pub(crate) lpcnet: crate::dnn::lpcnet::LPCNetPLCState,
+    pub(crate) lpcnet: LPCNetPLCState,
     pub(crate) stream_channels: Channels,
     pub(crate) bandwidth: Option<Bandwidth>,
     pub(crate) mode: Option<Mode>,
@@ -171,7 +189,7 @@ impl Decoder {
             decode_gain: 0,
             complexity: Complexity::saturating_from(0),
             #[cfg(feature = "deep-plc")]
-            lpcnet: crate::dnn::lpcnet::LPCNetPLCState::new(),
+            lpcnet: LPCNetPLCState::new(),
             stream_channels: channels,
             bandwidth: None,
             mode: None,
@@ -433,7 +451,7 @@ impl Decoder {
     ) -> Result<usize, Error> {
         // The scratch leaves the decoder while the decoder writes it, and grows to the largest
         // frame decoded.
-        let mut out = std::mem::take(&mut self.pcm_out);
+        let mut out = mem::take(&mut self.pcm_out);
         if out.len() < samples {
             out.reserve_exact(samples - out.len());
             out.resize(samples, 0.0);
@@ -602,7 +620,7 @@ impl Decoder {
             return Err(Error::InternalError);
         }
         #[cfg(feature = "osce")]
-        if !crate::dnn::osce::osce_load_builtin_models(&mut self.silk_dec.osce_model) {
+        if !osce_load_builtin_models(&mut self.silk_dec.osce_model) {
             return Err(Error::InternalError);
         }
         Ok(())
@@ -617,21 +635,17 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
-        let arrays = crate::dnn::weights::load_weights(data).ok_or(Error::BadArg)?;
+        let arrays = load_weights(data).ok_or(Error::BadArg)?;
         self.load_dnn_from_arrays(&arrays)
     }
 
     #[cfg(feature = "deep-plc")]
-    fn load_dnn_from_arrays(
-        &mut self,
-        arrays: &[crate::dnn::nnet::WeightArray],
-    ) -> Result<(), Error> {
+    fn load_dnn_from_arrays(&mut self, arrays: &[WeightArray]) -> Result<(), Error> {
         let plc_loaded = self.lpcnet.load_model(arrays);
         // Upstream loads the OSCE models even after the PLC models fail, and a failed OSCE load
         // disables OSCE.
         #[cfg(feature = "osce")]
-        let osce_loaded =
-            crate::dnn::osce::osce_load_models_from_arrays(&mut self.silk_dec.osce_model, arrays);
+        let osce_loaded = osce_load_models_from_arrays(&mut self.silk_dec.osce_model, arrays);
         #[cfg(not(feature = "osce"))]
         let osce_loaded = true;
         // Upstream signals this failure with 1, a value outside the Opus error codes.
@@ -649,7 +663,7 @@ impl Decoder {
         self.celt_dec.reset();
         silk_reset_decoder(&mut self.silk_dec);
         #[cfg(feature = "deep-plc")]
-        crate::dnn::lpcnet::lpcnet_plc_reset(&mut self.lpcnet);
+        lpcnet_plc_reset(&mut self.lpcnet);
         self.stream_channels = self.channels;
         self.bandwidth = None;
         self.mode = None;
@@ -930,18 +944,18 @@ fn opus_decode_frame(
                 && (mode == Some(Mode::SilkOnly) || data.is_none())
             {
                 // Request WB -> FB signal extension
-                st.dec_control.osce_extended_mode = crate::dnn::osce::OSCE_MODE_SILK_BBWE;
+                st.dec_control.osce_extended_mode = OSCE_MODE_SILK_BBWE;
             } else {
                 // At this point, mode can only be Mode::SilkOnly or Mode::Hybrid
                 st.dec_control.osce_extended_mode = if mode == Some(Mode::SilkOnly) {
-                    crate::dnn::osce::OSCE_MODE_SILK_ONLY
+                    OSCE_MODE_SILK_ONLY
                 } else {
-                    crate::dnn::osce::OSCE_MODE_HYBRID
+                    OSCE_MODE_HYBRID
                 };
             }
             if st.prev_mode == Some(Mode::CeltOnly) {
                 // Update extended mode for CELT->SILK transition
-                st.dec_control.prev_osce_extended_mode = crate::dnn::osce::OSCE_MODE_CELT_ONLY;
+                st.dec_control.prev_osce_extended_mode = OSCE_MODE_CELT_ONLY;
             }
         }
 
@@ -1078,8 +1092,8 @@ fn opus_decode_frame(
     }
     celt_dec.start = start_band;
     #[cfg(feature = "osce")]
-    let celt_decode_enabled = mode != Some(Mode::SilkOnly)
-        && st.dec_control.osce_extended_mode != crate::dnn::osce::OSCE_MODE_SILK_BBWE;
+    let celt_decode_enabled =
+        mode != Some(Mode::SilkOnly) && st.dec_control.osce_extended_mode != OSCE_MODE_SILK_BBWE;
     #[cfg(not(feature = "osce"))]
     let celt_decode_enabled = mode != Some(Mode::SilkOnly);
     if celt_decode_enabled {
@@ -1474,7 +1488,7 @@ impl Decoder {
             let qext_payload: Option<&[u8]>;
             #[cfg(feature = "qext")]
             {
-                let mut ext_data: Option<crate::opus::extensions::ExtensionRef> = None;
+                let mut ext_data: Option<ExtensionRef> = None;
                 if let Some(ref mut it) = iter {
                     // Search forward until we find an extension for frame >= i,
                     // matching the C pattern of saving/restoring iterator state.
@@ -1484,7 +1498,7 @@ impl Decoder {
                             break;
                         }
                         let it_copy = it.clone();
-                        match it.find(crate::celt::modes::data_96000::QEXT_EXTENSION_ID) {
+                        match it.find(QEXT_EXTENSION_ID) {
                             Ok(Some(ext)) => {
                                 if ext.frame > i {
                                     // Went past our frame — restore iterator
@@ -1682,9 +1696,14 @@ impl DredDecoder {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "dred")]
+    use std::sync::Arc;
+
     use super::*;
     #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_LATENTS;
+    #[cfg(all(feature = "osce", feature = "builtin-weights"))]
+    use crate::dnn::{nnet::write_weights, pitchdnn_data::pitchdnn_arrays};
     use crate::{Application, Bitrate, Encoder, celt::bands::celt_lcg_rand};
 
     #[test]
@@ -1770,7 +1789,7 @@ mod tests {
     fn set_dnn_blob_without_osce_layers_unloads_osce() {
         let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
         assert!(dec.silk_dec.osce_model.loaded);
-        let blob = crate::dnn::nnet::write_weights(&crate::dnn::pitchdnn_data::pitchdnn_arrays());
+        let blob = write_weights(&pitchdnn_arrays());
         assert_eq!(dec.set_dnn_blob(&blob), Err(Error::BadArg));
         assert!(!dec.silk_dec.osce_model.loaded);
     }
@@ -1887,7 +1906,7 @@ mod tests {
     #[test]
     fn dred_process_requires_loaded_decoder() {
         let dred_dec = DredDecoder {
-            model: std::sync::Arc::default(),
+            model: Arc::default(),
             loaded: false,
         };
         let mut dred = Dred::new();
