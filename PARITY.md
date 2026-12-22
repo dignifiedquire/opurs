@@ -101,6 +101,14 @@ opurs reproduces these upstream behaviors so that its output stays identical:
   scratch space, so dual stereo overwrites that band; opurs reproduces this.
 - When the budget leaves no room for CELT, the reported final range keeps
   CELT's previous value, as upstream's does.
+- At the SSE4.1 DNN tier, the exponential behind `ACTIVATION_EXP` and the
+  softmax still rounds `x - 0.5` instead of taking a true floor, because
+  upstream's SSE4.1 test checks a macro no compiler defines. opurs does the same.
+- At the SSE4.1 DNN tier, the int8 dot product uses SSSE3's saturating pair
+  sums, as gcc and clang build it. An MSVC build of upstream does not define
+  `__SSSE3__` and uses the exact SSE2 sums there, so its DNN output at that tier
+  can differ from gcc, clang and opurs. CI builds the C reference with clang on
+  every platform.
 
 ## Upstream fixes beyond 1.6.1
 
