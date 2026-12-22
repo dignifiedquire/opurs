@@ -15,7 +15,10 @@
 //! I am not aware of any tools (except opus_demo from the official distribution) supporting this format
 
 mod backend;
+mod error;
 mod input;
+pub mod program;
+mod random;
 
 use std::io::{Cursor, Read, Write};
 
@@ -27,8 +30,8 @@ pub use input::{
 use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG};
 use opurs::internals::opus_strerror;
 
-pub use self::backend::OpusBackend;
 use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend};
+pub use self::{backend::OpusBackend, error::Error};
 
 pub const MAX_PACKET: usize = 1500;
 const MAX_FRAME_SIZE: usize = 48000 * 2;
@@ -370,35 +373,6 @@ fn opus_demo_decode_impl<B: OpusBackendTrait>(
     B::opus_decoder_destroy(dec);
 
     output
-}
-
-pub fn opus_demo_adjust_length(
-    data: &mut Vec<u8>,
-    pre_skip_48k: usize,
-    orig_bytes_48k: usize,
-    sample_rate: SampleRate,
-    channels: Channels,
-) {
-    let sample_rate: usize = sample_rate.into();
-    let channels: usize = channels.into();
-
-    let samples_48k_to_current =
-        |samples_48k: usize| samples_48k * sample_rate * channels / 48000 / 2;
-
-    data.drain(..2 * samples_48k_to_current(pre_skip_48k));
-
-    let final_len = samples_48k_to_current(orig_bytes_48k);
-
-    // sanity check: the length should not differ more than a one frame of audio
-    assert!(
-        // two channels & two bytes per sample
-        data.len().abs_diff(final_len) < 48000 * 2 * 2 / 50, // the default frame size is 20ms. currently it's the only tested frame size
-        "length mismatch: {} vs {}",
-        data.len(),
-        final_len
-    );
-
-    data.resize(final_len, 0);
 }
 
 /// Adjust decoded multistream output length after encode+decode roundtrip.
