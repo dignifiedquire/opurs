@@ -2,7 +2,7 @@
 //!
 //! Upstream C: tests/test_opus_padding.c
 
-use opurs::{Channels, Decoder, Input, SampleRate, opus_get_version_string};
+use opurs::{Channels, Decoder, Input, SampleRate};
 
 /// Test that a crafted large padding packet returns OPUS_INVALID_PACKET
 /// rather than causing a buffer overflow.
@@ -10,7 +10,7 @@ use opurs::{Channels, Decoder, Input, SampleRate, opus_get_version_string};
 /// Upstream C: tests/test_opus_padding.c:test_overflow()
 #[test]
 fn test_padding_overflow() {
-    let version = opus_get_version_string();
+    let version = opurs::version();
     eprintln!("Testing {version} padding.");
 
     const PACKET_SIZE: usize = 16909318;

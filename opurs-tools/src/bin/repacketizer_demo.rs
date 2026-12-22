@@ -6,7 +6,7 @@ use std::{
 };
 
 use clap::Parser;
-use opurs::{opus_strerror, packet::Repacketizer};
+use opurs::packet::Repacketizer;
 
 #[derive(Parser)]
 #[command(about = "Opus repacketizer demo")]
@@ -53,8 +53,6 @@ fn main() {
     let mut rp = Repacketizer::new();
     let mut eof = false;
     while !eof {
-        #[allow(unused_assignments)]
-        let mut err: i32 = 0;
         let mut nb_packets: usize = args.merge;
         rp.clear();
         let mut i: usize = 0;
@@ -78,8 +76,7 @@ fn main() {
                     eof = true;
                     break;
                 } else if let Err(e) = rp.push(&packets[i][..len[i] as usize]) {
-                    err = i32::from(e);
-                    eprintln!("opus_repacketizer_cat() failed: {}", opus_strerror(err));
+                    eprintln!("opus_repacketizer_cat() failed: {e}");
                     break;
                 } else {
                     i += 1;
@@ -102,10 +99,7 @@ fn main() {
                     fout.write_all(&output_packet[..out_len]).unwrap();
                 }
                 Err(e) => {
-                    eprintln!(
-                        "opus_repacketizer_out() failed: {}",
-                        opus_strerror(i32::from(e))
-                    );
+                    eprintln!("opus_repacketizer_out() failed: {e}");
                 }
             }
         } else {
@@ -126,10 +120,7 @@ fn main() {
                         fout.write_all(&output_packet[..out_len]).unwrap();
                     }
                     Err(e) => {
-                        eprintln!(
-                            "opus_repacketizer_out_range() failed: {}",
-                            opus_strerror(i32::from(e))
-                        );
+                        eprintln!("opus_repacketizer_out_range() failed: {e}");
                     }
                 }
                 i += 1;

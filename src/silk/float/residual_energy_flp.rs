@@ -11,6 +11,7 @@ const MAX_ITERATIONS_RESIDUAL_NRG: usize = 10;
 const REGULARIZATION_FACTOR: f32 = 1e-8;
 
 /// Upstream c: silk/float/residual_energy_FLP.c:silk_residual_energy_covar_FLP
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn silk_residual_energy_covar_flp(
     c: &[f32],
     w_xx_mat: &mut [f32],

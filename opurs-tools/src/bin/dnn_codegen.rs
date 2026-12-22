@@ -15,7 +15,7 @@
 
 use std::{fmt::Write as FmtWrite, fs, path::Path};
 
-use opurs::dnn::nnet::{
+use opurs::internals::{
     WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,
     parse_weights,
 };

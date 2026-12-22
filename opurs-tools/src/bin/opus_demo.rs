@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
 use clap::{Parser, Subcommand};
-use opurs::opus_get_version_string;
 use opurs_tools::demo::{
     Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
     EncodeArgs, EncoderOptions, FrameSize, MAX_PACKET, MultistreamDecodeArgs,
@@ -357,7 +356,7 @@ impl MultistreamDecodeCliArgs {
 fn main() {
     let cli = Cli::parse();
 
-    eprintln!("{}", opus_get_version_string());
+    eprintln!("{}", opurs::version());
 
     let backend = cli.backend;
 

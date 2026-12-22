@@ -154,6 +154,7 @@ pub fn celt_cos_norm(x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_cos_norm2
 #[inline]
 #[allow(clippy::approx_constant, clippy::excessive_precision)]
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn celt_cos_norm2(x: f32) -> f32 {
     const COS_COEFF_A0: f32 = 9.999999403953552246093750000000e-01;
     const COS_COEFF_A2: f32 = -1.233698248863220214843750000000000;

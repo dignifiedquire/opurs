@@ -9,7 +9,7 @@ use test_common::TestRng;
 
 #[test]
 fn pitch_primitives_match_c_scalar() {
-    use opurs::arch::Arch;
+    use opurs::internals::Arch;
 
     let mut rng = TestRng::from_iseed(0xdecafbad);
     let c_arch = 0;
@@ -142,7 +142,7 @@ fn pitch_primitives_match_c_scalar() {
 
 #[test]
 fn comb_filter_matches_c_scalar() {
-    use opurs::{arch::Arch, internals::comb_filter as rust_comb_filter};
+    use opurs::internals::{Arch, comb_filter as rust_comb_filter};
 
     let mut rng = TestRng::from_iseed(0x9abc_def0);
     let c_arch = 0;

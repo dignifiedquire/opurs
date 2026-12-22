@@ -1,6 +1,6 @@
 #![cfg(feature = "dnn")]
 
-use opurs::dnn::osce::{
+use opurs::internals::{
     OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, OSCEBWE, osce_bwe_calculate_features,
     osce_bwe_reset,
 };

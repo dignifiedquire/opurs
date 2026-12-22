@@ -22,7 +22,7 @@ use libopus_sys::{
 use opurs::Qext;
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
-    Input, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, SampleRate, Signal,
+    Input, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, SampleRate, Signal, internals,
     multistream::{self, Layout, MappingFamily},
     projection::{self, DemixingMatrix},
 };
@@ -508,7 +508,7 @@ macro_rules! set_control {
                 set_or_reject(to_option::<Mode>(v, OPUS_AUTO), |mode| {
                     let mut stream = 0;
                     while let Some(encoder) = rust.stream_mut(stream) {
-                        encoder.set_force_mode(mode);
+                        internals::set_force_mode(encoder, mode);
                         stream += 1;
                     }
                 })
