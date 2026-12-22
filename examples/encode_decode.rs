@@ -9,7 +9,7 @@ const FRAME: usize = RATE / 50;
 
 fn main() -> opurs::Result<()> {
     let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)?;
-    encoder.set_bitrate(Bitrate::BitsPerSecond(64_000));
+    encoder.set_bitrate(Bitrate::try_from(64_000)?);
     let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono)?;
 
     let sine: Vec<f32> = (0..RATE)
