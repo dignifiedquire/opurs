@@ -66,7 +66,6 @@ The crate documentation covers the `multistream`, `projection`, `packet`,
 | `ent-dump` | no | Prints entropy coder calls, for tracing a divergence from C |
 | `osce-dump-debug` | no | Writes OSCE intermediates to files, for debugging |
 | `internals` | no | Hidden hooks for the parity tools, without stability guarantees |
-| `hot-functions` | no | More of these hooks, for the `hot_functions` benchmark |
 
 Without `simd`, opurs runs the scalar code and matches libopus at its scalar
 level.
