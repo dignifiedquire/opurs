@@ -10,7 +10,7 @@ use crate::{
             USE_HARM_SHAPING,
         },
         float::{
-            apply_sine_window_flp::silk_apply_sine_window_flp,
+            apply_sine_window_flp::SineSlope,
             autocorrelation_flp::silk_autocorrelation_flp,
             bwexpander_flp::silk_bwexpander_flp,
             energy_flp::silk_energy_flp,
@@ -221,30 +221,22 @@ pub fn silk_noise_shape_analysis_flp(
         ps_enc.s_cmn.warping_q16 as f32 / 65536.0f32 + 0.01f32 * ps_enc_ctrl.coding_quality;
     let length = ps_enc.s_cmn.shape_win_length as usize;
     let order = ps_enc.s_cmn.shaping_lpcorder as usize;
+    // All subframes have the same window.
+    let flat_part = ps_enc.s_cmn.fs_k_hz as usize * 3;
+    let slope_part = (length - flat_part) / 2;
+    let rising = SineSlope::new(1, slope_part);
+    let falling = SineSlope::new(2, slope_part);
     let auto_corr = &mut auto_corr[..ps_enc.s_cmn.nb_subfr];
     // A frame has two or four subframes.
     for auto_corr in auto_corr.as_chunks_mut::<2>().0 {
         for x_windowed in &mut x_windowed {
-            let mut shift: i32;
-
-            let flat_part: i32 = ps_enc.s_cmn.fs_k_hz * 3;
-            let slope_part: i32 = (ps_enc.s_cmn.shape_win_length - flat_part) / 2;
-            silk_apply_sine_window_flp(
-                &mut x_windowed[..slope_part as usize],
-                &x[x_off..x_off + slope_part as usize],
-                1,
-                slope_part,
-            );
-            shift = slope_part;
-            x_windowed[shift as usize..shift as usize + flat_part as usize].copy_from_slice(
-                &x[x_off + shift as usize..x_off + shift as usize + flat_part as usize],
-            );
-            shift += flat_part;
-            silk_apply_sine_window_flp(
-                &mut x_windowed[shift as usize..shift as usize + slope_part as usize],
-                &x[x_off + shift as usize..x_off + shift as usize + slope_part as usize],
-                2,
-                slope_part,
+            let x = &x[x_off..x_off + length];
+            rising.apply(&mut x_windowed[..slope_part], &x[..slope_part]);
+            x_windowed[slope_part..length - slope_part]
+                .copy_from_slice(&x[slope_part..length - slope_part]);
+            falling.apply(
+                &mut x_windowed[length - slope_part..length],
+                &x[length - slope_part..],
             );
             x_off += ps_enc.s_cmn.subfr_length;
         }
