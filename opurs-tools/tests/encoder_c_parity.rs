@@ -6,8 +6,11 @@ use libopus_sys::{
     OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
 };
-use opurs::{Application, Channels, SampleRate};
-use opurs_tools::parity::{self, EncoderControl, EncoderOp, EncoderPair, Pcm};
+use opurs::{Application, Channels, Encoder, SampleRate};
+use opurs_tools::parity::{
+    self, DecoderOp, DecoderPair, EncoderControl, EncoderOp, EncoderPair, PacketPart, Pcm,
+    SampleFormat,
+};
 use proptest::{prelude::*, test_runner::TestCaseError};
 use test_common::{
     CONTROL_PROBES, encoder_controls,
@@ -352,6 +355,81 @@ fn restricted_silk_stereo_after_long_frames_matches_c() {
             },
         ] {
             pair.apply(&op).expect("matches C");
+        }
+    }
+}
+
+#[test]
+fn longer_frames_after_shorter_ones_match_c() {
+    let units = [8, 24, 4, 48, 16, 8, 32];
+    let formats = [Format::I16, Format::I24, Format::F32(1.0)];
+    for (sample_rate, channels, application) in [
+        (48000, 2, OPUS_APPLICATION_AUDIO),
+        (16000, 1, OPUS_APPLICATION_VOIP),
+    ] {
+        for vbr in [1, 0] {
+            let steps = units
+                .iter()
+                .enumerate()
+                .map(|(i, &units)| Step {
+                    before: vec![EncoderOp::Set(EncoderControl::Vbr(vbr))],
+                    signal: Signal::Noise { amplitude: 6000 },
+                    duration: Duration::Units(units),
+                    format: formats[i % formats.len()],
+                    max_bytes: MAX_PACKET,
+                })
+                .collect();
+            let scenario = Scenario {
+                sample_rate,
+                channels,
+                application,
+                steps,
+            };
+            for level in parity::arch_levels() {
+                parity::set_arch_cap(level);
+                run(&scenario).expect("encoder matches C");
+            }
+        }
+    }
+
+    let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)
+        .expect("valid encoder");
+    let mut t = 0;
+    let mut packet = [0u8; MAX_PACKET as usize];
+    let mut ops = Vec::new();
+    for (i, &units) in units.iter().enumerate() {
+        let pcm = render(
+            &Signal::Sine {
+                hz: 440,
+                amplitude: 9000,
+            },
+            48000 / 400 * units,
+            2,
+            48000,
+            &mut t,
+        );
+        let len = encoder.encode(&pcm, &mut packet).expect("encode");
+        let format = [SampleFormat::I16, SampleFormat::I24][i % 2];
+        ops.push(DecoderOp::Decode {
+            packet: packet[..len].to_vec(),
+            part: PacketPart::Audio,
+            format,
+            frame_size: 5760,
+        });
+        ops.push(DecoderOp::Decode {
+            packet: Vec::new(),
+            part: PacketPart::Audio,
+            format,
+            frame_size: (120 * units) as u16,
+        });
+    }
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair =
+            DecoderPair::new(SampleRate::Hz48000, Channels::Stereo).expect("valid decoder");
+        for (index, op) in ops.iter().enumerate() {
+            pair.apply(op)
+                .unwrap_or_else(|d| panic!("decoder op {index}: {d:?}"));
         }
     }
 }
