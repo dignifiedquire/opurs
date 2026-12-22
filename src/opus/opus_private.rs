@@ -3,7 +3,7 @@
 //! Upstream C: `src/opus_private.h`
 
 #[inline]
-pub fn align(i: i32) -> i32 {
+pub(crate) fn align(i: i32) -> i32 {
     #[repr(C)]
     union OpusAlign {
         i: i32,
