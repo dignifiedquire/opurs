@@ -1,6 +1,6 @@
 mod test_common;
 
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 use libopus_sys::SILK_INNER_PRODUCT_FLP_IMPL;
 use libopus_sys::silk_inner_product_FLP_c;
 use opurs::internals::{
@@ -59,7 +59,7 @@ fn to_bits(values: &[f32]) -> Vec<u32> {
 /// Returns C's inner product at `arch`'s level.
 fn c_inner_product(x: &[f32], y: &[f32], arch: Arch) -> f64 {
     assert_eq!(x.len(), y.len());
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
     if arch.level() > 0 {
         // SAFETY: C defines the table as a constant array that nothing writes.
         let kernel = unsafe { SILK_INNER_PRODUCT_FLP_IMPL[arch.level() as usize] };
