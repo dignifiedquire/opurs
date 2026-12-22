@@ -388,7 +388,7 @@ pub fn celt_pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
 
 ///
 /// Pitch search: finds the best pitch period.
-/// Returns the pitch index. `scratch` holds at least [`PITCH_SEARCH_SCRATCH_SIZE`] values, and
+/// Returns the pitch index. `scratch` holds at least `PITCH_SEARCH_SCRATCH_SIZE` values, and
 /// its contents on entry do not matter.
 /// Upstream C: celt/pitch.c:pitch_search
 pub fn pitch_search(
@@ -479,7 +479,7 @@ const SECOND_CHECK: [i32; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2]
 /// `x` is the full pitch buffer; `maxperiod` is the offset into `x` where
 /// the current frame starts (corresponding to `x += maxperiod` in the C code).
 /// `T0` is the initial pitch period (modified in place).
-/// `scratch` holds at least [`REMOVE_DOUBLING_SCRATCH_SIZE`] values, and its contents on entry do
+/// `scratch` holds at least `REMOVE_DOUBLING_SCRATCH_SIZE` values, and its contents on entry do
 /// not matter.
 /// Returns the pitch gain.
 /// Upstream C: celt/pitch.c:remove_doubling
