@@ -19,12 +19,11 @@ use crate::celt::{
     entcode::{BITRES, EcCtx, celt_udiv},
     entdec::{ec_dec_bit_logp, ec_dec_uint},
     entenc::{ec_enc_bit_logp, ec_enc_uint},
-    modes::OpusCustomMode,
+    modes::{OpusCustomMode, PULSE_SEARCH_LEN},
 };
 
 pub(crate) const FINE_OFFSET: i32 = 21;
 pub(crate) const MAX_FINE_BITS: i32 = 8;
-pub(crate) const LOG_MAX_PSEUDO: i32 = 6;
 pub(crate) const QTHETA_OFFSET_TWOPHASE: i32 = 16;
 pub(crate) const QTHETA_OFFSET: i32 = 4;
 pub(crate) const ALLOC_STEPS: i32 = 6;
@@ -45,33 +44,20 @@ pub fn get_pulses(i: i32) -> i32 {
 
 /// Upstream C: celt/rate.h:bits2pulses
 #[inline]
-pub fn bits2pulses(m: &OpusCustomMode, band: i32, mut lm: i32, mut bits: i32) -> i32 {
-    lm += 1;
-    let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;
-    let cache = &m.cache.bits[cache_off..];
-    let mut lo: i32 = 0;
-    let mut hi: i32 = cache[0] as i32;
-    bits -= 1;
-    for _ in 0..LOG_MAX_PSEUDO {
-        let mid: i32 = (lo + hi + 1) >> 1;
-        if cache[mid as usize] as i32 >= bits {
-            hi = mid;
-        } else {
-            lo = mid;
-        }
+pub fn bits2pulses(m: &OpusCustomMode, band: i32, lm: i32, bits: i32) -> i32 {
+    let offset = m.cache.index[((lm + 1) * m.nb_ebands as i32 + band) as usize] as usize;
+    let midpoints = &m.cache.midpoints[offset..][..PULSE_SEARCH_LEN];
+    let max = midpoints[0] as usize;
+    let mut q = 0;
+    // The comparisons of a step run in parallel, and those of a binary search do not.
+    for step in [16, 4, 1] {
+        q += (1..4)
+            .map(|j| q + j * step)
+            .filter(|&i| (i <= max) & ((midpoints[i % PULSE_SEARCH_LEN] as i32) < bits - 1))
+            .count()
+            * step;
     }
-    if bits
-        - (if lo == 0 {
-            -1
-        } else {
-            cache[lo as usize] as i32
-        })
-        <= cache[hi as usize] as i32 - bits
-    {
-        lo
-    } else {
-        hi
-    }
+    q as i32
 }
 
 /// Upstream C: celt/rate.h:pulses2bits
@@ -859,6 +845,54 @@ pub(crate) fn clt_compute_extra_allocation(
                 * (1 << BITRES)
                 + 2)
                 >> 2;
+        }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::bits2pulses;
+    #[cfg(feature = "qext")]
+    use crate::celt::modes::data_96000::NB_QEXT_BANDS;
+    use crate::celt::modes::{OpusCustomMode, STATIC_MODE_LIST};
+
+    fn search_costs(costs: &[u8], budget: i32) -> i32 {
+        let (mut lo, mut hi) = (0, costs[0] as usize);
+        for _ in 0..6 {
+            let mid = (lo + hi + 1) >> 1;
+            if costs[mid] as i32 >= budget - 1 {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        let below = if lo == 0 { -1 } else { costs[lo] as i32 };
+        let is_nearer_below = budget - 1 - below <= costs[hi] as i32 - (budget - 1);
+        (if is_nearer_below { lo } else { hi }) as i32
+    }
+
+    fn check_all_rows(m: &OpusCustomMode) {
+        for (i, &start) in m.cache.index.iter().enumerate().filter(|&(_, &s)| s >= 0) {
+            let (lm, band) = ((i / m.nb_ebands) as i32 - 1, (i % m.nb_ebands) as i32);
+            let costs = &m.cache.bits[start as usize..];
+            for budget in -300..2000 {
+                let expected = search_costs(costs, budget);
+                let q = bits2pulses(m, band, lm, budget);
+                assert_eq!(q, expected, "band {band}, lm {lm}, budget {budget}");
+            }
+        }
+    }
+
+    #[test]
+    fn bits2pulses_finds_the_result_of_a_binary_search_of_the_costs() {
+        for m in STATIC_MODE_LIST {
+            check_all_rows(m);
+            #[cfg(feature = "qext")]
+            check_all_rows(&OpusCustomMode {
+                nb_ebands: NB_QEXT_BANDS,
+                cache: m.qext_cache,
+                ..*m
+            });
         }
     }
 }
