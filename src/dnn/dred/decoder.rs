@@ -26,9 +26,9 @@ use crate::{
 /// Upstream C: dnn/dred_decoder.h:OpusDRED
 #[derive(Clone)]
 pub struct Dred {
-    pub(crate) fec_features: Vec<f32>,
-    pub(crate) state: Vec<f32>,
-    pub(crate) latents: Vec<f32>,
+    pub(crate) fec_features: [f32; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
+    pub(crate) state: [f32; DRED_STATE_DIM],
+    pub(crate) latents: [f32; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
     pub(crate) nb_latents: i32,
     pub(crate) process_stage: i32, // 0=empty, 1=parsed, 2=processed
     pub(crate) dred_offset: i32,
@@ -44,9 +44,9 @@ impl Dred {
     /// Creates a state without redundancy.
     pub fn new() -> Self {
         Dred {
-            fec_features: vec![0.0; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
-            state: vec![0.0; DRED_STATE_DIM],
-            latents: vec![0.0; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
+            fec_features: [0.0; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
+            state: [0.0; DRED_STATE_DIM],
+            latents: [0.0; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
             nb_latents: 0,
             process_stage: 0,
             dred_offset: 0,
@@ -55,6 +55,45 @@ impl Dred {
 }
 
 /// The RDOVAE model, and the parser for the redundancy in packet extensions.
+///
+/// # Examples
+///
+/// ```
+/// # #[cfg(feature = "builtin-weights")]
+/// # {
+/// use opurs::{
+///     Application, Bitrate, Channels, Decoder, DredDuration, Encoder, PacketLoss, SampleRate,
+///     dred::{Dred, DredDecoder, Processing},
+/// };
+///
+/// let rate = SampleRate::Hz16000;
+/// let mut encoder = Encoder::new(rate, Channels::Mono, Application::Voip)?;
+/// encoder.set_bitrate(Bitrate::BitsPerSecond(32_000));
+/// encoder.set_dred_duration(DredDuration::try_from(10)?);
+/// encoder.set_packet_loss_perc(PacketLoss::try_from(20)?);
+///
+/// // Encodes 500 ms of a tone in 20 ms frames, keeping the last packet.
+/// let tone: Vec<i16> = (0..8000)
+///     .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
+///     .collect();
+/// let mut packet = [0u8; 1500];
+/// let mut len = 0;
+/// for frame in tone.chunks(320) {
+///     len = encoder.encode(frame, &mut packet)?;
+/// }
+///
+/// // The packet carries up to 100 ms of redundancy for the audio before it.
+/// let mut dred = Dred::new();
+/// let span = DredDecoder::new()?.parse(&packet[..len], 1600, rate, Processing::Now, &mut dred)?;
+/// assert!(span.available >= 320);
+///
+/// // Conceals the lost 20 ms right before the packet.
+/// let mut decoder = Decoder::new(rate, Channels::Mono)?;
+/// let mut pcm = [0i16; 320];
+/// assert_eq!(decoder.decode_dred(&dred, 320, &mut pcm)?, 320);
+/// # }
+/// # Ok::<(), opurs::Error>(())
+/// ```
 ///
 /// Upstream C: src/opus_decoder.c:OpusDREDDecoder
 pub struct DredDecoder {
@@ -152,8 +191,17 @@ pub fn dred_ec_decode(
 ) -> i32 {
     const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
 
-    let mut bytes_buf = bytes[..num_bytes].to_vec();
-    let mut ec = ec_dec_init(&mut bytes_buf);
+    // The encoder writes at most DRED_MAX_DATA_SIZE bytes, so only longer payloads need the heap.
+    let mut stack_buf = [0u8; DRED_MAX_DATA_SIZE];
+    let mut heap_buf;
+    let bytes_buf = if num_bytes <= DRED_MAX_DATA_SIZE {
+        stack_buf[..num_bytes].copy_from_slice(&bytes[..num_bytes]);
+        &mut stack_buf[..num_bytes]
+    } else {
+        heap_buf = bytes[..num_bytes].to_vec();
+        &mut heap_buf[..]
+    };
+    let mut ec = ec_dec_init(bytes_buf);
     let q0 = ec_dec_uint(&mut ec, 16) as i32;
     let dq = ec_dec_uint(&mut ec, 8) as i32;
     let extra_offset = if ec_dec_uint(&mut ec, 2) != 0 {

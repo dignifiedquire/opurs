@@ -128,10 +128,11 @@ pub struct silk_decoder_state {
     pub prev_signal_type: i32,
     pub arch: Arch,
     pub s_plc: silk_PLC_struct,
+    // The OSCE states are boxed to keep the decoder small enough to build on the stack.
     #[cfg(feature = "osce")]
-    pub osce: crate::dnn::osce::OSCEState,
+    pub osce: Box<crate::dnn::osce::OSCEState>,
     #[cfg(feature = "osce")]
-    pub osce_bwe: crate::dnn::osce::OSCEBWE,
+    pub osce_bwe: Box<crate::dnn::osce::OSCEBWE>,
 }
 #[derive(Copy, Clone)]
 #[repr(C)]

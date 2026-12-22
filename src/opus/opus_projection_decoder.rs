@@ -19,18 +19,11 @@ use crate::{
 #[derive(Clone)]
 pub struct Decoder {
     channels: i32,
-    streams: i32,
-    coupled_streams: i32,
     demixing_matrix: MappingMatrix,
     decoder: opus_multistream_decoder::Decoder,
 }
 
 impl Decoder {
-    #[inline]
-    fn input_channels(&self) -> i32 {
-        self.streams + self.coupled_streams
-    }
-
     /// Creates a decoder for the channels and streams of `layout`, demixed by `matrix`.
     ///
     /// Channel `i` of `layout` must map to decoded channel `i`, as the layout of
@@ -68,8 +61,6 @@ impl Decoder {
 
         Ok(Self {
             channels,
-            streams,
-            coupled_streams,
             demixing_matrix,
             decoder,
         })
@@ -88,44 +79,35 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
-        let input_channels = self.input_channels() as usize;
-
-        // Match upstream short-decode behavior: decode native streams with soft clipping enabled.
         let (data, decode_fec) = input.into_parts();
-        let (stream_pcm, decoded) = self
-            .decoder
-            .decode_streams_native(data, frame_size as i32, decode_fec != 0, 1)
-            .map_err(Error::from_code)?;
-
-        let mut input_pcm = vec![0f32; decoded * input_channels];
-        let coupled = self.coupled_streams as usize;
-        for input_row in 0..input_channels {
-            let (stream_idx, stream_ch, stream_channels) = if input_row < coupled * 2 {
-                (input_row / 2, input_row & 1, 2usize)
-            } else {
-                (coupled + input_row - coupled * 2, 0usize, 1usize)
-            };
-            let src = &stream_pcm[stream_idx];
-            for frame in 0..decoded {
-                input_pcm[frame * input_channels + input_row] =
-                    src[frame * stream_channels + stream_ch];
-            }
-        }
-
-        let output = &mut pcm[..decoded * output_channels];
-        output.fill(0);
-        for input_row in 0..input_channels {
-            self.demixing_matrix.multiply_channel_out_short(
-                &input_pcm[input_row..],
-                input_row,
-                input_channels,
-                output,
-                output_channels,
-                decoded,
-            )?;
-        }
-
-        Ok(decoded)
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
+        // Match upstream short-decode behavior: decode native streams with soft clipping enabled.
+        self.decoder
+            .decode_streams_native(
+                data,
+                frame_size as i32,
+                decode_fec != 0,
+                1,
+                |input_row, src, src_stride, frame_size| {
+                    let output = &mut output[..frame_size * output_channels];
+                    if input_row == 0 {
+                        output.fill(0);
+                    }
+                    match src {
+                        Some(src) => matrix.multiply_channel_out_short(
+                            src,
+                            input_row,
+                            src_stride,
+                            output,
+                            output_channels,
+                            frame_size,
+                        ),
+                        None => Ok(()),
+                    }
+                },
+            )
+            .map_err(Error::from_code)
     }
 
     /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
@@ -140,25 +122,34 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
-        let input_channels = self.input_channels() as usize;
-
-        let mut input_pcm = vec![0f32; frame_size * input_channels];
-        let decoded = self.decoder.decode_float(input, &mut input_pcm)?;
-
-        let output = &mut pcm[..decoded * output_channels];
-        output.fill(0.0);
-        for input_row in 0..input_channels {
-            self.demixing_matrix.multiply_channel_out_float(
-                &input_pcm[input_row..],
-                input_row,
-                input_channels,
-                output,
-                output_channels,
-                decoded,
-            )?;
-        }
-
-        Ok(decoded)
+        let (data, decode_fec) = input.into_parts();
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
+        self.decoder
+            .decode_streams_native(
+                data,
+                frame_size as i32,
+                decode_fec != 0,
+                0,
+                |input_row, src, src_stride, frame_size| {
+                    let output = &mut output[..frame_size * output_channels];
+                    if input_row == 0 {
+                        output.fill(0.0);
+                    }
+                    match src {
+                        Some(src) => matrix.multiply_channel_out_float(
+                            src,
+                            input_row,
+                            src_stride,
+                            output,
+                            output_channels,
+                            frame_size,
+                        ),
+                        None => Ok(()),
+                    }
+                },
+            )
+            .map_err(Error::from_code)
     }
 
     /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
@@ -174,25 +165,34 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
-        let input_channels = self.input_channels() as usize;
-
-        let mut input_pcm = vec![0f32; frame_size * input_channels];
-        let decoded = self.decoder.decode_float(input, &mut input_pcm)?;
-
-        let output = &mut pcm[..decoded * output_channels];
-        output.fill(0);
-        for input_row in 0..input_channels {
-            self.demixing_matrix.multiply_channel_out_int24(
-                &input_pcm[input_row..],
-                input_row,
-                input_channels,
-                output,
-                output_channels,
-                decoded,
-            )?;
-        }
-
-        Ok(decoded)
+        let (data, decode_fec) = input.into_parts();
+        let output = &mut pcm[..frame_size * output_channels];
+        let matrix = &self.demixing_matrix;
+        self.decoder
+            .decode_streams_native(
+                data,
+                frame_size as i32,
+                decode_fec != 0,
+                0,
+                |input_row, src, src_stride, frame_size| {
+                    let output = &mut output[..frame_size * output_channels];
+                    if input_row == 0 {
+                        output.fill(0);
+                    }
+                    match src {
+                        Some(src) => matrix.multiply_channel_out_int24(
+                            src,
+                            input_row,
+                            src_stride,
+                            output,
+                            output_channels,
+                            frame_size,
+                        ),
+                        None => Ok(()),
+                    }
+                },
+            )
+            .map_err(Error::from_code)
     }
 
     /// Sets the output gain of every stream in Q8 dB, as [`crate::Decoder::set_gain`] does.
@@ -202,28 +202,28 @@ impl Decoder {
         self.decoder.set_gain(gain);
     }
 
-    /// Set decoder complexity.
+    /// Sets the complexity of every stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.decoder.set_complexity(complexity);
     }
 
-    /// Enable or disable phase inversion in intensity stereo.
+    /// Sets whether intensity stereo may invert the phase of a channel.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.decoder.set_phase_inversion(phase_inversion);
     }
 
-    /// Reset decoder state.
+    /// Clears the state of every stream, keeping the settings.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn reset(&mut self) {
         self.decoder.reset();
     }
 
-    /// Return final range value from the most recent decoded packet.
+    /// Returns the XOR of the streams' range coder states after the last packet.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn final_range(&self) -> u32 {
@@ -237,35 +237,35 @@ impl Decoder {
         self.decoder.gain()
     }
 
-    /// Return decoder output sample rate.
+    /// Returns the sample rate of the output.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn sample_rate(&self) -> SampleRate {
         self.decoder.sample_rate()
     }
 
-    /// Return current complexity setting.
+    /// Returns the complexity of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn complexity(&self) -> Complexity {
         self.decoder.complexity()
     }
 
-    /// Return bandwidth of the last decoded packet.
+    /// Returns the bandwidth of the last packet, or `None` before the first packet.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.decoder.bandwidth()
     }
 
-    /// Return the phase inversion setting.
+    /// Returns the phase inversion setting of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn phase_inversion(&self) -> PhaseInversion {
         self.decoder.phase_inversion()
     }
 
-    /// Return duration of last decoded packet in samples per channel.
+    /// Returns the samples per channel of the last packet decoded or concealed.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn last_packet_duration(&self) -> usize {

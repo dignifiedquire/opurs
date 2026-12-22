@@ -150,12 +150,11 @@ impl DREDEnc {
     }
 }
 
-/// Direct-form II transposed filter.
+/// Filters `x[..len]` in place with a direct-form II transposed filter.
 ///
 /// Upstream C: dnn/dred_encoder.c:filter_df2t
 fn filter_df2t(
-    input: &[f32],
-    output: &mut [f32],
+    x: &mut [f32],
     len: usize,
     b0: f32,
     b: &[f32],
@@ -163,21 +162,23 @@ fn filter_df2t(
     order: usize,
     mem: &mut [f32],
 ) {
-    for i in 0..len {
-        let xi = input[i];
+    for x_i in &mut x[..len] {
+        let xi = *x_i;
         let yi = xi * b0 + mem[0];
         let nyi = -yi;
         for j in 0..order {
             mem[j] = mem[j + 1] + b[j] * xi + a[j] * nyi;
         }
-        output[i] = yi;
+        *x_i = yi;
     }
 }
 
 /// Convert audio from encoder sample rate to 16kHz.
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision)]
+// Keep upstream numeric literals bit-exact.
+#[inline(never)] // Out of line, as in C, so the feature analysis does not carry its buffer.
 fn dred_convert_to_16k(
     fs: i32,
     channels: i32,
@@ -201,7 +202,7 @@ fn dred_convert_to_16k(
         }
     };
 
-    let mut downmix = vec![0.0f32; MAX_DOWNMIX_BUFFER];
+    let mut downmix = [0.0f32; MAX_DOWNMIX_BUFFER];
     if channels == 1 {
         for i in 0..in_len {
             downmix[up * i] = f32::from(float2int16(up as f32 * input[i])) + VERY_SMALL;
@@ -239,7 +240,6 @@ fn dred_convert_to_16k(
         ];
         let b0 = 0.004523418224f32;
         filter_df2t(
-            &downmix.clone(),
             &mut downmix,
             up * in_len,
             b0,
@@ -274,7 +274,6 @@ fn dred_convert_to_16k(
         ];
         let b0 = 0.002033596776f32;
         filter_df2t(
-            &downmix.clone(),
             &mut downmix,
             up * in_len,
             b0,
@@ -308,8 +307,8 @@ fn dred_convert_to_16k(
             0.0,
         ];
         let b0 = 0.020109185709f32;
+        output[..out_len].copy_from_slice(&downmix[..out_len]);
         filter_df2t(
-            &downmix,
             output,
             out_len,
             b0,
@@ -341,7 +340,6 @@ fn dred_convert_to_16k(
         ];
         let b0 = 0.000880286074f32;
         filter_df2t(
-            &downmix.clone(),
             &mut downmix,
             up * in_len,
             b0,
@@ -361,8 +359,8 @@ fn dred_convert_to_16k(
 /// Upstream C: dnn/dred_encoder.c:dred_process_frame
 fn dred_process_frame(enc: &mut DREDEnc, arch: Arch) {
     debug_assert!(enc.loaded, "libopus: assert(enc->loaded) called");
-    let mut feature_buffer = vec![0.0f32; 2 * 36];
-    let mut input_buffer = vec![0.0f32; 2 * DRED_NUM_FEATURES];
+    let mut feature_buffer = [0.0f32; 2 * 36];
+    let mut input_buffer = [0.0f32; 2 * DRED_NUM_FEATURES];
 
     // Shift latents and state buffers
     enc.latents_buffer
@@ -371,17 +369,15 @@ fn dred_process_frame(enc: &mut DREDEnc, arch: Arch) {
         .copy_within(..((DRED_MAX_FRAMES - 1) * DRED_STATE_DIM), DRED_STATE_DIM);
 
     // Calculate LPCNet features for two frames
-    let buf0 = enc.input_buffer[..DRED_FRAME_SIZE].to_vec();
     lpcnet_compute_single_frame_features_float(
         &mut enc.lpcnet_enc_state,
-        &buf0,
+        &enc.input_buffer[..DRED_FRAME_SIZE],
         &mut feature_buffer,
         arch,
     );
-    let buf1 = enc.input_buffer[DRED_FRAME_SIZE..2 * DRED_FRAME_SIZE].to_vec();
     lpcnet_compute_single_frame_features_float(
         &mut enc.lpcnet_enc_state,
-        &buf1,
+        &enc.input_buffer[DRED_FRAME_SIZE..2 * DRED_FRAME_SIZE],
         &mut feature_buffer[36..],
         arch,
     );
@@ -468,21 +464,30 @@ fn dred_encode_latents(
     arch: Arch,
 ) {
     let eps = 0.1f32;
-    let mut xq = vec![0.0f32; dim];
-    let mut deadzone = vec![0.0f32; dim];
+    // Callers code either latents or the initial state.
+    const MAX_DIM: usize = if DRED_LATENT_DIM > DRED_STATE_DIM {
+        DRED_LATENT_DIM
+    } else {
+        DRED_STATE_DIM
+    };
+    let mut xq = [0.0f32; MAX_DIM];
+    let xq = &mut xq[..dim];
+    let mut deadzone = [0.0f32; MAX_DIM];
+    let deadzone = &mut deadzone[..dim];
 
     for i in 0..dim {
         let delta = dzone[i] as f32 * (1.0 / 256.0);
         xq[i] = x[i] * scale[i] as f32 * (1.0 / 256.0);
         deadzone[i] = xq[i] / (delta + eps);
     }
-    let input_copy = deadzone.clone();
-    compute_activation(&mut deadzone, &input_copy, dim, ACTIVATION_TANH, arch);
+    let mut input_copy = [0.0f32; MAX_DIM];
+    input_copy[..dim].copy_from_slice(deadzone);
+    compute_activation(deadzone, &input_copy[..dim], dim, ACTIVATION_TANH, arch);
     for i in 0..dim {
         let delta = dzone[i] as f32 * (1.0 / 256.0);
         xq[i] -= delta * deadzone[i];
     }
-    let mut q = vec![0i32; dim];
+    let mut q = [0i32; MAX_DIM];
     for i in 0..dim {
         q[i] = (0.5 + xq[i]).floor() as i32;
     }

@@ -361,7 +361,8 @@ fn op_pvq_refine(
     margin: i32,
     n: i32,
 ) -> bool {
-    let mut rounding = vec![0.0f32; n as usize];
+    let mut rounding = [0.0f32; PVQ_SCRATCH_LEN];
+    let rounding = &mut rounding[..n as usize];
     // Upstream's loops run over N; `iy` can be longer scratch holding other bands' pulses.
     let iy = &mut iy[..n as usize];
     let mut iysum: i32 = 0;
@@ -422,7 +423,8 @@ fn op_pvq_search_extra(
     let n_usize = n_i32 as usize;
 
     let sum: f32 = x.iter().take(n_usize).map(|x| x.abs()).sum();
-    let mut xn = vec![0.0f32; n_usize];
+    let mut xn = [0.0f32; PVQ_SCRATCH_LEN];
+    let xn = &mut xn[..n_usize];
     if sum < EPSILON {
         failed = true;
     } else {
@@ -432,8 +434,8 @@ fn op_pvq_search_extra(
         }
     }
     // Upstream refines `iy` against itself, then `up_iy` against the refined `iy`.
-    failed = failed || op_pvq_refine(&xn, iy, None, k, 1, k + 1, n_i32);
-    failed = failed || op_pvq_refine(&xn, up_iy, Some(&iy[..n_usize]), up * k, up, up, n_i32);
+    failed = failed || op_pvq_refine(xn, iy, None, k, 1, k + 1, n_i32);
+    failed = failed || op_pvq_refine(xn, up_iy, Some(&iy[..n_usize]), up * k, up, up, n_i32);
     if failed {
         iy[0] = k;
         iy[1..].fill(0);
@@ -552,7 +554,8 @@ pub fn cubic_quant(
     ec_enc_uint(enc, face as u32, n_i32 as u32);
     ec_enc_bits(enc, sign as u32, 1);
     let norm = 0.5 * k as f32 / (faceval + EPSILON);
-    let mut iy = vec![0i32; n_usize];
+    let mut iy = [0i32; PVQ_SCRATCH_LEN];
+    let iy = &mut iy[..n_usize];
     for (iy_i, &x_i) in iy.iter_mut().zip(x.iter()).take(n_usize) {
         *iy_i = (k - 1).min(((x_i + faceval) * norm).floor() as i32);
     }
@@ -562,7 +565,7 @@ pub fn cubic_quant(
         }
     }
     if resynth != 0 {
-        cubic_synthesis(x, &iy, n_i32, k, face, sign, gain);
+        cubic_synthesis(x, iy, n_i32, k, face, sign, gain);
     }
     (1u32 << b) - 1
 }
@@ -584,14 +587,15 @@ pub fn cubic_unquant(x: &mut [f32], n: i32, res: i32, b: i32, dec: &mut EcDec, g
     }
     let face = ec_dec_uint(dec, n_i32 as u32) as usize;
     let sign = ec_dec_bits(dec, 1) != 0;
-    let mut iy = vec![0i32; n_usize];
+    let mut iy = [0i32; PVQ_SCRATCH_LEN];
+    let iy = &mut iy[..n_usize];
     for (i, iy_i) in iy.iter_mut().enumerate().take(n_usize) {
         if i != face {
             *iy_i = ec_dec_bits(dec, res as u32) as i32;
         }
     }
     iy[face] = 0;
-    cubic_synthesis(x, &iy, n_i32, k, face, sign, gain);
+    cubic_synthesis(x, iy, n_i32, k, face, sign, gain);
     (1u32 << b) - 1
 }
 
@@ -639,11 +643,13 @@ pub fn alg_quant(
             }
         } else if extra_bits >= 2 {
             let n_usize = n as usize;
-            let mut up_iy = vec![0i32; n_usize];
-            let mut refine = vec![0i32; n_usize];
+            let mut up_iy = [0i32; PVQ_SCRATCH_LEN];
+            let up_iy = &mut up_iy[..n_usize];
+            let mut refine = [0i32; PVQ_SCRATCH_LEN];
+            let refine = &mut refine[..n_usize];
             let up = (1 << extra_bits) - 1;
-            let yy = op_pvq_search_extra(x, iy, &mut up_iy, k, up, &mut refine, n);
-            collapse_mask = extract_collapse_mask(&up_iy, n, b);
+            let yy = op_pvq_search_extra(x, iy, up_iy, k, up, refine, n);
+            collapse_mask = extract_collapse_mask(up_iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
             let use_entropy =
                 (ext_enc.storage as i32 * 8 - ec_tell(ext_enc)) > (n - 1) * (extra_bits + 3) + 1;
@@ -654,7 +660,7 @@ pub fn alg_quant(
                 ec_enc_bits(ext_enc, (up_iy[n_usize - 1] < 0) as u32, 1);
             }
             if resynth != 0 {
-                normalise_residual(&up_iy, x, n, yy, gain);
+                normalise_residual(up_iy, x, n, yy, gain);
                 exp_rotation(x, n, -1, b, k, spread);
             }
         } else {
@@ -736,7 +742,8 @@ pub fn alg_unquant(
             let up = (1 << extra_bits) - 1;
             let use_entropy =
                 (ext_dec.storage as i32 * 8 - ec_tell(ext_dec)) > (n - 1) * (extra_bits + 3) + 1;
-            let mut refine = vec![0i32; n_usize];
+            let mut refine = [0i32; PVQ_SCRATCH_LEN];
+            let refine = &mut refine[..n_usize];
             for refine_i in refine.iter_mut().take(n_usize - 1) {
                 *refine_i = ec_dec_refine(ext_dec, up, extra_bits, use_entropy);
             }
