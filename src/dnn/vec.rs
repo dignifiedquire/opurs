@@ -442,10 +442,11 @@ pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usi
             let xj2 = x[pos + 2];
             let xj3 = x[pos + 3];
             for k in 0..8 {
-                out[i + k] += w[w_pos + k] * xj0
-                    + w[w_pos + 8 + k] * xj1
-                    + w[w_pos + 16 + k] * xj2
-                    + w[w_pos + 24 + k] * xj3;
+                // C adds the four products one after another. One sum of them rounds differently.
+                out[i + k] += w[w_pos + k] * xj0;
+                out[i + k] += w[w_pos + 8 + k] * xj1;
+                out[i + k] += w[w_pos + 16 + k] * xj2;
+                out[i + k] += w[w_pos + 24 + k] * xj3;
             }
             w_pos += 32;
         }

@@ -321,7 +321,8 @@ fn sgemv8x1_neon(
 // =========================================================================
 
 /// NEON sparse float matrix-vector multiply (8x4 block sparse).
-/// Port of `vec_neon.h:sparse_sgemv8x4` (scalar version — NEON optimized).
+/// Port of `vec_neon.h:sparse_sgemv8x4`, a scalar loop that rounds each product before adding
+/// it, so this multiplies and adds separately instead of using fused operations.
 #[target_feature(enable = "neon")]
 pub fn sparse_sgemv8x4_neon(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
     let (mut idx, mut w) = (idx, w);
@@ -340,20 +341,20 @@ pub fn sparse_sgemv8x4_neon(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize
             let x4 = &x[pos as usize..][..4];
 
             let xj0 = vdupq_n_f32(x4[0]);
-            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w32, 0), xj0);
-            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w32, 4), xj0);
+            y0_3 = vaddq_f32(y0_3, vmulq_f32(ld1q_f32(w32, 0), xj0));
+            y4_7 = vaddq_f32(y4_7, vmulq_f32(ld1q_f32(w32, 4), xj0));
 
             let xj1 = vdupq_n_f32(x4[1]);
-            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w32, 8), xj1);
-            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w32, 12), xj1);
+            y0_3 = vaddq_f32(y0_3, vmulq_f32(ld1q_f32(w32, 8), xj1));
+            y4_7 = vaddq_f32(y4_7, vmulq_f32(ld1q_f32(w32, 12), xj1));
 
             let xj2 = vdupq_n_f32(x4[2]);
-            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w32, 16), xj2);
-            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w32, 20), xj2);
+            y0_3 = vaddq_f32(y0_3, vmulq_f32(ld1q_f32(w32, 16), xj2));
+            y4_7 = vaddq_f32(y4_7, vmulq_f32(ld1q_f32(w32, 20), xj2));
 
             let xj3 = vdupq_n_f32(x4[3]);
-            y0_3 = vfmaq_f32(y0_3, ld1q_f32(w32, 24), xj3);
-            y4_7 = vfmaq_f32(y4_7, ld1q_f32(w32, 28), xj3);
+            y0_3 = vaddq_f32(y0_3, vmulq_f32(ld1q_f32(w32, 24), xj3));
+            y4_7 = vaddq_f32(y4_7, vmulq_f32(ld1q_f32(w32, 28), xj3));
         }
 
         st1q_f32(out8, 0, y0_3);
