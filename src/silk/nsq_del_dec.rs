@@ -12,6 +12,7 @@ use crate::{
         inlines::{silk_div32_varq, silk_inverse32_varq},
         lpc_analysis_filter::silk_lpc_analysis_filter,
         macros::silk_smlawb,
+        nsq::silk_noise_shape_quantizer_short_prediction,
         sigproc_fix::{silk_min_int, silk_rand},
         structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
         tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
@@ -743,7 +744,7 @@ fn silk_noise_shape_quantizer_del_dec(
 
             // LPC prediction
             let lpc_idx = NSQ_LPC_BUF_LENGTH - 1 + _i;
-            lpc_pred_q14 = crate::silk::nsq::silk_noise_shape_quantizer_short_prediction(
+            lpc_pred_q14 = silk_noise_shape_quantizer_short_prediction(
                 &ps_dd.s_lpc_q14[..lpc_idx + 1],
                 a_q12,
                 predict_lpcorder,

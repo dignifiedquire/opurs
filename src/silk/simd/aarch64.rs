@@ -3,6 +3,7 @@
 //! NEON is always available on aarch64, so these are selected at compile time.
 
 use core::arch::aarch64::*;
+use std::array;
 
 use crate::silk::{
     define::{
@@ -12,7 +13,9 @@ use crate::silk::{
     },
     inlines::{silk_div32_varq, silk_inverse32_varq},
     lpc_analysis_filter::silk_lpc_analysis_filter,
+    lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c,
     macros::{silk_clz32, silk_smlawb, silk_smulwb, silk_smulww},
+    nsq::silk_nsq_noise_shape_feedback_loop_c,
     sigproc_fix::{
         RAND_INCREMENT, RAND_MULTIPLIER, SILK_FIX_CONST, SILK_MAX_ORDER_LPC, silk_min_int,
         silk_rshift_round64, silk_smmul,
@@ -192,7 +195,7 @@ pub(crate) fn silk_nsq_noise_shape_feedback_loop_neon(
     }
 
     // Fall through to scalar for other orders
-    crate::silk::nsq::silk_nsq_noise_shape_feedback_loop_c(data0, data1, coef, order)
+    silk_nsq_noise_shape_feedback_loop_c(data0, data1, coef, order)
 }
 
 const QA: i32 = 24;
@@ -371,7 +374,7 @@ pub(crate) fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
     let order = a_q12.len();
 
     if SILK_MAX_ORDER_LPC != 24 || (order & 1) != 0 {
-        return crate::silk::lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c(a_q12);
+        return silk_lpc_inverse_pred_gain_c(a_q12);
     }
 
     // The widening loop below stores whole groups of 8 into atmp_qa.
@@ -1183,9 +1186,8 @@ fn neon_noise_shape_quantizer_del_dec(
         }
 
         // Increase RD of expired states
-        let last_rand: [i32; NEON_MAX_DEL_DEC_STATES] = std::array::from_fn(|state| {
-            dd.rand_state[last_idx][dd.origins[state][last_idx] as usize]
-        });
+        let last_rand: [i32; NEON_MAX_DEL_DEC_STATES] =
+            array::from_fn(|state| dd.rand_state[last_idx][dd.origins[state][last_idx] as usize]);
         {
             let t = vmvnq_u32(vceqq_s32(
                 ld1q_s32(&last_rand, 0),
