@@ -123,7 +123,7 @@ jobs:
       - name: Checkout upstream libopus tree
         run: |
           mkdir -p ../libopus
-          git clone --depth=1 --branch v1.6.1 https://gitlab.xiph.org/xiph/opus.git ../libopus/opus
+          git clone --depth=1 --branch v1.6.1 https://github.com/xiph/opus.git ../libopus/opus
       - name: Validate Upstream C references
         run: ./scripts/check_upstream_refs.sh
 
