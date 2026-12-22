@@ -2739,7 +2739,7 @@ fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
 
     let result = dump
         .as_ref()
-        .map_err(|e| e.to_string())
+        .map_err(ToString::to_string)
         .and_then(|mut file| file.write_all(bytes).map_err(|e| e.to_string()));
     if let Err(error) = result {
         eprintln!("OSCE debug dump: {error}");
