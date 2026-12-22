@@ -4,7 +4,7 @@
 mod test_common;
 
 use opurs::internals::{
-    LPCNetPLCState, LinearLayer, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, compute_linear,
+    Arch, LPCNetPLCState, LinearLayer, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, compute_linear,
     lpcnet_plc_conceal, lpcnet_plc_load_model, lpcnet_plc_update, opus_select_arch, parse_weights,
     write_weights,
 };
@@ -14,7 +14,7 @@ mod c {
     use std::ffi::{c_int, c_void};
 
     pub use libopus_sys::{
-        opus_dnn_compute_sparse_float, opus_dnn_plc_state_size, opus_dnn_weights_blob_size,
+        opus_dnn_compute_float_layer, opus_dnn_plc_state_size, opus_dnn_weights_blob_size,
         opus_dnn_write_weights_blob,
     };
 
@@ -142,15 +142,87 @@ fn caller_blob_with_float_copies_conceals_like_c() {
     assert_eq!(conceal_with_rust(&blob), expected);
 }
 
-// Only the DRED models have sparse layers, so the PLC tests above never reach this kernel.
+fn detect_tiers() -> Vec<Arch> {
+    let detected = opus_select_arch();
+    (0..=detected.level())
+        .map(|level| detected.capped(level))
+        .collect()
+}
+
+fn random_floats(rng: &mut TestRng, len: usize) -> Vec<f32> {
+    (0..len).map(|_| rng.next_f32()).collect()
+}
+
+/// Compares a dense layer, or a sparse one if `idx` lists its blocks.
+fn assert_float_layer_matches_c(
+    weights: Vec<f32>,
+    idx: Option<Vec<i32>>,
+    input: &[f32],
+    outputs: usize,
+    arch: Arch,
+) {
+    let inputs = input.len();
+    let c_idx = idx.as_ref().map_or(std::ptr::null(), |idx| idx.as_ptr());
+    let weights_idx = idx.clone().map_or_else(SparseIndex::default, |idx| {
+        SparseIndex::new(idx, outputs, inputs).expect("a valid index")
+    });
+    let nb_weights = match &idx {
+        Some(_) => 32 * weights_idx.blocks(),
+        None => inputs * outputs,
+    };
+    assert_eq!(weights.len(), nb_weights);
+
+    let mut expected = vec![0.0f32; outputs];
+    // SAFETY: `SparseIndex::new` accepted the index, so its blocks lie within `inputs` and
+    // `outputs`, and a null index makes the layer dense. The assertion above confirms that
+    // `weights` holds every weight C reads for either form. `input` holds `inputs` values,
+    // `expected` holds `outputs`, and this CPU supports `arch`'s level.
+    unsafe {
+        c::opus_dnn_compute_float_layer(
+            expected.as_mut_ptr(),
+            weights.as_ptr(),
+            c_idx,
+            input.as_ptr(),
+            inputs as i32,
+            outputs as i32,
+            arch.level(),
+        )
+    };
+    let layer = LinearLayer {
+        float_weights: weights,
+        weights_idx,
+        nb_inputs: inputs,
+        nb_outputs: outputs,
+        ..Default::default()
+    };
+    let mut actual = vec![0.0f32; outputs];
+    compute_linear(&layer, &mut actual, input, arch);
+    assert_eq!(actual, expected, "{outputs} outputs, {arch:?}");
+}
+
+// C chooses the dense kernel, and the block sizes within it, by the number of rows.
+#[test]
+fn dense_float_layers_match_c_at_every_tier() {
+    const INPUTS: usize = 37;
+    let mut rng = TestRng::from_iseed(0xde45e);
+    for arch in detect_tiers() {
+        for outputs in 1..=64 {
+            for _ in 0..20 {
+                let weights = random_floats(&mut rng, INPUTS * outputs);
+                let input = random_floats(&mut rng, INPUTS);
+                assert_float_layer_matches_c(weights, None, &input, outputs, arch);
+            }
+        }
+    }
+}
+
+// Only the DRED models have sparse layers, so the PLC tests above never reach these kernels.
 #[test]
 fn sparse_float_layers_match_c_at_every_tier() {
     const INPUTS: usize = 64;
     const OUTPUTS: usize = 48;
     let mut rng = TestRng::from_iseed(0xd4ed);
-    let detected = opus_select_arch();
-    for level in 0..=detected.level() {
-        let arch = detected.capped(level);
+    for arch in detect_tiers() {
         for _ in 0..200 {
             let mut idx = Vec::new();
             let mut blocks = 0;
@@ -163,38 +235,9 @@ fn sparse_float_layers_match_c_at_every_tier() {
                 blocks += used.len();
                 idx.extend(used);
             }
-            let weights: Vec<f32> = (0..32 * blocks).map(|_| rng.next_f32()).collect();
-            let input: Vec<f32> = (0..INPUTS).map(|_| rng.next_f32()).collect();
-
-            let mut expected = [0.0f32; OUTPUTS];
-            // SAFETY: `idx` lists `blocks` blocks for the `OUTPUTS` outputs, each at a position
-            // whose 4 inputs lie within `input`. `weights` holds the 32 weights of every block,
-            // `expected` holds `OUTPUTS` values, and this CPU supports `arch`'s level.
-            unsafe {
-                c::opus_dnn_compute_sparse_float(
-                    expected.as_mut_ptr(),
-                    weights.as_ptr(),
-                    idx.as_ptr(),
-                    input.as_ptr(),
-                    INPUTS as i32,
-                    OUTPUTS as i32,
-                    arch.level(),
-                )
-            };
-            let layer = LinearLayer {
-                float_weights: weights,
-                weights_idx: SparseIndex::new(idx, OUTPUTS, INPUTS).expect("a valid index"),
-                nb_inputs: INPUTS,
-                nb_outputs: OUTPUTS,
-                ..Default::default()
-            };
-            let mut actual = [0.0f32; OUTPUTS];
-            compute_linear(&layer, &mut actual, &input, arch);
-            assert_eq!(
-                actual.map(f32::to_bits),
-                expected.map(f32::to_bits),
-                "{arch:?}"
-            );
+            let weights = random_floats(&mut rng, 32 * blocks);
+            let input = random_floats(&mut rng, INPUTS);
+            assert_float_layer_matches_c(weights, Some(idx), &input, OUTPUTS, arch);
         }
     }
 }

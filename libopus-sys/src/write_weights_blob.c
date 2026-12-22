@@ -122,9 +122,9 @@ int opus_dnn_write_weights_blob(unsigned char *buf)
 /* Returns the size of a PLC state. */
 int opus_dnn_plc_state_size(void) { return sizeof(LPCNetPLCState); }
 
-/* Runs a sparse layer with float weights through the kernel for `arch`. */
-void opus_dnn_compute_sparse_float(float *out, const float *weights, const int *idx,
-                                   const float *in, int nb_inputs, int nb_outputs, int arch)
+/* Runs a layer with float weights through the kernel for `arch`. A null `idx` makes it dense. */
+void opus_dnn_compute_float_layer(float *out, const float *weights, const int *idx,
+                                  const float *in, int nb_inputs, int nb_outputs, int arch)
 {
     LinearLayer layer = {0};
     layer.float_weights = weights;
