@@ -3088,7 +3088,7 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
     if let Some(ref dump_dir) = args.dump_dir {
         std::fs::remove_dir_all(dump_dir)
             .or_else(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
+                if e.kind() == io::ErrorKind::NotFound {
                     Ok(())
                 } else {
                     Err(e)
