@@ -1,29 +1,15 @@
 #![cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 
+mod test_common;
+
 use libopus_sys::op_pvq_search_sse2;
 use opurs::internals::{op_pvq_search, opus_select_arch};
-
-struct Rng(u64);
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(seed)
-    }
-    fn next_u32(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 32) as u32
-    }
-    fn next_f32(&mut self) -> f32 {
-        let v = self.next_u32() as f32 / (u32::MAX as f32);
-        2.0 * v - 1.0
-    }
-}
+use rand_core::Rng;
+use test_common::TestRng;
 
 #[test]
 fn pvq_sse2_matches_c() {
-    let mut rng = Rng::new(0x1234_9876_dead_beef);
+    let mut rng = TestRng::from_iseed(0xdead_beef);
 
     for n in 4..=64 {
         for _ in 0..250 {

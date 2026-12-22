@@ -5,19 +5,22 @@
 //!
 //! Run with: `cargo bench -p opurs-tools --bench comparison`
 
+#[path = "../../tests/test_common/rng.rs"]
+mod test_rng;
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 #[cfg(all(feature = "simd", target_arch = "aarch64"))]
 use libopus_sys::CELT_PITCH_XCORR_IMPL;
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 use libopus_sys::{PITCH_XCORR_IMPL, SILK_INNER_PRODUCT_FLP_IMPL};
 use libopus_sys::{celt_pitch_xcorr_c, silk_inner_product_FLP_c};
+use test_rng::TestRng;
 
 fn generate_signal(len: usize, seed: u32) -> Vec<f32> {
     let mut v = Vec::with_capacity(len);
-    let mut state = seed;
+    let mut rng = TestRng::from_iseed(seed);
     for _ in 0..len {
-        state = state.wrapping_mul(1103515245).wrapping_add(12345);
-        v.push((state as i32 >> 16) as f32 / 32768.0);
+        v.push(rng.next_f32());
     }
     v
 }

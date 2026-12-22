@@ -6,29 +6,15 @@
 
 extern crate opurs;
 
+mod test_common;
+
 use libopus_sys::{
     OPUS_APPLICATION_AUDIO, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, opus_encode,
     opus_encoder_create, opus_encoder_ctl, opus_encoder_destroy,
 };
 use opurs::{Application, Channels, Complexity, SampleRate};
-
-/// Simple deterministic PRNG for audio generation
-struct Rng(u64);
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Rng(seed)
-    }
-    fn next(&mut self) -> u64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        self.0
-    }
-    fn next_i16(&mut self) -> i16 {
-        (self.next() >> 48) as i16
-    }
-}
+use rand_core::Rng;
+use test_common::TestRng;
 
 #[test]
 fn compare_encoder_frame_by_frame() {
@@ -59,7 +45,7 @@ fn compare_encoder_frame_by_frame() {
         opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
     }
 
-    let mut rng = Rng::new(12345);
+    let mut rng = TestRng::from_iseed(12345);
     let pcm_samples = frame_size as usize * channels as usize;
     let mut pcm = vec![0i16; pcm_samples];
     let mut rust_out = vec![0u8; 4000];
@@ -70,7 +56,7 @@ fn compare_encoder_frame_by_frame() {
     for frame in 0..num_frames {
         // Generate deterministic audio
         for s in pcm.iter_mut() {
-            *s = rng.next_i16();
+            *s = (rng.next_u32() >> 16) as i16;
         }
 
         // Encode with Rust
@@ -145,7 +131,7 @@ fn compare_encoder_low_bitrate() {
         opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
     }
 
-    let mut rng = Rng::new(12345);
+    let mut rng = TestRng::from_iseed(12345);
     let pcm_samples = frame_size as usize * channels as usize;
     let mut pcm = vec![0i16; pcm_samples];
     let mut rust_out = vec![0u8; 4000];
@@ -154,7 +140,7 @@ fn compare_encoder_low_bitrate() {
 
     for frame in 0..num_frames {
         for s in pcm.iter_mut() {
-            *s = rng.next_i16();
+            *s = (rng.next_u32() >> 16) as i16;
         }
 
         let rust_len = rust_enc.encode(&pcm, &mut rust_out).unwrap();

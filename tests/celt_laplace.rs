@@ -11,6 +11,7 @@ use opurs::internals::{
     LAPLACE_MINP, LAPLACE_NMIN, ec_dec_init, ec_enc_done, ec_enc_init, ec_laplace_decode,
     ec_laplace_encode,
 };
+use rand_core::Rng;
 use test_common::TestRng;
 
 const DATA_SIZE: usize = 40_000;

@@ -2,24 +2,27 @@
 //!
 //! Run with: `cargo bench --features deep-plc --bench dnn`
 
+#[path = "../tests/test_common/rng.rs"]
+mod test_rng;
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+use rand_core::Rng;
+use test_rng::TestRng;
 
 fn generate_signal(len: usize, seed: u32) -> Vec<f32> {
     let mut v = Vec::with_capacity(len);
-    let mut state = seed;
+    let mut rng = TestRng::from_iseed(seed);
     for _ in 0..len {
-        state = state.wrapping_mul(1103515245).wrapping_add(12345);
-        v.push((state as i32 >> 16) as f32 / 32768.0);
+        v.push(rng.next_f32());
     }
     v
 }
 
 fn generate_weights_i8(n: usize, seed: u32) -> Vec<i8> {
     let mut v = Vec::with_capacity(n);
-    let mut state = seed;
+    let mut rng = TestRng::from_iseed(seed);
     for _ in 0..n {
-        state = state.wrapping_mul(1103515245).wrapping_add(12345);
-        v.push(((state >> 16) as i32 % 128) as i8);
+        v.push((rng.next_u32() % 128) as i8);
     }
     v
 }

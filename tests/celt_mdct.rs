@@ -10,6 +10,7 @@
 mod test_common;
 
 use opurs::internals::{mdct_backward, mdct_forward, opus_custom_mode_create};
+use rand_core::Rng;
 use test_common::TestRng;
 
 /// Reference forward MDCT check: compare actual output with DCT-IV formula.

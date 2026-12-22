@@ -110,8 +110,16 @@ fn compute_activation_c(output: &mut [f32], input: &[f32], n: usize, activation:
             }
         }
         ACTIVATION_SOFTMAX => {
-            // SOFTMAX_HACK: just copy (used as identity in practice)
-            output[..n].copy_from_slice(&input[..n]);
+            softmax(&mut output[..n], &input[..n], arch);
+            let mut sum = 0.0f32;
+            for &y in &output[..n] {
+                sum += y;
+            }
+            // C adds a double literal, so the reciprocal is taken in double.
+            let scale = (1.0 / (f64::from(sum) + 1e-30)) as f32;
+            for y in &mut output[..n] {
+                *y *= scale;
+            }
         }
         ACTIVATION_EXP => softmax(&mut output[..n], &input[..n], arch),
         ACTIVATION_LINEAR => {

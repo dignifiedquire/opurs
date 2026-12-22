@@ -622,26 +622,25 @@ pub fn sparse_cgemv8x4_dotprod(
 
 #[cfg(test)]
 mod tests {
+    use rand_core::Rng;
+
     use super::*;
-    use crate::dnn::vec;
+    use crate::{dnn::vec, test_rng::TestRng};
 
     fn gen_f32(len: usize, seed: u32) -> Vec<f32> {
         let mut v = Vec::with_capacity(len);
-        let mut state = seed;
+        let mut rng = TestRng::from_iseed(seed);
         for _ in 0..len {
-            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            let x = ((state >> 8) & 0xffff) as i32 - 32768;
-            v.push((x as f32) / 32768.0);
+            v.push(rng.next_f32());
         }
         v
     }
 
     fn gen_i8(len: usize, seed: u32) -> Vec<i8> {
         let mut v = Vec::with_capacity(len);
-        let mut state = seed;
+        let mut rng = TestRng::from_iseed(seed);
         for _ in 0..len {
-            state = state.wrapping_mul(1103515245).wrapping_add(12345);
-            v.push(((state >> 16) as i32 as i8).wrapping_sub(64));
+            v.push(((rng.next_u32() >> 16) as i8).wrapping_sub(64));
         }
         v
     }

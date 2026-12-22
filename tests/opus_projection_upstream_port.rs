@@ -9,6 +9,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use opurs::{
     Application, Bitrate, MappingMatrix, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate,
 };
+use rand_core::Rng;
 use test_common::TestRng;
 
 const BUFFER_SIZE: usize = 960;

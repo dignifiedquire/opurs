@@ -1,6 +1,9 @@
 mod test_common;
 
 #[cfg(feature = "dnn")]
+use std::{sync::mpsc, thread, time::Duration};
+
+#[cfg(feature = "dnn")]
 use libopus_sys::OPUS_SET_DRED_DURATION_REQUEST;
 #[cfg(feature = "qext")]
 use libopus_sys::OPUS_SET_QEXT_REQUEST;
@@ -18,6 +21,11 @@ use libopus_sys::{
 #[cfg(feature = "dnn")]
 use opurs::OsceBwe;
 use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
+#[cfg(feature = "dnn")]
+use opurs::{
+    dnn::dred::config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
+    internals::{OpusExtensionData, opus_packet_pad_impl},
+};
 #[cfg(feature = "dnn")]
 use opurs_tools::parity::DredFeatureDecode;
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
@@ -774,6 +782,41 @@ fn dred_decode_at_extreme_offsets_matches_c() {
             pair.apply(&op).expect("matches C");
         }
     }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
+    let mut dred = vec![b'D', DRED_EXPERIMENTAL_VERSION as u8];
+    dred.extend([0xFF; 1000]);
+    let extension = OpusExtensionData {
+        id: DRED_EXTENSION_ID,
+        frame: 0,
+        data: dred,
+    };
+    let mut packet = vec![0; 1100];
+    packet[0] = 31 << 3;
+    let len = opus_packet_pad_impl(&mut packet, 1, 1100, false, &[extension]);
+    packet.truncate(usize::try_from(len).expect("valid carrier"));
+
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let result = parity::arch_levels().into_iter().try_for_each(|level| {
+            parity::set_arch_cap(level);
+            let mut pair = DecoderPair::new(SampleRate::Hz48000, Channels::Mono)?;
+            pair.apply(&DecoderOp::DredParse {
+                packet: packet.clone(),
+                max_dred_samples: 48_000,
+                sampling_rate: 48_000,
+                feature_decode: DredFeatureDecode::AtParse,
+            })
+        });
+        let _ = sender.send(result);
+    });
+    let result = receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("parse finishes");
+    result.expect("matches C");
 }
 
 #[test]

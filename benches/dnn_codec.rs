@@ -3,8 +3,12 @@
 //!
 //! Run with: `cargo bench --features "dnn,builtin-weights" --bench dnn_codec`
 
+#[path = "../tests/test_common/rng.rs"]
+mod test_rng;
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use opurs::{Complexity, PacketLoss};
+use test_rng::TestRng;
 
 const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE: usize = 960; // 20ms at 48kHz
@@ -12,13 +16,12 @@ const NUM_FRAMES: usize = 50; // 1 second
 
 fn generate_pcm(len: usize, seed: u32) -> Vec<i16> {
     let mut v = Vec::with_capacity(len);
-    let mut state = seed;
+    let mut rng = TestRng::from_iseed(seed);
     for i in 0..len {
         // Simple speech-like signal: low-frequency + some noise
         let t = i as f32 / SAMPLE_RATE as f32;
         let sample = (200.0 * t * std::f32::consts::TAU).sin() * 16000.0;
-        state = state.wrapping_mul(1103515245).wrapping_add(12345);
-        let noise = (state as i32 >> 16) as f32 * 0.1;
+        let noise = (rng.next_i32() >> 16) as f32 * 0.1;
         v.push((sample + noise).clamp(-32768.0, 32767.0) as i16);
     }
     v

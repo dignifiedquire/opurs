@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `tests/test_opus_extensions.c`
 
+mod test_common;
+
 use opurs::{
     Application, Channels, Error, OpusEncoder, SampleRate,
     internals::{
@@ -11,6 +13,8 @@ use opurs::{
     },
     packet::Repacketizer,
 };
+use rand_core::Rng;
+use test_common::TestRng;
 
 fn ext(id: i32, frame: i32, data: &[u8]) -> OpusExtensionData {
     OpusExtensionData {
@@ -52,11 +56,6 @@ fn check_ext_data(expected: &[OpusExtensionData], parsed: &[OpusExtensionData]) 
         prev_frame = out.frame;
         j += 1;
     }
-}
-
-fn next_u32(state: &mut u32) -> u32 {
-    *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-    *state
 }
 
 fn encode_mono_packet(seed: i16) -> Vec<u8> {
@@ -363,16 +362,16 @@ fn random_extensions_parse() {
     const MAX_EXTENSION_SIZE: usize = 200;
     const MAX_NB_EXTENSIONS: i32 = ((MAX_EXTENSION_SIZE - 1) * 48) as i32;
 
-    let mut seed = 0xC001_C0DEu32;
+    let mut rng = TestRng::from_iseed(0xC001_C0DE);
     for _ in 0..ITERATIONS {
-        let len = (next_u32(&mut seed) as usize) % (MAX_EXTENSION_SIZE + 1);
+        let len = (rng.next_u32() as usize) % (MAX_EXTENSION_SIZE + 1);
         let mut payload = vec![0u8; len];
         for byte in &mut payload {
-            *byte = (next_u32(&mut seed) & 0xFF) as u8;
+            *byte = (rng.next_u32() & 0xFF) as u8;
         }
 
-        let max_ext = (next_u32(&mut seed) % (MAX_NB_EXTENSIONS as u32 + 1)) as i32;
-        let nb_frames = (next_u32(&mut seed) % 48 + 1) as i32;
+        let max_ext = (rng.next_u32() % (MAX_NB_EXTENSIONS as u32 + 1)) as i32;
+        let nb_frames = (rng.next_u32() % 48 + 1) as i32;
 
         match opus_packet_extensions_parse(&payload, max_ext, nb_frames) {
             Ok(parsed) => {
