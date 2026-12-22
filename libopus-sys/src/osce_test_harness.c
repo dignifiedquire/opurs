@@ -179,6 +179,39 @@ int osce_test_adaconv(
     return 0;
 }
 
+/* Runs one frame of adaconv on x_in with the given unscaled kernel, unit gain and a zero window
+ * over the first 40 samples. out gets frame_size floats. */
+void osce_test_adaconv_kernel(
+    float *out,
+    const float *kernel,
+    int kernel_size,
+    const float *x_in,
+    int frame_size
+)
+{
+    AdaConvState hAdaConv;
+    LinearLayer kernel_layer, gain_layer;
+    float feature = 0, zero = 0;
+    float window[ADACONV_MAX_OVERLAP_SIZE];
+
+    init_adaconv_state(&hAdaConv);
+    OPUS_CLEAR(window, ADACONV_MAX_OVERLAP_SIZE);
+    OPUS_CLEAR(&kernel_layer, 1);
+    kernel_layer.bias = kernel;
+    kernel_layer.nb_inputs = 1;
+    kernel_layer.nb_outputs = kernel_size;
+    OPUS_CLEAR(&gain_layer, 1);
+    gain_layer.bias = &zero;
+    gain_layer.nb_inputs = 1;
+    gain_layer.nb_outputs = 1;
+    adaconv_process_frame(&hAdaConv, out, x_in, &feature,
+        &kernel_layer, &gain_layer, 1,
+        frame_size, 40, 1, 1,
+        kernel_size, kernel_size - 1,
+        1.f, 0.f, 1.f,
+        window, opus_select_arch());
+}
+
 /* Run adacomb for num_frames with deterministic inputs. */
 int osce_test_adacomb(
     float *out,
