@@ -7,6 +7,8 @@ mod error;
 
 mod celt;
 pub mod custom;
+#[cfg(feature = "dred")]
+pub mod dred;
 mod opus;
 pub mod packet;
 mod silk;
@@ -34,8 +36,6 @@ pub use error::{Error, Result};
 
 // opus_libinfo
 pub use crate::celt::common::{opus_get_version_string, opus_strerror};
-#[cfg(feature = "dred")]
-pub use crate::dnn::dred::decoder::{OpusDRED, OpusDREDDecoder};
 // Public API types
 pub use crate::opus::mapping_matrix::MappingMatrix;
 // expose opus_private

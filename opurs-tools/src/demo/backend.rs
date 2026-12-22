@@ -128,12 +128,12 @@ mod rust_backend {
     use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED};
     #[cfg(feature = "qext")]
     use opurs::Qext;
+    #[cfg(feature = "dred")]
+    use opurs::dred::{Dred, DredDecoder, Processing};
     use opurs::{
         Application, Bitrate, Channels, Decoder, Dtx, Encoder, Error, Extensions, InbandFec, Input,
         OpusMSDecoder, OpusMSEncoder, RateControl, SampleRate, packet::Packet,
     };
-    #[cfg(feature = "dred")]
-    use opurs::{OpusDRED, OpusDREDDecoder};
 
     pub struct RustLibopusBackend;
 
@@ -179,9 +179,9 @@ mod rust_backend {
         type MSEncoder = Box<OpusMSEncoder>;
         type MSDecoder = Box<OpusMSDecoder>;
         #[cfg(feature = "dred")]
-        type DredDecoder = OpusDREDDecoder;
+        type DredDecoder = DredDecoder;
         #[cfg(feature = "dred")]
-        type DredState = OpusDRED;
+        type DredState = Dred;
 
         fn opus_encoder_create(
             fs: i32,
@@ -402,13 +402,7 @@ mod rust_backend {
 
         #[cfg(feature = "dred")]
         fn dred_decoder_create() -> Result<Self::DredDecoder, i32> {
-            #[cfg(feature = "builtin-weights")]
-            return opurs::OpusDREDDecoder::create().map_err(i32::from);
-            // C built with a weights file also returns a decoder without a model.
-            #[cfg(not(feature = "builtin-weights"))]
-            {
-                Ok(opurs::OpusDREDDecoder::new())
-            }
+            DredDecoder::new().map_err(i32::from)
         }
 
         #[cfg(feature = "dred")]
@@ -418,7 +412,7 @@ mod rust_backend {
 
         #[cfg(feature = "dred")]
         fn dred_alloc() -> Result<Self::DredState, i32> {
-            Ok(opurs::OpusDRED::new())
+            Ok(Dred::new())
         }
 
         #[cfg(feature = "dred")]
@@ -428,28 +422,18 @@ mod rust_backend {
 
         #[cfg(feature = "dred")]
         fn dred_load_dnn_weights(st: &mut Self::DredDecoder) -> Result<(), i32> {
-            #[cfg(feature = "builtin-weights")]
-            {
-                if st.load_dnn_weights() {
-                    Ok(())
-                } else {
-                    Err(OPUS_UNIMPLEMENTED)
-                }
-            }
-            #[cfg(not(feature = "builtin-weights"))]
-            {
-                let _ = st;
+            // `DredDecoder::new` loads the built-in model when there is one.
+            let _ = st;
+            if cfg!(feature = "builtin-weights") {
+                Ok(())
+            } else {
                 Err(OPUS_UNIMPLEMENTED)
             }
         }
 
         #[cfg(feature = "dred")]
         fn dred_set_dnn_blob(st: &mut Self::DredDecoder, data: &[u8]) -> Result<(), i32> {
-            if st.set_dnn_blob(data) {
-                Ok(())
-            } else {
-                Err(OPUS_UNIMPLEMENTED)
-            }
+            st.set_dnn_blob(data).map_err(i32::from)
         }
 
         #[cfg(feature = "dred")]
@@ -461,14 +445,19 @@ mod rust_backend {
             sampling_rate: i32,
             dred_end: &mut i32,
         ) -> i32 {
-            dred_dec.parse(
-                dred,
-                data,
-                max_dred_samples,
-                sampling_rate,
-                Some(dred_end),
-                false,
-            )
+            let (Ok(max_samples), Ok(rate)) = (
+                usize::try_from(max_dred_samples),
+                SampleRate::try_from(sampling_rate),
+            ) else {
+                return i32::from(Error::BadArg);
+            };
+            match dred_dec.parse(data, max_samples, rate, Processing::Now, dred) {
+                Ok(span) => {
+                    *dred_end = span.end as i32;
+                    span.available as i32
+                }
+                Err(e) => i32::from(e),
+            }
         }
 
         #[cfg(feature = "dred")]
@@ -479,10 +468,13 @@ mod rust_backend {
             pcm: &mut [i32],
             frame_size: i32,
         ) -> i32 {
-            let Some(pcm) = slice_frame(pcm, frame_size, dec.channels()) else {
+            let (Some(pcm), Ok(offset)) = (
+                slice_frame(pcm, frame_size, dec.channels()),
+                usize::try_from(dred_offset),
+            ) else {
                 return i32::from(Error::BadArg);
             };
-            match dec.decode_dred24(dred, dred_offset, pcm) {
+            match dec.decode_dred24(dred, offset, pcm) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }

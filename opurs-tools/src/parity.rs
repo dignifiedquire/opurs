@@ -40,6 +40,8 @@ pub use multistream::{
 use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::Qext;
+#[cfg(feature = "dred")]
+use opurs::dred::{Dred, DredDecoder, Processing};
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
     Extensions, FrameDuration, InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion,
@@ -102,16 +104,6 @@ pub enum PacketPart {
     Fec,
 }
 
-/// The step decoding the DRED features of a parse.
-#[cfg(feature = "dred")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DredFeatureDecode {
-    /// The parse decodes them.
-    AtParse,
-    /// A later [`DecoderOp::DredProcess`] decodes them.
-    Later,
-}
-
 /// An operation on a decoder.
 #[derive(Clone, Debug)]
 pub enum DecoderOp {
@@ -144,12 +136,12 @@ pub enum DecoderOp {
     DredParse {
         /// The packet carrying the DRED extension.
         packet: Vec<u8>,
-        /// The most DRED samples needed, at `sampling_rate`.
-        max_dred_samples: i32,
+        /// The most DRED samples needed, at `sampling_rate`, up to `i32::MAX` as C takes.
+        max_dred_samples: usize,
         /// The rate of `max_dred_samples` and of the returned offsets.
-        sampling_rate: i32,
+        sampling_rate: SampleRate,
         /// The step decoding the DRED features.
-        feature_decode: DredFeatureDecode,
+        processing: Processing,
     },
     /// Decodes the DRED features of a deferred parse.
     #[cfg(feature = "dred")]
@@ -157,8 +149,9 @@ pub enum DecoderOp {
     /// Conceals lost audio from the pair's DRED state.
     #[cfg(feature = "dred")]
     DredDecode {
-        /// Samples from the start of the concealed audio to the start of the DRED packet.
-        dred_offset: i32,
+        /// Samples from the start of the concealed audio to the start of the DRED packet, up to
+        /// `i32::MAX` as C takes.
+        dred_offset: usize,
         /// The output sample format.
         format: SampleFormat,
         /// The samples per channel to conceal.
@@ -424,10 +417,10 @@ impl DecoderPair {
                 packet,
                 max_dred_samples,
                 sampling_rate,
-                feature_decode,
+                processing,
             } => self
                 .dred
-                .parse(packet, *max_dred_samples, *sampling_rate, *feature_decode)?,
+                .parse(packet, *max_dred_samples, *sampling_rate, *processing)?,
             #[cfg(feature = "dred")]
             DecoderOp::DredProcess => self.dred.process()?,
             #[cfg(feature = "dred")]
@@ -552,7 +545,7 @@ impl DecoderPair {
     /// Conceals from the DRED state on both sides and compares return values and samples.
     fn dred_decode(
         &mut self,
-        dred_offset: i32,
+        offset: usize,
         format: SampleFormat,
         frame_size: u16,
     ) -> Result<(), Divergence> {
@@ -561,11 +554,12 @@ impl DecoderPair {
         let decoder = self.c.0.as_ptr();
         let dred = self.dred.c.dred.as_ptr();
         let rust_dred = &self.dred.rust;
+        let dred_offset = saturate(offset);
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
-                let rust_ret = to_status(self.rust.decode_dred(rust_dred, dred_offset, &mut rust));
+                let rust_ret = to_status(self.rust.decode_dred(rust_dred, offset, &mut rust));
                 // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
                 // `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
@@ -584,8 +578,7 @@ impl DecoderPair {
             SampleFormat::I24 => {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
-                let rust_ret =
-                    to_status(self.rust.decode_dred24(rust_dred, dred_offset, &mut rust));
+                let rust_ret = to_status(self.rust.decode_dred24(rust_dred, offset, &mut rust));
                 // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
                 // `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
@@ -609,11 +602,7 @@ impl DecoderPair {
             SampleFormat::F32 => {
                 let mut rust = vec![0f32; len];
                 let mut c = vec![0f32; len];
-                let rust_ret = to_status(self.rust.decode_dred_float(
-                    rust_dred,
-                    dred_offset,
-                    &mut rust,
-                ));
+                let rust_ret = to_status(self.rust.decode_dred_float(rust_dred, offset, &mut rust));
                 // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
                 // `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
@@ -634,26 +623,26 @@ impl DecoderPair {
 /// An opurs DRED decoder and state, and their C counterparts.
 #[cfg(feature = "dred")]
 struct DredPair {
-    rust_decoder: opurs::OpusDREDDecoder,
-    rust: opurs::OpusDRED,
+    rust_decoder: DredDecoder,
+    rust: Dred,
     c: CDredDecoder,
 }
 
 #[cfg(feature = "dred")]
 impl DredPair {
-    /// Creates both DRED decoders, with the built-in weights C loads under `dnn`.
+    /// Creates both DRED decoders, each loading its built-in model when it has one.
     fn new() -> Result<Self, Divergence> {
-        #[cfg_attr(not(feature = "dnn"), allow(unused_mut))]
-        let mut rust_decoder = opurs::OpusDREDDecoder::new();
-        #[cfg(feature = "dnn")]
-        rust_decoder.load_dnn_weights();
+        let rust_decoder = DredDecoder::new().map_err(|error| Divergence::Creation {
+            rust: i32::from(error),
+            c: OPUS_OK,
+        })?;
         let c = CDredDecoder::new().map_err(|code| Divergence::Creation {
             rust: OPUS_OK,
             c: code,
         })?;
         Ok(Self {
             rust_decoder,
-            rust: opurs::OpusDRED::new(),
+            rust: Dred::new(),
             c,
         })
     }
@@ -661,20 +650,21 @@ impl DredPair {
     fn parse(
         &mut self,
         packet: &[u8],
-        max_dred_samples: i32,
-        sampling_rate: i32,
-        feature_decode: DredFeatureDecode,
+        max_dred_samples: usize,
+        sampling_rate: SampleRate,
+        processing: Processing,
     ) -> Result<(), Divergence> {
-        let defer = feature_decode == DredFeatureDecode::Later;
-        let mut rust_end = i32::MIN;
         let rust = self.rust_decoder.parse(
-            &mut self.rust,
             packet,
             max_dred_samples,
             sampling_rate,
-            Some(&mut rust_end),
-            defer,
+            processing,
+            &mut self.rust,
         );
+        let (rust, rust_end) = match rust {
+            Ok(span) => (saturate(span.available), saturate(span.end)),
+            Err(error) => (i32::from(error), i32::MIN),
+        };
         let mut c_end = i32::MIN;
         let len = i32::try_from(packet.len()).unwrap_or(i32::MAX);
         // SAFETY: both C objects live until drop, `packet` covers `len` bytes, and `c_end` is a
@@ -685,10 +675,10 @@ impl DredPair {
                 self.c.dred.as_ptr(),
                 packet.as_ptr(),
                 len,
-                max_dred_samples,
-                sampling_rate,
+                saturate(max_dred_samples),
+                i32::from(sampling_rate),
                 &raw mut c_end,
-                i32::from(defer),
+                i32::from(processing == Processing::Deferred),
             )
         };
         compare_codes(rust, c)?;
@@ -703,8 +693,7 @@ impl DredPair {
     }
 
     fn process(&mut self) -> Result<(), Divergence> {
-        let src = self.rust.clone();
-        let rust = self.rust_decoder.process(&src, &mut self.rust);
+        let rust = to_status(self.rust_decoder.process(&mut self.rust).map(|()| OPUS_OK));
         let dred = self.c.dred.as_ptr();
         // SAFETY: both C objects live until drop, and C permits the same state as source and
         // destination.
@@ -735,7 +724,7 @@ impl CDredDecoder {
             return Err(error);
         };
         // SAFETY: `opus_dred_get_size` reports the size of the allocation `dred` points to.
-        // C leaves the state uninitialized, so zeroing it matches `OpusDRED::new`.
+        // C leaves the state uninitialized, so zeroing it matches `Dred::new`.
         unsafe {
             let size = usize::try_from(c::opus_dred_get_size()).unwrap_or(0);
             ptr::write_bytes(dred.as_ptr().cast::<u8>(), 0, size);
