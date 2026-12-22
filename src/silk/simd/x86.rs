@@ -85,7 +85,7 @@ fn read_i32_i16(v: &[i16], i: usize) -> i32 {
 /// SSE4.1 implementation of `silk_noise_shape_quantizer_short_prediction`.
 /// Port of `silk/x86/NSQ_sse4_1.c`.
 #[target_feature(enable = "sse4.1")]
-pub fn silk_noise_shape_quantizer_short_prediction_sse4_1(
+pub(crate) fn silk_noise_shape_quantizer_short_prediction_sse4_1(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -188,7 +188,7 @@ pub fn silk_noise_shape_quantizer_short_prediction_sse4_1(
 /// Computes sum of (X[_i] >> 3)^2 for _i in 0..len.
 /// Port of `silk/x86/VAD_sse4_1.c` inner loop (uses only SSE2 instructions).
 #[target_feature(enable = "sse2")]
-pub fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
+pub(crate) fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
     let mut acc = _mm_setzero_si128();
     let (body, tail) = x.split_at(x.len() & !7);
 
@@ -221,7 +221,7 @@ pub fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
 /// SSE4.1 full-function VAD entry.
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_vad_get_sa_q8`.
 #[target_feature(enable = "sse4.1")]
-pub fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
+pub(crate) fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
     crate::silk::vad::silk_vad_get_sa_q8_c(ps_enc_c, p_in)
 }
 
@@ -229,7 +229,7 @@ pub fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_nsq`.
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_sse4_1(
+pub(crate) fn silk_nsq_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -269,7 +269,7 @@ pub fn silk_nsq_sse4_1(
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_nsq_del_dec` (SSE tier).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_sse4_1(
+pub(crate) fn silk_nsq_del_dec_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -309,7 +309,7 @@ pub fn silk_nsq_del_dec_sse4_1(
 /// f32→f64 inner product using dual 256-bit accumulators with fused multiply-add.
 /// Port of `silk/float/x86/inner_product_FLP_avx2.c`.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
+pub(crate) fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
     let n = data1.len().min(data2.len());
     let mut d1 = data1[..n].chunks_exact(8);
     let mut d2 = data2[..n].chunks_exact(8);
@@ -354,7 +354,7 @@ pub fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
 /// SIMD-accelerated input scaling and gain adjustment loops.
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_scale_states_sse4_1(
+pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut [NSQ_del_dec_struct],
@@ -471,7 +471,7 @@ pub fn silk_nsq_del_dec_scale_states_sse4_1(
 /// SIMD-accelerated LPC and LTP prediction with scalar noise shaping and quantization.
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
+pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut [NSQ_del_dec_struct],
     signal_type: i32,
@@ -886,7 +886,7 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
 /// using `_mm_mul_epi32` (32x32→64 widening multiply).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_vq_wmat_ec_sse4_1(
+pub(crate) fn silk_vq_wmat_ec_sse4_1(
     ind: &mut i8,
     res_nrg_q15: &mut i32,
     rate_dist_q8: &mut i32,
@@ -1943,7 +1943,7 @@ fn silk_nsq_del_dec_scale_states_avx2(
 /// Replaces the entire `silk_nsq_del_dec_c` when n_states_delayed_decision is 3 or 4 and AVX2 available.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_avx2(
+pub(crate) fn silk_nsq_del_dec_avx2(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,

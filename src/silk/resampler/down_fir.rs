@@ -12,14 +12,14 @@ use crate::silk::{
 };
 
 #[derive(Copy, Clone)]
-pub struct ResamplerDownFirParams {
+pub(super) struct ResamplerDownFirParams {
     pub fir_order: usize,
     pub fir_fracs: i32,
     pub coefs: &'static [i16],
 }
 
 #[derive(Copy, Clone)]
-pub struct ResamplerDownFirState {
+pub(super) struct ResamplerDownFirState {
     ar2_state: [i32; 2],
     fir_state: [i32; SILK_RESAMPLER_MAX_FIR_ORDER],
 }

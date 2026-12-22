@@ -16,8 +16,8 @@ mod down2_3;
 use std::cmp::Ordering;
 
 use down_fir::{ResamplerDownFirParams, ResamplerDownFirState, silk_resampler_private_down_fir};
-pub use down2::silk_resampler_down2;
-pub use down2_3::silk_resampler_down2_3;
+pub(crate) use down2::silk_resampler_down2;
+pub(crate) use down2_3::silk_resampler_down2_3;
 use iir_fir::{ResamplerIirFirState, silk_resampler_private_iir_fir};
 use rom::{
     RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
@@ -108,7 +108,7 @@ pub(crate) const SILK_RESAMPLER_MAX_FIR_ORDER: usize = 36;
 const SILK_RESAMPLER_INVALID: i32 = -1;
 
 #[derive(Copy, Clone)]
-pub struct ResamplerState {
+pub(crate) struct ResamplerState {
     params: ResamplerParams,
     mode: ResamplerMode,
     delay_buf: [i16; RESAMPLER_MAX_FS_KHZ],
@@ -144,7 +144,7 @@ enum ResamplerMode {
 }
 
 /// Upstream c: silk/resampler.c:silk_resampler_init
-pub fn silk_resampler_init(
+pub(crate) fn silk_resampler_init(
     s: &mut ResamplerState,
     fs_hz_in: i32,
     fs_hz_out: i32,
@@ -304,7 +304,7 @@ pub fn silk_resampler_init(
 /* Input and output sampling rate are at most 48000 Hz (96 kHz with QEXT). */
 /// Upstream c: silk/resampler.c:silk_resampler
 #[inline]
-pub fn silk_resampler(s: &mut ResamplerState, out: &mut [i16], in_0: &[i16]) -> i32 {
+pub(crate) fn silk_resampler(s: &mut ResamplerState, out: &mut [i16], in_0: &[i16]) -> i32 {
     /* Need at least 1 ms of input data */
     debug_assert!(in_0.len() >= s.params.fs_in_khz);
     /* Delay can't exceed the 1 ms of buffering */

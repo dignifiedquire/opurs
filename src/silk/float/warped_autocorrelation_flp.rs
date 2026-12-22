@@ -3,7 +3,7 @@
 //! Upstream c: `silk/float/warped_autocorrelation_FLP.c`
 
 /// Upstream c: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
-pub fn silk_warped_autocorrelation_flp(
+pub(crate) fn silk_warped_autocorrelation_flp(
     corr: &mut [f32],
     input: &[f32],
     warping: f32,

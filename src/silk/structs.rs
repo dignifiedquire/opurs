@@ -13,7 +13,7 @@ use crate::{
 
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct silk_NLSF_CB_struct {
+pub(crate) struct silk_NLSF_CB_struct {
     pub n_vectors: i16,
     pub order: i16,
     pub quant_step_size_q16: i16,
@@ -29,7 +29,7 @@ pub struct silk_NLSF_CB_struct {
 }
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct SideInfoIndices {
+pub(crate) struct SideInfoIndices {
     pub gains_indices: [i8; 4],
     pub ltpindex: [i8; 4],
     pub nlsfindices: [i8; 17],
@@ -46,7 +46,7 @@ pub struct SideInfoIndices {
 /// Struct for Packet Loss Concealment
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct silk_PLC_struct {
+pub(crate) struct silk_PLC_struct {
     /// Pitch lag to use for voiced concealment
     pub pitch_l_q8: i32,
     /// LTP coeficients to use for voiced concealment
@@ -71,7 +71,7 @@ pub struct silk_PLC_struct {
 
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct silk_CNG_struct {
+pub(crate) struct silk_CNG_struct {
     pub cng_exc_buf_q14: [i32; MAX_FRAME_LENGTH],
     pub cng_smth_nlsf_q15: [i16; MAX_LPC_ORDER],
     pub cng_synth_state: [i32; MAX_LPC_ORDER],
@@ -95,7 +95,7 @@ impl Default for silk_CNG_struct {
 
 #[derive(Clone)]
 #[repr(C)]
-pub struct silk_decoder_state {
+pub(crate) struct silk_decoder_state {
     pub prev_gain_q16: i32,
     pub exc_q14: [i32; MAX_FRAME_LENGTH],
     pub s_lpc_q14_buf: [i32; MAX_LPC_ORDER],
@@ -136,7 +136,7 @@ pub struct silk_decoder_state {
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct silk_decoder_control {
+pub(crate) struct silk_decoder_control {
     pub pitch_l: [i32; MAX_NB_SUBFR],
     pub gains_q16: [i32; MAX_NB_SUBFR],
     pub pred_coef_q12: [[i16; MAX_LPC_ORDER]; 2],
@@ -148,7 +148,7 @@ pub struct silk_decoder_control {
 /// Extracted from `silk_encoder_state` to avoid borrow conflicts when
 /// the caller also needs mutable access to `indices`, `s_nsq`, and `pulses`.
 #[derive(Copy, Clone)]
-pub struct NsqConfig {
+pub(crate) struct NsqConfig {
     pub nb_subfr: usize,
     pub frame_length: usize,
     pub subfr_length: usize,
@@ -162,7 +162,7 @@ pub struct NsqConfig {
 
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct silk_nsq_state {
+pub(crate) struct silk_nsq_state {
     pub xq: [i16; 640],
     pub s_ltp_shp_q14: [i32; 640],
     pub s_lpc_q14: [i32; 96],
@@ -197,7 +197,7 @@ impl Default for silk_nsq_state {
 }
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct silk_VAD_state {
+pub(crate) struct silk_VAD_state {
     pub ana_state: [i32; 2],
     pub ana_state1: [i32; 2],
     pub ana_state2: [i32; 2],
@@ -211,7 +211,7 @@ pub struct silk_VAD_state {
 }
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct silk_LP_state {
+pub(crate) struct silk_LP_state {
     pub in_lp_state: [i32; 2],
     pub transition_frame_no: i32,
     pub mode: i32,
@@ -219,7 +219,7 @@ pub struct silk_LP_state {
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct silk_encoder_state {
+pub(crate) struct silk_encoder_state {
     pub in_hp_state: [i32; 2],
     pub variable_hp_smth1_q15: i32,
     pub variable_hp_smth2_q15: i32,
@@ -301,7 +301,7 @@ pub struct silk_encoder_state {
 
 impl silk_encoder_state {
     /// Extract the read-only config fields needed by the NSQ pipeline.
-    pub fn nsq_config(&self) -> NsqConfig {
+    pub(crate) fn nsq_config(&self) -> NsqConfig {
         NsqConfig {
             nb_subfr: self.nb_subfr,
             frame_length: self.frame_length,
@@ -402,7 +402,7 @@ impl Default for silk_encoder_state {
 
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct stereo_enc_state {
+pub(crate) struct stereo_enc_state {
     pub pred_prev_q13: [i16; 2],
     pub s_mid: [i16; 2],
     pub s_side: [i16; 2],
@@ -416,7 +416,7 @@ pub struct stereo_enc_state {
 
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct stereo_dec_state {
+pub(crate) struct stereo_dec_state {
     pub pred_prev_q13: [i16; 2],
     pub s_mid: [i16; 2],
     pub s_side: [i16; 2],

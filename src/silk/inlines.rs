@@ -8,7 +8,7 @@ use crate::silk::{macros::silk_clz32, sigproc_fix::silk_ror32};
 /// get number of leading zeros and fractional part (the bits right after the leading one
 /// Upstream c: silk/Inlines.h:silk_CLZ_FRAC
 #[inline]
-pub fn silk_clz_frac(in_0: i32, lz: &mut i32, frac_q7: &mut i32) {
+pub(crate) fn silk_clz_frac(in_0: i32, lz: &mut i32, frac_q7: &mut i32) {
     let lzeros: i32 = silk_clz32(in_0);
     *lz = lzeros;
     *frac_q7 = silk_ror32(in_0, 24 - lzeros) & 0x7f;
@@ -20,7 +20,7 @@ pub fn silk_clz_frac(in_0: i32, lz: &mut i32, frac_q7: &mut i32) {
 ///            < +/- 2.5% for output values > 120
 /// Upstream c: silk/Inlines.h:silk_SQRT_APPROX
 #[inline]
-pub fn silk_sqrt_approx(x: i32) -> i32 {
+pub(crate) fn silk_sqrt_approx(x: i32) -> i32 {
     let mut y: i32;
     let mut lz: i32 = 0;
     let mut frac_q7: i32 = 0;
@@ -42,7 +42,7 @@ pub fn silk_sqrt_approx(x: i32) -> i32 {
 /// Divide two int32 values and return result as int32 in a given Q-domain
 /// Upstream c: silk/Inlines.h:silk_DIV32_varQ
 #[inline]
-pub fn silk_div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
+pub(crate) fn silk_div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
     let mut a32_nrm: i32;
 
     let mut result: i32;
@@ -87,7 +87,7 @@ pub fn silk_div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
 /// returns a good approximation of "(1 << qres) / b32"
 /// Upstream c: silk/Inlines.h:silk_INVERSE32_varQ
 #[inline]
-pub fn silk_inverse32_varq(b32: i32, qres: i32) -> i32 {
+pub(crate) fn silk_inverse32_varq(b32: i32, qres: i32) -> i32 {
     let mut result: i32;
     let b_headrm: i32 = silk_clz32(if b32 > 0 { b32 } else { -b32 }) - 1;
     let b32_nrm: i32 = ((b32 as u32) << b_headrm) as i32;

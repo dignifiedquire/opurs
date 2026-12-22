@@ -34,7 +34,7 @@ use crate::{
 /// ```
 /// Upstream c: silk/decode_indices.c:silk_decode_indices
 #[inline]
-pub fn silk_decode_indices(
+pub(crate) fn silk_decode_indices(
     ps_dec: &mut silk_decoder_state,
     ps_range_dec: &mut EcDec<'_>,
     frame_index: i32,

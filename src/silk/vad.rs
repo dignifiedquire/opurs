@@ -32,7 +32,7 @@ fn silk_vad_energy(x: &[i16], _arch: Arch) -> i32 {
 }
 
 /// Upstream c: silk/VAD.c:silk_VAD_Init
-pub fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
+pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
     let mut b: i32;
     let ret: i32 = 0;
     *ps_silk_vad = Default::default();
@@ -57,7 +57,7 @@ pub fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
 }
 const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
 /// Upstream c: silk/VAD.c:silk_VAD_GetSA_Q8_c
-pub fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
+pub(crate) fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
     let mut sa_q15: i32;
 
     let mut input_tilt: i32;
@@ -259,14 +259,14 @@ pub fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> 
 /// Dispatch wrapper for VAD speech activity, matching upstream `silk_vad_get_sa_q8`.
 #[cfg(feature = "simd")]
 #[inline]
-pub fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
+pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
     super::simd::silk_vad_get_sa_q8(ps_enc_c, p_in)
 }
 
 /// Scalar-only build wrapper for VAD speech activity.
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
+pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
     silk_vad_get_sa_q8_c(ps_enc_c, p_in)
 }
 

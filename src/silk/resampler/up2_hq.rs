@@ -6,7 +6,7 @@ use super::rom::{SILK_RESAMPLER_UP2_HQ_0, SILK_RESAMPLER_UP2_HQ_1};
 use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 
 #[derive(Default, Copy, Clone)]
-pub struct ResamplerUp2HqState {
+pub(super) struct ResamplerUp2HqState {
     iir_state: [i32; 6],
 }
 
@@ -14,7 +14,7 @@ pub struct ResamplerUp2HqState {
 /* Upsample by a factor 2, high quality */
 /* Uses 2nd Order allpass filters for the 2x upsampling, followed by a      */
 /* notch filter just above Nyquist.                                         */
-pub fn silk_resampler_private_up2_hq(
+pub(super) fn silk_resampler_private_up2_hq(
     state: &mut ResamplerUp2HqState,
     out: &mut [i16],
     in_0: &[i16],

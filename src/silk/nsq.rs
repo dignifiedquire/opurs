@@ -150,7 +150,7 @@ use crate::{
 #[cfg(feature = "simd")]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq(
+pub(crate) fn silk_nsq(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -190,7 +190,7 @@ pub fn silk_nsq(
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq(
+pub(crate) fn silk_nsq(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -228,7 +228,7 @@ pub fn silk_nsq(
 
 /// Upstream c: silk/nsq.c:silk_NSQ_c
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_c(
+pub(crate) fn silk_nsq_c(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,

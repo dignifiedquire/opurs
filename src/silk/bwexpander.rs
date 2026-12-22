@@ -11,7 +11,7 @@ use crate::silk::sigproc_fix::silk_rshift_round;
 /// `d`:         I    number of parameters in the AR filter
 /// `chirp_q16`: I    chirp factor (typically in the range 0 to 1)
 /// Upstream c: silk/bwexpander.c:silk_bwexpander
-pub fn silk_bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
+pub(crate) fn silk_bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     let d = ar.len();
 
     let chirp_minus_one_q16: i32 = chirp_q16 - 65536;

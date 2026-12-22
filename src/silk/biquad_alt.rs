@@ -20,7 +20,7 @@ use crate::silk::{
 /// in     _i/O   input/output signal, length must be even
 /// ```
 /// Upstream c: silk/biquad_alt.c:silk_biquad_alt_stride1
-pub fn silk_biquad_alt_stride1(
+pub(crate) fn silk_biquad_alt_stride1(
     b_q28: &[i32; 3],
     a_q28: &[i32; 2],
     s: &mut [i32; 2],

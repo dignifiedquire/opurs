@@ -20,7 +20,7 @@ use crate::silk::sigproc_fix::{silk_rshift_round, silk_sat16};
 /// ```
 /// Upstream c: silk/LPC_analysis_filter.c:silk_LPC_analysis_filter
 #[inline]
-pub fn silk_lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
+pub(crate) fn silk_lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
     let len = input.len();
     let d = b.len();
 

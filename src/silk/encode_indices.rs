@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// Upstream c: silk/encode_indices.c:silk_encode_indices
-pub fn silk_encode_indices(
+pub(crate) fn silk_encode_indices(
     ps_enc_c: &mut silk_encoder_state,
     ps_range_enc: &mut EcEnc<'_>,
     frame_index: i32,

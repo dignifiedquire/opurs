@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Upstream c: silk/init_encoder.c:silk_init_encoder
-pub fn silk_init_encoder(ps_enc: &mut silk_encoder_state_FLP, arch: Arch) -> i32 {
+pub(crate) fn silk_init_encoder(ps_enc: &mut silk_encoder_state_FLP, arch: Arch) -> i32 {
     let mut ret: i32 = 0;
     *ps_enc = Default::default();
     ps_enc.s_cmn.arch = arch;

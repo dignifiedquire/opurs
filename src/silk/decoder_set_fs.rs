@@ -16,7 +16,11 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/decoder_set_fs.c:silk_decoder_set_fs
-pub fn silk_decoder_set_fs(ps_dec: &mut silk_decoder_state, fs_k_hz: i32, fs_api_hz: i32) -> i32 {
+pub(crate) fn silk_decoder_set_fs(
+    ps_dec: &mut silk_decoder_state,
+    fs_k_hz: i32,
+    fs_api_hz: i32,
+) -> i32 {
     let mut ret: i32 = 0;
 
     debug_assert!(fs_k_hz == 8 || fs_k_hz == 12 || fs_k_hz == 16);

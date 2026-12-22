@@ -4,7 +4,7 @@
 
 // Interpolate two vectors
 /// Upstream c: silk/interpolate.c:silk_interpolate
-pub fn silk_interpolate(
+pub(crate) fn silk_interpolate(
     xi: &mut [i16],
     x0: &[i16],
     x1: &[i16],

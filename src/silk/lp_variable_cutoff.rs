@@ -90,7 +90,7 @@ fn silk_lp_interpolate_filter_taps(
 /// frame_length _i    Frame length
 /// ```
 /// Upstream c: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
-pub fn silk_lp_variable_cutoff(ps_lp: &mut silk_LP_state, frame: &mut [i16]) {
+pub(crate) fn silk_lp_variable_cutoff(ps_lp: &mut silk_LP_state, frame: &mut [i16]) {
     assert!(
         ps_lp.transition_frame_no >= 0 && ps_lp.transition_frame_no <= TRANSITION_FRAMES as i32
     );

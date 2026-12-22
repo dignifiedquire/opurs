@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Upstream c: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
-pub fn silk_burg_modified_flp(
+pub(crate) fn silk_burg_modified_flp(
     a: &mut [f32],
     x: &[f32],
     min_inv_gain: f32,

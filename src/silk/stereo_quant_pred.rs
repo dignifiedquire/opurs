@@ -9,7 +9,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/stereo_quant_pred.c:silk_stereo_quant_pred
-pub fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
+pub(crate) fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
     let mut _i: i32;
     let mut j: i32;
     let mut n: i32;

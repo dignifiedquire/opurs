@@ -13,7 +13,7 @@ use crate::silk::{macros::silk_smulww, sigproc_fix::silk_rshift_round};
 /// chirp_q16   I     Chirp factor in Q16
 /// ```
 /// Upstream c: silk/bwexpander_32.c:silk_bwexpander_32
-pub fn silk_bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
+pub(crate) fn silk_bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
     let d = ar.len();
 
     let chirp_minus_one_q16: i32 = chirp_q16 - 65536;

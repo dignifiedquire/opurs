@@ -2,7 +2,7 @@
 //!
 //! Upstream c: `silk/check_control_input.c`
 
-pub use crate::silk::errors::{
+pub(crate) use crate::silk::errors::{
     SILK_ENC_FS_NOT_SUPPORTED, SILK_ENC_INVALID_CBR_SETTING, SILK_ENC_INVALID_COMPLEXITY_SETTING,
     SILK_ENC_INVALID_DTX_SETTING, SILK_ENC_INVALID_INBAND_FEC_SETTING, SILK_ENC_INVALID_LOSS_RATE,
     SILK_ENC_INVALID_NUMBER_OF_CHANNELS_ERROR, SILK_ENC_PACKET_SIZE_NOT_SUPPORTED, SILK_NO_ERROR,
@@ -28,7 +28,7 @@ fn api_sample_rate_supported(api_sample_rate: i32) -> bool {
 }
 
 /// Upstream c: silk/check_control_input.c:check_control_input
-pub fn check_control_input(enc_control: &silk_EncControlStruct) -> i32 {
+pub(crate) fn check_control_input(enc_control: &silk_EncControlStruct) -> i32 {
     if !api_sample_rate_supported(enc_control.api_sample_rate)
         || enc_control.desired_internal_sample_rate != 8000
             && enc_control.desired_internal_sample_rate != 12000

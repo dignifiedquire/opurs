@@ -15,8 +15,8 @@ const V_PITCH_GAIN_START_MIN_Q14: i32 = 11469;
 /// 0.95 in Q14
 const V_PITCH_GAIN_START_MAX_Q14: i32 = 15565;
 
-pub const RAND_BUF_MASK: i32 = RAND_BUF_SIZE - 1;
-pub const RAND_BUF_SIZE: i32 = 128;
+pub(crate) const RAND_BUF_MASK: i32 = RAND_BUF_SIZE - 1;
+pub(crate) const RAND_BUF_SIZE: i32 = 128;
 #[cfg(not(feature = "simd"))]
 use crate::silk::lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c;
 #[cfg(feature = "simd")]
@@ -35,13 +35,13 @@ use crate::silk::{
     sum_sqr_shift::silk_sum_sqr_shift,
 };
 
-pub const NB_ATT: i32 = 2;
+pub(crate) const NB_ATT: i32 = 2;
 const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
 const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 
 /// Upstream c: silk/PLC.c:silk_PLC_Reset
-pub fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
+pub(crate) fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
     ps_dec.s_plc.pitch_l_q8 = (ps_dec.frame_length as i32) << (8 - 1);
     ps_dec.s_plc.prev_gain_q16[0] = SILK_FIX_CONST!(1, 16);
     ps_dec.s_plc.prev_gain_q16[1] = SILK_FIX_CONST!(1, 16);
@@ -51,7 +51,7 @@ pub fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
 
 /// Upstream c: silk/PLC.c:silk_PLC
 #[inline]
-pub fn silk_plc(
+pub(crate) fn silk_plc(
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &mut silk_decoder_control,
     frame: &mut [i16],
@@ -455,7 +455,11 @@ fn silk_plc_conceal(
 }
 
 /// Upstream c: silk/PLC.c:silk_PLC_glue_frames
-pub fn silk_plc_glue_frames(ps_dec: &mut silk_decoder_state, frame: &mut [i16], length: i32) {
+pub(crate) fn silk_plc_glue_frames(
+    ps_dec: &mut silk_decoder_state,
+    frame: &mut [i16],
+    length: i32,
+) {
     let mut _i: i32;
     let mut energy_shift: i32 = 0;
     let mut energy: i32 = 0;

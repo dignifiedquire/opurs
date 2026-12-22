@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// Upstream c: silk/quant_LTP_gains.c:silk_quant_LTP_gains
-pub fn silk_quant_ltp_gains(
+pub(crate) fn silk_quant_ltp_gains(
     b_q14: &mut [i16],
     cbk_index: &mut [i8],
     periodicity_index: &mut i8,

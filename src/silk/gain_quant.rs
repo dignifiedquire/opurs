@@ -29,7 +29,7 @@ const INV_SCALE_Q16: i32 =
 /// nb_subfr                   I     number of subframes
 /// ```
 /// Upstream c: silk/gain_quant.c:silk_gains_quant
-pub fn silk_gains_quant(
+pub(crate) fn silk_gains_quant(
     ind: &mut [i8],
     gain_q16: &mut [i32],
     prev_ind: &mut i8,
@@ -95,7 +95,12 @@ pub fn silk_gains_quant(
 /// nb_subfr                   I     number of subframes
 /// ```
 /// Upstream c: silk/gain_quant.c:silk_gains_dequant
-pub fn silk_gains_dequant(gain_q16: &mut [i32], ind: &[i8], prev_ind: &mut i8, conditional: bool) {
+pub(crate) fn silk_gains_dequant(
+    gain_q16: &mut [i32],
+    ind: &[i8],
+    prev_ind: &mut i8,
+    conditional: bool,
+) {
     for (k, (out, &ind)) in gain_q16.iter_mut().zip(ind.iter()).enumerate() {
         if k == 0 && !conditional {
             /* Gain index is not allowed to go down more than 16 steps (~21.8 dB) */
@@ -126,7 +131,7 @@ pub fn silk_gains_dequant(gain_q16: &mut [i32], ind: &[i8], prev_ind: &mut i8, c
 /// Compute unique identifier of gain indices vector
 /// Upstream c: silk/gain_quant.c:silk_gains_ID
 #[inline]
-pub fn silk_gains_id(ind: &[i8]) -> i32 {
+pub(crate) fn silk_gains_id(ind: &[i8]) -> i32 {
     assert!(ind.len() <= 4);
     let mut gains_id = 0;
 

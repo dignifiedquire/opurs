@@ -44,7 +44,7 @@ fn silk_cng_exc(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
 }
 
 /// Upstream c: silk/CNG.c:silk_CNG_Reset
-pub fn silk_cng_reset(ps_dec: &mut silk_decoder_state) {
+pub(crate) fn silk_cng_reset(ps_dec: &mut silk_decoder_state) {
     let nlsf_step_q15 = i16::MAX as i32 / (ps_dec.lpc_order as i32 + 1);
     let mut nlsf_acc_q15 = 0;
     for _i in 0..ps_dec.lpc_order {
@@ -65,7 +65,7 @@ pub fn silk_cng_reset(ps_dec: &mut silk_decoder_state) {
 /// ```
 #[inline]
 /// Upstream c: silk/CNG.c:silk_CNG
-pub fn silk_cng(
+pub(crate) fn silk_cng(
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &mut silk_decoder_control,
     frame: &mut [i16],

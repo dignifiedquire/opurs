@@ -20,7 +20,7 @@ use crate::silk::{
 /// frame_length   I     Number of samples
 /// ```
 /// Upstream c: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
-pub fn silk_stereo_ms_to_lr(
+pub(crate) fn silk_stereo_ms_to_lr(
     state: &mut stereo_dec_state,
     x1: &mut [i16],
     x2: &mut [i16],

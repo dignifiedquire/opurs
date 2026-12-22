@@ -33,7 +33,7 @@ fn silk_dec_map(a: i32) -> i16 {
 /// sum_pulses[ MAX_NB_SHELL_BLOCKS ]   I     Sum of absolute pulses per block
 /// ```
 /// Upstream c: silk/code_signs.c:silk_encode_signs
-pub fn silk_encode_signs(
+pub(crate) fn silk_encode_signs(
     ps_range_enc: &mut EcEnc<'_>,
     pulses: &[i8],
     signal_type: i32,
@@ -70,7 +70,7 @@ pub fn silk_encode_signs(
 /// ```
 /// Upstream c: silk/code_signs.c:silk_decode_signs
 #[inline]
-pub fn silk_decode_signs(
+pub(crate) fn silk_decode_signs(
     ps_range_dec: &mut EcDec<'_>,
     pulses: &mut [i16],
     signal_type: i32,

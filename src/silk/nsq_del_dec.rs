@@ -20,7 +20,7 @@ use crate::{
 
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct NSQ_del_dec_struct {
+pub(crate) struct NSQ_del_dec_struct {
     pub s_lpc_q14: [i32; 96],
     pub rand_state: [i32; 40],
     pub q_q10: [i32; 40],
@@ -80,7 +80,7 @@ pub(crate) fn copy_del_dec_state_partial(
 #[derive(Copy, Clone)]
 #[repr(C)]
 #[derive(Default)]
-pub struct NSQ_sample_struct {
+pub(crate) struct NSQ_sample_struct {
     pub q_q10: i32,
     pub rd_q10: i32,
     pub xq_q14: i32,
@@ -90,7 +90,7 @@ pub struct NSQ_sample_struct {
     pub lpc_exc_q14: i32,
 }
 
-pub type NsqSamplePair = [NSQ_sample_struct; 2];
+pub(crate) type NsqSamplePair = [NSQ_sample_struct; 2];
 
 /// Helper: saturating round-shift for xq output: silk_rshift_round + silk_sat16
 #[inline]
@@ -113,7 +113,7 @@ fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
 #[cfg(feature = "simd")]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec(
+pub(crate) fn silk_nsq_del_dec(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -153,7 +153,7 @@ pub fn silk_nsq_del_dec(
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec(
+pub(crate) fn silk_nsq_del_dec(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -191,7 +191,7 @@ pub fn silk_nsq_del_dec(
 
 /// Upstream c: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_c(
+pub(crate) fn silk_nsq_del_dec_c(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,

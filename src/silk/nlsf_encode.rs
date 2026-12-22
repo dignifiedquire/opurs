@@ -10,7 +10,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/NLSF_encode.c:silk_NLSF_encode
-pub fn silk_nlsf_encode(
+pub(crate) fn silk_nlsf_encode(
     nlsfindices: &mut [i8],
     p_nlsf_q15: &mut [i16],
     ps_nlsf_cb: &silk_NLSF_CB_struct,

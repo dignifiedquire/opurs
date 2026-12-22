@@ -27,7 +27,7 @@ use crate::silk::{
 /// ```
 /// Upstream c: silk/decode_core.c:silk_decode_core
 #[inline]
-pub fn silk_decode_core(
+pub(crate) fn silk_decode_core(
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &mut silk_decoder_control,
     xq: &mut [i16],

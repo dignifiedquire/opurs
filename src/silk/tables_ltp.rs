@@ -2,7 +2,7 @@
 //!
 //! Upstream c: `silk/tables_LTP.c`
 
-pub const SILK_LTP_PER_INDEX_ICDF: [u8; 3] = [179, 99, 0];
+pub(crate) const SILK_LTP_PER_INDEX_ICDF: [u8; 3] = [179, 99, 0];
 const SILK_LTP_GAIN_ICDF_0: [u8; 8] = [71, 56, 43, 30, 21, 12, 6, 0];
 const SILK_LTP_GAIN_ICDF_1: [u8; 16] = [
     199, 165, 144, 124, 109, 96, 84, 71, 61, 51, 42, 32, 23, 15, 8, 0,
@@ -19,12 +19,12 @@ const SILK_LTP_GAIN_BITS_Q5_2: [u8; 32] = [
     131, 128, 134, 141, 141, 141, 145, 145, 145, 150, 155, 155, 155, 155, 160, 160, 160, 160, 166,
     166, 173, 173, 182, 192, 182, 192, 192, 192, 205, 192, 205, 224,
 ];
-pub const SILK_LTP_GAIN_ICDF_PTRS: [&[u8]; 3] = [
+pub(crate) const SILK_LTP_GAIN_ICDF_PTRS: [&[u8]; 3] = [
     &SILK_LTP_GAIN_ICDF_0,
     &SILK_LTP_GAIN_ICDF_1,
     &SILK_LTP_GAIN_ICDF_2,
 ];
-pub const SILK_LTP_GAIN_BITS_Q5_PTRS: [&[u8]; 3] = [
+pub(crate) const SILK_LTP_GAIN_BITS_Q5_PTRS: [&[u8]; 3] = [
     &SILK_LTP_GAIN_BITS_Q5_0,
     &SILK_LTP_GAIN_BITS_Q5_1,
     &SILK_LTP_GAIN_BITS_Q5_2,
@@ -91,7 +91,7 @@ const SILK_LTP_GAIN_VQ_2: [[i8; 5]; 32] = [
     [81, 5, 11, 3, 7],
     [2, 0, 9, 10, 88],
 ];
-pub const SILK_LTP_VQ_PTRS_Q7: [&[[i8; 5]]; 3] = [
+pub(crate) const SILK_LTP_VQ_PTRS_Q7: [&[[i8; 5]]; 3] = [
     &SILK_LTP_GAIN_VQ_0,
     &SILK_LTP_GAIN_VQ_1,
     &SILK_LTP_GAIN_VQ_2,
@@ -104,9 +104,9 @@ const SILK_LTP_GAIN_VQ_2_GAIN: [u8; 32] = [
     126, 124, 125, 124, 129, 121, 126, 23, 132, 127, 127, 127, 126, 127, 122, 133, 130, 134, 101,
     118, 119, 145, 126, 86, 124, 120, 123, 119, 170, 173, 107, 109,
 ];
-pub const SILK_LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
+pub(crate) const SILK_LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
     &SILK_LTP_GAIN_VQ_0_GAIN,
     &SILK_LTP_GAIN_VQ_1_GAIN,
     &SILK_LTP_GAIN_VQ_2_GAIN,
 ];
-pub const SILK_LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];
+pub(crate) const SILK_LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];

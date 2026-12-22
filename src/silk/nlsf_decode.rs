@@ -45,7 +45,7 @@ fn silk_nlsf_residual_dequant(
 ///
 /// nlsf vector decoder
 /// Upstream c: silk/NLSF_decode.c:silk_NLSF_decode
-pub fn silk_nlsf_decode(
+pub(crate) fn silk_nlsf_decode(
     p_nlsf_q15: &mut [i16],
     nlsfindices: &[i8],
     ps_nlsf_cb: &silk_NLSF_CB_struct,

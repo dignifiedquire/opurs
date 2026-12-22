@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// Upstream c: silk/float/wrappers_FLP.c:silk_A2NLSF_FLP
-pub fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {
+pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {
     let mut _i: i32;
     let mut a_fix_q16: [i32; 16] = [0; 16];
     _i = 0;
@@ -34,7 +34,7 @@ pub fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {
     );
 }
 /// Upstream c: silk/float/wrappers_FLP.c:silk_NLSF2A_FLP
-pub fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32, arch: Arch) {
+pub(crate) fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32, arch: Arch) {
     let mut _i: i32;
     let mut a_fix_q12: [i16; 16] = [0; 16];
     silk_nlsf2a(
@@ -49,7 +49,7 @@ pub fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32, arch:
     }
 }
 /// Upstream c: silk/float/wrappers_FLP.c:silk_process_NLSFs_FLP
-pub fn silk_process_nlsfs_flp(
+pub(crate) fn silk_process_nlsfs_flp(
     ps_enc_c: &mut silk_encoder_state,
     pred_coef: &mut [[f32; 16]; 2],
     nlsf_q15: &mut [i16],
@@ -71,7 +71,7 @@ pub fn silk_process_nlsfs_flp(
     }
 }
 /// Upstream c: silk/float/wrappers_FLP.c:silk_NSQ_wrapper_FLP
-pub fn silk_nsq_wrapper_flp(
+pub(crate) fn silk_nsq_wrapper_flp(
     ps_enc_c: &NsqConfig,
     ps_enc_ctrl: &silk_encoder_control_FLP,
     ps_indices: &mut SideInfoIndices,
@@ -183,7 +183,7 @@ pub fn silk_nsq_wrapper_flp(
     };
 }
 /// Upstream c: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
-pub fn silk_quant_ltp_gains_flp(
+pub(crate) fn silk_quant_ltp_gains_flp(
     b: &mut [f32],
     cbk_index: &mut [i8],
     periodicity_index: &mut i8,

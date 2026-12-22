@@ -19,7 +19,7 @@ use crate::silk::{
 /// ```
 /// Upstream c: silk/LPC_fit.c:silk_LPC_fit
 #[inline]
-pub fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
+pub(crate) fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
     let d = a_qout.len();
     assert_eq!(a_qin.len(), d);
 

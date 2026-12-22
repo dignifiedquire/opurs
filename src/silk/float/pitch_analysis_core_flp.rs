@@ -28,7 +28,7 @@ use crate::{
 
 /// Upstream c: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments)]
-pub fn silk_pitch_analysis_core_flp(
+pub(crate) fn silk_pitch_analysis_core_flp(
     frame: &[f32],
     pitch_out: &mut [i32],
     lag_index: &mut i16,
