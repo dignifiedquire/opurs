@@ -454,7 +454,7 @@ pub fn dred_compute_latents(
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_encode_latents
 fn dred_encode_latents(
-    ec: &mut EcEnc,
+    ec: &mut EcEnc<'_>,
     x: &[f32],
     scale: &[u8],
     dzone: &[u8],
