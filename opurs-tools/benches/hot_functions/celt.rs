@@ -409,10 +409,14 @@ pub fn bench_run_prefilter(c: &mut Criterion) {
         let n = black_box(FRAME_SIZE as i32);
         let channels = signal.channels as i32;
         let mut prefilter = Prefilter::new(channels).unwrap();
-        // SAFETY: the mode is live, and a null error pointer is allowed.
-        let encoder =
-            unsafe { c::opus_custom_encoder_create(create_c_mode(), channels, ptr::null_mut()) };
-        assert!(!encoder.is_null());
+        // SAFETY: the function only computes a size from the channel count.
+        let size = unsafe { c::celt_encoder_get_size(channels) } as usize;
+        let mut state = vec![0u64; size.div_ceil(8)];
+        let encoder: *mut c::OpusCustomEncoder = state.as_mut_ptr().cast();
+        // SAFETY: `state` is aligned to 8 bytes, holds the size C asks for, and outlives every use of
+        // `encoder` below.
+        let error = unsafe { c::celt_encoder_init(encoder, 48000, channels, select_c_arch()) };
+        assert_eq!(error, 0);
         compare(
             c,
             "run_prefilter",
@@ -430,8 +434,6 @@ pub fn bench_run_prefilter(c: &mut Criterion) {
                 unsafe { c::opurs_hot_run_prefilter(encoder, frame.as_mut_ptr(), n, pitch, gain) }
             },
         );
-        // SAFETY: `encoder` came from `opus_custom_encoder_create` and is not used again.
-        unsafe { c::opus_custom_encoder_destroy(encoder) }
     }
 }
 

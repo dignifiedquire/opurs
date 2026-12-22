@@ -18,6 +18,7 @@ name=$1
 cd "$(dirname "$0")/.."
 
 export CC="${CC:-clang}" CFLAGS="${CFLAGS:--O3 -ffp-contract=off}" OPUS_SYS_STOCK_FLAGS=1
+export OPUS_SYS_NO_CUSTOM_MODES=1
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target/bench-chromium}"
 objdump=(objdump -d -l -C --no-show-raw-insn)
 if [ "$(uname -s)" = Darwin ]; then

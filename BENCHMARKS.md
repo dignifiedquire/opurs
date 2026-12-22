@@ -20,8 +20,10 @@ opurs reproduces float libopus without `FLOAT_APPROX` and without fused
 multiply-adds, which is what Meson, CMake and Chromium build. `FLOAT_APPROX`
 replaces `celt_log2` and `celt_exp2` with polynomial approximations, which
 changes the output but not the speed (within 1 percent on both x86 hosts).
-Distribution packages also enable optional features (custom modes, and on
-Debian and Arch the DNN features), which do not affect these benchmarks.
+Debian, Fedora and Arch also enable custom modes, and Debian and Arch the DNN
+features. Custom modes switch off a faster de-emphasis in C's stereo decoder, so
+decoding stereo music takes 5 to 7 percent longer. The other builds leave them
+out.
 
 ## Method
 
@@ -33,11 +35,16 @@ Debian and Arch the DNN features), which do not affect these benchmarks.
 - Both sides use their default runtime SIMD dispatch, and C selects its highest
   level on every machine (AVX2 on both x86 hosts, NEON with DOTPROD on the M4).
   Neither side is built with `target-cpu`.
+- Every C build in the tables below had custom modes on. For Chromium, Firefox,
+  CMake, Homebrew and Android this is wrong: on the Xeon, the shipped Chromium
+  configuration decodes stereo music 5 percent (128 kbps) to 7 percent (64 kbps)
+  faster than measured here. Encoding and mono decoding do not change.
 - Each C build lives in its own target directory and is selected through
   environment variables of `libopus-sys`: `OPUS_SYS_STOCK_FLAGS=1` drops the
   parity build's strict floating-point flags and uses `-O2`, `CFLAGS` adds flags
-  (a later `-O` wins), `CC` picks the compiler, and `OPUS_SYS_FIXED_POINT=1`
-  builds upstream's fixed-point library.
+  (a later `-O` wins), `CC` picks the compiler, `OPUS_SYS_NO_CUSTOM_MODES=1`
+  leaves out custom modes, and `OPUS_SYS_FIXED_POINT=1` builds upstream's
+  fixed-point library.
 - The Linux hosts run one pinned core (`taskset -c 2`) on an otherwise idle
   machine. The Mac runs with the other workloads paused, starting below a load
   of 4.
@@ -217,19 +224,19 @@ cargo bench -p opurs-tools --bench multistream
 cargo bench -p opurs-tools --bench projection
 
 # codec_comparison against the shipped builds, each in its own target directory
-CC=clang OPUS_SYS_STOCK_FLAGS=1 CFLAGS="-O3 -ffp-contract=off" CARGO_TARGET_DIR=target/bench-chromium \
+CC=clang OPUS_SYS_STOCK_FLAGS=1 OPUS_SYS_NO_CUSTOM_MODES=1 CFLAGS="-O3 -ffp-contract=off" CARGO_TARGET_DIR=target/bench-chromium \
   cargo bench -p opurs-tools --bench codec_comparison
-CC=clang OPUS_SYS_STOCK_FLAGS=1 CFLAGS=-O3 CARGO_TARGET_DIR=target/bench-firefox \
+CC=clang OPUS_SYS_STOCK_FLAGS=1 OPUS_SYS_NO_CUSTOM_MODES=1 CFLAGS=-O3 CARGO_TARGET_DIR=target/bench-firefox \
   cargo bench -p opurs-tools --bench codec_comparison
 OPUS_SYS_STOCK_FLAGS=1 CFLAGS=-DFLOAT_APPROX CARGO_TARGET_DIR=target/bench-debian \
   cargo bench -p opurs-tools --bench codec_comparison
 OPUS_SYS_STOCK_FLAGS=1 CARGO_TARGET_DIR=target/bench-arch \
   cargo bench -p opurs-tools --bench codec_comparison
-OPUS_SYS_STOCK_FLAGS=1 CFLAGS=-O3 CARGO_TARGET_DIR=target/bench-cmake \
+OPUS_SYS_STOCK_FLAGS=1 OPUS_SYS_NO_CUSTOM_MODES=1 CFLAGS=-O3 CARGO_TARGET_DIR=target/bench-cmake \
   cargo bench -p opurs-tools --bench codec_comparison
-OPUS_SYS_STOCK_FLAGS=1 CFLAGS="-Os -DFLOAT_APPROX" CARGO_TARGET_DIR=target/bench-homebrew \
+OPUS_SYS_STOCK_FLAGS=1 OPUS_SYS_NO_CUSTOM_MODES=1 CFLAGS="-Os -DFLOAT_APPROX" CARGO_TARGET_DIR=target/bench-homebrew \
   cargo bench -p opurs-tools --bench codec_comparison
-OPUS_SYS_STOCK_FLAGS=1 OPUS_SYS_FIXED_POINT=1 CARGO_TARGET_DIR=target/bench-fixed \
+OPUS_SYS_STOCK_FLAGS=1 OPUS_SYS_NO_CUSTOM_MODES=1 OPUS_SYS_FIXED_POINT=1 CARGO_TARGET_DIR=target/bench-fixed \
   cargo bench -p opurs-tools --bench codec_comparison
 
 # Memory and binary size

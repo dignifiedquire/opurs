@@ -1354,6 +1354,13 @@ unsafe extern "C" {
         tf_estimate: *mut f32,
         tf_chan: *mut ::std::os::raw::c_int,
     ) -> ::std::os::raw::c_int;
+    pub fn celt_encoder_get_size(channels: ::std::os::raw::c_int) -> ::std::os::raw::c_int;
+    pub fn celt_encoder_init(
+        st: *mut OpusCustomEncoder,
+        sampling_rate: opus_int32,
+        channels: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    ) -> ::std::os::raw::c_int;
     pub fn opurs_hot_run_prefilter(
         st: *mut OpusCustomEncoder,
         in_: *mut f32,

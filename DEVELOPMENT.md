@@ -95,7 +95,7 @@ cargo bench -p opurs-tools --bench projection  # Projection encode/decode
 
 ```bash
 # Build C as Chromium does
-export CC=clang OPUS_SYS_STOCK_FLAGS=1 CFLAGS="-O3 -ffp-contract=off"
+export CC=clang OPUS_SYS_STOCK_FLAGS=1 OPUS_SYS_NO_CUSTOM_MODES=1 CFLAGS="-O3 -ffp-contract=off"
 export CARGO_TARGET_DIR="$PWD/target/bench-chromium"
 
 # 1. Time one function, before and after a change. On Linux, prefix it with `taskset -c 2`
