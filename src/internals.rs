@@ -29,7 +29,7 @@ pub use crate::dnn::{
     freq::NB_FEATURES,
     lpcnet::{
         LPCNetEncState, LPCNetPLCState, init_plcmodel, lpcnet_encoder_load_model,
-        lpcnet_plc_load_model,
+        lpcnet_plc_conceal, lpcnet_plc_load_model, lpcnet_plc_update,
     },
     nnet::{
         ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,

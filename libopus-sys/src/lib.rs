@@ -1191,6 +1191,16 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn opus_dnn_weights_blob_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_write_weights_blob(buf: *mut ::std::os::raw::c_uchar) -> ::std::os::raw::c_int;
+    pub fn opus_dnn_plc_state_size() -> ::std::os::raw::c_int;
+    pub fn opus_dnn_compute_sparse_float(
+        out: *mut f32,
+        weights: *const f32,
+        idx: *const ::std::os::raw::c_int,
+        input: *const f32,
+        nb_inputs: ::std::os::raw::c_int,
+        nb_outputs: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
     pub fn opus_dnn_pitchdnn_blob_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_pitchdnn_write(buf: *mut ::std::os::raw::c_uchar) -> ::std::os::raw::c_int;
     pub fn opus_dnn_fargan_blob_size() -> ::std::os::raw::c_int;

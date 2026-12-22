@@ -3,18 +3,22 @@
 //! Provides compiled-in weight data (from the `*_data.rs` modules) and
 //! runtime loading via `parse_weights()`.
 
-use std::collections::HashSet;
 #[cfg(feature = "builtin-weights")]
-use std::sync::{Arc, OnceLock};
+use std::{
+    collections::HashSet,
+    sync::{Arc, OnceLock},
+};
 
 use super::nnet::{WeightArray, parse_weights};
 
+#[cfg(feature = "builtin-weights")]
 #[inline]
 fn mirrored_int8_name(name: &str) -> Option<String> {
     let stem = name.strip_suffix("_weights_float")?;
     Some(format!("{stem}_weights_int8"))
 }
 
+#[cfg(feature = "builtin-weights")]
 pub(crate) fn strip_debug_float_mirrors(mut arrays: Vec<WeightArray>) -> Vec<WeightArray> {
     // Upstream DISABLE_DEBUG_FLOAT omits only the float mirrors for quantized
     // layers (those that also provide *_weights_int8). Keep pure-float layers.
@@ -60,7 +64,7 @@ pub fn compiled_weights() -> Vec<WeightArray> {
 /// The blob must be in the upstream "DNNw" format (as produced by
 /// `write_lpcnet_weights` or `write_weights()`).
 pub fn load_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
-    parse_weights(data).map(strip_debug_float_mirrors)
+    parse_weights(data)
 }
 
 /// Builds a built-in model on first use and returns the shared instance.

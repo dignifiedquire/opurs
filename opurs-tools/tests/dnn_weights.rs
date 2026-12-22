@@ -90,6 +90,8 @@ fn compiled_weights_array_count() {
 
 /// Per-model blob verification: each model's Rust data matches its C counterpart.
 mod per_model {
+    use std::collections::HashSet;
+
     use opurs::internals::write_weights;
 
     fn verify_model(
@@ -98,14 +100,17 @@ mod per_model {
         c_write_fn: unsafe extern "C" fn(*mut u8) -> i32,
         model_name: &str,
     ) {
-        // Normalize through load_weights() so per-model checks use the same
-        // DISABLE_DEBUG_FLOAT mirror filtering path as compiled_weights().
-        let rust_blob = {
-            let raw_blob = write_weights(&rust_arrays_fn());
-            let normalized = opurs::internals::load_weights(&raw_blob)
-                .expect("failed to normalize Rust weights");
-            write_weights(&normalized)
-        };
+        // C's build leaves out the float copy the tables hold of each quantized layer.
+        let mut arrays = rust_arrays_fn();
+        let quantized: HashSet<_> = arrays
+            .iter()
+            .filter_map(|array| array.name.strip_suffix("_weights_int8").map(String::from))
+            .collect();
+        arrays.retain(|array| {
+            let layer = array.name.strip_suffix("_weights_float");
+            layer.is_none_or(|layer| !quantized.contains(layer))
+        });
+        let rust_blob = write_weights(&arrays);
 
         let c_blob = unsafe {
             let size = c_size_fn() as usize;
