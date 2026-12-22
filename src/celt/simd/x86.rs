@@ -334,21 +334,17 @@ pub(crate) fn op_pvq_search_sse2_in(
     let signmask = _mm_set_ps1(-0.0f32);
     let fours = _mm_set_epi32(4, 4, 4, 4);
 
-    // Initialize: compute |X|, save signs, clear y and iy
+    // Initialize: compute |X|, save signs
     let mut sums = _mm_setzero_ps();
     let chunks = x[..m]
         .chunks_exact_mut(4)
-        .zip(y[..m].chunks_exact_mut(4))
-        .zip(iy[..m].chunks_exact_mut(4))
         .zip(signy[..m].chunks_exact_mut(4));
-    for (((xc, yc), iyc), sc) in chunks {
+    for (xc, sc) in chunks {
         let x4 = loadu_ps(xc, 0);
         let s4 = _mm_cmplt_ps(x4, _mm_setzero_ps());
         // Get rid of the sign
         let x4 = _mm_andnot_ps(signmask, x4);
         sums = _mm_add_ps(sums, x4);
-        storeu_ps(yc, 0, _mm_setzero_ps());
-        storeu_si128(iyc, 0, _mm_setzero_si128());
         storeu_ps(xc, 0, x4);
         storeu_ps(sc, 0, s4);
     }
@@ -410,6 +406,9 @@ pub(crate) fn op_pvq_search_sse2_in(
         yy4 = _mm_add_ps(yy4, _mm_shuffle_ps(yy4, yy4, 0x4E));
         yy4 = _mm_add_ps(yy4, _mm_shuffle_ps(yy4, yy4, 0xB1));
         yy = _mm_cvtss_f32(yy4);
+    } else {
+        y[..m].fill(0.0);
+        iy[..m].fill(0);
     }
 
     // Sentinel values prevent SIMD overread from affecting results
@@ -429,6 +428,13 @@ pub(crate) fn op_pvq_search_sse2_in(
         pulses_left = 0;
     }
 
+    // Doubled pulses in each lane.
+    const PULSE: [[f32; 4]; 4] = [
+        [2.0, 0.0, 0.0, 0.0],
+        [0.0, 2.0, 0.0, 0.0],
+        [0.0, 0.0, 2.0, 0.0],
+        [0.0, 0.0, 0.0, 2.0],
+    ];
     // Greedy per-pulse search
     for _i in 0..pulses_left {
         yy += 1.0;
@@ -465,7 +471,10 @@ pub(crate) fn op_pvq_search_sse2_in(
 
         xy += x[best_id];
         yy += y[best_id];
-        y[best_id] += 2.0;
+        // The next search loads all four lanes, which would wait for a store of only one.
+        let lanes = best_id & !3;
+        let y4 = _mm_add_ps(loadu_ps(y, lanes), loadu_ps(&PULSE[best_id % 4], 0));
+        storeu_ps(y, lanes, y4);
         iy[best_id] += 1;
     }
 
