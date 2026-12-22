@@ -1,6 +1,6 @@
 //! SILK functions.
 
-use std::{f32::consts::PI, hint::black_box};
+use std::{array, f32::consts::PI, hint::black_box};
 
 use criterion::Criterion;
 use libopus_sys as c;
@@ -65,34 +65,39 @@ pub fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
     const WARPING: f32 = 0.245;
 
     let signal = Signal::read_speech().resample_to_wideband();
-    let inputs: Vec<Vec<f32>> = signal
+    // The encoder analyzes two subframes at once.
+    let inputs: Vec<[[f32; WINDOW]; 2]> = signal
         .chunks_exact(FRAME_SIZE)
         .take(FRAMES)
         .map(|frame| {
             let window = |i: usize| (PI * (i as f32 + 0.5) / WINDOW as f32).sin();
-            (0..WINDOW)
-                .map(|i| window(i) * f32::from(frame[i]))
-                .collect()
+            [0, SUBFRAME_SIZE]
+                .map(|start| array::from_fn(|i| window(i) * f32::from(frame[start + i])))
         })
         .collect();
-    let [length, order] = black_box([WINDOW as i32, ORDER as i32]);
+    let [length, order] = black_box([WINDOW, ORDER]);
     let warping = black_box(WARPING);
     compare(
         c,
         "silk_warped_autocorrelation",
-        "240",
+        "2x240",
         &inputs,
-        vec![0.0; ORDER + 1],
+        [[0.0; ORDER + 1]; 2],
         |input, corr| silk_warped_autocorrelation_flp(corr, input, warping, length, order),
-        // SAFETY: `input` holds `length` samples, and `corr` has room for `order + 1` values.
-        |input, corr| unsafe {
-            c::silk_warped_autocorrelation_FLP(
-                corr.as_mut_ptr(),
-                input.as_ptr(),
-                warping,
-                length,
-                order,
-            )
+        |input, corr| {
+            for (input, corr) in input.iter().zip(corr) {
+                // SAFETY: `input` holds `length` samples, and `corr` has room for `order + 1`
+                // values.
+                unsafe {
+                    c::silk_warped_autocorrelation_FLP(
+                        corr.as_mut_ptr(),
+                        input.as_ptr(),
+                        warping,
+                        length as i32,
+                        order as i32,
+                    )
+                }
+            }
         },
     );
 }
