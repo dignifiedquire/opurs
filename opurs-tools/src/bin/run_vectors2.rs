@@ -3,6 +3,15 @@
 //! This tool compares Rust and upstream libopus through shared `opus_demo` helpers.
 //! It can run strict parity checks, upstream-style compliance checks, or both.
 
+#![deny(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
+
 #[path = "../../../tests/test_common/rng.rs"]
 mod test_rng;
 

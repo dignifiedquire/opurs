@@ -4,17 +4,28 @@
     unsafe_code,
     reason = "counts allocations, switches stacks and calls the C reference library"
 )]
+#![deny(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     f64::consts::TAU,
     iter,
+    process::ExitCode,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
 use clap::Parser;
 use libopus_sys as c;
-use opurs::{Application, Bitrate, Channels, Complexity, Decoder, Encoder, Input, SampleRate};
+use opurs::{
+    Application, Bitrate, Channels, Complexity, Decoder, Encoder, Error, Input, SampleRate,
+};
 
 const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE: usize = 960;
@@ -237,14 +248,11 @@ fn generate_pcm(frames: usize, channels: usize) -> Vec<i16> {
     pcm
 }
 
-fn create_rust_encoder(config: &Config) -> Encoder {
-    let mut encoder = Encoder::new(SampleRate::Hz48000, config.channels, config.application)
-        .expect("48 kHz encoders accept every channel count and application");
-    encoder.set_bitrate(
-        Bitrate::try_from(config.bitrate).expect("the configured bitrates are positive"),
-    );
-    encoder.set_complexity(Complexity::try_from(10).expect("10 is the highest complexity"));
-    encoder
+fn create_rust_encoder(config: &Config) -> Result<Encoder, Error> {
+    let mut encoder = Encoder::new(SampleRate::Hz48000, config.channels, config.application)?;
+    encoder.set_bitrate(Bitrate::try_from(config.bitrate)?);
+    encoder.set_complexity(Complexity::try_from(10)?);
+    Ok(encoder)
 }
 
 fn create_c_encoder(config: &Config) -> *mut c::OpusEncoder {
@@ -271,28 +279,28 @@ fn create_c_encoder(config: &Config) -> *mut c::OpusEncoder {
 }
 
 /// Returns the packets the Rust encoder makes from `pcm` with `config`.
-fn encode_packets(config: &Config, pcm: &[i16]) -> Vec<Vec<u8>> {
-    let mut encoder = create_rust_encoder(config);
+fn encode_packets(config: &Config, pcm: &[i16]) -> Result<Vec<Vec<u8>>, Error> {
+    let mut encoder = create_rust_encoder(config)?;
     let mut packet = [0u8; MAX_PACKET];
     pcm.chunks_exact(FRAME_SIZE * count_channels(config.channels))
         .map(|frame| {
-            let len = encoder
-                .encode(frame, &mut packet)
-                .expect("a 20 ms frame fits in MAX_PACKET bytes");
-            packet[..len].to_vec()
+            let len = encoder.encode(frame, &mut packet)?;
+            Ok(packet[..len].to_vec())
         })
         .collect()
 }
 
 /// Returns the bytes of a value of type `T` plus the heap its constructor keeps.
-fn measure_rust_state<T>(make: impl FnOnce() -> T) -> (usize, usize, T) {
+fn measure_rust_state<T>(
+    make: impl FnOnce() -> Result<T, Error>,
+) -> Result<(usize, usize, T), Error> {
     let before = LIVE.load(Relaxed);
-    let value = make();
+    let value = make()?;
     let heap = LIVE.load(Relaxed) - before;
-    (size_of::<T>(), heap, value)
+    Ok((size_of::<T>(), heap, value))
 }
 
-fn print_state_sizes() {
+fn print_state_sizes() -> Result<(), Error> {
     println!("| Codec | Rust struct | Rust heap | Rust total | C |");
     println!("|---|---|---|---|---|");
     for channels in [Channels::Mono, Channels::Stereo] {
@@ -300,10 +308,8 @@ fn print_state_sizes() {
             Channels::Mono => "mono",
             Channels::Stereo => "stereo",
         };
-        let (size, heap, _encoder) = measure_rust_state(|| {
-            Encoder::new(SampleRate::Hz48000, channels, Application::Audio)
-                .expect("48 kHz encoders accept every channel count and application")
-        });
+        let (size, heap, _encoder) =
+            measure_rust_state(|| Encoder::new(SampleRate::Hz48000, channels, Application::Audio))?;
         // SAFETY: the size query takes a plain channel count and reads no memory.
         let c_size = unsafe { c::opus_encoder_get_size(i32::from(channels)) };
         println!(
@@ -313,10 +319,8 @@ fn print_state_sizes() {
             format_bytes(size + heap),
             format_bytes(c_size as usize)
         );
-        let (size, heap, _decoder) = measure_rust_state(|| {
-            Decoder::new(SampleRate::Hz48000, channels)
-                .expect("48 kHz decoders accept every channel count")
-        });
+        let (size, heap, _decoder) =
+            measure_rust_state(|| Decoder::new(SampleRate::Hz48000, channels))?;
         // SAFETY: the size query takes a plain channel count and reads no memory.
         let c_size = unsafe { c::opus_decoder_get_size(i32::from(channels)) };
         println!(
@@ -327,9 +331,10 @@ fn print_state_sizes() {
             format_bytes(c_size as usize)
         );
     }
+    Ok(())
 }
 
-fn print_per_call() {
+fn print_per_call() -> Result<(), Error> {
     let empty = measure(|| ()).stack;
     println!(
         "| Operation | Configuration | Rust stack | C stack | Rust heap peak | Rust heap kept | Rust allocations |"
@@ -340,14 +345,14 @@ fn print_per_call() {
         let pcm = generate_pcm(FRAMES, channels);
         let mut packet = [0u8; MAX_PACKET];
 
-        let mut encoder = create_rust_encoder(config);
+        let mut encoder = create_rust_encoder(config)?;
+        let mut encoded = Ok(());
         let rust = measure(|| {
-            for frame in pcm.chunks_exact(FRAME_SIZE * channels) {
-                encoder
-                    .encode(frame, &mut packet)
-                    .expect("a 20 ms frame fits in MAX_PACKET bytes");
-            }
+            encoded = pcm
+                .chunks_exact(FRAME_SIZE * channels)
+                .try_for_each(|frame| encoder.encode(frame, &mut packet).map(drop));
         });
+        encoded?;
         let c_encoder = create_c_encoder(config);
         let c = measure(|| {
             for frame in pcm.chunks_exact(FRAME_SIZE * channels) {
@@ -369,17 +374,16 @@ fn print_per_call() {
         unsafe { c::opus_encoder_destroy(c_encoder) };
         print_row("Encode", config.label, &rust, &c, empty);
 
-        let packets = encode_packets(config, &pcm);
+        let packets = encode_packets(config, &pcm)?;
         let mut out = vec![0i16; FRAME_SIZE * channels];
-        let mut decoder = Decoder::new(SampleRate::Hz48000, config.channels)
-            .expect("48 kHz decoders accept every channel count");
+        let mut decoder = Decoder::new(SampleRate::Hz48000, config.channels)?;
+        let mut decoded = Ok(());
         let rust = measure(|| {
-            for packet in &packets {
-                decoder
-                    .decode(Input::Packet(packet), &mut out)
-                    .expect("the encoder's own 20 ms packets decode into a 20 ms buffer");
-            }
+            decoded = packets
+                .iter()
+                .try_for_each(|packet| decoder.decode(Input::Packet(packet), &mut out).map(drop));
         });
+        decoded?;
         let mut error = 0;
         // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
         let c_decoder =
@@ -409,6 +413,7 @@ fn print_per_call() {
         unsafe { c::opus_decoder_destroy(c_decoder) };
         print_row("Decode", config.label, &rust, &c, empty);
     }
+    Ok(())
 }
 
 fn print_row(operation: &str, label: &str, rust: &Usage, c: &Usage, empty: Option<usize>) {
@@ -443,11 +448,21 @@ fn format_bytes(count: usize) -> String {
     format!("{out} B")
 }
 
-fn main() {
+fn main() -> ExitCode {
     Cli::parse();
-    print_state_sizes();
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Error> {
+    print_state_sizes()?;
     println!();
     println!("Per call, over {FRAMES} frames of 20 ms:");
     println!();
-    print_per_call();
+    print_per_call()
 }
