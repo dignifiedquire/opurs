@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::{fs, io, path::PathBuf, process::ExitCode};
 
 use clap::{Args, Parser, Subcommand};
 use opurs_tools::demo::{
@@ -77,8 +77,12 @@ struct MultistreamEncodeCliArgs {
     framesize: FrameSize,
 
     /// Maximum payload size in bytes
-    #[arg(long, default_value_t = 1024)]
-    max_payload: usize,
+    #[arg(
+        long,
+        default_value_t = 1024,
+        value_parser = clap::value_parser!(u16).range(0..=MAX_PACKET as i64),
+    )]
+    max_payload: u16,
 
     /// complexity (0-10)
     #[arg(long, default_value = "10")]
@@ -96,16 +100,11 @@ struct MultistreamEncodeCliArgs {
 }
 
 impl MultistreamEncodeCliArgs {
-    fn to_encode_args(&self) -> MultistreamEncodeArgs {
-        assert!(
-            self.max_payload <= MAX_PACKET,
-            "max_payload must be <= {MAX_PACKET}"
-        );
-
+    fn to_encode_args(&self) -> Result<MultistreamEncodeArgs, CliError> {
         let mapping = parse_multistream_mapping(self.mapping.as_deref(), self.channels)
-            .expect("invalid multistream mapping");
+            .map_err(CliError::Mapping)?;
 
-        MultistreamEncodeArgs {
+        Ok(MultistreamEncodeArgs {
             application: self.application,
             sample_rate: self.sample_rate,
             layout: MultistreamLayout {
@@ -120,12 +119,12 @@ impl MultistreamEncodeCliArgs {
                 cvbr: self.cvbr,
                 bandwidth: self.bandwidth,
                 framesize: self.framesize,
-                max_payload: self.max_payload,
+                max_payload: usize::from(self.max_payload),
                 complexity: self.complexity,
                 dtx: self.dtx,
                 ..EncoderOptions::default()
             },
-        }
+        })
     }
 }
 
@@ -163,11 +162,11 @@ struct MultistreamDecodeCliArgs {
 }
 
 impl MultistreamDecodeCliArgs {
-    fn to_decode_args(&self) -> MultistreamDecodeArgs {
+    fn to_decode_args(&self) -> Result<MultistreamDecodeArgs, CliError> {
         let mapping = parse_multistream_mapping(self.mapping.as_deref(), self.channels)
-            .expect("invalid multistream mapping");
+            .map_err(CliError::Mapping)?;
 
-        MultistreamDecodeArgs {
+        Ok(MultistreamDecodeArgs {
             sample_rate: self.sample_rate,
             layout: MultistreamLayout {
                 channels: self.channels,
@@ -180,22 +179,44 @@ impl MultistreamDecodeCliArgs {
                 ..CommonOptions::default()
             },
             complexity: self.decoder_complexity,
-        }
+        })
     }
 }
 
-fn main() {
-    let cli = Cli::parse();
+/// A failure that ends `opus_multistream_demo`.
+#[derive(Debug, thiserror::Error)]
+enum CliError {
+    #[error("Invalid channel mapping: {0}")]
+    Mapping(&'static str),
+    #[error("Could not read input file {}: {source}", path.display())]
+    Input { path: PathBuf, source: io::Error },
+    #[error("Could not write output file {}: {source}", path.display())]
+    Output { path: PathBuf, source: io::Error },
+    #[error("{0}")]
+    Run(#[from] opurs_tools::demo::Error),
+}
 
-    eprintln!("{}", opurs::version());
+fn read_input(path: &PathBuf) -> Result<Vec<u8>, CliError> {
+    fs::read(path).map_err(|source| CliError::Input {
+        path: path.clone(),
+        source,
+    })
+}
 
+fn write_output(path: &PathBuf, data: &[u8]) -> Result<(), CliError> {
+    fs::write(path, data).map_err(|source| CliError::Output {
+        path: path.clone(),
+        source,
+    })
+}
+
+fn run(cli: Cli) -> Result<(), CliError> {
     let backend = cli.backend;
-
     match cli.mode {
         Mode::EncodeDecode(ms_enc_cli) => {
-            let args = ms_enc_cli.to_encode_args();
-            let fin = std::fs::read(&ms_enc_cli.input).expect("failed to read input file");
-            let (encoded, pre_skip) = opus_demo_encode_multistream(backend, &fin, args.clone());
+            let args = ms_enc_cli.to_encode_args()?;
+            let fin = read_input(&ms_enc_cli.input)?;
+            let (encoded, pre_skip) = opus_demo_encode_multistream(backend, &fin, args.clone())?;
             let mut decoded = opus_demo_decode_multistream(
                 backend,
                 &encoded,
@@ -205,27 +226,38 @@ fn main() {
                     options: args.options.common,
                     complexity: None,
                 },
-            );
+            )?;
             opus_demo_adjust_length_multistream(
                 &mut decoded,
                 pre_skip,
                 fin.len(),
-                args.sample_rate,
                 args.layout.channels,
             );
-            std::fs::write(&ms_enc_cli.output, &decoded).expect("failed to write output file");
+            write_output(&ms_enc_cli.output, &decoded)
         }
         Mode::EncodeOnly(ms_enc_cli) => {
-            let args = ms_enc_cli.to_encode_args();
-            let fin = std::fs::read(&ms_enc_cli.input).expect("failed to read input file");
-            let (output, _pre_skip) = opus_demo_encode_multistream(backend, &fin, args);
-            std::fs::write(&ms_enc_cli.output, &output).expect("failed to write output file");
+            let args = ms_enc_cli.to_encode_args()?;
+            let fin = read_input(&ms_enc_cli.input)?;
+            let (output, _pre_skip) = opus_demo_encode_multistream(backend, &fin, args)?;
+            write_output(&ms_enc_cli.output, &output)
         }
         Mode::DecodeOnly(ms_dec_cli) => {
-            let args = ms_dec_cli.to_decode_args();
-            let fin = std::fs::read(&ms_dec_cli.input).expect("failed to read input file");
-            let output = opus_demo_decode_multistream(backend, &fin, args);
-            std::fs::write(&ms_dec_cli.output, &output).expect("failed to write output file");
+            let args = ms_dec_cli.to_decode_args()?;
+            let fin = read_input(&ms_dec_cli.input)?;
+            let output = opus_demo_decode_multistream(backend, &fin, args)?;
+            write_output(&ms_dec_cli.output, &output)
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    eprintln!("{}", opurs::version());
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
         }
     }
 }
