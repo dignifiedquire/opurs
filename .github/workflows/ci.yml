@@ -353,6 +353,10 @@ jobs:
         run: cargo run --release -p opurs-tools --bin opus_demo -- ms-enc-dec --help
       - name: Run multistream demo example
         run: cargo run --release --example multistream_demo
+      - name: Run encode and decode example
+        run: cargo run --release --example encode_decode
+      - name: Run packet loss example
+        run: cargo run --release --example packet_loss
 
   test-tools-smoke:
     name: Tools tests smoke (linux-x86_64)
@@ -1055,7 +1059,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --no-deps -p opurs --features dnn
       - name: Doctests
-        run: cargo test --doc -p opurs --features dnn
+        run: cargo test --doc -p opurs --features dnn,builtin-weights
 
   unsafe-audit:
     name: Unsafe audit
