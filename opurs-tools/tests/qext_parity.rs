@@ -45,7 +45,7 @@ fn qext_encode_96k_stereo_does_not_panic() {
     let dnn = DnnOptions::default();
 
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let _ = opus_demo_encode(OpusBackend::Rust, &pcm, encode_args, &dnn);
+        let _ = opus_demo_encode(OpusBackend::Rust, &pcm, encode_args, &dnn).unwrap();
     }));
 
     assert!(
@@ -79,7 +79,7 @@ fn qext_decode_96k_stereo_matches_upstream_when_available() {
     let dnn = DnnOptions::default();
 
     let upstream_encoded = catch_unwind(AssertUnwindSafe(|| {
-        opus_demo_encode(OpusBackend::Upstream, &pcm, encode_args, &dnn)
+        opus_demo_encode(OpusBackend::Upstream, &pcm, encode_args, &dnn).unwrap()
     }));
     let (upstream_encoded, _upstream_skip) = match upstream_encoded {
         Ok(v) => v,
@@ -89,9 +89,10 @@ fn qext_decode_96k_stereo_matches_upstream_when_available() {
         }
     };
 
-    let rust_decoded = opus_demo_decode(OpusBackend::Rust, &upstream_encoded, decode_args, &dnn);
+    let rust_decoded =
+        opus_demo_decode(OpusBackend::Rust, &upstream_encoded, decode_args, &dnn).unwrap();
     let upstream_decoded =
-        opus_demo_decode(OpusBackend::Upstream, &upstream_encoded, decode_args, &dnn);
+        opus_demo_decode(OpusBackend::Upstream, &upstream_encoded, decode_args, &dnn).unwrap();
 
     assert_eq!(
         rust_decoded, upstream_decoded,

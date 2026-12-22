@@ -51,7 +51,8 @@ fn tools_multistream_roundtrip_rust_backend() {
         options: EncoderOptions::default(),
     };
     let input_pcm = build_pcm_bytes(3, 960 * 3);
-    let (encoded, _skip) = opus_demo_encode_multistream(OpusBackend::Rust, &input_pcm, encode_args);
+    let (encoded, _skip) =
+        opus_demo_encode_multistream(OpusBackend::Rust, &input_pcm, encode_args).unwrap();
     assert!(!encoded.is_empty());
 
     let decode_args = MultistreamDecodeArgs {
@@ -60,7 +61,7 @@ fn tools_multistream_roundtrip_rust_backend() {
         options: CommonOptions::default(),
         complexity: None,
     };
-    let decoded = opus_demo_decode_multistream(OpusBackend::Rust, &encoded, decode_args);
+    let decoded = opus_demo_decode_multistream(OpusBackend::Rust, &encoded, decode_args).unwrap();
     assert!(!decoded.is_empty());
 }
 
@@ -83,9 +84,9 @@ fn tools_multistream_cross_backend_decode() {
     let input_pcm = build_pcm_bytes(3, 960 * 2);
 
     let (encoded_rust, _skip_rust) =
-        opus_demo_encode_multistream(OpusBackend::Rust, &input_pcm, encode_args.clone());
+        opus_demo_encode_multistream(OpusBackend::Rust, &input_pcm, encode_args.clone()).unwrap();
     let (encoded_upstream, _skip_upstream) =
-        opus_demo_encode_multistream(OpusBackend::Upstream, &input_pcm, encode_args);
+        opus_demo_encode_multistream(OpusBackend::Upstream, &input_pcm, encode_args).unwrap();
 
     let decode_args = MultistreamDecodeArgs {
         sample_rate: SampleRate::R48000,
@@ -95,9 +96,10 @@ fn tools_multistream_cross_backend_decode() {
     };
 
     let rust_from_upstream =
-        opus_demo_decode_multistream(OpusBackend::Rust, &encoded_upstream, decode_args.clone());
+        opus_demo_decode_multistream(OpusBackend::Rust, &encoded_upstream, decode_args.clone())
+            .unwrap();
     let upstream_from_rust =
-        opus_demo_decode_multistream(OpusBackend::Upstream, &encoded_rust, decode_args);
+        opus_demo_decode_multistream(OpusBackend::Upstream, &encoded_rust, decode_args).unwrap();
 
     assert!(!rust_from_upstream.is_empty());
     assert!(!upstream_from_rust.is_empty());
@@ -128,9 +130,9 @@ fn tools_multistream_encoder_option_smoke() {
     let input_pcm = build_pcm_bytes(3, 960 * 2);
 
     let (encoded_rust, _skip_rust) =
-        opus_demo_encode_multistream(OpusBackend::Rust, &input_pcm, encode_args.clone());
+        opus_demo_encode_multistream(OpusBackend::Rust, &input_pcm, encode_args.clone()).unwrap();
     let (encoded_upstream, _skip_upstream) =
-        opus_demo_encode_multistream(OpusBackend::Upstream, &input_pcm, encode_args);
+        opus_demo_encode_multistream(OpusBackend::Upstream, &input_pcm, encode_args).unwrap();
 
     let decode_args = MultistreamDecodeArgs {
         sample_rate: SampleRate::R48000,
@@ -139,9 +141,11 @@ fn tools_multistream_encoder_option_smoke() {
         complexity: None,
     };
     let rust_from_rust =
-        opus_demo_decode_multistream(OpusBackend::Rust, &encoded_rust, decode_args.clone());
+        opus_demo_decode_multistream(OpusBackend::Rust, &encoded_rust, decode_args.clone())
+            .unwrap();
     let upstream_from_upstream =
-        opus_demo_decode_multistream(OpusBackend::Upstream, &encoded_upstream, decode_args);
+        opus_demo_decode_multistream(OpusBackend::Upstream, &encoded_upstream, decode_args)
+            .unwrap();
 
     assert!(!rust_from_rust.is_empty());
     assert!(!upstream_from_upstream.is_empty());
