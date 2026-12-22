@@ -478,7 +478,7 @@ fn custom_cbr_encode_into_two_bytes_matches_max_bitrate() {
         .map(|i| if i % 7 == 0 { 3000 } else { 0 })
         .collect();
     let mut cbr = custom::Encoder::new(SampleRate::Hz48000, Channels::Mono).expect("valid encoder");
-    cbr.set_bitrate(Bitrate::BitsPerSecond(6_000));
+    cbr.set_bitrate(Bitrate::try_from(6_000).unwrap()).unwrap();
     let mut max = custom::Encoder::new(SampleRate::Hz48000, Channels::Mono).expect("valid encoder");
     let mut cbr_packet = [0u8; 2];
     let mut max_packet = [0u8; 2];

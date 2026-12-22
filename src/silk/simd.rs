@@ -59,13 +59,6 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 /// Upstream only overrides this path on x86 AVX2.
 #[inline]
 pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
-    #[cfg(target_arch = "aarch64")]
-    if arch.has_neon() {
-        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected.
-        return unsafe { aarch64::silk_inner_product_flp_neon(data1, data2) };
-    }
-
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2() {
         // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because

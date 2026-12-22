@@ -198,6 +198,28 @@ pub fn comb_filter_const_inplace(
     }
 }
 
+/// SIMD-accelerated conversion of samples to 16 bits.
+/// Dispatches to SSE2 on x86 or NEON on aarch64, with scalar fallback.
+#[inline(always)]
+pub fn celt_float2int16(input: &[f32], output: &mut [i16], arch: Arch) {
+    #[cfg(target_arch = "aarch64")]
+    if arch.has_neon() {
+        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
+        // was selected.
+        return unsafe { aarch64::celt_float2int16_neon(input, output) };
+    }
+
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if arch.has_sse2() {
+        // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
+        // crates cannot construct a SIMD tier of `Arch`.
+        return unsafe { x86::celt_float2int16_sse2(input, output) };
+    }
+
+    let _ = arch;
+    super::float_cast::celt_float2int16_scalar(input, output);
+}
+
 /// SIMD-accelerated PVQ search.
 /// Dispatches to SSE2 on x86, with scalar fallback.
 /// The SSE2 version handles any N by zero-padding arrays to N+3 elements,

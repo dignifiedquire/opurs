@@ -752,7 +752,7 @@ fn multistream_encoder_ctl_propagation_smoke() {
     let layout = multistream::Layout::new(2, 0, &[0, 1]).unwrap();
     let mut enc =
         multistream::Encoder::new(SampleRate::Hz48000, &layout, Application::Audio).unwrap();
-    enc.set_bitrate(Bitrate::BitsPerSecond(64000));
+    enc.set_bitrate(Bitrate::try_from(64000).unwrap());
     enc.set_rate_control(RateControl::ConstrainedVbr);
     enc.set_complexity(Complexity::try_from(7).unwrap());
     enc.set_inband_fec(InbandFec::Enabled);

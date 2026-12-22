@@ -854,7 +854,7 @@ fn decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
     for seed in 1..=40u32 {
         let mut enc = Encoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
             .expect("encoder create");
-        enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
+        enc.set_bitrate(Bitrate::try_from(128_000).unwrap());
         enc.set_complexity(Complexity::try_from(10).unwrap());
         enc.set_qext(Qext::Enabled);
 
@@ -967,7 +967,7 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
         let layout = Layout::new(1, 1, &[0, 1]).expect("layout");
         let mut enc = multistream::Encoder::new(SampleRate::Hz96000, &layout, Application::Audio)
             .expect("ms encoder create");
-        enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
+        enc.set_bitrate(Bitrate::try_from(128_000).unwrap());
         enc.set_complexity(Complexity::try_from(10).unwrap());
         enc.set_qext(Qext::Enabled);
 
@@ -1031,7 +1031,7 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
 #[test]
 fn projection_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
     let (mut enc, streams, coupled_streams, demixing) = make_projection_codec_pair();
-    enc.set_bitrate(Bitrate::BitsPerSecond(256_000));
+    enc.set_bitrate(Bitrate::try_from(256_000).unwrap());
     enc.set_complexity(Complexity::try_from(10).unwrap());
     enc.set_qext(Qext::Enabled);
 
@@ -1121,7 +1121,7 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
     for seed in 1..=80u32 {
         let mut enc = Encoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
             .expect("encoder create");
-        enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
+        enc.set_bitrate(Bitrate::try_from(128_000).unwrap());
         enc.set_complexity(Complexity::try_from(10).unwrap());
         enc.set_qext(Qext::Enabled);
 
@@ -1265,7 +1265,7 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
         let layout = Layout::new(1, 1, &[0, 1]).expect("layout");
         let mut enc = multistream::Encoder::new(SampleRate::Hz96000, &layout, Application::Audio)
             .expect("ms encoder create");
-        enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
+        enc.set_bitrate(Bitrate::try_from(128_000).unwrap());
         enc.set_complexity(Complexity::try_from(10).unwrap());
         enc.set_qext(Qext::Enabled);
 
@@ -1398,7 +1398,7 @@ rust_rng_with_ext={}, c_rng_with_ext={}",
 #[test]
 fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
     let (mut enc, streams, coupled_streams, demixing) = make_projection_codec_pair();
-    enc.set_bitrate(Bitrate::BitsPerSecond(256_000));
+    enc.set_bitrate(Bitrate::try_from(256_000).unwrap());
     enc.set_complexity(Complexity::try_from(10).unwrap());
     enc.set_qext(Qext::Enabled);
 

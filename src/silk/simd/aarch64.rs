@@ -78,14 +78,6 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
     unsafe { vst1_s8(v.as_mut_ptr(), a) }
 }
 
-/// Loads `v[i..i + 4]`.
-#[inline(always)]
-fn ld1q_f32(v: &[f32], i: usize) -> float32x4_t {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 4 values the load reads.
-    unsafe { vld1q_f32(v.as_ptr()) }
-}
-
 /// NEON implementation of `silk_noise_shape_quantizer_short_prediction`.
 /// Port of `silk/arm/NSQ_neon.h`.
 #[target_feature(enable = "neon")]
@@ -201,47 +193,6 @@ pub fn silk_nsq_noise_shape_feedback_loop_neon(
 
     // Fall through to scalar for other orders
     crate::silk::nsq::silk_nsq_noise_shape_feedback_loop_c(data0, data1, coef, order)
-}
-
-/// NEON implementation of `silk_inner_product_flp`.
-/// f32→f64 inner product using NEON widening conversion and FMA.
-#[target_feature(enable = "neon")]
-pub fn silk_inner_product_flp_neon(data1: &[f32], data2: &[f32]) -> f64 {
-    let n = data1.len().min(data2.len());
-    let (data1, data2) = (&data1[..n], &data2[..n]);
-    let mut acc1 = vdupq_n_f64(0.0);
-    let mut acc2 = vdupq_n_f64(0.0);
-    let mut _i = 0usize;
-
-    // Main loop: 4 f32s per iteration → 2 pairs of f64s
-    while _i + 3 < n {
-        let x = ld1q_f32(data1, _i);
-        let y = ld1q_f32(data2, _i);
-
-        // Low 2 elements: f32 → f64
-        let x_lo = vcvt_f64_f32(vget_low_f32(x));
-        let y_lo = vcvt_f64_f32(vget_low_f32(y));
-        acc1 = vfmaq_f64(acc1, x_lo, y_lo);
-
-        // High 2 elements: f32 → f64
-        let x_hi = vcvt_f64_f32(vget_high_f32(x));
-        let y_hi = vcvt_f64_f32(vget_high_f32(y));
-        acc2 = vfmaq_f64(acc2, x_hi, y_hi);
-
-        _i += 4;
-    }
-
-    // Combine accumulators and horizontal sum
-    acc1 = vaddq_f64(acc1, acc2);
-    let mut result = vgetq_lane_f64(acc1, 0) + vgetq_lane_f64(acc1, 1);
-
-    // Scalar tail for remaining 0-3 elements
-    while _i < n {
-        result += data1[_i] as f64 * data2[_i] as f64;
-        _i += 1;
-    }
-
-    result
 }
 
 const QA: i32 = 24;
