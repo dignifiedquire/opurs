@@ -259,18 +259,22 @@ pub fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -
     let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
     let mut sums = [_mm_setzero_ps(); N];
     for i in 0..n / 4 {
-        for (sum, ((x, _), (y, _))) in sums.iter_mut().zip(pairs) {
-            *sum = _mm_add_ps(*sum, _mm_mul_ps(loadu_ps(&x[i], 0), loadu_ps(&y[i], 0)));
+        for k in 0..N {
+            let ((x, _), (y, _)) = pairs[k];
+            sums[k] = _mm_add_ps(sums[k], _mm_mul_ps(loadu_ps(&x[i], 0), loadu_ps(&y[i], 0)));
         }
     }
-    array::from_fn(|k| {
+    let mut products = [0.0; N];
+    for k in 0..N {
         let sum = _mm_add_ps(sums[k], _mm_movehl_ps(sums[k], sums[k]));
         let sum = _mm_add_ss(sum, _mm_shuffle_ps(sum, sum, 0x55));
+        products[k] = _mm_cvtss_f32(sum);
         let ((_, x), (_, y)) = pairs[k];
-        x.iter()
-            .zip(y)
-            .fold(_mm_cvtss_f32(sum), |sum, (x, y)| sum + x * y)
-    })
+        for (x, y) in x.iter().zip(y) {
+            products[k] += x * y;
+        }
+    }
+    products
 }
 
 /// SSE2 implementation of `op_pvq_search`.

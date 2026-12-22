@@ -13,7 +13,7 @@ const FRAME: usize = 320;
 fn main() -> opurs::Result<()> {
     let mut encoder = Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)?;
     encoder.set_inband_fec(InbandFec::Enabled);
-    encoder.set_packet_loss_perc(PacketLoss::try_from(20)?);
+    encoder.set_packet_loss(PacketLoss::try_from(20)?);
     let mut decoder = Decoder::new(SampleRate::Hz16000, Channels::Mono)?;
 
     // SILK adds FEC data only to frames it detects voice in, so the pitch of this tone swings.

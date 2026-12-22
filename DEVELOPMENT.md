@@ -26,9 +26,8 @@ cargo nextest run --workspace --cargo-profile=release
 These compare Rust encoder/decoder output against the C reference compiled from source in `libopus-sys/`. The suite runs the encoder at 9 bitrates and the decoder at 10 configurations across all IETF test vectors.
 
 ```bash
-# Download IETF test vectors
-curl https://www.ietf.org/proceedings/98/slides/materials-98-codec-opus-newvectors-00.tar.gz -o vectors.tar.gz
-tar -xzf vectors.tar.gz
+# Download the test vectors
+cargo make download-vectors
 
 # Run standard vector tests
 cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors
@@ -112,7 +111,7 @@ perf stat -e instructions:u "$CARGO_TARGET_DIR/release/opus_demo" --backend c \
   enc audio 48000 2 64000 opus_newvectors/testvector01.dec /dev/null
 ```
 
-Instruction counts repeat to about 0.01 percent, so they show changes that a timing hides. When a function is inlined everywhere, the script names the callers that contain it.
+Instruction counts repeat to about 0.01 percent, so they show changes that a timing hides. When a function is inlined everywhere, the script lists the callers that contain it.
 
 The `hot-functions` feature exports the Rust functions and compiles `libopus-sys/src/hot_functions.c`. It is off in other builds, because exporting a function can stop the compiler from inlining it in the codec.
 
