@@ -78,6 +78,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the unsafe count of the library
+        run: ./scripts/check_unsafe_count.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt

@@ -8,6 +8,11 @@
 //! Unlike CELT/SILK (which require bit-exactness), DNN inference is approximate,
 //! so FMA instructions are used freely.
 
+#![allow(
+    unsafe_code,
+    reason = "calls target-feature kernels, and vector loads and stores take raw pointers"
+)]
+
 use crate::{
     arch::Arch,
     dnn::vec::{MAX_INT8_COLS, SparseIndex},

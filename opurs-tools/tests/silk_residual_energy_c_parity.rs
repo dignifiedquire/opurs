@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 mod test_common;
 
 use libopus_sys as _;

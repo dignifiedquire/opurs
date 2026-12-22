@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use std::num::NonZeroU32;
 
 use libopus_sys::{
@@ -20,6 +22,7 @@ struct CEncoder(*mut COpusEncoder);
 impl CEncoder {
     fn new(application: i32) -> Self {
         let mut err = 0i32;
+        // SAFETY: C validates every argument, and it writes its status into the live local `err`.
         let ptr = unsafe { c_opus_encoder_create(48_000, 1, application, &mut err) };
         assert!(
             !ptr.is_null(),
@@ -29,6 +32,9 @@ impl CEncoder {
     }
 
     fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> i32 {
+        // SAFETY: `new` asserts that `self.0` is a live encoder, and only `drop` frees it. It is
+        // mono, so C reads the `pcm.len()` samples of `pcm`, and `output` is writable for its whole
+        // length.
         unsafe {
             c_opus_encode(
                 self.0,
@@ -41,10 +47,14 @@ impl CEncoder {
     }
 
     fn set_application(&mut self, application: i32) -> i32 {
+        // SAFETY: `new` asserts that `self.0` is a live encoder, and only `drop` frees it. This
+        // request reads exactly one `opus_int32`.
         unsafe { c_opus_encoder_ctl(self.0, OPUS_SET_APPLICATION_REQUEST, application) }
     }
 
     fn set_bitrate(&mut self, bitrate: i32) -> i32 {
+        // SAFETY: `new` asserts that `self.0` is a live encoder, and only `drop` frees it. This
+        // request reads exactly one `opus_int32`.
         unsafe { c_opus_encoder_ctl(self.0, OPUS_SET_BITRATE_REQUEST, bitrate) }
     }
 
@@ -56,11 +66,16 @@ impl CEncoder {
 
     fn set_energy_mask(&mut self, mask: Option<&[f32]>) -> i32 {
         let ptr = mask.map_or(std::ptr::null(), |m| m.as_ptr());
+        // SAFETY: `new` asserts that `self.0` is a live encoder, and only `drop` frees it. C keeps
+        // the pointer it reads here, and the caller keeps the 21 values of `mask` live until the
+        // next call or its last encode.
         unsafe { c_opus_encoder_ctl(self.0, OPUS_SET_ENERGY_MASK_REQUEST, ptr) }
     }
 
     fn bitrate(&mut self) -> i32 {
         let mut bitrate = 0i32;
+        // SAFETY: `new` asserts that `self.0` is a live encoder, and only `drop` frees it. This
+        // request writes exactly one `opus_int32` into the live local `bitrate`.
         let ret = unsafe { c_opus_encoder_ctl(self.0, OPUS_GET_BITRATE_REQUEST, &mut bitrate) };
         assert_eq!(ret, 0, "C OPUS_GET_BITRATE_REQUEST failed: {ret}");
         bitrate
@@ -69,6 +84,8 @@ impl CEncoder {
 
 impl Drop for CEncoder {
     fn drop(&mut self) {
+        // SAFETY: `new` asserts that `self.0` is a live encoder, and `drop` runs once, so it is
+        // freed exactly once.
         unsafe { c_opus_encoder_destroy(self.0) };
     }
 }

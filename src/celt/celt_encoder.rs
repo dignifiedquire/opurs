@@ -214,16 +214,19 @@ impl OpusCustomEncoder {
         }
         #[cfg(feature = "qext")]
         let (mode, upsample) = if sampling_rate == 96000 {
-            (opus_custom_mode_create(96000, 1920).unwrap(), 1)
+            (
+                opus_custom_mode_create(96000, 1920).map_err(|e| e as i32)?,
+                1,
+            )
         } else {
             (
-                opus_custom_mode_create(48000, 960).unwrap(),
+                opus_custom_mode_create(48000, 960).map_err(|e| e as i32)?,
                 resampling_factor(sampling_rate),
             )
         };
         #[cfg(not(feature = "qext"))]
         let (mode, upsample) = (
-            opus_custom_mode_create(48000, 960).unwrap(),
+            opus_custom_mode_create(48000, 960).map_err(|e| e as i32)?,
             resampling_factor(sampling_rate),
         );
         #[cfg(feature = "qext")]
@@ -3676,7 +3679,6 @@ pub fn celt_encode_with_ec<'b>(
             channels,
             lm,
             &mut ext_enc,
-            1, // encode=1
             tone_freq,
             toneishness,
         );

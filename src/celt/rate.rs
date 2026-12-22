@@ -621,7 +621,8 @@ fn median_of_5_val16(x: &[f32]) -> f32 {
 ///
 /// `qext_mode`: the QEXT mode (or None if no QEXT bands).
 /// `qext_end`: number of QEXT bands to allocate for.
-/// `band_log_e` / `qext_band_log_e`: per-band log energies (encoder only).
+/// `band_log_e` / `qext_band_log_e`: per-band log energies. The encoder passes them, and `None`
+/// selects decoding.
 /// `total`: total bits available for extra allocation (in BITRES units).
 /// `extra_pulses` / `extra_equant`: output arrays, length = end + qext_end.
 /// `tone_freq`, `toneishness`: tone detection parameters (encoder only).
@@ -643,7 +644,6 @@ pub fn clt_compute_extra_allocation(
     c: i32,
     lm: i32,
     ec: &mut EcCtx,
-    encode: i32,
     tone_freq: f32,
     toneishness: f32,
 ) {
@@ -684,8 +684,7 @@ pub fn clt_compute_extra_allocation(
 
     let mut depth = [0i32; MAX_BANDS];
 
-    if encode != 0 {
-        let band_log_e = band_log_e.unwrap();
+    if let Some(band_log_e) = band_log_e {
         let mut flat_e = [0.0f32; MAX_BANDS];
         let mut min_arr = [0.0f32; MAX_BANDS];
         let mut ncoef = [0i32; MAX_BANDS];
@@ -714,8 +713,7 @@ pub fn clt_compute_extra_allocation(
         }
         flat_e[(end - 1) as usize] += 2.0; // QCONST16(2.f, 10) = 2.0 in float
 
-        if let Some(qm) = qext_mode {
-            let qext_band_log_e = qext_band_log_e.unwrap();
+        if let (Some(qm), Some(qext_band_log_e)) = (qext_mode, qext_band_log_e) {
             let mut min_depth: f32 = 0.0;
             // If we have enough bits, give at least 1 bit of depth to all higher bands.
             if total
