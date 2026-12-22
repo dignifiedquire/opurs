@@ -41,9 +41,9 @@ use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, Extensions, FrameDuration,
-    InbandFec, LsbDepth, Mode, OpusDecoder, OpusEncoder, PacketLoss, PhaseInversion, Prediction,
-    RateControl, SampleRate, Signal,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
+    Extensions, FrameDuration, InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion,
+    Prediction, RateControl, SampleRate, Signal,
     internals::{
         OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
@@ -193,13 +193,13 @@ pub struct DecoderState {
 }
 
 impl DecoderState {
-    fn from_rust(decoder: &mut OpusDecoder) -> Self {
+    fn from_rust(decoder: &Decoder) -> Self {
         Self {
             final_range: decoder.final_range(),
-            last_packet_duration: decoder.last_packet_duration(),
+            last_packet_duration: saturate(decoder.last_packet_duration()),
             bandwidth: decoder.bandwidth().map_or(0, i32::from),
-            pitch: decoder.pitch(),
-            gain: decoder.gain(),
+            pitch: saturate(decoder.pitch()),
+            gain: i32::from(decoder.gain()),
             sample_rate: i32::from(decoder.sample_rate()),
             complexity: i32::from(decoder.complexity().get()),
             phase_inversion_disabled: i32::from(decoder.phase_inversion()),
@@ -346,7 +346,7 @@ pub enum Divergence {
 
 /// An opurs decoder and a C decoder fed the same operations.
 pub struct DecoderPair {
-    rust: Box<OpusDecoder>,
+    rust: Box<Decoder>,
     c: CDecoder,
     channels: usize,
     #[cfg(feature = "dred")]
@@ -356,7 +356,7 @@ pub struct DecoderPair {
 impl DecoderPair {
     /// Creates both decoders.
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Divergence> {
-        let rust = OpusDecoder::new(sample_rate, channels).map(Box::new);
+        let rust = Decoder::new(sample_rate, channels).map(Box::new);
         let c = CDecoder::new(sample_rate.into(), channels.into());
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Self {
@@ -383,7 +383,9 @@ impl DecoderPair {
                 frame_size,
             } => self.decode(packet, *part, *format, *frame_size)?,
             DecoderOp::SetGain(gain) => compare_codes(
-                to_status(self.rust.set_gain(*gain).map(|()| OPUS_OK)),
+                set_or_reject(i16::try_from(*gain).map_err(|_| Error::BadArg), |gain| {
+                    self.rust.set_gain(gain)
+                }),
                 self.c.set(OPUS_SET_GAIN_REQUEST, *gain),
             )?,
             DecoderOp::SetComplexity(complexity) => compare_codes(
@@ -435,7 +437,7 @@ impl DecoderPair {
                 frame_size,
             } => self.dred_decode(*dred_offset, *format, *frame_size)?,
         }
-        let rust = DecoderState::from_rust(&mut self.rust);
+        let rust = DecoderState::from_rust(&self.rust);
         let c = DecoderState::from_c(&mut self.c);
         if rust == c {
             Ok(())
@@ -448,7 +450,7 @@ impl DecoderPair {
     ///
     /// [`apply`](Self::apply) compares this value on both sides, so it is read from opurs.
     pub fn last_packet_duration(&self) -> i32 {
-        self.rust.last_packet_duration()
+        saturate(self.rust.last_packet_duration())
     }
 
     /// Decodes on both sides and compares return values and output samples.
@@ -470,14 +472,18 @@ impl DecoderPair {
             packet.as_ptr()
         };
         let data_len = i32::try_from(packet.len()).unwrap_or(i32::MAX);
-        let fec = part == PacketPart::Fec;
-        let decode_fec = i32::from(fec);
+        let decode_fec = i32::from(part == PacketPart::Fec);
+        let input = match part {
+            PacketPart::Fec => Input::Fec(packet),
+            PacketPart::Audio if packet.is_empty() => Input::Lost,
+            PacketPart::Audio => Input::Packet(packet),
+        };
         let decoder = self.c.0.as_ptr();
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
-                let rust_ret = to_status(self.rust.decode(packet, &mut rust, frame_size, fec));
+                let rust_ret = to_status(self.rust.decode(input, &mut rust));
                 // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
                 // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
@@ -497,7 +503,7 @@ impl DecoderPair {
             SampleFormat::I24 => {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
-                let rust_ret = to_status(self.rust.decode24(packet, &mut rust, frame_size, fec));
+                let rust_ret = to_status(self.rust.decode24(input, &mut rust));
                 // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
                 // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
@@ -522,8 +528,7 @@ impl DecoderPair {
             SampleFormat::F32 => {
                 let mut rust = vec![0f32; len];
                 let mut c = vec![0f32; len];
-                let rust_ret =
-                    to_status(self.rust.decode_float(packet, &mut rust, frame_size, fec));
+                let rust_ret = to_status(self.rust.decode_float(input, &mut rust));
                 // SAFETY: `decoder` lives until `self.c` drops, `data` is null or covers `data_len`
                 // bytes of `packet`, and `c` holds the `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
@@ -560,11 +565,7 @@ impl DecoderPair {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
-                let rust_ret =
-                    to_status(
-                        self.rust
-                            .decode_dred(rust_dred, dred_offset, &mut rust, frame_size),
-                    );
+                let rust_ret = to_status(self.rust.decode_dred(rust_dred, dred_offset, &mut rust));
                 // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
                 // `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
@@ -583,12 +584,8 @@ impl DecoderPair {
             SampleFormat::I24 => {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
-                let rust_ret = to_status(self.rust.decode_dred24(
-                    rust_dred,
-                    dred_offset,
-                    &mut rust,
-                    frame_size,
-                ));
+                let rust_ret =
+                    to_status(self.rust.decode_dred24(rust_dred, dred_offset, &mut rust));
                 // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
                 // `frame_size * channels` samples C may write.
                 let c_ret = unsafe {
@@ -616,7 +613,6 @@ impl DecoderPair {
                     rust_dred,
                     dred_offset,
                     &mut rust,
-                    frame_size,
                 ));
                 // SAFETY: `decoder` and `dred` live until the pair drops, and `c` holds the
                 // `frame_size * channels` samples C may write.
@@ -984,14 +980,14 @@ pub struct EncoderState {
 }
 
 impl EncoderState {
-    fn from_rust(encoder: &OpusEncoder, vbr: VbrFlags) -> Self {
+    fn from_rust(encoder: &Encoder, vbr: VbrFlags) -> Self {
         let rate_control = encoder.rate_control();
         Self {
             application: i32::from(encoder.application()),
-            bitrate: encoder.bitrate(),
+            bitrate: saturate(encoder.bitrate()),
             complexity: i32::from(encoder.complexity().get()),
             signal: encoder.signal().map_or(OPUS_AUTO, i32::from),
-            bandwidth: encoder.bandwidth().map_or(0, i32::from),
+            bandwidth: i32::from(encoder.bandwidth()),
             max_bandwidth: i32::from(encoder.max_bandwidth()),
             vbr: i32::from(rate_control != RateControl::Cbr),
             vbr_constraint: vbr.constraint_of(rate_control),
@@ -1005,7 +1001,7 @@ impl EncoderState {
                 .map_or(OPUS_FRAMESIZE_ARG, i32::from),
             prediction_disabled: i32::from(encoder.prediction()),
             phase_inversion_disabled: i32::from(encoder.phase_inversion()),
-            lookahead: encoder.lookahead(),
+            lookahead: saturate(encoder.lookahead()),
             in_dtx: i32::from(encoder.in_dtx()),
             final_range: encoder.final_range(),
             #[cfg(feature = "dred")]
@@ -1046,7 +1042,7 @@ impl EncoderState {
 
 /// An opurs encoder and a C encoder fed the same operations.
 pub struct EncoderPair {
-    rust: Box<OpusEncoder>,
+    rust: Box<Encoder>,
     c: CEncoder,
     vbr: VbrFlags,
 }
@@ -1058,7 +1054,7 @@ impl EncoderPair {
         channels: Channels,
         application: Application,
     ) -> Result<Self, Divergence> {
-        let rust = OpusEncoder::new(sample_rate, channels, application).map(Box::new);
+        let rust = Encoder::new(sample_rate, channels, application).map(Box::new);
         let c = CEncoder::new(sample_rate.into(), channels.into(), application.into());
         match (rust, c) {
             (Ok(rust), Ok(c)) => Ok(Self {
@@ -2136,6 +2132,11 @@ fn to_status<T: TryInto<i32>>(result: Result<T, Error>) -> i32 {
         Ok(value) => value.try_into().unwrap_or(i32::MAX),
         Err(code) => i32::from(code),
     }
+}
+
+/// Converts a value opurs reports to C's `int`, saturating at `i32::MAX`.
+fn saturate(value: impl TryInto<i32>) -> i32 {
+    value.try_into().unwrap_or(i32::MAX)
 }
 
 /// Converts a C control value to a `u8` value type, rejecting values outside `u8` as C does.

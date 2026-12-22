@@ -1,5 +1,5 @@
 use opurs::{
-    Application, Bitrate, Channels, Dtx, Error, InbandFec, OpusEncoder, PacketLoss, SampleRate,
+    Application, Bitrate, Channels, Dtx, Encoder, Error, InbandFec, PacketLoss, SampleRate,
     packet::Packet,
 };
 
@@ -42,7 +42,7 @@ fn packet_has_lbrr_matches_c_for_fixed_packets() {
 #[test]
 fn packet_has_lbrr_matches_c_on_real_encoded_packets_and_finds_lbrr() {
     let mut enc =
-        OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip).expect("encoder");
+        Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip).expect("encoder");
     enc.set_inband_fec(InbandFec::Enabled);
     enc.set_packet_loss_perc(PacketLoss::try_from(40).unwrap());
     enc.set_bitrate(Bitrate::BitsPerSecond(32_000));

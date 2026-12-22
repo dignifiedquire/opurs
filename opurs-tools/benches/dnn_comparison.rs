@@ -11,7 +11,7 @@ mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys as _;
-use opurs::{Complexity, PacketLoss};
+use opurs::{Complexity, Input, PacketLoss};
 use test_rng::TestRng;
 
 const SAMPLE_RATE: i32 = 48000;
@@ -74,7 +74,7 @@ fn generate_pcm(len: usize, seed: u32) -> Vec<i16> {
 
 fn pre_encode_packets(bitrate: i32) -> Vec<Vec<u8>> {
     let pcm = generate_pcm(FRAME_SIZE * NUM_FRAMES, 42);
-    let mut enc = opurs::OpusEncoder::new(
+    let mut enc = opurs::Encoder::new(
         opurs::SampleRate::Hz48000,
         opurs::Channels::Mono,
         opurs::Application::Voip,
@@ -112,7 +112,7 @@ fn bench_dred_encode_cmp(c: &mut Criterion) {
             {
                 let pcm = pcm.clone();
                 group.bench_function(BenchmarkId::new("rust", &config), |b| {
-                    let mut enc = opurs::OpusEncoder::new(
+                    let mut enc = opurs::Encoder::new(
                         opurs::SampleRate::Hz48000,
                         opurs::Channels::Mono,
                         opurs::Application::Voip,
@@ -203,7 +203,7 @@ fn bench_osce_decode_cmp(c: &mut Criterion) {
                 let packets = packets.to_vec();
                 group.bench_function(BenchmarkId::new("rust", &config), |b| {
                     let mut dec =
-                        opurs::OpusDecoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono)
+                        opurs::Decoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono)
                             .unwrap();
                     dec.set_complexity(Complexity::try_from(complexity).unwrap());
                     #[cfg(feature = "builtin-weights")]
@@ -213,7 +213,7 @@ fn bench_osce_decode_cmp(c: &mut Criterion) {
                     let mut pcm_out = vec![0i16; FRAME_SIZE];
                     b.iter(|| {
                         for pkt in &packets {
-                            let n = dec.decode(pkt, &mut pcm_out, FRAME_SIZE as i32, false);
+                            let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
                             let _ = black_box(n);
                         }
                     })
@@ -273,7 +273,7 @@ fn bench_deep_plc_cmp(c: &mut Criterion) {
                 let packets = packets.clone();
                 group.bench_function(BenchmarkId::new("rust", &config), |b| {
                     let mut dec =
-                        opurs::OpusDecoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono)
+                        opurs::Decoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono)
                             .unwrap();
                     dec.set_complexity(Complexity::try_from(complexity).unwrap());
                     #[cfg(feature = "builtin-weights")]
@@ -283,10 +283,10 @@ fn bench_deep_plc_cmp(c: &mut Criterion) {
                     b.iter(|| {
                         for (i, pkt) in packets.iter().enumerate() {
                             if (i + 1) % loss_every == 0 {
-                                let n = dec.decode(&[], &mut pcm_out, FRAME_SIZE as i32, false);
+                                let n = dec.decode(Input::Lost, &mut pcm_out);
                                 let _ = black_box(n);
                             } else {
-                                let n = dec.decode(pkt, &mut pcm_out, FRAME_SIZE as i32, false);
+                                let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
                                 let _ = black_box(n);
                             }
                         }
@@ -356,7 +356,7 @@ fn bench_qext_encode_cmp(c: &mut Criterion) {
     {
         let pcm = pcm.clone();
         group.bench_function("rust/320kbps_stereo_96k", |b| {
-            let mut enc = opurs::OpusEncoder::new(
+            let mut enc = opurs::Encoder::new(
                 opurs::SampleRate::Hz96000,
                 opurs::Channels::Stereo,
                 opurs::Application::Audio,
@@ -417,7 +417,7 @@ fn bench_qext_decode_cmp(c: &mut Criterion) {
     let pcm = generate_pcm(frame_size_96k * 2 * NUM_FRAMES, 42);
 
     // Pre-encode with Rust
-    let mut enc = opurs::OpusEncoder::new(
+    let mut enc = opurs::Encoder::new(
         opurs::SampleRate::Hz96000,
         opurs::Channels::Stereo,
         opurs::Application::Audio,
@@ -472,11 +472,11 @@ fn bench_qext_decode_cmp(c: &mut Criterion) {
     // Rust
     group.bench_function("rust/320kbps_stereo_96k", |b| {
         let mut dec =
-            opurs::OpusDecoder::new(opurs::SampleRate::Hz96000, opurs::Channels::Stereo).unwrap();
+            opurs::Decoder::new(opurs::SampleRate::Hz96000, opurs::Channels::Stereo).unwrap();
         let mut pcm_out = vec![0i16; frame_size_96k * 2];
         b.iter(|| {
             for pkt in &packets {
-                let n = dec.decode(pkt, &mut pcm_out, frame_size_96k as i32, false);
+                let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
                 let _ = black_box(n);
             }
         })

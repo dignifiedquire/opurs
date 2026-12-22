@@ -3,8 +3,9 @@
 mod test_common;
 
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
-    LsbDepth, OpusDecoder, OpusEncoder, PacketLoss, Prediction, RateControl, SampleRate, Signal,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
+    FrameDuration, InbandFec, Input, LsbDepth, PacketLoss, Prediction, RateControl, SampleRate,
+    Signal,
     packet::{Packet, Repacketizer, pad, unpad},
 };
 use test_common::error_code;
@@ -63,8 +64,8 @@ fn test_opus_decoder_create_init() {
             SampleRate::Hz48000,
         ] {
             assert!(
-                OpusDecoder::new(fs, c).is_ok(),
-                "OpusDecoder::new({fs:?}, {c:?}) should succeed"
+                Decoder::new(fs, c).is_ok(),
+                "Decoder::new({fs:?}, {c:?}) should succeed"
             );
         }
     }
@@ -78,7 +79,7 @@ fn test_dec_api() {
     let mut cfgs = 0;
 
     let mut dec =
-        OpusDecoder::new(SampleRate::Hz48000, Channels::Stereo).expect("failed to create decoder");
+        Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("failed to create decoder");
 
     let dec_final_range = dec.final_range();
     let _ = dec_final_range; // just verify it doesn't panic
@@ -104,42 +105,33 @@ fn test_dec_api() {
 
     // GET_PITCH has different execution paths depending on the previously decoded frame.
     let i = dec.pitch();
-    assert!(
-        (-1..=0).contains(&i),
-        "OPUS_GET_PITCH initial check failed: {i}"
-    );
+    assert_eq!(i, 0, "OPUS_GET_PITCH initial check failed: {i}");
     cfgs += 1;
 
     packet[0] = (63 << 2) as u8;
     packet[2] = 0;
     packet[1] = packet[2];
     assert_eq!(
-        dec.decode(&packet[..3], &mut sbuf, 960, false).unwrap(),
+        dec.decode(Input::Packet(&packet[..3]), &mut sbuf).unwrap(),
         960,
         "decode CELT silence failed"
     );
     cfgs += 1;
 
     let i = dec.pitch();
-    assert!(
-        (-1..=0).contains(&i),
-        "OPUS_GET_PITCH after CELT decode failed: {i}"
-    );
+    assert_eq!(i, 0, "OPUS_GET_PITCH after CELT decode failed: {i}");
     cfgs += 1;
 
     packet[0] = 1;
     assert_eq!(
-        dec.decode(&packet[..1], &mut sbuf, 960, false).unwrap(),
+        dec.decode(Input::Packet(&packet[..1]), &mut sbuf).unwrap(),
         960,
         "decode SILK failed"
     );
     cfgs += 1;
 
     let i = dec.pitch();
-    assert!(
-        (-1..=0).contains(&i),
-        "OPUS_GET_PITCH after SILK decode failed: {i}"
-    );
+    assert_eq!(i, 0, "OPUS_GET_PITCH after SILK decode failed: {i}");
     cfgs += 1;
     println!("    OPUS_GET_PITCH ............................... OK.");
 
@@ -152,19 +144,8 @@ fn test_dec_api() {
     assert_eq!(i, 0, "OPUS_GET_GAIN initial value should be 0");
     cfgs += 1;
 
-    assert!(
-        dec.set_gain(-32769).is_err(),
-        "OPUS_SET_GAIN(-32769) should return BAD_ARG"
-    );
-    cfgs += 1;
-
-    assert!(
-        dec.set_gain(32768).is_err(),
-        "OPUS_SET_GAIN(32768) should return BAD_ARG"
-    );
-    cfgs += 1;
-
-    assert!(dec.set_gain(-15).is_ok(), "OPUS_SET_GAIN(-15) failed");
+    // `set_gain` takes an `i16`, so gains outside -32768..=32767 are unrepresentable.
+    dec.set_gain(-15);
     cfgs += 1;
 
     let i = dec.gain();
@@ -271,24 +252,30 @@ fn test_dec_api() {
         packet[j as usize] = 0;
     }
 
-    assert!(dec.decode(&packet[..51], &mut sbuf, 960, false).is_err());
+    assert!(dec.decode(Input::Packet(&packet[..51]), &mut sbuf).is_err());
     cfgs += 1;
     packet[0] = ((63) << 2) as u8;
     packet[2] = 0;
     packet[1] = packet[2];
 
-    assert!(dec.decode(&packet[..3], &mut sbuf, 60, false).is_err());
+    assert!(
+        dec.decode(Input::Packet(&packet[..3]), &mut sbuf[..60 * 2])
+            .is_err()
+    );
     cfgs += 1;
-    assert!(dec.decode(&packet[..3], &mut sbuf, 480, false).is_err());
+    assert!(
+        dec.decode(Input::Packet(&packet[..3]), &mut sbuf[..480 * 2])
+            .is_err()
+    );
     cfgs += 1;
     assert_eq!(
-        dec.decode(&packet[..3], &mut sbuf, 960, false).unwrap(),
+        dec.decode(Input::Packet(&packet[..3]), &mut sbuf).unwrap(),
         960
     );
     cfgs += 1;
     println!("    opus_decode() ................................ OK.");
     assert_eq!(
-        dec.decode_float(&packet[..3], &mut fbuf, 960, false)
+        dec.decode_float(Input::Packet(&packet[..3]), &mut fbuf)
             .unwrap(),
         960
     );
@@ -816,14 +803,14 @@ fn test_enc_api_inner() {
 
     // Valid creation with VOIP application
     {
-        let _enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip)
+        let _enc = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip)
             .expect("failed to create encoder with VOIP");
         cfgs += 1;
     }
 
     // Valid creation with LOW_DELAY application, check lookahead
     {
-        let enc = OpusEncoder::new(
+        let enc = Encoder::new(
             SampleRate::Hz48000,
             Channels::Stereo,
             Application::RestrictedLowDelay,
@@ -839,7 +826,7 @@ fn test_enc_api_inner() {
 
     // Valid creation with AUDIO application, check lookahead
     {
-        let enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)
+        let enc = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)
             .expect("failed to create encoder with AUDIO");
         let i = enc.lookahead();
         assert!(
@@ -850,7 +837,7 @@ fn test_enc_api_inner() {
     }
 
     // Main encoder for the remaining tests
-    let mut enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip)
+    let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip)
         .expect("failed to create encoder with VOIP");
     cfgs += 1;
     println!("    opus_encoder_create() ........................ OK.");
@@ -959,12 +946,10 @@ fn test_enc_api_inner() {
     assert!(
         matches!(
             i,
-            None | Some(
-                Bandwidth::Narrowband
-                    | Bandwidth::Mediumband
-                    | Bandwidth::Wideband
-                    | Bandwidth::Fullband
-            )
+            Bandwidth::Narrowband
+                | Bandwidth::Mediumband
+                | Bandwidth::Wideband
+                | Bandwidth::Fullband
         ),
         "get_bandwidth returned unexpected {i:?}"
     );

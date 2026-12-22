@@ -1677,8 +1677,7 @@ fn multistream_decoder_state_access_parity_with_c() {
 
     rust.decoder_state_mut(1)
         .expect("rust stream1")
-        .set_gain(123)
-        .expect("set gain");
+        .set_gain(123);
     rust.decoder_state_mut(1)
         .expect("rust stream1")
         .set_phase_inversion(PhaseInversion::Disabled);
@@ -1716,8 +1715,8 @@ fn multistream_decoder_state_access_parity_with_c() {
         );
     }
 
-    assert_eq!(rust_gain0, c_gain0);
-    assert_eq!(rust_gain1, c_gain1);
+    assert_eq!(i32::from(rust_gain0), c_gain0);
+    assert_eq!(i32::from(rust_gain1), c_gain1);
     assert_eq!(i32::from(rust_phase0), c_phase0);
     assert_eq!(i32::from(rust_phase1), c_phase1);
 

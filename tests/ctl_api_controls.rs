@@ -1,13 +1,13 @@
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Channels, Extensions, OpusDecoder, OpusMSDecoder, OpusProjectionDecoder,
+    Application, Channels, Decoder, Extensions, OpusMSDecoder, OpusProjectionDecoder,
     OpusProjectionEncoder, SampleRate,
 };
 #[cfg(feature = "osce")]
-use opurs::{Bitrate, Complexity, OsceBwe};
+use opurs::{Bitrate, Complexity, Input, OsceBwe};
 #[cfg(any(feature = "qext", feature = "osce"))]
-use opurs::{OpusEncoder, OpusMSEncoder};
+use opurs::{Encoder, OpusMSEncoder};
 
 fn make_projection_decoder_for(sample_rate: SampleRate) -> OpusProjectionDecoder {
     let mut streams = 0;
@@ -42,11 +42,11 @@ fn mono_pcm_20ms_48k(seed: u32) -> Vec<i16> {
 
 #[cfg(feature = "osce")]
 fn decode_single_osce(packet: &[u8], bwe: OsceBwe) -> (usize, Vec<i16>, u32) {
-    let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
+    let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
     dec.set_complexity(Complexity::try_from(10).unwrap());
     dec.set_osce_bwe(bwe);
     let mut pcm = vec![0i16; 960];
-    let ret = dec.decode(packet, &mut pcm, 960, false).unwrap();
+    let ret = dec.decode(Input::Packet(packet), &mut pcm).unwrap();
     (ret, pcm, dec.final_range())
 }
 
@@ -64,7 +64,7 @@ fn decode_ms_osce(packet: &[u8], bwe: OsceBwe) -> (usize, Vec<i16>, u32) {
 #[cfg(feature = "osce")]
 #[test]
 fn osce_bwe_controls_roundtrip_on_all_decoder_types() {
-    let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
+    let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
     assert_eq!(dec.osce_bwe(), OsceBwe::Disabled);
     dec.set_osce_bwe(OsceBwe::Enabled);
     assert_eq!(dec.osce_bwe(), OsceBwe::Enabled);
@@ -109,7 +109,7 @@ fn osce_bwe_runtime_decode_path_changes_output_for_silk_only_packets() {
     for seed in 1..=80u32 {
         let pcm = mono_pcm_20ms_48k(seed);
 
-        let mut enc = OpusEncoder::new(
+        let mut enc = Encoder::new(
             SampleRate::Hz48000,
             Channels::Mono,
             Application::RestrictedSilk,
@@ -182,7 +182,7 @@ fn osce_bwe_runtime_decode_path_changes_output_for_silk_only_packets() {
 
 #[test]
 fn ignore_extensions_is_preserved_across_reset_on_all_decoder_types() {
-    let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
+    let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
     dec.set_extensions(Extensions::Disabled);
     dec.reset();
     assert_eq!(dec.extensions(), Extensions::Disabled);
@@ -202,7 +202,7 @@ fn ignore_extensions_is_preserved_across_reset_on_all_decoder_types() {
 #[cfg(feature = "qext")]
 #[test]
 fn qext_is_preserved_across_reset_on_all_encoder_types() {
-    let mut enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
+    let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
         .expect("encoder create");
     enc.set_qext(Qext::Enabled);
     enc.reset();
@@ -233,7 +233,7 @@ fn qext_is_preserved_across_reset_on_all_encoder_types() {
 #[cfg(feature = "osce")]
 #[test]
 fn osce_bwe_is_preserved_across_reset_on_all_decoder_types() {
-    let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
+    let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
     dec.set_osce_bwe(OsceBwe::Enabled);
     dec.reset();
     assert_eq!(dec.osce_bwe(), OsceBwe::Enabled);

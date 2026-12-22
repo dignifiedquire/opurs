@@ -10,7 +10,7 @@
 
 mod rng;
 
-use opurs::Error;
+use opurs::{Decoder, Error, Input};
 pub use rng::TestRng;
 
 // ---------------------------------------------------------------------------
@@ -70,6 +70,28 @@ fn debruijn2_impl(t: &mut [u8], pos: &mut usize, output: &mut [u8], k: i32, x: i
 /// Returns the upstream status code of `error`, as upstream's tests compare codes.
 pub fn error_code(error: Error) -> i32 {
     error as i32
+}
+
+/// Decodes `data` as upstream's tests call `opus_decode`, where an empty `data` is a lost packet.
+///
+/// The output holds at most `frame_size` samples per channel, and no more than fit `pcm`, since
+/// upstream's tests pass a `frame_size` larger than the space left when the packet is shorter.
+pub fn opus_decode(
+    dec: &mut Decoder,
+    data: &[u8],
+    pcm: &mut [i16],
+    frame_size: i32,
+    decode_fec: i32,
+) -> Result<usize, Error> {
+    let input = match (decode_fec, data.is_empty()) {
+        (0, true) => Input::Lost,
+        (0, false) => Input::Packet(data),
+        _ => Input::Fec(data),
+    };
+    let channels = dec.channels() as usize;
+    let len =
+        (usize::try_from(frame_size).unwrap_or(0) * channels).min(pcm.len() / channels * channels);
+    dec.decode(input, &mut pcm[..len])
 }
 
 /// Converts an upstream test's integer to a `u8` value type, panicking on a value upstream rejects.

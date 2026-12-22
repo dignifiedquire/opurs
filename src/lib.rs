@@ -41,8 +41,8 @@ pub use crate::opus::mapping_matrix::MappingMatrix;
 // expose opus_private
 pub use crate::opus::opus_private;
 pub use crate::opus::{
-    opus_decoder::OpusDecoder,
-    opus_encoder::OpusEncoder,
+    opus_decoder::{Decoder, Input},
+    opus_encoder::Encoder,
     opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
     opus_multistream_decoder::OpusMSDecoder,
     opus_multistream_encoder::OpusMSEncoder,

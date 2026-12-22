@@ -87,9 +87,9 @@ fn main() {
     // Now also check: Rust decode_float with itself
     let mut cursor2 = Cursor::new(&data);
     let mut rust_dec1 =
-        opurs::OpusDecoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Stereo).unwrap();
+        opurs::Decoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Stereo).unwrap();
     let mut rust_dec2 =
-        opurs::OpusDecoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Stereo).unwrap();
+        opurs::Decoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Stereo).unwrap();
     let mut rust_diffs: u64 = 0;
     let mut frame_idx2 = 0;
 
@@ -102,10 +102,10 @@ fn main() {
         let mut pcm2 = vec![0.0f32; MAX_FRAME_SIZE * 2];
 
         let ret1 = rust_dec1
-            .decode_float(pkt, &mut pcm1, MAX_FRAME_SIZE as i32, false)
+            .decode_float(opurs::Input::Packet(pkt), &mut pcm1)
             .unwrap();
         let ret2 = rust_dec2
-            .decode_float(pkt, &mut pcm2, MAX_FRAME_SIZE as i32, false)
+            .decode_float(opurs::Input::Packet(pkt), &mut pcm2)
             .unwrap();
         assert_eq!(ret1, ret2);
 

@@ -2,7 +2,7 @@
 //!
 //! Upstream C: tests/test_opus_padding.c
 
-use opurs::{Channels, OpusDecoder, SampleRate, opus_get_version_string};
+use opurs::{Channels, Decoder, Input, SampleRate, opus_get_version_string};
 
 /// Test that a crafted large padding packet returns OPUS_INVALID_PACKET
 /// rather than causing a buffer overflow.
@@ -24,9 +24,9 @@ fn test_padding_overflow() {
     let mut out = vec![0i16; 5760 * 2];
 
     let mut decoder =
-        OpusDecoder::new(SampleRate::Hz48000, Channels::Stereo).expect("Failed to create decoder");
+        Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("Failed to create decoder");
 
-    let result = decoder.decode(&packet, &mut out, 5760, false);
+    let result = decoder.decode(Input::Packet(&packet), &mut out);
 
     assert!(
         result.is_err(),

@@ -5,7 +5,7 @@
 mod test_common;
 
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, InbandFec, LsbDepth, OpusEncoder,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Encoder, InbandFec, LsbDepth,
     OpusMSEncoder, OpusProjectionEncoder, PacketLoss, PhaseInversion, Prediction, RateControl,
     SampleRate, Signal,
 };
@@ -111,7 +111,7 @@ fn regression_mscbr_encode_fail() {
 /// Upstream C: tests/opus_encode_regressions.c:analysis_overflow
 #[test]
 fn regression_analysis_overflow() {
-    let mut enc = OpusEncoder::new(SampleRate::Hz16000, Channels::Stereo, Application::Audio)
+    let mut enc = Encoder::new(SampleRate::Hz16000, Channels::Stereo, Application::Audio)
         .expect("encoder create failed");
     enc.set_complexity(Complexity::try_from(10).unwrap());
 
@@ -196,7 +196,7 @@ fn regression_projection_overflow3() {
 #[cfg(feature = "qext")]
 #[test]
 fn regression_qext_stereo_overflow() {
-    let mut enc = OpusEncoder::new(
+    let mut enc = Encoder::new(
         SampleRate::Hz96000,
         Channels::Stereo,
         Application::RestrictedLowDelay,
@@ -216,7 +216,7 @@ fn regression_qext_stereo_overflow() {
 #[cfg(feature = "qext")]
 #[test]
 fn regression_qext_repacketize_fail() {
-    let mut enc = OpusEncoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)
+    let mut enc = Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)
         .expect("encoder create failed");
     enc.set_rate_control(RateControl::Cbr);
     enc.set_qext(opurs::Qext::Enabled);

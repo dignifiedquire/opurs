@@ -1,12 +1,12 @@
 #![cfg(feature = "qext")]
 
-use opurs::{Application, Bandwidth, Channels, Mode, OpusDecoder, OpusEncoder, SampleRate, custom};
+use opurs::{Application, Bandwidth, Channels, Decoder, Encoder, Input, Mode, SampleRate, custom};
 
 const FRAME_SIZE: usize = 960;
 const OVERFLOWING_PAYLOAD_LEN: usize = 1 << 25;
 
 fn setup_celt_frame() -> Vec<u8> {
-    let mut enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
+    let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
         .expect("valid encoder");
     enc.set_force_mode(Some(Mode::CeltOnly));
     enc.set_bandwidth(Some(Bandwidth::Fullband));
@@ -36,10 +36,9 @@ fn opus_decoder_ignores_a_qext_payload_whose_bit_budget_overflows() {
     let frame = setup_celt_frame();
     let packet = setup_packet_with_qext_payload(&frame, OVERFLOWING_PAYLOAD_LEN);
     let decode = |data: &[u8]| {
-        let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
         let mut pcm = vec![0i16; FRAME_SIZE];
-        dec.decode(data, &mut pcm, FRAME_SIZE as i32, false)
-            .expect("decodes");
+        dec.decode(Input::Packet(data), &mut pcm).expect("decodes");
         pcm
     };
     assert_eq!(decode(&packet), decode(&frame));

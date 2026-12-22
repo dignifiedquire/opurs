@@ -1,5 +1,5 @@
 use opurs::{
-    Application, Channels, Error, OpusEncoder, SampleRate,
+    Application, Channels, Encoder, Error, SampleRate,
     internals::{
         OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
@@ -9,7 +9,7 @@ use opurs::{
 };
 
 fn encode_mono_packet(seed: i16) -> Vec<u8> {
-    let mut enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
+    let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
         .expect("encoder create");
     let pcm: Vec<i16> = (0..960).map(|i| i as i16 ^ seed).collect();
     let mut out = vec![0u8; 1500];

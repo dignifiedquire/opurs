@@ -42,11 +42,11 @@ use opurs::internals::{
 use opurs::packet::{pad, unpad, unpad_multistream};
 #[cfg(feature = "qext")]
 use opurs::{
-    Application, Bitrate, OpusEncoder, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder,
+    Application, Bitrate, Encoder, Input, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder,
     OpusProjectionEncoder,
 };
 #[cfg(any(feature = "qext", feature = "dnn"))]
-use opurs::{Channels, OpusDecoder, SampleRate};
+use opurs::{Channels, Decoder, SampleRate};
 #[cfg(feature = "qext")]
 use opurs::{Complexity, Extensions, Qext};
 
@@ -324,11 +324,11 @@ fn decode_single_raw(
     packet: &[u8],
     extensions: Extensions,
 ) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
-    let mut dec = OpusDecoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
+    let mut dec = Decoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
     dec.set_extensions(extensions);
 
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 2];
-    let ret = dec.decode(packet, &mut pcm, FRAME_SIZE_20MS_96K, false);
+    let ret = dec.decode(Input::Packet(packet), &mut pcm);
     (ret, pcm, dec.final_range())
 }
 
@@ -704,7 +704,7 @@ fn build_projection_packet_with_forced_qext(
 #[cfg(feature = "qext")]
 #[test]
 fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
-    let mut rust_enc = OpusEncoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
+    let mut rust_enc = Encoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
         .expect("encoder create");
     let mut c_err = 0i32;
     let c_enc =
@@ -723,8 +723,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
     }
     unsafe { c_opus_encoder_destroy(c_enc) };
 
-    let mut rust_dec =
-        OpusDecoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
+    let mut rust_dec = Decoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
     let c_dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
@@ -789,7 +788,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
 #[test]
 fn decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
     for seed in 1..=40u32 {
-        let mut enc = OpusEncoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
+        let mut enc = Encoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
             .expect("encoder create");
         enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
         enc.set_complexity(Complexity::try_from(10).unwrap());
@@ -1055,7 +1054,7 @@ fn projection_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_pa
 #[test]
 fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
     for seed in 1..=80u32 {
-        let mut enc = OpusEncoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
+        let mut enc = Encoder::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
             .expect("encoder create");
         enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
         enc.set_complexity(Complexity::try_from(10).unwrap());
@@ -1479,8 +1478,7 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
 #[cfg(all(feature = "osce", feature = "dnn"))]
 #[test]
 fn osce_bwe_ctl_get_path_matches_c() {
-    let mut rust_dec =
-        OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
+    let mut rust_dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
     let mut c_err = 0i32;
     let c_dec = unsafe { c_opus_decoder_create(48_000, 1, &mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
