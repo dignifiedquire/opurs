@@ -185,10 +185,7 @@ pub mod hot_functions {
             opus_encoder::{dc_reject, hp_cutoff},
         },
         silk::{
-            float::{
-                burg_modified_flp::silk_burg_modified_flp,
-                warped_autocorrelation_flp::silk_warped_autocorrelation_flp,
-            },
+            float::warped_autocorrelation_flp::silk_warped_autocorrelation_flp,
             lpc_analysis_filter::silk_lpc_analysis_filter,
             nsq_del_dec::silk_nsq_del_dec,
             resampler::{ResamplerState, silk_resampler, silk_resampler_init},

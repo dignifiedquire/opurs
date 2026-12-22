@@ -6,11 +6,10 @@ use criterion::Criterion;
 use libopus_sys as c;
 use opurs::internals::{
     hot_functions::{
-        NsqConfig, ResamplerState, SideInfoIndices, silk_burg_modified_flp,
-        silk_lpc_analysis_filter, silk_nsq_del_dec, silk_nsq_state, silk_resampler,
-        silk_resampler_init, silk_warped_autocorrelation_flp,
+        NsqConfig, ResamplerState, SideInfoIndices, silk_lpc_analysis_filter, silk_nsq_del_dec,
+        silk_nsq_state, silk_resampler, silk_resampler_init, silk_warped_autocorrelation_flp,
     },
-    opus_select_arch,
+    opus_select_arch, silk_burg_modified_flp,
 };
 
 use crate::{
@@ -107,10 +106,8 @@ pub fn bench_silk_burg_modified(c: &mut Criterion) {
     let (arch, c_arch) = (opus_select_arch(), select_c_arch());
     let signal = Signal::read_speech().resample_to_wideband();
     // The encoder analyzes whole frames, and half frames to interpolate between them.
-    // Rust sums the energy in another order than C. This changes the last bit of a coefficient for
-    // one of the `FRAMES` frames, so that frame is left out.
     for (label, subframes) in [("4x96", SUBFRAMES), ("2x96", SUBFRAMES / 2)] {
-        let inputs: Vec<Vec<f32>> = (0..FRAMES - 1)
+        let inputs: Vec<Vec<f32>> = (0..FRAMES)
             .map(|i| {
                 (0..subframes)
                     .flat_map(|s| {
