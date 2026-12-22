@@ -1,59 +1,50 @@
 #![forbid(unsafe_code)]
 
-use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
 use opurs_tools::demo::{
     Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
-    EncodeArgs, EncoderOptions, FrameSize, MAX_PACKET, MultistreamDecodeArgs,
-    MultistreamEncodeArgs, MultistreamLayout, OpusBackend, SampleRate, opus_demo_adjust_length,
-    opus_demo_adjust_length_multistream, opus_demo_decode, opus_demo_decode_multistream,
-    opus_demo_encode, opus_demo_encode_multistream, parse_multistream_mapping,
+    EncodeArgs, EncoderOptions, FrameSize, MAX_PACKET, OpusBackend, SampleRate,
+    opus_demo_adjust_length, opus_demo_decode, opus_demo_encode,
 };
 
 #[derive(Parser, Debug, Clone)]
 #[command(about = "Opus encoder/decoder demo")]
 struct Cli {
-    /// Backend to use: unsafe (Rust) or upstream (C)
-    #[arg(short, long, default_value = "unsafe")]
+    /// Codec implementation to run
+    #[arg(short, long, value_enum, default_value_t = OpusBackend::Rust)]
     backend: OpusBackend,
 
     #[command(subcommand)]
     mode: Mode,
-
-    /// Input file
-    input: std::path::PathBuf,
-
-    /// Output file
-    output: std::path::PathBuf,
 }
 
 #[derive(Subcommand, Debug, Clone)]
 enum Mode {
     /// Encode and decode (roundtrip)
     #[command(name = "enc-dec")]
-    EncodeDecode(EncodeCliArgs),
+    EncodeDecode(EncodeDecodeCliArgs),
 
     /// Encode only (output bitstream)
     #[command(name = "enc")]
-    EncodeOnly(EncodeCliArgs),
+    EncodeOnly(EncodeOnlyCliArgs),
 
     /// Decode only (read bitstream)
     #[command(name = "dec")]
     DecodeOnly(DecodeCliArgs),
-
-    /// Multistream encode and decode (roundtrip)
-    #[command(name = "ms-enc-dec")]
-    MultistreamEncodeDecode(MultistreamEncodeCliArgs),
-
-    /// Multistream encode only (output bitstream)
-    #[command(name = "ms-enc")]
-    MultistreamEncodeOnly(MultistreamEncodeCliArgs),
-
-    /// Multistream decode only (read bitstream)
-    #[command(name = "ms-dec")]
-    MultistreamDecodeOnly(MultistreamDecodeCliArgs),
 }
 
-#[derive(Parser, Debug, Clone)]
+#[derive(Args, Debug, Clone)]
+struct Files {
+    /// Input file
+    input: PathBuf,
+
+    /// Output file
+    output: PathBuf,
+}
+
+#[derive(Args, Debug, Clone)]
 struct EncodeCliArgs {
     /// Application: voip, audio, or restricted-lowdelay
     application: Application,
@@ -111,13 +102,14 @@ struct EncodeCliArgs {
     #[arg(long, default_value_t = 0)]
     loss: u32,
 
-    /// Ignore extensions found in packet padding.
-    #[arg(long)]
-    ignore_extensions: bool,
-
     /// DRED duration in frames (0 = disabled, max 100). Requires 'dred' feature.
     #[arg(long, default_value_t = 0)]
     dred_duration: i32,
+
+    /// Enable QEXT
+    #[cfg(feature = "qext")]
+    #[arg(long)]
+    qext: bool,
 
     /// Path to external DNN weights blob file (uses compiled-in weights if omitted)
     #[arg(long)]
@@ -153,6 +145,9 @@ impl EncodeCliArgs {
                     ignore_extensions: false,
                 },
                 dred_duration: self.dred_duration,
+                #[cfg(feature = "qext")]
+                qext: self.qext,
+                #[cfg(not(feature = "qext"))]
                 qext: false,
             },
         }
@@ -165,7 +160,29 @@ impl EncodeCliArgs {
     }
 }
 
-#[derive(Parser, Debug, Clone)]
+#[derive(Args, Debug, Clone)]
+struct EncodeDecodeCliArgs {
+    #[command(flatten)]
+    encoder: EncodeCliArgs,
+
+    /// Ignore extensions found in packet padding.
+    #[arg(long)]
+    ignore_extensions: bool,
+
+    #[command(flatten)]
+    files: Files,
+}
+
+#[derive(Args, Debug, Clone)]
+struct EncodeOnlyCliArgs {
+    #[command(flatten)]
+    encoder: EncodeCliArgs,
+
+    #[command(flatten)]
+    files: Files,
+}
+
+#[derive(Args, Debug, Clone)]
 struct DecodeCliArgs {
     /// Sampling rate in Hz
     sample_rate: SampleRate,
@@ -192,6 +209,9 @@ struct DecodeCliArgs {
     /// Path to external DNN weights blob file (uses compiled-in weights if omitted)
     #[arg(long)]
     weights: Option<std::path::PathBuf>,
+
+    #[command(flatten)]
+    files: Files,
 }
 
 impl DecodeCliArgs {
@@ -217,142 +237,6 @@ impl DecodeCliArgs {
     }
 }
 
-#[derive(Parser, Debug, Clone)]
-struct MultistreamEncodeCliArgs {
-    /// Application: voip, audio, or restricted-lowdelay
-    application: Application,
-
-    /// Sampling rate in Hz
-    sample_rate: SampleRate,
-
-    /// Number of output channels
-    channels: i32,
-
-    /// Number of Opus streams
-    streams: i32,
-
-    /// Number of coupled (stereo) streams
-    coupled_streams: i32,
-
-    /// Comma-separated channel mapping (defaults to identity if omitted)
-    #[arg(long)]
-    mapping: Option<String>,
-
-    /// Bitrate in bits per second
-    bitrate: u32,
-
-    /// Use constant bit-rate
-    #[arg(long)]
-    cbr: bool,
-
-    /// Enable constrained variable bitrate
-    #[arg(long)]
-    cvbr: bool,
-
-    /// Audio bandwidth (NB, MB, WB, SWB, FB)
-    #[arg(long)]
-    bandwidth: Option<Bandwidth>,
-
-    /// Frame size in ms (2.5, 5, 10, 20, 40, 60, 80, 100, 120)
-    #[arg(long, default_value = "20")]
-    framesize: FrameSize,
-
-    /// Maximum payload size in bytes
-    #[arg(long, default_value_t = 1024)]
-    max_payload: usize,
-
-    /// complexity (0-10)
-    #[arg(long, default_value = "10")]
-    complexity: Complexity,
-
-    /// Enable SILK DTX
-    #[arg(long)]
-    dtx: bool,
-}
-
-impl MultistreamEncodeCliArgs {
-    fn into_encode_args(self) -> MultistreamEncodeArgs {
-        assert!(
-            self.max_payload <= MAX_PACKET,
-            "max_payload must be <= {MAX_PACKET}"
-        );
-
-        let mapping = parse_multistream_mapping(self.mapping.as_deref(), self.channels)
-            .expect("invalid multistream mapping");
-
-        MultistreamEncodeArgs {
-            application: self.application,
-            sample_rate: self.sample_rate,
-            layout: MultistreamLayout {
-                channels: self.channels,
-                streams: self.streams,
-                coupled_streams: self.coupled_streams,
-                mapping,
-            },
-            bitrate: self.bitrate,
-            options: EncoderOptions {
-                cbr: self.cbr,
-                cvbr: self.cvbr,
-                bandwidth: self.bandwidth,
-                framesize: self.framesize,
-                max_payload: self.max_payload,
-                complexity: self.complexity,
-                dtx: self.dtx,
-                ..EncoderOptions::default()
-            },
-        }
-    }
-}
-
-#[derive(Parser, Debug, Clone)]
-struct MultistreamDecodeCliArgs {
-    /// Sampling rate in Hz
-    sample_rate: SampleRate,
-
-    /// Number of output channels
-    channels: i32,
-
-    /// Number of Opus streams
-    streams: i32,
-
-    /// Number of coupled (stereo) streams
-    coupled_streams: i32,
-
-    /// Comma-separated channel mapping (defaults to identity if omitted)
-    #[arg(long)]
-    mapping: Option<String>,
-
-    /// Ignore extensions found in packet padding.
-    #[arg(long)]
-    ignore_extensions: bool,
-
-    /// Decoder complexity (0-10)
-    #[arg(long)]
-    decoder_complexity: Option<Complexity>,
-}
-
-impl MultistreamDecodeCliArgs {
-    fn into_decode_args(self) -> MultistreamDecodeArgs {
-        let mapping = parse_multistream_mapping(self.mapping.as_deref(), self.channels)
-            .expect("invalid multistream mapping");
-
-        MultistreamDecodeArgs {
-            sample_rate: self.sample_rate,
-            layout: MultistreamLayout {
-                channels: self.channels,
-                streams: self.streams,
-                coupled_streams: self.coupled_streams,
-                mapping,
-            },
-            options: CommonOptions {
-                ignore_extensions: self.ignore_extensions,
-                ..CommonOptions::default()
-            },
-            complexity: self.decoder_complexity,
-        }
-    }
-}
-
 fn main() {
     let cli = Cli::parse();
 
@@ -361,10 +245,12 @@ fn main() {
     let backend = cli.backend;
 
     match cli.mode {
-        Mode::EncodeDecode(ref enc_cli) => {
-            let dnn = enc_cli.to_dnn_options();
-            let args = enc_cli.clone().into_encode_args();
-            let fin = std::fs::read(&cli.input).expect("failed to read input file");
+        Mode::EncodeDecode(enc_dec_cli) => {
+            let dnn = enc_dec_cli.encoder.to_dnn_options();
+            let files = enc_dec_cli.files;
+            let mut args = enc_dec_cli.encoder.into_encode_args();
+            args.options.common.ignore_extensions = enc_dec_cli.ignore_extensions;
+            let fin = std::fs::read(&files.input).expect("failed to read input file");
             let (encoded, pre_skip) = opus_demo_encode(backend, &fin, args, &dnn);
             let mut decoded = opus_demo_decode(
                 backend,
@@ -384,56 +270,23 @@ fn main() {
                 args.sample_rate,
                 args.channels,
             );
-            std::fs::write(&cli.output, &decoded).expect("failed to write output file");
+            std::fs::write(&files.output, &decoded).expect("failed to write output file");
         }
-        Mode::EncodeOnly(ref enc_cli) => {
-            let dnn = enc_cli.to_dnn_options();
-            let args = enc_cli.clone().into_encode_args();
-            let fin = std::fs::read(&cli.input).expect("failed to read input file");
+        Mode::EncodeOnly(enc_cli) => {
+            let dnn = enc_cli.encoder.to_dnn_options();
+            let files = enc_cli.files;
+            let args = enc_cli.encoder.into_encode_args();
+            let fin = std::fs::read(&files.input).expect("failed to read input file");
             let (output, _pre_skip) = opus_demo_encode(backend, &fin, args, &dnn);
-            std::fs::write(&cli.output, &output).expect("failed to write output file");
+            std::fs::write(&files.output, &output).expect("failed to write output file");
         }
-        Mode::DecodeOnly(ref dec_cli) => {
+        Mode::DecodeOnly(dec_cli) => {
             let dnn = dec_cli.to_dnn_options();
-            let args = dec_cli.clone().into_decode_args();
-            let fin = std::fs::read(&cli.input).expect("failed to read input file");
+            let files = dec_cli.files.clone();
+            let args = dec_cli.into_decode_args();
+            let fin = std::fs::read(&files.input).expect("failed to read input file");
             let output = opus_demo_decode(backend, &fin, args, &dnn);
-            std::fs::write(&cli.output, &output).expect("failed to write output file");
-        }
-        Mode::MultistreamEncodeDecode(ref ms_enc_cli) => {
-            let args = ms_enc_cli.clone().into_encode_args();
-            let fin = std::fs::read(&cli.input).expect("failed to read input file");
-            let (encoded, pre_skip) = opus_demo_encode_multistream(backend, &fin, args.clone());
-            let mut decoded = opus_demo_decode_multistream(
-                backend,
-                &encoded,
-                MultistreamDecodeArgs {
-                    sample_rate: args.sample_rate,
-                    layout: args.layout.clone(),
-                    options: args.options.common,
-                    complexity: None,
-                },
-            );
-            opus_demo_adjust_length_multistream(
-                &mut decoded,
-                pre_skip,
-                fin.len(),
-                args.sample_rate,
-                args.layout.channels,
-            );
-            std::fs::write(&cli.output, &decoded).expect("failed to write output file");
-        }
-        Mode::MultistreamEncodeOnly(ref ms_enc_cli) => {
-            let args = ms_enc_cli.clone().into_encode_args();
-            let fin = std::fs::read(&cli.input).expect("failed to read input file");
-            let (output, _pre_skip) = opus_demo_encode_multistream(backend, &fin, args);
-            std::fs::write(&cli.output, &output).expect("failed to write output file");
-        }
-        Mode::MultistreamDecodeOnly(ref ms_dec_cli) => {
-            let args = ms_dec_cli.clone().into_decode_args();
-            let fin = std::fs::read(&cli.input).expect("failed to read input file");
-            let output = opus_demo_decode_multistream(backend, &fin, args);
-            std::fs::write(&cli.output, &output).expect("failed to write output file");
+            std::fs::write(&files.output, &output).expect("failed to write output file");
         }
     }
 }
