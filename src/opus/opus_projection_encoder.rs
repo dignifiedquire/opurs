@@ -339,6 +339,8 @@ impl Encoder {
 
     /// Sets whether intensity stereo may invert the phase of a channel.
     ///
+    /// An encoder created with [`Application::RestrictedSilk`] ignores the setting.
+    ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.encoder.set_phase_inversion(phase_inversion);

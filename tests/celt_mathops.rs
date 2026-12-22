@@ -9,7 +9,7 @@ use std::{f32::consts::FRAC_2_PI, f64::consts::PI};
 /// Upstream C: celt/tests/test_unit_mathops.c
 use opurs::internals::{
     bitexact_cos, bitexact_log2tan, celt_atan2p_norm, celt_cos_norm2, celt_exp2, celt_float2int16,
-    celt_log2, celt_sqrt, float2int16,
+    celt_log2, celt_sqrt, float2int16, opus_select_arch,
 };
 
 ///
@@ -240,7 +240,7 @@ fn celt_float2int16_converts_like_float2int16_and_writes_only_cnt_samples() {
         }
 
         let mut output = [42i16; MAX_BUFFER_SIZE];
-        celt_float2int16(&input, &mut output, input.len());
+        celt_float2int16(&input, &mut output, input.len(), opus_select_arch());
 
         for (i, (&x, &converted)) in input.iter().zip(&output).enumerate() {
             assert_eq!(

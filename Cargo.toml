@@ -17,6 +17,7 @@ members = [
 ]
 
 [workspace.lints.clippy]
+mod_module_files = "deny"
 # Index loops mirror the upstream C loops they port.
 needless_range_loop = "allow"
 # MSRV 1.89 enables this lint (`as_chunks` is stable since 1.88). Its sites include the SIMD

@@ -141,7 +141,7 @@ mod rust_backend {
     use opurs::dred::{Dred, DredDecoder, Processing};
     use opurs::{
         Application, Bandwidth, Bitrate, Channels, Decoder, Dtx, Encoder, Error, Extensions,
-        InbandFec, Input, Mode, RateControl, SampleRate,
+        FrameDuration, InbandFec, Input, Mode, RateControl, SampleRate,
         internals::set_force_mode,
         multistream::{self, Layout},
         packet::Packet,
@@ -277,12 +277,11 @@ mod rust_backend {
             }
         }
         fn enc_set_expert_frame_duration(st: &mut Box<Encoder>, val: i32) {
-            let duration = if val == OPUS_FRAMESIZE_ARG {
-                None
-            } else {
-                Some(val.try_into().unwrap())
-            };
-            st.set_expert_frame_duration(duration);
+            if val == OPUS_FRAMESIZE_ARG {
+                st.set_expert_frame_duration(None);
+            } else if let Ok(duration) = FrameDuration::try_from(val) {
+                st.set_expert_frame_duration(Some(duration));
+            }
         }
         fn enc_set_qext(st: &mut Box<Encoder>, val: i32) {
             #[cfg(feature = "qext")]
@@ -291,13 +290,9 @@ mod rust_backend {
             } else {
                 Qext::Disabled
             });
+            // C without QEXT rejects the request and keeps its state.
             #[cfg(not(feature = "qext"))]
-            {
-                let _ = st;
-                if val != 0 {
-                    panic!("QEXT support requires the 'qext' feature");
-                }
-            }
+            let _ = (st, val);
         }
         fn enc_set_inband_fec(st: &mut Box<Encoder>, val: i32) {
             if let Ok(fec) = InbandFec::try_from(val) {
@@ -329,8 +324,13 @@ mod rust_backend {
             frame_size: i32,
             data: &mut [u8],
         ) -> i32 {
-            let channels = i32::from(st.channels()) as usize;
-            match st.encode(&pcm[..(frame_size as usize * channels)], data) {
+            let len = usize::try_from(frame_size)
+                .ok()
+                .and_then(|frame_size| frame_size.checked_mul(usize::from(st.channels() as u8)));
+            let Some(pcm) = len.and_then(|len| pcm.get(..len)) else {
+                return i32::from(Error::BadArg);
+            };
+            match st.encode(pcm, data) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }
@@ -370,13 +370,9 @@ mod rust_backend {
             if let Some(duration) = narrow(val) {
                 st.set_dred_duration(duration);
             }
+            // C without DRED rejects the request and keeps its state.
             #[cfg(not(feature = "dred"))]
-            {
-                let _ = st;
-                if val != 0 {
-                    panic!("DRED support requires the 'dred' feature");
-                }
-            }
+            let _ = (st, val);
         }
 
         fn enc_load_dnn_weights(st: &mut Box<Encoder>) -> Result<(), i32> {
@@ -594,12 +590,11 @@ mod rust_backend {
         }
 
         fn ms_enc_set_bandwidth(st: &mut Self::MSEncoder, val: i32) {
-            let bw = if val == OPUS_AUTO {
-                None
-            } else {
-                Some(val.try_into().unwrap())
-            };
-            st.set_bandwidth(bw);
+            if val == OPUS_AUTO {
+                st.set_bandwidth(None);
+            } else if let Ok(bw) = Bandwidth::try_from(val) {
+                st.set_bandwidth(Some(bw));
+            }
         }
 
         fn ms_enc_set_vbr(st: &mut Self::MSEncoder, val: i32) {
@@ -621,7 +616,9 @@ mod rust_backend {
         }
 
         fn ms_enc_set_inband_fec(st: &mut Self::MSEncoder, val: i32) {
-            st.set_inband_fec(InbandFec::try_from(val).unwrap());
+            if let Ok(fec) = InbandFec::try_from(val) {
+                st.set_inband_fec(fec);
+            }
         }
 
         fn ms_enc_set_packet_loss_perc(st: &mut Self::MSEncoder, val: i32) {
@@ -633,10 +630,13 @@ mod rust_backend {
         fn ms_enc_set_force_channels(st: &mut Self::MSEncoder, val: i32) {
             let ch = if val == OPUS_AUTO {
                 None
+            } else if let Ok(ch) = Channels::try_from(val) {
+                Some(ch)
             } else {
-                Some(val.try_into().unwrap())
+                return;
             };
-            st.set_force_channels(ch).unwrap();
+            // C rejects a channel count it cannot force and keeps the setting, as this does.
+            let _ = st.set_force_channels(ch);
         }
 
         fn ms_enc_set_dtx(st: &mut Self::MSEncoder, val: i32) {
@@ -654,13 +654,9 @@ mod rust_backend {
             } else {
                 Qext::Disabled
             });
+            // C without QEXT rejects the request and keeps its state.
             #[cfg(not(feature = "qext"))]
-            {
-                let _ = st;
-                if val != 0 {
-                    panic!("QEXT support requires the 'qext' feature");
-                }
-            }
+            let _ = (st, val);
         }
 
         fn ms_enc_get_lookahead(st: &mut Self::MSEncoder) -> i32 {
@@ -677,8 +673,13 @@ mod rust_backend {
             frame_size: i32,
             data: &mut [u8],
         ) -> i32 {
-            let frame_samples = frame_size as usize * st.layout().channels();
-            match st.encode(&pcm[..frame_samples], data) {
+            let len = usize::try_from(frame_size)
+                .ok()
+                .and_then(|frame_size| frame_size.checked_mul(st.layout().channels()));
+            let Some(pcm) = len.and_then(|len| pcm.get(..len)) else {
+                return i32::from(Error::BadArg);
+            };
+            match st.encode(pcm, data) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }

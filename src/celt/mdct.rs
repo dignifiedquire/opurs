@@ -9,8 +9,6 @@
     unused_assignments
 )]
 
-use std::ops::Neg as _;
-
 use num_complex::Complex;
 
 use crate::celt::kiss_fft::{KissFftState, opus_fft_impl};
@@ -22,6 +20,31 @@ pub struct MdctLookup<'a> {
     pub maxshift: i32,
     pub kfft: [&'a KissFftState<'a>; 4],
     pub trig: &'a [&'a [f32]; 4],
+}
+
+/// FFT size of the longest transform.
+const MAX_N4: usize = if cfg!(feature = "qext") { 960 } else { 480 };
+/// Largest FFT size of the short blocks in a transient frame.
+const SHORT_N4: usize = 120;
+
+/// Rotates the FFT output from both ends at once, its first half in `yp0` and its second in `yp1`.
+// Two arguments tell LLVM that the halves do not alias, and it vectorizes the loop only then.
+#[inline]
+fn post_rotate(yp0: &mut [Complex<f32>], yp1: &mut [Complex<f32>], trig: &[f32], scale: f32) {
+    let half = yp0.len();
+    let yp1 = &mut yp1[..half];
+    let (trig_real, trig_imag) = trig.split_at(2 * half);
+    let (re0, re1) = trig_real.split_at(half);
+    let (im0, im1) = trig_imag[..2 * half].split_at(half);
+    for i in 0..half {
+        let j = half - 1 - i;
+        let x0 = yp0[i];
+        let x1 = yp1[j];
+        let t0 = Complex::new(re0[i] * scale, im0[i] * scale);
+        let t1 = Complex::new(re1[j] * scale, im1[j] * scale);
+        yp0[i] = Complex::new(x0.im * t0.re + x0.re * t0.im, x1.im * t1.im - x1.re * t1.re);
+        yp1[j] = Complex::new(x1.im * t1.re + x1.re * t1.im, x0.im * t0.im - x0.re * t0.re);
+    }
 }
 
 /// Upstream C: celt/mdct.c:clt_mdct_forward_c
@@ -48,6 +71,7 @@ pub fn mdct_forward(
 
     debug_assert_eq!(window.len(), o);
     debug_assert_eq!(trig.len(), n2);
+    debug_assert_eq!(n4 % 2, 0);
 
     // TODO: make sure all callers pass the exactly-sized slice
     debug_assert!(input.len() >= n2 + o);
@@ -58,78 +82,94 @@ pub fn mdct_forward(
     debug_assert_eq!(o % 4, 0);
 
     let trig_real = &trig[..n4];
-    let trig_imag = &trig[n4..];
+    let trig_imag = &trig[n4..][..n4];
 
-    // n4 = mdct_size / 4; max 960 (QEXT 96kHz).
-    const MAX_N4: usize = 960;
-    debug_assert!(n4 <= MAX_N4);
-    let mut f = [Complex::ZERO; MAX_N4];
+    // With QEXT, C scales the post-rotation twiddles instead.
+    let (pre_scale, post_scale) = if cfg!(feature = "qext") {
+        (1.0, scale)
+    } else {
+        (scale, 1.0)
+    };
+
+    // A long buffer would cost a short transform a tenth of its time to zero.
+    let (mut short, mut long);
+    let f2: &mut [Complex<f32>] = if n4 <= SHORT_N4 {
+        short = [Complex::ZERO; SHORT_N4];
+        &mut short
+    } else {
+        long = [Complex::ZERO; MAX_N4];
+        &mut long
+    };
+    let f2 = &mut f2[..n4];
+
+    let mut pre_rotate = |x: Complex<f32>, t: Complex<f32>, rev: i16| {
+        f2[rev as usize] = pre_scale * (x * t);
+    };
 
     /* Consider the input to be composed of four blocks: [a, b, c, d] */
-    /* Window, shuffle, fold */
+    /* Window, shuffle, fold, pre-rotate */
     {
-        /* Head chunk (fh): indices 0..o4 */
-        for i in 0..o4 {
-            let w1 = window[o2 + 2 * i]; /* wtf */
-            let w2 = window[o2 - 1 - 2 * i]; /* whb */
-            let x1_n2 = input[n2 + o2 + 2 * i]; /* xt2f */
-            let x2 = input[n2 + o2 - 1 - 2 * i]; /* xt1b */
-            f[i].re = w2 * x1_n2 + w1 * x2;
+        let (wh, wt) = window.split_at(o2);
+        let (xh1, xh2) = input[..o].split_at(o2);
+        let (xt1, xt2) = input[n2..].split_at(o2);
+        let [wh, wt, xh1, xh2, xt1, xt2] =
+            [wh, wt, xh1, xh2, xt1, xt2].map(|half| &half.as_chunks::<2>().0[..o4]);
 
-            let x1 = input[o2 + 2 * i]; /* xh2f */
-            let x2_n2 = input[o2 - 1 - 2 * i]; /* xh1b */
-            f[i].im = w1 * x1 - w2 * x2_n2;
+        /* Head chunk: indices 0..o4 */
+        let (t0, t1, rev) = (&trig_real[..o4], &trig_imag[..o4], &st.bitrev[..o4]);
+        for i in 0..o4 {
+            let j = o4 - 1 - i;
+            let w1 = wt[i][0];
+            let w2 = wh[j][1];
+            let re = w2 * xt2[i][0] + w1 * xt1[j][1];
+            let im = w1 * xh2[i][0] - w2 * xh1[j][1];
+            pre_rotate(Complex::new(re, im), Complex::new(t0[i], t1[i]), rev[i]);
         }
 
-        /* Middle chunk (fmid): indices o4..(n4-o4) */
+        /* Middle chunk: indices o4..(n4-o4) */
         let mid_len = n4 - o2; /* = n4 - 2*o4 */
-        for i in 0..mid_len {
-            f[o4 + i].re = input[n2 - 1 - 2 * i]; /* xmidb */
-            f[o4 + i].im = input[o + 2 * i]; /* xmidf */
+        let (t0, t1) = (&trig_real[o4..][..mid_len], &trig_imag[o4..][..mid_len]);
+        let rev = &st.bitrev[o4..][..mid_len];
+        let xf = input[o..].chunks_exact(2);
+        let xb = input[..n2].rchunks_exact(2);
+        for (i, (xf, xb)) in (0..mid_len).zip(xf.zip(xb)) {
+            pre_rotate(
+                Complex::new(xb[1], xf[0]),
+                Complex::new(t0[i], t1[i]),
+                rev[i],
+            );
         }
 
-        /* Tail chunk (ft): indices (n4-o4)..n4 */
+        /* Tail chunk: indices (n4-o4)..n4 */
+        let (t0, t1) = (&trig_real[n4 - o4..][..o4], &trig_imag[n4 - o4..][..o4]);
+        let rev = &st.bitrev[n4 - o4..][..o4];
         for i in 0..o4 {
-            let w1 = window[2 * i]; /* whf */
-            let w2 = window[o - 1 - 2 * i]; /* wtb */
-            let x1_n2 = input[2 * i]; /* xh1f */
-            let x2 = input[o - 1 - 2 * i]; /* xh2b */
-            f[n4 - o4 + i].re = -(w1 * x1_n2) + w2 * x2;
-
-            let x1 = input[n2 + 2 * i]; /* xt1f */
-            let x2_n2 = input[n2 + o - 1 - 2 * i]; /* xt2b */
-            f[n4 - o4 + i].im = w2 * x1 + w1 * x2_n2;
-        }
-    }
-
-    let mut f2 = [Complex::ZERO; MAX_N4];
-
-    /* Pre-rotation */
-    {
-        for i in 0..n4 {
-            let t = Complex::new(trig_real[i], trig_imag[i]);
-            // With QEXT, C scales the post-rotation twiddles instead.
-            #[cfg(feature = "qext")]
-            let yc = f[i] * t;
-            #[cfg(not(feature = "qext"))]
-            let yc = scale * (f[i] * t);
-            f2[st.bitrev[i] as usize] = yc;
+            let j = o4 - 1 - i;
+            let w1 = wh[i][0];
+            let w2 = wt[j][1];
+            let re = -(w1 * xh1[i][0]) + w2 * xh2[j][1];
+            let im = w2 * xt1[i][0] + w1 * xt2[j][1];
+            pre_rotate(Complex::new(re, im), Complex::new(t0[i], t1[i]), rev[i]);
         }
     }
 
     /* N/4 complex FFT, does not downscale anymore */
-    opus_fft_impl(st, &mut f2[..n4]);
+    opus_fft_impl(st, f2);
 
     /* Post-rotate */
-    {
-        for i in 0..n4 {
-            #[cfg(feature = "qext")]
-            let t = Complex::new(trig_real[i] * scale, trig_imag[i] * scale);
-            #[cfg(not(feature = "qext"))]
-            let t = Complex::new(trig_real[i], trig_imag[i]);
-            let yc = (f2[i] * t).conj().neg();
-            out[2 * i * output_stride] = yc.re;
-            out[(n2 - 1 - 2 * i) * output_stride] = yc.im;
+    if output_stride == 1 {
+        let (yp0, yp1) = f2.split_at_mut(n4 / 2);
+        post_rotate(yp0, yp1, trig, post_scale);
+        let y: &[f32] = bytemuck::cast_slice(f2);
+        for (out, &y) in out[..n2].iter_mut().zip(y.iter().rev()) {
+            *out = y;
+        }
+    } else {
+        let t = trig_real.iter().zip(trig_imag);
+        for (i, (x, (&t0, &t1))) in f2.iter().zip(t).enumerate() {
+            let t = Complex::new(t0 * post_scale, t1 * post_scale);
+            out[2 * i * output_stride] = x.im * t.im - x.re * t.re;
+            out[(n2 - 1 - 2 * i) * output_stride] = x.re * t.im + x.im * t.re;
         }
     }
 }
@@ -153,18 +193,21 @@ pub fn mdct_backward(
     let o = overlap;
     let o2 = overlap / 2;
 
-    debug_assert_eq!(l.kfft[shift].nfft, n4);
+    let st = l.kfft[shift];
+    debug_assert_eq!(st.nfft, n4);
 
     debug_assert_eq!(window.len(), o);
     debug_assert_eq!(trig.len(), n2);
+    debug_assert_eq!(n4 % 2, 0);
 
     debug_assert_eq!(input.len(), n2 * input_stride);
+    let input = &input[..n2 * input_stride];
 
     debug_assert_eq!(out.len(), n2 + o);
     let out = &mut out[..n2 + o];
 
     let trig_real = &trig[..n4];
-    let trig_imag = &trig[n4..];
+    let trig_imag = &trig[n4..][..n4];
 
     let outmid_scalar = &mut out[o2..][..n2];
 
@@ -173,63 +216,36 @@ pub fn mdct_backward(
 
     /* Pre-rotate */
     {
-        for i in 0..n4 {
-            let xr = input[2 * i * input_stride]; /* xf: even indices */
-            let xi = input[(n2 - 1 - 2 * i) * input_stride]; /* xb: odd indices reversed */
+        let bitrev = &st.bitrev[..n4];
+        let xf = input.chunks_exact(2 * input_stride); /* even indices */
+        let xb = input.rchunks_exact(2 * input_stride); /* odd indices reversed */
+        for (i, (xf, xb)) in (0..n4).zip(xf.zip(xb)) {
+            let x = Complex::new(xf[0], xb[input_stride]);
             let t = Complex::new(trig_real[i], trig_imag[i]);
-            let x = Complex::new(xr, xi);
-            let y = x * t;
-            outmid[l.kfft[shift].bitrev[i] as usize] = y;
+            outmid[bitrev[i] as usize] = x * t;
         }
     }
-    opus_fft_impl(l.kfft[shift], outmid);
+    opus_fft_impl(st, outmid);
 
     /* Post-rotate and de-shuffle from both ends of the buffer at once to make
     it in-place. */
-    /* Loop to (N4+1)>>1 to handle odd N4. When N4 is odd, the
-    middle pair will be computed twice. */
-    // additional asserts to maybe help the optimizer remove bounds checks
-    debug_assert_eq!(outmid.len(), n4);
-    debug_assert_eq!(trig_real.len(), n4);
-    debug_assert_eq!(trig_imag.len(), n4);
-    for i in 0..n4.div_ceil(2) {
-        // NB: unlike the loops in ctl_mdct_forward_c, the yp0 and yp1 "pointers" are NOT disjoint because they are stepped only by 1
-        // so yp0 and yp1 can alias, especially when N4 is odd
-        let yp0 = i;
-        let yp1 = n4 - i - 1;
-
-        fn swap(Complex { re, im }: Complex<f32>) -> Complex<f32> {
-            Complex { re: im, im: re }
-        }
-
-        /* We swap real and imag because we're using an FFT instead of an IFFT. */
-        let x = swap(outmid[yp0]);
-        let t = swap(Complex::new(trig_real[i], trig_imag[i]));
-        /* We'd scale up by 2 here, but instead it's done when mixing the windows */
-        let y = swap(x * t);
-
-        /* We swap real and imag because we're using an FFT instead of an IFFT. */
-        let x = swap(outmid[yp1]);
-        outmid[yp0].re = y.re;
-        outmid[yp1].im = y.im;
-
-        let t = swap(Complex::new(trig_real[n4 - i - 1], trig_imag[n4 - i - 1]));
-        /* We'd scale up by 2 here, but instead it's done when mixing the windows */
-        let y = swap(x * t);
-        outmid[yp1].re = y.re;
-        outmid[yp0].im = y.im;
-    }
+    let (yp0, yp1) = outmid.split_at_mut(n4 / 2);
+    post_rotate(yp0, yp1, trig, 1.0);
 
     /* Mirror on both sides for TDAC */
     {
+        let (yp1, xp1) = out[..o].split_at_mut(o2);
+        let (wp1, wp2) = window.split_at(o2);
+        // Lengths that LLVM knows to be equal let it vectorize the loop.
+        let (xp1, wp2) = (&mut xp1[..o2], &wp2[..o2]);
         for i in 0..o2 {
-            let j = o - 1 - i;
-            let x1 = out[j];
-            let x2 = out[i];
-            let wf = window[i];
-            let wb = window[j];
-            out[i] = wb * x2 - wf * x1;
-            out[j] = wf * x2 + wb * x1;
+            let j = o2 - 1 - i;
+            let x1 = xp1[j];
+            let x2 = yp1[i];
+            let wf = wp1[i];
+            let wb = wp2[j];
+            yp1[i] = wb * x2 - wf * x1;
+            xp1[j] = wf * x2 + wb * x1;
         }
     }
 }

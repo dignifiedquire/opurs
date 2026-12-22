@@ -353,6 +353,8 @@ enum Error {
     EmptyManifest { path: PathBuf },
     #[error("building the thread pool: {0}")]
     ThreadPool(#[from] rayon::ThreadPoolBuildError),
+    #[error(transparent)]
+    Demo(#[from] opurs_tools::demo::Error),
 }
 
 unsafe extern "C" {
@@ -1887,13 +1889,13 @@ fn run_test(
                 &test_vector.encoded,
                 decode_args,
                 &no_dnn,
-            );
+            )?;
             let rust_decoded = opus_demo_decode(
                 OpusBackend::Rust,
                 &test_vector.encoded,
                 decode_args,
                 &no_dnn,
-            );
+            )?;
 
             if let Some(dump_directory) = dump_directory {
                 let name_base = format!(
@@ -1959,7 +1961,7 @@ fn run_test(
                 &test_vector.encoded,
                 decode_args,
                 &no_dnn,
-            );
+            )?;
 
             if test_vector.suite == VectorSuite::DredOpus {
                 if !matches!(channels, Channels::Mono) || usize::from(sample_rate) != 16_000 {
@@ -1978,7 +1980,7 @@ fn run_test(
                     &test_vector.encoded,
                     decode_args,
                     &no_dnn,
-                );
+                )?;
                 if !upstream_decoded.len().is_multiple_of(2) {
                     return Ok(TestResult::fail(
                         "invalid upstream PCM byte alignment for dred-opus comparison",
@@ -2128,9 +2130,9 @@ fn run_test(
             let no_dnn = DnnOptions::default();
 
             let (upstream_encoded, pre_skip) =
-                opus_demo_encode(OpusBackend::Upstream, true_decoded, encode_args, &no_dnn);
+                opus_demo_encode(OpusBackend::Upstream, true_decoded, encode_args, &no_dnn)?;
             let (rust_encoded, rust_pre_skip) =
-                opus_demo_encode(OpusBackend::Rust, true_decoded, encode_args, &no_dnn);
+                opus_demo_encode(OpusBackend::Rust, true_decoded, encode_args, &no_dnn)?;
 
             if rust_pre_skip != pre_skip {
                 return Ok(TestResult::fail(format!(
@@ -2163,9 +2165,9 @@ fn run_test(
                     &upstream_encoded,
                     decode_args,
                     &no_dnn,
-                );
+                )?;
                 let rust_decoded =
-                    opus_demo_decode(OpusBackend::Upstream, &rust_encoded, decode_args, &no_dnn);
+                    opus_demo_decode(OpusBackend::Upstream, &rust_encoded, decode_args, &no_dnn)?;
 
                 write_file(
                     dump_directory.join(format!("{}_upstream.dec", name_base)),
@@ -2210,9 +2212,9 @@ fn run_test(
             let dnn = DnnOptions::default();
 
             let (upstream_encoded, pre_skip) =
-                opus_demo_encode(OpusBackend::Upstream, true_decoded, encode_args, &dnn);
+                opus_demo_encode(OpusBackend::Upstream, true_decoded, encode_args, &dnn)?;
             let (rust_encoded, rust_pre_skip) =
-                opus_demo_encode(OpusBackend::Rust, true_decoded, encode_args, &dnn);
+                opus_demo_encode(OpusBackend::Rust, true_decoded, encode_args, &dnn)?;
 
             if rust_pre_skip != pre_skip {
                 return Ok(TestResult::fail(format!(
@@ -2271,9 +2273,9 @@ fn run_test(
                 &test_vector.encoded,
                 decode_args,
                 &dnn,
-            );
+            )?;
             let rust_decoded =
-                opus_demo_decode(OpusBackend::Rust, &test_vector.encoded, decode_args, &dnn);
+                opus_demo_decode(OpusBackend::Rust, &test_vector.encoded, decode_args, &dnn)?;
 
             if let Some(dump_directory) = dump_directory {
                 let name_base = format!(
@@ -2332,12 +2334,12 @@ fn run_test(
                 OpusBackend::Upstream,
                 &multistream_case.pcm,
                 encode_args.clone(),
-            );
+            )?;
             let (rust_encoded, rust_pre_skip) = opus_demo_encode_multistream(
                 OpusBackend::Rust,
                 &multistream_case.pcm,
                 encode_args.clone(),
-            );
+            )?;
 
             if rust_pre_skip != upstream_pre_skip {
                 return Ok(TestResult::fail(format!(
@@ -2368,12 +2370,12 @@ fn run_test(
                 OpusBackend::Upstream,
                 &upstream_encoded,
                 decode_args.clone(),
-            );
+            )?;
             let rust_decoded = opus_demo_decode_multistream(
                 OpusBackend::Rust,
                 &upstream_encoded,
                 decode_args.clone(),
-            );
+            )?;
             if upstream_decoded != rust_decoded {
                 let Some((max_diff, mean_diff)) =
                     pcm_i16_diff_stats(&upstream_decoded, &rust_decoded)
@@ -2394,9 +2396,9 @@ fn run_test(
                 OpusBackend::Upstream,
                 &rust_encoded,
                 decode_args.clone(),
-            );
+            )?;
             let rust_decoded_from_rust =
-                opus_demo_decode_multistream(OpusBackend::Rust, &rust_encoded, decode_args);
+                opus_demo_decode_multistream(OpusBackend::Rust, &rust_encoded, decode_args)?;
             if upstream_decoded_from_rust != rust_decoded_from_rust {
                 let Some((max_diff, mean_diff)) =
                     pcm_i16_diff_stats(&upstream_decoded_from_rust, &rust_decoded_from_rust)
@@ -2562,7 +2564,10 @@ fn run_test(
                     )));
                 }
 
-                rust_enc.set_bitrate(OpusBitrate::BitsPerSecond(projection_case.bitrate));
+                let Ok(bitrate) = OpusBitrate::try_from(projection_case.bitrate as i32) else {
+                    return Ok(TestResult::fail("projection bitrate out of range"));
+                };
+                rust_enc.set_bitrate(bitrate);
                 let c_ret = unsafe {
                     opus_projection_encoder_ctl(
                         c_enc,
@@ -3145,7 +3150,12 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
                 args.strict_bitexact,
             )
         }))
-        .unwrap_or_else(|_| Ok(TestResult::fail("panic while running test")))?;
+        .unwrap_or_else(|_| Ok(TestResult::fail("panic while running test")));
+        // A codec failure fails this vector, while an I/O error stops the run.
+        let test_result = match test_result {
+            Err(Error::Demo(error)) => TestResult::fail(error.to_string()),
+            other => other?,
+        };
 
         Ok(TestExecution {
             suite: test_vector.suite,

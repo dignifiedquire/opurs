@@ -5,8 +5,8 @@
 use crate::{
     arch::Arch,
     celt::bands::{
-        SPREAD_AGGRESSIVE, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies, haar1,
-        hysteresis_decision, normalise_bands, quant_all_bands, spreading_decision,
+        BAND_SCRATCH_LEN, SPREAD_AGGRESSIVE, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies,
+        haar1, hysteresis_decision, normalise_bands, quant_all_bands, spreading_decision,
     },
 };
 
@@ -349,14 +349,16 @@ impl OpusCustomEncoder {
 
     /// Sets the bitrate, clamped to 750 kb/s per channel, as upstream's `OPUS_SET_BITRATE` does.
     ///
-    /// Upstream rejects `Bitrate::Auto` and rates of 500 or less, so those leave the bitrate
-    /// unchanged.
-    pub fn set_bitrate(&mut self, bitrate: Bitrate) {
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
+    pub fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
         let bitrate = i32::from(bitrate);
         if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
-            return;
+            return Err(Error::BadArg);
         }
         self.bitrate = bitrate.min(750000 * self.channels);
+        Ok(())
     }
 }
 
@@ -765,12 +767,25 @@ pub(crate) fn celt_preemphasis(
     let coef0: f32 = coef[0];
     m = *mem;
     if coef[1] == 0 as f32 && upsample == 1 && clip == 0 {
-        i = 0;
-        while i < n_i32 {
-            let x: f32 = pcmp[(coded_channels * i) as usize] * CELT_SIG_SCALE;
-            inp[i as usize] = x - m;
+        let inp = &mut inp[..n_i32 as usize];
+        let mut filter = |out: &mut f32, pcm: f32| {
+            let x = pcm * CELT_SIG_SCALE;
+            *out = x - m;
             m = coef0 * x;
-            i += 1;
+        };
+        if coded_channels == 2 {
+            // The second channel's slice starts one sample in, so its last frame is a lone sample.
+            let (frames, last) = pcmp.as_chunks::<2>();
+            for (out, &[pcm, _]) in inp.iter_mut().zip(frames) {
+                filter(out, pcm);
+            }
+            for (out, &pcm) in inp.iter_mut().skip(frames.len()).zip(last) {
+                filter(out, pcm);
+            }
+        } else {
+            for (out, &pcm) in inp.iter_mut().zip(pcmp) {
+                filter(out, pcm);
+            }
         }
         *mem = m;
         return;
@@ -822,6 +837,11 @@ pub(crate) fn celt_preemphasis(
     }
     *mem = m;
 }
+/// Returns the sum of the samples' magnitudes, added in order.
+fn sum_magnitudes(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0, |sum, x| sum + x.abs())
+}
+
 /// Upstream C: celt/celt_encoder.c:l1_metric
 fn l1_metric(tmp: &[f32], n_i32: i32, lm: i32, bias: f32) -> f32 {
     let mut l1: f32 = 0 as f32;
@@ -2036,14 +2056,12 @@ pub(crate) fn run_prefilter(
         in_0[in_dst..in_dst + overlap as usize]
             .copy_from_slice(&st.in_mem[c * overlap as usize..(c + 1) * overlap as usize]);
         // Measure energy before comb filter
-        for i in 0..n_i32 as usize {
-            before[c] += in_0[c * (n_i32 + overlap) as usize + overlap as usize + i].abs();
-        }
+        let in_base = in_dst + overlap as usize;
+        let in_slice = &mut in_0[in_base..in_base + n_i32 as usize];
+        before[c] = sum_magnitudes(in_slice);
         {
             let pre_base = c * pre_chan_len;
             let pre_slice = &_pre[pre_base..pre_base + pre_chan_len];
-            let in_base = c * (n_i32 + overlap) as usize + overlap as usize;
-            let in_slice = &mut in_0[in_base..in_base + n_i32 as usize];
             if offset != 0 {
                 comb_filter(
                     in_slice,
@@ -2080,9 +2098,7 @@ pub(crate) fn run_prefilter(
             );
         }
         // Measure energy after comb filter
-        for i in 0..n_i32 as usize {
-            after[c] += in_0[c * (n_i32 + overlap) as usize + overlap as usize + i].abs();
-        }
+        after[c] = sum_magnitudes(in_slice);
     }
 
     // Check if comb filter made things worse
@@ -3670,6 +3686,7 @@ pub fn celt_encode_with_ec<'b>(
 
     // Residual quantisation
     let mut collapse_masks = [0u8; MAX_C_BANDS];
+    let mut band_scratch = [0.0f32; BAND_SCRATCH_LEN];
 
     #[cfg(feature = "qext")]
     let ext_total_bits = if qext_bytes > 0 {
@@ -3704,6 +3721,7 @@ pub fn celt_encode_with_ec<'b>(
             st.complexity,
             st.arch,
             st.disable_inv,
+            &mut band_scratch,
             #[cfg(feature = "qext")]
             &mut ext_enc,
             #[cfg(feature = "qext")]
@@ -3738,6 +3756,7 @@ pub fn celt_encode_with_ec<'b>(
             st.complexity,
             st.arch,
             st.disable_inv,
+            &mut band_scratch,
             #[cfg(feature = "qext")]
             &mut ext_enc,
             #[cfg(feature = "qext")]
@@ -3821,6 +3840,7 @@ pub fn celt_encode_with_ec<'b>(
                     st.complexity,
                     st.arch,
                     st.disable_inv,
+                    &mut band_scratch,
                     &mut dummy_enc,
                     &zeros,
                     0,
@@ -3851,6 +3871,7 @@ pub fn celt_encode_with_ec<'b>(
                     st.complexity,
                     st.arch,
                     st.disable_inv,
+                    &mut band_scratch,
                     &mut dummy_enc,
                     &zeros,
                     0,
