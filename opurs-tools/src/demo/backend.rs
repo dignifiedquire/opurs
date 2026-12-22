@@ -278,9 +278,9 @@ mod rust_backend {
         }
         fn enc_set_expert_frame_duration(st: &mut Box<Encoder>, val: i32) {
             if val == OPUS_FRAMESIZE_ARG {
-                st.set_expert_frame_duration(None);
+                st.set_frame_duration(None);
             } else if let Ok(duration) = FrameDuration::try_from(val) {
-                st.set_expert_frame_duration(Some(duration));
+                st.set_frame_duration(Some(duration));
             }
         }
         fn enc_set_qext(st: &mut Box<Encoder>, val: i32) {
@@ -301,7 +301,7 @@ mod rust_backend {
         }
         fn enc_set_packet_loss_perc(st: &mut Box<Encoder>, val: i32) {
             if let Some(loss) = narrow(val) {
-                st.set_packet_loss_perc(loss);
+                st.set_packet_loss(loss);
             }
         }
         fn enc_set_force_mode(st: &mut Box<Encoder>, val: i32) {
@@ -623,7 +623,7 @@ mod rust_backend {
 
         fn ms_enc_set_packet_loss_perc(st: &mut Self::MSEncoder, val: i32) {
             if let Some(value) = narrow(val) {
-                st.set_packet_loss_perc(value);
+                st.set_packet_loss(value);
             }
         }
 

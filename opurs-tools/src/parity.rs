@@ -982,11 +982,11 @@ impl EncoderState {
             vbr_constraint: vbr.constraint_of(rate_control),
             force_channels: encoder.force_channels().map_or(OPUS_AUTO, i32::from),
             inband_fec: i32::from(encoder.inband_fec()),
-            packet_loss_perc: i32::from(encoder.packet_loss_perc().get()),
+            packet_loss_perc: i32::from(encoder.packet_loss().get()),
             dtx: i32::from(encoder.dtx()),
             lsb_depth: i32::from(encoder.lsb_depth().get()),
             expert_frame_duration: encoder
-                .expert_frame_duration()
+                .frame_duration()
                 .map_or(OPUS_FRAMESIZE_ARG, i32::from),
             prediction_disabled: i32::from(encoder.prediction()),
             phase_inversion_disabled: i32::from(encoder.phase_inversion()),
@@ -1145,16 +1145,16 @@ impl EncoderPair {
             EncoderControl::InbandFec(v) => {
                 set_or_reject(InbandFec::try_from(v), |fec| rust.set_inband_fec(fec))
             }
-            EncoderControl::PacketLossPerc(v) => set_or_reject(narrow::<PacketLoss>(v), |loss| {
-                rust.set_packet_loss_perc(loss)
-            }),
+            EncoderControl::PacketLossPerc(v) => {
+                set_or_reject(narrow::<PacketLoss>(v), |loss| rust.set_packet_loss(loss))
+            }
             EncoderControl::Dtx(v) => set_or_reject(Dtx::try_from(v), |dtx| rust.set_dtx(dtx)),
             EncoderControl::LsbDepth(v) => {
                 set_or_reject(narrow::<LsbDepth>(v), |depth| rust.set_lsb_depth(depth))
             }
             EncoderControl::ExpertFrameDuration(v) => set_or_reject(
                 to_option::<FrameDuration>(v, OPUS_FRAMESIZE_ARG),
-                |duration| rust.set_expert_frame_duration(duration),
+                |duration| rust.set_frame_duration(duration),
             ),
             EncoderControl::PredictionDisabled(v) => {
                 set_or_reject(Prediction::try_from(v), |prediction| {

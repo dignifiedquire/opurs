@@ -487,9 +487,9 @@ impl Encoder {
     /// Sets the expected packet loss percentage of every stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
+    pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         for encoder in &mut self.encoders {
-            encoder.set_packet_loss_perc(loss);
+            encoder.set_packet_loss(loss);
         }
     }
 
@@ -530,7 +530,7 @@ impl Encoder {
     /// Sets the duration of each coded frame, or follows the input with `None`.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn set_expert_frame_duration(&mut self, duration: Option<FrameDuration>) {
+    pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         // Upstream leaves the streams' durations unchanged.
         self.variable_duration = duration;
     }
@@ -643,10 +643,10 @@ impl Encoder {
     /// Returns the expected packet loss percentage of the first stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn packet_loss_perc(&self) -> PacketLoss {
+    pub fn packet_loss(&self) -> PacketLoss {
         self.encoders.first().map_or(
             PacketLoss::saturating_from(0),
-            opus_encoder::Encoder::packet_loss_perc,
+            opus_encoder::Encoder::packet_loss,
         )
     }
 
@@ -681,7 +681,7 @@ impl Encoder {
     /// Returns the frame duration setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn expert_frame_duration(&self) -> Option<FrameDuration> {
+    pub fn frame_duration(&self) -> Option<FrameDuration> {
         self.variable_duration
     }
 
