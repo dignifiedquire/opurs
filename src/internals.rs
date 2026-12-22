@@ -168,12 +168,12 @@ pub mod hot_functions {
         arch::{Arch, opus_select_arch},
         celt::{
             celt_encoder::{self, OpusCustomEncoder},
-            vq::PvqSearchScratch,
+            vq::PVQ_SEARCH_SCRATCH_LEN,
         },
     };
     pub use crate::{
         celt::{
-            bands::{BAND_SCRATCH_LEN, quant_all_bands},
+            bands::{BAND_ENCODE_SCRATCH_LEN, quant_all_bands},
             celt_decoder::deemphasis,
             celt_encoder::transient_analysis,
             cwrs::{decode_pulses, encode_pulses},
@@ -221,6 +221,7 @@ pub mod hot_functions {
         pub fn run(&mut self, frame: &mut [f32], n: i32) -> (i32, f32) {
             let encoder = &mut self.0;
             let analysis = encoder.analysis;
+            let mut scratch = std::mem::take(&mut encoder.scratch);
             let (mut pitch, mut gain, mut quantized_gain) = (0, 0.0, 0);
             celt_encoder::run_prefilter(
                 encoder,
@@ -237,7 +238,9 @@ pub mod hot_functions {
                 &analysis,
                 -1.0,
                 0.0,
+                &mut scratch,
             );
+            encoder.scratch = scratch;
             encoder.prefilter_period = pitch;
             encoder.prefilter_gain = gain;
             (pitch, gain)
@@ -245,11 +248,11 @@ pub mod hot_functions {
     }
 
     /// A PVQ search in scratch kept across bands, as the encoder runs it.
-    pub struct PvqSearch(PvqSearchScratch);
+    pub struct PvqSearch([f32; PVQ_SEARCH_SCRATCH_LEN]);
 
     impl Default for PvqSearch {
         fn default() -> PvqSearch {
-            PvqSearch(PvqSearchScratch::new())
+            PvqSearch([0.0; PVQ_SEARCH_SCRATCH_LEN])
         }
     }
 

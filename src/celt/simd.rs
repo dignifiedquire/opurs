@@ -42,48 +42,30 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: 
     super::pitch::xcorr_kernel_scalar(x, y, sum, len);
 }
 
-/// SIMD-accelerated inner product.
+/// SIMD-accelerated inner products.
 /// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
 #[inline(always)]
-pub fn celt_inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
+pub(crate) fn inner_prods<const N: usize>(
+    pairs: [(&[f32], &[f32]); N],
+    n: usize,
+    arch: Arch,
+) -> [f32; N] {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected. The kernel checks that x and y hold n values.
-        return unsafe { aarch64::celt_inner_prod_neon(x, y, n) };
+        // was selected.
+        return unsafe { aarch64::inner_prods_neon(pairs, n) };
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse() {
         // SAFETY: `arch.has_sse()` holds only when runtime detection found SSE, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::celt_inner_prod_sse(x, y, n) };
+        return unsafe { x86::inner_prods_sse(pairs, n) };
     }
 
     let _ = arch;
-    super::pitch::celt_inner_prod_scalar(x, y, n)
-}
-
-/// SIMD-accelerated dual inner product.
-/// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
-#[inline(always)]
-pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch) -> (f32, f32) {
-    #[cfg(target_arch = "aarch64")]
-    if arch.has_neon() {
-        // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
-        // was selected. The kernel checks that x, y01 and y02 hold n values.
-        return unsafe { aarch64::dual_inner_prod_neon(x, y01, y02, n) };
-    }
-
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    if arch.has_sse() {
-        // SAFETY: `arch.has_sse()` holds only when runtime detection found SSE, because other
-        // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::dual_inner_prod_sse(x, y01, y02, n) };
-    }
-
-    let _ = arch;
-    super::pitch::dual_inner_prod_scalar(x, y01, y02, n)
+    super::pitch::inner_prods_scalar(pairs, n)
 }
 
 /// SIMD-accelerated pitch cross-correlation.
@@ -130,7 +112,7 @@ fn celt_pitch_xcorr_c(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch:
         i += 4;
     }
     while i < max_pitch {
-        xcorr[i] = celt_inner_prod(x, &y[i..], len, arch);
+        [xcorr[i]] = inner_prods([(x, &y[i..])], len, arch);
         i += 1;
     }
 }
@@ -246,7 +228,7 @@ pub(crate) fn op_pvq_search_in(
     k: i32,
     n: i32,
     arch: Arch,
-    scratch: &mut super::vq::PvqSearchScratch,
+    scratch: &mut [f32],
 ) -> f32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {
@@ -256,19 +238,11 @@ pub(crate) fn op_pvq_search_in(
             // crates cannot construct a SIMD tier of `Arch`.
             return unsafe { x86::op_pvq_search_sse2(x, iy, k, n) };
         }
+        let (x_copy, rest) = scratch.split_at_mut(len);
+        let (y, signy) = rest.split_at_mut(len);
         // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe {
-            x86::op_pvq_search_sse2_in(
-                x,
-                iy,
-                k,
-                n,
-                &mut scratch.x[..len],
-                &mut scratch.y[..len],
-                &mut scratch.signy[..len],
-            )
-        };
+        return unsafe { x86::op_pvq_search_sse2_in(x, iy, k, n, x_copy, y, &mut signy[..len]) };
     }
 
     let _ = arch;

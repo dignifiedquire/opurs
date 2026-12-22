@@ -8,9 +8,9 @@ use opurs::{
     internals::{
         DownmixInput, SPREAD_NORMAL, celt_float2int16, ec_dec_init, ec_enc_done, ec_enc_init,
         hot_functions::{
-            BAND_SCRATCH_LEN, KissFftCpx, Prefilter, PvqSearch, bits2pulses, celt_preemphasis,
-            dc_reject, decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff,
-            pulses2bits, quant_all_bands, transient_analysis,
+            BAND_ENCODE_SCRATCH_LEN, KissFftCpx, Prefilter, PvqSearch, bits2pulses,
+            celt_preemphasis, dc_reject, decode_pulses, deemphasis, downmix_and_resample,
+            encode_pulses, hp_cutoff, pulses2bits, quant_all_bands, transient_analysis,
         },
         mdct_backward, mdct_forward, opus_custom_mode_create, opus_fft_c, opus_select_arch,
         pitch_downsample,
@@ -313,6 +313,7 @@ pub fn bench_transient_analysis(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let inputs = interleave_windows(&signal.preemphasize());
         let [n, channels] = black_box([(FRAME_SIZE + OVERLAP) as i32, signal.channels as i32]);
+        let mut scratch = [0.0; FRAME_SIZE + OVERLAP];
         compare(
             c,
             "transient_analysis",
@@ -330,6 +331,7 @@ pub fn bench_transient_analysis(c: &mut Criterion) {
                     &mut 0,
                     -1.0,
                     0.0,
+                    &mut scratch,
                 )
             },
             // SAFETY: `input` holds `n` samples of each channel, one channel after the other, and
@@ -750,7 +752,7 @@ pub fn bench_quant_all_bands(c: &mut Criterion) {
     let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, arch, c_arch) = (create_c_mode(), opus_select_arch(), select_c_arch());
 
-    let mut scratch = vec![0.0; BAND_SCRATCH_LEN];
+    let mut scratch = vec![0.0; BAND_ENCODE_SCRATCH_LEN];
     let mut run = |encode: i32,
                    [x, y]: &mut [Vec<f32>; 2],
                    masks: &mut [u8; 2 * BANDS],

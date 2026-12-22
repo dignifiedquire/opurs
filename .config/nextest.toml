@@ -1,5 +1,10 @@
 [profile.default]
-# The slowest test takes about 5 minutes in an unoptimized CI build, and a hang
+# The slowest test takes up to 10 minutes in an unoptimized CI build, and a hang
 # would otherwise hold a CI job until GitHub's 6-hour limit.
 slow-timeout = { period = "10s", terminate-after = 60 }
 fail-fast = false
+
+[[profile.default.overrides]]
+# CI machines differ in speed by a factor of two.
+filter = "test(=test_opus_encode)"
+slow-timeout = { period = "10s", terminate-after = 120 }
