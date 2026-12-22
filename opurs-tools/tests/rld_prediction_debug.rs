@@ -77,13 +77,13 @@ fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
             ) as usize
         };
         if rust_len != c_len || rust_out[..rust_len] != c_out[..c_len] {
-            // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
+            // SAFETY: `c_enc` is a live C encoder and is not used again.
             unsafe { opus_encoder_destroy(c_enc) };
             return Some((frame_idx, rust_len, c_len));
         }
     }
 
-    // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C encoder and is not used again.
     unsafe { opus_encoder_destroy(c_enc) };
     None
 }

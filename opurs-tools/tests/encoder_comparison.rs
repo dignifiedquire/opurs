@@ -96,7 +96,7 @@ fn compare_encoder_frame_by_frame() {
         }
     }
 
-    // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C encoder and is not used again.
     unsafe {
         opus_encoder_destroy(c_enc);
     }
@@ -173,7 +173,7 @@ fn compare_encoder_low_bitrate() {
         }
     }
 
-    // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C encoder and is not used again.
     unsafe {
         opus_encoder_destroy(c_enc);
     }

@@ -380,7 +380,7 @@ fn decode_single_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32
         // the live local `rng`.
         unsafe { c_opus_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _) };
     assert_eq!(rng_ret, 0, "c get final range failed: {rng_ret}");
-    // SAFETY: `dec` is a live C decoder, and nothing uses it after this call.
+    // SAFETY: `dec` is a live C decoder and is not used again.
     unsafe { c_opus_decoder_destroy(dec) };
     (ret, pcm, rng)
 }
@@ -451,7 +451,7 @@ fn decode_ms_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
         c_opus_multistream_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _)
     };
     assert_eq!(rng_ret, 0, "c ms get final range failed: {rng_ret}");
-    // SAFETY: `dec` is a live C multistream decoder, and nothing uses it after this call.
+    // SAFETY: `dec` is a live C multistream decoder and is not used again.
     unsafe { c_opus_multistream_decoder_destroy(dec) };
     (ret, pcm, rng)
 }
@@ -577,7 +577,7 @@ fn decode_projection_c(
         opus_projection_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _)
     };
     assert_eq!(rng_ret, 0, "c projection get final range failed: {rng_ret}");
-    // SAFETY: `dec` is a live C projection decoder, and nothing uses it after this call.
+    // SAFETY: `dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(dec) };
     (ret, pcm, rng)
 }
@@ -771,7 +771,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
         assert_eq!(get_ret, 0, "c encoder get qext failed: {get_ret}");
         assert_eq!(i32::from(rust_enc.qext()), c_qext);
     }
-    // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C encoder and is not used again.
     unsafe { c_opus_encoder_destroy(c_enc) };
 
     let mut rust_dec = Decoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
@@ -804,7 +804,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
         );
         assert_eq!(i32::from(rust_dec.extensions()), c_ignore);
     }
-    // SAFETY: `c_dec` is a live C decoder, and nothing uses it after this call.
+    // SAFETY: `c_dec` is a live C decoder and is not used again.
     unsafe { c_opus_decoder_destroy(c_dec) };
 
     let mapping = [0u8, 1u8];
@@ -844,7 +844,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
         assert_eq!(get_ret, 0, "c ms encoder get qext failed: {get_ret}");
         assert_eq!(i32::from(rust_ms_enc.qext()), c_qext);
     }
-    // SAFETY: `c_ms_enc` is a live C multistream encoder, and nothing uses it after this call.
+    // SAFETY: `c_ms_enc` is a live C multistream encoder and is not used again.
     unsafe { c_opus_multistream_encoder_destroy(c_ms_enc) };
 }
 
@@ -1565,6 +1565,6 @@ fn osce_bwe_ctl_get_path_matches_c() {
         assert_eq!(get_ret, 0, "c decoder get osce_bwe failed: {get_ret}");
         assert_eq!(i32::from(rust_dec.osce_bwe()), c_osce_bwe);
     }
-    // SAFETY: `c_dec` is a live C decoder, and nothing uses it after this call.
+    // SAFETY: `c_dec` is a live C decoder and is not used again.
     unsafe { c_opus_decoder_destroy(c_dec) };
 }

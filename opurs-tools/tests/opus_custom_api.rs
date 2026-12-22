@@ -96,7 +96,7 @@ fn custom_encode24_matches_upstream_c() {
         "custom encode24 payload mismatch"
     );
 
-    // SAFETY: `c_enc` and `mode` are live, and nothing uses them after these calls.
+    // SAFETY: `c_enc` and `mode` are live and are not used again.
     unsafe {
         opus_custom_encoder_destroy(c_enc);
         opus_custom_mode_destroy(mode);
@@ -191,7 +191,7 @@ fn custom_decode24_matches_upstream_c() {
         "custom decode24 PCM mismatch"
     );
 
-    // SAFETY: `c_dec`, `c_enc` and `mode` are live, and nothing uses them after these calls.
+    // SAFETY: `c_dec`, `c_enc` and `mode` are live and are not used again.
     unsafe {
         opus_custom_decoder_destroy(c_dec);
         opus_custom_encoder_destroy(c_enc);

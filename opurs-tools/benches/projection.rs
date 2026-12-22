@@ -220,7 +220,7 @@ fn pre_encode_c(channels: i32, frame_size: usize, bitrate: i32, pcm: &[i16]) -> 
         packet.truncate(len as usize);
         packets.push(packet);
     }
-    // SAFETY: `enc` is a live C projection encoder, and nothing uses it after this call.
+    // SAFETY: `enc` is a live C projection encoder and is not used again.
     unsafe { c_opus_projection_encoder_destroy(enc) };
 
     PreparedProjection {
@@ -274,8 +274,7 @@ fn bench_projection_encode_cmp(c: &mut Criterion) {
                                 )
                             };
                         }
-                        // SAFETY: `enc` is a live C projection encoder, and nothing uses it after
-                        // this call.
+                        // SAFETY: `enc` is a live C projection encoder and is not used again.
                         unsafe { c_opus_projection_encoder_destroy(enc) };
                         black_box(total);
                     });
@@ -331,8 +330,7 @@ fn bench_projection_decode_cmp(c: &mut Criterion) {
                                 )
                             };
                         }
-                        // SAFETY: `dec` is a live C projection decoder, and nothing uses it after
-                        // this call.
+                        // SAFETY: `dec` is a live C projection decoder and is not used again.
                         unsafe { c_opus_projection_decoder_destroy(dec) };
                         black_box(total);
                     });

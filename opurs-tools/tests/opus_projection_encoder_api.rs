@@ -98,7 +98,7 @@ fn projection_encoder_create_validity_parity_with_c() {
         };
         let c_ok = !c_enc.is_null();
         if c_ok {
-            // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
 
@@ -199,7 +199,7 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
             "demixing matrix gain mismatch (channels={channels})"
         );
 
-        // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+        // SAFETY: `c_enc` is a live C projection encoder and is not used again.
         unsafe { opus_projection_encoder_destroy(c_enc) };
     }
 }
@@ -265,7 +265,7 @@ fn projection_encoder_foa_encode_smoke_against_c() {
     };
     assert!(c_len > 0, "c projection encode failed: {c_len}");
 
-    // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
 }
 
@@ -341,7 +341,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             );
             assert!(c_len > 0, "c i16 encode failed (channels={channels})");
 
-            // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
 
@@ -396,7 +396,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             );
             assert!(c_len > 0, "c float encode failed (channels={channels})");
 
-            // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
 
@@ -451,7 +451,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             );
             assert!(c_len > 0, "c 24bit encode failed (channels={channels})");
 
-            // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
     }
@@ -585,7 +585,7 @@ fn projection_encoder_error_code_parity_with_c() {
     assert_eq!(rust_ret, c_ret, "24-bit tiny-buffer mismatch");
     assert_eq!(rust_ret, OPUS_BUFFER_TOO_SMALL);
 
-    // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
 }
 
@@ -723,7 +723,7 @@ fn projection_encoder_ctl_value_parity_with_c() {
     assert_eq!(i32::from(rust.prediction()), c_pred_disabled);
     assert_eq!(i32::from(rust.phase_inversion()), c_phase_inv_disabled);
 
-    // SAFETY: `c_ptr` is a live C projection encoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_ptr) };
 }
 
@@ -835,6 +835,6 @@ fn projection_encoder_state_access_parity_with_c() {
     assert_eq!(i32::from(rust_c1.get()), c_c1);
     assert_ne!(rust_c0, rust_c1);
 
-    // SAFETY: `c_ptr` is a live C projection encoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_ptr) };
 }

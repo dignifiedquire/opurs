@@ -185,7 +185,7 @@ fn pre_encode_c(layout: LayoutCase, frame_size: usize, bitrate: i32, pcm: &[i16]
         out.truncate(len as usize);
         packets.push(out);
     }
-    // SAFETY: `enc` is a live C multistream encoder, and nothing uses it after this call.
+    // SAFETY: `enc` is a live C multistream encoder and is not used again.
     unsafe { c_opus_multistream_encoder_destroy(enc) };
     packets
 }
@@ -232,8 +232,7 @@ fn bench_multistream_encode_cmp(c: &mut Criterion) {
                                 )
                             };
                         }
-                        // SAFETY: `enc` is a live C multistream encoder, and nothing uses it after
-                        // this call.
+                        // SAFETY: `enc` is a live C multistream encoder and is not used again.
                         unsafe { c_opus_multistream_encoder_destroy(enc) };
                         black_box(total);
                     });
@@ -290,8 +289,7 @@ fn bench_multistream_decode_cmp(c: &mut Criterion) {
                                 )
                             };
                         }
-                        // SAFETY: `dec` is a live C multistream decoder, and nothing uses it after
-                        // this call.
+                        // SAFETY: `dec` is a live C multistream decoder and is not used again.
                         unsafe { c_opus_multistream_decoder_destroy(dec) };
                         black_box(total);
                     });

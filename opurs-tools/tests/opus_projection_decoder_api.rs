@@ -139,7 +139,7 @@ fn projection_decoder_create_counts_parity_with_c() {
         };
         let c_ok = !c_ptr.is_null();
         if c_ok {
-            // SAFETY: `c_ptr` is a live C projection decoder, and nothing uses it after this call.
+            // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
             unsafe { opus_projection_decoder_destroy(c_ptr) };
         }
 
@@ -177,7 +177,7 @@ fn projection_decoder_create_parity_with_c() {
         };
         let c_ok = !c_ptr.is_null();
         if !c_ptr.is_null() {
-            // SAFETY: `c_ptr` is a live C projection decoder, and nothing uses it after this call.
+            // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
             unsafe { opus_projection_decoder_destroy(c_ptr) };
         }
 
@@ -232,7 +232,7 @@ fn projection_decoder_decode_parity_with_c() {
             packet.len() as i32,
         )
     };
-    // SAFETY: `c_enc` is a live C multistream encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C multistream encoder and is not used again.
     unsafe { opus_multistream_encoder_destroy(c_enc) };
     assert!(packet_len > 0, "c encode failed: {packet_len}");
 
@@ -275,7 +275,7 @@ fn projection_decoder_decode_parity_with_c() {
             0,
         )
     };
-    // SAFETY: `c_dec` is a live C projection decoder, and nothing uses it after this call.
+    // SAFETY: `c_dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_dec) };
 
     assert_eq!(rust_ret as i32, c_ret, "projection decode return mismatch");
@@ -362,7 +362,7 @@ fn projection_decoder_higher_order_parity_with_c() {
             packet_len > 0,
             "c projection encode failed (channels={channels}): {packet_len}"
         );
-        // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+        // SAFETY: `c_enc` is a live C projection encoder and is not used again.
         unsafe { opus_projection_encoder_destroy(c_enc) };
 
         let mut rust_dec =
@@ -405,7 +405,7 @@ fn projection_decoder_higher_order_parity_with_c() {
                 0,
             )
         };
-        // SAFETY: `c_dec` is a live C projection decoder, and nothing uses it after this call.
+        // SAFETY: `c_dec` is a live C projection decoder and is not used again.
         unsafe { opus_projection_decoder_destroy(c_dec) };
 
         assert_eq!(
@@ -490,7 +490,7 @@ fn projection_decoder_ctl_value_parity_with_c() {
             packet.len() as i32,
         )
     };
-    // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
     assert!(packet_len > 0, "c projection encode failed: {packet_len}");
 
@@ -592,7 +592,7 @@ fn projection_decoder_ctl_value_parity_with_c() {
     assert_eq!(i32::from(rust.sample_rate()), c_sample_rate);
     assert_eq!(rust.last_packet_duration() as i32, c_last_packet_duration);
 
-    // SAFETY: `c_ptr` is a live C projection decoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_ptr) };
 }
 
@@ -623,7 +623,7 @@ fn projection_decoder_state_access_parity_with_c() {
     );
 
     let matrix = projection_demixing_matrix_from_c_encoder(c_enc, channels);
-    // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
 
     let mut rust = projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
@@ -743,7 +743,7 @@ fn projection_decoder_state_access_parity_with_c() {
     assert_eq!(i32::from(rust_phase0), c_phase0);
     assert_eq!(i32::from(rust_phase1), c_phase1);
 
-    // SAFETY: `c_ptr` is a live C projection decoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_ptr) };
 }
 
@@ -834,14 +834,13 @@ fn projection_creation_arguments_matrix_parity_with_c() {
                 "projection decoder create parity mismatch (channels={channels}, streams={c_streams}, coupled={c_coupled})"
             );
             if !c_dec.is_null() {
-                // SAFETY: `c_dec` is a live C projection decoder, and nothing uses it after this
-                // call.
+                // SAFETY: `c_dec` is a live C projection decoder and is not used again.
                 unsafe { opus_projection_decoder_destroy(c_dec) };
             }
         }
 
         if !c_enc.is_null() {
-            // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
     }
@@ -1026,11 +1025,11 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
                 assert_eq!(a, b, "decode i24 mismatch at index {idx}: rust={a} c={b}");
             }
 
-            // SAFETY: `c_dec` is a live C projection decoder, and nothing uses it after this call.
+            // SAFETY: `c_dec` is a live C projection decoder and is not used again.
             unsafe { opus_projection_decoder_destroy(c_dec) };
         }
 
-        // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+        // SAFETY: `c_enc` is a live C projection encoder and is not used again.
         unsafe { opus_projection_encoder_destroy(c_enc) };
     }
 }
@@ -1105,7 +1104,7 @@ fn projection_plc_and_fec_parity_with_c() {
         )
     };
     assert!(len0 > 0 && len1 > 0);
-    // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
 
     let mut rust_dec =
@@ -1160,7 +1159,7 @@ fn projection_plc_and_fec_parity_with_c() {
         assert_eq!(a, b, "PLC decode mismatch at index {idx}: rust={a} c={b}");
     }
 
-    // SAFETY: `c_dec` is a live C projection decoder, and nothing uses it after this call.
+    // SAFETY: `c_dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_dec) };
 
     let mut rust_fec_dec =
@@ -1206,6 +1205,6 @@ fn projection_plc_and_fec_parity_with_c() {
         assert_eq!(a, b, "FEC decode mismatch at index {idx}: rust={a} c={b}");
     }
 
-    // SAFETY: `c_fec_dec` is a live C projection decoder, and nothing uses it after this call.
+    // SAFETY: `c_fec_dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_fec_dec) };
 }

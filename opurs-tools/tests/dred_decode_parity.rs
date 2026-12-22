@@ -76,6 +76,6 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
         "dred decode output mismatch: max_abs_diff={max_diff}"
     );
 
-    // SAFETY: `c_dec` is a live C decoder, and nothing uses it after this call.
+    // SAFETY: `c_dec` is a live C decoder and is not used again.
     unsafe { libopus_sys::opus_decoder_destroy(c_dec) };
 }

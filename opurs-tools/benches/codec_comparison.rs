@@ -139,7 +139,7 @@ fn bench_encode_comparison(c: &mut Criterion) {
                 black_box(total_bytes)
             });
 
-            // SAFETY: `enc` is a live C encoder, and nothing uses it after this call.
+            // SAFETY: `enc` is a live C encoder and is not used again.
             unsafe { c_opus_encoder_destroy(enc) };
         });
     }
@@ -206,7 +206,7 @@ fn bench_decode_comparison(c: &mut Criterion) {
                 black_box(total_samples)
             });
 
-            // SAFETY: `dec` is a live C decoder, and nothing uses it after this call.
+            // SAFETY: `dec` is a live C decoder and is not used again.
             unsafe { c_opus_decoder_destroy(dec) };
         });
     }
@@ -282,7 +282,7 @@ fn bench_encode_mono_comparison(c: &mut Criterion) {
                 black_box(total_bytes)
             });
 
-            // SAFETY: `enc` is a live C encoder, and nothing uses it after this call.
+            // SAFETY: `enc` is a live C encoder and is not used again.
             unsafe { c_opus_encoder_destroy(enc) };
         });
     }

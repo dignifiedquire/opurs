@@ -2924,18 +2924,15 @@ fn run_test(
             })();
 
             if !c_dec_upstream.is_null() {
-                // SAFETY: `c_dec_upstream` is a live C projection decoder, and nothing uses it
-                // after this call.
+                // SAFETY: `c_dec_upstream` is a live C projection decoder and is not used again.
                 unsafe { opus_projection_decoder_destroy(c_dec_upstream) };
             }
             if !c_dec_rust.is_null() {
-                // SAFETY: `c_dec_rust` is a live C projection decoder, and nothing uses it after
-                // this call.
+                // SAFETY: `c_dec_rust` is a live C projection decoder and is not used again.
                 unsafe { opus_projection_decoder_destroy(c_dec_rust) };
             }
             if !c_enc.is_null() {
-                // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this
-                // call.
+                // SAFETY: `c_enc` is a live C projection encoder and is not used again.
                 unsafe { opus_projection_encoder_destroy(c_enc) };
             }
 

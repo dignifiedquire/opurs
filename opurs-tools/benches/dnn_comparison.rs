@@ -178,7 +178,7 @@ fn bench_dred_encode_cmp(c: &mut Criterion) {
                             black_box(len);
                         }
                     });
-                    // SAFETY: `enc` is a live C encoder, and nothing uses it after this call.
+                    // SAFETY: `enc` is a live C encoder and is not used again.
                     unsafe { opus_encoder_destroy(enc) };
                 });
             }
@@ -264,7 +264,7 @@ fn bench_osce_decode_cmp(c: &mut Criterion) {
                             black_box(n);
                         }
                     });
-                    // SAFETY: `dec` is a live C decoder, and nothing uses it after this call.
+                    // SAFETY: `dec` is a live C decoder and is not used again.
                     unsafe { opus_decoder_destroy(dec) };
                 });
             }
@@ -362,7 +362,7 @@ fn bench_deep_plc_cmp(c: &mut Criterion) {
                             }
                         }
                     });
-                    // SAFETY: `dec` is a live C decoder, and nothing uses it after this call.
+                    // SAFETY: `dec` is a live C decoder and is not used again.
                     unsafe { opus_decoder_destroy(dec) };
                 });
             }
@@ -438,7 +438,7 @@ fn bench_qext_encode_cmp(c: &mut Criterion) {
                 black_box(len);
             }
         });
-        // SAFETY: `enc` is a live C encoder, and nothing uses it after this call.
+        // SAFETY: `enc` is a live C encoder and is not used again.
         unsafe { opus_encoder_destroy(enc) };
     });
 
@@ -503,7 +503,7 @@ fn bench_qext_decode_cmp(c: &mut Criterion) {
             assert!(len > 0);
             c_packets.push(out[..len as usize].to_vec());
         }
-        // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
+        // SAFETY: `c_enc` is a live C encoder and is not used again.
         unsafe { opus_encoder_destroy(c_enc) };
     }
 
@@ -546,7 +546,7 @@ fn bench_qext_decode_cmp(c: &mut Criterion) {
                 black_box(n);
             }
         });
-        // SAFETY: `dec` is a live C decoder, and nothing uses it after this call.
+        // SAFETY: `dec` is a live C decoder and is not used again.
         unsafe { opus_decoder_destroy(dec) };
     });
 

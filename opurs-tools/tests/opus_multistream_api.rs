@@ -154,7 +154,7 @@ fn multistream_encoder_constructor_parity_with_c() {
         };
         let c_ok = !c_ptr.is_null();
         if !c_ptr.is_null() {
-            // SAFETY: `c_ptr` is a live C multistream encoder, and nothing uses it after this call.
+            // SAFETY: `c_ptr` is a live C multistream encoder and is not used again.
             unsafe { opus_multistream_encoder_destroy(c_ptr) };
         }
         assert_eq!(
@@ -233,7 +233,7 @@ fn multistream_decoder_constructor_parity_with_c() {
         };
         let c_ok = !c_ptr.is_null();
         if !c_ptr.is_null() {
-            // SAFETY: `c_ptr` is a live C multistream decoder, and nothing uses it after this call.
+            // SAFETY: `c_ptr` is a live C multistream decoder and is not used again.
             unsafe { opus_multistream_decoder_destroy(c_ptr) };
         }
         assert_eq!(
@@ -335,7 +335,7 @@ fn multistream_decoder_packet_loss_parity_with_c() {
         // SAFETY: `c_ptr` is a live C multistream decoder, a null packet of length 0 asks C for
         // concealment, and `c_out` has room for `960` samples per channel.
         unsafe { opus_multistream_decode(c_ptr, core::ptr::null(), 0, c_out.as_mut_ptr(), 960, 0) };
-    // SAFETY: `c_ptr` is a live C multistream decoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C multistream decoder and is not used again.
     unsafe { opus_multistream_decoder_destroy(c_ptr) };
 
     assert_eq!(rust_ret, c_ret, "PLC return mismatch");
@@ -379,7 +379,7 @@ fn multistream_surround_create_parity_with_c() {
         };
         let c_ok = !c_ptr.is_null();
         if !c_ptr.is_null() {
-            // SAFETY: `c_ptr` is a live C multistream encoder, and nothing uses it after this call.
+            // SAFETY: `c_ptr` is a live C multistream encoder and is not used again.
             unsafe { opus_multistream_encoder_destroy(c_ptr) };
         }
 
@@ -474,7 +474,7 @@ fn multistream_decode_invalid_packet_parity_with_c() {
             0,
         )
     };
-    // SAFETY: `c_ptr` is a live C multistream decoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C multistream decoder and is not used again.
     unsafe { opus_multistream_decoder_destroy(c_ptr) };
 
     assert_eq!(rust_ret, c_ret, "invalid-packet decode mismatch");
@@ -638,7 +638,7 @@ fn multistream_24bit_encode_decode_parity_with_c() {
         "decode24 PCM mismatch on C packet"
     );
 
-    // SAFETY: `c_enc` and `c_dec` are live, and nothing uses them after these calls.
+    // SAFETY: `c_enc` and `c_dec` are live and are not used again.
     unsafe {
         opus_multistream_encoder_destroy(c_enc);
         opus_multistream_decoder_destroy(c_dec);
@@ -712,7 +712,7 @@ fn multistream_24bit_bad_arg_and_invalid_packet_parity_with_c() {
     };
     assert_eq!(rust_invalid, c_invalid, "decode24 invalid packet mismatch");
 
-    // SAFETY: `c_enc` and `c_dec` are live, and nothing uses them after these calls.
+    // SAFETY: `c_enc` and `c_dec` are live and are not used again.
     unsafe {
         opus_multistream_encoder_destroy(c_enc);
         opus_multistream_decoder_destroy(c_dec);
@@ -815,8 +815,7 @@ fn multistream_constructor_matrix_parity_sampled() {
                     };
                     let c_ok = !c_ptr.is_null();
                     if !c_ptr.is_null() {
-                        // SAFETY: `c_ptr` is a live C multistream decoder, and nothing uses it
-                        // after this call.
+                        // SAFETY: `c_ptr` is a live C multistream decoder and is not used again.
                         unsafe { opus_multistream_decoder_destroy(c_ptr) };
                     }
                     assert_eq!(
@@ -877,8 +876,7 @@ fn multistream_encoder_constructor_matrix_parity_sampled() {
                     };
                     let c_ok = !c_ptr.is_null();
                     if !c_ptr.is_null() {
-                        // SAFETY: `c_ptr` is a live C multistream encoder, and nothing uses it
-                        // after this call.
+                        // SAFETY: `c_ptr` is a live C multistream encoder and is not used again.
                         unsafe { opus_multistream_encoder_destroy(c_ptr) };
                     }
                     assert_eq!(
@@ -1015,7 +1013,7 @@ fn multistream_frame_size_validation_parity_with_c() {
         )
     };
     assert!(packet_len > 0, "c encode failed: {packet_len}");
-    // SAFETY: `c_enc` is a live C multistream encoder, and nothing uses it after this call.
+    // SAFETY: `c_enc` is a live C multistream encoder and is not used again.
     unsafe { opus_multistream_encoder_destroy(c_enc) };
 
     for frame_size in [-1i32, 0] {
@@ -1099,7 +1097,7 @@ fn multistream_frame_size_validation_parity_with_c() {
             "24-bit decode frame-size mismatch ({frame_size})"
         );
 
-        // SAFETY: `c_dec` is a live C multistream decoder, and nothing uses it after this call.
+        // SAFETY: `c_dec` is a live C multistream decoder and is not used again.
         unsafe { opus_multistream_decoder_destroy(c_dec) };
     }
 }
@@ -1219,7 +1217,7 @@ fn multistream_encoder_ctl_value_parity_with_c() {
         c_force_channels
     );
 
-    // SAFETY: `c_ptr` is a live C multistream encoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C multistream encoder and is not used again.
     unsafe { opus_multistream_encoder_destroy(c_ptr) };
 }
 
@@ -1305,7 +1303,7 @@ fn multistream_encoder_extra_ctl_value_parity_with_c() {
     assert_eq!(i32::from(rust.prediction()), c_pred_disabled);
     assert_eq!(i32::from(rust.phase_inversion()), c_phase_inv_disabled);
 
-    // SAFETY: `c_ptr` is a live C multistream encoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C multistream encoder and is not used again.
     unsafe { opus_multistream_encoder_destroy(c_ptr) };
 }
 
@@ -1417,7 +1415,7 @@ fn multistream_decoder_ctl_value_parity_with_c() {
     assert_eq!(i32::from(rust.sample_rate()), c_sample_rate);
     assert_eq!(rust.last_packet_duration() as i32, c_last_packet_duration);
 
-    // SAFETY: `c_ptr` is a live C multistream decoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C multistream decoder and is not used again.
     unsafe { opus_multistream_decoder_destroy(c_ptr) };
 }
 
@@ -1522,7 +1520,7 @@ fn multistream_encoder_state_access_parity_with_c() {
     assert_eq!(i32::from(rust_c1.get()), c_c1);
     assert_ne!(rust_c0, rust_c1);
 
-    // SAFETY: `c_ptr` is a live C multistream encoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C multistream encoder and is not used again.
     unsafe { opus_multistream_encoder_destroy(c_ptr) };
 }
 
@@ -1635,6 +1633,6 @@ fn multistream_decoder_state_access_parity_with_c() {
     assert_eq!(i32::from(rust_phase0), c_phase0);
     assert_eq!(i32::from(rust_phase1), c_phase1);
 
-    // SAFETY: `c_ptr` is a live C multistream decoder, and nothing uses it after this call.
+    // SAFETY: `c_ptr` is a live C multistream decoder and is not used again.
     unsafe { opus_multistream_decoder_destroy(c_ptr) };
 }
