@@ -8,9 +8,9 @@ use opurs::{
     internals::{
         DownmixInput, SPREAD_NORMAL, celt_float2int16, ec_dec_init, ec_enc_done, ec_enc_init,
         hot_functions::{
-            KissFftCpx, Prefilter, PvqSearch, bits2pulses, celt_preemphasis, dc_reject,
-            decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff, pulses2bits,
-            quant_all_bands, transient_analysis,
+            BAND_SCRATCH_LEN, KissFftCpx, Prefilter, PvqSearch, bits2pulses, celt_preemphasis,
+            dc_reject, decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff,
+            pulses2bits, quant_all_bands, transient_analysis,
         },
         mdct_backward, mdct_forward, opus_custom_mode_create, opus_fft_c, opus_select_arch,
         pitch_downsample,
@@ -750,11 +750,12 @@ pub fn bench_quant_all_bands(c: &mut Criterion) {
     let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, arch, c_arch) = (create_c_mode(), opus_select_arch(), select_c_arch());
 
-    let run = |encode: i32,
-               [x, y]: &mut [Vec<f32>; 2],
-               masks: &mut [u8; 2 * BANDS],
-               band_e: &[f32],
-               packet: &mut [u8; PACKET_LEN]| {
+    let mut scratch = vec![0.0; BAND_SCRATCH_LEN];
+    let mut run = |encode: i32,
+                   [x, y]: &mut [Vec<f32>; 2],
+                   masks: &mut [u8; 2 * BANDS],
+                   band_e: &[f32],
+                   packet: &mut [u8; PACKET_LEN]| {
         let complexity = if encode == 1 { 10 } else { 0 };
         let mut ec = if encode == 1 {
             ec_enc_init(packet)
@@ -788,6 +789,7 @@ pub fn bench_quant_all_bands(c: &mut Criterion) {
             complexity,
             arch,
             0,
+            &mut scratch,
             #[cfg(feature = "qext")]
             &mut ec_dec_init(&mut []),
             #[cfg(feature = "qext")]
@@ -864,6 +866,7 @@ pub fn bench_deemphasis(c: &mut Criterion) {
         let [n, channels] = black_box([FRAME_SIZE as i32, signal.channels as i32]);
         let [downsample, accum] = black_box([1, 0]);
         let (mut rust_mem, mut c_mem) = ([0.0; 2], [0.0; 2]);
+        let mut scratch = [0.0; FRAME_SIZE];
         compare(
             c,
             "deemphasis",
@@ -882,6 +885,7 @@ pub fn bench_deemphasis(c: &mut Criterion) {
                     black_box(&PREEMPHASIS),
                     &mut rust_mem,
                     accum,
+                    &mut scratch,
                 )
             },
             // SAFETY: each channel of `input` holds at least `n` samples and is only read, and the
@@ -940,7 +944,7 @@ pub fn bench_soft_clip(c: &mut Criterion) {
 }
 
 pub fn bench_float2int16(c: &mut Criterion) {
-    let c_arch = select_c_arch();
+    let (arch, c_arch) = (opus_select_arch(), select_c_arch());
     for signal in [Signal::read_music(), Signal::read_speech()] {
         // The decoder's samples are not whole numbers of 16-bit steps.
         let pcm: Vec<f32> = signal.to_float().iter().map(|x| 0.793 * x).collect();
@@ -951,7 +955,7 @@ pub fn bench_float2int16(c: &mut Criterion) {
             signal.label,
             &inputs,
             vec![0; inputs[0].len()],
-            |input, out| celt_float2int16(input, out, input.len()),
+            |input, out| celt_float2int16(input, out, input.len(), arch),
             // SAFETY: `input` holds the samples counted, and `out` has room for as many.
             |input, out| unsafe {
                 c::opurs_hot_float2int16(
