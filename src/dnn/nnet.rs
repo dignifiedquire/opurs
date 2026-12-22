@@ -111,15 +111,7 @@ fn compute_activation_c(output: &mut [f32], input: &[f32], n: usize, activation:
         }
         ACTIVATION_SOFTMAX => {
             softmax(&mut output[..n], &input[..n], arch);
-            let mut sum = 0.0f32;
-            for &y in &output[..n] {
-                sum += y;
-            }
-            // C adds a double literal, so the reciprocal is taken in double.
-            let scale = (1.0 / (f64::from(sum) + 1e-30)) as f32;
-            for y in &mut output[..n] {
-                *y *= scale;
-            }
+            normalize_softmax(&mut output[..n]);
         }
         ACTIVATION_EXP => softmax(&mut output[..n], &input[..n], arch),
         ACTIVATION_LINEAR => {
@@ -173,8 +165,27 @@ pub fn compute_activation(
     compute_activation_c(output, input, n, activation, arch)
 }
 
+/// Scales the exponentials `y` of a softmax to sum to one.
+fn normalize_softmax(y: &mut [f32]) {
+    let mut sum = 0.0f32;
+    for &v in y.iter() {
+        sum += v;
+    }
+    // C adds a double literal, so the reciprocal is taken in double.
+    let scale = (1.0 / (f64::from(sum) + 1e-30)) as f32;
+    for v in y {
+        *v *= scale;
+    }
+}
+
 /// Applies an activation to `x[..n]` in place.
 fn compute_activation_inplace(x: &mut [f32], n: usize, activation: i32, arch: Arch) {
+    if activation == ACTIVATION_SOFTMAX {
+        // The normalization spans all `n` values, so only the exponentials go by chunks.
+        compute_activation_inplace(x, n, ACTIVATION_EXP, arch);
+        normalize_softmax(&mut x[..n]);
+        return;
+    }
     // Every kernel maps runs of 4 or 8 values independently and finishes with a scalar tail,
     // so chunks of a multiple of 8 values give the same output as a single pass.
     const CHUNK: usize = 256;
@@ -1108,6 +1119,32 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn in_place_activations_match_a_single_pass() {
+        let arch = crate::arch::opus_select_arch();
+        let n = 3 * 256 + 13;
+        let input: Vec<f32> = (0..n)
+            .map(|i| ((i * 37 % 101) as f32 - 50.0) / 20.0)
+            .collect();
+        for activation in [
+            ACTIVATION_LINEAR,
+            ACTIVATION_SIGMOID,
+            ACTIVATION_TANH,
+            ACTIVATION_RELU,
+            ACTIVATION_SOFTMAX,
+            ACTIVATION_SWISH,
+            ACTIVATION_EXP,
+        ] {
+            let mut expected = vec![0.0f32; n];
+            compute_activation(&mut expected, &input, n, activation, arch);
+            let mut in_place = input.clone();
+            compute_activation_inplace(&mut in_place, n, activation, arch);
+            let expected: Vec<u32> = expected.iter().map(|x| x.to_bits()).collect();
+            let in_place: Vec<u32> = in_place.iter().map(|x| x.to_bits()).collect();
+            assert_eq!(in_place, expected, "activation {activation}");
+        }
+    }
 
     fn i32_bytes(values: &[i32]) -> Vec<u8> {
         let mut out = Vec::with_capacity(values.len() * 4);
