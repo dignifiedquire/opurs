@@ -173,7 +173,7 @@ pub mod hot_functions {
     };
     pub use crate::{
         celt::{
-            bands::quant_all_bands,
+            bands::{BAND_SCRATCH_LEN, quant_all_bands},
             celt_decoder::deemphasis,
             celt_encoder::transient_analysis,
             cwrs::{decode_pulses, encode_pulses},
