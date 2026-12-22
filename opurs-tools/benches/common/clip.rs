@@ -9,7 +9,7 @@ use std::{
 const SAMPLES_PER_MS: usize = 48;
 
 /// Reads `len_ms` milliseconds of 48 kHz stereo from `start_ms` in a test vector.
-pub fn read_clip(vector: &str, start_ms: usize, len_ms: usize) -> Vec<[i16; 2]> {
+pub(crate) fn read_clip(vector: &str, start_ms: usize, len_ms: usize) -> Vec<[i16; 2]> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../opus_newvectors")
         .join(vector);
@@ -34,6 +34,6 @@ pub fn read_clip(vector: &str, start_ms: usize, len_ms: usize) -> Vec<[i16; 2]> 
 }
 
 /// Mixes a stereo clip down to mono.
-pub fn mix_down(clip: &[[i16; 2]]) -> Vec<i16> {
+pub(crate) fn mix_down(clip: &[[i16; 2]]) -> Vec<i16> {
     clip.iter().map(|[l, r]| l.midpoint(*r)).collect()
 }

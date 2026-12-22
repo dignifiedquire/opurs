@@ -13,16 +13,20 @@ use test_common::TestRng;
 mod c {
     use std::ffi::{c_int, c_void};
 
-    pub use libopus_sys::{
+    pub(crate) use libopus_sys::{
         opus_dnn_compute_float_layer, opus_dnn_plc_state_size, opus_dnn_weights_blob_size,
         opus_dnn_write_weights_blob,
     };
 
     unsafe extern "C" {
-        pub fn lpcnet_plc_init(st: *mut c_void) -> c_int;
-        pub fn lpcnet_plc_load_model(st: *mut c_void, data: *const c_void, len: c_int) -> c_int;
-        pub fn lpcnet_plc_update(st: *mut c_void, pcm: *mut i16) -> c_int;
-        pub fn lpcnet_plc_conceal(st: *mut c_void, pcm: *mut i16) -> c_int;
+        pub(crate) fn lpcnet_plc_init(st: *mut c_void) -> c_int;
+        pub(crate) fn lpcnet_plc_load_model(
+            st: *mut c_void,
+            data: *const c_void,
+            len: c_int,
+        ) -> c_int;
+        pub(crate) fn lpcnet_plc_update(st: *mut c_void, pcm: *mut i16) -> c_int;
+        pub(crate) fn lpcnet_plc_conceal(st: *mut c_void, pcm: *mut i16) -> c_int;
     }
 }
 

@@ -4,13 +4,13 @@
 
 #[path = "../../../tests/test_common/mod.rs"]
 mod opurs_common;
-pub mod signal;
+pub(crate) mod signal;
 
 pub(crate) use opurs_common::TestRng;
 use opurs_tools::parity::EncoderControl;
 
 /// Control values on both sides of the edges of each range an upstream control accepts.
-pub const CONTROL_PROBES: &[i32] = &[
+pub(crate) const CONTROL_PROBES: &[i32] = &[
     i32::MIN,
     -1001,
     -1000,
@@ -58,7 +58,7 @@ pub const CONTROL_PROBES: &[i32] = &[
 ];
 
 /// Returns every encoder control, each set to `value`.
-pub fn encoder_controls(value: i32) -> Vec<EncoderControl> {
+pub(crate) fn encoder_controls(value: i32) -> Vec<EncoderControl> {
     vec![
         EncoderControl::Application(value),
         EncoderControl::Bitrate(value),

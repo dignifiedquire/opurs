@@ -27,16 +27,16 @@ const LPC_ORDER: usize = 16;
 /// The parameters the C encoder passes to the quantizer for the voiced frame 5 seconds into
 /// `testvector06.dec`, at 24 kbps and complexity 10.
 mod voiced_frame {
-    pub const PRED_COEF_Q12: [i16; 32] = [
+    pub(super) const PRED_COEF_Q12: [i16; 32] = [
         13218, -15935, 5876, 3725, -2521, -1519, 1459, -1210, 2054, -372, -2038, 826, 1490, -1098,
         -218, 260, 13218, -15935, 5876, 3725, -2521, -1519, 1459, -1210, 2054, -372, -2038, 826,
         1490, -1098, -218, 260,
     ];
-    pub const LTP_COEF_Q14: [i16; 20] = [
+    pub(super) const LTP_COEF_Q14: [i16; 20] = [
         384, 256, 1664, 384, 256, 10368, 640, 1408, 384, 896, 384, 256, 1664, 384, 256, -1664,
         5632, 15616, 512, -3072,
     ];
-    pub const AR_Q13: [i16; 96] = [
+    pub(super) const AR_Q13: [i16; 96] = [
         16316, -19797, 12985, -1468, -4858, 3148, 1317, -2823, 875, 919, -467, -629, 315, 724,
         -746, -4, 250, 184, -487, 246, 167, -344, 235, -74, 15616, -17930, 11407, -1734, -3221,
         2047, 1028, -2233, 1126, -155, 467, -723, -113, 1096, -870, 103, 73, 236, -401, 177, 164,
@@ -45,21 +45,21 @@ mod voiced_frame {
         15828, -4773, -3560, 4595, -1093, -1658, 1430, -120, -108, -508, 533, 317, -1052, 1118,
         -832, 514, -239, -18, 141, -133, 64, -17,
     ];
-    pub const HARM_SHAPE_GAIN_Q14: [i32; 4] = [4054, 3927, 3851, 3805];
-    pub const TILT_Q14: [i32; 4] = [-7507, -7614, -7679, -7717];
-    pub const LF_SHP_Q14: [i32; 4] = [940_491_224, 940_949_974, 941_736_404, 942_129_618];
-    pub const GAINS_Q16: [i32; 4] = [1_925_120, 1_646_592, 1_646_592, 2_621_440];
-    pub const PITCH_LAGS: [i32; 4] = [184, 185, 187, 188];
-    pub const LAMBDA_Q10: i32 = 678;
-    pub const LTP_SCALE_Q14: i32 = 15565;
-    pub const SIGNAL_TYPE: i8 = 2;
-    pub const NLSF_INTERP_COEF_Q2: i8 = 4;
-    pub const SEED: i8 = 2;
+    pub(super) const HARM_SHAPE_GAIN_Q14: [i32; 4] = [4054, 3927, 3851, 3805];
+    pub(super) const TILT_Q14: [i32; 4] = [-7507, -7614, -7679, -7717];
+    pub(super) const LF_SHP_Q14: [i32; 4] = [940_491_224, 940_949_974, 941_736_404, 942_129_618];
+    pub(super) const GAINS_Q16: [i32; 4] = [1_925_120, 1_646_592, 1_646_592, 2_621_440];
+    pub(super) const PITCH_LAGS: [i32; 4] = [184, 185, 187, 188];
+    pub(super) const LAMBDA_Q10: i32 = 678;
+    pub(super) const LTP_SCALE_Q14: i32 = 15565;
+    pub(super) const SIGNAL_TYPE: i8 = 2;
+    pub(super) const NLSF_INTERP_COEF_Q2: i8 = 4;
+    pub(super) const SEED: i8 = 2;
     /// The sample of the wideband clip the frame starts at.
-    pub const START: usize = 1509;
+    pub(super) const START: usize = 1509;
 }
 
-pub fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
+pub(crate) fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
     const WINDOW: usize = 240;
     const ORDER: usize = 24;
     const WARPING: f32 = 0.245;
@@ -102,7 +102,7 @@ pub fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
     );
 }
 
-pub fn bench_silk_burg_modified(c: &mut Criterion) {
+pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
     // The encoder divides its input by the gains. They are near this value in the clip.
     const GAIN: f32 = 25.0;
     const MIN_INV_GAIN: f32 = 1.6e-4;
@@ -150,7 +150,7 @@ pub fn bench_silk_burg_modified(c: &mut Criterion) {
     }
 }
 
-pub fn bench_silk_nsq_del_dec(c: &mut Criterion) {
+pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
     let c_arch = select_c_arch();
     let config = NsqConfig {
         nb_subfr: SUBFRAMES,
@@ -257,7 +257,7 @@ pub fn bench_silk_nsq_del_dec(c: &mut Criterion) {
     );
 }
 
-pub fn bench_silk_lpc_analysis_filter(c: &mut Criterion) {
+pub(crate) fn bench_silk_lpc_analysis_filter(c: &mut Criterion) {
     let c_arch = select_c_arch();
     let signal = Signal::read_speech().resample_to_wideband();
     // The decoder filters the pitch lag and 18 samples, or the whole history of 20 ms at most.
@@ -292,7 +292,7 @@ pub fn bench_silk_lpc_analysis_filter(c: &mut Criterion) {
 }
 
 /// Times `silk_resampler_private_iir_fir` through its only caller.
-pub fn bench_silk_resampler(c: &mut Criterion) {
+pub(crate) fn bench_silk_resampler(c: &mut Criterion) {
     let signal = Signal::read_speech().resample_to_wideband();
     let inputs: Vec<&[i16]> = signal.chunks_exact(FRAME_SIZE).take(FRAMES).collect();
     let mut resampler = ResamplerState::default();
