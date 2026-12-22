@@ -93,8 +93,6 @@ fn compiled_weights_array_count() {
 
 /// Per-model blob verification: each model's Rust data matches its C counterpart.
 mod per_model {
-    use std::collections::HashSet;
-
     use opurs::internals::{
         WeightArray, fargan_arrays, lacelayers_arrays, nolacelayers_arrays, pitchdnn_arrays,
         plcmodel_arrays, rdovaedec_arrays, rdovaeenc_arrays, write_weights,
@@ -106,17 +104,7 @@ mod per_model {
         c_write_fn: unsafe extern "C" fn(*mut u8) -> i32,
         model_name: &str,
     ) {
-        // C's build leaves out the float copy the tables hold of each quantized layer.
-        let mut arrays = rust_arrays_fn();
-        let quantized: HashSet<_> = arrays
-            .iter()
-            .filter_map(|array| array.name.strip_suffix("_weights_int8").map(String::from))
-            .collect();
-        arrays.retain(|array| {
-            let layer = array.name.strip_suffix("_weights_float");
-            layer.is_none_or(|layer| !quantized.contains(layer))
-        });
-        let rust_blob = write_weights(&arrays);
+        let rust_blob = write_weights(&rust_arrays_fn());
 
         // SAFETY: every caller passes the two functions of one model. The size function takes no
         // arguments, and the write function fills exactly that many bytes, the length of `buf`.

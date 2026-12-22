@@ -13,7 +13,7 @@
 //!   - osce_lace_data.rs   (osce)
 //!   - osce_nolace_data.rs (osce)
 
-use std::{fmt::Write as FmtWrite, fs, path::Path};
+use std::{collections::BTreeSet, fmt::Write as FmtWrite, fs, path::Path};
 
 use opurs::internals::{
     WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,
@@ -62,23 +62,20 @@ fn type_name(type_id: i32) -> &'static str {
     }
 }
 
-/// Format a byte slice as a Rust static array literal.
+/// Formats a byte slice as an array literal, laid out as rustfmt does.
 fn format_byte_array(data: &[u8]) -> String {
-    let mut out = String::new();
-    for (i, chunk) in data.chunks(16).enumerate() {
-        if i > 0 {
-            out.push('\n');
-        }
-        out.push_str("    ");
-        for (j, b) in chunk.iter().enumerate() {
-            if j > 0 {
-                out.push_str(", ");
-            }
-            write!(out, "0x{b:02x}").unwrap();
-        }
-        out.push(',');
+    let lines: Vec<String> = data
+        .chunks(16)
+        .map(|chunk| {
+            let bytes: Vec<String> = chunk.iter().map(|b| format!("0x{b:02x}")).collect();
+            bytes.join(", ")
+        })
+        .collect();
+    match lines.as_slice() {
+        // rustfmt puts an array of up to 60 columns on one line.
+        [line] if line.len() <= 58 => format!("[{line}]"),
+        _ => format!("[\n    {},\n]", lines.join(",\n    ")),
     }
-    out
 }
 
 /// Emit a Rust source file for one model.
@@ -97,16 +94,10 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
 
     writeln!(
         src,
-        "use crate::dnn::nnet::{{WeightArray, {types}}};",
+        "use crate::dnn::nnet::{{{types}, WeightArray}};",
         types = {
-            let mut types = Vec::new();
-            for a in arrays {
-                let tn = type_name(a.type_id);
-                if !types.contains(&tn) {
-                    types.push(tn);
-                }
-            }
-            types.join(", ")
+            let types: BTreeSet<_> = arrays.iter().map(|a| type_name(a.type_id)).collect();
+            types.into_iter().collect::<Vec<_>>().join(", ")
         }
     )
     .unwrap();
@@ -117,7 +108,7 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
         let const_name = array.name.to_uppercase();
         writeln!(
             src,
-            "static {const_name}: &[u8] = &[\n{data}\n];",
+            "static {const_name}: &[u8] = &{data};",
             data = format_byte_array(&array.data[..array.size]),
         )
         .unwrap();
@@ -143,7 +134,7 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
              {i}    size: {size},\n\
              {i}    data: {const_name}.to_vec(),\n\
              {i}}},",
-            i = "    ",
+            i = "        ",
             name = array.name,
             type_id = type_name(array.type_id),
             size = array.size,
