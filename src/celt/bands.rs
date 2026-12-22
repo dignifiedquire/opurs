@@ -295,11 +295,12 @@ pub fn normalise_bands(
     }
 }
 
+/// Scales the normalized bands of `freq` in place, and clears the rest of it.
+///
 /// Upstream C: celt/bands.c:denormalise_bands
 #[inline]
 pub fn denormalise_bands(
     m: &OpusCustomMode,
-    x: &[f32],
     freq: &mut [f32],
     band_log_e: &[f32],
     mut start: i32,
@@ -329,23 +330,19 @@ pub fn denormalise_bands(
     }
     let end_bin = (m_blocks * e_bands[end as usize] as i32) as usize;
     let freq_band = &mut freq[start_bin..end_bin];
-    let x_band = &x[start_bin..end_bin];
     let mut off = 0usize;
     for i in start..end {
         let band_len =
             (m_blocks * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32)) as usize;
         let lg = band_log_e[i as usize] + E_MEANS[i as usize];
         let g = celt_exp2(if 32.0 < lg { 32.0f32 } else { lg });
-        for (f, &x) in freq_band[off..off + band_len]
-            .iter_mut()
-            .zip(&x_band[off..off + band_len])
-        {
-            *f = x * g;
+        for f in &mut freq_band[off..off + band_len] {
+            *f *= g;
         }
         off += band_len;
     }
     debug_assert!(start <= end);
-    freq[bound as usize..n as usize].fill(0.0);
+    freq[bound as usize..].fill(0.0);
 }
 
 /// Upstream C: celt/bands.c:anti_collapse
