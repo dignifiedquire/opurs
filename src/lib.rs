@@ -48,6 +48,7 @@
     not(feature = "internals"),
     warn(
         missing_copy_implementations,
+        missing_debug_implementations,
         unnameable_types,
         reason = "`internals` exports items that no user of the crate sees"
     )

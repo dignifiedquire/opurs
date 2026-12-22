@@ -1,5 +1,6 @@
 //! The Opus Custom codec: CELT frames without the Opus layer.
 
+use std::fmt;
 #[cfg(feature = "internals")]
 use std::mem;
 
@@ -40,6 +41,15 @@ pub struct Encoder {
     celt: OpusCustomEncoder,
     /// Scratch for samples converted to float.
     buf: Vec<f32>,
+}
+
+impl fmt::Debug for Encoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Encoder")
+            .field("sample_rate", &self.celt.mode.fs)
+            .field("channels", &self.celt.channels)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Encoder {
@@ -199,6 +209,15 @@ pub struct Decoder {
     celt: OpusCustomDecoder,
     /// Scratch for decoded float samples.
     buf: Vec<f32>,
+}
+
+impl fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decoder")
+            .field("sample_rate", &self.celt.mode.fs)
+            .field("channels", &self.celt.channels)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Decoder {

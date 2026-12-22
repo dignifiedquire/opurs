@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/opus_projection_decoder.c`
 
+use std::fmt;
+
 use crate::{
     enums::{Bandwidth, Complexity, PhaseInversion, SampleRate},
     error::Error,
@@ -21,6 +23,15 @@ pub struct Decoder {
     channels: i32,
     demixing_matrix: MappingMatrix,
     decoder: opus_multistream_decoder::Decoder,
+}
+
+impl fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decoder")
+            .field("sample_rate", &self.sample_rate())
+            .field("layout", &self.decoder.layout())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Decoder {

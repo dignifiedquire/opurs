@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
-use std::mem;
+use std::{fmt, mem};
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
@@ -150,6 +150,15 @@ pub struct Decoder {
     pub(crate) ignore_extensions: bool,
     /// The float output of the integer decode calls.
     pcm_out: Vec<f32>,
+}
+
+impl fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decoder")
+            .field("sample_rate", &self.sample_rate())
+            .field("channels", &self.channels)
+            .finish_non_exhaustive()
+    }
 }
 impl Decoder {
     /// Returns the channel count of the output.

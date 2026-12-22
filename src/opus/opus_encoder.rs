@@ -2,9 +2,9 @@
 //!
 //! Upstream C: `src/opus_encoder.c`
 
-use std::mem;
 #[cfg(feature = "dred")]
 use std::slice;
+use std::{fmt, mem};
 
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
@@ -172,6 +172,16 @@ pub struct Encoder {
     rp: Repacketizer,
     /// The repacketizer padding the packet of a single frame, with room for the largest one.
     pad_rp: Repacketizer,
+}
+
+impl fmt::Debug for Encoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Encoder")
+            .field("sample_rate", &self.sample_rate())
+            .field("channels", &self.channels)
+            .field("application", &self.application)
+            .finish_non_exhaustive()
+    }
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
@@ -3490,6 +3500,18 @@ mod tests {
 
     use super::*;
     use crate::celt::bands::celt_lcg_rand;
+
+    #[test]
+    fn debug_output_holds_no_samples() {
+        let mut encoder =
+            Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
+        encoder.encode(&[12_345; 960], &mut [0; 1500]).unwrap();
+
+        assert_eq!(
+            format!("{encoder:?}"),
+            "Encoder { sample_rate: Hz48000, channels: Mono, application: Audio, .. }"
+        );
+    }
 
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {

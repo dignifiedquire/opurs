@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/opus_multistream_encoder.c`
 
+use std::fmt;
+
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
@@ -181,6 +183,16 @@ pub struct Encoder {
     tmp_data: Vec<u8>,
     /// The repacketizer self-delimiting each stream's packet.
     rp: Repacketizer,
+}
+
+impl fmt::Debug for Encoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Encoder")
+            .field("sample_rate", &self.sample_rate())
+            .field("layout", &self.layout)
+            .field("application", &self.application())
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Copy)]

@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/opus_multistream_decoder.c`
 
+use std::fmt;
+
 use crate::{
     celt::float_cast::{float2int, float2int16},
     enums::{Bandwidth, Channels, Complexity, PhaseInversion, SampleRate},
@@ -23,6 +25,15 @@ pub struct Decoder {
     decoders: Vec<opus_decoder::Decoder>,
     /// The audio of the stream being decoded, two channels of the longest frame.
     buf: Vec<f32>,
+}
+
+impl fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decoder")
+            .field("sample_rate", &self.sample_rate())
+            .field("layout", &self.layout)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Decoder {
