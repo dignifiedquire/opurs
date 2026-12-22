@@ -8,11 +8,11 @@
 //!
 //! Input must be raw 16-bit signed LE PCM, 48kHz, stereo (matching IETF test vectors).
 
-use std::{path::PathBuf, process::ExitCode};
+use std::{fs, path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use opurs_tools::demo::{
-    Application, Channels, Complexity, DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions,
+    Application, Channels, Complexity, DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, Error,
     OpusBackend, SampleRate, opus_demo_decode, opus_demo_encode,
 };
 
@@ -45,8 +45,8 @@ struct TestResult {
     decode_match: bool,
 }
 
-fn run(cli: Cli) -> Result<ExitCode, opurs_tools::demo::Error> {
-    let pcm = match std::fs::read(&cli.input) {
+fn run(cli: Cli) -> Result<ExitCode, Error> {
+    let pcm = match fs::read(&cli.input) {
         Ok(pcm) => pcm,
         Err(err) => {
             eprintln!("error: reading {}: {err}", cli.input.display());
