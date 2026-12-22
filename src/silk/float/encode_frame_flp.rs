@@ -99,20 +99,7 @@ pub fn silk_encode_frame_flp(
     let s_range_enc_copy: EcCtxSaved;
     let mut s_range_enc_copy2 = EcCtxSaved::default();
     let s_nsq_copy: silk_nsq_state;
-    let mut s_nsq_copy2: silk_nsq_state = silk_nsq_state {
-        xq: [0; 640],
-        s_ltp_shp_q14: [0; 640],
-        s_lpc_q14: [0; 96],
-        s_ar2_q14: [0; 24],
-        s_lf_ar_shp_q14: 0,
-        s_diff_shp_q14: 0,
-        lag_prev: 0,
-        s_ltp_buf_idx: 0,
-        s_ltp_shp_buf_idx: 0,
-        rand_seed: 0,
-        prev_gain_q16: 0,
-        rewhite_flag: 0,
-    };
+    let mut s_nsq_copy2: Option<silk_nsq_state> = None;
     let seed_copy: i32;
     let mut n_bits: i32;
     let mut n_bits_lower: i32;
@@ -127,7 +114,7 @@ pub fn silk_encode_frame_flp(
     let ec_prev_signal_type_copy: i32;
     let mut last_gain_index_copy2: i8;
     let mut p_gains_q16: [i32; 4] = [0; 4];
-    let mut ec_buf_copy: [u8; 1275] = [0; 1275];
+    let mut ec_buf_copy: Option<[u8; 1275]> = None;
     let mut gain_lock: [i32; 4] = [0, 0, 0, 0];
     let mut best_gain_mult: [i16; 4] = [0; 4];
     let mut best_sum: [i32; 4] = [0; 4];
@@ -325,8 +312,10 @@ pub fn silk_encode_frame_flp(
                     ps_range_enc.restore(s_range_enc_copy2);
                     debug_assert!(s_range_enc_copy2.offs <= 1275);
                     let offs = s_range_enc_copy2.offs as usize;
-                    ps_range_enc.buf[..offs].copy_from_slice(&ec_buf_copy[..offs]);
-                    ps_enc.s_cmn.s_nsq = s_nsq_copy2;
+                    if let (Some(ec_buf_copy), Some(s_nsq_copy2)) = (&ec_buf_copy, &s_nsq_copy2) {
+                        ps_range_enc.buf[..offs].copy_from_slice(&ec_buf_copy[..offs]);
+                        ps_enc.s_cmn.s_nsq = *s_nsq_copy2;
+                    }
                     ps_enc.s_shape.last_gain_index = last_gain_index_copy2;
                 }
                 break;
@@ -359,8 +348,9 @@ pub fn silk_encode_frame_flp(
                         s_range_enc_copy2 = ps_range_enc.save();
                         debug_assert!(ps_range_enc.offs <= 1275);
                         let offs = ps_range_enc.offs as usize;
-                        ec_buf_copy[..offs].copy_from_slice(&ps_range_enc.buf[..offs]);
-                        s_nsq_copy2 = ps_enc.s_cmn.s_nsq;
+                        ec_buf_copy.get_or_insert([0; 1275])[..offs]
+                            .copy_from_slice(&ps_range_enc.buf[..offs]);
+                        s_nsq_copy2 = Some(ps_enc.s_cmn.s_nsq);
                         last_gain_index_copy2 = ps_enc.s_shape.last_gain_index;
                     }
                 }

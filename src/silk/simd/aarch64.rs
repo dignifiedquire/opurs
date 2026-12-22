@@ -435,6 +435,10 @@ struct NeonDelDecStates {
     seed: [i32; NEON_MAX_DEL_DEC_STATES],
     seed_init: [i32; NEON_MAX_DEL_DEC_STATES],
     rd_q10: [i32; NEON_MAX_DEL_DEC_STATES],
+    /// For each state, the lane its history has in every delayed sample.
+    ///
+    /// The delayed samples stay in place when a state is replaced, and only these change.
+    origins: [[u8; DECISION_DELAY as usize]; NEON_MAX_DEL_DEC_STATES],
 }
 
 impl NeonDelDecStates {
@@ -453,6 +457,7 @@ impl NeonDelDecStates {
             seed: zero,
             seed_init: zero,
             rd_q10: zero,
+            origins: [0, 1, 2, 3].map(|lane| [lane; DECISION_DELAY as usize]),
         }
     }
 }
@@ -666,28 +671,29 @@ fn neon_copy_winner_kernel(
     xq_off: usize,
     nsq: &mut silk_nsq_state,
 ) {
+    let origins = &dd.origins[winner];
     // Load q_q10 from winner state
-    t0 = vsetq_lane_s32::<0>(dd.q_q10[last_idx][winner], t0);
-    t0 = vsetq_lane_s32::<1>(dd.q_q10[last_idx - 1][winner], t0);
-    t0 = vsetq_lane_s32::<2>(dd.q_q10[last_idx - 2][winner], t0);
-    t0 = vsetq_lane_s32::<3>(dd.q_q10[last_idx - 3][winner], t0);
-    t1 = vsetq_lane_s32::<0>(dd.q_q10[last_idx - 4][winner], t1);
-    t1 = vsetq_lane_s32::<1>(dd.q_q10[last_idx - 5][winner], t1);
-    t1 = vsetq_lane_s32::<2>(dd.q_q10[last_idx - 6][winner], t1);
-    t1 = vsetq_lane_s32::<3>(dd.q_q10[last_idx - 7][winner], t1);
+    t0 = vsetq_lane_s32::<0>(dd.q_q10[last_idx][origins[last_idx] as usize], t0);
+    t0 = vsetq_lane_s32::<1>(dd.q_q10[last_idx - 1][origins[last_idx - 1] as usize], t0);
+    t0 = vsetq_lane_s32::<2>(dd.q_q10[last_idx - 2][origins[last_idx - 2] as usize], t0);
+    t0 = vsetq_lane_s32::<3>(dd.q_q10[last_idx - 3][origins[last_idx - 3] as usize], t0);
+    t1 = vsetq_lane_s32::<0>(dd.q_q10[last_idx - 4][origins[last_idx - 4] as usize], t1);
+    t1 = vsetq_lane_s32::<1>(dd.q_q10[last_idx - 5][origins[last_idx - 5] as usize], t1);
+    t1 = vsetq_lane_s32::<2>(dd.q_q10[last_idx - 6][origins[last_idx - 6] as usize], t1);
+    t1 = vsetq_lane_s32::<3>(dd.q_q10[last_idx - 7][origins[last_idx - 7] as usize], t1);
     let t_s16x8 = vcombine_s16(vrshrn_n_s32::<10>(t0), vrshrn_n_s32::<10>(t1));
     let dst = (p_off as isize + offset as isize) as usize;
     st1_s8(pulses, dst, vmovn_s16(t_s16x8));
 
     // Load xq_q14, apply gain and shift
-    t0 = vsetq_lane_s32::<0>(dd.xq_q14[last_idx][winner], t0);
-    t0 = vsetq_lane_s32::<1>(dd.xq_q14[last_idx - 1][winner], t0);
-    t0 = vsetq_lane_s32::<2>(dd.xq_q14[last_idx - 2][winner], t0);
-    t0 = vsetq_lane_s32::<3>(dd.xq_q14[last_idx - 3][winner], t0);
-    t1 = vsetq_lane_s32::<0>(dd.xq_q14[last_idx - 4][winner], t1);
-    t1 = vsetq_lane_s32::<1>(dd.xq_q14[last_idx - 5][winner], t1);
-    t1 = vsetq_lane_s32::<2>(dd.xq_q14[last_idx - 6][winner], t1);
-    t1 = vsetq_lane_s32::<3>(dd.xq_q14[last_idx - 7][winner], t1);
+    t0 = vsetq_lane_s32::<0>(dd.xq_q14[last_idx][origins[last_idx] as usize], t0);
+    t0 = vsetq_lane_s32::<1>(dd.xq_q14[last_idx - 1][origins[last_idx - 1] as usize], t0);
+    t0 = vsetq_lane_s32::<2>(dd.xq_q14[last_idx - 2][origins[last_idx - 2] as usize], t0);
+    t0 = vsetq_lane_s32::<3>(dd.xq_q14[last_idx - 3][origins[last_idx - 3] as usize], t0);
+    t1 = vsetq_lane_s32::<0>(dd.xq_q14[last_idx - 4][origins[last_idx - 4] as usize], t1);
+    t1 = vsetq_lane_s32::<1>(dd.xq_q14[last_idx - 5][origins[last_idx - 5] as usize], t1);
+    t1 = vsetq_lane_s32::<2>(dd.xq_q14[last_idx - 6][origins[last_idx - 6] as usize], t1);
+    t1 = vsetq_lane_s32::<3>(dd.xq_q14[last_idx - 7][origins[last_idx - 7] as usize], t1);
     let mut o0 = vqdmulhq_lane_s32::<0>(t0, gain_lo);
     let mut o1 = vqdmulhq_lane_s32::<0>(t1, gain_lo);
     o0 = vmlaq_lane_s32::<0>(o0, t0, gain_hi);
@@ -699,14 +705,35 @@ fn neon_copy_winner_kernel(
     st1_s16(&mut nsq.xq, xdst + 4, vqmovn_s32(o1));
 
     // Load shape_q14
-    t0 = vsetq_lane_s32::<0>(dd.shape_q14[last_idx][winner], t0);
-    t0 = vsetq_lane_s32::<1>(dd.shape_q14[last_idx - 1][winner], t0);
-    t0 = vsetq_lane_s32::<2>(dd.shape_q14[last_idx - 2][winner], t0);
-    t0 = vsetq_lane_s32::<3>(dd.shape_q14[last_idx - 3][winner], t0);
-    t1 = vsetq_lane_s32::<0>(dd.shape_q14[last_idx - 4][winner], t1);
-    t1 = vsetq_lane_s32::<1>(dd.shape_q14[last_idx - 5][winner], t1);
-    t1 = vsetq_lane_s32::<2>(dd.shape_q14[last_idx - 6][winner], t1);
-    t1 = vsetq_lane_s32::<3>(dd.shape_q14[last_idx - 7][winner], t1);
+    t0 = vsetq_lane_s32::<0>(dd.shape_q14[last_idx][origins[last_idx] as usize], t0);
+    t0 = vsetq_lane_s32::<1>(
+        dd.shape_q14[last_idx - 1][origins[last_idx - 1] as usize],
+        t0,
+    );
+    t0 = vsetq_lane_s32::<2>(
+        dd.shape_q14[last_idx - 2][origins[last_idx - 2] as usize],
+        t0,
+    );
+    t0 = vsetq_lane_s32::<3>(
+        dd.shape_q14[last_idx - 3][origins[last_idx - 3] as usize],
+        t0,
+    );
+    t1 = vsetq_lane_s32::<0>(
+        dd.shape_q14[last_idx - 4][origins[last_idx - 4] as usize],
+        t1,
+    );
+    t1 = vsetq_lane_s32::<1>(
+        dd.shape_q14[last_idx - 5][origins[last_idx - 5] as usize],
+        t1,
+    );
+    t1 = vsetq_lane_s32::<2>(
+        dd.shape_q14[last_idx - 6][origins[last_idx - 6] as usize],
+        t1,
+    );
+    t1 = vsetq_lane_s32::<3>(
+        dd.shape_q14[last_idx - 7][origins[last_idx - 7] as usize],
+        t1,
+    );
     let shp_base = (nsq.s_ltp_shp_buf_idx + offset) as usize;
     st1q_s32(&mut nsq.s_ltp_shp_q14, shp_base, t0);
     st1q_s32(&mut nsq.s_ltp_shp_q14, shp_base + 4, t1);
@@ -733,6 +760,7 @@ fn neon_copy_winner_state(
     assert!(delay <= p_off && p_off <= pulses.len() && delay <= xq_off && xq_off <= nsq.xq.len());
     assert!(nsq.s_ltp_shp_buf_idx >= decision_delay);
     assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
+    let origins = &dd.origins[winner];
     let gain_lo = vdup_n_s32(((gain & 0x0000FFFF) as u32 as i32) << 15);
     let gain_hi = vdup_n_s32(gain >> 16);
     let shift_v = vdupq_n_s32(-shift);
@@ -771,12 +799,12 @@ fn neon_copy_winner_state(
     // Scalar tail for wrap-around
     while _i < decision_delay && last_idx < DECISION_DELAY as usize {
         let pidx = (p_off as isize + (_i - decision_delay) as isize) as usize;
-        pulses[pidx] = (((dd.q_q10[last_idx][winner] >> 9) + 1) >> 1) as i8;
-        let xq_val = (dd.xq_q14[last_idx][winner] as i64 * gain as i64) >> 16;
+        pulses[pidx] = (((dd.q_q10[last_idx][origins[last_idx] as usize] >> 9) + 1) >> 1) as i8;
+        let xq_val = (dd.xq_q14[last_idx][origins[last_idx] as usize] as i64 * gain as i64) >> 16;
         let xidx = (xq_off as isize + (_i - decision_delay) as isize) as usize;
         nsq.xq[xidx] = neon_rshift_round_sat16(xq_val as i32, shift);
         nsq.s_ltp_shp_q14[(nsq.s_ltp_shp_buf_idx - decision_delay + _i) as usize] =
-            dd.shape_q14[last_idx][winner];
+            dd.shape_q14[last_idx][origins[last_idx] as usize];
         _i += 1;
         if last_idx == 0 {
             break;
@@ -808,12 +836,13 @@ fn neon_copy_winner_state(
         }
         while _i < decision_delay {
             let pidx = (p_off as isize + (_i - decision_delay) as isize) as usize;
-            pulses[pidx] = (((dd.q_q10[last_idx][winner] >> 9) + 1) >> 1) as i8;
-            let xq_val = (dd.xq_q14[last_idx][winner] as i64 * gain as i64) >> 16;
+            pulses[pidx] = (((dd.q_q10[last_idx][origins[last_idx] as usize] >> 9) + 1) >> 1) as i8;
+            let xq_val =
+                (dd.xq_q14[last_idx][origins[last_idx] as usize] as i64 * gain as i64) >> 16;
             let xidx = (xq_off as isize + (_i - decision_delay) as isize) as usize;
             nsq.xq[xidx] = neon_rshift_round_sat16(xq_val as i32, shift);
             nsq.s_ltp_shp_q14[(nsq.s_ltp_shp_buf_idx - decision_delay + _i) as usize] =
-                dd.shape_q14[last_idx][winner];
+                dd.shape_q14[last_idx][origins[last_idx] as usize];
             _i += 1;
             last_idx -= 1;
         }
@@ -1154,11 +1183,13 @@ fn neon_noise_shape_quantizer_del_dec(
         }
 
         // Increase RD of expired states
-        let winner_rand = dd.rand_state[last_idx][winner];
+        let last_rand: [i32; NEON_MAX_DEL_DEC_STATES] = std::array::from_fn(|state| {
+            dd.rand_state[last_idx][dd.origins[state][last_idx] as usize]
+        });
         {
             let t = vmvnq_u32(vceqq_s32(
-                ld1q_s32(&dd.rand_state[last_idx], 0),
-                vdupq_n_s32(winner_rand),
+                ld1q_s32(&last_rand, 0),
+                vdupq_n_s32(last_rand[winner]),
             ));
             let penalty = vshrq_n_u32::<5>(t);
             let mut s0r = ld1q_s32(&ss[0].rd_q10, 0);
@@ -1184,47 +1215,46 @@ fn neon_noise_shape_quantizer_del_dec(
             }
 
             if rd_min2 < rd_max {
-                for jj in (_i + 1)..(_i + NSQ_LPC_BUF_LENGTH) {
-                    dd.s_lpc_q14[jj][max_ind] = dd.s_lpc_q14[jj][min_ind];
+                // Whole vectors are stored, because the loads after a store to a single lane stall.
+                let replaced = vceqq_s32(ld1q_s32(&[0, 1, 2, 3], 0), vdupq_n_s32(max_ind as i32));
+                let replace = |v: &mut [i32; NEON_MAX_DEL_DEC_STATES], new: i32| {
+                    let merged = vbslq_s32(replaced, vdupq_n_s32(new), ld1q_s32(v, 0));
+                    st1q_s32(v, 0, merged);
+                };
+                for s_lpc_q14 in &mut dd.s_lpc_q14[_i + 1.._i + NSQ_LPC_BUF_LENGTH] {
+                    replace(s_lpc_q14, s_lpc_q14[min_ind]);
                 }
-                for slot in 0..DECISION_DELAY as usize {
-                    dd.rand_state[slot][max_ind] = dd.rand_state[slot][min_ind];
-                    dd.q_q10[slot][max_ind] = dd.q_q10[slot][min_ind];
-                    dd.xq_q14[slot][max_ind] = dd.xq_q14[slot][min_ind];
-                    dd.pred_q15[slot][max_ind] = dd.pred_q15[slot][min_ind];
-                    dd.shape_q14[slot][max_ind] = dd.shape_q14[slot][min_ind];
+                for s_ar2_q14 in &mut dd.s_ar2_q14[..shaping_order as usize] {
+                    replace(s_ar2_q14, s_ar2_q14[min_ind]);
                 }
-                for slot in 0..MAX_SHAPE_LPC_ORDER as usize {
-                    dd.s_ar2_q14[slot][max_ind] = dd.s_ar2_q14[slot][min_ind];
-                }
-                dd.lf_ar_q14[max_ind] = dd.lf_ar_q14[min_ind];
-                dd.diff_q14[max_ind] = dd.diff_q14[min_ind];
-                dd.seed[max_ind] = dd.seed[min_ind];
-                dd.seed_init[max_ind] = dd.seed_init[min_ind];
-                dd.rd_q10[max_ind] = dd.rd_q10[min_ind];
+                let (seed, seed_init) = (dd.seed[min_ind], dd.seed_init[min_ind]);
+                replace(&mut dd.seed, seed);
+                replace(&mut dd.seed_init, seed_init);
+                dd.origins[max_ind] = dd.origins[min_ind];
 
-                ss[0].q_q10[max_ind] = ss[1].q_q10[min_ind];
-                ss[0].rd_q10[max_ind] = ss[1].rd_q10[min_ind];
-                ss[0].xq_q14[max_ind] = ss[1].xq_q14[min_ind];
-                ss[0].lf_ar_q14[max_ind] = ss[1].lf_ar_q14[min_ind];
-                ss[0].diff_q14[max_ind] = ss[1].diff_q14[min_ind];
-                ss[0].s_ltp_shp_q14[max_ind] = ss[1].s_ltp_shp_q14[min_ind];
-                ss[0].lpc_exc_q14[max_ind] = ss[1].lpc_exc_q14[min_ind];
+                let [best, second] = &mut ss;
+                replace(&mut best.q_q10, second.q_q10[min_ind]);
+                replace(&mut best.rd_q10, second.rd_q10[min_ind]);
+                replace(&mut best.xq_q14, second.xq_q14[min_ind]);
+                replace(&mut best.lf_ar_q14, second.lf_ar_q14[min_ind]);
+                replace(&mut best.diff_q14, second.diff_q14[min_ind]);
+                replace(&mut best.s_ltp_shp_q14, second.s_ltp_shp_q14[min_ind]);
+                replace(&mut best.lpc_exc_q14, second.lpc_exc_q14[min_ind]);
             }
         }
 
         // Write delayed samples
         if subfr > 0 || _i as i32 >= decision_delay {
+            let lane = dd.origins[winner][last_idx] as usize;
             let oidx = (p_off as isize + _i as isize - decision_delay as isize) as usize;
-            pulses[oidx] = (((dd.q_q10[last_idx][winner] >> 9) + 1) >> 1) as i8;
+            pulses[oidx] = (((dd.q_q10[last_idx][lane] >> 9) + 1) >> 1) as i8;
             let xq_val =
-                (dd.xq_q14[last_idx][winner] as i64 * delayed_gain_q10[last_idx] as i64) >> 16;
+                (dd.xq_q14[last_idx][lane] as i64 * delayed_gain_q10[last_idx] as i64) >> 16;
             let xidx = (xq_off as isize + _i as isize - decision_delay as isize) as usize;
             nsq.xq[xidx] = neon_rshift_round_sat16(xq_val as i32, 8);
             nsq.s_ltp_shp_q14[(nsq.s_ltp_shp_buf_idx - decision_delay) as usize] =
-                dd.shape_q14[last_idx][winner];
-            s_ltp_q15[(nsq.s_ltp_buf_idx - decision_delay) as usize] =
-                dd.pred_q15[last_idx][winner];
+                dd.shape_q14[last_idx][lane];
+            s_ltp_q15[(nsq.s_ltp_buf_idx - decision_delay) as usize] = dd.pred_q15[last_idx][lane];
         }
         nsq.s_ltp_shp_buf_idx += 1;
         nsq.s_ltp_buf_idx += 1;
@@ -1263,6 +1293,9 @@ fn neon_noise_shape_quantizer_del_dec(
         st1q_s32(&mut dd.seed, 0, seed_upd);
         st1q_s32(&mut dd.rand_state[*smpl_buf_idx as usize], 0, seed_upd);
         st1q_s32(&mut dd.rd_q10, 0, ld1q_s32(&ss[0].rd_q10, 0));
+        for (lane, origins) in dd.origins.iter_mut().enumerate() {
+            origins[*smpl_buf_idx as usize] = lane as u8;
+        }
         delayed_gain_q10[*smpl_buf_idx as usize] = gain_q10;
     }
 

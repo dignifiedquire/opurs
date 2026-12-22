@@ -2,10 +2,14 @@
 //!
 //! Upstream c: `silk/float/burg_modified_FLP.c`
 
+use std::iter;
+
 use crate::{
     arch::Arch,
     silk::{
+        define::MAX_NB_SUBFR,
         float::{energy_flp::silk_energy_flp, inner_product_flp::silk_inner_product_flp},
+        sigproc_fix::SILK_MAX_ORDER_LPC,
         tuning_parameters::FIND_LPC_COND_FAC,
     },
 };
@@ -39,7 +43,8 @@ pub fn silk_burg_modified_flp(
     let mut cab: [f64; 25] = [0.; 25];
     let mut af: [f64; 24] = [0.; 24];
     debug_assert!(subfr_length * nb_subfr <= 384);
-    c0 = silk_energy_flp(&x[..(nb_subfr * subfr_length) as usize]);
+    let x = &x[..(nb_subfr * subfr_length) as usize];
+    c0 = silk_energy_flp(x);
     c_first_row[..24].fill(0.0);
     s = 0;
     while s < nb_subfr {
@@ -57,36 +62,44 @@ pub fn silk_burg_modified_flp(
         s += 1;
     }
     c_last_row.copy_from_slice(&c_first_row);
+    // The start of every subframe backwards, so the loops below only run forwards.
+    let mut x_reversed = [[0.0f32; SILK_MAX_ORDER_LPC]; MAX_NB_SUBFR];
+    for (x_reversed, x) in x_reversed
+        .iter_mut()
+        .zip(x.chunks_exact(subfr_length as usize))
+    {
+        for (reversed, &x) in x_reversed.iter_mut().rev().zip(x) {
+            *reversed = x;
+        }
+    }
     caf[0_usize] = c0 + FIND_LPC_COND_FAC as f64 * c0 + 1e-9f32 as f64;
     cab[0_usize] = caf[0_usize];
     inv_gain = 1.0f32 as f64;
     reached_max_gain = 0;
     n = 0;
     while n < d {
-        s = 0;
-        while s < nb_subfr {
-            let x_off = (s * subfr_length) as usize;
-            tmp1 = x[x_off + n as usize] as f64;
-            tmp2 = x[x_off + (subfr_length - n - 1) as usize] as f64;
-            k = 0;
-            while k < n {
-                c_first_row[k as usize] -=
-                    (x[x_off + n as usize] * x[x_off + (n - k - 1) as usize]) as f64;
-                c_last_row[k as usize] -= (x[x_off + (subfr_length - n - 1) as usize]
-                    * x[x_off + (subfr_length - n + k) as usize])
-                    as f64;
-                atmp = af[k as usize];
-                tmp1 += x[x_off + (n - k - 1) as usize] as f64 * atmp;
-                tmp2 += x[x_off + (subfr_length - n + k) as usize] as f64 * atmp;
-                k += 1;
+        let length = n as usize + 1;
+        for (x, x_reversed) in x.chunks_exact(subfr_length as usize).zip(&x_reversed) {
+            let first = &x_reversed[SILK_MAX_ORDER_LPC - length..];
+            let last = &x[subfr_length as usize - length..];
+            (tmp1, tmp2) = (first[0] as f64, last[0] as f64);
+            for ((((&x_first, &x_last), &af), c_first_row), c_last_row) in
+                iter::zip(&first[1..], &last[1..])
+                    .zip(&af)
+                    .zip(&mut c_first_row)
+                    .zip(&mut c_last_row)
+            {
+                *c_first_row -= (first[0] * x_first) as f64;
+                *c_last_row -= (last[0] * x_last) as f64;
+                tmp1 += x_first as f64 * af;
+                tmp2 += x_last as f64 * af;
             }
-            k = 0;
-            while k <= n {
-                caf[k as usize] -= tmp1 * x[x_off + (n - k) as usize] as f64;
-                cab[k as usize] -= tmp2 * x[x_off + (subfr_length - n + k - 1) as usize] as f64;
-                k += 1;
+            for (((&x_first, &x_last), caf), cab) in
+                iter::zip(first, last).zip(&mut caf).zip(&mut cab)
+            {
+                *caf -= tmp1 * x_first as f64;
+                *cab -= tmp2 * x_last as f64;
             }
-            s += 1;
         }
         tmp1 = c_first_row[n as usize];
         tmp2 = c_last_row[n as usize];

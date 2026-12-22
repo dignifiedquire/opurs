@@ -7,6 +7,19 @@ use crate::silk::{
     typedefs::SILK_INT32_MAX,
 };
 
+/// The rates of the indices from -10 to 10, with zeros for the seven the codebook has rates for.
+const OUTER_RATES_Q5: [i16; 21] = {
+    let mut rates_q5 = [0; 21];
+    let mut amplitude = NLSF_QUANT_MAX_AMPLITUDE;
+    while amplitude <= NLSF_QUANT_MAX_AMPLITUDE_EXT {
+        let rate_q5 = (280 + 43 * (amplitude - NLSF_QUANT_MAX_AMPLITUDE)) as i16;
+        rates_q5[(NLSF_QUANT_MAX_AMPLITUDE_EXT - amplitude) as usize] = rate_q5;
+        rates_q5[(NLSF_QUANT_MAX_AMPLITUDE_EXT + amplitude) as usize] = rate_q5;
+        amplitude += 1;
+    }
+    rates_q5
+};
+
 /// Upstream c: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
 pub fn silk_nlsf_del_dec_quant(
     indices: &mut [i8],
@@ -72,7 +85,11 @@ pub fn silk_nlsf_del_dec_quant(
     prev_out_q10[0_usize] = 0;
     _i = order as i32 - 1;
     while _i >= 0 {
-        let rates_q5 = &ec_rates_q5[ec_ix[_i as usize] as usize..];
+        let mut rates_q5 = OUTER_RATES_Q5;
+        let inner_rates_q5 = &ec_rates_q5[ec_ix[_i as usize] as usize..][1..8];
+        for (rate_q5, &inner_rate_q5) in rates_q5[7..14].iter_mut().zip(inner_rates_q5) {
+            *rate_q5 = inner_rate_q5 as i16;
+        }
         in_q10 = x_q10[_i as usize] as i32;
         j = 0;
         while j < n_states {
@@ -82,32 +99,13 @@ pub fn silk_nlsf_del_dec_quant(
             ind_tmp = (inv_quant_step_size_q6 as i32 * res_q10 as i16 as i32) >> 16;
             ind_tmp = ind_tmp.clamp(-(10), 10 - 1);
             ind[j as usize][_i as usize] = ind_tmp as i8;
-            out0_q10 = out0_q10_table[(ind_tmp + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize] as i16;
-            out1_q10 = out1_q10_table[(ind_tmp + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize] as i16;
-            out0_q10 = (out0_q10 as i32 + pred_q10) as i16;
-            out1_q10 = (out1_q10 as i32 + pred_q10) as i16;
+            let level = (ind_tmp + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize;
+            out0_q10 = (out0_q10_table[level] as i16 as i32 + pred_q10) as i16;
+            out1_q10 = (out1_q10_table[level] as i16 as i32 + pred_q10) as i16;
             prev_out_q10[j as usize] = out0_q10;
             prev_out_q10[(j + n_states) as usize] = out1_q10;
-            if ind_tmp + 1 >= NLSF_QUANT_MAX_AMPLITUDE {
-                if ind_tmp + 1 == NLSF_QUANT_MAX_AMPLITUDE {
-                    rate0_q5 = rates_q5[(ind_tmp + NLSF_QUANT_MAX_AMPLITUDE) as usize] as i32;
-                    rate1_q5 = 280;
-                } else {
-                    rate0_q5 = 280 - 43 * 4 + 43 * ind_tmp as i16 as i32;
-                    rate1_q5 = rate0_q5 + 43;
-                }
-            } else if ind_tmp <= -NLSF_QUANT_MAX_AMPLITUDE {
-                if ind_tmp == -NLSF_QUANT_MAX_AMPLITUDE {
-                    rate0_q5 = 280;
-                    rate1_q5 = rates_q5[(ind_tmp + 1 + NLSF_QUANT_MAX_AMPLITUDE) as usize] as i32;
-                } else {
-                    rate0_q5 = 280 - 43 * 4 + -43_i16 as i32 * ind_tmp as i16 as i32;
-                    rate1_q5 = rate0_q5 - 43;
-                }
-            } else {
-                rate0_q5 = rates_q5[(ind_tmp + NLSF_QUANT_MAX_AMPLITUDE) as usize] as i32;
-                rate1_q5 = rates_q5[(ind_tmp + 1 + NLSF_QUANT_MAX_AMPLITUDE) as usize] as i32;
-            }
+            rate0_q5 = rates_q5[level] as i32;
+            rate1_q5 = rates_q5[level + 1] as i32;
             rd_tmp_q25 = rd_q25[j as usize];
             diff_q10 = in_q10 - out0_q10 as i32;
             rd_q25[j as usize] = rd_tmp_q25
@@ -133,24 +131,20 @@ pub fn silk_nlsf_del_dec_quant(
                 j += 1;
             }
         } else {
-            j = 0;
-            while j < NLSF_QUANT_DEL_DEC_STATES {
-                if rd_q25[j as usize] > rd_q25[(j + NLSF_QUANT_DEL_DEC_STATES) as usize] {
-                    rd_max_q25[j as usize] = rd_q25[j as usize];
-                    rd_min_q25[j as usize] = rd_q25[(j + NLSF_QUANT_DEL_DEC_STATES) as usize];
-                    rd_q25[j as usize] = rd_min_q25[j as usize];
-                    rd_q25[(j + NLSF_QUANT_DEL_DEC_STATES) as usize] = rd_max_q25[j as usize];
-                    out0_q10 = prev_out_q10[j as usize];
-                    prev_out_q10[j as usize] =
-                        prev_out_q10[(j + NLSF_QUANT_DEL_DEC_STATES) as usize];
-                    prev_out_q10[(j + NLSF_QUANT_DEL_DEC_STATES) as usize] = out0_q10;
-                    ind_sort[j as usize] = j + NLSF_QUANT_DEL_DEC_STATES;
-                } else {
-                    rd_min_q25[j as usize] = rd_q25[j as usize];
-                    rd_max_q25[j as usize] = rd_q25[(j + NLSF_QUANT_DEL_DEC_STATES) as usize];
-                    ind_sort[j as usize] = j;
-                }
-                j += 1;
+            // The better half is a coin toss, and a branch on it would mispredict.
+            let (rd_low_q25, rd_high_q25) = rd_q25.split_at_mut(ind_sort.len());
+            let (prev_low_q10, prev_high_q10) = prev_out_q10.split_at_mut(ind_sort.len());
+            for j in 0..ind_sort.len() {
+                let (rd0_q25, rd1_q25) = (rd_low_q25[j], rd_high_q25[j]);
+                let (prev0_q10, prev1_q10) = (prev_low_q10[j], prev_high_q10[j]);
+                let is_swapped = rd0_q25 > rd1_q25;
+                rd_min_q25[j] = rd0_q25.min(rd1_q25);
+                rd_max_q25[j] = rd0_q25.max(rd1_q25);
+                rd_low_q25[j] = rd_min_q25[j];
+                rd_high_q25[j] = rd_max_q25[j];
+                prev_low_q10[j] = if is_swapped { prev1_q10 } else { prev0_q10 };
+                prev_high_q10[j] = if is_swapped { prev0_q10 } else { prev1_q10 };
+                ind_sort[j] = j as i32 + is_swapped as i32 * NLSF_QUANT_DEL_DEC_STATES;
             }
             loop {
                 min_max_q25 = SILK_INT32_MAX;
