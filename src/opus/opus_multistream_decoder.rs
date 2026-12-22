@@ -9,7 +9,7 @@ use crate::{
     enums::{Bandwidth, Channels, Complexity, Extensions, PhaseInversion, SampleRate},
     error::Error,
     opus::{
-        opus_decoder::OpusDecoder,
+        opus_decoder::Decoder,
         opus_defines::OPUS_OK,
         opus_multistream::OpusMultistreamLayout,
         packet::{opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
@@ -26,7 +26,7 @@ use crate::{
 pub struct OpusMSDecoder {
     sample_rate: i32,
     layout: OpusMultistreamLayout,
-    decoders: Vec<OpusDecoder>,
+    decoders: Vec<Decoder>,
     /// The audio of the stream being decoded, two channels of the longest frame.
     buf: Vec<f32>,
 }
@@ -73,7 +73,7 @@ impl OpusMSDecoder {
             } else {
                 Channels::Mono
             };
-            decoders.push(OpusDecoder::new(sample_rate, stream_channels)?);
+            decoders.push(Decoder::new(sample_rate, stream_channels)?);
         }
         Ok(Self {
             sample_rate: fs,
@@ -381,8 +381,9 @@ impl OpusMSDecoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_gain(&mut self, gain: i32) -> Result<(), Error> {
+        let gain = i16::try_from(gain).map_err(|_| Error::BadArg)?;
         for decoder in &mut self.decoders {
-            decoder.set_gain(gain)?;
+            decoder.set_gain(gain);
         }
         Ok(())
     }
@@ -427,7 +428,7 @@ impl OpusMSDecoder {
     /// Borrow a child decoder by stream index.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn decoder_state(&self, stream_id: i32) -> Result<&OpusDecoder, Error> {
+    pub fn decoder_state(&self, stream_id: i32) -> Result<&Decoder, Error> {
         if stream_id < 0 || stream_id >= self.layout.streams() {
             return Err(Error::BadArg);
         }
@@ -437,7 +438,7 @@ impl OpusMSDecoder {
     /// Mutably borrow a child decoder by stream index.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut OpusDecoder, Error> {
+    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut Decoder, Error> {
         if stream_id < 0 || stream_id >= self.layout.streams() {
             return Err(Error::BadArg);
         }
@@ -450,14 +451,16 @@ impl OpusMSDecoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn gain(&self) -> i32 {
-        self.decoders.first().map(OpusDecoder::gain).unwrap_or(0)
+        self.decoders
+            .first()
+            .map_or(0, |decoder| i32::from(decoder.gain()))
     }
 
     /// Return current packet bandwidth.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn bandwidth(&self) -> Option<Bandwidth> {
-        self.decoders.first().and_then(OpusDecoder::bandwidth)
+        self.decoders.first().and_then(Decoder::bandwidth)
     }
 
     /// Return current complexity setting.
@@ -466,7 +469,7 @@ impl OpusMSDecoder {
     pub fn complexity(&self) -> Complexity {
         self.decoders
             .first()
-            .map_or(Complexity::saturating_from(0), OpusDecoder::complexity)
+            .map_or(Complexity::saturating_from(0), Decoder::complexity)
     }
 
     /// Return the phase inversion setting.
@@ -475,7 +478,7 @@ impl OpusMSDecoder {
     pub fn phase_inversion(&self) -> PhaseInversion {
         self.decoders
             .first()
-            .map_or(PhaseInversion::Enabled, OpusDecoder::phase_inversion)
+            .map_or(PhaseInversion::Enabled, Decoder::phase_inversion)
     }
 
     /// Return duration of last decoded packet in samples per channel.
@@ -484,8 +487,7 @@ impl OpusMSDecoder {
     pub fn last_packet_duration(&self) -> i32 {
         self.decoders
             .first()
-            .map(OpusDecoder::last_packet_duration)
-            .unwrap_or(0)
+            .map_or(0, |decoder| decoder.last_packet_duration() as i32)
     }
 
     /// Return the packet extension setting.
@@ -494,7 +496,7 @@ impl OpusMSDecoder {
     pub fn extensions(&self) -> Extensions {
         self.decoders
             .first()
-            .map_or(Extensions::Enabled, OpusDecoder::extensions)
+            .map_or(Extensions::Enabled, Decoder::extensions)
     }
 
     /// Return whether OSCE BWE is enabled.
@@ -504,7 +506,7 @@ impl OpusMSDecoder {
     pub fn osce_bwe(&self) -> OsceBwe {
         self.decoders
             .first()
-            .map_or(OsceBwe::Disabled, OpusDecoder::osce_bwe)
+            .map_or(OsceBwe::Disabled, Decoder::osce_bwe)
     }
 }
 

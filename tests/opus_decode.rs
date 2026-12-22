@@ -9,11 +9,11 @@
 mod test_common;
 
 use opurs::{
-    Channels, Error, OpusDecoder, SampleRate,
+    Channels, Decoder, Error, SampleRate,
     packet::{Packet, SoftClip},
 };
 use rand_core::Rng;
-use test_common::{TestRng, debruijn2, error_code};
+use test_common::{TestRng, debruijn2, error_code, opus_decode};
 
 /// Convert a Result<usize, Error> to i32, matching the C API convention.
 fn res_to_i32(r: Result<usize, Error>) -> i32 {
@@ -49,17 +49,17 @@ const TEST_SEED: u32 = 42;
 /// can be cloned and the clone works after dropping the original.
 ///
 /// Returns a Vec of decoders and a backup decoder (mono, for FEC/PLC tests).
-fn create_test_decoders() -> (Vec<OpusDecoder>, OpusDecoder) {
-    let mut decoders: Vec<OpusDecoder> = Vec::with_capacity(NUM_DECODERS);
+fn create_test_decoders() -> (Vec<Decoder>, Decoder) {
+    let mut decoders: Vec<Decoder> = Vec::with_capacity(NUM_DECODERS);
 
     for t in 0..NUM_DECODERS {
         let fs = SAMPLE_RATES[t >> 1];
         let c = (t as i32 & 1) + 1;
-        let dec = OpusDecoder::new(
+        let dec = Decoder::new(
             SampleRate::try_from(fs).unwrap(),
             Channels::try_from(c).unwrap(),
         )
-        .unwrap_or_else(|err| panic!("OpusDecoder::new({fs}, {c}) failed: err={err}"));
+        .unwrap_or_else(|err| panic!("Decoder::new({fs}, {c}) failed: err={err}"));
 
         // Clone decoder, use clone (original dropped at end of iteration)
         let copy = dec.clone();
@@ -68,7 +68,7 @@ fn create_test_decoders() -> (Vec<OpusDecoder>, OpusDecoder) {
     }
 
     // Backup decoder (mono, for FEC/PLC tests)
-    let decbak = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).unwrap();
+    let decbak = Decoder::new(SampleRate::Hz48000, Channels::Mono).unwrap();
 
     (decoders, decbak)
 }
@@ -102,10 +102,8 @@ fn test_decoder_initial_plc() {
         let dec = &mut decoders[t];
 
         for fec in 0..2 {
-            let fec_bool = fec != 0;
-
             // PLC with minimum frame size
-            let out_samples = res_to_i32(dec.decode(&[], outbuf, 120 / factor, fec_bool));
+            let out_samples = res_to_i32(opus_decode(dec, &[], outbuf, 120 / factor, fec));
             assert_eq!(
                 out_samples,
                 120 / factor,
@@ -113,17 +111,17 @@ fn test_decoder_initial_plc() {
                 120 / factor
             );
 
-            let dur = dec.last_packet_duration();
+            let dur = dec.last_packet_duration() as i32;
             assert_eq!(dur, 120 / factor, "dec[{t}] duration mismatch after PLC");
 
             // Non-multiple-of-2.5ms should fail
-            let out_samples = res_to_i32(dec.decode(&[], outbuf, 120 / factor + 2, fec_bool));
+            let out_samples = res_to_i32(opus_decode(dec, &[], outbuf, 120 / factor + 2, fec));
             assert_eq!(
                 out_samples, -1,
                 "dec[{t}] non-2.5ms-multiple should fail, got {out_samples}"
             );
 
-            let dur = dec.last_packet_duration();
+            let dur = dec.last_packet_duration() as i32;
             assert_eq!(
                 dur,
                 120 / factor,
@@ -131,7 +129,7 @@ fn test_decoder_initial_plc() {
             );
 
             // Empty packet slice
-            let out_samples = res_to_i32(dec.decode(&packet[..0], outbuf, 120 / factor, fec_bool));
+            let out_samples = res_to_i32(opus_decode(dec, &packet[..0], outbuf, 120 / factor, fec));
             assert_eq!(
                 out_samples,
                 120 / factor,
@@ -141,14 +139,14 @@ fn test_decoder_initial_plc() {
 
             // Zero-length decode
             outbuf[0] = GUARD_VALUE;
-            let out_samples = res_to_i32(dec.decode(&packet[..0], outbuf, 0, fec_bool));
+            let out_samples = res_to_i32(opus_decode(dec, &packet[..0], outbuf, 0, fec));
             assert!(
                 out_samples <= 0,
                 "dec[{t}] zero-length decode should return <= 0, got {out_samples}"
             );
 
             // Null output with zero length
-            let out_samples = res_to_i32(dec.decode(&packet[..0], &mut [], 0, fec_bool));
+            let out_samples = res_to_i32(opus_decode(dec, &packet[..0], &mut [], 0, fec));
             assert!(
                 out_samples <= 0,
                 "dec[{t}] null output zero-length should return <= 0, got {out_samples}"
@@ -158,7 +156,7 @@ fn test_decoder_initial_plc() {
                 "dec[{t}] output buffer was modified when it shouldn't have been"
             );
 
-            // Safe API uses bool for FEC, so invalid integer FEC values are unrepresentable.
+            // `Input` carries FEC, so invalid integer FEC values are unrepresentable.
 
             dec.reset();
         }
@@ -209,14 +207,14 @@ fn test_decoder_all_2byte_prefixes() {
             for t in 0..NUM_DECODERS {
                 let dec = &mut decoders[t];
                 let out_samples =
-                    res_to_i32(dec.decode(&packet[..3], &mut outbuf, MAX_FRAME, false));
+                    res_to_i32(opus_decode(dec, &packet[..3], &mut outbuf, MAX_FRAME, 0));
                 assert_eq!(
                     out_samples, expected[t],
                     "dec[{t}] mode {i} byte {j}: expected {}, got {out_samples}",
                     expected[t]
                 );
 
-                let dur = dec.last_packet_duration();
+                let dur = dec.last_packet_duration() as i32;
                 assert_eq!(dur, out_samples, "dec[{t}] duration != out_samples");
 
                 let dec_final_range1 = dec.final_range();
@@ -239,27 +237,32 @@ fn test_decoder_all_2byte_prefixes() {
 
             // 6 PLC frames at the expected size
             for _ in 0..6 {
-                let out_samples = res_to_i32(dec.decode(&[], &mut outbuf, expected[t], false));
+                let out_samples = res_to_i32(opus_decode(dec, &[], &mut outbuf, expected[t], 0));
                 assert_eq!(
                     out_samples, expected[t],
                     "dec[{t}] PLC recovery: expected {}, got {out_samples}",
                     expected[t]
                 );
-                let dur = dec.last_packet_duration();
+                let dur = dec.last_packet_duration() as i32;
                 assert_eq!(dur, out_samples);
             }
 
             // Reset to minimum frame size if needed
             if expected[t] != 120 / factor {
-                let out_samples = res_to_i32(dec.decode(&[], &mut outbuf, 120 / factor, false));
+                let out_samples = res_to_i32(opus_decode(dec, &[], &mut outbuf, 120 / factor, 0));
                 assert_eq!(out_samples, 120 / factor);
-                let dur = dec.last_packet_duration();
+                let dur = dec.last_packet_duration() as i32;
                 assert_eq!(dur, out_samples);
             }
 
             // Undersized buffer should fail
-            let out_samples =
-                res_to_i32(dec.decode(&packet[..2], &mut outbuf, expected[t] - 1, false));
+            let out_samples = res_to_i32(opus_decode(
+                dec,
+                &packet[..2],
+                &mut outbuf,
+                expected[t] - 1,
+                0,
+            ));
             assert!(
                 out_samples <= 0,
                 "dec[{t}] undersized buffer should fail, got {out_samples}"
@@ -318,7 +321,13 @@ fn test_decoder_fuzz() {
         packet[1] = (i >> 8) as u8;
         packet[2] = (i & 255) as u8;
         packet[3] = 255;
-        let out_samples = res_to_i32(decoders[t].decode(&packet[..4], outbuf, MAX_FRAME, false));
+        let out_samples = res_to_i32(opus_decode(
+            &mut decoders[t],
+            &packet[..4],
+            outbuf,
+            MAX_FRAME,
+            0,
+        ));
         assert_eq!(
             out_samples,
             120 / factor,
@@ -348,7 +357,13 @@ fn test_decoder_fuzz() {
         packet[1] = (i >> 8) as u8;
         packet[2] = (i & 255) as u8;
         packet[3] = 255;
-        let out_samples = res_to_i32(decoders[t].decode(&packet[..4], outbuf, MAX_FRAME, false));
+        let out_samples = res_to_i32(opus_decode(
+            &mut decoders[t],
+            &packet[..4],
+            outbuf,
+            MAX_FRAME,
+            0,
+        ));
         assert_eq!(
             out_samples,
             480 / factor,
@@ -381,11 +396,12 @@ fn test_decoder_fuzz() {
             }
             let mut dec_final_range2 = 0u32;
             for t in 0..NUM_DECODERS {
-                let out_samples = res_to_i32(decoders[t].decode(
+                let out_samples = res_to_i32(opus_decode(
+                    &mut decoders[t],
                     &packet[..(j + 1) as usize],
                     outbuf,
                     MAX_FRAME,
-                    false,
+                    0,
                 ));
                 assert_eq!(
                     out_samples, expected[t],
@@ -431,8 +447,13 @@ fn test_decoder_fuzz() {
 
         // FEC test with backup decoder
         decbak = decoders[0].clone();
-        let out =
-            res_to_i32(decbak.decode(&packet[..(plen + 1) as usize], outbuf, expected[0], true));
+        let out = res_to_i32(opus_decode(
+            &mut decbak,
+            &packet[..(plen + 1) as usize],
+            outbuf,
+            expected[0],
+            1,
+        ));
         assert_eq!(
             out, expected[0],
             "De Bruijn FEC decode: mode pair {i}: expected {}, got {out}",
@@ -441,28 +462,29 @@ fn test_decoder_fuzz() {
 
         // PLC with FEC=1
         decbak = decoders[0].clone();
-        let out = res_to_i32(decbak.decode(&[], outbuf, MAX_FRAME, true));
+        let out = res_to_i32(opus_decode(&mut decbak, &[], outbuf, MAX_FRAME, 1));
         assert!(out >= 20, "De Bruijn PLC fec=1: got {out}");
 
         // PLC with FEC=0
         decbak = decoders[0].clone();
-        let out = res_to_i32(decbak.decode(&[], outbuf, MAX_FRAME, false));
+        let out = res_to_i32(opus_decode(&mut decbak, &[], outbuf, MAX_FRAME, 0));
         assert!(out >= 20, "De Bruijn PLC fec=0: got {out}");
 
         // Normal decode on all decoders
         for t in 0..NUM_DECODERS {
-            let out_samples = res_to_i32(decoders[t].decode(
+            let out_samples = res_to_i32(opus_decode(
+                &mut decoders[t],
                 &packet[..(plen + 1) as usize],
                 outbuf,
                 MAX_FRAME,
-                false,
+                0,
             ));
             assert_eq!(
                 out_samples, expected[t],
                 "De Bruijn decode: dec[{t}] mode pair {i}: expected {}, got {out_samples}",
                 expected[t]
             );
-            let dur = decoders[t].last_packet_duration();
+            let dur = decoders[t].last_packet_duration() as i32;
             assert_eq!(dur, out_samples);
         }
     }
@@ -488,11 +510,12 @@ fn test_decoder_fuzz() {
             for j in 0..plen {
                 packet[(j + 1) as usize] = ((rng.next_u32() | rng.next_u32()) & 255) as u8;
             }
-            let out_samples = res_to_i32(decoders[t].decode(
+            let out_samples = res_to_i32(opus_decode(
+                &mut decoders[t],
                 &packet[..(plen + 1) as usize],
                 outbuf,
                 MAX_FRAME,
-                false,
+                0,
             ));
             assert_eq!(
                 out_samples, expected,
@@ -515,8 +538,13 @@ fn test_decoder_fuzz() {
         for j in 1..tlen[i] {
             packet[j as usize] = (local_rng.next_u32() & 255) as u8;
         }
-        let out_samples =
-            res_to_i32(decoders[t].decode(&packet[..tlen[i] as usize], outbuf, MAX_FRAME, false));
+        let out_samples = res_to_i32(opus_decode(
+            &mut decoders[t],
+            &packet[..tlen[i] as usize],
+            outbuf,
+            MAX_FRAME,
+            0,
+        ));
         assert_eq!(
             out_samples, tret[i],
             "Pre-selected packet {i}: dec[{t}] expected {}, got {out_samples}",

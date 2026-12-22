@@ -11,12 +11,12 @@
 mod test_common;
 
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Mode,
-    OpusDecoder, OpusEncoder, PacketLoss, Prediction, RateControl, SampleRate, Signal,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, FrameDuration,
+    InbandFec, Mode, PacketLoss, Prediction, RateControl, SampleRate, Signal,
     packet::{Packet, pad, unpad},
 };
 use rand_core::Rng;
-use test_common::{TestRng, debruijn2, narrow};
+use test_common::{TestRng, debruijn2, narrow, opus_decode};
 
 /// Fixed seed matching upstream test (argv[1] = 42).
 const TEST_SEED: u32 = 42;
@@ -97,10 +97,10 @@ fn get_frame_size_enum(frame_size: i32, sampling_rate: i32) -> FrameDuration {
 }
 
 fn test_encode(
-    enc: &mut OpusEncoder,
+    enc: &mut Encoder,
     channels: i32,
     frame_size: i32,
-    dec: &mut OpusDecoder,
+    dec: &mut Decoder,
     rng: &mut TestRng,
 ) -> i32 {
     let mut samp_count: i32 = 0;
@@ -124,7 +124,7 @@ fn test_encode(
                 return -1;
             }
         };
-        let out_samples = match dec.decode(&packet[..len], &mut outbuf, 5760, false) {
+        let out_samples = match opus_decode(dec, &packet[..len], &mut outbuf, 5760, 0) {
             Ok(s) => s as i32,
             Err(e) => {
                 eprintln!("opus_decode() returned error: {e:?}");
@@ -180,8 +180,7 @@ fn test_regression_ec_enc_shrink_assert() {
         arr
     };
 
-    let mut enc =
-        OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
+    let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
     enc.set_complexity(Complexity::try_from(10).unwrap());
     enc.set_packet_loss_perc(PacketLoss::try_from(6).unwrap());
     enc.set_bitrate(Bitrate::BitsPerSecond(6000));
@@ -223,8 +222,7 @@ fn test_regression_ec_enc_shrink_assert() {
 fn test_regression_ec_enc_shrink_assert2() {
     let mut data = [0u8; 2000];
 
-    let mut enc =
-        OpusEncoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
+    let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
     enc.set_complexity(Complexity::try_from(6).unwrap());
     enc.set_signal(Some(Signal::Voice));
     enc.set_bandwidth(Some(Bandwidth::Fullband));
@@ -274,7 +272,7 @@ fn test_regression_silk_gain_assert() {
     pcm2[98] = 32767;
     pcm2[120] = 32767;
 
-    let mut enc = OpusEncoder::new(SampleRate::Hz8000, Channels::Mono, Application::Audio).unwrap();
+    let mut enc = Encoder::new(SampleRate::Hz8000, Channels::Mono, Application::Audio).unwrap();
     enc.set_complexity(Complexity::try_from(3).unwrap());
     enc.set_max_bandwidth(Bandwidth::Narrowband);
     enc.set_bitrate(Bitrate::BitsPerSecond(6000));
@@ -325,21 +323,21 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
     let mut enc_final_range: u32;
     let mut dec_final_range: u32;
 
-    let enc = OpusEncoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip).unwrap();
-    let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
+    let enc = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip).unwrap();
+    let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Stereo).unwrap();
 
     // Create error decoders
-    let mut dec_err: Vec<OpusDecoder> = vec![
+    let mut dec_err: Vec<Decoder> = vec![
         dec.clone(), // dec_err[0] = copy of dec
-        OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).unwrap(),
-        OpusDecoder::new(SampleRate::Hz24000, Channels::Stereo).unwrap(),
-        OpusDecoder::new(SampleRate::Hz24000, Channels::Mono).unwrap(),
-        OpusDecoder::new(SampleRate::Hz16000, Channels::Stereo).unwrap(),
-        OpusDecoder::new(SampleRate::Hz16000, Channels::Mono).unwrap(),
-        OpusDecoder::new(SampleRate::Hz12000, Channels::Stereo).unwrap(),
-        OpusDecoder::new(SampleRate::Hz12000, Channels::Mono).unwrap(),
-        OpusDecoder::new(SampleRate::Hz8000, Channels::Stereo).unwrap(),
-        OpusDecoder::new(SampleRate::Hz8000, Channels::Mono).unwrap(),
+        Decoder::new(SampleRate::Hz48000, Channels::Mono).unwrap(),
+        Decoder::new(SampleRate::Hz24000, Channels::Stereo).unwrap(),
+        Decoder::new(SampleRate::Hz24000, Channels::Mono).unwrap(),
+        Decoder::new(SampleRate::Hz16000, Channels::Stereo).unwrap(),
+        Decoder::new(SampleRate::Hz16000, Channels::Mono).unwrap(),
+        Decoder::new(SampleRate::Hz12000, Channels::Stereo).unwrap(),
+        Decoder::new(SampleRate::Hz12000, Channels::Mono).unwrap(),
+        Decoder::new(SampleRate::Hz8000, Channels::Stereo).unwrap(),
+        Decoder::new(SampleRate::Hz8000, Channels::Mono).unwrap(),
     ];
 
     // Copy encoder and verify copy works
@@ -478,14 +476,14 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
                     len = unpad(&mut packet[..len as usize]).expect("unpad failed") as i32;
                 }
 
-                let out_samples = dec
-                    .decode(
-                        &packet[..len as usize],
-                        &mut outbuf[((i << 1) as usize)..],
-                        5760,
-                        false,
-                    )
-                    .unwrap() as i32;
+                let out_samples = opus_decode(
+                    &mut dec,
+                    &packet[..len as usize],
+                    &mut outbuf[((i << 1) as usize)..],
+                    5760,
+                    0,
+                )
+                .unwrap() as i32;
                 assert_eq!(
                     out_samples, frame_size,
                     "decode mismatch: {out_samples} != {frame_size}"
@@ -497,25 +495,25 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
                 );
 
                 // LBRR decode
-                let out_samples = dec_err[0]
-                    .decode(
-                        &packet[..len as usize],
-                        &mut out2buf,
-                        frame_size,
-                        rng.next_u32() & 3 != 0,
-                    )
-                    .unwrap() as i32;
+                let out_samples = opus_decode(
+                    &mut dec_err[0],
+                    &packet[..len as usize],
+                    &mut out2buf,
+                    frame_size,
+                    i32::from(rng.next_u32() & 3 != 0),
+                )
+                .unwrap() as i32;
                 assert_eq!(out_samples, frame_size);
 
                 let l = if rng.next_u32() & 3 == 0 { 0 } else { len };
-                let out_samples = dec_err[1]
-                    .decode(
-                        &packet[..l as usize],
-                        &mut out2buf,
-                        5760,
-                        rng.next_u32() & 7 != 0,
-                    )
-                    .unwrap() as i32;
+                let out_samples = opus_decode(
+                    &mut dec_err[1],
+                    &packet[..l as usize],
+                    &mut out2buf,
+                    5760,
+                    i32::from(rng.next_u32() & 7 != 0),
+                )
+                .unwrap() as i32;
                 assert!(out_samples >= 120, "LBRR decode too short: {out_samples}");
 
                 i += frame_size;
@@ -568,14 +566,14 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
         count += 1;
         enc_final_range = enc.final_range();
 
-        let out_samples = dec
-            .decode(
-                &packet[..len as usize],
-                &mut outbuf[((offset << 1) as usize)..],
-                5760,
-                false,
-            )
-            .unwrap() as i32;
+        let out_samples = opus_decode(
+            &mut dec,
+            &packet[..len as usize],
+            &mut outbuf[((offset << 1) as usize)..],
+            5760,
+            0,
+        )
+        .unwrap() as i32;
         assert_eq!(out_samples, frame_size_1);
         dec_final_range = dec.final_range();
         assert_eq!(dec_final_range, enc_final_range);
@@ -598,9 +596,14 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
             j += 1;
         }
 
-        let out_samples = dec_err[0]
-            .decode(&packet[..len as usize], &mut out2buf, 5760, false)
-            .unwrap() as i32;
+        let out_samples = opus_decode(
+            &mut dec_err[0],
+            &packet[..len as usize],
+            &mut out2buf,
+            5760,
+            0,
+        )
+        .unwrap() as i32;
         assert!(
             (0..=5760).contains(&out_samples),
             "err decode out of range: {out_samples}"
@@ -611,9 +614,14 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
         dec_final_range = dec_err[0].final_range();
 
         let dec2 = rng.next_u32().wrapping_rem(9).wrapping_add(1) as usize;
-        let out_samples = dec_err[dec2]
-            .decode(&packet[..len as usize], &mut out2buf, 5760, false)
-            .unwrap() as i32;
+        let out_samples = opus_decode(
+            &mut dec_err[dec2],
+            &packet[..len as usize],
+            &mut out2buf,
+            5760,
+            0,
+        )
+        .unwrap() as i32;
         assert!((0..=5760).contains(&out_samples));
         let dec_final_range2 = dec_err[dec2].final_range();
         if len > 0 {
@@ -688,12 +696,12 @@ fn fuzz_encoder_settings(num_encoders: i32, num_setting_changes: i32, rng: &mut 
         let num_channels = pick!(channels);
         let application = pick!(applications);
 
-        let mut dec = OpusDecoder::new(
+        let mut dec = Decoder::new(
             SampleRate::try_from(sampling_rate).unwrap(),
             Channels::try_from(num_channels).unwrap(),
         )
         .unwrap();
-        let mut enc = OpusEncoder::new(
+        let mut enc = Encoder::new(
             SampleRate::try_from(sampling_rate).unwrap(),
             Channels::try_from(num_channels).unwrap(),
             Application::try_from(application).unwrap(),

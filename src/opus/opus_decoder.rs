@@ -42,14 +42,34 @@ use crate::{
     dnn::lpcnet::{lpcnet_plc_fec_add, lpcnet_plc_fec_clear},
 };
 
+/// The input of a decode call.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Input<'a> {
+    /// A received packet. An empty packet is concealed as [`Input::Lost`] is.
+    Packet(&'a [u8]),
+    /// A lost packet, concealed for the duration of the output.
+    Lost,
+    /// A lost packet, recovered from the in-band FEC data of the packet after it.
+    Fec(&'a [u8]),
+}
+
+impl<'a> Input<'a> {
+    /// Returns the packet bytes, and 1 when they are decoded for their FEC data.
+    pub(crate) fn into_parts(self) -> (&'a [u8], i32) {
+        match self {
+            Input::Packet(data) => (data, 0),
+            Input::Lost => (&[], 0),
+            Input::Fec(data) => (data, 1),
+        }
+    }
+}
+
 #[derive(Clone)]
 #[repr(C)]
-/// Opus decoder state.
-///
-/// This contains the complete decoder state and can be reused across calls.
+/// A codec state decoding Opus packets into mono or stereo audio.
 ///
 /// Upstream C: include/opus.h:OpusDecoder
-pub struct OpusDecoder {
+pub struct Decoder {
     pub(crate) celt_dec: OpusCustomDecoder,
     pub(crate) silk_dec: silk_decoder,
     pub(crate) channels: Channels,
@@ -70,16 +90,16 @@ pub struct OpusDecoder {
     pub(crate) range_final: u32,
     pub(crate) ignore_extensions: bool,
 }
-impl OpusDecoder {
+impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn channels(&self) -> Channels {
         self.channels
     }
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
-    pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<OpusDecoder, Error> {
+    pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Decoder, Error> {
         let fs = i32::from(sample_rate);
 
-        let mut st = OpusDecoder {
+        let mut st = Decoder {
             celt_dec: celt_decoder_init(fs, channels as usize).map_err(Error::from_code)?,
             silk_dec: silk_init_decoder(),
             channels,
@@ -127,27 +147,20 @@ impl OpusDecoder {
         Ok(st)
     }
 
-    /// Decode an Opus packet into interleaved `i16` PCM samples.
+    /// Decodes `input` into interleaved `i16` samples, and returns the samples per channel written.
     ///
-    /// `data` is the compressed Opus packet. `pcm` must be large enough to
-    /// hold `frame_size * channels` samples. `frame_size` is the maximum
-    /// number of samples per channel to decode.
-    ///
-    /// Returns the number of decoded samples per channel on success.
+    /// The frame size is `pcm.len()` divided by the channel count. It caps the samples decoded
+    /// from a packet, and is the duration produced for [`Input::Lost`] and [`Input::Fec`], where
+    /// it must be a multiple of 2.5 ms.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode
-    pub fn decode(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [i16],
-        frame_size: i32,
-        decode_fec: bool,
-    ) -> Result<usize, Error> {
+    pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
+        let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let mut frame_size = frame_size;
-        if !data.is_empty() && !decode_fec {
+        let (data, decode_fec) = input.into_parts();
+        if !data.is_empty() && decode_fec == 0 {
             let nb_samples = opus_packet_get_nb_samples_raw(data, i32::from(self.fs));
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
@@ -159,68 +172,40 @@ impl OpusDecoder {
         let vla = (frame_size * channels) as usize;
         let mut out: Vec<f32> = vec![0.0; vla];
         let ret = self.decode_native(
-            data,
-            &mut out,
-            frame_size,
-            decode_fec as i32,
-            false,
-            None,
-            1,
-            None,
-            0,
+            data, &mut out, frame_size, decode_fec, false, None, 1, None, 0,
         )?;
         celt_float2int16(&out, pcm, (ret * channels) as usize);
         Ok(ret as usize)
     }
 
-    /// Decode an Opus packet into interleaved `f32` PCM samples.
+    /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
     ///
-    /// `data` is the compressed Opus packet. `pcm` must be large enough to
-    /// hold `frame_size * channels` samples. `frame_size` is the maximum
-    /// number of samples per channel to decode.
-    ///
-    /// Returns the number of decoded samples per channel on success.
+    /// The frame size is as for [`decode`](Self::decode).
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_float
-    pub fn decode_float(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [f32],
-        frame_size: i32,
-        decode_fec: bool,
-    ) -> Result<usize, Error> {
+    pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
+        let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let ret = self.decode_native(
-            data,
-            pcm,
-            frame_size,
-            decode_fec as i32,
-            false,
-            None,
-            0,
-            None,
-            0,
-        )?;
+        let (data, decode_fec) = input.into_parts();
+        let ret = self.decode_native(data, pcm, frame_size, decode_fec, false, None, 0, None, 0)?;
         Ok(ret as usize)
     }
 
-    /// Decode an Opus packet into interleaved 24-bit PCM samples in `i32`.
+    /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
+    /// channel written.
+    ///
+    /// The frame size is as for [`decode`](Self::decode).
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode24
-    pub fn decode24(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [i32],
-        frame_size: i32,
-        decode_fec: bool,
-    ) -> Result<usize, Error> {
+    pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
+        let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let mut frame_size = frame_size;
-        if !data.is_empty() && !decode_fec {
+        let (data, decode_fec) = input.into_parts();
+        if !data.is_empty() && decode_fec == 0 {
             let nb_samples = opus_packet_get_nb_samples_raw(data, i32::from(self.fs));
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
@@ -232,15 +217,7 @@ impl OpusDecoder {
         let vla = (frame_size * channels) as usize;
         let mut out: Vec<f32> = vec![0.0; vla];
         let ret = self.decode_native(
-            data,
-            &mut out,
-            frame_size,
-            decode_fec as i32,
-            false,
-            None,
-            0,
-            None,
-            0,
+            data, &mut out, frame_size, decode_fec, false, None, 0, None, 0,
         )?;
         for i in 0..(ret * channels) as usize {
             pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
@@ -250,6 +227,8 @@ impl OpusDecoder {
 
     /// Decode PLC audio using a pre-parsed DRED state into interleaved `i16`.
     ///
+    /// The frame size is `pcm.len()` divided by the channel count, as for [`decode`](Self::decode).
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode
     #[cfg(feature = "dred")]
     pub fn decode_dred(
@@ -257,8 +236,8 @@ impl OpusDecoder {
         dred: &OpusDRED,
         dred_offset: i32,
         pcm: &mut [i16],
-        frame_size: i32,
     ) -> Result<usize, Error> {
+        let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
@@ -285,6 +264,8 @@ impl OpusDecoder {
 
     /// Decode PLC audio using a pre-parsed DRED state into interleaved `i32` (24-bit range).
     ///
+    /// The frame size is `pcm.len()` divided by the channel count, as for [`decode`](Self::decode).
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode24
     #[cfg(feature = "dred")]
     pub fn decode_dred24(
@@ -292,8 +273,8 @@ impl OpusDecoder {
         dred: &OpusDRED,
         dred_offset: i32,
         pcm: &mut [i32],
-        frame_size: i32,
     ) -> Result<usize, Error> {
+        let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
@@ -318,6 +299,8 @@ impl OpusDecoder {
 
     /// Decode PLC audio using a pre-parsed DRED state into interleaved `f32`.
     ///
+    /// The frame size is `pcm.len()` divided by the channel count, as for [`decode`](Self::decode).
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_dred_decode_float
     #[cfg(feature = "dred")]
     pub fn decode_dred_float(
@@ -325,8 +308,8 @@ impl OpusDecoder {
         dred: &OpusDRED,
         dred_offset: i32,
         pcm: &mut [f32],
-        frame_size: i32,
     ) -> Result<usize, Error> {
+        let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
@@ -353,18 +336,19 @@ impl OpusDecoder {
 
     // -- Type-safe CTL getters and setters --
 
+    /// Sets the output gain in Q8 dB, so 256 raises the output by 1 dB.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn set_gain(&mut self, gain: i32) -> Result<(), Error> {
-        if !(-32768..=32767).contains(&gain) {
-            return Err(Error::BadArg);
-        }
-        self.decode_gain = gain;
-        Ok(())
+    pub fn set_gain(&mut self, gain: i16) {
+        self.decode_gain = i32::from(gain);
     }
 
+    /// Returns the output gain in Q8 dB.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn gain(&self) -> i32 {
-        self.decode_gain
+    pub fn gain(&self) -> i16 {
+        // `set_gain` is the only writer, so the gain fits `i16`.
+        self.decode_gain as i16
     }
 
     /// Returns the bandwidth of the last packet, or `None` before the first packet.
@@ -384,18 +368,25 @@ impl OpusDecoder {
         self.range_final
     }
 
+    /// Returns the pitch period of the last frame, in samples.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn pitch(&mut self) -> i32 {
-        if self.prev_mode == Some(Mode::CeltOnly) {
+    pub fn pitch(&self) -> usize {
+        let pitch = if self.prev_mode == Some(Mode::CeltOnly) {
             self.celt_dec.postfilter_period
         } else {
             self.dec_control.prev_pitch_lag
-        }
+        };
+        // Both periods are lengths, never negative.
+        pitch as usize
     }
 
+    /// Returns the samples per channel of the last packet decoded or concealed.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
-    pub fn last_packet_duration(&self) -> i32 {
-        self.last_packet_duration
+    pub fn last_packet_duration(&self) -> usize {
+        // Every write stores a frame size, never negative.
+        self.last_packet_duration as usize
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
@@ -463,7 +454,7 @@ impl OpusDecoder {
 
     /// Loads the built-in deep PLC and OSCE models, replacing any loaded from a blob.
     ///
-    /// [`OpusDecoder::new`] already loads them, as upstream's decoder init does.
+    /// [`Decoder::new`] already loads them, as upstream's decoder init does.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
     #[cfg(feature = "builtin-weights")]
@@ -532,7 +523,7 @@ impl OpusDecoder {
 /// Internal decoder invariant checks used in debug builds.
 ///
 /// Upstream C: src/opus_decoder.c:validate_opus_decoder
-fn validate_opus_decoder(st: &OpusDecoder) {
+fn validate_opus_decoder(st: &Decoder) {
     debug_assert!(st.dec_control.api_sample_rate == i32::from(st.fs));
     debug_assert!(
         st.dec_control.internal_sample_rate == 0
@@ -583,7 +574,7 @@ fn smooth_fade(
 }
 /// Upstream C: src/opus_decoder.c:opus_decode_frame
 fn opus_decode_frame(
-    st: &mut OpusDecoder,
+    st: &mut Decoder,
     data: Option<&[u8]>,
     pcm: &mut [f32],
     mut frame_size: i32,
@@ -1145,7 +1136,7 @@ fn opus_decode_frame(
 ///
 /// Upstream C: src/opus_decoder.c:opus_decode_native
 fn stage_dred_features_for_decode(
-    st: &mut OpusDecoder,
+    st: &mut Decoder,
     frame_size: i32,
     dred: &OpusDRED,
     dred_offset: i32,
@@ -1186,7 +1177,7 @@ fn stage_dred_features_for_decode(
     }
 }
 
-impl OpusDecoder {
+impl Decoder {
     /// Core decode path shared by the typed decode entry points.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_native
@@ -1569,13 +1560,43 @@ impl OpusDREDDecoder {
     }
 }
 
-#[cfg(all(test, feature = "dred"))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_LATENTS;
+
+    #[test]
+    fn decoder_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Decoder>();
+    }
+
+    #[test]
+    fn decode_rejects_a_partial_frame() {
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("decoder");
+        assert_eq!(dec.decode(Input::Lost, &mut [0; 961]), Err(Error::BadArg));
+        assert_eq!(
+            dec.decode_float(Input::Lost, &mut [0.0; 961]),
+            Err(Error::BadArg)
+        );
+        assert_eq!(dec.decode24(Input::Lost, &mut [0; 961]), Err(Error::BadArg));
+    }
+
+    #[test]
+    fn decode_lost_conceals_the_duration_of_the_output() {
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Stereo).expect("decoder");
+        assert_eq!(dec.decode(Input::Lost, &mut [0; 2 * 240]), Ok(240));
+        assert_eq!(
+            dec.decode(Input::Lost, &mut [0; 2 * 100]),
+            Err(Error::BadArg)
+        );
+    }
+
+    #[cfg(feature = "dred")]
     #[test]
     fn stage_dred_features_blend_zero_queues_expected_frames() {
-        let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
         dec.lpcnet.blend = 0;
 
         let mut dred = OpusDRED::new();
@@ -1595,9 +1616,10 @@ mod tests {
         assert_eq!(dec.lpcnet.fec[2][0], 0.0);
     }
 
+    #[cfg(feature = "dred")]
     #[test]
     fn stage_dred_features_queues_every_frame_of_a_full_packet() {
-        let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
         dec.lpcnet.blend = 0;
 
         let mut dred = OpusDRED::new();
@@ -1614,9 +1636,10 @@ mod tests {
         assert_eq!(dec.lpcnet.fec[103][0], 0.0);
     }
 
+    #[cfg(feature = "dred")]
     #[test]
     fn stage_dred_features_non_processed_noop() {
-        let mut dec = OpusDecoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
         dec.lpcnet.fec_fill_pos = 2;
         dec.lpcnet.fec_skip = 7;
 
@@ -1627,6 +1650,7 @@ mod tests {
         assert_eq!(dec.lpcnet.fec_skip, 7);
     }
 
+    #[cfg(feature = "dred")]
     #[test]
     fn dred_process_rejects_invalid_stage() {
         let dred_dec = OpusDREDDecoder::new();
@@ -1637,6 +1661,7 @@ mod tests {
         assert_eq!(ret, Error::BadArg as i32);
     }
 
+    #[cfg(feature = "dred")]
     #[test]
     fn dred_process_requires_loaded_decoder() {
         let dred_dec = OpusDREDDecoder::new();
@@ -1647,7 +1672,7 @@ mod tests {
         assert_eq!(ret, Error::Unimplemented as i32);
     }
 
-    #[cfg(feature = "builtin-weights")]
+    #[cfg(all(feature = "dred", feature = "builtin-weights"))]
     #[test]
     fn dred_parse_empty_packet_is_invalid() {
         let mut dred_dec = OpusDREDDecoder::create().expect("dred decoder");
@@ -1658,7 +1683,7 @@ mod tests {
         assert_eq!(dred_end, -1);
     }
 
-    #[cfg(feature = "builtin-weights")]
+    #[cfg(all(feature = "dred", feature = "builtin-weights"))]
     #[test]
     fn dred_process_copies_src_when_dst_is_distinct() {
         let dred_dec = OpusDREDDecoder::create().expect("dred decoder");

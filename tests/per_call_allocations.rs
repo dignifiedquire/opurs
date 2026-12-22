@@ -8,10 +8,9 @@ use std::{
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
 use opurs::OsceBwe;
 use opurs::{
-    Application, Bitrate, Channels, Complexity, FrameDuration, InbandFec, OpusDecoder, OpusEncoder,
+    Application, Bitrate, Channels, Complexity, Decoder, Encoder, FrameDuration, InbandFec, Input,
     OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder, OpusProjectionEncoder, PacketLoss,
-    SampleRate,
-    custom::{Decoder, Encoder},
+    SampleRate, custom,
 };
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
 use opurs::{DredDuration, OpusDRED, OpusDREDDecoder};
@@ -162,7 +161,7 @@ const STREAMS: [Stream; 5] = [
 
 fn encode(stream: &Stream) -> Vec<Vec<u8>> {
     let mut encoder =
-        OpusEncoder::new(stream.rate, stream.channels, stream.application).expect("encoder");
+        Encoder::new(stream.rate, stream.channels, stream.application).expect("encoder");
     encoder.set_expert_frame_duration(Some(stream.duration));
     encoder.set_inband_fec(InbandFec::Enabled);
     encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
@@ -179,15 +178,20 @@ fn encode(stream: &Stream) -> Vec<Vec<u8>> {
 }
 
 /// Decodes `packets`, concealing some and recovering others from FEC, and counts allocations.
-fn decode_with_losses(decoder: &mut OpusDecoder, packets: &[Vec<u8>], frame: usize) -> usize {
-    let mut pcm = vec![0.0f32; 5760 * 2];
-    let frame = frame as i32;
+fn decode_with_losses(
+    decoder: &mut Decoder,
+    packets: &[Vec<u8>],
+    frame: usize,
+    channels: Channels,
+) -> usize {
+    let channels = i32::from(channels) as usize;
+    let mut pcm = vec![0.0f32; 5760 * channels];
     count_allocations(|| {
         for (i, packet) in packets.iter().enumerate() {
             match i % 6 {
-                2 => decoder.decode_float(&[], &mut pcm, frame, false),
-                3 => decoder.decode_float(packet, &mut pcm, frame, true),
-                _ => decoder.decode_float(packet, &mut pcm, 5760, false),
+                2 => decoder.decode_float(Input::Lost, &mut pcm[..frame * channels]),
+                3 => decoder.decode_float(Input::Fec(packet), &mut pcm[..frame * channels]),
+                _ => decoder.decode_float(Input::Packet(packet), &mut pcm),
             }
             .expect("decode");
         }
@@ -198,9 +202,9 @@ fn decode_with_losses(decoder: &mut OpusDecoder, packets: &[Vec<u8>], frame: usi
 fn float_decoding_allocates_nothing() {
     for stream in &STREAMS {
         let packets = encode(stream);
-        let mut decoder = OpusDecoder::new(stream.rate, stream.channels).expect("decoder");
+        let mut decoder = Decoder::new(stream.rate, stream.channels).expect("decoder");
         assert_eq!(
-            decode_with_losses(&mut decoder, &packets, stream.frame()),
+            decode_with_losses(&mut decoder, &packets, stream.frame(), stream.channels),
             0,
             "{:?} {:?} {} ms",
             stream.rate,
@@ -217,12 +221,11 @@ fn neural_concealment_and_enhancement_allocate_their_scratch_once() {
         let packets = encode(stream);
         let frame = stream.ms * 48;
         for complexity in [5, 6, 7, 10] {
-            let mut decoder =
-                OpusDecoder::new(SampleRate::Hz48000, stream.channels).expect("decoder");
+            let mut decoder = Decoder::new(SampleRate::Hz48000, stream.channels).expect("decoder");
             decoder.set_complexity(Complexity::try_from(complexity).expect("valid complexity"));
             decoder.set_osce_bwe(OsceBwe::Enabled);
-            let first = decode_with_losses(&mut decoder, &packets, frame);
-            let second = decode_with_losses(&mut decoder, &packets, frame);
+            let first = decode_with_losses(&mut decoder, &packets, frame, stream.channels);
+            let second = decode_with_losses(&mut decoder, &packets, frame, stream.channels);
             let label = format!("{:?} complexity {complexity}", stream.rate);
             assert!(first <= 2, "{label}: {first} allocations on first use");
             assert_eq!(second, 0, "{label}");
@@ -234,7 +237,7 @@ fn neural_concealment_and_enhancement_allocate_their_scratch_once() {
 #[test]
 fn dred_parsing_and_decoding_allocate_nothing() {
     let mut encoder =
-        OpusEncoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip).expect("encoder");
+        Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip).expect("encoder");
     encoder.load_dnn_weights().expect("DRED weights");
     encoder.set_dred_duration(DredDuration::try_from(100).expect("valid duration"));
     encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
@@ -251,11 +254,11 @@ fn dred_parsing_and_decoding_allocate_nothing() {
     let mut dred_decoder = OpusDREDDecoder::create().expect("DRED decoder");
     let mut dred = OpusDRED::new();
     let mut processed = OpusDRED::new();
-    let mut decoder = OpusDecoder::new(SampleRate::Hz16000, Channels::Mono).expect("decoder");
+    let mut decoder = Decoder::new(SampleRate::Hz16000, Channels::Mono).expect("decoder");
     decoder.set_complexity(Complexity::try_from(10).expect("valid complexity"));
     let mut pcm = [0.0f32; 320];
     decoder
-        .decode_float(&packets[0], &mut pcm, 320, false)
+        .decode_float(Input::Packet(&packets[0]), &mut pcm)
         .expect("decode");
     let mut parsed = 0;
     let allocations = count_allocations(|| {
@@ -268,11 +271,11 @@ fn dred_parsing_and_decoding_allocate_nothing() {
                     assert_eq!(dred_decoder.process(&dred, &mut processed), 0);
                 }
                 decoder
-                    .decode_dred_float(&dred, 320, &mut pcm, 320)
+                    .decode_dred_float(&dred, 320, &mut pcm)
                     .expect("DRED decode");
             }
             decoder
-                .decode_float(packet, &mut pcm, 320, false)
+                .decode_float(Input::Packet(packet), &mut pcm)
                 .expect("decode");
         }
     });
@@ -388,9 +391,11 @@ fn multistream_and_projection_decoding_allocate_nothing() {
 fn custom_coding_allocates_nothing() {
     for channels in [Channels::Mono, Channels::Stereo] {
         let n = i32::from(channels) as usize;
-        let mut encoder = Encoder::new(SampleRate::Hz48000, channels).expect("custom encoder");
+        let mut encoder =
+            custom::Encoder::new(SampleRate::Hz48000, channels).expect("custom encoder");
         encoder.set_complexity(Complexity::try_from(10).expect("valid complexity"));
-        let mut decoder = Decoder::new(SampleRate::Hz48000, channels).expect("custom decoder");
+        let mut decoder =
+            custom::Decoder::new(SampleRate::Hz48000, channels).expect("custom decoder");
         let frames = signal(16, 960, n);
         let frames16: Vec<Vec<i16>> = frames
             .iter()

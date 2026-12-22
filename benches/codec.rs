@@ -36,7 +36,7 @@ fn generate_pcm(num_frames: usize, channels: usize) -> Vec<i16> {
 
 /// Pre-encode audio to produce packets for decode benchmarks.
 fn pre_encode(pcm: &[i16], channels: i32, bitrate: i32) -> Vec<Vec<u8>> {
-    let mut encoder = opurs::OpusEncoder::new(
+    let mut encoder = opurs::Encoder::new(
         opurs::SampleRate::Hz48000,
         opurs::Channels::try_from(channels).unwrap(),
         opurs::Application::Audio,
@@ -70,7 +70,7 @@ fn bench_encode(c: &mut Criterion) {
         let label = format!("{}kbps_stereo", bitrate / 1000);
 
         group.bench_with_input(BenchmarkId::new("rust", &label), &bitrate, |b, &bitrate| {
-            let mut encoder = opurs::OpusEncoder::new(
+            let mut encoder = opurs::Encoder::new(
                 opurs::SampleRate::Hz48000,
                 opurs::Channels::try_from(channels).unwrap(),
                 opurs::Application::Audio,
@@ -105,7 +105,7 @@ fn bench_decode(c: &mut Criterion) {
         let label = format!("{}kbps_stereo", bitrate / 1000);
 
         group.bench_with_input(BenchmarkId::new("rust", &label), &packets, |b, packets| {
-            let mut decoder = opurs::OpusDecoder::new(
+            let mut decoder = opurs::Decoder::new(
                 opurs::SampleRate::Hz48000,
                 opurs::Channels::try_from(channels).unwrap(),
             )
@@ -116,7 +116,7 @@ fn bench_decode(c: &mut Criterion) {
                 let mut total_samples = 0usize;
                 for packet in packets {
                     total_samples += decoder
-                        .decode(packet, &mut out_pcm, FRAME_SIZE_20MS as i32, false)
+                        .decode(opurs::Input::Packet(packet), &mut out_pcm)
                         .unwrap();
                 }
                 black_box(total_samples)
@@ -139,7 +139,7 @@ fn bench_encode_mono(c: &mut Criterion) {
         let label = format!("{}kbps", bitrate / 1000);
 
         group.bench_with_input(BenchmarkId::new("rust", &label), &bitrate, |b, &bitrate| {
-            let mut encoder = opurs::OpusEncoder::new(
+            let mut encoder = opurs::Encoder::new(
                 opurs::SampleRate::Hz48000,
                 opurs::Channels::try_from(channels).unwrap(),
                 opurs::Application::Voip,

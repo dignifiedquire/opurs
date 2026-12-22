@@ -115,6 +115,22 @@ c_enum! {
     }
 }
 
+impl Channels {
+    /// Returns the samples per channel in `len` interleaved samples.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BadArg`] if `len` is not a multiple of the channel count, or the frame size does
+    /// not fit `i32`.
+    pub(crate) fn frame_size(self, len: usize) -> Result<i32, Error> {
+        let channels = self as usize;
+        if !len.is_multiple_of(channels) {
+            return Err(Error::BadArg);
+        }
+        i32::try_from(len / channels).map_err(|_| Error::BadArg)
+    }
+}
+
 c_enum! {
     /// Audio bandwidth.
     ///
@@ -529,6 +545,14 @@ mod tests {
         assert_eq!(Channels::try_from(2).unwrap(), Channels::Stereo);
         assert!(Channels::try_from(0).is_err());
         assert!(Channels::try_from(3).is_err());
+    }
+
+    #[test]
+    fn channels_frame_size_rejects_a_partial_frame() {
+        assert_eq!(Channels::Mono.frame_size(3), Ok(3));
+        assert_eq!(Channels::Stereo.frame_size(4), Ok(2));
+        assert_eq!(Channels::Stereo.frame_size(3), Err(Error::BadArg));
+        assert_eq!(Channels::Mono.frame_size(1 << 31), Err(Error::BadArg));
     }
 
     #[test]

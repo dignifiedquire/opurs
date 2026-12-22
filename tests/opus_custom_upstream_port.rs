@@ -12,7 +12,7 @@ use std::{
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Bitrate, Channels, Complexity, Error, LsbDepth, OpusDecoder, OpusEncoder,
+    Application, Bitrate, Channels, Complexity, Decoder, Encoder, Error, Input, LsbDepth,
     PacketLoss, RateControl, SampleRate, custom,
 };
 use rand_core::Rng;
@@ -33,13 +33,13 @@ enum SampleFormat {
 #[derive(Clone)]
 enum RustEncoder {
     Custom(Box<custom::Encoder>),
-    Opus(Box<OpusEncoder>),
+    Opus(Box<Encoder>),
 }
 
 #[derive(Clone)]
 enum RustDecoder {
     Custom(Box<custom::Decoder>),
-    Opus(Box<OpusDecoder>),
+    Opus(Box<Decoder>),
 }
 
 #[derive(Copy, Clone)]
@@ -231,15 +231,15 @@ fn decode_frame(
         }
         (RustDecoder::Opus(st), SampleFormat::I16) => {
             let mut out = vec![0i16; frame_size as usize * channels];
-            st.decode(packet, &mut out, frame_size, false)
+            st.decode(Input::Packet(packet), &mut out)
         }
         (RustDecoder::Opus(st), SampleFormat::I24) => {
             let mut out = vec![0i32; frame_size as usize * channels];
-            st.decode24(packet, &mut out, frame_size, false)
+            st.decode24(Input::Packet(packet), &mut out)
         }
         (RustDecoder::Opus(st), SampleFormat::Float) => {
             let mut out = vec![0f32; frame_size as usize * channels];
-            st.decode_float(packet, &mut out, frame_size, false)
+            st.decode_float(Input::Packet(packet), &mut out)
         }
     };
     match result {
@@ -261,7 +261,7 @@ fn decode_corrupt_i16(
         }
         RustDecoder::Opus(st) => {
             let mut out = vec![0i16; frame_size as usize * channels];
-            st.decode(packet, &mut out, frame_size, false)
+            st.decode(Input::Packet(packet), &mut out)
         }
     };
     match result {
@@ -408,7 +408,7 @@ fn custom_upstream_mixed_api_matrix() {
             ))
         } else {
             RustEncoder::Opus(Box::new(
-                OpusEncoder::new(
+                Encoder::new(
                     SampleRate::try_from(sample_rate).unwrap(),
                     Channels::try_from(ch).unwrap(),
                     Application::RestrictedLowDelay,
@@ -427,7 +427,7 @@ fn custom_upstream_mixed_api_matrix() {
             ))
         } else {
             RustDecoder::Opus(Box::new(
-                OpusDecoder::new(
+                Decoder::new(
                     SampleRate::try_from(sample_rate).unwrap(),
                     Channels::try_from(ch).unwrap(),
                 )

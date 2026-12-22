@@ -624,7 +624,7 @@ fn projection_decoder_state_access_parity_with_c() {
     assert!(!c_state0.is_null());
     assert!(!c_state1.is_null());
 
-    rust.decoder_state_mut(1).unwrap().set_gain(123).unwrap();
+    rust.decoder_state_mut(1).unwrap().set_gain(123);
     rust.decoder_state_mut(1)
         .unwrap()
         .set_phase_inversion(PhaseInversion::Disabled);
@@ -657,8 +657,8 @@ fn projection_decoder_state_access_parity_with_c() {
         );
     }
 
-    assert_eq!(rust_gain0, c_gain0);
-    assert_eq!(rust_gain1, c_gain1);
+    assert_eq!(i32::from(rust_gain0), c_gain0);
+    assert_eq!(i32::from(rust_gain1), c_gain1);
     assert_eq!(i32::from(rust_phase0), c_phase0);
     assert_eq!(i32::from(rust_phase1), c_phase1);
 
