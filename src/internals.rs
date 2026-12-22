@@ -7,7 +7,7 @@ pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::{
     config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
-    encoder::DREDEnc,
+    encoder::{DREDEnc, dred_compute_latents, dred_encode_silk_frame},
     rdovae_dec::init_rdovaedec,
     rdovae_enc::init_rdovaeenc,
 };
