@@ -53,9 +53,10 @@ fn silk_resampler_private_iir_fir_interpol<'a>(
         let table_index = (((index_q16 & 0xffff) as i64 * 12_i64) >> 16) as usize;
         let window = &buf[(index_q16 >> 16) as usize..][..RESAMPLER_ORDER_FIR_12];
 
-        let res_q15: i32 = std::iter::zip(window, &INTERPOLATION_FILTERS[table_index])
-            .map(|(&sample, &coef)| sample as i32 * coef as i32)
-            .sum();
+        let mut res_q15 = 0;
+        for (&sample, &coef) in window.iter().zip(&INTERPOLATION_FILTERS[table_index]) {
+            res_q15 += sample as i32 * coef as i32;
+        }
 
         out[0] = silk_sat16(silk_rshift_round(res_q15, 15)) as i16;
 

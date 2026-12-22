@@ -20,7 +20,7 @@ impl Add for Pair {
     type Output = Pair;
     #[inline]
     fn add(self, other: Pair) -> Pair {
-        Pair(array::from_fn(|i| self.0[i] + other.0[i]))
+        Pair([self.0[0] + other.0[0], self.0[1] + other.0[1]])
     }
 }
 
@@ -28,7 +28,7 @@ impl Sub for Pair {
     type Output = Pair;
     #[inline]
     fn sub(self, other: Pair) -> Pair {
-        Pair(array::from_fn(|i| self.0[i] - other.0[i]))
+        Pair([self.0[0] - other.0[0], self.0[1] - other.0[1]])
     }
 }
 
@@ -36,7 +36,7 @@ impl Mul for Pair {
     type Output = Pair;
     #[inline]
     fn mul(self, other: Pair) -> Pair {
-        Pair(array::from_fn(|i| self.0[i] * other.0[i]))
+        Pair([self.0[0] * other.0[0], self.0[1] * other.0[1]])
     }
 }
 
