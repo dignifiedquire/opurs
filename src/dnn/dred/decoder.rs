@@ -182,7 +182,7 @@ fn dred_decode_latents(
 /// Returns number of latent frames decoded.
 ///
 /// Upstream C: dnn/dred_decoder.c:dred_ec_decode
-pub fn dred_ec_decode(
+pub(crate) fn dred_ec_decode(
     dred: &mut Dred,
     bytes: &[u8],
     num_bytes: usize,
@@ -264,7 +264,7 @@ pub fn dred_ec_decode(
 /// Process parsed DRED data: run RDOVAE decoder to reconstruct features.
 ///
 /// Upstream C: src/opus_decoder.c:opus_dred_process
-pub fn opus_dred_process(dred_dec: &DredDecoder, dred: &mut Dred) {
+pub(crate) fn opus_dred_process(dred_dec: &DredDecoder, dred: &mut Dred) {
     debug_assert!(dred_dec.loaded, "libopus: assert(dec->loaded) called");
     if dred.process_stage != 1 {
         return;
