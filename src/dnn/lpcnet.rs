@@ -152,7 +152,7 @@ struct PLCNetState {
 
 impl PLCNetState {
     fn new() -> Self {
-        PLCNetState {
+        Self {
             gru1_state: [0.0; PLC_GRU1_STATE_SIZE],
             gru2_state: [0.0; PLC_GRU2_STATE_SIZE],
         }
@@ -191,7 +191,7 @@ impl Default for LPCNetEncState {
 
 impl LPCNetEncState {
     pub fn new() -> Self {
-        LPCNetEncState {
+        Self {
             pitchdnn: PitchDNNState::new(),
             analysis_mem: vec![0.0; OVERLAP_SIZE],
             mem_preemph: 0.0,
@@ -221,7 +221,7 @@ impl LPCNetEncState {
         let model = builtin_pitchdnn().unwrap_or_else(|| self.pitchdnn.model.clone());
         #[cfg(not(feature = "builtin-weights"))]
         let model = self.pitchdnn.model.clone();
-        *self = LPCNetEncState::new();
+        *self = Self::new();
         self.pitchdnn.model = model;
     }
 
@@ -530,7 +530,7 @@ impl Default for LPCNetPLCState {
 
 impl LPCNetPLCState {
     pub fn new() -> Self {
-        LPCNetPLCState {
+        Self {
             model: Arc::default(),
             fargan: FARGANState::new(),
             enc: LPCNetEncState::new(),

@@ -127,7 +127,7 @@ impl Case {
 struct CEncoder(NonNull<c::OpusEncoder>);
 
 impl CEncoder {
-    fn new(case: &Case, complexity: u8) -> CEncoder {
+    fn new(case: &Case, complexity: u8) -> Self {
         let mut error = 0;
         // SAFETY: the arguments are plain integers, and `error` outlives the call.
         let encoder = unsafe {
@@ -148,7 +148,7 @@ impl CEncoder {
                 i32::from(complexity),
             );
         }
-        CEncoder(encoder)
+        Self(encoder)
     }
 
     fn encode(&mut self, frame: &[i16], out: &mut [u8]) -> i32 {
@@ -176,11 +176,11 @@ impl Drop for CEncoder {
 struct CDecoder(NonNull<c::OpusDecoder>);
 
 impl CDecoder {
-    fn new(channels: Channels) -> CDecoder {
+    fn new(channels: Channels) -> Self {
         let mut error = 0;
         // SAFETY: the arguments are plain integers, and `error` outlives the call.
         let decoder = unsafe { c::opus_decoder_create(48000, channels as i32, &raw mut error) };
-        CDecoder(NonNull::new(decoder).expect("the C decoder is created"))
+        Self(NonNull::new(decoder).expect("the C decoder is created"))
     }
 
     fn decode(&mut self, packet: &[u8], out: &mut [i16]) -> i32 {

@@ -67,7 +67,7 @@ impl Default for DREDEnc {
 
 impl DREDEnc {
     pub fn new() -> Self {
-        DREDEnc {
+        Self {
             model: Arc::default(),
             lpcnet_enc_state: LPCNetEncState::new(),
             rdovae_enc: RDOVAEEncState::new(),

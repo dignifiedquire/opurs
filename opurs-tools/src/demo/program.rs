@@ -172,9 +172,9 @@ pub enum SampleFormat {
 impl SampleFormat {
     fn size(self) -> usize {
         match self {
-            SampleFormat::S16 => 2,
-            SampleFormat::S24 => 3,
-            SampleFormat::F32 => 4,
+            Self::S16 => 2,
+            Self::S24 => 3,
+            Self::F32 => 4,
         }
     }
 }
@@ -196,14 +196,14 @@ impl ModeTest {
     /// Returns the steps as mode, bandwidth, frame size at 48 kHz and forced channels.
     fn steps(self) -> &'static [[i32; 4]] {
         match self {
-            ModeTest::Silk8k => &SILK8_TEST,
-            ModeTest::Silk12k => &SILK12_TEST,
-            ModeTest::Silk16k => &SILK16_TEST,
-            ModeTest::SilkBwSwitch => &SILK_BW_SWITCH_TEST,
-            ModeTest::Hybrid24k => &HYBRID24_TEST,
-            ModeTest::Hybrid48k => &HYBRID48_TEST,
-            ModeTest::Celt => &CELT_TEST,
-            ModeTest::CeltHq => &CELT_HQ_TEST,
+            Self::Silk8k => &SILK8_TEST,
+            Self::Silk12k => &SILK12_TEST,
+            Self::Silk16k => &SILK16_TEST,
+            Self::SilkBwSwitch => &SILK_BW_SWITCH_TEST,
+            Self::Hybrid24k => &HYBRID24_TEST,
+            Self::Hybrid48k => &HYBRID48_TEST,
+            Self::Celt => &CELT_TEST,
+            Self::CeltHq => &CELT_HQ_TEST,
         }
     }
 }

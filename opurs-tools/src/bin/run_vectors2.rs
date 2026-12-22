@@ -157,12 +157,12 @@ enum VectorSuite {
 impl VectorSuite {
     fn as_str(self) -> &'static str {
         match self {
-            VectorSuite::Classic => "classic",
-            VectorSuite::Qext => "qext",
-            VectorSuite::QextFuzz => "qext-fuzz",
-            VectorSuite::DredOpus => "dred-opus",
-            VectorSuite::Multistream => "multistream",
-            VectorSuite::Projection => "projection",
+            Self::Classic => "classic",
+            Self::Qext => "qext",
+            Self::QextFuzz => "qext-fuzz",
+            Self::DredOpus => "dred-opus",
+            Self::Multistream => "multistream",
+            Self::Projection => "projection",
         }
     }
 }

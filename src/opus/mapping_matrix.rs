@@ -27,8 +27,8 @@ impl DemixingMatrix {
     ///
     /// `bytes` holds a little-endian `i16` coefficient per output channel and decoded channel,
     /// each decoded channel's output channels in turn.
-    pub fn new(bytes: &[u8], gain: i16) -> DemixingMatrix {
-        DemixingMatrix {
+    pub fn new(bytes: &[u8], gain: i16) -> Self {
+        Self {
             bytes: bytes.to_vec(),
             gain,
         }

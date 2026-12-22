@@ -50,11 +50,11 @@ impl Encoder {
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
-    pub fn new(rate: SampleRate, channels: Channels) -> Result<Encoder> {
+    pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt =
             OpusCustomEncoder::new(mode_rate(rate)?, i32::from(channels), opus_select_arch())
                 .map_err(Error::from_code)?;
-        Ok(Encoder {
+        Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
         })
@@ -209,10 +209,10 @@ impl Decoder {
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
-    pub fn new(rate: SampleRate, channels: Channels) -> Result<Decoder> {
+    pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt =
             celt_decoder_init(mode_rate(rate)?, channels as usize).map_err(Error::from_code)?;
-        Ok(Decoder {
+        Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
         })

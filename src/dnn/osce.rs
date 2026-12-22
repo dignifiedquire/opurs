@@ -492,7 +492,7 @@ pub(crate) struct OSCEFeatureState {
 
 impl OSCEFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = OSCEFeatureState {
+    pub(crate) const ZERO: Self = Self {
         numbits_smooth: 0.0,
         pitch_hangover_count: 0,
         last_lag: 0,
@@ -554,7 +554,7 @@ pub(crate) struct LACEState {
 
 impl LACEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = LACEState {
+    pub(crate) const ZERO: Self = Self {
         feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
         feature_net_gru_state: [0.0; LACE_COND_DIM],
         cf1_state: AdaCombState::ZERO,
@@ -648,7 +648,7 @@ pub(crate) struct NoLACEState {
 
 impl NoLACEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = NoLACEState {
+    pub(crate) const ZERO: Self = Self {
         feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
         feature_net_gru_state: [0.0; NOLACE_COND_DIM],
         post_cf1_state: [0.0; NOLACE_COND_DIM],
@@ -689,7 +689,7 @@ pub struct ResampState {
 
 impl ResampState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = ResampState {
+    pub const ZERO: Self = Self {
         upsamp_buffer: [[0.0; 3]; 2],
         interpol_buffer: [0.0; 8],
     };
@@ -744,7 +744,7 @@ pub struct BBWENetState {
 
 impl BBWENetState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = BBWENetState {
+    pub const ZERO: Self = Self {
         feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE],
         feature_net_conv2_state: [0.0; BBWENET_FNET_CONV2_STATE_SIZE],
         feature_net_gru_state: [0.0; BBWENET_FNET_GRU_STATE_SIZE],
@@ -786,7 +786,7 @@ pub struct OSCEBWEFeatureState {
 
 impl OSCEBWEFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = OSCEBWEFeatureState {
+    pub const ZERO: Self = Self {
         signal_history: [0.0; OSCE_BWE_HALF_WINDOW_SIZE],
         last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
     };
@@ -808,7 +808,7 @@ pub struct OSCEBWEState {
 
 impl OSCEBWEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = OSCEBWEState {
+    pub const ZERO: Self = Self {
         bbwenet: BBWENetState::ZERO,
     };
 }
@@ -824,7 +824,7 @@ pub struct OSCEBWE {
 
 impl OSCEBWE {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = OSCEBWE {
+    pub const ZERO: Self = Self {
         features: OSCEBWEFeatureState::ZERO,
         state: OSCEBWEState::ZERO,
     };
@@ -854,7 +854,7 @@ pub(crate) struct OSCEState {
 
 impl OSCEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = OSCEState {
+    pub(crate) const ZERO: Self = Self {
         features: OSCEFeatureState::ZERO,
         lace_state: LACEState::ZERO,
         nolace_state: NoLACEState::ZERO,

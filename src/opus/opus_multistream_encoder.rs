@@ -58,7 +58,7 @@ pub(crate) enum ChannelSource<'a> {
     Int24(&'a [i32]),
     Float(&'a [f32]),
     /// Channels mixed from the samples of another source by a matrix's rows.
-    Mixed(&'a ChannelSource<'a>, &'a MappingMatrix),
+    Mixed(&'a Self, &'a MappingMatrix),
 }
 
 impl ChannelSource<'_> {
@@ -247,7 +247,7 @@ impl Encoder {
         sample_rate: SampleRate,
         layout: &Layout,
         application: Application,
-    ) -> Result<Encoder, Error> {
+    ) -> Result<Self, Error> {
         Self::with_mapping_type(
             sample_rate,
             layout.clone(),
@@ -274,7 +274,7 @@ impl Encoder {
         channels: u8,
         family: MappingFamily,
         application: Application,
-    ) -> Result<Encoder, Error> {
+    ) -> Result<Self, Error> {
         let layout = surround_layout(channels, family)?;
         let lfe_stream = if family == MappingFamily::Vorbis && channels >= 6 {
             layout.streams() as i32 - 1
@@ -300,7 +300,7 @@ impl Encoder {
         application: Application,
         mapping_type: MappingType,
         lfe_stream: i32,
-    ) -> Result<Encoder, Error> {
+    ) -> Result<Self, Error> {
         if !layout.validate_for_encoder() {
             return Err(Error::BadArg);
         }

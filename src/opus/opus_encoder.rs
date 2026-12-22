@@ -232,7 +232,7 @@ impl Encoder {
         sample_rate: SampleRate,
         channels: Channels,
         application: Application,
-    ) -> Result<Encoder, Error> {
+    ) -> Result<Self, Error> {
         let fs: i32 = sample_rate.into();
         let arch = opus_select_arch();
         // Build silk encoder state
@@ -269,7 +269,7 @@ impl Encoder {
         analysis.init(fs);
         analysis.application = application as i32;
 
-        let st = Encoder {
+        let st = Self {
             silk_enc,
             celt_enc,
             silk_mode,

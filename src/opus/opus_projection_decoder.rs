@@ -39,7 +39,7 @@ impl Decoder {
         sample_rate: SampleRate,
         layout: &Layout,
         matrix: &DemixingMatrix,
-    ) -> Result<Decoder, Error> {
+    ) -> Result<Self, Error> {
         let channels = layout.channels() as i32;
         let streams = layout.streams() as i32;
         let coupled_streams = layout.coupled_streams() as i32;

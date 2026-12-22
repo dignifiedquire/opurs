@@ -37,7 +37,7 @@ pub struct AdaConvState {
 
 impl AdaConvState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = AdaConvState {
+    pub const ZERO: Self = Self {
         history: [0.0; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
         last_kernel: [0.0; ADACONV_MAX_KERNEL_SIZE
             * ADACONV_MAX_INPUT_CHANNELS
@@ -63,7 +63,7 @@ pub struct AdaCombState {
 
 impl AdaCombState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = AdaCombState {
+    pub const ZERO: Self = Self {
         history: [0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
         last_kernel: [0.0; ADACOMB_MAX_KERNEL_SIZE],
         last_global_gain: 0.0,
@@ -88,7 +88,7 @@ pub struct AdaShapeState {
 
 impl AdaShapeState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = AdaShapeState {
+    pub const ZERO: Self = Self {
         conv_alpha1f_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
         conv_alpha1t_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
         conv_alpha2_state: [0.0; ADASHAPE_MAX_FRAME_SIZE],

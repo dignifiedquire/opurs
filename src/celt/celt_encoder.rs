@@ -241,7 +241,7 @@ impl OpusCustomEncoder {
         #[cfg(not(feature = "qext"))]
         let max_period = COMBFILTER_MAXPERIOD as usize;
 
-        let mut st = OpusCustomEncoder {
+        let mut st = Self {
             mode,
             channels,
             stream_channels: channels,

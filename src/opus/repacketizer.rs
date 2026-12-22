@@ -72,15 +72,15 @@ impl Repacketizer {
     /// Creates an empty repacketizer.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_create
-    pub fn new() -> Repacketizer {
-        Repacketizer::default()
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Creates an empty repacketizer with room for `bytes` of queued packets.
-    pub(crate) fn with_capacity(bytes: usize) -> Repacketizer {
-        Repacketizer {
+    pub(crate) fn with_capacity(bytes: usize) -> Self {
+        Self {
             data: Vec::with_capacity(bytes),
-            ..Repacketizer::default()
+            ..Self::default()
         }
     }
 

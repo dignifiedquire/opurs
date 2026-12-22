@@ -37,7 +37,7 @@ pub struct SparseIndex {
 impl SparseIndex {
     /// Returns the index if it describes a matrix of `rows` outputs and `cols` inputs.
     // The sparse kernels would read out of bounds at a negative position.
-    pub fn new(idx: Vec<i32>, rows: usize, cols: usize) -> Option<SparseIndex> {
+    pub fn new(idx: Vec<i32>, rows: usize, cols: usize) -> Option<Self> {
         let nb_inputs = i32::try_from(cols).ok()?;
         let mut remain = i32::try_from(idx.len()).ok()?;
         let mut out_remain = i32::try_from(rows).ok()?;
@@ -67,7 +67,7 @@ impl SparseIndex {
         if out_remain != 0 {
             return None;
         }
-        Some(SparseIndex {
+        Some(Self {
             idx,
             rows,
             cols,

@@ -161,10 +161,10 @@ impl Decoder {
     /// Creates a decoder producing audio at `sample_rate`.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
-    pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Decoder, Error> {
+    pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
         let fs = i32::from(sample_rate);
 
-        let mut st = Decoder {
+        let mut st = Self {
             celt_dec: celt_decoder_init(fs, channels as usize).map_err(Error::from_code)?,
             silk_dec: silk_init_decoder(),
             channels,

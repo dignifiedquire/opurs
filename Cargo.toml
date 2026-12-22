@@ -42,6 +42,7 @@ ref_as_ptr = "warn"
 semicolon_if_nothing_returned = "warn"
 undocumented_unsafe_blocks = "deny"
 unnecessary_safety_comment = "deny"
+use_self = "warn"
 # Index loops mirror the upstream C loops they port.
 needless_range_loop = "allow"
 # MSRV 1.89 enables this lint (`as_chunks` is stable since 1.88). Its sites include the SIMD
