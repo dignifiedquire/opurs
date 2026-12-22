@@ -1191,6 +1191,16 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn opus_dnn_weights_blob_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_write_weights_blob(buf: *mut ::std::os::raw::c_uchar) -> ::std::os::raw::c_int;
+    pub fn opus_dnn_plc_state_size() -> ::std::os::raw::c_int;
+    pub fn opus_dnn_compute_float_layer(
+        out: *mut f32,
+        weights: *const f32,
+        idx: *const ::std::os::raw::c_int,
+        input: *const f32,
+        nb_inputs: ::std::os::raw::c_int,
+        nb_outputs: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
     pub fn opus_dnn_pitchdnn_blob_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_pitchdnn_write(buf: *mut ::std::os::raw::c_uchar) -> ::std::os::raw::c_int;
     pub fn opus_dnn_fargan_blob_size() -> ::std::os::raw::c_int;
@@ -1223,6 +1233,13 @@ unsafe extern "C" {
         num_frames: ::std::os::raw::c_int,
         seed: ::std::os::raw::c_uint,
     ) -> ::std::os::raw::c_int;
+    pub fn osce_test_adaconv_kernel(
+        out: *mut f32,
+        kernel: *const f32,
+        kernel_size: ::std::os::raw::c_int,
+        x_in: *const f32,
+        frame_size: ::std::os::raw::c_int,
+    );
     pub fn osce_test_adacomb(
         out: *mut f32,
         use_nolace: ::std::os::raw::c_int,

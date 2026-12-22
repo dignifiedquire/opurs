@@ -43,6 +43,7 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
     payloads. **lockstep**, **vectors**
   - [x] Built-in DNN weights, loaded at creation as upstream does
     (`builtin-weights`), and weight blobs (`set_dnn_blob`). **unit**
+    (`opurs-tools/tests/dnn_weights.rs`, `opurs-tools/tests/dnn_blob_c_parity.rs`)
 - [x] Encoder (`opurs::Encoder`): all five applications, every control, 8 to
   48 kHz input (96 kHz with `qext`), i16, i24 and f32 input, 2.5 to 120 ms
   frames, CBR, VBR, CVBR, DTX and FEC. **lockstep**, **vectors**

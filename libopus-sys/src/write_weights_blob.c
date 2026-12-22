@@ -13,6 +13,7 @@
 #endif
 
 #include <string.h>
+#include "lpcnet_private.h"
 #include "nnet.h"
 
 #ifdef ENABLE_OSCE
@@ -116,6 +117,21 @@ int opus_dnn_write_weights_blob(unsigned char *buf)
 #endif
 #endif
     return pos;
+}
+
+/* Returns the size of a PLC state. */
+int opus_dnn_plc_state_size(void) { return sizeof(LPCNetPLCState); }
+
+/* Runs a layer with float weights through the kernel for `arch`. A null `idx` makes it dense. */
+void opus_dnn_compute_float_layer(float *out, const float *weights, const int *idx,
+                                  const float *in, int nb_inputs, int nb_outputs, int arch)
+{
+    LinearLayer layer = {0};
+    layer.float_weights = weights;
+    layer.weights_idx = idx;
+    layer.nb_inputs = nb_inputs;
+    layer.nb_outputs = nb_outputs;
+    compute_linear(&layer, out, in, arch);
 }
 
 /* -----------------------------------------------------------------------
