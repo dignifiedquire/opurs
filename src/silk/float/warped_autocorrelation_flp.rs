@@ -51,11 +51,12 @@ pub fn silk_warped_autocorrelation_flp(
     order: usize,
 ) {
     // Zeros fill up the last pass, and add nothing to the sums.
-    let mut samples = [Pair::default(); SHAPE_LPC_WIN_MAX];
-    let [window0, window1] = windows.each_ref().map(|window| &window[..length]);
-    for ((pair, &x0), &x1) in samples.iter_mut().zip(window0).zip(window1) {
-        *pair = Pair([x0 as f64, x1 as f64]);
-    }
+    let samples: [_; SHAPE_LPC_WIN_MAX] = array::from_fn(|n| {
+        let sample = |window: &[f32; SHAPE_LPC_WIN_MAX]| {
+            if n < length { window[n] as f64 } else { 0.0 }
+        };
+        Pair(windows.each_ref().map(sample))
+    });
     let (samples, _) = samples.as_chunks::<SAMPLES_PER_PASS>();
 
     let warping = Pair([warping as f64; 2]);

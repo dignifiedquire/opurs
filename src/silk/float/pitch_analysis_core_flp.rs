@@ -79,8 +79,6 @@ pub fn silk_pitch_analysis_core_flp(
     let mut lag_log2: f32;
 
     let mut delta_lag_log2_sqr: f32;
-    let mut energies_st3: [[[f32; 5]; 34]; 4] = [[[0.; 5]; 34]; 4];
-    let mut cross_corr_st3: [[[f32; 5]; 34]; 4] = [[[0.; 5]; 34]; 4];
     let mut lag_counter: i32;
 
     let mut nb_cbk_search: i32;
@@ -414,6 +412,8 @@ pub fn silk_pitch_analysis_core_flp(
         lag_new = lag;
         cbimax = 0;
         ccmax = -1000.0f32;
+        let mut energies_st3 = [[[0.0; 5]; 34]; 4];
+        let mut cross_corr_st3 = [[[0.0; 5]; 34]; 4];
         silk_p_ana_calc_corr_st3(
             &mut cross_corr_st3,
             frame,
