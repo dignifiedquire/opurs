@@ -1597,6 +1597,16 @@ mod tests {
         );
     }
 
+    #[cfg(all(feature = "osce", feature = "builtin-weights"))]
+    #[test]
+    fn set_dnn_blob_without_osce_layers_unloads_osce() {
+        let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
+        assert!(dec.silk_dec.osce_model.loaded);
+        let blob = crate::dnn::nnet::write_weights(&crate::dnn::pitchdnn_data::pitchdnn_arrays());
+        assert_eq!(dec.set_dnn_blob(&blob), Err(Error::BadArg));
+        assert!(!dec.silk_dec.osce_model.loaded);
+    }
+
     #[cfg(feature = "dred")]
     #[test]
     fn stage_dred_features_blend_zero_queues_expected_frames() {
