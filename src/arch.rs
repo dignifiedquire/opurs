@@ -6,7 +6,7 @@
 //!
 //! Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
-#[cfg(all(target_arch = "arm", target_os = "linux"))]
+#[cfg(all(feature = "simd", target_arch = "arm", target_os = "linux"))]
 use std::fs;
 #[cfg(feature = "internals")]
 use std::sync::atomic::{AtomicI32, Ordering};
