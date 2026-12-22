@@ -355,6 +355,7 @@ enum Error {
     ThreadPool(#[from] rayon::ThreadPoolBuildError),
 }
 
+#[allow(unsafe_code, reason = "calls the C reference library")]
 unsafe extern "C" {
     fn opus_projection_ambisonics_encoder_create(
         Fs: i32,
@@ -2469,6 +2470,7 @@ fn run_test(
                 Ok(TestResult::pass(detail))
             }
         }
+        #[allow(unsafe_code, reason = "calls the C reference library")]
         TestKind::ParityProjection { matrix } => {
             let Some(projection_case) = test_vector.projection_case.as_ref() else {
                 return Ok(TestResult::skip("missing projection vector definition"));

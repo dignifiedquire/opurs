@@ -54,6 +54,9 @@ test = false
 doc = false
 bench = false
 
+[lints.rust]
+unsafe_code = "deny"
+
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
 unnecessary_safety_comment = "deny"

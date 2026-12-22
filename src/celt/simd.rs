@@ -5,6 +5,11 @@
 //! On aarch64, NEON is selected when arch indicates it.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 
+#![allow(
+    unsafe_code,
+    reason = "calls target-feature kernels, and vector loads and stores take raw pointers"
+)]
+
 use crate::arch::Arch;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]

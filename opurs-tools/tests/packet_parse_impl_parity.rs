@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use libopus_sys as _;
 use libopus_sys::OPUS_INVALID_PACKET;
 use opurs::internals::opus_packet_parse_impl;

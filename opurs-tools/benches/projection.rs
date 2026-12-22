@@ -2,6 +2,8 @@
 //!
 //! Run with: `cargo bench -p opurs-tools --bench projection`
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use std::ffi::c_void;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};

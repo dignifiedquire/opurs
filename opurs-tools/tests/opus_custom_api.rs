@@ -1,5 +1,7 @@
 //! Opus Custom API parity checks for 24-bit paths.
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 mod test_common;
 
 use std::sync::{Mutex, MutexGuard, OnceLock};

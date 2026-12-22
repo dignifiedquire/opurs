@@ -6,6 +6,8 @@
 //! Run with: `cargo bench -p opurs-tools --features dnn --bench dnn_comparison`
 //! For QEXT: `cargo bench -p opurs-tools --features "dnn,qext" --bench dnn_comparison`
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 #[path = "../../tests/test_common/rng.rs"]
 mod test_rng;
 

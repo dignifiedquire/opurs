@@ -4,6 +4,7 @@
 
 #![cfg(all(feature = "simd", target_arch = "x86_64"))]
 #![allow(non_snake_case)]
+#![allow(unsafe_code, reason = "calls the C reference library")]
 
 extern crate opurs;
 

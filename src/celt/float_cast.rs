@@ -76,6 +76,7 @@ pub fn float2int(x: f32) -> i32 {
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse"))]
 #[inline]
+#[allow(unsafe_code, reason = "calls SSE intrinsics")]
 fn float2int_impl(x: f32) -> i32 {
     // SAFETY: this function is compiled only where SSE is enabled, and both intrinsics only work
     // on register values.
@@ -87,6 +88,7 @@ fn float2int_impl(x: f32) -> i32 {
 
 #[cfg(all(target_arch = "x86", target_feature = "sse"))]
 #[inline]
+#[allow(unsafe_code, reason = "calls SSE intrinsics")]
 fn float2int_impl(x: f32) -> i32 {
     // SAFETY: this function is compiled only where SSE is enabled, and both intrinsics only work
     // on register values.
@@ -98,6 +100,7 @@ fn float2int_impl(x: f32) -> i32 {
 
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 #[inline]
+#[allow(unsafe_code, reason = "calls NEON intrinsics")]
 fn float2int_impl(x: f32) -> i32 {
     // SAFETY: this function is compiled only where NEON is enabled, and the intrinsic only works on
     // register values.

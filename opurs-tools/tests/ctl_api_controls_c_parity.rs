@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 #[cfg(feature = "qext")]
 use std::ffi::c_void;
 

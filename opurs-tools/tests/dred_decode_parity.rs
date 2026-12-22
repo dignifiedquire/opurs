@@ -1,6 +1,7 @@
 //! DRED decode parity checks against upstream C.
 
 #![cfg(feature = "dnn")]
+#![allow(unsafe_code, reason = "calls the C reference library")]
 
 use std::ptr;
 

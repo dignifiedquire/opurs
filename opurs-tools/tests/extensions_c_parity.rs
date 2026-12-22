@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use libopus_sys as _;
 use opurs::internals::{
     OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,

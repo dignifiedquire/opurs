@@ -1,5 +1,7 @@
 //! Multistream API parity and smoke tests.
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use libopus_sys::{

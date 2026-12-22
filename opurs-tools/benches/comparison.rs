@@ -5,6 +5,8 @@
 //!
 //! Run with: `cargo bench -p opurs-tools --bench comparison`
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 #[path = "../../tests/test_common/rng.rs"]
 mod test_rng;
 

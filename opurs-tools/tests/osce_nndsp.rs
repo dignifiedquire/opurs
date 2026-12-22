@@ -12,6 +12,7 @@
 //! divergence compounding across frames.
 
 #![cfg(feature = "dnn")]
+#![allow(unsafe_code, reason = "calls the C reference library")]
 
 use opurs::internals::{
     ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG, ADACONV_MAX_KERNEL_SIZE,

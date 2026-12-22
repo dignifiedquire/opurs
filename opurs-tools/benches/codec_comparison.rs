@@ -5,6 +5,8 @@
 //!
 //! Run with: `cargo bench -p opurs-tools --bench codec_comparison`
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys::{
     OpusDecoder as COpusDecoder, OpusEncoder as COpusEncoder, opus_decode as c_opus_decode,

@@ -4,6 +4,7 @@
 //! modules and the C library with DNN weight data).
 
 #![cfg(feature = "dnn")]
+#![allow(unsafe_code, reason = "calls the C reference library")]
 
 use opurs::internals::{compiled_weights, parse_weights, write_weights};
 

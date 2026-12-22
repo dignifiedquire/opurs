@@ -3,6 +3,7 @@ use opurs::{
     packet::Packet,
 };
 
+#[allow(unsafe_code, reason = "calls the C reference library")]
 fn c_has_lbrr(packet: &[u8]) -> i32 {
     // SAFETY: `packet` is readable for its whole length, and every caller passes at least the TOC
     // byte, which C reads before it checks the length.

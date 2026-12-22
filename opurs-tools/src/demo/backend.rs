@@ -669,6 +669,7 @@ mod rust_backend {
 }
 pub(crate) use rust_backend::RustLibopusBackend;
 
+#[allow(unsafe_code, reason = "calls the C reference library")]
 mod libopus {
     use libopus_sys::{
         OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,

@@ -1,5 +1,7 @@
 //! Differential tests for multistream packet pad/unpad helpers.
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use libopus_sys::{
     opus_multistream_packet_pad as c_multistream_packet_pad,
     opus_multistream_packet_unpad as c_multistream_packet_unpad,

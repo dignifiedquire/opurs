@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use std::{
     ffi::c_void,
     sync::{Mutex, MutexGuard, OnceLock},

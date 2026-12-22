@@ -2,6 +2,8 @@
 //!
 //! Run with: `cargo bench -p opurs-tools --bench multistream`
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys::{
     opus_multistream_decode as c_opus_multistream_decode,

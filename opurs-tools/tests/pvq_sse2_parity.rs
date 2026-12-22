@@ -8,6 +8,7 @@ use rand_core::Rng;
 use test_common::TestRng;
 
 #[test]
+#[allow(unsafe_code, reason = "calls the C reference library")]
 fn pvq_sse2_matches_c() {
     let mut rng = TestRng::from_iseed(0xdead_beef);
 

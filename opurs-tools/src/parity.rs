@@ -1,5 +1,7 @@
 //! Lockstep comparison of opurs against the C reference library.
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use std::ptr::{self, NonNull};
 
 use libopus_sys as c;
