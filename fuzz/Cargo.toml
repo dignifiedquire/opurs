@@ -56,7 +56,11 @@ bench = false
 
 [lints.rust]
 unsafe_code = "deny"
+elided_lifetimes_in_paths = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
 
 [lints.clippy]
+absolute_paths = "warn"
 undocumented_unsafe_blocks = "deny"
 unnecessary_safety_comment = "deny"
