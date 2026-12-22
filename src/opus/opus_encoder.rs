@@ -1872,8 +1872,8 @@ impl Encoder {
             &mut self.pcm_buf,
             (self.delay_compensation + frame) as usize * channels,
         );
-        // A call over 20 ms can code several frames, which fit in the output buffer and in
-        // `6 * MAX_FRAME_PACKET` bytes at any bitrate.
+        // A call over 20 ms can code several frames. At any bitrate they fit in the output buffer
+        // and in `6 * MAX_FRAME_PACKET` bytes.
         if frame_size > self.fs / 50 {
             let budget = (out_data_bytes as usize).min(6 * MAX_FRAME_PACKET);
             grow(&mut self.tmp_data, budget);
