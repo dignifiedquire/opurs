@@ -1,7 +1,5 @@
 [profile.default]
-slow-timeout = { period = "10s" }
+# The slowest test takes about 5 minutes in an unoptimized CI build, and a hang
+# would otherwise hold a CI job until GitHub's 6-hour limit.
+slow-timeout = { period = "10s", terminate-after = 60 }
 fail-fast = false
-
-[[profile.default.overrides]]
-filter = "all()"
-timeout = "20s"
