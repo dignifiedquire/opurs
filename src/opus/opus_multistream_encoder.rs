@@ -406,23 +406,12 @@ impl Encoder {
 
     /// Sets the total bitrate the next encode splits across the streams.
     ///
-    /// Clamps explicit bitrates to 500 to 750,000 bits per second per channel and ignores 0.
+    /// Clamps explicit bitrates to 500 to 750,000 bits per second per channel.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
-        let channels = self.layout.channels() as i32;
-        self.requested_bitrate = match bitrate {
-            Bitrate::BitsPerSecond(0) => return,
-            Bitrate::BitsPerSecond(bps) => {
-                let bps = i32::try_from(bps).unwrap_or(i32::MAX);
-                Bitrate::BitsPerSecond(
-                    bps.max(500 * channels)
-                        .min(750_000 * channels)
-                        .cast_unsigned(),
-                )
-            }
-            other => other,
-        };
+        let channels = self.layout.channels() as u32;
+        self.requested_bitrate = bitrate.clamp_rate(500 * channels, 750_000 * channels);
     }
 
     /// Sets the application of every stream.
@@ -458,6 +447,8 @@ impl Encoder {
     }
 
     /// Sets the coded bandwidth of every stream, or lets each choose with `None`.
+    ///
+    /// A Vorbis [`Encoder::surround`] of three or more channels replaces it on every encode.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_bandwidth(&mut self, bandwidth: Option<Bandwidth>) {
@@ -513,6 +504,8 @@ impl Encoder {
 
     /// Forces mono or stereo coding on every stream, or lets each choose with `None`.
     ///
+    /// A Vorbis [`Encoder::surround`] of three or more channels keeps coupled streams in stereo.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Channels::Stereo`] if a stream is mono.
@@ -552,6 +545,8 @@ impl Encoder {
     }
 
     /// Sets whether intensity stereo may invert the phase of a channel.
+    ///
+    /// An encoder created with [`Application::RestrictedSilk`] ignores the setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
@@ -830,7 +825,7 @@ impl Encoder {
         let bitrate = match self.requested_bitrate {
             Bitrate::Auto => nb_normal * (channel_offset + fs + 10000) + 8000 * nb_lfe,
             Bitrate::Max => nb_normal * 750000 + nb_lfe * 128000,
-            Bitrate::BitsPerSecond(bits) => i32::try_from(bits).unwrap_or(i32::MAX),
+            Bitrate::BitsPerSecond(bits) => i32::try_from(bits.get()).unwrap_or(i32::MAX),
         };
 
         // The LFE gets a basic allocation, at most 1/20 of the rate beyond band energies.
@@ -872,7 +867,7 @@ impl Encoder {
         let total_rate = match self.requested_bitrate {
             Bitrate::Auto => (coupled + streams) * (fs + 60 * fs / frame_size) + streams * 15000,
             Bitrate::Max => nb_channels * 750000,
-            Bitrate::BitsPerSecond(bits) => i32::try_from(bits).unwrap_or(i32::MAX),
+            Bitrate::BitsPerSecond(bits) => i32::try_from(bits.get()).unwrap_or(i32::MAX),
         };
         // Ambisonic (uncoupled) and non-diegetic (coupled) streams get equal rates.
         let per_stream_rate = total_rate / streams;
@@ -954,7 +949,7 @@ impl Encoder {
                 }
                 Bitrate::Max => {}
                 Bitrate::BitsPerSecond(bits) => {
-                    let bits = i32::try_from(bits).unwrap_or(i32::MAX);
+                    let bits = i32::try_from(bits.get()).unwrap_or(i32::MAX);
                     max_data_bytes = max_data_bytes
                         .min(smallest_packet.max((bitrate_to_bits(bits, fs, frame_size) + 4) / 8));
                 }

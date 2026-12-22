@@ -30,7 +30,7 @@ use opurs::{Application, Bitrate, Channels, Decoder, Encoder, Input, SampleRate}
 
 fn main() -> opurs::Result<()> {
     let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)?;
-    encoder.set_bitrate(Bitrate::BitsPerSecond(96_000));
+    encoder.set_bitrate(Bitrate::try_from(96_000)?);
     let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo)?;
 
     // A 20 ms frame of interleaved stereo at 48 kHz.

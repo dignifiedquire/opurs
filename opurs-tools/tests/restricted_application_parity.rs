@@ -1,7 +1,9 @@
+use std::num::NonZeroU32;
+
 use libopus_sys::{
     OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_SILK,
     OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG, OPUS_BITRATE_MAX, OPUS_GET_BITRATE_REQUEST,
-    OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BITRATE_REQUEST, OpusEncoder as COpusEncoder,
+    OPUS_OK, OPUS_SET_APPLICATION_REQUEST, OPUS_SET_BITRATE_REQUEST, OpusEncoder as COpusEncoder,
     opus_encode as c_opus_encode, opus_encoder_create as c_opus_encoder_create,
     opus_encoder_ctl as c_opus_encoder_ctl, opus_encoder_destroy as c_opus_encoder_destroy,
 };
@@ -148,39 +150,39 @@ fn bitrate_ctl_semantics_match_c() {
         Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).expect("rust create");
     let mut c_enc = CEncoder::new(OPUS_APPLICATION_AUDIO);
 
-    fn set_and_compare(rust_enc: &mut Encoder, c_enc: &mut CEncoder, input: Bitrate) -> i32 {
+    fn set_and_compare(rust_enc: &mut Encoder, c_enc: &mut CEncoder, input: Bitrate) {
         let raw: i32 = input.into();
         rust_enc.set_bitrate(input);
-        let c_ret = c_enc.set_bitrate(raw);
+        assert_eq!(c_enc.set_bitrate(raw), OPUS_OK, "C rejects {input:?}");
         let rust_bitrate = i32::try_from(rust_enc.bitrate()).expect("bitrate fits i32");
         let c_bitrate = c_enc.bitrate();
         assert_eq!(
             rust_bitrate, c_bitrate,
             "bitrate mismatch after input {raw}: rust={rust_bitrate}, c={c_bitrate}"
         );
-        c_ret
     }
 
-    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(64_000));
+    let explicit = Bitrate::try_from(64_000).expect("valid bitrate");
+    set_and_compare(&mut rust_enc, &mut c_enc, explicit);
     let baseline = rust_enc.bitrate();
 
-    let c_ret_zero = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(0));
-    assert_eq!(c_ret_zero, OPUS_BAD_ARG);
-    assert_eq!(rust_enc.bitrate(), baseline);
+    for rejected in [0, -12_345] {
+        assert_eq!(Bitrate::try_from(rejected), Err(Error::BadArg));
+        assert_eq!(c_enc.set_bitrate(rejected), OPUS_BAD_ARG);
+        assert_eq!(i32::try_from(baseline), Ok(c_enc.bitrate()));
+    }
 
-    assert_eq!(Bitrate::try_from(-12_345), Err(Error::BadArg));
-    assert_eq!(c_enc.set_bitrate(-12_345), OPUS_BAD_ARG);
-    assert_eq!(i32::try_from(baseline), Ok(c_enc.bitrate()));
-
-    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(1));
+    let lowest = Bitrate::BitsPerSecond(NonZeroU32::MIN);
+    set_and_compare(&mut rust_enc, &mut c_enc, lowest);
     assert_eq!(rust_enc.bitrate(), 500);
 
-    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::BitsPerSecond(1_000_000));
+    let highest = Bitrate::BitsPerSecond(NonZeroU32::MAX);
+    set_and_compare(&mut rust_enc, &mut c_enc, highest);
     assert_eq!(rust_enc.bitrate(), 750_000);
 
-    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Auto);
+    set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Auto);
     assert_ne!(rust_enc.bitrate(), 0);
-    let _ = set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Max);
+    set_and_compare(&mut rust_enc, &mut c_enc, Bitrate::Max);
     assert_ne!(rust_enc.bitrate(), 0);
 
     // Raw special values must map to the same semantic as the enum variants.

@@ -7,6 +7,8 @@
 //!
 //! See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__ctlvalues.html>
 
+use std::num::NonZeroU32;
+
 use crate::{
     error::Error,
     opus::opus_defines::{OPUS_AUTO, OPUS_BITRATE_MAX},
@@ -253,6 +255,13 @@ impl From<ChannelCount> for usize {
 }
 
 /// A target bitrate of an encoder.
+///
+/// ```
+/// use opurs::{Bitrate, Error};
+///
+/// assert!(Bitrate::try_from(24_000).is_ok());
+/// assert_eq!(Bitrate::try_from(0), Err(Error::BadArg));
+/// ```
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Bitrate {
     /// A bitrate the encoder derives from its sample rate, channels and frame size.
@@ -260,7 +269,20 @@ pub enum Bitrate {
     /// The highest bitrate the output buffer allows.
     Max,
     /// A bitrate in bits per second.
-    BitsPerSecond(u32),
+    BitsPerSecond(NonZeroU32),
+}
+
+impl Bitrate {
+    /// Returns the bitrate with an explicit rate clamped to `min..=max`.
+    pub(crate) fn clamp_rate(self, min: u32, max: u32) -> Self {
+        match self {
+            Bitrate::Auto | Bitrate::Max => self,
+            // Every caller passes a positive `min`, so the fallback is never used.
+            Bitrate::BitsPerSecond(bits) => {
+                NonZeroU32::new(bits.get().clamp(min, max)).map_or(self, Bitrate::BitsPerSecond)
+            }
+        }
+    }
 }
 
 /// Converts the value of upstream's `OPUS_SET_BITRATE` request, rejecting other values of 0 or
@@ -274,7 +296,7 @@ impl TryFrom<i32> for Bitrate {
             OPUS_BITRATE_MAX => Ok(Bitrate::Max),
             bits => u32::try_from(bits)
                 .ok()
-                .filter(|&bits| bits > 0)
+                .and_then(NonZeroU32::new)
                 .map(Bitrate::BitsPerSecond)
                 .ok_or(Error::BadArg),
         }
@@ -287,7 +309,7 @@ impl From<Bitrate> for i32 {
         match value {
             Bitrate::Auto => OPUS_AUTO,
             Bitrate::Max => OPUS_BITRATE_MAX,
-            Bitrate::BitsPerSecond(bits) => i32::try_from(bits).unwrap_or(i32::MAX),
+            Bitrate::BitsPerSecond(bits) => i32::try_from(bits.get()).unwrap_or(i32::MAX),
         }
     }
 }
@@ -596,7 +618,8 @@ mod tests {
     fn bitrate_from_i32() {
         assert_eq!(Bitrate::try_from(OPUS_AUTO), Ok(Bitrate::Auto));
         assert_eq!(Bitrate::try_from(OPUS_BITRATE_MAX), Ok(Bitrate::Max));
-        assert_eq!(Bitrate::try_from(64000), Ok(Bitrate::BitsPerSecond(64000)));
+        let bits = NonZeroU32::new(64000).unwrap();
+        assert_eq!(Bitrate::try_from(64000), Ok(Bitrate::BitsPerSecond(bits)));
         assert_eq!(Bitrate::try_from(0), Err(Error::BadArg));
         assert_eq!(Bitrate::try_from(-2), Err(Error::BadArg));
     }
@@ -605,8 +628,8 @@ mod tests {
     fn bitrate_into_i32() {
         assert_eq!(i32::from(Bitrate::Auto), OPUS_AUTO);
         assert_eq!(i32::from(Bitrate::Max), OPUS_BITRATE_MAX);
-        assert_eq!(i32::from(Bitrate::BitsPerSecond(128000)), 128000);
-        assert_eq!(i32::from(Bitrate::BitsPerSecond(u32::MAX)), i32::MAX);
+        assert_eq!(Bitrate::try_from(128000).map(i32::from), Ok(128000));
+        assert_eq!(i32::from(Bitrate::BitsPerSecond(NonZeroU32::MAX)), i32::MAX);
     }
 
     fn filter_u8<T: TryFrom<u8>>() -> Vec<u8> {
