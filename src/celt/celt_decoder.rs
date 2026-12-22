@@ -74,10 +74,10 @@ pub struct OpusCustomDecoder {
     #[cfg(feature = "deep-plc")]
     pub(crate) plc_preemphasis_mem: f32,
 
-    pub(crate) decode_mem: [f32; 2 * (2 * DECODE_BUFFER_SIZE + 240)], /* Size = channels*(QEXT_SCALE(DECODE_BUFFER_SIZE)+mode->overlap), max qext_scale=2, overlap=240 */
+    pub(crate) decode_mem: Vec<f32>, /* Size = channels*(QEXT_SCALE(DECODE_BUFFER_SIZE)+mode->overlap) */
     pub(crate) lpc: [f32; 2 * LPC_ORDER], /* Size = channels*LPC_ORDER */
     pub(crate) old_ebands: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
-    pub(crate) old_log_e: [f32; 2 * 21],  /* Size = 2*mode->nb_ebands */
+    pub(crate) old_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
     pub(crate) old_log_e2: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
     pub(crate) background_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
     /// Scratch for a frame's spectrum and the decoding of its bands, for the concealment's pitch
@@ -328,6 +328,8 @@ fn opus_custom_decoder_init(
     }
     #[cfg(feature = "qext")]
     let qext_scale = qext_scale_for_mode(mode);
+    #[cfg(not(feature = "qext"))]
+    let qext_scale = 1;
 
     let mut st = OpusCustomDecoder {
         mode,
@@ -364,7 +366,7 @@ fn opus_custom_decoder_init(
         #[cfg(feature = "deep-plc")]
         plc_preemphasis_mem: 0.0,
 
-        decode_mem: [0.0; 2 * (2 * DECODE_BUFFER_SIZE + 240)],
+        decode_mem: vec![0.0; channels * (qext_scale as usize * DECODE_BUFFER_SIZE + mode.overlap)],
         lpc: [0.0; 2 * LPC_ORDER],
         old_ebands: [0.0; 2 * 21],
         old_log_e: [0.0; 2 * 21],
