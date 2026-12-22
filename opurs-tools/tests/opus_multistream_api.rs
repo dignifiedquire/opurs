@@ -715,13 +715,13 @@ fn multistream_encoder_ctl_propagation_smoke() {
     enc.set_rate_control(RateControl::ConstrainedVbr);
     enc.set_complexity(Complexity::try_from(7).unwrap());
     enc.set_inband_fec(InbandFec::Enabled);
-    enc.set_packet_loss_perc(PacketLoss::try_from(9).unwrap());
+    enc.set_packet_loss(PacketLoss::try_from(9).unwrap());
 
     assert!(enc.bitrate() > 0);
     assert_eq!(enc.rate_control(), RateControl::ConstrainedVbr);
     assert_eq!(enc.complexity().get(), 7);
     assert_eq!(enc.inband_fec(), InbandFec::Enabled);
-    assert_eq!(enc.packet_loss_perc().get(), 9);
+    assert_eq!(enc.packet_loss().get(), 9);
 }
 
 #[test]
@@ -1055,7 +1055,7 @@ fn multistream_encoder_ctl_value_parity_with_c() {
     rust.set_complexity(Complexity::try_from(6).unwrap());
     rust.set_application(Application::Voip).unwrap();
     rust.set_inband_fec(InbandFec::Enabled);
-    rust.set_packet_loss_perc(PacketLoss::try_from(11).unwrap());
+    rust.set_packet_loss(PacketLoss::try_from(11).unwrap());
     rust.set_rate_control(RateControl::ConstrainedVbr);
     rust.set_dtx(Dtx::Enabled);
     rust.set_force_channels(Some(Channels::Mono)).unwrap();
@@ -1129,7 +1129,7 @@ fn multistream_encoder_ctl_value_parity_with_c() {
     assert_eq!(i32::from(rust.complexity().get()), c_complexity);
     assert_eq!(i32::from(rust.application()), c_application);
     assert_eq!(i32::from(rust.inband_fec()), c_fec);
-    assert_eq!(i32::from(rust.packet_loss_perc().get()), c_loss);
+    assert_eq!(i32::from(rust.packet_loss().get()), c_loss);
     assert_eq!(i32::from(rust.rate_control() != RateControl::Cbr), c_vbr);
     assert_eq!(
         i32::from(rust.rate_control() == RateControl::ConstrainedVbr),

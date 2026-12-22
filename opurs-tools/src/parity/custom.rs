@@ -290,9 +290,7 @@ impl CustomEncoderPair {
                 .vbr
                 .set_constraint(flag(v), |mode| rust.set_rate_control(mode)),
             CustomEncoderControl::PacketLossPerc(v) => {
-                set_or_reject(narrow::<PacketLoss>(v), |loss| {
-                    rust.set_packet_loss_perc(loss)
-                })
+                set_or_reject(narrow::<PacketLoss>(v), |loss| rust.set_packet_loss(loss))
             }
             CustomEncoderControl::LsbDepth(v) => {
                 set_or_reject(narrow::<LsbDepth>(v), |depth| rust.set_lsb_depth(depth))
