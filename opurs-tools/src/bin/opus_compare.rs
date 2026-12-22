@@ -3,6 +3,14 @@
 //! It is used to run opus test vectors
 
 #![forbid(unsafe_code)]
+#![deny(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
 
 use std::{fs, io, path::PathBuf, process::ExitCode};
 
