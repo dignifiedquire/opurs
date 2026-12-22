@@ -456,7 +456,7 @@ pub fn init_rdovaedec(arrays: &[WeightArray]) -> Option<RDOVAEDec> {
 /// RDOVAE decoder state.
 ///
 /// Upstream C: dnn/dred_rdovae_dec.h:RDOVAEDecStruct
-pub struct RDOVAEDecState {
+pub(crate) struct RDOVAEDecState {
     pub initialized: bool,
     pub gru1_state: [f32; DEC_GRU1_STATE_SIZE],
     pub gru2_state: [f32; DEC_GRU2_STATE_SIZE],
@@ -477,7 +477,7 @@ impl Default for RDOVAEDecState {
 }
 
 impl RDOVAEDecState {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         RDOVAEDecState {
             initialized: false,
             gru1_state: [0.0; DEC_GRU1_STATE_SIZE],
@@ -507,7 +507,7 @@ fn conv1_cond_init(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool
 /// Initialize decoder GRU states from initial state vector.
 ///
 /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_dec_init_states
-pub fn dred_rdovae_dec_init_states(
+pub(crate) fn dred_rdovae_dec_init_states(
     h: &mut RDOVAEDecState,
     model: &RDOVAEDec,
     initial_state: &[f32],
@@ -552,7 +552,7 @@ pub fn dred_rdovae_dec_init_states(
 /// Decode one quadruple feature frame from a latent vector.
 ///
 /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
-pub fn dred_rdovae_decode_qframe(
+pub(crate) fn dred_rdovae_decode_qframe(
     dec_state: &mut RDOVAEDecState,
     model: &RDOVAEDec,
     qframe: &mut [f32],
@@ -780,7 +780,7 @@ pub fn dred_rdovae_decode_qframe(
 /// Decode all latent frames at once.
 ///
 /// Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
-pub fn dred_rdovae_decode_all(
+pub(crate) fn dred_rdovae_decode_all(
     model: &RDOVAEDec,
     features: &mut [f32],
     state: &[f32],

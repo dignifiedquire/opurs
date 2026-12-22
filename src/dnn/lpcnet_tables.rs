@@ -377,7 +377,7 @@ const FFT_TWIDDLES: [KissTwiddleCpx; 480] = {
 /// Factors: 320 = 5 × 4 × 4 × 4
 ///
 /// Upstream C: dnn/lpcnet_tables.c:kfft
-pub fn kfft() -> KissFftState<'static> {
+pub(crate) fn kfft() -> KissFftState<'static> {
     KissFftState {
         nfft: 320,
         scale: 0.003125,
@@ -401,7 +401,7 @@ pub fn kfft() -> KissFftState<'static> {
 /// Length: OVERLAP_SIZE (160 samples).
 ///
 /// Upstream C: dnn/lpcnet_tables.c:half_window
-pub const HALF_WINDOW: [f32; 160] = [
+pub(crate) const HALF_WINDOW: [f32; 160] = [
     3.78491532e-05,
     0.000340620492,
     0.000946046319,
@@ -568,7 +568,7 @@ pub const HALF_WINDOW: [f32; 160] = [
 /// Stored row-major: `dct_table[j * NB_BANDS + i]` = basis function.
 ///
 /// Upstream C: dnn/lpcnet_tables.c:dct_table
-pub const DCT_TABLE: [f32; 18 * 18] = [
+pub(crate) const DCT_TABLE: [f32; 18 * 18] = [
     0.707106769,
     0.996194720,
     0.984807730,

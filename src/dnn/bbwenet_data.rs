@@ -112972,7 +112972,7 @@ static BBWENET_AF3_GAIN_WEIGHTS_FLOAT: &[u8] = &[
 static BBWENET_AF3_GAIN_BIAS: &[u8] = &[0xb7, 0xe8, 0xc0, 0x3c];
 
 /// Return all weight arrays for this model.
-pub fn bbwenetlayers_arrays() -> Vec<WeightArray> {
+pub(crate) fn bbwenetlayers_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {
             name: "bbwenet_fnet_conv1_weights_float".into(),

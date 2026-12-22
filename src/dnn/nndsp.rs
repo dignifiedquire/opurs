@@ -9,18 +9,18 @@ use crate::{
 };
 
 pub const ADACONV_MAX_KERNEL_SIZE: usize = 32;
-pub const ADACONV_MAX_INPUT_CHANNELS: usize = 3;
-pub const ADACONV_MAX_OUTPUT_CHANNELS: usize = 3;
-pub const ADACONV_MAX_FRAME_SIZE: usize = 240;
-pub const ADACONV_MAX_OVERLAP_SIZE: usize = 120;
+pub(crate) const ADACONV_MAX_INPUT_CHANNELS: usize = 3;
+pub(crate) const ADACONV_MAX_OUTPUT_CHANNELS: usize = 3;
+pub(crate) const ADACONV_MAX_FRAME_SIZE: usize = 240;
+pub(crate) const ADACONV_MAX_OVERLAP_SIZE: usize = 120;
 
 pub const ADACOMB_MAX_LAG: usize = 300;
 pub const ADACOMB_MAX_KERNEL_SIZE: usize = 16;
 pub const ADACOMB_MAX_FRAME_SIZE: usize = 80;
-pub const ADACOMB_MAX_OVERLAP_SIZE: usize = 40;
+pub(crate) const ADACOMB_MAX_OVERLAP_SIZE: usize = 40;
 
-pub const ADASHAPE_MAX_INPUT_DIM: usize = 512;
-pub const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
+pub(crate) const ADASHAPE_MAX_INPUT_DIM: usize = 512;
+pub(crate) const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literal bit-exact.
 const TENV_EPSILON: f32 = 1.52587890625e-05f32;
 
@@ -148,7 +148,7 @@ pub fn scale_kernel(
 /// Transform gains with exp(a*x + b).
 ///
 /// Upstream C: dnn/nndsp.c:transform_gains
-pub fn transform_gains(
+pub(crate) fn transform_gains(
     gains: &mut [f32],
     num_gains: usize,
     filter_gain_a: f32,

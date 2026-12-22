@@ -25,8 +25,8 @@ pub const WEIGHT_TYPE_INT: i32 = 1;
 pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
 pub const WEIGHT_TYPE_INT8: i32 = 3;
 
-pub const WEIGHT_BLOB_VERSION: i32 = 0;
-pub const WEIGHT_BLOCK_SIZE: usize = 64;
+pub(crate) const WEIGHT_BLOB_VERSION: i32 = 0;
+pub(crate) const WEIGHT_BLOCK_SIZE: usize = 64;
 
 // --- Weight data ---
 
@@ -354,7 +354,7 @@ pub fn compute_generic_gru(
 /// Gated Linear Unit: out = input * sigmoid(W*input)
 ///
 /// Upstream C: dnn/nnet.c:compute_glu
-pub fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32], arch: Arch) {
+pub(crate) fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32], arch: Arch) {
     debug_assert!(layer.nb_inputs == layer.nb_outputs);
     let n = layer.nb_outputs;
     // The gate goes into `output` first. The product is commutative, so this matches C.
@@ -368,7 +368,7 @@ pub fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32], arch:
 /// Gated activation: out = input * activation(W*input).
 ///
 /// Upstream C: dnn/nnet.h:compute_gated_activation
-pub fn compute_gated_activation(
+pub(crate) fn compute_gated_activation(
     layer: &LinearLayer,
     output: &mut [f32],
     input: &[f32],
@@ -395,7 +395,7 @@ const MAX_RNN_NEURONS_ALL: usize = 192;
 /// `mem` stores the history from previous frames.
 ///
 /// Upstream C: dnn/nnet.c:compute_generic_conv1d
-pub fn compute_generic_conv1d(
+pub(crate) fn compute_generic_conv1d(
     layer: &LinearLayer,
     output: &mut [f32],
     mem: &mut [f32],
@@ -421,7 +421,7 @@ pub fn compute_generic_conv1d(
 /// Dilated causal 1D convolution.
 ///
 /// Upstream C: dnn/nnet.c:compute_generic_conv1d_dilation
-pub fn compute_generic_conv1d_dilation(
+pub(crate) fn compute_generic_conv1d_dilation(
     layer: &LinearLayer,
     output: &mut [f32],
     mem: &mut [f32],
@@ -924,7 +924,7 @@ fn bytes_as_i8(data: &[u8]) -> Vec<i8> {
 /// Names can be empty strings to skip optional fields.
 ///
 /// Upstream C: dnn/parse_lpcnet_weights.c:linear_init
-pub fn linear_init(
+pub(crate) fn linear_init(
     arrays: &[WeightArray],
     bias_name: &str,
     subias_name: &str,
@@ -994,7 +994,7 @@ pub fn linear_init(
 /// Initialize a Conv2dLayer from named weight arrays.
 ///
 /// Upstream C: dnn/parse_lpcnet_weights.c:conv2d_init
-pub fn conv2d_init(
+pub(crate) fn conv2d_init(
     arrays: &[WeightArray],
     bias_name: &str,
     float_weights_name: &str,

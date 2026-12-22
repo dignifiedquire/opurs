@@ -14,33 +14,33 @@ use crate::celt::kiss_fft::{KissFftCpx, opus_fft_impl};
 // --- Constants ---
 
 /// LPC order for DNN frequency analysis.
-pub const LPC_ORDER: usize = 16;
+pub(crate) const LPC_ORDER: usize = 16;
 
 /// Pre-emphasis coefficient.
-pub const PREEMPHASIS: f32 = 0.85;
+pub(crate) const PREEMPHASIS: f32 = 0.85;
 
 /// Frame size in 5ms units.
-pub const FRAME_SIZE_5MS: usize = 2;
+pub(crate) const FRAME_SIZE_5MS: usize = 2;
 /// Overlap size in 5ms units.
-pub const OVERLAP_SIZE_5MS: usize = 2;
+pub(crate) const OVERLAP_SIZE_5MS: usize = 2;
 
 /// Samples per 5ms unit at 16 kHz.
 const SAMPLES_PER_5MS: usize = 80;
 
 /// Window size in 5ms units.
-pub const WINDOW_SIZE_5MS: usize = FRAME_SIZE_5MS + OVERLAP_SIZE_5MS;
+pub(crate) const WINDOW_SIZE_5MS: usize = FRAME_SIZE_5MS + OVERLAP_SIZE_5MS;
 
 /// Frame size in samples (160 at 16 kHz).
-pub const FRAME_SIZE: usize = SAMPLES_PER_5MS * FRAME_SIZE_5MS;
+pub(crate) const FRAME_SIZE: usize = SAMPLES_PER_5MS * FRAME_SIZE_5MS;
 /// Overlap size in samples (160 at 16 kHz).
-pub const OVERLAP_SIZE: usize = SAMPLES_PER_5MS * OVERLAP_SIZE_5MS;
+pub(crate) const OVERLAP_SIZE: usize = SAMPLES_PER_5MS * OVERLAP_SIZE_5MS;
 /// Window size in samples (320 at 16 kHz).
-pub const WINDOW_SIZE: usize = FRAME_SIZE + OVERLAP_SIZE;
+pub(crate) const WINDOW_SIZE: usize = FRAME_SIZE + OVERLAP_SIZE;
 /// Frequency bins (half window + 1 = 161).
-pub const FREQ_SIZE: usize = WINDOW_SIZE / 2 + 1;
+pub(crate) const FREQ_SIZE: usize = WINDOW_SIZE / 2 + 1;
 
 /// Number of frequency bands.
-pub const NB_BANDS: usize = 18;
+pub(crate) const NB_BANDS: usize = 18;
 
 /// Number of features per frame.
 pub const NB_FEATURES: usize = 20;
@@ -65,7 +65,7 @@ const COMPENSATION: [f32; NB_BANDS] = [
 /// Forward FFT: real input (WINDOW_SIZE) -> complex output (FREQ_SIZE).
 ///
 /// Upstream C: dnn/freq.c:forward_transform
-pub fn forward_transform(out: &mut [KissFftCpx], input: &[f32]) {
+pub(crate) fn forward_transform(out: &mut [KissFftCpx], input: &[f32]) {
     let fft_state = kfft();
     let mut y = [KissFftCpx::ZERO; WINDOW_SIZE];
     // As `opus_fft_c`, with the input scaled straight into bit-reversed order.
@@ -79,7 +79,7 @@ pub fn forward_transform(out: &mut [KissFftCpx], input: &[f32]) {
 /// Inverse FFT: complex input (FREQ_SIZE) -> real output (WINDOW_SIZE).
 ///
 /// Upstream C: dnn/freq.c:inverse_transform
-pub fn inverse_transform(out: &mut [f32], input: &[KissFftCpx]) {
+pub(crate) fn inverse_transform(out: &mut [f32], input: &[KissFftCpx]) {
     let fft_state = kfft();
     let mut y = [KissFftCpx::ZERO; WINDOW_SIZE];
     // As `opus_fft_c` on the input completed by its mirrored conjugate for a real-valued IFFT,
@@ -105,7 +105,7 @@ pub fn inverse_transform(out: &mut [f32], input: &[KissFftCpx]) {
 /// Compute band energy from FFT magnitudes using triangular overlap.
 ///
 /// Upstream C: dnn/freq.c:lpcn_compute_band_energy
-pub fn lpcn_compute_band_energy(band_e: &mut [f32], x: &[KissFftCpx]) {
+pub(crate) fn lpcn_compute_band_energy(band_e: &mut [f32], x: &[KissFftCpx]) {
     let mut sum = [0.0f32; NB_BANDS];
     for i in 0..NB_BANDS - 1 {
         let band_size = (EBAND5MS[i + 1] - EBAND5MS[i]) * WINDOW_SIZE_5MS;
@@ -147,7 +147,7 @@ fn compute_band_energy_inverse(band_e: &mut [f32], x: &[KissFftCpx]) {
 /// Interpolate band gains to per-bin gains.
 ///
 /// Upstream C: dnn/freq.c:interp_band_gain
-pub fn interp_band_gain(g: &mut [f32], band_e: &[f32]) {
+pub(crate) fn interp_band_gain(g: &mut [f32], band_e: &[f32]) {
     for x in g[..FREQ_SIZE].iter_mut() {
         *x = 0.0;
     }
@@ -165,7 +165,7 @@ pub fn interp_band_gain(g: &mut [f32], band_e: &[f32]) {
 /// Type-II DCT over NB_BANDS values.
 ///
 /// Upstream C: dnn/freq.c:dct
-pub fn dct(out: &mut [f32], input: &[f32]) {
+pub(crate) fn dct(out: &mut [f32], input: &[f32]) {
     // C: sum * sqrt(2./NB_BANDS) — sqrt in double, multiply in double
     let scale = (2.0f64 / NB_BANDS as f64).sqrt();
     for i in 0..NB_BANDS {
@@ -267,7 +267,7 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
 /// Apply LPC weighting (bandwidth expansion).
 ///
 /// Upstream C: dnn/freq.c:lpc_weighting
-pub fn lpc_weighting(lpc: &mut [f32], gamma: f32) {
+pub(crate) fn lpc_weighting(lpc: &mut [f32], gamma: f32) {
     let mut gamma_i = gamma;
     for lpc_i in lpc.iter_mut().take(LPC_ORDER) {
         *lpc_i *= gamma_i;
@@ -278,7 +278,7 @@ pub fn lpc_weighting(lpc: &mut [f32], gamma: f32) {
 /// Compute LPC from cepstral coefficients.
 ///
 /// Upstream C: dnn/freq.c:lpc_from_cepstrum
-pub fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
+pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     let mut tmp = [0.0f32; NB_BANDS];
     tmp[..NB_BANDS].copy_from_slice(&cepstrum[..NB_BANDS]);
     tmp[0] += 4.0;
@@ -297,7 +297,7 @@ pub fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
 /// Apply analysis/synthesis window (in-place).
 ///
 /// Upstream C: dnn/freq.c:apply_window
-pub fn apply_window(x: &mut [f32]) {
+pub(crate) fn apply_window(x: &mut [f32]) {
     for i in 0..OVERLAP_SIZE {
         x[i] *= HALF_WINDOW[i];
         x[WINDOW_SIZE - 1 - i] *= HALF_WINDOW[i];
@@ -373,7 +373,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
 /// and second half-frame difference.
 ///
 /// Upstream C: dnn/freq.c:burg_cepstral_analysis
-pub fn burg_cepstral_analysis(ceps: &mut [f32], x: &[f32]) {
+pub(crate) fn burg_cepstral_analysis(ceps: &mut [f32], x: &[f32]) {
     let half = FRAME_SIZE / 2;
     compute_burg_cepstrum(x, &mut ceps[..NB_BANDS], half, LPC_ORDER);
     compute_burg_cepstrum(&x[half..], &mut ceps[NB_BANDS..], half, LPC_ORDER);

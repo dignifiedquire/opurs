@@ -261,7 +261,7 @@ fn exp4_approx_sse2(x: __m128) -> __m128 {
 
 /// Scalar tanh via AVX2 broadcast. Port of `vec_avx.h:tanh_approx` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn tanh_approx_avx2(x: f32) -> f32 {
+pub(super) fn tanh_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = tanh8_approx(xv);
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
@@ -269,7 +269,7 @@ pub fn tanh_approx_avx2(x: f32) -> f32 {
 
 /// Scalar sigmoid via AVX2 broadcast. Port of `vec_avx.h:sigmoid_approx` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn sigmoid_approx_avx2(x: f32) -> f32 {
+pub(super) fn sigmoid_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = sigmoid8_approx(xv);
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
@@ -277,7 +277,7 @@ pub fn sigmoid_approx_avx2(x: f32) -> f32 {
 
 /// Scalar tanh via SSE2 broadcast. Port of non-AVX `vec_avx.h:tanh_approx`.
 #[target_feature(enable = "sse2")]
-pub fn tanh_approx_sse2(x: f32) -> f32 {
+pub(super) fn tanh_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = tanh4_approx_sse2(xv);
     _mm_cvtss_f32(yv)
@@ -285,7 +285,7 @@ pub fn tanh_approx_sse2(x: f32) -> f32 {
 
 /// Scalar sigmoid via SSE2 broadcast. Port of non-AVX `vec_avx.h:sigmoid_approx`.
 #[target_feature(enable = "sse2")]
-pub fn sigmoid_approx_sse2(x: f32) -> f32 {
+pub(super) fn sigmoid_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = sigmoid4_approx_sse2(xv);
     _mm_cvtss_f32(yv)
@@ -293,7 +293,7 @@ pub fn sigmoid_approx_sse2(x: f32) -> f32 {
 
 /// Scalar exp via AVX2 broadcast. Port of `vec_avx.h:lpcnet_exp` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn lpcnet_exp_avx2(x: f32) -> f32 {
+pub(super) fn lpcnet_exp_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = exp8_approx(xv);
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
@@ -301,7 +301,7 @@ pub fn lpcnet_exp_avx2(x: f32) -> f32 {
 
 /// Scalar exp via SSE2 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
 #[target_feature(enable = "sse2")]
-pub fn lpcnet_exp_sse2(x: f32) -> f32 {
+pub(super) fn lpcnet_exp_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = exp4_approx_sse2(xv);
     _mm_cvtss_f32(yv)
@@ -314,7 +314,7 @@ pub fn lpcnet_exp_sse2(x: f32) -> f32 {
 /// AVX2 batch tanh approximation.
 /// Port of `vec_avx.h:vec_tanh` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn vec_tanh_avx2(y: &mut [f32], x: &[f32]) {
+pub(super) fn vec_tanh_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(8);
     let mut ys = y[..n].chunks_exact_mut(8);
@@ -331,7 +331,7 @@ pub fn vec_tanh_avx2(y: &mut [f32], x: &[f32]) {
 /// AVX2 batch sigmoid approximation.
 /// Port of `vec_avx.h:vec_sigmoid` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn vec_sigmoid_avx2(y: &mut [f32], x: &[f32]) {
+pub(super) fn vec_sigmoid_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(8);
     let mut ys = y[..n].chunks_exact_mut(8);
@@ -346,7 +346,7 @@ pub fn vec_sigmoid_avx2(y: &mut [f32], x: &[f32]) {
 
 /// SSE2 batch tanh approximation. Port of non-AVX `vec_avx.h:vec_tanh`.
 #[target_feature(enable = "sse2")]
-pub fn vec_tanh_sse2(y: &mut [f32], x: &[f32]) {
+pub(super) fn vec_tanh_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(4);
     let mut ys = y[..n].chunks_exact_mut(4);
@@ -360,7 +360,7 @@ pub fn vec_tanh_sse2(y: &mut [f32], x: &[f32]) {
 
 /// SSE2 batch sigmoid approximation. Port of non-AVX `vec_avx.h:vec_sigmoid`.
 #[target_feature(enable = "sse2")]
-pub fn vec_sigmoid_sse2(y: &mut [f32], x: &[f32]) {
+pub(super) fn vec_sigmoid_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(4);
     let mut ys = y[..n].chunks_exact_mut(4);
@@ -375,7 +375,7 @@ pub fn vec_sigmoid_sse2(y: &mut [f32], x: &[f32]) {
 /// AVX2 batch softmax (unnormalized exp).
 /// Port of `vec_avx.h:softmax`.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn softmax_avx2(y: &mut [f32], x: &[f32]) {
+pub(super) fn softmax_avx2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(8);
     let mut ys = y[..n].chunks_exact_mut(8);
@@ -390,7 +390,7 @@ pub fn softmax_avx2(y: &mut [f32], x: &[f32]) {
 
 /// SSE2 batch softmax (unnormalized exp). Port of non-AVX `vec_avx.h:softmax`.
 #[target_feature(enable = "sse2")]
-pub fn softmax_sse2(y: &mut [f32], x: &[f32]) {
+pub(super) fn softmax_sse2(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(4);
     let mut ys = y[..n].chunks_exact_mut(4);
@@ -409,7 +409,7 @@ pub fn softmax_sse2(y: &mut [f32], x: &[f32]) {
 /// AVX2+FMA dense float matrix-vector multiply: out = weights^T * x.
 /// Port of `vec_avx.h:sgemv`.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn sgemv_avx2(
+pub(super) fn sgemv_avx2(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -471,7 +471,7 @@ pub fn sgemv_avx2(
 /// SSE2 dense float matrix-vector multiply: out = weights^T * x.
 /// Port of non-AVX `vec_avx.h:sgemv`.
 #[target_feature(enable = "sse2")]
-pub fn sgemv_sse2(
+pub(super) fn sgemv_sse2(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -508,7 +508,13 @@ pub fn sgemv_sse2(
 /// AVX2+FMA sparse float matrix-vector multiply (8x4 block sparse).
 /// Port of `vec_avx.h:sparse_sgemv8x4`.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn sparse_sgemv8x4_avx2(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
+pub(super) fn sparse_sgemv8x4_avx2(
+    out: &mut [f32],
+    w: &[f32],
+    idx: &[i32],
+    rows: usize,
+    x: &[f32],
+) {
     let (mut idx, mut w) = (idx, w);
 
     for out8 in out[..rows].chunks_exact_mut(8) {
@@ -543,7 +549,13 @@ pub fn sparse_sgemv8x4_avx2(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize
 /// SSE2 sparse float matrix-vector multiply (8x4 block sparse).
 /// Port of non-AVX `vec_avx.h:sparse_sgemv8x4`.
 #[target_feature(enable = "sse2")]
-pub fn sparse_sgemv8x4_sse2(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
+pub(super) fn sparse_sgemv8x4_sse2(
+    out: &mut [f32],
+    w: &[f32],
+    idx: &[i32],
+    rows: usize,
+    x: &[f32],
+) {
     let (mut idx, mut w) = (idx, w);
 
     for out8 in out[..rows].chunks_exact_mut(8) {
@@ -664,7 +676,7 @@ fn dpbusds_ssse3(src: __m128i, a: __m128i, b: __m128i) -> __m128i {
 ///
 /// Uses unsigned u8 quantization (127 + round(127*x)) with dpbusds emulation.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn cgemv8x4_avx2(
+pub(super) fn cgemv8x4_avx2(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -707,7 +719,7 @@ pub fn cgemv8x4_avx2(
 /// SSE2 dense int8 matrix-vector multiply (8x4 blocking).
 /// Port of non-AVX2 `vec_avx.h:cgemv8x4` with the SSE2 dot product.
 #[target_feature(enable = "sse2")]
-pub fn cgemv8x4_sse2(
+pub(super) fn cgemv8x4_sse2(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -743,7 +755,7 @@ pub fn cgemv8x4_sse2(
 /// SSE4.1 dense int8 matrix-vector multiply (8x4 blocking).
 /// Port of non-AVX2 `vec_avx.h:cgemv8x4` with the SSSE3 dot product.
 #[target_feature(enable = "sse4.1")]
-pub fn cgemv8x4_sse4_1(
+pub(super) fn cgemv8x4_sse4_1(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -783,7 +795,7 @@ pub fn cgemv8x4_sse4_1(
 /// AVX2 sparse int8 matrix-vector multiply (8x4 block sparse).
 /// Port of `vec_avx.h:sparse_cgemv8x4`.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn sparse_cgemv8x4_avx2(
+pub(super) fn sparse_cgemv8x4_avx2(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],
@@ -832,7 +844,7 @@ pub fn sparse_cgemv8x4_avx2(
 /// SSE2 sparse int8 matrix-vector multiply (8x4 block sparse).
 /// Port of non-AVX2 `vec_avx.h:sparse_cgemv8x4` with the SSE2 dot product.
 #[target_feature(enable = "sse2")]
-pub fn sparse_cgemv8x4_sse2(
+pub(super) fn sparse_cgemv8x4_sse2(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],
@@ -875,7 +887,7 @@ pub fn sparse_cgemv8x4_sse2(
 /// SSE4.1 sparse int8 matrix-vector multiply (8x4 block sparse).
 /// Port of non-AVX2 `vec_avx.h:sparse_cgemv8x4` with the SSSE3 dot product.
 #[target_feature(enable = "sse4.1")]
-pub fn sparse_cgemv8x4_sse4_1(
+pub(super) fn sparse_cgemv8x4_sse4_1(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],

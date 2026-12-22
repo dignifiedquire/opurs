@@ -23,12 +23,12 @@ use crate::{
 // Keep float literals aligned with upstream C constants.
 
 const NB_FEATURES: usize = 20;
-pub const NB_TOTAL_FEATURES: usize = 36;
+pub(crate) const NB_TOTAL_FEATURES: usize = 36;
 
 const PITCH_FRAME_SIZE: usize = 320;
 const PITCH_BUF_SIZE: usize = PITCH_MAX_PERIOD + PITCH_FRAME_SIZE;
 
-pub const PLC_MAX_FEC: usize = 104;
+pub(crate) const PLC_MAX_FEC: usize = 104;
 const CONT_VECTORS: usize = 5;
 
 const PITCH_IF_MAX_FREQ: usize = 30;
@@ -244,7 +244,7 @@ impl LPCNetEncState {
 /// Pre-emphasis filter.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:preemphasis
-pub fn preemphasis(y: &mut [f32], mem: &mut f32, x: &[f32], coef: f32, n: usize) {
+pub(crate) fn preemphasis(y: &mut [f32], mem: &mut f32, x: &[f32], coef: f32, n: usize) {
     for i in 0..n {
         let yi = x[i] + *mem;
         *mem = -coef * x[i];
@@ -297,7 +297,7 @@ fn frame_analysis(
 /// Compute full frame features from input PCM.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:compute_frame_features
-pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch) {
+pub(crate) fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch) {
     let mut aligned_in = [0.0f32; FRAME_SIZE];
     aligned_in[..TRAINING_OFFSET]
         .copy_from_slice(&st.analysis_mem[OVERLAP_SIZE - TRAINING_OFFSET..OVERLAP_SIZE]);
@@ -457,7 +457,7 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
 /// Compute features from int16 PCM.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features
-pub fn lpcnet_compute_single_frame_features(
+pub(crate) fn lpcnet_compute_single_frame_features(
     st: &mut LPCNetEncState,
     pcm: &[i16],
     features: &mut [f32],
@@ -477,7 +477,7 @@ pub fn lpcnet_compute_single_frame_features(
 /// Compute features from float PCM.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features_float
-pub fn lpcnet_compute_single_frame_features_float(
+pub(crate) fn lpcnet_compute_single_frame_features_float(
     st: &mut LPCNetEncState,
     pcm: &[f32],
     features: &mut [f32],
@@ -667,7 +667,7 @@ pub fn lpcnet_plc_load_model(st: &mut LPCNetPLCState, data: &[u8]) -> bool {
 /// Add FEC features to the PLC state.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
-pub fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
+pub(crate) fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
     match features {
         None => {
             st.fec_skip += 1;
@@ -687,7 +687,7 @@ pub fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
 /// Clear FEC buffer.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
-pub fn lpcnet_plc_fec_clear(st: &mut LPCNetPLCState) {
+pub(crate) fn lpcnet_plc_fec_clear(st: &mut LPCNetPLCState) {
     st.fec_read_pos = 0;
     st.fec_fill_pos = 0;
     st.fec_skip = 0;
@@ -760,14 +760,14 @@ fn queue_features(cont_features: &mut [f32], features: &[f32]) {
 /// Reset PLC state (preserving model weights).
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
-pub fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
+pub(crate) fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
     st.reset();
 }
 
 /// Update PLC state with a good (received) frame.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_update
-pub fn lpcnet_plc_update(st: &mut LPCNetPLCState, pcm: &[i16]) {
+pub(crate) fn lpcnet_plc_update(st: &mut LPCNetPLCState, pcm: &[i16]) {
     if st.analysis_pos >= FRAME_SIZE {
         st.analysis_pos -= FRAME_SIZE;
     } else {
@@ -793,7 +793,7 @@ const ATT_TABLE: [f32; 10] = [0.0, 0.0, -0.2, -0.2, -0.4, -0.4, -0.8, -0.8, -1.6
 /// Conceal a lost frame using neural PLC.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_conceal
-pub fn lpcnet_plc_conceal(st: &mut LPCNetPLCState, pcm: &mut [i16], arch: Arch) {
+pub(crate) fn lpcnet_plc_conceal(st: &mut LPCNetPLCState, pcm: &mut [i16], arch: Arch) {
     debug_assert!(st.loaded);
 
     if st.blend == 0 {

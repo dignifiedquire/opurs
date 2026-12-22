@@ -6,32 +6,32 @@
 //! Upstream C: `dnn/`
 
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
-pub mod bbwenet_data;
-pub mod burg;
+pub(crate) mod bbwenet_data;
+pub(crate) mod burg;
 #[cfg(feature = "dred")]
-pub mod dred;
-pub mod fargan;
+pub(crate) mod dred;
+pub(crate) mod fargan;
 #[cfg(feature = "builtin-weights")]
-pub mod fargan_data;
-pub mod freq;
-pub mod lpcnet;
-pub mod lpcnet_tables;
+pub(crate) mod fargan_data;
+pub(crate) mod freq;
+pub(crate) mod lpcnet;
+pub(crate) mod lpcnet_tables;
 #[cfg(feature = "osce")]
-pub mod nndsp;
-pub mod nnet;
+pub(crate) mod nndsp;
+pub(crate) mod nnet;
 #[cfg(feature = "osce")]
-pub mod osce;
+pub(crate) mod osce;
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
-pub mod osce_lace_data;
+pub(crate) mod osce_lace_data;
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
-pub mod osce_nolace_data;
-pub mod pitchdnn;
+pub(crate) mod osce_nolace_data;
+pub(crate) mod pitchdnn;
 #[cfg(feature = "builtin-weights")]
-pub mod pitchdnn_data;
+pub(crate) mod pitchdnn_data;
 #[cfg(feature = "builtin-weights")]
-pub mod plc_data;
-pub mod vec;
-pub mod weights;
+pub(crate) mod plc_data;
+pub(crate) mod vec;
+pub(crate) mod weights;
 
 #[cfg(feature = "simd")]
-pub mod simd;
+pub(crate) mod simd;
