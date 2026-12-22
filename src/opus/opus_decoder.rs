@@ -854,13 +854,14 @@ fn opus_decode_frame(
             );
             if silk_ret != 0 {
                 if lost_flag != 0 {
-                    silk_frame_size = frame_size;
+                    // Earlier sub-frames already filled the start of the frame.
+                    silk_frame_size = frame_size - decoded_samples;
                     let silk_out: &mut [f32] = if pcm_too_small {
                         &mut pcm_silk[pcm_ptr_off..]
                     } else {
                         &mut pcm[pcm_ptr_off..]
                     };
-                    for s in silk_out[..(frame_size * channels) as usize].iter_mut() {
+                    for s in silk_out[..(silk_frame_size * channels) as usize].iter_mut() {
                         *s = 0.;
                     }
                 } else {

@@ -524,6 +524,7 @@ fn test_compute_linear_nolace_af2() {
 }
 
 /// Verify tanh_approx is bit-exact between Rust and C.
+#[cfg(feature = "simd")]
 #[test]
 fn test_tanh_approx() {
     use opurs::dnn::{nnet::compute_linear, simd::tanh_approx};
