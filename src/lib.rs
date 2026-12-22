@@ -69,7 +69,7 @@ mod silk;
 mod test_rng;
 
 #[cfg(feature = "deep-plc")]
-#[allow(clippy::upper_case_acronyms)]
+#[allow(clippy::upper_case_acronyms, reason = "the types mirror C's")]
 mod dnn;
 
 #[cfg_attr(not(feature = "internals"), allow(dead_code))]

@@ -10,7 +10,10 @@ use super::nnet::WeightArray;
 /// The returned arrays can be passed to `load_model()` on any DNN model struct.
 ///
 /// Requires the `builtin-weights` feature.
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn compiled_weights() -> Vec<WeightArray> {
     let mut arrays = Vec::new();
     arrays.extend(super::pitchdnn_data::pitchdnn_arrays());

@@ -176,7 +176,10 @@ pub(crate) fn sigmoid_approx(x: f32) -> f32 {
 /// Batch softmax (unnormalized exp) — scalar implementation.
 ///
 /// Upstream C: dnn/vec.h:softmax
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     for i in 0..n {
@@ -187,7 +190,10 @@ pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
 /// Batch tanh approximation — scalar implementation.
 ///
 /// Upstream C: dnn/vec.h:vec_tanh
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn vec_tanh_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     for i in 0..n {
@@ -198,7 +204,10 @@ pub fn vec_tanh_scalar(y: &mut [f32], x: &[f32]) {
 /// Batch sigmoid approximation — scalar implementation.
 ///
 /// Upstream C: dnn/vec.h:vec_sigmoid
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn vec_sigmoid_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     for i in 0..n {
@@ -378,7 +387,10 @@ pub fn sparse_cgemv8x4(
 /// `out` has `rows` elements, `x` has `cols` elements.
 ///
 /// Upstream C: dnn/vec.h:sgemv
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn sgemv_scalar(
     out: &mut [f32],
     weights: &[f32],
@@ -427,7 +439,10 @@ pub fn sgemv_scalar(
 /// `w` contains the 8x4 weight blocks packed sequentially.
 ///
 /// Upstream C: dnn/vec.h:sparse_sgemv8x4
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
     out[..rows].fill(0.0);
     let mut w_pos = 0;
@@ -460,7 +475,10 @@ pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usi
 /// weights, then scaled per-output by `scale[i]`.
 ///
 /// Upstream C: dnn/vec.h:cgemv8x4 (non-USE_SU_BIAS path)
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn cgemv8x4_scalar(
     out: &mut [f32],
     w: &[i8],
@@ -542,7 +560,10 @@ pub(crate) fn cgemv8x4_scalar_su(
 /// Same quantization as `cgemv8x4` but with sparse block indices.
 ///
 /// Upstream C: dnn/vec.h:sparse_cgemv8x4 (non-USE_SU_BIAS path)
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn sparse_cgemv8x4_scalar(
     out: &mut [f32],
     w: &[i8],

@@ -24,16 +24,28 @@ pub const ACTIVATION_EXP: i32 = 6;
 
 #[cfg_attr(
     not(any(feature = "builtin-weights", feature = "internals")),
-    allow(dead_code)
+    allow(
+        dead_code,
+        reason = "used by the built-in weights and through `internals`"
+    )
 )]
 pub const WEIGHT_TYPE_FLOAT: i32 = 0;
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub const WEIGHT_TYPE_INT: i32 = 1;
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
 #[cfg_attr(
     not(any(feature = "builtin-weights", feature = "internals")),
-    allow(dead_code)
+    allow(
+        dead_code,
+        reason = "used by the built-in weights and through `internals`"
+    )
 )]
 pub const WEIGHT_TYPE_INT8: i32 = 3;
 
@@ -768,7 +780,10 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
 /// header followed by the data padded to a 64-byte boundary.
 ///
 /// Upstream C: dnn/write_lpcnet_weights.c:write_weights
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
     let mut out = Vec::new();
     for array in arrays {

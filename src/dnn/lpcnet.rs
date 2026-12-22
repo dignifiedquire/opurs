@@ -229,7 +229,10 @@ impl LPCNetEncState {
     /// Load model from binary weight blob.
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
-    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "internals"),
+        allow(dead_code, reason = "used through `internals`")
+    )]
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
         match parse_weights(data) {
             Some(arrays) => self.load_model(&arrays),
@@ -595,7 +598,10 @@ impl LPCNetPLCState {
     /// Load model from binary weight blob.
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
-    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "internals"),
+        allow(dead_code, reason = "used through `internals`")
+    )]
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
         match parse_weights(data) {
             Some(arrays) => self.load_model(&arrays),
