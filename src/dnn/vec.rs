@@ -511,25 +511,25 @@ pub fn cgemv8x4_scalar_su(
     for i in 0..cols {
         x[i] = quantize_to_u8(_x[i]);
     }
-    let mut acc = vec![0i32; rows];
     let mut w_pos = 0;
     for i in (0..rows).step_by(8) {
+        let mut acc = [0i32; 8];
         for j in (0..cols).step_by(4) {
             let xj0 = x[j] as i32;
             let xj1 = x[j + 1] as i32;
             let xj2 = x[j + 2] as i32;
             let xj3 = x[j + 3] as i32;
             for k in 0..8 {
-                acc[i + k] += w[w_pos + k * 4] as i32 * xj0
+                acc[k] += w[w_pos + k * 4] as i32 * xj0
                     + w[w_pos + k * 4 + 1] as i32 * xj1
                     + w[w_pos + k * 4 + 2] as i32 * xj2
                     + w[w_pos + k * 4 + 3] as i32 * xj3;
             }
             w_pos += 32;
         }
-    }
-    for i in 0..rows {
-        out[i] = acc[i] as f32 * scale[i];
+        for k in 0..8 {
+            out[i + k] = acc[k] as f32 * scale[i + k];
+        }
     }
 }
 
@@ -598,10 +598,10 @@ pub fn sparse_cgemv8x4_scalar_su(
     for i in 0..cols {
         x[i] = quantize_to_u8(_x[i]);
     }
-    let mut acc = vec![0i32; rows];
     let mut w_pos = 0;
     let mut idx_pos = 0;
     for i in (0..rows).step_by(8) {
+        let mut acc = [0i32; 8];
         let colblocks = idx[idx_pos] as usize;
         idx_pos += 1;
         for _j in 0..colblocks {
@@ -612,16 +612,16 @@ pub fn sparse_cgemv8x4_scalar_su(
             let xj2 = x[pos + 2] as i32;
             let xj3 = x[pos + 3] as i32;
             for k in 0..8 {
-                acc[i + k] += w[w_pos + k * 4] as i32 * xj0
+                acc[k] += w[w_pos + k * 4] as i32 * xj0
                     + w[w_pos + k * 4 + 1] as i32 * xj1
                     + w[w_pos + k * 4 + 2] as i32 * xj2
                     + w[w_pos + k * 4 + 3] as i32 * xj3;
             }
             w_pos += 32;
         }
-    }
-    for i in 0..rows {
-        out[i] = acc[i] as f32 * scale[i];
+        for k in 0..8 {
+            out[i + k] = acc[k] as f32 * scale[i + k];
+        }
     }
 }
 

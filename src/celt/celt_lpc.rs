@@ -95,11 +95,19 @@ pub fn celt_fir_c(x: &[f32], num: &[f32], y: &mut [f32], ord: usize, arch: Arch)
 ///
 /// Filters `buf[0..n]` in-place using `den` (length `ord`) denominator
 /// coefficients. `mem` (length `ord`) holds filter state and is updated
-/// on return.
+/// on return. `yy` is scratch of at least `n + ord` values.
 ///
 /// Upstream C: celt/celt_lpc.c:celt_iir
 #[inline]
-pub fn celt_iir(buf: &mut [f32], n: usize, den: &[f32], ord: usize, mem: &mut [f32], arch: Arch) {
+pub fn celt_iir(
+    buf: &mut [f32],
+    n: usize,
+    den: &[f32],
+    ord: usize,
+    mem: &mut [f32],
+    yy: &mut [f32],
+    arch: Arch,
+) {
     debug_assert!(buf.len() >= n);
     debug_assert!(den.len() >= ord);
     debug_assert!(mem.len() >= ord);
@@ -111,12 +119,12 @@ pub fn celt_iir(buf: &mut [f32], n: usize, den: &[f32], ord: usize, mem: &mut [f
         rden[i] = den[ord - i - 1];
     }
 
-    // Upstream C allocates `N + ord` here (`celt/celt_lpc.c:celt_iir`).
-    // Use the same sizing to avoid fixed-size truncation on malformed inputs.
-    let mut yy = vec![0.0f32; n + ord];
+    let yy = &mut yy[..n + ord];
     for i in 0..ord {
         yy[i] = -mem[ord - i - 1];
     }
+    // The unrolled loop reads up to three values past the ones it has written.
+    yy[ord..].fill(0.0);
 
     let mut i = 0i32;
     while i < n as i32 - 3 {
@@ -162,7 +170,8 @@ pub fn celt_iir(buf: &mut [f32], n: usize, den: &[f32], ord: usize, mem: &mut [f
 ///
 /// Computes `lag + 1` autocorrelation values from `x` (length `n`),
 /// optionally applying `window` (length `overlap`) at both ends.
-/// Results are written to `ac[0..=lag]`.
+/// Results are written to `ac[0..=lag]`. With a window, `xx` is scratch
+/// of at least `n` values.
 ///
 /// Upstream C: celt/celt_lpc.c:_celt_autocorr
 #[inline]
@@ -172,6 +181,7 @@ pub fn _celt_autocorr(
     window: Option<&[f32]>,
     overlap: usize,
     lag: usize,
+    xx: &mut [f32],
     arch: Arch,
 ) -> i32 {
     let n = x.len();
@@ -179,23 +189,18 @@ pub fn _celt_autocorr(
     debug_assert!(n > 0);
     debug_assert!(ac.len() > lag);
 
-    let mut xx: Vec<f32>;
-    let xptr: &[f32];
-
-    if let Some(win) = window {
+    let xptr: &[f32] = if let Some(win) = window {
         debug_assert!(win.len() >= overlap);
-        xx = x.to_vec();
+        let xx = &mut xx[..n];
+        xx.copy_from_slice(x);
         for i in 0..overlap {
             xx[i] = x[i] * win[i];
             xx[n - i - 1] = x[n - i - 1] * win[i];
         }
-        xptr = &xx;
+        xx
     } else {
-        // Use x directly — allocate xx as empty to satisfy borrow checker
-        xx = Vec::new();
-        let _ = &xx; // suppress unused warning
-        xptr = x;
-    }
+        x
+    };
 
     celt_pitch_xcorr(xptr, xptr, &mut ac[..lag + 1], fast_n, arch);
 

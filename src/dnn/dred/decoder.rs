@@ -26,9 +26,9 @@ use crate::{
 /// Upstream C: dnn/dred_decoder.h:OpusDRED
 #[derive(Clone)]
 pub struct Dred {
-    pub(crate) fec_features: Vec<f32>,
-    pub(crate) state: Vec<f32>,
-    pub(crate) latents: Vec<f32>,
+    pub(crate) fec_features: [f32; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
+    pub(crate) state: [f32; DRED_STATE_DIM],
+    pub(crate) latents: [f32; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
     pub(crate) nb_latents: i32,
     pub(crate) process_stage: i32, // 0=empty, 1=parsed, 2=processed
     pub(crate) dred_offset: i32,
@@ -44,9 +44,9 @@ impl Dred {
     /// Creates a state without redundancy.
     pub fn new() -> Self {
         Dred {
-            fec_features: vec![0.0; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
-            state: vec![0.0; DRED_STATE_DIM],
-            latents: vec![0.0; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
+            fec_features: [0.0; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
+            state: [0.0; DRED_STATE_DIM],
+            latents: [0.0; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
             nb_latents: 0,
             process_stage: 0,
             dred_offset: 0,
@@ -191,8 +191,17 @@ pub fn dred_ec_decode(
 ) -> i32 {
     const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
 
-    let mut bytes_buf = bytes[..num_bytes].to_vec();
-    let mut ec = ec_dec_init(&mut bytes_buf);
+    // The encoder writes at most DRED_MAX_DATA_SIZE bytes, so only longer payloads need the heap.
+    let mut stack_buf = [0u8; DRED_MAX_DATA_SIZE];
+    let mut heap_buf;
+    let bytes_buf = if num_bytes <= DRED_MAX_DATA_SIZE {
+        stack_buf[..num_bytes].copy_from_slice(&bytes[..num_bytes]);
+        &mut stack_buf[..num_bytes]
+    } else {
+        heap_buf = bytes[..num_bytes].to_vec();
+        &mut heap_buf[..]
+    };
+    let mut ec = ec_dec_init(bytes_buf);
     let q0 = ec_dec_uint(&mut ec, 16) as i32;
     let dq = ec_dec_uint(&mut ec, 8) as i32;
     let extra_offset = if ec_dec_uint(&mut ec, 2) != 0 {

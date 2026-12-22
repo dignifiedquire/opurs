@@ -158,22 +158,9 @@ impl Encoder {
         if analysis_frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let frame_size = analysis_frame_size as usize;
-        let input_channels = (self.streams + self.coupled_streams) as usize;
-        let mut mixed = vec![0f32; frame_size * input_channels];
-        for row in 0..input_channels {
-            self.mixing_matrix.multiply_channel_in_short(
-                pcm,
-                channels,
-                &mut mixed[row..],
-                row,
-                input_channels,
-                frame_size,
-            )?;
-        }
         let analysis_input = DownmixInput::Int(pcm);
         let ret = self.encoder.encode_native(
-            &ChannelSource::Float(&mixed),
+            &ChannelSource::Mixed(&ChannelSource::Int(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             16,
@@ -198,22 +185,9 @@ impl Encoder {
         if analysis_frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let frame_size = analysis_frame_size as usize;
-        let input_channels = (self.streams + self.coupled_streams) as usize;
-        let mut mixed = vec![0f32; frame_size * input_channels];
-        for row in 0..input_channels {
-            self.mixing_matrix.multiply_channel_in_float(
-                pcm,
-                channels,
-                &mut mixed[row..],
-                row,
-                input_channels,
-                frame_size,
-            )?;
-        }
         let analysis_input = DownmixInput::Float(pcm);
         let ret = self.encoder.encode_native(
-            &ChannelSource::Float(&mixed),
+            &ChannelSource::Mixed(&ChannelSource::Float(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             24,
@@ -239,31 +213,11 @@ impl Encoder {
         if analysis_frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let frame_size = analysis_frame_size as usize;
-        let input_channels = (self.streams + self.coupled_streams) as usize;
-        let mut mixed = vec![0f32; frame_size * input_channels];
-        for row in 0..input_channels {
-            self.mixing_matrix.multiply_channel_in_int24(
-                pcm,
-                channels,
-                &mut mixed[row..],
-                row,
-                input_channels,
-                frame_size,
-            )?;
-        }
         // Upstream analyzes this input with `downmix_int`, reading the 32-bit samples as
         // 16-bit halves in memory order.
-        let halves: Vec<i16> = pcm
-            .iter()
-            .flat_map(|sample| {
-                let [b0, b1, b2, b3] = sample.to_ne_bytes();
-                [i16::from_ne_bytes([b0, b1]), i16::from_ne_bytes([b2, b3])]
-            })
-            .collect();
-        let analysis_input = DownmixInput::Int(&halves);
+        let analysis_input = DownmixInput::Int24AsInt(pcm);
         let ret = self.encoder.encode_native(
-            &ChannelSource::Float(&mixed),
+            &ChannelSource::Mixed(&ChannelSource::Int24(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             24,

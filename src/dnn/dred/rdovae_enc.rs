@@ -452,7 +452,7 @@ pub fn dred_rdovae_encode_dframe(
     input: &[f32],
     arch: Arch,
 ) {
-    let mut buffer = vec![0.0f32; ENC_BUFFER_SIZE];
+    let mut buffer = [0.0f32; ENC_BUFFER_SIZE];
     let mut conv_tmp = [0.0f32; ENC_CONV_DENSE1_OUT_SIZE];
     let mut output_index = 0;
 
@@ -651,7 +651,7 @@ pub fn dred_rdovae_encode_dframe(
     latents[..DRED_LATENT_DIM].copy_from_slice(&padded_latents[..DRED_LATENT_DIM]);
 
     // Initial state for decoder
-    let mut state_hidden = vec![0.0f32; GDENSE1_OUT_SIZE];
+    let mut state_hidden = [0.0f32; GDENSE1_OUT_SIZE];
     compute_generic_dense(
         &model.gdense1,
         &mut state_hidden,
