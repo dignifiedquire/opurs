@@ -376,14 +376,16 @@ impl OpusCustomEncoder {
 
     /// Sets the bitrate, clamped to 750 kb/s per channel, as upstream's `OPUS_SET_BITRATE` does.
     ///
-    /// Upstream rejects `Bitrate::Auto` and rates of 500 or less, so those leave the bitrate
-    /// unchanged.
-    pub fn set_bitrate(&mut self, bitrate: Bitrate) {
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
+    pub fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
         let bitrate = i32::from(bitrate);
         if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
-            return;
+            return Err(Error::BadArg);
         }
         self.bitrate = bitrate.min(750000 * self.channels);
+        Ok(())
     }
 }
 

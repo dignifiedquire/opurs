@@ -186,7 +186,7 @@ fn bench_qext_encode(c: &mut Criterion) {
             opurs::Application::Audio,
         )
         .unwrap();
-        enc.set_bitrate(opurs::Bitrate::BitsPerSecond(320000));
+        enc.set_bitrate(opurs::Bitrate::try_from(320000).unwrap());
         enc.set_complexity(Complexity::try_from(10).unwrap());
         enc.set_qext(opurs::Qext::Enabled);
 
@@ -214,7 +214,7 @@ fn bench_qext_decode(c: &mut Criterion) {
         opurs::Application::Audio,
     )
     .unwrap();
-    enc.set_bitrate(opurs::Bitrate::BitsPerSecond(320000));
+    enc.set_bitrate(opurs::Bitrate::try_from(320000).unwrap());
     enc.set_complexity(Complexity::try_from(10).unwrap());
     enc.set_qext(opurs::Qext::Enabled);
 

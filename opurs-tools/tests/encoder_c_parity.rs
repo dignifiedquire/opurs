@@ -294,12 +294,36 @@ proptest! {
 
 #[test]
 fn typed_controls_reject_the_values_c_rejects() {
-    let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)
-        .expect("both encoders accept the configuration");
-    for &value in CONTROL_PROBES {
-        for control in encoder_controls(value) {
-            if let Err(divergence) = pair.apply(&EncoderOp::Set(control)) {
-                panic!("{control:?}: {divergence:?}");
+    let frame = EncoderOp::Encode {
+        pcm: Pcm::I16(vec![0; 2 * 960]),
+        max_bytes: MAX_PACKET,
+    };
+    for application in [
+        Application::Voip,
+        Application::Audio,
+        Application::RestrictedLowDelay,
+        Application::RestrictedSilk,
+        Application::RestrictedCelt,
+    ] {
+        for channels in [Channels::Mono, Channels::Stereo] {
+            // C fixes the application at the first frame.
+            for frames in 0..=1 {
+                let mut pair = EncoderPair::new(SampleRate::Hz48000, channels, application)
+                    .expect("both encoders accept the configuration");
+                for _ in 0..frames {
+                    pair.apply(&frame).expect("matches C");
+                }
+                for control in CONTROL_PROBES
+                    .iter()
+                    .flat_map(|&value| encoder_controls(value))
+                {
+                    if let Err(divergence) = pair.apply(&EncoderOp::Set(control)) {
+                        panic!(
+                            "{application:?} {channels:?} after {frames} frames, {control:?}: \
+                             {divergence:?}"
+                        );
+                    }
+                }
             }
         }
     }
