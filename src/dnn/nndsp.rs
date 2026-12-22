@@ -31,7 +31,6 @@ pub struct AdaConvState {
     pub history: [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
     pub last_kernel:
         [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS],
-    pub last_gain: f32,
 }
 
 impl AdaConvState {
@@ -41,7 +40,6 @@ impl AdaConvState {
         last_kernel: [0.0; ADACONV_MAX_KERNEL_SIZE
             * ADACONV_MAX_INPUT_CHANNELS
             * ADACONV_MAX_OUTPUT_CHANNELS],
-        last_gain: 0.0,
     };
 }
 

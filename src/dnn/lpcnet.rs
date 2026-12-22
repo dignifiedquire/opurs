@@ -179,7 +179,6 @@ pub struct LPCNetEncState {
     lp_mem: [f32; 2],
     pub lpc: Vec<f32>,
     pub features: Vec<f32>,
-    pub burg_cepstrum: Vec<f32>,
 }
 
 impl Default for LPCNetEncState {
@@ -205,7 +204,6 @@ impl LPCNetEncState {
             lp_mem: [0.0; 2],
             lpc: vec![0.0; LPC_ORDER],
             features: vec![0.0; NB_TOTAL_FEATURES],
-            burg_cepstrum: vec![0.0; 2 * NB_BANDS],
         }
     }
 
