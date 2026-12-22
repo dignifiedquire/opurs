@@ -33,12 +33,13 @@ impl Decoder {
 
     /// Creates a decoder for the channels and streams of `layout`, demixed by `matrix`.
     ///
-    /// The matrix takes the place of the mapping of `layout`, so only its counts matter.
+    /// Channel `i` of `layout` must map to decoded channel `i`, as the layout of
+    /// [`Encoder::layout`](crate::projection::Encoder::layout) does.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] unless `matrix` holds a coefficient per channel and decoded
-    /// channel.
+    /// Returns [`Error::BadArg`] if the mapping of `layout` is not `0..channels`, or `matrix`
+    /// does not hold a coefficient per channel and decoded channel.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_create
     pub fn new(
@@ -51,7 +52,10 @@ impl Decoder {
         let coupled_streams = layout.coupled_streams() as i32;
         let input_channels = streams + coupled_streams;
         let expected_matrix_size = 2 * layout.channels() * (input_channels as usize);
-        if matrix.as_bytes().len() != expected_matrix_size {
+        let is_identity = (0..)
+            .zip(layout.mapping())
+            .all(|(channel, &mapping)| channel == usize::from(mapping));
+        if !is_identity || matrix.as_bytes().len() != expected_matrix_size {
             return Err(Error::BadArg);
         }
 

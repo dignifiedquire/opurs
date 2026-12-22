@@ -65,6 +65,18 @@ mod tests {
     }
 
     #[test]
+    fn decoder_rejects_a_mapping_other_than_identity() {
+        let matrix = DemixingMatrix::new(&[0; 8], 0);
+        let swapped = crate::multistream::Layout::new(1, 1, &[1, 0]).unwrap();
+        let identity = crate::multistream::Layout::new(1, 1, &[0, 1]).unwrap();
+        assert_eq!(
+            Decoder::new(SampleRate::Hz48000, &swapped, &matrix).err(),
+            Some(Error::BadArg)
+        );
+        assert!(Decoder::new(SampleRate::Hz48000, &identity, &matrix).is_ok());
+    }
+
+    #[test]
     fn encoder_rejects_other_families_as_upstream_does() {
         let create = |channels, family| {
             Encoder::new(SampleRate::Hz48000, channels, family, Application::Audio).err()
