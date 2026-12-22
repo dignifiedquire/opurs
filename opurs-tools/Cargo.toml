@@ -35,6 +35,8 @@ builtin-weights = ["deep-plc", "opurs/builtin-weights"]
 dnn = ["dred", "osce", "builtin-weights", "opurs/dnn", "libopus-sys/dnn"]
 ent-dump = ["opurs/ent-dump"]
 assertions = ["opurs/assertions", "libopus-sys/assertions"]
+# The functions the hot_functions benchmark times, on both sides.
+hot-functions = ["opurs/hot-functions", "libopus-sys/hot-functions"]
 
 [[bin]]
 name = "dnn_codegen"
@@ -51,6 +53,11 @@ harness = false
 [[bench]]
 name = "codec_comparison"
 harness = false
+
+[[bench]]
+name = "hot_functions"
+harness = false
+required-features = ["hot-functions"]
 
 [[bench]]
 name = "multistream"
