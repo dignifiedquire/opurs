@@ -10,6 +10,9 @@ pub mod custom;
 mod opus;
 pub mod packet;
 mod silk;
+#[cfg(test)]
+#[path = "../tests/test_common/rng.rs"]
+mod test_rng;
 
 #[cfg(feature = "deep-plc")]
 pub mod dnn;

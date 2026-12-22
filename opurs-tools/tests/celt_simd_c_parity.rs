@@ -1,10 +1,14 @@
 #![cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 
+mod test_common;
+
 use libopus_sys as _;
 use opurs::internals::{
     Arch, celt_inner_prod, celt_pitch_xcorr, comb_filter_const, comb_filter_const_inplace,
     dual_inner_prod, op_pvq_search, opus_select_arch, xcorr_kernel,
 };
+use rand_core::Rng;
+use test_common::TestRng;
 
 // The scalar PVQ search sizes its scratch for CELT's largest band. Only the SSE2 kernel takes any
 // length.
@@ -44,29 +48,8 @@ unsafe extern "C" {
     static PITCH_XCORR_IMPL: [Option<PitchXcorrFn>; 5];
 }
 
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(seed)
-    }
-
-    fn next_u32(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 32) as u32
-    }
-
-    fn next_f32(&mut self) -> f32 {
-        let v = self.next_u32() as f32 / (u32::MAX as f32);
-        2.0 * v - 1.0
-    }
-
-    fn vec(&mut self, len: usize) -> Vec<f32> {
-        (0..len).map(|_| self.next_f32()).collect()
-    }
+fn draw_signal(rng: &mut TestRng, len: usize) -> Vec<f32> {
+    (0..len).map(|_| rng.next_f32()).collect()
 }
 
 fn setup_tiers() -> Vec<(Arch, usize)> {
@@ -81,13 +64,13 @@ fn setup_tiers() -> Vec<(Arch, usize)> {
 
 #[test]
 fn op_pvq_search_matches_c_at_every_tier() {
-    let mut rng = Rng::new(0x1234_9876_dead_beef);
+    let mut rng = TestRng::from_iseed(0xdead_beef);
     let tiers = setup_tiers();
 
     for n in 4..=1024 {
         for _ in 0..24 {
             let k = 1 + (rng.next_u32() % 220) as i32;
-            let x = rng.vec(n);
+            let x = draw_signal(&mut rng, n);
             for &(arch, level) in &tiers {
                 if n > MAX_SCALAR_PVQ_N && !arch.has_sse2() {
                     continue;
@@ -125,15 +108,15 @@ fn op_pvq_search_matches_c_at_every_tier() {
 
 #[test]
 fn xcorr_inner_dual_comb_match_c_at_every_tier() {
-    let mut rng = Rng::new(0x1337_cafe_f00d_beef);
+    let mut rng = TestRng::from_iseed(0xf00d_beef);
     let tiers = setup_tiers();
     let t = 17;
     let x_start = t as usize + 8;
 
     for len in 4..=1536 {
-        let x = rng.vec(len + 64);
-        let y = rng.vec(len + 128);
-        let y2 = rng.vec(len + 128);
+        let x = draw_signal(&mut rng, len + 64);
+        let y = draw_signal(&mut rng, len + 128);
+        let y2 = draw_signal(&mut rng, len + 128);
         let sum = [
             rng.next_f32(),
             rng.next_f32(),
@@ -141,11 +124,11 @@ fn xcorr_inner_dual_comb_match_c_at_every_tier() {
             rng.next_f32(),
         ];
         let n = len as i32 - 8;
-        let src = rng.vec(x_start + len);
+        let src = draw_signal(&mut rng, x_start + len);
         let g10 = 0.75 * rng.next_f32();
         let g11 = 0.75 * rng.next_f32();
         let g12 = 0.75 * rng.next_f32();
-        let buf = rng.vec(x_start + len);
+        let buf = draw_signal(&mut rng, x_start + len);
 
         for &(arch, level) in &tiers {
             // SAFETY: C defines these tables as constant arrays that nothing writes.
@@ -271,13 +254,13 @@ fn xcorr_inner_dual_comb_match_c_at_every_tier() {
 
 #[test]
 fn pitch_xcorr_matches_c_at_every_tier() {
-    let mut rng = Rng::new(0xabcdef01_12345678);
+    let mut rng = TestRng::from_iseed(0x1234_5678);
     let tiers = setup_tiers();
 
     for len in [16usize, 32, 64, 96, 120, 240, 320, 480, 640, 960] {
         for max_pitch in [32usize, 64, 96, 128, 192, 256, 512] {
-            let x = rng.vec(len);
-            let y = rng.vec(len + max_pitch + 8);
+            let x = draw_signal(&mut rng, len);
+            let y = draw_signal(&mut rng, len + max_pitch + 8);
             for &(arch, level) in &tiers {
                 // SAFETY: C defines the table as a constant array that nothing writes.
                 let c_pitch = unsafe { PITCH_XCORR_IMPL[level] }.expect("C pitch xcorr impl");

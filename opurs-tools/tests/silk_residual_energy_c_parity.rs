@@ -1,5 +1,8 @@
+mod test_common;
+
 use libopus_sys as _;
 use opurs::internals::silk_residual_energy_covar_flp;
+use test_common::TestRng;
 
 unsafe extern "C" {
     #[link_name = "silk_residual_energy_covar_FLP"]
@@ -12,30 +15,9 @@ unsafe extern "C" {
     ) -> f32;
 }
 
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64) -> Self {
-        Self(seed)
-    }
-
-    fn next_u32(&mut self) -> u32 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        (self.0 >> 32) as u32
-    }
-
-    fn next_f32(&mut self) -> f32 {
-        let v = self.next_u32() as f32 / (u32::MAX as f32);
-        2.0 * v - 1.0
-    }
-}
-
 #[test]
 fn residual_energy_covar_matches_upstream_c_randomized() {
-    let mut rng = Rng::new(0xd3ad_beef_1234_5678);
+    let mut rng = TestRng::from_iseed(0x1234_5678);
 
     for d in 1usize..=16usize {
         for _ in 0..64 {

@@ -15,6 +15,7 @@ use opurs::{
     OpusDecoder, OpusEncoder, PacketLoss, Prediction, RateControl, SampleRate, Signal,
     packet::{Packet, pad, unpad},
 };
+use rand_core::Rng;
 use test_common::{TestRng, debruijn2, narrow};
 
 /// Fixed seed matching upstream test (argv[1] = 42).

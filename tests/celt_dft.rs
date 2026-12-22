@@ -11,6 +11,7 @@ mod test_common;
 
 use num_complex::Complex32;
 use opurs::internals::{opus_custom_mode_create, opus_fft_c, opus_fft_impl};
+use rand_core::Rng;
 use test_common::TestRng;
 
 /// Compute reference DFT and compare with FFT output, returning SNR in dB.

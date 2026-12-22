@@ -1,11 +1,14 @@
+#[path = "../tests/test_common/rng.rs"]
+mod test_rng;
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+use test_rng::TestRng;
 
 fn generate_f32_signal(len: usize, seed: u32) -> Vec<f32> {
     let mut v = Vec::with_capacity(len);
-    let mut state = seed;
+    let mut rng = TestRng::from_iseed(seed);
     for _ in 0..len {
-        state = state.wrapping_mul(1103515245).wrapping_add(12345);
-        v.push((state as i32 >> 16) as f32 / 32768.0);
+        v.push(rng.next_f32());
     }
     v
 }

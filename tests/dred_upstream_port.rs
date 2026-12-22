@@ -7,6 +7,7 @@
 mod test_common;
 
 use opurs::{OpusDRED, OpusDREDDecoder};
+use rand_core::Rng;
 use test_common::TestRng;
 
 const DEFAULT_ITERS: usize = 20_000;

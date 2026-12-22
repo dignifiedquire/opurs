@@ -1,62 +1,17 @@
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 //! Shared test infrastructure for opurs tests.
 //!
 //! Replaces the C `test_opus_common.h` with idiomatic Rust equivalents.
 //! Provides deterministic RNG, seed management, and De Bruijn sequences.
 //!
-//! The `#![allow(dead_code)]` is needed because Rust compiles each integration
-//! test as a separate binary, so items used by only a subset of tests appear
-//! unused in the others.
+//! The `#![allow(dead_code, unused_imports)]` is needed because Rust compiles
+//! each integration test as a separate binary, so items used by only a subset
+//! of tests appear unused in the others.
+
+mod rng;
 
 use opurs::Error;
-
-// ---------------------------------------------------------------------------
-// Deterministic RNG — Marsaglia MWC, matches upstream fast_rand() exactly
-// ---------------------------------------------------------------------------
-
-/// Marsaglia Multiply-With-Carry RNG matching the upstream C `fast_rand()`.
-///
-/// The upstream C code uses two static globals `Rz` and `Rw`. This struct
-/// encapsulates the same state without `static mut`.
-pub struct TestRng {
-    rz: u32,
-    rw: u32,
-}
-
-impl TestRng {
-    /// Create a new RNG with the given seed.
-    ///
-    /// Matches upstream seeding: `Rz = seed; Rw = 0;` (the integration tests
-    /// set Rz and Rw from iseed separately — use `from_iseed` for that).
-    pub fn new(seed: u32) -> Self {
-        Self { rz: seed, rw: 0 }
-    }
-
-    /// Create a new RNG seeded the way upstream integration tests do it:
-    /// `Rz = iseed; Rw = iseed;`
-    pub fn from_iseed(iseed: u32) -> Self {
-        Self {
-            rz: iseed,
-            rw: iseed,
-        }
-    }
-
-    /// Generate next u32, identical output to C `fast_rand()`.
-    pub fn next_u32(&mut self) -> u32 {
-        self.rz = 36969u32
-            .wrapping_mul(self.rz & 65535)
-            .wrapping_add(self.rz >> 16);
-        self.rw = 18000u32
-            .wrapping_mul(self.rw & 65535)
-            .wrapping_add(self.rw >> 16);
-        (self.rz << 16).wrapping_add(self.rw)
-    }
-
-    /// Generate next value as i32 (wrapping reinterpretation).
-    pub fn next_i32(&mut self) -> i32 {
-        self.next_u32() as i32
-    }
-}
+pub use rng::TestRng;
 
 // ---------------------------------------------------------------------------
 // seed management

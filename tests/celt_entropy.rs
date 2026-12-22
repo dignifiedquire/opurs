@@ -11,6 +11,7 @@ use opurs::internals::{
     ec_decode_bin, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
     ec_enc_patch_initial_bits, ec_enc_uint, ec_encode, ec_encode_bin, ec_tell, ec_tell_frac,
 };
+use rand_core::Rng;
 use test_common::TestRng;
 
 const DATA_SIZE: usize = 10_000_000;

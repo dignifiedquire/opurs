@@ -15,6 +15,7 @@ use opurs::{
     Application, Bitrate, Channels, Complexity, Error, LsbDepth, OpusDecoder, OpusEncoder,
     PacketLoss, RateControl, SampleRate, custom,
 };
+use rand_core::Rng;
 use test_common::{TestRng, error_code};
 
 const MAX_PACKET: usize = 1500;

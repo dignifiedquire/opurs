@@ -2,22 +2,25 @@
 //!
 //! Upstream C: `tests/opus_encode_regressions.c`
 
+mod test_common;
+
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, InbandFec, LsbDepth, OpusEncoder,
     OpusMSEncoder, OpusProjectionEncoder, PacketLoss, PhaseInversion, Prediction, RateControl,
     SampleRate, Signal,
 };
+use rand_core::Rng;
+use test_common::TestRng;
 
 fn identity_mapping(channels: usize) -> Vec<u8> {
     (0..channels).map(|i| i as u8).collect()
 }
 
 fn patterned_pcm_i16(samples: usize, seed: u32) -> Vec<i16> {
-    let mut x = seed;
+    let mut rng = TestRng::from_iseed(seed);
     let mut out = vec![0i16; samples];
     for sample in &mut out {
-        x = x.wrapping_mul(1664525).wrapping_add(1013904223);
-        *sample = ((x >> 16) as i16).wrapping_sub(16384);
+        *sample = ((rng.next_u32() >> 16) as i16).wrapping_sub(16384);
     }
     out
 }

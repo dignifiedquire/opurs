@@ -1,5 +1,7 @@
 //! Opus Custom API parity checks for 24-bit paths.
 
+mod test_common;
+
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use libopus_sys::{
@@ -12,6 +14,8 @@ use opurs::{
     Channels, SampleRate,
     custom::{self, Header},
 };
+use rand_core::Rng;
+use test_common::TestRng;
 
 fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -22,10 +26,9 @@ fn test_guard() -> MutexGuard<'static, ()> {
 
 fn deterministic_pcm24(frame_size: i32, channels: usize) -> Vec<i32> {
     let mut out = vec![0i32; frame_size as usize * channels];
-    let mut x = 0x1234_5678u32;
+    let mut rng = TestRng::from_iseed(0x1234_5678);
     for sample in &mut out {
-        x = x.wrapping_mul(1664525).wrapping_add(1013904223);
-        let v = ((x >> 8) & 0x00FF_FFFF) as i32;
+        let v = ((rng.next_u32() >> 8) & 0x00FF_FFFF) as i32;
         *sample = v - 0x0080_0000;
     }
     out
