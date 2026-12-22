@@ -198,21 +198,22 @@ jobs:
           - name: opurs
             cargo-args: -p opurs --all-targets
             features: >-
-              assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
-              qext dred,builtin-weights qext,dnn
+              assertions ent-dump internals hot-functions deep-plc dred osce dnn builtin-weights
+              osce-dump-debug qext dred,builtin-weights qext,dnn
           # Test targets turn on `internals` through the crate's dev-dependency on itself, so
           # the library alone is checked without it.
           - name: opurs-lib
             cargo-args: -p opurs --lib
             features: >-
-              assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
-              qext dred,builtin-weights qext,dnn
+              assertions ent-dump internals hot-functions deep-plc dred osce dnn builtin-weights
+              osce-dump-debug qext dred,builtin-weights qext,dnn
           - name: workspace
             cargo-args: --workspace --all-targets
             features: >-
               opurs-tools/qext opurs-tools/deep-plc opurs-tools/dred opurs-tools/osce
               opurs-tools/builtin-weights opurs-tools/dnn opurs-tools/ent-dump opurs-tools/assertions
-              opurs-tools/dred,opurs-tools/builtin-weights opurs-tools/qext,opurs-tools/dnn
+              opurs-tools/hot-functions opurs-tools/dred,opurs-tools/builtin-weights
+              opurs-tools/qext,opurs-tools/dnn
       fail-fast: false
     env:
       RUSTFLAGS: -D warnings
@@ -249,6 +250,8 @@ jobs:
         run: cargo bench --bench pitch --bench silk --bench vq --bench codec --no-run
       - name: Build tools-dependent benches (comparison, codec_comparison, multistream, projection)
         run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection --no-run
+      - name: Build the benchmark of the hot functions
+        run: cargo bench -p opurs-tools --features hot-functions --bench hot_functions --no-run
       - name: Build DNN function-level bench
         run: cargo bench --features deep-plc --bench dnn --no-run
       - name: Build DNN codec end-to-end bench
