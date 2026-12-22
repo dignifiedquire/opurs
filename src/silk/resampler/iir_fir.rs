@@ -10,7 +10,26 @@ use super::{
 };
 use crate::silk::{
     resampler::{RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams},
-    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+    sigproc_fix::{silk_rshift_round, silk_sat16},
+};
+
+/// The interpolation filters, each with both of its halves.
+///
+/// The second half of a filter is the first half of the opposite fraction's, reversed.
+static INTERPOLATION_FILTERS: [[i16; RESAMPLER_ORDER_FIR_12]; 12] = {
+    let mut filters = [[0; RESAMPLER_ORDER_FIR_12]; 12];
+    let mut fraction = 0;
+    while fraction < 12 {
+        let mut tap = 0;
+        while tap < 4 {
+            let coef = SILK_RESAMPLER_FRAC_FIR_12[fraction][tap];
+            filters[fraction][tap] = coef;
+            filters[11 - fraction][7 - tap] = coef;
+            tap += 1;
+        }
+        fraction += 1;
+    }
+    filters
 };
 
 #[derive(Default, Copy, Clone)]
@@ -27,42 +46,17 @@ fn silk_resampler_private_iir_fir_interpol<'a>(
     max_index_q16: i32,
     index_increment_q16: i32,
 ) -> &'a mut [i16] {
-    let mut res_q15: i32;
-
     /* Interpolate upsampled signal and store in output array */
     let mut index_q16 = 0;
     while index_q16 < max_index_q16 {
         let table_index = (((index_q16 & 0xffff) as i64 * 12_i64) >> 16) as usize;
-        let buf_ptr = &buf[(index_q16 >> 16) as usize..][..8];
+        let window = &buf[(index_q16 >> 16) as usize..][..RESAMPLER_ORDER_FIR_12];
 
-        res_q15 = buf_ptr[0] as i32 * SILK_RESAMPLER_FRAC_FIR_12[table_index][0] as i32;
-        res_q15 += buf_ptr[1] as i32 * SILK_RESAMPLER_FRAC_FIR_12[table_index][1] as i32;
-        res_q15 += buf_ptr[2] as i32 * SILK_RESAMPLER_FRAC_FIR_12[table_index][2] as i32;
-        res_q15 += buf_ptr[3] as i32 * SILK_RESAMPLER_FRAC_FIR_12[table_index][3] as i32;
-        res_q15 += buf_ptr[4] as i32 * SILK_RESAMPLER_FRAC_FIR_12[11 - table_index][3] as i32;
-        res_q15 += buf_ptr[5] as i32 * SILK_RESAMPLER_FRAC_FIR_12[11 - table_index][2] as i32;
-        res_q15 += buf_ptr[6] as i32 * SILK_RESAMPLER_FRAC_FIR_12[11 - table_index][1] as i32;
-        res_q15 += buf_ptr[7] as i32 * SILK_RESAMPLER_FRAC_FIR_12[11 - table_index][0] as i32;
+        let res_q15: i32 = std::iter::zip(window, &INTERPOLATION_FILTERS[table_index])
+            .map(|(&sample, &coef)| sample as i32 * coef as i32)
+            .sum();
 
-        out[0] = (if (if 15 == 1 {
-            (res_q15 >> 1) + (res_q15 & 1)
-        } else {
-            ((res_q15 >> (15 - 1)) + 1) >> 1
-        }) > SILK_INT16_MAX
-        {
-            SILK_INT16_MAX
-        } else if (if 15 == 1 {
-            (res_q15 >> 1) + (res_q15 & 1)
-        } else {
-            ((res_q15 >> (15 - 1)) + 1) >> 1
-        }) < SILK_INT16_MIN
-        {
-            SILK_INT16_MIN
-        } else if 15 == 1 {
-            (res_q15 >> 1) + (res_q15 & 1)
-        } else {
-            ((res_q15 >> (15 - 1)) + 1) >> 1
-        }) as i16;
+        out[0] = silk_sat16(silk_rshift_round(res_q15, 15)) as i16;
 
         out = &mut out[1..];
 
