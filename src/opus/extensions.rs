@@ -17,12 +17,14 @@ pub const EXTENSION_ID_MIN: i32 = 3;
 
 /// Extension data associated with a specific frame in an Opus packet.
 ///
+/// The payload is owned by default, and `OpusExtensionData<&[u8]>` borrows it as C's does.
+///
 /// Upstream C: src/opus_private.h:opus_extension_data
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpusExtensionData {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpusExtensionData<D = Vec<u8>> {
     pub id: i32,
     pub frame: i32,
-    pub data: Vec<u8>,
+    pub data: D,
 }
 
 /// Count the number of extensions (excluding real padding, separators, and
@@ -78,6 +80,7 @@ pub fn opus_packet_extensions_count_ext(
 /// extensions, this is not always frame order.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_parse
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn opus_packet_extensions_parse(
     data: &[u8],
     max_extensions: i32,
@@ -162,6 +165,7 @@ pub fn opus_packet_extensions_parse_ext(
 /// Returns the number of bytes written, or a negative error code.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn opus_packet_extensions_generate(
     output: &mut [u8],
     extensions: &[OpusExtensionData],
@@ -225,34 +229,35 @@ impl<'a> ExtWriter<'a> {
 /// Emit only the payload bytes for one extension.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-fn write_extension_payload(
+fn write_extension_payload<D: AsRef<[u8]>>(
     writer: &mut ExtWriter<'_>,
-    ext: &OpusExtensionData,
+    ext: &OpusExtensionData<D>,
     last: bool,
 ) -> Result<(), Error> {
     debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
+    let data = ext.data.as_ref();
     if ext.id < 32 {
-        if ext.data.len() > 1 {
+        if data.len() > 1 {
             return Err(Error::BadArg);
         }
-        if let Some(first) = ext.data.first() {
+        if let Some(first) = data.first() {
             writer.put(*first)?;
         }
     } else {
-        let mut length_bytes = 1 + ext.data.len() / 255;
+        let mut length_bytes = 1 + data.len() / 255;
         if last {
             length_bytes = 0;
         }
         if !last {
-            for _ in 0..ext.data.len() / 255 {
+            for _ in 0..data.len() / 255 {
                 writer.put(255)?;
             }
-            writer.put((ext.data.len() % 255) as u8)?;
+            writer.put((data.len() % 255) as u8)?;
         }
-        if length_bytes > 0 && ext.data.is_empty() {
+        if length_bytes > 0 && data.is_empty() {
             // Keep behavior explicit for clippy/readability.
         }
-        writer.put_slice(&ext.data)?;
+        writer.put_slice(data)?;
     }
     Ok(())
 }
@@ -260,15 +265,15 @@ fn write_extension_payload(
 /// Emit one extension header and payload.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-fn write_extension(
+fn write_extension<D: AsRef<[u8]>>(
     writer: &mut ExtWriter<'_>,
-    ext: &OpusExtensionData,
+    ext: &OpusExtensionData<D>,
     last: bool,
 ) -> Result<(), Error> {
     debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
     let header = ((ext.id << 1)
         + if ext.id < 32 {
-            ext.data.len() as i32
+            ext.data.as_ref().len() as i32
         } else {
             !last as i32
         }) as u8;
@@ -279,10 +284,10 @@ fn write_extension(
 /// Internal generator used for both size-only and write modes.
 ///
 /// Upstream C: `src/extensions.c:opus_packet_extensions_generate`.
-fn generate_extensions_internal(
+pub(crate) fn generate_extensions_internal<D: AsRef<[u8]>>(
     out: Option<&mut [u8]>,
     len: usize,
-    extensions: &[OpusExtensionData],
+    extensions: &[OpusExtensionData<D>],
     nb_frames: i32,
     pad: bool,
 ) -> Result<usize, Error> {
@@ -335,7 +340,9 @@ fn generate_extensions_internal(
                         if candidate.id != ext_i.id {
                             break;
                         }
-                        if candidate.id < 32 && candidate.data.len() != ext_i.data.len() {
+                        if candidate.id < 32
+                            && candidate.data.as_ref().len() != ext_i.data.as_ref().len()
+                        {
                             break;
                         }
                         g += 1;
@@ -791,20 +798,6 @@ impl<'a> OpusExtensionIterator<'a> {
             }
         }
     }
-}
-
-/// Generate extension data, returning the required size without writing.
-///
-/// This is equivalent to calling generate with a None output to measure the size.
-/// Sizes over `max_len` fail with `BufferTooSmall`.
-///
-/// Upstream C: src/extensions.c:opus_packet_extensions_generate (with data=NULL)
-pub fn opus_packet_extensions_generate_size(
-    extensions: &[OpusExtensionData],
-    nb_frames: i32,
-    max_len: usize,
-) -> Result<usize, Error> {
-    generate_extensions_internal(None, max_len, extensions, nb_frames, false)
 }
 
 #[cfg(test)]
