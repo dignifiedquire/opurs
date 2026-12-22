@@ -9,7 +9,7 @@ use crate::{
     },
     silk::{
         define::{
-            CODE_CONDITIONALLY, LA_SHAPE_MS, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
+            CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
             NB_SPEECH_FRAMES_BEFORE_DTX, TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, VAD_NO_ACTIVITY,
         },
         encode_indices::silk_encode_indices,
@@ -205,7 +205,7 @@ pub(crate) fn silk_encode_frame_flp(
             let ltp_mem = ps_enc.s_cmn.ltp_mem_length;
             let nb_subfr = ps_enc.s_cmn.nb_subfr;
             let subfr_len = ps_enc.s_cmn.subfr_length;
-            let res_total = ltp_mem + nb_subfr * subfr_len + crate::silk::define::LTP_ORDER;
+            let res_total = ltp_mem + nb_subfr * subfr_len + LTP_ORDER;
             let x_total = ltp_mem + nb_subfr * subfr_len;
             silk_find_pred_coefs_flp(
                 ps_enc,

@@ -3,6 +3,10 @@
 //! Upstream c: `silk/dec_API.c`
 
 use crate::arch::Arch;
+#[cfg(feature = "deep-plc")]
+use crate::dnn::lpcnet::LPCNetPLCState;
+#[cfg(feature = "osce")]
+use crate::dnn::osce::{OSCEModel, osce_reset};
 
 #[derive(Copy, Clone)]
 #[repr(C)]
@@ -65,7 +69,7 @@ pub(crate) struct silk_decoder {
     pub n_channels_internal: i32,
     pub prev_decode_only_middle: bool,
     #[cfg(feature = "osce")]
-    pub osce_model: crate::dnn::osce::OSCEModel,
+    pub osce_model: OSCEModel,
     /// Scratch for the enhancement of both channels, allocated when enhancement first runs.
     #[cfg(feature = "osce")]
     pub osce_scratch: Vec<f32>,
@@ -81,7 +85,7 @@ pub(crate) fn silk_init_decoder() -> silk_decoder {
         n_channels_internal: 0,
         prev_decode_only_middle: false,
         #[cfg(feature = "osce")]
-        osce_model: crate::dnn::osce::OSCEModel::default(),
+        osce_model: OSCEModel::default(),
         #[cfg(feature = "osce")]
         osce_scratch: Vec::new(),
         #[cfg(feature = "osce")]
@@ -109,7 +113,7 @@ pub(crate) fn silk_decode(
     ps_range_dec: &mut EcDec<'_>,
     samples_out: &mut [f32],
     n_samples_out: &mut i32,
-    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut crate::dnn::lpcnet::LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut LPCNetPLCState>,
     arch: Arch,
 ) -> i32 {
     let mut _i: i32;
@@ -355,10 +359,7 @@ pub(crate) fn silk_decode(
             #[cfg(feature = "osce")]
             {
                 if channel_state[n as usize].osce.method != dec_control.osce_method {
-                    crate::dnn::osce::osce_reset(
-                        &mut channel_state[n as usize].osce,
-                        dec_control.osce_method,
-                    );
+                    osce_reset(&mut channel_state[n as usize].osce, dec_control.osce_method);
                 }
             }
 

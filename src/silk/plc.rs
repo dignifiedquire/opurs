@@ -2,8 +2,12 @@
 //!
 //! Upstream c: `silk/PLC.c`
 
+use std::cmp;
+
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::double_to_int;
+#[cfg(feature = "deep-plc")]
+use crate::dnn::lpcnet::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update};
 use crate::{
     arch::Arch,
     silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
@@ -56,7 +60,7 @@ pub(crate) fn silk_plc(
     ps_dec_ctrl: &mut silk_decoder_control,
     frame: &mut [i16],
     lost: i32,
-    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut crate::dnn::lpcnet::LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
     arch: Arch,
 ) {
     if ps_dec.fs_k_hz != ps_dec.s_plc.fs_k_hz {
@@ -82,10 +86,7 @@ pub(crate) fn silk_plc(
             {
                 let subfr_length = ps_dec.subfr_length;
                 for k in (0..ps_dec.nb_subfr).step_by(2) {
-                    crate::dnn::lpcnet::lpcnet_plc_update(
-                        lpcnet,
-                        &frame[k * subfr_length..(k + 2) * subfr_length],
-                    );
+                    lpcnet_plc_update(lpcnet, &frame[k * subfr_length..(k + 2) * subfr_length]);
                 }
             }
         }
@@ -109,7 +110,7 @@ fn silk_plc_update(ps_dec: &mut silk_decoder_state, ps_dec_ctrl: &mut silk_decod
         /* Find the parameters for the last subframe which contains a pitch pulse */
 
         // I hope this translation is correct...
-        for j in 0..std::cmp::min(
+        for j in 0..cmp::min(
             (ps_dec_ctrl.pitch_l[ps_dec.nb_subfr - 1] as usize).div_ceil(ps_dec.subfr_length),
             ps_dec.nb_subfr,
         ) {
@@ -134,14 +135,14 @@ fn silk_plc_update(ps_dec: &mut silk_decoder_state, ps_dec_ctrl: &mut silk_decod
         /* Limit LT coefs */
         if ltp_gain_q14 < V_PITCH_GAIN_START_MIN_Q14 {
             let tmp = V_PITCH_GAIN_START_MIN_Q14 << 10;
-            let scale_q10 = tmp / std::cmp::max(ltp_gain_q14, 1);
+            let scale_q10 = tmp / cmp::max(ltp_gain_q14, 1);
             for _i in 0..LTP_ORDER {
                 ps_plc.ltpcoef_q14[_i] =
                     (silk_smulbb(ps_plc.ltpcoef_q14[_i] as i32, scale_q10) >> 10) as i16;
             }
         } else if ltp_gain_q14 > V_PITCH_GAIN_START_MAX_Q14 {
             let tmp_0 = V_PITCH_GAIN_START_MAX_Q14 << 14;
-            let scale_q14 = tmp_0 / std::cmp::max(ltp_gain_q14, 1);
+            let scale_q14 = tmp_0 / cmp::max(ltp_gain_q14, 1);
             for _i in 0..LTP_ORDER {
                 ps_plc.ltpcoef_q14[_i] =
                     (silk_smulbb(ps_plc.ltpcoef_q14[_i] as i32, scale_q14) >> 14) as i16;
@@ -197,7 +198,7 @@ fn silk_plc_conceal(
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &mut silk_decoder_control,
     frame: &mut [i16],
-    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut crate::dnn::lpcnet::LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
     _arch: Arch,
 ) {
     // Max: ltp_mem_length(320) + frame_length(320) = 640
@@ -412,7 +413,7 @@ fn silk_plc_conceal(
             if run_deep_plc {
                 let subfr_length = ps_dec.subfr_length;
                 for k in (0..ps_dec.nb_subfr).step_by(2) {
-                    crate::dnn::lpcnet::lpcnet_plc_conceal(
+                    lpcnet_plc_conceal(
                         lpcnet,
                         &mut frame[k * subfr_length..(k + 2) * subfr_length],
                         _arch,
@@ -430,10 +431,7 @@ fn silk_plc_conceal(
             } else {
                 let subfr_length = ps_dec.subfr_length;
                 for k in (0..ps_dec.nb_subfr).step_by(2) {
-                    crate::dnn::lpcnet::lpcnet_plc_update(
-                        lpcnet,
-                        &frame[k * subfr_length..(k + 2) * subfr_length],
-                    );
+                    lpcnet_plc_update(lpcnet, &frame[k * subfr_length..(k + 2) * subfr_length]);
                 }
             }
         }

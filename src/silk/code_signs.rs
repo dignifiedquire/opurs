@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/code_signs.c`
 
+use std::{cmp, iter};
+
 use crate::{
     celt::{
         entdec::{EcDec, ec_dec_icdf},
@@ -45,9 +47,9 @@ pub(crate) fn silk_encode_signs(
     let icdf_ix = 7 * (quant_offset_type + (signal_type << 1)) as usize;
     let icdf_ptr = &SILK_SIGN_ICDF[icdf_ix..];
 
-    for (&p, q_ptr) in std::iter::zip(sum_pulses, pulses.chunks(SHELL_CODEC_FRAME_LENGTH)) {
+    for (&p, q_ptr) in iter::zip(sum_pulses, pulses.chunks(SHELL_CODEC_FRAME_LENGTH)) {
         if p > 0 {
-            let icdf = [icdf_ptr[std::cmp::min(p & 0x1f, 6) as usize], 0];
+            let icdf = [icdf_ptr[cmp::min(p & 0x1f, 6) as usize], 0];
             for &q_ptr in q_ptr {
                 if q_ptr != 0 {
                     ec_enc_icdf(ps_range_enc, silk_enc_map(q_ptr), &icdf, 8)
@@ -82,9 +84,9 @@ pub(crate) fn silk_decode_signs(
     let icdf_ix = 7 * (quant_offset_type + (signal_type << 1)) as usize;
     let icdf_ptr = &SILK_SIGN_ICDF[icdf_ix..];
 
-    for (&p, q_ptr) in std::iter::zip(sum_pulses, pulses.chunks_mut(SHELL_CODEC_FRAME_LENGTH)) {
+    for (&p, q_ptr) in iter::zip(sum_pulses, pulses.chunks_mut(SHELL_CODEC_FRAME_LENGTH)) {
         if p > 0 {
-            let icdf = [icdf_ptr[std::cmp::min(p & 0x1f, 6) as usize], 0];
+            let icdf = [icdf_ptr[cmp::min(p & 0x1f, 6) as usize], 0];
             for q_ptr in q_ptr[..SHELL_CODEC_FRAME_LENGTH].iter_mut() {
                 if *q_ptr > 0 {
                     *q_ptr *= silk_dec_map(ec_dec_icdf(ps_range_dec, &icdf, 8));

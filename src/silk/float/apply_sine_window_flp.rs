@@ -2,6 +2,7 @@
 //!
 //! Upstream c: `silk/float/apply_sine_window_FLP.c`
 
+use std::f32::consts::PI;
 /// Upstream c: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
 pub(crate) fn silk_apply_sine_window_flp(
     px_win: &mut [f32],
@@ -15,7 +16,7 @@ pub(crate) fn silk_apply_sine_window_flp(
     let mut s1: f32;
     debug_assert!(win_type == 1 || win_type == 2);
     debug_assert!(length & 3 == 0);
-    let freq: f32 = std::f32::consts::PI / (length + 1) as f32;
+    let freq: f32 = PI / (length + 1) as f32;
     let c: f32 = 2.0f32 - freq * freq;
     if win_type < 2 {
         s0 = 0.0f32;

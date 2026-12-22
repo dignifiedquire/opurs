@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/LPC_fit.c`
 
+use std::cmp;
+
 use crate::silk::{
     bwexpander_32::silk_bwexpander_32,
     sigproc_fix::{SILK_FIX_CONST, silk_rshift_round, silk_sat16},
@@ -42,7 +44,7 @@ pub(crate) fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin
 
         if maxabs > i16::MAX as i32 {
             /* Reduce magnitude of prediction coefficients */
-            maxabs = std::cmp::min(maxabs, 163838); /* ( SILK_INT32_MAX >> 14 ) + SILK_INT16_MAX = 163838 */
+            maxabs = cmp::min(maxabs, 163838); /* ( SILK_INT32_MAX >> 14 ) + SILK_INT16_MAX = 163838 */
             let chirp_q16 = SILK_FIX_CONST!(0.999f64, 16)
                 - ((maxabs - i16::MAX as i32) << 14) / ((maxabs * (idx as i32 + 1)) >> 2);
             silk_bwexpander_32(a_qin, chirp_q16);

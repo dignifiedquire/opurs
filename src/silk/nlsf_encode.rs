@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/NLSF_encode.c`
 
+use std::slice;
+
 use crate::silk::{
     define::MAX_LPC_ORDER, inlines::silk_div32_varq, lin2log::silk_lin2log,
     nlsf_decode::silk_nlsf_decode, nlsf_del_dec_quant::silk_nlsf_del_dec_quant,
@@ -108,7 +110,7 @@ pub(crate) fn silk_nlsf_encode(
     }
     silk_insertion_sort_increasing(
         &mut rd_q25,
-        std::slice::from_mut(&mut best_index),
+        slice::from_mut(&mut best_index),
         n_survivors,
         1,
     );

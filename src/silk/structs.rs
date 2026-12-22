@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/structs.h`
 
+#[cfg(feature = "osce")]
+use crate::dnn::osce::{OSCEBWE, OSCEState};
 use crate::{
     arch::Arch,
     silk::{
@@ -130,9 +132,9 @@ pub(crate) struct silk_decoder_state {
     pub s_plc: silk_PLC_struct,
     // The OSCE states are boxed to keep the decoder small enough to build on the stack.
     #[cfg(feature = "osce")]
-    pub osce: Box<crate::dnn::osce::OSCEState>,
+    pub osce: Box<OSCEState>,
     #[cfg(feature = "osce")]
-    pub osce_bwe: Box<crate::dnn::osce::OSCEBWE>,
+    pub osce_bwe: Box<OSCEBWE>,
 }
 #[derive(Copy, Clone)]
 #[repr(C)]

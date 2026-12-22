@@ -11,14 +11,19 @@ use core::arch::x86_64::*;
 use crate::silk::{
     define::{
         DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
-        MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
+        MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, QUANT_LEVEL_ADJUST_Q10,
+        TYPE_VOICED,
     },
     inlines::{silk_div32_varq, silk_inverse32_varq},
+    lin2log::silk_lin2log,
+    nsq::silk_nsq_c,
     nsq_del_dec::{
         NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, copy_del_dec_state_partial,
+        silk_nsq_del_dec_c,
     },
-    sigproc_fix::{silk_rand, silk_rshift_round},
+    sigproc_fix::{silk_min_int, silk_rand, silk_rshift_round},
     structs::{NsqConfig, SideInfoIndices, silk_encoder_state, silk_nsq_state},
+    vad::silk_vad_get_sa_q8_c,
 };
 
 /// Loads `v[i..i + 8]`.
@@ -222,7 +227,7 @@ pub(crate) fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_vad_get_sa_q8`.
 #[target_feature(enable = "sse4.1")]
 pub(crate) fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
-    crate::silk::vad::silk_vad_get_sa_q8_c(ps_enc_c, p_in)
+    silk_vad_get_sa_q8_c(ps_enc_c, p_in)
 }
 
 /// SSE4.1 full-function nsq entry.
@@ -246,7 +251,7 @@ pub(crate) fn silk_nsq_sse4_1(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    crate::silk::nsq::silk_nsq_c(
+    silk_nsq_c(
         ps_enc_c,
         nsq,
         ps_indices,
@@ -286,7 +291,7 @@ pub(crate) fn silk_nsq_del_dec_sse4_1(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    crate::silk::nsq_del_dec::silk_nsq_del_dec_c(
+    silk_nsq_del_dec_c(
         ps_enc_c,
         nsq,
         ps_indices,
@@ -985,8 +990,7 @@ pub(crate) fn silk_vq_wmat_ec_sse4_1(
 
         if sum1_q15 >= 0 {
             let bits_res_q8 = subfr_len as i16 as i32
-                * (crate::silk::lin2log::silk_lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16
-                    as i32;
+                * (silk_lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16 as i32;
             let bits_tot_q8 = bits_res_q8 + ((cl_q5[k] as u32) << (3 - 1)) as i32;
             if bits_tot_q8 <= *rate_dist_q8 {
                 *rate_dist_q8 = bits_tot_q8;
@@ -1655,10 +1659,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
             q1_q0 = _mm_blendv_epi8(q1_q0, tmp0, tmp1);
         }
 
-        let tmp0 = _mm_sign_epi32(
-            _mm_set1_epi32(crate::silk::define::QUANT_LEVEL_ADJUST_Q10),
-            q1_q0,
-        );
+        let tmp0 = _mm_sign_epi32(_mm_set1_epi32(QUANT_LEVEL_ADJUST_Q10), q1_q0);
         q1_q10 = _mm_sub_epi32(_mm_slli_epi32(q1_q0, 10), tmp0);
         q1_q10 = _mm_add_epi32(q1_q10, _mm_set1_epi32(offset_q10));
 
@@ -1667,7 +1668,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
         let tmp1 = _mm_cmpeq_epi32(tmp0, _mm_setzero_si128());
         let tmp0 = _mm_blendv_epi8(
             _mm_set1_epi32(1024),
-            _mm_set1_epi32(1024 - crate::silk::define::QUANT_LEVEL_ADJUST_Q10),
+            _mm_set1_epi32(1024 - QUANT_LEVEL_ADJUST_Q10),
             tmp1,
         );
         let q2_q10 = _mm_add_epi32(q1_q10, tmp0);
@@ -2000,20 +2001,15 @@ pub(crate) fn silk_nsq_del_dec_avx2(
         [ps_indices.quant_offset_type as usize] as i32;
     let mut smpl_buf_idx: i32 = 0;
 
-    let mut decision_delay =
-        crate::silk::sigproc_fix::silk_min_int(DECISION_DELAY, subfr_len as i32);
+    let mut decision_delay = silk_min_int(DECISION_DELAY, subfr_len as i32);
 
     // For voiced frames limit the decision delay
     if ps_indices.signal_type as i32 == TYPE_VOICED {
         for &pl in pitch_l.iter().take(ps_enc_c.nb_subfr) {
-            decision_delay = crate::silk::sigproc_fix::silk_min_int(
-                decision_delay,
-                pl - LTP_ORDER as i32 / 2 - 1,
-            );
+            decision_delay = silk_min_int(decision_delay, pl - LTP_ORDER as i32 / 2 - 1);
         }
     } else if lag > 0 {
-        decision_delay =
-            crate::silk::sigproc_fix::silk_min_int(decision_delay, lag - LTP_ORDER as i32 / 2 - 1);
+        decision_delay = silk_min_int(decision_delay, lag - LTP_ORDER as i32 / 2 - 1);
     }
 
     let lsf_interpolation_flag: i32 = if ps_indices.nlsfinterp_coef_q2 as i32 == 4 {

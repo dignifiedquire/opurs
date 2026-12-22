@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/float/SigProc_FLP.h`
 
+use std::f64::consts::LOG2_10;
+
 use crate::{celt::float_cast::float2int, silk::sigproc_fix::silk_sat16};
 
 /// Upstream c: silk/float/SigProc_FLP.h:silk_float2int
@@ -35,7 +37,7 @@ pub(crate) fn silk_short2float_array(out: &mut [f32], input: &[i16]) {
 /// Upstream c: silk/float/SigProc_FLP.h:silk_log2
 #[inline]
 pub(crate) fn silk_log2(x: f64) -> f32 {
-    (std::f64::consts::LOG2_10 * x.log10()) as f32
+    (LOG2_10 * x.log10()) as f32
 }
 
 /// Upstream c: silk/float/SigProc_FLP.h:silk_sigmoid

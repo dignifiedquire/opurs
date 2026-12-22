@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/gain_quant.c`
 
+use std::cmp;
+
 use crate::silk::{
     define::{
         MAX_DELTA_GAIN_QUANT, MAX_QGAIN_DB, MIN_DELTA_GAIN_QUANT, MIN_QGAIN_DB, N_LEVELS_QGAIN,
@@ -65,7 +67,7 @@ pub(crate) fn silk_gains_quant(
             /* Accumulate deltas */
             if ind > double_step_size_threshold {
                 *prev_ind += ind * 2 - double_step_size_threshold;
-                *prev_ind = std::cmp::min(*prev_ind, N_LEVELS_QGAIN - 1);
+                *prev_ind = cmp::min(*prev_ind, N_LEVELS_QGAIN - 1);
             } else {
                 *prev_ind += ind;
             }
@@ -77,7 +79,7 @@ pub(crate) fn silk_gains_quant(
         *out = ind;
 
         /* Scale and convert to linear scale */
-        *gain = silk_log2lin(std::cmp::min(
+        *gain = silk_log2lin(cmp::min(
             silk_smulwb(INV_SCALE_Q16, *prev_ind as i32) + OFFSET,
             3967, /* 3967 = 31 in Q7 */
         ));
@@ -104,7 +106,7 @@ pub(crate) fn silk_gains_dequant(
     for (k, (out, &ind)) in gain_q16.iter_mut().zip(ind.iter()).enumerate() {
         if k == 0 && !conditional {
             /* Gain index is not allowed to go down more than 16 steps (~21.8 dB) */
-            *prev_ind = std::cmp::max(ind, *prev_ind - 16);
+            *prev_ind = cmp::max(ind, *prev_ind - 16);
         } else {
             /* Delta index */
             let ind_tmp = ind + MIN_DELTA_GAIN_QUANT;
@@ -120,7 +122,7 @@ pub(crate) fn silk_gains_dequant(
         *prev_ind = silk_limit(*prev_ind, 0, N_LEVELS_QGAIN - 1);
 
         /* Scale and convert to linear scale */
-        *out = silk_log2lin(std::cmp::min(
+        *out = silk_log2lin(cmp::min(
             silk_smulwb(INV_SCALE_Q16, *prev_ind as i32) + OFFSET,
             3967, /* 3967 = 31 in Q7 */
         ));
