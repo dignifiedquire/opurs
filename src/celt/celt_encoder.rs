@@ -510,7 +510,8 @@ pub fn transient_analysis(
         //
         // As a compromise with the old transient detector, frame energy is the
         // geometric mean of total energy and half the local max.
-        mean = celt_sqrt((mean * max_e) * 0.5f32 * len2 as f32);
+        // C's `.5` is a double, so the scaling and the root are in double precision.
+        mean = (f64::from(mean * max_e) * 0.5 * f64::from(len2)).sqrt() as f32;
         // Inverse of mean energy (floating-point equivalent of Q15+6 path).
         let norm: f32 = len2 as f32 / (1e-15f32 + mean);
         // Compute harmonic mean while discarding unreliable boundaries.
