@@ -7,6 +7,8 @@
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
+    f64::consts::TAU,
+    iter,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
@@ -224,9 +226,8 @@ fn generate_pcm(frames: usize, channels: usize) -> Vec<i16> {
     let freq1 = 440.0 / f64::from(SAMPLE_RATE);
     let freq2 = 1000.0 / f64::from(SAMPLE_RATE);
     for i in 0..frames * FRAME_SIZE {
-        let sample = ((phase1 * std::f64::consts::TAU).sin() * 16000.0
-            + (phase2 * std::f64::consts::TAU).sin() * 8000.0) as i16;
-        pcm.extend(std::iter::repeat_n(sample, channels));
+        let sample = ((phase1 * TAU).sin() * 16000.0 + (phase2 * TAU).sin() * 8000.0) as i16;
+        pcm.extend(iter::repeat_n(sample, channels));
         phase1 += freq1;
         phase2 += freq2;
         if i % 4800 == 0 {

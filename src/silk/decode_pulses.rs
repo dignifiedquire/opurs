@@ -27,8 +27,8 @@ use crate::{
 /// ```
 /// Upstream c: silk/decode_pulses.c:silk_decode_pulses
 #[inline]
-pub fn silk_decode_pulses(
-    ps_range_dec: &mut EcDec,
+pub(crate) fn silk_decode_pulses(
+    ps_range_dec: &mut EcDec<'_>,
     pulses: &mut [i16],
     signal_type: i32,
     quant_offset_type: i32,

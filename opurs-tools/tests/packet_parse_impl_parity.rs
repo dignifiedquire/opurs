@@ -1,5 +1,7 @@
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
+use std::ptr::{self, NonNull};
+
 use libopus_sys as _;
 use libopus_sys::OPUS_INVALID_PACKET;
 use opurs::internals::opus_packet_parse_impl;
@@ -22,7 +24,7 @@ unsafe extern "C" {
 
 fn c_parse_impl_for_padding(data: &[u8]) -> (i32, *const u8, i32) {
     let mut size = [0i16; 48];
-    let mut padding_ptr = std::ptr::NonNull::<u8>::dangling().as_ptr() as *const u8;
+    let mut padding_ptr = NonNull::<u8>::dangling().as_ptr() as *const u8;
     let mut padding_len = 777i32;
     // SAFETY: C returns before it reads a packet of length 0, and `data` is readable for any other
     // length. C skips the null outputs, writes at most 48 entries of `size`, and the last two
@@ -30,17 +32,17 @@ fn c_parse_impl_for_padding(data: &[u8]) -> (i32, *const u8, i32) {
     let ret = unsafe {
         c_opus_packet_parse_impl(
             if data.is_empty() {
-                std::ptr::null()
+                ptr::null()
             } else {
                 data.as_ptr()
             },
             data.len() as i32,
             0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
             size.as_mut_ptr(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
             &mut padding_ptr,
             &mut padding_len,
         )

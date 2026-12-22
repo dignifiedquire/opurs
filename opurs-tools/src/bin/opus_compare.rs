@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::{io, path::PathBuf, process::ExitCode};
+use std::{fs, io, path::PathBuf, process::ExitCode};
 
 use clap::Parser;
 use opurs_tools::{
@@ -74,7 +74,7 @@ fn compare(args: &Args) -> Result<CompareResult, Error> {
     };
 
     let read = |path: &PathBuf| {
-        std::fs::read(path).map_err(|source| Error::Read {
+        fs::read(path).map_err(|source| Error::Read {
             path: path.clone(),
             source,
         })

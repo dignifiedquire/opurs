@@ -1,5 +1,7 @@
 #![cfg(feature = "qext")]
 
+use std::iter;
+
 use opurs::{
     Application, Bandwidth, Channels, Decoder, Encoder, Input, Mode, SampleRate, custom, internals,
 };
@@ -25,7 +27,7 @@ fn setup_celt_frame() -> Vec<u8> {
 fn setup_packet_with_qext_payload(frame: &[u8], payload_len: usize) -> Vec<u8> {
     let padding = payload_len + 1;
     let mut packet = vec![frame[0] | 0x03, 0x41];
-    packet.extend(std::iter::repeat_n(255u8, padding / 254));
+    packet.extend(iter::repeat_n(255u8, padding / 254));
     packet.push((padding % 254) as u8);
     packet.extend_from_slice(&frame[1..]);
     packet.push(124 << 1);

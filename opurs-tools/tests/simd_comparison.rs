@@ -15,14 +15,14 @@ use libopus_sys::{
     op_pvq_search_sse2, opus_select_arch, xcorr_kernel_sse,
 };
 use opurs::internals::{
-    Arch, celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod, op_pvq_search,
-    xcorr_kernel,
+    self, Arch, celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod,
+    op_pvq_search, xcorr_kernel,
 };
 use test_common::TestRng;
 
 /// Returns the detected arch tier, lowered to a C arch level.
 fn tier(level: i32) -> Arch {
-    opurs::internals::opus_select_arch().capped(level)
+    internals::opus_select_arch().capped(level)
 }
 
 #[test]

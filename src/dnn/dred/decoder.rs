@@ -10,6 +10,8 @@ use super::{
     rdovae_dec::{RDOVAEDec, dred_rdovae_decode_all, init_rdovaedec},
     stats::*,
 };
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::weights::builtin_rdovae_dec;
 use crate::{
     arch::opus_select_arch,
     celt::{
@@ -111,7 +113,7 @@ impl DredDecoder {
     pub fn new() -> Result<DredDecoder> {
         #[cfg(feature = "builtin-weights")]
         let decoder = DredDecoder {
-            model: crate::dnn::weights::builtin_rdovae_dec().ok_or(Error::InternalError)?,
+            model: builtin_rdovae_dec().ok_or(Error::InternalError)?,
             loaded: true,
         };
         #[cfg(not(feature = "builtin-weights"))]
@@ -160,7 +162,7 @@ pub struct DredSpan {
 ///
 /// Upstream C: dnn/dred_decoder.c:dred_decode_latents
 fn dred_decode_latents(
-    ec: &mut EcDec,
+    ec: &mut EcDec<'_>,
     x: &mut [f32],
     scale: &[u8],
     r: &[u8],
@@ -182,7 +184,7 @@ fn dred_decode_latents(
 /// Returns number of latent frames decoded.
 ///
 /// Upstream C: dnn/dred_decoder.c:dred_ec_decode
-pub fn dred_ec_decode(
+pub(crate) fn dred_ec_decode(
     dred: &mut Dred,
     bytes: &[u8],
     num_bytes: usize,
@@ -264,7 +266,7 @@ pub fn dred_ec_decode(
 /// Process parsed DRED data: run RDOVAE decoder to reconstruct features.
 ///
 /// Upstream C: src/opus_decoder.c:opus_dred_process
-pub fn opus_dred_process(dred_dec: &DredDecoder, dred: &mut Dred) {
+pub(crate) fn opus_dred_process(dred_dec: &DredDecoder, dred: &mut Dred) {
     debug_assert!(dred_dec.loaded, "libopus: assert(dec->loaded) called");
     if dred.process_stage != 1 {
         return;

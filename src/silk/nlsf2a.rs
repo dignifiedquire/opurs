@@ -17,7 +17,7 @@ use crate::{
     },
 };
 
-pub const QA: i32 = 16;
+pub(crate) const QA: i32 = 16;
 
 ///
 /// helper function for NLSF2A(..)
@@ -60,7 +60,7 @@ fn silk_nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
 /// ```
 /// Upstream c: silk/NLSF2A.c:silk_NLSF2A
 #[inline]
-pub fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
+pub(crate) fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
     let d = a_q12.len();
 
     /* This ordering was found to maximize quality. It improves the numerical accuracy of

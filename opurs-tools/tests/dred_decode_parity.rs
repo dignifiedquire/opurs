@@ -5,7 +5,7 @@
 
 use std::ptr;
 
-use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
+use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate, dred::Dred};
 
 fn max_abs_diff(a: &[f32], b: &[f32]) -> f32 {
     a.iter()
@@ -54,7 +54,7 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
         "reference decode return mismatch"
     );
 
-    let dred = opurs::dred::Dred::new();
+    let dred = Dred::new();
     let mut rust_out = vec![0.0f32; 960];
     let mut c_out = vec![0.0f32; 960];
     let rust_ret = rust_dec.decode_dred_float(&dred, 0, &mut rust_out);

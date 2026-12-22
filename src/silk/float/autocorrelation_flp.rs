@@ -14,7 +14,7 @@ use crate::{arch::Arch, silk::float::inner_product_flp::silk_inner_product_flp};
 /// correlationCount I  number of correlation taps to compute
 /// ```
 /// Upstream c: silk/float/autocorrelation_FLP.c:silk_autocorrelation_FLP
-pub fn silk_autocorrelation_flp(results: &mut [f32], input: &[f32], arch: Arch) {
+pub(crate) fn silk_autocorrelation_flp(results: &mut [f32], input: &[f32], arch: Arch) {
     let results = if results.len() > input.len() {
         &mut results[0..input.len()]
     } else {

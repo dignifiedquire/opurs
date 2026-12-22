@@ -5,14 +5,14 @@
 //!
 //! Upstream C: `dnn/dred_*.c`, `dnn/dred_*.h`
 
-pub mod coding;
-pub mod config;
-pub mod decoder;
-pub mod encoder;
-pub mod rdovae_dec;
+pub(crate) mod coding;
+pub(crate) mod config;
+pub(crate) mod decoder;
+pub(crate) mod encoder;
+pub(crate) mod rdovae_dec;
 #[cfg(feature = "builtin-weights")]
-pub mod rdovae_dec_data;
-pub mod rdovae_enc;
+pub(crate) mod rdovae_dec_data;
+pub(crate) mod rdovae_enc;
 #[cfg(feature = "builtin-weights")]
-pub mod rdovae_enc_data;
-pub mod stats;
+pub(crate) mod rdovae_enc_data;
+pub(crate) mod stats;

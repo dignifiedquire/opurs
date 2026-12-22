@@ -1,13 +1,13 @@
 //! glibc's `rand()`, the random source of upstream's `opus_demo` on Linux.
 
 /// The largest value [`Random::next`] returns, glibc's `RAND_MAX`.
-pub const RAND_MAX: i32 = i32::MAX;
+pub(super) const RAND_MAX: i32 = i32::MAX;
 
 const DEGREE: usize = 31;
 const SEPARATION: usize = 3;
 
 /// The additive feedback generator behind glibc's `rand()` and `random()`.
-pub struct Random {
+pub(super) struct Random {
     state: [u32; DEGREE],
     front: usize,
     rear: usize,
@@ -15,7 +15,7 @@ pub struct Random {
 
 impl Random {
     /// Returns the generator `srand(seed)` leaves.
-    pub fn new(seed: u32) -> Self {
+    pub(super) fn new(seed: u32) -> Self {
         let mut state = [0u32; DEGREE];
         let mut word = seed.max(1) as i32;
         state[0] = word as u32;
@@ -40,7 +40,7 @@ impl Random {
     }
 
     /// Returns the next value in `0..=RAND_MAX`, as `rand()` does.
-    pub fn next(&mut self) -> i32 {
+    pub(super) fn next(&mut self) -> i32 {
         let value = self.state[self.front].wrapping_add(self.state[self.rear]);
         self.state[self.front] = value;
         self.front = (self.front + 1) % DEGREE;

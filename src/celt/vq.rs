@@ -446,7 +446,7 @@ fn op_pvq_search_extra(
 ///
 /// Upstream C: celt/vq.c:ec_enc_refine
 #[cfg(feature = "qext")]
-fn ec_enc_refine(enc: &mut EcEnc, refine: i32, up: i32, extra_bits: i32, use_entropy: bool) {
+fn ec_enc_refine(enc: &mut EcEnc<'_>, refine: i32, up: i32, extra_bits: i32, use_entropy: bool) {
     let large = refine.abs() > up / 2;
     ec_enc_bit_logp(enc, large as i32, if use_entropy { 3 } else { 1 });
     if large {
@@ -465,7 +465,7 @@ fn ec_enc_refine(enc: &mut EcEnc, refine: i32, up: i32, extra_bits: i32, use_ent
 ///
 /// Upstream C: celt/vq.c:ec_dec_refine
 #[cfg(feature = "qext")]
-fn ec_dec_refine(dec: &mut EcDec, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
+fn ec_dec_refine(dec: &mut EcDec<'_>, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
     let large = ec_dec_bit_logp(dec, if use_entropy { 3 } else { 1 });
     if large != 0 {
         let sign = ec_dec_bits(dec, 1);
@@ -502,12 +502,12 @@ fn cubic_synthesis(x: &mut [f32], iy: &[i32], n: i32, k: i32, face: usize, sign:
 ///
 /// Upstream C: celt/vq.c:cubic_quant
 #[cfg(feature = "qext")]
-pub fn cubic_quant(
+pub(crate) fn cubic_quant(
     x: &mut [f32],
     n: i32,
     res: i32,
     b: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     gain: f32,
     resynth: i32,
 ) -> u32 {
@@ -556,7 +556,14 @@ pub fn cubic_quant(
 ///
 /// Upstream C: celt/vq.c:cubic_unquant
 #[cfg(feature = "qext")]
-pub fn cubic_unquant(x: &mut [f32], n: i32, res: i32, b: i32, dec: &mut EcDec, gain: f32) -> u32 {
+pub(crate) fn cubic_unquant(
+    x: &mut [f32],
+    n: i32,
+    res: i32,
+    b: i32,
+    dec: &mut EcDec<'_>,
+    gain: f32,
+) -> u32 {
     let n_i32 = n;
     let n_usize = n_i32 as usize;
     let mut k = 1 << res;
@@ -583,7 +590,7 @@ pub fn cubic_unquant(x: &mut [f32], n: i32, res: i32, b: i32, dec: &mut EcDec, g
 
 /// Upstream C: celt/vq.c:alg_quant
 #[allow(clippy::too_many_arguments)]
-pub fn alg_quant(
+pub(crate) fn alg_quant(
     x: &mut [f32],
     iy: &mut [i32],
     search: &mut [f32],
@@ -591,11 +598,11 @@ pub fn alg_quant(
     k: i32,
     spread: i32,
     b: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     gain: f32,
     resynth: i32,
     arch: Arch,
-    #[cfg(feature = "qext")] ext_enc: &mut EcEnc,
+    #[cfg(feature = "qext")] ext_enc: &mut EcEnc<'_>,
     #[cfg(feature = "qext")] extra_bits: i32,
 ) -> u32 {
     debug_assert!(k > 0);
@@ -674,16 +681,16 @@ pub fn alg_quant(
 ///
 /// Upstream C: celt/vq.c:alg_unquant
 #[inline]
-pub fn alg_unquant(
+pub(crate) fn alg_unquant(
     x: &mut [f32],
     iy: &mut [i32],
     n: i32,
     k: i32,
     spread: i32,
     b: i32,
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
     gain: f32,
-    #[cfg(feature = "qext")] ext_dec: &mut EcDec,
+    #[cfg(feature = "qext")] ext_dec: &mut EcDec<'_>,
     #[cfg(feature = "qext")] extra_bits: i32,
 ) -> u32 {
     debug_assert!(k > 0);
@@ -760,7 +767,7 @@ pub fn alg_unquant(
 
 /// Upstream C: celt/vq.c:renormalise_vector
 #[inline]
-pub fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
+pub(crate) fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
     let energy = EPSILON + celt_inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
     let g = celt_rsqrt_norm(energy) * gain;
     for xi in x[..n as usize].iter_mut() {
@@ -773,7 +780,7 @@ pub fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
 /// Callers that need Q14 should right-shift by 16.
 /// Upstream C: celt/vq.c:stereo_itheta
 #[inline(never)]
-pub fn stereo_itheta(x: &[f32], y: &[f32], stereo: i32, n: i32, _arch: Arch) -> i32 {
+pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], stereo: i32, n: i32, _arch: Arch) -> i32 {
     let mut emid: f32 = 0.0;
     let mut eside: f32 = 0.0;
     if stereo != 0 {

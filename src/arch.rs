@@ -6,6 +6,8 @@
 //!
 //! Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
 
+#[cfg(all(target_arch = "arm", target_os = "linux"))]
+use std::fs;
 #[cfg(feature = "internals")]
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -309,7 +311,7 @@ pub fn detect_arch() -> Arch {
 
         #[cfg(target_os = "linux")]
         {
-            if let Ok(cpuinfo) = std::fs::read_to_string("/proc/cpuinfo") {
+            if let Ok(cpuinfo) = fs::read_to_string("/proc/cpuinfo") {
                 for line in cpuinfo.lines() {
                     if let Some(features) = line.strip_prefix("Features") {
                         let f = features;

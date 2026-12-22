@@ -8,6 +8,8 @@
 use std::sync::Arc;
 
 use super::{fargan::*, freq::*, nnet::*, pitchdnn::*};
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::weights::builtin_pitchdnn;
 use crate::{
     arch::Arch,
     celt::{
@@ -16,6 +18,7 @@ use crate::{
         mathops::celt_log2,
         pitch::{celt_inner_prod, celt_pitch_xcorr},
     },
+    dnn::weights::load_weights,
 };
 
 // --- Constants ---
@@ -23,12 +26,12 @@ use crate::{
 // Keep float literals aligned with upstream C constants.
 
 const NB_FEATURES: usize = 20;
-pub const NB_TOTAL_FEATURES: usize = 36;
+pub(crate) const NB_TOTAL_FEATURES: usize = 36;
 
 const PITCH_FRAME_SIZE: usize = 320;
 const PITCH_BUF_SIZE: usize = PITCH_MAX_PERIOD + PITCH_FRAME_SIZE;
 
-pub const PLC_MAX_FEC: usize = 104;
+pub(crate) const PLC_MAX_FEC: usize = 104;
 const CONT_VECTORS: usize = 5;
 
 const PITCH_IF_MAX_FREQ: usize = 30;
@@ -215,8 +218,7 @@ impl LPCNetEncState {
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_init
     pub fn init(&mut self) {
         #[cfg(feature = "builtin-weights")]
-        let model =
-            crate::dnn::weights::builtin_pitchdnn().unwrap_or_else(|| self.pitchdnn.model.clone());
+        let model = builtin_pitchdnn().unwrap_or_else(|| self.pitchdnn.model.clone());
         #[cfg(not(feature = "builtin-weights"))]
         let model = self.pitchdnn.model.clone();
         *self = LPCNetEncState::new();
@@ -232,7 +234,7 @@ impl LPCNetEncState {
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
-        match crate::dnn::weights::load_weights(data) {
+        match load_weights(data) {
             Some(arrays) => self.load_model(&arrays),
             None => false,
         }
@@ -244,7 +246,7 @@ impl LPCNetEncState {
 /// Pre-emphasis filter.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:preemphasis
-pub fn preemphasis(y: &mut [f32], mem: &mut f32, x: &[f32], coef: f32, n: usize) {
+pub(crate) fn preemphasis(y: &mut [f32], mem: &mut f32, x: &[f32], coef: f32, n: usize) {
     for i in 0..n {
         let yi = x[i] + *mem;
         *mem = -coef * x[i];
@@ -297,7 +299,7 @@ fn frame_analysis(
 /// Compute full frame features from input PCM.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:compute_frame_features
-pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch) {
+pub(crate) fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch) {
     let mut aligned_in = [0.0f32; FRAME_SIZE];
     aligned_in[..TRAINING_OFFSET]
         .copy_from_slice(&st.analysis_mem[OVERLAP_SIZE - TRAINING_OFFSET..OVERLAP_SIZE]);
@@ -457,7 +459,7 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
 /// Compute features from int16 PCM.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features
-pub fn lpcnet_compute_single_frame_features(
+pub(crate) fn lpcnet_compute_single_frame_features(
     st: &mut LPCNetEncState,
     pcm: &[i16],
     features: &mut [f32],
@@ -477,7 +479,7 @@ pub fn lpcnet_compute_single_frame_features(
 /// Compute features from float PCM.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features_float
-pub fn lpcnet_compute_single_frame_features_float(
+pub(crate) fn lpcnet_compute_single_frame_features_float(
     st: &mut LPCNetEncState,
     pcm: &[f32],
     features: &mut [f32],
@@ -643,7 +645,7 @@ impl LPCNetPLCState {
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
-        match crate::dnn::weights::load_weights(data) {
+        match load_weights(data) {
             Some(arrays) => self.load_model(&arrays),
             None => false,
         }
@@ -667,7 +669,7 @@ pub fn lpcnet_plc_load_model(st: &mut LPCNetPLCState, data: &[u8]) -> bool {
 /// Add FEC features to the PLC state.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
-pub fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
+pub(crate) fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
     match features {
         None => {
             st.fec_skip += 1;
@@ -687,7 +689,7 @@ pub fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
 /// Clear FEC buffer.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
-pub fn lpcnet_plc_fec_clear(st: &mut LPCNetPLCState) {
+pub(crate) fn lpcnet_plc_fec_clear(st: &mut LPCNetPLCState) {
     st.fec_read_pos = 0;
     st.fec_fill_pos = 0;
     st.fec_skip = 0;
@@ -760,7 +762,7 @@ fn queue_features(cont_features: &mut [f32], features: &[f32]) {
 /// Reset PLC state (preserving model weights).
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
-pub fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
+pub(crate) fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
     st.reset();
 }
 

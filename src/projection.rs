@@ -8,7 +8,10 @@ pub use crate::opus::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Application, Error, Input, SampleRate, multistream::MappingFamily};
+    use crate::{
+        Application, Error, Input, SampleRate,
+        multistream::{Layout, MappingFamily},
+    };
 
     #[test]
     fn encoder_and_decoder_are_send_and_sync() {
@@ -56,7 +59,7 @@ mod tests {
 
     #[test]
     fn decoder_rejects_a_matrix_of_the_wrong_size() {
-        let layout = crate::multistream::Layout::new(1, 1, &[0, 1]).unwrap();
+        let layout = Layout::new(1, 1, &[0, 1]).unwrap();
         let matrix = DemixingMatrix::new(&[0; 6], 0);
         assert_eq!(
             Decoder::new(SampleRate::Hz48000, &layout, &matrix).err(),
@@ -67,8 +70,8 @@ mod tests {
     #[test]
     fn decoder_rejects_a_mapping_other_than_identity() {
         let matrix = DemixingMatrix::new(&[0; 8], 0);
-        let swapped = crate::multistream::Layout::new(1, 1, &[1, 0]).unwrap();
-        let identity = crate::multistream::Layout::new(1, 1, &[0, 1]).unwrap();
+        let swapped = Layout::new(1, 1, &[1, 0]).unwrap();
+        let identity = Layout::new(1, 1, &[0, 1]).unwrap();
         assert_eq!(
             Decoder::new(SampleRate::Hz48000, &swapped, &matrix).err(),
             Some(Error::BadArg)

@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/init_decoder.c`
 
+#[cfg(feature = "osce")]
+use crate::dnn::osce::{OSCE_DEFAULT_METHOD, OSCEBWE, OSCEState, osce_reset};
 use crate::{
     arch::{Arch, opus_select_arch},
     silk::{
@@ -16,7 +18,7 @@ use crate::{
 /// Reset decoder state, preserving model data (OSCE, etc.).
 ///
 /// Upstream c: silk/init_decoder.c:silk_reset_decoder
-pub fn silk_reset_decoder(dec: &mut silk_decoder_state) -> i32 {
+pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) -> i32 {
     // Clear everything from prev_gain_q16 onward (SILK_DECODER_STATE_RESET_START)
     dec.prev_gain_q16 = 65536;
     dec.exc_q14 = [0; 320];
@@ -52,7 +54,7 @@ pub fn silk_reset_decoder(dec: &mut silk_decoder_state) -> i32 {
     dec.s_plc = silk_PLC_struct::default();
     #[cfg(feature = "osce")]
     {
-        crate::dnn::osce::osce_reset(&mut dec.osce, crate::dnn::osce::OSCE_DEFAULT_METHOD);
+        osce_reset(&mut dec.osce, OSCE_DEFAULT_METHOD);
     }
 
     silk_cng_reset(dec);
@@ -105,18 +107,18 @@ fn zeroed_decoder_state() -> silk_decoder_state {
 /// Initialize a decoder state in place.
 ///
 /// Upstream c: silk/init_decoder.c:silk_init_decoder
-pub fn silk_init_decoder(dec: &mut silk_decoder_state) -> i32 {
+pub(crate) fn silk_init_decoder(dec: &mut silk_decoder_state) -> i32 {
     // The reset sets every other field, so clearing the OSCE states in place zeroes the whole state.
     #[cfg(feature = "osce")]
     {
-        *dec.osce = crate::dnn::osce::OSCEState::ZERO;
-        *dec.osce_bwe = crate::dnn::osce::OSCEBWE::ZERO;
+        *dec.osce = OSCEState::ZERO;
+        *dec.osce_bwe = OSCEBWE::ZERO;
     }
     silk_reset_decoder(dec)
 }
 
 /// Rust convenience constructor mirroring upstream init sequence.
-pub fn silk_decoder_state_new() -> silk_decoder_state {
+pub(crate) fn silk_decoder_state_new() -> silk_decoder_state {
     let mut dec = zeroed_decoder_state();
     let _ = silk_init_decoder(&mut dec);
     dec

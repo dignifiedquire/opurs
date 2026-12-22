@@ -34,7 +34,7 @@ static INTERPOLATION_FILTERS: [[i16; RESAMPLER_ORDER_FIR_12]; 12] = {
 };
 
 #[derive(Default, Copy, Clone)]
-pub struct ResamplerIirFirState {
+pub(super) struct ResamplerIirFirState {
     up2_hq: ResamplerUp2HqState,
     fir_state: [i16; RESAMPLER_ORDER_FIR_12],
 }

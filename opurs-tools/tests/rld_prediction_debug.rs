@@ -3,6 +3,8 @@
 
 extern crate opurs;
 
+use std::{fs, path::PathBuf};
+
 use libopus_sys::{
     OPUS_APPLICATION_RESTRICTED_LOWDELAY, OPUS_SET_BITRATE_REQUEST, OPUS_SET_COMPLEXITY_REQUEST,
     OPUS_SET_PREDICTION_DISABLED_REQUEST, opus_encode, opus_encoder_create, opus_encoder_ctl,
@@ -17,9 +19,9 @@ fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
     let bitrate: i32 = 10_000;
     let complexity: u8 = 10;
 
-    let pcm_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../opus_newvectors/testvector11.dec");
-    let pcm_bytes = std::fs::read(&pcm_path).expect("read testvector11.dec");
+    let pcm_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../opus_newvectors/testvector11.dec");
+    let pcm_bytes = fs::read(&pcm_path).expect("read testvector11.dec");
     let bytes_per_second = 48_000usize * 2 * 2;
     let pcm_bytes = &pcm_bytes[..pcm_bytes.len().min(3 * bytes_per_second)];
     let mut pcm = Vec::with_capacity(pcm_bytes.len() / 2);

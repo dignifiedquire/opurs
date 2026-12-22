@@ -92,7 +92,7 @@ fn storeu_epi16(v: &mut [i16], i: usize, a: __m128i) {
 /// SSE implementation of `xcorr_kernel`.
 /// Port of `celt/x86/pitch_sse.c:xcorr_kernel_sse`.
 #[target_feature(enable = "sse")]
-pub fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
+pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
     // The loads below reach x[len - 1] and y[len + 2].
     assert!(x.len() >= len && y.len() >= len + 3);
@@ -220,7 +220,7 @@ fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
 /// Processes 8 correlations at a time using `xcorr_kernel_avx2`.
 /// Tail uses `inner_prods_sse`, matching C.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
+pub(crate) fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     debug_assert!(x.len() >= len);
@@ -255,7 +255,7 @@ pub fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize
 /// SSE implementation of `inner_prods`.
 /// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse` and `dual_inner_prod_sse`.
 #[target_feature(enable = "sse")]
-pub fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
+pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
     let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
     let mut sums = [_mm_setzero_ps(); N];
     for i in 0..n / 4 {
@@ -283,7 +283,7 @@ pub fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -
 /// Uses `_mm_rsqrt_ps` for approximate reciprocal sqrt in the greedy pulse search,
 /// which may produce slightly different results from scalar (this matches C behavior).
 #[target_feature(enable = "sse2")]
-pub fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
+pub(crate) fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
     // Standard CELT bands hold at most 176 coefficients. The scratch is padded to N+3 for SIMD
     // overread and sentinel values, as upstream's ALLOCs are.
     const STACK_LEN: usize = 176 + 3;
@@ -500,7 +500,7 @@ pub(crate) fn op_pvq_search_sse2_in(
 /// The C version takes raw pointers with negative indexing; here we use explicit
 /// offsets into the buffer slices.
 #[target_feature(enable = "sse")]
-pub fn comb_filter_const_sse(
+pub(crate) fn comb_filter_const_sse(
     y: &mut [f32],
     y_start: usize,
     x: &[f32],
@@ -557,7 +557,7 @@ pub fn comb_filter_const_sse(
 
 /// SSE implementation of in-place `comb_filter_const`.
 #[target_feature(enable = "sse")]
-pub fn comb_filter_const_inplace_sse(
+pub(crate) fn comb_filter_const_inplace_sse(
     buf: &mut [f32],
     start: usize,
     t_i32: i32,
@@ -609,7 +609,7 @@ pub fn comb_filter_const_inplace_sse(
 ///
 /// Upstream has no x86 kernel for this conversion.
 #[target_feature(enable = "sse2")]
-pub fn celt_float2int16_sse2(input: &[f32], output: &mut [i16]) {
+pub(crate) fn celt_float2int16_sse2(input: &[f32], output: &mut [i16]) {
     let scale = _mm_set1_ps(CELT_SIG_SCALE);
     let low = _mm_set1_ps(-32768.0);
     let high = _mm_set1_ps(32767.0);

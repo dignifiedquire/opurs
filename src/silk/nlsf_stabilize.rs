@@ -12,12 +12,12 @@ use crate::silk::{
     typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
 };
 
-pub const MAX_LOOPS: i32 = 20;
+pub(crate) const MAX_LOOPS: i32 = 20;
 
 ///
 /// nlsf stabilizer, for a single input data vector
 /// Upstream c: silk/NLSF_stabilize.c:silk_NLSF_stabilize
-pub fn silk_nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
+pub(crate) fn silk_nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
     let mut i: usize;
     let mut i_min: usize;
     let mut k: usize;

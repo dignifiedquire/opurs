@@ -3,25 +3,25 @@
 //! Upstream C: `celt/`
 
 #[cfg(feature = "simd")]
-pub mod simd;
+pub(crate) mod simd;
 
-pub mod bands;
-pub mod celt_decoder;
-pub mod celt_encoder;
-pub mod celt_lpc;
-pub mod common;
-pub mod cwrs;
-pub mod entcode;
-pub mod entdec;
-pub mod entenc;
-pub mod kiss_fft;
-pub mod laplace;
-pub mod mathops;
-pub mod mdct;
-pub mod modes;
-pub mod pitch;
-pub mod quant_bands;
-pub mod rate;
-pub mod vq;
+pub(crate) mod bands;
+pub(crate) mod celt_decoder;
+pub(crate) mod celt_encoder;
+pub(crate) mod celt_lpc;
+pub(crate) mod common;
+pub(crate) mod cwrs;
+pub(crate) mod entcode;
+pub(crate) mod entdec;
+pub(crate) mod entenc;
+pub(crate) mod kiss_fft;
+pub(crate) mod laplace;
+pub(crate) mod mathops;
+pub(crate) mod mdct;
+pub(crate) mod modes;
+pub(crate) mod pitch;
+pub(crate) mod quant_bands;
+pub(crate) mod rate;
+pub(crate) mod vq;
 // stuff for structs that do not have a clear home, named after the header files
-pub mod float_cast;
+pub(crate) mod float_cast;

@@ -2,8 +2,14 @@
 //!
 //! Upstream C: `celt/bands.c`
 
+#[cfg(not(feature = "qext"))]
+use core::marker::PhantomData;
+use std::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
+
 #[cfg(feature = "qext")]
 use crate::celt::mathops::celt_cos_norm2;
+#[cfg(feature = "qext")]
+use crate::celt::modes::data_96000::NB_QEXT_BANDS;
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
@@ -31,10 +37,10 @@ const EPSILON: f32 = 1e-15f32;
 const Q15ONE: f32 = 1.0f32;
 const NORM_SCALING: f32 = 1.0f32;
 
-pub const SPREAD_NONE: i32 = 0;
-pub const SPREAD_LIGHT: i32 = 1;
+pub(crate) const SPREAD_NONE: i32 = 0;
+pub(crate) const SPREAD_LIGHT: i32 = 1;
 pub const SPREAD_NORMAL: i32 = 2;
-pub const SPREAD_AGGRESSIVE: i32 = 3;
+pub(crate) const SPREAD_AGGRESSIVE: i32 = 3;
 
 /// Bins of the widest CELT band.
 pub(crate) const MAX_BAND: usize = 176;
@@ -45,7 +51,7 @@ const MAX_NORM: usize = 2 * 8 * 130;
 #[cfg(not(feature = "qext"))]
 const MAX_NORM: usize = 2 * 8 * 78;
 /// Scratch values [`quant_all_bands`] needs.
-pub const BAND_SCRATCH_LEN: usize = MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND;
+pub(crate) const BAND_SCRATCH_LEN: usize = MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND;
 /// Scratch values [`quant_all_bands`] needs to encode.
 pub const BAND_ENCODE_SCRATCH_LEN: usize =
     BAND_SCRATCH_LEN + PVQ_SEARCH_SCRATCH_LEN + ThetaRdoScratch::LEN;
@@ -85,7 +91,7 @@ struct BandCtx<'a, 'b> {
     #[cfg(feature = "qext")]
     cap: &'b [i32],
     #[cfg(not(feature = "qext"))]
-    _lifetime: core::marker::PhantomData<&'b mut ()>,
+    _lifetime: PhantomData<&'b mut ()>,
 }
 
 #[derive(Copy, Clone)]
@@ -177,7 +183,7 @@ struct SplitCtx {
 }
 
 /// Upstream C: celt/bands.c:hysteresis_decision
-pub fn hysteresis_decision(
+pub(crate) fn hysteresis_decision(
     val: f32,
     thresholds: &[f32],
     hysteresis: &[f32],
@@ -202,7 +208,7 @@ pub fn hysteresis_decision(
 
 /// Upstream C: celt/bands.c:celt_lcg_rand
 #[inline]
-pub fn celt_lcg_rand(seed: u32) -> u32 {
+pub(crate) fn celt_lcg_rand(seed: u32) -> u32 {
     (1664525_u32).wrapping_mul(seed).wrapping_add(1013904223)
 }
 
@@ -242,7 +248,7 @@ pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
 }
 
 /// Upstream C: celt/bands.c:compute_band_energies
-pub fn compute_band_energies(
+pub(crate) fn compute_band_energies(
     m: &OpusCustomMode,
     x: &[f32],
     band_e: &mut [f32],
@@ -278,7 +284,7 @@ pub fn compute_band_energies(
 }
 
 /// Upstream C: celt/bands.c:normalise_bands
-pub fn normalise_bands(
+pub(crate) fn normalise_bands(
     m: &OpusCustomMode,
     freq: &[f32],
     x: &mut [f32],
@@ -315,7 +321,7 @@ pub fn normalise_bands(
 ///
 /// Upstream C: celt/bands.c:denormalise_bands
 #[inline]
-pub fn denormalise_bands(
+pub(crate) fn denormalise_bands(
     m: &OpusCustomMode,
     freq: &mut [f32],
     band_log_e: &[f32],
@@ -364,7 +370,7 @@ pub fn denormalise_bands(
 /// Upstream C: celt/bands.c:anti_collapse
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn anti_collapse(
+pub(crate) fn anti_collapse(
     m: &OpusCustomMode,
     x_: &mut [f32],
     collapse_masks: &mut [u8],
@@ -411,7 +417,7 @@ pub fn anti_collapse(
             let ediff = if 0.0f32 > ediff { 0.0f32 } else { ediff };
             let mut r = 2.0f32 * celt_exp2(-ediff);
             if lm == 3 {
-                r *= std::f32::consts::SQRT_2;
+                r *= SQRT_2;
             }
             r = if thresh < r { thresh } else { r };
             r *= sqrt_1;
@@ -475,8 +481,8 @@ fn intensity_stereo(
 #[inline]
 fn stereo_split(x: &mut [f32], y: &mut [f32], n: i32) {
     for (xv, yv) in x[..n as usize].iter_mut().zip(y[..n as usize].iter_mut()) {
-        let l = std::f32::consts::FRAC_1_SQRT_2 * *xv;
-        let r = std::f32::consts::FRAC_1_SQRT_2 * *yv;
+        let l = FRAC_1_SQRT_2 * *xv;
+        let r = FRAC_1_SQRT_2 * *yv;
         *xv = l + r;
         *yv = r - l;
     }
@@ -507,7 +513,7 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, n: i32, _arch: Arch) {
 
 /// Upstream C: celt/bands.c:spreading_decision
 #[allow(clippy::too_many_arguments)]
-pub fn spreading_decision(
+pub(crate) fn spreading_decision(
     m: &OpusCustomMode,
     x: &[f32],
     average: &mut i32,
@@ -664,7 +670,7 @@ fn interleave_hadamard(x: &mut [f32], n0: i32, stride: i32, hadamard: i32, tmp: 
 
 /// Upstream C: celt/bands.c:haar1
 #[inline]
-pub fn haar1(x: &mut [f32], n0: i32, stride: i32) {
+pub(crate) fn haar1(x: &mut [f32], n0: i32, stride: i32) {
     let x = &mut x[..n0 as usize * stride as usize];
     match stride {
         1 => haar1_stride::<1>(x),
@@ -692,8 +698,8 @@ fn haar1_stride<const STRIDE: usize>(x: &mut [f32]) {
 #[inline(always)]
 fn haar1_pair(first: &mut [f32], second: &mut [f32]) {
     for (a, b) in first.iter_mut().zip(second) {
-        let tmp1 = std::f32::consts::FRAC_1_SQRT_2 * *a;
-        let tmp2 = std::f32::consts::FRAC_1_SQRT_2 * *b;
+        let tmp1 = FRAC_1_SQRT_2 * *a;
+        let tmp2 = FRAC_1_SQRT_2 * *b;
         *a = tmp1 + tmp2;
         *b = tmp1 - tmp2;
     }
@@ -743,7 +749,7 @@ fn compute_theta(
     lm: i32,
     stereo: i32,
     fill: &mut i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) {
     let mut itheta: i32 = 0;
     #[cfg(feature = "qext")]
@@ -1023,7 +1029,7 @@ fn quant_band_n1(
     y: Option<&mut [f32]>,
     mut _b: i32,
     lowband_out: Option<&mut [f32]>,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) -> u32 {
     let encode = ctx.encode;
     let _stereo = if y.is_some() { 1 } else { 0 };
@@ -1087,7 +1093,7 @@ fn quant_partition(
     mut lm: i32,
     gain: f32,
     mut fill: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) -> u32 {
     let b0 = blocks;
     let mut cm: u32;
@@ -1426,7 +1432,7 @@ fn cubic_quant_partition(
     mut n: i32,
     mut b: i32,
     blocks: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     mut lm: i32,
     gain: f32,
     resynth: i32,
@@ -1516,7 +1522,7 @@ fn quant_band(
     gain: f32,
     lowband_scratch: Option<&mut [f32]>,
     mut fill: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) -> u32 {
     let n0 = n;
     let mut n_b = n;
@@ -1673,7 +1679,7 @@ fn quant_band_stereo(
     lowband_out: Option<&mut [f32]>,
     lowband_scratch: Option<&mut [f32]>,
     mut fill: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) -> u32 {
     let mut cm: u32;
     let mut mbits: i32;
@@ -2078,7 +2084,7 @@ pub fn quant_all_bands<'a>(
     tf_res: &mut [i32],
     total_bits: i32,
     mut balance: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     lm: i32,
     coded_bands: i32,
     seed: &mut u32,
@@ -2113,7 +2119,7 @@ pub fn quant_all_bands<'a>(
     let theta_rdo_base: i32 =
         (encode != 0 && y_.is_some() && dual_stereo == 0 && complexity >= 8) as i32;
     #[cfg(feature = "qext")]
-    let extra_bands = end == crate::celt::modes::data_96000::NB_QEXT_BANDS as i32 || end == 2;
+    let extra_bands = end == NB_QEXT_BANDS as i32 || end == 2;
     #[cfg(feature = "qext")]
     let theta_rdo = if extra_bands { 0 } else { theta_rdo_base };
     #[cfg(not(feature = "qext"))]
@@ -2170,7 +2176,7 @@ pub fn quant_all_bands<'a>(
         #[cfg(feature = "qext")]
         cap,
         #[cfg(not(feature = "qext"))]
-        _lifetime: core::marker::PhantomData,
+        _lifetime: PhantomData,
     };
 
     for band in start_band..end_band {

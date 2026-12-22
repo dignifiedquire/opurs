@@ -67,7 +67,7 @@ fn silk_inner_product_flp(data1: &[f32], data2: &[f32]) -> f64 {
 /// * `d` - LPC order
 ///
 /// Upstream C: dnn/burg.c:silk_burg_analysis
-pub fn silk_burg_analysis(
+pub(crate) fn silk_burg_analysis(
     a: &mut [f32],
     x: &[f32],
     min_inv_gain: f32,

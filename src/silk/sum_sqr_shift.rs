@@ -37,7 +37,7 @@ fn silk_sum_sqr_shift_inner(mut nrg: i32, shft: i32, x: &[i16]) -> i32 {
 /// len      I   Length of input vector
 /// ```
 /// Upstream c: silk/sum_sqr_shift.c:silk_sum_sqr_shift
-pub fn silk_sum_sqr_shift(energy: &mut i32, shift: &mut i32, x: &[i16]) {
+pub(crate) fn silk_sum_sqr_shift(energy: &mut i32, shift: &mut i32, x: &[i16]) {
     let len = x.len();
 
     /* Do a first run with the maximum shift we could have. */

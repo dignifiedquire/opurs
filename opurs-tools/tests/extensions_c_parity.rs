@@ -1,5 +1,7 @@
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
+use std::slice;
+
 use libopus_sys as _;
 use opurs::internals::{
     OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
@@ -124,7 +126,7 @@ fn extension_count_parse_matches_upstream_c() {
     for (r, c) in rust_parsed.iter().zip(c_parsed.iter()) {
         // SAFETY: the parse succeeded, so C set `c.data` to `c.len` bytes inside `payload`, which
         // is still live.
-        let c_data = unsafe { std::slice::from_raw_parts(c.data, c.len as usize) };
+        let c_data = unsafe { slice::from_raw_parts(c.data, c.len as usize) };
         assert_eq!(r.id, c.id);
         assert_eq!(r.frame, c.frame);
         assert_eq!(r.data.as_slice(), c_data);
@@ -159,7 +161,7 @@ fn extension_count_parse_matches_upstream_c() {
     for (r, c) in rust_parsed_ext.iter().zip(c_parsed_ext.iter()) {
         // SAFETY: the parse succeeded, so C set `c.data` to `c.len` bytes inside `payload`, which
         // is still live.
-        let c_data = unsafe { std::slice::from_raw_parts(c.data, c.len as usize) };
+        let c_data = unsafe { slice::from_raw_parts(c.data, c.len as usize) };
         assert_eq!(r.id, c.id);
         assert_eq!(r.frame, c.frame);
         assert_eq!(r.data.as_slice(), c_data);

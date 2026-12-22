@@ -6,11 +6,13 @@
 #[path = "../../../tests/test_common/rng.rs"]
 mod test_rng;
 
+use core::ptr;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::c_void,
     fmt::Write,
-    io,
+    fs, io,
+    panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
     process::ExitCode,
     time::{Duration, Instant},
@@ -31,7 +33,7 @@ use opurs::{
 use opurs_tools::{
     CompareParams,
     demo::{
-        Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
+        self, Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
         EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs, MultistreamEncodeArgs,
         MultistreamLayout, OpusBackend, SampleRate, opus_demo_decode, opus_demo_decode_multistream,
         opus_demo_encode, opus_demo_encode_multistream,
@@ -354,7 +356,7 @@ enum Error {
     #[error("building the thread pool: {0}")]
     ThreadPool(#[from] rayon::ThreadPoolBuildError),
     #[error(transparent)]
-    Demo(#[from] opurs_tools::demo::Error),
+    Demo(#[from] demo::Error),
 }
 
 #[allow(unsafe_code, reason = "calls the C reference library")]
@@ -531,7 +533,7 @@ fn file_names(dir: &Path) -> Result<Vec<String>, Error> {
         source,
     };
     let mut names = Vec::new();
-    for entry in std::fs::read_dir(dir).map_err(list_error)? {
+    for entry in fs::read_dir(dir).map_err(list_error)? {
         let entry = entry.map_err(list_error)?;
         if entry.file_type().map_err(list_error)?.is_dir() {
             continue;
@@ -542,14 +544,14 @@ fn file_names(dir: &Path) -> Result<Vec<String>, Error> {
 }
 
 fn read_file(path: &Path) -> Result<Vec<u8>, Error> {
-    std::fs::read(path).map_err(|source| Error::Read {
+    fs::read(path).map_err(|source| Error::Read {
         path: path.to_path_buf(),
         source,
     })
 }
 
 fn write_file(path: PathBuf, data: &[u8]) -> Result<(), Error> {
-    std::fs::write(&path, data).map_err(|source| Error::Write { path, source })
+    fs::write(&path, data).map_err(|source| Error::Write { path, source })
 }
 
 fn load_classic_vectors(vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
@@ -1098,7 +1100,7 @@ fn load_projection_vectors_from_manifest(
         return Ok(None);
     }
 
-    let manifest = std::fs::read_to_string(&manifest_path).map_err(|source| Error::Read {
+    let manifest = fs::read_to_string(&manifest_path).map_err(|source| Error::Read {
         path: manifest_path.clone(),
         source,
     })?;
@@ -1140,7 +1142,7 @@ fn load_projection_vectors_from_manifest(
             .map_err(|_| row_error(format!("invalid bitrate '{}'", cols[5])))?;
         let full_only = parse_projection_full_only(cols[6]);
 
-        let pcm = std::fs::read(&pcm_path)
+        let pcm = fs::read(&pcm_path)
             .map_err(|err| row_error(format!("reading PCM {}: {err}", pcm_path.display())))?;
         if !pcm.len().is_multiple_of(2) {
             return Err(row_error(format!(
@@ -2516,9 +2518,9 @@ fn run_test(
                 ));
             };
 
-            let mut c_enc: *mut c_void = core::ptr::null_mut();
-            let mut c_dec_upstream: *mut c_void = core::ptr::null_mut();
-            let mut c_dec_rust: *mut c_void = core::ptr::null_mut();
+            let mut c_enc: *mut c_void = ptr::null_mut();
+            let mut c_dec_upstream: *mut c_void = ptr::null_mut();
+            let mut c_dec_rust: *mut c_void = ptr::null_mut();
 
             let result = (|| -> Result<TestResult, Error> {
                 let mut c_streams = -1i32;
@@ -3086,9 +3088,9 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
     }
 
     if let Some(ref dump_dir) = args.dump_dir {
-        std::fs::remove_dir_all(dump_dir)
+        fs::remove_dir_all(dump_dir)
             .or_else(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
+                if e.kind() == io::ErrorKind::NotFound {
                     Ok(())
                 } else {
                     Err(e)
@@ -3098,7 +3100,7 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
                 path: dump_dir.clone(),
                 source,
             })?;
-        std::fs::create_dir(dump_dir).map_err(|source| Error::CreateDir {
+        fs::create_dir(dump_dir).map_err(|source| Error::CreateDir {
             path: dump_dir.clone(),
             source,
         })?;
@@ -3168,7 +3170,7 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
     let start_time = Instant::now();
 
     let run_one = |(test_vector, test_kind): (&TestVector, TestKind)| {
-        let test_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let test_result = panic::catch_unwind(AssertUnwindSafe(|| {
             run_test(
                 test_vector,
                 test_kind,

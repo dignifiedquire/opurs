@@ -70,7 +70,7 @@ pub fn silk_residual_energy_covar_flp(
 }
 
 /// Upstream c: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
-pub fn silk_residual_energy_flp(
+pub(crate) fn silk_residual_energy_flp(
     nrgs: &mut [f32],
     x: &[f32],
     a: &[[f32; 16]],

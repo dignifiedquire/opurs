@@ -1,5 +1,6 @@
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
+use core::ptr;
 use std::{
     ffi::c_void,
     sync::{Mutex, MutexGuard, OnceLock},
@@ -648,7 +649,7 @@ fn projection_decoder_state_access_parity_with_c() {
 
     assert!(rust.stream_mut(streams as usize).is_none());
 
-    let mut c_state: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
+    let mut c_state: *mut libopus_sys::OpusDecoder = ptr::null_mut();
     // SAFETY: `c_ptr` is a live C projection decoder, and this request reads one `opus_int32`
     // stream index and writes one pointer into the live local `c_state` if a stream has that index.
     let c_bad_neg = unsafe {
@@ -672,8 +673,8 @@ fn projection_decoder_state_access_parity_with_c() {
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
     assert_eq!(c_bad_high, OPUS_BAD_ARG);
 
-    let mut c_state0: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
-    let mut c_state1: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
+    let mut c_state0: *mut libopus_sys::OpusDecoder = ptr::null_mut();
+    let mut c_state1: *mut libopus_sys::OpusDecoder = ptr::null_mut();
     // SAFETY: `c_ptr` is a live C projection decoder, and this request reads one `opus_int32`
     // stream index and writes one pointer into the live local `c_state0` if a stream has that
     // index.
@@ -1153,7 +1154,7 @@ fn projection_plc_and_fec_parity_with_c() {
     let c_plc_ret =
         // SAFETY: `c_dec` is a live C projection decoder, a null packet of length 0 asks C for
         // concealment, and `c_plc` has room for `960` samples per channel.
-        unsafe { opus_projection_decode(c_dec, core::ptr::null(), 0, c_plc.as_mut_ptr(), 960, 0) };
+        unsafe { opus_projection_decode(c_dec, ptr::null(), 0, c_plc.as_mut_ptr(), 960, 0) };
     assert_eq!(rust_plc_ret as i32, c_plc_ret);
     for (idx, (&a, &b)) in rust_plc.iter().zip(c_plc.iter()).enumerate() {
         assert_eq!(a, b, "PLC decode mismatch at index {idx}: rust={a} c={b}");

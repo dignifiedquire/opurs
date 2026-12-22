@@ -66,7 +66,7 @@ impl MappingMatrix {
         }
         // C uses align(sizeof(MappingMatrix)) + align(rows*cols*sizeof(opus_int16)).
         // MappingMatrix stores 3 ints in the header.
-        align((core::mem::size_of::<i32>() * 3) as i32) + align(cell_size)
+        align((size_of::<i32>() * 3) as i32) + align(cell_size)
     }
 
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_init

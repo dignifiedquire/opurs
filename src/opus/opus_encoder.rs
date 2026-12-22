@@ -2,7 +2,20 @@
 //!
 //! Upstream C: `src/opus_encoder.c`
 
+use std::mem;
+#[cfg(feature = "dred")]
+use std::slice;
+
+#[cfg(feature = "qext")]
+use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
+#[cfg(feature = "dred")]
+use crate::dnn::{
+    dred::encoder::{DREDEnc, dred_compute_latents},
+    nnet::WeightArray,
+    weights::load_weights,
+};
 use crate::{
+    celt::modes::OpusCustomMode,
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
         LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
@@ -19,7 +32,7 @@ const MAX_REDUNDANCY_BYTES: usize = 257;
 #[cfg(not(feature = "qext"))]
 const MAX_FRAME_PACKET: usize = 1276;
 #[cfg(feature = "qext")]
-const MAX_FRAME_PACKET: usize = crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP as usize;
+const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 /// The extensions of a packet padded without any.
 const NO_EXTENSIONS: &[OpusExtensionData] = &[];
 #[cfg(feature = "dred")]
@@ -130,7 +143,7 @@ pub struct Encoder {
     pub(crate) nonfinal_frame: bool,
     pub(crate) range_final: u32,
     #[cfg(feature = "dred")]
-    pub(crate) dred_encoder: crate::dnn::dred::encoder::DREDEnc,
+    pub(crate) dred_encoder: DREDEnc,
     #[cfg(feature = "dred")]
     pub(crate) dred_duration: i32,
     #[cfg(feature = "dred")]
@@ -165,14 +178,14 @@ pub struct Encoder {
 /// Helper state for stereo width tracking during analysis.
 ///
 /// Upstream C: src/opus_encoder.c:StereoWidthState
-pub struct StereoWidthState {
+pub(crate) struct StereoWidthState {
     pub xx: f32,
     pub xy: f32,
     pub yy: f32,
     pub smoothed_width: f32,
     pub max_follower: f32,
 }
-pub const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
+pub(crate) const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
 const MONO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 const MONO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 const STEREO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] =
@@ -318,7 +331,7 @@ impl Encoder {
             nonfinal_frame: false,
             range_final: 0,
             #[cfg(feature = "dred")]
-            dred_encoder: crate::dnn::dred::encoder::DREDEnc::new(),
+            dred_encoder: DREDEnc::new(),
             #[cfg(feature = "dred")]
             dred_duration: 0,
             #[cfg(feature = "dred")]
@@ -832,15 +845,12 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
-        let arrays = crate::dnn::weights::load_weights(data).ok_or(Error::BadArg)?;
+        let arrays = load_weights(data).ok_or(Error::BadArg)?;
         self.load_dnn_from_arrays(&arrays)
     }
 
     #[cfg(feature = "dred")]
-    fn load_dnn_from_arrays(
-        &mut self,
-        arrays: &[crate::dnn::nnet::WeightArray],
-    ) -> Result<(), Error> {
+    fn load_dnn_from_arrays(&mut self, arrays: &[WeightArray]) -> Result<(), Error> {
         if !self.dred_encoder.load_model(arrays) {
             return Err(Error::BadArg);
         }
@@ -1152,7 +1162,7 @@ fn user_bitrate_to_bitrate(st: &Encoder, mut frame_size: i32, max_data_bytes: i3
 }
 
 /// Upstream C: src/opus_encoder.c:frame_size_select
-pub fn frame_size_select(
+pub(crate) fn frame_size_select(
     application: Application,
     frame_size: i32,
     variable_duration: Option<FrameDuration>,
@@ -1205,7 +1215,7 @@ pub fn frame_size_select(
 
 /// Upstream C: src/opus_encoder.c:compute_stereo_width
 #[inline(never)]
-pub fn compute_stereo_width(
+pub(crate) fn compute_stereo_width(
     pcm: &[f32],
     frame_size: i32,
     fs: i32,
@@ -1358,8 +1368,8 @@ fn compute_silk_rate_for_hybrid(
     ];
     rate /= channels;
     let entry: i32 = 1 + frame20ms + 2 * fec;
-    let n: i32 = (::core::mem::size_of::<[[i32; 5]; 7]>() as u64)
-        .wrapping_div(::core::mem::size_of::<[i32; 5]>() as u64) as i32;
+    let n: i32 =
+        (size_of::<[[i32; 5]; 7]>() as u64).wrapping_div(size_of::<[i32; 5]>() as u64) as i32;
     i = 1;
     while i < n {
         if RATE_TABLE[i as usize][0_usize] > rate {
@@ -1427,7 +1437,12 @@ fn compute_equiv_rate(
     equiv
 }
 /// Upstream C: src/analysis.c:is_digital_silence
-pub fn is_digital_silence(pcm: &[f32], frame_size: i32, channels: i32, lsb_depth: i32) -> i32 {
+pub(crate) fn is_digital_silence(
+    pcm: &[f32],
+    frame_size: i32,
+    channels: i32,
+    lsb_depth: i32,
+) -> i32 {
     let sample_max = celt_maxabs16(&pcm[..(frame_size * channels) as usize]);
     (sample_max <= 1_f32 / ((1) << lsb_depth) as f32) as i32
 }
@@ -1705,7 +1720,7 @@ fn apply_hb_gain_fade(
     pcm_buf: &mut [f32],
     prev_hb_gain: f32,
     hb_gain: f32,
-    celt_mode: &crate::celt::modes::OpusCustomMode,
+    celt_mode: &OpusCustomMode,
     frame_size: i32,
     channels: i32,
     fs: i32,
@@ -1730,7 +1745,7 @@ fn apply_stereo_fade(
     pcm_buf: &mut [f32],
     g1: f32,
     g2: f32,
-    celt_mode: &crate::celt::modes::OpusCustomMode,
+    celt_mode: &OpusCustomMode,
     frame_size: i32,
     channels: i32,
     fs: i32,
@@ -1790,7 +1805,7 @@ fn encode_celt_to_silk_redundancy(
     pcm_buf: &[f32],
     redundancy_tmp: &mut [u8],
     redundancy_bytes: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     nb_compr_bytes: &mut i32,
     ret: i32,
     frame_size: i32,
@@ -1897,7 +1912,7 @@ impl Encoder {
 
         #[cfg(feature = "qext")]
         let packet_size_cap = if self.enable_qext {
-            crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP
+            QEXT_PACKET_SIZE_CAP
         } else {
             1276
         };
@@ -2364,7 +2379,7 @@ impl Encoder {
             let Ok(tmp_data_len) = usize::try_from(max_len_sum) else {
                 return Err(Error::InternalError);
             };
-            let mut scratch = std::mem::take(&mut self.tmp_data);
+            let mut scratch = mem::take(&mut self.tmp_data);
             let tmp_data_len = tmp_data_len.min(scratch.len());
             let tmp_data = &mut scratch[..tmp_data_len];
             self.rp.clear();
@@ -2656,7 +2671,7 @@ impl Encoder {
         {
             if self.dred_duration > 0 && self.dred_encoder.loaded {
                 let frame_size_400hz = (frame_size * 400 / self.fs) as usize;
-                crate::dnn::dred::encoder::dred_compute_latents(
+                dred_compute_latents(
                     &mut self.dred_encoder,
                     &pcm_buf[(total_buffer * self.channels as i32) as usize..],
                     frame_size as usize,
@@ -3339,7 +3354,7 @@ impl Encoder {
                             ret,
                             orig_max_data_bytes,
                             fill,
-                            std::slice::from_ref(&extension),
+                            slice::from_ref(&extension),
                         );
                         if ret < 0 {
                             return Err(Error::InternalError);
@@ -3380,7 +3395,7 @@ fn opus_encode(
     )?;
     let vla = (frame_size * st.channels as i32) as usize;
     // The scratch leaves the encoder while the encoder reads it.
-    let mut in_0 = std::mem::take(&mut st.pcm_in);
+    let mut in_0 = mem::take(&mut st.pcm_in);
     grow(&mut in_0, vla);
     for i in 0..(frame_size * st.channels as i32) as usize {
         in_0[i] = 1.0f32 / 32768.0f32 * pcm[i] as i32 as f32;
@@ -3448,7 +3463,7 @@ fn opus_encode24(
     )?;
     let vla = (frame_size * st.channels as i32) as usize;
     // The scratch leaves the encoder while the encoder reads it.
-    let mut in_0 = std::mem::take(&mut st.pcm_in);
+    let mut in_0 = mem::take(&mut st.pcm_in);
     grow(&mut in_0, vla);
     for i in 0..(frame_size * st.channels as i32) as usize {
         in_0[i] = 1.0f32 / 32768.0f32 / 256.0f32 * pcm[i] as f32;
@@ -3472,6 +3487,8 @@ fn opus_encode24(
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::TAU;
+
     use super::*;
     use crate::celt::bands::celt_lcg_rand;
 
@@ -3633,7 +3650,7 @@ mod tests {
                 let mut enc = Encoder::new(rate, channels, Application::Audio).expect("encoder");
                 enc.set_complexity(Complexity::try_from(complexity).expect("complexity"));
                 #[cfg(feature = "qext")]
-                enc.set_qext(crate::Qext::Enabled);
+                enc.set_qext(Qext::Enabled);
                 enc
             };
             let (mut clean, mut stale) = (new_encoder(), new_encoder());
@@ -3653,7 +3670,7 @@ mod tests {
                         } else {
                             0.01
                         };
-                        let tone = (phase as f32 * std::f32::consts::TAU / 50.0).sin() / 4.0;
+                        let tone = (phase as f32 * TAU / 50.0).sin() / 4.0;
                         if i % 40 < 20 {
                             burst * noise + pulses
                         } else {

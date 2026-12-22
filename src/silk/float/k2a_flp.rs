@@ -3,7 +3,7 @@
 //! Upstream c: `silk/float/k2a_FLP.c`
 
 /// Upstream c: silk/float/k2a_FLP.c:silk_k2a_FLP
-pub fn silk_k2a_flp(a: &mut [f32], rc: &[f32], order: i32) {
+pub(crate) fn silk_k2a_flp(a: &mut [f32], rc: &[f32], order: i32) {
     for (k, &rck) in rc[..order as usize].iter().enumerate() {
         let (first, last) = a[..k].split_at_mut(k / 2);
         for (first, last) in first.iter_mut().zip(last.iter_mut().rev()) {

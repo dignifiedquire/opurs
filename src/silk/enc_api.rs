@@ -4,7 +4,7 @@
 
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct silk_EncControlStruct {
+pub(crate) struct silk_EncControlStruct {
     pub n_channels_api: i32,
     pub n_channels_internal: i32,
     pub api_sample_rate: i32,
@@ -68,7 +68,7 @@ use crate::{
 };
 
 /// Upstream c: silk/enc_API.c:silk_InitEncoder
-pub fn silk_init_encoder_api(
+pub(crate) fn silk_init_encoder_api(
     ps_enc: &mut silk_encoder,
     arch: Arch,
     enc_status: &mut silk_EncControlStruct,
@@ -113,12 +113,12 @@ fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStr
     SILK_NO_ERROR
 }
 /// Upstream c: silk/enc_API.c:silk_Encode
-pub fn silk_encode_api(
+pub(crate) fn silk_encode_api(
     ps_enc: &mut silk_encoder,
     enc_control: &mut silk_EncControlStruct,
     samples_in: &[f32],
     n_samples_in: i32,
-    mut ps_range_enc: Option<&mut EcEnc>,
+    mut ps_range_enc: Option<&mut EcEnc<'_>>,
     n_bytes_out: &mut i32,
     prefill_flag: i32,
     activity: i32,

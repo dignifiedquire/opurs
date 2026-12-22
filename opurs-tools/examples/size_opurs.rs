@@ -1,9 +1,11 @@
 //! A minimal program encoding and decoding one frame with opurs, for measuring binary size.
 
+use std::env;
+
 use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
 
 fn main() {
-    let level = std::env::args().count() as i16;
+    let level = env::args().count() as i16;
     let pcm = vec![level; 960 * 2];
     let mut packet = [0u8; 1500];
     let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)

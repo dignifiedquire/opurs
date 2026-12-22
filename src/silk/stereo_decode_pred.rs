@@ -21,7 +21,7 @@ use crate::{
 /// ps_range_dec    I/O   Compressor data structure
 /// pred_q13[]    O     Predictors
 /// ```
-pub fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec, pred_q13: &mut [i32; 2]) {
+pub(crate) fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &mut [i32; 2]) {
     let n = ec_dec_icdf(ps_range_dec, &SILK_STEREO_PRED_JOINT_ICDF, 8) as usize;
 
     let mut ix: [[usize; 3]; 2] = [[0; 3]; 2];
@@ -60,7 +60,10 @@ pub fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec, pred_q13: &mut [i32; 2]
 /// ps_range_dec        I/O   Compressor data structure
 /// decode_only_mid   O     Flag that only mid channel has been coded
 /// ```
-pub fn silk_stereo_decode_mid_only(ps_range_dec: &mut EcDec, decode_only_mid: &mut bool) {
+pub(crate) fn silk_stereo_decode_mid_only(
+    ps_range_dec: &mut EcDec<'_>,
+    decode_only_mid: &mut bool,
+) {
     /* Decode flag that only mid channel is coded */
     *decode_only_mid = ec_dec_icdf(ps_range_dec, &SILK_STEREO_ONLY_CODE_MID_ICDF, 8) != 0;
 }

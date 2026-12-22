@@ -7,19 +7,19 @@ use rand_core::{Infallible, Rng, TryRng, utils};
 /// A Marsaglia multiply-with-carry generator matching upstream's `fast_rand()`.
 ///
 /// Upstream C: tests/test_opus_common.h:fast_rand
-pub struct TestRng {
+pub(crate) struct TestRng {
     rz: u32,
     rw: u32,
 }
 
 impl TestRng {
     /// Creates a generator with `Rz = seed` and `Rw = 0`.
-    pub fn new(seed: u32) -> Self {
+    pub(crate) fn new(seed: u32) -> Self {
         Self { rz: seed, rw: 0 }
     }
 
     /// Creates a generator seeded as upstream's tests seed it, with `Rz = Rw = iseed`.
-    pub fn from_iseed(iseed: u32) -> Self {
+    pub(crate) fn from_iseed(iseed: u32) -> Self {
         Self {
             rz: iseed,
             rw: iseed,
@@ -27,12 +27,12 @@ impl TestRng {
     }
 
     /// Returns the next value reinterpreted as an `i32`.
-    pub fn next_i32(&mut self) -> i32 {
+    pub(crate) fn next_i32(&mut self) -> i32 {
         self.next_u32() as i32
     }
 
     /// Returns the next value scaled to `[-1, 1]`.
-    pub fn next_f32(&mut self) -> f32 {
+    pub(crate) fn next_f32(&mut self) -> f32 {
         let unit = self.next_u32() as f32 / u32::MAX as f32;
         2.0 * unit - 1.0
     }

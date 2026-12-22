@@ -20,7 +20,10 @@ mod input;
 pub mod program;
 mod random;
 
-use std::io::{Read, Write};
+use std::{
+    fs, io,
+    io::{Read, Write},
+};
 
 pub use input::{
     Application, Bandwidth, Channels, CommonOptions, Complexity as complexity, Complexity,
@@ -36,7 +39,7 @@ pub const MAX_PACKET: usize = 1500;
 const MAX_FRAME_SIZE: usize = 48000 * 2;
 
 /// Reads an `opus_demo` packet header: the payload length and the encoder's final range.
-pub fn read_packet_header(r: &mut impl Read) -> std::io::Result<(u32, u32)> {
+pub fn read_packet_header(r: &mut impl Read) -> io::Result<(u32, u32)> {
     let mut header = [0u8; 8];
     r.read_exact(&mut header)?;
     let [l0, l1, l2, l3, f0, f1, f2, f3] = header;
@@ -47,7 +50,7 @@ pub fn read_packet_header(r: &mut impl Read) -> std::io::Result<(u32, u32)> {
 }
 
 /// Writes an `opus_demo` packet header.
-pub fn write_packet_header(w: &mut impl Write, len: u32, final_range: u32) -> std::io::Result<()> {
+pub fn write_packet_header(w: &mut impl Write, len: u32, final_range: u32) -> io::Result<()> {
     w.write_all(&len.to_be_bytes())?;
     w.write_all(&final_range.to_be_bytes())
 }
@@ -87,7 +90,7 @@ fn read_weights(dnn: &DnnOptions) -> Result<Option<Vec<u8>>, Error> {
     dnn.weights_file
         .as_ref()
         .map(|path| {
-            std::fs::read(path).map_err(|source| Error::WeightsFile {
+            fs::read(path).map_err(|source| Error::WeightsFile {
                 path: path.clone(),
                 source,
             })

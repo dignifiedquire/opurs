@@ -1,6 +1,6 @@
 //! Errors of the demo programs.
 
-use std::path::PathBuf;
+use std::{io, path::PathBuf};
 
 use opurs::internals::opus_strerror;
 
@@ -8,7 +8,7 @@ use opurs::internals::opus_strerror;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("Error writing: {0}")]
-    Write(#[from] std::io::Error),
+    Write(#[from] io::Error),
     #[error("Cannot create encoder: {}", opus_strerror(*.0))]
     EncoderCreate(i32),
     #[error("Cannot create decoder: {}", opus_strerror(*.0))]
@@ -16,10 +16,7 @@ pub enum Error {
     #[error("Cannot load the DNN weights: {}", opus_strerror(*.0))]
     Weights(i32),
     #[error("Cannot read the DNN weights file {}: {source}", path.display())]
-    WeightsFile {
-        path: PathBuf,
-        source: std::io::Error,
-    },
+    WeightsFile { path: PathBuf, source: io::Error },
     #[error("Invalid multistream layout: {0}")]
     Layout(&'static str),
     #[error("{0} is not supported here")]

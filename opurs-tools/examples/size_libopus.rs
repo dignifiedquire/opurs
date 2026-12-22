@@ -2,10 +2,12 @@
 
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
+use std::env;
+
 use libopus_sys as c;
 
 fn main() {
-    let level = std::env::args().count() as i16;
+    let level = env::args().count() as i16;
     let pcm = vec![level; 960 * 2];
     let mut packet = [0u8; 1500];
     let mut out = vec![0i16; 960 * 2];

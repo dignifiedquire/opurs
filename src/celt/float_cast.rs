@@ -5,7 +5,7 @@
 use crate::arch::Arch;
 
 /// Upstream C: celt/float_cast.h:CELT_SIG_SCALE
-pub const CELT_SIG_SCALE: f32 = 32768.0f32;
+pub(crate) const CELT_SIG_SCALE: f32 = 32768.0f32;
 
 ///
 /// Per-sample scalar conversion. On all platforms, C uses `float2int` which is
@@ -51,7 +51,7 @@ pub(crate) fn celt_float2int16_scalar(input: &[f32], output: &mut [i16]) {
 /// of range, and other targets saturate, with NaN as 0.
 #[cfg(feature = "deep-plc")]
 #[inline]
-pub fn double_to_int(x: f64) -> i32 {
+pub(crate) fn double_to_int(x: f64) -> i32 {
     if cfg!(any(target_arch = "x86", target_arch = "x86_64"))
         && (x.is_nan() || x >= 2_147_483_648.0 || x <= -2_147_483_649.0)
     {
@@ -68,7 +68,7 @@ pub fn double_to_int(x: f64) -> i32 {
 ///
 /// Upstream C: celt/float_cast.h:float2int
 #[inline]
-pub fn float2int(x: f32) -> i32 {
+pub(crate) fn float2int(x: f32) -> i32 {
     float2int_impl(x)
 }
 

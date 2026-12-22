@@ -170,7 +170,7 @@ impl SoftClip {
 /// Uses the same 1-byte / 2-byte encoding rules as upstream packet parsing.
 ///
 /// Upstream C: src/opus.c:encode_size
-pub fn encode_size(size: i32, data: &mut [u8]) -> usize {
+pub(crate) fn encode_size(size: i32, data: &mut [u8]) -> usize {
     if size < 252 {
         data[0] = size as u8;
         1
@@ -211,7 +211,7 @@ fn parse_size(data: &[u8], len: i32, size: &mut i16) -> i32 {
 /// Returns the number of samples per frame.
 ///
 /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
-pub fn opus_packet_get_samples_per_frame(data: u8, fs: i32) -> i32 {
+pub(crate) fn opus_packet_get_samples_per_frame(data: u8, fs: i32) -> i32 {
     if data & 0x80 != 0 {
         let audiosize = data as i32 >> 3 & 0x3;
         (fs << audiosize) / 400

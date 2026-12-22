@@ -3,7 +3,7 @@
 //! Upstream c: `silk/sort.c`
 
 /// Upstream c: silk/sort.c:silk_insertion_sort_increasing
-pub fn silk_insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: i32, k: i32) {
+pub(crate) fn silk_insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: i32, k: i32) {
     let mut value: i32;
     let mut _i: i32;
     let mut j: i32;
@@ -45,7 +45,7 @@ pub fn silk_insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: i32, k:
     }
 }
 
-pub fn silk_insertion_sort_increasing_all_values_int16(a: &mut [i16]) {
+pub(crate) fn silk_insertion_sort_increasing_all_values_int16(a: &mut [i16]) {
     for _i in 1..a.len() {
         let mut j = _i;
         while j > 0 && a[j] < a[j - 1] {

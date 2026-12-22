@@ -11,7 +11,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/float/LTP_scale_ctrl_FLP.c:silk_LTP_scale_ctrl_FLP
-pub fn silk_ltp_scale_ctrl_flp(
+pub(crate) fn silk_ltp_scale_ctrl_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,
     cond_coding: i32,

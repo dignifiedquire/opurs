@@ -29,9 +29,9 @@ use crate::{
 /// Returns `(error_code, num_samples_written)`.
 /// Upstream c: silk/decode_frame.c:silk_decode_frame
 #[inline]
-pub fn silk_decode_frame(
+pub(crate) fn silk_decode_frame(
     ps_dec: &mut silk_decoder_state,
-    ps_range_dec: &mut EcDec,
+    ps_range_dec: &mut EcDec<'_>,
     p_out: &mut [i16],
     lost_flag: i32,
     cond_coding: i32,

@@ -4,6 +4,8 @@
 
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
+use core::f32::consts::PI;
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys::{
     opus_multistream_decode as c_opus_multistream_decode,
@@ -72,7 +74,7 @@ fn gen_pcm(layout: LayoutCase, frame_size: usize, frames: usize) -> Vec<i16> {
         for ch in 0..channels {
             let freq = 220.0 + 110.0 * ch as f32;
             let amp = 18000.0 - 1000.0 * ch as f32;
-            let sample = (f32::sin(2.0 * core::f32::consts::PI * freq * t) * amp) as i16;
+            let sample = (f32::sin(2.0 * PI * freq * t) * amp) as i16;
             pcm.push(sample);
         }
     }

@@ -2,17 +2,17 @@
 //!
 //! Upstream C: `celt/mathops.c`
 
-use std::f32::consts::PI;
+use std::{f32::consts::PI, f64};
 
 use crate::silk::macros::EC_CLZ0;
 
-pub const C_A: f32 = 0.43157974f32;
-pub const C_B: f32 = 0.678_484_f32;
-pub const C_C: f32 = 0.08595542f32;
-pub const C_E: f32 = PI / 2_f32;
+pub(crate) const C_A: f32 = 0.43157974f32;
+pub(crate) const C_B: f32 = 0.678_484_f32;
+pub(crate) const C_C: f32 = 0.08595542f32;
+pub(crate) const C_E: f32 = PI / 2_f32;
 
 /// Upstream C: celt/mathops.h:isqrt32
-pub fn isqrt32(mut _val: u32) -> u32 {
+pub(crate) fn isqrt32(mut _val: u32) -> u32 {
     let mut g: u32 = 0;
     let mut bshift: i32 = (EC_CLZ0 - _val.leading_zeros() as i32 - 1) >> 1;
     let mut b: u32 = 1u32 << bshift;
@@ -33,7 +33,7 @@ pub fn isqrt32(mut _val: u32) -> u32 {
 
 /// Upstream C: celt/mathops.h:fast_atan2f
 #[inline]
-pub fn fast_atan2f(y: f32, x: f32) -> f32 {
+pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
     let x2 = x * x;
     let y2 = y * y;
     if x2 + y2 < 1e-18f32 {
@@ -55,7 +55,7 @@ pub fn fast_atan2f(y: f32, x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_atan_norm (new in 1.6.1)
 #[inline]
 #[allow(clippy::approx_constant, clippy::excessive_precision)]
-pub fn celt_atan_norm(x: f32) -> f32 {
+pub(crate) fn celt_atan_norm(x: f32) -> f32 {
     const ATAN2_2_OVER_PI: f32 = 0.636619772367581f32;
     let x_sq = x * x;
 
@@ -102,7 +102,7 @@ pub fn celt_atan2p_norm(y: f32, x: f32) -> f32 {
 
 /// Upstream C: celt/mathops.h:celt_maxabs16
 #[inline]
-pub fn celt_maxabs16(x: &[f32]) -> f32 {
+pub(crate) fn celt_maxabs16(x: &[f32]) -> f32 {
     // Integers order magnitudes as floats do, in any grouping, with every NaN above infinity.
     let mut max = 0i32;
     for v in x {
@@ -135,13 +135,13 @@ pub fn celt_sqrt(x: f32) -> f32 {
 
 /// Upstream C: celt/mathops.h:celt_rsqrt
 #[inline]
-pub fn celt_rsqrt(x: f32) -> f32 {
+pub(crate) fn celt_rsqrt(x: f32) -> f32 {
     1.0f32 / celt_sqrt(x)
 }
 
 /// Upstream C: celt/mathops.h:celt_rsqrt_norm
 #[inline]
-pub fn celt_rsqrt_norm(x: f32) -> f32 {
+pub(crate) fn celt_rsqrt_norm(x: f32) -> f32 {
     celt_rsqrt(x)
 }
 
@@ -151,8 +151,8 @@ pub fn celt_rsqrt_norm(x: f32) -> f32 {
 /// then `* x` also promotes x to double. So the entire argument is computed in f64.
 /// Upstream C: celt/mathops.h:celt_cos_norm
 #[inline]
-pub fn celt_cos_norm(x: f32) -> f32 {
-    (0.5 * std::f64::consts::PI * x as f64).cos() as f32
+pub(crate) fn celt_cos_norm(x: f32) -> f32 {
+    (0.5 * f64::consts::PI * x as f64).cos() as f32
 }
 
 /// Polynomial approximation of cos(PI/2 * x) using only even-powered terms.
@@ -194,13 +194,13 @@ pub fn celt_cos_norm2(x: f32) -> f32 {
 #[cfg(feature = "osce")]
 #[inline]
 #[allow(clippy::approx_constant, clippy::excessive_precision)]
-pub fn celt_log(x: f32) -> f32 {
+pub(crate) fn celt_log(x: f32) -> f32 {
     celt_log2(x) * 0.6931471805599453f32
 }
 
 /// Upstream C: celt/mathops.h
 #[inline]
-pub fn celt_log10(x: f32) -> f32 {
+pub(crate) fn celt_log10(x: f32) -> f32 {
     (x as f64).log10() as f32
 }
 
@@ -226,6 +226,8 @@ pub fn celt_exp2(x: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use std::mem;
+
     use super::celt_maxabs16;
 
     #[test]
@@ -243,7 +245,7 @@ mod tests {
         assert_eq!(celt_maxabs16(&x), 6.0);
         for special in [f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -9.0] {
             for i in 0..x.len() {
-                let old = std::mem::replace(&mut x[i], special);
+                let old = mem::replace(&mut x[i], special);
                 assert_eq!(celt_maxabs16(&x).to_bits(), upstream(&x).to_bits());
                 x[i] = old;
             }

@@ -14,6 +14,8 @@ use super::{
     weights::load_weights,
 };
 use crate::arch::Arch;
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::weights::builtin_fargan;
 
 // --- Constants from fargan_data.h ---
 
@@ -42,8 +44,8 @@ const SIG_NET_SKIP_CAT_SIZE: usize = SIG_NET_GRU1_OUT_SIZE
 // --- Constants from fargan.h ---
 
 pub const FARGAN_CONT_SAMPLES: usize = 320;
-pub const FARGAN_NB_SUBFRAMES: usize = 4;
-pub const FARGAN_SUBFRAME_SIZE: usize = 40;
+pub(crate) const FARGAN_NB_SUBFRAMES: usize = 4;
+pub(crate) const FARGAN_SUBFRAME_SIZE: usize = 40;
 pub const FARGAN_FRAME_SIZE: usize = FARGAN_NB_SUBFRAMES * FARGAN_SUBFRAME_SIZE;
 const FARGAN_COND_SIZE: usize = COND_NET_FDENSE2_OUT_SIZE / FARGAN_NB_SUBFRAMES;
 const FARGAN_DEEMPHASIS: f32 = 0.85;
@@ -83,7 +85,7 @@ pub struct FARGAN {
 /// Initialize FARGAN model from weight arrays.
 ///
 /// Upstream C: dnn/fargan_data.c:init_fargan
-pub fn init_fargan(arrays: &[WeightArray]) -> Option<FARGAN> {
+pub(crate) fn init_fargan(arrays: &[WeightArray]) -> Option<FARGAN> {
     Some(FARGAN {
         cond_net_pembed: linear_init(
             arrays,
@@ -381,7 +383,7 @@ impl FARGANState {
         self.reset();
         #[cfg(feature = "builtin-weights")]
         {
-            match crate::dnn::weights::builtin_fargan() {
+            match builtin_fargan() {
                 Some(model) => {
                     self.model = model;
                     true
@@ -433,14 +435,14 @@ impl FARGANState {
 /// Initialize FARGAN state, loading built-in weights when that feature is enabled.
 ///
 /// Upstream C: dnn/fargan.c:fargan_init
-pub fn fargan_init(st: &mut FARGANState) -> bool {
+pub(crate) fn fargan_init(st: &mut FARGANState) -> bool {
     st.init_state()
 }
 
 /// One-shot FARGAN model loading from a serialized weight blob.
 ///
 /// Upstream C: dnn/fargan.c:fargan_load_model
-pub fn fargan_load_model(st: &mut FARGANState, data: &[u8]) -> bool {
+pub(crate) fn fargan_load_model(st: &mut FARGANState, data: &[u8]) -> bool {
     let Some(arrays) = load_weights(data) else {
         return false;
     };
@@ -768,7 +770,12 @@ pub fn fargan_cont(st: &mut FARGANState, pcm0: &[f32], features0: &[f32], arch: 
 /// Synthesize one frame (160 samples) of float PCM from features.
 ///
 /// Upstream C: dnn/fargan.c:fargan_synthesize
-pub fn fargan_synthesize(st: &mut FARGANState, pcm: &mut [f32], features: &[f32], arch: Arch) {
+pub(crate) fn fargan_synthesize(
+    st: &mut FARGANState,
+    pcm: &mut [f32],
+    features: &[f32],
+    arch: Arch,
+) {
     debug_assert!(st.cont_initialized);
     let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
     let period = fargan_period(features);

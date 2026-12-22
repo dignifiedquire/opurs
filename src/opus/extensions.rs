@@ -10,10 +10,10 @@
 use crate::error::Error;
 
 /// Extension ID 2: "Repeat These Extensions" indicator.
-pub const EXTENSION_ID_REPEAT: i32 = 2;
+pub(crate) const EXTENSION_ID_REPEAT: i32 = 2;
 
 /// Minimum valid user extension ID.
-pub const EXTENSION_ID_MIN: i32 = 3;
+pub(crate) const EXTENSION_ID_MIN: i32 = 3;
 
 /// Extension data associated with a specific frame in an Opus packet.
 ///
@@ -439,7 +439,7 @@ pub(crate) fn generate_extensions_internal<D: AsRef<[u8]>>(
 /// Like `OpusExtensionData` but borrows the payload instead of copying it.
 /// Upstream C: src/opus_private.h:opus_extension_data
 #[derive(Clone, Debug)]
-pub struct ExtensionRef {
+pub(crate) struct ExtensionRef {
     pub id: i32,
     pub frame: i32,
     /// Byte offset into the original padding data where this extension's
@@ -537,7 +537,7 @@ fn skip_extension_full(data: &[u8], pos: usize, len: i32) -> Result<(usize, i32,
 ///
 /// Upstream C: src/opus_private.h:OpusExtensionIterator
 #[derive(Clone)]
-pub struct OpusExtensionIterator<'a> {
+pub(crate) struct OpusExtensionIterator<'a> {
     data: &'a [u8],
     /// Current read position (byte offset into `data`).
     curr_pos: usize,
@@ -571,7 +571,7 @@ impl<'a> OpusExtensionIterator<'a> {
     /// Create a new extension iterator over the given padding data.
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_init
-    pub fn new(data: &'a [u8], nb_frames: i32) -> Self {
+    pub(crate) fn new(data: &'a [u8], nb_frames: i32) -> Self {
         debug_assert!((0..=48).contains(&nb_frames));
         let len = data.len() as i32;
         OpusExtensionIterator {
@@ -596,7 +596,7 @@ impl<'a> OpusExtensionIterator<'a> {
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_reset
     #[cfg_attr(not(feature = "internals"), allow(dead_code))]
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.repeat_pos = 0;
         self.curr_pos = 0;
         self.last_long_pos = None;
@@ -610,7 +610,7 @@ impl<'a> OpusExtensionIterator<'a> {
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_set_frame_max
     #[cfg_attr(not(feature = "internals"), allow(dead_code))]
-    pub fn set_frame_max(&mut self, frame_max: i32) {
+    pub(crate) fn set_frame_max(&mut self, frame_max: i32) {
         self.frame_max = frame_max;
     }
 
@@ -701,7 +701,7 @@ impl<'a> OpusExtensionIterator<'a> {
     /// or `Err(Error::InvalidPacket)` on parse error.
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_next
-    pub fn next(&mut self) -> Result<Option<ExtensionRef>, Error> {
+    pub(crate) fn next(&mut self) -> Result<Option<ExtensionRef>, Error> {
         if self.curr_len < 0 {
             return Err(Error::InvalidPacket);
         }
@@ -789,7 +789,7 @@ impl<'a> OpusExtensionIterator<'a> {
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_find
     #[cfg(any(feature = "qext", feature = "dred"))]
-    pub fn find(&mut self, target_id: i32) -> Result<Option<ExtensionRef>, Error> {
+    pub(crate) fn find(&mut self, target_id: i32) -> Result<Option<ExtensionRef>, Error> {
         loop {
             match self.next()? {
                 None => return Ok(None),

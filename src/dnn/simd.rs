@@ -39,7 +39,7 @@ fn has_sse2_kernels(arch: Arch) -> bool {
 
 /// SIMD-accelerated dense float matrix-vector multiply.
 #[inline]
-pub fn sgemv(
+pub(crate) fn sgemv(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -84,7 +84,13 @@ pub fn sgemv(
 
 /// SIMD-accelerated sparse float matrix-vector multiply (8x4 block sparse).
 #[inline]
-pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], _arch: Arch) {
+pub(crate) fn sparse_sgemv8x4(
+    out: &mut [f32],
+    w: &[f32],
+    idx: &SparseIndex,
+    x: &[f32],
+    _arch: Arch,
+) {
     // The kernels write 8 outputs per group, read 32 weights per block and read x at the
     // positions the index lists.
     let rows = idx.rows();
@@ -120,7 +126,7 @@ pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32],
 
 /// SIMD-accelerated dense int8 matrix-vector multiply (8x4 blocking).
 #[inline]
-pub fn cgemv8x4(
+pub(crate) fn cgemv8x4(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -179,7 +185,7 @@ pub fn cgemv8x4(
 
 /// SIMD-accelerated sparse int8 matrix-vector multiply (8x4 block sparse).
 #[inline]
-pub fn sparse_cgemv8x4(
+pub(crate) fn sparse_cgemv8x4(
     out: &mut [f32],
     w: &[i8],
     idx: &SparseIndex,
@@ -282,7 +288,7 @@ pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
 /// On aarch64: broadcasts into NEON, calls sigmoid4_approx, extracts lane 0.
 /// On x86 with AVX2: broadcasts into __m256, calls sigmoid8_approx, extracts lane 0.
 #[inline]
-pub fn sigmoid_approx(x: f32, _arch: Arch) -> f32 {
+pub(crate) fn sigmoid_approx(x: f32, _arch: Arch) -> f32 {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         // SAFETY: this code compiles only for targets that enable NEON.
@@ -313,7 +319,7 @@ pub fn sigmoid_approx(x: f32, _arch: Arch) -> f32 {
 /// On aarch64: broadcasts into NEON, calls exp4_approx, extracts lane 0.
 /// On x86 with AVX2: broadcasts into __m256, calls exp8_approx, extracts lane 0.
 #[inline]
-pub fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
+pub(crate) fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         // SAFETY: this code compiles only for targets that enable NEON.
@@ -342,7 +348,7 @@ pub fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
 
 /// SIMD-accelerated batch tanh approximation.
 #[inline]
-pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
+pub(crate) fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         // SAFETY: this code compiles only for targets that enable NEON.
@@ -372,7 +378,7 @@ pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
 
 /// SIMD-accelerated batch sigmoid approximation.
 #[inline]
-pub fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
+pub(crate) fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         // SAFETY: this code compiles only for targets that enable NEON.
@@ -411,7 +417,7 @@ pub fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
 ///
 /// Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[inline]
-pub fn use_su_bias(arch: Arch) -> bool {
+pub(crate) fn use_su_bias(arch: Arch) -> bool {
     #[cfg(target_arch = "aarch64")]
     {
         let _ = arch;
@@ -433,7 +439,7 @@ pub fn use_su_bias(arch: Arch) -> bool {
 
 /// SIMD-accelerated batch softmax (unnormalized exp).
 #[inline]
-pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
+pub(crate) fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     {
         // SAFETY: this code compiles only for targets that enable NEON.

@@ -164,6 +164,12 @@ pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()
 // therefore have a feature of their own.
 #[cfg(feature = "hot-functions")]
 pub mod hot_functions {
+    use std::mem;
+
+    #[cfg(feature = "simd")]
+    use crate::celt::simd::op_pvq_search_in;
+    #[cfg(not(feature = "simd"))]
+    use crate::celt::vq::op_pvq_search_c_in;
     use crate::{
         arch::{Arch, opus_select_arch},
         celt::{
@@ -221,7 +227,7 @@ pub mod hot_functions {
         pub fn run(&mut self, frame: &mut [f32], n: i32) -> (i32, f32) {
             let encoder = &mut self.0;
             let analysis = encoder.analysis;
-            let mut scratch = std::mem::take(&mut encoder.scratch);
+            let mut scratch = mem::take(&mut encoder.scratch);
             let (mut pitch, mut gain, mut quantized_gain) = (0, 0.0, 0);
             celt_encoder::run_prefilter(
                 encoder,
@@ -260,11 +266,11 @@ pub mod hot_functions {
         /// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
         pub fn search(&mut self, x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
             #[cfg(feature = "simd")]
-            return crate::celt::simd::op_pvq_search_in(x, iy, k, n, arch, &mut self.0);
+            return op_pvq_search_in(x, iy, k, n, arch, &mut self.0);
             #[cfg(not(feature = "simd"))]
             {
                 let _ = arch;
-                crate::celt::vq::op_pvq_search_c_in(x, iy, k, n, &mut self.0)
+                op_pvq_search_c_in(x, iy, k, n, &mut self.0)
             }
         }
     }

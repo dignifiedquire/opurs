@@ -20,8 +20,8 @@ const GRU_1_STATE_SIZE: usize = 64;
 
 // --- Constants from pitchdnn.h ---
 
-pub const PITCH_MIN_PERIOD: usize = 32;
-pub const PITCH_MAX_PERIOD: usize = 256;
+pub(crate) const PITCH_MIN_PERIOD: usize = 32;
+pub(crate) const PITCH_MAX_PERIOD: usize = 256;
 pub const NB_XCORR_FEATURES: usize = PITCH_MAX_PERIOD - PITCH_MIN_PERIOD;
 
 // --- Model ---
@@ -195,7 +195,7 @@ impl PitchDNNState {
 /// One-shot PitchDNN model loading from a serialized weight blob.
 ///
 /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
-pub fn pitchdnn_load_model(st: &mut PitchDNNState, data: &[u8]) -> bool {
+pub(crate) fn pitchdnn_load_model(st: &mut PitchDNNState, data: &[u8]) -> bool {
     let Some(arrays) = parse_weights(data) else {
         return false;
     };

@@ -49,7 +49,7 @@ fn filter<const ORDER: usize, const BLOCK: usize>(r_lpc: &mut [f32], pred_coef: 
 }
 
 /// Upstream c: silk/float/LPC_analysis_filter_FLP.c:silk_LPC_analysis_filter_FLP
-pub fn silk_lpc_analysis_filter_flp(
+pub(crate) fn silk_lpc_analysis_filter_flp(
     r_lpc: &mut [f32],
     pred_coef: &[f32],
     s: &[f32],

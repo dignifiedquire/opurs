@@ -2,6 +2,8 @@
 
 #[cfg(feature = "qext")]
 use std::ffi::c_void;
+#[cfg(feature = "qext")]
+use std::slice;
 
 #[cfg(feature = "qext")]
 use libopus_sys::{
@@ -249,7 +251,7 @@ fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
         if ext.id == QEXT_EXTENSION_ID && ext.frame == 0 && !ext.data.is_null() && ext.len >= 0 {
             // SAFETY: C set `ext.data` to `ext.len` bytes inside `padding`, which is still
             // borrowed, and the checks above exclude a null pointer and a negative length.
-            let bytes = unsafe { std::slice::from_raw_parts(ext.data, ext.len as usize) }.to_vec();
+            let bytes = unsafe { slice::from_raw_parts(ext.data, ext.len as usize) }.to_vec();
             return Some(bytes);
         }
     }

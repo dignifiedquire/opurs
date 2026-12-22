@@ -11,6 +11,8 @@ use std::{
 use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::Qext;
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
+use opurs::internals::opus_select_arch;
 use opurs::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, FrameDuration, InbandFec, Input,
     PacketLoss, RateControl, SampleRate, custom,
@@ -440,7 +442,7 @@ fn dred_opus_encoding_allocates_nothing() {
 fn dred_encoding_allocates_nothing() {
     use opurs::internals::{DREDEnc, dred_compute_latents, dred_encode_silk_frame};
 
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut encoder = DREDEnc::new();
     encoder.init(48_000, 2);
     assert!(encoder.loaded, "DRED weights");

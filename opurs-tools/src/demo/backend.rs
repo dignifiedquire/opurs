@@ -147,7 +147,7 @@ mod rust_backend {
         packet::Packet,
     };
 
-    pub struct RustLibopusBackend;
+    pub(crate) struct RustLibopusBackend;
 
     /// Converts a C control value to a `u8` value type, or returns `None` for a value C rejects.
     fn narrow<T: TryFrom<u8, Error = Error>>(value: i32) -> Option<T> {
@@ -776,7 +776,7 @@ mod libopus {
     const OPUS_SET_QEXT_REQUEST: i32 = 4056;
     const OPUS_SET_IGNORE_EXTENSIONS_REQUEST: i32 = 4058;
 
-    pub struct UpstreamLibopusBackend;
+    pub(crate) struct UpstreamLibopusBackend;
 
     impl super::OpusBackendTrait for UpstreamLibopusBackend {
         type Encoder = *mut OpusEncoder;

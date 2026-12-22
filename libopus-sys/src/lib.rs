@@ -4,6 +4,7 @@
 #![allow(non_camel_case_types)]
 #![allow(non_snake_case)]
 #![allow(unsafe_code, reason = "declares the C API")]
+#![allow(clippy::absolute_paths, reason = "bindgen writes full paths")]
 
 pub const __WORDSIZE: u32 = 64;
 pub const __has_safe_buffers: u32 = 1;

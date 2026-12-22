@@ -3,7 +3,7 @@
 //! Upstream c: `silk/float/schur_FLP.c`
 
 /// Upstream c: silk/float/schur_FLP.c:silk_schur_FLP
-pub fn silk_schur_flp(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32 {
+pub(crate) fn silk_schur_flp(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32 {
     debug_assert!((0..=24).contains(&order));
     let order = order as usize;
     // C keeps these in one array of pairs, but as two arrays they are vectors.

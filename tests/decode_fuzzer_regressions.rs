@@ -1,3 +1,5 @@
+use std::panic;
+
 use opurs::{Bandwidth, Decoder, Input, SampleRate, packet::Packet};
 
 const MAX_FRAME_SAMP: i32 = 5760;
@@ -17,7 +19,7 @@ fn decode_fuzzer_crash_162fefed_does_not_panic() {
         0xa9, 0x44, 0x0e, 0x01,
     ];
 
-    let run = std::panic::catch_unwind(|| {
+    let run = panic::catch_unwind(|| {
         if data.len() < SETUP_BYTE_COUNT + 1 {
             return;
         }

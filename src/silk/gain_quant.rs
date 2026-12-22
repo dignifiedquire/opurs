@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/gain_quant.c`
 
+use std::cmp;
+
 use crate::silk::{
     define::{
         MAX_DELTA_GAIN_QUANT, MAX_QGAIN_DB, MIN_DELTA_GAIN_QUANT, MIN_QGAIN_DB, N_LEVELS_QGAIN,
@@ -29,7 +31,7 @@ const INV_SCALE_Q16: i32 =
 /// nb_subfr                   I     number of subframes
 /// ```
 /// Upstream c: silk/gain_quant.c:silk_gains_quant
-pub fn silk_gains_quant(
+pub(crate) fn silk_gains_quant(
     ind: &mut [i8],
     gain_q16: &mut [i32],
     prev_ind: &mut i8,
@@ -65,7 +67,7 @@ pub fn silk_gains_quant(
             /* Accumulate deltas */
             if ind > double_step_size_threshold {
                 *prev_ind += ind * 2 - double_step_size_threshold;
-                *prev_ind = std::cmp::min(*prev_ind, N_LEVELS_QGAIN - 1);
+                *prev_ind = cmp::min(*prev_ind, N_LEVELS_QGAIN - 1);
             } else {
                 *prev_ind += ind;
             }
@@ -77,7 +79,7 @@ pub fn silk_gains_quant(
         *out = ind;
 
         /* Scale and convert to linear scale */
-        *gain = silk_log2lin(std::cmp::min(
+        *gain = silk_log2lin(cmp::min(
             silk_smulwb(INV_SCALE_Q16, *prev_ind as i32) + OFFSET,
             3967, /* 3967 = 31 in Q7 */
         ));
@@ -95,11 +97,16 @@ pub fn silk_gains_quant(
 /// nb_subfr                   I     number of subframes
 /// ```
 /// Upstream c: silk/gain_quant.c:silk_gains_dequant
-pub fn silk_gains_dequant(gain_q16: &mut [i32], ind: &[i8], prev_ind: &mut i8, conditional: bool) {
+pub(crate) fn silk_gains_dequant(
+    gain_q16: &mut [i32],
+    ind: &[i8],
+    prev_ind: &mut i8,
+    conditional: bool,
+) {
     for (k, (out, &ind)) in gain_q16.iter_mut().zip(ind.iter()).enumerate() {
         if k == 0 && !conditional {
             /* Gain index is not allowed to go down more than 16 steps (~21.8 dB) */
-            *prev_ind = std::cmp::max(ind, *prev_ind - 16);
+            *prev_ind = cmp::max(ind, *prev_ind - 16);
         } else {
             /* Delta index */
             let ind_tmp = ind + MIN_DELTA_GAIN_QUANT;
@@ -115,7 +122,7 @@ pub fn silk_gains_dequant(gain_q16: &mut [i32], ind: &[i8], prev_ind: &mut i8, c
         *prev_ind = silk_limit(*prev_ind, 0, N_LEVELS_QGAIN - 1);
 
         /* Scale and convert to linear scale */
-        *out = silk_log2lin(std::cmp::min(
+        *out = silk_log2lin(cmp::min(
             silk_smulwb(INV_SCALE_Q16, *prev_ind as i32) + OFFSET,
             3967, /* 3967 = 31 in Q7 */
         ));
@@ -126,7 +133,7 @@ pub fn silk_gains_dequant(gain_q16: &mut [i32], ind: &[i8], prev_ind: &mut i8, c
 /// Compute unique identifier of gain indices vector
 /// Upstream c: silk/gain_quant.c:silk_gains_ID
 #[inline]
-pub fn silk_gains_id(ind: &[i8]) -> i32 {
+pub(crate) fn silk_gains_id(ind: &[i8]) -> i32 {
     assert!(ind.len() <= 4);
     let mut gains_id = 0;
 

@@ -11,8 +11,8 @@ use crate::silk::{
     typedefs::SILK_INT16_MAX,
 };
 
-pub const BIN_DIV_STEPS_A2NLSF_FIX: i32 = 3;
-pub const MAX_ITERATIONS_A2NLSF_FIX: i32 = 16;
+pub(crate) const BIN_DIV_STEPS_A2NLSF_FIX: i32 = 3;
+pub(crate) const MAX_ITERATIONS_A2NLSF_FIX: i32 = 16;
 #[inline]
 fn silk_a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
     let mut k: i32;
@@ -64,7 +64,7 @@ fn silk_a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: i32) {
     silk_a2nlsf_trans_poly(q, dd);
 }
 /// Upstream c: silk/A2NLSF.c:silk_A2NLSF
-pub fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
+pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     let mut _i: i32;
     let mut k: i32;
     let mut m: i32;

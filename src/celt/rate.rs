@@ -3,6 +3,9 @@
 //! Upstream C: `celt/rate.c`
 
 #[cfg(feature = "qext")]
+use std::mem;
+
+#[cfg(feature = "qext")]
 use crate::celt::entcode::ec_tell_frac;
 #[cfg(feature = "qext")]
 use crate::celt::entdec::ec_dec_icdf;
@@ -19,12 +22,12 @@ use crate::celt::{
     modes::OpusCustomMode,
 };
 
-pub const FINE_OFFSET: i32 = 21;
-pub const MAX_FINE_BITS: i32 = 8;
-pub const LOG_MAX_PSEUDO: i32 = 6;
-pub const QTHETA_OFFSET_TWOPHASE: i32 = 16;
-pub const QTHETA_OFFSET: i32 = 4;
-pub const ALLOC_STEPS: i32 = 6;
+pub(crate) const FINE_OFFSET: i32 = 21;
+pub(crate) const MAX_FINE_BITS: i32 = 8;
+pub(crate) const LOG_MAX_PSEUDO: i32 = 6;
+pub(crate) const QTHETA_OFFSET_TWOPHASE: i32 = 16;
+pub(crate) const QTHETA_OFFSET: i32 = 4;
+pub(crate) const ALLOC_STEPS: i32 = 6;
 
 const LOG2_FRAC_TABLE: [u8; 24] = [
     0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37,
@@ -108,7 +111,7 @@ fn interp_bits2pulses(
     fine_priority: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     encode: i32,
     prev: i32,
     signal_bandwidth: i32,
@@ -350,7 +353,7 @@ fn interp_bits2pulses(
 
 /// Upstream C: celt/rate.c:clt_compute_allocation
 #[allow(clippy::too_many_arguments)]
-pub fn clt_compute_allocation(
+pub(crate) fn clt_compute_allocation(
     m: &OpusCustomMode,
     start: i32,
     end: i32,
@@ -366,7 +369,7 @@ pub fn clt_compute_allocation(
     fine_priority: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     encode: i32,
     prev: i32,
     signal_bandwidth: i32,
@@ -533,7 +536,7 @@ const LAST_OTHER: [u8; 4] = [120, 112, 70, 0];
 ///
 /// Upstream C: celt/rate.c:ec_enc_depth
 #[cfg(feature = "qext")]
-fn ec_enc_depth(enc: &mut EcCtx, depth: i32, cap: i32, last: &mut i32) {
+fn ec_enc_depth(enc: &mut EcCtx<'_>, depth: i32, cap: i32, last: &mut i32) {
     let mut sym = 3;
     if depth == *last {
         sym = 2;
@@ -561,7 +564,7 @@ fn ec_enc_depth(enc: &mut EcCtx, depth: i32, cap: i32, last: &mut i32) {
 ///
 /// Upstream C: celt/rate.c:ec_dec_depth
 #[cfg(feature = "qext")]
-fn ec_dec_depth(dec: &mut EcCtx, cap: i32, last: &mut i32) -> i32 {
+fn ec_dec_depth(dec: &mut EcCtx<'_>, cap: i32, last: &mut i32) -> i32 {
     let sym = if *last == 0 {
         let s = ec_dec_icdf(dec, &LAST_ZERO, 7);
         if s == 2 { 3 } else { s }
@@ -601,8 +604,8 @@ fn median_of_5_val16(x: &[f32]) -> f32 {
         (x[3], x[4])
     };
     if t0 > t3 {
-        std::mem::swap(&mut t0, &mut t3);
-        std::mem::swap(&mut t1, &mut t4);
+        mem::swap(&mut t0, &mut t3);
+        mem::swap(&mut t1, &mut t4);
     }
     if t2 > t1 {
         if t1 < t3 { t2.min(t3) } else { t4.min(t1) }
@@ -630,7 +633,7 @@ fn median_of_5_val16(x: &[f32]) -> f32 {
 /// Upstream C: celt/rate.c:clt_compute_extra_allocation
 #[cfg(feature = "qext")]
 #[allow(clippy::too_many_arguments)]
-pub fn clt_compute_extra_allocation(
+pub(crate) fn clt_compute_extra_allocation(
     m: &OpusCustomMode,
     qext_mode: Option<&OpusCustomMode>,
     start: i32,
@@ -643,7 +646,7 @@ pub fn clt_compute_extra_allocation(
     extra_equant: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     tone_freq: f32,
     toneishness: f32,
 ) {

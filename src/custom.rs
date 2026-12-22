@@ -1,5 +1,8 @@
 //! The Opus Custom codec: CELT frames without the Opus layer.
 
+#[cfg(feature = "internals")]
+use std::mem;
+
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
@@ -331,7 +334,7 @@ impl Decoder {
     #[cfg(feature = "internals")]
     #[doc(hidden)]
     pub fn take_error(&mut self) -> i32 {
-        std::mem::take(&mut self.celt.error)
+        mem::take(&mut self.celt.error)
     }
 }
 

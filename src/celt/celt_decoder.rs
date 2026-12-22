@@ -2,10 +2,19 @@
 //!
 //! Upstream C: `celt/celt_decoder.c`
 
+use std::cmp::Ordering;
+
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::float2int;
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
+#[cfg(feature = "qext")]
+use crate::celt::{modes::data_96000::NB_QEXT_BANDS, rate::clt_compute_extra_allocation};
+#[cfg(feature = "deep-plc")]
+use crate::dnn::{
+    freq::FRAME_SIZE,
+    lpcnet::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update},
+};
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
@@ -37,7 +46,7 @@ const CELT_SIG_SCALE: f32 = 32768.0;
 
 #[derive(Clone)]
 #[repr(C)]
-pub struct OpusCustomDecoder {
+pub(crate) struct OpusCustomDecoder {
     // TODO: a lot of the stuff from the mode should become constants
     // we only have one "opus custom mode" after all
     pub(crate) mode: &'static OpusCustomMode,
@@ -88,7 +97,7 @@ pub struct OpusCustomDecoder {
     pub(crate) qext_scale: i32,
     /// QEXT: old band energies for extension bands
     #[cfg(feature = "qext")]
-    pub(crate) qext_old_band_e: [f32; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS],
+    pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
 #[cfg(feature = "qext")]
@@ -101,9 +110,9 @@ fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
     }
 }
 
-pub const PLC_PITCH_LAG_MAX: i32 = 720;
-pub const PLC_PITCH_LAG_MIN: i32 = 100;
-pub const DECODE_BUFFER_SIZE: usize = 2048;
+pub(crate) const PLC_PITCH_LAG_MAX: i32 = 720;
+pub(crate) const PLC_PITCH_LAG_MIN: i32 = 100;
+pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
 /// Scratch values the concealment's excitation filters need. The windowed autocorrelation and the
 /// IIR filter use it too, the filter for up to N + overlap + LPC_ORDER values.
 #[cfg(not(feature = "qext"))]
@@ -189,7 +198,7 @@ const FRAME_DRED: i32 = 5;
 #[cfg(feature = "deep-plc")]
 const PLC_UPDATE_FRAMES: usize = 4;
 #[cfg(feature = "deep-plc")]
-const PLC_UPDATE_SAMPLES: usize = PLC_UPDATE_FRAMES * crate::dnn::freq::FRAME_SIZE;
+const PLC_UPDATE_SAMPLES: usize = PLC_UPDATE_FRAMES * FRAME_SIZE;
 #[cfg(feature = "deep-plc")]
 const SINC_ORDER: usize = 48;
 /// The 3:1 resampling filter between 48 kHz and 16 kHz.
@@ -253,7 +262,7 @@ const SINC_FILTER: [f32; SINC_ORDER + 1] = [
 /// over memory.
 ///
 /// Upstream C: celt/celt_decoder.c:validate_celt_decoder
-pub fn validate_celt_decoder(st: &OpusCustomDecoder) {
+pub(crate) fn validate_celt_decoder(st: &OpusCustomDecoder) {
     #[cfg(feature = "qext")]
     debug_assert!(st.mode.fs == 48000 || st.mode.fs == 96000);
     #[cfg(not(feature = "qext"))]
@@ -286,7 +295,10 @@ pub fn validate_celt_decoder(st: &OpusCustomDecoder) {
 /// output downsampling factor from the caller sample rate.
 ///
 /// Upstream C: celt/celt_decoder.c:celt_decoder_init
-pub fn celt_decoder_init(sampling_rate: i32, channels: usize) -> Result<OpusCustomDecoder, i32> {
+pub(crate) fn celt_decoder_init(
+    sampling_rate: i32,
+    channels: usize,
+) -> Result<OpusCustomDecoder, i32> {
     #[cfg(feature = "qext")]
     let (mode, downsample) = if sampling_rate == 96000 {
         (
@@ -379,7 +391,7 @@ fn opus_custom_decoder_init(
         #[cfg(feature = "qext")]
         qext_scale,
         #[cfg(feature = "qext")]
-        qext_old_band_e: [0.0; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS],
+        qext_old_band_e: [0.0; 2 * NB_QEXT_BANDS],
     };
 
     st.reset();
@@ -395,7 +407,7 @@ impl OpusCustomDecoder {
     /// channels, overlap, downsample, start, end, signalling, disable_inv, arch).
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl (OPUS_RESET_STATE path)
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.rng = 0;
         self.error = 0;
         self.last_pitch_index = 0;
@@ -622,7 +634,7 @@ fn celt_synthesis(
     let n = (mode.short_mdct_size << lm) as usize;
     let m_stride: i32 = (1) << lm;
     #[cfg(feature = "qext")]
-    let qext_stride = crate::celt::modes::data_96000::NB_QEXT_BANDS;
+    let qext_stride = NB_QEXT_BANDS;
     #[cfg(feature = "qext")]
     if mode.fs != 96000 {
         qext_end = 2;
@@ -714,7 +726,7 @@ fn tf_decode(
     is_transient: i32,
     tf_res: &mut [i32],
     lm: i32,
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
 ) {
     let mut curr: i32;
     let mut tf_select: i32;
@@ -848,7 +860,7 @@ fn prefilter_and_fold(st: &mut OpusCustomDecoder, n_i32: i32) {
 /// Upstream C: celt/celt_decoder.c:update_plc_state
 #[cfg(feature = "deep-plc")]
 fn update_plc_state(
-    lpcnet: &mut crate::dnn::lpcnet::LPCNetPLCState,
+    lpcnet: &mut LPCNetPLCState,
     decode_mem: &[f32],
     chan_stride: usize,
     plc_preemphasis_mem: &mut f32,
@@ -883,7 +895,7 @@ fn update_plc_state(
     let fec_read_pos = lpcnet.fec_read_pos;
     let fec_skip = lpcnet.fec_skip;
     for frame in buf16k.chunks_exact(FRAME_SIZE) {
-        crate::dnn::lpcnet::lpcnet_plc_update(lpcnet, frame);
+        lpcnet_plc_update(lpcnet, frame);
     }
     lpcnet.fec_read_pos = fec_read_pos;
     lpcnet.fec_skip = fec_skip;
@@ -896,7 +908,7 @@ fn celt_decode_lost(
     st: &mut OpusCustomDecoder,
     n_i32: i32,
     lm: i32,
-    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut crate::dnn::lpcnet::LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut LPCNetPLCState>,
 ) {
     let channels: i32 = st.channels as i32;
     let mode = st.mode;
@@ -1262,7 +1274,7 @@ fn celt_decode_lost(
                     i += 1;
                 }
             }
-            if s1.partial_cmp(&(0.2f32 * s2)) != Some(std::cmp::Ordering::Greater) {
+            if s1.partial_cmp(&(0.2f32 * s2)) != Some(Ordering::Greater) {
                 let mut i = 0;
                 while i < extrapolation_len {
                     st.decode_mem[ch_off + decode_buffer_size - n + i as usize] = 0.0;
@@ -1307,11 +1319,7 @@ fn celt_decode_lost(
             }
             while st.plc_fill < samples_needed16k {
                 let fill = st.plc_fill;
-                crate::dnn::lpcnet::lpcnet_plc_conceal(
-                    lpcnet,
-                    &mut st.plc_pcm[fill..fill + FRAME_SIZE],
-                    st.arch,
-                );
+                lpcnet_plc_conceal(lpcnet, &mut st.plc_pcm[fill..fill + FRAME_SIZE], st.arch);
                 st.plc_fill += FRAME_SIZE;
             }
             let buf = &mut st.decode_mem[..chan_stride];
@@ -1376,14 +1384,14 @@ fn celt_decode_lost(
     st.last_frame_type = curr_frame_type;
 }
 /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec / celt_decode_with_ec_dred
-pub fn celt_decode_with_ec(
+pub(crate) fn celt_decode_with_ec(
     st: &mut OpusCustomDecoder,
     data: Option<&[u8]>,
     pcm: &mut [f32],
     mut frame_size: i32,
-    dec: Option<&mut EcDec>,
+    dec: Option<&mut EcDec<'_>>,
     accum: i32,
-    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut crate::dnn::lpcnet::LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
 ) -> i32 {
     #[cfg(feature = "qext")]
@@ -1616,7 +1624,7 @@ fn celt_decode_body(
     st: &mut OpusCustomDecoder,
     pcm: &mut [f32],
     frame_size: i32,
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
     accum: i32,
     channels: i32,
     coded_channels: i32,
@@ -1788,13 +1796,13 @@ fn celt_decode_body(
     #[cfg(feature = "qext")]
     let mut qext_dual_stereo: i32 = 0;
     #[cfg(feature = "qext")]
-    let _qext_band_e = [0.0f32; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let _qext_band_e = [0.0f32; 2 * NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
-    let _qext_band_log_e = [0.0f32; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let _qext_band_log_e = [0.0f32; 2 * NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
     let mut ext_dec_buf: Vec<u8>;
     #[cfg(feature = "qext")]
-    let mut ext_dec: EcDec;
+    let mut ext_dec: EcDec<'_>;
     #[cfg(feature = "qext")]
     let qext_mode: Option<OpusCustomMode>;
     #[cfg(feature = "qext")]
@@ -1953,19 +1961,19 @@ fn celt_decode_body(
     // QEXT: Compute extra allocation and decode QEXT fine energy
     // The mode's 21 bands and the QEXT bands.
     #[cfg(feature = "qext")]
-    let extra_len = nb_ebands as usize + crate::celt::modes::data_96000::NB_QEXT_BANDS;
+    let extra_len = nb_ebands as usize + NB_QEXT_BANDS;
     #[cfg(feature = "qext")]
-    let mut extra_pulses = [0i32; 21 + crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let mut extra_pulses = [0i32; 21 + NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
     let extra_pulses = &mut extra_pulses[..extra_len];
     #[cfg(feature = "qext")]
-    let mut extra_quant = [0i32; 21 + crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let mut extra_quant = [0i32; 21 + NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
     let extra_quant = &mut extra_quant[..extra_len];
     #[cfg(feature = "qext")]
     {
         let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(dec) as i32 - 1;
-        crate::celt::rate::clt_compute_extra_allocation(
+        clt_compute_extra_allocation(
             mode,
             qext_mode.as_ref(),
             start,

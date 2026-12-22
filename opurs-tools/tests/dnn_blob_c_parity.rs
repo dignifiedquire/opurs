@@ -3,6 +3,8 @@
 
 mod test_common;
 
+use std::{array, f32::consts::TAU, ptr};
+
 use opurs::internals::{
     Arch, LPCNetPLCState, LinearLayer, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, compute_linear,
     lpcnet_plc_conceal, lpcnet_plc_load_model, lpcnet_plc_update, opus_select_arch, parse_weights,
@@ -13,16 +15,20 @@ use test_common::TestRng;
 mod c {
     use std::ffi::{c_int, c_void};
 
-    pub use libopus_sys::{
+    pub(crate) use libopus_sys::{
         opus_dnn_compute_float_layer, opus_dnn_plc_state_size, opus_dnn_weights_blob_size,
         opus_dnn_write_weights_blob,
     };
 
     unsafe extern "C" {
-        pub fn lpcnet_plc_init(st: *mut c_void) -> c_int;
-        pub fn lpcnet_plc_load_model(st: *mut c_void, data: *const c_void, len: c_int) -> c_int;
-        pub fn lpcnet_plc_update(st: *mut c_void, pcm: *mut i16) -> c_int;
-        pub fn lpcnet_plc_conceal(st: *mut c_void, pcm: *mut i16) -> c_int;
+        pub(crate) fn lpcnet_plc_init(st: *mut c_void) -> c_int;
+        pub(crate) fn lpcnet_plc_load_model(
+            st: *mut c_void,
+            data: *const c_void,
+            len: c_int,
+        ) -> c_int;
+        pub(crate) fn lpcnet_plc_update(st: *mut c_void, pcm: *mut i16) -> c_int;
+        pub(crate) fn lpcnet_plc_conceal(st: *mut c_void, pcm: *mut i16) -> c_int;
     }
 }
 
@@ -35,11 +41,11 @@ fn is_lost(frame: usize) -> bool {
 }
 
 fn generate_frame(frame: usize) -> [i16; FRAME_SIZE] {
-    std::array::from_fn(|i| {
+    array::from_fn(|i| {
         let t = (frame * FRAME_SIZE + i) as f32 / 16000.0;
         let pitch = 140.0 + 30.0 * (4.0 * t).sin();
         let voiced: f32 = (1..12)
-            .map(|k| (std::f32::consts::TAU * pitch * k as f32 * t).sin() / k as f32)
+            .map(|k| (TAU * pitch * k as f32 * t).sin() / k as f32)
             .sum();
         (6000.0 * (0.6 + 0.4 * (9.0 * t).sin()) * voiced) as i16
     })
@@ -162,7 +168,7 @@ fn assert_float_layer_matches_c(
     arch: Arch,
 ) {
     let inputs = input.len();
-    let c_idx = idx.as_ref().map_or(std::ptr::null(), |idx| idx.as_ptr());
+    let c_idx = idx.as_ref().map_or(ptr::null(), |idx| idx.as_ptr());
     let weights_idx = idx.clone().map_or_else(SparseIndex::default, |idx| {
         SparseIndex::new(idx, outputs, inputs).expect("a valid index")
     });

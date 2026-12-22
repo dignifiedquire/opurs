@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// Upstream c: silk/float/process_gains_FLP.c:silk_process_gains_FLP
-pub fn silk_process_gains_flp(
+pub(crate) fn silk_process_gains_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,
     cond_coding: i32,

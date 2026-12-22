@@ -10,7 +10,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/stereo_find_predictor.c:silk_stereo_find_predictor
-pub fn silk_stereo_find_predictor(
+pub(crate) fn silk_stereo_find_predictor(
     ratio_q14: &mut i32,
     x: &[i16],
     y: &[i16],

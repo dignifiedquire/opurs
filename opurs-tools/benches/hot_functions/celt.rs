@@ -157,12 +157,12 @@ fn create_c_mode() -> *const c::OpusCustomMode {
 }
 
 /// Returns the C tier of the CPU.
-pub fn select_c_arch() -> i32 {
+pub(crate) fn select_c_arch() -> i32 {
     // SAFETY: the function takes no arguments and only queries the CPU.
     unsafe { c::opurs_hot_arch() }
 }
 
-pub fn bench_dc_reject(c: &mut Criterion) {
+pub(crate) fn bench_dc_reject(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let pcm = signal.to_float();
         let inputs: Vec<&[f32]> = signal.frames(&pcm);
@@ -190,7 +190,7 @@ pub fn bench_dc_reject(c: &mut Criterion) {
     }
 }
 
-pub fn bench_hp_cutoff(c: &mut Criterion) {
+pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
     let (arch, c_arch) = (opus_select_arch(), select_c_arch());
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let pcm = signal.to_float();
@@ -232,7 +232,7 @@ pub fn bench_hp_cutoff(c: &mut Criterion) {
     }
 }
 
-pub fn bench_downmix_and_resample(c: &mut Criterion) {
+pub(crate) fn bench_downmix_and_resample(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let inputs: Vec<&[i16]> = signal.frames(&signal.pcm);
         // The output is at 24 kHz, and its length counts at that rate.
@@ -274,7 +274,7 @@ pub fn bench_downmix_and_resample(c: &mut Criterion) {
     }
 }
 
-pub fn bench_celt_preemphasis(c: &mut Criterion) {
+pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let pcm = signal.to_float();
         let inputs: Vec<&[f32]> = signal.frames(&pcm);
@@ -309,7 +309,7 @@ pub fn bench_celt_preemphasis(c: &mut Criterion) {
     }
 }
 
-pub fn bench_transient_analysis(c: &mut Criterion) {
+pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let inputs = interleave_windows(&signal.preemphasize());
         let [n, channels] = black_box([(FRAME_SIZE + OVERLAP) as i32, signal.channels as i32]);
@@ -362,7 +362,7 @@ fn interleave_windows(signal: &[Vec<f32>]) -> Vec<Vec<f32>> {
         .collect()
 }
 
-pub fn bench_pitch_downsample(c: &mut Criterion) {
+pub(crate) fn bench_pitch_downsample(c: &mut Criterion) {
     let (arch, c_arch) = (opus_select_arch(), select_c_arch());
     let len = black_box((MAX_PERIOD + FRAME_SIZE) / 2);
     let factor = black_box(2);
@@ -405,7 +405,7 @@ pub fn bench_pitch_downsample(c: &mut Criterion) {
     }
 }
 
-pub fn bench_run_prefilter(c: &mut Criterion) {
+pub(crate) fn bench_run_prefilter(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let inputs = interleave_windows(&signal.preemphasize());
         let n = black_box(FRAME_SIZE as i32);
@@ -439,7 +439,7 @@ pub fn bench_run_prefilter(c: &mut Criterion) {
     }
 }
 
-pub fn bench_opus_fft(c: &mut Criterion) {
+pub(crate) fn bench_opus_fft(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
     let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
@@ -474,7 +474,7 @@ pub fn bench_opus_fft(c: &mut Criterion) {
     }
 }
 
-pub fn bench_mdct_forward(c: &mut Criterion) {
+pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
     let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
@@ -514,7 +514,7 @@ pub fn bench_mdct_forward(c: &mut Criterion) {
     }
 }
 
-pub fn bench_mdct_backward(c: &mut Criterion) {
+pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
     let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
@@ -567,7 +567,7 @@ pub fn bench_mdct_backward(c: &mut Criterion) {
     }
 }
 
-pub fn bench_op_pvq_search(c: &mut Criterion) {
+pub(crate) fn bench_op_pvq_search(c: &mut Criterion) {
     let (arch, c_arch) = (opus_select_arch(), select_c_arch());
     for case in PVQ_CASES {
         let inputs = case.unit_vectors();
@@ -616,7 +616,7 @@ pub fn bench_op_pvq_search(c: &mut Criterion) {
     }
 }
 
-pub fn bench_encode_pulses(c: &mut Criterion) {
+pub(crate) fn bench_encode_pulses(c: &mut Criterion) {
     for case in PVQ_CASES {
         compare(
             c,
@@ -650,7 +650,7 @@ pub fn bench_encode_pulses(c: &mut Criterion) {
     }
 }
 
-pub fn bench_decode_pulses(c: &mut Criterion) {
+pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
     for case in PVQ_CASES {
         let vectors = case.pulse_vectors();
         let inputs: Vec<[u8; PULSES_CAPACITY]> = vectors
@@ -701,7 +701,7 @@ pub fn bench_decode_pulses(c: &mut Criterion) {
     }
 }
 
-pub fn bench_bits2pulses(c: &mut Criterion) {
+pub(crate) fn bench_bits2pulses(c: &mut Criterion) {
     const BUDGETS: usize = 8;
 
     let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
@@ -739,7 +739,7 @@ pub fn bench_bits2pulses(c: &mut Criterion) {
     );
 }
 
-pub fn bench_quant_all_bands(c: &mut Criterion) {
+pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
     // The bit allocation of one frame of the clip at 64 kbps, in eighths of a bit.
     const ALLOCATION: [i32; BANDS] = [
         421, 671, 569, 327, 289, 271, 253, 235, 459, 423, 387, 351, 662, 574, 502, 661, 553, 605,
@@ -861,7 +861,7 @@ pub fn bench_quant_all_bands(c: &mut Criterion) {
     );
 }
 
-pub fn bench_deemphasis(c: &mut Criterion) {
+pub(crate) fn bench_deemphasis(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let inputs: Vec<Vec<f32>> = interleave_windows(&signal.preemphasize());
         let stride = FRAME_SIZE + OVERLAP;
@@ -909,7 +909,7 @@ pub fn bench_deemphasis(c: &mut Criterion) {
     }
 }
 
-pub fn bench_soft_clip(c: &mut Criterion) {
+pub(crate) fn bench_soft_clip(c: &mut Criterion) {
     let c_arch = select_c_arch();
     let signal = Signal::read_music();
     for (label, gain) in [("stereo", 1.0), ("stereo_clipping", 5.0)] {
@@ -945,7 +945,7 @@ pub fn bench_soft_clip(c: &mut Criterion) {
     }
 }
 
-pub fn bench_float2int16(c: &mut Criterion) {
+pub(crate) fn bench_float2int16(c: &mut Criterion) {
     let (arch, c_arch) = (opus_select_arch(), select_c_arch());
     for signal in [Signal::read_music(), Signal::read_speech()] {
         // The decoder's samples are not whole numbers of 16-bit steps.

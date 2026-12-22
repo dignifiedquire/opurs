@@ -1,6 +1,6 @@
 //! Focused regressions from vector parity failures.
 
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use opurs_tools::demo::{
     Application, Channels, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, OpusBackend,
@@ -12,7 +12,7 @@ const TESTVECTOR11_PREFIX_SECONDS: usize = 3;
 fn testvector11_pcm_prefix() -> Vec<u8> {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../opus_newvectors/testvector11.dec");
-    let pcm = std::fs::read(&path).unwrap_or_else(|e| {
+    let pcm = fs::read(&path).unwrap_or_else(|e| {
         panic!(
             "reading {} failed (required for vector regression tests): {e}",
             path.display()

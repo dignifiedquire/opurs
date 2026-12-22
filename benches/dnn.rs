@@ -6,6 +6,11 @@
 mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+use opurs::internals::{
+    SparseIndex, cgemv8x4, cgemv8x4_scalar, opus_select_arch, sgemv, sgemv_scalar, softmax,
+    softmax_scalar, sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4,
+    sparse_sgemv8x4_scalar, vec_sigmoid, vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
+};
 use rand_core::Rng;
 use test_rng::TestRng;
 
@@ -28,7 +33,7 @@ fn generate_weights_i8(n: usize, seed: u32) -> Vec<i8> {
 }
 
 fn bench_vec_tanh(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("dnn_vec_tanh");
     for &n in &[64, 128, 256, 512, 1024] {
         let x = generate_signal(n, 42);
@@ -36,7 +41,7 @@ fn bench_vec_tanh(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                opurs::internals::vec_tanh_scalar(&mut y, black_box(&x));
+                vec_tanh_scalar(&mut y, black_box(&x));
                 black_box(&y);
             })
         });
@@ -44,7 +49,7 @@ fn bench_vec_tanh(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                opurs::internals::vec_tanh(&mut y, black_box(&x), arch);
+                vec_tanh(&mut y, black_box(&x), arch);
                 black_box(&y);
             })
         });
@@ -53,7 +58,7 @@ fn bench_vec_tanh(c: &mut Criterion) {
 }
 
 fn bench_vec_sigmoid(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("dnn_vec_sigmoid");
     for &n in &[64, 128, 256, 512, 1024] {
         let x = generate_signal(n, 123);
@@ -61,7 +66,7 @@ fn bench_vec_sigmoid(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                opurs::internals::vec_sigmoid_scalar(&mut y, black_box(&x));
+                vec_sigmoid_scalar(&mut y, black_box(&x));
                 black_box(&y);
             })
         });
@@ -69,7 +74,7 @@ fn bench_vec_sigmoid(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                opurs::internals::vec_sigmoid(&mut y, black_box(&x), arch);
+                vec_sigmoid(&mut y, black_box(&x), arch);
                 black_box(&y);
             })
         });
@@ -78,7 +83,7 @@ fn bench_vec_sigmoid(c: &mut Criterion) {
 }
 
 fn bench_softmax(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("dnn_softmax");
     for &n in &[64, 128, 256, 512, 1024] {
         let x = generate_signal(n, 77);
@@ -86,7 +91,7 @@ fn bench_softmax(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                opurs::internals::softmax_scalar(&mut y, black_box(&x));
+                softmax_scalar(&mut y, black_box(&x));
                 black_box(&y);
             })
         });
@@ -94,7 +99,7 @@ fn bench_softmax(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                opurs::internals::softmax(&mut y, black_box(&x), arch);
+                softmax(&mut y, black_box(&x), arch);
                 black_box(&y);
             })
         });
@@ -103,7 +108,7 @@ fn bench_softmax(c: &mut Criterion) {
 }
 
 fn bench_sgemv(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("dnn_sgemv");
     for &(rows, cols) in &[(64, 64), (128, 64), (256, 128), (512, 256)] {
         let weights = generate_signal(rows * cols, 42);
@@ -116,7 +121,7 @@ fn bench_sgemv(c: &mut Criterion) {
             |b, &(rows, cols)| {
                 let mut out = vec![0.0f32; rows];
                 b.iter(|| {
-                    opurs::internals::sgemv_scalar(
+                    sgemv_scalar(
                         &mut out,
                         black_box(&weights),
                         rows,
@@ -135,7 +140,7 @@ fn bench_sgemv(c: &mut Criterion) {
             |b, &(rows, cols)| {
                 let mut out = vec![0.0f32; rows];
                 b.iter(|| {
-                    opurs::internals::sgemv(
+                    sgemv(
                         &mut out,
                         black_box(&weights),
                         rows,
@@ -153,7 +158,7 @@ fn bench_sgemv(c: &mut Criterion) {
 }
 
 fn bench_cgemv8x4(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("dnn_cgemv8x4");
     for &(rows, cols) in &[(64, 64), (128, 64), (256, 128), (512, 256)] {
         let w = generate_weights_i8(rows * cols, 42);
@@ -167,14 +172,7 @@ fn bench_cgemv8x4(c: &mut Criterion) {
             |b, &(rows, cols)| {
                 let mut out = vec![0.0f32; rows];
                 b.iter(|| {
-                    opurs::internals::cgemv8x4_scalar(
-                        &mut out,
-                        black_box(&w),
-                        &scale,
-                        rows,
-                        cols,
-                        black_box(&x),
-                    );
+                    cgemv8x4_scalar(&mut out, black_box(&w), &scale, rows, cols, black_box(&x));
                     black_box(&out);
                 })
             },
@@ -186,7 +184,7 @@ fn bench_cgemv8x4(c: &mut Criterion) {
             |b, &(rows, cols)| {
                 let mut out = vec![0.0f32; rows];
                 b.iter(|| {
-                    opurs::internals::cgemv8x4(
+                    cgemv8x4(
                         &mut out,
                         black_box(&w),
                         &scale,
@@ -204,7 +202,7 @@ fn bench_cgemv8x4(c: &mut Criterion) {
 }
 
 fn bench_sparse_sgemv8x4(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("dnn_sparse_sgemv8x4");
     // Sparse format: for each 8-row block, idx has [cols_count, col0, col1, ...].
     // Each col entry indexes into x at groups of 4.
@@ -222,20 +220,14 @@ fn bench_sparse_sgemv8x4(c: &mut Criterion) {
                 idx.push(((j * 4) % cols) as i32);
             }
         }
-        let sparse = opurs::internals::SparseIndex::new(idx.clone(), rows, cols)
-            .expect("the benchmark index is valid");
+        let sparse =
+            SparseIndex::new(idx.clone(), rows, cols).expect("the benchmark index is valid");
         let label = format!("{}x{}_d{}", rows, cols, density);
 
         group.bench_with_input(BenchmarkId::new("scalar", &label), &rows, |b, &rows| {
             let mut out = vec![0.0f32; rows];
             b.iter(|| {
-                opurs::internals::sparse_sgemv8x4_scalar(
-                    &mut out,
-                    black_box(&w),
-                    &idx,
-                    rows,
-                    black_box(&x),
-                );
+                sparse_sgemv8x4_scalar(&mut out, black_box(&w), &idx, rows, black_box(&x));
                 black_box(&out);
             })
         });
@@ -243,13 +235,7 @@ fn bench_sparse_sgemv8x4(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("dispatch", &label), &rows, |b, &rows| {
             let mut out = vec![0.0f32; rows];
             b.iter(|| {
-                opurs::internals::sparse_sgemv8x4(
-                    &mut out,
-                    black_box(&w),
-                    &sparse,
-                    black_box(&x),
-                    arch,
-                );
+                sparse_sgemv8x4(&mut out, black_box(&w), &sparse, black_box(&x), arch);
                 black_box(&out);
             })
         });
@@ -258,7 +244,7 @@ fn bench_sparse_sgemv8x4(c: &mut Criterion) {
 }
 
 fn bench_sparse_cgemv8x4(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("dnn_sparse_cgemv8x4");
     for &(rows, cols, density) in &[(64, 64, 4), (128, 64, 8), (256, 128, 8)] {
         let cols_per_block = density;
@@ -274,14 +260,14 @@ fn bench_sparse_cgemv8x4(c: &mut Criterion) {
                 idx.push(((j * 4) % cols) as i32);
             }
         }
-        let sparse = opurs::internals::SparseIndex::new(idx.clone(), rows, cols)
-            .expect("the benchmark index is valid");
+        let sparse =
+            SparseIndex::new(idx.clone(), rows, cols).expect("the benchmark index is valid");
         let label = format!("{}x{}_d{}", rows, cols, density);
 
         group.bench_with_input(BenchmarkId::new("scalar", &label), &rows, |b, &rows| {
             let mut out = vec![0.0f32; rows];
             b.iter(|| {
-                opurs::internals::sparse_cgemv8x4_scalar(
+                sparse_cgemv8x4_scalar(
                     &mut out,
                     black_box(&w),
                     &idx,
@@ -297,7 +283,7 @@ fn bench_sparse_cgemv8x4(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("dispatch", &label), &rows, |b, &rows| {
             let mut out = vec![0.0f32; rows];
             b.iter(|| {
-                opurs::internals::sparse_cgemv8x4(
+                sparse_cgemv8x4(
                     &mut out,
                     black_box(&w),
                     &sparse,
