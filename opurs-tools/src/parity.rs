@@ -136,7 +136,7 @@ pub enum DecoderOp {
     DredParse {
         /// The packet carrying the DRED extension.
         packet: Vec<u8>,
-        /// The most DRED samples needed, at `sampling_rate`, up to `i32::MAX` as C takes.
+        /// The most DRED samples needed at `sampling_rate`, at most `i32::MAX`.
         max_dred_samples: usize,
         /// The rate of `max_dred_samples` and of the returned offsets.
         sampling_rate: SampleRate,
@@ -149,8 +149,8 @@ pub enum DecoderOp {
     /// Conceals lost audio from the pair's DRED state.
     #[cfg(feature = "dred")]
     DredDecode {
-        /// Samples from the start of the concealed audio to the start of the DRED packet, up to
-        /// `i32::MAX` as C takes.
+        /// Samples from the start of the concealed audio to the start of the DRED packet, at most
+        /// `i32::MAX`.
         dred_offset: usize,
         /// The output sample format.
         format: SampleFormat,
