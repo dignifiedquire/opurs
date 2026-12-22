@@ -72,9 +72,18 @@ pub fn silk_decode_core(
     xq: &mut [i16],
     pulses: &[i16],
 ) {
+    // Only voiced subframes use the long-term prediction buffers, including the first two after a
+    // loss in voiced speech.
+    let is_voiced = ps_dec.indices.signal_type as i32 == TYPE_VOICED
+        || ps_dec.loss_cnt != 0 && ps_dec.prev_signal_type == TYPE_VOICED;
     // Max sizes: ltp_mem_length=320, frame_length=320, subfr_length=80
-    let mut s_ltp = [0i16; MAX_FRAME_LENGTH];
-    let mut s_ltp_q15 = [0i32; 2 * MAX_FRAME_LENGTH];
+    let mut ltp_buffers;
+    let (s_ltp, s_ltp_q15): (&mut [i16], &mut [i32]) = if is_voiced {
+        ltp_buffers = ([0i16; MAX_FRAME_LENGTH], [0i32; 2 * MAX_FRAME_LENGTH]);
+        (&mut ltp_buffers.0, &mut ltp_buffers.1)
+    } else {
+        (&mut [], &mut [])
+    };
     let mut res_q14 = [0i32; MAX_SUB_FRAME_LENGTH];
     let mut s_lpc_q14 = [0i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER];
 

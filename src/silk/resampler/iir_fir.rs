@@ -9,7 +9,8 @@ use super::{
     up2_hq::{ResamplerUp2HqState, silk_resampler_private_up2_hq},
 };
 use crate::silk::{
-    resampler::{RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams},
+    define::MAX_FS_KHZ,
+    resampler::{RESAMPLER_MAX_BATCH_SIZE_MS, ResamplerParams},
     sigproc_fix::{silk_rshift_round, silk_sat16},
 };
 
@@ -66,19 +67,25 @@ fn silk_resampler_private_iir_fir_interpol<'a>(
     out
 }
 
+/// The filter's history followed by a batch of input samples at twice their rate.
+///
+/// Only inputs of at most `MAX_FS_KHZ` are upsampled.
+pub(super) type IirFirBuffer =
+    [i16; 2 * MAX_FS_KHZ * RESAMPLER_MAX_BATCH_SIZE_MS as usize + RESAMPLER_ORDER_FIR_12];
+
+/// Upsamples `in_0` into `out`, and overwrites `buf`.
+///
 /// Upstream c: silk/resampler_private_IIR_FIR.c:silk_resampler_private_iir_fir
 /* Upsample using a combination of allpass-based 2x upsampling and FIR interpolation */
 pub(super) fn silk_resampler_private_iir_fir(
     resampler_params: &ResamplerParams,
     state: &mut ResamplerIirFirState,
+    buf: &mut IirFirBuffer,
     mut out: &mut [i16],
     mut in_0: &[i16],
 ) {
     let mut n_samples_in: usize;
     let mut max_index_q16: i32;
-    // Max: 2 * batch_size(480) + 8 = 968
-    let mut buf = [0i16; 2 * RESAMPLER_MAX_BATCH_SIZE_IN + RESAMPLER_ORDER_FIR_12];
-
     /* Copy buffered samples to start of buffer */
     buf[0..RESAMPLER_ORDER_FIR_12].copy_from_slice(&state.fir_state);
 
@@ -92,8 +99,7 @@ pub(super) fn silk_resampler_private_iir_fir(
             &in_0[..n_samples_in],
         );
         max_index_q16 = ((n_samples_in as u32) << (16 + 1)) as i32; /* + 1 because 2x upsampling */
-        out =
-            silk_resampler_private_iir_fir_interpol(out, &buf, max_index_q16, index_increment_q16);
+        out = silk_resampler_private_iir_fir_interpol(out, buf, max_index_q16, index_increment_q16);
         in_0 = &in_0[n_samples_in..];
 
         if in_0.is_empty() {

@@ -218,18 +218,21 @@ fn silk_resampler_private_down_fir_interpol<'a>(
     out
 }
 
+/// The filter's history followed by a batch of input samples.
+pub(super) type DownFirBuffer = [i32; RESAMPLER_MAX_BATCH_SIZE_IN + SILK_RESAMPLER_MAX_FIR_ORDER];
+
+/// Downsamples `in_0` into `out`, and overwrites `buf`.
+///
 /// Upstream c: silk/resampler_private_down_FIR.c:silk_resampler_private_down_fir
 pub(super) fn silk_resampler_private_down_fir(
     resampler_params: &ResamplerParams,
     params: &ResamplerDownFirParams,
     state: &mut ResamplerDownFirState,
+    buf: &mut DownFirBuffer,
     mut out: &mut [i16],
     mut in_0: &[i16],
 ) {
     let mut n_samples_in: usize;
-
-    // Max: batch_size(480) + fir_order(36) = 516
-    let mut buf = [0i32; RESAMPLER_MAX_BATCH_SIZE_IN + SILK_RESAMPLER_MAX_FIR_ORDER];
 
     buf[..params.fir_order].copy_from_slice(&state.fir_state[..params.fir_order]);
 
@@ -245,7 +248,7 @@ pub(super) fn silk_resampler_private_down_fir(
         let max_index_q16 = ((n_samples_in as u32) << 16) as i32;
         out = silk_resampler_private_down_fir_interpol(
             out,
-            &buf,
+            buf,
             &params.coefs[2..],
             params.fir_order,
             params.fir_fracs,
