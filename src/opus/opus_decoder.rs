@@ -1080,7 +1080,7 @@ fn opus_decode_frame(
         celt_dec.start = 0;
         celt_decode_with_ec(
             celt_dec,
-            Some(&data.unwrap()[len as usize..len as usize + redundancy_bytes as usize]),
+            data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
             &mut redundant_audio,
             f5,
             None,
@@ -1154,7 +1154,7 @@ fn opus_decode_frame(
         celt_dec.start = 0;
         celt_decode_with_ec(
             celt_dec,
-            Some(&data.unwrap()[len as usize..len as usize + redundancy_bytes as usize]),
+            data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
             &mut redundant_audio,
             f5,
             None,

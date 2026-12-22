@@ -139,6 +139,7 @@ pub fn silk_encode_api(
     let mut samples_in_off: usize = 0;
     let mut n_samples_in = n_samples_in;
 
+    debug_assert_eq!(ps_range_enc.is_none(), prefill_flag != 0);
     debug_assert!(
         enc_control.n_channels_api >= enc_control.n_channels_internal
             && enc_control.n_channels_api >= ps_enc.n_channels_internal
@@ -390,9 +391,9 @@ pub fn silk_encode_api(
                 || ps_enc.state_fxx[1].s_cmn.input_buf_ix
                     == ps_enc.state_fxx[1].s_cmn.frame_length as i32
         );
-        if ps_enc.state_fxx[0].s_cmn.n_frames_encoded == 0 && prefill_flag == 0 {
-            let ps_range_enc = &mut **ps_range_enc.as_mut().unwrap();
-
+        if ps_enc.state_fxx[0].s_cmn.n_frames_encoded == 0
+            && let Some(ps_range_enc) = ps_range_enc.as_deref_mut()
+        {
             let mut i_cdf: [u8; 2] = [0, 0];
             i_cdf[0] = (256
                 - (256
@@ -497,8 +498,10 @@ pub fn silk_encode_api(
             target_rate_bps = n_bits as i16 as i32 * 50;
         }
         target_rate_bps -= ps_enc.n_bits_exceeded * 1000 / BITRESERVOIR_DECAY_TIME_MS;
-        if prefill_flag == 0 && ps_enc.state_fxx[0].s_cmn.n_frames_encoded > 0 {
-            let bits_balance = ec_tell(ps_range_enc.as_mut().unwrap())
+        if ps_enc.state_fxx[0].s_cmn.n_frames_encoded > 0
+            && let Some(ps_range_enc) = ps_range_enc.as_deref()
+        {
+            let bits_balance = ec_tell(ps_range_enc)
                 - ps_enc.n_bits_used_lbrr
                 - n_bits * ps_enc.state_fxx[0].s_cmn.n_frames_encoded;
             target_rate_bps -= bits_balance * 1000 / BITRESERVOIR_DECAY_TIME_MS;
@@ -553,8 +556,7 @@ pub fn silk_encode_api(
                 ps_enc.state_fxx[1].s_cmn.vad_flags
                     [ps_enc.state_fxx[0].s_cmn.n_frames_encoded as usize] = 0;
             }
-            if prefill_flag == 0 {
-                let ps_range_enc = &mut **ps_range_enc.as_mut().unwrap();
+            if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
                 let nfe = ps_enc.state_fxx[0].s_cmn.n_frames_encoded as usize;
                 silk_stereo_encode_pred(ps_range_enc, &ps_enc.s_stereo.pred_ix[nfe]);
                 if ps_enc.state_fxx[1].s_cmn.vad_flags[nfe] as i32 == 0 {
@@ -640,9 +642,9 @@ pub fn silk_encode_api(
                 flags |= ps_enc.state_fxx[n as usize].s_cmn.lbrr_flag as i32;
                 n += 1;
             }
-            if prefill_flag == 0 {
+            if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
                 ec_enc_patch_initial_bits(
-                    ps_range_enc.as_mut().unwrap(),
+                    ps_range_enc,
                     flags as u32,
                     ((ps_enc.state_fxx[0].s_cmn.n_frames_per_packet + 1)
                         * enc_control.n_channels_internal) as u32,

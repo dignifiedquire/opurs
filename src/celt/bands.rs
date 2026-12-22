@@ -1511,16 +1511,13 @@ fn quant_band(
     // If we need to transform lowband, copy it into scratch first.
     // After this, `lb_work` is the working lowband buffer (either scratch with
     // copied data, or original lowband, or None).
-    let need_scratch = lowband.is_some()
-        && lowband_scratch.is_some()
-        && (recombine != 0 || n_b & 1 == 0 && tf_change < 0 || b0 > 1);
-    let mut lb_work: Option<&mut [f32]> = if need_scratch {
-        let scratch = lowband_scratch.unwrap();
-        let lb = lowband.unwrap();
-        scratch[..n as usize].copy_from_slice(&lb[..n as usize]);
-        Some(scratch)
-    } else {
-        lowband
+    let transforms_lowband = recombine != 0 || n_b & 1 == 0 && tf_change < 0 || b0 > 1;
+    let mut lb_work: Option<&mut [f32]> = match (lowband, lowband_scratch) {
+        (Some(lb), Some(scratch)) if transforms_lowband => {
+            scratch[..n as usize].copy_from_slice(&lb[..n as usize]);
+            Some(scratch)
+        }
+        (lowband, _) => lowband,
     };
 
     const BIT_INTERLEAVE_TABLE: [u8; 16] = [0, 1, 1, 1, 2, 3, 3, 3, 2, 3, 3, 3, 2, 3, 3, 3];
@@ -2351,7 +2348,9 @@ pub fn quant_all_bands<'a>(
                 );
                 y_cm = x_cm;
             }
-        } else if dual_stereo != 0 {
+        } else if dual_stereo != 0
+            && let Some(y_src) = y_mut.as_deref_mut()
+        {
             let (norm1, norm2) = _norm.split_at_mut(norm_size);
             // Copy lowband data to a temp buffer so we can give lowband_out a &mut into _norm.
             // The lowband read range [effective_lowband..effective_lowband+n_i32] may overlap with
@@ -2415,7 +2414,7 @@ pub fn quant_all_bands<'a>(
             } else {
                 None
             };
-            let y_band = &mut y_mut.as_deref_mut().unwrap()[band_start..band_start + n];
+            let y_band = &mut y_src[band_start..band_start + n];
             #[cfg(feature = "qext")]
             {
                 ctx.ext_b = ext_b / 2;
@@ -2453,9 +2452,9 @@ pub fn quant_all_bands<'a>(
             } else {
                 Some(&mut _norm[norm_band_out_off..])
             };
-            if has_y {
+            if let Some(y_src) = y_mut.as_deref_mut() {
                 let x_band = &mut x_band_src[band_start..band_start + n];
-                let y_band = &mut y_mut.as_deref_mut().unwrap()[band_start..band_start + n];
+                let y_band = &mut y_src[band_start..band_start + n];
                 if theta_rdo != 0 && i < intensity {
                     let mut w: [f32; 2] = [0.0; 2];
                     compute_channel_weights(
