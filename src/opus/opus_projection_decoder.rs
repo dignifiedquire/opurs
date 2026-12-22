@@ -7,7 +7,7 @@ use crate::{
     error::Error,
     opus::{
         mapping_matrix::{DemixingMatrix, MappingMatrix},
-        opus_decoder::{self, Input},
+        opus_decoder::{self, Clip, Input},
         opus_multistream::{Layout, frame_size},
         opus_multistream_decoder,
     },
@@ -79,7 +79,7 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
-        let (data, decode_fec) = input.into_parts();
+        let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
         // Match upstream short-decode behavior: decode native streams with soft clipping enabled.
@@ -87,8 +87,8 @@ impl Decoder {
             .decode_streams_native(
                 data,
                 frame_size as i32,
-                decode_fec != 0,
-                1,
+                part,
+                Clip::Soft,
                 |input_row, src, src_stride, frame_size| {
                     let output = &mut output[..frame_size * output_channels];
                     if input_row == 0 {
@@ -122,15 +122,15 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
-        let (data, decode_fec) = input.into_parts();
+        let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
         self.decoder
             .decode_streams_native(
                 data,
                 frame_size as i32,
-                decode_fec != 0,
-                0,
+                part,
+                Clip::None,
                 |input_row, src, src_stride, frame_size| {
                     let output = &mut output[..frame_size * output_channels];
                     if input_row == 0 {
@@ -165,15 +165,15 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
-        let (data, decode_fec) = input.into_parts();
+        let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
         self.decoder
             .decode_streams_native(
                 data,
                 frame_size as i32,
-                decode_fec != 0,
-                0,
+                part,
+                Clip::None,
                 |input_row, src, src_stride, frame_size| {
                     let output = &mut output[..frame_size * output_channels];
                     if input_row == 0 {

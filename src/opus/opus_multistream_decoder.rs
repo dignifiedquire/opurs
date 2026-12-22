@@ -7,7 +7,7 @@ use crate::{
     enums::{Bandwidth, Channels, Complexity, PhaseInversion, SampleRate},
     error::Error,
     opus::{
-        opus_decoder::{self, Input},
+        opus_decoder::{self, Clip, Input, PacketPart},
         opus_multistream::{Layout, frame_size},
         packet::{opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
     },
@@ -100,14 +100,14 @@ impl Decoder {
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let (data, decode_fec) = input.into_parts();
+        let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
             data,
             effective_frame_size,
-            decode_fec != 0,
-            1,
+            part,
+            Clip::Soft,
             |dst_channel, src, src_stride, frame_size| {
                 let dst = pcm.iter_mut().skip(dst_channel).step_by(channels);
                 match src {
@@ -136,14 +136,14 @@ impl Decoder {
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let (data, decode_fec) = input.into_parts();
+        let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
             data,
             effective_frame_size,
-            decode_fec != 0,
-            0,
+            part,
+            Clip::None,
             |dst_channel, src, src_stride, frame_size| {
                 let dst = pcm.iter_mut().skip(dst_channel).step_by(channels);
                 match src {
@@ -173,14 +173,14 @@ impl Decoder {
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let (data, decode_fec) = input.into_parts();
+        let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
         self.decode_streams_native(
             data,
             effective_frame_size,
-            decode_fec != 0,
-            0,
+            part,
+            Clip::None,
             |dst_channel, src, src_stride, frame_size| {
                 let dst = pcm.iter_mut().skip(dst_channel).step_by(channels);
                 match src {
@@ -208,8 +208,8 @@ impl Decoder {
         &mut self,
         data: &[u8],
         frame_size: i32,
-        decode_fec: bool,
-        soft_clip: i32,
+        part: PacketPart,
+        clip: Clip,
         mut copy_channel_out: impl FnMut(usize, Option<&[f32]>, usize, usize) -> Result<(), Error>,
     ) -> Result<usize, i32> {
         if frame_size <= 0 {
@@ -249,14 +249,14 @@ impl Decoder {
                 payload,
                 buf,
                 frame_size,
-                decode_fec as i32,
+                part,
                 self_delimited,
                 if data.is_empty() {
                     None
                 } else {
                     Some(&mut packet_offset)
                 },
-                soft_clip,
+                clip,
                 None,
                 0,
             ) {

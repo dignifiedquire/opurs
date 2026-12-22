@@ -112,6 +112,7 @@ pub use crate::{
         rate::get_pulses,
         vq::{exp_rotation, op_pvq_search_c},
     },
+    enums::Lfe,
     opus::{
         analysis::DownmixInput,
         extensions::{
@@ -140,15 +141,6 @@ pub use crate::{
     },
 };
 
-/// The low-frequency effects setting of an encoder.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Lfe {
-    /// Codes a full-band channel.
-    Disabled,
-    /// Codes a low-frequency effects channel.
-    Enabled,
-}
-
 /// Forces the coding mode of every frame, or lets the encoder choose with `None`.
 pub fn set_force_mode(encoder: &mut Encoder, mode: Option<Mode>) {
     encoder.set_force_mode(mode);
@@ -156,7 +148,7 @@ pub fn set_force_mode(encoder: &mut Encoder, mode: Option<Mode>) {
 
 /// Sets whether the encoder codes a low-frequency effects channel.
 pub fn set_lfe(encoder: &mut Encoder, lfe: Lfe) {
-    encoder.set_lfe(lfe == Lfe::Enabled);
+    encoder.set_lfe(lfe);
 }
 
 /// Sets the band energies of the surround masking analysis, or clears them with `None`.

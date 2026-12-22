@@ -12,7 +12,7 @@ use crate::{
         quant_bands::amp2_log2,
     },
     enums::{
-        Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec,
+        Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
         LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
     },
     error::Error,
@@ -313,7 +313,7 @@ impl Encoder {
             let mut encoder =
                 opus_encoder::Encoder::new(sample_rate, stream_channels, application)?;
             if stream as i32 == lfe_stream {
-                encoder.set_lfe(true);
+                encoder.set_lfe(Lfe::Enabled);
             }
             encoders.push(encoder);
         }
@@ -903,14 +903,14 @@ impl Encoder {
             return Error::BadArg as i32;
         };
         let fs = first.fs;
-        let vbr = first.use_vbr;
+        let vbr = i32::from(first.use_vbr);
         let celt_mode = first.celt_enc.mode;
 
-        let frame_size =
-            frame_size_select(application, analysis_frame_size, self.variable_duration, fs);
-        if frame_size <= 0 {
+        let Ok(frame_size) =
+            frame_size_select(application, analysis_frame_size, self.variable_duration, fs)
+        else {
             return Error::BadArg as i32;
-        }
+        };
 
         // The smallest packet the encoder can produce, with an extra ToC byte per stream for
         // 100 ms.
