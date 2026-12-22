@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `dnn/nndsp.c`, `dnn/nndsp.h`
 
+use std::{f64::consts::PI, hint, slice};
+
 use crate::{
     arch::Arch,
     celt::{mathops::celt_log, pitch::celt_pitch_xcorr},
@@ -105,7 +107,7 @@ impl Default for AdaShapeState {
 /// Upstream C: dnn/nndsp.c:compute_overlap_window
 pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
     for (i, win_i) in window.iter_mut().enumerate().take(overlap_size) {
-        let angle = std::f64::consts::PI * (i as f64 + 0.5) / overlap_size as f64;
+        let angle = PI * (i as f64 + 0.5) / overlap_size as f64;
         *win_i = (0.5 + 0.5 * angle.cos()) as f32;
     }
 }
@@ -158,7 +160,7 @@ pub(crate) fn transform_gains(
         // C uses double-precision exp(): float promotes to double, exp in double, truncate back
         // black_box prevents LLVM auto-vectorization of exp() (see compute_overlap_window comment).
         let val = (filter_gain_a * *gain + filter_gain_b) as f64;
-        *gain = std::hint::black_box(val).exp() as f32;
+        *gain = hint::black_box(val).exp() as f32;
     }
 }
 
@@ -332,7 +334,7 @@ pub fn adacomb_process_frame(
     let mut gain = 0.0f32;
     compute_generic_dense(
         gain_layer,
-        std::slice::from_mut(&mut gain),
+        slice::from_mut(&mut gain),
         features,
         ACTIVATION_RELU,
         arch,
@@ -340,7 +342,7 @@ pub fn adacomb_process_frame(
     let mut global_gain = 0.0f32;
     compute_generic_dense(
         global_gain_layer,
-        std::slice::from_mut(&mut global_gain),
+        slice::from_mut(&mut global_gain),
         features,
         ACTIVATION_TANH,
         arch,

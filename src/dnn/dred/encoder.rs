@@ -11,6 +11,8 @@ use super::{
     rdovae_enc::{RDOVAEEnc, RDOVAEEncState, dred_rdovae_encode_dframe, init_rdovaeenc},
     stats::*,
 };
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::weights::builtin_rdovae_enc;
 use crate::{
     arch::Arch,
     celt::{
@@ -141,7 +143,7 @@ impl DREDEnc {
         self.channels = channels;
         self.loaded = false;
         #[cfg(feature = "builtin-weights")]
-        if let Some(model) = crate::dnn::weights::builtin_rdovae_enc() {
+        if let Some(model) = builtin_rdovae_enc() {
             self.model = model;
             self.loaded = true;
         }

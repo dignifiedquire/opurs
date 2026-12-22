@@ -930,6 +930,7 @@ pub(super) fn sparse_cgemv8x4_sse4_1(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dnn::vec::{sgemv_scalar, sparse_sgemv8x4_scalar};
 
     #[test]
     fn sgemv_sse2_matches_scalar_reference() {
@@ -948,7 +949,7 @@ mod tests {
             .collect();
 
         let mut out_scalar = vec![0.0f32; rows];
-        crate::dnn::vec::sgemv_scalar(&mut out_scalar, &weights, rows, cols, col_stride, &x);
+        sgemv_scalar(&mut out_scalar, &weights, rows, cols, col_stride, &x);
 
         let mut out_sse2 = vec![0.0f32; rows];
         // SAFETY: the test returned early unless runtime detection found SSE2.
@@ -974,7 +975,7 @@ mod tests {
             .collect();
 
         let mut out_scalar = vec![0.0f32; rows];
-        crate::dnn::vec::sparse_sgemv8x4_scalar(&mut out_scalar, &w, &idx, rows, &x);
+        sparse_sgemv8x4_scalar(&mut out_scalar, &w, &idx, rows, &x);
 
         let mut out_sse2 = vec![0.0f32; rows];
         // SAFETY: the test returned early unless runtime detection found SSE2.

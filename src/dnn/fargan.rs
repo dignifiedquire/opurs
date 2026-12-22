@@ -14,6 +14,8 @@ use super::{
     weights::load_weights,
 };
 use crate::arch::Arch;
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::weights::builtin_fargan;
 
 // --- Constants from fargan_data.h ---
 
@@ -381,7 +383,7 @@ impl FARGANState {
         self.reset();
         #[cfg(feature = "builtin-weights")]
         {
-            match crate::dnn::weights::builtin_fargan() {
+            match builtin_fargan() {
                 Some(model) => {
                     self.model = model;
                     true

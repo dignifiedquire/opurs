@@ -8,6 +8,8 @@
 use std::sync::Arc;
 
 use super::{fargan::*, freq::*, nnet::*, pitchdnn::*};
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::weights::builtin_pitchdnn;
 use crate::{
     arch::Arch,
     celt::{
@@ -16,6 +18,7 @@ use crate::{
         mathops::celt_log2,
         pitch::{celt_inner_prod, celt_pitch_xcorr},
     },
+    dnn::weights::load_weights,
 };
 
 // --- Constants ---
@@ -215,8 +218,7 @@ impl LPCNetEncState {
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_init
     pub fn init(&mut self) {
         #[cfg(feature = "builtin-weights")]
-        let model =
-            crate::dnn::weights::builtin_pitchdnn().unwrap_or_else(|| self.pitchdnn.model.clone());
+        let model = builtin_pitchdnn().unwrap_or_else(|| self.pitchdnn.model.clone());
         #[cfg(not(feature = "builtin-weights"))]
         let model = self.pitchdnn.model.clone();
         *self = LPCNetEncState::new();
@@ -232,7 +234,7 @@ impl LPCNetEncState {
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
-        match crate::dnn::weights::load_weights(data) {
+        match load_weights(data) {
             Some(arrays) => self.load_model(&arrays),
             None => false,
         }
@@ -643,7 +645,7 @@ impl LPCNetPLCState {
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
-        match crate::dnn::weights::load_weights(data) {
+        match load_weights(data) {
             Some(arrays) => self.load_model(&arrays),
             None => false,
         }

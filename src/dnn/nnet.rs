@@ -5,6 +5,8 @@
 //!
 //! Upstream C: `dnn/nnet.h`, `dnn/nnet.c`, `dnn/nnet_arch.h`, `dnn/parse_lpcnet_weights.c`
 
+use std::ptr;
+
 use super::vec::*;
 use crate::arch::Arch;
 
@@ -115,12 +117,12 @@ fn compute_activation_c(output: &mut [f32], input: &[f32], n: usize, activation:
         }
         ACTIVATION_EXP => softmax(&mut output[..n], &input[..n], arch),
         ACTIVATION_LINEAR => {
-            if !std::ptr::eq(output.as_ptr(), input.as_ptr()) {
+            if !ptr::eq(output.as_ptr(), input.as_ptr()) {
                 output[..n].copy_from_slice(&input[..n]);
             }
         }
         _ => {
-            if !std::ptr::eq(output.as_ptr(), input.as_ptr()) {
+            if !ptr::eq(output.as_ptr(), input.as_ptr()) {
                 output[..n].copy_from_slice(&input[..n]);
             }
         }
@@ -1119,10 +1121,11 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arch::opus_select_arch;
 
     #[test]
     fn in_place_activations_match_a_single_pass() {
-        let arch = crate::arch::opus_select_arch();
+        let arch = opus_select_arch();
         let n = 3 * 256 + 13;
         let input: Vec<f32> = (0..n)
             .map(|i| ((i * 37 % 101) as f32 - 50.0) / 20.0)

@@ -5,6 +5,8 @@
 //!
 //! Upstream C: `dnn/freq.c`, `dnn/freq.h`
 
+use std::hint;
+
 use super::{
     burg::silk_burg_analysis,
     lpcnet_tables::{DCT_TABLE, HALF_WINDOW, kfft},
@@ -287,7 +289,7 @@ pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     for (ex_i, &comp) in ex.iter_mut().zip(COMPENSATION.iter()).take(NB_BANDS) {
         // C: pow(10.f, Ex[i]) — both floats promoted to double, result truncated back to float.
         // black_box prevents LLVM auto-vectorization of powf().
-        *ex_i = (std::hint::black_box(10.0f64).powf(*ex_i as f64) * comp as f64) as f32;
+        *ex_i = (hint::black_box(10.0f64).powf(*ex_i as f64) * comp as f64) as f32;
     }
     lpc_from_bands(lpc, &ex)
 }

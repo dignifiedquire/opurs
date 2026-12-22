@@ -7,15 +7,18 @@
 
 #![allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 
-use std::sync::Arc;
+use std::{f64::consts::PI, hint, sync::Arc};
+#[cfg(feature = "osce-dump-debug")]
+use std::{fs::File, io, sync::LazyLock};
 
 use crate::{
     arch::Arch,
     celt::kiss_fft::KissFftCpx,
     dnn::{
-        freq::{NB_BANDS, forward_transform},
+        freq::{NB_BANDS, dct, forward_transform},
         nndsp::*,
         nnet::*,
+        weights::load_weights,
     },
     silk::structs::{silk_decoder_control, silk_decoder_state},
 };
@@ -1727,7 +1730,7 @@ pub fn osce_load_models(model: &mut OSCEModel, data: &[u8]) -> bool {
         }
     }
 
-    match crate::dnn::weights::load_weights(data) {
+    match load_weights(data) {
         Some(arrays) => osce_load_models_from_arrays(model, &arrays),
         None => false,
     }
@@ -1807,7 +1810,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
         // C: 0.3f * log(spec[i] + 1e-9f) — 0.3f promoted to double, entire expr in double
         // black_box prevents LLVM auto-vectorization of ln() (see nndsp::compute_overlap_window).
         let val = (filtered[i] + 1e-9) as f64;
-        spec[i] = (0.3f32 as f64 * std::hint::black_box(val).ln()) as f32;
+        spec[i] = (0.3f32 as f64 * hint::black_box(val).ln()) as f32;
     }
 }
 
@@ -1837,12 +1840,12 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
         // C: log(spec[n] + 1e-9f) — log() is double precision
         // black_box prevents LLVM auto-vectorization of ln() (see nndsp::compute_overlap_window).
         let val = (*spec_n + 1e-9) as f64;
-        *spec_n = std::hint::black_box(val).ln() as f32;
+        *spec_n = hint::black_box(val).ln() as f32;
     }
 
     // DCT-II (orthonormal) — uses the same dct function from freq.rs
     debug_assert_eq!(OSCE_NOISY_SPEC_NUM_BANDS, NB_BANDS);
-    crate::dnn::freq::dct(cepstrum, &spec);
+    dct(cepstrum, &spec);
 }
 
 /// Calculate autocorrelation around pitch lag.
@@ -1982,7 +1985,7 @@ pub(crate) fn osce_calculate_features(
 
         // Frame gain — C: log(gain / 65536 + 1e-9f) — log() is double precision
         let gain_val = (gains_q16[k] as f32 / (1u32 << 16) as f32 + 1e-9) as f64;
-        features[base + OSCE_LOG_GAIN_START] = std::hint::black_box(gain_val).ln() as f32;
+        features[base + OSCE_LOG_GAIN_START] = hint::black_box(gain_val).ln() as f32;
     }
 
     // Buffer update
@@ -2033,7 +2036,7 @@ fn compute_numbits_embedding(
     for i in 0..8 {
         // black_box prevents LLVM auto-vectorization of sin() (see nndsp::compute_overlap_window).
         let val = (x * scales[i] - 0.5) as f64;
-        emb[i] = std::hint::black_box(val).sin() as f32;
+        emb[i] = hint::black_box(val).sin() as f32;
     }
 }
 
@@ -2727,7 +2730,7 @@ pub(crate) fn osce_reset(state: &mut OSCEState, method: i32) {
 
 /// A debug output file, created on its first use.
 #[cfg(feature = "osce-dump-debug")]
-type DebugDump = std::sync::LazyLock<std::io::Result<std::fs::File>>;
+type DebugDump = LazyLock<io::Result<File>>;
 
 /// Appends `bytes` to `dump`, or prints why that failed.
 #[cfg(feature = "osce-dump-debug")]
@@ -2794,12 +2797,9 @@ pub(crate) fn osce_enhance_frame(
 
     #[cfg(feature = "osce-dump-debug")]
     {
-        static FEAT_FILE: DebugDump =
-            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_features.bin"));
-        static NB_FILE: DebugDump =
-            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_numbits.bin"));
-        static PER_FILE: DebugDump =
-            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_periods.bin"));
+        static FEAT_FILE: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_features.bin"));
+        static NB_FILE: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_numbits.bin"));
+        static PER_FILE: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_periods.bin"));
         append_to_dump(&FEAT_FILE, bytemuck::cast_slice(&features));
         append_to_dump(&NB_FILE, bytemuck::cast_slice(&numbits));
         append_to_dump(&PER_FILE, bytemuck::cast_slice(&periods));
@@ -2854,10 +2854,8 @@ pub(crate) fn osce_enhance_frame(
 
     #[cfg(feature = "osce-dump-debug")]
     {
-        static IN_F: DebugDump =
-            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_in_buffer.bin"));
-        static OUT_F: DebugDump =
-            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_out_buffer.bin"));
+        static IN_F: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_in_buffer.bin"));
+        static OUT_F: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_out_buffer.bin"));
         append_to_dump(&IN_F, bytemuck::cast_slice(&in_buffer));
         append_to_dump(&OUT_F, bytemuck::cast_slice(&out_buffer));
     }
@@ -3089,7 +3087,7 @@ fn apply_valin_activation(x: &mut [f32]) {
     }
     for (x_i, &y_i) in x.iter_mut().zip(y.iter()).take(len) {
         // Upstream's `celt_sin` forms its argument in double, because `PI` is a double.
-        let arg = (0.5 * std::f64::consts::PI * f64::from(y_i) - 1.0) as f32;
+        let arg = (0.5 * PI * f64::from(y_i) - 1.0) as f32;
         *x_i *= celt_cos_norm2(arg);
     }
 }
