@@ -59,7 +59,7 @@ impl Default for NSQ_del_dec_struct {
 ///
 /// `ar_shp_q13` holds as many coefficients as the filter has sections.
 #[inline]
-pub(crate) fn filter_noise_shaping(
+pub(crate) fn apply_shaping_filters(
     states: &mut [NSQ_del_dec_struct],
     ar_shp_q13: &[i16],
     warping_q16: i32,
@@ -734,7 +734,7 @@ fn silk_noise_shape_quantizer_del_dec(
         }
 
         debug_assert!(shaping_lpcorder & 1 == 0);
-        let n_ar_q11 = filter_noise_shaping(&mut ps_del_dec[..n_states], ar_shp_q13, warping_q16);
+        let n_ar_q11 = apply_shaping_filters(&mut ps_del_dec[..n_states], ar_shp_q13, warping_q16);
 
         // Per-state processing
         for k in 0..n_states {

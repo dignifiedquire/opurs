@@ -6,7 +6,7 @@
 const MAX_LENGTH: usize = 96;
 
 /// Half of a sine window, for any number of signals.
-pub struct SineSlope {
+pub(super) struct SineSlope {
     /// Each sample is multiplied by one of these first.
     scales: [f32; MAX_LENGTH],
     sines: [f32; MAX_LENGTH],
@@ -15,7 +15,7 @@ pub struct SineSlope {
 
 impl SineSlope {
     /// Computes a slope from 0 to 1 for `win_type` 1, and from 1 to 0 for `win_type` 2.
-    pub fn new(win_type: i32, length: usize) -> SineSlope {
+    pub(super) fn new(win_type: i32, length: usize) -> SineSlope {
         debug_assert!(win_type == 1 || win_type == 2);
         debug_assert!(length & 3 == 0);
         let freq: f32 = std::f32::consts::PI / (length + 1) as f32;
@@ -44,7 +44,7 @@ impl SineSlope {
     }
 
     /// Writes the windowed `px` to `px_win`.
-    pub fn apply(&self, px_win: &mut [f32], px: &[f32]) {
+    pub(super) fn apply(&self, px_win: &mut [f32], px: &[f32]) {
         let weights = std::iter::zip(&self.scales[..self.length], &self.sines[..self.length]);
         for ((px_win, &px), (&scale, &sine)) in px_win.iter_mut().zip(px).zip(weights) {
             *px_win = px * scale * sine;

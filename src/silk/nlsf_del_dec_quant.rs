@@ -131,7 +131,7 @@ pub fn silk_nlsf_del_dec_quant(
                 j += 1;
             }
         } else {
-            // The better half is a coin toss, so this selects instead of branching.
+            // The better half is a coin toss, and a branch on it would mispredict.
             let (rd_low_q25, rd_high_q25) = rd_q25.split_at_mut(ind_sort.len());
             let (prev_low_q10, prev_high_q10) = prev_out_q10.split_at_mut(ind_sort.len());
             for j in 0..ind_sort.len() {

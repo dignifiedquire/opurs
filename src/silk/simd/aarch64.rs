@@ -437,7 +437,7 @@ struct NeonDelDecStates {
     rd_q10: [i32; NEON_MAX_DEL_DEC_STATES],
     /// For each state, the lane its history has in every delayed sample.
     ///
-    /// A replaced state changes these instead of every field of every delayed sample.
+    /// The delayed samples stay in place when a state is replaced, and only these change.
     origins: [[u8; DECISION_DELAY as usize]; NEON_MAX_DEL_DEC_STATES],
 }
 

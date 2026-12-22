@@ -15,8 +15,8 @@ use crate::silk::{
     },
     inlines::{silk_div32_varq, silk_inverse32_varq},
     nsq_del_dec::{
-        NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, copy_del_dec_state_partial,
-        filter_noise_shaping,
+        NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, apply_shaping_filters,
+        copy_del_dec_state_partial,
     },
     sigproc_fix::{silk_rand, silk_rshift_round},
     structs::{NsqConfig, SideInfoIndices, silk_encoder_state, silk_nsq_state},
@@ -583,7 +583,7 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
             n_ltp_q14 = 0;
         }
 
-        let n_ar_q11 = filter_noise_shaping(
+        let n_ar_q11 = apply_shaping_filters(
             &mut ps_del_dec[..n_states],
             &ar_shp_q13[..shaping_lpcorder as usize],
             warping_q16,
@@ -1368,7 +1368,7 @@ struct NsqDelDecAvx2 {
     samples: [NsqDelDecSampleAvx2; DECISION_DELAY as usize],
     /// For each delayed sample, the byte selector from its lanes to the current states.
     ///
-    /// A replaced state changes these instead of every field of every delayed sample.
+    /// The delayed samples stay in place when a state is replaced, and only these change.
     origins: [__m128i; DECISION_DELAY as usize],
 }
 
