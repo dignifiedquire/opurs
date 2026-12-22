@@ -19,8 +19,8 @@ use crate::{
     opus::{
         analysis::DownmixInput,
         opus_defines::OPUS_OK,
-        opus_encoder::{Encoder, bitrate_to_bits, bits_to_bitrate, frame_size_select},
-        opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
+        opus_encoder::{self, bitrate_to_bits, bits_to_bitrate, frame_size_select},
+        opus_multistream::{Layout, MappingFamily, frame_size},
         repacketizer::Repacketizer,
     },
 };
@@ -92,16 +92,16 @@ impl ChannelSource<'_> {
     }
 }
 
-/// Multistream Opus encoder state.
-///
-/// This wraps the Opus multistream encoder API and stores one internal
-/// encoder per coded stream.
+/// A codec state compressing the channels of a [`Layout`] into multistream Opus packets.
 ///
 /// Upstream C: include/opus_multistream.h:OpusMSEncoder
 #[derive(Clone)]
-pub struct OpusMSEncoder {
-    config: OpusMultistreamConfig,
-    encoders: Vec<Encoder>,
+pub struct Encoder {
+    layout: Layout,
+    sample_rate: SampleRate,
+    /// Frame sizes and surround masking follow the application given at creation.
+    application: Application,
+    encoders: Vec<opus_encoder::Encoder>,
     requested_bitrate: Bitrate,
     mapping_type: MappingType,
     /// The stream carrying the LFE channel, or -1.
@@ -116,8 +116,8 @@ pub struct OpusMSEncoder {
 
 #[derive(Clone, Copy)]
 struct VorbisLayout {
-    streams: i32,
-    coupled_streams: i32,
+    streams: u8,
+    coupled_streams: u8,
     mapping: [u8; 8],
 }
 
@@ -165,109 +165,101 @@ const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
     },
 ];
 
-impl OpusMSEncoder {
-    /// Upstream-style sizing helper.
+impl Encoder {
+    /// Creates an encoder for the channels and streams of `layout`.
     ///
-    /// Returns zero for invalid stream shapes, non-zero for valid shapes.
+    /// # Errors
     ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_get_size
-    pub fn size(streams: i32, coupled_streams: i32) -> i32 {
-        if streams < 1 || coupled_streams < 0 || coupled_streams > streams {
-            0
-        } else {
-            // Rust struct sizing is not API-compatible with C byte layout.
-            core::mem::size_of::<Self>() as i32
-        }
-    }
-
-    /// Upstream-style surround sizing helper.
-    ///
-    /// Returns zero for invalid `(channels, mapping_family)` combinations.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_surround_encoder_get_size
-    pub fn surround_size(channels: i32, mapping_family: i32) -> i32 {
-        let mut streams = 0i32;
-        let mut coupled_streams = 0i32;
-        let mut mapping = vec![0u8; channels.max(0) as usize];
-        if surround_layout(
-            channels,
-            mapping_family,
-            &mut streams,
-            &mut coupled_streams,
-            &mut mapping,
-        )
-        .is_err()
-        {
-            return 0;
-        }
-        Self::size(streams, coupled_streams)
-    }
-
-    /// Create and initialize a multistream encoder.
+    /// Returns [`Error::BadArg`] if `layout` has more decoded channels than channels, or leaves
+    /// a stream channel without an input channel.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_create
     pub fn new(
         sample_rate: SampleRate,
-        channels: i32,
-        streams: i32,
-        coupled_streams: i32,
-        mapping: &[u8],
+        layout: &Layout,
         application: Application,
-    ) -> Result<Self, Error> {
+    ) -> Result<Encoder, Error> {
         Self::with_mapping_type(
             sample_rate,
-            channels,
-            streams,
-            coupled_streams,
-            mapping,
+            layout.clone(),
             application,
             MappingType::None,
             -1,
         )
     }
 
+    /// Creates an encoder for `channels` channels in the layout `family` defines for them.
+    ///
+    /// Vorbis layouts of three or more channels mask each channel by the others, and Ambisonics
+    /// layouts code every stream with CELT at equal rates. [`Encoder::layout`] returns the
+    /// streams and mapping a decoder needs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Unimplemented`] if `family` defines no layout for `channels`, and
+    /// [`Error::BadArg`] if `channels` is 0 or not an Ambisonics channel count.
+    ///
+    /// Upstream C: include/opus_multistream.h:opus_multistream_surround_encoder_create
+    pub fn surround(
+        sample_rate: SampleRate,
+        channels: u8,
+        family: MappingFamily,
+        application: Application,
+    ) -> Result<Encoder, Error> {
+        let layout = surround_layout(channels, family)?;
+        let lfe_stream = if family == MappingFamily::Vorbis && channels >= 6 {
+            layout.streams() as i32 - 1
+        } else {
+            -1
+        };
+        let mapping_type = if channels > 2 && family == MappingFamily::Vorbis {
+            MappingType::Surround
+        } else if family == MappingFamily::Ambisonics {
+            MappingType::Ambisonics
+        } else {
+            MappingType::None
+        };
+        Self::with_mapping_type(sample_rate, layout, application, mapping_type, lfe_stream)
+    }
+
     /// Creates an encoder treating its channels as `mapping_type` says.
     ///
     /// Upstream C: src/opus_multistream_encoder.c:opus_multistream_encoder_init_impl
-    #[allow(clippy::too_many_arguments)]
     fn with_mapping_type(
         sample_rate: SampleRate,
-        channels: i32,
-        streams: i32,
-        coupled_streams: i32,
-        mapping: &[u8],
+        layout: Layout,
         application: Application,
         mapping_type: MappingType,
         lfe_stream: i32,
-    ) -> Result<Self, Error> {
-        let layout = OpusMultistreamLayout::new(channels, streams, coupled_streams, mapping)?;
+    ) -> Result<Encoder, Error> {
         if !layout.validate_for_encoder() {
             return Err(Error::BadArg);
         }
-        let config =
-            OpusMultistreamConfig::new(sample_rate.into(), application.into(), layout.clone())?;
 
-        let mut encoders = Vec::with_capacity(streams as usize);
-        for stream in 0..streams {
-            let stream_channels = if stream < coupled_streams {
+        let mut encoders = Vec::with_capacity(layout.streams());
+        for stream in 0..layout.streams() {
+            let stream_channels = if stream < layout.coupled_streams() {
                 Channels::Stereo
             } else {
                 Channels::Mono
             };
-            let mut encoder = Encoder::new(sample_rate, stream_channels, application)?;
-            if stream == lfe_stream {
+            let mut encoder =
+                opus_encoder::Encoder::new(sample_rate, stream_channels, application)?;
+            if stream as i32 == lfe_stream {
                 encoder.set_lfe(true);
             }
             encoders.push(encoder);
         }
 
         let surround_channels = if mapping_type == MappingType::Surround {
-            channels as usize
+            layout.channels()
         } else {
             0
         };
         Ok(Self {
-            config,
+            layout,
+            sample_rate,
+            application,
             encoders,
             requested_bitrate: Bitrate::Auto,
             mapping_type,
@@ -279,111 +271,12 @@ impl OpusMSEncoder {
         })
     }
 
-    /// Reinitialize an existing multistream encoder instance.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_init
-    pub fn init(
-        &mut self,
-        sample_rate: SampleRate,
-        channels: i32,
-        streams: i32,
-        coupled_streams: i32,
-        mapping: &[u8],
-        application: Application,
-    ) -> i32 {
-        match Self::new(
-            sample_rate,
-            channels,
-            streams,
-            coupled_streams,
-            mapping,
-            application,
-        ) {
-            Ok(st) => {
-                *self = st;
-                OPUS_OK
-            }
-            Err(err) => err.code(),
-        }
-    }
-
-    /// Initialize an existing encoder with a surround mapping family layout.
-    ///
-    /// Fills `streams`, `coupled_streams`, and `mapping` as part of layout
-    /// selection, then initializes this encoder instance.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_surround_encoder_init
-    pub fn init_surround(
-        &mut self,
-        sample_rate: SampleRate,
-        channels: i32,
-        mapping_family: i32,
-        streams: &mut i32,
-        coupled_streams: &mut i32,
-        mapping: &mut [u8],
-        application: Application,
-    ) -> i32 {
-        match Self::create_surround(
-            sample_rate,
-            channels,
-            mapping_family,
-            streams,
-            coupled_streams,
-            mapping,
-            application,
-        ) {
-            Ok(st) => {
-                *self = st;
-                OPUS_OK
-            }
-            Err(err) => err.code(),
-        }
-    }
-
-    /// Create a new surround multistream encoder and output the computed layout.
+    /// Returns the channels and streams the encoder codes.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_surround_encoder_create
-    pub fn create_surround(
-        sample_rate: SampleRate,
-        channels: i32,
-        mapping_family: i32,
-        streams: &mut i32,
-        coupled_streams: &mut i32,
-        mapping: &mut [u8],
-        application: Application,
-    ) -> Result<Self, Error> {
-        surround_layout(channels, mapping_family, streams, coupled_streams, mapping)
-            .map_err(Error::from_code)?;
-        let lfe_stream = if mapping_family == 1 && channels >= 6 {
-            *streams - 1
-        } else {
-            -1
-        };
-        let mapping_type = if channels > 2 && mapping_family == 1 {
-            MappingType::Surround
-        } else if mapping_family == 2 {
-            MappingType::Ambisonics
-        } else {
-            MappingType::None
-        };
-        Self::with_mapping_type(
-            sample_rate,
-            channels,
-            *streams,
-            *coupled_streams,
-            &mapping[..channels as usize],
-            application,
-            mapping_type,
-            lfe_stream,
-        )
-    }
-
-    /// Return the channel-to-stream mapping layout.
-    ///
-    /// Upstream C: include/opus_multistream.h:@ref opus_multistream
     #[inline]
-    pub fn layout(&self) -> &OpusMultistreamLayout {
-        self.config.layout()
+    pub fn layout(&self) -> &Layout {
+        &self.layout
     }
 
     /// Return encoder sample rate.
@@ -391,8 +284,7 @@ impl OpusMSEncoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_init
     #[inline]
     pub fn sample_rate(&self) -> SampleRate {
-        // The config holds the rate of a `SampleRate`, so the fallback is never used.
-        SampleRate::try_from(self.config.sample_rate()).unwrap_or(SampleRate::Hz48000)
+        self.sample_rate
     }
 
     /// Returns the first stream's application mode.
@@ -400,15 +292,9 @@ impl OpusMSEncoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[inline]
     pub fn application(&self) -> Application {
-        let application = self
-            .encoders
+        self.encoders
             .first()
-            .map_or(self.config.application(), |encoder| {
-                encoder.application as i32
-            });
-        // Every stream and the config hold the code of an `Application`, so the fallback is
-        // never used.
-        Application::try_from(application).unwrap_or(Application::Audio)
+            .map_or(self.application, opus_encoder::Encoder::application)
     }
 
     /// Resets every stream encoder and the surround analysis state.
@@ -422,26 +308,18 @@ impl OpusMSEncoder {
         }
     }
 
-    /// Borrow a specific child stream encoder by stream index.
+    /// Returns the encoder of stream `index`, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn encoder_state(&self, stream_id: i32) -> Result<&Encoder, Error> {
-        if stream_id < 0 || stream_id >= self.layout().streams() {
-            return Err(Error::BadArg);
-        }
-        self.encoders.get(stream_id as usize).ok_or(Error::BadArg)
+    pub fn stream(&self, index: usize) -> Option<&opus_encoder::Encoder> {
+        self.encoders.get(index)
     }
 
-    /// Mutably borrow a specific child stream encoder by stream index.
+    /// Returns the encoder of stream `index` to change, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn encoder_state_mut(&mut self, stream_id: i32) -> Result<&mut Encoder, Error> {
-        if stream_id < 0 || stream_id >= self.layout().streams() {
-            return Err(Error::BadArg);
-        }
-        self.encoders
-            .get_mut(stream_id as usize)
-            .ok_or(Error::BadArg)
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus_encoder::Encoder> {
+        self.encoders.get_mut(index)
     }
 
     /// Sets the total bitrate the next encode splits across the streams.
@@ -450,7 +328,7 @@ impl OpusMSEncoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
-        let channels = self.layout().channels();
+        let channels = self.layout.channels() as i32;
         self.requested_bitrate = match bitrate {
             Bitrate::BitsPerSecond(0) => return,
             Bitrate::BitsPerSecond(bps) => {
@@ -611,14 +489,13 @@ impl OpusMSEncoder {
             .fold(0u32, |acc, enc| acc ^ enc.final_range())
     }
 
-    /// Return the maximum lookahead across child encoders.
-    /// Return total encoder lookahead in samples per channel.
+    /// Returns the samples per channel the encoder delays its input by.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn lookahead(&self) -> i32 {
+    pub fn lookahead(&self) -> usize {
         self.encoders
             .iter()
-            .map(|encoder| encoder.lookahead() as i32)
+            .map(opus_encoder::Encoder::lookahead)
             .max()
             .unwrap_or(0)
     }
@@ -627,9 +504,10 @@ impl OpusMSEncoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn complexity(&self) -> Complexity {
-        self.encoders
-            .first()
-            .map_or(Complexity::saturating_from(0), Encoder::complexity)
+        self.encoders.first().map_or(
+            Complexity::saturating_from(0),
+            opus_encoder::Encoder::complexity,
+        )
     }
 
     /// Return the bitrate control mode.
@@ -638,14 +516,16 @@ impl OpusMSEncoder {
     pub fn rate_control(&self) -> RateControl {
         self.encoders
             .first()
-            .map_or(RateControl::Cbr, Encoder::rate_control)
+            .map_or(RateControl::Cbr, opus_encoder::Encoder::rate_control)
     }
 
-    /// Return currently selected output bandwidth.
+    /// Returns the first stream's bandwidth.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn bandwidth(&self) -> Option<Bandwidth> {
-        self.encoders.first().map(Encoder::bandwidth)
+    pub fn bandwidth(&self) -> Bandwidth {
+        self.encoders
+            .first()
+            .map_or(Bandwidth::Fullband, opus_encoder::Encoder::bandwidth)
     }
 
     /// Return configured maximum bandwidth.
@@ -654,15 +534,16 @@ impl OpusMSEncoder {
     pub fn max_bandwidth(&self) -> Bandwidth {
         self.encoders
             .first()
-            .map(Encoder::max_bandwidth)
-            .unwrap_or(Bandwidth::Fullband)
+            .map_or(Bandwidth::Fullband, opus_encoder::Encoder::max_bandwidth)
     }
 
     /// Return configured signal hint.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn signal(&self) -> Option<Signal> {
-        self.encoders.first().and_then(Encoder::signal)
+        self.encoders
+            .first()
+            .and_then(opus_encoder::Encoder::signal)
     }
 
     /// Return in-band FEC setting.
@@ -671,39 +552,45 @@ impl OpusMSEncoder {
     pub fn inband_fec(&self) -> InbandFec {
         self.encoders
             .first()
-            .map_or(InbandFec::Disabled, Encoder::inband_fec)
+            .map_or(InbandFec::Disabled, opus_encoder::Encoder::inband_fec)
     }
 
     /// Return expected packet loss percentage setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn packet_loss_perc(&self) -> PacketLoss {
-        self.encoders
-            .first()
-            .map_or(PacketLoss::saturating_from(0), Encoder::packet_loss_perc)
+        self.encoders.first().map_or(
+            PacketLoss::saturating_from(0),
+            opus_encoder::Encoder::packet_loss_perc,
+        )
     }
 
     /// Return whether DTX is enabled.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn dtx(&self) -> Dtx {
-        self.encoders.first().map_or(Dtx::Disabled, Encoder::dtx)
+        self.encoders
+            .first()
+            .map_or(Dtx::Disabled, opus_encoder::Encoder::dtx)
     }
 
     /// Return forced channel setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn force_channels(&self) -> Option<Channels> {
-        self.encoders.first().and_then(Encoder::force_channels)
+        self.encoders
+            .first()
+            .and_then(opus_encoder::Encoder::force_channels)
     }
 
     /// Return input bit depth hint.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn lsb_depth(&self) -> LsbDepth {
-        self.encoders
-            .first()
-            .map_or(LsbDepth::saturating_from(24), Encoder::lsb_depth)
+        self.encoders.first().map_or(
+            LsbDepth::saturating_from(24),
+            opus_encoder::Encoder::lsb_depth,
+        )
     }
 
     /// Return expert frame duration setting.
@@ -719,16 +606,17 @@ impl OpusMSEncoder {
     pub fn prediction(&self) -> Prediction {
         self.encoders
             .first()
-            .map_or(Prediction::Enabled, Encoder::prediction)
+            .map_or(Prediction::Enabled, opus_encoder::Encoder::prediction)
     }
 
     /// Return the phase inversion setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn phase_inversion(&self) -> PhaseInversion {
-        self.encoders
-            .first()
-            .map_or(PhaseInversion::Enabled, Encoder::phase_inversion)
+        self.encoders.first().map_or(
+            PhaseInversion::Enabled,
+            opus_encoder::Encoder::phase_inversion,
+        )
     }
 
     /// Return whether QEXT is enabled.
@@ -736,32 +624,30 @@ impl OpusMSEncoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[cfg(feature = "qext")]
     pub fn qext(&self) -> Qext {
-        self.encoders.first().map_or(Qext::Disabled, Encoder::qext)
+        self.encoders
+            .first()
+            .map_or(Qext::Disabled, opus_encoder::Encoder::qext)
     }
 
-    /// Return effective target bitrate for the stream set.
+    /// Returns the sum of the streams' bitrates, in bits per second.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn bitrate(&self) -> i32 {
+    pub fn bitrate(&self) -> u32 {
         self.encoders
             .iter()
-            .map(|encoder| encoder.bitrate() as i32)
+            .map(opus_encoder::Encoder::bitrate)
             .sum()
     }
 
-    /// Encode one interleaved `i16` frame across all streams.
+    /// Encodes a frame of interleaved `i16` samples into `output`, and returns the bytes written.
     ///
-    /// `pcm` must contain `frame_size * channels` samples.
+    /// The frame size is `pcm.len()` divided by the channel count, and must be a valid Opus frame
+    /// size at the encoder's sample rate.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode
-    pub fn encode(
-        &mut self,
-        pcm: &[i16],
-        frame_size: i32,
-        output: &mut [u8],
-    ) -> Result<usize, Error> {
-        let channels = self.layout().channels() as usize;
-        if frame_size <= 0 || pcm.len() != frame_size as usize * channels {
+    pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
+        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
+        if frame_size <= 0 {
             return Err(Error::BadArg);
         }
         let analysis = DownmixInput::Int(pcm);
@@ -776,19 +662,14 @@ impl OpusMSEncoder {
         usize::try_from(ret).map_err(|_| Error::from_code(ret))
     }
 
-    /// Encode one interleaved `f32` frame across all streams.
+    /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
     ///
-    /// `pcm` must contain `frame_size * channels` samples.
+    /// The frame size is as for [`encode`](Self::encode).
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode_float
-    pub fn encode_float(
-        &mut self,
-        pcm: &[f32],
-        frame_size: i32,
-        output: &mut [u8],
-    ) -> Result<usize, Error> {
-        let channels = self.layout().channels() as usize;
-        if frame_size <= 0 || pcm.len() != frame_size as usize * channels {
+    pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
+        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
+        if frame_size <= 0 {
             return Err(Error::BadArg);
         }
         let analysis = DownmixInput::Float(pcm);
@@ -803,19 +684,15 @@ impl OpusMSEncoder {
         usize::try_from(ret).map_err(|_| Error::from_code(ret))
     }
 
-    /// Encode one interleaved 24-bit frame (`i32`) across all streams.
+    /// Encodes a frame of interleaved 24-bit samples in `i32` into `output`, and returns the bytes
+    /// written.
     ///
-    /// `pcm` must contain `frame_size * channels` samples.
+    /// The frame size is as for [`encode`](Self::encode).
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode24
-    pub fn encode24(
-        &mut self,
-        pcm: &[i32],
-        frame_size: i32,
-        output: &mut [u8],
-    ) -> Result<usize, Error> {
-        let channels = self.layout().channels() as usize;
-        if frame_size <= 0 || pcm.len() != frame_size as usize * channels {
+    pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
+        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
+        if frame_size <= 0 {
             return Err(Error::BadArg);
         }
         let analysis = DownmixInput::Int24(pcm);
@@ -834,7 +711,7 @@ impl OpusMSEncoder {
     ///
     /// Upstream C: src/opus_multistream_encoder.c:rate_allocation
     fn rate_allocation(&self, frame_size: i32) -> (Vec<i32>, i32) {
-        let fs = self.config.sample_rate();
+        let fs = i32::from(self.sample_rate);
         let mut rates = if self.mapping_type == MappingType::Ambisonics {
             self.ambisonics_rate_allocation(frame_size, fs)
         } else {
@@ -850,9 +727,9 @@ impl OpusMSEncoder {
 
     /// Upstream C: src/opus_multistream_encoder.c:surround_rate_allocation
     fn surround_rate_allocation(&self, frame_size: i32, fs: i32) -> Vec<i32> {
-        let streams = self.layout().streams();
+        let streams = self.layout.streams() as i32;
         let nb_lfe = i32::from(self.lfe_stream != -1);
-        let nb_coupled = self.layout().coupled_streams();
+        let nb_coupled = self.layout.coupled_streams() as i32;
         let nb_uncoupled = streams - nb_coupled - nb_lfe;
         let nb_normal = 2 * nb_coupled + nb_uncoupled;
 
@@ -900,8 +777,8 @@ impl OpusMSEncoder {
 
     /// Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
     fn ambisonics_rate_allocation(&self, frame_size: i32, fs: i32) -> Vec<i32> {
-        let streams = self.layout().streams();
-        let coupled = self.layout().coupled_streams();
+        let streams = self.layout.streams() as i32;
+        let coupled = self.layout.coupled_streams() as i32;
         let nb_channels = streams + coupled;
         let total_rate = match self.requested_bitrate {
             Bitrate::Auto => (coupled + streams) * (fs + 60 * fs / frame_size) + streams * 15000,
@@ -928,10 +805,10 @@ impl OpusMSEncoder {
         analysis: &DownmixInput<'_>,
         float_api: i32,
     ) -> i32 {
-        let streams = self.layout().streams();
-        let coupled = self.layout().coupled_streams();
-        let channels = self.layout().channels();
-        let application = self.config.application();
+        let streams = self.layout.streams() as i32;
+        let coupled = self.layout.coupled_streams() as i32;
+        let channels = self.layout.channels() as i32;
+        let application = self.application;
         let mut max_data_bytes = i32::try_from(data.len()).unwrap_or(i32::MAX);
         let Some(first) = self.encoders.first() else {
             return Error::BadArg as i32;
@@ -940,13 +817,8 @@ impl OpusMSEncoder {
         let vbr = first.use_vbr;
         let celt_mode = first.celt_enc.mode;
 
-        let frame_size = frame_size_select(
-            // The config holds the code of an `Application`, so the fallback is never used.
-            Application::try_from(application).unwrap_or(Application::Audio),
-            analysis_frame_size,
-            self.variable_duration,
-            fs,
-        );
+        let frame_size =
+            frame_size_select(application, analysis_frame_size, self.variable_duration, fs);
         if frame_size <= 0 {
             return Error::BadArg as i32;
         }
@@ -963,7 +835,7 @@ impl OpusMSEncoder {
         let mut buf = vec![0f32; 2 * frame_size as usize];
 
         let surround_masks = self.mapping_type == MappingType::Surround
-            && application != Application::RestrictedSilk as i32;
+            && application != Application::RestrictedSilk;
         let mut band_smr = vec![0f32; 21 * channels as usize];
         if surround_masks {
             surround_analysis(
@@ -1040,8 +912,8 @@ impl OpusMSEncoder {
         for s in 0..streams {
             let (c1, c2) = if s < coupled {
                 let (Some(left), Some(right)) = (
-                    self.layout().left_channel(s, -1),
-                    self.layout().right_channel(s, -1),
+                    self.layout.left_channel(s, -1),
+                    self.layout.right_channel(s, -1),
                 ) else {
                     return Error::BadArg as i32;
                 };
@@ -1055,7 +927,7 @@ impl OpusMSEncoder {
                 }
                 (left as i32, right as i32)
             } else {
-                let Some(chan) = self.layout().mono_channel(s, -1) else {
+                let Some(chan) = self.layout.mono_channel(s, -1) else {
                     return Error::BadArg as i32;
                 };
                 pcm.copy_channel_in(&mut buf, 1, channels as usize, chan, frame_size as usize);
@@ -1304,77 +1176,53 @@ fn surround_analysis(
     }
 }
 
-fn surround_layout(
-    channels: i32,
-    mapping_family: i32,
-    streams: &mut i32,
-    coupled_streams: &mut i32,
-    mapping: &mut [u8],
-) -> Result<(), i32> {
-    if !(1..=255).contains(&channels) || mapping.len() < channels as usize {
-        return Err(Error::BadArg as i32);
+/// Returns the layout `family` defines for `channels` channels.
+///
+/// Upstream C: src/opus_multistream_encoder.c:opus_multistream_surround_encoder_init
+fn surround_layout(channels: u8, family: MappingFamily) -> Result<Layout, Error> {
+    if channels == 0 {
+        return Err(Error::BadArg);
     }
-
-    match mapping_family {
-        0 => match channels {
-            1 => {
-                *streams = 1;
-                *coupled_streams = 0;
-                mapping[0] = 0;
-                Ok(())
-            }
-            2 => {
-                *streams = 1;
-                *coupled_streams = 1;
-                mapping[0] = 0;
-                mapping[1] = 1;
-                Ok(())
-            }
-            _ => Err(Error::Unimplemented as i32),
+    let len = usize::from(channels);
+    match family {
+        MappingFamily::Rtp => match channels {
+            1 => Layout::new(1, 0, &[0]),
+            2 => Layout::new(1, 1, &[0, 1]),
+            _ => Err(Error::Unimplemented),
         },
-        1 if channels <= 8 => {
-            let layout = VORBIS_MAPPINGS[(channels - 1) as usize];
-            *streams = layout.streams;
-            *coupled_streams = layout.coupled_streams;
-            mapping[..channels as usize].copy_from_slice(&layout.mapping[..channels as usize]);
-            Ok(())
+        MappingFamily::Vorbis => {
+            let vorbis = VORBIS_MAPPINGS.get(len - 1).ok_or(Error::Unimplemented)?;
+            Layout::new(
+                vorbis.streams,
+                vorbis.coupled_streams,
+                &vorbis.mapping[..len],
+            )
         }
-        255 => {
-            *streams = channels;
-            *coupled_streams = 0;
-            for (idx, v) in mapping[..channels as usize].iter_mut().enumerate() {
-                *v = idx as u8;
-            }
-            Ok(())
+        MappingFamily::Ambisonics => {
+            let (streams, coupled_streams) = validate_ambisonics(channels).ok_or(Error::BadArg)?;
+            let coupled_channels = 2 * coupled_streams;
+            let mapping: Vec<u8> = (0..streams - coupled_streams)
+                .map(|stream| coupled_channels + stream)
+                .chain(0..coupled_channels)
+                .collect();
+            Layout::new(streams, coupled_streams, &mapping)
         }
-        2 => {
-            let (s, c) = validate_ambisonics(channels).ok_or(Error::BadArg as i32)?;
-            *streams = s;
-            *coupled_streams = c;
-
-            let mono_streams = (*streams - *coupled_streams) as usize;
-            let coupled_channels = (*coupled_streams * 2) as u8;
-            for (idx, slot) in mapping.iter_mut().take(mono_streams).enumerate() {
-                *slot = coupled_channels + idx as u8;
-            }
-            for (idx, slot) in mapping
-                .iter_mut()
-                .skip(mono_streams)
-                .take(coupled_channels as usize)
-                .enumerate()
-            {
-                *slot = idx as u8;
-            }
-            Ok(())
+        MappingFamily::Discrete => {
+            let mapping: Vec<u8> = (0..channels).collect();
+            Layout::new(channels, 0, &mapping)
         }
-        _ => Err(Error::Unimplemented as i32),
+        MappingFamily::AmbisonicsProjection => Err(Error::Unimplemented),
     }
 }
 
-fn validate_ambisonics(channels: i32) -> Option<(i32, i32)> {
+/// Returns the streams and coupled streams of an Ambisonics layout of `channels` channels.
+///
+/// Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
+fn validate_ambisonics(channels: u8) -> Option<(u8, u8)> {
     if !(1..=227).contains(&channels) {
         return None;
     }
+    let channels = i32::from(channels);
 
     let mut order_plus_one = 0i32;
     while (order_plus_one + 1) * (order_plus_one + 1) <= channels {
@@ -1386,7 +1234,7 @@ fn validate_ambisonics(channels: i32) -> Option<(i32, i32)> {
         return None;
     }
 
-    let coupled_streams = (nondiegetic_channels != 0) as i32;
-    let streams = acn_channels + coupled_streams;
+    let coupled_streams = u8::from(nondiegetic_channels != 0);
+    let streams = u8::try_from(acn_channels).ok()? + coupled_streams;
     Some((streams, coupled_streams))
 }

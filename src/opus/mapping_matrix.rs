@@ -13,11 +13,43 @@ fn matrix_index(rows: usize, row: usize, col: usize) -> usize {
     rows * col + row
 }
 
+/// Coefficients mixing a projection decoder's decoded channels into its output channels.
+///
+/// Upstream C: include/opus_projection.h:OPUS_PROJECTION_GET_DEMIXING_MATRIX
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct DemixingMatrix {
+    bytes: Vec<u8>,
+    gain: i16,
+}
+
+impl DemixingMatrix {
+    /// Creates a matrix from its coefficients and its output gain in Q8 dB.
+    ///
+    /// `bytes` holds a little-endian `i16` coefficient per output channel and decoded channel,
+    /// each decoded channel's output channels in turn.
+    pub fn new(bytes: &[u8], gain: i16) -> DemixingMatrix {
+        DemixingMatrix {
+            bytes: bytes.to_vec(),
+            gain,
+        }
+    }
+
+    /// Returns the coefficients as [`DemixingMatrix::new`] takes them.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Returns the output gain in Q8 dB.
+    pub fn gain(&self) -> i16 {
+        self.gain
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct MappingMatrix {
     rows: usize,
     cols: usize,
-    gain: i32,
+    gain: i16,
     // Col-wise ordering: rows*col + row.
     data: Vec<i16>,
 }
@@ -38,7 +70,7 @@ impl MappingMatrix {
     }
 
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_init
-    pub fn new(rows: i32, cols: i32, gain: i32, data: &[i16]) -> Result<Self, Error> {
+    pub fn new(rows: i32, cols: i32, gain: i16, data: &[i16]) -> Result<Self, Error> {
         if Self::size(rows, cols) == 0 {
             return Err(Error::BadArg);
         }
@@ -55,7 +87,7 @@ impl MappingMatrix {
         })
     }
 
-    pub fn from_bytes_le(rows: i32, cols: i32, gain: i32, data: &[u8]) -> Result<Self, Error> {
+    pub fn from_bytes_le(rows: i32, cols: i32, gain: i16, data: &[u8]) -> Result<Self, Error> {
         if !data.len().is_multiple_of(2) {
             return Err(Error::BadArg);
         }
@@ -74,7 +106,7 @@ impl MappingMatrix {
         self.cols
     }
 
-    pub fn gain(&self) -> i32 {
+    pub fn gain(&self) -> i16 {
         self.gain
     }
 

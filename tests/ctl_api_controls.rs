@@ -1,31 +1,30 @@
+#[cfg(any(feature = "qext", feature = "osce"))]
+use opurs::Encoder;
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Channels, Decoder, Extensions, OpusMSDecoder, OpusProjectionDecoder,
-    OpusProjectionEncoder, SampleRate,
+    Application, Channels, Decoder, Extensions, SampleRate,
+    multistream::{self, Layout, MappingFamily},
+    projection,
 };
 #[cfg(feature = "osce")]
 use opurs::{Bitrate, Complexity, Input, OsceBwe};
-#[cfg(any(feature = "qext", feature = "osce"))]
-use opurs::{Encoder, OpusMSEncoder};
 
-fn make_projection_decoder_for(sample_rate: SampleRate) -> OpusProjectionDecoder {
-    let mut streams = 0;
-    let mut coupled_streams = 0;
-    let enc = OpusProjectionEncoder::new(
+fn make_projection_decoder_for(sample_rate: SampleRate) -> projection::Decoder {
+    let enc = projection::Encoder::new(
         sample_rate,
         4,
-        3,
-        &mut streams,
-        &mut coupled_streams,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("projection encoder create");
-    let mut demixing = vec![0u8; enc.demixing_matrix_size() as usize];
-    enc.copy_demixing_matrix(&mut demixing)
-        .expect("copy demixing matrix");
-    OpusProjectionDecoder::new(sample_rate, 4, streams, coupled_streams, &demixing)
+    projection::Decoder::new(sample_rate, enc.layout(), &enc.demixing_matrix())
         .expect("projection decoder create")
+}
+
+fn make_mono_ms_decoder() -> multistream::Decoder {
+    let layout = Layout::new(1, 0, &[0]).expect("layout");
+    multistream::Decoder::new(SampleRate::Hz48000, &layout).expect("ms decoder create")
 }
 
 #[cfg(feature = "osce")]
@@ -52,12 +51,11 @@ fn decode_single_osce(packet: &[u8], bwe: OsceBwe) -> (usize, Vec<i16>, u32) {
 
 #[cfg(feature = "osce")]
 fn decode_ms_osce(packet: &[u8], bwe: OsceBwe) -> (usize, Vec<i16>, u32) {
-    let mut dec =
-        OpusMSDecoder::new(SampleRate::Hz48000, 1, 1, 0, &[0]).expect("ms decoder create");
+    let mut dec = make_mono_ms_decoder();
     dec.set_complexity(Complexity::try_from(10).unwrap());
-    dec.set_osce_bwe(bwe);
+    dec.stream_mut(0).unwrap().set_osce_bwe(bwe);
     let mut pcm = vec![0i16; 960];
-    let ret = dec.decode(packet, &mut pcm, 960, false).unwrap();
+    let ret = dec.decode(Input::Packet(packet), &mut pcm).unwrap();
     (ret, pcm, dec.final_range())
 }
 
@@ -71,36 +69,37 @@ fn osce_bwe_controls_roundtrip_on_all_decoder_types() {
     dec.set_osce_bwe(OsceBwe::Disabled);
     assert_eq!(dec.osce_bwe(), OsceBwe::Disabled);
 
-    let mut ms_dec =
-        OpusMSDecoder::new(SampleRate::Hz48000, 1, 1, 0, &[0]).expect("ms decoder create");
-    assert_eq!(ms_dec.osce_bwe(), OsceBwe::Disabled);
-    ms_dec.set_osce_bwe(OsceBwe::Enabled);
-    assert_eq!(ms_dec.osce_bwe(), OsceBwe::Enabled);
-    ms_dec.set_osce_bwe(OsceBwe::Disabled);
-    assert_eq!(ms_dec.osce_bwe(), OsceBwe::Disabled);
+    let mut ms_dec = make_mono_ms_decoder();
+    assert_eq!(ms_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Disabled);
+    ms_dec.stream_mut(0).unwrap().set_osce_bwe(OsceBwe::Enabled);
+    assert_eq!(ms_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Enabled);
+    ms_dec
+        .stream_mut(0)
+        .unwrap()
+        .set_osce_bwe(OsceBwe::Disabled);
+    assert_eq!(ms_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Disabled);
 
-    let mut streams = 0;
-    let mut coupled_streams = 0;
-    let enc = OpusProjectionEncoder::new(
+    let enc = projection::Encoder::new(
         SampleRate::Hz48000,
         4,
-        3,
-        &mut streams,
-        &mut coupled_streams,
+        MappingFamily::AmbisonicsProjection,
         Application::RestrictedLowDelay,
     )
     .expect("projection encoder create");
-    let mut demixing = vec![0u8; enc.demixing_matrix_size() as usize];
-    enc.copy_demixing_matrix(&mut demixing)
-        .expect("copy demixing matrix");
     let mut proj_dec =
-        OpusProjectionDecoder::new(SampleRate::Hz48000, 4, streams, coupled_streams, &demixing)
+        projection::Decoder::new(SampleRate::Hz48000, enc.layout(), &enc.demixing_matrix())
             .expect("projection decoder create");
-    assert_eq!(proj_dec.osce_bwe(), OsceBwe::Disabled);
-    proj_dec.set_osce_bwe(OsceBwe::Enabled);
-    assert_eq!(proj_dec.osce_bwe(), OsceBwe::Enabled);
-    proj_dec.set_osce_bwe(OsceBwe::Disabled);
-    assert_eq!(proj_dec.osce_bwe(), OsceBwe::Disabled);
+    assert_eq!(proj_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Disabled);
+    proj_dec
+        .stream_mut(0)
+        .unwrap()
+        .set_osce_bwe(OsceBwe::Enabled);
+    assert_eq!(proj_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Enabled);
+    proj_dec
+        .stream_mut(0)
+        .unwrap()
+        .set_osce_bwe(OsceBwe::Disabled);
+    assert_eq!(proj_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Disabled);
 }
 
 #[cfg(feature = "osce")]
@@ -152,13 +151,14 @@ fn osce_bwe_runtime_decode_path_changes_output_for_silk_only_packets() {
             "osce toggle should not affect entropy final range"
         );
 
-        let mut ms_enc = OpusMSEncoder::new(SampleRate::Hz48000, 1, 1, 0, &[0], Application::Voip)
+        let layout = Layout::new(1, 0, &[0]).expect("layout");
+        let mut ms_enc = multistream::Encoder::new(SampleRate::Hz48000, &layout, Application::Voip)
             .expect("ms encoder create");
         ms_enc.set_bitrate(Bitrate::BitsPerSecond(8_000));
         ms_enc.set_complexity(Complexity::try_from(10).unwrap());
         let mut ms_packet = vec![0u8; 2000];
         let ms_len = ms_enc
-            .encode(&pcm, 960, &mut ms_packet)
+            .encode(&pcm, &mut ms_packet)
             .expect("multistream encode failed");
         assert!(ms_len > 0, "multistream encode returned zero");
         ms_packet.truncate(ms_len);
@@ -187,16 +187,24 @@ fn ignore_extensions_is_preserved_across_reset_on_all_decoder_types() {
     dec.reset();
     assert_eq!(dec.extensions(), Extensions::Disabled);
 
-    let mut ms_dec =
-        OpusMSDecoder::new(SampleRate::Hz48000, 1, 1, 0, &[0]).expect("ms decoder create");
-    ms_dec.set_extensions(Extensions::Disabled);
+    let mut ms_dec = make_mono_ms_decoder();
+    ms_dec
+        .stream_mut(0)
+        .unwrap()
+        .set_extensions(Extensions::Disabled);
     ms_dec.reset();
-    assert_eq!(ms_dec.extensions(), Extensions::Disabled);
+    assert_eq!(ms_dec.stream(0).unwrap().extensions(), Extensions::Disabled);
 
     let mut proj_dec = make_projection_decoder_for(SampleRate::Hz48000);
-    proj_dec.set_extensions(Extensions::Disabled);
+    proj_dec
+        .stream_mut(0)
+        .unwrap()
+        .set_extensions(Extensions::Disabled);
     proj_dec.reset();
-    assert_eq!(proj_dec.extensions(), Extensions::Disabled);
+    assert_eq!(
+        proj_dec.stream(0).unwrap().extensions(),
+        Extensions::Disabled
+    );
 }
 
 #[cfg(feature = "qext")]
@@ -208,20 +216,17 @@ fn qext_is_preserved_across_reset_on_all_encoder_types() {
     enc.reset();
     assert_eq!(enc.qext(), Qext::Enabled);
 
-    let mut ms_enc = OpusMSEncoder::new(SampleRate::Hz48000, 1, 1, 0, &[0], Application::Audio)
+    let layout = Layout::new(1, 0, &[0]).expect("layout");
+    let mut ms_enc = multistream::Encoder::new(SampleRate::Hz48000, &layout, Application::Audio)
         .expect("ms encoder create");
     ms_enc.set_qext(Qext::Enabled);
     ms_enc.reset();
     assert_eq!(ms_enc.qext(), Qext::Enabled);
 
-    let mut streams = 0;
-    let mut coupled_streams = 0;
-    let mut proj_enc = OpusProjectionEncoder::new(
+    let mut proj_enc = projection::Encoder::new(
         SampleRate::Hz48000,
         4,
-        3,
-        &mut streams,
-        &mut coupled_streams,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("projection encoder create");
@@ -238,14 +243,16 @@ fn osce_bwe_is_preserved_across_reset_on_all_decoder_types() {
     dec.reset();
     assert_eq!(dec.osce_bwe(), OsceBwe::Enabled);
 
-    let mut ms_dec =
-        OpusMSDecoder::new(SampleRate::Hz48000, 1, 1, 0, &[0]).expect("ms decoder create");
-    ms_dec.set_osce_bwe(OsceBwe::Enabled);
+    let mut ms_dec = make_mono_ms_decoder();
+    ms_dec.stream_mut(0).unwrap().set_osce_bwe(OsceBwe::Enabled);
     ms_dec.reset();
-    assert_eq!(ms_dec.osce_bwe(), OsceBwe::Enabled);
+    assert_eq!(ms_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Enabled);
 
     let mut proj_dec = make_projection_decoder_for(SampleRate::Hz48000);
-    proj_dec.set_osce_bwe(OsceBwe::Enabled);
+    proj_dec
+        .stream_mut(0)
+        .unwrap()
+        .set_osce_bwe(OsceBwe::Enabled);
     proj_dec.reset();
-    assert_eq!(proj_dec.osce_bwe(), OsceBwe::Enabled);
+    assert_eq!(proj_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Enabled);
 }
