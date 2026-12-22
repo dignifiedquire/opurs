@@ -68,7 +68,8 @@ The crate documentation covers the `multistream`, `projection`, `packet`,
 | `internals` | no | Hidden hooks for the parity tools, without stability guarantees |
 
 Without `simd`, opurs runs the scalar code and matches libopus at its scalar
-level.
+level. The DNN features are the exception on x86_64 and aarch64: C always uses
+its SSE2 or NEON kernels for them, so their output can differ in the last bits.
 
 ## MSRV
 
