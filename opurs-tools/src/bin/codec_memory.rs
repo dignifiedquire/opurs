@@ -5,6 +5,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
 
+use clap::Parser;
 use libopus_sys as c;
 use opurs::{Application, Bitrate, Channels, Complexity, Decoder, Encoder, Input, SampleRate};
 
@@ -12,6 +13,10 @@ const SAMPLE_RATE: i32 = 48000;
 const FRAME_SIZE: usize = 960;
 const FRAMES: usize = 50;
 const MAX_PACKET: usize = 1500;
+
+#[derive(Parser)]
+#[command(about = "Measures the memory each codec uses, in Rust and in C")]
+struct Cli {}
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -225,9 +230,11 @@ fn generate_pcm(frames: usize, channels: usize) -> Vec<i16> {
 
 fn create_rust_encoder(config: &Config) -> Encoder {
     let mut encoder = Encoder::new(SampleRate::Hz48000, config.channels, config.application)
-        .expect("encoder creation failed");
-    encoder.set_bitrate(Bitrate::try_from(config.bitrate).expect("valid bitrate"));
-    encoder.set_complexity(Complexity::try_from(10).expect("valid complexity"));
+        .expect("48 kHz encoders accept every channel count and application");
+    encoder.set_bitrate(
+        Bitrate::try_from(config.bitrate).expect("the configured bitrates are positive"),
+    );
+    encoder.set_complexity(Complexity::try_from(10).expect("10 is the highest complexity"));
     encoder
 }
 
@@ -260,7 +267,9 @@ fn encode_packets(config: &Config, pcm: &[i16]) -> Vec<Vec<u8>> {
     let mut packet = [0u8; MAX_PACKET];
     pcm.chunks_exact(FRAME_SIZE * count_channels(config.channels))
         .map(|frame| {
-            let len = encoder.encode(frame, &mut packet).expect("encode failed");
+            let len = encoder
+                .encode(frame, &mut packet)
+                .expect("a 20 ms frame fits in MAX_PACKET bytes");
             packet[..len].to_vec()
         })
         .collect()
@@ -284,7 +293,7 @@ fn print_state_sizes() {
         };
         let (size, heap, _encoder) = measure_rust_state(|| {
             Encoder::new(SampleRate::Hz48000, channels, Application::Audio)
-                .expect("encoder creation failed")
+                .expect("48 kHz encoders accept every channel count and application")
         });
         // SAFETY: the size query takes a plain channel count and reads no memory.
         let c_size = unsafe { c::opus_encoder_get_size(i32::from(channels)) };
@@ -296,7 +305,8 @@ fn print_state_sizes() {
             format_bytes(c_size as usize)
         );
         let (size, heap, _decoder) = measure_rust_state(|| {
-            Decoder::new(SampleRate::Hz48000, channels).expect("decoder creation failed")
+            Decoder::new(SampleRate::Hz48000, channels)
+                .expect("48 kHz decoders accept every channel count")
         });
         // SAFETY: the size query takes a plain channel count and reads no memory.
         let c_size = unsafe { c::opus_decoder_get_size(i32::from(channels)) };
@@ -324,7 +334,9 @@ fn print_per_call() {
         let mut encoder = create_rust_encoder(config);
         let rust = measure(|| {
             for frame in pcm.chunks_exact(FRAME_SIZE * channels) {
-                encoder.encode(frame, &mut packet).expect("encode failed");
+                encoder
+                    .encode(frame, &mut packet)
+                    .expect("a 20 ms frame fits in MAX_PACKET bytes");
             }
         });
         let c_encoder = create_c_encoder(config);
@@ -350,13 +362,13 @@ fn print_per_call() {
 
         let packets = encode_packets(config, &pcm);
         let mut out = vec![0i16; FRAME_SIZE * channels];
-        let mut decoder =
-            Decoder::new(SampleRate::Hz48000, config.channels).expect("decoder failed");
+        let mut decoder = Decoder::new(SampleRate::Hz48000, config.channels)
+            .expect("48 kHz decoders accept every channel count");
         let rust = measure(|| {
             for packet in &packets {
                 decoder
                     .decode(Input::Packet(packet), &mut out)
-                    .expect("decode failed");
+                    .expect("the encoder's own 20 ms packets decode into a 20 ms buffer");
             }
         });
         let mut error = 0;
@@ -422,6 +434,7 @@ fn format_bytes(count: usize) -> String {
 }
 
 fn main() {
+    Cli::parse();
     print_state_sizes();
     println!();
     println!("Per call, over {FRAMES} frames of 20 ms:");
