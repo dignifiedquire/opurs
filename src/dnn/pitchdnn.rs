@@ -149,7 +149,7 @@ impl Default for PitchDNNState {
 
 impl PitchDNNState {
     pub fn new() -> Self {
-        PitchDNNState {
+        Self {
             model: Arc::default(),
             gru_state: vec![0.0; GRU_1_STATE_SIZE],
             xcorr_mem1: vec![0.0; (NB_XCORR_FEATURES + 2) * 2],

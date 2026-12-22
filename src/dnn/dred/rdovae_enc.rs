@@ -413,7 +413,7 @@ impl Default for RDOVAEEncState {
 
 impl RDOVAEEncState {
     pub fn new() -> Self {
-        RDOVAEEncState {
+        Self {
             initialized: false,
             gru1_state: vec![0.0; ENC_GRU1_STATE_SIZE],
             gru2_state: vec![0.0; ENC_GRU2_STATE_SIZE],

@@ -32,7 +32,7 @@ pub struct SparseIndex {
 impl SparseIndex {
     /// Returns the index if it describes a matrix of `rows` outputs and `cols` inputs.
     // The sparse kernels would read out of bounds at a negative position.
-    pub fn new(idx: Vec<i32>, rows: usize, cols: usize) -> Option<SparseIndex> {
+    pub fn new(idx: Vec<i32>, rows: usize, cols: usize) -> Option<Self> {
         let nb_inputs = i32::try_from(cols).ok()?;
         let mut remain = i32::try_from(idx.len()).ok()?;
         let mut out_remain = i32::try_from(rows).ok()?;
@@ -62,7 +62,7 @@ impl SparseIndex {
         if out_remain != 0 {
             return None;
         }
-        Some(SparseIndex {
+        Some(Self {
             idx,
             rows,
             cols,
@@ -124,7 +124,7 @@ pub(super) fn quantize_to_u8(x: f32) -> u8 {
 /// Fast 2^x approximation via IEEE 754 bit manipulation.
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp2
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 pub(crate) fn lpcnet_exp2(x: f32) -> f32 {
     let integer = x.floor() as i32;
     if integer < -50 {
@@ -142,7 +142,11 @@ pub(crate) fn lpcnet_exp2(x: f32) -> f32 {
 /// Fast e^x approximation: `lpcnet_exp2(x * 1.44269504)`
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 pub(crate) fn lpcnet_exp(x: f32) -> f32 {
     lpcnet_exp2(x * 1.44269504)
 }
@@ -150,7 +154,7 @@ pub(crate) fn lpcnet_exp(x: f32) -> f32 {
 /// Fast tanh approximation using Padé rational function.
 ///
 /// Upstream C: dnn/vec.h:tanh_approx
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 pub(crate) fn tanh_approx(x: f32) -> f32 {
     const N0: f32 = 952.52801514;
     const N1: f32 = 96.39235687;
@@ -241,42 +245,42 @@ pub(crate) fn use_su_bias(_arch: Arch) -> bool {
 #[cfg(feature = "simd")]
 #[inline]
 pub fn softmax(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::softmax(y, x, arch)
+    super::simd::softmax(y, x, arch);
 }
 
 /// Dispatch wrapper for `softmax` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
-    softmax_scalar(y, x)
+    softmax_scalar(y, x);
 }
 
 /// Dispatch wrapper for `vec_tanh`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn vec_tanh(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::vec_tanh(y, x, arch)
+    super::simd::vec_tanh(y, x, arch);
 }
 
 /// Dispatch wrapper for `vec_tanh` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
-    vec_tanh_scalar(y, x)
+    vec_tanh_scalar(y, x);
 }
 
 /// Dispatch wrapper for `vec_sigmoid`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn vec_sigmoid(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::vec_sigmoid(y, x, arch)
+    super::simd::vec_sigmoid(y, x, arch);
 }
 
 /// Dispatch wrapper for `vec_sigmoid` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
-    vec_sigmoid_scalar(y, x)
+    vec_sigmoid_scalar(y, x);
 }
 
 /// Dispatch wrapper for `sgemv`.
@@ -291,7 +295,7 @@ pub fn sgemv(
     x: &[f32],
     arch: Arch,
 ) {
-    super::simd::sgemv(out, weights, rows, cols, col_stride, x, arch)
+    super::simd::sgemv(out, weights, rows, cols, col_stride, x, arch);
 }
 
 /// Dispatch wrapper for `sgemv` (scalar-only build).
@@ -306,21 +310,21 @@ pub fn sgemv(
     x: &[f32],
     _arch: Arch,
 ) {
-    sgemv_scalar(out, weights, rows, cols, col_stride, x)
+    sgemv_scalar(out, weights, rows, cols, col_stride, x);
 }
 
 /// Dispatch wrapper for `sparse_sgemv8x4`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], arch: Arch) {
-    super::simd::sparse_sgemv8x4(out, w, idx, x, arch)
+    super::simd::sparse_sgemv8x4(out, w, idx, x, arch);
 }
 
 /// Dispatch wrapper for `sparse_sgemv8x4` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], _arch: Arch) {
-    sparse_sgemv8x4_scalar(out, w, idx.as_slice(), idx.rows(), x)
+    sparse_sgemv8x4_scalar(out, w, idx.as_slice(), idx.rows(), x);
 }
 
 /// Dispatch wrapper for `cgemv8x4`.
@@ -335,7 +339,7 @@ pub fn cgemv8x4(
     x: &[f32],
     arch: Arch,
 ) {
-    super::simd::cgemv8x4(out, w, scale, rows, cols, x, arch)
+    super::simd::cgemv8x4(out, w, scale, rows, cols, x, arch);
 }
 
 /// Dispatch wrapper for `cgemv8x4` (scalar-only build).
@@ -350,7 +354,7 @@ pub fn cgemv8x4(
     x: &[f32],
     _arch: Arch,
 ) {
-    cgemv8x4_scalar(out, w, scale, rows, cols, x)
+    cgemv8x4_scalar(out, w, scale, rows, cols, x);
 }
 
 /// Dispatch wrapper for `sparse_cgemv8x4`.
@@ -364,7 +368,7 @@ pub fn sparse_cgemv8x4(
     x: &[f32],
     arch: Arch,
 ) {
-    super::simd::sparse_cgemv8x4(out, w, idx, scale, x, arch)
+    super::simd::sparse_cgemv8x4(out, w, idx, scale, x, arch);
 }
 
 /// Dispatch wrapper for `sparse_cgemv8x4` (scalar-only build).
@@ -378,7 +382,7 @@ pub fn sparse_cgemv8x4(
     x: &[f32],
     _arch: Arch,
 ) {
-    sparse_cgemv8x4_scalar(out, w, idx.as_slice(), scale, idx.rows(), idx.cols(), x)
+    sparse_cgemv8x4_scalar(out, w, idx.as_slice(), scale, idx.rows(), idx.cols(), x);
 }
 
 /// Dense float matrix-vector multiply: out = weights^T * x — scalar implementation.

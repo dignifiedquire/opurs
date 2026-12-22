@@ -72,7 +72,10 @@ mod test_rng;
 #[allow(clippy::upper_case_acronyms, reason = "the types mirror C's")]
 mod dnn;
 
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 mod arch;
 
 #[cfg(feature = "dred")]

@@ -58,7 +58,7 @@ pub(crate) static QEXT_EBANDS_180: [i16; NB_QEXT_BANDS + 1] = [
 pub(crate) static QEXT_LOGN_180: [i16; 15] =
     [24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 21, 21, 21];
 
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 pub(crate) static WINDOW240: [f32; 240] = [
     1.6821922e-05,
     0.00015139297,
@@ -332,7 +332,7 @@ pub(crate) static QEXT_CACHE_CAPS50: [u8; 112] = [
 ];
 
 #[rustfmt::skip]
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::approx_constant, clippy::excessive_precision, reason = "keeps the C literals")]
 pub(crate) static FFT_TWIDDLES96000_1920: [KissTwiddleCpx; 960] = [
     c!(1.0000000, -0.0000000), c!(0.99997858, -0.0065449380), c!(0.99991433, -0.013089596),
     c!(0.99980724, -0.019633692), c!(0.99965732, -0.026176948), c!(0.99946459, -0.032719083),
@@ -724,7 +724,6 @@ pub(crate) static FFT_BITREV960: [i16; 960] = [
     63, 255, 447, 639, 831, 127, 319, 511, 703, 895, 191, 383, 575, 767, 959,
 ];
 
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 static FFT_STATE96000_1920_0: KissFftState<'_> = KissFftState {
     nfft: 960,
     scale: 0.0010416667,
@@ -743,7 +742,6 @@ static FFT_STATE96000_1920_0: KissFftState<'_> = KissFftState {
     twiddles: &FFT_TWIDDLES96000_1920,
 };
 
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 static FFT_STATE96000_1920_1: KissFftState<'_> = KissFftState {
     nfft: 480,
     scale: 0.0020833334,
@@ -762,7 +760,7 @@ static FFT_STATE96000_1920_1: KissFftState<'_> = KissFftState {
     twiddles: &FFT_TWIDDLES96000_1920,
 };
 
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 static FFT_STATE96000_1920_2: KissFftState<'_> = KissFftState {
     nfft: 240,
     scale: 0.0041666669,
@@ -781,7 +779,7 @@ static FFT_STATE96000_1920_2: KissFftState<'_> = KissFftState {
     twiddles: &FFT_TWIDDLES96000_1920,
 };
 
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 static FFT_STATE96000_1920_3: KissFftState<'_> = KissFftState {
     nfft: 120,
     scale: 0.0083333338,
@@ -801,7 +799,7 @@ static FFT_STATE96000_1920_3: KissFftState<'_> = KissFftState {
 };
 
 #[rustfmt::skip]
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 pub(crate) static MDCT_TWIDDLES1920: [&[f32]; 4] = [
     &[
         0.99999998, 0.99999831, 0.99999396, 0.99998693, 0.99997722,

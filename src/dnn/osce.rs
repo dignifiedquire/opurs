@@ -5,7 +5,7 @@
 //! `dnn/osce_config.h`, `dnn/osce_structs.h`
 //! Upstream C: `dnn/osce.c`, `dnn/osce.h`, `dnn/osce_features.c`,
 
-#![allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
 use std::{f64::consts::PI, hint, sync::Arc};
 #[cfg(feature = "osce-dump-debug")]
@@ -466,7 +466,7 @@ pub(crate) struct OSCEFeatureState {
 
 impl OSCEFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = OSCEFeatureState {
+    pub(crate) const ZERO: Self = Self {
         numbits_smooth: 0.0,
         pitch_hangover_count: 0,
         last_lag: 0,
@@ -528,7 +528,7 @@ pub(crate) struct LACEState {
 
 impl LACEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = LACEState {
+    pub(crate) const ZERO: Self = Self {
         feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
         feature_net_gru_state: [0.0; LACE_COND_DIM],
         cf1_state: AdaCombState::ZERO,
@@ -622,7 +622,7 @@ pub(crate) struct NoLACEState {
 
 impl NoLACEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = NoLACEState {
+    pub(crate) const ZERO: Self = Self {
         feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
         feature_net_gru_state: [0.0; NOLACE_COND_DIM],
         post_cf1_state: [0.0; NOLACE_COND_DIM],
@@ -663,7 +663,7 @@ pub struct ResampState {
 
 impl ResampState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = ResampState {
+    pub const ZERO: Self = Self {
         upsamp_buffer: [[0.0; 3]; 2],
         interpol_buffer: [0.0; 8],
     };
@@ -718,7 +718,7 @@ pub struct BBWENetState {
 
 impl BBWENetState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = BBWENetState {
+    pub const ZERO: Self = Self {
         feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE],
         feature_net_conv2_state: [0.0; BBWENET_FNET_CONV2_STATE_SIZE],
         feature_net_gru_state: [0.0; BBWENET_FNET_GRU_STATE_SIZE],
@@ -760,7 +760,7 @@ pub struct OSCEBWEFeatureState {
 
 impl OSCEBWEFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = OSCEBWEFeatureState {
+    pub const ZERO: Self = Self {
         signal_history: [0.0; OSCE_BWE_HALF_WINDOW_SIZE],
         last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
     };
@@ -782,7 +782,7 @@ pub struct OSCEBWEState {
 
 impl OSCEBWEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = OSCEBWEState {
+    pub const ZERO: Self = Self {
         bbwenet: BBWENetState::ZERO,
     };
 }
@@ -798,7 +798,7 @@ pub struct OSCEBWE {
 
 impl OSCEBWE {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = OSCEBWE {
+    pub const ZERO: Self = Self {
         features: OSCEBWEFeatureState::ZERO,
         state: OSCEBWEState::ZERO,
     };
@@ -828,7 +828,7 @@ pub(crate) struct OSCEState {
 
 impl OSCEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = OSCEState {
+    pub(crate) const ZERO: Self = Self {
         features: OSCEFeatureState::ZERO,
         lace_state: LACEState::ZERO,
         nolace_state: NoLACEState::ZERO,
@@ -1878,7 +1878,7 @@ fn pitch_postprocessing(features: &mut OSCEFeatureState, lag: i32, signal_type: 
 /// `gains_q16` is per-subframe gains.
 ///
 /// Upstream C: dnn/osce_features.c:osce_calculate_features
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn osce_calculate_features(
     osce_features: &mut OSCEFeatureState,
     num_subframes: usize,
@@ -2717,7 +2717,7 @@ fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
 
     let result = dump
         .as_ref()
-        .map_err(|e| e.to_string())
+        .map_err(ToString::to_string)
         .and_then(|mut file| file.write_all(bytes).map_err(|e| e.to_string()));
     if let Err(error) = result {
         eprintln!("OSCE debug dump: {error}");
@@ -3541,9 +3541,8 @@ pub(crate) fn osce_bwe(
 ) {
     debug_assert!(xq16_len == 160 || xq16_len == 320);
 
-    let bbwenet = match &model.bbwenet {
-        Some(b) => b,
-        None => return,
+    let Some(bbwenet) = &model.bbwenet else {
+        return;
     };
 
     let num_frames = xq16_len / 160;

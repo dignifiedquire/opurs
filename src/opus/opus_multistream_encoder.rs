@@ -58,7 +58,7 @@ pub(crate) enum ChannelSource<'a> {
     Int24(&'a [i32]),
     Float(&'a [f32]),
     /// Channels mixed from the samples of another source by a matrix's rows.
-    Mixed(&'a ChannelSource<'a>, &'a MappingMatrix),
+    Mixed(&'a Self, &'a MappingMatrix),
 }
 
 impl ChannelSource<'_> {
@@ -247,7 +247,7 @@ impl Encoder {
         sample_rate: SampleRate,
         layout: &Layout,
         application: Application,
-    ) -> Result<Encoder, Error> {
+    ) -> Result<Self, Error> {
         Self::with_mapping_type(
             sample_rate,
             layout.clone(),
@@ -274,7 +274,7 @@ impl Encoder {
         channels: u8,
         family: MappingFamily,
         application: Application,
-    ) -> Result<Encoder, Error> {
+    ) -> Result<Self, Error> {
         let layout = surround_layout(channels, family)?;
         let lfe_stream = if family == MappingFamily::Vorbis && channels >= 6 {
             layout.streams() as i32 - 1
@@ -300,7 +300,7 @@ impl Encoder {
         application: Application,
         mapping_type: MappingType,
         lfe_stream: i32,
-    ) -> Result<Encoder, Error> {
+    ) -> Result<Self, Error> {
         if !layout.validate_for_encoder() {
             return Err(Error::BadArg);
         }
@@ -591,8 +591,8 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn complexity(&self) -> Complexity {
-        self.encoders.first().map_or(
-            Complexity::saturating_from(0),
+        self.encoders.first().map_or_else(
+            || Complexity::saturating_from(0),
             opus_encoder::Encoder::complexity,
         )
     }
@@ -646,8 +646,8 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn packet_loss(&self) -> PacketLoss {
-        self.encoders.first().map_or(
-            PacketLoss::saturating_from(0),
+        self.encoders.first().map_or_else(
+            || PacketLoss::saturating_from(0),
             opus_encoder::Encoder::packet_loss,
         )
     }
@@ -674,8 +674,8 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn lsb_depth(&self) -> LsbDepth {
-        self.encoders.first().map_or(
-            LsbDepth::saturating_from(24),
+        self.encoders.first().map_or_else(
+            || LsbDepth::saturating_from(24),
             opus_encoder::Encoder::lsb_depth,
         )
     }
@@ -1119,7 +1119,7 @@ fn channel_pos(channels: i32) -> [i32; 8] {
 /// Returns a rough approximation of `log2(2^a + 2^b)`.
 ///
 /// Upstream C: src/opus_multistream_encoder.c:logSum
-#[allow(clippy::excessive_precision)]
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn log_sum(a: f32, b: f32) -> f32 {
     const DIFF_TABLE: [f32; 17] = [
         0.5000000, 0.2924813, 0.1609640, 0.0849625, 0.0437314, 0.0221971, 0.0111839, 0.0056136,
@@ -1145,7 +1145,7 @@ fn max32(a: f32, b: f32) -> f32 {
 /// Computes each channel's band energies relative to the masking of the other channels.
 ///
 /// Upstream C: src/opus_multistream_encoder.c:surround_analysis
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn surround_analysis(
     mode: &OpusCustomMode,
     pcm: &ChannelSource<'_>,

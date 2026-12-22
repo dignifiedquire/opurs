@@ -29,7 +29,7 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
 
     let mut c_err = 0i32;
     // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
-    let c_dec = unsafe { libopus_sys::opus_decoder_create(48_000, 1, &mut c_err) };
+    let c_dec = unsafe { libopus_sys::opus_decoder_create(48_000, 1, &raw mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
     let mut rust_ref = vec![0.0f32; 960];

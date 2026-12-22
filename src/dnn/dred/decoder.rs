@@ -45,7 +45,7 @@ impl Default for Dred {
 impl Dred {
     /// Creates a state without redundancy.
     pub fn new() -> Self {
-        Dred {
+        Self {
             fec_features: [0.0; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
             state: [0.0; DRED_STATE_DIM],
             latents: [0.0; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
@@ -110,14 +110,14 @@ impl DredDecoder {
     /// [`set_dnn_blob`](Self::set_dnn_blob) loads one.
     ///
     /// Upstream C: src/opus_decoder.c:opus_dred_decoder_create
-    pub fn new() -> Result<DredDecoder> {
+    pub fn new() -> Result<Self> {
         #[cfg(feature = "builtin-weights")]
-        let decoder = DredDecoder {
+        let decoder = Self {
             model: builtin_rdovae_dec().ok_or(Error::InternalError)?,
             loaded: true,
         };
         #[cfg(not(feature = "builtin-weights"))]
-        let decoder = DredDecoder {
+        let decoder = Self {
             model: Arc::default(),
             loaded: false,
         };

@@ -1,12 +1,13 @@
-#![allow(dead_code, unused_imports)]
 //! Shared test infrastructure for opurs tests.
 //!
 //! Replaces the C `test_opus_common.h` with idiomatic Rust equivalents.
 //! Provides deterministic RNG, seed management, and De Bruijn sequences.
-//!
-//! The `#![allow(dead_code, unused_imports)]` is needed because Rust compiles
-//! each integration test as a separate binary, so items used by only a subset
-//! of tests appear unused in the others.
+
+#![allow(
+    dead_code,
+    unused_imports,
+    reason = "each test is a crate of its own and uses a part of these helpers"
+)]
 
 mod rng;
 

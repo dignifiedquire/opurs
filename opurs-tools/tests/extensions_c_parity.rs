@@ -115,7 +115,7 @@ fn extension_count_parse_matches_upstream_c() {
             payload.as_ptr(),
             payload.len() as i32,
             c_parsed.as_mut_ptr(),
-            &mut c_nb_extensions,
+            &raw mut c_nb_extensions,
             nb_frames,
         )
     };
@@ -145,7 +145,7 @@ fn extension_count_parse_matches_upstream_c() {
             payload.as_ptr(),
             payload.len() as i32,
             c_parsed_ext.as_mut_ptr(),
-            &mut c_nb_extensions_ext,
+            &raw mut c_nb_extensions_ext,
             c_per_frame.as_ptr(),
             nb_frames,
         )

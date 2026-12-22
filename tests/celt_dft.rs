@@ -17,7 +17,6 @@ use rand_core::Rng;
 use test_common::TestRng;
 
 /// Compute reference DFT and compare with FFT output, returning SNR in dB.
-#[allow(clippy::needless_range_loop)]
 fn check_fft(input: &[Complex32], output: &[Complex32], nfft: usize, isinverse: bool) -> f64 {
     let mut errpow = 0.0f64;
     let mut sigpow = 0.0f64;

@@ -227,7 +227,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         let rc_q31 = -(a_qa[k] << (31 - QA));
 
         // rc_mult1_q30 range: [ 1 : 2^30 ]
-        let rc_mult1_q30 = SILK_FIX_CONST!(1, 30) - silk_smmul(rc_q31, rc_q31);
+        let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - silk_smmul(rc_q31, rc_q31);
         debug_assert!(rc_mult1_q30 > (1 << 15));
         debug_assert!(rc_mult1_q30 <= (1 << 30));
 
@@ -235,7 +235,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         inv_gain_q30 = silk_smmul(inv_gain_q30, rc_mult1_q30) << 2;
         debug_assert!(inv_gain_q30 >= 0);
         debug_assert!(inv_gain_q30 <= (1 << 30));
-        if inv_gain_q30 < SILK_FIX_CONST!(1.0 / MAX_PREDICTION_POWER_GAIN, 30) {
+        if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
             return 0;
         }
 
@@ -351,13 +351,13 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
     let rc_q31 = -(a_qa[0] << (31 - QA));
 
     // Range: [ 1 : 2^30 ]
-    let rc_mult1_q30 = SILK_FIX_CONST!(1, 30) - silk_smmul(rc_q31, rc_q31);
+    let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - silk_smmul(rc_q31, rc_q31);
 
     // Update inverse gain
     inv_gain_q30 = silk_smmul(inv_gain_q30, rc_mult1_q30) << 2;
     debug_assert!(inv_gain_q30 >= 0);
     debug_assert!(inv_gain_q30 <= (1 << 30));
-    if inv_gain_q30 < SILK_FIX_CONST!(1.0 / MAX_PREDICTION_POWER_GAIN, 30) {
+    if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
         0
     } else {
         inv_gain_q30
@@ -658,7 +658,7 @@ fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
 
 /// Copy winner state data to output buffers (8 samples at a time).
 #[target_feature(enable = "neon")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_copy_winner_kernel(
     dd: &NeonDelDecStates,
     offset: i32,
@@ -855,7 +855,7 @@ fn neon_copy_winner_state(
 /// NEON noise shape quantizer for one subframe (del_dec variant).
 /// `xq_off` is the offset into `nsq.xq` for output.
 #[target_feature(enable = "neon")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_noise_shape_quantizer_del_dec(
     nsq: &mut silk_nsq_state,
     dd: &mut NeonDelDecStates,
@@ -1308,7 +1308,7 @@ fn neon_noise_shape_quantizer_del_dec(
 
 /// NEON scale_states for del_dec quantizer.
 #[target_feature(enable = "neon")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_scale_states(
     cfg: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -1445,7 +1445,7 @@ fn neon_scale_states(
 /// NEON nsq del_dec: complete outer function replacing `silk_nsq_del_dec_c`
 /// when 2 < n_states_delayed_decision <= 4 on aarch64.
 #[target_feature(enable = "neon")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_neon(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,

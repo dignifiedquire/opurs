@@ -26,8 +26,8 @@ pub(crate) struct Signal {
 
 impl Signal {
     /// Reads a clip of stereo music.
-    pub(crate) fn read_music() -> Signal {
-        Signal {
+    pub(crate) fn read_music() -> Self {
+        Self {
             label: "stereo",
             channels: 2,
             pcm: read_clip("testvector01.dec", CLIP_START_MS, CLIP_LEN_MS).into_flattened(),
@@ -35,8 +35,8 @@ impl Signal {
     }
 
     /// Reads a clip of mono speech.
-    pub(crate) fn read_speech() -> Signal {
-        Signal {
+    pub(crate) fn read_speech() -> Self {
+        Self {
             label: "mono",
             channels: 1,
             pcm: mix_down(&read_clip("testvector06.dec", CLIP_START_MS, CLIP_LEN_MS)),

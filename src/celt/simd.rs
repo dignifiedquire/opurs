@@ -207,7 +207,10 @@ pub(crate) fn celt_float2int16(input: &[f32], output: &mut [i16], arch: Arch) {
 /// The SSE2 version handles any N by zero-padding arrays to N+3 elements,
 /// matching C which always uses SSE2 at arch >= 2 regardless of alignment.
 #[inline(always)]
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn op_pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {

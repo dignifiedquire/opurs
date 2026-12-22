@@ -184,7 +184,7 @@ pub(crate) fn bench_dc_reject(c: &mut Criterion) {
                     c_mem.as_mut_ptr(),
                     n,
                     channels,
-                )
+                );
             },
         );
     }
@@ -213,7 +213,7 @@ pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
                     channels,
                     48000,
                     arch,
-                )
+                );
             },
             // SAFETY: `input` and `out` hold `n` samples of each channel, and `c_mem` holds the 4
             // values of the filter state.
@@ -226,7 +226,7 @@ pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
                     n,
                     channels,
                     c_arch,
-                )
+                );
             },
         );
     }
@@ -257,7 +257,7 @@ pub(crate) fn bench_downmix_and_resample(c: &mut Criterion) {
                     -2,
                     channels,
                     48000,
-                )
+                );
             },
             // SAFETY: `input` holds `2 * n` samples of each channel, `out` holds `n` samples, and
             // `c_state` holds the 3 values of the resampler state.
@@ -268,7 +268,7 @@ pub(crate) fn bench_downmix_and_resample(c: &mut Criterion) {
                     c_state.as_mut_ptr(),
                     n,
                     channels,
-                )
+                );
             },
         );
     }
@@ -301,9 +301,9 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
                     channels,
                     upsample,
                     PREEMPHASIS.as_ptr(),
-                    &mut c_mem,
+                    &raw mut c_mem,
                     clip,
-                )
+                );
             },
         );
     }
@@ -332,7 +332,7 @@ pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
                     -1.0,
                     0.0,
                     &mut scratch,
-                )
+                );
             },
             // SAFETY: `input` holds `n` samples of each channel, one channel after the other, and
             // both outputs are single values.
@@ -343,7 +343,7 @@ pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
                     channels,
                     tf_estimate,
                     tf_chan,
-                )
+                );
             },
         );
     }
@@ -398,7 +398,7 @@ pub(crate) fn bench_pitch_downsample(c: &mut Criterion) {
                         input.len() as i32,
                         factor as i32,
                         c_arch,
-                    )
+                    );
                 }
             },
         );
@@ -468,7 +468,7 @@ pub(crate) fn bench_opus_fft(c: &mut Criterion) {
                     input.as_ptr().cast(),
                     out.as_mut_ptr().cast(),
                     c_arch,
-                )
+                );
             },
         );
     }
@@ -506,7 +506,7 @@ pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
                             input[b * n..].as_ptr().cast_mut(),
                             out[b..].as_mut_ptr(),
                             c_arch,
-                        )
+                        );
                     }
                 }
             },
@@ -559,7 +559,7 @@ pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
                             input[b..].as_ptr().cast_mut(),
                             out[b * n..].as_mut_ptr(),
                             c_arch,
-                        )
+                        );
                     }
                 }
             },
@@ -644,7 +644,7 @@ pub(crate) fn bench_encode_pulses(c: &mut Criterion) {
                     case.sizes.len() as i32,
                     packet.as_mut_ptr(),
                     packet.len() as i32,
-                )
+                );
             },
         );
     }
@@ -734,7 +734,7 @@ pub(crate) fn bench_bits2pulses(c: &mut Criterion) {
         // SAFETY: the mode is live, and `input` holds `BUDGETS` values for each of its `BANDS`
         // bands.
         |input, sum| unsafe {
-            *sum = c::opurs_hot_bits2pulses(c_mode, lm, input.as_ptr(), BUDGETS as i32)
+            *sum = c::opurs_hot_bits2pulses(c_mode, lm, input.as_ptr(), BUDGETS as i32);
         },
     );
 }
@@ -888,7 +888,7 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
                     &mut rust_mem,
                     accum,
                     &mut scratch,
-                )
+                );
             },
             // SAFETY: each channel of `input` holds at least `n` samples and is only read, and the
             // second is passed only when it exists. `out` holds `n` samples of each channel, and
@@ -903,7 +903,7 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
                     channels,
                     PREEMPHASIS.as_ptr(),
                     c_mem.as_mut_ptr(),
-                )
+                );
             },
         );
     }
@@ -938,7 +938,7 @@ pub(crate) fn bench_soft_clip(c: &mut Criterion) {
                         2,
                         c_mem.as_mut_ptr(),
                         c_arch,
-                    )
+                    );
                 }
             },
         );
@@ -965,7 +965,7 @@ pub(crate) fn bench_float2int16(c: &mut Criterion) {
                     out.as_mut_ptr(),
                     input.len() as i32,
                     c_arch,
-                )
+                );
             },
         );
     }

@@ -11,7 +11,7 @@ fn main() {
     let mut out = vec![0i16; 960 * 2];
     let mut error = 0;
     // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
-    let decoder = unsafe { c::opus_decoder_create(48000, 2, &mut error) };
+    let decoder = unsafe { c::opus_decoder_create(48000, 2, &raw mut error) };
     assert!(!decoder.is_null(), "decoder creation failed");
     // SAFETY: `decoder` is a live decoder, `packet` is readable for its length, and `out` has room
     // for 960 stereo samples.

@@ -385,11 +385,11 @@ fn random_extensions_parse() {
                 }
 
                 let mut out = vec![0u8; MAX_EXTENSION_SIZE + 1];
-                let gen_len =
-                    match opus_packet_extensions_generate(&mut out, &parsed, nb_frames, false) {
-                        Ok(v) => v,
-                        Err(_) => continue,
-                    };
+                let Ok(gen_len) =
+                    opus_packet_extensions_generate(&mut out, &parsed, nb_frames, false)
+                else {
+                    continue;
+                };
                 out.truncate(gen_len);
 
                 let mut per_frame = [0i32; 48];

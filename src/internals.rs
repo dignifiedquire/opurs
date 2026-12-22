@@ -216,9 +216,9 @@ pub mod hot_functions {
 
     impl Prefilter {
         /// Creates the prefilter of a 48 kHz encoder, or returns `None` for a bad channel count.
-        pub fn new(channels: i32) -> Option<Prefilter> {
+        pub fn new(channels: i32) -> Option<Self> {
             let encoder = OpusCustomEncoder::new(48000, channels, opus_select_arch()).ok()?;
-            Some(Prefilter(encoder))
+            Some(Self(encoder))
         }
 
         /// Filters a frame of `n` samples per channel in place, and returns its pitch and gain.
@@ -255,8 +255,8 @@ pub mod hot_functions {
     pub struct PvqSearch([f32; PVQ_SEARCH_SCRATCH_LEN]);
 
     impl Default for PvqSearch {
-        fn default() -> PvqSearch {
-            PvqSearch([0.0; PVQ_SEARCH_SCRATCH_LEN])
+        fn default() -> Self {
+            Self([0.0; PVQ_SEARCH_SCRATCH_LEN])
         }
     }
 

@@ -3,7 +3,7 @@
 use core::{f32::consts::TAU, ptr};
 use std::{
     ffi::c_void,
-    sync::{Mutex, MutexGuard, OnceLock},
+    sync::{Mutex, MutexGuard, OnceLock, PoisonError},
 };
 
 use libopus_sys::{
@@ -64,7 +64,7 @@ fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 #[test]
@@ -91,10 +91,10 @@ fn projection_encoder_create_validity_parity_with_c() {
                 48000,
                 i32::from(channels),
                 i32::from(family),
-                &mut c_streams,
-                &mut c_coupled,
+                &raw mut c_streams,
+                &raw mut c_coupled,
                 OPUS_APPLICATION_AUDIO,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         let c_ok = !c_enc.is_null();
@@ -137,10 +137,10 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
                 48000,
                 i32::from(channels),
                 3,
-                &mut c_streams,
-                &mut c_coupled,
+                &raw mut c_streams,
+                &raw mut c_coupled,
                 OPUS_APPLICATION_AUDIO,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         assert!(
@@ -227,10 +227,10 @@ fn projection_encoder_foa_encode_smoke_against_c() {
             48000,
             4,
             3,
-            &mut c_streams,
-            &mut c_coupled,
+            &raw mut c_streams,
+            &raw mut c_coupled,
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(
@@ -310,10 +310,10 @@ fn projection_encoder_format_encode_smoke_against_c() {
                     48000,
                     i32::from(channels),
                     3,
-                    &mut c_streams,
-                    &mut c_coupled,
+                    &raw mut c_streams,
+                    &raw mut c_coupled,
                     OPUS_APPLICATION_AUDIO,
-                    &mut c_error,
+                    &raw mut c_error,
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
@@ -365,10 +365,10 @@ fn projection_encoder_format_encode_smoke_against_c() {
                     48000,
                     i32::from(channels),
                     3,
-                    &mut c_streams,
-                    &mut c_coupled,
+                    &raw mut c_streams,
+                    &raw mut c_coupled,
                     OPUS_APPLICATION_AUDIO,
-                    &mut c_error,
+                    &raw mut c_error,
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
@@ -420,10 +420,10 @@ fn projection_encoder_format_encode_smoke_against_c() {
                     48000,
                     i32::from(channels),
                     3,
-                    &mut c_streams,
-                    &mut c_coupled,
+                    &raw mut c_streams,
+                    &raw mut c_coupled,
                     OPUS_APPLICATION_AUDIO,
-                    &mut c_error,
+                    &raw mut c_error,
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
@@ -483,10 +483,10 @@ fn projection_encoder_error_code_parity_with_c() {
             48000,
             i32::from(channels),
             3,
-            &mut c_streams,
-            &mut c_coupled,
+            &raw mut c_streams,
+            &raw mut c_coupled,
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(!c_enc.is_null(), "c create failed: {c_error}");
@@ -612,10 +612,10 @@ fn projection_encoder_ctl_value_parity_with_c() {
             48000,
             4,
             3,
-            &mut c_streams,
-            &mut c_coupled,
+            &raw mut c_streams,
+            &raw mut c_coupled,
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
@@ -665,44 +665,28 @@ fn projection_encoder_ctl_value_parity_with_c() {
     // SAFETY: `c_ptr` is a live C projection encoder, and each of these requests writes exactly one
     // `opus_int32` into the live local it is given.
     unsafe {
-        opus_projection_encoder_ctl(
-            c_ptr,
-            OPUS_GET_COMPLEXITY_REQUEST,
-            &mut c_complexity as *mut _,
-        );
-        opus_projection_encoder_ctl(
-            c_ptr,
-            OPUS_GET_APPLICATION_REQUEST,
-            &mut c_application as *mut _,
-        );
-        opus_projection_encoder_ctl(c_ptr, OPUS_GET_INBAND_FEC_REQUEST, &mut c_fec as *mut _);
-        opus_projection_encoder_ctl(
-            c_ptr,
-            OPUS_GET_PACKET_LOSS_PERC_REQUEST,
-            &mut c_loss as *mut _,
-        );
-        opus_projection_encoder_ctl(c_ptr, OPUS_GET_VBR_REQUEST, &mut c_vbr as *mut _);
-        opus_projection_encoder_ctl(
-            c_ptr,
-            OPUS_GET_VBR_CONSTRAINT_REQUEST,
-            &mut c_cvbr as *mut _,
-        );
-        opus_projection_encoder_ctl(c_ptr, OPUS_GET_DTX_REQUEST, &mut c_dtx as *mut _);
+        opus_projection_encoder_ctl(c_ptr, OPUS_GET_COMPLEXITY_REQUEST, &raw mut c_complexity);
+        opus_projection_encoder_ctl(c_ptr, OPUS_GET_APPLICATION_REQUEST, &raw mut c_application);
+        opus_projection_encoder_ctl(c_ptr, OPUS_GET_INBAND_FEC_REQUEST, &raw mut c_fec);
+        opus_projection_encoder_ctl(c_ptr, OPUS_GET_PACKET_LOSS_PERC_REQUEST, &raw mut c_loss);
+        opus_projection_encoder_ctl(c_ptr, OPUS_GET_VBR_REQUEST, &raw mut c_vbr);
+        opus_projection_encoder_ctl(c_ptr, OPUS_GET_VBR_CONSTRAINT_REQUEST, &raw mut c_cvbr);
+        opus_projection_encoder_ctl(c_ptr, OPUS_GET_DTX_REQUEST, &raw mut c_dtx);
         opus_projection_encoder_ctl(
             c_ptr,
             OPUS_GET_FORCE_CHANNELS_REQUEST,
-            &mut c_force_channels as *mut _,
+            &raw mut c_force_channels,
         );
-        opus_projection_encoder_ctl(c_ptr, OPUS_GET_SIGNAL_REQUEST, &mut c_signal as *mut _);
+        opus_projection_encoder_ctl(c_ptr, OPUS_GET_SIGNAL_REQUEST, &raw mut c_signal);
         opus_projection_encoder_ctl(
             c_ptr,
             OPUS_GET_PREDICTION_DISABLED_REQUEST,
-            &mut c_pred_disabled as *mut _,
+            &raw mut c_pred_disabled,
         );
         opus_projection_encoder_ctl(
             c_ptr,
             OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-            &mut c_phase_inv_disabled as *mut _,
+            &raw mut c_phase_inv_disabled,
         );
     }
 
@@ -750,10 +734,10 @@ fn projection_encoder_state_access_parity_with_c() {
             48000,
             4,
             3,
-            &mut c_streams,
-            &mut c_coupled,
+            &raw mut c_streams,
+            &raw mut c_coupled,
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
@@ -768,7 +752,7 @@ fn projection_encoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
             -1i32,
-            &mut c_state as *mut _,
+            &raw mut c_state,
         )
     };
     // SAFETY: `c_ptr` is a live C projection encoder, and this request reads one `opus_int32`
@@ -778,7 +762,7 @@ fn projection_encoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
             2i32,
-            &mut c_state as *mut _,
+            &raw mut c_state,
         )
     };
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
@@ -794,7 +778,7 @@ fn projection_encoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
             0i32,
-            &mut c_state0 as *mut _,
+            &raw mut c_state0,
         )
     };
     // SAFETY: `c_ptr` is a live C projection encoder, and this request reads one `opus_int32`
@@ -805,7 +789,7 @@ fn projection_encoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
             1i32,
-            &mut c_state1 as *mut _,
+            &raw mut c_state1,
         )
     };
     assert_eq!(c_ret0, OPUS_OK);
@@ -829,8 +813,8 @@ fn projection_encoder_state_access_parity_with_c() {
     // SAFETY: `c_state0` and `c_state1` point to live C encoders inside `c_ptr`, and each of these
     // requests writes exactly one `opus_int32` into the live local it is given.
     unsafe {
-        libopus_sys::opus_encoder_ctl(c_state0, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c0 as *mut _);
-        libopus_sys::opus_encoder_ctl(c_state1, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c1 as *mut _);
+        libopus_sys::opus_encoder_ctl(c_state0, OPUS_GET_COMPLEXITY_REQUEST, &raw mut c_c0);
+        libopus_sys::opus_encoder_ctl(c_state1, OPUS_GET_COMPLEXITY_REQUEST, &raw mut c_c1);
     }
     assert_eq!(i32::from(rust_c0.get()), c_c0);
     assert_eq!(i32::from(rust_c1.get()), c_c1);

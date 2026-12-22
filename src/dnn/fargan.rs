@@ -357,7 +357,7 @@ impl Default for FARGANState {
 
 impl FARGANState {
     pub fn new() -> Self {
-        let mut st = FARGANState {
+        let mut st = Self {
             model: Arc::default(),
             cont_initialized: false,
             deemph_mem: 0.0,

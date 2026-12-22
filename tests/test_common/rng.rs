@@ -1,6 +1,6 @@
 //! Upstream's test random number generator.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each user of this module needs a part of it")]
 
 use rand_core::{Infallible, Rng, TryRng, utils};
 

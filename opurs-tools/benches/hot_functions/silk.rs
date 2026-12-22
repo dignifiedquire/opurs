@@ -95,7 +95,7 @@ pub(crate) fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
                         warping,
                         length as i32,
                         order as i32,
-                    )
+                    );
                 }
             }
         },
@@ -132,7 +132,7 @@ pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
             &inputs,
             ([0.0; LPC_ORDER], 0.0),
             |x, (a, energy)| {
-                *energy = silk_burg_modified_flp(a, x, MIN_INV_GAIN, size, subframes, order, arch)
+                *energy = silk_burg_modified_flp(a, x, MIN_INV_GAIN, size, subframes, order, arch);
             },
             // SAFETY: `x` holds `subframes` runs of `size` samples, and `a` holds `order` values.
             |x, (a, energy)| unsafe {
@@ -144,7 +144,7 @@ pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
                     subframes,
                     order,
                     c_arch,
-                )
+                );
             },
         );
     }
@@ -189,7 +189,7 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
             &voiced_frame::PITCH_LAGS,
             voiced_frame::LAMBDA_Q10,
             voiced_frame::LTP_SCALE_Q14,
-        )
+        );
     };
 
     let signal = Signal::read_speech().resample_to_wideband();
@@ -249,7 +249,7 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
                     voiced_frame::LAMBDA_Q10,
                     voiced_frame::LTP_SCALE_Q14,
                     c_arch,
-                )
+                );
             }
             *seed = indices.seed;
             *xq = state.xq;
@@ -285,7 +285,7 @@ pub(crate) fn bench_silk_lpc_analysis_filter(c: &mut Criterion) {
                     input.len() as i32,
                     coefs.len() as i32,
                     c_arch,
-                )
+                );
             },
         );
     }

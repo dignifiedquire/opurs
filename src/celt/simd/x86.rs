@@ -26,7 +26,7 @@ fn loadu_ps(v: &[f32], i: usize) -> __m128 {
 fn loadu_si128(v: &[i32], i: usize) -> __m128i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 integers the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Stores `a` into `v[i..i + 4]`.
@@ -35,7 +35,7 @@ fn loadu_si128(v: &[i32], i: usize) -> __m128i {
 fn storeu_si128(v: &mut [i32], i: usize, a: __m128i) {
     let v = &mut v[i..i + 4];
     // SAFETY: `v` holds the 4 integers the unaligned store writes.
-    unsafe { _mm_storeu_si128(v.as_mut_ptr() as *mut __m128i, a) }
+    unsafe { _mm_storeu_si128(v.as_mut_ptr().cast::<__m128i>(), a) }
 }
 
 /// Loads `v[i..i + 8]`.
@@ -57,7 +57,7 @@ fn maskload_ps256(v: &[f32], i: usize, n: usize) -> __m256 {
     // SAFETY: `mask` holds the 8 lanes the mask load reads. The masked load reads only the
     // lanes whose mask is set, which are the first `n` and lie in `v`.
     unsafe {
-        let m = _mm256_loadu_si256(mask.as_ptr() as *const __m256i);
+        let m = _mm256_loadu_si256(mask.as_ptr().cast::<__m256i>());
         _mm256_maskload_ps(v.as_ptr(), m)
     }
 }
@@ -86,7 +86,7 @@ fn storeu_ps(v: &mut [f32], i: usize, a: __m128) {
 fn storeu_epi16(v: &mut [i16], i: usize, a: __m128i) {
     let v = &mut v[i..i + 8];
     // SAFETY: `v` holds the 8 integers the unaligned store writes.
-    unsafe { _mm_storeu_si128(v.as_mut_ptr() as *mut __m128i, a) }
+    unsafe { _mm_storeu_si128(v.as_mut_ptr().cast::<__m128i>(), a) }
 }
 
 /// SSE implementation of `xcorr_kernel`.

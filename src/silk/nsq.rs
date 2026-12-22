@@ -149,7 +149,7 @@ use crate::{
 /// Dispatch wrapper for nsq, matching upstream `silk_nsq` RTCD surface.
 #[cfg(feature = "simd")]
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -189,7 +189,7 @@ pub(crate) fn silk_nsq(
 /// Scalar-only build wrapper for nsq.
 #[cfg(not(feature = "simd"))]
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -227,7 +227,7 @@ pub(crate) fn silk_nsq(
 }
 
 /// Upstream c: silk/nsq.c:silk_NSQ_c
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_c(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -357,7 +357,7 @@ pub(crate) fn silk_nsq_c(
 /// `xq_off` is the offset into `nsq.xq` where output samples are written.
 /// Upstream c: silk/nsq.c:silk_noise_shape_quantizer
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_noise_shape_quantizer(
     nsq: &mut silk_nsq_state,
     signal_type: i32,
@@ -622,7 +622,7 @@ fn silk_noise_shape_quantizer(
 
 /// Upstream c: silk/nsq.c:silk_nsq_scale_states
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_nsq_scale_states(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,

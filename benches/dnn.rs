@@ -43,7 +43,7 @@ fn bench_vec_tanh(c: &mut Criterion) {
             b.iter(|| {
                 vec_tanh_scalar(&mut y, black_box(&x));
                 black_box(&y);
-            })
+            });
         });
 
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
@@ -51,7 +51,7 @@ fn bench_vec_tanh(c: &mut Criterion) {
             b.iter(|| {
                 vec_tanh(&mut y, black_box(&x), arch);
                 black_box(&y);
-            })
+            });
         });
     }
     group.finish();
@@ -68,7 +68,7 @@ fn bench_vec_sigmoid(c: &mut Criterion) {
             b.iter(|| {
                 vec_sigmoid_scalar(&mut y, black_box(&x));
                 black_box(&y);
-            })
+            });
         });
 
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
@@ -76,7 +76,7 @@ fn bench_vec_sigmoid(c: &mut Criterion) {
             b.iter(|| {
                 vec_sigmoid(&mut y, black_box(&x), arch);
                 black_box(&y);
-            })
+            });
         });
     }
     group.finish();
@@ -93,7 +93,7 @@ fn bench_softmax(c: &mut Criterion) {
             b.iter(|| {
                 softmax_scalar(&mut y, black_box(&x));
                 black_box(&y);
-            })
+            });
         });
 
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
@@ -101,7 +101,7 @@ fn bench_softmax(c: &mut Criterion) {
             b.iter(|| {
                 softmax(&mut y, black_box(&x), arch);
                 black_box(&y);
-            })
+            });
         });
     }
     group.finish();
@@ -130,7 +130,7 @@ fn bench_sgemv(c: &mut Criterion) {
                         black_box(&x),
                     );
                     black_box(&out);
-                })
+                });
             },
         );
 
@@ -150,7 +150,7 @@ fn bench_sgemv(c: &mut Criterion) {
                         arch,
                     );
                     black_box(&out);
-                })
+                });
             },
         );
     }
@@ -174,7 +174,7 @@ fn bench_cgemv8x4(c: &mut Criterion) {
                 b.iter(|| {
                     cgemv8x4_scalar(&mut out, black_box(&w), &scale, rows, cols, black_box(&x));
                     black_box(&out);
-                })
+                });
             },
         );
 
@@ -194,7 +194,7 @@ fn bench_cgemv8x4(c: &mut Criterion) {
                         arch,
                     );
                     black_box(&out);
-                })
+                });
             },
         );
     }
@@ -229,7 +229,7 @@ fn bench_sparse_sgemv8x4(c: &mut Criterion) {
             b.iter(|| {
                 sparse_sgemv8x4_scalar(&mut out, black_box(&w), &idx, rows, black_box(&x));
                 black_box(&out);
-            })
+            });
         });
 
         group.bench_with_input(BenchmarkId::new("dispatch", &label), &rows, |b, &rows| {
@@ -237,7 +237,7 @@ fn bench_sparse_sgemv8x4(c: &mut Criterion) {
             b.iter(|| {
                 sparse_sgemv8x4(&mut out, black_box(&w), &sparse, black_box(&x), arch);
                 black_box(&out);
-            })
+            });
         });
     }
     group.finish();
@@ -277,7 +277,7 @@ fn bench_sparse_cgemv8x4(c: &mut Criterion) {
                     black_box(&x),
                 );
                 black_box(&out);
-            })
+            });
         });
 
         group.bench_with_input(BenchmarkId::new("dispatch", &label), &rows, |b, &rows| {
@@ -292,7 +292,7 @@ fn bench_sparse_cgemv8x4(c: &mut Criterion) {
                     arch,
                 );
                 black_box(&out);
-            })
+            });
         });
     }
     group.finish();

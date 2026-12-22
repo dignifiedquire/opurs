@@ -70,7 +70,7 @@ fn band_energy(mut out: Option<&mut [f32]>, ps: &mut [f32], params: BandEnergyPa
     for xi in 0..frames {
         for ci in 0..channels {
             for xk in 0..window_size {
-                x[ci * window_size + xk] = window[xk] * input[(xi * step + xk) * channels + ci]
+                x[ci * window_size + xk] = window[xk] * input[(xi * step + xk) * channels + ci];
             }
         }
 
@@ -273,7 +273,7 @@ pub fn opus_compare(
             for bi in 0..NBANDS {
                 for ci in 0..nchannels {
                     xb[(xi * NBANDS + bi) * nchannels + ci] +=
-                        0.5f32 * xb[((xi - 1) * NBANDS + bi) * nchannels + ci]
+                        0.5f32 * xb[((xi - 1) * NBANDS + bi) * nchannels + ci];
                 }
             }
         }

@@ -47,8 +47,8 @@ const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 /// Upstream c: silk/PLC.c:silk_PLC_Reset
 pub(crate) fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
     ps_dec.s_plc.pitch_l_q8 = (ps_dec.frame_length as i32) << (8 - 1);
-    ps_dec.s_plc.prev_gain_q16[0] = SILK_FIX_CONST!(1, 16);
-    ps_dec.s_plc.prev_gain_q16[1] = SILK_FIX_CONST!(1, 16);
+    ps_dec.s_plc.prev_gain_q16[0] = SILK_FIX_CONST!(1.0, 16);
+    ps_dec.s_plc.prev_gain_q16[1] = SILK_FIX_CONST!(1.0, 16);
     ps_dec.s_plc.subfr_length = 20;
     ps_dec.s_plc.nb_subfr = 2;
 }

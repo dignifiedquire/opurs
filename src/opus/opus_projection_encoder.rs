@@ -75,7 +75,7 @@ impl Encoder {
         channels: u8,
         family: MappingFamily,
         application: Application,
-    ) -> Result<Encoder, Error> {
+    ) -> Result<Self, Error> {
         // Upstream's create reports a layout its size calculation rejects as an allocation
         // failure.
         let (streams, coupled_streams, order_plus_one) =

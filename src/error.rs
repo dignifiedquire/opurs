@@ -40,7 +40,7 @@ impl Error {
     /// Returns the error for the negative status code of a ported C function.
     pub(crate) fn from_code(code: i32) -> Self {
         // A ported function returns only upstream's codes, so any other value is an internal bug.
-        Self::from_i32(code).unwrap_or(Error::InternalError)
+        Self::from_i32(code).unwrap_or(Self::InternalError)
     }
 
     /// Returns the upstream status code of the error.
