@@ -1657,7 +1657,7 @@ unsafe extern "C" {
 /// A negative level removes the cap. The cap is process-wide, so tests setting it must each run
 /// in their own process, as nextest runs them.
 pub fn set_arch_cap(level: i32) {
-    opurs::internals::set_arch_cap(level);
+    internals::set_arch_cap(level);
     // SAFETY: the call stores `level` in a C global and reads nothing.
     unsafe { c::opurs_set_arch_cap(level) };
 }
@@ -1670,12 +1670,12 @@ pub fn selected_arch_levels() -> (i32, i32) {
     // Without SIMD, the C build has no runtime detection, and `opus_select_arch` returns 0.
     #[cfg(not(feature = "simd"))]
     let c = 0;
-    (opurs::internals::opus_select_arch().level(), c)
+    (internals::opus_select_arch().level(), c)
 }
 
 /// Returns the C arch levels both sides can run on this machine, lowest first.
 pub fn arch_levels() -> Vec<i32> {
-    let detected = opurs::internals::detect_arch().level();
+    let detected = internals::detect_arch().level();
     // The C build presumes NEON on aarch64, so C runs NEON kernels at every level below 3.
     let lowest = if cfg!(target_arch = "aarch64") { 3 } else { 0 };
     (lowest.min(detected)..=detected).collect()
