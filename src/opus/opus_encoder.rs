@@ -648,8 +648,8 @@ impl Encoder {
 
     /// Sets the duration of each coded frame, or follows the input with `None`.
     ///
-    /// The default `None` suits most callers. With a duration set, [`encode`](Self::encode) codes that much from the start of its input,
-    /// and the input must be at least as long.
+    /// The default `None` suits most callers. With a duration set, [`encode`](Self::encode) codes
+    /// that much from the start of its input, and the input must be at least as long.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
