@@ -123,9 +123,9 @@ fn assert_rld_10k_frame_parity(frame_size: FrameSize) {
     let dnn = DnnOptions::default();
 
     let (upstream_encoded, upstream_pre_skip) =
-        opus_demo_encode(OpusBackend::Upstream, &pcm, encode_args, &dnn);
+        opus_demo_encode(OpusBackend::Upstream, &pcm, encode_args, &dnn).unwrap();
     let (rust_encoded, rust_pre_skip) =
-        opus_demo_encode(OpusBackend::Rust, &pcm, encode_args, &dnn);
+        opus_demo_encode(OpusBackend::Rust, &pcm, encode_args, &dnn).unwrap();
 
     assert_eq!(
         rust_pre_skip, upstream_pre_skip,

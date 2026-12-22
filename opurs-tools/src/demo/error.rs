@@ -1,5 +1,7 @@
 //! Errors of the demo programs.
 
+use std::path::PathBuf;
+
 use opurs::internals::opus_strerror;
 
 /// A failure that ends a demo run.
@@ -13,6 +15,19 @@ pub enum Error {
     DecoderCreate(i32),
     #[error("Cannot load the DNN weights: {}", opus_strerror(*.0))]
     Weights(i32),
+    #[error("Cannot read the DNN weights file {}: {source}", path.display())]
+    WeightsFile {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("Invalid multistream layout: {0}")]
+    Layout(&'static str),
+    #[error("{0} is not supported here")]
+    Unsupported(&'static str),
+    #[error("The bitstream ends inside a packet")]
+    Truncated,
+    #[error("opus_decode() failed: {}", opus_strerror(*.0))]
+    Decode(i32),
     #[error("opus_encode() returned {0}")]
     Encode(i32),
     #[error(

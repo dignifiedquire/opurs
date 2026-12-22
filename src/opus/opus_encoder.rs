@@ -1016,7 +1016,6 @@ fn dc_reject(
     channels: i32,
     fs: i32,
 ) {
-    let mut i: i32;
     let coef: f32 = 6.3f32 * cutoff_hz as f32 / fs as f32;
     let coef2: f32 = 1_f32 - coef;
     if channels == 2 {
@@ -1024,29 +1023,20 @@ fn dc_reject(
         let mut m2: f32;
         m0 = hp_mem[0];
         m2 = hp_mem[2];
-        i = 0;
-        while i < len {
-            let x0: f32 = in_0[(2 * i) as usize];
-            let x1: f32 = in_0[(2 * i + 1) as usize];
-            let out0: f32 = x0 - m0;
-            let out1: f32 = x1 - m2;
+        let (in_0, _) = in_0[..2 * len as usize].as_chunks::<2>();
+        let (out, _) = out[..2 * len as usize].as_chunks_mut::<2>();
+        for (out, &[x0, x1]) in out.iter_mut().zip(in_0) {
+            *out = [x0 - m0, x1 - m2];
             m0 = coef * x0 + VERY_SMALL + coef2 * m0;
             m2 = coef * x1 + VERY_SMALL + coef2 * m2;
-            out[(2 * i) as usize] = out0;
-            out[(2 * i + 1) as usize] = out1;
-            i += 1;
         }
         hp_mem[0] = m0;
         hp_mem[2] = m2;
     } else {
         let mut m0_0: f32 = hp_mem[0];
-        i = 0;
-        while i < len {
-            let x: f32 = in_0[i as usize];
-            let y: f32 = x - m0_0;
+        for (out, &x) in out[..len as usize].iter_mut().zip(&in_0[..len as usize]) {
+            *out = x - m0_0;
             m0_0 = coef * x + VERY_SMALL + coef2 * m0_0;
-            out[i as usize] = y;
-            i += 1;
         }
         hp_mem[0] = m0_0;
     };
