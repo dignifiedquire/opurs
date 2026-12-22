@@ -25,6 +25,11 @@ const MAX_QEXT_SCALE: usize = 2;
 const MAX_DOUBLING_PERIOD: usize = COMBFILTER_MAXPERIOD as usize * MAX_QEXT_SCALE;
 const MAX_SEARCH_PITCH: usize =
     MAX_DOUBLING_PERIOD - 3 * COMBFILTER_MINPERIOD as usize * MAX_QEXT_SCALE;
+/// Scratch values [`pitch_search`] needs for the longest input and lag.
+pub const PITCH_SEARCH_SCRATCH_SIZE: usize =
+    (MAX_SEARCH_LEN >> 2) + ((MAX_SEARCH_LEN + MAX_SEARCH_PITCH) >> 2) + (MAX_SEARCH_PITCH >> 1);
+/// Scratch values [`remove_doubling`] needs for the longest period.
+pub const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
 
 #[inline]
 fn celt_max32(a: f32, b: f32) -> f32 {
@@ -383,21 +388,26 @@ pub fn celt_pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
 
 ///
 /// Pitch search: finds the best pitch period.
-/// Returns the pitch index.
+/// Returns the pitch index. `scratch` holds at least [`PITCH_SEARCH_SCRATCH_SIZE`] values, and
+/// its contents on entry do not matter.
 /// Upstream C: celt/pitch.c:pitch_search
-pub fn pitch_search(x_lp: &[f32], y: &[f32], len: i32, max_pitch: i32, arch: Arch) -> i32 {
+pub fn pitch_search(
+    x_lp: &[f32],
+    y: &[f32],
+    len: i32,
+    max_pitch: i32,
+    scratch: &mut [f32],
+    arch: Arch,
+) -> i32 {
     debug_assert!(len > 0);
     debug_assert!(max_pitch > 0);
     debug_assert!(len as usize <= MAX_SEARCH_LEN);
     debug_assert!(max_pitch as usize <= MAX_SEARCH_PITCH);
     let lag: i32 = len + max_pitch;
 
-    let mut x_lp4 = [0.0f32; MAX_SEARCH_LEN >> 2];
-    let mut y_lp4 = [0.0f32; (MAX_SEARCH_LEN + MAX_SEARCH_PITCH) >> 2];
-    let mut xcorr = [0.0f32; MAX_SEARCH_PITCH >> 1];
-    let x_lp4 = &mut x_lp4[..(len >> 2) as usize];
-    let y_lp4 = &mut y_lp4[..(lag >> 2) as usize];
-    let xcorr = &mut xcorr[..(max_pitch >> 1) as usize];
+    let (x_lp4, rest) = scratch.split_at_mut((len >> 2) as usize);
+    let (y_lp4, rest) = rest.split_at_mut((lag >> 2) as usize);
+    let xcorr = &mut rest[..(max_pitch >> 1) as usize];
 
     for j in 0..(len >> 2) as usize {
         x_lp4[j] = x_lp[2 * j];
@@ -469,6 +479,8 @@ const SECOND_CHECK: [i32; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2]
 /// `x` is the full pitch buffer; `maxperiod` is the offset into `x` where
 /// the current frame starts (corresponding to `x += maxperiod` in the C code).
 /// `T0` is the initial pitch period (modified in place).
+/// `scratch` holds at least [`REMOVE_DOUBLING_SCRATCH_SIZE`] values, and its contents on entry do
+/// not matter.
 /// Returns the pitch gain.
 /// Upstream C: celt/pitch.c:remove_doubling
 pub fn remove_doubling(
@@ -479,6 +491,7 @@ pub fn remove_doubling(
     t0: &mut i32,
     mut prev_period: i32,
     prev_gain: f32,
+    scratch: &mut [f32],
     arch: Arch,
 ) -> f32 {
     let mut t: i32;
@@ -506,8 +519,7 @@ pub fn remove_doubling(
     }
     let t0_val: i32 = *t0;
     t = t0_val;
-    let mut yy_lookup = [0.0f32; MAX_DOUBLING_PERIOD / 2 + 1];
-    let yy_lookup = &mut yy_lookup[..(maxperiod + 1) as usize];
+    let yy_lookup = &mut scratch[..(maxperiod + 1) as usize];
     let (xx_val, xy_val) = dual_inner_prod(
         &x[x_off..],
         &x[x_off..],

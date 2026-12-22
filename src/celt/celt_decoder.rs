@@ -906,11 +906,13 @@ fn celt_plc_pitch_search(ch0: &[f32], ch1: Option<&[f32]>, qext_scale: i32, _arc
             _arch,
         );
     }
+    let mut scratch = [0.0f32; pitch::PITCH_SEARCH_SCRATCH_SIZE];
     let mut pitch_index = pitch::pitch_search(
         &lp_pitch_buf[(PLC_PITCH_LAG_MAX >> 1) as usize..],
         &lp_pitch_buf,
         DECODE_BUFFER_SIZE as i32 - PLC_PITCH_LAG_MAX,
         PLC_PITCH_LAG_MAX - PLC_PITCH_LAG_MIN,
+        &mut scratch,
         _arch,
     );
     pitch_index = PLC_PITCH_LAG_MAX - pitch_index;

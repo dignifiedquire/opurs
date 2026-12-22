@@ -161,7 +161,7 @@ fn downmix_int(
     }
 }
 
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 #[repr(C)]
 pub struct TonalityAnalysisState {
     pub arch: Arch,
@@ -196,6 +196,8 @@ pub struct TonalityAnalysisState {
     pub rnn_state: [f32; 24],
     pub downmix_state: [f32; 3],
     pub info: [AnalysisInfo; 100],
+    /// Scratch for the downmixed input of one call, before it is resampled.
+    pub downmix_buf: Vec<f32>,
 }
 impl Default for TonalityAnalysisState {
     fn default() -> Self {
@@ -232,10 +234,14 @@ impl Default for TonalityAnalysisState {
             rnn_state: [0.0; 24],
             downmix_state: [0.0; 3],
             info: [AnalysisInfo::default(); 100],
+            downmix_buf: vec![0.0; DOWNMIX_BUF_SIZE],
         }
     }
 }
 pub const ANALYSIS_BUF_SIZE: i32 = 720;
+/// At most `ANALYSIS_BUF_SIZE` samples at 24 kHz, so twice that at 48 kHz, and the same once the
+/// 16 kHz input is tripled.
+const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE as usize;
 pub const DETECT_SIZE: i32 = 100;
 pub const NB_FRAMES: i32 = 8;
 pub const NB_TBANDS: i32 = 18;
@@ -664,10 +670,13 @@ fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_l
     }
     hp_ener
 }
+/// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
+/// matter.
 fn downmix_and_resample(
     input: &DownmixInput,
     y: &mut [f32],
     s: &mut [f32; 3],
+    buf: &mut [f32],
     mut subframe: i32,
     mut offset: i32,
     c1: i32,
@@ -691,9 +700,6 @@ fn downmix_and_resample(
         subframe = subframe * 2 / 3;
         offset = offset * 2 / 3;
     }
-    // At most ANALYSIS_BUF_SIZE samples at 24 kHz, so twice that at 48 kHz, and the same once the
-    // 16 kHz input is tripled below.
-    let mut buf = [0.0f32; 2 * ANALYSIS_BUF_SIZE as usize];
     let tmp = &mut buf[..subframe as usize];
     input.downmix(tmp, subframe, offset, c1, c2, c);
     if (c2 == -2 && c == 2) || c2 > -1 {
@@ -1079,6 +1085,7 @@ fn tonality_analysis(
             input,
             &mut tonal.inmem[fill..],
             &mut tonal.downmix_state,
+            &mut tonal.downmix_buf,
             sub,
             offset,
             c1,
@@ -1122,6 +1129,7 @@ fn tonality_analysis(
             input,
             &mut tonal.inmem[240..],
             &mut tonal.downmix_state,
+            &mut tonal.downmix_buf,
             remaining,
             off,
             c1,
@@ -1727,7 +1735,18 @@ mod tests {
         let mut y = vec![0.0f32; 8];
         let mut s = [0.0f32; 3];
 
-        let hp = downmix_and_resample(&input, &mut y, &mut s, 8, 0, 0, -1, 1, 24000);
+        let hp = downmix_and_resample(
+            &input,
+            &mut y,
+            &mut s,
+            &mut [0.0; DOWNMIX_BUF_SIZE],
+            8,
+            0,
+            0,
+            -1,
+            1,
+            24000,
+        );
         assert_eq!(hp, 0.0);
         for &v in &y {
             assert!((v - 8192.0).abs() < 1e-3, "unexpected sample {v}");
@@ -1742,6 +1761,17 @@ mod tests {
         let input = DownmixInput::Float(&input_pcm);
         let mut y = vec![0.0f32; 4];
         let mut s = [0.0f32; 3];
-        let _ = downmix_and_resample(&input, &mut y, &mut s, 4, 0, 0, -1, 1, 44100);
+        let _ = downmix_and_resample(
+            &input,
+            &mut y,
+            &mut s,
+            &mut [0.0; DOWNMIX_BUF_SIZE],
+            4,
+            0,
+            0,
+            -1,
+            1,
+            44100,
+        );
     }
 }
