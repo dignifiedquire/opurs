@@ -13,7 +13,24 @@
 
 #![cfg(feature = "dnn")]
 
-use opurs::dnn::{nndsp::*, osce::*, weights::compiled_weights};
+use opurs::internals::{
+    ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG, ADACONV_MAX_KERNEL_SIZE,
+    AdaCombState, AdaConvState, AdaShapeState, LACE, LACE_AF1_FILTER_GAIN_A,
+    LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS, LACE_AF1_KERNEL_SIZE, LACE_AF1_LEFT_PADDING,
+    LACE_AF1_OUT_CHANNELS, LACE_AF1_SHAPE_GAIN, LACE_CF1_FILTER_GAIN_A, LACE_CF1_FILTER_GAIN_B,
+    LACE_CF1_KERNEL_SIZE, LACE_CF1_LEFT_PADDING, LACE_CF1_LOG_GAIN_LIMIT, LACE_COND_DIM,
+    LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, NOLACE_AF1_FILTER_GAIN_A, NOLACE_AF1_FILTER_GAIN_B,
+    NOLACE_AF1_IN_CHANNELS, NOLACE_AF1_KERNEL_SIZE, NOLACE_AF1_LEFT_PADDING,
+    NOLACE_AF1_OUT_CHANNELS, NOLACE_AF1_SHAPE_GAIN, NOLACE_AF2_FILTER_GAIN_A,
+    NOLACE_AF2_FILTER_GAIN_B, NOLACE_AF2_IN_CHANNELS, NOLACE_AF2_KERNEL_SIZE,
+    NOLACE_AF2_LEFT_PADDING, NOLACE_AF2_OUT_CHANNELS, NOLACE_AF2_SHAPE_GAIN,
+    NOLACE_AF4_FILTER_GAIN_A, NOLACE_AF4_FILTER_GAIN_B, NOLACE_AF4_IN_CHANNELS,
+    NOLACE_AF4_KERNEL_SIZE, NOLACE_AF4_LEFT_PADDING, NOLACE_AF4_OUT_CHANNELS,
+    NOLACE_AF4_SHAPE_GAIN, NOLACE_COND_DIM, NOLACE_FRAME_SIZE, NOLACE_OVERLAP_SIZE,
+    NOLACE_TDSHAPE1_AVG_POOL_K, NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLACE,
+    adacomb_process_frame, adaconv_process_frame, adashape_process_frame, compiled_weights,
+    compute_overlap_window, init_lace, init_nolace, scale_kernel,
+};
 
 /// Same xorshift32 PRNG as the C test harness.
 struct Prng(u32);
@@ -165,7 +182,7 @@ fn rust_adaconv(
         _ => panic!("invalid use_nolace"),
     };
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let mut state = AdaConvState::default();
     let mut prng = Prng::new(seed);
     let mut all_out = Vec::with_capacity(num_frames * frame_size * out_channels);
@@ -204,7 +221,7 @@ fn rust_adaconv(
 
 /// Run Rust adacomb with same PRNG inputs as C harness.
 fn rust_adacomb(lace: &LACE, num_frames: usize, seed: u32) -> Vec<f32> {
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let mut state = AdaCombState::default();
     let mut prng = Prng::new(seed);
     let frame_size = LACE_FRAME_SIZE;
@@ -247,7 +264,7 @@ fn rust_adacomb(lace: &LACE, num_frames: usize, seed: u32) -> Vec<f32> {
 
 /// Run Rust adashape with same PRNG inputs as C harness.
 fn rust_adashape(nolace: &NoLACE, num_frames: usize, seed: u32) -> Vec<f32> {
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let mut state = AdaShapeState::default();
     let mut prng = Prng::new(seed);
     let frame_size = NOLACE_TDSHAPE1_FRAME_SIZE;
@@ -379,9 +396,9 @@ fn test_adashape_nolace_tdshape1() {
 /// Test compute_linear in isolation on the LACE af1_kernel layer.
 #[test]
 fn test_compute_linear_lace_af1_kernel() {
-    use opurs::dnn::nnet::compute_linear;
+    use opurs::internals::compute_linear;
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");
 
@@ -406,9 +423,9 @@ fn test_compute_linear_lace_af1_kernel() {
 /// Test compute_generic_dense with ACTIVATION_TANH on LACE af1_gain layer.
 #[test]
 fn test_dense_tanh_lace_af1_gain() {
-    use opurs::dnn::nnet::compute_generic_dense;
+    use opurs::internals::compute_generic_dense;
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");
 
@@ -425,7 +442,7 @@ fn test_dense_tanh_lace_af1_gain() {
         &lace.layers.af1_gain,
         &mut rust_out,
         &input,
-        opurs::dnn::nnet::ACTIVATION_TANH,
+        opurs::internals::ACTIVATION_TANH,
         arch,
     );
 
@@ -454,7 +471,7 @@ fn test_celt_pitch_xcorr_neon() {
         .map(|_| prng.next_float() * 0.5)
         .collect();
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let mut rust_out = vec![0.0f32; max_pitch];
     celt_pitch_xcorr(&kernel, &signal, &mut rust_out, len, arch);
 
@@ -465,9 +482,9 @@ fn test_celt_pitch_xcorr_neon() {
 /// Isolates whether the divergence in nolace_tdshape1 starts at the linear layer.
 #[test]
 fn test_compute_linear_nolace_tdshape() {
-    use opurs::dnn::nnet::compute_linear;
+    use opurs::internals::compute_linear;
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let nolace = init_nolace(&arrays).expect("NoLACE init failed");
 
@@ -496,9 +513,9 @@ fn test_compute_linear_nolace_tdshape() {
 /// Isolates whether the divergence in nolace_af2 starts at the linear layer.
 #[test]
 fn test_compute_linear_nolace_af2() {
-    use opurs::dnn::nnet::compute_linear;
+    use opurs::internals::compute_linear;
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let nolace = init_nolace(&arrays).expect("NoLACE init failed");
 
@@ -527,9 +544,9 @@ fn test_compute_linear_nolace_af2() {
 #[cfg(feature = "simd")]
 #[test]
 fn test_tanh_approx() {
-    use opurs::dnn::{nnet::compute_linear, simd::tanh_approx};
+    use opurs::internals::{compute_linear, tanh_approx};
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");
 
@@ -559,9 +576,9 @@ fn test_tanh_approx() {
 /// Test compute_linear on LACE fnet_conv2 layer (int8 weights, exercises cgemv8x4).
 #[test]
 fn test_compute_linear_int8_lace_fnet_conv2() {
-    use opurs::dnn::nnet::compute_linear;
+    use opurs::internals::compute_linear;
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");
 
@@ -583,7 +600,7 @@ fn test_compute_linear_int8_lace_fnet_conv2() {
 /// Verify compute_linear int8 path respects forced arch tiers like upstream RTCD.
 #[test]
 fn test_compute_linear_int8_arch_tiers_match_c() {
-    use opurs::dnn::nnet::compute_linear;
+    use opurs::internals::compute_linear;
 
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");
@@ -610,7 +627,7 @@ fn test_compute_linear_int8_arch_tiers_match_c() {
 }
 
 /// Returns each arch tier this CPU supports, with its C arch level and a label.
-fn detected_tiers() -> Vec<(opurs::arch::Arch, i32, &'static str)> {
+fn detected_tiers() -> Vec<(opurs::internals::Arch, i32, &'static str)> {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     let levels = [
         (0, "scalar"),
@@ -623,7 +640,7 @@ fn detected_tiers() -> Vec<(opurs::arch::Arch, i32, &'static str)> {
     let levels = [(0, "scalar"), (3, "neon"), (4, "dotprod")];
     #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
     let levels = [(0, "scalar")];
-    let detected = opurs::arch::opus_select_arch();
+    let detected = opurs::internals::opus_select_arch();
     levels
         .into_iter()
         .filter_map(|(level, name)| {
@@ -635,7 +652,7 @@ fn detected_tiers() -> Vec<(opurs::arch::Arch, i32, &'static str)> {
 
 #[test]
 fn test_compute_activation_softmax_tiers_match_c() {
-    use opurs::dnn::nnet::{ACTIVATION_SOFTMAX, compute_activation};
+    use opurs::internals::{ACTIVATION_SOFTMAX, compute_activation};
 
     let n = 23usize;
     let mut prng = Prng::new(SEED);
@@ -665,7 +682,7 @@ fn test_compute_activation_softmax_tiers_match_c() {
 /// Verify compute_activation EXP path respects forced arch tiers like upstream RTCD.
 #[test]
 fn test_compute_activation_exp_arch_tiers_match_c() {
-    use opurs::dnn::nnet::{ACTIVATION_EXP, compute_activation};
+    use opurs::internals::{ACTIVATION_EXP, compute_activation};
 
     let n = 23usize;
     let mut prng = Prng::new(SEED);
@@ -688,10 +705,7 @@ fn test_compute_activation_exp_arch_tiers_match_c() {
 
 #[test]
 fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
-    use opurs::dnn::{
-        nnet::{LinearLayer, compute_linear},
-        vec::SparseIndex,
-    };
+    use opurs::internals::{LinearLayer, SparseIndex, compute_linear};
 
     const ROWS: usize = 16;
     const COLS: usize = 20;
@@ -780,7 +794,7 @@ fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
 fn test_compute_activation_edge_inputs_tiers_match_c() {
     use std::f32::consts::LN_2;
 
-    use opurs::dnn::nnet::{
+    use opurs::internals::{
         ACTIVATION_EXP, ACTIVATION_SIGMOID, ACTIVATION_SWISH, ACTIVATION_TANH, compute_activation,
     };
 
@@ -833,9 +847,9 @@ fn test_compute_activation_edge_inputs_tiers_match_c() {
 /// Test compute_generic_gru on LACE fnet GRU (int8 weights, 2 steps).
 #[test]
 fn test_gru_lace_fnet() {
-    use opurs::dnn::{nnet::compute_generic_gru, osce::LACE_COND_DIM};
+    use opurs::internals::{LACE_COND_DIM, compute_generic_gru};
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");
 
@@ -875,9 +889,9 @@ fn test_gru_lace_fnet() {
 /// Test compute_generic_dense with ACTIVATION_TANH on LACE fnet_tconv (int8 weights, 128->512).
 #[test]
 fn test_dense_tanh_lace_tconv() {
-    use opurs::dnn::nnet::{ACTIVATION_TANH, compute_generic_dense};
+    use opurs::internals::{ACTIVATION_TANH, compute_generic_dense};
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");
 
@@ -905,7 +919,7 @@ fn test_dense_tanh_lace_tconv() {
 /// Test compute_conv2d on a deterministic 3x3 setup against upstream C.
 #[test]
 fn test_compute_conv2d_3x3() {
-    use opurs::dnn::nnet::{ACTIVATION_TANH, Conv2dLayer, compute_conv2d};
+    use opurs::internals::{ACTIVATION_TANH, Conv2dLayer, compute_conv2d};
 
     const IN_CHANNELS: usize = 3;
     const OUT_CHANNELS: usize = 2;
@@ -914,7 +928,7 @@ fn test_compute_conv2d_3x3() {
     const HEIGHT: usize = 17;
     const HSTRIDE: usize = 17;
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let time_stride = IN_CHANNELS * (HEIGHT + KHEIGHT - 1);
     let hist_size = (KTIME - 1) * time_stride;
     let w_size = OUT_CHANNELS * IN_CHANNELS * KTIME * KHEIGHT;
@@ -958,15 +972,12 @@ fn test_compute_conv2d_3x3() {
 /// Step-by-step bit-exact comparison of adacomb intermediates between Rust and C.
 #[test]
 fn test_adacomb_intermediates() {
-    use opurs::{
-        dnn::{
-            nndsp::*,
-            nnet::{ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_TANH, compute_generic_dense},
-        },
-        internals::celt_pitch_xcorr,
+    use opurs::internals::{
+        ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_TANH, celt_pitch_xcorr,
+        compute_generic_dense,
     };
 
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");
 
@@ -1125,7 +1136,7 @@ fn test_adacomb_intermediates() {
     kernel_padded[..kernel_size].copy_from_slice(&scaled[..kernel_size]);
 
     let xcorr_start = p_offset - left_padding - pitch_lag as usize;
-    let arch = opurs::arch::opus_select_arch();
+    let arch = opurs::internals::opus_select_arch();
     let mut rust_xcorr = vec![0.0f32; frame_size];
     celt_pitch_xcorr(
         &kernel_padded,

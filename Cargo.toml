@@ -53,6 +53,8 @@ workspace = true
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }
+# The crate's own tests and benchmarks use `opurs::internals` in every feature configuration.
+opurs = { path = ".", default-features = false, features = ["internals"] }
 rand_core = "0.10.1"
 
 [[bench]]
@@ -94,7 +96,7 @@ simd = ["dep:cpufeatures"]
 # (it's not _only_ entropy coder actually, there are some additional prints where it was found necessary)
 ent-dump = []
 
-# Hooks for the parity tools: the arch cap and accessors for custom codec state.
+# The hidden `opurs::internals` module and test hooks for tests, benchmarks and the parity tools.
 internals = []
 
 # DNN features (neural audio processing)

@@ -410,15 +410,13 @@ impl Encoder {
     }
 
     /// Upstream C: src/opus_encoder.c:OPUS_SET_LFE_REQUEST
-    #[doc(hidden)]
-    pub fn set_lfe(&mut self, enabled: bool) {
+    pub(crate) fn set_lfe(&mut self, enabled: bool) {
         self.lfe = enabled as i32;
         self.sync_celt_controls();
     }
 
     /// Upstream C: src/opus_encoder.c:OPUS_SET_ENERGY_MASK_REQUEST
-    #[doc(hidden)]
-    pub fn set_energy_mask(&mut self, mask: Option<&[f32]>) -> Result<(), Error> {
+    pub(crate) fn set_energy_mask(&mut self, mask: Option<&[f32]>) -> Result<(), Error> {
         if let Some(mask) = mask {
             let expected = self.channels as usize * 21;
             if mask.len() != expected {
@@ -608,8 +606,7 @@ impl Encoder {
     /// Forces the coding mode of every frame, or lets the encoder choose with `None`.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    #[doc(hidden)]
-    pub fn set_force_mode(&mut self, mode: Option<Mode>) {
+    pub(crate) fn set_force_mode(&mut self, mode: Option<Mode>) {
         self.user_forced_mode = mode;
     }
 

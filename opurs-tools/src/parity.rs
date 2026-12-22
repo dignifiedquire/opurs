@@ -47,7 +47,7 @@ use opurs::{
     Extensions, FrameDuration, InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion,
     Prediction, RateControl, SampleRate, Signal,
     internals::{
-        OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
+        self, OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
@@ -1168,7 +1168,7 @@ impl EncoderPair {
             }
             EncoderControl::ForceMode(v) => {
                 set_or_reject(to_option::<Mode>(v, OPUS_AUTO), |mode| {
-                    rust.set_force_mode(mode)
+                    internals::set_force_mode(rust, mode)
                 })
             }
             #[cfg(feature = "dred")]
@@ -1668,7 +1668,7 @@ pub fn selected_arch_levels() -> (i32, i32) {
     // Without SIMD, the C build has no runtime detection, and `opus_select_arch` returns 0.
     #[cfg(not(feature = "simd"))]
     let c = 0;
-    (opurs::arch::opus_select_arch().level(), c)
+    (opurs::internals::opus_select_arch().level(), c)
 }
 
 /// Returns the C arch levels both sides can run on this machine, lowest first.

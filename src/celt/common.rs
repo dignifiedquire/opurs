@@ -459,6 +459,7 @@ pub fn init_caps(m: &OpusCustomMode, cap: &mut [i32], lm: i32, c: i32) {
     }
 }
 
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn opus_strerror(error: i32) -> &'static str {
     const ERROR_STRINGS: [&str; 8] = [
         "success",
@@ -477,6 +478,7 @@ pub fn opus_strerror(error: i32) -> &'static str {
     }
 }
 
+/// Returns the library name and version, such as `opurs 0.3.0`.
 pub fn opus_get_version_string() -> &'static str {
     use std::sync::OnceLock;
 

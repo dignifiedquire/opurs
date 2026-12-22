@@ -210,6 +210,7 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
 fn cold_path() {}
 
 /// Upstream C: celt/vq.c:op_pvq_search_c
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn op_pvq_search_c(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, _arch: Arch) -> f32 {
     op_pvq_search_c_in(x, iy, k, n, &mut PvqSearchScratch::new())
 }

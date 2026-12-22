@@ -235,6 +235,13 @@ jobs:
             features: >-
               assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
               qext dred,builtin-weights qext,dnn
+          # Test targets turn on `internals` through the crate's dev-dependency on itself, so
+          # the library alone is checked without it.
+          - name: opurs-lib
+            cargo-args: -p opurs --lib
+            features: >-
+              assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
+              qext dred,builtin-weights qext,dnn
           - name: workspace
             cargo-args: --workspace --all-targets
             features: >-

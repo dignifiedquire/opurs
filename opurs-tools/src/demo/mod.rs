@@ -25,7 +25,7 @@ pub use input::{
     MultistreamEncodeArgs, MultistreamLayout, SampleRate, parse_multistream_mapping,
 };
 use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG};
-use opurs::opus_strerror;
+use opurs::internals::opus_strerror;
 
 pub use self::backend::OpusBackend;
 use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend};

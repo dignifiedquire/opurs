@@ -114,6 +114,7 @@ impl MappingMatrix {
         &self.data
     }
 
+    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
     pub fn data_as_bytes_le(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(self.data.len() * 2);
         for value in &self.data {
@@ -260,6 +261,7 @@ impl MappingMatrix {
 
     /// Same math as `multiply_channel_out_short`, but with pre-quantized
     /// `opus_int16`-equivalent input samples.
+    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
     pub fn multiply_channel_out_short_i16(
         &self,
         input: &[i16],
