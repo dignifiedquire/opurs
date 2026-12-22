@@ -521,7 +521,7 @@ fn cubic_synthesis(x: &mut [f32], iy: &[i32], n: i32, k: i32, face: usize, sign:
 ///
 /// Upstream C: celt/vq.c:cubic_quant
 #[cfg(feature = "qext")]
-pub fn cubic_quant(
+pub(crate) fn cubic_quant(
     x: &mut [f32],
     n: i32,
     res: i32,
@@ -575,7 +575,7 @@ pub fn cubic_quant(
 ///
 /// Upstream C: celt/vq.c:cubic_unquant
 #[cfg(feature = "qext")]
-pub fn cubic_unquant(
+pub(crate) fn cubic_unquant(
     x: &mut [f32],
     n: i32,
     res: i32,
@@ -609,7 +609,7 @@ pub fn cubic_unquant(
 
 /// Upstream C: celt/vq.c:alg_quant
 #[allow(clippy::too_many_arguments)]
-pub fn alg_quant(
+pub(crate) fn alg_quant(
     x: &mut [f32],
     iy: &mut [i32],
     search: &mut PvqSearchScratch,
@@ -700,7 +700,7 @@ pub fn alg_quant(
 ///
 /// Upstream C: celt/vq.c:alg_unquant
 #[inline]
-pub fn alg_unquant(
+pub(crate) fn alg_unquant(
     x: &mut [f32],
     iy: &mut [i32],
     n: i32,
@@ -786,7 +786,7 @@ pub fn alg_unquant(
 
 /// Upstream C: celt/vq.c:renormalise_vector
 #[inline]
-pub fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
+pub(crate) fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
     let energy = EPSILON + celt_inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
     let g = celt_rsqrt_norm(energy) * gain;
     for xi in x[..n as usize].iter_mut() {
@@ -799,7 +799,7 @@ pub fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
 /// Callers that need Q14 should right-shift by 16.
 /// Upstream C: celt/vq.c:stereo_itheta
 #[inline(never)]
-pub fn stereo_itheta(x: &[f32], y: &[f32], stereo: i32, n: i32, _arch: Arch) -> i32 {
+pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], stereo: i32, n: i32, _arch: Arch) -> i32 {
     let mut emid: f32 = 0.0;
     let mut eside: f32 = 0.0;
     if stereo != 0 {

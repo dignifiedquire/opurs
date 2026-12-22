@@ -24,7 +24,7 @@ fn st1q(v: &mut [f32], i: usize, a: float32x4_t) {
 /// NEON implementation of `xcorr_kernel`.
 /// Port of `celt/arm/celt_neon_intr.c:xcorr_kernel_neon_float`.
 #[target_feature(enable = "neon")]
-pub fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
+pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     // The loads below reach x[len - 1] and y[len + 2]; the final-element load needs len > 0.
     assert!(len > 0 && x.len() >= len && y.len() >= len + 3);
 
@@ -117,7 +117,7 @@ pub fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
 /// # Safety
 /// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn celt_inner_prod_neon(x: &[f32], y: &[f32], n: usize) -> f32 {
+pub(crate) unsafe fn celt_inner_prod_neon(x: &[f32], y: &[f32], n: usize) -> f32 {
     assert!(x.len() >= n && y.len() >= n);
     // SAFETY: the assert above keeps every load below inside x[..n] and y[..n].
     unsafe {
@@ -164,7 +164,12 @@ pub unsafe fn celt_inner_prod_neon(x: &[f32], y: &[f32], n: usize) -> f32 {
 /// # Safety
 /// Requires aarch64 NEON (always available on aarch64).
 #[target_feature(enable = "neon")]
-pub unsafe fn dual_inner_prod_neon(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
+pub(crate) unsafe fn dual_inner_prod_neon(
+    x: &[f32],
+    y01: &[f32],
+    y02: &[f32],
+    n: usize,
+) -> (f32, f32) {
     assert!(x.len() >= n && y01.len() >= n && y02.len() >= n);
     // SAFETY: the assert above keeps every load below inside x[..n], y01[..n] and y02[..n].
     unsafe {
@@ -222,7 +227,7 @@ pub unsafe fn dual_inner_prod_neon(x: &[f32], y01: &[f32], y02: &[f32], n: usize
 /// NEON implementation of `celt_pitch_xcorr`.
 /// Processes 4 correlations at a time using `xcorr_kernel_neon`.
 #[target_feature(enable = "neon")]
-pub fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
+pub(crate) fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     debug_assert!(x.len() >= len);

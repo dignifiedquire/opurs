@@ -13,10 +13,10 @@
 use crate::arch::Arch;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub mod x86;
+pub(crate) mod x86;
 
 #[cfg(target_arch = "aarch64")]
-pub mod aarch64;
+pub(crate) mod aarch64;
 
 // -- Dispatch functions --
 // Each function dispatches based on the `arch` parameter, which was detected
@@ -30,7 +30,7 @@ pub mod aarch64;
 /// NOT accumulate into `sum` (starts from zero), while the scalar version does.
 /// To match C behavior, we use scalar on aarch64 for this function.
 #[inline(always)]
-pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
+pub(crate) fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse() {
         // SAFETY: `arch.has_sse()` holds only when runtime detection found SSE, because other
@@ -45,7 +45,7 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: 
 /// SIMD-accelerated inner product.
 /// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
 #[inline(always)]
-pub fn celt_inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
+pub(crate) fn celt_inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
@@ -67,7 +67,13 @@ pub fn celt_inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
 /// SIMD-accelerated dual inner product.
 /// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
 #[inline(always)]
-pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch) -> (f32, f32) {
+pub(crate) fn dual_inner_prod(
+    x: &[f32],
+    y01: &[f32],
+    y02: &[f32],
+    n: usize,
+    arch: Arch,
+) -> (f32, f32) {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
@@ -91,7 +97,7 @@ pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch
 ///
 /// Below AVX2, upstream x86 RTCD runs `celt_pitch_xcorr_c` with the SSE kernels.
 #[inline(always)]
-pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
+pub(crate) fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier

@@ -7,7 +7,7 @@
 use crate::celt::entcode::{EC_UINT_BITS, EC_WINDOW_SIZE, EcCtx, EcWindow, celt_udiv};
 
 /// Upstream C: celt/entenc.h:ec_enc
-pub type EcEnc<'a> = EcCtx<'a>;
+pub(crate) type EcEnc<'a> = EcCtx<'a>;
 
 use crate::{
     celt::entcode::{
@@ -186,7 +186,7 @@ pub fn ec_enc_icdf(this: &mut EcEnc<'_>, s: i32, icdf: &[u8], ftb: u32) {
 /// Upstream C: celt/entenc.c:ec_enc_icdf16
 #[inline]
 #[cfg(feature = "dred")]
-pub fn ec_enc_icdf16(this: &mut EcEnc<'_>, s: i32, icdf: &[u16], ftb: u32) {
+pub(crate) fn ec_enc_icdf16(this: &mut EcEnc<'_>, s: i32, icdf: &[u16], ftb: u32) {
     let r: u32 = this.rng >> ftb;
     if s > 0 {
         this.val = this.val.wrapping_add(
@@ -271,7 +271,7 @@ pub fn ec_enc_patch_initial_bits(this: &mut EcEnc<'_>, mut _val: u32, mut _nbits
 }
 
 /// Upstream C: celt/entenc.c:ec_enc_shrink
-pub fn ec_enc_shrink(this: &mut EcEnc<'_>, new_size: u32) {
+pub(crate) fn ec_enc_shrink(this: &mut EcEnc<'_>, new_size: u32) {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_enc_shrink({})", new_size);
     debug_assert!((this.offs).wrapping_add(this.end_offs) <= new_size);

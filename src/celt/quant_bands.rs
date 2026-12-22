@@ -12,7 +12,7 @@ use crate::celt::{
     rate::MAX_FINE_BITS,
 };
 
-pub const E_MEANS: [f32; 25] = [
+pub(crate) const E_MEANS: [f32; 25] = [
     6.437_5_f32,
     6.25_f32,
     5.75_f32,
@@ -229,7 +229,7 @@ fn quant_coarse_energy_impl(
 
 /// Upstream c: celt/quant_bands.c:quant_coarse_energy
 #[allow(clippy::too_many_arguments)]
-pub fn quant_coarse_energy(
+pub(crate) fn quant_coarse_energy(
     m: &OpusCustomMode,
     start: i32,
     end: i32,
@@ -357,7 +357,7 @@ pub fn quant_coarse_energy(
 }
 
 /// Upstream c: celt/quant_bands.c:quant_fine_energy
-pub fn quant_fine_energy(
+pub(crate) fn quant_fine_energy(
     m: &OpusCustomMode,
     start: i32,
     end: i32,
@@ -409,7 +409,7 @@ pub fn quant_fine_energy(
 }
 
 /// Upstream c: celt/quant_bands.c:quant_energy_finalise
-pub fn quant_energy_finalise(
+pub(crate) fn quant_energy_finalise(
     m: &OpusCustomMode,
     start: i32,
     end: i32,
@@ -455,7 +455,7 @@ pub fn quant_energy_finalise(
 
 /// Upstream c: celt/quant_bands.c:unquant_coarse_energy
 #[inline]
-pub fn unquant_coarse_energy(
+pub(crate) fn unquant_coarse_energy(
     m: &OpusCustomMode,
     start: i32,
     end: i32,
@@ -513,7 +513,7 @@ pub fn unquant_coarse_energy(
 
 /// Upstream c: celt/quant_bands.c:unquant_fine_energy
 #[inline]
-pub fn unquant_fine_energy(
+pub(crate) fn unquant_fine_energy(
     m: &OpusCustomMode,
     start: i32,
     end: i32,
@@ -550,7 +550,7 @@ pub fn unquant_fine_energy(
 
 /// Upstream c: celt/quant_bands.c:unquant_energy_finalise
 #[inline]
-pub fn unquant_energy_finalise(
+pub(crate) fn unquant_energy_finalise(
     m: &OpusCustomMode,
     start: i32,
     end: i32,
@@ -588,7 +588,7 @@ pub fn unquant_energy_finalise(
 }
 
 /// Upstream c: celt/quant_bands.c:amp2Log2
-pub fn amp2_log2(
+pub(crate) fn amp2_log2(
     m: &OpusCustomMode,
     eff_end: i32,
     end: i32,

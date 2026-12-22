@@ -4,18 +4,18 @@
 
 use crate::{arch::Arch, celt::modes::OpusCustomMode};
 
-pub const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
-pub const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
-pub const TAPSET_ICDF: [u8; 3] = [2, 1, 0];
-pub const TF_SELECT_TABLE: [[i8; 8]; 4] = [
+pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
+pub(crate) const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
+pub(crate) const TAPSET_ICDF: [u8; 3] = [2, 1, 0];
+pub(crate) const TF_SELECT_TABLE: [[i8; 8]; 4] = [
     [0, -1, 0, -1, 0, -1, 0, -1],
     [0, -1, 0, -2, 1, 0, 1, -1],
     [0, -2, 0, -3, 2, 0, 1, -1],
     [0, -2, 0, -3, 3, 0, 1, -1],
 ];
 
-pub const COMBFILTER_MAXPERIOD: i32 = 1024;
-pub const COMBFILTER_MINPERIOD: i32 = 15;
+pub(crate) const COMBFILTER_MAXPERIOD: i32 = 1024;
+pub(crate) const COMBFILTER_MINPERIOD: i32 = 15;
 
 /// Half of QEXT's 240-sample overlap.
 #[cfg(feature = "qext")]
@@ -88,7 +88,7 @@ fn comb_filter_qext_inplace(
     }
 }
 
-pub fn resampling_factor(rate: i32) -> i32 {
+pub(crate) fn resampling_factor(rate: i32) -> i32 {
     match rate {
         #[cfg(feature = "qext")]
         96000 => 1,
@@ -255,7 +255,7 @@ pub fn comb_filter(
 /// Upstream C: celt/celt.c:comb_filter (in-place variant)
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn comb_filter_inplace(
+pub(crate) fn comb_filter_inplace(
     buf: &mut [f32],
     start: usize,
     mut t0: i32,
@@ -364,7 +364,7 @@ pub fn comb_filter_inplace(
 /// Upstream C: celt/celt.c:comb_filter_qext
 #[cfg(feature = "qext")]
 #[allow(clippy::too_many_arguments)]
-pub fn comb_filter_qext(
+pub(crate) fn comb_filter_qext(
     y: &mut [f32],
     y_start: usize,
     x: &[f32],
@@ -459,7 +459,7 @@ pub fn comb_filter_qext(
 }
 
 /// Upstream C: celt/celt.c:init_caps
-pub fn init_caps(m: &OpusCustomMode, cap: &mut [i32], lm: i32, c: i32) {
+pub(crate) fn init_caps(m: &OpusCustomMode, cap: &mut [i32], lm: i32, c: i32) {
     for (i, cap_i) in cap.iter_mut().enumerate().take(m.nb_ebands) {
         let n = (m.e_bands[i + 1] as i32 - m.e_bands[i] as i32) << lm;
         *cap_i = ((m.cache.caps[m.nb_ebands * (2 * lm as usize + c as usize - 1) + i] as i32 + 64)

@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// Upstream C: celt/entdec.h:ec_dec
-pub type EcDec<'a> = EcCtx<'a>;
+pub(crate) type EcDec<'a> = EcCtx<'a>;
 
 use crate::celt::entcode::{
     EC_CODE_BITS, EC_CODE_BOT, EC_CODE_EXTRA, EC_CODE_TOP, EC_SYM_BITS, EC_SYM_MAX,
@@ -166,7 +166,7 @@ pub fn ec_dec_icdf(mut _this: &mut EcDec<'_>, icdf: &[u8], mut _ftb: u32) -> i32
 /// Upstream C: celt/entdec.c:ec_dec_icdf16
 #[inline]
 #[cfg(feature = "dred")]
-pub fn ec_dec_icdf16(this: &mut EcDec<'_>, icdf: &[u16], ftb: u32) -> i32 {
+pub(crate) fn ec_dec_icdf16(this: &mut EcDec<'_>, icdf: &[u16], ftb: u32) -> i32 {
     let s_init = this.rng;
     let d = this.val;
     let r = s_init >> ftb;

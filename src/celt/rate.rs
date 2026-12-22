@@ -19,12 +19,12 @@ use crate::celt::{
     modes::OpusCustomMode,
 };
 
-pub const FINE_OFFSET: i32 = 21;
-pub const MAX_FINE_BITS: i32 = 8;
-pub const LOG_MAX_PSEUDO: i32 = 6;
-pub const QTHETA_OFFSET_TWOPHASE: i32 = 16;
-pub const QTHETA_OFFSET: i32 = 4;
-pub const ALLOC_STEPS: i32 = 6;
+pub(crate) const FINE_OFFSET: i32 = 21;
+pub(crate) const MAX_FINE_BITS: i32 = 8;
+pub(crate) const LOG_MAX_PSEUDO: i32 = 6;
+pub(crate) const QTHETA_OFFSET_TWOPHASE: i32 = 16;
+pub(crate) const QTHETA_OFFSET: i32 = 4;
+pub(crate) const ALLOC_STEPS: i32 = 6;
 
 const LOG2_FRAC_TABLE: [u8; 24] = [
     0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37,
@@ -42,7 +42,7 @@ pub fn get_pulses(i: i32) -> i32 {
 
 /// Upstream C: celt/rate.h:bits2pulses
 #[inline]
-pub fn bits2pulses(m: &OpusCustomMode, band: i32, mut lm: i32, mut bits: i32) -> i32 {
+pub(crate) fn bits2pulses(m: &OpusCustomMode, band: i32, mut lm: i32, mut bits: i32) -> i32 {
     lm += 1;
     let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;
     let cache = &m.cache.bits[cache_off..];
@@ -73,7 +73,7 @@ pub fn bits2pulses(m: &OpusCustomMode, band: i32, mut lm: i32, mut bits: i32) ->
 
 /// Upstream C: celt/rate.h:pulses2bits
 #[inline]
-pub fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
+pub(crate) fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
     lm += 1;
     let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;
     let cache = &m.cache.bits[cache_off..];
@@ -350,7 +350,7 @@ fn interp_bits2pulses(
 
 /// Upstream C: celt/rate.c:clt_compute_allocation
 #[allow(clippy::too_many_arguments)]
-pub fn clt_compute_allocation(
+pub(crate) fn clt_compute_allocation(
     m: &OpusCustomMode,
     start: i32,
     end: i32,
@@ -630,7 +630,7 @@ fn median_of_5_val16(x: &[f32]) -> f32 {
 /// Upstream C: celt/rate.c:clt_compute_extra_allocation
 #[cfg(feature = "qext")]
 #[allow(clippy::too_many_arguments)]
-pub fn clt_compute_extra_allocation(
+pub(crate) fn clt_compute_extra_allocation(
     m: &OpusCustomMode,
     qext_mode: Option<&OpusCustomMode>,
     start: i32,
