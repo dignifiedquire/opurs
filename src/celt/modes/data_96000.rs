@@ -724,7 +724,6 @@ pub(crate) static FFT_BITREV960: [i16; 960] = [
     63, 255, 447, 639, 831, 127, 319, 511, 703, 895, 191, 383, 575, 767, 959,
 ];
 
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 static FFT_STATE96000_1920_0: KissFftState<'_> = KissFftState {
     nfft: 960,
     scale: 0.0010416667,
@@ -743,7 +742,6 @@ static FFT_STATE96000_1920_0: KissFftState<'_> = KissFftState {
     twiddles: &FFT_TWIDDLES96000_1920,
 };
 
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 static FFT_STATE96000_1920_1: KissFftState<'_> = KissFftState {
     nfft: 480,
     scale: 0.0020833334,

@@ -2,7 +2,6 @@
 //!
 //! Run with: cargo test --release -p opurs-tools --test encoder_comparison -- --nocapture
 
-#![allow(non_snake_case)]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 extern crate opurs;

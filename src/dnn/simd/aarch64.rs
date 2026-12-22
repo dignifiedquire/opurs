@@ -87,7 +87,7 @@ fn exp4_approx(x: float32x4_t) -> float32x4_t {
 /// NEON fast tanh approximation (4-wide).
 /// Port of `vec_neon.h:tanh4_approx`.
 #[target_feature(enable = "neon")]
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 fn tanh4_approx(x: float32x4_t) -> float32x4_t {
     let n0 = vdupq_n_f32(952.52801514);
     let n1 = vdupq_n_f32(96.39235687);

@@ -1317,7 +1317,6 @@ impl Decoder {
     /// Core decode path shared by the typed decode entry points.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_native
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn decode_native(
         &mut self,
         data: &[u8],

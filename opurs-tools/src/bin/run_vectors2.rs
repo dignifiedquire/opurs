@@ -251,7 +251,6 @@ struct TestVector {
 }
 
 #[derive(Debug, Copy, Clone)]
-#[allow(clippy::enum_variant_names)]
 enum TestKind {
     ParityDecode {
         channels: Channels,

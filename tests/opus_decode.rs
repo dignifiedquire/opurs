@@ -290,7 +290,6 @@ fn test_decoder_all_2byte_prefixes() {
 ///
 /// Upstream C: tests/test_opus_decode.c:test_decoder_code0 (fuzz sections)
 #[test]
-#[allow(clippy::needless_range_loop)]
 fn test_decoder_fuzz() {
     if env::var("TEST_OPUS_NOFUZZ").is_ok() {
         eprintln!("Skipping decoder fuzz tests (TEST_OPUS_NOFUZZ is set)");
@@ -577,7 +576,6 @@ fn test_decoder_fuzz() {
 
 /// Upstream C: tests/test_opus_decode.c:test_soft_clip
 #[test]
-#[allow(clippy::needless_range_loop)]
 fn test_soft_clip() {
     let mut x = [0f32; 1024];
 

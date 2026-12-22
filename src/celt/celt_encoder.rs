@@ -547,7 +547,6 @@ fn compute_mask_metrics<const C: usize>(
 /// Decides whether a frame codes as short blocks. `scratch` holds at least `len` values.
 ///
 /// Upstream C: celt/celt_encoder.c:transient_analysis
-#[allow(clippy::too_many_arguments)]
 pub fn transient_analysis(
     in_0: &[f32],
     len: i32,

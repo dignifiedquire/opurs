@@ -2,7 +2,6 @@
 //!
 //! Upstream C: `celt/static_modes_float.h`
 
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 #[rustfmt::skip]
 pub(crate) static WINDOW120: [f32; 120] = [
     6.7286966e-05, 0.00060551348, 0.001_681_597, 0.0032947962, 0.0054439943,

@@ -205,7 +205,6 @@ const SINC_ORDER: usize = 48;
 ///
 /// Upstream C: celt/celt_decoder.c:sinc_filter
 #[cfg(feature = "deep-plc")]
-#[allow(clippy::excessive_precision)]
 const SINC_FILTER: [f32; SINC_ORDER + 1] = [
     4.2931e-05,
     -0.000190293,
