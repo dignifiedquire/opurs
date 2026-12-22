@@ -275,11 +275,6 @@ pub struct EncoderOptions {
     pub dred_duration: i32,
     /// Enable QEXT (96 kHz Opus HD path). Requires `qext` feature.
     pub qext: bool,
-    // TODO: do we need to support undocumented options?
-    // there's a bunch of them:
-    // -sweep, -random_framesize, -sweep_max, -random_fec
-    // -silk8k_test, -silk12k_test, -silk16k_test
-    // -hybrid24k_test, -hybrid48k_test, -celt_test, -celt_hq_test
 }
 
 impl Default for EncoderOptions {
