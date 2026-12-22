@@ -45,15 +45,20 @@ pub(crate) fn opus_pcm_soft_clip_impl(
         return;
     }
 
-    // First thing: saturate everything to +/- 2 which is the highest level our
-    // non-linearity can handle. At the point where the signal reaches +/-2,
-    // the derivative will be zero anyway, so this doesn't introduce any
-    // discontinuity in the derivative.
-    // Upstream's FMAX and FMIN are comparisons that keep a NaN sample; `f32::max` and `f32::min`
-    // would replace it with a bound.
-    for sample in pcm[..frame_size * channels].iter_mut() {
-        let floored = if -2.0f32 > *sample { -2.0 } else { *sample };
-        *sample = if 2.0f32 < floored { 2.0 } else { floored };
+    let pcm = &mut pcm[..frame_size * channels];
+    // The maximum of the samples would let a NaN sample hide a peak.
+    let has_peaks = pcm.iter().fold(false, |found, x| found | (x.abs() > 1.));
+    if has_peaks {
+        // First thing: saturate everything to +/- 2 which is the highest level our
+        // non-linearity can handle. At the point where the signal reaches +/-2,
+        // the derivative will be zero anyway, so this doesn't introduce any
+        // discontinuity in the derivative.
+        // Upstream's FMAX and FMIN are comparisons that keep a NaN sample. `f32::max` and
+        // `f32::min` would replace it with a bound.
+        for sample in pcm.iter_mut() {
+            let floored = if -2.0f32 > *sample { -2.0 } else { *sample };
+            *sample = if 2.0f32 < floored { 2.0 } else { floored };
+        }
     }
 
     for c in 0..channels {
@@ -67,6 +72,10 @@ pub(crate) fn opus_pcm_soft_clip_impl(
                 break;
             }
             x[i * channels] = x[i * channels] + a * x[i * channels] * x[i * channels];
+        }
+        if !has_peaks {
+            softclip_mem[c] = 0.;
+            continue;
         }
 
         let mut curr = 0;
