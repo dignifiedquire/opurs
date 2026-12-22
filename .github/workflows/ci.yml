@@ -353,8 +353,8 @@ jobs:
           key: examples-smoke
       - name: Check opus_demo top-level help
         run: cargo run --release -p opurs-tools --bin opus_demo -- --help
-      - name: Check opus_demo multistream help
-        run: cargo run --release -p opurs-tools --bin opus_demo -- ms-enc-dec --help
+      - name: Check opus_multistream_demo help
+        run: cargo run --release -p opurs-tools --bin opus_multistream_demo -- enc-dec --help
       - name: Run multistream demo example
         run: cargo run --release --example multistream_demo
       - name: Run encode and decode example

@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use clap::ValueEnum;
 
 pub(crate) trait OpusBackendTrait {
     type Encoder;
@@ -1108,21 +1108,13 @@ mod libopus {
 }
 pub(crate) use libopus::UpstreamLibopusBackend;
 
-#[derive(Debug, Copy, Clone, Default)]
+/// The codec implementation a demo runs.
+#[derive(Debug, Copy, Clone, Default, ValueEnum)]
 pub enum OpusBackend {
+    /// opurs
     #[default]
     Rust,
+    /// The C reference
+    #[value(name = "c")]
     Upstream,
-}
-
-impl FromStr for OpusBackend {
-    type Err = &'static str;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "unsafe" => Ok(OpusBackend::Rust),
-            "upstream" => Ok(OpusBackend::Upstream),
-            _ => Err("Invalid backend"),
-        }
-    }
 }

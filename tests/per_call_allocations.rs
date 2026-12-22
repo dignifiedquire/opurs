@@ -1,4 +1,4 @@
-//! Checks that coding calls allocate no heap memory once a codec exists.
+//! Checks that coding calls allocate no heap memory once a codec has coded a frame of their size.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -7,9 +7,11 @@ use std::{
 
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
 use opurs::OsceBwe;
+#[cfg(feature = "qext")]
+use opurs::Qext;
 use opurs::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, FrameDuration, InbandFec, Input,
-    PacketLoss, SampleRate, custom,
+    PacketLoss, RateControl, SampleRate, custom,
     multistream::{self, MappingFamily},
     projection,
 };
@@ -202,6 +204,114 @@ fn decode_with_losses(
     })
 }
 
+/// Returns `frames` as 16-bit and as 24-bit integer samples.
+fn to_integers(frames: &[Vec<f32>]) -> (Vec<Vec<i16>>, Vec<Vec<i32>>) {
+    let frames16 = frames
+        .iter()
+        .map(|pcm| pcm.iter().map(|&x| (x * 32_767.0) as i16).collect())
+        .collect();
+    let frames24 = frames
+        .iter()
+        .map(|pcm| pcm.iter().map(|&x| (x * 8_388_607.0) as i32).collect())
+        .collect();
+    (frames16, frames24)
+}
+
+#[test]
+fn opus_encoding_allocates_nothing() {
+    for stream in &STREAMS {
+        for rate_control in [RateControl::Vbr, RateControl::Cbr] {
+            let frames = signal(24, stream.frame(), i32::from(stream.channels) as usize);
+            let (frames16, frames24) = to_integers(&frames);
+            let mut encoder =
+                Encoder::new(stream.rate, stream.channels, stream.application).expect("encoder");
+            encoder.set_expert_frame_duration(Some(stream.duration));
+            encoder.set_inband_fec(InbandFec::Enabled);
+            encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
+            encoder.set_rate_control(rate_control);
+            let mut packet = [0u8; 4000];
+            encoder.encode(&frames16[0], &mut packet).expect("encode");
+            let allocations = count_allocations(|| {
+                for (i, pcm) in frames.iter().enumerate() {
+                    let bitrate = Bitrate::try_from(stream.bitrates[i / 8]).expect("valid bitrate");
+                    encoder.set_bitrate(bitrate);
+                    match i % 3 {
+                        0 => encoder.encode(&frames16[i], &mut packet),
+                        1 => encoder.encode24(&frames24[i], &mut packet),
+                        _ => encoder.encode_float(pcm, &mut packet),
+                    }
+                    .expect("encode");
+                }
+            });
+            assert_eq!(
+                allocations, 0,
+                "{:?} {:?} {} ms {rate_control:?}",
+                stream.rate, stream.channels, stream.ms
+            );
+        }
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn qext_encoding_allocates_nothing() {
+    for (rate, ms) in [
+        (SampleRate::Hz48000, 20),
+        (SampleRate::Hz48000, 60),
+        (SampleRate::Hz96000, 20),
+    ] {
+        let frame = i32::from(rate) as usize * ms / 1000;
+        let frames = signal(12, frame, 2);
+        let mut encoder =
+            Encoder::new(rate, Channels::Stereo, Application::Audio).expect("encoder");
+        encoder.set_qext(Qext::Enabled);
+        encoder.set_bitrate(Bitrate::try_from(320_000).expect("valid bitrate"));
+        let mut packet = [0u8; 8000];
+        encoder
+            .encode_float(&frames[0], &mut packet)
+            .expect("encode");
+        let allocations = count_allocations(|| {
+            for pcm in &frames {
+                encoder.encode_float(pcm, &mut packet).expect("encode");
+            }
+        });
+        assert_eq!(allocations, 0, "{rate:?} {ms} ms");
+    }
+}
+
+#[test]
+fn integer_decoding_allocates_nothing() {
+    for stream in &STREAMS {
+        let packets = encode(stream);
+        let channels = i32::from(stream.channels) as usize;
+        let len = stream.frame() * channels;
+        let mut decoder = Decoder::new(stream.rate, stream.channels).expect("decoder");
+        let mut pcm16 = vec![0i16; 5760 * channels];
+        let mut pcm24 = vec![0i32; 5760 * channels];
+        decoder
+            .decode(Input::Packet(&packets[0]), &mut pcm16)
+            .expect("decode");
+        let allocations = count_allocations(|| {
+            for (i, packet) in packets.iter().enumerate() {
+                match i % 6 {
+                    0 => decoder.decode(Input::Packet(packet), &mut pcm16),
+                    1 => decoder.decode24(Input::Packet(packet), &mut pcm24),
+                    2 => decoder.decode(Input::Lost, &mut pcm16[..len]),
+                    3 => decoder.decode24(Input::Fec(packet), &mut pcm24[..len]),
+                    4 => decoder.decode24(Input::Lost, &mut pcm24[..len]),
+                    _ => decoder.decode(Input::Fec(packet), &mut pcm16[..len]),
+                }
+                .expect("decode");
+            }
+        });
+        assert_eq!(
+            allocations, 0,
+            "{:?} {:?} {} ms",
+            stream.rate, stream.channels, stream.ms
+        );
+    }
+}
+
 #[test]
 fn float_decoding_allocates_nothing() {
     for stream in &STREAMS {
@@ -260,8 +370,10 @@ fn dred_parsing_and_decoding_allocate_nothing() {
     let mut decoder = Decoder::new(SampleRate::Hz16000, Channels::Mono).expect("decoder");
     decoder.set_complexity(Complexity::try_from(10).expect("valid complexity"));
     let mut pcm = [0.0f32; 320];
+    let mut pcm16 = [0i16; 320];
+    let mut pcm24 = [0i32; 320];
     decoder
-        .decode_float(Input::Packet(&packets[0]), &mut pcm)
+        .decode(Input::Packet(&packets[0]), &mut pcm16)
         .expect("decode");
     let mut parsed = 0;
     let allocations = count_allocations(|| {
@@ -280,9 +392,12 @@ fn dred_parsing_and_decoding_allocate_nothing() {
                 if defer {
                     dred_decoder.process(&mut dred).expect("DRED process");
                 }
-                decoder
-                    .decode_dred_float(&dred, 320, &mut pcm)
-                    .expect("DRED decode");
+                match parsed % 3 {
+                    0 => decoder.decode_dred(&dred, 320, &mut pcm16),
+                    1 => decoder.decode_dred24(&dred, 320, &mut pcm24),
+                    _ => decoder.decode_dred_float(&dred, 320, &mut pcm),
+                }
+                .expect("DRED decode");
             }
             decoder
                 .decode_float(Input::Packet(packet), &mut pcm)
@@ -291,6 +406,31 @@ fn dred_parsing_and_decoding_allocate_nothing() {
     });
     assert!(parsed > 0, "no packet carried DRED data");
     assert_eq!(allocations, 0);
+}
+
+#[cfg(all(feature = "dred", feature = "builtin-weights"))]
+#[test]
+fn dred_opus_encoding_allocates_nothing() {
+    for rate_control in [RateControl::Vbr, RateControl::Cbr] {
+        let mut encoder =
+            Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip).expect("encoder");
+        encoder.load_dnn_weights().expect("DRED weights");
+        encoder.set_dred_duration(DredDuration::try_from(100).expect("valid duration"));
+        encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
+        encoder.set_bitrate(Bitrate::try_from(32_000).expect("valid bitrate"));
+        encoder.set_rate_control(rate_control);
+        let frames = signal(40, 320, 1);
+        let mut packet = [0u8; 1500];
+        encoder
+            .encode_float(&frames[0], &mut packet)
+            .expect("encode");
+        let allocations = count_allocations(|| {
+            for pcm in &frames {
+                encoder.encode_float(pcm, &mut packet).expect("encode");
+            }
+        });
+        assert_eq!(allocations, 0, "{rate_control:?}");
+    }
 }
 
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]

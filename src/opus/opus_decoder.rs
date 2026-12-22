@@ -130,6 +130,8 @@ pub struct Decoder {
     pub(crate) softclip_mem: [f32; 2],
     pub(crate) range_final: u32,
     pub(crate) ignore_extensions: bool,
+    /// The float output of the integer decode calls.
+    pcm_out: Vec<f32>,
 }
 impl Decoder {
     /// Returns the channel count of the output.
@@ -180,6 +182,8 @@ impl Decoder {
             softclip_mem: [0.0; 2],
             range_final: 0,
             ignore_extensions: false,
+            // C keeps this buffer on the stack.
+            pcm_out: Vec::new(),
         };
 
         st.celt_dec.signalling = 0;
@@ -214,21 +218,23 @@ impl Decoder {
             }
         }
         let channels = i32::from(self.channels);
-        let vla = (frame_size * channels) as usize;
-        let mut out: Vec<f32> = vec![0.0; vla];
-        let ret = self.decode_native(
-            data,
-            &mut out,
-            frame_size,
-            part,
-            false,
-            None,
-            Clip::Soft,
-            None,
-            0,
-        )?;
-        celt_float2int16(&out, pcm, (ret * channels) as usize);
-        Ok(ret as usize)
+        self.decode_through_scratch(
+            (frame_size * channels) as usize,
+            |st, out| {
+                st.decode_native(
+                    data,
+                    out,
+                    frame_size,
+                    part,
+                    false,
+                    None,
+                    Clip::Soft,
+                    None,
+                    0,
+                )
+            },
+            |out, ret| celt_float2int16(out, pcm, (ret * channels) as usize),
+        )
     }
 
     /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
@@ -277,23 +283,27 @@ impl Decoder {
             }
         }
         let channels = i32::from(self.channels);
-        let vla = (frame_size * channels) as usize;
-        let mut out: Vec<f32> = vec![0.0; vla];
-        let ret = self.decode_native(
-            data,
-            &mut out,
-            frame_size,
-            part,
-            false,
-            None,
-            Clip::None,
-            None,
-            0,
-        )?;
-        for i in 0..(ret * channels) as usize {
-            pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
-        }
-        Ok(ret as usize)
+        self.decode_through_scratch(
+            (frame_size * channels) as usize,
+            |st, out| {
+                st.decode_native(
+                    data,
+                    out,
+                    frame_size,
+                    part,
+                    false,
+                    None,
+                    Clip::None,
+                    None,
+                    0,
+                )
+            },
+            |out, ret| {
+                for i in 0..(ret * channels) as usize {
+                    pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
+                }
+            },
+        )
     }
 
     /// Conceals lost audio from `dred` into interleaved `i16` samples, and returns the samples
@@ -317,24 +327,29 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         let channels = i32::from(self.channels);
-        let mut out = vec![0.0f32; (frame_size * channels) as usize];
-        let ret = self.decode_native(
-            &[],
-            &mut out,
-            frame_size,
-            PacketPart::Audio,
-            false,
-            None,
-            Clip::Soft,
-            Some(dred),
-            dred_offset,
-        )?;
-        // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
-        let n = (ret * channels) as usize;
-        for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-            *sample = float2int16(x);
-        }
-        Ok(ret as usize)
+        self.decode_through_scratch(
+            (frame_size * channels) as usize,
+            |st, out| {
+                st.decode_native(
+                    &[],
+                    out,
+                    frame_size,
+                    PacketPart::Audio,
+                    false,
+                    None,
+                    Clip::Soft,
+                    Some(dred),
+                    dred_offset,
+                )
+            },
+            |out, ret| {
+                // Upstream converts each sample with `RES2INT16`, never the SIMD batch conversion.
+                let n = (ret * channels) as usize;
+                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                    *sample = float2int16(x);
+                }
+            },
+        )
     }
 
     /// Conceals lost audio from `dred` into interleaved 24-bit samples in `i32`, as
@@ -354,22 +369,27 @@ impl Decoder {
             return Err(Error::BadArg);
         }
         let channels = i32::from(self.channels);
-        let mut out = vec![0.0f32; (frame_size * channels) as usize];
-        let ret = self.decode_native(
-            &[],
-            &mut out,
-            frame_size,
-            PacketPart::Audio,
-            false,
-            None,
-            Clip::Soft,
-            Some(dred),
-            dred_offset,
-        )?;
-        for i in 0..(ret * channels) as usize {
-            pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
-        }
-        Ok(ret as usize)
+        self.decode_through_scratch(
+            (frame_size * channels) as usize,
+            |st, out| {
+                st.decode_native(
+                    &[],
+                    out,
+                    frame_size,
+                    PacketPart::Audio,
+                    false,
+                    None,
+                    Clip::Soft,
+                    Some(dred),
+                    dred_offset,
+                )
+            },
+            |out, ret| {
+                for i in 0..(ret * channels) as usize {
+                    pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
+                }
+            },
+        )
     }
 
     /// Conceals lost audio from `dred` into interleaved `f32` samples, as
@@ -400,6 +420,29 @@ impl Decoder {
             dred_offset,
         )?;
         Ok(ret as usize)
+    }
+
+    /// Decodes `samples` floats into the output scratch with `decode`, and passes them to
+    /// `convert` with the samples per channel decoded.
+    fn decode_through_scratch(
+        &mut self,
+        samples: usize,
+        decode: impl FnOnce(&mut Self, &mut [f32]) -> Result<i32, Error>,
+        convert: impl FnOnce(&[f32], i32),
+    ) -> Result<usize, Error> {
+        // The scratch leaves the decoder while the decoder writes it, and grows to the largest
+        // frame decoded.
+        let mut out = std::mem::take(&mut self.pcm_out);
+        if out.len() < samples {
+            out.reserve_exact(samples - out.len());
+            out.resize(samples, 0.0);
+        }
+        let result = decode(self, &mut out[..samples]);
+        if let Ok(ret) = result {
+            convert(&out[..samples], ret);
+        }
+        self.pcm_out = out;
+        result.map(|ret| ret as usize)
     }
 
     /// Returns the samples per channel in `packet` at the decoder's sample rate.
@@ -1447,7 +1490,7 @@ impl Decoder {
         while i < count {
             // Per-frame QEXT extension lookup
             #[cfg(feature = "qext")]
-            let qext_payload_vec: Option<Vec<u8>>;
+            let qext_payload: Option<&[u8]>;
             #[cfg(feature = "qext")]
             {
                 let mut ext_data: Option<crate::opus::extensions::ExtensionRef> = None;
@@ -1474,9 +1517,9 @@ impl Decoder {
                         }
                     }
                 }
-                qext_payload_vec = ext_data.and_then(|ext| {
+                qext_payload = ext_data.and_then(|ext| {
                     if ext.frame == i {
-                        Some(padding_data[ext.data_offset..ext.data_offset + ext.len].to_vec())
+                        Some(&padding_data[ext.data_offset..ext.data_offset + ext.len])
                     } else {
                         None
                     }
@@ -1489,7 +1532,7 @@ impl Decoder {
                 frame_size - nb_samples as i32,
                 PacketPart::Audio,
                 #[cfg(feature = "qext")]
-                qext_payload_vec.as_deref(),
+                qext_payload,
             )?;
             debug_assert_eq!(ret_1, packet_frame_size);
             data = &data[size[i as usize] as usize..];

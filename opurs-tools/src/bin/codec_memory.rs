@@ -149,6 +149,8 @@ psm::psm_stack_manipulation! {
 struct Usage {
     stack: Option<usize>,
     heap_peak: usize,
+    /// The heap the run left allocated, such as scratch a codec grew.
+    heap_kept: usize,
     allocations: usize,
 }
 
@@ -162,6 +164,7 @@ fn measure(f: impl FnOnce()) -> Usage {
     Usage {
         stack: used,
         heap_peak: PEAK.load(Relaxed) - live,
+        heap_kept: LIVE.load(Relaxed).saturating_sub(live),
         allocations: ALLOCATIONS.load(Relaxed),
     }
 }
@@ -323,9 +326,9 @@ fn print_state_sizes() {
 fn print_per_call() {
     let empty = measure(|| ()).stack;
     println!(
-        "| Operation | Configuration | Rust stack | C stack | Rust heap peak | Rust allocations |"
+        "| Operation | Configuration | Rust stack | C stack | Rust heap peak | Rust heap kept | Rust allocations |"
     );
-    println!("|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|");
     for config in &CONFIGS {
         let channels = count_channels(config.channels);
         let pcm = generate_pcm(FRAMES, channels);
@@ -404,10 +407,11 @@ fn print_per_call() {
 
 fn print_row(operation: &str, label: &str, rust: &Usage, c: &Usage, empty: Option<usize>) {
     println!(
-        "| {operation} | {label} | {} | {} | {} | {} |",
+        "| {operation} | {label} | {} | {} | {} | {} | {} |",
         format_stack(rust.stack, empty),
         format_stack(c.stack, empty),
         format_bytes(rust.heap_peak),
+        format_bytes(rust.heap_kept),
         rust.allocations
     );
 }
