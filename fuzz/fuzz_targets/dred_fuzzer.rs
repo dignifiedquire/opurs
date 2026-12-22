@@ -41,7 +41,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = run(&mut Unstructured::new(data));
 });
 
-fn run(u: &mut Unstructured) -> Result<()> {
+fn run(u: &mut Unstructured<'_>) -> Result<()> {
     let levels = parity::arch_levels();
     parity::set_arch_cap(*u.choose(&levels)?);
     let sample_rate = *u.choose(&SAMPLE_RATES)?;
@@ -109,7 +109,7 @@ fn run(u: &mut Unstructured) -> Result<()> {
 /// Returns a packet of one or two frames with a DRED extension in its padding.
 ///
 /// Returns `None` if `opus_packet_pad_impl` rejects the packet or the extension.
-fn build_carrier(u: &mut Unstructured) -> Result<Option<Vec<u8>>> {
+fn build_carrier(u: &mut Unstructured<'_>) -> Result<Option<Vec<u8>>> {
     let frames: u8 = u.int_in_range(1..=2)?;
     let config: u8 = u.int_in_range(0..=31)?;
     let stereo = u8::from(u.arbitrary::<bool>()?);

@@ -46,7 +46,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = run(&mut Unstructured::new(data));
 });
 
-fn run(u: &mut Unstructured) -> Result<()> {
+fn run(u: &mut Unstructured<'_>) -> Result<()> {
     let levels = parity::arch_levels();
     parity::set_arch_cap(*u.choose(&levels)?);
     let sample_rate = *u.choose(&SAMPLE_RATES)?;
@@ -79,7 +79,7 @@ fn run(u: &mut Unstructured) -> Result<()> {
     Ok(())
 }
 
-fn draw_control(u: &mut Unstructured) -> Result<EncoderControl> {
+fn draw_control(u: &mut Unstructured<'_>) -> Result<EncoderControl> {
     let control = match u.int_in_range(0..=CONTROL_KINDS)? {
         0 => EncoderControl::Bitrate(match u.int_in_range(0..=3)? {
             0 => OPUS_AUTO,
@@ -137,7 +137,7 @@ fn draw_control(u: &mut Unstructured) -> Result<EncoderControl> {
 }
 
 /// Returns a 0/1 control value, or one of the invalid values next to them.
-fn draw_flag(u: &mut Unstructured) -> Result<i32> {
+fn draw_flag(u: &mut Unstructured<'_>) -> Result<i32> {
     u.int_in_range(-1..=2)
 }
 
@@ -151,7 +151,7 @@ struct Signal {
 
 impl Signal {
     /// Returns an encode of the next frame, at a fuzzer-chosen duration, format and buffer size.
-    fn next_encode(&mut self, u: &mut Unstructured) -> Result<EncoderOp> {
+    fn next_encode(&mut self, u: &mut Unstructured<'_>) -> Result<EncoderOp> {
         let frame_size = if u.ratio(1, 9)? {
             usize::from(u.int_in_range(0..=6_000u16)?)
         } else {
@@ -174,7 +174,7 @@ impl Signal {
     }
 
     /// Renders `frame_size` samples per channel of silence, a sine, noise or raw input bytes.
-    fn render(&mut self, u: &mut Unstructured, frame_size: usize) -> Result<Vec<i16>> {
+    fn render(&mut self, u: &mut Unstructured<'_>, frame_size: usize) -> Result<Vec<i16>> {
         let len = frame_size * self.channels;
         let samples = match u.int_in_range(0..=3)? {
             0 => vec![0; len],
