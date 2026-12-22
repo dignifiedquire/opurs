@@ -2,6 +2,9 @@
 //!
 //! Upstream C: `celt/celt.c`, `celt/celt.h`
 
+#[cfg(feature = "qext")]
+use std::ptr;
+
 use crate::{arch::Arch, celt::modes::OpusCustomMode};
 
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
@@ -403,7 +406,7 @@ pub(crate) fn comb_filter_qext(
             *mem = x[src_idx as usize];
         }
 
-        let in_place = std::ptr::eq(
+        let in_place = ptr::eq(
             y.as_ptr().wrapping_add(y_start),
             x.as_ptr().wrapping_add(x_start),
         );

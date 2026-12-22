@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/mathops.c`
 
-use std::f32::consts::PI;
+use std::{f32::consts::PI, f64};
 
 use crate::silk::macros::EC_CLZ0;
 
@@ -143,7 +143,7 @@ pub(crate) fn celt_rsqrt_norm(x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_cos_norm
 #[inline]
 pub(crate) fn celt_cos_norm(x: f32) -> f32 {
-    (0.5 * std::f64::consts::PI * x as f64).cos() as f32
+    (0.5 * f64::consts::PI * x as f64).cos() as f32
 }
 
 /// Polynomial approximation of cos(PI/2 * x) using only even-powered terms.

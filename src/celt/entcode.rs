@@ -94,7 +94,7 @@ impl EcCtx<'_> {
 /// Upstream C: celt/entcode.h:EC_UINT_BITS
 pub(crate) const EC_UINT_BITS: i32 = 8;
 /// Upstream C: celt/entcode.h:EC_WINDOW_SIZE
-pub(crate) const EC_WINDOW_SIZE: i32 = ::core::mem::size_of::<EcWindow>() as i32 * 8;
+pub(crate) const EC_WINDOW_SIZE: i32 = size_of::<EcWindow>() as i32 * 8;
 /// Upstream C: celt/entcode.h:BITRES
 pub(crate) const BITRES: i32 = 3;
 

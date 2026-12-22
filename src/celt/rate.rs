@@ -3,6 +3,9 @@
 //! Upstream C: `celt/rate.c`
 
 #[cfg(feature = "qext")]
+use std::mem;
+
+#[cfg(feature = "qext")]
 use crate::celt::entcode::ec_tell_frac;
 #[cfg(feature = "qext")]
 use crate::celt::entdec::ec_dec_icdf;
@@ -601,8 +604,8 @@ fn median_of_5_val16(x: &[f32]) -> f32 {
         (x[3], x[4])
     };
     if t0 > t3 {
-        std::mem::swap(&mut t0, &mut t3);
-        std::mem::swap(&mut t1, &mut t4);
+        mem::swap(&mut t0, &mut t3);
+        mem::swap(&mut t1, &mut t4);
     }
     if t2 > t1 {
         if t1 < t3 { t2.min(t3) } else { t4.min(t1) }
