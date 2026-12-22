@@ -44,6 +44,14 @@
         reason = "`internals` and its `hot_functions` module export these items"
     )
 )]
+#![cfg_attr(
+    not(feature = "internals"),
+    warn(
+        missing_copy_implementations,
+        unnameable_types,
+        reason = "`internals` exports items that no user of the crate sees"
+    )
+)]
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

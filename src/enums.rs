@@ -209,51 +209,6 @@ c_enum! {
     }
 }
 
-/// A channel count from 1 to 255.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
-pub struct ChannelCount(u8);
-
-impl ChannelCount {
-    /// Creates a channel count.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::BadArg`] unless `n` is from 1 to 255.
-    pub fn try_new(n: i32) -> Result<Self, Error> {
-        if (1..=255).contains(&n) {
-            Ok(Self(n as u8))
-        } else {
-            Err(Error::BadArg)
-        }
-    }
-
-    /// Returns the channel count as an `i32`.
-    pub fn get(self) -> i32 {
-        self.0 as i32
-    }
-}
-
-impl From<Channels> for ChannelCount {
-    fn from(ch: Channels) -> Self {
-        match ch {
-            Channels::Mono => Self(1),
-            Channels::Stereo => Self(2),
-        }
-    }
-}
-
-impl From<ChannelCount> for i32 {
-    fn from(value: ChannelCount) -> Self {
-        value.0 as Self
-    }
-}
-
-impl From<ChannelCount> for usize {
-    fn from(value: ChannelCount) -> Self {
-        value.0 as Self
-    }
-}
-
 /// A target bitrate of an encoder.
 ///
 /// ```
@@ -427,6 +382,7 @@ c_enum! {
 c_enum! {
     /// Low-frequency effects setting of a surround stream's encoder.
     #[doc(hidden)]
+    #[allow(unnameable_types, reason = "`internals` exports it")]
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Lfe {
         /// The stream carries a full-band channel (default).
@@ -742,26 +698,6 @@ mod tests {
     }
 
     #[test]
-    fn channel_count_valid() {
-        assert_eq!(ChannelCount::try_new(1).unwrap().get(), 1);
-        assert_eq!(ChannelCount::try_new(2).unwrap().get(), 2);
-        assert_eq!(ChannelCount::try_new(255).unwrap().get(), 255);
-    }
-
-    #[test]
-    fn channel_count_rejects_invalid() {
-        assert!(ChannelCount::try_new(0).is_err());
-        assert!(ChannelCount::try_new(256).is_err());
-        assert!(ChannelCount::try_new(-1).is_err());
-    }
-
-    #[test]
-    fn channel_count_from_channels() {
-        assert_eq!(ChannelCount::from(Channels::Mono).get(), 1);
-        assert_eq!(ChannelCount::from(Channels::Stereo).get(), 2);
-    }
-
-    #[test]
     fn enums_are_copy() {
         fn assert_copy<T: Copy>() {}
         assert_copy::<Application>();
@@ -771,7 +707,6 @@ mod tests {
         assert_copy::<FrameDuration>();
         assert_copy::<Bitrate>();
         assert_copy::<SampleRate>();
-        assert_copy::<ChannelCount>();
         assert_copy::<Complexity>();
         assert_copy::<PacketLoss>();
         assert_copy::<LsbDepth>();
