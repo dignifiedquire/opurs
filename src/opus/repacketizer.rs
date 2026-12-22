@@ -84,6 +84,12 @@ impl Repacketizer {
         }
     }
 
+    /// Makes room for `bytes` of queued packets in total.
+    pub(crate) fn reserve(&mut self, bytes: usize) {
+        self.data
+            .reserve_exact(bytes.saturating_sub(self.data.len()));
+    }
+
     /// Drops every queued frame.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_init

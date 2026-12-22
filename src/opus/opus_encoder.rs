@@ -157,7 +157,7 @@ pub struct Encoder {
     tmp_data: Vec<u8>,
     /// The repacketizer merging those frames.
     rp: Repacketizer,
-    /// The repacketizer padding the packet of a single frame.
+    /// The repacketizer padding the packet of a single frame, with room for the largest one.
     pad_rp: Repacketizer,
 }
 #[derive(Copy, Clone)]
@@ -185,6 +185,14 @@ const MODE_THRESHOLDS: [[i32; 2]; 2] = [[64000, 10000], [44000, 10000]];
 const FEC_THRESHOLDS: [i32; 10] = [
     12000, 1000, 14000, 1000, 16000, 1000, 20000, 1000, 22000, 1000,
 ];
+
+/// Grows `buf` to exactly `len` elements if it is shorter.
+fn grow<T: Copy + Default>(buf: &mut Vec<T>, len: usize) {
+    if buf.len() < len {
+        buf.reserve_exact(len - buf.len());
+        buf.resize(len, T::default());
+    }
+}
 
 /// Sets the CELT bitrate, skipping a rate of 0 or less as upstream's `OPUS_SET_BITRATE` does.
 fn set_celt_bitrate(celt_enc: &mut OpusCustomEncoder, bitrate: i32) {
@@ -326,14 +334,14 @@ impl Encoder {
             activity_mem: [0u8; DRED_MAX_FRAMES * 4],
             #[cfg(feature = "qext")]
             enable_qext: false,
-            // C keeps these buffers on the stack. A packet holds at most 120 ms, and a single
-            // frame at most 60 ms plus the delay compensation.
-            pcm_in: vec![0.0; (fs / 25 * 3 * channels as i32) as usize],
-            pcm_buf: vec![0.0; ((fs / 250 + fs / 50 * 3) * channels as i32) as usize],
+            // C keeps these buffers on the stack. Each one grows to the largest frame or packet
+            // coded, and the prefill always holds 2.5 ms.
+            pcm_in: Vec::new(),
+            pcm_buf: Vec::new(),
             tmp_prefill: vec![0.0; (fs / 400 * channels as i32) as usize],
-            tmp_data: vec![0; 6 * MAX_FRAME_PACKET],
-            rp: Repacketizer::with_capacity(6 * MAX_FRAME_PACKET),
-            pad_rp: Repacketizer::with_capacity(6 * MAX_FRAME_PACKET),
+            tmp_data: Vec::new(),
+            rp: Repacketizer::default(),
+            pad_rp: Repacketizer::default(),
         };
         #[cfg(feature = "dred")]
         let st = {
@@ -1854,6 +1862,32 @@ fn encode_celt_to_silk_redundancy(
 }
 
 impl Encoder {
+    /// Grows the scratch to what a call of `frame_size` samples per channel can need in any mode,
+    /// so later calls of that size never allocate.
+    fn reserve_scratch(&mut self, frame_size: i32, out_data_bytes: i32) {
+        let channels = self.channels as usize;
+        // A single frame lasts at most 60 ms.
+        let frame = frame_size.min(self.fs / 50 * 3);
+        grow(
+            &mut self.pcm_buf,
+            (self.delay_compensation + frame) as usize * channels,
+        );
+        // A call over 20 ms can code several frames, which fit in the output buffer and in
+        // `6 * MAX_FRAME_PACKET` bytes at any bitrate.
+        if frame_size > self.fs / 50 {
+            let budget = (out_data_bytes as usize).min(6 * MAX_FRAME_PACKET);
+            grow(&mut self.tmp_data, budget);
+            self.rp.reserve(budget);
+        }
+        #[cfg(feature = "dred")]
+        let pads_dred = self.dred_duration > 0;
+        #[cfg(not(feature = "dred"))]
+        let pads_dred = false;
+        if !self.use_vbr || pads_dred {
+            self.pad_rp.reserve(MAX_FRAME_PACKET);
+        }
+    }
+
     /// Upstream C: src/opus_encoder.c:opus_encode_native
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn encode_native(
@@ -1900,6 +1934,7 @@ impl Encoder {
         if max_data_bytes == 1 && self.fs == frame_size * 10 {
             return Err(Error::BufferTooSmall);
         }
+        self.reserve_scratch(frame_size, out_data_bytes);
         lsb_depth = if lsb_depth < self.lsb_depth {
             lsb_depth
         } else {
@@ -2352,8 +2387,6 @@ impl Encoder {
             let Ok(tmp_data_len) = usize::try_from(max_len_sum) else {
                 return Err(Error::InternalError);
             };
-            // The frames share the packet's bitrate, so they fit in `6 * MAX_FRAME_PACKET` bytes
-            // even when the output buffer is larger.
             let mut scratch = std::mem::take(&mut self.tmp_data);
             let tmp_data_len = tmp_data_len.min(scratch.len());
             let tmp_data = &mut scratch[..tmp_data_len];
@@ -3371,6 +3404,7 @@ fn opus_encode(
     let vla = (frame_size * st.channels as i32) as usize;
     // The scratch leaves the encoder while the encoder reads it.
     let mut in_0 = std::mem::take(&mut st.pcm_in);
+    grow(&mut in_0, vla);
     for i in 0..(frame_size * st.channels as i32) as usize {
         in_0[i] = 1.0f32 / 32768.0f32 * pcm[i] as i32 as f32;
     }
@@ -3438,6 +3472,7 @@ fn opus_encode24(
     let vla = (frame_size * st.channels as i32) as usize;
     // The scratch leaves the encoder while the encoder reads it.
     let mut in_0 = std::mem::take(&mut st.pcm_in);
+    grow(&mut in_0, vla);
     for i in 0..(frame_size * st.channels as i32) as usize {
         in_0[i] = 1.0f32 / 32768.0f32 / 256.0f32 * pcm[i] as f32;
     }

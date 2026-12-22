@@ -1,4 +1,4 @@
-//! Checks that coding calls allocate no heap memory once a codec exists.
+//! Checks that coding calls allocate no heap memory once a codec has coded a frame of their size.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -230,6 +230,7 @@ fn opus_encoding_allocates_nothing() {
             encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
             encoder.set_rate_control(rate_control);
             let mut packet = [0u8; 4000];
+            encoder.encode(&frames16[0], &mut packet).expect("encode");
             let allocations = count_allocations(|| {
                 for (i, pcm) in frames.iter().enumerate() {
                     let bitrate = Bitrate::try_from(stream.bitrates[i / 8]).expect("valid bitrate");
@@ -266,6 +267,9 @@ fn qext_encoding_allocates_nothing() {
         encoder.set_qext(Qext::Enabled);
         encoder.set_bitrate(Bitrate::try_from(320_000).expect("valid bitrate"));
         let mut packet = [0u8; 8000];
+        encoder
+            .encode_float(&frames[0], &mut packet)
+            .expect("encode");
         let allocations = count_allocations(|| {
             for pcm in &frames {
                 encoder.encode_float(pcm, &mut packet).expect("encode");
@@ -284,6 +288,9 @@ fn integer_decoding_allocates_nothing() {
         let mut decoder = Decoder::new(stream.rate, stream.channels).expect("decoder");
         let mut pcm16 = vec![0i16; 5760 * channels];
         let mut pcm24 = vec![0i32; 5760 * channels];
+        decoder
+            .decode(Input::Packet(&packets[0]), &mut pcm16)
+            .expect("decode");
         let allocations = count_allocations(|| {
             for (i, packet) in packets.iter().enumerate() {
                 match i % 6 {
@@ -366,7 +373,7 @@ fn dred_parsing_and_decoding_allocate_nothing() {
     let mut pcm16 = [0i16; 320];
     let mut pcm24 = [0i32; 320];
     decoder
-        .decode_float(Input::Packet(&packets[0]), &mut pcm)
+        .decode(Input::Packet(&packets[0]), &mut pcm16)
         .expect("decode");
     let mut parsed = 0;
     let allocations = count_allocations(|| {
@@ -414,6 +421,9 @@ fn dred_opus_encoding_allocates_nothing() {
         encoder.set_rate_control(rate_control);
         let frames = signal(40, 320, 1);
         let mut packet = [0u8; 1500];
+        encoder
+            .encode_float(&frames[0], &mut packet)
+            .expect("encode");
         let allocations = count_allocations(|| {
             for pcm in &frames {
                 encoder.encode_float(pcm, &mut packet).expect("encode");

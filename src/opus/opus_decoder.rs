@@ -182,8 +182,8 @@ impl Decoder {
             softclip_mem: [0.0; 2],
             range_final: 0,
             ignore_extensions: false,
-            // C keeps this buffer on the stack. A packet decodes to at most 120 ms.
-            pcm_out: vec![0.0; (fs / 25 * 3) as usize * channels as usize],
+            // C keeps this buffer on the stack.
+            pcm_out: Vec::new(),
         };
 
         st.celt_dec.signalling = 0;
@@ -430,10 +430,11 @@ impl Decoder {
         decode: impl FnOnce(&mut Self, &mut [f32]) -> Result<i32, Error>,
         convert: impl FnOnce(&[f32], i32),
     ) -> Result<usize, Error> {
-        // The scratch leaves the decoder while the decoder writes it. Concealing more than
-        // 120 ms at once grows it.
+        // The scratch leaves the decoder while the decoder writes it, and grows to the largest
+        // frame decoded.
         let mut out = std::mem::take(&mut self.pcm_out);
         if out.len() < samples {
+            out.reserve_exact(samples - out.len());
             out.resize(samples, 0.0);
         }
         let result = decode(self, &mut out[..samples]);
