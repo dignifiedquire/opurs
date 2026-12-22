@@ -458,16 +458,16 @@ pub fn init_rdovaedec(arrays: &[WeightArray]) -> Option<RDOVAEDec> {
 /// Upstream C: dnn/dred_rdovae_dec.h:RDOVAEDecStruct
 pub struct RDOVAEDecState {
     pub initialized: bool,
-    pub gru1_state: Vec<f32>,
-    pub gru2_state: Vec<f32>,
-    pub gru3_state: Vec<f32>,
-    pub gru4_state: Vec<f32>,
-    pub gru5_state: Vec<f32>,
-    pub conv1_state: Vec<f32>,
-    pub conv2_state: Vec<f32>,
-    pub conv3_state: Vec<f32>,
-    pub conv4_state: Vec<f32>,
-    pub conv5_state: Vec<f32>,
+    pub gru1_state: [f32; DEC_GRU1_STATE_SIZE],
+    pub gru2_state: [f32; DEC_GRU2_STATE_SIZE],
+    pub gru3_state: [f32; DEC_GRU3_STATE_SIZE],
+    pub gru4_state: [f32; DEC_GRU4_STATE_SIZE],
+    pub gru5_state: [f32; DEC_GRU5_STATE_SIZE],
+    pub conv1_state: [f32; DEC_CONV1_STATE_SIZE],
+    pub conv2_state: [f32; DEC_CONV2_STATE_SIZE],
+    pub conv3_state: [f32; DEC_CONV3_STATE_SIZE],
+    pub conv4_state: [f32; DEC_CONV4_STATE_SIZE],
+    pub conv5_state: [f32; DEC_CONV5_STATE_SIZE],
 }
 
 impl Default for RDOVAEDecState {
@@ -480,16 +480,16 @@ impl RDOVAEDecState {
     pub fn new() -> Self {
         RDOVAEDecState {
             initialized: false,
-            gru1_state: vec![0.0; DEC_GRU1_STATE_SIZE],
-            gru2_state: vec![0.0; DEC_GRU2_STATE_SIZE],
-            gru3_state: vec![0.0; DEC_GRU3_STATE_SIZE],
-            gru4_state: vec![0.0; DEC_GRU4_STATE_SIZE],
-            gru5_state: vec![0.0; DEC_GRU5_STATE_SIZE],
-            conv1_state: vec![0.0; DEC_CONV1_STATE_SIZE],
-            conv2_state: vec![0.0; DEC_CONV2_STATE_SIZE],
-            conv3_state: vec![0.0; DEC_CONV3_STATE_SIZE],
-            conv4_state: vec![0.0; DEC_CONV4_STATE_SIZE],
-            conv5_state: vec![0.0; DEC_CONV5_STATE_SIZE],
+            gru1_state: [0.0; DEC_GRU1_STATE_SIZE],
+            gru2_state: [0.0; DEC_GRU2_STATE_SIZE],
+            gru3_state: [0.0; DEC_GRU3_STATE_SIZE],
+            gru4_state: [0.0; DEC_GRU4_STATE_SIZE],
+            gru5_state: [0.0; DEC_GRU5_STATE_SIZE],
+            conv1_state: [0.0; DEC_CONV1_STATE_SIZE],
+            conv2_state: [0.0; DEC_CONV2_STATE_SIZE],
+            conv3_state: [0.0; DEC_CONV3_STATE_SIZE],
+            conv4_state: [0.0; DEC_CONV4_STATE_SIZE],
+            conv5_state: [0.0; DEC_CONV5_STATE_SIZE],
         }
     }
 }
@@ -513,7 +513,7 @@ pub fn dred_rdovae_dec_init_states(
     initial_state: &[f32],
     arch: Arch,
 ) {
-    let mut hidden = vec![0.0f32; DEC_HIDDEN_INIT_OUT_SIZE];
+    let mut hidden = [0.0f32; DEC_HIDDEN_INIT_OUT_SIZE];
     compute_generic_dense(
         &model.dec_hidden_init,
         &mut hidden,
@@ -522,7 +522,7 @@ pub fn dred_rdovae_dec_init_states(
         arch,
     );
 
-    let mut state_init = vec![0.0f32; DEC_GRU_INIT_OUT_SIZE];
+    let mut state_init = [0.0f32; DEC_GRU_INIT_OUT_SIZE];
     compute_generic_dense(
         &model.dec_gru_init,
         &mut state_init,
@@ -559,7 +559,7 @@ pub fn dred_rdovae_decode_qframe(
     input: &[f32],
     arch: Arch,
 ) {
-    let mut buffer = vec![0.0f32; DEC_BUFFER_SIZE];
+    let mut buffer = [0.0f32; DEC_BUFFER_SIZE];
     let mut conv_tmp = [0.0f32; DEC_CONV_DENSE1_OUT_SIZE];
     let mut output_index = 0;
 

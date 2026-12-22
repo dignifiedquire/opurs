@@ -18,6 +18,7 @@ use crate::{
     error::Error,
     opus::{
         analysis::DownmixInput,
+        mapping_matrix::MappingMatrix,
         opus_defines::OPUS_OK,
         opus_encoder::{self, bitrate_to_bits, bits_to_bitrate, frame_size_select},
         opus_multistream::{Layout, MappingFamily, frame_size},
@@ -54,12 +55,18 @@ pub(crate) enum ChannelSource<'a> {
     Int(&'a [i16]),
     Int24(&'a [i32]),
     Float(&'a [f32]),
+    /// Channels mixed from the samples of another source by a matrix's rows.
+    Mixed(&'a ChannelSource<'a>, &'a MappingMatrix),
 }
 
 impl ChannelSource<'_> {
     /// Copies `frame_size` samples of `src_channel` into every `dst_stride`-th entry of `dst`.
     ///
-    /// Upstream C: src/opus_multistream_encoder.c:opus_copy_channel_in_short, src/opus_multistream_encoder.c:opus_copy_channel_in_int24, src/opus_multistream_encoder.c:opus_copy_channel_in_float
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if a mixing matrix does not fit the samples.
+    ///
+    /// Upstream C: src/opus_multistream_encoder.c:opus_copy_channel_in_short, src/opus_multistream_encoder.c:opus_copy_channel_in_int24, src/opus_multistream_encoder.c:opus_copy_channel_in_float, src/opus_projection_encoder.c:opus_projection_copy_channel_in_short, src/opus_projection_encoder.c:opus_projection_copy_channel_in_int24, src/opus_projection_encoder.c:opus_projection_copy_channel_in_float
     fn copy_channel_in(
         &self,
         dst: &mut [f32],
@@ -67,7 +74,36 @@ impl ChannelSource<'_> {
         src_stride: usize,
         src_channel: usize,
         frame_size: usize,
-    ) {
+    ) -> Result<(), Error> {
+        if let Self::Mixed(src, matrix) = self {
+            return match src {
+                Self::Int(pcm) => matrix.multiply_channel_in_short(
+                    pcm,
+                    src_stride,
+                    dst,
+                    src_channel,
+                    dst_stride,
+                    frame_size,
+                ),
+                Self::Int24(pcm) => matrix.multiply_channel_in_int24(
+                    pcm,
+                    src_stride,
+                    dst,
+                    src_channel,
+                    dst_stride,
+                    frame_size,
+                ),
+                Self::Float(pcm) => matrix.multiply_channel_in_float(
+                    pcm,
+                    src_stride,
+                    dst,
+                    src_channel,
+                    dst_stride,
+                    frame_size,
+                ),
+                Self::Mixed(..) => Err(Error::BadArg),
+            };
+        }
         let dst = dst.iter_mut().step_by(dst_stride).take(frame_size);
         match self {
             Self::Int(src) => {
@@ -88,7 +124,9 @@ impl ChannelSource<'_> {
                     *d = s;
                 }
             }
+            Self::Mixed(..) => {}
         }
+        Ok(())
     }
 }
 
@@ -112,6 +150,14 @@ pub struct Encoder {
     window_mem: Vec<f32>,
     /// The pre-emphasis filter state of each channel's surround analysis.
     preemph_mem: Vec<f32>,
+    /// Two channels of the longest frame, the input of a single stream.
+    buf: Vec<f32>,
+    /// The scratch of the surround analysis.
+    surround_buf: Vec<f32>,
+    /// The packet of a single stream.
+    tmp_data: Vec<u8>,
+    /// The repacketizer self-delimiting each stream's packet.
+    rp: Repacketizer,
 }
 
 #[derive(Clone, Copy)]
@@ -256,6 +302,17 @@ impl Encoder {
         } else {
             0
         };
+        let fs = i32::from(sample_rate);
+        let max_frame = (fs / 25 * 3) as usize;
+        let surround_len = match encoders.first() {
+            Some(encoder) if surround_channels > 0 => {
+                let mode = encoder.celt_enc.mode;
+                let frame = max_frame * resampling_factor(fs) as usize;
+                let freq = (mode.short_mdct_size << mode.max_lm) as usize;
+                frame + mode.overlap + max_frame + freq
+            }
+            _ => 0,
+        };
         Ok(Self {
             layout,
             sample_rate,
@@ -268,6 +325,10 @@ impl Encoder {
             arch: opus_select_arch(),
             window_mem: vec![0.0; surround_channels * MAX_OVERLAP],
             preemph_mem: vec![0.0; surround_channels],
+            buf: vec![0.0; 2 * max_frame],
+            surround_buf: vec![0.0; surround_len],
+            tmp_data: vec![0; MS_FRAME_TMP as usize],
+            rp: Repacketizer::with_capacity(MS_FRAME_TMP as usize),
         })
     }
 
@@ -707,26 +768,27 @@ impl Encoder {
         usize::try_from(ret).map_err(|_| Error::from_code(ret))
     }
 
-    /// Splits the bitrate across the streams and returns the per-stream rates and their sum.
+    /// Splits the bitrate across the streams into `rates`, and returns their sum.
     ///
     /// Upstream C: src/opus_multistream_encoder.c:rate_allocation
-    fn rate_allocation(&self, frame_size: i32) -> (Vec<i32>, i32) {
+    fn rate_allocation(&self, frame_size: i32, rates: &mut [i32]) -> i32 {
         let fs = i32::from(self.sample_rate);
-        let mut rates = if self.mapping_type == MappingType::Ambisonics {
-            self.ambisonics_rate_allocation(frame_size, fs)
+        let rates = &mut rates[..self.layout.streams()];
+        if self.mapping_type == MappingType::Ambisonics {
+            self.ambisonics_rate_allocation(frame_size, fs, rates);
         } else {
-            self.surround_rate_allocation(frame_size, fs)
-        };
+            self.surround_rate_allocation(frame_size, fs, rates);
+        }
         let mut rate_sum = 0i32;
-        for rate in &mut rates {
+        for rate in rates {
             *rate = (*rate).max(500);
             rate_sum = rate_sum.wrapping_add(*rate);
         }
-        (rates, rate_sum)
+        rate_sum
     }
 
     /// Upstream C: src/opus_multistream_encoder.c:surround_rate_allocation
-    fn surround_rate_allocation(&self, frame_size: i32, fs: i32) -> Vec<i32> {
+    fn surround_rate_allocation(&self, frame_size: i32, fs: i32, rates: &mut [i32]) {
         let streams = self.layout.streams() as i32;
         let nb_lfe = i32::from(self.lfe_stream != -1);
         let nb_coupled = self.layout.coupled_streams() as i32;
@@ -761,22 +823,20 @@ impl Encoder {
             - channel_offset * nb_normal;
         let channel_rate = (256 * i64::from(remaining) / i64::from(total)) as i32;
 
-        (0..streams)
-            .map(|i| {
-                if i < nb_coupled {
-                    2 * channel_offset
-                        + 0.max(stream_offset + (channel_rate.wrapping_mul(coupled_ratio) >> 8))
-                } else if i != self.lfe_stream {
-                    channel_offset + 0.max(stream_offset + channel_rate)
-                } else {
-                    0.max(lfe_offset + (channel_rate.wrapping_mul(lfe_ratio) >> 8))
-                }
-            })
-            .collect()
+        for (i, rate) in (0..streams).zip(rates) {
+            *rate = if i < nb_coupled {
+                2 * channel_offset
+                    + 0.max(stream_offset + (channel_rate.wrapping_mul(coupled_ratio) >> 8))
+            } else if i != self.lfe_stream {
+                channel_offset + 0.max(stream_offset + channel_rate)
+            } else {
+                0.max(lfe_offset + (channel_rate.wrapping_mul(lfe_ratio) >> 8))
+            };
+        }
     }
 
     /// Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
-    fn ambisonics_rate_allocation(&self, frame_size: i32, fs: i32) -> Vec<i32> {
+    fn ambisonics_rate_allocation(&self, frame_size: i32, fs: i32, rates: &mut [i32]) {
         let streams = self.layout.streams() as i32;
         let coupled = self.layout.coupled_streams() as i32;
         let nb_channels = streams + coupled;
@@ -787,7 +847,7 @@ impl Encoder {
         };
         // Ambisonic (uncoupled) and non-diegetic (coupled) streams get equal rates.
         let per_stream_rate = total_rate / streams;
-        vec![per_stream_rate; streams as usize]
+        rates.fill(per_stream_rate);
     }
 
     /// Encodes one frame of every stream and returns the packet length or an error code.
@@ -832,27 +892,30 @@ impl Encoder {
         if max_data_bytes < smallest_packet {
             return Error::BufferTooSmall as i32;
         }
-        let mut buf = vec![0f32; 2 * frame_size as usize];
-
         let surround_masks = self.mapping_type == MappingType::Surround
             && application != Application::RestrictedSilk;
-        let mut band_smr = vec![0f32; 21 * channels as usize];
-        if surround_masks {
-            surround_analysis(
+        // Surround layouts have at most 8 channels.
+        let mut band_smr = [0f32; 21 * VORBIS_MAPPINGS.len()];
+        if surround_masks
+            && let Err(error) = surround_analysis(
                 celt_mode,
                 pcm,
                 &mut band_smr,
                 &mut self.window_mem,
                 &mut self.preemph_mem,
+                &mut self.surround_buf,
                 frame_size,
                 celt_mode.overlap,
                 channels,
                 fs,
                 self.arch,
-            );
+            )
+        {
+            return error.code();
         }
 
-        let (bitrates, rate_sum) = self.rate_allocation(frame_size);
+        let mut bitrates = [0i32; 256];
+        let rate_sum = self.rate_allocation(frame_size, &mut bitrates);
 
         if vbr == 0 {
             match self.requested_bitrate {
@@ -906,7 +969,6 @@ impl Encoder {
             }
         }
 
-        let mut tmp_data = vec![0u8; MS_FRAME_TMP as usize];
         let mut band_log_e = [0f32; 42];
         let mut tot_size = 0i32;
         for s in 0..streams {
@@ -919,8 +981,14 @@ impl Encoder {
                 };
                 let channel_count = channels as usize;
                 let size = frame_size as usize;
-                pcm.copy_channel_in(&mut buf, 2, channel_count, left, size);
-                pcm.copy_channel_in(&mut buf[1..], 2, channel_count, right, size);
+                let copied = pcm
+                    .copy_channel_in(&mut self.buf, 2, channel_count, left, size)
+                    .and_then(|()| {
+                        pcm.copy_channel_in(&mut self.buf[1..], 2, channel_count, right, size)
+                    });
+                if let Err(error) = copied {
+                    return error.code();
+                }
                 if surround_masks {
                     band_log_e[..21].copy_from_slice(&band_smr[21 * left..21 * left + 21]);
                     band_log_e[21..].copy_from_slice(&band_smr[21 * right..21 * right + 21]);
@@ -930,7 +998,16 @@ impl Encoder {
                 let Some(chan) = self.layout.mono_channel(s, -1) else {
                     return Error::BadArg as i32;
                 };
-                pcm.copy_channel_in(&mut buf, 1, channels as usize, chan, frame_size as usize);
+                let copied = pcm.copy_channel_in(
+                    &mut self.buf,
+                    1,
+                    channels as usize,
+                    chan,
+                    frame_size as usize,
+                );
+                if let Err(error) = copied {
+                    return error.code();
+                }
                 if surround_masks {
                     band_log_e[..21].copy_from_slice(&band_smr[21 * chan..21 * chan + 21]);
                 }
@@ -961,9 +1038,9 @@ impl Encoder {
                 encoder.set_bitrate(bitrate);
             }
             let len = match encoder.encode_native(
-                &buf[..frame_size as usize * stream_channels],
+                &self.buf[..frame_size as usize * stream_channels],
                 frame_size,
-                &mut tmp_data,
+                &mut self.tmp_data,
                 curr_max,
                 lsb_depth,
                 Some(analysis),
@@ -977,8 +1054,9 @@ impl Encoder {
                 Err(error) => return error.code(),
             };
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
-            let mut rp = Repacketizer::default();
-            if rp.cat_impl(&tmp_data[..len as usize], false) != OPUS_OK {
+            let rp = &mut self.rp;
+            rp.clear();
+            if rp.cat_impl(&self.tmp_data[..len as usize], false) != OPUS_OK {
                 return Error::InternalError as i32;
             }
             let last = s == streams - 1;
@@ -1048,12 +1126,13 @@ fn surround_analysis(
     band_log_e: &mut [f32],
     mem: &mut [f32],
     preemph_mem: &mut [f32],
+    scratch: &mut [f32],
     len: i32,
     overlap: usize,
     channels: i32,
     rate: i32,
     arch: Arch,
-) {
+) -> Result<(), Error> {
     let upsample = resampling_factor(rate);
     let frame_size = len * upsample;
 
@@ -1068,9 +1147,9 @@ fn surround_analysis(
     let freq_size = (mode.short_mdct_size << lm) as usize;
     let frame_len = frame_size as usize;
 
-    let mut input = vec![0f32; frame_len + overlap];
-    let mut x = vec![0f32; len as usize];
-    let mut freq = vec![0f32; freq_size];
+    let (input, scratch) = scratch.split_at_mut(frame_len + overlap);
+    let (x, scratch) = scratch.split_at_mut(len as usize);
+    let freq = &mut scratch[..freq_size];
 
     let pos = channel_pos(channels);
     let mut mask_log_e = [[-28.0f32; 21]; 3];
@@ -1078,9 +1157,9 @@ fn surround_analysis(
     for c in 0..channels as usize {
         let nb_frames = frame_len / freq_size;
         input[..overlap].copy_from_slice(&mem[c * overlap..c * overlap + overlap]);
-        pcm.copy_channel_in(&mut x, 1, channels as usize, c, len as usize);
+        pcm.copy_channel_in(x, 1, channels as usize, c, len as usize)?;
         celt_preemphasis(
-            &x,
+            x,
             &mut input[overlap..],
             frame_size,
             1,
@@ -1090,7 +1169,7 @@ fn surround_analysis(
             0,
         );
         // Upstream passes arch 0 here, selecting the C kernel on every target.
-        let sum = celt_inner_prod(&input, &input, frame_len + overlap, Arch::Scalar);
+        let sum = celt_inner_prod(input, input, frame_len + overlap, Arch::Scalar);
         // NaNs and signals large enough to cause them further down are dropped.
         if sum.is_nan() || sum >= 1e18 {
             input.fill(0.0);
@@ -1103,7 +1182,7 @@ fn surround_analysis(
             mdct_forward(
                 &mode.mdct,
                 &input[start..start + freq_size + overlap],
-                &mut freq,
+                freq,
                 mode.window,
                 overlap,
                 (mode.max_lm - lm) as usize,
@@ -1116,7 +1195,7 @@ fn surround_analysis(
                 }
                 freq[bound..].fill(0.0);
             }
-            compute_band_energies(mode, &freq, &mut tmp_e, 21, 1, lm, arch);
+            compute_band_energies(mode, freq, &mut tmp_e, 21, 1, lm, arch);
             // With several frames, take the highest energy.
             for (e, &t) in band_e.iter_mut().zip(&tmp_e) {
                 *e = max32(*e, t);
@@ -1174,6 +1253,7 @@ fn surround_analysis(
             log_e.fill(0.0);
         }
     }
+    Ok(())
 }
 
 /// Returns the layout `family` defines for `channels` channels.

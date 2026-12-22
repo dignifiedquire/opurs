@@ -5,6 +5,8 @@
 #[cfg(feature = "qext")]
 use crate::celt::mathops::celt_cos_norm2;
 #[cfg(feature = "qext")]
+use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
+#[cfg(feature = "qext")]
 use crate::celt::vq::{cubic_quant, cubic_unquant};
 use crate::{
     arch::Arch,
@@ -2521,11 +2523,15 @@ pub fn quant_all_bands<'a>(
                     debug_assert!(save_bytes <= MAX_SAVE);
                     let mut bytes_save = [0u8; MAX_SAVE];
                     bytes_save[..save_bytes].copy_from_slice(&ec.buf[nstart_bytes..nend_bytes]);
-                    // The QEXT payload can exceed `MAX_SAVE` bytes.
+                    // The QEXT payload can exceed `MAX_SAVE` bytes, up to the QEXT packet cap.
                     #[cfg(feature = "qext")]
                     let ext_bytes = ext_ec_save.offs as usize..ext_ec_save.storage as usize;
                     #[cfg(feature = "qext")]
-                    let ext_bytes_save = ctx.ext_ec.buf[ext_bytes.clone()].to_vec();
+                    let mut ext_bytes_save = [0u8; QEXT_PACKET_SIZE_CAP as usize];
+                    #[cfg(feature = "qext")]
+                    let ext_bytes_save = &mut ext_bytes_save[..ext_bytes.len()];
+                    #[cfg(feature = "qext")]
+                    ext_bytes_save.copy_from_slice(&ctx.ext_ec.buf[ext_bytes.clone()]);
                     // Restore state for round +1
                     ec.restore(ec_save);
                     #[cfg(feature = "qext")]
@@ -2604,7 +2610,7 @@ pub fn quant_all_bands<'a>(
                         #[cfg(feature = "qext")]
                         {
                             ctx.ext_ec.restore(ext_ec_save2);
-                            ctx.ext_ec.buf[ext_bytes].copy_from_slice(&ext_bytes_save);
+                            ctx.ext_ec.buf[ext_bytes].copy_from_slice(ext_bytes_save);
                         }
                     }
                 } else {

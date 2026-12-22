@@ -5,8 +5,8 @@
 use crate::silk::{
     control_audio_bandwidth::silk_control_audio_bandwidth,
     define::{
-        LA_SHAPE_MS, MAX_DEL_DEC_STATES, MAX_LPC_ORDER, MAX_NB_SUBFR, MIN_LPC_ORDER,
-        SUB_FRAME_LENGTH_MS, TYPE_NO_VOICE_ACTIVITY,
+        LA_SHAPE_MS, MAX_API_FS_KHZ, MAX_DEL_DEC_STATES, MAX_FS_KHZ, MAX_LPC_ORDER, MAX_NB_SUBFR,
+        MIN_LPC_ORDER, SUB_FRAME_LENGTH_MS, TYPE_NO_VOICE_ACTIVITY,
     },
     enc_api::silk_EncControlStruct,
     errors::{SILK_ENC_PACKET_SIZE_NOT_SUPPORTED, SILK_NO_ERROR},
@@ -69,6 +69,8 @@ pub fn silk_control_encoder(
 }
 /// Upstream c: silk/control_codec.c:silk_setup_resamplers
 fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i32 {
+    // Two 20 ms frames and the shaping lookahead.
+    const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS as usize;
     let mut ret: i32 = SILK_NO_ERROR;
     if ps_enc.s_cmn.fs_k_hz != fs_k_hz || ps_enc.s_cmn.prev_api_fs_hz != ps_enc.s_cmn.api_fs_hz {
         if ps_enc.s_cmn.fs_k_hz == 0 {
@@ -88,7 +90,8 @@ fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i
             } else {
                 new_buf_samples
             }) as usize;
-            let mut x_buf_fix: Vec<i16> = ::std::vec::from_elem(0, vla);
+            let mut x_buf_fix = [0i16; MAX_BUF_MS * MAX_FS_KHZ];
+            let x_buf_fix = &mut x_buf_fix[..vla];
             silk_float2short_array(
                 &mut x_buf_fix[..old_buf_samples as usize],
                 &ps_enc.x_buf[..old_buf_samples as usize],
@@ -107,11 +110,11 @@ fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i
             let api_buf_samples: i32 = buf_length_ms * (ps_enc.s_cmn.api_fs_hz / 1000);
 
             /* Temporary resampling of x_buf data to api_fs_hz */
-            let vla_0 = api_buf_samples as usize;
-            let mut x_buf_api_fs_hz: Vec<i16> = ::std::vec::from_elem(0, vla_0);
+            let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ as usize];
+            let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples as usize];
             ret += silk_resampler(
                 &mut temp_resampler_state,
-                &mut x_buf_api_fs_hz,
+                x_buf_api_fs_hz,
                 &x_buf_fix[..old_buf_samples as usize],
             );
             ret += silk_resampler_init(
@@ -122,7 +125,7 @@ fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i
             );
             ret += silk_resampler(
                 &mut ps_enc.s_cmn.resampler_state,
-                &mut x_buf_fix,
+                x_buf_fix,
                 &x_buf_api_fs_hz[..api_buf_samples as usize],
             );
             silk_short2float_array(

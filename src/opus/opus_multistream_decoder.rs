@@ -21,6 +21,8 @@ pub struct Decoder {
     sample_rate: i32,
     layout: Layout,
     decoders: Vec<opus_decoder::Decoder>,
+    /// The audio of the stream being decoded, two channels of the longest frame.
+    buf: Vec<f32>,
 }
 
 impl Decoder {
@@ -42,10 +44,12 @@ impl Decoder {
             };
             decoders.push(opus_decoder::Decoder::new(sample_rate, stream_channels)?);
         }
+        let fs: i32 = sample_rate.into();
         Ok(Self {
-            sample_rate: sample_rate.into(),
+            sample_rate: fs,
             layout: layout.clone(),
             decoders,
+            buf: vec![0.0; 2 * (fs / 25 * 3) as usize],
         })
     }
 
@@ -91,19 +95,34 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
-        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
+        let channels = self.layout.channels();
+        let frame_size = frame_size(pcm.len(), channels)?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
         let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
-        let (stream_pcm_f32, decoded_samples) = self
-            .decode_streams_native(data, effective_frame_size, part, Clip::Soft)
-            .map_err(Error::from_code)?;
-
-        map_output_i16(&self.layout, &stream_pcm_f32, pcm, decoded_samples);
-        Ok(decoded_samples)
+        self.decode_streams_native(
+            data,
+            effective_frame_size,
+            part,
+            Clip::Soft,
+            |dst_channel, src, src_stride, frame_size| {
+                let dst = pcm.iter_mut().skip(dst_channel).step_by(channels);
+                match src {
+                    Some(src) => {
+                        let src = src.iter().step_by(src_stride);
+                        for (d, &s) in dst.take(frame_size).zip(src) {
+                            *d = float2int16(s);
+                        }
+                    }
+                    None => dst.take(frame_size).for_each(|d| *d = 0),
+                }
+                Ok(())
+            },
+        )
+        .map_err(Error::from_code)
     }
 
     /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
@@ -112,19 +131,34 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decode_float
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
-        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
+        let channels = self.layout.channels();
+        let frame_size = frame_size(pcm.len(), channels)?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
         let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
-        let (stream_pcm, decoded_samples) = self
-            .decode_streams_native(data, effective_frame_size, part, Clip::None)
-            .map_err(Error::from_code)?;
-
-        map_output_f32(&self.layout, &stream_pcm, pcm, decoded_samples);
-        Ok(decoded_samples)
+        self.decode_streams_native(
+            data,
+            effective_frame_size,
+            part,
+            Clip::None,
+            |dst_channel, src, src_stride, frame_size| {
+                let dst = pcm.iter_mut().skip(dst_channel).step_by(channels);
+                match src {
+                    Some(src) => {
+                        let src = src.iter().step_by(src_stride);
+                        for (d, &s) in dst.take(frame_size).zip(src) {
+                            *d = s;
+                        }
+                    }
+                    None => dst.take(frame_size).for_each(|d| *d = 0.0),
+                }
+                Ok(())
+            },
+        )
+        .map_err(Error::from_code)
     }
 
     /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
@@ -134,37 +168,50 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
-        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
+        let channels = self.layout.channels();
+        let frame_size = frame_size(pcm.len(), channels)?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
         let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
-        let (stream_pcm, decoded_samples) = self
-            .decode_streams_native(data, effective_frame_size, part, Clip::None)
-            .map_err(Error::from_code)?;
-
-        let mut stream_pcm_i32 = Vec::with_capacity(stream_pcm.len());
-        for stream in stream_pcm {
-            let mut out = vec![0i32; stream.len()];
-            for (dst, src) in out.iter_mut().zip(stream.iter()) {
-                *dst = float2int(32768.0f32 * 256.0f32 * *src);
-            }
-            stream_pcm_i32.push(out);
-        }
-
-        map_output_i32(&self.layout, &stream_pcm_i32, pcm, decoded_samples);
-        Ok(decoded_samples)
+        self.decode_streams_native(
+            data,
+            effective_frame_size,
+            part,
+            Clip::None,
+            |dst_channel, src, src_stride, frame_size| {
+                let dst = pcm.iter_mut().skip(dst_channel).step_by(channels);
+                match src {
+                    Some(src) => {
+                        let src = src.iter().step_by(src_stride);
+                        for (d, &s) in dst.take(frame_size).zip(src) {
+                            *d = float2int(32768.0f32 * 256.0f32 * s);
+                        }
+                    }
+                    None => dst.take(frame_size).for_each(|d| *d = 0),
+                }
+                Ok(())
+            },
+        )
+        .map_err(Error::from_code)
     }
 
+    /// Decodes every stream in turn, and passes each output channel to `copy_channel_out`.
+    ///
+    /// `copy_channel_out` takes the output channel, the decoded samples of that channel with
+    /// their stride, or `None` for a muted channel, and the frame size. Returns the frame size.
+    ///
+    /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_decode_native
     pub(crate) fn decode_streams_native(
         &mut self,
         data: &[u8],
         frame_size: i32,
         part: PacketPart,
         clip: Clip,
-    ) -> Result<(Vec<Vec<f32>>, usize), i32> {
+        mut copy_channel_out: impl FnMut(usize, Option<&[f32]>, usize, usize) -> Result<(), Error>,
+    ) -> Result<usize, i32> {
         if frame_size <= 0 {
             return Err(Error::BadArg as i32);
         }
@@ -183,7 +230,6 @@ impl Decoder {
             }
         }
 
-        let mut stream_pcm = Vec::with_capacity(self.layout.streams());
         let mut payload = data;
         let mut remaining = data.len() as i32;
 
@@ -196,12 +242,12 @@ impl Decoder {
             if !do_plc && remaining <= 0 {
                 return Err(Error::InternalError as i32);
             }
-            let mut tmp = vec![0f32; frame_size as usize * stream_channels];
+            let buf = &mut self.buf[..frame_size as usize * stream_channels];
             let self_delimited = stream_id + 1 != self.layout.streams();
             let mut packet_offset = 0i32;
             let ret = match self.decoders[stream_id].decode_native(
                 payload,
-                &mut tmp,
+                buf,
                 frame_size,
                 part,
                 self_delimited,
@@ -230,10 +276,33 @@ impl Decoder {
             }
 
             frame_size = ret;
-            tmp.truncate(frame_size as usize * stream_channels);
-            stream_pcm.push(tmp);
+            let size = frame_size as usize;
+            let stream = stream_id as i32;
+            if stream_channels == 2 {
+                let mut prev = -1;
+                while let Some(chan) = self.layout.left_channel(stream, prev) {
+                    copy_channel_out(chan, Some(&self.buf), 2, size).map_err(Error::code)?;
+                    prev = chan as i32;
+                }
+                let mut prev = -1;
+                while let Some(chan) = self.layout.right_channel(stream, prev) {
+                    copy_channel_out(chan, Some(&self.buf[1..]), 2, size).map_err(Error::code)?;
+                    prev = chan as i32;
+                }
+            } else {
+                let mut prev = -1;
+                while let Some(chan) = self.layout.mono_channel(stream, prev) {
+                    copy_channel_out(chan, Some(&self.buf), 1, size).map_err(Error::code)?;
+                    prev = chan as i32;
+                }
+            }
         }
-        Ok((stream_pcm, frame_size as usize))
+        for (chan, &mapping) in self.layout.mapping().iter().enumerate() {
+            if mapping == 255 {
+                copy_channel_out(chan, None, 0, frame_size as usize).map_err(Error::code)?;
+            }
+        }
+        Ok(frame_size as usize)
     }
 
     /// Sets the output gain of every stream in Q8 dB, as [`crate::Decoder::set_gain`] does.
@@ -363,92 +432,4 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
     }
 
     Ok(samples)
-}
-
-fn mapping_to_stream_channel(layout: &Layout, map_index: u8) -> Option<(usize, usize)> {
-    if map_index == 255 {
-        return None;
-    }
-    let map_index = map_index as i32;
-    let coupled = layout.coupled_streams() as i32;
-    if map_index < coupled * 2 {
-        Some(((map_index / 2) as usize, (map_index & 1) as usize))
-    } else {
-        Some(((coupled + map_index - coupled * 2) as usize, 0))
-    }
-}
-
-fn map_output_i16(
-    layout: &Layout,
-    stream_pcm: &[Vec<f32>],
-    output: &mut [i16],
-    decoded_samples: usize,
-) {
-    let channels = layout.channels();
-    output[..decoded_samples * channels].fill(0);
-    for out_channel in 0..channels {
-        let mapping = layout.mapping()[out_channel];
-        if let Some((stream_idx, stream_channel)) = mapping_to_stream_channel(layout, mapping) {
-            let stream_channels = if stream_idx < layout.coupled_streams() {
-                2
-            } else {
-                1
-            };
-            let source = &stream_pcm[stream_idx];
-            for frame in 0..decoded_samples {
-                output[frame * channels + out_channel] =
-                    float2int16(source[frame * stream_channels + stream_channel]);
-            }
-        }
-    }
-}
-
-fn map_output_f32(
-    layout: &Layout,
-    stream_pcm: &[Vec<f32>],
-    output: &mut [f32],
-    decoded_samples: usize,
-) {
-    let channels = layout.channels();
-    output[..decoded_samples * channels].fill(0.);
-    for out_channel in 0..channels {
-        let mapping = layout.mapping()[out_channel];
-        if let Some((stream_idx, stream_channel)) = mapping_to_stream_channel(layout, mapping) {
-            let stream_channels = if stream_idx < layout.coupled_streams() {
-                2
-            } else {
-                1
-            };
-            let source = &stream_pcm[stream_idx];
-            for frame in 0..decoded_samples {
-                output[frame * channels + out_channel] =
-                    source[frame * stream_channels + stream_channel];
-            }
-        }
-    }
-}
-
-fn map_output_i32(
-    layout: &Layout,
-    stream_pcm: &[Vec<i32>],
-    output: &mut [i32],
-    decoded_samples: usize,
-) {
-    let channels = layout.channels();
-    output[..decoded_samples * channels].fill(0);
-    for out_channel in 0..channels {
-        let mapping = layout.mapping()[out_channel];
-        if let Some((stream_idx, stream_channel)) = mapping_to_stream_channel(layout, mapping) {
-            let stream_channels = if stream_idx < layout.coupled_streams() {
-                2
-            } else {
-                1
-            };
-            let source = &stream_pcm[stream_idx];
-            for frame in 0..decoded_samples {
-                output[frame * channels + out_channel] =
-                    source[frame * stream_channels + stream_channel];
-            }
-        }
-    }
 }
