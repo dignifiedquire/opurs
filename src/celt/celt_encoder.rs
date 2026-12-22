@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
+use std::array;
+
 use crate::{
     arch::Arch,
     celt::bands::{
@@ -437,6 +439,103 @@ mod tests {
     }
 }
 
+/// Computes the energy that masks each pair of samples in `C` channels.
+///
+/// Returns the total energy of each channel, and the largest of its masking energies.
+// Every step of the filters waits for the one before it, so more channels take no longer.
+#[inline]
+fn compute_masking<const C: usize>(
+    channels: [&[[f32; 2]]; C],
+    forward_decay: f32,
+    masking: &mut [[f32; C]],
+) -> ([f32; C], [f32; C]) {
+    // First few samples are unreliable because filter memory isn't propagated.
+    const UNRELIABLE_PAIRS: usize = 6;
+    let channels = channels.map(|pairs| &pairs[..masking.len()]);
+    let (mut mem0, mut mem1) = ([0.0f32; C], [0.0f32; C]);
+    let (mut decayed, mut total) = ([0.0f32; C], [0.0f32; C]);
+    for (i, masking) in masking.iter_mut().enumerate() {
+        for c in 0..C {
+            // High-pass filter: (1 - 2*z^-1 + z^-2) / (1 - z^-1 + .5*z^-2).
+            let [y0, y1] = channels[c][i].map(|x| {
+                let y = mem0[c] + x;
+                let mem00 = mem0[c];
+                mem0[c] = mem00 - x + 0.5f32 * mem1[c];
+                mem1[c] = x - mem00;
+                y
+            });
+            let energy = if i < UNRELIABLE_PAIRS {
+                0.0
+            } else {
+                y0 * y0 + y1 * y1
+            };
+            total[c] += energy;
+            // Forward pass to compute the post-echo threshold.
+            decayed[c] = energy + (1.0f32 - forward_decay) * decayed[c];
+            masking[c] = forward_decay * decayed[c];
+        }
+    }
+    let (mut decayed, mut max) = ([0.0f32; C], [0.0f32; C]);
+    // Backward pass to compute the pre-echo threshold: 13.9 dB/ms.
+    for masking in masking.iter_mut().rev() {
+        for c in 0..C {
+            decayed[c] = masking[c] + 0.875f32 * decayed[c];
+            masking[c] = 0.125f32 * decayed[c];
+            max[c] = if max[c] > masking[c] {
+                max[c]
+            } else {
+                masking[c]
+            };
+        }
+    }
+    (total, max)
+}
+
+/// Returns the frame energy over the harmonic mean of the masking energies of each channel, as a
+/// bitrate-normalized temporal noise-to-mask ratio.
+fn compute_mask_metrics<const C: usize>(
+    channels: [&[[f32; 2]]; C],
+    forward_decay: f32,
+    scratch: &mut [f32],
+) -> [i32; C] {
+    // Table of 6*64/x, trained on real data to minimize average error.
+    const INV_TABLE: [u8; 128] = [
+        255, 255, 156, 110, 86, 70, 59, 51, 45, 40, 37, 33, 31, 28, 26, 25, 23, 22, 21, 20, 19, 18,
+        17, 16, 16, 15, 15, 14, 13, 13, 12, 12, 12, 12, 11, 11, 11, 10, 10, 10, 9, 9, 9, 9, 9, 9,
+        8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5,
+        5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+        4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2,
+    ];
+    let len2 = channels[0].len();
+    let masking = &mut scratch.as_chunks_mut().0[..len2];
+    let (total, max) = compute_masking(channels, forward_decay, masking);
+    array::from_fn(|c| {
+        // As a compromise with the old transient detector, frame energy is the
+        // geometric mean of total energy and half the local max.
+        let mean = celt_sqrt((total[c] * max[c]) * 0.5f32 * len2 as f32);
+        // Inverse of mean energy (floating-point equivalent of Q15+6 path).
+        let norm = len2 as f32 / (1e-15f32 + mean);
+        // NaNs here indicate severe upstream-state corruption.
+        assert!(!masking[0][c].is_nan());
+        assert!(!norm.is_nan());
+        // Compute harmonic mean while discarding unreliable boundaries.
+        // Data is smooth enough here that taking 1/4 samples is sufficient.
+        let unmask: i32 = masking[12..len2 - 5]
+            .iter()
+            .step_by(4)
+            .map(|masking| {
+                // The conversion rounds down as C's `floor` does, because no value is negative.
+                let id = (64.0 * norm * (masking[c] + 1e-15f32)) as i32;
+                i32::from(INV_TABLE[id.clamp(0, 127) as usize])
+            })
+            .sum();
+        // Normalize and compensate for:
+        // - 1/4 sample stride
+        // - factor of 6 baked into INV_TABLE
+        64 * unmask * 4 / (6 * (len2 as i32 - 17))
+    })
+}
+
 /// Decides whether a frame codes as short blocks. `scratch` holds at least `len` values.
 ///
 /// Upstream C: celt/celt_encoder.c:transient_analysis
@@ -453,24 +552,11 @@ pub fn transient_analysis(
     toneishness: f32,
     scratch: &mut [f32],
 ) -> i32 {
-    let mut i: i32;
-    let mut mem0: f32;
-    let mut mem1: f32;
     let mut is_transient: i32;
     let mut mask_metric: i32 = 0;
-    let mut c: i32;
 
     // Forward masking: 6.7 dB/ms.
     let mut forward_decay: f32 = 0.0625f32;
-    // Table of 6*64/x, trained on real data to minimize average error.
-    const INV_TABLE: [u8; 128] = [
-        255, 255, 156, 110, 86, 70, 59, 51, 45, 40, 37, 33, 31, 28, 26, 25, 23, 22, 21, 20, 19, 18,
-        17, 16, 16, 15, 15, 14, 13, 13, 12, 12, 12, 12, 11, 11, 11, 10, 10, 10, 9, 9, 9, 9, 9, 9,
-        8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5,
-        5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-        4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2,
-    ];
-    let tmp = &mut scratch[..len as usize];
     *weak_transient = 0;
     // For lower bitrates, be more conservative (3.3 dB/ms forward masking).
     // This avoids coding weak transients at very low bitrate where they can
@@ -478,98 +564,20 @@ pub fn transient_analysis(
     if allow_weak_transients != 0 {
         forward_decay = 0.03125f32;
     }
-    let len2: i32 = len / 2;
-    c = 0;
-    while c < channels {
-        let mut mean: f32;
-        let mut unmask: i32;
-
-        let mut max_e: f32;
-        mem0 = 0 as f32;
-        mem1 = 0 as f32;
-        // High-pass filter: (1 - 2*z^-1 + z^-2) / (1 - z^-1 + .5*z^-2).
-        i = 0;
-        while i < len {
-            let x: f32 = in_0[(i + c * len) as usize];
-            let y: f32 = mem0 + x;
-            /* Modified code to shorten dependency chains: */
-            let mem00: f32 = mem0;
-            mem0 = mem0 - x + 0.5f32 * mem1;
-            mem1 = x - mem00;
-            tmp[i as usize] = y;
-            i += 1;
-        }
-        // First few samples are unreliable because filter memory isn't propagated.
-        tmp[..12].fill(0.0);
-        mean = 0 as f32;
-        mem0 = 0 as f32;
-        // Group by two to reduce complexity.
-        // Forward pass to compute the post-echo threshold.
-        i = 0;
-        while i < len2 {
-            let x2: f32 = tmp[(2 * i) as usize] * tmp[(2 * i) as usize]
-                + tmp[(2 * i + 1) as usize] * tmp[(2 * i + 1) as usize];
-            mean += x2;
-            mem0 = x2 + (1.0f32 - forward_decay) * mem0;
-            tmp[i as usize] = forward_decay * mem0;
-            i += 1;
-        }
-        mem0 = 0 as f32;
-        max_e = 0 as f32;
-        // Backward pass to compute the pre-echo threshold.
-        i = len2 - 1;
-        while i >= 0 {
-            // Backward masking: 13.9 dB/ms.
-            mem0 = tmp[i as usize] + 0.875f32 * mem0;
-            tmp[i as usize] = 0.125f32 * mem0;
-            max_e = if max_e > 0.125f32 * mem0 {
-                max_e
-            } else {
-                0.125f32 * mem0
-            };
-            i -= 1;
-        }
-        // Ratio of frame energy over harmonic mean energy.
-        // This is effectively a bitrate-normalized temporal noise-to-mask ratio.
-        //
-        // As a compromise with the old transient detector, frame energy is the
-        // geometric mean of total energy and half the local max.
-        mean = celt_sqrt((mean * max_e) * 0.5f32 * len2 as f32);
-        // Inverse of mean energy (floating-point equivalent of Q15+6 path).
-        let norm: f32 = len2 as f32 / (1e-15f32 + mean);
-        // Compute harmonic mean while discarding unreliable boundaries.
-        // Data is smooth enough here that taking 1/4 samples is sufficient.
-        unmask = 0;
-        // NaNs here indicate severe upstream-state corruption.
-        // Keep the assert before table lookup to avoid out-of-bounds indexing.
-        assert!(!(tmp[0]).is_nan());
-        assert!(!norm.is_nan());
-        i = 12;
-        while i < len2 - 5 {
-            let id: i32 = (if 0.0
-                > (if 127.0 < (64.0 * norm * (tmp[i as usize] + 1e-15f32)).floor() {
-                    127.0
-                } else {
-                    (64.0 * norm * (tmp[i as usize] + 1e-15f32)).floor()
-                }) {
-                0.0
-            } else if 127.0 < (64.0 * norm * (tmp[i as usize] + 1e-15f32)).floor() {
-                127.0
-            } else {
-                (64.0 * norm * (tmp[i as usize] + 1e-15f32)).floor()
-            }) as i32;
-            unmask += INV_TABLE[id as usize] as i32;
-            i += 4;
-        }
-        // Normalize and compensate for:
-        // - 1/4 sample stride
-        // - factor of 6 baked into INV_TABLE
-        unmask = 64 * unmask * 4 / (6 * (len2 - 17));
-        if unmask > mask_metric {
+    let (first, second) = in_0.split_at(len as usize);
+    let first = first.as_chunks().0;
+    let metrics = if channels == 2 {
+        let second = second[..len as usize].as_chunks().0;
+        compute_mask_metrics([first, second], forward_decay, scratch)
+    } else {
+        let [metric] = compute_mask_metrics([first], forward_decay, scratch);
+        [metric, 0]
+    };
+    for (c, metric) in (0..).zip(metrics) {
+        if metric > mask_metric {
             *tf_chan = c;
-            mask_metric = unmask;
+            mask_metric = metric;
         }
-        c += 1;
     }
     is_transient = (mask_metric > 200) as i32;
     // Prevent the transient detector from confusing the partial cycle of a
