@@ -5,8 +5,8 @@
 //! On aarch64, NEON is always available and selected at compile time.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 //!
-//! Unlike CELT/SILK (which require bit-exactness), DNN inference is approximate,
-//! so FMA instructions are used freely.
+//! Each kernel matches the C kernel of its tier bit for bit. A fused multiply-add therefore stands
+//! exactly where C has one, and the results of two tiers can differ, as they do in C.
 
 #![allow(
     unsafe_code,

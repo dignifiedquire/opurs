@@ -12,6 +12,7 @@
 //!   - dred/rdovae_dec_data.rs (dred)
 //!   - osce_lace_data.rs   (osce)
 //!   - osce_nolace_data.rs (osce)
+//!   - bbwenet_data.rs     (osce)
 
 #![deny(
     clippy::expect_used,
