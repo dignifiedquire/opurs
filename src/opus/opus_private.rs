@@ -11,7 +11,7 @@ pub fn align(i: i32) -> i32 {
         f: f32,
         p: *mut core::ffi::c_void,
     }
-    let alignment = core::mem::align_of::<OpusAlign>() as u32;
+    let alignment = align_of::<OpusAlign>() as u32;
     (i as u32)
         .wrapping_add(alignment)
         .wrapping_sub(1)
