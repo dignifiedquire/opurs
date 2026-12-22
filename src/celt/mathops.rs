@@ -4,32 +4,10 @@
 
 use std::{f32::consts::PI, f64};
 
-use crate::silk::macros::EC_CLZ0;
-
 pub(crate) const C_A: f32 = 0.43157974f32;
 pub(crate) const C_B: f32 = 0.678_484_f32;
 pub(crate) const C_C: f32 = 0.08595542f32;
 pub(crate) const C_E: f32 = PI / 2_f32;
-
-/// Upstream C: celt/mathops.h:isqrt32
-pub(crate) fn isqrt32(mut _val: u32) -> u32 {
-    let mut g: u32 = 0;
-    let mut bshift: i32 = (EC_CLZ0 - _val.leading_zeros() as i32 - 1) >> 1;
-    let mut b: u32 = 1u32 << bshift;
-    loop {
-        let t: u32 = (g << 1).wrapping_add(b) << bshift;
-        if t <= _val {
-            g = g.wrapping_add(b);
-            _val = _val.wrapping_sub(t);
-        }
-        b >>= 1;
-        bshift -= 1;
-        if bshift < 0 {
-            break;
-        }
-    }
-    g
-}
 
 /// Upstream C: celt/mathops.h:fast_atan2f
 #[inline]
