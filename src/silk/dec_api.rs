@@ -501,18 +501,14 @@ pub fn silk_decode(
         }
 
         // Interleave if stereo output, or copy for mono; convert int16→float
+        let resampled = &samples_out2_tmp[..*n_samples_out as usize];
         if dec_control.n_channels_api == 2 {
-            _i = 0;
-            while _i < *n_samples_out {
-                samples_out[(n + 2 * _i) as usize] =
-                    samples_out2_tmp[_i as usize] as f32 * (1.0 / 32768.0);
-                _i += 1;
+            for (frame, &sample) in samples_out.chunks_exact_mut(2).zip(resampled) {
+                frame[n as usize] = sample as f32 * (1.0 / 32768.0);
             }
         } else {
-            _i = 0;
-            while _i < *n_samples_out {
-                samples_out[_i as usize] = samples_out2_tmp[_i as usize] as f32 * (1.0 / 32768.0);
-                _i += 1;
+            for (out, &sample) in samples_out.iter_mut().zip(resampled) {
+                *out = sample as f32 * (1.0 / 32768.0);
             }
         }
         n += 1;
@@ -533,17 +529,16 @@ pub fn silk_decode(
                 &mut samples_out2_tmp,
                 resample_input,
             );
-            _i = 0;
-            while _i < *n_samples_out {
-                samples_out[(1 + 2 * _i) as usize] =
-                    samples_out2_tmp[_i as usize] as f32 * (1.0 / 32768.0);
-                _i += 1;
+            let resampled = &samples_out2_tmp[..*n_samples_out as usize];
+            for (frame, &sample) in samples_out.chunks_exact_mut(2).zip(resampled) {
+                frame[1] = sample as f32 * (1.0 / 32768.0);
             }
         } else {
-            _i = 0;
-            while _i < *n_samples_out {
-                samples_out[(1 + 2 * _i) as usize] = samples_out[(2 * _i) as usize];
-                _i += 1;
+            for frame in samples_out
+                .chunks_exact_mut(2)
+                .take(*n_samples_out as usize)
+            {
+                frame[1] = frame[0];
             }
         }
     }
