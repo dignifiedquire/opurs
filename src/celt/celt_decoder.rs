@@ -77,9 +77,9 @@ pub struct OpusCustomDecoder {
     pub(crate) old_log_e: [f32; 2 * 21],  /* Size = 2*mode->nb_ebands */
     pub(crate) old_log_e2: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
     pub(crate) background_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
-    /// Scratch for packet loss concealment: the pitch search, the excitation filters and the
-    /// prefilter fold.
-    pub(crate) plc_scratch: Vec<f32>,
+    /// Scratch for the normalized spectrum of a frame, or for the concealment's pitch search and
+    /// excitation filters. Every user writes the values it reads.
+    pub(crate) scratch: Vec<f32>,
     /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
     #[cfg(feature = "qext")]
     pub(crate) qext_scale: i32,
@@ -107,8 +107,7 @@ pub const DECODE_BUFFER_SIZE: usize = 2048;
 const PLC_FILTER_SCRATCH_SIZE: usize = 2048 + LPC_ORDER;
 #[cfg(feature = "qext")]
 const PLC_FILTER_SCRATCH_SIZE: usize = 1920 + 240 + LPC_ORDER;
-/// The concealment's filters and its pitch search take turns with one buffer, which also holds
-/// the overlap of at most 240 values for the prefilter fold.
+/// The concealment's filters and its pitch search take turns with one buffer.
 const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > PLC_FILTER_SCRATCH_SIZE {
     pitch::PITCH_SEARCH_SCRATCH_SIZE
 } else {
@@ -117,6 +116,11 @@ const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > PLC_FILTER
 const FROM_OPUS_TABLE: [u8; 16] = [
     0x80, 0x88, 0x90, 0x98, 0x40, 0x48, 0x50, 0x58, 0x20, 0x28, 0x30, 0x38, 0x00, 0x08, 0x10, 0x18,
 ];
+
+/// Returns the values the normalized spectrum of a stereo frame needs in `mode`.
+fn spectrum_len(mode: &OpusCustomMode) -> usize {
+    (2 * mode.short_mdct_size as usize) << mode.max_lm
+}
 
 /// Returns `x` unchanged, as upstream's float `SATURATE` does.
 #[inline]
@@ -363,7 +367,7 @@ fn opus_custom_decoder_init(
         old_log_e: [0.0; 2 * 21],
         old_log_e2: [0.0; 2 * 21],
         background_log_e: [0.0; 2 * 21],
-        plc_scratch: vec![0.0; PLC_SCRATCH_SIZE],
+        scratch: vec![0.0; PLC_SCRATCH_SIZE.max(spectrum_len(mode))],
         #[cfg(feature = "qext")]
         qext_scale,
         #[cfg(feature = "qext")]
@@ -949,11 +953,13 @@ fn prefilter_and_fold(st: &mut OpusCustomDecoder, n_i32: i32) {
     let decode_buffer_size = decoder_buffer_size(st);
     let chan_stride = decode_buffer_size + overlap_u;
     let n = n_i32 as usize;
+    // The overlap is at most 240 samples, in the 96 kHz mode.
+    let mut etmp = [0.0f32; 240];
+    let etmp = &mut etmp[..overlap_u];
 
     let mut c = 0;
     loop {
         let ch_off = c as usize * chan_stride;
-        let etmp = &mut st.plc_scratch[..overlap_u];
 
         // Apply the pre-filter to the MDCT overlap for the next frame because
         // the post-filter will be re-applied in the decoder after the MDCT overlap.
@@ -1089,10 +1095,6 @@ fn celt_decode_lost(
         } else {
             mode.eff_ebands
         };
-        // channels*n_i32 max: 2*1920 = 3840 (QEXT 96kHz stereo).
-        const MAX_X_PLC: usize = 3840;
-        debug_assert!(((channels * n_i32) as usize) <= MAX_X_PLC);
-        let mut x = [0.0f32; MAX_X_PLC];
         // Shift decode_mem for each channel (before energy decay)
         let mut c = 0;
         loop {
@@ -1129,6 +1131,7 @@ fn celt_decode_lost(
             }
         }
         let mut seed = st.rng;
+        let x = &mut st.scratch[..(channels * n_i32) as usize];
         c = 0;
         while c < channels {
             let mut i = start;
@@ -1153,7 +1156,7 @@ fn celt_decode_lost(
             let (ch0, ch1_region) = st.decode_mem.split_at_mut(chan_stride);
             celt_synthesis(
                 mode,
-                &x,
+                x,
                 &mut ch0[out_syn_off..],
                 if channels >= 2 {
                     &mut ch1_region[out_syn_off..chan_stride]
@@ -1257,7 +1260,7 @@ fn celt_decode_lost(
                     None
                 },
                 qext_scale,
-                &mut st.plc_scratch,
+                &mut st.scratch,
                 st.arch,
             );
             st.last_pitch_index = pitch_index;
@@ -1288,7 +1291,7 @@ fn celt_decode_lost(
         debug_assert!((max_period as usize) + LPC_ORDER <= MAX_EXC);
         let mut _exc = [0.0f32; MAX_EXC];
         debug_assert!((exc_length as usize) <= MAX_EXC);
-        let fir_tmp = &mut st.plc_scratch[..PLC_FILTER_SCRATCH_SIZE];
+        let fir_tmp = &mut st.scratch[..PLC_FILTER_SCRATCH_SIZE];
         // exc = _exc[LPC_ORDER..], so exc[i] = _exc[LPC_ORDER + i]
         let exc_off = LPC_ORDER;
         let window = mode.window;
@@ -1688,11 +1691,6 @@ pub fn celt_decode_with_ec(
     if st.loss_duration == 0 {
         st.skip_plc = 0;
     }
-    // Copy data into a stack buffer so ec_dec_init can take &mut [u8] without
-    // a const-to-mut cast. Max 1275 bytes per validation above.
-    let data_slice = packet_data.unwrap();
-    let mut data_copy = [0u8; 1275];
-    data_copy[..data_slice.len()].copy_from_slice(data_slice);
     // When the caller provides a dec, use it; otherwise create a local one.
     // These are separate scopes to avoid lifetime unification between the
     // caller-provided ec_dec and the locally-owned one (self-referential borrow).
@@ -1724,6 +1722,11 @@ pub fn celt_decode_with_ec(
             qext_payload,
         );
     }
+    // Copy data into a stack buffer so ec_dec_init can take &mut [u8] without
+    // a const-to-mut cast. Max 1275 bytes per validation above.
+    let data_slice = packet_data.unwrap();
+    let mut data_copy = [0u8; 1275];
+    data_copy[..data_slice.len()].copy_from_slice(data_slice);
     let mut _dec = ec_dec_init(&mut data_copy[..data_slice.len()]);
     celt_decode_body(
         st,
@@ -2157,10 +2160,7 @@ fn celt_decode_body(
         }
     }
     let mut collapse_masks = [0u8; 42];
-    // channels*n_i32 max: 2*1920 = 3840 (QEXT 96kHz stereo).
-    const MAX_X: usize = 3840;
-    debug_assert!(((channels * n_i32) as usize) <= MAX_X);
-    let mut x = [0.0f32; MAX_X];
+    let x = &mut st.scratch[..(channels * n_i32) as usize];
     if channels == 2 {
         let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
         quant_all_bands(
@@ -2202,7 +2202,7 @@ fn celt_decode_body(
             mode,
             start,
             end,
-            &mut x,
+            x,
             None,
             &mut collapse_masks,
             &[],
@@ -2303,7 +2303,7 @@ fn celt_decode_body(
                     qm,
                     0,
                     qext_end,
-                    &mut x,
+                    x,
                     None,
                     &mut qext_collapse_masks,
                     &[],
@@ -2384,7 +2384,7 @@ fn celt_decode_body(
     if anti_collapse_on != 0 {
         anti_collapse(
             mode,
-            &mut x,
+            x,
             &mut collapse_masks,
             lm,
             channels,
@@ -2415,7 +2415,7 @@ fn celt_decode_body(
         let (ch0, ch1_region) = st.decode_mem.split_at_mut(chan_stride);
         celt_synthesis(
             mode,
-            &x,
+            &st.scratch[..(channels * n_i32) as usize],
             &mut ch0[out_syn_off..out_syn_off + out_syn_len],
             if coded_channels >= 2 {
                 &mut ch1_region[out_syn_off..out_syn_off + out_syn_len]
