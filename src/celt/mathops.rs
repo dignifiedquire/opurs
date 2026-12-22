@@ -104,9 +104,10 @@ pub fn celt_atan2p_norm(y: f32, x: f32) -> f32 {
 #[inline]
 pub fn celt_maxabs16(x: &[f32]) -> f32 {
     // Integers order magnitudes as floats do, in any grouping, with every NaN above infinity.
-    let max = x
-        .iter()
-        .fold(0, |max, v| i32::max(max, v.abs().to_bits() as i32));
+    let mut max = 0i32;
+    for v in x {
+        max = max.max(v.abs().to_bits() as i32);
+    }
     let max = f32::from_bits(max as u32);
     if max > 0.0 {
         return max;

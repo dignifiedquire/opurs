@@ -124,8 +124,9 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
     let pairs = pairs.map(|(x, y)| (&x[..n], &y[..n]));
     let mut sums = [0.0f32; N];
     for i in 0..n {
-        for (sum, (x, y)) in sums.iter_mut().zip(pairs) {
-            *sum += x[i] * y[i];
+        for k in 0..N {
+            let (x, y) = pairs[k];
+            sums[k] += x[i] * y[i];
         }
     }
     sums

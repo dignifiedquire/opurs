@@ -878,8 +878,8 @@ fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -> [f32; N] 
     let signals = signals.map(|signal| &signal[..len]);
     let mut sums = [0.0f32; N];
     for i in 0..len {
-        for (sum, signal) in sums.iter_mut().zip(signals) {
-            *sum += signal[i].abs();
+        for k in 0..N {
+            sums[k] += signals[k][i].abs();
         }
     }
     sums
@@ -1795,8 +1795,8 @@ fn correlate_delays(x: &[f32], len: usize) -> [[f32; 3]; TONE_LAGS - 2] {
     for (k, correlations) in correlations.iter_mut().enumerate().rev() {
         let end = len.saturating_sub(2 << k);
         for i in start..end {
-            for (sum, delayed) in sums.iter_mut().zip(delayed) {
-                *sum += x[i] * delayed[i];
+            for lag in 0..TONE_LAGS {
+                sums[lag] += x[i] * delayed[lag][i];
             }
         }
         *correlations = [sums[0], sums[k + 1], sums[k + 2]];
@@ -1879,8 +1879,9 @@ fn tone_detect(
     // C's shifts are no-ops in the float build, so stereo sums the channels.
     if coded_channels == 2 {
         let (left, right) = input[..2 * n].split_at(n);
-        for ((sum, left), right) in padded.iter_mut().zip(left).zip(right) {
-            *sum = left + right;
+        let sum = &mut padded[..n];
+        for i in 0..n {
+            sum[i] = left[i] + right[i];
         }
     } else {
         padded[..n].copy_from_slice(&input[..n]);
