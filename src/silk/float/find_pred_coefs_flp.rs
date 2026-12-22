@@ -57,6 +57,7 @@ pub fn silk_find_pred_coefs_flp(
             r_ptr,
             &ps_enc_ctrl.pitch_l[..nb_subfr],
             subfr_length,
+            ps_enc.s_cmn.arch,
         );
         silk_quant_ltp_gains_flp(
             &mut ps_enc_ctrl.ltp_coef,

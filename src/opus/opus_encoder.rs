@@ -65,7 +65,7 @@ use crate::{
 /// use opurs::{Application, Bitrate, Channels, Encoder, InbandFec, PacketLoss, SampleRate};
 ///
 /// let mut encoder = Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)?;
-/// encoder.set_bitrate(Bitrate::BitsPerSecond(16_000));
+/// encoder.set_bitrate(Bitrate::try_from(16_000)?);
 /// encoder.set_inband_fec(InbandFec::Enabled);
 /// encoder.set_packet_loss_perc(PacketLoss::try_from(10)?);
 ///
@@ -194,11 +194,10 @@ fn grow<T: Copy + Default>(buf: &mut Vec<T>, len: usize) {
     }
 }
 
-/// Sets the CELT bitrate, skipping a rate of 0 or less as upstream's `OPUS_SET_BITRATE` does.
+/// Sets the CELT bitrate unless upstream's `OPUS_SET_BITRATE` rejects it.
 fn set_celt_bitrate(celt_enc: &mut OpusCustomEncoder, bitrate: i32) {
-    if let Ok(bitrate) = Bitrate::try_from(bitrate) {
-        celt_enc.set_bitrate(bitrate);
-    }
+    // Upstream ignores the status of the request.
+    let _ = Bitrate::try_from(bitrate).and_then(|bitrate| celt_enc.set_bitrate(bitrate));
 }
 
 impl Encoder {
@@ -426,19 +425,11 @@ impl Encoder {
 
     /// Sets the target bitrate.
     ///
-    /// Explicit rates are clamped to at least 500 b/s and at most 750 kb/s per channel, and
-    /// `Bitrate::BitsPerSecond(0)` leaves the bitrate unchanged.
+    /// Explicit rates are clamped to at least 500 b/s and at most 750 kb/s per channel.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
-        self.user_bitrate_bps = match bitrate {
-            // Upstream rejects a rate of 0 without a change.
-            Bitrate::BitsPerSecond(0) => return,
-            Bitrate::BitsPerSecond(bits) => {
-                Bitrate::BitsPerSecond(bits.max(500).min(750_000 * self.channels as u32))
-            }
-            Bitrate::Auto | Bitrate::Max => bitrate,
-        };
+        self.user_bitrate_bps = bitrate.clamp_rate(500, 750_000 * self.channels as u32);
     }
 
     /// Returns the bitrate the encoder targets, in bits per second.
@@ -3650,6 +3641,7 @@ mod tests {
             let mut modes = Vec::new();
             for i in 0..80 {
                 let bitrate = [400_000, 12_000, 36_000, 64_000][i / 5 % 4];
+                let bitrate = Bitrate::try_from(bitrate).expect("bitrate");
                 let input: Vec<f32> = (0..frame_size * channels as usize)
                     .map(|j| {
                         seed = celt_lcg_rand(seed);
@@ -3661,13 +3653,18 @@ mod tests {
                         } else {
                             0.01
                         };
-                        burst * noise + pulses
+                        let tone = (phase as f32 * std::f32::consts::TAU / 50.0).sin() / 4.0;
+                        if i % 40 < 20 {
+                            burst * noise + pulses
+                        } else {
+                            tone
+                        }
                     })
                     .collect();
                 let (mut expected, mut actual) = ([0; 1500], [0; 1500]);
                 stale.celt_enc.scratch.fill(f32::NAN);
-                clean.set_bitrate(Bitrate::BitsPerSecond(bitrate));
-                stale.set_bitrate(Bitrate::BitsPerSecond(bitrate));
+                clean.set_bitrate(bitrate);
+                stale.set_bitrate(bitrate);
                 assert_eq!(
                     stale.encode_float(&input, &mut actual),
                     clean.encode_float(&input, &mut expected)

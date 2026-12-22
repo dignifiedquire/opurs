@@ -2564,7 +2564,10 @@ fn run_test(
                     )));
                 }
 
-                rust_enc.set_bitrate(OpusBitrate::BitsPerSecond(projection_case.bitrate));
+                let Ok(bitrate) = OpusBitrate::try_from(projection_case.bitrate as i32) else {
+                    return Ok(TestResult::fail("projection bitrate out of range"));
+                };
+                rust_enc.set_bitrate(bitrate);
                 let c_ret = unsafe {
                     opus_projection_encoder_ctl(
                         c_enc,

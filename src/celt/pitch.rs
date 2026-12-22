@@ -132,6 +132,7 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
 }
 
 /// Upstream C: celt/pitch.h:dual_inner_prod_c
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 #[inline]
 pub fn dual_inner_prod_scalar(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
     inner_prods_scalar([(x, y01), (x, y02)], n).into()
@@ -475,7 +476,7 @@ pub fn pitch_search(
     // Finer search with 2x decimation around coarse candidates.
     xcorr.fill(0.0);
     for coarse in best_pitch {
-        // Lags outside the search repeat the first or last one, which gives the same value.
+        // Lags outside the search repeat the first or last one and its value.
         let lags: [usize; 5] =
             array::from_fn(|k| (2 * coarse - 2 + k as i32).clamp(0, (max_pitch >> 1) - 1) as usize);
         let sums = inner_prods(lags.map(|lag| (x_lp, &y[lag..])), (len >> 1) as usize, arch);
@@ -484,7 +485,7 @@ pub fn pitch_search(
         }
     }
 
-    // Every lag past the candidates has a correlation of zero, which is never the best.
+    // Every lag past the candidates correlates to zero and is never the best.
     let searched = (2 * best_pitch[0].max(best_pitch[1]) + 3).min(max_pitch >> 1) as usize;
     let best_pitch = find_best_pitch(&xcorr[..searched], y, (len >> 1) as usize);
 
