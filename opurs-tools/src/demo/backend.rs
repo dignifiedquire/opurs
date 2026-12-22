@@ -21,9 +21,15 @@ pub(crate) trait OpusBackendTrait {
     fn enc_set_lsb_depth(st: &mut Self::Encoder, val: i32);
     fn enc_set_expert_frame_duration(st: &mut Self::Encoder, val: i32);
     fn enc_set_qext(st: &mut Self::Encoder, val: i32);
+    fn enc_set_inband_fec(st: &mut Self::Encoder, val: i32);
+    fn enc_set_packet_loss_perc(st: &mut Self::Encoder, val: i32);
+    fn enc_set_force_mode(st: &mut Self::Encoder, val: i32);
     fn enc_get_lookahead(st: &mut Self::Encoder) -> i32;
     fn enc_get_final_range(st: &mut Self::Encoder) -> u32;
     fn opus_encode(st: &mut Self::Encoder, pcm: &[i16], frame_size: i32, data: &mut [u8]) -> i32;
+    /// Encodes the first `frame_size` samples per channel of `pcm`, and `pcm` must hold them.
+    fn opus_encode24(st: &mut Self::Encoder, pcm: &[i32], frame_size: i32, data: &mut [u8]) -> i32;
+    fn packet_samples(data: &[u8], fs: i32) -> i32;
     fn opus_encoder_destroy(st: Self::Encoder);
 
     fn enc_set_dred_duration(st: &mut Self::Encoder, val: i32);
@@ -43,6 +49,7 @@ pub(crate) trait OpusBackendTrait {
     fn dec_get_last_packet_duration(st: &mut Self::Decoder) -> i32;
     fn dec_set_complexity(st: &mut Self::Decoder, val: i32);
     fn dec_set_ignore_extensions(st: &mut Self::Decoder, val: i32);
+    fn dec_set_osce_bwe(st: &mut Self::Decoder, val: i32);
     fn dec_load_dnn_weights(st: &mut Self::Decoder) -> Result<(), i32>;
     fn dec_set_dnn_blob(st: &mut Self::Decoder, data: &[u8]) -> Result<(), i32>;
     fn opus_decoder_destroy(st: Self::Decoder);
@@ -126,25 +133,28 @@ pub(crate) trait OpusBackendTrait {
 
 mod rust_backend {
     use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED};
+    #[cfg(feature = "osce")]
+    use opurs::OsceBwe;
     #[cfg(feature = "qext")]
     use opurs::Qext;
     #[cfg(feature = "dred")]
     use opurs::dred::{Dred, DredDecoder, Processing};
     use opurs::{
-        Application, Bitrate, Channels, Decoder, Dtx, Encoder, Error, Extensions, InbandFec, Input,
-        RateControl, SampleRate,
+        Application, Bandwidth, Bitrate, Channels, Decoder, Dtx, Encoder, Error, Extensions,
+        InbandFec, Input, Mode, RateControl, SampleRate,
+        internals::set_force_mode,
         multistream::{self, Layout},
         packet::Packet,
     };
 
     pub struct RustLibopusBackend;
 
-    /// Converts a C control value to a `u8` value type, panicking on a value C rejects.
-    fn narrow<T: TryFrom<u8, Error = Error>>(value: i32) -> T {
+    /// Converts a C control value to a `u8` value type, or returns `None` for a value C rejects.
+    fn narrow<T: TryFrom<u8, Error = Error>>(value: i32) -> Option<T> {
         u8::try_from(value)
             .map_err(|_| Error::BadArg)
             .and_then(T::try_from)
-            .unwrap()
+            .ok()
     }
 
     /// Returns the first `frame_size` samples per channel of `pcm`, or `None` if it holds fewer.
@@ -222,12 +232,11 @@ mod rust_backend {
             }
         }
         fn enc_set_bandwidth(st: &mut Box<Encoder>, val: i32) {
-            let bw = if val == OPUS_AUTO {
-                None
-            } else {
-                Some(val.try_into().unwrap())
-            };
-            st.set_bandwidth(bw);
+            if val == OPUS_AUTO {
+                st.set_bandwidth(None);
+            } else if let Ok(bw) = Bandwidth::try_from(val) {
+                st.set_bandwidth(Some(bw));
+            }
         }
         fn enc_set_vbr(st: &mut Box<Encoder>, val: i32) {
             st.set_rate_control(select_vbr(val, st.rate_control()));
@@ -240,15 +249,20 @@ mod rust_backend {
             }
         }
         fn enc_set_complexity(st: &mut Box<Encoder>, val: i32) {
-            st.set_complexity(narrow(val));
+            if let Some(value) = narrow(val) {
+                st.set_complexity(value);
+            }
         }
         fn enc_set_force_channels(st: &mut Box<Encoder>, val: i32) {
             let ch = if val == OPUS_AUTO {
                 None
+            } else if let Ok(ch) = Channels::try_from(val) {
+                Some(ch)
             } else {
-                Some(val.try_into().unwrap())
+                return;
             };
-            st.set_force_channels(ch).unwrap();
+            // C rejects two channels on a mono encoder and keeps the setting, as this does.
+            let _ = st.set_force_channels(ch);
         }
         fn enc_set_dtx(st: &mut Box<Encoder>, val: i32) {
             st.set_dtx(if val != 0 {
@@ -258,7 +272,9 @@ mod rust_backend {
             });
         }
         fn enc_set_lsb_depth(st: &mut Box<Encoder>, val: i32) {
-            st.set_lsb_depth(narrow(val));
+            if let Some(value) = narrow(val) {
+                st.set_lsb_depth(value);
+            }
         }
         fn enc_set_expert_frame_duration(st: &mut Box<Encoder>, val: i32) {
             let duration = if val == OPUS_FRAMESIZE_ARG {
@@ -283,6 +299,23 @@ mod rust_backend {
                 }
             }
         }
+        fn enc_set_inband_fec(st: &mut Box<Encoder>, val: i32) {
+            if let Ok(fec) = InbandFec::try_from(val) {
+                st.set_inband_fec(fec);
+            }
+        }
+        fn enc_set_packet_loss_perc(st: &mut Box<Encoder>, val: i32) {
+            if let Some(loss) = narrow(val) {
+                st.set_packet_loss_perc(loss);
+            }
+        }
+        fn enc_set_force_mode(st: &mut Box<Encoder>, val: i32) {
+            if val == OPUS_AUTO {
+                set_force_mode(st, None);
+            } else if let Ok(mode) = Mode::try_from(val) {
+                set_force_mode(st, Some(mode));
+            }
+        }
         fn enc_get_lookahead(st: &mut Box<Encoder>) -> i32 {
             st.lookahead() as i32
         }
@@ -303,9 +336,40 @@ mod rust_backend {
             }
         }
 
+        fn opus_encode24(
+            st: &mut Box<Encoder>,
+            pcm: &[i32],
+            frame_size: i32,
+            data: &mut [u8],
+        ) -> i32 {
+            let len = usize::try_from(frame_size)
+                .ok()
+                .and_then(|frame_size| frame_size.checked_mul(usize::from(st.channels() as u8)));
+            let Some(pcm) = len.and_then(|len| pcm.get(..len)) else {
+                return i32::from(Error::BadArg);
+            };
+            match st.encode24(pcm, data) {
+                Ok(n) => n as i32,
+                Err(e) => i32::from(e),
+            }
+        }
+
+        fn packet_samples(data: &[u8], fs: i32) -> i32 {
+            let rate = match SampleRate::try_from(fs) {
+                Ok(rate) => rate,
+                Err(e) => return i32::from(e),
+            };
+            match Packet::parse(data) {
+                Ok(packet) => packet.samples(rate) as i32,
+                Err(e) => i32::from(e),
+            }
+        }
+
         fn enc_set_dred_duration(st: &mut Box<Encoder>, val: i32) {
             #[cfg(feature = "dred")]
-            st.set_dred_duration(narrow(val));
+            if let Some(duration) = narrow(val) {
+                st.set_dred_duration(duration);
+            }
             #[cfg(not(feature = "dred"))]
             {
                 let _ = st;
@@ -321,9 +385,7 @@ mod rust_backend {
             #[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
             {
                 let _ = st;
-                panic!(
-                    "compiled-in DNN weights require the 'builtin-weights' feature; use --weights <path> instead"
-                );
+                Err(OPUS_UNIMPLEMENTED)
             }
         }
 
@@ -385,7 +447,9 @@ mod rust_backend {
         }
 
         fn dec_set_complexity(st: &mut Box<Decoder>, val: i32) {
-            st.set_complexity(narrow(val));
+            if let Some(value) = narrow(val) {
+                st.set_complexity(value);
+            }
         }
 
         fn dec_set_ignore_extensions(st: &mut Box<Decoder>, val: i32) {
@@ -396,15 +460,24 @@ mod rust_backend {
             });
         }
 
+        fn dec_set_osce_bwe(st: &mut Box<Decoder>, val: i32) {
+            #[cfg(feature = "osce")]
+            st.set_osce_bwe(if val != 0 {
+                OsceBwe::Enabled
+            } else {
+                OsceBwe::Disabled
+            });
+            #[cfg(not(feature = "osce"))]
+            let _ = (st, val);
+        }
+
         fn dec_load_dnn_weights(st: &mut Box<Decoder>) -> Result<(), i32> {
             #[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
             return st.load_dnn_weights().map_err(i32::from);
             #[cfg(not(all(feature = "deep-plc", feature = "builtin-weights")))]
             {
                 let _ = st;
-                panic!(
-                    "compiled-in DNN weights require the 'builtin-weights' feature; use --weights <path> instead"
-                );
+                Err(OPUS_UNIMPLEMENTED)
             }
         }
 
@@ -542,7 +615,9 @@ mod rust_backend {
         }
 
         fn ms_enc_set_complexity(st: &mut Self::MSEncoder, val: i32) {
-            st.set_complexity(narrow(val));
+            if let Some(value) = narrow(val) {
+                st.set_complexity(value);
+            }
         }
 
         fn ms_enc_set_inband_fec(st: &mut Self::MSEncoder, val: i32) {
@@ -550,7 +625,9 @@ mod rust_backend {
         }
 
         fn ms_enc_set_packet_loss_perc(st: &mut Self::MSEncoder, val: i32) {
-            st.set_packet_loss_perc(narrow(val));
+            if let Some(value) = narrow(val) {
+                st.set_packet_loss_perc(value);
+            }
         }
 
         fn ms_enc_set_force_channels(st: &mut Self::MSEncoder, val: i32) {
@@ -648,7 +725,9 @@ mod rust_backend {
         }
 
         fn ms_dec_set_complexity(st: &mut Self::MSDecoder, val: i32) {
-            st.set_complexity(narrow(val));
+            if let Some(value) = narrow(val) {
+                st.set_complexity(value);
+            }
         }
 
         fn ms_dec_set_ignore_extensions(st: &mut Self::MSDecoder, val: i32) {
@@ -672,18 +751,20 @@ pub(crate) use rust_backend::RustLibopusBackend;
 #[allow(unsafe_code, reason = "calls the C reference library")]
 mod libopus {
     use libopus_sys::{
-        OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
+        OPUS_BAD_ARG, OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
         OPUS_GET_LOOKAHEAD_REQUEST, OPUS_SET_BANDWIDTH_REQUEST, OPUS_SET_BITRATE_REQUEST,
         OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DNN_BLOB_REQUEST, OPUS_SET_DRED_DURATION_REQUEST,
         OPUS_SET_DTX_REQUEST, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST,
-        OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_LSB_DEPTH_REQUEST,
-        OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
-        OpusDecoder, OpusEncoder, OpusMSDecoder, OpusMSEncoder, opus_decode24, opus_decoder_create,
-        opus_decoder_ctl, opus_decoder_destroy, opus_encode, opus_encoder_create, opus_encoder_ctl,
+        OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_FORCE_MODE_REQUEST, OPUS_SET_INBAND_FEC_REQUEST,
+        OPUS_SET_LSB_DEPTH_REQUEST, OPUS_SET_OSCE_BWE_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
+        OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST, OpusDecoder, OpusEncoder,
+        OpusMSDecoder, OpusMSEncoder, opus_decode24, opus_decoder_create, opus_decoder_ctl,
+        opus_decoder_destroy, opus_encode, opus_encode24, opus_encoder_create, opus_encoder_ctl,
         opus_encoder_destroy, opus_multistream_decode, opus_multistream_decoder_create,
         opus_multistream_decoder_ctl, opus_multistream_decoder_destroy, opus_multistream_encode,
         opus_multistream_encoder_create, opus_multistream_encoder_ctl,
-        opus_multistream_encoder_destroy, opus_packet_has_lbrr,
+        opus_multistream_encoder_destroy, opus_packet_get_nb_frames,
+        opus_packet_get_samples_per_frame, opus_packet_has_lbrr,
     };
     #[cfg(feature = "dred")]
     use libopus_sys::{
@@ -768,6 +849,21 @@ mod libopus {
             // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_QEXT_REQUEST, val) };
         }
+        fn enc_set_inband_fec(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and the
+            // request takes one `opus_int32` argument.
+            unsafe { opus_encoder_ctl(*st, OPUS_SET_INBAND_FEC_REQUEST, val) };
+        }
+        fn enc_set_packet_loss_perc(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and the
+            // request takes one `opus_int32` argument.
+            unsafe { opus_encoder_ctl(*st, OPUS_SET_PACKET_LOSS_PERC_REQUEST, val) };
+        }
+        fn enc_set_force_mode(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and the
+            // request takes one `opus_int32` argument.
+            unsafe { opus_encoder_ctl(*st, OPUS_SET_FORCE_MODE_REQUEST, val) };
+        }
         fn enc_get_lookahead(st: &mut *mut OpusEncoder) -> i32 {
             let mut val: i32 = 0;
             // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
@@ -800,6 +896,44 @@ mod libopus {
                     data.as_mut_ptr(),
                     data.len() as i32,
                 )
+            }
+        }
+
+        fn opus_encode24(
+            st: &mut *mut OpusEncoder,
+            pcm: &[i32],
+            frame_size: i32,
+            data: &mut [u8],
+        ) -> i32 {
+            let Ok(max_data_bytes) = i32::try_from(data.len()) else {
+                return OPUS_BAD_ARG;
+            };
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value. Every
+            // caller passes `pcm` with at least `frame_size` samples per channel of the encoder,
+            // which is all C reads, and `data` is writable for `max_data_bytes` bytes.
+            unsafe {
+                opus_encode24(
+                    *st,
+                    pcm.as_ptr(),
+                    frame_size,
+                    data.as_mut_ptr(),
+                    max_data_bytes,
+                )
+            }
+        }
+
+        fn packet_samples(data: &[u8], fs: i32) -> i32 {
+            let Ok(len) = i32::try_from(data.len()) else {
+                return OPUS_BAD_ARG;
+            };
+            if len == 0 {
+                return OPUS_BAD_ARG;
+            }
+            // SAFETY: `data` is readable for `len` bytes, and `len` is at least one, the TOC byte
+            // `opus_packet_get_samples_per_frame` reads.
+            unsafe {
+                opus_packet_get_samples_per_frame(data.as_ptr(), fs)
+                    * opus_packet_get_nb_frames(data.as_ptr(), len)
             }
         }
 
@@ -902,6 +1036,12 @@ mod libopus {
             // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and this
             // request reads exactly one `opus_int32`.
             unsafe { opus_decoder_ctl(*st, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, val) };
+        }
+
+        fn dec_set_osce_bwe(st: &mut *mut OpusDecoder, val: i32) {
+            // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and the
+            // request takes one `opus_int32` argument.
+            unsafe { opus_decoder_ctl(*st, OPUS_SET_OSCE_BWE_REQUEST, val) };
         }
 
         fn dec_load_dnn_weights(_st: &mut *mut OpusDecoder) -> Result<(), i32> {
