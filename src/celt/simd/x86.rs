@@ -471,7 +471,7 @@ pub(crate) fn op_pvq_search_sse2_in(
 
         xy += x[best_id];
         yy += y[best_id];
-        // The next search loads all four lanes, which would wait for a store of only one.
+        // The next search loads all four lanes, and that load would wait for a store of only one.
         let lanes = best_id & !3;
         let y4 = _mm_add_ps(loadu_ps(y, lanes), loadu_ps(&PULSE[best_id % 4], 0));
         storeu_ps(y, lanes, y4);
