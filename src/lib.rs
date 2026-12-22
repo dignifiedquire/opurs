@@ -7,8 +7,10 @@ mod error;
 
 mod celt;
 pub mod custom;
+pub mod multistream;
 mod opus;
 pub mod packet;
+pub mod projection;
 mod silk;
 #[cfg(test)]
 #[path = "../tests/test_common/rng.rs"]
@@ -38,18 +40,11 @@ pub use error::{Error, Result};
 pub use crate::celt::common::{opus_get_version_string, opus_strerror};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::decoder::{OpusDRED, OpusDREDDecoder};
-// Public API types
-pub use crate::opus::mapping_matrix::MappingMatrix;
 // expose opus_private
 pub use crate::opus::opus_private;
 pub use crate::opus::{
     opus_decoder::{Decoder, Input},
     opus_encoder::Encoder,
-    opus_multistream::{OpusMultistreamConfig, OpusMultistreamLayout},
-    opus_multistream_decoder::OpusMSDecoder,
-    opus_multistream_encoder::OpusMSEncoder,
-    opus_projection_decoder::OpusProjectionDecoder,
-    opus_projection_encoder::OpusProjectionEncoder,
 };
 
 // =====
@@ -116,6 +111,7 @@ pub mod internals {
                 opus_packet_extensions_generate, opus_packet_extensions_parse,
                 opus_packet_extensions_parse_ext,
             },
+            mapping_matrix::MappingMatrix,
             packet::opus_packet_parse_impl,
             repacketizer::opus_packet_pad_impl,
         },

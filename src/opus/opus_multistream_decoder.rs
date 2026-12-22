@@ -2,102 +2,51 @@
 //!
 //! Upstream C: `src/opus_multistream_decoder.c`
 
-#[cfg(feature = "osce")]
-use crate::enums::OsceBwe;
 use crate::{
     celt::float_cast::{float2int, float2int16},
-    enums::{Bandwidth, Channels, Complexity, Extensions, PhaseInversion, SampleRate},
+    enums::{Bandwidth, Channels, Complexity, PhaseInversion, SampleRate},
     error::Error,
     opus::{
-        opus_decoder::{Clip, Decoder, PacketPart},
-        opus_defines::OPUS_OK,
-        opus_multistream::OpusMultistreamLayout,
+        opus_decoder::{self, Clip, Input, PacketPart},
+        opus_multistream::{Layout, frame_size},
         packet::{opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
     },
 };
 
-/// Multistream Opus decoder state.
-///
-/// This wraps the Opus multistream decoder API and stores one child decoder
-/// per coded stream.
+/// A codec state decoding multistream Opus packets into the channels of a [`Layout`].
 ///
 /// Upstream C: include/opus_multistream.h:OpusMSDecoder
 #[derive(Clone)]
-pub struct OpusMSDecoder {
+pub struct Decoder {
     sample_rate: i32,
-    layout: OpusMultistreamLayout,
-    decoders: Vec<Decoder>,
+    layout: Layout,
+    decoders: Vec<opus_decoder::Decoder>,
 }
 
-impl OpusMSDecoder {
+impl Decoder {
     #[inline]
     pub(crate) fn max_decode_frame_size(&self) -> i32 {
         self.sample_rate / 25 * 3
     }
 
-    /// Upstream-style sizing helper.
-    ///
-    /// Returns zero for invalid stream shapes, non-zero for valid shapes.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_get_size
-    pub fn size(streams: i32, coupled_streams: i32) -> i32 {
-        if streams < 1 || coupled_streams < 0 || coupled_streams > streams {
-            0
-        } else {
-            core::mem::size_of::<Self>() as i32
-        }
-    }
-
-    /// Create and initialize a multistream decoder.
+    /// Creates a decoder for the streams and channels of `layout`.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_create
-    pub fn new(
-        sample_rate: SampleRate,
-        channels: i32,
-        streams: i32,
-        coupled_streams: i32,
-        mapping: &[u8],
-    ) -> Result<Self, Error> {
-        let layout = OpusMultistreamLayout::new(channels, streams, coupled_streams, mapping)?;
-        if !layout.validate_for_decoder() {
-            return Err(Error::BadArg);
-        }
-
-        let fs: i32 = sample_rate.into();
-        let mut decoders = Vec::with_capacity(streams as usize);
-        for stream in 0..streams {
-            let stream_channels = if stream < coupled_streams {
+    pub fn new(sample_rate: SampleRate, layout: &Layout) -> Result<Decoder, Error> {
+        let mut decoders = Vec::with_capacity(layout.streams());
+        for stream in 0..layout.streams() {
+            let stream_channels = if stream < layout.coupled_streams() {
                 Channels::Stereo
             } else {
                 Channels::Mono
             };
-            decoders.push(Decoder::new(sample_rate, stream_channels)?);
+            decoders.push(opus_decoder::Decoder::new(sample_rate, stream_channels)?);
         }
         Ok(Self {
-            sample_rate: fs,
-            layout,
+            sample_rate: sample_rate.into(),
+            layout: layout.clone(),
             decoders,
         })
-    }
-
-    /// Reinitialize an existing multistream decoder instance.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_init
-    pub fn init(
-        &mut self,
-        sample_rate: SampleRate,
-        channels: i32,
-        streams: i32,
-        coupled_streams: i32,
-        mapping: &[u8],
-    ) -> i32 {
-        match Self::new(sample_rate, channels, streams, coupled_streams, mapping) {
-            Ok(st) => {
-                *self = st;
-                OPUS_OK
-            }
-            Err(err) => err.code(),
-        }
     }
 
     /// Return decoder sample rate.
@@ -109,11 +58,11 @@ impl OpusMSDecoder {
         SampleRate::try_from(self.sample_rate).unwrap_or(SampleRate::Hz48000)
     }
 
-    /// Return the channel mapping layout.
+    /// Returns the streams and channels the decoder decodes.
     ///
-    /// Upstream C: include/opus_multistream.h:@ref opus_multistream
+    /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_create
     #[inline]
-    pub fn layout(&self) -> &OpusMultistreamLayout {
+    pub fn layout(&self) -> &Layout {
         &self.layout
     }
 
@@ -135,90 +84,65 @@ impl OpusMSDecoder {
             .fold(0u32, |acc, dec| acc ^ dec.final_range())
     }
 
-    /// Decode multistream packet into interleaved i16 PCM.
+    /// Decodes `input` into interleaved `i16` samples, and returns the samples per channel written.
     ///
-    /// `frame_size` is output capacity per channel; for PLC/FEC paths it should
-    /// match the missing duration.
+    /// The frame size is `pcm.len()` divided by the channel count, as for
+    /// [`crate::Decoder::decode`].
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decode
-    pub fn decode(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [i16],
-        frame_size: i32,
-        decode_fec: bool,
-    ) -> Result<usize, Error> {
+    pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
+        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
+        let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
-        let channels = self.layout.channels() as usize;
-        if pcm.len() < effective_frame_size as usize * channels {
-            return Err(Error::BadArg);
-        }
 
         let (stream_pcm_f32, decoded_samples) = self
-            .decode_streams_native(data, effective_frame_size, decode_fec, 1)
+            .decode_streams_native(data, effective_frame_size, part, Clip::Soft)
             .map_err(Error::from_code)?;
 
         map_output_i16(&self.layout, &stream_pcm_f32, pcm, decoded_samples);
         Ok(decoded_samples)
     }
 
-    /// Decode multistream packet into interleaved f32 PCM.
+    /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
     ///
-    /// `frame_size` is output capacity per channel; for PLC/FEC paths it should
-    /// match the missing duration.
+    /// The frame size is as for [`decode`](Self::decode).
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decode_float
-    pub fn decode_float(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [f32],
-        frame_size: i32,
-        decode_fec: bool,
-    ) -> Result<usize, Error> {
+    pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
+        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
+        let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
-        let channels = self.layout.channels() as usize;
-        if pcm.len() < effective_frame_size as usize * channels {
-            return Err(Error::BadArg);
-        }
 
         let (stream_pcm, decoded_samples) = self
-            .decode_streams_native(data, effective_frame_size, decode_fec, 0)
+            .decode_streams_native(data, effective_frame_size, part, Clip::None)
             .map_err(Error::from_code)?;
 
         map_output_f32(&self.layout, &stream_pcm, pcm, decoded_samples);
         Ok(decoded_samples)
     }
 
-    /// Decode multistream packet into 24-bit PCM (stored in i32).
+    /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
+    /// channel written.
     ///
-    /// `frame_size` is output capacity per channel; for PLC/FEC paths it should
-    /// match the missing duration.
+    /// The frame size is as for [`decode`](Self::decode).
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decode24
-    pub fn decode24(
-        &mut self,
-        data: &[u8],
-        pcm: &mut [i32],
-        frame_size: i32,
-        decode_fec: bool,
-    ) -> Result<usize, Error> {
+    pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
+        let frame_size = frame_size(pcm.len(), self.layout.channels())?;
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
+        let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
-        let channels = self.layout.channels() as usize;
-        if pcm.len() < effective_frame_size as usize * channels {
-            return Err(Error::BadArg);
-        }
 
         let (stream_pcm, decoded_samples) = self
-            .decode_streams_native(data, effective_frame_size, decode_fec, 0)
+            .decode_streams_native(data, effective_frame_size, part, Clip::None)
             .map_err(Error::from_code)?;
 
         let mut stream_pcm_i32 = Vec::with_capacity(stream_pcm.len());
@@ -238,8 +162,8 @@ impl OpusMSDecoder {
         &mut self,
         data: &[u8],
         frame_size: i32,
-        decode_fec: bool,
-        soft_clip: i32,
+        part: PacketPart,
+        clip: Clip,
     ) -> Result<(Vec<Vec<f32>>, usize), i32> {
         if frame_size <= 0 {
             return Err(Error::BadArg as i32);
@@ -248,23 +172,23 @@ impl OpusMSDecoder {
         let do_plc = data.is_empty();
         // Upstream limits the frame size to 120 ms before decoding any stream.
         let mut frame_size = frame_size.min(self.max_decode_frame_size());
-        if !do_plc && data.len() < (2 * self.layout.streams() - 1) as usize {
+        if !do_plc && data.len() < 2 * self.layout.streams() - 1 {
             return Err(Error::InvalidPacket as i32);
         }
         if !do_plc {
             let samples =
-                multistream_packet_validate(data, self.layout.streams(), self.sample_rate)?;
+                multistream_packet_validate(data, self.layout.streams() as i32, self.sample_rate)?;
             if samples > frame_size {
                 return Err(Error::BufferTooSmall as i32);
             }
         }
 
-        let mut stream_pcm = Vec::with_capacity(self.layout.streams() as usize);
+        let mut stream_pcm = Vec::with_capacity(self.layout.streams());
         let mut payload = data;
         let mut remaining = data.len() as i32;
 
-        for stream_id in 0..self.layout.streams() as usize {
-            let stream_channels = if stream_id < self.layout.coupled_streams() as usize {
+        for stream_id in 0..self.layout.streams() {
+            let stream_channels = if stream_id < self.layout.coupled_streams() {
                 2usize
             } else {
                 1usize
@@ -273,28 +197,20 @@ impl OpusMSDecoder {
                 return Err(Error::InternalError as i32);
             }
             let mut tmp = vec![0f32; frame_size as usize * stream_channels];
-            let self_delimited = stream_id + 1 != self.layout.streams() as usize;
+            let self_delimited = stream_id + 1 != self.layout.streams();
             let mut packet_offset = 0i32;
             let ret = match self.decoders[stream_id].decode_native(
                 payload,
                 &mut tmp,
                 frame_size,
-                if decode_fec {
-                    PacketPart::Fec
-                } else {
-                    PacketPart::Audio
-                },
+                part,
                 self_delimited,
                 if data.is_empty() {
                     None
                 } else {
                     Some(&mut packet_offset)
                 },
-                if soft_clip != 0 {
-                    Clip::Soft
-                } else {
-                    Clip::None
-                },
+                clip,
                 None,
                 0,
             ) {
@@ -320,15 +236,13 @@ impl OpusMSDecoder {
         Ok((stream_pcm, frame_size as usize))
     }
 
-    /// Set decode gain for all child decoders.
+    /// Sets the output gain of every stream in Q8 dB, as [`crate::Decoder::set_gain`] does.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn set_gain(&mut self, gain: i32) -> Result<(), Error> {
-        let gain = i16::try_from(gain).map_err(|_| Error::BadArg)?;
+    pub fn set_gain(&mut self, gain: i16) {
         for decoder in &mut self.decoders {
             decoder.set_gain(gain);
         }
-        Ok(())
     }
 
     /// Set complexity for all child decoders.
@@ -337,25 +251,6 @@ impl OpusMSDecoder {
     pub fn set_complexity(&mut self, complexity: Complexity) {
         for decoder in &mut self.decoders {
             decoder.set_complexity(complexity);
-        }
-    }
-
-    /// Enable or disable packet extension parsing.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn set_extensions(&mut self, extensions: Extensions) {
-        for decoder in &mut self.decoders {
-            decoder.set_extensions(extensions);
-        }
-    }
-
-    /// Enable or disable OSCE bandwidth extension.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    #[cfg(feature = "osce")]
-    pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
-        for decoder in &mut self.decoders {
-            decoder.set_osce_bwe(bwe);
         }
     }
 
@@ -368,88 +263,63 @@ impl OpusMSDecoder {
         }
     }
 
-    /// Borrow a child decoder by stream index.
+    /// Returns the decoder of stream `index`, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn decoder_state(&self, stream_id: i32) -> Result<&Decoder, Error> {
-        if stream_id < 0 || stream_id >= self.layout.streams() {
-            return Err(Error::BadArg);
-        }
-        self.decoders.get(stream_id as usize).ok_or(Error::BadArg)
+    pub fn stream(&self, index: usize) -> Option<&opus_decoder::Decoder> {
+        self.decoders.get(index)
     }
 
-    /// Mutably borrow a child decoder by stream index.
+    /// Returns the decoder of stream `index` to change, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn decoder_state_mut(&mut self, stream_id: i32) -> Result<&mut Decoder, Error> {
-        if stream_id < 0 || stream_id >= self.layout.streams() {
-            return Err(Error::BadArg);
-        }
-        self.decoders
-            .get_mut(stream_id as usize)
-            .ok_or(Error::BadArg)
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus_decoder::Decoder> {
+        self.decoders.get_mut(index)
     }
 
-    /// Return current decode gain.
+    /// Returns the output gain in Q8 dB.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn gain(&self) -> i32 {
-        self.decoders
-            .first()
-            .map_or(0, |decoder| i32::from(decoder.gain()))
+    pub fn gain(&self) -> i16 {
+        self.decoders.first().map_or(0, opus_decoder::Decoder::gain)
     }
 
     /// Return current packet bandwidth.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn bandwidth(&self) -> Option<Bandwidth> {
-        self.decoders.first().and_then(Decoder::bandwidth)
+        self.decoders
+            .first()
+            .and_then(opus_decoder::Decoder::bandwidth)
     }
 
     /// Return current complexity setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn complexity(&self) -> Complexity {
-        self.decoders
-            .first()
-            .map_or(Complexity::saturating_from(0), Decoder::complexity)
+        self.decoders.first().map_or(
+            Complexity::saturating_from(0),
+            opus_decoder::Decoder::complexity,
+        )
     }
 
     /// Return the phase inversion setting.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn phase_inversion(&self) -> PhaseInversion {
-        self.decoders
-            .first()
-            .map_or(PhaseInversion::Enabled, Decoder::phase_inversion)
+        self.decoders.first().map_or(
+            PhaseInversion::Enabled,
+            opus_decoder::Decoder::phase_inversion,
+        )
     }
 
     /// Return duration of last decoded packet in samples per channel.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn last_packet_duration(&self) -> i32 {
+    pub fn last_packet_duration(&self) -> usize {
         self.decoders
             .first()
-            .map_or(0, |decoder| decoder.last_packet_duration() as i32)
-    }
-
-    /// Return the packet extension setting.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn extensions(&self) -> Extensions {
-        self.decoders
-            .first()
-            .map_or(Extensions::Enabled, Decoder::extensions)
-    }
-
-    /// Return whether OSCE BWE is enabled.
-    ///
-    /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    #[cfg(feature = "osce")]
-    pub fn osce_bwe(&self) -> OsceBwe {
-        self.decoders
-            .first()
-            .map_or(OsceBwe::Disabled, Decoder::osce_bwe)
+            .map_or(0, opus_decoder::Decoder::last_packet_duration)
     }
 }
 
@@ -495,15 +365,12 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
     Ok(samples)
 }
 
-fn mapping_to_stream_channel(
-    layout: &OpusMultistreamLayout,
-    map_index: u8,
-) -> Option<(usize, usize)> {
+fn mapping_to_stream_channel(layout: &Layout, map_index: u8) -> Option<(usize, usize)> {
     if map_index == 255 {
         return None;
     }
     let map_index = map_index as i32;
-    let coupled = layout.coupled_streams();
+    let coupled = layout.coupled_streams() as i32;
     if map_index < coupled * 2 {
         Some(((map_index / 2) as usize, (map_index & 1) as usize))
     } else {
@@ -512,17 +379,17 @@ fn mapping_to_stream_channel(
 }
 
 fn map_output_i16(
-    layout: &OpusMultistreamLayout,
+    layout: &Layout,
     stream_pcm: &[Vec<f32>],
     output: &mut [i16],
     decoded_samples: usize,
 ) {
-    let channels = layout.channels() as usize;
+    let channels = layout.channels();
     output[..decoded_samples * channels].fill(0);
     for out_channel in 0..channels {
         let mapping = layout.mapping()[out_channel];
         if let Some((stream_idx, stream_channel)) = mapping_to_stream_channel(layout, mapping) {
-            let stream_channels = if stream_idx < layout.coupled_streams() as usize {
+            let stream_channels = if stream_idx < layout.coupled_streams() {
                 2
             } else {
                 1
@@ -537,17 +404,17 @@ fn map_output_i16(
 }
 
 fn map_output_f32(
-    layout: &OpusMultistreamLayout,
+    layout: &Layout,
     stream_pcm: &[Vec<f32>],
     output: &mut [f32],
     decoded_samples: usize,
 ) {
-    let channels = layout.channels() as usize;
+    let channels = layout.channels();
     output[..decoded_samples * channels].fill(0.);
     for out_channel in 0..channels {
         let mapping = layout.mapping()[out_channel];
         if let Some((stream_idx, stream_channel)) = mapping_to_stream_channel(layout, mapping) {
-            let stream_channels = if stream_idx < layout.coupled_streams() as usize {
+            let stream_channels = if stream_idx < layout.coupled_streams() {
                 2
             } else {
                 1
@@ -562,17 +429,17 @@ fn map_output_f32(
 }
 
 fn map_output_i32(
-    layout: &OpusMultistreamLayout,
+    layout: &Layout,
     stream_pcm: &[Vec<i32>],
     output: &mut [i32],
     decoded_samples: usize,
 ) {
-    let channels = layout.channels() as usize;
+    let channels = layout.channels();
     output[..decoded_samples * channels].fill(0);
     for out_channel in 0..channels {
         let mapping = layout.mapping()[out_channel];
         if let Some((stream_idx, stream_channel)) = mapping_to_stream_channel(layout, mapping) {
-            let stream_channels = if stream_idx < layout.coupled_streams() as usize {
+            let stream_channels = if stream_idx < layout.coupled_streams() {
                 2
             } else {
                 1

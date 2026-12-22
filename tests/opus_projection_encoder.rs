@@ -1,74 +1,42 @@
-use opurs::{Application, Error, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate};
+use opurs::{Application, Error, Input, SampleRate, multistream::MappingFamily, projection};
+
+fn projection_encoder(channels: u8) -> Result<projection::Encoder, Error> {
+    projection::Encoder::new(
+        SampleRate::Hz48000,
+        channels,
+        MappingFamily::AmbisonicsProjection,
+        Application::Audio,
+    )
+}
 
 #[test]
 fn projection_encoder_foa_create_smoke() {
-    let mut streams = 0i32;
-    let mut coupled = 0i32;
-    let enc = OpusProjectionEncoder::new(
-        SampleRate::Hz48000,
-        4,
-        3,
-        &mut streams,
-        &mut coupled,
-        Application::Audio,
-    );
-    assert!(enc.is_ok());
-    assert_eq!(streams, 2);
-    assert_eq!(coupled, 2);
+    let enc = projection_encoder(4).unwrap();
+    assert_eq!(enc.layout().streams(), 2);
+    assert_eq!(enc.layout().coupled_streams(), 2);
 }
 
 #[test]
 fn projection_encoder_soa_create_smoke() {
-    let mut streams = 0i32;
-    let mut coupled = 0i32;
-    let enc = OpusProjectionEncoder::new(
-        SampleRate::Hz48000,
-        9,
-        3,
-        &mut streams,
-        &mut coupled,
-        Application::Audio,
-    );
-    assert!(enc.is_ok());
-    assert_eq!(streams, 5);
-    assert_eq!(coupled, 4);
+    let enc = projection_encoder(9).unwrap();
+    assert_eq!(enc.layout().streams(), 5);
+    assert_eq!(enc.layout().coupled_streams(), 4);
 }
 
 #[test]
 fn projection_encoder_unsupported_order_returns_alloc_fail() {
-    let mut streams = 0i32;
-    let mut coupled = 0i32;
-    let err = OpusProjectionEncoder::new(
-        SampleRate::Hz48000,
-        49,
-        3,
-        &mut streams,
-        &mut coupled,
-        Application::Audio,
-    )
-    .err()
-    .expect("order beyond available matrices should fail");
+    let err = projection_encoder(49)
+        .err()
+        .expect("order beyond available matrices should fail");
     assert_eq!(err, Error::AllocFail);
 }
 
 #[test]
 fn projection_encoder_roundtrip_with_projection_decoder() {
-    let mut streams = 0i32;
-    let mut coupled = 0i32;
-    let mut enc = OpusProjectionEncoder::new(
-        SampleRate::Hz48000,
-        4,
-        3,
-        &mut streams,
-        &mut coupled,
-        Application::Audio,
-    )
-    .unwrap();
-
-    let mut demix = vec![0u8; enc.demixing_matrix_size() as usize];
-    enc.copy_demixing_matrix(&mut demix).unwrap();
+    let mut enc = projection_encoder(4).unwrap();
     let mut dec =
-        OpusProjectionDecoder::new(SampleRate::Hz48000, 4, streams, coupled, &demix).unwrap();
+        projection::Decoder::new(SampleRate::Hz48000, enc.layout(), &enc.demixing_matrix())
+            .unwrap();
 
     let frame_size = 960usize;
     let mut pcm_i16 = vec![0i16; frame_size * 4];
@@ -84,24 +52,18 @@ fn projection_encoder_roundtrip_with_projection_decoder() {
     }
 
     let mut packet = vec![0u8; 4000];
-    let len_i16 = enc
-        .encode(&pcm_i16, frame_size as i32, &mut packet)
-        .unwrap();
+    let len_i16 = enc.encode(&pcm_i16, &mut packet).unwrap();
     assert!(len_i16 > 0);
 
     let mut out = vec![0i16; frame_size * 4];
     let dec_i16 = dec
-        .decode(&packet[..len_i16], &mut out, frame_size as i32, false)
+        .decode(Input::Packet(&packet[..len_i16]), &mut out)
         .unwrap();
     assert_eq!(dec_i16, frame_size);
     assert!(out.iter().any(|&x| x != 0));
 
-    let len_f32 = enc
-        .encode_float(&pcm_f32, frame_size as i32, &mut packet)
-        .unwrap();
+    let len_f32 = enc.encode_float(&pcm_f32, &mut packet).unwrap();
     assert!(len_f32 > 0);
-    let len_i24 = enc
-        .encode24(&pcm_i24, frame_size as i32, &mut packet)
-        .unwrap();
+    let len_i24 = enc.encode24(&pcm_i24, &mut packet).unwrap();
     assert!(len_i24 > 0);
 }

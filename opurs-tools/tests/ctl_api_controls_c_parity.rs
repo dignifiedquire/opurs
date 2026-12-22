@@ -42,8 +42,9 @@ use opurs::internals::{
 use opurs::packet::{pad, unpad, unpad_multistream};
 #[cfg(feature = "qext")]
 use opurs::{
-    Application, Bitrate, Encoder, Input, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder,
-    OpusProjectionEncoder,
+    Application, Bitrate, Encoder, Input,
+    multistream::{self, Layout, MappingFamily},
+    projection::{self, DemixingMatrix},
 };
 #[cfg(any(feature = "qext", feature = "dnn"))]
 use opurs::{Channels, Decoder, SampleRate};
@@ -376,12 +377,15 @@ fn decode_ms_raw(
     packet: &[u8],
     extensions: Extensions,
 ) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
+    let layout = Layout::new(1, 1, &[0, 1]).expect("layout");
     let mut dec =
-        OpusMSDecoder::new(SampleRate::Hz96000, 2, 1, 1, &[0, 1]).expect("ms decoder create");
-    dec.set_extensions(extensions);
+        multistream::Decoder::new(SampleRate::Hz96000, &layout).expect("ms decoder create");
+    dec.stream_mut(0)
+        .expect("stream decoder")
+        .set_extensions(extensions);
 
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 2];
-    let ret = dec.decode(packet, &mut pcm, FRAME_SIZE_20MS_96K, false);
+    let ret = dec.decode(Input::Packet(packet), &mut pcm);
     (ret, pcm, dec.final_range())
 }
 
@@ -431,22 +435,17 @@ fn decode_ms(packet: &[u8], extensions: Extensions) -> (Vec<i16>, u32) {
 }
 
 #[cfg(feature = "qext")]
-fn make_projection_codec_pair() -> (OpusProjectionEncoder, i32, i32, Vec<u8>) {
-    let mut streams = 0;
-    let mut coupled_streams = 0;
-    let enc = OpusProjectionEncoder::new(
+fn make_projection_codec_pair() -> (projection::Encoder, i32, i32, Vec<u8>) {
+    let enc = projection::Encoder::new(
         SampleRate::Hz96000,
         4,
-        3,
-        &mut streams,
-        &mut coupled_streams,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("projection encoder create");
-
-    let mut demixing = vec![0u8; enc.demixing_matrix_size() as usize];
-    enc.copy_demixing_matrix(&mut demixing)
-        .expect("copy demixing matrix");
+    let streams = enc.layout().streams() as i32;
+    let coupled_streams = enc.layout().coupled_streams() as i32;
+    let demixing = enc.demixing_matrix().as_bytes().to_vec();
 
     (enc, streams, coupled_streams, demixing)
 }
@@ -477,13 +476,18 @@ fn decode_projection_raw(
     demixing: &[u8],
     extensions: Extensions,
 ) -> (Result<usize, opurs::Error>, Vec<i16>, u32) {
-    let mut dec =
-        OpusProjectionDecoder::new(SampleRate::Hz96000, 4, streams, coupled_streams, demixing)
-            .expect("projection decoder create");
-    dec.set_extensions(extensions);
+    let layout = Layout::new(streams as u8, coupled_streams as u8, &[0, 1, 2, 3]).expect("layout");
+    let matrix = DemixingMatrix::new(demixing, 0);
+    let mut dec = projection::Decoder::new(SampleRate::Hz96000, &layout, &matrix)
+        .expect("projection decoder create");
+    for stream in 0..layout.streams() {
+        dec.stream_mut(stream)
+            .expect("stream decoder")
+            .set_extensions(extensions);
+    }
 
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 4];
-    let ret = dec.decode(packet, &mut pcm, FRAME_SIZE_20MS_96K, false);
+    let ret = dec.decode(Input::Packet(packet), &mut pcm);
     (ret, pcm, dec.final_range())
 }
 
@@ -655,13 +659,13 @@ fn locate_last_stream(packet: &[u8], nb_streams: i32) -> Option<(usize, usize)> 
 
 #[cfg(feature = "qext")]
 fn build_projection_packet_with_forced_qext(
-    enc: &mut OpusProjectionEncoder,
+    enc: &mut projection::Encoder,
     streams: i32,
     seed: u32,
 ) -> Option<Vec<u8>> {
     let pcm = quad_pcm(seed);
     let mut packet = vec![0u8; 6000];
-    let len = match enc.encode(&pcm, FRAME_SIZE_20MS_96K, &mut packet) {
+    let len = match enc.encode(&pcm, &mut packet) {
         Ok(l) => l,
         Err(_) => return None,
     };
@@ -752,8 +756,9 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
     unsafe { c_opus_decoder_destroy(c_dec) };
 
     let mapping = [0u8, 1u8];
+    let layout = Layout::new(1, 1, &mapping).expect("layout");
     let mut rust_ms_enc =
-        OpusMSEncoder::new(SampleRate::Hz96000, 2, 1, 1, &mapping, Application::Audio)
+        multistream::Encoder::new(SampleRate::Hz96000, &layout, Application::Audio)
             .expect("ms encoder create");
     let c_ms_enc = unsafe {
         c_opus_multistream_encoder_create(
@@ -900,7 +905,8 @@ rust_qext_hdr={rust_hdr:?}, c_qext_hdr={c_hdr:?}",
 #[test]
 fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
     for seed in 1..=40u32 {
-        let mut enc = OpusMSEncoder::new(SampleRate::Hz96000, 2, 1, 1, &[0, 1], Application::Audio)
+        let layout = Layout::new(1, 1, &[0, 1]).expect("layout");
+        let mut enc = multistream::Encoder::new(SampleRate::Hz96000, &layout, Application::Audio)
             .expect("ms encoder create");
         enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
         enc.set_complexity(Complexity::try_from(10).unwrap());
@@ -909,7 +915,7 @@ fn ms_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() 
         let pcm = stereo_pcm(seed.wrapping_add(1000));
         let mut packet = vec![0u8; 4000];
         let len = enc
-            .encode(&pcm, FRAME_SIZE_20MS_96K, &mut packet)
+            .encode(&pcm, &mut packet)
             .expect("multistream encode failed");
         assert!(len > 0, "multistream encode returned zero");
         packet.truncate(len);
@@ -974,7 +980,7 @@ fn projection_decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_pa
         let pcm = quad_pcm(seed.wrapping_add(2000));
         let mut packet = vec![0u8; 6000];
         let len = enc
-            .encode(&pcm, FRAME_SIZE_20MS_96K, &mut packet)
+            .encode(&pcm, &mut packet)
             .expect("projection encode failed");
         assert!(len > 0, "projection encode returned zero");
         packet.truncate(len);
@@ -1197,7 +1203,8 @@ rust_rng_ignore={rng_ignore}, c_rng_ignore={c_rng_ignore}",
 #[test]
 fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
     for seed in 1..=80u32 {
-        let mut enc = OpusMSEncoder::new(SampleRate::Hz96000, 2, 1, 1, &[0, 1], Application::Audio)
+        let layout = Layout::new(1, 1, &[0, 1]).expect("layout");
+        let mut enc = multistream::Encoder::new(SampleRate::Hz96000, &layout, Application::Audio)
             .expect("ms encoder create");
         enc.set_bitrate(Bitrate::BitsPerSecond(128_000));
         enc.set_complexity(Complexity::try_from(10).unwrap());
@@ -1206,7 +1213,7 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
         let pcm = stereo_pcm(seed.wrapping_add(6000));
         let mut packet = vec![0u8; 4000];
         let len = enc
-            .encode(&pcm, FRAME_SIZE_20MS_96K, &mut packet)
+            .encode(&pcm, &mut packet)
             .expect("multistream encode failed");
         assert!(len > 0, "multistream encode returned zero");
         packet.truncate(len);

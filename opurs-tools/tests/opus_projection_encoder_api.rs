@@ -1,5 +1,4 @@
 use std::{
-    alloc::{Layout, alloc_zeroed, dealloc},
     ffi::c_void,
     sync::{Mutex, MutexGuard, OnceLock},
 };
@@ -11,20 +10,19 @@ use libopus_sys::{
     OPUS_GET_PACKET_LOSS_PERC_REQUEST, OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
     OPUS_GET_PREDICTION_DISABLED_REQUEST, OPUS_GET_SIGNAL_REQUEST, OPUS_GET_VBR_CONSTRAINT_REQUEST,
     OPUS_GET_VBR_REQUEST, OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST, OPUS_OK,
-    OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST,
-    OPUS_SET_APPLICATION_REQUEST, OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DTX_REQUEST,
-    OPUS_SET_FORCE_CHANNELS_REQUEST, OPUS_SET_INBAND_FEC_REQUEST,
-    OPUS_SET_PACKET_LOSS_PERC_REQUEST, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST,
-    OPUS_SET_PREDICTION_DISABLED_REQUEST, OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST,
-    OPUS_SET_VBR_REQUEST,
+    OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
+    OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_APPLICATION_REQUEST,
+    OPUS_SET_COMPLEXITY_REQUEST, OPUS_SET_DTX_REQUEST, OPUS_SET_FORCE_CHANNELS_REQUEST,
+    OPUS_SET_INBAND_FEC_REQUEST, OPUS_SET_PACKET_LOSS_PERC_REQUEST,
+    OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_SET_PREDICTION_DISABLED_REQUEST,
+    OPUS_SET_SIGNAL_REQUEST, OPUS_SET_VBR_CONSTRAINT_REQUEST, OPUS_SET_VBR_REQUEST,
 };
 use opurs::{
-    Application, Channels, Complexity, Dtx, InbandFec, OpusProjectionEncoder, PacketLoss,
-    PhaseInversion, Prediction, RateControl, SampleRate, Signal,
+    Application, Channels, Complexity, Dtx, InbandFec, PacketLoss, PhaseInversion, Prediction,
+    RateControl, SampleRate, Signal, multistream::MappingFamily, projection,
 };
 
 unsafe extern "C" {
-    fn opus_projection_ambisonics_encoder_get_size(channels: i32, mapping_family: i32) -> i32;
     fn opus_projection_ambisonics_encoder_create(
         Fs: i32,
         channels: i32,
@@ -34,15 +32,6 @@ unsafe extern "C" {
         application: i32,
         error: *mut i32,
     ) -> *mut c_void;
-    fn opus_projection_ambisonics_encoder_init(
-        st: *mut c_void,
-        Fs: i32,
-        channels: i32,
-        mapping_family: i32,
-        streams: *mut i32,
-        coupled_streams: *mut i32,
-        application: i32,
-    ) -> i32;
     fn opus_projection_encoder_destroy(st: *mut c_void);
     fn opus_projection_encoder_ctl(st: *mut c_void, request: i32, ...) -> i32;
     fn opus_projection_encode(
@@ -76,17 +65,46 @@ fn test_guard() -> MutexGuard<'static, ()> {
 }
 
 #[test]
-fn projection_encoder_get_size_zero_nonzero_parity() {
+fn projection_encoder_create_validity_parity_with_c() {
     let _guard = test_guard();
-    let cases = [(4, 3), (9, 3), (36, 3), (49, 3), (4, 1)];
-    for (channels, mapping_family) in cases {
-        let rust = OpusProjectionEncoder::size(channels, mapping_family);
-        let c = unsafe { opus_projection_ambisonics_encoder_get_size(channels, mapping_family) };
+    let cases = [
+        (4u8, MappingFamily::AmbisonicsProjection),
+        (9, MappingFamily::AmbisonicsProjection),
+        (36, MappingFamily::AmbisonicsProjection),
+        (49, MappingFamily::AmbisonicsProjection),
+        (4, MappingFamily::Vorbis),
+    ];
+    for (channels, family) in cases {
+        let rust =
+            projection::Encoder::new(SampleRate::Hz48000, channels, family, Application::Audio);
+
+        let mut c_streams = -1i32;
+        let mut c_coupled = -1i32;
+        let mut c_error = 0i32;
+        let c_enc = unsafe {
+            opus_projection_ambisonics_encoder_create(
+                48000,
+                i32::from(channels),
+                i32::from(family),
+                &mut c_streams,
+                &mut c_coupled,
+                OPUS_APPLICATION_AUDIO,
+                &mut c_error,
+            )
+        };
+        let c_ok = !c_enc.is_null();
+        if c_ok {
+            unsafe { opus_projection_encoder_destroy(c_enc) };
+        }
+
         assert_eq!(
-            rust == 0,
-            c == 0,
-            "projection encoder get_size validity mismatch (channels={channels}, mapping_family={mapping_family})"
+            rust.is_ok(),
+            c_ok,
+            "projection encoder create validity mismatch (channels={channels}, family={family:?})"
         );
+        if let Err(err) = rust {
+            assert_eq!(i32::from(err), c_error);
+        }
     }
 }
 
@@ -94,15 +112,11 @@ fn projection_encoder_get_size_zero_nonzero_parity() {
 fn projection_encoder_create_and_matrix_parity_with_c() {
     let _guard = test_guard();
 
-    for channels in [4, 9, 16, 25, 36] {
-        let mut rust_streams = -1i32;
-        let mut rust_coupled = -1i32;
-        let rust_enc = OpusProjectionEncoder::new(
+    for channels in [4u8, 9, 16, 25, 36] {
+        let rust_enc = projection::Encoder::new(
             SampleRate::Hz48000,
             channels,
-            3,
-            &mut rust_streams,
-            &mut rust_coupled,
+            MappingFamily::AmbisonicsProjection,
             Application::Audio,
         )
         .expect("rust projection encoder create");
@@ -113,7 +127,7 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
         let c_enc = unsafe {
             opus_projection_ambisonics_encoder_create(
                 48000,
-                channels,
+                i32::from(channels),
                 3,
                 &mut c_streams,
                 &mut c_coupled,
@@ -126,10 +140,10 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
             "c projection encoder create failed (channels={channels}): {c_error}"
         );
 
-        assert_eq!(rust_streams, c_streams);
-        assert_eq!(rust_coupled, c_coupled);
+        assert_eq!(rust_enc.layout().streams() as i32, c_streams);
+        assert_eq!(rust_enc.layout().coupled_streams() as i32, c_coupled);
 
-        let rust_matrix_size = rust_enc.demixing_matrix_size();
+        let rust_matrix = rust_enc.demixing_matrix();
         let mut c_matrix_size = 0i32;
         let ret = unsafe {
             opus_projection_encoder_ctl(
@@ -139,11 +153,9 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
             )
         };
         assert_eq!(ret, OPUS_OK);
-        assert_eq!(rust_matrix_size, c_matrix_size);
+        assert_eq!(rust_matrix.as_bytes().len() as i32, c_matrix_size);
 
-        let mut rust_matrix = vec![0u8; rust_matrix_size as usize];
         let mut c_matrix = vec![0u8; c_matrix_size as usize];
-        rust_enc.copy_demixing_matrix(&mut rust_matrix).unwrap();
         let ret = unsafe {
             opus_projection_encoder_ctl(
                 c_enc,
@@ -154,8 +166,24 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
         };
         assert_eq!(ret, OPUS_OK);
         assert_eq!(
-            rust_matrix, c_matrix,
+            rust_matrix.as_bytes(),
+            c_matrix,
             "demixing matrix bytes mismatch (channels={channels})"
+        );
+
+        let mut c_gain = 0i32;
+        let ret = unsafe {
+            opus_projection_encoder_ctl(
+                c_enc,
+                OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST,
+                &mut c_gain,
+            )
+        };
+        assert_eq!(ret, OPUS_OK);
+        assert_eq!(
+            i32::from(rust_matrix.gain()),
+            c_gain,
+            "demixing matrix gain mismatch (channels={channels})"
         );
 
         unsafe { opus_projection_encoder_destroy(c_enc) };
@@ -166,14 +194,10 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
 fn projection_encoder_foa_encode_smoke_against_c() {
     let _guard = test_guard();
 
-    let mut rust_streams = -1i32;
-    let mut rust_coupled = -1i32;
-    let mut rust_enc = OpusProjectionEncoder::new(
+    let mut rust_enc = projection::Encoder::new(
         SampleRate::Hz48000,
         4,
-        3,
-        &mut rust_streams,
-        &mut rust_coupled,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("rust projection encoder create");
@@ -207,7 +231,7 @@ fn projection_encoder_foa_encode_smoke_against_c() {
 
     let mut rust_packet = vec![0u8; 4000];
     let rust_len = rust_enc
-        .encode(&pcm, frame_size as i32, &mut rust_packet)
+        .encode(&pcm, &mut rust_packet)
         .expect("rust projection encode failed");
     assert!(rust_len > 0, "rust projection encode returned zero");
 
@@ -227,115 +251,10 @@ fn projection_encoder_foa_encode_smoke_against_c() {
 }
 
 #[test]
-fn projection_encoder_init_reinit_parity_with_c() {
-    let _guard = test_guard();
-
-    let mut rust_streams = -1i32;
-    let mut rust_coupled = -1i32;
-    let mut rust_enc = OpusProjectionEncoder::new(
-        SampleRate::Hz48000,
-        4,
-        3,
-        &mut rust_streams,
-        &mut rust_coupled,
-        Application::Audio,
-    )
-    .expect("rust projection encoder create");
-
-    let c_max_size = unsafe { opus_projection_ambisonics_encoder_get_size(38, 3) };
-    assert!(
-        c_max_size > 0,
-        "unexpected zero max projection encoder size"
-    );
-    let c_layout =
-        Layout::from_size_align(c_max_size as usize, 64).expect("valid projection encoder layout");
-    let c_storage = unsafe { alloc_zeroed(c_layout) };
-    assert!(
-        !c_storage.is_null(),
-        "c projection encoder allocation failed"
-    );
-    let c_ptr = c_storage.cast();
-
-    let mut c_streams = -1i32;
-    let mut c_coupled = -1i32;
-    let c_init0 = unsafe {
-        opus_projection_ambisonics_encoder_init(
-            c_ptr,
-            48000,
-            4,
-            3,
-            &mut c_streams,
-            &mut c_coupled,
-            OPUS_APPLICATION_AUDIO,
-        )
-    };
-    assert_eq!(c_init0, OPUS_OK);
-
-    let mut rust_streams_re = -1i32;
-    let mut rust_coupled_re = -1i32;
-    let rust_ret = rust_enc.init(
-        SampleRate::Hz48000,
-        9,
-        3,
-        &mut rust_streams_re,
-        &mut rust_coupled_re,
-        Application::Audio,
-    );
-
-    let mut c_streams_re = -1i32;
-    let mut c_coupled_re = -1i32;
-    let c_ret = unsafe {
-        opus_projection_ambisonics_encoder_init(
-            c_ptr,
-            48000,
-            9,
-            3,
-            &mut c_streams_re,
-            &mut c_coupled_re,
-            OPUS_APPLICATION_AUDIO,
-        )
-    };
-
-    assert_eq!(rust_ret, c_ret);
-    if rust_ret == OPUS_OK {
-        assert_eq!(rust_streams_re, c_streams_re);
-        assert_eq!(rust_coupled_re, c_coupled_re);
-
-        let rust_matrix_size = rust_enc.demixing_matrix_size();
-        let mut c_matrix_size = 0i32;
-        let ret = unsafe {
-            opus_projection_encoder_ctl(
-                c_ptr,
-                OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST,
-                &mut c_matrix_size,
-            )
-        };
-        assert_eq!(ret, OPUS_OK);
-        assert_eq!(rust_matrix_size, c_matrix_size);
-
-        let mut rust_matrix = vec![0u8; rust_matrix_size as usize];
-        let mut c_matrix = vec![0u8; c_matrix_size as usize];
-        rust_enc.copy_demixing_matrix(&mut rust_matrix).unwrap();
-        let ret = unsafe {
-            opus_projection_encoder_ctl(
-                c_ptr,
-                OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
-                c_matrix.as_mut_ptr(),
-                c_matrix_size,
-            )
-        };
-        assert_eq!(ret, OPUS_OK);
-        assert_eq!(rust_matrix, c_matrix);
-    }
-
-    unsafe { dealloc(c_storage, c_layout) };
-}
-
-#[test]
 fn projection_encoder_format_encode_smoke_against_c() {
     let _guard = test_guard();
 
-    for channels in [4i32, 9i32] {
+    for channels in [4u8, 9u8] {
         let frame_size = 960usize;
 
         let mut pcm_i16 = vec![0i16; frame_size * channels as usize];
@@ -353,14 +272,10 @@ fn projection_encoder_format_encode_smoke_against_c() {
         }
 
         {
-            let mut rust_streams = -1i32;
-            let mut rust_coupled = -1i32;
-            let mut rust_enc = OpusProjectionEncoder::new(
+            let mut rust_enc = projection::Encoder::new(
                 SampleRate::Hz48000,
                 channels,
-                3,
-                &mut rust_streams,
-                &mut rust_coupled,
+                MappingFamily::AmbisonicsProjection,
                 Application::Audio,
             )
             .expect("rust create");
@@ -371,7 +286,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             let c_enc = unsafe {
                 opus_projection_ambisonics_encoder_create(
                     48000,
-                    channels,
+                    i32::from(channels),
                     3,
                     &mut c_streams,
                     &mut c_coupled,
@@ -380,12 +295,12 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
-            assert_eq!(rust_streams, c_streams);
-            assert_eq!(rust_coupled, c_coupled);
+            assert_eq!(rust_enc.layout().streams() as i32, c_streams);
+            assert_eq!(rust_enc.layout().coupled_streams() as i32, c_coupled);
 
             let mut rust_packet = vec![0u8; 4000];
             let rust_len = rust_enc
-                .encode(&pcm_i16, frame_size as i32, &mut rust_packet)
+                .encode(&pcm_i16, &mut rust_packet)
                 .expect("rust i16 encode failed");
             let mut c_packet = vec![0u8; 4000];
             let c_len = unsafe {
@@ -407,14 +322,10 @@ fn projection_encoder_format_encode_smoke_against_c() {
         }
 
         {
-            let mut rust_streams = -1i32;
-            let mut rust_coupled = -1i32;
-            let mut rust_enc = OpusProjectionEncoder::new(
+            let mut rust_enc = projection::Encoder::new(
                 SampleRate::Hz48000,
                 channels,
-                3,
-                &mut rust_streams,
-                &mut rust_coupled,
+                MappingFamily::AmbisonicsProjection,
                 Application::Audio,
             )
             .expect("rust create");
@@ -425,7 +336,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             let c_enc = unsafe {
                 opus_projection_ambisonics_encoder_create(
                     48000,
-                    channels,
+                    i32::from(channels),
                     3,
                     &mut c_streams,
                     &mut c_coupled,
@@ -434,12 +345,12 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
-            assert_eq!(rust_streams, c_streams);
-            assert_eq!(rust_coupled, c_coupled);
+            assert_eq!(rust_enc.layout().streams() as i32, c_streams);
+            assert_eq!(rust_enc.layout().coupled_streams() as i32, c_coupled);
 
             let mut rust_packet = vec![0u8; 4000];
             let rust_len = rust_enc
-                .encode_float(&pcm_f32, frame_size as i32, &mut rust_packet)
+                .encode_float(&pcm_f32, &mut rust_packet)
                 .expect("rust float encode failed");
             let mut c_packet = vec![0u8; 4000];
             let c_len = unsafe {
@@ -461,14 +372,10 @@ fn projection_encoder_format_encode_smoke_against_c() {
         }
 
         {
-            let mut rust_streams = -1i32;
-            let mut rust_coupled = -1i32;
-            let mut rust_enc = OpusProjectionEncoder::new(
+            let mut rust_enc = projection::Encoder::new(
                 SampleRate::Hz48000,
                 channels,
-                3,
-                &mut rust_streams,
-                &mut rust_coupled,
+                MappingFamily::AmbisonicsProjection,
                 Application::Audio,
             )
             .expect("rust create");
@@ -479,7 +386,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             let c_enc = unsafe {
                 opus_projection_ambisonics_encoder_create(
                     48000,
-                    channels,
+                    i32::from(channels),
                     3,
                     &mut c_streams,
                     &mut c_coupled,
@@ -488,12 +395,12 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 )
             };
             assert!(!c_enc.is_null(), "c create failed: {c_error}");
-            assert_eq!(rust_streams, c_streams);
-            assert_eq!(rust_coupled, c_coupled);
+            assert_eq!(rust_enc.layout().streams() as i32, c_streams);
+            assert_eq!(rust_enc.layout().coupled_streams() as i32, c_coupled);
 
             let mut rust_packet = vec![0u8; 4000];
             let rust_len = rust_enc
-                .encode24(&pcm_i24, frame_size as i32, &mut rust_packet)
+                .encode24(&pcm_i24, &mut rust_packet)
                 .expect("rust 24bit encode failed");
             let mut c_packet = vec![0u8; 4000];
             let c_len = unsafe {
@@ -520,17 +427,13 @@ fn projection_encoder_format_encode_smoke_against_c() {
 fn projection_encoder_error_code_parity_with_c() {
     let _guard = test_guard();
 
-    let channels = 4i32;
+    let channels = 4u8;
     let frame_size = 960usize;
 
-    let mut rust_streams = -1i32;
-    let mut rust_coupled = -1i32;
-    let mut rust_enc = OpusProjectionEncoder::new(
+    let mut rust_enc = projection::Encoder::new(
         SampleRate::Hz48000,
         channels,
-        3,
-        &mut rust_streams,
-        &mut rust_coupled,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("rust create");
@@ -541,7 +444,7 @@ fn projection_encoder_error_code_parity_with_c() {
     let c_enc = unsafe {
         opus_projection_ambisonics_encoder_create(
             48000,
-            channels,
+            i32::from(channels),
             3,
             &mut c_streams,
             &mut c_coupled,
@@ -565,7 +468,8 @@ fn projection_encoder_error_code_parity_with_c() {
 
     for bad_frame in [-1i32, 0i32] {
         let mut rust_packet = vec![0u8; 4000];
-        let rust_ret = match rust_enc.encode(&pcm_i16, bad_frame, &mut rust_packet) {
+        let rust_pcm = &pcm_i16[..usize::try_from(bad_frame).unwrap_or(0) * channels as usize];
+        let rust_ret = match rust_enc.encode(rust_pcm, &mut rust_packet) {
             Ok(v) => v as i32,
             Err(e) => i32::from(e),
         };
@@ -587,7 +491,7 @@ fn projection_encoder_error_code_parity_with_c() {
     }
 
     let mut tiny = vec![0u8; 1];
-    let rust_ret = match rust_enc.encode(&pcm_i16, frame_size as i32, &mut tiny) {
+    let rust_ret = match rust_enc.encode(&pcm_i16, &mut tiny) {
         Ok(v) => v as i32,
         Err(e) => i32::from(e),
     };
@@ -604,7 +508,7 @@ fn projection_encoder_error_code_parity_with_c() {
     assert_eq!(rust_ret, OPUS_BUFFER_TOO_SMALL);
 
     let mut tiny = vec![0u8; 1];
-    let rust_ret = match rust_enc.encode_float(&pcm_f32, frame_size as i32, &mut tiny) {
+    let rust_ret = match rust_enc.encode_float(&pcm_f32, &mut tiny) {
         Ok(v) => v as i32,
         Err(e) => i32::from(e),
     };
@@ -621,7 +525,7 @@ fn projection_encoder_error_code_parity_with_c() {
     assert_eq!(rust_ret, OPUS_BUFFER_TOO_SMALL);
 
     let mut tiny = vec![0u8; 1];
-    let rust_ret = match rust_enc.encode24(&pcm_i24, frame_size as i32, &mut tiny) {
+    let rust_ret = match rust_enc.encode24(&pcm_i24, &mut tiny) {
         Ok(v) => v as i32,
         Err(e) => i32::from(e),
     };
@@ -644,14 +548,10 @@ fn projection_encoder_error_code_parity_with_c() {
 fn projection_encoder_ctl_value_parity_with_c() {
     let _guard = test_guard();
 
-    let mut rust_streams = -1i32;
-    let mut rust_coupled = -1i32;
-    let mut rust = OpusProjectionEncoder::new(
+    let mut rust = projection::Encoder::new(
         SampleRate::Hz48000,
         4,
-        3,
-        &mut rust_streams,
-        &mut rust_coupled,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("rust create");
@@ -779,14 +679,10 @@ fn projection_encoder_ctl_value_parity_with_c() {
 fn projection_encoder_state_access_parity_with_c() {
     let _guard = test_guard();
 
-    let mut rust_streams = -1i32;
-    let mut rust_coupled = -1i32;
-    let mut rust = OpusProjectionEncoder::new(
+    let mut rust = projection::Encoder::new(
         SampleRate::Hz48000,
         4,
-        3,
-        &mut rust_streams,
-        &mut rust_coupled,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("rust create");
@@ -807,8 +703,7 @@ fn projection_encoder_state_access_parity_with_c() {
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
-    assert_eq!(rust.encoder_state_mut(-1).err(), Some(opurs::Error::BadArg));
-    assert_eq!(rust.encoder_state_mut(2).err(), Some(opurs::Error::BadArg));
+    assert!(rust.stream_mut(2).is_none());
 
     let mut c_state: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
     let c_bad_neg = unsafe {
@@ -853,21 +748,15 @@ fn projection_encoder_state_access_parity_with_c() {
     assert!(!c_state0.is_null());
     assert!(!c_state1.is_null());
 
-    rust.encoder_state_mut(1)
+    rust.stream_mut(1)
         .expect("rust stream1")
         .set_complexity(Complexity::try_from(3).unwrap());
     unsafe {
         libopus_sys::opus_encoder_ctl(c_state1, OPUS_SET_COMPLEXITY_REQUEST, 3i32);
     }
 
-    let rust_c0 = rust
-        .encoder_state_mut(0)
-        .expect("rust stream0")
-        .complexity();
-    let rust_c1 = rust
-        .encoder_state_mut(1)
-        .expect("rust stream1")
-        .complexity();
+    let rust_c0 = rust.stream_mut(0).expect("rust stream0").complexity();
+    let rust_c1 = rust.stream_mut(1).expect("rust stream1").complexity();
     let mut c_c0 = 0i32;
     let mut c_c1 = 0i32;
     unsafe {

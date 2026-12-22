@@ -12,34 +12,31 @@ use crate::{
     error::Error,
     opus::{
         analysis::DownmixInput,
-        mapping_matrix::MappingMatrix,
-        opus_defines::OPUS_OK,
-        opus_encoder::Encoder,
-        opus_multistream_encoder::{ChannelSource, OpusMSEncoder},
+        mapping_matrix::{DemixingMatrix, MappingMatrix},
+        opus_encoder,
+        opus_multistream::{Layout, MappingFamily, frame_size},
+        opus_multistream_encoder::{self, ChannelSource},
         projection_matrices::projection_matrices_for_order_plus_one,
     },
 };
 
-/// Projection Opus encoder state.
-///
-/// Holds the ambisonics projection matrices and an internal multistream
-/// encoder used for coded stream generation.
+/// A codec state mixing Ambisonics channels into the streams of multistream Opus packets.
 ///
 /// Upstream C: include/opus_projection.h:OpusProjectionEncoder
 #[derive(Clone)]
-pub struct OpusProjectionEncoder {
+pub struct Encoder {
     channels: i32,
     streams: i32,
     coupled_streams: i32,
     mixing_matrix: MappingMatrix,
     demixing_matrix: MappingMatrix,
-    encoder: OpusMSEncoder,
+    encoder: opus_multistream_encoder::Encoder,
 }
 
-fn get_order_plus_one_from_channels(channels: i32) -> Result<i32, i32> {
+fn get_order_plus_one_from_channels(channels: i32) -> Result<i32, Error> {
     // Allowed: (1+n)^2 + 2j where n in [0,14], j in {0,1}.
     if !(1..=227).contains(&channels) {
-        return Err(Error::BadArg as i32);
+        return Err(Error::BadArg);
     }
     let mut order_plus_one = 0i32;
     while (order_plus_one + 1) * (order_plus_one + 1) <= channels {
@@ -48,77 +45,46 @@ fn get_order_plus_one_from_channels(channels: i32) -> Result<i32, i32> {
     let acn_channels = order_plus_one * order_plus_one;
     let nondiegetic_channels = channels - acn_channels;
     if nondiegetic_channels != 0 && nondiegetic_channels != 2 {
-        return Err(Error::BadArg as i32);
+        return Err(Error::BadArg);
     }
     Ok(order_plus_one)
 }
 
-fn get_streams_from_channels(channels: i32, mapping_family: i32) -> Result<(i32, i32, i32), i32> {
-    if mapping_family != 3 {
-        return Err(Error::BadArg as i32);
+fn get_streams_from_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, i32), Error> {
+    if family != MappingFamily::AmbisonicsProjection {
+        return Err(Error::BadArg);
     }
-    let order_plus_one = get_order_plus_one_from_channels(channels)?;
-    let streams = (channels + 1) / 2;
-    let coupled_streams = channels / 2;
-    Ok((streams, coupled_streams, order_plus_one))
+    let order_plus_one = get_order_plus_one_from_channels(i32::from(channels))?;
+    Ok((channels.div_ceil(2), channels / 2, order_plus_one))
 }
 
-impl OpusProjectionEncoder {
-    /// Upstream-style sizing helper.
+impl Encoder {
+    /// Creates an encoder for `channels` Ambisonics channels.
     ///
-    /// Returns zero for invalid `(channels, mapping_family)` combinations.
+    /// [`Encoder::layout`] and [`Encoder::demixing_matrix`] return what a
+    /// [`Decoder`](crate::projection::Decoder) needs.
     ///
-    /// Upstream C: include/opus_projection.h:opus_projection_ambisonics_encoder_get_size
-    pub fn size(channels: i32, mapping_family: i32) -> i32 {
-        let Ok((streams, coupled_streams, order_plus_one)) =
-            get_streams_from_channels(channels, mapping_family)
-        else {
-            return 0;
-        };
-        let Some((mixing_matrix, demixing_matrix)) =
-            projection_matrices_for_order_plus_one(order_plus_one)
-        else {
-            return 0;
-        };
-        let input_channels = streams + coupled_streams;
-        if input_channels > mixing_matrix.rows
-            || channels > mixing_matrix.cols
-            || channels > demixing_matrix.rows
-            || input_channels > demixing_matrix.cols
-        {
-            return 0;
-        }
-        if OpusMSEncoder::size(streams, coupled_streams) == 0 {
-            return 0;
-        }
-        core::mem::size_of::<Self>() as i32
-    }
-
-    /// Create and initialize a projection encoder.
+    /// # Errors
     ///
-    /// Computes the ambisonics stream layout and projection matrices for
-    /// `mapping_family`.
+    /// Returns [`Error::AllocFail`] unless `family` is [`MappingFamily::AmbisonicsProjection`]
+    /// and `channels` is an Ambisonics channel count of order 1 to 5.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_ambisonics_encoder_create
     pub fn new(
         sample_rate: SampleRate,
-        channels: i32,
-        mapping_family: i32,
-        streams: &mut i32,
-        coupled_streams: &mut i32,
+        channels: u8,
+        family: MappingFamily,
         application: Application,
-    ) -> Result<Self, Error> {
+    ) -> Result<Encoder, Error> {
         // Upstream's create reports a layout its size calculation rejects as an allocation
         // failure.
-        let (s, c, order_plus_one) =
-            get_streams_from_channels(channels, mapping_family).map_err(|_| Error::AllocFail)?;
+        let (streams, coupled_streams, order_plus_one) =
+            get_streams_from_channels(channels, family).map_err(|_| Error::AllocFail)?;
         let Some((mixing_matrix_def, demixing_matrix_def)) =
             projection_matrices_for_order_plus_one(order_plus_one)
         else {
             return Err(Error::AllocFail);
         };
-        *streams = s;
-        *coupled_streams = c;
         let mixing_matrix = MappingMatrix::new(
             mixing_matrix_def.rows,
             mixing_matrix_def.cols,
@@ -132,74 +98,67 @@ impl OpusProjectionEncoder {
             demixing_matrix_def.data,
         )?;
 
-        let input_channels = s + c;
-        if input_channels > mixing_matrix.rows() as i32
-            || channels > mixing_matrix.cols() as i32
-            || channels > demixing_matrix.rows() as i32
-            || input_channels > demixing_matrix.cols() as i32
+        let input_channels = usize::from(streams) + usize::from(coupled_streams);
+        let channel_count = usize::from(channels);
+        if input_channels > mixing_matrix.rows()
+            || channel_count > mixing_matrix.cols()
+            || channel_count > demixing_matrix.rows()
+            || input_channels > demixing_matrix.cols()
         {
             return Err(Error::BadArg);
         }
 
-        let mapping = (0..channels).map(|idx| idx as u8).collect::<Vec<_>>();
-        let encoder = OpusMSEncoder::new(sample_rate, channels, s, c, &mapping, application)?;
+        let mapping: Vec<u8> = (0..channels).collect();
+        let layout = Layout::new(streams, coupled_streams, &mapping)?;
+        let encoder = opus_multistream_encoder::Encoder::new(sample_rate, &layout, application)?;
 
         Ok(Self {
-            channels,
-            streams: s,
-            coupled_streams: c,
+            channels: i32::from(channels),
+            streams: i32::from(streams),
+            coupled_streams: i32::from(coupled_streams),
             mixing_matrix,
             demixing_matrix,
             encoder,
         })
     }
 
-    /// Reinitialize an existing projection encoder instance.
+    /// Returns the streams the encoder codes, one channel per decoded channel.
     ///
-    /// Upstream C: include/opus_projection.h:opus_projection_ambisonics_encoder_init
-    pub fn init(
-        &mut self,
-        sample_rate: SampleRate,
-        channels: i32,
-        mapping_family: i32,
-        streams: &mut i32,
-        coupled_streams: &mut i32,
-        application: Application,
-    ) -> i32 {
-        match Self::new(
-            sample_rate,
-            channels,
-            mapping_family,
-            streams,
-            coupled_streams,
-            application,
-        ) {
-            Ok(st) => {
-                *self = st;
-                OPUS_OK
-            }
-            Err(err) => err.code(),
-        }
+    /// Upstream C: include/opus_projection.h:opus_projection_ambisonics_encoder_create
+    pub fn layout(&self) -> &Layout {
+        self.encoder.layout()
     }
 
-    /// Encode one projection frame from interleaved `i16` PCM.
+    /// Returns the matrix a decoder demixes the decoded channels with.
+    ///
+    /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    pub fn demixing_matrix(&self) -> DemixingMatrix {
+        let rows = self.demixing_matrix.rows();
+        let data = self.demixing_matrix.data();
+        let input_channels = (self.streams + self.coupled_streams) as usize;
+        let output_channels = self.channels as usize;
+        let mut bytes = Vec::with_capacity(2 * input_channels * output_channels);
+        for i in 0..input_channels {
+            for j in 0..output_channels {
+                bytes.extend_from_slice(&data[rows * i + j].to_le_bytes());
+            }
+        }
+        DemixingMatrix::new(&bytes, self.demixing_matrix.gain())
+    }
+
+    /// Encodes a frame of interleaved `i16` samples into `data`, and returns the bytes written.
+    ///
+    /// The frame size is `pcm.len()` divided by the channel count, and must be a valid Opus frame
+    /// size at the encoder's sample rate.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encode
-    pub fn encode(
-        &mut self,
-        pcm: &[i16],
-        frame_size: i32,
-        data: &mut [u8],
-    ) -> Result<usize, Error> {
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
-        let analysis_frame_size = frame_size;
-        let frame_size = analysis_frame_size as usize;
+    pub fn encode(&mut self, pcm: &[i16], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
-        if pcm.len() != frame_size * channels {
+        let analysis_frame_size = frame_size(pcm.len(), channels)?;
+        if analysis_frame_size <= 0 {
             return Err(Error::BadArg);
         }
+        let frame_size = analysis_frame_size as usize;
         let input_channels = (self.streams + self.coupled_streams) as usize;
         let mut mixed = vec![0f32; frame_size * input_channels];
         for row in 0..input_channels {
@@ -228,24 +187,18 @@ impl OpusProjectionEncoder {
         }
     }
 
-    /// Encode one projection frame from interleaved `f32` PCM.
+    /// Encodes a frame of interleaved `f32` samples into `data`, and returns the bytes written.
+    ///
+    /// The frame size is as for [`encode`](Self::encode).
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encode_float
-    pub fn encode_float(
-        &mut self,
-        pcm: &[f32],
-        frame_size: i32,
-        data: &mut [u8],
-    ) -> Result<usize, Error> {
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
-        let analysis_frame_size = frame_size;
-        let frame_size = analysis_frame_size as usize;
+    pub fn encode_float(&mut self, pcm: &[f32], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
-        if pcm.len() != frame_size * channels {
+        let analysis_frame_size = frame_size(pcm.len(), channels)?;
+        if analysis_frame_size <= 0 {
             return Err(Error::BadArg);
         }
+        let frame_size = analysis_frame_size as usize;
         let input_channels = (self.streams + self.coupled_streams) as usize;
         let mut mixed = vec![0f32; frame_size * input_channels];
         for row in 0..input_channels {
@@ -274,24 +227,19 @@ impl OpusProjectionEncoder {
         }
     }
 
-    /// Encode one projection frame from interleaved 24-bit (`i32`) PCM.
+    /// Encodes a frame of interleaved 24-bit samples in `i32` into `data`, and returns the bytes
+    /// written.
+    ///
+    /// The frame size is as for [`encode`](Self::encode).
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encode24
-    pub fn encode24(
-        &mut self,
-        pcm: &[i32],
-        frame_size: i32,
-        data: &mut [u8],
-    ) -> Result<usize, Error> {
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
-        let analysis_frame_size = frame_size;
-        let frame_size = analysis_frame_size as usize;
+    pub fn encode24(&mut self, pcm: &[i32], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
-        if pcm.len() != frame_size * channels {
+        let analysis_frame_size = frame_size(pcm.len(), channels)?;
+        if analysis_frame_size <= 0 {
             return Err(Error::BadArg);
         }
+        let frame_size = analysis_frame_size as usize;
         let input_channels = (self.streams + self.coupled_streams) as usize;
         let mut mixed = vec![0f32; frame_size * input_channels];
         for row in 0..input_channels {
@@ -327,48 +275,6 @@ impl OpusProjectionEncoder {
         } else {
             Ok(ret as usize)
         }
-    }
-
-    /// Return demixing matrix global gain.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn demixing_matrix_gain(&self) -> i32 {
-        self.demixing_matrix.gain()
-    }
-
-    /// Return serialized demixing matrix size in bytes.
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn demixing_matrix_size(&self) -> i32 {
-        (self.channels * (self.streams + self.coupled_streams) * 2).max(0)
-    }
-
-    /// Copy serialized demixing matrix bytes into `dst`.
-    ///
-    /// `dst.len()` must equal [`Self::demixing_matrix_size`].
-    ///
-    /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn copy_demixing_matrix(&self, dst: &mut [u8]) -> Result<(), Error> {
-        let expected = self.demixing_matrix_size() as usize;
-        if dst.len() != expected {
-            return Err(Error::BadArg);
-        }
-
-        let rows = self.demixing_matrix.rows();
-        let data = self.demixing_matrix.data();
-        let input_channels = (self.streams + self.coupled_streams) as usize;
-        let output_channels = self.channels as usize;
-        let mut l = 0usize;
-        for i in 0..input_channels {
-            for j in 0..output_channels {
-                let k = rows * i + j;
-                let value = data[k];
-                dst[2 * l] = value as u8;
-                dst[2 * l + 1] = (value >> 8) as u8;
-                l += 1;
-            }
-        }
-        Ok(())
     }
 
     /// Set encoder application mode.
@@ -491,18 +397,18 @@ impl OpusProjectionEncoder {
         self.encoder.reset();
     }
 
-    /// Borrow a child stream encoder by stream index.
+    /// Returns the encoder of stream `index`, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn encoder_state(&self, stream_id: i32) -> Result<&Encoder, Error> {
-        self.encoder.encoder_state(stream_id)
+    pub fn stream(&self, index: usize) -> Option<&opus_encoder::Encoder> {
+        self.encoder.stream(index)
     }
 
-    /// Mutably borrow a child stream encoder by stream index.
+    /// Returns the encoder of stream `index` to change, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn encoder_state_mut(&mut self, stream_id: i32) -> Result<&mut Encoder, Error> {
-        self.encoder.encoder_state_mut(stream_id)
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus_encoder::Encoder> {
+        self.encoder.stream_mut(index)
     }
 
     /// Return application mode.
@@ -512,10 +418,10 @@ impl OpusProjectionEncoder {
         self.encoder.application()
     }
 
-    /// Return effective target bitrate.
+    /// Returns the sum of the streams' bitrates, in bits per second.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn bitrate(&self) -> i32 {
+    pub fn bitrate(&self) -> u32 {
         self.encoder.bitrate()
     }
 
@@ -533,10 +439,10 @@ impl OpusProjectionEncoder {
         self.encoder.rate_control()
     }
 
-    /// Return currently selected output bandwidth.
+    /// Returns the first stream's bandwidth.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn bandwidth(&self) -> Option<Bandwidth> {
+    pub fn bandwidth(&self) -> Bandwidth {
         self.encoder.bandwidth()
     }
 
@@ -618,10 +524,10 @@ impl OpusProjectionEncoder {
         self.encoder.qext()
     }
 
-    /// Return total encoder lookahead in samples.
+    /// Returns the samples per channel the encoder delays its input by.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn lookahead(&self) -> i32 {
+    pub fn lookahead(&self) -> usize {
         self.encoder.lookahead()
     }
 

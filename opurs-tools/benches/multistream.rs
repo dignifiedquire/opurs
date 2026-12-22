@@ -12,7 +12,10 @@ use libopus_sys::{
     opus_multistream_encoder_ctl as c_opus_multistream_encoder_ctl,
     opus_multistream_encoder_destroy as c_opus_multistream_encoder_destroy,
 };
-use opurs::Complexity;
+use opurs::{
+    Complexity, Input,
+    multistream::{self, Layout},
+};
 
 const SAMPLE_RATE: i32 = 48_000;
 const MAX_PACKET: usize = 4000;
@@ -74,13 +77,16 @@ fn gen_pcm(layout: LayoutCase, frame_size: usize, frames: usize) -> Vec<i16> {
     pcm
 }
 
-fn create_rust_encoder(layout: LayoutCase, bitrate: i32) -> opurs::OpusMSEncoder {
-    let mut enc = opurs::OpusMSEncoder::new(
+fn rust_layout(layout: LayoutCase) -> Layout {
+    let streams = u8::try_from(layout.streams).unwrap();
+    let coupled_streams = u8::try_from(layout.coupled_streams).unwrap();
+    Layout::new(streams, coupled_streams, layout.mapping).expect("rust ms layout")
+}
+
+fn create_rust_encoder(layout: LayoutCase, bitrate: i32) -> multistream::Encoder {
+    let mut enc = multistream::Encoder::new(
         opurs::SampleRate::Hz48000,
-        layout.channels,
-        layout.streams,
-        layout.coupled_streams,
-        layout.mapping,
+        &rust_layout(layout),
         opurs::Application::Audio,
     )
     .expect("rust ms encoder create");
@@ -110,15 +116,9 @@ fn create_c_encoder(layout: LayoutCase, bitrate: i32) -> *mut libopus_sys::OpusM
     enc
 }
 
-fn create_rust_decoder(layout: LayoutCase) -> opurs::OpusMSDecoder {
-    opurs::OpusMSDecoder::new(
-        opurs::SampleRate::Hz48000,
-        layout.channels,
-        layout.streams,
-        layout.coupled_streams,
-        layout.mapping,
-    )
-    .expect("rust ms decoder create")
+fn create_rust_decoder(layout: LayoutCase) -> multistream::Decoder {
+    multistream::Decoder::new(opurs::SampleRate::Hz48000, &rust_layout(layout))
+        .expect("rust ms decoder create")
 }
 
 fn create_c_decoder(layout: LayoutCase) -> *mut libopus_sys::OpusMSDecoder {
@@ -148,9 +148,7 @@ fn pre_encode_rust(
     let mut packets = Vec::new();
     for frame in pcm.chunks_exact(frame_size * channels) {
         let mut out = vec![0u8; MAX_PACKET];
-        let len = enc
-            .encode(frame, frame_size as i32, &mut out)
-            .expect("rust ms encode failed");
+        let len = enc.encode(frame, &mut out).expect("rust ms encode failed");
         assert!(len > 0, "rust ms encode returned zero");
         out.truncate(len);
         packets.push(out);
@@ -198,7 +196,7 @@ fn bench_multistream_encode_cmp(c: &mut Criterion) {
                         let mut out = vec![0u8; MAX_PACKET];
                         let mut total = 0usize;
                         for frame in pcm.chunks_exact(frame_size * channels) {
-                            total += enc.encode(frame, frame_size as i32, &mut out).unwrap();
+                            total += enc.encode(frame, &mut out).unwrap();
                         }
                         black_box(total);
                     });
@@ -250,9 +248,7 @@ fn bench_multistream_decode_cmp(c: &mut Criterion) {
                         let mut out = vec![0i16; frame_size * channels];
                         let mut total = 0usize;
                         for packet in &packets_rust {
-                            total += dec
-                                .decode(packet, &mut out, frame_size as i32, false)
-                                .unwrap();
+                            total += dec.decode(Input::Packet(packet), &mut out).unwrap();
                         }
                         black_box(total);
                     });
