@@ -1223,6 +1223,13 @@ unsafe extern "C" {
         num_frames: ::std::os::raw::c_int,
         seed: ::std::os::raw::c_uint,
     ) -> ::std::os::raw::c_int;
+    pub fn osce_test_adaconv_kernel(
+        out: *mut f32,
+        kernel: *const f32,
+        kernel_size: ::std::os::raw::c_int,
+        x_in: *const f32,
+        frame_size: ::std::os::raw::c_int,
+    );
     pub fn osce_test_adacomb(
         out: *mut f32,
         use_nolace: ::std::os::raw::c_int,
