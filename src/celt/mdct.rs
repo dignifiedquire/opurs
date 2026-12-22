@@ -91,7 +91,7 @@ pub fn mdct_forward(
         (scale, 1.0)
     };
 
-    // Zeroing a long buffer takes a tenth of a short transform's time.
+    // A long buffer would cost a short transform a tenth of its time to zero.
     let (mut short, mut long);
     let f2: &mut [Complex<f32>] = if n4 <= SHORT_N4 {
         short = [Complex::ZERO; SHORT_N4];
