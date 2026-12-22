@@ -33,7 +33,7 @@ use opurs::{
 use opurs_tools::{
     CompareParams,
     demo::{
-        Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
+        self, Application, Bandwidth, Channels, CommonOptions, Complexity, DecodeArgs, DnnOptions,
         EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs, MultistreamEncodeArgs,
         MultistreamLayout, OpusBackend, SampleRate, opus_demo_decode, opus_demo_decode_multistream,
         opus_demo_encode, opus_demo_encode_multistream,
@@ -356,7 +356,7 @@ enum Error {
     #[error("building the thread pool: {0}")]
     ThreadPool(#[from] rayon::ThreadPoolBuildError),
     #[error(transparent)]
-    Demo(#[from] Error),
+    Demo(#[from] demo::Error),
 }
 
 #[allow(unsafe_code, reason = "calls the C reference library")]
