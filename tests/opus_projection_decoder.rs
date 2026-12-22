@@ -1,3 +1,5 @@
+use core::f32::consts::{PI, TAU};
+
 use opurs::{
     Application, Error, Input, SampleRate,
     multistream::{self, Layout},
@@ -85,8 +87,8 @@ fn projection_decoder_identity_smoke_float_and_24bit() {
     let mut pcm = vec![0f32; frame_size * 2];
     for i in 0..frame_size {
         let t = i as f32 / frame_size as f32;
-        pcm[i * 2] = (t * core::f32::consts::TAU).sin() * 0.3;
-        pcm[i * 2 + 1] = (t * core::f32::consts::PI * 3.0).sin() * 0.2;
+        pcm[i * 2] = (t * TAU).sin() * 0.3;
+        pcm[i * 2 + 1] = (t * PI * 3.0).sin() * 0.2;
     }
 
     let mut packet = vec![0u8; 4000];

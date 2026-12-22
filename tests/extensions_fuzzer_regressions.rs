@@ -1,3 +1,5 @@
+use std::panic;
+
 use opurs::{
     Channels, Decoder, Extensions, Input, SampleRate,
     internals::{
@@ -19,7 +21,7 @@ fn extensions_fuzzer_crash_i_zict_ea_does_not_panic() {
     // Base64: iZICtEA=
     let data = [137u8, 146, 2, 180, 64];
 
-    let run = std::panic::catch_unwind(|| {
+    let run = panic::catch_unwind(|| {
         let nb_frames = (data[0] % MAX_FRAMES as u8 + 1) as i32;
         let payload = &data[1..];
 

@@ -6,6 +6,8 @@
 
 mod test_common;
 
+use std::env;
+
 use opurs::{
     SampleRate,
     dred::{Dred, DredDecoder, Processing},
@@ -17,7 +19,7 @@ const DEFAULT_ITERS: usize = 20_000;
 const MAX_EXTENSION_SIZE: usize = 200;
 
 fn iterations_from_env() -> usize {
-    std::env::var("OPURS_DRED_RANDOM_ITERS")
+    env::var("OPURS_DRED_RANDOM_ITERS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|&v| v > 0)

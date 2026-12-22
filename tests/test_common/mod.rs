@@ -10,6 +10,11 @@
 
 mod rng;
 
+use std::{
+    env,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 use opurs::{Decoder, Error, Input};
 pub(crate) use rng::TestRng;
 
@@ -20,13 +25,13 @@ pub(crate) use rng::TestRng;
 /// Get test seed from `TEST_SEED` environment variable, or generate a random
 /// one and print it for reproducibility.
 pub(crate) fn get_test_seed() -> u32 {
-    if let Ok(val) = std::env::var("TEST_SEED") {
+    if let Ok(val) = env::var("TEST_SEED") {
         let seed: u32 = val.parse().expect("TEST_SEED must be a valid u32");
         eprintln!("Using TEST_SEED={seed}");
         seed
     } else {
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .unwrap()
             .subsec_nanos();
         eprintln!("Random seed: {seed} (set TEST_SEED={seed} to reproduce)");

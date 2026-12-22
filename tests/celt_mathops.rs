@@ -1,4 +1,7 @@
-use std::{f32::consts::FRAC_2_PI, f64::consts::PI};
+use std::{
+    f32::consts::FRAC_2_PI,
+    f64::consts::{LOG2_E, PI},
+};
 
 /// Tests for CELT math operations matching upstream `celt/tests/test_unit_mathops.c`.
 ///
@@ -136,7 +139,7 @@ fn test_celt_sqrt() {
 fn test_celt_log2() {
     let mut x: f32 = 0.001;
     while x < 1_677_700.0 {
-        let expected = std::f64::consts::LOG2_E * (x as f64).ln();
+        let expected = LOG2_E * (x as f64).ln();
         let actual = celt_log2(x);
         let error = (expected - actual as f64).abs() as f32;
         assert!(
@@ -155,7 +158,7 @@ fn test_celt_exp2() {
     let mut x: f32 = -11.0;
     while x < 24.0 {
         let result = celt_exp2(x);
-        let error = (x as f64 - std::f64::consts::LOG2_E * (result as f64).ln()).abs() as f32;
+        let error = (x as f64 - LOG2_E * (result as f64).ln()).abs() as f32;
         assert!(
             error <= 2.3e-7,
             "celt_exp2({x}) = {result}, roundtrip error = {error}"

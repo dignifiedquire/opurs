@@ -6,6 +6,8 @@
 /// Upstream C: celt/tests/test_unit_entropy.c
 mod test_common;
 
+use std::f64::consts::LOG2_E;
+
 use opurs::internals::{
     ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode,
     ec_decode_bin, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
@@ -16,7 +18,7 @@ use test_common::TestRng;
 
 const DATA_SIZE: usize = 10_000_000;
 const DATA_SIZE2: usize = 10_000;
-const M_LOG2E: f64 = std::f64::consts::LOG2_E;
+const M_LOG2E: f64 = LOG2_E;
 
 /// C RAND_MAX is typically 2^31-1. The upstream test uses rand() which returns
 /// values in [0, RAND_MAX]. Our TestRng returns u32, so we mask to i31 range
