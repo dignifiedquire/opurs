@@ -114,7 +114,7 @@ fn osce_bwe_runtime_decode_path_changes_output_for_silk_only_packets() {
             Application::RestrictedSilk,
         )
         .expect("encoder create");
-        enc.set_bitrate(Bitrate::BitsPerSecond(20_000));
+        enc.set_bitrate(Bitrate::try_from(20_000).unwrap());
         enc.set_complexity(Complexity::try_from(10).unwrap());
         let mut packet = vec![0u8; 2000];
         let len = enc
@@ -154,7 +154,7 @@ fn osce_bwe_runtime_decode_path_changes_output_for_silk_only_packets() {
         let layout = Layout::new(1, 0, &[0]).expect("layout");
         let mut ms_enc = multistream::Encoder::new(SampleRate::Hz48000, &layout, Application::Voip)
             .expect("ms encoder create");
-        ms_enc.set_bitrate(Bitrate::BitsPerSecond(8_000));
+        ms_enc.set_bitrate(Bitrate::try_from(8_000).unwrap());
         ms_enc.set_complexity(Complexity::try_from(10).unwrap());
         let mut ms_packet = vec![0u8; 2000];
         let ms_len = ms_enc

@@ -228,9 +228,6 @@ impl CustomEncoderPair {
     }
 
     /// Applies `op` to both encoders and compares results and state.
-    ///
-    /// A control whose opurs value type cannot reject what C rejects is compared by its effect
-    /// alone.
     pub fn apply(&mut self, op: &CustomEncoderOp) -> Result<(), Divergence> {
         match op {
             CustomEncoderOp::Encode { pcm, max_bytes } => {
@@ -248,9 +245,7 @@ impl CustomEncoderPair {
             CustomEncoderOp::Set(control) => {
                 let (request, value) = control.request();
                 let c = self.c.set(request, value);
-                if let Some(rust) = self.set_rust(*control) {
-                    compare_codes(rust, c)?;
-                }
+                compare_codes(self.set_rust(*control), c)?;
             }
             CustomEncoderOp::Reset => {
                 self.rust.reset();
@@ -272,25 +267,22 @@ impl CustomEncoderPair {
 }
 
 impl CustomEncoderPair {
-    /// Applies `control` to the opurs encoder and returns its C status, or `None` for a bitrate.
-    ///
-    /// C also rejects the automatic bitrate and rates up to 500, and the opurs setter ignores them.
-    fn set_rust(&mut self, control: CustomEncoderControl) -> Option<i32> {
+    /// Applies `control` to the opurs encoder and returns its C status.
+    fn set_rust(&mut self, control: CustomEncoderControl) -> i32 {
         let rust = &mut self.rust;
         // C takes any VBR value and reads it as a flag.
         let flag = |value: i32| i32::from(value != 0);
-        let status = match control {
+        match control {
             CustomEncoderControl::Complexity(v) => {
                 set_or_reject(narrow::<Complexity>(v), |complexity| {
                     rust.set_complexity(complexity)
                 })
             }
-            CustomEncoderControl::Bitrate(v) => {
-                if let Ok(bitrate) = Bitrate::try_from(v) {
-                    rust.set_bitrate(bitrate);
-                }
-                return None;
-            }
+            CustomEncoderControl::Bitrate(v) => to_status(
+                Bitrate::try_from(v)
+                    .and_then(|bitrate| rust.set_bitrate(bitrate))
+                    .map(|()| OPUS_OK),
+            ),
             CustomEncoderControl::Vbr(v) => self
                 .vbr
                 .set_vbr(flag(v), |mode| rust.set_rate_control(mode)),
@@ -313,8 +305,7 @@ impl CustomEncoderPair {
             CustomEncoderControl::Qext(v) => {
                 set_or_reject(Qext::try_from(v), |qext| rust.set_qext(qext))
             }
-        };
-        Some(status)
+        }
     }
 }
 

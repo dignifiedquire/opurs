@@ -152,7 +152,7 @@ fn apply_encoder_settings(enc: &mut RustEncoder, settings: CaseSettings) {
     };
     match enc {
         RustEncoder::Custom(st) => {
-            st.set_bitrate(bitrate);
+            st.set_bitrate(bitrate).expect("bitrate above 500 b/s");
             for mode in rate_controls(settings) {
                 st.set_rate_control(mode);
             }
