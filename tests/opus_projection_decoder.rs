@@ -1,6 +1,10 @@
-use opurs::{Application, Error, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder, SampleRate};
+use opurs::{
+    Application, Error, Input, SampleRate,
+    multistream::{self, Layout},
+    projection::{self, DemixingMatrix},
+};
 
-fn identity_demixing_matrix_le(channels: i32) -> Vec<u8> {
+fn identity_demixing_matrix_le(channels: i32) -> DemixingMatrix {
     let rows = channels as usize;
     let cols = channels as usize;
     let mut data = vec![0i16; rows * cols];
@@ -11,13 +15,17 @@ fn identity_demixing_matrix_le(channels: i32) -> Vec<u8> {
     for value in data {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    bytes
+    DemixingMatrix::new(&bytes, 0)
+}
+
+fn stereo_layout() -> Layout {
+    Layout::new(1, 1, &[0, 1]).unwrap()
 }
 
 #[test]
 fn projection_decoder_create_rejects_wrong_matrix_size() {
-    let matrix = vec![0u8; 2];
-    let err = OpusProjectionDecoder::new(SampleRate::Hz48000, 2, 1, 1, &matrix)
+    let matrix = DemixingMatrix::new(&[0u8; 2], 0);
+    let err = projection::Decoder::new(SampleRate::Hz48000, &stereo_layout(), &matrix)
         .err()
         .expect("create should fail on bad matrix size");
     assert_eq!(err, Error::BadArg);
@@ -26,10 +34,12 @@ fn projection_decoder_create_rejects_wrong_matrix_size() {
 #[test]
 fn projection_decoder_identity_matrix_matches_expected_fixed_point_mix() {
     let mut enc =
-        OpusMSEncoder::new(SampleRate::Hz48000, 2, 1, 1, &[0, 1], Application::Audio).unwrap();
+        multistream::Encoder::new(SampleRate::Hz48000, &stereo_layout(), Application::Audio)
+            .unwrap();
     let matrix = identity_demixing_matrix_le(2);
-    let mut proj_dec = OpusProjectionDecoder::new(SampleRate::Hz48000, 2, 1, 1, &matrix).unwrap();
-    let mut ms_dec = OpusMSDecoder::new(SampleRate::Hz48000, 2, 1, 1, &[0, 1]).unwrap();
+    let mut proj_dec =
+        projection::Decoder::new(SampleRate::Hz48000, &stereo_layout(), &matrix).unwrap();
+    let mut ms_dec = multistream::Decoder::new(SampleRate::Hz48000, &stereo_layout()).unwrap();
 
     let frame_size = 960usize;
     let mut pcm = vec![0i16; frame_size * 2];
@@ -39,18 +49,16 @@ fn projection_decoder_identity_matrix_matches_expected_fixed_point_mix() {
     }
 
     let mut packet = vec![0u8; 4000];
-    let packet_len = enc.encode(&pcm, frame_size as i32, &mut packet).unwrap();
+    let packet_len = enc.encode(&pcm, &mut packet).unwrap();
     assert!(packet_len > 0);
     let packet = &packet[..packet_len];
 
     let mut proj_out = vec![0i16; frame_size * 2];
     let mut ms_out = vec![0i16; frame_size * 2];
     let proj_ret = proj_dec
-        .decode(packet, &mut proj_out, frame_size as i32, false)
+        .decode(Input::Packet(packet), &mut proj_out)
         .unwrap();
-    let ms_ret = ms_dec
-        .decode(packet, &mut ms_out, frame_size as i32, false)
-        .unwrap();
+    let ms_ret = ms_dec.decode(Input::Packet(packet), &mut ms_out).unwrap();
     assert_eq!(proj_ret, ms_ret);
     for (idx, (&proj, &ms)) in proj_out.iter().zip(ms_out.iter()).enumerate() {
         // Matrix diagonal is 32767, so projection output follows
@@ -67,9 +75,11 @@ fn projection_decoder_identity_matrix_matches_expected_fixed_point_mix() {
 #[test]
 fn projection_decoder_identity_smoke_float_and_24bit() {
     let mut enc =
-        OpusMSEncoder::new(SampleRate::Hz48000, 2, 1, 1, &[0, 1], Application::Audio).unwrap();
+        multistream::Encoder::new(SampleRate::Hz48000, &stereo_layout(), Application::Audio)
+            .unwrap();
     let matrix = identity_demixing_matrix_le(2);
-    let mut proj_dec = OpusProjectionDecoder::new(SampleRate::Hz48000, 2, 1, 1, &matrix).unwrap();
+    let mut proj_dec =
+        projection::Decoder::new(SampleRate::Hz48000, &stereo_layout(), &matrix).unwrap();
 
     let frame_size = 960usize;
     let mut pcm = vec![0f32; frame_size * 2];
@@ -80,22 +90,20 @@ fn projection_decoder_identity_smoke_float_and_24bit() {
     }
 
     let mut packet = vec![0u8; 4000];
-    let packet_len = enc
-        .encode_float(&pcm, frame_size as i32, &mut packet)
-        .unwrap();
+    let packet_len = enc.encode_float(&pcm, &mut packet).unwrap();
     assert!(packet_len > 0);
     let packet = &packet[..packet_len];
 
     let mut out_f32 = vec![0f32; frame_size * 2];
     let ret_f32 = proj_dec
-        .decode_float(packet, &mut out_f32, frame_size as i32, false)
+        .decode_float(Input::Packet(packet), &mut out_f32)
         .unwrap();
     assert_eq!(ret_f32, frame_size);
     assert!(out_f32.iter().any(|&x| x != 0.0));
 
     let mut out_i32 = vec![0i32; frame_size * 2];
     let ret_i32 = proj_dec
-        .decode24(packet, &mut out_i32, frame_size as i32, false)
+        .decode24(Input::Packet(packet), &mut out_i32)
         .unwrap();
     assert_eq!(ret_i32, frame_size);
     assert!(out_i32.iter().any(|&x| x != 0));

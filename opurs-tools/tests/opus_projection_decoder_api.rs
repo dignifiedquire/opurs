@@ -14,8 +14,9 @@ use libopus_sys::{
     opus_multistream_encode, opus_multistream_encoder_create, opus_multistream_encoder_destroy,
 };
 use opurs::{
-    Application, Complexity, OpusProjectionDecoder, OpusProjectionEncoder, PhaseInversion,
-    SampleRate,
+    Application, Complexity, Input, PhaseInversion, SampleRate,
+    multistream::{self, MappingFamily},
+    projection,
 };
 
 unsafe extern "C" {
@@ -37,7 +38,6 @@ unsafe extern "C" {
         data: *mut u8,
         max_data_bytes: i32,
     ) -> i32;
-    fn opus_projection_decoder_get_size(channels: i32, streams: i32, coupled_streams: i32) -> i32;
     fn opus_projection_decoder_create(
         Fs: i32,
         channels: i32,
@@ -96,17 +96,52 @@ fn identity_demixing_matrix_le(channels: i32) -> Vec<u8> {
     bytes
 }
 
+fn projection_decoder_from_c_counts(
+    channels: i32,
+    streams: i32,
+    coupled: i32,
+    matrix: &[u8],
+) -> Result<projection::Decoder, opurs::Error> {
+    let count = |n: i32| u8::try_from(n).map_err(|_| opurs::Error::BadArg);
+    // C's decoder maps channel i to decoded channel i, so this layout fails where C fails.
+    let mapping: Vec<u8> = (0..count(channels)?).collect();
+    let layout = multistream::Layout::new(count(streams)?, count(coupled)?, &mapping)?;
+    projection::Decoder::new(
+        SampleRate::Hz48000,
+        &layout,
+        &projection::DemixingMatrix::new(matrix, 0),
+    )
+}
+
 #[test]
-fn projection_decoder_get_size_zero_nonzero_parity() {
+fn projection_decoder_create_counts_parity_with_c() {
     let _guard = test_guard();
     let cases = [(2, 1, 1), (2, 1, 0), (0, 1, 1), (2, 0, 0), (256, 1, 1)];
     for (channels, streams, coupled) in cases {
-        let rust = OpusProjectionDecoder::size(channels, streams, coupled);
-        let c = unsafe { opus_projection_decoder_get_size(channels, streams, coupled) };
+        let matrix = vec![0u8; (2 * channels * (streams + coupled)) as usize];
+        let rust = projection_decoder_from_c_counts(channels, streams, coupled, &matrix);
+
+        let mut c_error = 0i32;
+        let c_ptr = unsafe {
+            opus_projection_decoder_create(
+                48000,
+                channels,
+                streams,
+                coupled,
+                matrix.as_ptr() as *mut u8,
+                matrix.len() as i32,
+                &mut c_error,
+            )
+        };
+        let c_ok = !c_ptr.is_null();
+        if c_ok {
+            unsafe { opus_projection_decoder_destroy(c_ptr) };
+        }
+
         assert_eq!(
-            rust == 0,
-            c == 0,
-            "projection get_size validity mismatch (channels={channels}, streams={streams}, coupled={coupled})"
+            rust.is_ok(),
+            c_ok,
+            "projection decoder create validity mismatch (channels={channels}, streams={streams}, coupled={coupled})"
         );
     }
 }
@@ -119,7 +154,7 @@ fn projection_decoder_create_parity_with_c() {
     let bad_matrix = vec![0u8; 2];
 
     for matrix in [&good_matrix, &bad_matrix] {
-        let rust = OpusProjectionDecoder::new(SampleRate::Hz48000, 2, 1, 1, matrix);
+        let rust = projection_decoder_from_c_counts(2, 1, 1, matrix);
 
         let mut c_error = 0i32;
         let c_ptr = unsafe {
@@ -189,7 +224,7 @@ fn projection_decoder_decode_parity_with_c() {
     assert!(packet_len > 0, "c encode failed: {packet_len}");
 
     let matrix = identity_demixing_matrix_le(2);
-    let mut rust_dec = OpusProjectionDecoder::new(SampleRate::Hz48000, 2, 1, 1, &matrix).unwrap();
+    let mut rust_dec = projection_decoder_from_c_counts(2, 1, 1, &matrix).unwrap();
     let mut c_error = 0i32;
     let c_dec = unsafe {
         opus_projection_decoder_create(
@@ -209,12 +244,7 @@ fn projection_decoder_decode_parity_with_c() {
 
     let mut rust_out = vec![0i16; frame_size * 2];
     let rust_ret = rust_dec
-        .decode(
-            &packet[..packet_len as usize],
-            &mut rust_out,
-            frame_size as i32,
-            false,
-        )
+        .decode(Input::Packet(&packet[..packet_len as usize]), &mut rust_out)
         .unwrap();
 
     let mut c_out = vec![0i16; frame_size * 2];
@@ -309,8 +339,7 @@ fn projection_decoder_higher_order_parity_with_c() {
         unsafe { opus_projection_encoder_destroy(c_enc) };
 
         let mut rust_dec =
-            OpusProjectionDecoder::new(SampleRate::Hz48000, channels, streams, coupled, &matrix)
-                .unwrap();
+            projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
 
         let mut c_error = 0i32;
         let c_dec = unsafe {
@@ -331,12 +360,7 @@ fn projection_decoder_higher_order_parity_with_c() {
 
         let mut rust_out = vec![0i16; frame_size * channels as usize];
         let rust_ret = rust_dec
-            .decode(
-                &packet[..packet_len as usize],
-                &mut rust_out,
-                frame_size as i32,
-                false,
-            )
+            .decode(Input::Packet(&packet[..packet_len as usize]), &mut rust_out)
             .unwrap();
 
         let mut c_out = vec![0i16; frame_size * channels as usize];
@@ -429,9 +453,8 @@ fn projection_decoder_ctl_value_parity_with_c() {
     unsafe { opus_projection_encoder_destroy(c_enc) };
     assert!(packet_len > 0, "c projection encode failed: {packet_len}");
 
-    let mut rust =
-        OpusProjectionDecoder::new(SampleRate::Hz48000, channels, streams, coupled, &matrix)
-            .expect("rust projection decoder create");
+    let mut rust = projection_decoder_from_c_counts(channels, streams, coupled, &matrix)
+        .expect("rust projection decoder create");
     let mut c_error = 0i32;
     let c_ptr = unsafe {
         opus_projection_decoder_create(
@@ -450,7 +473,7 @@ fn projection_decoder_ctl_value_parity_with_c() {
     );
 
     rust.set_complexity(Complexity::try_from(5).unwrap());
-    rust.set_gain(321).unwrap();
+    rust.set_gain(321);
     rust.set_phase_inversion(PhaseInversion::Disabled);
 
     unsafe {
@@ -461,12 +484,7 @@ fn projection_decoder_ctl_value_parity_with_c() {
 
     let mut rust_out = vec![0i16; frame_size * channels as usize];
     let rust_decoded = rust
-        .decode(
-            &packet[..packet_len as usize],
-            &mut rust_out,
-            frame_size as i32,
-            false,
-        )
+        .decode(Input::Packet(&packet[..packet_len as usize]), &mut rust_out)
         .unwrap();
     assert!(rust_decoded > 0, "rust decode returned zero");
 
@@ -519,11 +537,11 @@ fn projection_decoder_ctl_value_parity_with_c() {
     }
 
     assert_eq!(i32::from(rust.complexity().get()), c_complexity);
-    assert_eq!(rust.gain(), c_gain);
+    assert_eq!(i32::from(rust.gain()), c_gain);
     assert_eq!(i32::from(rust.phase_inversion()), c_phase_inv_disabled);
     assert_eq!(rust.bandwidth().map_or(0, i32::from), c_bandwidth);
     assert_eq!(i32::from(rust.sample_rate()), c_sample_rate);
-    assert_eq!(rust.last_packet_duration(), c_last_packet_duration);
+    assert_eq!(rust.last_packet_duration() as i32, c_last_packet_duration);
 
     unsafe { opus_projection_decoder_destroy(c_ptr) };
 }
@@ -555,9 +573,7 @@ fn projection_decoder_state_access_parity_with_c() {
     let matrix = projection_demixing_matrix_from_c_encoder(c_enc, channels);
     unsafe { opus_projection_encoder_destroy(c_enc) };
 
-    let mut rust =
-        OpusProjectionDecoder::new(SampleRate::Hz48000, channels, streams, coupled, &matrix)
-            .unwrap();
+    let mut rust = projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
     let mut c_error = 0i32;
     let c_ptr = unsafe {
         opus_projection_decoder_create(
@@ -575,11 +591,7 @@ fn projection_decoder_state_access_parity_with_c() {
         "c projection decoder create failed: {c_error}"
     );
 
-    assert_eq!(rust.decoder_state_mut(-1).err(), Some(opurs::Error::BadArg));
-    assert_eq!(
-        rust.decoder_state_mut(streams).err(),
-        Some(opurs::Error::BadArg)
-    );
+    assert!(rust.stream_mut(streams as usize).is_none());
 
     let mut c_state: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
     let c_bad_neg = unsafe {
@@ -624,8 +636,8 @@ fn projection_decoder_state_access_parity_with_c() {
     assert!(!c_state0.is_null());
     assert!(!c_state1.is_null());
 
-    rust.decoder_state_mut(1).unwrap().set_gain(123);
-    rust.decoder_state_mut(1)
+    rust.stream_mut(1).unwrap().set_gain(123);
+    rust.stream_mut(1)
         .unwrap()
         .set_phase_inversion(PhaseInversion::Disabled);
     unsafe {
@@ -633,10 +645,10 @@ fn projection_decoder_state_access_parity_with_c() {
         libopus_sys::opus_decoder_ctl(c_state1, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, 1i32);
     }
 
-    let rust_gain0 = rust.decoder_state_mut(0).unwrap().gain();
-    let rust_gain1 = rust.decoder_state_mut(1).unwrap().gain();
-    let rust_phase0 = rust.decoder_state_mut(0).unwrap().phase_inversion();
-    let rust_phase1 = rust.decoder_state_mut(1).unwrap().phase_inversion();
+    let rust_gain0 = rust.stream_mut(0).unwrap().gain();
+    let rust_gain1 = rust.stream_mut(1).unwrap().gain();
+    let rust_phase0 = rust.stream_mut(0).unwrap().phase_inversion();
+    let rust_phase1 = rust.stream_mut(1).unwrap().phase_inversion();
 
     let mut c_gain0 = 0i32;
     let mut c_gain1 = 0i32;
@@ -669,15 +681,11 @@ fn projection_decoder_state_access_parity_with_c() {
 fn projection_creation_arguments_matrix_parity_with_c() {
     let _guard = test_guard();
 
-    for channels in 0..=254i32 {
-        let mut rust_streams = -1i32;
-        let mut rust_coupled = -1i32;
-        let rust_enc = OpusProjectionEncoder::new(
+    for channels in 0..=254u8 {
+        let rust_enc = projection::Encoder::new(
             SampleRate::Hz48000,
             channels,
-            3,
-            &mut rust_streams,
-            &mut rust_coupled,
+            MappingFamily::AmbisonicsProjection,
             Application::Audio,
         );
 
@@ -687,7 +695,7 @@ fn projection_creation_arguments_matrix_parity_with_c() {
         let c_enc = unsafe {
             opus_projection_ambisonics_encoder_create(
                 48000,
-                channels,
+                i32::from(channels),
                 3,
                 &mut c_streams,
                 &mut c_coupled,
@@ -723,9 +731,8 @@ fn projection_creation_arguments_matrix_parity_with_c() {
             };
             assert_eq!(ret, 0);
 
-            let rust_dec = OpusProjectionDecoder::new(
-                SampleRate::Hz48000,
-                channels,
+            let rust_dec = projection_decoder_from_c_counts(
+                i32::from(channels),
                 c_streams,
                 c_coupled,
                 &matrix,
@@ -734,7 +741,7 @@ fn projection_creation_arguments_matrix_parity_with_c() {
             let c_dec = unsafe {
                 opus_projection_decoder_create(
                     48000,
-                    channels,
+                    i32::from(channels),
                     c_streams,
                     c_coupled,
                     matrix.as_ptr() as *mut u8,
@@ -837,14 +844,8 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
                 "c projection encode failed (channels={channels}, frame_size={frame_size}): {packet_len}"
             );
 
-            let mut rust_dec = OpusProjectionDecoder::new(
-                SampleRate::Hz48000,
-                channels,
-                streams,
-                coupled,
-                &matrix,
-            )
-            .unwrap();
+            let mut rust_dec =
+                projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
             let mut c_dec_error = 0i32;
             let c_dec = unsafe {
                 opus_projection_decoder_create(
@@ -865,12 +866,7 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
             let mut rust_i16 = vec![0i16; frame_size * channels as usize];
             let mut c_i16 = vec![0i16; frame_size * channels as usize];
             let rust_ret = rust_dec
-                .decode(
-                    &packet[..packet_len as usize],
-                    &mut rust_i16,
-                    frame_size as i32,
-                    false,
-                )
+                .decode(Input::Packet(&packet[..packet_len as usize]), &mut rust_i16)
                 .unwrap();
             let c_ret = unsafe {
                 opus_projection_decode(
@@ -890,12 +886,7 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
             let mut rust_f32 = vec![0f32; frame_size * channels as usize];
             let mut c_f32 = vec![0f32; frame_size * channels as usize];
             let rust_ret = rust_dec
-                .decode_float(
-                    &packet[..packet_len as usize],
-                    &mut rust_f32,
-                    frame_size as i32,
-                    false,
-                )
+                .decode_float(Input::Packet(&packet[..packet_len as usize]), &mut rust_f32)
                 .unwrap();
             let c_ret = unsafe {
                 opus_projection_decode_float(
@@ -921,12 +912,7 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
             let mut rust_i24 = vec![0i32; frame_size * channels as usize];
             let mut c_i24 = vec![0i32; frame_size * channels as usize];
             let rust_ret = rust_dec
-                .decode24(
-                    &packet[..packet_len as usize],
-                    &mut rust_i24,
-                    frame_size as i32,
-                    false,
-                )
+                .decode24(Input::Packet(&packet[..packet_len as usize]), &mut rust_i24)
                 .unwrap();
             let c_ret = unsafe {
                 opus_projection_decode24(
@@ -1015,8 +1001,7 @@ fn projection_plc_and_fec_parity_with_c() {
     unsafe { opus_projection_encoder_destroy(c_enc) };
 
     let mut rust_dec =
-        OpusProjectionDecoder::new(SampleRate::Hz48000, channels, streams, coupled, &matrix)
-            .unwrap();
+        projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
     let mut c_dec_error = 0i32;
     let c_dec = unsafe {
         opus_projection_decoder_create(
@@ -1037,12 +1022,7 @@ fn projection_plc_and_fec_parity_with_c() {
     let mut rust_tmp = vec![0i16; frame_size * channels as usize];
     let mut c_tmp = vec![0i16; frame_size * channels as usize];
     let rust_ret = rust_dec
-        .decode(
-            &packet0[..len0 as usize],
-            &mut rust_tmp,
-            frame_size as i32,
-            false,
-        )
+        .decode(Input::Packet(&packet0[..len0 as usize]), &mut rust_tmp)
         .unwrap();
     let c_ret = unsafe {
         opus_projection_decode(
@@ -1058,7 +1038,7 @@ fn projection_plc_and_fec_parity_with_c() {
 
     let mut rust_plc = vec![0i16; frame_size * channels as usize];
     let mut c_plc = vec![0i16; frame_size * channels as usize];
-    let rust_plc_ret = rust_dec.decode(&[], &mut rust_plc, 960, false).unwrap();
+    let rust_plc_ret = rust_dec.decode(Input::Lost, &mut rust_plc).unwrap();
     let c_plc_ret =
         unsafe { opus_projection_decode(c_dec, core::ptr::null(), 0, c_plc.as_mut_ptr(), 960, 0) };
     assert_eq!(rust_plc_ret as i32, c_plc_ret);
@@ -1069,8 +1049,7 @@ fn projection_plc_and_fec_parity_with_c() {
     unsafe { opus_projection_decoder_destroy(c_dec) };
 
     let mut rust_fec_dec =
-        OpusProjectionDecoder::new(SampleRate::Hz48000, channels, streams, coupled, &matrix)
-            .unwrap();
+        projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
     let mut c_dec_error = 0i32;
     let c_fec_dec = unsafe {
         opus_projection_decoder_create(
@@ -1091,12 +1070,7 @@ fn projection_plc_and_fec_parity_with_c() {
     let mut rust_fec = vec![0i16; frame_size * channels as usize];
     let mut c_fec = vec![0i16; frame_size * channels as usize];
     let rust_fec_ret = rust_fec_dec
-        .decode(
-            &packet1[..len1 as usize],
-            &mut rust_fec,
-            frame_size as i32,
-            true,
-        )
+        .decode(Input::Fec(&packet1[..len1 as usize]), &mut rust_fec)
         .unwrap();
     let c_fec_ret = unsafe {
         opus_projection_decode(

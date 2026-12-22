@@ -5,7 +5,7 @@
 pub struct ProjectionMatrixDef {
     pub rows: i32,
     pub cols: i32,
-    pub gain: i32,
+    pub gain: i16,
     pub data: &'static [i16],
 }
 
