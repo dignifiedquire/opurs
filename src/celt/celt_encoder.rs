@@ -2466,7 +2466,7 @@ pub fn celt_encode_with_ec<'b>(
     #[cfg(feature = "qext")]
     let mut qext_dual_stereo: i32 = 0;
     #[cfg(feature = "qext")]
-    let mut qext_mode: Option<crate::celt::modes::OpusCustomMode> = None;
+    let mut qext_mode: Option<OpusCustomMode> = None;
     #[cfg(feature = "qext")]
     let mut qext_band_e = [0.0f32; 2 * NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
