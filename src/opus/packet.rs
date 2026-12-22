@@ -453,6 +453,24 @@ pub fn opus_packet_parse_impl(
 }
 
 /// A single unit of transmitted Opus data, parsed into frames and padding borrowed from its bytes.
+///
+/// # Examples
+///
+/// ```
+/// use opurs::{Application, Channels, Encoder, Mode, SampleRate, packet::Packet};
+///
+/// let rate = SampleRate::Hz48000;
+/// let mut encoder = Encoder::new(rate, Channels::Mono, Application::RestrictedLowDelay)?;
+/// let mut data = [0u8; 1500];
+/// let len = encoder.encode(&[0i16; 960], &mut data)?;
+///
+/// let packet = Packet::parse(&data[..len])?;
+/// assert_eq!(packet.mode(), Mode::CeltOnly);
+/// assert_eq!(packet.channels(), Channels::Mono);
+/// assert_eq!(packet.frames().len(), 1);
+/// assert_eq!(packet.samples(rate), 960);
+/// # Ok::<(), opurs::Error>(())
+/// ```
 #[derive(Clone)]
 pub struct Packet<'a> {
     toc: u8,

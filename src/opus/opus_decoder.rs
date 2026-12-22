@@ -67,6 +67,30 @@ impl<'a> Input<'a> {
 #[repr(C)]
 /// A codec state decoding Opus packets into mono or stereo audio.
 ///
+/// # Examples
+///
+/// ```
+/// use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
+///
+/// let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)?;
+/// let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Stereo)?;
+/// let mut packet = [0u8; 1500];
+/// let mut pcm = [0i16; 2 * 960];
+///
+/// let len = encoder.encode(&pcm, &mut packet)?;
+/// let samples = decoder.decode(Input::Packet(&packet[..len]), &mut pcm)?;
+/// assert_eq!(samples, 960);
+///
+/// // A lost packet is concealed for the duration of the output, here 10 ms.
+/// assert_eq!(decoder.decode(Input::Lost, &mut pcm[..2 * 480])?, 480);
+///
+/// // The packet after a lost one recovers it from its FEC data, and is then decoded itself.
+/// let len = encoder.encode(&pcm, &mut packet)?;
+/// decoder.decode(Input::Fec(&packet[..len]), &mut pcm)?;
+/// decoder.decode(Input::Packet(&packet[..len]), &mut pcm)?;
+/// # Ok::<(), opurs::Error>(())
+/// ```
+///
 /// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
     pub(crate) celt_dec: OpusCustomDecoder,
@@ -90,10 +114,14 @@ pub struct Decoder {
     pub(crate) ignore_extensions: bool,
 }
 impl Decoder {
+    /// Returns the channel count of the output.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn channels(&self) -> Channels {
         self.channels
     }
+    /// Creates a decoder producing audio at `sample_rate`.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Decoder, Error> {
         let fs = i32::from(sample_rate);
@@ -330,7 +358,11 @@ impl Decoder {
         Ok(ret as usize)
     }
 
-    /// Return decoded sample count for a packet using the decoder sample rate.
+    /// Returns the samples per channel in `packet` at the decoder's sample rate.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidPacket`] if `packet` is malformed.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_get_nb_samples
     pub fn nb_samples(&self, packet: &[u8]) -> Result<usize, Error> {
@@ -361,11 +393,15 @@ impl Decoder {
         self.bandwidth
     }
 
+    /// Returns the sample rate of the output.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn sample_rate(&self) -> SampleRate {
         self.fs
     }
 
+    /// Returns the range coder state after the last packet.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn final_range(&self) -> u32 {
         self.range_final
@@ -392,11 +428,15 @@ impl Decoder {
         self.last_packet_duration as usize
     }
 
+    /// Sets whether intensity stereo may invert the phase of a channel.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.celt_dec.disable_inv = i32::from(phase_inversion);
     }
 
+    /// Returns the phase inversion setting.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.celt_dec.disable_inv != 0 {
@@ -406,6 +446,10 @@ impl Decoder {
         }
     }
 
+    /// Sets the complexity.
+    ///
+    /// With the DNN features, it enables deep PLC from 5, LACE at 6 and NoLACE from 7.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         let complexity = i32::from(complexity.get());
@@ -413,16 +457,22 @@ impl Decoder {
         self.celt_dec.complexity = complexity;
     }
 
+    /// Returns the complexity.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn complexity(&self) -> Complexity {
         Complexity::saturating_from(self.complexity)
     }
 
+    /// Sets whether the decoder reads the extensions in packet padding.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_extensions(&mut self, extensions: Extensions) {
         self.ignore_extensions = extensions == Extensions::Disabled;
     }
 
+    /// Returns the extension setting.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn extensions(&self) -> Extensions {
         if self.ignore_extensions {
@@ -432,11 +482,10 @@ impl Decoder {
         }
     }
 
-    /// Enable or disable OSCE bandwidth extension (BWE).
+    /// Sets whether OSCE extends wideband SILK audio to fullband.
     ///
-    /// When enabled and conditions are met (complexity >= 4, 48kHz output,
-    /// 16kHz internal, SILK-only mode), the decoder extends SILK wideband
-    /// audio to fullband using a neural network.
+    /// The extension runs only at complexity 4 and above, with 48 kHz output.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
     pub fn set_osce_bwe(&mut self, bwe: OsceBwe) {
@@ -472,9 +521,12 @@ impl Decoder {
         Ok(())
     }
 
-    /// Load DNN models from an external binary weight blob.
+    /// Loads the deep PLC and OSCE models from a weight blob in the upstream "DNNw" format.
     ///
-    /// The blob must be in the upstream "DNNw" format.
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `data` is not a weight blob, and [`Error::InternalError`] if it
+    /// lacks a model.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
@@ -503,7 +555,7 @@ impl Decoder {
         Ok(())
     }
 
-    /// Reset decoder state to the post-init baseline.
+    /// Clears the state carried between packets, keeping the settings.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn reset(&mut self) {
