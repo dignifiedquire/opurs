@@ -724,7 +724,7 @@ fn compute_theta(
     lm: i32,
     stereo: i32,
     fill: &mut i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) {
     let mut itheta: i32 = 0;
     #[cfg(feature = "qext")]
@@ -1004,7 +1004,7 @@ fn quant_band_n1(
     y: Option<&mut [f32]>,
     mut _b: i32,
     lowband_out: Option<&mut [f32]>,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) -> u32 {
     let encode = ctx.encode;
     let _stereo = if y.is_some() { 1 } else { 0 };
@@ -1068,7 +1068,7 @@ fn quant_partition(
     mut lm: i32,
     gain: f32,
     mut fill: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) -> u32 {
     let b0 = blocks;
     let mut cm: u32;
@@ -1407,7 +1407,7 @@ fn cubic_quant_partition(
     mut n: i32,
     mut b: i32,
     blocks: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     mut lm: i32,
     gain: f32,
     resynth: i32,
@@ -1497,7 +1497,7 @@ fn quant_band(
     gain: f32,
     lowband_scratch: Option<&mut [f32]>,
     mut fill: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) -> u32 {
     let n0 = n;
     let mut n_b = n;
@@ -1654,7 +1654,7 @@ fn quant_band_stereo(
     lowband_out: Option<&mut [f32]>,
     lowband_scratch: Option<&mut [f32]>,
     mut fill: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
 ) -> u32 {
     let mut cm: u32;
     let mut mbits: i32;
@@ -2059,7 +2059,7 @@ pub fn quant_all_bands<'a>(
     tf_res: &mut [i32],
     total_bits: i32,
     mut balance: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     lm: i32,
     coded_bands: i32,
     seed: &mut u32,

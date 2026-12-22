@@ -1092,7 +1092,7 @@ fn tf_encode(
     tf_res: &mut [i32],
     lm: i32,
     mut tf_select: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
 ) {
     let mut curr: i32;
     let mut i: i32;
@@ -2382,7 +2382,7 @@ pub fn celt_encode_with_ec<'b>(
     let mut c: i32;
 
     let mut bits: i32;
-    let mut _enc: EcEnc = EcEnc {
+    let mut _enc: EcEnc<'_> = EcEnc {
         buf: &mut [],
         storage: 0,
         end_offs: 0,

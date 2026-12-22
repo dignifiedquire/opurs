@@ -714,7 +714,7 @@ fn tf_decode(
     is_transient: i32,
     tf_res: &mut [i32],
     lm: i32,
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
 ) {
     let mut curr: i32;
     let mut tf_select: i32;
@@ -1381,7 +1381,7 @@ pub fn celt_decode_with_ec(
     data: Option<&[u8]>,
     pcm: &mut [f32],
     mut frame_size: i32,
-    dec: Option<&mut EcDec>,
+    dec: Option<&mut EcDec<'_>>,
     accum: i32,
     #[cfg(feature = "deep-plc")] lpcnet: Option<&mut crate::dnn::lpcnet::LPCNetPLCState>,
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
@@ -1616,7 +1616,7 @@ fn celt_decode_body(
     st: &mut OpusCustomDecoder,
     pcm: &mut [f32],
     frame_size: i32,
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
     accum: i32,
     channels: i32,
     coded_channels: i32,
@@ -1794,7 +1794,7 @@ fn celt_decode_body(
     #[cfg(feature = "qext")]
     let mut ext_dec_buf: Vec<u8>;
     #[cfg(feature = "qext")]
-    let mut ext_dec: EcDec;
+    let mut ext_dec: EcDec<'_>;
     #[cfg(feature = "qext")]
     let qext_mode: Option<OpusCustomMode>;
     #[cfg(feature = "qext")]

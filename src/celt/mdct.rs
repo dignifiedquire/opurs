@@ -50,7 +50,7 @@ fn post_rotate(yp0: &mut [Complex<f32>], yp1: &mut [Complex<f32>], trig: &[f32],
 /// Upstream C: celt/mdct.c:clt_mdct_forward_c
 #[inline]
 pub fn mdct_forward(
-    l: &MdctLookup,
+    l: &MdctLookup<'_>,
     input: &[f32],
     out: &mut [f32],
     window: &[f32],
@@ -58,7 +58,7 @@ pub fn mdct_forward(
     shift: usize,
     output_stride: usize,
 ) {
-    let st: &KissFftState = l.kfft[shift];
+    let st: &KissFftState<'_> = l.kfft[shift];
     let scale = st.scale;
     let trig = l.trig[shift];
     let n = l.n >> shift;
@@ -177,7 +177,7 @@ pub fn mdct_forward(
 /// Upstream C: celt/mdct.c:clt_mdct_backward_c
 #[inline]
 pub fn mdct_backward(
-    l: &MdctLookup,
+    l: &MdctLookup<'_>,
     input: &[f32],
     out: &mut [f32],
     window: &[f32],
