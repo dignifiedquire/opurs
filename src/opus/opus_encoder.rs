@@ -3661,7 +3661,12 @@ mod tests {
                         } else {
                             0.01
                         };
-                        burst * noise + pulses
+                        let tone = (phase as f32 * std::f32::consts::TAU / 50.0).sin() / 4.0;
+                        if i % 40 < 20 {
+                            burst * noise + pulses
+                        } else {
+                            tone
+                        }
                     })
                     .collect();
                 let (mut expected, mut actual) = ([0; 1500], [0; 1500]);
