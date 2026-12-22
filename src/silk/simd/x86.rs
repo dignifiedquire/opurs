@@ -1271,6 +1271,15 @@ fn silk_index_to_selector(index: i32) -> __m128i {
     )
 }
 
+/// The byte shuffle selector that keeps every lane in place.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn silk_identity_selector() -> __m128i {
+    _mm_set_epi8(
+        0xF, 0xE, 0xD, 0xC, 0xB, 0xA, 0x9, 0x8, 0x7, 0x6, 0x5, 0x4, 0x3, 0x2, 0x1, 0x0,
+    )
+}
+
 /// Extract the winner's value from a 4-lane vector using the selector.
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1279,133 +1288,22 @@ fn silk_select_winner(num: __m128i, selector: __m128i) -> i32 {
 }
 
 /// Short-term prediction for 4 states simultaneously (SoA layout).
-/// buf32[idx] is the most recent sample; we go backwards from there.
-/// coef16[0] pairs with buf32[idx], coef16[1] with buf32[idx-1], etc.
+///
+/// `coefs_q28` holds the coefficients shifted left by 16, the one for the oldest sample first.
 #[target_feature(enable = "avx2")]
+#[inline]
 fn silk_noise_shape_quantizer_short_prediction_x4(
-    buf32: &[__m128i],
-    idx: usize,
-    coef16: &[i16],
-    order: i32,
+    samples: &[__m128i],
+    coefs_q28: &[__m256i],
 ) -> __m128i {
-    debug_assert!(order == 10 || order == 16);
+    debug_assert!(coefs_q28.len() == 10 || coefs_q28.len() == 16);
+    debug_assert_eq!(samples.len(), coefs_q28.len());
 
     // Avoids introducing a bias because silk_smlawb() always rounds to -inf
-    let mut out = _mm256_set1_epi32(order >> 1);
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx]),
-            _mm256_set1_epi32((coef16[0] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 1]),
-            _mm256_set1_epi32((coef16[1] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 2]),
-            _mm256_set1_epi32((coef16[2] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 3]),
-            _mm256_set1_epi32((coef16[3] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 4]),
-            _mm256_set1_epi32((coef16[4] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 5]),
-            _mm256_set1_epi32((coef16[5] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 6]),
-            _mm256_set1_epi32((coef16[6] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 7]),
-            _mm256_set1_epi32((coef16[7] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 8]),
-            _mm256_set1_epi32((coef16[8] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 9]),
-            _mm256_set1_epi32((coef16[9] as i32) << 16),
-        ),
-    );
-
-    if order == 16 {
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 10]),
-                _mm256_set1_epi32((coef16[10] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 11]),
-                _mm256_set1_epi32((coef16[11] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 12]),
-                _mm256_set1_epi32((coef16[12] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 13]),
-                _mm256_set1_epi32((coef16[13] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 14]),
-                _mm256_set1_epi32((coef16[14] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 15]),
-                _mm256_set1_epi32((coef16[15] as i32) << 16),
-            ),
-        );
+    let mut out = _mm256_set1_epi32(coefs_q28.len() as i32 >> 1);
+    for (&sample, &coef_q28) in samples.iter().zip(coefs_q28) {
+        let product = _mm256_mul_epi32(_mm256_cvtepi32_epi64(sample), coef_q28);
+        out = _mm256_add_epi32(out, product);
     }
     silk_cvtepi64_epi32_high(out)
 }
@@ -1492,6 +1390,10 @@ struct NsqDelDecAvx2 {
     /// The states are in the low halves of the 64-bit lanes, and the high halves are arbitrary.
     s_ar2_q14: [__m256i; MAX_SHAPE_LPC_ORDER as usize],
     samples: [NsqDelDecSampleAvx2; DECISION_DELAY as usize],
+    /// For each delayed sample, the byte selector from its lanes to the current states.
+    ///
+    /// A replaced state changes these instead of every field of every delayed sample.
+    origins: [__m128i; DECISION_DELAY as usize],
 }
 
 impl NsqDelDecAvx2 {
@@ -1506,6 +1408,7 @@ impl NsqDelDecAvx2 {
             diff_q14: _mm_setzero_si128(),
             s_ar2_q14: [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER as usize],
             samples: [NsqDelDecSampleAvx2::new_zeroed(); DECISION_DELAY as usize],
+            origins: [silk_identity_selector(); DECISION_DELAY as usize],
         }
     }
 }
@@ -1546,6 +1449,11 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
     let mut pred_lag_ptr_idx = (nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2) as usize;
     let gain_q10 = gain_q16 >> 6;
     let warping_q32 = _mm256_set1_epi32(warping_q16 << 16);
+    let mut a_q28 = [_mm256_setzero_si256(); NSQ_LPC_BUF_LENGTH];
+    let a_q28 = &mut a_q28[..predict_lpcorder as usize];
+    for (shifted, &a_q12) in a_q28.iter_mut().zip(a_q12.iter().rev()) {
+        *shifted = _mm256_set1_epi32((a_q12 as i32) << 16);
+    }
     let mut ar_shp_q29 = [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER as usize];
     for (shifted, &ar_shp_q13) in ar_shp_q29.iter_mut().zip(ar_shp_q13) {
         *shifted = _mm256_set1_epi32((ar_shp_q13 as i32) << 16);
@@ -1598,10 +1506,8 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
 
         // Short-term prediction
         let lpc_pred_q14 = silk_noise_shape_quantizer_short_prediction_x4(
-            &ps_del_dec.s_lpc_q14,
-            NSQ_LPC_BUF_LENGTH - 1 + _i,
-            a_q12,
-            predict_lpcorder,
+            &ps_del_dec.s_lpc_q14[NSQ_LPC_BUF_LENGTH - a_q28.len() + _i..][..a_q28.len()],
+            a_q28,
         );
         let lpc_pred_q14 = _mm_slli_epi32(lpc_pred_q14, 4); // Q10 -> Q14
 
@@ -1732,7 +1638,11 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
         let last_smple_idx = (*smpl_buf_idx + decision_delay) % DECISION_DELAY;
 
         // Copy last sample fields to avoid borrow conflicts when mutating ps_del_dec.samples below
-        let last_rand_state = ps_del_dec.samples[last_smple_idx as usize].rand_state;
+        let last_origin = ps_del_dec.origins[last_smple_idx as usize];
+        let last_rand_state = _mm_shuffle_epi8(
+            ps_del_dec.samples[last_smple_idx as usize].rand_state,
+            last_origin,
+        );
         let last_q_q10 = ps_del_dec.samples[last_smple_idx as usize].q_q10;
         let last_xq_q14 = ps_del_dec.samples[last_smple_idx as usize].xq_q14;
         let last_shape_q14 = ps_del_dec.samples[last_smple_idx as usize].shape_q14;
@@ -1772,14 +1682,12 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
                 (0xFFu32 << ((rdmax_ind as u32) << 3)) as i32,
             ));
             let tmp0 = _mm_blendv_epi8(
-                _mm_set_epi8(
-                    0xF, 0xE, 0xD, 0xC, 0xB, 0xA, 0x9, 0x8, 0x7, 0x6, 0x5, 0x4, 0x3, 0x2, 0x1, 0x0,
-                ),
+                silk_identity_selector(),
                 silk_index_to_selector(rdmin_ind),
                 tmp1,
             );
-            for t in _i..MAX_SUB_FRAME_LENGTH + NSQ_LPC_BUF_LENGTH {
-                ps_del_dec.s_lpc_q14[t] = _mm_shuffle_epi8(ps_del_dec.s_lpc_q14[t], tmp0);
+            for s_lpc_q14 in &mut ps_del_dec.s_lpc_q14[_i..][..NSQ_LPC_BUF_LENGTH] {
+                *s_lpc_q14 = _mm_shuffle_epi8(*s_lpc_q14, tmp0);
             }
             ps_del_dec.seed = _mm_shuffle_epi8(ps_del_dec.seed, tmp0);
             ps_del_dec.seed_init = _mm_shuffle_epi8(ps_del_dec.seed_init, tmp0);
@@ -1791,15 +1699,8 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
             for s_ar2_q14 in &mut ps_del_dec.s_ar2_q14 {
                 *s_ar2_q14 = _mm256_permutevar8x32_epi32(*s_ar2_q14, ar2_mask);
             }
-            for t in 0..DECISION_DELAY as usize {
-                ps_del_dec.samples[t].rand_state =
-                    _mm_shuffle_epi8(ps_del_dec.samples[t].rand_state, tmp0);
-                ps_del_dec.samples[t].q_q10 = _mm_shuffle_epi8(ps_del_dec.samples[t].q_q10, tmp0);
-                ps_del_dec.samples[t].xq_q14 = _mm_shuffle_epi8(ps_del_dec.samples[t].xq_q14, tmp0);
-                ps_del_dec.samples[t].pred_q15 =
-                    _mm_shuffle_epi8(ps_del_dec.samples[t].pred_q15, tmp0);
-                ps_del_dec.samples[t].shape_q14 =
-                    _mm_shuffle_epi8(ps_del_dec.samples[t].shape_q14, tmp0);
+            for origin in &mut ps_del_dec.origins {
+                *origin = _mm_shuffle_epi8(*origin, tmp0);
             }
             let perm_mask = _mm256_castsi128_si256(_mm_blendv_epi8(
                 _mm_set_epi32(0x3, 0x2, 0x1, 0x0),
@@ -1817,6 +1718,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
 
         // Write samples from winner to output and long-term filter states
         if subfr > 0 || _i as i32 >= decision_delay {
+            let winner_selector = _mm_shuffle_epi8(last_origin, winner_selector);
             pulses[pulses_off + _i - decision_delay as usize] =
                 silk_rshift_round(silk_select_winner(last_q_q10, winner_selector), 10) as i8;
             nsq.xq[pxq_off + _i - decision_delay as usize] = silk_sat16(silk_sar_round_smulww(
@@ -1847,6 +1749,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
         ps_sample.pred_q15 = _mm256_castsi256_si128(ss_lpc_exc_q14);
         ps_sample.shape_q14 = _mm256_castsi256_si128(ss_s_ltp_shp_q14);
         ps_sample.rand_state = ps_del_dec.seed;
+        ps_del_dec.origins[*smpl_buf_idx as usize] = silk_identity_selector();
         delayed_gain_q10[*smpl_buf_idx as usize] = gain_q10;
     }
 
@@ -2102,6 +2005,10 @@ pub fn silk_nsq_del_dec_avx2(
                     for ii in 0..decision_delay {
                         last_smple_idx = (last_smple_idx + DECISION_DELAY - 1) % DECISION_DELAY;
                         let ps_sample = &ps_del_dec.samples[last_smple_idx as usize];
+                        let winner_selector = _mm_shuffle_epi8(
+                            ps_del_dec.origins[last_smple_idx as usize],
+                            winner_selector,
+                        );
                         pulses[(pulses_off as isize + (ii - decision_delay) as isize) as usize] =
                             silk_rshift_round(
                                 silk_select_winner(ps_sample.q_q10, winner_selector),
@@ -2206,6 +2113,8 @@ pub fn silk_nsq_del_dec_avx2(
     for ii in 0..decision_delay {
         last_smple_idx = (last_smple_idx + DECISION_DELAY - 1) % DECISION_DELAY;
         let ps_sample = &ps_del_dec.samples[last_smple_idx as usize];
+        let winner_selector =
+            _mm_shuffle_epi8(ps_del_dec.origins[last_smple_idx as usize], winner_selector);
 
         pulses[(pulses_off as isize + (ii - decision_delay) as isize) as usize] =
             silk_rshift_round(silk_select_winner(ps_sample.q_q10, winner_selector), 10) as i8;
