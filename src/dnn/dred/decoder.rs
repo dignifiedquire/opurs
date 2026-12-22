@@ -70,7 +70,7 @@ impl Dred {
 /// let mut encoder = Encoder::new(rate, Channels::Mono, Application::Voip)?;
 /// encoder.set_bitrate(Bitrate::try_from(32_000)?);
 /// encoder.set_dred_duration(DredDuration::try_from(10)?);
-/// encoder.set_packet_loss_perc(PacketLoss::try_from(20)?);
+/// encoder.set_packet_loss(PacketLoss::try_from(20)?);
 ///
 /// // Encodes 500 ms of a tone in 20 ms frames, keeping the last packet.
 /// let tone: Vec<i16> = (0..8000)
