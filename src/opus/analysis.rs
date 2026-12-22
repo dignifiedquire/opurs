@@ -673,7 +673,7 @@ fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_l
 /// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
 /// matter.
 fn downmix_and_resample(
-    input: &DownmixInput,
+    input: &DownmixInput<'_>,
     y: &mut [f32],
     s: &mut [f32; 3],
     buf: &mut [f32],
@@ -999,7 +999,7 @@ pub const LEAKAGE_SLOPE: f32 = 2.0f32;
 fn tonality_analysis(
     tonal: &mut TonalityAnalysisState,
     celt_mode: &OpusCustomMode,
-    input: &DownmixInput,
+    input: &DownmixInput<'_>,
     mut len: i32,
     mut offset: i32,
     c1: i32,
@@ -1677,7 +1677,7 @@ impl TonalityAnalysisState {
     pub fn run_analysis(
         &mut self,
         celt_mode: &OpusCustomMode,
-        input: Option<&DownmixInput>,
+        input: Option<&DownmixInput<'_>>,
         mut analysis_frame_size: i32,
         frame_size: i32,
         c1: i32,
