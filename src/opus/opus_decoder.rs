@@ -476,6 +476,10 @@ impl Decoder {
     ///
     /// The blob must be in the upstream "DNNw" format.
     ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `data` does not parse or a model fails to build from it.
+    ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
@@ -488,19 +492,20 @@ impl Decoder {
         &mut self,
         arrays: &[crate::dnn::nnet::WeightArray],
     ) -> Result<(), Error> {
-        if !self.lpcnet.load_model(arrays) {
-            return Err(Error::InternalError);
-        }
+        let plc_loaded = self.lpcnet.load_model(arrays);
+        // Upstream loads the OSCE models even after the PLC models fail, and a failed OSCE load
+        // disables OSCE.
         #[cfg(feature = "osce")]
-        {
-            if !crate::dnn::osce::osce_load_models_from_arrays(
-                &mut self.silk_dec.osce_model,
-                arrays,
-            ) {
-                return Err(Error::InternalError);
-            }
+        let osce_loaded =
+            crate::dnn::osce::osce_load_models_from_arrays(&mut self.silk_dec.osce_model, arrays);
+        #[cfg(not(feature = "osce"))]
+        let osce_loaded = true;
+        // Upstream signals this failure with 1, a value outside the Opus error codes.
+        if plc_loaded && osce_loaded {
+            Ok(())
+        } else {
+            Err(Error::BadArg)
         }
-        Ok(())
     }
 
     /// Reset decoder state to the post-init baseline.

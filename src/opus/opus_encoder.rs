@@ -703,6 +703,10 @@ impl Encoder {
     ///
     /// The blob must be in the upstream "DNNw" format.
     ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `data` does not parse or a model fails to build from it.
+    ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
@@ -716,7 +720,7 @@ impl Encoder {
         arrays: &[crate::dnn::nnet::WeightArray],
     ) -> Result<(), Error> {
         if !self.dred_encoder.load_model(arrays) {
-            return Err(Error::InternalError);
+            return Err(Error::BadArg);
         }
         Ok(())
     }
