@@ -2210,7 +2210,7 @@ pub fn quant_all_bands<'a>(
 
         let mut x_cm: u32;
         let mut y_cm: u32;
-        // The start of the values to fold from, in the norm buffer.
+        // `lowband` is where the band's folding source starts in the norm buffer.
         let lowband = if lowband_offset != 0
             && (spread != SPREAD_AGGRESSIVE || blocks > 1 || tf_change < 0)
         {
@@ -2239,7 +2239,7 @@ pub fn quant_all_bands<'a>(
             x_cm = y_cm;
             None
         };
-        // The band's position in the norm buffer.
+        // `out` is where the band's own values start in the norm buffer.
         let out = band_start - norm_offset;
         if dual_stereo != 0 && i == intensity {
             dual_stereo = 0;
