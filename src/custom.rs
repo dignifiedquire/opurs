@@ -1,5 +1,6 @@
 //! The Opus Custom codec: CELT frames without the Opus layer.
 
+use std::fmt;
 #[cfg(feature = "internals")]
 use std::mem;
 
@@ -40,6 +41,15 @@ pub struct Encoder {
     celt: OpusCustomEncoder,
     /// Scratch for samples converted to float.
     buf: Vec<f32>,
+}
+
+impl fmt::Debug for Encoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Encoder")
+            .field("sample_rate", &self.celt.mode.fs)
+            .field("channels", &self.celt.channels)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Encoder {
@@ -159,6 +169,7 @@ impl Encoder {
     }
 
     /// Returns the input bit depth.
+    #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         LsbDepth::saturating_from(self.celt.lsb_depth)
     }
@@ -175,6 +186,7 @@ impl Encoder {
     }
 
     /// Returns the range coder state after the last packet.
+    #[must_use]
     pub fn final_range(&self) -> u32 {
         self.celt.rng
     }
@@ -199,6 +211,15 @@ pub struct Decoder {
     celt: OpusCustomDecoder,
     /// Scratch for decoded float samples.
     buf: Vec<f32>,
+}
+
+impl fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decoder")
+            .field("sample_rate", &self.celt.mode.fs)
+            .field("channels", &self.celt.channels)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Decoder {
@@ -297,6 +318,7 @@ impl Decoder {
     }
 
     /// Returns the range coder state after the last packet.
+    #[must_use]
     pub fn final_range(&self) -> u32 {
         self.celt.rng
     }

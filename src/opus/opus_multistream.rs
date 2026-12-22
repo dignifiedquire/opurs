@@ -66,24 +66,28 @@ impl Layout {
 
     /// Returns the channel count.
     #[inline]
+    #[must_use]
     pub fn channels(&self) -> usize {
         self.mapping.len()
     }
 
     /// Returns the stream count.
     #[inline]
+    #[must_use]
     pub fn streams(&self) -> usize {
         usize::from(self.nb_streams)
     }
 
     /// Returns the number of stereo streams.
     #[inline]
+    #[must_use]
     pub fn coupled_streams(&self) -> usize {
         usize::from(self.nb_coupled_streams)
     }
 
     /// Returns the decoded channel of each channel, or 255 for a silent one.
     #[inline]
+    #[must_use]
     pub fn mapping(&self) -> &[u8] {
         &self.mapping
     }

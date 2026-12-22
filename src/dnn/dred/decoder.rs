@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `dnn/dred_decoder.c`, `dnn/dred_decoder.h`
 
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 use super::{
     coding::compute_quantizer,
@@ -36,6 +36,12 @@ pub struct Dred {
     pub(crate) dred_offset: i32,
 }
 
+impl fmt::Debug for Dred {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Dred").finish_non_exhaustive()
+    }
+}
+
 impl Default for Dred {
     fn default() -> Self {
         Self::new()
@@ -44,6 +50,7 @@ impl Default for Dred {
 
 impl Dred {
     /// Creates a state without redundancy.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             fec_features: [0.0; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
@@ -101,6 +108,14 @@ impl Dred {
 pub struct DredDecoder {
     pub(crate) model: Arc<RDOVAEDec>,
     pub(crate) loaded: bool,
+}
+
+impl fmt::Debug for DredDecoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DredDecoder")
+            .field("loaded", &self.loaded)
+            .finish_non_exhaustive()
+    }
 }
 
 impl DredDecoder {

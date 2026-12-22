@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
-use std::mem;
+use std::{fmt, mem};
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
@@ -150,10 +150,20 @@ pub struct Decoder {
     /// The float output of the integer decode calls.
     pcm_out: Vec<f32>,
 }
+
+impl fmt::Debug for Decoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Decoder")
+            .field("sample_rate", &self.sample_rate())
+            .field("channels", &self.channels)
+            .finish_non_exhaustive()
+    }
+}
 impl Decoder {
     /// Returns the channel count of the output.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn channels(&self) -> Channels {
         self.channels
     }
@@ -486,6 +496,7 @@ impl Decoder {
     /// Returns the output gain in Q8 dB.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn gain(&self) -> i16 {
         // `set_gain` is the only writer, so the gain fits `i16`.
         self.decode_gain as i16
@@ -494,6 +505,7 @@ impl Decoder {
     /// Returns the bandwidth of the last packet, or `None` before the first packet.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.bandwidth
     }
@@ -501,6 +513,7 @@ impl Decoder {
     /// Returns the sample rate of the output.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         self.fs
     }
@@ -508,6 +521,7 @@ impl Decoder {
     /// Returns the range coder state after the last packet.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn final_range(&self) -> u32 {
         self.range_final
     }
@@ -515,6 +529,7 @@ impl Decoder {
     /// Returns the pitch period of the last frame, in samples.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn pitch(&self) -> usize {
         let pitch = if self.prev_mode == Some(Mode::CeltOnly) {
             self.celt_dec.postfilter_period
@@ -528,6 +543,7 @@ impl Decoder {
     /// Returns the samples per channel of the last packet decoded or concealed.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn last_packet_duration(&self) -> usize {
         // Every write stores a frame size, never negative.
         self.last_packet_duration as usize
@@ -543,6 +559,7 @@ impl Decoder {
     /// Returns the phase inversion setting.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.celt_dec.disable_inv != 0 {
             PhaseInversion::Disabled
@@ -564,6 +581,7 @@ impl Decoder {
     /// Returns the complexity.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.complexity
     }
@@ -578,6 +596,7 @@ impl Decoder {
     /// Returns the extension setting.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
+    #[must_use]
     pub fn extensions(&self) -> Extensions {
         if self.ignore_extensions {
             Extensions::Disabled
@@ -600,6 +619,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "osce")]
+    #[must_use]
     pub fn osce_bwe(&self) -> OsceBwe {
         if self.dec_control.enable_osce_bwe {
             OsceBwe::Enabled
