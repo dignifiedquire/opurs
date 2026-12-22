@@ -80,8 +80,8 @@ pub struct OpusCustomDecoder {
     pub(crate) old_log_e: [f32; 2 * 21],  /* Size = 2*mode->nb_ebands */
     pub(crate) old_log_e2: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
     pub(crate) background_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
-    /// Scratch for the normalized spectrum of a frame and the decoding of its bands, or for the
-    /// concealment's pitch search and excitation filters. Every user writes the values it reads.
+    /// Scratch for a frame's spectrum and the decoding of its bands, for the concealment's pitch
+    /// search and excitation filters, or for deemphasis. Every user writes the values it reads.
     pub(crate) scratch: Vec<f32>,
     /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
     #[cfg(feature = "qext")]
@@ -452,9 +452,11 @@ fn deemphasis_stereo_simple(
     mem[1] = m1;
 }
 /// Channel `c` of the input is `n_i32` samples of `decode_mem` from `c * chan_stride + offset`.
+/// `scratch` holds at least `n_i32` values.
 ///
 /// Upstream C: celt/celt_decoder.c:deemphasis
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn deemphasis(
     decode_mem: &[f32],
     chan_stride: usize,
@@ -466,6 +468,7 @@ fn deemphasis(
     coef: &[f32],
     mem: &mut [f32],
     accum: i32,
+    scratch: &mut [f32],
 ) {
     let mut apply_downsampling: i32 = 0;
     #[cfg(feature = "qext")]
@@ -485,10 +488,7 @@ fn deemphasis(
         );
         return;
     }
-    // n_i32 max is 1920 (QEXT 96kHz).
-    const MAX_SCRATCH: usize = 1920;
-    debug_assert!((n_i32 as usize) <= MAX_SCRATCH);
-    let mut scratch = [0.0f32; MAX_SCRATCH];
+    let scratch = &mut scratch[..n_i32 as usize];
     let coef0: f32 = coef[0];
     let n_down: i32 = n_i32 / downsample;
     let mut c = 0;
@@ -1523,6 +1523,7 @@ pub fn celt_decode_with_ec(
                 &mode.preemph,
                 &mut st.preemph_mem_d,
                 accum,
+                &mut st.scratch,
             );
         }
         return frame_size / st.downsample;
@@ -2421,6 +2422,7 @@ fn celt_decode_body(
             &mode.preemph,
             &mut st.preemph_mem_d,
             accum,
+            &mut st.scratch,
         );
     }
     st.loss_duration = 0;
@@ -2514,6 +2516,7 @@ mod tests {
             &coef,
             &mut mem,
             0,
+            &mut [f32::NAN; 4],
         );
 
         let mut m = 0.0f32;
