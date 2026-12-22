@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::f32::consts::FRAC_1_SQRT_2;
 /// Upstream C: celt/kiss_fft.h:kiss_fft_cpx
 pub type KissFftCpx = num_complex::Complex32;
 /// Upstream C: celt/kiss_fft.h:kiss_twiddle_cpx
@@ -50,7 +51,7 @@ fn stage_twiddles<const R: usize, const N: usize>(
 /// Upstream C: celt/kiss_fft.c:kf_bfly2
 #[inline]
 fn kf_bfly2(fout: &mut [KissFftCpx], m: usize, n: i32) {
-    let tw: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let tw: f32 = FRAC_1_SQRT_2;
     /* We know that m==4 here because the radix-2 is just after a radix-4 */
     debug_assert_eq!(m, 4);
     debug_assert_eq!(fout.len(), n as usize * 8);

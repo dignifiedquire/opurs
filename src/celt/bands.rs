@@ -2,8 +2,14 @@
 //!
 //! Upstream C: `celt/bands.c`
 
+#[cfg(not(feature = "qext"))]
+use core::marker::PhantomData;
+use std::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
+
 #[cfg(feature = "qext")]
 use crate::celt::mathops::celt_cos_norm2;
+#[cfg(feature = "qext")]
+use crate::celt::modes::data_96000::NB_QEXT_BANDS;
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
@@ -85,7 +91,7 @@ struct BandCtx<'a, 'b> {
     #[cfg(feature = "qext")]
     cap: &'b [i32],
     #[cfg(not(feature = "qext"))]
-    _lifetime: core::marker::PhantomData<&'b mut ()>,
+    _lifetime: PhantomData<&'b mut ()>,
 }
 
 #[derive(Copy, Clone)]
@@ -411,7 +417,7 @@ pub(crate) fn anti_collapse(
             let ediff = if 0.0f32 > ediff { 0.0f32 } else { ediff };
             let mut r = 2.0f32 * celt_exp2(-ediff);
             if lm == 3 {
-                r *= std::f32::consts::SQRT_2;
+                r *= SQRT_2;
             }
             r = if thresh < r { thresh } else { r };
             r *= sqrt_1;
@@ -475,8 +481,8 @@ fn intensity_stereo(
 #[inline]
 fn stereo_split(x: &mut [f32], y: &mut [f32], n: i32) {
     for (xv, yv) in x[..n as usize].iter_mut().zip(y[..n as usize].iter_mut()) {
-        let l = std::f32::consts::FRAC_1_SQRT_2 * *xv;
-        let r = std::f32::consts::FRAC_1_SQRT_2 * *yv;
+        let l = FRAC_1_SQRT_2 * *xv;
+        let r = FRAC_1_SQRT_2 * *yv;
         *xv = l + r;
         *yv = r - l;
     }
@@ -672,8 +678,8 @@ pub(crate) fn haar1(x: &mut [f32], mut n0: i32, stride: i32) {
         for j in 0..n0 as usize {
             let idx0 = stride as usize * 2 * j + i;
             let idx1 = stride as usize * (2 * j + 1) + i;
-            let tmp1 = std::f32::consts::FRAC_1_SQRT_2 * x[idx0];
-            let tmp2 = std::f32::consts::FRAC_1_SQRT_2 * x[idx1];
+            let tmp1 = FRAC_1_SQRT_2 * x[idx0];
+            let tmp2 = FRAC_1_SQRT_2 * x[idx1];
             x[idx0] = tmp1 + tmp2;
             x[idx1] = tmp1 - tmp2;
         }
@@ -2094,7 +2100,7 @@ pub fn quant_all_bands<'a>(
     let theta_rdo_base: i32 =
         (encode != 0 && y_.is_some() && dual_stereo == 0 && complexity >= 8) as i32;
     #[cfg(feature = "qext")]
-    let extra_bands = end == crate::celt::modes::data_96000::NB_QEXT_BANDS as i32 || end == 2;
+    let extra_bands = end == NB_QEXT_BANDS as i32 || end == 2;
     #[cfg(feature = "qext")]
     let theta_rdo = if extra_bands { 0 } else { theta_rdo_base };
     #[cfg(not(feature = "qext"))]
@@ -2151,7 +2157,7 @@ pub fn quant_all_bands<'a>(
         #[cfg(feature = "qext")]
         cap,
         #[cfg(not(feature = "qext"))]
-        _lifetime: core::marker::PhantomData,
+        _lifetime: PhantomData,
     };
 
     for band in start_band..end_band {

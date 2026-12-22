@@ -2,8 +2,10 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
-use std::array;
+use std::{array, cmp, f64::consts::PI, mem};
 
+#[cfg(feature = "qext")]
+use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 use crate::{
     arch::Arch,
     celt::bands::{
@@ -1341,8 +1343,8 @@ fn median_of_5(x: &[f32]) -> f32 {
         t4 = x[4];
     }
     if t0 > t3 {
-        std::mem::swap(&mut t0, &mut t3);
-        std::mem::swap(&mut t1, &mut t4);
+        mem::swap(&mut t0, &mut t3);
+        mem::swap(&mut t1, &mut t4);
     }
     if t2 > t1 {
         if t1 < t3 {
@@ -1528,7 +1530,7 @@ fn dynalloc_analysis(
                 // energy is highly unreliable (high variance). For that reason,
                 // we take the max with the previous energy so that at least 2 bins
                 // are getting used.
-                for i in 0..std::cmp::min(8, end as usize) {
+                for i in 0..cmp::min(8, end as usize) {
                     band_log_e3[i] = if band_log_e2[(c * nb_ebands) as usize + i]
                         > old_band_e[(c * nb_ebands) as usize + i]
                     {
@@ -1696,9 +1698,8 @@ fn dynalloc_analysis(
         // Compensate for Opus' under-allocation on tones.
         if toneishness > 0.98 {
             // C multiplies in float, then divides by `M_PI` in double.
-            let freq_bin = (0.5
-                + f64::from(qext_scale as f32 * tone_freq * 120.0) / std::f64::consts::PI)
-                .floor() as i32;
+            let freq_bin =
+                (0.5 + f64::from(qext_scale as f32 * tone_freq * 120.0) / PI).floor() as i32;
             for i in start..end {
                 if freq_bin >= e_bands[i as usize] as i32
                     && freq_bin <= e_bands[(i + 1) as usize] as i32
@@ -1976,7 +1977,7 @@ pub(crate) fn run_prefilter(
             multiple += 1;
         }
         if tf > 0.006148 {
-            pitch_index = ((0.5 + 2.0 * std::f64::consts::PI * multiple as f64 / tf as f64) as i32)
+            pitch_index = ((0.5 + 2.0 * PI * multiple as f64 / tf as f64) as i32)
                 .min(COMBFILTER_MAXPERIOD - 2);
         } else {
             // If the pitch is too low, using a very high pitch will actually give
@@ -2528,7 +2529,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     // The main payload has at most 1275 bytes, plus any QEXT data.
     #[cfg(feature = "qext")]
     let packet_size_cap = if st.enable_qext != 0 {
-        crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP
+        QEXT_PACKET_SIZE_CAP
     } else {
         1275
     };
@@ -2622,7 +2623,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         eff_end = mode.eff_ebands;
     }
     // The scratch leaves the encoder while the encoder writes it.
-    let mut scratch = std::mem::take(&mut st.scratch);
+    let mut scratch = mem::take(&mut st.scratch);
     let (in_0, scratch_rest) = scratch.split_at_mut((coded_channels * (n_i32 + overlap)) as usize);
     let main_len = (channels * (n_i32 - overlap) / st.upsample) as usize;
     let overlap_len = (channels * overlap / st.upsample) as usize;
@@ -3481,7 +3482,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
             if let Some(toc) = toc {
                 *toc |= 0x03;
             }
-            let buf = std::mem::take(&mut enc.buf);
+            let buf = mem::take(&mut enc.buf);
             let frame_len = new_compressed_bytes as usize;
             buf.copy_within(..frame_len, header_bytes);
             let (header, rest) = buf.split_at_mut(header_bytes);

@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/mathops.c`
 
-use std::f32::consts::PI;
+use std::{f32::consts::PI, f64};
 
 use crate::silk::macros::EC_CLZ0;
 
@@ -152,7 +152,7 @@ pub(crate) fn celt_rsqrt_norm(x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_cos_norm
 #[inline]
 pub(crate) fn celt_cos_norm(x: f32) -> f32 {
-    (0.5 * std::f64::consts::PI * x as f64).cos() as f32
+    (0.5 * f64::consts::PI * x as f64).cos() as f32
 }
 
 /// Polynomial approximation of cos(PI/2 * x) using only even-powered terms.
@@ -226,6 +226,8 @@ pub fn celt_exp2(x: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use std::mem;
+
     use super::celt_maxabs16;
 
     #[test]
@@ -243,7 +245,7 @@ mod tests {
         assert_eq!(celt_maxabs16(&x), 6.0);
         for special in [f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -9.0] {
             for i in 0..x.len() {
-                let old = std::mem::replace(&mut x[i], special);
+                let old = mem::replace(&mut x[i], special);
                 assert_eq!(celt_maxabs16(&x).to_bits(), upstream(&x).to_bits());
                 x[i] = old;
             }
