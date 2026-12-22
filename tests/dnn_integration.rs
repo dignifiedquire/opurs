@@ -246,6 +246,22 @@ mod dred_tests {
     }
 
     #[test]
+    fn encoder_rejects_a_blob_missing_a_layer_with_bad_arg() {
+        let mut arrays = get_weights();
+        arrays.retain(|array| array.name != "enc_dense1_bias");
+        let mut enc = opurs::Encoder::new(
+            opurs::SampleRate::Hz48000,
+            opurs::Channels::Mono,
+            opurs::Application::Audio,
+        )
+        .unwrap();
+        assert_eq!(
+            enc.set_dnn_blob(&write_weights(&arrays)),
+            Err(opurs::Error::BadArg)
+        );
+    }
+
+    #[test]
     fn encoder_rejects_a_blob_with_a_negative_sparse_position() {
         let blob = setup_blob_with_negative_sparse_position("gdense1_weights_idx");
         let mut enc = opurs::Encoder::new(
@@ -348,6 +364,17 @@ fn encoder_load_dnn_weights() {
     assert!(
         enc.load_dnn_weights().is_ok(),
         "Encoder DNN weight load failed"
+    );
+}
+
+#[test]
+fn decoder_rejects_a_blob_missing_a_layer_with_bad_arg() {
+    let mut arrays = get_weights();
+    arrays.retain(|array| array.name != "plc_dense_in_bias");
+    let mut dec = opurs::Decoder::new(opurs::SampleRate::Hz48000, opurs::Channels::Mono).unwrap();
+    assert_eq!(
+        dec.set_dnn_blob(&write_weights(&arrays)),
+        Err(opurs::Error::BadArg)
     );
 }
 

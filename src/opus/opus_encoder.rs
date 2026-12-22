@@ -801,8 +801,7 @@ impl Encoder {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if `data` is not a weight blob, and [`Error::InternalError`] if it
-    /// holds no DRED model.
+    /// Returns [`Error::BadArg`] if `data` is not a weight blob or holds no DRED model.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
@@ -817,7 +816,7 @@ impl Encoder {
         arrays: &[crate::dnn::nnet::WeightArray],
     ) -> Result<(), Error> {
         if !self.dred_encoder.load_model(arrays) {
-            return Err(Error::InternalError);
+            return Err(Error::BadArg);
         }
         Ok(())
     }
