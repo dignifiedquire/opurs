@@ -32,7 +32,7 @@ const Q15ONE: f32 = 1.0;
 const VERY_SMALL: f32 = 1e-30;
 const CELT_SIG_SCALE: f32 = 32768.0;
 
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 #[repr(C)]
 pub struct OpusCustomDecoder {
     // TODO: a lot of the stuff from the mode should become constants
@@ -77,6 +77,9 @@ pub struct OpusCustomDecoder {
     pub(crate) old_log_e: [f32; 2 * 21],  /* Size = 2*mode->nb_ebands */
     pub(crate) old_log_e2: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
     pub(crate) background_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
+    /// Scratch for packet loss concealment: the pitch search, the excitation filters and the
+    /// prefilter fold.
+    pub(crate) plc_scratch: Vec<f32>,
     /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
     #[cfg(feature = "qext")]
     pub(crate) qext_scale: i32,
@@ -98,6 +101,19 @@ fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
 pub const PLC_PITCH_LAG_MAX: i32 = 720;
 pub const PLC_PITCH_LAG_MIN: i32 = 100;
 pub const DECODE_BUFFER_SIZE: usize = 2048;
+/// Scratch values the concealment's excitation filters need. The windowed autocorrelation and the
+/// IIR filter use it too, the filter for up to N + overlap + LPC_ORDER values.
+#[cfg(not(feature = "qext"))]
+const PLC_FILTER_SCRATCH_SIZE: usize = 2048 + LPC_ORDER;
+#[cfg(feature = "qext")]
+const PLC_FILTER_SCRATCH_SIZE: usize = 1920 + 240 + LPC_ORDER;
+/// The concealment's filters and its pitch search take turns with one buffer, which also holds
+/// the overlap of at most 240 values for the prefilter fold.
+const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > PLC_FILTER_SCRATCH_SIZE {
+    pitch::PITCH_SEARCH_SCRATCH_SIZE
+} else {
+    PLC_FILTER_SCRATCH_SIZE
+};
 const FROM_OPUS_TABLE: [u8; 16] = [
     0x80, 0x88, 0x90, 0x98, 0x40, 0x48, 0x50, 0x58, 0x20, 0x28, 0x30, 0x38, 0x00, 0x08, 0x10, 0x18,
 ];
@@ -347,6 +363,7 @@ fn opus_custom_decoder_init(
         old_log_e: [0.0; 2 * 21],
         old_log_e2: [0.0; 2 * 21],
         background_log_e: [0.0; 2 * 21],
+        plc_scratch: vec![0.0; PLC_SCRATCH_SIZE],
         #[cfg(feature = "qext")]
         qext_scale,
         #[cfg(feature = "qext")]
@@ -885,7 +902,13 @@ fn tf_decode(
     }
 }
 /// Upstream C: celt/celt_decoder.c:celt_plc_pitch_search
-fn celt_plc_pitch_search(ch0: &[f32], ch1: Option<&[f32]>, qext_scale: i32, _arch: Arch) -> i32 {
+fn celt_plc_pitch_search(
+    ch0: &[f32],
+    ch1: Option<&[f32]>,
+    qext_scale: i32,
+    scratch: &mut [f32],
+    _arch: Arch,
+) -> i32 {
     let mut lp_pitch_buf: [f32; DECODE_BUFFER_SIZE >> 1] = [0.; DECODE_BUFFER_SIZE >> 1];
     let ds_len = DECODE_BUFFER_SIZE >> 1;
     let factor = (2 * qext_scale) as usize;
@@ -906,13 +929,12 @@ fn celt_plc_pitch_search(ch0: &[f32], ch1: Option<&[f32]>, qext_scale: i32, _arc
             _arch,
         );
     }
-    let mut scratch = [0.0f32; pitch::PITCH_SEARCH_SCRATCH_SIZE];
     let mut pitch_index = pitch::pitch_search(
         &lp_pitch_buf[(PLC_PITCH_LAG_MAX >> 1) as usize..],
         &lp_pitch_buf,
         DECODE_BUFFER_SIZE as i32 - PLC_PITCH_LAG_MAX,
         PLC_PITCH_LAG_MAX - PLC_PITCH_LAG_MIN,
-        &mut scratch,
+        scratch,
         _arch,
     );
     pitch_index = PLC_PITCH_LAG_MAX - pitch_index;
@@ -931,9 +953,7 @@ fn prefilter_and_fold(st: &mut OpusCustomDecoder, n_i32: i32) {
     let mut c = 0;
     loop {
         let ch_off = c as usize * chan_stride;
-        // The overlap is 120, or 240 at 96 kHz.
-        let mut etmp = [0.0f32; 240];
-        let etmp = &mut etmp[..overlap_u];
+        let etmp = &mut st.plc_scratch[..overlap_u];
 
         // Apply the pre-filter to the MDCT overlap for the next frame because
         // the post-filter will be re-applied in the decoder after the MDCT overlap.
@@ -1237,6 +1257,7 @@ fn celt_decode_lost(
                     None
                 },
                 qext_scale,
+                &mut st.plc_scratch,
                 st.arch,
             );
             st.last_pitch_index = pitch_index;
@@ -1267,13 +1288,7 @@ fn celt_decode_lost(
         debug_assert!((max_period as usize) + LPC_ORDER <= MAX_EXC);
         let mut _exc = [0.0f32; MAX_EXC];
         debug_assert!((exc_length as usize) <= MAX_EXC);
-        // The windowed autocorrelation and the IIR filter also use this as scratch, the filter
-        // for up to N + overlap + LPC_ORDER values.
-        #[cfg(not(feature = "qext"))]
-        const MAX_FIR_TMP: usize = MAX_EXC;
-        #[cfg(feature = "qext")]
-        const MAX_FIR_TMP: usize = 1920 + 240 + LPC_ORDER;
-        let mut fir_tmp = [0.0f32; MAX_FIR_TMP];
+        let fir_tmp = &mut st.plc_scratch[..PLC_FILTER_SCRATCH_SIZE];
         // exc = _exc[LPC_ORDER..], so exc[i] = _exc[LPC_ORDER + i]
         let exc_off = LPC_ORDER;
         let window = mode.window;
@@ -1297,7 +1312,7 @@ fn celt_decode_lost(
                     Some(&window[..overlap_u]),
                     overlap_u,
                     LPC_ORDER,
-                    &mut fir_tmp,
+                    fir_tmp,
                     st.arch,
                 );
                 ac[0] *= 1.0001f32;
@@ -1382,7 +1397,7 @@ fn celt_decode_lost(
                     &st.lpc[lpc_start..lpc_start + LPC_ORDER],
                     LPC_ORDER,
                     &mut lpc_mem,
-                    &mut fir_tmp,
+                    fir_tmp,
                     st.arch,
                 );
             }
