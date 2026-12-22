@@ -19,7 +19,10 @@ use crate::{
         pitch::{celt_inner_prod, dual_inner_prod},
         quant_bands::E_MEANS,
         rate::{QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE, bits2pulses, get_pulses, pulses2bits},
-        vq::{PvqSearchScratch, alg_quant, alg_unquant, renormalise_vector, stereo_itheta},
+        vq::{
+            PVQ_SCRATCH_LEN, PvqSearchScratch, alg_quant, alg_unquant, renormalise_vector,
+            stereo_itheta,
+        },
     },
     silk::macros::EC_CLZ0,
 };
@@ -32,6 +35,17 @@ pub const SPREAD_NONE: i32 = 0;
 pub const SPREAD_LIGHT: i32 = 1;
 pub const SPREAD_NORMAL: i32 = 2;
 pub const SPREAD_AGGRESSIVE: i32 = 3;
+
+/// Bins of the widest CELT band.
+const MAX_BAND: usize = 176;
+/// Folding values of two channels below the last band. The widest range is bands 100 to 230 of the
+/// 96 kHz extension with QEXT, and bands 0 to 78 without it.
+#[cfg(feature = "qext")]
+const MAX_NORM: usize = 2 * 8 * 130;
+#[cfg(not(feature = "qext"))]
+const MAX_NORM: usize = 2 * 8 * 78;
+/// Scratch values [`quant_all_bands`] needs.
+pub const BAND_SCRATCH_LEN: usize = MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND;
 
 /// Band encoding/decoding context.
 ///
@@ -51,11 +65,10 @@ struct BandCtx<'a, 'b> {
     theta_round: i32,
     disable_inv: i32,
     avoid_split_noise: i32,
-    /// Scratch for the pulses `alg_quant` and `alg_unquant` code, zeroed once per frame instead of
-    /// per band, with room for the SSE2 search's N+3 padding.
-    pulse_scratch: [i32; 180],
-    /// Scratch for the encoder's PVQ searches, created only when encoding.
-    search_scratch: Option<PvqSearchScratch>,
+    /// Scratch for the pulses of a partition, or for reordering the bins of a band.
+    scratch: &'b mut [f32],
+    /// Scratch for the PVQ searches, present only when encoding.
+    search_scratch: Option<&'b mut PvqSearchScratch>,
     #[cfg(feature = "qext")]
     ext_ec: &'b mut EcCtx<'a>,
     #[cfg(feature = "qext")]
@@ -597,9 +610,8 @@ const ORDERY_TABLE: [i32; 30] = [
 
 /// Upstream C: celt/bands.c:deinterleave_hadamard
 #[inline]
-fn deinterleave_hadamard(x: &mut [f32], n0: i32, stride: i32, hadamard: i32) {
+fn deinterleave_hadamard(x: &mut [f32], n0: i32, stride: i32, hadamard: i32, tmp: &mut [f32]) {
     let n = (n0 * stride) as usize;
-    let mut tmp = [0.0f32; 176];
     debug_assert!(stride > 0);
     let tmp = &mut tmp[..n];
     let x_in = &x[..n];
@@ -624,9 +636,8 @@ fn deinterleave_hadamard(x: &mut [f32], n0: i32, stride: i32, hadamard: i32) {
 
 /// Upstream C: celt/bands.c:interleave_hadamard
 #[inline]
-fn interleave_hadamard(x: &mut [f32], n0: i32, stride: i32, hadamard: i32) {
+fn interleave_hadamard(x: &mut [f32], n0: i32, stride: i32, hadamard: i32, tmp: &mut [f32]) {
     let n = (n0 * stride) as usize;
-    let mut tmp = [0.0f32; 176];
     let tmp = &mut tmp[..n];
     let x_in = &x[..n];
     if hadamard != 0 {
@@ -1058,7 +1069,6 @@ fn quant_partition(
 ) -> u32 {
     let b0 = blocks;
     let mut cm: u32;
-    let encode = ctx.encode;
     let m = ctx.m;
     let i = ctx.i;
     let spread = ctx.spread;
@@ -1256,11 +1266,10 @@ fn quant_partition(
         };
         if q != 0 {
             let k = get_pulses(q);
-            if encode != 0 {
-                let search = ctx.search_scratch.get_or_insert_with(PvqSearchScratch::new);
+            if let Some(search) = &mut ctx.search_scratch {
                 cm = alg_quant(
                     &mut x[..n as usize],
-                    &mut ctx.pulse_scratch,
+                    bytemuck::cast_slice_mut(ctx.scratch),
                     search,
                     n,
                     k,
@@ -1278,7 +1287,7 @@ fn quant_partition(
             } else {
                 cm = alg_unquant(
                     &mut x[..n as usize],
-                    &mut ctx.pulse_scratch,
+                    bytemuck::cast_slice_mut(ctx.scratch),
                     n,
                     k,
                     spread,
@@ -1302,7 +1311,7 @@ fn quant_partition(
                     eb = 0.max(eb - 1);
                 }
                 let cubic_bits = 14.min(eb);
-                if encode != 0 {
+                if ctx.encode != 0 {
                     cm = cubic_quant(
                         &mut x[..n as usize],
                         n,
@@ -1558,6 +1567,7 @@ fn quant_band(
                 n_b >> recombine,
                 b0 << recombine,
                 long_blocks,
+                ctx.scratch,
             );
         }
         if let Some(ref mut lb) = lb_work {
@@ -1566,6 +1576,7 @@ fn quant_band(
                 n_b >> recombine,
                 b0 << recombine,
                 long_blocks,
+                ctx.scratch,
             );
         }
     }
@@ -1592,6 +1603,7 @@ fn quant_band(
                 n_b >> recombine,
                 b0 << recombine,
                 long_blocks,
+                ctx.scratch,
             );
         }
         n_b = n_b0;
@@ -1957,6 +1969,62 @@ fn special_hybrid_folding(
     }
 }
 
+/// Copies of a band, kept while the encoder tries both roundings of theta.
+struct ThetaRdoScratch {
+    x: [f32; MAX_BAND],
+    y: [f32; MAX_BAND],
+    x2: [f32; MAX_BAND],
+    y2: [f32; MAX_BAND],
+    norm2: [f32; MAX_BAND],
+    /// The packet bytes, at most 1275 of them.
+    bytes: [u8; 1280],
+    #[cfg(feature = "qext")]
+    ext_bytes: [u8; QEXT_PACKET_SIZE_CAP as usize],
+}
+
+impl ThetaRdoScratch {
+    const fn new() -> Self {
+        Self {
+            x: [0.0; MAX_BAND],
+            y: [0.0; MAX_BAND],
+            x2: [0.0; MAX_BAND],
+            y2: [0.0; MAX_BAND],
+            norm2: [0.0; MAX_BAND],
+            bytes: [0; 1280],
+            #[cfg(feature = "qext")]
+            ext_bytes: [0; QEXT_PACKET_SIZE_CAP as usize],
+        }
+    }
+}
+
+/// Borrows a band's lowband, transform scratch and output from `norm` and `scratch`.
+fn split_norm<'a>(
+    norm: &'a mut [f32],
+    scratch: &'a mut [f32],
+    lowband: Option<usize>,
+    out: usize,
+    n: usize,
+) -> (Option<&'a mut [f32]>, Option<&'a mut [f32]>, &'a mut [f32]) {
+    match lowband {
+        // The second band of a hybrid frame can overwrite its own lowband, so it reads a copy. The
+        // copy is free to transform in place, and needs no scratch.
+        Some(start) if start + n > out => {
+            let lowband = &mut scratch[..n];
+            lowband.copy_from_slice(&norm[start..start + n]);
+            (Some(lowband), None, &mut norm[out..])
+        }
+        Some(start) => {
+            let (lowbands, out) = norm.split_at_mut(out);
+            (Some(&mut lowbands[start..start + n]), Some(scratch), out)
+        }
+        None => (None, Some(scratch), &mut norm[out..]),
+    }
+}
+
+/// Codes the residual of every band.
+///
+/// `scratch` holds at least [`BAND_SCRATCH_LEN`] values, and its contents never affect the result.
+///
 /// Upstream C: celt/bands.c:quant_all_bands
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -1966,7 +2034,7 @@ pub fn quant_all_bands<'a>(
     start: i32,
     end: i32,
     x_: &mut [f32],
-    y_: Option<&mut [f32]>,
+    mut y_: Option<&mut [f32]>,
     collapse_masks: &mut [u8],
     band_e: &'a [f32],
     pulses: &mut [i32],
@@ -1984,13 +2052,12 @@ pub fn quant_all_bands<'a>(
     complexity: i32,
     arch: Arch,
     disable_inv: i32,
+    scratch: &mut [f32],
     #[cfg(feature = "qext")] ext_ec: &mut EcCtx<'a>,
     #[cfg(feature = "qext")] extra_pulses: &[i32],
     #[cfg(feature = "qext")] ext_total_bits: i32,
     #[cfg(feature = "qext")] cap: &[i32],
 ) {
-    let mut remaining_bits: i32;
-    let e_bands = &m.e_bands;
     debug_assert!(
         end <= m.nb_ebands as i32,
         "quant_all_bands: end {} > nb_ebands {}",
@@ -1998,11 +2065,18 @@ pub fn quant_all_bands<'a>(
         m.nb_ebands
     );
 
-    let m_stride: i32 = (1) << lm;
-    let mut lowband_offset: i32 = 0;
+    let channels = if y_.is_some() { 2 } else { 1 };
+    // Slices of the exact length let the compiler drop the bounds checks in the band loop.
+    let (start_band, end_band) = (start as usize, end as usize);
+    let e_bands = &m.e_bands[..=end_band];
+    let pulses = &pulses[..end_band];
+    let tf_res = &tf_res[..end_band];
+    let collapse_masks = &mut collapse_masks[..channels * end_band];
+    let first_bin = |band: usize| (e_bands[band] as usize) << lm;
+
+    let mut lowband_offset = 0;
     let mut update_lowband: i32 = 1;
-    let channels: i32 = if y_.is_some() { 2 } else { 1 };
-    let norm_offset: i32 = m_stride * e_bands[start as usize] as i32;
+    let norm_offset = (m.e_bands[start_band] as usize) << lm;
     let theta_rdo_base: i32 =
         (encode != 0 && y_.is_some() && dual_stereo == 0 && complexity >= 8) as i32;
     #[cfg(feature = "qext")]
@@ -2012,36 +2086,28 @@ pub fn quant_all_bands<'a>(
     #[cfg(not(feature = "qext"))]
     let theta_rdo = theta_rdo_base;
     let resynth: i32 = (encode == 0 || theta_rdo != 0) as i32;
-    let blocks: i32 = if short_blocks != 0 { m_stride } else { 1 };
-    let norm_size = (m_stride * e_bands[m.nb_ebands - 1] as i32 - norm_offset) as usize;
-    // channels * norm_size max: 2 * m_stride * e_bands[last]. Stereo QEXT 96kHz = 2 * 8 * 240 = 3840.
-    // Without QEXT only the 48 kHz mode exists, so it is 2 * 8 * 78.
-    #[cfg(feature = "qext")]
-    const MAX_NORM: usize = 6000;
-    #[cfg(not(feature = "qext"))]
-    const MAX_NORM: usize = 2 * 8 * 78;
-    debug_assert!(channels as usize * norm_size <= MAX_NORM);
-    let mut _norm = [0.0f32; MAX_NORM];
+    let blocks: i32 = if short_blocks != 0 { 1 << lm } else { 1 };
+    let norm_size = ((m.e_bands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
 
-    let _resynth_alloc: i32 = if encode != 0 && resynth != 0 {
-        m_stride * (e_bands[m.nb_ebands] as i32 - e_bands[m.nb_ebands - 1] as i32)
+    let (norm, scratch) = scratch.split_at_mut(MAX_NORM);
+    let (ctx_scratch, lowband_scratch) = scratch.split_at_mut(PVQ_SCRATCH_LEN);
+    let lowband_scratch = &mut lowband_scratch[..MAX_BAND];
+    let (norm, norm2) = norm[..channels * norm_size].split_at_mut(norm_size);
+
+    let mut rdo_scratch;
+    let mut rdo = if theta_rdo != 0 {
+        rdo_scratch = ThetaRdoScratch::new();
+        Some(&mut rdo_scratch)
     } else {
-        0
+        None
     };
-    let mut _lowband_scratch = [0.0f32; 176];
-    let mut _x_save = [0.0f32; 176];
-    let mut _y_save = [0.0f32; 176];
-    let mut _x_save2 = [0.0f32; 176];
-    let mut _y_save2 = [0.0f32; 176];
-    let mut _norm_save2 = [0.0f32; 176];
-
-    // In decode-only mode, lowband_scratch comes from the end of x_
-    let decode_scratch_off = (m_stride * e_bands[m.eff_ebands as usize - 1] as i32) as usize;
-    let use_alloc_scratch = encode != 0 && resynth != 0;
-
-    let has_y = y_.is_some();
-    // y_ kept as Option<&mut [f32]> — reborrowed per-band in the loop.
-    let mut y_mut = y_;
+    let mut search_scratch;
+    let search_scratch = if encode != 0 {
+        search_scratch = PvqSearchScratch::new();
+        Some(&mut search_scratch)
+    } else {
+        None
+    };
 
     #[cfg(feature = "qext")]
     let mut ext_balance: i32 = 0;
@@ -2063,12 +2129,8 @@ pub fn quant_all_bands<'a>(
         disable_inv,
         theta_round: 0,
         avoid_split_noise: (blocks > 1) as i32,
-        pulse_scratch: [0; 180],
-        search_scratch: if encode != 0 {
-            Some(PvqSearchScratch::new())
-        } else {
-            None
-        },
+        scratch: ctx_scratch,
+        search_scratch,
         #[cfg(feature = "qext")]
         ext_ec,
         #[cfg(feature = "qext")]
@@ -2085,66 +2147,24 @@ pub fn quant_all_bands<'a>(
         _lifetime: core::marker::PhantomData,
     };
 
-    // Each band copies its lowband into these before reading them, so they are zeroed once per
-    // call instead of once per band.
-    let mut lowband_x_buf = [0.0f32; 176];
-    let mut lowband_y_buf = [0.0f32; 176];
-    let mut lowband_buf = [0.0f32; 176];
-    let mut lowband_theta_buf = [0.0f32; 176];
-    let mut i = start;
-    while i < end {
-        let mut effective_lowband: i32 = -1;
-
-        let mut x_cm: u32;
-        let mut y_cm: u32;
+    for band in start_band..end_band {
+        let i = band as i32;
         ctx.i = i;
         let last = (i == end - 1) as i32;
-        let band_start = (m_stride * e_bands[i as usize] as i32) as usize;
-        let n_i32: i32 =
-            m_stride * e_bands[(i + 1) as usize] as i32 - m_stride * e_bands[i as usize] as i32;
-        debug_assert!(n_i32 > 0);
-        let n = n_i32 as usize;
+        let band_start = first_bin(band);
+        let band_end = first_bin(band + 1);
+        debug_assert!(band_end > band_start);
+        let n = band_end - band_start;
+        let n_i32 = n as i32;
         let tell = ec_tell_frac(ec) as i32;
         if i != start {
             balance -= tell;
         }
-        remaining_bits = total_bits - tell - 1;
+        let remaining_bits = total_bits - tell - 1;
         ctx.remaining_bits = remaining_bits;
         let b: i32 = if i < coded_bands {
-            let curr_balance = celt_sudiv(
-                balance,
-                if 3 < coded_bands - i {
-                    3
-                } else {
-                    coded_bands - i
-                },
-            );
-            if 0 > (if 16383
-                < (if (remaining_bits + 1) < pulses[i as usize] + curr_balance {
-                    remaining_bits + 1
-                } else {
-                    pulses[i as usize] + curr_balance
-                }) {
-                16383
-            } else if (remaining_bits + 1) < pulses[i as usize] + curr_balance {
-                remaining_bits + 1
-            } else {
-                pulses[i as usize] + curr_balance
-            }) {
-                0
-            } else if 16383
-                < (if (remaining_bits + 1) < pulses[i as usize] + curr_balance {
-                    remaining_bits + 1
-                } else {
-                    pulses[i as usize] + curr_balance
-                })
-            {
-                16383
-            } else if (remaining_bits + 1) < pulses[i as usize] + curr_balance {
-                remaining_bits + 1
-            } else {
-                pulses[i as usize] + curr_balance
-            }
+            let curr_balance = celt_sudiv(balance, 3.min(coded_bands - i));
+            0.max(16383.min((remaining_bits + 1).min(pulses[band] + curr_balance)))
         } else {
             0
         };
@@ -2154,123 +2174,81 @@ pub fn quant_all_bands<'a>(
         #[cfg(feature = "qext")]
         {
             if i != start {
-                ext_balance += extra_pulses[i as usize - 1] + ext_tell;
+                ext_balance += extra_pulses[band - 1] + ext_tell;
             }
             ext_tell = ec_tell_frac(&*ctx.ext_ec) as i32;
-            ctx.extra_bits = extra_pulses[i as usize];
+            ctx.extra_bits = extra_pulses[band];
             if i != start {
                 ext_balance -= ext_tell;
             }
             if i < coded_bands {
                 let ext_curr_balance = celt_sudiv(ext_balance, 3.min(coded_bands - i));
-                ext_b = 0.max(16383.min(
-                    (ext_total_bits - ext_tell).min(extra_pulses[i as usize] + ext_curr_balance),
-                ));
+                ext_b =
+                    0.max(16383.min(
+                        (ext_total_bits - ext_tell).min(extra_pulses[band] + ext_curr_balance),
+                    ));
             } else {
                 ext_b = 0;
             }
             ctx.ext_b = ext_b;
         }
         if resynth != 0
-            && (m_stride * e_bands[i as usize] as i32 - n_i32
-                >= m_stride * e_bands[start as usize] as i32
-                || i == start + 1)
+            && (band_start - norm_offset >= n || i == start + 1)
             && (update_lowband != 0 || lowband_offset == 0)
         {
-            lowband_offset = i;
+            lowband_offset = band;
         }
         if i == start + 1 {
-            let (norm_part, norm2_part) = _norm.split_at_mut(norm_size);
-            special_hybrid_folding(m, norm_part, norm2_part, start, m_stride, dual_stereo);
+            special_hybrid_folding(m, norm, norm2, start, 1 << lm, dual_stereo);
         }
-        let tf_change: i32 = tf_res[i as usize];
+        let tf_change: i32 = tf_res[band];
         ctx.tf_change = tf_change;
 
         // For bands beyond eff_ebands, use norm buffer as dummy X/Y
         let use_norm_xy = i >= m.eff_ebands;
         let have_scratch = !use_norm_xy && (last == 0 || theta_rdo != 0);
 
-        if lowband_offset != 0 && (spread != SPREAD_AGGRESSIVE || blocks > 1 || tf_change < 0) {
-            let mut fold_start: i32;
-            let mut fold_end: i32;
-            effective_lowband =
-                if 0 > m_stride * e_bands[lowband_offset as usize] as i32 - norm_offset - n_i32 {
-                    0
-                } else {
-                    m_stride * e_bands[lowband_offset as usize] as i32 - norm_offset - n_i32
-                };
-            fold_start = lowband_offset;
-            loop {
+        let mut x_cm: u32;
+        let mut y_cm: u32;
+        // The start of the values to fold from, in the norm buffer.
+        let lowband = if lowband_offset != 0
+            && (spread != SPREAD_AGGRESSIVE || blocks > 1 || tf_change < 0)
+        {
+            // This ensures we never repeat spectral content within one band.
+            let lowband = (first_bin(lowband_offset) - norm_offset).saturating_sub(n);
+            let first = lowband + norm_offset;
+            let mut fold_start = lowband_offset - 1;
+            while first_bin(fold_start) > first {
                 fold_start -= 1;
-                if m_stride * e_bands[fold_start as usize] as i32 <= effective_lowband + norm_offset
-                {
-                    break;
-                }
             }
-            fold_end = lowband_offset - 1;
-            loop {
+            let mut fold_end = lowband_offset;
+            while fold_end < band && first_bin(fold_end) < first + n {
                 fold_end += 1;
-                if !(fold_end < i
-                    && (m_stride * e_bands[fold_end as usize] as i32)
-                        < effective_lowband + norm_offset + n_i32)
-                {
-                    break;
-                }
             }
+            x_cm = 0;
             y_cm = 0;
-            x_cm = y_cm;
-            let mut fold_i = fold_start;
-            loop {
-                x_cm |= collapse_masks[(fold_i * channels) as usize] as u32;
-                y_cm |= collapse_masks[(fold_i * channels + channels - 1) as usize] as u32;
-                fold_i += 1;
-                if fold_i >= fold_end {
-                    break;
-                }
+            for masks in
+                collapse_masks[channels * fold_start..channels * fold_end].chunks_exact(channels)
+            {
+                x_cm |= masks[0] as u32;
+                y_cm |= masks[channels - 1] as u32;
             }
+            Some(lowband)
         } else {
             y_cm = (((1) << blocks) - 1) as u32;
             x_cm = y_cm;
-        }
+            None
+        };
+        // The band's position in the norm buffer.
+        let out = band_start - norm_offset;
         if dual_stereo != 0 && i == intensity {
             dual_stereo = 0;
             if resynth != 0 {
-                let mut j = 0;
-                while j < m_stride * e_bands[i as usize] as i32 - norm_offset {
-                    let ju = j as usize;
-                    _norm[ju] = 0.5f32 * (_norm[ju] + _norm[norm_size + ju]);
-                    j += 1;
+                for (norm, &norm2) in norm[..out].iter_mut().zip(&norm2[..out]) {
+                    *norm = 0.5f32 * (*norm + norm2);
                 }
             }
         }
-
-        // Helper: get lowband slice from _norm (read-only)
-        let norm_band_out_off = (m_stride * e_bands[i as usize] as i32 - norm_offset) as usize;
-
-        // When scratch comes from x_ tail (decode-only mode), split x_ at decode_scratch_off
-        // to get non-overlapping x_band and scratch when the current band is fully below the
-        // scratch boundary. For the last effective band, channels aliases lowband_scratch with X.
-        // In Rust, use a dedicated scratch buffer in that case to avoid out-of-bounds slicing.
-        let need_x_scratch = have_scratch && !use_alloc_scratch;
-        let can_use_x_tail_scratch = need_x_scratch && band_start + n <= decode_scratch_off;
-        let (x_band_src, mut x_scratch_src) = if can_use_x_tail_scratch {
-            let (coded, scratch) = x_.split_at_mut(decode_scratch_off);
-            (coded, Some(scratch))
-        } else {
-            (&mut *x_, None)
-        };
-
-        let scratch: Option<&mut [f32]> = if have_scratch {
-            if use_alloc_scratch {
-                Some(&mut _lowband_scratch)
-            } else if let Some(scratch_tail) = x_scratch_src.as_mut() {
-                Some(&mut scratch_tail[..n])
-            } else {
-                Some(&mut _lowband_scratch[..n])
-            }
-        } else {
-            None
-        };
 
         if use_norm_xy {
             // Beyond eff_ebands: use norm buffer as dummy X/Y, no lowband/scratch needed.
@@ -2278,11 +2256,11 @@ pub fn quant_all_bands<'a>(
             {
                 ctx.ext_b = 0;
             }
-            if has_y {
+            if channels == 2 {
                 if dual_stereo != 0 {
                     // channels aliases X and Y to norm in this path; run both channel calls on the same
                     // dummy band to preserve ordering without out-of-range x_/y_ access.
-                    let dummy = &mut _norm[..n];
+                    let dummy = &mut norm[..n];
                     x_cm = quant_band(
                         &mut ctx,
                         dummy,
@@ -2312,7 +2290,7 @@ pub fn quant_all_bands<'a>(
                         ec,
                     );
                 } else {
-                    let (dummy_x, dummy_rest) = _norm.split_at_mut(n);
+                    let (dummy_x, dummy_rest) = norm.split_at_mut(n);
                     let dummy_y = &mut dummy_rest[..n];
                     x_cm = quant_band_stereo(
                         &mut ctx,
@@ -2331,7 +2309,7 @@ pub fn quant_all_bands<'a>(
                     y_cm = x_cm;
                 }
             } else {
-                let dummy = &mut _norm[..n];
+                let dummy = &mut norm[..n];
                 x_cm = quant_band(
                     &mut ctx,
                     dummy,
@@ -2348,143 +2326,80 @@ pub fn quant_all_bands<'a>(
                 );
                 y_cm = x_cm;
             }
-        } else if dual_stereo != 0 {
-            let (norm1, norm2) = _norm.split_at_mut(norm_size);
-            // Copy lowband data to a temp buffer so we can give lowband_out a &mut into _norm.
-            // The lowband read range [effective_lowband..effective_lowband+n_i32] may overlap with
-            // the lowband_out write range [norm_band_out_off..], so we can't split_at_mut.
-            if effective_lowband != -1 {
-                let lb_start = effective_lowband as usize;
-                lowband_x_buf[..n].copy_from_slice(&norm1[lb_start..lb_start + n]);
-            }
-            let lowband_out_x: Option<&mut [f32]> = if last != 0 {
-                None
-            } else {
-                Some(&mut norm1[norm_band_out_off..])
-            };
-            let x_band = &mut x_band_src[band_start..band_start + n];
+        } else if dual_stereo != 0
+            && let Some(y) = &mut y_
+        {
+            let x_band = &mut x_[band_start..band_end];
+            let y_band = &mut y[band_start..band_end];
             #[cfg(feature = "qext")]
             {
                 ctx.ext_b = ext_b / 2;
             }
+            let (lowband_x, scratch, lowband_out) =
+                split_norm(norm, lowband_scratch, lowband, out, n);
             x_cm = quant_band(
                 &mut ctx,
                 x_band,
                 n_i32,
                 b / 2,
                 blocks,
-                if effective_lowband != -1 {
-                    Some(&mut lowband_x_buf[..n])
-                } else {
-                    None
-                },
+                lowband_x,
                 lm,
-                lowband_out_x,
+                (last == 0).then_some(lowband_out),
                 Q15ONE,
-                scratch,
+                scratch.filter(|_| have_scratch),
                 x_cm as i32,
                 ec,
             );
             // Upstream's decoder scratch for the last effective band is that band of X, so Y's
             // copy of its lowband into the scratch overwrites the decoded X.
-            let scratch_is_x_band = need_x_scratch && !can_use_x_tail_scratch;
+            let scratch_is_x_band = have_scratch && encode == 0 && i == m.eff_ebands - 1;
             if scratch_is_x_band {
-                _lowband_scratch[..n].copy_from_slice(&x_band_src[band_start..band_start + n]);
+                lowband_scratch[..n].copy_from_slice(x_band);
             }
-            // Same lowband copy approach for channel 2.
-            if effective_lowband != -1 {
-                let lb_start = effective_lowband as usize;
-                lowband_y_buf[..n].copy_from_slice(&norm2[lb_start..lb_start + n]);
-            }
-            let lowband_out_y: Option<&mut [f32]> = if last != 0 {
-                None
-            } else {
-                Some(&mut norm2[norm_band_out_off..])
-            };
-            let scratch2: Option<&mut [f32]> = if have_scratch {
-                if use_alloc_scratch {
-                    Some(&mut _lowband_scratch)
-                } else if let Some(scratch_tail) = x_scratch_src.as_mut() {
-                    Some(&mut scratch_tail[..n])
-                } else {
-                    Some(&mut _lowband_scratch[..n])
-                }
-            } else {
-                None
-            };
-            let y_band = &mut y_mut.as_deref_mut().unwrap()[band_start..band_start + n];
             #[cfg(feature = "qext")]
             {
                 ctx.ext_b = ext_b / 2;
             }
+            let (lowband_y, scratch, lowband_out) =
+                split_norm(norm2, lowband_scratch, lowband, out, n);
             y_cm = quant_band(
                 &mut ctx,
                 y_band,
                 n_i32,
                 b / 2,
                 blocks,
-                if effective_lowband != -1 {
-                    Some(&mut lowband_y_buf[..n])
-                } else {
-                    None
-                },
+                lowband_y,
                 lm,
-                lowband_out_y,
+                (last == 0).then_some(lowband_out),
                 Q15ONE,
-                scratch2,
+                scratch.filter(|_| have_scratch),
                 y_cm as i32,
                 ec,
             );
             if scratch_is_x_band {
-                x_band_src[band_start..band_start + n].copy_from_slice(&_lowband_scratch[..n]);
+                x_band.copy_from_slice(&lowband_scratch[..n]);
             }
         } else {
-            // Copy lowband data to a temp buffer so lowband_out can borrow _norm mutably.
-            // The lowband read range may overlap with the lowband_out write range.
-            if effective_lowband != -1 {
-                let lb_start = effective_lowband as usize;
-                lowband_buf[..n].copy_from_slice(&_norm[lb_start..lb_start + n]);
-            }
-            let lowband_out_ref: Option<&mut [f32]> = if last != 0 {
-                None
-            } else {
-                Some(&mut _norm[norm_band_out_off..])
-            };
-            if has_y {
-                let x_band = &mut x_band_src[band_start..band_start + n];
-                let y_band = &mut y_mut.as_deref_mut().unwrap()[band_start..band_start + n];
-                if theta_rdo != 0 && i < intensity {
+            let x_band = &mut x_[band_start..band_end];
+            if let Some(y) = &mut y_ {
+                let y_band = &mut y[band_start..band_end];
+                if let Some(rdo) = &mut rdo
+                    && i < intensity
+                {
                     let mut w: [f32; 2] = [0.0; 2];
-                    compute_channel_weights(
-                        band_e[i as usize],
-                        band_e[(i + m.nb_ebands as i32) as usize],
-                        &mut w,
-                    );
+                    compute_channel_weights(band_e[band], band_e[band + m.nb_ebands], &mut w);
                     let cm: u32 = x_cm | y_cm;
                     let ec_save = ec.save();
                     #[cfg(feature = "qext")]
                     let ext_ec_save = ctx.ext_ec.save();
                     let ctx_save = ctx.snapshot();
-                    _x_save[..n].copy_from_slice(&x_band[..n]);
-                    _y_save[..n].copy_from_slice(&y_band[..n]);
+                    rdo.x[..n].copy_from_slice(x_band);
+                    rdo.y[..n].copy_from_slice(y_band);
                     // Try theta_round = -1
                     ctx.theta_round = -1;
-                    // The lowband can overlap this band's output, and C reads it before writing
-                    // the output, so each attempt reads a copy taken right before it.
-                    if effective_lowband != -1 {
-                        let lb_start = effective_lowband as usize;
-                        lowband_theta_buf[..n].copy_from_slice(&_norm[lb_start..lb_start + n]);
-                    }
-                    let lowband_ref = if effective_lowband != -1 {
-                        Some(&mut lowband_theta_buf[..n])
-                    } else {
-                        None
-                    };
-                    let lowband_out_ref_theta = if last != 0 {
-                        None
-                    } else {
-                        Some(&mut _norm[norm_band_out_off..])
-                    };
+                    let (lowband_x, scratch, lowband_out) =
+                        split_norm(norm, lowband_scratch, lowband, out, n);
                     x_cm = quant_band_stereo(
                         &mut ctx,
                         x_band,
@@ -2492,41 +2407,32 @@ pub fn quant_all_bands<'a>(
                         n_i32,
                         b,
                         blocks,
-                        lowband_ref,
+                        lowband_x,
                         lm,
-                        lowband_out_ref_theta,
+                        (last == 0).then_some(lowband_out),
                         scratch,
                         cm as i32,
                         ec,
                     );
-                    let dist0: f32 = w[0] * celt_inner_prod(&_x_save[..n], &x_band[..n], n, arch)
-                        + w[1] * celt_inner_prod(&_y_save[..n], &y_band[..n], n, arch);
+                    let dist0: f32 = w[0] * celt_inner_prod(&rdo.x[..n], x_band, n, arch)
+                        + w[1] * celt_inner_prod(&rdo.y[..n], y_band, n, arch);
                     let cm2: u32 = x_cm;
                     let ec_save2 = ec.save();
                     #[cfg(feature = "qext")]
                     let ext_ec_save2 = ctx.ext_ec.save();
                     let ctx_save2 = ctx.snapshot();
-                    _x_save2[..n].copy_from_slice(&x_band[..n]);
-                    _y_save2[..n].copy_from_slice(&y_band[..n]);
+                    rdo.x2[..n].copy_from_slice(x_band);
+                    rdo.y2[..n].copy_from_slice(y_band);
                     if last == 0 {
-                        _norm_save2[..n]
-                            .copy_from_slice(&_norm[norm_band_out_off..norm_band_out_off + n]);
+                        rdo.norm2[..n].copy_from_slice(&norm[out..out + n]);
                     }
-                    let nstart_bytes = ec_save.offs as usize;
-                    let nend_bytes = ec.storage as usize;
-                    let save_bytes = nend_bytes - nstart_bytes;
-                    // save_bytes bounded by ec.storage (max Opus packet ~1275 bytes).
-                    const MAX_SAVE: usize = 1280;
-                    debug_assert!(save_bytes <= MAX_SAVE);
-                    let mut bytes_save = [0u8; MAX_SAVE];
-                    bytes_save[..save_bytes].copy_from_slice(&ec.buf[nstart_bytes..nend_bytes]);
-                    // The QEXT payload can exceed `MAX_SAVE` bytes, up to the QEXT packet cap.
+                    let bytes = ec_save.offs as usize..ec.storage as usize;
+                    let bytes_save = &mut rdo.bytes[..bytes.len()];
+                    bytes_save.copy_from_slice(&ec.buf[bytes.clone()]);
                     #[cfg(feature = "qext")]
                     let ext_bytes = ext_ec_save.offs as usize..ext_ec_save.storage as usize;
                     #[cfg(feature = "qext")]
-                    let mut ext_bytes_save = [0u8; QEXT_PACKET_SIZE_CAP as usize];
-                    #[cfg(feature = "qext")]
-                    let ext_bytes_save = &mut ext_bytes_save[..ext_bytes.len()];
+                    let ext_bytes_save = &mut rdo.ext_bytes[..ext_bytes.len()];
                     #[cfg(feature = "qext")]
                     ext_bytes_save.copy_from_slice(&ctx.ext_ec.buf[ext_bytes.clone()]);
                     // Restore state for round +1
@@ -2534,49 +2440,18 @@ pub fn quant_all_bands<'a>(
                     #[cfg(feature = "qext")]
                     ctx.ext_ec.restore(ext_ec_save);
                     ctx.restore(ctx_save);
-                    x_band[..n].copy_from_slice(&_x_save[..n]);
-                    y_band[..n].copy_from_slice(&_y_save[..n]);
+                    x_band.copy_from_slice(&rdo.x[..n]);
+                    y_band.copy_from_slice(&rdo.y[..n]);
                     if i == start + 1 {
-                        let (norm_part, norm2_part) = _norm.split_at_mut(norm_size);
-                        special_hybrid_folding(
-                            m,
-                            norm_part,
-                            norm2_part,
-                            start,
-                            m_stride,
-                            dual_stereo,
-                        );
+                        special_hybrid_folding(m, norm, norm2, start, 1 << lm, dual_stereo);
                     }
-                    if effective_lowband != -1 {
-                        let lb_start = effective_lowband as usize;
-                        lowband_theta_buf[..n].copy_from_slice(&_norm[lb_start..lb_start + n]);
-                    }
-                    let lowband_ref2 = if effective_lowband != -1 {
-                        Some(&mut lowband_theta_buf[..n])
-                    } else {
-                        None
-                    };
-                    let lowband_out_ref2 = if last != 0 {
-                        None
-                    } else {
-                        Some(&mut _norm[norm_band_out_off..])
-                    };
-                    let scratch2: Option<&mut [f32]> = if have_scratch {
-                        if use_alloc_scratch {
-                            Some(&mut _lowband_scratch)
-                        } else if let Some(scratch_tail) = x_scratch_src.as_mut() {
-                            Some(&mut scratch_tail[..n])
-                        } else {
-                            Some(&mut _lowband_scratch[..n])
-                        }
-                    } else {
-                        None
-                    };
                     ctx.theta_round = 1;
                     #[cfg(feature = "qext")]
                     {
                         ctx.ext_b = ext_b;
                     }
+                    let (lowband_x, scratch, lowband_out) =
+                        split_norm(norm, lowband_scratch, lowband, out, n);
                     x_cm = quant_band_stereo(
                         &mut ctx,
                         x_band,
@@ -2584,26 +2459,25 @@ pub fn quant_all_bands<'a>(
                         n_i32,
                         b,
                         blocks,
-                        lowband_ref2,
+                        lowband_x,
                         lm,
-                        lowband_out_ref2,
-                        scratch2,
+                        (last == 0).then_some(lowband_out),
+                        scratch,
                         cm as i32,
                         ec,
                     );
-                    let dist1: f32 = w[0] * celt_inner_prod(&_x_save[..n], &x_band[..n], n, arch)
-                        + w[1] * celt_inner_prod(&_y_save[..n], &y_band[..n], n, arch);
+                    let dist1: f32 = w[0] * celt_inner_prod(&rdo.x[..n], x_band, n, arch)
+                        + w[1] * celt_inner_prod(&rdo.y[..n], y_band, n, arch);
                     if dist0 >= dist1 {
                         x_cm = cm2;
                         ec.restore(ec_save2);
                         ctx.restore(ctx_save2);
-                        x_band[..n].copy_from_slice(&_x_save2[..n]);
-                        y_band[..n].copy_from_slice(&_y_save2[..n]);
+                        x_band.copy_from_slice(&rdo.x2[..n]);
+                        y_band.copy_from_slice(&rdo.y2[..n]);
                         if last == 0 {
-                            _norm[norm_band_out_off..norm_band_out_off + n]
-                                .copy_from_slice(&_norm_save2[..n]);
+                            norm[out..out + n].copy_from_slice(&rdo.norm2[..n]);
                         }
-                        ec.buf[nstart_bytes..nend_bytes].copy_from_slice(&bytes_save[..save_bytes]);
+                        ec.buf[bytes].copy_from_slice(bytes_save);
                         #[cfg(feature = "qext")]
                         {
                             ctx.ext_ec.restore(ext_ec_save2);
@@ -2612,6 +2486,8 @@ pub fn quant_all_bands<'a>(
                     }
                 } else {
                     ctx.theta_round = 0;
+                    let (lowband_x, scratch, lowband_out) =
+                        split_norm(norm, lowband_scratch, lowband, out, n);
                     x_cm = quant_band_stereo(
                         &mut ctx,
                         x_band,
@@ -2619,49 +2495,41 @@ pub fn quant_all_bands<'a>(
                         n_i32,
                         b,
                         blocks,
-                        if effective_lowband != -1 {
-                            Some(&mut lowband_buf[..n])
-                        } else {
-                            None
-                        },
+                        lowband_x,
                         lm,
-                        lowband_out_ref,
-                        scratch,
+                        (last == 0).then_some(lowband_out),
+                        scratch.filter(|_| have_scratch),
                         (x_cm | y_cm) as i32,
                         ec,
                     );
                 }
-                y_cm = x_cm;
             } else {
                 // Mono mode (use_norm_xy already handled above)
-                let x_band = &mut x_band_src[band_start..band_start + n];
+                let (lowband_x, scratch, lowband_out) =
+                    split_norm(norm, lowband_scratch, lowband, out, n);
                 x_cm = quant_band(
                     &mut ctx,
                     x_band,
                     n_i32,
                     b,
                     blocks,
-                    if effective_lowband != -1 {
-                        Some(&mut lowband_buf[..n])
-                    } else {
-                        None
-                    },
+                    lowband_x,
                     lm,
-                    lowband_out_ref,
+                    (last == 0).then_some(lowband_out),
                     Q15ONE,
-                    scratch,
+                    scratch.filter(|_| have_scratch),
                     (x_cm | y_cm) as i32,
                     ec,
                 );
-                y_cm = x_cm;
             }
+            y_cm = x_cm;
         }
-        collapse_masks[(i * channels) as usize] = x_cm as u8;
-        collapse_masks[(i * channels + channels - 1) as usize] = y_cm as u8;
-        balance += pulses[i as usize] + tell;
+        let masks = &mut collapse_masks[channels * band..channels * (band + 1)];
+        masks[0] = x_cm as u8;
+        masks[channels - 1] = y_cm as u8;
+        balance += pulses[band] + tell;
         update_lowband = (b > n_i32 << BITRES) as i32;
         ctx.avoid_split_noise = 0;
-        i += 1;
     }
     *seed = ctx.seed;
 }

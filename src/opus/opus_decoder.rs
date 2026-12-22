@@ -1684,6 +1684,7 @@ mod tests {
     use super::*;
     #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_LATENTS;
+    use crate::{Application, Bitrate, Encoder, celt::bands::celt_lcg_rand};
 
     #[test]
     fn decoder_is_send_and_sync() {
@@ -1710,6 +1711,56 @@ mod tests {
             dec.decode(Input::Lost, &mut [0; 2 * 100]),
             Err(Error::BadArg)
         );
+    }
+
+    #[test]
+    fn decode_ignores_stale_scratch() {
+        for (coded, rate, channels, frame_size) in [
+            (Channels::Stereo, SampleRate::Hz48000, Channels::Stereo, 960),
+            (Channels::Stereo, SampleRate::Hz48000, Channels::Stereo, 480),
+            (Channels::Stereo, SampleRate::Hz48000, Channels::Stereo, 120),
+            (Channels::Stereo, SampleRate::Hz16000, Channels::Mono, 960),
+            (Channels::Mono, SampleRate::Hz24000, Channels::Stereo, 960),
+            (Channels::Mono, SampleRate::Hz48000, Channels::Mono, 240),
+        ] {
+            let mut enc =
+                Encoder::new(SampleRate::Hz48000, coded, Application::Voip).expect("encoder");
+            let mut clean = Decoder::new(rate, channels).expect("decoder");
+            let mut stale = Decoder::new(rate, channels).expect("decoder");
+            let mut seed = 1;
+            let mut modes = Vec::new();
+            for i in 0..60 {
+                enc.set_bitrate(Bitrate::BitsPerSecond([12_000, 36_000, 128_000][i / 5 % 3]));
+                let input: Vec<f32> = (0..frame_size * coded as usize)
+                    .map(|_| {
+                        seed = celt_lcg_rand(seed);
+                        seed as i32 as f32 / 2.0f32.powi(33)
+                    })
+                    .collect();
+                let mut packet = [0; 1500];
+                let len = enc.encode_float(&input, &mut packet).expect("packet");
+                let input = if i % 7 == 6 {
+                    Input::Lost
+                } else {
+                    Input::Packet(&packet[..len])
+                };
+                let samples = frame_size * rate as usize / 48_000 * channels as usize;
+                let mut expected = vec![0.0; samples];
+                let mut actual = vec![0.0; samples];
+                stale.celt_dec.scratch.fill(f32::NAN);
+                assert_eq!(
+                    stale.decode_float(input, &mut actual),
+                    clean.decode_float(input, &mut expected)
+                );
+                assert_eq!(actual, expected, "packet {i} at {rate:?}");
+                modes.push(stale.mode);
+            }
+            if frame_size == 960 {
+                for mode in [Mode::SilkOnly, Mode::Hybrid, Mode::CeltOnly] {
+                    assert!(modes.contains(&Some(mode)), "no {mode:?} packet");
+                }
+            }
+        }
     }
 
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]

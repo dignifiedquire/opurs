@@ -9,7 +9,10 @@ use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        bands::{SPREAD_NORMAL, anti_collapse, celt_lcg_rand, denormalise_bands, quant_all_bands},
+        bands::{
+            BAND_SCRATCH_LEN, SPREAD_NORMAL, anti_collapse, celt_lcg_rand, denormalise_bands,
+            quant_all_bands,
+        },
         celt_lpc::{_celt_autocorr, _celt_lpc, LPC_ORDER, celt_fir_c, celt_iir},
         common::{
             COMBFILTER_MINPERIOD, SPREAD_ICDF, TAPSET_ICDF, TF_SELECT_TABLE, TRIM_ICDF,
@@ -77,8 +80,8 @@ pub struct OpusCustomDecoder {
     pub(crate) old_log_e: [f32; 2 * 21],  /* Size = 2*mode->nb_ebands */
     pub(crate) old_log_e2: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
     pub(crate) background_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
-    /// Scratch for the normalized spectrum of a frame, or for the concealment's pitch search and
-    /// excitation filters. Every user writes the values it reads.
+    /// Scratch for the normalized spectrum of a frame and the decoding of its bands, or for the
+    /// concealment's pitch search and excitation filters. Every user writes the values it reads.
     pub(crate) scratch: Vec<f32>,
     /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
     #[cfg(feature = "qext")]
@@ -367,7 +370,7 @@ fn opus_custom_decoder_init(
         old_log_e: [0.0; 2 * 21],
         old_log_e2: [0.0; 2 * 21],
         background_log_e: [0.0; 2 * 21],
-        scratch: vec![0.0; PLC_SCRATCH_SIZE.max(spectrum_len(mode))],
+        scratch: vec![0.0; PLC_SCRATCH_SIZE.max(spectrum_len(mode) + BAND_SCRATCH_LEN)],
         #[cfg(feature = "qext")]
         qext_scale,
         #[cfg(feature = "qext")]
@@ -2001,7 +2004,7 @@ fn celt_decode_body(
         }
     }
     let mut collapse_masks = [0u8; 42];
-    let x = &mut st.scratch[..(channels * n_i32) as usize];
+    let (x, band_scratch) = st.scratch.split_at_mut((channels * n_i32) as usize);
     if channels == 2 {
         let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
         quant_all_bands(
@@ -2028,6 +2031,7 @@ fn celt_decode_body(
             0,
             st.arch,
             st.disable_inv,
+            band_scratch,
             #[cfg(feature = "qext")]
             &mut ext_dec,
             #[cfg(feature = "qext")]
@@ -2062,6 +2066,7 @@ fn celt_decode_body(
             0,
             st.arch,
             st.disable_inv,
+            band_scratch,
             #[cfg(feature = "qext")]
             &mut ext_dec,
             #[cfg(feature = "qext")]
@@ -2129,6 +2134,7 @@ fn celt_decode_body(
                     0,
                     st.arch,
                     st.disable_inv,
+                    band_scratch,
                     #[cfg(feature = "qext")]
                     &mut dummy_dec,
                     #[cfg(feature = "qext")]
@@ -2163,6 +2169,7 @@ fn celt_decode_body(
                     0,
                     st.arch,
                     st.disable_inv,
+                    band_scratch,
                     #[cfg(feature = "qext")]
                     &mut dummy_dec,
                     #[cfg(feature = "qext")]
@@ -2225,7 +2232,7 @@ fn celt_decode_body(
     if anti_collapse_on != 0 {
         anti_collapse(
             mode,
-            x,
+            &mut st.scratch[..(channels * n_i32) as usize],
             &mut collapse_masks,
             lm,
             channels,
