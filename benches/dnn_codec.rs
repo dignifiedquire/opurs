@@ -6,6 +6,8 @@
 #[path = "../tests/test_common/rng.rs"]
 mod test_rng;
 
+use std::f32::consts::TAU;
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use opurs::{Complexity, Input, PacketLoss};
 use test_rng::TestRng;
@@ -20,7 +22,7 @@ fn generate_pcm(len: usize, seed: u32) -> Vec<i16> {
     for i in 0..len {
         // Simple speech-like signal: low-frequency + some noise
         let t = i as f32 / SAMPLE_RATE as f32;
-        let sample = (200.0 * t * std::f32::consts::TAU).sin() * 16000.0;
+        let sample = (200.0 * t * TAU).sin() * 16000.0;
         let noise = (rng.next_i32() >> 16) as f32 * 0.1;
         v.push((sample + noise).clamp(-32768.0, 32767.0) as i16);
     }

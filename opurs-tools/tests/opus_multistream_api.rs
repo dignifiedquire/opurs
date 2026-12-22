@@ -2,6 +2,10 @@
 
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
+use core::{
+    f32::consts::{PI, TAU},
+    ptr,
+};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use libopus_sys::{
@@ -294,8 +298,8 @@ fn multistream_float_roundtrip_two_mono_streams() {
     let mut pcm = vec![0f32; frame_size * 2];
     for i in 0..frame_size {
         let t = i as f32 / frame_size as f32;
-        pcm[i * 2] = (t * core::f32::consts::TAU).sin() * 0.4;
-        pcm[i * 2 + 1] = (t * core::f32::consts::PI * 3.0).sin() * 0.2;
+        pcm[i * 2] = (t * TAU).sin() * 0.4;
+        pcm[i * 2 + 1] = (t * PI * 3.0).sin() * 0.2;
     }
 
     let mut packet = vec![0u8; 4000];
@@ -334,7 +338,7 @@ fn multistream_decoder_packet_loss_parity_with_c() {
     let c_ret =
         // SAFETY: `c_ptr` is a live C multistream decoder, a null packet of length 0 asks C for
         // concealment, and `c_out` has room for `960` samples per channel.
-        unsafe { opus_multistream_decode(c_ptr, core::ptr::null(), 0, c_out.as_mut_ptr(), 960, 0) };
+        unsafe { opus_multistream_decode(c_ptr, ptr::null(), 0, c_out.as_mut_ptr(), 960, 0) };
     // SAFETY: `c_ptr` is a live C multistream decoder and is not used again.
     unsafe { opus_multistream_decoder_destroy(c_ptr) };
 
@@ -1443,7 +1447,7 @@ fn multistream_encoder_state_access_parity_with_c() {
 
     assert!(rust.stream_mut(2).is_none());
 
-    let mut c_state: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
+    let mut c_state: *mut libopus_sys::OpusEncoder = ptr::null_mut();
     // SAFETY: `c_ptr` is a live C multistream encoder, and this request reads one `opus_int32`
     // stream index and writes one pointer into the live local `c_state` if a stream has that index.
     let c_bad_neg = unsafe {
@@ -1467,8 +1471,8 @@ fn multistream_encoder_state_access_parity_with_c() {
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
     assert_eq!(c_bad_high, OPUS_BAD_ARG);
 
-    let mut c_state0: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
-    let mut c_state1: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
+    let mut c_state0: *mut libopus_sys::OpusEncoder = ptr::null_mut();
+    let mut c_state1: *mut libopus_sys::OpusEncoder = ptr::null_mut();
     // SAFETY: `c_ptr` is a live C multistream encoder, and this request reads one `opus_int32`
     // stream index and writes one pointer into the live local `c_state0` if a stream has that
     // index.
@@ -1539,7 +1543,7 @@ fn multistream_decoder_state_access_parity_with_c() {
 
     assert!(rust.stream_mut(2).is_none());
 
-    let mut c_state: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
+    let mut c_state: *mut libopus_sys::OpusDecoder = ptr::null_mut();
     // SAFETY: `c_ptr` is a live C multistream decoder, and this request reads one `opus_int32`
     // stream index and writes one pointer into the live local `c_state` if a stream has that index.
     let c_bad_neg = unsafe {
@@ -1563,8 +1567,8 @@ fn multistream_decoder_state_access_parity_with_c() {
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
     assert_eq!(c_bad_high, OPUS_BAD_ARG);
 
-    let mut c_state0: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
-    let mut c_state1: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
+    let mut c_state0: *mut libopus_sys::OpusDecoder = ptr::null_mut();
+    let mut c_state1: *mut libopus_sys::OpusDecoder = ptr::null_mut();
     // SAFETY: `c_ptr` is a live C multistream decoder, and this request reads one `opus_int32`
     // stream index and writes one pointer into the live local `c_state0` if a stream has that
     // index.

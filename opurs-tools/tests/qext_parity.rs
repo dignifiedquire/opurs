@@ -8,7 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use opurs_tools::demo::{
     Application, Channels, DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, FrameSize,
-    OpusBackend, SampleRate, opus_demo_decode, opus_demo_encode,
+    OpusBackend, SampleRate, complexity::C10, opus_demo_decode, opus_demo_encode,
 };
 use test_common::TestRng;
 
@@ -35,7 +35,7 @@ fn qext_encode_96k_stereo_does_not_panic() {
         bitrate: 128_000,
         options: EncoderOptions {
             framesize: FrameSize::Ms20,
-            complexity: opurs_tools::demo::complexity::C10,
+            complexity: C10,
             qext: true,
             ..Default::default()
         },
@@ -63,7 +63,7 @@ fn qext_decode_96k_stereo_matches_upstream_when_available() {
         bitrate: 128_000,
         options: EncoderOptions {
             framesize: FrameSize::Ms20,
-            complexity: opurs_tools::demo::complexity::C10,
+            complexity: C10,
             qext: true,
             ..Default::default()
         },

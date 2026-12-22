@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use opurs_tools::demo::{
     Application, Channels, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, OpusBackend,
@@ -49,7 +49,7 @@ fn first_mux_packet_diff(upstream: &[u8], rust: &[u8]) -> Option<(usize, String)
 fn debug_audio_20k_windows() {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../opus_newvectors/testvector11.dec");
-    let pcm = std::fs::read(path).unwrap();
+    let pcm = fs::read(path).unwrap();
     let frame_bytes = 960usize * 2 * 2;
     let windows = [0usize, 40, 69, 80, 120, 180, 200, 220, 230, 234];
 

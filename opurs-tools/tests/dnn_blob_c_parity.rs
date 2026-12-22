@@ -3,6 +3,8 @@
 
 mod test_common;
 
+use std::{array, f32::consts::TAU, ptr};
+
 use opurs::internals::{
     Arch, LPCNetPLCState, LinearLayer, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, compute_linear,
     lpcnet_plc_conceal, lpcnet_plc_load_model, lpcnet_plc_update, opus_select_arch, parse_weights,
@@ -39,11 +41,11 @@ fn is_lost(frame: usize) -> bool {
 }
 
 fn generate_frame(frame: usize) -> [i16; FRAME_SIZE] {
-    std::array::from_fn(|i| {
+    array::from_fn(|i| {
         let t = (frame * FRAME_SIZE + i) as f32 / 16000.0;
         let pitch = 140.0 + 30.0 * (4.0 * t).sin();
         let voiced: f32 = (1..12)
-            .map(|k| (std::f32::consts::TAU * pitch * k as f32 * t).sin() / k as f32)
+            .map(|k| (TAU * pitch * k as f32 * t).sin() / k as f32)
             .sum();
         (6000.0 * (0.6 + 0.4 * (9.0 * t).sin()) * voiced) as i16
     })
@@ -166,7 +168,7 @@ fn assert_float_layer_matches_c(
     arch: Arch,
 ) {
     let inputs = input.len();
-    let c_idx = idx.as_ref().map_or(std::ptr::null(), |idx| idx.as_ptr());
+    let c_idx = idx.as_ref().map_or(ptr::null(), |idx| idx.as_ptr());
     let weights_idx = idx.clone().map_or_else(SparseIndex::default, |idx| {
         SparseIndex::new(idx, outputs, inputs).expect("a valid index")
     });

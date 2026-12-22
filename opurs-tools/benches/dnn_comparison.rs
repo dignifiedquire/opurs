@@ -11,6 +11,8 @@
 #[path = "../../tests/test_common/rng.rs"]
 mod test_rng;
 
+use std::{f32::consts::TAU, ffi::c_void, ptr};
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use libopus_sys as _;
 use opurs::{Complexity, Input, PacketLoss};
@@ -26,28 +28,28 @@ unsafe extern "C" {
         channels: i32,
         application: i32,
         error: *mut i32,
-    ) -> *mut std::ffi::c_void;
+    ) -> *mut c_void;
     fn opus_encode(
-        st: *mut std::ffi::c_void,
+        st: *mut c_void,
         pcm: *const i16,
         frame_size: i32,
         data: *mut u8,
         max_data_bytes: i32,
     ) -> i32;
-    fn opus_encoder_ctl(st: *mut std::ffi::c_void, request: i32, ...) -> i32;
-    fn opus_encoder_destroy(st: *mut std::ffi::c_void);
+    fn opus_encoder_ctl(st: *mut c_void, request: i32, ...) -> i32;
+    fn opus_encoder_destroy(st: *mut c_void);
 
-    fn opus_decoder_create(fs: i32, channels: i32, error: *mut i32) -> *mut std::ffi::c_void;
+    fn opus_decoder_create(fs: i32, channels: i32, error: *mut i32) -> *mut c_void;
     fn opus_decode(
-        st: *mut std::ffi::c_void,
+        st: *mut c_void,
         data: *const u8,
         len: i32,
         pcm: *mut i16,
         frame_size: i32,
         decode_fec: i32,
     ) -> i32;
-    fn opus_decoder_ctl(st: *mut std::ffi::c_void, request: i32, ...) -> i32;
-    fn opus_decoder_destroy(st: *mut std::ffi::c_void);
+    fn opus_decoder_ctl(st: *mut c_void, request: i32, ...) -> i32;
+    fn opus_decoder_destroy(st: *mut c_void);
 }
 
 const OPUS_APPLICATION_VOIP: i32 = 2048;
@@ -67,7 +69,7 @@ fn generate_pcm(len: usize, seed: u32) -> Vec<i16> {
     let mut rng = TestRng::from_iseed(seed);
     for i in 0..len {
         let t = i as f32 / SAMPLE_RATE as f32;
-        let sample = (200.0 * t * std::f32::consts::TAU).sin() * 16000.0;
+        let sample = (200.0 * t * TAU).sin() * 16000.0;
         let noise = (rng.next_i32() >> 16) as f32 * 0.1;
         v.push((sample + noise).clamp(-32768.0, 32767.0) as i16);
     }
@@ -336,7 +338,7 @@ fn bench_deep_plc_cmp(c: &mut Criterion) {
                                 let n = unsafe {
                                     opus_decode(
                                         dec,
-                                        std::ptr::null(),
+                                        ptr::null(),
                                         0,
                                         pcm_out.as_mut_ptr(),
                                         FRAME_SIZE as i32,

@@ -14,7 +14,7 @@
 #![cfg(feature = "dnn")]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
-use std::{f64::consts::PI, ptr};
+use std::{array, f64::consts::PI, ptr};
 
 use opurs::internals::{
     ACTIVATION_TANH, ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG,
@@ -380,10 +380,10 @@ fn adaconv_scales_small_kernels_like_c() {
     use opurs::internals::LinearLayer;
 
     let mut prng = Prng::new(SEED);
-    let x_in: [f32; 80] = std::array::from_fn(|_| prng.next_float());
+    let x_in: [f32; 80] = array::from_fn(|_| prng.next_float());
     for step in 0..400 {
         let amplitude = 1e-8 * 1.01f32.powi(step);
-        let kernel: [f32; 16] = std::array::from_fn(|_| prng.next_float() * amplitude);
+        let kernel: [f32; 16] = array::from_fn(|_| prng.next_float() * amplitude);
         let mut c_out = [0.0f32; 80];
         // SAFETY: C reads 16 and 80 floats and writes 80, the lengths of the three arrays.
         unsafe {
