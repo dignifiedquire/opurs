@@ -245,7 +245,9 @@ const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE as usize;
 pub(crate) const DETECT_SIZE: i32 = 100;
 pub(crate) const NB_FRAMES: i32 = 8;
 pub(crate) const NB_TBANDS: i32 = 18;
-const M_PI: f64 = std::f64::consts::PI;
+const M_PI: f64 = PI;
+use std::{cmp::Ordering, f64::consts::PI};
+
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
@@ -1261,7 +1263,7 @@ fn tonality_analysis(
             n_e += bin_e_0 * 2.0f32 * (0.5f32 - noisiness[i as usize]);
             i += 1;
         }
-        if e_0.partial_cmp(&1e9f32) != Some(std::cmp::Ordering::Less) {
+        if e_0.partial_cmp(&1e9f32) != Some(Ordering::Less) {
             tonal.info[info_idx].valid = 0;
             return;
         }

@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/repacketizer.c`
 
-use std::ops::Range;
+use std::{array, ops::Range};
 
 use crate::{
     error::{Error, Result},
@@ -62,7 +62,7 @@ impl Default for Repacketizer {
             data: Vec::new(),
             len: [0; 48],
             framesize: 0,
-            paddings: std::array::from_fn(|_| None),
+            paddings: array::from_fn(|_| None),
             padding_nb_frames: [0; 48],
         }
     }
@@ -96,7 +96,7 @@ impl Repacketizer {
     pub fn clear(&mut self) {
         self.nb_frames = 0;
         self.data.clear();
-        self.paddings = std::array::from_fn(|_| None);
+        self.paddings = array::from_fn(|_| None);
         self.padding_nb_frames = [0; 48];
     }
 

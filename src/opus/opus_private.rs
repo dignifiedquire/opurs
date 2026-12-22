@@ -2,6 +2,7 @@
 //!
 //! Upstream C: `src/opus_private.h`
 
+use core::ffi::c_void;
 #[inline]
 pub(crate) fn align(i: i32) -> i32 {
     #[repr(C)]
@@ -9,7 +10,7 @@ pub(crate) fn align(i: i32) -> i32 {
         i: i32,
         l: i64,
         f: f32,
-        p: *mut core::ffi::c_void,
+        p: *mut c_void,
     }
     let alignment = align_of::<OpusAlign>() as u32;
     (i as u32)
