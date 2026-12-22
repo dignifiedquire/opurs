@@ -869,9 +869,17 @@ pub(crate) fn celt_preemphasis(
     }
     *mem = m;
 }
-/// Returns the sum of the samples' magnitudes, added in order.
-fn sum_magnitudes(samples: &[f32]) -> f32 {
-    samples.iter().fold(0.0, |sum, x| sum + x.abs())
+/// Returns the sum of the first `len` magnitudes of each signal, added in order.
+// Every sum waits for its own previous value, so all of them together take as long as one.
+fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -> [f32; N] {
+    let signals = signals.map(|signal| &signal[..len]);
+    let mut sums = [0.0f32; N];
+    for i in 0..len {
+        for (sum, signal) in sums.iter_mut().zip(signals) {
+            *sum += signal[i].abs();
+        }
+    }
+    sums
 }
 
 /// Upstream C: celt/celt_encoder.c:l1_metric
@@ -2071,8 +2079,6 @@ pub(crate) fn run_prefilter(
         gain1 = 0.09375f32 * (qg + 1) as f32;
         pf_on = 1;
     }
-    let mut before = [0f32; 2];
-    let mut after = [0f32; 2];
     let mut cancel_pitch = false;
 
     for c in 0..coded_channels as usize {
@@ -2082,10 +2088,8 @@ pub(crate) fn run_prefilter(
         let in_dst = c * (n_i32 + overlap) as usize;
         in_0[in_dst..in_dst + overlap as usize]
             .copy_from_slice(&st.in_mem[c * overlap as usize..(c + 1) * overlap as usize]);
-        // Measure energy before comb filter
         let in_base = in_dst + overlap as usize;
         let in_slice = &mut in_0[in_base..in_base + n_i32 as usize];
-        before[c] = sum_magnitudes(in_slice);
         {
             let pre_slice = &st.prefilter_mem[c * stride..][..pre_chan_len];
             if offset != 0 {
@@ -2123,25 +2127,34 @@ pub(crate) fn run_prefilter(
                 st.arch,
             );
         }
-        // Measure energy after comb filter
-        after[c] = sum_magnitudes(in_slice);
     }
 
     // Check if comb filter made things worse
+    let unfiltered = &st.prefilter_mem[max_period as usize..];
+    let filtered = &in_0[overlap as usize..];
     if coded_channels == 2 {
-        let thresh0 = 0.25f32 * gain1 * before[0] + 0.01f32 * before[1];
-        let thresh1 = 0.25f32 * gain1 * before[1] + 0.01f32 * before[0];
+        let (unfiltered1, filtered1) = (
+            &unfiltered[stride..],
+            &filtered[(n_i32 + overlap) as usize..],
+        );
+        let [before0, before1, after0, after1] = sum_magnitudes(
+            [unfiltered, unfiltered1, filtered, filtered1],
+            n_i32 as usize,
+        );
+        let thresh0 = 0.25f32 * gain1 * before0 + 0.01f32 * before1;
+        let thresh1 = 0.25f32 * gain1 * before1 + 0.01f32 * before0;
         // Don't use the filter if one channel gets significantly worse.
-        if after[0] - before[0] > thresh0 || after[1] - before[1] > thresh1 {
+        if after0 - before0 > thresh0 || after1 - before1 > thresh1 {
             cancel_pitch = true;
         }
         // Use the filter only if at least one channel gets significantly better.
-        if before[0] - after[0] < thresh0 && before[1] - after[1] < thresh1 {
+        if before0 - after0 < thresh0 && before1 - after1 < thresh1 {
             cancel_pitch = true;
         }
     } else {
         // Check that the mono channel actually got better.
-        if after[0] > before[0] {
+        let [before, after] = sum_magnitudes([unfiltered, filtered], n_i32 as usize);
+        if after > before {
             cancel_pitch = true;
         }
     }
