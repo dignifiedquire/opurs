@@ -1,4 +1,5 @@
 #![cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+#![allow(unsafe_code, reason = "calls the C reference library")]
 
 mod test_common;
 

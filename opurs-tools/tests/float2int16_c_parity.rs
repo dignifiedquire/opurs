@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use libopus_sys as _;
 use opurs::internals::{Arch, celt_float2int16, opus_select_arch};
 

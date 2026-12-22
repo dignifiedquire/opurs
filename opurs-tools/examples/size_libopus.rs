@@ -1,5 +1,7 @@
 //! A minimal program encoding and decoding one frame with libopus, for measuring binary size.
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use libopus_sys as c;
 
 fn main() {

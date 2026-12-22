@@ -1,5 +1,10 @@
 //! Measures the memory each codec uses, in Rust and in C: state size, and stack and heap per call.
 
+#![allow(
+    unsafe_code,
+    reason = "counts allocations, switches stacks and calls the C reference library"
+)]
+
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicUsize, Ordering::Relaxed},

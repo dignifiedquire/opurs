@@ -1,5 +1,7 @@
 //! Differential tests for multistream packet pad/unpad helpers.
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use libopus_sys::{
     opus_multistream_packet_pad as c_multistream_packet_pad,
     opus_multistream_packet_unpad as c_multistream_packet_unpad,
@@ -63,6 +65,8 @@ fn multistream_packet_pad_matches_upstream_c() {
     let mut c_buf = rust_buf.clone();
 
     pad_multistream(&mut rust_buf, base.len(), 2).expect("rust pad failed");
+    // SAFETY: `c_buf` holds the `new_len` bytes C grows the packet to in place, and the packet is
+    // its first `len` bytes.
     let c_ret = unsafe { c_multistream_packet_pad(c_buf.as_mut_ptr(), len, new_len, 2) };
 
     assert_eq!(c_ret, 0, "c pad failed");
@@ -87,6 +91,7 @@ fn multistream_packet_unpad_matches_upstream_c() {
     let mut c_buf = src.clone();
 
     let rust_ret = unpad_multistream(&mut rust_buf, 2).expect("rust unpad failed");
+    // SAFETY: `c_buf` holds the `new_len` bytes C reads and rewrites in place.
     let c_ret = unsafe { c_multistream_packet_unpad(c_buf.as_mut_ptr(), new_len, 2) };
 
     assert_eq!(rust_ret as i32, c_ret, "return code mismatch");
@@ -104,6 +109,8 @@ fn multistream_packet_pad_bad_arg_parity() {
     let mut c_buf = rust_buf.clone();
 
     let rust_ret = pad_multistream(&mut rust_buf[..8], 0, 2);
+    // SAFETY: C rejects a length of 0 before it reads `c_buf`, which holds more than the 8 bytes
+    // given as the new length.
     let c_ret = unsafe { c_multistream_packet_pad(c_buf.as_mut_ptr(), 0, 8, 2) };
 
     assert_eq!(rust_ret, Err(Error::BadArg));

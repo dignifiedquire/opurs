@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use std::{
     ffi::c_void,
     sync::{Mutex, MutexGuard, OnceLock},
@@ -122,6 +124,8 @@ fn projection_decoder_create_counts_parity_with_c() {
         let rust = projection_decoder_from_c_counts(channels, streams, coupled, &matrix);
 
         let mut c_error = 0i32;
+        // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its
+        // status into the live local `c_error`.
         let c_ptr = unsafe {
             opus_projection_decoder_create(
                 48000,
@@ -135,6 +139,7 @@ fn projection_decoder_create_counts_parity_with_c() {
         };
         let c_ok = !c_ptr.is_null();
         if c_ok {
+            // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
             unsafe { opus_projection_decoder_destroy(c_ptr) };
         }
 
@@ -157,6 +162,8 @@ fn projection_decoder_create_parity_with_c() {
         let rust = projection_decoder_from_c_counts(2, 1, 1, matrix);
 
         let mut c_error = 0i32;
+        // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its
+        // status into the live local `c_error`.
         let c_ptr = unsafe {
             opus_projection_decoder_create(
                 48000,
@@ -170,6 +177,7 @@ fn projection_decoder_create_parity_with_c() {
         };
         let c_ok = !c_ptr.is_null();
         if !c_ptr.is_null() {
+            // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
             unsafe { opus_projection_decoder_destroy(c_ptr) };
         }
 
@@ -191,6 +199,8 @@ fn projection_decoder_decode_parity_with_c() {
 
     // Build a packet with C multistream encoder.
     let mut c_error = 0i32;
+    // SAFETY: C validates the counts before it reads the 2 mapping entries, one per channel, and it
+    // writes its status into the live local `c_error`.
     let c_enc = unsafe {
         opus_multistream_encoder_create(
             48000,
@@ -211,6 +221,8 @@ fn projection_decoder_decode_parity_with_c() {
         pcm[i * 2 + 1] = (i as i16).wrapping_mul(-19);
     }
     let mut packet = vec![0u8; 4000];
+    // SAFETY: `c_enc` is a live C multistream encoder, `pcm` holds the `frame_size` samples per
+    // channel C reads, and `packet` is writable for its whole length.
     let packet_len = unsafe {
         opus_multistream_encode(
             c_enc,
@@ -220,12 +232,15 @@ fn projection_decoder_decode_parity_with_c() {
             packet.len() as i32,
         )
     };
+    // SAFETY: `c_enc` is a live C multistream encoder and is not used again.
     unsafe { opus_multistream_encoder_destroy(c_enc) };
     assert!(packet_len > 0, "c encode failed: {packet_len}");
 
     let matrix = identity_demixing_matrix_le(2);
     let mut rust_dec = projection_decoder_from_c_counts(2, 1, 1, &matrix).unwrap();
     let mut c_error = 0i32;
+    // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its status
+    // into the live local `c_error`.
     let c_dec = unsafe {
         opus_projection_decoder_create(
             48000,
@@ -248,6 +263,8 @@ fn projection_decoder_decode_parity_with_c() {
         .unwrap();
 
     let mut c_out = vec![0i16; frame_size * 2];
+    // SAFETY: `c_dec` is a live C projection decoder, `packet` holds `packet_len` bytes, and
+    // `c_out` has room for `frame_size` samples per channel.
     let c_ret = unsafe {
         opus_projection_decode(
             c_dec,
@@ -258,6 +275,7 @@ fn projection_decoder_decode_parity_with_c() {
             0,
         )
     };
+    // SAFETY: `c_dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_dec) };
 
     assert_eq!(rust_ret as i32, c_ret, "projection decode return mismatch");
@@ -277,6 +295,8 @@ fn projection_decoder_higher_order_parity_with_c() {
         let mut streams = -1i32;
         let mut coupled = -1i32;
         let mut c_error = 0i32;
+        // SAFETY: C validates the channel count and the mapping family, and the pointers are to
+        // live locals it writes.
         let c_enc = unsafe {
             opus_projection_ambisonics_encoder_create(
                 48000,
@@ -294,6 +314,8 @@ fn projection_decoder_higher_order_parity_with_c() {
         );
 
         let mut matrix_size = 0i32;
+        // SAFETY: `c_enc` is a live C projection encoder, and this request writes exactly one
+        // `opus_int32` into the live local `matrix_size`.
         let ret = unsafe {
             opus_projection_encoder_ctl(
                 c_enc,
@@ -303,6 +325,8 @@ fn projection_decoder_higher_order_parity_with_c() {
         };
         assert_eq!(ret, 0, "matrix-size ctl failed (channels={channels})");
         let mut matrix = vec![0u8; matrix_size as usize];
+        // SAFETY: `c_enc` is a live C projection encoder, and this request writes the matrix only
+        // if `matrix_size`, the length of `matrix`, is its exact size.
         let ret = unsafe {
             opus_projection_encoder_ctl(
                 c_enc,
@@ -323,6 +347,8 @@ fn projection_decoder_higher_order_parity_with_c() {
         }
 
         let mut packet = vec![0u8; 4000];
+        // SAFETY: `c_enc` is a live C projection encoder, `pcm` holds the `frame_size` samples per
+        // channel C reads, and `packet` is writable for its whole length.
         let packet_len = unsafe {
             opus_projection_encode(
                 c_enc,
@@ -336,12 +362,15 @@ fn projection_decoder_higher_order_parity_with_c() {
             packet_len > 0,
             "c projection encode failed (channels={channels}): {packet_len}"
         );
+        // SAFETY: `c_enc` is a live C projection encoder and is not used again.
         unsafe { opus_projection_encoder_destroy(c_enc) };
 
         let mut rust_dec =
             projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
 
         let mut c_error = 0i32;
+        // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its
+        // status into the live local `c_error`.
         let c_dec = unsafe {
             opus_projection_decoder_create(
                 48000,
@@ -364,6 +393,8 @@ fn projection_decoder_higher_order_parity_with_c() {
             .unwrap();
 
         let mut c_out = vec![0i16; frame_size * channels as usize];
+        // SAFETY: `c_dec` is a live C projection decoder, `packet` holds `packet_len` bytes, and
+        // `c_out` has room for `frame_size` samples per channel.
         let c_ret = unsafe {
             opus_projection_decode(
                 c_dec,
@@ -374,6 +405,7 @@ fn projection_decoder_higher_order_parity_with_c() {
                 0,
             )
         };
+        // SAFETY: `c_dec` is a live C projection decoder and is not used again.
         unsafe { opus_projection_decoder_destroy(c_dec) };
 
         assert_eq!(
@@ -397,6 +429,8 @@ fn projection_decoder_ctl_value_parity_with_c() {
     let mut streams = -1i32;
     let mut coupled = -1i32;
     let mut c_error = 0i32;
+    // SAFETY: C validates the channel count and the mapping family, and the pointers are to live
+    // locals it writes.
     let c_enc = unsafe {
         opus_projection_ambisonics_encoder_create(
             48000,
@@ -414,6 +448,8 @@ fn projection_decoder_ctl_value_parity_with_c() {
     );
 
     let mut matrix_size = 0i32;
+    // SAFETY: `c_enc` is a live C projection encoder, and this request writes exactly one
+    // `opus_int32` into the live local `matrix_size`.
     let ret = unsafe {
         opus_projection_encoder_ctl(
             c_enc,
@@ -423,6 +459,8 @@ fn projection_decoder_ctl_value_parity_with_c() {
     };
     assert_eq!(ret, 0);
     let mut matrix = vec![0u8; matrix_size as usize];
+    // SAFETY: `c_enc` is a live C projection encoder, and this request writes the matrix only if
+    // `matrix_size`, the length of `matrix`, is its exact size.
     let ret = unsafe {
         opus_projection_encoder_ctl(
             c_enc,
@@ -441,6 +479,8 @@ fn projection_decoder_ctl_value_parity_with_c() {
         }
     }
     let mut packet = vec![0u8; 4000];
+    // SAFETY: `c_enc` is a live C projection encoder, `pcm` holds the `frame_size` samples per
+    // channel C reads, and `packet` is writable for its whole length.
     let packet_len = unsafe {
         opus_projection_encode(
             c_enc,
@@ -450,12 +490,15 @@ fn projection_decoder_ctl_value_parity_with_c() {
             packet.len() as i32,
         )
     };
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
     assert!(packet_len > 0, "c projection encode failed: {packet_len}");
 
     let mut rust = projection_decoder_from_c_counts(channels, streams, coupled, &matrix)
         .expect("rust projection decoder create");
     let mut c_error = 0i32;
+    // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its status
+    // into the live local `c_error`.
     let c_ptr = unsafe {
         opus_projection_decoder_create(
             48000,
@@ -476,6 +519,8 @@ fn projection_decoder_ctl_value_parity_with_c() {
     rust.set_gain(321);
     rust.set_phase_inversion(PhaseInversion::Disabled);
 
+    // SAFETY: `c_ptr` is a live C projection decoder, and each of these requests reads exactly one
+    // `opus_int32`.
     unsafe {
         opus_projection_decoder_ctl(c_ptr, OPUS_SET_COMPLEXITY_REQUEST, 5i32);
         opus_projection_decoder_ctl(c_ptr, OPUS_SET_GAIN_REQUEST, 321i32);
@@ -489,6 +534,8 @@ fn projection_decoder_ctl_value_parity_with_c() {
     assert!(rust_decoded > 0, "rust decode returned zero");
 
     let mut c_out = vec![0i16; frame_size * channels as usize];
+    // SAFETY: `c_ptr` is a live C projection decoder, `packet` holds `packet_len` bytes, and
+    // `c_out` has room for `frame_size` samples per channel.
     let c_decoded = unsafe {
         opus_projection_decode(
             c_ptr,
@@ -507,6 +554,8 @@ fn projection_decoder_ctl_value_parity_with_c() {
     let mut c_bandwidth = 0i32;
     let mut c_sample_rate = 0i32;
     let mut c_last_packet_duration = 0i32;
+    // SAFETY: `c_ptr` is a live C projection decoder, and each of these requests writes exactly one
+    // `opus_int32` into the live local it is given.
     unsafe {
         opus_projection_decoder_ctl(
             c_ptr,
@@ -543,6 +592,7 @@ fn projection_decoder_ctl_value_parity_with_c() {
     assert_eq!(i32::from(rust.sample_rate()), c_sample_rate);
     assert_eq!(rust.last_packet_duration() as i32, c_last_packet_duration);
 
+    // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_ptr) };
 }
 
@@ -554,6 +604,8 @@ fn projection_decoder_state_access_parity_with_c() {
     let mut streams = -1i32;
     let mut coupled = -1i32;
     let mut c_error = 0i32;
+    // SAFETY: C validates the channel count and the mapping family, and the pointers are to live
+    // locals it writes.
     let c_enc = unsafe {
         opus_projection_ambisonics_encoder_create(
             48000,
@@ -571,10 +623,13 @@ fn projection_decoder_state_access_parity_with_c() {
     );
 
     let matrix = projection_demixing_matrix_from_c_encoder(c_enc, channels);
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
 
     let mut rust = projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
     let mut c_error = 0i32;
+    // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its status
+    // into the live local `c_error`.
     let c_ptr = unsafe {
         opus_projection_decoder_create(
             48000,
@@ -594,6 +649,8 @@ fn projection_decoder_state_access_parity_with_c() {
     assert!(rust.stream_mut(streams as usize).is_none());
 
     let mut c_state: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
+    // SAFETY: `c_ptr` is a live C projection decoder, and this request reads one `opus_int32`
+    // stream index and writes one pointer into the live local `c_state` if a stream has that index.
     let c_bad_neg = unsafe {
         opus_projection_decoder_ctl(
             c_ptr,
@@ -602,6 +659,8 @@ fn projection_decoder_state_access_parity_with_c() {
             &mut c_state as *mut _,
         )
     };
+    // SAFETY: `c_ptr` is a live C projection decoder, and this request reads one `opus_int32`
+    // stream index and writes one pointer into the live local `c_state` if a stream has that index.
     let c_bad_high = unsafe {
         opus_projection_decoder_ctl(
             c_ptr,
@@ -615,6 +674,9 @@ fn projection_decoder_state_access_parity_with_c() {
 
     let mut c_state0: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
     let mut c_state1: *mut libopus_sys::OpusDecoder = core::ptr::null_mut();
+    // SAFETY: `c_ptr` is a live C projection decoder, and this request reads one `opus_int32`
+    // stream index and writes one pointer into the live local `c_state0` if a stream has that
+    // index.
     let c_ret0 = unsafe {
         opus_projection_decoder_ctl(
             c_ptr,
@@ -623,6 +685,9 @@ fn projection_decoder_state_access_parity_with_c() {
             &mut c_state0 as *mut _,
         )
     };
+    // SAFETY: `c_ptr` is a live C projection decoder, and this request reads one `opus_int32`
+    // stream index and writes one pointer into the live local `c_state1` if a stream has that
+    // index.
     let c_ret1 = unsafe {
         opus_projection_decoder_ctl(
             c_ptr,
@@ -640,6 +705,8 @@ fn projection_decoder_state_access_parity_with_c() {
     rust.stream_mut(1)
         .unwrap()
         .set_phase_inversion(PhaseInversion::Disabled);
+    // SAFETY: `c_state1` points to a live C decoder inside `c_ptr`, and each of these requests
+    // reads exactly one `opus_int32`.
     unsafe {
         libopus_sys::opus_decoder_ctl(c_state1, OPUS_SET_GAIN_REQUEST, 123i32);
         libopus_sys::opus_decoder_ctl(c_state1, OPUS_SET_PHASE_INVERSION_DISABLED_REQUEST, 1i32);
@@ -654,6 +721,8 @@ fn projection_decoder_state_access_parity_with_c() {
     let mut c_gain1 = 0i32;
     let mut c_phase0 = 0i32;
     let mut c_phase1 = 0i32;
+    // SAFETY: `c_state0` and `c_state1` point to live C decoders inside `c_ptr`, and each of these
+    // requests writes exactly one `opus_int32` into the live local it is given.
     unsafe {
         libopus_sys::opus_decoder_ctl(c_state0, OPUS_GET_GAIN_REQUEST, &mut c_gain0 as *mut _);
         libopus_sys::opus_decoder_ctl(c_state1, OPUS_GET_GAIN_REQUEST, &mut c_gain1 as *mut _);
@@ -674,6 +743,7 @@ fn projection_decoder_state_access_parity_with_c() {
     assert_eq!(i32::from(rust_phase0), c_phase0);
     assert_eq!(i32::from(rust_phase1), c_phase1);
 
+    // SAFETY: `c_ptr` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_ptr) };
 }
 
@@ -692,6 +762,8 @@ fn projection_creation_arguments_matrix_parity_with_c() {
         let mut c_streams = -1i32;
         let mut c_coupled = -1i32;
         let mut c_error = 0i32;
+        // SAFETY: C validates the channel count and the mapping family, and the pointers are to
+        // live locals it writes.
         let c_enc = unsafe {
             opus_projection_ambisonics_encoder_create(
                 48000,
@@ -712,6 +784,8 @@ fn projection_creation_arguments_matrix_parity_with_c() {
 
         if let (Ok(_), true) = (rust_enc, c_enc_ok) {
             let mut matrix_size = 0i32;
+            // SAFETY: `c_enc` is a live C projection encoder, and this request writes exactly one
+            // `opus_int32` into the live local `matrix_size`.
             let ret = unsafe {
                 opus_projection_encoder_ctl(
                     c_enc,
@@ -721,6 +795,8 @@ fn projection_creation_arguments_matrix_parity_with_c() {
             };
             assert_eq!(ret, 0);
             let mut matrix = vec![0u8; matrix_size as usize];
+            // SAFETY: `c_enc` is a live C projection encoder, and this request writes the matrix
+            // only if `matrix_size`, the length of `matrix`, is its exact size.
             let ret = unsafe {
                 opus_projection_encoder_ctl(
                     c_enc,
@@ -738,6 +814,8 @@ fn projection_creation_arguments_matrix_parity_with_c() {
                 &matrix,
             );
             let mut c_dec_error = 0i32;
+            // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes
+            // its status into the live local `c_dec_error`.
             let c_dec = unsafe {
                 opus_projection_decoder_create(
                     48000,
@@ -756,11 +834,13 @@ fn projection_creation_arguments_matrix_parity_with_c() {
                 "projection decoder create parity mismatch (channels={channels}, streams={c_streams}, coupled={c_coupled})"
             );
             if !c_dec.is_null() {
+                // SAFETY: `c_dec` is a live C projection decoder and is not used again.
                 unsafe { opus_projection_decoder_destroy(c_dec) };
             }
         }
 
         if !c_enc.is_null() {
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
     }
@@ -773,6 +853,8 @@ fn projection_demixing_matrix_from_c_encoder(c_enc: *mut c_void, channels: i32) 
     );
 
     let mut matrix_size = 0i32;
+    // SAFETY: `c_enc` is a live C projection encoder, and this request writes exactly one
+    // `opus_int32` into the live local `matrix_size`.
     let ret = unsafe {
         opus_projection_encoder_ctl(
             c_enc,
@@ -782,6 +864,8 @@ fn projection_demixing_matrix_from_c_encoder(c_enc: *mut c_void, channels: i32) 
     };
     assert_eq!(ret, 0);
     let mut matrix = vec![0u8; matrix_size as usize];
+    // SAFETY: `c_enc` is a live C projection encoder, and this request writes the matrix only if
+    // `matrix_size`, the length of `matrix`, is its exact size.
     let ret = unsafe {
         opus_projection_encoder_ctl(
             c_enc,
@@ -802,6 +886,8 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
         let mut streams = -1i32;
         let mut coupled = -1i32;
         let mut c_error = 0i32;
+        // SAFETY: C validates the channel count and the mapping family, and the pointers are to
+        // live locals it writes.
         let c_enc = unsafe {
             opus_projection_ambisonics_encoder_create(
                 48000,
@@ -830,6 +916,8 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
             }
 
             let mut packet = vec![0u8; 4000];
+            // SAFETY: `c_enc` is a live C projection encoder, `pcm` holds the `frame_size` samples
+            // per channel C reads, and `packet` is writable for its whole length.
             let packet_len = unsafe {
                 opus_projection_encode(
                     c_enc,
@@ -847,6 +935,8 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
             let mut rust_dec =
                 projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
             let mut c_dec_error = 0i32;
+            // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes
+            // its status into the live local `c_dec_error`.
             let c_dec = unsafe {
                 opus_projection_decoder_create(
                     48000,
@@ -868,6 +958,8 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
             let rust_ret = rust_dec
                 .decode(Input::Packet(&packet[..packet_len as usize]), &mut rust_i16)
                 .unwrap();
+            // SAFETY: `c_dec` is a live C projection decoder, `packet` holds `packet_len` bytes,
+            // and `c_i16` has room for `frame_size` samples per channel.
             let c_ret = unsafe {
                 opus_projection_decode(
                     c_dec,
@@ -888,6 +980,8 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
             let rust_ret = rust_dec
                 .decode_float(Input::Packet(&packet[..packet_len as usize]), &mut rust_f32)
                 .unwrap();
+            // SAFETY: `c_dec` is a live C projection decoder, `packet` holds `packet_len` bytes,
+            // and `c_f32` has room for `frame_size` samples per channel.
             let c_ret = unsafe {
                 opus_projection_decode_float(
                     c_dec,
@@ -914,6 +1008,8 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
             let rust_ret = rust_dec
                 .decode24(Input::Packet(&packet[..packet_len as usize]), &mut rust_i24)
                 .unwrap();
+            // SAFETY: `c_dec` is a live C projection decoder, `packet` holds `packet_len` bytes,
+            // and `c_i24` has room for `frame_size` samples per channel.
             let c_ret = unsafe {
                 opus_projection_decode24(
                     c_dec,
@@ -929,9 +1025,11 @@ fn projection_decode_format_and_frame_matrix_parity_with_c() {
                 assert_eq!(a, b, "decode i24 mismatch at index {idx}: rust={a} c={b}");
             }
 
+            // SAFETY: `c_dec` is a live C projection decoder and is not used again.
             unsafe { opus_projection_decoder_destroy(c_dec) };
         }
 
+        // SAFETY: `c_enc` is a live C projection encoder and is not used again.
         unsafe { opus_projection_encoder_destroy(c_enc) };
     }
 }
@@ -944,6 +1042,8 @@ fn projection_plc_and_fec_parity_with_c() {
     let mut streams = -1i32;
     let mut coupled = -1i32;
     let mut c_error = 0i32;
+    // SAFETY: C validates the channel count and the mapping family, and the pointers are to live
+    // locals it writes.
     let c_enc = unsafe {
         opus_projection_ambisonics_encoder_create(
             48000,
@@ -960,6 +1060,8 @@ fn projection_plc_and_fec_parity_with_c() {
         "c projection encoder create failed: {c_error}"
     );
 
+    // SAFETY: `c_enc` is a live C projection encoder, and each of these requests reads exactly one
+    // `opus_int32`.
     unsafe {
         opus_projection_encoder_ctl(c_enc, OPUS_SET_INBAND_FEC_REQUEST, 1i32);
         opus_projection_encoder_ctl(c_enc, OPUS_SET_PACKET_LOSS_PERC_REQUEST, 25i32);
@@ -979,6 +1081,8 @@ fn projection_plc_and_fec_parity_with_c() {
 
     let mut packet0 = vec![0u8; 4000];
     let mut packet1 = vec![0u8; 4000];
+    // SAFETY: `c_enc` is a live C projection encoder, `pcm0` holds the `frame_size` samples per
+    // channel C reads, and `packet0` is writable for its whole length.
     let len0 = unsafe {
         opus_projection_encode(
             c_enc,
@@ -988,6 +1092,8 @@ fn projection_plc_and_fec_parity_with_c() {
             packet0.len() as i32,
         )
     };
+    // SAFETY: `c_enc` is a live C projection encoder, `pcm1` holds the `frame_size` samples per
+    // channel C reads, and `packet1` is writable for its whole length.
     let len1 = unsafe {
         opus_projection_encode(
             c_enc,
@@ -998,11 +1104,14 @@ fn projection_plc_and_fec_parity_with_c() {
         )
     };
     assert!(len0 > 0 && len1 > 0);
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
 
     let mut rust_dec =
         projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
     let mut c_dec_error = 0i32;
+    // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its status
+    // into the live local `c_dec_error`.
     let c_dec = unsafe {
         opus_projection_decoder_create(
             48000,
@@ -1024,6 +1133,8 @@ fn projection_plc_and_fec_parity_with_c() {
     let rust_ret = rust_dec
         .decode(Input::Packet(&packet0[..len0 as usize]), &mut rust_tmp)
         .unwrap();
+    // SAFETY: `c_dec` is a live C projection decoder, `packet0` holds `len0` bytes, and `c_tmp` has
+    // room for `frame_size` samples per channel.
     let c_ret = unsafe {
         opus_projection_decode(
             c_dec,
@@ -1040,17 +1151,22 @@ fn projection_plc_and_fec_parity_with_c() {
     let mut c_plc = vec![0i16; frame_size * channels as usize];
     let rust_plc_ret = rust_dec.decode(Input::Lost, &mut rust_plc).unwrap();
     let c_plc_ret =
+        // SAFETY: `c_dec` is a live C projection decoder, a null packet of length 0 asks C for
+        // concealment, and `c_plc` has room for `960` samples per channel.
         unsafe { opus_projection_decode(c_dec, core::ptr::null(), 0, c_plc.as_mut_ptr(), 960, 0) };
     assert_eq!(rust_plc_ret as i32, c_plc_ret);
     for (idx, (&a, &b)) in rust_plc.iter().zip(c_plc.iter()).enumerate() {
         assert_eq!(a, b, "PLC decode mismatch at index {idx}: rust={a} c={b}");
     }
 
+    // SAFETY: `c_dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_dec) };
 
     let mut rust_fec_dec =
         projection_decoder_from_c_counts(channels, streams, coupled, &matrix).unwrap();
     let mut c_dec_error = 0i32;
+    // SAFETY: C only reads `matrix`, for the `matrix.len()` bytes given here, and writes its status
+    // into the live local `c_dec_error`.
     let c_fec_dec = unsafe {
         opus_projection_decoder_create(
             48000,
@@ -1072,6 +1188,8 @@ fn projection_plc_and_fec_parity_with_c() {
     let rust_fec_ret = rust_fec_dec
         .decode(Input::Fec(&packet1[..len1 as usize]), &mut rust_fec)
         .unwrap();
+    // SAFETY: `c_fec_dec` is a live C projection decoder, `packet1` holds `len1` bytes, and `c_fec`
+    // has room for `frame_size` samples per channel.
     let c_fec_ret = unsafe {
         opus_projection_decode(
             c_fec_dec,
@@ -1087,5 +1205,6 @@ fn projection_plc_and_fec_parity_with_c() {
         assert_eq!(a, b, "FEC decode mismatch at index {idx}: rust={a} c={b}");
     }
 
+    // SAFETY: `c_fec_dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(c_fec_dec) };
 }

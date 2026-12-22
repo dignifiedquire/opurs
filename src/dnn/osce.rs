@@ -2725,6 +2725,24 @@ pub fn osce_reset(state: &mut OSCEState, method: i32) {
     state.features.reset = 2;
 }
 
+/// A debug output file, created on its first use.
+#[cfg(feature = "osce-dump-debug")]
+type DebugDump = std::sync::LazyLock<std::io::Result<std::fs::File>>;
+
+/// Appends `bytes` to `dump`, or prints why that failed.
+#[cfg(feature = "osce-dump-debug")]
+fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
+    use std::io::Write;
+
+    let result = dump
+        .as_ref()
+        .map_err(|e| e.to_string())
+        .and_then(|mut file| file.write_all(bytes).map_err(|e| e.to_string()));
+    if let Err(error) = result {
+        eprintln!("OSCE debug dump: {error}");
+    }
+}
+
 /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
 ///
 /// Upstream C: dnn/osce.c:osce_enhance_frame
@@ -2776,34 +2794,15 @@ pub fn osce_enhance_frame(
 
     #[cfg(feature = "osce-dump-debug")]
     {
-        use std::{io::Write, sync::Mutex};
-        static FEAT_FILE: std::sync::LazyLock<Mutex<std::fs::File>> =
-            std::sync::LazyLock::new(|| {
-                Mutex::new(std::fs::File::create("/tmp/osce_rs_features.bin").unwrap())
-            });
-        static NB_FILE: std::sync::LazyLock<Mutex<std::fs::File>> =
-            std::sync::LazyLock::new(|| {
-                Mutex::new(std::fs::File::create("/tmp/osce_rs_numbits.bin").unwrap())
-            });
-        static PER_FILE: std::sync::LazyLock<Mutex<std::fs::File>> =
-            std::sync::LazyLock::new(|| {
-                Mutex::new(std::fs::File::create("/tmp/osce_rs_periods.bin").unwrap())
-            });
-        FEAT_FILE
-            .lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&features))
-            .unwrap();
-        NB_FILE
-            .lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&numbits))
-            .unwrap();
-        PER_FILE
-            .lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&periods))
-            .unwrap();
+        static FEAT_FILE: DebugDump =
+            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_features.bin"));
+        static NB_FILE: DebugDump =
+            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_numbits.bin"));
+        static PER_FILE: DebugDump =
+            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_periods.bin"));
+        append_to_dump(&FEAT_FILE, bytemuck::cast_slice(&features));
+        append_to_dump(&NB_FILE, bytemuck::cast_slice(&numbits));
+        append_to_dump(&PER_FILE, bytemuck::cast_slice(&periods));
     }
 
     let method = if model.loaded {
@@ -2855,22 +2854,12 @@ pub fn osce_enhance_frame(
 
     #[cfg(feature = "osce-dump-debug")]
     {
-        use std::{io::Write, sync::Mutex};
-        static IN_F: std::sync::LazyLock<Mutex<std::fs::File>> = std::sync::LazyLock::new(|| {
-            Mutex::new(std::fs::File::create("/tmp/osce_rs_in_buffer.bin").unwrap())
-        });
-        static OUT_F: std::sync::LazyLock<Mutex<std::fs::File>> = std::sync::LazyLock::new(|| {
-            Mutex::new(std::fs::File::create("/tmp/osce_rs_out_buffer.bin").unwrap())
-        });
-        IN_F.lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&in_buffer))
-            .unwrap();
-        OUT_F
-            .lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&out_buffer))
-            .unwrap();
+        static IN_F: DebugDump =
+            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_in_buffer.bin"));
+        static OUT_F: DebugDump =
+            DebugDump::new(|| std::fs::File::create("/tmp/osce_rs_out_buffer.bin"));
+        append_to_dump(&IN_F, bytemuck::cast_slice(&in_buffer));
+        append_to_dump(&OUT_F, bytemuck::cast_slice(&out_buffer));
     }
 
     // Cross-fade / bypass on reset (upstream C: osce.c lines 1031-1041)

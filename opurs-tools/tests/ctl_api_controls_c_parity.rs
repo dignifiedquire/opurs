@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 #[cfg(feature = "qext")]
 use std::ffi::c_void;
 
@@ -229,6 +231,8 @@ fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
     let padding = &packet[padding_start..padding_end];
     let mut exts = [COpusExtensionData::default(); 64];
     let mut nb_exts = exts.len() as i32;
+    // SAFETY: `padding` is readable for its whole length, and C writes at most `nb_exts` entries,
+    // the length of `exts`.
     let ret = unsafe {
         c_opus_packet_extensions_parse(
             padding.as_ptr(),
@@ -243,6 +247,8 @@ fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
     }
     for ext in exts.iter().take(nb_exts as usize) {
         if ext.id == QEXT_EXTENSION_ID && ext.frame == 0 && !ext.data.is_null() && ext.len >= 0 {
+            // SAFETY: C set `ext.data` to `ext.len` bytes inside `padding`, which is still
+            // borrowed, and the checks above exclude a null pointer and a negative length.
             let bytes = unsafe { std::slice::from_raw_parts(ext.data, ext.len as usize) }.to_vec();
             return Some(bytes);
         }
@@ -290,22 +296,32 @@ fn decode_qext_header_rust(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
 fn decode_qext_header_c(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
     let mut buf = payload.to_vec();
     let mut dec = CEcCtx::default();
+    // SAFETY: `dec` is a live local, `buf` has the length given here, and it outlives every use of
+    // `dec`.
     unsafe {
         c_ec_dec_init(&mut dec, buf.as_mut_ptr(), buf.len() as u32);
     }
+    // SAFETY: `dec` was initialized over `buf`, which is still live, and C reads no byte past the
+    // length it was given.
     let qext_end = if unsafe { c_ec_dec_bit_logp(&mut dec, 1) } != 0 {
         14
     } else {
         2
     };
+    // SAFETY: `dec` was initialized over `buf`, which is still live, and C reads no byte past the
+    // length it was given. The range is at least 3, and C requires more than 1.
     let qext_intensity = unsafe { c_ec_dec_uint(&mut dec, (qext_end + 1) as u32) } as i32;
     let qext_dual = if qext_intensity != 0 {
+        // SAFETY: `dec` was initialized over `buf`, which is still live, and C reads no byte past
+        // the length it was given.
         unsafe { c_ec_dec_bit_logp(&mut dec, 1) }
     } else {
         0
     };
     let tell = dec.nbits_total - ilog_u32(dec.rng);
     let qext_intra = if tell + 3 <= payload.len() as i32 * 8 {
+        // SAFETY: `dec` was initialized over `buf`, which is still live, and C reads no byte past
+        // the length it was given.
         unsafe { c_ec_dec_bit_logp(&mut dec, 3) }
     } else {
         0
@@ -315,6 +331,7 @@ fn decode_qext_header_c(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
         qext_intensity,
         qext_dual,
         qext_intra,
+        // SAFETY: C only reads the live local `dec`.
         unsafe { c_ec_tell_frac(&mut dec) } as i32,
         dec.rng,
     )
@@ -336,13 +353,17 @@ fn decode_single_raw(
 #[cfg(feature = "qext")]
 fn decode_single_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
     let mut err = 0i32;
+    // SAFETY: C validates every argument, and it writes its status into the live local `err`.
     let dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &mut err as *mut _) };
     assert!(!dec.is_null(), "c decoder create failed: {err}");
     if extensions == Extensions::Disabled {
+        // SAFETY: `dec` is a live C decoder, and this request reads exactly one `opus_int32`.
         let set_ret = unsafe { c_opus_decoder_ctl(dec, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, 1i32) };
         assert_eq!(set_ret, 0, "c set ignore_extensions failed: {set_ret}");
     }
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 2];
+    // SAFETY: `dec` is a live C decoder, `packet` is readable for its whole length, and `pcm` has
+    // room for `FRAME_SIZE_20MS_96K` samples per channel.
     let ret = unsafe {
         c_opus_decode(
             dec,
@@ -355,8 +376,11 @@ fn decode_single_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32
     };
     let mut rng = 0u32;
     let rng_ret =
+        // SAFETY: `dec` is a live C decoder, and this request writes exactly one `opus_uint32` into
+        // the live local `rng`.
         unsafe { c_opus_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _) };
     assert_eq!(rng_ret, 0, "c get final range failed: {rng_ret}");
+    // SAFETY: `dec` is a live C decoder and is not used again.
     unsafe { c_opus_decoder_destroy(dec) };
     (ret, pcm, rng)
 }
@@ -393,17 +417,23 @@ fn decode_ms_raw(
 fn decode_ms_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
     let mut err = 0i32;
     let mapping = [0u8, 1u8];
+    // SAFETY: C validates the counts before it reads the entries of `mapping`, one per channel, and
+    // it writes its status into the live local `err`.
     let dec = unsafe {
         c_opus_multistream_decoder_create(SAMPLE_RATE_96K, 2, 1, 1, mapping.as_ptr(), &mut err)
     };
     assert!(!dec.is_null(), "c ms decoder create failed: {err}");
     if extensions == Extensions::Disabled {
+        // SAFETY: `dec` is a live C multistream decoder, and this request reads exactly one
+        // `opus_int32`.
         let set_ret = unsafe {
             c_opus_multistream_decoder_ctl(dec, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, 1i32)
         };
         assert_eq!(set_ret, 0, "c ms set ignore_extensions failed: {set_ret}");
     }
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 2];
+    // SAFETY: `dec` is a live C multistream decoder, `packet` is readable for its whole length, and
+    // `pcm` has room for `FRAME_SIZE_20MS_96K` samples per channel.
     let ret = unsafe {
         c_opus_multistream_decode(
             dec,
@@ -415,10 +445,13 @@ fn decode_ms_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
         )
     };
     let mut rng = 0u32;
+    // SAFETY: `dec` is a live C multistream decoder, and this request writes exactly one
+    // `opus_uint32` into the live local `rng`.
     let rng_ret = unsafe {
         c_opus_multistream_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _)
     };
     assert_eq!(rng_ret, 0, "c ms get final range failed: {rng_ret}");
+    // SAFETY: `dec` is a live C multistream decoder and is not used again.
     unsafe { c_opus_multistream_decoder_destroy(dec) };
     (ret, pcm, rng)
 }
@@ -500,6 +533,8 @@ fn decode_projection_c(
     extensions: Extensions,
 ) -> (i32, Vec<i16>, u32) {
     let mut err = 0i32;
+    // SAFETY: C only reads `demixing`, for the `demixing.len()` bytes given here, and writes its
+    // status into the live local `err`.
     let dec = unsafe {
         opus_projection_decoder_create(
             SAMPLE_RATE_96K,
@@ -514,6 +549,8 @@ fn decode_projection_c(
     assert!(!dec.is_null(), "c projection decoder create failed: {err}");
     if extensions == Extensions::Disabled {
         let set_ret =
+            // SAFETY: `dec` is a live C projection decoder, and this request reads exactly one
+            // `opus_int32`.
             unsafe { opus_projection_decoder_ctl(dec, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, 1i32) };
         assert_eq!(
             set_ret, 0,
@@ -521,6 +558,8 @@ fn decode_projection_c(
         );
     }
     let mut pcm = vec![0i16; FRAME_SIZE_20MS_96K as usize * 4];
+    // SAFETY: `dec` is a live C projection decoder, `packet` is readable for its whole length, and
+    // `pcm` has room for `FRAME_SIZE_20MS_96K` samples per channel.
     let ret = unsafe {
         opus_projection_decode(
             dec,
@@ -532,10 +571,13 @@ fn decode_projection_c(
         )
     };
     let mut rng = 0u32;
+    // SAFETY: `dec` is a live C projection decoder, and this request writes exactly one
+    // `opus_uint32` into the live local `rng`.
     let rng_ret = unsafe {
         opus_projection_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _)
     };
     assert_eq!(rng_ret, 0, "c projection get final range failed: {rng_ret}");
+    // SAFETY: `dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(dec) };
     (ret, pcm, rng)
 }
@@ -712,22 +754,28 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
         .expect("encoder create");
     let mut c_err = 0i32;
     let c_enc =
+        // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
         unsafe { c_opus_encoder_create(SAMPLE_RATE_96K, 2, OPUS_APPLICATION_AUDIO, &mut c_err) };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_err}");
 
     for qext in [Qext::Disabled, Qext::Enabled, Qext::Disabled] {
         rust_enc.set_qext(qext);
+        // SAFETY: `c_enc` is a live C encoder, and this request reads exactly one `opus_int32`.
         let set_ret = unsafe { c_opus_encoder_ctl(c_enc, OPUS_SET_QEXT_REQUEST, i32::from(qext)) };
         assert_eq!(set_ret, 0, "c encoder set qext failed: {set_ret}");
 
         let mut c_qext = 0i32;
+        // SAFETY: `c_enc` is a live C encoder, and this request writes exactly one `opus_int32`
+        // into the live local `c_qext`.
         let get_ret = unsafe { c_opus_encoder_ctl(c_enc, OPUS_GET_QEXT_REQUEST, &mut c_qext) };
         assert_eq!(get_ret, 0, "c encoder get qext failed: {get_ret}");
         assert_eq!(i32::from(rust_enc.qext()), c_qext);
     }
+    // SAFETY: `c_enc` is a live C encoder and is not used again.
     unsafe { c_opus_encoder_destroy(c_enc) };
 
     let mut rust_dec = Decoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
+    // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
     let c_dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
@@ -738,6 +786,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
     ] {
         rust_dec.set_extensions(extensions);
         let request = OPUS_SET_IGNORE_EXTENSIONS_REQUEST;
+        // SAFETY: `c_dec` is a live C decoder, and this request reads exactly one `opus_int32`.
         let set_ret = unsafe { c_opus_decoder_ctl(c_dec, request, i32::from(extensions)) };
         assert_eq!(
             set_ret, 0,
@@ -746,6 +795,8 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
 
         let mut c_ignore = 0i32;
         let get_ret =
+            // SAFETY: `c_dec` is a live C decoder, and this request writes exactly one `opus_int32`
+            // into the live local `c_ignore`.
             unsafe { c_opus_decoder_ctl(c_dec, OPUS_GET_IGNORE_EXTENSIONS_REQUEST, &mut c_ignore) };
         assert_eq!(
             get_ret, 0,
@@ -753,6 +804,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
         );
         assert_eq!(i32::from(rust_dec.extensions()), c_ignore);
     }
+    // SAFETY: `c_dec` is a live C decoder and is not used again.
     unsafe { c_opus_decoder_destroy(c_dec) };
 
     let mapping = [0u8, 1u8];
@@ -760,6 +812,8 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
     let mut rust_ms_enc =
         multistream::Encoder::new(SampleRate::Hz96000, &layout, Application::Audio)
             .expect("ms encoder create");
+    // SAFETY: C validates the counts before it reads the entries of `mapping`, one per channel, and
+    // it writes its status into the live local `c_err`.
     let c_ms_enc = unsafe {
         c_opus_multistream_encoder_create(
             SAMPLE_RATE_96K,
@@ -775,6 +829,8 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
 
     for qext in [Qext::Disabled, Qext::Enabled, Qext::Disabled] {
         rust_ms_enc.set_qext(qext);
+        // SAFETY: `c_ms_enc` is a live C multistream encoder, and this request reads exactly one
+        // `opus_int32`.
         let set_ret = unsafe {
             c_opus_multistream_encoder_ctl(c_ms_enc, OPUS_SET_QEXT_REQUEST, i32::from(qext))
         };
@@ -782,10 +838,13 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
 
         let mut c_qext = 0i32;
         let get_ret =
+            // SAFETY: `c_ms_enc` is a live C multistream encoder, and this request writes exactly
+            // one `opus_int32` into the live local `c_qext`.
             unsafe { c_opus_multistream_encoder_ctl(c_ms_enc, OPUS_GET_QEXT_REQUEST, &mut c_qext) };
         assert_eq!(get_ret, 0, "c ms encoder get qext failed: {get_ret}");
         assert_eq!(i32::from(rust_ms_enc.qext()), c_qext);
     }
+    // SAFETY: `c_ms_enc` is a live C multistream encoder and is not used again.
     unsafe { c_opus_multistream_encoder_destroy(c_ms_enc) };
 }
 
@@ -1487,20 +1546,25 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
 fn osce_bwe_ctl_get_path_matches_c() {
     let mut rust_dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
     let mut c_err = 0i32;
+    // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
     let c_dec = unsafe { c_opus_decoder_create(48_000, 1, &mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
     for bwe in [OsceBwe::Disabled, OsceBwe::Enabled, OsceBwe::Disabled] {
         rust_dec.set_osce_bwe(bwe);
         let set_ret =
+            // SAFETY: `c_dec` is a live C decoder, and this request reads exactly one `opus_int32`.
             unsafe { c_opus_decoder_ctl(c_dec, OPUS_SET_OSCE_BWE_REQUEST, i32::from(bwe)) };
         assert_eq!(set_ret, 0, "c decoder set osce_bwe failed: {set_ret}");
 
         let mut c_osce_bwe = 0i32;
         let get_ret =
+            // SAFETY: `c_dec` is a live C decoder, and this request writes exactly one `opus_int32`
+            // into the live local `c_osce_bwe`.
             unsafe { c_opus_decoder_ctl(c_dec, OPUS_GET_OSCE_BWE_REQUEST, &mut c_osce_bwe) };
         assert_eq!(get_ret, 0, "c decoder get osce_bwe failed: {get_ret}");
         assert_eq!(i32::from(rust_dec.osce_bwe()), c_osce_bwe);
     }
+    // SAFETY: `c_dec` is a live C decoder and is not used again.
     unsafe { c_opus_decoder_destroy(c_dec) };
 }

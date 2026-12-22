@@ -118,6 +118,7 @@ pub fn silk_encode_frame_flp(
     let mut gain_lock: [i32; 4] = [0, 0, 0, 0];
     let mut best_gain_mult: [i16; 4] = [0; 4];
     let mut best_sum: [i32; 4] = [0; 4];
+    debug_assert_eq!(ps_range_enc.is_none(), ps_enc.s_cmn.prefill_flag != 0);
     // For CBR, 5 bits below budget is close enough. For VBR, allow up to 25% below the cap.
     let bits_margin: i32 = if use_cbr != 0 { 5 } else { max_bits / 4 };
     gain_mult_upper = 0;
@@ -151,9 +152,7 @@ pub fn silk_encode_frame_flp(
         ps_enc.x_buf[idx] += (1 - (_i & 2)) as f32 * 1e-6f32;
         _i += 1;
     }
-    if ps_enc.s_cmn.prefill_flag == 0 {
-        let ps_range_enc = &mut **ps_range_enc.as_mut().unwrap();
-
+    if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
         // Copy x_buf to local to avoid borrow conflicts (functions take &mut ps_enc
         // while also needing to read from ps_enc.x_buf)
         let x_buf_copy = ps_enc.x_buf;
@@ -458,14 +457,14 @@ pub fn silk_encode_frame_flp(
             .x_buf
             .copy_within(frame_length..frame_length + shift_len, 0);
     }
-    if ps_enc.s_cmn.prefill_flag != 0 {
+    let Some(ps_range_enc) = ps_range_enc else {
         *pn_bytes_out = 0;
         return ret;
-    }
+    };
     ps_enc.s_cmn.prev_lag = s_enc_ctrl.pitch_l[ps_enc.s_cmn.nb_subfr - 1];
     ps_enc.s_cmn.prev_signal_type = ps_enc.s_cmn.indices.signal_type;
     ps_enc.s_cmn.first_frame_after_reset = 0;
-    *pn_bytes_out = (ec_tell(ps_range_enc.unwrap()) + 7) >> 3;
+    *pn_bytes_out = (ec_tell(ps_range_enc) + 7) >> 3;
 
     ret
 }

@@ -1539,16 +1539,13 @@ fn quant_band(
     // If we need to transform lowband, copy it into scratch first.
     // After this, `lb_work` is the working lowband buffer (either scratch with
     // copied data, or original lowband, or None).
-    let need_scratch = lowband.is_some()
-        && lowband_scratch.is_some()
-        && (recombine != 0 || n_b & 1 == 0 && tf_change < 0 || b0 > 1);
-    let mut lb_work: Option<&mut [f32]> = if need_scratch {
-        let scratch = lowband_scratch.unwrap();
-        let lb = lowband.unwrap();
-        scratch[..n as usize].copy_from_slice(&lb[..n as usize]);
-        Some(scratch)
-    } else {
-        lowband
+    let transforms_lowband = recombine != 0 || n_b & 1 == 0 && tf_change < 0 || b0 > 1;
+    let mut lb_work: Option<&mut [f32]> = match (lowband, lowband_scratch) {
+        (Some(lb), Some(scratch)) if transforms_lowband => {
+            scratch[..n as usize].copy_from_slice(&lb[..n as usize]);
+            Some(scratch)
+        }
+        (lowband, _) => lowband,
     };
 
     const BIT_INTERLEAVE_TABLE: [u8; 16] = [0, 1, 1, 1, 2, 3, 3, 3, 2, 3, 3, 3, 2, 3, 3, 3];

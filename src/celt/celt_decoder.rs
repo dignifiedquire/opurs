@@ -289,16 +289,19 @@ pub fn validate_celt_decoder(st: &OpusCustomDecoder) {
 pub fn celt_decoder_init(sampling_rate: i32, channels: usize) -> Result<OpusCustomDecoder, i32> {
     #[cfg(feature = "qext")]
     let (mode, downsample) = if sampling_rate == 96000 {
-        (opus_custom_mode_create(96000, 1920).unwrap(), 1)
+        (
+            opus_custom_mode_create(96000, 1920).map_err(|e| e as i32)?,
+            1,
+        )
     } else {
         (
-            opus_custom_mode_create(48000, 960).unwrap(),
+            opus_custom_mode_create(48000, 960).map_err(|e| e as i32)?,
             resampling_factor(sampling_rate),
         )
     };
     #[cfg(not(feature = "qext"))]
     let (mode, downsample) = (
-        opus_custom_mode_create(48000, 960).unwrap(),
+        opus_custom_mode_create(48000, 960).map_err(|e| e as i32)?,
         resampling_factor(sampling_rate),
     );
     let mut st = opus_custom_decoder_init(mode, channels)?;
@@ -468,7 +471,7 @@ pub fn deemphasis(
     channels: i32,
     downsample: i32,
     coef: &[f32],
-    mem: &mut [f32],
+    mem: &mut [f32; 2],
     accum: i32,
     scratch: &mut [f32],
 ) {
@@ -486,7 +489,7 @@ pub fn deemphasis(
             pcm,
             n_i32,
             coef[0],
-            mem.try_into().unwrap(),
+            mem,
         );
         return;
     }
@@ -1504,7 +1507,7 @@ pub fn celt_decode_with_ec(
     if eff_end > mode.eff_ebands {
         eff_end = mode.eff_ebands;
     }
-    if packet_data.is_none() || len <= 1 {
+    let Some(data_slice) = packet_data.filter(|_| len > 1) else {
         celt_decode_lost(
             st,
             n_i32,
@@ -1529,7 +1532,7 @@ pub fn celt_decode_with_ec(
             );
         }
         return frame_size / st.downsample;
-    }
+    };
     // Upstream clears `blend` here so the Opus layer knows concealment has ended.
     #[cfg(feature = "deep-plc")]
     if let Some(lpcnet) = lpcnet {
@@ -1571,7 +1574,6 @@ pub fn celt_decode_with_ec(
     }
     // Copy data into a stack buffer so ec_dec_init can take &mut [u8] without
     // a const-to-mut cast. Max 1275 bytes per validation above.
-    let data_slice = packet_data.unwrap();
     let mut data_copy = [0u8; 1275];
     data_copy[..data_slice.len()].copy_from_slice(data_slice);
     let mut _dec = ec_dec_init(&mut data_copy[..data_slice.len()]);
@@ -1977,7 +1979,6 @@ fn celt_decode_body(
             channels,
             lm,
             &mut ext_dec,
-            0,   // encode=0
             0.0, // tone_freq (encoder only)
             0.0, // toneishness (encoder only)
         );
@@ -2504,7 +2505,7 @@ mod tests {
     fn deemphasis_uses_qext_custom_iir_branch() {
         let x = [1000.0f32, -500.0, 250.0, -125.0];
         let mut pcm = [0.0f32; 4];
-        let mut mem = [0.0f32; 1];
+        let mut mem = [0.0f32; 2];
         let coef = [0.85f32, 0.1f32, 0.0f32, 0.5f32];
 
         deemphasis(

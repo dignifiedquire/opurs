@@ -101,11 +101,10 @@ pub fn compute_qext_mode(m: &OpusCustomMode) -> OpusCustomMode {
     if m.short_mdct_size * 48000 == 120 * m.fs {
         qext.e_bands = &QEXT_EBANDS_240;
         qext.log_n = &QEXT_LOGN_240;
-    } else if m.short_mdct_size * 48000 == 90 * m.fs {
+    } else {
+        debug_assert_eq!(m.short_mdct_size * 48000, 90 * m.fs);
         qext.e_bands = &QEXT_EBANDS_180;
         qext.log_n = &QEXT_LOGN_180;
-    } else {
-        panic!("compute_qext_mode: unsupported short_mdct_size/fs combination");
     }
     qext.nb_ebands = NB_QEXT_BANDS;
     qext.eff_ebands = NB_QEXT_BANDS as i32;

@@ -7,6 +7,8 @@
 //! Run one with:
 //! `cargo bench -p opurs-tools --features hot-functions --bench hot_functions -- mdct_forward`
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 mod celt;
 #[path = "../common/clip.rs"]
 mod clip;

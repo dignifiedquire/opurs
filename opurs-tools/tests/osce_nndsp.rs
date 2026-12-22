@@ -12,6 +12,7 @@
 //! divergence compounding across frames.
 
 #![cfg(feature = "dnn")]
+#![allow(unsafe_code, reason = "calls the C reference library")]
 
 use opurs::internals::{
     ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG, ADACONV_MAX_KERNEL_SIZE,
@@ -51,6 +52,7 @@ impl Prng {
 /// Get C libm values for cos/exp/ln comparison.
 fn c_libm_values() -> Vec<f32> {
     let mut out = vec![0.0f32; 56];
+    // SAFETY: C writes 56 floats, the length of `out`.
     unsafe {
         libopus_sys::osce_test_libm_values(out.as_mut_ptr());
     }
@@ -60,6 +62,8 @@ fn c_libm_values() -> Vec<f32> {
 /// Get C reference output for adaconv.
 fn c_adaconv(use_nolace: i32, num_frames: i32, seed: u32, out_size: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; out_size];
+    // SAFETY: C writes one frame of every output channel for each of `num_frames` frames, and every
+    // caller passes that product as `out_size`, the length of `out`.
     unsafe {
         libopus_sys::osce_test_adaconv(out.as_mut_ptr(), use_nolace, num_frames, seed);
     }
@@ -69,6 +73,8 @@ fn c_adaconv(use_nolace: i32, num_frames: i32, seed: u32, out_size: usize) -> Ve
 /// Get C reference output for adacomb.
 fn c_adacomb(use_nolace: i32, num_frames: i32, seed: u32, out_size: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; out_size];
+    // SAFETY: C writes one frame for each of `num_frames` frames, and every caller passes that
+    // product as `out_size`, the length of `out`.
     unsafe {
         libopus_sys::osce_test_adacomb(out.as_mut_ptr(), use_nolace, num_frames, seed);
     }
@@ -78,6 +84,8 @@ fn c_adacomb(use_nolace: i32, num_frames: i32, seed: u32, out_size: usize) -> Ve
 /// Get C reference output for adashape.
 fn c_adashape(num_frames: i32, seed: u32, out_size: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; out_size];
+    // SAFETY: C writes one frame for each of `num_frames` frames, and every caller passes that
+    // product as `out_size`, the length of `out`.
     unsafe {
         libopus_sys::osce_test_adashape(out.as_mut_ptr(), num_frames, seed);
     }
@@ -457,6 +465,7 @@ fn test_compute_linear_lace_af1_kernel() {
     // Get C reference
     let mut c_out = vec![0.0f32; 512];
     let nb_inputs =
+        // SAFETY: C writes one float per output of the layer, 16 in all, and `c_out` holds 512.
         unsafe { libopus_sys::osce_test_compute_linear(c_out.as_mut_ptr(), SEED) } as usize;
     let nb_outputs = lace.layers.af1_kernel.nb_outputs;
     c_out.truncate(nb_outputs);
@@ -482,6 +491,7 @@ fn test_dense_tanh_lace_af1_gain() {
     let lace = init_lace(&arrays).expect("LACE init failed");
 
     let mut c_out = vec![0.0f32; 512];
+    // SAFETY: C writes one float per output of the layer, 1 in all, and `c_out` holds 512.
     let nb_inputs = unsafe { libopus_sys::osce_test_dense_tanh(c_out.as_mut_ptr(), SEED) } as usize;
     let nb_outputs = lace.layers.af1_gain.nb_outputs;
     c_out.truncate(nb_outputs);
@@ -512,6 +522,8 @@ fn test_celt_pitch_xcorr_neon() {
 
     // C reference
     let mut c_out = vec![0.0f32; max_pitch];
+    // SAFETY: C writes `max_pitch` floats, the length of `c_out`, and 40 fits in the signal buffer
+    // it builds.
     unsafe {
         libopus_sys::osce_test_celt_pitch_xcorr(c_out.as_mut_ptr(), max_pitch as i32, SEED);
     }
@@ -547,6 +559,7 @@ fn test_compute_linear_nolace_tdshape() {
     // C reference
     let mut c_out = vec![0.0f32; 2048];
     let c_nb_inputs =
+        // SAFETY: C writes one float per output of the layer, 80 in all, and `c_out` holds 2048.
         unsafe { libopus_sys::osce_test_compute_linear_nolace_tdshape(c_out.as_mut_ptr(), SEED) }
             as usize;
     assert_eq!(c_nb_inputs, nb_inputs);
@@ -578,6 +591,7 @@ fn test_compute_linear_nolace_af2() {
     // C reference
     let mut c_out = vec![0.0f32; 2048];
     let c_nb_inputs =
+        // SAFETY: C writes one float per output of the layer, 64 in all, and `c_out` holds 2048.
         unsafe { libopus_sys::osce_test_compute_linear_nolace_af2(c_out.as_mut_ptr(), SEED) }
             as usize;
     assert_eq!(c_nb_inputs, nb_inputs);
@@ -612,6 +626,7 @@ fn test_tanh_approx() {
     // Compare Rust tanh_approx against C tanh_approx for the computed value
     let exact_val = linear_out[0];
     let mut c_tanh = [0.0f32; 2];
+    // SAFETY: C writes 2 floats, the length of `c_tanh`.
     unsafe { libopus_sys::osce_test_tanh_approx(c_tanh.as_mut_ptr(), exact_val) };
     let rust_tanh = tanh_approx(exact_val, arch);
 
@@ -636,6 +651,7 @@ fn test_compute_linear_int8_lace_fnet_conv2() {
 
     let mut c_out = vec![0.0f32; 512];
     let nb_inputs =
+        // SAFETY: C writes one float per output of the layer, 128 in all, and `c_out` holds 512.
         unsafe { libopus_sys::osce_test_compute_linear_int8(c_out.as_mut_ptr(), SEED) } as usize;
     let nb_outputs = lace.layers.fnet_conv2.nb_outputs;
     c_out.truncate(nb_outputs);
@@ -665,6 +681,8 @@ fn test_compute_linear_int8_arch_tiers_match_c() {
 
     for (arch, c_arch, name) in detected_tiers() {
         let mut c_out = vec![0.0f32; nb_outputs];
+        // SAFETY: C writes one float per output of the layer, the length of `c_out`, and
+        // `detected_tiers` only returns a `c_arch` this CPU supports.
         let c_nb_inputs = unsafe {
             libopus_sys::osce_test_compute_linear_int8_arch(c_out.as_mut_ptr(), SEED, c_arch)
         } as usize;
@@ -742,6 +760,8 @@ fn test_compute_activation_exp_arch_tiers_match_c() {
 
     for (arch, c_arch, name) in detected_tiers() {
         let mut c_out = vec![0.0f32; n];
+        // SAFETY: C writes 23 floats, the length of `c_out`, and `detected_tiers` only returns a
+        // `c_arch` this CPU supports.
         let c_n = unsafe {
             libopus_sys::osce_test_compute_activation_exp_arch(c_out.as_mut_ptr(), SEED, c_arch)
         } as usize;
@@ -906,6 +926,7 @@ fn test_gru_lace_fnet() {
     let lace = init_lace(&arrays).expect("LACE init failed");
 
     let mut c_out = vec![0.0f32; 2 * LACE_COND_DIM];
+    // SAFETY: C writes the 128 state values after each of 2 steps, which is the length of `c_out`.
     unsafe { libopus_sys::osce_test_gru_lace_fnet(c_out.as_mut_ptr(), SEED) };
 
     let mut prng = Prng::new(SEED);
@@ -949,6 +970,7 @@ fn test_dense_tanh_lace_tconv() {
 
     let mut c_out = vec![0.0f32; 512];
     let nb_inputs =
+        // SAFETY: C writes one float per output of the layer, 512 in all, and `c_out` holds 512.
         unsafe { libopus_sys::osce_test_dense_tanh_lace_tconv(c_out.as_mut_ptr(), SEED) } as usize;
     let nb_outputs = lace.layers.fnet_tconv.nb_outputs;
     c_out.truncate(nb_outputs);
@@ -1017,6 +1039,7 @@ fn test_compute_conv2d_3x3() {
 
     let mut c_out = vec![0.0f32; OUT_CHANNELS * HSTRIDE];
     let c_len =
+        // SAFETY: C writes 17 floats for each of 2 output channels, which is the length of `c_out`.
         unsafe { libopus_sys::osce_test_compute_conv2d_3x3(c_out.as_mut_ptr(), SEED) } as usize;
     c_out.truncate(c_len);
 
@@ -1041,6 +1064,7 @@ fn test_adacomb_intermediates() {
     //   [156..235]=x_in(80), [236..315]=overlap_add(80), [316..395]=full_output(80),
     //   [396]=pitch_lag, [397]=last_global_gain
     let mut c_buf = vec![0.0f32; 512];
+    // SAFETY: C writes the first 398 floats at most, and `c_buf` holds 512.
     unsafe { libopus_sys::osce_test_adacomb_intermediates(c_buf.as_mut_ptr(), SEED) };
 
     let frame_size = LACE_FRAME_SIZE; // 80

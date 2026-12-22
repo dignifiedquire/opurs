@@ -1,5 +1,7 @@
 //! Checks that coding calls allocate no heap memory once a codec has coded a frame of their size.
 
+#![allow(unsafe_code, reason = "implements a global allocator that counts")]
+
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,

@@ -5,6 +5,8 @@
 //!
 //! Run with: `cargo bench -p opurs-tools --bench comparison`
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 #[path = "../../tests/test_common/rng.rs"]
 mod test_rng;
 
@@ -63,6 +65,8 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
             |b, &(len, max_pitch)| {
                 let mut xcorr = vec![0.0f32; max_pitch];
                 b.iter(|| {
+                    // SAFETY: `x` holds `len` samples, `y` holds `len + max_pitch` and `xcorr`
+                    // holds `max_pitch`, which is all C reads and writes.
                     unsafe {
                         celt_pitch_xcorr_c(
                             x.as_ptr(),
@@ -84,9 +88,14 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
             BenchmarkId::new("c_simd", &label),
             &(len, max_pitch),
             |b, &(len, max_pitch)| {
+                // SAFETY: the call takes no arguments and only probes the CPU.
                 let arch = unsafe { libopus_sys::opus_select_arch() };
                 let mut xcorr = vec![0.0f32; max_pitch];
                 b.iter(|| {
+                    // SAFETY: the table has 8 entries, and its entry for the detected `arch` only
+                    // needs features this CPU has. `x` holds `len` samples, `y` holds
+                    // `len + max_pitch` and `xcorr` holds `max_pitch`, which is all C reads and
+                    // writes.
                     unsafe {
                         (PITCH_XCORR_IMPL[(arch as usize) & 7].expect("missing pitch impl"))(
                             x.as_ptr(),
@@ -108,9 +117,14 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
             BenchmarkId::new("c_simd", &label),
             &(len, max_pitch),
             |b, &(len, max_pitch)| {
+                // SAFETY: the call takes no arguments and only probes the CPU.
                 let arch = unsafe { libopus_sys::opus_select_arch() };
                 let mut xcorr = vec![0.0f32; max_pitch];
                 b.iter(|| {
+                    // SAFETY: the table has 8 entries, and its entry for the detected `arch` only
+                    // needs features this CPU has. `x` holds `len` samples, `y` holds
+                    // `len + max_pitch` and `xcorr` holds `max_pitch`, which is all C reads and
+                    // writes.
                     unsafe {
                         (CELT_PITCH_XCORR_IMPL[(arch as usize) & 7]
                             .expect("missing aarch64 pitch impl"))(
@@ -146,6 +160,7 @@ fn bench_silk_inner_product_flp_comparison(c: &mut Criterion) {
         });
 
         group.bench_with_input(BenchmarkId::new("c_scalar", n), &n, |b, &n| {
+            // SAFETY: `d1` and `d2` each hold the `n` samples C reads.
             b.iter(|| unsafe {
                 black_box(silk_inner_product_FLP_c(d1.as_ptr(), d2.as_ptr(), n as i32))
             })
@@ -154,7 +169,10 @@ fn bench_silk_inner_product_flp_comparison(c: &mut Criterion) {
         // C SIMD dispatch (AVX2 on x86 when available)
         #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
         group.bench_with_input(BenchmarkId::new("c_simd", n), &n, |b, &n| {
+            // SAFETY: the call takes no arguments and only probes the CPU.
             let arch = unsafe { libopus_sys::opus_select_arch() };
+            // SAFETY: the table has 8 entries, and its entry for the detected `arch` only needs
+            // features this CPU has. `d1` and `d2` each hold the `n` samples C reads.
             b.iter(|| unsafe {
                 black_box((SILK_INNER_PRODUCT_FLP_IMPL[(arch as usize) & 7]
                     .expect("missing silk inner-prod impl"))(

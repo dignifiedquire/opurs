@@ -1,5 +1,7 @@
 //! Opus Custom API parity checks for 24-bit paths.
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 mod test_common;
 
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -49,14 +51,20 @@ fn custom_encode24_matches_upstream_c() {
     rust_enc.set_header(Header::Disabled);
 
     let mut err = OPUS_OK;
+    // SAFETY: C only compares the arguments with its static modes, and it writes its status into
+    // the live local `err`.
     let mode = unsafe { opus_custom_mode_create(48000, frame_size, &mut err) };
     assert!(!mode.is_null(), "C mode create failed");
     assert_eq!(err, OPUS_OK, "C mode create error");
 
+    // SAFETY: `mode` is a live C mode, C validates `channels`, and it writes its status into the
+    // live local `err`.
     let c_enc = unsafe { opus_custom_encoder_create(mode, channels, &mut err) };
     assert!(!c_enc.is_null(), "C encoder create failed");
     assert_eq!(err, OPUS_OK, "C encoder create error");
     assert_eq!(
+        // SAFETY: `c_enc` is a live C custom encoder, and this request reads exactly one
+        // `opus_int32`.
         unsafe { opus_custom_encoder_ctl(c_enc, CELT_SET_SIGNALLING_REQUEST, 0) },
         OPUS_OK,
         "C encoder signalling ctl failed"
@@ -68,6 +76,8 @@ fn custom_encode24_matches_upstream_c() {
     let rust_len = rust_enc
         .encode24(&pcm, &mut rust_packet)
         .expect("custom encode24 failed");
+    // SAFETY: `c_enc` is a live C custom encoder, `pcm` holds the `frame_size` samples per channel
+    // C reads, and `c_packet` is writable for its whole length.
     let c_len = unsafe {
         opus_custom_encode24(
             c_enc,
@@ -86,6 +96,7 @@ fn custom_encode24_matches_upstream_c() {
         "custom encode24 payload mismatch"
     );
 
+    // SAFETY: `c_enc` and `mode` are live and are not used again.
     unsafe {
         opus_custom_encoder_destroy(c_enc);
         opus_custom_mode_destroy(mode);
@@ -105,29 +116,41 @@ fn custom_decode24_matches_upstream_c() {
     rust_dec.set_header(Header::Disabled);
 
     let mut err = OPUS_OK;
+    // SAFETY: C only compares the arguments with its static modes, and it writes its status into
+    // the live local `err`.
     let mode = unsafe { opus_custom_mode_create(48000, frame_size, &mut err) };
     assert!(!mode.is_null(), "C mode create failed");
     assert_eq!(err, OPUS_OK, "C mode create error");
 
+    // SAFETY: `mode` is a live C mode, C validates `channels`, and it writes its status into the
+    // live local `err`.
     let c_enc = unsafe { opus_custom_encoder_create(mode, channels, &mut err) };
     assert!(!c_enc.is_null(), "C encoder create failed");
     assert_eq!(err, OPUS_OK, "C encoder create error");
     assert_eq!(
+        // SAFETY: `c_enc` is a live C custom encoder, and this request reads exactly one
+        // `opus_int32`.
         unsafe { opus_custom_encoder_ctl(c_enc, CELT_SET_SIGNALLING_REQUEST, 0) },
         OPUS_OK,
         "C encoder signalling ctl failed"
     );
 
+    // SAFETY: `mode` is a live C mode, C validates `channels`, and it writes its status into the
+    // live local `err`.
     let c_dec = unsafe { opus_custom_decoder_create(mode, channels, &mut err) };
     assert!(!c_dec.is_null(), "C decoder create failed");
     assert_eq!(err, OPUS_OK, "C decoder create error");
     assert_eq!(
+        // SAFETY: `c_dec` is a live C custom decoder, and this request reads exactly one
+        // `opus_int32`.
         unsafe { opus_custom_decoder_ctl(c_dec, CELT_SET_SIGNALLING_REQUEST, 0) },
         OPUS_OK,
         "C decoder signalling ctl failed"
     );
 
     let mut packet = vec![0u8; 4000];
+    // SAFETY: `c_enc` is a live C custom encoder, `pcm` holds the `frame_size` samples per channel
+    // C reads, and `packet` is writable for its whole length.
     let packet_len = unsafe {
         opus_custom_encode24(
             c_enc,
@@ -145,6 +168,8 @@ fn custom_decode24_matches_upstream_c() {
     let rust_ret = rust_dec
         .decode24(&packet[..packet_len as usize], &mut rust_out)
         .expect("custom decode24 failed");
+    // SAFETY: `c_dec` is a live C custom decoder, `packet` holds `packet_len` bytes, and `c_out`
+    // has room for `frame_size` samples per channel.
     let c_ret = unsafe {
         opus_custom_decode24(
             c_dec,
@@ -166,6 +191,7 @@ fn custom_decode24_matches_upstream_c() {
         "custom decode24 PCM mismatch"
     );
 
+    // SAFETY: `c_dec`, `c_enc` and `mode` are live and are not used again.
     unsafe {
         opus_custom_decoder_destroy(c_dec);
         opus_custom_encoder_destroy(c_enc);
