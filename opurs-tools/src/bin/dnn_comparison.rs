@@ -8,6 +8,15 @@
 //!
 //! Input must be raw 16-bit signed LE PCM, 48kHz, stereo (matching IETF test vectors).
 
+#![deny(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
+
 use std::{fs, path::PathBuf, process::ExitCode};
 
 use clap::Parser;
