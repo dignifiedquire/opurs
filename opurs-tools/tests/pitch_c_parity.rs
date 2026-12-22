@@ -14,6 +14,8 @@ fn pitch_primitives_match_c_scalar() {
     let mut rng = TestRng::from_iseed(0xdecafbad);
     let c_arch = 0;
     let arch = Arch::Scalar;
+    // NaN, and later stale values, must never reach a result.
+    let mut scratch = vec![f32::NAN; 4096];
 
     for _ in 0..200 {
         let c = if (rng.next_u32() & 1) == 0 {
@@ -75,6 +77,7 @@ fn pitch_primitives_match_c_scalar() {
             &y_r[..lag],
             n,
             max_pitch,
+            &mut scratch,
             arch,
         );
         unsafe {
@@ -105,6 +108,7 @@ fn pitch_primitives_match_c_scalar() {
             &mut t0_r,
             prev_period,
             prev_gain,
+            &mut scratch,
             arch,
         );
         let g_c = unsafe {

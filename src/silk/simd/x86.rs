@@ -10,8 +10,8 @@ use core::arch::x86_64::*;
 
 use crate::silk::{
     define::{
-        DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH,
-        NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
+        DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
+        MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
     },
     inlines::{silk_div32_varq, silk_inverse32_varq},
     nsq_del_dec::{
@@ -501,7 +501,9 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
     decision_delay: i32,
 ) {
     let n_states = n_states_delayed_decision as usize;
-    let mut ps_sample_state: Vec<NsqSamplePair> = vec![[NSQ_sample_struct::default(); 2]; n_states];
+    let mut ps_sample_state: [NsqSamplePair; MAX_DEL_DEC_STATES as usize] =
+        [[NSQ_sample_struct::default(); 2]; MAX_DEL_DEC_STATES as usize];
+    let ps_sample_state = &mut ps_sample_state[..n_states];
 
     let mut shp_lag_idx = (nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
     let mut pred_lag_idx = (nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2) as usize;
@@ -2020,8 +2022,10 @@ pub fn silk_nsq_del_dec_avx2(
         1
     };
 
-    let mut s_ltp_q15: Vec<i32> = vec![0; ltp_mem_len + frame_len];
-    let mut s_ltp: Vec<i16> = vec![0; ltp_mem_len + frame_len];
+    let mut s_ltp_q15 = [0i32; 2 * MAX_FRAME_LENGTH];
+    let s_ltp_q15 = &mut s_ltp_q15[..ltp_mem_len + frame_len];
+    let mut s_ltp = [0i16; 2 * MAX_FRAME_LENGTH];
+    let s_ltp = &mut s_ltp[..ltp_mem_len + frame_len];
     let mut x_sc_q10 = [0i32; MAX_SUB_FRAME_LENGTH];
     let mut delayed_gain_q10 = [0i32; DECISION_DELAY as usize];
 
@@ -2114,8 +2118,8 @@ pub fn silk_nsq_del_dec_avx2(
             &mut ps_del_dec,
             &x16[x16_off..x16_off + subfr_len],
             &mut x_sc_q10[..subfr_len],
-            &s_ltp,
-            &mut s_ltp_q15,
+            s_ltp,
+            s_ltp_q15,
             k as i32,
             ltp_scale_q14,
             gains_q16,
@@ -2135,7 +2139,7 @@ pub fn silk_nsq_del_dec_avx2(
             pulses,
             pulses_off,
             pxq_off,
-            &mut s_ltp_q15,
+            s_ltp_q15,
             &mut delayed_gain_q10,
             a_q12,
             b_q14,

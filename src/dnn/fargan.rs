@@ -32,6 +32,12 @@ const SIG_NET_GRU2_STATE_SIZE: usize = 128;
 const SIG_NET_GRU3_OUT_SIZE: usize = 128;
 const SIG_NET_GRU3_STATE_SIZE: usize = 128;
 const SIG_NET_SKIP_DENSE_OUT_SIZE: usize = 128;
+/// Floats in the signal network's skip connections, the input of its skip layer.
+const SIG_NET_SKIP_CAT_SIZE: usize = SIG_NET_GRU1_OUT_SIZE
+    + SIG_NET_GRU2_OUT_SIZE
+    + SIG_NET_GRU3_OUT_SIZE
+    + SIG_NET_FWC0_CONV_OUT_SIZE
+    + 2 * FARGAN_SUBFRAME_SIZE;
 
 // --- Constants from fargan.h ---
 
@@ -339,6 +345,8 @@ pub struct FARGANState {
     pub gru2_state: Vec<f32>,
     pub gru3_state: Vec<f32>,
     pub last_period: i32,
+    /// Scratch for the skip connections.
+    skip_cat: Vec<f32>,
 }
 
 impl Default for FARGANState {
@@ -360,6 +368,7 @@ impl FARGANState {
             gru2_state: vec![0.0; SIG_NET_GRU2_STATE_SIZE],
             gru3_state: vec![0.0; SIG_NET_GRU3_STATE_SIZE],
             last_period: 0,
+            skip_cat: vec![0.0; SIG_NET_SKIP_CAT_SIZE],
         };
         let _ = fargan_init(&mut st);
         st
@@ -466,7 +475,7 @@ fn compute_fargan_cond(
     let model = &st.model;
 
     // Build input: features + pitch embedding
-    let mut dense_in = vec![0.0f32; NB_FEATURES + COND_NET_PEMBED_OUT_SIZE];
+    let mut dense_in = [0.0f32; NB_FEATURES + COND_NET_PEMBED_OUT_SIZE];
     dense_in[..NB_FEATURES].copy_from_slice(&features[..NB_FEATURES]);
     let embed_idx = (period - 32).clamp(0, 223) as usize;
     let embed_start = embed_idx * COND_NET_PEMBED_OUT_SIZE;
@@ -474,7 +483,7 @@ fn compute_fargan_cond(
     dense_in[NB_FEATURES..NB_FEATURES + COND_NET_PEMBED_OUT_SIZE]
         .copy_from_slice(&model.cond_net_pembed.float_weights[embed_start..embed_end]);
 
-    let mut conv1_in = vec![0.0f32; COND_NET_FCONV1_IN_SIZE];
+    let mut conv1_in = [0.0f32; COND_NET_FCONV1_IN_SIZE];
     compute_generic_dense(
         &model.cond_net_fdense1,
         &mut conv1_in,
@@ -483,7 +492,7 @@ fn compute_fargan_cond(
         arch,
     );
 
-    let mut fdense2_in = vec![0.0f32; COND_NET_FCONV1_OUT_SIZE];
+    let mut fdense2_in = [0.0f32; COND_NET_FCONV1_OUT_SIZE];
     compute_generic_conv1d(
         &model.cond_net_fconv1,
         &mut fdense2_in,
@@ -559,13 +568,13 @@ fn run_fargan_subframe(
     }
 
     // Build fwc0 input: cond + pred + prev
-    let mut fwc0_in = vec![0.0f32; SIG_NET_INPUT_SIZE];
+    let mut fwc0_in = [0.0f32; SIG_NET_INPUT_SIZE];
     fwc0_in[..FARGAN_COND_SIZE].copy_from_slice(&cond[..FARGAN_COND_SIZE]);
     fwc0_in[FARGAN_COND_SIZE..FARGAN_COND_SIZE + FARGAN_SUBFRAME_SIZE + 4].copy_from_slice(&pred);
     fwc0_in[FARGAN_COND_SIZE + FARGAN_SUBFRAME_SIZE + 4..].copy_from_slice(&prev);
 
     // FWC0 conv + GLU
-    let mut gru1_in = vec![0.0f32; SIG_NET_FWC0_CONV_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
+    let mut gru1_in = [0.0f32; SIG_NET_FWC0_CONV_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
     compute_generic_conv1d(
         &model.sig_net_fwc0_conv,
         &mut gru1_in,
@@ -575,13 +584,7 @@ fn run_fargan_subframe(
         ACTIVATION_TANH,
         arch,
     );
-    compute_glu(
-        &model.sig_net_fwc0_glu_gate,
-        &mut gru1_in.clone(),
-        &gru1_in,
-        arch,
-    );
-    let gru1_in_glu = gru1_in.clone();
+    let gru1_in_glu = gru1_in;
     compute_glu(
         &model.sig_net_fwc0_glu_gate,
         &mut gru1_in[..SIG_NET_FWC0_CONV_OUT_SIZE],
@@ -614,7 +617,7 @@ fn run_fargan_subframe(
         arch,
     );
 
-    let mut gru2_in = vec![0.0f32; SIG_NET_GRU1_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
+    let mut gru2_in = [0.0f32; SIG_NET_GRU1_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
     compute_glu(
         &model.sig_net_gru1_glu_gate,
         &mut gru2_in[..SIG_NET_GRU1_OUT_SIZE],
@@ -637,7 +640,7 @@ fn run_fargan_subframe(
         arch,
     );
 
-    let mut gru3_in = vec![0.0f32; SIG_NET_GRU2_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
+    let mut gru3_in = [0.0f32; SIG_NET_GRU2_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
     compute_glu(
         &model.sig_net_gru2_glu_gate,
         &mut gru3_in[..SIG_NET_GRU2_OUT_SIZE],
@@ -660,13 +663,9 @@ fn run_fargan_subframe(
         arch,
     );
 
-    // Skip connections: cat(gru1_glu, gru2_glu, gru3_glu, fwc0_glu, pitch_gate*pred, prev)
-    let skip_size = SIG_NET_GRU1_OUT_SIZE
-        + SIG_NET_GRU2_OUT_SIZE
-        + SIG_NET_GRU3_OUT_SIZE
-        + SIG_NET_FWC0_CONV_OUT_SIZE
-        + 2 * FARGAN_SUBFRAME_SIZE;
-    let mut skip_cat = vec![0.0f32; skip_size];
+    // Skip connections: cat(gru1_glu, gru2_glu, gru3_glu, fwc0_glu, pitch_gate*pred, prev),
+    // every value written below.
+    let skip_cat = &mut st.skip_cat;
     skip_cat[..SIG_NET_GRU1_OUT_SIZE].copy_from_slice(&gru2_in[..SIG_NET_GRU1_OUT_SIZE]);
     skip_cat[SIG_NET_GRU1_OUT_SIZE..SIG_NET_GRU1_OUT_SIZE + SIG_NET_GRU2_OUT_SIZE]
         .copy_from_slice(&gru3_in[..SIG_NET_GRU2_OUT_SIZE]);
@@ -690,15 +689,15 @@ fn run_fargan_subframe(
         .copy_from_slice(&prev);
 
     // Skip dense + GLU
-    let mut skip_out = vec![0.0f32; SIG_NET_SKIP_DENSE_OUT_SIZE];
+    let mut skip_out = [0.0f32; SIG_NET_SKIP_DENSE_OUT_SIZE];
     compute_generic_dense(
         &model.sig_net_skip_dense,
         &mut skip_out,
-        &skip_cat,
+        skip_cat,
         ACTIVATION_TANH,
         arch,
     );
-    let skip_tmp = skip_out.clone();
+    let skip_tmp = skip_out;
     compute_glu(&model.sig_net_skip_glu_gate, &mut skip_out, &skip_tmp, arch);
 
     // Final output
@@ -725,7 +724,7 @@ fn run_fargan_subframe(
 ///
 /// Upstream C: dnn/fargan.c:fargan_cont
 pub fn fargan_cont(st: &mut FARGANState, pcm0: &[f32], features0: &[f32], arch: Arch) {
-    let mut cond = vec![0.0f32; COND_NET_FDENSE2_OUT_SIZE];
+    let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
     let mut period = 0i32;
 
     // Pre-load features (5 frames)
@@ -737,7 +736,7 @@ pub fn fargan_cont(st: &mut FARGANState, pcm0: &[f32], features0: &[f32], arch: 
     }
 
     // Pre-emphasis on continuation PCM
-    let mut x0 = vec![0.0f32; FARGAN_CONT_SAMPLES];
+    let mut x0 = [0.0f32; FARGAN_CONT_SAMPLES];
     x0[0] = 0.0;
     for i in 1..FARGAN_CONT_SAMPLES {
         x0[i] = pcm0[i] - FARGAN_DEEMPHASIS * pcm0[i - 1];
@@ -771,7 +770,7 @@ pub fn fargan_cont(st: &mut FARGANState, pcm0: &[f32], features0: &[f32], arch: 
 /// Upstream C: dnn/fargan.c:fargan_synthesize
 pub fn fargan_synthesize(st: &mut FARGANState, pcm: &mut [f32], features: &[f32], arch: Arch) {
     debug_assert!(st.cont_initialized);
-    let mut cond = vec![0.0f32; COND_NET_FDENSE2_OUT_SIZE];
+    let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
     let period = fargan_period(features);
     compute_fargan_cond(st, &mut cond, features, period, arch);
     for subframe in 0..FARGAN_NB_SUBFRAMES {
@@ -790,7 +789,7 @@ pub fn fargan_synthesize(st: &mut FARGANState, pcm: &mut [f32], features: &[f32]
 ///
 /// Upstream C: dnn/fargan.c:fargan_synthesize_int
 pub fn fargan_synthesize_int(st: &mut FARGANState, pcm: &mut [i16], features: &[f32], arch: Arch) {
-    let mut fpcm = vec![0.0f32; FARGAN_FRAME_SIZE];
+    let mut fpcm = [0.0f32; FARGAN_FRAME_SIZE];
     fargan_synthesize(st, &mut fpcm, features, arch);
     for i in 0..LPCNET_FRAME_SIZE {
         pcm[i] = (0.5 + (32768.0 * fpcm[i]).clamp(-32767.0, 32767.0)).floor() as i16;

@@ -37,7 +37,10 @@ use crate::{
         mathops::{celt_exp2, celt_log2, celt_maxabs16, celt_sqrt},
         mdct::mdct_forward,
         modes::{OpusCustomMode, opus_custom_mode_create},
-        pitch::{celt_inner_prod, pitch_downsample, pitch_search, remove_doubling},
+        pitch::{
+            PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE, celt_inner_prod,
+            pitch_downsample, pitch_search, remove_doubling,
+        },
         quant_bands::{
             E_MEANS, amp2_log2, quant_coarse_energy, quant_energy_finalise, quant_fine_energy,
         },
@@ -55,7 +58,7 @@ use crate::{
 /// allocation. This Rust version uses fixed-size arrays sized for the maximum case
 /// (2 channels, overlap=240 with QEXT 96 kHz, nb_ebands=21, COMBFILTER_MAXPERIOD=1024).
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
-#[derive(Copy, Clone)]
+#[derive(Clone)]
 #[repr(C)]
 pub struct OpusCustomEncoder {
     pub(crate) mode: &'static OpusCustomMode,
@@ -116,6 +119,8 @@ pub struct OpusCustomEncoder {
     pub(crate) old_log_e2: [f32; 2 * 21],
     /// Energy quantization error, size = channels * nb_ebands (max 2*21 = 42)
     pub(crate) energy_error: [f32; 2 * 21],
+    /// Scratch for the prefilter's pitch search and its pitch doubling check.
+    pub(crate) pitch_scratch: Vec<f32>,
     /// QEXT: enable quality extension encoding
     #[cfg(feature = "qext")]
     pub(crate) enable_qext: i32,
@@ -267,6 +272,7 @@ impl OpusCustomEncoder {
             old_log_e: [0.0; 2 * 21],
             old_log_e2: [0.0; 2 * 21],
             energy_error: [0.0; 2 * 21],
+            pitch_scratch: vec![0.0; PITCH_SEARCH_SCRATCH_SIZE.max(REMOVE_DOUBLING_SCRATCH_SIZE)],
             #[cfg(feature = "qext")]
             enable_qext: 0,
             #[cfg(feature = "qext")]
@@ -1935,6 +1941,7 @@ fn run_prefilter(
             pitch_buf.as_slice(),
             n_i32,
             max_period - 3 * min_period,
+            &mut st.pitch_scratch,
             st.arch,
         );
         pitch_index = max_period - pitch_index;
@@ -1946,6 +1953,7 @@ fn run_prefilter(
             &mut pitch_index,
             st.prefilter_period,
             st.prefilter_gain,
+            &mut st.pitch_scratch,
             st.arch,
         );
         if pitch_index > max_period - 2 * qext_scale {

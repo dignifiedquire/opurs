@@ -17,6 +17,13 @@ pub const TF_SELECT_TABLE: [[i8; 8]; 4] = [
 pub const COMBFILTER_MAXPERIOD: i32 = 1024;
 pub const COMBFILTER_MINPERIOD: i32 = 15;
 
+/// Half of QEXT's 240-sample overlap.
+#[cfg(feature = "qext")]
+const QEXT_MAX_OVERLAP2: usize = 120;
+/// Half of QEXT's longest frame.
+#[cfg(feature = "qext")]
+const QEXT_MAX_N2: usize = 960;
+
 const GAINS: [[f32; 3]; 3] = [
     [0.306_640_63_f32, 0.217_041_02_f32, 0.129_638_67_f32],
     [0.463_867_2_f32, 0.268_066_4_f32, 0.0f32],
@@ -48,20 +55,21 @@ fn comb_filter_qext_inplace(
 ) {
     let n2 = (n / 2) as usize;
     let overlap2 = (overlap / 2) as usize;
+    let mut new_window = [0.0f32; QEXT_MAX_OVERLAP2];
+    let new_window = &mut new_window[..overlap2];
+    let mut mem_buf = [0.0f32; COMBFILTER_MAXPERIOD as usize + QEXT_MAX_N2];
+    let mem_buf = &mut mem_buf[..COMBFILTER_MAXPERIOD as usize + n2];
     for s in 0..2usize {
-        let mut new_window = vec![0.0f32; overlap2];
         for i in 0..overlap2 {
             new_window[i] = window[2 * i + s];
         }
-        let mem_len = COMBFILTER_MAXPERIOD as usize + n2;
-        let mut mem_buf = vec![0.0f32; mem_len];
         for (i, mem) in mem_buf.iter_mut().enumerate() {
             let src_idx = start as isize + (2 * i + s) as isize - 2 * COMBFILTER_MAXPERIOD as isize;
             *mem = buf[src_idx as usize];
         }
         let cf_start = COMBFILTER_MAXPERIOD as usize;
         comb_filter_inplace(
-            &mut mem_buf,
+            mem_buf,
             cf_start,
             t0,
             t1,
@@ -70,7 +78,7 @@ fn comb_filter_qext_inplace(
             g1,
             tapset0,
             tapset1,
-            &new_window,
+            new_window,
             overlap2 as i32,
             arch,
         );
@@ -374,17 +382,20 @@ pub fn comb_filter_qext(
 ) {
     let n2 = (n / 2) as usize;
     let overlap2 = (overlap / 2) as usize;
+    let mut new_window = [0.0f32; QEXT_MAX_OVERLAP2];
+    let new_window = &mut new_window[..overlap2];
+    let mut mem_buf = [0.0f32; COMBFILTER_MAXPERIOD as usize + QEXT_MAX_N2];
+    let mem_buf = &mut mem_buf[..COMBFILTER_MAXPERIOD as usize + n2];
+    let mut buf = [0.0f32; QEXT_MAX_N2];
+    let buf = &mut buf[..n2];
 
     // Process even (s=0) and odd (s=1) samples independently.
     for s in 0..2usize {
-        let mut new_window = vec![0.0f32; overlap2];
         for i in 0..overlap2 {
             new_window[i] = window[2 * i + s];
         }
 
         // Build deinterleaved memory buffer: mem_buf[0..COMBFILTER_MAXPERIOD + N2]
-        let mem_len = COMBFILTER_MAXPERIOD as usize + n2;
-        let mut mem_buf = vec![0.0f32; mem_len];
         for (i, mem) in mem_buf.iter_mut().enumerate() {
             // x[x_start + 2*i + s - 2*COMBFILTER_MAXPERIOD]
             let src_idx =
@@ -401,7 +412,7 @@ pub fn comb_filter_qext(
             // In-place: work in mem_buf directly, matching x==y C behavior.
             let cf_start = COMBFILTER_MAXPERIOD as usize;
             comb_filter_inplace(
-                &mut mem_buf,
+                mem_buf,
                 cf_start,
                 t0,
                 t1,
@@ -410,7 +421,7 @@ pub fn comb_filter_qext(
                 g1,
                 tapset0,
                 tapset1,
-                &new_window,
+                new_window,
                 overlap2 as i32,
                 arch,
             );
@@ -420,15 +431,14 @@ pub fn comb_filter_qext(
             }
         } else {
             // Separate output: deinterleave y into buf, apply filter, reinterleave
-            let mut buf = vec![0.0f32; n2];
             for i in 0..n2 {
                 buf[i] = y[y_start + 2 * i + s];
             }
             let cf_start = COMBFILTER_MAXPERIOD as usize;
             comb_filter(
-                &mut buf,
+                buf,
                 0,
-                &mem_buf,
+                mem_buf,
                 cf_start,
                 t0,
                 t1,
@@ -437,7 +447,7 @@ pub fn comb_filter_qext(
                 g1,
                 tapset0,
                 tapset1,
-                &new_window,
+                new_window,
                 overlap2 as i32,
                 arch,
             );

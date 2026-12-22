@@ -82,11 +82,17 @@ pub struct Conv2dLayer {
 const MAX_ACTIVATIONS: usize = 4096;
 
 fn vec_swish(y: &mut [f32], x: &[f32], n: usize, arch: Arch) {
-    let mut tmp = [0.0f32; MAX_ACTIVATIONS];
     debug_assert!(n <= MAX_ACTIVATIONS);
-    vec_sigmoid(&mut tmp[..n], &x[..n], arch);
-    for i in 0..n {
-        y[i] = x[i] * tmp[i];
+    // The sigmoid kernels map runs of 4 or 8 values and finish with a scalar tail, so chunks of a
+    // multiple of 8 values give the same output as a single pass.
+    const CHUNK: usize = 256;
+    let mut tmp = [0.0f32; CHUNK];
+    for (y, x) in y[..n].chunks_mut(CHUNK).zip(x[..n].chunks(CHUNK)) {
+        let tmp = &mut tmp[..x.len()];
+        vec_sigmoid(tmp, x, arch);
+        for i in 0..x.len() {
+            y[i] = x[i] * tmp[i];
+        }
     }
 }
 
@@ -105,15 +111,7 @@ fn compute_activation_c(output: &mut [f32], input: &[f32], n: usize, activation:
         }
         ACTIVATION_SOFTMAX => {
             softmax(&mut output[..n], &input[..n], arch);
-            let mut sum = 0.0f32;
-            for &y in &output[..n] {
-                sum += y;
-            }
-            // C adds a double literal, so the reciprocal is taken in double.
-            let scale = (1.0 / (f64::from(sum) + 1e-30)) as f32;
-            for y in &mut output[..n] {
-                *y *= scale;
-            }
+            normalize_softmax(&mut output[..n]);
         }
         ACTIVATION_EXP => softmax(&mut output[..n], &input[..n], arch),
         ACTIVATION_LINEAR => {
@@ -165,6 +163,38 @@ pub fn compute_activation(
     }
 
     compute_activation_c(output, input, n, activation, arch)
+}
+
+/// Scales the exponentials `y` of a softmax to sum to one.
+fn normalize_softmax(y: &mut [f32]) {
+    let mut sum = 0.0f32;
+    for &v in y.iter() {
+        sum += v;
+    }
+    // C adds a double literal, so the reciprocal is taken in double.
+    let scale = (1.0 / (f64::from(sum) + 1e-30)) as f32;
+    for v in y {
+        *v *= scale;
+    }
+}
+
+/// Applies an activation to `x[..n]` in place.
+fn compute_activation_inplace(x: &mut [f32], n: usize, activation: i32, arch: Arch) {
+    if activation == ACTIVATION_SOFTMAX {
+        // The normalization spans all `n` values, so only the exponentials go by chunks.
+        compute_activation_inplace(x, n, ACTIVATION_EXP, arch);
+        normalize_softmax(&mut x[..n]);
+        return;
+    }
+    // Every kernel maps runs of 4 or 8 values independently and finishes with a scalar tail,
+    // so chunks of a multiple of 8 values give the same output as a single pass.
+    const CHUNK: usize = 256;
+    let mut tmp = [0.0f32; CHUNK];
+    for chunk in x[..n].chunks_mut(CHUNK) {
+        let len = chunk.len();
+        tmp[..len].copy_from_slice(chunk);
+        compute_activation(chunk, &tmp[..len], len, activation, arch);
+    }
 }
 
 // --- Linear computation ---
@@ -275,9 +305,7 @@ pub fn compute_generic_dense(
     arch: Arch,
 ) {
     compute_linear(layer, output, input, arch);
-    let n = layer.nb_outputs;
-    let tmp = output[..n].to_vec();
-    compute_activation(&mut output[..n], &tmp, n, activation, arch);
+    compute_activation_inplace(output, layer.nb_outputs, activation, arch);
 }
 
 /// GRU layer: standard z/r/h gated recurrent unit.
@@ -296,29 +324,30 @@ pub fn compute_generic_gru(
     debug_assert!(input_weights.nb_outputs == recurrent_weights.nb_outputs);
 
     let n = recurrent_weights.nb_inputs;
-    let mut zrh = vec![0.0f32; 3 * n];
-    let mut recur = vec![0.0f32; 3 * n];
+    debug_assert!(n <= MAX_RNN_NEURONS_ALL);
+    let mut zrh = [0.0f32; 3 * MAX_RNN_NEURONS_ALL];
+    let zrh = &mut zrh[..3 * n];
+    let mut recur = [0.0f32; 3 * MAX_RNN_NEURONS_ALL];
+    let recur = &mut recur[..3 * n];
 
-    compute_linear(input_weights, &mut zrh, input, arch);
-    compute_linear(recurrent_weights, &mut recur, state, arch);
+    compute_linear(input_weights, zrh, input, arch);
+    compute_linear(recurrent_weights, recur, state, arch);
 
     // z and r: add recurrent, then sigmoid
     for i in 0..2 * n {
         zrh[i] += recur[i];
     }
-    let tmp_zr = zrh[..2 * n].to_vec();
-    compute_activation(&mut zrh[..2 * n], &tmp_zr, 2 * n, ACTIVATION_SIGMOID, arch);
+    compute_activation_inplace(zrh, 2 * n, ACTIVATION_SIGMOID, arch);
 
     // h: add r-gated recurrent, then tanh
     for i in 0..n {
         zrh[2 * n + i] += recur[2 * n + i] * zrh[n + i]; // r[i] gates recurrent
     }
-    let mut h = vec![0.0f32; n];
-    compute_activation(&mut h, &zrh[2 * n..], n, ACTIVATION_TANH, arch);
+    compute_activation_inplace(&mut zrh[2 * n..], n, ACTIVATION_TANH, arch);
 
     // state = z*state + (1-z)*h
     for i in 0..n {
-        state[i] = zrh[i] * state[i] + (1.0 - zrh[i]) * h[i];
+        state[i] = zrh[i] * state[i] + (1.0 - zrh[i]) * zrh[2 * n + i];
     }
 }
 
@@ -328,18 +357,11 @@ pub fn compute_generic_gru(
 pub fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32], arch: Arch) {
     debug_assert!(layer.nb_inputs == layer.nb_outputs);
     let n = layer.nb_outputs;
-    let mut act = vec![0.0f32; n];
-    compute_linear(layer, &mut act, input, arch);
-    let tmp = act.clone();
-    compute_activation(&mut act, &tmp, n, ACTIVATION_SIGMOID, arch);
-    if std::ptr::eq(output.as_ptr(), input.as_ptr()) {
-        for i in 0..n {
-            output[i] *= act[i];
-        }
-    } else {
-        for i in 0..n {
-            output[i] = input[i] * act[i];
-        }
+    // The gate goes into `output` first. The product is commutative, so this matches C.
+    compute_linear(layer, output, input, arch);
+    compute_activation_inplace(output, n, ACTIVATION_SIGMOID, arch);
+    for i in 0..n {
+        output[i] *= input[i];
     }
 }
 
@@ -355,22 +377,18 @@ pub fn compute_gated_activation(
 ) {
     debug_assert!(layer.nb_inputs == layer.nb_outputs);
     let n = layer.nb_outputs;
-    let mut act = vec![0.0f32; n];
-    compute_linear(layer, &mut act, input, arch);
-    let tmp = act.clone();
-    compute_activation(&mut act, &tmp, n, activation, arch);
-    if std::ptr::eq(output.as_ptr(), input.as_ptr()) {
-        for i in 0..n {
-            output[i] *= act[i];
-        }
-    } else {
-        for i in 0..n {
-            output[i] = input[i] * act[i];
-        }
+    // The gate goes into `output` first. The product is commutative, so this matches C.
+    compute_linear(layer, output, input, arch);
+    compute_activation_inplace(output, n, activation, arch);
+    for i in 0..n {
+        output[i] *= input[i];
     }
 }
 
 const MAX_CONV_INPUTS_ALL: usize = 1536; // DRED_MAX_CONV_INPUTS
+
+/// The widest GRU, the PLC model's.
+const MAX_RNN_NEURONS_ALL: usize = 192;
 
 /// Causal 1D convolution: linear(concat(mem, input)) + activation.
 ///
@@ -386,7 +404,7 @@ pub fn compute_generic_conv1d(
     activation: i32,
     arch: Arch,
 ) {
-    let mut tmp = vec![0.0f32; MAX_CONV_INPUTS_ALL];
+    let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
     debug_assert!(layer.nb_inputs <= MAX_CONV_INPUTS_ALL);
     let hist_size = layer.nb_inputs - input_size;
     if hist_size > 0 {
@@ -394,9 +412,7 @@ pub fn compute_generic_conv1d(
     }
     tmp[hist_size..hist_size + input_size].copy_from_slice(&input[..input_size]);
     compute_linear(layer, output, &tmp, arch);
-    let n = layer.nb_outputs;
-    let out_tmp = output[..n].to_vec();
-    compute_activation(&mut output[..n], &out_tmp, n, activation, arch);
+    compute_activation_inplace(output, layer.nb_outputs, activation, arch);
     if hist_size > 0 {
         mem[..hist_size].copy_from_slice(&tmp[input_size..input_size + hist_size]);
     }
@@ -415,7 +431,7 @@ pub fn compute_generic_conv1d_dilation(
     activation: i32,
     arch: Arch,
 ) {
-    let mut tmp = vec![0.0f32; MAX_CONV_INPUTS_ALL];
+    let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
     let ksize = layer.nb_inputs / input_size;
     debug_assert!(layer.nb_inputs <= MAX_CONV_INPUTS_ALL);
 
@@ -432,15 +448,7 @@ pub fn compute_generic_conv1d_dilation(
     tmp[(ksize - 1) * input_size..ksize * input_size].copy_from_slice(&input[..input_size]);
 
     compute_linear(layer, output, &tmp, arch);
-    let mut out_copy = output[..layer.nb_outputs].to_vec();
-    compute_activation(
-        &mut out_copy,
-        &output[..layer.nb_outputs],
-        layer.nb_outputs,
-        activation,
-        arch,
-    );
-    output[..layer.nb_outputs].copy_from_slice(&out_copy);
+    compute_activation_inplace(output, layer.nb_outputs, activation, arch);
 
     if dilation == 1 {
         let hist_size = layer.nb_inputs - input_size;
@@ -542,11 +550,12 @@ fn compute_conv2d_c(
     height: usize,
     hstride: usize,
     activation: i32,
+    in_buf: &mut [f32],
     arch: Arch,
 ) {
     let time_stride = conv.in_channels * (height + conv.kheight - 1);
     debug_assert!(conv.ktime * time_stride <= MAX_CONV2D_INPUTS);
-    let mut in_buf = vec![0.0f32; MAX_CONV2D_INPUTS];
+    debug_assert!(conv.ktime * time_stride <= in_buf.len());
 
     // Copy history from mem, then current input
     let hist_size = conv.ktime.saturating_sub(1) * time_stride;
@@ -561,7 +570,7 @@ fn compute_conv2d_c(
             &conv.float_weights,
             conv.in_channels,
             conv.out_channels,
-            &in_buf,
+            in_buf,
             height,
             hstride,
         );
@@ -573,7 +582,7 @@ fn compute_conv2d_c(
             conv.out_channels,
             conv.ktime,
             conv.kheight,
-            &in_buf,
+            in_buf,
             height,
             hstride,
         );
@@ -588,20 +597,14 @@ fn compute_conv2d_c(
     }
 
     for i in 0..conv.out_channels {
-        let start = i * hstride;
-        let mut tmp = out[start..start + height].to_vec();
-        compute_activation(
-            &mut tmp,
-            &out[start..start + height],
-            height,
-            activation,
-            arch,
-        );
-        out[start..start + height].copy_from_slice(&tmp);
+        compute_activation_inplace(&mut out[i * hstride..], height, activation, arch);
     }
 }
 
 /// Compute Conv2D layer with RTCD backend dispatch.
+///
+/// `in_buf` holds the layer's input history while it runs, `ktime` frames of
+/// `in_channels * (height + kheight - 1)` values.
 ///
 /// Upstream C RTCD tables:
 /// - dnn/x86/x86_dnn_map.c:DNN_COMPUTE_CONV2D_IMPL
@@ -614,23 +617,24 @@ pub fn compute_conv2d(
     height: usize,
     hstride: usize,
     activation: i32,
+    in_buf: &mut [f32],
     arch: Arch,
 ) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if arch.has_avx2() {
             return x86_rtcd::compute_conv2d_avx2(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
         if arch.has_sse4_1() {
             return x86_rtcd::compute_conv2d_sse4_1(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
         if arch.has_sse2() {
             return x86_rtcd::compute_conv2d_sse2(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
     }
@@ -639,17 +643,19 @@ pub fn compute_conv2d(
     {
         if arch.has_dotprod() {
             return arm_rtcd::compute_conv2d_dotprod(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
         if arch.has_neon() {
             return arm_rtcd::compute_conv2d_neon(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
     }
 
-    compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+    compute_conv2d_c(
+        conv, out, mem, input, height, hstride, activation, in_buf, arch,
+    )
 }
 
 // RTCD backend shims mirroring upstream x86/arm map tables.
@@ -729,9 +735,12 @@ mod x86_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 
     #[inline]
@@ -743,9 +752,12 @@ mod x86_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 
     #[inline]
@@ -757,9 +769,12 @@ mod x86_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 }
 
@@ -818,9 +833,12 @@ mod arm_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 
     #[inline]
@@ -832,9 +850,12 @@ mod arm_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 }
 
@@ -1098,6 +1119,32 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn in_place_activations_match_a_single_pass() {
+        let arch = crate::arch::opus_select_arch();
+        let n = 3 * 256 + 13;
+        let input: Vec<f32> = (0..n)
+            .map(|i| ((i * 37 % 101) as f32 - 50.0) / 20.0)
+            .collect();
+        for activation in [
+            ACTIVATION_LINEAR,
+            ACTIVATION_SIGMOID,
+            ACTIVATION_TANH,
+            ACTIVATION_RELU,
+            ACTIVATION_SOFTMAX,
+            ACTIVATION_SWISH,
+            ACTIVATION_EXP,
+        ] {
+            let mut expected = vec![0.0f32; n];
+            compute_activation(&mut expected, &input, n, activation, arch);
+            let mut in_place = input.clone();
+            compute_activation_inplace(&mut in_place, n, activation, arch);
+            let expected: Vec<u32> = expected.iter().map(|x| x.to_bits()).collect();
+            let in_place: Vec<u32> = in_place.iter().map(|x| x.to_bits()).collect();
+            assert_eq!(in_place, expected, "activation {activation}");
+        }
+    }
 
     fn i32_bytes(values: &[i32]) -> Vec<u8> {
         let mut out = Vec::with_capacity(values.len() * 4);

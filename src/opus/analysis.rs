@@ -25,6 +25,8 @@ pub enum DownmixInput<'a> {
     Float(&'a [f32]),
     Int(&'a [i16]),
     Int24(&'a [i32]),
+    /// 24-bit samples read as 16-bit samples in memory order, two per sample.
+    Int24AsInt(&'a [i32]),
 }
 
 impl<'a> DownmixInput<'a> {
@@ -80,29 +82,19 @@ impl<'a> DownmixInput<'a> {
                 }
             }
             DownmixInput::Int(x) => {
-                let mut j = 0;
-                while j < subframe {
-                    y[j as usize] = x[((j + offset) * channels + c1) as usize] as f32;
-                    j += 1;
-                }
-                if c2 > -1 {
-                    j = 0;
-                    while j < subframe {
-                        y[j as usize] += x[((j + offset) * channels + c2) as usize] as i32 as f32;
-                        j += 1;
-                    }
-                } else if c2 == -2 {
-                    let mut c_idx = 1;
-                    while c_idx < channels {
-                        j = 0;
-                        while j < subframe {
-                            y[j as usize] +=
-                                x[((j + offset) * channels + c_idx) as usize] as i32 as f32;
-                            j += 1;
-                        }
-                        c_idx += 1;
-                    }
-                }
+                downmix_int(|i| x[i], y, subframe, offset, c1, c2, channels);
+            }
+            DownmixInput::Int24AsInt(x) => {
+                let x = |i: usize| {
+                    let [b0, b1, b2, b3] = x[i / 2].to_ne_bytes();
+                    let half = if i.is_multiple_of(2) {
+                        [b0, b1]
+                    } else {
+                        [b2, b3]
+                    };
+                    i16::from_ne_bytes(half)
+                };
+                downmix_int(x, y, subframe, offset, c1, c2, channels);
             }
             DownmixInput::Int24(x) => {
                 let mut j = 0;
@@ -133,7 +125,43 @@ impl<'a> DownmixInput<'a> {
     }
 }
 
-#[derive(Copy, Clone)]
+/// Downmixes interleaved 16-bit input, reading sample `i` as `x(i)`.
+///
+/// Upstream C: src/opus_encoder.c:downmix_int
+fn downmix_int(
+    x: impl Fn(usize) -> i16,
+    y: &mut [f32],
+    subframe: i32,
+    offset: i32,
+    c1: i32,
+    c2: i32,
+    channels: i32,
+) {
+    let mut j = 0;
+    while j < subframe {
+        y[j as usize] = x(((j + offset) * channels + c1) as usize) as f32;
+        j += 1;
+    }
+    if c2 > -1 {
+        j = 0;
+        while j < subframe {
+            y[j as usize] += x(((j + offset) * channels + c2) as usize) as i32 as f32;
+            j += 1;
+        }
+    } else if c2 == -2 {
+        let mut c_idx = 1;
+        while c_idx < channels {
+            j = 0;
+            while j < subframe {
+                y[j as usize] += x(((j + offset) * channels + c_idx) as usize) as i32 as f32;
+                j += 1;
+            }
+            c_idx += 1;
+        }
+    }
+}
+
+#[derive(Clone)]
 #[repr(C)]
 pub struct TonalityAnalysisState {
     pub arch: Arch,
@@ -168,6 +196,8 @@ pub struct TonalityAnalysisState {
     pub rnn_state: [f32; 24],
     pub downmix_state: [f32; 3],
     pub info: [AnalysisInfo; 100],
+    /// Scratch for the downmixed input of one call, before it is resampled.
+    pub downmix_buf: Vec<f32>,
 }
 impl Default for TonalityAnalysisState {
     fn default() -> Self {
@@ -204,10 +234,14 @@ impl Default for TonalityAnalysisState {
             rnn_state: [0.0; 24],
             downmix_state: [0.0; 3],
             info: [AnalysisInfo::default(); 100],
+            downmix_buf: vec![0.0; DOWNMIX_BUF_SIZE],
         }
     }
 }
 pub const ANALYSIS_BUF_SIZE: i32 = 720;
+/// At most `ANALYSIS_BUF_SIZE` samples at 24 kHz, so twice that at 48 kHz, and the same once the
+/// 16 kHz input is tripled.
+const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE as usize;
 pub const DETECT_SIZE: i32 = 100;
 pub const NB_FRAMES: i32 = 8;
 pub const NB_TBANDS: i32 = 18;
@@ -636,10 +670,13 @@ fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_l
     }
     hp_ener
 }
+/// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
+/// matter.
 fn downmix_and_resample(
     input: &DownmixInput,
     y: &mut [f32],
     s: &mut [f32; 3],
+    buf: &mut [f32],
     mut subframe: i32,
     mut offset: i32,
     c1: i32,
@@ -663,8 +700,8 @@ fn downmix_and_resample(
         subframe = subframe * 2 / 3;
         offset = offset * 2 / 3;
     }
-    let mut tmp: Vec<f32> = vec![0.0; subframe as usize];
-    input.downmix(&mut tmp, subframe, offset, c1, c2, c);
+    let tmp = &mut buf[..subframe as usize];
+    input.downmix(tmp, subframe, offset, c1, c2, c);
     if (c2 == -2 && c == 2) || c2 > -1 {
         j = 0;
         while j < subframe {
@@ -673,19 +710,18 @@ fn downmix_and_resample(
         }
     }
     if fs == 48000 {
-        ret = silk_resampler_down2_hp(s, y, &tmp, subframe);
+        ret = silk_resampler_down2_hp(s, y, tmp, subframe);
     } else if fs == 24000 {
         y[..subframe as usize].copy_from_slice(&tmp[..subframe as usize]);
     } else if fs == 16000 {
-        let mut tmp3x: Vec<f32> = vec![0.0; (3 * subframe) as usize];
-        j = 0;
-        while j < subframe {
-            tmp3x[(3 * j) as usize] = tmp[j as usize];
-            tmp3x[(3 * j + 1) as usize] = tmp[j as usize];
-            tmp3x[(3 * j + 2) as usize] = tmp[j as usize];
-            j += 1;
+        // C copies each sample three times into a second buffer. This triples them in place, from
+        // the end, so every sample is read before it is overwritten.
+        let n = subframe as usize;
+        for j in (0..n).rev() {
+            let v = buf[j];
+            buf[3 * j..3 * j + 3].fill(v);
         }
-        silk_resampler_down2_hp(s, y, &tmp3x, 3 * subframe);
+        silk_resampler_down2_hp(s, y, &buf[..3 * n], 3 * subframe);
     }
     ret *= 1.0f32 / 32768.0 / 32768.0;
     ret
@@ -1049,6 +1085,7 @@ fn tonality_analysis(
             input,
             &mut tonal.inmem[fill..],
             &mut tonal.downmix_state,
+            &mut tonal.downmix_buf,
             sub,
             offset,
             c1,
@@ -1092,6 +1129,7 @@ fn tonality_analysis(
             input,
             &mut tonal.inmem[240..],
             &mut tonal.downmix_state,
+            &mut tonal.downmix_buf,
             remaining,
             off,
             c1,
@@ -1697,7 +1735,18 @@ mod tests {
         let mut y = vec![0.0f32; 8];
         let mut s = [0.0f32; 3];
 
-        let hp = downmix_and_resample(&input, &mut y, &mut s, 8, 0, 0, -1, 1, 24000);
+        let hp = downmix_and_resample(
+            &input,
+            &mut y,
+            &mut s,
+            &mut [0.0; DOWNMIX_BUF_SIZE],
+            8,
+            0,
+            0,
+            -1,
+            1,
+            24000,
+        );
         assert_eq!(hp, 0.0);
         for &v in &y {
             assert!((v - 8192.0).abs() < 1e-3, "unexpected sample {v}");
@@ -1712,6 +1761,17 @@ mod tests {
         let input = DownmixInput::Float(&input_pcm);
         let mut y = vec![0.0f32; 4];
         let mut s = [0.0f32; 3];
-        let _ = downmix_and_resample(&input, &mut y, &mut s, 4, 0, 0, -1, 1, 44100);
+        let _ = downmix_and_resample(
+            &input,
+            &mut y,
+            &mut s,
+            &mut [0.0; DOWNMIX_BUF_SIZE],
+            4,
+            0,
+            0,
+            -1,
+            1,
+            44100,
+        );
     }
 }

@@ -13,7 +13,7 @@ fn rust_features(xq: &[i16]) -> (Vec<f32>, Vec<f32>) {
     osce_bwe_reset(&mut bwe);
     let mut features = vec![0.0f32; 2 * OSCE_BWE_FEATURE_DIM];
     osce_bwe_calculate_features(&mut bwe.features, &mut features, xq, xq.len());
-    (features, bwe.features.last_spec.clone())
+    (features, bwe.features.last_spec.to_vec())
 }
 
 fn c_features(xq: &[i16]) -> (Vec<f32>, Vec<f32>) {
