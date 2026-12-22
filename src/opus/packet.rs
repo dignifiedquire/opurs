@@ -47,7 +47,9 @@ pub(crate) fn opus_pcm_soft_clip_impl(
 
     let pcm = &mut pcm[..frame_size * channels];
     // The maximum of the samples would let a NaN sample hide a peak.
-    let has_peaks = pcm.iter().fold(false, |found, x| found | (x.abs() > 1.));
+    let has_peaks = pcm
+        .chunks(64)
+        .any(|chunk| chunk.iter().fold(false, |found, x| found | (x.abs() > 1.)));
     if has_peaks {
         // First thing: saturate everything to +/- 2 which is the highest level our
         // non-linearity can handle. At the point where the signal reaches +/-2,
