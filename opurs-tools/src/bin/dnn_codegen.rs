@@ -242,5 +242,5 @@ fn main() {
         emit_rust_file(desc, &arrays, &opurs_root);
     }
 
-    println!("\nDone. Remember to wire the new modules in src/dnn/mod.rs.");
+    println!("\nDone. Remember to wire the new modules in src/dnn.rs.");
 }
