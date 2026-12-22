@@ -427,10 +427,14 @@ fn deemphasis_stereo_simple(
     mem[0] = m0;
     mem[1] = m1;
 }
+/// Channel `c` of the input is `n_i32` samples of `decode_mem` from `c * chan_stride + offset`.
+///
 /// Upstream C: celt/celt_decoder.c:deemphasis
 #[inline]
 fn deemphasis(
-    in_channels: &[&[f32]],
+    decode_mem: &[f32],
+    chan_stride: usize,
+    offset: usize,
     pcm: &mut [f32],
     n_i32: i32,
     channels: i32,
@@ -446,9 +450,10 @@ fn deemphasis(
     let use_custom_iir = false;
 
     if downsample == 1 && channels == 2 && accum == 0 && !use_custom_iir {
+        let n = n_i32 as usize;
         deemphasis_stereo_simple(
-            in_channels[0],
-            in_channels[1],
+            &decode_mem[offset..offset + n],
+            &decode_mem[chan_stride + offset..chan_stride + offset + n],
             pcm,
             n_i32,
             coef[0],
@@ -466,7 +471,7 @@ fn deemphasis(
     loop {
         let mut j: i32;
         let mut m: f32 = mem[c as usize];
-        let x = in_channels[c as usize];
+        let x = &decode_mem[c as usize * chan_stride + offset..][..n_i32 as usize];
         #[cfg(feature = "qext")]
         if use_custom_iir {
             let coef1: f32 = coef[1];
@@ -1642,12 +1647,11 @@ pub fn celt_decode_with_ec(
             lpcnet,
         );
         {
-            let in_ch: [&[f32]; 2] = std::array::from_fn(|c| {
-                &st.decode_mem[c * chan_stride + out_syn_off..c * chan_stride + out_syn_off + n]
-            });
             let pcm_len = (frame_size / st.downsample * coded_channels) as usize;
             deemphasis(
-                &in_ch[..coded_channels as usize],
+                &st.decode_mem,
+                chan_stride,
+                out_syn_off,
                 &mut pcm[..pcm_len],
                 n_i32,
                 coded_channels,
@@ -2540,12 +2544,11 @@ fn celt_decode_body(
         st.rng ^= ext_dec.rng;
     }
     {
-        let in_ch: [&[f32]; 2] = std::array::from_fn(|c| {
-            &st.decode_mem[c * chan_stride + out_syn_off..c * chan_stride + out_syn_off + n]
-        });
         let pcm_len = (frame_size / st.downsample * coded_channels) as usize;
         deemphasis(
-            &in_ch[..coded_channels as usize],
+            &st.decode_mem,
+            chan_stride,
+            out_syn_off,
             &mut pcm[..pcm_len],
             n_i32,
             coded_channels,
@@ -2631,13 +2634,14 @@ mod tests {
     #[test]
     fn deemphasis_uses_qext_custom_iir_branch() {
         let x = [1000.0f32, -500.0, 250.0, -125.0];
-        let in_channels: [&[f32]; 1] = [&x];
         let mut pcm = [0.0f32; 4];
         let mut mem = [0.0f32; 1];
         let coef = [0.85f32, 0.1f32, 0.0f32, 0.5f32];
 
         deemphasis(
-            &in_channels,
+            &x,
+            x.len(),
+            0,
             &mut pcm,
             x.len() as i32,
             1,

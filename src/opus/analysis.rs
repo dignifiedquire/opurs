@@ -691,9 +691,10 @@ fn downmix_and_resample(
         subframe = subframe * 2 / 3;
         offset = offset * 2 / 3;
     }
-    // At most ANALYSIS_BUF_SIZE samples at 24 kHz, so twice that at 48 kHz.
-    let mut tmp = [0.0f32; 2 * ANALYSIS_BUF_SIZE as usize];
-    let tmp = &mut tmp[..subframe as usize];
+    // At most ANALYSIS_BUF_SIZE samples at 24 kHz, so twice that at 48 kHz, and the same once the
+    // 16 kHz input is tripled below.
+    let mut buf = [0.0f32; 2 * ANALYSIS_BUF_SIZE as usize];
+    let tmp = &mut buf[..subframe as usize];
     input.downmix(tmp, subframe, offset, c1, c2, c);
     if (c2 == -2 && c == 2) || c2 > -1 {
         j = 0;
@@ -707,16 +708,14 @@ fn downmix_and_resample(
     } else if fs == 24000 {
         y[..subframe as usize].copy_from_slice(&tmp[..subframe as usize]);
     } else if fs == 16000 {
-        let mut tmp3x = [0.0f32; 2 * ANALYSIS_BUF_SIZE as usize];
-        let tmp3x = &mut tmp3x[..(3 * subframe) as usize];
-        j = 0;
-        while j < subframe {
-            tmp3x[(3 * j) as usize] = tmp[j as usize];
-            tmp3x[(3 * j + 1) as usize] = tmp[j as usize];
-            tmp3x[(3 * j + 2) as usize] = tmp[j as usize];
-            j += 1;
+        // C copies each sample three times into a second buffer. This triples them in place, from
+        // the end, so every sample is read before it is overwritten.
+        let n = subframe as usize;
+        for j in (0..n).rev() {
+            let v = buf[j];
+            buf[3 * j..3 * j + 3].fill(v);
         }
-        silk_resampler_down2_hp(s, y, tmp3x, 3 * subframe);
+        silk_resampler_down2_hp(s, y, &buf[..3 * n], 3 * subframe);
     }
     ret *= 1.0f32 / 32768.0 / 32768.0;
     ret
