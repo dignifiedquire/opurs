@@ -9,7 +9,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/process_NLSFs.c:silk_process_NLSFs
-pub fn silk_process_nlsfs(
+pub(crate) fn silk_process_nlsfs(
     ps_enc_c: &mut silk_encoder_state,
     pred_coef_q12: &mut [[i16; 16]; 2],
     p_nlsf_q15: &mut [i16],

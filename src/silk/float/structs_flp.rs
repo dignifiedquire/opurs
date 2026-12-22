@@ -6,7 +6,7 @@ use crate::silk::structs::{silk_encoder_state, stereo_enc_state};
 
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct silk_encoder {
+pub(crate) struct silk_encoder {
     pub state_fxx: [silk_encoder_state_FLP; 2],
     pub s_stereo: stereo_enc_state,
     pub n_bits_used_lbrr: i32,
@@ -20,7 +20,7 @@ pub struct silk_encoder {
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct silk_encoder_state_FLP {
+pub(crate) struct silk_encoder_state_FLP {
     pub s_cmn: silk_encoder_state,
     pub s_shape: silk_shape_state_FLP,
     pub x_buf: [f32; 720],
@@ -39,14 +39,14 @@ impl Default for silk_encoder_state_FLP {
 }
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub struct silk_shape_state_FLP {
+pub(crate) struct silk_shape_state_FLP {
     pub last_gain_index: i8,
     pub harm_shape_gain_smth: f32,
     pub tilt_smth: f32,
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct silk_encoder_control_FLP {
+pub(crate) struct silk_encoder_control_FLP {
     pub gains: [f32; 4],
     pub pred_coef: [[f32; 16]; 2],
     pub ltp_coef: [f32; 20],

@@ -4,10 +4,11 @@
 
 #![forbid(unsafe_code)]
 
+use std::f32::consts::FRAC_1_SQRT_2;
 /// Upstream C: celt/kiss_fft.h:kiss_fft_cpx
 pub type KissFftCpx = num_complex::Complex32;
 /// Upstream C: celt/kiss_fft.h:kiss_twiddle_cpx
-pub type KissTwiddleCpx = num_complex::Complex32;
+pub(crate) type KissTwiddleCpx = num_complex::Complex32;
 
 /// Upstream C: celt/kiss_fft.h:kiss_fft_state
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -33,7 +34,7 @@ const SHORT_M: usize = 12;
 // Contiguous twiddles let LLVM vectorize the butterflies.
 #[inline]
 fn stage_twiddles<const R: usize, const N: usize>(
-    st: &KissFftState,
+    st: &KissFftState<'_>,
     fstride: usize,
     m: usize,
 ) -> [[KissTwiddleCpx; N]; R] {
@@ -50,7 +51,7 @@ fn stage_twiddles<const R: usize, const N: usize>(
 /// Upstream C: celt/kiss_fft.c:kf_bfly2
 #[inline]
 fn kf_bfly2(fout: &mut [KissFftCpx], m: usize, n: i32) {
-    let tw: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let tw: f32 = FRAC_1_SQRT_2;
     /* We know that m==4 here because the radix-2 is just after a radix-4 */
     debug_assert_eq!(m, 4);
     debug_assert_eq!(fout.len(), n as usize * 8);
@@ -82,7 +83,7 @@ fn kf_bfly2(fout: &mut [KissFftCpx], m: usize, n: i32) {
 }
 /// Upstream C: celt/kiss_fft.c:kf_bfly4
 #[inline]
-fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: usize) {
+fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState<'_>, m: usize) {
     if m == 1 {
         /* Degenerate case where all the twiddles are 1. */
         for chunk in fout.chunks_exact_mut(4) {
@@ -141,7 +142,12 @@ fn kf_bfly4_group(
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly3
 #[inline]
-fn kf_bfly3<const N: usize>(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: usize) {
+fn kf_bfly3<const N: usize>(
+    fout: &mut [KissFftCpx],
+    fstride: usize,
+    st: &KissFftState<'_>,
+    m: usize,
+) {
     let epi3 = st.twiddles[fstride * m];
     let tw = stage_twiddles::<2, N>(st, fstride, m);
     for chunk in fout.chunks_exact_mut(3 * m) {
@@ -179,7 +185,12 @@ fn kf_bfly3_group<const N: usize>(
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly5
 #[inline]
-fn kf_bfly5<const N: usize>(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: usize) {
+fn kf_bfly5<const N: usize>(
+    fout: &mut [KissFftCpx],
+    fstride: usize,
+    st: &KissFftState<'_>,
+    m: usize,
+) {
     let ya = st.twiddles[fstride * m];
     let yb = st.twiddles[fstride * m * 2];
     let tw = stage_twiddles::<4, N>(st, fstride, m);
@@ -243,7 +254,7 @@ fn kf_bfly5_group<const N: usize>(
 
 /// Upstream C: celt/kiss_fft.c:opus_fft_impl
 #[inline]
-pub fn opus_fft_impl(st: &KissFftState, fout: &mut [KissFftCpx]) {
+pub fn opus_fft_impl(st: &KissFftState<'_>, fout: &mut [KissFftCpx]) {
     debug_assert_eq!(st.nfft, fout.len());
     let shift = st.shift.max(0);
 
@@ -280,7 +291,7 @@ pub fn opus_fft_impl(st: &KissFftState, fout: &mut [KissFftCpx]) {
 
 /// Upstream C: celt/kiss_fft.c:opus_fft_c
 #[inline]
-pub fn opus_fft_c(st: &KissFftState, fin: &[KissFftCpx], fout: &mut [KissFftCpx]) {
+pub fn opus_fft_c(st: &KissFftState<'_>, fin: &[KissFftCpx], fout: &mut [KissFftCpx]) {
     let scale: f32 = st.scale;
     debug_assert_eq!(fin.len(), st.nfft);
     debug_assert_eq!(fout.len(), st.nfft);

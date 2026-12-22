@@ -14,7 +14,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
-pub fn silk_hp_variable_cutoff(state_fxx: &mut [silk_encoder_state_FLP]) {
+pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [silk_encoder_state_FLP]) {
     let quality_q15: i32;
     let pitch_freq_hz_q16: i32;
     let mut pitch_freq_log_q7: i32;

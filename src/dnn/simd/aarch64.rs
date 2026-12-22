@@ -142,7 +142,7 @@ fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
 /// Scalar lpcnet_exp via NEON exp4_approx.
 /// Port of `vec_neon.h:lpcnet_exp` (NEON override).
 #[target_feature(enable = "neon")]
-pub fn lpcnet_exp_neon(x: f32) -> f32 {
+pub(super) fn lpcnet_exp_neon(x: f32) -> f32 {
     let xv = vdupq_n_f32(x);
     let yv = exp4_approx(xv);
     vgetq_lane_f32(yv, 0)
@@ -151,7 +151,7 @@ pub fn lpcnet_exp_neon(x: f32) -> f32 {
 /// Scalar tanh_approx via NEON tanh4_approx.
 /// Port of `vec_neon.h:tanh_approx` (NEON override).
 #[target_feature(enable = "neon")]
-pub fn tanh_approx_neon(x: f32) -> f32 {
+pub(super) fn tanh_approx_neon(x: f32) -> f32 {
     let xv = vdupq_n_f32(x);
     let yv = tanh4_approx(xv);
     vgetq_lane_f32(yv, 0)
@@ -160,7 +160,7 @@ pub fn tanh_approx_neon(x: f32) -> f32 {
 /// Scalar sigmoid_approx via NEON sigmoid4_approx.
 /// Port of `vec_neon.h:sigmoid_approx` (NEON override).
 #[target_feature(enable = "neon")]
-pub fn sigmoid_approx_neon(x: f32) -> f32 {
+pub(super) fn sigmoid_approx_neon(x: f32) -> f32 {
     let xv = vdupq_n_f32(x);
     let yv = sigmoid4_approx(xv);
     vgetq_lane_f32(yv, 0)
@@ -173,7 +173,7 @@ pub fn sigmoid_approx_neon(x: f32) -> f32 {
 /// NEON batch tanh approximation.
 /// Port of `vec_neon.h:vec_tanh`.
 #[target_feature(enable = "neon")]
-pub fn vec_tanh_neon(y: &mut [f32], x: &[f32]) {
+pub(super) fn vec_tanh_neon(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(4);
     let mut ys = y[..n].chunks_exact_mut(4);
@@ -190,7 +190,7 @@ pub fn vec_tanh_neon(y: &mut [f32], x: &[f32]) {
 /// NEON batch sigmoid approximation.
 /// Port of `vec_neon.h:vec_sigmoid`.
 #[target_feature(enable = "neon")]
-pub fn vec_sigmoid_neon(y: &mut [f32], x: &[f32]) {
+pub(super) fn vec_sigmoid_neon(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(4);
     let mut ys = y[..n].chunks_exact_mut(4);
@@ -207,7 +207,7 @@ pub fn vec_sigmoid_neon(y: &mut [f32], x: &[f32]) {
 /// NEON batch softmax (unnormalized exp).
 /// Port of `vec_neon.h:softmax`.
 #[target_feature(enable = "neon")]
-pub fn softmax_neon(y: &mut [f32], x: &[f32]) {
+pub(super) fn softmax_neon(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     let mut xs = x[..n].chunks_exact(4);
     let mut ys = y[..n].chunks_exact_mut(4);
@@ -227,7 +227,7 @@ pub fn softmax_neon(y: &mut [f32], x: &[f32]) {
 /// NEON dense float matrix-vector multiply: out = weights^T * x.
 /// Port of `vec_neon.h:sgemv` (dispatches to sgemv16x1/sgemv8x1).
 #[target_feature(enable = "neon")]
-pub fn sgemv_neon(
+pub(super) fn sgemv_neon(
     out: &mut [f32],
     weights: &[f32],
     rows: usize,
@@ -324,7 +324,13 @@ fn sgemv8x1_neon(
 /// Port of `vec_neon.h:sparse_sgemv8x4`, a scalar loop that rounds each product before adding
 /// it, so this multiplies and adds separately instead of using fused operations.
 #[target_feature(enable = "neon")]
-pub fn sparse_sgemv8x4_neon(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
+pub(super) fn sparse_sgemv8x4_neon(
+    out: &mut [f32],
+    w: &[f32],
+    idx: &[i32],
+    rows: usize,
+    x: &[f32],
+) {
     let (mut idx, mut w) = (idx, w);
 
     for out8 in out[..rows].chunks_exact_mut(8) {
@@ -432,7 +438,7 @@ fn quantize_inputs(dst: &mut [i8], src: &[f32]) {
 ///
 /// Uses signed i8 quantization: round(127 * x).
 #[target_feature(enable = "neon")]
-pub fn cgemv8x4_neon(
+pub(super) fn cgemv8x4_neon(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -486,7 +492,7 @@ pub fn cgemv8x4_neon(
 /// Upstream has distinct RTCD slots for NEON vs DOTPROD. The Rust path keeps
 /// a dedicated dispatch target and currently reuses the same implementation.
 #[target_feature(enable = "dotprod")]
-pub fn cgemv8x4_dotprod(
+pub(super) fn cgemv8x4_dotprod(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -542,7 +548,7 @@ pub fn cgemv8x4_dotprod(
 /// NEON sparse int8 matrix-vector multiply (8x4 block sparse).
 /// Port of `vec_neon.h:sparse_cgemv8x4`.
 #[target_feature(enable = "neon")]
-pub fn sparse_cgemv8x4_neon(
+pub(super) fn sparse_cgemv8x4_neon(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],
@@ -584,7 +590,7 @@ pub fn sparse_cgemv8x4_neon(
 /// Upstream has distinct RTCD slots for NEON vs DOTPROD. The Rust path keeps
 /// a dedicated dispatch target and currently reuses the same implementation.
 #[target_feature(enable = "dotprod")]
-pub fn sparse_cgemv8x4_dotprod(
+pub(super) fn sparse_cgemv8x4_dotprod(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],

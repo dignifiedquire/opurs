@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Upstream c: silk/stereo_encode_pred.c:silk_stereo_encode_pred
-pub fn silk_stereo_encode_pred(ps_range_enc: &mut EcEnc, ix: &[[i8; 3]]) {
+pub(crate) fn silk_stereo_encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3]]) {
     let mut n: i32;
     n = 5 * ix[0][2_usize] as i32 + ix[1][2_usize] as i32;
     debug_assert!(n < 25);
@@ -36,7 +36,7 @@ pub fn silk_stereo_encode_pred(ps_range_enc: &mut EcEnc, ix: &[[i8; 3]]) {
     }
 }
 /// Upstream c: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
-pub fn silk_stereo_encode_mid_only(ps_range_enc: &mut EcEnc, mid_only_flag: i8) {
+pub(crate) fn silk_stereo_encode_mid_only(ps_range_enc: &mut EcEnc<'_>, mid_only_flag: i8) {
     ec_enc_icdf(
         ps_range_enc,
         mid_only_flag as i32,

@@ -3,7 +3,7 @@
 //! Upstream c: `silk/float/sort_FLP.c`
 
 /// Upstream c: silk/float/sort_FLP.c:silk_insertion_sort_decreasing_FLP
-pub fn silk_insertion_sort_decreasing_flp(a: &mut [f32], idx: &mut [i32], l: i32, k: i32) {
+pub(crate) fn silk_insertion_sort_decreasing_flp(a: &mut [f32], idx: &mut [i32], l: i32, k: i32) {
     let mut value: f32;
     let mut _i: i32;
     let mut j: i32;

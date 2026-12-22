@@ -1,5 +1,7 @@
 mod test_common;
 
+use std::iter;
+
 #[cfg(feature = "qext")]
 use libopus_sys::OPUS_SET_QEXT_REQUEST;
 use libopus_sys::{
@@ -391,7 +393,7 @@ fn build_decoder_ops(scenario: &DecoderScenario, packets: &[Vec<u8>]) -> Vec<Cus
         .iter()
         .flat_map(|s| {
             let samples = u16::try_from(short_mdct_size << s.lm).expect("at most 1920");
-            std::iter::repeat_n(samples, s.frames)
+            iter::repeat_n(samples, s.frames)
         })
         .collect();
     let mut ops = Vec::new();

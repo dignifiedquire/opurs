@@ -1,5 +1,6 @@
 //! An empty program, the baseline for the codec binary sizes.
 
+use std::env;
 fn main() {
-    println!("{}", std::env::args().count());
+    println!("{}", env::args().count());
 }

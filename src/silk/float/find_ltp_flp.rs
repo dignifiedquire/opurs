@@ -5,6 +5,7 @@
 use crate::{
     arch::Arch,
     silk::{
+        define,
         float::{
             corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
             energy_flp::silk_energy_flp,
@@ -13,7 +14,7 @@ use crate::{
     },
 };
 
-const LTP_ORDER: usize = crate::silk::define::LTP_ORDER;
+const LTP_ORDER: usize = define::LTP_ORDER;
 
 ///
 /// LTP analysis
@@ -27,7 +28,7 @@ const LTP_ORDER: usize = crate::silk::define::LTP_ORDER;
 /// nb_subfr                                    /* I    number of subframes
 /// ```
 /// Upstream c: silk/float/find_LTP_FLP.c:silk_find_ltp_flp
-pub fn silk_find_ltp_flp(
+pub(crate) fn silk_find_ltp_flp(
     xx: &mut [f32],
     x_x: &mut [f32],
     r: &[f32],

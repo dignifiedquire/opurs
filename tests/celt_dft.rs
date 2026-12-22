@@ -9,8 +9,10 @@
 /// Upstream C: celt/tests/test_unit_dft.c
 mod test_common;
 
+use std::f64::consts::PI;
+
 use num_complex::Complex32;
-use opurs::internals::{opus_custom_mode_create, opus_fft_c, opus_fft_impl};
+use opurs::internals::{KissFftState, opus_custom_mode_create, opus_fft_c, opus_fft_impl};
 use rand_core::Rng;
 use test_common::TestRng;
 
@@ -25,7 +27,7 @@ fn check_fft(input: &[Complex32], output: &[Complex32], nfft: usize, isinverse: 
         let mut ansi = 0.0f64;
 
         for k in 0..nfft {
-            let phase = -2.0 * std::f64::consts::PI * bin as f64 * k as f64 / nfft as f64;
+            let phase = -2.0 * PI * bin as f64 * k as f64 / nfft as f64;
             let mut re = phase.cos();
             let mut im = phase.sin();
 
@@ -51,7 +53,7 @@ fn check_fft(input: &[Complex32], output: &[Complex32], nfft: usize, isinverse: 
 }
 
 /// Inline implementation of opus_ifft_c (conjugate → FFT → conjugate).
-fn opus_ifft_c(st: &opurs::internals::KissFftState, fin: &[Complex32], fout: &mut [Complex32]) {
+fn opus_ifft_c(st: &KissFftState<'_>, fin: &[Complex32], fout: &mut [Complex32]) {
     // Bit-reverse copy from input
     for (&x, &br) in fin.iter().zip(st.bitrev.iter()) {
         fout[br as usize] = x;

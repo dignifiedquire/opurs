@@ -9,6 +9,8 @@
 /// Upstream C: celt/tests/test_unit_mdct.c
 mod test_common;
 
+use std::f64::consts::PI;
+
 use opurs::internals::{mdct_backward, mdct_forward, opus_custom_mode_create};
 use rand_core::Rng;
 use test_common::TestRng;
@@ -22,11 +24,8 @@ fn check_forward(input: &[f32], output: &[f32], nfft: usize) -> f64 {
     for bin in 0..nfft / 2 {
         let mut ansr = 0.0f64;
         for k in 0..nfft {
-            let phase = 2.0
-                * std::f64::consts::PI
-                * (k as f64 + 0.5 + 0.25 * nfft as f64)
-                * (bin as f64 + 0.5)
-                / nfft as f64;
+            let phase =
+                2.0 * PI * (k as f64 + 0.5 + 0.25 * nfft as f64) * (bin as f64 + 0.5) / nfft as f64;
             let re = phase.cos() / (nfft as f64 / 4.0);
             ansr += input[k] as f64 * re;
         }
@@ -47,11 +46,8 @@ fn check_inverse(input: &[f32], output: &[f32], nfft: usize) -> f64 {
     for bin in 0..nfft {
         let mut ansr = 0.0f64;
         for k in 0..nfft / 2 {
-            let phase = 2.0
-                * std::f64::consts::PI
-                * (bin as f64 + 0.5 + 0.25 * nfft as f64)
-                * (k as f64 + 0.5)
-                / nfft as f64;
+            let phase =
+                2.0 * PI * (bin as f64 + 0.5 + 0.25 * nfft as f64) * (k as f64 + 0.5) / nfft as f64;
             let re = phase.cos();
             ansr += input[k] as f64 * re;
         }

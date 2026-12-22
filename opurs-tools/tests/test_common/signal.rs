@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 /// A test signal the encoder compresses.
 #[derive(Clone, Debug)]
-pub enum Signal {
+pub(crate) enum Signal {
     Silence,
     Sine { hz: u16, amplitude: i16 },
     Square { hz: u16, amplitude: i16 },
@@ -15,7 +15,7 @@ pub enum Signal {
 }
 
 /// Generates a test signal.
-pub fn signal() -> impl Strategy<Value = Signal> {
+pub(crate) fn signal() -> impl Strategy<Value = Signal> {
     prop_oneof![
         Just(Signal::Silence),
         (20..20_000u16, any::<i16>()).prop_map(|(hz, amplitude)| Signal::Sine { hz, amplitude }),
@@ -27,7 +27,7 @@ pub fn signal() -> impl Strategy<Value = Signal> {
 }
 
 /// Renders one frame of interleaved PCM, advancing the sample clock `t`.
-pub fn render(
+pub(crate) fn render(
     signal: &Signal,
     frame_size: usize,
     channels: usize,

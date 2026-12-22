@@ -2,6 +2,13 @@
 mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+#[cfg(feature = "simd")]
+use opurs::internals::comb_filter_const;
+use opurs::internals::{
+    celt_inner_prod, celt_inner_prod_scalar, celt_pitch_xcorr, celt_pitch_xcorr_scalar,
+    comb_filter_const_c, dual_inner_prod, dual_inner_prod_scalar, opus_select_arch, xcorr_kernel,
+    xcorr_kernel_scalar,
+};
 use test_rng::TestRng;
 
 fn generate_signal(len: usize, seed: u32) -> Vec<f32> {
@@ -14,7 +21,7 @@ fn generate_signal(len: usize, seed: u32) -> Vec<f32> {
 }
 
 fn bench_xcorr_kernel(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("xcorr_kernel");
     for &n in &[64, 240, 480, 960] {
         let x = generate_signal(n, 42);
@@ -22,14 +29,14 @@ fn bench_xcorr_kernel(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
             b.iter(|| {
                 let mut sum = [0.0f32; 4];
-                opurs::internals::xcorr_kernel_scalar(&x[..n], &y, &mut sum, n);
+                xcorr_kernel_scalar(&x[..n], &y, &mut sum, n);
                 black_box(sum)
             })
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             b.iter(|| {
                 let mut sum = [0.0f32; 4];
-                opurs::internals::xcorr_kernel(&x[..n], &y, &mut sum, n, arch);
+                xcorr_kernel(&x[..n], &y, &mut sum, n, arch);
                 black_box(sum)
             })
         });
@@ -38,40 +45,40 @@ fn bench_xcorr_kernel(c: &mut Criterion) {
 }
 
 fn bench_celt_inner_prod(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("celt_inner_prod");
     for &n in &[64, 240, 480, 960] {
         let x = generate_signal(n, 42);
         let y = generate_signal(n, 123);
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
-            b.iter(|| black_box(opurs::internals::celt_inner_prod_scalar(&x, &y, n)))
+            b.iter(|| black_box(celt_inner_prod_scalar(&x, &y, n)))
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
-            b.iter(|| black_box(opurs::internals::celt_inner_prod(&x, &y, n, arch)))
+            b.iter(|| black_box(celt_inner_prod(&x, &y, n, arch)))
         });
     }
     group.finish();
 }
 
 fn bench_dual_inner_prod(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("dual_inner_prod");
     for &n in &[64, 240, 480, 960] {
         let x = generate_signal(n, 42);
         let y01 = generate_signal(n, 123);
         let y02 = generate_signal(n, 456);
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
-            b.iter(|| black_box(opurs::internals::dual_inner_prod_scalar(&x, &y01, &y02, n)))
+            b.iter(|| black_box(dual_inner_prod_scalar(&x, &y01, &y02, n)))
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
-            b.iter(|| black_box(opurs::internals::dual_inner_prod(&x, &y01, &y02, n, arch)))
+            b.iter(|| black_box(dual_inner_prod(&x, &y01, &y02, n, arch)))
         });
     }
     group.finish();
 }
 
 fn bench_celt_pitch_xcorr(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("celt_pitch_xcorr");
     for &(len, max_pitch) in &[(240, 60), (480, 120), (960, 240)] {
         let x = generate_signal(len, 42);
@@ -83,7 +90,7 @@ fn bench_celt_pitch_xcorr(c: &mut Criterion) {
             |b, &(len, max_pitch)| {
                 let mut xcorr = vec![0.0f32; max_pitch];
                 b.iter(|| {
-                    opurs::internals::celt_pitch_xcorr_scalar(&x[..len], &y, &mut xcorr, len);
+                    celt_pitch_xcorr_scalar(&x[..len], &y, &mut xcorr, len);
                     black_box(&xcorr);
                 })
             },
@@ -94,7 +101,7 @@ fn bench_celt_pitch_xcorr(c: &mut Criterion) {
             |b, &(len, max_pitch)| {
                 let mut xcorr = vec![0.0f32; max_pitch];
                 b.iter(|| {
-                    opurs::internals::celt_pitch_xcorr(&x[..len], &y, &mut xcorr, len, arch);
+                    celt_pitch_xcorr(&x[..len], &y, &mut xcorr, len, arch);
                     black_box(&xcorr);
                 })
             },
@@ -105,7 +112,7 @@ fn bench_celt_pitch_xcorr(c: &mut Criterion) {
 
 fn bench_comb_filter_const(c: &mut Criterion) {
     #[cfg(feature = "simd")]
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("comb_filter_const");
     for &(n, t) in &[(120, 15), (480, 40), (960, 100)] {
         let total = n + t + 2;
@@ -115,7 +122,7 @@ fn bench_comb_filter_const(c: &mut Criterion) {
             let mut y = x.clone();
             let start = t + 2;
             b.iter(|| {
-                opurs::internals::comb_filter_const_c(
+                comb_filter_const_c(
                     &mut y,
                     start,
                     black_box(&x),
@@ -137,7 +144,7 @@ fn bench_comb_filter_const(c: &mut Criterion) {
                 let mut y = x.clone();
                 let start = t + 2;
                 b.iter(|| {
-                    opurs::internals::comb_filter_const(
+                    comb_filter_const(
                         &mut y,
                         start,
                         black_box(&x),

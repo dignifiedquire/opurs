@@ -10,8 +10,13 @@
 
 mod rng;
 
+use std::{
+    env,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 use opurs::{Decoder, Error, Input};
-pub use rng::TestRng;
+pub(crate) use rng::TestRng;
 
 // ---------------------------------------------------------------------------
 // seed management
@@ -19,14 +24,14 @@ pub use rng::TestRng;
 
 /// Get test seed from `TEST_SEED` environment variable, or generate a random
 /// one and print it for reproducibility.
-pub fn get_test_seed() -> u32 {
-    if let Ok(val) = std::env::var("TEST_SEED") {
+pub(crate) fn get_test_seed() -> u32 {
+    if let Ok(val) = env::var("TEST_SEED") {
         let seed: u32 = val.parse().expect("TEST_SEED must be a valid u32");
         eprintln!("Using TEST_SEED={seed}");
         seed
     } else {
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .unwrap()
             .subsec_nanos();
         eprintln!("Random seed: {seed} (set TEST_SEED={seed} to reproduce)");
@@ -41,7 +46,7 @@ pub fn get_test_seed() -> u32 {
 /// Generate a De Bruijn sequence B(k, 2) of length k^2 into `output`.
 ///
 /// Matches upstream `debruijn2()` from `test_opus_common.h`.
-pub fn debruijn2(k: i32, output: &mut [u8]) {
+pub(crate) fn debruijn2(k: i32, output: &mut [u8]) {
     assert!(output.len() >= (k * k) as usize);
     let mut t = vec![0u8; (k * 2) as usize];
     let mut pos = (k * k) as usize;
@@ -68,7 +73,7 @@ fn debruijn2_impl(t: &mut [u8], pos: &mut usize, output: &mut [u8], k: i32, x: i
 }
 
 /// Returns the upstream status code of `error`, as upstream's tests compare codes.
-pub fn error_code(error: Error) -> i32 {
+pub(crate) fn error_code(error: Error) -> i32 {
     error as i32
 }
 
@@ -76,7 +81,7 @@ pub fn error_code(error: Error) -> i32 {
 ///
 /// The output holds at most `frame_size` samples per channel, and no more than fit `pcm`, since
 /// upstream's tests pass a `frame_size` larger than the space left when the packet is shorter.
-pub fn opus_decode(
+pub(crate) fn opus_decode(
     dec: &mut Decoder,
     data: &[u8],
     pcm: &mut [i16],
@@ -95,7 +100,7 @@ pub fn opus_decode(
 }
 
 /// Converts an upstream test's integer to a `u8` value type, panicking on a value upstream rejects.
-pub fn narrow<T: TryFrom<u8, Error = Error>>(value: i32) -> T {
+pub(crate) fn narrow<T: TryFrom<u8, Error = Error>>(value: i32) -> T {
     let value = u8::try_from(value).expect("value should fit a u8");
     T::try_from(value).expect("value should be in the accepted range")
 }

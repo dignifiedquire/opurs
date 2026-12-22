@@ -29,15 +29,20 @@ struct ModelDesc {
     /// Feature gate for this module (used in generated file comment).
     #[allow(dead_code)]
     feature: &'static str,
-    /// Function name for the public array accessor.
+    /// Function name for the array accessor.
     fn_name: &'static str,
+    /// Visibility of the array accessor, `pub` if `opurs::internals` exports it.
+    visibility: &'static str,
     /// FFI function to get blob size.
     ffi_size: unsafe extern "C" fn() -> i32,
     /// FFI function to write blob.
     ffi_write: unsafe extern "C" fn(*mut u8) -> i32,
 }
 
+#[allow(unsafe_code, reason = "calls the C reference library")]
 fn get_model_blob(desc: &ModelDesc) -> Vec<u8> {
+    // SAFETY: every `ModelDesc` pairs the two functions of one model. The size function takes no
+    // arguments, and the write function fills exactly that many bytes, the length of `buf`.
     unsafe {
         let size = (desc.ffi_size)() as usize;
         let mut buf = vec![0u8; size];
@@ -119,11 +124,12 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
         writeln!(src).unwrap();
     }
 
-    // Emit the public accessor function.
+    // Emit the accessor function.
     writeln!(
         src,
         "/// Return all weight arrays for this model.\n\
-         pub fn {fn_name}() -> Vec<WeightArray> {{\n    vec![",
+         {visibility} fn {fn_name}() -> Vec<WeightArray> {{\n    vec![",
+        visibility = desc.visibility,
         fn_name = desc.fn_name,
     )
     .unwrap();
@@ -171,6 +177,7 @@ fn main() {
             c_source: "pitchdnn_data.c",
             feature: "deep-plc",
             fn_name: "pitchdnn_arrays",
+            visibility: "pub",
             ffi_size: libopus_sys::opus_dnn_pitchdnn_blob_size,
             ffi_write: libopus_sys::opus_dnn_pitchdnn_write,
         },
@@ -179,6 +186,7 @@ fn main() {
             c_source: "fargan_data.c",
             feature: "deep-plc",
             fn_name: "fargan_arrays",
+            visibility: "pub",
             ffi_size: libopus_sys::opus_dnn_fargan_blob_size,
             ffi_write: libopus_sys::opus_dnn_fargan_write,
         },
@@ -187,6 +195,7 @@ fn main() {
             c_source: "plc_data.c",
             feature: "deep-plc",
             fn_name: "plcmodel_arrays",
+            visibility: "pub",
             ffi_size: libopus_sys::opus_dnn_plcmodel_blob_size,
             ffi_write: libopus_sys::opus_dnn_plcmodel_write,
         },
@@ -195,6 +204,7 @@ fn main() {
             c_source: "dred_rdovae_enc_data.c",
             feature: "dred",
             fn_name: "rdovaeenc_arrays",
+            visibility: "pub",
             ffi_size: libopus_sys::opus_dnn_rdovaeenc_blob_size,
             ffi_write: libopus_sys::opus_dnn_rdovaeenc_write,
         },
@@ -203,6 +213,7 @@ fn main() {
             c_source: "dred_rdovae_dec_data.c",
             feature: "dred",
             fn_name: "rdovaedec_arrays",
+            visibility: "pub",
             ffi_size: libopus_sys::opus_dnn_rdovaedec_blob_size,
             ffi_write: libopus_sys::opus_dnn_rdovaedec_write,
         },
@@ -211,6 +222,7 @@ fn main() {
             c_source: "lace_data.c",
             feature: "osce",
             fn_name: "lacelayers_arrays",
+            visibility: "pub",
             ffi_size: libopus_sys::opus_dnn_lace_blob_size,
             ffi_write: libopus_sys::opus_dnn_lace_write,
         },
@@ -219,6 +231,7 @@ fn main() {
             c_source: "nolace_data.c",
             feature: "osce",
             fn_name: "nolacelayers_arrays",
+            visibility: "pub",
             ffi_size: libopus_sys::opus_dnn_nolace_blob_size,
             ffi_write: libopus_sys::opus_dnn_nolace_write,
         },
@@ -227,6 +240,7 @@ fn main() {
             c_source: "bbwenet_data.c",
             feature: "osce",
             fn_name: "bbwenetlayers_arrays",
+            visibility: "pub(crate)",
             ffi_size: libopus_sys::opus_dnn_bbwenet_blob_size,
             ffi_write: libopus_sys::opus_dnn_bbwenet_write,
         },

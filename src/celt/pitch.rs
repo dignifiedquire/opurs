@@ -28,10 +28,10 @@ const MAX_DOUBLING_PERIOD: usize = COMBFILTER_MAXPERIOD as usize * MAX_QEXT_SCAL
 const MAX_SEARCH_PITCH: usize =
     MAX_DOUBLING_PERIOD - 3 * COMBFILTER_MINPERIOD as usize * MAX_QEXT_SCALE;
 /// Scratch values [`pitch_search`] needs for the longest input and lag.
-pub const PITCH_SEARCH_SCRATCH_SIZE: usize =
+pub(crate) const PITCH_SEARCH_SCRATCH_SIZE: usize =
     (MAX_SEARCH_LEN >> 2) + ((MAX_SEARCH_LEN + MAX_SEARCH_PITCH) >> 2) + (MAX_SEARCH_PITCH >> 1);
 /// Scratch values [`remove_doubling`] needs for the longest period.
-pub const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
+pub(crate) const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
 
 #[cold]
 fn cold_path() {}
@@ -667,7 +667,7 @@ pub fn remove_doubling(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_rng::TestRng;
+    use crate::{arch::opus_select_arch, test_rng::TestRng};
 
     fn gen_f32(len: usize, seed: u32) -> Vec<f32> {
         let mut v = Vec::with_capacity(len);
@@ -699,7 +699,7 @@ mod tests {
 
     #[test]
     fn test_celt_inner_prod_close_to_scalar() {
-        let arch = crate::arch::opus_select_arch();
+        let arch = opus_select_arch();
         for &n in &[0, 1, 3, 4, 7, 8, 15, 16, 63, 64, 100, 240, 480, 960] {
             let x = gen_f32(n, 42);
             let y = gen_f32(n, 123);
@@ -711,7 +711,7 @@ mod tests {
 
     #[test]
     fn test_dual_inner_prod_close_to_scalar() {
-        let arch = crate::arch::opus_select_arch();
+        let arch = opus_select_arch();
         for &n in &[0, 1, 3, 4, 7, 8, 15, 16, 63, 64, 100, 240, 480, 960] {
             let x = gen_f32(n, 42);
             let y01 = gen_f32(n, 123);
@@ -725,7 +725,7 @@ mod tests {
 
     #[test]
     fn grouped_inner_products_equal_single_ones() {
-        for arch in [Arch::Scalar, crate::arch::opus_select_arch()] {
+        for arch in [Arch::Scalar, opus_select_arch()] {
             for n in [0, 1, 3, 4, 7, 8, 15, 63, 240, 961] {
                 let x = gen_f32(n, 42);
                 let y = gen_f32(n + 4, 123);
@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn test_xcorr_kernel_close_to_scalar() {
-        let arch = crate::arch::opus_select_arch();
+        let arch = opus_select_arch();
         for &n in &[3, 4, 7, 8, 15, 16, 63, 64, 100, 240, 480, 960] {
             let x = gen_f32(n, 42);
             let y = gen_f32(n + 3, 123);
@@ -761,7 +761,7 @@ mod tests {
 
     #[test]
     fn test_celt_pitch_xcorr_close_to_scalar() {
-        let arch = crate::arch::opus_select_arch();
+        let arch = opus_select_arch();
         for &(len, max_pitch) in &[(64, 16), (240, 60), (480, 120), (960, 240)] {
             let x = gen_f32(len, 42);
             let y = gen_f32(len + max_pitch, 123);
@@ -784,7 +784,7 @@ mod tests {
 
     #[test]
     fn test_pitch_downsample_supports_factor4() {
-        let arch = crate::arch::opus_select_arch();
+        let arch = opus_select_arch();
         let len = 128usize;
         let factor = 4usize;
         let x0 = gen_f32(len * factor, 7);

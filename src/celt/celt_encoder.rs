@@ -2,8 +2,10 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
-use std::array;
+use std::{array, cmp, f64::consts::PI, mem};
 
+#[cfg(feature = "qext")]
+use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 use crate::{
     arch::Arch,
     celt::bands::{
@@ -19,7 +21,7 @@ const MAX_BANDS: usize = 21;
 const EPSILON: f32 = 1e-15;
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct SILKInfo {
+pub(crate) struct SILKInfo {
     pub signal_type: i32,
     pub offset: i32,
 }
@@ -65,7 +67,7 @@ use crate::{
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone)]
 #[repr(C)]
-pub struct OpusCustomEncoder {
+pub(crate) struct OpusCustomEncoder {
     pub(crate) mode: &'static OpusCustomMode,
     pub(crate) channels: i32,
     pub(crate) stream_channels: i32,
@@ -208,22 +210,25 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
 
 impl OpusCustomEncoder {
     /// Create a new CELT encoder. Returns Err(Error::InternalError as i32) on failure.
-    pub fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, i32> {
+    pub(crate) fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, i32> {
         if !(0..=2).contains(&channels) {
             return Err(Error::BadArg as i32);
         }
         #[cfg(feature = "qext")]
         let (mode, upsample) = if sampling_rate == 96000 {
-            (opus_custom_mode_create(96000, 1920).unwrap(), 1)
+            (
+                opus_custom_mode_create(96000, 1920).map_err(|e| e as i32)?,
+                1,
+            )
         } else {
             (
-                opus_custom_mode_create(48000, 960).unwrap(),
+                opus_custom_mode_create(48000, 960).map_err(|e| e as i32)?,
                 resampling_factor(sampling_rate),
             )
         };
         #[cfg(not(feature = "qext"))]
         let (mode, upsample) = (
-            opus_custom_mode_create(48000, 960).unwrap(),
+            opus_custom_mode_create(48000, 960).map_err(|e| e as i32)?,
             resampling_factor(sampling_rate),
         );
         #[cfg(feature = "qext")]
@@ -320,7 +325,7 @@ impl OpusCustomEncoder {
     /// Zeros all transient state fields (rng, prefilter memory, band energies,
     /// VBR state, etc.) while preserving configuration fields (mode, channels,
     /// complexity, bitrate, etc.).
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         let nb_ebands = self.mode.nb_ebands;
         let cc = self.channels as usize;
         let overlap = self.mode.overlap;
@@ -379,7 +384,7 @@ impl OpusCustomEncoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
-    pub fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
+    pub(crate) fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
         let bitrate = i32::from(bitrate);
         if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
             return Err(Error::BadArg);
@@ -1089,7 +1094,7 @@ fn tf_encode(
     tf_res: &mut [i32],
     lm: i32,
     mut tf_select: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
 ) {
     let mut curr: i32;
     let mut i: i32;
@@ -1338,8 +1343,8 @@ fn median_of_5(x: &[f32]) -> f32 {
         t4 = x[4];
     }
     if t0 > t3 {
-        std::mem::swap(&mut t0, &mut t3);
-        std::mem::swap(&mut t1, &mut t4);
+        mem::swap(&mut t0, &mut t3);
+        mem::swap(&mut t1, &mut t4);
     }
     if t2 > t1 {
         if t1 < t3 {
@@ -1525,7 +1530,7 @@ fn dynalloc_analysis(
                 // energy is highly unreliable (high variance). For that reason,
                 // we take the max with the previous energy so that at least 2 bins
                 // are getting used.
-                for i in 0..std::cmp::min(8, end as usize) {
+                for i in 0..cmp::min(8, end as usize) {
                     band_log_e3[i] = if band_log_e2[(c * nb_ebands) as usize + i]
                         > old_band_e[(c * nb_ebands) as usize + i]
                     {
@@ -1693,9 +1698,8 @@ fn dynalloc_analysis(
         // Compensate for Opus' under-allocation on tones.
         if toneishness > 0.98 {
             // C multiplies in float, then divides by `M_PI` in double.
-            let freq_bin = (0.5
-                + f64::from(qext_scale as f32 * tone_freq * 120.0) / std::f64::consts::PI)
-                .floor() as i32;
+            let freq_bin =
+                (0.5 + f64::from(qext_scale as f32 * tone_freq * 120.0) / PI).floor() as i32;
             for i in start..end {
                 if freq_bin >= e_bands[i as usize] as i32
                     && freq_bin <= e_bands[(i + 1) as usize] as i32
@@ -1973,7 +1977,7 @@ pub(crate) fn run_prefilter(
             multiple += 1;
         }
         if tf > 0.006148 {
-            pitch_index = ((0.5 + 2.0 * std::f64::consts::PI * multiple as f64 / tf as f64) as i32)
+            pitch_index = ((0.5 + 2.0 * PI * multiple as f64 / tf as f64) as i32)
                 .min(COMBFILTER_MAXPERIOD - 2);
         } else {
             // If the pitch is too low, using a very high pitch will actually give
@@ -2366,7 +2370,7 @@ fn compute_vbr(
     };
     target
 }
-pub fn celt_encode_with_ec<'b>(
+pub(crate) fn celt_encode_with_ec<'b>(
     st: &mut OpusCustomEncoder,
     pcm: &[f32],
     mut frame_size: i32,
@@ -2379,7 +2383,7 @@ pub fn celt_encode_with_ec<'b>(
     let mut c: i32;
 
     let mut bits: i32;
-    let mut _enc: EcEnc = EcEnc {
+    let mut _enc: EcEnc<'_> = EcEnc {
         buf: &mut [],
         storage: 0,
         end_offs: 0,
@@ -2463,7 +2467,7 @@ pub fn celt_encode_with_ec<'b>(
     #[cfg(feature = "qext")]
     let mut qext_dual_stereo: i32 = 0;
     #[cfg(feature = "qext")]
-    let mut qext_mode: Option<crate::celt::modes::OpusCustomMode> = None;
+    let mut qext_mode: Option<OpusCustomMode> = None;
     #[cfg(feature = "qext")]
     let mut qext_band_e = [0.0f32; 2 * NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
@@ -2525,7 +2529,7 @@ pub fn celt_encode_with_ec<'b>(
     // The main payload has at most 1275 bytes, plus any QEXT data.
     #[cfg(feature = "qext")]
     let packet_size_cap = if st.enable_qext != 0 {
-        crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP
+        QEXT_PACKET_SIZE_CAP
     } else {
         1275
     };
@@ -2619,7 +2623,7 @@ pub fn celt_encode_with_ec<'b>(
         eff_end = mode.eff_ebands;
     }
     // The scratch leaves the encoder while the encoder writes it.
-    let mut scratch = std::mem::take(&mut st.scratch);
+    let mut scratch = mem::take(&mut st.scratch);
     let (in_0, scratch_rest) = scratch.split_at_mut((coded_channels * (n_i32 + overlap)) as usize);
     let main_len = (channels * (n_i32 - overlap) / st.upsample) as usize;
     let overlap_len = (channels * overlap / st.upsample) as usize;
@@ -3478,7 +3482,7 @@ pub fn celt_encode_with_ec<'b>(
             if let Some(toc) = toc {
                 *toc |= 0x03;
             }
-            let buf = std::mem::take(&mut enc.buf);
+            let buf = mem::take(&mut enc.buf);
             let frame_len = new_compressed_bytes as usize;
             buf.copy_within(..frame_len, header_bytes);
             let (header, rest) = buf.split_at_mut(header_bytes);
@@ -3676,7 +3680,6 @@ pub fn celt_encode_with_ec<'b>(
             channels,
             lm,
             &mut ext_enc,
-            1, // encode=1
             tone_freq,
             toneishness,
         );

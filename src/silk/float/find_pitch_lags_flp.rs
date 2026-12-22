@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// Upstream c: silk/float/find_pitch_lags_FLP.c:silk_find_pitch_lags_FLP
-pub fn silk_find_pitch_lags_flp(
+pub(crate) fn silk_find_pitch_lags_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,
     res: &mut [f32],

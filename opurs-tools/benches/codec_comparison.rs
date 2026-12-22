@@ -4,6 +4,8 @@
 //!
 //! Run with: `cargo bench -p opurs-tools --bench codec_comparison`
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 #[path = "common/clip.rs"]
 mod clip;
 

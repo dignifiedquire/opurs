@@ -5,7 +5,7 @@
 use crate::silk::structs::silk_NLSF_CB_struct;
 
 /// Upstream c: silk/NLSF_unpack.c:silk_NLSF_unpack
-pub fn silk_nlsf_unpack(
+pub(crate) fn silk_nlsf_unpack(
     ec_ix: &mut [i16],
     pred_q8: &mut [u8],
     ps_nlsf_cb: &silk_NLSF_CB_struct,

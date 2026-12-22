@@ -8,9 +8,9 @@
 use crate::arch::Arch;
 
 /// Scale factor for int8 quantized weights: `128.0 * 127.0`
-pub const SCALE: f32 = 128.0 * 127.0;
+pub(crate) const SCALE: f32 = 128.0 * 127.0;
 /// Inverse scale factor: `1.0 / (128.0 * 127.0)`
-pub const SCALE_1: f32 = 1.0 / 128.0 / 127.0;
+pub(crate) const SCALE_1: f32 = 1.0 / 128.0 / 127.0;
 
 pub(crate) const MAX_INPUTS: usize = 2048;
 
@@ -129,7 +129,7 @@ pub(super) fn quantize_to_u8(x: f32) -> u8 {
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp2
 #[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-pub fn lpcnet_exp2(x: f32) -> f32 {
+pub(crate) fn lpcnet_exp2(x: f32) -> f32 {
     let integer = x.floor() as i32;
     if integer < -50 {
         return 0.0;
@@ -147,7 +147,7 @@ pub fn lpcnet_exp2(x: f32) -> f32 {
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp
 #[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-pub fn lpcnet_exp(x: f32) -> f32 {
+pub(crate) fn lpcnet_exp(x: f32) -> f32 {
     lpcnet_exp2(x * 1.44269504)
 }
 
@@ -155,7 +155,7 @@ pub fn lpcnet_exp(x: f32) -> f32 {
 ///
 /// Upstream C: dnn/vec.h:tanh_approx
 #[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-pub fn tanh_approx(x: f32) -> f32 {
+pub(crate) fn tanh_approx(x: f32) -> f32 {
     const N0: f32 = 952.52801514;
     const N1: f32 = 96.39235687;
     const N2: f32 = 0.60863042;
@@ -173,7 +173,7 @@ pub fn tanh_approx(x: f32) -> f32 {
 /// Fast sigmoid approximation: `0.5 + 0.5 * tanh(0.5 * x)`
 ///
 /// Upstream C: dnn/vec.h:sigmoid_approx
-pub fn sigmoid_approx(x: f32) -> f32 {
+pub(crate) fn sigmoid_approx(x: f32) -> f32 {
     0.5 + 0.5 * tanh_approx(0.5 * x)
 }
 
@@ -218,14 +218,14 @@ pub fn vec_sigmoid_scalar(y: &mut [f32], x: &[f32]) {
 /// Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[cfg(feature = "simd")]
 #[inline]
-pub fn use_su_bias(arch: Arch) -> bool {
+pub(crate) fn use_su_bias(arch: Arch) -> bool {
     super::simd::use_su_bias(arch)
 }
 
 /// Scalar-only build: always `false` (scalar cgemv8x4 uses signed i8 quantization).
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub fn use_su_bias(_arch: Arch) -> bool {
+pub(crate) fn use_su_bias(_arch: Arch) -> bool {
     false
 }
 
@@ -500,7 +500,7 @@ pub fn cgemv8x4_scalar(
 /// matching x86 `USE_SU_BIAS` behavior in upstream C (`vec_avx.h` and `vec.h`).
 ///
 /// Upstream C: dnn/vec.h:cgemv8x4 (USE_SU_BIAS path)
-pub fn cgemv8x4_scalar_su(
+pub(crate) fn cgemv8x4_scalar_su(
     out: &mut [f32],
     w: &[i8],
     scale: &[f32],
@@ -586,7 +586,7 @@ pub fn sparse_cgemv8x4_scalar(
 /// matching x86 `USE_SU_BIAS` behavior in upstream C.
 ///
 /// Upstream C: dnn/vec.h:sparse_cgemv8x4 (USE_SU_BIAS path)
-pub fn sparse_cgemv8x4_scalar_su(
+pub(crate) fn sparse_cgemv8x4_scalar_su(
     out: &mut [f32],
     w: &[i8],
     idx: &[i32],

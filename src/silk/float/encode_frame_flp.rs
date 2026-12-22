@@ -9,7 +9,7 @@ use crate::{
     },
     silk::{
         define::{
-            CODE_CONDITIONALLY, LA_SHAPE_MS, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
+            CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
             NB_SPEECH_FRAMES_BEFORE_DTX, TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, VAD_NO_ACTIVITY,
         },
         encode_indices::silk_encode_indices,
@@ -33,7 +33,7 @@ use crate::{
 };
 
 /// Upstream c: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
-pub fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activity: i32) {
+pub(crate) fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activity: i32) {
     let activity_threshold: i32 =
         ((SPEECH_ACTIVITY_DTX_THRES * ((1) << 8) as f32) as f64 + 0.5f64) as i32;
     let mut vad_input = [0i16; 321];
@@ -61,10 +61,10 @@ pub fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activity: i32
     };
 }
 /// Upstream c: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
-pub fn silk_encode_frame_flp(
+pub(crate) fn silk_encode_frame_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     pn_bytes_out: &mut i32,
-    mut ps_range_enc: Option<&mut EcEnc>,
+    mut ps_range_enc: Option<&mut EcEnc<'_>>,
     cond_coding: i32,
     max_bits: i32,
     use_cbr: i32,
@@ -118,6 +118,7 @@ pub fn silk_encode_frame_flp(
     let mut gain_lock: [i32; 4] = [0, 0, 0, 0];
     let mut best_gain_mult: [i16; 4] = [0; 4];
     let mut best_sum: [i32; 4] = [0; 4];
+    debug_assert_eq!(ps_range_enc.is_none(), ps_enc.s_cmn.prefill_flag != 0);
     // For CBR, 5 bits below budget is close enough. For VBR, allow up to 25% below the cap.
     let bits_margin: i32 = if use_cbr != 0 { 5 } else { max_bits / 4 };
     gain_mult_upper = 0;
@@ -151,9 +152,7 @@ pub fn silk_encode_frame_flp(
         ps_enc.x_buf[idx] += (1 - (_i & 2)) as f32 * 1e-6f32;
         _i += 1;
     }
-    if ps_enc.s_cmn.prefill_flag == 0 {
-        let ps_range_enc = &mut **ps_range_enc.as_mut().unwrap();
-
+    if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
         // Copy x_buf to local to avoid borrow conflicts (functions take &mut ps_enc
         // while also needing to read from ps_enc.x_buf)
         let x_buf_copy = ps_enc.x_buf;
@@ -193,7 +192,7 @@ pub fn silk_encode_frame_flp(
             let ltp_mem = ps_enc.s_cmn.ltp_mem_length;
             let nb_subfr = ps_enc.s_cmn.nb_subfr;
             let subfr_len = ps_enc.s_cmn.subfr_length;
-            let res_total = ltp_mem + nb_subfr * subfr_len + crate::silk::define::LTP_ORDER;
+            let res_total = ltp_mem + nb_subfr * subfr_len + LTP_ORDER;
             let x_total = ltp_mem + nb_subfr * subfr_len;
             silk_find_pred_coefs_flp(
                 ps_enc,
@@ -458,20 +457,20 @@ pub fn silk_encode_frame_flp(
             .x_buf
             .copy_within(frame_length..frame_length + shift_len, 0);
     }
-    if ps_enc.s_cmn.prefill_flag != 0 {
+    let Some(ps_range_enc) = ps_range_enc else {
         *pn_bytes_out = 0;
         return ret;
-    }
+    };
     ps_enc.s_cmn.prev_lag = s_enc_ctrl.pitch_l[ps_enc.s_cmn.nb_subfr - 1];
     ps_enc.s_cmn.prev_signal_type = ps_enc.s_cmn.indices.signal_type;
     ps_enc.s_cmn.first_frame_after_reset = 0;
-    *pn_bytes_out = (ec_tell(ps_range_enc.unwrap()) + 7) >> 3;
+    *pn_bytes_out = (ec_tell(ps_range_enc) + 7) >> 3;
 
     ret
 }
 /// Upstream c: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
 #[inline]
-pub fn silk_lbrr_encode_flp(
+pub(crate) fn silk_lbrr_encode_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,
     x_frame_off: usize,

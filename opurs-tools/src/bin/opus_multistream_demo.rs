@@ -4,9 +4,9 @@ use std::{fs, io, path::PathBuf, process::ExitCode};
 
 use clap::{Args, Parser, Subcommand};
 use opurs_tools::demo::{
-    Application, Bandwidth, CommonOptions, Complexity, EncoderOptions, FrameSize, MAX_PACKET,
-    MultistreamDecodeArgs, MultistreamEncodeArgs, MultistreamLayout, OpusBackend, SampleRate,
-    opus_demo_adjust_length_multistream, opus_demo_decode_multistream,
+    Application, Bandwidth, CommonOptions, Complexity, EncoderOptions, Error, FrameSize,
+    MAX_PACKET, MultistreamDecodeArgs, MultistreamEncodeArgs, MultistreamLayout, OpusBackend,
+    SampleRate, opus_demo_adjust_length_multistream, opus_demo_decode_multistream,
     opus_demo_encode_multistream, parse_multistream_mapping,
 };
 
@@ -193,7 +193,7 @@ enum CliError {
     #[error("Could not write output file {}: {source}", path.display())]
     Output { path: PathBuf, source: io::Error },
     #[error("{0}")]
-    Run(#[from] opurs_tools::demo::Error),
+    Run(#[from] Error),
 }
 
 fn read_input(path: &PathBuf) -> Result<Vec<u8>, CliError> {

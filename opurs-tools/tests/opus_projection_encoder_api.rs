@@ -1,3 +1,6 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
+use core::{f32::consts::TAU, ptr};
 use std::{
     ffi::c_void,
     sync::{Mutex, MutexGuard, OnceLock},
@@ -81,6 +84,8 @@ fn projection_encoder_create_validity_parity_with_c() {
         let mut c_streams = -1i32;
         let mut c_coupled = -1i32;
         let mut c_error = 0i32;
+        // SAFETY: C validates the channel count and the mapping family, and the pointers are to
+        // live locals it writes.
         let c_enc = unsafe {
             opus_projection_ambisonics_encoder_create(
                 48000,
@@ -94,6 +99,7 @@ fn projection_encoder_create_validity_parity_with_c() {
         };
         let c_ok = !c_enc.is_null();
         if c_ok {
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
 
@@ -124,6 +130,8 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
         let mut c_streams = -1i32;
         let mut c_coupled = -1i32;
         let mut c_error = 0i32;
+        // SAFETY: C validates the channel count and the mapping family, and the pointers are to
+        // live locals it writes.
         let c_enc = unsafe {
             opus_projection_ambisonics_encoder_create(
                 48000,
@@ -145,6 +153,8 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
 
         let rust_matrix = rust_enc.demixing_matrix();
         let mut c_matrix_size = 0i32;
+        // SAFETY: `c_enc` is a live C projection encoder, and this request writes exactly one
+        // `opus_int32` into the live local `c_matrix_size`.
         let ret = unsafe {
             opus_projection_encoder_ctl(
                 c_enc,
@@ -156,6 +166,8 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
         assert_eq!(rust_matrix.as_bytes().len() as i32, c_matrix_size);
 
         let mut c_matrix = vec![0u8; c_matrix_size as usize];
+        // SAFETY: `c_enc` is a live C projection encoder, and this request writes the matrix only
+        // if `c_matrix_size`, the length of `c_matrix`, is its exact size.
         let ret = unsafe {
             opus_projection_encoder_ctl(
                 c_enc,
@@ -172,6 +184,8 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
         );
 
         let mut c_gain = 0i32;
+        // SAFETY: `c_enc` is a live C projection encoder, and this request writes exactly one
+        // `opus_int32` into the live local `c_gain`.
         let ret = unsafe {
             opus_projection_encoder_ctl(
                 c_enc,
@@ -186,6 +200,7 @@ fn projection_encoder_create_and_matrix_parity_with_c() {
             "demixing matrix gain mismatch (channels={channels})"
         );
 
+        // SAFETY: `c_enc` is a live C projection encoder and is not used again.
         unsafe { opus_projection_encoder_destroy(c_enc) };
     }
 }
@@ -205,6 +220,8 @@ fn projection_encoder_foa_encode_smoke_against_c() {
     let mut c_streams = -1i32;
     let mut c_coupled = -1i32;
     let mut c_error = 0i32;
+    // SAFETY: C validates the channel count and the mapping family, and the pointers are to live
+    // locals it writes.
     let c_enc = unsafe {
         opus_projection_ambisonics_encoder_create(
             48000,
@@ -236,6 +253,8 @@ fn projection_encoder_foa_encode_smoke_against_c() {
     assert!(rust_len > 0, "rust projection encode returned zero");
 
     let mut c_packet = vec![0u8; 4000];
+    // SAFETY: `c_enc` is a live C projection encoder, `pcm` holds the `frame_size` samples per
+    // channel C reads, and `c_packet` is writable for its whole length.
     let c_len = unsafe {
         opus_projection_encode(
             c_enc,
@@ -247,6 +266,7 @@ fn projection_encoder_foa_encode_smoke_against_c() {
     };
     assert!(c_len > 0, "c projection encode failed: {c_len}");
 
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
 }
 
@@ -266,7 +286,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 pcm_i16[i * channels as usize + ch] = base as i16;
                 pcm_f32[i * channels as usize + ch] = ((base as f32) / 32768.0)
                     * 0.75
-                    * (1.0 + (i as f32 / frame_size as f32 * core::f32::consts::TAU).sin() * 0.2);
+                    * (1.0 + (i as f32 / frame_size as f32 * TAU).sin() * 0.2);
                 pcm_i24[i * channels as usize + ch] = base << 8;
             }
         }
@@ -283,6 +303,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
             let mut c_streams = -1i32;
             let mut c_coupled = -1i32;
             let mut c_error = 0i32;
+            // SAFETY: C validates the channel count and the mapping family, and the pointers are to
+            // live locals it writes.
             let c_enc = unsafe {
                 opus_projection_ambisonics_encoder_create(
                     48000,
@@ -303,6 +325,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 .encode(&pcm_i16, &mut rust_packet)
                 .expect("rust i16 encode failed");
             let mut c_packet = vec![0u8; 4000];
+            // SAFETY: `c_enc` is a live C projection encoder, `pcm_i16` holds the `frame_size`
+            // samples per channel C reads, and `c_packet` is writable for its whole length.
             let c_len = unsafe {
                 opus_projection_encode(
                     c_enc,
@@ -318,6 +342,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             );
             assert!(c_len > 0, "c i16 encode failed (channels={channels})");
 
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
 
@@ -333,6 +358,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
             let mut c_streams = -1i32;
             let mut c_coupled = -1i32;
             let mut c_error = 0i32;
+            // SAFETY: C validates the channel count and the mapping family, and the pointers are to
+            // live locals it writes.
             let c_enc = unsafe {
                 opus_projection_ambisonics_encoder_create(
                     48000,
@@ -353,6 +380,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 .encode_float(&pcm_f32, &mut rust_packet)
                 .expect("rust float encode failed");
             let mut c_packet = vec![0u8; 4000];
+            // SAFETY: `c_enc` is a live C projection encoder, `pcm_f32` holds the `frame_size`
+            // samples per channel C reads, and `c_packet` is writable for its whole length.
             let c_len = unsafe {
                 opus_projection_encode_float(
                     c_enc,
@@ -368,6 +397,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             );
             assert!(c_len > 0, "c float encode failed (channels={channels})");
 
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
 
@@ -383,6 +413,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
             let mut c_streams = -1i32;
             let mut c_coupled = -1i32;
             let mut c_error = 0i32;
+            // SAFETY: C validates the channel count and the mapping family, and the pointers are to
+            // live locals it writes.
             let c_enc = unsafe {
                 opus_projection_ambisonics_encoder_create(
                     48000,
@@ -403,6 +435,8 @@ fn projection_encoder_format_encode_smoke_against_c() {
                 .encode24(&pcm_i24, &mut rust_packet)
                 .expect("rust 24bit encode failed");
             let mut c_packet = vec![0u8; 4000];
+            // SAFETY: `c_enc` is a live C projection encoder, `pcm_i24` holds the `frame_size`
+            // samples per channel C reads, and `c_packet` is writable for its whole length.
             let c_len = unsafe {
                 opus_projection_encode24(
                     c_enc,
@@ -418,6 +452,7 @@ fn projection_encoder_format_encode_smoke_against_c() {
             );
             assert!(c_len > 0, "c 24bit encode failed (channels={channels})");
 
+            // SAFETY: `c_enc` is a live C projection encoder and is not used again.
             unsafe { opus_projection_encoder_destroy(c_enc) };
         }
     }
@@ -441,6 +476,8 @@ fn projection_encoder_error_code_parity_with_c() {
     let mut c_streams = -1i32;
     let mut c_coupled = -1i32;
     let mut c_error = 0i32;
+    // SAFETY: C validates the channel count and the mapping family, and the pointers are to live
+    // locals it writes.
     let c_enc = unsafe {
         opus_projection_ambisonics_encoder_create(
             48000,
@@ -474,6 +511,8 @@ fn projection_encoder_error_code_parity_with_c() {
             Err(e) => i32::from(e),
         };
         let mut c_packet = vec![0u8; 4000];
+        // SAFETY: `c_enc` is a live C projection encoder, C rejects a `bad_frame` of 0 or less
+        // before it reads `pcm_i16`, and `c_packet` is writable for its whole length.
         let c_ret = unsafe {
             opus_projection_encode(
                 c_enc,
@@ -495,6 +534,8 @@ fn projection_encoder_error_code_parity_with_c() {
         Ok(v) => v as i32,
         Err(e) => i32::from(e),
     };
+    // SAFETY: `c_enc` is a live C projection encoder, `pcm_i16` holds the `frame_size` samples per
+    // channel C reads, and `tiny` is writable for its whole length.
     let c_ret = unsafe {
         opus_projection_encode(
             c_enc,
@@ -512,6 +553,8 @@ fn projection_encoder_error_code_parity_with_c() {
         Ok(v) => v as i32,
         Err(e) => i32::from(e),
     };
+    // SAFETY: `c_enc` is a live C projection encoder, `pcm_f32` holds the `frame_size` samples per
+    // channel C reads, and `tiny` is writable for its whole length.
     let c_ret = unsafe {
         opus_projection_encode_float(
             c_enc,
@@ -529,6 +572,8 @@ fn projection_encoder_error_code_parity_with_c() {
         Ok(v) => v as i32,
         Err(e) => i32::from(e),
     };
+    // SAFETY: `c_enc` is a live C projection encoder, `pcm_i24` holds the `frame_size` samples per
+    // channel C reads, and `tiny` is writable for its whole length.
     let c_ret = unsafe {
         opus_projection_encode24(
             c_enc,
@@ -541,6 +586,7 @@ fn projection_encoder_error_code_parity_with_c() {
     assert_eq!(rust_ret, c_ret, "24-bit tiny-buffer mismatch");
     assert_eq!(rust_ret, OPUS_BUFFER_TOO_SMALL);
 
+    // SAFETY: `c_enc` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_enc) };
 }
 
@@ -559,6 +605,8 @@ fn projection_encoder_ctl_value_parity_with_c() {
     let mut c_streams = -1i32;
     let mut c_coupled = -1i32;
     let mut c_error = 0i32;
+    // SAFETY: C validates the channel count and the mapping family, and the pointers are to live
+    // locals it writes.
     let c_ptr = unsafe {
         opus_projection_ambisonics_encoder_create(
             48000,
@@ -583,6 +631,8 @@ fn projection_encoder_ctl_value_parity_with_c() {
     rust.set_prediction(Prediction::Disabled);
     rust.set_phase_inversion(PhaseInversion::Disabled);
 
+    // SAFETY: `c_ptr` is a live C projection encoder, and each of these requests reads exactly one
+    // `opus_int32`.
     unsafe {
         opus_projection_encoder_ctl(c_ptr, OPUS_SET_COMPLEXITY_REQUEST, 6i32);
         opus_projection_encoder_ctl(c_ptr, OPUS_SET_APPLICATION_REQUEST, OPUS_APPLICATION_VOIP);
@@ -612,6 +662,8 @@ fn projection_encoder_ctl_value_parity_with_c() {
     let mut c_signal = 0i32;
     let mut c_pred_disabled = 0i32;
     let mut c_phase_inv_disabled = 0i32;
+    // SAFETY: `c_ptr` is a live C projection encoder, and each of these requests writes exactly one
+    // `opus_int32` into the live local it is given.
     unsafe {
         opus_projection_encoder_ctl(
             c_ptr,
@@ -672,6 +724,7 @@ fn projection_encoder_ctl_value_parity_with_c() {
     assert_eq!(i32::from(rust.prediction()), c_pred_disabled);
     assert_eq!(i32::from(rust.phase_inversion()), c_phase_inv_disabled);
 
+    // SAFETY: `c_ptr` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_ptr) };
 }
 
@@ -690,6 +743,8 @@ fn projection_encoder_state_access_parity_with_c() {
     let mut c_streams = -1i32;
     let mut c_coupled = -1i32;
     let mut c_error = 0i32;
+    // SAFETY: C validates the channel count and the mapping family, and the pointers are to live
+    // locals it writes.
     let c_ptr = unsafe {
         opus_projection_ambisonics_encoder_create(
             48000,
@@ -705,7 +760,9 @@ fn projection_encoder_state_access_parity_with_c() {
 
     assert!(rust.stream_mut(2).is_none());
 
-    let mut c_state: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
+    let mut c_state: *mut libopus_sys::OpusEncoder = ptr::null_mut();
+    // SAFETY: `c_ptr` is a live C projection encoder, and this request reads one `opus_int32`
+    // stream index and writes one pointer into the live local `c_state` if a stream has that index.
     let c_bad_neg = unsafe {
         opus_projection_encoder_ctl(
             c_ptr,
@@ -714,6 +771,8 @@ fn projection_encoder_state_access_parity_with_c() {
             &mut c_state as *mut _,
         )
     };
+    // SAFETY: `c_ptr` is a live C projection encoder, and this request reads one `opus_int32`
+    // stream index and writes one pointer into the live local `c_state` if a stream has that index.
     let c_bad_high = unsafe {
         opus_projection_encoder_ctl(
             c_ptr,
@@ -725,8 +784,11 @@ fn projection_encoder_state_access_parity_with_c() {
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
     assert_eq!(c_bad_high, OPUS_BAD_ARG);
 
-    let mut c_state0: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
-    let mut c_state1: *mut libopus_sys::OpusEncoder = core::ptr::null_mut();
+    let mut c_state0: *mut libopus_sys::OpusEncoder = ptr::null_mut();
+    let mut c_state1: *mut libopus_sys::OpusEncoder = ptr::null_mut();
+    // SAFETY: `c_ptr` is a live C projection encoder, and this request reads one `opus_int32`
+    // stream index and writes one pointer into the live local `c_state0` if a stream has that
+    // index.
     let c_ret0 = unsafe {
         opus_projection_encoder_ctl(
             c_ptr,
@@ -735,6 +797,9 @@ fn projection_encoder_state_access_parity_with_c() {
             &mut c_state0 as *mut _,
         )
     };
+    // SAFETY: `c_ptr` is a live C projection encoder, and this request reads one `opus_int32`
+    // stream index and writes one pointer into the live local `c_state1` if a stream has that
+    // index.
     let c_ret1 = unsafe {
         opus_projection_encoder_ctl(
             c_ptr,
@@ -751,6 +816,8 @@ fn projection_encoder_state_access_parity_with_c() {
     rust.stream_mut(1)
         .expect("rust stream1")
         .set_complexity(Complexity::try_from(3).unwrap());
+    // SAFETY: `c_state1` points to a live C encoder inside `c_ptr`, and this request reads exactly
+    // one `opus_int32`.
     unsafe {
         libopus_sys::opus_encoder_ctl(c_state1, OPUS_SET_COMPLEXITY_REQUEST, 3i32);
     }
@@ -759,6 +826,8 @@ fn projection_encoder_state_access_parity_with_c() {
     let rust_c1 = rust.stream_mut(1).expect("rust stream1").complexity();
     let mut c_c0 = 0i32;
     let mut c_c1 = 0i32;
+    // SAFETY: `c_state0` and `c_state1` point to live C encoders inside `c_ptr`, and each of these
+    // requests writes exactly one `opus_int32` into the live local it is given.
     unsafe {
         libopus_sys::opus_encoder_ctl(c_state0, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c0 as *mut _);
         libopus_sys::opus_encoder_ctl(c_state1, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c1 as *mut _);
@@ -767,5 +836,6 @@ fn projection_encoder_state_access_parity_with_c() {
     assert_eq!(i32::from(rust_c1.get()), c_c1);
     assert_ne!(rust_c0, rust_c1);
 
+    // SAFETY: `c_ptr` is a live C projection encoder and is not used again.
     unsafe { opus_projection_encoder_destroy(c_ptr) };
 }

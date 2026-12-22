@@ -3,7 +3,7 @@
 //! Upstream c: `silk/float/bwexpander_FLP.c`
 
 /// Upstream c: silk/float/bwexpander_FLP.c:silk_bwexpander_FLP
-pub fn silk_bwexpander_flp(ar: &mut [f32], d: i32, chirp: f32) {
+pub(crate) fn silk_bwexpander_flp(ar: &mut [f32], d: i32, chirp: f32) {
     let mut _i: i32;
     let mut cfac: f32 = chirp;
     _i = 0;

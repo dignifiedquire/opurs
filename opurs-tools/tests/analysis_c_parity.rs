@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 use core::ffi::c_void;
 
 use libopus_sys as _;

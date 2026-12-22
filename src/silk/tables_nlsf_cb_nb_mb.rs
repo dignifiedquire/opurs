@@ -75,7 +75,7 @@ const SILK_NLSF_PRED_NB_MB_Q8: [u8; 18] = [
     179, 138, 140, 148, 151, 149, 153, 151, 163, 116, 67, 82, 59, 92, 72, 100, 89, 92,
 ];
 const SILK_NLSF_DELTA_MIN_NB_MB_Q15: [i16; 11] = [250, 3, 6, 3, 3, 3, 4, 3, 3, 3, 461];
-pub const SILK_NLSF_CB_NB_MB: silk_NLSF_CB_struct = silk_NLSF_CB_struct {
+pub(crate) const SILK_NLSF_CB_NB_MB: silk_NLSF_CB_struct = silk_NLSF_CB_struct {
     n_vectors: 32,
     order: 10,
     quant_step_size_q16: (0.18f64 * ((1) << 16) as f64 + 0.5f64) as i32 as i16,

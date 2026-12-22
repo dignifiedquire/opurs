@@ -10,7 +10,7 @@ use crate::silk::{
 const A_FB1_20: i16 = ((5394) << 1) as i16;
 const A_FB1_21: i16 = -24290_i16;
 /// Upstream c: silk/ana_filt_bank_1.c:silk_ana_filt_bank_1
-pub fn silk_ana_filt_bank_1(
+pub(crate) fn silk_ana_filt_bank_1(
     in_0: &[i16],
     s: &mut [i32],
     out_l: &mut [i16],

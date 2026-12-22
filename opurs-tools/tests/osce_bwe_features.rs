@@ -16,6 +16,7 @@ fn rust_features(xq: &[i16]) -> (Vec<f32>, Vec<f32>) {
     (features, bwe.features.last_spec.to_vec())
 }
 
+#[allow(unsafe_code, reason = "calls the C reference library")]
 fn c_features(xq: &[i16]) -> (Vec<f32>, Vec<f32>) {
     let mut features = vec![0.0f32; 2 * OSCE_BWE_FEATURE_DIM];
     let mut last_spec = vec![0.0f32; SPEC_LEN];

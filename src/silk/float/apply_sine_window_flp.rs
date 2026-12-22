@@ -2,6 +2,7 @@
 //!
 //! Upstream c: `silk/float/apply_sine_window_FLP.c`
 
+use std::{array, f32::consts::PI, iter};
 /// The longest slope of a window, 6 ms at 16 kHz.
 const MAX_LENGTH: usize = 96;
 
@@ -18,7 +19,7 @@ impl SineSlope {
     pub(super) fn new(win_type: i32, length: usize) -> SineSlope {
         debug_assert!(win_type == 1 || win_type == 2);
         debug_assert!(length & 3 == 0);
-        let freq: f32 = std::f32::consts::PI / (length + 1) as f32;
+        let freq: f32 = PI / (length + 1) as f32;
         let c: f32 = 2.0f32 - freq * freq;
         let (mut s0, mut s1) = if win_type < 2 {
             (0.0f32, freq)
@@ -35,7 +36,7 @@ impl SineSlope {
             s1 = c * s0 - s1;
         }
         // Every other sine is a sum of two.
-        let scales = std::array::from_fn(|k| if k % 2 == 0 { 0.5 } else { 1.0 });
+        let scales = array::from_fn(|k| if k % 2 == 0 { 0.5 } else { 1.0 });
         SineSlope {
             scales,
             sines,
@@ -45,7 +46,7 @@ impl SineSlope {
 
     /// Writes the windowed `px` to `px_win`.
     pub(super) fn apply(&self, px_win: &mut [f32], px: &[f32]) {
-        let weights = std::iter::zip(&self.scales[..self.length], &self.sines[..self.length]);
+        let weights = iter::zip(&self.scales[..self.length], &self.sines[..self.length]);
         for ((px_win, &px), (&scale, &sine)) in px_win.iter_mut().zip(px).zip(weights) {
             *px_win = px * scale * sine;
         }
@@ -53,6 +54,11 @@ impl SineSlope {
 }
 
 /// Upstream c: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
-pub fn silk_apply_sine_window_flp(px_win: &mut [f32], px: &[f32], win_type: i32, length: i32) {
+pub(crate) fn silk_apply_sine_window_flp(
+    px_win: &mut [f32],
+    px: &[f32],
+    win_type: i32,
+    length: i32,
+) {
     SineSlope::new(win_type, length as usize).apply(px_win, px);
 }

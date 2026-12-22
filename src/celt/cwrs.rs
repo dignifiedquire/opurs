@@ -367,25 +367,37 @@ pub fn pvq_v(n: u32, k: u32) -> u32 {
 /// Upstream C: celt/cwrs.c:icwrs
 pub fn icwrs(n: usize, y: &[i32]) -> u32 {
     debug_assert!(n >= 2);
-    let mut j = n - 1;
-    let mut i = (y[j] < 0) as u32;
-    let mut k = y[j].unsigned_abs();
-    loop {
-        j -= 1;
-        i = i.wrapping_add(pvq_u(n as u32 - j as u32, k));
-        k += y[j].unsigned_abs();
-        if y[j] < 0 {
-            i = i.wrapping_add(pvq_u(n as u32 - j as u32, k + 1));
-        }
-        if j == 0 {
-            break;
+    let (y, last) = y[..n].split_at(n - 1);
+    let mut i = (last[0] < 0) as u32;
+    let mut k = last[0].unsigned_abs() as usize;
+    // Pulses are signed at random, so a mask adds the negative half without a branch.
+    let mask = |y: i32| (y >> 31) as u32;
+    let dimensions = y.len().min(PVQ_U_DATA2.len() - 2);
+    let (rest, y) = y.split_at(y.len() - dimensions);
+    let rows = &PVQ_U_DATA2[2..][..dimensions];
+    for j in 0..dimensions {
+        let (row, y) = (rows[j], y[dimensions - 1 - j]);
+        let u = |k: usize| match row.get(k) {
+            Some(value) => *value,
+            None => pvq_u_fallback((j + 2).min(k) as u32, (j + 2).max(k) as u32),
+        };
+        i = i.wrapping_add(u(k));
+        k += y.unsigned_abs() as usize;
+        i = i.wrapping_add(u(k + 1) & mask(y));
+    }
+    // A codebook of more dimensions holds few pulses, so most of `rest` is zero.
+    for (n, &y) in (PVQ_U_DATA2.len()..).zip(rest.iter().rev()) {
+        i = i.wrapping_add(load_pvq_u(k, n));
+        if y != 0 {
+            k += y.unsigned_abs() as usize;
+            i = i.wrapping_add(load_pvq_u(k + 1, n) & mask(y));
         }
     }
     i
 }
 
 /// Upstream C: celt/cwrs.c:encode_pulses
-pub fn encode_pulses(y: &[i32], k: i32, enc: &mut EcEnc) {
+pub fn encode_pulses(y: &[i32], k: i32, enc: &mut EcEnc<'_>) {
     let n = y.len();
     debug_assert!(k > 0);
     ec_enc_uint(enc, icwrs(n, y), pvq_v(n as u32, k as u32));
@@ -502,7 +514,7 @@ pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
 }
 
 /// Upstream C: celt/cwrs.c:decode_pulses
-pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut EcDec) -> f32 {
+pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut EcDec<'_>) -> f32 {
     let n = y.len();
     cwrsi(n, k, ec_dec_uint(dec, pvq_v(n as u32, k as u32)), y)
 }

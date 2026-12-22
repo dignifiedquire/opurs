@@ -29,6 +29,21 @@
 //! - `dred` (feature `dred`): neural redundancy for recovering lost packets.
 //! - [`custom`]: the CELT-only Opus Custom codec.
 
+#![deny(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unwrap_used
+)]
+#![cfg_attr(
+    not(feature = "hot-functions"),
+    allow(
+        unreachable_pub,
+        reason = "`internals` and its `hot_functions` module export these items"
+    )
+)]
+
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 mod readme {}

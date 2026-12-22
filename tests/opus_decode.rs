@@ -8,6 +8,8 @@
 
 mod test_common;
 
+use std::env;
+
 use opurs::{
     Channels, Decoder, Error, SampleRate,
     packet::{Packet, SoftClip},
@@ -290,7 +292,7 @@ fn test_decoder_all_2byte_prefixes() {
 #[test]
 #[allow(clippy::needless_range_loop)]
 fn test_decoder_fuzz() {
-    if std::env::var("TEST_OPUS_NOFUZZ").is_ok() {
+    if env::var("TEST_OPUS_NOFUZZ").is_ok() {
         eprintln!("Skipping decoder fuzz tests (TEST_OPUS_NOFUZZ is set)");
         return;
     }

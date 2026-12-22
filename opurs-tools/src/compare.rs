@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
 
-use std::{f32::consts::PI, fmt::Display};
+use std::{
+    cmp,
+    f32::consts::PI,
+    fmt::{self, Display},
+};
 
 use super::demo::{Channels, SampleRate};
 
@@ -157,7 +161,7 @@ impl CompareResult {
 }
 
 impl Display for CompareResult {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.is_success() {
             write!(
                 f,
@@ -330,7 +334,7 @@ pub fn opus_compare(
         for bi in 0..ybands {
             let mut err_band = 0.0f64;
 
-            for xj in BANDS[bi]..std::cmp::min(BANDS[bi + 1], max_compare) {
+            for xj in BANDS[bi]..cmp::min(BANDS[bi + 1], max_compare) {
                 for ci in 0..nchannels {
                     let re = y_bands[(xi * yfreqs + xj) * nchannels + ci]
                         / x_bands[(xi * NFREQS + xj) * nchannels + ci];

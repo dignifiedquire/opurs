@@ -16,8 +16,18 @@ members = [
     "opurs-tools",
 ]
 
+[workspace.lints.rust]
+# A module, item or test file that needs unsafe code allows it with a reason.
+unsafe_code = "deny"
+elided_lifetimes_in_paths = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
 [workspace.lints.clippy]
+absolute_paths = "warn"
 mod_module_files = "deny"
+undocumented_unsafe_blocks = "deny"
+unnecessary_safety_comment = "deny"
 # Index loops mirror the upstream C loops they port.
 needless_range_loop = "allow"
 # MSRV 1.89 enables this lint (`as_chunks` is stable since 1.88). Its sites include the SIMD

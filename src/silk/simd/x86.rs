@@ -11,15 +11,19 @@ use core::arch::x86_64::*;
 use crate::silk::{
     define::{
         DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
-        MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
+        MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, QUANT_LEVEL_ADJUST_Q10,
+        TYPE_VOICED,
     },
     inlines::{silk_div32_varq, silk_inverse32_varq},
+    lin2log::silk_lin2log,
+    nsq::silk_nsq_c,
     nsq_del_dec::{
         NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, apply_shaping_filters,
-        copy_del_dec_state_partial,
+        copy_del_dec_state_partial, silk_nsq_del_dec_c,
     },
-    sigproc_fix::{silk_rand, silk_rshift_round},
+    sigproc_fix::{silk_min_int, silk_rand, silk_rshift_round},
     structs::{NsqConfig, SideInfoIndices, silk_encoder_state, silk_nsq_state},
+    vad::silk_vad_get_sa_q8_c,
 };
 
 /// Loads `v[i..i + 8]`.
@@ -86,7 +90,7 @@ fn read_i32_i16(v: &[i16], i: usize) -> i32 {
 /// SSE4.1 implementation of `silk_noise_shape_quantizer_short_prediction`.
 /// Port of `silk/x86/NSQ_sse4_1.c`.
 #[target_feature(enable = "sse4.1")]
-pub fn silk_noise_shape_quantizer_short_prediction_sse4_1(
+pub(crate) fn silk_noise_shape_quantizer_short_prediction_sse4_1(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -189,7 +193,7 @@ pub fn silk_noise_shape_quantizer_short_prediction_sse4_1(
 /// Computes sum of (X[_i] >> 3)^2 for _i in 0..len.
 /// Port of `silk/x86/VAD_sse4_1.c` inner loop (uses only SSE2 instructions).
 #[target_feature(enable = "sse2")]
-pub fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
+pub(crate) fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
     let mut acc = _mm_setzero_si128();
     let (body, tail) = x.split_at(x.len() & !7);
 
@@ -222,15 +226,15 @@ pub fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
 /// SSE4.1 full-function VAD entry.
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_vad_get_sa_q8`.
 #[target_feature(enable = "sse4.1")]
-pub fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
-    crate::silk::vad::silk_vad_get_sa_q8_c(ps_enc_c, p_in)
+pub(crate) fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
+    silk_vad_get_sa_q8_c(ps_enc_c, p_in)
 }
 
 /// SSE4.1 full-function nsq entry.
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_nsq`.
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_sse4_1(
+pub(crate) fn silk_nsq_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -247,7 +251,7 @@ pub fn silk_nsq_sse4_1(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    crate::silk::nsq::silk_nsq_c(
+    silk_nsq_c(
         ps_enc_c,
         nsq,
         ps_indices,
@@ -270,7 +274,7 @@ pub fn silk_nsq_sse4_1(
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_nsq_del_dec` (SSE tier).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_sse4_1(
+pub(crate) fn silk_nsq_del_dec_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -287,7 +291,7 @@ pub fn silk_nsq_del_dec_sse4_1(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    crate::silk::nsq_del_dec::silk_nsq_del_dec_c(
+    silk_nsq_del_dec_c(
         ps_enc_c,
         nsq,
         ps_indices,
@@ -310,7 +314,7 @@ pub fn silk_nsq_del_dec_sse4_1(
 /// f32→f64 inner product using dual 256-bit accumulators with fused multiply-add.
 /// Port of `silk/float/x86/inner_product_FLP_avx2.c`.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
+pub(crate) fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
     let n = data1.len().min(data2.len());
     let mut d1 = data1[..n].chunks_exact(8);
     let mut d2 = data2[..n].chunks_exact(8);
@@ -355,7 +359,7 @@ pub fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
 /// SIMD-accelerated input scaling and gain adjustment loops.
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_scale_states_sse4_1(
+pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut [NSQ_del_dec_struct],
@@ -472,7 +476,7 @@ pub fn silk_nsq_del_dec_scale_states_sse4_1(
 /// SIMD-accelerated LPC and LTP prediction with scalar noise shaping and quantization.
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
+pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut [NSQ_del_dec_struct],
     signal_type: i32,
@@ -862,7 +866,7 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
 /// using `_mm_mul_epi32` (32x32→64 widening multiply).
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_vq_wmat_ec_sse4_1(
+pub(crate) fn silk_vq_wmat_ec_sse4_1(
     ind: &mut i8,
     res_nrg_q15: &mut i32,
     rate_dist_q8: &mut i32,
@@ -961,8 +965,7 @@ pub fn silk_vq_wmat_ec_sse4_1(
 
         if sum1_q15 >= 0 {
             let bits_res_q8 = subfr_len as i16 as i32
-                * (crate::silk::lin2log::silk_lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16
-                    as i32;
+                * (silk_lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16 as i32;
             let bits_tot_q8 = bits_res_q8 + ((cl_q5[k] as u32) << (3 - 1)) as i32;
             if bits_tot_q8 <= *rate_dist_q8 {
                 *rate_dist_q8 = bits_tot_q8;
@@ -1555,10 +1558,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
             q1_q0 = _mm_blendv_epi8(q1_q0, tmp0, tmp1);
         }
 
-        let tmp0 = _mm_sign_epi32(
-            _mm_set1_epi32(crate::silk::define::QUANT_LEVEL_ADJUST_Q10),
-            q1_q0,
-        );
+        let tmp0 = _mm_sign_epi32(_mm_set1_epi32(QUANT_LEVEL_ADJUST_Q10), q1_q0);
         q1_q10 = _mm_sub_epi32(_mm_slli_epi32(q1_q0, 10), tmp0);
         q1_q10 = _mm_add_epi32(q1_q10, _mm_set1_epi32(offset_q10));
 
@@ -1567,7 +1567,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
         let tmp1 = _mm_cmpeq_epi32(tmp0, _mm_setzero_si128());
         let tmp0 = _mm_blendv_epi8(
             _mm_set1_epi32(1024),
-            _mm_set1_epi32(1024 - crate::silk::define::QUANT_LEVEL_ADJUST_Q10),
+            _mm_set1_epi32(1024 - QUANT_LEVEL_ADJUST_Q10),
             tmp1,
         );
         let q2_q10 = _mm_add_epi32(q1_q10, tmp0);
@@ -1848,7 +1848,7 @@ fn silk_nsq_del_dec_scale_states_avx2(
 /// Replaces the entire `silk_nsq_del_dec_c` when n_states_delayed_decision is 3 or 4 and AVX2 available.
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_avx2(
+pub(crate) fn silk_nsq_del_dec_avx2(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -1905,20 +1905,15 @@ pub fn silk_nsq_del_dec_avx2(
         [ps_indices.quant_offset_type as usize] as i32;
     let mut smpl_buf_idx: i32 = 0;
 
-    let mut decision_delay =
-        crate::silk::sigproc_fix::silk_min_int(DECISION_DELAY, subfr_len as i32);
+    let mut decision_delay = silk_min_int(DECISION_DELAY, subfr_len as i32);
 
     // For voiced frames limit the decision delay
     if ps_indices.signal_type as i32 == TYPE_VOICED {
         for &pl in pitch_l.iter().take(ps_enc_c.nb_subfr) {
-            decision_delay = crate::silk::sigproc_fix::silk_min_int(
-                decision_delay,
-                pl - LTP_ORDER as i32 / 2 - 1,
-            );
+            decision_delay = silk_min_int(decision_delay, pl - LTP_ORDER as i32 / 2 - 1);
         }
     } else if lag > 0 {
-        decision_delay =
-            crate::silk::sigproc_fix::silk_min_int(decision_delay, lag - LTP_ORDER as i32 / 2 - 1);
+        decision_delay = silk_min_int(decision_delay, lag - LTP_ORDER as i32 / 2 - 1);
     }
 
     let lsf_interpolation_flag: i32 = if ps_indices.nlsfinterp_coef_q2 as i32 == 4 {

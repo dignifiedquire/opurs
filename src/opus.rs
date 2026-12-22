@@ -2,20 +2,20 @@
 //!
 //! Upstream C: `src/`
 
-pub mod analysis;
-pub mod extensions;
-pub mod mapping_matrix;
-pub mod mlp;
-pub mod opus_decoder;
-pub mod opus_encoder;
-pub mod opus_multistream;
-pub mod opus_multistream_decoder;
-pub mod opus_multistream_encoder;
-pub mod opus_projection_decoder;
-pub mod opus_projection_encoder;
-pub mod packet;
-pub mod projection_matrices;
-pub mod repacketizer;
+pub(crate) mod analysis;
+pub(crate) mod extensions;
+pub(crate) mod mapping_matrix;
+pub(crate) mod mlp;
+pub(crate) mod opus_decoder;
+pub(crate) mod opus_encoder;
+pub(crate) mod opus_multistream;
+pub(crate) mod opus_multistream_decoder;
+pub(crate) mod opus_multistream_encoder;
+pub(crate) mod opus_projection_decoder;
+pub(crate) mod opus_projection_encoder;
+pub(crate) mod packet;
+pub(crate) mod projection_matrices;
+pub(crate) mod repacketizer;
 // stuff for structs that do not have a clear home, named after the header files
-pub mod opus_defines;
-pub mod opus_private;
+pub(crate) mod opus_defines;
+pub(crate) mod opus_private;

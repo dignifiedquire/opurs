@@ -7,69 +7,72 @@
 
 #![allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
 
-use std::sync::Arc;
+use std::{f64::consts::PI, hint, sync::Arc};
+#[cfg(feature = "osce-dump-debug")]
+use std::{fs::File, io, sync::LazyLock};
 
 use crate::{
     arch::Arch,
     celt::kiss_fft::KissFftCpx,
     dnn::{
-        freq::{NB_BANDS, forward_transform},
+        freq::{NB_BANDS, dct, forward_transform},
         nndsp::*,
         nnet::*,
+        weights::load_weights,
     },
     silk::structs::{silk_decoder_control, silk_decoder_state},
 };
 
 // ========== OSCE Config (osce_config.h) ==========
 
-pub const OSCE_FEATURES_MAX_HISTORY: usize = 350;
-pub const OSCE_FEATURE_DIM: usize = 93;
-pub const OSCE_MAX_FEATURE_FRAMES: usize = 4;
+pub(crate) const OSCE_FEATURES_MAX_HISTORY: usize = 350;
+pub(crate) const OSCE_FEATURE_DIM: usize = 93;
+pub(crate) const OSCE_MAX_FEATURE_FRAMES: usize = 4;
 
-pub const OSCE_CLEAN_SPEC_NUM_BANDS: usize = 64;
-pub const OSCE_NOISY_SPEC_NUM_BANDS: usize = 18;
+pub(crate) const OSCE_CLEAN_SPEC_NUM_BANDS: usize = 64;
+pub(crate) const OSCE_NOISY_SPEC_NUM_BANDS: usize = 18;
 
-pub const OSCE_NO_PITCH_VALUE: i32 = 7;
-pub const OSCE_PREEMPH: f32 = 0.85;
-pub const OSCE_PITCH_HANGOVER: usize = 0;
+pub(crate) const OSCE_NO_PITCH_VALUE: i32 = 7;
+pub(crate) const OSCE_PREEMPH: f32 = 0.85;
+pub(crate) const OSCE_PITCH_HANGOVER: usize = 0;
 
-pub const OSCE_CLEAN_SPEC_START: usize = 0;
-pub const OSCE_CLEAN_SPEC_LENGTH: usize = 64;
-pub const OSCE_NOISY_CEPSTRUM_START: usize = 64;
-pub const OSCE_NOISY_CEPSTRUM_LENGTH: usize = 18;
-pub const OSCE_ACORR_START: usize = 82;
-pub const OSCE_ACORR_LENGTH: usize = 5;
-pub const OSCE_LTP_START: usize = 87;
-pub const OSCE_LTP_LENGTH: usize = 5;
-pub const OSCE_LOG_GAIN_START: usize = 92;
-pub const OSCE_LOG_GAIN_LENGTH: usize = 1;
+pub(crate) const OSCE_CLEAN_SPEC_START: usize = 0;
+pub(crate) const OSCE_CLEAN_SPEC_LENGTH: usize = 64;
+pub(crate) const OSCE_NOISY_CEPSTRUM_START: usize = 64;
+pub(crate) const OSCE_NOISY_CEPSTRUM_LENGTH: usize = 18;
+pub(crate) const OSCE_ACORR_START: usize = 82;
+pub(crate) const OSCE_ACORR_LENGTH: usize = 5;
+pub(crate) const OSCE_LTP_START: usize = 87;
+pub(crate) const OSCE_LTP_LENGTH: usize = 5;
+pub(crate) const OSCE_LOG_GAIN_START: usize = 92;
+pub(crate) const OSCE_LOG_GAIN_LENGTH: usize = 1;
 
-pub const OSCE_METHOD_NONE: i32 = 0;
-pub const OSCE_METHOD_LACE: i32 = 1;
-pub const OSCE_METHOD_NOLACE: i32 = 2;
-pub const OSCE_DEFAULT_METHOD: i32 = OSCE_METHOD_NOLACE;
+pub(crate) const OSCE_METHOD_NONE: i32 = 0;
+pub(crate) const OSCE_METHOD_LACE: i32 = 1;
+pub(crate) const OSCE_METHOD_NOLACE: i32 = 2;
+pub(crate) const OSCE_DEFAULT_METHOD: i32 = OSCE_METHOD_NOLACE;
 
 // ========== OSCE Extended Modes (osce.h) ==========
 
-pub const OSCE_MODE_SILK_ONLY: i32 = 1000;
-pub const OSCE_MODE_HYBRID: i32 = 1001;
-pub const OSCE_MODE_CELT_ONLY: i32 = 1002;
-pub const OSCE_MODE_SILK_BBWE: i32 = 1003;
+pub(crate) const OSCE_MODE_SILK_ONLY: i32 = 1000;
+pub(crate) const OSCE_MODE_HYBRID: i32 = 1001;
+pub(crate) const OSCE_MODE_CELT_ONLY: i32 = 1002;
+pub(crate) const OSCE_MODE_SILK_BBWE: i32 = 1003;
 
 // ========== BWE Config (osce_config.h) ==========
 
 pub const OSCE_BWE_MAX_INSTAFREQ_BIN: usize = 40;
-pub const OSCE_BWE_HALF_WINDOW_SIZE: usize = 160;
-pub const OSCE_BWE_WINDOW_SIZE: usize = 2 * OSCE_BWE_HALF_WINDOW_SIZE;
-pub const OSCE_BWE_NUM_BANDS: usize = 32;
+pub(crate) const OSCE_BWE_HALF_WINDOW_SIZE: usize = 160;
+pub(crate) const OSCE_BWE_WINDOW_SIZE: usize = 2 * OSCE_BWE_HALF_WINDOW_SIZE;
+pub(crate) const OSCE_BWE_NUM_BANDS: usize = 32;
 pub const OSCE_BWE_FEATURE_DIM: usize = 114;
-pub const OSCE_BWE_OUTPUT_DELAY: usize = 21;
+pub(crate) const OSCE_BWE_OUTPUT_DELAY: usize = 21;
 
 // ========== BBWENet Constants (bbwenet_data.h) ==========
 
-pub const BBWENET_FEATURE_DIM: usize = 114;
-pub const BBWENET_FRAME_SIZE16: usize = 80;
-pub const BBWENET_COND_DIM: usize = 128;
+pub(crate) const BBWENET_FEATURE_DIM: usize = 114;
+pub(crate) const BBWENET_FRAME_SIZE16: usize = 80;
+pub(crate) const BBWENET_COND_DIM: usize = 128;
 /// Floats in each of BBWENet's two working buffers.
 const BBWENET_BUFFER_SIZE: usize = 3 * 3 * 4 * 3 * BBWENET_FRAME_SIZE16;
 /// Floats in the scratch of [`bbwe_feature_net`].
@@ -78,89 +81,89 @@ const BBWE_FNET_SCRATCH_SIZE: usize = 2 * 4 * BBWENET_FNET_GRU_STATE_SIZE;
 const BBWENET_SCRATCH_SIZE: usize =
     4 * BBWENET_COND_DIM + 2 * BBWENET_BUFFER_SIZE + BBWE_FNET_SCRATCH_SIZE;
 /// Floats in the scratch [`osce_bwe`] takes.
-pub const OSCE_BWE_SCRATCH_SIZE: usize =
+pub(crate) const OSCE_BWE_SCRATCH_SIZE: usize =
     320 + 3 * 320 + 2 * OSCE_BWE_FEATURE_DIM + BBWENET_SCRATCH_SIZE;
 
-pub const BBWENET_FNET_CONV1_OUT_SIZE: usize = 128;
-pub const BBWENET_FNET_CONV1_IN_SIZE: usize = 114;
-pub const BBWENET_FNET_CONV1_STATE_SIZE: usize = 114 * 2;
-pub const BBWENET_FNET_CONV2_OUT_SIZE: usize = 128;
-pub const BBWENET_FNET_CONV2_IN_SIZE: usize = 128;
-pub const BBWENET_FNET_CONV2_STATE_SIZE: usize = 128 * 2;
-pub const BBWENET_FNET_GRU_OUT_SIZE: usize = 128;
-pub const BBWENET_FNET_GRU_STATE_SIZE: usize = 128;
-pub const BBWENET_FNET_TCONV_KERNEL_SIZE: usize = 2;
-pub const BBWENET_FNET_TCONV_STRIDE: usize = 2;
-pub const BBWENET_FNET_TCONV_IN_CHANNELS: usize = 128;
-pub const BBWENET_FNET_TCONV_OUT_CHANNELS: usize = 128;
+pub(crate) const BBWENET_FNET_CONV1_OUT_SIZE: usize = 128;
+pub(crate) const BBWENET_FNET_CONV1_IN_SIZE: usize = 114;
+pub(crate) const BBWENET_FNET_CONV1_STATE_SIZE: usize = 114 * 2;
+pub(crate) const BBWENET_FNET_CONV2_OUT_SIZE: usize = 128;
+pub(crate) const BBWENET_FNET_CONV2_IN_SIZE: usize = 128;
+pub(crate) const BBWENET_FNET_CONV2_STATE_SIZE: usize = 128 * 2;
+pub(crate) const BBWENET_FNET_GRU_OUT_SIZE: usize = 128;
+pub(crate) const BBWENET_FNET_GRU_STATE_SIZE: usize = 128;
+pub(crate) const BBWENET_FNET_TCONV_KERNEL_SIZE: usize = 2;
+pub(crate) const BBWENET_FNET_TCONV_STRIDE: usize = 2;
+pub(crate) const BBWENET_FNET_TCONV_IN_CHANNELS: usize = 128;
+pub(crate) const BBWENET_FNET_TCONV_OUT_CHANNELS: usize = 128;
 
-pub const BBWENET_TDSHAPE1_FEATURE_DIM: usize = 128;
-pub const BBWENET_TDSHAPE1_FRAME_SIZE: usize = 160;
-pub const BBWENET_TDSHAPE1_AVG_POOL_K: usize = 8;
-pub const BBWENET_TDSHAPE1_INNOVATE: usize = 0;
-pub const BBWENET_TDSHAPE1_POOL_AFTER: usize = 0;
-pub const BBWENET_TDSHAPE1_INTERPOLATE_K: usize = 2;
+pub(crate) const BBWENET_TDSHAPE1_FEATURE_DIM: usize = 128;
+pub(crate) const BBWENET_TDSHAPE1_FRAME_SIZE: usize = 160;
+pub(crate) const BBWENET_TDSHAPE1_AVG_POOL_K: usize = 8;
+pub(crate) const BBWENET_TDSHAPE1_INNOVATE: usize = 0;
+pub(crate) const BBWENET_TDSHAPE1_POOL_AFTER: usize = 0;
+pub(crate) const BBWENET_TDSHAPE1_INTERPOLATE_K: usize = 2;
 
-pub const BBWENET_TDSHAPE2_FEATURE_DIM: usize = 128;
-pub const BBWENET_TDSHAPE2_FRAME_SIZE: usize = 240;
-pub const BBWENET_TDSHAPE2_AVG_POOL_K: usize = 12;
-pub const BBWENET_TDSHAPE2_INNOVATE: usize = 0;
-pub const BBWENET_TDSHAPE2_POOL_AFTER: usize = 0;
-pub const BBWENET_TDSHAPE2_INTERPOLATE_K: usize = 2;
+pub(crate) const BBWENET_TDSHAPE2_FEATURE_DIM: usize = 128;
+pub(crate) const BBWENET_TDSHAPE2_FRAME_SIZE: usize = 240;
+pub(crate) const BBWENET_TDSHAPE2_AVG_POOL_K: usize = 12;
+pub(crate) const BBWENET_TDSHAPE2_INNOVATE: usize = 0;
+pub(crate) const BBWENET_TDSHAPE2_POOL_AFTER: usize = 0;
+pub(crate) const BBWENET_TDSHAPE2_INTERPOLATE_K: usize = 2;
 
-pub const BBWENET_AF1_FILTER_GAIN_A: f32 = 1.381551;
-pub const BBWENET_AF1_FILTER_GAIN_B: f32 = 0.0;
-pub const BBWENET_AF1_SHAPE_GAIN: f32 = 1.0;
-pub const BBWENET_AF1_KERNEL_SIZE: usize = 16;
-pub const BBWENET_AF1_FRAME_SIZE: usize = 80;
-pub const BBWENET_AF1_LEFT_PADDING: usize = 15;
-pub const BBWENET_AF1_OVERLAP_SIZE: usize = 40;
-pub const BBWENET_AF1_IN_CHANNELS: usize = 1;
-pub const BBWENET_AF1_OUT_CHANNELS: usize = 3;
-pub const BBWENET_AF1_NORM_P: usize = 2;
-pub const BBWENET_AF1_FEATURE_DIM: usize = 128;
+pub(crate) const BBWENET_AF1_FILTER_GAIN_A: f32 = 1.381551;
+pub(crate) const BBWENET_AF1_FILTER_GAIN_B: f32 = 0.0;
+pub(crate) const BBWENET_AF1_SHAPE_GAIN: f32 = 1.0;
+pub(crate) const BBWENET_AF1_KERNEL_SIZE: usize = 16;
+pub(crate) const BBWENET_AF1_FRAME_SIZE: usize = 80;
+pub(crate) const BBWENET_AF1_LEFT_PADDING: usize = 15;
+pub(crate) const BBWENET_AF1_OVERLAP_SIZE: usize = 40;
+pub(crate) const BBWENET_AF1_IN_CHANNELS: usize = 1;
+pub(crate) const BBWENET_AF1_OUT_CHANNELS: usize = 3;
+pub(crate) const BBWENET_AF1_NORM_P: usize = 2;
+pub(crate) const BBWENET_AF1_FEATURE_DIM: usize = 128;
 
-pub const BBWENET_AF2_FILTER_GAIN_A: f32 = 1.381551;
-pub const BBWENET_AF2_FILTER_GAIN_B: f32 = 0.0;
-pub const BBWENET_AF2_SHAPE_GAIN: f32 = 1.0;
-pub const BBWENET_AF2_KERNEL_SIZE: usize = 32;
-pub const BBWENET_AF2_FRAME_SIZE: usize = 160;
-pub const BBWENET_AF2_LEFT_PADDING: usize = 31;
-pub const BBWENET_AF2_OVERLAP_SIZE: usize = 80;
-pub const BBWENET_AF2_IN_CHANNELS: usize = 3;
-pub const BBWENET_AF2_OUT_CHANNELS: usize = 3;
-pub const BBWENET_AF2_NORM_P: usize = 2;
-pub const BBWENET_AF2_FEATURE_DIM: usize = 128;
+pub(crate) const BBWENET_AF2_FILTER_GAIN_A: f32 = 1.381551;
+pub(crate) const BBWENET_AF2_FILTER_GAIN_B: f32 = 0.0;
+pub(crate) const BBWENET_AF2_SHAPE_GAIN: f32 = 1.0;
+pub(crate) const BBWENET_AF2_KERNEL_SIZE: usize = 32;
+pub(crate) const BBWENET_AF2_FRAME_SIZE: usize = 160;
+pub(crate) const BBWENET_AF2_LEFT_PADDING: usize = 31;
+pub(crate) const BBWENET_AF2_OVERLAP_SIZE: usize = 80;
+pub(crate) const BBWENET_AF2_IN_CHANNELS: usize = 3;
+pub(crate) const BBWENET_AF2_OUT_CHANNELS: usize = 3;
+pub(crate) const BBWENET_AF2_NORM_P: usize = 2;
+pub(crate) const BBWENET_AF2_FEATURE_DIM: usize = 128;
 
-pub const BBWENET_AF3_FILTER_GAIN_A: f32 = 1.381551;
-pub const BBWENET_AF3_FILTER_GAIN_B: f32 = 0.0;
-pub const BBWENET_AF3_SHAPE_GAIN: f32 = 1.0;
-pub const BBWENET_AF3_KERNEL_SIZE: usize = 16;
-pub const BBWENET_AF3_FRAME_SIZE: usize = 240;
-pub const BBWENET_AF3_LEFT_PADDING: usize = 15;
-pub const BBWENET_AF3_OVERLAP_SIZE: usize = 120;
-pub const BBWENET_AF3_IN_CHANNELS: usize = 3;
-pub const BBWENET_AF3_OUT_CHANNELS: usize = 1;
-pub const BBWENET_AF3_NORM_P: usize = 2;
-pub const BBWENET_AF3_FEATURE_DIM: usize = 128;
+pub(crate) const BBWENET_AF3_FILTER_GAIN_A: f32 = 1.381551;
+pub(crate) const BBWENET_AF3_FILTER_GAIN_B: f32 = 0.0;
+pub(crate) const BBWENET_AF3_SHAPE_GAIN: f32 = 1.0;
+pub(crate) const BBWENET_AF3_KERNEL_SIZE: usize = 16;
+pub(crate) const BBWENET_AF3_FRAME_SIZE: usize = 240;
+pub(crate) const BBWENET_AF3_LEFT_PADDING: usize = 15;
+pub(crate) const BBWENET_AF3_OVERLAP_SIZE: usize = 120;
+pub(crate) const BBWENET_AF3_IN_CHANNELS: usize = 3;
+pub(crate) const BBWENET_AF3_OUT_CHANNELS: usize = 1;
+pub(crate) const BBWENET_AF3_NORM_P: usize = 2;
+pub(crate) const BBWENET_AF3_FEATURE_DIM: usize = 128;
 
 const OSCE_SPEC_WINDOW_SIZE: usize = 320;
 const OSCE_SPEC_NUM_FREQS: usize = 161;
 
 // ========== LACE Constants (lace_data.h) ==========
 
-pub const LACE_PREEMPH: f32 = 0.85;
+pub(crate) const LACE_PREEMPH: f32 = 0.85;
 pub const LACE_FRAME_SIZE: usize = 80;
 pub const LACE_OVERLAP_SIZE: usize = 40;
-pub const LACE_NUM_FEATURES: usize = 93;
-pub const LACE_PITCH_MAX: usize = 300;
-pub const LACE_PITCH_EMBEDDING_DIM: usize = 64;
-pub const LACE_NUMBITS_RANGE_LOW: f32 = 50.0;
-pub const LACE_NUMBITS_RANGE_HIGH: f32 = 650.0;
-pub const LACE_NUMBITS_EMBEDDING_DIM: usize = 8;
+pub(crate) const LACE_NUM_FEATURES: usize = 93;
+pub(crate) const LACE_PITCH_MAX: usize = 300;
+pub(crate) const LACE_PITCH_EMBEDDING_DIM: usize = 64;
+pub(crate) const LACE_NUMBITS_RANGE_LOW: f32 = 50.0;
+pub(crate) const LACE_NUMBITS_RANGE_HIGH: f32 = 650.0;
+pub(crate) const LACE_NUMBITS_EMBEDDING_DIM: usize = 8;
 pub const LACE_COND_DIM: usize = 128;
-pub const LACE_HIDDEN_FEATURE_DIM: usize = 96;
-pub const LACE_NUMBITS_SCALES: [f32; 8] = [
+pub(crate) const LACE_HIDDEN_FEATURE_DIM: usize = 96;
+pub(crate) const LACE_NUMBITS_SCALES: [f32; 8] = [
     1.0983514785766602,
     2.0509142875671387,
     3.5729939937591553,
@@ -177,11 +180,11 @@ pub const LACE_CF1_LOG_GAIN_LIMIT: f32 = 1.151293;
 pub const LACE_CF1_KERNEL_SIZE: usize = 16;
 pub const LACE_CF1_LEFT_PADDING: usize = 8;
 
-pub const LACE_CF2_FILTER_GAIN_A: f32 = 0.690776;
-pub const LACE_CF2_FILTER_GAIN_B: f32 = 0.0;
-pub const LACE_CF2_LOG_GAIN_LIMIT: f32 = 1.151293;
-pub const LACE_CF2_KERNEL_SIZE: usize = 16;
-pub const LACE_CF2_LEFT_PADDING: usize = 8;
+pub(crate) const LACE_CF2_FILTER_GAIN_A: f32 = 0.690776;
+pub(crate) const LACE_CF2_FILTER_GAIN_B: f32 = 0.0;
+pub(crate) const LACE_CF2_LOG_GAIN_LIMIT: f32 = 1.151293;
+pub(crate) const LACE_CF2_KERNEL_SIZE: usize = 16;
+pub(crate) const LACE_CF2_LEFT_PADDING: usize = 8;
 
 pub const LACE_AF1_FILTER_GAIN_A: f32 = 1.381551;
 pub const LACE_AF1_FILTER_GAIN_B: f32 = 0.0;
@@ -193,18 +196,18 @@ pub const LACE_AF1_OUT_CHANNELS: usize = 1;
 
 // ========== NoLACE Constants (nolace_data.h) ==========
 
-pub const NOLACE_PREEMPH: f32 = 0.85;
+pub(crate) const NOLACE_PREEMPH: f32 = 0.85;
 pub const NOLACE_FRAME_SIZE: usize = 80;
 pub const NOLACE_OVERLAP_SIZE: usize = 40;
-pub const NOLACE_NUM_FEATURES: usize = 93;
-pub const NOLACE_PITCH_MAX: usize = 300;
-pub const NOLACE_PITCH_EMBEDDING_DIM: usize = 64;
-pub const NOLACE_NUMBITS_RANGE_LOW: f32 = 50.0;
-pub const NOLACE_NUMBITS_RANGE_HIGH: f32 = 650.0;
-pub const NOLACE_NUMBITS_EMBEDDING_DIM: usize = 8;
+pub(crate) const NOLACE_NUM_FEATURES: usize = 93;
+pub(crate) const NOLACE_PITCH_MAX: usize = 300;
+pub(crate) const NOLACE_PITCH_EMBEDDING_DIM: usize = 64;
+pub(crate) const NOLACE_NUMBITS_RANGE_LOW: f32 = 50.0;
+pub(crate) const NOLACE_NUMBITS_RANGE_HIGH: f32 = 650.0;
+pub(crate) const NOLACE_NUMBITS_EMBEDDING_DIM: usize = 8;
 pub const NOLACE_COND_DIM: usize = 160;
-pub const NOLACE_HIDDEN_FEATURE_DIM: usize = 96;
-pub const NOLACE_NUMBITS_SCALES: [f32; 8] = [
+pub(crate) const NOLACE_HIDDEN_FEATURE_DIM: usize = 96;
+pub(crate) const NOLACE_NUMBITS_SCALES: [f32; 8] = [
     1.0357311964035034,
     1.735559105873108,
     3.6004557609558105,
@@ -233,23 +236,23 @@ const LACE_SCRATCH_SIZE: usize = 4 * LACE_COND_DIM + 4 * LACE_FRAME_SIZE + 8 * L
 const NOLACE_SCRATCH_SIZE: usize =
     8 * NOLACE_COND_DIM + 16 * NOLACE_FRAME_SIZE + 8 * NOLACE_FNET_MAX_DIM;
 /// Floats in the scratch [`osce_enhance_frame`] takes.
-pub const OSCE_SCRATCH_SIZE: usize = if LACE_SCRATCH_SIZE > NOLACE_SCRATCH_SIZE {
+pub(crate) const OSCE_SCRATCH_SIZE: usize = if LACE_SCRATCH_SIZE > NOLACE_SCRATCH_SIZE {
     LACE_SCRATCH_SIZE
 } else {
     NOLACE_SCRATCH_SIZE
 };
 
-pub const NOLACE_CF1_FILTER_GAIN_A: f32 = 0.690776;
-pub const NOLACE_CF1_FILTER_GAIN_B: f32 = 0.0;
-pub const NOLACE_CF1_LOG_GAIN_LIMIT: f32 = 1.151293;
-pub const NOLACE_CF1_KERNEL_SIZE: usize = 16;
-pub const NOLACE_CF1_LEFT_PADDING: usize = 8;
+pub(crate) const NOLACE_CF1_FILTER_GAIN_A: f32 = 0.690776;
+pub(crate) const NOLACE_CF1_FILTER_GAIN_B: f32 = 0.0;
+pub(crate) const NOLACE_CF1_LOG_GAIN_LIMIT: f32 = 1.151293;
+pub(crate) const NOLACE_CF1_KERNEL_SIZE: usize = 16;
+pub(crate) const NOLACE_CF1_LEFT_PADDING: usize = 8;
 
-pub const NOLACE_CF2_FILTER_GAIN_A: f32 = 0.690776;
-pub const NOLACE_CF2_FILTER_GAIN_B: f32 = 0.0;
-pub const NOLACE_CF2_LOG_GAIN_LIMIT: f32 = 1.151293;
-pub const NOLACE_CF2_KERNEL_SIZE: usize = 16;
-pub const NOLACE_CF2_LEFT_PADDING: usize = 8;
+pub(crate) const NOLACE_CF2_FILTER_GAIN_A: f32 = 0.690776;
+pub(crate) const NOLACE_CF2_FILTER_GAIN_B: f32 = 0.0;
+pub(crate) const NOLACE_CF2_LOG_GAIN_LIMIT: f32 = 1.151293;
+pub(crate) const NOLACE_CF2_KERNEL_SIZE: usize = 16;
+pub(crate) const NOLACE_CF2_LEFT_PADDING: usize = 8;
 
 pub const NOLACE_AF1_FILTER_GAIN_A: f32 = 1.381551;
 pub const NOLACE_AF1_FILTER_GAIN_B: f32 = 0.0;
@@ -267,13 +270,13 @@ pub const NOLACE_AF2_LEFT_PADDING: usize = 15;
 pub const NOLACE_AF2_IN_CHANNELS: usize = 2;
 pub const NOLACE_AF2_OUT_CHANNELS: usize = 2;
 
-pub const NOLACE_AF3_FILTER_GAIN_A: f32 = 1.381551;
-pub const NOLACE_AF3_FILTER_GAIN_B: f32 = 0.0;
-pub const NOLACE_AF3_SHAPE_GAIN: f32 = 1.0;
-pub const NOLACE_AF3_KERNEL_SIZE: usize = 16;
-pub const NOLACE_AF3_LEFT_PADDING: usize = 15;
-pub const NOLACE_AF3_IN_CHANNELS: usize = 2;
-pub const NOLACE_AF3_OUT_CHANNELS: usize = 2;
+pub(crate) const NOLACE_AF3_FILTER_GAIN_A: f32 = 1.381551;
+pub(crate) const NOLACE_AF3_FILTER_GAIN_B: f32 = 0.0;
+pub(crate) const NOLACE_AF3_SHAPE_GAIN: f32 = 1.0;
+pub(crate) const NOLACE_AF3_KERNEL_SIZE: usize = 16;
+pub(crate) const NOLACE_AF3_LEFT_PADDING: usize = 15;
+pub(crate) const NOLACE_AF3_IN_CHANNELS: usize = 2;
+pub(crate) const NOLACE_AF3_OUT_CHANNELS: usize = 2;
 
 pub const NOLACE_AF4_FILTER_GAIN_A: f32 = 1.381551;
 pub const NOLACE_AF4_FILTER_GAIN_B: f32 = 0.0;
@@ -287,13 +290,13 @@ pub const NOLACE_TDSHAPE1_FEATURE_DIM: usize = 160;
 pub const NOLACE_TDSHAPE1_FRAME_SIZE: usize = 80;
 pub const NOLACE_TDSHAPE1_AVG_POOL_K: usize = 4;
 
-pub const NOLACE_TDSHAPE2_FEATURE_DIM: usize = 160;
-pub const NOLACE_TDSHAPE2_FRAME_SIZE: usize = 80;
-pub const NOLACE_TDSHAPE2_AVG_POOL_K: usize = 4;
+pub(crate) const NOLACE_TDSHAPE2_FEATURE_DIM: usize = 160;
+pub(crate) const NOLACE_TDSHAPE2_FRAME_SIZE: usize = 80;
+pub(crate) const NOLACE_TDSHAPE2_AVG_POOL_K: usize = 4;
 
-pub const NOLACE_TDSHAPE3_FEATURE_DIM: usize = 160;
-pub const NOLACE_TDSHAPE3_FRAME_SIZE: usize = 80;
-pub const NOLACE_TDSHAPE3_AVG_POOL_K: usize = 4;
+pub(crate) const NOLACE_TDSHAPE3_FEATURE_DIM: usize = 160;
+pub(crate) const NOLACE_TDSHAPE3_FRAME_SIZE: usize = 80;
+pub(crate) const NOLACE_TDSHAPE3_AVG_POOL_K: usize = 4;
 
 // ========== Feature Tables (osce_features.c) ==========
 
@@ -478,7 +481,7 @@ fn generate_osce_window() -> &'static [f32; OSCE_SPEC_WINDOW_SIZE] {
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEFeatureState
 #[derive(Clone)]
-pub struct OSCEFeatureState {
+pub(crate) struct OSCEFeatureState {
     pub numbits_smooth: f32,
     pub pitch_hangover_count: usize,
     pub last_lag: i32,
@@ -489,7 +492,7 @@ pub struct OSCEFeatureState {
 
 impl OSCEFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = OSCEFeatureState {
+    pub(crate) const ZERO: Self = OSCEFeatureState {
         numbits_smooth: 0.0,
         pitch_hangover_count: 0,
         last_lag: 0,
@@ -539,7 +542,7 @@ pub struct LACE {
 ///
 /// Upstream C: dnn/osce_structs.h:LACEState
 #[derive(Clone)]
-pub struct LACEState {
+pub(crate) struct LACEState {
     pub feature_net_conv2_state: [f32; 384],
     pub feature_net_gru_state: [f32; LACE_COND_DIM],
     pub cf1_state: AdaCombState,
@@ -551,7 +554,7 @@ pub struct LACEState {
 
 impl LACEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = LACEState {
+    pub(crate) const ZERO: Self = LACEState {
         feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
         feature_net_gru_state: [0.0; LACE_COND_DIM],
         cf1_state: AdaCombState::ZERO,
@@ -622,7 +625,7 @@ pub struct NoLACE {
 ///
 /// Upstream C: dnn/osce_structs.h:NoLACEState
 #[derive(Clone)]
-pub struct NoLACEState {
+pub(crate) struct NoLACEState {
     pub feature_net_conv2_state: [f32; 384],
     pub feature_net_gru_state: [f32; NOLACE_COND_DIM],
     pub post_cf1_state: [f32; NOLACE_COND_DIM],
@@ -645,7 +648,7 @@ pub struct NoLACEState {
 
 impl NoLACEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = NoLACEState {
+    pub(crate) const ZERO: Self = NoLACEState {
         feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
         feature_net_gru_state: [0.0; NOLACE_COND_DIM],
         post_cf1_state: [0.0; NOLACE_COND_DIM],
@@ -842,7 +845,7 @@ pub struct OSCEModel {
 ///
 /// Upstream C: silk/structs.h:silk_OSCE_struct
 #[derive(Clone)]
-pub struct OSCEState {
+pub(crate) struct OSCEState {
     pub features: OSCEFeatureState,
     pub lace_state: LACEState,
     pub nolace_state: NoLACEState,
@@ -851,7 +854,7 @@ pub struct OSCEState {
 
 impl OSCEState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = OSCEState {
+    pub(crate) const ZERO: Self = OSCEState {
         features: OSCEFeatureState::ZERO,
         lace_state: LACEState::ZERO,
         nolace_state: NoLACEState::ZERO,
@@ -1468,7 +1471,7 @@ pub fn init_nolace(arrays: &[WeightArray]) -> Option<NoLACE> {
 /// Initialize BBWENet model from weight arrays.
 ///
 /// Upstream C: dnn/osce.c:init_bbwenet
-pub fn init_bbwenet(arrays: &[WeightArray]) -> Option<BBWENet> {
+pub(crate) fn init_bbwenet(arrays: &[WeightArray]) -> Option<BBWENet> {
     let layers = BBWENETLayers {
         fnet_conv1: linear_init(
             arrays,
@@ -1702,7 +1705,7 @@ pub fn osce_load_models_from_arrays(model: &mut OSCEModel, arrays: &[WeightArray
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
 #[cfg(feature = "builtin-weights")]
-pub fn osce_load_builtin_models(model: &mut OSCEModel) -> bool {
+pub(crate) fn osce_load_builtin_models(model: &mut OSCEModel) -> bool {
     use crate::dnn::weights::{builtin_bbwenet, builtin_lace, builtin_nolace};
 
     model.lace = builtin_lace();
@@ -1727,7 +1730,7 @@ pub fn osce_load_models(model: &mut OSCEModel, data: &[u8]) -> bool {
         }
     }
 
-    match crate::dnn::weights::load_weights(data) {
+    match load_weights(data) {
         Some(arrays) => osce_load_models_from_arrays(model, &arrays),
         None => false,
     }
@@ -1807,7 +1810,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
         // C: 0.3f * log(spec[i] + 1e-9f) — 0.3f promoted to double, entire expr in double
         // black_box prevents LLVM auto-vectorization of ln() (see nndsp::compute_overlap_window).
         let val = (filtered[i] + 1e-9) as f64;
-        spec[i] = (0.3f32 as f64 * std::hint::black_box(val).ln()) as f32;
+        spec[i] = (0.3f32 as f64 * hint::black_box(val).ln()) as f32;
     }
 }
 
@@ -1837,12 +1840,12 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
         // C: log(spec[n] + 1e-9f) — log() is double precision
         // black_box prevents LLVM auto-vectorization of ln() (see nndsp::compute_overlap_window).
         let val = (*spec_n + 1e-9) as f64;
-        *spec_n = std::hint::black_box(val).ln() as f32;
+        *spec_n = hint::black_box(val).ln() as f32;
     }
 
     // DCT-II (orthonormal) — uses the same dct function from freq.rs
     debug_assert_eq!(OSCE_NOISY_SPEC_NUM_BANDS, NB_BANDS);
-    crate::dnn::freq::dct(cepstrum, &spec);
+    dct(cepstrum, &spec);
 }
 
 /// Calculate autocorrelation around pitch lag.
@@ -1898,7 +1901,7 @@ fn pitch_postprocessing(features: &mut OSCEFeatureState, lag: i32, signal_type: 
 ///
 /// Upstream C: dnn/osce_features.c:osce_calculate_features
 #[allow(clippy::too_many_arguments)]
-pub fn osce_calculate_features(
+pub(crate) fn osce_calculate_features(
     osce_features: &mut OSCEFeatureState,
     num_subframes: usize,
     lpc_order: usize,
@@ -1982,7 +1985,7 @@ pub fn osce_calculate_features(
 
         // Frame gain — C: log(gain / 65536 + 1e-9f) — log() is double precision
         let gain_val = (gains_q16[k] as f32 / (1u32 << 16) as f32 + 1e-9) as f64;
-        features[base + OSCE_LOG_GAIN_START] = std::hint::black_box(gain_val).ln() as f32;
+        features[base + OSCE_LOG_GAIN_START] = hint::black_box(gain_val).ln() as f32;
     }
 
     // Buffer update
@@ -1993,7 +1996,7 @@ pub fn osce_calculate_features(
 /// Cross-fade enhanced signal with original over 10ms.
 ///
 /// Upstream C: dnn/osce_features.c:osce_cross_fade_10ms
-pub fn osce_cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
+pub(crate) fn osce_cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
     debug_assert!(length >= 160);
     let window = generate_osce_window();
     for i in 0..160 {
@@ -2033,14 +2036,14 @@ fn compute_numbits_embedding(
     for i in 0..8 {
         // black_box prevents LLVM auto-vectorization of sin() (see nndsp::compute_overlap_window).
         let val = (x * scales[i] - 0.5) as f64;
-        emb[i] = std::hint::black_box(val).sin() as f32;
+        emb[i] = hint::black_box(val).sin() as f32;
     }
 }
 
 /// Run LACE feature network.
 ///
 /// Upstream C: dnn/osce.c:lace_feature_net
-pub fn lace_feature_net(
+pub(crate) fn lace_feature_net(
     lace: &LACE,
     state: &mut LACEState,
     output: &mut [f32],
@@ -2147,7 +2150,7 @@ pub fn lace_feature_net(
 /// Process one 20ms LACE frame.
 ///
 /// Upstream C: dnn/osce.c:lace_process_20ms_frame
-pub fn lace_process_20ms_frame(
+pub(crate) fn lace_process_20ms_frame(
     lace: &LACE,
     state: &mut LACEState,
     x_out: &mut [f32],
@@ -2378,7 +2381,7 @@ fn nolace_feature_net(
 /// Process one 20ms NoLACE frame.
 ///
 /// Upstream C: dnn/osce.c:nolace_process_20ms_frame
-pub fn nolace_process_20ms_frame(
+pub(crate) fn nolace_process_20ms_frame(
     nolace: &NoLACE,
     state: &mut NoLACEState,
     x_out: &mut [f32],
@@ -2709,7 +2712,7 @@ pub fn nolace_process_20ms_frame(
 /// Reset OSCE state for given method.
 ///
 /// Upstream C: dnn/osce.c:osce_reset
-pub fn osce_reset(state: &mut OSCEState, method: i32) {
+pub(crate) fn osce_reset(state: &mut OSCEState, method: i32) {
     state.features = OSCEFeatureState::ZERO;
     match method {
         OSCE_METHOD_NONE => {}
@@ -2725,10 +2728,28 @@ pub fn osce_reset(state: &mut OSCEState, method: i32) {
     state.features.reset = 2;
 }
 
+/// A debug output file, created on its first use.
+#[cfg(feature = "osce-dump-debug")]
+type DebugDump = LazyLock<io::Result<File>>;
+
+/// Appends `bytes` to `dump`, or prints why that failed.
+#[cfg(feature = "osce-dump-debug")]
+fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
+    use std::io::Write;
+
+    let result = dump
+        .as_ref()
+        .map_err(|e| e.to_string())
+        .and_then(|mut file| file.write_all(bytes).map_err(|e| e.to_string()));
+    if let Err(error) = result {
+        eprintln!("OSCE debug dump: {error}");
+    }
+}
+
 /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
 ///
 /// Upstream C: dnn/osce.c:osce_enhance_frame
-pub fn osce_enhance_frame(
+pub(crate) fn osce_enhance_frame(
     model: &OSCEModel,
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &silk_decoder_control,
@@ -2776,34 +2797,12 @@ pub fn osce_enhance_frame(
 
     #[cfg(feature = "osce-dump-debug")]
     {
-        use std::{io::Write, sync::Mutex};
-        static FEAT_FILE: std::sync::LazyLock<Mutex<std::fs::File>> =
-            std::sync::LazyLock::new(|| {
-                Mutex::new(std::fs::File::create("/tmp/osce_rs_features.bin").unwrap())
-            });
-        static NB_FILE: std::sync::LazyLock<Mutex<std::fs::File>> =
-            std::sync::LazyLock::new(|| {
-                Mutex::new(std::fs::File::create("/tmp/osce_rs_numbits.bin").unwrap())
-            });
-        static PER_FILE: std::sync::LazyLock<Mutex<std::fs::File>> =
-            std::sync::LazyLock::new(|| {
-                Mutex::new(std::fs::File::create("/tmp/osce_rs_periods.bin").unwrap())
-            });
-        FEAT_FILE
-            .lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&features))
-            .unwrap();
-        NB_FILE
-            .lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&numbits))
-            .unwrap();
-        PER_FILE
-            .lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&periods))
-            .unwrap();
+        static FEAT_FILE: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_features.bin"));
+        static NB_FILE: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_numbits.bin"));
+        static PER_FILE: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_periods.bin"));
+        append_to_dump(&FEAT_FILE, bytemuck::cast_slice(&features));
+        append_to_dump(&NB_FILE, bytemuck::cast_slice(&numbits));
+        append_to_dump(&PER_FILE, bytemuck::cast_slice(&periods));
     }
 
     let method = if model.loaded {
@@ -2855,22 +2854,10 @@ pub fn osce_enhance_frame(
 
     #[cfg(feature = "osce-dump-debug")]
     {
-        use std::{io::Write, sync::Mutex};
-        static IN_F: std::sync::LazyLock<Mutex<std::fs::File>> = std::sync::LazyLock::new(|| {
-            Mutex::new(std::fs::File::create("/tmp/osce_rs_in_buffer.bin").unwrap())
-        });
-        static OUT_F: std::sync::LazyLock<Mutex<std::fs::File>> = std::sync::LazyLock::new(|| {
-            Mutex::new(std::fs::File::create("/tmp/osce_rs_out_buffer.bin").unwrap())
-        });
-        IN_F.lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&in_buffer))
-            .unwrap();
-        OUT_F
-            .lock()
-            .unwrap()
-            .write_all(bytemuck::cast_slice(&out_buffer))
-            .unwrap();
+        static IN_F: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_in_buffer.bin"));
+        static OUT_F: DebugDump = DebugDump::new(|| File::create("/tmp/osce_rs_out_buffer.bin"));
+        append_to_dump(&IN_F, bytemuck::cast_slice(&in_buffer));
+        append_to_dump(&OUT_F, bytemuck::cast_slice(&out_buffer));
     }
 
     // Cross-fade / bypass on reset (upstream C: osce.c lines 1031-1041)
@@ -3100,7 +3087,7 @@ fn apply_valin_activation(x: &mut [f32]) {
     }
     for (x_i, &y_i) in x.iter_mut().zip(y.iter()).take(len) {
         // Upstream's `celt_sin` forms its argument in double, because `PI` is a double.
-        let arg = (0.5 * std::f64::consts::PI * f64::from(y_i) - 1.0) as f32;
+        let arg = (0.5 * PI * f64::from(y_i) - 1.0) as f32;
         *x_i *= celt_cos_norm2(arg);
     }
 }
@@ -3537,7 +3524,7 @@ pub fn osce_bwe_reset(h_osce_bwe: &mut OSCEBWE) {
 /// Cross-fade BWE output with resampled fallback over 10ms.
 ///
 /// Upstream C: dnn/osce_features.c:osce_bwe_cross_fade_10ms
-pub fn osce_bwe_cross_fade_10ms(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
+pub(crate) fn osce_bwe_cross_fade_10ms(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
     debug_assert!(length >= 480);
     let osce_window = generate_osce_window();
     let f = 1.0f32 / 3.0;
@@ -3565,7 +3552,7 @@ pub fn osce_bwe_cross_fade_10ms(x_fadein: &mut [i16], x_fadeout: &[i16], length:
 /// Top-level BWE function: extract features, run BBWENet, scale/delay output.
 ///
 /// Upstream C: dnn/osce.c:osce_bwe
-pub fn osce_bwe(
+pub(crate) fn osce_bwe(
     model: &OSCEModel,
     h_osce_bwe: &mut OSCEBWE,
     xq48: &mut [i16],

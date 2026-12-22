@@ -335,6 +335,7 @@ proptest! {
     }
 }
 
+#[allow(unsafe_code, reason = "calls the C reference library")]
 fn assert_soft_clip_matches_c<const N: usize>(channels: usize, frames: &[[f32; N]]) {
     let mut clip = SoftClip::new(channels);
     let mut c_mem = vec![0.0f32; channels];

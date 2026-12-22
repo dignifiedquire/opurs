@@ -21,7 +21,7 @@ const OUTER_RATES_Q5: [i16; 21] = {
 };
 
 /// Upstream c: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
-pub fn silk_nlsf_del_dec_quant(
+pub(crate) fn silk_nlsf_del_dec_quant(
     indices: &mut [i8],
     x_q10: &[i16],
     w_q5: &[i16],

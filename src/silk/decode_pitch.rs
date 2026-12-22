@@ -23,7 +23,12 @@ use crate::silk::{
 /// nb_subfr       I   number of sub frames
 /// ```
 /// Upstream c: silk/decode_pitch.c:silk_decode_pitch
-pub fn silk_decode_pitch(lag_index: i16, contour_index: i8, pitch_lags: &mut [i32], fs_k_hz: i32) {
+pub(crate) fn silk_decode_pitch(
+    lag_index: i16,
+    contour_index: i8,
+    pitch_lags: &mut [i32],
+    fs_k_hz: i32,
+) {
     let nb_subfr = pitch_lags.len();
 
     let (lag_cb_flat, ncols): (&[i8], usize) = if fs_k_hz == 8 {

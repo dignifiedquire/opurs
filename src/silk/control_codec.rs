@@ -29,7 +29,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/control_codec.c:silk_control_encoder
-pub fn silk_control_encoder(
+pub(crate) fn silk_control_encoder(
     ps_enc: &mut silk_encoder_state_FLP,
     enc_control: &mut silk_EncControlStruct,
     allow_bw_switch: i32,

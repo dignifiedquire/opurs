@@ -5,13 +5,18 @@
 //! On aarch64, NEON is always available and selected at compile time.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 
+#![allow(
+    unsafe_code,
+    reason = "calls target-feature kernels, and vector loads and stores take raw pointers"
+)]
+
 use crate::arch::Arch;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub mod x86;
+pub(crate) mod x86;
 
 #[cfg(target_arch = "aarch64")]
-pub mod aarch64;
+pub(crate) mod aarch64;
 
 // -- Dispatch functions --
 // Placeholder dispatchers — implementations are added in later phases.
@@ -20,7 +25,7 @@ pub mod aarch64;
 /// SIMD-accelerated short-term prediction for noise shaping quantizer.
 /// Dispatches to NEON on aarch64, SSE4.1 on x86, with scalar fallback.
 #[inline(always)]
-pub fn silk_noise_shape_quantizer_short_prediction(
+pub(crate) fn silk_noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -53,7 +58,7 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 ///
 /// Upstream only overrides this path on x86 AVX2.
 #[inline]
-pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
+pub(crate) fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2() {
         // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
@@ -82,7 +87,10 @@ pub fn silk_vad_energy(x: &[i16], arch: Arch) -> i32 {
 
 /// Full-function VAD dispatch, matching upstream RTCD `silk_vad_get_sa_q8`.
 #[inline]
-pub fn silk_vad_get_sa_q8(ps_enc_c: &mut super::structs::silk_encoder_state, p_in: &[i16]) -> i32 {
+pub(crate) fn silk_vad_get_sa_q8(
+    ps_enc_c: &mut super::structs::silk_encoder_state,
+    p_in: &[i16],
+) -> i32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if ps_enc_c.arch.has_sse4_1() {
         // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
@@ -106,7 +114,7 @@ pub fn silk_vad_energy_scalar(x: &[i16]) -> i32 {
 /// SIMD-accelerated noise shape feedback loop.
 /// Dispatches to NEON on aarch64, with scalar fallback.
 #[inline(always)]
-pub fn silk_nsq_noise_shape_feedback_loop(
+pub(crate) fn silk_nsq_noise_shape_feedback_loop(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
@@ -202,7 +210,7 @@ pub fn silk_lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
 
 /// Returns true if the SSE4.1 nsq quantizer should be used.
 #[inline]
-pub fn use_nsq_sse4_1(arch: Arch) -> bool {
+pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         arch.has_sse4_1()
@@ -217,7 +225,7 @@ pub fn use_nsq_sse4_1(arch: Arch) -> bool {
 /// Full-function nsq dispatch, matching upstream RTCD `silk_nsq`.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq(
+pub(crate) fn silk_nsq(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
     ps_indices: &mut super::structs::SideInfoIndices,
@@ -282,7 +290,7 @@ pub fn silk_nsq(
 /// Full-function nsq-del-dec dispatch, matching upstream RTCD `silk_nsq_del_dec`.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec(
+pub(crate) fn silk_nsq_del_dec(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
     ps_indices: &mut super::structs::SideInfoIndices,
@@ -404,7 +412,7 @@ pub fn silk_nsq_del_dec(
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_scale_states_sse4_1(
+pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
     ps_del_dec: &mut [super::nsq_del_dec::NSQ_del_dec_struct],
@@ -446,7 +454,7 @@ pub fn silk_nsq_del_dec_scale_states_sse4_1(
 /// Returns true if the AVX2 nsq del_dec path should be used.
 /// Requires AVX2 and n_states_delayed_decision == 3 or 4.
 #[inline]
-pub fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
+pub(crate) fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         arch.has_avx2() && n_states > 2 && n_states <= 4
@@ -462,7 +470,7 @@ pub fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_avx2(
+pub(crate) fn silk_nsq_del_dec_avx2(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
     ps_indices: &mut super::structs::SideInfoIndices,
@@ -507,7 +515,7 @@ pub fn silk_nsq_del_dec_avx2(
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
+pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut super::structs::silk_nsq_state,
     ps_del_dec: &mut [super::nsq_del_dec::NSQ_del_dec_struct],
     signal_type: i32,
@@ -576,7 +584,7 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
 /// Returns true if the aarch64 NEON nsq del_dec path should be used.
 /// Requires NEON and n_states_delayed_decision == 3 or 4.
 #[inline]
-pub fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
+pub(crate) fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
     #[cfg(target_arch = "aarch64")]
     {
         arch.has_neon() && n_states > 2 && n_states <= 4
@@ -592,7 +600,7 @@ pub fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
 #[cfg(target_arch = "aarch64")]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_neon(
+pub(crate) fn silk_nsq_del_dec_neon(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
     ps_indices: &mut super::structs::SideInfoIndices,

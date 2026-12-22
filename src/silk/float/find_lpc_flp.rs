@@ -16,7 +16,7 @@ use crate::silk::{
 };
 
 /// Upstream c: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
-pub fn silk_find_lpc_flp(
+pub(crate) fn silk_find_lpc_flp(
     ps_enc_c: &mut silk_encoder_state,
     nlsf_q15: &mut [i16],
     x: &[f32],

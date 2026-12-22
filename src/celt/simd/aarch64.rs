@@ -35,7 +35,7 @@ fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
 /// NEON implementation of `xcorr_kernel`.
 /// Port of `celt/arm/celt_neon_intr.c:xcorr_kernel_neon_float`.
 #[target_feature(enable = "neon")]
-pub fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
+pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     // The loads below reach x[len - 1] and y[len + 2]; the final-element load needs len > 0.
     assert!(len > 0 && x.len() >= len && y.len() >= len + 3);
 
@@ -125,7 +125,7 @@ pub fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
 /// NEON implementation of `inner_prods`.
 /// Port of `celt/arm/pitch_neon_intr.c:celt_inner_prod_neon` and `dual_inner_prod_neon`.
 #[target_feature(enable = "neon")]
-pub fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
+pub(crate) fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
     let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
     let mut sums = [vdupq_n_f32(0.0); N];
     for i in 0..n / 4 {
@@ -144,7 +144,7 @@ pub fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) 
 /// NEON implementation of `celt_pitch_xcorr`.
 /// Processes 4 correlations at a time using `xcorr_kernel_neon`.
 #[target_feature(enable = "neon")]
-pub fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
+pub(crate) fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     debug_assert!(x.len() >= len);
@@ -168,7 +168,7 @@ pub fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize
 /// NEON implementation of `celt_float2int16`.
 /// Port of `celt/arm/celt_neon_intr.c:celt_float2int16_neon`.
 #[target_feature(enable = "neon")]
-pub fn celt_float2int16_neon(input: &[f32], output: &mut [i16]) {
+pub(crate) fn celt_float2int16_neon(input: &[f32], output: &mut [i16]) {
     let convert = |x: float32x4_t| vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(x, CELT_SIG_SCALE)));
     // The scalar form rounds ties differently, so the blocks must be C's 16 samples long.
     let mut inputs = input.chunks_exact(16);

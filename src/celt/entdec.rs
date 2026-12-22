@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// Upstream C: celt/entdec.h:ec_dec
-pub type EcDec<'a> = EcCtx<'a>;
+pub(crate) type EcDec<'a> = EcCtx<'a>;
 
 use crate::celt::entcode::{
     EC_CODE_BITS, EC_CODE_BOT, EC_CODE_EXTRA, EC_CODE_TOP, EC_SYM_BITS, EC_SYM_MAX,
@@ -18,7 +18,7 @@ use crate::celt::entcode::{
 
 /// Upstream C: celt/entdec.c:ec_read_byte
 #[inline]
-fn ec_read_byte(this: &mut EcDec) -> i32 {
+fn ec_read_byte(this: &mut EcDec<'_>) -> i32 {
     if this.offs < this.storage {
         let res = this.buf[this.offs as usize] as i32;
 
@@ -32,7 +32,7 @@ fn ec_read_byte(this: &mut EcDec) -> i32 {
 
 /// Upstream C: celt/entdec.c:ec_read_byte_from_end
 #[inline]
-fn ec_read_byte_from_end(this: &mut EcDec) -> i32 {
+fn ec_read_byte_from_end(this: &mut EcDec<'_>) -> i32 {
     if this.end_offs < this.storage {
         this.end_offs += 1;
 
@@ -44,7 +44,7 @@ fn ec_read_byte_from_end(this: &mut EcDec) -> i32 {
 
 /// Upstream C: celt/entdec.c:ec_dec_normalize
 #[inline]
-fn ec_dec_normalize(this: &mut EcDec) {
+fn ec_dec_normalize(this: &mut EcDec<'_>) {
     while this.rng <= EC_CODE_BOT {
         let mut sym: i32;
         this.nbits_total += EC_SYM_BITS;
@@ -88,7 +88,7 @@ pub fn ec_dec_init(buf: &mut [u8]) -> EcDec<'_> {
 
 /// Upstream C: celt/entdec.c:ec_decode
 #[inline]
-pub fn ec_decode(this: &mut EcDec, mut _ft: u32) -> u32 {
+pub fn ec_decode(this: &mut EcDec<'_>, mut _ft: u32) -> u32 {
     this.ext = celt_udiv(this.rng, _ft);
     let s: u32 = (this.val).wrapping_div(this.ext);
 
@@ -99,7 +99,7 @@ pub fn ec_decode(this: &mut EcDec, mut _ft: u32) -> u32 {
 
 /// Upstream C: celt/entdec.c:ec_decode_bin
 #[inline]
-pub fn ec_decode_bin(this: &mut EcDec, mut _bits: u32) -> u32 {
+pub fn ec_decode_bin(this: &mut EcDec<'_>, mut _bits: u32) -> u32 {
     this.ext = this.rng >> _bits;
     let s: u32 = (this.val).wrapping_div(this.ext);
 
@@ -111,7 +111,7 @@ pub fn ec_decode_bin(this: &mut EcDec, mut _bits: u32) -> u32 {
 
 /// Upstream C: celt/entdec.c:ec_dec_update
 #[inline]
-pub fn ec_dec_update(mut _this: &mut EcDec, mut _fl: u32, mut _fh: u32, mut _ft: u32) {
+pub fn ec_dec_update(mut _this: &mut EcDec<'_>, mut _fl: u32, mut _fh: u32, mut _ft: u32) {
     let s: u32 = (_this.ext).wrapping_mul(_ft.wrapping_sub(_fh));
     _this.val = _this.val.wrapping_sub(s);
     _this.rng = if _fl > 0 {
@@ -124,7 +124,7 @@ pub fn ec_dec_update(mut _this: &mut EcDec, mut _fl: u32, mut _fh: u32, mut _ft:
 
 /// Upstream C: celt/entdec.c:ec_dec_bit_logp
 #[inline]
-pub fn ec_dec_bit_logp(mut _this: &mut EcDec, mut _logp: u32) -> i32 {
+pub fn ec_dec_bit_logp(mut _this: &mut EcDec<'_>, mut _logp: u32) -> i32 {
     let r: u32 = _this.rng;
     let d: u32 = _this.val;
     let s: u32 = r >> _logp;
@@ -140,7 +140,7 @@ pub fn ec_dec_bit_logp(mut _this: &mut EcDec, mut _logp: u32) -> i32 {
 
 /// Upstream C: celt/entdec.c:ec_dec_icdf
 #[inline]
-pub fn ec_dec_icdf(mut _this: &mut EcDec, icdf: &[u8], mut _ftb: u32) -> i32 {
+pub fn ec_dec_icdf(mut _this: &mut EcDec<'_>, icdf: &[u8], mut _ftb: u32) -> i32 {
     let mut s: u32;
     let mut t: u32;
     let mut ret: i32;
@@ -166,7 +166,7 @@ pub fn ec_dec_icdf(mut _this: &mut EcDec, icdf: &[u8], mut _ftb: u32) -> i32 {
 /// Upstream C: celt/entdec.c:ec_dec_icdf16
 #[inline]
 #[cfg(feature = "dred")]
-pub fn ec_dec_icdf16(this: &mut EcDec, icdf: &[u16], ftb: u32) -> i32 {
+pub(crate) fn ec_dec_icdf16(this: &mut EcDec<'_>, icdf: &[u16], ftb: u32) -> i32 {
     let s_init = this.rng;
     let d = this.val;
     let r = s_init >> ftb;
@@ -190,7 +190,7 @@ pub fn ec_dec_icdf16(this: &mut EcDec, icdf: &[u16], ftb: u32) -> i32 {
 
 /// Upstream C: celt/entdec.c:ec_dec_uint
 #[inline]
-pub fn ec_dec_uint(mut _this: &mut EcDec, mut _ft: u32) -> u32 {
+pub fn ec_dec_uint(mut _this: &mut EcDec<'_>, mut _ft: u32) -> u32 {
     let ft: u32;
     let s: u32;
     let mut ftb: i32;
@@ -218,7 +218,7 @@ pub fn ec_dec_uint(mut _this: &mut EcDec, mut _ft: u32) -> u32 {
 
 /// Upstream C: celt/entdec.c:ec_dec_bits
 #[inline]
-pub fn ec_dec_bits(mut _this: &mut EcDec, mut _bits: u32) -> u32 {
+pub fn ec_dec_bits(mut _this: &mut EcDec<'_>, mut _bits: u32) -> u32 {
     let mut window: EcWindow;
     let mut available: i32;
 

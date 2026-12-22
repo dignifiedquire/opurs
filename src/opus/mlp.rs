@@ -10,6 +10,6 @@
     unused_assignments
 )]
 
-pub mod analysis_mlp;
+pub(crate) mod analysis_mlp;
 mod layers;
 mod tansig;

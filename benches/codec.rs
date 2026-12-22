@@ -4,6 +4,8 @@
 //!
 //! Run with: `cargo bench --bench codec`
 
+use std::f64::consts::TAU;
+
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use opurs::Complexity;
 
@@ -20,8 +22,7 @@ fn generate_pcm(num_frames: usize, channels: usize) -> Vec<i16> {
     let freq1 = 440.0 / SAMPLE_RATE as f64;
     let freq2 = 1000.0 / SAMPLE_RATE as f64;
     for i in 0..num_frames * FRAME_SIZE_20MS {
-        let sample = ((phase1 * std::f64::consts::TAU).sin() * 16000.0
-            + (phase2 * std::f64::consts::TAU).sin() * 8000.0) as i16;
+        let sample = ((phase1 * TAU).sin() * 16000.0 + (phase2 * TAU).sin() * 8000.0) as i16;
         for _ch in 0..channels {
             pcm.push(sample);
         }

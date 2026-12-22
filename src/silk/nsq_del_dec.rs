@@ -12,6 +12,7 @@ use crate::{
         inlines::{silk_div32_varq, silk_inverse32_varq},
         lpc_analysis_filter::silk_lpc_analysis_filter,
         macros::silk_smlawb,
+        nsq::silk_noise_shape_quantizer_short_prediction,
         sigproc_fix::{silk_min_int, silk_rand},
         structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
         tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
@@ -21,7 +22,7 @@ use crate::{
 
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct NSQ_del_dec_struct {
+pub(crate) struct NSQ_del_dec_struct {
     pub s_lpc_q14: [i32; 96],
     pub rand_state: [i32; 40],
     pub q_q10: [i32; 40],
@@ -134,7 +135,7 @@ pub(crate) fn copy_del_dec_state_partial(
 #[derive(Copy, Clone)]
 #[repr(C)]
 #[derive(Default)]
-pub struct NSQ_sample_struct {
+pub(crate) struct NSQ_sample_struct {
     pub q_q10: i32,
     pub rd_q10: i32,
     pub xq_q14: i32,
@@ -144,7 +145,7 @@ pub struct NSQ_sample_struct {
     pub lpc_exc_q14: i32,
 }
 
-pub type NsqSamplePair = [NSQ_sample_struct; 2];
+pub(crate) type NsqSamplePair = [NSQ_sample_struct; 2];
 
 /// Helper: saturating round-shift for xq output: silk_rshift_round + silk_sat16
 #[inline]
@@ -245,7 +246,7 @@ pub fn silk_nsq_del_dec(
 
 /// Upstream c: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
 #[allow(clippy::too_many_arguments)]
-pub fn silk_nsq_del_dec_c(
+pub(crate) fn silk_nsq_del_dec_c(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -743,7 +744,7 @@ fn silk_noise_shape_quantizer_del_dec(
 
             // LPC prediction
             let lpc_idx = NSQ_LPC_BUF_LENGTH - 1 + _i;
-            lpc_pred_q14 = crate::silk::nsq::silk_noise_shape_quantizer_short_prediction(
+            lpc_pred_q14 = silk_noise_shape_quantizer_short_prediction(
                 &ps_dd.s_lpc_q14[..lpc_idx + 1],
                 a_q12,
                 predict_lpcorder,

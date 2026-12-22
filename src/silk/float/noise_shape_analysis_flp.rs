@@ -33,7 +33,7 @@ use crate::{
 
 /// Upstream c: silk/float/noise_shape_analysis_FLP.c:warped_gain
 #[inline]
-pub fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
+pub(crate) fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
     let mut _i: i32;
     let mut gain: f32;
     lambda = -lambda;
@@ -47,7 +47,7 @@ pub fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
 }
 /// Upstream c: silk/float/noise_shape_analysis_FLP.c:warped_true2monic_coefs
 #[inline]
-pub fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: i32) {
+pub(crate) fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: i32) {
     let mut _i: i32;
     let mut iter: i32;
     let mut ind: i32 = 0;
@@ -111,7 +111,7 @@ pub fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order
 }
 /// Upstream c: silk/float/noise_shape_analysis_FLP.c:limit_coefs
 #[inline]
-pub fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
+pub(crate) fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
     let mut _i: i32;
     let mut iter: i32;
     let mut ind: i32 = 0;
@@ -141,7 +141,7 @@ pub fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
 }
 
 /// Upstream c: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
-pub fn silk_noise_shape_analysis_flp(
+pub(crate) fn silk_noise_shape_analysis_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,
     pitch_res: &[f32],

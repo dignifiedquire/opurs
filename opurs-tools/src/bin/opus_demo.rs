@@ -10,7 +10,7 @@ use std::{
 use clap::{Args, Parser, Subcommand};
 use opurs::Application;
 use opurs_tools::demo::{
-    Bandwidth, Channels, Complexity, FrameSize, OpusBackend, SampleRate,
+    Bandwidth, Channels, Complexity, Error, FrameSize, OpusBackend, SampleRate,
     program::{
         DecoderSettings, EncoderSettings, Loss, MAX_PAYLOAD, ModeTest, Operation, Program,
         SampleFormat,
@@ -339,7 +339,7 @@ enum CliError {
     #[error("Error writing: {0}")]
     Write(#[from] io::Error),
     #[error("{0}")]
-    Run(#[from] opurs_tools::demo::Error),
+    Run(#[from] Error),
 }
 
 fn parse_application(value: &str) -> Result<Application, String> {

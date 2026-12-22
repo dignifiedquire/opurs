@@ -1,9 +1,13 @@
 //! A minimal program decoding one packet with libopus, for measuring binary size.
 
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
+use std::env;
+
 use libopus_sys as c;
 
 fn main() {
-    let packet: Vec<u8> = std::env::args().flat_map(String::into_bytes).collect();
+    let packet: Vec<u8> = env::args().flat_map(String::into_bytes).collect();
     let mut out = vec![0i16; 960 * 2];
     let mut error = 0;
     // SAFETY: the arguments are valid creation parameters and `error` is a writable int.

@@ -7,7 +7,7 @@ use crate::{
     celt::pitch::{celt_pitch_xcorr, xcorr_kernel},
 };
 
-pub const LPC_ORDER: usize = 24;
+pub(crate) const LPC_ORDER: usize = 24;
 
 /// Levinson-Durbin LPC analysis.
 ///
@@ -16,7 +16,7 @@ pub const LPC_ORDER: usize = 24;
 ///
 /// Upstream C: celt/celt_lpc.c:_celt_lpc
 #[inline]
-pub fn _celt_lpc(lpc: &mut [f32], ac: &[f32]) {
+pub(crate) fn _celt_lpc(lpc: &mut [f32], ac: &[f32]) {
     let p = lpc.len();
     debug_assert!(ac.len() > p);
     lpc.fill(0.0);
@@ -53,7 +53,7 @@ pub fn _celt_lpc(lpc: &mut [f32], ac: &[f32]) {
 ///
 /// Upstream C: celt/celt_lpc.c:celt_fir_c
 #[inline]
-pub fn celt_fir_c(x: &[f32], num: &[f32], y: &mut [f32], ord: usize, arch: Arch) {
+pub(crate) fn celt_fir_c(x: &[f32], num: &[f32], y: &mut [f32], ord: usize, arch: Arch) {
     let n = y.len();
     debug_assert!(x.len() >= n + ord);
     debug_assert!(num.len() >= ord);
@@ -99,7 +99,7 @@ pub fn celt_fir_c(x: &[f32], num: &[f32], y: &mut [f32], ord: usize, arch: Arch)
 ///
 /// Upstream C: celt/celt_lpc.c:celt_iir
 #[inline]
-pub fn celt_iir(
+pub(crate) fn celt_iir(
     buf: &mut [f32],
     n: usize,
     den: &[f32],
@@ -175,7 +175,7 @@ pub fn celt_iir(
 ///
 /// Upstream C: celt/celt_lpc.c:_celt_autocorr
 #[inline]
-pub fn _celt_autocorr(
+pub(crate) fn _celt_autocorr(
     x: &[f32],
     ac: &mut [f32],
     window: Option<&[f32]>,

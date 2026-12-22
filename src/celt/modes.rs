@@ -34,22 +34,22 @@ impl OpusCustomMode {
 
 /// Upstream C: celt/modes.h:PulseCache
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub struct PulseCache {
+pub(crate) struct PulseCache {
     pub size: i32,
     pub index: &'static [i16],
     pub bits: &'static [u8],
     pub caps: &'static [u8],
 }
-pub const MAX_PERIOD: i32 = 1024;
+pub(crate) const MAX_PERIOD: i32 = 1024;
 
 #[cfg(feature = "qext")]
-pub mod data_96000;
-pub mod static_modes_float;
+pub(crate) mod data_96000;
+pub(crate) mod static_modes_float;
 
 #[cfg(not(feature = "qext"))]
-pub use self::static_modes_float::STATIC_MODE_LIST;
+pub(crate) use self::static_modes_float::STATIC_MODE_LIST;
 #[cfg(feature = "qext")]
-pub const STATIC_MODE_LIST: [&OpusCustomMode; 2] = [
+pub(crate) const STATIC_MODE_LIST: [&OpusCustomMode; 2] = [
     &static_modes_float::MODE48000_960_120,
     &data_96000::MODE96000_1920_240,
 ];
@@ -96,16 +96,15 @@ pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static Opus
 ///
 /// Upstream C: celt/modes.c:compute_qext_mode
 #[cfg(feature = "qext")]
-pub fn compute_qext_mode(m: &OpusCustomMode) -> OpusCustomMode {
+pub(crate) fn compute_qext_mode(m: &OpusCustomMode) -> OpusCustomMode {
     let mut qext = *m;
     if m.short_mdct_size * 48000 == 120 * m.fs {
         qext.e_bands = &QEXT_EBANDS_240;
         qext.log_n = &QEXT_LOGN_240;
-    } else if m.short_mdct_size * 48000 == 90 * m.fs {
+    } else {
+        debug_assert_eq!(m.short_mdct_size * 48000, 90 * m.fs);
         qext.e_bands = &QEXT_EBANDS_180;
         qext.log_n = &QEXT_LOGN_180;
-    } else {
-        panic!("compute_qext_mode: unsupported short_mdct_size/fs combination");
     }
     qext.nb_ebands = NB_QEXT_BANDS;
     qext.eff_ebands = NB_QEXT_BANDS as i32;

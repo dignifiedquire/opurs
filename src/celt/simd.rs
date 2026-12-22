@@ -5,13 +5,18 @@
 //! On aarch64, NEON is selected when arch indicates it.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 
+#![allow(
+    unsafe_code,
+    reason = "calls target-feature kernels, and vector loads and stores take raw pointers"
+)]
+
 use crate::arch::Arch;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-pub mod x86;
+pub(crate) mod x86;
 
 #[cfg(target_arch = "aarch64")]
-pub mod aarch64;
+pub(crate) mod aarch64;
 
 // -- Dispatch functions --
 // Each function dispatches based on the `arch` parameter, which was detected
@@ -25,7 +30,7 @@ pub mod aarch64;
 /// NOT accumulate into `sum` (starts from zero), while the scalar version does.
 /// To match C behavior, we use scalar on aarch64 for this function.
 #[inline(always)]
-pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
+pub(crate) fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse() {
         // SAFETY: `arch.has_sse()` holds only when runtime detection found SSE, because other
@@ -68,7 +73,7 @@ pub(crate) fn inner_prods<const N: usize>(
 ///
 /// Below AVX2, upstream x86 RTCD runs `celt_pitch_xcorr_c` with the SSE kernels.
 #[inline(always)]
-pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
+pub(crate) fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
@@ -178,7 +183,7 @@ pub fn comb_filter_const_inplace(
 /// SIMD-accelerated conversion of samples to 16 bits.
 /// Dispatches to SSE2 on x86 or NEON on aarch64, with scalar fallback.
 #[inline(always)]
-pub fn celt_float2int16(input: &[f32], output: &mut [i16], arch: Arch) {
+pub(crate) fn celt_float2int16(input: &[f32], output: &mut [i16], arch: Arch) {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier

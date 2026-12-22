@@ -2,6 +2,8 @@
 //!
 //! Upstream c: `silk/resampler_private_down_FIR.c`
 
+use std::{array, iter};
+
 use super::{
     ar2::silk_resampler_private_ar2,
     rom::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
@@ -15,14 +17,14 @@ use crate::silk::{
 const MAX_FIR_FRACS: usize = 3;
 
 #[derive(Copy, Clone)]
-pub struct ResamplerDownFirParams {
+pub(super) struct ResamplerDownFirParams {
     pub fir_order: usize,
     pub fir_fracs: i32,
     pub coefs: &'static [i16],
 }
 
 #[derive(Copy, Clone)]
-pub struct ResamplerDownFirState {
+pub(super) struct ResamplerDownFirState {
     ar2_state: [i32; 2],
     fir_state: [i32; SILK_RESAMPLER_MAX_FIR_ORDER],
 }
@@ -73,10 +75,10 @@ fn downsample_symmetric<'a, const ORDER: usize, const HALF_ORDER: usize>(
     index_increment_q16: i32,
 ) -> &'a mut [i16] {
     // The products are 64 bits wide.
-    let coefs: [i64; HALF_ORDER] = std::array::from_fn(|tap| fir_coefs[tap] as i64);
+    let coefs: [i64; HALF_ORDER] = array::from_fn(|tap| fir_coefs[tap] as i64);
     downsample::<ORDER>(out, buf, max_index_q16, index_increment_q16, |window, _| {
         let (first, last) = window.split_at(HALF_ORDER);
-        std::iter::zip(first, last.iter().rev())
+        iter::zip(first, last.iter().rev())
             .zip(&coefs)
             .map(|((&first, &last), &coef)| (((first + last) as i64 * coef) >> 16) as i32)
             .sum()
@@ -119,7 +121,7 @@ fn silk_resampler_private_down_fir_interpol<'a>(
                 |window, fraction_q16| {
                     /* Fractional part gives interpolation coefficients */
                     let interpol_ind = (fraction_q16 as i64 * fir_fracs as i64) >> 16;
-                    std::iter::zip(window, &filters[interpol_ind as usize])
+                    iter::zip(window, &filters[interpol_ind as usize])
                         .map(|(&sample, &coef)| ((sample as i64 * coef) >> 16) as i32)
                         .sum()
                 },

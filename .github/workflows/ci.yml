@@ -78,6 +78,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the unsafe count of the library
+        run: ./scripts/check_unsafe_count.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -187,7 +189,8 @@ jobs:
       - name: Fetch DNN weight data
         shell: bash
         run: ./scripts/fetch_test_files.sh dnn
-      - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn -- -D warnings
+      # `unreachable_pub` applies to the library only with `hot-functions`, which exports the most.
+      - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn,opurs-tools/hot-functions -- -D warnings
 
   check-features:
     name: Check Features (${{ matrix.name }})

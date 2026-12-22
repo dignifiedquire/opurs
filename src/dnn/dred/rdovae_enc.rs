@@ -444,7 +444,7 @@ fn conv1_cond_init(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool
 /// Produces a latent vector and an initial state for the decoder.
 ///
 /// Upstream C: dnn/dred_rdovae_enc.c:dred_rdovae_encode_dframe
-pub fn dred_rdovae_encode_dframe(
+pub(crate) fn dred_rdovae_encode_dframe(
     enc_state: &mut RDOVAEEncState,
     model: &RDOVAEEnc,
     latents: &mut [f32],

@@ -3,6 +3,8 @@
 //! Upstream C: `src/opus_multistream_encoder.c`
 
 #[cfg(feature = "qext")]
+use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
+#[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
     arch::{Arch, opus_select_arch},
@@ -36,7 +38,7 @@ const MAX_OVERLAP: usize = 240;
 #[cfg(not(feature = "qext"))]
 const MS_FRAME_TMP: i32 = 6 * 1275 + 12;
 #[cfg(feature = "qext")]
-const MS_FRAME_TMP: i32 = 6 * crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP + 12;
+const MS_FRAME_TMP: i32 = 6 * QEXT_PACKET_SIZE_CAP + 12;
 
 /// The kind of channel mapping of a multistream encoder.
 ///

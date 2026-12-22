@@ -2,6 +2,8 @@
 //!
 //! See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__errorcodes.html>
 
+use std::result;
+
 use crate::enums::c_enum;
 
 c_enum! {
@@ -48,10 +50,12 @@ impl Error {
 }
 
 /// A [`Result`](std::result::Result) with an [`Error`].
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = result::Result<T, Error>;
 
 #[cfg(test)]
 mod tests {
+    use std::error;
+
     use super::*;
 
     #[test]
@@ -100,7 +104,7 @@ mod tests {
 
     #[test]
     fn error_code_is_std_error() {
-        fn assert_error<T: std::error::Error>() {}
+        fn assert_error<T: error::Error>() {}
         assert_error::<Error>();
     }
 

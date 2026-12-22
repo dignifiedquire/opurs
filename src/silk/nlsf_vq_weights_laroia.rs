@@ -16,7 +16,7 @@ const NLSF_W_Q: i32 = 2;
 /// Parameters Using Structured Vector Quantization", Proc. IEEE Int. Conf. Acoust., Speech,
 /// Signal Processing, pp. 641-644, 1991.
 /// Upstream c: silk/NLSF_VQ_weights_laroia.c:silk_NLSF_VQ_weights_laroia
-pub fn silk_nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
+pub(crate) fn silk_nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
     let mut tmp1_int: i32;
     let mut tmp2_int: i32;
 

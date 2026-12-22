@@ -10,7 +10,7 @@ use criterion::{BenchmarkId, Criterion};
 /// # Panics
 ///
 /// If the outputs of the two differ for any input.
-pub fn compare<I, O: Clone + Debug>(
+pub(crate) fn compare<I, O: Clone + Debug>(
     criterion: &mut Criterion,
     name: &str,
     label: &str,

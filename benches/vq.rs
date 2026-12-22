@@ -2,6 +2,9 @@
 mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+#[cfg(feature = "simd")]
+use opurs::internals::op_pvq_search;
+use opurs::internals::{celt_inner_prod, op_pvq_search_c, opus_select_arch};
 use test_rng::TestRng;
 
 fn generate_f32_signal(len: usize, seed: u32) -> Vec<f32> {
@@ -20,15 +23,15 @@ fn bench_celt_inner_prod_vq(c: &mut Criterion) {
         let x = generate_f32_signal(n, 42);
         let y = generate_f32_signal(n, 123);
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            let arch = opurs::internals::opus_select_arch();
-            b.iter(|| black_box(opurs::internals::celt_inner_prod(&x, &y, n, arch)))
+            let arch = opus_select_arch();
+            b.iter(|| black_box(celt_inner_prod(&x, &y, n, arch)))
         });
     }
     group.finish();
 }
 
 fn bench_op_pvq_search(c: &mut Criterion) {
-    let arch = opurs::internals::opus_select_arch();
+    let arch = opus_select_arch();
     let mut group = c.benchmark_group("op_pvq_search");
     for &(n, k) in &[(8, 4), (16, 8), (32, 16), (64, 32)] {
         let label = format!("N{}_K{}", n, k);
@@ -36,9 +39,7 @@ fn bench_op_pvq_search(c: &mut Criterion) {
             b.iter(|| {
                 let mut x = generate_f32_signal(n, 42);
                 let mut iy = vec![0i32; n];
-                black_box(opurs::internals::op_pvq_search_c(
-                    &mut x, &mut iy, k, n as i32, arch,
-                ))
+                black_box(op_pvq_search_c(&mut x, &mut iy, k, n as i32, arch))
             })
         });
         #[cfg(feature = "simd")]
@@ -49,9 +50,7 @@ fn bench_op_pvq_search(c: &mut Criterion) {
                 b.iter(|| {
                     let mut x = generate_f32_signal(n, 42);
                     let mut iy = vec![0i32; n];
-                    black_box(opurs::internals::op_pvq_search(
-                        &mut x, &mut iy, k, n as i32, arch,
-                    ))
+                    black_box(op_pvq_search(&mut x, &mut iy, k, n as i32, arch))
                 })
             },
         );

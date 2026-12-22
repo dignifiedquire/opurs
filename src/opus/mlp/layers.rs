@@ -4,7 +4,7 @@
 
 use crate::opus::mlp::tansig::{sigmoid_approx, tansig_approx};
 
-pub const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
+pub(super) const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
 
 /// Matrix-vector multiply-accumulate: out[i] += sum_j(weights[i + j * col_stride] * x[j])
 ///
@@ -23,28 +23,28 @@ fn gemm_accum(out: &mut [f32], weights: &[i8], n: usize, m: usize, col_stride: u
     }
 }
 
-pub enum ActivationFunction {
+pub(super) enum ActivationFunction {
     Tansig,
     Sigmoid,
 }
 
-pub struct AnalysisDenseLayer {
+pub(super) struct AnalysisDenseLayer {
     pub bias: &'static [i8],
     pub input_weights: &'static [i8],
     pub activation: ActivationFunction,
 }
 
 impl AnalysisDenseLayer {
-    pub fn nb_inputs(&self) -> usize {
+    pub(super) fn nb_inputs(&self) -> usize {
         self.input_weights.len() / self.nb_neurons()
     }
 
-    pub fn nb_neurons(&self) -> usize {
+    pub(super) fn nb_neurons(&self) -> usize {
         self.bias.len()
     }
 
     #[inline]
-    pub fn compute(&self, out: &mut [f32], input: &[f32]) {
+    pub(super) fn compute(&self, out: &mut [f32], input: &[f32]) {
         let n = self.nb_neurons();
         let m = self.nb_inputs();
         assert_eq!(n, out.len());
@@ -75,7 +75,7 @@ impl AnalysisDenseLayer {
     }
 }
 
-pub struct AnalysisGRULayer {
+pub(super) struct AnalysisGRULayer {
     // `bias`, `input_weights` and `recurrent_weights` are three concatenated matrices for update, reset and output components
     pub bias: &'static [i8],
     pub input_weights: &'static [i8],
@@ -83,16 +83,16 @@ pub struct AnalysisGRULayer {
 }
 
 impl AnalysisGRULayer {
-    pub fn nb_inputs(&self) -> usize {
+    pub(super) fn nb_inputs(&self) -> usize {
         self.input_weights.len() / self.nb_neurons() / 3
     }
 
-    pub fn nb_neurons(&self) -> usize {
+    pub(super) fn nb_neurons(&self) -> usize {
         self.bias.len() / 3
     }
 
     #[inline]
-    pub fn compute(&self, state: &mut [f32], input: &[f32]) {
+    pub(super) fn compute(&self, state: &mut [f32], input: &[f32]) {
         const MAX_NEURONS: usize = 32;
 
         let n = self.nb_neurons();

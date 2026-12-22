@@ -1,4 +1,8 @@
+#![allow(unsafe_code, reason = "calls the C reference library")]
+
 mod test_common;
+
+use std::ptr;
 
 use opurs::internals::{
     pitch_downsample as rust_pitch_downsample, pitch_search as rust_pitch_search,
@@ -46,6 +50,8 @@ fn pitch_primitives_match_c_scalar() {
         }
 
         let mut x_lp_c = vec![0.0f32; half];
+        // SAFETY: C reads the `c` first channel pointers, each to `len` samples, and writes
+        // `len / 2` samples, the length of `x_lp_c`. `c_arch` is 0, the scalar tier.
         unsafe {
             let mut ptrs = [ch0.as_mut_ptr(), ch1.as_mut_ptr()];
             libopus_sys::pitch_downsample(
@@ -80,6 +86,9 @@ fn pitch_primitives_match_c_scalar() {
             &mut scratch,
             arch,
         );
+        // SAFETY: C reads `n / 2` samples from index `maxperiod / 2` of `x_lp_c` and
+        // `(n + max_pitch) / 2` samples of `y_c`, and both hold 1024. `pitch_c` is a live local,
+        // and `c_arch` is 0, the scalar tier.
         unsafe {
             libopus_sys::pitch_search(
                 x_lp_c[(maxperiod as usize / 2)..].as_ptr(),
@@ -111,6 +120,8 @@ fn pitch_primitives_match_c_scalar() {
             &mut scratch,
             arch,
         );
+        // SAFETY: C reads `(maxperiod + n) / 2` samples of `y_c`, which holds 1024. `t0_c` is a
+        // live local, and `c_arch` is 0, the scalar tier.
         let g_c = unsafe {
             libopus_sys::remove_doubling(
                 y_c.as_mut_ptr(),
@@ -190,6 +201,10 @@ fn comb_filter_matches_c_scalar() {
             Arch::Scalar,
         );
 
+        // SAFETY: C writes `n` samples of `y_c`, its length. It reads `x` from `max(t0, t1) + 2`
+        // before `x_start` to 2 past its `n` samples, and `x` holds `max(t0, t1) + 4` before and
+        // `n + 8` after. `window` has `overlap` entries, at most `n`, and `c_arch` is 0, the scalar
+        // tier.
         unsafe {
             libopus_sys::comb_filter(
                 y_c.as_mut_ptr().add(y_start),
@@ -204,7 +219,7 @@ fn comb_filter_matches_c_scalar() {
                 if overlap > 0 {
                     window.as_ptr()
                 } else {
-                    std::ptr::null()
+                    ptr::null()
                 },
                 overlap,
                 c_arch,

@@ -3,7 +3,7 @@
 //! Upstream c: `silk/float/scale_copy_vector_FLP.c`
 
 /// Upstream c: silk/float/scale_copy_vector_FLP.c:silk_scale_copy_vector_FLP
-pub fn silk_scale_copy_vector_flp(
+pub(crate) fn silk_scale_copy_vector_flp(
     data_out: &mut [f32],
     data_in: &[f32],
     gain: f32,

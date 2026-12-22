@@ -7,17 +7,17 @@ use opurs::internals::hot_functions::{
 use crate::clip::{mix_down, read_clip};
 
 /// The 20 ms frames each benchmark cycles through, so that branches do not see one frame only.
-pub const FRAMES: usize = 32;
+pub(crate) const FRAMES: usize = 32;
 /// The samples per channel of a 20 ms frame at 48 kHz.
-pub const FRAME_SIZE: usize = 960;
+pub(crate) const FRAME_SIZE: usize = 960;
 /// The pre-emphasis filter of the 48 kHz mode.
-pub const PREEMPHASIS: [f32; 4] = [0.850_006_1, 0.0, 1.0, 1.0];
+pub(crate) const PREEMPHASIS: [f32; 4] = [0.850_006_1, 0.0, 1.0, 1.0];
 
 const CLIP_START_MS: usize = 4900;
 const CLIP_LEN_MS: usize = 800;
 
 /// A clip of 48 kHz audio.
-pub struct Signal {
+pub(crate) struct Signal {
     pub label: &'static str,
     pub channels: usize,
     /// The interleaved samples.
@@ -26,7 +26,7 @@ pub struct Signal {
 
 impl Signal {
     /// Reads a clip of stereo music.
-    pub fn read_music() -> Signal {
+    pub(crate) fn read_music() -> Signal {
         Signal {
             label: "stereo",
             channels: 2,
@@ -35,7 +35,7 @@ impl Signal {
     }
 
     /// Reads a clip of mono speech.
-    pub fn read_speech() -> Signal {
+    pub(crate) fn read_speech() -> Signal {
         Signal {
             label: "mono",
             channels: 1,
@@ -44,12 +44,12 @@ impl Signal {
     }
 
     /// Returns the interleaved samples scaled to `[-1, 1]`.
-    pub fn to_float(&self) -> Vec<f32> {
+    pub(crate) fn to_float(&self) -> Vec<f32> {
         self.pcm.iter().map(|&x| f32::from(x) / 32768.0).collect()
     }
 
     /// Splits interleaved samples of the clip's length into 20 ms frames.
-    pub fn frames<'a, T>(&self, samples: &'a [T]) -> Vec<&'a [T]> {
+    pub(crate) fn frames<'a, T>(&self, samples: &'a [T]) -> Vec<&'a [T]> {
         samples
             .chunks_exact(FRAME_SIZE * self.channels)
             .take(FRAMES)
@@ -57,7 +57,7 @@ impl Signal {
     }
 
     /// Returns each channel as the CELT encoder sees it, after pre-emphasis.
-    pub fn preemphasize(&self) -> Vec<Vec<f32>> {
+    pub(crate) fn preemphasize(&self) -> Vec<Vec<f32>> {
         let pcm = self.to_float();
         let n = pcm.len() / self.channels;
         (0..self.channels)
@@ -80,7 +80,7 @@ impl Signal {
     }
 
     /// Returns the clip resampled to the 16 kHz of wideband SILK.
-    pub fn resample_to_wideband(&self) -> Vec<i16> {
+    pub(crate) fn resample_to_wideband(&self) -> Vec<i16> {
         assert_eq!(self.channels, 1);
         let mut resampler = ResamplerState::default();
         assert_eq!(silk_resampler_init(&mut resampler, 48000, 16000, 1), 0);

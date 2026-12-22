@@ -264,7 +264,7 @@ const LAYER2: AnalysisDenseLayer = AnalysisDenseLayer {
     activation: ActivationFunction::Sigmoid,
 };
 
-pub fn run_analysis_mlp(features: &[f32; 25], rnn_state: &mut [f32; 24]) -> [f32; 2] {
+pub(crate) fn run_analysis_mlp(features: &[f32; 25], rnn_state: &mut [f32; 24]) -> [f32; 2] {
     let mut layer_out: [f32; 32] = [0.0; 32];
     let mut frame_probs: [f32; 2] = [0.0; 2];
 

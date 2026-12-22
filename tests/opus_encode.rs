@@ -10,6 +10,8 @@
 
 mod test_common;
 
+use std::env;
+
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, FrameDuration,
     InbandFec, Mode, PacketLoss, Prediction, RateControl, SampleRate, Signal, internals,
@@ -308,9 +310,9 @@ fn test_opus_encode() {
     // Consume one RNG value matching upstream: fast_rand() % 65535 in header print
     let _ = rng.next_u32() % 65535;
 
-    run_test1(std::env::var("TEST_OPUS_NOFUZZ").is_ok(), &mut rng);
+    run_test1(env::var("TEST_OPUS_NOFUZZ").is_ok(), &mut rng);
 
-    if std::env::var("TEST_OPUS_NOFUZZ").is_err() {
+    if env::var("TEST_OPUS_NOFUZZ").is_err() {
         fuzz_encoder_settings(5, 40, &mut rng);
     }
 }

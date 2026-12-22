@@ -18,8 +18,8 @@ use std::cmp::Ordering;
 use down_fir::{
     DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState, silk_resampler_private_down_fir,
 };
-pub use down2::silk_resampler_down2;
-pub use down2_3::silk_resampler_down2_3;
+pub(crate) use down2::silk_resampler_down2;
+pub(crate) use down2_3::silk_resampler_down2_3;
 use iir_fir::{IirFirBuffer, ResamplerIirFirState, silk_resampler_private_iir_fir};
 use rom::{
     RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
