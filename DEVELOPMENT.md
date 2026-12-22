@@ -108,9 +108,18 @@ cargo run --release -p opurs-tools --bin opus_demo -- \
 cargo run --release -p opurs-tools --bin opus_demo -- \
   dec 48000 2 input.opus output.raw
 
-# Multistream roundtrip (3 channels, 2 streams, 1 coupled)
-cargo run --release -p opurs-tools --bin opus_demo -- \
-  ms-enc-dec audio 48000 3 2 1 96000 input.raw output.raw
+```
+
+`--backend c` runs the C reference instead of opurs.
+
+### opus_multistream_demo
+
+Encode and/or decode multichannel raw PCM audio through the multistream API.
+
+```bash
+# Roundtrip (3 channels, 2 streams, 1 coupled)
+cargo run --release -p opurs-tools --bin opus_multistream_demo -- \
+  enc-dec audio 48000 3 2 1 96000 input.raw output.raw
 ```
 
 ### opus_compare
