@@ -118,7 +118,7 @@ pub fn silk_encode_api(
     enc_control: &mut silk_EncControlStruct,
     samples_in: &[f32],
     n_samples_in: i32,
-    mut ps_range_enc: Option<&mut EcEnc>,
+    mut ps_range_enc: Option<&mut EcEnc<'_>>,
     n_bytes_out: &mut i32,
     prefill_flag: i32,
     activity: i32,

@@ -64,7 +64,7 @@ pub fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activity: i32
 pub fn silk_encode_frame_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     pn_bytes_out: &mut i32,
-    mut ps_range_enc: Option<&mut EcEnc>,
+    mut ps_range_enc: Option<&mut EcEnc<'_>>,
     cond_coding: i32,
     max_bits: i32,
     use_cbr: i32,

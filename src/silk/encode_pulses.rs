@@ -36,7 +36,7 @@ fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i3
 /// Encode quantization indices of excitation
 /// Upstream c: silk/encode_pulses.c:silk_encode_pulses
 pub fn silk_encode_pulses(
-    ps_range_enc: &mut EcEnc,
+    ps_range_enc: &mut EcEnc<'_>,
     signal_type: i32,
     quant_offset_type: i32,
     pulses_buffer: &mut [i8],

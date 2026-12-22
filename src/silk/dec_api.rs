@@ -106,7 +106,7 @@ pub fn silk_decode(
     dec_control: &mut silk_DecControlStruct,
     lost_flag: i32,
     new_packet_flag: i32,
-    ps_range_dec: &mut EcDec,
+    ps_range_dec: &mut EcDec<'_>,
     samples_out: &mut [f32],
     n_samples_out: &mut i32,
     #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut crate::dnn::lpcnet::LPCNetPLCState>,

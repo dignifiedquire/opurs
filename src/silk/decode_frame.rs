@@ -31,7 +31,7 @@ use crate::{
 #[inline]
 pub fn silk_decode_frame(
     ps_dec: &mut silk_decoder_state,
-    ps_range_dec: &mut EcDec,
+    ps_range_dec: &mut EcDec<'_>,
     p_out: &mut [i16],
     lost_flag: i32,
     cond_coding: i32,
