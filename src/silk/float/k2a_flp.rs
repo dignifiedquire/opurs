@@ -4,23 +4,16 @@
 
 /// Upstream c: silk/float/k2a_FLP.c:silk_k2a_FLP
 pub fn silk_k2a_flp(a: &mut [f32], rc: &[f32], order: i32) {
-    let mut k: i32;
-    let mut n: i32;
-    let mut rck: f32;
-    let mut tmp1: f32;
-    let mut tmp2: f32;
-    k = 0;
-    while k < order {
-        rck = rc[k as usize];
-        n = 0;
-        while n < (k + 1) >> 1 {
-            tmp1 = a[n as usize];
-            tmp2 = a[(k - n - 1) as usize];
-            a[n as usize] = tmp1 + tmp2 * rck;
-            a[(k - n - 1) as usize] = tmp2 + tmp1 * rck;
-            n += 1;
+    for (k, &rck) in rc[..order as usize].iter().enumerate() {
+        let (first, last) = a[..k].split_at_mut(k / 2);
+        for (first, last) in first.iter_mut().zip(last.iter_mut().rev()) {
+            let (tmp1, tmp2) = (*first, *last);
+            *first = tmp1 + tmp2 * rck;
+            *last = tmp2 + tmp1 * rck;
         }
-        a[k as usize] = -rck;
-        k += 1;
+        if k % 2 == 1 {
+            last[0] += last[0] * rck;
+        }
+        a[k] = -rck;
     }
 }
