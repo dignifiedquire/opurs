@@ -69,8 +69,8 @@ fn debug_audio_20k_windows() {
         let start = start_frame * frame_bytes;
         let end = (start + 180 * frame_bytes).min(pcm.len());
         let slice = &pcm[start..end];
-        let (u, _) = opus_demo_encode(OpusBackend::Upstream, slice, enc, &dnn);
-        let (r, _) = opus_demo_encode(OpusBackend::Rust, slice, enc, &dnn);
+        let (u, _) = opus_demo_encode(OpusBackend::Upstream, slice, enc, &dnn).unwrap();
+        let (r, _) = opus_demo_encode(OpusBackend::Rust, slice, enc, &dnn).unwrap();
         let diff = first_mux_packet_diff(&u, &r);
         eprintln!("start_frame={start_frame} diff={diff:?}");
     }

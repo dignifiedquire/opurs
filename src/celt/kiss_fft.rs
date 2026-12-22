@@ -20,9 +20,36 @@ pub struct KissFftState<'a> {
     pub twiddles: &'a [KissTwiddleCpx],
 }
 
+/// Largest `m` of a radix-3 stage.
+const MAX_M3: usize = if cfg!(feature = "qext") { 64 } else { 32 };
+/// Largest `m` of a radix-4 stage.
+const MAX_M4: usize = 16;
+/// Largest `m` of a radix-5 stage.
+const MAX_M5: usize = if cfg!(feature = "qext") { 192 } else { 96 };
+/// Largest `m` of the radix-3 and radix-5 stages in a 60-point transform.
+const SHORT_M: usize = 12;
+
+/// Copies the twiddles of a radix `R + 1` stage with `m` butterflies into one array per input.
+// Contiguous twiddles let LLVM vectorize the butterflies.
+#[inline]
+fn stage_twiddles<const R: usize, const N: usize>(
+    st: &KissFftState,
+    fstride: usize,
+    m: usize,
+) -> [[KissTwiddleCpx; N]; R] {
+    let mut tw = [[KissTwiddleCpx::ZERO; N]; R];
+    for (k, input_tw) in tw.iter_mut().enumerate() {
+        let steps = st.twiddles.chunks_exact((k + 1) * fstride);
+        for (tw, step) in input_tw[..m].iter_mut().zip(steps) {
+            *tw = step[0];
+        }
+    }
+    tw
+}
+
 /// Upstream C: celt/kiss_fft.c:kf_bfly2
 #[inline]
-fn kf_bfly2(fout: &mut [KissFftCpx], m: i32, n: i32) {
+fn kf_bfly2(fout: &mut [KissFftCpx], m: usize, n: i32) {
     let tw: f32 = std::f32::consts::FRAC_1_SQRT_2;
     /* We know that m==4 here because the radix-2 is just after a radix-4 */
     debug_assert_eq!(m, 4);
@@ -55,10 +82,9 @@ fn kf_bfly2(fout: &mut [KissFftCpx], m: i32, n: i32) {
 }
 /// Upstream C: celt/kiss_fft.c:kf_bfly4
 #[inline]
-fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, n: i32, mm: i32) {
+fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: usize) {
     if m == 1 {
         /* Degenerate case where all the twiddles are 1. */
-        debug_assert_eq!(fout.len(), n as usize * 4);
         for chunk in fout.chunks_exact_mut(4) {
             let scratch0 = chunk[0] - chunk[2];
             chunk[0] += chunk[2];
@@ -73,114 +99,145 @@ fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, 
             chunk[3].im = scratch0.im + scratch1.re;
         }
     } else {
-        let mut scratch: [KissFftCpx; 6] = [KissFftCpx::ZERO; 6];
-        let m = m as usize;
-        let m2 = 2 * m;
-        let m3 = 3 * m;
-        let tw = st.twiddles;
-
-        for i in 0..n {
-            let base = (i * mm) as usize;
-            /* m is guaranteed to be a multiple of 4. */
-            for j in 0..m {
-                scratch[0] = fout[base + j + m] * tw[j * fstride];
-                scratch[1] = fout[base + j + m2] * tw[j * fstride * 2];
-                scratch[2] = fout[base + j + m3] * tw[j * fstride * 3];
-
-                scratch[5] = fout[base + j] - scratch[1];
-                fout[base + j] += scratch[1];
-                scratch[3] = scratch[0] + scratch[2];
-                scratch[4] = scratch[0] - scratch[2];
-                fout[base + j + m2] = fout[base + j] - scratch[3];
-                fout[base + j] += scratch[3];
-
-                fout[base + j + m].re = scratch[5].re + scratch[4].im;
-                fout[base + j + m].im = scratch[5].im - scratch[4].re;
-                fout[base + j + m3].re = scratch[5].re - scratch[4].im;
-                fout[base + j + m3].im = scratch[5].im + scratch[4].re;
-            }
-        }
-    };
-}
-/// Upstream C: celt/kiss_fft.c:kf_bfly3
-#[inline]
-fn kf_bfly3(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, n: i32, mm: i32) {
-    let m = m as usize;
-    let m2 = 2 * m;
-    let mut scratch: [KissFftCpx; 5] = [KissFftCpx::ZERO; 5];
-    let epi3 = st.twiddles[fstride * m];
-    let tw = st.twiddles;
-    for i in 0..n {
-        let base = (i * mm) as usize;
-        /* For non-custom modes, m is guaranteed to be a multiple of 4. */
-        for j in 0..m {
-            scratch[1] = fout[base + j + m] * tw[j * fstride];
-            scratch[2] = fout[base + j + m2] * tw[j * fstride * 2];
-
-            scratch[3] = scratch[1] + scratch[2];
-            scratch[0] = scratch[1] - scratch[2];
-
-            fout[base + j + m] = fout[base + j] - scratch[3] * 0.5f32;
-
-            scratch[0] *= epi3.im;
-
-            fout[base + j] += scratch[3];
-
-            fout[base + j + m2].re = fout[base + j + m].re + scratch[0].im;
-            fout[base + j + m2].im = fout[base + j + m].im - scratch[0].re;
-
-            fout[base + j + m].re -= scratch[0].im;
-            fout[base + j + m].im += scratch[0].re;
+        let tw = stage_twiddles::<3, MAX_M4>(st, fstride, m);
+        for chunk in fout.chunks_exact_mut(4 * m) {
+            let (f0, rest) = chunk.split_at_mut(m);
+            let (f1, rest) = rest.split_at_mut(m);
+            let (f2, f3) = rest.split_at_mut(m);
+            kf_bfly4_group(f0, f1, f2, f3, &tw);
         }
     }
 }
+
+// The `_group` functions take every part as an argument of its own. This tells LLVM that the parts
+// do not alias, and without it the loops are not vectorized.
+#[inline]
+fn kf_bfly4_group(
+    f0: &mut [KissFftCpx],
+    f1: &mut [KissFftCpx],
+    f2: &mut [KissFftCpx],
+    f3: &mut [KissFftCpx],
+    tw: &[[KissTwiddleCpx; MAX_M4]; 3],
+) {
+    let m = f0.len();
+    let (f1, f2, f3) = (&mut f1[..m], &mut f2[..m], &mut f3[..m]);
+    let [tw1, tw2, tw3] = tw.each_ref().map(|tw| &tw[..m]);
+    for j in 0..m {
+        let scratch0 = f1[j] * tw1[j];
+        let scratch1 = f2[j] * tw2[j];
+        let scratch2 = f3[j] * tw3[j];
+
+        let scratch5 = f0[j] - scratch1;
+        let sum = f0[j] + scratch1;
+        let scratch3 = scratch0 + scratch2;
+        let scratch4 = scratch0 - scratch2;
+        f2[j] = sum - scratch3;
+        f0[j] = sum + scratch3;
+
+        f1[j] = KissFftCpx::new(scratch5.re + scratch4.im, scratch5.im - scratch4.re);
+        f3[j] = KissFftCpx::new(scratch5.re - scratch4.im, scratch5.im + scratch4.re);
+    }
+}
+
+/// Upstream C: celt/kiss_fft.c:kf_bfly3
+#[inline]
+fn kf_bfly3<const N: usize>(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: usize) {
+    let epi3 = st.twiddles[fstride * m];
+    let tw = stage_twiddles::<2, N>(st, fstride, m);
+    for chunk in fout.chunks_exact_mut(3 * m) {
+        let (f0, rest) = chunk.split_at_mut(m);
+        let (f1, f2) = rest.split_at_mut(m);
+        kf_bfly3_group(f0, f1, f2, &tw, epi3);
+    }
+}
+
+#[inline]
+fn kf_bfly3_group<const N: usize>(
+    f0: &mut [KissFftCpx],
+    f1: &mut [KissFftCpx],
+    f2: &mut [KissFftCpx],
+    tw: &[[KissTwiddleCpx; N]; 2],
+    epi3: KissTwiddleCpx,
+) {
+    let m = f0.len();
+    let (f1, f2) = (&mut f1[..m], &mut f2[..m]);
+    let [tw1, tw2] = tw.each_ref().map(|tw| &tw[..m]);
+    for j in 0..m {
+        let scratch1 = f1[j] * tw1[j];
+        let scratch2 = f2[j] * tw2[j];
+
+        let scratch3 = scratch1 + scratch2;
+        let scratch0 = (scratch1 - scratch2) * epi3.im;
+
+        let y = f0[j] - scratch3 * 0.5f32;
+        f0[j] += scratch3;
+
+        f1[j] = KissFftCpx::new(y.re - scratch0.im, y.im + scratch0.re);
+        f2[j] = KissFftCpx::new(y.re + scratch0.im, y.im - scratch0.re);
+    }
+}
+
 /// Upstream C: celt/kiss_fft.c:kf_bfly5
 #[inline]
-fn kf_bfly5(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: i32, n: i32, mm: i32) {
-    let mut scratch: [KissFftCpx; 13] = [KissFftCpx::ZERO; 13];
-    let ya = st.twiddles[fstride * m as usize];
-    let yb = st.twiddles[fstride * m as usize * 2];
-    let tw = st.twiddles;
-    let m = m as usize;
-    let m2 = 2 * m;
-    let m3 = 3 * m;
-    let m4 = 4 * m;
-    for i in 0..n {
-        let base = (i * mm) as usize;
+fn kf_bfly5<const N: usize>(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState, m: usize) {
+    let ya = st.twiddles[fstride * m];
+    let yb = st.twiddles[fstride * m * 2];
+    let tw = stage_twiddles::<4, N>(st, fstride, m);
+    for chunk in fout.chunks_exact_mut(5 * m) {
+        let (f0, rest) = chunk.split_at_mut(m);
+        let (f1, rest) = rest.split_at_mut(m);
+        let (f2, rest) = rest.split_at_mut(m);
+        let (f3, f4) = rest.split_at_mut(m);
+        kf_bfly5_group(f0, f1, f2, f3, f4, &tw, [ya, yb]);
+    }
+}
 
-        /* For non-custom modes, m is guaranteed to be a multiple of 4. */
-        for u in 0..m {
-            scratch[0] = fout[base + u];
+#[inline]
+fn kf_bfly5_group<const N: usize>(
+    f0: &mut [KissFftCpx],
+    f1: &mut [KissFftCpx],
+    f2: &mut [KissFftCpx],
+    f3: &mut [KissFftCpx],
+    f4: &mut [KissFftCpx],
+    tw: &[[KissTwiddleCpx; N]; 4],
+    [ya, yb]: [KissTwiddleCpx; 2],
+) {
+    let m = f0.len();
+    let (f1, f2) = (&mut f1[..m], &mut f2[..m]);
+    let (f3, f4) = (&mut f3[..m], &mut f4[..m]);
+    let [tw1, tw2, tw3, tw4] = tw.each_ref().map(|tw| &tw[..m]);
+    for u in 0..m {
+        let scratch0 = f0[u];
 
-            scratch[1] = fout[base + m + u] * tw[u * fstride];
-            scratch[2] = fout[base + m2 + u] * tw[2 * u * fstride];
-            scratch[3] = fout[base + m3 + u] * tw[3 * u * fstride];
-            scratch[4] = fout[base + m4 + u] * tw[4 * u * fstride];
+        let scratch1 = f1[u] * tw1[u];
+        let scratch2 = f2[u] * tw2[u];
+        let scratch3 = f3[u] * tw3[u];
+        let scratch4 = f4[u] * tw4[u];
 
-            scratch[7] = scratch[1] + scratch[4];
-            scratch[10] = scratch[1] - scratch[4];
-            scratch[8] = scratch[2] + scratch[3];
-            scratch[9] = scratch[2] - scratch[3];
+        let scratch7 = scratch1 + scratch4;
+        let scratch10 = scratch1 - scratch4;
+        let scratch8 = scratch2 + scratch3;
+        let scratch9 = scratch2 - scratch3;
 
-            fout[base + u] += scratch[7] + scratch[8];
+        f0[u] += scratch7 + scratch8;
 
-            scratch[5].re = scratch[0].re + (scratch[7].re * ya.re + scratch[8].re * yb.re);
-            scratch[5].im = scratch[0].im + (scratch[7].im * ya.re + scratch[8].im * yb.re);
+        let scratch5 = scratch0 + (scratch7 * ya.re + scratch8 * yb.re);
+        let scratch6 = KissFftCpx::new(
+            scratch10.im * ya.im + scratch9.im * yb.im,
+            -(scratch10.re * ya.im + scratch9.re * yb.im),
+        );
 
-            scratch[6].re = scratch[10].im * ya.im + scratch[9].im * yb.im;
-            scratch[6].im = -(scratch[10].re * ya.im + scratch[9].re * yb.im);
+        f1[u] = scratch5 - scratch6;
+        f4[u] = scratch5 + scratch6;
 
-            fout[base + m + u] = scratch[5] - scratch[6];
-            fout[base + m4 + u] = scratch[5] + scratch[6];
+        let scratch11 = scratch0 + (scratch7 * yb.re + scratch8 * ya.re);
+        let scratch12 = KissFftCpx::new(
+            scratch9.im * ya.im - scratch10.im * yb.im,
+            scratch10.re * yb.im - scratch9.re * ya.im,
+        );
 
-            scratch[11].re = scratch[0].re + (scratch[7].re * yb.re + scratch[8].re * ya.re);
-            scratch[11].im = scratch[0].im + (scratch[7].im * yb.re + scratch[8].im * ya.re);
-            scratch[12].re = scratch[9].im * ya.im - scratch[10].im * yb.im;
-            scratch[12].im = scratch[10].re * yb.im - scratch[9].re * ya.im;
-
-            fout[base + m2 + u] = scratch[11] + scratch[12];
-            fout[base + m3 + u] = scratch[11] - scratch[12];
-        }
+        f2[u] = scratch11 + scratch12;
+        f3[u] = scratch11 - scratch12;
     }
 }
 
@@ -203,17 +260,21 @@ pub fn opus_fft_impl(st: &KissFftState, fout: &mut [KissFftCpx]) {
         }
     }
 
-    let mut m = st.factors[levels - 1].1;
     for i in (0..levels).rev() {
-        let m2 = if i > 0 { st.factors[i - 1].1 } else { 1 };
-        match st.factors[i].0 {
-            2 => kf_bfly2(fout, m, fstride[i]),
-            4 => kf_bfly4(fout, (fstride[i] << shift) as usize, st, m, fstride[i], m2),
-            3 => kf_bfly3(fout, (fstride[i] << shift) as usize, st, m, fstride[i], m2),
-            5 => kf_bfly5(fout, (fstride[i] << shift) as usize, st, m, fstride[i], m2),
+        let (p, m) = st.factors[i];
+        let n = fstride[i];
+        debug_assert_eq!(fout.len(), (n * p * m) as usize);
+        let fstride = (n << shift) as usize;
+        let m = m as usize;
+        match p {
+            2 => kf_bfly2(fout, m, n),
+            3 if m <= SHORT_M => kf_bfly3::<SHORT_M>(fout, fstride, st, m),
+            3 => kf_bfly3::<MAX_M3>(fout, fstride, st, m),
+            4 => kf_bfly4(fout, fstride, st, m),
+            5 if m <= SHORT_M => kf_bfly5::<SHORT_M>(fout, fstride, st, m),
+            5 => kf_bfly5::<MAX_M5>(fout, fstride, st, m),
             _ => {}
         }
-        m = m2;
     }
 }
 
