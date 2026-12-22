@@ -155,3 +155,114 @@ pub fn set_lfe(encoder: &mut Encoder, lfe: Lfe) {
 pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()> {
     encoder.set_energy_mask(mask)
 }
+
+/// Functions the `hot_functions` benchmark times.
+// Exporting a private function can stop the compiler from inlining it in the codec. These exports
+// therefore have a feature of their own.
+#[cfg(feature = "hot-functions")]
+pub mod hot_functions {
+    use crate::{
+        arch::{Arch, opus_select_arch},
+        celt::{
+            celt_encoder::{self, OpusCustomEncoder},
+            vq::PvqSearchScratch,
+        },
+    };
+    pub use crate::{
+        celt::{
+            bands::quant_all_bands,
+            celt_decoder::deemphasis,
+            celt_encoder::transient_analysis,
+            cwrs::{decode_pulses, encode_pulses},
+            kiss_fft::KissFftCpx,
+            rate::{bits2pulses, pulses2bits},
+        },
+        opus::{
+            analysis::downmix_and_resample,
+            opus_encoder::{dc_reject, hp_cutoff},
+        },
+        silk::{
+            float::{
+                burg_modified_flp::silk_burg_modified_flp,
+                warped_autocorrelation_flp::silk_warped_autocorrelation_flp,
+            },
+            lpc_analysis_filter::silk_lpc_analysis_filter,
+            nsq_del_dec::silk_nsq_del_dec,
+            resampler::{ResamplerState, silk_resampler, silk_resampler_init},
+            structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
+        },
+    };
+
+    /// Applies the CELT pre-emphasis to one channel of interleaved PCM.
+    pub fn celt_preemphasis(
+        pcm: &[f32],
+        out: &mut [f32],
+        n: i32,
+        channels: i32,
+        upsample: i32,
+        coef: &[f32],
+        mem: &mut f32,
+        clip: i32,
+    ) {
+        celt_encoder::celt_preemphasis(pcm, out, n, channels, upsample, coef, mem, clip);
+    }
+
+    /// The pitch prefilter of a CELT encoder, with the state it keeps between frames.
+    pub struct Prefilter(OpusCustomEncoder);
+
+    impl Prefilter {
+        /// Creates the prefilter of a 48 kHz encoder, or returns `None` for a bad channel count.
+        pub fn new(channels: i32) -> Option<Prefilter> {
+            let encoder = OpusCustomEncoder::new(48000, channels, opus_select_arch()).ok()?;
+            Some(Prefilter(encoder))
+        }
+
+        /// Filters a frame of `n` samples per channel in place, and returns its pitch and gain.
+        pub fn run(&mut self, frame: &mut [f32], n: i32) -> (i32, f32) {
+            let encoder = &mut self.0;
+            let analysis = encoder.analysis;
+            let (mut pitch, mut gain, mut quantized_gain) = (0, 0.0, 0);
+            celt_encoder::run_prefilter(
+                encoder,
+                frame,
+                encoder.channels,
+                n,
+                0,
+                &mut pitch,
+                &mut gain,
+                &mut quantized_gain,
+                1,
+                0.0,
+                160,
+                &analysis,
+                -1.0,
+                0.0,
+            );
+            encoder.prefilter_period = pitch;
+            encoder.prefilter_gain = gain;
+            (pitch, gain)
+        }
+    }
+
+    /// A PVQ search in scratch kept across bands, as the encoder runs it.
+    pub struct PvqSearch(PvqSearchScratch);
+
+    impl Default for PvqSearch {
+        fn default() -> PvqSearch {
+            PvqSearch(PvqSearchScratch::new())
+        }
+    }
+
+    impl PvqSearch {
+        /// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
+        pub fn search(&mut self, x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
+            #[cfg(feature = "simd")]
+            return crate::celt::simd::op_pvq_search_in(x, iy, k, n, arch, &mut self.0);
+            #[cfg(not(feature = "simd"))]
+            {
+                let _ = arch;
+                crate::celt::vq::op_pvq_search_c_in(x, iy, k, n, &mut self.0)
+            }
+        }
+    }
+}

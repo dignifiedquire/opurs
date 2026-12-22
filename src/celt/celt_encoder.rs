@@ -413,7 +413,7 @@ mod tests {
 }
 
 /// Upstream C: celt/celt_encoder.c:transient_analysis
-fn transient_analysis(
+pub fn transient_analysis(
     in_0: &[f32],
     len: i32,
     channels: i32,
@@ -1855,7 +1855,7 @@ fn tone_detect(
 /// Upstream C: celt/celt_encoder.c:run_prefilter
 #[allow(clippy::approx_constant)]
 #[allow(clippy::too_many_arguments)]
-fn run_prefilter(
+pub(crate) fn run_prefilter(
     st: &mut OpusCustomEncoder,
     in_0: &mut [f32],
     coded_channels: i32,
