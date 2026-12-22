@@ -5,7 +5,7 @@
 //! `dnn/osce_config.h`, `dnn/osce_structs.h`
 //! Upstream C: `dnn/osce.c`, `dnn/osce.h`, `dnn/osce_features.c`,
 
-#![allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
 use std::{f64::consts::PI, hint, sync::Arc};
 #[cfg(feature = "osce-dump-debug")]
@@ -1900,7 +1900,7 @@ fn pitch_postprocessing(features: &mut OSCEFeatureState, lag: i32, signal_type: 
 /// `gains_q16` is per-subframe gains.
 ///
 /// Upstream C: dnn/osce_features.c:osce_calculate_features
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn osce_calculate_features(
     osce_features: &mut OSCEFeatureState,
     num_subframes: usize,

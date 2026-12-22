@@ -65,6 +65,7 @@ unused_qualifications = "warn"
 
 [lints.clippy]
 absolute_paths = "warn"
+allow_attributes_without_reason = "warn"
 borrow_as_ptr = "warn"
 checked_conversions = "warn"
 implicit_saturating_sub = "warn"

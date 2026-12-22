@@ -985,8 +985,7 @@ pub fn hp_cutoff(
 ) {
     let mut b_q28: [i32; 3] = [0; 3];
     let mut a_q28: [i32; 2] = [0; 2];
-    #[allow(clippy::approx_constant)]
-    // Intentional: C reference uses 3.14159, not exact PI
+    #[allow(clippy::approx_constant, reason = "C writes pi as 3.14159")]
     let pi_approx = 3.14159f64;
     let fc_q19: i32 = (1.5f64 * pi_approx / 1000_f64 * ((1) << 19) as f64 + 0.5f64) as i32 as i16
         as i32
@@ -1799,7 +1798,7 @@ fn encode_silk_to_celt_redundancy(
 /// Upstream C: src/opus_encoder.c:opus_encode_frame_native
 #[cold]
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn encode_celt_to_silk_redundancy(
     celt_enc: &mut OpusCustomEncoder,
     pcm_buf: &[f32],
@@ -1881,7 +1880,7 @@ impl Encoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encode_native
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn encode_native(
         &mut self,
         pcm: &[f32],
@@ -2504,7 +2503,7 @@ impl Encoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encode_frame_native
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn encode_frame_native(
         &mut self,
         pcm: &[f32],

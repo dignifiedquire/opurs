@@ -117,7 +117,7 @@ impl DredDecoder {
             loaded: true,
         };
         #[cfg(not(feature = "builtin-weights"))]
-        let decoder = DredDecoder {
+        let decoder = Self {
             model: Arc::default(),
             loaded: false,
         };

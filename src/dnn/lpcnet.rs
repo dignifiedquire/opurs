@@ -272,7 +272,11 @@ fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 
     mem[1] = mem1;
 }
 
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literal bit-exact.
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 fn celt_log10(x: f32) -> f32 {
     0.30102999566 * celt_log2(x)
 }

@@ -94,7 +94,7 @@ macro_rules! c {
     };
 }
 
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::approx_constant, clippy::excessive_precision, reason = "keeps the C literals")]
 #[rustfmt::skip]
 pub(crate) static FFT_TWIDDLES48000_960: [KissTwiddleCpx; 480] = [
     c!(1.0000000, -0.0000000), c!(0.99991433, -0.013089596),
@@ -478,7 +478,7 @@ pub(crate) static FFT_STATE48000_960_3: KissFftState<'_> = KissFftState {
     bitrev: &FFT_BITREV60,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[rustfmt::skip]
 pub(crate) static MDCT_TWIDDLES960: [&[f32]; 4] = [
     &[

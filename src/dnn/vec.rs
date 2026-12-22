@@ -128,7 +128,7 @@ pub(super) fn quantize_to_u8(x: f32) -> u8 {
 /// Fast 2^x approximation via IEEE 754 bit manipulation.
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp2
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 pub(crate) fn lpcnet_exp2(x: f32) -> f32 {
     let integer = x.floor() as i32;
     if integer < -50 {
@@ -146,7 +146,11 @@ pub(crate) fn lpcnet_exp2(x: f32) -> f32 {
 /// Fast e^x approximation: `lpcnet_exp2(x * 1.44269504)`
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 pub(crate) fn lpcnet_exp(x: f32) -> f32 {
     lpcnet_exp2(x * 1.44269504)
 }
@@ -154,7 +158,7 @@ pub(crate) fn lpcnet_exp(x: f32) -> f32 {
 /// Fast tanh approximation using Padé rational function.
 ///
 /// Upstream C: dnn/vec.h:tanh_approx
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 pub(crate) fn tanh_approx(x: f32) -> f32 {
     const N0: f32 = 952.52801514;
     const N1: f32 = 96.39235687;

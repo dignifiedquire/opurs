@@ -54,7 +54,11 @@ pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
 ///
 /// Upstream C: celt/mathops.h:celt_atan_norm (new in 1.6.1)
 #[inline]
-#[allow(clippy::approx_constant, clippy::excessive_precision)]
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 pub(crate) fn celt_atan_norm(x: f32) -> f32 {
     const ATAN2_2_OVER_PI: f32 = 0.636619772367581f32;
     let x_sq = x * x;
@@ -162,8 +166,11 @@ pub(crate) fn celt_cos_norm(x: f32) -> f32 {
 ///
 /// Upstream C: celt/mathops.h:celt_cos_norm2
 #[inline]
-#[allow(clippy::excessive_precision)]
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn celt_cos_norm2(x: f32) -> f32 {
     const COS_COEFF_A0: f32 = 9.999999403953552246093750000000e-01;
     const COS_COEFF_A2: f32 = -1.233698248863220214843750000000000;
@@ -193,7 +200,11 @@ pub fn celt_cos_norm2(x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_log
 #[cfg(feature = "osce")]
 #[inline]
-#[allow(clippy::approx_constant, clippy::excessive_precision)]
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 pub(crate) fn celt_log(x: f32) -> f32 {
     celt_log2(x) * 0.6931471805599453f32
 }
@@ -209,7 +220,11 @@ pub(crate) fn celt_log10(x: f32) -> f32 {
 /// `((float)(1.442695040888963387*log(x)))`.
 /// Upstream C: celt/mathops.h:celt_log2
 #[inline]
-#[allow(clippy::approx_constant, clippy::excessive_precision)]
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 pub fn celt_log2(x: f32) -> f32 {
     (1.442695040888963387_f64 * (x as f64).ln()) as f32
 }
@@ -219,7 +234,11 @@ pub fn celt_log2(x: f32) -> f32 {
 /// `((float)exp(0.6931471805599453094*(x)))`.
 /// Upstream C: celt/mathops.h:celt_exp2
 #[inline]
-#[allow(clippy::approx_constant, clippy::excessive_precision)]
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 pub fn celt_exp2(x: f32) -> f32 {
     (0.6931471805599453094_f64 * x as f64).exp() as f32
 }

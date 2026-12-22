@@ -59,7 +59,11 @@ fn dup_s8x4(v: &[i8], i: usize) -> int8x16_t {
 /// NEON fast exp approximation (4-wide).
 /// Port of `vec_neon.h:exp4_approx`.
 #[target_feature(enable = "neon")]
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 fn exp4_approx(x: float32x4_t) -> float32x4_t {
     let x = vmaxq_f32(vminq_f32(x, vdupq_n_f32(88.0)), vdupq_n_f32(-88.0));
 
@@ -87,7 +91,7 @@ fn exp4_approx(x: float32x4_t) -> float32x4_t {
 /// NEON fast tanh approximation (4-wide).
 /// Port of `vec_neon.h:tanh4_approx`.
 #[target_feature(enable = "neon")]
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn tanh4_approx(x: float32x4_t) -> float32x4_t {
     let n0 = vdupq_n_f32(952.52801514);
     let n1 = vdupq_n_f32(96.39235687);
@@ -110,7 +114,7 @@ fn tanh4_approx(x: float32x4_t) -> float32x4_t {
 /// NEON fast sigmoid approximation (4-wide).
 /// Port of `vec_neon.h:sigmoid4_approx`.
 #[target_feature(enable = "neon")]
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
     let n0 = vdupq_n_f32(238.13200378);
     let n1 = vdupq_n_f32(6.02452230);

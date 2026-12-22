@@ -133,7 +133,10 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
 }
 
 /// Upstream C: celt/pitch.h:dual_inner_prod_c
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 #[inline]
 pub fn dual_inner_prod_scalar(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
     inner_prods_scalar([(x, y01), (x, y02)], n).into()

@@ -1,6 +1,10 @@
 //! Test helpers for the C parity tests.
 
-#![allow(dead_code, unused_imports)]
+#![allow(
+    dead_code,
+    unused_imports,
+    reason = "each test is a crate of its own and uses a part of these helpers"
+)]
 
 #[path = "../../../tests/test_common/mod.rs"]
 mod opurs_common;

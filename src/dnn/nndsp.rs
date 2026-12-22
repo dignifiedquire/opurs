@@ -23,7 +23,7 @@ pub(crate) const ADACOMB_MAX_OVERLAP_SIZE: usize = 40;
 
 pub(crate) const ADASHAPE_MAX_INPUT_DIM: usize = 512;
 pub(crate) const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literal bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 const TENV_EPSILON: f32 = 1.52587890625e-05f32;
 
 /// Upstream C: dnn/nndsp.h:AdaConvState
@@ -167,7 +167,7 @@ pub(crate) fn transform_gains(
 /// Adaptive convolution filter.
 ///
 /// Upstream C: dnn/nndsp.c:adaconv_process_frame
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn adaconv_process_frame(
     state: &mut AdaConvState,
     x_out: &mut [f32],
@@ -290,7 +290,7 @@ pub fn adaconv_process_frame(
 /// Adaptive comb filter.
 ///
 /// Upstream C: dnn/nndsp.c:adacomb_process_frame
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn adacomb_process_frame(
     state: &mut AdaCombState,
     x_out: &mut [f32],
@@ -409,7 +409,7 @@ pub fn adacomb_process_frame(
 /// Adaptive shaping filter.
 ///
 /// Upstream C: dnn/nndsp.c:adashape_process_frame
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn adashape_process_frame(
     state: &mut AdaShapeState,
     x_out: &mut [f32],

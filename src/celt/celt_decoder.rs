@@ -472,7 +472,7 @@ fn deemphasis_stereo_simple(
 ///
 /// Upstream C: celt/celt_decoder.c:deemphasis
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn deemphasis(
     decode_mem: &[f32],
     chan_stride: usize,
@@ -606,7 +606,7 @@ pub fn deemphasis(
 /// `x` holds the bins of every channel, then a further `(1 << lm) - 1` values.
 ///
 /// Upstream C: celt/celt_decoder.c:celt_synthesis
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn celt_synthesis(
     mode: &OpusCustomMode,
     x: &mut [f32],
@@ -1618,7 +1618,7 @@ pub(crate) fn celt_decode_with_ec(
 ///
 /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec_dred
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn celt_decode_body(
     st: &mut OpusCustomDecoder,
     pcm: &mut [f32],

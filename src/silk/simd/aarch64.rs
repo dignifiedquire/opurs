@@ -658,7 +658,7 @@ fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
 
 /// Copy winner state data to output buffers (8 samples at a time).
 #[target_feature(enable = "neon")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_copy_winner_kernel(
     dd: &NeonDelDecStates,
     offset: i32,
@@ -855,7 +855,7 @@ fn neon_copy_winner_state(
 /// NEON noise shape quantizer for one subframe (del_dec variant).
 /// `xq_off` is the offset into `nsq.xq` for output.
 #[target_feature(enable = "neon")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_noise_shape_quantizer_del_dec(
     nsq: &mut silk_nsq_state,
     dd: &mut NeonDelDecStates,
@@ -1308,7 +1308,7 @@ fn neon_noise_shape_quantizer_del_dec(
 
 /// NEON scale_states for del_dec quantizer.
 #[target_feature(enable = "neon")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_scale_states(
     cfg: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -1445,7 +1445,7 @@ fn neon_scale_states(
 /// NEON nsq del_dec: complete outer function replacing `silk_nsq_del_dec_c`
 /// when 2 < n_states_delayed_decision <= 4 on aarch64.
 #[target_feature(enable = "neon")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_neon(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,

@@ -1,4 +1,4 @@
-#![allow(unused_assignments)]
+#![allow(unused_assignments, reason = "keeps the assignments of the C test")]
 
 mod test_common;
 

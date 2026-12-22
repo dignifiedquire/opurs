@@ -33,7 +33,10 @@ pub struct OpusExtensionData<D = Vec<u8>> {
 /// The count ends at the first malformed extension.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn opus_packet_extensions_count(data: &[u8], nb_frames: i32) -> Result<i32, Error> {
     let mut iter = OpusExtensionIterator::new(data, nb_frames);
     iter.set_frame_max(nb_frames);
@@ -52,7 +55,10 @@ pub fn opus_packet_extensions_count(data: &[u8], nb_frames: i32) -> Result<i32, 
 /// extension.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count_ext
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn opus_packet_extensions_count_ext(
     data: &[u8],
     nb_frame_exts: &mut [i32],
@@ -80,7 +86,10 @@ pub fn opus_packet_extensions_count_ext(
 /// extensions, this is not always frame order.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_parse
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn opus_packet_extensions_parse(
     data: &[u8],
     max_extensions: i32,
@@ -110,7 +119,10 @@ pub fn opus_packet_extensions_parse(
 /// Like the C API, this excludes padding/separator/repeat-indicator entries.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_parse_ext
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn opus_packet_extensions_parse_ext(
     data: &[u8],
     max_extensions: i32,
@@ -165,7 +177,10 @@ pub fn opus_packet_extensions_parse_ext(
 /// Returns the number of bytes written, or a negative error code.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn opus_packet_extensions_generate(
     output: &mut [u8],
     extensions: &[OpusExtensionData],
@@ -595,7 +610,10 @@ impl<'a> OpusExtensionIterator<'a> {
     /// Reset iterator state to the first extension.
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_reset
-    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "internals"),
+        allow(dead_code, reason = "used through `internals`")
+    )]
     pub(crate) fn reset(&mut self) {
         self.repeat_pos = 0;
         self.curr_pos = 0;
@@ -609,7 +627,10 @@ impl<'a> OpusExtensionIterator<'a> {
     /// Set an exclusive maximum frame index to return extensions for.
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_set_frame_max
-    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
+    #[cfg_attr(
+        not(feature = "internals"),
+        allow(dead_code, reason = "used through `internals`")
+    )]
     pub(crate) fn set_frame_max(&mut self, frame_max: i32) {
         self.frame_max = frame_max;
     }

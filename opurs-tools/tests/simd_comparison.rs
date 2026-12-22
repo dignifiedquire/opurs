@@ -3,7 +3,7 @@
 //! Run with: cargo test --release -p opurs-tools --test simd_comparison
 
 #![cfg(all(feature = "simd", target_arch = "x86_64"))]
-#![allow(non_snake_case)]
+#![allow(non_snake_case, reason = "mirrors the C parameters")]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 extern crate opurs;
