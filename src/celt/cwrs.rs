@@ -279,6 +279,29 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
     ],
 ];
 
+/// The values of [`PVQ_U_DATA2`] for up to 15 pulses, with `U(n, k)` at `[n][k]`.
+// All values the decoder reads for one dimension are neighbors here.
+static PVQ_U_COLUMNS: [[u32; 16]; 177] = compute_pvq_u_columns();
+
+/// Returns the columns of [`PVQ_U_DATA2`], with `u32::MAX` for values past the table.
+const fn compute_pvq_u_columns() -> [[u32; 16]; 177] {
+    let mut columns = [[u32::MAX; 16]; 177];
+    let mut n = 0;
+    while n < columns.len() {
+        let mut k = 0;
+        while k < columns[n].len() {
+            // `U` is symmetric, and each row holds the values from its own index on.
+            let (row, i) = if n < k { (n, k) } else { (k, n) };
+            if row < PVQ_U_DATA2.len() && i < PVQ_U_DATA2[row].len() {
+                columns[n][k] = PVQ_U_DATA2[row][i];
+            }
+            k += 1;
+        }
+        n += 1;
+    }
+    columns
+}
+
 /// Upstream C: celt/cwrs.c:CELT_PVQ_U (macro table lookup)
 #[inline(always)]
 fn pvq_u(n: u32, k: u32) -> u32 {
@@ -403,47 +426,57 @@ pub fn encode_pulses(y: &[i32], k: i32, enc: &mut EcEnc<'_>) {
     ec_enc_uint(enc, icwrs(n, y), pvq_v(n as u32, k as u32));
 }
 
-/// Returns the largest `k` in `0..k_end` with `U(k, n) <= i`, and that value.
+/// Decodes the pulses of dimension `n` into `y`, and leaves `k` and `i` for the dimensions below.
 ///
-/// `U(0, n)` is 0 for a positive `n`, so there always is one.
-#[inline]
-fn find_row(k_end: usize, n: usize, i: u32) -> (usize, u32) {
-    let rows = PVQ_U_DATA2.get(..k_end).unwrap_or_default();
-    for (k, row) in rows.iter().enumerate().rev() {
-        let Some(&p) = row.get(n) else { break };
-        if p <= i {
-            return (k, p);
+/// `u(k)` is `U(n, k)`. The energy of the pulses is added to `yy`.
+#[inline(always)]
+fn decode_dimension(
+    u: impl Fn(usize) -> u32,
+    n: usize,
+    k: &mut usize,
+    i: &mut u32,
+    y: &mut i32,
+    yy: &mut f32,
+) {
+    let k0 = *k;
+    let q = u(k0 + 1);
+    if k0 < n {
+        /*Are there any pulses in this dimension at all?*/
+        let p = u(k0);
+        if p <= *i && *i < q {
+            *i -= p;
+            *y = 0;
+            return;
         }
     }
-    search_past_table(k_end, |k| pvq_u(k as u32, n as u32), i)
-}
-
-/// Returns the largest `k` in `0..k_end` with `U(n, k) <= i`, and that value.
-///
-/// `U(n, 0)` is 0 for a positive `n`, so there always is one.
-#[inline]
-fn find_column(n: usize, k_end: usize, i: u32) -> (usize, u32) {
-    if let Some(row) = PVQ_U_DATA2.get(n)
-        && let Some(row) = row.get(..k_end)
-    {
-        for (k, &p) in row.iter().enumerate().rev() {
-            if p <= i {
-                return (k, p);
-            }
-        }
+    /*Are the pulses in this dimension negative?*/
+    let s = -((*i >= q) as i32);
+    *i = i.wrapping_sub(q & s as u32);
+    /*Count how many pulses were placed in this dimension.*/
+    if k0 < n {
+        *k = k0.wrapping_sub(1);
+    } else {
+        // The count is hard to predict here, so the first 4 candidates share one branch.
+        *k -= (0..4).map(|j| (u(k0 - j) > *i) as usize).sum::<usize>();
     }
-    search_past_table(k_end, |k| pvq_u(n as u32, k as u32), i)
+    while u(*k) > *i {
+        *k = k.wrapping_sub(1);
+    }
+    *i = i.wrapping_sub(u(*k));
+    let val = (k0 as i32 - *k as i32 + s) ^ s;
+    *y = val;
+    *yy += val as f32 * val as f32;
 }
 
-/// Searches as [`find_row`] and [`find_column`] do, for sizes past the table.
+/// Decodes the dimensions above 2 for sizes past the table, and returns `k`, `i` and the energy.
 #[cold]
 #[inline(never)]
-fn search_past_table(k_end: usize, u: impl Fn(usize) -> u32, i: u32) -> (usize, u32) {
-    (0..k_end)
-        .rev()
-        .map(|k| (k, u(k)))
-        .find(|&(_, p)| p <= i)
-        .unwrap_or_default()
+fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usize, u32, f32) {
+    let mut yy = 0.0;
+    for (n, y) in (3..=n).rev().zip(y) {
+        decode_dimension(|k| pvq_u(n as u32, k as u32), n, &mut k, &mut i, y, &mut yy);
+    }
+    (k, i, yy)
 }
 
 /// Upstream C: celt/cwrs.c:cwrsi
@@ -455,43 +488,22 @@ pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     let Some((y, last)) = y[..n].split_last_chunk_mut::<2>() else {
         return yy;
     };
-    for (n, y) in (3..=n).rev().zip(y) {
-        let k0 = k;
-        let p: u32;
-        let s: i32;
-        /*Lots of pulses case:*/
-        if k >= n {
-            /*Are the pulses in this dimension negative?*/
-            let u = load_pvq_u(n, k + 1);
-            s = -((i >= u) as i32);
-            i = i.wrapping_sub(u & s as u32);
-            /*Count how many pulses were placed in this dimension.*/
-            (k, p) = if load_pvq_u(n, n) > i {
-                find_row(n, n, i)
-            } else {
-                find_column(n, k + 1, i)
-            };
+    // No dimension below needs a value past `U(n, k + 1)`.
+    let (row, last_i) = (n.min(k + 1), n.max(k + 1));
+    if PVQ_U_DATA2.get(row).is_some_and(|row| last_i < row.len()) {
+        let mut dimensions = (3..=n).rev().zip(y);
+        while k >= 15
+            && let Some((n, y)) = dimensions.next()
+        {
+            let row = PVQ_U_DATA2[n];
+            decode_dimension(|k| row[k], n, &mut k, &mut i, y, &mut yy);
         }
-        /*Lots of dimensions case:*/
-        else {
-            /*Are there any pulses in this dimension at all?*/
-            let u = load_pvq_u(k, n);
-            let q = load_pvq_u(k + 1, n);
-            if u <= i && i < q {
-                i = i.wrapping_sub(u);
-                *y = 0;
-                continue;
-            }
-            /*Are the pulses in this dimension negative?*/
-            s = -((i >= q) as i32);
-            i = i.wrapping_sub(q & s as u32);
-            /*Count how many pulses were placed in this dimension.*/
-            (k, p) = find_row(k, n, i);
+        for (n, y) in dimensions {
+            let column = &PVQ_U_COLUMNS[n];
+            decode_dimension(|k| column[k & 15], n, &mut k, &mut i, y, &mut yy);
         }
-        i = i.wrapping_sub(p);
-        let val = ((k0 as i32 - k as i32 + s) ^ s) as i16;
-        *y = val as i32;
-        yy += val as f32 * val as f32;
+    } else {
+        (k, i, yy) = decode_past_table(n, k, i, y);
     }
     /*_n==2*/
     let p = (2 * k + 1) as u32;
@@ -522,6 +534,54 @@ pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut EcDec<'_>) -> f32 {
 #[cfg(test)]
 mod test {
     use std::fmt::Write;
+
+    use super::{PVQ_U_COLUMNS, PVQ_U_DATA2, cwrsi, icwrs, pvq_v};
+
+    #[test]
+    fn columns_hold_the_values_of_the_rows() {
+        let mut u = [[0u64; 16]; 177];
+        u[0][0] = 1;
+        u[1][1..].fill(1);
+        for n in 2..u.len() {
+            for k in 1..16 {
+                u[n][k] = u[n - 1][k] + u[n][k - 1] + u[n - 1][k - 1];
+            }
+        }
+        for (n, column) in PVQ_U_COLUMNS.iter().enumerate() {
+            for (k, &value) in column.iter().enumerate() {
+                let is_in_rows = PVQ_U_DATA2
+                    .get(n.min(k))
+                    .is_some_and(|row| n.max(k) < row.len());
+                let expected = if is_in_rows { u[n][k] } else { u32::MAX.into() };
+                assert_eq!(u64::from(value), expected, "U({n}, {k})");
+            }
+        }
+    }
+
+    #[test]
+    fn cwrsi_inverts_icwrs_past_the_table() {
+        for (n, k) in [
+            (20, 10),
+            (177, 1),
+            (200, 4),
+            (240, 3),
+            (3, 176),
+            (3, 300),
+            (4, 200),
+        ] {
+            let count = pvq_v(n, k);
+            for i in (0..count)
+                .step_by(count as usize / 500 + 1)
+                .chain([count - 1])
+            {
+                let mut y = vec![0; n as usize];
+                let energy = cwrsi(n as usize, k as i32, i, &mut y);
+                assert_eq!(y.iter().map(|y| y.unsigned_abs()).sum::<u32>(), k);
+                assert_eq!(energy, y.iter().map(|y| (y * y) as f32).sum::<f32>());
+                assert_eq!(icwrs(n as usize, &y), i, "n {n}, k {k}");
+            }
+        }
+    }
 
     #[test]
     fn pvq_u_table() {
