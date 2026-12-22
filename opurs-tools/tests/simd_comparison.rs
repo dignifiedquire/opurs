@@ -77,9 +77,10 @@ fn compare_celt_inner_prod_sse() {
             }
         }
     }
-    if mismatches > 0 {
-        panic!("celt_inner_prod_sse: {mismatches} mismatches out of 1600 tests");
-    }
+    assert!(
+        mismatches == 0,
+        "celt_inner_prod_sse: {mismatches} mismatches out of 1600 tests"
+    );
 }
 
 #[test]
@@ -121,9 +122,10 @@ fn compare_dual_inner_prod_sse() {
             }
         }
     }
-    if mismatches > 0 {
-        panic!("dual_inner_prod_sse: {mismatches} mismatches out of 1300 tests");
-    }
+    assert!(
+        mismatches == 0,
+        "dual_inner_prod_sse: {mismatches} mismatches out of 1300 tests"
+    );
 }
 
 #[test]
@@ -165,9 +167,10 @@ fn compare_xcorr_kernel_sse() {
             }
         }
     }
-    if mismatches > 0 {
-        panic!("xcorr_kernel_sse: {mismatches} mismatches out of 1200 tests");
-    }
+    assert!(
+        mismatches == 0,
+        "xcorr_kernel_sse: {mismatches} mismatches out of 1200 tests"
+    );
 }
 
 #[test]
@@ -239,9 +242,10 @@ fn compare_comb_filter_const_sse() {
             }
         }
     }
-    if mismatches > 0 {
-        panic!("comb_filter_const_sse: {mismatches} mismatches out of 42 tests");
-    }
+    assert!(
+        mismatches == 0,
+        "comb_filter_const_sse: {mismatches} mismatches out of 42 tests"
+    );
 }
 
 #[test]
@@ -281,9 +285,10 @@ fn compare_op_pvq_search_sse2() {
             }
         }
     }
-    if mismatches > 0 {
-        panic!("op_pvq_search_sse2: {mismatches} mismatches");
-    }
+    assert!(
+        mismatches == 0,
+        "op_pvq_search_sse2: {mismatches} mismatches"
+    );
 }
 
 #[test]
@@ -332,7 +337,8 @@ fn compare_celt_pitch_xcorr_avx2() {
             }
         }
     }
-    if mismatches > 0 {
-        panic!("celt_pitch_xcorr_avx2: {mismatches} mismatches out of 64 tests");
-    }
+    assert!(
+        mismatches == 0,
+        "celt_pitch_xcorr_avx2: {mismatches} mismatches out of 64 tests"
+    );
 }
