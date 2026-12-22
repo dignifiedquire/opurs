@@ -68,7 +68,7 @@ impl Dred {
 ///
 /// let rate = SampleRate::Hz16000;
 /// let mut encoder = Encoder::new(rate, Channels::Mono, Application::Voip)?;
-/// encoder.set_bitrate(Bitrate::BitsPerSecond(32_000));
+/// encoder.set_bitrate(Bitrate::try_from(32_000)?);
 /// encoder.set_dred_duration(DredDuration::try_from(10)?);
 /// encoder.set_packet_loss_perc(PacketLoss::try_from(20)?);
 ///

@@ -886,7 +886,7 @@ fn test_enc_api_inner() {
     cfgs += 6;
 
     // OPUS_SET_BITRATE / OPUS_GET_BITRATE
-    enc.set_bitrate(Bitrate::BitsPerSecond(1073741832));
+    enc.set_bitrate(Bitrate::try_from(1073741832).unwrap());
     cfgs += 1;
     let i = enc.bitrate();
     assert!(
@@ -894,15 +894,11 @@ fn test_enc_api_inner() {
         "bitrate after setting huge value = {i}, expected [256000, 1500000]"
     );
     cfgs += 1;
-    // Invalid non-positive explicit bitrate values are ignored (upstream CTL rejects them).
-    enc.set_bitrate(Bitrate::BitsPerSecond(256000));
-    let prev = enc.bitrate();
-    enc.set_bitrate(Bitrate::BitsPerSecond(0));
-    assert_eq!(enc.bitrate(), prev);
+    assert_eq!(Bitrate::try_from(0), Err(Error::BadArg));
     assert_eq!(Bitrate::try_from(-12345), Err(Error::BadArg));
-    enc.set_bitrate(Bitrate::BitsPerSecond(500));
+    enc.set_bitrate(Bitrate::try_from(500).unwrap());
     assert_eq!(enc.bitrate(), 500);
-    enc.set_bitrate(Bitrate::BitsPerSecond(256000));
+    enc.set_bitrate(Bitrate::try_from(256000).unwrap());
     assert_eq!(enc.bitrate(), 256000);
     println!("    OPUS_SET_BITRATE ............................. OK.");
     println!("    OPUS_GET_BITRATE ............................. OK.");
