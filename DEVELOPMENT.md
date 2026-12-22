@@ -110,7 +110,7 @@ cargo run --release -p opurs-tools --bin opus_demo -- \
 
 ```
 
-`--backend c` runs the C reference instead of opurs.
+`--backend c` runs the C reference instead of opurs. The options are upstream's as `--` long options, so `-max_payload` is `--max-payload`, and `-16`, `-24` and `-f32` are `--format 16`, `--format 24` and `--format f32`.
 
 ### opus_multistream_demo
 
