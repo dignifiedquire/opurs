@@ -5,8 +5,8 @@
 use crate::{
     arch::Arch,
     celt::bands::{
-        SPREAD_AGGRESSIVE, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies, haar1,
-        hysteresis_decision, normalise_bands, quant_all_bands, spreading_decision,
+        BAND_SCRATCH_LEN, SPREAD_AGGRESSIVE, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies,
+        haar1, hysteresis_decision, normalise_bands, quant_all_bands, spreading_decision,
     },
 };
 
@@ -3686,6 +3686,7 @@ pub fn celt_encode_with_ec<'b>(
 
     // Residual quantisation
     let mut collapse_masks = [0u8; MAX_C_BANDS];
+    let mut band_scratch = [0.0f32; BAND_SCRATCH_LEN];
 
     #[cfg(feature = "qext")]
     let ext_total_bits = if qext_bytes > 0 {
@@ -3720,6 +3721,7 @@ pub fn celt_encode_with_ec<'b>(
             st.complexity,
             st.arch,
             st.disable_inv,
+            &mut band_scratch,
             #[cfg(feature = "qext")]
             &mut ext_enc,
             #[cfg(feature = "qext")]
@@ -3754,6 +3756,7 @@ pub fn celt_encode_with_ec<'b>(
             st.complexity,
             st.arch,
             st.disable_inv,
+            &mut band_scratch,
             #[cfg(feature = "qext")]
             &mut ext_enc,
             #[cfg(feature = "qext")]
@@ -3837,6 +3840,7 @@ pub fn celt_encode_with_ec<'b>(
                     st.complexity,
                     st.arch,
                     st.disable_inv,
+                    &mut band_scratch,
                     &mut dummy_enc,
                     &zeros,
                     0,
@@ -3867,6 +3871,7 @@ pub fn celt_encode_with_ec<'b>(
                     st.complexity,
                     st.arch,
                     st.disable_inv,
+                    &mut band_scratch,
                     &mut dummy_enc,
                     &zeros,
                     0,

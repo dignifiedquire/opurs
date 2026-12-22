@@ -5,6 +5,8 @@
 
 use core::arch::aarch64::*;
 
+use crate::celt::float_cast::{CELT_SIG_SCALE, celt_float2int16_scalar};
+
 /// Loads `v[i..i + 4]`.
 #[inline(always)]
 fn ld1q(v: &[f32], i: usize) -> float32x4_t {
@@ -19,6 +21,14 @@ fn st1q(v: &mut [f32], i: usize, a: float32x4_t) {
     let v = &mut v[i..i + 4];
     // SAFETY: `v` holds the 4 floats the store writes.
     unsafe { vst1q_f32(v.as_mut_ptr(), a) }
+}
+
+/// Stores `a` into `v[i..i + 8]`.
+#[inline(always)]
+fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
+    let v = &mut v[i..i + 8];
+    // SAFETY: `v` holds the 8 integers the store writes.
+    unsafe { vst1q_s16(v.as_mut_ptr(), a) }
 }
 
 /// NEON implementation of `xcorr_kernel`.
@@ -243,4 +253,21 @@ pub fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize
         xcorr[i as usize] = unsafe { celt_inner_prod_neon(x, &y[i as usize..], len) };
         i += 1;
     }
+}
+
+/// NEON implementation of `celt_float2int16`.
+/// Port of `celt/arm/celt_neon_intr.c:celt_float2int16_neon`.
+#[target_feature(enable = "neon")]
+pub fn celt_float2int16_neon(input: &[f32], output: &mut [i16]) {
+    let convert = |x: float32x4_t| vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(x, CELT_SIG_SCALE)));
+    // The scalar form rounds ties differently, so the blocks must be C's 16 samples long.
+    let mut inputs = input.chunks_exact(16);
+    let mut outputs = output.chunks_exact_mut(16);
+    for (x, y) in (&mut inputs).zip(&mut outputs) {
+        let y0 = vcombine_s16(convert(ld1q(x, 0)), convert(ld1q(x, 4)));
+        let y8 = vcombine_s16(convert(ld1q(x, 8)), convert(ld1q(x, 12)));
+        st1q_s16(y, 0, y0);
+        st1q_s16(y, 8, y8);
+    }
+    celt_float2int16_scalar(inputs.remainder(), outputs.into_remainder());
 }

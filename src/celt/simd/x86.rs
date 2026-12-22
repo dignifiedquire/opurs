@@ -8,6 +8,8 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
+use crate::celt::float_cast::{CELT_SIG_SCALE, celt_float2int16_scalar};
+
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
 #[inline]
@@ -75,6 +77,15 @@ fn storeu_ps(v: &mut [f32], i: usize, a: __m128) {
     let v = &mut v[i..i + 4];
     // SAFETY: `v` holds the 4 floats the unaligned store writes.
     unsafe { _mm_storeu_ps(v.as_mut_ptr(), a) }
+}
+
+/// Stores `a` into `v[i..i + 8]`.
+#[target_feature(enable = "sse2")]
+#[inline]
+fn storeu_epi16(v: &mut [i16], i: usize, a: __m128i) {
+    let v = &mut v[i..i + 8];
+    // SAFETY: `v` holds the 8 integers the unaligned store writes.
+    unsafe { _mm_storeu_si128(v.as_mut_ptr() as *mut __m128i, a) }
 }
 
 /// SSE implementation of `xcorr_kernel`.
@@ -626,4 +637,28 @@ pub fn comb_filter_const_inplace_sse(
     }
 
     // Intentionally no scalar tail: upstream SSE path only processes i < N-3.
+}
+
+/// SSE2 implementation of `celt_float2int16`, equal to the scalar form for every input.
+///
+/// Upstream has no x86 kernel for this conversion.
+#[target_feature(enable = "sse2")]
+pub fn celt_float2int16_sse2(input: &[f32], output: &mut [i16]) {
+    let scale = _mm_set1_ps(CELT_SIG_SCALE);
+    let low = _mm_set1_ps(-32768.0);
+    let high = _mm_set1_ps(32767.0);
+    let convert = |x: __m128| {
+        // `_mm_max_ps` returns its second operand for NaN, so NaN becomes `low` as in the scalar
+        // form.
+        let x = _mm_max_ps(_mm_mul_ps(x, scale), low);
+        _mm_cvtps_epi32(_mm_min_ps(x, high))
+    };
+    let mut inputs = input.chunks_exact(8);
+    let mut outputs = output.chunks_exact_mut(8);
+    for (x, y) in (&mut inputs).zip(&mut outputs) {
+        let y0 = convert(loadu_ps(x, 0));
+        let y4 = convert(loadu_ps(x, 4));
+        storeu_epi16(y, 0, _mm_packs_epi32(y0, y4));
+    }
+    celt_float2int16_scalar(inputs.remainder(), outputs.into_remainder());
 }
