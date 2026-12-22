@@ -386,7 +386,13 @@ mod rust_backend {
 
         #[cfg(feature = "dred")]
         fn dred_decoder_create() -> Result<Self::DredDecoder, i32> {
-            opurs::OpusDREDDecoder::create().map_err(i32::from)
+            #[cfg(feature = "builtin-weights")]
+            return opurs::OpusDREDDecoder::create().map_err(i32::from);
+            // C built with a weights file also returns a decoder without a model.
+            #[cfg(not(feature = "builtin-weights"))]
+            {
+                Ok(opurs::OpusDREDDecoder::new())
+            }
         }
 
         #[cfg(feature = "dred")]
