@@ -514,7 +514,8 @@ fn compute_mask_metrics<const C: usize>(
     array::from_fn(|c| {
         // As a compromise with the old transient detector, frame energy is the
         // geometric mean of total energy and half the local max.
-        let mean = celt_sqrt((total[c] * max[c]) * 0.5f32 * len2 as f32);
+        // C's `.5` is a double, so the scaling and the root are in double precision.
+        let mean = (f64::from(total[c] * max[c]) * 0.5 * (len2 as f64)).sqrt() as f32;
         // Inverse of mean energy (floating-point equivalent of Q15+6 path).
         let norm = len2 as f32 / (1e-15f32 + mean);
         // NaNs here indicate severe upstream-state corruption.
