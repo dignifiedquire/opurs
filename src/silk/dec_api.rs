@@ -66,6 +66,12 @@ pub struct silk_decoder {
     pub prev_decode_only_middle: bool,
     #[cfg(feature = "osce")]
     pub osce_model: crate::dnn::osce::OSCEModel,
+    /// Scratch for the enhancement of both channels, allocated when enhancement first runs.
+    #[cfg(feature = "osce")]
+    pub osce_scratch: Vec<f32>,
+    /// Scratch for the bandwidth extension of both channels, allocated when it is first enabled.
+    #[cfg(feature = "osce")]
+    pub osce_bwe_scratch: Vec<f32>,
 }
 pub fn silk_init_decoder() -> silk_decoder {
     silk_decoder {
@@ -76,6 +82,10 @@ pub fn silk_init_decoder() -> silk_decoder {
         prev_decode_only_middle: false,
         #[cfg(feature = "osce")]
         osce_model: crate::dnn::osce::OSCEModel::default(),
+        #[cfg(feature = "osce")]
+        osce_scratch: Vec::new(),
+        #[cfg(feature = "osce")]
+        osce_bwe_scratch: Vec::new(),
     }
 }
 
@@ -110,6 +120,17 @@ pub fn silk_decode(
     let mut lbrr_symbol: i32;
     let mut ms_pred_q13: [i32; 2] = [0, 0];
     let ps_dec = dec_state;
+    // Enhancement and bandwidth extension get their scratch the first time they are enabled.
+    #[cfg(feature = "osce")]
+    {
+        use crate::dnn::osce::{OSCE_BWE_SCRATCH_SIZE, OSCE_METHOD_NONE, OSCE_SCRATCH_SIZE};
+        if dec_control.osce_method != OSCE_METHOD_NONE && ps_dec.osce_scratch.is_empty() {
+            ps_dec.osce_scratch = vec![0.0; OSCE_SCRATCH_SIZE];
+        }
+        if dec_control.enable_osce_bwe && ps_dec.osce_bwe_scratch.is_empty() {
+            ps_dec.osce_bwe_scratch = vec![0.0; OSCE_BWE_SCRATCH_SIZE];
+        }
+    }
     let channel_state = &mut ps_dec.channel_state;
 
     debug_assert!(dec_control.n_channels_internal == 1 || dec_control.n_channels_internal == 2);
@@ -355,6 +376,8 @@ pub fn silk_decode(
                 lpcnet_ch,
                 #[cfg(feature = "osce")]
                 &ps_dec.osce_model,
+                #[cfg(feature = "osce")]
+                &mut ps_dec.osce_scratch,
                 arch,
             );
             ret += err;
@@ -429,6 +452,7 @@ pub fn silk_decode(
                     resample_out,
                     resample_input,
                     n_samples_out_dec as usize,
+                    &mut ps_dec.osce_bwe_scratch,
                     arch,
                 );
 
@@ -459,6 +483,7 @@ pub fn silk_decode(
                         &mut resamp_buffer,
                         resample_input,
                         n_samples_out_dec as usize,
+                        &mut ps_dec.osce_bwe_scratch,
                         arch,
                     );
                     osce_bwe_cross_fade_10ms(resample_out, &resamp_buffer, 480);

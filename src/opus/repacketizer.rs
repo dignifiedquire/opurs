@@ -33,7 +33,8 @@ pub struct Repacketizer {
     data: Vec<u8>,
     len: [i16; 48],
     framesize: i32,
-    paddings: [Option<Vec<u8>>; 48],
+    // Each padding is a range of `data`.
+    paddings: [Option<Range<usize>>; 48],
     padding_nb_frames: [u8; 48],
 }
 
@@ -61,6 +62,14 @@ impl Repacketizer {
     /// Upstream C: src/repacketizer.c:opus_repacketizer_create
     pub fn new() -> Repacketizer {
         Repacketizer::default()
+    }
+
+    /// Creates an empty repacketizer with room for `bytes` of queued packets.
+    pub(crate) fn with_capacity(bytes: usize) -> Repacketizer {
+        Repacketizer {
+            data: Vec::with_capacity(bytes),
+            ..Repacketizer::default()
+        }
     }
 
     /// Drops every queued frame.
@@ -161,6 +170,8 @@ impl Repacketizer {
         }
 
         let base = self.nb_frames as usize;
+        // The parser's offsets point into this packet, so they move with its copy.
+        let offset = self.data.len();
         if padding_len > 0 {
             if packet_offset < padding_len
                 || packet_offset < 0
@@ -170,14 +181,12 @@ impl Repacketizer {
             }
             let end = packet_offset as usize;
             let start = end - padding_len as usize;
-            self.paddings[base] = Some(data[start..end].to_vec());
+            self.paddings[base] = Some(offset + start..offset + end);
         } else {
             self.paddings[base] = None;
         }
         self.padding_nb_frames[base] = num_frames as u8;
 
-        // The parser wrote frame offsets into this packet, so they move with its copy.
-        let offset = self.data.len();
         let end = (packet_offset.max(0) as usize).min(data.len());
         self.data.extend_from_slice(&data[..end]);
         for frame in &mut self.frames[base..base + num_frames as usize] {
@@ -240,12 +249,12 @@ impl Repacketizer {
         let mut all_extensions: Vec<OpusExtensionData> = extensions.to_vec();
         for frame_idx in begin..end {
             let slot = frame_idx as usize;
-            if let Some(ref padding) = self.paddings[slot] {
+            if let Some(padding) = self.paddings[slot].clone() {
                 if self.padding_nb_frames[slot] == 0 {
                     continue;
                 }
                 let mut frame_exts = match crate::opus::extensions::opus_packet_extensions_parse(
-                    padding,
+                    &self.data[padding],
                     i32::MAX,
                     self.padding_nb_frames[slot] as i32,
                 ) {
