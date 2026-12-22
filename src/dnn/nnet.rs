@@ -101,7 +101,13 @@ fn vec_swish(y: &mut [f32], x: &[f32], n: usize, arch: Arch) {
 /// Apply activation function in-place or from input to output.
 ///
 /// Upstream C: dnn/nnet_arch.h:compute_activation_
-fn compute_activation_c(output: &mut [f32], input: &[f32], n: usize, activation: i32, arch: Arch) {
+pub fn compute_activation(
+    output: &mut [f32],
+    input: &[f32],
+    n: usize,
+    activation: i32,
+    arch: Arch,
+) {
     match activation {
         ACTIVATION_SIGMOID => vec_sigmoid(&mut output[..n], &input[..n], arch),
         ACTIVATION_TANH => vec_tanh(&mut output[..n], &input[..n], arch),
@@ -127,44 +133,6 @@ fn compute_activation_c(output: &mut [f32], input: &[f32], n: usize, activation:
             }
         }
     }
-}
-
-/// Apply activation function with RTCD backend dispatch.
-///
-/// Upstream C RTCD tables:
-/// - dnn/x86/x86_dnn_map.c:DNN_COMPUTE_ACTIVATION_IMPL
-/// - dnn/arm/arm_dnn_map.c:DNN_COMPUTE_ACTIVATION_IMPL
-pub fn compute_activation(
-    output: &mut [f32],
-    input: &[f32],
-    n: usize,
-    activation: i32,
-    arch: Arch,
-) {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    {
-        if arch.has_avx2() {
-            return x86_rtcd::compute_activation_avx2(output, input, n, activation, arch);
-        }
-        if arch.has_sse4_1() {
-            return x86_rtcd::compute_activation_sse4_1(output, input, n, activation, arch);
-        }
-        if arch.has_sse2() {
-            return x86_rtcd::compute_activation_sse2(output, input, n, activation, arch);
-        }
-    }
-
-    #[cfg(target_arch = "aarch64")]
-    {
-        if arch.has_dotprod() {
-            return arm_rtcd::compute_activation_dotprod(output, input, n, activation, arch);
-        }
-        if arch.has_neon() {
-            return arm_rtcd::compute_activation_neon(output, input, n, activation, arch);
-        }
-    }
-
-    compute_activation_c(output, input, n, activation, arch)
 }
 
 /// Scales the exponentials `y` of a softmax to sum to one.
@@ -206,7 +174,7 @@ fn compute_activation_inplace(x: &mut [f32], n: usize, activation: i32, arch: Ar
 /// Dispatches to float sgemv or int8 cgemv depending on which weights are present.
 ///
 /// Upstream C: dnn/nnet_arch.h:compute_linear_
-fn compute_linear_c(linear: &LinearLayer, out: &mut [f32], input: &[f32], arch: Arch) {
+pub fn compute_linear(linear: &LinearLayer, out: &mut [f32], input: &[f32], arch: Arch) {
     let m = linear.nb_inputs;
     let n = linear.nb_outputs;
     let mut used_int8_path = false;
@@ -260,38 +228,6 @@ fn compute_linear_c(linear: &LinearLayer, out: &mut [f32], input: &[f32], arch: 
             out[i + 2 * m] += linear.diag[i + 2 * m] * input[i];
         }
     }
-}
-
-/// Compute affine transform with RTCD backend dispatch.
-///
-/// Upstream C RTCD tables:
-/// - dnn/x86/x86_dnn_map.c:DNN_COMPUTE_LINEAR_IMPL
-/// - dnn/arm/arm_dnn_map.c:DNN_COMPUTE_LINEAR_IMPL
-pub fn compute_linear(linear: &LinearLayer, out: &mut [f32], input: &[f32], arch: Arch) {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    {
-        if arch.has_avx2() {
-            return x86_rtcd::compute_linear_avx2(linear, out, input, arch);
-        }
-        if arch.has_sse4_1() {
-            return x86_rtcd::compute_linear_sse4_1(linear, out, input, arch);
-        }
-        if arch.has_sse2() {
-            return x86_rtcd::compute_linear_sse2(linear, out, input, arch);
-        }
-    }
-
-    #[cfg(target_arch = "aarch64")]
-    {
-        if arch.has_dotprod() {
-            return arm_rtcd::compute_linear_dotprod(linear, out, input, arch);
-        }
-        if arch.has_neon() {
-            return arm_rtcd::compute_linear_neon(linear, out, input, arch);
-        }
-    }
-
-    compute_linear_c(linear, out, input, arch)
 }
 
 // --- High-level layer operations ---
@@ -523,8 +459,11 @@ fn conv2d_3x3_float(
 
 /// Compute Conv2D layer with temporal memory.
 ///
+/// `in_buf` holds the layer's input history while it runs, `ktime` frames of
+/// `in_channels * (height + kheight - 1)` values.
+///
 /// Upstream C: dnn/nnet_arch.h:compute_conv2d_
-fn compute_conv2d_c(
+pub fn compute_conv2d(
     conv: &Conv2dLayer,
     out: &mut [f32],
     mem: &mut [f32],
@@ -580,264 +519,6 @@ fn compute_conv2d_c(
 
     for i in 0..conv.out_channels {
         compute_activation_inplace(&mut out[i * hstride..], height, activation, arch);
-    }
-}
-
-/// Compute Conv2D layer with RTCD backend dispatch.
-///
-/// `in_buf` holds the layer's input history while it runs, `ktime` frames of
-/// `in_channels * (height + kheight - 1)` values.
-///
-/// Upstream C RTCD tables:
-/// - dnn/x86/x86_dnn_map.c:DNN_COMPUTE_CONV2D_IMPL
-/// - dnn/arm/arm_dnn_map.c:DNN_COMPUTE_CONV2D_IMPL
-pub fn compute_conv2d(
-    conv: &Conv2dLayer,
-    out: &mut [f32],
-    mem: &mut [f32],
-    input: &[f32],
-    height: usize,
-    hstride: usize,
-    activation: i32,
-    in_buf: &mut [f32],
-    arch: Arch,
-) {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    {
-        if arch.has_avx2() {
-            return x86_rtcd::compute_conv2d_avx2(
-                conv, out, mem, input, height, hstride, activation, in_buf, arch,
-            );
-        }
-        if arch.has_sse4_1() {
-            return x86_rtcd::compute_conv2d_sse4_1(
-                conv, out, mem, input, height, hstride, activation, in_buf, arch,
-            );
-        }
-        if arch.has_sse2() {
-            return x86_rtcd::compute_conv2d_sse2(
-                conv, out, mem, input, height, hstride, activation, in_buf, arch,
-            );
-        }
-    }
-
-    #[cfg(target_arch = "aarch64")]
-    {
-        if arch.has_dotprod() {
-            return arm_rtcd::compute_conv2d_dotprod(
-                conv, out, mem, input, height, hstride, activation, in_buf, arch,
-            );
-        }
-        if arch.has_neon() {
-            return arm_rtcd::compute_conv2d_neon(
-                conv, out, mem, input, height, hstride, activation, in_buf, arch,
-            );
-        }
-    }
-
-    compute_conv2d_c(
-        conv, out, mem, input, height, hstride, activation, in_buf, arch,
-    )
-}
-
-// RTCD backend shims mirroring upstream x86/arm map tables.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-mod x86_rtcd {
-    use super::*;
-
-    #[inline]
-    pub(super) fn compute_activation_sse2(
-        output: &mut [f32],
-        input: &[f32],
-        n: usize,
-        activation: i32,
-        arch: Arch,
-    ) {
-        compute_activation_c(output, input, n, activation, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_activation_sse4_1(
-        output: &mut [f32],
-        input: &[f32],
-        n: usize,
-        activation: i32,
-        arch: Arch,
-    ) {
-        compute_activation_c(output, input, n, activation, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_activation_avx2(
-        output: &mut [f32],
-        input: &[f32],
-        n: usize,
-        activation: i32,
-        arch: Arch,
-    ) {
-        compute_activation_c(output, input, n, activation, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_linear_sse2(
-        linear: &LinearLayer,
-        out: &mut [f32],
-        input: &[f32],
-        arch: Arch,
-    ) {
-        compute_linear_c(linear, out, input, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_linear_sse4_1(
-        linear: &LinearLayer,
-        out: &mut [f32],
-        input: &[f32],
-        arch: Arch,
-    ) {
-        compute_linear_c(linear, out, input, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_linear_avx2(
-        linear: &LinearLayer,
-        out: &mut [f32],
-        input: &[f32],
-        arch: Arch,
-    ) {
-        compute_linear_c(linear, out, input, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_conv2d_sse2(
-        conv: &Conv2dLayer,
-        out: &mut [f32],
-        mem: &mut [f32],
-        input: &[f32],
-        height: usize,
-        hstride: usize,
-        activation: i32,
-        in_buf: &mut [f32],
-        arch: Arch,
-    ) {
-        compute_conv2d_c(
-            conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
-    }
-
-    #[inline]
-    pub(super) fn compute_conv2d_sse4_1(
-        conv: &Conv2dLayer,
-        out: &mut [f32],
-        mem: &mut [f32],
-        input: &[f32],
-        height: usize,
-        hstride: usize,
-        activation: i32,
-        in_buf: &mut [f32],
-        arch: Arch,
-    ) {
-        compute_conv2d_c(
-            conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
-    }
-
-    #[inline]
-    pub(super) fn compute_conv2d_avx2(
-        conv: &Conv2dLayer,
-        out: &mut [f32],
-        mem: &mut [f32],
-        input: &[f32],
-        height: usize,
-        hstride: usize,
-        activation: i32,
-        in_buf: &mut [f32],
-        arch: Arch,
-    ) {
-        compute_conv2d_c(
-            conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
-    }
-}
-
-#[cfg(target_arch = "aarch64")]
-mod arm_rtcd {
-    use super::*;
-
-    #[inline]
-    pub(super) fn compute_activation_neon(
-        output: &mut [f32],
-        input: &[f32],
-        n: usize,
-        activation: i32,
-        arch: Arch,
-    ) {
-        compute_activation_c(output, input, n, activation, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_activation_dotprod(
-        output: &mut [f32],
-        input: &[f32],
-        n: usize,
-        activation: i32,
-        arch: Arch,
-    ) {
-        compute_activation_c(output, input, n, activation, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_linear_neon(
-        linear: &LinearLayer,
-        out: &mut [f32],
-        input: &[f32],
-        arch: Arch,
-    ) {
-        compute_linear_c(linear, out, input, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_linear_dotprod(
-        linear: &LinearLayer,
-        out: &mut [f32],
-        input: &[f32],
-        arch: Arch,
-    ) {
-        compute_linear_c(linear, out, input, arch)
-    }
-
-    #[inline]
-    pub(super) fn compute_conv2d_neon(
-        conv: &Conv2dLayer,
-        out: &mut [f32],
-        mem: &mut [f32],
-        input: &[f32],
-        height: usize,
-        hstride: usize,
-        activation: i32,
-        in_buf: &mut [f32],
-        arch: Arch,
-    ) {
-        compute_conv2d_c(
-            conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
-    }
-
-    #[inline]
-    pub(super) fn compute_conv2d_dotprod(
-        conv: &Conv2dLayer,
-        out: &mut [f32],
-        mem: &mut [f32],
-        input: &[f32],
-        height: usize,
-        hstride: usize,
-        activation: i32,
-        in_buf: &mut [f32],
-        arch: Arch,
-    ) {
-        compute_conv2d_c(
-            conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
     }
 }
 
