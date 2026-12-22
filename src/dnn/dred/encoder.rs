@@ -178,8 +178,7 @@ fn filter_df2t(
 /// Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
 #[allow(clippy::excessive_precision)]
 // Keep upstream numeric literals bit-exact.
-// Out of line, as in C, so the downmix buffer stays off the stack of the feature analysis.
-#[inline(never)]
+#[inline(never)] // Out of line, as in C, so the feature analysis does not carry its buffer.
 fn dred_convert_to_16k(
     fs: i32,
     channels: i32,

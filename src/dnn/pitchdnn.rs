@@ -135,7 +135,7 @@ pub struct PitchDNNState {
     pub xcorr_mem1: Vec<f32>,
     pub xcorr_mem2: Vec<f32>,
     pub xcorr_mem3: Vec<f32>,
-    /// Scratch of [`compute_pitchdnn`], kept here to spare the stack.
+    /// Scratch of [`compute_pitchdnn`].
     conv1_tmp1: Vec<f32>,
     conv1_tmp2: Vec<f32>,
     conv2d_in: Vec<f32>,

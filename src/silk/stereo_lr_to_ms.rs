@@ -17,8 +17,7 @@ use crate::silk::{
 /// (_i.e., they include 2 history samples at index 0..1, frame at 2..frame_length+1).
 /// Total length must be `frame_length + 2`.
 /// Upstream c: silk/stereo_LR_to_MS.c:silk_stereo_LR_to_MS
-// Out of line, as in C, so its buffers stay off the stack of mono encodes.
-#[inline(never)]
+#[inline(never)] // Out of line, as in C, so mono encodes do not carry its buffers.
 pub fn silk_stereo_lr_to_ms(
     state: &mut stereo_enc_state,
     x1: &mut [i16],

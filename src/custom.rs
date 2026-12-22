@@ -35,7 +35,7 @@ pub enum Header {
 #[derive(Clone)]
 pub struct Encoder {
     celt: OpusCustomEncoder,
-    /// Samples converted to float, kept here to spare the stack.
+    /// Scratch for samples converted to float.
     buf: Vec<f32>,
 }
 
@@ -185,7 +185,7 @@ impl Encoder {
 #[derive(Clone)]
 pub struct Decoder {
     celt: OpusCustomDecoder,
-    /// Decoded float samples, kept here to spare the stack.
+    /// Scratch for decoded float samples.
     buf: Vec<f32>,
 }
 

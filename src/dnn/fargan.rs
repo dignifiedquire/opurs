@@ -345,7 +345,7 @@ pub struct FARGANState {
     pub gru2_state: Vec<f32>,
     pub gru3_state: Vec<f32>,
     pub last_period: i32,
-    /// Scratch for the skip connections, kept here to spare the stack.
+    /// Scratch for the skip connections.
     skip_cat: Vec<f32>,
 }
 
