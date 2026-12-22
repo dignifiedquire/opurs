@@ -19,8 +19,8 @@ esac
 
 clone=$(mktemp -d)
 trap 'rm -rf "$clone"' EXIT
-# The checkout downloads only the files it writes.
-git clone -q --filter=blob:none --no-checkout -c core.autocrlf=false "$repo" "$clone"
-git -C "$clone" checkout -q "$commit" -- "$files"
+git init -q "$clone"
+git -C "$clone" fetch -q --depth 1 "$repo" "$commit"
+git -C "$clone" -c core.autocrlf=false checkout -q FETCH_HEAD -- "$files"
 mkdir -p "$dest"
 cp "$clone/$files"/* "$dest/"
