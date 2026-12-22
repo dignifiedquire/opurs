@@ -697,6 +697,9 @@ fn run<B: OpusBackendTrait>(
                 }
             }
             if random_fec && random.next() % 30 == 0 {
+                // Upstream's `OPUS_SET_INBAND_FEC` evaluates its argument twice, so it draws twice
+                // and keeps the second draw.
+                random.next();
                 B::enc_set_inband_fec(enc, i32::from(random.next() % 4 == 0));
             }
         }
