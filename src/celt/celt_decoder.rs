@@ -448,7 +448,7 @@ fn deemphasis_stereo_simple(
 ///
 /// Upstream C: celt/celt_decoder.c:deemphasis
 #[inline]
-fn deemphasis(
+pub fn deemphasis(
     decode_mem: &[f32],
     chan_stride: usize,
     offset: usize,

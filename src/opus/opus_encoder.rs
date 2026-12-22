@@ -972,7 +972,7 @@ fn silk_biquad_float(
     }
 }
 /// Upstream C: src/opus_encoder.c:hp_cutoff
-fn hp_cutoff(
+pub fn hp_cutoff(
     in_0: &[f32],
     cutoff_hz: i32,
     out: &mut [f32],
@@ -1016,7 +1016,7 @@ fn hp_cutoff(
     }
 }
 /// Upstream C: src/opus_encoder.c:dc_reject
-fn dc_reject(
+pub fn dc_reject(
     in_0: &[f32],
     cutoff_hz: i32,
     out: &mut [f32],
