@@ -1764,36 +1764,56 @@ fn dynalloc_analysis(
     *tot_boost_ = tot_boost;
     max_depth
 }
+/// Lags the tone detector correlates a frame at: none, and the powers of two up to twice its
+/// longest delay.
+const TONE_LAGS: usize = if cfg!(feature = "qext") { 9 } else { 8 };
+
+/// Values past a frame [`correlate_delays`] reads and ignores.
+const TONE_PADDING: usize = 1 << (TONE_LAGS - 2);
+
+/// Sums the products of the `len` samples in `x` with themselves for every delay the tone detector
+/// may try, each twice the one before.
+///
+/// Each delay has the sums at a lag of zero, of the delay and of twice the delay.
+// Every sum waits for its own previous value, so all of them together take as long as one.
+fn correlate_delays(x: &[f32], len: usize) -> [[f32; 3]; TONE_LAGS - 2] {
+    let delayed: [&[f32]; TONE_LAGS] = array::from_fn(|k| &x[(1 << k) >> 1..][..len]);
+    let mut sums = [0.0f32; TONE_LAGS];
+    let mut correlations = [[0.0f32; 3]; TONE_LAGS - 2];
+    let mut start = 0;
+    for (k, correlations) in correlations.iter_mut().enumerate().rev() {
+        let end = len.saturating_sub(2 << k);
+        for i in start..end {
+            for (sum, delayed) in sums.iter_mut().zip(delayed) {
+                *sum += x[i] * delayed[i];
+            }
+        }
+        *correlations = [sums[0], sums[k + 1], sums[k + 2]];
+        start = end;
+    }
+    correlations
+}
+
 /// 2nd-order LPC analysis using the forward/backward covariance method.
+///
+/// `correlations` holds the sums [`correlate_delays`] returns for `delay`.
+///
 /// Returns `true` on failure (ill-conditioned).
 ///
 /// Upstream C: celt/celt_encoder.c:tone_lpc
-fn tone_lpc(x: &[f32], len: usize, delay: usize, lpc: &mut [f32; 2]) -> bool {
-    debug_assert!(len > 2 * delay);
-    // Compute forward correlations.
-    let mut r00: f32 = 0.0;
-    let mut r01: f32 = 0.0;
-    let mut r02: f32 = 0.0;
-    for i in 0..len - 2 * delay {
-        r00 += x[i] * x[i];
-        r01 += x[i] * x[i + delay];
-        r02 += x[i] * x[i + 2 * delay];
-    }
-    let mut edges: f32 = 0.0;
+fn tone_lpc(x: &[f32], delay: usize, correlations: [f32; 3], lpc: &mut [f32; 2]) -> bool {
+    let [r00, r01, r02] = correlations;
+    let [head0, head1] = [&x[..delay], &x[delay..][..delay]];
+    let [tail0, tail1] = [&x[x.len() - 2 * delay..][..delay], &x[x.len() - delay..]];
+    let mut edges = [0.0f32; 3];
     for i in 0..delay {
-        edges += x[len + i - 2 * delay] * x[len + i - 2 * delay] - x[i] * x[i];
+        edges[0] += tail0[i] * tail0[i] - head0[i] * head0[i];
+        edges[1] += tail1[i] * tail1[i] - head1[i] * head1[i];
+        edges[2] += tail0[i] * tail1[i] - head0[i] * head1[i];
     }
-    let r11 = r00 + edges;
-    edges = 0.0;
-    for i in 0..delay {
-        edges += x[len + i - delay] * x[len + i - delay] - x[i + delay] * x[i + delay];
-    }
-    let r22 = r11 + edges;
-    edges = 0.0;
-    for i in 0..delay {
-        edges += x[len + i - 2 * delay] * x[len + i - delay] - x[i] * x[i + delay];
-    }
-    let r12 = r01 + edges;
+    let r11 = r00 + edges[0];
+    let r22 = r11 + edges[1];
+    let r12 = r01 + edges[2];
     // Reverse and sum to get the backward contribution.
     // C: R00=r00+r22, R01=r01+r12, R11=2*r11, R02=2*r02, R12=r12+r01, R22=r00+r22
     // Note: R01 == R12, R00 == R22.
@@ -1830,7 +1850,7 @@ fn tone_lpc(x: &[f32], len: usize, delay: usize, lpc: &mut [f32; 2]) -> bool {
 }
 
 /// Detects pure or nearly pure tones to prevent them from causing
-/// problems with the encoder. `scratch` holds at least `n_i32` values.
+/// problems with the encoder. `scratch` holds at least `n_i32 + TONE_PADDING` values.
 ///
 /// Upstream C: celt/celt_encoder.c:tone_detect
 fn tone_detect(
@@ -1844,22 +1864,23 @@ fn tone_detect(
     let n = n_i32 as usize;
     let mut delay: usize = 1;
     let mut lpc = [0.0f32; 2];
+    let padded = &mut scratch[..n + TONE_PADDING];
     // C's shifts are no-ops in the float build, so stereo sums the channels.
-    let x = if coded_channels == 2 {
-        let sum = &mut scratch[..n];
+    if coded_channels == 2 {
         let (left, right) = input[..2 * n].split_at(n);
-        for ((sum, left), right) in sum.iter_mut().zip(left).zip(right) {
+        for ((sum, left), right) in padded.iter_mut().zip(left).zip(right) {
             *sum = left + right;
         }
-        &*sum
     } else {
-        &input[..n]
-    };
-    let mut fail = tone_lpc(x, n, delay, &mut lpc);
+        padded[..n].copy_from_slice(&input[..n]);
+    }
+    let correlations = correlate_delays(padded, n);
+    let x = &padded[..n];
+    let mut fail = tone_lpc(x, delay, correlations[0], &mut lpc);
     // If our LPC filter resonates too close to DC, retry with down-sampling.
     while delay <= (fs / 3000) as usize && (fail || (lpc[0] > 1.0 && lpc[1] < 0.0)) {
         delay *= 2;
-        fail = tone_lpc(x, n, delay, &mut lpc);
+        fail = tone_lpc(x, delay, correlations[delay.ilog2() as usize], &mut lpc);
     }
     // Check that our filter has complex roots.
     // C's 3.999999 constant and acos are double precision.
