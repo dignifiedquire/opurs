@@ -21,6 +21,8 @@ dnn/
 ├── nnet.rs              # Core: WeightArray, parse_weights, write_weights, linear_init, conv2d_init
 ├── weights.rs           # Built-in weights and the models built from them (feature: builtin-weights)
 ├── vec.rs               # SIMD-free vector math (dot products, activations)
+├── simd.rs              # Kernels that choose the instruction set at runtime (feature: simd)
+├── simd/                # x86 and aarch64 kernels
 ├── freq.rs              # Frequency-domain utilities (bark scale, DCT)
 ├── burg.rs              # Burg's method for LPC estimation
 ├── lpcnet.rs            # LPCNet encoder + PLC state (orchestrates PitchDNN + FARGAN)
@@ -35,14 +37,15 @@ dnn/
 │   ├── decoder.rs       # DRED decoder (DredDecoder, Dred)
 │   ├── rdovae_enc.rs    # RDOVAE encoder network
 │   ├── rdovae_dec.rs    # RDOVAE decoder network
-│   ├── rdovae_enc_data.rs  # [generated] RDOVAE encoder weights (79 arrays)
-│   ├── rdovae_dec_data.rs  # [generated] RDOVAE decoder weights (97 arrays)
+│   ├── rdovae_enc_data.rs  # [generated] RDOVAE encoder weights (105 arrays)
+│   ├── rdovae_dec_data.rs  # [generated] RDOVAE decoder weights (124 arrays)
 │   ├── stats.rs         # Quantization statistics
 │   ├── coding.rs        # Entropy coding for DRED latents
 │   └── config.rs        # DRED constants
 ├── osce.rs              # OSCE: LACE + NoLACE models and inference (feature: osce)
 ├── osce_lace_data.rs    # [generated] LACE weights (42 arrays)
 ├── osce_nolace_data.rs  # [generated] NoLACE weights (104 arrays)
+├── bbwenet_data.rs      # [generated] BBWENet weights (52 arrays)
 └── nndsp.rs             # Neural DSP primitives for OSCE (feature: osce)
 ```
 
@@ -94,9 +97,10 @@ DNN features activate based on decoder complexity:
 
 | Complexity | Feature activated |
 |------------|-------------------|
+| >= 4       | OSCE bandwidth extension, if enabled with `set_osce_bwe` |
 | >= 5       | Deep PLC          |
-| >= 8       | OSCE (LACE)       |
-| >= 9       | OSCE (NoLACE)     |
+| >= 6       | OSCE (LACE)       |
+| >= 7       | OSCE (NoLACE)     |
 
 DRED encoding is controlled separately via `encoder.set_dred_duration()`.
 
