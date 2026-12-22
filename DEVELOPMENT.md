@@ -111,7 +111,7 @@ perf stat -e instructions:u "$CARGO_TARGET_DIR/release/opus_demo" --backend c \
   enc audio 48000 2 64000 opus_newvectors/testvector01.dec /dev/null
 ```
 
-Instruction counts repeat to about 0.01 percent, so they show changes that a timing hides. When a function is inlined everywhere, the script names the callers that contain it.
+Instruction counts repeat to about 0.01 percent, so they show changes that a timing hides. When a function is inlined everywhere, the script lists the callers that contain it.
 
 The `hot-functions` feature exports the Rust functions and compiles `libopus-sys/src/hot_functions.c`. It is off in other builds, because exporting a function can stop the compiler from inlining it in the codec.
 

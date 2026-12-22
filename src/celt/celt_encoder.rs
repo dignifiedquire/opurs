@@ -2,15 +2,20 @@
 //!
 //! Upstream C: `celt/celt_encoder.c`
 
+use std::array;
+
 use crate::{
     arch::Arch,
     celt::bands::{
-        BAND_SCRATCH_LEN, SPREAD_AGGRESSIVE, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies,
-        haar1, hysteresis_decision, normalise_bands, quant_all_bands, spreading_decision,
+        BAND_ENCODE_SCRATCH_LEN, MAX_BAND, SPREAD_AGGRESSIVE, SPREAD_NONE, SPREAD_NORMAL,
+        compute_band_energies, haar1, hysteresis_decision, normalise_bands, quant_all_bands,
+        spreading_decision,
     },
 };
 
 const CELT_SIG_SCALE: f32 = 32768.0;
+/// Bands of every mode, without the bands of the quality extension.
+const MAX_BANDS: usize = 21;
 const EPSILON: f32 = 1e-15;
 #[derive(Copy, Clone)]
 #[repr(C)]
@@ -20,7 +25,7 @@ pub struct SILKInfo {
 }
 
 #[cfg(feature = "qext")]
-use crate::celt::modes::compute_qext_mode;
+use crate::celt::modes::{compute_qext_mode, data_96000::NB_QEXT_BANDS};
 #[cfg(feature = "qext")]
 use crate::celt::rate::clt_compute_extra_allocation;
 use crate::{
@@ -109,8 +114,9 @@ pub struct OpusCustomEncoder {
     pub(crate) spec_avg: f32,
     /// Overlap memory, size = channels * overlap (max 2*240 = 480)
     pub(crate) in_mem: [f32; 2 * 240],
-    /// Prefilter memory, size = channels * QEXT_SCALE(COMBFILTER_MAXPERIOD) (max 2*2048 = 4096)
-    pub(crate) prefilter_mem: [f32; 2 * PREFILTER_MEM_CHAN_CAP],
+    /// For each channel, the last QEXT_SCALE(COMBFILTER_MAXPERIOD) samples before the prefilter
+    /// and room for a frame after them.
+    pub(crate) prefilter_mem: Vec<f32>,
     /// Old band energies, size = channels * nb_ebands (max 2*21 = 42)
     pub(crate) old_band_e: [f32; 2 * 21],
     /// Old log energies, size = channels * nb_ebands (max 2*21 = 42)
@@ -119,8 +125,9 @@ pub struct OpusCustomEncoder {
     pub(crate) old_log_e2: [f32; 2 * 21],
     /// Energy quantization error, size = channels * nb_ebands (max 2*21 = 42)
     pub(crate) energy_error: [f32; 2 * 21],
-    /// Scratch for the prefilter's pitch search and its pitch doubling check.
-    pub(crate) pitch_scratch: Vec<f32>,
+    /// Scratch for a frame's input and its analysis, and then for its spectrum and the coding of
+    /// its bands. Every user writes the values it reads.
+    pub(crate) scratch: Vec<f32>,
     /// QEXT: enable quality extension encoding
     #[cfg(feature = "qext")]
     pub(crate) enable_qext: i32,
@@ -129,7 +136,7 @@ pub struct OpusCustomEncoder {
     pub(crate) qext_scale: i32,
     /// QEXT: old band energies for extension bands
     #[cfg(feature = "qext")]
-    pub(crate) qext_old_band_e: [f32; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS],
+    pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
 #[cfg(feature = "qext")]
@@ -142,11 +149,31 @@ fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
     }
 }
 
-#[cfg(feature = "qext")]
-const PREFILTER_MAX_SCALE: usize = 2;
-#[cfg(not(feature = "qext"))]
-const PREFILTER_MAX_SCALE: usize = 1;
-const PREFILTER_MEM_CHAN_CAP: usize = COMBFILTER_MAXPERIOD as usize * PREFILTER_MAX_SCALE;
+/// Values of the scratch the prefilter's pitch search and pitch doubling check share.
+const PITCH_SCRATCH_LEN: usize = if PITCH_SEARCH_SCRATCH_SIZE > REMOVE_DOUBLING_SCRATCH_SIZE {
+    PITCH_SEARCH_SCRATCH_SIZE
+} else {
+    REMOVE_DOUBLING_SCRATCH_SIZE
+};
+
+/// Returns the samples of the longest frame in `mode`.
+fn max_frame_len(mode: &OpusCustomMode) -> usize {
+    (mode.short_mdct_size as usize) << mode.max_lm
+}
+
+/// Returns the samples of each channel in the encoder's `prefilter_mem`.
+fn prefilter_stride(mode: &OpusCustomMode, max_period: usize) -> usize {
+    max_period + max_frame_len(mode)
+}
+
+/// Returns the scratch values the longest frame needs.
+fn scratch_len(mode: &OpusCustomMode, channels: usize, max_period: usize) -> usize {
+    let n = max_frame_len(mode);
+    let input = channels * (n + mode.overlap);
+    let prefilter = (max_period + n) / 2 + PITCH_SCRATCH_LEN;
+    let spectrum = channels * n + (1 << mode.max_lm) - 1;
+    input + prefilter.max(spectrum + BAND_ENCODE_SCRATCH_LEN)
+}
 
 const TO_OPUS_TABLE: [u8; 20] = [
     0xE0, 0xE8, 0xF0, 0xF8, 0xC0, 0xC8, 0xD0, 0xD8, 0xA0, 0xA8, 0xB0, 0xB8, 0x00, 0x00, 0x00, 0x00,
@@ -204,6 +231,10 @@ impl OpusCustomEncoder {
         if upsample == 0 {
             return Err(Error::BadArg as i32);
         }
+        #[cfg(feature = "qext")]
+        let max_period = (COMBFILTER_MAXPERIOD * qext_scale) as usize;
+        #[cfg(not(feature = "qext"))]
+        let max_period = COMBFILTER_MAXPERIOD as usize;
 
         let mut st = OpusCustomEncoder {
             mode,
@@ -267,18 +298,18 @@ impl OpusCustomEncoder {
             energy_mask_len: 0,
             spec_avg: 0.0,
             in_mem: [0.0; 2 * 240],
-            prefilter_mem: [0.0; 2 * PREFILTER_MEM_CHAN_CAP],
+            prefilter_mem: vec![0.0; channels as usize * prefilter_stride(mode, max_period)],
             old_band_e: [0.0; 2 * 21],
             old_log_e: [0.0; 2 * 21],
             old_log_e2: [0.0; 2 * 21],
             energy_error: [0.0; 2 * 21],
-            pitch_scratch: vec![0.0; PITCH_SEARCH_SCRATCH_SIZE.max(REMOVE_DOUBLING_SCRATCH_SIZE)],
+            scratch: vec![0.0; scratch_len(mode, channels as usize, max_period)],
             #[cfg(feature = "qext")]
             enable_qext: 0,
             #[cfg(feature = "qext")]
             qext_scale,
             #[cfg(feature = "qext")]
-            qext_old_band_e: [0.0; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS],
+            qext_old_band_e: [0.0; 2 * NB_QEXT_BANDS],
         };
         st.reset();
         Ok(st)
@@ -334,11 +365,7 @@ impl OpusCustomEncoder {
         self.energy_mask_len = 0;
         self.spec_avg = 0.0;
         (&mut self.in_mem)[..cc * overlap].fill(0.0);
-        #[cfg(feature = "qext")]
-        let max_period = (COMBFILTER_MAXPERIOD * self.qext_scale) as usize;
-        #[cfg(not(feature = "qext"))]
-        let max_period = COMBFILTER_MAXPERIOD as usize;
-        (&mut self.prefilter_mem)[..cc * max_period].fill(0.0);
+        self.prefilter_mem.fill(0.0);
         (&mut self.old_band_e)[..cc * nb_ebands].fill(0.0);
         (&mut self.old_log_e)[..cc * nb_ebands].fill(-28.0);
         (&mut self.old_log_e2)[..cc * nb_ebands].fill(-28.0);
@@ -414,7 +441,108 @@ mod tests {
     }
 }
 
+/// Computes the energy that masks each pair of samples in `C` channels.
+///
+/// Returns the total energy of each channel, and the largest of its masking energies.
+// Every step of the filters waits for the one before it, so more channels take no longer.
+#[inline]
+fn compute_masking<const C: usize>(
+    channels: [&[[f32; 2]]; C],
+    forward_decay: f32,
+    masking: &mut [[f32; C]],
+) -> ([f32; C], [f32; C]) {
+    // First few samples are unreliable because filter memory isn't propagated.
+    const UNRELIABLE_PAIRS: usize = 6;
+    let channels = channels.map(|pairs| &pairs[..masking.len()]);
+    let (mut mem0, mut mem1) = ([0.0f32; C], [0.0f32; C]);
+    let (mut decayed, mut total) = ([0.0f32; C], [0.0f32; C]);
+    for (i, masking) in masking.iter_mut().enumerate() {
+        for c in 0..C {
+            // High-pass filter: (1 - 2*z^-1 + z^-2) / (1 - z^-1 + .5*z^-2).
+            let [y0, y1] = channels[c][i].map(|x| {
+                let y = mem0[c] + x;
+                let mem00 = mem0[c];
+                mem0[c] = mem00 - x + 0.5f32 * mem1[c];
+                mem1[c] = x - mem00;
+                y
+            });
+            let energy = if i < UNRELIABLE_PAIRS {
+                0.0
+            } else {
+                y0 * y0 + y1 * y1
+            };
+            total[c] += energy;
+            // Forward pass to compute the post-echo threshold.
+            decayed[c] = energy + (1.0f32 - forward_decay) * decayed[c];
+            masking[c] = forward_decay * decayed[c];
+        }
+    }
+    let (mut decayed, mut max) = ([0.0f32; C], [0.0f32; C]);
+    // Backward pass to compute the pre-echo threshold: 13.9 dB/ms.
+    for masking in masking.iter_mut().rev() {
+        for c in 0..C {
+            decayed[c] = masking[c] + 0.875f32 * decayed[c];
+            masking[c] = 0.125f32 * decayed[c];
+            max[c] = if max[c] > masking[c] {
+                max[c]
+            } else {
+                masking[c]
+            };
+        }
+    }
+    (total, max)
+}
+
+/// Returns the frame energy over the harmonic mean of the masking energies of each channel, as a
+/// bitrate-normalized temporal noise-to-mask ratio.
+fn compute_mask_metrics<const C: usize>(
+    channels: [&[[f32; 2]]; C],
+    forward_decay: f32,
+    scratch: &mut [f32],
+) -> [i32; C] {
+    // Table of 6*64/x, trained on real data to minimize average error.
+    const INV_TABLE: [u8; 128] = [
+        255, 255, 156, 110, 86, 70, 59, 51, 45, 40, 37, 33, 31, 28, 26, 25, 23, 22, 21, 20, 19, 18,
+        17, 16, 16, 15, 15, 14, 13, 13, 12, 12, 12, 12, 11, 11, 11, 10, 10, 10, 9, 9, 9, 9, 9, 9,
+        8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5,
+        5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
+        4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2,
+    ];
+    let len2 = channels[0].len();
+    let masking = &mut scratch.as_chunks_mut().0[..len2];
+    let (total, max) = compute_masking(channels, forward_decay, masking);
+    array::from_fn(|c| {
+        // As a compromise with the old transient detector, frame energy is the
+        // geometric mean of total energy and half the local max.
+        // C's `.5` is a double, so the scaling and the root are in double precision.
+        let mean = (f64::from(total[c] * max[c]) * 0.5 * (len2 as f64)).sqrt() as f32;
+        // Inverse of mean energy (floating-point equivalent of Q15+6 path).
+        let norm = len2 as f32 / (1e-15f32 + mean);
+        // NaNs here indicate severe upstream-state corruption.
+        assert!(!masking[0][c].is_nan());
+        assert!(!norm.is_nan());
+        // Compute harmonic mean while discarding unreliable boundaries.
+        // Data is smooth enough here that taking 1/4 samples is sufficient.
+        let unmask: i32 = masking[12..len2 - 5]
+            .iter()
+            .step_by(4)
+            .map(|masking| {
+                // The conversion rounds down as C's `floor` does, because no value is negative.
+                let id = (64.0 * norm * (masking[c] + 1e-15f32)) as i32;
+                i32::from(INV_TABLE[id.clamp(0, 127) as usize])
+            })
+            .sum();
+        // Normalize and compensate for:
+        // - 1/4 sample stride
+        // - factor of 6 baked into INV_TABLE
+        64 * unmask * 4 / (6 * (len2 as i32 - 17))
+    })
+}
+
+/// Decides whether a frame codes as short blocks. `scratch` holds at least `len` values.
+///
 /// Upstream C: celt/celt_encoder.c:transient_analysis
+#[allow(clippy::too_many_arguments)]
 pub fn transient_analysis(
     in_0: &[f32],
     len: i32,
@@ -425,28 +553,13 @@ pub fn transient_analysis(
     weak_transient: &mut i32,
     tone_freq: f32,
     toneishness: f32,
+    scratch: &mut [f32],
 ) -> i32 {
-    let mut i: i32;
-    let mut mem0: f32;
-    let mut mem1: f32;
     let mut is_transient: i32;
     let mut mask_metric: i32 = 0;
-    let mut c: i32;
 
     // Forward masking: 6.7 dB/ms.
     let mut forward_decay: f32 = 0.0625f32;
-    // Table of 6*64/x, trained on real data to minimize average error.
-    const INV_TABLE: [u8; 128] = [
-        255, 255, 156, 110, 86, 70, 59, 51, 45, 40, 37, 33, 31, 28, 26, 25, 23, 22, 21, 20, 19, 18,
-        17, 16, 16, 15, 15, 14, 13, 13, 12, 12, 12, 12, 11, 11, 11, 10, 10, 10, 9, 9, 9, 9, 9, 9,
-        8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5,
-        5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-        4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2,
-    ];
-    // len = n_i32 + overlap; max 1920 + 240 = 2160 (QEXT 96kHz).
-    const MAX_TRANSIENT: usize = 2400;
-    debug_assert!((len as usize) <= MAX_TRANSIENT);
-    let mut tmp = [0.0f32; MAX_TRANSIENT];
     *weak_transient = 0;
     // For lower bitrates, be more conservative (3.3 dB/ms forward masking).
     // This avoids coding weak transients at very low bitrate where they can
@@ -454,99 +567,20 @@ pub fn transient_analysis(
     if allow_weak_transients != 0 {
         forward_decay = 0.03125f32;
     }
-    let len2: i32 = len / 2;
-    c = 0;
-    while c < channels {
-        let mut mean: f32;
-        let mut unmask: i32;
-
-        let mut max_e: f32;
-        mem0 = 0 as f32;
-        mem1 = 0 as f32;
-        // High-pass filter: (1 - 2*z^-1 + z^-2) / (1 - z^-1 + .5*z^-2).
-        i = 0;
-        while i < len {
-            let x: f32 = in_0[(i + c * len) as usize];
-            let y: f32 = mem0 + x;
-            /* Modified code to shorten dependency chains: */
-            let mem00: f32 = mem0;
-            mem0 = mem0 - x + 0.5f32 * mem1;
-            mem1 = x - mem00;
-            tmp[i as usize] = y;
-            i += 1;
-        }
-        // First few samples are unreliable because filter memory isn't propagated.
-        tmp[..12].fill(0.0);
-        mean = 0 as f32;
-        mem0 = 0 as f32;
-        // Group by two to reduce complexity.
-        // Forward pass to compute the post-echo threshold.
-        i = 0;
-        while i < len2 {
-            let x2: f32 = tmp[(2 * i) as usize] * tmp[(2 * i) as usize]
-                + tmp[(2 * i + 1) as usize] * tmp[(2 * i + 1) as usize];
-            mean += x2;
-            mem0 = x2 + (1.0f32 - forward_decay) * mem0;
-            tmp[i as usize] = forward_decay * mem0;
-            i += 1;
-        }
-        mem0 = 0 as f32;
-        max_e = 0 as f32;
-        // Backward pass to compute the pre-echo threshold.
-        i = len2 - 1;
-        while i >= 0 {
-            // Backward masking: 13.9 dB/ms.
-            mem0 = tmp[i as usize] + 0.875f32 * mem0;
-            tmp[i as usize] = 0.125f32 * mem0;
-            max_e = if max_e > 0.125f32 * mem0 {
-                max_e
-            } else {
-                0.125f32 * mem0
-            };
-            i -= 1;
-        }
-        // Ratio of frame energy over harmonic mean energy.
-        // This is effectively a bitrate-normalized temporal noise-to-mask ratio.
-        //
-        // As a compromise with the old transient detector, frame energy is the
-        // geometric mean of total energy and half the local max.
-        // C's `.5` is a double, so the scaling and the root are in double precision.
-        mean = (f64::from(mean * max_e) * 0.5 * f64::from(len2)).sqrt() as f32;
-        // Inverse of mean energy (floating-point equivalent of Q15+6 path).
-        let norm: f32 = len2 as f32 / (1e-15f32 + mean);
-        // Compute harmonic mean while discarding unreliable boundaries.
-        // Data is smooth enough here that taking 1/4 samples is sufficient.
-        unmask = 0;
-        // NaNs here indicate severe upstream-state corruption.
-        // Keep the assert before table lookup to avoid out-of-bounds indexing.
-        assert!(!(tmp[0]).is_nan());
-        assert!(!norm.is_nan());
-        i = 12;
-        while i < len2 - 5 {
-            let id: i32 = (if 0.0
-                > (if 127.0 < (64.0 * norm * (tmp[i as usize] + 1e-15f32)).floor() {
-                    127.0
-                } else {
-                    (64.0 * norm * (tmp[i as usize] + 1e-15f32)).floor()
-                }) {
-                0.0
-            } else if 127.0 < (64.0 * norm * (tmp[i as usize] + 1e-15f32)).floor() {
-                127.0
-            } else {
-                (64.0 * norm * (tmp[i as usize] + 1e-15f32)).floor()
-            }) as i32;
-            unmask += INV_TABLE[id as usize] as i32;
-            i += 4;
-        }
-        // Normalize and compensate for:
-        // - 1/4 sample stride
-        // - factor of 6 baked into INV_TABLE
-        unmask = 64 * unmask * 4 / (6 * (len2 - 17));
-        if unmask > mask_metric {
+    let (first, second) = in_0.split_at(len as usize);
+    let first = first.as_chunks().0;
+    let metrics = if channels == 2 {
+        let second = second[..len as usize].as_chunks().0;
+        compute_mask_metrics([first, second], forward_decay, scratch)
+    } else {
+        let [metric] = compute_mask_metrics([first], forward_decay, scratch);
+        [metric, 0]
+    };
+    for (c, metric) in (0..).zip(metrics) {
+        if metric > mask_metric {
             *tf_chan = c;
-            mask_metric = unmask;
+            mask_metric = metric;
         }
-        c += 1;
     }
     is_transient = (mask_metric > 200) as i32;
     // Prevent the transient detector from confusing the partial cycle of a
@@ -593,7 +627,7 @@ fn patch_transient_decision(
     let mut i: i32;
     let mut c: i32;
     let mut mean_diff: f32 = 0 as f32;
-    let mut spread_old: [f32; 26] = [0.; 26];
+    let mut spread_old = [0.0f32; MAX_BANDS];
     // Apply an aggressive (-6 dB/Bark) spreading to old-frame energies to
     // avoid false positives caused by irrelevant narrowband peaks.
     if channels == 1 {
@@ -838,22 +872,25 @@ pub(crate) fn celt_preemphasis(
     }
     *mem = m;
 }
-/// Returns the sum of the samples' magnitudes, added in order.
-fn sum_magnitudes(samples: &[f32]) -> f32 {
-    samples.iter().fold(0.0, |sum, x| sum + x.abs())
+/// Returns the sum of the first `len` magnitudes of each signal, added in order.
+// Every sum waits for its own previous value, so all of them together take as long as one.
+fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -> [f32; N] {
+    let signals = signals.map(|signal| &signal[..len]);
+    let mut sums = [0.0f32; N];
+    for i in 0..len {
+        for k in 0..N {
+            sums[k] += signals[k][i].abs();
+        }
+    }
+    sums
 }
 
-/// Upstream C: celt/celt_encoder.c:l1_metric
-fn l1_metric(tmp: &[f32], n_i32: i32, lm: i32, bias: f32) -> f32 {
-    let mut l1: f32 = 0 as f32;
-    let mut i: i32 = 0;
-    while i < n_i32 {
-        l1 += tmp[i as usize].abs();
-        i += 1;
-    }
-    l1 = l1 + lm as f32 * bias * l1;
-    l1
-}
+/// Levels of time-frequency resolution [`tf_analysis`] compares at most.
+const TF_LEVELS: usize = 5;
+
+/// Chooses the time-frequency resolution of each band. `scratch` holds at least
+/// `TF_LEVELS * MAX_BAND` values.
+///
 /// Upstream C: celt/celt_encoder.c:tf_analysis
 #[allow(clippy::too_many_arguments)]
 fn tf_analysis(
@@ -868,6 +905,7 @@ fn tf_analysis(
     tf_estimate: f32,
     tf_chan: i32,
     importance: &[i32],
+    scratch: &mut [f32],
 ) -> i32 {
     let mut i: i32;
     let mut cost0: i32;
@@ -882,52 +920,48 @@ fn tf_analysis(
         } else {
             0.5f32 - tf_estimate
         });
-    // len = nb_ebands, max 21 (std) + 14 (QEXT) = 35.
-    const MAX_TF_BANDS: usize = 40;
-    debug_assert!((len as usize) <= MAX_TF_BANDS);
-    let mut metric = [0i32; MAX_TF_BANDS];
-    let band_size =
-        ((m.e_bands[len as usize] as i32 - m.e_bands[(len - 1) as usize] as i32) << lm) as usize;
-    // Last band size * m_stride; max ~128 (48kHz) or ~256 (QEXT).
-    const MAX_BAND_TMP: usize = 256;
-    debug_assert!(band_size <= MAX_BAND_TMP);
-    let mut tmp = [0.0f32; MAX_BAND_TMP];
-    let mut tmp_1 = [0.0f32; MAX_BAND_TMP];
-    let mut path0 = [0i32; MAX_TF_BANDS];
-    let mut path1 = [0i32; MAX_TF_BANDS];
+    let mut metric = [0i32; MAX_BANDS];
+    let levels = &mut scratch.as_chunks_mut::<MAX_BAND>().0[..TF_LEVELS];
+    let mut path0 = [0i32; MAX_BANDS];
+    let mut path1 = [0i32; MAX_BANDS];
     i = 0;
     while i < len {
-        let mut k: i32;
-
-        let mut l1: f32;
-        let mut best_l1: f32;
         let mut best_level: i32 = 0;
         let n_i32: i32 = (m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32) << lm;
         let narrow: i32 =
             (m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32 == 1) as i32;
         let x_offset = (tf_chan * n0 + ((m.e_bands[i as usize] as i32) << lm)) as usize;
-        tmp[..n_i32 as usize].copy_from_slice(&x[x_offset..x_offset + n_i32 as usize]);
-        l1 = l1_metric(&tmp, n_i32, if is_transient != 0 { lm } else { 0 }, bias);
-        best_l1 = l1;
-        if is_transient != 0 && narrow == 0 {
-            tmp_1[..n_i32 as usize].copy_from_slice(&tmp[..n_i32 as usize]);
-            haar1(&mut tmp_1, n_i32 >> lm, (1) << lm);
-            l1 = l1_metric(&tmp_1, n_i32, lm + 1, bias);
+        let n = n_i32 as usize;
+        levels[0][..n].copy_from_slice(&x[x_offset..x_offset + n]);
+        let halvings = (lm + !(is_transient != 0 || narrow != 0) as i32) as usize;
+        for k in 0..halvings {
+            let (done, next) = levels.split_at_mut(k + 1);
+            next[0][..n].copy_from_slice(&done[k][..n]);
+            haar1(&mut next[0], n_i32 >> k, 1 << k);
+        }
+        // Transients have no fourth halving, so its place holds the level below the first.
+        let has_level_below = is_transient != 0 && narrow == 0;
+        if has_level_below {
+            let (first, rest) = levels.split_at_mut(1);
+            rest[TF_LEVELS - 2][..n].copy_from_slice(&first[0][..n]);
+            haar1(&mut rest[TF_LEVELS - 2], n_i32 >> lm, 1 << lm);
+        }
+        let sums: [f32; TF_LEVELS] = sum_magnitudes(array::from_fn(|k| &levels[k][..]), n);
+        let l1 = |sum: f32, blocks: i32| sum + blocks as f32 * bias * sum;
+        let mut best_l1 = l1(sums[0], if is_transient != 0 { lm } else { 0 });
+        if has_level_below {
+            let l1 = l1(sums[TF_LEVELS - 1], lm + 1);
             if l1 < best_l1 {
                 best_l1 = l1;
                 best_level = -1;
             }
         }
-        k = 0;
-        while k < lm + !(is_transient != 0 || narrow != 0) as i32 {
-            let blocks: i32 = if is_transient != 0 { lm - k - 1 } else { k + 1 };
-            haar1(&mut tmp, n_i32 >> k, (1) << k);
-            l1 = l1_metric(&tmp, n_i32, blocks, bias);
+        for (k, &sum) in (0..).zip(&sums[1..=halvings]) {
+            let l1 = l1(sum, if is_transient != 0 { lm - k - 1 } else { k + 1 });
             if l1 < best_l1 {
                 best_l1 = l1;
                 best_level = k + 1;
             }
-            k += 1;
         }
         if is_transient != 0 {
             metric[i as usize] = 2 * best_level;
@@ -1377,11 +1411,8 @@ fn dynalloc_analysis(
     let mut c: i32;
     let mut tot_boost: i32 = 0;
     let mut max_depth: f32;
-    // channels * nb_ebands max: 2 * 35 = 70.
-    const MAX_C_BANDS: usize = 80;
-    debug_assert!(((channels * nb_ebands) as usize) <= MAX_C_BANDS);
-    let mut follower = [0.0f32; MAX_C_BANDS];
-    let mut noise_floor = [0.0f32; MAX_C_BANDS];
+    let mut follower = [0.0f32; 2 * MAX_BANDS];
+    let mut noise_floor = [0.0f32; MAX_BANDS];
     offsets[..nb_ebands as usize].fill(0);
     max_depth = -31.9f32;
     i = 0;
@@ -1409,10 +1440,8 @@ fn dynalloc_analysis(
             break;
         }
     }
-    const MAX_BANDS_DA: usize = 40;
-    debug_assert!((nb_ebands as usize) <= MAX_BANDS_DA);
-    let mut mask = [0.0f32; MAX_BANDS_DA];
-    let mut sig = [0.0f32; MAX_BANDS_DA];
+    let mut mask = [0.0f32; MAX_BANDS];
+    let mut sig = [0.0f32; MAX_BANDS];
     i = 0;
     while i < end {
         mask[i as usize] = band_log_e[i as usize] - noise_floor[i as usize];
@@ -1483,7 +1512,7 @@ fn dynalloc_analysis(
         i += 1;
     }
     // nb_ebands max is 21; use stack buffer.
-    let mut band_log_e3 = [0.0_f32; 24];
+    let mut band_log_e3 = [0.0_f32; MAX_BANDS];
     if effective_bytes >= (30 + 5 * lm) && lfe == 0 {
         let mut last: i32 = 0;
         c = 0;
@@ -1746,36 +1775,56 @@ fn dynalloc_analysis(
     *tot_boost_ = tot_boost;
     max_depth
 }
+/// Lags the tone detector correlates a frame at: none, and the powers of two up to twice its
+/// longest delay.
+const TONE_LAGS: usize = if cfg!(feature = "qext") { 9 } else { 8 };
+
+/// Values past a frame [`correlate_delays`] reads and ignores.
+const TONE_PADDING: usize = 1 << (TONE_LAGS - 2);
+
+/// Sums the products of the `len` samples in `x` with themselves for every delay the tone detector
+/// may try, each twice the one before.
+///
+/// Each delay has the sums at a lag of zero, of the delay and of twice the delay.
+// Every sum waits for its own previous value, so all of them together take as long as one.
+fn correlate_delays(x: &[f32], len: usize) -> [[f32; 3]; TONE_LAGS - 2] {
+    let delayed: [&[f32]; TONE_LAGS] = array::from_fn(|k| &x[(1 << k) >> 1..][..len]);
+    let mut sums = [0.0f32; TONE_LAGS];
+    let mut correlations = [[0.0f32; 3]; TONE_LAGS - 2];
+    let mut start = 0;
+    for (k, correlations) in correlations.iter_mut().enumerate().rev() {
+        let end = len.saturating_sub(2 << k);
+        for i in start..end {
+            for lag in 0..TONE_LAGS {
+                sums[lag] += x[i] * delayed[lag][i];
+            }
+        }
+        *correlations = [sums[0], sums[k + 1], sums[k + 2]];
+        start = end;
+    }
+    correlations
+}
+
 /// 2nd-order LPC analysis using the forward/backward covariance method.
+///
+/// `correlations` holds the sums [`correlate_delays`] returns for `delay`.
+///
 /// Returns `true` on failure (ill-conditioned).
 ///
 /// Upstream C: celt/celt_encoder.c:tone_lpc
-fn tone_lpc(x: &[f32], len: usize, delay: usize, lpc: &mut [f32; 2]) -> bool {
-    debug_assert!(len > 2 * delay);
-    // Compute forward correlations.
-    let mut r00: f32 = 0.0;
-    let mut r01: f32 = 0.0;
-    let mut r02: f32 = 0.0;
-    for i in 0..len - 2 * delay {
-        r00 += x[i] * x[i];
-        r01 += x[i] * x[i + delay];
-        r02 += x[i] * x[i + 2 * delay];
-    }
-    let mut edges: f32 = 0.0;
+fn tone_lpc(x: &[f32], delay: usize, correlations: [f32; 3], lpc: &mut [f32; 2]) -> bool {
+    let [r00, r01, r02] = correlations;
+    let [head0, head1] = [&x[..delay], &x[delay..][..delay]];
+    let [tail0, tail1] = [&x[x.len() - 2 * delay..][..delay], &x[x.len() - delay..]];
+    let mut edges = [0.0f32; 3];
     for i in 0..delay {
-        edges += x[len + i - 2 * delay] * x[len + i - 2 * delay] - x[i] * x[i];
+        edges[0] += tail0[i] * tail0[i] - head0[i] * head0[i];
+        edges[1] += tail1[i] * tail1[i] - head1[i] * head1[i];
+        edges[2] += tail0[i] * tail1[i] - head0[i] * head1[i];
     }
-    let r11 = r00 + edges;
-    edges = 0.0;
-    for i in 0..delay {
-        edges += x[len + i - delay] * x[len + i - delay] - x[i + delay] * x[i + delay];
-    }
-    let r22 = r11 + edges;
-    edges = 0.0;
-    for i in 0..delay {
-        edges += x[len + i - 2 * delay] * x[len + i - delay] - x[i] * x[i + delay];
-    }
-    let r12 = r01 + edges;
+    let r11 = r00 + edges[0];
+    let r22 = r11 + edges[1];
+    let r12 = r01 + edges[2];
     // Reverse and sum to get the backward contribution.
     // C: R00=r00+r22, R01=r01+r12, R11=2*r11, R02=2*r02, R12=r12+r01, R22=r00+r22
     // Note: R01 == R12, R00 == R22.
@@ -1812,7 +1861,7 @@ fn tone_lpc(x: &[f32], len: usize, delay: usize, lpc: &mut [f32; 2]) -> bool {
 }
 
 /// Detects pure or nearly pure tones to prevent them from causing
-/// problems with the encoder.
+/// problems with the encoder. `scratch` holds at least `n_i32 + TONE_PADDING` values.
 ///
 /// Upstream C: celt/celt_encoder.c:tone_detect
 fn tone_detect(
@@ -1821,27 +1870,29 @@ fn tone_detect(
     n_i32: i32,
     toneishness: &mut f32,
     fs: i32,
+    scratch: &mut [f32],
 ) -> f32 {
     let n = n_i32 as usize;
     let mut delay: usize = 1;
     let mut lpc = [0.0f32; 2];
-    // n_i32 + overlap max: 1920 + 240 = 2160 (QEXT 96kHz); use stack buffer.
-    const MAX_TONE: usize = 2400;
-    debug_assert!(n <= MAX_TONE);
-    let mut x = [0.0_f32; MAX_TONE];
+    let padded = &mut scratch[..n + TONE_PADDING];
     // C's shifts are no-ops in the float build, so stereo sums the channels.
     if coded_channels == 2 {
+        let (left, right) = input[..2 * n].split_at(n);
+        let sum = &mut padded[..n];
         for i in 0..n {
-            x[i] = input[i] + input[i + n];
+            sum[i] = left[i] + right[i];
         }
     } else {
-        x[..n].copy_from_slice(&input[..n]);
+        padded[..n].copy_from_slice(&input[..n]);
     }
-    let mut fail = tone_lpc(&x, n, delay, &mut lpc);
+    let correlations = correlate_delays(padded, n);
+    let x = &padded[..n];
+    let mut fail = tone_lpc(x, delay, correlations[0], &mut lpc);
     // If our LPC filter resonates too close to DC, retry with down-sampling.
     while delay <= (fs / 3000) as usize && (fail || (lpc[0] > 1.0 && lpc[1] < 0.0)) {
         delay *= 2;
-        fail = tone_lpc(&x, n, delay, &mut lpc);
+        fail = tone_lpc(x, delay, correlations[delay.ilog2() as usize], &mut lpc);
     }
     // Check that our filter has complex roots.
     // C's 3.999999 constant and acos are double precision.
@@ -1855,6 +1906,10 @@ fn tone_detect(
     }
 }
 
+/// Searches the pitch of a frame and filters it in place.
+///
+/// `scratch` holds the values [`scratch_len`] counts for the prefilter.
+///
 /// Upstream C: celt/celt_encoder.c:run_prefilter
 #[allow(clippy::approx_constant)]
 #[allow(clippy::too_many_arguments)]
@@ -1873,6 +1928,7 @@ pub(crate) fn run_prefilter(
     analysis: &AnalysisInfo,
     tone_freq: f32,
     toneishness: f32,
+    scratch: &mut [f32],
 ) -> i32 {
     #[cfg(feature = "qext")]
     let qext_scale = st.qext_scale;
@@ -1888,18 +1944,16 @@ pub(crate) fn run_prefilter(
     let max_period = COMBFILTER_MAXPERIOD * qext_scale;
     let min_period = COMBFILTER_MINPERIOD * qext_scale;
     let pre_chan_len = (n_i32 + max_period) as usize;
-    // coded_channels * (n_i32 + max_period) max: 2 * (1920 + 2048) = 7936.
-    const MAX_PRE: usize = 8000;
-    debug_assert!((coded_channels as usize) * pre_chan_len <= MAX_PRE);
-    let mut _pre = [0.0f32; MAX_PRE];
-    // pre[c] starts at c * pre_chan_len in _pre
-    for c in 0..coded_channels as usize {
-        let pre_base = c * pre_chan_len;
-        let max_period_u = max_period as usize;
-        _pre[pre_base..pre_base + max_period_u]
-            .copy_from_slice(&st.prefilter_mem[c * max_period_u..(c + 1) * max_period_u]);
+    // The frame joins its history, so that each channel is contiguous before the filter.
+    let stride = prefilter_stride(mode, max_period as usize);
+    for (c, pre) in st
+        .prefilter_mem
+        .chunks_exact_mut(stride)
+        .take(coded_channels as usize)
+        .enumerate()
+    {
         let in_src = c * (n_i32 + overlap) as usize + overlap as usize;
-        _pre[pre_base + max_period_u..pre_base + max_period_u + n_i32 as usize]
+        pre[max_period as usize..pre_chan_len]
             .copy_from_slice(&in_0[in_src..in_src + n_i32 as usize]);
     }
     if enabled != 0 && toneishness > 0.99 {
@@ -1928,53 +1982,37 @@ pub(crate) fn run_prefilter(
         }
         gain1 = 0.75;
     } else if enabled != 0 && st.complexity >= 5 {
-        // (max_period + n_i32) >> 1 max: (2048 + 1920) / 2 = 1984.
-        const MAX_PITCH_BUF: usize = 2000;
-        let pitch_buf_len = ((max_period + n_i32) >> 1) as usize;
-        debug_assert!(pitch_buf_len <= MAX_PITCH_BUF);
-        let mut pitch_buf = [0.0f32; MAX_PITCH_BUF];
+        let pitch_buf_len = pre_chan_len >> 1;
+        let (pitch_buf, pitch_scratch) = scratch.split_at_mut(pitch_buf_len);
         {
-            let ds_len = (max_period + n_i32) as usize;
-            let ch0 = &_pre[..ds_len];
+            let ch0 = &st.prefilter_mem[..pre_chan_len];
             if coded_channels == 2 {
-                let ch1 = &_pre[pre_chan_len..pre_chan_len + ds_len];
-                pitch_downsample(
-                    &[ch0, ch1],
-                    &mut pitch_buf[..pitch_buf_len],
-                    pitch_buf_len,
-                    2,
-                    st.arch,
-                );
+                let ch1 = &st.prefilter_mem[stride..stride + pre_chan_len];
+                pitch_downsample(&[ch0, ch1], pitch_buf, pitch_buf_len, 2, st.arch);
             } else {
-                pitch_downsample(
-                    &[ch0],
-                    &mut pitch_buf[..pitch_buf_len],
-                    pitch_buf_len,
-                    2,
-                    st.arch,
-                );
+                pitch_downsample(&[ch0], pitch_buf, pitch_buf_len, 2, st.arch);
             }
         }
         // Don't search over the first/last ~1.5 octaves because short-term
         // correlation creates too many false positives there.
         pitch_index = pitch_search(
             &pitch_buf[(max_period >> 1) as usize..],
-            pitch_buf.as_slice(),
+            pitch_buf,
             n_i32,
             max_period - 3 * min_period,
-            &mut st.pitch_scratch,
+            pitch_scratch,
             st.arch,
         );
         pitch_index = max_period - pitch_index;
         gain1 = remove_doubling(
-            pitch_buf.as_slice(),
+            pitch_buf,
             max_period,
             min_period,
             n_i32,
             &mut pitch_index,
             st.prefilter_period,
             st.prefilter_gain,
-            &mut st.pitch_scratch,
+            pitch_scratch,
             st.arch,
         );
         if pitch_index > max_period - 2 * qext_scale {
@@ -2045,8 +2083,6 @@ pub(crate) fn run_prefilter(
         gain1 = 0.09375f32 * (qg + 1) as f32;
         pf_on = 1;
     }
-    let mut before = [0f32; 2];
-    let mut after = [0f32; 2];
     let mut cancel_pitch = false;
 
     for c in 0..coded_channels as usize {
@@ -2056,13 +2092,10 @@ pub(crate) fn run_prefilter(
         let in_dst = c * (n_i32 + overlap) as usize;
         in_0[in_dst..in_dst + overlap as usize]
             .copy_from_slice(&st.in_mem[c * overlap as usize..(c + 1) * overlap as usize]);
-        // Measure energy before comb filter
         let in_base = in_dst + overlap as usize;
         let in_slice = &mut in_0[in_base..in_base + n_i32 as usize];
-        before[c] = sum_magnitudes(in_slice);
         {
-            let pre_base = c * pre_chan_len;
-            let pre_slice = &_pre[pre_base..pre_base + pre_chan_len];
+            let pre_slice = &st.prefilter_mem[c * stride..][..pre_chan_len];
             if offset != 0 {
                 comb_filter(
                     in_slice,
@@ -2098,25 +2131,34 @@ pub(crate) fn run_prefilter(
                 st.arch,
             );
         }
-        // Measure energy after comb filter
-        after[c] = sum_magnitudes(in_slice);
     }
 
     // Check if comb filter made things worse
+    let unfiltered = &st.prefilter_mem[max_period as usize..];
+    let filtered = &in_0[overlap as usize..];
     if coded_channels == 2 {
-        let thresh0 = 0.25f32 * gain1 * before[0] + 0.01f32 * before[1];
-        let thresh1 = 0.25f32 * gain1 * before[1] + 0.01f32 * before[0];
+        let (unfiltered1, filtered1) = (
+            &unfiltered[stride..],
+            &filtered[(n_i32 + overlap) as usize..],
+        );
+        let [before0, before1, after0, after1] = sum_magnitudes(
+            [unfiltered, unfiltered1, filtered, filtered1],
+            n_i32 as usize,
+        );
+        let thresh0 = 0.25f32 * gain1 * before0 + 0.01f32 * before1;
+        let thresh1 = 0.25f32 * gain1 * before1 + 0.01f32 * before0;
         // Don't use the filter if one channel gets significantly worse.
-        if after[0] - before[0] > thresh0 || after[1] - before[1] > thresh1 {
+        if after0 - before0 > thresh0 || after1 - before1 > thresh1 {
             cancel_pitch = true;
         }
         // Use the filter only if at least one channel gets significantly better.
-        if before[0] - after[0] < thresh0 && before[1] - after[1] < thresh1 {
+        if before0 - after0 < thresh0 && before1 - after1 < thresh1 {
             cancel_pitch = true;
         }
     } else {
         // Check that the mono channel actually got better.
-        if after[0] > before[0] {
+        let [before, after] = sum_magnitudes([unfiltered, filtered], n_i32 as usize);
+        if after > before {
             cancel_pitch = true;
         }
     }
@@ -2125,8 +2167,7 @@ pub(crate) fn run_prefilter(
     if cancel_pitch {
         for c in 0..coded_channels as usize {
             let offset: i32 = mode.short_mdct_size - overlap;
-            let pre_base = c * pre_chan_len;
-            let pre_slice = &_pre[pre_base..pre_base + pre_chan_len];
+            let pre_slice = &st.prefilter_mem[c * stride..][..pre_chan_len];
             let in_base = c * (n_i32 + overlap) as usize + overlap as usize;
             // Revert: copy original pre data back
             in_0[in_base..in_base + n_i32 as usize].copy_from_slice(
@@ -2161,24 +2202,10 @@ pub(crate) fn run_prefilter(
         let in_src = c * (n_i32 + overlap) as usize + n_i32 as usize;
         st.in_mem[c * overlap as usize..(c + 1) * overlap as usize]
             .copy_from_slice(&in_0[in_src..in_src + overlap as usize]);
-        // Update prefilter_mem from _pre
-        let pre_base = c * pre_chan_len;
-        let max_period_u = max_period as usize;
-        let pfm_base = c * max_period_u;
-        if n_i32 > max_period {
-            st.prefilter_mem[pfm_base..pfm_base + max_period_u].copy_from_slice(
-                &_pre[pre_base + n_i32 as usize..pre_base + n_i32 as usize + max_period_u],
-            );
-        } else {
-            // Shift prefilter_mem left by n_i32
-            st.prefilter_mem
-                .copy_within(pfm_base + n_i32 as usize..pfm_base + max_period_u, pfm_base);
-            // Copy last n_i32 samples from _pre
-            st.prefilter_mem[pfm_base + max_period_u - n_i32 as usize..pfm_base + max_period_u]
-                .copy_from_slice(
-                    &_pre[pre_base + max_period_u..pre_base + max_period_u + n_i32 as usize],
-                );
-        }
+        // Keep the last samples before the filter as the next frame's history.
+        let pre = c * stride;
+        st.prefilter_mem
+            .copy_within(pre + n_i32 as usize..pre + pre_chan_len, pre);
     }
     *gain = gain1;
     *pitch = pitch_index;
@@ -2422,8 +2449,6 @@ pub fn celt_encode_with_ec<'b>(
     #[cfg(not(feature = "qext"))]
     let qext_scale = 1;
     let max_period = COMBFILTER_MAXPERIOD * qext_scale;
-    // Max channels * nb_ebands: 2 * (21 + 14) = 70; use 80 for headroom.
-    const MAX_C_BANDS: usize = 80;
     // The QEXT payload coder stays empty until the QEXT budget is known.
     #[cfg(feature = "qext")]
     let mut ext_enc = ec_enc_init(&mut []);
@@ -2440,11 +2465,11 @@ pub fn celt_encode_with_ec<'b>(
     #[cfg(feature = "qext")]
     let mut qext_mode: Option<crate::celt::modes::OpusCustomMode> = None;
     #[cfg(feature = "qext")]
-    let mut qext_band_e = [0.0f32; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let mut qext_band_e = [0.0f32; 2 * NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
-    let mut qext_band_log_e = [0.0f32; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let mut qext_band_log_e = [0.0f32; 2 * NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
-    let mut qext_error = [0.0f32; 2 * crate::celt::modes::data_96000::NB_QEXT_BANDS];
+    let mut qext_error = [0.0f32; 2 * NB_QEXT_BANDS];
     let mode: &'static OpusCustomMode = st.mode;
     let nb_ebands: i32 = mode.nb_ebands as i32;
     let overlap: i32 = mode.overlap as i32;
@@ -2593,10 +2618,9 @@ pub fn celt_encode_with_ec<'b>(
     if eff_end > mode.eff_ebands {
         eff_end = mode.eff_ebands;
     }
-    // coded_channels * (n_i32 + overlap) max: 2 * (1920 + 240) = 4320.
-    const MAX_IN: usize = 4320;
-    debug_assert!(((coded_channels * (n_i32 + overlap)) as usize) <= MAX_IN);
-    let mut in_0 = [0.0f32; MAX_IN];
+    // The scratch leaves the encoder while the encoder writes it.
+    let mut scratch = std::mem::take(&mut st.scratch);
+    let (in_0, scratch_rest) = scratch.split_at_mut((coded_channels * (n_i32 + overlap)) as usize);
     let main_len = (channels * (n_i32 - overlap) / st.upsample) as usize;
     let overlap_len = (channels * overlap / st.upsample) as usize;
     // Upstream's MAX32 macro evaluates the maximum twice; once gives the same value.
@@ -2655,7 +2679,8 @@ pub fn celt_encode_with_ec<'b>(
         );
         // Copy overlap from prefilter_mem into in_0 (must be before tone_detect/transient_analysis)
         let in_dst = (c * (n_i32 + overlap)) as usize;
-        let pfm_src = ((c + 1) * max_period - overlap) as usize;
+        let stride = prefilter_stride(mode, max_period as usize);
+        let pfm_src = c as usize * stride + (max_period - overlap) as usize;
         in_0[in_dst..in_dst + overlap as usize]
             .copy_from_slice(&st.prefilter_mem[pfm_src..pfm_src + overlap as usize]);
         c += 1;
@@ -2665,11 +2690,12 @@ pub fn celt_encode_with_ec<'b>(
     }
     // Tone detection — must be before transient_analysis and run_prefilter.
     let tone_freq: f32 = tone_detect(
-        &in_0,
+        in_0,
         coded_channels,
         n_i32 + overlap,
         &mut toneishness,
         mode.fs,
+        scratch_rest,
     );
     is_transient = 0;
     short_blocks = 0;
@@ -2677,7 +2703,7 @@ pub fn celt_encode_with_ec<'b>(
         let allow_weak_transients: i32 =
             (hybrid != 0 && effective_bytes < 15 && st.silk_info.signal_type != 2) as i32;
         is_transient = transient_analysis(
-            &in_0,
+            in_0,
             n_i32 + overlap,
             coded_channels,
             &mut tf_estimate,
@@ -2686,6 +2712,7 @@ pub fn celt_encode_with_ec<'b>(
             &mut weak_transient,
             tone_freq,
             toneishness,
+            scratch_rest,
         );
     }
     toneishness = toneishness.min(1.0 - tf_estimate);
@@ -2702,7 +2729,7 @@ pub fn celt_encode_with_ec<'b>(
         let analysis = st.analysis;
         pf_on = run_prefilter(
             &mut *st,
-            &mut in_0,
+            in_0,
             coded_channels,
             n_i32,
             prefilter_tapset,
@@ -2715,6 +2742,7 @@ pub fn celt_encode_with_ec<'b>(
             &analysis,
             tone_freq,
             toneishness,
+            scratch_rest,
         );
     }
     if (gain1 > 0.4f32 || st.prefilter_gain > 0.4f32)
@@ -2753,26 +2781,24 @@ pub fn celt_encode_with_ec<'b>(
     // Allocate n_i32 + m_stride - 1 elements so that strided mdct_forward calls
     // can form slices freq[b..b + n_i32*B] for b in 0..B without going
     // out of bounds. The extra elements are never read (stride skips them).
-    // coded_channels*n_i32 + m_stride - 1 max: 2*1920 + 7 = 3847.
-    const MAX_FREQ: usize = 3848;
-    debug_assert!(((coded_channels * n_i32 + m_stride - 1) as usize) <= MAX_FREQ);
-    let mut freq = [0.0f32; MAX_FREQ];
-    let mut band_e = [0.0f32; MAX_C_BANDS];
-    let mut band_log_e = [0.0f32; MAX_C_BANDS];
+    let (freq, band_scratch) =
+        scratch_rest.split_at_mut((coded_channels * n_i32 + m_stride - 1) as usize);
+    let mut band_e = [0.0f32; 2 * MAX_BANDS];
+    let mut band_log_e = [0.0f32; 2 * MAX_BANDS];
     let second_mdct: i32 = (short_blocks != 0 && st.complexity >= 8) as i32;
-    let mut band_log_e2 = [0.0f32; MAX_C_BANDS];
+    let mut band_log_e2 = [0.0f32; 2 * MAX_BANDS];
     if second_mdct != 0 {
         compute_mdcts(
             mode,
             0,
-            &mut in_0,
-            &mut freq,
+            in_0,
+            freq,
             channels,
             coded_channels,
             lm,
             st.upsample,
         );
-        compute_band_energies(mode, &freq, &mut band_e, eff_end, channels, lm, st.arch);
+        compute_band_energies(mode, freq, &mut band_e, eff_end, channels, lm, st.arch);
         amp2_log2(mode, eff_end, end, &band_e, &mut band_log_e2, channels);
         c = 0;
         while c < channels {
@@ -2787,8 +2813,8 @@ pub fn celt_encode_with_ec<'b>(
     compute_mdcts(
         mode,
         short_blocks,
-        &mut in_0,
-        &mut freq,
+        in_0,
+        freq,
         channels,
         coded_channels,
         lm,
@@ -2798,7 +2824,7 @@ pub fn celt_encode_with_ec<'b>(
     if coded_channels == 2 && channels == 1 {
         tf_chan = 0;
     }
-    compute_band_energies(mode, &freq, &mut band_e, eff_end, channels, lm, st.arch);
+    compute_band_energies(mode, freq, &mut band_e, eff_end, channels, lm, st.arch);
     if st.lfe != 0 {
         i = 2;
         while i < end {
@@ -2816,8 +2842,7 @@ pub fn celt_encode_with_ec<'b>(
         }
     }
     amp2_log2(mode, eff_end, end, &band_e, &mut band_log_e, channels);
-    let mut surround_dynalloc = [0.0f32; MAX_C_BANDS];
-    surround_dynalloc[..end as usize].fill(0.0);
+    let mut surround_dynalloc = [0.0f32; MAX_BANDS];
     let energy_mask: Option<&[f32]> = if st.energy_mask_len == 0 {
         None
     } else {
@@ -2991,14 +3016,14 @@ pub fn celt_encode_with_ec<'b>(
         compute_mdcts(
             mode,
             short_blocks,
-            &mut in_0,
-            &mut freq,
+            in_0,
+            freq,
             channels,
             coded_channels,
             lm,
             st.upsample,
         );
-        compute_band_energies(mode, &freq, &mut band_e, eff_end, channels, lm, st.arch);
+        compute_band_energies(mode, freq, &mut band_e, eff_end, channels, lm, st.arch);
         amp2_log2(mode, eff_end, end, &band_e, &mut band_log_e, channels);
         c = 0;
         while c < channels {
@@ -3014,21 +3039,17 @@ pub fn celt_encode_with_ec<'b>(
     if lm > 0 && ec_tell(enc) + 3 <= total_bits {
         ec_enc_bit_logp(enc, is_transient, 3);
     }
-    // channels*n_i32 max: 2*1920 = 3840.
-    const MAX_X: usize = 3840;
-    debug_assert!(((channels * n_i32) as usize) <= MAX_X);
-    let mut x = [0.0f32; MAX_X];
-    normalise_bands(mode, &freq, &mut x, &band_e, eff_end, channels, m_stride);
+    // Nothing reads the input after its last transform, so the normalized bands take its place.
+    let x = &mut in_0[..(channels * n_i32) as usize];
+    normalise_bands(mode, freq, x, &band_e, eff_end, channels, m_stride);
     let enable_tf_analysis: i32 = (effective_bytes >= 15 * channels
         && hybrid == 0
         && st.complexity >= 2
         && st.lfe == 0
         && toneishness < 0.98) as i32;
-    const MAX_BANDS_ENC: usize = 40;
-    debug_assert!((nb_ebands as usize) <= MAX_BANDS_ENC);
-    let mut offsets = [0i32; MAX_BANDS_ENC];
-    let mut importance = [0i32; MAX_BANDS_ENC];
-    let mut spread_weight = [0i32; MAX_BANDS_ENC];
+    let mut offsets = [0i32; MAX_BANDS];
+    let mut importance = [0i32; MAX_BANDS];
+    let mut spread_weight = [0i32; MAX_BANDS];
     let max_depth: f32 = dynalloc_analysis(
         &band_log_e,
         &band_log_e2,
@@ -3056,7 +3077,7 @@ pub fn celt_encode_with_ec<'b>(
         toneishness,
         qext_scale,
     );
-    let mut tf_res = [0i32; MAX_BANDS_ENC];
+    let mut tf_res = [0i32; MAX_BANDS];
     if enable_tf_analysis != 0 {
         let lambda: i32 = if 80 > 20480 / effective_bytes + 2 {
             80
@@ -3069,12 +3090,13 @@ pub fn celt_encode_with_ec<'b>(
             is_transient,
             &mut tf_res,
             lambda,
-            &x,
+            x,
             n_i32,
             lm,
             tf_estimate,
             tf_chan,
             &importance,
+            band_scratch,
         );
         i = eff_end;
         while i < end {
@@ -3103,7 +3125,7 @@ pub fn celt_encode_with_ec<'b>(
         }
         tf_select = 0;
     }
-    let mut error = [0.0f32; MAX_C_BANDS];
+    let mut error = [0.0f32; 2 * MAX_BANDS];
     c = 0;
     loop {
         i = start;
@@ -3160,7 +3182,7 @@ pub fn celt_encode_with_ec<'b>(
         } else {
             st.spread_decision = spreading_decision(
                 mode,
-                &x,
+                x,
                 &mut st.tonal_average,
                 st.spread_decision,
                 &mut st.hf_average,
@@ -3183,7 +3205,7 @@ pub fn celt_encode_with_ec<'b>(
             effective_bytes / 3
         };
     }
-    let mut cap = [0i32; MAX_BANDS_ENC];
+    let mut cap = [0i32; MAX_BANDS];
     init_caps(mode, &mut cap, lm, channels);
     dynalloc_logp = 6;
     total_bits <<= BITRES;
@@ -3240,7 +3262,7 @@ pub fn celt_encode_with_ec<'b>(
             2_f32, 2_f32, 3_f32, 3_f32, 4_f32, 5_f32, 6_f32, 8_f32, 8_f32,
         ];
         if lm != 0 {
-            dual_stereo = stereo_analysis(mode, &x, lm, n_i32);
+            dual_stereo = stereo_analysis(mode, x, lm, n_i32);
         }
         st.intensity = hysteresis_decision(
             (equiv_rate / 1000) as f32,
@@ -3270,7 +3292,7 @@ pub fn celt_encode_with_ec<'b>(
         } else {
             alloc_trim = alloc_trim_analysis(
                 mode,
-                &x,
+                x,
                 &band_log_e,
                 end,
                 lm,
@@ -3402,8 +3424,7 @@ pub fn celt_encode_with_ec<'b>(
     #[cfg(feature = "qext")]
     if st.enable_qext != 0 {
         use crate::{
-            celt::modes::data_96000::{NB_QEXT_BANDS, QEXT_EXTENSION_ID},
-            opus::opus_encoder::bitrate_to_bits,
+            celt::modes::data_96000::QEXT_EXTENSION_ID, opus::opus_encoder::bitrate_to_bits,
         };
 
         // QEXT gets no bits for the first 80 kb/s per channel, then 80% of the excess.
@@ -3493,9 +3514,9 @@ pub fn celt_encode_with_ec<'b>(
             qext_bytes = 0;
         }
     }
-    let mut fine_quant = [0i32; MAX_BANDS_ENC];
-    let mut pulses = [0i32; MAX_BANDS_ENC];
-    let mut fine_priority = [0i32; MAX_BANDS_ENC];
+    let mut fine_quant = [0i32; MAX_BANDS];
+    let mut pulses = [0i32; MAX_BANDS];
+    let mut fine_priority = [0i32; MAX_BANDS];
     bits = (((nb_compressed_bytes * 8) << BITRES) as u32)
         .wrapping_sub(ec_tell_frac(enc))
         .wrapping_sub(1) as i32;
@@ -3580,16 +3601,8 @@ pub fn celt_encode_with_ec<'b>(
     {
         if let Some(ref qm) = qext_mode {
             // Compute band energies at higher frequency resolution
-            compute_band_energies(qm, &freq, &mut qext_band_e, qext_end, channels, lm, st.arch);
-            normalise_bands(
-                qm,
-                &freq,
-                &mut x,
-                &qext_band_e,
-                qext_end,
-                channels,
-                m_stride,
-            );
+            compute_band_energies(qm, freq, &mut qext_band_e, qext_end, channels, lm, st.arch);
+            normalise_bands(qm, freq, x, &qext_band_e, qext_end, channels, m_stride);
             amp2_log2(
                 qm,
                 qext_end,
@@ -3635,13 +3648,12 @@ pub fn celt_encode_with_ec<'b>(
 
     // QEXT: Compute extra allocation and second-pass fine energy
     st.energy_error[..(nb_ebands * coded_channels) as usize].fill(0.0);
-    // nb_ebands + NB_QEXT_BANDS max: 21 + 14 = 35.
     #[cfg(feature = "qext")]
-    let mut extra_pulses = [0i32; 40];
+    let mut extra_pulses = [0i32; MAX_BANDS + NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
-    let mut extra_quant = [0i32; 40];
+    let mut extra_quant = [0i32; MAX_BANDS + NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
-    let mut error_bak = [0.0f32; MAX_C_BANDS];
+    let mut error_bak = [0.0f32; 2 * MAX_BANDS];
     #[cfg(feature = "qext")]
     {
         // Upstream subtracts the main coder's position, as the decoder does.
@@ -3686,8 +3698,7 @@ pub fn celt_encode_with_ec<'b>(
     }
 
     // Residual quantisation
-    let mut collapse_masks = [0u8; MAX_C_BANDS];
-    let mut band_scratch = [0.0f32; BAND_SCRATCH_LEN];
+    let mut collapse_masks = [0u8; 2 * MAX_BANDS];
 
     #[cfg(feature = "qext")]
     let ext_total_bits = if qext_bytes > 0 {
@@ -3722,7 +3733,7 @@ pub fn celt_encode_with_ec<'b>(
             st.complexity,
             st.arch,
             st.disable_inv,
-            &mut band_scratch,
+            band_scratch,
             #[cfg(feature = "qext")]
             &mut ext_enc,
             #[cfg(feature = "qext")]
@@ -3738,7 +3749,7 @@ pub fn celt_encode_with_ec<'b>(
             mode,
             start,
             end,
-            &mut x,
+            x,
             None,
             &mut collapse_masks,
             &band_e,
@@ -3757,7 +3768,7 @@ pub fn celt_encode_with_ec<'b>(
             st.complexity,
             st.arch,
             st.disable_inv,
-            &mut band_scratch,
+            band_scratch,
             #[cfg(feature = "qext")]
             &mut ext_enc,
             #[cfg(feature = "qext")]
@@ -3773,10 +3784,8 @@ pub fn celt_encode_with_ec<'b>(
     #[cfg(feature = "qext")]
     {
         if let Some(ref qm) = qext_mode {
-            use crate::celt::modes::data_96000::NB_QEXT_BANDS;
-
             let mut qext_collapse_masks = [0u8; 2 * NB_QEXT_BANDS];
-            let zeros = [0i32; MAX_BANDS_ENC];
+            let zeros = [0i32; MAX_BANDS];
 
             // Compute ext_balance
             let mut ext_balance = qext_bytes * (8 << BITRES) - ec_tell_frac(&ext_enc) as i32;
@@ -3841,7 +3850,7 @@ pub fn celt_encode_with_ec<'b>(
                     st.complexity,
                     st.arch,
                     st.disable_inv,
-                    &mut band_scratch,
+                    band_scratch,
                     &mut dummy_enc,
                     &zeros,
                     0,
@@ -3853,7 +3862,7 @@ pub fn celt_encode_with_ec<'b>(
                     qm,
                     0,
                     qext_end,
-                    &mut x,
+                    x,
                     None,
                     &mut qext_collapse_masks,
                     &qext_band_e,
@@ -3872,7 +3881,7 @@ pub fn celt_encode_with_ec<'b>(
                     st.complexity,
                     st.arch,
                     st.disable_inv,
-                    &mut band_scratch,
+                    band_scratch,
                     &mut dummy_enc,
                     &zeros,
                     0,
@@ -3881,6 +3890,8 @@ pub fn celt_encode_with_ec<'b>(
             }
         }
     }
+
+    st.scratch = scratch;
 
     if anti_collapse_rsv > 0 {
         anti_collapse_on = (st.consec_transient < 2) as i32;
