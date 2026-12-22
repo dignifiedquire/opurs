@@ -7,8 +7,7 @@ use std::{array, f32::consts::TAU, ptr};
 
 use opurs::internals::{
     Arch, LPCNetPLCState, LinearLayer, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, compute_linear,
-    lpcnet_plc_conceal, lpcnet_plc_load_model, lpcnet_plc_update, opus_select_arch, parse_weights,
-    write_weights,
+    lpcnet_plc_conceal, lpcnet_plc_update, opus_select_arch, parse_weights, write_weights,
 };
 use test_common::TestRng;
 
@@ -85,7 +84,7 @@ fn add_float_copies(arrays: &mut Vec<WeightArray>) {
 
 fn conceal_with_rust(blob: &[u8]) -> Vec<i16> {
     let mut st = LPCNetPLCState::new();
-    assert!(lpcnet_plc_load_model(&mut st, blob));
+    assert!(st.load_model_blob(blob));
     let mut concealed = Vec::new();
     for frame in 0..FRAMES {
         let mut pcm = generate_frame(frame);

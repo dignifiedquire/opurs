@@ -18,7 +18,6 @@ use crate::{
         mathops::celt_log2,
         pitch::{celt_inner_prod, celt_pitch_xcorr},
     },
-    dnn::weights::load_weights,
 };
 
 // --- Constants ---
@@ -231,7 +230,7 @@ impl LPCNetEncState {
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
-        match load_weights(data) {
+        match parse_weights(data) {
             Some(arrays) => self.load_model(&arrays),
             None => false,
         }
@@ -552,32 +551,6 @@ impl LPCNetPLCState {
         self.enc.init();
     }
 
-    /// Initialize PLC state with compiled-in weights.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
-    pub fn init(&mut self, arrays: &[WeightArray]) -> bool {
-        self.fargan = FARGANState::new();
-        self.enc.init();
-        self.loaded = false;
-
-        let model = match init_plcmodel(arrays) {
-            Some(model) => model,
-            None => return false,
-        };
-        self.model = Arc::new(model);
-
-        if !self.enc.load_model(arrays) {
-            return false;
-        }
-        if !self.fargan.init(arrays) {
-            return false;
-        }
-
-        self.loaded = true;
-        self.reset();
-        true
-    }
-
     /// Load model weights.
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
@@ -622,25 +595,11 @@ impl LPCNetPLCState {
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
-        match load_weights(data) {
+        match parse_weights(data) {
             Some(arrays) => self.load_model(&arrays),
             None => false,
         }
     }
-}
-
-/// Load LPCNet encoder model from binary weight blob.
-///
-/// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
-pub fn lpcnet_encoder_load_model(st: &mut LPCNetEncState, data: &[u8]) -> bool {
-    st.load_model_blob(data)
-}
-
-/// Load LPCNet PLC model from binary weight blob.
-///
-/// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
-pub fn lpcnet_plc_load_model(st: &mut LPCNetPLCState, data: &[u8]) -> bool {
-    st.load_model_blob(data)
 }
 
 /// Add FEC features to the PLC state.
@@ -734,13 +693,6 @@ fn get_fec_or_pred(st: &mut LPCNetPLCState, out: &mut [f32], arch: Arch) -> bool
 fn queue_features(cont_features: &mut [f32], features: &[f32]) {
     cont_features.copy_within(NB_FEATURES.., 0);
     cont_features[(CONT_VECTORS - 1) * NB_FEATURES..].copy_from_slice(&features[..NB_FEATURES]);
-}
-
-/// Reset PLC state (preserving model weights).
-///
-/// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
-pub(crate) fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
-    st.reset();
 }
 
 /// Update PLC state with a good (received) frame.

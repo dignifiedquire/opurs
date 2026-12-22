@@ -16,9 +16,8 @@ use crate::dnn::osce::{
 };
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
-    lpcnet::{LPCNetPLCState, lpcnet_plc_reset},
-    nnet::WeightArray,
-    weights::load_weights,
+    lpcnet::LPCNetPLCState,
+    nnet::{WeightArray, parse_weights},
 };
 #[cfg(feature = "osce")]
 use crate::enums::OsceBwe;
@@ -635,7 +634,7 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
-        let arrays = load_weights(data).ok_or(Error::BadArg)?;
+        let arrays = parse_weights(data).ok_or(Error::BadArg)?;
         self.load_dnn_from_arrays(&arrays)
     }
 
@@ -663,7 +662,7 @@ impl Decoder {
         self.celt_dec.reset();
         silk_reset_decoder(&mut self.silk_dec);
         #[cfg(feature = "deep-plc")]
-        lpcnet_plc_reset(&mut self.lpcnet);
+        self.lpcnet.reset();
         self.stream_channels = self.channels;
         self.bandwidth = None;
         self.mode = None;

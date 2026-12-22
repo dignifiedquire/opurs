@@ -18,7 +18,6 @@ use crate::{
         freq::{NB_BANDS, dct, forward_transform},
         nndsp::*,
         nnet::*,
-        weights::load_weights,
     },
     silk::structs::{silk_decoder_control, silk_decoder_state},
 };
@@ -449,10 +448,6 @@ const OSCE_WINDOW: [f32; 320] = [
     f32::from_bits(0x3dbebb67), f32::from_bits(0x3daab451), f32::from_bits(0x3d96a905), f32::from_bits(0x3d829a01), f32::from_bits(0x3d5d0f88),
     f32::from_bits(0x3d34e59a), f32::from_bits(0x3d0cb735), f32::from_bits(0x3cc90ab0), f32::from_bits(0x3c7143fe), f32::from_bits(0x3ba0d951),
 ];
-
-fn generate_osce_window() -> &'static [f32; OSCE_SPEC_WINDOW_SIZE] {
-    &OSCE_WINDOW
-}
 
 // ========== Structs ==========
 
@@ -1709,7 +1704,7 @@ pub fn osce_load_models(model: &mut OSCEModel, data: &[u8]) -> bool {
         }
     }
 
-    match load_weights(data) {
+    match parse_weights(data) {
         Some(arrays) => osce_load_models_from_arrays(model, &arrays),
         None => false,
     }
@@ -1797,7 +1792,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
 ///
 /// Upstream C: dnn/osce_features.c:calculate_cepstrum
 fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
-    let osce_window = generate_osce_window();
+    let osce_window = &OSCE_WINDOW;
     let mut buffer = [0.0f32; OSCE_SPEC_WINDOW_SIZE];
     for n in 0..OSCE_SPEC_WINDOW_SIZE {
         buffer[n] = osce_window[n] * signal[n];
@@ -1977,7 +1972,7 @@ pub(crate) fn osce_calculate_features(
 /// Upstream C: dnn/osce_features.c:osce_cross_fade_10ms
 pub(crate) fn osce_cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
     debug_assert!(length >= 160);
-    let window = generate_osce_window();
+    let window = &OSCE_WINDOW;
     for i in 0..160 {
         x_enhanced[i] = window[i] * x_enhanced[i] + (1.0 - window[i]) * x_in[i];
     }
@@ -3396,7 +3391,7 @@ pub fn osce_bwe_calculate_features(
     debug_assert!(num_samples.is_multiple_of(OSCE_BWE_HALF_WINDOW_SIZE));
     debug_assert_eq!(OSCE_BWE_WINDOW_SIZE, 320);
 
-    let osce_window = generate_osce_window();
+    let osce_window = &OSCE_WINDOW;
     let num_frames = num_samples / OSCE_BWE_HALF_WINDOW_SIZE;
 
     for frame in 0..num_frames {
@@ -3505,7 +3500,7 @@ pub fn osce_bwe_reset(h_osce_bwe: &mut OSCEBWE) {
 /// Upstream C: dnn/osce_features.c:osce_bwe_cross_fade_10ms
 pub(crate) fn osce_bwe_cross_fade_10ms(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
     debug_assert!(length >= 480);
-    let osce_window = generate_osce_window();
+    let osce_window = &OSCE_WINDOW;
     let f = 1.0f32 / 3.0;
     for i in 0..160 {
         let diff = if i == 159 {
