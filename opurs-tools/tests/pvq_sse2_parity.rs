@@ -23,6 +23,9 @@ fn pvq_sse2_matches_c() {
             let mut iy_r = vec![0i32; n + 4];
 
             let yy_c =
+                // SAFETY: the x86 targets the C reference is built for include SSE2. C reads `n`
+                // values of `x_c`, and it rounds the `n` entries of `iy_c` it writes up to a
+                // multiple of 4, which the 4 spare entries cover.
                 unsafe { op_pvq_search_sse2(x_c.as_mut_ptr(), iy_c.as_mut_ptr(), k, n as i32, 2) };
             let yy_r = op_pvq_search(
                 &mut x_r,

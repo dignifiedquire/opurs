@@ -9,6 +9,8 @@ use opurs::internals::{compiled_weights, parse_weights, write_weights};
 
 /// Helper: get the reference weight blob from the C library.
 fn c_reference_blob() -> Vec<u8> {
+    // SAFETY: the size function takes no arguments, and the write function fills exactly that many
+    // bytes, the length of `buf`.
     unsafe {
         let size = libopus_sys::opus_dnn_weights_blob_size() as usize;
         assert!(size > 0, "C blob size is 0 — DNN features not compiled in?");
@@ -107,6 +109,8 @@ mod per_model {
             write_weights(&normalized)
         };
 
+        // SAFETY: every caller passes the two functions of one model. The size function takes no
+        // arguments, and the write function fills exactly that many bytes, the length of `buf`.
         let c_blob = unsafe {
             let size = c_size_fn() as usize;
             let mut buf = vec![0u8; size];

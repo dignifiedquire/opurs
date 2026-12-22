@@ -38,6 +38,8 @@ struct ModelDesc {
 }
 
 fn get_model_blob(desc: &ModelDesc) -> Vec<u8> {
+    // SAFETY: every `ModelDesc` pairs the two functions of one model. The size function takes no
+    // arguments, and the write function fills exactly that many bytes, the length of `buf`.
     unsafe {
         let size = (desc.ffi_size)() as usize;
         let mut buf = vec![0u8; size];

@@ -97,6 +97,8 @@ fn create_rust_encoder(layout: LayoutCase, bitrate: i32) -> multistream::Encoder
 
 fn create_c_encoder(layout: LayoutCase, bitrate: i32) -> *mut libopus_sys::OpusMSEncoder {
     let mut err = 0i32;
+    // SAFETY: C validates the counts before it reads the entries of `layout.mapping`, one per
+    // channel, and it writes its status into the live local `err`.
     let enc = unsafe {
         c_opus_multistream_encoder_create(
             SAMPLE_RATE,
@@ -109,6 +111,8 @@ fn create_c_encoder(layout: LayoutCase, bitrate: i32) -> *mut libopus_sys::OpusM
         )
     };
     assert!(!enc.is_null(), "c ms encoder create failed: {err}");
+    // SAFETY: `enc` is a live C multistream encoder, and each of these requests reads exactly one
+    // `opus_int32`.
     unsafe {
         c_opus_multistream_encoder_ctl(enc, libopus_sys::OPUS_SET_BITRATE_REQUEST, bitrate);
         c_opus_multistream_encoder_ctl(enc, libopus_sys::OPUS_SET_COMPLEXITY_REQUEST, 10i32);
@@ -123,6 +127,8 @@ fn create_rust_decoder(layout: LayoutCase) -> multistream::Decoder {
 
 fn create_c_decoder(layout: LayoutCase) -> *mut libopus_sys::OpusMSDecoder {
     let mut err = 0i32;
+    // SAFETY: C validates the counts before it reads the entries of `layout.mapping`, one per
+    // channel, and it writes its status into the live local `err`.
     let dec = unsafe {
         c_opus_multistream_decoder_create(
             SAMPLE_RATE,
@@ -162,6 +168,8 @@ fn pre_encode_c(layout: LayoutCase, frame_size: usize, bitrate: i32, pcm: &[i16]
     let mut packets = Vec::new();
     for frame in pcm.chunks_exact(frame_size * channels) {
         let mut out = vec![0u8; MAX_PACKET];
+        // SAFETY: `enc` is a live C multistream encoder, `frame` holds the `frame_size` samples per
+        // channel C reads, and `out` is writable for its whole length.
         let len = unsafe {
             c_opus_multistream_encode(
                 enc,
@@ -175,6 +183,7 @@ fn pre_encode_c(layout: LayoutCase, frame_size: usize, bitrate: i32, pcm: &[i16]
         out.truncate(len as usize);
         packets.push(out);
     }
+    // SAFETY: `enc` is a live C multistream encoder, and nothing uses it after this call.
     unsafe { c_opus_multistream_encoder_destroy(enc) };
     packets
 }
@@ -208,6 +217,9 @@ fn bench_multistream_encode_cmp(c: &mut Criterion) {
                         let mut out = vec![0u8; MAX_PACKET];
                         let mut total = 0i32;
                         for frame in pcm.chunks_exact(frame_size * channels) {
+                            // SAFETY: `enc` is a live C multistream encoder, `frame` holds the
+                            // `frame_size` samples per channel C reads, and `out` is writable for
+                            // its whole length.
                             total += unsafe {
                                 c_opus_multistream_encode(
                                     enc,
@@ -218,6 +230,8 @@ fn bench_multistream_encode_cmp(c: &mut Criterion) {
                                 )
                             };
                         }
+                        // SAFETY: `enc` is a live C multistream encoder, and nothing uses it after
+                        // this call.
                         unsafe { c_opus_multistream_encoder_destroy(enc) };
                         black_box(total);
                     });
@@ -260,6 +274,9 @@ fn bench_multistream_decode_cmp(c: &mut Criterion) {
                         let mut out = vec![0i16; frame_size * channels];
                         let mut total = 0i32;
                         for packet in &packets_c {
+                            // SAFETY: `dec` is a live C multistream decoder, `packet` is readable
+                            // for its whole length, and `out` has room for `frame_size` samples per
+                            // channel.
                             total += unsafe {
                                 c_opus_multistream_decode(
                                     dec,
@@ -271,6 +288,8 @@ fn bench_multistream_decode_cmp(c: &mut Criterion) {
                                 )
                             };
                         }
+                        // SAFETY: `dec` is a live C multistream decoder, and nothing uses it after
+                        // this call.
                         unsafe { c_opus_multistream_decoder_destroy(dec) };
                         black_box(total);
                     });

@@ -27,6 +27,7 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
     let mut rust_dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("rust decoder");
 
     let mut c_err = 0i32;
+    // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
     let c_dec = unsafe { libopus_sys::opus_decoder_create(48_000, 1, &mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
@@ -35,6 +36,8 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
     let rust_ref_ret = rust_dec
         .decode_float(Input::Packet(&packet[..packet_len]), &mut rust_ref)
         .unwrap();
+    // SAFETY: `c_dec` is a live C decoder, `packet` holds `packet_len` bytes, and `c_ref` has room
+    // for `960` samples per channel.
     let c_ref_ret = unsafe {
         libopus_sys::opus_decode_float(
             c_dec,
@@ -54,6 +57,8 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
     let mut rust_out = vec![0.0f32; 960];
     let mut c_out = vec![0.0f32; 960];
     let rust_ret = rust_dec.decode_dred_float(&dred, 0, &mut rust_out);
+    // SAFETY: `c_dec` is a live C decoder, C accepts a null DRED state, and `c_out` has room for
+    // `960` samples per channel.
     let c_ret = unsafe {
         libopus_sys::opus_decoder_dred_decode_float(c_dec, ptr::null(), 0, c_out.as_mut_ptr(), 960)
     };
@@ -70,5 +75,6 @@ fn dred_decode_float_stage0_matches_c_null_dred_path() {
         "dred decode output mismatch: max_abs_diff={max_diff}"
     );
 
+    // SAFETY: `c_dec` is a live C decoder, and nothing uses it after this call.
     unsafe { libopus_sys::opus_decoder_destroy(c_dec) };
 }

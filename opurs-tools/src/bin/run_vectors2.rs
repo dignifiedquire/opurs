@@ -2520,6 +2520,8 @@ fn run_test(
                 let mut c_streams = -1i32;
                 let mut c_coupled = -1i32;
                 let mut c_error = 0i32;
+                // SAFETY: C validates the channel count and the mapping family, and the pointers
+                // are to live locals it writes.
                 c_enc = unsafe {
                     opus_projection_ambisonics_encoder_create(
                         usize::from(projection_case.sample_rate) as i32,
@@ -2563,6 +2565,8 @@ fn run_test(
                 }
 
                 rust_enc.set_bitrate(OpusBitrate::BitsPerSecond(projection_case.bitrate));
+                // SAFETY: `c_enc` is a live C projection encoder, and this request reads exactly
+                // one `opus_int32`.
                 let c_ret = unsafe {
                     opus_projection_encoder_ctl(
                         c_enc,
@@ -2577,6 +2581,8 @@ fn run_test(
                 }
 
                 let mut demix_size = 0i32;
+                // SAFETY: `c_enc` is a live C projection encoder, and this request writes exactly
+                // one `opus_int32` into the live local `demix_size`.
                 let c_ret = unsafe {
                     opus_projection_encoder_ctl(
                         c_enc,
@@ -2590,6 +2596,8 @@ fn run_test(
                     )));
                 }
                 let mut demix = vec![0u8; demix_size as usize];
+                // SAFETY: `c_enc` is a live C projection encoder, and this request writes the
+                // matrix only if `demix_size`, the length of `demix`, is its exact size.
                 let c_ret = unsafe {
                     opus_projection_encoder_ctl(
                         c_enc,
@@ -2638,6 +2646,8 @@ fn run_test(
                     };
 
                 let mut c_error = 0i32;
+                // SAFETY: C only reads `demix`, for the `demix_size` bytes given here, and writes
+                // its status into the live local `c_error`.
                 c_dec_upstream = unsafe {
                     opus_projection_decoder_create(
                         usize::from(projection_case.sample_rate) as i32,
@@ -2654,6 +2664,8 @@ fn run_test(
                         "C projection decoder create failed: {c_error}"
                     )));
                 }
+                // SAFETY: C only reads `demix`, for the `demix_size` bytes given here, and writes
+                // its status into the live local `c_error`.
                 c_dec_rust = unsafe {
                     opus_projection_decoder_create(
                         usize::from(projection_case.sample_rate) as i32,
@@ -2694,6 +2706,9 @@ fn run_test(
                     let frame = &pcm_i16[offset..offset + samples_per_packet];
 
                     let mut upstream_packet = vec![0u8; 4000];
+                    // SAFETY: `c_enc` is a live C projection encoder, `frame` holds the
+                    // `frame_size` samples per channel C reads, and `upstream_packet` is writable
+                    // for its whole length.
                     let upstream_len = unsafe {
                         opus_projection_encode(
                             c_enc,
@@ -2744,6 +2759,9 @@ fn run_test(
                     }
 
                     let mut c_out_upstream = vec![0i16; samples_per_packet];
+                    // SAFETY: `c_dec_upstream` is a live C projection decoder, `upstream_packet`
+                    // holds `upstream_len` bytes, and `c_out_upstream` has room for `frame_size`
+                    // samples per channel.
                     let c_ret = unsafe {
                         opus_projection_decode(
                             c_dec_upstream,
@@ -2783,6 +2801,9 @@ fn run_test(
                     diff_samples_upstream += decoded_samples;
 
                     let mut c_out_rust = vec![0i16; samples_per_packet];
+                    // SAFETY: `c_dec_rust` is a live C projection decoder, `rust_packet` holds
+                    // `rust_len` bytes, and `c_out_rust` has room for `frame_size` samples per
+                    // channel.
                     let c_ret = unsafe {
                         opus_projection_decode(
                             c_dec_rust,
@@ -2901,12 +2922,18 @@ fn run_test(
             })();
 
             if !c_dec_upstream.is_null() {
+                // SAFETY: `c_dec_upstream` is a live C projection decoder, and nothing uses it
+                // after this call.
                 unsafe { opus_projection_decoder_destroy(c_dec_upstream) };
             }
             if !c_dec_rust.is_null() {
+                // SAFETY: `c_dec_rust` is a live C projection decoder, and nothing uses it after
+                // this call.
                 unsafe { opus_projection_decoder_destroy(c_dec_rust) };
             }
             if !c_enc.is_null() {
+                // SAFETY: `c_enc` is a live C projection encoder, and nothing uses it after this
+                // call.
                 unsafe { opus_projection_encoder_destroy(c_enc) };
             }
 

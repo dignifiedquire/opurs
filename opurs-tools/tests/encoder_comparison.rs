@@ -38,8 +38,12 @@ fn compare_encoder_frame_by_frame() {
     // Create C encoder
     let mut c_error: i32 = 0;
     let c_enc =
+        // SAFETY: C validates every argument, and it writes its status into the live local
+        // `c_error`.
         unsafe { opus_encoder_create(sample_rate, channels, OPUS_APPLICATION_AUDIO, &mut c_error) };
     assert!(!c_enc.is_null(), "C encoder create failed: {c_error}");
+    // SAFETY: `c_enc` is a live C encoder, and each of these requests reads exactly one
+    // `opus_int32`.
     unsafe {
         opus_encoder_ctl(c_enc, OPUS_SET_BITRATE_REQUEST, bitrate);
         opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
@@ -63,6 +67,8 @@ fn compare_encoder_frame_by_frame() {
         let rust_len = rust_enc.encode(&pcm, &mut rust_out).unwrap();
 
         // Encode with C
+        // SAFETY: `c_enc` is a live C encoder, `pcm` holds the `frame_size` samples per channel C
+        // reads, and `c_out` is writable for its whole length.
         let c_len = unsafe {
             opus_encode(
                 c_enc,
@@ -89,6 +95,7 @@ fn compare_encoder_frame_by_frame() {
         }
     }
 
+    // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
     unsafe {
         opus_encoder_destroy(c_enc);
     }
@@ -124,8 +131,12 @@ fn compare_encoder_low_bitrate() {
 
     let mut c_error: i32 = 0;
     let c_enc =
+        // SAFETY: C validates every argument, and it writes its status into the live local
+        // `c_error`.
         unsafe { opus_encoder_create(sample_rate, channels, OPUS_APPLICATION_AUDIO, &mut c_error) };
     assert!(!c_enc.is_null());
+    // SAFETY: `c_enc` is a live C encoder, and each of these requests reads exactly one
+    // `opus_int32`.
     unsafe {
         opus_encoder_ctl(c_enc, OPUS_SET_BITRATE_REQUEST, bitrate);
         opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
@@ -144,6 +155,8 @@ fn compare_encoder_low_bitrate() {
         }
 
         let rust_len = rust_enc.encode(&pcm, &mut rust_out).unwrap();
+        // SAFETY: `c_enc` is a live C encoder, `pcm` holds the `frame_size` samples per channel C
+        // reads, and `c_out` is writable for its whole length.
         let c_len = unsafe {
             opus_encode(
                 c_enc,
@@ -159,6 +172,7 @@ fn compare_encoder_low_bitrate() {
         }
     }
 
+    // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
     unsafe {
         opus_encoder_destroy(c_enc);
     }

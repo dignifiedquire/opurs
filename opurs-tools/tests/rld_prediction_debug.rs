@@ -37,6 +37,7 @@ fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
     rust_enc.set_prediction(prediction);
 
     let mut c_err = 0;
+    // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
     let c_enc = unsafe {
         opus_encoder_create(
             sample_rate,
@@ -46,6 +47,8 @@ fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
         )
     };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_err}");
+    // SAFETY: `c_enc` is a live C encoder, and each of these requests reads exactly one
+    // `opus_int32`.
     unsafe {
         opus_encoder_ctl(c_enc, OPUS_SET_BITRATE_REQUEST, bitrate);
         opus_encoder_ctl(c_enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity));
@@ -61,6 +64,8 @@ fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
     let frame_samples = frame_size as usize * channels as usize;
     for (frame_idx, frame) in pcm.chunks_exact(frame_samples).enumerate() {
         let rust_len = rust_enc.encode(frame, &mut rust_out).unwrap();
+        // SAFETY: `c_enc` is a live C encoder, `frame` holds the `frame_size` samples per channel C
+        // reads, and `c_out` is writable for its whole length.
         let c_len = unsafe {
             opus_encode(
                 c_enc,
@@ -71,11 +76,13 @@ fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
             ) as usize
         };
         if rust_len != c_len || rust_out[..rust_len] != c_out[..c_len] {
+            // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
             unsafe { opus_encoder_destroy(c_enc) };
             return Some((frame_idx, rust_len, c_len));
         }
     }
 
+    // SAFETY: `c_enc` is a live C encoder, and nothing uses it after this call.
     unsafe { opus_encoder_destroy(c_enc) };
     None
 }

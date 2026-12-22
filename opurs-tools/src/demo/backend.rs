@@ -711,47 +711,73 @@ mod libopus {
             application: i32,
         ) -> Result<*mut OpusEncoder, i32> {
             let mut error = 0;
+            // SAFETY: C validates every argument, and it writes its status into the live local
+            // `error`.
             let res = unsafe { opus_encoder_create(fs, channels, application, &mut error) };
             if res.is_null() { Err(error) } else { Ok(res) }
         }
 
         fn enc_set_bitrate(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_BITRATE_REQUEST, val) };
         }
         fn enc_set_bandwidth(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_BANDWIDTH_REQUEST, val) };
         }
         fn enc_set_vbr(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_VBR_REQUEST, val) };
         }
         fn enc_set_vbr_constraint(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_VBR_CONSTRAINT_REQUEST, val) };
         }
         fn enc_set_complexity(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_COMPLEXITY_REQUEST, val) };
         }
         fn enc_set_force_channels(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_FORCE_CHANNELS_REQUEST, val) };
         }
         fn enc_set_dtx(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_DTX_REQUEST, val) };
         }
         fn enc_set_lsb_depth(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_LSB_DEPTH_REQUEST, val) };
         }
         fn enc_set_expert_frame_duration(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_EXPERT_FRAME_DURATION_REQUEST, val) };
         }
         fn enc_set_qext(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_QEXT_REQUEST, val) };
         }
         fn enc_get_lookahead(st: &mut *mut OpusEncoder) -> i32 {
             let mut val: i32 = 0;
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request writes exactly one `opus_int32` into the live local `val`.
             unsafe { opus_encoder_ctl(*st, OPUS_GET_LOOKAHEAD_REQUEST, &mut val as *mut _) };
             val
         }
         fn enc_get_final_range(st: &mut *mut OpusEncoder) -> u32 {
             let mut val: u32 = 0;
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request writes exactly one `opus_uint32` into the live local `val`.
             unsafe { opus_encoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &mut val as *mut _) };
             val
         }
@@ -762,6 +788,9 @@ mod libopus {
             frame_size: i32,
             data: &mut [u8],
         ) -> i32 {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value. Every
+            // caller passes `pcm` with the `frame_size` samples per channel C reads, and `data` is
+            // writable for its whole length.
             unsafe {
                 opus_encode(
                     *st,
@@ -774,6 +803,8 @@ mod libopus {
         }
 
         fn enc_set_dred_duration(st: &mut *mut OpusEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_encoder_ctl(*st, OPUS_SET_DRED_DURATION_REQUEST, val) };
         }
 
@@ -783,6 +814,9 @@ mod libopus {
         }
 
         fn enc_set_dnn_blob(st: &mut *mut OpusEncoder, data: &[u8]) -> Result<(), i32> {
+            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and C
+            // has its weights compiled in, so it rejects this request without reading the
+            // arguments.
             let ret = unsafe {
                 opus_encoder_ctl(
                     *st,
@@ -795,11 +829,14 @@ mod libopus {
         }
 
         fn opus_encoder_destroy(st: *mut OpusEncoder) {
+            // SAFETY: `st` came from `opus_encoder_create`, and taking it by value ends its use.
             unsafe { opus_encoder_destroy(st) }
         }
 
         fn opus_decoder_create(fs: i32, channels: i32) -> Result<*mut OpusDecoder, i32> {
             let mut error = 0;
+            // SAFETY: C validates every argument, and it writes its status into the live local
+            // `error`.
             let res = unsafe { opus_decoder_create(fs, channels, &mut error) };
             if res.is_null() { Err(error) } else { Ok(res) }
         }
@@ -811,6 +848,9 @@ mod libopus {
             frame_size: i32,
             decode_fec: i32,
         ) -> i32 {
+            // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value. C reads
+            // at most the `data.len()` bytes of `data`, and every caller passes `pcm` with room for
+            // `frame_size` samples per channel.
             unsafe {
                 opus_decode24(
                     *st,
@@ -824,17 +864,23 @@ mod libopus {
         }
 
         fn packet_has_lbrr(data: &[u8]) -> i32 {
+            // SAFETY: `data` is readable for its whole length, and every caller passes a packet
+            // with at least the TOC byte, which C reads before it checks the length.
             unsafe { opus_packet_has_lbrr(data.as_ptr(), data.len() as i32) }
         }
 
         fn dec_get_final_range(st: &mut *mut OpusDecoder) -> u32 {
             let mut val: u32 = 0;
+            // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and this
+            // request writes exactly one `opus_uint32` into the live local `val`.
             unsafe { opus_decoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &mut val as *mut _) };
             val
         }
 
         fn dec_get_last_packet_duration(st: &mut *mut OpusDecoder) -> i32 {
             let mut val: i32 = 0;
+            // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and this
+            // request writes exactly one `opus_int32` into the live local `val`.
             unsafe {
                 opus_decoder_ctl(
                     *st,
@@ -846,10 +892,14 @@ mod libopus {
         }
 
         fn dec_set_complexity(st: &mut *mut OpusDecoder, val: i32) {
+            // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_decoder_ctl(*st, OPUS_SET_COMPLEXITY_REQUEST, val) };
         }
 
         fn dec_set_ignore_extensions(st: &mut *mut OpusDecoder, val: i32) {
+            // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and this
+            // request reads exactly one `opus_int32`.
             unsafe { opus_decoder_ctl(*st, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, val) };
         }
 
@@ -859,6 +909,9 @@ mod libopus {
         }
 
         fn dec_set_dnn_blob(st: &mut *mut OpusDecoder, data: &[u8]) -> Result<(), i32> {
+            // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and C
+            // has its weights compiled in, so it rejects this request without reading the
+            // arguments.
             let ret = unsafe {
                 opus_decoder_ctl(
                     *st,
@@ -871,30 +924,36 @@ mod libopus {
         }
 
         fn opus_decoder_destroy(st: *mut OpusDecoder) {
+            // SAFETY: `st` came from `opus_decoder_create`, and taking it by value ends its use.
             unsafe { opus_decoder_destroy(st) }
         }
 
         #[cfg(feature = "dred")]
         fn dred_decoder_create() -> Result<Self::DredDecoder, i32> {
             let mut error = 0;
+            // SAFETY: C writes its status into the live local `error`.
             let dec = unsafe { opus_dred_decoder_create(&mut error) };
             if dec.is_null() { Err(error) } else { Ok(dec) }
         }
 
         #[cfg(feature = "dred")]
         fn dred_decoder_destroy(st: Self::DredDecoder) {
+            // SAFETY: `st` came from `opus_dred_decoder_create`, and taking it by value ends its
+            // use.
             unsafe { opus_dred_decoder_destroy(st) }
         }
 
         #[cfg(feature = "dred")]
         fn dred_alloc() -> Result<Self::DredState, i32> {
             let mut error = 0;
+            // SAFETY: C writes its status into the live local `error`.
             let dred = unsafe { opus_dred_alloc(&mut error) };
             if dred.is_null() { Err(error) } else { Ok(dred) }
         }
 
         #[cfg(feature = "dred")]
         fn dred_free(st: Self::DredState) {
+            // SAFETY: `st` came from `opus_dred_alloc`, and taking it by value ends its use.
             unsafe { opus_dred_free(st) }
         }
 
@@ -906,6 +965,9 @@ mod libopus {
 
         #[cfg(feature = "dred")]
         fn dred_set_dnn_blob(st: &mut Self::DredDecoder, data: &[u8]) -> Result<(), i32> {
+            // SAFETY: `st` came from `opus_dred_decoder_create` and is destroyed only by value, and
+            // C has its weights compiled in, so it rejects this request without reading the
+            // arguments.
             let ret = unsafe {
                 opus_dred_decoder_ctl(
                     *st,
@@ -926,6 +988,9 @@ mod libopus {
             sampling_rate: i32,
             dred_end: &mut i32,
         ) -> i32 {
+            // SAFETY: `dred_dec` and `dred` came from `opus_dred_decoder_create` and
+            // `opus_dred_alloc` and are destroyed only by value. `data` is readable for its whole
+            // length, and `dred_end` is a live reference C writes once.
             unsafe {
                 opus_dred_parse(
                     *dred_dec,
@@ -948,6 +1013,9 @@ mod libopus {
             pcm: &mut [i32],
             frame_size: i32,
         ) -> i32 {
+            // SAFETY: `dec` and `dred` came from `opus_decoder_create` and `opus_dred_alloc` and
+            // are destroyed only by value, and every caller passes `pcm` with room for `frame_size`
+            // samples per channel.
             unsafe {
                 opus_decoder_dred_decode24(*dec, *dred, dred_offset, pcm.as_mut_ptr(), frame_size)
             }
@@ -962,6 +1030,8 @@ mod libopus {
             application: i32,
         ) -> Result<Self::MSEncoder, i32> {
             let mut error = 0;
+            // SAFETY: C validates the counts before it reads `mapping`, every caller passes one
+            // entry per channel, and C writes its status into the live local `error`.
             let res = unsafe {
                 opus_multistream_encoder_create(
                     fs,
@@ -977,47 +1047,69 @@ mod libopus {
         }
 
         fn ms_enc_set_bitrate(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_BITRATE_REQUEST, val) };
         }
 
         fn ms_enc_set_bandwidth(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_BANDWIDTH_REQUEST, val) };
         }
 
         fn ms_enc_set_vbr(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_VBR_REQUEST, val) };
         }
 
         fn ms_enc_set_vbr_constraint(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_VBR_CONSTRAINT_REQUEST, val) };
         }
 
         fn ms_enc_set_complexity(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_COMPLEXITY_REQUEST, val) };
         }
 
         fn ms_enc_set_inband_fec(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_INBAND_FEC_REQUEST, val) };
         }
 
         fn ms_enc_set_packet_loss_perc(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_PACKET_LOSS_PERC_REQUEST, val) };
         }
 
         fn ms_enc_set_force_channels(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_FORCE_CHANNELS_REQUEST, val) };
         }
 
         fn ms_enc_set_dtx(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_DTX_REQUEST, val) };
         }
 
         fn ms_enc_set_qext(st: &mut Self::MSEncoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_encoder_ctl(*st, OPUS_SET_QEXT_REQUEST, val) };
         }
 
         fn ms_enc_get_lookahead(st: &mut Self::MSEncoder) -> i32 {
             let mut val: i32 = 0;
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request writes exactly one `opus_int32` into the live local `val`.
             unsafe {
                 opus_multistream_encoder_ctl(*st, OPUS_GET_LOOKAHEAD_REQUEST, &mut val as *mut _)
             };
@@ -1026,6 +1118,8 @@ mod libopus {
 
         fn ms_enc_get_final_range(st: &mut Self::MSEncoder) -> u32 {
             let mut val: u32 = 0;
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value, and this request writes exactly one `opus_uint32` into the live local `val`.
             unsafe {
                 opus_multistream_encoder_ctl(*st, OPUS_GET_FINAL_RANGE_REQUEST, &mut val as *mut _)
             };
@@ -1038,6 +1132,9 @@ mod libopus {
             frame_size: i32,
             data: &mut [u8],
         ) -> i32 {
+            // SAFETY: `st` came from `opus_multistream_encoder_create` and is destroyed only by
+            // value. Every caller passes `pcm` with the `frame_size` samples per channel C reads,
+            // and `data` is writable for its whole length.
             unsafe {
                 opus_multistream_encode(
                     *st,
@@ -1050,6 +1147,8 @@ mod libopus {
         }
 
         fn opus_multistream_encoder_destroy(st: Self::MSEncoder) {
+            // SAFETY: `st` came from `opus_multistream_encoder_create`, and taking it by value ends
+            // its use.
             unsafe { opus_multistream_encoder_destroy(st) }
         }
 
@@ -1061,6 +1160,8 @@ mod libopus {
             mapping: &[u8],
         ) -> Result<Self::MSDecoder, i32> {
             let mut error = 0;
+            // SAFETY: C validates the counts before it reads `mapping`, every caller passes one
+            // entry per channel, and C writes its status into the live local `error`.
             let res = unsafe {
                 opus_multistream_decoder_create(
                     fs,
@@ -1081,6 +1182,9 @@ mod libopus {
             frame_size: i32,
             decode_fec: i32,
         ) -> i32 {
+            // SAFETY: `st` came from `opus_multistream_decoder_create` and is destroyed only by
+            // value. C reads at most the `data.len()` bytes of `data`, and every caller passes
+            // `pcm` with room for `frame_size` samples per channel.
             unsafe {
                 opus_multistream_decode(
                     *st,
@@ -1094,14 +1198,20 @@ mod libopus {
         }
 
         fn ms_dec_set_complexity(st: &mut Self::MSDecoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_decoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_decoder_ctl(*st, OPUS_SET_COMPLEXITY_REQUEST, val) };
         }
 
         fn ms_dec_set_ignore_extensions(st: &mut Self::MSDecoder, val: i32) {
+            // SAFETY: `st` came from `opus_multistream_decoder_create` and is destroyed only by
+            // value, and this request reads exactly one `opus_int32`.
             unsafe { opus_multistream_decoder_ctl(*st, OPUS_SET_IGNORE_EXTENSIONS_REQUEST, val) };
         }
 
         fn opus_multistream_decoder_destroy(st: Self::MSDecoder) {
+            // SAFETY: `st` came from `opus_multistream_decoder_create`, and taking it by value ends
+            // its use.
             unsafe { opus_multistream_decoder_destroy(st) }
         }
     }

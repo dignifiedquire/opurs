@@ -75,6 +75,7 @@ fn extension_count_parse_matches_upstream_c() {
     payload.truncate(payload_len);
 
     let rust_count = opus_packet_extensions_count(&payload, nb_frames).expect("rust count");
+    // SAFETY: C reads at most the `payload.len()` bytes of `payload`.
     let c_count = unsafe {
         c_opus_packet_extensions_count(payload.as_ptr(), payload.len() as i32, nb_frames)
     };
@@ -84,6 +85,8 @@ fn extension_count_parse_matches_upstream_c() {
     let rust_count_ext = opus_packet_extensions_count_ext(&payload, &mut rust_per_frame, nb_frames)
         .expect("rust count_ext");
     let mut c_per_frame = [0i32; 2];
+    // SAFETY: C reads at most the `payload.len()` bytes of `payload`, and `c_per_frame` has one
+    // entry for each of the `nb_frames` frames.
     let c_count_ext = unsafe {
         c_opus_packet_extensions_count_ext(
             payload.as_ptr(),
@@ -101,6 +104,8 @@ fn extension_count_parse_matches_upstream_c() {
     let rust_parsed = opus_packet_extensions_parse(&payload, 64, nb_frames).expect("rust parse");
     let mut c_parsed = vec![COpusExtensionData::default(); 64];
     let mut c_nb_extensions = c_parsed.len() as i32;
+    // SAFETY: C reads at most the `payload.len()` bytes of `payload`, and it writes at most
+    // `c_nb_extensions` entries, the length of `c_parsed`.
     let c_parse_ret = unsafe {
         c_opus_packet_extensions_parse(
             payload.as_ptr(),
@@ -115,6 +120,8 @@ fn extension_count_parse_matches_upstream_c() {
 
     assert_eq!(rust_parsed.len(), c_parsed.len(), "parse count mismatch");
     for (r, c) in rust_parsed.iter().zip(c_parsed.iter()) {
+        // SAFETY: the parse succeeded, so C set `c.data` to `c.len` bytes inside `payload`, which
+        // is still live.
         let c_data = unsafe { std::slice::from_raw_parts(c.data, c.len as usize) };
         assert_eq!(r.id, c.id);
         assert_eq!(r.frame, c.frame);
@@ -126,6 +133,9 @@ fn extension_count_parse_matches_upstream_c() {
             .expect("rust parse_ext");
     let mut c_parsed_ext = vec![COpusExtensionData::default(); 64];
     let mut c_nb_extensions_ext = c_parsed_ext.len() as i32;
+    // SAFETY: C reads at most the `payload.len()` bytes of `payload`, `c_per_frame` has one entry
+    // for each of the `nb_frames` frames, and C writes only entries below `c_nb_extensions_ext`,
+    // the length of `c_parsed_ext`.
     let c_parse_ext_ret = unsafe {
         c_opus_packet_extensions_parse_ext(
             payload.as_ptr(),
@@ -145,6 +155,8 @@ fn extension_count_parse_matches_upstream_c() {
         "parse_ext count mismatch"
     );
     for (r, c) in rust_parsed_ext.iter().zip(c_parsed_ext.iter()) {
+        // SAFETY: the parse succeeded, so C set `c.data` to `c.len` bytes inside `payload`, which
+        // is still live.
         let c_data = unsafe { std::slice::from_raw_parts(c.data, c.len as usize) };
         assert_eq!(r.id, c.id);
         assert_eq!(r.frame, c.frame);

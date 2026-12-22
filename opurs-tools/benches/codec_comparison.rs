@@ -104,10 +104,14 @@ fn bench_encode_comparison(c: &mut Criterion) {
         // C encoder (with SIMD via RTCD when compiled with simd feature)
         group.bench_with_input(BenchmarkId::new("c", &label), &bitrate, |b, &bitrate| {
             let mut error = 0i32;
+            // SAFETY: C validates every argument, and it writes its status into the live local
+            // `error`.
             let enc: *mut COpusEncoder = unsafe {
                 c_opus_encoder_create(SAMPLE_RATE, channels, OPUS_APPLICATION_AUDIO, &mut error)
             };
             assert!(!enc.is_null(), "C encoder_create failed: {error}");
+            // SAFETY: `enc` is a live C encoder, and each of these requests reads exactly one
+            // `opus_int32`.
             unsafe {
                 c_opus_encoder_ctl(enc, OPUS_SET_BITRATE_REQUEST, bitrate);
                 c_opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY_REQUEST, 10i32);
@@ -117,6 +121,8 @@ fn bench_encode_comparison(c: &mut Criterion) {
             b.iter(|| {
                 let mut total_bytes = 0i32;
                 for frame in pcm.chunks_exact(frame_samples) {
+                    // SAFETY: `enc` is a live C encoder, `frame` holds the `FRAME_SIZE_20MS`
+                    // samples per channel C reads, and `output` is writable for its whole length.
                     let len = unsafe {
                         c_opus_encode(
                             enc,
@@ -131,6 +137,7 @@ fn bench_encode_comparison(c: &mut Criterion) {
                 black_box(total_bytes)
             });
 
+            // SAFETY: `enc` is a live C encoder, and nothing uses it after this call.
             unsafe { c_opus_encoder_destroy(enc) };
         });
     }
@@ -171,6 +178,8 @@ fn bench_decode_comparison(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("c", &label), &packets, |b, packets| {
             let mut error = 0i32;
             let dec: *mut COpusDecoder =
+                // SAFETY: C validates every argument, and it writes its status into the live local
+                // `error`.
                 unsafe { c_opus_decoder_create(SAMPLE_RATE, channels, &mut error) };
             assert!(!dec.is_null(), "C decoder_create failed: {error}");
             let mut out_pcm = vec![0i16; FRAME_SIZE_20MS * channels as usize];
@@ -178,6 +187,8 @@ fn bench_decode_comparison(c: &mut Criterion) {
             b.iter(|| {
                 let mut total_samples = 0i32;
                 for packet in packets {
+                    // SAFETY: `dec` is a live C decoder, `packet` is readable for its whole length,
+                    // and `out_pcm` has room for `FRAME_SIZE_20MS` samples per channel.
                     let len = unsafe {
                         c_opus_decode(
                             dec,
@@ -193,6 +204,7 @@ fn bench_decode_comparison(c: &mut Criterion) {
                 black_box(total_samples)
             });
 
+            // SAFETY: `dec` is a live C decoder, and nothing uses it after this call.
             unsafe { c_opus_decoder_destroy(dec) };
         });
     }
@@ -235,10 +247,14 @@ fn bench_encode_mono_comparison(c: &mut Criterion) {
         // C encoder
         group.bench_with_input(BenchmarkId::new("c", &label), &bitrate, |b, &bitrate| {
             let mut error = 0i32;
+            // SAFETY: C validates every argument, and it writes its status into the live local
+            // `error`.
             let enc: *mut COpusEncoder = unsafe {
                 c_opus_encoder_create(SAMPLE_RATE, channels, OPUS_APPLICATION_VOIP, &mut error)
             };
             assert!(!enc.is_null(), "C encoder_create failed: {error}");
+            // SAFETY: `enc` is a live C encoder, and each of these requests reads exactly one
+            // `opus_int32`.
             unsafe {
                 c_opus_encoder_ctl(enc, OPUS_SET_BITRATE_REQUEST, bitrate);
                 c_opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY_REQUEST, 10i32);
@@ -248,6 +264,8 @@ fn bench_encode_mono_comparison(c: &mut Criterion) {
             b.iter(|| {
                 let mut total_bytes = 0i32;
                 for frame in pcm.chunks_exact(frame_samples) {
+                    // SAFETY: `enc` is a live C encoder, `frame` holds the `FRAME_SIZE_20MS`
+                    // samples per channel C reads, and `output` is writable for its whole length.
                     let len = unsafe {
                         c_opus_encode(
                             enc,
@@ -262,6 +280,7 @@ fn bench_encode_mono_comparison(c: &mut Criterion) {
                 black_box(total_bytes)
             });
 
+            // SAFETY: `enc` is a live C encoder, and nothing uses it after this call.
             unsafe { c_opus_encoder_destroy(enc) };
         });
     }
