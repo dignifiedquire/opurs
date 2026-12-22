@@ -750,7 +750,7 @@ fn opus_decode_frame(
         }
         None => 0,
     };
-    let mut dec: EcDec = EcDec {
+    let mut dec: EcDec<'_> = EcDec {
         buf: &mut [],
         storage: 0,
         end_offs: 0,

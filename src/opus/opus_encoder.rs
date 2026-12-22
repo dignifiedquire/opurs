@@ -1790,7 +1790,7 @@ fn encode_celt_to_silk_redundancy(
     pcm_buf: &[f32],
     redundancy_tmp: &mut [u8],
     redundancy_bytes: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     nb_compr_bytes: &mut i32,
     ret: i32,
     frame_size: i32,
