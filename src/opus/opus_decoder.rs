@@ -218,6 +218,7 @@ impl Decoder {
             }
         }
         let channels = i32::from(self.channels);
+        let arch = self.celt_dec.arch;
         self.decode_through_scratch(
             (frame_size * channels) as usize,
             |st, out| {
@@ -233,7 +234,7 @@ impl Decoder {
                     0,
                 )
             },
-            |out, ret| celt_float2int16(out, pcm, (ret * channels) as usize),
+            |out, ret| celt_float2int16(out, pcm, (ret * channels) as usize, arch),
         )
     }
 

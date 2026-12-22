@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `celt/float_cast.h`
 
+use crate::arch::Arch;
+
 /// Upstream C: celt/float_cast.h:CELT_SIG_SCALE
 pub const CELT_SIG_SCALE: f32 = 32768.0f32;
 
@@ -17,35 +19,31 @@ pub fn float2int16(x: f32) -> i16 {
     float2int(x) as i16
 }
 
-/// Batch float-to-int16 conversion matching the C `celt_float2int16` function.
+/// Converts the first `cnt` samples of `input` to 16 bits.
 ///
-/// On aarch64 with NEON, C processes blocks of 16 using `vcvtaq_s32_f32`
-/// (ties away from zero), with the tail using scalar `FLOAT2INT16` (ties to even).
-/// On x86, C uses scalar `FLOAT2INT16` for all samples (ties to even).
+/// NEON rounds ties away from zero in whole blocks of 16 samples, as C's kernel does. Every other
+/// tier rounds them to even.
+///
+/// Upstream C: celt/mathops.h:celt_float2int16
 #[inline]
-pub fn celt_float2int16(input: &[f32], output: &mut [i16], cnt: usize) {
-    let mut i = 0;
-
-    #[cfg(target_arch = "aarch64")]
+pub fn celt_float2int16(input: &[f32], output: &mut [i16], cnt: usize, arch: Arch) {
+    let (input, output) = (&input[..cnt], &mut output[..cnt]);
+    #[cfg(feature = "simd")]
+    super::simd::celt_float2int16(input, output, arch);
+    #[cfg(not(feature = "simd"))]
     {
-        // Match celt_float2int16_neon: process blocks of 16 with ties-away rounding
-        let block_end = cnt / 16 * 16;
-        while i < block_end {
-            for j in 0..16 {
-                let x = input[i + j] * CELT_SIG_SCALE;
-                let x = x.max(-32768.0);
-                let x = x.min(32767.0);
-                // vcvtaq_s32_f32 = round ties away from zero
-                output[i + j] = x.round() as i32 as i16;
-            }
-            i += 16;
-        }
+        let _ = arch;
+        celt_float2int16_scalar(input, output);
     }
+}
 
-    // Scalar tail (or all samples on non-aarch64)
-    while i < cnt {
-        output[i] = float2int16(input[i]);
-        i += 1;
+/// Converts every sample of `input` with [`float2int16`].
+///
+/// Upstream C: celt/mathops.c:celt_float2int16_c
+#[inline]
+pub(crate) fn celt_float2int16_scalar(input: &[f32], output: &mut [i16]) {
+    for (y, &x) in output.iter_mut().zip(input) {
+        *y = float2int16(x);
     }
 }
 
