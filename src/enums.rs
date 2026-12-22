@@ -496,6 +496,8 @@ c_enum! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "dred")]
+    use crate::dnn::dred::config::DRED_MAX_FRAMES;
 
     #[test]
     fn application_try_from_valid() {
@@ -648,7 +650,7 @@ mod tests {
     #[cfg(feature = "dred")]
     #[test]
     fn dred_duration_reaches_dred_max_frames() {
-        let max = crate::dnn::dred::config::DRED_MAX_FRAMES;
+        let max = DRED_MAX_FRAMES;
         assert_eq!(
             filter_u8::<DredDuration>(),
             (0..=max as u8).collect::<Vec<_>>()
