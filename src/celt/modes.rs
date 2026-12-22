@@ -38,8 +38,36 @@ pub(crate) struct PulseCache {
     pub size: i32,
     pub index: &'static [i16],
     pub bits: &'static [u8],
+    pub midpoints: &'static [u8],
     pub caps: &'static [u8],
 }
+
+/// The entries `bits2pulses` reads for a row of [`PulseCache::midpoints`].
+pub(crate) const PULSE_SEARCH_LEN: usize = 64;
+
+/// Returns the midpoints between neighboring costs in the rows of [`PulseCache::bits`].
+///
+/// Each row starts with its length, as in `bits`. `N` leaves room for a whole search after the last.
+pub(crate) const fn compute_midpoints<const N: usize>(bits: &[u8]) -> [u8; N] {
+    let mut midpoints = [0; N];
+    let mut start = 0;
+    while start < bits.len() {
+        let len = bits[start] as usize;
+        midpoints[start] = bits[start];
+        // Costs are stored minus one, and no pulses cost nothing.
+        let mut below = -1;
+        let mut i = start + 1;
+        while i <= start + len {
+            let cost = bits[i] as i32;
+            midpoints[i] = ((below + cost) / 2) as u8;
+            below = cost;
+            i += 1;
+        }
+        start += len + 1;
+    }
+    midpoints
+}
+
 pub(crate) const MAX_PERIOD: i32 = 1024;
 
 #[cfg(feature = "qext")]

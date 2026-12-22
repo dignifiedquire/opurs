@@ -72,6 +72,8 @@ pub(crate) static CACHE_BITS50: [u8; 392] = [
     224, 5, 60, 113, 161, 206, 248, 4, 65, 122, 175, 224, 4, 67, 127,
     182, 234,
 ];
+pub(crate) static CACHE_MIDPOINTS50: [u8; 392 + PULSE_SEARCH_LEN] =
+    compute_midpoints(&CACHE_BITS50);
 #[rustfmt::skip]
 pub(crate) static CACHE_CAPS50: [u8; 168] = [
     224, 224, 224, 224, 224, 224, 224, 224, 160, 160, 160, 160, 185, 185, 185,
@@ -879,6 +881,7 @@ pub(crate) static MODE48000_960_120: OpusCustomMode = OpusCustomMode {
         size: 392,
         index: &CACHE_INDEX50,
         bits: &CACHE_BITS50,
+        midpoints: &CACHE_MIDPOINTS50,
         caps: &CACHE_CAPS50,
     },
     #[cfg(feature = "qext")]
@@ -886,6 +889,7 @@ pub(crate) static MODE48000_960_120: OpusCustomMode = OpusCustomMode {
         size: 86,
         index: &super::data_96000::QEXT_CACHE_INDEX50,
         bits: &super::data_96000::QEXT_CACHE_BITS50,
+        midpoints: &super::data_96000::QEXT_CACHE_MIDPOINTS50,
         caps: &super::data_96000::QEXT_CACHE_CAPS50,
     },
 };
@@ -896,5 +900,5 @@ use super::{BAND_ALLOCATION, EBAND5MS};
 use crate::celt::{
     kiss_fft::{KissFftState, KissTwiddleCpx},
     mdct::MdctLookup,
-    modes::{OpusCustomMode, PulseCache},
+    modes::{OpusCustomMode, PULSE_SEARCH_LEN, PulseCache, compute_midpoints},
 };

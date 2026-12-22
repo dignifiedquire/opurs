@@ -626,3 +626,62 @@ fn test_soft_clip() {
     SoftClip::new(0).apply(&mut x);
     assert_eq!(before, x);
 }
+
+fn clip_two_frames(frame: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let mut clip = SoftClip::new(1);
+    let (mut first, mut second) = (frame.to_vec(), vec![0.25; 8]);
+    clip.apply(&mut first);
+    clip.apply(&mut second);
+    (first, second)
+}
+
+#[test]
+fn soft_clip_finds_a_peak_beside_a_nan_sample() {
+    const FRAME: usize = 40;
+    for peak in 0..FRAME {
+        for nan in (0..FRAME).filter(|&nan| nan != peak) {
+            let mut frame = [0.25; FRAME];
+            frame[peak] = 1.5;
+            frame[nan] = -0.1;
+            let (mut expected, expected_next) = clip_two_frames(&frame);
+            assert!(expected[peak] <= 1.0);
+            expected[nan] = f32::NAN;
+            frame[nan] = f32::NAN;
+            let (clipped, next) = clip_two_frames(&frame);
+            assert_eq!(
+                clipped.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                expected.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                "peak {peak}, NaN {nan}"
+            );
+            assert_eq!(next, expected_next, "peak {peak}, NaN {nan}");
+        }
+    }
+}
+
+#[test]
+fn soft_clip_treats_infinity_as_two() {
+    for infinity in [f32::INFINITY, f32::NEG_INFINITY] {
+        for i in 0..40 {
+            let mut frame = [0.25; 40];
+            frame[i] = 2f32.copysign(infinity);
+            let expected = clip_two_frames(&frame);
+            frame[i] = infinity;
+            assert_eq!(clip_two_frames(&frame), expected, "sample {i}");
+        }
+    }
+}
+
+#[test]
+fn soft_clip_ends_its_curve_in_a_frame_without_peaks() {
+    let mut clip = SoftClip::new(1);
+    clip.apply(&mut [0.5, 1.5]);
+    let mut next = [0.8, 0.4, -0.3];
+    clip.apply(&mut next);
+    assert!(
+        next[0] < 0.8 && next[1] < 0.4 && next[2] == -0.3,
+        "{next:?}"
+    );
+    let mut last = [0.8, 0.4, -0.3];
+    clip.apply(&mut last);
+    assert_eq!(last, [0.8, 0.4, -0.3]);
+}
