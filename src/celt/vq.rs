@@ -465,7 +465,7 @@ fn op_pvq_search_extra(
 ///
 /// Upstream C: celt/vq.c:ec_enc_refine
 #[cfg(feature = "qext")]
-fn ec_enc_refine(enc: &mut EcEnc, refine: i32, up: i32, extra_bits: i32, use_entropy: bool) {
+fn ec_enc_refine(enc: &mut EcEnc<'_>, refine: i32, up: i32, extra_bits: i32, use_entropy: bool) {
     let large = refine.abs() > up / 2;
     ec_enc_bit_logp(enc, large as i32, if use_entropy { 3 } else { 1 });
     if large {
@@ -484,7 +484,7 @@ fn ec_enc_refine(enc: &mut EcEnc, refine: i32, up: i32, extra_bits: i32, use_ent
 ///
 /// Upstream C: celt/vq.c:ec_dec_refine
 #[cfg(feature = "qext")]
-fn ec_dec_refine(dec: &mut EcDec, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
+fn ec_dec_refine(dec: &mut EcDec<'_>, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
     let large = ec_dec_bit_logp(dec, if use_entropy { 3 } else { 1 });
     if large != 0 {
         let sign = ec_dec_bits(dec, 1);
@@ -526,7 +526,7 @@ pub fn cubic_quant(
     n: i32,
     res: i32,
     b: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     gain: f32,
     resynth: i32,
 ) -> u32 {
@@ -575,7 +575,14 @@ pub fn cubic_quant(
 ///
 /// Upstream C: celt/vq.c:cubic_unquant
 #[cfg(feature = "qext")]
-pub fn cubic_unquant(x: &mut [f32], n: i32, res: i32, b: i32, dec: &mut EcDec, gain: f32) -> u32 {
+pub fn cubic_unquant(
+    x: &mut [f32],
+    n: i32,
+    res: i32,
+    b: i32,
+    dec: &mut EcDec<'_>,
+    gain: f32,
+) -> u32 {
     let n_i32 = n;
     let n_usize = n_i32 as usize;
     let mut k = 1 << res;
@@ -610,11 +617,11 @@ pub fn alg_quant(
     k: i32,
     spread: i32,
     b: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     gain: f32,
     resynth: i32,
     arch: Arch,
-    #[cfg(feature = "qext")] ext_enc: &mut EcEnc,
+    #[cfg(feature = "qext")] ext_enc: &mut EcEnc<'_>,
     #[cfg(feature = "qext")] extra_bits: i32,
 ) -> u32 {
     debug_assert!(k > 0);
@@ -700,9 +707,9 @@ pub fn alg_unquant(
     k: i32,
     spread: i32,
     b: i32,
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
     gain: f32,
-    #[cfg(feature = "qext")] ext_dec: &mut EcDec,
+    #[cfg(feature = "qext")] ext_dec: &mut EcDec<'_>,
     #[cfg(feature = "qext")] extra_bits: i32,
 ) -> u32 {
     debug_assert!(k > 0);

@@ -18,7 +18,7 @@ use crate::{
 
 /// Upstream C: celt/entenc.c:ec_write_byte
 #[inline]
-fn ec_write_byte(this: &mut EcEnc, value: u32) -> i32 {
+fn ec_write_byte(this: &mut EcEnc<'_>, value: u32) -> i32 {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_write_byte(0x{:x} @ 0x{:x})", value, this.offs);
     if this.offs + this.end_offs >= this.storage {
@@ -33,7 +33,7 @@ fn ec_write_byte(this: &mut EcEnc, value: u32) -> i32 {
 
 /// Upstream C: celt/entenc.c:ec_write_byte_at_end
 #[inline]
-fn ec_write_byte_at_end(this: &mut EcEnc, value: u32) -> i32 {
+fn ec_write_byte_at_end(this: &mut EcEnc<'_>, value: u32) -> i32 {
     #[cfg(feature = "ent-dump")]
     eprintln!(
         "ec_write_byte_at_end(0x{:x} @ 0x{:x})",
@@ -51,7 +51,7 @@ fn ec_write_byte_at_end(this: &mut EcEnc, value: u32) -> i32 {
 
 /// Upstream C: celt/entenc.c:ec_enc_carry_out
 #[inline]
-fn ec_enc_carry_out(this: &mut EcEnc, c: i32) {
+fn ec_enc_carry_out(this: &mut EcEnc<'_>, c: i32) {
     if c as u32 != EC_SYM_MAX {
         let carry: i32 = c >> EC_SYM_BITS;
         if this.rem >= 0 {
@@ -75,7 +75,7 @@ fn ec_enc_carry_out(this: &mut EcEnc, c: i32) {
 
 /// Upstream C: celt/entenc.c:ec_enc_normalize
 #[inline]
-fn ec_enc_normalize(this: &mut EcEnc) {
+fn ec_enc_normalize(this: &mut EcEnc<'_>) {
     while this.rng <= EC_CODE_BOT {
         ec_enc_carry_out(this, (this.val >> EC_CODE_SHIFT) as i32);
         this.val = this.val << EC_SYM_BITS & EC_CODE_TOP.wrapping_sub(1);
@@ -106,7 +106,7 @@ pub fn ec_enc_init(buf: &mut [u8]) -> EcEnc<'_> {
 
 /// Upstream C: celt/entenc.c:ec_encode
 #[inline]
-pub fn ec_encode(this: &mut EcEnc, mut _fl: u32, mut _fh: u32, mut _ft: u32) {
+pub fn ec_encode(this: &mut EcEnc<'_>, mut _fl: u32, mut _fh: u32, mut _ft: u32) {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_encode({}, {}, {})", _fl, _fh, _ft);
 
@@ -124,7 +124,7 @@ pub fn ec_encode(this: &mut EcEnc, mut _fl: u32, mut _fh: u32, mut _ft: u32) {
 
 /// Upstream C: celt/entenc.c:ec_encode_bin
 #[inline]
-pub fn ec_encode_bin(this: &mut EcEnc, mut _fl: u32, mut _fh: u32, mut _bits: u32) {
+pub fn ec_encode_bin(this: &mut EcEnc<'_>, mut _fl: u32, mut _fh: u32, mut _bits: u32) {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_encode_bin({}, {}, {})", _fl, _fh, _bits);
 
@@ -145,7 +145,7 @@ pub fn ec_encode_bin(this: &mut EcEnc, mut _fl: u32, mut _fh: u32, mut _bits: u3
 
 /// Upstream C: celt/entenc.c:ec_enc_bit_logp
 #[inline]
-pub fn ec_enc_bit_logp(this: &mut EcEnc, mut _val: i32, mut _logp: u32) {
+pub fn ec_enc_bit_logp(this: &mut EcEnc<'_>, mut _val: i32, mut _logp: u32) {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_enc_bit_logp({}, {})", _val, _logp);
     let mut r: u32;
@@ -163,7 +163,7 @@ pub fn ec_enc_bit_logp(this: &mut EcEnc, mut _val: i32, mut _logp: u32) {
 
 /// Upstream C: celt/entenc.c:ec_enc_icdf
 #[inline]
-pub fn ec_enc_icdf(this: &mut EcEnc, s: i32, icdf: &[u8], ftb: u32) {
+pub fn ec_enc_icdf(this: &mut EcEnc<'_>, s: i32, icdf: &[u8], ftb: u32) {
     // we do a sub-slice here because the C code doesn't have an idea about the icdf length (it doesn't need to)
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_enc_icdf({}, {:?}, {})", s, &icdf[..=(s as usize)], ftb);
@@ -186,7 +186,7 @@ pub fn ec_enc_icdf(this: &mut EcEnc, s: i32, icdf: &[u8], ftb: u32) {
 /// Upstream C: celt/entenc.c:ec_enc_icdf16
 #[inline]
 #[cfg(feature = "dred")]
-pub fn ec_enc_icdf16(this: &mut EcEnc, s: i32, icdf: &[u16], ftb: u32) {
+pub fn ec_enc_icdf16(this: &mut EcEnc<'_>, s: i32, icdf: &[u16], ftb: u32) {
     let r: u32 = this.rng >> ftb;
     if s > 0 {
         this.val = this.val.wrapping_add(
@@ -204,7 +204,7 @@ pub fn ec_enc_icdf16(this: &mut EcEnc, s: i32, icdf: &[u16], ftb: u32) {
 
 /// Upstream C: celt/entenc.c:ec_enc_uint
 #[inline]
-pub fn ec_enc_uint(mut _this: &mut EcEnc, mut _fl: u32, mut _ft: u32) {
+pub fn ec_enc_uint(mut _this: &mut EcEnc<'_>, mut _fl: u32, mut _ft: u32) {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_enc_uint({}, {})", _fl, _ft);
     let ft: u32;
@@ -226,7 +226,7 @@ pub fn ec_enc_uint(mut _this: &mut EcEnc, mut _fl: u32, mut _ft: u32) {
 
 /// Upstream C: celt/entenc.c:ec_enc_bits
 #[inline]
-pub fn ec_enc_bits(this: &mut EcEnc, mut _fl: u32, mut _bits: u32) {
+pub fn ec_enc_bits(this: &mut EcEnc<'_>, mut _fl: u32, mut _bits: u32) {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_enc_bits({}, {})", _fl, _bits);
     let mut window: EcWindow;
@@ -252,7 +252,7 @@ pub fn ec_enc_bits(this: &mut EcEnc, mut _fl: u32, mut _bits: u32) {
 }
 
 /// Upstream C: celt/entenc.c:ec_enc_patch_initial_bits
-pub fn ec_enc_patch_initial_bits(this: &mut EcEnc, mut _val: u32, mut _nbits: u32) {
+pub fn ec_enc_patch_initial_bits(this: &mut EcEnc<'_>, mut _val: u32, mut _nbits: u32) {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_enc_patch_initial_bits({}, {})", _val, _nbits);
 
@@ -271,7 +271,7 @@ pub fn ec_enc_patch_initial_bits(this: &mut EcEnc, mut _val: u32, mut _nbits: u3
 }
 
 /// Upstream C: celt/entenc.c:ec_enc_shrink
-pub fn ec_enc_shrink(this: &mut EcEnc, new_size: u32) {
+pub fn ec_enc_shrink(this: &mut EcEnc<'_>, new_size: u32) {
     #[cfg(feature = "ent-dump")]
     eprintln!("ec_enc_shrink({})", new_size);
     debug_assert!((this.offs).wrapping_add(this.end_offs) <= new_size);
@@ -284,7 +284,7 @@ pub fn ec_enc_shrink(this: &mut EcEnc, new_size: u32) {
 }
 
 /// Upstream C: celt/entenc.c:ec_enc_done
-pub fn ec_enc_done(this: &mut EcEnc) {
+pub fn ec_enc_done(this: &mut EcEnc<'_>) {
     let mut window: EcWindow;
     let mut used: i32;
     let mut msk: u32;

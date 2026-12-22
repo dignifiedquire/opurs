@@ -145,7 +145,7 @@ fn quant_coarse_energy_impl(
     mut tell: i32,
     prob_model: &[u8],
     error: &mut [f32],
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     channels: i32,
     lm: i32,
     intra: i32,
@@ -238,7 +238,7 @@ pub fn quant_coarse_energy(
     old_ebands: &mut [f32],
     budget: u32,
     error: &mut [f32],
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     c: i32,
     lm: i32,
     nb_available_bytes: i32,
@@ -365,7 +365,7 @@ pub fn quant_fine_energy(
     error: &mut [f32],
     prev_quant: Option<&[i32]>,
     extra_quant: &[i32],
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     channels: i32,
 ) {
     let nb_ebands = m.nb_ebands as i32;
@@ -418,7 +418,7 @@ pub fn quant_energy_finalise(
     fine_quant: &[i32],
     fine_priority: &[i32],
     mut bits_left: i32,
-    enc: &mut EcEnc,
+    enc: &mut EcEnc<'_>,
     channels: i32,
 ) {
     let nb_ebands = m.nb_ebands as i32;
@@ -461,7 +461,7 @@ pub fn unquant_coarse_energy(
     end: i32,
     old_ebands: &mut [f32],
     intra: i32,
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
     channels: i32,
     lm: i32,
 ) {
@@ -520,7 +520,7 @@ pub fn unquant_fine_energy(
     old_ebands: &mut [f32],
     prev_quant: Option<&[i32]>,
     extra_quant: &[i32],
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
     channels: i32,
 ) {
     let nb_ebands = m.nb_ebands as i32;
@@ -558,7 +558,7 @@ pub fn unquant_energy_finalise(
     fine_quant: &[i32],
     fine_priority: &[i32],
     mut bits_left: i32,
-    dec: &mut EcDec,
+    dec: &mut EcDec<'_>,
     channels: i32,
 ) {
     let nb_ebands = m.nb_ebands as i32;

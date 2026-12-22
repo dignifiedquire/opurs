@@ -724,7 +724,7 @@ pub static FFT_BITREV960: [i16; 960] = [
 ];
 
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-static FFT_STATE96000_1920_0: KissFftState = KissFftState {
+static FFT_STATE96000_1920_0: KissFftState<'_> = KissFftState {
     nfft: 960,
     scale: 0.0010416667,
     shift: -1,
@@ -743,7 +743,7 @@ static FFT_STATE96000_1920_0: KissFftState = KissFftState {
 };
 
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-static FFT_STATE96000_1920_1: KissFftState = KissFftState {
+static FFT_STATE96000_1920_1: KissFftState<'_> = KissFftState {
     nfft: 480,
     scale: 0.0020833334,
     shift: 1,
@@ -762,7 +762,7 @@ static FFT_STATE96000_1920_1: KissFftState = KissFftState {
 };
 
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-static FFT_STATE96000_1920_2: KissFftState = KissFftState {
+static FFT_STATE96000_1920_2: KissFftState<'_> = KissFftState {
     nfft: 240,
     scale: 0.0041666669,
     shift: 2,
@@ -781,7 +781,7 @@ static FFT_STATE96000_1920_2: KissFftState = KissFftState {
 };
 
 #[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
-static FFT_STATE96000_1920_3: KissFftState = KissFftState {
+static FFT_STATE96000_1920_3: KissFftState<'_> = KissFftState {
     nfft: 120,
     scale: 0.0083333338,
     shift: 3,

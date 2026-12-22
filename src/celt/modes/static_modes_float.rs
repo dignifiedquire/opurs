@@ -411,7 +411,7 @@ pub static FFT_BITREV60: [i16; 60] = [
     2, 14, 26, 38, 50, 6, 18, 30, 42, 54, 10, 22, 34, 46, 58,
     3, 15, 27, 39, 51, 7, 19, 31, 43, 55, 11, 23, 35, 47, 59,
 ];
-pub static FFT_STATE48000_960_0: KissFftState = KissFftState {
+pub static FFT_STATE48000_960_0: KissFftState<'_> = KissFftState {
     nfft: 480,
     scale: 0.0020833334,
     shift: -1,
@@ -428,7 +428,7 @@ pub static FFT_STATE48000_960_0: KissFftState = KissFftState {
     bitrev: &FFT_BITREV480,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-pub static FFT_STATE48000_960_1: KissFftState = KissFftState {
+pub static FFT_STATE48000_960_1: KissFftState<'_> = KissFftState {
     nfft: 240,
     scale: 0.004166667,
     shift: 1,
@@ -445,7 +445,7 @@ pub static FFT_STATE48000_960_1: KissFftState = KissFftState {
     bitrev: &FFT_BITREV240,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-pub static FFT_STATE48000_960_2: KissFftState = KissFftState {
+pub static FFT_STATE48000_960_2: KissFftState<'_> = KissFftState {
     nfft: 120,
     scale: 0.008333334,
     shift: 2,
@@ -462,7 +462,7 @@ pub static FFT_STATE48000_960_2: KissFftState = KissFftState {
     bitrev: &FFT_BITREV120,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-pub static FFT_STATE48000_960_3: KissFftState = KissFftState {
+pub static FFT_STATE48000_960_3: KissFftState<'_> = KissFftState {
     nfft: 60,
     scale: 0.016666667,
     shift: 3,

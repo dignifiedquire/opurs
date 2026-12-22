@@ -108,7 +108,7 @@ fn interp_bits2pulses(
     fine_priority: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     encode: i32,
     prev: i32,
     signal_bandwidth: i32,
@@ -366,7 +366,7 @@ pub fn clt_compute_allocation(
     fine_priority: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     encode: i32,
     prev: i32,
     signal_bandwidth: i32,
@@ -533,7 +533,7 @@ const LAST_OTHER: [u8; 4] = [120, 112, 70, 0];
 ///
 /// Upstream C: celt/rate.c:ec_enc_depth
 #[cfg(feature = "qext")]
-fn ec_enc_depth(enc: &mut EcCtx, depth: i32, cap: i32, last: &mut i32) {
+fn ec_enc_depth(enc: &mut EcCtx<'_>, depth: i32, cap: i32, last: &mut i32) {
     let mut sym = 3;
     if depth == *last {
         sym = 2;
@@ -561,7 +561,7 @@ fn ec_enc_depth(enc: &mut EcCtx, depth: i32, cap: i32, last: &mut i32) {
 ///
 /// Upstream C: celt/rate.c:ec_dec_depth
 #[cfg(feature = "qext")]
-fn ec_dec_depth(dec: &mut EcCtx, cap: i32, last: &mut i32) -> i32 {
+fn ec_dec_depth(dec: &mut EcCtx<'_>, cap: i32, last: &mut i32) -> i32 {
     let sym = if *last == 0 {
         let s = ec_dec_icdf(dec, &LAST_ZERO, 7);
         if s == 2 { 3 } else { s }
@@ -643,7 +643,7 @@ pub fn clt_compute_extra_allocation(
     extra_equant: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx,
+    ec: &mut EcCtx<'_>,
     tone_freq: f32,
     toneishness: f32,
 ) {
