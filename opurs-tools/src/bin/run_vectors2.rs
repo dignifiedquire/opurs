@@ -33,7 +33,7 @@ use opurs_tools::{
         MultistreamLayout, OpusBackend, SampleRate, opus_demo_decode, opus_demo_decode_multistream,
         opus_demo_encode, opus_demo_encode_multistream,
     },
-    opus_compare,
+    opus_compare, parity,
 };
 use rand_core::Rng;
 use rayon::{
@@ -124,6 +124,10 @@ struct Cli {
     /// Run only DNN tests (skip standard encode/decode tests).
     #[arg(long)]
     dnn_only: bool,
+
+    /// Cap the SIMD tier of both sides at a C arch level, such as 2 for SSE2 on x86.
+    #[arg(long)]
+    arch_cap: Option<i32>,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd)]
@@ -3013,6 +3017,12 @@ fn main() {
         eprintln!("--jobs must be >= 1");
         std::process::exit(2);
     }
+
+    if let Some(level) = args.arch_cap {
+        parity::set_arch_cap(level);
+    }
+    let (rust_level, c_level) = parity::selected_arch_levels();
+    println!("Arch levels: opurs {rust_level}, C {c_level}");
 
     let mut vectors_by_suite = load_vectors_by_suite(&args.vector_path);
 

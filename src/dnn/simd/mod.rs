@@ -1,7 +1,7 @@
 //! SIMD-accelerated DNN vector primitives.
 //!
 //! This module provides SIMD dispatch for performance-critical DNN functions.
-//! On x86/x86_64, runtime CPU feature detection selects the AVX2+FMA path.
+//! On x86/x86_64, the arch tier selects the AVX2+FMA, SSE4.1 or SSE2 path, as C's RTCD tables do.
 //! On aarch64, NEON is always available and selected at compile time.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 //!
@@ -151,19 +151,19 @@ pub fn cgemv8x4(
                 unsafe { x86::cgemv8x4_avx2(out, w, scale, rows, cols, x) };
                 return;
             }
-            // Upstream x86 SSE4.1 path emulates dpbusds with maddubs i16 saturation.
             if _arch.has_sse4_1() {
-                super::vec::cgemv8x4_scalar_su_ssse3(out, w, scale, rows, cols, x);
+                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::cgemv8x4_sse4_1(out, w, scale, rows, cols, x) };
                 return;
             }
             if has_sse2_kernels(_arch) {
-                // SSE2 fallback path (no maddubs saturation) still uses USE_SU_BIAS quantization.
-                super::vec::cgemv8x4_scalar_su(out, w, scale, rows, cols, x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::cgemv8x4_sse2(out, w, scale, rows, cols, x) };
                 return;
             }
-            // Upstream x86 compiles vec_avx.h for all runtime arch tiers, including
-            // arch=0/1 entries that still dispatch to compute_linear_c.
-            // Keep USE_SU_BIAS quantization in this fallback too.
+            // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
             super::vec::cgemv8x4_scalar_su(out, w, scale, rows, cols, x);
         }
 
@@ -211,17 +211,19 @@ pub fn sparse_cgemv8x4(
                 unsafe { x86::sparse_cgemv8x4_avx2(out, w, idx, scale, rows, cols, x) };
                 return;
             }
-            // Upstream x86 SSE4.1 path emulates dpbusds with maddubs i16 saturation.
             if _arch.has_sse4_1() {
-                super::vec::sparse_cgemv8x4_scalar_su_ssse3(out, w, idx, scale, rows, cols, x);
+                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
+                // crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::sparse_cgemv8x4_sse4_1(out, w, idx, scale, rows, cols, x) };
                 return;
             }
             if has_sse2_kernels(_arch) {
-                // SSE2 fallback path (no maddubs saturation) still uses USE_SU_BIAS quantization.
-                super::vec::sparse_cgemv8x4_scalar_su(out, w, idx, scale, rows, cols, x);
+                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
+                unsafe { x86::sparse_cgemv8x4_sse2(out, w, idx, scale, rows, cols, x) };
                 return;
             }
-            // Upstream x86 compute_linear_c also uses USE_SU_BIAS at low arch tiers.
+            // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
             super::vec::sparse_cgemv8x4_scalar_su(out, w, idx, scale, rows, cols, x);
         }
 
@@ -321,11 +323,7 @@ pub fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
                 // crates cannot construct a SIMD tier of `Arch`.
                 return unsafe { x86::lpcnet_exp_avx2(x) };
             }
-            if _arch.has_sse4_1() {
-                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                return unsafe { x86::lpcnet_exp_sse4_1(x) };
-            }
+            // C's SSE4.1 build computes the SSE2 exponential.
             if has_sse2_kernels(_arch) {
                 // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
                 // found it, because other crates cannot construct a SIMD tier of `Arch`.
@@ -446,12 +444,7 @@ pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
                 unsafe { x86::softmax_avx2(y, x) };
                 return;
             }
-            if _arch.has_sse4_1() {
-                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                unsafe { x86::softmax_sse4_1(y, x) };
-                return;
-            }
+            // C's SSE4.1 build computes the SSE2 exponential.
             if has_sse2_kernels(_arch) {
                 // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
                 // found it, because other crates cannot construct a SIMD tier of `Arch`.
