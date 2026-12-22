@@ -299,6 +299,16 @@ fn celt_fir5(x: &mut [f32], num: &[f32; 5]) {
     }
 }
 
+/// Returns every `factor`-th sample from the second on, each smoothed over its neighborhood.
+#[inline(always)]
+fn smooth_and_decimate(x: &[f32], factor: usize) -> impl Iterator<Item = f32> + '_ {
+    let offset = factor >> 1;
+    x[offset..]
+        .windows(factor + 1)
+        .step_by(factor)
+        .map(move |w| 0.25f32 * w[0] + 0.25f32 * w[factor] + 0.5f32 * w[offset])
+}
+
 ///
 /// Downsamples and LPC-filters audio for pitch analysis.
 /// `x` contains 1 or 2 channel slices of length at least `len*factor`.
@@ -318,20 +328,17 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
     let mut lpc2: [f32; 5] = [0.0; 5];
     let c1: f32 = 0.8f32;
 
-    for i in 1..len {
-        x_lp[i] = 0.25f32 * x[0][factor * i - offset]
-            + 0.25f32 * x[0][factor * i + offset]
-            + 0.5f32 * x[0][factor * i];
+    let (first, rest) = x_lp[..len].split_at_mut(1);
+    for (out, y) in rest.iter_mut().zip(smooth_and_decimate(x[0], factor)) {
+        *out = y;
     }
-    x_lp[0] = 0.25f32 * x[0][offset] + 0.5f32 * x[0][0];
+    first[0] = 0.25f32 * x[0][offset] + 0.5f32 * x[0][0];
 
     if channels == 2 {
-        for i in 1..len {
-            x_lp[i] += 0.25f32 * x[1][factor * i - offset]
-                + 0.25f32 * x[1][factor * i + offset]
-                + 0.5f32 * x[1][factor * i];
+        for (out, y) in rest.iter_mut().zip(smooth_and_decimate(x[1], factor)) {
+            *out += y;
         }
-        x_lp[0] += 0.25f32 * x[1][offset] + 0.5f32 * x[1][0];
+        first[0] += 0.25f32 * x[1][offset] + 0.5f32 * x[1][0];
     }
 
     _celt_autocorr(&x_lp[..len], &mut ac, None, 0, 4, &mut [], arch);

@@ -45,14 +45,12 @@ struct TestResult {
     decode_match: bool,
 }
 
-fn main() -> ExitCode {
-    let cli = Cli::parse();
-
+fn run(cli: Cli) -> Result<ExitCode, opurs_tools::demo::Error> {
     let pcm = match std::fs::read(&cli.input) {
         Ok(pcm) => pcm,
         Err(err) => {
             eprintln!("error: reading {}: {err}", cli.input.display());
-            return ExitCode::FAILURE;
+            return Ok(ExitCode::FAILURE);
         }
     };
     eprintln!(
@@ -83,8 +81,8 @@ fn main() -> ExitCode {
 
     // Encode with both backends
     let (upstream_encoded, upstream_skip) =
-        opus_demo_encode(OpusBackend::Upstream, &pcm, encode_args, &dnn);
-    let (rust_encoded, rust_skip) = opus_demo_encode(OpusBackend::Rust, &pcm, encode_args, &dnn);
+        opus_demo_encode(OpusBackend::Upstream, &pcm, encode_args, &dnn)?;
+    let (rust_encoded, rust_skip) = opus_demo_encode(OpusBackend::Rust, &pcm, encode_args, &dnn)?;
 
     let encode_match = upstream_encoded == rust_encoded;
     eprintln!(
@@ -112,9 +110,9 @@ fn main() -> ExitCode {
 
         // Decode the upstream-encoded stream with both backends
         let upstream_decoded =
-            opus_demo_decode(OpusBackend::Upstream, &upstream_encoded, decode_args, &dnn);
+            opus_demo_decode(OpusBackend::Upstream, &upstream_encoded, decode_args, &dnn)?;
         let rust_decoded =
-            opus_demo_decode(OpusBackend::Rust, &upstream_encoded, decode_args, &dnn);
+            opus_demo_decode(OpusBackend::Rust, &upstream_encoded, decode_args, &dnn)?;
 
         let decode_match = upstream_decoded == rust_decoded;
 
@@ -173,9 +171,19 @@ fn main() -> ExitCode {
 
     if all_pass {
         eprintln!("\nAll tests PASSED: Rust DNN output is bit-exact with C reference.");
-        ExitCode::SUCCESS
+        Ok(ExitCode::SUCCESS)
     } else {
         eprintln!("\nSome tests FAILED: Rust DNN output differs from C reference.");
-        ExitCode::FAILURE
+        Ok(ExitCode::FAILURE)
+    }
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
