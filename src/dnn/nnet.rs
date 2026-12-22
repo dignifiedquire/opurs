@@ -22,9 +22,19 @@ pub const ACTIVATION_EXP: i32 = 6;
 
 // --- Weight array types ---
 
+#[cfg_attr(
+    not(any(feature = "builtin-weights", feature = "internals")),
+    allow(dead_code)
+)]
 pub const WEIGHT_TYPE_FLOAT: i32 = 0;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub const WEIGHT_TYPE_INT: i32 = 1;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
+#[cfg_attr(
+    not(any(feature = "builtin-weights", feature = "internals")),
+    allow(dead_code)
+)]
 pub const WEIGHT_TYPE_INT8: i32 = 3;
 
 pub(crate) const WEIGHT_BLOB_VERSION: i32 = 0;
@@ -339,6 +349,7 @@ pub(crate) fn compute_generic_conv1d(
 /// Dilated causal 1D convolution.
 ///
 /// Upstream C: dnn/nnet.c:compute_generic_conv1d_dilation
+#[cfg(feature = "dred")]
 pub(crate) fn compute_generic_conv1d_dilation(
     layer: &LinearLayer,
     output: &mut [f32],
@@ -757,6 +768,7 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
 /// header followed by the data padded to a 64-byte boundary.
 ///
 /// Upstream C: dnn/write_lpcnet_weights.c:write_weights
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
     let mut out = Vec::new();
     for array in arrays {

@@ -256,6 +256,7 @@ pub(crate) fn sparse_cgemv8x4(
 /// On x86 with AVX2: broadcasts into __m256, calls tanh8_approx, extracts lane 0.
 /// This matches C's `vec_avx.h:tanh_approx` which uses `_mm256_rcp_ps` (approximate
 /// reciprocal) rather than true division, producing slightly different results.
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 #[inline]
 pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]

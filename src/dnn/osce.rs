@@ -1692,6 +1692,7 @@ pub(crate) fn osce_load_builtin_models(model: &mut OSCEModel) -> bool {
 /// Load OSCE models from binary weight blob.
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn osce_load_models(model: &mut OSCEModel, data: &[u8]) -> bool {
     if data.is_empty() {
         #[cfg(feature = "builtin-weights")]

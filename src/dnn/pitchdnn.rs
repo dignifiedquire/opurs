@@ -187,6 +187,7 @@ impl PitchDNNState {
     /// Initialize from a serialized DNN weight blob in one call.
     ///
     /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
+    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
     pub fn load_model(&mut self, data: &[u8]) -> bool {
         let Some(arrays) = parse_weights(data) else {
             return false;

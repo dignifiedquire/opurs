@@ -229,6 +229,7 @@ impl LPCNetEncState {
     /// Load model from binary weight blob.
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
+    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
         match parse_weights(data) {
             Some(arrays) => self.load_model(&arrays),
@@ -594,6 +595,7 @@ impl LPCNetPLCState {
     /// Load model from binary weight blob.
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
+    #[cfg_attr(not(feature = "internals"), allow(dead_code))]
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
         match parse_weights(data) {
             Some(arrays) => self.load_model(&arrays),
@@ -605,6 +607,7 @@ impl LPCNetPLCState {
 /// Add FEC features to the PLC state.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
+#[cfg(feature = "dred")]
 pub(crate) fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
     match features {
         None => {
@@ -625,6 +628,7 @@ pub(crate) fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32
 /// Clear FEC buffer.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
+#[cfg(feature = "dred")]
 pub(crate) fn lpcnet_plc_fec_clear(st: &mut LPCNetPLCState) {
     st.fec_read_pos = 0;
     st.fec_fill_pos = 0;
