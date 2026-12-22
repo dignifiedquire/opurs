@@ -4,7 +4,7 @@
 
 mod test_common;
 
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use libopus_sys::{
     OPUS_OK, opus_custom_decode24, opus_custom_decoder_create, opus_custom_decoder_ctl,
@@ -23,7 +23,7 @@ fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 fn deterministic_pcm24(frame_size: i32, channels: usize) -> Vec<i32> {

@@ -233,42 +233,42 @@ pub(crate) fn use_su_bias(_arch: Arch) -> bool {
 #[cfg(feature = "simd")]
 #[inline]
 pub fn softmax(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::softmax(y, x, arch)
+    super::simd::softmax(y, x, arch);
 }
 
 /// Dispatch wrapper for `softmax` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
-    softmax_scalar(y, x)
+    softmax_scalar(y, x);
 }
 
 /// Dispatch wrapper for `vec_tanh`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn vec_tanh(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::vec_tanh(y, x, arch)
+    super::simd::vec_tanh(y, x, arch);
 }
 
 /// Dispatch wrapper for `vec_tanh` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
-    vec_tanh_scalar(y, x)
+    vec_tanh_scalar(y, x);
 }
 
 /// Dispatch wrapper for `vec_sigmoid`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn vec_sigmoid(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::vec_sigmoid(y, x, arch)
+    super::simd::vec_sigmoid(y, x, arch);
 }
 
 /// Dispatch wrapper for `vec_sigmoid` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
-    vec_sigmoid_scalar(y, x)
+    vec_sigmoid_scalar(y, x);
 }
 
 /// Dispatch wrapper for `sgemv`.
@@ -283,7 +283,7 @@ pub fn sgemv(
     x: &[f32],
     arch: Arch,
 ) {
-    super::simd::sgemv(out, weights, rows, cols, col_stride, x, arch)
+    super::simd::sgemv(out, weights, rows, cols, col_stride, x, arch);
 }
 
 /// Dispatch wrapper for `sgemv` (scalar-only build).
@@ -298,21 +298,21 @@ pub fn sgemv(
     x: &[f32],
     _arch: Arch,
 ) {
-    sgemv_scalar(out, weights, rows, cols, col_stride, x)
+    sgemv_scalar(out, weights, rows, cols, col_stride, x);
 }
 
 /// Dispatch wrapper for `sparse_sgemv8x4`.
 #[cfg(feature = "simd")]
 #[inline]
 pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], arch: Arch) {
-    super::simd::sparse_sgemv8x4(out, w, idx, x, arch)
+    super::simd::sparse_sgemv8x4(out, w, idx, x, arch);
 }
 
 /// Dispatch wrapper for `sparse_sgemv8x4` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn sparse_sgemv8x4(out: &mut [f32], w: &[f32], idx: &SparseIndex, x: &[f32], _arch: Arch) {
-    sparse_sgemv8x4_scalar(out, w, idx.as_slice(), idx.rows(), x)
+    sparse_sgemv8x4_scalar(out, w, idx.as_slice(), idx.rows(), x);
 }
 
 /// Dispatch wrapper for `cgemv8x4`.
@@ -327,7 +327,7 @@ pub fn cgemv8x4(
     x: &[f32],
     arch: Arch,
 ) {
-    super::simd::cgemv8x4(out, w, scale, rows, cols, x, arch)
+    super::simd::cgemv8x4(out, w, scale, rows, cols, x, arch);
 }
 
 /// Dispatch wrapper for `cgemv8x4` (scalar-only build).
@@ -342,7 +342,7 @@ pub fn cgemv8x4(
     x: &[f32],
     _arch: Arch,
 ) {
-    cgemv8x4_scalar(out, w, scale, rows, cols, x)
+    cgemv8x4_scalar(out, w, scale, rows, cols, x);
 }
 
 /// Dispatch wrapper for `sparse_cgemv8x4`.
@@ -356,7 +356,7 @@ pub fn sparse_cgemv8x4(
     x: &[f32],
     arch: Arch,
 ) {
-    super::simd::sparse_cgemv8x4(out, w, idx, scale, x, arch)
+    super::simd::sparse_cgemv8x4(out, w, idx, scale, x, arch);
 }
 
 /// Dispatch wrapper for `sparse_cgemv8x4` (scalar-only build).
@@ -370,7 +370,7 @@ pub fn sparse_cgemv8x4(
     x: &[f32],
     _arch: Arch,
 ) {
-    sparse_cgemv8x4_scalar(out, w, idx.as_slice(), scale, idx.rows(), idx.cols(), x)
+    sparse_cgemv8x4_scalar(out, w, idx.as_slice(), scale, idx.rows(), idx.cols(), x);
 }
 
 /// Dense float matrix-vector multiply: out = weights^T * x — scalar implementation.

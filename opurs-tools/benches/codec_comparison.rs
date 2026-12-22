@@ -222,7 +222,7 @@ fn bench_encode(c: &mut Criterion) {
                     for frame in pcm.chunks_exact(case.frame_len()) {
                         black_box(encoder.encode(frame, &mut out).unwrap());
                     }
-                })
+                });
             });
             group.bench_function(BenchmarkId::new("c", &label), |b| {
                 let mut encoder = CEncoder::new(case, complexity);
@@ -230,7 +230,7 @@ fn bench_encode(c: &mut Criterion) {
                     for frame in pcm.chunks_exact(case.frame_len()) {
                         assert!(black_box(encoder.encode(frame, &mut out)) > 0);
                     }
-                })
+                });
             });
         }
     }
@@ -250,7 +250,7 @@ fn bench_decode(c: &mut Criterion) {
                 for packet in &packets {
                     black_box(decoder.decode(Input::Packet(packet), &mut out).unwrap());
                 }
-            })
+            });
         });
         group.bench_function(BenchmarkId::new("c", case.label), |b| {
             let mut decoder = CDecoder::new(case.channels);
@@ -258,7 +258,7 @@ fn bench_decode(c: &mut Criterion) {
                 for packet in &packets {
                     assert!(black_box(decoder.decode(packet, &mut out)) > 0);
                 }
-            })
+            });
         });
     }
     group.finish();

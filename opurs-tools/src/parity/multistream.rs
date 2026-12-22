@@ -326,7 +326,7 @@ impl MultistreamDecoderPair {
             }
             DecoderOp::SetComplexity(complexity) => {
                 let rust = set_or_reject(narrow::<Complexity>(*complexity), |complexity| {
-                    self.rust.set_complexity(complexity)
+                    self.rust.set_complexity(complexity);
                 });
                 compare_codes(rust, self.c.set(OPUS_SET_COMPLEXITY_REQUEST, *complexity))?;
             }
@@ -883,12 +883,12 @@ impl Drop for CEncoder {
             // SAFETY: the pointer comes from the matching create call, and `drop` runs once, so
             // the encoder is destroyed exactly once and never used afterwards.
             Self::Multistream(state) => unsafe {
-                c::opus_multistream_encoder_destroy(state.as_ptr())
+                c::opus_multistream_encoder_destroy(state.as_ptr());
             },
             // SAFETY: the pointer comes from the matching create call, and `drop` runs once, so
             // the encoder is destroyed exactly once and never used afterwards.
             Self::Projection(state) => unsafe {
-                c::opus_projection_encoder_destroy(state.as_ptr())
+                c::opus_projection_encoder_destroy(state.as_ptr());
             },
         }
     }
@@ -1207,12 +1207,12 @@ impl Drop for CDecoder {
             // SAFETY: the pointer comes from the matching create call, and `drop` runs once, so
             // the decoder is destroyed exactly once and never used afterwards.
             Self::Multistream(state) => unsafe {
-                c::opus_multistream_decoder_destroy(state.as_ptr())
+                c::opus_multistream_decoder_destroy(state.as_ptr());
             },
             // SAFETY: the pointer comes from the matching create call, and `drop` runs once, so
             // the decoder is destroyed exactly once and never used afterwards.
             Self::Projection(state) => unsafe {
-                c::opus_projection_decoder_destroy(state.as_ptr())
+                c::opus_projection_decoder_destroy(state.as_ptr());
             },
         }
     }

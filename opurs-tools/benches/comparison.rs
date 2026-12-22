@@ -46,7 +46,7 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
                 b.iter(|| {
                     celt_pitch_xcorr_scalar(&x[..len], &y, &mut xcorr, len);
                     black_box(&xcorr);
-                })
+                });
             },
         );
 
@@ -59,7 +59,7 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
                 b.iter(|| {
                     celt_pitch_xcorr(&x[..len], &y, &mut xcorr, len, arch);
                     black_box(&xcorr);
-                })
+                });
             },
         );
 
@@ -82,7 +82,7 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
                         );
                     }
                     black_box(&xcorr);
-                })
+                });
             },
         );
 
@@ -141,7 +141,7 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
                         );
                     }
                     black_box(&xcorr);
-                })
+                });
             },
         );
     }
@@ -155,19 +155,19 @@ fn bench_silk_inner_product_flp_comparison(c: &mut Criterion) {
         let d2 = generate_signal(n, 123);
 
         group.bench_with_input(BenchmarkId::new("rust_scalar", n), &n, |b, &_n| {
-            b.iter(|| black_box(silk_inner_product_flp_scalar(&d1, &d2)))
+            b.iter(|| black_box(silk_inner_product_flp_scalar(&d1, &d2)));
         });
 
         group.bench_with_input(BenchmarkId::new("rust_dispatch", n), &n, |b, &_n| {
             let arch = opus_select_arch();
-            b.iter(|| black_box(silk_inner_product_flp(&d1, &d2, arch)))
+            b.iter(|| black_box(silk_inner_product_flp(&d1, &d2, arch)));
         });
 
         group.bench_with_input(BenchmarkId::new("c_scalar", n), &n, |b, &n| {
             // SAFETY: `d1` and `d2` each hold the `n` samples C reads.
             b.iter(|| unsafe {
                 black_box(silk_inner_product_FLP_c(d1.as_ptr(), d2.as_ptr(), n as i32))
-            })
+            });
         });
 
         // C SIMD dispatch (AVX2 on x86 when available)

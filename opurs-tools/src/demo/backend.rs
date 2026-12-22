@@ -190,7 +190,9 @@ mod rust_backend {
         ) else {
             return Err(i32::from(Error::BadArg));
         };
-        let mapping = mapping.get(..channels).ok_or(i32::from(Error::BadArg))?;
+        let mapping = mapping
+            .get(..channels)
+            .ok_or_else(|| i32::from(Error::BadArg))?;
         Layout::new(streams, coupled_streams, mapping).map_err(i32::from)
     }
 
@@ -223,7 +225,7 @@ mod rust_backend {
             let application = Application::try_from(application).map_err(i32::from)?;
             Encoder::new(sample_rate, channels, application)
                 .map(Box::new)
-                .map_err(|e| e.into())
+                .map_err(Into::into)
         }
 
         fn enc_set_bitrate(st: &mut Box<Encoder>, val: i32) {
@@ -402,7 +404,7 @@ mod rust_backend {
             let channels = Channels::try_from(channels).map_err(i32::from)?;
             Decoder::new(sample_rate, channels)
                 .map(Box::new)
-                .map_err(|e| e.into())
+                .map_err(Into::into)
         }
 
         fn opus_decode24(
@@ -580,7 +582,7 @@ mod rust_backend {
             let layout = ms_layout(channels, streams, coupled_streams, mapping)?;
             multistream::Encoder::new(sample_rate, &layout, application)
                 .map(Box::new)
-                .map_err(|e| e.into())
+                .map_err(Into::into)
         }
 
         fn ms_enc_set_bitrate(st: &mut Self::MSEncoder, val: i32) {
@@ -698,7 +700,7 @@ mod rust_backend {
             let layout = ms_layout(channels, streams, coupled_streams, mapping)?;
             multistream::Decoder::new(sample_rate, &layout)
                 .map(Box::new)
-                .map_err(|e| e.into())
+                .map_err(Into::into)
         }
 
         fn opus_multistream_decode(

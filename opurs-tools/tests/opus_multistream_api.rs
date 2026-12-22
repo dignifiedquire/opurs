@@ -6,7 +6,7 @@ use core::{
     f32::consts::{PI, TAU},
     ptr,
 };
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use libopus_sys::{
     OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG,
@@ -73,7 +73,7 @@ fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 #[test]
@@ -411,11 +411,8 @@ fn multistream_surround_unimplemented_paths_match_upstream_c() {
 
     for (channels, mapping_family) in cases {
         let rust_create = surround_encoder_from_c(channels, mapping_family);
-        let rust_create_err = match rust_create {
-            Ok(_) => panic!(
-                "unexpected rust create success (channels={channels}, family={mapping_family})"
-            ),
-            Err(err) => err,
+        let Err(rust_create_err) = rust_create else {
+            panic!("unexpected rust create success (channels={channels}, family={mapping_family})");
         };
         assert_eq!(
             rust_create_err,

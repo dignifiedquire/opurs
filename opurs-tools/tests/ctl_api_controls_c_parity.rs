@@ -709,9 +709,8 @@ fn build_projection_packet_with_forced_qext(
 ) -> Option<Vec<u8>> {
     let pcm = quad_pcm(seed);
     let mut packet = vec![0u8; 6000];
-    let len = match enc.encode(&pcm, &mut packet) {
-        Ok(l) => l,
-        Err(_) => return None,
+    let Ok(len) = enc.encode(&pcm, &mut packet) else {
+        return None;
     };
     if len == 0 {
         return None;
@@ -915,23 +914,19 @@ rust_qext_hdr={rust_hdr:?}, c_qext_hdr={c_hdr:?}",
                     pcm_with_ext == pcm_ignored,
                     pcm_with_ext == pcm_unpadded,
                     c_pcm_with_ext == c_pcm_ignore,
-                    qext_len = first_qext_payload(&packet).as_ref().map_or(0, |p| p.len()),
+                    qext_len = first_qext_payload(&packet).as_ref().map_or(0, Vec::len),
                     qext_head = first_qext_payload(&packet)
                         .map(|p| p.into_iter().take(16).collect::<Vec<_>>())
                         .unwrap_or_default(),
-                    c_qext_len = first_qext_payload_c(&packet)
-                        .as_ref()
-                        .map_or(0, |p| p.len()),
+                    c_qext_len = first_qext_payload_c(&packet).as_ref().map_or(0, Vec::len),
                     c_qext_head = first_qext_payload_c(&packet)
                         .map(|p| p.into_iter().take(16).collect::<Vec<_>>())
                         .unwrap_or_default(),
                     payloads_equal = first_qext_payload(&packet) == first_qext_payload_c(&packet),
                     rust_hdr = first_qext_payload(&packet)
-                        .map(|p| decode_qext_header_rust(&p))
-                        .unwrap_or((0, 0, 0, 0, 0, 0)),
+                        .map_or((0, 0, 0, 0, 0, 0), |p| decode_qext_header_rust(&p)),
                     c_hdr = first_qext_payload_c(&packet)
-                        .map(|p| decode_qext_header_c(&p))
-                        .unwrap_or((0, 0, 0, 0, 0, 0)),
+                        .map_or((0, 0, 0, 0, 0, 0), |p| decode_qext_header_c(&p)),
                 );
             }
             assert_eq!(rng_with_ext, c_rng_with_ext);
@@ -1138,11 +1133,10 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
             continue;
         }
 
-        let malformed = match find_malformed_extension_packet(&packet)
-            .or_else(|| mutate_extension_packet(&packet))
-        {
-            Some(m) => m,
-            None => continue,
+        let Some(malformed) =
+            find_malformed_extension_packet(&packet).or_else(|| mutate_extension_packet(&packet))
+        else {
+            continue;
         };
 
         let (ret_ignore, pcm_ignore, rng_ignore) =
@@ -1279,11 +1273,10 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
         assert!(len > 0, "multistream encode returned zero");
         packet.truncate(len);
 
-        let malformed = match find_malformed_extension_packet(&packet)
-            .or_else(|| mutate_extension_packet(&packet))
-        {
-            Some(m) => m,
-            None => continue,
+        let Some(malformed) =
+            find_malformed_extension_packet(&packet).or_else(|| mutate_extension_packet(&packet))
+        else {
+            continue;
         };
 
         let (ret_ignore, pcm_ignore_a, rng_ignore_a) =
@@ -1405,19 +1398,15 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
     enc.set_qext(Qext::Enabled);
 
     for seed in 1..=100u32 {
-        let packet = match build_projection_packet_with_forced_qext(
-            &mut enc,
-            streams,
-            seed.wrapping_add(7000),
-        ) {
-            Some(p) => p,
-            None => continue,
+        let Some(packet) =
+            build_projection_packet_with_forced_qext(&mut enc, streams, seed.wrapping_add(7000))
+        else {
+            continue;
         };
-        let malformed = match find_malformed_extension_packet(&packet)
-            .or_else(|| mutate_extension_packet(&packet))
-        {
-            Some(m) => m,
-            None => continue,
+        let Some(malformed) =
+            find_malformed_extension_packet(&packet).or_else(|| mutate_extension_packet(&packet))
+        else {
+            continue;
         };
 
         let (ret_ignore, pcm_ignore_a, rng_ignore_a) = decode_projection_raw(

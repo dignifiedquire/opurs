@@ -527,7 +527,7 @@ fn run<B: OpusBackendTrait>(
         B::enc_set_bitrate(&mut enc, bitrate_bps);
         B::enc_set_bandwidth(
             &mut enc,
-            settings.bandwidth.map_or(OPUS_AUTO, |b| b.into_opus()),
+            settings.bandwidth.map_or(OPUS_AUTO, Bandwidth::into_opus),
         );
         B::enc_set_vbr(&mut enc, i32::from(!settings.cbr));
         B::enc_set_vbr_constraint(&mut enc, i32::from(settings.cvbr));

@@ -65,7 +65,7 @@ impl CEncoder {
     }
 
     fn set_energy_mask(&mut self, mask: Option<&[f32]>) -> i32 {
-        let ptr = mask.map_or(ptr::null(), |m| m.as_ptr());
+        let ptr = mask.map_or(ptr::null(), <[f32]>::as_ptr);
         // SAFETY: `new` asserts that `self.0` is a live encoder, and only `drop` frees it. C keeps
         // the pointer it reads here, and the caller keeps the 21 values of `mask` live until the
         // next call or its last encode.

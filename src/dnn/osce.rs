@@ -3563,9 +3563,8 @@ pub(crate) fn osce_bwe(
 ) {
     debug_assert!(xq16_len == 160 || xq16_len == 320);
 
-    let bbwenet = match &model.bbwenet {
-        Some(b) => b,
-        None => return,
+    let Some(bbwenet) = &model.bbwenet else {
+        return;
     };
 
     let num_frames = xq16_len / 160;

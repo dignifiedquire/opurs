@@ -591,8 +591,8 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn complexity(&self) -> Complexity {
-        self.encoders.first().map_or(
-            Complexity::saturating_from(0),
+        self.encoders.first().map_or_else(
+            || Complexity::saturating_from(0),
             opus_encoder::Encoder::complexity,
         )
     }
@@ -646,8 +646,8 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn packet_loss(&self) -> PacketLoss {
-        self.encoders.first().map_or(
-            PacketLoss::saturating_from(0),
+        self.encoders.first().map_or_else(
+            || PacketLoss::saturating_from(0),
             opus_encoder::Encoder::packet_loss,
         )
     }
@@ -674,8 +674,8 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn lsb_depth(&self) -> LsbDepth {
-        self.encoders.first().map_or(
-            LsbDepth::saturating_from(24),
+        self.encoders.first().map_or_else(
+            || LsbDepth::saturating_from(24),
             opus_encoder::Encoder::lsb_depth,
         )
     }

@@ -400,7 +400,7 @@ fn test_parse_code_2_inner() {
                 continue;
             }
 
-            if parse(&packet[..packet_len as _]).is_ok() {
+            if parse(&packet[..packet_len]).is_ok() {
                 panic!("assertion failed at upstream test_opus_api.c:786");
             }
 
@@ -411,7 +411,7 @@ fn test_parse_code_2_inner() {
                 continue;
             }
 
-            let parsed = parse(&packet[..packet_len as _])
+            let parsed = parse(&packet[..packet_len])
                 .expect("assertion failed at upstream test_opus_api.c:791");
             if parsed.frames.len() != 2 {
                 panic!("assertion failed at upstream test_opus_api.c:791");

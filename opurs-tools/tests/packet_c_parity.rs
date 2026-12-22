@@ -353,7 +353,7 @@ fn assert_soft_clip_matches_c<const N: usize>(channels: usize, frames: &[[f32; N
                 frame_size,
                 i32::try_from(channels).unwrap(),
                 c_mem.as_mut_ptr(),
-            )
+            );
         };
         assert_eq!(bits(&rust), bits(&c), "frame {index}");
     }

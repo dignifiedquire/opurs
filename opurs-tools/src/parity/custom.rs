@@ -275,7 +275,7 @@ impl CustomEncoderPair {
         match control {
             CustomEncoderControl::Complexity(v) => {
                 set_or_reject(narrow::<Complexity>(v), |complexity| {
-                    rust.set_complexity(complexity)
+                    rust.set_complexity(complexity);
                 })
             }
             CustomEncoderControl::Bitrate(v) => to_status(

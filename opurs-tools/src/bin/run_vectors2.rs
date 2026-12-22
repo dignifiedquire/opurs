@@ -3029,15 +3029,13 @@ fn should_include_vector_kind(vector: &TestVector, kind: TestKind) -> bool {
         } => vector
             .multistream_case
             .as_ref()
-            .map(|case| !case.full_only)
-            .unwrap_or(true),
+            .is_none_or(|case| !case.full_only),
         TestKind::ParityProjection {
             matrix: MatrixMode::Quick,
         } => vector
             .projection_case
             .as_ref()
-            .map(|case| !case.full_only)
-            .unwrap_or(true),
+            .is_none_or(|case| !case.full_only),
         _ => true,
     }
 }

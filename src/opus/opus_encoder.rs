@@ -2891,7 +2891,7 @@ impl Encoder {
                     curr_bandwidth = Bandwidth::Wideband;
                 }
             } else {
-                debug_assert!(self.silk_mode.internal_sample_rate == 16000)
+                debug_assert!(self.silk_mode.internal_sample_rate == 16000);
             };
             self.silk_mode.opus_can_switch =
                 (self.silk_mode.switch_ready != 0 && !self.nonfinal_frame) as i32;

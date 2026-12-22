@@ -227,7 +227,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         let rc_q31 = -(a_qa[k] << (31 - QA));
 
         // rc_mult1_q30 range: [ 1 : 2^30 ]
-        let rc_mult1_q30 = SILK_FIX_CONST!(1, 30) - silk_smmul(rc_q31, rc_q31);
+        let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - silk_smmul(rc_q31, rc_q31);
         debug_assert!(rc_mult1_q30 > (1 << 15));
         debug_assert!(rc_mult1_q30 <= (1 << 30));
 
@@ -235,7 +235,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         inv_gain_q30 = silk_smmul(inv_gain_q30, rc_mult1_q30) << 2;
         debug_assert!(inv_gain_q30 >= 0);
         debug_assert!(inv_gain_q30 <= (1 << 30));
-        if inv_gain_q30 < SILK_FIX_CONST!(1.0 / MAX_PREDICTION_POWER_GAIN, 30) {
+        if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
             return 0;
         }
 
@@ -351,13 +351,13 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
     let rc_q31 = -(a_qa[0] << (31 - QA));
 
     // Range: [ 1 : 2^30 ]
-    let rc_mult1_q30 = SILK_FIX_CONST!(1, 30) - silk_smmul(rc_q31, rc_q31);
+    let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - silk_smmul(rc_q31, rc_q31);
 
     // Update inverse gain
     inv_gain_q30 = silk_smmul(inv_gain_q30, rc_mult1_q30) << 2;
     debug_assert!(inv_gain_q30 >= 0);
     debug_assert!(inv_gain_q30 <= (1 << 30));
-    if inv_gain_q30 < SILK_FIX_CONST!(1.0 / MAX_PREDICTION_POWER_GAIN, 30) {
+    if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
         0
     } else {
         inv_gain_q30

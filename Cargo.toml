@@ -20,12 +20,21 @@ members = [
 # A module, item or test file that needs unsafe code allows it with a reason.
 unsafe_code = "deny"
 elided_lifetimes_in_paths = "warn"
+trivial_numeric_casts = "warn"
 unreachable_pub = "warn"
+unused_lifetimes = "warn"
 unused_qualifications = "warn"
 
 [workspace.lints.clippy]
 absolute_paths = "warn"
+checked_conversions = "warn"
+implicit_saturating_sub = "warn"
+manual_let_else = "warn"
+map_unwrap_or = "warn"
 mod_module_files = "deny"
+or_fun_call = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
 undocumented_unsafe_blocks = "deny"
 unnecessary_safety_comment = "deny"
 # Index loops mirror the upstream C loops they port.

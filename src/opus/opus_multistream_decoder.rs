@@ -366,8 +366,8 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn complexity(&self) -> Complexity {
-        self.decoders.first().map_or(
-            Complexity::saturating_from(0),
+        self.decoders.first().map_or_else(
+            || Complexity::saturating_from(0),
             opus_decoder::Decoder::complexity,
         )
     }

@@ -583,9 +583,8 @@ impl LPCNetPLCState {
         self.enc.init();
         self.loaded = false;
 
-        let model = match init_plcmodel(arrays) {
-            Some(model) => model,
-            None => return false,
+        let Some(model) = init_plcmodel(arrays) else {
+            return false;
         };
         self.model = Arc::new(model);
 
@@ -605,9 +604,8 @@ impl LPCNetPLCState {
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        let model = match init_plcmodel(arrays) {
-            Some(m) => m,
-            None => return false,
+        let Some(model) = init_plcmodel(arrays) else {
+            return false;
         };
         self.model = Arc::new(model);
         if !self.enc.load_model(arrays) {

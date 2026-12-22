@@ -160,7 +160,7 @@ fn opus_demo_encode_impl<B: OpusBackendTrait>(
     B::enc_set_bitrate(&mut enc, bitrate as i32);
     B::enc_set_bandwidth(
         &mut enc,
-        options.bandwidth.map_or(OPUS_AUTO, |v| v.into_opus()),
+        options.bandwidth.map_or(OPUS_AUTO, Bandwidth::into_opus),
     );
     B::enc_set_vbr(&mut enc, !options.cbr as i32);
     B::enc_set_vbr_constraint(&mut enc, options.cvbr as i32);
@@ -506,7 +506,7 @@ fn opus_demo_encode_multistream_impl<B: OpusBackendTrait>(
     B::ms_enc_set_bitrate(&mut enc, bitrate as i32);
     B::ms_enc_set_bandwidth(
         &mut enc,
-        options.bandwidth.map_or(OPUS_AUTO, |v| v.into_opus()),
+        options.bandwidth.map_or(OPUS_AUTO, Bandwidth::into_opus),
     );
     B::ms_enc_set_vbr(&mut enc, (!options.cbr) as i32);
     B::ms_enc_set_vbr_constraint(&mut enc, options.cvbr as i32);

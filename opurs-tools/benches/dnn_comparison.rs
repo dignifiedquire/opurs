@@ -137,7 +137,7 @@ fn bench_dred_encode_cmp(c: &mut Criterion) {
                             let len = enc.encode(&pcm[start..end], &mut output).unwrap();
                             black_box(len);
                         }
-                    })
+                    });
                 });
             }
 
@@ -228,7 +228,7 @@ fn bench_osce_decode_cmp(c: &mut Criterion) {
                             let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
                             let _ = black_box(n);
                         }
-                    })
+                    });
                 });
             }
 
@@ -309,7 +309,7 @@ fn bench_deep_plc_cmp(c: &mut Criterion) {
                                 let _ = black_box(n);
                             }
                         }
-                    })
+                    });
                 });
             }
 
@@ -404,7 +404,7 @@ fn bench_qext_encode_cmp(c: &mut Criterion) {
                     let len = enc.encode(&pcm[start..end], &mut output).unwrap();
                     black_box(len);
                 }
-            })
+            });
         });
     }
 
@@ -521,7 +521,7 @@ fn bench_qext_decode_cmp(c: &mut Criterion) {
                 let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
                 let _ = black_box(n);
             }
-        })
+        });
     });
 
     // C

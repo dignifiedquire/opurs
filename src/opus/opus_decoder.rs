@@ -1034,7 +1034,7 @@ fn opus_decode_frame(
                 redundancy_bytes = 0;
                 redundancy = 0;
             }
-            dec.storage = (dec.storage as u32).wrapping_sub(redundancy_bytes as u32) as u32 as u32;
+            dec.storage = dec.storage.wrapping_sub(redundancy_bytes as u32);
         }
     }
     if mode != Some(Mode::CeltOnly) {
