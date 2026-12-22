@@ -18,8 +18,10 @@ use libopus_sys::{
     opus_projection_encoder_destroy as c_opus_projection_encoder_destroy,
 };
 use opurs::{
-    Application, Bitrate, Complexity, MappingMatrix, OpusProjectionDecoder, OpusProjectionEncoder,
-    SampleRate,
+    Application, Bitrate, Complexity, Input, SampleRate,
+    internals::MappingMatrix,
+    multistream::{Layout, MappingFamily},
+    projection::{self, DemixingMatrix},
 };
 
 const SAMPLE_RATE: i32 = 48_000;
@@ -56,20 +58,18 @@ fn gen_pcm(channels: i32, frame_size: usize, frames: usize) -> Vec<i16> {
     pcm
 }
 
-fn create_rust_encoder(channels: i32, bitrate: i32) -> (opurs::OpusProjectionEncoder, i32, i32) {
-    let mut streams = -1i32;
-    let mut coupled_streams = -1i32;
-    let mut enc = OpusProjectionEncoder::new(
+fn create_rust_encoder(channels: i32, bitrate: i32) -> (projection::Encoder, i32, i32) {
+    let mut enc = projection::Encoder::new(
         SampleRate::Hz48000,
-        channels,
-        MAPPING_FAMILY_AMBISONICS,
-        &mut streams,
-        &mut coupled_streams,
+        u8::try_from(channels).unwrap(),
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("rust projection encoder create");
     enc.set_bitrate(Bitrate::try_from(bitrate).unwrap());
     enc.set_complexity(Complexity::try_from(10).unwrap());
+    let streams = enc.layout().streams() as i32;
+    let coupled_streams = enc.layout().coupled_streams() as i32;
     (enc, streams, coupled_streams)
 }
 
@@ -126,15 +126,17 @@ fn fetch_c_demixing_matrix(enc: *mut c_void) -> Vec<u8> {
     matrix
 }
 
-fn create_rust_decoder(prepared: &PreparedProjection) -> opurs::OpusProjectionDecoder {
-    OpusProjectionDecoder::new(
-        SampleRate::Hz48000,
-        prepared.channels,
-        prepared.streams,
-        prepared.coupled_streams,
-        &prepared.demixing_matrix,
+fn create_rust_decoder(prepared: &PreparedProjection) -> projection::Decoder {
+    let mapping: Vec<u8> = (0..u8::try_from(prepared.channels).unwrap()).collect();
+    let layout = Layout::new(
+        u8::try_from(prepared.streams).unwrap(),
+        u8::try_from(prepared.coupled_streams).unwrap(),
+        &mapping,
     )
-    .expect("rust projection decoder create")
+    .expect("rust projection layout");
+    let matrix = DemixingMatrix::new(&prepared.demixing_matrix, 0);
+    projection::Decoder::new(SampleRate::Hz48000, &layout, &matrix)
+        .expect("rust projection decoder create")
 }
 
 fn create_c_decoder(prepared: &PreparedProjection) -> *mut c_void {
@@ -161,16 +163,13 @@ fn pre_encode_rust(
     pcm: &[i16],
 ) -> PreparedProjection {
     let (mut enc, streams, coupled_streams) = create_rust_encoder(channels, bitrate);
-    let matrix_size = enc.demixing_matrix_size() as usize;
-    let mut demixing_matrix = vec![0u8; matrix_size];
-    enc.copy_demixing_matrix(&mut demixing_matrix)
-        .expect("copy demixing matrix");
+    let demixing_matrix = enc.demixing_matrix().as_bytes().to_vec();
 
     let mut packets = Vec::new();
     for frame in pcm.chunks_exact(frame_size * channels as usize) {
         let mut packet = vec![0u8; MAX_PACKET];
         let len = enc
-            .encode(frame, frame_size as i32, &mut packet)
+            .encode(frame, &mut packet)
             .expect("rust projection encode failed");
         assert!(len > 0, "rust projection encode returned zero");
         packet.truncate(len);
@@ -232,7 +231,7 @@ fn bench_projection_encode_cmp(c: &mut Criterion) {
                         let mut packet = vec![0u8; MAX_PACKET];
                         let mut total = 0usize;
                         for frame in pcm.chunks_exact(frame_size * channels as usize) {
-                            let len = enc.encode(frame, frame_size as i32, &mut packet).unwrap();
+                            let len = enc.encode(frame, &mut packet).unwrap();
                             total += len;
                         }
                         black_box(total);
@@ -284,9 +283,7 @@ fn bench_projection_decode_cmp(c: &mut Criterion) {
                         let mut out = vec![0i16; frame_size * channels as usize];
                         let mut total = 0usize;
                         for packet in &prepared_rust.packets {
-                            total += dec
-                                .decode(packet, &mut out, frame_size as i32, false)
-                                .unwrap();
+                            total += dec.decode(Input::Packet(packet), &mut out).unwrap();
                         }
                         black_box(total);
                     });
@@ -328,9 +325,7 @@ fn bench_projection_matrix_apply(c: &mut Criterion) {
         for (frame_size, frame_label) in FRAME_SIZES {
             let (enc, streams, coupled_streams) = create_rust_encoder(channels, BITRATES[0]);
             let input_channels = (streams + coupled_streams) as usize;
-            let mut demixing_matrix = vec![0u8; enc.demixing_matrix_size() as usize];
-            enc.copy_demixing_matrix(&mut demixing_matrix)
-                .expect("copy demixing matrix");
+            let demixing_matrix = enc.demixing_matrix().as_bytes().to_vec();
             let matrix = MappingMatrix::from_bytes_le(
                 channels,
                 streams + coupled_streams,

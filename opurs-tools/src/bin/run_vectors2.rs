@@ -22,8 +22,9 @@ use libopus_sys::{
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_SET_BITRATE_REQUEST,
 };
 use opurs::{
-    Application as OpusApplication, Bitrate as OpusBitrate, OpusProjectionDecoder,
-    OpusProjectionEncoder, SampleRate as OpusSampleRate,
+    Application as OpusApplication, Bitrate as OpusBitrate, Input, SampleRate as OpusSampleRate,
+    multistream::{Layout, MappingFamily},
+    projection::{self, DemixingMatrix},
 };
 use opurs_tools::{
     CompareParams,
@@ -2534,15 +2535,14 @@ fn run_test(
                     ));
                 }
 
-                let mut rust_streams = -1i32;
-                let mut rust_coupled = -1i32;
-                let mut rust_enc = match OpusProjectionEncoder::new(
+                let Ok(channels_u8) = u8::try_from(projection_case.channels) else {
+                    return TestResult::fail("projection channel count out of range");
+                };
+                let mut rust_enc = match projection::Encoder::new(
                     OpusSampleRate::try_from(usize::from(projection_case.sample_rate) as i32)
                         .unwrap(),
-                    projection_case.channels,
-                    3,
-                    &mut rust_streams,
-                    &mut rust_coupled,
+                    channels_u8,
+                    MappingFamily::AmbisonicsProjection,
                     OpusApplication::Audio,
                 ) {
                     Ok(enc) => enc,
@@ -2553,6 +2553,8 @@ fn run_test(
                     }
                 };
 
+                let rust_streams = rust_enc.layout().streams() as i32;
+                let rust_coupled = rust_enc.layout().coupled_streams() as i32;
                 if rust_streams != c_streams || rust_coupled != c_coupled {
                     return TestResult::fail(format!(
                         "stream topology mismatch rust=({rust_streams},{rust_coupled}) c=({c_streams},{c_coupled})"
@@ -2597,13 +2599,23 @@ fn run_test(
                     return TestResult::fail(format!("C projection get matrix failed: {c_ret}"));
                 }
 
-                let mut rust_dec_upstream = match OpusProjectionDecoder::new(
+                let (Ok(streams), Ok(coupled)) = (u8::try_from(c_streams), u8::try_from(c_coupled))
+                else {
+                    return TestResult::fail("C projection stream counts out of range");
+                };
+                let mapping: Vec<u8> = (0..channels_u8).collect();
+                let layout = match Layout::new(streams, coupled, &mapping) {
+                    Ok(layout) => layout,
+                    Err(err) => {
+                        return TestResult::fail(format!("projection layout invalid: {err}"));
+                    }
+                };
+                let matrix = DemixingMatrix::new(&demix, 0);
+                let mut rust_dec_upstream = match projection::Decoder::new(
                     OpusSampleRate::try_from(usize::from(projection_case.sample_rate) as i32)
                         .unwrap(),
-                    projection_case.channels,
-                    c_streams,
-                    c_coupled,
-                    &demix,
+                    &layout,
+                    &matrix,
                 ) {
                     Ok(dec) => dec,
                     Err(err) => {
@@ -2612,13 +2624,11 @@ fn run_test(
                         ));
                     }
                 };
-                let mut rust_dec_rust = match OpusProjectionDecoder::new(
+                let mut rust_dec_rust = match projection::Decoder::new(
                     OpusSampleRate::try_from(usize::from(projection_case.sample_rate) as i32)
                         .unwrap(),
-                    projection_case.channels,
-                    c_streams,
-                    c_coupled,
-                    &demix,
+                    &layout,
+                    &matrix,
                 ) {
                     Ok(dec) => dec,
                     Err(err) => {
@@ -2703,8 +2713,7 @@ fn run_test(
                     upstream_total_bytes += upstream_packet.len();
 
                     let mut rust_packet = vec![0u8; 4000];
-                    let rust_len = match rust_enc.encode(frame, frame_size as i32, &mut rust_packet)
-                    {
+                    let rust_len = match rust_enc.encode(frame, &mut rust_packet) {
                         Ok(v) => v as i32,
                         Err(e) => {
                             return TestResult::fail(format!(
@@ -2747,12 +2756,9 @@ fn run_test(
                         )
                     };
                     let mut rust_out_upstream = vec![0i16; samples_per_packet];
-                    let rust_ret = match rust_dec_upstream.decode(
-                        &upstream_packet,
-                        &mut rust_out_upstream,
-                        frame_size as i32,
-                        false,
-                    ) {
+                    let rust_ret = match rust_dec_upstream
+                        .decode(Input::Packet(&upstream_packet), &mut rust_out_upstream)
+                    {
                         Ok(v) => v as i32,
                         Err(e) => i32::from(e),
                     };
@@ -2789,12 +2795,9 @@ fn run_test(
                         )
                     };
                     let mut rust_out_rust = vec![0i16; samples_per_packet];
-                    let rust_ret = match rust_dec_rust.decode(
-                        &rust_packet,
-                        &mut rust_out_rust,
-                        frame_size as i32,
-                        false,
-                    ) {
+                    let rust_ret = match rust_dec_rust
+                        .decode(Input::Packet(&rust_packet), &mut rust_out_rust)
+                    {
                         Ok(v) => v as i32,
                         Err(e) => i32::from(e),
                     };
