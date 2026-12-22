@@ -882,17 +882,12 @@ fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -> [f32; N] 
     sums
 }
 
-/// Upstream C: celt/celt_encoder.c:l1_metric
-fn l1_metric(tmp: &[f32], n_i32: i32, lm: i32, bias: f32) -> f32 {
-    let mut l1: f32 = 0 as f32;
-    let mut i: i32 = 0;
-    while i < n_i32 {
-        l1 += tmp[i as usize].abs();
-        i += 1;
-    }
-    l1 = l1 + lm as f32 * bias * l1;
-    l1
-}
+/// Levels of time-frequency resolution [`tf_analysis`] compares at most.
+const TF_LEVELS: usize = 5;
+
+/// Chooses the time-frequency resolution of each band. `scratch` holds at least
+/// `TF_LEVELS * MAX_BAND` values.
+///
 /// Upstream C: celt/celt_encoder.c:tf_analysis
 #[allow(clippy::too_many_arguments)]
 fn tf_analysis(
@@ -907,6 +902,7 @@ fn tf_analysis(
     tf_estimate: f32,
     tf_chan: i32,
     importance: &[i32],
+    scratch: &mut [f32],
 ) -> i32 {
     let mut i: i32;
     let mut cost0: i32;
@@ -922,43 +918,47 @@ fn tf_analysis(
             0.5f32 - tf_estimate
         });
     let mut metric = [0i32; MAX_BANDS];
-    let mut tmp = [0.0f32; MAX_BAND];
-    let mut tmp_1 = [0.0f32; MAX_BAND];
+    let levels = &mut scratch.as_chunks_mut::<MAX_BAND>().0[..TF_LEVELS];
     let mut path0 = [0i32; MAX_BANDS];
     let mut path1 = [0i32; MAX_BANDS];
     i = 0;
     while i < len {
-        let mut k: i32;
-
-        let mut l1: f32;
-        let mut best_l1: f32;
         let mut best_level: i32 = 0;
         let n_i32: i32 = (m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32) << lm;
         let narrow: i32 =
             (m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32 == 1) as i32;
         let x_offset = (tf_chan * n0 + ((m.e_bands[i as usize] as i32) << lm)) as usize;
-        tmp[..n_i32 as usize].copy_from_slice(&x[x_offset..x_offset + n_i32 as usize]);
-        l1 = l1_metric(&tmp, n_i32, if is_transient != 0 { lm } else { 0 }, bias);
-        best_l1 = l1;
-        if is_transient != 0 && narrow == 0 {
-            tmp_1[..n_i32 as usize].copy_from_slice(&tmp[..n_i32 as usize]);
-            haar1(&mut tmp_1, n_i32 >> lm, (1) << lm);
-            l1 = l1_metric(&tmp_1, n_i32, lm + 1, bias);
+        let n = n_i32 as usize;
+        levels[0][..n].copy_from_slice(&x[x_offset..x_offset + n]);
+        let halvings = (lm + !(is_transient != 0 || narrow != 0) as i32) as usize;
+        for k in 0..halvings {
+            let (done, next) = levels.split_at_mut(k + 1);
+            next[0][..n].copy_from_slice(&done[k][..n]);
+            haar1(&mut next[0], n_i32 >> k, 1 << k);
+        }
+        // Transients have no fourth halving, so its place holds the level below the first.
+        let has_level_below = is_transient != 0 && narrow == 0;
+        if has_level_below {
+            let (first, rest) = levels.split_at_mut(1);
+            rest[TF_LEVELS - 2][..n].copy_from_slice(&first[0][..n]);
+            haar1(&mut rest[TF_LEVELS - 2], n_i32 >> lm, 1 << lm);
+        }
+        let sums: [f32; TF_LEVELS] = sum_magnitudes(array::from_fn(|k| &levels[k][..]), n);
+        let l1 = |sum: f32, blocks: i32| sum + blocks as f32 * bias * sum;
+        let mut best_l1 = l1(sums[0], if is_transient != 0 { lm } else { 0 });
+        if has_level_below {
+            let l1 = l1(sums[TF_LEVELS - 1], lm + 1);
             if l1 < best_l1 {
                 best_l1 = l1;
                 best_level = -1;
             }
         }
-        k = 0;
-        while k < lm + !(is_transient != 0 || narrow != 0) as i32 {
-            let blocks: i32 = if is_transient != 0 { lm - k - 1 } else { k + 1 };
-            haar1(&mut tmp, n_i32 >> k, (1) << k);
-            l1 = l1_metric(&tmp, n_i32, blocks, bias);
+        for (k, &sum) in (0..).zip(&sums[1..=halvings]) {
+            let l1 = l1(sum, if is_transient != 0 { lm - k - 1 } else { k + 1 });
             if l1 < best_l1 {
                 best_l1 = l1;
                 best_level = k + 1;
             }
-            k += 1;
         }
         if is_transient != 0 {
             metric[i as usize] = 2 * best_level;
@@ -3092,6 +3092,7 @@ pub fn celt_encode_with_ec<'b>(
             tf_estimate,
             tf_chan,
             &importance,
+            band_scratch,
         );
         i = eff_end;
         while i < end {
