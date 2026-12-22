@@ -28,10 +28,10 @@ const MAX_DOUBLING_PERIOD: usize = COMBFILTER_MAXPERIOD as usize * MAX_QEXT_SCAL
 const MAX_SEARCH_PITCH: usize =
     MAX_DOUBLING_PERIOD - 3 * COMBFILTER_MINPERIOD as usize * MAX_QEXT_SCALE;
 /// Scratch values [`pitch_search`] needs for the longest input and lag.
-pub const PITCH_SEARCH_SCRATCH_SIZE: usize =
+pub(crate) const PITCH_SEARCH_SCRATCH_SIZE: usize =
     (MAX_SEARCH_LEN >> 2) + ((MAX_SEARCH_LEN + MAX_SEARCH_PITCH) >> 2) + (MAX_SEARCH_PITCH >> 1);
 /// Scratch values [`remove_doubling`] needs for the longest period.
-pub const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
+pub(crate) const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
 
 #[cold]
 fn cold_path() {}

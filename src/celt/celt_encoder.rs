@@ -19,7 +19,7 @@ const MAX_BANDS: usize = 21;
 const EPSILON: f32 = 1e-15;
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub struct SILKInfo {
+pub(crate) struct SILKInfo {
     pub signal_type: i32,
     pub offset: i32,
 }
@@ -65,7 +65,7 @@ use crate::{
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone)]
 #[repr(C)]
-pub struct OpusCustomEncoder {
+pub(crate) struct OpusCustomEncoder {
     pub(crate) mode: &'static OpusCustomMode,
     pub(crate) channels: i32,
     pub(crate) stream_channels: i32,
@@ -208,7 +208,7 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
 
 impl OpusCustomEncoder {
     /// Create a new CELT encoder. Returns Err(Error::InternalError as i32) on failure.
-    pub fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, i32> {
+    pub(crate) fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, i32> {
         if !(0..=2).contains(&channels) {
             return Err(Error::BadArg as i32);
         }
@@ -323,7 +323,7 @@ impl OpusCustomEncoder {
     /// Zeros all transient state fields (rng, prefilter memory, band energies,
     /// VBR state, etc.) while preserving configuration fields (mode, channels,
     /// complexity, bitrate, etc.).
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         let nb_ebands = self.mode.nb_ebands;
         let cc = self.channels as usize;
         let overlap = self.mode.overlap;
@@ -382,7 +382,7 @@ impl OpusCustomEncoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
-    pub fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
+    pub(crate) fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
         let bitrate = i32::from(bitrate);
         if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
             return Err(Error::BadArg);
@@ -2369,7 +2369,7 @@ fn compute_vbr(
     };
     target
 }
-pub fn celt_encode_with_ec<'b>(
+pub(crate) fn celt_encode_with_ec<'b>(
     st: &mut OpusCustomEncoder,
     pcm: &[f32],
     mut frame_size: i32,

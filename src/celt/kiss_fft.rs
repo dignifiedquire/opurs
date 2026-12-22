@@ -7,7 +7,7 @@
 /// Upstream C: celt/kiss_fft.h:kiss_fft_cpx
 pub type KissFftCpx = num_complex::Complex32;
 /// Upstream C: celt/kiss_fft.h:kiss_twiddle_cpx
-pub type KissTwiddleCpx = num_complex::Complex32;
+pub(crate) type KissTwiddleCpx = num_complex::Complex32;
 
 /// Upstream C: celt/kiss_fft.h:kiss_fft_state
 #[derive(Copy, Clone, Debug, PartialEq)]

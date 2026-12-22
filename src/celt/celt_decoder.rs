@@ -37,7 +37,7 @@ const CELT_SIG_SCALE: f32 = 32768.0;
 
 #[derive(Clone)]
 #[repr(C)]
-pub struct OpusCustomDecoder {
+pub(crate) struct OpusCustomDecoder {
     // TODO: a lot of the stuff from the mode should become constants
     // we only have one "opus custom mode" after all
     pub(crate) mode: &'static OpusCustomMode,
@@ -101,9 +101,9 @@ fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
     }
 }
 
-pub const PLC_PITCH_LAG_MAX: i32 = 720;
-pub const PLC_PITCH_LAG_MIN: i32 = 100;
-pub const DECODE_BUFFER_SIZE: usize = 2048;
+pub(crate) const PLC_PITCH_LAG_MAX: i32 = 720;
+pub(crate) const PLC_PITCH_LAG_MIN: i32 = 100;
+pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
 /// Scratch values the concealment's excitation filters need. The windowed autocorrelation and the
 /// IIR filter use it too, the filter for up to N + overlap + LPC_ORDER values.
 #[cfg(not(feature = "qext"))]
@@ -253,7 +253,7 @@ const SINC_FILTER: [f32; SINC_ORDER + 1] = [
 /// over memory.
 ///
 /// Upstream C: celt/celt_decoder.c:validate_celt_decoder
-pub fn validate_celt_decoder(st: &OpusCustomDecoder) {
+pub(crate) fn validate_celt_decoder(st: &OpusCustomDecoder) {
     #[cfg(feature = "qext")]
     debug_assert!(st.mode.fs == 48000 || st.mode.fs == 96000);
     #[cfg(not(feature = "qext"))]
@@ -286,7 +286,10 @@ pub fn validate_celt_decoder(st: &OpusCustomDecoder) {
 /// output downsampling factor from the caller sample rate.
 ///
 /// Upstream C: celt/celt_decoder.c:celt_decoder_init
-pub fn celt_decoder_init(sampling_rate: i32, channels: usize) -> Result<OpusCustomDecoder, i32> {
+pub(crate) fn celt_decoder_init(
+    sampling_rate: i32,
+    channels: usize,
+) -> Result<OpusCustomDecoder, i32> {
     #[cfg(feature = "qext")]
     let (mode, downsample) = if sampling_rate == 96000 {
         (
@@ -395,7 +398,7 @@ impl OpusCustomDecoder {
     /// channels, overlap, downsample, start, end, signalling, disable_inv, arch).
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl (OPUS_RESET_STATE path)
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.rng = 0;
         self.error = 0;
         self.last_pitch_index = 0;
@@ -1376,7 +1379,7 @@ fn celt_decode_lost(
     st.last_frame_type = curr_frame_type;
 }
 /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec / celt_decode_with_ec_dred
-pub fn celt_decode_with_ec(
+pub(crate) fn celt_decode_with_ec(
     st: &mut OpusCustomDecoder,
     data: Option<&[u8]>,
     pcm: &mut [f32],

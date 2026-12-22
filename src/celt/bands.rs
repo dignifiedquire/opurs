@@ -31,10 +31,10 @@ const EPSILON: f32 = 1e-15f32;
 const Q15ONE: f32 = 1.0f32;
 const NORM_SCALING: f32 = 1.0f32;
 
-pub const SPREAD_NONE: i32 = 0;
-pub const SPREAD_LIGHT: i32 = 1;
+pub(crate) const SPREAD_NONE: i32 = 0;
+pub(crate) const SPREAD_LIGHT: i32 = 1;
 pub const SPREAD_NORMAL: i32 = 2;
-pub const SPREAD_AGGRESSIVE: i32 = 3;
+pub(crate) const SPREAD_AGGRESSIVE: i32 = 3;
 
 /// Bins of the widest CELT band.
 pub(crate) const MAX_BAND: usize = 176;
@@ -45,7 +45,7 @@ const MAX_NORM: usize = 2 * 8 * 130;
 #[cfg(not(feature = "qext"))]
 const MAX_NORM: usize = 2 * 8 * 78;
 /// Scratch values [`quant_all_bands`] needs.
-pub const BAND_SCRATCH_LEN: usize = MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND;
+pub(crate) const BAND_SCRATCH_LEN: usize = MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND;
 /// Scratch values [`quant_all_bands`] needs to encode.
 pub const BAND_ENCODE_SCRATCH_LEN: usize =
     BAND_SCRATCH_LEN + PVQ_SEARCH_SCRATCH_LEN + ThetaRdoScratch::LEN;
@@ -177,7 +177,7 @@ struct SplitCtx {
 }
 
 /// Upstream C: celt/bands.c:hysteresis_decision
-pub fn hysteresis_decision(
+pub(crate) fn hysteresis_decision(
     val: f32,
     thresholds: &[f32],
     hysteresis: &[f32],
@@ -202,7 +202,7 @@ pub fn hysteresis_decision(
 
 /// Upstream C: celt/bands.c:celt_lcg_rand
 #[inline]
-pub fn celt_lcg_rand(seed: u32) -> u32 {
+pub(crate) fn celt_lcg_rand(seed: u32) -> u32 {
     (1664525_u32).wrapping_mul(seed).wrapping_add(1013904223)
 }
 
@@ -242,7 +242,7 @@ pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
 }
 
 /// Upstream C: celt/bands.c:compute_band_energies
-pub fn compute_band_energies(
+pub(crate) fn compute_band_energies(
     m: &OpusCustomMode,
     x: &[f32],
     band_e: &mut [f32],
@@ -278,7 +278,7 @@ pub fn compute_band_energies(
 }
 
 /// Upstream C: celt/bands.c:normalise_bands
-pub fn normalise_bands(
+pub(crate) fn normalise_bands(
     m: &OpusCustomMode,
     freq: &[f32],
     x: &mut [f32],
@@ -315,7 +315,7 @@ pub fn normalise_bands(
 ///
 /// Upstream C: celt/bands.c:denormalise_bands
 #[inline]
-pub fn denormalise_bands(
+pub(crate) fn denormalise_bands(
     m: &OpusCustomMode,
     freq: &mut [f32],
     band_log_e: &[f32],
@@ -364,7 +364,7 @@ pub fn denormalise_bands(
 /// Upstream C: celt/bands.c:anti_collapse
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn anti_collapse(
+pub(crate) fn anti_collapse(
     m: &OpusCustomMode,
     x_: &mut [f32],
     collapse_masks: &mut [u8],
@@ -507,7 +507,7 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, n: i32, _arch: Arch) {
 
 /// Upstream C: celt/bands.c:spreading_decision
 #[allow(clippy::too_many_arguments)]
-pub fn spreading_decision(
+pub(crate) fn spreading_decision(
     m: &OpusCustomMode,
     x: &[f32],
     average: &mut i32,
@@ -664,7 +664,7 @@ fn interleave_hadamard(x: &mut [f32], n0: i32, stride: i32, hadamard: i32, tmp: 
 
 /// Upstream C: celt/bands.c:haar1
 #[inline]
-pub fn haar1(x: &mut [f32], mut n0: i32, stride: i32) {
+pub(crate) fn haar1(x: &mut [f32], mut n0: i32, stride: i32) {
     let total = n0 as usize * stride as usize;
     let x = &mut x[..total];
     n0 >>= 1;
