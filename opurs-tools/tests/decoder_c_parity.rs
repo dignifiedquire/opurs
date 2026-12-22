@@ -24,10 +24,9 @@ use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 #[cfg(feature = "dnn")]
 use opurs::{
     dnn::dred::config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
+    dred::Processing,
     internals::{OpusExtensionData, opus_packet_pad_impl},
 };
-#[cfg(feature = "dnn")]
-use opurs_tools::parity::DredFeatureDecode;
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use proptest::{prelude::*, test_runner::TestCaseError};
 use test_common::{
@@ -93,7 +92,7 @@ struct DredRecovery {
     ahead: usize,
     damage: DredDamage,
     max_dred_samples: DredSamples,
-    sampling_rate: i32,
+    sampling_rate: SampleRate,
     decode_step: DredDecodeStep,
     offset: DredOffset,
 }
@@ -114,7 +113,7 @@ enum DredDamage {
 enum DredSamples {
     /// Enough to reach back to the start of the lost packet.
     Needed,
-    Raw(i32),
+    Raw(usize),
 }
 
 /// The step decoding the DRED features of a parse.
@@ -133,8 +132,8 @@ enum DredDecodeStep {
 enum DredOffset {
     /// The audio between the lost packet and the DRED packet.
     Natural,
-    Shifted(i32),
-    Raw(i32),
+    Shifted(isize),
+    Raw(usize),
 }
 
 /// Whether a scenario may lose packets.
@@ -403,12 +402,13 @@ fn dred_recovery() -> BoxedStrategy<Reception> {
         ],
         prop_oneof![
             6 => Just(DredSamples::Needed),
-            2 => (-1_000..=200_000i32).prop_map(DredSamples::Raw),
-            1 => any::<i32>().prop_map(DredSamples::Raw),
+            2 => (0..=200_000usize).prop_map(DredSamples::Raw),
+            1 => (0..=i32::MAX as usize).prop_map(DredSamples::Raw),
         ],
         prop_oneof![
-            3 => Just(48_000),
-            1 => prop::sample::select(&[8_000, 16_000, 44_100, 96_000][..]),
+            3 => Just(SampleRate::Hz48000),
+            1 => prop::sample::select(SAMPLE_RATES)
+                .prop_map(|rate| SampleRate::try_from(rate).expect("valid rate")),
         ],
         prop_oneof![
             Just(DredDecodeStep::AtParse),
@@ -417,9 +417,9 @@ fn dred_recovery() -> BoxedStrategy<Reception> {
         ],
         prop_oneof![
             8 => Just(DredOffset::Natural),
-            4 => (-960..=960i32).prop_map(DredOffset::Shifted),
-            2 => (-100_000..=200_000i32).prop_map(DredOffset::Raw),
-            1 => prop_oneof![Just(i32::MIN), Just(i32::MAX), any::<i32>()]
+            4 => (-960..=960isize).prop_map(DredOffset::Shifted),
+            2 => (0..=200_000usize).prop_map(DredOffset::Raw),
+            1 => prop_oneof![Just(0), Just(i32::MAX as usize), 0..=i32::MAX as usize]
                 .prop_map(DredOffset::Raw),
         ],
     )
@@ -577,34 +577,34 @@ fn dred_ops(
         DredDamage::Truncated { keep } => packet.truncate(keep % (packet.len() + 1)),
         DredDamage::Emptied => packet.clear(),
     }
-    let natural: i32 = packets[index..source]
+    let natural: usize = packets[index..source]
         .iter()
-        .map(|p| packet_samples(p, rate).map_or(0, |n| n as i32))
+        .map(|p| packet_samples(p, rate).unwrap_or(0))
         .sum();
     let max_dred_samples = match recovery.max_dred_samples {
         DredSamples::Needed => {
-            let needed = i64::from(natural) + i64::from(frame_size);
-            i32::try_from(needed * i64::from(recovery.sampling_rate) / i64::from(rate))
-                .unwrap_or(i32::MAX)
+            let needed = i64::try_from(natural).expect("small") + i64::from(frame_size);
+            let samples = needed * i64::from(i32::from(recovery.sampling_rate)) / i64::from(rate);
+            samples.clamp(0, i64::from(i32::MAX)) as usize
         }
         DredSamples::Raw(n) => n,
     };
-    let feature_decode = match recovery.decode_step {
-        DredDecodeStep::AtParse => DredFeatureDecode::AtParse,
-        DredDecodeStep::AtProcess | DredDecodeStep::Never => DredFeatureDecode::Later,
+    let processing = match recovery.decode_step {
+        DredDecodeStep::AtParse => Processing::Now,
+        DredDecodeStep::AtProcess | DredDecodeStep::Never => Processing::Deferred,
     };
     let mut ops = vec![DecoderOp::DredParse {
         packet,
         max_dred_samples,
         sampling_rate: recovery.sampling_rate,
-        feature_decode,
+        processing,
     }];
     if let DredDecodeStep::AtProcess = recovery.decode_step {
         ops.push(DecoderOp::DredProcess);
     }
     let dred_offset = match recovery.offset {
         DredOffset::Natural => natural,
-        DredOffset::Shifted(shift) => natural.saturating_add(shift),
+        DredOffset::Shifted(shift) => natural.saturating_add_signed(shift),
         DredOffset::Raw(offset) => offset,
     };
     ops.push(DecoderOp::DredDecode {
@@ -693,10 +693,10 @@ fn format_op(op: &DecoderOp) -> String {
             packet,
             max_dred_samples,
             sampling_rate,
-            feature_decode,
+            processing,
         } => format!(
             "DredParse {{ len: {}, toc: {:?}, max_dred_samples: {max_dred_samples}, \
-             sampling_rate: {sampling_rate}, {feature_decode:?} }}",
+             sampling_rate: {sampling_rate:?}, {processing:?} }}",
             packet.len(),
             packet.first()
         ),
@@ -765,13 +765,13 @@ fn dred_decode_at_extreme_offsets_matches_c() {
     };
     let packets = encode(&stream);
     let mut pair = DecoderPair::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
-    for dred_offset in [i32::MIN, i32::MAX] {
+    for dred_offset in [0, i32::MAX as usize] {
         for op in [
             DecoderOp::DredParse {
                 packet: packets[19].clone(),
                 max_dred_samples: 48_000,
-                sampling_rate: 48_000,
-                feature_decode: DredFeatureDecode::AtParse,
+                sampling_rate: SampleRate::Hz48000,
+                processing: Processing::Now,
             },
             DecoderOp::DredDecode {
                 dred_offset,
@@ -807,8 +807,8 @@ fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
             pair.apply(&DecoderOp::DredParse {
                 packet: packet.clone(),
                 max_dred_samples: 48_000,
-                sampling_rate: 48_000,
-                feature_decode: DredFeatureDecode::AtParse,
+                sampling_rate: SampleRate::Hz48000,
+                processing: Processing::Now,
             })
         });
         let _ = sender.send(result);

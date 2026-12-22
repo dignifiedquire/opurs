@@ -35,6 +35,8 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
   - [x] In-band FEC (LBRR). **lockstep**
   - [x] Deep PLC, SILK and CELT neural concealment. **lockstep** (`dnn`)
   - [x] DRED parse, process and decode. **lockstep** (`dnn`)
+    - [ ] Parse rates other than the Opus rates, and negative sample counts
+      and offsets. C takes them, and the typed API cannot express them.
   - [x] OSCE LACE and NoLACE. **lockstep** (`dnn`)
   - [x] OSCE bandwidth extension. **lockstep**, **unit** (`opurs-tools/tests/osce_bwe_features.rs`)
   - [x] 96 kHz output and QEXT payloads (`qext`), including damaged
