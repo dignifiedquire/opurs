@@ -202,28 +202,28 @@ impl Decoder {
         self.decoder.set_gain(gain);
     }
 
-    /// Set decoder complexity.
+    /// Sets the complexity of every stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.decoder.set_complexity(complexity);
     }
 
-    /// Enable or disable phase inversion in intensity stereo.
+    /// Sets whether intensity stereo may invert the phase of a channel.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         self.decoder.set_phase_inversion(phase_inversion);
     }
 
-    /// Reset decoder state.
+    /// Clears the state of every stream, keeping the settings.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn reset(&mut self) {
         self.decoder.reset();
     }
 
-    /// Return final range value from the most recent decoded packet.
+    /// Returns the XOR of the streams' range coder states after the last packet.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn final_range(&self) -> u32 {
@@ -237,35 +237,35 @@ impl Decoder {
         self.decoder.gain()
     }
 
-    /// Return decoder output sample rate.
+    /// Returns the sample rate of the output.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn sample_rate(&self) -> SampleRate {
         self.decoder.sample_rate()
     }
 
-    /// Return current complexity setting.
+    /// Returns the complexity of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn complexity(&self) -> Complexity {
         self.decoder.complexity()
     }
 
-    /// Return bandwidth of the last decoded packet.
+    /// Returns the bandwidth of the last packet, or `None` before the first packet.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.decoder.bandwidth()
     }
 
-    /// Return the phase inversion setting.
+    /// Returns the phase inversion setting of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn phase_inversion(&self) -> PhaseInversion {
         self.decoder.phase_inversion()
     }
 
-    /// Return duration of last decoded packet in samples per channel.
+    /// Returns the samples per channel of the last packet decoded or concealed.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     pub fn last_packet_duration(&self) -> usize {

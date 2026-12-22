@@ -7,32 +7,28 @@ use crate::enums::c_enum;
 c_enum! {
     #[cfg(feature = "internals")]
     impl TryFrom<i32, Error = i32> else |code| code;
-    /// Opus errors.
-    ///
-    /// Maps the upstream `OPUS_*` error constants to a Rust-idiomatic error enum.
-    ///
-    /// See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__errorcodes.html>
+    /// An error of an Opus call, one per upstream `OPUS_*` error code.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
     pub enum Error {
-        /// One or more invalid/out of range arguments.
+        /// An argument is invalid or out of range.
         #[error("invalid argument")]
         BadArg = -1,
-        /// Not enough bytes allocated in the buffer.
+        /// An output buffer is too small.
         #[error("buffer too small")]
         BufferTooSmall = -2,
-        /// The compressed data passed is corrupted.
+        /// A packet is malformed.
         #[error("corrupted stream")]
         InvalidPacket = -4,
-        /// An internal error was detected.
+        /// The codec detected an internal error.
         #[error("internal error")]
         InternalError = -3,
-        /// Invalid/unsupported request number.
+        /// The operation is not supported.
         #[error("request not implemented")]
         Unimplemented = -5,
-        /// An encoder or decoder structure is invalid or already freed.
+        /// A codec state is invalid.
         #[error("invalid state")]
         InvalidState = -6,
-        /// Memory allocation has failed.
+        /// A projection encoder has no matrix for the channel count or mapping family.
         #[error("memory allocation failed")]
         AllocFail = -7,
     }
@@ -51,7 +47,7 @@ impl Error {
     }
 }
 
-/// A specialized [`Result`](std::result::Result) type for Opus operations.
+/// A [`Result`](std::result::Result) with an [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(test)]

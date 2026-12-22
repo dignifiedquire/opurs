@@ -49,7 +49,7 @@ impl Decoder {
         })
     }
 
-    /// Return decoder sample rate.
+    /// Returns the sample rate of the output.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_init
     #[inline]
@@ -66,7 +66,7 @@ impl Decoder {
         &self.layout
     }
 
-    /// Reset all child decoders.
+    /// Clears the state of every stream, keeping the settings.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn reset(&mut self) {
@@ -75,7 +75,7 @@ impl Decoder {
         }
     }
 
-    /// Return the XOR of child decoder final ranges.
+    /// Returns the XOR of the streams' range coder states after the last packet.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn final_range(&self) -> u32 {
@@ -245,7 +245,7 @@ impl Decoder {
         }
     }
 
-    /// Set complexity for all child decoders.
+    /// Sets the complexity of every stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
@@ -254,7 +254,7 @@ impl Decoder {
         }
     }
 
-    /// Enable or disable phase inversion in intensity stereo.
+    /// Sets whether intensity stereo may invert the phase of a channel.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
@@ -284,7 +284,7 @@ impl Decoder {
         self.decoders.first().map_or(0, opus_decoder::Decoder::gain)
     }
 
-    /// Return current packet bandwidth.
+    /// Returns the bandwidth of the last packet, or `None` before the first packet.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn bandwidth(&self) -> Option<Bandwidth> {
@@ -293,7 +293,7 @@ impl Decoder {
             .and_then(opus_decoder::Decoder::bandwidth)
     }
 
-    /// Return current complexity setting.
+    /// Returns the complexity of the first stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn complexity(&self) -> Complexity {
@@ -303,7 +303,7 @@ impl Decoder {
         )
     }
 
-    /// Return the phase inversion setting.
+    /// Returns the phase inversion setting of the first stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn phase_inversion(&self) -> PhaseInversion {
@@ -313,7 +313,7 @@ impl Decoder {
         )
     }
 
-    /// Return duration of last decoded packet in samples per channel.
+    /// Returns the samples per channel of the last packet decoded or concealed.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn last_packet_duration(&self) -> usize {
