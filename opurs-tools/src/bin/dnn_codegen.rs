@@ -13,12 +13,41 @@
 //!   - osce_lace_data.rs   (osce)
 //!   - osce_nolace_data.rs (osce)
 
-use std::{collections::BTreeSet, fmt::Write as FmtWrite, fs, path::Path};
+#![deny(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::todo,
+    clippy::unimplemented,
+    clippy::unreachable,
+    clippy::unwrap_used
+)]
+
+use std::{
+    collections::BTreeSet,
+    fmt::{self, Write as FmtWrite},
+    fs, io,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use opurs::internals::{
     WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,
     parse_weights,
 };
+
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    #[error("the weights for {path} do not parse")]
+    Parse { path: &'static str },
+    #[error("unknown weight type {0}")]
+    WeightType(i32),
+    #[error("formatting a table: {0}")]
+    Format(#[from] fmt::Error),
+    #[error("creating {path}: {source}")]
+    CreateDir { path: PathBuf, source: io::Error },
+    #[error("writing {path}: {source}")]
+    Write { path: PathBuf, source: io::Error },
+}
 
 /// Model descriptor for code generation.
 struct ModelDesc {
@@ -52,14 +81,15 @@ fn get_model_blob(desc: &ModelDesc) -> Vec<u8> {
     }
 }
 
-fn type_name(type_id: i32) -> &'static str {
-    match type_id {
+fn type_name(type_id: i32) -> Result<&'static str, Error> {
+    let name = match type_id {
         WEIGHT_TYPE_FLOAT => "WEIGHT_TYPE_FLOAT",
         WEIGHT_TYPE_INT => "WEIGHT_TYPE_INT",
         WEIGHT_TYPE_QWEIGHT => "WEIGHT_TYPE_QWEIGHT",
         WEIGHT_TYPE_INT8 => "WEIGHT_TYPE_INT8",
-        _ => panic!("unknown weight type: {type_id}"),
-    }
+        _ => return Err(Error::WeightType(type_id)),
+    };
+    Ok(name)
 }
 
 /// Formats a byte slice as an array literal, laid out as rustfmt does.
@@ -79,7 +109,11 @@ fn format_byte_array(data: &[u8]) -> String {
 }
 
 /// Emit a Rust source file for one model.
-fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
+fn emit_rust_file(
+    desc: &ModelDesc,
+    arrays: &[WeightArray],
+    opurs_root: &Path,
+) -> Result<(), Error> {
     let mut src = String::new();
 
     writeln!(
@@ -89,19 +123,18 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
          //!\n\
          //! DO NOT EDIT — regenerate with the command above.\n",
         c_source = desc.c_source,
-    )
-    .unwrap();
+    )?;
 
+    let types: BTreeSet<_> = arrays
+        .iter()
+        .map(|a| type_name(a.type_id))
+        .collect::<Result<_, _>>()?;
     writeln!(
         src,
         "use crate::dnn::nnet::{{{types}, WeightArray}};",
-        types = {
-            let types: BTreeSet<_> = arrays.iter().map(|a| type_name(a.type_id)).collect();
-            types.into_iter().collect::<Vec<_>>().join(", ")
-        }
-    )
-    .unwrap();
-    writeln!(src).unwrap();
+        types = types.into_iter().collect::<Vec<_>>().join(", ")
+    )?;
+    writeln!(src)?;
 
     // Emit each weight array as a static byte slice.
     for array in arrays {
@@ -110,9 +143,8 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
             src,
             "static {const_name}: &[u8] = &{data};",
             data = format_byte_array(&array.data[..array.size]),
-        )
-        .unwrap();
-        writeln!(src).unwrap();
+        )?;
+        writeln!(src)?;
     }
 
     // Emit the accessor function.
@@ -122,8 +154,7 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
          {visibility} fn {fn_name}() -> Vec<WeightArray> {{\n    vec![",
         visibility = desc.visibility,
         fn_name = desc.fn_name,
-    )
-    .unwrap();
+    )?;
     for array in arrays {
         let const_name = array.name.to_uppercase();
         writeln!(
@@ -136,18 +167,23 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
              {i}}},",
             i = "        ",
             name = array.name,
-            type_id = type_name(array.type_id),
+            type_id = type_name(array.type_id)?,
             size = array.size,
-        )
-        .unwrap();
+        )?;
     }
-    writeln!(src, "    ]\n}}").unwrap();
+    writeln!(src, "    ]\n}}")?;
 
     let out_path = opurs_root.join(desc.rust_path);
     if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent).unwrap();
+        fs::create_dir_all(parent).map_err(|source| Error::CreateDir {
+            path: parent.to_path_buf(),
+            source,
+        })?;
     }
-    fs::write(&out_path, src).unwrap();
+    fs::write(&out_path, src).map_err(|source| Error::Write {
+        path: out_path,
+        source,
+    })?;
 
     let total_bytes: usize = arrays.iter().map(|a| a.size).sum();
     println!(
@@ -156,9 +192,20 @@ fn emit_rust_file(desc: &ModelDesc, arrays: &[WeightArray], opurs_root: &Path) {
         arrays.len(),
         total_bytes as f64 / 1024.0,
     );
+    Ok(())
 }
 
-fn main() {
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Error> {
     // The generated files belong to opurs, the workspace root.
     let opurs_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
 
@@ -241,11 +288,12 @@ fn main() {
 
     for desc in &models {
         let blob = get_model_blob(desc);
-        let arrays = parse_weights(&blob).unwrap_or_else(|| {
-            panic!("Failed to parse weight blob for {}", desc.rust_path);
-        });
-        emit_rust_file(desc, &arrays, &opurs_root);
+        let arrays = parse_weights(&blob).ok_or(Error::Parse {
+            path: desc.rust_path,
+        })?;
+        emit_rust_file(desc, &arrays, &opurs_root)?;
     }
 
     println!("\nDone. Remember to wire the new modules in src/dnn.rs.");
+    Ok(())
 }
