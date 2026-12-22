@@ -5,7 +5,7 @@ use libopus_sys::{
     opus_encode as c_opus_encode, opus_encoder_create as c_opus_encoder_create,
     opus_encoder_ctl as c_opus_encoder_ctl, opus_encoder_destroy as c_opus_encoder_destroy,
 };
-use opurs::{Application, Bitrate, Channels, Encoder, Error, SampleRate};
+use opurs::{Application, Bitrate, Channels, Encoder, Error, Lfe, SampleRate};
 
 const OPUS_SET_LFE_REQUEST: i32 = 10024;
 const OPUS_SET_ENERGY_MASK_REQUEST: i32 = 10026;
@@ -43,8 +43,10 @@ impl CEncoder {
         unsafe { c_opus_encoder_ctl(self.0, OPUS_SET_BITRATE_REQUEST, bitrate) }
     }
 
-    fn set_lfe(&mut self, enabled: bool) -> i32 {
-        unsafe { c_opus_encoder_ctl(self.0, OPUS_SET_LFE_REQUEST, enabled as i32) }
+    fn set_lfe(&mut self, lfe: Lfe) -> i32 {
+        // SAFETY: `new` asserts that `self.0` is a live encoder, only `drop` frees it, and
+        // `OPUS_SET_LFE` reads a single `opus_int32` argument.
+        unsafe { c_opus_encoder_ctl(self.0, OPUS_SET_LFE_REQUEST, i32::from(lfe)) }
     }
 
     fn set_energy_mask(&mut self, mask: Option<&[f32]>) -> i32 {
@@ -203,8 +205,8 @@ fn lfe_ctl_semantics_match_c() {
     let mut rust_packet = vec![0u8; 1276];
     let mut c_packet = vec![0u8; 1276];
 
-    rust_enc.set_lfe(true);
-    assert_eq!(c_enc.set_lfe(true), 0, "C OPUS_SET_LFE(1) failed");
+    rust_enc.set_lfe(Lfe::Enabled);
+    assert_eq!(c_enc.set_lfe(Lfe::Enabled), 0, "C OPUS_SET_LFE(1) failed");
 
     let rust_len = rust_enc
         .encode(&pcm, &mut rust_packet)
@@ -217,8 +219,8 @@ fn lfe_ctl_semantics_match_c() {
         "LFE encode payload mismatch"
     );
 
-    rust_enc.set_lfe(false);
-    assert_eq!(c_enc.set_lfe(false), 0, "C OPUS_SET_LFE(0) failed");
+    rust_enc.set_lfe(Lfe::Disabled);
+    assert_eq!(c_enc.set_lfe(Lfe::Disabled), 0, "C OPUS_SET_LFE(0) failed");
 
     let rust_len = rust_enc
         .encode(&pcm, &mut rust_packet)

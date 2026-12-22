@@ -9,7 +9,7 @@ use crate::{
     enums::{Bandwidth, Channels, Complexity, Extensions, PhaseInversion, SampleRate},
     error::Error,
     opus::{
-        opus_decoder::Decoder,
+        opus_decoder::{Clip, Decoder, PacketPart},
         opus_defines::OPUS_OK,
         opus_multistream::OpusMultistreamLayout,
         packet::{opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
@@ -279,14 +279,22 @@ impl OpusMSDecoder {
                 payload,
                 &mut tmp,
                 frame_size,
-                decode_fec as i32,
+                if decode_fec {
+                    PacketPart::Fec
+                } else {
+                    PacketPart::Audio
+                },
                 self_delimited,
                 if data.is_empty() {
                     None
                 } else {
                     Some(&mut packet_offset)
                 },
-                soft_clip,
+                if soft_clip != 0 {
+                    Clip::Soft
+                } else {
+                    Clip::None
+                },
                 None,
                 0,
             ) {

@@ -443,6 +443,18 @@ c_enum! {
 }
 
 c_enum! {
+    /// Low-frequency effects setting of a surround stream's encoder.
+    #[doc(hidden)]
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum Lfe {
+        /// The stream carries a full-band channel (default).
+        Disabled = 0,
+        /// The stream carries a low-frequency effects channel.
+        Enabled = 1,
+    }
+}
+
+c_enum! {
     /// Stereo phase inversion setting of intensity stereo.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum PhaseInversion {
@@ -502,7 +514,6 @@ c_enum! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::opus::opus_defines::OPUS_FRAMESIZE_ARG;
 
     #[test]
     fn application_try_from_valid() {
@@ -618,10 +629,7 @@ mod tests {
 
     #[test]
     fn frame_duration_leaves_framesize_arg_to_none() {
-        assert_eq!(
-            FrameDuration::try_from(OPUS_FRAMESIZE_ARG),
-            Err(Error::BadArg)
-        );
+        assert_eq!(FrameDuration::try_from(5000), Err(Error::BadArg));
     }
 
     #[test]

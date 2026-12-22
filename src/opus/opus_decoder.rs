@@ -54,14 +54,32 @@ pub enum Input<'a> {
 }
 
 impl<'a> Input<'a> {
-    /// Returns the packet bytes, and 1 when they are decoded for their FEC data.
-    pub(crate) fn into_parts(self) -> (&'a [u8], i32) {
+    /// Returns the packet bytes, and the part of the packet to decode.
+    pub(crate) fn into_parts(self) -> (&'a [u8], PacketPart) {
         match self {
-            Input::Packet(data) => (data, 0),
-            Input::Lost => (&[], 0),
-            Input::Fec(data) => (data, 1),
+            Input::Packet(data) => (data, PacketPart::Audio),
+            Input::Lost => (&[], PacketPart::Audio),
+            Input::Fec(data) => (data, PacketPart::Fec),
         }
     }
+}
+
+/// The part of a packet a decode reads.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PacketPart {
+    /// The packet's own frames.
+    Audio,
+    /// The in-band FEC data for the frame before the packet.
+    Fec,
+}
+
+/// The clipping a decode applies to its float output.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Clip {
+    /// The output is left as decoded.
+    None,
+    /// The output passes through the soft clipper.
+    Soft,
 }
 
 #[derive(Clone)]
@@ -76,7 +94,7 @@ pub struct Decoder {
     pub(crate) fs: SampleRate,
     pub(crate) dec_control: silk_DecControlStruct,
     pub(crate) decode_gain: i32,
-    pub(crate) complexity: i32,
+    pub(crate) complexity: Complexity,
     #[cfg(feature = "deep-plc")]
     pub(crate) lpcnet: crate::dnn::lpcnet::LPCNetPLCState,
     pub(crate) stream_channels: Channels,
@@ -84,7 +102,7 @@ pub struct Decoder {
     pub(crate) mode: Option<Mode>,
     pub(crate) prev_mode: Option<Mode>,
     pub(crate) frame_size: i32,
-    pub(crate) prev_redundancy: i32,
+    pub(crate) prev_redundancy: bool,
     pub(crate) last_packet_duration: i32,
     pub(crate) softclip_mem: [f32; 2],
     pub(crate) range_final: u32,
@@ -122,7 +140,7 @@ impl Decoder {
                 prev_osce_extended_mode: 0,
             },
             decode_gain: 0,
-            complexity: 0,
+            complexity: Complexity::saturating_from(0),
             #[cfg(feature = "deep-plc")]
             lpcnet: crate::dnn::lpcnet::LPCNetPLCState::new(),
             stream_channels: channels,
@@ -130,7 +148,7 @@ impl Decoder {
             mode: None,
             prev_mode: None,
             frame_size: fs / 400,
-            prev_redundancy: 0,
+            prev_redundancy: false,
             last_packet_duration: 0,
             softclip_mem: [0.0; 2],
             range_final: 0,
@@ -159,8 +177,8 @@ impl Decoder {
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let (data, decode_fec) = input.into_parts();
-        if !data.is_empty() && decode_fec == 0 {
+        let (data, part) = input.into_parts();
+        if !data.is_empty() && part == PacketPart::Audio {
             let nb_samples = opus_packet_get_nb_samples_raw(data, i32::from(self.fs));
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
@@ -172,7 +190,15 @@ impl Decoder {
         let vla = (frame_size * channels) as usize;
         let mut out: Vec<f32> = vec![0.0; vla];
         let ret = self.decode_native(
-            data, &mut out, frame_size, decode_fec, false, None, 1, None, 0,
+            data,
+            &mut out,
+            frame_size,
+            part,
+            false,
+            None,
+            Clip::Soft,
+            None,
+            0,
         )?;
         celt_float2int16(&out, pcm, (ret * channels) as usize);
         Ok(ret as usize)
@@ -188,8 +214,18 @@ impl Decoder {
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let (data, decode_fec) = input.into_parts();
-        let ret = self.decode_native(data, pcm, frame_size, decode_fec, false, None, 0, None, 0)?;
+        let (data, part) = input.into_parts();
+        let ret = self.decode_native(
+            data,
+            pcm,
+            frame_size,
+            part,
+            false,
+            None,
+            Clip::None,
+            None,
+            0,
+        )?;
         Ok(ret as usize)
     }
 
@@ -204,8 +240,8 @@ impl Decoder {
         if frame_size <= 0 {
             return Err(Error::BadArg);
         }
-        let (data, decode_fec) = input.into_parts();
-        if !data.is_empty() && decode_fec == 0 {
+        let (data, part) = input.into_parts();
+        if !data.is_empty() && part == PacketPart::Audio {
             let nb_samples = opus_packet_get_nb_samples_raw(data, i32::from(self.fs));
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
@@ -217,7 +253,15 @@ impl Decoder {
         let vla = (frame_size * channels) as usize;
         let mut out: Vec<f32> = vec![0.0; vla];
         let ret = self.decode_native(
-            data, &mut out, frame_size, decode_fec, false, None, 0, None, 0,
+            data,
+            &mut out,
+            frame_size,
+            part,
+            false,
+            None,
+            Clip::None,
+            None,
+            0,
         )?;
         for i in 0..(ret * channels) as usize {
             pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
@@ -247,10 +291,10 @@ impl Decoder {
             &[],
             &mut out,
             frame_size,
-            0,
+            PacketPart::Audio,
             false,
             None,
-            1,
+            Clip::Soft,
             Some(dred),
             dred_offset,
         )?;
@@ -284,10 +328,10 @@ impl Decoder {
             &[],
             &mut out,
             frame_size,
-            0,
+            PacketPart::Audio,
             false,
             None,
-            1,
+            Clip::Soft,
             Some(dred),
             dred_offset,
         )?;
@@ -317,10 +361,10 @@ impl Decoder {
             &[],
             pcm,
             frame_size,
-            0,
+            PacketPart::Audio,
             false,
             None,
-            0,
+            Clip::None,
             Some(dred),
             dred_offset,
         )?;
@@ -405,14 +449,13 @@ impl Decoder {
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
-        let complexity = i32::from(complexity.get());
         self.complexity = complexity;
-        self.celt_dec.complexity = complexity;
+        self.celt_dec.complexity = i32::from(complexity.get());
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn complexity(&self) -> Complexity {
-        Complexity::saturating_from(self.complexity)
+        self.complexity
     }
 
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
@@ -513,7 +556,7 @@ impl Decoder {
         self.mode = None;
         self.prev_mode = None;
         self.frame_size = i32::from(self.fs) / 400;
-        self.prev_redundancy = 0;
+        self.prev_redundancy = false;
         self.last_packet_duration = 0;
         self.softclip_mem = [0.0; 2];
         self.range_final = 0;
@@ -578,7 +621,7 @@ fn opus_decode_frame(
     data: Option<&[u8]>,
     pcm: &mut [f32],
     mut frame_size: i32,
-    decode_fec: i32,
+    part: PacketPart,
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
 ) -> Result<i32, Error> {
     let mut i: i32;
@@ -664,7 +707,7 @@ fn opus_decode_frame(
         dec = ec_dec_init(&mut data_copy[..data_copy_len]);
     } else {
         audiosize = frame_size;
-        mode = if st.prev_redundancy != 0 {
+        mode = if st.prev_redundancy {
             Some(Mode::CeltOnly)
         } else {
             st.prev_mode
@@ -684,7 +727,7 @@ fn opus_decode_frame(
                     None,
                     &mut pcm[pcm_off..],
                     if audiosize < f20 { audiosize } else { f20 },
-                    0,
+                    PacketPart::Audio,
                     #[cfg(feature = "qext")]
                     None,
                 )?;
@@ -710,7 +753,7 @@ fn opus_decode_frame(
         && st.prev_mode.is_some()
         && (mode == Some(Mode::CeltOnly)
             && st.prev_mode != Some(Mode::CeltOnly)
-            && st.prev_redundancy == 0
+            && !st.prev_redundancy
             || mode != Some(Mode::CeltOnly) && st.prev_mode == Some(Mode::CeltOnly))
     {
         transition = 1;
@@ -732,7 +775,7 @@ fn opus_decode_frame(
             None,
             &mut pcm_transition_celt,
             if f5 < audiosize { f5 } else { audiosize },
-            0,
+            PacketPart::Audio,
             #[cfg(feature = "qext")]
             None,
         );
@@ -783,19 +826,19 @@ fn opus_decode_frame(
             }
         }
         // Set DNN control parameters based on complexity
-        st.dec_control.enable_deep_plc = st.complexity >= 5;
+        st.dec_control.enable_deep_plc = st.complexity.get() >= 5;
         #[cfg(feature = "osce")]
         {
             st.dec_control.osce_method = 0; // OSCE_METHOD_NONE
-            if st.complexity >= 6 {
+            if st.complexity.get() >= 6 {
                 st.dec_control.osce_method = 1; // OSCE_METHOD_LACE
             }
-            if st.complexity >= 7 {
+            if st.complexity.get() >= 7 {
                 st.dec_control.osce_method = 2; // OSCE_METHOD_NOLACE
             }
 
             // BWE mode selection
-            if st.complexity >= 4
+            if st.complexity.get() >= 4
                 && st.dec_control.enable_osce_bwe
                 && fs == 48000
                 && st.dec_control.internal_sample_rate == 16000
@@ -820,7 +863,7 @@ fn opus_decode_frame(
         let lost_flag: i32 = if data.is_none() {
             1
         } else {
-            2 * (decode_fec != 0) as i32
+            2 * (part == PacketPart::Fec) as i32
         };
         decoded_samples = 0;
         loop {
@@ -871,7 +914,7 @@ fn opus_decode_frame(
         }
     }
     start_band = 0;
-    if decode_fec == 0
+    if part == PacketPart::Audio
         && mode != Some(Mode::CeltOnly)
         && data.is_some()
         && ec_tell(&dec) + 17 + 20 * (mode == Some(Mode::Hybrid)) as i32 <= 8 * len
@@ -914,7 +957,7 @@ fn opus_decode_frame(
             None,
             &mut pcm_transition_silk,
             if f5 < audiosize { f5 } else { audiosize },
-            0,
+            PacketPart::Audio,
             #[cfg(feature = "qext")]
             None,
         );
@@ -959,12 +1002,12 @@ fn opus_decode_frame(
     let celt_decode_enabled = mode != Some(Mode::SilkOnly);
     if celt_decode_enabled {
         let celt_frame_size: i32 = if f20 < frame_size { f20 } else { frame_size };
-        if mode != st.prev_mode && st.prev_mode.is_some() && st.prev_redundancy == 0 {
+        if mode != st.prev_mode && st.prev_mode.is_some() && !st.prev_redundancy {
             celt_dec.reset();
         }
         celt_ret = celt_decode_with_ec(
             celt_dec,
-            if decode_fec != 0 {
+            if part == PacketPart::Fec {
                 None
             } else {
                 data.as_ref().map(|d| &d[..len as usize])
@@ -987,7 +1030,7 @@ fn opus_decode_frame(
             }
         }
         if st.prev_mode == Some(Mode::Hybrid)
-            && !(redundancy != 0 && celt_to_silk != 0 && st.prev_redundancy != 0)
+            && !(redundancy != 0 && celt_to_silk != 0 && st.prev_redundancy)
         {
             celt_dec.start = 0;
             celt_decode_with_ec(
@@ -1043,7 +1086,7 @@ fn opus_decode_frame(
     }
     if redundancy != 0
         && celt_to_silk != 0
-        && (st.prev_mode != Some(Mode::SilkOnly) || st.prev_redundancy != 0)
+        && (st.prev_mode != Some(Mode::SilkOnly) || st.prev_redundancy)
     {
         c = 0;
         while c < channels {
@@ -1123,7 +1166,7 @@ fn opus_decode_frame(
         st.range_final ^= redundant_rng;
     }
     st.prev_mode = mode;
-    st.prev_redundancy = (redundancy != 0 && celt_to_silk == 0) as i32;
+    st.prev_redundancy = redundancy != 0 && celt_to_silk == 0;
     if celt_ret < 0 {
         Err(Error::from_code(celt_ret))
     } else {
@@ -1187,10 +1230,10 @@ impl Decoder {
         data: &[u8],
         pcm: &mut [f32],
         frame_size: i32,
-        decode_fec: i32,
+        part: PacketPart,
         self_delimited: bool,
         packet_offset: Option<&mut i32>,
-        soft_clip: i32,
+        clip: Clip,
         #[cfg(feature = "dred")] dred: Option<&OpusDRED>,
         #[cfg(not(feature = "dred"))] _dred: Option<&()>,
         dred_offset: i32,
@@ -1203,10 +1246,7 @@ impl Decoder {
         validate_opus_decoder(&*self);
         let channels = i32::from(self.channels);
         let fs = i32::from(self.fs);
-        if !(0..=1).contains(&decode_fec) {
-            return Err(Error::BadArg);
-        }
-        if (decode_fec != 0 || data.is_empty()) && frame_size % (fs / 400) != 0 {
+        if (part == PacketPart::Fec || data.is_empty()) && frame_size % (fs / 400) != 0 {
             return Err(Error::BadArg);
         }
         #[cfg(feature = "dred")]
@@ -1224,7 +1264,7 @@ impl Decoder {
                     None,
                     &mut pcm[(pcm_count * channels) as usize..],
                     frame_size - pcm_count,
-                    0,
+                    PacketPart::Audio,
                     #[cfg(feature = "qext")]
                     None,
                 )?;
@@ -1278,7 +1318,7 @@ impl Decoder {
             &[] as &[u8]
         };
         let mut data = &data[offset as usize..];
-        if decode_fec != 0 {
+        if part == PacketPart::Fec {
             let duration_copy: i32 = self.last_packet_duration;
             if frame_size < packet_frame_size
                 || packet_mode == Mode::CeltOnly
@@ -1288,10 +1328,10 @@ impl Decoder {
                     &[][..],
                     pcm,
                     frame_size,
-                    0,
+                    PacketPart::Audio,
                     false,
                     None,
-                    soft_clip,
+                    clip,
                     None,
                     0,
                 );
@@ -1301,10 +1341,10 @@ impl Decoder {
                     &[][..],
                     pcm,
                     frame_size - packet_frame_size,
-                    0,
+                    PacketPart::Audio,
                     false,
                     None,
-                    soft_clip,
+                    clip,
                     None,
                     0,
                 ) {
@@ -1325,7 +1365,7 @@ impl Decoder {
                 Some(&data[..size[0] as usize]),
                 &mut pcm[(channels * (frame_size - packet_frame_size)) as usize..],
                 packet_frame_size,
-                1,
+                PacketPart::Fec,
                 #[cfg(feature = "qext")]
                 None,
             )?;
@@ -1392,7 +1432,7 @@ impl Decoder {
                 Some(&data[..size[i as usize] as usize]),
                 &mut pcm[(nb_samples * channels as usize)..],
                 frame_size - nb_samples as i32,
-                0,
+                PacketPart::Audio,
                 #[cfg(feature = "qext")]
                 qext_payload_vec.as_deref(),
             )?;
@@ -1402,7 +1442,7 @@ impl Decoder {
             i += 1;
         }
         self.last_packet_duration = nb_samples as i32;
-        if soft_clip != 0 {
+        if clip == Clip::Soft {
             opus_pcm_soft_clip_impl(
                 pcm,
                 nb_samples,

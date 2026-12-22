@@ -21,6 +21,8 @@ pub mod arch;
 
 #[cfg(feature = "dred")]
 pub use enums::DredDuration;
+#[doc(hidden)]
+pub use enums::Lfe;
 #[cfg(feature = "osce")]
 pub use enums::OsceBwe;
 #[cfg(feature = "qext")]
