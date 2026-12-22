@@ -10,7 +10,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::c_void,
     fmt::Write,
+    io,
     path::{Path, PathBuf},
+    process::ExitCode,
     time::{Duration, Instant},
 };
 
@@ -158,7 +160,7 @@ impl VectorSuite {
 struct SuiteDefinition {
     suite: VectorSuite,
     arg: SuiteArg,
-    discover: fn(&Path) -> Vec<TestVector>,
+    discover: fn(&Path) -> Result<Vec<TestVector>, Error>,
     build_standard_kinds: fn(&Cli, bool, &[TestKind]) -> Vec<TestKind>,
     include_dnn_kinds: bool,
 }
@@ -329,6 +331,30 @@ struct TestExecution {
     result: TestResult,
 }
 
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    #[error("listing {path}: {source}")]
+    ListDir { path: PathBuf, source: io::Error },
+    #[error("reading {path}: {source}")]
+    Read { path: PathBuf, source: io::Error },
+    #[error("writing {path}: {source}")]
+    Write { path: PathBuf, source: io::Error },
+    #[error("removing {path}: {source}")]
+    RemoveDir { path: PathBuf, source: io::Error },
+    #[error("creating {path}: {source}")]
+    CreateDir { path: PathBuf, source: io::Error },
+    #[error("{path}:{line}: {reason}")]
+    Manifest {
+        path: PathBuf,
+        line: usize,
+        reason: String,
+    },
+    #[error("projection vector manifest {path} has no usable rows")]
+    EmptyManifest { path: PathBuf },
+    #[error("building the thread pool: {0}")]
+    ThreadPool(#[from] rayon::ThreadPoolBuildError),
+}
+
 unsafe extern "C" {
     fn opus_projection_ambisonics_encoder_create(
         Fs: i32,
@@ -495,22 +521,38 @@ fn is_ascii_digits(value: &str) -> bool {
     !value.is_empty() && value.as_bytes().iter().all(u8::is_ascii_digit)
 }
 
-fn load_classic_vectors(vector_dir: &Path) -> Vec<TestVector> {
-    let mut stems = BTreeSet::new();
-
-    for entry in std::fs::read_dir(vector_dir).expect("reading test vectors directory") {
-        let entry = entry.expect("reading test vectors directory");
-        if entry
-            .file_type()
-            .expect("reading test vectors directory")
-            .is_dir()
-        {
+/// Returns the names of the entries in `dir` that are not directories.
+fn file_names(dir: &Path) -> Result<Vec<String>, Error> {
+    let list_error = |source| Error::ListDir {
+        path: dir.to_path_buf(),
+        source,
+    };
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(list_error)? {
+        let entry = entry.map_err(list_error)?;
+        if entry.file_type().map_err(list_error)?.is_dir() {
             continue;
         }
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    Ok(names)
+}
 
-        let file_name = entry.file_name();
-        let file_name = file_name.to_string_lossy();
+fn read_file(path: &Path) -> Result<Vec<u8>, Error> {
+    std::fs::read(path).map_err(|source| Error::Read {
+        path: path.to_path_buf(),
+        source,
+    })
+}
 
+fn write_file(path: PathBuf, data: &[u8]) -> Result<(), Error> {
+    std::fs::write(&path, data).map_err(|source| Error::Write { path, source })
+}
+
+fn load_classic_vectors(vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
+    let mut stems = BTreeSet::new();
+
+    for file_name in file_names(vector_dir)? {
         if !file_name.starts_with("testvector") || !file_name.ends_with(".bit") {
             continue;
         }
@@ -537,37 +579,21 @@ fn load_classic_vectors(vector_dir: &Path) -> Vec<TestVector> {
         vectors.push(TestVector {
             suite: VectorSuite::Classic,
             name: stem,
-            encoded: std::fs::read(encoded_path).expect("reading encoded file"),
-            decoded_stereo: Some(
-                std::fs::read(decoded_stereo_path).expect("reading decoded stereo file"),
-            ),
-            decoded_mono: Some(
-                std::fs::read(decoded_mono_path).expect("reading decoded mono file"),
-            ),
+            encoded: read_file(&encoded_path)?,
+            decoded_stereo: Some(read_file(&decoded_stereo_path)?),
+            decoded_mono: Some(read_file(&decoded_mono_path)?),
             multistream_case: None,
             projection_case: None,
         });
     }
 
-    vectors
+    Ok(vectors)
 }
 
-fn load_qext_vectors(vector_dir: &Path, fuzz: bool) -> Vec<TestVector> {
+fn load_qext_vectors(vector_dir: &Path, fuzz: bool) -> Result<Vec<TestVector>, Error> {
     let mut stems = BTreeSet::new();
 
-    for entry in std::fs::read_dir(vector_dir).expect("reading test vectors directory") {
-        let entry = entry.expect("reading test vectors directory");
-        if entry
-            .file_type()
-            .expect("reading test vectors directory")
-            .is_dir()
-        {
-            continue;
-        }
-
-        let file_name = entry.file_name();
-        let file_name = file_name.to_string_lossy();
-
+    for file_name in file_names(vector_dir)? {
         if fuzz {
             if !file_name.starts_with("qext_vector") || !file_name.ends_with("fuzz.bit") {
                 continue;
@@ -612,7 +638,7 @@ fn load_qext_vectors(vector_dir: &Path, fuzz: bool) -> Vec<TestVector> {
         vectors.push(TestVector {
             suite,
             name: stem,
-            encoded: std::fs::read(encoded_path).expect("reading qext bitstream"),
+            encoded: read_file(&encoded_path)?,
             decoded_stereo: None,
             decoded_mono: None,
             multistream_case: None,
@@ -620,32 +646,21 @@ fn load_qext_vectors(vector_dir: &Path, fuzz: bool) -> Vec<TestVector> {
         });
     }
 
-    vectors
+    Ok(vectors)
 }
 
-fn load_qext_vectors_main(vector_dir: &Path) -> Vec<TestVector> {
+fn load_qext_vectors_main(vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
     load_qext_vectors(vector_dir, false)
 }
 
-fn load_qext_vectors_fuzz(vector_dir: &Path) -> Vec<TestVector> {
+fn load_qext_vectors_fuzz(vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
     load_qext_vectors(vector_dir, true)
 }
 
-fn load_dred_opus_vectors(vector_dir: &Path) -> Vec<TestVector> {
+fn load_dred_opus_vectors(vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
     let mut stems = BTreeSet::new();
 
-    for entry in std::fs::read_dir(vector_dir).expect("reading test vectors directory") {
-        let entry = entry.expect("reading test vectors directory");
-        if entry
-            .file_type()
-            .expect("reading test vectors directory")
-            .is_dir()
-        {
-            continue;
-        }
-
-        let file_name = entry.file_name();
-        let file_name = file_name.to_string_lossy();
+    for file_name in file_names(vector_dir)? {
         if !file_name.starts_with("vector") || !file_name.ends_with("_opus.bit") {
             continue;
         }
@@ -667,21 +682,24 @@ fn load_dred_opus_vectors(vector_dir: &Path) -> Vec<TestVector> {
             continue;
         }
         let decoded_path = vector_dir.join(format!("{}_orig.sw", stem.trim_end_matches("_opus")));
+        let decoded_mono = if decoded_path.exists() {
+            Some(read_file(&decoded_path)?)
+        } else {
+            None
+        };
 
         vectors.push(TestVector {
             suite: VectorSuite::DredOpus,
             name: stem,
-            encoded: std::fs::read(encoded_path).expect("reading dred-opus bitstream"),
+            encoded: read_file(&encoded_path)?,
             decoded_stereo: None,
-            decoded_mono: decoded_path
-                .exists()
-                .then(|| std::fs::read(decoded_path).expect("reading dred-opus mono reference")),
+            decoded_mono,
             multistream_case: None,
             projection_case: None,
         });
     }
 
-    vectors
+    Ok(vectors)
 }
 
 fn synth_multistream_pcm(channels: usize, samples_per_channel: usize, seed: u32) -> Vec<u8> {
@@ -698,7 +716,7 @@ fn synth_multistream_pcm(channels: usize, samples_per_channel: usize, seed: u32)
     out
 }
 
-fn load_multistream_vectors(_vector_dir: &Path) -> Vec<TestVector> {
+fn load_multistream_vectors(_vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
     const FULL_MATRIX_SEED_SWEEP: [u32; 4] = [7, 17, 42, 97];
 
     struct Def {
@@ -1019,7 +1037,7 @@ fn load_multistream_vectors(_vector_dir: &Path) -> Vec<TestVector> {
             }
         }
     }
-    vectors
+    Ok(vectors)
 }
 
 fn synth_projection_pcm(channels: usize, samples_per_channel: usize, seed: u32) -> Vec<u8> {
@@ -1069,18 +1087,18 @@ fn parse_projection_full_only(token: &str) -> bool {
     )
 }
 
-fn load_projection_vectors_from_manifest(vector_dir: &Path) -> Option<Vec<TestVector>> {
+fn load_projection_vectors_from_manifest(
+    vector_dir: &Path,
+) -> Result<Option<Vec<TestVector>>, Error> {
     let manifest_path = vector_dir.join("projection_vectors.csv");
     if !manifest_path.exists() {
-        return None;
+        return Ok(None);
     }
 
-    let manifest = std::fs::read_to_string(&manifest_path).unwrap_or_else(|err| {
-        panic!(
-            "reading projection vector manifest {} failed: {err}",
-            manifest_path.display()
-        )
-    });
+    let manifest = std::fs::read_to_string(&manifest_path).map_err(|source| Error::Read {
+        path: manifest_path.clone(),
+        source,
+    })?;
 
     let mut vectors = Vec::new();
     for (line_idx, raw_line) in manifest.lines().enumerate() {
@@ -1095,88 +1113,52 @@ fn load_projection_vectors_from_manifest(vector_dir: &Path) -> Option<Vec<TestVe
             continue;
         }
 
+        let row_error = |reason: String| Error::Manifest {
+            path: manifest_path.clone(),
+            line: line_idx + 1,
+            reason,
+        };
         let cols = line.split(',').map(str::trim).collect::<Vec<_>>();
-        assert!(
-            cols.len() == 7,
-            "invalid projection manifest row {} in {}: expected 7 columns, got {}",
-            line_idx + 1,
-            manifest_path.display(),
-            cols.len()
-        );
+        if cols.len() != 7 {
+            return Err(row_error(format!("expected 7 columns, got {}", cols.len())));
+        }
 
         let name = cols[0];
         let pcm_path = vector_dir.join(cols[1]);
-        let sample_rate = parse_projection_sample_rate(cols[2]).unwrap_or_else(|| {
-            panic!(
-                "invalid sample_rate '{}' at {}:{}",
-                cols[2],
-                manifest_path.display(),
-                line_idx + 1
-            )
-        });
-        let channels: i32 = cols[3].parse::<i32>().unwrap_or_else(|_| {
-            panic!(
-                "invalid channels '{}' at {}:{}",
-                cols[3],
-                manifest_path.display(),
-                line_idx + 1
-            )
-        });
-        let frame_size = parse_projection_frame_size(cols[4]).unwrap_or_else(|| {
-            panic!(
-                "invalid frame_size_ms '{}' at {}:{}",
-                cols[4],
-                manifest_path.display(),
-                line_idx + 1
-            )
-        });
-        let bitrate: u32 = cols[5].parse::<u32>().unwrap_or_else(|_| {
-            panic!(
-                "invalid bitrate '{}' at {}:{}",
-                cols[5],
-                manifest_path.display(),
-                line_idx + 1
-            )
-        });
+        let sample_rate = parse_projection_sample_rate(cols[2])
+            .ok_or_else(|| row_error(format!("invalid sample_rate '{}'", cols[2])))?;
+        let channels: i32 = cols[3]
+            .parse::<i32>()
+            .map_err(|_| row_error(format!("invalid channels '{}'", cols[3])))?;
+        let frame_size = parse_projection_frame_size(cols[4])
+            .ok_or_else(|| row_error(format!("invalid frame_size_ms '{}'", cols[4])))?;
+        let bitrate: u32 = cols[5]
+            .parse::<u32>()
+            .map_err(|_| row_error(format!("invalid bitrate '{}'", cols[5])))?;
         let full_only = parse_projection_full_only(cols[6]);
 
-        let pcm = std::fs::read(&pcm_path).unwrap_or_else(|err| {
-            panic!(
-                "reading projection PCM '{}' ({}:{}) failed: {err}",
-                pcm_path.display(),
-                manifest_path.display(),
-                line_idx + 1
-            )
-        });
-        assert!(
-            pcm.len().is_multiple_of(2),
-            "projection PCM '{}' must be 16-bit LE ({}:{})",
-            pcm_path.display(),
-            manifest_path.display(),
-            line_idx + 1
-        );
-        assert!(
-            channels > 0,
-            "projection channels must be > 0 ({}:{})",
-            manifest_path.display(),
-            line_idx + 1
-        );
+        let pcm = std::fs::read(&pcm_path)
+            .map_err(|err| row_error(format!("reading PCM {}: {err}", pcm_path.display())))?;
+        if !pcm.len().is_multiple_of(2) {
+            return Err(row_error(format!(
+                "projection PCM {} must be 16-bit LE",
+                pcm_path.display()
+            )));
+        }
+        if channels <= 0 {
+            return Err(row_error("projection channels must be > 0".to_string()));
+        }
 
         let samples_per_packet =
             frame_size.samples_for_rate(sample_rate) * usize::try_from(channels).unwrap_or(0);
-        assert!(
-            samples_per_packet > 0,
-            "invalid projection packet geometry ({}:{})",
-            manifest_path.display(),
-            line_idx + 1
-        );
-        assert!(
-            (pcm.len() / 2).is_multiple_of(samples_per_packet),
-            "projection PCM length for '{}' is not a whole number of packets ({}:{})",
-            name,
-            manifest_path.display(),
-            line_idx + 1
-        );
+        if samples_per_packet == 0 {
+            return Err(row_error("invalid projection packet geometry".to_string()));
+        }
+        if !(pcm.len() / 2).is_multiple_of(samples_per_packet) {
+            return Err(row_error(format!(
+                "projection PCM length for '{name}' is not a whole number of packets"
+            )));
+        }
         let packet_count = (pcm.len() / 2) / samples_per_packet;
 
         vectors.push(TestVector {
@@ -1198,17 +1180,17 @@ fn load_projection_vectors_from_manifest(vector_dir: &Path) -> Option<Vec<TestVe
         });
     }
 
-    assert!(
-        !vectors.is_empty(),
-        "projection vector manifest '{}' was found but no usable rows were parsed",
-        manifest_path.display()
-    );
-    Some(vectors)
+    if vectors.is_empty() {
+        return Err(Error::EmptyManifest {
+            path: manifest_path,
+        });
+    }
+    Ok(Some(vectors))
 }
 
-fn load_projection_vectors(vector_dir: &Path) -> Vec<TestVector> {
-    if let Some(vectors) = load_projection_vectors_from_manifest(vector_dir) {
-        return vectors;
+fn load_projection_vectors(vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
+    if let Some(vectors) = load_projection_vectors_from_manifest(vector_dir)? {
+        return Ok(vectors);
     }
 
     const FULL_MATRIX_SEED_SWEEP: [u32; 2] = [17, 42];
@@ -1427,23 +1409,25 @@ fn load_projection_vectors(vector_dir: &Path) -> Vec<TestVector> {
             }
         }
     }
-    vectors
+    Ok(vectors)
 }
 
-fn load_vectors_by_suite(vector_dir: &Path) -> BTreeMap<VectorSuite, Vec<TestVector>> {
+fn load_vectors_by_suite(
+    vector_dir: &Path,
+) -> Result<BTreeMap<VectorSuite, Vec<TestVector>>, Error> {
     let mut suites = BTreeMap::new();
 
     for definition in SUITE_DEFINITIONS {
         if !suite_supported(definition.suite) {
             continue;
         }
-        let vectors = (definition.discover)(vector_dir);
+        let vectors = (definition.discover)(vector_dir)?;
         if !vectors.is_empty() {
             suites.insert(definition.suite, vectors);
         }
     }
 
-    suites
+    Ok(suites)
 }
 
 fn suite_from_arg(suite_arg: SuiteArg) -> Option<VectorSuite> {
@@ -1880,7 +1864,7 @@ fn run_test(
     test_kind: TestKind,
     dump_directory: Option<&Path>,
     strict_bitexact: bool,
-) -> TestResult {
+) -> Result<TestResult, Error> {
     match test_kind {
         TestKind::ParityDecode {
             sample_rate,
@@ -1923,22 +1907,20 @@ fn run_test(
                     }
                 );
 
-                std::fs::write(
+                write_file(
                     dump_directory.join(format!("{}_upstream.dec", name_base)),
                     &upstream_decoded,
-                )
-                .expect("writing upstream decode dump");
-                std::fs::write(
+                )?;
+                write_file(
                     dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
-                )
-                .expect("writing rust decode dump");
+                )?;
             }
 
             if upstream_decoded == rust_decoded {
-                TestResult::pass("exact decoded audio")
+                Ok(TestResult::pass("exact decoded audio"))
             } else {
-                TestResult::fail("different decoded audio")
+                Ok(TestResult::fail("different decoded audio"))
             }
         }
         TestKind::ComplianceDecode {
@@ -1958,7 +1940,7 @@ fn run_test(
             };
             let true_ref = match reference {
                 Ok(v) => v,
-                Err(reason) => return TestResult::skip(reason),
+                Err(reason) => return Ok(TestResult::skip(reason)),
             };
 
             let decode_args = DecodeArgs {
@@ -1981,12 +1963,14 @@ fn run_test(
 
             if test_vector.suite == VectorSuite::DredOpus {
                 if !matches!(channels, Channels::Mono) || usize::from(sample_rate) != 16_000 {
-                    return TestResult::skip(
+                    return Ok(TestResult::skip(
                         "dred-opus compliance expects mono 16k decode configuration",
-                    );
+                    ));
                 }
                 if !rust_decoded.len().is_multiple_of(2) || !true_ref.len().is_multiple_of(2) {
-                    return TestResult::fail("invalid PCM byte alignment for dred-opus comparison");
+                    return Ok(TestResult::fail(
+                        "invalid PCM byte alignment for dred-opus comparison",
+                    ));
                 }
 
                 let upstream_decoded = opus_demo_decode(
@@ -1996,9 +1980,9 @@ fn run_test(
                     &no_dnn,
                 );
                 if !upstream_decoded.len().is_multiple_of(2) {
-                    return TestResult::fail(
+                    return Ok(TestResult::fail(
                         "invalid upstream PCM byte alignment for dred-opus comparison",
-                    );
+                    ));
                 }
 
                 let ref_samples = true_ref.len() / 2;
@@ -2007,18 +1991,18 @@ fn run_test(
                 let max_extra_samples = 320usize;
 
                 if rust_samples < ref_samples || upstream_samples < ref_samples {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "decoded audio too short for dred-opus reference: rust/upstream/ref={}/{}/{} samples",
                         rust_samples, upstream_samples, ref_samples
-                    ));
+                    )));
                 }
                 if rust_samples > ref_samples + max_extra_samples
                     || upstream_samples > ref_samples + max_extra_samples
                 {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "decoded audio too long for dred-opus reference: rust/upstream/ref={}/{}/{} samples",
                         rust_samples, upstream_samples, ref_samples
-                    ));
+                    )));
                 }
 
                 let compare_ref = dred_compare_reference(true_ref);
@@ -2028,8 +2012,20 @@ fn run_test(
                     sample_rate,
                     channels,
                 };
-                let cmp_rust = opus_compare(params, &compare_ref, rust_trimmed);
-                let cmp_upstream = opus_compare(params, &compare_ref, upstream_trimmed);
+                let cmp_rust = match opus_compare(params, &compare_ref, rust_trimmed) {
+                    Ok(cmp) => cmp,
+                    Err(err) => {
+                        return Ok(TestResult::fail(format!("comparing rust output: {err}")));
+                    }
+                };
+                let cmp_upstream = match opus_compare(params, &compare_ref, upstream_trimmed) {
+                    Ok(cmp) => cmp,
+                    Err(err) => {
+                        return Ok(TestResult::fail(format!(
+                            "comparing upstream output: {err}"
+                        )));
+                    }
+                };
 
                 if let Some(dump_directory) = dump_directory {
                     let name_base = format!(
@@ -2039,16 +2035,14 @@ fn run_test(
                         usize::from(sample_rate),
                         "mono"
                     );
-                    std::fs::write(
+                    write_file(
                         dump_directory.join(format!("{}_rust.dec", name_base)),
                         &rust_decoded,
-                    )
-                    .expect("writing compliance decode dump");
-                    std::fs::write(
+                    )?;
+                    write_file(
                         dump_directory.join(format!("{}_upstream.dec", name_base)),
                         &upstream_decoded,
-                    )
-                    .expect("writing upstream compliance decode dump");
+                    )?;
                 }
 
                 let max_quality_drop = 64.0;
@@ -2064,9 +2058,9 @@ fn run_test(
                     ref_samples
                 );
                 if pass {
-                    return TestResult::pass(detail);
+                    return Ok(TestResult::pass(detail));
                 }
-                return TestResult::fail(detail);
+                return Ok(TestResult::fail(detail));
             }
 
             if let Some(dump_directory) = dump_directory {
@@ -2081,25 +2075,27 @@ fn run_test(
                     }
                 );
 
-                std::fs::write(
+                write_file(
                     dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
-                )
-                .expect("writing compliance decode dump");
+                )?;
             }
 
             let params = CompareParams {
                 sample_rate,
                 channels,
             };
-            let cmp = opus_compare(params, true_ref, &rust_decoded);
+            let cmp = match opus_compare(params, true_ref, &rust_decoded) {
+                Ok(cmp) => cmp,
+                Err(err) => return Ok(TestResult::fail(format!("comparing: {err}"))),
+            };
             let pass = cmp.is_success();
             let detail = format!("quality={:.2}%", cmp.quality);
 
             if pass {
-                TestResult::pass(detail)
+                Ok(TestResult::pass(detail))
             } else {
-                TestResult::fail(detail)
+                Ok(TestResult::fail(detail))
             }
         }
         TestKind::ParityEncode {
@@ -2108,7 +2104,9 @@ fn run_test(
             frame_size,
         } => {
             let Some(true_decoded) = test_vector.decoded_stereo.as_deref() else {
-                return TestResult::skip("missing stereo reference PCM for encode parity");
+                return Ok(TestResult::skip(
+                    "missing stereo reference PCM for encode parity",
+                ));
             };
 
             let encode_args = EncodeArgs {
@@ -2135,10 +2133,10 @@ fn run_test(
                 opus_demo_encode(OpusBackend::Rust, true_decoded, encode_args, &no_dnn);
 
             if rust_pre_skip != pre_skip {
-                return TestResult::fail(format!(
+                return Ok(TestResult::fail(format!(
                     "different pre-skip: rust={} upstream={}",
                     rust_pre_skip, pre_skip
-                ));
+                )));
             }
 
             if let Some(dump_directory) = dump_directory {
@@ -2151,16 +2149,14 @@ fn run_test(
                     frame_size_label(frame_size)
                 );
 
-                std::fs::write(
+                write_file(
                     dump_directory.join(format!("{}_upstream.enc", name_base)),
                     &upstream_encoded,
-                )
-                .expect("writing upstream encode dump");
-                std::fs::write(
+                )?;
+                write_file(
                     dump_directory.join(format!("{}_rust.enc", name_base)),
                     &rust_encoded,
-                )
-                .expect("writing rust encode dump");
+                )?;
 
                 let upstream_decoded = opus_demo_decode(
                     OpusBackend::Upstream,
@@ -2171,26 +2167,24 @@ fn run_test(
                 let rust_decoded =
                     opus_demo_decode(OpusBackend::Upstream, &rust_encoded, decode_args, &no_dnn);
 
-                std::fs::write(
+                write_file(
                     dump_directory.join(format!("{}_upstream.dec", name_base)),
                     &upstream_decoded,
-                )
-                .expect("writing upstream re-decode dump");
-                std::fs::write(
+                )?;
+                write_file(
                     dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
-                )
-                .expect("writing rust re-decode dump");
+                )?;
             }
 
             if upstream_encoded == rust_encoded {
-                TestResult::pass("exact bitstream")
+                Ok(TestResult::pass("exact bitstream"))
             } else {
                 let detail = first_mux_packet_diff(&upstream_encoded, &rust_encoded).map_or_else(
                     || "different bitstream".to_string(),
                     |d| format!("different bitstream: {d}"),
                 );
-                TestResult::fail(detail)
+                Ok(TestResult::fail(detail))
             }
         }
         TestKind::ParityEncodeDred {
@@ -2198,7 +2192,9 @@ fn run_test(
             dred_duration,
         } => {
             let Some(true_decoded) = test_vector.decoded_stereo.as_deref() else {
-                return TestResult::skip("missing stereo reference PCM for DRED encode parity");
+                return Ok(TestResult::skip(
+                    "missing stereo reference PCM for DRED encode parity",
+                ));
             };
 
             let encode_args = EncodeArgs {
@@ -2219,10 +2215,10 @@ fn run_test(
                 opus_demo_encode(OpusBackend::Rust, true_decoded, encode_args, &dnn);
 
             if rust_pre_skip != pre_skip {
-                return TestResult::fail(format!(
+                return Ok(TestResult::fail(format!(
                     "different pre-skip: rust={} upstream={}",
                     rust_pre_skip, pre_skip
-                ));
+                )));
             }
 
             if let Some(dump_directory) = dump_directory {
@@ -2233,26 +2229,24 @@ fn run_test(
                     bitrate,
                     dred_duration
                 );
-                std::fs::write(
+                write_file(
                     dump_directory.join(format!("{}_upstream.enc", name_base)),
                     &upstream_encoded,
-                )
-                .expect("writing upstream dred encode dump");
-                std::fs::write(
+                )?;
+                write_file(
                     dump_directory.join(format!("{}_rust.enc", name_base)),
                     &rust_encoded,
-                )
-                .expect("writing rust dred encode dump");
+                )?;
             }
 
             if upstream_encoded == rust_encoded {
-                TestResult::pass("exact bitstream")
+                Ok(TestResult::pass("exact bitstream"))
             } else {
                 let detail = first_mux_packet_diff(&upstream_encoded, &rust_encoded).map_or_else(
                     || "different bitstream".to_string(),
                     |d| format!("different bitstream: {d}"),
                 );
-                TestResult::fail(detail)
+                Ok(TestResult::fail(detail))
             }
         }
         TestKind::ParityDecodeDnn {
@@ -2294,22 +2288,20 @@ fn run_test(
                     i32::from(complexity)
                 );
 
-                std::fs::write(
+                write_file(
                     dump_directory.join(format!("{}_upstream.dec", name_base)),
                     &upstream_decoded,
-                )
-                .expect("writing upstream dnn decode dump");
-                std::fs::write(
+                )?;
+                write_file(
                     dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
-                )
-                .expect("writing rust dnn decode dump");
+                )?;
             }
 
             if upstream_decoded == rust_decoded {
-                TestResult::pass("exact decoded audio")
+                Ok(TestResult::pass("exact decoded audio"))
             } else {
-                TestResult::fail("different decoded audio")
+                Ok(TestResult::fail("different decoded audio"))
             }
         }
         TestKind::ParityMultistream {
@@ -2317,10 +2309,12 @@ fn run_test(
             matrix,
         } => {
             let Some(multistream_case) = test_vector.multistream_case.as_ref() else {
-                return TestResult::skip("missing multistream vector definition");
+                return Ok(TestResult::skip("missing multistream vector definition"));
             };
             if matches!(matrix, MatrixMode::Quick) && multistream_case.full_only {
-                return TestResult::skip("multistream stress vector (enabled in --matrix full)");
+                return Ok(TestResult::skip(
+                    "multistream stress vector (enabled in --matrix full)",
+                ));
             }
 
             let encode_args = multistream_case.encode_args.clone();
@@ -2346,10 +2340,10 @@ fn run_test(
             );
 
             if rust_pre_skip != upstream_pre_skip {
-                return TestResult::fail(format!(
+                return Ok(TestResult::fail(format!(
                     "different pre-skip: rust={} upstream={}",
                     rust_pre_skip, upstream_pre_skip
-                ));
+                )));
             }
             let bitstream_exact = upstream_encoded == rust_encoded;
             let first_mismatch_byte = upstream_encoded
@@ -2384,15 +2378,15 @@ fn run_test(
                 let Some((max_diff, mean_diff)) =
                     pcm_i16_diff_stats(&upstream_decoded, &rust_decoded)
                 else {
-                    return TestResult::fail(
+                    return Ok(TestResult::fail(
                         "decoded size mismatch on upstream multistream bitstream",
-                    );
+                    ));
                 };
                 if max_diff > 512 {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "decoded mismatch on upstream multistream bitstream: max_diff={} mean_diff={:.2}",
                         max_diff, mean_diff
-                    ));
+                    )));
                 }
             }
 
@@ -2407,38 +2401,36 @@ fn run_test(
                 let Some((max_diff, mean_diff)) =
                     pcm_i16_diff_stats(&upstream_decoded_from_rust, &rust_decoded_from_rust)
                 else {
-                    return TestResult::fail("decoded size mismatch on rust multistream bitstream");
+                    return Ok(TestResult::fail(
+                        "decoded size mismatch on rust multistream bitstream",
+                    ));
                 };
                 if max_diff > 512 {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "decoded mismatch on rust multistream bitstream: max_diff={} mean_diff={:.2}",
                         max_diff, mean_diff
-                    ));
+                    )));
                 }
             }
 
             if let Some(dump_directory) = dump_directory {
                 let name_base = format!("{}_ms_{}", test_vector.suite.as_str(), test_vector.name);
-                std::fs::write(
+                write_file(
                     dump_directory.join(format!("{}_upstream.enc", name_base)),
                     &upstream_encoded,
-                )
-                .expect("writing upstream multistream encode dump");
-                std::fs::write(
+                )?;
+                write_file(
                     dump_directory.join(format!("{}_rust.enc", name_base)),
                     &rust_encoded,
-                )
-                .expect("writing rust multistream encode dump");
-                std::fs::write(
+                )?;
+                write_file(
                     dump_directory.join(format!("{}_upstream.dec", name_base)),
                     &upstream_decoded,
-                )
-                .expect("writing upstream multistream decode dump");
-                std::fs::write(
+                )?;
+                write_file(
                     dump_directory.join(format!("{}_rust.dec", name_base)),
                     &rust_decoded,
-                )
-                .expect("writing rust multistream decode dump");
+                )?;
             }
 
             let (max_diff_up, mean_diff_up) =
@@ -2472,20 +2464,22 @@ fn run_test(
             );
 
             if strict_bitexact && !bitstream_exact {
-                TestResult::fail(format!("strict-bitexact: {detail}"))
+                Ok(TestResult::fail(format!("strict-bitexact: {detail}")))
             } else {
-                TestResult::pass(detail)
+                Ok(TestResult::pass(detail))
             }
         }
         TestKind::ParityProjection { matrix } => {
             let Some(projection_case) = test_vector.projection_case.as_ref() else {
-                return TestResult::skip("missing projection vector definition");
+                return Ok(TestResult::skip("missing projection vector definition"));
             };
             if matches!(matrix, MatrixMode::Quick) && projection_case.full_only {
-                return TestResult::skip("projection stress vector (enabled in --matrix full)");
+                return Ok(TestResult::skip(
+                    "projection stress vector (enabled in --matrix full)",
+                ));
             }
             if !projection_case.pcm.len().is_multiple_of(2) {
-                return TestResult::fail("projection PCM must be 16-bit LE");
+                return Ok(TestResult::fail("projection PCM must be 16-bit LE"));
             }
 
             let frame_size = projection_case
@@ -2494,7 +2488,7 @@ fn run_test(
             let channels = projection_case.channels as usize;
             let samples_per_packet = frame_size * channels;
             if samples_per_packet == 0 {
-                return TestResult::fail("invalid projection packet geometry");
+                return Ok(TestResult::fail("invalid projection packet geometry"));
             }
 
             let pcm_i16 = projection_case
@@ -2503,18 +2497,26 @@ fn run_test(
                 .map(|s| i16::from_le_bytes([s[0], s[1]]))
                 .collect::<Vec<_>>();
             if pcm_i16.len() != samples_per_packet * projection_case.packet_count {
-                return TestResult::fail(format!(
+                return Ok(TestResult::fail(format!(
                     "projection PCM size mismatch: got={} expected={}",
                     pcm_i16.len(),
                     samples_per_packet * projection_case.packet_count
-                ));
+                )));
             }
+
+            let Ok(opus_sample_rate) =
+                OpusSampleRate::try_from(usize::from(projection_case.sample_rate) as i32)
+            else {
+                return Ok(TestResult::fail(
+                    "projection sample rate is not an Opus rate",
+                ));
+            };
 
             let mut c_enc: *mut c_void = core::ptr::null_mut();
             let mut c_dec_upstream: *mut c_void = core::ptr::null_mut();
             let mut c_dec_rust: *mut c_void = core::ptr::null_mut();
 
-            let result = (|| {
+            let result = (|| -> Result<TestResult, Error> {
                 let mut c_streams = -1i32;
                 let mut c_coupled = -1i32;
                 let mut c_error = 0i32;
@@ -2530,35 +2532,34 @@ fn run_test(
                     )
                 };
                 if c_enc.is_null() {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "C projection encoder create failed: {c_error}"
-                    ));
+                    )));
                 }
 
                 let Ok(channels_u8) = u8::try_from(projection_case.channels) else {
-                    return TestResult::fail("projection channel count out of range");
+                    return Ok(TestResult::fail("projection channel count out of range"));
                 };
                 let mut rust_enc = match projection::Encoder::new(
-                    OpusSampleRate::try_from(usize::from(projection_case.sample_rate) as i32)
-                        .unwrap(),
+                    opus_sample_rate,
                     channels_u8,
                     MappingFamily::AmbisonicsProjection,
                     OpusApplication::Audio,
                 ) {
                     Ok(enc) => enc,
                     Err(err) => {
-                        return TestResult::fail(format!(
+                        return Ok(TestResult::fail(format!(
                             "Rust projection encoder create failed: {err}"
-                        ));
+                        )));
                     }
                 };
 
                 let rust_streams = rust_enc.layout().streams() as i32;
                 let rust_coupled = rust_enc.layout().coupled_streams() as i32;
                 if rust_streams != c_streams || rust_coupled != c_coupled {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "stream topology mismatch rust=({rust_streams},{rust_coupled}) c=({c_streams},{c_coupled})"
-                    ));
+                    )));
                 }
 
                 rust_enc.set_bitrate(OpusBitrate::BitsPerSecond(projection_case.bitrate));
@@ -2570,7 +2571,9 @@ fn run_test(
                     )
                 };
                 if c_ret != 0 {
-                    return TestResult::fail(format!("C projection set bitrate failed: {c_ret}"));
+                    return Ok(TestResult::fail(format!(
+                        "C projection set bitrate failed: {c_ret}"
+                    )));
                 }
 
                 let mut demix_size = 0i32;
@@ -2582,9 +2585,9 @@ fn run_test(
                     )
                 };
                 if c_ret != 0 || demix_size <= 0 {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "C projection get matrix size failed: ret={c_ret} size={demix_size}"
-                    ));
+                    )));
                 }
                 let mut demix = vec![0u8; demix_size as usize];
                 let c_ret = unsafe {
@@ -2596,47 +2599,43 @@ fn run_test(
                     )
                 };
                 if c_ret != 0 {
-                    return TestResult::fail(format!("C projection get matrix failed: {c_ret}"));
+                    return Ok(TestResult::fail(format!(
+                        "C projection get matrix failed: {c_ret}"
+                    )));
                 }
 
                 let (Ok(streams), Ok(coupled)) = (u8::try_from(c_streams), u8::try_from(c_coupled))
                 else {
-                    return TestResult::fail("C projection stream counts out of range");
+                    return Ok(TestResult::fail("C projection stream counts out of range"));
                 };
                 let mapping: Vec<u8> = (0..channels_u8).collect();
                 let layout = match Layout::new(streams, coupled, &mapping) {
                     Ok(layout) => layout,
                     Err(err) => {
-                        return TestResult::fail(format!("projection layout invalid: {err}"));
+                        return Ok(TestResult::fail(format!(
+                            "projection layout invalid: {err}"
+                        )));
                     }
                 };
                 let matrix = DemixingMatrix::new(&demix, 0);
-                let mut rust_dec_upstream = match projection::Decoder::new(
-                    OpusSampleRate::try_from(usize::from(projection_case.sample_rate) as i32)
-                        .unwrap(),
-                    &layout,
-                    &matrix,
-                ) {
-                    Ok(dec) => dec,
-                    Err(err) => {
-                        return TestResult::fail(format!(
-                            "Rust projection decoder create failed: {err}"
-                        ));
-                    }
-                };
-                let mut rust_dec_rust = match projection::Decoder::new(
-                    OpusSampleRate::try_from(usize::from(projection_case.sample_rate) as i32)
-                        .unwrap(),
-                    &layout,
-                    &matrix,
-                ) {
-                    Ok(dec) => dec,
-                    Err(err) => {
-                        return TestResult::fail(format!(
-                            "Rust projection decoder create failed: {err}"
-                        ));
-                    }
-                };
+                let mut rust_dec_upstream =
+                    match projection::Decoder::new(opus_sample_rate, &layout, &matrix) {
+                        Ok(dec) => dec,
+                        Err(err) => {
+                            return Ok(TestResult::fail(format!(
+                                "Rust projection decoder create failed: {err}"
+                            )));
+                        }
+                    };
+                let mut rust_dec_rust =
+                    match projection::Decoder::new(opus_sample_rate, &layout, &matrix) {
+                        Ok(dec) => dec,
+                        Err(err) => {
+                            return Ok(TestResult::fail(format!(
+                                "Rust projection decoder create failed: {err}"
+                            )));
+                        }
+                    };
 
                 let mut c_error = 0i32;
                 c_dec_upstream = unsafe {
@@ -2651,9 +2650,9 @@ fn run_test(
                     )
                 };
                 if c_dec_upstream.is_null() {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "C projection decoder create failed: {c_error}"
-                    ));
+                    )));
                 }
                 c_dec_rust = unsafe {
                     opus_projection_decoder_create(
@@ -2667,9 +2666,9 @@ fn run_test(
                     )
                 };
                 if c_dec_rust.is_null() {
-                    return TestResult::fail(format!(
+                    return Ok(TestResult::fail(format!(
                         "C projection decoder create failed: {c_error}"
-                    ));
+                    )));
                 }
 
                 let mut bitstream_exact = true;
@@ -2705,9 +2704,9 @@ fn run_test(
                         )
                     };
                     if upstream_len <= 0 {
-                        return TestResult::fail(format!(
+                        return Ok(TestResult::fail(format!(
                             "C projection encode failed at packet {packet_idx}: {upstream_len}"
-                        ));
+                        )));
                     }
                     upstream_packet.truncate(upstream_len as usize);
                     upstream_total_bytes += upstream_packet.len();
@@ -2716,10 +2715,10 @@ fn run_test(
                     let rust_len = match rust_enc.encode(frame, &mut rust_packet) {
                         Ok(v) => v as i32,
                         Err(e) => {
-                            return TestResult::fail(format!(
+                            return Ok(TestResult::fail(format!(
                                 "Rust projection encode failed at packet {packet_idx}: {:?}",
                                 e
-                            ));
+                            )));
                         }
                     };
                     rust_packet.truncate(rust_len as usize);
@@ -2763,21 +2762,21 @@ fn run_test(
                         Err(e) => i32::from(e),
                     };
                     if c_ret <= 0 || rust_ret <= 0 || c_ret != rust_ret {
-                        return TestResult::fail(format!(
+                        return Ok(TestResult::fail(format!(
                             "decode mismatch on upstream packet {packet_idx}: c={c_ret} rust={rust_ret}"
-                        ));
+                        )));
                     }
                     let decoded_samples = c_ret as usize * channels;
                     let Some((packet_max, packet_mean)) = pcm_i16_slice_diff_stats(
                         &c_out_upstream[..decoded_samples],
                         &rust_out_upstream[..decoded_samples],
                     ) else {
-                        return TestResult::fail("invalid upstream decode diff dimensions");
+                        return Ok(TestResult::fail("invalid upstream decode diff dimensions"));
                     };
                     if packet_max > 1 {
-                        return TestResult::fail(format!(
+                        return Ok(TestResult::fail(format!(
                             "upstream decode diff too large at packet {packet_idx}: max={packet_max} mean={packet_mean:.3}"
-                        ));
+                        )));
                     }
                     max_diff_upstream = max_diff_upstream.max(packet_max);
                     sum_diff_upstream += packet_mean * decoded_samples as f64;
@@ -2802,21 +2801,21 @@ fn run_test(
                         Err(e) => i32::from(e),
                     };
                     if c_ret <= 0 || rust_ret <= 0 || c_ret != rust_ret {
-                        return TestResult::fail(format!(
+                        return Ok(TestResult::fail(format!(
                             "decode mismatch on rust packet {packet_idx}: c={c_ret} rust={rust_ret}"
-                        ));
+                        )));
                     }
                     let decoded_samples = c_ret as usize * channels;
                     let Some((packet_max, packet_mean)) = pcm_i16_slice_diff_stats(
                         &c_out_rust[..decoded_samples],
                         &rust_out_rust[..decoded_samples],
                     ) else {
-                        return TestResult::fail("invalid rust decode diff dimensions");
+                        return Ok(TestResult::fail("invalid rust decode diff dimensions"));
                     };
                     if packet_max > 1 {
-                        return TestResult::fail(format!(
+                        return Ok(TestResult::fail(format!(
                             "rust decode diff too large at packet {packet_idx}: max={packet_max} mean={packet_mean:.3}"
-                        ));
+                        )));
                     }
                     max_diff_rust = max_diff_rust.max(packet_max);
                     sum_diff_rust += packet_mean * decoded_samples as f64;
@@ -2840,26 +2839,22 @@ fn run_test(
                 if let Some(dump_directory) = dump_directory {
                     let name_base =
                         format!("{}_proj_{}", test_vector.suite.as_str(), test_vector.name);
-                    std::fs::write(
+                    write_file(
                         dump_directory.join(format!("{}_upstream.enc", name_base)),
                         &upstream_dump,
-                    )
-                    .expect("writing upstream projection encode dump");
-                    std::fs::write(
+                    )?;
+                    write_file(
                         dump_directory.join(format!("{}_rust.enc", name_base)),
                         &rust_dump,
-                    )
-                    .expect("writing rust projection encode dump");
-                    std::fs::write(
+                    )?;
+                    write_file(
                         dump_directory.join(format!("{}_upstream.dec", name_base)),
                         &upstream_decode_dump,
-                    )
-                    .expect("writing upstream projection decode dump");
-                    std::fs::write(
+                    )?;
+                    write_file(
                         dump_directory.join(format!("{}_rust.dec", name_base)),
                         &rust_decode_dump,
-                    )
-                    .expect("writing rust projection decode dump");
+                    )?;
                 }
 
                 let mean_diff_upstream = if diff_samples_upstream == 0 {
@@ -2899,9 +2894,9 @@ fn run_test(
                 );
 
                 if strict_bitexact && !bitstream_exact {
-                    TestResult::fail(format!("strict-bitexact: {detail}"))
+                    Ok(TestResult::fail(format!("strict-bitexact: {detail}")))
                 } else {
-                    TestResult::pass(detail)
+                    Ok(TestResult::pass(detail))
                 }
             })();
 
@@ -2938,7 +2933,11 @@ fn json_escape(value: &str) -> String {
     output
 }
 
-fn write_json_report(path: &Path, elapsed: Duration, results: &[TestExecution]) {
+fn write_json_report(
+    path: &Path,
+    elapsed: Duration,
+    results: &[TestExecution],
+) -> Result<(), Error> {
     let failed = results
         .iter()
         .filter(|r| r.result.status == TestStatus::Fail)
@@ -2977,7 +2976,7 @@ fn write_json_report(path: &Path, elapsed: Duration, results: &[TestExecution]) 
     }
 
     json.push_str("]}");
-    std::fs::write(path, json).expect("writing JSON report");
+    write_file(path.to_path_buf(), json.as_bytes())
 }
 
 fn should_include_vector_kind(vector: &TestVector, kind: TestKind) -> bool {
@@ -3013,12 +3012,21 @@ fn should_include_kind_name(kind: TestKind, filters: &[String]) -> bool {
     filters.iter().any(|f| label.contains(f))
 }
 
-fn main() {
+fn main() -> ExitCode {
     let args = Cli::parse();
+    match run(&args) {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
+fn run(args: &Cli) -> Result<ExitCode, Error> {
     if args.jobs == Some(0) {
         eprintln!("--jobs must be >= 1");
-        std::process::exit(2);
+        return Ok(ExitCode::from(2));
     }
 
     if let Some(level) = args.arch_cap {
@@ -3027,7 +3035,7 @@ fn main() {
     let (rust_level, c_level) = parity::selected_arch_levels();
     println!("Arch levels: opurs {rust_level}, C {c_level}");
 
-    let mut vectors_by_suite = load_vectors_by_suite(&args.vector_path);
+    let mut vectors_by_suite = load_vectors_by_suite(&args.vector_path)?;
 
     if let Some(limit) = args.vector_limit {
         for vectors in vectors_by_suite.values_mut() {
@@ -3037,13 +3045,13 @@ fn main() {
 
     if vectors_by_suite.is_empty() {
         eprintln!("No vectors found in {}", args.vector_path.display());
-        std::process::exit(1);
+        return Ok(ExitCode::FAILURE);
     }
 
     let selected_suites = resolve_selected_suites(&args.suites, &vectors_by_suite);
     if selected_suites.is_empty() {
         eprintln!("No suites selected");
-        std::process::exit(1);
+        return Ok(ExitCode::FAILURE);
     }
 
     if let Some(ref dump_dir) = args.dump_dir {
@@ -3055,8 +3063,14 @@ fn main() {
                     Err(e)
                 }
             })
-            .expect("removing dump directory");
-        std::fs::create_dir(dump_dir).expect("creating dump directory");
+            .map_err(|source| Error::RemoveDir {
+                path: dump_dir.clone(),
+                source,
+            })?;
+        std::fs::create_dir(dump_dir).map_err(|source| Error::CreateDir {
+            path: dump_dir.clone(),
+            source,
+        })?;
     }
 
     let run_standard = !args.dnn_only;
@@ -3078,7 +3092,7 @@ fn main() {
 
         let suite_kinds = build_suite_kinds(
             suite_definition,
-            &args,
+            args,
             run_standard,
             &classic_standard_kinds,
             &dnn_kinds,
@@ -3106,7 +3120,7 @@ fn main() {
 
     if tests.is_empty() {
         eprintln!("No tests selected after suite/mode filtering");
-        std::process::exit(1);
+        return Ok(ExitCode::FAILURE);
     }
 
     match args.jobs {
@@ -3131,34 +3145,36 @@ fn main() {
                 args.strict_bitexact,
             )
         }))
-        .unwrap_or_else(|_| TestResult::fail("panic while running test"));
+        .unwrap_or_else(|_| Ok(TestResult::fail("panic while running test")))?;
 
-        TestExecution {
+        Ok(TestExecution {
             suite: test_vector.suite,
             vector: test_vector.name.clone(),
             kind: test_kind,
             result: test_result,
-        }
+        })
     };
 
     let results = match args.jobs {
-        Some(1) => tests.into_iter().map(run_one).collect::<Vec<_>>(),
+        Some(1) => tests
+            .into_iter()
+            .map(run_one)
+            .collect::<Result<Vec<_>, Error>>()?,
         Some(workers) => ThreadPoolBuilder::new()
             .num_threads(workers)
-            .build()
-            .expect("building Rayon thread pool")
+            .build()?
             .install(|| {
                 tests
                     .into_par_iter()
                     .progress()
                     .map(run_one)
-                    .collect::<Vec<_>>()
-            }),
+                    .collect::<Result<Vec<_>, Error>>()
+            })?,
         None => tests
             .into_par_iter()
             .progress()
             .map(run_one)
-            .collect::<Vec<_>>(),
+            .collect::<Result<Vec<_>, Error>>()?,
     };
 
     let elapsed = start_time.elapsed();
@@ -3194,11 +3210,12 @@ fn main() {
     );
 
     if let Some(report_path) = args.report_json.as_deref() {
-        write_json_report(report_path, elapsed, &results);
+        write_json_report(report_path, elapsed, &results)?;
         println!("wrote report to {}", report_path.display());
     }
 
     if results.iter().any(|r| r.result.is_fail()) {
-        std::process::exit(1);
+        return Ok(ExitCode::FAILURE);
     }
+    Ok(ExitCode::SUCCESS)
 }
