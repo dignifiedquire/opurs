@@ -278,6 +278,7 @@ macro_rules! bounded_u8 {
 
         impl $name {
             /// Returns the value as a number.
+            #[must_use]
             pub const fn get(self) -> u8 {
                 self.0
             }

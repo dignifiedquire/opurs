@@ -68,6 +68,7 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_init
     #[inline]
+    #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         // `new` takes a `SampleRate`, so the fallback is never used.
         SampleRate::try_from(self.sample_rate).unwrap_or(SampleRate::Hz48000)
@@ -77,6 +78,7 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_create
     #[inline]
+    #[must_use]
     pub fn layout(&self) -> &Layout {
         &self.layout
     }
@@ -93,6 +95,7 @@ impl Decoder {
     /// Returns the XOR of the streams' range coder states after the last packet.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
+    #[must_use]
     pub fn final_range(&self) -> u32 {
         self.decoders
             .iter()
@@ -346,6 +349,7 @@ impl Decoder {
     /// Returns the decoder of stream `index`, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
+    #[must_use]
     pub fn stream(&self, index: usize) -> Option<&opus_decoder::Decoder> {
         self.decoders.get(index)
     }
@@ -360,6 +364,7 @@ impl Decoder {
     /// Returns the output gain in Q8 dB.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
+    #[must_use]
     pub fn gain(&self) -> i16 {
         self.decoders.first().map_or(0, opus_decoder::Decoder::gain)
     }
@@ -367,6 +372,7 @@ impl Decoder {
     /// Returns the bandwidth of the last packet, or `None` before the first packet.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
+    #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
         self.decoders
             .first()
@@ -376,6 +382,7 @@ impl Decoder {
     /// Returns the complexity of the first stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
+    #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.decoders.first().map_or_else(
             || Complexity::saturating_from(0),
@@ -386,6 +393,7 @@ impl Decoder {
     /// Returns the phase inversion setting of the first stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
+    #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         self.decoders.first().map_or(
             PhaseInversion::Enabled,
@@ -396,6 +404,7 @@ impl Decoder {
     /// Returns the samples per channel of the last packet decoded or concealed.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
+    #[must_use]
     pub fn last_packet_duration(&self) -> usize {
         self.decoders
             .first()

@@ -169,6 +169,7 @@ impl Encoder {
     }
 
     /// Returns the input bit depth.
+    #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         LsbDepth::saturating_from(self.celt.lsb_depth)
     }
@@ -185,6 +186,7 @@ impl Encoder {
     }
 
     /// Returns the range coder state after the last packet.
+    #[must_use]
     pub fn final_range(&self) -> u32 {
         self.celt.rng
     }
@@ -316,6 +318,7 @@ impl Decoder {
     }
 
     /// Returns the range coder state after the last packet.
+    #[must_use]
     pub fn final_range(&self) -> u32 {
         self.celt.rng
     }

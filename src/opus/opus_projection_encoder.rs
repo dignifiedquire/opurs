@@ -137,6 +137,7 @@ impl Encoder {
     /// Returns the streams the encoder codes, one channel per decoded channel.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_ambisonics_encoder_create
+    #[must_use]
     pub fn layout(&self) -> &Layout {
         self.encoder.layout()
     }
@@ -144,6 +145,7 @@ impl Encoder {
     /// Returns the matrix a decoder demixes the decoded channels with.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn demixing_matrix(&self) -> DemixingMatrix {
         let rows = self.demixing_matrix.rows();
         let data = self.demixing_matrix.data();
@@ -376,6 +378,7 @@ impl Encoder {
     /// Returns the encoder of stream `index`, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn stream(&self, index: usize) -> Option<&opus_encoder::Encoder> {
         self.encoder.stream(index)
     }
@@ -390,6 +393,7 @@ impl Encoder {
     /// Returns the application of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn application(&self) -> Application {
         self.encoder.application()
     }
@@ -397,6 +401,7 @@ impl Encoder {
     /// Returns the sum of the streams' bitrates, in bits per second.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn bitrate(&self) -> u32 {
         self.encoder.bitrate()
     }
@@ -404,6 +409,7 @@ impl Encoder {
     /// Returns the complexity of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn complexity(&self) -> Complexity {
         self.encoder.complexity()
     }
@@ -411,6 +417,7 @@ impl Encoder {
     /// Returns the bitrate control mode of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn rate_control(&self) -> RateControl {
         self.encoder.rate_control()
     }
@@ -418,6 +425,7 @@ impl Encoder {
     /// Returns the first stream's bandwidth.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
         self.encoder.bandwidth()
     }
@@ -425,6 +433,7 @@ impl Encoder {
     /// Returns the widest bandwidth the first stream may choose.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn max_bandwidth(&self) -> Bandwidth {
         self.encoder.max_bandwidth()
     }
@@ -432,6 +441,7 @@ impl Encoder {
     /// Returns the signal type hint of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn signal(&self) -> Option<Signal> {
         self.encoder.signal()
     }
@@ -439,6 +449,7 @@ impl Encoder {
     /// Returns the in-band FEC setting of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn inband_fec(&self) -> InbandFec {
         self.encoder.inband_fec()
     }
@@ -446,6 +457,7 @@ impl Encoder {
     /// Returns the expected packet loss percentage of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn packet_loss(&self) -> PacketLoss {
         self.encoder.packet_loss()
     }
@@ -453,6 +465,7 @@ impl Encoder {
     /// Returns the discontinuous transmission setting of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn dtx(&self) -> Dtx {
         self.encoder.dtx()
     }
@@ -460,6 +473,7 @@ impl Encoder {
     /// Returns the forced channel count of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn force_channels(&self) -> Option<Channels> {
         self.encoder.force_channels()
     }
@@ -467,6 +481,7 @@ impl Encoder {
     /// Returns the input bit depth of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         self.encoder.lsb_depth()
     }
@@ -474,6 +489,7 @@ impl Encoder {
     /// Returns the frame duration setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn frame_duration(&self) -> Option<FrameDuration> {
         self.encoder.frame_duration()
     }
@@ -481,6 +497,7 @@ impl Encoder {
     /// Returns the inter-frame prediction setting of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn prediction(&self) -> Prediction {
         self.encoder.prediction()
     }
@@ -488,6 +505,7 @@ impl Encoder {
     /// Returns the phase inversion setting of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         self.encoder.phase_inversion()
     }
@@ -496,6 +514,7 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[cfg(feature = "qext")]
+    #[must_use]
     pub fn qext(&self) -> Qext {
         self.encoder.qext()
     }
@@ -503,6 +522,7 @@ impl Encoder {
     /// Returns the samples per channel the encoder delays its input by.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn lookahead(&self) -> usize {
         self.encoder.lookahead()
     }
@@ -510,6 +530,7 @@ impl Encoder {
     /// Returns the XOR of the streams' range coder states after the last packet.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
+    #[must_use]
     pub fn final_range(&self) -> u32 {
         self.encoder.final_range()
     }

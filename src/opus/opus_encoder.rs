@@ -442,6 +442,7 @@ impl Encoder {
     /// Returns the application.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn application(&self) -> Application {
         self.application
     }
@@ -458,6 +459,7 @@ impl Encoder {
     /// Returns the bitrate the encoder targets, in bits per second.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn bitrate(&self) -> u32 {
         // Every bitrate setting gives a positive rate.
         user_bitrate_to_bitrate(self, self.prev_framesize, 1276) as u32
@@ -475,6 +477,7 @@ impl Encoder {
     /// Returns the complexity.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn complexity(&self) -> Complexity {
         Complexity::saturating_from(self.silk_mode.complexity)
     }
@@ -489,6 +492,7 @@ impl Encoder {
     /// Returns the signal type hint.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn signal(&self) -> Option<Signal> {
         self.signal_type
     }
@@ -532,6 +536,7 @@ impl Encoder {
     /// Returns the bandwidth of the last frame, or fullband before the first frame.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
         self.bandwidth
     }
@@ -551,6 +556,7 @@ impl Encoder {
     /// Returns the widest bandwidth the encoder may choose.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn max_bandwidth(&self) -> Bandwidth {
         self.max_bandwidth
     }
@@ -572,6 +578,7 @@ impl Encoder {
     /// Returns the bitrate control mode.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn rate_control(&self) -> RateControl {
         if !self.use_vbr {
             RateControl::Cbr
@@ -600,6 +607,7 @@ impl Encoder {
     /// Returns the forced channel count, or `None` if the encoder chooses.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn force_channels(&self) -> Option<Channels> {
         self.force_channels
     }
@@ -617,6 +625,7 @@ impl Encoder {
     /// Returns the in-band FEC setting.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn inband_fec(&self) -> InbandFec {
         self.fec_config
     }
@@ -633,6 +642,7 @@ impl Encoder {
     /// Returns the expected packet loss percentage.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn packet_loss(&self) -> PacketLoss {
         PacketLoss::saturating_from(self.silk_mode.packet_loss_percentage)
     }
@@ -647,6 +657,7 @@ impl Encoder {
     /// Returns the discontinuous transmission setting.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn dtx(&self) -> Dtx {
         if self.use_dtx {
             Dtx::Enabled
@@ -665,6 +676,7 @@ impl Encoder {
     /// Returns the bit depth of the input signal.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
         LsbDepth::saturating_from(self.lsb_depth)
     }
@@ -682,6 +694,7 @@ impl Encoder {
     /// Returns the frame duration setting.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn frame_duration(&self) -> Option<FrameDuration> {
         self.variable_duration
     }
@@ -696,6 +709,7 @@ impl Encoder {
     /// Returns the inter-frame prediction setting.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn prediction(&self) -> Prediction {
         if self.silk_mode.reduced_dependency != 0 {
             Prediction::Disabled
@@ -718,6 +732,7 @@ impl Encoder {
     /// Returns the phase inversion setting.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
         if self.application != Application::RestrictedSilk && self.celt_enc.disable_inv != 0 {
             PhaseInversion::Disabled
@@ -738,6 +753,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "qext")]
+    #[must_use]
     pub fn qext(&self) -> Qext {
         if self.enable_qext {
             Qext::Enabled
@@ -756,6 +772,7 @@ impl Encoder {
     /// Returns the channel count of the input.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn channels(&self) -> Channels {
         self.channels
     }
@@ -763,6 +780,7 @@ impl Encoder {
     /// Returns the sample rate of the input.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         // `new` takes a `SampleRate`, so the fallback is never used.
         SampleRate::try_from(self.fs).unwrap_or(SampleRate::Hz48000)
@@ -771,6 +789,7 @@ impl Encoder {
     /// Returns the samples per channel the encoder delays its input by.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn lookahead(&self) -> usize {
         let mut la = self.fs / 400;
         if self.application != Application::RestrictedLowDelay
@@ -784,6 +803,7 @@ impl Encoder {
     /// Returns the range coder state after the last packet.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn final_range(&self) -> u32 {
         self.range_final
     }
@@ -791,6 +811,7 @@ impl Encoder {
     /// Returns whether DTX reduced the last frame to comfort noise or dropped it.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
+    #[must_use]
     pub fn in_dtx(&self) -> bool {
         if self.silk_mode.use_dtx != 0
             && (self.prev_mode == Some(Mode::SilkOnly) || self.prev_mode == Some(Mode::Hybrid))
@@ -829,6 +850,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
+    #[must_use]
     pub fn dred_duration(&self) -> DredDuration {
         DredDuration::saturating_from(self.dred_duration)
     }

@@ -50,6 +50,7 @@ impl Default for Dred {
 
 impl Dred {
     /// Creates a state without redundancy.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             fec_features: [0.0; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],

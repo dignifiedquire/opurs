@@ -47,6 +47,8 @@
 #![cfg_attr(
     not(feature = "internals"),
     warn(
+        clippy::must_use_candidate,
+        clippy::return_self_not_must_use,
         missing_copy_implementations,
         missing_debug_implementations,
         unnameable_types,
