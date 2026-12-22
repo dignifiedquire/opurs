@@ -13,6 +13,15 @@ use crate::{
 const Q15ONE: f32 = 1.0;
 const EPSILON: f32 = 1e-15;
 const VERY_SMALL: f32 = 1e-30;
+/// The most bytes of a redundant CELT frame.
+const MAX_REDUNDANCY_BYTES: usize = 257;
+/// The largest packet a single frame can take.
+#[cfg(not(feature = "qext"))]
+const MAX_FRAME_PACKET: usize = 1276;
+#[cfg(feature = "qext")]
+const MAX_FRAME_PACKET: usize = crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP as usize;
+/// The extensions of a packet padded without any.
+const NO_EXTENSIONS: &[OpusExtensionData] = &[];
 #[cfg(feature = "dred")]
 use crate::dnn::dred::config::DRED_MAX_FRAMES;
 #[cfg(feature = "dred")]
@@ -30,7 +39,8 @@ use crate::{
     },
     opus::{
         analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState},
-        repacketizer::{Repacketizer, pad},
+        extensions::OpusExtensionData,
+        repacketizer::{Fill, Repacketizer},
     },
     silk::{
         define::{
@@ -137,6 +147,18 @@ pub struct Encoder {
     pub(crate) activity_mem: [u8; DRED_MAX_FRAMES * 4],
     #[cfg(feature = "qext")]
     pub(crate) enable_qext: bool,
+    /// The input of an integer encode call, converted to float.
+    pcm_in: Vec<f32>,
+    /// The delayed and filtered input of a single frame.
+    pcm_buf: Vec<f32>,
+    /// The start of the delay buffer, kept for the CELT prefill.
+    tmp_prefill: Vec<f32>,
+    /// The frames of a packet coded as several frames.
+    tmp_data: Vec<u8>,
+    /// The repacketizer merging those frames.
+    rp: Repacketizer,
+    /// The repacketizer padding the packet of a single frame, with room for the largest one.
+    pad_rp: Repacketizer,
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
@@ -164,14 +186,22 @@ const FEC_THRESHOLDS: [i32; 10] = [
     12000, 1000, 14000, 1000, 16000, 1000, 20000, 1000, 22000, 1000,
 ];
 
-impl Encoder {
-    /// Sets the CELT bitrate, skipping a rate of 0 or less as upstream's `OPUS_SET_BITRATE` does.
-    fn set_celt_bitrate(&mut self, bitrate: i32) {
-        if let Ok(bitrate) = Bitrate::try_from(bitrate) {
-            self.celt_enc.set_bitrate(bitrate);
-        }
+/// Grows `buf` to exactly `len` elements if it is shorter.
+fn grow<T: Copy + Default>(buf: &mut Vec<T>, len: usize) {
+    if buf.len() < len {
+        buf.reserve_exact(len - buf.len());
+        buf.resize(len, T::default());
     }
+}
 
+/// Sets the CELT bitrate, skipping a rate of 0 or less as upstream's `OPUS_SET_BITRATE` does.
+fn set_celt_bitrate(celt_enc: &mut OpusCustomEncoder, bitrate: i32) {
+    if let Ok(bitrate) = Bitrate::try_from(bitrate) {
+        celt_enc.set_bitrate(bitrate);
+    }
+}
+
+impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[inline]
     fn sync_celt_controls(&mut self) {
@@ -304,6 +334,14 @@ impl Encoder {
             activity_mem: [0u8; DRED_MAX_FRAMES * 4],
             #[cfg(feature = "qext")]
             enable_qext: false,
+            // C keeps these buffers on the stack. Each one grows to the largest frame or packet
+            // coded, and the prefill always holds 2.5 ms.
+            pcm_in: Vec::new(),
+            pcm_buf: Vec::new(),
+            tmp_prefill: vec![0.0; (fs / 400 * channels as i32) as usize],
+            tmp_data: Vec::new(),
+            rp: Repacketizer::default(),
+            pad_rp: Repacketizer::default(),
         };
         #[cfg(feature = "dred")]
         let st = {
@@ -987,7 +1025,6 @@ fn dc_reject(
     channels: i32,
     fs: i32,
 ) {
-    let mut i: i32;
     let coef: f32 = 6.3f32 * cutoff_hz as f32 / fs as f32;
     let coef2: f32 = 1_f32 - coef;
     if channels == 2 {
@@ -995,37 +1032,27 @@ fn dc_reject(
         let mut m2: f32;
         m0 = hp_mem[0];
         m2 = hp_mem[2];
-        i = 0;
-        while i < len {
-            let x0: f32 = in_0[(2 * i) as usize];
-            let x1: f32 = in_0[(2 * i + 1) as usize];
-            let out0: f32 = x0 - m0;
-            let out1: f32 = x1 - m2;
+        let (in_0, _) = in_0[..2 * len as usize].as_chunks::<2>();
+        let (out, _) = out[..2 * len as usize].as_chunks_mut::<2>();
+        for (out, &[x0, x1]) in out.iter_mut().zip(in_0) {
+            *out = [x0 - m0, x1 - m2];
             m0 = coef * x0 + VERY_SMALL + coef2 * m0;
             m2 = coef * x1 + VERY_SMALL + coef2 * m2;
-            out[(2 * i) as usize] = out0;
-            out[(2 * i + 1) as usize] = out1;
-            i += 1;
         }
         hp_mem[0] = m0;
         hp_mem[2] = m2;
     } else {
         let mut m0_0: f32 = hp_mem[0];
-        i = 0;
-        while i < len {
-            let x: f32 = in_0[i as usize];
-            let y: f32 = x - m0_0;
+        for (out, &x) in out[..len as usize].iter_mut().zip(&in_0[..len as usize]) {
+            *out = x - m0_0;
             m0_0 = coef * x + VERY_SMALL + coef2 * m0_0;
-            out[i as usize] = y;
-            i += 1;
         }
         hp_mem[0] = m0_0;
     };
 }
 /// Upstream C: src/opus_encoder.c:stereo_fade
 fn stereo_fade(
-    in_0: &[f32],
-    out: &mut [f32],
+    buf: &mut [f32],
     mut g1: f32,
     mut g2: f32,
     overlap48: i32,
@@ -1045,25 +1072,24 @@ fn stereo_fade(
         let w: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
         let g: f32 = w * g2 + (1.0f32 - w) * g1;
         let mut diff: f32 =
-            0.5f32 * (in_0[(i * channels) as usize] - in_0[(i * channels + 1) as usize]);
+            0.5f32 * (buf[(i * channels) as usize] - buf[(i * channels + 1) as usize]);
         diff *= g;
-        out[(i * channels) as usize] -= diff;
-        out[(i * channels + 1) as usize] += diff;
+        buf[(i * channels) as usize] -= diff;
+        buf[(i * channels + 1) as usize] += diff;
         i += 1;
     }
     while i < frame_size {
         let mut diff_0: f32 =
-            0.5f32 * (in_0[(i * channels) as usize] - in_0[(i * channels + 1) as usize]);
+            0.5f32 * (buf[(i * channels) as usize] - buf[(i * channels + 1) as usize]);
         diff_0 *= g2;
-        out[(i * channels) as usize] -= diff_0;
-        out[(i * channels + 1) as usize] += diff_0;
+        buf[(i * channels) as usize] -= diff_0;
+        buf[(i * channels + 1) as usize] += diff_0;
         i += 1;
     }
 }
 /// Upstream C: src/opus_encoder.c:gain_fade
 fn gain_fade(
-    in_0: &[f32],
-    out: &mut [f32],
+    buf: &mut [f32],
     g1: f32,
     g2: f32,
     overlap48: i32,
@@ -1081,7 +1107,7 @@ fn gain_fade(
         while i < overlap {
             let w: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
             let g: f32 = w * g2 + (1.0f32 - w) * g1;
-            out[i as usize] = g * in_0[i as usize];
+            buf[i as usize] *= g;
             i += 1;
         }
     } else {
@@ -1089,8 +1115,8 @@ fn gain_fade(
         while i < overlap {
             let w_0: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
             let g_0: f32 = w_0 * g2 + (1.0f32 - w_0) * g1;
-            out[(i * 2) as usize] = g_0 * in_0[(i * 2) as usize];
-            out[(i * 2 + 1) as usize] = g_0 * in_0[(i * 2 + 1) as usize];
+            buf[(i * 2) as usize] *= g_0;
+            buf[(i * 2 + 1) as usize] *= g_0;
             i += 1;
         }
     }
@@ -1098,7 +1124,7 @@ fn gain_fade(
     loop {
         i = overlap;
         while i < frame_size {
-            out[(i * channels + c) as usize] = g2 * in_0[(i * channels + c) as usize];
+            buf[(i * channels + c) as usize] *= g2;
             i += 1;
         }
         c += 1;
@@ -1629,7 +1655,14 @@ fn encode_low_bitrate_frame(
         data[1] = num_multiframes as u8;
     }
     if !st.use_vbr {
-        if pad(&mut data[..max_data_bytes as usize], ret as usize).is_err() {
+        if st.pad_rp.pad_packet(
+            &mut data[..max_data_bytes as usize],
+            ret,
+            max_data_bytes,
+            Fill::Length,
+            NO_EXTENSIONS,
+        ) < 0
+        {
             return Err(Error::InternalError);
         }
         ret = max_data_bytes;
@@ -1686,9 +1719,7 @@ fn apply_hb_gain_fade(
     channels: i32,
     fs: i32,
 ) {
-    let tmp: Vec<f32> = pcm_buf.to_vec();
     gain_fade(
-        &tmp,
         pcm_buf,
         prev_hb_gain,
         hb_gain,
@@ -1713,9 +1744,7 @@ fn apply_stereo_fade(
     channels: i32,
     fs: i32,
 ) {
-    let tmp: Vec<f32> = pcm_buf.to_vec();
     stereo_fade(
-        &tmp,
         pcm_buf,
         g1,
         g2,
@@ -1819,6 +1848,32 @@ fn encode_celt_to_silk_redundancy(
 }
 
 impl Encoder {
+    /// Grows the scratch to what a call of `frame_size` samples per channel can need in any mode,
+    /// so later calls of that size never allocate.
+    fn reserve_scratch(&mut self, frame_size: i32, out_data_bytes: i32) {
+        let channels = self.channels as usize;
+        // A single frame lasts at most 60 ms.
+        let frame = frame_size.min(self.fs / 50 * 3);
+        grow(
+            &mut self.pcm_buf,
+            (self.delay_compensation + frame) as usize * channels,
+        );
+        // A call over 20 ms can code several frames. At any bitrate they fit in the output buffer
+        // and in `6 * MAX_FRAME_PACKET` bytes.
+        if frame_size > self.fs / 50 {
+            let budget = (out_data_bytes as usize).min(6 * MAX_FRAME_PACKET);
+            grow(&mut self.tmp_data, budget);
+            self.rp.reserve(budget);
+        }
+        #[cfg(feature = "dred")]
+        let pads_dred = self.dred_duration > 0;
+        #[cfg(not(feature = "dred"))]
+        let pads_dred = false;
+        if !self.use_vbr || pads_dred {
+            self.pad_rp.reserve(MAX_FRAME_PACKET);
+        }
+    }
+
     /// Upstream C: src/opus_encoder.c:opus_encode_native
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn encode_native(
@@ -1865,6 +1920,7 @@ impl Encoder {
         if max_data_bytes == 1 && self.fs == frame_size * 10 {
             return Err(Error::BufferTooSmall);
         }
+        self.reserve_scratch(frame_size, out_data_bytes);
         lsb_depth = if lsb_depth < self.lsb_depth {
             lsb_depth
         } else {
@@ -2317,8 +2373,10 @@ impl Encoder {
             let Ok(tmp_data_len) = usize::try_from(max_len_sum) else {
                 return Err(Error::InternalError);
             };
-            let mut tmp_data: Vec<u8> = vec![0u8; tmp_data_len];
-            let mut rp = Repacketizer::default();
+            let mut scratch = std::mem::take(&mut self.tmp_data);
+            let tmp_data_len = tmp_data_len.min(scratch.len());
+            let tmp_data = &mut scratch[..tmp_data_len];
+            self.rp.clear();
             let bak_to_mono = self.silk_mode.to_mono;
             // C never restores force_channels after a multiframe packet.
             if bak_to_mono != 0 {
@@ -2328,44 +2386,52 @@ impl Encoder {
             }
             let mut tot_size: i32 = 0;
             let mut dtx_count: i32 = 0;
-            for i in 0..nb_frames {
-                // DRED goes into the first non-DTX frame.
-                let first_frame = (i == 0 || i == dtx_count) as i32;
-                self.silk_mode.to_mono = 0;
-                self.nonfinal_frame = i < nb_frames - 1;
-                // A switch from SILK or hybrid to CELT happens on the last frame.
-                let frame_to_celt = (to_celt != 0 && i == nb_frames - 1) as i32;
-                let frame_redundancy =
-                    (redundancy != 0 && (frame_to_celt != 0 || (to_celt == 0 && i == 0))) as i32;
-                let mut curr_max = (bitrate_to_bits(self.bitrate_bps, self.fs, enc_frame_size) / 8)
+            // The scratch returns to the encoder on every exit from the loop.
+            let frames = 'frames: {
+                for i in 0..nb_frames {
+                    // DRED goes into the first non-DTX frame.
+                    let first_frame = (i == 0 || i == dtx_count) as i32;
+                    self.silk_mode.to_mono = 0;
+                    self.nonfinal_frame = i < nb_frames - 1;
+                    // A switch from SILK or hybrid to CELT happens on the last frame.
+                    let frame_to_celt = (to_celt != 0 && i == nb_frames - 1) as i32;
+                    let frame_redundancy = (redundancy != 0
+                        && (frame_to_celt != 0 || (to_celt == 0 && i == 0)))
+                        as i32;
+                    let mut curr_max = (bitrate_to_bits(self.bitrate_bps, self.fs, enc_frame_size)
+                        / 8)
                     .min(max_len_sum / nb_frames);
-                #[cfg(feature = "dred")]
-                {
-                    let dred_bytes = bitrate_to_bits(dred_bitrate_bps, self.fs, frame_size) / 8;
-                    curr_max = curr_max.min((max_len_sum - dred_bytes) / nb_frames);
-                    if first_frame != 0 {
-                        curr_max += dred_bytes;
+                    #[cfg(feature = "dred")]
+                    {
+                        let dred_bytes = bitrate_to_bits(dred_bitrate_bps, self.fs, frame_size) / 8;
+                        curr_max = curr_max.min((max_len_sum - dred_bytes) / nb_frames);
+                        if first_frame != 0 {
+                            curr_max += dred_bytes;
+                        }
                     }
-                }
-                // Leave room to signal the extension size after repacketizing.
-                #[cfg(feature = "qext")]
-                if self.enable_qext {
-                    curr_max -= curr_max / 254;
-                }
-                curr_max = curr_max.min(max_len_sum - tot_size);
-                // C has no defined behavior for a budget below one byte.
-                if curr_max < 1 {
-                    return Err(Error::InternalError);
-                }
-                if analysis_read_pos_bak != -1 {
-                    self.analysis.get_info(&mut analysis_info, enc_frame_size);
-                }
-                let frame_pcm = &pcm[(i * self.channels as i32 * enc_frame_size) as usize..];
-                is_silence =
-                    is_digital_silence(frame_pcm, enc_frame_size, self.channels as i32, lsb_depth);
-                let curr_data = &mut tmp_data[tot_size as usize..(tot_size + curr_max) as usize];
-                let tmp_len = self
-                    .encode_frame_native(
+                    // Leave room to signal the extension size after repacketizing.
+                    #[cfg(feature = "qext")]
+                    if self.enable_qext {
+                        curr_max -= curr_max / 254;
+                    }
+                    curr_max = curr_max.min(max_len_sum - tot_size);
+                    // C has no defined behavior for a budget below one byte.
+                    if curr_max < 1 {
+                        break 'frames Err(Error::InternalError);
+                    }
+                    if analysis_read_pos_bak != -1 {
+                        self.analysis.get_info(&mut analysis_info, enc_frame_size);
+                    }
+                    let frame_pcm = &pcm[(i * self.channels as i32 * enc_frame_size) as usize..];
+                    is_silence = is_digital_silence(
+                        frame_pcm,
+                        enc_frame_size,
+                        self.channels as i32,
+                        lsb_depth,
+                    );
+                    let curr_data =
+                        &mut tmp_data[tot_size as usize..(tot_size + curr_max) as usize];
+                    let Ok(tmp_len) = self.encode_frame_native(
                         frame_pcm,
                         enc_frame_size,
                         curr_data,
@@ -2381,19 +2447,24 @@ impl Encoder {
                         prefill,
                         equiv_rate,
                         frame_to_celt,
-                    )
-                    // Upstream reports any failure of a single frame as an internal error.
-                    .map_err(|_| Error::InternalError)?;
-                if tmp_len == 1 {
-                    dtx_count += 1;
+                    ) else {
+                        // Upstream reports any failure of a single frame as an internal error.
+                        break 'frames Err(Error::InternalError);
+                    };
+                    if tmp_len == 1 {
+                        dtx_count += 1;
+                    }
+                    let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
+                    if self.rp.cat_impl(frame, false) < 0 {
+                        break 'frames Err(Error::InternalError);
+                    }
+                    tot_size += tmp_len;
                 }
-                let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
-                if rp.cat_impl(frame, false) < 0 {
-                    return Err(Error::InternalError);
-                }
-                tot_size += tmp_len;
-            }
-            let ret = rp.out_range_impl(
+                Ok(())
+            };
+            self.tmp_data = scratch;
+            frames?;
+            let ret = self.rp.out_range_impl(
                 0,
                 nb_frames,
                 &mut data[..repacketize_len as usize],
@@ -2519,7 +2590,7 @@ impl Encoder {
         toc[0] = 0;
         let mut enc = ec_enc_init(payload);
         let vla = ((total_buffer + frame_size) * self.channels as i32) as usize;
-        let mut pcm_buf: Vec<f32> = ::std::vec::from_elem(0., vla);
+        let pcm_buf = &mut self.pcm_buf[..vla];
         {
             let src_off = ((self.encoder_buffer - total_buffer) * self.channels as i32) as usize;
             let len = (total_buffer * self.channels as i32) as usize;
@@ -2615,8 +2686,6 @@ impl Encoder {
         hb_gain = Q15ONE;
         if self.mode != Mode::CeltOnly {
             let celt_rate: i32;
-            let vla_0 = (self.channels as i32 * frame_size) as usize;
-            let mut pcm_silk: Vec<f32> = ::std::vec::from_elem(0.0, vla_0);
             let total_bit_rate: i32 = bits_to_bitrate(bits_target, self.fs, frame_size);
             if self.mode == Mode::Hybrid {
                 self.silk_mode.bit_rate = compute_silk_rate_for_hybrid(
@@ -2770,9 +2839,7 @@ impl Encoder {
                     * (self.encoder_buffer - self.delay_compensation - self.fs / 400);
                 {
                     let off = prefill_offset as usize;
-                    let tmp: Vec<f32> = self.delay_buffer[off..].to_vec();
                     gain_fade(
-                        &tmp,
                         &mut self.delay_buffer[off..],
                         0 as f32,
                         Q15ONE,
@@ -2784,15 +2851,10 @@ impl Encoder {
                     );
                 }
                 self.delay_buffer[..prefill_offset as usize].fill(0.0);
-                i = 0;
-                while i < self.encoder_buffer * self.channels as i32 {
-                    pcm_silk[i as usize] = self.delay_buffer[i as usize];
-                    i += 1;
-                }
                 silk_encode_api(
                     &mut self.silk_enc,
                     &mut self.silk_mode,
-                    &pcm_silk,
+                    &self.delay_buffer,
                     self.encoder_buffer,
                     None,
                     &mut zero,
@@ -2801,15 +2863,10 @@ impl Encoder {
                 );
                 self.silk_mode.opus_can_switch = 0;
             }
-            i = 0;
-            while i < frame_size * self.channels as i32 {
-                pcm_silk[i as usize] = pcm_buf[(total_buffer * self.channels as i32 + i) as usize];
-                i += 1;
-            }
             ret = silk_encode_api(
                 &mut self.silk_enc,
                 &mut self.silk_mode,
-                &pcm_silk,
+                &pcm_buf[(total_buffer * self.channels as i32) as usize..],
                 frame_size,
                 Some(&mut enc),
                 &mut n_bytes,
@@ -2883,7 +2940,7 @@ impl Encoder {
             self.celt_enc.force_intra = (celt_pred_i == 0) as i32;
         }
         let vla_1 = (self.channels as i32 * self.fs / 400) as usize;
-        let mut tmp_prefill: Vec<f32> = ::std::vec::from_elem(0., vla_1);
+        let tmp_prefill = &mut self.tmp_prefill[..vla_1];
         if self.mode != Mode::SilkOnly
             && self
                 .prev_mode
@@ -2920,7 +2977,7 @@ impl Encoder {
         }
         if self.prev_hb_gain < Q15ONE || hb_gain < Q15ONE {
             apply_hb_gain_fade(
-                &mut pcm_buf,
+                pcm_buf,
                 self.prev_hb_gain,
                 hb_gain,
                 celt_mode,
@@ -2948,7 +3005,7 @@ impl Encoder {
             let g1 = self.hybrid_stereo_width_q14 as f32 * (1.0f32 / 16384_f32);
             let g2 = self.silk_mode.stereo_width_q14 as f32 * (1.0f32 / 16384_f32);
             apply_stereo_fade(
-                &mut pcm_buf,
+                pcm_buf,
                 g1,
                 g2,
                 celt_mode,
@@ -3040,14 +3097,15 @@ impl Encoder {
             self.celt_enc.silk_info = info;
         }
         // Temporary buffer for redundancy data, written back into data[] after enc is dropped.
-        let mut redundancy_tmp = vec![0u8; redundancy_bytes.max(0) as usize];
+        let mut redundancy_tmp = [0u8; MAX_REDUNDANCY_BYTES];
+        let redundancy_tmp = &mut redundancy_tmp[..redundancy_bytes.max(0) as usize];
         // Where to copy redundancy_tmp into data[] (offset from data start). 0 = no copy needed.
         let mut redundancy_copy_off: usize = 0;
         if redundancy != 0 && celt_to_silk != 0 {
             (redundant_rng, redundancy_copy_off) = encode_silk_to_celt_redundancy(
                 &mut self.celt_enc,
-                &pcm_buf,
-                &mut redundancy_tmp,
+                pcm_buf,
+                redundancy_tmp,
                 redundancy_bytes,
                 nb_compr_bytes,
                 self.fs,
@@ -3059,13 +3117,16 @@ impl Encoder {
             self.celt_enc.vbr = i32::from(self.use_vbr);
             if self.mode == Mode::Hybrid {
                 if self.use_vbr {
-                    self.set_celt_bitrate(self.bitrate_bps - self.silk_mode.bit_rate);
+                    set_celt_bitrate(
+                        &mut self.celt_enc,
+                        self.bitrate_bps - self.silk_mode.bit_rate,
+                    );
                     self.celt_enc.constrained_vbr = 0;
                 }
             } else if self.use_vbr {
                 self.celt_enc.vbr = 1;
                 self.celt_enc.constrained_vbr = i32::from(self.vbr_constraint);
-                self.set_celt_bitrate(self.bitrate_bps);
+                set_celt_bitrate(&mut self.celt_enc, self.bitrate_bps);
             }
             // With DRED in CBR mode, CELT runs VBR and DRED fills the remaining bytes.
             #[cfg(feature = "dred")]
@@ -3076,7 +3137,7 @@ impl Encoder {
                 if self.mode == Mode::Hybrid {
                     celt_bitrate -= self.silk_mode.bit_rate;
                 }
-                self.set_celt_bitrate(celt_bitrate);
+                set_celt_bitrate(&mut self.celt_enc, celt_bitrate);
             }
             if self
                 .prev_mode
@@ -3086,7 +3147,7 @@ impl Encoder {
                 self.celt_enc.reset();
                 celt_encode_with_ec(
                     &mut self.celt_enc,
-                    &tmp_prefill,
+                    tmp_prefill,
                     self.fs / 400,
                     &mut dummy_0,
                     2,
@@ -3104,7 +3165,7 @@ impl Encoder {
                 }
                 ret = celt_encode_with_ec(
                     &mut self.celt_enc,
-                    &pcm_buf,
+                    pcm_buf,
                     frame_size,
                     &mut [],
                     nb_compr_bytes,
@@ -3141,8 +3202,8 @@ impl Encoder {
         if redundancy != 0 && celt_to_silk == 0 {
             (redundant_rng, redundancy_copy_off) = encode_celt_to_silk_redundancy(
                 &mut self.celt_enc,
-                &pcm_buf,
-                &mut redundancy_tmp,
+                pcm_buf,
+                redundancy_tmp,
                 redundancy_bytes,
                 &mut enc,
                 &mut nb_compr_bytes,
@@ -3221,8 +3282,6 @@ impl Encoder {
         #[cfg(not(feature = "dred"))]
         let apply_padding = !self.use_vbr;
         #[cfg(feature = "dred")]
-        let mut extensions: Vec<crate::opus::extensions::OpusExtensionData> = Vec::new();
-        #[cfg(feature = "dred")]
         {
             use crate::dnn::dred::{
                 config::{
@@ -3274,30 +3333,39 @@ impl Encoder {
                     if dred_bytes > 0 {
                         let total_dred_bytes = dred_bytes + DRED_EXPERIMENTAL_BYTES;
                         debug_assert!(total_dred_bytes <= dred_bytes_left as usize);
-                        extensions.push(crate::opus::extensions::OpusExtensionData {
+                        let extension = OpusExtensionData {
                             id: DRED_EXTENSION_ID,
                             frame: 0,
-                            data: buf[..total_dred_bytes].to_vec(),
-                        });
+                            data: &buf[..total_dred_bytes],
+                        };
+                        let fill = if self.use_vbr {
+                            Fill::Extensions
+                        } else {
+                            Fill::Length
+                        };
+                        ret = self.pad_rp.pad_packet(
+                            data,
+                            ret,
+                            orig_max_data_bytes,
+                            fill,
+                            std::slice::from_ref(&extension),
+                        );
+                        if ret < 0 {
+                            return Err(Error::InternalError);
+                        }
+                        apply_padding = false;
                     }
                 }
             }
         }
-        #[cfg(feature = "dred")]
-        if !extensions.is_empty() {
-            use crate::opus::repacketizer::opus_packet_pad_impl;
-            ret = opus_packet_pad_impl(data, ret, orig_max_data_bytes, !self.use_vbr, &extensions);
-            if ret < 0 {
-                return Err(Error::InternalError);
-            }
-            apply_padding = false;
-        }
         if apply_padding {
-            if pad(
+            if self.pad_rp.pad_packet(
                 &mut data[..orig_max_data_bytes as usize],
-                usize::try_from(ret).unwrap_or_default(),
-            )
-            .is_err()
+                ret,
+                orig_max_data_bytes,
+                Fill::Length,
+                NO_EXTENSIONS,
+            ) < 0
             {
                 return Err(Error::InternalError);
             }
@@ -3320,12 +3388,14 @@ fn opus_encode(
         st.fs,
     )?;
     let vla = (frame_size * st.channels as i32) as usize;
-    let mut in_0: Vec<f32> = vec![0.0; vla];
+    // The scratch leaves the encoder while the encoder reads it.
+    let mut in_0 = std::mem::take(&mut st.pcm_in);
+    grow(&mut in_0, vla);
     for i in 0..(frame_size * st.channels as i32) as usize {
         in_0[i] = 1.0f32 / 32768.0f32 * pcm[i] as i32 as f32;
     }
-    st.encode_native(
-        &in_0,
+    let ret = st.encode_native(
+        &in_0[..vla],
         frame_size,
         data,
         data.len() as i32,
@@ -3336,7 +3406,9 @@ fn opus_encode(
         -2,
         st.channels as i32,
         0,
-    )
+    );
+    st.pcm_in = in_0;
+    ret
 }
 /// Upstream C: src/opus_encoder.c:opus_encode_float
 fn opus_encode_float(
@@ -3384,12 +3456,14 @@ fn opus_encode24(
         st.fs,
     )?;
     let vla = (frame_size * st.channels as i32) as usize;
-    let mut in_0: Vec<f32> = vec![0.0; vla];
+    // The scratch leaves the encoder while the encoder reads it.
+    let mut in_0 = std::mem::take(&mut st.pcm_in);
+    grow(&mut in_0, vla);
     for i in 0..(frame_size * st.channels as i32) as usize {
         in_0[i] = 1.0f32 / 32768.0f32 / 256.0f32 * pcm[i] as f32;
     }
-    st.encode_native(
-        &in_0,
+    let ret = st.encode_native(
+        &in_0[..vla],
         frame_size,
         data,
         data.len() as i32,
@@ -3400,7 +3474,9 @@ fn opus_encode24(
         -2,
         st.channels as i32,
         1,
-    )
+    );
+    st.pcm_in = in_0;
+    ret
 }
 
 #[cfg(test)]
