@@ -33,19 +33,15 @@ pub(crate) const OSCE_CLEAN_SPEC_NUM_BANDS: usize = 64;
 pub(crate) const OSCE_NOISY_SPEC_NUM_BANDS: usize = 18;
 
 pub(crate) const OSCE_NO_PITCH_VALUE: i32 = 7;
-pub(crate) const OSCE_PREEMPH: f32 = 0.85;
-pub(crate) const OSCE_PITCH_HANGOVER: usize = 0;
 
 pub(crate) const OSCE_CLEAN_SPEC_START: usize = 0;
 pub(crate) const OSCE_CLEAN_SPEC_LENGTH: usize = 64;
 pub(crate) const OSCE_NOISY_CEPSTRUM_START: usize = 64;
 pub(crate) const OSCE_NOISY_CEPSTRUM_LENGTH: usize = 18;
 pub(crate) const OSCE_ACORR_START: usize = 82;
-pub(crate) const OSCE_ACORR_LENGTH: usize = 5;
 pub(crate) const OSCE_LTP_START: usize = 87;
 pub(crate) const OSCE_LTP_LENGTH: usize = 5;
 pub(crate) const OSCE_LOG_GAIN_START: usize = 92;
-pub(crate) const OSCE_LOG_GAIN_LENGTH: usize = 1;
 
 pub(crate) const OSCE_METHOD_NONE: i32 = 0;
 pub(crate) const OSCE_METHOD_LACE: i32 = 1;
@@ -85,30 +81,21 @@ pub(crate) const OSCE_BWE_SCRATCH_SIZE: usize =
     320 + 3 * 320 + 2 * OSCE_BWE_FEATURE_DIM + BBWENET_SCRATCH_SIZE;
 
 pub(crate) const BBWENET_FNET_CONV1_OUT_SIZE: usize = 128;
-pub(crate) const BBWENET_FNET_CONV1_IN_SIZE: usize = 114;
 pub(crate) const BBWENET_FNET_CONV1_STATE_SIZE: usize = 114 * 2;
 pub(crate) const BBWENET_FNET_CONV2_OUT_SIZE: usize = 128;
-pub(crate) const BBWENET_FNET_CONV2_IN_SIZE: usize = 128;
 pub(crate) const BBWENET_FNET_CONV2_STATE_SIZE: usize = 128 * 2;
-pub(crate) const BBWENET_FNET_GRU_OUT_SIZE: usize = 128;
 pub(crate) const BBWENET_FNET_GRU_STATE_SIZE: usize = 128;
-pub(crate) const BBWENET_FNET_TCONV_KERNEL_SIZE: usize = 2;
 pub(crate) const BBWENET_FNET_TCONV_STRIDE: usize = 2;
-pub(crate) const BBWENET_FNET_TCONV_IN_CHANNELS: usize = 128;
 pub(crate) const BBWENET_FNET_TCONV_OUT_CHANNELS: usize = 128;
 
 pub(crate) const BBWENET_TDSHAPE1_FEATURE_DIM: usize = 128;
 pub(crate) const BBWENET_TDSHAPE1_FRAME_SIZE: usize = 160;
 pub(crate) const BBWENET_TDSHAPE1_AVG_POOL_K: usize = 8;
-pub(crate) const BBWENET_TDSHAPE1_INNOVATE: usize = 0;
-pub(crate) const BBWENET_TDSHAPE1_POOL_AFTER: usize = 0;
 pub(crate) const BBWENET_TDSHAPE1_INTERPOLATE_K: usize = 2;
 
 pub(crate) const BBWENET_TDSHAPE2_FEATURE_DIM: usize = 128;
 pub(crate) const BBWENET_TDSHAPE2_FRAME_SIZE: usize = 240;
 pub(crate) const BBWENET_TDSHAPE2_AVG_POOL_K: usize = 12;
-pub(crate) const BBWENET_TDSHAPE2_INNOVATE: usize = 0;
-pub(crate) const BBWENET_TDSHAPE2_POOL_AFTER: usize = 0;
 pub(crate) const BBWENET_TDSHAPE2_INTERPOLATE_K: usize = 2;
 
 pub(crate) const BBWENET_AF1_FILTER_GAIN_A: f32 = 1.381551;
@@ -120,8 +107,6 @@ pub(crate) const BBWENET_AF1_LEFT_PADDING: usize = 15;
 pub(crate) const BBWENET_AF1_OVERLAP_SIZE: usize = 40;
 pub(crate) const BBWENET_AF1_IN_CHANNELS: usize = 1;
 pub(crate) const BBWENET_AF1_OUT_CHANNELS: usize = 3;
-pub(crate) const BBWENET_AF1_NORM_P: usize = 2;
-pub(crate) const BBWENET_AF1_FEATURE_DIM: usize = 128;
 
 pub(crate) const BBWENET_AF2_FILTER_GAIN_A: f32 = 1.381551;
 pub(crate) const BBWENET_AF2_FILTER_GAIN_B: f32 = 0.0;
@@ -132,8 +117,6 @@ pub(crate) const BBWENET_AF2_LEFT_PADDING: usize = 31;
 pub(crate) const BBWENET_AF2_OVERLAP_SIZE: usize = 80;
 pub(crate) const BBWENET_AF2_IN_CHANNELS: usize = 3;
 pub(crate) const BBWENET_AF2_OUT_CHANNELS: usize = 3;
-pub(crate) const BBWENET_AF2_NORM_P: usize = 2;
-pub(crate) const BBWENET_AF2_FEATURE_DIM: usize = 128;
 
 pub(crate) const BBWENET_AF3_FILTER_GAIN_A: f32 = 1.381551;
 pub(crate) const BBWENET_AF3_FILTER_GAIN_B: f32 = 0.0;
@@ -144,8 +127,6 @@ pub(crate) const BBWENET_AF3_LEFT_PADDING: usize = 15;
 pub(crate) const BBWENET_AF3_OVERLAP_SIZE: usize = 120;
 pub(crate) const BBWENET_AF3_IN_CHANNELS: usize = 3;
 pub(crate) const BBWENET_AF3_OUT_CHANNELS: usize = 1;
-pub(crate) const BBWENET_AF3_NORM_P: usize = 2;
-pub(crate) const BBWENET_AF3_FEATURE_DIM: usize = 128;
 
 const OSCE_SPEC_WINDOW_SIZE: usize = 320;
 const OSCE_SPEC_NUM_FREQS: usize = 161;
@@ -156,7 +137,6 @@ pub(crate) const LACE_PREEMPH: f32 = 0.85;
 pub const LACE_FRAME_SIZE: usize = 80;
 pub const LACE_OVERLAP_SIZE: usize = 40;
 pub(crate) const LACE_NUM_FEATURES: usize = 93;
-pub(crate) const LACE_PITCH_MAX: usize = 300;
 pub(crate) const LACE_PITCH_EMBEDDING_DIM: usize = 64;
 pub(crate) const LACE_NUMBITS_RANGE_LOW: f32 = 50.0;
 pub(crate) const LACE_NUMBITS_RANGE_HIGH: f32 = 650.0;
@@ -200,7 +180,6 @@ pub(crate) const NOLACE_PREEMPH: f32 = 0.85;
 pub const NOLACE_FRAME_SIZE: usize = 80;
 pub const NOLACE_OVERLAP_SIZE: usize = 40;
 pub(crate) const NOLACE_NUM_FEATURES: usize = 93;
-pub(crate) const NOLACE_PITCH_MAX: usize = 300;
 pub(crate) const NOLACE_PITCH_EMBEDDING_DIM: usize = 64;
 pub(crate) const NOLACE_NUMBITS_RANGE_LOW: f32 = 50.0;
 pub(crate) const NOLACE_NUMBITS_RANGE_HIGH: f32 = 650.0;

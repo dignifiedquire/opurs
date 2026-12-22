@@ -367,26 +367,6 @@ pub(crate) fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32]
     }
 }
 
-/// Gated activation: out = input * activation(W*input).
-///
-/// Upstream C: dnn/nnet.h:compute_gated_activation
-pub(crate) fn compute_gated_activation(
-    layer: &LinearLayer,
-    output: &mut [f32],
-    input: &[f32],
-    activation: i32,
-    arch: Arch,
-) {
-    debug_assert!(layer.nb_inputs == layer.nb_outputs);
-    let n = layer.nb_outputs;
-    // The gate goes into `output` first. The product is commutative, so this matches C.
-    compute_linear(layer, output, input, arch);
-    compute_activation_inplace(output, n, activation, arch);
-    for i in 0..n {
-        output[i] *= input[i];
-    }
-}
-
 const MAX_CONV_INPUTS_ALL: usize = 1536; // DRED_MAX_CONV_INPUTS
 
 /// The widest GRU, the PLC model's.
@@ -1155,48 +1135,6 @@ mod tests {
             out.extend_from_slice(&v.to_le_bytes());
         }
         out
-    }
-
-    fn test_identity_linear_layer(size: usize) -> LinearLayer {
-        let mut weights = vec![0.0f32; size * size];
-        for i in 0..size {
-            weights[i * size + i] = 1.0;
-        }
-        LinearLayer {
-            nb_inputs: size,
-            nb_outputs: size,
-            float_weights: weights,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn test_compute_gated_activation_matches_glu_for_sigmoid() {
-        let layer = test_identity_linear_layer(3);
-        let input = [1.5f32, -0.5, 0.25];
-        let mut glu_out = [0.0f32; 3];
-        let mut gate_out = [0.0f32; 3];
-        compute_glu(&layer, &mut glu_out, &input, Arch::default());
-        compute_gated_activation(
-            &layer,
-            &mut gate_out,
-            &input,
-            ACTIVATION_SIGMOID,
-            Arch::default(),
-        );
-        for i in 0..glu_out.len() {
-            assert!((glu_out[i] - gate_out[i]).abs() < 1e-6);
-        }
-    }
-
-    #[test]
-    fn test_compute_gated_activation_linear() {
-        let layer = test_identity_linear_layer(2);
-        let input = [1.5f32, -0.5];
-        let mut out = [0.0f32; 2];
-        compute_gated_activation(&layer, &mut out, &input, ACTIVATION_LINEAR, Arch::default());
-        assert!((out[0] - 2.25).abs() < 1e-6);
-        assert!((out[1] - 0.25).abs() < 1e-6);
     }
 
     fn setup_sparse_index(values: &[i32]) -> Vec<WeightArray> {

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use super::{
-    freq::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS},
+    freq::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS, NB_FEATURES},
     nnet::*,
     pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD},
     weights::load_weights,
@@ -50,7 +50,6 @@ pub const FARGAN_FRAME_SIZE: usize = FARGAN_NB_SUBFRAMES * FARGAN_SUBFRAME_SIZE;
 const FARGAN_COND_SIZE: usize = COND_NET_FDENSE2_OUT_SIZE / FARGAN_NB_SUBFRAMES;
 const FARGAN_DEEMPHASIS: f32 = 0.85;
 
-const NB_FEATURES: usize = 20;
 const SIG_NET_INPUT_SIZE: usize = FARGAN_COND_SIZE + 2 * FARGAN_SUBFRAME_SIZE + 4;
 
 // --- Model ---

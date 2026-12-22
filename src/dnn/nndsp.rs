@@ -19,7 +19,6 @@ pub(crate) const ADACONV_MAX_OVERLAP_SIZE: usize = 120;
 pub const ADACOMB_MAX_LAG: usize = 300;
 pub const ADACOMB_MAX_KERNEL_SIZE: usize = 16;
 pub const ADACOMB_MAX_FRAME_SIZE: usize = 80;
-pub(crate) const ADACOMB_MAX_OVERLAP_SIZE: usize = 40;
 
 pub(crate) const ADASHAPE_MAX_INPUT_DIM: usize = 512;
 pub(crate) const ADASHAPE_MAX_FRAME_SIZE: usize = 240;

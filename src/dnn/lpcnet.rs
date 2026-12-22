@@ -25,7 +25,6 @@ use crate::{
 
 // Keep float literals aligned with upstream C constants.
 
-const NB_FEATURES: usize = 20;
 pub(crate) const NB_TOTAL_FEATURES: usize = 36;
 
 const PITCH_FRAME_SIZE: usize = 320;
@@ -454,26 +453,6 @@ pub(crate) fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arc
 
     st.features[NB_BANDS] = st.dnn_pitch;
     st.features[NB_BANDS + 1] = frame_corr - 0.5;
-}
-
-/// Compute features from int16 PCM.
-///
-/// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features
-pub(crate) fn lpcnet_compute_single_frame_features(
-    st: &mut LPCNetEncState,
-    pcm: &[i16],
-    features: &mut [f32],
-    arch: Arch,
-) {
-    let mut x = [0.0f32; FRAME_SIZE];
-    for i in 0..FRAME_SIZE {
-        x[i] = pcm[i] as f32;
-    }
-    // In-place preemphasis: C does preemphasis(x, mem, x, coef, N)
-    let tmp = x;
-    preemphasis(&mut x, &mut st.mem_preemph, &tmp, PREEMPHASIS, FRAME_SIZE);
-    compute_frame_features(st, &x, arch);
-    features[..NB_TOTAL_FEATURES].copy_from_slice(&st.features[..NB_TOTAL_FEATURES]);
 }
 
 /// Compute features from float PCM.
