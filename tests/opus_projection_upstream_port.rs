@@ -7,7 +7,8 @@ mod test_common;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use opurs::{
-    Application, Bitrate, MappingMatrix, OpusProjectionDecoder, OpusProjectionEncoder, SampleRate,
+    Application, Bitrate, Input, SampleRate, internals::MappingMatrix, multistream::MappingFamily,
+    projection,
 };
 use rand_core::Rng;
 use test_common::TestRng;
@@ -180,40 +181,28 @@ fn projection_channels_valid(channels: i32) -> bool {
 fn projection_upstream_creation_arguments() {
     let _guard = test_guard();
 
-    for channels in 0..=254i32 {
-        let mut streams = -1i32;
-        let mut coupled_streams = -1i32;
-
-        let is_projection_valid = match OpusProjectionEncoder::new(
+    for channels in 0..=254u8 {
+        let is_projection_valid = match projection::Encoder::new(
             SampleRate::Hz48000,
             channels,
-            3,
-            &mut streams,
-            &mut coupled_streams,
+            MappingFamily::AmbisonicsProjection,
             Application::Audio,
         ) {
             Ok(enc) => {
-                let matrix_size = enc.demixing_matrix_size();
-                assert!(matrix_size > 0, "demixing matrix size must be positive");
-                let mut matrix = vec![0u8; matrix_size as usize];
-                enc.copy_demixing_matrix(&mut matrix)
-                    .expect("copy demixing matrix");
-                OpusProjectionDecoder::new(
-                    SampleRate::Hz48000,
-                    channels,
-                    streams,
-                    coupled_streams,
-                    &matrix,
-                )
-                .is_ok()
+                let matrix = enc.demixing_matrix();
+                assert!(
+                    !matrix.as_bytes().is_empty(),
+                    "demixing matrix size must be positive"
+                );
+                projection::Decoder::new(SampleRate::Hz48000, enc.layout(), &matrix).is_ok()
             }
             Err(_) => false,
         };
 
-        let is_channels_valid = projection_channels_valid(channels);
+        let is_channels_valid = projection_channels_valid(i32::from(channels));
         assert_eq!(
             is_channels_valid, is_projection_valid,
-            "creation-argument mismatch: channels={channels}, streams={streams}, coupled={coupled_streams}"
+            "creation-argument mismatch: channels={channels}"
         );
     }
 }
@@ -262,31 +251,27 @@ fn projection_generate_music(buf: &mut [i16], len: usize, channels: usize, rng: 
 fn projection_upstream_encode_decode_pipeline() {
     let _guard = test_guard();
 
-    let channels = 18i32;
-    let mut streams = -1i32;
-    let mut coupled = -1i32;
-    let mut enc = OpusProjectionEncoder::new(
+    let channels = 18u8;
+    let mut enc = projection::Encoder::new(
         SampleRate::Hz48000,
         channels,
-        3,
-        &mut streams,
-        &mut coupled,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("projection encoder create");
 
-    let bitrate_bps = (64 * 18) * 1000 * (streams + coupled);
+    let coded_channels = enc.layout().streams() + enc.layout().coupled_streams();
+    let bitrate_bps = (64 * 18) * 1000 * coded_channels as i32;
     enc.set_bitrate(Bitrate::try_from(bitrate_bps).unwrap());
 
-    let matrix_size = enc.demixing_matrix_size();
-    assert!(matrix_size > 0, "demixing matrix size must be positive");
-    let mut matrix = vec![0u8; matrix_size as usize];
-    enc.copy_demixing_matrix(&mut matrix)
-        .expect("copy demixing matrix");
+    let matrix = enc.demixing_matrix();
+    assert!(
+        !matrix.as_bytes().is_empty(),
+        "demixing matrix size must be positive"
+    );
 
-    let mut dec =
-        OpusProjectionDecoder::new(SampleRate::Hz48000, channels, streams, coupled, &matrix)
-            .expect("projection decoder create");
+    let mut dec = projection::Decoder::new(SampleRate::Hz48000, enc.layout(), &matrix)
+        .expect("projection decoder create");
 
     let mut rng = TestRng::new(0);
     let mut buffer_in = vec![0i16; BUFFER_SIZE * channels as usize];
@@ -294,7 +279,7 @@ fn projection_upstream_encode_decode_pipeline() {
 
     let mut packet = vec![0u8; MAX_DATA_BYTES];
     let len = enc
-        .encode(&buffer_in, BUFFER_SIZE as i32, &mut packet)
+        .encode(&buffer_in, &mut packet)
         .expect("opus_projection_encode failed");
     assert!(
         len > 0 && len <= MAX_DATA_BYTES,
@@ -303,12 +288,7 @@ fn projection_upstream_encode_decode_pipeline() {
 
     let mut buffer_out = vec![0i16; MAX_FRAME_SAMPLES * channels as usize];
     let out_samples = dec
-        .decode(
-            &packet[..len],
-            &mut buffer_out,
-            MAX_FRAME_SAMPLES as i32,
-            false,
-        )
+        .decode(Input::Packet(&packet[..len]), &mut buffer_out)
         .unwrap();
     assert_eq!(out_samples, BUFFER_SIZE);
 }

@@ -128,12 +128,14 @@ mod rust_backend {
     use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED};
     #[cfg(feature = "qext")]
     use opurs::Qext;
+    #[cfg(feature = "dred")]
+    use opurs::dred::{Dred, DredDecoder, Processing};
     use opurs::{
         Application, Bitrate, Channels, Decoder, Dtx, Encoder, Error, Extensions, InbandFec, Input,
-        OpusMSDecoder, OpusMSEncoder, RateControl, SampleRate, packet::Packet,
+        RateControl, SampleRate,
+        multistream::{self, Layout},
+        packet::Packet,
     };
-    #[cfg(feature = "dred")]
-    use opurs::{OpusDRED, OpusDREDDecoder};
 
     pub struct RustLibopusBackend;
 
@@ -164,6 +166,24 @@ mod rust_backend {
         }
     }
 
+    /// Returns the multistream layout of C's layout arguments, or the error C returns for them.
+    fn ms_layout(
+        channels: i32,
+        streams: i32,
+        coupled_streams: i32,
+        mapping: &[u8],
+    ) -> Result<Layout, i32> {
+        let (Ok(channels), Ok(streams), Ok(coupled_streams)) = (
+            usize::try_from(channels),
+            u8::try_from(streams),
+            u8::try_from(coupled_streams),
+        ) else {
+            return Err(i32::from(Error::BadArg));
+        };
+        let mapping = mapping.get(..channels).ok_or(i32::from(Error::BadArg))?;
+        Layout::new(streams, coupled_streams, mapping).map_err(i32::from)
+    }
+
     /// Returns the VBR mode `OPUS_SET_VBR_CONSTRAINT(value)` selects.
     fn select_constraint(value: i32) -> RateControl {
         if value == 0 {
@@ -176,12 +196,12 @@ mod rust_backend {
     impl super::OpusBackendTrait for RustLibopusBackend {
         type Encoder = Box<Encoder>;
         type Decoder = Box<Decoder>;
-        type MSEncoder = Box<OpusMSEncoder>;
-        type MSDecoder = Box<OpusMSDecoder>;
+        type MSEncoder = Box<multistream::Encoder>;
+        type MSDecoder = Box<multistream::Decoder>;
         #[cfg(feature = "dred")]
-        type DredDecoder = OpusDREDDecoder;
+        type DredDecoder = DredDecoder;
         #[cfg(feature = "dred")]
-        type DredState = OpusDRED;
+        type DredState = Dred;
 
         fn opus_encoder_create(
             fs: i32,
@@ -402,13 +422,7 @@ mod rust_backend {
 
         #[cfg(feature = "dred")]
         fn dred_decoder_create() -> Result<Self::DredDecoder, i32> {
-            #[cfg(feature = "builtin-weights")]
-            return opurs::OpusDREDDecoder::create().map_err(i32::from);
-            // C built with a weights file also returns a decoder without a model.
-            #[cfg(not(feature = "builtin-weights"))]
-            {
-                Ok(opurs::OpusDREDDecoder::new())
-            }
+            DredDecoder::new().map_err(i32::from)
         }
 
         #[cfg(feature = "dred")]
@@ -418,7 +432,7 @@ mod rust_backend {
 
         #[cfg(feature = "dred")]
         fn dred_alloc() -> Result<Self::DredState, i32> {
-            Ok(opurs::OpusDRED::new())
+            Ok(Dred::new())
         }
 
         #[cfg(feature = "dred")]
@@ -426,28 +440,18 @@ mod rust_backend {
 
         #[cfg(feature = "dred")]
         fn dred_load_dnn_weights(st: &mut Self::DredDecoder) -> Result<(), i32> {
-            #[cfg(feature = "builtin-weights")]
-            {
-                if st.load_dnn_weights() {
-                    Ok(())
-                } else {
-                    Err(OPUS_UNIMPLEMENTED)
-                }
-            }
-            #[cfg(not(feature = "builtin-weights"))]
-            {
-                let _ = st;
+            // `DredDecoder::new` loads the built-in model when there is one.
+            let _ = st;
+            if cfg!(feature = "builtin-weights") {
+                Ok(())
+            } else {
                 Err(OPUS_UNIMPLEMENTED)
             }
         }
 
         #[cfg(feature = "dred")]
         fn dred_set_dnn_blob(st: &mut Self::DredDecoder, data: &[u8]) -> Result<(), i32> {
-            if st.set_dnn_blob(data) {
-                Ok(())
-            } else {
-                Err(OPUS_UNIMPLEMENTED)
-            }
+            st.set_dnn_blob(data).map_err(i32::from)
         }
 
         #[cfg(feature = "dred")]
@@ -459,14 +463,19 @@ mod rust_backend {
             sampling_rate: i32,
             dred_end: &mut i32,
         ) -> i32 {
-            dred_dec.parse(
-                dred,
-                data,
-                max_dred_samples,
-                sampling_rate,
-                Some(dred_end),
-                false,
-            )
+            let (Ok(max_samples), Ok(rate)) = (
+                usize::try_from(max_dred_samples),
+                SampleRate::try_from(sampling_rate),
+            ) else {
+                return i32::from(Error::BadArg);
+            };
+            match dred_dec.parse(data, max_samples, rate, Processing::Now, dred) {
+                Ok(span) => {
+                    *dred_end = span.end as i32;
+                    span.available as i32
+                }
+                Err(e) => i32::from(e),
+            }
         }
 
         #[cfg(feature = "dred")]
@@ -477,10 +486,13 @@ mod rust_backend {
             pcm: &mut [i32],
             frame_size: i32,
         ) -> i32 {
-            let Some(pcm) = slice_frame(pcm, frame_size, dec.channels()) else {
+            let (Some(pcm), Ok(offset)) = (
+                slice_frame(pcm, frame_size, dec.channels()),
+                usize::try_from(dred_offset),
+            ) else {
                 return i32::from(Error::BadArg);
             };
-            match dec.decode_dred24(dred, dred_offset, pcm) {
+            match dec.decode_dred24(dred, offset, pcm) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }
@@ -496,16 +508,10 @@ mod rust_backend {
         ) -> Result<Self::MSEncoder, i32> {
             let sample_rate = SampleRate::try_from(fs).map_err(i32::from)?;
             let application = Application::try_from(application).map_err(i32::from)?;
-            OpusMSEncoder::new(
-                sample_rate,
-                channels,
-                streams,
-                coupled_streams,
-                mapping,
-                application,
-            )
-            .map(Box::new)
-            .map_err(|e| e.into())
+            let layout = ms_layout(channels, streams, coupled_streams, mapping)?;
+            multistream::Encoder::new(sample_rate, &layout, application)
+                .map(Box::new)
+                .map_err(|e| e.into())
         }
 
         fn ms_enc_set_bitrate(st: &mut Self::MSEncoder, val: i32) {
@@ -581,7 +587,7 @@ mod rust_backend {
         }
 
         fn ms_enc_get_lookahead(st: &mut Self::MSEncoder) -> i32 {
-            st.lookahead()
+            st.lookahead() as i32
         }
 
         fn ms_enc_get_final_range(st: &mut Self::MSEncoder) -> u32 {
@@ -594,8 +600,8 @@ mod rust_backend {
             frame_size: i32,
             data: &mut [u8],
         ) -> i32 {
-            let frame_samples = frame_size as usize * st.layout().channels() as usize;
-            match st.encode(&pcm[..frame_samples], frame_size, data) {
+            let frame_samples = frame_size as usize * st.layout().channels();
+            match st.encode(&pcm[..frame_samples], data) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }
@@ -611,7 +617,8 @@ mod rust_backend {
             mapping: &[u8],
         ) -> Result<Self::MSDecoder, i32> {
             let sample_rate = SampleRate::try_from(fs).map_err(i32::from)?;
-            OpusMSDecoder::new(sample_rate, channels, streams, coupled_streams, mapping)
+            let layout = ms_layout(channels, streams, coupled_streams, mapping)?;
+            multistream::Decoder::new(sample_rate, &layout)
                 .map(Box::new)
                 .map_err(|e| e.into())
         }
@@ -623,7 +630,18 @@ mod rust_backend {
             frame_size: i32,
             decode_fec: i32,
         ) -> i32 {
-            match st.decode(data, pcm, frame_size, decode_fec != 0) {
+            let input = match (decode_fec != 0, data.is_empty()) {
+                (true, _) => Input::Fec(data),
+                (false, true) => Input::Lost,
+                (false, false) => Input::Packet(data),
+            };
+            let len = usize::try_from(frame_size)
+                .ok()
+                .and_then(|frame_size| frame_size.checked_mul(st.layout().channels()));
+            let Some(pcm) = len.and_then(|len| pcm.get_mut(..len)) else {
+                return i32::from(Error::BadArg);
+            };
+            match st.decode(input, pcm) {
                 Ok(n) => n as i32,
                 Err(e) => i32::from(e),
             }
@@ -634,11 +652,16 @@ mod rust_backend {
         }
 
         fn ms_dec_set_ignore_extensions(st: &mut Self::MSDecoder, val: i32) {
-            st.set_extensions(if val != 0 {
+            let extensions = if val != 0 {
                 Extensions::Disabled
             } else {
                 Extensions::Enabled
-            });
+            };
+            for stream in 0..st.layout().streams() {
+                if let Some(decoder) = st.stream_mut(stream) {
+                    decoder.set_extensions(extensions);
+                }
+            }
         }
 
         fn opus_multistream_decoder_destroy(_st: Self::MSDecoder) {}

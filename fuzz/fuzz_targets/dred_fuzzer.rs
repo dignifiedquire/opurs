@@ -13,11 +13,10 @@ use libfuzzer_sys::{
 };
 use opurs::{
     Channels, SampleRate,
+    dred::Processing,
     internals::{OpusExtensionData, opus_packet_pad_impl},
 };
-use opurs_tools::parity::{
-    self, DecoderOp, DecoderPair, DredFeatureDecode, PacketPart, SampleFormat,
-};
+use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
 const SAMPLE_RATES: [SampleRate; 6] = [
     SampleRate::Hz8000,
@@ -27,12 +26,12 @@ const SAMPLE_RATES: [SampleRate; 6] = [
     SampleRate::Hz48000,
     SampleRate::Hz96000,
 ];
-/// Rates of `max_dred_samples` and of the offsets a parse returns.
-const DRED_RATES: [i32; 5] = [8_000, 16_000, 44_100, 48_000, 96_000];
 const FORMATS: [SampleFormat; 3] = [SampleFormat::I16, SampleFormat::I24, SampleFormat::F32];
 const MAX_OPS: usize = 16;
 const MAX_FRAME_BYTES: usize = 120;
 const MAX_DRED_BYTES: usize = 600;
+/// The largest `max_dred_samples` and `dred_offset` C takes as an `opus_int32`.
+const C_INT_MAX: usize = i32::MAX as usize;
 // The extension id and header of DRED in libopus 1.6.1, from dnn/dred_config.h.
 const DRED_EXTENSION_ID: i32 = 126;
 const DRED_HEADER: [u8; 2] = [b'D', 12];
@@ -78,23 +77,23 @@ fn run(u: &mut Unstructured) -> Result<()> {
             3 | 4 => DecoderOp::DredParse {
                 packet: packet.clone(),
                 max_dred_samples: if u.ratio(1, 8)? {
-                    u.arbitrary()?
+                    u.int_in_range(0..=C_INT_MAX)?
                 } else {
-                    u.int_in_range(-1_000..=200_000)?
+                    u.int_in_range(0..=200_000)?
                 },
-                sampling_rate: *u.choose(&DRED_RATES)?,
-                feature_decode: if u.arbitrary()? {
-                    DredFeatureDecode::Later
+                sampling_rate: *u.choose(&SAMPLE_RATES)?,
+                processing: if u.arbitrary()? {
+                    Processing::Deferred
                 } else {
-                    DredFeatureDecode::AtParse
+                    Processing::Now
                 },
             },
             5 => DecoderOp::DredProcess,
             _ => DecoderOp::DredDecode {
                 dred_offset: if u.ratio(1, 8)? {
-                    u.arbitrary()?
+                    u.int_in_range(0..=C_INT_MAX)?
                 } else {
-                    u.int_in_range(-100_000..=200_000)?
+                    u.int_in_range(0..=200_000)?
                 },
                 format: *u.choose(&FORMATS)?,
                 frame_size: clamp_to_u16(u.int_in_range(1..=48)? * unit),

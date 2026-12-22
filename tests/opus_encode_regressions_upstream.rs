@@ -6,8 +6,9 @@ mod test_common;
 
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Encoder, InbandFec, LsbDepth,
-    OpusMSEncoder, OpusProjectionEncoder, PacketLoss, PhaseInversion, Prediction, RateControl,
-    SampleRate, Signal,
+    PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
+    multistream::{self, Layout, MappingFamily},
+    projection,
 };
 use rand_core::Rng;
 use test_common::TestRng;
@@ -37,16 +38,10 @@ fn mostly_constant_pcm_i16(samples: usize, base: i16, seed: u32) -> Vec<i16> {
 /// Upstream C: tests/opus_encode_regressions.c:mscbr_encode_fail10
 #[test]
 fn regression_mscbr_encode_fail10() {
-    let mapping = identity_mapping(255);
-    let mut enc = OpusMSEncoder::new(
-        SampleRate::Hz8000,
-        255,
-        254,
-        1,
-        &mapping,
-        Application::RestrictedLowDelay,
-    )
-    .expect("multistream encoder create failed");
+    let layout = Layout::new(254, 1, &identity_mapping(255)).expect("layout");
+    let mut enc =
+        multistream::Encoder::new(SampleRate::Hz8000, &layout, Application::RestrictedLowDelay)
+            .expect("multistream encoder create failed");
 
     enc.set_signal(Some(Signal::Voice));
     enc.set_rate_control(RateControl::Cbr);
@@ -64,7 +59,7 @@ fn regression_mscbr_encode_fail10() {
 
     let pcm = vec![0i16; 20 * 255];
     let mut data = vec![0u8; 627_300];
-    let data_len = enc.encode(&pcm, 20, &mut data).expect("encode failed");
+    let data_len = enc.encode(&pcm, &mut data).expect("encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
         "expected positive packet length in range, got {data_len}"
@@ -74,16 +69,10 @@ fn regression_mscbr_encode_fail10() {
 /// Upstream C: tests/opus_encode_regressions.c:mscbr_encode_fail
 #[test]
 fn regression_mscbr_encode_fail() {
-    let mapping = identity_mapping(192);
-    let mut enc = OpusMSEncoder::new(
-        SampleRate::Hz8000,
-        192,
-        189,
-        3,
-        &mapping,
-        Application::RestrictedLowDelay,
-    )
-    .expect("multistream encoder create failed");
+    let layout = Layout::new(189, 3, &identity_mapping(192)).expect("layout");
+    let mut enc =
+        multistream::Encoder::new(SampleRate::Hz8000, &layout, Application::RestrictedLowDelay)
+            .expect("multistream encoder create failed");
 
     enc.set_signal(Some(Signal::Music));
     enc.set_rate_control(RateControl::Cbr);
@@ -101,7 +90,7 @@ fn regression_mscbr_encode_fail() {
 
     let pcm = vec![0i16; 20 * 192];
     let mut data = vec![0u8; 472_320];
-    let data_len = enc.encode(&pcm, 20, &mut data).expect("encode failed");
+    let data_len = enc.encode(&pcm, &mut data).expect("encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
         "expected positive packet length in range, got {data_len}"
@@ -129,14 +118,10 @@ fn regression_analysis_overflow() {
 /// Upstream C: tests/opus_encode_regressions.c:projection_overflow2
 #[test]
 fn regression_projection_overflow2() {
-    let mut streams = 0i32;
-    let mut coupled_streams = 0i32;
-    let mut enc = OpusProjectionEncoder::new(
+    let mut enc = projection::Encoder::new(
         SampleRate::Hz12000,
         9,
-        3,
-        &mut streams,
-        &mut coupled_streams,
+        MappingFamily::AmbisonicsProjection,
         Application::RestrictedLowDelay,
     )
     .expect("projection encoder create failed");
@@ -147,7 +132,7 @@ fn regression_projection_overflow2() {
     pcm[n - 1] = -8e9;
     let mut data = [0u8; 480];
     let data_len = enc
-        .encode_float(&pcm, 30, &mut data)
+        .encode_float(&pcm, &mut data)
         .expect("encode_float failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
@@ -158,14 +143,10 @@ fn regression_projection_overflow2() {
 /// Upstream C: tests/opus_encode_regressions.c:projection_overflow3
 #[test]
 fn regression_projection_overflow3() {
-    let mut streams = 0i32;
-    let mut coupled_streams = 0i32;
-    let mut enc = OpusProjectionEncoder::new(
+    let mut enc = projection::Encoder::new(
         SampleRate::Hz24000,
         4,
-        3,
-        &mut streams,
-        &mut coupled_streams,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("projection encoder create failed");
@@ -173,7 +154,7 @@ fn regression_projection_overflow3() {
     let mut pcm = vec![-1e38f32; 60 * 4];
     let mut data = [0u8; 500];
     let data_len = enc
-        .encode_float(&pcm, 60, &mut data)
+        .encode_float(&pcm, &mut data)
         .expect("encode_float failed");
     assert!(
         data_len >= 5 && data_len <= data.len(),
@@ -183,7 +164,7 @@ fn regression_projection_overflow3() {
 
     pcm.fill(1e38f32);
     let data_len = enc
-        .encode_float(&pcm, 60, &mut data)
+        .encode_float(&pcm, &mut data)
         .expect("encode_float failed");
     assert!(
         data_len >= 5 && data_len <= data.len(),
@@ -240,16 +221,10 @@ fn regression_qext_repacketize_fail() {
 /// Upstream C: tests/opus_encode_regressions.c:celt_ec_internal_error
 #[test]
 fn regression_celt_ec_internal_error() {
-    let mut streams = 0i32;
-    let mut coupled_streams = 0i32;
-    let mut mapping = vec![0u8; 1];
-    let mut enc = OpusMSEncoder::create_surround(
+    let mut enc = multistream::Encoder::surround(
         SampleRate::Hz16000,
         1,
-        1,
-        &mut streams,
-        &mut coupled_streams,
-        &mut mapping,
+        MappingFamily::Vorbis,
         Application::Voip,
     )
     .expect("surround encoder create failed");
@@ -269,9 +244,7 @@ fn regression_celt_ec_internal_error() {
 
     let mut data = vec![0u8; 2460];
     let pcm0 = patterned_pcm_i16(320, 0x1234_5678);
-    let data_len = enc
-        .encode(&pcm0, 320, &mut data)
-        .expect("first encode failed");
+    let data_len = enc.encode(&pcm0, &mut data).expect("first encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
         "first encode expected packet length in range, got {data_len}"
@@ -297,7 +270,7 @@ fn regression_celt_ec_internal_error() {
             pcm[mid] = 25_600;
         }
         let data_len = enc
-            .encode(&pcm, 160, &mut data)
+            .encode(&pcm, &mut data)
             .expect("iteration encode failed");
         assert!(
             data_len > 0 && data_len <= data.len(),
@@ -319,7 +292,7 @@ fn regression_celt_ec_internal_error() {
     enc.set_bitrate(Bitrate::BitsPerSecond(21_425));
     let pcm_last = patterned_pcm_i16(40, 0xCAFE_BABE);
     let data_len = enc
-        .encode(&pcm_last, 40, &mut data)
+        .encode(&pcm_last, &mut data)
         .expect("final encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
@@ -330,16 +303,10 @@ fn regression_celt_ec_internal_error() {
 /// Upstream C: tests/opus_encode_regressions.c:surround_analysis_uninit
 #[test]
 fn regression_surround_analysis_uninit() {
-    let mut streams = 0i32;
-    let mut coupled_streams = 0i32;
-    let mut mapping = vec![0u8; 3];
-    let mut enc = OpusMSEncoder::create_surround(
+    let mut enc = multistream::Encoder::surround(
         SampleRate::Hz24000,
         3,
-        1,
-        &mut streams,
-        &mut coupled_streams,
-        &mut mapping,
+        MappingFamily::Vorbis,
         Application::Audio,
     )
     .expect("surround encoder create failed");
@@ -359,9 +326,7 @@ fn regression_surround_analysis_uninit() {
 
     let mut data = vec![0u8; 7380];
     let pcm0 = patterned_pcm_i16(960 * 3, 0x00C0_FFEE);
-    let data_len = enc
-        .encode(&pcm0, 960, &mut data)
-        .expect("first encode failed");
+    let data_len = enc.encode(&pcm0, &mut data).expect("first encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
         "first encode expected packet length in range, got {data_len}"
@@ -382,9 +347,7 @@ fn regression_surround_analysis_uninit() {
     enc.set_bitrate(Bitrate::BitsPerSecond(775_410));
 
     let pcm1 = mostly_constant_pcm_i16(1440 * 3, -13365, 0x0BAD_F00D);
-    let data_len = enc
-        .encode(&pcm1, 1440, &mut data)
-        .expect("second encode failed");
+    let data_len = enc.encode(&pcm1, &mut data).expect("second encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
         "second encode expected packet length in range, got {data_len}"
@@ -406,14 +369,10 @@ fn regression_projection_overflow() {
 #[cfg(feature = "qext")]
 #[test]
 fn regression_projection_overflow() {
-    let mut streams = 0i32;
-    let mut coupled_streams = 0i32;
-    let mut enc = OpusProjectionEncoder::new(
+    let mut enc = projection::Encoder::new(
         SampleRate::Hz96000,
         36,
-        3,
-        &mut streams,
-        &mut coupled_streams,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("projection encoder create failed");
@@ -421,7 +380,7 @@ fn regression_projection_overflow() {
 
     let pcm = patterned_pcm_i16(1920 * 36, 0xDEAD_BEEF);
     let mut data = vec![0u8; 10_000];
-    let data_len = enc.encode(&pcm, 1920, &mut data).expect("encode failed");
+    let data_len = enc.encode(&pcm, &mut data).expect("encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
         "expected packet length in range, got {data_len}"
@@ -432,14 +391,10 @@ fn regression_projection_overflow() {
 #[cfg(feature = "qext")]
 #[test]
 fn regression_projection_overflow4() {
-    let mut streams = 0i32;
-    let mut coupled_streams = 0i32;
-    let mut enc = OpusProjectionEncoder::new(
+    let mut enc = projection::Encoder::new(
         SampleRate::Hz96000,
         36,
-        3,
-        &mut streams,
-        &mut coupled_streams,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("projection encoder create failed");
@@ -448,7 +403,7 @@ fn regression_projection_overflow4() {
 
     let pcm = mostly_constant_pcm_i16(480 * 36, -32640, 0xBADC_0FFE);
     let mut data = vec![0u8; 1000];
-    let data_len = enc.encode(&pcm, 480, &mut data).expect("encode failed");
+    let data_len = enc.encode(&pcm, &mut data).expect("encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
         "expected packet length in range, got {data_len}"
@@ -459,23 +414,17 @@ fn regression_projection_overflow4() {
 #[cfg(all(feature = "qext", feature = "dred"))]
 #[test]
 fn regression_qext_dred_combination() {
-    let mut streams = 0i32;
-    let mut coupled_streams = 0i32;
-    let mut mapping = vec![0u8; 5];
-    let mut enc = OpusMSEncoder::create_surround(
+    let mut enc = multistream::Encoder::surround(
         SampleRate::Hz16000,
         5,
-        1,
-        &mut streams,
-        &mut coupled_streams,
-        &mut mapping,
+        MappingFamily::Vorbis,
         Application::Voip,
     )
     .expect("surround encoder create failed");
     enc.set_complexity(Complexity::try_from(3).unwrap());
     enc.set_packet_loss_perc(PacketLoss::try_from(12).unwrap());
     enc.set_qext(opurs::Qext::Enabled);
-    if let Ok(stream_enc) = enc.encoder_state_mut(0) {
+    if let Some(stream_enc) = enc.stream_mut(0) {
         stream_enc.set_dred_duration(opurs::DredDuration::try_from(103).unwrap());
     }
     enc.set_bitrate(Bitrate::BitsPerSecond(755_850));
@@ -491,7 +440,7 @@ fn regression_qext_dred_combination() {
         pcm[24] = -2057;
     }
     let mut data = vec![0u8; 2560];
-    let data_len = enc.encode(&pcm, 320, &mut data).expect("encode failed");
+    let data_len = enc.encode(&pcm, &mut data).expect("encode failed");
     assert!(
         data_len > 0 && data_len <= data.len(),
         "expected packet length in range, got {data_len}"

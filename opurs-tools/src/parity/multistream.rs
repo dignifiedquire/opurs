@@ -21,15 +21,16 @@ use libopus_sys::{
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, LsbDepth,
-    Mode, OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder, OpusProjectionEncoder, PacketLoss,
-    PhaseInversion, Prediction, SampleRate, Signal,
+    Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, Error, FrameDuration, InbandFec,
+    Input, LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, SampleRate, Signal,
+    multistream::{self, Layout, MappingFamily},
+    projection::{self, DemixingMatrix},
 };
 
 use super::{
     DecoderOp, Divergence, ENCODER_INT_REQUESTS, EncoderControl, EncoderOp, PacketPart, Pcm,
-    SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, narrow, set_or_reject,
-    to_option, to_status,
+    SampleFormat, VbrFlags, compare_bytes, compare_codes, compare_output, narrow, saturate,
+    set_or_reject, to_option, to_status,
 };
 
 /// The mapping family of an ambisonics projection.
@@ -75,6 +76,18 @@ pub struct StreamLayout {
     pub coupled_streams: i32,
     /// How decoded streams become output channels.
     pub mapping: ChannelMap,
+}
+
+impl StreamLayout {
+    /// Returns the counts of an opurs layout with `mapping`.
+    fn from_rust(layout: &Layout, mapping: ChannelMap) -> Self {
+        Self {
+            channels: saturate(layout.channels()),
+            streams: saturate(layout.streams()),
+            coupled_streams: saturate(layout.coupled_streams()),
+            mapping,
+        }
+    }
 }
 
 /// How decoded streams become output channels.
@@ -147,76 +160,39 @@ impl MultistreamEncoderPair {
                 streams,
                 coupled_streams,
                 mapping,
-            } => OpusMSEncoder::new(
-                sample_rate,
-                *channels,
-                *streams,
-                *coupled_streams,
-                mapping,
-                application,
-            )
-            .map(|encoder| {
-                let layout = StreamLayout {
-                    channels: *channels,
-                    streams: *streams,
-                    coupled_streams: *coupled_streams,
-                    mapping: ChannelMap::Table(mapping.clone()),
-                };
-                (RustEncoder::Multistream(Box::new(encoder)), layout)
-            }),
+            } => rust_layout(*channels, *streams, *coupled_streams, mapping)
+                .and_then(|layout| multistream::Encoder::new(sample_rate, &layout, application))
+                .map(|encoder| {
+                    let mapping = ChannelMap::Table(encoder.layout().mapping().to_vec());
+                    let layout = StreamLayout::from_rust(encoder.layout(), mapping);
+                    (RustEncoder::Multistream(Box::new(encoder)), layout)
+                }),
             EncoderLayout::Surround {
                 channels,
                 mapping_family,
             } => {
-                let mut streams = 0;
-                let mut coupled_streams = 0;
-                let mut mapping = vec![0u8; usize::try_from(*channels).unwrap_or(0)];
-                OpusMSEncoder::create_surround(
-                    sample_rate,
-                    *channels,
-                    *mapping_family,
-                    &mut streams,
-                    &mut coupled_streams,
-                    &mut mapping,
-                    application,
-                )
-                .map(|encoder| {
-                    let layout = StreamLayout {
-                        channels: *channels,
-                        streams,
-                        coupled_streams,
-                        mapping: ChannelMap::Table(mapping),
-                    };
+                rust_surround(sample_rate, *channels, *mapping_family, application).map(|encoder| {
+                    let mapping = ChannelMap::Table(encoder.layout().mapping().to_vec());
+                    let layout = StreamLayout::from_rust(encoder.layout(), mapping);
                     (RustEncoder::Multistream(Box::new(encoder)), layout)
                 })
             }
-            EncoderLayout::Projection { channels } => {
-                let mut streams = 0;
-                let mut coupled_streams = 0;
-                OpusProjectionEncoder::new(
-                    sample_rate,
-                    *channels,
-                    PROJECTION_FAMILY,
-                    &mut streams,
-                    &mut coupled_streams,
-                    application,
-                )
-                .and_then(|encoder| {
-                    let size = usize::try_from(encoder.demixing_matrix_size()).unwrap_or(0);
-                    let mut matrix = vec![0u8; size];
-                    encoder.copy_demixing_matrix(&mut matrix)?;
-                    let layout = StreamLayout {
-                        channels: *channels,
-                        streams,
-                        coupled_streams,
-                        mapping: ChannelMap::Demixing {
-                            matrix,
-                            gain: encoder.demixing_matrix_gain(),
-                        },
-                    };
-                    Ok((RustEncoder::Projection(Box::new(encoder)), layout))
+            // C's create returns OPUS_ALLOC_FAIL for every channel count it rejects.
+            EncoderLayout::Projection { channels } => u8::try_from(*channels)
+                .map_err(|_| Error::AllocFail)
+                .and_then(|channels| {
+                    let family = MappingFamily::AmbisonicsProjection;
+                    projection::Encoder::new(sample_rate, channels, family, application)
                 })
-            }
+                .map(|encoder| {
+                    let matrix = encoder.demixing_matrix();
+                    let mapping = ChannelMap::Demixing {
+                        matrix: matrix.as_bytes().to_vec(),
+                        gain: i32::from(matrix.gain()),
+                    };
+                    let layout = StreamLayout::from_rust(encoder.layout(), mapping);
+                    (RustEncoder::Projection(Box::new(encoder)), layout)
+                }),
         };
         let c = CEncoder::new(rate, layout, app);
         match (rust, c) {
@@ -276,7 +252,7 @@ impl MultistreamEncoderPair {
         let frame_size = i32::try_from(pcm.len() / self.channels.max(1)).unwrap_or(i32::MAX);
         let mut rust = vec![0u8; usize::from(max_bytes)];
         let mut c = vec![0u8; usize::from(max_bytes)];
-        let rust_ret = self.rust.encode(pcm, frame_size, &mut rust);
+        let rust_ret = self.rust.encode(pcm, &mut rust);
         let c_ret = self.c.encode(pcm, frame_size, &mut c);
         compare_codes(rust_ret, c_ret)?;
         compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
@@ -295,22 +271,28 @@ impl MultistreamDecoderPair {
     pub fn new(sample_rate: SampleRate, layout: &StreamLayout) -> Result<Option<Self>, Divergence> {
         let rate = i32::from(sample_rate);
         let rust = match &layout.mapping {
-            ChannelMap::Table(mapping) => OpusMSDecoder::new(
-                sample_rate,
+            ChannelMap::Table(mapping) => rust_layout(
                 layout.channels,
                 layout.streams,
                 layout.coupled_streams,
                 mapping,
             )
+            .and_then(|layout| multistream::Decoder::new(sample_rate, &layout))
             .map(|decoder| RustDecoder::Multistream(Box::new(decoder))),
-            ChannelMap::Demixing { matrix, .. } => OpusProjectionDecoder::new(
-                sample_rate,
-                layout.channels,
-                layout.streams,
-                layout.coupled_streams,
-                matrix,
-            )
-            .map(|decoder| RustDecoder::Projection(Box::new(decoder))),
+            // C's projection decoder maps channel `i` to decoded channel `i`, and never takes the
+            // gain.
+            ChannelMap::Demixing { matrix, .. } => {
+                let identity: Vec<u8> = (0..=u8::MAX).collect();
+                let matrix = DemixingMatrix::new(matrix, 0);
+                rust_layout(
+                    layout.channels,
+                    layout.streams,
+                    layout.coupled_streams,
+                    &identity,
+                )
+                .and_then(|layout| projection::Decoder::new(sample_rate, &layout, &matrix))
+                .map(|decoder| RustDecoder::Projection(Box::new(decoder)))
+            }
         };
         let c = CDecoder::new(rate, layout);
         match (rust, c) {
@@ -337,7 +319,9 @@ impl MultistreamDecoderPair {
                 frame_size,
             } => self.decode(packet, *part, *format, *frame_size)?,
             DecoderOp::SetGain(gain) => {
-                let rust = to_status(self.rust.set_gain(*gain).map(|()| OPUS_OK));
+                let rust = set_or_reject(i16::try_from(*gain).map_err(|_| Error::BadArg), |gain| {
+                    self.rust.set_gain(gain);
+                });
                 compare_codes(rust, self.c.set(OPUS_SET_GAIN_REQUEST, *gain))?;
             }
             DecoderOp::SetComplexity(complexity) => {
@@ -397,12 +381,17 @@ impl MultistreamDecoderPair {
         let len = usize::from(frame_size) * self.channels;
         let frame_size = i32::from(frame_size);
         let fec = part == PacketPart::Fec;
+        let input = match part {
+            PacketPart::Fec => Input::Fec(packet),
+            PacketPart::Audio if packet.is_empty() => Input::Lost,
+            PacketPart::Audio => Input::Packet(packet),
+        };
         let channels = self.channels;
         match format {
             SampleFormat::I16 => {
                 let mut rust = vec![0i16; len];
                 let mut c = vec![0i16; len];
-                let rust_ret = self.rust.decode_i16(packet, &mut rust, frame_size, fec);
+                let rust_ret = self.rust.decode_i16(input, &mut rust);
                 let c_ret = self.c.decode_i16(packet, &mut c, frame_size, fec);
                 compare_output(rust_ret, c_ret, &rust, &c, channels, |s| {
                     u32::from(s.cast_unsigned())
@@ -411,14 +400,14 @@ impl MultistreamDecoderPair {
             SampleFormat::I24 => {
                 let mut rust = vec![0i32; len];
                 let mut c = vec![0i32; len];
-                let rust_ret = self.rust.decode_i24(packet, &mut rust, frame_size, fec);
+                let rust_ret = self.rust.decode_i24(input, &mut rust);
                 let c_ret = self.c.decode_i24(packet, &mut c, frame_size, fec);
                 compare_output(rust_ret, c_ret, &rust, &c, channels, i32::cast_unsigned)
             }
             SampleFormat::F32 => {
                 let mut rust = vec![0f32; len];
                 let mut c = vec![0f32; len];
-                let rust_ret = self.rust.decode_f32(packet, &mut rust, frame_size, fec);
+                let rust_ret = self.rust.decode_f32(input, &mut rust);
                 let c_ret = self.c.decode_f32(packet, &mut c, frame_size, fec);
                 compare_output(rust_ret, c_ret, &rust, &c, channels, f32::to_bits)
             }
@@ -427,8 +416,8 @@ impl MultistreamDecoderPair {
 }
 
 enum RustEncoder {
-    Multistream(Box<OpusMSEncoder>),
-    Projection(Box<OpusProjectionEncoder>),
+    Multistream(Box<multistream::Encoder>),
+    Projection(Box<projection::Encoder>),
 }
 
 /// Applies an [`EncoderControl`] to an opurs multistream or projection encoder.
@@ -518,7 +507,7 @@ macro_rules! set_control {
             EncoderControl::ForceMode(v) => {
                 set_or_reject(to_option::<Mode>(v, OPUS_AUTO), |mode| {
                     let mut stream = 0;
-                    while let Ok(encoder) = rust.encoder_state_mut(stream) {
+                    while let Some(encoder) = rust.stream_mut(stream) {
                         encoder.set_force_mode(mode);
                         stream += 1;
                     }
@@ -549,25 +538,25 @@ impl RustEncoder {
         }
     }
 
-    fn encode(&mut self, pcm: &Pcm, frame_size: i32, output: &mut [u8]) -> i32 {
+    fn encode(&mut self, pcm: &Pcm, output: &mut [u8]) -> i32 {
         match (self, pcm) {
             (Self::Multistream(encoder), Pcm::I16(samples)) => {
-                to_status(encoder.encode(samples, frame_size, output))
+                to_status(encoder.encode(samples, output))
             }
             (Self::Multistream(encoder), Pcm::I24(samples)) => {
-                to_status(encoder.encode24(samples, frame_size, output))
+                to_status(encoder.encode24(samples, output))
             }
             (Self::Multistream(encoder), Pcm::F32(samples)) => {
-                to_status(encoder.encode_float(samples, frame_size, output))
+                to_status(encoder.encode_float(samples, output))
             }
             (Self::Projection(encoder), Pcm::I16(samples)) => {
-                to_status(encoder.encode(samples, frame_size, output))
+                to_status(encoder.encode(samples, output))
             }
             (Self::Projection(encoder), Pcm::I24(samples)) => {
-                to_status(encoder.encode24(samples, frame_size, output))
+                to_status(encoder.encode24(samples, output))
             }
             (Self::Projection(encoder), Pcm::F32(samples)) => {
-                to_status(encoder.encode_float(samples, frame_size, output))
+                to_status(encoder.encode_float(samples, output))
             }
         }
     }
@@ -576,17 +565,17 @@ impl RustEncoder {
         match self {
             Self::Multistream(encoder) => MultistreamEncoderState {
                 final_range: encoder.final_range(),
-                bitrate: encoder.bitrate(),
-                lookahead: encoder.lookahead(),
+                bitrate: saturate(encoder.bitrate()),
+                lookahead: saturate(encoder.lookahead()),
                 complexity: i32::from(encoder.complexity().get()),
-                bandwidth: encoder.bandwidth().map_or(0, i32::from),
+                bandwidth: i32::from(encoder.bandwidth()),
             },
             Self::Projection(encoder) => MultistreamEncoderState {
                 final_range: encoder.final_range(),
-                bitrate: encoder.bitrate(),
-                lookahead: encoder.lookahead(),
+                bitrate: saturate(encoder.bitrate()),
+                lookahead: saturate(encoder.lookahead()),
                 complexity: i32::from(encoder.complexity().get()),
-                bandwidth: encoder.bandwidth().map_or(0, i32::from),
+                bandwidth: i32::from(encoder.bandwidth()),
             },
         }
     }
@@ -949,8 +938,8 @@ impl CMultistreamEncoder {
 }
 
 enum RustDecoder {
-    Multistream(Box<OpusMSDecoder>),
-    Projection(Box<OpusProjectionDecoder>),
+    Multistream(Box<multistream::Decoder>),
+    Projection(Box<projection::Decoder>),
 }
 
 /// Calls the same method on either kind of opurs decoder.
@@ -964,8 +953,8 @@ macro_rules! on_decoder {
 }
 
 impl RustDecoder {
-    fn set_gain(&mut self, gain: i32) -> Result<(), opurs::Error> {
-        on_decoder!(self, decoder => decoder.set_gain(gain))
+    fn set_gain(&mut self, gain: i16) {
+        on_decoder!(self, decoder => decoder.set_gain(gain));
     }
 
     fn set_complexity(&mut self, complexity: Complexity) {
@@ -980,23 +969,23 @@ impl RustDecoder {
         on_decoder!(self, decoder => decoder.reset());
     }
 
-    fn decode_i16(&mut self, packet: &[u8], pcm: &mut [i16], frame_size: i32, fec: bool) -> i32 {
-        on_decoder!(self, decoder => to_status(decoder.decode(packet, pcm, frame_size, fec)))
+    fn decode_i16(&mut self, input: Input<'_>, pcm: &mut [i16]) -> i32 {
+        on_decoder!(self, decoder => to_status(decoder.decode(input, pcm)))
     }
 
-    fn decode_i24(&mut self, packet: &[u8], pcm: &mut [i32], frame_size: i32, fec: bool) -> i32 {
-        on_decoder!(self, decoder => to_status(decoder.decode24(packet, pcm, frame_size, fec)))
+    fn decode_i24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> i32 {
+        on_decoder!(self, decoder => to_status(decoder.decode24(input, pcm)))
     }
 
-    fn decode_f32(&mut self, packet: &[u8], pcm: &mut [f32], frame_size: i32, fec: bool) -> i32 {
-        on_decoder!(self, decoder => to_status(decoder.decode_float(packet, pcm, frame_size, fec)))
+    fn decode_f32(&mut self, input: Input<'_>, pcm: &mut [f32]) -> i32 {
+        on_decoder!(self, decoder => to_status(decoder.decode_float(input, pcm)))
     }
 
     fn state(&self) -> MultistreamDecoderState {
         on_decoder!(self, decoder => MultistreamDecoderState {
             final_range: decoder.final_range(),
-            last_packet_duration: decoder.last_packet_duration(),
-            gain: decoder.gain(),
+            last_packet_duration: saturate(decoder.last_packet_duration()),
+            gain: i32::from(decoder.gain()),
             bandwidth: decoder.bandwidth().map_or(0, i32::from),
             complexity: i32::from(decoder.complexity().get()),
             phase_inversion_disabled: i32::from(decoder.phase_inversion()),
@@ -1237,4 +1226,41 @@ fn c_packet(packet: &[u8]) -> (*const u8, i32) {
         packet.as_ptr()
     };
     (data, i32::try_from(packet.len()).unwrap_or(i32::MAX))
+}
+
+/// Returns the opurs layout of C's layout arguments, or the error C returns for them.
+///
+/// C reads one mapping entry per channel and rejects counts outside the ranges these types hold.
+fn rust_layout(
+    channels: i32,
+    streams: i32,
+    coupled_streams: i32,
+    mapping: &[u8],
+) -> Result<Layout, Error> {
+    let (Ok(channels), Ok(streams), Ok(coupled_streams)) = (
+        usize::try_from(channels),
+        u8::try_from(streams),
+        u8::try_from(coupled_streams),
+    ) else {
+        return Err(Error::BadArg);
+    };
+    let mapping = mapping.get(..channels).ok_or(Error::BadArg)?;
+    Layout::new(streams, coupled_streams, mapping)
+}
+
+/// Creates an opurs surround encoder from C's arguments, or returns the error C returns for them.
+///
+/// C rejects a channel count outside 1 to 255 before it looks at the family.
+fn rust_surround(
+    sample_rate: SampleRate,
+    channels: i32,
+    mapping_family: i32,
+    application: Application,
+) -> Result<multistream::Encoder, Error> {
+    let channels = u8::try_from(channels)
+        .ok()
+        .filter(|&channels| channels > 0)
+        .ok_or(Error::BadArg)?;
+    let family = MappingFamily::try_from(mapping_family).map_err(|_| Error::Unimplemented)?;
+    multistream::Encoder::surround(sample_rate, channels, family, application)
 }

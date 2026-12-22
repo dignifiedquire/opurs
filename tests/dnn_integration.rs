@@ -240,9 +240,9 @@ mod dred_tests {
     #[test]
     fn dred_decoder_rejects_a_blob_with_a_negative_sparse_position() {
         let blob = setup_blob_with_negative_sparse_position("dec_output_weights_idx");
-        let mut dec = opurs::dnn::dred::decoder::OpusDREDDecoder::new();
-        assert!(!dec.set_dnn_blob(&blob));
-        assert!(dec.set_dnn_blob(&write_weights(&get_weights())));
+        let mut dec = opurs::dred::DredDecoder::new().unwrap();
+        assert_eq!(dec.set_dnn_blob(&blob), Err(opurs::Error::BadArg));
+        assert_eq!(dec.set_dnn_blob(&write_weights(&get_weights())), Ok(()));
     }
 
     #[test]
@@ -256,14 +256,6 @@ mod dred_tests {
         .unwrap();
         assert!(enc.set_dnn_blob(&blob).is_err());
         assert!(enc.set_dnn_blob(&write_weights(&get_weights())).is_ok());
-    }
-
-    #[test]
-    fn dred_decoder_full_load() {
-        let arrays = get_weights();
-        let mut dec = opurs::dnn::dred::decoder::OpusDREDDecoder::new();
-        assert!(dec.load_model(&arrays), "OpusDREDDecoder full load failed");
-        assert!(dec.is_loaded(), "OpusDREDDecoder.loaded should be true");
     }
 }
 

@@ -9,11 +9,15 @@ use std::{
 use opurs::OsceBwe;
 use opurs::{
     Application, Bitrate, Channels, Complexity, Decoder, Encoder, FrameDuration, InbandFec, Input,
-    OpusMSDecoder, OpusMSEncoder, OpusProjectionDecoder, OpusProjectionEncoder, PacketLoss,
-    SampleRate, custom,
+    PacketLoss, SampleRate, custom,
+    multistream::{self, MappingFamily},
+    projection,
 };
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
-use opurs::{DredDuration, OpusDRED, OpusDREDDecoder};
+use opurs::{
+    DredDuration,
+    dred::{Dred, DredDecoder, Processing},
+};
 
 thread_local! {
     static COUNTING: Cell<bool> = const { Cell::new(false) };
@@ -251,9 +255,8 @@ fn dred_parsing_and_decoding_allocate_nothing() {
         })
         .collect();
 
-    let mut dred_decoder = OpusDREDDecoder::create().expect("DRED decoder");
-    let mut dred = OpusDRED::new();
-    let mut processed = OpusDRED::new();
+    let dred_decoder = DredDecoder::new().expect("DRED decoder");
+    let mut dred = Dred::new();
     let mut decoder = Decoder::new(SampleRate::Hz16000, Channels::Mono).expect("decoder");
     decoder.set_complexity(Complexity::try_from(10).expect("valid complexity"));
     let mut pcm = [0.0f32; 320];
@@ -264,11 +267,18 @@ fn dred_parsing_and_decoding_allocate_nothing() {
     let allocations = count_allocations(|| {
         for (i, packet) in packets.iter().enumerate().skip(1) {
             let defer = i % 2 == 0;
-            let samples = dred_decoder.parse(&mut dred, packet, 16_000, 16_000, None, defer);
-            if samples > 0 {
+            let processing = if defer {
+                Processing::Deferred
+            } else {
+                Processing::Now
+            };
+            let span = dred_decoder
+                .parse(packet, 16_000, SampleRate::Hz16000, processing, &mut dred)
+                .expect("DRED parse");
+            if span.available > 0 {
                 parsed += 1;
                 if defer {
-                    assert_eq!(dred_decoder.process(&dred, &mut processed), 0);
+                    dred_decoder.process(&mut dred).expect("DRED process");
                 }
                 decoder
                     .decode_dred_float(&dred, 320, &mut pcm)
@@ -309,26 +319,20 @@ fn dred_encoding_allocates_nothing() {
 
 #[test]
 fn multistream_and_projection_decoding_allocate_nothing() {
-    let mut streams = 0;
-    let mut coupled = 0;
-    let mut mapping = [0u8; 6];
-    let mut encoder = OpusMSEncoder::create_surround(
+    let mut encoder = multistream::Encoder::surround(
         SampleRate::Hz48000,
         6,
-        1,
-        &mut streams,
-        &mut coupled,
-        &mut mapping,
+        MappingFamily::Vorbis,
         Application::Audio,
     )
     .expect("surround encoder");
-    let mut decoder = OpusMSDecoder::new(SampleRate::Hz48000, 6, streams, coupled, &mapping)
-        .expect("surround decoder");
+    let mut decoder =
+        multistream::Decoder::new(SampleRate::Hz48000, encoder.layout()).expect("surround decoder");
     let mut packet = [0u8; 8000];
     let packets: Vec<Vec<u8>> = signal(12, 960, 6)
         .iter()
         .map(|pcm| {
-            let len = encoder.encode_float(pcm, 960, &mut packet).expect("encode");
+            let len = encoder.encode_float(pcm, &mut packet).expect("encode");
             packet[..len].to_vec()
         })
         .collect();
@@ -338,35 +342,33 @@ fn multistream_and_projection_decoding_allocate_nothing() {
     let allocations = count_allocations(|| {
         for (i, packet) in packets.iter().enumerate() {
             match i % 4 {
-                0 => decoder.decode(packet, &mut pcm16, 960, false),
-                1 => decoder.decode24(packet, &mut pcm24, 960, false),
-                2 => decoder.decode_float(&[], &mut pcm, 960, false),
-                _ => decoder.decode_float(packet, &mut pcm, 960, false),
+                0 => decoder.decode(Input::Packet(packet), &mut pcm16),
+                1 => decoder.decode24(Input::Packet(packet), &mut pcm24),
+                2 => decoder.decode_float(Input::Lost, &mut pcm),
+                _ => decoder.decode_float(Input::Packet(packet), &mut pcm),
             }
             .expect("multistream decode");
         }
     });
     assert_eq!(allocations, 0, "multistream");
 
-    let mut encoder = OpusProjectionEncoder::new(
+    let mut encoder = projection::Encoder::new(
         SampleRate::Hz48000,
         9,
-        3,
-        &mut streams,
-        &mut coupled,
+        MappingFamily::AmbisonicsProjection,
         Application::Audio,
     )
     .expect("projection encoder");
-    let mut matrix = vec![0u8; encoder.demixing_matrix_size() as usize];
-    encoder
-        .copy_demixing_matrix(&mut matrix)
-        .expect("demixing matrix");
-    let mut decoder = OpusProjectionDecoder::new(SampleRate::Hz48000, 9, streams, coupled, &matrix)
-        .expect("projection decoder");
+    let mut decoder = projection::Decoder::new(
+        SampleRate::Hz48000,
+        encoder.layout(),
+        &encoder.demixing_matrix(),
+    )
+    .expect("projection decoder");
     let packets: Vec<Vec<u8>> = signal(12, 960, 9)
         .iter()
         .map(|pcm| {
-            let len = encoder.encode_float(pcm, 960, &mut packet).expect("encode");
+            let len = encoder.encode_float(pcm, &mut packet).expect("encode");
             packet[..len].to_vec()
         })
         .collect();
@@ -376,10 +378,10 @@ fn multistream_and_projection_decoding_allocate_nothing() {
     let allocations = count_allocations(|| {
         for (i, packet) in packets.iter().enumerate() {
             match i % 4 {
-                0 => decoder.decode(packet, &mut pcm16, 960, false),
-                1 => decoder.decode24(packet, &mut pcm24, 960, false),
-                2 => decoder.decode_float(&[], &mut pcm, 960, false),
-                _ => decoder.decode_float(packet, &mut pcm, 960, false),
+                0 => decoder.decode(Input::Packet(packet), &mut pcm16),
+                1 => decoder.decode24(Input::Packet(packet), &mut pcm24),
+                2 => decoder.decode_float(Input::Lost, &mut pcm),
+                _ => decoder.decode_float(Input::Packet(packet), &mut pcm),
             }
             .expect("projection decode");
         }

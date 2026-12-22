@@ -17,14 +17,15 @@ use crate::{
         entdec::{EcDec, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode},
         laplace::ec_laplace_decode_p0,
     },
-    dnn::nnet::WeightArray,
+    dnn::weights::load_weights,
+    error::{Error, Result},
 };
 
-/// DRED data parsed from a packet.
+/// Neural redundancy parsed from a packet, for concealing the audio lost before it.
 ///
 /// Upstream C: dnn/dred_decoder.h:OpusDRED
 #[derive(Clone)]
-pub struct OpusDRED {
+pub struct Dred {
     pub(crate) fec_features: [f32; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
     pub(crate) state: [f32; DRED_STATE_DIM],
     pub(crate) latents: [f32; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
@@ -33,15 +34,16 @@ pub struct OpusDRED {
     pub(crate) dred_offset: i32,
 }
 
-impl Default for OpusDRED {
+impl Default for Dred {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl OpusDRED {
+impl Dred {
+    /// Creates a state without redundancy.
     pub fn new() -> Self {
-        OpusDRED {
+        Dred {
             fec_features: [0.0; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
             state: [0.0; DRED_STATE_DIM],
             latents: [0.0; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
@@ -52,79 +54,67 @@ impl OpusDRED {
     }
 }
 
-/// DRED decoder state (holds RDOVAE decoder model).
+/// The RDOVAE model, and the parser for the redundancy in packet extensions.
 ///
-/// Upstream C: uses OpusDREDDecoder in opus API
-pub struct OpusDREDDecoder {
+/// Upstream C: src/opus_decoder.c:OpusDREDDecoder
+pub struct DredDecoder {
     pub(crate) model: Arc<RDOVAEDec>,
     pub(crate) loaded: bool,
 }
 
-impl Default for OpusDREDDecoder {
-    fn default() -> Self {
-        Self::new()
+impl DredDecoder {
+    /// Creates a decoder with the built-in model.
+    ///
+    /// Without the `builtin-weights` feature the decoder has no model until
+    /// [`set_dnn_blob`](Self::set_dnn_blob) loads one.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_dred_decoder_create
+    pub fn new() -> Result<DredDecoder> {
+        #[cfg(feature = "builtin-weights")]
+        let decoder = DredDecoder {
+            model: crate::dnn::weights::builtin_rdovae_dec().ok_or(Error::InternalError)?,
+            loaded: true,
+        };
+        #[cfg(not(feature = "builtin-weights"))]
+        let decoder = DredDecoder {
+            model: Arc::default(),
+            loaded: false,
+        };
+        Ok(decoder)
+    }
+
+    /// Loads the model from a weight blob in the upstream "DNNw" format.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `blob` holds no valid model, and the loaded model stays.
+    ///
+    /// Upstream C: src/opus_decoder.c:dred_decoder_load_model
+    pub fn set_dnn_blob(&mut self, blob: &[u8]) -> Result<()> {
+        let arrays = load_weights(blob).ok_or(Error::BadArg)?;
+        let model = init_rdovaedec(&arrays).ok_or(Error::BadArg)?;
+        self.model = Arc::new(model);
+        self.loaded = true;
+        Ok(())
     }
 }
 
-impl OpusDREDDecoder {
-    pub fn new() -> Self {
-        OpusDREDDecoder {
-            model: Arc::default(),
-            loaded: false,
-        }
-    }
+/// The step decoding the features of a DRED parse.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Processing {
+    /// The parse decodes them.
+    Now,
+    /// [`DredDecoder::process`] decodes them later.
+    Deferred,
+}
 
-    /// Load model from weight arrays.
-    pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        match init_rdovaedec(arrays) {
-            Some(model) => {
-                self.model = Arc::new(model);
-                self.loaded = true;
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Load model from compiled-in weight data.
-    ///
-    /// Requires the `builtin-weights` feature.
-    #[cfg(feature = "builtin-weights")]
-    pub fn load_dnn_weights(&mut self) -> bool {
-        match super::super::weights::builtin_rdovae_dec() {
-            Some(model) => {
-                self.model = model;
-                self.loaded = true;
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Load model from an external binary weight blob.
-    pub fn set_dnn_blob(&mut self, data: &[u8]) -> bool {
-        match super::super::weights::load_weights(data) {
-            Some(arrays) => self.load_model(&arrays),
-            None => false,
-        }
-    }
-
-    /// Create a new DRED decoder, loading builtin weights if available.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_dred_decoder_create
-    #[cfg(feature = "builtin-weights")]
-    pub fn create() -> Result<Self, crate::Error> {
-        let mut dec = Self::new();
-        if !dec.load_dnn_weights() {
-            return Err(crate::Error::InternalError);
-        }
-        Ok(dec)
-    }
-
-    /// Returns whether the DRED decoder model is loaded.
-    pub fn is_loaded(&self) -> bool {
-        self.loaded
-    }
+/// The audio a DRED parse covers, in samples before the start of its packet.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub struct DredSpan {
+    /// The offset of the oldest audio covered, zero for a packet without DRED.
+    pub available: usize,
+    /// The offset of the newest audio covered.
+    pub end: usize,
 }
 
 /// Decode latents from entropy-coded bytes.
@@ -154,7 +144,7 @@ fn dred_decode_latents(
 ///
 /// Upstream C: dnn/dred_decoder.c:dred_ec_decode
 pub fn dred_ec_decode(
-    dred: &mut OpusDRED,
+    dred: &mut Dred,
     bytes: &[u8],
     num_bytes: usize,
     min_feature_frames: usize,
@@ -235,7 +225,7 @@ pub fn dred_ec_decode(
 /// Process parsed DRED data: run RDOVAE decoder to reconstruct features.
 ///
 /// Upstream C: src/opus_decoder.c:opus_dred_process
-pub fn opus_dred_process(dred_dec: &OpusDREDDecoder, dred: &mut OpusDRED) {
+pub fn opus_dred_process(dred_dec: &DredDecoder, dred: &mut Dred) {
     debug_assert!(dred_dec.loaded, "libopus: assert(dec->loaded) called");
     if dred.process_stage != 1 {
         return;

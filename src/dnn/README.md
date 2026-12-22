@@ -32,7 +32,7 @@ dnn/
 ├── plc_data.rs          # [generated] PLC model weights (20 arrays)
 ├── dred/                # DRED subsystem (feature: dred)
 │   ├── encoder.rs       # DRED encoder (DREDEnc)
-│   ├── decoder.rs       # DRED decoder (OpusDREDDecoder)
+│   ├── decoder.rs       # DRED decoder (DredDecoder, Dred)
 │   ├── rdovae_enc.rs    # RDOVAE encoder network
 │   ├── rdovae_dec.rs    # RDOVAE decoder network
 │   ├── rdovae_enc_data.rs  # [generated] RDOVAE encoder weights (79 arrays)
