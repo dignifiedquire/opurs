@@ -241,7 +241,7 @@ pub(crate) fn op_pvq_search_in(
     k: i32,
     n: i32,
     arch: Arch,
-    scratch: &mut super::vq::PvqSearchScratch,
+    scratch: &mut [f32],
 ) -> f32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {
@@ -251,19 +251,11 @@ pub(crate) fn op_pvq_search_in(
             // crates cannot construct a SIMD tier of `Arch`.
             return unsafe { x86::op_pvq_search_sse2(x, iy, k, n) };
         }
+        let (x_copy, rest) = scratch.split_at_mut(len);
+        let (y, signy) = rest.split_at_mut(len);
         // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe {
-            x86::op_pvq_search_sse2_in(
-                x,
-                iy,
-                k,
-                n,
-                &mut scratch.x[..len],
-                &mut scratch.y[..len],
-                &mut scratch.signy[..len],
-            )
-        };
+        return unsafe { x86::op_pvq_search_sse2_in(x, iy, k, n, x_copy, y, &mut signy[..len]) };
     }
 
     let _ = arch;
