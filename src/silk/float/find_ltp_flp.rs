@@ -2,12 +2,15 @@
 //!
 //! Upstream c: `silk/float/find_LTP_FLP.c`
 
-use crate::silk::{
-    float::{
-        corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
-        energy_flp::silk_energy_flp,
+use crate::{
+    arch::Arch,
+    silk::{
+        float::{
+            corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
+            energy_flp::silk_energy_flp,
+        },
+        tuning_parameters::LTP_CORR_INV_MAX,
     },
-    tuning_parameters::LTP_CORR_INV_MAX,
 };
 
 const LTP_ORDER: usize = crate::silk::define::LTP_ORDER;
@@ -31,6 +34,7 @@ pub fn silk_find_ltp_flp(
     mut r_ptr: usize,
     lag: &[i32],
     subfr_length: usize,
+    arch: Arch,
 ) {
     let nb_subfr = lag.len();
     let xx = &mut xx[..nb_subfr * LTP_ORDER * LTP_ORDER];
@@ -44,8 +48,8 @@ pub fn silk_find_ltp_flp(
         let r_frame = &r[r_ptr..][..subfr_length];
         let lag_frame = &r[r_ptr - lag as usize - LTP_ORDER / 2..][..subfr_length + LTP_ORDER - 1];
 
-        silk_corr_matrix_flp(lag_frame, subfr_length, xx_ptr, LTP_ORDER);
-        silk_corr_vector_flp(lag_frame, r_frame, x_x_ptr);
+        silk_corr_matrix_flp(lag_frame, subfr_length, xx_ptr, LTP_ORDER, arch);
+        silk_corr_vector_flp(lag_frame, r_frame, x_x_ptr, arch);
 
         let xx = silk_energy_flp(&r[r_ptr..][..subfr_length + LTP_ORDER]) as f32;
         let temp = 1.0

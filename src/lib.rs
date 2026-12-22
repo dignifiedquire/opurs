@@ -8,7 +8,7 @@
 //! use opurs::{Application, Bitrate, Channels, Decoder, Encoder, Input, SampleRate};
 //!
 //! let mut encoder = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)?;
-//! encoder.set_bitrate(Bitrate::BitsPerSecond(24_000));
+//! encoder.set_bitrate(Bitrate::try_from(24_000)?);
 //! let mut decoder = Decoder::new(SampleRate::Hz48000, Channels::Mono)?;
 //!
 //! // A 20 ms frame at 48 kHz.

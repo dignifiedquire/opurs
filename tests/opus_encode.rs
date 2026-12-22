@@ -183,7 +183,7 @@ fn test_regression_ec_enc_shrink_assert() {
     let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
     enc.set_complexity(Complexity::try_from(10).unwrap());
     enc.set_packet_loss_perc(PacketLoss::try_from(6).unwrap());
-    enc.set_bitrate(Bitrate::BitsPerSecond(6000));
+    enc.set_bitrate(Bitrate::try_from(6000).unwrap());
     let data_len = enc
         .encode(&pcm1, &mut data)
         .expect("ec_enc_shrink_assert: first encode failed");
@@ -196,7 +196,7 @@ fn test_regression_ec_enc_shrink_assert() {
     enc.set_prediction(Prediction::Disabled);
     enc.set_bandwidth(Some(Bandwidth::Superwideband));
     enc.set_inband_fec(InbandFec::Enabled);
-    enc.set_bitrate(Bitrate::BitsPerSecond(15600));
+    enc.set_bitrate(Bitrate::try_from(15600).unwrap());
     let data_len = enc
         .encode(&pcm2, &mut data[..122])
         .expect("ec_enc_shrink_assert: second encode failed");
@@ -206,7 +206,7 @@ fn test_regression_ec_enc_shrink_assert() {
     );
 
     enc.set_signal(Some(Signal::Music));
-    enc.set_bitrate(Bitrate::BitsPerSecond(27000));
+    enc.set_bitrate(Bitrate::try_from(27000).unwrap());
     let pcm3 = [0i16; 2880];
     let data_len = enc
         .encode(&pcm3, &mut data[..122])
@@ -227,7 +227,7 @@ fn test_regression_ec_enc_shrink_assert2() {
     enc.set_signal(Some(Signal::Voice));
     enc.set_bandwidth(Some(Bandwidth::Fullband));
     enc.set_packet_loss_perc(PacketLoss::try_from(26).unwrap());
-    enc.set_bitrate(Bitrate::BitsPerSecond(27000));
+    enc.set_bitrate(Bitrate::try_from(27000).unwrap());
 
     let pcm = [0i16; 960];
     let data_len = enc
@@ -275,7 +275,7 @@ fn test_regression_silk_gain_assert() {
     let mut enc = Encoder::new(SampleRate::Hz8000, Channels::Mono, Application::Audio).unwrap();
     enc.set_complexity(Complexity::try_from(3).unwrap());
     enc.set_max_bandwidth(Bandwidth::Narrowband);
-    enc.set_bitrate(Bitrate::BitsPerSecond(6000));
+    enc.set_bitrate(Bitrate::try_from(6000).unwrap());
     let data_len = enc
         .encode(&pcm1, &mut data)
         .expect("silk_gain_assert: first encode failed");
@@ -284,7 +284,7 @@ fn test_regression_silk_gain_assert() {
     enc.set_rate_control(RateControl::Cbr);
     enc.set_complexity(Complexity::try_from(0).unwrap());
     enc.set_max_bandwidth(Bandwidth::Mediumband);
-    enc.set_bitrate(Bitrate::BitsPerSecond(2867));
+    enc.set_bitrate(Bitrate::try_from(2867).unwrap());
     let data_len = enc
         .encode(&pcm2, &mut data)
         .expect("silk_gain_assert: second encode failed");

@@ -55,7 +55,7 @@ fn regression_mscbr_encode_fail10() {
     enc.set_lsb_depth(LsbDepth::try_from(14).unwrap());
     enc.set_inband_fec(InbandFec::Disabled);
     enc.set_packet_loss_perc(PacketLoss::try_from(57).unwrap());
-    enc.set_bitrate(Bitrate::BitsPerSecond(3_642_675));
+    enc.set_bitrate(Bitrate::try_from(3_642_675).unwrap());
 
     let pcm = vec![0i16; 20 * 255];
     let mut data = vec![0u8; 627_300];
@@ -86,7 +86,7 @@ fn regression_mscbr_encode_fail() {
     enc.set_lsb_depth(LsbDepth::try_from(8).unwrap());
     enc.set_inband_fec(InbandFec::Disabled);
     enc.set_packet_loss_perc(PacketLoss::try_from(0).unwrap());
-    enc.set_bitrate(Bitrate::BitsPerSecond(15_360));
+    enc.set_bitrate(Bitrate::try_from(15_360).unwrap());
 
     let pcm = vec![0i16; 20 * 192];
     let mut data = vec![0u8; 472_320];
@@ -262,7 +262,7 @@ fn regression_celt_ec_internal_error() {
         enc.set_lsb_depth(LsbDepth::try_from(18).unwrap());
         enc.set_inband_fec(InbandFec::Enabled);
         enc.set_packet_loss_perc(PacketLoss::try_from(90).unwrap());
-        enc.set_bitrate(Bitrate::BitsPerSecond(280_130));
+        enc.set_bitrate(Bitrate::try_from(280_130).unwrap());
 
         let mut pcm = mostly_constant_pcm_i16(160, -9510, 0xABCD_0000u32.wrapping_add(idx));
         if !pcm.is_empty() {
@@ -289,7 +289,7 @@ fn regression_celt_ec_internal_error() {
     enc.set_lsb_depth(LsbDepth::try_from(12).unwrap());
     enc.set_inband_fec(InbandFec::Disabled);
     enc.set_packet_loss_perc(PacketLoss::try_from(41).unwrap());
-    enc.set_bitrate(Bitrate::BitsPerSecond(21_425));
+    enc.set_bitrate(Bitrate::try_from(21_425).unwrap());
     let pcm_last = patterned_pcm_i16(40, 0xCAFE_BABE);
     let data_len = enc
         .encode(&pcm_last, &mut data)
@@ -322,7 +322,7 @@ fn regression_surround_analysis_uninit() {
     enc.set_bandwidth(Some(Bandwidth::Narrowband));
     enc.set_lsb_depth(LsbDepth::try_from(8).unwrap());
     enc.set_inband_fec(InbandFec::Enabled);
-    enc.set_bitrate(Bitrate::BitsPerSecond(84_315));
+    enc.set_bitrate(Bitrate::try_from(84_315).unwrap());
 
     let mut data = vec![0u8; 7380];
     let pcm0 = patterned_pcm_i16(960 * 3, 0x00C0_FFEE);
@@ -344,7 +344,7 @@ fn regression_surround_analysis_uninit() {
     enc.set_lsb_depth(LsbDepth::try_from(9).unwrap());
     enc.set_inband_fec(InbandFec::Enabled);
     enc.set_packet_loss_perc(PacketLoss::try_from(5).unwrap());
-    enc.set_bitrate(Bitrate::BitsPerSecond(775_410));
+    enc.set_bitrate(Bitrate::try_from(775_410).unwrap());
 
     let pcm1 = mostly_constant_pcm_i16(1440 * 3, -13365, 0x0BAD_F00D);
     let data_len = enc.encode(&pcm1, &mut data).expect("second encode failed");
@@ -399,7 +399,7 @@ fn regression_projection_overflow4() {
     )
     .expect("projection encoder create failed");
     enc.set_qext(opurs::Qext::Enabled);
-    enc.set_bitrate(Bitrate::BitsPerSecond(256_000));
+    enc.set_bitrate(Bitrate::try_from(256_000).unwrap());
 
     let pcm = mostly_constant_pcm_i16(480 * 36, -32640, 0xBADC_0FFE);
     let mut data = vec![0u8; 1000];
@@ -427,7 +427,7 @@ fn regression_qext_dred_combination() {
     if let Some(stream_enc) = enc.stream_mut(0) {
         stream_enc.set_dred_duration(opurs::DredDuration::try_from(103).unwrap());
     }
-    enc.set_bitrate(Bitrate::BitsPerSecond(755_850));
+    enc.set_bitrate(Bitrate::try_from(755_850).unwrap());
 
     let mut pcm = mostly_constant_pcm_i16(320 * 5, -2057, 0xA11C_E55E);
     if pcm.len() >= 25 {

@@ -65,7 +65,7 @@ use crate::{
 /// use opurs::{Application, Bitrate, Channels, Encoder, InbandFec, PacketLoss, SampleRate};
 ///
 /// let mut encoder = Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)?;
-/// encoder.set_bitrate(Bitrate::BitsPerSecond(16_000));
+/// encoder.set_bitrate(Bitrate::try_from(16_000)?);
 /// encoder.set_inband_fec(InbandFec::Enabled);
 /// encoder.set_packet_loss_perc(PacketLoss::try_from(10)?);
 ///
@@ -194,11 +194,10 @@ fn grow<T: Copy + Default>(buf: &mut Vec<T>, len: usize) {
     }
 }
 
-/// Sets the CELT bitrate, skipping a rate of 0 or less as upstream's `OPUS_SET_BITRATE` does.
+/// Sets the CELT bitrate unless upstream's `OPUS_SET_BITRATE` rejects it.
 fn set_celt_bitrate(celt_enc: &mut OpusCustomEncoder, bitrate: i32) {
-    if let Ok(bitrate) = Bitrate::try_from(bitrate) {
-        celt_enc.set_bitrate(bitrate);
-    }
+    // Upstream ignores the status of the request.
+    let _ = Bitrate::try_from(bitrate).and_then(|bitrate| celt_enc.set_bitrate(bitrate));
 }
 
 impl Encoder {
@@ -426,19 +425,11 @@ impl Encoder {
 
     /// Sets the target bitrate.
     ///
-    /// Explicit rates are clamped to at least 500 b/s and at most 750 kb/s per channel, and
-    /// `Bitrate::BitsPerSecond(0)` leaves the bitrate unchanged.
+    /// Explicit rates are clamped to at least 500 b/s and at most 750 kb/s per channel.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_bitrate(&mut self, bitrate: Bitrate) {
-        self.user_bitrate_bps = match bitrate {
-            // Upstream rejects a rate of 0 without a change.
-            Bitrate::BitsPerSecond(0) => return,
-            Bitrate::BitsPerSecond(bits) => {
-                Bitrate::BitsPerSecond(bits.max(500).min(750_000 * self.channels as u32))
-            }
-            Bitrate::Auto | Bitrate::Max => bitrate,
-        };
+        self.user_bitrate_bps = bitrate.clamp_rate(500, 750_000 * self.channels as u32);
     }
 
     /// Returns the bitrate the encoder targets, in bits per second.
@@ -1025,7 +1016,6 @@ fn dc_reject(
     channels: i32,
     fs: i32,
 ) {
-    let mut i: i32;
     let coef: f32 = 6.3f32 * cutoff_hz as f32 / fs as f32;
     let coef2: f32 = 1_f32 - coef;
     if channels == 2 {
@@ -1033,29 +1023,20 @@ fn dc_reject(
         let mut m2: f32;
         m0 = hp_mem[0];
         m2 = hp_mem[2];
-        i = 0;
-        while i < len {
-            let x0: f32 = in_0[(2 * i) as usize];
-            let x1: f32 = in_0[(2 * i + 1) as usize];
-            let out0: f32 = x0 - m0;
-            let out1: f32 = x1 - m2;
+        let (in_0, _) = in_0[..2 * len as usize].as_chunks::<2>();
+        let (out, _) = out[..2 * len as usize].as_chunks_mut::<2>();
+        for (out, &[x0, x1]) in out.iter_mut().zip(in_0) {
+            *out = [x0 - m0, x1 - m2];
             m0 = coef * x0 + VERY_SMALL + coef2 * m0;
             m2 = coef * x1 + VERY_SMALL + coef2 * m2;
-            out[(2 * i) as usize] = out0;
-            out[(2 * i + 1) as usize] = out1;
-            i += 1;
         }
         hp_mem[0] = m0;
         hp_mem[2] = m2;
     } else {
         let mut m0_0: f32 = hp_mem[0];
-        i = 0;
-        while i < len {
-            let x: f32 = in_0[i as usize];
-            let y: f32 = x - m0_0;
+        for (out, &x) in out[..len as usize].iter_mut().zip(&in_0[..len as usize]) {
+            *out = x - m0_0;
             m0_0 = coef * x + VERY_SMALL + coef2 * m0_0;
-            out[i as usize] = y;
-            i += 1;
         }
         hp_mem[0] = m0_0;
     };
