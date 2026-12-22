@@ -672,7 +672,7 @@ fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_l
 }
 /// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
 /// matter.
-fn downmix_and_resample(
+pub fn downmix_and_resample(
     input: &DownmixInput,
     y: &mut [f32],
     s: &mut [f32; 3],

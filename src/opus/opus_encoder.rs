@@ -67,7 +67,7 @@ use crate::{
 /// let mut encoder = Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)?;
 /// encoder.set_bitrate(Bitrate::try_from(16_000)?);
 /// encoder.set_inband_fec(InbandFec::Enabled);
-/// encoder.set_packet_loss_perc(PacketLoss::try_from(10)?);
+/// encoder.set_packet_loss(PacketLoss::try_from(10)?);
 ///
 /// // A 20 ms frame is 320 samples per channel at 16 kHz.
 /// let mut packet = [0u8; 1500];
@@ -601,7 +601,7 @@ impl Encoder {
     /// Sets the expected packet loss percentage.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
+    pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         let pct = i32::from(loss.get());
         self.silk_mode.packet_loss_percentage = pct;
         self.celt_enc.loss_rate = pct;
@@ -610,7 +610,7 @@ impl Encoder {
     /// Returns the expected packet loss percentage.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn packet_loss_perc(&self) -> PacketLoss {
+    pub fn packet_loss(&self) -> PacketLoss {
         PacketLoss::saturating_from(self.silk_mode.packet_loss_percentage)
     }
 
@@ -648,18 +648,18 @@ impl Encoder {
 
     /// Sets the duration of each coded frame, or follows the input with `None`.
     ///
-    /// With a duration set, [`encode`](Self::encode) codes that much from the start of its input,
-    /// and the input must be at least as long.
+    /// The default `None` suits most callers. With a duration set, [`encode`](Self::encode) codes
+    /// that much from the start of its input, and the input must be at least as long.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_expert_frame_duration(&mut self, duration: Option<FrameDuration>) {
+    pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         self.variable_duration = duration;
     }
 
     /// Returns the frame duration setting.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn expert_frame_duration(&self) -> Option<FrameDuration> {
+    pub fn frame_duration(&self) -> Option<FrameDuration> {
         self.variable_duration
     }
 
@@ -963,7 +963,7 @@ fn silk_biquad_float(
     }
 }
 /// Upstream C: src/opus_encoder.c:hp_cutoff
-fn hp_cutoff(
+pub fn hp_cutoff(
     in_0: &[f32],
     cutoff_hz: i32,
     out: &mut [f32],
@@ -1007,7 +1007,7 @@ fn hp_cutoff(
     }
 }
 /// Upstream C: src/opus_encoder.c:dc_reject
-fn dc_reject(
+pub fn dc_reject(
     in_0: &[f32],
     cutoff_hz: i32,
     out: &mut [f32],

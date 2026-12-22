@@ -15,7 +15,8 @@ use crate::silk::{
     },
     inlines::{silk_div32_varq, silk_inverse32_varq},
     nsq_del_dec::{
-        NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, copy_del_dec_state_partial,
+        NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, apply_shaping_filters,
+        copy_del_dec_state_partial,
     },
     sigproc_fix::{silk_rand, silk_rshift_round},
     structs::{NsqConfig, SideInfoIndices, silk_encoder_state, silk_nsq_state},
@@ -582,6 +583,12 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
             n_ltp_q14 = 0;
         }
 
+        let n_ar_q11 = apply_shaping_filters(
+            &mut ps_del_dec[..n_states],
+            &ar_shp_q13[..shaping_lpcorder as usize],
+            warping_q16,
+        );
+
         // ---- Per-state processing ----
         for k in 0..n_states {
             let ps_dd = &mut ps_del_dec[k];
@@ -643,38 +650,7 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
             lpc_pred_q14 = ((lpc_pred_q14 as u32) << 4) as i32;
 
             // ---- Noise shaping with warping (scalar) ----
-            let mut tmp2 = (ps_dd.diff_q14 as i64
-                + ((ps_dd.s_ar2_q14[0] as i64 * warping_q16 as i16 as i64) >> 16))
-                as i32;
-            let mut tmp1 = (ps_dd.s_ar2_q14[0] as i64
-                + (((ps_dd.s_ar2_q14[1].wrapping_sub(tmp2)) as i64 * warping_q16 as i16 as i64)
-                    >> 16)) as i32;
-            ps_dd.s_ar2_q14[0] = tmp2;
-            let mut n_ar_q14: i32 = shaping_lpcorder >> 1;
-            n_ar_q14 = (n_ar_q14 as i64 + ((tmp2 as i64 * ar_shp_q13[0] as i64) >> 16)) as i32;
-            let mut j = 2;
-            while j < shaping_lpcorder {
-                tmp2 = (ps_dd.s_ar2_q14[(j - 1) as usize] as i64
-                    + (((ps_dd.s_ar2_q14[j as usize].wrapping_sub(tmp1)) as i64
-                        * warping_q16 as i16 as i64)
-                        >> 16)) as i32;
-                ps_dd.s_ar2_q14[(j - 1) as usize] = tmp1;
-                n_ar_q14 = (n_ar_q14 as i64
-                    + ((tmp1 as i64 * ar_shp_q13[(j - 1) as usize] as i64) >> 16))
-                    as i32;
-                tmp1 = (ps_dd.s_ar2_q14[j as usize] as i64
-                    + (((ps_dd.s_ar2_q14[(j + 1) as usize].wrapping_sub(tmp2)) as i64
-                        * warping_q16 as i16 as i64)
-                        >> 16)) as i32;
-                ps_dd.s_ar2_q14[j as usize] = tmp2;
-                n_ar_q14 = (n_ar_q14 as i64 + ((tmp2 as i64 * ar_shp_q13[j as usize] as i64) >> 16))
-                    as i32;
-                j += 2;
-            }
-            ps_dd.s_ar2_q14[(shaping_lpcorder - 1) as usize] = tmp1;
-            n_ar_q14 = (n_ar_q14 as i64
-                + ((tmp1 as i64 * ar_shp_q13[(shaping_lpcorder - 1) as usize] as i64) >> 16))
-                as i32;
+            let mut n_ar_q14 = n_ar_q11[k];
             n_ar_q14 = ((n_ar_q14 as u32) << 1) as i32;
             n_ar_q14 = (n_ar_q14 as i64 + ((ps_dd.lf_ar_q14 as i64 * tilt_q14 as i16 as i64) >> 16))
                 as i32;
@@ -690,10 +666,10 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
             };
 
             // ---- Combine prediction and noise feedback ----
-            tmp1 = n_ar_q14.saturating_add(n_lf_q14);
-            tmp2 = n_ltp_q14.wrapping_add(lpc_pred_q14);
-            tmp1 = tmp2.saturating_sub(tmp1);
-            tmp1 = ((tmp1 >> 3) + 1) >> 1;
+            let tmp1 = n_ar_q14.saturating_add(n_lf_q14);
+            let tmp2 = n_ltp_q14.wrapping_add(lpc_pred_q14);
+            let tmp1 = tmp2.saturating_sub(tmp1);
+            let tmp1 = ((tmp1 >> 3) + 1) >> 1;
 
             let mut r_q10 = x_q10_i - tmp1;
             if ps_dd.seed < 0 {
@@ -1018,6 +994,13 @@ fn silk_cvtepi64_epi32_high(num: __m256i) -> __m128i {
     ))
 }
 
+/// Extract low 32 bits of each 64-bit lane from a 256-bit vector.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn silk_cvtepi64_epi32_low(num: __m256i) -> __m128i {
+    silk_cvtepi64_epi32_high(_mm256_slli_epi64::<32>(num))
+}
+
 /// Saturate i32 to i16 range.
 #[inline]
 fn silk_sat16(num: i32) -> i16 {
@@ -1145,6 +1128,13 @@ fn silk_mm_smulwb_epi32(a: __m128i, b: i32) -> __m128i {
     ))
 }
 
+/// (a32 * b32) >> 16 for the low halves of the 64-bit lanes, with `b` shifted left by 16
+#[target_feature(enable = "avx2")]
+#[inline]
+fn silk_mm256_smulwb_epi64(a: __m256i, b_shifted: __m256i) -> __m256i {
+    _mm256_srli_epi64::<32>(_mm256_mul_epi32(a, b_shifted))
+}
+
 /// i16 x i16 -> i32 multiply (low 16 bits of each 32-bit lane)
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1257,6 +1247,15 @@ fn silk_index_to_selector(index: i32) -> __m128i {
     )
 }
 
+/// The byte shuffle selector that keeps every lane in place.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn silk_identity_selector() -> __m128i {
+    _mm_set_epi8(
+        0xF, 0xE, 0xD, 0xC, 0xB, 0xA, 0x9, 0x8, 0x7, 0x6, 0x5, 0x4, 0x3, 0x2, 0x1, 0x0,
+    )
+}
+
 /// Extract the winner's value from a 4-lane vector using the selector.
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -1265,133 +1264,22 @@ fn silk_select_winner(num: __m128i, selector: __m128i) -> i32 {
 }
 
 /// Short-term prediction for 4 states simultaneously (SoA layout).
-/// buf32[idx] is the most recent sample; we go backwards from there.
-/// coef16[0] pairs with buf32[idx], coef16[1] with buf32[idx-1], etc.
+///
+/// `coefs_q28` holds the coefficients shifted left by 16, the one for the oldest sample first.
 #[target_feature(enable = "avx2")]
+#[inline]
 fn silk_noise_shape_quantizer_short_prediction_x4(
-    buf32: &[__m128i],
-    idx: usize,
-    coef16: &[i16],
-    order: i32,
+    samples: &[__m128i],
+    coefs_q28: &[__m256i],
 ) -> __m128i {
-    debug_assert!(order == 10 || order == 16);
+    debug_assert!(coefs_q28.len() == 10 || coefs_q28.len() == 16);
+    debug_assert_eq!(samples.len(), coefs_q28.len());
 
     // Avoids introducing a bias because silk_smlawb() always rounds to -inf
-    let mut out = _mm256_set1_epi32(order >> 1);
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx]),
-            _mm256_set1_epi32((coef16[0] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 1]),
-            _mm256_set1_epi32((coef16[1] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 2]),
-            _mm256_set1_epi32((coef16[2] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 3]),
-            _mm256_set1_epi32((coef16[3] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 4]),
-            _mm256_set1_epi32((coef16[4] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 5]),
-            _mm256_set1_epi32((coef16[5] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 6]),
-            _mm256_set1_epi32((coef16[6] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 7]),
-            _mm256_set1_epi32((coef16[7] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 8]),
-            _mm256_set1_epi32((coef16[8] as i32) << 16),
-        ),
-    );
-    out = _mm256_add_epi32(
-        out,
-        _mm256_mul_epi32(
-            _mm256_cvtepi32_epi64(buf32[idx - 9]),
-            _mm256_set1_epi32((coef16[9] as i32) << 16),
-        ),
-    );
-
-    if order == 16 {
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 10]),
-                _mm256_set1_epi32((coef16[10] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 11]),
-                _mm256_set1_epi32((coef16[11] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 12]),
-                _mm256_set1_epi32((coef16[12] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 13]),
-                _mm256_set1_epi32((coef16[13] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 14]),
-                _mm256_set1_epi32((coef16[14] as i32) << 16),
-            ),
-        );
-        out = _mm256_add_epi32(
-            out,
-            _mm256_mul_epi32(
-                _mm256_cvtepi32_epi64(buf32[idx - 15]),
-                _mm256_set1_epi32((coef16[15] as i32) << 16),
-            ),
-        );
+    let mut out = _mm256_set1_epi32(coefs_q28.len() as i32 >> 1);
+    for (&sample, &coef_q28) in samples.iter().zip(coefs_q28) {
+        let product = _mm256_mul_epi32(_mm256_cvtepi32_epi64(sample), coef_q28);
+        out = _mm256_add_epi32(out, product);
     }
     silk_cvtepi64_epi32_high(out)
 }
@@ -1475,12 +1363,17 @@ struct NsqDelDecAvx2 {
     seed_init: __m128i,
     rd_q10: __m128i,
     diff_q14: __m128i,
-    s_ar2_q14: [__m128i; MAX_SHAPE_LPC_ORDER as usize],
+    /// The states are in the low halves of the 64-bit lanes, and the high halves are arbitrary.
+    s_ar2_q14: [__m256i; MAX_SHAPE_LPC_ORDER as usize],
     samples: [NsqDelDecSampleAvx2; DECISION_DELAY as usize],
+    /// For each delayed sample, the byte selector from its lanes to the current states.
+    ///
+    /// The delayed samples stay in place when a state is replaced, and only these change.
+    origins: [__m128i; DECISION_DELAY as usize],
 }
 
 impl NsqDelDecAvx2 {
-    #[target_feature(enable = "sse2")]
+    #[target_feature(enable = "avx2")]
     fn new_zeroed() -> Self {
         Self {
             s_lpc_q14: [_mm_setzero_si128(); MAX_SUB_FRAME_LENGTH + NSQ_LPC_BUF_LENGTH],
@@ -1489,8 +1382,9 @@ impl NsqDelDecAvx2 {
             seed_init: _mm_setzero_si128(),
             rd_q10: _mm_setzero_si128(),
             diff_q14: _mm_setzero_si128(),
-            s_ar2_q14: [_mm_setzero_si128(); MAX_SHAPE_LPC_ORDER as usize],
+            s_ar2_q14: [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER as usize],
             samples: [NsqDelDecSampleAvx2::new_zeroed(); DECISION_DELAY as usize],
+            origins: [silk_identity_selector(); DECISION_DELAY as usize],
         }
     }
 }
@@ -1530,6 +1424,16 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
     let mut shp_lag_ptr_idx = (nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
     let mut pred_lag_ptr_idx = (nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2) as usize;
     let gain_q10 = gain_q16 >> 6;
+    let warping_q32 = _mm256_set1_epi32(warping_q16 << 16);
+    let mut a_q28 = [_mm256_setzero_si256(); NSQ_LPC_BUF_LENGTH];
+    let a_q28 = &mut a_q28[..predict_lpcorder as usize];
+    for (shifted, &a_q12) in a_q28.iter_mut().zip(a_q12.iter().rev()) {
+        *shifted = _mm256_set1_epi32((a_q12 as i32) << 16);
+    }
+    let mut ar_shp_q29 = [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER as usize];
+    for (shifted, &ar_shp_q13) in ar_shp_q29.iter_mut().zip(ar_shp_q13) {
+        *shifted = _mm256_set1_epi32((ar_shp_q13 as i32) << 16);
+    }
 
     for (_i, &x_q10_i) in x_q10.iter().take(length as usize).enumerate() {
         // Long-term prediction
@@ -1578,10 +1482,8 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
 
         // Short-term prediction
         let lpc_pred_q14 = silk_noise_shape_quantizer_short_prediction_x4(
-            &ps_del_dec.s_lpc_q14,
-            NSQ_LPC_BUF_LENGTH - 1 + _i,
-            a_q12,
-            predict_lpcorder,
+            &ps_del_dec.s_lpc_q14[NSQ_LPC_BUF_LENGTH - a_q28.len() + _i..][..a_q28.len()],
+            a_q28,
         );
         let lpc_pred_q14 = _mm_slli_epi32(lpc_pred_q14, 4); // Q10 -> Q14
 
@@ -1589,33 +1491,31 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
         debug_assert!(shaping_lpcorder > 0);
         debug_assert!(shaping_lpcorder & 1 == 0);
         // Output of lowpass section
-        let mut tmp0 = _mm_add_epi32(
-            ps_del_dec.diff_q14,
-            silk_mm_smulwb_epi32(ps_del_dec.s_ar2_q14[0], warping_q16),
+        let mut tmp0 = _mm256_add_epi32(
+            _mm256_cvtepi32_epi64(ps_del_dec.diff_q14),
+            silk_mm256_smulwb_epi64(ps_del_dec.s_ar2_q14[0], warping_q32),
         );
-        let mut n_ar_q14 = _mm_set1_epi32(shaping_lpcorder >> 1);
-        for (j, &ar_shp_q13) in ar_shp_q13
-            .iter()
-            .take(shaping_lpcorder as usize - 1)
-            .enumerate()
-        {
+        // The products are summed in the high halves of the lanes
+        let mut n_ar_q11 = _mm256_set1_epi32(shaping_lpcorder >> 1);
+        for j in 0..shaping_lpcorder as usize - 1 {
             let tmp1 = ps_del_dec.s_ar2_q14[j];
             ps_del_dec.s_ar2_q14[j] = tmp0;
-            n_ar_q14 = _mm_add_epi32(n_ar_q14, silk_mm_smulwb_epi32(tmp0, ar_shp_q13 as i32));
-            tmp0 = _mm_add_epi32(
+            n_ar_q11 = _mm256_add_epi32(n_ar_q11, _mm256_mul_epi32(tmp0, ar_shp_q29[j]));
+            tmp0 = _mm256_add_epi32(
                 tmp1,
-                silk_mm_smulwb_epi32(
-                    _mm_sub_epi32(ps_del_dec.s_ar2_q14[j + 1], tmp0),
-                    warping_q16,
+                silk_mm256_smulwb_epi64(
+                    _mm256_sub_epi32(ps_del_dec.s_ar2_q14[j + 1], tmp0),
+                    warping_q32,
                 ),
             );
         }
         ps_del_dec.s_ar2_q14[shaping_lpcorder as usize - 1] = tmp0;
-        n_ar_q14 = _mm_add_epi32(
-            n_ar_q14,
-            silk_mm_smulwb_epi32(tmp0, ar_shp_q13[shaping_lpcorder as usize - 1] as i32),
+        n_ar_q11 = _mm256_add_epi32(
+            n_ar_q11,
+            _mm256_mul_epi32(tmp0, ar_shp_q29[shaping_lpcorder as usize - 1]),
         );
 
+        let mut n_ar_q14 = silk_cvtepi64_epi32_high(n_ar_q11);
         n_ar_q14 = _mm_slli_epi32(n_ar_q14, 1); // Q11 -> Q12
         n_ar_q14 = _mm_add_epi32(
             n_ar_q14,
@@ -1714,7 +1614,11 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
         let last_smple_idx = (*smpl_buf_idx + decision_delay) % DECISION_DELAY;
 
         // Copy last sample fields to avoid borrow conflicts when mutating ps_del_dec.samples below
-        let last_rand_state = ps_del_dec.samples[last_smple_idx as usize].rand_state;
+        let last_origin = ps_del_dec.origins[last_smple_idx as usize];
+        let last_rand_state = _mm_shuffle_epi8(
+            ps_del_dec.samples[last_smple_idx as usize].rand_state,
+            last_origin,
+        );
         let last_q_q10 = ps_del_dec.samples[last_smple_idx as usize].q_q10;
         let last_xq_q14 = ps_del_dec.samples[last_smple_idx as usize].xq_q14;
         let last_shape_q14 = ps_del_dec.samples[last_smple_idx as usize].shape_q14;
@@ -1754,29 +1658,25 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
                 (0xFFu32 << ((rdmax_ind as u32) << 3)) as i32,
             ));
             let tmp0 = _mm_blendv_epi8(
-                _mm_set_epi8(
-                    0xF, 0xE, 0xD, 0xC, 0xB, 0xA, 0x9, 0x8, 0x7, 0x6, 0x5, 0x4, 0x3, 0x2, 0x1, 0x0,
-                ),
+                silk_identity_selector(),
                 silk_index_to_selector(rdmin_ind),
                 tmp1,
             );
-            for t in _i..MAX_SUB_FRAME_LENGTH + NSQ_LPC_BUF_LENGTH {
-                ps_del_dec.s_lpc_q14[t] = _mm_shuffle_epi8(ps_del_dec.s_lpc_q14[t], tmp0);
+            for s_lpc_q14 in &mut ps_del_dec.s_lpc_q14[_i..][..NSQ_LPC_BUF_LENGTH] {
+                *s_lpc_q14 = _mm_shuffle_epi8(*s_lpc_q14, tmp0);
             }
             ps_del_dec.seed = _mm_shuffle_epi8(ps_del_dec.seed, tmp0);
             ps_del_dec.seed_init = _mm_shuffle_epi8(ps_del_dec.seed_init, tmp0);
-            for t in 0..MAX_SHAPE_LPC_ORDER as usize {
-                ps_del_dec.s_ar2_q14[t] = _mm_shuffle_epi8(ps_del_dec.s_ar2_q14[t], tmp0);
+            let ar2_mask = _mm256_cvtepi32_epi64(_mm_blendv_epi8(
+                _mm_set_epi32(0x6, 0x4, 0x2, 0x0),
+                _mm_set1_epi32(rdmin_ind << 1),
+                tmp1,
+            ));
+            for s_ar2_q14 in &mut ps_del_dec.s_ar2_q14 {
+                *s_ar2_q14 = _mm256_permutevar8x32_epi32(*s_ar2_q14, ar2_mask);
             }
-            for t in 0..DECISION_DELAY as usize {
-                ps_del_dec.samples[t].rand_state =
-                    _mm_shuffle_epi8(ps_del_dec.samples[t].rand_state, tmp0);
-                ps_del_dec.samples[t].q_q10 = _mm_shuffle_epi8(ps_del_dec.samples[t].q_q10, tmp0);
-                ps_del_dec.samples[t].xq_q14 = _mm_shuffle_epi8(ps_del_dec.samples[t].xq_q14, tmp0);
-                ps_del_dec.samples[t].pred_q15 =
-                    _mm_shuffle_epi8(ps_del_dec.samples[t].pred_q15, tmp0);
-                ps_del_dec.samples[t].shape_q14 =
-                    _mm_shuffle_epi8(ps_del_dec.samples[t].shape_q14, tmp0);
+            for origin in &mut ps_del_dec.origins {
+                *origin = _mm_shuffle_epi8(*origin, tmp0);
             }
             let perm_mask = _mm256_castsi128_si256(_mm_blendv_epi8(
                 _mm_set_epi32(0x3, 0x2, 0x1, 0x0),
@@ -1794,6 +1694,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
 
         // Write samples from winner to output and long-term filter states
         if subfr > 0 || _i as i32 >= decision_delay {
+            let winner_selector = _mm_shuffle_epi8(last_origin, winner_selector);
             pulses[pulses_off + _i - decision_delay as usize] =
                 silk_rshift_round(silk_select_winner(last_q_q10, winner_selector), 10) as i8;
             nsq.xq[pxq_off + _i - decision_delay as usize] = silk_sat16(silk_sar_round_smulww(
@@ -1824,6 +1725,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
         ps_sample.pred_q15 = _mm256_castsi256_si128(ss_lpc_exc_q14);
         ps_sample.shape_q14 = _mm256_castsi256_si128(ss_s_ltp_shp_q14);
         ps_sample.rand_state = ps_del_dec.seed;
+        ps_del_dec.origins[*smpl_buf_idx as usize] = silk_identity_selector();
         delayed_gain_q10[*smpl_buf_idx as usize] = gain_q10;
     }
 
@@ -1931,7 +1833,10 @@ fn silk_nsq_del_dec_scale_states_avx2(
                 silk_mm_smulww_epi32(ps_del_dec.samples[jj].shape_q14, gain_adj_q16);
         }
         for jj in 0..MAX_SHAPE_LPC_ORDER as usize {
-            ps_del_dec.s_ar2_q14[jj] = silk_mm_smulww_epi32(ps_del_dec.s_ar2_q14[jj], gain_adj_q16);
+            ps_del_dec.s_ar2_q14[jj] = _mm256_srli_epi64::<16>(_mm256_mul_epi32(
+                ps_del_dec.s_ar2_q14[jj],
+                _mm256_set1_epi32(gain_adj_q16),
+            ));
         }
 
         // Save inverse gain
@@ -1993,7 +1898,7 @@ pub fn silk_nsq_del_dec_avx2(
         ps_del_dec.s_lpc_q14[ii] = _mm_set1_epi32(nsq.s_lpc_q14[ii]);
     }
     for ii in 0..MAX_SHAPE_LPC_ORDER as usize {
-        ps_del_dec.s_ar2_q14[ii] = _mm_set1_epi32(nsq.s_ar2_q14[ii]);
+        ps_del_dec.s_ar2_q14[ii] = _mm256_set1_epi32(nsq.s_ar2_q14[ii]);
     }
 
     let offset_q10 = SILK_QUANTIZATION_OFFSETS_Q10[(ps_indices.signal_type as i32 >> 1) as usize]
@@ -2076,6 +1981,10 @@ pub fn silk_nsq_del_dec_avx2(
                     for ii in 0..decision_delay {
                         last_smple_idx = (last_smple_idx + DECISION_DELAY - 1) % DECISION_DELAY;
                         let ps_sample = &ps_del_dec.samples[last_smple_idx as usize];
+                        let winner_selector = _mm_shuffle_epi8(
+                            ps_del_dec.origins[last_smple_idx as usize],
+                            winner_selector,
+                        );
                         pulses[(pulses_off as isize + (ii - decision_delay) as isize) as usize] =
                             silk_rshift_round(
                                 silk_select_winner(ps_sample.q_q10, winner_selector),
@@ -2180,6 +2089,8 @@ pub fn silk_nsq_del_dec_avx2(
     for ii in 0..decision_delay {
         last_smple_idx = (last_smple_idx + DECISION_DELAY - 1) % DECISION_DELAY;
         let ps_sample = &ps_del_dec.samples[last_smple_idx as usize];
+        let winner_selector =
+            _mm_shuffle_epi8(ps_del_dec.origins[last_smple_idx as usize], winner_selector);
 
         pulses[(pulses_off as isize + (ii - decision_delay) as isize) as usize] =
             silk_rshift_round(silk_select_winner(ps_sample.q_q10, winner_selector), 10) as i8;
@@ -2196,7 +2107,8 @@ pub fn silk_nsq_del_dec_avx2(
         nsq.s_lpc_q14[ii] = silk_select_winner(ps_del_dec.s_lpc_q14[ii], winner_selector);
     }
     for ii in 0..MAX_SHAPE_LPC_ORDER as usize {
-        nsq.s_ar2_q14[ii] = silk_select_winner(ps_del_dec.s_ar2_q14[ii], winner_selector);
+        let s_ar2_q14 = silk_cvtepi64_epi32_low(ps_del_dec.s_ar2_q14[ii]);
+        nsq.s_ar2_q14[ii] = silk_select_winner(s_ar2_q14, winner_selector);
     }
 
     // Update states

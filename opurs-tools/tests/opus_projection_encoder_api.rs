@@ -622,7 +622,7 @@ fn projection_encoder_ctl_value_parity_with_c() {
     rust.set_complexity(Complexity::try_from(6).unwrap());
     rust.set_application(Application::Voip).unwrap();
     rust.set_inband_fec(InbandFec::Enabled);
-    rust.set_packet_loss_perc(PacketLoss::try_from(11).unwrap());
+    rust.set_packet_loss(PacketLoss::try_from(11).unwrap());
     rust.set_rate_control(RateControl::ConstrainedVbr);
     rust.set_dtx(Dtx::Enabled);
     rust.set_force_channels(Some(Channels::Mono)).unwrap();
@@ -708,7 +708,7 @@ fn projection_encoder_ctl_value_parity_with_c() {
     assert_eq!(i32::from(rust.complexity().get()), c_complexity);
     assert_eq!(i32::from(rust.application()), c_application);
     assert_eq!(i32::from(rust.inband_fec()), c_fec);
-    assert_eq!(i32::from(rust.packet_loss_perc().get()), c_loss);
+    assert_eq!(i32::from(rust.packet_loss().get()), c_loss);
     assert_eq!(i32::from(rust.rate_control() != RateControl::Cbr), c_vbr);
     assert_eq!(
         i32::from(rust.rate_control() == RateControl::ConstrainedVbr),

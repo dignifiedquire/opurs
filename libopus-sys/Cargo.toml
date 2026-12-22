@@ -24,6 +24,8 @@ dred = ["deep-plc"]
 osce = ["deep-plc"]
 dnn = ["deep-plc", "dred", "osce"]
 fuzzing = []
+# Entry points for the hot_functions benchmark of opurs-tools (src/hot_functions.c)
+hot-functions = []
 
 [lints]
 workspace = true

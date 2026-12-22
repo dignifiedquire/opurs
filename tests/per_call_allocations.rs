@@ -170,9 +170,9 @@ const STREAMS: [Stream; 5] = [
 fn encode(stream: &Stream) -> Vec<Vec<u8>> {
     let mut encoder =
         Encoder::new(stream.rate, stream.channels, stream.application).expect("encoder");
-    encoder.set_expert_frame_duration(Some(stream.duration));
+    encoder.set_frame_duration(Some(stream.duration));
     encoder.set_inband_fec(InbandFec::Enabled);
-    encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
+    encoder.set_packet_loss(PacketLoss::try_from(20).expect("valid loss"));
     let mut packet = [0u8; 4000];
     signal(24, stream.frame(), i32::from(stream.channels) as usize)
         .iter()
@@ -227,9 +227,9 @@ fn opus_encoding_allocates_nothing() {
             let (frames16, frames24) = to_integers(&frames);
             let mut encoder =
                 Encoder::new(stream.rate, stream.channels, stream.application).expect("encoder");
-            encoder.set_expert_frame_duration(Some(stream.duration));
+            encoder.set_frame_duration(Some(stream.duration));
             encoder.set_inband_fec(InbandFec::Enabled);
-            encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
+            encoder.set_packet_loss(PacketLoss::try_from(20).expect("valid loss"));
             encoder.set_rate_control(rate_control);
             let mut packet = [0u8; 4000];
             encoder.encode(&frames16[0], &mut packet).expect("encode");
@@ -356,7 +356,7 @@ fn dred_parsing_and_decoding_allocate_nothing() {
         Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip).expect("encoder");
     encoder.load_dnn_weights().expect("DRED weights");
     encoder.set_dred_duration(DredDuration::try_from(100).expect("valid duration"));
-    encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
+    encoder.set_packet_loss(PacketLoss::try_from(20).expect("valid loss"));
     encoder.set_bitrate(Bitrate::try_from(32_000).expect("valid bitrate"));
     let mut packet = [0u8; 1500];
     let packets: Vec<Vec<u8>> = signal(40, 320, 1)
@@ -418,7 +418,7 @@ fn dred_opus_encoding_allocates_nothing() {
             Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip).expect("encoder");
         encoder.load_dnn_weights().expect("DRED weights");
         encoder.set_dred_duration(DredDuration::try_from(100).expect("valid duration"));
-        encoder.set_packet_loss_perc(PacketLoss::try_from(20).expect("valid loss"));
+        encoder.set_packet_loss(PacketLoss::try_from(20).expect("valid loss"));
         encoder.set_bitrate(Bitrate::try_from(32_000).expect("valid bitrate"));
         encoder.set_rate_control(rate_control);
         let frames = signal(40, 320, 1);

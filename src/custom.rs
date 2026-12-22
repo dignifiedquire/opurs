@@ -138,7 +138,7 @@ impl Encoder {
     }
 
     /// Sets the expected packet loss.
-    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
+    pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         self.celt.loss_rate = i32::from(loss.get());
     }
 

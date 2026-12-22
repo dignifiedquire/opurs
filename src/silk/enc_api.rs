@@ -45,7 +45,7 @@ use crate::{
         control_snr::silk_control_snr,
         define::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
-            ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, TYPE_NO_VOICE_ACTIVITY,
+            ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS, TYPE_NO_VOICE_ACTIVITY,
         },
         encode_indices::silk_encode_indices,
         encode_pulses::silk_encode_pulses,
@@ -265,12 +265,8 @@ pub fn silk_encode_api(
             || ps_enc.state_fxx[0].s_cmn.fs_k_hz == ps_enc.state_fxx[1].s_cmn.fs_k_hz
     );
     let n_samples_to_buffer_max = 10 * n_blocks_of10ms * ps_enc.state_fxx[0].s_cmn.fs_k_hz;
-    let n_samples_from_input_max = n_samples_to_buffer_max * ps_enc.state_fxx[0].s_cmn.api_fs_hz
-        / (ps_enc.state_fxx[0].s_cmn.fs_k_hz * 1000);
-    // Upstream sizes this to `nSamplesFromInputMax`, at most a 60 ms payload at the API rate.
-    const MAX_BUF: usize = 60 * MAX_API_FS_KHZ as usize;
-    debug_assert!((n_samples_from_input_max as usize) <= MAX_BUF);
-    let mut buf = [0i16; MAX_BUF];
+    // Every pass of the loop reads at most one frame from the input.
+    let mut buf = [0i16; MAX_FRAME_LENGTH_MS * MAX_API_FS_KHZ as usize];
     loop {
         let mut curr_n_bits_used_lbrr: i32 = 0;
         n_samples_to_buffer =

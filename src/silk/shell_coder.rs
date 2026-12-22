@@ -43,22 +43,17 @@ fn encode_split(ps_range_enc: &mut EcEnc, p_child1: i32, p: i32, shell_table: &[
     }
 }
 
+/// Splits `p` pulses between the two halves of a block.
+///
 /// Upstream c: silk/shell_coder.c:decode_split
 #[inline]
-fn decode_split(p_child: &mut [i16], ps_range_dec: &mut EcDec, p: i32, shell_table: &[u8]) {
-    debug_assert_eq!(p_child.len(), 2);
-
-    if p > 0 {
-        p_child[0] = ec_dec_icdf(
-            ps_range_dec,
-            &shell_table[SILK_SHELL_CODE_TABLE_OFFSETS[p as usize] as usize..],
-            8,
-        ) as i16;
-        p_child[1] = (p - p_child[0] as i32) as i16;
-    } else {
-        p_child[0] = 0;
-        p_child[1] = 0;
-    };
+fn decode_split(ps_range_dec: &mut EcDec, p: i16, shell_table: &[u8]) -> [i16; 2] {
+    if p <= 0 {
+        return [0; 2];
+    }
+    let icdf = &shell_table[SILK_SHELL_CODE_TABLE_OFFSETS[p as usize] as usize..];
+    let first = ec_dec_icdf(ps_range_dec, icdf, 8) as i16;
+    [first, p - first]
 }
 
 ///
@@ -175,97 +170,22 @@ pub fn silk_shell_decoder(pulses0: &mut [i16], ps_range_dec: &mut EcDec, pulses4
     debug_assert_eq!(pulses0.len(), SHELL_CODEC_FRAME_LENGTH);
     debug_assert_eq!(SHELL_CODEC_FRAME_LENGTH, 16);
 
-    let mut pulses3: [i16; 2] = [0; 2];
-    let mut pulses2: [i16; 4] = [0; 4];
-    let mut pulses1: [i16; 8] = [0; 8];
-    decode_split(
-        &mut pulses3[0..=1],
-        ps_range_dec,
-        pulses4,
-        &SILK_SHELL_CODE_TABLE3,
-    );
-    decode_split(
-        &mut pulses2[0..=1],
-        ps_range_dec,
-        pulses3[0] as i32,
-        &SILK_SHELL_CODE_TABLE2,
-    );
-    decode_split(
-        &mut pulses1[0..=1],
-        ps_range_dec,
-        pulses2[0] as i32,
-        &SILK_SHELL_CODE_TABLE1,
-    );
-    decode_split(
-        &mut pulses0[0..=1],
-        ps_range_dec,
-        pulses1[0] as i32,
-        &SILK_SHELL_CODE_TABLE0,
-    );
-    decode_split(
-        &mut pulses0[2..=3],
-        ps_range_dec,
-        pulses1[1] as i32,
-        &SILK_SHELL_CODE_TABLE0,
-    );
-    decode_split(
-        &mut pulses1[2..=3],
-        ps_range_dec,
-        pulses2[1] as i32,
-        &SILK_SHELL_CODE_TABLE1,
-    );
-    decode_split(
-        &mut pulses0[4..=5],
-        ps_range_dec,
-        pulses1[2] as i32,
-        &SILK_SHELL_CODE_TABLE0,
-    );
-    decode_split(
-        &mut pulses0[6..=7],
-        ps_range_dec,
-        pulses1[3] as i32,
-        &SILK_SHELL_CODE_TABLE0,
-    );
-    decode_split(
-        &mut pulses2[2..=3],
-        ps_range_dec,
-        pulses3[1] as i32,
-        &SILK_SHELL_CODE_TABLE2,
-    );
-    decode_split(
-        &mut pulses1[4..=5],
-        ps_range_dec,
-        pulses2[2] as i32,
-        &SILK_SHELL_CODE_TABLE1,
-    );
-    decode_split(
-        &mut pulses0[8..=9],
-        ps_range_dec,
-        pulses1[4] as i32,
-        &SILK_SHELL_CODE_TABLE0,
-    );
-    decode_split(
-        &mut pulses0[10..=11],
-        ps_range_dec,
-        pulses1[5] as i32,
-        &SILK_SHELL_CODE_TABLE0,
-    );
-    decode_split(
-        &mut pulses1[6..=7],
-        ps_range_dec,
-        pulses2[3] as i32,
-        &SILK_SHELL_CODE_TABLE1,
-    );
-    decode_split(
-        &mut pulses0[12..=13],
-        ps_range_dec,
-        pulses1[6] as i32,
-        &SILK_SHELL_CODE_TABLE0,
-    );
-    decode_split(
-        &mut pulses0[14..=15],
-        ps_range_dec,
-        pulses1[7] as i32,
-        &SILK_SHELL_CODE_TABLE0,
-    );
+    // Every block without pulses is skipped with all of its halves.
+    pulses0.fill(0);
+    let pulses3 = decode_split(ps_range_dec, pulses4 as i16, &SILK_SHELL_CODE_TABLE3);
+    for (pulses0, p) in pulses0.chunks_exact_mut(8).zip(pulses3) {
+        if p == 0 {
+            continue;
+        }
+        let pulses2 = decode_split(ps_range_dec, p, &SILK_SHELL_CODE_TABLE2);
+        for (pulses0, p) in pulses0.chunks_exact_mut(4).zip(pulses2) {
+            if p == 0 {
+                continue;
+            }
+            let pulses1 = decode_split(ps_range_dec, p, &SILK_SHELL_CODE_TABLE1);
+            for (pulses0, p) in pulses0.chunks_exact_mut(2).zip(pulses1) {
+                pulses0.copy_from_slice(&decode_split(ps_range_dec, p, &SILK_SHELL_CODE_TABLE0));
+            }
+        }
+    }
 }

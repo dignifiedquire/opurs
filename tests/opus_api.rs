@@ -1025,10 +1025,10 @@ fn test_enc_api_inner() {
         PacketLoss::try_from(101).is_err(),
         "packet loss 101 should fail"
     );
-    enc.set_packet_loss_perc(PacketLoss::try_from(100).unwrap());
-    assert_eq!(enc.packet_loss_perc().get(), 100);
-    enc.set_packet_loss_perc(PacketLoss::try_from(0).unwrap());
-    assert_eq!(enc.packet_loss_perc().get(), 0);
+    enc.set_packet_loss(PacketLoss::try_from(100).unwrap());
+    assert_eq!(enc.packet_loss().get(), 100);
+    enc.set_packet_loss(PacketLoss::try_from(0).unwrap());
+    assert_eq!(enc.packet_loss().get(), 0);
     println!("    OPUS_SET_PACKET_LOSS_PERC .................... OK.");
     println!("    OPUS_GET_PACKET_LOSS_PERC .................... OK.");
     cfgs += 6;
@@ -1093,31 +1093,31 @@ fn test_enc_api_inner() {
     cfgs += 6;
 
     // OPUS_SET_EXPERT_FRAME_DURATION / OPUS_GET_EXPERT_FRAME_DURATION
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms2_5));
+    enc.set_frame_duration(Some(FrameDuration::Ms2_5));
     cfgs += 1;
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms5));
+    enc.set_frame_duration(Some(FrameDuration::Ms5));
     cfgs += 1;
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms10));
+    enc.set_frame_duration(Some(FrameDuration::Ms10));
     cfgs += 1;
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms20));
+    enc.set_frame_duration(Some(FrameDuration::Ms20));
     cfgs += 1;
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms40));
+    enc.set_frame_duration(Some(FrameDuration::Ms40));
     cfgs += 1;
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms60));
+    enc.set_frame_duration(Some(FrameDuration::Ms60));
     cfgs += 1;
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms80));
+    enc.set_frame_duration(Some(FrameDuration::Ms80));
     cfgs += 1;
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms100));
+    enc.set_frame_duration(Some(FrameDuration::Ms100));
     cfgs += 1;
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms120));
+    enc.set_frame_duration(Some(FrameDuration::Ms120));
     cfgs += 1;
     // Invalid values rejected by try_from
     assert!(FrameDuration::try_from(0).is_err());
     assert!(FrameDuration::try_from(-1).is_err());
-    enc.set_expert_frame_duration(Some(FrameDuration::Ms60));
-    assert_eq!(enc.expert_frame_duration(), Some(FrameDuration::Ms60));
-    enc.set_expert_frame_duration(None);
-    assert_eq!(enc.expert_frame_duration(), None);
+    enc.set_frame_duration(Some(FrameDuration::Ms60));
+    assert_eq!(enc.frame_duration(), Some(FrameDuration::Ms60));
+    enc.set_frame_duration(None);
+    assert_eq!(enc.frame_duration(), None);
     println!("    OPUS_SET_EXPERT_FRAME_DURATION ............... OK.");
     println!("    OPUS_GET_EXPERT_FRAME_DURATION ............... OK.");
     cfgs += 6;

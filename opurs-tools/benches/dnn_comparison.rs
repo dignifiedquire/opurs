@@ -122,7 +122,7 @@ fn bench_dred_encode_cmp(c: &mut Criterion) {
                     .unwrap();
                     enc.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
                     enc.set_complexity(Complexity::try_from(10).unwrap());
-                    enc.set_packet_loss_perc(PacketLoss::try_from(10).unwrap());
+                    enc.set_packet_loss(PacketLoss::try_from(10).unwrap());
                     #[cfg(feature = "builtin-weights")]
                     enc.load_dnn_weights().unwrap();
                     enc.set_dred_duration(opurs::DredDuration::try_from(dred_dur).unwrap());
