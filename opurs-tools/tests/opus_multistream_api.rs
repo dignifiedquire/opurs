@@ -167,7 +167,7 @@ fn multistream_encoder_constructor_parity_with_c() {
             case.mapping
         );
         if let Err(err) = rust {
-            assert_eq!(err, opurs::Error::BadArg);
+            assert_eq!(err, Error::BadArg);
             assert_eq!(c_error, OPUS_BAD_ARG);
         }
     }
@@ -246,7 +246,7 @@ fn multistream_decoder_constructor_parity_with_c() {
             case.mapping
         );
         if let Err(err) = rust {
-            assert_eq!(err, opurs::Error::BadArg);
+            assert_eq!(err, Error::BadArg);
             assert_eq!(c_error, OPUS_BAD_ARG);
         }
     }
@@ -415,7 +415,7 @@ fn multistream_surround_unimplemented_paths_match_upstream_c() {
         };
         assert_eq!(
             rust_create_err,
-            opurs::Error::Unimplemented,
+            Error::Unimplemented,
             "unexpected rust create error (channels={channels}, family={mapping_family})"
         );
 

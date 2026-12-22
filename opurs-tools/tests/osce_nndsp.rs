@@ -421,7 +421,7 @@ fn adaconv_scales_small_kernels_like_c() {
             0.0,
             1.0,
             &[0.0; 40],
-            opurs::internals::opus_select_arch(),
+            opus_select_arch(),
         );
         compare_outputs(&format!("amplitude {amplitude}"), &rust_out, &c_out);
     }
