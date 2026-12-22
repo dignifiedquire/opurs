@@ -25,6 +25,7 @@ pub const CODE_CONDITIONALLY: i32 = 2;
 pub const NLSF_QUANT_MAX_AMPLITUDE: i32 = 4;
 pub const CODE_INDEPENDENTLY_NO_LTP_SCALING: i32 = 1;
 pub const MAX_FS_KHZ: usize = 16;
+pub const SHAPE_LPC_WIN_MAX: usize = 15 * MAX_FS_KHZ;
 #[cfg(feature = "qext")]
 pub const MAX_API_FS_KHZ: i32 = 96;
 #[cfg(not(feature = "qext"))]

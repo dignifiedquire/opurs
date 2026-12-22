@@ -5,7 +5,10 @@
 use crate::{
     celt::mathops::celt_sqrt,
     silk::{
-        define::{MAX_SHAPE_LPC_ORDER, MIN_QGAIN_DB, TYPE_VOICED, USE_HARM_SHAPING},
+        define::{
+            MAX_NB_SUBFR, MAX_SHAPE_LPC_ORDER, MIN_QGAIN_DB, SHAPE_LPC_WIN_MAX, TYPE_VOICED,
+            USE_HARM_SHAPING,
+        },
         float::{
             apply_sine_window_flp::silk_apply_sine_window_flp,
             autocorrelation_flp::silk_autocorrelation_flp,
@@ -159,8 +162,8 @@ pub fn silk_noise_shape_analysis_flp(
     let mut strength: f32;
     let mut b: f32;
 
-    let mut x_windowed: [f32; 240] = [0.; 240];
-    let mut auto_corr: [f32; 25] = [0.; 25];
+    let mut x_windowed = [[0.0; SHAPE_LPC_WIN_MAX]; MAX_NB_SUBFR];
+    let mut auto_corr = [[0.0; MAX_SHAPE_LPC_ORDER as usize + 1]; MAX_NB_SUBFR];
     let mut rc: [f32; 25] = [0.; 25];
     let mut x_off: usize = 0;
     let mut pitch_res_off: usize = 0;
@@ -216,8 +219,11 @@ pub fn silk_noise_shape_analysis_flp(
     let bwexp: f32 = BANDWIDTH_EXPANSION / (1.0f32 + strength * strength);
     let warping: f32 =
         ps_enc.s_cmn.warping_q16 as f32 / 65536.0f32 + 0.01f32 * ps_enc_ctrl.coding_quality;
-    k = 0;
-    while k < ps_enc.s_cmn.nb_subfr as i32 {
+    let length = ps_enc.s_cmn.shape_win_length as usize;
+    let order = ps_enc.s_cmn.shaping_lpcorder as usize;
+    let x_windowed = &mut x_windowed[..ps_enc.s_cmn.nb_subfr];
+    let auto_corr = &mut auto_corr[..ps_enc.s_cmn.nb_subfr];
+    for x_windowed in x_windowed.iter_mut() {
         let mut shift: i32;
 
         let flat_part: i32 = ps_enc.s_cmn.fs_k_hz * 3;
@@ -240,23 +246,26 @@ pub fn silk_noise_shape_analysis_flp(
             slope_part,
         );
         x_off += ps_enc.s_cmn.subfr_length;
-        if ps_enc.s_cmn.warping_q16 > 0 {
-            silk_warped_autocorrelation_flp(
-                &mut auto_corr,
-                &x_windowed,
-                warping,
-                ps_enc.s_cmn.shape_win_length,
-                ps_enc.s_cmn.shaping_lpcorder,
-            );
-        } else {
+    }
+    if ps_enc.s_cmn.warping_q16 > 0 {
+        let (x_windowed, _) = x_windowed.as_chunks::<2>();
+        let (auto_corr, _) = auto_corr.as_chunks_mut::<2>();
+        for (auto_corr, x_windowed) in auto_corr.iter_mut().zip(x_windowed) {
+            silk_warped_autocorrelation_flp(auto_corr, x_windowed, warping, length, order);
+        }
+    } else {
+        for (auto_corr, x_windowed) in auto_corr.iter_mut().zip(x_windowed) {
             silk_autocorrelation_flp(
-                &mut auto_corr[..(ps_enc.s_cmn.shaping_lpcorder + 1) as usize],
-                &x_windowed[..ps_enc.s_cmn.shape_win_length as usize],
+                &mut auto_corr[..=order],
+                &x_windowed[..length],
                 ps_enc.s_cmn.arch,
             );
         }
+    }
+    k = 0;
+    for auto_corr in auto_corr {
         auto_corr[0_usize] += auto_corr[0_usize] * SHAPE_WHITE_NOISE_FRACTION + 1.0f32;
-        nrg = silk_schur_flp(&mut rc, &auto_corr, ps_enc.s_cmn.shaping_lpcorder);
+        nrg = silk_schur_flp(&mut rc, auto_corr, ps_enc.s_cmn.shaping_lpcorder);
         silk_k2a_flp(
             &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
             &rc,
