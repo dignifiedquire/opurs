@@ -167,7 +167,7 @@ fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
 /// Dispatch wrapper for nsq delayed-decision, matching upstream `silk_nsq_del_dec`.
 #[cfg(feature = "simd")]
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn silk_nsq_del_dec(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -207,7 +207,7 @@ pub fn silk_nsq_del_dec(
 /// Scalar-only build wrapper for nsq delayed-decision.
 #[cfg(not(feature = "simd"))]
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn silk_nsq_del_dec(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -245,7 +245,7 @@ pub fn silk_nsq_del_dec(
 }
 
 /// Upstream c: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_c(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -618,7 +618,7 @@ pub(crate) fn silk_nsq_del_dec_c(
 
 /// Upstream c: silk/NSQ_del_dec.c:silk_noise_shape_quantizer_del_dec
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_noise_shape_quantizer_del_dec(
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut [NSQ_del_dec_struct],
@@ -978,7 +978,7 @@ fn silk_noise_shape_quantizer_del_dec(
 
 /// Upstream c: silk/NSQ_del_dec.c:silk_nsq_del_dec_scale_states
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_nsq_del_dec_scale_states(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,

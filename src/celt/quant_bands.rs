@@ -134,7 +134,7 @@ fn loss_distortion(
 }
 
 /// Upstream c: celt/quant_bands.c:quant_coarse_energy_impl
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn quant_coarse_energy_impl(
     m: &OpusCustomMode,
     start: i32,
@@ -228,7 +228,7 @@ fn quant_coarse_energy_impl(
 }
 
 /// Upstream c: celt/quant_bands.c:quant_coarse_energy
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn quant_coarse_energy(
     m: &OpusCustomMode,
     start: i32,

@@ -87,7 +87,7 @@ fn bench_encode(c: &mut Criterion) {
                     total_bytes += encoder.encode(frame, &mut output).unwrap();
                 }
                 black_box(total_bytes)
-            })
+            });
         });
     }
     group.finish();
@@ -121,7 +121,7 @@ fn bench_decode(c: &mut Criterion) {
                         .unwrap();
                 }
                 black_box(total_samples)
-            })
+            });
         });
     }
     group.finish();
@@ -156,7 +156,7 @@ fn bench_encode_mono(c: &mut Criterion) {
                     total_bytes += encoder.encode(frame, &mut output).unwrap();
                 }
                 black_box(total_bytes)
-            })
+            });
         });
     }
     group.finish();

@@ -137,7 +137,7 @@ fn bench_dred_encode_cmp(c: &mut Criterion) {
                             let len = enc.encode(&pcm[start..end], &mut output).unwrap();
                             black_box(len);
                         }
-                    })
+                    });
                 });
             }
 
@@ -149,7 +149,7 @@ fn bench_dred_encode_cmp(c: &mut Criterion) {
                     // SAFETY: C validates every argument, and it writes its status into the live
                     // local `err`.
                     let enc = unsafe {
-                        opus_encoder_create(SAMPLE_RATE, 1, OPUS_APPLICATION_VOIP, &mut err)
+                        opus_encoder_create(SAMPLE_RATE, 1, OPUS_APPLICATION_VOIP, &raw mut err)
                     };
                     assert!(!enc.is_null());
                     // SAFETY: `enc` is a live C encoder, and each of these requests reads exactly
@@ -228,7 +228,7 @@ fn bench_osce_decode_cmp(c: &mut Criterion) {
                             let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
                             let _ = black_box(n);
                         }
-                    })
+                    });
                 });
             }
 
@@ -239,7 +239,7 @@ fn bench_osce_decode_cmp(c: &mut Criterion) {
                     let mut err = 0i32;
                     // SAFETY: C validates every argument, and it writes its status into the live
                     // local `err`.
-                    let dec = unsafe { opus_decoder_create(SAMPLE_RATE, 1, &mut err) };
+                    let dec = unsafe { opus_decoder_create(SAMPLE_RATE, 1, &raw mut err) };
                     assert!(!dec.is_null());
                     // SAFETY: `dec` is a live C decoder, and each of these requests reads exactly
                     // one `opus_int32`.
@@ -309,7 +309,7 @@ fn bench_deep_plc_cmp(c: &mut Criterion) {
                                 let _ = black_box(n);
                             }
                         }
-                    })
+                    });
                 });
             }
 
@@ -320,7 +320,7 @@ fn bench_deep_plc_cmp(c: &mut Criterion) {
                     let mut err = 0i32;
                     // SAFETY: C validates every argument, and it writes its status into the live
                     // local `err`.
-                    let dec = unsafe { opus_decoder_create(SAMPLE_RATE, 1, &mut err) };
+                    let dec = unsafe { opus_decoder_create(SAMPLE_RATE, 1, &raw mut err) };
                     assert!(!dec.is_null());
                     // SAFETY: `dec` is a live C decoder, and this request reads exactly one
                     // `opus_int32`.
@@ -404,7 +404,7 @@ fn bench_qext_encode_cmp(c: &mut Criterion) {
                     let len = enc.encode(&pcm[start..end], &mut output).unwrap();
                     black_box(len);
                 }
-            })
+            });
         });
     }
 
@@ -412,7 +412,7 @@ fn bench_qext_encode_cmp(c: &mut Criterion) {
     group.bench_function("c/320kbps_stereo_96k", |b| {
         let mut err = 0i32;
         // SAFETY: C validates every argument, and it writes its status into the live local `err`.
-        let enc = unsafe { opus_encoder_create(96000, 2, OPUS_APPLICATION_AUDIO, &mut err) };
+        let enc = unsafe { opus_encoder_create(96000, 2, OPUS_APPLICATION_AUDIO, &raw mut err) };
         assert!(!enc.is_null());
         // SAFETY: `enc` is a live C encoder, and each of these requests reads exactly one
         // `opus_int32`.
@@ -479,7 +479,7 @@ fn bench_qext_decode_cmp(c: &mut Criterion) {
     {
         let mut err = 0i32;
         // SAFETY: C validates every argument, and it writes its status into the live local `err`.
-        let c_enc = unsafe { opus_encoder_create(96000, 2, OPUS_APPLICATION_AUDIO, &mut err) };
+        let c_enc = unsafe { opus_encoder_create(96000, 2, OPUS_APPLICATION_AUDIO, &raw mut err) };
         assert!(!c_enc.is_null());
         // SAFETY: `c_enc` is a live C encoder, and each of these requests reads exactly one
         // `opus_int32`.
@@ -521,14 +521,14 @@ fn bench_qext_decode_cmp(c: &mut Criterion) {
                 let n = dec.decode(Input::Packet(pkt), &mut pcm_out);
                 let _ = black_box(n);
             }
-        })
+        });
     });
 
     // C
     group.bench_function("c/320kbps_stereo_96k", |b| {
         let mut err = 0i32;
         // SAFETY: C validates every argument, and it writes its status into the live local `err`.
-        let dec = unsafe { opus_decoder_create(96000, 2, &mut err) };
+        let dec = unsafe { opus_decoder_create(96000, 2, &raw mut err) };
         assert!(!dec.is_null());
         let mut pcm_out = vec![0i16; frame_size_96k * 2];
         b.iter(|| {

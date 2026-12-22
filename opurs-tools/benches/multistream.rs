@@ -111,7 +111,7 @@ fn create_c_encoder(layout: LayoutCase, bitrate: i32) -> *mut libopus_sys::OpusM
             layout.coupled_streams,
             layout.mapping.as_ptr(),
             libopus_sys::OPUS_APPLICATION_AUDIO,
-            &mut err as *mut _,
+            &raw mut err,
         )
     };
     assert!(!enc.is_null(), "c ms encoder create failed: {err}");
@@ -140,7 +140,7 @@ fn create_c_decoder(layout: LayoutCase) -> *mut libopus_sys::OpusMSDecoder {
             layout.streams,
             layout.coupled_streams,
             layout.mapping.as_ptr(),
-            &mut err as *mut _,
+            &raw mut err,
         )
     };
     assert!(!dec.is_null(), "c ms decoder create failed: {err}");

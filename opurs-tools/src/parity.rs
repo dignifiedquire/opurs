@@ -379,13 +379,13 @@ impl DecoderPair {
             } => self.decode(packet, *part, *format, *frame_size)?,
             DecoderOp::SetGain(gain) => compare_codes(
                 set_or_reject(i16::try_from(*gain).map_err(|_| Error::BadArg), |gain| {
-                    self.rust.set_gain(gain)
+                    self.rust.set_gain(gain);
                 }),
                 self.c.set(OPUS_SET_GAIN_REQUEST, *gain),
             )?,
             DecoderOp::SetComplexity(complexity) => compare_codes(
                 set_or_reject(narrow::<Complexity>(*complexity), |complexity| {
-                    self.rust.set_complexity(complexity)
+                    self.rust.set_complexity(complexity);
                 }),
                 self.c.set(OPUS_SET_COMPLEXITY_REQUEST, *complexity),
             )?,
@@ -1100,7 +1100,7 @@ impl EncoderPair {
                 set_or_reject(Bitrate::try_from(v), |bitrate| rust.set_bitrate(bitrate))
             }
             EncoderControl::Complexity(v) => set_or_reject(narrow::<Complexity>(v), |complexity| {
-                rust.set_complexity(complexity)
+                rust.set_complexity(complexity);
             }),
             EncoderControl::Signal(v) if v == OPUS_AUTO => {
                 rust.set_signal(None);
@@ -1160,23 +1160,23 @@ impl EncoderPair {
             ),
             EncoderControl::PredictionDisabled(v) => {
                 set_or_reject(Prediction::try_from(v), |prediction| {
-                    rust.set_prediction(prediction)
+                    rust.set_prediction(prediction);
                 })
             }
             EncoderControl::PhaseInversionDisabled(v) => {
                 set_or_reject(PhaseInversion::try_from(v), |phase_inversion| {
-                    rust.set_phase_inversion(phase_inversion)
+                    rust.set_phase_inversion(phase_inversion);
                 })
             }
             EncoderControl::ForceMode(v) => {
                 set_or_reject(to_option::<Mode>(v, OPUS_AUTO), |mode| {
-                    internals::set_force_mode(rust, mode)
+                    internals::set_force_mode(rust, mode);
                 })
             }
             #[cfg(feature = "dred")]
             EncoderControl::DredDuration(v) => {
                 set_or_reject(narrow::<opurs::DredDuration>(v), |duration| {
-                    rust.set_dred_duration(duration)
+                    rust.set_dred_duration(duration);
                 })
             }
             #[cfg(feature = "qext")]

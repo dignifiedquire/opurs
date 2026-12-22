@@ -72,15 +72,15 @@ impl Repacketizer {
     /// Creates an empty repacketizer.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_create
-    pub fn new() -> Repacketizer {
-        Repacketizer::default()
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Creates an empty repacketizer with room for `bytes` of queued packets.
-    pub(crate) fn with_capacity(bytes: usize) -> Repacketizer {
-        Repacketizer {
+    pub(crate) fn with_capacity(bytes: usize) -> Self {
+        Self {
             data: Vec::with_capacity(bytes),
-            ..Repacketizer::default()
+            ..Self::default()
         }
     }
 
@@ -236,14 +236,7 @@ impl Repacketizer {
         self_delimited: bool,
         pad: bool,
     ) -> i32 {
-        self.out_range_impl_ext(
-            begin,
-            end,
-            data,
-            self_delimited,
-            pad,
-            &[] as &[OpusExtensionData],
-        )
+        self.out_range_impl_ext::<Vec<u8>>(begin, end, data, self_delimited, pad, &[])
     }
 
     /// Like `out_range_impl` but also embeds extension data into the packet padding.

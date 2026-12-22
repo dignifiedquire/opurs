@@ -144,11 +144,11 @@ impl Bandwidth {
     /// Returns the bandwidth one step narrower, or `None` for narrowband.
     pub(crate) fn narrow(self) -> Option<Self> {
         match self {
-            Bandwidth::Narrowband => None,
-            Bandwidth::Mediumband => Some(Bandwidth::Narrowband),
-            Bandwidth::Wideband => Some(Bandwidth::Mediumband),
-            Bandwidth::Superwideband => Some(Bandwidth::Wideband),
-            Bandwidth::Fullband => Some(Bandwidth::Superwideband),
+            Self::Narrowband => None,
+            Self::Mediumband => Some(Self::Narrowband),
+            Self::Wideband => Some(Self::Mediumband),
+            Self::Superwideband => Some(Self::Wideband),
+            Self::Fullband => Some(Self::Superwideband),
         }
     }
 }
@@ -221,7 +221,7 @@ impl ChannelCount {
     /// Returns [`Error::BadArg`] unless `n` is from 1 to 255.
     pub fn try_new(n: i32) -> Result<Self, Error> {
         if (1..=255).contains(&n) {
-            Ok(ChannelCount(n as u8))
+            Ok(Self(n as u8))
         } else {
             Err(Error::BadArg)
         }
@@ -236,21 +236,21 @@ impl ChannelCount {
 impl From<Channels> for ChannelCount {
     fn from(ch: Channels) -> Self {
         match ch {
-            Channels::Mono => ChannelCount(1),
-            Channels::Stereo => ChannelCount(2),
+            Channels::Mono => Self(1),
+            Channels::Stereo => Self(2),
         }
     }
 }
 
 impl From<ChannelCount> for i32 {
     fn from(value: ChannelCount) -> Self {
-        value.0 as i32
+        value.0 as Self
     }
 }
 
 impl From<ChannelCount> for usize {
     fn from(value: ChannelCount) -> Self {
-        value.0 as usize
+        value.0 as Self
     }
 }
 
@@ -276,9 +276,9 @@ impl Bitrate {
     /// Returns the bitrate with an explicit rate clamped to `min..=max`.
     pub(crate) fn clamp_rate(self, min: u32, max: u32) -> Self {
         match self {
-            Bitrate::Auto | Bitrate::Max => self,
+            Self::Auto | Self::Max => self,
             // Every caller passes a positive `min`, so the fallback is never used.
-            Bitrate::BitsPerSecond(bits) => {
+            Self::BitsPerSecond(bits) => {
                 NonZeroU32::new(bits.get().clamp(min, max)).map_or(self, Bitrate::BitsPerSecond)
             }
         }
@@ -292,8 +292,8 @@ impl TryFrom<i32> for Bitrate {
 
     fn try_from(value: i32) -> Result<Self, Self::Error> {
         match value {
-            OPUS_AUTO => Ok(Bitrate::Auto),
-            OPUS_BITRATE_MAX => Ok(Bitrate::Max),
+            OPUS_AUTO => Ok(Self::Auto),
+            OPUS_BITRATE_MAX => Ok(Self::Max),
             bits => u32::try_from(bits)
                 .ok()
                 .and_then(NonZeroU32::new)
@@ -309,7 +309,7 @@ impl From<Bitrate> for i32 {
         match value {
             Bitrate::Auto => OPUS_AUTO,
             Bitrate::Max => OPUS_BITRATE_MAX,
-            Bitrate::BitsPerSecond(bits) => i32::try_from(bits.get()).unwrap_or(i32::MAX),
+            Bitrate::BitsPerSecond(bits) => Self::try_from(bits.get()).unwrap_or(Self::MAX),
         }
     }
 }

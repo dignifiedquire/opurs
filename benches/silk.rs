@@ -54,7 +54,7 @@ fn bench_short_prediction(c: &mut Criterion) {
                     black_box(&coef16),
                     order as i32,
                 ))
-            })
+            });
         });
         group.bench_with_input(BenchmarkId::new("dispatch", order), &order, |b, &order| {
             let arch = opus_select_arch();
@@ -65,7 +65,7 @@ fn bench_short_prediction(c: &mut Criterion) {
                     order as i32,
                     arch,
                 ))
-            })
+            });
         });
     }
     group.finish();
@@ -77,7 +77,7 @@ fn bench_inner_prod_aligned_scale(c: &mut Criterion) {
         let v1 = generate_i16_signal(n, 42);
         let v2 = generate_i16_signal(n, 123);
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            b.iter(|| black_box(silk_inner_prod_aligned_scale(&v1, &v2, 4, n as i32)))
+            b.iter(|| black_box(silk_inner_prod_aligned_scale(&v1, &v2, 4, n as i32)));
         });
     }
     group.finish();
@@ -94,11 +94,11 @@ fn bench_inner_product_flp(c: &mut Criterion) {
                     black_box(&d1),
                     black_box(&d2),
                 ))
-            })
+            });
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &_n| {
             let arch = opus_select_arch();
-            b.iter(|| black_box(silk_inner_product_flp(black_box(&d1), black_box(&d2), arch)))
+            b.iter(|| black_box(silk_inner_product_flp(black_box(&d1), black_box(&d2), arch)));
         });
     }
     group.finish();
@@ -117,7 +117,7 @@ fn bench_feedback_loop(c: &mut Criterion) {
                     &coef,
                     order as i32,
                 ))
-            })
+            });
         });
         group.bench_with_input(BenchmarkId::new("dispatch", order), &order, |b, &order| {
             let arch = opus_select_arch();
@@ -130,7 +130,7 @@ fn bench_feedback_loop(c: &mut Criterion) {
                     order as i32,
                     arch,
                 ))
-            })
+            });
         });
     }
     group.finish();
@@ -167,7 +167,7 @@ fn bench_vq_wmat_ec(c: &mut Criterion) {
                     l: l as i32,
                 });
                 black_box((vq.ind, vq.res_nrg_q15, vq.rate_dist_q8, vq.gain_q7))
-            })
+            });
         });
 
         #[cfg(feature = "simd")]
@@ -193,7 +193,7 @@ fn bench_vq_wmat_ec(c: &mut Criterion) {
                     arch,
                 );
                 black_box((ind, res_nrg_q15, rate_dist_q8, gain_q7))
-            })
+            });
         });
     }
     group.finish();
@@ -206,10 +206,10 @@ fn bench_vad_energy(c: &mut Criterion) {
     for &n in &[240, 480, 960] {
         let x = generate_i16_signal(n, 42);
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &_n| {
-            b.iter(|| black_box(silk_vad_energy_scalar(black_box(&x))))
+            b.iter(|| black_box(silk_vad_energy_scalar(black_box(&x))));
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &_n| {
-            b.iter(|| black_box(silk_vad_energy(black_box(&x), arch)))
+            b.iter(|| black_box(silk_vad_energy(black_box(&x), arch)));
         });
     }
     group.finish();
@@ -224,12 +224,12 @@ fn bench_lpc_inverse_pred_gain(c: &mut Criterion) {
             .map(|&v| v / 16) // keep small to avoid instability
             .collect();
         group.bench_with_input(BenchmarkId::new("scalar", order), &order, |b, &_order| {
-            b.iter(|| black_box(silk_lpc_inverse_pred_gain_c(black_box(&a_q12))))
+            b.iter(|| black_box(silk_lpc_inverse_pred_gain_c(black_box(&a_q12))));
         });
         #[cfg(feature = "simd")]
         group.bench_with_input(BenchmarkId::new("dispatch", order), &order, |b, &_order| {
             let arch = opus_select_arch();
-            b.iter(|| black_box(silk_lpc_inverse_pred_gain(black_box(&a_q12), arch)))
+            b.iter(|| black_box(silk_lpc_inverse_pred_gain(black_box(&a_q12), arch)));
         });
     }
     group.finish();

@@ -152,7 +152,7 @@ struct PLCNetState {
 
 impl PLCNetState {
     fn new() -> Self {
-        PLCNetState {
+        Self {
             gru1_state: [0.0; PLC_GRU1_STATE_SIZE],
             gru2_state: [0.0; PLC_GRU2_STATE_SIZE],
         }
@@ -191,7 +191,7 @@ impl Default for LPCNetEncState {
 
 impl LPCNetEncState {
     pub fn new() -> Self {
-        LPCNetEncState {
+        Self {
             pitchdnn: PitchDNNState::new(),
             analysis_mem: vec![0.0; OVERLAP_SIZE],
             mem_preemph: 0.0,
@@ -221,7 +221,7 @@ impl LPCNetEncState {
         let model = builtin_pitchdnn().unwrap_or_else(|| self.pitchdnn.model.clone());
         #[cfg(not(feature = "builtin-weights"))]
         let model = self.pitchdnn.model.clone();
-        *self = LPCNetEncState::new();
+        *self = Self::new();
         self.pitchdnn.model = model;
     }
 
@@ -272,7 +272,11 @@ fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 
     mem[1] = mem1;
 }
 
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literal bit-exact.
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 fn celt_log10(x: f32) -> f32 {
     0.30102999566 * celt_log2(x)
 }
@@ -530,7 +534,7 @@ impl Default for LPCNetPLCState {
 
 impl LPCNetPLCState {
     pub fn new() -> Self {
-        LPCNetPLCState {
+        Self {
             model: Arc::default(),
             fargan: FARGANState::new(),
             enc: LPCNetEncState::new(),
@@ -583,9 +587,8 @@ impl LPCNetPLCState {
         self.enc.init();
         self.loaded = false;
 
-        let model = match init_plcmodel(arrays) {
-            Some(model) => model,
-            None => return false,
+        let Some(model) = init_plcmodel(arrays) else {
+            return false;
         };
         self.model = Arc::new(model);
 
@@ -605,9 +608,8 @@ impl LPCNetPLCState {
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        let model = match init_plcmodel(arrays) {
-            Some(m) => m,
-            None => return false,
+        let Some(model) = init_plcmodel(arrays) else {
+            return false;
         };
         self.model = Arc::new(model);
         if !self.enc.load_model(arrays) {

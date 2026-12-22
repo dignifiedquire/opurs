@@ -6,7 +6,7 @@ use core::{
     f32::consts::{PI, TAU},
     ptr,
 };
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use libopus_sys::{
     OPUS_APPLICATION_AUDIO, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BAD_ARG,
@@ -73,7 +73,7 @@ fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn multistream_encoder_constructor_parity_with_c() {
                 case.coupled_streams,
                 case.mapping.as_ptr(),
                 case.app_raw,
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         let c_ok = !c_ptr.is_null();
@@ -232,7 +232,7 @@ fn multistream_decoder_constructor_parity_with_c() {
                 case.streams,
                 case.coupled_streams,
                 case.mapping.as_ptr(),
-                &mut c_error,
+                &raw mut c_error,
             )
         };
         let c_ok = !c_ptr.is_null();
@@ -331,7 +331,7 @@ fn multistream_decoder_packet_loss_parity_with_c() {
     // SAFETY: C validates the counts before it reads the 2 mapping entries, one per channel, and it
     // writes its status into the live local `c_error`.
     let c_ptr = unsafe {
-        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &mut c_error)
+        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &raw mut c_error)
     };
     assert!(!c_ptr.is_null(), "C decoder create failed: {c_error}");
     let mut c_out = vec![0i16; 960 * 2];
@@ -374,11 +374,11 @@ fn multistream_surround_create_parity_with_c() {
                 48000,
                 channels,
                 mapping_family,
-                &mut c_streams as *mut _,
-                &mut c_coupled as *mut _,
+                &raw mut c_streams,
+                &raw mut c_coupled,
                 c_mapping.as_mut_ptr(),
                 OPUS_APPLICATION_AUDIO,
-                &mut c_error as *mut _,
+                &raw mut c_error,
             )
         };
         let c_ok = !c_ptr.is_null();
@@ -411,11 +411,8 @@ fn multistream_surround_unimplemented_paths_match_upstream_c() {
 
     for (channels, mapping_family) in cases {
         let rust_create = surround_encoder_from_c(channels, mapping_family);
-        let rust_create_err = match rust_create {
-            Ok(_) => panic!(
-                "unexpected rust create success (channels={channels}, family={mapping_family})"
-            ),
-            Err(err) => err,
+        let Err(rust_create_err) = rust_create else {
+            panic!("unexpected rust create success (channels={channels}, family={mapping_family})");
         };
         assert_eq!(
             rust_create_err,
@@ -434,11 +431,11 @@ fn multistream_surround_unimplemented_paths_match_upstream_c() {
                 48_000,
                 channels,
                 mapping_family,
-                &mut c_streams as *mut _,
-                &mut c_coupled as *mut _,
+                &raw mut c_streams,
+                &raw mut c_coupled,
                 c_mapping.as_mut_ptr(),
                 OPUS_APPLICATION_AUDIO,
-                &mut c_error as *mut _,
+                &raw mut c_error,
             )
         };
         assert!(c_ptr.is_null(), "unexpected C create success");
@@ -462,7 +459,7 @@ fn multistream_decode_invalid_packet_parity_with_c() {
     // SAFETY: C validates the counts before it reads the 2 mapping entries, one per channel, and it
     // writes its status into the live local `c_error`.
     let c_ptr = unsafe {
-        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &mut c_error)
+        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &raw mut c_error)
     };
     assert!(!c_ptr.is_null(), "C decoder create failed: {c_error}");
     let mut c_out = vec![0i16; 960 * 2];
@@ -576,14 +573,14 @@ fn multistream_24bit_encode_decode_parity_with_c() {
             0,
             [0u8, 1u8].as_ptr(),
             OPUS_APPLICATION_AUDIO,
-            &mut c_error as *mut _,
+            &raw mut c_error,
         )
     };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_error}");
     // SAFETY: C validates the counts before it reads the 2 mapping entries, one per channel, and it
     // writes its status into the live local `c_error`.
     let c_dec = unsafe {
-        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &mut c_error as *mut _)
+        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &raw mut c_error)
     };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_error}");
 
@@ -669,7 +666,7 @@ fn multistream_24bit_bad_arg_and_invalid_packet_parity_with_c() {
             0,
             [0u8, 1u8].as_ptr(),
             OPUS_APPLICATION_AUDIO,
-            &mut c_error as *mut _,
+            &raw mut c_error,
         )
     };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_error}");
@@ -677,7 +674,7 @@ fn multistream_24bit_bad_arg_and_invalid_packet_parity_with_c() {
     // SAFETY: C validates the counts before it reads the 2 mapping entries, one per channel, and it
     // writes its status into the live local `c_error`.
     let c_dec = unsafe {
-        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &mut c_error as *mut _)
+        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &raw mut c_error)
     };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_error}");
 
@@ -814,7 +811,7 @@ fn multistream_constructor_matrix_parity_sampled() {
                             streams,
                             coupled,
                             mapping.as_ptr(),
-                            &mut c_error,
+                            &raw mut c_error,
                         )
                     };
                     let c_ok = !c_ptr.is_null();
@@ -875,7 +872,7 @@ fn multistream_encoder_constructor_matrix_parity_sampled() {
                             coupled,
                             mapping.as_ptr(),
                             OPUS_APPLICATION_AUDIO,
-                            &mut c_error,
+                            &raw mut c_error,
                         )
                     };
                     let c_ok = !c_ptr.is_null();
@@ -924,7 +921,7 @@ fn multistream_frame_size_validation_parity_with_c() {
             0,
             [0u8, 1u8].as_ptr(),
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_error}");
@@ -1028,7 +1025,7 @@ fn multistream_frame_size_validation_parity_with_c() {
         // SAFETY: C validates the counts before it reads the 2 mapping entries, one per channel,
         // and it writes its status into the live local `c_error`.
         let c_dec = unsafe {
-            opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &mut c_error)
+            opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &raw mut c_error)
         };
         assert!(!c_dec.is_null(), "c decoder create failed: {c_error}");
 
@@ -1123,7 +1120,7 @@ fn multistream_encoder_ctl_value_parity_with_c() {
             0,
             [0u8, 1u8].as_ptr(),
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
@@ -1167,42 +1164,34 @@ fn multistream_encoder_ctl_value_parity_with_c() {
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_COMPLEXITY_REQUEST,
-            &mut c_complexity as *mut _,
+            &raw mut c_complexity,
         );
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_APPLICATION_REQUEST,
-            &mut c_application as *mut _,
+            &raw mut c_application,
         );
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_INBAND_FEC_REQUEST,
-            &mut c_fec as *mut _,
+            &raw mut c_fec,
         );
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_PACKET_LOSS_PERC_REQUEST,
-            &mut c_loss as *mut _,
+            &raw mut c_loss,
         );
-        libopus_sys::opus_multistream_encoder_ctl(
-            c_ptr,
-            OPUS_GET_VBR_REQUEST,
-            &mut c_vbr as *mut _,
-        );
+        libopus_sys::opus_multistream_encoder_ctl(c_ptr, OPUS_GET_VBR_REQUEST, &raw mut c_vbr);
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_VBR_CONSTRAINT_REQUEST,
-            &mut c_cvbr as *mut _,
+            &raw mut c_cvbr,
         );
-        libopus_sys::opus_multistream_encoder_ctl(
-            c_ptr,
-            OPUS_GET_DTX_REQUEST,
-            &mut c_dtx as *mut _,
-        );
+        libopus_sys::opus_multistream_encoder_ctl(c_ptr, OPUS_GET_DTX_REQUEST, &raw mut c_dtx);
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_FORCE_CHANNELS_REQUEST,
-            &mut c_force_channels as *mut _,
+            &raw mut c_force_channels,
         );
     }
 
@@ -1242,7 +1231,7 @@ fn multistream_encoder_extra_ctl_value_parity_with_c() {
             1,
             [0u8, 1u8].as_ptr(),
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
@@ -1283,22 +1272,22 @@ fn multistream_encoder_extra_ctl_value_parity_with_c() {
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_LSB_DEPTH_REQUEST,
-            &mut c_lsb_depth as *mut _,
+            &raw mut c_lsb_depth,
         );
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_SIGNAL_REQUEST,
-            &mut c_signal as *mut _,
+            &raw mut c_signal,
         );
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_PREDICTION_DISABLED_REQUEST,
-            &mut c_pred_disabled as *mut _,
+            &raw mut c_pred_disabled,
         );
         libopus_sys::opus_multistream_encoder_ctl(
             c_ptr,
             OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-            &mut c_phase_inv_disabled as *mut _,
+            &raw mut c_phase_inv_disabled,
         );
     }
 
@@ -1320,7 +1309,7 @@ fn multistream_decoder_ctl_value_parity_with_c() {
     // SAFETY: C validates the counts before it reads the 2 mapping entries, one per channel, and it
     // writes its status into the live local `c_error`.
     let c_ptr = unsafe {
-        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &mut c_error)
+        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &raw mut c_error)
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
@@ -1383,32 +1372,28 @@ fn multistream_decoder_ctl_value_parity_with_c() {
         libopus_sys::opus_multistream_decoder_ctl(
             c_ptr,
             OPUS_GET_COMPLEXITY_REQUEST,
-            &mut c_complexity as *mut _,
+            &raw mut c_complexity,
         );
-        libopus_sys::opus_multistream_decoder_ctl(
-            c_ptr,
-            OPUS_GET_GAIN_REQUEST,
-            &mut c_gain as *mut _,
-        );
+        libopus_sys::opus_multistream_decoder_ctl(c_ptr, OPUS_GET_GAIN_REQUEST, &raw mut c_gain);
         libopus_sys::opus_multistream_decoder_ctl(
             c_ptr,
             OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-            &mut c_phase_inv_disabled as *mut _,
+            &raw mut c_phase_inv_disabled,
         );
         libopus_sys::opus_multistream_decoder_ctl(
             c_ptr,
             OPUS_GET_BANDWIDTH_REQUEST,
-            &mut c_bandwidth as *mut _,
+            &raw mut c_bandwidth,
         );
         libopus_sys::opus_multistream_decoder_ctl(
             c_ptr,
             OPUS_GET_SAMPLE_RATE_REQUEST,
-            &mut c_sample_rate as *mut _,
+            &raw mut c_sample_rate,
         );
         libopus_sys::opus_multistream_decoder_ctl(
             c_ptr,
             OPUS_GET_LAST_PACKET_DURATION_REQUEST,
-            &mut c_last_packet_duration as *mut _,
+            &raw mut c_last_packet_duration,
         );
     }
 
@@ -1440,7 +1425,7 @@ fn multistream_encoder_state_access_parity_with_c() {
             0,
             [0u8, 1u8].as_ptr(),
             OPUS_APPLICATION_AUDIO,
-            &mut c_error,
+            &raw mut c_error,
         )
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
@@ -1455,7 +1440,7 @@ fn multistream_encoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
             -1i32,
-            &mut c_state as *mut _,
+            &raw mut c_state,
         )
     };
     // SAFETY: `c_ptr` is a live C multistream encoder, and this request reads one `opus_int32`
@@ -1465,7 +1450,7 @@ fn multistream_encoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
             2i32,
-            &mut c_state as *mut _,
+            &raw mut c_state,
         )
     };
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
@@ -1481,7 +1466,7 @@ fn multistream_encoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
             0i32,
-            &mut c_state0 as *mut _,
+            &raw mut c_state0,
         )
     };
     // SAFETY: `c_ptr` is a live C multistream encoder, and this request reads one `opus_int32`
@@ -1492,7 +1477,7 @@ fn multistream_encoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_ENCODER_STATE_REQUEST,
             1i32,
-            &mut c_state1 as *mut _,
+            &raw mut c_state1,
         )
     };
     assert_eq!(c_ret0, OPUS_OK);
@@ -1516,8 +1501,8 @@ fn multistream_encoder_state_access_parity_with_c() {
     // SAFETY: `c_state0` and `c_state1` point to live C encoders inside `c_ptr`, and each of these
     // requests writes exactly one `opus_int32` into the live local it is given.
     unsafe {
-        libopus_sys::opus_encoder_ctl(c_state0, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c0 as *mut _);
-        libopus_sys::opus_encoder_ctl(c_state1, OPUS_GET_COMPLEXITY_REQUEST, &mut c_c1 as *mut _);
+        libopus_sys::opus_encoder_ctl(c_state0, OPUS_GET_COMPLEXITY_REQUEST, &raw mut c_c0);
+        libopus_sys::opus_encoder_ctl(c_state1, OPUS_GET_COMPLEXITY_REQUEST, &raw mut c_c1);
     }
 
     assert_eq!(i32::from(rust_c0.get()), c_c0);
@@ -1537,7 +1522,7 @@ fn multistream_decoder_state_access_parity_with_c() {
     // SAFETY: C validates the counts before it reads the 2 mapping entries, one per channel, and it
     // writes its status into the live local `c_error`.
     let c_ptr = unsafe {
-        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &mut c_error)
+        opus_multistream_decoder_create(48000, 2, 2, 0, [0u8, 1u8].as_ptr(), &raw mut c_error)
     };
     assert!(!c_ptr.is_null(), "c create failed: {c_error}");
 
@@ -1551,7 +1536,7 @@ fn multistream_decoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
             -1i32,
-            &mut c_state as *mut _,
+            &raw mut c_state,
         )
     };
     // SAFETY: `c_ptr` is a live C multistream decoder, and this request reads one `opus_int32`
@@ -1561,7 +1546,7 @@ fn multistream_decoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
             2i32,
-            &mut c_state as *mut _,
+            &raw mut c_state,
         )
     };
     assert_eq!(c_bad_neg, OPUS_BAD_ARG);
@@ -1577,7 +1562,7 @@ fn multistream_decoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
             0i32,
-            &mut c_state0 as *mut _,
+            &raw mut c_state0,
         )
     };
     // SAFETY: `c_ptr` is a live C multistream decoder, and this request reads one `opus_int32`
@@ -1588,7 +1573,7 @@ fn multistream_decoder_state_access_parity_with_c() {
             c_ptr,
             OPUS_MULTISTREAM_GET_DECODER_STATE_REQUEST,
             1i32,
-            &mut c_state1 as *mut _,
+            &raw mut c_state1,
         )
     };
     assert_eq!(c_ret0, OPUS_OK);
@@ -1618,17 +1603,17 @@ fn multistream_decoder_state_access_parity_with_c() {
     // SAFETY: `c_state0` and `c_state1` point to live C decoders inside `c_ptr`, and each of these
     // requests writes exactly one `opus_int32` into the live local it is given.
     unsafe {
-        libopus_sys::opus_decoder_ctl(c_state0, OPUS_GET_GAIN_REQUEST, &mut c_gain0 as *mut _);
-        libopus_sys::opus_decoder_ctl(c_state1, OPUS_GET_GAIN_REQUEST, &mut c_gain1 as *mut _);
+        libopus_sys::opus_decoder_ctl(c_state0, OPUS_GET_GAIN_REQUEST, &raw mut c_gain0);
+        libopus_sys::opus_decoder_ctl(c_state1, OPUS_GET_GAIN_REQUEST, &raw mut c_gain1);
         libopus_sys::opus_decoder_ctl(
             c_state0,
             OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-            &mut c_phase0 as *mut _,
+            &raw mut c_phase0,
         );
         libopus_sys::opus_decoder_ctl(
             c_state1,
             OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST,
-            &mut c_phase1 as *mut _,
+            &raw mut c_phase1,
         );
     }
 

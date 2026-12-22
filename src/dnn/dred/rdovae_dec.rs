@@ -478,7 +478,7 @@ impl Default for RDOVAEDecState {
 
 impl RDOVAEDecState {
     pub(crate) fn new() -> Self {
-        RDOVAEDecState {
+        Self {
             initialized: false,
             gru1_state: [0.0; DEC_GRU1_STATE_SIZE],
             gru2_state: [0.0; DEC_GRU2_STATE_SIZE],

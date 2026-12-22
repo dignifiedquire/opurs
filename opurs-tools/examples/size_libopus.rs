@@ -14,13 +14,13 @@ fn main() {
     let mut error = 0;
     // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
     let encoder =
-        unsafe { c::opus_encoder_create(48000, 2, c::OPUS_APPLICATION_AUDIO, &mut error) };
+        unsafe { c::opus_encoder_create(48000, 2, c::OPUS_APPLICATION_AUDIO, &raw mut error) };
     assert!(!encoder.is_null(), "encoder creation failed");
     // SAFETY: `encoder` is a live encoder, `pcm` holds 960 stereo samples, and `packet` has 1500
     // writable bytes.
     let len = unsafe { c::opus_encode(encoder, pcm.as_ptr(), 960, packet.as_mut_ptr(), 1500) };
     // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
-    let decoder = unsafe { c::opus_decoder_create(48000, 2, &mut error) };
+    let decoder = unsafe { c::opus_decoder_create(48000, 2, &raw mut error) };
     assert!(!decoder.is_null(), "decoder creation failed");
     // SAFETY: `decoder` is a live decoder, `packet` holds `len` readable bytes when `len` is
     // positive, and `out` has room for 960 stereo samples.

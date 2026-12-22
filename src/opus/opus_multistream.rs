@@ -45,7 +45,7 @@ impl Layout {
     /// Returns [`Error::BadArg`] if a count is out of range or an entry names no decoded channel.
     ///
     /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_decoder_init
-    pub fn new(streams: u8, coupled_streams: u8, mapping: &[u8]) -> Result<Layout, Error> {
+    pub fn new(streams: u8, coupled_streams: u8, mapping: &[u8]) -> Result<Self, Error> {
         if !(1..=255).contains(&mapping.len())
             || streams == 0
             || coupled_streams > streams
@@ -91,8 +91,8 @@ impl Layout {
     /// Returns a layout of the same streams with channel `i` carrying decoded channel `i`.
     ///
     /// Upstream C: src/opus_projection_decoder.c:opus_projection_decoder_init
-    pub(crate) fn decoded_channel_layout(&self) -> Layout {
-        Layout {
+    pub(crate) fn decoded_channel_layout(&self) -> Self {
+        Self {
             nb_streams: self.nb_streams,
             nb_coupled_streams: self.nb_coupled_streams,
             mapping: (0..self.nb_streams + self.nb_coupled_streams).collect(),

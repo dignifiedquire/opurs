@@ -259,7 +259,7 @@ use crate::{
     opus::mlp::analysis_mlp::run_analysis_mlp,
 };
 
-#[allow(clippy::approx_constant)]
+#[allow(clippy::approx_constant, reason = "keeps the C literals")]
 const LOG2_E_UPSTREAM: f32 = 1.442695f32;
 use crate::opus::opus_encoder::is_digital_silence;
 
@@ -1675,7 +1675,7 @@ fn tonality_analysis(
     );
 }
 impl TonalityAnalysisState {
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn run_analysis(
         &mut self,
         celt_mode: &OpusCustomMode,

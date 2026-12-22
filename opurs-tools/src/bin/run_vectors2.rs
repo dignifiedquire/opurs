@@ -157,12 +157,12 @@ enum VectorSuite {
 impl VectorSuite {
     fn as_str(self) -> &'static str {
         match self {
-            VectorSuite::Classic => "classic",
-            VectorSuite::Qext => "qext",
-            VectorSuite::QextFuzz => "qext-fuzz",
-            VectorSuite::DredOpus => "dred-opus",
-            VectorSuite::Multistream => "multistream",
-            VectorSuite::Projection => "projection",
+            Self::Classic => "classic",
+            Self::Qext => "qext",
+            Self::QextFuzz => "qext-fuzz",
+            Self::DredOpus => "dred-opus",
+            Self::Multistream => "multistream",
+            Self::Projection => "projection",
         }
     }
 }
@@ -251,7 +251,6 @@ struct TestVector {
 }
 
 #[derive(Debug, Copy, Clone)]
-#[allow(clippy::enum_variant_names)]
 enum TestKind {
     ParityDecode {
         channels: Channels,
@@ -2542,10 +2541,10 @@ fn run_test(
                         usize::from(projection_case.sample_rate) as i32,
                         projection_case.channels,
                         3,
-                        &mut c_streams,
-                        &mut c_coupled,
+                        &raw mut c_streams,
+                        &raw mut c_coupled,
                         OPUS_APPLICATION_AUDIO,
-                        &mut c_error,
+                        &raw mut c_error,
                     )
                 };
                 if c_enc.is_null() {
@@ -2674,7 +2673,7 @@ fn run_test(
                         c_coupled,
                         demix.as_mut_ptr(),
                         demix_size,
-                        &mut c_error,
+                        &raw mut c_error,
                     )
                 };
                 if c_dec_upstream.is_null() {
@@ -2692,7 +2691,7 @@ fn run_test(
                         c_coupled,
                         demix.as_mut_ptr(),
                         demix_size,
-                        &mut c_error,
+                        &raw mut c_error,
                     )
                 };
                 if c_dec_rust.is_null() {
@@ -3029,15 +3028,13 @@ fn should_include_vector_kind(vector: &TestVector, kind: TestKind) -> bool {
         } => vector
             .multistream_case
             .as_ref()
-            .map(|case| !case.full_only)
-            .unwrap_or(true),
+            .is_none_or(|case| !case.full_only),
         TestKind::ParityProjection {
             matrix: MatrixMode::Quick,
         } => vector
             .projection_case
             .as_ref()
-            .map(|case| !case.full_only)
-            .unwrap_or(true),
+            .is_none_or(|case| !case.full_only),
         _ => true,
     }
 }

@@ -6,7 +6,7 @@ mod test_common;
 
 use std::{
     f64::consts::PI,
-    sync::{Mutex, MutexGuard, OnceLock},
+    sync::{Mutex, MutexGuard, OnceLock, PoisonError},
 };
 
 #[cfg(feature = "qext")]
@@ -74,7 +74,7 @@ fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 fn pick<'a, T>(rng: &mut TestRng, vals: &'a [T]) -> &'a T {

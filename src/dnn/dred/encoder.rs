@@ -67,7 +67,7 @@ impl Default for DREDEnc {
 
 impl DREDEnc {
     pub fn new() -> Self {
-        DREDEnc {
+        Self {
             model: Arc::default(),
             lpcnet_enc_state: LPCNetEncState::new(),
             rdovae_enc: RDOVAEEncState::new(),
@@ -178,8 +178,7 @@ fn filter_df2t(
 /// Convert audio from encoder sample rate to 16kHz.
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
-#[allow(clippy::excessive_precision)]
-// Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[inline(never)] // Out of line, as in C, so the feature analysis does not carry its buffer.
 fn dred_convert_to_16k(
     fs: i32,

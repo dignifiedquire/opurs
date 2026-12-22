@@ -168,7 +168,7 @@ fn assert_float_layer_matches_c(
     arch: Arch,
 ) {
     let inputs = input.len();
-    let c_idx = idx.as_ref().map_or(ptr::null(), |idx| idx.as_ptr());
+    let c_idx = idx.as_ref().map_or(ptr::null(), Vec::as_ptr);
     let weights_idx = idx.clone().map_or_else(SparseIndex::default, |idx| {
         SparseIndex::new(idx, outputs, inputs).expect("a valid index")
     });
@@ -192,7 +192,7 @@ fn assert_float_layer_matches_c(
             inputs as i32,
             outputs as i32,
             arch.level(),
-        )
+        );
     };
     let layer = LinearLayer {
         float_weights: weights,

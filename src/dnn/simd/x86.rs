@@ -51,7 +51,7 @@ fn storeu_ps256(v: &mut [f32], i: usize, a: __m256) {
 fn loadu_si256(v: &[i8], i: usize) -> __m256i {
     let v = &v[i..i + 32];
     // SAFETY: `v` holds the 32 bytes the unaligned load reads.
-    unsafe { _mm256_loadu_si256(v.as_ptr() as *const __m256i) }
+    unsafe { _mm256_loadu_si256(v.as_ptr().cast::<__m256i>()) }
 }
 
 /// Stores `a` into `v[i..i + 32]`.
@@ -60,7 +60,7 @@ fn loadu_si256(v: &[i8], i: usize) -> __m256i {
 fn storeu_si256(v: &mut [u8], i: usize, a: __m256i) {
     let v = &mut v[i..i + 32];
     // SAFETY: `v` holds the 32 bytes the unaligned store writes.
-    unsafe { _mm256_storeu_si256(v.as_mut_ptr() as *mut __m256i, a) }
+    unsafe { _mm256_storeu_si256(v.as_mut_ptr().cast::<__m256i>(), a) }
 }
 
 /// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.
@@ -69,7 +69,7 @@ fn storeu_si256(v: &mut [u8], i: usize, a: __m256i) {
 fn broadcast_u8x4(v: &[u8], i: usize) -> __m256i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 4 bytes the unaligned load reads.
-    _mm256_broadcastd_epi32(unsafe { _mm_loadu_si32(v.as_ptr() as *const _) })
+    _mm256_broadcastd_epi32(unsafe { _mm_loadu_si32(v.as_ptr()) })
 }
 
 /// Loads the 16 bytes of `v[i..i + 16]`.
@@ -78,7 +78,7 @@ fn broadcast_u8x4(v: &[u8], i: usize) -> __m256i {
 fn loadu_si128(v: &[i8], i: usize) -> __m128i {
     let v = &v[i..i + 16];
     // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Broadcasts the 4 bytes of `v[i..i + 4]` to every 32-bit lane.
@@ -96,7 +96,11 @@ fn set1_u8x4(v: &[u8], i: usize) -> __m128i {
 /// AVX2 fast 2^x approximation via IEEE 754 bit manipulation.
 /// Port of `vec_avx.h:exp8_approx` (AVX2 path).
 #[target_feature(enable = "avx2", enable = "fma")]
-#[allow(clippy::approx_constant, clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
 fn exp8_approx(x: __m256) -> __m256 {
     let k0 = _mm256_set1_ps(0.99992522);
     let k1 = _mm256_set1_ps(0.69583354);
@@ -123,7 +127,7 @@ fn exp8_approx(x: __m256) -> __m256 {
 /// AVX2 fast tanh approximation using Padé rational function.
 /// Port of `vec_avx.h:tanh8_approx`.
 #[target_feature(enable = "avx2", enable = "fma")]
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn tanh8_approx(x: __m256) -> __m256 {
     let n0 = _mm256_set1_ps(952.52801514);
     let n1 = _mm256_set1_ps(96.39235687);
@@ -146,7 +150,7 @@ fn tanh8_approx(x: __m256) -> __m256 {
 /// AVX2 fast sigmoid approximation using Padé rational function.
 /// Port of `vec_avx.h:sigmoid8_approx`.
 #[target_feature(enable = "avx2", enable = "fma")]
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn sigmoid8_approx(x: __m256) -> __m256 {
     let n0 = _mm256_set1_ps(238.13200378);
     let n1 = _mm256_set1_ps(6.02452230);
@@ -170,7 +174,7 @@ fn sigmoid8_approx(x: __m256) -> __m256 {
 /// SSE2 fast tanh approximation using Padé rational function.
 /// Port of non-AVX `vec_avx.h:tanh4_approx`.
 #[target_feature(enable = "sse2")]
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn tanh4_approx_sse2(x: __m128) -> __m128 {
     let n0 = _mm_set1_ps(952.52801514);
     let n1 = _mm_set1_ps(96.39235687);
@@ -193,7 +197,7 @@ fn tanh4_approx_sse2(x: __m128) -> __m128 {
 /// SSE2 fast sigmoid approximation using Padé rational function.
 /// Port of non-AVX `vec_avx.h:sigmoid4_approx`.
 #[target_feature(enable = "sse2")]
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn sigmoid4_approx_sse2(x: __m128) -> __m128 {
     let n0 = _mm_set1_ps(238.13200378);
     let n1 = _mm_set1_ps(6.02452230);
@@ -217,7 +221,7 @@ fn sigmoid4_approx_sse2(x: __m128) -> __m128 {
 /// SSE2 fast 2^x approximation via IEEE 754 bit manipulation.
 /// Port of non-AVX `vec_avx.h:exp4_approx`.
 #[target_feature(enable = "sse2")]
-#[allow(clippy::approx_constant)]
+#[allow(clippy::approx_constant, reason = "keeps the C literals")]
 fn exp4_approx_sse2(x: __m128) -> __m128 {
     let k0 = _mm_set1_ps(0.999_925_2);
     let k1 = _mm_set1_ps(0.69583354);

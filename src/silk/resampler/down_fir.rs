@@ -32,7 +32,7 @@ pub(super) struct ResamplerDownFirState {
 // can't derive Default because of the array size
 impl Default for ResamplerDownFirState {
     fn default() -> Self {
-        ResamplerDownFirState {
+        Self {
             ar2_state: [0; 2],
             fir_state: [0; SILK_RESAMPLER_MAX_FIR_ORDER],
         }

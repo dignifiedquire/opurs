@@ -81,12 +81,9 @@ fn qext_decode_96k_stereo_matches_upstream_when_available() {
     let upstream_encoded = catch_unwind(AssertUnwindSafe(|| {
         opus_demo_encode(OpusBackend::Upstream, &pcm, encode_args, &dnn).unwrap()
     }));
-    let (upstream_encoded, _upstream_skip) = match upstream_encoded {
-        Ok(v) => v,
-        Err(_) => {
-            eprintln!("Skipping QEXT differential parity: upstream 96k QEXT path unavailable");
-            return;
-        }
+    let Ok((upstream_encoded, _upstream_skip)) = upstream_encoded else {
+        eprintln!("Skipping QEXT differential parity: upstream 96k QEXT path unavailable");
+        return;
     };
 
     let rust_decoded =

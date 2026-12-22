@@ -52,7 +52,7 @@ pub(crate) fn silk_encode_signs(
             let icdf = [icdf_ptr[cmp::min(p & 0x1f, 6) as usize], 0];
             for &q_ptr in q_ptr {
                 if q_ptr != 0 {
-                    ec_enc_icdf(ps_range_enc, silk_enc_map(q_ptr), &icdf, 8)
+                    ec_enc_icdf(ps_range_enc, silk_enc_map(q_ptr), &icdf, 8);
                 }
             }
         }

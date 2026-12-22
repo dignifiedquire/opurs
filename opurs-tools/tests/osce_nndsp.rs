@@ -741,7 +741,7 @@ fn test_compute_activation_softmax_tiers_match_c() {
                 n as i32,
                 ACTIVATION_SOFTMAX,
                 c_arch,
-            )
+            );
         };
 
         let mut rust_out = vec![0.0f32; n];
@@ -837,7 +837,7 @@ fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
                     ROWS as i32,
                     input.as_ptr(),
                     c_arch,
-                )
+                );
             };
 
             let mut rust_out = vec![0.0f32; ROWS];
@@ -907,7 +907,7 @@ fn test_compute_activation_edge_inputs_tiers_match_c() {
                     n as i32,
                     activation,
                     c_arch,
-                )
+                );
             };
 
             let mut rust_out = vec![0.0f32; n];

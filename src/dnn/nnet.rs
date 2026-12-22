@@ -164,7 +164,7 @@ pub fn compute_activation(
         }
     }
 
-    compute_activation_c(output, input, n, activation, arch)
+    compute_activation_c(output, input, n, activation, arch);
 }
 
 /// Scales the exponentials `y` of a softmax to sum to one.
@@ -291,7 +291,7 @@ pub fn compute_linear(linear: &LinearLayer, out: &mut [f32], input: &[f32], arch
         }
     }
 
-    compute_linear_c(linear, out, input, arch)
+    compute_linear_c(linear, out, input, arch);
 }
 
 // --- High-level layer operations ---
@@ -657,7 +657,7 @@ pub fn compute_conv2d(
 
     compute_conv2d_c(
         conv, out, mem, input, height, hstride, activation, in_buf, arch,
-    )
+    );
 }
 
 // RTCD backend shims mirroring upstream x86/arm map tables.
@@ -673,7 +673,7 @@ mod x86_rtcd {
         activation: i32,
         arch: Arch,
     ) {
-        compute_activation_c(output, input, n, activation, arch)
+        compute_activation_c(output, input, n, activation, arch);
     }
 
     #[inline]
@@ -684,7 +684,7 @@ mod x86_rtcd {
         activation: i32,
         arch: Arch,
     ) {
-        compute_activation_c(output, input, n, activation, arch)
+        compute_activation_c(output, input, n, activation, arch);
     }
 
     #[inline]
@@ -695,7 +695,7 @@ mod x86_rtcd {
         activation: i32,
         arch: Arch,
     ) {
-        compute_activation_c(output, input, n, activation, arch)
+        compute_activation_c(output, input, n, activation, arch);
     }
 
     #[inline]
@@ -705,7 +705,7 @@ mod x86_rtcd {
         input: &[f32],
         arch: Arch,
     ) {
-        compute_linear_c(linear, out, input, arch)
+        compute_linear_c(linear, out, input, arch);
     }
 
     #[inline]
@@ -715,7 +715,7 @@ mod x86_rtcd {
         input: &[f32],
         arch: Arch,
     ) {
-        compute_linear_c(linear, out, input, arch)
+        compute_linear_c(linear, out, input, arch);
     }
 
     #[inline]
@@ -725,7 +725,7 @@ mod x86_rtcd {
         input: &[f32],
         arch: Arch,
     ) {
-        compute_linear_c(linear, out, input, arch)
+        compute_linear_c(linear, out, input, arch);
     }
 
     #[inline]
@@ -742,7 +742,7 @@ mod x86_rtcd {
     ) {
         compute_conv2d_c(
             conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
+        );
     }
 
     #[inline]
@@ -759,7 +759,7 @@ mod x86_rtcd {
     ) {
         compute_conv2d_c(
             conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
+        );
     }
 
     #[inline]
@@ -776,7 +776,7 @@ mod x86_rtcd {
     ) {
         compute_conv2d_c(
             conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
+        );
     }
 }
 
@@ -792,7 +792,7 @@ mod arm_rtcd {
         activation: i32,
         arch: Arch,
     ) {
-        compute_activation_c(output, input, n, activation, arch)
+        compute_activation_c(output, input, n, activation, arch);
     }
 
     #[inline]
@@ -803,7 +803,7 @@ mod arm_rtcd {
         activation: i32,
         arch: Arch,
     ) {
-        compute_activation_c(output, input, n, activation, arch)
+        compute_activation_c(output, input, n, activation, arch);
     }
 
     #[inline]
@@ -813,7 +813,7 @@ mod arm_rtcd {
         input: &[f32],
         arch: Arch,
     ) {
-        compute_linear_c(linear, out, input, arch)
+        compute_linear_c(linear, out, input, arch);
     }
 
     #[inline]
@@ -823,7 +823,7 @@ mod arm_rtcd {
         input: &[f32],
         arch: Arch,
     ) {
-        compute_linear_c(linear, out, input, arch)
+        compute_linear_c(linear, out, input, arch);
     }
 
     #[inline]
@@ -840,7 +840,7 @@ mod arm_rtcd {
     ) {
         compute_conv2d_c(
             conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
+        );
     }
 
     #[inline]
@@ -857,7 +857,7 @@ mod arm_rtcd {
     ) {
         compute_conv2d_c(
             conv, out, mem, input, height, hstride, activation, in_buf, arch,
-        )
+        );
     }
 }
 

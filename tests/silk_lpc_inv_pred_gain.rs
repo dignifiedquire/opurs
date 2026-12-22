@@ -82,13 +82,12 @@ fn test_lpc_inverse_pred_gain() {
 
                 let gain = silk_lpc_inverse_pred_gain_c(&a_q12[..order]);
 
-                if gain != 0 && !check_stability(&a_q12, order) {
-                    panic!(
-                        "Loop {count} failed: gain={gain} but filter is unstable \
-                         (order={order}, shift={shift}, A_Q12={:?})",
-                        &a_q12[..order]
-                    );
-                }
+                assert!(
+                    gain == 0 || check_stability(&a_q12, order),
+                    "Loop {count} failed: gain={gain} but filter is unstable \
+                     (order={order}, shift={shift}, A_Q12={:?})",
+                    &a_q12[..order]
+                );
             }
         }
     }

@@ -17,26 +17,26 @@ const SAMPLES_PER_PASS: usize = 4;
 struct Pair([f64; 2]);
 
 impl Add for Pair {
-    type Output = Pair;
+    type Output = Self;
     #[inline]
-    fn add(self, other: Pair) -> Pair {
-        Pair([self.0[0] + other.0[0], self.0[1] + other.0[1]])
+    fn add(self, other: Self) -> Self {
+        Self([self.0[0] + other.0[0], self.0[1] + other.0[1]])
     }
 }
 
 impl Sub for Pair {
-    type Output = Pair;
+    type Output = Self;
     #[inline]
-    fn sub(self, other: Pair) -> Pair {
-        Pair([self.0[0] - other.0[0], self.0[1] - other.0[1]])
+    fn sub(self, other: Self) -> Self {
+        Self([self.0[0] - other.0[0], self.0[1] - other.0[1]])
     }
 }
 
 impl Mul for Pair {
-    type Output = Pair;
+    type Output = Self;
     #[inline]
-    fn mul(self, other: Pair) -> Pair {
-        Pair([self.0[0] * other.0[0], self.0[1] * other.0[1]])
+    fn mul(self, other: Self) -> Self {
+        Self([self.0[0] * other.0[0], self.0[1] * other.0[1]])
     }
 }
 

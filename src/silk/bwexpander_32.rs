@@ -20,7 +20,7 @@ pub(crate) fn silk_bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
 
     for ar in ar.iter_mut().take(d - 1) {
         *ar = silk_smulww(chirp_q16, *ar);
-        chirp_q16 += silk_rshift_round(chirp_q16 * chirp_minus_one_q16, 16)
+        chirp_q16 += silk_rshift_round(chirp_q16 * chirp_minus_one_q16, 16);
     }
 
     ar[d - 1] = silk_smulww(chirp_q16, ar[d - 1]);

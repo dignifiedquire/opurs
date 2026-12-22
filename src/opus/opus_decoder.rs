@@ -161,10 +161,10 @@ impl Decoder {
     /// Creates a decoder producing audio at `sample_rate`.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
-    pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Decoder, Error> {
+    pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
         let fs = i32::from(sample_rate);
 
-        let mut st = Decoder {
+        let mut st = Self {
             celt_dec: celt_decoder_init(fs, channels as usize).map_err(Error::from_code)?,
             silk_dec: silk_init_decoder(),
             channels,
@@ -1034,7 +1034,7 @@ fn opus_decode_frame(
                 redundancy_bytes = 0;
                 redundancy = 0;
             }
-            dec.storage = (dec.storage as u32).wrapping_sub(redundancy_bytes as u32) as u32 as u32;
+            dec.storage = dec.storage.wrapping_sub(redundancy_bytes as u32);
         }
     }
     if mode != Some(Mode::CeltOnly) {
@@ -1317,7 +1317,6 @@ impl Decoder {
     /// Core decode path shared by the typed decode entry points.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_native
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn decode_native(
         &mut self,
         data: &[u8],
@@ -1396,7 +1395,7 @@ impl Decoder {
         // For self-delimited multistream packets, extensions belong to the current
         // sub-packet, not the whole remaining payload.
         #[cfg(feature = "qext")]
-        let padding_data = if padding_len > 0 && !self.ignore_extensions {
+        let padding_data: &[u8] = if padding_len > 0 && !self.ignore_extensions {
             let packet_len = if self_delimited && parsed_packet_offset > 0 {
                 parsed_packet_offset as usize
             } else {
@@ -1405,10 +1404,10 @@ impl Decoder {
             if packet_len >= padding_len as usize && packet_len <= data.len() {
                 &data[packet_len - padding_len as usize..packet_len]
             } else {
-                &[] as &[u8]
+                &[]
             }
         } else {
-            &[] as &[u8]
+            &[]
         };
         let mut data = &data[offset as usize..];
         if part == PacketPart::Fec {

@@ -32,7 +32,7 @@ use crate::silk::{
 fn loadu_i16x8(v: &[i16], i: usize) -> __m128i {
     let v = &v[i..i + 8];
     // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Loads `v[i..i + 4]` into the low 64 bits and zeroes the rest.
@@ -41,7 +41,7 @@ fn loadu_i16x8(v: &[i16], i: usize) -> __m128i {
 fn loadl_i16x4(v: &[i16], i: usize) -> __m128i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 8 bytes the load reads.
-    unsafe { _mm_loadl_epi64(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadl_epi64(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Loads `v[i..i + 4]`.
@@ -50,7 +50,7 @@ fn loadl_i16x4(v: &[i16], i: usize) -> __m128i {
 fn loadu_i32x4(v: &[i32], i: usize) -> __m128i {
     let v = &v[i..i + 4];
     // SAFETY: `v` holds the 16 bytes the unaligned load reads.
-    unsafe { _mm_loadu_si128(v.as_ptr() as *const __m128i) }
+    unsafe { _mm_loadu_si128(v.as_ptr().cast::<__m128i>()) }
 }
 
 /// Stores `a` into `v[i..i + 4]`.
@@ -59,7 +59,7 @@ fn loadu_i32x4(v: &[i32], i: usize) -> __m128i {
 fn storeu_i32x4(v: &mut [i32], i: usize, a: __m128i) {
     let v = &mut v[i..i + 4];
     // SAFETY: `v` holds the 16 bytes the unaligned store writes.
-    unsafe { _mm_storeu_si128(v.as_mut_ptr() as *mut __m128i, a) }
+    unsafe { _mm_storeu_si128(v.as_mut_ptr().cast::<__m128i>(), a) }
 }
 
 /// Loads `v[i..i + 4]`.
@@ -233,7 +233,7 @@ pub(crate) fn silk_vad_get_sa_q8_sse4_1(ps_enc_c: &mut silk_encoder_state, p_in:
 /// SSE4.1 full-function nsq entry.
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_nsq`.
 #[target_feature(enable = "sse4.1")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -273,7 +273,7 @@ pub(crate) fn silk_nsq_sse4_1(
 /// SSE4.1 full-function nsq-del-dec entry.
 /// Mirrors upstream RTCD surface `silk/x86/main_sse.h:silk_nsq_del_dec` (SSE tier).
 #[target_feature(enable = "sse4.1")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -358,7 +358,7 @@ pub(crate) fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
 /// SSE4.1 implementation of `silk_nsq_del_dec_scale_states`.
 /// SIMD-accelerated input scaling and gain adjustment loops.
 #[target_feature(enable = "sse4.1")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -475,7 +475,7 @@ pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
 /// SSE4.1 implementation of `silk_noise_shape_quantizer_del_dec`.
 /// SIMD-accelerated LPC and LTP prediction with scalar noise shaping and quantization.
 #[target_feature(enable = "sse4.1")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut [NSQ_del_dec_struct],
@@ -865,7 +865,7 @@ pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
 /// The SSE4.1 optimization accelerates the first row's off-diagonal dot product
 /// using `_mm_mul_epi32` (32x32→64 widening multiply).
 #[target_feature(enable = "sse4.1")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_vq_wmat_ec_sse4_1(
     ind: &mut i8,
     res_nrg_q15: &mut i32,
@@ -1394,7 +1394,7 @@ impl NsqDelDecAvx2 {
 
 /// Inner quantizer for one subframe, AVX2 SoA version.
 #[target_feature(enable = "avx2")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_noise_shape_quantizer_del_dec_avx2(
     nsq: &mut silk_nsq_state,
     ps_del_dec: &mut NsqDelDecAvx2,
@@ -1737,7 +1737,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
 
 /// Scale states helper, AVX2 SoA version.
 #[target_feature(enable = "avx2")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_nsq_del_dec_scale_states_avx2(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -1847,7 +1847,7 @@ fn silk_nsq_del_dec_scale_states_avx2(
 /// Complete AVX2 nsq del_dec outer function.
 /// Replaces the entire `silk_nsq_del_dec_c` when n_states_delayed_decision is 3 or 4 and AVX2 available.
 #[target_feature(enable = "avx2")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_avx2(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
