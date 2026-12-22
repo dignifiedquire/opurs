@@ -26,9 +26,8 @@ cargo nextest run --workspace --cargo-profile=release
 These compare Rust encoder/decoder output against the C reference compiled from source in `libopus-sys/`. The suite runs the encoder at 9 bitrates and the decoder at 10 configurations across all IETF test vectors.
 
 ```bash
-# Download IETF test vectors
-curl https://www.ietf.org/proceedings/98/slides/materials-98-codec-opus-newvectors-00.tar.gz -o vectors.tar.gz
-tar -xzf vectors.tar.gz
+# Download the test vectors
+cargo make download-vectors
 
 # Run standard vector tests
 cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors
