@@ -4,8 +4,12 @@
 //!
 //! Run with: `cargo bench -p opurs-tools --bench codec_comparison`
 
-use std::{path::Path, ptr::NonNull};
+#[path = "common/clip.rs"]
+mod clip;
 
+use std::ptr::NonNull;
+
+use clip::{mix_down, read_clip};
 use criterion::{BenchmarkId, Criterion, SamplingMode, black_box, criterion_group, criterion_main};
 use libopus_sys as c;
 use opurs::{
@@ -17,8 +21,8 @@ const SAMPLES_PER_MS: usize = 48;
 const FRAME_SIZE: usize = 20 * SAMPLES_PER_MS;
 const MAX_PACKET: usize = 1500;
 
-const CLIP_START: usize = 5000 * SAMPLES_PER_MS;
-const CLIP_LEN: usize = 5000 * SAMPLES_PER_MS;
+const CLIP_START_MS: usize = 5000;
+const CLIP_LEN_MS: usize = 5000;
 
 /// The complexities to encode at: a common mobile setting, libopus's default and the maximum.
 const COMPLEXITIES: [u8; 3] = [5, 9, 10];
@@ -76,26 +80,10 @@ impl Case {
 
     /// Reads the case's clip, mixed down for a mono case.
     fn read_pcm(&self) -> Vec<i16> {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../opus_newvectors")
-            .join(self.vector);
-        let bytes =
-            std::fs::read(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
-        let stereo = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .skip(CLIP_START)
-            .take(CLIP_LEN)
-            .map(|b| {
-                [
-                    i16::from_le_bytes([b[0], b[1]]),
-                    i16::from_le_bytes([b[2], b[3]]),
-                ]
-            });
+        let clip = read_clip(self.vector, CLIP_START_MS, CLIP_LEN_MS);
         match self.channels {
-            Channels::Mono => stereo.map(|[l, r]| l.midpoint(r)).collect(),
-            Channels::Stereo => stereo.flatten().collect(),
+            Channels::Mono => mix_down(&clip),
+            Channels::Stereo => clip.into_flattened(),
         }
     }
 

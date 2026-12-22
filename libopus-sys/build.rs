@@ -120,6 +120,7 @@ fn build_opus() {
     let qext = env::var("CARGO_FEATURE_QEXT").is_ok();
     let fuzzing = env::var("CARGO_FEATURE_FUZZING").is_ok();
     let assertions = env::var("CARGO_FEATURE_ASSERTIONS").is_ok();
+    let hot_functions = env::var("CARGO_FEATURE_HOT_FUNCTIONS").is_ok();
 
     // Parse upstream .mk files for source and header lists
     let opus_sources_mk = parse_mk_file(&opus_source_path.join("opus_sources.mk"));
@@ -302,6 +303,23 @@ fn build_opus() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/arch_cap.c"),
         PathBuf::from("celt/arch_cap.c"),
     ));
+
+    // `hot_functions.c` compiles these files itself, to reach their static functions.
+    if hot_functions {
+        for included in [
+            "celt/celt_encoder.c",
+            "celt/celt_decoder.c",
+            "src/opus_encoder.c",
+            "src/analysis.c",
+        ] {
+            sources.retain(|source| source != included);
+            headers.push(included.to_owned());
+        }
+        extra_sources.push((
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/hot_functions.c"),
+            PathBuf::from("hot_functions.c"),
+        ));
+    }
 
     // DNN sources and headers (feature-gated)
     if deep_plc {
