@@ -27,6 +27,7 @@ impl DemixingMatrix {
     ///
     /// `bytes` holds a little-endian `i16` coefficient per output channel and decoded channel,
     /// each decoded channel's output channels in turn.
+    #[must_use]
     pub fn new(bytes: &[u8], gain: i16) -> Self {
         Self {
             bytes: bytes.to_vec(),
@@ -35,11 +36,13 @@ impl DemixingMatrix {
     }
 
     /// Returns the coefficients as [`DemixingMatrix::new`] takes them.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
     /// Returns the output gain in Q8 dB.
+    #[must_use]
     pub fn gain(&self) -> i16 {
         self.gain
     }

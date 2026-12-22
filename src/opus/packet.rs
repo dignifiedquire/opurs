@@ -149,6 +149,7 @@ pub struct SoftClip {
 
 impl SoftClip {
     /// Creates a soft clipper for PCM of `channels` interleaved channels.
+    #[must_use]
     pub fn new(channels: usize) -> Self {
         Self {
             mem: vec![0.0; channels],
@@ -528,6 +529,7 @@ impl<'a> Packet<'a> {
     /// Returns the audio bandwidth of the packet.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+    #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
         opus_packet_get_bandwidth(self.toc)
     }
@@ -535,6 +537,7 @@ impl<'a> Packet<'a> {
     /// Returns the channel count of the packet.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+    #[must_use]
     pub fn channels(&self) -> Channels {
         opus_packet_get_nb_channels(self.toc)
     }
@@ -542,6 +545,7 @@ impl<'a> Packet<'a> {
     /// Returns the codec mode of the packet.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+    #[must_use]
     pub fn mode(&self) -> Mode {
         opus_packet_get_mode(self.toc)
     }
@@ -554,6 +558,7 @@ impl<'a> Packet<'a> {
     /// Returns the samples per channel in each frame at `rate`.
     ///
     /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+    #[must_use]
     pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
         usize::try_from(opus_packet_get_samples_per_frame(self.toc, i32::from(rate)))
             .unwrap_or_default()
@@ -562,11 +567,13 @@ impl<'a> Packet<'a> {
     /// Returns the samples per channel in the packet at `rate`.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+    #[must_use]
     pub fn samples(&self, rate: SampleRate) -> usize {
         self.count * self.samples_per_frame(rate)
     }
 
     /// Returns the padding after the last frame.
+    #[must_use]
     pub fn padding(&self) -> &'a [u8] {
         self.padding
     }
@@ -574,6 +581,7 @@ impl<'a> Packet<'a> {
     /// Returns whether the first frame carries SILK in-band FEC (LBRR) data.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_has_lbrr
+    #[must_use]
     pub fn has_lbrr(&self) -> bool {
         if self.mode() == Mode::CeltOnly {
             return false;
