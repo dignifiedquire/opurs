@@ -32,7 +32,7 @@ fn combine_pulses(out: &mut [i32], in_: &[i32]) {
 
 /// Upstream c: silk/shell_coder.c:encode_split
 #[inline]
-fn encode_split(ps_range_enc: &mut EcEnc, p_child1: i32, p: i32, shell_table: &[u8]) {
+fn encode_split(ps_range_enc: &mut EcEnc<'_>, p_child1: i32, p: i32, shell_table: &[u8]) {
     if p > 0 {
         ec_enc_icdf(
             ps_range_enc,
@@ -47,7 +47,7 @@ fn encode_split(ps_range_enc: &mut EcEnc, p_child1: i32, p: i32, shell_table: &[
 ///
 /// Upstream c: silk/shell_coder.c:decode_split
 #[inline]
-fn decode_split(ps_range_dec: &mut EcDec, p: i16, shell_table: &[u8]) -> [i16; 2] {
+fn decode_split(ps_range_dec: &mut EcDec<'_>, p: i16, shell_table: &[u8]) -> [i16; 2] {
     if p <= 0 {
         return [0; 2];
     }
@@ -59,7 +59,7 @@ fn decode_split(ps_range_dec: &mut EcDec, p: i16, shell_table: &[u8]) -> [i16; 2
 ///
 /// Shell encoder, operates on one shell code frame of 16 pulses
 /// Upstream c: silk/shell_coder.c:silk_shell_encoder
-pub fn silk_shell_encoder(ps_range_enc: &mut EcEnc, pulses0: &[i32]) {
+pub fn silk_shell_encoder(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) {
     let mut pulses1: [i32; 8] = [0; 8];
     let mut pulses2: [i32; 4] = [0; 4];
     let mut pulses3: [i32; 2] = [0; 2];
@@ -166,7 +166,7 @@ pub fn silk_shell_encoder(ps_range_enc: &mut EcEnc, pulses0: &[i32]) {
 
 /// Upstream c: silk/shell_coder.c:silk_shell_decoder
 #[inline]
-pub fn silk_shell_decoder(pulses0: &mut [i16], ps_range_dec: &mut EcDec, pulses4: i32) {
+pub fn silk_shell_decoder(pulses0: &mut [i16], ps_range_dec: &mut EcDec<'_>, pulses4: i32) {
     debug_assert_eq!(pulses0.len(), SHELL_CODEC_FRAME_LENGTH);
     debug_assert_eq!(SHELL_CODEC_FRAME_LENGTH, 16);
 
