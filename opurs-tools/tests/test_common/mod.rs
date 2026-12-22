@@ -6,7 +6,7 @@
 mod opurs_common;
 pub mod signal;
 
-pub use opurs_common::TestRng;
+pub(crate) use opurs_common::TestRng;
 use opurs_tools::parity::EncoderControl;
 
 /// Control values on both sides of the edges of each range an upstream control accepts.
