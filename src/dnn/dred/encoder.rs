@@ -176,7 +176,10 @@ fn filter_df2t(
 /// Convert audio from encoder sample rate to 16kHz.
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#[allow(clippy::excessive_precision)]
+// Keep upstream numeric literals bit-exact.
+// Out of line, as in C, so the downmix buffer stays off the stack of the feature analysis.
+#[inline(never)]
 fn dred_convert_to_16k(
     fs: i32,
     channels: i32,

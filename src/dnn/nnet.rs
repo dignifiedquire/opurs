@@ -82,11 +82,17 @@ pub struct Conv2dLayer {
 const MAX_ACTIVATIONS: usize = 4096;
 
 fn vec_swish(y: &mut [f32], x: &[f32], n: usize, arch: Arch) {
-    let mut tmp = [0.0f32; MAX_ACTIVATIONS];
     debug_assert!(n <= MAX_ACTIVATIONS);
-    vec_sigmoid(&mut tmp[..n], &x[..n], arch);
-    for i in 0..n {
-        y[i] = x[i] * tmp[i];
+    // The sigmoid kernels map runs of 4 or 8 values and finish with a scalar tail, so chunks of a
+    // multiple of 8 values give the same output as a single pass.
+    const CHUNK: usize = 256;
+    let mut tmp = [0.0f32; CHUNK];
+    for (y, x) in y[..n].chunks_mut(CHUNK).zip(x[..n].chunks(CHUNK)) {
+        let tmp = &mut tmp[..x.len()];
+        vec_sigmoid(tmp, x, arch);
+        for i in 0..x.len() {
+            y[i] = x[i] * tmp[i];
+        }
     }
 }
 
@@ -318,13 +324,11 @@ pub fn compute_generic_gru(
     for i in 0..n {
         zrh[2 * n + i] += recur[2 * n + i] * zrh[n + i]; // r[i] gates recurrent
     }
-    let mut h = [0.0f32; MAX_RNN_NEURONS_ALL];
-    let h = &mut h[..n];
-    compute_activation(h, &zrh[2 * n..], n, ACTIVATION_TANH, arch);
+    compute_activation_inplace(&mut zrh[2 * n..], n, ACTIVATION_TANH, arch);
 
     // state = z*state + (1-z)*h
     for i in 0..n {
-        state[i] = zrh[i] * state[i] + (1.0 - zrh[i]) * h[i];
+        state[i] = zrh[i] * state[i] + (1.0 - zrh[i]) * zrh[2 * n + i];
     }
 }
 
@@ -334,18 +338,11 @@ pub fn compute_generic_gru(
 pub fn compute_glu(layer: &LinearLayer, output: &mut [f32], input: &[f32], arch: Arch) {
     debug_assert!(layer.nb_inputs == layer.nb_outputs);
     let n = layer.nb_outputs;
-    let mut act = [0.0f32; MAX_INPUTS];
-    let act = &mut act[..n];
-    compute_linear(layer, act, input, arch);
-    compute_activation_inplace(act, n, ACTIVATION_SIGMOID, arch);
-    if std::ptr::eq(output.as_ptr(), input.as_ptr()) {
-        for i in 0..n {
-            output[i] *= act[i];
-        }
-    } else {
-        for i in 0..n {
-            output[i] = input[i] * act[i];
-        }
+    // The gate goes into `output` first. The product is commutative, so this matches C.
+    compute_linear(layer, output, input, arch);
+    compute_activation_inplace(output, n, ACTIVATION_SIGMOID, arch);
+    for i in 0..n {
+        output[i] *= input[i];
     }
 }
 
@@ -361,18 +358,11 @@ pub fn compute_gated_activation(
 ) {
     debug_assert!(layer.nb_inputs == layer.nb_outputs);
     let n = layer.nb_outputs;
-    let mut act = [0.0f32; MAX_INPUTS];
-    let act = &mut act[..n];
-    compute_linear(layer, act, input, arch);
-    compute_activation_inplace(act, n, activation, arch);
-    if std::ptr::eq(output.as_ptr(), input.as_ptr()) {
-        for i in 0..n {
-            output[i] *= act[i];
-        }
-    } else {
-        for i in 0..n {
-            output[i] = input[i] * act[i];
-        }
+    // The gate goes into `output` first. The product is commutative, so this matches C.
+    compute_linear(layer, output, input, arch);
+    compute_activation_inplace(output, n, activation, arch);
+    for i in 0..n {
+        output[i] *= input[i];
     }
 }
 
@@ -541,11 +531,12 @@ fn compute_conv2d_c(
     height: usize,
     hstride: usize,
     activation: i32,
+    in_buf: &mut [f32],
     arch: Arch,
 ) {
     let time_stride = conv.in_channels * (height + conv.kheight - 1);
     debug_assert!(conv.ktime * time_stride <= MAX_CONV2D_INPUTS);
-    let mut in_buf = [0.0f32; MAX_CONV2D_INPUTS];
+    debug_assert!(conv.ktime * time_stride <= in_buf.len());
 
     // Copy history from mem, then current input
     let hist_size = conv.ktime.saturating_sub(1) * time_stride;
@@ -560,7 +551,7 @@ fn compute_conv2d_c(
             &conv.float_weights,
             conv.in_channels,
             conv.out_channels,
-            &in_buf,
+            in_buf,
             height,
             hstride,
         );
@@ -572,7 +563,7 @@ fn compute_conv2d_c(
             conv.out_channels,
             conv.ktime,
             conv.kheight,
-            &in_buf,
+            in_buf,
             height,
             hstride,
         );
@@ -593,6 +584,9 @@ fn compute_conv2d_c(
 
 /// Compute Conv2D layer with RTCD backend dispatch.
 ///
+/// `in_buf` holds the layer's input history while it runs, `ktime` frames of
+/// `in_channels * (height + kheight - 1)` values.
+///
 /// Upstream C RTCD tables:
 /// - dnn/x86/x86_dnn_map.c:DNN_COMPUTE_CONV2D_IMPL
 /// - dnn/arm/arm_dnn_map.c:DNN_COMPUTE_CONV2D_IMPL
@@ -604,23 +598,24 @@ pub fn compute_conv2d(
     height: usize,
     hstride: usize,
     activation: i32,
+    in_buf: &mut [f32],
     arch: Arch,
 ) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
         if arch.has_avx2() {
             return x86_rtcd::compute_conv2d_avx2(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
         if arch.has_sse4_1() {
             return x86_rtcd::compute_conv2d_sse4_1(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
         if arch.has_sse2() {
             return x86_rtcd::compute_conv2d_sse2(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
     }
@@ -629,17 +624,19 @@ pub fn compute_conv2d(
     {
         if arch.has_dotprod() {
             return arm_rtcd::compute_conv2d_dotprod(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
         if arch.has_neon() {
             return arm_rtcd::compute_conv2d_neon(
-                conv, out, mem, input, height, hstride, activation, arch,
+                conv, out, mem, input, height, hstride, activation, in_buf, arch,
             );
         }
     }
 
-    compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+    compute_conv2d_c(
+        conv, out, mem, input, height, hstride, activation, in_buf, arch,
+    )
 }
 
 // RTCD backend shims mirroring upstream x86/arm map tables.
@@ -719,9 +716,12 @@ mod x86_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 
     #[inline]
@@ -733,9 +733,12 @@ mod x86_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 
     #[inline]
@@ -747,9 +750,12 @@ mod x86_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 }
 
@@ -808,9 +814,12 @@ mod arm_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 
     #[inline]
@@ -822,9 +831,12 @@ mod arm_rtcd {
         height: usize,
         hstride: usize,
         activation: i32,
+        in_buf: &mut [f32],
         arch: Arch,
     ) {
-        compute_conv2d_c(conv, out, mem, input, height, hstride, activation, arch)
+        compute_conv2d_c(
+            conv, out, mem, input, height, hstride, activation, in_buf, arch,
+        )
     }
 }
 

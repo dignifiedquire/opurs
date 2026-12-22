@@ -37,6 +37,7 @@ pub fn silk_decode_frame(
     cond_coding: i32,
     #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
     #[cfg(feature = "osce")] osce_model: &OSCEModel,
+    #[cfg(feature = "osce")] osce_scratch: &mut [f32],
     arch: Arch,
 ) -> (i32, i32) {
     let l = ps_dec.frame_length as i32;
@@ -101,6 +102,7 @@ pub fn silk_decode_frame(
                 &ps_dec_ctrl,
                 p_out_slice,
                 num_bits,
+                osce_scratch,
                 arch,
             );
         }

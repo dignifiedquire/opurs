@@ -906,6 +906,7 @@ fn test_compute_conv2d_3x3() {
 
     let mut rust_mem = mem_init;
     let mut rust_out = vec![0.0f32; OUT_CHANNELS * HSTRIDE];
+    let mut in_buf = vec![0.0f32; KTIME * time_stride];
     compute_conv2d(
         &conv,
         &mut rust_out,
@@ -914,6 +915,7 @@ fn test_compute_conv2d_3x3() {
         HEIGHT,
         HSTRIDE,
         ACTIVATION_TANH,
+        &mut in_buf,
         arch,
     );
 

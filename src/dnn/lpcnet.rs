@@ -392,13 +392,12 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
         FRAME_SIZE,
     );
 
-    // Pitch cross-correlation
-    let mut xcorr = [0.0f32; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD];
+    // Pitch cross-correlation, normalized in place
     let buf = &st.exc_buf;
     celt_pitch_xcorr(
         &buf[PITCH_MAX_PERIOD..PITCH_MAX_PERIOD + FRAME_SIZE],
         buf,
-        &mut xcorr,
+        &mut st.xcorr_features,
         FRAME_SIZE,
         arch,
     );
@@ -410,18 +409,14 @@ pub fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch
         arch,
     );
     let mut ener1: f64 = celt_inner_prod(buf, buf, FRAME_SIZE, arch) as f64;
-    let mut ener_norm = [0.0f32; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD];
 
-    for (i, ener_norm_i) in ener_norm.iter_mut().enumerate() {
+    for (i, xcorr_i) in st.xcorr_features.iter_mut().enumerate() {
         // Upstream adds 1 in float before adding the double `ener1`.
         let ener = f64::from(1.0f32 + ener0) + ener1;
-        st.xcorr_features[i] = 2.0 * xcorr[i];
-        *ener_norm_i = ener as f32;
+        // C scales, stores the norm and divides in a second loop, with the same rounding.
+        *xcorr_i = 2.0 * *xcorr_i / ener as f32;
         ener1 +=
             buf[i + FRAME_SIZE] as f64 * buf[i + FRAME_SIZE] as f64 - buf[i] as f64 * buf[i] as f64;
-    }
-    for (xcorr_i, &ener_norm_i) in st.xcorr_features.iter_mut().zip(ener_norm.iter()) {
-        *xcorr_i /= ener_norm_i;
     }
 
     // Neural pitch estimation

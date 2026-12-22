@@ -135,6 +135,10 @@ pub struct PitchDNNState {
     pub xcorr_mem1: Vec<f32>,
     pub xcorr_mem2: Vec<f32>,
     pub xcorr_mem3: Vec<f32>,
+    /// Scratch of [`compute_pitchdnn`], kept here to spare the stack.
+    conv1_tmp1: Vec<f32>,
+    conv1_tmp2: Vec<f32>,
+    conv2d_in: Vec<f32>,
 }
 
 impl Default for PitchDNNState {
@@ -151,6 +155,10 @@ impl PitchDNNState {
             xcorr_mem1: vec![0.0; (NB_XCORR_FEATURES + 2) * 2],
             xcorr_mem2: vec![0.0; (NB_XCORR_FEATURES + 2) * 2 * 8],
             xcorr_mem3: vec![0.0; (NB_XCORR_FEATURES + 2) * 2 * 8],
+            conv1_tmp1: vec![0.0; (NB_XCORR_FEATURES + 2) * 8],
+            conv1_tmp2: vec![0.0; (NB_XCORR_FEATURES + 2) * 8],
+            // Three frames of the second layer's eight channels.
+            conv2d_in: vec![0.0; 3 * (NB_XCORR_FEATURES + 2) * 8],
         }
     }
 
@@ -226,29 +234,33 @@ pub fn compute_pitchdnn(
         arch,
     );
 
-    // Xcorr path: two conv2d layers
-    let mut conv1_tmp1 = [0.0f32; (NB_XCORR_FEATURES + 2) * 8];
-    let mut conv1_tmp2 = [0.0f32; (NB_XCORR_FEATURES + 2) * 8];
+    // Xcorr path: two conv2d layers. C zeroes both buffers on every call.
+    let conv1_tmp1 = &mut st.conv1_tmp1;
+    let conv1_tmp2 = &mut st.conv1_tmp2;
+    conv1_tmp1.fill(0.0);
+    conv1_tmp2.fill(0.0);
     conv1_tmp1[1..1 + NB_XCORR_FEATURES].copy_from_slice(&xcorr_features[..NB_XCORR_FEATURES]);
 
     compute_conv2d(
         &model.conv2d_1,
         &mut conv1_tmp2[1..],
         &mut st.xcorr_mem1,
-        &conv1_tmp1,
+        conv1_tmp1,
         NB_XCORR_FEATURES,
         NB_XCORR_FEATURES + 2,
         ACTIVATION_TANH,
+        &mut st.conv2d_in,
         arch,
     );
     compute_conv2d(
         &model.conv2d_2,
         &mut downsampler_in[..NB_XCORR_FEATURES],
         &mut st.xcorr_mem2,
-        &conv1_tmp2,
+        conv1_tmp2,
         NB_XCORR_FEATURES,
         NB_XCORR_FEATURES,
         ACTIVATION_TANH,
+        &mut st.conv2d_in,
         arch,
     );
 

@@ -9,7 +9,7 @@ use super::{
     burg::silk_burg_analysis,
     lpcnet_tables::{DCT_TABLE, HALF_WINDOW, kfft},
 };
-use crate::celt::kiss_fft::{KissFftCpx, opus_fft_c};
+use crate::celt::kiss_fft::{KissFftCpx, opus_fft_impl};
 
 // --- Constants ---
 
@@ -67,13 +67,12 @@ const COMPENSATION: [f32; NB_BANDS] = [
 /// Upstream C: dnn/freq.c:forward_transform
 pub fn forward_transform(out: &mut [KissFftCpx], input: &[f32]) {
     let fft_state = kfft();
-    let mut x = [KissFftCpx::ZERO; WINDOW_SIZE];
     let mut y = [KissFftCpx::ZERO; WINDOW_SIZE];
-    for i in 0..WINDOW_SIZE {
-        x[i].re = input[i];
-        x[i].im = 0.0;
+    // As `opus_fft_c`, with the input scaled straight into bit-reversed order.
+    for (i, &rev) in fft_state.bitrev.iter().enumerate() {
+        y[rev as usize] = fft_state.scale * KissFftCpx::new(input[i], 0.0);
     }
-    opus_fft_c(&fft_state, &x, &mut y);
+    opus_fft_impl(&fft_state, &mut y);
     out[..FREQ_SIZE].copy_from_slice(&y[..FREQ_SIZE]);
 }
 
@@ -82,15 +81,18 @@ pub fn forward_transform(out: &mut [KissFftCpx], input: &[f32]) {
 /// Upstream C: dnn/freq.c:inverse_transform
 pub fn inverse_transform(out: &mut [f32], input: &[KissFftCpx]) {
     let fft_state = kfft();
-    let mut x = [KissFftCpx::ZERO; WINDOW_SIZE];
     let mut y = [KissFftCpx::ZERO; WINDOW_SIZE];
-    x[..FREQ_SIZE].copy_from_slice(&input[..FREQ_SIZE]);
-    // Mirror conjugate for real-valued IFFT
-    for i in FREQ_SIZE..WINDOW_SIZE {
-        x[i].re = x[WINDOW_SIZE - i].re;
-        x[i].im = -x[WINDOW_SIZE - i].im;
+    // As `opus_fft_c` on the input completed by its mirrored conjugate for a real-valued IFFT,
+    // scaled straight into bit-reversed order.
+    for (i, &rev) in fft_state.bitrev.iter().enumerate() {
+        let x = if i < FREQ_SIZE {
+            input[i]
+        } else {
+            KissFftCpx::new(input[WINDOW_SIZE - i].re, -input[WINDOW_SIZE - i].im)
+        };
+        y[rev as usize] = fft_state.scale * x;
     }
-    opus_fft_c(&fft_state, &x, &mut y);
+    opus_fft_impl(&fft_state, &mut y);
     // Output in reverse order for IFFT
     out[0] = WINDOW_SIZE as f32 * y[0].re;
     for i in 1..WINDOW_SIZE {

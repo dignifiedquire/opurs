@@ -72,8 +72,14 @@ pub const BBWENET_FRAME_SIZE16: usize = 80;
 pub const BBWENET_COND_DIM: usize = 128;
 /// Floats in each of BBWENet's two working buffers.
 const BBWENET_BUFFER_SIZE: usize = 3 * 3 * 4 * 3 * BBWENET_FRAME_SIZE16;
+/// Floats in the scratch of [`bbwe_feature_net`].
+const BBWE_FNET_SCRATCH_SIZE: usize = 2 * 4 * BBWENET_FNET_GRU_STATE_SIZE;
+/// Floats in the scratch of [`bbwenet_process_frames`].
+const BBWENET_SCRATCH_SIZE: usize =
+    4 * BBWENET_COND_DIM + 2 * BBWENET_BUFFER_SIZE + BBWE_FNET_SCRATCH_SIZE;
 /// Floats in the scratch [`osce_bwe`] takes.
-pub const OSCE_BWE_SCRATCH_SIZE: usize = 2 * BBWENET_BUFFER_SIZE;
+pub const OSCE_BWE_SCRATCH_SIZE: usize =
+    320 + 3 * 320 + 2 * OSCE_BWE_FEATURE_DIM + BBWENET_SCRATCH_SIZE;
 
 pub const BBWENET_FNET_CONV1_OUT_SIZE: usize = 128;
 pub const BBWENET_FNET_CONV1_IN_SIZE: usize = 114;
@@ -208,6 +214,30 @@ pub const NOLACE_NUMBITS_SCALES: [f32; 8] = [
     8.114998817443848,
     8.77063274383545,
 ];
+
+/// The widest layer of the LACE feature network.
+const LACE_FNET_MAX_DIM: usize = if LACE_COND_DIM > LACE_HIDDEN_FEATURE_DIM {
+    LACE_COND_DIM
+} else {
+    LACE_HIDDEN_FEATURE_DIM
+};
+/// The widest layer of the NoLACE feature network.
+const NOLACE_FNET_MAX_DIM: usize = if NOLACE_COND_DIM > NOLACE_HIDDEN_FEATURE_DIM {
+    NOLACE_COND_DIM
+} else {
+    NOLACE_HIDDEN_FEATURE_DIM
+};
+/// Floats in the scratch of [`lace_process_20ms_frame`].
+const LACE_SCRATCH_SIZE: usize = 4 * LACE_COND_DIM + 4 * LACE_FRAME_SIZE + 8 * LACE_FNET_MAX_DIM;
+/// Floats in the scratch of [`nolace_process_20ms_frame`].
+const NOLACE_SCRATCH_SIZE: usize =
+    8 * NOLACE_COND_DIM + 16 * NOLACE_FRAME_SIZE + 8 * NOLACE_FNET_MAX_DIM;
+/// Floats in the scratch [`osce_enhance_frame`] takes.
+pub const OSCE_SCRATCH_SIZE: usize = if LACE_SCRATCH_SIZE > NOLACE_SCRATCH_SIZE {
+    LACE_SCRATCH_SIZE
+} else {
+    NOLACE_SCRATCH_SIZE
+};
 
 pub const NOLACE_CF1_FILTER_GAIN_A: f32 = 0.690776;
 pub const NOLACE_CF1_FILTER_GAIN_B: f32 = 0.0;
@@ -457,16 +487,21 @@ pub struct OSCEFeatureState {
     pub reset: i32,
 }
 
+impl OSCEFeatureState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = OSCEFeatureState {
+        numbits_smooth: 0.0,
+        pitch_hangover_count: 0,
+        last_lag: 0,
+        last_type: 0,
+        signal_history: [0.0; OSCE_FEATURES_MAX_HISTORY],
+        reset: 0,
+    };
+}
+
 impl Default for OSCEFeatureState {
     fn default() -> Self {
-        OSCEFeatureState {
-            numbits_smooth: 0.0,
-            pitch_hangover_count: 0,
-            last_lag: 0,
-            last_type: 0,
-            signal_history: [0.0; OSCE_FEATURES_MAX_HISTORY],
-            reset: 0,
-        }
+        Self::ZERO
     }
 }
 
@@ -514,17 +549,22 @@ pub struct LACEState {
     pub deemph_mem: f32,
 }
 
+impl LACEState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = LACEState {
+        feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
+        feature_net_gru_state: [0.0; LACE_COND_DIM],
+        cf1_state: AdaCombState::ZERO,
+        cf2_state: AdaCombState::ZERO,
+        af1_state: AdaConvState::ZERO,
+        preemph_mem: 0.0,
+        deemph_mem: 0.0,
+    };
+}
+
 impl Default for LACEState {
     fn default() -> Self {
-        LACEState {
-            feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
-            feature_net_gru_state: [0.0; LACE_COND_DIM],
-            cf1_state: AdaCombState::default(),
-            cf2_state: AdaCombState::default(),
-            af1_state: AdaConvState::default(),
-            preemph_mem: 0.0,
-            deemph_mem: 0.0,
-        }
+        Self::ZERO
     }
 }
 
@@ -603,28 +643,33 @@ pub struct NoLACEState {
     pub deemph_mem: f32,
 }
 
+impl NoLACEState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = NoLACEState {
+        feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
+        feature_net_gru_state: [0.0; NOLACE_COND_DIM],
+        post_cf1_state: [0.0; NOLACE_COND_DIM],
+        post_cf2_state: [0.0; NOLACE_COND_DIM],
+        post_af1_state: [0.0; NOLACE_COND_DIM],
+        post_af2_state: [0.0; NOLACE_COND_DIM],
+        post_af3_state: [0.0; NOLACE_COND_DIM],
+        cf1_state: AdaCombState::ZERO,
+        cf2_state: AdaCombState::ZERO,
+        af1_state: AdaConvState::ZERO,
+        af2_state: AdaConvState::ZERO,
+        af3_state: AdaConvState::ZERO,
+        af4_state: AdaConvState::ZERO,
+        tdshape1_state: AdaShapeState::ZERO,
+        tdshape2_state: AdaShapeState::ZERO,
+        tdshape3_state: AdaShapeState::ZERO,
+        preemph_mem: 0.0,
+        deemph_mem: 0.0,
+    };
+}
+
 impl Default for NoLACEState {
     fn default() -> Self {
-        NoLACEState {
-            feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
-            feature_net_gru_state: [0.0; NOLACE_COND_DIM],
-            post_cf1_state: [0.0; NOLACE_COND_DIM],
-            post_cf2_state: [0.0; NOLACE_COND_DIM],
-            post_af1_state: [0.0; NOLACE_COND_DIM],
-            post_af2_state: [0.0; NOLACE_COND_DIM],
-            post_af3_state: [0.0; NOLACE_COND_DIM],
-            cf1_state: AdaCombState::default(),
-            cf2_state: AdaCombState::default(),
-            af1_state: AdaConvState::default(),
-            af2_state: AdaConvState::default(),
-            af3_state: AdaConvState::default(),
-            af4_state: AdaConvState::default(),
-            tdshape1_state: AdaShapeState::default(),
-            tdshape2_state: AdaShapeState::default(),
-            tdshape3_state: AdaShapeState::default(),
-            preemph_mem: 0.0,
-            deemph_mem: 0.0,
-        }
+        Self::ZERO
     }
 }
 
@@ -639,12 +684,17 @@ pub struct ResampState {
     pub interpol_buffer: [f32; 8],
 }
 
+impl ResampState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = ResampState {
+        upsamp_buffer: [[0.0; 3]; 2],
+        interpol_buffer: [0.0; 8],
+    };
+}
+
 impl Default for ResampState {
     fn default() -> Self {
-        ResampState {
-            upsamp_buffer: [[0.0; 3]; 2],
-            interpol_buffer: [0.0; 8],
-        }
+        Self::ZERO
     }
 }
 
@@ -689,24 +739,25 @@ pub struct BBWENetState {
     pub resampler_state: [ResampState; 3],
 }
 
+impl BBWENetState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = BBWENetState {
+        feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE],
+        feature_net_conv2_state: [0.0; BBWENET_FNET_CONV2_STATE_SIZE],
+        feature_net_gru_state: [0.0; BBWENET_FNET_GRU_STATE_SIZE],
+        output_buffer: [0; OSCE_BWE_OUTPUT_DELAY],
+        af1_state: AdaConvState::ZERO,
+        af2_state: AdaConvState::ZERO,
+        af3_state: AdaConvState::ZERO,
+        tdshape1_state: AdaShapeState::ZERO,
+        tdshape2_state: AdaShapeState::ZERO,
+        resampler_state: [ResampState::ZERO, ResampState::ZERO, ResampState::ZERO],
+    };
+}
+
 impl Default for BBWENetState {
     fn default() -> Self {
-        BBWENetState {
-            feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE],
-            feature_net_conv2_state: [0.0; BBWENET_FNET_CONV2_STATE_SIZE],
-            feature_net_gru_state: [0.0; BBWENET_FNET_GRU_STATE_SIZE],
-            output_buffer: [0; OSCE_BWE_OUTPUT_DELAY],
-            af1_state: AdaConvState::default(),
-            af2_state: AdaConvState::default(),
-            af3_state: AdaConvState::default(),
-            tdshape1_state: AdaShapeState::default(),
-            tdshape2_state: AdaShapeState::default(),
-            resampler_state: [
-                ResampState::default(),
-                ResampState::default(),
-                ResampState::default(),
-            ],
-        }
+        Self::ZERO
     }
 }
 
@@ -730,12 +781,17 @@ pub struct OSCEBWEFeatureState {
     pub last_spec: [f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
 }
 
+impl OSCEBWEFeatureState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = OSCEBWEFeatureState {
+        signal_history: [0.0; OSCE_BWE_HALF_WINDOW_SIZE],
+        last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
+    };
+}
+
 impl Default for OSCEBWEFeatureState {
     fn default() -> Self {
-        OSCEBWEFeatureState {
-            signal_history: [0.0; OSCE_BWE_HALF_WINDOW_SIZE],
-            last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
-        }
+        Self::ZERO
     }
 }
 
@@ -747,6 +803,13 @@ pub struct OSCEBWEState {
     pub bbwenet: BBWENetState,
 }
 
+impl OSCEBWEState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = OSCEBWEState {
+        bbwenet: BBWENetState::ZERO,
+    };
+}
+
 /// Combined SILK OSCE-BWE state (features + runtime state).
 ///
 /// Upstream C: silk/structs.h:silk_OSCE_BWE_struct
@@ -754,6 +817,14 @@ pub struct OSCEBWEState {
 pub struct OSCEBWE {
     pub features: OSCEBWEFeatureState,
     pub state: OSCEBWEState,
+}
+
+impl OSCEBWE {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = OSCEBWE {
+        features: OSCEBWEFeatureState::ZERO,
+        state: OSCEBWEState::ZERO,
+    };
 }
 
 /// Top-level OSCE model container.
@@ -778,14 +849,19 @@ pub struct OSCEState {
     pub method: i32,
 }
 
+impl OSCEState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = OSCEState {
+        features: OSCEFeatureState::ZERO,
+        lace_state: LACEState::ZERO,
+        nolace_state: NoLACEState::ZERO,
+        method: OSCE_METHOD_NONE,
+    };
+}
+
 impl Default for OSCEState {
     fn default() -> Self {
-        OSCEState {
-            features: OSCEFeatureState::default(),
-            lace_state: LACEState::default(),
-            nolace_state: NoLACEState::default(),
-            method: OSCE_METHOD_NONE,
-        }
+        Self::ZERO
     }
 }
 
@@ -1971,15 +2047,13 @@ pub fn lace_feature_net(
     features: &[f32],
     numbits: &[f32],
     periods: &[i32],
+    scratch: &mut [f32],
     arch: Arch,
 ) {
-    const MAX_DIM: usize = if LACE_COND_DIM > LACE_HIDDEN_FEATURE_DIM {
-        LACE_COND_DIM
-    } else {
-        LACE_HIDDEN_FEATURE_DIM
-    };
-    let mut input_buffer = [0.0f32; 4 * MAX_DIM];
-    let mut output_buffer = [0.0f32; 4 * MAX_DIM];
+    let (input_buffer, output_buffer) =
+        scratch[..8 * LACE_FNET_MAX_DIM].split_at_mut(4 * LACE_FNET_MAX_DIM);
+    input_buffer.fill(0.0);
+    output_buffer.fill(0.0);
     let mut numbits_embedded = [0.0f32; 2 * LACE_NUMBITS_EMBEDDING_DIM];
 
     // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
@@ -2037,9 +2111,9 @@ pub fn lace_feature_net(
         .copy_from_slice(&output_buffer[..4 * LACE_HIDDEN_FEATURE_DIM]);
     compute_generic_conv1d(
         &lace.layers.fnet_conv2,
-        &mut output_buffer,
+        &mut *output_buffer,
         &mut state.feature_net_conv2_state,
-        &input_buffer,
+        input_buffer,
         4 * LACE_HIDDEN_FEATURE_DIM,
         ACTIVATION_TANH,
         arch,
@@ -2049,8 +2123,8 @@ pub fn lace_feature_net(
     input_buffer[..4 * LACE_COND_DIM].copy_from_slice(&output_buffer[..4 * LACE_COND_DIM]);
     compute_generic_dense(
         &lace.layers.fnet_tconv,
-        &mut output_buffer,
-        &input_buffer,
+        &mut *output_buffer,
+        input_buffer,
         ACTIVATION_TANH,
         arch,
     );
@@ -2081,10 +2155,13 @@ pub fn lace_process_20ms_frame(
     features: &[f32],
     numbits: &[f32],
     periods: &[i32],
+    scratch: &mut [f32],
     arch: Arch,
 ) {
-    let mut feature_buffer = [0.0f32; 4 * LACE_COND_DIM];
-    let mut output_buffer = [0.0f32; 4 * LACE_FRAME_SIZE];
+    let (feature_buffer, rest) = scratch.split_at_mut(4 * LACE_COND_DIM);
+    let (output_buffer, fnet_scratch) = rest.split_at_mut(4 * LACE_FRAME_SIZE);
+    feature_buffer.fill(0.0);
+    output_buffer.fill(0.0);
 
     // Pre-emphasis
     for i in 0..4 * LACE_FRAME_SIZE {
@@ -2096,10 +2173,11 @@ pub fn lace_process_20ms_frame(
     lace_feature_net(
         lace,
         state,
-        &mut feature_buffer,
+        feature_buffer,
         features,
         numbits,
         periods,
+        fnet_scratch,
         arch,
     );
 
@@ -2203,15 +2281,13 @@ fn nolace_feature_net(
     features: &[f32],
     numbits: &[f32],
     periods: &[i32],
+    scratch: &mut [f32],
     arch: Arch,
 ) {
-    const MAX_DIM: usize = if NOLACE_COND_DIM > NOLACE_HIDDEN_FEATURE_DIM {
-        NOLACE_COND_DIM
-    } else {
-        NOLACE_HIDDEN_FEATURE_DIM
-    };
-    let mut input_buffer = [0.0f32; 4 * MAX_DIM];
-    let mut output_buffer = [0.0f32; 4 * MAX_DIM];
+    let (input_buffer, output_buffer) =
+        scratch[..8 * NOLACE_FNET_MAX_DIM].split_at_mut(4 * NOLACE_FNET_MAX_DIM);
+    input_buffer.fill(0.0);
+    output_buffer.fill(0.0);
     let mut numbits_embedded = [0.0f32; 2 * NOLACE_NUMBITS_EMBEDDING_DIM];
 
     // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
@@ -2268,9 +2344,9 @@ fn nolace_feature_net(
         .copy_from_slice(&output_buffer[..4 * NOLACE_HIDDEN_FEATURE_DIM]);
     compute_generic_conv1d(
         &nolace.layers.fnet_conv2,
-        &mut output_buffer,
+        &mut *output_buffer,
         &mut state.feature_net_conv2_state,
-        &input_buffer,
+        input_buffer,
         4 * NOLACE_HIDDEN_FEATURE_DIM,
         ACTIVATION_TANH,
         arch,
@@ -2279,8 +2355,8 @@ fn nolace_feature_net(
     input_buffer[..4 * NOLACE_COND_DIM].copy_from_slice(&output_buffer[..4 * NOLACE_COND_DIM]);
     compute_generic_dense(
         &nolace.layers.fnet_tconv,
-        &mut output_buffer,
-        &input_buffer,
+        &mut *output_buffer,
+        input_buffer,
         ACTIVATION_TANH,
         arch,
     );
@@ -2310,12 +2386,17 @@ pub fn nolace_process_20ms_frame(
     features: &[f32],
     numbits: &[f32],
     periods: &[i32],
+    scratch: &mut [f32],
     arch: Arch,
 ) {
-    let mut feature_buffer = [0.0f32; 4 * NOLACE_COND_DIM];
-    let mut feature_transform_buffer = [0.0f32; 4 * NOLACE_COND_DIM];
-    let mut x_buffer1 = [0.0f32; 8 * NOLACE_FRAME_SIZE];
-    let mut x_buffer2 = [0.0f32; 8 * NOLACE_FRAME_SIZE];
+    let (feature_buffer, rest) = scratch.split_at_mut(4 * NOLACE_COND_DIM);
+    let (feature_transform_buffer, rest) = rest.split_at_mut(4 * NOLACE_COND_DIM);
+    let (x_buffer1, rest) = rest.split_at_mut(8 * NOLACE_FRAME_SIZE);
+    let (x_buffer2, fnet_scratch) = rest.split_at_mut(8 * NOLACE_FRAME_SIZE);
+    feature_buffer.fill(0.0);
+    feature_transform_buffer.fill(0.0);
+    x_buffer1.fill(0.0);
+    x_buffer2.fill(0.0);
 
     // Pre-emphasis
     for i in 0..4 * NOLACE_FRAME_SIZE {
@@ -2327,10 +2408,11 @@ pub fn nolace_process_20ms_frame(
     nolace_feature_net(
         nolace,
         state,
-        &mut feature_buffer,
+        feature_buffer,
         features,
         numbits,
         periods,
+        fnet_scratch,
         arch,
     );
 
@@ -2628,14 +2710,14 @@ pub fn nolace_process_20ms_frame(
 ///
 /// Upstream C: dnn/osce.c:osce_reset
 pub fn osce_reset(state: &mut OSCEState, method: i32) {
-    state.features = OSCEFeatureState::default();
+    state.features = OSCEFeatureState::ZERO;
     match method {
         OSCE_METHOD_NONE => {}
         OSCE_METHOD_LACE => {
-            state.lace_state = LACEState::default();
+            state.lace_state = LACEState::ZERO;
         }
         OSCE_METHOD_NOLACE => {
-            state.nolace_state = NoLACEState::default();
+            state.nolace_state = NoLACEState::ZERO;
         }
         _ => {}
     }
@@ -2652,6 +2734,7 @@ pub fn osce_enhance_frame(
     ps_dec_ctrl: &silk_decoder_control,
     xq: &mut [i16],
     num_bits: i32,
+    scratch: &mut [f32],
     arch: Arch,
 ) {
     // Enhancement only implemented for 20 ms frame at 16kHz
@@ -2741,6 +2824,7 @@ pub fn osce_enhance_frame(
                     &features,
                     &numbits,
                     &periods,
+                    scratch,
                     arch,
                 );
             } else {
@@ -2757,6 +2841,7 @@ pub fn osce_enhance_frame(
                     &features,
                     &numbits,
                     &periods,
+                    scratch,
                     arch,
                 );
             } else {
@@ -3029,6 +3114,7 @@ fn bbwe_feature_net(
     output: &mut [f32],
     features: &[f32],
     num_frames: usize,
+    scratch: &mut [f32],
     arch: Arch,
 ) {
     use crate::dnn::nnet::{
@@ -3039,8 +3125,10 @@ fn bbwe_feature_net(
     debug_assert_eq!(BBWENET_FNET_TCONV_OUT_CHANNELS, BBWENET_FNET_CONV2_OUT_SIZE);
     debug_assert_eq!(BBWENET_FNET_CONV2_OUT_SIZE, BBWENET_FNET_CONV1_OUT_SIZE);
 
-    let mut input_buffer = [0.0f32; 4 * BBWENET_FNET_GRU_STATE_SIZE];
-    let mut output_buffer = [0.0f32; 4 * BBWENET_FNET_GRU_STATE_SIZE];
+    let (input_buffer, output_buffer) =
+        scratch[..BBWE_FNET_SCRATCH_SIZE].split_at_mut(4 * BBWENET_FNET_GRU_STATE_SIZE);
+    input_buffer.fill(0.0);
+    output_buffer.fill(0.0);
 
     // First conv layer
     for i_frame in 0..num_frames {
@@ -3125,18 +3213,20 @@ fn bbwenet_process_frames(
     arch: Arch,
 ) {
     let num_subframes = 2 * num_frames;
-    let mut latent_features = [0.0f32; 4 * BBWENET_COND_DIM];
     // C zeroes both buffers on every call.
-    scratch.fill(0.0);
-    let (x_buffer1, x_buffer2) = scratch.split_at_mut(BBWENET_BUFFER_SIZE);
+    scratch[..BBWENET_SCRATCH_SIZE].fill(0.0);
+    let (latent_features, rest) = scratch.split_at_mut(4 * BBWENET_COND_DIM);
+    let (x_buffer1, rest) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
+    let (x_buffer2, fnet_scratch) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
 
     // Feature net
     bbwe_feature_net(
         model,
         state,
-        &mut latent_features,
+        latent_features,
         features,
         num_frames,
+        fnet_scratch,
         arch,
     );
 
@@ -3429,14 +3519,14 @@ pub fn osce_bwe_calculate_features(
 ///
 /// Upstream C: dnn/osce.c:reset_bbwenet_state
 fn reset_bbwenet_state(state: &mut BBWENetState) {
-    *state = BBWENetState::default();
+    *state = BBWENetState::ZERO;
 }
 
 /// Reset OSCE BWE state.
 ///
 /// Upstream C: dnn/osce.c:osce_bwe_reset
 pub fn osce_bwe_reset(h_osce_bwe: &mut OSCEBWE) {
-    *h_osce_bwe = OSCEBWE::default();
+    *h_osce_bwe = OSCEBWE::ZERO;
     // "weird python initialization: Fix eventually!" — matches C
     for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
         h_osce_bwe.features.last_spec[2 * k] = 1e-9;
@@ -3492,30 +3582,33 @@ pub fn osce_bwe(
     };
 
     let num_frames = xq16_len / 160;
+    let (in_buffer, rest) = scratch.split_at_mut(320);
+    let (out_buffer, rest) = rest.split_at_mut(3 * 320);
+    let (features, bbwenet_scratch) = rest.split_at_mut(2 * OSCE_BWE_FEATURE_DIM);
+    in_buffer.fill(0.0);
+    out_buffer.fill(0.0);
+    features.fill(0.0);
 
     // Scale input to float [-1, 1]
-    let mut in_buffer = [0.0f32; 320];
     let in_buffer = &mut in_buffer[..xq16_len];
     for i in 0..xq16_len {
         in_buffer[i] = xq16[i] as f32 * (1.0 / 32768.0);
     }
 
     // Calculate features
-    let mut features = [0.0f32; 2 * OSCE_BWE_FEATURE_DIM];
-    osce_bwe_calculate_features(&mut h_osce_bwe.features, &mut features, xq16, xq16_len);
+    osce_bwe_calculate_features(&mut h_osce_bwe.features, features, xq16, xq16_len);
 
     // Process frames through BBWENet
     let out_len = 3 * xq16_len;
-    let mut out_buffer = [0.0f32; 3 * 320];
     let out_buffer = &mut out_buffer[..out_len];
     bbwenet_process_frames(
         bbwenet,
         &mut h_osce_bwe.state.bbwenet,
         out_buffer,
         in_buffer,
-        &features,
+        features,
         num_frames,
-        scratch,
+        bbwenet_scratch,
         arch,
     );
 

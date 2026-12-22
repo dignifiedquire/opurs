@@ -32,6 +32,12 @@ const SIG_NET_GRU2_STATE_SIZE: usize = 128;
 const SIG_NET_GRU3_OUT_SIZE: usize = 128;
 const SIG_NET_GRU3_STATE_SIZE: usize = 128;
 const SIG_NET_SKIP_DENSE_OUT_SIZE: usize = 128;
+/// Floats in the signal network's skip connections, the input of its skip layer.
+const SIG_NET_SKIP_CAT_SIZE: usize = SIG_NET_GRU1_OUT_SIZE
+    + SIG_NET_GRU2_OUT_SIZE
+    + SIG_NET_GRU3_OUT_SIZE
+    + SIG_NET_FWC0_CONV_OUT_SIZE
+    + 2 * FARGAN_SUBFRAME_SIZE;
 
 // --- Constants from fargan.h ---
 
@@ -339,6 +345,8 @@ pub struct FARGANState {
     pub gru2_state: Vec<f32>,
     pub gru3_state: Vec<f32>,
     pub last_period: i32,
+    /// Scratch for the skip connections, kept here to spare the stack.
+    skip_cat: Vec<f32>,
 }
 
 impl Default for FARGANState {
@@ -360,6 +368,7 @@ impl FARGANState {
             gru2_state: vec![0.0; SIG_NET_GRU2_STATE_SIZE],
             gru3_state: vec![0.0; SIG_NET_GRU3_STATE_SIZE],
             last_period: 0,
+            skip_cat: vec![0.0; SIG_NET_SKIP_CAT_SIZE],
         };
         let _ = fargan_init(&mut st);
         st
@@ -654,13 +663,9 @@ fn run_fargan_subframe(
         arch,
     );
 
-    // Skip connections: cat(gru1_glu, gru2_glu, gru3_glu, fwc0_glu, pitch_gate*pred, prev)
-    let mut skip_cat = [0.0f32;
-        SIG_NET_GRU1_OUT_SIZE
-            + SIG_NET_GRU2_OUT_SIZE
-            + SIG_NET_GRU3_OUT_SIZE
-            + SIG_NET_FWC0_CONV_OUT_SIZE
-            + 2 * FARGAN_SUBFRAME_SIZE];
+    // Skip connections: cat(gru1_glu, gru2_glu, gru3_glu, fwc0_glu, pitch_gate*pred, prev),
+    // every value written below.
+    let skip_cat = &mut st.skip_cat;
     skip_cat[..SIG_NET_GRU1_OUT_SIZE].copy_from_slice(&gru2_in[..SIG_NET_GRU1_OUT_SIZE]);
     skip_cat[SIG_NET_GRU1_OUT_SIZE..SIG_NET_GRU1_OUT_SIZE + SIG_NET_GRU2_OUT_SIZE]
         .copy_from_slice(&gru3_in[..SIG_NET_GRU2_OUT_SIZE]);
@@ -688,7 +693,7 @@ fn run_fargan_subframe(
     compute_generic_dense(
         &model.sig_net_skip_dense,
         &mut skip_out,
-        &skip_cat,
+        skip_cat,
         ACTIVATION_TANH,
         arch,
     );

@@ -33,15 +33,20 @@ pub struct AdaConvState {
     pub last_gain: f32,
 }
 
+impl AdaConvState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = AdaConvState {
+        history: [0.0; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
+        last_kernel: [0.0; ADACONV_MAX_KERNEL_SIZE
+            * ADACONV_MAX_INPUT_CHANNELS
+            * ADACONV_MAX_OUTPUT_CHANNELS],
+        last_gain: 0.0,
+    };
+}
+
 impl Default for AdaConvState {
     fn default() -> Self {
-        AdaConvState {
-            history: [0.0; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
-            last_kernel: [0.0; ADACONV_MAX_KERNEL_SIZE
-                * ADACONV_MAX_INPUT_CHANNELS
-                * ADACONV_MAX_OUTPUT_CHANNELS],
-            last_gain: 0.0,
-        }
+        Self::ZERO
     }
 }
 
@@ -54,14 +59,19 @@ pub struct AdaCombState {
     pub last_pitch_lag: i32,
 }
 
+impl AdaCombState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = AdaCombState {
+        history: [0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
+        last_kernel: [0.0; ADACOMB_MAX_KERNEL_SIZE],
+        last_global_gain: 0.0,
+        last_pitch_lag: 0,
+    };
+}
+
 impl Default for AdaCombState {
     fn default() -> Self {
-        AdaCombState {
-            history: [0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
-            last_kernel: [0.0; ADACOMB_MAX_KERNEL_SIZE],
-            last_global_gain: 0.0,
-            last_pitch_lag: 0,
-        }
+        Self::ZERO
     }
 }
 
@@ -74,14 +84,19 @@ pub struct AdaShapeState {
     pub interpolate_state: [f32; 1],
 }
 
+impl AdaShapeState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = AdaShapeState {
+        conv_alpha1f_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
+        conv_alpha1t_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
+        conv_alpha2_state: [0.0; ADASHAPE_MAX_FRAME_SIZE],
+        interpolate_state: [0.0],
+    };
+}
+
 impl Default for AdaShapeState {
     fn default() -> Self {
-        AdaShapeState {
-            conv_alpha1f_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
-            conv_alpha1t_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
-            conv_alpha2_state: [0.0; ADASHAPE_MAX_FRAME_SIZE],
-            interpolate_state: [0.0],
-        }
+        Self::ZERO
     }
 }
 
@@ -174,7 +189,9 @@ pub fn adaconv_process_frame(
     debug_assert_eq!(left_padding, kernel_size - 1); // only causal version supported
     debug_assert!(kernel_size < frame_size);
 
-    let mut output_buffer = [0.0f32; ADACONV_MAX_FRAME_SIZE * ADACONV_MAX_OUTPUT_CHANNELS];
+    // C accumulates into a zeroed buffer and copies it out, so `x_out` can take its place.
+    let output_buffer = &mut x_out[..out_channels * frame_size];
+    output_buffer.fill(0.0);
     let mut kernel_buffer = [0.0f32;
         ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS];
     let mut input_buffer =
@@ -255,8 +272,6 @@ pub fn adaconv_process_frame(
             }
         }
     }
-
-    x_out[..out_channels * frame_size].copy_from_slice(&output_buffer[..out_channels * frame_size]);
 
     // Buffer update
     for i_in in 0..in_channels {
