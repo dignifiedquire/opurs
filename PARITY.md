@@ -58,6 +58,8 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
   (`opurs-tools/tests/packet_c_parity.rs`)
 - [x] Custom API (`custom::Encoder`, `custom::Decoder`) for the static
   modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`)
+  - [x] `custom::Encoder::encode_float` returns `Error::BadArg` for a frame with
+    a NaN, where C built with hardening, its default, aborts. **unit**
   - [ ] Custom controls without an opurs setter: start and end band,
     prediction, stream channels, phase inversion, input clipping, LFE, and the
     getters
