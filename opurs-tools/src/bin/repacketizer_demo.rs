@@ -89,31 +89,25 @@ fn run(args: &Args) -> Result<(), Error> {
         rp.clear();
         let mut i: usize = 0;
         while i < nb_packets {
+            if is_eof(&mut fin).map_err(Error::Read)? {
+                eof = true;
+                break;
+            }
             let mut ch: [u8; 4] = [0; 4];
             fin.read_exact(&mut ch).map_err(Error::Read)?;
             len[i] = i32::from_be_bytes(ch);
             if len[i] > 1500 || len[i] < 0 {
-                if is_eof(&mut fin).map_err(Error::Read)? {
-                    eof = true;
-                } else {
-                    return Err(Error::PayloadLength(len[i]));
-                }
-                break;
-            } else {
-                fin.read_exact(&mut ch).map_err(Error::Read)?;
-                rng[i] = i32::from_be_bytes(ch);
-                fin.read_exact(&mut packets[i][..len[i] as usize])
-                    .map_err(Error::Read)?;
-                if is_eof(&mut fin).map_err(Error::Read)? {
-                    eof = true;
-                    break;
-                } else if let Err(e) = rp.push(&packets[i][..len[i] as usize]) {
-                    eprintln!("opus_repacketizer_cat() failed: {e}");
-                    break;
-                } else {
-                    i += 1;
-                }
+                return Err(Error::PayloadLength(len[i]));
             }
+            fin.read_exact(&mut ch).map_err(Error::Read)?;
+            rng[i] = i32::from_be_bytes(ch);
+            fin.read_exact(&mut packets[i][..len[i] as usize])
+                .map_err(Error::Read)?;
+            if let Err(e) = rp.push(&packets[i][..len[i] as usize]) {
+                eprintln!("opus_repacketizer_cat() failed: {e}");
+                break;
+            }
+            i += 1;
         }
         nb_packets = i;
         if eof {
