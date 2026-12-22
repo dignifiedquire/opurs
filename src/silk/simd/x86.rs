@@ -16,6 +16,7 @@ use crate::silk::{
     inlines::{silk_div32_varq, silk_inverse32_varq},
     nsq_del_dec::{
         NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, copy_del_dec_state_partial,
+        filter_noise_shaping,
     },
     sigproc_fix::{silk_rand, silk_rshift_round},
     structs::{NsqConfig, SideInfoIndices, silk_encoder_state, silk_nsq_state},
@@ -582,6 +583,12 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
             n_ltp_q14 = 0;
         }
 
+        let n_ar_q11 = filter_noise_shaping(
+            &mut ps_del_dec[..n_states],
+            &ar_shp_q13[..shaping_lpcorder as usize],
+            warping_q16,
+        );
+
         // ---- Per-state processing ----
         for k in 0..n_states {
             let ps_dd = &mut ps_del_dec[k];
@@ -643,38 +650,7 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
             lpc_pred_q14 = ((lpc_pred_q14 as u32) << 4) as i32;
 
             // ---- Noise shaping with warping (scalar) ----
-            let mut tmp2 = (ps_dd.diff_q14 as i64
-                + ((ps_dd.s_ar2_q14[0] as i64 * warping_q16 as i16 as i64) >> 16))
-                as i32;
-            let mut tmp1 = (ps_dd.s_ar2_q14[0] as i64
-                + (((ps_dd.s_ar2_q14[1].wrapping_sub(tmp2)) as i64 * warping_q16 as i16 as i64)
-                    >> 16)) as i32;
-            ps_dd.s_ar2_q14[0] = tmp2;
-            let mut n_ar_q14: i32 = shaping_lpcorder >> 1;
-            n_ar_q14 = (n_ar_q14 as i64 + ((tmp2 as i64 * ar_shp_q13[0] as i64) >> 16)) as i32;
-            let mut j = 2;
-            while j < shaping_lpcorder {
-                tmp2 = (ps_dd.s_ar2_q14[(j - 1) as usize] as i64
-                    + (((ps_dd.s_ar2_q14[j as usize].wrapping_sub(tmp1)) as i64
-                        * warping_q16 as i16 as i64)
-                        >> 16)) as i32;
-                ps_dd.s_ar2_q14[(j - 1) as usize] = tmp1;
-                n_ar_q14 = (n_ar_q14 as i64
-                    + ((tmp1 as i64 * ar_shp_q13[(j - 1) as usize] as i64) >> 16))
-                    as i32;
-                tmp1 = (ps_dd.s_ar2_q14[j as usize] as i64
-                    + (((ps_dd.s_ar2_q14[(j + 1) as usize].wrapping_sub(tmp2)) as i64
-                        * warping_q16 as i16 as i64)
-                        >> 16)) as i32;
-                ps_dd.s_ar2_q14[j as usize] = tmp2;
-                n_ar_q14 = (n_ar_q14 as i64 + ((tmp2 as i64 * ar_shp_q13[j as usize] as i64) >> 16))
-                    as i32;
-                j += 2;
-            }
-            ps_dd.s_ar2_q14[(shaping_lpcorder - 1) as usize] = tmp1;
-            n_ar_q14 = (n_ar_q14 as i64
-                + ((tmp1 as i64 * ar_shp_q13[(shaping_lpcorder - 1) as usize] as i64) >> 16))
-                as i32;
+            let mut n_ar_q14 = n_ar_q11[k];
             n_ar_q14 = ((n_ar_q14 as u32) << 1) as i32;
             n_ar_q14 = (n_ar_q14 as i64 + ((ps_dd.lf_ar_q14 as i64 * tilt_q14 as i16 as i64) >> 16))
                 as i32;
@@ -690,10 +666,10 @@ pub fn silk_noise_shape_quantizer_del_dec_sse4_1(
             };
 
             // ---- Combine prediction and noise feedback ----
-            tmp1 = n_ar_q14.saturating_add(n_lf_q14);
-            tmp2 = n_ltp_q14.wrapping_add(lpc_pred_q14);
-            tmp1 = tmp2.saturating_sub(tmp1);
-            tmp1 = ((tmp1 >> 3) + 1) >> 1;
+            let tmp1 = n_ar_q14.saturating_add(n_lf_q14);
+            let tmp2 = n_ltp_q14.wrapping_add(lpc_pred_q14);
+            let tmp1 = tmp2.saturating_sub(tmp1);
+            let tmp1 = ((tmp1 >> 3) + 1) >> 1;
 
             let mut r_q10 = x_q10_i - tmp1;
             if ps_dd.seed < 0 {
