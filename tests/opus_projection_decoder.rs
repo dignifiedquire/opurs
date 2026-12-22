@@ -28,8 +28,7 @@ fn stereo_layout() -> Layout {
 fn projection_decoder_create_rejects_wrong_matrix_size() {
     let matrix = DemixingMatrix::new(&[0u8; 2], 0);
     let err = projection::Decoder::new(SampleRate::Hz48000, &stereo_layout(), &matrix)
-        .err()
-        .expect("create should fail on bad matrix size");
+        .expect_err("create should fail on bad matrix size");
     assert_eq!(err, Error::BadArg);
 }
 

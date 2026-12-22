@@ -72,6 +72,7 @@ impl Repacketizer {
     /// Creates an empty repacketizer.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_create
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -120,6 +121,7 @@ impl Repacketizer {
     /// Returns the number of queued frames.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_get_nb_frames
+    #[must_use]
     pub fn frame_count(&self) -> usize {
         usize::try_from(self.nb_frames).unwrap_or_default()
     }

@@ -495,6 +495,7 @@ pub fn opus_strerror(error: i32) -> &'static str {
 }
 
 /// Returns the library name and version, such as `opurs 0.3.0`.
+#[must_use]
 pub fn opus_get_version_string() -> &'static str {
     use std::sync::OnceLock;
 
