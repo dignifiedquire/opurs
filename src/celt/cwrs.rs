@@ -285,12 +285,18 @@ fn pvq_u(n: u32, k: u32) -> u32 {
     // N = MIN(n, k)
     // K = MAX(n, k)
     let (n, k) = if n < k { (n, k) } else { (k, n) };
-    if let Some(row) = PVQ_U_DATA2.get(n as usize)
-        && let Some(value) = row.get(k as usize)
+    load_pvq_u(n as usize, k as usize)
+}
+
+/// Returns `U(n, k)` for `n <= k`, or for any pair whose row `n` of the table holds `k`.
+#[inline(always)]
+fn load_pvq_u(n: usize, k: usize) -> u32 {
+    if let Some(row) = PVQ_U_DATA2.get(n)
+        && let Some(value) = row.get(k)
     {
         return *value;
     }
-    pvq_u_fallback(n, k)
+    pvq_u_fallback(n.min(k) as u32, n.max(k) as u32)
 }
 
 #[inline]
@@ -385,87 +391,112 @@ pub fn encode_pulses(y: &[i32], k: i32, enc: &mut EcEnc) {
     ec_enc_uint(enc, icwrs(n, y), pvq_v(n as u32, k as u32));
 }
 
-/// Upstream C: celt/cwrs.c:cwrsi
-pub fn cwrsi(mut n: usize, mut k: i32, mut i: u32, y: &mut [i32]) -> f32 {
-    let mut p: u32;
-    let mut s: i32;
-    let mut k0: i32;
-    let mut val: i16;
-    let mut yy: f32 = 0.0;
-    let mut yi: usize = 0;
-    debug_assert!(k > 0);
-    debug_assert!(n > 1);
-    while n > 2 {
-        let q: u32;
-        if k >= n as i32 {
-            p = pvq_u(n as u32, (k + 1) as u32);
-            s = -((i >= p) as i32);
-            i = i.wrapping_sub(p & s as u32);
-            k0 = k;
-            q = pvq_u(n as u32, n as u32);
-            if q > i {
-                k = n as i32;
-                loop {
-                    k -= 1;
-                    p = pvq_u(k as u32, n as u32);
-                    if p <= i {
-                        break;
-                    }
-                }
-            } else {
-                p = pvq_u(n as u32, k as u32);
-                while p > i {
-                    k -= 1;
-                    p = pvq_u(n as u32, k as u32);
-                }
-            }
-            i = i.wrapping_sub(p);
-            val = ((k0 - k + s) ^ s) as i16;
-            y[yi] = val as i32;
-            yi += 1;
-            yy += val as f32 * val as f32;
-        } else {
-            p = pvq_u(k as u32, n as u32);
-            q = pvq_u((k + 1) as u32, n as u32);
-            if p <= i && i < q {
-                i = i.wrapping_sub(p);
-                y[yi] = 0;
-                yi += 1;
-            } else {
-                s = -((i >= q) as i32);
-                i = i.wrapping_sub(q & s as u32);
-                k0 = k;
-                loop {
-                    k -= 1;
-                    p = pvq_u(k as u32, n as u32);
-                    if p <= i {
-                        break;
-                    }
-                }
-                i = i.wrapping_sub(p);
-                val = ((k0 - k + s) ^ s) as i16;
-                y[yi] = val as i32;
-                yi += 1;
-                yy += val as f32 * val as f32;
+/// Returns the largest `k` in `0..k_end` with `U(k, n) <= i`, and that value.
+///
+/// `U(0, n)` is 0 for a positive `n`, so there always is one.
+#[inline]
+fn find_row(k_end: usize, n: usize, i: u32) -> (usize, u32) {
+    let rows = PVQ_U_DATA2.get(..k_end).unwrap_or_default();
+    for (k, row) in rows.iter().enumerate().rev() {
+        let Some(&p) = row.get(n) else { break };
+        if p <= i {
+            return (k, p);
+        }
+    }
+    search_past_table(k_end, |k| pvq_u(k as u32, n as u32), i)
+}
+
+/// Returns the largest `k` in `0..k_end` with `U(n, k) <= i`, and that value.
+///
+/// `U(n, 0)` is 0 for a positive `n`, so there always is one.
+#[inline]
+fn find_column(n: usize, k_end: usize, i: u32) -> (usize, u32) {
+    if let Some(row) = PVQ_U_DATA2.get(n)
+        && let Some(row) = row.get(..k_end)
+    {
+        for (k, &p) in row.iter().enumerate().rev() {
+            if p <= i {
+                return (k, p);
             }
         }
-        n -= 1;
     }
-    p = (2 * k + 1) as u32;
-    s = -((i >= p) as i32);
+    search_past_table(k_end, |k| pvq_u(n as u32, k as u32), i)
+}
+
+/// Searches as [`find_row`] and [`find_column`] do, for sizes past the table.
+#[cold]
+#[inline(never)]
+fn search_past_table(k_end: usize, u: impl Fn(usize) -> u32, i: u32) -> (usize, u32) {
+    (0..k_end)
+        .rev()
+        .map(|k| (k, u(k)))
+        .find(|&(_, p)| p <= i)
+        .unwrap_or_default()
+}
+
+/// Upstream C: celt/cwrs.c:cwrsi
+pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
+    debug_assert!(k > 0);
+    debug_assert!(n > 1);
+    let mut k = k as usize;
+    let mut yy: f32 = 0.0;
+    let Some((y, last)) = y[..n].split_last_chunk_mut::<2>() else {
+        return yy;
+    };
+    for (n, y) in (3..=n).rev().zip(y) {
+        let k0 = k;
+        let p: u32;
+        let s: i32;
+        /*Lots of pulses case:*/
+        if k >= n {
+            /*Are the pulses in this dimension negative?*/
+            let u = load_pvq_u(n, k + 1);
+            s = -((i >= u) as i32);
+            i = i.wrapping_sub(u & s as u32);
+            /*Count how many pulses were placed in this dimension.*/
+            (k, p) = if load_pvq_u(n, n) > i {
+                find_row(n, n, i)
+            } else {
+                find_column(n, k + 1, i)
+            };
+        }
+        /*Lots of dimensions case:*/
+        else {
+            /*Are there any pulses in this dimension at all?*/
+            let u = load_pvq_u(k, n);
+            let q = load_pvq_u(k + 1, n);
+            if u <= i && i < q {
+                i = i.wrapping_sub(u);
+                *y = 0;
+                continue;
+            }
+            /*Are the pulses in this dimension negative?*/
+            s = -((i >= q) as i32);
+            i = i.wrapping_sub(q & s as u32);
+            /*Count how many pulses were placed in this dimension.*/
+            (k, p) = find_row(k, n, i);
+        }
+        i = i.wrapping_sub(p);
+        let val = ((k0 as i32 - k as i32 + s) ^ s) as i16;
+        *y = val as i32;
+        yy += val as f32 * val as f32;
+    }
+    /*_n==2*/
+    let p = (2 * k + 1) as u32;
+    let s = -((i >= p) as i32);
     i = i.wrapping_sub(p & s as u32);
-    k0 = k;
-    k = (i.wrapping_add(1) >> 1) as i32;
+    let k0 = k as i32;
+    let k = (i.wrapping_add(1) >> 1) as i32;
     if k != 0 {
         i = i.wrapping_sub((2 * k - 1) as u32);
     }
-    val = ((k0 - k + s) ^ s) as i16;
-    y[yi] = val as i32;
-    yi += 1;
+    let val = ((k0 - k + s) ^ s) as i16;
+    last[0] = val as i32;
     yy += val as f32 * val as f32;
-    s = -(i as i32);
-    val = ((k + s) ^ s) as i16;
-    y[yi] = val as i32;
+    /*_n==1*/
+    let s = -(i as i32);
+    let val = ((k + s) ^ s) as i16;
+    last[1] = val as i32;
     yy += val as f32 * val as f32;
     yy
 }
