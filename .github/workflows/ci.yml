@@ -13,17 +13,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  OPUS_DNN_DATA_SHA256: a5177ec6fb7d15058e99e57029746100121f68e4890b1467d4094aa336b6013e
-  OPUS_DNN_DATA_CACHE_KEY: dnn-weights-opus-upstream-a5177ec6-v2
-  OPUS_TEST_VECTORS_URL: https://www.ietf.org/proceedings/98/slides/materials-98-codec-opus-newvectors-00.tar.gz
-  OPUS_TEST_VECTORS_SHA256: 6b26a22f9ba87b2b836906a9bb7afec5f8e54d49553b1200382520ee6fedfa55
-  # The v01 archive matches libopus 1.6.1. xiph replaced opushd_testvectors.tar.gz on
-  # 2026-06-12 with vectors for the changed QEXT bitstream of upstream main.
-  OPUS_OPUSHD_TEST_VECTORS_URL: https://media.xiph.org/opus/ietf/opushd_testvectors_v01.tar.gz
-  OPUS_OPUSHD_TEST_VECTORS_SHA256: 18c86962229b9dfff31b8c31b77e296c317110f682086d3e308c82a8f3b56688
-  OPUS_DRED_TEST_VECTORS_URL: https://media.xiph.org/opus/ietf/dred_testvectors.tar.gz
-  OPUS_DRED_TEST_VECTORS_SHA256: 0af7a068783d9d1397a67ed7896615d0777fb69fa258e4f192dea4f61226ad31
-  OPUS_TEST_VECTORS_CACHE_KEY: opus-newvectors-materials98-v3
 
 jobs:
   fuzz:
@@ -42,23 +31,9 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      - name: Cache DNN weight data
-        id: dnn-weights
-        uses: actions/cache@v4
-        with:
-          path: |
-            libopus-sys/opus/dnn/*_data.*
-            libopus-sys/opus/dnn/dred_rdovae_constants.h
-          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
-      - name: Download DNN weight data (upstream model bundle)
-        if: steps.dnn-weights.outputs.cache-hit != 'true'
+      - name: Fetch DNN weight data
         shell: bash
-        run: |
-          set -euo pipefail
-          pushd libopus-sys/opus >/dev/null
-          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
-          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
-          popd >/dev/null
+        run: ./scripts/fetch_test_files.sh dnn
       # The fuzzers compare opurs with C, and `dnn` adds deep PLC, OSCE and DRED on both sides.
       - name: Build fuzzers
         working-directory: fuzz
@@ -211,23 +186,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: clippy-tools-dnn
-      - name: Cache DNN weight data
-        id: dnn-weights
-        uses: actions/cache@v4
-        with:
-          path: |
-            libopus-sys/opus/dnn/*_data.*
-            libopus-sys/opus/dnn/dred_rdovae_constants.h
-          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
-      - name: Download DNN weight data (upstream model bundle)
-        if: steps.dnn-weights.outputs.cache-hit != 'true'
+      - name: Fetch DNN weight data
         shell: bash
-        run: |
-          set -euo pipefail
-          pushd libopus-sys/opus >/dev/null
-          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
-          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
-          popd >/dev/null
+        run: ./scripts/fetch_test_files.sh dnn
       - run: cargo clippy --workspace --all-targets --features opurs-tools/dnn -- -D warnings
 
   check-features:
@@ -239,21 +200,22 @@ jobs:
           - name: opurs
             cargo-args: -p opurs --all-targets
             features: >-
-              assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
-              qext dred,builtin-weights qext,dnn
+              assertions ent-dump internals hot-functions deep-plc dred osce dnn builtin-weights
+              osce-dump-debug qext dred,builtin-weights qext,dnn
           # Test targets turn on `internals` through the crate's dev-dependency on itself, so
           # the library alone is checked without it.
           - name: opurs-lib
             cargo-args: -p opurs --lib
             features: >-
-              assertions ent-dump internals deep-plc dred osce dnn builtin-weights osce-dump-debug
-              qext dred,builtin-weights qext,dnn
+              assertions ent-dump internals hot-functions deep-plc dred osce dnn builtin-weights
+              osce-dump-debug qext dred,builtin-weights qext,dnn
           - name: workspace
             cargo-args: --workspace --all-targets
             features: >-
               opurs-tools/qext opurs-tools/deep-plc opurs-tools/dred opurs-tools/osce
               opurs-tools/builtin-weights opurs-tools/dnn opurs-tools/ent-dump opurs-tools/assertions
-              opurs-tools/dred,opurs-tools/builtin-weights opurs-tools/qext,opurs-tools/dnn
+              opurs-tools/hot-functions opurs-tools/dred,opurs-tools/builtin-weights
+              opurs-tools/qext,opurs-tools/dnn
       fail-fast: false
     env:
       RUSTFLAGS: -D warnings
@@ -263,24 +225,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: check-features-${{ matrix.name }}
-      - name: Cache DNN weight data
+      - name: Fetch DNN weight data
         if: matrix.name == 'workspace'
-        id: dnn-weights
-        uses: actions/cache@v4
-        with:
-          path: |
-            libopus-sys/opus/dnn/*_data.*
-            libopus-sys/opus/dnn/dred_rdovae_constants.h
-          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
-      - name: Download DNN weight data (upstream model bundle)
-        if: matrix.name == 'workspace' && steps.dnn-weights.outputs.cache-hit != 'true'
         shell: bash
-        run: |
-          set -euo pipefail
-          pushd libopus-sys/opus >/dev/null
-          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
-          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
-          popd >/dev/null
+        run: ./scripts/fetch_test_files.sh dnn
       - name: Check each feature set with and without the default features
         shell: bash
         run: |
@@ -304,6 +252,8 @@ jobs:
         run: cargo bench --bench pitch --bench silk --bench vq --bench codec --no-run
       - name: Build tools-dependent benches (comparison, codec_comparison, multistream, projection)
         run: cargo bench -p opurs-tools --bench comparison --bench codec_comparison --bench multistream --bench projection --no-run
+      - name: Build the benchmark of the hot functions
+        run: cargo bench -p opurs-tools --features hot-functions --bench hot_functions --no-run
       - name: Build DNN function-level bench
         run: cargo bench --features deep-plc --bench dnn --no-run
       - name: Build DNN codec end-to-end bench
@@ -373,16 +323,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: test-tools-smoke
-      - name: Cache test vectors
-        id: test-vectors-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            opus_newvectors
-            vectors.tar.gz
-            opushd_testvectors.tar.gz
-            dred_testvectors.tar.gz
-          key: ${{ runner.os }}-${{ env.OPUS_TEST_VECTORS_CACHE_KEY }}
+      - name: Fetch test vectors
+        shell: bash
+        run: ./scripts/fetch_test_files.sh vectors
       - name: Run multistream tooling tests
         run: cargo test -p opurs-tools --test tools_multistream
       - name: Run multistream API parity tests
@@ -391,16 +334,6 @@ jobs:
         run: cargo test -p opurs-tools --test opus_projection_decoder_api
       - name: Run projection encoder API parity tests
         run: cargo test -p opurs-tools --test opus_projection_encoder_api
-      - name: Download test vectors
-        if: steps.test-vectors-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
-          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
-          tar -xzf vectors.tar.gz
-      - name: Ensure OpusHD and DRED vectors
-        shell: bash
-        run: ./scripts/ensure_extended_vectors.sh
       - name: Run multistream strict full-matrix vector parity
         run: cargo run --release -p opurs-tools --bin run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
       - name: Run projection strict full-matrix vector parity
@@ -612,43 +545,12 @@ jobs:
         with:
           key: test-dnn-weights
       - uses: taiki-e/install-action@nextest
-      - name: Cache test vectors
-        id: test-vectors-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            opus_newvectors
-            vectors.tar.gz
-            opushd_testvectors.tar.gz
-            dred_testvectors.tar.gz
-          key: ${{ runner.os }}-${{ env.OPUS_TEST_VECTORS_CACHE_KEY }}
-      - name: Download test vectors
-        if: steps.test-vectors-cache.outputs.cache-hit != 'true'
+      - name: Fetch test vectors
         shell: bash
-        run: |
-          curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
-          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
-          tar -xzf vectors.tar.gz
-      - name: Ensure OpusHD and DRED vectors
+        run: ./scripts/fetch_test_files.sh vectors
+      - name: Fetch DNN weight data
         shell: bash
-        run: ./scripts/ensure_extended_vectors.sh
-      - name: Cache DNN weight data
-        id: dnn-weights
-        uses: actions/cache@v4
-        with:
-          path: |
-            libopus-sys/opus/dnn/*_data.*
-            libopus-sys/opus/dnn/dred_rdovae_constants.h
-          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
-      - name: Download DNN weight data (upstream model bundle)
-        if: steps.dnn-weights.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          pushd libopus-sys/opus >/dev/null
-          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
-          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
-          popd >/dev/null
+        run: ./scripts/fetch_test_files.sh dnn
       - name: Run weight verification and integration tests
         run: cargo nextest run --workspace --features opurs-tools/dnn --cargo-profile=release
       - name: Build DNN comparison bench (Rust vs C)
@@ -695,23 +597,9 @@ jobs:
         uses: aminya/setup-cpp@v1
         with:
           compiler: llvm
-      - name: Cache DNN weight data
-        id: dnn-weights
-        uses: actions/cache@v4
-        with:
-          path: |
-            libopus-sys/opus/dnn/*_data.*
-            libopus-sys/opus/dnn/dred_rdovae_constants.h
-          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
-      - name: Download DNN weight data (upstream model bundle)
-        if: steps.dnn-weights.outputs.cache-hit != 'true'
+      - name: Fetch DNN weight data
         shell: bash
-        run: |
-          set -euo pipefail
-          pushd libopus-sys/opus >/dev/null
-          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
-          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
-          popd >/dev/null
+        run: ./scripts/fetch_test_files.sh dnn
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
         run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features)"
@@ -758,16 +646,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: vectors-${{ matrix.target }}
-      - name: Cache test vectors
-        id: test-vectors-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            opus_newvectors
-            vectors.tar.gz
-            opushd_testvectors.tar.gz
-            dred_testvectors.tar.gz
-          key: ${{ runner.os }}-${{ env.OPUS_TEST_VECTORS_CACHE_KEY }}
+      - name: Fetch test vectors
+        shell: bash
+        run: ./scripts/fetch_test_files.sh vectors
       - name: Install multilib (Linux i686)
         if: matrix.packages
         run: |
@@ -780,35 +661,10 @@ jobs:
           compiler: llvm
       - name: Build (release)
         run: cargo build --release -p opurs-tools --target ${{ matrix.target }}
-      - name: Download test vectors
-        if: steps.test-vectors-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
-          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
-          tar -xzf vectors.tar.gz
-      - name: Ensure OpusHD and DRED vectors (major platforms)
+      - name: Fetch DNN weight data
         if: matrix.major_platform
         shell: bash
-        run: ./scripts/ensure_extended_vectors.sh
-      - name: Cache DNN weight data (major platforms)
-        if: matrix.major_platform
-        id: dnn-weights-vectors
-        uses: actions/cache@v4
-        with:
-          path: |
-            libopus-sys/opus/dnn/*_data.*
-            libopus-sys/opus/dnn/dred_rdovae_constants.h
-          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
-      - name: Download DNN weight data (major platforms)
-        if: matrix.major_platform && steps.dnn-weights-vectors.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          pushd libopus-sys/opus >/dev/null
-          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
-          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
-          popd >/dev/null
+        run: ./scripts/fetch_test_files.sh dnn
       - name: Run focused classic vector regressions (major platforms)
         if: matrix.major_platform
         run: cargo test --release -p opurs-tools --target ${{ matrix.target }} --test vector_regressions
@@ -873,31 +729,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: vectors-qext-${{ matrix.target }}
-      - name: Cache test vectors
-        id: test-vectors-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            opus_newvectors
-            vectors.tar.gz
-            opushd_testvectors.tar.gz
-            dred_testvectors.tar.gz
-          key: ${{ runner.os }}-${{ env.OPUS_TEST_VECTORS_CACHE_KEY }}
+      - name: Fetch test vectors
+        shell: bash
+        run: ./scripts/fetch_test_files.sh vectors
       - name: Setup clang
         if: runner.os != 'macos'
         uses: aminya/setup-cpp@v1
         with:
           compiler: llvm
-      - name: Download test vectors
-        if: steps.test-vectors-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
-          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
-          tar -xzf vectors.tar.gz
-      - name: Ensure OpusHD and DRED vectors
-        shell: bash
-        run: ./scripts/ensure_extended_vectors.sh
       - name: Run test vectors with qext (full matrix)
         run: cargo run --release -p opurs-tools --features qext --target ${{ matrix.target }} --bin run_vectors2 -- --suite classic --matrix full --ignore-extensions opus_newvectors
       - name: Require qext vectors
@@ -939,45 +778,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: vectors-dnn-${{ matrix.target }}
-      - name: Cache test vectors
-        id: test-vectors-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            opus_newvectors
-            vectors.tar.gz
-          key: ${{ runner.os }}-${{ env.OPUS_TEST_VECTORS_CACHE_KEY }}
+      - name: Fetch test vectors
+        shell: bash
+        run: ./scripts/fetch_test_files.sh vectors
       - name: Setup clang
         if: runner.os != 'macos'
         uses: aminya/setup-cpp@v1
         with:
           compiler: llvm
-      - name: Cache DNN weight data
-        id: dnn-weights
-        uses: actions/cache@v4
-        with:
-          path: |
-            libopus-sys/opus/dnn/*_data.*
-            libopus-sys/opus/dnn/dred_rdovae_constants.h
-          key: ${{ env.OPUS_DNN_DATA_CACHE_KEY }}
-      - name: Download DNN weight data (upstream model bundle)
-        if: steps.dnn-weights.outputs.cache-hit != 'true'
+      - name: Fetch DNN weight data
         shell: bash
-        run: |
-          set -euo pipefail
-          pushd libopus-sys/opus >/dev/null
-          sh dnn/download_model.sh "$OPUS_DNN_DATA_SHA256"
-          rm -f "opus_data-${OPUS_DNN_DATA_SHA256}.tar.gz"
-          popd >/dev/null
+        run: ./scripts/fetch_test_files.sh dnn
       - name: Build (release)
         run: cargo build --release -p opurs-tools --features dnn --target ${{ matrix.target }}
-      - name: Download test vectors
-        shell: bash
-        if: steps.test-vectors-cache.outputs.cache-hit != 'true'
-        run: |
-          curl -L "$OPUS_TEST_VECTORS_URL" -o vectors.tar.gz
-          ./scripts/verify_sha256.sh vectors.tar.gz "$OPUS_TEST_VECTORS_SHA256"
-          tar -xzf vectors.tar.gz
       - name: Run DNN vector tests (full matrix)
         run: cargo run --release -p opurs-tools --features dnn --target ${{ matrix.target }} --bin run_vectors2 -- --dnn-only --matrix full opus_newvectors
 

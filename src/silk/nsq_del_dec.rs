@@ -6,12 +6,12 @@ use crate::{
     arch::Arch,
     silk::{
         define::{
-            DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER,
-            NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
+            DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_LPC_ORDER,
+            MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
         },
         inlines::{silk_div32_varq, silk_inverse32_varq},
         lpc_analysis_filter::silk_lpc_analysis_filter,
-        nsq::silk_noise_shape_quantizer_short_prediction,
+        macros::silk_smlawb,
         sigproc_fix::{silk_min_int, silk_rand},
         structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
         tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
@@ -21,7 +21,7 @@ use crate::{
 
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub(crate) struct NSQ_del_dec_struct {
+pub struct NSQ_del_dec_struct {
     pub s_lpc_q14: [i32; 96],
     pub rand_state: [i32; 40],
     pub q_q10: [i32; 40],
@@ -55,6 +55,59 @@ impl Default for NSQ_del_dec_struct {
     }
 }
 
+/// Runs the warped noise shaping filter of every state, and returns each state's output in Q11.
+///
+/// `ar_shp_q13` holds as many coefficients as the filter has sections.
+#[inline]
+pub(crate) fn apply_shaping_filters(
+    states: &mut [NSQ_del_dec_struct],
+    ar_shp_q13: &[i16],
+    warping_q16: i32,
+) -> [i32; MAX_DEL_DEC_STATES as usize] {
+    let mut n_ar_q11 = [0; MAX_DEL_DEC_STATES as usize];
+    match states {
+        [a] => n_ar_q11[..1].copy_from_slice(&filter_states([a], ar_shp_q13, warping_q16)),
+        [a, b] => n_ar_q11[..2].copy_from_slice(&filter_states([a, b], ar_shp_q13, warping_q16)),
+        [a, b, c] => {
+            n_ar_q11[..3].copy_from_slice(&filter_states([a, b, c], ar_shp_q13, warping_q16));
+        }
+        [a, b, c, d] => n_ar_q11 = filter_states([a, b, c, d], ar_shp_q13, warping_q16),
+        _ => debug_assert!(false, "one to four states"),
+    }
+    n_ar_q11
+}
+
+// Every section waits for the one before it, so the states advance together through the sections.
+#[inline(always)]
+fn filter_states<const N: usize>(
+    states: [&mut NSQ_del_dec_struct; N],
+    ar_shp_q13: &[i16],
+    warping_q16: i32,
+) -> [i32; N] {
+    let order = ar_shp_q13.len();
+    assert!((1..=MAX_SHAPE_LPC_ORDER as usize).contains(&order));
+    let mut input = [0; N];
+    let mut n_ar_q11 = [order as i32 >> 1; N];
+    for k in 0..N {
+        input[k] = silk_smlawb(states[k].diff_q14, states[k].s_ar2_q14[0], warping_q16);
+    }
+    for j in 0..order - 1 {
+        for k in 0..N {
+            let s_ar2_q14 = &mut states[k].s_ar2_q14;
+            let difference = s_ar2_q14[j + 1].wrapping_sub(input[k]);
+            let output = silk_smlawb(s_ar2_q14[j], difference, warping_q16);
+            n_ar_q11[k] = silk_smlawb(n_ar_q11[k], input[k], ar_shp_q13[j] as i32);
+            s_ar2_q14[j] = input[k];
+            input[k] = output;
+        }
+    }
+    for k in 0..N {
+        n_ar_q11[k] = silk_smlawb(n_ar_q11[k], input[k], ar_shp_q13[order - 1] as i32);
+        states[k].s_ar2_q14[order - 1] = input[k];
+    }
+    n_ar_q11
+}
+
 /// Copy all fields of src into dst except s_lpc_q14[0..keep].
 /// This matches the c pattern: memcpy(dst+_i, src+_i, sizeof(struct)-_i*sizeof(i32))
 /// which copies s_lpc_q14[_i..] and all fields after s_lpc_q14.
@@ -81,7 +134,7 @@ pub(crate) fn copy_del_dec_state_partial(
 #[derive(Copy, Clone)]
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct NSQ_sample_struct {
+pub struct NSQ_sample_struct {
     pub q_q10: i32,
     pub rd_q10: i32,
     pub xq_q14: i32,
@@ -91,7 +144,7 @@ pub(crate) struct NSQ_sample_struct {
     pub lpc_exc_q14: i32,
 }
 
-pub(crate) type NsqSamplePair = [NSQ_sample_struct; 2];
+pub type NsqSamplePair = [NSQ_sample_struct; 2];
 
 /// Helper: saturating round-shift for xq output: silk_rshift_round + silk_sat16
 #[inline]
@@ -114,7 +167,7 @@ fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
 #[cfg(feature = "simd")]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn silk_nsq_del_dec(
+pub fn silk_nsq_del_dec(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -154,7 +207,7 @@ pub(crate) fn silk_nsq_del_dec(
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn silk_nsq_del_dec(
+pub fn silk_nsq_del_dec(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -192,7 +245,7 @@ pub(crate) fn silk_nsq_del_dec(
 
 /// Upstream c: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn silk_nsq_del_dec_c(
+pub fn silk_nsq_del_dec_c(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
@@ -680,6 +733,9 @@ fn silk_noise_shape_quantizer_del_dec(
             n_ltp_q14 = 0;
         }
 
+        debug_assert!(shaping_lpcorder & 1 == 0);
+        let n_ar_q11 = apply_shaping_filters(&mut ps_del_dec[..n_states], ar_shp_q13, warping_q16);
+
         // Per-state processing
         for k in 0..n_states {
             let ps_dd = &mut ps_del_dec[k];
@@ -687,7 +743,7 @@ fn silk_noise_shape_quantizer_del_dec(
 
             // LPC prediction
             let lpc_idx = NSQ_LPC_BUF_LENGTH - 1 + _i;
-            lpc_pred_q14 = silk_noise_shape_quantizer_short_prediction(
+            lpc_pred_q14 = crate::silk::nsq::silk_noise_shape_quantizer_short_prediction(
                 &ps_dd.s_lpc_q14[..lpc_idx + 1],
                 a_q12,
                 predict_lpcorder,
@@ -696,39 +752,7 @@ fn silk_noise_shape_quantizer_del_dec(
             lpc_pred_q14 = ((lpc_pred_q14 as u32) << 4) as i32;
 
             // Noise shaping with warping
-            debug_assert!(shaping_lpcorder & 1 == 0);
-            tmp2 = (ps_dd.diff_q14 as i64
-                + ((ps_dd.s_ar2_q14[0] as i64 * warping_q16 as i16 as i64) >> 16))
-                as i32;
-            tmp1 = (ps_dd.s_ar2_q14[0] as i64
-                + (((ps_dd.s_ar2_q14[1].wrapping_sub(tmp2)) as i64 * warping_q16 as i16 as i64)
-                    >> 16)) as i32;
-            ps_dd.s_ar2_q14[0] = tmp2;
-            n_ar_q14 = shaping_lpcorder >> 1;
-            n_ar_q14 = (n_ar_q14 as i64 + ((tmp2 as i64 * ar_shp_q13[0] as i64) >> 16)) as i32;
-
-            let shaping_order = shaping_lpcorder as usize;
-            let mut j = 2usize;
-            while j < shaping_order {
-                tmp2 = (ps_dd.s_ar2_q14[j - 1] as i64
-                    + (((ps_dd.s_ar2_q14[j].wrapping_sub(tmp1)) as i64
-                        * warping_q16 as i16 as i64)
-                        >> 16)) as i32;
-                ps_dd.s_ar2_q14[j - 1] = tmp1;
-                n_ar_q14 =
-                    (n_ar_q14 as i64 + ((tmp1 as i64 * ar_shp_q13[j - 1] as i64) >> 16)) as i32;
-                tmp1 = (ps_dd.s_ar2_q14[j] as i64
-                    + (((ps_dd.s_ar2_q14[j + 1].wrapping_sub(tmp2)) as i64
-                        * warping_q16 as i16 as i64)
-                        >> 16)) as i32;
-                ps_dd.s_ar2_q14[j] = tmp2;
-                n_ar_q14 = (n_ar_q14 as i64 + ((tmp2 as i64 * ar_shp_q13[j] as i64) >> 16)) as i32;
-                j += 2;
-            }
-            ps_dd.s_ar2_q14[shaping_order - 1] = tmp1;
-            n_ar_q14 = (n_ar_q14 as i64
-                + ((tmp1 as i64 * ar_shp_q13[shaping_order - 1] as i64) >> 16))
-                as i32;
+            n_ar_q14 = n_ar_q11[k];
             n_ar_q14 = ((n_ar_q14 as u32) << 1) as i32;
             n_ar_q14 = (n_ar_q14 as i64 + ((ps_dd.lf_ar_q14 as i64 * tilt_q14 as i16 as i64) >> 16))
                 as i32;

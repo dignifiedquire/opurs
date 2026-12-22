@@ -31,7 +31,7 @@ pub(crate) struct silk_NLSF_CB_struct {
 }
 #[derive(Copy, Clone, Default)]
 #[repr(C)]
-pub(crate) struct SideInfoIndices {
+pub struct SideInfoIndices {
     pub gains_indices: [i8; 4],
     pub ltpindex: [i8; 4],
     pub nlsfindices: [i8; 17],
@@ -150,7 +150,7 @@ pub(crate) struct silk_decoder_control {
 /// Extracted from `silk_encoder_state` to avoid borrow conflicts when
 /// the caller also needs mutable access to `indices`, `s_nsq`, and `pulses`.
 #[derive(Copy, Clone)]
-pub(crate) struct NsqConfig {
+pub struct NsqConfig {
     pub nb_subfr: usize,
     pub frame_length: usize,
     pub subfr_length: usize,
@@ -164,7 +164,7 @@ pub(crate) struct NsqConfig {
 
 #[derive(Copy, Clone)]
 #[repr(C)]
-pub(crate) struct silk_nsq_state {
+pub struct silk_nsq_state {
     pub xq: [i16; 640],
     pub s_ltp_shp_q14: [i32; 640],
     pub s_lpc_q14: [i32; 96],

@@ -769,7 +769,7 @@ pub(crate) fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
 /// Update PLC state with a good (received) frame.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_update
-pub(crate) fn lpcnet_plc_update(st: &mut LPCNetPLCState, pcm: &[i16]) {
+pub fn lpcnet_plc_update(st: &mut LPCNetPLCState, pcm: &[i16]) {
     if st.analysis_pos >= FRAME_SIZE {
         st.analysis_pos -= FRAME_SIZE;
     } else {
@@ -795,7 +795,7 @@ const ATT_TABLE: [f32; 10] = [0.0, 0.0, -0.2, -0.2, -0.4, -0.4, -0.8, -0.8, -1.6
 /// Conceal a lost frame using neural PLC.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_conceal
-pub(crate) fn lpcnet_plc_conceal(st: &mut LPCNetPLCState, pcm: &mut [i16], arch: Arch) {
+pub fn lpcnet_plc_conceal(st: &mut LPCNetPLCState, pcm: &mut [i16], arch: Arch) {
     debug_assert!(st.loaded);
 
     if st.blend == 0 {

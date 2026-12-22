@@ -136,8 +136,8 @@ pub fn scale_kernel(
                 norm += kernel[idx] * kernel[idx];
             }
         }
-        // C uses double-precision sqrt()
-        norm = (1.0 / (1e-6f64 + (norm as f64).sqrt())) as f32;
+        // C adds the float `1e-6f` to a double root and divides in double precision.
+        norm = (1.0 / (f64::from(1e-6f32) + f64::from(norm).sqrt())) as f32;
         for i_in in 0..in_channels {
             for i_k in 0..kernel_size {
                 let idx = kernel_index!(i_out, i_in, i_k, in_channels, kernel_size);

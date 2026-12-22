@@ -45,7 +45,7 @@ pub fn get_pulses(i: i32) -> i32 {
 
 /// Upstream C: celt/rate.h:bits2pulses
 #[inline]
-pub(crate) fn bits2pulses(m: &OpusCustomMode, band: i32, mut lm: i32, mut bits: i32) -> i32 {
+pub fn bits2pulses(m: &OpusCustomMode, band: i32, mut lm: i32, mut bits: i32) -> i32 {
     lm += 1;
     let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;
     let cache = &m.cache.bits[cache_off..];
@@ -76,7 +76,7 @@ pub(crate) fn bits2pulses(m: &OpusCustomMode, band: i32, mut lm: i32, mut bits: 
 
 /// Upstream C: celt/rate.h:pulses2bits
 #[inline]
-pub(crate) fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
+pub fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
     lm += 1;
     let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;
     let cache = &m.cache.bits[cache_off..];

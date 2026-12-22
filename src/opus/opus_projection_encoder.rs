@@ -294,8 +294,8 @@ impl Encoder {
     /// Sets the expected packet loss percentage of every stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
-        self.encoder.set_packet_loss_perc(loss);
+    pub fn set_packet_loss(&mut self, loss: PacketLoss) {
+        self.encoder.set_packet_loss(loss);
     }
 
     /// Sets discontinuous transmission on every stream.
@@ -326,8 +326,8 @@ impl Encoder {
     /// Sets the duration of each coded frame, or follows the input with `None`.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn set_expert_frame_duration(&mut self, duration: Option<FrameDuration>) {
-        self.encoder.set_expert_frame_duration(duration);
+    pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
+        self.encoder.set_frame_duration(duration);
     }
 
     /// Sets whether frames of every stream may depend on earlier frames.
@@ -434,8 +434,8 @@ impl Encoder {
     /// Returns the expected packet loss percentage of the first stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn packet_loss_perc(&self) -> PacketLoss {
-        self.encoder.packet_loss_perc()
+    pub fn packet_loss(&self) -> PacketLoss {
+        self.encoder.packet_loss()
     }
 
     /// Returns the discontinuous transmission setting of the first stream.
@@ -462,8 +462,8 @@ impl Encoder {
     /// Returns the frame duration setting.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn expert_frame_duration(&self) -> Option<FrameDuration> {
-        self.encoder.expert_frame_duration()
+    pub fn frame_duration(&self) -> Option<FrameDuration> {
+        self.encoder.frame_duration()
     }
 
     /// Returns the inter-frame prediction setting of the first stream.

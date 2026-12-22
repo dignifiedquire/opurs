@@ -487,6 +487,63 @@ fn custom_cbr_encode_into_two_bytes_matches_max_bitrate() {
     assert_eq!((cbr_len, cbr_packet), (max_len, max_packet));
 }
 
+/// Compares an overdriven 2.5 ms noise frame and a 20 ms sine frame at every arch level.
+///
+/// The sine's transient analysis depends on the last bit of the mean energy.
+fn compare_noise_then_sine(controls: &[CustomEncoderControl]) {
+    let frames = [
+        (Signal::Noise { amplitude: -9353 }, 3_000u64, 120),
+        (
+            Signal::Sine {
+                hz: 18_532,
+                amplitude: 29_443,
+            },
+            4_432,
+            960,
+        ),
+    ];
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair =
+            CustomEncoderPair::new(48_000, 120, Channels::Stereo).expect("valid encoder");
+        let sets = controls
+            .iter()
+            .map(|&control| CustomEncoderOp::Set(control));
+        let encodes = frames.iter().map(|(signal, start, frame_size)| {
+            let samples = render(signal, *frame_size, 2, 48_000, &mut start.clone());
+            CustomEncoderOp::Encode {
+                pcm: convert(samples, Format::F32(4.0)),
+                max_bytes: 1275,
+            }
+        });
+        for op in sets.chain(encodes) {
+            if let Err(divergence) = pair.apply(&op) {
+                let op = format_encoder_op(&op);
+                panic!("level {level}, {controls:?}, {op}: {divergence:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn vbr_transient_analysis_matches_c() {
+    for constraint in [0, 1] {
+        for bitrate in [64_000, 128_000, 256_000] {
+            compare_noise_then_sine(&[
+                CustomEncoderControl::Vbr(1),
+                CustomEncoderControl::VbrConstraint(constraint),
+                CustomEncoderControl::Bitrate(bitrate),
+            ]);
+        }
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn qext_transient_analysis_matches_c() {
+    compare_noise_then_sine(&[CustomEncoderControl::Qext(1)]);
+}
+
 proptest! {
     #[test]
     fn custom_creation_matches_c(

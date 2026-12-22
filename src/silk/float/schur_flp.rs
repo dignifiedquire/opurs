@@ -3,41 +3,23 @@
 //! Upstream c: `silk/float/schur_FLP.c`
 
 /// Upstream c: silk/float/schur_FLP.c:silk_schur_FLP
-pub(crate) fn silk_schur_flp(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32 {
-    let mut k: i32;
-    let mut n: i32;
-    let mut c: [[f64; 2]; 25] = [[0.; 2]; 25];
-    let mut ctmp1: f64;
-    let mut ctmp2: f64;
-    let mut rc_tmp: f64;
+pub fn silk_schur_flp(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32 {
     debug_assert!((0..=24).contains(&order));
-    k = 0;
-    loop {
-        c[k as usize][1_usize] = auto_corr[k as usize] as f64;
-        c[k as usize][0_usize] = c[k as usize][1_usize];
-        k += 1;
-        if k > order {
-            break;
+    let order = order as usize;
+    // C keeps these in one array of pairs, but as two arrays they are vectors.
+    let mut forward = [0.0f64; 25];
+    for (forward, &auto_corr) in forward.iter_mut().zip(&auto_corr[..=order]) {
+        *forward = auto_corr as f64;
+    }
+    let mut backward = forward;
+    for (k, refl_coef) in refl_coef[..order].iter_mut().enumerate() {
+        let rc = -forward[k + 1] / backward[0].max(1e-9f32 as f64);
+        *refl_coef = rc as f32;
+        for (forward, backward) in forward[k + 1..=order].iter_mut().zip(&mut backward) {
+            let (ctmp1, ctmp2) = (*forward, *backward);
+            *forward = ctmp1 + ctmp2 * rc;
+            *backward = ctmp2 + ctmp1 * rc;
         }
     }
-    k = 0;
-    while k < order {
-        rc_tmp = -c[(k + 1) as usize][0_usize]
-            / (if c[0_usize][1_usize] > 1e-9f32 as f64 {
-                c[0_usize][1_usize]
-            } else {
-                1e-9f32 as f64
-            });
-        refl_coef[k as usize] = rc_tmp as f32;
-        n = 0;
-        while n < order - k {
-            ctmp1 = c[(n + k + 1) as usize][0_usize];
-            ctmp2 = c[n as usize][1_usize];
-            c[(n + k + 1) as usize][0_usize] = ctmp1 + ctmp2 * rc_tmp;
-            c[n as usize][1_usize] = ctmp2 + ctmp1 * rc_tmp;
-            n += 1;
-        }
-        k += 1;
-    }
-    c[0_usize][1_usize] as f32
+    backward[0] as f32
 }

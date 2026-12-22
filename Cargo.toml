@@ -106,6 +106,9 @@ ent-dump = []
 # The hidden `opurs::internals` module and test hooks for tests, benchmarks and the parity tools.
 internals = []
 
+# For the benchmarks only: exports private functions to the `hot_functions` benchmark.
+hot-functions = ["internals"]
+
 # DNN features (neural audio processing)
 deep-plc = []          # Deep PLC: nnet + freq + burg + pitchdnn + fargan + lpcnet
 dred = ["deep-plc"]    # DRED: deep-plc + rdovae + extensions + dred enc/dec

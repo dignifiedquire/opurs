@@ -4,6 +4,7 @@
 //! (no runtime detection needed).
 
 use core::arch::aarch64::*;
+use std::array;
 
 use crate::celt::float_cast::{CELT_SIG_SCALE, celt_float2int16_scalar};
 
@@ -34,7 +35,7 @@ fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
 /// NEON implementation of `xcorr_kernel`.
 /// Port of `celt/arm/celt_neon_intr.c:xcorr_kernel_neon_float`.
 #[target_feature(enable = "neon")]
-pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
+pub fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     // The loads below reach x[len - 1] and y[len + 2]; the final-element load needs len > 0.
     assert!(len > 0 && x.len() >= len && y.len() >= len + 3);
 
@@ -121,123 +122,29 @@ pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
     st1q(sum, 0, summ);
 }
 
-/// NEON implementation of `celt_inner_prod`.
-/// Port of `celt/arm/pitch_neon_intr.c:celt_inner_prod_neon`.
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
+/// NEON implementation of `inner_prods`.
+/// Port of `celt/arm/pitch_neon_intr.c:celt_inner_prod_neon` and `dual_inner_prod_neon`.
 #[target_feature(enable = "neon")]
-pub(crate) unsafe fn celt_inner_prod_neon(x: &[f32], y: &[f32], n: usize) -> f32 {
-    assert!(x.len() >= n && y.len() >= n);
-    // SAFETY: the assert above keeps every load below inside x[..n] and y[..n].
-    unsafe {
-        let mut xy_f32x4 = vdupq_n_f32(0.0);
-        let mut i = 0usize;
-
-        // Process 8 floats at a time with ONE accumulator (matching C exactly)
-        while i + 7 < n {
-            let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
-            let y_f32x4 = vld1q_f32(y.as_ptr().add(i));
-            xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
-            let x_f32x4 = vld1q_f32(x.as_ptr().add(i + 4));
-            let y_f32x4 = vld1q_f32(y.as_ptr().add(i + 4));
-            xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
-            i += 8;
+pub fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
+    let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
+    let mut sums = [vdupq_n_f32(0.0); N];
+    for i in 0..n / 4 {
+        for (sum, ((x, _), (y, _))) in sums.iter_mut().zip(pairs) {
+            *sum = vfmaq_f32(*sum, ld1q(&x[i], 0), ld1q(&y[i], 0));
         }
-
-        // Process remaining 4
-        if n - i >= 4 {
-            let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
-            let y_f32x4 = vld1q_f32(y.as_ptr().add(i));
-            xy_f32x4 = vfmaq_f32(xy_f32x4, x_f32x4, y_f32x4);
-            i += 4;
-        }
-
-        // Horizontal sum
-        let xy_f32x2 = vadd_f32(vget_low_f32(xy_f32x4), vget_high_f32(xy_f32x4));
-        let xy_f32x2 = vpadd_f32(xy_f32x2, xy_f32x2);
-        let mut xy = vget_lane_f32(xy_f32x2, 0);
-
-        // Handle remaining elements
-        while i < n {
-            xy += *x.get_unchecked(i) * *y.get_unchecked(i);
-            i += 1;
-        }
-
-        xy
     }
-}
-
-/// NEON implementation of `dual_inner_prod`.
-/// Port of `celt/arm/pitch_neon_intr.c:dual_inner_prod_neon` (float path).
-///
-/// # Safety
-/// Requires aarch64 NEON (always available on aarch64).
-#[target_feature(enable = "neon")]
-pub(crate) unsafe fn dual_inner_prod_neon(
-    x: &[f32],
-    y01: &[f32],
-    y02: &[f32],
-    n: usize,
-) -> (f32, f32) {
-    assert!(x.len() >= n && y01.len() >= n && y02.len() >= n);
-    // SAFETY: the assert above keeps every load below inside x[..n], y01[..n] and y02[..n].
-    unsafe {
-        let mut xy01_f32x4 = vdupq_n_f32(0.0);
-        let mut xy02_f32x4 = vdupq_n_f32(0.0);
-        let mut i = 0usize;
-
-        // Process 8 at a time with interleaved accumulation (matching C exactly)
-        while i + 7 < n {
-            let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
-            let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i));
-            let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i));
-            xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
-            xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
-            let x_f32x4 = vld1q_f32(x.as_ptr().add(i + 4));
-            let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i + 4));
-            let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i + 4));
-            xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
-            xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
-            i += 8;
-        }
-
-        // Process remaining 4
-        if n - i >= 4 {
-            let x_f32x4 = vld1q_f32(x.as_ptr().add(i));
-            let y01_f32x4 = vld1q_f32(y01.as_ptr().add(i));
-            let y02_f32x4 = vld1q_f32(y02.as_ptr().add(i));
-            xy01_f32x4 = vfmaq_f32(xy01_f32x4, x_f32x4, y01_f32x4);
-            xy02_f32x4 = vfmaq_f32(xy02_f32x4, x_f32x4, y02_f32x4);
-            i += 4;
-        }
-
-        // Horizontal sum for xy01
-        let xy01_f32x2 = vadd_f32(vget_low_f32(xy01_f32x4), vget_high_f32(xy01_f32x4));
-        let xy01_f32x2 = vpadd_f32(xy01_f32x2, xy01_f32x2);
-        let mut xy01 = vget_lane_f32(xy01_f32x2, 0);
-
-        // Horizontal sum for xy02
-        let xy02_f32x2 = vadd_f32(vget_low_f32(xy02_f32x4), vget_high_f32(xy02_f32x4));
-        let xy02_f32x2 = vpadd_f32(xy02_f32x2, xy02_f32x2);
-        let mut xy02 = vget_lane_f32(xy02_f32x2, 0);
-
-        // Handle remaining elements
-        while i < n {
-            let xi = *x.get_unchecked(i);
-            xy01 += xi * *y01.get_unchecked(i);
-            xy02 += xi * *y02.get_unchecked(i);
-            i += 1;
-        }
-
-        (xy01, xy02)
-    }
+    array::from_fn(|k| {
+        let sum = vadd_f32(vget_low_f32(sums[k]), vget_high_f32(sums[k]));
+        let sum = vget_lane_f32(vpadd_f32(sum, sum), 0);
+        let ((_, x), (_, y)) = pairs[k];
+        x.iter().zip(y).fold(sum, |sum, (x, y)| sum + x * y)
+    })
 }
 
 /// NEON implementation of `celt_pitch_xcorr`.
 /// Processes 4 correlations at a time using `xcorr_kernel_neon`.
 #[target_feature(enable = "neon")]
-pub(crate) fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
+pub fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     debug_assert!(x.len() >= len);
@@ -253,9 +160,7 @@ pub(crate) fn celt_pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len
         i += 4;
     }
     while (i as usize) < max_pitch {
-        // SAFETY: this function runs with NEON enabled, and the kernel checks that x and the
-        // shifted y hold len values.
-        xcorr[i as usize] = unsafe { celt_inner_prod_neon(x, &y[i as usize..], len) };
+        [xcorr[i as usize]] = inner_prods_neon([(x, &y[i as usize..])], len);
         i += 1;
     }
 }

@@ -157,7 +157,7 @@ fn apply_encoder_settings(enc: &mut RustEncoder, settings: CaseSettings) {
                 st.set_rate_control(mode);
             }
             st.set_complexity(complexity);
-            st.set_packet_loss_perc(loss);
+            st.set_packet_loss(loss);
             st.set_lsb_depth(depth);
             #[cfg(feature = "qext")]
             st.set_qext(qext);
@@ -168,7 +168,7 @@ fn apply_encoder_settings(enc: &mut RustEncoder, settings: CaseSettings) {
                 st.set_rate_control(mode);
             }
             st.set_complexity(complexity);
-            st.set_packet_loss_perc(loss);
+            st.set_packet_loss(loss);
             st.set_lsb_depth(depth);
             #[cfg(feature = "qext")]
             st.set_qext(qext);

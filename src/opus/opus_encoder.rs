@@ -67,7 +67,7 @@ use crate::{
 /// let mut encoder = Encoder::new(SampleRate::Hz16000, Channels::Mono, Application::Voip)?;
 /// encoder.set_bitrate(Bitrate::try_from(16_000)?);
 /// encoder.set_inband_fec(InbandFec::Enabled);
-/// encoder.set_packet_loss_perc(PacketLoss::try_from(10)?);
+/// encoder.set_packet_loss(PacketLoss::try_from(10)?);
 ///
 /// // A 20 ms frame is 320 samples per channel at 16 kHz.
 /// let mut packet = [0u8; 1500];
@@ -601,7 +601,7 @@ impl Encoder {
     /// Sets the expected packet loss percentage.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_packet_loss_perc(&mut self, loss: PacketLoss) {
+    pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         let pct = i32::from(loss.get());
         self.silk_mode.packet_loss_percentage = pct;
         self.celt_enc.loss_rate = pct;
@@ -610,7 +610,7 @@ impl Encoder {
     /// Returns the expected packet loss percentage.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn packet_loss_perc(&self) -> PacketLoss {
+    pub fn packet_loss(&self) -> PacketLoss {
         PacketLoss::saturating_from(self.silk_mode.packet_loss_percentage)
     }
 
@@ -648,18 +648,18 @@ impl Encoder {
 
     /// Sets the duration of each coded frame, or follows the input with `None`.
     ///
-    /// With a duration set, [`encode`](Self::encode) codes that much from the start of its input,
-    /// and the input must be at least as long.
+    /// The default `None` suits most callers. With a duration set, [`encode`](Self::encode) codes
+    /// that much from the start of its input, and the input must be at least as long.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn set_expert_frame_duration(&mut self, duration: Option<FrameDuration>) {
+    pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
         self.variable_duration = duration;
     }
 
     /// Returns the frame duration setting.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
-    pub fn expert_frame_duration(&self) -> Option<FrameDuration> {
+    pub fn frame_duration(&self) -> Option<FrameDuration> {
         self.variable_duration
     }
 
@@ -963,7 +963,7 @@ fn silk_biquad_float(
     }
 }
 /// Upstream C: src/opus_encoder.c:hp_cutoff
-fn hp_cutoff(
+pub fn hp_cutoff(
     in_0: &[f32],
     cutoff_hz: i32,
     out: &mut [f32],
@@ -1007,7 +1007,7 @@ fn hp_cutoff(
     }
 }
 /// Upstream C: src/opus_encoder.c:dc_reject
-fn dc_reject(
+pub fn dc_reject(
     in_0: &[f32],
     cutoff_hz: i32,
     out: &mut [f32],
@@ -3473,6 +3473,7 @@ fn opus_encode24(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::celt::bands::celt_lcg_rand;
 
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {
@@ -3613,6 +3614,72 @@ mod tests {
         );
         assert_eq!(enc.encode24(&[0; 961], &mut packet), Err(Error::BadArg));
         assert!(enc.encode(&[0; 960], &mut packet).is_ok());
+    }
+
+    #[test]
+    fn encode_ignores_stale_scratch() {
+        for (rate, channels, frame_size, complexity) in [
+            (SampleRate::Hz48000, Channels::Stereo, 960, 10),
+            (SampleRate::Hz48000, Channels::Stereo, 960, 5),
+            (SampleRate::Hz48000, Channels::Stereo, 480, 8),
+            (SampleRate::Hz48000, Channels::Stereo, 120, 10),
+            (SampleRate::Hz48000, Channels::Mono, 960, 10),
+            (SampleRate::Hz24000, Channels::Stereo, 240, 0),
+            (SampleRate::Hz16000, Channels::Mono, 320, 5),
+            #[cfg(feature = "qext")]
+            (SampleRate::Hz96000, Channels::Stereo, 1920, 10),
+        ] {
+            let new_encoder = || {
+                let mut enc = Encoder::new(rate, channels, Application::Audio).expect("encoder");
+                enc.set_complexity(Complexity::try_from(complexity).expect("complexity"));
+                #[cfg(feature = "qext")]
+                enc.set_qext(crate::Qext::Enabled);
+                enc
+            };
+            let (mut clean, mut stale) = (new_encoder(), new_encoder());
+            let mut seed = 1;
+            let mut modes = Vec::new();
+            for i in 0..80 {
+                let bitrate = [400_000, 12_000, 36_000, 64_000][i / 5 % 4];
+                let bitrate = Bitrate::try_from(bitrate).expect("bitrate");
+                let input: Vec<f32> = (0..frame_size * channels as usize)
+                    .map(|j| {
+                        seed = celt_lcg_rand(seed);
+                        let noise = seed as i32 as f32 / 2.0f32.powi(31);
+                        let phase = (i * frame_size + j / channels as usize) % 200;
+                        let pulses = phase as f32 / 400.0 - 0.25;
+                        let burst = if i % 9 == 4 && j > frame_size / 2 {
+                            0.5
+                        } else {
+                            0.01
+                        };
+                        let tone = (phase as f32 * std::f32::consts::TAU / 50.0).sin() / 4.0;
+                        if i % 40 < 20 {
+                            burst * noise + pulses
+                        } else {
+                            tone
+                        }
+                    })
+                    .collect();
+                let (mut expected, mut actual) = ([0; 1500], [0; 1500]);
+                stale.celt_enc.scratch.fill(f32::NAN);
+                clean.set_bitrate(bitrate);
+                stale.set_bitrate(bitrate);
+                assert_eq!(
+                    stale.encode_float(&input, &mut actual),
+                    clean.encode_float(&input, &mut expected)
+                );
+                assert_eq!(
+                    actual, expected,
+                    "frame {i} at {rate:?}, {frame_size} samples"
+                );
+                modes.push(stale.prev_mode);
+            }
+            assert!(
+                modes.contains(&Some(Mode::CeltOnly)),
+                "no CELT frame at {rate:?}"
+            );
+        }
     }
 
     #[cfg(feature = "dred")]

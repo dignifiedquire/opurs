@@ -1192,6 +1192,16 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn opus_dnn_weights_blob_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_write_weights_blob(buf: *mut ::std::os::raw::c_uchar) -> ::std::os::raw::c_int;
+    pub fn opus_dnn_plc_state_size() -> ::std::os::raw::c_int;
+    pub fn opus_dnn_compute_float_layer(
+        out: *mut f32,
+        weights: *const f32,
+        idx: *const ::std::os::raw::c_int,
+        input: *const f32,
+        nb_inputs: ::std::os::raw::c_int,
+        nb_outputs: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
     pub fn opus_dnn_pitchdnn_blob_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_pitchdnn_write(buf: *mut ::std::os::raw::c_uchar) -> ::std::os::raw::c_int;
     pub fn opus_dnn_fargan_blob_size() -> ::std::os::raw::c_int;
@@ -1224,6 +1234,13 @@ unsafe extern "C" {
         num_frames: ::std::os::raw::c_int,
         seed: ::std::os::raw::c_uint,
     ) -> ::std::os::raw::c_int;
+    pub fn osce_test_adaconv_kernel(
+        out: *mut f32,
+        kernel: *const f32,
+        kernel_size: ::std::os::raw::c_int,
+        x_in: *const f32,
+        frame_size: ::std::os::raw::c_int,
+    );
     pub fn osce_test_adacomb(
         out: *mut f32,
         use_nolace: ::std::os::raw::c_int,
@@ -1318,6 +1335,203 @@ unsafe extern "C" {
         xq: *const i16,
         num_samples: ::std::os::raw::c_int,
     );
+}
+
+// Entry points of `hot_functions.c`, and the C functions the hot_functions benchmark calls
+// directly.
+#[cfg(feature = "hot-functions")]
+unsafe extern "C" {
+    pub fn opurs_hot_arch() -> ::std::os::raw::c_int;
+    pub fn opurs_hot_opus_fft(
+        mode: *const OpusCustomMode,
+        shift: ::std::os::raw::c_int,
+        in_: *const f32,
+        out: *mut f32,
+        arch: ::std::os::raw::c_int,
+    );
+    pub fn opurs_hot_mdct_forward(
+        mode: *const OpusCustomMode,
+        shift: ::std::os::raw::c_int,
+        stride: ::std::os::raw::c_int,
+        in_: *mut f32,
+        out: *mut f32,
+        arch: ::std::os::raw::c_int,
+    );
+    pub fn opurs_hot_mdct_backward(
+        mode: *const OpusCustomMode,
+        shift: ::std::os::raw::c_int,
+        stride: ::std::os::raw::c_int,
+        in_: *mut f32,
+        out: *mut f32,
+        arch: ::std::os::raw::c_int,
+    );
+    pub fn opurs_hot_transient_analysis(
+        in_: *const f32,
+        len: ::std::os::raw::c_int,
+        channels: ::std::os::raw::c_int,
+        tf_estimate: *mut f32,
+        tf_chan: *mut ::std::os::raw::c_int,
+    ) -> ::std::os::raw::c_int;
+    pub fn celt_encoder_get_size(channels: ::std::os::raw::c_int) -> ::std::os::raw::c_int;
+    pub fn celt_encoder_init(
+        st: *mut OpusCustomEncoder,
+        sampling_rate: opus_int32,
+        channels: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    ) -> ::std::os::raw::c_int;
+    pub fn opurs_hot_run_prefilter(
+        st: *mut OpusCustomEncoder,
+        in_: *mut f32,
+        N: ::std::os::raw::c_int,
+        pitch: *mut ::std::os::raw::c_int,
+        gain: *mut f32,
+    );
+    pub fn opurs_hot_deemphasis(
+        in0: *mut f32,
+        in1: *mut f32,
+        pcm: *mut f32,
+        N: ::std::os::raw::c_int,
+        channels: ::std::os::raw::c_int,
+        coef: *const f32,
+        mem: *mut f32,
+    );
+    pub fn opurs_hot_dc_reject(
+        in_: *const f32,
+        out: *mut f32,
+        hp_mem: *mut f32,
+        len: ::std::os::raw::c_int,
+        channels: ::std::os::raw::c_int,
+    );
+    pub fn opurs_hot_hp_cutoff(
+        in_: *const f32,
+        cutoff_Hz: ::std::os::raw::c_int,
+        out: *mut f32,
+        hp_mem: *mut f32,
+        len: ::std::os::raw::c_int,
+        channels: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
+    pub fn opurs_hot_downmix_and_resample(
+        in_: *const i16,
+        out: *mut f32,
+        state: *mut f32,
+        subframe: ::std::os::raw::c_int,
+        channels: ::std::os::raw::c_int,
+    ) -> f32;
+    pub fn opurs_hot_encode_pulses(
+        y: *const ::std::os::raw::c_int,
+        N: *const ::std::os::raw::c_int,
+        K: *const ::std::os::raw::c_int,
+        vectors: ::std::os::raw::c_int,
+        buf: *mut u8,
+        size: ::std::os::raw::c_int,
+    ) -> u32;
+    pub fn opurs_hot_decode_pulses(
+        y: *mut ::std::os::raw::c_int,
+        N: *const ::std::os::raw::c_int,
+        K: *const ::std::os::raw::c_int,
+        vectors: ::std::os::raw::c_int,
+        buf: *mut u8,
+        size: ::std::os::raw::c_int,
+    ) -> f32;
+    pub fn opurs_hot_pvq_search(
+        X: *mut f32,
+        iy: *mut ::std::os::raw::c_int,
+        K: ::std::os::raw::c_int,
+        N: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    ) -> f32;
+    pub fn opurs_hot_bits2pulses(
+        mode: *const OpusCustomMode,
+        LM: ::std::os::raw::c_int,
+        bits: *const ::std::os::raw::c_int,
+        count: ::std::os::raw::c_int,
+    ) -> ::std::os::raw::c_int;
+    pub fn opurs_hot_quant_all_bands(
+        mode: *const OpusCustomMode,
+        X: *mut f32,
+        Y: *mut f32,
+        collapse_masks: *mut u8,
+        pulses: *mut ::std::os::raw::c_int,
+        intensity: ::std::os::raw::c_int,
+        tf_res: *mut ::std::os::raw::c_int,
+        coded_bands: ::std::os::raw::c_int,
+        buf: *mut u8,
+        size: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    ) -> u32;
+    pub fn opurs_hot_float2int16(
+        in_: *const f32,
+        out: *mut i16,
+        count: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
+    pub fn opurs_hot_nsq_del_dec(
+        nsq: *mut ::std::os::raw::c_void,
+        indices: *mut ::std::os::raw::c_void,
+        x16: *const i16,
+        pulses: *mut i8,
+        pred_coef_Q12: *const i16,
+        ltp_coef_Q14: *const i16,
+        ar_Q13: *const i16,
+        harm_shape_gain_Q14: *const ::std::os::raw::c_int,
+        tilt_Q14: *const ::std::os::raw::c_int,
+        lf_shp_Q14: *const ::std::os::raw::c_int,
+        gains_Q16: *const ::std::os::raw::c_int,
+        pitch_lags: *const ::std::os::raw::c_int,
+        lambda_Q10: ::std::os::raw::c_int,
+        ltp_scale_Q14: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    );
+    pub fn opurs_hot_resampler_create() -> *mut ::std::os::raw::c_void;
+
+    pub fn celt_preemphasis(
+        pcmp: *const f32,
+        inp: *mut f32,
+        N: ::std::os::raw::c_int,
+        CC: ::std::os::raw::c_int,
+        upsample: ::std::os::raw::c_int,
+        coef: *const f32,
+        mem: *mut f32,
+        clip: ::std::os::raw::c_int,
+    );
+    pub fn opus_pcm_soft_clip_impl(
+        _x: *mut f32,
+        N: ::std::os::raw::c_int,
+        C: ::std::os::raw::c_int,
+        declip_mem: *mut f32,
+        arch: ::std::os::raw::c_int,
+    );
+    pub fn silk_LPC_analysis_filter(
+        out: *mut i16,
+        in_: *const i16,
+        B: *const i16,
+        len: opus_int32,
+        d: opus_int32,
+        arch: ::std::os::raw::c_int,
+    );
+    pub fn silk_burg_modified_FLP(
+        A: *mut f32,
+        x: *const f32,
+        minInvGain: f32,
+        subfr_length: ::std::os::raw::c_int,
+        nb_subfr: ::std::os::raw::c_int,
+        D: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
+    ) -> f32;
+    pub fn silk_warped_autocorrelation_FLP(
+        corr: *mut f32,
+        input: *const f32,
+        warping: f32,
+        length: ::std::os::raw::c_int,
+        order: ::std::os::raw::c_int,
+    );
+    pub fn silk_resampler(
+        S: *mut ::std::os::raw::c_void,
+        out: *mut i16,
+        in_: *const i16,
+        inLen: opus_int32,
+    ) -> ::std::os::raw::c_int;
 }
 
 #[cfg(feature = "simd")]

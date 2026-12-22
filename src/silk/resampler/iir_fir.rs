@@ -9,8 +9,28 @@ use super::{
     up2_hq::{ResamplerUp2HqState, silk_resampler_private_up2_hq},
 };
 use crate::silk::{
-    resampler::{RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams},
-    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+    define::MAX_FS_KHZ,
+    resampler::{RESAMPLER_MAX_BATCH_SIZE_MS, ResamplerParams},
+    sigproc_fix::{silk_rshift_round, silk_sat16},
+};
+
+/// The interpolation filters, each with both of its halves.
+///
+/// The second half of a filter is the first half of the opposite fraction's, reversed.
+static INTERPOLATION_FILTERS: [[i16; RESAMPLER_ORDER_FIR_12]; 12] = {
+    let mut filters = [[0; RESAMPLER_ORDER_FIR_12]; 12];
+    let mut fraction = 0;
+    while fraction < 12 {
+        let mut tap = 0;
+        while tap < 4 {
+            let coef = SILK_RESAMPLER_FRAC_FIR_12[fraction][tap];
+            filters[fraction][tap] = coef;
+            filters[11 - fraction][7 - tap] = coef;
+            tap += 1;
+        }
+        fraction += 1;
+    }
+    filters
 };
 
 #[derive(Default, Copy, Clone)]
@@ -27,42 +47,18 @@ fn silk_resampler_private_iir_fir_interpol<'a>(
     max_index_q16: i32,
     index_increment_q16: i32,
 ) -> &'a mut [i16] {
-    let mut res_q15: i32;
-
     /* Interpolate upsampled signal and store in output array */
     let mut index_q16 = 0;
     while index_q16 < max_index_q16 {
         let table_index = (((index_q16 & 0xffff) as i64 * 12_i64) >> 16) as usize;
-        let buf_ptr = &buf[(index_q16 >> 16) as usize..][..8];
+        let window = &buf[(index_q16 >> 16) as usize..][..RESAMPLER_ORDER_FIR_12];
 
-        res_q15 = buf_ptr[0] as i32 * SILK_RESAMPLER_FRAC_FIR_12[table_index][0] as i32;
-        res_q15 += buf_ptr[1] as i32 * SILK_RESAMPLER_FRAC_FIR_12[table_index][1] as i32;
-        res_q15 += buf_ptr[2] as i32 * SILK_RESAMPLER_FRAC_FIR_12[table_index][2] as i32;
-        res_q15 += buf_ptr[3] as i32 * SILK_RESAMPLER_FRAC_FIR_12[table_index][3] as i32;
-        res_q15 += buf_ptr[4] as i32 * SILK_RESAMPLER_FRAC_FIR_12[11 - table_index][3] as i32;
-        res_q15 += buf_ptr[5] as i32 * SILK_RESAMPLER_FRAC_FIR_12[11 - table_index][2] as i32;
-        res_q15 += buf_ptr[6] as i32 * SILK_RESAMPLER_FRAC_FIR_12[11 - table_index][1] as i32;
-        res_q15 += buf_ptr[7] as i32 * SILK_RESAMPLER_FRAC_FIR_12[11 - table_index][0] as i32;
+        let mut res_q15 = 0;
+        for (&sample, &coef) in window.iter().zip(&INTERPOLATION_FILTERS[table_index]) {
+            res_q15 += sample as i32 * coef as i32;
+        }
 
-        out[0] = (if (if 15 == 1 {
-            (res_q15 >> 1) + (res_q15 & 1)
-        } else {
-            ((res_q15 >> (15 - 1)) + 1) >> 1
-        }) > SILK_INT16_MAX
-        {
-            SILK_INT16_MAX
-        } else if (if 15 == 1 {
-            (res_q15 >> 1) + (res_q15 & 1)
-        } else {
-            ((res_q15 >> (15 - 1)) + 1) >> 1
-        }) < SILK_INT16_MIN
-        {
-            SILK_INT16_MIN
-        } else if 15 == 1 {
-            (res_q15 >> 1) + (res_q15 & 1)
-        } else {
-            ((res_q15 >> (15 - 1)) + 1) >> 1
-        }) as i16;
+        out[0] = silk_sat16(silk_rshift_round(res_q15, 15)) as i16;
 
         out = &mut out[1..];
 
@@ -72,19 +68,25 @@ fn silk_resampler_private_iir_fir_interpol<'a>(
     out
 }
 
+/// The filter's history followed by a batch of input samples at twice their rate.
+///
+/// Only inputs of at most `MAX_FS_KHZ` are upsampled.
+pub(super) type IirFirBuffer =
+    [i16; 2 * MAX_FS_KHZ * RESAMPLER_MAX_BATCH_SIZE_MS as usize + RESAMPLER_ORDER_FIR_12];
+
+/// Upsamples `in_0` into `out`, and overwrites `buf`.
+///
 /// Upstream c: silk/resampler_private_IIR_FIR.c:silk_resampler_private_iir_fir
 /* Upsample using a combination of allpass-based 2x upsampling and FIR interpolation */
 pub(super) fn silk_resampler_private_iir_fir(
     resampler_params: &ResamplerParams,
     state: &mut ResamplerIirFirState,
+    buf: &mut IirFirBuffer,
     mut out: &mut [i16],
     mut in_0: &[i16],
 ) {
     let mut n_samples_in: usize;
     let mut max_index_q16: i32;
-    // Max: 2 * batch_size(480) + 8 = 968
-    let mut buf = [0i16; 2 * RESAMPLER_MAX_BATCH_SIZE_IN + RESAMPLER_ORDER_FIR_12];
-
     /* Copy buffered samples to start of buffer */
     buf[0..RESAMPLER_ORDER_FIR_12].copy_from_slice(&state.fir_state);
 
@@ -98,8 +100,7 @@ pub(super) fn silk_resampler_private_iir_fir(
             &in_0[..n_samples_in],
         );
         max_index_q16 = ((n_samples_in as u32) << (16 + 1)) as i32; /* + 1 because 2x upsampling */
-        out =
-            silk_resampler_private_iir_fir_interpol(out, &buf, max_index_q16, index_increment_q16);
+        out = silk_resampler_private_iir_fir_interpol(out, buf, max_index_q16, index_increment_q16);
         in_0 = &in_0[n_samples_in..];
 
         if in_0.is_empty() {

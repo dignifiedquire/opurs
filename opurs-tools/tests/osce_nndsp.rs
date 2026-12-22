@@ -376,6 +376,58 @@ fn test_adaconv_nolace_af4() {
 }
 
 #[test]
+fn adaconv_scales_small_kernels_like_c() {
+    use opurs::internals::LinearLayer;
+
+    let mut prng = Prng::new(SEED);
+    let x_in: [f32; 80] = std::array::from_fn(|_| prng.next_float());
+    for step in 0..400 {
+        let amplitude = 1e-8 * 1.01f32.powi(step);
+        let kernel: [f32; 16] = std::array::from_fn(|_| prng.next_float() * amplitude);
+        let mut c_out = [0.0f32; 80];
+        // SAFETY: C reads 16 and 80 floats and writes 80, the lengths of the three arrays.
+        unsafe {
+            libopus_sys::osce_test_adaconv_kernel(
+                c_out.as_mut_ptr(),
+                kernel.as_ptr(),
+                16,
+                x_in.as_ptr(),
+                80,
+            );
+        }
+
+        let layer = |bias: &[f32]| LinearLayer {
+            bias: bias.to_vec(),
+            nb_inputs: 1,
+            nb_outputs: bias.len(),
+            ..Default::default()
+        };
+        let mut rust_out = [0.0f32; 80];
+        adaconv_process_frame(
+            &mut AdaConvState::default(),
+            &mut rust_out,
+            &x_in,
+            &[0.0],
+            &layer(&kernel),
+            &layer(&[0.0]),
+            1,
+            80,
+            40,
+            1,
+            1,
+            16,
+            15,
+            1.0,
+            0.0,
+            1.0,
+            &[0.0; 40],
+            opurs::internals::opus_select_arch(),
+        );
+        compare_outputs(&format!("amplitude {amplitude}"), &rust_out, &c_out);
+    }
+}
+
+#[test]
 fn test_adacomb_lace_cf1() {
     let arrays = compiled_weights();
     let lace = init_lace(&arrays).expect("LACE init failed");

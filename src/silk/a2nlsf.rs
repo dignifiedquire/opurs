@@ -3,8 +3,12 @@
 //! Upstream c: `silk/A2NLSF.c`
 
 use crate::silk::{
-    bwexpander_32::silk_bwexpander_32, define::LSF_COS_TAB_SZ_FIX, sigproc_fix::silk_min_32,
-    table_lsf_cos::SILK_LSFCOSTAB_FIX_Q12, typedefs::SILK_INT16_MAX,
+    bwexpander_32::silk_bwexpander_32,
+    define::LSF_COS_TAB_SZ_FIX,
+    macros::silk_smulww,
+    sigproc_fix::{SILK_MAX_ORDER_LPC, silk_min_32},
+    table_lsf_cos::SILK_LSFCOSTAB_FIX_Q12,
+    typedefs::SILK_INT16_MAX,
 };
 
 pub(crate) const BIN_DIV_STEPS_A2NLSF_FIX: i32 = 3;
@@ -25,29 +29,19 @@ fn silk_a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
     }
 }
 #[inline]
-fn silk_a2nlsf_eval_poly(p: &[i32], x: i32, dd: i32) -> i32 {
-    let mut n: i32;
-
-    let mut y32: i32;
-    y32 = p[dd as usize];
-    let x_q16: i32 = ((x as u32) << 4) as i32;
-    if (8 == dd) as i32 as i64 != 0 {
-        y32 = (p[7] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
-        y32 = (p[6] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
-        y32 = (p[5] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
-        y32 = (p[4] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
-        y32 = (p[3] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
-        y32 = (p[2] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
-        y32 = (p[1] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
-        y32 = (p[0] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
+fn silk_a2nlsf_eval_poly(p: &[i32; SILK_MAX_ORDER_LPC / 2 + 1], x: i32, dd: i32) -> i32 {
+    let x_q16 = ((x as u32) << 4) as i32;
+    let evaluate = |p: &[i32]| {
+        p.iter()
+            .rev()
+            .fold(0, |y32: i32, &p| p.wrapping_add(silk_smulww(y32, x_q16)))
+    };
+    // The compiler unrolls the usual order.
+    if dd == 8 {
+        evaluate(&p[..=8])
     } else {
-        n = dd - 1;
-        while n >= 0 {
-            y32 = (p[n as usize] as i64 + ((y32 as i64 * x_q16 as i64) >> 16)) as i32;
-            n -= 1;
-        }
+        evaluate(&p[..=dd as usize])
     }
-    y32
 }
 #[inline]
 fn silk_a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: i32) {

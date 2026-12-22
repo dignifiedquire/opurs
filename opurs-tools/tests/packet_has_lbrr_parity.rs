@@ -47,7 +47,7 @@ fn packet_has_lbrr_matches_c_on_real_encoded_packets_and_finds_lbrr() {
     let mut enc =
         Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Voip).expect("encoder");
     enc.set_inband_fec(InbandFec::Enabled);
-    enc.set_packet_loss_perc(PacketLoss::try_from(40).unwrap());
+    enc.set_packet_loss(PacketLoss::try_from(40).unwrap());
     enc.set_bitrate(Bitrate::try_from(32_000).unwrap());
     enc.set_dtx(Dtx::Disabled);
 

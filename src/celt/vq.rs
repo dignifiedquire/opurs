@@ -26,28 +26,8 @@ const EPSILON: f32 = 1e-15f32;
 /// Values each PVQ search scratch array holds: the largest CELT band plus the SSE2 padding.
 pub(crate) const PVQ_SCRATCH_LEN: usize = 176 + 3;
 
-/// Scratch the PVQ searches write before they read, kept per frame so bands skip zeroing it.
-pub(crate) struct PvqSearchScratch {
-    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-    pub(crate) x: [f32; PVQ_SCRATCH_LEN],
-    pub(crate) y: [f32; PVQ_SCRATCH_LEN],
-    #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-    pub(crate) signy: [f32; PVQ_SCRATCH_LEN],
-    pub(crate) signx: [i32; PVQ_SCRATCH_LEN],
-}
-
-impl PvqSearchScratch {
-    pub(crate) const fn new() -> Self {
-        Self {
-            #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-            x: [0.0; PVQ_SCRATCH_LEN],
-            y: [0.0; PVQ_SCRATCH_LEN],
-            #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-            signy: [0.0; PVQ_SCRATCH_LEN],
-            signx: [0; PVQ_SCRATCH_LEN],
-        }
-    }
-}
+/// Scratch values a PVQ search needs. It writes them before it reads them.
+pub(crate) const PVQ_SEARCH_SCRATCH_LEN: usize = 3 * PVQ_SCRATCH_LEN;
 
 /// Dispatch wrapper for `op_pvq_search`.
 #[cfg(feature = "simd")]
@@ -58,7 +38,7 @@ fn op_pvq_search(
     k: i32,
     n: i32,
     arch: Arch,
-    scratch: &mut PvqSearchScratch,
+    scratch: &mut [f32],
 ) -> f32 {
     super::simd::op_pvq_search_in(x, iy, k, n, arch, scratch)
 }
@@ -72,7 +52,7 @@ fn op_pvq_search(
     k: i32,
     n: i32,
     _arch: Arch,
-    scratch: &mut PvqSearchScratch,
+    scratch: &mut [f32],
 ) -> f32 {
     op_pvq_search_c_in(x, iy, k, n, scratch)
 }
@@ -212,7 +192,7 @@ fn cold_path() {}
 /// Upstream C: celt/vq.c:op_pvq_search_c
 #[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn op_pvq_search_c(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, _arch: Arch) -> f32 {
-    op_pvq_search_c_in(x, iy, k, n, &mut PvqSearchScratch::new())
+    op_pvq_search_c_in(x, iy, k, n, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
 }
 
 /// Runs `op_pvq_search_c` in caller-provided scratch.
@@ -221,7 +201,7 @@ pub(crate) fn op_pvq_search_c_in(
     iy: &mut [i32],
     k: i32,
     n: i32,
-    scratch: &mut PvqSearchScratch,
+    scratch: &mut [f32],
 ) -> f32 {
     let mut sum: f32 = 0.0;
     let mut xy: f32;
@@ -232,8 +212,9 @@ pub(crate) fn op_pvq_search_c_in(
     // Pre-slice to hoist bounds checks out of the hot loops.
     let x = &mut x[..n];
     let iy = &mut iy[..n];
-    let y = &mut scratch.y[..n];
-    let signx = &mut scratch.signx[..n];
+    let (y, signx) = scratch.split_at_mut(PVQ_SCRATCH_LEN);
+    let y = &mut y[..n];
+    let signx: &mut [i32] = &mut bytemuck::cast_slice_mut(signx)[..n];
 
     for j in 0..n {
         signx[j] = (x[j] < 0.0) as i32;
@@ -612,7 +593,7 @@ pub(crate) fn cubic_unquant(
 pub(crate) fn alg_quant(
     x: &mut [f32],
     iy: &mut [i32],
-    search: &mut PvqSearchScratch,
+    search: &mut [f32],
     n: i32,
     k: i32,
     spread: i32,

@@ -798,9 +798,15 @@ pub(crate) fn fargan_synthesize(
 pub fn fargan_synthesize_int(st: &mut FARGANState, pcm: &mut [i16], features: &[f32], arch: Arch) {
     let mut fpcm = [0.0f32; FARGAN_FRAME_SIZE];
     fargan_synthesize(st, &mut fpcm, features, arch);
-    for i in 0..LPCNET_FRAME_SIZE {
-        pcm[i] = (0.5 + (32768.0 * fpcm[i]).clamp(-32767.0, 32767.0)).floor() as i16;
+    for (dst, &x) in pcm[..LPCNET_FRAME_SIZE].iter_mut().zip(&fpcm) {
+        *dst = round_sample(x);
     }
+}
+
+/// Converts a sample in [-1, 1] to 16 bits.
+fn round_sample(x: f32) -> i16 {
+    // C adds a double `.5`, so the sum is exact.
+    (0.5 + f64::from((32768.0 * x).clamp(-32767.0, 32767.0))).floor() as i16
 }
 
 #[cfg(test)]
@@ -826,6 +832,12 @@ mod tests {
             fargan_period(&setup_features(f32::NAN)),
             PITCH_MIN_PERIOD as i32
         );
+    }
+
+    #[test]
+    fn a_sample_just_below_half_a_step_rounds_to_zero() {
+        assert_eq!(round_sample(0.5f32.next_down() / 32768.0), 0);
+        assert_eq!(round_sample(0.5 / 32768.0), 1);
     }
 
     #[cfg(feature = "builtin-weights")]

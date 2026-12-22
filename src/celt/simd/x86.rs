@@ -7,6 +7,7 @@
 use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
+use std::array;
 
 use crate::celt::float_cast::{CELT_SIG_SCALE, celt_float2int16_scalar};
 
@@ -91,7 +92,7 @@ fn storeu_epi16(v: &mut [i16], i: usize, a: __m128i) {
 /// SSE implementation of `xcorr_kernel`.
 /// Port of `celt/x86/pitch_sse.c:xcorr_kernel_sse`.
 #[target_feature(enable = "sse")]
-pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
+pub fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
     // The loads below reach x[len - 1] and y[len + 2].
     assert!(x.len() >= len && y.len() >= len + 3);
@@ -217,9 +218,9 @@ fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
 
 /// AVX2 implementation of `celt_pitch_xcorr`.
 /// Processes 8 correlations at a time using `xcorr_kernel_avx2`.
-/// Tail uses scalar `celt_inner_prod` (dispatched to SSE via RTCD), matching C.
+/// Tail uses `inner_prods_sse`, matching C.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub(crate) fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
+pub fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     debug_assert!(x.len() >= len);
@@ -238,86 +239,42 @@ pub(crate) fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len
         xcorr[i + 7] = sum[7];
         i += 8;
     }
-    // Handle remaining 1-7 with SSE celt_inner_prod, matching C's
+    // Handle remaining 1-7 with SSE inner products, matching C's
     // `celt_inner_prod(_x, _y+i, len, arch)` which dispatches to SSE.
     while i < max_pitch {
-        xcorr[i] = celt_inner_prod_sse(x, &y[i..], len);
-        i += 1;
+        // The last lag fills up the group, and computing it again gives the same value.
+        let lags: [usize; 4] = array::from_fn(|k| (i + k).min(max_pitch - 1));
+        let products = inner_prods_sse(lags.map(|lag| (x, &y[lag..])), len);
+        for (lag, product) in lags.into_iter().zip(products) {
+            xcorr[lag] = product;
+        }
+        i += 4;
     }
 }
 
-/// SSE implementation of `celt_inner_prod`.
-/// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse`.
+/// SSE implementation of `inner_prods`.
+/// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse` and `dual_inner_prod_sse`.
 #[target_feature(enable = "sse")]
-pub(crate) fn celt_inner_prod_sse(x: &[f32], y: &[f32], n: usize) -> f32 {
-    let (x, y) = (&x[..n], &y[..n]);
-    let mut xs = x.chunks_exact(4);
-    let mut ys = y.chunks_exact(4);
-
-    let mut sum = _mm_setzero_ps();
-    for (xc, yc) in xs.by_ref().zip(ys.by_ref()) {
-        sum = _mm_add_ps(sum, _mm_mul_ps(loadu_ps(xc, 0), loadu_ps(yc, 0)));
+pub fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
+    let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
+    let mut sums = [_mm_setzero_ps(); N];
+    for i in 0..n / 4 {
+        for k in 0..N {
+            let ((x, _), (y, _)) = pairs[k];
+            sums[k] = _mm_add_ps(sums[k], _mm_mul_ps(loadu_ps(&x[i], 0), loadu_ps(&y[i], 0)));
+        }
     }
-
-    // Horizontal sum: sum all 4 lanes
-    let hi = _mm_movehl_ps(sum, sum);
-    sum = _mm_add_ps(sum, hi);
-    let hi2 = _mm_shuffle_ps(sum, sum, 0x55);
-    sum = _mm_add_ss(sum, hi2);
-
-    let mut result: f32 = _mm_cvtss_f32(sum);
-
-    // Handle remaining elements
-    for (a, b) in xs.remainder().iter().zip(ys.remainder()) {
-        result += a * b;
+    let mut products = [0.0; N];
+    for k in 0..N {
+        let sum = _mm_add_ps(sums[k], _mm_movehl_ps(sums[k], sums[k]));
+        let sum = _mm_add_ss(sum, _mm_shuffle_ps(sum, sum, 0x55));
+        products[k] = _mm_cvtss_f32(sum);
+        let ((_, x), (_, y)) = pairs[k];
+        for (x, y) in x.iter().zip(y) {
+            products[k] += x * y;
+        }
     }
-
-    result
-}
-
-/// SSE implementation of `dual_inner_prod`.
-/// Port of `celt/x86/pitch_sse.c:dual_inner_prod_sse`.
-#[target_feature(enable = "sse")]
-pub(crate) fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
-    let (x, y01, y02) = (&x[..n], &y01[..n], &y02[..n]);
-    let mut xs = x.chunks_exact(4);
-    let mut y1s = y01.chunks_exact(4);
-    let mut y2s = y02.chunks_exact(4);
-
-    let mut sum1 = _mm_setzero_ps();
-    let mut sum2 = _mm_setzero_ps();
-    for ((xc, y1c), y2c) in xs.by_ref().zip(y1s.by_ref()).zip(y2s.by_ref()) {
-        let xv = loadu_ps(xc, 0);
-        sum1 = _mm_add_ps(sum1, _mm_mul_ps(xv, loadu_ps(y1c, 0)));
-        sum2 = _mm_add_ps(sum2, _mm_mul_ps(xv, loadu_ps(y2c, 0)));
-    }
-
-    // Horizontal sum for sum1
-    let hi1 = _mm_movehl_ps(sum1, sum1);
-    sum1 = _mm_add_ps(sum1, hi1);
-    let hi1b = _mm_shuffle_ps(sum1, sum1, 0x55);
-    sum1 = _mm_add_ss(sum1, hi1b);
-    let mut xy01 = _mm_cvtss_f32(sum1);
-
-    // Horizontal sum for sum2
-    let hi2 = _mm_movehl_ps(sum2, sum2);
-    sum2 = _mm_add_ps(sum2, hi2);
-    let hi2b = _mm_shuffle_ps(sum2, sum2, 0x55);
-    sum2 = _mm_add_ss(sum2, hi2b);
-    let mut xy02 = _mm_cvtss_f32(sum2);
-
-    // Handle remaining elements
-    for ((xi, y1), y2) in xs
-        .remainder()
-        .iter()
-        .zip(y1s.remainder())
-        .zip(y2s.remainder())
-    {
-        xy01 += xi * y1;
-        xy02 += xi * y2;
-    }
-
-    (xy01, xy02)
+    products
 }
 
 /// SSE2 implementation of `op_pvq_search`.
@@ -326,7 +283,7 @@ pub(crate) fn dual_inner_prod_sse(x: &[f32], y01: &[f32], y02: &[f32], n: usize)
 /// Uses `_mm_rsqrt_ps` for approximate reciprocal sqrt in the greedy pulse search,
 /// which may produce slightly different results from scalar (this matches C behavior).
 #[target_feature(enable = "sse2")]
-pub(crate) fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
+pub fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
     // Standard CELT bands hold at most 176 coefficients. The scratch is padded to N+3 for SIMD
     // overread and sentinel values, as upstream's ALLOCs are.
     const STACK_LEN: usize = 176 + 3;
@@ -381,21 +338,17 @@ pub(crate) fn op_pvq_search_sse2_in(
     let signmask = _mm_set_ps1(-0.0f32);
     let fours = _mm_set_epi32(4, 4, 4, 4);
 
-    // Initialize: compute |X|, save signs, clear y and iy
+    // Initialize: compute |X|, save signs
     let mut sums = _mm_setzero_ps();
     let chunks = x[..m]
         .chunks_exact_mut(4)
-        .zip(y[..m].chunks_exact_mut(4))
-        .zip(iy[..m].chunks_exact_mut(4))
         .zip(signy[..m].chunks_exact_mut(4));
-    for (((xc, yc), iyc), sc) in chunks {
+    for (xc, sc) in chunks {
         let x4 = loadu_ps(xc, 0);
         let s4 = _mm_cmplt_ps(x4, _mm_setzero_ps());
         // Get rid of the sign
         let x4 = _mm_andnot_ps(signmask, x4);
         sums = _mm_add_ps(sums, x4);
-        storeu_ps(yc, 0, _mm_setzero_ps());
-        storeu_si128(iyc, 0, _mm_setzero_si128());
         storeu_ps(xc, 0, x4);
         storeu_ps(sc, 0, s4);
     }
@@ -457,6 +410,9 @@ pub(crate) fn op_pvq_search_sse2_in(
         yy4 = _mm_add_ps(yy4, _mm_shuffle_ps(yy4, yy4, 0x4E));
         yy4 = _mm_add_ps(yy4, _mm_shuffle_ps(yy4, yy4, 0xB1));
         yy = _mm_cvtss_f32(yy4);
+    } else {
+        y[..m].fill(0.0);
+        iy[..m].fill(0);
     }
 
     // Sentinel values prevent SIMD overread from affecting results
@@ -476,6 +432,13 @@ pub(crate) fn op_pvq_search_sse2_in(
         pulses_left = 0;
     }
 
+    // Doubled pulses in each lane.
+    const PULSE: [[f32; 4]; 4] = [
+        [2.0, 0.0, 0.0, 0.0],
+        [0.0, 2.0, 0.0, 0.0],
+        [0.0, 0.0, 2.0, 0.0],
+        [0.0, 0.0, 0.0, 2.0],
+    ];
     // Greedy per-pulse search
     for _i in 0..pulses_left {
         yy += 1.0;
@@ -512,7 +475,10 @@ pub(crate) fn op_pvq_search_sse2_in(
 
         xy += x[best_id];
         yy += y[best_id];
-        y[best_id] += 2.0;
+        // The next search loads all four lanes, and that load would wait for a store of only one.
+        let lanes = best_id & !3;
+        let y4 = _mm_add_ps(loadu_ps(y, lanes), loadu_ps(&PULSE[best_id % 4], 0));
+        storeu_ps(y, lanes, y4);
         iy[best_id] += 1;
     }
 
@@ -534,7 +500,7 @@ pub(crate) fn op_pvq_search_sse2_in(
 /// The C version takes raw pointers with negative indexing; here we use explicit
 /// offsets into the buffer slices.
 #[target_feature(enable = "sse")]
-pub(crate) fn comb_filter_const_sse(
+pub fn comb_filter_const_sse(
     y: &mut [f32],
     y_start: usize,
     x: &[f32],
@@ -591,7 +557,7 @@ pub(crate) fn comb_filter_const_sse(
 
 /// SSE implementation of in-place `comb_filter_const`.
 #[target_feature(enable = "sse")]
-pub(crate) fn comb_filter_const_inplace_sse(
+pub fn comb_filter_const_inplace_sse(
     buf: &mut [f32],
     start: usize,
     t_i32: i32,

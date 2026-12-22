@@ -20,7 +20,7 @@ use crate::{
         quant_bands::E_MEANS,
         rate::{QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE, bits2pulses, get_pulses, pulses2bits},
         vq::{
-            PVQ_SCRATCH_LEN, PvqSearchScratch, alg_quant, alg_unquant, renormalise_vector,
+            PVQ_SCRATCH_LEN, PVQ_SEARCH_SCRATCH_LEN, alg_quant, alg_unquant, renormalise_vector,
             stereo_itheta,
         },
     },
@@ -37,7 +37,7 @@ pub const SPREAD_NORMAL: i32 = 2;
 pub const SPREAD_AGGRESSIVE: i32 = 3;
 
 /// Bins of the widest CELT band.
-const MAX_BAND: usize = 176;
+pub(crate) const MAX_BAND: usize = 176;
 /// Folding values of two channels below the last band. The widest range is bands 100 to 230 of the
 /// 96 kHz extension with QEXT, and bands 0 to 78 without it.
 #[cfg(feature = "qext")]
@@ -46,6 +46,9 @@ const MAX_NORM: usize = 2 * 8 * 130;
 const MAX_NORM: usize = 2 * 8 * 78;
 /// Scratch values [`quant_all_bands`] needs.
 pub const BAND_SCRATCH_LEN: usize = MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND;
+/// Scratch values [`quant_all_bands`] needs to encode.
+pub const BAND_ENCODE_SCRATCH_LEN: usize =
+    BAND_SCRATCH_LEN + PVQ_SEARCH_SCRATCH_LEN + ThetaRdoScratch::LEN;
 
 /// Band encoding/decoding context.
 ///
@@ -68,7 +71,7 @@ struct BandCtx<'a, 'b> {
     /// Scratch for the pulses of a partition, or for reordering the bins of a band.
     scratch: &'b mut [f32],
     /// Scratch for the PVQ searches, present only when encoding.
-    search_scratch: Option<&'b mut PvqSearchScratch>,
+    search_scratch: Option<&'b mut [f32]>,
     #[cfg(feature = "qext")]
     ext_ec: &'b mut EcCtx<'a>,
     #[cfg(feature = "qext")]
@@ -1967,29 +1970,42 @@ fn special_hybrid_folding(
 }
 
 /// Copies of a band, kept while the encoder tries both roundings of theta.
-struct ThetaRdoScratch {
-    x: [f32; MAX_BAND],
-    y: [f32; MAX_BAND],
-    x2: [f32; MAX_BAND],
-    y2: [f32; MAX_BAND],
-    norm2: [f32; MAX_BAND],
-    /// The packet bytes, at most 1275 of them.
-    bytes: [u8; 1280],
+struct ThetaRdoScratch<'a> {
+    x: &'a mut [f32],
+    y: &'a mut [f32],
+    x2: &'a mut [f32],
+    y2: &'a mut [f32],
+    norm2: &'a mut [f32],
+    bytes: &'a mut [u8],
     #[cfg(feature = "qext")]
-    ext_bytes: [u8; QEXT_PACKET_SIZE_CAP as usize],
+    ext_bytes: &'a mut [u8],
 }
 
-impl ThetaRdoScratch {
-    const fn new() -> Self {
+impl<'a> ThetaRdoScratch<'a> {
+    /// The floats that hold the packet bytes, at most 1275 of them.
+    const BYTES_LEN: usize = 1275usize.div_ceil(4);
+    #[cfg(feature = "qext")]
+    const EXT_BYTES_LEN: usize = (QEXT_PACKET_SIZE_CAP as usize).div_ceil(4);
+    #[cfg(not(feature = "qext"))]
+    const EXT_BYTES_LEN: usize = 0;
+    const LEN: usize = 5 * MAX_BAND + Self::BYTES_LEN + Self::EXT_BYTES_LEN;
+
+    fn new(scratch: &'a mut [f32]) -> Self {
+        let (x, scratch) = scratch.split_at_mut(MAX_BAND);
+        let (y, scratch) = scratch.split_at_mut(MAX_BAND);
+        let (x2, scratch) = scratch.split_at_mut(MAX_BAND);
+        let (y2, scratch) = scratch.split_at_mut(MAX_BAND);
+        let (norm2, scratch) = scratch.split_at_mut(MAX_BAND);
+        let (bytes, _ext_bytes) = scratch.split_at_mut(Self::BYTES_LEN);
         Self {
-            x: [0.0; MAX_BAND],
-            y: [0.0; MAX_BAND],
-            x2: [0.0; MAX_BAND],
-            y2: [0.0; MAX_BAND],
-            norm2: [0.0; MAX_BAND],
-            bytes: [0; 1280],
+            x,
+            y,
+            x2,
+            y2,
+            norm2,
+            bytes: bytemuck::cast_slice_mut(bytes),
             #[cfg(feature = "qext")]
-            ext_bytes: [0; QEXT_PACKET_SIZE_CAP as usize],
+            ext_bytes: bytemuck::cast_slice_mut(_ext_bytes),
         }
     }
 }
@@ -2020,7 +2036,8 @@ fn split_norm<'a>(
 
 /// Codes the residual of every band.
 ///
-/// `scratch` holds at least [`BAND_SCRATCH_LEN`] values, and its contents never affect the result.
+/// `scratch` holds at least [`BAND_SCRATCH_LEN`] values, or [`BAND_ENCODE_SCRATCH_LEN`] to encode,
+/// and its contents never affect the result.
 ///
 /// Upstream C: celt/bands.c:quant_all_bands
 #[inline]
@@ -2088,22 +2105,15 @@ pub fn quant_all_bands<'a>(
 
     let (norm, scratch) = scratch.split_at_mut(MAX_NORM);
     let (ctx_scratch, lowband_scratch) = scratch.split_at_mut(PVQ_SCRATCH_LEN);
-    let lowband_scratch = &mut lowband_scratch[..MAX_BAND];
+    let (lowband_scratch, encode_scratch) = lowband_scratch.split_at_mut(MAX_BAND);
     let (norm, norm2) = norm[..channels * norm_size].split_at_mut(norm_size);
 
-    let mut rdo_scratch;
-    let mut rdo = if theta_rdo != 0 {
-        rdo_scratch = ThetaRdoScratch::new();
-        Some(&mut rdo_scratch)
+    let (search_scratch, mut rdo) = if encode != 0 {
+        let (search, rdo) = encode_scratch.split_at_mut(PVQ_SEARCH_SCRATCH_LEN);
+        let rdo = (theta_rdo != 0).then(|| ThetaRdoScratch::new(rdo));
+        (Some(search), rdo)
     } else {
-        None
-    };
-    let mut search_scratch;
-    let search_scratch = if encode != 0 {
-        search_scratch = PvqSearchScratch::new();
-        Some(&mut search_scratch)
-    } else {
-        None
+        (None, None)
     };
 
     #[cfg(feature = "qext")]
