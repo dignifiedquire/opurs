@@ -49,8 +49,6 @@ use crate::{
 #[repr(C)]
 /// A codec state compressing mono or stereo audio into Opus packets.
 ///
-/// Upstream C: include/opus.h:OpusEncoder
-///
 /// # Examples
 ///
 /// ```
@@ -67,6 +65,8 @@ use crate::{
 /// assert!(len > 0);
 /// # Ok::<(), opurs::Error>(())
 /// ```
+///
+/// Upstream C: include/opus.h:OpusEncoder
 pub struct Encoder {
     pub(crate) silk_enc: silk_encoder,
     pub(crate) celt_enc: OpusCustomEncoder,

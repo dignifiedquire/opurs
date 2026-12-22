@@ -67,8 +67,6 @@ impl<'a> Input<'a> {
 #[repr(C)]
 /// A codec state decoding Opus packets into mono or stereo audio.
 ///
-/// Upstream C: include/opus.h:OpusDecoder
-///
 /// # Examples
 ///
 /// ```
@@ -92,6 +90,8 @@ impl<'a> Input<'a> {
 /// decoder.decode(Input::Packet(&packet[..len]), &mut pcm)?;
 /// # Ok::<(), opurs::Error>(())
 /// ```
+///
+/// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
     pub(crate) celt_dec: OpusCustomDecoder,
     pub(crate) silk_dec: silk_decoder,

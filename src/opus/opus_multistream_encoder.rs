@@ -94,8 +94,6 @@ impl ChannelSource<'_> {
 
 /// A codec state compressing the channels of a [`Layout`] into multistream Opus packets.
 ///
-/// Upstream C: include/opus_multistream.h:OpusMSEncoder
-///
 /// # Examples
 ///
 /// ```
@@ -116,6 +114,8 @@ impl ChannelSource<'_> {
 /// assert_eq!(samples, 960);
 /// # Ok::<(), opurs::Error>(())
 /// ```
+///
+/// Upstream C: include/opus_multistream.h:OpusMSEncoder
 #[derive(Clone)]
 pub struct Encoder {
     layout: Layout,

@@ -56,8 +56,6 @@ impl Dred {
 
 /// The RDOVAE model, and the parser for the redundancy in packet extensions.
 ///
-/// Upstream C: src/opus_decoder.c:OpusDREDDecoder
-///
 /// # Examples
 ///
 /// ```
@@ -96,6 +94,8 @@ impl Dred {
 /// # }
 /// # Ok::<(), opurs::Error>(())
 /// ```
+///
+/// Upstream C: src/opus_decoder.c:OpusDREDDecoder
 pub struct DredDecoder {
     pub(crate) model: Arc<RDOVAEDec>,
     pub(crate) loaded: bool,
