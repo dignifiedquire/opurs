@@ -80,6 +80,7 @@ pub fn opus_packet_extensions_count_ext(
 /// extensions, this is not always frame order.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_parse
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn opus_packet_extensions_parse(
     data: &[u8],
     max_extensions: i32,
@@ -164,6 +165,7 @@ pub fn opus_packet_extensions_parse_ext(
 /// Returns the number of bytes written, or a negative error code.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub fn opus_packet_extensions_generate(
     output: &mut [u8],
     extensions: &[OpusExtensionData],
