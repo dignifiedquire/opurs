@@ -169,7 +169,7 @@ fn measure(f: impl FnOnce()) -> Usage {
     }
 }
 
-/// An encoder configuration of the codec_comparison benchmark.
+/// An encoder configuration to measure.
 struct Config {
     label: &'static str,
     channels: Channels,
@@ -211,7 +211,7 @@ fn count_channels(channels: Channels) -> usize {
     }
 }
 
-/// Returns `frames` frames of the codec_comparison benchmark's test signal.
+/// Returns `frames` frames of a 440 Hz and a 1 kHz tone, the same in every channel.
 fn generate_pcm(frames: usize, channels: usize) -> Vec<i16> {
     let mut pcm = Vec::with_capacity(frames * FRAME_SIZE * channels);
     let mut phase1: f64 = 0.0;

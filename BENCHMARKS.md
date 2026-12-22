@@ -27,7 +27,9 @@ Debian and Arch the DNN features), which do not affect these benchmarks.
 
 - `codec_comparison` encodes and decodes 1 second of 48 kHz audio in 20 ms
   frames at complexity 10. Each time is a Criterion median (2 s warm-up, 8 s
-  measurement).
+  measurement). The tables below were measured with the earlier two-tone signal
+  at complexity 10, and `codec_comparison` now uses speech and music, so its
+  numbers do not compare with them.
 - Both sides use their default runtime SIMD dispatch, and C selects its highest
   level on every machine (AVX2 on both x86 hosts, NEON with DOTPROD on the M4).
   Neither side is built with `target-cpu`.
