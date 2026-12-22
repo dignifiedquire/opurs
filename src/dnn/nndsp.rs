@@ -23,7 +23,7 @@ pub(crate) const ADACOMB_MAX_OVERLAP_SIZE: usize = 40;
 
 pub(crate) const ADASHAPE_MAX_INPUT_DIM: usize = 512;
 pub(crate) const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
-#[allow(clippy::excessive_precision)] // Keep upstream numeric literal bit-exact.
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 const TENV_EPSILON: f32 = 1.52587890625e-05f32;
 
 /// Upstream C: dnn/nndsp.h:AdaConvState
@@ -37,7 +37,7 @@ pub struct AdaConvState {
 
 impl AdaConvState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = AdaConvState {
+    pub const ZERO: Self = Self {
         history: [0.0; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
         last_kernel: [0.0; ADACONV_MAX_KERNEL_SIZE
             * ADACONV_MAX_INPUT_CHANNELS
@@ -63,7 +63,7 @@ pub struct AdaCombState {
 
 impl AdaCombState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = AdaCombState {
+    pub const ZERO: Self = Self {
         history: [0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
         last_kernel: [0.0; ADACOMB_MAX_KERNEL_SIZE],
         last_global_gain: 0.0,
@@ -88,7 +88,7 @@ pub struct AdaShapeState {
 
 impl AdaShapeState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = AdaShapeState {
+    pub const ZERO: Self = Self {
         conv_alpha1f_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
         conv_alpha1t_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
         conv_alpha2_state: [0.0; ADASHAPE_MAX_FRAME_SIZE],
@@ -167,7 +167,7 @@ pub(crate) fn transform_gains(
 /// Adaptive convolution filter.
 ///
 /// Upstream C: dnn/nndsp.c:adaconv_process_frame
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn adaconv_process_frame(
     state: &mut AdaConvState,
     x_out: &mut [f32],
@@ -290,7 +290,7 @@ pub fn adaconv_process_frame(
 /// Adaptive comb filter.
 ///
 /// Upstream C: dnn/nndsp.c:adacomb_process_frame
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn adacomb_process_frame(
     state: &mut AdaCombState,
     x_out: &mut [f32],
@@ -409,7 +409,7 @@ pub fn adacomb_process_frame(
 /// Adaptive shaping filter.
 ///
 /// Upstream C: dnn/nndsp.c:adashape_process_frame
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn adashape_process_frame(
     state: &mut AdaShapeState,
     x_out: &mut [f32],

@@ -19,7 +19,7 @@ fn setup_tiers() -> Vec<(Arch, Float2Int16Fn)> {
     (0..=detected.level())
         .map(|level| {
             #[cfg(not(all(feature = "simd", target_arch = "aarch64")))]
-            let convert = celt_float2int16_c as Float2Int16Fn;
+            let convert: Float2Int16Fn = celt_float2int16_c;
             // SAFETY: C defines the table as a constant array that nothing writes.
             #[cfg(all(feature = "simd", target_arch = "aarch64"))]
             let convert = unsafe { CELT_FLOAT2INT16_IMPL[level as usize] };

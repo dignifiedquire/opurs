@@ -38,13 +38,11 @@ fn decode_fuzzer_crash_162fefed_does_not_panic() {
         let ch = config.channels();
         let channels = i32::from(ch);
 
-        let sample_rate = match SampleRate::try_from(fs) {
-            Ok(sr) => sr,
-            Err(_) => return,
+        let Ok(sample_rate) = SampleRate::try_from(fs) else {
+            return;
         };
-        let mut dec = match Decoder::new(sample_rate, ch) {
-            Ok(dec) => dec,
-            Err(_) => return,
+        let Ok(mut dec) = Decoder::new(sample_rate, ch) else {
+            return;
         };
         let mut pcm = vec![0i16; MAX_FRAME_SAMP as usize * channels as usize];
 

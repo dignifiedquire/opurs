@@ -16,7 +16,6 @@ use rand_core::Rng;
 use test_common::TestRng;
 
 /// Reference forward MDCT check: compare actual output with DCT-IV formula.
-#[allow(clippy::needless_range_loop)]
 fn check_forward(input: &[f32], output: &[f32], nfft: usize) -> f64 {
     let mut errpow = 0.0f64;
     let mut sigpow = 0.0f64;
@@ -38,7 +37,6 @@ fn check_forward(input: &[f32], output: &[f32], nfft: usize) -> f64 {
 }
 
 /// Reference inverse MDCT check: reconstruct time-domain from MDCT coefficients.
-#[allow(clippy::needless_range_loop)]
 fn check_inverse(input: &[f32], output: &[f32], nfft: usize) -> f64 {
     let mut errpow = 0.0f64;
     let mut sigpow = 0.0f64;

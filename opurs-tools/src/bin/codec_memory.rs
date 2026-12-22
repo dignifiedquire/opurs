@@ -263,7 +263,7 @@ fn create_c_encoder(config: &Config) -> *mut c::OpusEncoder {
             SAMPLE_RATE,
             i32::from(config.channels),
             i32::from(config.application),
-            &mut error,
+            &raw mut error,
         )
     };
     assert!(
@@ -386,8 +386,9 @@ fn print_per_call() -> Result<(), Error> {
         decoded?;
         let mut error = 0;
         // SAFETY: the arguments are valid creation parameters and `error` is a writable int.
-        let c_decoder =
-            unsafe { c::opus_decoder_create(SAMPLE_RATE, i32::from(config.channels), &mut error) };
+        let c_decoder = unsafe {
+            c::opus_decoder_create(SAMPLE_RATE, i32::from(config.channels), &raw mut error)
+        };
         assert!(
             !c_decoder.is_null() && error == 0,
             "C decoder creation failed"

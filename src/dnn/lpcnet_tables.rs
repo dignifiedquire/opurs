@@ -3,7 +3,7 @@
 //!
 //! Upstream C: `dnn/lpcnet_tables.c`
 
-#![allow(clippy::excessive_precision)] // Keep upstream numeric literals bit-exact.
+#![allow(clippy::excessive_precision, reason = "keeps the C literals")]
 
 use num_complex::Complex32;
 

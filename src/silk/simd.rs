@@ -137,7 +137,7 @@ pub(crate) fn silk_nsq_noise_shape_feedback_loop(
 /// SIMD-accelerated VQ_WMat_EC.
 /// Dispatches to SSE4.1 on x86, with scalar fallback.
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn silk_vq_wmat_ec(
     ind: &mut i8,
     res_nrg_q15: &mut i32,
@@ -224,7 +224,7 @@ pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
 
 /// Full-function nsq dispatch, matching upstream RTCD `silk_nsq`.
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
@@ -289,7 +289,7 @@ pub(crate) fn silk_nsq(
 
 /// Full-function nsq-del-dec dispatch, matching upstream RTCD `silk_nsq_del_dec`.
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
@@ -411,7 +411,7 @@ pub(crate) fn silk_nsq_del_dec(
 /// Run the SSE4.1 nsq del_dec scale_states.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
@@ -469,7 +469,7 @@ pub(crate) fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
 /// Run the AVX2 nsq del_dec complete outer function.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_avx2(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,
@@ -514,7 +514,7 @@ pub(crate) fn silk_nsq_del_dec_avx2(
 /// Run the SSE4.1 nsq del_dec inner quantizer.
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut super::structs::silk_nsq_state,
     ps_del_dec: &mut [super::nsq_del_dec::NSQ_del_dec_struct],
@@ -599,7 +599,7 @@ pub(crate) fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
 /// Run the aarch64 NEON nsq del_dec complete outer function.
 #[cfg(target_arch = "aarch64")]
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_neon(
     ps_enc_c: &super::structs::NsqConfig,
     nsq: &mut super::structs::silk_nsq_state,

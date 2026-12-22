@@ -31,14 +31,14 @@ fn bench_xcorr_kernel(c: &mut Criterion) {
                 let mut sum = [0.0f32; 4];
                 xcorr_kernel_scalar(&x[..n], &y, &mut sum, n);
                 black_box(sum)
-            })
+            });
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             b.iter(|| {
                 let mut sum = [0.0f32; 4];
                 xcorr_kernel(&x[..n], &y, &mut sum, n, arch);
                 black_box(sum)
-            })
+            });
         });
     }
     group.finish();
@@ -51,10 +51,10 @@ fn bench_celt_inner_prod(c: &mut Criterion) {
         let x = generate_signal(n, 42);
         let y = generate_signal(n, 123);
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
-            b.iter(|| black_box(celt_inner_prod_scalar(&x, &y, n)))
+            b.iter(|| black_box(celt_inner_prod_scalar(&x, &y, n)));
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
-            b.iter(|| black_box(celt_inner_prod(&x, &y, n, arch)))
+            b.iter(|| black_box(celt_inner_prod(&x, &y, n, arch)));
         });
     }
     group.finish();
@@ -68,10 +68,10 @@ fn bench_dual_inner_prod(c: &mut Criterion) {
         let y01 = generate_signal(n, 123);
         let y02 = generate_signal(n, 456);
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
-            b.iter(|| black_box(dual_inner_prod_scalar(&x, &y01, &y02, n)))
+            b.iter(|| black_box(dual_inner_prod_scalar(&x, &y01, &y02, n)));
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
-            b.iter(|| black_box(dual_inner_prod(&x, &y01, &y02, n, arch)))
+            b.iter(|| black_box(dual_inner_prod(&x, &y01, &y02, n, arch)));
         });
     }
     group.finish();
@@ -92,7 +92,7 @@ fn bench_celt_pitch_xcorr(c: &mut Criterion) {
                 b.iter(|| {
                     celt_pitch_xcorr_scalar(&x[..len], &y, &mut xcorr, len);
                     black_box(&xcorr);
-                })
+                });
             },
         );
         group.bench_with_input(
@@ -103,7 +103,7 @@ fn bench_celt_pitch_xcorr(c: &mut Criterion) {
                 b.iter(|| {
                     celt_pitch_xcorr(&x[..len], &y, &mut xcorr, len, arch);
                     black_box(&xcorr);
-                })
+                });
             },
         );
     }
@@ -134,7 +134,7 @@ fn bench_comb_filter_const(c: &mut Criterion) {
                     0.1,
                 );
                 black_box(&y);
-            })
+            });
         });
         #[cfg(feature = "simd")]
         group.bench_with_input(
@@ -157,7 +157,7 @@ fn bench_comb_filter_const(c: &mut Criterion) {
                         arch,
                     );
                     black_box(&y);
-                })
+                });
             },
         );
     }

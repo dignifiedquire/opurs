@@ -369,7 +369,7 @@ pub(crate) fn denormalise_bands(
 
 /// Upstream C: celt/bands.c:anti_collapse
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn anti_collapse(
     m: &OpusCustomMode,
     x_: &mut [f32],
@@ -512,7 +512,7 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, n: i32, _arch: Arch) {
 }
 
 /// Upstream C: celt/bands.c:spreading_decision
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn spreading_decision(
     m: &OpusCustomMode,
     x: &[f32],
@@ -736,7 +736,7 @@ fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, stereo: i32) -> i32 {
 /// arithmetic is confined to this function.
 /// Upstream C: celt/bands.c:compute_theta
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn compute_theta(
     ctx: &mut BandCtx<'_, '_>,
     sctx: &mut SplitCtx,
@@ -1512,7 +1512,7 @@ fn cubic_quant_partition(
 
 /// Upstream C: celt/bands.c:quant_band
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn quant_band(
     ctx: &mut BandCtx<'_, '_>,
     x: &mut [f32],
@@ -1669,7 +1669,7 @@ fn quant_band(
 }
 
 /// Upstream C: celt/bands.c:quant_band_stereo
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn quant_band_stereo(
     ctx: &mut BandCtx<'_, '_>,
     x: &mut [f32],
@@ -2069,7 +2069,7 @@ fn split_norm<'a>(
 ///
 /// Upstream C: celt/bands.c:quant_all_bands
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn quant_all_bands<'a>(
     encode: i32,
     m: &'a OpusCustomMode,

@@ -178,9 +178,9 @@ fn xcorr_inner_dual_comb_match_c_at_every_tier() {
                     y.as_ptr(),
                     y2.as_ptr(),
                     len as i32,
-                    &mut d1_c,
-                    &mut d2_c,
-                )
+                    &raw mut d1_c,
+                    &raw mut d2_c,
+                );
             };
             let (d1_r, d2_r) = dual_inner_prod(&x, &y, &y2, len, arch);
             assert_eq!(
@@ -213,7 +213,7 @@ fn xcorr_inner_dual_comb_match_c_at_every_tier() {
                     g10,
                     g11,
                     g12,
-                )
+                );
             };
             comb_filter_const(&mut out_r, 0, &src, x_start, t, n, g10, g11, g12, arch);
             for i in 0..n as usize {
@@ -239,7 +239,7 @@ fn xcorr_inner_dual_comb_match_c_at_every_tier() {
                     g10,
                     g11,
                     g12,
-                )
+                );
             };
             comb_filter_const_inplace(&mut buf_r, x_start, t, n, g10, g11, g12, arch);
             for i in x_start..x_start + n as usize {
@@ -278,7 +278,7 @@ fn pitch_xcorr_matches_c_at_every_tier() {
                         len as i32,
                         max_pitch as i32,
                         level as i32,
-                    )
+                    );
                 };
                 celt_pitch_xcorr(&x, &y, &mut out_r, len, arch);
                 for i in 0..max_pitch {

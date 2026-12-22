@@ -1,4 +1,3 @@
-#![allow(non_snake_case)]
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 extern crate opurs;
@@ -46,7 +45,7 @@ fn first_diff_frame(prediction: Prediction) -> Option<(usize, usize, usize)> {
             sample_rate,
             channels,
             OPUS_APPLICATION_RESTRICTED_LOWDELAY,
-            &mut c_err,
+            &raw mut c_err,
         )
     };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_err}");

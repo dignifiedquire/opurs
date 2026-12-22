@@ -163,19 +163,13 @@ pub fn silk_resampler_init(
             debug_assert!(false, "libopus: assert(0) called");
             return SILK_RESAMPLER_INVALID;
         }
-        let in_id = match rate_id(fs_hz_in) {
-            Some(v) => v,
-            None => {
-                debug_assert!(false, "libopus: assert(0) called");
-                return SILK_RESAMPLER_INVALID;
-            }
+        let Some(in_id) = rate_id(fs_hz_in) else {
+            debug_assert!(false, "libopus: assert(0) called");
+            return SILK_RESAMPLER_INVALID;
         };
-        let out_id = match rate_id(fs_hz_out) {
-            Some(v) => v,
-            None => {
-                debug_assert!(false, "libopus: assert(0) called");
-                return SILK_RESAMPLER_INVALID;
-            }
+        let Some(out_id) = rate_id(fs_hz_out) else {
+            debug_assert!(false, "libopus: assert(0) called");
+            return SILK_RESAMPLER_INVALID;
         };
         DELAY_MATRIX_ENC[in_id][out_id] as i32
     } else {
@@ -187,19 +181,13 @@ pub fn silk_resampler_init(
             debug_assert!(false, "libopus: assert(0) called");
             return SILK_RESAMPLER_INVALID;
         }
-        let in_id = match rate_id(fs_hz_in) {
-            Some(v) => v,
-            None => {
-                debug_assert!(false, "libopus: assert(0) called");
-                return SILK_RESAMPLER_INVALID;
-            }
+        let Some(in_id) = rate_id(fs_hz_in) else {
+            debug_assert!(false, "libopus: assert(0) called");
+            return SILK_RESAMPLER_INVALID;
         };
-        let out_id = match rate_id(fs_hz_out) {
-            Some(v) => v,
-            None => {
-                debug_assert!(false, "libopus: assert(0) called");
-                return SILK_RESAMPLER_INVALID;
-            }
+        let Some(out_id) = rate_id(fs_hz_out) else {
+            debug_assert!(false, "libopus: assert(0) called");
+            return SILK_RESAMPLER_INVALID;
         };
         DELAY_MATRIX_DEC[in_id][out_id] as i32
     };

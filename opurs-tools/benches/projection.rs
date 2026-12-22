@@ -87,10 +87,10 @@ fn create_c_encoder(channels: i32, bitrate: i32) -> (*mut c_void, i32, i32) {
             SAMPLE_RATE,
             channels,
             MAPPING_FAMILY_AMBISONICS,
-            &mut streams,
-            &mut coupled_streams,
+            &raw mut streams,
+            &raw mut coupled_streams,
             OPUS_APPLICATION_AUDIO,
-            &mut err as *mut _,
+            &raw mut err,
         )
     };
     assert!(!enc.is_null(), "c projection encoder create failed: {err}");
@@ -118,7 +118,7 @@ fn fetch_c_demixing_matrix(enc: *mut c_void) -> Vec<u8> {
         c_opus_projection_encoder_ctl(
             enc,
             OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST,
-            &mut matrix_size as *mut _,
+            &raw mut matrix_size,
         )
     };
     assert_eq!(ret, OPUS_OK, "c projection matrix size ctl failed");
@@ -164,7 +164,7 @@ fn create_c_decoder(prepared: &PreparedProjection) -> *mut c_void {
             prepared.coupled_streams,
             prepared.demixing_matrix.as_ptr() as *mut u8,
             prepared.demixing_matrix.len() as i32,
-            &mut err as *mut _,
+            &raw mut err,
         )
     };
     assert!(!dec.is_null(), "c projection decoder create failed: {err}");

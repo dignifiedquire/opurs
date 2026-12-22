@@ -4,7 +4,7 @@
 
 mod test_common;
 
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use opurs::{
     Application, Bitrate, Input, SampleRate, internals::MappingMatrix, multistream::MappingFamily,
@@ -42,7 +42,7 @@ fn test_guard() -> MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 fn res_to_i16(sample: f32) -> i16 {

@@ -58,6 +58,8 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
   (`opurs-tools/tests/packet_c_parity.rs`)
 - [x] Custom API (`custom::Encoder`, `custom::Decoder`) for the static
   modes. **lockstep** (`opurs-tools/tests/custom_c_parity.rs`)
+  - [x] `custom::Encoder::encode_float` returns `Error::BadArg` for a frame with
+    a NaN, where C built with hardening, its default, aborts. **unit**
   - [ ] Custom controls without an opurs setter: start and end band,
     prediction, stream channels, phase inversion, input clipping, LFE, and the
     getters
@@ -76,6 +78,8 @@ compared on one machine.
 | x86, x86_64 | 0 scalar, 1 SSE, 2 SSE2, 3 SSE4.1, 4 AVX2 | lockstep at every level |
 | aarch64 | 3 NEON, 4 DOTPROD | lockstep at 3 and 4. Upstream's aarch64 builds presume NEON and opurs always detects it, so levels 0 to 2 never run on aarch64; the scalar code is compared at x86 level 0 |
 | i686 | 0 to 4 | lockstep at every level against a gcc-built reference; vectors against a clang-built reference |
+
+Without the `simd` feature, the codec matches C at level 0. The DNN features do not on x86_64 and aarch64, because C selects its SSE2 or NEON kernels for them at compile time and has no scalar build there.
 
 ## Where the comparisons run
 

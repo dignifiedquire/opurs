@@ -79,14 +79,14 @@ pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch
 #[cfg(feature = "simd")]
 #[inline]
 pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
-    super::simd::xcorr_kernel(x, y, sum, len, arch)
+    super::simd::xcorr_kernel(x, y, sum, len, arch);
 }
 
 /// Dispatch wrapper for `xcorr_kernel` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, _arch: Arch) {
-    xcorr_kernel_scalar(x, y, sum, len)
+    xcorr_kernel_scalar(x, y, sum, len);
 }
 
 /// Returns the inner product of `x` and `y`.
@@ -102,14 +102,14 @@ pub fn celt_inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
 #[cfg(feature = "simd")]
 #[inline]
 pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
-    super::simd::celt_pitch_xcorr(x, y, xcorr, len, arch)
+    super::simd::celt_pitch_xcorr(x, y, xcorr, len, arch);
 }
 
 /// Dispatch wrapper for `celt_pitch_xcorr` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, _arch: Arch) {
-    celt_pitch_xcorr_scalar(x, y, xcorr, len)
+    celt_pitch_xcorr_scalar(x, y, xcorr, len);
 }
 
 /// Returns the inner products of the first `n` values of each pair of slices.
@@ -133,7 +133,10 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
 }
 
 /// Upstream C: celt/pitch.h:dual_inner_prod_c
-#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 #[inline]
 pub fn dual_inner_prod_scalar(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
     inner_prods_scalar([(x, y01), (x, y02)], n).into()

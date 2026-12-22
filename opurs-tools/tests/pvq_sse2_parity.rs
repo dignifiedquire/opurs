@@ -36,17 +36,16 @@ fn pvq_sse2_matches_c() {
                 opus_select_arch().capped(2),
             );
 
-            if yy_c.to_bits() != yy_r.to_bits() || iy_c[..n] != iy_r[..n] {
-                panic!(
-                    "mismatch n={n} k={k} yy_c={:#010x} yy_r={:#010x} first_iy_diff={:?}",
-                    yy_c.to_bits(),
-                    yy_r.to_bits(),
-                    iy_c[..n]
-                        .iter()
-                        .zip(iy_r[..n].iter())
-                        .position(|(a, b)| a != b)
-                );
-            }
+            assert!(
+                yy_c.to_bits() == yy_r.to_bits() && iy_c[..n] == iy_r[..n],
+                "mismatch n={n} k={k} yy_c={:#010x} yy_r={:#010x} first_iy_diff={:?}",
+                yy_c.to_bits(),
+                yy_r.to_bits(),
+                iy_c[..n]
+                    .iter()
+                    .zip(iy_r[..n].iter())
+                    .position(|(a, b)| a != b)
+            );
         }
     }
 }

@@ -18,9 +18,9 @@ pub enum Application {
 impl Application {
     pub fn into_opus(self) -> i32 {
         match self {
-            Application::Voip => OPUS_APPLICATION_VOIP,
-            Application::Audio => OPUS_APPLICATION_AUDIO,
-            Application::RestrictedLowDelay => OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+            Self::Voip => OPUS_APPLICATION_VOIP,
+            Self::Audio => OPUS_APPLICATION_AUDIO,
+            Self::RestrictedLowDelay => OPUS_APPLICATION_RESTRICTED_LOWDELAY,
         }
     }
 }
@@ -30,9 +30,9 @@ impl FromStr for Application {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "voip" => Ok(Application::Voip),
-            "audio" => Ok(Application::Audio),
-            "restricted-lowdelay" => Ok(Application::RestrictedLowDelay),
+            "voip" => Ok(Self::Voip),
+            "audio" => Ok(Self::Audio),
+            "restricted-lowdelay" => Ok(Self::RestrictedLowDelay),
             _ => Err("Unsupported application"),
         }
     }
@@ -57,12 +57,12 @@ impl FromStr for SampleRate {
             .map_err(|_| "Cannot parse the sample rate as number")?;
 
         match s {
-            96000 => Ok(SampleRate::R96000),
-            48000 => Ok(SampleRate::R48000),
-            24000 => Ok(SampleRate::R24000),
-            16000 => Ok(SampleRate::R16000),
-            12000 => Ok(SampleRate::R12000),
-            8000 => Ok(SampleRate::R8000),
+            96000 => Ok(Self::R96000),
+            48000 => Ok(Self::R48000),
+            24000 => Ok(Self::R24000),
+            16000 => Ok(Self::R16000),
+            12000 => Ok(Self::R12000),
+            8000 => Ok(Self::R8000),
             _ => Err("Unsupported sample rate"),
         }
     }
@@ -92,8 +92,8 @@ impl FromStr for Channels {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "1" => Ok(Channels::Mono),
-            "2" => Ok(Channels::Stereo),
+            "1" => Ok(Self::Mono),
+            "2" => Ok(Self::Stereo),
             _ => Err("Unsupported number of channels"),
         }
     }
@@ -120,11 +120,11 @@ pub enum Bandwidth {
 impl Bandwidth {
     pub fn into_opus(self) -> i32 {
         match self {
-            Bandwidth::Narrowband => OPUS_BANDWIDTH_NARROWBAND,
-            Bandwidth::Mediumband => OPUS_BANDWIDTH_MEDIUMBAND,
-            Bandwidth::Wideband => OPUS_BANDWIDTH_WIDEBAND,
-            Bandwidth::SuperWideband => OPUS_BANDWIDTH_SUPERWIDEBAND,
-            Bandwidth::Fullband => OPUS_BANDWIDTH_FULLBAND,
+            Self::Narrowband => OPUS_BANDWIDTH_NARROWBAND,
+            Self::Mediumband => OPUS_BANDWIDTH_MEDIUMBAND,
+            Self::Wideband => OPUS_BANDWIDTH_WIDEBAND,
+            Self::SuperWideband => OPUS_BANDWIDTH_SUPERWIDEBAND,
+            Self::Fullband => OPUS_BANDWIDTH_FULLBAND,
         }
     }
 }
@@ -134,11 +134,11 @@ impl FromStr for Bandwidth {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "NB" => Ok(Bandwidth::Narrowband),
-            "MB" => Ok(Bandwidth::Mediumband),
-            "WB" => Ok(Bandwidth::Wideband),
-            "SWB" => Ok(Bandwidth::SuperWideband),
-            "FB" => Ok(Bandwidth::Fullband),
+            "NB" => Ok(Self::Narrowband),
+            "MB" => Ok(Self::Mediumband),
+            "WB" => Ok(Self::Wideband),
+            "SWB" => Ok(Self::SuperWideband),
+            "FB" => Ok(Self::Fullband),
             _ => Err("Unsupported bandwidth"),
         }
     }
@@ -162,15 +162,15 @@ impl FrameSize {
     pub fn samples_for_rate(self, rate: SampleRate) -> usize {
         let rate: usize = rate.into();
         match self {
-            FrameSize::Ms2_5 => rate / 400,
-            FrameSize::Ms5 => rate / 200,
-            FrameSize::Ms10 => rate / 100,
-            FrameSize::Ms20 => rate / 50,
-            FrameSize::Ms40 => rate / 25,
-            FrameSize::Ms60 => 3 * rate / 50,
-            FrameSize::Ms80 => 4 * rate / 50,
-            FrameSize::Ms100 => 5 * rate / 50,
-            FrameSize::Ms120 => 6 * rate / 50,
+            Self::Ms2_5 => rate / 400,
+            Self::Ms5 => rate / 200,
+            Self::Ms10 => rate / 100,
+            Self::Ms20 => rate / 50,
+            Self::Ms40 => rate / 25,
+            Self::Ms60 => 3 * rate / 50,
+            Self::Ms80 => 4 * rate / 50,
+            Self::Ms100 => 5 * rate / 50,
+            Self::Ms120 => 6 * rate / 50,
         }
     }
 }
@@ -180,15 +180,15 @@ impl FromStr for FrameSize {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "2.5" => Ok(FrameSize::Ms2_5),
-            "5" => Ok(FrameSize::Ms5),
-            "10" => Ok(FrameSize::Ms10),
-            "20" => Ok(FrameSize::Ms20),
-            "40" => Ok(FrameSize::Ms40),
-            "60" => Ok(FrameSize::Ms60),
-            "80" => Ok(FrameSize::Ms80),
-            "100" => Ok(FrameSize::Ms100),
-            "120" => Ok(FrameSize::Ms120),
+            "2.5" => Ok(Self::Ms2_5),
+            "5" => Ok(Self::Ms5),
+            "10" => Ok(Self::Ms10),
+            "20" => Ok(Self::Ms20),
+            "40" => Ok(Self::Ms40),
+            "60" => Ok(Self::Ms60),
+            "80" => Ok(Self::Ms80),
+            "100" => Ok(Self::Ms100),
+            "120" => Ok(Self::Ms120),
             _ => Err("Unsupported frame size"),
         }
     }
@@ -215,17 +215,17 @@ impl FromStr for Complexity {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "0" => Ok(Complexity::C0),
-            "1" => Ok(Complexity::C1),
-            "2" => Ok(Complexity::C2),
-            "3" => Ok(Complexity::C3),
-            "4" => Ok(Complexity::C4),
-            "5" => Ok(Complexity::C5),
-            "6" => Ok(Complexity::C6),
-            "7" => Ok(Complexity::C7),
-            "8" => Ok(Complexity::C8),
-            "9" => Ok(Complexity::C9),
-            "10" => Ok(Complexity::C10),
+            "0" => Ok(Self::C0),
+            "1" => Ok(Self::C1),
+            "2" => Ok(Self::C2),
+            "3" => Ok(Self::C3),
+            "4" => Ok(Self::C4),
+            "5" => Ok(Self::C5),
+            "6" => Ok(Self::C6),
+            "7" => Ok(Self::C7),
+            "8" => Ok(Self::C8),
+            "9" => Ok(Self::C9),
+            "10" => Ok(Self::C10),
             _ => Err("Unknown complexity"),
         }
     }

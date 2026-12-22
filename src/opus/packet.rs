@@ -160,8 +160,8 @@ pub struct SoftClip {
 
 impl SoftClip {
     /// Creates a soft clipper for PCM of `channels` interleaved channels.
-    pub fn new(channels: usize) -> SoftClip {
-        SoftClip {
+    pub fn new(channels: usize) -> Self {
+        Self {
             mem: vec![0.0; channels],
         }
     }
@@ -498,7 +498,7 @@ impl<'a> Packet<'a> {
     /// Returns [`Error::InvalidPacket`] if `data` is not a valid packet.
     ///
     /// Upstream C: include/opus.h:opus_packet_parse
-    pub fn parse(data: &'a [u8]) -> Result<Packet<'a>> {
+    pub fn parse(data: &'a [u8]) -> Result<Self> {
         let mut toc = 0;
         let mut offsets = [0; MAX_FRAMES];
         let mut sizes = [0; MAX_FRAMES];

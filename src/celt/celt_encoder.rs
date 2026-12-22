@@ -241,7 +241,7 @@ impl OpusCustomEncoder {
         #[cfg(not(feature = "qext"))]
         let max_period = COMBFILTER_MAXPERIOD as usize;
 
-        let mut st = OpusCustomEncoder {
+        let mut st = Self {
             mode,
             channels,
             stream_channels: channels,
@@ -547,7 +547,6 @@ fn compute_mask_metrics<const C: usize>(
 /// Decides whether a frame codes as short blocks. `scratch` holds at least `len` values.
 ///
 /// Upstream C: celt/celt_encoder.c:transient_analysis
-#[allow(clippy::too_many_arguments)]
 pub fn transient_analysis(
     in_0: &[f32],
     len: i32,
@@ -897,7 +896,7 @@ const TF_LEVELS: usize = 5;
 /// `TF_LEVELS * MAX_BAND` values.
 ///
 /// Upstream C: celt/celt_encoder.c:tf_analysis
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn tf_analysis(
     m: &OpusCustomMode,
     len: i32,
@@ -1141,7 +1140,7 @@ fn tf_encode(
     }
 }
 /// Upstream C: celt/celt_encoder.c:alloc_trim_analysis
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn alloc_trim_analysis(
     m: &OpusCustomMode,
     x: &[f32],
@@ -1309,8 +1308,7 @@ fn stereo_analysis(m: &OpusCustomMode, x: &[f32], lm: i32, n0: i32) -> i32 {
         }
         i += 1;
     }
-    #[allow(clippy::approx_constant)]
-    // Intentional: C reference uses 0.707107, not exact 1/sqrt(2)
+    #[allow(clippy::approx_constant, reason = "C writes 1/sqrt(2) as 0.707107")]
     let frac_1_sqrt_2 = 0.707107f32;
     sum_ms *= frac_1_sqrt_2;
     thetas = 13;
@@ -1384,7 +1382,7 @@ fn median_of_3(x: &[f32]) -> f32 {
     }
 }
 /// Upstream C: celt/celt_encoder.c:dynalloc_analysis
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn dynalloc_analysis(
     band_log_e: &[f32],
     band_log_e2: &[f32],
@@ -1915,8 +1913,8 @@ fn tone_detect(
 /// `scratch` holds the values [`scratch_len`] counts for the prefilter.
 ///
 /// Upstream C: celt/celt_encoder.c:run_prefilter
-#[allow(clippy::approx_constant)]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::approx_constant, reason = "keeps the C literals")]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn run_prefilter(
     st: &mut OpusCustomEncoder,
     in_0: &mut [f32],
@@ -2220,7 +2218,7 @@ pub(crate) fn run_prefilter(
 /// coding context.
 ///
 /// Upstream C: celt/celt_encoder.c:compute_vbr
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn compute_vbr(
     mode: &OpusCustomMode,
     analysis: &AnalysisInfo,

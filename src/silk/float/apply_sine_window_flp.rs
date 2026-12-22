@@ -16,7 +16,7 @@ pub(super) struct SineSlope {
 
 impl SineSlope {
     /// Computes a slope from 0 to 1 for `win_type` 1, and from 1 to 0 for `win_type` 2.
-    pub(super) fn new(win_type: i32, length: usize) -> SineSlope {
+    pub(super) fn new(win_type: i32, length: usize) -> Self {
         debug_assert!(win_type == 1 || win_type == 2);
         debug_assert!(length & 3 == 0);
         let freq: f32 = PI / (length + 1) as f32;
@@ -37,7 +37,7 @@ impl SineSlope {
         }
         // Every other sine is a sum of two.
         let scales = array::from_fn(|k| if k % 2 == 0 { 0.5 } else { 1.0 });
-        SineSlope {
+        Self {
             scales,
             sines,
             length,

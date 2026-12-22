@@ -71,10 +71,10 @@ pub(crate) fn silk_rshift_round64(a: i64, shift: i32) -> i64 {
     }
 }
 
-/// Macro to convert floating-point constants to fixed-point
+/// Converts an `f64` constant to fixed point.
 macro_rules! SILK_FIX_CONST {
     ($c:expr, $Q:expr) => {
-        (($c as f64) * (1i64 << ($Q as i32)) as f64 + 0.5f64) as i32
+        ($c * (1i64 << $Q) as f64 + 0.5f64) as i32
     };
 }
 pub(crate) use SILK_FIX_CONST;

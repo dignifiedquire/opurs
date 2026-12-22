@@ -34,7 +34,7 @@ impl Decoder {
     /// Creates a decoder for the streams and channels of `layout`.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_create
-    pub fn new(sample_rate: SampleRate, layout: &Layout) -> Result<Decoder, Error> {
+    pub fn new(sample_rate: SampleRate, layout: &Layout) -> Result<Self, Error> {
         let mut decoders = Vec::with_capacity(layout.streams());
         for stream in 0..layout.streams() {
             let stream_channels = if stream < layout.coupled_streams() {
@@ -366,8 +366,8 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     pub fn complexity(&self) -> Complexity {
-        self.decoders.first().map_or(
-            Complexity::saturating_from(0),
+        self.decoders.first().map_or_else(
+            || Complexity::saturating_from(0),
             opus_decoder::Decoder::complexity,
         )
     }

@@ -240,7 +240,7 @@ fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
             padding.as_ptr(),
             padding.len() as i32,
             exts.as_mut_ptr(),
-            &mut nb_exts,
+            &raw mut nb_exts,
             nb_frames,
         )
     };
@@ -301,22 +301,22 @@ fn decode_qext_header_c(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
     // SAFETY: `dec` is a live local, `buf` has the length given here, and it outlives every use of
     // `dec`.
     unsafe {
-        c_ec_dec_init(&mut dec, buf.as_mut_ptr(), buf.len() as u32);
+        c_ec_dec_init(&raw mut dec, buf.as_mut_ptr(), buf.len() as u32);
     }
     // SAFETY: `dec` was initialized over `buf`, which is still live, and C reads no byte past the
     // length it was given.
-    let qext_end = if unsafe { c_ec_dec_bit_logp(&mut dec, 1) } != 0 {
+    let qext_end = if unsafe { c_ec_dec_bit_logp(&raw mut dec, 1) } != 0 {
         14
     } else {
         2
     };
     // SAFETY: `dec` was initialized over `buf`, which is still live, and C reads no byte past the
     // length it was given. The range is at least 3, and C requires more than 1.
-    let qext_intensity = unsafe { c_ec_dec_uint(&mut dec, (qext_end + 1) as u32) } as i32;
+    let qext_intensity = unsafe { c_ec_dec_uint(&raw mut dec, (qext_end + 1) as u32) } as i32;
     let qext_dual = if qext_intensity != 0 {
         // SAFETY: `dec` was initialized over `buf`, which is still live, and C reads no byte past
         // the length it was given.
-        unsafe { c_ec_dec_bit_logp(&mut dec, 1) }
+        unsafe { c_ec_dec_bit_logp(&raw mut dec, 1) }
     } else {
         0
     };
@@ -324,7 +324,7 @@ fn decode_qext_header_c(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
     let qext_intra = if tell + 3 <= payload.len() as i32 * 8 {
         // SAFETY: `dec` was initialized over `buf`, which is still live, and C reads no byte past
         // the length it was given.
-        unsafe { c_ec_dec_bit_logp(&mut dec, 3) }
+        unsafe { c_ec_dec_bit_logp(&raw mut dec, 3) }
     } else {
         0
     };
@@ -334,7 +334,7 @@ fn decode_qext_header_c(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
         qext_dual,
         qext_intra,
         // SAFETY: C only reads the live local `dec`.
-        unsafe { c_ec_tell_frac(&mut dec) } as i32,
+        unsafe { c_ec_tell_frac(&raw mut dec) } as i32,
         dec.rng,
     )
 }
@@ -356,7 +356,7 @@ fn decode_single_raw(
 fn decode_single_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
     let mut err = 0i32;
     // SAFETY: C validates every argument, and it writes its status into the live local `err`.
-    let dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &mut err as *mut _) };
+    let dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &raw mut err) };
     assert!(!dec.is_null(), "c decoder create failed: {err}");
     if extensions == Extensions::Disabled {
         // SAFETY: `dec` is a live C decoder, and this request reads exactly one `opus_int32`.
@@ -380,7 +380,7 @@ fn decode_single_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32
     let rng_ret =
         // SAFETY: `dec` is a live C decoder, and this request writes exactly one `opus_uint32` into
         // the live local `rng`.
-        unsafe { c_opus_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _) };
+        unsafe { c_opus_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &raw mut rng) };
     assert_eq!(rng_ret, 0, "c get final range failed: {rng_ret}");
     // SAFETY: `dec` is a live C decoder and is not used again.
     unsafe { c_opus_decoder_destroy(dec) };
@@ -422,7 +422,7 @@ fn decode_ms_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
     // SAFETY: C validates the counts before it reads the entries of `mapping`, one per channel, and
     // it writes its status into the live local `err`.
     let dec = unsafe {
-        c_opus_multistream_decoder_create(SAMPLE_RATE_96K, 2, 1, 1, mapping.as_ptr(), &mut err)
+        c_opus_multistream_decoder_create(SAMPLE_RATE_96K, 2, 1, 1, mapping.as_ptr(), &raw mut err)
     };
     assert!(!dec.is_null(), "c ms decoder create failed: {err}");
     if extensions == Extensions::Disabled {
@@ -449,9 +449,8 @@ fn decode_ms_c(packet: &[u8], extensions: Extensions) -> (i32, Vec<i16>, u32) {
     let mut rng = 0u32;
     // SAFETY: `dec` is a live C multistream decoder, and this request writes exactly one
     // `opus_uint32` into the live local `rng`.
-    let rng_ret = unsafe {
-        c_opus_multistream_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _)
-    };
+    let rng_ret =
+        unsafe { c_opus_multistream_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &raw mut rng) };
     assert_eq!(rng_ret, 0, "c ms get final range failed: {rng_ret}");
     // SAFETY: `dec` is a live C multistream decoder and is not used again.
     unsafe { c_opus_multistream_decoder_destroy(dec) };
@@ -545,7 +544,7 @@ fn decode_projection_c(
             coupled_streams,
             demixing.as_ptr(),
             demixing.len() as i32,
-            &mut err as *mut _,
+            &raw mut err,
         )
     };
     assert!(!dec.is_null(), "c projection decoder create failed: {err}");
@@ -575,9 +574,8 @@ fn decode_projection_c(
     let mut rng = 0u32;
     // SAFETY: `dec` is a live C projection decoder, and this request writes exactly one
     // `opus_uint32` into the live local `rng`.
-    let rng_ret = unsafe {
-        opus_projection_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &mut rng as *mut _)
-    };
+    let rng_ret =
+        unsafe { opus_projection_decoder_ctl(dec, OPUS_GET_FINAL_RANGE_REQUEST, &raw mut rng) };
     assert_eq!(rng_ret, 0, "c projection get final range failed: {rng_ret}");
     // SAFETY: `dec` is a live C projection decoder and is not used again.
     unsafe { opus_projection_decoder_destroy(dec) };
@@ -709,9 +707,8 @@ fn build_projection_packet_with_forced_qext(
 ) -> Option<Vec<u8>> {
     let pcm = quad_pcm(seed);
     let mut packet = vec![0u8; 6000];
-    let len = match enc.encode(&pcm, &mut packet) {
-        Ok(l) => l,
-        Err(_) => return None,
+    let Ok(len) = enc.encode(&pcm, &mut packet) else {
+        return None;
     };
     if len == 0 {
         return None;
@@ -757,7 +754,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
     let mut c_err = 0i32;
     let c_enc =
         // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
-        unsafe { c_opus_encoder_create(SAMPLE_RATE_96K, 2, OPUS_APPLICATION_AUDIO, &mut c_err) };
+        unsafe { c_opus_encoder_create(SAMPLE_RATE_96K, 2, OPUS_APPLICATION_AUDIO, &raw mut c_err) };
     assert!(!c_enc.is_null(), "c encoder create failed: {c_err}");
 
     for qext in [Qext::Disabled, Qext::Enabled, Qext::Disabled] {
@@ -778,7 +775,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
 
     let mut rust_dec = Decoder::new(SampleRate::Hz96000, Channels::Stereo).expect("decoder create");
     // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
-    let c_dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &mut c_err) };
+    let c_dec = unsafe { c_opus_decoder_create(SAMPLE_RATE_96K, 2, &raw mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
     for extensions in [
@@ -824,7 +821,7 @@ fn qext_and_ignore_extensions_ctl_get_path_matches_c() {
             1,
             mapping.as_ptr(),
             OPUS_APPLICATION_AUDIO,
-            &mut c_err,
+            &raw mut c_err,
         )
     };
     assert!(!c_ms_enc.is_null(), "c ms encoder create failed: {c_err}");
@@ -915,23 +912,19 @@ rust_qext_hdr={rust_hdr:?}, c_qext_hdr={c_hdr:?}",
                     pcm_with_ext == pcm_ignored,
                     pcm_with_ext == pcm_unpadded,
                     c_pcm_with_ext == c_pcm_ignore,
-                    qext_len = first_qext_payload(&packet).as_ref().map_or(0, |p| p.len()),
+                    qext_len = first_qext_payload(&packet).as_ref().map_or(0, Vec::len),
                     qext_head = first_qext_payload(&packet)
                         .map(|p| p.into_iter().take(16).collect::<Vec<_>>())
                         .unwrap_or_default(),
-                    c_qext_len = first_qext_payload_c(&packet)
-                        .as_ref()
-                        .map_or(0, |p| p.len()),
+                    c_qext_len = first_qext_payload_c(&packet).as_ref().map_or(0, Vec::len),
                     c_qext_head = first_qext_payload_c(&packet)
                         .map(|p| p.into_iter().take(16).collect::<Vec<_>>())
                         .unwrap_or_default(),
                     payloads_equal = first_qext_payload(&packet) == first_qext_payload_c(&packet),
                     rust_hdr = first_qext_payload(&packet)
-                        .map(|p| decode_qext_header_rust(&p))
-                        .unwrap_or((0, 0, 0, 0, 0, 0)),
+                        .map_or((0, 0, 0, 0, 0, 0), |p| decode_qext_header_rust(&p)),
                     c_hdr = first_qext_payload_c(&packet)
-                        .map(|p| decode_qext_header_c(&p))
-                        .unwrap_or((0, 0, 0, 0, 0, 0)),
+                        .map_or((0, 0, 0, 0, 0, 0), |p| decode_qext_header_c(&p)),
                 );
             }
             assert_eq!(rng_with_ext, c_rng_with_ext);
@@ -1138,11 +1131,10 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
             continue;
         }
 
-        let malformed = match find_malformed_extension_packet(&packet)
-            .or_else(|| mutate_extension_packet(&packet))
-        {
-            Some(m) => m,
-            None => continue,
+        let Some(malformed) =
+            find_malformed_extension_packet(&packet).or_else(|| mutate_extension_packet(&packet))
+        else {
+            continue;
         };
 
         let (ret_ignore, pcm_ignore, rng_ignore) =
@@ -1279,11 +1271,10 @@ fn malformed_qext_extensions_multistream_decode_path_is_deterministic() {
         assert!(len > 0, "multistream encode returned zero");
         packet.truncate(len);
 
-        let malformed = match find_malformed_extension_packet(&packet)
-            .or_else(|| mutate_extension_packet(&packet))
-        {
-            Some(m) => m,
-            None => continue,
+        let Some(malformed) =
+            find_malformed_extension_packet(&packet).or_else(|| mutate_extension_packet(&packet))
+        else {
+            continue;
         };
 
         let (ret_ignore, pcm_ignore_a, rng_ignore_a) =
@@ -1405,19 +1396,15 @@ fn malformed_qext_extensions_projection_decode_path_is_deterministic() {
     enc.set_qext(Qext::Enabled);
 
     for seed in 1..=100u32 {
-        let packet = match build_projection_packet_with_forced_qext(
-            &mut enc,
-            streams,
-            seed.wrapping_add(7000),
-        ) {
-            Some(p) => p,
-            None => continue,
+        let Some(packet) =
+            build_projection_packet_with_forced_qext(&mut enc, streams, seed.wrapping_add(7000))
+        else {
+            continue;
         };
-        let malformed = match find_malformed_extension_packet(&packet)
-            .or_else(|| mutate_extension_packet(&packet))
-        {
-            Some(m) => m,
-            None => continue,
+        let Some(malformed) =
+            find_malformed_extension_packet(&packet).or_else(|| mutate_extension_packet(&packet))
+        else {
+            continue;
         };
 
         let (ret_ignore, pcm_ignore_a, rng_ignore_a) = decode_projection_raw(
@@ -1549,7 +1536,7 @@ fn osce_bwe_ctl_get_path_matches_c() {
     let mut rust_dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder create");
     let mut c_err = 0i32;
     // SAFETY: C validates every argument, and it writes its status into the live local `c_err`.
-    let c_dec = unsafe { c_opus_decoder_create(48_000, 1, &mut c_err) };
+    let c_dec = unsafe { c_opus_decoder_create(48_000, 1, &raw mut c_err) };
     assert!(!c_dec.is_null(), "c decoder create failed: {c_err}");
 
     for bwe in [OsceBwe::Disabled, OsceBwe::Enabled, OsceBwe::Disabled] {

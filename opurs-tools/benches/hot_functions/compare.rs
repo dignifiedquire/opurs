@@ -34,11 +34,11 @@ pub(crate) fn compare<I, O: Clone + Debug>(
     let mut group = criterion.benchmark_group(name);
     let mut next = inputs.iter().cycle();
     group.bench_function(BenchmarkId::new("rust", label), |b| {
-        b.iter(|| call(&mut rust, next.next().unwrap(), &mut rust_output))
+        b.iter(|| call(&mut rust, next.next().unwrap(), &mut rust_output));
     });
     let mut next = inputs.iter().cycle();
     group.bench_function(BenchmarkId::new("c", label), |b| {
-        b.iter(|| call(&mut c, next.next().unwrap(), &mut c_output))
+        b.iter(|| call(&mut c, next.next().unwrap(), &mut c_output));
     });
     group.finish();
 }

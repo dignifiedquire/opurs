@@ -127,7 +127,7 @@ impl Case {
 struct CEncoder(NonNull<c::OpusEncoder>);
 
 impl CEncoder {
-    fn new(case: &Case, complexity: u8) -> CEncoder {
+    fn new(case: &Case, complexity: u8) -> Self {
         let mut error = 0;
         // SAFETY: the arguments are plain integers, and `error` outlives the call.
         let encoder = unsafe {
@@ -135,7 +135,7 @@ impl CEncoder {
                 48000,
                 case.channels as i32,
                 case.application as i32,
-                &mut error,
+                &raw mut error,
             )
         };
         let encoder = NonNull::new(encoder).expect("the C encoder is created");
@@ -148,7 +148,7 @@ impl CEncoder {
                 i32::from(complexity),
             );
         }
-        CEncoder(encoder)
+        Self(encoder)
     }
 
     fn encode(&mut self, frame: &[i16], out: &mut [u8]) -> i32 {
@@ -176,11 +176,11 @@ impl Drop for CEncoder {
 struct CDecoder(NonNull<c::OpusDecoder>);
 
 impl CDecoder {
-    fn new(channels: Channels) -> CDecoder {
+    fn new(channels: Channels) -> Self {
         let mut error = 0;
         // SAFETY: the arguments are plain integers, and `error` outlives the call.
-        let decoder = unsafe { c::opus_decoder_create(48000, channels as i32, &mut error) };
-        CDecoder(NonNull::new(decoder).expect("the C decoder is created"))
+        let decoder = unsafe { c::opus_decoder_create(48000, channels as i32, &raw mut error) };
+        Self(NonNull::new(decoder).expect("the C decoder is created"))
     }
 
     fn decode(&mut self, packet: &[u8], out: &mut [i16]) -> i32 {
@@ -222,7 +222,7 @@ fn bench_encode(c: &mut Criterion) {
                     for frame in pcm.chunks_exact(case.frame_len()) {
                         black_box(encoder.encode(frame, &mut out).unwrap());
                     }
-                })
+                });
             });
             group.bench_function(BenchmarkId::new("c", &label), |b| {
                 let mut encoder = CEncoder::new(case, complexity);
@@ -230,7 +230,7 @@ fn bench_encode(c: &mut Criterion) {
                     for frame in pcm.chunks_exact(case.frame_len()) {
                         assert!(black_box(encoder.encode(frame, &mut out)) > 0);
                     }
-                })
+                });
             });
         }
     }
@@ -250,7 +250,7 @@ fn bench_decode(c: &mut Criterion) {
                 for packet in &packets {
                     black_box(decoder.decode(Input::Packet(packet), &mut out).unwrap());
                 }
-            })
+            });
         });
         group.bench_function(BenchmarkId::new("c", case.label), |b| {
             let mut decoder = CDecoder::new(case.channels);
@@ -258,7 +258,7 @@ fn bench_decode(c: &mut Criterion) {
                 for packet in &packets {
                     assert!(black_box(decoder.decode(packet, &mut out)) > 0);
                 }
-            })
+            });
         });
     }
     group.finish();

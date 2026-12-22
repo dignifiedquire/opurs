@@ -75,7 +75,7 @@ pub fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i
 
 /// Upstream C: celt/rate.c:interp_bits2pulses
 #[inline]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn interp_bits2pulses(
     m: &OpusCustomMode,
     start: i32,
@@ -338,7 +338,7 @@ fn interp_bits2pulses(
 }
 
 /// Upstream C: celt/rate.c:clt_compute_allocation
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn clt_compute_allocation(
     m: &OpusCustomMode,
     start: i32,
@@ -618,7 +618,7 @@ fn median_of_5_val16(x: &[f32]) -> f32 {
 ///
 /// Upstream C: celt/rate.c:clt_compute_extra_allocation
 #[cfg(feature = "qext")]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn clt_compute_extra_allocation(
     m: &OpusCustomMode,
     qext_mode: Option<&OpusCustomMode>,

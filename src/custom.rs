@@ -50,11 +50,11 @@ impl Encoder {
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
-    pub fn new(rate: SampleRate, channels: Channels) -> Result<Encoder> {
+    pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt =
             OpusCustomEncoder::new(mode_rate(rate)?, i32::from(channels), opus_select_arch())
                 .map_err(Error::from_code)?;
-        Ok(Encoder {
+        Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
         })
@@ -76,8 +76,16 @@ impl Encoder {
 
     /// Encodes an `f32` frame as [`Encoder::encode`] does.
     ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `pcm` contains a NaN.
+    ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
+        // The encoder asserts that its spectrum holds no NaN.
+        if pcm.iter().any(|x| x.is_nan()) {
+            return Err(Error::BadArg);
+        }
         Self::encode_native(&mut self.celt, pcm, out)
     }
 
@@ -201,10 +209,10 @@ impl Decoder {
     /// Returns [`Error::BadArg`] unless `rate` is 48 kHz, or 96 kHz with the `qext` feature.
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
-    pub fn new(rate: SampleRate, channels: Channels) -> Result<Decoder> {
+    pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt =
             celt_decoder_init(mode_rate(rate)?, channels as usize).map_err(Error::from_code)?;
-        Ok(Decoder {
+        Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
         })
@@ -376,6 +384,49 @@ mod tests {
                 Decoder::new(rate, Channels::Mono).err(),
                 Some(Error::BadArg)
             );
+        }
+    }
+
+    #[test]
+    fn encode_float_rejects_nan_and_keeps_its_state() {
+        fn encode(encoder: &mut Encoder, pcm: &[f32]) -> Vec<u8> {
+            let mut out = [0; 1275];
+            let len = encoder.encode_float(pcm, &mut out).expect("valid frame");
+            out[..len].to_vec()
+        }
+
+        for channels in [Channels::Mono, Channels::Stereo] {
+            let frame_len = 960 * i32::from(channels) as usize;
+            let pcm: Vec<f32> = (0..2 * frame_len)
+                .map(|i| 0.5 * (0.05 * i as f32).sin())
+                .collect();
+            let (first, second) = pcm.split_at(frame_len);
+            for position in [0, frame_len / 2, frame_len - 1] {
+                let mut encoder = Encoder::new(SampleRate::Hz48000, channels).expect("48 kHz");
+                let mut reference = encoder.clone();
+                assert_eq!(encode(&mut encoder, first), encode(&mut reference, first));
+
+                let mut damaged = second.to_vec();
+                damaged[position] = f32::NAN;
+                assert_eq!(
+                    encoder.encode_float(&damaged, &mut [0; 1275]),
+                    Err(Error::BadArg)
+                );
+                assert_eq!(encode(&mut encoder, second), encode(&mut reference, second));
+                assert_eq!(encoder.final_range(), reference.final_range());
+            }
+        }
+    }
+
+    #[test]
+    fn encode_float_accepts_infinite_and_huge_samples() {
+        for channels in [Channels::Mono, Channels::Stereo] {
+            for sample in [f32::INFINITY, f32::NEG_INFINITY, f32::MAX, f32::MIN, 1e30] {
+                let mut encoder = Encoder::new(SampleRate::Hz48000, channels).expect("48 kHz");
+                let mut pcm = vec![0.0; 960 * i32::from(channels) as usize];
+                pcm[480] = sample;
+                assert!(encoder.encode_float(&pcm, &mut [0; 1275]).is_ok());
+            }
         }
     }
 

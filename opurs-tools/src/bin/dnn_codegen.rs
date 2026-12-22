@@ -56,7 +56,7 @@ struct ModelDesc {
     /// C source file this was generated from.
     c_source: &'static str,
     /// Feature gate for this module (used in generated file comment).
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "documents the feature that gates the module")]
     feature: &'static str,
     /// Function name for the array accessor.
     fn_name: &'static str,
