@@ -218,6 +218,7 @@ impl Decoder {
             }
         }
         let channels = i32::from(self.channels);
+        let arch = self.celt_dec.arch;
         self.decode_through_scratch(
             (frame_size * channels) as usize,
             |st, out| {
@@ -233,7 +234,7 @@ impl Decoder {
                     0,
                 )
             },
-            |out, ret| celt_float2int16(out, pcm, (ret * channels) as usize),
+            |out, ret| celt_float2int16(out, pcm, (ret * channels) as usize, arch),
         )
     }
 
@@ -725,8 +726,13 @@ fn opus_decode_frame(
     let mut i: i32;
     let mut silk_ret: i32;
     let mut celt_ret: i32 = 0;
-    // f2_5 * channels max: 240 * 2 = 480 (QEXT 96kHz stereo).
+    // The longest frames are 96 kHz stereo with QEXT, and 48 kHz stereo without it.
+    #[cfg(feature = "qext")]
     const MAX_F2_5_CH: usize = 480;
+    #[cfg(not(feature = "qext"))]
+    const MAX_F2_5_CH: usize = 240;
+    const MAX_F5_CH: usize = 2 * MAX_F2_5_CH;
+    const MAX_F10_CH: usize = 4 * MAX_F2_5_CH;
     // data_copy must be declared before dec so it outlives the borrow.
     // ec_dec_init requires &mut [u8]; decoder only reads from it.
     // Use stack buffer to avoid heap allocation. Max 1275 bytes per standard packet,
@@ -759,9 +765,6 @@ fn opus_decode_frame(
         error: 0,
     };
     let mut silk_frame_size: i32 = 0;
-
-    let mut pcm_transition_silk_size: i32;
-    let mut pcm_transition_celt_size: i32;
 
     let mut audiosize: i32;
     let mode: Option<Mode>;
@@ -845,8 +848,6 @@ fn opus_decode_frame(
         }
     }
     let celt_accum: i32 = (mode != Some(Mode::CeltOnly)) as i32;
-    pcm_transition_silk_size = 1;
-    pcm_transition_celt_size = 1;
     if data.is_some()
         && st.prev_mode.is_some()
         && (mode == Some(Mode::CeltOnly)
@@ -855,23 +856,14 @@ fn opus_decode_frame(
             || mode != Some(Mode::CeltOnly) && st.prev_mode == Some(Mode::CeltOnly))
     {
         transition = 1;
-        if mode == Some(Mode::CeltOnly) {
-            pcm_transition_celt_size = f5 * channels;
-        } else {
-            pcm_transition_silk_size = f5 * channels;
-        }
     }
-    // f5 * channels max: 480 * 2 = 960 (QEXT 96kHz stereo).
-    const MAX_F5_CH: usize = 960;
-    let vla = pcm_transition_celt_size as usize;
-    debug_assert!(vla <= MAX_F5_CH);
-    let mut pcm_transition_celt = [0.0f32; MAX_F5_CH];
+    let mut pcm_transition = None;
     if transition != 0 && mode == Some(Mode::CeltOnly) {
         // Upstream ignores the result of the transition frame.
         let _ = opus_decode_frame(
             st,
             None,
-            &mut pcm_transition_celt,
+            pcm_transition.insert([0.0f32; MAX_F5_CH]),
             if f5 < audiosize { f5 } else { audiosize },
             PacketPart::Audio,
             #[cfg(feature = "qext")]
@@ -886,17 +878,12 @@ fn opus_decode_frame(
     // In hybrid/SILK mode, SILK decodes directly into pcm (float).
     // If frame_size < f10, we need a temp buffer since SILK needs at least f10.
     let pcm_too_small = frame_size < f10;
-    let pcm_silk_size: i32 = if mode != Some(Mode::CeltOnly) && pcm_too_small {
-        f10 * channels
-    } else {
-        1
-    };
-    // f10 * channels max: 960 * 2 = 1920 (QEXT 96kHz stereo).
-    const MAX_F10_CH: usize = 1920;
-    let vla_0 = pcm_silk_size as usize;
-    debug_assert!(vla_0 <= MAX_F10_CH);
-    let mut pcm_silk = [0.0f32; MAX_F10_CH];
     if mode != Some(Mode::CeltOnly) {
+        let mut pcm_silk = if pcm_too_small {
+            Some([0.0f32; MAX_F10_CH])
+        } else {
+            None
+        };
         let mut decoded_samples: i32;
         let mut pcm_ptr_off: usize = 0;
         if st.prev_mode == Some(Mode::CeltOnly) {
@@ -967,10 +954,9 @@ fn opus_decode_frame(
         loop {
             let first_frame: i32 = (decoded_samples == 0) as i32;
             // SILK decodes into pcm directly, or pcm_silk if frame is too small
-            let silk_out: &mut [f32] = if pcm_too_small {
-                &mut pcm_silk[pcm_ptr_off..]
-            } else {
-                &mut pcm[pcm_ptr_off..]
+            let silk_out: &mut [f32] = match &mut pcm_silk {
+                Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
+                None => &mut pcm[pcm_ptr_off..],
             };
             silk_ret = silk_decode(
                 &mut st.silk_dec,
@@ -988,10 +974,9 @@ fn opus_decode_frame(
                 if lost_flag != 0 {
                     // Earlier sub-frames already filled the start of the frame.
                     silk_frame_size = frame_size - decoded_samples;
-                    let silk_out: &mut [f32] = if pcm_too_small {
-                        &mut pcm_silk[pcm_ptr_off..]
-                    } else {
-                        &mut pcm[pcm_ptr_off..]
+                    let silk_out: &mut [f32] = match &mut pcm_silk {
+                        Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
+                        None => &mut pcm[pcm_ptr_off..],
                     };
                     for s in silk_out[..(silk_frame_size * channels) as usize].iter_mut() {
                         *s = 0.;
@@ -1006,7 +991,7 @@ fn opus_decode_frame(
                 break;
             }
         }
-        if pcm_too_small {
+        if let Some(pcm_silk) = &pcm_silk {
             pcm[..(frame_size * channels) as usize]
                 .copy_from_slice(&pcm_silk[..(frame_size * channels) as usize]);
         }
@@ -1043,17 +1028,13 @@ fn opus_decode_frame(
     }
     if redundancy != 0 {
         transition = 0;
-        pcm_transition_silk_size = 1;
     }
-    let vla_1 = pcm_transition_silk_size as usize;
-    debug_assert!(vla_1 <= MAX_F5_CH);
-    let mut pcm_transition_silk = [0.0f32; MAX_F5_CH];
     if transition != 0 && mode != Some(Mode::CeltOnly) {
         // Upstream ignores the result of the transition frame.
         let _ = opus_decode_frame(
             st,
             None,
-            &mut pcm_transition_silk,
+            pcm_transition.insert([0.0f32; MAX_F5_CH]),
             if f5 < audiosize { f5 } else { audiosize },
             PacketPart::Audio,
             #[cfg(feature = "qext")]
@@ -1072,16 +1053,19 @@ fn opus_decode_frame(
         };
     }
     celt_dec.stream_channels = st.stream_channels as usize;
-    let redundant_audio_size: i32 = if redundancy != 0 { f5 * channels } else { 1 };
-    let vla_2 = redundant_audio_size as usize;
-    debug_assert!(vla_2 <= MAX_F5_CH);
-    let mut redundant_audio = [0.0f32; MAX_F5_CH];
-    if redundancy != 0 && celt_to_silk != 0 {
+    let mut redundant_audio = if redundancy != 0 {
+        Some([0.0f32; MAX_F5_CH])
+    } else {
+        None
+    };
+    if let Some(redundant_audio) = &mut redundant_audio
+        && celt_to_silk != 0
+    {
         celt_dec.start = 0;
         celt_decode_with_ec(
             celt_dec,
             Some(&data.unwrap()[len as usize..len as usize + redundancy_bytes as usize]),
-            &mut redundant_audio,
+            redundant_audio,
             f5,
             None,
             0,
@@ -1149,13 +1133,15 @@ fn opus_decode_frame(
     // SILK decodes into `pcm` and CELT accumulates on top of it, so nothing is mixed here.
     let celt_mode = celt_dec.mode;
     let window = &celt_mode.window;
-    if redundancy != 0 && celt_to_silk == 0 {
+    if let Some(redundant_audio) = &mut redundant_audio
+        && celt_to_silk == 0
+    {
         celt_dec.reset();
         celt_dec.start = 0;
         celt_decode_with_ec(
             celt_dec,
             Some(&data.unwrap()[len as usize..len as usize + redundancy_bytes as usize]),
-            &mut redundant_audio,
+            redundant_audio,
             f5,
             None,
             0,
@@ -1182,7 +1168,7 @@ fn opus_decode_frame(
             st.fs,
         );
     }
-    if redundancy != 0
+    if let Some(redundant_audio) = &redundant_audio
         && celt_to_silk != 0
         && (st.prev_mode != Some(Mode::SilkOnly) || st.prev_redundancy)
     {
@@ -1211,12 +1197,7 @@ fn opus_decode_frame(
             st.fs,
         );
     }
-    if transition != 0 {
-        let pcm_transition: &[f32] = if mode == Some(Mode::CeltOnly) {
-            &pcm_transition_celt
-        } else {
-            &pcm_transition_silk
-        };
+    if let Some(pcm_transition) = &pcm_transition {
         if audiosize >= f5 {
             let ch_f2_5 = (channels * f2_5) as usize;
             pcm[..ch_f2_5].copy_from_slice(&pcm_transition[..ch_f2_5]);
@@ -1704,6 +1685,7 @@ mod tests {
     use super::*;
     #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_LATENTS;
+    use crate::{Application, Bitrate, Encoder, celt::bands::celt_lcg_rand};
 
     #[test]
     fn decoder_is_send_and_sync() {
@@ -1730,6 +1712,57 @@ mod tests {
             dec.decode(Input::Lost, &mut [0; 2 * 100]),
             Err(Error::BadArg)
         );
+    }
+
+    #[test]
+    fn decode_ignores_stale_scratch() {
+        for (coded, rate, channels, frame_size) in [
+            (Channels::Stereo, SampleRate::Hz48000, Channels::Stereo, 960),
+            (Channels::Stereo, SampleRate::Hz48000, Channels::Stereo, 480),
+            (Channels::Stereo, SampleRate::Hz48000, Channels::Stereo, 120),
+            (Channels::Stereo, SampleRate::Hz16000, Channels::Mono, 960),
+            (Channels::Mono, SampleRate::Hz24000, Channels::Stereo, 960),
+            (Channels::Mono, SampleRate::Hz48000, Channels::Mono, 240),
+        ] {
+            let mut enc =
+                Encoder::new(SampleRate::Hz48000, coded, Application::Voip).expect("encoder");
+            let mut clean = Decoder::new(rate, channels).expect("decoder");
+            let mut stale = Decoder::new(rate, channels).expect("decoder");
+            let mut seed = 1;
+            let mut modes = Vec::new();
+            for i in 0..60 {
+                let bitrate = [12_000, 36_000, 128_000][i / 5 % 3];
+                enc.set_bitrate(Bitrate::try_from(bitrate).expect("bitrate"));
+                let input: Vec<f32> = (0..frame_size * coded as usize)
+                    .map(|_| {
+                        seed = celt_lcg_rand(seed);
+                        seed as i32 as f32 / 2.0f32.powi(33)
+                    })
+                    .collect();
+                let mut packet = [0; 1500];
+                let len = enc.encode_float(&input, &mut packet).expect("packet");
+                let input = if i % 7 == 6 {
+                    Input::Lost
+                } else {
+                    Input::Packet(&packet[..len])
+                };
+                let samples = frame_size * rate as usize / 48_000 * channels as usize;
+                let mut expected = vec![0.0; samples];
+                let mut actual = vec![0.0; samples];
+                stale.celt_dec.scratch.fill(f32::NAN);
+                assert_eq!(
+                    stale.decode_float(input, &mut actual),
+                    clean.decode_float(input, &mut expected)
+                );
+                assert_eq!(actual, expected, "packet {i} at {rate:?}");
+                modes.push(stale.mode);
+            }
+            if frame_size == 960 {
+                for mode in [Mode::SilkOnly, Mode::Hybrid, Mode::CeltOnly] {
+                    assert!(modes.contains(&Some(mode)), "no {mode:?} packet");
+                }
+            }
+        }
     }
 
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
