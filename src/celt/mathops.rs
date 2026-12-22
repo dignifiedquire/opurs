@@ -103,6 +103,14 @@ pub fn celt_atan2p_norm(y: f32, x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_maxabs16
 #[inline]
 pub fn celt_maxabs16(x: &[f32]) -> f32 {
+    // Integers order magnitudes as floats do, in any grouping, with every NaN above infinity.
+    let max = x
+        .iter()
+        .fold(0, |max, v| i32::max(max, v.abs().to_bits() as i32));
+    let max = f32::from_bits(max as u32);
+    if max > 0.0 {
+        return max;
+    }
     let mut maxval: f32 = 0.0;
     let mut minval: f32 = 0.0;
     // Upstream's MAX16 and MIN16 pick `v` whenever the comparison fails, which decides NaN and
@@ -213,4 +221,34 @@ pub fn celt_log2(x: f32) -> f32 {
 #[allow(clippy::approx_constant, clippy::excessive_precision)]
 pub fn celt_exp2(x: f32) -> f32 {
     (0.6931471805599453094_f64 * x as f64).exp() as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::celt_maxabs16;
+
+    #[test]
+    fn maxabs16_matches_upstream_macros_on_special_values() {
+        fn upstream(x: &[f32]) -> f32 {
+            let (mut max, mut min) = (0.0f32, 0.0f32);
+            for &v in x {
+                max = if max > v { max } else { v };
+                min = if min < v { min } else { v };
+            }
+            if max > -min { max } else { -min }
+        }
+
+        let mut x: Vec<f32> = (0..37).map(|i| (i * 7 % 11) as f32 - 6.0).collect();
+        assert_eq!(celt_maxabs16(&x), 6.0);
+        for special in [f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -9.0] {
+            for i in 0..x.len() {
+                let old = std::mem::replace(&mut x[i], special);
+                assert_eq!(celt_maxabs16(&x).to_bits(), upstream(&x).to_bits());
+                x[i] = old;
+            }
+        }
+        for x in [&[0.0, -0.0][..], &[-0.0, 0.0], &[]] {
+            assert_eq!(celt_maxabs16(x).to_bits(), upstream(x).to_bits());
+        }
+    }
 }
