@@ -539,7 +539,7 @@ mod test {
 
     #[test]
     fn columns_hold_the_values_of_the_rows() {
-        let mut u = [[0u64; 16]; 177];
+        let mut u = [[0u128; 16]; 177];
         u[0][0] = 1;
         u[1][1..].fill(1);
         for n in 2..u.len() {
@@ -553,7 +553,7 @@ mod test {
                     .get(n.min(k))
                     .is_some_and(|row| n.max(k) < row.len());
                 let expected = if is_in_rows { u[n][k] } else { u32::MAX.into() };
-                assert_eq!(u64::from(value), expected, "U({n}, {k})");
+                assert_eq!(u128::from(value), expected, "U({n}, {k})");
             }
         }
     }
