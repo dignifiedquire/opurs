@@ -19,7 +19,7 @@ implementation in `dnn/`. Provides three codec enhancements:
 ```
 dnn/
 ├── nnet.rs              # Core: WeightArray, parse_weights, write_weights, linear_init, conv2d_init
-├── weights.rs           # Weight loading API: compiled_weights(), load_weights()
+├── weights.rs           # Built-in weights and the models built from them (feature: builtin-weights)
 ├── vec.rs               # SIMD-free vector math (dot products, activations)
 ├── freq.rs              # Frequency-domain utilities (bark scale, DCT)
 ├── burg.rs              # Burg's method for LPC estimation
