@@ -160,7 +160,7 @@ pub struct DredSpan {
 ///
 /// Upstream C: dnn/dred_decoder.c:dred_decode_latents
 fn dred_decode_latents(
-    ec: &mut EcDec,
+    ec: &mut EcDec<'_>,
     x: &mut [f32],
     scale: &[u8],
     r: &[u8],
