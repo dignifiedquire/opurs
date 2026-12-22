@@ -8,8 +8,11 @@ use super::{
 };
 use crate::silk::{
     resampler::{RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams, SILK_RESAMPLER_MAX_FIR_ORDER},
-    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
+    sigproc_fix::{silk_rshift_round, silk_sat16},
 };
+
+/// The most fractions a filter of the first order interpolates between.
+const MAX_FIR_FRACS: usize = 3;
 
 #[derive(Copy, Clone)]
 pub struct ResamplerDownFirParams {
@@ -34,10 +37,56 @@ impl Default for ResamplerDownFirState {
     }
 }
 
+/// Computes an output from each window of `ORDER` samples, and returns the rest of `out`.
+///
+/// `filter` gets the window and the fractional part of its position in Q16.
+#[inline]
+fn downsample<'a, const ORDER: usize>(
+    mut out: &'a mut [i16],
+    buf: &[i32],
+    max_index_q16: i32,
+    index_increment_q16: i32,
+    filter: impl Fn(&[i32], i32) -> i32,
+) -> &'a mut [i16] {
+    let mut index_q16 = 0;
+    while index_q16 < max_index_q16 {
+        /* Integer part gives pointer to buffered input */
+        let window = &buf[(index_q16 >> 16) as usize..][..ORDER];
+        let res_q6 = filter(window, index_q16 & 0xffff);
+
+        /* Scale down, saturate and store in output array */
+        out[0] = silk_sat16(silk_rshift_round(res_q6, 6)) as i16;
+        out = &mut out[1..];
+
+        index_q16 += index_increment_q16;
+    }
+    out
+}
+
+/// Downsamples with a symmetric filter of twice `HALF_ORDER` taps.
+#[inline]
+fn downsample_symmetric<'a, const ORDER: usize, const HALF_ORDER: usize>(
+    out: &'a mut [i16],
+    buf: &[i32],
+    fir_coefs: &[i16],
+    max_index_q16: i32,
+    index_increment_q16: i32,
+) -> &'a mut [i16] {
+    // The products are 64 bits wide.
+    let coefs: [i64; HALF_ORDER] = std::array::from_fn(|tap| fir_coefs[tap] as i64);
+    downsample::<ORDER>(out, buf, max_index_q16, index_increment_q16, |window, _| {
+        let (first, last) = window.split_at(HALF_ORDER);
+        std::iter::zip(first, last.iter().rev())
+            .zip(&coefs)
+            .map(|((&first, &last), &coef)| (((first + last) as i64 * coef) >> 16) as i32)
+            .sum()
+    })
+}
+
 /// Upstream c: silk/resampler_private_down_FIR.c:silk_resampler_private_down_fir_interpol
 #[inline]
 fn silk_resampler_private_down_fir_interpol<'a>(
-    mut out: &'a mut [i16],
+    out: &'a mut [i16],
     buf: &[i32],
     fir_coefs: &[i16],
     fir_order: usize,
@@ -47,175 +96,52 @@ fn silk_resampler_private_down_fir_interpol<'a>(
 ) -> &'a mut [i16] {
     match fir_order {
         RESAMPLER_DOWN_ORDER_FIR0 => {
-            let mut index_q16 = 0;
-            while index_q16 < max_index_q16 {
-                /* Integer part gives pointer to buffered input */
-                let buf_ptr = &buf[(index_q16 >> 16) as usize..];
-
-                /* Fractional part gives interpolation coefficients */
-                let interpol_ind =
-                    (((index_q16 & 0xffff) as i64 * fir_fracs as i16 as i64) >> 16) as usize;
-
-                /* Inner product */
-                let interpol_ptr = &fir_coefs[(RESAMPLER_DOWN_ORDER_FIR0 / 2 * interpol_ind)..];
-                let mut res_q6 = ((buf_ptr[0] as i64 * interpol_ptr[0] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[1] as i64 * interpol_ptr[1] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[2] as i64 * interpol_ptr[2] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[3] as i64 * interpol_ptr[3] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[4] as i64 * interpol_ptr[4] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[5] as i64 * interpol_ptr[5] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[6] as i64 * interpol_ptr[6] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[7] as i64 * interpol_ptr[7] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[8] as i64 * interpol_ptr[8] as i64) >> 16) as i32;
-
-                let interpol_ptr = &fir_coefs
-                    [(RESAMPLER_DOWN_ORDER_FIR0 / 2 * (fir_fracs as usize - 1 - interpol_ind))..];
-                res_q6 += ((buf_ptr[17] as i64 * interpol_ptr[0] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[16] as i64 * interpol_ptr[1] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[15] as i64 * interpol_ptr[2] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[14] as i64 * interpol_ptr[3] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[13] as i64 * interpol_ptr[4] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[12] as i64 * interpol_ptr[5] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[11] as i64 * interpol_ptr[6] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[10] as i64 * interpol_ptr[7] as i64) >> 16) as i32;
-                res_q6 += ((buf_ptr[9] as i64 * interpol_ptr[8] as i64) >> 16) as i32;
-
-                /* Scale down, saturate and store in output array */
-                out[0] = (if (if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) > SILK_INT16_MAX
-                {
-                    SILK_INT16_MAX
-                } else if (if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) < SILK_INT16_MIN
-                {
-                    SILK_INT16_MIN
-                } else if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) as i16;
-                out = &mut out[1..];
-
-                index_q16 += index_increment_q16;
+            // Each fraction has both halves of its filter in one row. The second half is the first
+            // half of the opposite fraction, reversed.
+            const HALF_ORDER: usize = RESAMPLER_DOWN_ORDER_FIR0 / 2;
+            let mut filters = [[0i64; RESAMPLER_DOWN_ORDER_FIR0]; MAX_FIR_FRACS];
+            let filters = &mut filters[..fir_fracs as usize];
+            for (fraction, coefs) in fir_coefs[..filters.len() * HALF_ORDER]
+                .chunks_exact(HALF_ORDER)
+                .enumerate()
+            {
+                for (tap, &coef) in coefs.iter().enumerate() {
+                    filters[fraction][tap] = coef as i64;
+                    filters[filters.len() - 1 - fraction][RESAMPLER_DOWN_ORDER_FIR0 - 1 - tap] =
+                        coef as i64;
+                }
             }
+            downsample::<RESAMPLER_DOWN_ORDER_FIR0>(
+                out,
+                buf,
+                max_index_q16,
+                index_increment_q16,
+                |window, fraction_q16| {
+                    /* Fractional part gives interpolation coefficients */
+                    let interpol_ind = (fraction_q16 as i64 * fir_fracs as i64) >> 16;
+                    std::iter::zip(window, &filters[interpol_ind as usize])
+                        .map(|(&sample, &coef)| ((sample as i64 * coef) >> 16) as i32)
+                        .sum()
+                },
+            )
         }
-        RESAMPLER_DOWN_ORDER_FIR1 => {
-            let mut index_q16 = 0;
-            while index_q16 < max_index_q16 {
-                /* Integer part gives pointer to buffered input */
-                let buf_ptr = &buf[(index_q16 >> 16) as usize..];
-
-                let mut res_q6 =
-                    (((buf_ptr[0] + buf_ptr[23]) as i64 * fir_coefs[0] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[1] + buf_ptr[22]) as i64 * fir_coefs[1] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[2] + buf_ptr[21]) as i64 * fir_coefs[2] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[3] + buf_ptr[20]) as i64 * fir_coefs[3] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[4] + buf_ptr[19]) as i64 * fir_coefs[4] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[5] + buf_ptr[18]) as i64 * fir_coefs[5] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[6] + buf_ptr[17]) as i64 * fir_coefs[6] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[7] + buf_ptr[16]) as i64 * fir_coefs[7] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[8] + buf_ptr[15]) as i64 * fir_coefs[8] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[9] + buf_ptr[14]) as i64 * fir_coefs[9] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[10] + buf_ptr[13]) as i64 * fir_coefs[10] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[11] + buf_ptr[12]) as i64 * fir_coefs[11] as i64) >> 16) as i32;
-
-                out[0] = (if (if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) > SILK_INT16_MAX
-                {
-                    SILK_INT16_MAX
-                } else if (if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) < SILK_INT16_MIN
-                {
-                    SILK_INT16_MIN
-                } else if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) as i16;
-                out = &mut out[1..];
-
-                index_q16 += index_increment_q16;
-            }
-        }
-        RESAMPLER_DOWN_ORDER_FIR2 => {
-            let mut index_q16 = 0;
-            while index_q16 < max_index_q16 {
-                /* Integer part gives pointer to buffered input */
-                let buf_ptr = &buf[(index_q16 >> 16) as usize..];
-
-                let mut res_q6 =
-                    (((buf_ptr[0] + buf_ptr[35]) as i64 * fir_coefs[0] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[1] + buf_ptr[34]) as i64 * fir_coefs[1] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[2] + buf_ptr[33]) as i64 * fir_coefs[2] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[3] + buf_ptr[32]) as i64 * fir_coefs[3] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[4] + buf_ptr[31]) as i64 * fir_coefs[4] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[5] + buf_ptr[30]) as i64 * fir_coefs[5] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[6] + buf_ptr[29]) as i64 * fir_coefs[6] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[7] + buf_ptr[28]) as i64 * fir_coefs[7] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[8] + buf_ptr[27]) as i64 * fir_coefs[8] as i64) >> 16) as i32;
-                res_q6 += (((buf_ptr[9] + buf_ptr[26]) as i64 * fir_coefs[9] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[10] + buf_ptr[25]) as i64 * fir_coefs[10] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[11] + buf_ptr[24]) as i64 * fir_coefs[11] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[12] + buf_ptr[23]) as i64 * fir_coefs[12] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[13] + buf_ptr[22]) as i64 * fir_coefs[13] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[14] + buf_ptr[21]) as i64 * fir_coefs[14] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[15] + buf_ptr[20]) as i64 * fir_coefs[15] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[16] + buf_ptr[19]) as i64 * fir_coefs[16] as i64) >> 16) as i32;
-                res_q6 +=
-                    (((buf_ptr[17] + buf_ptr[18]) as i64 * fir_coefs[17] as i64) >> 16) as i32;
-
-                out[0] = (if (if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) > SILK_INT16_MAX
-                {
-                    SILK_INT16_MAX
-                } else if (if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) < SILK_INT16_MIN
-                {
-                    SILK_INT16_MIN
-                } else if 6 == 1 {
-                    (res_q6 >> 1) + (res_q6 & 1)
-                } else {
-                    ((res_q6 >> (6 - 1)) + 1) >> 1
-                }) as i16;
-                out = &mut out[1..];
-
-                index_q16 += index_increment_q16;
-            }
-        }
+        RESAMPLER_DOWN_ORDER_FIR1 => downsample_symmetric::<
+            RESAMPLER_DOWN_ORDER_FIR1,
+            { RESAMPLER_DOWN_ORDER_FIR1 / 2 },
+        >(
+            out, buf, fir_coefs, max_index_q16, index_increment_q16
+        ),
+        RESAMPLER_DOWN_ORDER_FIR2 => downsample_symmetric::<
+            RESAMPLER_DOWN_ORDER_FIR2,
+            { RESAMPLER_DOWN_ORDER_FIR2 / 2 },
+        >(
+            out, buf, fir_coefs, max_index_q16, index_increment_q16
+        ),
         _ => {
             debug_assert!(false, "libopus: assert(0) called");
-            return out;
+            out
         }
     }
-
-    out
 }
 
 /// The filter's history followed by a batch of input samples.
