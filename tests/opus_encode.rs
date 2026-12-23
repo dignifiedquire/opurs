@@ -683,13 +683,9 @@ fn fuzz_encoder_settings(num_encoders: i32, num_setting_changes: i32, rng: &mut 
     let use_dtx: [i32; 2] = [0, 1];
     let frame_sizes_ms_x2: [i32; 9] = [5, 10, 20, 40, 80, 120, 160, 200, 240];
 
-    // Helper to pick random element using sizeof-based indexing (matching upstream)
     macro_rules! pick {
         ($arr:expr) => {
-            $arr[(rng.next_u32() as u64).wrapping_rem(
-                (::core::mem::size_of_val(&$arr) as u64)
-                    .wrapping_div(::core::mem::size_of::<i32>() as u64),
-            ) as usize]
+            $arr[rng.next_u32() as usize % $arr.len()]
         };
     }
 
