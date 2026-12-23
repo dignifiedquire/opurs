@@ -37,10 +37,10 @@ pub(crate) fn silk_smultt(a32: i32, b32: i32) -> i32 {
 #[inline]
 #[must_use]
 pub(crate) fn silk_sat16(a: i32) -> i32 {
-    if a > i16::MAX as i32 {
-        i16::MAX as i32
-    } else if a < i16::MIN as i32 {
-        i16::MIN as i32
+    if a > i32::from(i16::MAX) {
+        i32::from(i16::MAX)
+    } else if a < i32::from(i16::MIN) {
+        i32::from(i16::MIN)
     } else {
         a
     }
@@ -159,5 +159,5 @@ pub(crate) fn silk_rand(seed: i32) -> i32 {
 #[inline]
 #[must_use]
 pub(crate) fn silk_smmul(a32: i32, b32: i32) -> i32 {
-    ((a32 as i64 * b32 as i64) >> 32) as i32
+    ((i64::from(a32) * i64::from(b32)) >> 32) as i32
 }

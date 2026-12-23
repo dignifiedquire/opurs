@@ -31,7 +31,7 @@ pub(crate) fn silk_short2float_array(out: &mut [f32], input: &[i16]) {
     assert_eq!(length, input.len());
 
     for k in (0..length).rev() {
-        out[k] = input[k] as f32;
+        out[k] = f32::from(input[k]);
     }
 }
 
@@ -46,5 +46,5 @@ pub(crate) fn silk_log2(x: f64) -> f32 {
 #[inline]
 #[must_use]
 pub(crate) fn silk_sigmoid(x: f32) -> f32 {
-    (1.0f64 / (1.0f64 + (-x as f64).exp())) as f32
+    (1.0f64 / (1.0f64 + f64::from(-x).exp())) as f32
 }

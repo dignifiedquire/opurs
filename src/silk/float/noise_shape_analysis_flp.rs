@@ -184,25 +184,25 @@ pub(crate) fn silk_noise_shape_analysis_flp(
             * b
             * b;
     }
-    if ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
+    if i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
         snr_adj_d_b += HARM_SNR_INCR_DB * ps_enc.ltpcorr;
     } else {
         snr_adj_d_b += (-0.4f32 * ps_enc.s_cmn.snr_d_b_q7 as f32 * (1_f32 / 128.0f32) + 6.0f32)
             * (1.0f32 - ps_enc_ctrl.input_quality);
     }
-    if ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
+    if i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
         ps_enc.s_cmn.indices.quant_offset_type = 0;
     } else {
         n_samples = 2 * ps_enc.s_cmn.fs_k_hz;
         energy_variation = 0.0f32;
         log_energy_prev = 0.0f32;
-        n_segs = 5 * ps_enc.s_cmn.nb_subfr as i16 as i32 / 2;
+        n_segs = 5 * i32::from(ps_enc.s_cmn.nb_subfr as i16) / 2;
         k = 0;
         while k < n_segs {
             nrg = n_samples as f32
                 + silk_energy_flp(&pitch_res[pitch_res_off..pitch_res_off + n_samples as usize])
                     as f32;
-            log_energy = silk_log2(nrg as f64);
+            log_energy = silk_log2(f64::from(nrg));
             if k > 0 {
                 energy_variation += (log_energy - log_energy_prev).abs();
             }
@@ -305,7 +305,7 @@ pub(crate) fn silk_noise_shape_analysis_flp(
                 * (ps_enc.s_cmn.input_quality_bands_q15[0_usize] as f32 * (1.0f32 / 32768.0f32)
                     - 1.0f32));
     strength *= ps_enc.s_cmn.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-    let tilt: f32 = if ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
+    let tilt: f32 = if i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
         k = 0;
         while k < ps_enc.s_cmn.nb_subfr as i32 {
             b = 0.2f32 / ps_enc.s_cmn.fs_k_hz as f32
@@ -331,7 +331,7 @@ pub(crate) fn silk_noise_shape_analysis_flp(
         }
         -HP_NOISE_COEF
     };
-    if USE_HARM_SHAPING != 0 && ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
+    if USE_HARM_SHAPING != 0 && i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
         harm_shape_gain = HARMONIC_SHAPING;
         harm_shape_gain += HIGH_RATE_OR_LOW_QUALITY_HARMONIC_SHAPING
             * (1.0f32 - (1.0f32 - ps_enc_ctrl.coding_quality) * ps_enc_ctrl.input_quality);

@@ -436,7 +436,7 @@ fn test_decoder_fuzz() {
 
     for i in 0..4096 {
         let mut expected = [0i32; NUM_DECODERS];
-        packet[0] = (modes[i] as i32 * 4) as u8;
+        packet[0] = (i32::from(modes[i]) * 4) as u8;
 
         for t in 0..NUM_DECODERS {
             expected[t] = res_to_i32(decoders[t].nb_samples(&packet[..plen as usize]));
@@ -504,7 +504,7 @@ fn test_decoder_fuzz() {
     let t = (TestRng::new(TEST_SEED).next_u32() & 3) as usize;
 
     for i in 0..4096 {
-        packet[0] = (modes[i] as i32 * 4) as u8;
+        packet[0] = (i32::from(modes[i]) * 4) as u8;
         let expected = res_to_i32(decoders[t].nb_samples(&packet[..plen as usize]));
 
         for _ in 0..10 {

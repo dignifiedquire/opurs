@@ -1146,9 +1146,9 @@ fn test_adacomb_intermediates() {
     }
 
     // Step 4: transformed gains
-    let gain_exp = ((LACE_CF1_LOG_GAIN_LIMIT - rust_gain[0]) as f64).exp() as f32;
+    let gain_exp = f64::from(LACE_CF1_LOG_GAIN_LIMIT - rust_gain[0]).exp() as f32;
     let ggain_exp =
-        ((LACE_CF1_FILTER_GAIN_A * rust_ggain[0] + LACE_CF1_FILTER_GAIN_B) as f64).exp() as f32;
+        f64::from(LACE_CF1_FILTER_GAIN_A * rust_ggain[0] + LACE_CF1_FILTER_GAIN_B).exp() as f32;
     if gain_exp != c_buf[18] {
         diffs.push(format!(
             "  gain_exp: rust=0x{:08x} c=0x{:08x}",

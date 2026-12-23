@@ -62,66 +62,77 @@ pub(crate) fn silk_nlsf_del_dec_quant(
     _i = -NLSF_QUANT_MAX_AMPLITUDE_EXT;
     while _i < NLSF_QUANT_MAX_AMPLITUDE_EXT {
         out0_q10 = ((_i as u32) << 10) as i32 as i16;
-        out1_q10 = (out0_q10 as i32 + 1024) as i16;
+        out1_q10 = (i32::from(out0_q10) + 1024) as i16;
         if _i > 0 {
-            out0_q10 = (out0_q10 as i32 - (0.1f64 * ((1) << 10) as f64 + 0.5f64) as i32) as i16;
-            out1_q10 = (out1_q10 as i32 - (0.1f64 * ((1) << 10) as f64 + 0.5f64) as i32) as i16;
+            out0_q10 =
+                (i32::from(out0_q10) - (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
+            out1_q10 =
+                (i32::from(out1_q10) - (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
         } else if _i == 0 {
-            out1_q10 = (out1_q10 as i32 - (0.1f64 * ((1) << 10) as f64 + 0.5f64) as i32) as i16;
+            out1_q10 =
+                (i32::from(out1_q10) - (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
         } else if _i == -1 {
-            out0_q10 = (out0_q10 as i32 + (0.1f64 * ((1) << 10) as f64 + 0.5f64) as i32) as i16;
+            out0_q10 =
+                (i32::from(out0_q10) + (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
         } else {
-            out0_q10 = (out0_q10 as i32 + (0.1f64 * ((1) << 10) as f64 + 0.5f64) as i32) as i16;
-            out1_q10 = (out1_q10 as i32 + (0.1f64 * ((1) << 10) as f64 + 0.5f64) as i32) as i16;
+            out0_q10 =
+                (i32::from(out0_q10) + (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
+            out1_q10 =
+                (i32::from(out1_q10) + (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
         }
         out0_q10_table[(_i + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize] =
-            (out0_q10 as i32 * quant_step_size_q16 as i16 as i32) >> 16;
+            (i32::from(out0_q10) * i32::from(quant_step_size_q16 as i16)) >> 16;
         out1_q10_table[(_i + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize] =
-            (out1_q10 as i32 * quant_step_size_q16 as i16 as i32) >> 16;
+            (i32::from(out1_q10) * i32::from(quant_step_size_q16 as i16)) >> 16;
         _i += 1;
     }
     n_states = 1;
     rd_q25[0_usize] = 0;
     prev_out_q10[0_usize] = 0;
-    _i = order as i32 - 1;
+    _i = i32::from(order) - 1;
     while _i >= 0 {
         let mut rates_q5 = OUTER_RATES_Q5;
         let inner_rates_q5 = &ec_rates_q5[ec_ix[_i as usize] as usize..][1..8];
         for (rate_q5, &inner_rate_q5) in rates_q5[7..14].iter_mut().zip(inner_rates_q5) {
-            *rate_q5 = inner_rate_q5 as i16;
+            *rate_q5 = i16::from(inner_rate_q5);
         }
-        in_q10 = x_q10[_i as usize] as i32;
+        in_q10 = i32::from(x_q10[_i as usize]);
         j = 0;
         while j < n_states {
-            pred_q10 =
-                (pred_coef_q8[_i as usize] as i16 as i32 * prev_out_q10[j as usize] as i32) >> 8;
+            pred_q10 = (i32::from(i16::from(pred_coef_q8[_i as usize]))
+                * i32::from(prev_out_q10[j as usize]))
+                >> 8;
             res_q10 = in_q10 - pred_q10;
-            ind_tmp = (inv_quant_step_size_q6 as i32 * res_q10 as i16 as i32) >> 16;
+            ind_tmp = (i32::from(inv_quant_step_size_q6) * i32::from(res_q10 as i16)) >> 16;
             ind_tmp = ind_tmp.clamp(-(10), 10 - 1);
             ind[j as usize][_i as usize] = ind_tmp as i8;
             let level = (ind_tmp + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize;
-            out0_q10 = (out0_q10_table[level] as i16 as i32 + pred_q10) as i16;
-            out1_q10 = (out1_q10_table[level] as i16 as i32 + pred_q10) as i16;
+            out0_q10 = (i32::from(out0_q10_table[level] as i16) + pred_q10) as i16;
+            out1_q10 = (i32::from(out1_q10_table[level] as i16) + pred_q10) as i16;
             prev_out_q10[j as usize] = out0_q10;
             prev_out_q10[(j + n_states) as usize] = out1_q10;
-            rate0_q5 = rates_q5[level] as i32;
-            rate1_q5 = rates_q5[level + 1] as i32;
+            rate0_q5 = i32::from(rates_q5[level]);
+            rate1_q5 = i32::from(rates_q5[level + 1]);
             rd_tmp_q25 = rd_q25[j as usize];
-            diff_q10 = in_q10 - out0_q10 as i32;
+            diff_q10 = in_q10 - i32::from(out0_q10);
             rd_q25[j as usize] = rd_tmp_q25
-                + diff_q10 as i16 as i32 * diff_q10 as i16 as i32 * w_q5[_i as usize] as i32
-                + mu_q20 as i16 as i32 * rate0_q5 as i16 as i32;
-            diff_q10 = in_q10 - out1_q10 as i32;
+                + i32::from(diff_q10 as i16)
+                    * i32::from(diff_q10 as i16)
+                    * i32::from(w_q5[_i as usize])
+                + i32::from(mu_q20 as i16) * i32::from(rate0_q5 as i16);
+            diff_q10 = in_q10 - i32::from(out1_q10);
             rd_q25[(j + n_states) as usize] = rd_tmp_q25
-                + diff_q10 as i16 as i32 * diff_q10 as i16 as i32 * w_q5[_i as usize] as i32
-                + mu_q20 as i16 as i32 * rate1_q5 as i16 as i32;
+                + i32::from(diff_q10 as i16)
+                    * i32::from(diff_q10 as i16)
+                    * i32::from(w_q5[_i as usize])
+                + i32::from(mu_q20 as i16) * i32::from(rate1_q5 as i16);
             j += 1;
         }
         if n_states <= NLSF_QUANT_DEL_DEC_STATES / 2 {
             j = 0;
             while j < n_states {
                 ind[(j + n_states) as usize][_i as usize] =
-                    (ind[j as usize][_i as usize] as i32 + 1) as i8;
+                    (i32::from(ind[j as usize][_i as usize]) + 1) as i8;
                 j += 1;
             }
             n_states = ((n_states as u32) << 1) as i32;
@@ -144,7 +155,7 @@ pub(crate) fn silk_nlsf_del_dec_quant(
                 rd_high_q25[j] = rd_max_q25[j];
                 prev_low_q10[j] = if is_swapped { prev1_q10 } else { prev0_q10 };
                 prev_high_q10[j] = if is_swapped { prev0_q10 } else { prev1_q10 };
-                ind_sort[j] = j as i32 + is_swapped as i32 * NLSF_QUANT_DEL_DEC_STATES;
+                ind_sort[j] = j as i32 + i32::from(is_swapped) * NLSF_QUANT_DEL_DEC_STATES;
             }
             loop {
                 min_max_q25 = SILK_INT32_MAX;
@@ -180,7 +191,7 @@ pub(crate) fn silk_nlsf_del_dec_quant(
             j = 0;
             while j < NLSF_QUANT_DEL_DEC_STATES {
                 ind[j as usize][_i as usize] =
-                    (ind[j as usize][_i as usize] as i32 + (ind_sort[j as usize] >> 2)) as i8;
+                    (i32::from(ind[j as usize][_i as usize]) + (ind_sort[j as usize] >> 2)) as i8;
                 j += 1;
             }
         }
@@ -197,10 +208,10 @@ pub(crate) fn silk_nlsf_del_dec_quant(
         j += 1;
     }
     j = 0;
-    while j < order as i32 {
+    while j < i32::from(order) {
         indices[j as usize] = ind[(ind_tmp & (NLSF_QUANT_DEL_DEC_STATES - 1)) as usize][j as usize];
         j += 1;
     }
-    indices[0] = (indices[0] as i32 + (ind_tmp >> 2)) as i8;
+    indices[0] = (i32::from(indices[0]) + (ind_tmp >> 2)) as i8;
     min_q25
 }

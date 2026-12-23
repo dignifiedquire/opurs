@@ -16,7 +16,7 @@ pub(crate) fn silk_init_encoder(ps_enc: &mut silk_encoder_state_FLP, arch: Arch)
     *ps_enc = Default::default();
     ps_enc.s_cmn.arch = arch;
     ps_enc.s_cmn.variable_hp_smth1_q15 =
-        (((silk_lin2log(((VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) as f64 + 0.5f64) as i32)
+        (((silk_lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32)
             - ((16) << 7)) as u32)
             << 8) as i32;
     ps_enc.s_cmn.variable_hp_smth2_q15 = ps_enc.s_cmn.variable_hp_smth1_q15;

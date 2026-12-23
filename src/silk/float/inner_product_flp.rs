@@ -38,20 +38,20 @@ pub fn silk_inner_product_flp_scalar(data1: &[f32], data2: &[f32]) -> f64 {
     let mut result = 0.0;
     for (x, y) in blocks1.iter().zip(blocks2) {
         // The compiler deinterleaves both inputs if the products are written into the sums.
-        let p: [f64; 8] = array::from_fn(|i| x[i] as f64 * y[i] as f64);
+        let p: [f64; 8] = array::from_fn(|i| f64::from(x[i]) * f64::from(y[i]));
         result += p[0] + p[1] + p[2] + p[3];
         result += p[4] + p[5] + p[6] + p[7];
     }
     let (blocks1, tail1) = tail1.as_chunks::<4>();
     let (blocks2, tail2) = tail2.as_chunks::<4>();
     for (x, y) in blocks1.iter().zip(blocks2) {
-        result += x[0] as f64 * y[0] as f64
-            + x[1] as f64 * y[1] as f64
-            + x[2] as f64 * y[2] as f64
-            + x[3] as f64 * y[3] as f64;
+        result += f64::from(x[0]) * f64::from(y[0])
+            + f64::from(x[1]) * f64::from(y[1])
+            + f64::from(x[2]) * f64::from(y[2])
+            + f64::from(x[3]) * f64::from(y[3]);
     }
     for (&x, &y) in tail1.iter().zip(tail2) {
-        result += x as f64 * y as f64;
+        result += f64::from(x) * f64::from(y);
     }
     result
 }

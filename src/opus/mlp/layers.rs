@@ -18,7 +18,7 @@ fn gemm_accum(out: &mut [f32], weights: &[i8], n: usize, m: usize, col_stride: u
     debug_assert_eq!(x.len(), m);
     for i in 0..n {
         for j in 0..m {
-            out[i] += weights[i + j * col_stride] as f32 * x[j];
+            out[i] += f32::from(weights[i + j * col_stride]) * x[j];
         }
     }
 }
@@ -57,7 +57,7 @@ impl AnalysisDenseLayer {
         assert_eq!(m, input.len());
 
         for (out, &bias) in out.iter_mut().zip(self.bias.iter()) {
-            *out = bias as f32;
+            *out = f32::from(bias);
         }
 
         gemm_accum(out, self.input_weights, n, m, n, input);
@@ -138,7 +138,7 @@ impl AnalysisGRULayer {
 
         /* Compute update gate. */
         for (z, &bias) in z.iter_mut().zip(bias0.iter()) {
-            *z = bias as f32;
+            *z = f32::from(bias);
         }
         gemm_accum(z, iw0, n, m, col_stride, input);
         gemm_accum(z, rw0, n, n, col_stride, state);
@@ -148,7 +148,7 @@ impl AnalysisGRULayer {
 
         /* Compute reset gate. */
         for (r, &bias) in r.iter_mut().zip(bias1.iter()) {
-            *r = bias as f32;
+            *r = f32::from(bias);
         }
         gemm_accum(r, iw1, n, m, col_stride, input);
         gemm_accum(r, rw1, n, n, col_stride, state);
@@ -158,7 +158,7 @@ impl AnalysisGRULayer {
 
         /* Compute output. */
         for (h, &bias) in h.iter_mut().zip(bias2.iter()) {
-            *h = bias as f32;
+            *h = f32::from(bias);
         }
         let mut tmp: [f32; MAX_NEURONS] = [0.; MAX_NEURONS];
         let tmp = &mut tmp[..n];

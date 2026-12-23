@@ -39,10 +39,12 @@ fn silk_nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
 
     for k in 1..dd {
         let ftmp = c_lsf[2 * k]; /* QA */
-        out[k + 1] = out[k - 1] * 2 - silk_rshift_round64(ftmp as i64 * out[k] as i64, QA) as i32;
+        out[k + 1] =
+            out[k - 1] * 2 - silk_rshift_round64(i64::from(ftmp) * i64::from(out[k]), QA) as i32;
 
         for n in (2..=k).rev() {
-            out[n] += out[n - 2] - silk_rshift_round64(ftmp as i64 * out[n - 1] as i64, QA) as i32;
+            out[n] += out[n - 2]
+                - silk_rshift_round64(i64::from(ftmp) * i64::from(out[n - 1]), QA) as i32;
         }
 
         out[1] -= ftmp;
@@ -83,17 +85,17 @@ pub(crate) fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
         debug_assert!(nlsf >= 0);
 
         /* f_int on a scale 0-127 (rounded down) */
-        let f_int = nlsf as i32 >> (15 - 7);
+        let f_int = i32::from(nlsf) >> (15 - 7);
 
         /* f_frac, range: 0..255 */
-        let f_frac = nlsf as i32 - (f_int << (15 - 7));
+        let f_frac = i32::from(nlsf) - (f_int << (15 - 7));
 
         debug_assert!(f_int >= 0);
         debug_assert!(f_int < LSF_COS_TAB_SZ_FIX);
 
         /* Read start and end value from table */
-        let cos_val = SILK_LSFCOSTAB_FIX_Q12[f_int as usize] as i32; /* Q12 */
-        let delta = SILK_LSFCOSTAB_FIX_Q12[(f_int + 1) as usize] as i32 - cos_val; /* Q12, with a range of 0..200 */
+        let cos_val = i32::from(SILK_LSFCOSTAB_FIX_Q12[f_int as usize]); /* Q12 */
+        let delta = i32::from(SILK_LSFCOSTAB_FIX_Q12[(f_int + 1) as usize]) - cos_val; /* Q12, with a range of 0..200 */
 
         cos_lsf_qa[ordering as usize] = silk_rshift_round((cos_val << 8) + delta * f_frac, 20 - QA);
         /* QA */

@@ -275,7 +275,7 @@ fn write_extension<D: AsRef<[u8]>>(
         + if ext.id < 32 {
             ext.data.as_ref().len() as i32
         } else {
-            !last as i32
+            i32::from(!last)
         }) as u8;
     writer.put(header)?;
     write_extension_payload(writer, ext, last)
@@ -391,7 +391,7 @@ pub(crate) fn generate_extensions_internal<D: AsRef<[u8]>>(
                     let nb_repeated = repeat_count * (nb_frames - (f + 1));
                     let last = written + nb_repeated as usize == nb_extensions
                         || (last_long_idx < 0 && i + 1 >= frame_max_idx[f as usize]);
-                    writer.put((0x04 + !last as i32) as u8)?;
+                    writer.put((0x04 + i32::from(!last)) as u8)?;
 
                     for g in f + 1..nb_frames {
                         let mut j = frame_min_idx[g as usize];
@@ -470,11 +470,11 @@ fn skip_extension_payload(
     if (id == 0 && l == 1) || id == EXTENSION_ID_REPEAT as u8 {
         // Padding byte or RTE indicator -- nothing to skip
     } else if id > 0 && id < 32 {
-        if len < l as i32 {
+        if len < i32::from(l) {
             return Err(Error::InvalidPacket);
         }
         pos += l as usize;
-        len -= l as i32;
+        len -= i32::from(l);
     } else {
         // Long extension (id >= 32)
         if l == 0 {
@@ -489,7 +489,7 @@ fn skip_extension_payload(
                 if len < 1 {
                     return Err(Error::InvalidPacket);
                 }
-                let lacing = data[pos] as i32;
+                let lacing = i32::from(data[pos]);
                 pos += 1;
                 bytes += lacing;
                 header_size += 1;
@@ -646,7 +646,7 @@ impl<'a> OpusExtensionIterator<'a> {
                 let ext_data_start = curr_data0 + header_size as usize;
                 let ext_data_len = self.curr_pos - ext_data_start;
                 return Ok(Some(ExtensionRef {
-                    id: (repeat_id_byte >> 1) as i32,
+                    id: i32::from(repeat_id_byte >> 1),
                     frame: self.repeat_frame,
                     data_offset: ext_data_start,
                     len: ext_data_len,
@@ -720,7 +720,7 @@ impl<'a> OpusExtensionIterator<'a> {
                     if inc == 0 {
                         continue;
                     }
-                    self.curr_frame += inc as i32;
+                    self.curr_frame += i32::from(inc);
                 }
                 if self.curr_frame >= self.nb_frames {
                     self.curr_len = -1;
@@ -749,13 +749,13 @@ impl<'a> OpusExtensionIterator<'a> {
                     self.last_long_pos = Some(self.curr_pos);
                     self.trailing_short_len = 0;
                 } else {
-                    self.trailing_short_len += l as i32;
+                    self.trailing_short_len += i32::from(l);
                 }
 
                 let ext_data_start = curr_data0 + header_size as usize;
                 let ext_data_len = self.curr_pos - ext_data_start;
                 return Ok(Some(ExtensionRef {
-                    id: id as i32,
+                    id: i32::from(id),
                     frame: self.curr_frame,
                     data_offset: ext_data_start,
                     len: ext_data_len,

@@ -213,8 +213,8 @@ fn test_dec_api() {
 
     for i in 0..256 {
         packet[0] = i as u8;
-        let mut bw = packet[0] as i32 >> 4;
-        bw = 1101 + (((((bw & 7) * 9) & (63 - (bw & 8))) + 2 + 12 * (bw & 8 != 0) as i32) >> 4);
+        let mut bw = i32::from(packet[0]) >> 4;
+        bw = 1101 + (((((bw & 7) * 9) & (63 - (bw & 8))) + 2 + 12 * i32::from(bw & 8 != 0)) >> 4);
         let toc = [packet[0] & 0xfc];
         let parsed = Packet::parse(&toc).unwrap();
         assert_eq!(
@@ -228,9 +228,9 @@ fn test_dec_api() {
 
     for i in 0..256 {
         packet[0] = i as u8;
-        let mut fp3s = packet[0] as i32 >> 3;
+        let mut fp3s = i32::from(packet[0]) >> 3;
         fp3s = (((((3 - (fp3s & 3)) * 13) & 119) + 9) >> 2)
-            * ((fp3s > 13) as i32 * (3 - (fp3s & 3 == 3) as i32) + 1)
+            * (i32::from(fp3s > 13) * (3 - i32::from(fp3s & 3 == 3)) + 1)
             * 25;
         let mut rate = 0;
         while rate < 5 {
@@ -587,7 +587,7 @@ fn test_parse_code_3_m_1_48_cbr_inner() {
         packet[1] = (5760 / frame_samp) as u8;
         let p1 = packet[1];
 
-        let packet_len = 1275 * p1 as i32 + 2;
+        let packet_len = 1275 * i32::from(p1) + 2;
         // this makes no sense anymore
         if packet_len as usize > packet.len() {
             continue;
@@ -1284,9 +1284,9 @@ fn test_repacketizer_api_0() {
                                 Err(e) => error_code(e),
                             };
                             if if cnt <= maxp && k <= 1275 * i {
-                                (ret != 0) as i32
+                                i32::from(ret != 0)
                             } else {
-                                (ret != Error::InvalidPacket as i32) as i32
+                                i32::from(ret != Error::InvalidPacket as i32)
                             } != 0
                             {
                                 panic!("assertion failed at upstream test_opus_api.c:1542");
@@ -1315,16 +1315,16 @@ fn test_repacketizer_api_0() {
                                 "assertion failed at upstream test_opus_api.c:1553"
                             );
                             assert!(
-                                rcnt * i >= 2 || po[0] as i32 & 3 == 0,
+                                rcnt * i >= 2 || i32::from(po[0]) & 3 == 0,
                                 "assertion failed at upstream test_opus_api.c:1554"
                             );
                             assert!(
-                                rcnt * i != 2 || po[0] as i32 & 3 == 1,
+                                rcnt * i != 2 || i32::from(po[0]) & 3 == 1,
                                 "assertion failed at upstream test_opus_api.c:1555"
                             );
                             assert!(
                                 rcnt * i <= 2
-                                    || (po[0] as i32 & 3 == 3 && po[1] as i32 == rcnt * i),
+                                    || (i32::from(po[0]) & 3 == 3 && i32::from(po[1]) == rcnt * i),
                                 "assertion failed at upstream test_opus_api.c:1556"
                             );
                             let out_ret =
@@ -1384,7 +1384,7 @@ fn test_repacketizer_api_0() {
         "assertion failed at upstream test_opus_api.c:1595"
     );
     let fresh1 = &mut (packet[0]);
-    *fresh1 = (*fresh1 as i32 + 1) as u8;
+    *fresh1 = (i32::from(*fresh1) + 1) as u8;
     assert!(
         rp.push(&packet[..9]).is_ok(),
         "assertion failed at upstream test_opus_api.c:1598"
@@ -1394,7 +1394,10 @@ fn test_repacketizer_api_0() {
         Err(e) => error_code(e),
     };
     assert!(
-        i == 4 + 8 + 2 && po[0] as i32 & 3 == 3 && po[1] as i32 & 63 == 3 && po[1] as i32 >> 7 == 0,
+        i == 4 + 8 + 2
+            && i32::from(po[0]) & 3 == 3
+            && i32::from(po[1]) & 63 == 3
+            && i32::from(po[1]) >> 7 == 0,
         "assertion failed at upstream test_opus_api.c:1601"
     );
     i = match rp.emit(0..1, &mut po[..1276 * 48 + 48 * 2 + 2]) {
@@ -1402,7 +1405,7 @@ fn test_repacketizer_api_0() {
         Err(e) => error_code(e),
     };
     assert!(
-        i == 5 && po[0] as i32 & 3 == 0,
+        i == 5 && i32::from(po[0]) & 3 == 0,
         "assertion failed at upstream test_opus_api.c:1604"
     );
     i = match rp.emit(1..2, &mut po[..1276 * 48 + 48 * 2 + 2]) {
@@ -1410,7 +1413,7 @@ fn test_repacketizer_api_0() {
         Err(e) => error_code(e),
     };
     assert!(
-        i == 5 && po[0] as i32 & 3 == 0,
+        i == 5 && i32::from(po[0]) & 3 == 0,
         "assertion failed at upstream test_opus_api.c:1607"
     );
     rp.clear();
@@ -1429,9 +1432,9 @@ fn test_repacketizer_api_0() {
         Err(e) => error_code(e),
     };
     if i != 2 + 8 + 2 + 2
-        || po[0] as i32 & 3 != 3
-        || po[1] as i32 & 63 != 3
-        || po[1] as i32 >> 7 != 1
+        || i32::from(po[0]) & 3 != 3
+        || i32::from(po[1]) & 63 != 3
+        || i32::from(po[1]) >> 7 != 1
     {
         panic!("assertion failed at upstream test_opus_api.c:1619");
     }
@@ -1522,7 +1525,7 @@ fn test_repacketizer_api_1() {
                 "assertion failed at upstream test_opus_api.c:1668"
             );
             assert!(
-                rcnt_0 <= 2 || po[1] as i32 & 63 == rcnt_0,
+                rcnt_0 <= 2 || i32::from(po[1]) & 63 == rcnt_0,
                 "assertion failed at upstream test_opus_api.c:1669"
             );
             assert!(

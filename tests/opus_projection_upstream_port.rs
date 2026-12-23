@@ -52,8 +52,8 @@ fn res_to_i16(sample: f32) -> i16 {
 fn assert_res_eq_i16(got: &[f32], expected: &[i16], tolerance: i32, context: &str) {
     assert_eq!(got.len(), expected.len());
     for (idx, (&g, &e)) in got.iter().zip(expected.iter()).enumerate() {
-        let g_i16 = res_to_i16(g) as i32;
-        let e_i16 = e as i32;
+        let g_i16 = i32::from(res_to_i16(g));
+        let e_i16 = i32::from(e);
         assert!(
             (g_i16 - e_i16).abs() <= tolerance,
             "{context} mismatch at index {idx}: got {g_i16}, expected {e_i16}"
@@ -65,7 +65,7 @@ fn assert_i16_eq(got: &[i16], expected: &[i16], tolerance: i32, context: &str) {
     assert_eq!(got.len(), expected.len());
     for (idx, (&g, &e)) in got.iter().zip(expected.iter()).enumerate() {
         assert!(
-            (g as i32 - e as i32).abs() <= tolerance,
+            (i32::from(g) - i32::from(e)).abs() <= tolerance,
             "{context} mismatch at index {idx}: got {g}, expected {e}"
         );
     }
@@ -86,7 +86,7 @@ fn projection_upstream_simple_matrix() {
 
     let input_res = SIMPLE_MATRIX_INPUT_I16
         .iter()
-        .map(|&v| v as f32 / 32768.0)
+        .map(|&v| f32::from(v) / 32768.0)
         .collect::<Vec<_>>();
 
     let mut out_in_short = vec![0f32; SIMPLE_MATRIX_OUTPUT_SIZE];
@@ -171,7 +171,7 @@ fn projection_upstream_simple_matrix() {
 }
 
 fn projection_channels_valid(channels: i32) -> bool {
-    let order_plus_one = (channels as f64).sqrt().floor() as i32;
+    let order_plus_one = f64::from(channels).sqrt().floor() as i32;
     let nondiegetic_channels = channels - order_plus_one * order_plus_one;
     (2..=6).contains(&order_plus_one) && (nondiegetic_channels == 0 || nondiegetic_channels == 2)
 }

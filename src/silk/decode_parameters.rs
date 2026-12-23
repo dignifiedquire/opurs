@@ -67,16 +67,16 @@ pub(crate) fn silk_decode_parameters(
     if ps_dec.first_frame_after_reset == 1 {
         ps_dec.indices.nlsfinterp_coef_q2 = 4;
     }
-    if (ps_dec.indices.nlsfinterp_coef_q2 as i32) < 4 {
+    if i32::from(ps_dec.indices.nlsfinterp_coef_q2) < 4 {
         /* Calculation of the interpolated NLSF0 vector from the interpolation factor, */
         /* the previous NLSF1, and the current NLSF1                                   */
         let mut p_nlsf0_q15: [i16; 16] = [0; 16];
         let p_nlsf0_q15 = &mut p_nlsf0_q15[..ps_dec.lpc_order];
 
         for _i in 0..ps_dec.lpc_order {
-            p_nlsf0_q15[_i] = (prev_nlsf_q15[_i] as i32
-                + ((ps_dec.indices.nlsfinterp_coef_q2 as i32
-                    * (p_nlsf_q15[_i] as i32 - prev_nlsf_q15[_i] as i32))
+            p_nlsf0_q15[_i] = (i32::from(prev_nlsf_q15[_i])
+                + ((i32::from(ps_dec.indices.nlsfinterp_coef_q2)
+                    * (i32::from(p_nlsf_q15[_i]) - i32::from(prev_nlsf_q15[_i])))
                     >> 2)) as i16;
         }
 
@@ -95,7 +95,7 @@ pub(crate) fn silk_decode_parameters(
         silk_bwexpander(pred_coef_q12_1, BWE_AFTER_LOSS_Q16);
     }
 
-    if ps_dec.indices.signal_type as i32 == TYPE_VOICED {
+    if i32::from(ps_dec.indices.signal_type) == TYPE_VOICED {
         /*********************/
         /* Decode pitch lags */
         /*********************/
@@ -117,7 +117,7 @@ pub(crate) fn silk_decode_parameters(
                 // ugh, I tried making it into a 2D array, but stuff broke
                 // no idea why
                 // ltpcoef_q14[k * LTP_ORDER as usize + _i] = (cbk_ptr_q7[ix][_i] as i16) << 7;
-                ltpcoef_q14[k * LTP_ORDER + _i] = (cbk_ptr_q7[ix][_i] as i16) << 7;
+                ltpcoef_q14[k * LTP_ORDER + _i] = i16::from(cbk_ptr_q7[ix][_i]) << 7;
             }
         }
 
@@ -125,7 +125,7 @@ pub(crate) fn silk_decode_parameters(
         /* Decode LTP scaling */
         /**********************/
         let ix = ps_dec.indices.ltp_scale_index as usize;
-        ps_dec_ctrl.ltp_scale_q14 = SILK_LTPSCALES_TABLE_Q14[ix] as i32;
+        ps_dec_ctrl.ltp_scale_q14 = i32::from(SILK_LTPSCALES_TABLE_Q14[ix]);
     } else {
         pitch_l.fill(0);
         ltpcoef_q14.fill(0);

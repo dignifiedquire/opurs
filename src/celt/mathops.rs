@@ -117,7 +117,7 @@ pub(crate) fn celt_maxabs16(x: &[f32]) -> f32 {
 #[inline]
 #[must_use]
 pub fn celt_sqrt(x: f32) -> f32 {
-    (x as f64).sqrt() as f32
+    f64::from(x).sqrt() as f32
 }
 
 /// Upstream C: celt/mathops.h:celt_rsqrt
@@ -142,7 +142,7 @@ pub(crate) fn celt_rsqrt_norm(x: f32) -> f32 {
 #[inline]
 #[must_use]
 pub(crate) fn celt_cos_norm(x: f32) -> f32 {
-    (0.5 * f64::consts::PI * x as f64).cos() as f32
+    (0.5 * f64::consts::PI * f64::from(x)).cos() as f32
 }
 
 /// Polynomial approximation of cos(PI/2 * x) using only even-powered terms.
@@ -198,7 +198,7 @@ pub(crate) fn celt_log(x: f32) -> f32 {
 #[inline]
 #[must_use]
 pub(crate) fn celt_log10(x: f32) -> f32 {
-    (x as f64).log10() as f32
+    f64::from(x).log10() as f32
 }
 
 ///
@@ -213,7 +213,7 @@ pub(crate) fn celt_log10(x: f32) -> f32 {
 )]
 #[must_use]
 pub fn celt_log2(x: f32) -> f32 {
-    (1.442695040888963387_f64 * (x as f64).ln()) as f32
+    (1.442695040888963387_f64 * f64::from(x).ln()) as f32
 }
 
 ///
@@ -228,7 +228,7 @@ pub fn celt_log2(x: f32) -> f32 {
 )]
 #[must_use]
 pub fn celt_exp2(x: f32) -> f32 {
-    (0.6931471805599453094_f64 * x as f64).exp() as f32
+    (0.6931471805599453094_f64 * f64::from(x)).exp() as f32
 }
 
 #[cfg(test)]

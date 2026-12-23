@@ -35,7 +35,9 @@ pub(crate) fn silk_sqrt_approx(x: i32) -> i32 {
         y = 46214;
     }
     y >>= lz >> 1;
-    y = (y as i64 + ((y as i64 * (213 * frac_q7 as i16 as i32) as i16 as i64) >> 16)) as i32;
+    y = (i64::from(y)
+        + ((i64::from(y) * i64::from((213 * i32::from(frac_q7 as i16)) as i16)) >> 16))
+        as i32;
     y
 }
 
@@ -53,11 +55,11 @@ pub(crate) fn silk_div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
     let b_headrm: i32 = silk_clz32(if b32 > 0 { b32 } else { -b32 }) - 1;
     let b32_nrm: i32 = ((b32 as u32) << b_headrm) as i32;
     let b32_inv: i32 = (0x7fffffff >> 2) / (b32_nrm >> 16);
-    result = ((a32_nrm as i64 * b32_inv as i16 as i64) >> 16) as i32;
-    a32_nrm = (a32_nrm as u32)
-        .wrapping_sub(((((b32_nrm as i64 * result as i64) >> 32) as i32 as u32) << 3) as i32 as u32)
-        as i32;
-    result = (result as i64 + ((a32_nrm as i64 * b32_inv as i16 as i64) >> 16)) as i32;
+    result = ((i64::from(a32_nrm) * i64::from(b32_inv as i16)) >> 16) as i32;
+    a32_nrm = (a32_nrm as u32).wrapping_sub(
+        ((((i64::from(b32_nrm) * i64::from(result)) >> 32) as i32 as u32) << 3) as i32 as u32,
+    ) as i32;
+    result = (i64::from(result) + ((i64::from(a32_nrm) * i64::from(b32_inv as i16)) >> 16)) as i32;
     let lshift: i32 = 29 + a_headrm - b_headrm - qres;
     if lshift < 0 {
         (((if 0x80000000_u32 as i32 >> -lshift > 0x7fffffff >> -lshift {
@@ -96,10 +98,10 @@ pub(crate) fn silk_inverse32_varq(b32: i32, qres: i32) -> i32 {
     let b32_nrm: i32 = ((b32 as u32) << b_headrm) as i32;
     let b32_inv: i32 = (0x7fffffff >> 2) / (b32_nrm >> 16);
     result = ((b32_inv as u32) << 16) as i32;
-    let err_q32: i32 = (((((1) << 29) - ((b32_nrm as i64 * b32_inv as i16 as i64) >> 16) as i32)
-        as u32)
-        << 3) as i32;
-    result = (result as i64 + ((err_q32 as i64 * b32_inv as i64) >> 16)) as i32;
+    let err_q32: i32 =
+        (((((1) << 29) - ((i64::from(b32_nrm) * i64::from(b32_inv as i16)) >> 16) as i32) as u32)
+            << 3) as i32;
+    result = (i64::from(result) + ((i64::from(err_q32) * i64::from(b32_inv)) >> 16)) as i32;
     let lshift: i32 = 61 - b_headrm - qres;
     if lshift <= 0 {
         (((if 0x80000000_u32 as i32 >> -lshift > 0x7fffffff >> -lshift {

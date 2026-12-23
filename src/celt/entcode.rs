@@ -140,7 +140,7 @@ pub fn ec_tell_frac(this: &EcCtx<'_>) -> u32 {
     l = EC_CLZ0 - (this.rng).leading_zeros() as i32;
     let r: u32 = this.rng >> (l - 16);
     b = (r >> 12).wrapping_sub(8);
-    b = b.wrapping_add((r > CORRECTION[b as usize]) as i32 as u32);
+    b = b.wrapping_add(i32::from(r > CORRECTION[b as usize]) as u32);
     l = ((l << 3) as u32).wrapping_add(b) as i32;
     nbits.wrapping_sub(l as u32)
 }

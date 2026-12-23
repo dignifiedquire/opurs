@@ -591,8 +591,8 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
         let mut j = payload_offset as i32;
         while j < len {
             for jj in 0..8 {
-                packet[j as usize] = (packet[j as usize] as i32
-                    ^ ((!no_fuzz && rng.next_u32() & 1023 == 0) as i32) << jj)
+                packet[j as usize] = (i32::from(packet[j as usize])
+                    ^ i32::from(!no_fuzz && rng.next_u32() & 1023 == 0) << jj)
                     as u8;
             }
             j += 1;

@@ -152,10 +152,11 @@ pub(crate) fn silk_decode(
     if dec_control.n_channels_internal > ps_dec.n_channels_internal {
         ret += silk_init_decoder_state(&mut channel_state[1]);
     }
-    let stereo_to_mono: i32 = (dec_control.n_channels_internal == 1
-        && ps_dec.n_channels_internal == 2
-        && dec_control.internal_sample_rate == 1000 * (channel_state[0]).fs_k_hz)
-        as i32;
+    let stereo_to_mono: i32 = i32::from(
+        dec_control.n_channels_internal == 1
+            && ps_dec.n_channels_internal == 2
+            && dec_control.internal_sample_rate == 1000 * (channel_state[0]).fs_k_hz,
+    );
     if (channel_state[0]).n_frames_decoded == 0 {
         n = 0;
         while n < dec_control.n_channels_internal {
@@ -272,8 +273,8 @@ pub(crate) fn silk_decode(
                         silk_decode_pulses(
                             ps_range_dec,
                             &mut pulses[..frame_buffer_length],
-                            channel_state[n as usize].indices.signal_type as i32,
-                            channel_state[n as usize].indices.quant_offset_type as i32,
+                            i32::from(channel_state[n as usize].indices.signal_type),
+                            i32::from(channel_state[n as usize].indices.quant_offset_type),
                         );
                     }
                     n += 1;
@@ -300,7 +301,7 @@ pub(crate) fn silk_decode(
         } else {
             n = 0;
             while n < 2 {
-                ms_pred_q13[n as usize] = ps_dec.s_stereo.pred_prev_q13[n as usize] as i32;
+                ms_pred_q13[n as usize] = i32::from(ps_dec.s_stereo.pred_prev_q13[n as usize]);
                 n += 1;
             }
         }
@@ -330,13 +331,14 @@ pub(crate) fn silk_decode(
     let ch1_off: usize = ch_buf_len;
 
     let has_side: i32 = if lost_flag == FLAG_DECODE_NORMAL {
-        (!decode_only_middle) as i32
+        i32::from(!decode_only_middle)
     } else {
-        (!ps_dec.prev_decode_only_middle
-            || dec_control.n_channels_internal == 2
-                && lost_flag == FLAG_DECODE_LBRR
-                && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize] == 1)
-            as i32
+        i32::from(
+            !ps_dec.prev_decode_only_middle
+                || dec_control.n_channels_internal == 2
+                    && lost_flag == FLAG_DECODE_LBRR
+                    && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize] == 1,
+        )
     };
     channel_state[0].s_plc.enable_deep_plc = dec_control.enable_deep_plc;
     n = 0;
@@ -416,7 +418,7 @@ pub(crate) fn silk_decode(
     }
 
     *n_samples_out = n_samples_out_dec * dec_control.api_sample_rate
-        / (channel_state[0].fs_k_hz as i16 as i32 * 1000);
+        / (i32::from(channel_state[0].fs_k_hz as i16) * 1000);
 
     // Upstream sizes this to `*nSamplesOut`, at most a 20 ms frame at the API rate.
     let mut samples_out2_tmp = [0i16; MAX_FRAME_LENGTH_MS * MAX_API_FS_KHZ as usize];
@@ -509,11 +511,11 @@ pub(crate) fn silk_decode(
         let resampled = &samples_out2_tmp[..*n_samples_out as usize];
         if dec_control.n_channels_api == 2 {
             for (frame, &sample) in samples_out.chunks_exact_mut(2).zip(resampled) {
-                frame[n as usize] = sample as f32 * (1.0 / 32768.0);
+                frame[n as usize] = f32::from(sample) * (1.0 / 32768.0);
             }
         } else {
             for (out, &sample) in samples_out.iter_mut().zip(resampled) {
-                *out = sample as f32 * (1.0 / 32768.0);
+                *out = f32::from(sample) * (1.0 / 32768.0);
             }
         }
         n += 1;
@@ -536,7 +538,7 @@ pub(crate) fn silk_decode(
             );
             let resampled = &samples_out2_tmp[..*n_samples_out as usize];
             for (frame, &sample) in samples_out.chunks_exact_mut(2).zip(resampled) {
-                frame[1] = sample as f32 * (1.0 / 32768.0);
+                frame[1] = f32::from(sample) * (1.0 / 32768.0);
             }
         } else {
             for frame in samples_out

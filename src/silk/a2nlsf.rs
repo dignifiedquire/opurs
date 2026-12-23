@@ -87,7 +87,7 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     let dd: i32 = d >> 1;
     silk_a2nlsf_init(a_q16, &mut p, &mut q, dd);
     use_q = false;
-    xlo = SILK_LSFCOSTAB_FIX_Q12[0_usize] as i32;
+    xlo = i32::from(SILK_LSFCOSTAB_FIX_Q12[0_usize]);
     ylo = silk_a2nlsf_eval_poly(&p, xlo, dd);
     if ylo < 0 {
         nlsf[0] = 0;
@@ -101,7 +101,7 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     _i = 0;
     thr = 0;
     loop {
-        xhi = SILK_LSFCOSTAB_FIX_Q12[k as usize] as i32;
+        xhi = i32::from(SILK_LSFCOSTAB_FIX_Q12[k as usize]);
         yhi = silk_a2nlsf_eval_poly(if use_q { &q } else { &p }, xhi, dd);
         if ylo <= 0 && yhi >= thr || ylo >= 0 && yhi <= -thr {
             if yhi == 0 {
@@ -140,7 +140,7 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                 break;
             }
             use_q = (root_ix & 1) != 0;
-            xlo = SILK_LSFCOSTAB_FIX_Q12[(k - 1) as usize] as i32;
+            xlo = i32::from(SILK_LSFCOSTAB_FIX_Q12[(k - 1) as usize]);
             ylo = (((1 - (root_ix & 2)) as u32) << 12) as i32;
         } else {
             k += 1;
@@ -153,7 +153,8 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                     nlsf[0] = (((1) << 15) / (d + 1)) as i16;
                     k = 1;
                     while k < d {
-                        nlsf[k as usize] = (nlsf[(k - 1) as usize] as i32 + nlsf[0] as i32) as i16;
+                        nlsf[k as usize] =
+                            (i32::from(nlsf[(k - 1) as usize]) + i32::from(nlsf[0])) as i16;
                         k += 1;
                     }
                     return;
@@ -161,7 +162,7 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                 silk_bwexpander_32(&mut a_q16[..d as usize], 65536 - ((1) << _i));
                 silk_a2nlsf_init(a_q16, &mut p, &mut q, dd);
                 use_q = false;
-                xlo = SILK_LSFCOSTAB_FIX_Q12[0_usize] as i32;
+                xlo = i32::from(SILK_LSFCOSTAB_FIX_Q12[0_usize]);
                 ylo = silk_a2nlsf_eval_poly(&p, xlo, dd);
                 if ylo < 0 {
                     nlsf[0] = 0;

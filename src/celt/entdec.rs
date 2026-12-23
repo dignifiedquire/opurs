@@ -20,7 +20,7 @@ use crate::celt::entcode::{
 #[inline]
 fn ec_read_byte(this: &mut EcDec<'_>) -> i32 {
     if this.offs < this.storage {
-        let res = this.buf[this.offs as usize] as i32;
+        let res = i32::from(this.buf[this.offs as usize]);
 
         this.offs += 1;
 
@@ -36,7 +36,7 @@ fn ec_read_byte_from_end(this: &mut EcDec<'_>) -> i32 {
     if this.end_offs < this.storage {
         this.end_offs += 1;
 
-        this.buf[(this.storage - this.end_offs) as usize] as i32
+        i32::from(this.buf[(this.storage - this.end_offs) as usize])
     } else {
         0
     }
@@ -93,7 +93,7 @@ pub fn ec_decode(this: &mut EcDec<'_>, mut _ft: u32) -> u32 {
     let s: u32 = (this.val).wrapping_div(this.ext);
 
     _ft.wrapping_sub(s.wrapping_add(1).wrapping_add(
-        _ft.wrapping_sub(s.wrapping_add(1)) & -((_ft < s.wrapping_add(1)) as i32) as u32,
+        _ft.wrapping_sub(s.wrapping_add(1)) & -i32::from(_ft < s.wrapping_add(1)) as u32,
     ))
 }
 
@@ -105,7 +105,7 @@ pub fn ec_decode_bin(this: &mut EcDec<'_>, mut _bits: u32) -> u32 {
 
     (1_u32 << _bits).wrapping_sub(s.wrapping_add(1).wrapping_add(
         (1_u32 << _bits).wrapping_sub(s.wrapping_add(1))
-            & -((1_u32 << _bits < s.wrapping_add(1)) as i32) as u32,
+            & -i32::from(1_u32 << _bits < s.wrapping_add(1)) as u32,
     ))
 }
 
@@ -128,7 +128,7 @@ pub fn ec_dec_bit_logp(mut _this: &mut EcDec<'_>, mut _logp: u32) -> i32 {
     let r: u32 = _this.rng;
     let d: u32 = _this.val;
     let s: u32 = r >> _logp;
-    let ret: i32 = (d < s) as i32;
+    let ret: i32 = i32::from(d < s);
     if ret == 0 {
         _this.val = d.wrapping_sub(s);
     }
@@ -151,7 +151,7 @@ pub fn ec_dec_icdf(mut _this: &mut EcDec<'_>, icdf: &[u8], mut _ftb: u32) -> i32
     loop {
         t = s;
         ret += 1;
-        s = r.wrapping_mul(icdf[ret as usize] as u32);
+        s = r.wrapping_mul(u32::from(icdf[ret as usize]));
         if d >= s {
             break;
         }
@@ -176,7 +176,7 @@ pub(crate) fn ec_dec_icdf16(this: &mut EcDec<'_>, icdf: &[u16], ftb: u32) -> i32
     loop {
         t = s;
         ret += 1;
-        s = r.wrapping_mul(icdf[ret as usize] as u32);
+        s = r.wrapping_mul(u32::from(icdf[ret as usize]));
         if d >= s {
             break;
         }

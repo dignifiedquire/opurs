@@ -72,9 +72,9 @@ pub fn silk_burg_modified_flp(
             *reversed = x;
         }
     }
-    caf[0_usize] = c0 + FIND_LPC_COND_FAC as f64 * c0 + 1e-9f32 as f64;
+    caf[0_usize] = c0 + f64::from(FIND_LPC_COND_FAC) * c0 + f64::from(1e-9f32);
     cab[0_usize] = caf[0_usize];
-    inv_gain = 1.0f32 as f64;
+    inv_gain = f64::from(1.0f32);
     reached_max_gain = 0;
     n = 0;
     while n < d {
@@ -82,23 +82,23 @@ pub fn silk_burg_modified_flp(
         for (x, x_reversed) in x.chunks_exact(subfr_length as usize).zip(&x_reversed) {
             let first = &x_reversed[SILK_MAX_ORDER_LPC - length..];
             let last = &x[subfr_length as usize - length..];
-            (tmp1, tmp2) = (first[0] as f64, last[0] as f64);
+            (tmp1, tmp2) = (f64::from(first[0]), f64::from(last[0]));
             for ((((&x_first, &x_last), &af), c_first_row), c_last_row) in
                 iter::zip(&first[1..], &last[1..])
                     .zip(&af)
                     .zip(&mut c_first_row)
                     .zip(&mut c_last_row)
             {
-                *c_first_row -= (first[0] * x_first) as f64;
-                *c_last_row -= (last[0] * x_last) as f64;
-                tmp1 += x_first as f64 * af;
-                tmp2 += x_last as f64 * af;
+                *c_first_row -= f64::from(first[0] * x_first);
+                *c_last_row -= f64::from(last[0] * x_last);
+                tmp1 += f64::from(x_first) * af;
+                tmp2 += f64::from(x_last) * af;
             }
             for (((&x_first, &x_last), caf), cab) in
                 iter::zip(first, last).zip(&mut caf).zip(&mut cab)
             {
-                *caf -= tmp1 * x_first as f64;
-                *cab -= tmp2 * x_last as f64;
+                *caf -= tmp1 * f64::from(x_first);
+                *cab -= tmp2 * f64::from(x_last);
             }
         }
         tmp1 = c_first_row[n as usize];
@@ -125,12 +125,12 @@ pub fn silk_burg_modified_flp(
         }
         rc = -2.0f64 * num / (nrg_f + nrg_b);
         tmp1 = inv_gain * (1.0f64 - rc * rc);
-        if tmp1 <= min_inv_gain as f64 {
-            rc = (1.0f64 - min_inv_gain as f64 / inv_gain).sqrt();
-            if num > 0 as f64 {
+        if tmp1 <= f64::from(min_inv_gain) {
+            rc = (1.0f64 - f64::from(min_inv_gain) / inv_gain).sqrt();
+            if num > f64::from(0) {
                 rc = -rc;
             }
-            inv_gain = min_inv_gain as f64;
+            inv_gain = f64::from(min_inv_gain);
             reached_max_gain = 1;
         } else {
             inv_gain = tmp1;
@@ -186,7 +186,7 @@ pub fn silk_burg_modified_flp(
             a[k as usize] = -atmp as f32;
             k += 1;
         }
-        nrg_f -= FIND_LPC_COND_FAC as f64 * c0 * tmp1;
+        nrg_f -= f64::from(FIND_LPC_COND_FAC) * c0 * tmp1;
     }
     nrg_f as f32
 }

@@ -109,8 +109,8 @@ pub(crate) fn silk_vad_get_sa_q8(
 pub fn silk_vad_energy_scalar(x: &[i16]) -> i32 {
     let mut sum: i32 = 0;
     for &sample in x {
-        let x_tmp = (sample as i32) >> 3;
-        sum += (x_tmp as i16 as i32) * (x_tmp as i16 as i32);
+        let x_tmp = i32::from(sample) >> 3;
+        sum += i32::from(x_tmp as i16) * i32::from(x_tmp as i16);
     }
     sum
 }

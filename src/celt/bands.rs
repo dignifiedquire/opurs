@@ -222,19 +222,23 @@ pub(crate) fn celt_lcg_rand(seed: u32) -> u32 {
 #[inline]
 #[must_use]
 pub fn bitexact_cos(x: i16) -> i16 {
-    let tmp = (4096 + x as i32 * x as i32) >> 13;
+    let tmp = (4096 + i32::from(x) * i32::from(x)) >> 13;
     let x2 = tmp as i16;
-    let x2 = (32767 - x2 as i32
+    let x2 = (32767 - i32::from(x2)
         + ((16384
-            + x2 as i32
-                * (-(7651)
-                    + ((16384
-                        + x2 as i32
-                            * (8277 + ((16384 + -626_i16 as i32 * x2 as i32) >> 15)) as i16
-                                as i32)
-                        >> 15)) as i16 as i32)
+            + i32::from(x2)
+                * i32::from(
+                    (-(7651)
+                        + ((16384
+                            + i32::from(x2)
+                                * i32::from(
+                                    (8277 + ((16384 + i32::from(-626_i16) * i32::from(x2)) >> 15))
+                                        as i16,
+                                ))
+                            >> 15)) as i16,
+                ))
             >> 15)) as i16;
-    (1 + x2 as i32) as i16
+    (1 + i32::from(x2)) as i16
 }
 
 /// Upstream C: celt/bands.c:bitexact_log2tan
@@ -246,12 +250,16 @@ pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
     isin <<= 15 - ls;
     (ls - lc) * ((1) << 11)
         + ((16384
-            + isin as i16 as i32
-                * (((16384 + isin as i16 as i32 * -2597_i16 as i32) >> 15) + 7932) as i16 as i32)
+            + i32::from(isin as i16)
+                * i32::from(
+                    (((16384 + i32::from(isin as i16) * i32::from(-2597_i16)) >> 15) + 7932) as i16,
+                ))
             >> 15)
         - ((16384
-            + icos as i16 as i32
-                * (((16384 + icos as i16 as i32 * -2597_i16 as i32) >> 15) + 7932) as i16 as i32)
+            + i32::from(icos as i16)
+                * i32::from(
+                    (((16384 + i32::from(icos as i16) * i32::from(-2597_i16)) >> 15) + 7932) as i16,
+                ))
             >> 15)
 }
 
@@ -271,9 +279,9 @@ pub(crate) fn compute_band_energies(
     loop {
         let mut i = 0;
         while i < end {
-            let band_off = (ch * n + ((e_bands[i as usize] as i32) << lm)) as usize;
-            let band_len =
-                ((e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32) << lm) as usize;
+            let band_off = (ch * n + (i32::from(e_bands[i as usize]) << lm)) as usize;
+            let band_len = ((i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
+                << lm) as usize;
             let sum = 1e-27f32
                 + celt_inner_prod(
                     &x[band_off..band_off + band_len],
@@ -308,8 +316,8 @@ pub(crate) fn normalise_bands(
         let mut i = 0;
         while i < end {
             let g = 1.0f32 / (1e-27f32 + band_e[(i + ch * m.nb_ebands as i32) as usize]);
-            let band_start = (m_blocks * e_bands[i as usize] as i32 + ch * n) as usize;
-            let band_end = (m_blocks * e_bands[(i + 1) as usize] as i32 + ch * n) as usize;
+            let band_start = (m_blocks * i32::from(e_bands[i as usize]) + ch * n) as usize;
+            let band_end = (m_blocks * i32::from(e_bands[(i + 1) as usize]) + ch * n) as usize;
             for (xv, &f) in x[band_start..band_end]
                 .iter_mut()
                 .zip(&freq[band_start..band_end])
@@ -341,7 +349,7 @@ pub(crate) fn denormalise_bands(
 ) {
     let e_bands = &m.e_bands;
     let n = m_blocks * m.short_mdct_size;
-    let mut bound = m_blocks * e_bands[end as usize] as i32;
+    let mut bound = m_blocks * i32::from(e_bands[end as usize]);
     if downsample != 1 {
         bound = if bound < n / downsample {
             bound
@@ -354,16 +362,17 @@ pub(crate) fn denormalise_bands(
         end = 0;
         start = end;
     }
-    let start_bin = (m_blocks * e_bands[start as usize] as i32) as usize;
+    let start_bin = (m_blocks * i32::from(e_bands[start as usize])) as usize;
     if start != 0 {
         freq[..start_bin].fill(0.0);
     }
-    let end_bin = (m_blocks * e_bands[end as usize] as i32) as usize;
+    let end_bin = (m_blocks * i32::from(e_bands[end as usize])) as usize;
     let freq_band = &mut freq[start_bin..end_bin];
     let mut off = 0usize;
     for i in start..end {
-        let band_len =
-            (m_blocks * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32)) as usize;
+        let band_len = (m_blocks
+            * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+            as usize;
         let lg = band_log_e[i as usize] + E_MEANS[i as usize];
         let g = celt_exp2(if 32.0 < lg { 32.0f32 } else { lg });
         for f in &mut freq_band[off..off + band_len] {
@@ -397,10 +406,10 @@ pub(crate) fn anti_collapse(
 ) {
     let mut i = start;
     while i < end {
-        let n0 = m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32;
+        let n0 = i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize]);
         let depth = (celt_udiv(
             (1 + pulses[i as usize]) as u32,
-            (m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32) as u32,
+            (i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize])) as u32,
         ) >> lm) as i32;
         let thresh = 0.5f32 * celt_exp2(-0.125f32 * depth as f32);
         let sqrt_1 = celt_rsqrt((n0 << lm) as f32);
@@ -429,12 +438,12 @@ pub(crate) fn anti_collapse(
             }
             r = if thresh < r { thresh } else { r };
             r *= sqrt_1;
-            let x_off = (ch * size + ((m.e_bands[i as usize] as i32) << lm)) as usize;
+            let x_off = (ch * size + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
             let x_len = (n0 << lm) as usize;
             let mut renormalize = 0;
             let x_sub = &mut x_[x_off..x_off + x_len];
             for k in 0..(1i32 << lm) {
-                if collapse_masks[(i * channels + ch) as usize] as i32 & (1) << k == 0 {
+                if i32::from(collapse_masks[(i * channels + ch) as usize]) & (1) << k == 0 {
                     for j in 0..n0 {
                         seed = celt_lcg_rand(seed);
                         x_sub[((j << lm) + k) as usize] = if seed & 0x8000 != 0 { r } else { -r };
@@ -540,16 +549,17 @@ pub(crate) fn spreading_decision(
     let mut hf_sum: i32 = 0;
     debug_assert!(end > 0);
     let n0 = m_blocks * m.short_mdct_size;
-    if m_blocks * (e_bands[end as usize] as i32 - e_bands[(end - 1) as usize] as i32) <= 8 {
+    if m_blocks * (i32::from(e_bands[end as usize]) - i32::from(e_bands[(end - 1) as usize])) <= 8 {
         return SPREAD_NONE;
     }
     let mut ch = 0;
     loop {
         let mut i = 0;
         while i < end {
-            let n = m_blocks * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32);
+            let n =
+                m_blocks * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]));
             if n > 8 {
-                let x_off = (m_blocks * e_bands[i as usize] as i32 + ch * n0) as usize;
+                let x_off = (m_blocks * i32::from(e_bands[i as usize]) + ch * n0) as usize;
                 let mut tcount: [i32; 3] = [0, 0, 0];
                 let x_band = &x[x_off..x_off + n as usize];
                 for &xv in x_band {
@@ -569,9 +579,9 @@ pub(crate) fn spreading_decision(
                         .wrapping_add(celt_udiv((32 * (tcount[1] + tcount[0])) as u32, n as u32))
                         as i32;
                 }
-                let tmp = (2 * tcount[2] >= n) as i32
-                    + (2 * tcount[1] >= n) as i32
-                    + (2 * tcount[0] >= n) as i32;
+                let tmp = i32::from(2 * tcount[2] >= n)
+                    + i32::from(2 * tcount[1] >= n)
+                    + i32::from(2 * tcount[0] >= n);
                 sum += tmp * spread_weight[i as usize];
                 nb_bands += spread_weight[i as usize];
             }
@@ -731,7 +741,7 @@ fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, stereo: i32) -> i32 {
     let qn = if qb < (1) << BITRES >> 1 {
         1
     } else {
-        let raw = EXP2_TABLE8[(qb & 0x7) as usize] as i32 >> (14 - (qb >> BITRES));
+        let raw = i32::from(EXP2_TABLE8[(qb & 0x7) as usize]) >> (14 - (qb >> BITRES));
         ((raw + 1) >> 1) << 1
     };
     debug_assert!(qn <= 256);
@@ -770,7 +780,7 @@ fn compute_theta(
     let i = ctx.i;
     let intensity = ctx.intensity;
     let band_e = ctx.band_e;
-    let pulse_cap = m.log_n[i as usize] as i32 + lm * ((1) << BITRES);
+    let pulse_cap = i32::from(m.log_n[i as usize]) + lm * ((1) << BITRES);
     let offset = (pulse_cap >> 1)
         - (if stereo != 0 && n == 2 {
             QTHETA_OFFSET_TWOPHASE
@@ -804,11 +814,11 @@ fn compute_theta(
                 itheta = (itheta * qn + 8192) >> 14;
                 if stereo == 0 && ctx.avoid_split_noise != 0 && itheta > 0 && itheta < qn {
                     let unquantized = celt_udiv((itheta * 16384) as u32, qn as u32) as i32;
-                    imid = bitexact_cos(unquantized as i16) as i32;
-                    iside = bitexact_cos((16384 - unquantized) as i16) as i32;
+                    imid = i32::from(bitexact_cos(unquantized as i16));
+                    iside = i32::from(bitexact_cos((16384 - unquantized) as i16));
                     let delta = (16384
-                        + ((n - 1) << 7) as i16 as i32
-                            * bitexact_log2tan(iside, imid) as i16 as i32)
+                        + i32::from(((n - 1) << 7) as i16)
+                            * i32::from(bitexact_log2tan(iside, imid) as i16))
                         >> 15;
                     if delta > *b {
                         itheta = qn;
@@ -941,9 +951,10 @@ fn compute_theta(
                 let ext_tell = ec_tell_frac(&*ctx.ext_ec) as i32;
                 if encode != 0 {
                     itheta_q30 -= itheta << 16;
-                    itheta_q30 = ((itheta_q30 as i64 * qn as i64 * ((1 << extra_bits) - 1) as i64
-                        + (1i64 << 29))
-                        >> 30) as i32;
+                    itheta_q30 =
+                        ((i64::from(itheta_q30) * i64::from(qn) * i64::from((1 << extra_bits) - 1)
+                            + (1i64 << 29))
+                            >> 30) as i32;
                     itheta_q30 += (1 << (extra_bits - 1)) - 1;
                     itheta_q30 = 0.max(((1 << extra_bits) - 2).min(itheta_q30));
                     ec_enc_uint(
@@ -957,8 +968,8 @@ fn compute_theta(
                 }
                 itheta_q30 -= (1 << (extra_bits - 1)) - 1;
                 itheta_q30 = (itheta << 16)
-                    + (itheta_q30 as i64 * (1i64 << 30)
-                        / (qn as i64 * ((1 << extra_bits) - 1) as i64))
+                    + (i64::from(itheta_q30) * (1i64 << 30)
+                        / (i64::from(qn) * i64::from((1 << extra_bits) - 1)))
                         as i32;
                 // Hard bounds on itheta (can only trigger on corrupted bitstreams).
                 itheta_q30 = 0.max(1073741824i32.min(itheta_q30));
@@ -976,7 +987,7 @@ fn compute_theta(
         }
     } else if stereo != 0 {
         if encode != 0 {
-            inv = (itheta > 8192 && ctx.disable_inv == 0) as i32;
+            inv = i32::from(itheta > 8192 && ctx.disable_inv == 0);
             if inv != 0 {
                 for yv in &mut y[..n as usize] {
                     *yv = -*yv;
@@ -1015,10 +1026,10 @@ fn compute_theta(
         *fill &= (((1) << blocks) - 1) << blocks;
         sctx.delta = 16384;
     } else {
-        imid = bitexact_cos(itheta as i16) as i32;
-        iside = bitexact_cos((16384 - itheta) as i16) as i32;
+        imid = i32::from(bitexact_cos(itheta as i16));
+        iside = i32::from(bitexact_cos((16384 - itheta) as i16));
         sctx.delta = (16384
-            + ((n - 1) << 7) as i16 as i32 * bitexact_log2tan(iside, imid) as i16 as i32)
+            + i32::from(((n - 1) << 7) as i16) * i32::from(bitexact_log2tan(iside, imid) as i16))
             >> 15;
     }
     sctx.inv = inv;
@@ -1049,7 +1060,7 @@ fn quant_band_n1(
         let mut sign: i32 = 0;
         if ctx.remaining_bits >= (1) << BITRES {
             if encode != 0 {
-                sign = (x[0] < 0.0f32) as i32;
+                sign = i32::from(x[0] < 0.0f32);
                 ec_enc_bits(ec, sign as u32, 1);
             } else {
                 sign = ec_dec_bits(ec, 1) as i32;
@@ -1070,7 +1081,7 @@ fn quant_band_n1(
         let mut sign: i32 = 0;
         if ctx.remaining_bits >= (1) << BITRES {
             if encode != 0 {
-                sign = (yv[0] < 0.0f32) as i32;
+                sign = i32::from(yv[0] < 0.0f32);
                 ec_enc_bits(ec, sign as u32, 1);
             } else {
                 sign = ec_dec_bits(ec, 1) as i32;
@@ -1113,7 +1124,7 @@ fn quant_partition(
     let spread = ctx.spread;
     let cache =
         &m.cache.bits[m.cache.index[((lm + 1) * m.nb_ebands as i32 + i) as usize] as usize..];
-    if lm != -1 && b > cache[cache[0] as usize] as i32 + 12 && n > 2 {
+    if lm != -1 && b > i32::from(cache[cache[0] as usize]) + 12 && n > 2 {
         let mut sctx = SplitCtx {
             inv: 0,
             imid: 0,
@@ -1455,9 +1466,10 @@ fn cubic_quant_partition(
     if lm == 0 || b <= (2 * n) << BITRES {
         b = (b + ((n - 1) << BITRES) / 2).min(ctx.remaining_bits);
         // Resolution left after coding the cube face
-        let res = ((b - (1 << BITRES) - ctx.m.log_n[ctx.i as usize] as i32 - (lm << BITRES) - 1)
-            / (n - 1))
-            >> BITRES;
+        let res =
+            ((b - (1 << BITRES) - i32::from(ctx.m.log_n[ctx.i as usize]) - (lm << BITRES) - 1)
+                / (n - 1))
+                >> BITRES;
         let res = 14.min(0.max(res));
         let ret = if encode != 0 {
             cubic_quant(x, n, res, blocks, ec, gain, resynth)
@@ -1541,7 +1553,7 @@ fn quant_band(
     let mut b0 = blocks;
     let mut time_divide: i32 = 0;
     let mut recombine: i32 = 0;
-    let long_blocks = (b0 == 1) as i32;
+    let long_blocks = i32::from(b0 == 1);
     let mut cm: u32;
     let encode = ctx.encode;
     let mut tf_change = ctx.tf_change;
@@ -1575,8 +1587,8 @@ fn quant_band(
         if let Some(ref mut lb) = lb_work {
             haar1(&mut lb[..n as usize], n >> k, (1) << k);
         }
-        fill = BIT_INTERLEAVE_TABLE[(fill & 0xf) as usize] as i32
-            | (BIT_INTERLEAVE_TABLE[(fill >> 4) as usize] as i32) << 2;
+        fill = i32::from(BIT_INTERLEAVE_TABLE[(fill & 0xf) as usize])
+            | i32::from(BIT_INTERLEAVE_TABLE[(fill >> 4) as usize]) << 2;
         k += 1;
     }
     blocks >>= recombine;
@@ -1621,7 +1633,7 @@ fn quant_band(
     #[cfg(feature = "qext")]
     {
         if ctx.extra_bands
-            && b > ((3 * n) << BITRES) + (ctx.m.log_n[ctx.i as usize] as i32 + 8 + 8 * lm)
+            && b > ((3 * n) << BITRES) + (i32::from(ctx.m.log_n[ctx.i as usize]) + 8 + 8 * lm)
         {
             cm = cubic_quant_partition(ctx, x, n, b, blocks, ec, lm, gain, ctx.resynth, ctx.encode);
         } else {
@@ -1660,7 +1672,7 @@ fn quant_band(
 
         k = 0;
         while k < recombine {
-            cm = BIT_DEINTERLEAVE_TABLE[cm as usize] as u32;
+            cm = u32::from(BIT_DEINTERLEAVE_TABLE[cm as usize]);
             haar1(&mut x[..n as usize], n0 >> k, (1) << k);
             k += 1;
         }
@@ -1772,16 +1784,16 @@ fn quant_band_stereo(
             sbits = (1) << BITRES;
         }
         mbits -= sbits;
-        let c = (itheta > 8192) as i32;
+        let c = i32::from(itheta > 8192);
         ctx.remaining_bits -= qalloc + sbits;
         // When c != 0, x2=y,y2=x; otherwise x2=x,y2=y.
         // We work with (x,y) directly and swap logic as needed.
         if sbits != 0 {
             if encode != 0 {
                 sign = if c != 0 {
-                    (y[0] * x[1] - y[1] * x[0] < 0.0f32) as i32
+                    i32::from(y[0] * x[1] - y[1] * x[0] < 0.0f32)
                 } else {
-                    (x[0] * y[1] - x[1] * y[0] < 0.0f32) as i32
+                    i32::from(x[0] * y[1] - x[1] * y[0] < 0.0f32)
                 };
                 ec_enc_bits(ec, sign as u32, 1);
             } else {
@@ -1994,10 +2006,11 @@ fn special_hybrid_folding(
     dual_stereo: i32,
 ) {
     let e_bands = &m.e_bands;
-    let n1 = (m_stride * (e_bands[(start + 1) as usize] as i32 - e_bands[start as usize] as i32))
+    let n1 = (m_stride
+        * (i32::from(e_bands[(start + 1) as usize]) - i32::from(e_bands[start as usize])))
         as usize;
     let n2 = (m_stride
-        * (e_bands[(start + 2) as usize] as i32 - e_bands[(start + 1) as usize] as i32))
+        * (i32::from(e_bands[(start + 2) as usize]) - i32::from(e_bands[(start + 1) as usize])))
         as usize;
     norm.copy_within(2 * n1 - n2..n1, n1);
     if dual_stereo != 0 {
@@ -2136,14 +2149,14 @@ pub fn quant_all_bands<'a>(
     let mut update_lowband: i32 = 1;
     let norm_offset = (m.e_bands[start_band] as usize) << lm;
     let theta_rdo_base: i32 =
-        (encode != 0 && y_.is_some() && dual_stereo == 0 && complexity >= 8) as i32;
+        i32::from(encode != 0 && y_.is_some() && dual_stereo == 0 && complexity >= 8);
     #[cfg(feature = "qext")]
     let extra_bands = end == NB_QEXT_BANDS as i32 || end == 2;
     #[cfg(feature = "qext")]
     let theta_rdo = if extra_bands { 0 } else { theta_rdo_base };
     #[cfg(not(feature = "qext"))]
     let theta_rdo = theta_rdo_base;
-    let resynth: i32 = (encode == 0 || theta_rdo != 0) as i32;
+    let resynth: i32 = i32::from(encode == 0 || theta_rdo != 0);
     let blocks: i32 = if short_blocks != 0 { 1 << lm } else { 1 };
     let norm_size = ((m.e_bands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
 
@@ -2179,7 +2192,7 @@ pub fn quant_all_bands<'a>(
         arch,
         disable_inv,
         theta_round: 0,
-        avoid_split_noise: (blocks > 1) as i32,
+        avoid_split_noise: i32::from(blocks > 1),
         scratch: ctx_scratch,
         search_scratch,
         #[cfg(feature = "qext")]
@@ -2201,7 +2214,7 @@ pub fn quant_all_bands<'a>(
     for band in start_band..end_band {
         let i = band as i32;
         ctx.i = i;
-        let last = (i == end - 1) as i32;
+        let last = i32::from(i == end - 1);
         let band_start = first_bin(band);
         let band_end = first_bin(band + 1);
         debug_assert!(band_end > band_start);
@@ -2281,8 +2294,8 @@ pub fn quant_all_bands<'a>(
             for masks in
                 collapse_masks[channels * fold_start..channels * fold_end].chunks_exact(channels)
             {
-                x_cm |= masks[0] as u32;
-                y_cm |= masks[channels - 1] as u32;
+                x_cm |= u32::from(masks[0]);
+                y_cm |= u32::from(masks[channels - 1]);
             }
             Some(lowband)
         } else {
@@ -2579,7 +2592,7 @@ pub fn quant_all_bands<'a>(
         masks[0] = x_cm as u8;
         masks[channels - 1] = y_cm as u8;
         balance += pulses[band] + tell;
-        update_lowband = (b > n_i32 << BITRES) as i32;
+        update_lowband = i32::from(b > n_i32 << BITRES);
         ctx.avoid_split_noise = 0;
     }
     *seed = ctx.seed;

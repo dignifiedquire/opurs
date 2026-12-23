@@ -78,12 +78,12 @@ fn downsample_symmetric<'a, const ORDER: usize, const HALF_ORDER: usize>(
     index_increment_q16: i32,
 ) -> &'a mut [i16] {
     // The products are 64 bits wide.
-    let coefs: [i64; HALF_ORDER] = array::from_fn(|tap| fir_coefs[tap] as i64);
+    let coefs: [i64; HALF_ORDER] = array::from_fn(|tap| i64::from(fir_coefs[tap]));
     downsample::<ORDER>(out, buf, max_index_q16, index_increment_q16, |window, _| {
         let (first, last) = window.split_at(HALF_ORDER);
         iter::zip(first, last.iter().rev())
             .zip(&coefs)
-            .map(|((&first, &last), &coef)| (((first + last) as i64 * coef) >> 16) as i32)
+            .map(|((&first, &last), &coef)| ((i64::from(first + last) * coef) >> 16) as i32)
             .sum()
     })
 }
@@ -111,9 +111,9 @@ fn silk_resampler_private_down_fir_interpol<'a>(
                 .enumerate()
             {
                 for (tap, &coef) in coefs.iter().enumerate() {
-                    filters[fraction][tap] = coef as i64;
+                    filters[fraction][tap] = i64::from(coef);
                     filters[filters.len() - 1 - fraction][RESAMPLER_DOWN_ORDER_FIR0 - 1 - tap] =
-                        coef as i64;
+                        i64::from(coef);
                 }
             }
             downsample::<RESAMPLER_DOWN_ORDER_FIR0>(
@@ -123,9 +123,9 @@ fn silk_resampler_private_down_fir_interpol<'a>(
                 index_increment_q16,
                 |window, fraction_q16| {
                     /* Fractional part gives interpolation coefficients */
-                    let interpol_ind = (fraction_q16 as i64 * fir_fracs as i64) >> 16;
+                    let interpol_ind = (i64::from(fraction_q16) * i64::from(fir_fracs)) >> 16;
                     iter::zip(window, &filters[interpol_ind as usize])
-                        .map(|(&sample, &coef)| ((sample as i64 * coef) >> 16) as i32)
+                        .map(|(&sample, &coef)| ((i64::from(sample) * coef) >> 16) as i32)
                         .sum()
                 },
             )

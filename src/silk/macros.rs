@@ -21,7 +21,7 @@ pub(crate) fn silk_clz32(in32: i32) -> i32 {
 #[inline]
 #[must_use]
 pub(crate) fn silk_smulwb(a32: i32, b32: i32) -> i32 {
-    ((a32 as i64 * b32 as i16 as i64) >> 16) as i32
+    ((i64::from(a32) * i64::from(b32 as i16)) >> 16) as i32
 }
 
 ///
@@ -30,7 +30,7 @@ pub(crate) fn silk_smulwb(a32: i32, b32: i32) -> i32 {
 #[inline]
 #[must_use]
 pub(crate) fn silk_smlawb(a32: i32, b32: i32, c32: i32) -> i32 {
-    (a32 as i64 + ((b32 as i64 * c32 as i16 as i64) >> 16)) as i32
+    (i64::from(a32) + ((i64::from(b32) * i64::from(c32 as i16)) >> 16)) as i32
 }
 
 ///
@@ -39,7 +39,7 @@ pub(crate) fn silk_smlawb(a32: i32, b32: i32, c32: i32) -> i32 {
 #[inline]
 #[must_use]
 pub(crate) fn silk_smulbb(a32: i32, b32: i32) -> i32 {
-    a32 as i16 as i32 * b32 as i16 as i32
+    i32::from(a32 as i16) * i32::from(b32 as i16)
 }
 
 ///
@@ -48,5 +48,5 @@ pub(crate) fn silk_smulbb(a32: i32, b32: i32) -> i32 {
 #[inline]
 #[must_use]
 pub(crate) fn silk_smulww(a32: i32, b32: i32) -> i32 {
-    ((a32 as i64 * b32 as i64) >> 16) as i32
+    ((i64::from(a32) * i64::from(b32)) >> 16) as i32
 }

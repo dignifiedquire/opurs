@@ -53,13 +53,17 @@ pub fn silk_warped_autocorrelation_flp(
     // Zeros fill up the last pass, and add nothing to the sums.
     let samples: [_; SHAPE_LPC_WIN_MAX] = array::from_fn(|n| {
         let sample = |window: &[f32; SHAPE_LPC_WIN_MAX]| {
-            if n < length { window[n] as f64 } else { 0.0 }
+            if n < length {
+                f64::from(window[n])
+            } else {
+                0.0
+            }
         };
         Pair(windows.each_ref().map(sample))
     });
     let (samples, _) = samples.as_chunks::<SAMPLES_PER_PASS>();
 
-    let warping = Pair([warping as f64; 2]);
+    let warping = Pair([f64::from(warping); 2]);
     let mut last_input = Pair::default();
     let mut energy = Pair::default();
     let mut state = [Pair::default(); MAX_SHAPE_LPC_ORDER as usize];
@@ -100,11 +104,11 @@ mod tests {
     use super::*;
 
     fn autocorrelate_by_sample(window: &[f32], warping: f32, order: usize) -> Vec<f32> {
-        let warping = warping as f64;
+        let warping = f64::from(warping);
         let mut state = vec![0.0; order + 1];
         let mut corr = vec![0.0; order + 1];
         for &sample in window {
-            let mut output = sample as f64;
+            let mut output = f64::from(sample);
             for i in 0..=order {
                 let input = mem::replace(&mut state[i], output);
                 corr[i] += state[0] * output;

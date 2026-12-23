@@ -27,9 +27,9 @@ pub(crate) fn silk_residual_energy_flp(
         2 * shift,
         lpc_order,
     );
-    nrgs[0] = ((gains[0] * gains[0]) as f64
+    nrgs[0] = (f64::from(gains[0] * gains[0])
         * silk_energy_flp(&lpc_res[res_off..res_off + subfr_length as usize])) as f32;
-    nrgs[1] = ((gains[1] * gains[1]) as f64
+    nrgs[1] = (f64::from(gains[1] * gains[1])
         * silk_energy_flp(
             &lpc_res[res_off + shift as usize..res_off + shift as usize + subfr_length as usize],
         )) as f32;
@@ -41,10 +41,10 @@ pub(crate) fn silk_residual_energy_flp(
             2 * shift,
             lpc_order,
         );
-        nrgs[2] = ((gains[2] * gains[2]) as f64
+        nrgs[2] = (f64::from(gains[2] * gains[2])
             * silk_energy_flp(&lpc_res[res_off..res_off + subfr_length as usize]))
             as f32;
-        nrgs[3] = ((gains[3] * gains[3]) as f64
+        nrgs[3] = (f64::from(gains[3] * gains[3])
             * silk_energy_flp(
                 &lpc_res
                     [res_off + shift as usize..res_off + shift as usize + subfr_length as usize],

@@ -13,7 +13,7 @@ const QA: i32 = 24;
 const A_LIMIT: i32 = SILK_FIX_CONST!(0.99975, QA);
 
 fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
-    silk_rshift_round64(a32 as i64 * b32 as i64, q) as i32
+    silk_rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
 ///
@@ -59,20 +59,22 @@ fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
             let tmp1 = a_qa[n];
             let tmp2 = a_qa[k - n - 1];
             let tmp64 = silk_rshift_round64(
-                tmp1.saturating_sub(mul32_frac_q(tmp2, rc_q31, 31)) as i64 * rc_mult2 as i64,
+                i64::from(tmp1.saturating_sub(mul32_frac_q(tmp2, rc_q31, 31)))
+                    * i64::from(rc_mult2),
                 mult2_q,
             );
 
-            if tmp64 > i32::MAX as i64 || tmp64 < i32::MIN as i64 {
+            if tmp64 > i64::from(i32::MAX) || tmp64 < i64::from(i32::MIN) {
                 return 0;
             }
             a_qa[n] = tmp64 as i32;
             let tmp64 = silk_rshift_round64(
-                tmp2.saturating_sub(mul32_frac_q(tmp1, rc_q31, 31)) as i64 * rc_mult2 as i64,
+                i64::from(tmp2.saturating_sub(mul32_frac_q(tmp1, rc_q31, 31)))
+                    * i64::from(rc_mult2),
                 mult2_q,
             );
 
-            if tmp64 > i32::MAX as i64 || tmp64 < i32::MIN as i64 {
+            if tmp64 > i64::from(i32::MAX) || tmp64 < i64::from(i32::MIN) {
                 return 0;
             }
             a_qa[k - n - 1] = tmp64 as i32;
@@ -122,8 +124,8 @@ pub fn silk_lpc_inverse_pred_gain_c(a_q12: &[i16]) -> i32 {
     /* Increase q domain of the AR coefficients */
     let mut k = 0;
     while k < a_q12.len() {
-        dc_resp += a_q12[k] as i32;
-        atmp_qa[k] = (a_q12[k] as i32) << (QA - 12);
+        dc_resp += i32::from(a_q12[k]);
+        atmp_qa[k] = i32::from(a_q12[k]) << (QA - 12);
         k += 1;
     }
     /* If the DC is unstable, we don't even need to do the full calculations */

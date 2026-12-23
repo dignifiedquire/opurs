@@ -63,6 +63,6 @@ pub(crate) fn silk_control_snr(ps_enc_c: &mut silk_encoder_state, mut target_rat
     if id <= 0 {
         ps_enc_c.snr_d_b_q7 = 0;
     } else {
-        ps_enc_c.snr_d_b_q7 = snr_table[id as usize] as i32 * 21;
+        ps_enc_c.snr_d_b_q7 = i32::from(snr_table[id as usize]) * 21;
     }
 }

@@ -159,7 +159,7 @@ impl MappingMatrix {
         for i in 0..frame_size {
             let mut tmp = 0f32;
             for col in 0..input_rows {
-                let coeff = self.data[matrix_index(self.rows, output_row, col)] as f32;
+                let coeff = f32::from(self.data[matrix_index(self.rows, output_row, col)]);
                 tmp += coeff * input[matrix_index(input_rows, col, i)];
             }
             output[output_rows * i] = (1.0 / 32768.0) * tmp;
@@ -190,7 +190,7 @@ impl MappingMatrix {
         for i in 0..frame_size {
             let input_sample = input[input_rows * i];
             for row in 0..output_rows {
-                let coeff = self.data[matrix_index(self.rows, row, input_row)] as f32;
+                let coeff = f32::from(self.data[matrix_index(self.rows, row, input_row)]);
                 output[matrix_index(output_rows, row, i)] += (1.0 / 32768.0) * coeff * input_sample;
             }
         }
@@ -217,8 +217,8 @@ impl MappingMatrix {
         for i in 0..frame_size {
             let mut tmp = 0f32;
             for col in 0..input_rows {
-                let coeff = self.data[matrix_index(self.rows, output_row, col)] as f32;
-                let sample = input[matrix_index(input_rows, col, i)] as f32;
+                let coeff = f32::from(self.data[matrix_index(self.rows, output_row, col)]);
+                let sample = f32::from(input[matrix_index(input_rows, col, i)]);
                 tmp += coeff * sample;
             }
             output[output_rows * i] = (1.0 / (32768.0 * 32768.0)) * tmp;
@@ -247,9 +247,9 @@ impl MappingMatrix {
         }
 
         for i in 0..frame_size {
-            let input_sample = float2int16(input[input_rows * i]) as i32;
+            let input_sample = i32::from(float2int16(input[input_rows * i]));
             for row in 0..output_rows {
-                let coeff = self.data[matrix_index(self.rows, row, input_row)] as i32;
+                let coeff = i32::from(self.data[matrix_index(self.rows, row, input_row)]);
                 let tmp = coeff * input_sample;
                 let add = (tmp + 16384) >> 15;
                 let idx = matrix_index(output_rows, row, i);
@@ -279,7 +279,7 @@ impl MappingMatrix {
         for i in 0..frame_size {
             let mut tmp = 0f32;
             for col in 0..input_rows {
-                let coeff = self.data[matrix_index(self.rows, output_row, col)] as f32;
+                let coeff = f32::from(self.data[matrix_index(self.rows, output_row, col)]);
                 let sample = input[matrix_index(input_rows, col, i)] as f32;
                 tmp += coeff * sample;
             }
@@ -309,9 +309,9 @@ impl MappingMatrix {
         }
 
         for i in 0..frame_size {
-            let input_sample = float2int(32768.0 * 256.0 * input[input_rows * i]) as i64;
+            let input_sample = i64::from(float2int(32768.0 * 256.0 * input[input_rows * i]));
             for row in 0..output_rows {
-                let coeff = self.data[matrix_index(self.rows, row, input_row)] as i64;
+                let coeff = i64::from(self.data[matrix_index(self.rows, row, input_row)]);
                 let tmp = coeff * input_sample;
                 let add = ((tmp + 16384) >> 15) as i32;
                 let idx = matrix_index(output_rows, row, i);
@@ -380,7 +380,7 @@ mod tests {
         let got = out.iter().map(|x| float2int16(*x)).collect::<Vec<_>>();
         for (index, (&g, &e)) in got.iter().zip(SIMPLE_EXPECTED.iter()).enumerate() {
             assert!(
-                (g as i32 - e as i32).abs() <= 1,
+                (i32::from(g) - i32::from(e)).abs() <= 1,
                 "in_short mismatch at index {index}: got {g}, expected {e}"
             );
         }
@@ -397,7 +397,7 @@ mod tests {
         .expect("matrix create");
         let input_res = SIMPLE_INPUT
             .iter()
-            .map(|&x| x as f32 / 32768.0)
+            .map(|&x| f32::from(x) / 32768.0)
             .collect::<Vec<_>>();
         let mut out = vec![0i16; SIMPLE_MATRIX_ROWS as usize * SIMPLE_MATRIX_FRAME_SIZE];
         for col in 0..SIMPLE_MATRIX_COLS as usize {
@@ -415,7 +415,7 @@ mod tests {
 
         for (index, (&g, &e)) in out.iter().zip(SIMPLE_EXPECTED.iter()).enumerate() {
             assert!(
-                (g as i32 - e as i32).abs() <= 1,
+                (i32::from(g) - i32::from(e)).abs() <= 1,
                 "out_short mismatch at index {index}: got {g}, expected {e}"
             );
         }
@@ -432,7 +432,7 @@ mod tests {
         .expect("matrix create");
         let input_res = SIMPLE_INPUT
             .iter()
-            .map(|&x| x as f32 / 32768.0)
+            .map(|&x| f32::from(x) / 32768.0)
             .collect::<Vec<_>>();
 
         let mut out_in = vec![0f32; SIMPLE_MATRIX_ROWS as usize * SIMPLE_MATRIX_FRAME_SIZE];
@@ -451,7 +451,7 @@ mod tests {
         let got_in = out_in.iter().map(|x| float2int16(*x)).collect::<Vec<_>>();
         for (index, (&g, &e)) in got_in.iter().zip(SIMPLE_EXPECTED.iter()).enumerate() {
             assert!(
-                (g as i32 - e as i32).abs() <= 1,
+                (i32::from(g) - i32::from(e)).abs() <= 1,
                 "in_float mismatch at index {index}: got {g}, expected {e}"
             );
         }
@@ -472,7 +472,7 @@ mod tests {
         let got_out = out_out.iter().map(|x| float2int16(*x)).collect::<Vec<_>>();
         for (index, (&g, &e)) in got_out.iter().zip(SIMPLE_EXPECTED.iter()).enumerate() {
             assert!(
-                (g as i32 - e as i32).abs() <= 1,
+                (i32::from(g) - i32::from(e)).abs() <= 1,
                 "out_float mismatch at index {index}: got {g}, expected {e}"
             );
         }

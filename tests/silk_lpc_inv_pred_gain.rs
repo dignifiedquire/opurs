@@ -18,8 +18,8 @@ fn check_stability(a_q12: &[i16], order: usize) -> bool {
     let mut sum_a: i32 = 0;
     let mut sum_abs_a: i32 = 0;
     for coeff in &a_q12[..order] {
-        sum_a += *coeff as i32;
-        sum_abs_a += (*coeff as i32).abs();
+        sum_a += i32::from(*coeff);
+        sum_abs_a += i32::from(*coeff).abs();
     }
 
     // Check DC stability
@@ -39,7 +39,7 @@ fn check_stability(a_q12: &[i16], order: usize) -> bool {
     for i in 0..10_000 {
         let mut sum = 0.0;
         for j in 0..order {
-            sum += y[j] * a_q12[j] as f64;
+            sum += y[j] * f64::from(a_q12[j]);
         }
         for j in (1..order).rev() {
             y[j] = y[j - 1];

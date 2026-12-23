@@ -16,13 +16,14 @@ pub(crate) fn silk_sigm_q15(mut in_q5: i32) -> i32 {
         } else {
             ind = in_q5 >> 5;
             SIGM_LUT_NEG_Q15[ind as usize]
-                - SIGM_LUT_SLOPE_Q10[ind as usize] as i16 as i32 * (in_q5 & 0x1f) as i16 as i32
+                - i32::from(SIGM_LUT_SLOPE_Q10[ind as usize] as i16)
+                    * i32::from((in_q5 & 0x1f) as i16)
         }
     } else if in_q5 >= 6 * 32 {
         32767
     } else {
         ind = in_q5 >> 5;
         SIGM_LUT_POS_Q15[ind as usize]
-            + SIGM_LUT_SLOPE_Q10[ind as usize] as i16 as i32 * (in_q5 & 0x1f) as i16 as i32
+            + i32::from(SIGM_LUT_SLOPE_Q10[ind as usize] as i16) * i32::from((in_q5 & 0x1f) as i16)
     }
 }

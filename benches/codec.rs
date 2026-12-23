@@ -19,8 +19,8 @@ fn generate_pcm(num_frames: usize, channels: usize) -> Vec<i16> {
     let mut pcm = Vec::with_capacity(total_samples);
     let mut phase1: f64 = 0.0;
     let mut phase2: f64 = 0.0;
-    let freq1 = 440.0 / SAMPLE_RATE as f64;
-    let freq2 = 1000.0 / SAMPLE_RATE as f64;
+    let freq1 = 440.0 / f64::from(SAMPLE_RATE);
+    let freq2 = 1000.0 / f64::from(SAMPLE_RATE);
     for i in 0..num_frames * FRAME_SIZE_20MS {
         let sample = ((phase1 * TAU).sin() * 16000.0 + (phase2 * TAU).sin() * 8000.0) as i16;
         for _ch in 0..channels {

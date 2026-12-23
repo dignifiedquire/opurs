@@ -56,7 +56,7 @@ pub(crate) fn silk_nlsf_encode(
     silk_insertion_sort_increasing(
         &mut err_q24,
         &mut temp_indices1,
-        ps_nlsf_cb.n_vectors as i32,
+        i32::from(ps_nlsf_cb.n_vectors),
         n_survivors,
     );
     let mut rd_q25 = [0i32; MAX_SURVIVORS];
@@ -64,21 +64,20 @@ pub(crate) fn silk_nlsf_encode(
     s = 0;
     while s < n_survivors {
         ind1 = temp_indices1[s as usize];
-        let p_cb_element = &ps_nlsf_cb.cb1_nlsf_q8[(ind1 * ps_nlsf_cb.order as i32) as usize..];
-        let p_cb_wght_q9 = &ps_nlsf_cb.cb1_wght_q9[(ind1 * ps_nlsf_cb.order as i32) as usize..];
+        let p_cb_element = &ps_nlsf_cb.cb1_nlsf_q8[(ind1 * i32::from(ps_nlsf_cb.order)) as usize..];
+        let p_cb_wght_q9 = &ps_nlsf_cb.cb1_wght_q9[(ind1 * i32::from(ps_nlsf_cb.order)) as usize..];
         _i = 0;
-        while _i < ps_nlsf_cb.order as i32 {
+        while _i < i32::from(ps_nlsf_cb.order) {
             nlsf_tmp_q15[_i as usize] =
-                ((p_cb_element[_i as usize] as i16 as u16 as i32) << 7) as i16;
-            w_tmp_q9 = p_cb_wght_q9[_i as usize] as i32;
-            res_q10[_i as usize] = (((p_nlsf_q15[_i as usize] as i32
-                - nlsf_tmp_q15[_i as usize] as i32) as i16
-                as i32
-                * w_tmp_q9 as i16 as i32)
+                (i32::from(i16::from(p_cb_element[_i as usize]) as u16) << 7) as i16;
+            w_tmp_q9 = i32::from(p_cb_wght_q9[_i as usize]);
+            res_q10[_i as usize] = ((i32::from(
+                (i32::from(p_nlsf_q15[_i as usize]) - i32::from(nlsf_tmp_q15[_i as usize])) as i16,
+            ) * i32::from(w_tmp_q9 as i16))
                 >> 14) as i16;
             w_adj_q5[_i as usize] = silk_div32_varq(
-                p_w_q2[_i as usize] as i32,
-                w_tmp_q9 as i16 as i32 * w_tmp_q9 as i16 as i32,
+                i32::from(p_w_q2[_i as usize]),
+                i32::from(w_tmp_q9 as i16) * i32::from(w_tmp_q9 as i16),
                 21,
             ) as i16;
             _i += 1;
@@ -92,20 +91,21 @@ pub(crate) fn silk_nlsf_encode(
             &pred_q8,
             &ec_ix,
             ps_nlsf_cb.ec_rates_q5,
-            ps_nlsf_cb.quant_step_size_q16 as i32,
+            i32::from(ps_nlsf_cb.quant_step_size_q16),
             ps_nlsf_cb.inv_quant_step_size_q6,
             nlsf_mu_q20,
             ps_nlsf_cb.order,
         );
-        let i_cdf_ptr =
-            &(ps_nlsf_cb.cb1_i_cdf)[((signal_type >> 1) * ps_nlsf_cb.n_vectors as i32) as usize..];
+        let i_cdf_ptr = &(ps_nlsf_cb.cb1_i_cdf)
+            [((signal_type >> 1) * i32::from(ps_nlsf_cb.n_vectors)) as usize..];
         if ind1 == 0 {
-            prob_q8 = 256 - i_cdf_ptr[ind1 as usize] as i32;
+            prob_q8 = 256 - i32::from(i_cdf_ptr[ind1 as usize]);
         } else {
-            prob_q8 = i_cdf_ptr[(ind1 - 1) as usize] as i32 - i_cdf_ptr[ind1 as usize] as i32;
+            prob_q8 =
+                i32::from(i_cdf_ptr[(ind1 - 1) as usize]) - i32::from(i_cdf_ptr[ind1 as usize]);
         }
         bits_q7 = ((8) << 7) - silk_lin2log(prob_q8);
-        rd_q25[s as usize] += bits_q7 as i16 as i32 * (nlsf_mu_q20 >> 2) as i16 as i32;
+        rd_q25[s as usize] += i32::from(bits_q7 as i16) * i32::from((nlsf_mu_q20 >> 2) as i16);
         s += 1;
     }
     silk_insertion_sort_increasing(

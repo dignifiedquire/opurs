@@ -19,7 +19,7 @@ const DATA_SIZE: usize = 40_000;
 /// Matches upstream `ec_laplace_get_start_freq()`.
 fn ec_laplace_get_start_freq(decay: i32) -> i32 {
     let ft: u32 = (32768 - LAPLACE_MINP * (2 * LAPLACE_NMIN + 1)) as u32;
-    let fs = (ft as i64 * (16384 - decay) as i64 / (16384 + decay) as i64) as i32;
+    let fs = (i64::from(ft) * i64::from(16384 - decay) / i64::from(16384 + decay)) as i32;
     fs + LAPLACE_MINP
 }
 

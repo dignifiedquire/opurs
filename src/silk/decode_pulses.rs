@@ -67,7 +67,8 @@ pub(crate) fn silk_decode_pulses(
             /* When we've already got 10 LSBs, we shift the table to not allow (SILK_MAX_PULSES + 1) */
             sum_pulses = ec_dec_icdf(
                 ps_range_dec,
-                &SILK_PULSES_PER_BLOCK_ICDF[N_RATE_LEVELS - 1][(n_lshifts == 10) as i32 as usize..],
+                &SILK_PULSES_PER_BLOCK_ICDF[N_RATE_LEVELS - 1]
+                    [i32::from(n_lshifts == 10) as usize..],
                 8,
             );
         }
@@ -101,7 +102,7 @@ pub(crate) fn silk_decode_pulses(
         {
             if n_lshifts > 0 {
                 for pulse in pulses_frame {
-                    let mut abs_q = *pulse as i32;
+                    let mut abs_q = i32::from(*pulse);
 
                     for _ in 0..n_lshifts {
                         abs_q = ((abs_q as u32) << 1) as i32;

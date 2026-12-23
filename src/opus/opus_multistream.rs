@@ -174,7 +174,7 @@ fn find_mapping_channel(layout: &Layout, target: i32, prev: i32) -> Option<usize
     let start = if prev < 0 { 0 } else { prev as usize + 1 };
     layout.mapping[start..]
         .iter()
-        .position(|&m| m as i32 == target)
+        .position(|&m| i32::from(m) == target)
         .map(|idx| start + idx)
 }
 

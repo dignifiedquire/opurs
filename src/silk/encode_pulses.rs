@@ -23,7 +23,7 @@ fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i3
 
     for k in 0..len {
         let sum = pulses_comb[2 * k] + pulses_comb[2 * k + 1];
-        if sum > max_pulses as i32 {
+        if sum > i32::from(max_pulses) {
             return None;
         }
         pulses_comb[k] = sum;
@@ -79,7 +79,7 @@ pub(crate) fn silk_encode_pulses(
         .iter_mut()
         .zip(pulses_frame.iter())
     {
-        *dst = (*src as i32).abs();
+        *dst = i32::from(*src).abs();
     }
 
     /* Calc sum pulses per shell code frame */
@@ -143,14 +143,16 @@ pub(crate) fn silk_encode_pulses(
             .zip(SILK_RATE_LEVELS_BITS_Q5[(signal_type >> 1) as usize])
             .enumerate()
         {
-            let mut sum_bits_q5 = sum_bits_q5 as i32;
+            let mut sum_bits_q5 = i32::from(sum_bits_q5);
 
             for (&n_rshifts, &sum_pulses) in n_rshifts[..iter].iter().zip(&sum_pulses[..iter]) {
-                sum_bits_q5 += n_bits_ptr[if n_rshifts > 0 {
-                    SILK_MAX_PULSES + 1
-                } else {
-                    sum_pulses as usize
-                }] as i32;
+                sum_bits_q5 += i32::from(
+                    n_bits_ptr[if n_rshifts > 0 {
+                        SILK_MAX_PULSES + 1
+                    } else {
+                        sum_pulses as usize
+                    }],
+                );
             }
 
             if sum_bits_q5 < min_sum_bits_q5 {
@@ -220,7 +222,7 @@ pub(crate) fn silk_encode_pulses(
             let n_ls = n_rshifts - 1;
 
             for &q in pulse_frame {
-                let abs_q = (q as i32).abs();
+                let abs_q = i32::from(q).abs();
 
                 for j in (1..=n_ls).rev() {
                     let bit = abs_q >> j & 1;

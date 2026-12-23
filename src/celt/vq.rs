@@ -177,7 +177,7 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
         for j in 0..n0 {
             tmp |= iy[(i * n0 + j) as usize] as u32;
         }
-        collapse_mask |= ((tmp != 0) as u32) << i;
+        collapse_mask |= u32::from(tmp != 0) << i;
     }
     collapse_mask
 }
@@ -213,7 +213,7 @@ pub(crate) fn op_pvq_search_c_in(
     let signx: &mut [i32] = &mut bytemuck::cast_slice_mut(signx)[..n];
 
     for j in 0..n {
-        signx[j] = (x[j] < 0.0) as i32;
+        signx[j] = i32::from(x[j] < 0.0);
         x[j] = x[j].abs();
         iy[j] = 0;
         y[j] = 0.0;
@@ -444,9 +444,9 @@ fn op_pvq_search_extra(
 #[cfg(feature = "qext")]
 fn ec_enc_refine(enc: &mut EcEnc<'_>, refine: i32, up: i32, extra_bits: i32, use_entropy: bool) {
     let large = refine.abs() > up / 2;
-    ec_enc_bit_logp(enc, large as i32, if use_entropy { 3 } else { 1 });
+    ec_enc_bit_logp(enc, i32::from(large), if use_entropy { 3 } else { 1 });
     if large {
-        ec_enc_bits(enc, (refine < 0) as u32, 1);
+        ec_enc_bits(enc, u32::from(refine < 0), 1);
         ec_enc_bits(
             enc,
             (refine.abs() - up / 2 - 1) as u32,
@@ -488,7 +488,7 @@ fn cubic_synthesis(x: &mut [f32], iy: &[i32], n: i32, k: i32, face: usize, sign:
     let sum: f32 = x.iter().take(n).map(|x| x * x).sum();
     // Match upstream float path semantics: C computes `1.f/sqrt(sum)` with `sqrt`
     // operating in double precision before rounding back to float.
-    let mag = (1.0f64 / (sum as f64).sqrt()) as f32;
+    let mag = (1.0f64 / f64::from(sum).sqrt()) as f32;
     for x_i in x.iter_mut().take(n) {
         *x_i *= mag * gain;
     }
@@ -530,7 +530,7 @@ pub(crate) fn cubic_quant(
     }
     let sign = x[face] < 0.0;
     ec_enc_uint(enc, face as u32, n_i32 as u32);
-    ec_enc_bits(enc, sign as u32, 1);
+    ec_enc_bits(enc, u32::from(sign), 1);
     let norm = 0.5 * k as f32 / (faceval + EPSILON);
     let mut iy = [0i32; PVQ_SCRATCH_LEN];
     let iy = &mut iy[..n_usize];
@@ -642,7 +642,7 @@ pub(crate) fn alg_quant(
                 ec_enc_refine(ext_enc, refine_i, up, extra_bits, use_entropy);
             }
             if iy[n_usize - 1] == 0 {
-                ec_enc_bits(ext_enc, (up_iy[n_usize - 1] < 0) as u32, 1);
+                ec_enc_bits(ext_enc, u32::from(up_iy[n_usize - 1] < 0), 1);
             }
             if resynth != 0 {
                 normalise_residual(up_iy, x, n, yy, gain);
@@ -708,7 +708,7 @@ pub(crate) fn alg_unquant(
             iy[1] *= up;
             if iy[1] == 0 {
                 iy[1] = if iy[0] > 0 { -refine } else { refine };
-                iy[0] += if refine as i64 * iy[0] as i64 > 0 {
+                iy[0] += if i64::from(refine) * i64::from(iy[0]) > 0 {
                     -refine
                 } else {
                     refine

@@ -12,7 +12,7 @@ fn read_pcm16(raw_data: &[u8], nchannels: usize) -> Result<(Vec<f32>, usize), Co
     let mut samples = Vec::new();
 
     for &chunk in raw_data.as_chunks::<2>().0 {
-        let sample = i16::from_le_bytes(chunk) as i32;
+        let sample = i32::from(i16::from_le_bytes(chunk));
         let sample = (sample & 0xffff ^ 0x8000) - 0x8000;
         samples.push(sample as f32);
     }
@@ -329,7 +329,7 @@ pub fn opus_compare(
         _ => BANDS[ybands] - 3,
     };
 
-    let mut error = 0 as f64;
+    let mut error = f64::from(0);
     for xi in 0..nframes {
         let mut err_frame = 0.0f64;
         for bi in 0..ybands {
@@ -349,7 +349,7 @@ pub fn opus_compare(
                     if xj == 80 {
                         im *= 0.1f32;
                     }
-                    err_band += im as f64;
+                    err_band += f64::from(im);
                 }
             }
 

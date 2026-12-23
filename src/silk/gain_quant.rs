@@ -80,7 +80,7 @@ pub(crate) fn silk_gains_quant(
 
         /* Scale and convert to linear scale */
         *gain = silk_log2lin(cmp::min(
-            silk_smulwb(INV_SCALE_Q16, *prev_ind as i32) + OFFSET,
+            silk_smulwb(INV_SCALE_Q16, i32::from(*prev_ind)) + OFFSET,
             3967, /* 3967 = 31 in Q7 */
         ));
     }
@@ -123,7 +123,7 @@ pub(crate) fn silk_gains_dequant(
 
         /* Scale and convert to linear scale */
         *out = silk_log2lin(cmp::min(
-            silk_smulwb(INV_SCALE_Q16, *prev_ind as i32) + OFFSET,
+            silk_smulwb(INV_SCALE_Q16, i32::from(*prev_ind)) + OFFSET,
             3967, /* 3967 = 31 in Q7 */
         ));
     }
@@ -139,7 +139,7 @@ pub(crate) fn silk_gains_id(ind: &[i8]) -> i32 {
     let mut gains_id = 0;
 
     for &ind in ind {
-        gains_id = ind as i32 | (gains_id << 8);
+        gains_id = i32::from(ind) | (gains_id << 8);
     }
 
     gains_id

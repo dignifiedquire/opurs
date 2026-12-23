@@ -301,7 +301,7 @@ impl Repacketizer {
                 }
                 let padding = &self.data[padding];
                 let mut iter =
-                    OpusExtensionIterator::new(padding, self.padding_nb_frames[slot] as i32);
+                    OpusExtensionIterator::new(padding, i32::from(self.padding_nb_frames[slot]));
                 loop {
                     match iter.next() {
                         Ok(Some(ext)) => push(OpusExtensionData {
@@ -323,13 +323,13 @@ impl Repacketizer {
 
         let mut tot_size = 0;
         if self_delimited {
-            tot_size = 1 + (len[(count - 1) as usize] >= 252) as i32;
+            tot_size = 1 + i32::from(len[(count - 1) as usize] >= 252);
         }
 
         let mut ptr = 0;
         if count == 1 {
             // Code 0
-            tot_size += len[0] as i32 + 1;
+            tot_size += i32::from(len[0]) + 1;
             if tot_size > maxlen {
                 return Error::BufferTooSmall as i32;
             }
@@ -338,7 +338,7 @@ impl Repacketizer {
         } else if count == 2 {
             if len[1] == len[0] {
                 // Code 1
-                tot_size += 2 * len[0] as i32 + 1;
+                tot_size += 2 * i32::from(len[0]) + 1;
                 if tot_size > maxlen {
                     return Error::BufferTooSmall as i32;
                 }
@@ -346,13 +346,13 @@ impl Repacketizer {
                 ptr += 1;
             } else {
                 // Code 2
-                tot_size += len[0] as i32 + len[1] as i32 + 2 + (len[0] >= 252) as i32;
+                tot_size += i32::from(len[0]) + i32::from(len[1]) + 2 + i32::from(len[0] >= 252);
                 if tot_size > maxlen {
                     return Error::BufferTooSmall as i32;
                 }
                 data[ptr] = self.toc & 0xfc | 0x2;
                 ptr += 1;
-                ptr += encode_size(len[0] as i32, &mut data[ptr..]);
+                ptr += encode_size(i32::from(len[0]), &mut data[ptr..]);
             }
         }
         if count > 2 || (pad && tot_size < maxlen) || ext_count > 0 {
@@ -367,7 +367,7 @@ impl Repacketizer {
             // Restart the header sizing process for the Code 3 / padding path.
             ptr = 0;
             if self_delimited {
-                tot_size = 1 + (len[(count - 1) as usize] >= 252) as i32;
+                tot_size = 1 + i32::from(len[(count - 1) as usize] >= 252);
             } else {
                 tot_size = 0;
             }
@@ -380,9 +380,9 @@ impl Repacketizer {
             if vbr != 0 {
                 tot_size += 2;
                 for i in 0..count - 1 {
-                    tot_size += 1 + (len[i as usize] >= 252) as i32 + len[i as usize] as i32;
+                    tot_size += 1 + i32::from(len[i as usize] >= 252) + i32::from(len[i as usize]);
                 }
-                tot_size += len[(count - 1) as usize] as i32;
+                tot_size += i32::from(len[(count - 1) as usize]);
                 if tot_size > maxlen {
                     return Error::BufferTooSmall as i32;
                 }
@@ -391,11 +391,11 @@ impl Repacketizer {
                 data[ptr] = (count | 0x80) as u8;
                 ptr += 1;
             } else {
-                tot_size += count * len[0] as i32 + 2;
+                tot_size += count * i32::from(len[0]) + 2;
                 if tot_size > maxlen {
                     return Error::BufferTooSmall as i32;
                 }
-                data[ptr] = (self.toc as i32 & 0xfc | 0x3) as u8;
+                data[ptr] = (i32::from(self.toc) & 0xfc | 0x3) as u8;
                 ptr += 1;
                 data[ptr] = count as u8;
                 ptr += 1;
@@ -437,13 +437,13 @@ impl Repacketizer {
             }
             if vbr != 0 {
                 for i in 0..count - 1 {
-                    ptr += encode_size(len[i as usize] as i32, &mut data[ptr..]);
+                    ptr += encode_size(i32::from(len[i as usize]), &mut data[ptr..]);
                 }
             }
 
             // Copy payload frames.
             if self_delimited {
-                let sdlen = encode_size(len[(count - 1) as usize] as i32, &mut data[ptr..]);
+                let sdlen = encode_size(i32::from(len[(count - 1) as usize]), &mut data[ptr..]);
                 ptr += sdlen;
             }
             for (&len, &frame) in len.iter().zip(frames).take(count as _) {
@@ -475,7 +475,7 @@ impl Repacketizer {
             return tot_size;
         }
         if self_delimited {
-            let sdlen = encode_size(len[(count - 1) as usize] as i32, &mut data[ptr..]);
+            let sdlen = encode_size(i32::from(len[(count - 1) as usize]), &mut data[ptr..]);
             ptr += sdlen;
         }
 

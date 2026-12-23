@@ -40,9 +40,9 @@ fn synthesize_speech<const ORDER: usize>(
         // either width lets the compiler add it first, and every sample waits for the whole sum.
         let mut older_q10 = ORDER as i64 / 2;
         for (&s_q14, &a_q12) in window.iter().zip(a_q12_older) {
-            older_q10 += (s_q14 as i64 * a_q12 as i64) >> 16;
+            older_q10 += (i64::from(s_q14) * i64::from(a_q12)) >> 16;
         }
-        let newest_q10 = silk_smulwb(newest_q14, a_q12_newest[0] as i32);
+        let newest_q10 = silk_smulwb(newest_q14, i32::from(a_q12_newest[0]));
         let lpc_pred_q10 = (older_q10 as i32).wrapping_add(newest_q10);
 
         /* Add prediction to LPC excitation */
@@ -74,7 +74,7 @@ pub(crate) fn silk_decode_core(
 ) {
     // Only voiced subframes use the long-term prediction buffers, including the first two after a
     // loss in voiced speech.
-    let is_voiced = ps_dec.indices.signal_type as i32 == TYPE_VOICED
+    let is_voiced = i32::from(ps_dec.indices.signal_type) == TYPE_VOICED
         || ps_dec.loss_cnt != 0 && ps_dec.prev_signal_type == TYPE_VOICED;
     // Max sizes: ltp_mem_length=320, frame_length=320, subfr_length=80
     let mut ltp_buffers;
@@ -87,22 +87,23 @@ pub(crate) fn silk_decode_core(
     let mut res_q14 = [0i32; MAX_SUB_FRAME_LENGTH];
     let mut s_lpc_q14 = [0i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER];
 
-    let offset_q10 = SILK_QUANTIZATION_OFFSETS_Q10
-        [(ps_dec.indices.signal_type as i32 >> 1) as usize]
-        [ps_dec.indices.quant_offset_type as usize] as i32;
+    let offset_q10 = i32::from(
+        SILK_QUANTIZATION_OFFSETS_Q10[(i32::from(ps_dec.indices.signal_type) >> 1) as usize]
+            [ps_dec.indices.quant_offset_type as usize],
+    );
 
-    let nlsf_interpolation_flag = if (ps_dec.indices.nlsfinterp_coef_q2 as i32) < (1) << 2 {
+    let nlsf_interpolation_flag = if i32::from(ps_dec.indices.nlsfinterp_coef_q2) < (1) << 2 {
         1
     } else {
         0
     };
 
     /* Decode excitation */
-    let mut rand_seed = ps_dec.indices.seed as i32;
+    let mut rand_seed = i32::from(ps_dec.indices.seed);
     let mut _i = 0;
     while _i < ps_dec.frame_length {
         rand_seed = silk_rand(rand_seed);
-        ps_dec.exc_q14[_i] = (pulses[_i] as i32) << 14;
+        ps_dec.exc_q14[_i] = i32::from(pulses[_i]) << 14;
         if ps_dec.exc_q14[_i] > 0 {
             ps_dec.exc_q14[_i] -= QUANT_LEVEL_ADJUST_Q10 << 4;
         } else if ps_dec.exc_q14[_i] < 0 {
@@ -112,7 +113,7 @@ pub(crate) fn silk_decode_core(
         if rand_seed < 0 {
             ps_dec.exc_q14[_i] = -ps_dec.exc_q14[_i];
         }
-        rand_seed = rand_seed.wrapping_add(pulses[_i] as i32);
+        rand_seed = rand_seed.wrapping_add(i32::from(pulses[_i]));
         _i += 1;
     }
 
@@ -129,7 +130,7 @@ pub(crate) fn silk_decode_core(
         let a_q12 = &ps_dec_ctrl.pred_coef_q12[k >> 1][..ps_dec.lpc_order];
 
         let b_q14 = &mut ps_dec_ctrl.ltpcoef_q14[k * LTP_ORDER..];
-        let mut signal_type = ps_dec.indices.signal_type as i32;
+        let mut signal_type = i32::from(ps_dec.indices.signal_type);
 
         let gain_q10 = ps_dec_ctrl.gains_q16[k] >> 6;
         let mut inv_gain_q31 = silk_inverse32_varq(ps_dec_ctrl.gains_q16[k], 47);
@@ -155,7 +156,7 @@ pub(crate) fn silk_decode_core(
         /* Avoid abrupt transition from voiced PLC to unvoiced normal decoding */
         if ps_dec.loss_cnt != 0
             && ps_dec.prev_signal_type == TYPE_VOICED
-            && ps_dec.indices.signal_type as i32 != TYPE_VOICED
+            && i32::from(ps_dec.indices.signal_type) != TYPE_VOICED
             && k < MAX_NB_SUBFR / 2
         {
             b_q14[..LTP_ORDER].fill(0);
@@ -195,8 +196,10 @@ pub(crate) fn silk_decode_core(
                 }
                 let mut _i = 0;
                 while _i < lag + LTP_ORDER / 2 {
-                    s_ltp_q15[s_ltp_buf_idx - _i - 1] =
-                        silk_smulwb(inv_gain_q31, s_ltp[ps_dec.ltp_mem_length - _i - 1] as i32);
+                    s_ltp_q15[s_ltp_buf_idx - _i - 1] = silk_smulwb(
+                        inv_gain_q31,
+                        i32::from(s_ltp[ps_dec.ltp_mem_length - _i - 1]),
+                    );
                     _i += 1;
                 }
                 /* Update LTP state when Gain changes */
@@ -221,7 +224,7 @@ pub(crate) fn silk_decode_core(
                 /* Avoids introducing a bias because silk_smlawb() always rounds to -inf */
                 let mut ltp_pred_q13 = 2;
                 for (&s_q15, &b_q14) in window.iter().zip(&b_q14_oldest_first) {
-                    ltp_pred_q13 = silk_smlawb(ltp_pred_q13, s_q15, b_q14 as i32);
+                    ltp_pred_q13 = silk_smlawb(ltp_pred_q13, s_q15, i32::from(b_q14));
                 }
 
                 /* Generate LPC excitation */

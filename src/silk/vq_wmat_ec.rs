@@ -54,53 +54,57 @@ pub fn silk_vq_wmat_ec_c(params: &SilkVqWmatEcParams<'_>) -> SilkVqWmatEcResult 
     cb_row_off = 0;
     k = 0;
     while k < params.l {
-        gain_tmp_q7 = params.cb_gain_q7[k as usize] as i32;
-        sum1_q15 = (1.001f64 * ((1) << 15) as f64 + 0.5f64) as i32;
+        gain_tmp_q7 = i32::from(params.cb_gain_q7[k as usize]);
+        sum1_q15 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
         let penalty: i32 = (((if gain_tmp_q7 - params.max_gain_q7 > 0 {
             gain_tmp_q7 - params.max_gain_q7
         } else {
             0
         }) as u32)
             << 11) as i32;
-        sum2_q24 = neg_x_x_q24[0_usize] + params.xx_q17[1] * params.cb_q7[cb_row_off + 1] as i32;
-        sum2_q24 += params.xx_q17[2] * params.cb_q7[cb_row_off + 2] as i32;
-        sum2_q24 += params.xx_q17[3] * params.cb_q7[cb_row_off + 3] as i32;
-        sum2_q24 += params.xx_q17[4] * params.cb_q7[cb_row_off + 4] as i32;
+        sum2_q24 =
+            neg_x_x_q24[0_usize] + params.xx_q17[1] * i32::from(params.cb_q7[cb_row_off + 1]);
+        sum2_q24 += params.xx_q17[2] * i32::from(params.cb_q7[cb_row_off + 2]);
+        sum2_q24 += params.xx_q17[3] * i32::from(params.cb_q7[cb_row_off + 3]);
+        sum2_q24 += params.xx_q17[4] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
-        sum2_q24 += params.xx_q17[0] * params.cb_q7[cb_row_off] as i32;
-        sum1_q15 = (sum1_q15 as i64
-            + ((sum2_q24 as i64 * params.cb_q7[cb_row_off] as i16 as i64) >> 16))
+        sum2_q24 += params.xx_q17[0] * i32::from(params.cb_q7[cb_row_off]);
+        sum1_q15 = (i64::from(sum1_q15)
+            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off]))) >> 16))
             as i32;
-        sum2_q24 = neg_x_x_q24[1_usize] + params.xx_q17[7] * params.cb_q7[cb_row_off + 2] as i32;
-        sum2_q24 += params.xx_q17[8] * params.cb_q7[cb_row_off + 3] as i32;
-        sum2_q24 += params.xx_q17[9] * params.cb_q7[cb_row_off + 4] as i32;
+        sum2_q24 =
+            neg_x_x_q24[1_usize] + params.xx_q17[7] * i32::from(params.cb_q7[cb_row_off + 2]);
+        sum2_q24 += params.xx_q17[8] * i32::from(params.cb_q7[cb_row_off + 3]);
+        sum2_q24 += params.xx_q17[9] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
-        sum2_q24 += params.xx_q17[6] * params.cb_q7[cb_row_off + 1] as i32;
-        sum1_q15 = (sum1_q15 as i64
-            + ((sum2_q24 as i64 * params.cb_q7[cb_row_off + 1] as i16 as i64) >> 16))
+        sum2_q24 += params.xx_q17[6] * i32::from(params.cb_q7[cb_row_off + 1]);
+        sum1_q15 = (i64::from(sum1_q15)
+            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 1]))) >> 16))
             as i32;
-        sum2_q24 = neg_x_x_q24[2_usize] + params.xx_q17[13] * params.cb_q7[cb_row_off + 3] as i32;
-        sum2_q24 += params.xx_q17[14] * params.cb_q7[cb_row_off + 4] as i32;
+        sum2_q24 =
+            neg_x_x_q24[2_usize] + params.xx_q17[13] * i32::from(params.cb_q7[cb_row_off + 3]);
+        sum2_q24 += params.xx_q17[14] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
-        sum2_q24 += params.xx_q17[12] * params.cb_q7[cb_row_off + 2] as i32;
-        sum1_q15 = (sum1_q15 as i64
-            + ((sum2_q24 as i64 * params.cb_q7[cb_row_off + 2] as i16 as i64) >> 16))
+        sum2_q24 += params.xx_q17[12] * i32::from(params.cb_q7[cb_row_off + 2]);
+        sum1_q15 = (i64::from(sum1_q15)
+            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 2]))) >> 16))
             as i32;
-        sum2_q24 = neg_x_x_q24[3_usize] + params.xx_q17[19] * params.cb_q7[cb_row_off + 4] as i32;
+        sum2_q24 =
+            neg_x_x_q24[3_usize] + params.xx_q17[19] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
-        sum2_q24 += params.xx_q17[18] * params.cb_q7[cb_row_off + 3] as i32;
-        sum1_q15 = (sum1_q15 as i64
-            + ((sum2_q24 as i64 * params.cb_q7[cb_row_off + 3] as i16 as i64) >> 16))
+        sum2_q24 += params.xx_q17[18] * i32::from(params.cb_q7[cb_row_off + 3]);
+        sum1_q15 = (i64::from(sum1_q15)
+            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 3]))) >> 16))
             as i32;
         sum2_q24 = ((neg_x_x_q24[4_usize] as u32) << 1) as i32;
-        sum2_q24 += params.xx_q17[24] * params.cb_q7[cb_row_off + 4] as i32;
-        sum1_q15 = (sum1_q15 as i64
-            + ((sum2_q24 as i64 * params.cb_q7[cb_row_off + 4] as i16 as i64) >> 16))
+        sum2_q24 += params.xx_q17[24] * i32::from(params.cb_q7[cb_row_off + 4]);
+        sum1_q15 = (i64::from(sum1_q15)
+            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 4]))) >> 16))
             as i32;
         if sum1_q15 >= 0 {
-            bits_res_q8 = params.subfr_len as i16 as i32
-                * (silk_lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16 as i32;
-            bits_tot_q8 = bits_res_q8 + ((params.cl_q5[k as usize] as u32) << (3 - 1)) as i32;
+            bits_res_q8 = i32::from(params.subfr_len as i16)
+                * i32::from((silk_lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16);
+            bits_tot_q8 = bits_res_q8 + (u32::from(params.cl_q5[k as usize]) << (3 - 1)) as i32;
             if bits_tot_q8 <= out.rate_dist_q8 {
                 out.rate_dist_q8 = bits_tot_q8;
                 out.res_nrg_q15 = sum1_q15 + penalty;

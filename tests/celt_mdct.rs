@@ -26,9 +26,9 @@ fn check_forward(input: &[f32], output: &[f32], nfft: usize) -> f64 {
             let phase =
                 2.0 * PI * (k as f64 + 0.5 + 0.25 * nfft as f64) * (bin as f64 + 0.5) / nfft as f64;
             let re = phase.cos() / (nfft as f64 / 4.0);
-            ansr += input[k] as f64 * re;
+            ansr += f64::from(input[k]) * re;
         }
-        let difr = ansr - output[bin] as f64;
+        let difr = ansr - f64::from(output[bin]);
         errpow += difr * difr;
         sigpow += ansr * ansr;
     }
@@ -47,9 +47,9 @@ fn check_inverse(input: &[f32], output: &[f32], nfft: usize) -> f64 {
             let phase =
                 2.0 * PI * (bin as f64 + 0.5 + 0.25 * nfft as f64) * (k as f64 + 0.5) / nfft as f64;
             let re = phase.cos();
-            ansr += input[k] as f64 * re;
+            ansr += f64::from(input[k]) * re;
         }
-        let difr = ansr - output[bin] as f64;
+        let difr = ansr - f64::from(output[bin]);
         errpow += difr * difr;
         sigpow += ansr * ansr;
     }

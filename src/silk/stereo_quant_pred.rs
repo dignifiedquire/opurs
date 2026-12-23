@@ -24,13 +24,14 @@ pub(crate) fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
         err_min_q13 = SILK_INT32_MAX;
         _i = 0;
         's_18: while _i < STEREO_QUANT_TAB_SIZE - 1 {
-            low_q13 = SILK_STEREO_PRED_QUANT_Q13[_i as usize] as i32;
-            step_q13 = (((SILK_STEREO_PRED_QUANT_Q13[(_i + 1) as usize] as i32 - low_q13) as i64
-                * (0.5f64 / 5_f64 * ((1) << 16) as f64 + 0.5f64) as i32 as i16 as i64)
-                >> 16) as i32;
+            low_q13 = i32::from(SILK_STEREO_PRED_QUANT_Q13[_i as usize]);
+            step_q13 =
+                ((i64::from(i32::from(SILK_STEREO_PRED_QUANT_Q13[(_i + 1) as usize]) - low_q13)
+                    * i64::from((0.5f64 / 5_f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
+                    >> 16) as i32;
             j = 0;
             while j < STEREO_QUANT_SUB_STEPS {
-                lvl_q13 = low_q13 + step_q13 as i16 as i32 * (2 * j + 1) as i16 as i32;
+                lvl_q13 = low_q13 + i32::from(step_q13 as i16) * i32::from((2 * j + 1) as i16);
                 err_q13 = if pred_q13[n as usize] - lvl_q13 > 0 {
                     pred_q13[n as usize] - lvl_q13
                 } else {
@@ -47,9 +48,9 @@ pub(crate) fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
             }
             _i += 1;
         }
-        ix[n as usize][2_usize] = (ix[n as usize][0_usize] as i32 / 3) as i8;
+        ix[n as usize][2_usize] = (i32::from(ix[n as usize][0_usize]) / 3) as i8;
         ix[n as usize][0_usize] =
-            (ix[n as usize][0_usize] as i32 - ix[n as usize][2_usize] as i32 * 3) as i8;
+            (i32::from(ix[n as usize][0_usize]) - i32::from(ix[n as usize][2_usize]) * 3) as i8;
         pred_q13[n as usize] = quant_pred_q13;
         n += 1;
     }

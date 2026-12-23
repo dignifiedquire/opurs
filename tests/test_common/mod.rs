@@ -65,7 +65,7 @@ fn debruijn2_impl(t: &mut [u8], pos: &mut usize, output: &mut [u8], k: i32, x: i
     } else {
         t[x as usize] = t[(x - y) as usize];
         debruijn2_impl(t, pos, output, k, x + 1, y);
-        let start = t[(x - y) as usize] as i32 + 1;
+        let start = i32::from(t[(x - y) as usize]) + 1;
         for i in start..k {
             t[x as usize] = i as u8;
             debruijn2_impl(t, pos, output, k, x + 1, x);
