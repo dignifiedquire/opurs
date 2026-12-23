@@ -84,7 +84,7 @@ impl<'a> RangeCoder<'a> {
     /// Upstream C: celt/entdec.c:ec_dec_init
     #[inline]
     pub fn new_decoder(buf: &'a mut [u8]) -> Self {
-        let mut this = RangeCoder {
+        let mut this = Self {
             storage: buf.len() as u32,
             buf,
             end_offs: 0,
@@ -319,28 +319,24 @@ impl<'a> RangeCoder<'a> {
 
     /// Upstream C: celt/entdec.c:ec_dec_uint
     #[inline]
-    pub fn decode_uint(&mut self, mut _ft: u32) -> u32 {
-        let ft: u32;
-        let s: u32;
-        let mut ftb: i32;
-        debug_assert!(_ft > 1);
-        _ft = _ft.wrapping_sub(1);
-        ftb = ilog(_ft);
+    pub fn decode_uint(&mut self, ft: u32) -> u32 {
+        debug_assert!(ft > 1);
+        let last = ft.wrapping_sub(1);
+        let mut ftb = ilog(last);
         if ftb > UINT_BITS {
             ftb -= UINT_BITS;
-            ft = (_ft >> ftb).wrapping_add(1);
-            s = self.decode(ft);
+            let ft = (last >> ftb).wrapping_add(1);
+            let s = self.decode(ft);
             self.update_decoder(s, s.wrapping_add(1), ft);
-            let t: u32 = s << ftb | self.decode_bits(ftb as u32);
-            if t <= _ft {
+            let t = s << ftb | self.decode_bits(ftb as u32);
+            if t <= last {
                 return t;
             }
             self.error = 1;
-            _ft
+            last
         } else {
-            _ft = _ft.wrapping_add(1);
-            s = self.decode(_ft);
-            self.update_decoder(s, s.wrapping_add(1), _ft);
+            let s = self.decode(ft);
+            self.update_decoder(s, s.wrapping_add(1), ft);
             s
         }
     }
@@ -544,24 +540,21 @@ impl<'a> RangeCoder<'a> {
 
     /// Upstream C: celt/entenc.c:ec_enc_uint
     #[inline]
-    pub fn encode_uint(&mut self, _fl: u32, mut _ft: u32) {
+    pub fn encode_uint(&mut self, fl: u32, ft: u32) {
         #[cfg(feature = "ent-dump")]
-        eprintln!("ec_enc_uint({}, {})", _fl, _ft);
-        let ft: u32;
-        let fl: u32;
-        let mut ftb: i32;
-        debug_assert!(_ft > 1);
-        _ft = _ft.wrapping_sub(1);
-        ftb = ilog(_ft);
+        eprintln!("ec_enc_uint({}, {})", fl, ft);
+        debug_assert!(ft > 1);
+        let last = ft.wrapping_sub(1);
+        let mut ftb = ilog(last);
         if ftb > UINT_BITS {
             ftb -= UINT_BITS;
-            ft = (_ft >> ftb).wrapping_add(1);
-            fl = _fl >> ftb;
-            self.encode(fl, fl.wrapping_add(1), ft);
-            self.encode_bits(_fl & (1_u32 << ftb).wrapping_sub(1), ftb as u32);
+            let ft = (last >> ftb).wrapping_add(1);
+            let high = fl >> ftb;
+            self.encode(high, high.wrapping_add(1), ft);
+            self.encode_bits(fl & (1_u32 << ftb).wrapping_sub(1), ftb as u32);
         } else {
-            self.encode(_fl, _fl.wrapping_add(1), _ft.wrapping_add(1));
-        };
+            self.encode(fl, fl.wrapping_add(1), ft);
+        }
     }
 
     /// Upstream C: celt/entenc.c:ec_enc_bits
