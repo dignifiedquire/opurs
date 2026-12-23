@@ -511,7 +511,7 @@ impl Decoder {
         }
         // When the caller provides a dec, use it; otherwise create a local one.
         // These are separate scopes to avoid lifetime unification between the
-        // caller-provided ec_dec and the locally-owned one (self-referential borrow).
+        // caller-provided coder and the locally-owned one (self-referential borrow).
         if let Some(dec) = dec {
             return self.decode_body(
                 pcm,
@@ -539,7 +539,7 @@ impl Decoder {
                 qext_payload,
             );
         }
-        // Copy data into a stack buffer so ec_dec_init can take &mut [u8] without
+        // Copy data into a stack buffer so `RangeCoder::new_decoder` can take &mut [u8] without
         // a const-to-mut cast. Max 1275 bytes per validation above.
         let mut data_copy = [0u8; 1275];
         data_copy[..data_slice.len()].copy_from_slice(data_slice);

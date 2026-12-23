@@ -746,7 +746,7 @@ fn opus_decode_frame(
     const MAX_F5_CH: usize = 2 * MAX_F2_5_CH;
     const MAX_F10_CH: usize = 4 * MAX_F2_5_CH;
     // data_copy must be declared before dec so it outlives the borrow.
-    // ec_dec_init requires &mut [u8]; decoder only reads from it.
+    // `RangeCoder::new_decoder` takes a `&mut [u8]` and only reads from it.
     // Use stack buffer to avoid heap allocation. Max 1275 bytes per standard packet,
     // up to QEXT_PACKET_SIZE_CAP (3825) with QEXT.
     #[cfg(feature = "qext")]

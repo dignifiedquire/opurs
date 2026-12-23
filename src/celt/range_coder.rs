@@ -127,9 +127,9 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// NOTE: this function will summon dragons if you pass a `saved` value from a different `ec_ctx`.
+    /// Restores a state that [`snapshot`](Self::snapshot) of the same coder returned.
     ///
-    /// Also, you obviously don't want to pass a default `ec_ctx_saved` value.
+    /// A snapshot of another coder or a default snapshot leaves the coder in an invalid state.
     pub fn restore(&mut self, saved: RangeCoderSnapshot) {
         self.storage = saved.storage;
         self.end_offs = saved.end_offs;

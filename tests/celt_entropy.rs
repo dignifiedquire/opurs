@@ -27,7 +27,7 @@ fn crand(rng: &mut TestRng) -> u32 {
 
 /// Phase 1: Raw bit encoding/decoding.
 ///
-/// Encodes all values for frequency tables 2..1023 via ec_enc_uint, then
+/// Encodes all values for frequency tables 2..1023 via `encode_uint`, then
 /// raw bits for 1..15 bit widths. Decodes and verifies roundtrip.
 #[test]
 fn test_entropy_raw_encoding_decoding() {
@@ -133,7 +133,7 @@ fn test_entropy_encoder_overflow() {
 /// Phase 3: Random stream encoding/decoding (409,600 iterations).
 ///
 /// Uses a seeded RNG to generate random frequency tables and data,
-/// encodes then decodes, verifying roundtrip and ec_tell_frac consistency.
+/// encodes then decodes, verifying roundtrip and `tell_frac` consistency.
 #[test]
 fn test_entropy_random_streams() {
     let seed = test_common::get_test_seed();
@@ -174,7 +174,7 @@ fn test_entropy_random_streams() {
         assert_eq!(
             enc.tell() as u32,
             tell_bits,
-            "ec_tell() changed after ec_enc_done(): {} instead of {} (seed: {seed}, iter: {i})",
+            "tell() changed after finish(): {} instead of {} (seed: {seed}, iter: {i})",
             enc.tell(),
             tell_bits,
         );
@@ -182,7 +182,7 @@ fn test_entropy_random_streams() {
         let range_bytes = enc.offs;
         assert!(
             tell_bits.div_ceil(8) >= range_bytes,
-            "ec_tell() lied, there's {range_bytes} bytes instead of {} (seed: {seed}, iter: {i})",
+            "tell() lied, there's {range_bytes} bytes instead of {} (seed: {seed}, iter: {i})",
             tell_bits.div_ceil(8),
         );
 
@@ -216,8 +216,8 @@ fn test_entropy_random_streams() {
 
 /// Phase 4: Cross-method compatibility (409,600 iterations).
 ///
-/// Tests that encoding with one method (ec_encode, ec_encode_bin,
-/// ec_enc_bit_logp, ec_enc_icdf) can be decoded by a different method.
+/// Tests that encoding with one method (`encode`, `encode_bin`,
+/// `encode_bit_logp`, `encode_icdf`) can be decoded by a different method.
 #[test]
 fn test_entropy_cross_method_compatibility() {
     let seed = test_common::get_test_seed();
@@ -323,7 +323,7 @@ fn test_entropy_cross_method_compatibility() {
     }
 }
 
-/// Phase 5: ec_enc_patch_initial_bits tests.
+/// Phase 5: `patch_initial_bits` tests.
 ///
 /// Tests patching the initial bits of an encoded stream.
 #[test]
