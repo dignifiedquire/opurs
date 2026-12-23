@@ -6,7 +6,7 @@
 
 use crate::{
     celt::entcode::{EC_UINT_BITS, EC_WINDOW_SIZE, EcCtx, EcWindow, celt_udiv},
-    silk::macros::EC_CLZ0,
+    silk::fixed_point::EC_CLZ0,
 };
 
 /// Upstream C: celt/entdec.h:ec_dec

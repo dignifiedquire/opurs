@@ -1,22 +1,47 @@
 //! Voice activity detection.
 //!
 //! Upstream C: `silk/VAD.c`
+//! Upstream C: `silk/ana_filt_bank_1.c`
 
 #[cfg(not(feature = "simd"))]
 use crate::arch::Arch;
 #[cfg(feature = "simd")]
 use crate::silk::simd::silk_vad_energy;
 use crate::silk::{
-    ana_filt_bank_1::silk_ana_filt_bank_1,
-    define::{
+    constants::{
         VAD_INTERNAL_SUBFRAMES, VAD_N_BANDS, VAD_NEGATIVE_OFFSET_Q5,
         VAD_NOISE_LEVEL_SMOOTH_COEF_Q16,
     },
-    inlines::silk_sqrt_approx,
-    lin2log::silk_lin2log,
-    sigm_q15::silk_sigm_q15,
-    structs::{silk_VAD_state, silk_encoder_state},
+    encoder_state::silk_encoder_state,
+    fixed_point::{
+        silk_lin2log, silk_rshift_round, silk_sat16, silk_sigm_q15, silk_smlawb, silk_smulwb,
+        silk_sqrt_approx,
+    },
 };
+
+const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
+
+const A_FB1_20: i16 = ((5394) << 1) as i16;
+const A_FB1_21: i16 = -24290_i16;
+
+#[derive(Copy, Clone, derive_more::Debug, Default)]
+#[repr(C)]
+pub(crate) struct silk_VAD_state {
+    #[debug(skip)]
+    pub ana_state: [i32; 2],
+    #[debug(skip)]
+    pub ana_state1: [i32; 2],
+    #[debug(skip)]
+    pub ana_state2: [i32; 2],
+    pub xnrg_subfr: [i32; 4],
+    pub nrg_ratio_smth_q8: [i32; 4],
+    #[debug(skip)]
+    pub hpstate: i16,
+    pub nl: [i32; 4],
+    pub inv_nl: [i32; 4],
+    pub noise_level_bias: [i32; 4],
+    pub counter: i32,
+}
 
 /// Scalar implementation of VAD energy accumulation.
 #[must_use]
@@ -56,7 +81,7 @@ pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) {
         b += 1;
     }
 }
-const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
+
 /// Upstream C: silk/VAD.c:silk_VAD_GetSA_Q8_c
 pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) {
     let mut sa_q15: i32;
@@ -303,4 +328,40 @@ fn silk_vad_get_noise_levels(p_x: &[i32; 4], ps_silk_vad: &mut silk_VAD_state) {
         ps_silk_vad.nl[k as usize] = nl;
         k += 1;
     }
+}
+
+/// Upstream C: silk/ana_filt_bank_1.c:silk_ana_filt_bank_1
+pub(crate) fn silk_ana_filt_bank_1(
+    in_0: &[i16],
+    s: &mut [i32],
+    out_l: &mut [i16],
+    out_h: &mut [i16],
+    n: i32,
+) {
+    let n2 = (n >> 1) as usize;
+    let (mut s0, mut s1) = (s[0], s[1]);
+    for ((pair, out_l), out_h) in in_0
+        .chunks_exact(2)
+        .zip(&mut out_l[..n2])
+        .zip(&mut out_h[..n2])
+    {
+        /* All-pass section for even input sample */
+        let in32 = i32::from(pair[0]) << 10;
+        let y = in32 - s0;
+        let x = silk_smlawb(y, y, i32::from(A_FB1_21));
+        let out_1 = s0 + x;
+        s0 = in32 + x;
+
+        /* All-pass section for odd input sample, and add to output of previous section */
+        let in32 = i32::from(pair[1]) << 10;
+        let y = in32 - s1;
+        let x = silk_smulwb(y, i32::from(A_FB1_20));
+        let out_2 = s1 + x;
+        s1 = in32 + x;
+
+        /* Add/subtract, convert back to int16 and store to output */
+        *out_l = silk_sat16(silk_rshift_round(out_2 + out_1, 11)) as i16;
+        *out_h = silk_sat16(silk_rshift_round(out_2 - out_1, 11)) as i16;
+    }
+    s[..2].copy_from_slice(&[s0, s1]);
 }

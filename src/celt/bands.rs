@@ -30,7 +30,7 @@ use crate::{
             stereo_itheta,
         },
     },
-    silk::macros::EC_CLZ0,
+    silk::fixed_point::EC_CLZ0,
 };
 
 const EPSILON: f32 = 1e-15f32;

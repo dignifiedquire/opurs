@@ -6,22 +6,19 @@ use core::arch::aarch64::*;
 use std::array;
 
 use crate::silk::{
-    define::{
+    constants::{
         DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER,
         MAX_PREDICTION_POWER_GAIN, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH,
         QUANT_LEVEL_ADJUST_Q10, TYPE_VOICED,
     },
-    inlines::{silk_div32_varq, silk_inverse32_varq},
-    lpc_analysis_filter::silk_lpc_analysis_filter,
-    lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c,
-    macros::{silk_clz32, silk_smlawb, silk_smulwb, silk_smulww},
-    nsq::silk_nsq_noise_shape_feedback_loop_c,
-    sigproc_fix::{
-        RAND_INCREMENT, RAND_MULTIPLIER, SILK_FIX_CONST, SILK_MAX_ORDER_LPC, silk_rshift_round64,
-        silk_smmul,
+    fixed_point::{
+        RAND_INCREMENT, RAND_MULTIPLIER, SILK_FIX_CONST, SILK_MAX_ORDER_LPC, silk_clz32,
+        silk_div32_varq, silk_inverse32_varq, silk_rshift_round64, silk_smlawb, silk_smmul,
+        silk_smulwb, silk_smulww,
     },
-    structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
-    tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
+    indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+    lpc::{silk_lpc_analysis_filter, silk_lpc_inverse_pred_gain_c},
+    nsq::{NsqConfig, silk_nsq_noise_shape_feedback_loop_c, silk_nsq_state},
 };
 
 /// Loads `v[i..i + 4]`.

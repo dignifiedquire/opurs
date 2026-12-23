@@ -9,19 +9,21 @@ use core::arch::x86::*;
 use core::arch::x86_64::*;
 
 use crate::silk::{
-    define::{
+    constants::{
         DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
         MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, QUANT_LEVEL_ADJUST_Q10,
         TYPE_VOICED,
     },
-    inlines::{silk_div32_varq, silk_inverse32_varq},
-    lin2log::silk_lin2log,
+    fixed_point::{
+        RAND_INCREMENT, RAND_MULTIPLIER, silk_div32_varq, silk_inverse32_varq, silk_lin2log,
+        silk_rand, silk_rshift_round,
+    },
+    indices::SideInfoIndices,
+    nsq::{NsqConfig, silk_nsq_state},
     nsq_del_dec::{
         NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, apply_shaping_filters,
         copy_del_dec_state_partial,
     },
-    sigproc_fix::{RAND_INCREMENT, RAND_MULTIPLIER, silk_rand, silk_rshift_round},
-    structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
 };
 
 /// Loads `v[i..i + 8]`.
@@ -1797,7 +1799,7 @@ pub(crate) fn silk_nsq_del_dec_avx2(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    use crate::silk::{define::MAX_LPC_ORDER, tables_other::SILK_QUANTIZATION_OFFSETS_Q10};
+    use crate::silk::{constants::MAX_LPC_ORDER, indices::SILK_QUANTIZATION_OFFSETS_Q10};
 
     let ltp_mem_len = ps_enc_c.ltp_mem_length;
     let frame_len = ps_enc_c.frame_length;
@@ -2054,7 +2056,7 @@ pub(crate) fn silk_nsq_del_dec_avx2(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silk::lpc_analysis_filter::silk_lpc_analysis_filter;
+    use crate::silk::lpc::silk_lpc_analysis_filter;
 
     fn run_scalar_and_avx2(input: &[i16; 17], b: &[i16; 16]) -> Option<([i16; 17], [i16; 17])> {
         if !std::is_x86_feature_detected!("avx2") {

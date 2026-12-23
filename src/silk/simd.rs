@@ -69,7 +69,7 @@ pub(crate) fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -
     }
 
     let _ = arch;
-    super::float::inner_product_flp::silk_inner_product_flp_scalar(data1, data2)
+    super::float::math::silk_inner_product_flp_scalar(data1, data2)
 }
 
 /// SIMD-accelerated VAD energy accumulation: sum of (X\[_i\] >> 3)^2.
@@ -154,7 +154,7 @@ pub fn silk_vq_wmat_ec(
     }
 
     let _ = arch;
-    let vq = super::vq_wmat_ec::silk_vq_wmat_ec_c(&super::vq_wmat_ec::SilkVqWmatEcParams {
+    let vq = super::ltp::silk_vq_wmat_ec_c(&super::ltp::SilkVqWmatEcParams {
         xx_q17,
         x_x_q17,
         cb_q7,
@@ -183,7 +183,7 @@ pub fn silk_lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
     }
 
     let _ = arch;
-    super::lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c(a_q12)
+    super::lpc::silk_lpc_inverse_pred_gain_c(a_q12)
 }
 
 /// Returns true if the SSE4.1 nsq quantizer should be used.
@@ -205,9 +205,9 @@ pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec(
-    ps_enc_c: &super::structs::NsqConfig,
-    nsq: &mut super::structs::silk_nsq_state,
-    ps_indices: &mut super::structs::SideInfoIndices,
+    ps_enc_c: &super::nsq::NsqConfig,
+    nsq: &mut super::nsq::silk_nsq_state,
+    ps_indices: &mut super::indices::SideInfoIndices,
     x16: &[i16],
     pulses: &mut [i8],
     pred_coef_q12: &[i16],
@@ -303,8 +303,8 @@ pub(crate) fn silk_nsq_del_dec(
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
-    ps_enc_c: &super::structs::NsqConfig,
-    nsq: &mut super::structs::silk_nsq_state,
+    ps_enc_c: &super::nsq::NsqConfig,
+    nsq: &mut super::nsq::silk_nsq_state,
     ps_del_dec: &mut [super::nsq_del_dec::NSQ_del_dec_struct],
     x16: &[i16],
     x_sc_q10: &mut [i32],
@@ -355,7 +355,7 @@ pub(crate) fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
-    nsq: &mut super::structs::silk_nsq_state,
+    nsq: &mut super::nsq::silk_nsq_state,
     ps_del_dec: &mut [super::nsq_del_dec::NSQ_del_dec_struct],
     signal_type: i32,
     x_q10: &[i32],
