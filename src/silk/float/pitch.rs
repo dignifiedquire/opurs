@@ -51,8 +51,8 @@ fn pitch_analysis_core(
     let mut k: i32;
     let mut d: i32;
     let mut j: i32;
-    let mut frame_8k_hz: [f32; 320] = [0.; 320];
-    let mut frame_4k_hz: [f32; 160] = [0.; 160];
+    let mut frame_8khz: [f32; 320] = [0.; 320];
+    let mut frame_4khz: [f32; 160] = [0.; 160];
     let mut frame_8_fix: [i16; 320] = [0; 320];
     let mut frame_4_fix: [i16; 160] = [0; 160];
     let mut filt_state: [i32; 6] = [0; 6];
@@ -92,17 +92,17 @@ fn pitch_analysis_core(
     debug_assert!(complexity >= 0);
     debug_assert!(complexity <= 2);
     let frame_length: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * fs_khz;
-    let frame_length_4k_hz: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * 4;
-    let frame_length_8k_hz: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * 8;
+    let frame_length_4khz: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * 4;
+    let frame_length_8khz: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * 8;
     let sf_length: i32 = PE_SUBFR_LENGTH_MS * fs_khz;
-    let sf_length_4k_hz: i32 = PE_SUBFR_LENGTH_MS * 4;
-    let sf_length_8k_hz: i32 = PE_SUBFR_LENGTH_MS * 8;
+    let sf_length_4khz: i32 = PE_SUBFR_LENGTH_MS * 4;
+    let sf_length_8khz: i32 = PE_SUBFR_LENGTH_MS * 8;
     let min_lag: i32 = PE_MIN_LAG_MS * fs_khz;
-    let min_lag_4k_hz: i32 = PE_MIN_LAG_MS * 4;
-    let min_lag_8k_hz: i32 = PE_MIN_LAG_MS * 8;
+    let min_lag_4khz: i32 = PE_MIN_LAG_MS * 4;
+    let min_lag_8khz: i32 = PE_MIN_LAG_MS * 8;
     let max_lag: i32 = PE_MAX_LAG_MS * fs_khz - 1;
-    let max_lag_4k_hz: i32 = PE_MAX_LAG_MS * 4;
-    let max_lag_8k_hz: i32 = PE_MAX_LAG_MS * 8 - 1;
+    let max_lag_4khz: i32 = PE_MAX_LAG_MS * 4;
+    let max_lag_8khz: i32 = PE_MAX_LAG_MS * 8 - 1;
     if fs_khz == 16 {
         let mut frame_16_fix: [i16; 640] = [0; 640];
         float2short_array(
@@ -113,12 +113,12 @@ fn pitch_analysis_core(
         filt_state.fill(0);
         resampler_down2(
             filt_state,
-            &mut frame_8_fix[..frame_length_8k_hz as usize],
+            &mut frame_8_fix[..frame_length_8khz as usize],
             &frame_16_fix[..frame_length as usize],
         );
         short2float_array(
-            &mut frame_8k_hz[..frame_length_8k_hz as usize],
-            &frame_8_fix[..frame_length_8k_hz as usize],
+            &mut frame_8khz[..frame_length_8khz as usize],
+            &frame_8_fix[..frame_length_8khz as usize],
         );
     } else if fs_khz == 12 {
         let mut frame_12_fix: [i16; 480] = [0; 480];
@@ -129,18 +129,18 @@ fn pitch_analysis_core(
         filt_state.fill(0);
         resampler_down2_3(
             &mut filt_state,
-            &mut frame_8_fix[..frame_length_8k_hz as usize],
+            &mut frame_8_fix[..frame_length_8khz as usize],
             &frame_12_fix[..frame_length as usize],
         );
         short2float_array(
-            &mut frame_8k_hz[..frame_length_8k_hz as usize],
-            &frame_8_fix[..frame_length_8k_hz as usize],
+            &mut frame_8khz[..frame_length_8khz as usize],
+            &frame_8_fix[..frame_length_8khz as usize],
         );
     } else {
         debug_assert!(fs_khz == 8);
         float2short_array(
-            &mut frame_8_fix[..frame_length_8k_hz as usize],
-            &frame[..frame_length_8k_hz as usize],
+            &mut frame_8_fix[..frame_length_8khz as usize],
+            &frame[..frame_length_8khz as usize],
         );
     }
     {
@@ -148,69 +148,69 @@ fn pitch_analysis_core(
         filt_state.fill(0);
         resampler_down2(
             filt_state,
-            &mut frame_4_fix[..frame_length_4k_hz as usize],
-            &frame_8_fix[..frame_length_8k_hz as usize],
+            &mut frame_4_fix[..frame_length_4khz as usize],
+            &frame_8_fix[..frame_length_8khz as usize],
         );
     }
     // Low-pass filter
-    let frame_4_fix = &frame_4_fix[..frame_length_4k_hz as usize];
-    frame_4k_hz[0] = f32::from(frame_4_fix[0]);
-    for (out, pair) in frame_4k_hz[1..].iter_mut().zip(frame_4_fix.windows(2)) {
+    let frame_4_fix = &frame_4_fix[..frame_length_4khz as usize];
+    frame_4khz[0] = f32::from(frame_4_fix[0]);
+    for (out, pair) in frame_4khz[1..].iter_mut().zip(frame_4_fix.windows(2)) {
         *out = f32::from(pair[0].saturating_add(pair[1]));
     }
     // c is already zero-initialized above
-    // target_off tracks position in frame_4k_hz
-    let mut target_off: usize = ((sf_length_4k_hz as u32) << 2) as usize;
+    // target_off tracks position in frame_4khz
+    let mut target_off: usize = ((sf_length_4khz as u32) << 2) as usize;
     k = 0;
     while k < nb_subfr >> 1 {
-        debug_assert!(target_off + sf_length_8k_hz as usize <= frame_length_4k_hz as usize);
-        let basis_off = target_off - min_lag_4k_hz as usize;
-        debug_assert!(basis_off + sf_length_8k_hz as usize <= frame_length_4k_hz as usize);
+        debug_assert!(target_off + sf_length_8khz as usize <= frame_length_4khz as usize);
+        let basis_off = target_off - min_lag_4khz as usize;
+        debug_assert!(basis_off + sf_length_8khz as usize <= frame_length_4khz as usize);
         {
-            let xcorr_len = (max_lag_4k_hz - min_lag_4k_hz + 1) as usize;
+            let xcorr_len = (max_lag_4khz - min_lag_4khz + 1) as usize;
             celt_pitch_xcorr(
-                &frame_4k_hz[target_off..target_off + sf_length_8k_hz as usize],
-                &frame_4k_hz[target_off - max_lag_4k_hz as usize
-                    ..target_off - max_lag_4k_hz as usize + sf_length_8k_hz as usize + xcorr_len],
+                &frame_4khz[target_off..target_off + sf_length_8khz as usize],
+                &frame_4khz[target_off - max_lag_4khz as usize
+                    ..target_off - max_lag_4khz as usize + sf_length_8khz as usize + xcorr_len],
                 &mut xcorr[..xcorr_len],
-                sf_length_8k_hz as usize,
+                sf_length_8khz as usize,
                 arch,
             );
         }
-        cross_corr = f64::from(xcorr[(max_lag_4k_hz - min_lag_4k_hz) as usize]);
-        normalizer = vector_energy(&frame_4k_hz[target_off..target_off + sf_length_8k_hz as usize])
-            + vector_energy(&frame_4k_hz[basis_off..basis_off + sf_length_8k_hz as usize])
-            + f64::from(sf_length_8k_hz as f32 * 4000.0f32);
-        c[0][min_lag_4k_hz as usize] += (2_f64 * cross_corr / normalizer) as f32;
+        cross_corr = f64::from(xcorr[(max_lag_4khz - min_lag_4khz) as usize]);
+        normalizer = vector_energy(&frame_4khz[target_off..target_off + sf_length_8khz as usize])
+            + vector_energy(&frame_4khz[basis_off..basis_off + sf_length_8khz as usize])
+            + f64::from(sf_length_8khz as f32 * 4000.0f32);
+        c[0][min_lag_4khz as usize] += (2_f64 * cross_corr / normalizer) as f32;
         // basis_off_d starts at basis_off and decrements
         let mut basis_off_d = basis_off;
-        d = min_lag_4k_hz + 1;
-        while d <= max_lag_4k_hz {
+        d = min_lag_4khz + 1;
+        while d <= max_lag_4khz {
             basis_off_d -= 1;
-            cross_corr = f64::from(xcorr[(max_lag_4k_hz - d) as usize]);
-            normalizer += f64::from(frame_4k_hz[basis_off_d]) * f64::from(frame_4k_hz[basis_off_d])
-                - f64::from(frame_4k_hz[basis_off_d + sf_length_8k_hz as usize])
-                    * f64::from(frame_4k_hz[basis_off_d + sf_length_8k_hz as usize]);
+            cross_corr = f64::from(xcorr[(max_lag_4khz - d) as usize]);
+            normalizer += f64::from(frame_4khz[basis_off_d]) * f64::from(frame_4khz[basis_off_d])
+                - f64::from(frame_4khz[basis_off_d + sf_length_8khz as usize])
+                    * f64::from(frame_4khz[basis_off_d + sf_length_8khz as usize]);
             c[0][d as usize] += (2_f64 * cross_corr / normalizer) as f32;
             d += 1;
         }
-        target_off += sf_length_8k_hz as usize;
+        target_off += sf_length_8khz as usize;
         k += 1;
     }
-    _i = max_lag_4k_hz;
-    while _i >= min_lag_4k_hz {
+    _i = max_lag_4khz;
+    while _i >= min_lag_4khz {
         c[0_usize][_i as usize] -= c[0_usize][_i as usize] * _i as f32 / 4096.0f32;
         _i -= 1;
     }
     length_d_srch = 4 + 2 * complexity;
     debug_assert!(3 * length_d_srch <= 24);
     insertion_sort_decreasing(
-        &mut c[0][min_lag_4k_hz as usize..],
+        &mut c[0][min_lag_4khz as usize..],
         &mut d_srch,
-        max_lag_4k_hz - min_lag_4k_hz + 1,
+        max_lag_4khz - min_lag_4khz + 1,
         length_d_srch,
     );
-    let cmax: f32 = c[0][min_lag_4k_hz as usize];
+    let cmax: f32 = c[0][min_lag_4khz as usize];
     if cmax < 0.2f32 {
         pitch_out[..nb_subfr as usize].fill(0);
         *ltp_corr = 0.0f32;
@@ -221,8 +221,8 @@ fn pitch_analysis_core(
     let threshold: f32 = search_thres1 * cmax;
     _i = 0;
     while _i < length_d_srch {
-        if c[0_usize][(min_lag_4k_hz + _i) as usize] > threshold {
-            d_srch[_i as usize] = (((d_srch[_i as usize] + min_lag_4k_hz) as u32) << 1) as i32;
+        if c[0_usize][(min_lag_4khz + _i) as usize] > threshold {
+            d_srch[_i as usize] = (((d_srch[_i as usize] + min_lag_4khz) as u32) << 1) as i32;
             _i += 1;
         } else {
             length_d_srch = _i;
@@ -230,8 +230,8 @@ fn pitch_analysis_core(
         }
     }
     debug_assert!(length_d_srch > 0);
-    _i = min_lag_8k_hz - 5;
-    while _i < max_lag_8k_hz + 5 {
+    _i = min_lag_8khz - 5;
+    while _i < max_lag_8khz + 5 {
         d_comp[_i as usize] = 0;
         _i += 1;
     }
@@ -240,24 +240,24 @@ fn pitch_analysis_core(
         d_comp[d_srch[_i as usize] as usize] = 1;
         _i += 1;
     }
-    _i = max_lag_8k_hz + 3;
-    while _i >= min_lag_8k_hz {
+    _i = max_lag_8khz + 3;
+    while _i >= min_lag_8khz {
         d_comp[_i as usize] = (i32::from(d_comp[_i as usize])
             + (i32::from(d_comp[(_i - 1) as usize]) + i32::from(d_comp[(_i - 2) as usize])))
             as i16;
         _i -= 1;
     }
     length_d_srch = 0;
-    _i = min_lag_8k_hz;
-    while _i < max_lag_8k_hz + 1 {
+    _i = min_lag_8khz;
+    while _i < max_lag_8khz + 1 {
         if i32::from(d_comp[(_i + 1) as usize]) > 0 {
             d_srch[length_d_srch as usize] = _i;
             length_d_srch += 1;
         }
         _i += 1;
     }
-    _i = max_lag_8k_hz + 3;
-    while _i >= min_lag_8k_hz {
+    _i = max_lag_8khz + 3;
+    while _i >= min_lag_8khz {
         d_comp[_i as usize] = (i32::from(d_comp[_i as usize])
             + (i32::from(d_comp[(_i - 1) as usize])
                 + i32::from(d_comp[(_i - 2) as usize])
@@ -265,8 +265,8 @@ fn pitch_analysis_core(
         _i -= 1;
     }
     length_d_comp = 0;
-    _i = min_lag_8k_hz;
-    while _i < max_lag_8k_hz + 4 {
+    _i = min_lag_8khz;
+    while _i < max_lag_8khz + 4 {
         if i32::from(d_comp[_i as usize]) > 0 {
             d_comp[length_d_comp as usize] = (_i - 2) as i16;
             length_d_comp += 1;
@@ -274,31 +274,31 @@ fn pitch_analysis_core(
         _i += 1;
     }
     c = [[0.; 149]; 4];
-    // For stage 2, use frame_8k_hz (or frame directly if 8kHz)
-    let frame_8: &[f32] = if fs_khz == 8 { frame } else { &frame_8k_hz };
+    // For stage 2, use frame_8khz (or frame directly if 8kHz)
+    let frame_8: &[f32] = if fs_khz == 8 { frame } else { &frame_8khz };
     target_off = (PE_LTP_MEM_LENGTH_MS * 8) as usize;
     k = 0;
     while k < nb_subfr {
         energy_tmp =
-            vector_energy(&frame_8[target_off..target_off + sf_length_8k_hz as usize]) + 1.0f64;
+            vector_energy(&frame_8[target_off..target_off + sf_length_8khz as usize]) + 1.0f64;
         j = 0;
         while j < length_d_comp {
             d = i32::from(d_comp[j as usize]);
             let basis_off = target_off - d as usize;
             cross_corr = inner_product(
-                &frame_8[basis_off..basis_off + sf_length_8k_hz as usize],
-                &frame_8[target_off..target_off + sf_length_8k_hz as usize],
+                &frame_8[basis_off..basis_off + sf_length_8khz as usize],
+                &frame_8[target_off..target_off + sf_length_8khz as usize],
                 arch,
             );
             if cross_corr > f64::from(0.0f32) {
-                energy = vector_energy(&frame_8[basis_off..basis_off + sf_length_8k_hz as usize]);
+                energy = vector_energy(&frame_8[basis_off..basis_off + sf_length_8khz as usize]);
                 c[k as usize][d as usize] = (2_f64 * cross_corr / (energy + energy_tmp)) as f32;
             } else {
                 c[k as usize][d as usize] = 0.0f32;
             }
             j += 1;
         }
-        target_off += sf_length_8k_hz as usize;
+        target_off += sf_length_8khz as usize;
         k += 1;
     }
     ccmax = 0.0f32;
@@ -492,9 +492,9 @@ fn pitch_analysis_core(
         k = 0;
         while k < nb_subfr {
             pitch_out[k as usize] = lag + i32::from(lag_cb[(k * cbk_size + cbimax) as usize]);
-            pitch_out[k as usize] = if min_lag_8k_hz > 18 * 8 {
-                if pitch_out[k as usize] > min_lag_8k_hz {
-                    min_lag_8k_hz
+            pitch_out[k as usize] = if min_lag_8khz > 18 * 8 {
+                if pitch_out[k as usize] > min_lag_8khz {
+                    min_lag_8khz
                 } else if pitch_out[k as usize] < 18 * 8 {
                     18 * 8
                 } else {
@@ -502,14 +502,14 @@ fn pitch_analysis_core(
                 }
             } else if pitch_out[k as usize] > 18 * 8 {
                 18 * 8
-            } else if pitch_out[k as usize] < min_lag_8k_hz {
-                min_lag_8k_hz
+            } else if pitch_out[k as usize] < min_lag_8khz {
+                min_lag_8khz
             } else {
                 pitch_out[k as usize]
             };
             k += 1;
         }
-        *lag_index = (lag - min_lag_8k_hz) as i16;
+        *lag_index = (lag - min_lag_8khz) as i16;
         *contour_index = cbimax as i8;
     }
     debug_assert!(i32::from(*lag_index) >= 0);

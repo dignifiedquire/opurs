@@ -485,7 +485,7 @@ impl DecoderState {
                     // When deep-plc is compiled in, skip the energy fade-in for 16 kHz
                     // SILK frames — the DNN PLC handles it. Matches upstream c behavior:
                     //   #ifdef ENABLE_DEEP_PLC
-                    //   if ( ps_dec->s_plc.fs_k_hz != 16 )
+                    //   if ( psDec->sPLC.fs_kHz != 16 )
                     //   #endif
                     #[cfg(feature = "deep-plc")]
                     let do_fade = ps_plc.fs_khz != 16;
