@@ -61,7 +61,7 @@ pub struct WeightArray {
 /// The AVX2 kernels load 32 bytes at a time, and a load across two cache lines is slower.
 #[derive(Default, derive_more::Debug)]
 pub struct AlignedVec<T> {
-    /// Padding up to the boundary, then the array.
+    /// Holds the padding before the boundary, and then the array.
     #[debug(skip)]
     padded: Vec<T>,
     start: usize,
