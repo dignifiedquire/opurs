@@ -85,34 +85,7 @@ pub fn silk_vad_energy(x: &[i16], arch: Arch) -> i32 {
     }
 
     let _ = arch;
-    silk_vad_energy_scalar(x)
-}
-
-/// Full-function VAD dispatch, matching upstream RTCD `silk_vad_get_sa_q8`.
-#[inline]
-pub(crate) fn silk_vad_get_sa_q8(
-    ps_enc_c: &mut super::structs::silk_encoder_state,
-    p_in: &[i16],
-) -> i32 {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    if ps_enc_c.arch.has_sse4_1() {
-        // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-        // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::silk_vad_get_sa_q8_sse4_1(ps_enc_c, p_in) };
-    }
-
-    super::vad::silk_vad_get_sa_q8_c(ps_enc_c, p_in)
-}
-
-/// Scalar implementation of VAD energy accumulation.
-#[must_use]
-pub fn silk_vad_energy_scalar(x: &[i16]) -> i32 {
-    let mut sum: i32 = 0;
-    for &sample in x {
-        let x_tmp = i32::from(sample) >> 3;
-        sum += i32::from(x_tmp as i16) * i32::from(x_tmp as i16);
-    }
-    sum
+    super::vad::silk_vad_energy_scalar(x)
 }
 
 /// SIMD-accelerated noise shape feedback loop.
@@ -228,71 +201,6 @@ pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
     }
 }
 
-/// Full-function nsq dispatch, matching upstream RTCD `silk_nsq`.
-#[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq(
-    ps_enc_c: &super::structs::NsqConfig,
-    nsq: &mut super::structs::silk_nsq_state,
-    ps_indices: &mut super::structs::SideInfoIndices,
-    x16: &[i16],
-    pulses: &mut [i8],
-    pred_coef_q12: &[i16],
-    ltpcoef_q14: &[i16],
-    ar_q13: &[i16],
-    harm_shape_gain_q14: &[i32],
-    tilt_q14: &[i32],
-    lf_shp_q14: &[i32],
-    gains_q16: &[i32],
-    pitch_l: &[i32],
-    lambda_q10: i32,
-    ltp_scale_q14: i32,
-) {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    if ps_enc_c.arch.has_sse4_1() {
-        // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-        // crates cannot construct a SIMD tier of `Arch`.
-        unsafe {
-            x86::silk_nsq_sse4_1(
-                ps_enc_c,
-                nsq,
-                ps_indices,
-                x16,
-                pulses,
-                pred_coef_q12,
-                ltpcoef_q14,
-                ar_q13,
-                harm_shape_gain_q14,
-                tilt_q14,
-                lf_shp_q14,
-                gains_q16,
-                pitch_l,
-                lambda_q10,
-                ltp_scale_q14,
-            );
-        }
-        return;
-    }
-
-    super::nsq::silk_nsq_c(
-        ps_enc_c,
-        nsq,
-        ps_indices,
-        x16,
-        pulses,
-        pred_coef_q12,
-        ltpcoef_q14,
-        ar_q13,
-        harm_shape_gain_q14,
-        tilt_q14,
-        lf_shp_q14,
-        gains_q16,
-        pitch_l,
-        lambda_q10,
-        ltp_scale_q14,
-    );
-}
-
 /// Full-function nsq-del-dec dispatch, matching upstream RTCD `silk_nsq_del_dec`.
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -322,30 +230,6 @@ pub(crate) fn silk_nsq_del_dec(
             // FMA, because other crates cannot construct a SIMD tier of `Arch`.
             unsafe {
                 x86::silk_nsq_del_dec_avx2(
-                    ps_enc_c,
-                    nsq,
-                    ps_indices,
-                    x16,
-                    pulses,
-                    pred_coef_q12,
-                    ltpcoef_q14,
-                    ar_q13,
-                    harm_shape_gain_q14,
-                    tilt_q14,
-                    lf_shp_q14,
-                    gains_q16,
-                    pitch_l,
-                    lambda_q10,
-                    ltp_scale_q14,
-                );
-            }
-            return;
-        }
-        if ps_enc_c.arch.has_sse4_1() {
-            // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1,
-            // because other crates cannot construct a SIMD tier of `Arch`.
-            unsafe {
-                x86::silk_nsq_del_dec_sse4_1(
                     ps_enc_c,
                     nsq,
                     ps_indices,
@@ -459,63 +343,11 @@ pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
 
 /// Returns true if the AVX2 nsq del_dec path should be used.
 /// Requires AVX2 and n_states_delayed_decision == 3 or 4.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[must_use]
 pub(crate) fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    {
-        arch.has_avx2() && n_states > 2 && n_states <= 4
-    }
-    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-    {
-        let _ = (arch, n_states);
-        false
-    }
-}
-
-/// Run the AVX2 nsq del_dec complete outer function.
-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-#[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq_del_dec_avx2(
-    ps_enc_c: &super::structs::NsqConfig,
-    nsq: &mut super::structs::silk_nsq_state,
-    ps_indices: &mut super::structs::SideInfoIndices,
-    x16: &[i16],
-    pulses: &mut [i8],
-    pred_coef_q12: &[i16],
-    ltpcoef_q14: &[i16],
-    ar_q13: &[i16],
-    harm_shape_gain_q14: &[i32],
-    tilt_q14: &[i32],
-    lf_shp_q14: &[i32],
-    gains_q16: &[i32],
-    pitch_l: &[i32],
-    lambda_q10: i32,
-    ltp_scale_q14: i32,
-) {
-    assert!(ps_enc_c.arch.has_avx2());
-    // SAFETY: `ps_enc_c.arch.has_avx2()` holds only when runtime detection found AVX2 and FMA,
-    // because other crates cannot construct a SIMD tier of `Arch`.
-    unsafe {
-        x86::silk_nsq_del_dec_avx2(
-            ps_enc_c,
-            nsq,
-            ps_indices,
-            x16,
-            pulses,
-            pred_coef_q12,
-            ltpcoef_q14,
-            ar_q13,
-            harm_shape_gain_q14,
-            tilt_q14,
-            lf_shp_q14,
-            gains_q16,
-            pitch_l,
-            lambda_q10,
-            ltp_scale_q14,
-        );
-    }
+    arch.has_avx2() && n_states > 2 && n_states <= 4
 }
 
 /// Run the SSE4.1 nsq del_dec inner quantizer.
@@ -590,63 +422,11 @@ pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
 
 /// Returns true if the aarch64 NEON nsq del_dec path should be used.
 /// Requires NEON and n_states_delayed_decision == 3 or 4.
+#[cfg(target_arch = "aarch64")]
 #[inline]
 #[must_use]
 pub(crate) fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
-    #[cfg(target_arch = "aarch64")]
-    {
-        arch.has_neon() && n_states > 2 && n_states <= 4
-    }
-    #[cfg(not(target_arch = "aarch64"))]
-    {
-        let _ = (arch, n_states);
-        false
-    }
-}
-
-/// Run the aarch64 NEON nsq del_dec complete outer function.
-#[cfg(target_arch = "aarch64")]
-#[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq_del_dec_neon(
-    ps_enc_c: &super::structs::NsqConfig,
-    nsq: &mut super::structs::silk_nsq_state,
-    ps_indices: &mut super::structs::SideInfoIndices,
-    x16: &[i16],
-    pulses: &mut [i8],
-    pred_coef_q12: &[i16],
-    ltpcoef_q14: &[i16],
-    ar_q13: &[i16],
-    harm_shape_gain_q14: &[i32],
-    tilt_q14: &[i32],
-    lf_shp_q14: &[i32],
-    gains_q16: &[i32],
-    pitch_l: &[i32],
-    lambda_q10: i32,
-    ltp_scale_q14: i32,
-) {
-    assert!(ps_enc_c.arch.has_neon());
-    // SAFETY: every aarch64 target includes NEON, and `ps_enc_c.arch.has_neon()` confirms the NEON
-    // tier was selected.
-    unsafe {
-        aarch64::silk_nsq_del_dec_neon(
-            ps_enc_c,
-            nsq,
-            ps_indices,
-            x16,
-            pulses,
-            pred_coef_q12,
-            ltpcoef_q14,
-            ar_q13,
-            harm_shape_gain_q14,
-            tilt_q14,
-            lf_shp_q14,
-            gains_q16,
-            pitch_l,
-            lambda_q10,
-            ltp_scale_q14,
-        );
-    }
+    arch.has_neon() && n_states > 2 && n_states <= 4
 }
 
 #[cfg(test)]

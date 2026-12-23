@@ -270,60 +270,6 @@ pub(crate) fn silk_nsq_del_dec_c(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    // AVX2 fast path: replaces entire function when n_states_delayed_decision is 3 or 4
-    #[cfg(feature = "simd")]
-    {
-        if super::simd::use_nsq_del_dec_avx2(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision) {
-            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-            super::simd::silk_nsq_del_dec_avx2(
-                ps_enc_c,
-                nsq,
-                ps_indices,
-                x16,
-                pulses,
-                pred_coef_q12,
-                ltpcoef_q14,
-                ar_q13,
-                harm_shape_gain_q14,
-                tilt_q14,
-                lf_shp_q14,
-                gains_q16,
-                pitch_l,
-                lambda_q10,
-                ltp_scale_q14,
-            );
-            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-            return;
-        }
-    }
-
-    // NEON fast path: replaces entire function when n_states_delayed_decision is 3 or 4 on aarch64
-    #[cfg(feature = "simd")]
-    {
-        if super::simd::use_neon_nsq_del_dec(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision) {
-            #[cfg(target_arch = "aarch64")]
-            super::simd::silk_nsq_del_dec_neon(
-                ps_enc_c,
-                nsq,
-                ps_indices,
-                x16,
-                pulses,
-                pred_coef_q12,
-                ltpcoef_q14,
-                ar_q13,
-                harm_shape_gain_q14,
-                tilt_q14,
-                lf_shp_q14,
-                gains_q16,
-                pitch_l,
-                lambda_q10,
-                ltp_scale_q14,
-            );
-            #[cfg(target_arch = "aarch64")]
-            return;
-        }
-    }
-
     let mut lag: i32;
     let mut start_idx: i32;
     let mut winner_ind: i32;

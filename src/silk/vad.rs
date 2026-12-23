@@ -20,15 +20,20 @@ use crate::silk::{
     typedefs::{SILK_INT32_MAX, SILK_UINT8_MAX},
 };
 
-/// Scalar VAD energy: sum of (x[_i] >> 3)^2.
-#[cfg(not(feature = "simd"))]
-fn silk_vad_energy(x: &[i16], _arch: Arch) -> i32 {
+/// Scalar implementation of VAD energy accumulation.
+#[must_use]
+pub fn silk_vad_energy_scalar(x: &[i16]) -> i32 {
     let mut sum: i32 = 0;
     for &sample in x {
         let x_tmp = i32::from(sample) >> 3;
         sum += i32::from(x_tmp as i16) * i32::from(x_tmp as i16);
     }
     sum
+}
+
+#[cfg(not(feature = "simd"))]
+fn silk_vad_energy(x: &[i16], _arch: Arch) -> i32 {
+    silk_vad_energy_scalar(x)
 }
 
 /// Upstream C: silk/VAD.c:silk_VAD_Init
@@ -57,7 +62,7 @@ pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
 }
 const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
 /// Upstream C: silk/VAD.c:silk_VAD_GetSA_Q8_c
-pub(crate) fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
+pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
     let mut sa_q15: i32;
 
     let mut input_tilt: i32;
@@ -256,20 +261,6 @@ pub(crate) fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i1
         b += 1;
     }
     ret
-}
-
-/// Dispatch wrapper for VAD speech activity, matching upstream `silk_vad_get_sa_q8`.
-#[cfg(feature = "simd")]
-#[inline]
-pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
-    super::simd::silk_vad_get_sa_q8(ps_enc_c, p_in)
-}
-
-/// Scalar-only build wrapper for VAD speech activity.
-#[cfg(not(feature = "simd"))]
-#[inline]
-pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
-    silk_vad_get_sa_q8_c(ps_enc_c, p_in)
 }
 
 /// Upstream C: silk/VAD.c:silk_VAD_GetNoiseLevels

@@ -16,7 +16,6 @@ pub(crate) mod code_signs;
 pub(crate) mod control_audio_bandwidth;
 pub(crate) mod control_codec;
 pub(crate) mod control_snr;
-pub(crate) mod debug;
 pub(crate) mod dec_api;
 pub(crate) mod decode_core;
 pub(crate) mod decode_frame;

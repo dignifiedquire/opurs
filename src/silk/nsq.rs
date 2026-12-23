@@ -149,89 +149,9 @@ use crate::{
     },
 };
 
-/// Dispatch wrapper for nsq, matching upstream `silk_nsq` RTCD surface.
-#[cfg(feature = "simd")]
-#[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq(
-    ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
-    ps_indices: &mut SideInfoIndices,
-    x16: &[i16],
-    pulses: &mut [i8],
-    pred_coef_q12: &[i16],
-    ltpcoef_q14: &[i16],
-    ar_q13: &[i16],
-    harm_shape_gain_q14: &[i32],
-    tilt_q14: &[i32],
-    lf_shp_q14: &[i32],
-    gains_q16: &[i32],
-    pitch_l: &[i32],
-    lambda_q10: i32,
-    ltp_scale_q14: i32,
-) {
-    super::simd::silk_nsq(
-        ps_enc_c,
-        nsq,
-        ps_indices,
-        x16,
-        pulses,
-        pred_coef_q12,
-        ltpcoef_q14,
-        ar_q13,
-        harm_shape_gain_q14,
-        tilt_q14,
-        lf_shp_q14,
-        gains_q16,
-        pitch_l,
-        lambda_q10,
-        ltp_scale_q14,
-    );
-}
-
-/// Scalar-only build wrapper for nsq.
-#[cfg(not(feature = "simd"))]
-#[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq(
-    ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
-    ps_indices: &mut SideInfoIndices,
-    x16: &[i16],
-    pulses: &mut [i8],
-    pred_coef_q12: &[i16],
-    ltpcoef_q14: &[i16],
-    ar_q13: &[i16],
-    harm_shape_gain_q14: &[i32],
-    tilt_q14: &[i32],
-    lf_shp_q14: &[i32],
-    gains_q16: &[i32],
-    pitch_l: &[i32],
-    lambda_q10: i32,
-    ltp_scale_q14: i32,
-) {
-    silk_nsq_c(
-        ps_enc_c,
-        nsq,
-        ps_indices,
-        x16,
-        pulses,
-        pred_coef_q12,
-        ltpcoef_q14,
-        ar_q13,
-        harm_shape_gain_q14,
-        tilt_q14,
-        lf_shp_q14,
-        gains_q16,
-        pitch_l,
-        lambda_q10,
-        ltp_scale_q14,
-    );
-}
-
 /// Upstream C: silk/NSQ.c:silk_NSQ_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq_c(
+pub(crate) fn silk_nsq(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
     ps_indices: &mut SideInfoIndices,
