@@ -609,6 +609,10 @@ jobs:
       # The lockstep harnesses compare opurs with C at every arch level the runner supports.
       - name: Run the C parity harnesses with DNN and QEXT
         run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext -E "binary(~c_parity) | binary(=osce_bwe_features)"
+      # Neither side has a model here before a weights file is loaded.
+      - name: Run the C parity harnesses and the demo without built-in weights
+        if: matrix.name == 'linux-x86_64'
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dred,osce -E "binary(~c_parity) | binary(=opus_demo_backends) | kind(lib)"
 
   test-vectors:
     name: Vectors (${{ matrix.name }})

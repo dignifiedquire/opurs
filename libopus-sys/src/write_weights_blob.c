@@ -24,6 +24,26 @@ extern const WeightArray bbwenetlayers_arrays[];
 #endif
 #endif
 
+/* USE_WEIGHTS_FILE leaves the weights out of the data files. The functions below still return them,
+ * so this file includes them as write_lpcnet_weights.c does. */
+#ifdef USE_WEIGHTS_FILE
+#undef USE_WEIGHTS_FILE
+#undef HAVE_CONFIG_H
+#define DUMP_BINARY_WEIGHTS
+#include "pitchdnn_data.c"
+#include "fargan_data.c"
+#include "plc_data.c"
+#ifdef ENABLE_DRED
+#include "dred_rdovae_enc_data.c"
+#include "dred_rdovae_dec_data.c"
+#endif
+#ifdef ENABLE_OSCE
+#include "lace_data.c"
+#include "nolace_data.c"
+#include "bbwenet_data.c"
+#endif
+#endif
+
 /* Count bytes needed for one WeightArray list (NULL-terminated). */
 static int weight_list_blob_size(const WeightArray *list)
 {
