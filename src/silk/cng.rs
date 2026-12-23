@@ -5,12 +5,13 @@
 use crate::silk::{
     constants::{
         CNG_BUF_MASK_MAX, CNG_GAIN_SMTH_Q16, CNG_GAIN_SMTH_THRESHOLD_Q16, CNG_NLSF_SMTH_Q16,
-        MAX_FRAME_LENGTH, MAX_LPC_ORDER, TYPE_NO_VOICE_ACTIVITY,
+        MAX_FRAME_LENGTH, MAX_LPC_ORDER,
     },
     decoder_state::{DecoderFrameParams, DecoderState},
     fixed_point::{
         lshift_sat32, rand, rshift_round, sat16, smlawb, smultt, smulwb, smulww, sqrt_approx,
     },
+    indices::SignalType,
     nlsf::nlsf2a,
 };
 
@@ -105,7 +106,7 @@ impl DecoderState {
             self.cng.fs_khz = self.fs_khz;
         }
         let ps_cng: &mut ComfortNoiseState = &mut self.cng;
-        if self.loss_cnt == 0 && self.prev_signal_type == TYPE_NO_VOICE_ACTIVITY {
+        if self.loss_cnt == 0 && self.prev_signal_type == SignalType::NoVoiceActivity {
             /* Update CNG parameters */
 
             /* Smoothing of LSF's  */

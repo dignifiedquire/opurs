@@ -9,13 +9,13 @@ use crate::silk::{
     constants::{
         DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER,
         MAX_PREDICTION_POWER_GAIN, MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH,
-        QUANT_LEVEL_ADJUST_Q10, TYPE_VOICED,
+        QUANT_LEVEL_ADJUST_Q10,
     },
     fixed_point::{
         MAX_FILTER_ORDER, RAND_INCREMENT, RAND_MULTIPLIER, clz32, div32_varq, fix_const,
         inverse32_varq, rshift_round64, smlawb, smlawt, smmul, smulwb, smulww,
     },
-    indices::{QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+    indices::{SideInfoIndices, SignalType},
     lpc::{lpc_analysis_filter, lpc_inverse_pred_gain_scalar},
     nsq::{NsqConfig, NsqState, nsq_noise_shape_feedback_loop_scalar},
 };
@@ -881,7 +881,7 @@ fn neon_copy_winner_state(
 fn neon_noise_shape_quantizer_del_dec(
     nsq: &mut NsqState,
     dd: &mut NeonDelDecStates,
-    signal_type: i32,
+    signal_type: SignalType,
     x_q10: &[i32],
     pulses: &mut [i8],
     p_off: usize,
@@ -952,7 +952,7 @@ fn neon_noise_shape_quantizer_del_dec(
     for (_i, &x_q10_i) in x_q10.iter().take(length as usize).enumerate() {
         // Long-term prediction (shared)
         let ltp_pred;
-        if signal_type == TYPE_VOICED {
+        if signal_type == SignalType::Voiced {
             let mut p = 2i32;
             p = smlawb(p, s_ltp_q15[pred_lag_idx], i32::from(b_q14[0]));
             p = smlawb(p, s_ltp_q15[pred_lag_idx - 1], i32::from(b_q14[1]));
@@ -1336,7 +1336,7 @@ fn neon_scale_states(
     ltp_scale_q14: i32,
     gains_q16: &[i32],
     pitch_l: &[i32],
-    signal_type: i32,
+    signal_type: SignalType,
     decision_delay: i32,
 ) {
     let lag = pitch_l[subfr as usize];
@@ -1369,7 +1369,7 @@ fn neon_scale_states(
         // s_ltp_shp_buf_idx and, when voiced, s_ltp_q15 up to s_ltp_buf_idx - decision_delay.
         assert!(nsq.s_ltp_shp_buf_idx >= cfg.ltp_mem_length as i32);
         assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
-        if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
+        if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
             assert!(nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2 >= 0);
             assert!(decision_delay >= 0 && nsq.s_ltp_buf_idx >= decision_delay);
             assert!((nsq.s_ltp_buf_idx - decision_delay) as usize <= s_ltp_q15.len());
@@ -1389,7 +1389,7 @@ fn neon_scale_states(
                 *v = smulww(gain_adj, *v);
             }
 
-            if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
+            if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
                 let ps = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
                 let pe = (nsq.s_ltp_buf_idx - decision_delay) as usize;
                 let mut ltp = s_ltp_q15[ps..pe].chunks_exact_mut(8);
@@ -1427,7 +1427,7 @@ fn neon_scale_states(
                 *v = smulww(gain_adj, *v);
             }
 
-            if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
+            if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
                 let ps = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
                 let pe = (nsq.s_ltp_buf_idx - decision_delay) as usize;
                 let mut ltp = s_ltp_q15[ps..pe].chunks_exact_mut(8);
@@ -1508,14 +1508,11 @@ pub(crate) fn nsq_del_dec_neon(
         st1q_s32(&mut dd.s_ar2_q14[ii], 0, vdupq_n_s32(nsq.s_ar2_q14[ii]));
     }
 
-    let offset_q10 = i32::from(
-        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
-            [ps_indices.quant_offset_type as usize],
-    );
+    let offset_q10 = ps_indices.quant_offset_q10();
     let mut smpl_buf_idx = 0i32;
 
     let mut ddly = DECISION_DELAY.min(subfr_len as i32);
-    if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+    if ps_indices.signal_type == SignalType::Voiced {
         let mut pitch_min = pitch_l[0];
         for p in pitch_l.iter().take(ps_enc_c.nb_subfr).skip(1) {
             pitch_min = pitch_min.min(*p);
@@ -1561,7 +1558,7 @@ pub(crate) fn nsq_del_dec_neon(
         hsp |= (harm_shape_gain_q14[k as usize] >> 1) << 16;
 
         nsq.rewhite_flag = 0;
-        if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+        if ps_indices.signal_type == SignalType::Voiced {
             lag = pitch_l[k as usize];
             if k & (3 - (lsf_interp << 1)) == 0 {
                 if k == 2 {
@@ -1619,7 +1616,7 @@ pub(crate) fn nsq_del_dec_neon(
             ltp_scale_q14,
             gains_q16,
             pitch_l,
-            i32::from(ps_indices.signal_type),
+            ps_indices.signal_type,
             ddly,
         );
 
@@ -1629,7 +1626,7 @@ pub(crate) fn nsq_del_dec_neon(
         neon_noise_shape_quantizer_del_dec(
             nsq,
             &mut dd,
-            i32::from(ps_indices.signal_type),
+            ps_indices.signal_type,
             x_sc_q10,
             pulses,
             pulses_off,

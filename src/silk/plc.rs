@@ -15,15 +15,14 @@ use crate::silk::simd::lpc_inverse_pred_gain;
 use crate::{
     arch::Arch,
     silk::{
-        constants::{
-            LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED,
-        },
+        constants::{LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH},
         decoder_state::{DecoderFrameParams, DecoderState},
         energy::sum_sqr_shift,
         fixed_point::{
             clz32, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
             smulbb, smulwb, smulww, sqrt_approx,
         },
+        indices::SignalType,
         lpc::{bwexpander, lpc_analysis_filter},
     },
 };
@@ -133,9 +132,9 @@ impl DecoderState {
         let ps_plc = &mut self.plc;
 
         /* Update parameters used in case of packet loss */
-        self.prev_signal_type = i32::from(self.indices.signal_type);
+        self.prev_signal_type = self.indices.signal_type;
         let mut ltp_gain_q14 = 0;
-        if i32::from(self.indices.signal_type) == TYPE_VOICED {
+        if self.indices.signal_type == SignalType::Voiced {
             /* Find the parameters for the last subframe which contains a pitch pulse */
 
             // I hope this translation is correct...
@@ -249,7 +248,7 @@ impl DecoderState {
 
         /* Set up attenuation gains */
         let harm_gain_q15 = i32::from(HARM_ATT_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize]);
-        let mut rand_gain_q15 = if self.prev_signal_type == TYPE_VOICED {
+        let mut rand_gain_q15 = if self.prev_signal_type == SignalType::Voiced {
             i32::from(PLC_RAND_ATTENUATE_V_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize])
         } else {
             i32::from(PLC_RAND_ATTENUATE_UV_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize])
@@ -269,7 +268,7 @@ impl DecoderState {
         if self.loss_cnt == 0 {
             rand_scale_q14 = (1 << 14) as i16;
 
-            if self.prev_signal_type == TYPE_VOICED {
+            if self.prev_signal_type == SignalType::Voiced {
                 /* Reduce random noise Gain for voiced frames */
                 for b in &b_q14[..LTP_ORDER] {
                     rand_scale_q14 = (i32::from(rand_scale_q14) - i32::from(*b)) as i16;

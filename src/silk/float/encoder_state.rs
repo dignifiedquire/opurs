@@ -7,12 +7,13 @@ use crate::{
     silk::{
         constants::{
             CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
-            NB_SPEECH_FRAMES_BEFORE_DTX, TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, VAD_NO_ACTIVITY,
+            NB_SPEECH_FRAMES_BEFORE_DTX, VAD_NO_ACTIVITY,
         },
         encoder_state::CommonEncoderState,
         fixed_point::smulwb,
         float::math::short2float_array,
         gains::{dequantize_gains, gain_indices_id, quantize_gains},
+        indices::{QuantOffsetType, SignalType},
         nsq::NsqState,
         pulses::encode_pulses,
         tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES},
@@ -42,7 +43,7 @@ impl EncoderState {
             self.common.speech_activity_q8 = activity_threshold - 1;
         }
         if self.common.speech_activity_q8 < activity_threshold {
-            self.common.indices.signal_type = TYPE_NO_VOICE_ACTIVITY as i8;
+            self.common.indices.signal_type = SignalType::NoVoiceActivity;
             self.common.no_speech_counter += 1;
             if self.common.no_speech_counter <= NB_SPEECH_FRAMES_BEFORE_DTX {
                 self.common.in_dtx = 0;
@@ -56,7 +57,7 @@ impl EncoderState {
         } else {
             self.common.no_speech_counter = 0;
             self.common.in_dtx = 0;
-            self.common.indices.signal_type = TYPE_UNVOICED as i8;
+            self.common.indices.signal_type = SignalType::Unvoiced;
             self.common.vad_flags[self.common.n_frames_encoded as usize] = 1;
         };
     }
@@ -111,7 +112,7 @@ impl EncoderState {
         let mut gains_id_upper: i32;
         let mut gain_mult_q8: i16;
         let ec_prev_lag_index_copy: i16;
-        let ec_prev_signal_type_copy: i32;
+        let ec_prev_signal_type_copy: SignalType;
         let mut last_gain_index_copy2: i8;
         let mut p_gains_q16: [i32; 4] = [0; 4];
         let mut ec_buf_copy: Option<[u8; 1275]> = None;
@@ -246,8 +247,8 @@ impl EncoderState {
                     }
                     encode_pulses(
                         ps_range_enc,
-                        i32::from(self.common.indices.signal_type),
-                        i32::from(self.common.indices.quant_offset_type),
+                        self.common.indices.signal_type,
+                        self.common.indices.quant_offset_type,
                         &mut self.common.pulses,
                         self.common.frame_length,
                     );
@@ -282,8 +283,8 @@ impl EncoderState {
                         }
                         encode_pulses(
                             ps_range_enc,
-                            i32::from(self.common.indices.signal_type),
-                            i32::from(self.common.indices.quant_offset_type),
+                            self.common.indices.signal_type,
+                            self.common.indices.quant_offset_type,
                             &mut self.common.pulses,
                             self.common.frame_length,
                         );
@@ -314,7 +315,7 @@ impl EncoderState {
                             } else {
                                 1.5f32
                             };
-                            self.common.indices.quant_offset_type = 0;
+                            self.common.indices.quant_offset_type = QuantOffsetType::Low;
                             found_upper = 0;
                             gains_id_upper = -1;
                         } else {

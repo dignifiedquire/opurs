@@ -12,7 +12,10 @@ use std::{cmp, iter};
 
 use crate::{
     celt::range_coder::RangeCoder,
-    silk::constants::{MAX_FRAME_LENGTH, MAX_PULSES, N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH},
+    silk::{
+        constants::{MAX_FRAME_LENGTH, MAX_PULSES, N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH},
+        indices::{QuantOffsetType, SignalType},
+    },
 };
 
 const LSB_ICDF: [u8; 2] = [120, 0];
@@ -162,8 +165,8 @@ fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i3
 /// Upstream C: silk/encode_pulses.c:silk_encode_pulses
 pub(crate) fn encode_pulses(
     ps_range_enc: &mut RangeCoder<'_>,
-    signal_type: i32,
-    quant_offset_type: i32,
+    signal_type: SignalType,
+    quant_offset_type: QuantOffsetType,
     pulses_buffer: &mut [i8],
     frame_length: usize,
 ) {
@@ -265,7 +268,7 @@ pub(crate) fn encode_pulses(
 
         for (k, (n_bits_ptr, sum_bits_q5)) in PULSES_PER_BLOCK_BITS_Q5
             .iter()
-            .zip(RATE_LEVELS_BITS_Q5[(signal_type >> 1) as usize])
+            .zip(RATE_LEVELS_BITS_Q5[usize::from(signal_type == SignalType::Voiced)])
             .enumerate()
         {
             let mut sum_bits_q5 = i32::from(sum_bits_q5);
@@ -291,7 +294,7 @@ pub(crate) fn encode_pulses(
 
     ps_range_enc.encode_icdf(
         rate_level_index as i32,
-        &RATE_LEVELS_ICDF[(signal_type >> 1) as usize],
+        &RATE_LEVELS_ICDF[usize::from(signal_type == SignalType::Voiced)],
         8,
     );
 
@@ -381,14 +384,16 @@ pub(crate) fn encode_pulses(
 pub(crate) fn decode_pulses(
     ps_range_dec: &mut RangeCoder<'_>,
     pulses: &mut [i16],
-    signal_type: i32,
-    quant_offset_type: i32,
+    signal_type: SignalType,
+    quant_offset_type: QuantOffsetType,
 ) {
     /*********************/
     /* Decode rate level */
     /*********************/
-    let rate_level_index =
-        ps_range_dec.decode_icdf(&(RATE_LEVELS_ICDF[(signal_type >> 1) as usize]), 8);
+    let rate_level_index = ps_range_dec.decode_icdf(
+        &RATE_LEVELS_ICDF[usize::from(signal_type == SignalType::Voiced)],
+        8,
+    );
     let frame_length = pulses.len();
     let mut iter = frame_length / SHELL_CODEC_FRAME_LENGTH;
     if iter * SHELL_CODEC_FRAME_LENGTH < frame_length {
@@ -611,13 +616,13 @@ fn dec_map(a: i32) -> i16 {
 fn encode_signs(
     ps_range_enc: &mut RangeCoder<'_>,
     pulses: &[i8],
-    signal_type: i32,
-    quant_offset_type: i32,
+    signal_type: SignalType,
+    quant_offset_type: QuantOffsetType,
     sum_pulses: &[i32],
 ) {
     assert_eq!(pulses.len(), sum_pulses.len() * SHELL_CODEC_FRAME_LENGTH);
 
-    let icdf_ix = 7 * (quant_offset_type + (signal_type << 1)) as usize;
+    let icdf_ix = 7 * (quant_offset_type as usize + 2 * signal_type as usize);
     let icdf_ptr = &SIGN_ICDF[icdf_ix..];
 
     for (&p, q_ptr) in iter::zip(sum_pulses, pulses.chunks(SHELL_CODEC_FRAME_LENGTH)) {
@@ -648,13 +653,13 @@ fn encode_signs(
 fn decode_signs(
     ps_range_dec: &mut RangeCoder<'_>,
     pulses: &mut [i16],
-    signal_type: i32,
-    quant_offset_type: i32,
+    signal_type: SignalType,
+    quant_offset_type: QuantOffsetType,
     sum_pulses: &[i32],
 ) {
     assert_eq!(pulses.len(), sum_pulses.len() * SHELL_CODEC_FRAME_LENGTH);
 
-    let icdf_ix = 7 * (quant_offset_type + (signal_type << 1)) as usize;
+    let icdf_ix = 7 * (quant_offset_type as usize + 2 * signal_type as usize);
     let icdf_ptr = &SIGN_ICDF[icdf_ix..];
 
     for (&p, q_ptr) in iter::zip(sum_pulses, pulses.chunks_mut(SHELL_CODEC_FRAME_LENGTH)) {

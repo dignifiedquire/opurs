@@ -5,13 +5,13 @@
 use crate::{
     celt::math::sqrt,
     silk::{
-        constants::{CODE_CONDITIONALLY, TYPE_VOICED},
+        constants::CODE_CONDITIONALLY,
         float::{
             encoder_state::{EncoderFrameParams, EncoderState},
             math::sigmoid,
         },
         gains::quantize_gains,
-        indices::QUANTIZATION_OFFSETS_Q10,
+        indices::{QuantOffsetType, SignalType},
         tuning_parameters::{
             LAMBDA_CODING_QUALITY, LAMBDA_DELAYED_DECISIONS, LAMBDA_INPUT_QUALITY, LAMBDA_OFFSET,
             LAMBDA_QUANT_OFFSET, LAMBDA_SPEECH_ACT,
@@ -28,7 +28,7 @@ impl EncoderState {
 
         let mut gain: f32;
 
-        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+        if self.common.indices.signal_type == SignalType::Voiced {
             s = 1.0f32 - 0.5f32 * sigmoid(0.25f32 * (ps_enc_ctrl.lt_pred_cod_gain - 12.0f32));
             k = 0;
             while k < self.common.nb_subfr as i32 {
@@ -66,21 +66,17 @@ impl EncoderState {
             ps_enc_ctrl.gains[k as usize] = p_gains_q16[k as usize] as f32 / 65536.0f32;
             k += 1;
         }
-        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+        if self.common.indices.signal_type == SignalType::Voiced {
             if ps_enc_ctrl.lt_pred_cod_gain
                 + self.common.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32)
                 > 1.0f32
             {
-                self.common.indices.quant_offset_type = 0;
+                self.common.indices.quant_offset_type = QuantOffsetType::Low;
             } else {
-                self.common.indices.quant_offset_type = 1;
+                self.common.indices.quant_offset_type = QuantOffsetType::High;
             }
         }
-        let quant_offset: f32 = i32::from(
-            QUANTIZATION_OFFSETS_Q10[(i32::from(self.common.indices.signal_type) >> 1) as usize]
-                [self.common.indices.quant_offset_type as usize],
-        ) as f32
-            / 1024.0f32;
+        let quant_offset: f32 = self.common.indices.quant_offset_q10() as f32 / 1024.0f32;
         ps_enc_ctrl.lambda = LAMBDA_OFFSET
             + LAMBDA_DELAYED_DECISIONS * self.common.n_states_delayed_decision as f32
             + LAMBDA_SPEECH_ACT * self.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32)

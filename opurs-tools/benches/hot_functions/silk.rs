@@ -28,6 +28,8 @@ const LPC_ORDER: usize = 16;
 /// The parameters the C encoder passes to the quantizer for the voiced frame 5 seconds into
 /// `testvector06.dec`, at 24 kbps and complexity 10.
 mod voiced_frame {
+    use opurs::internals::hot_functions::SignalType;
+
     pub(super) const PRED_COEF_Q12: [i16; 32] = [
         13218, -15935, 5876, 3725, -2521, -1519, 1459, -1210, 2054, -372, -2038, 826, 1490, -1098,
         -218, 260, 13218, -15935, 5876, 3725, -2521, -1519, 1459, -1210, 2054, -372, -2038, 826,
@@ -53,7 +55,7 @@ mod voiced_frame {
     pub(super) const PITCH_LAGS: [i32; 4] = [184, 185, 187, 188];
     pub(super) const LAMBDA_Q10: i32 = 678;
     pub(super) const LTP_SCALE_Q14: i32 = 15565;
-    pub(super) const SIGNAL_TYPE: i8 = 2;
+    pub(super) const SIGNAL_TYPE: SignalType = SignalType::Voiced;
     pub(super) const NLSF_INTERP_COEF_Q2: i8 = 4;
     pub(super) const SEED: i8 = 2;
     /// The sample of the wideband clip the frame starts at.

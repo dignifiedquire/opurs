@@ -53,9 +53,10 @@ use crate::{
     },
     silk,
     silk::{
-        constants::{DTX_ACTIVITY_THRESHOLD, TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION},
+        constants::{DTX_ACTIVITY_THRESHOLD, VAD_NO_DECISION},
         encoder::EncoderControl,
         fixed_point::{lin2log, log2lin},
+        indices::SignalType,
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
     },
 };
@@ -1682,7 +1683,7 @@ impl Encoder {
                 i32::from(self.silk_mode.switch_ready != 0 && !self.nonfinal_frame);
 
             if activity == VAD_NO_DECISION {
-                activity = i32::from(self.silk_mode.signal_type != TYPE_NO_VOICE_ACTIVITY);
+                activity = i32::from(self.silk_mode.signal_type != SignalType::NoVoiceActivity);
                 #[cfg(feature = "dred")]
                 for i in 0..(frame_size * 400 / self.fs) as usize {
                     self.activity_mem[i] = activity as u8;
@@ -1884,7 +1885,7 @@ impl Encoder {
                 signal_type: 0,
                 offset: 0,
             };
-            info.signal_type = self.silk_mode.signal_type;
+            info.signal_type = self.silk_mode.signal_type as i32;
             info.offset = self.silk_mode.offset;
             self.celt_enc.silk_info = info;
         }

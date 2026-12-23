@@ -160,7 +160,7 @@ impl OsceModel {
         ps_dec.osce.features.calculate_features(
             ps_dec.nb_subfr,
             ps_dec.lpc_order,
-            i32::from(ps_dec.indices.signal_type),
+            ps_dec.indices.signal_type as i32,
             &pred_coef_refs,
             &ps_dec_ctrl.pitch_l,
             &ps_dec_ctrl.ltp_coef_q14,

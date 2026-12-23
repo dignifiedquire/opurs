@@ -14,12 +14,12 @@ use crate::{
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
-            ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS, TYPE_NO_VOICE_ACTIVITY,
+            ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS,
         },
         errors::ENC_INPUT_INVALID_NO_OF_SAMPLES,
         fixed_point::smlawb,
         float::encoder_state::{EncoderState, ShapeState},
-        indices::{LBRR_FLAGS_ICDF_PTR, QUANTIZATION_OFFSETS_Q10},
+        indices::{LBRR_FLAGS_ICDF_PTR, SignalType},
         nsq::NsqState,
         pulses::encode_pulses,
         stereo::{StereoEncoderState, encode_mid_only, encode_pred},
@@ -431,14 +431,10 @@ impl Encoder {
                             );
                             encode_pulses(
                                 ps_range_enc,
-                                i32::from(
-                                    self.channel_state[n as usize].common.indices_lbrr[_i as usize]
-                                        .signal_type,
-                                ),
-                                i32::from(
-                                    self.channel_state[n as usize].common.indices_lbrr[_i as usize]
-                                        .quant_offset_type,
-                                ),
+                                self.channel_state[n as usize].common.indices_lbrr[_i as usize]
+                                    .signal_type,
+                                self.channel_state[n as usize].common.indices_lbrr[_i as usize]
+                                    .quant_offset_type,
                                 &mut self.channel_state[n as usize].common.pulses_lbrr[_i as usize],
                                 self.channel_state[n as usize].common.frame_length,
                             );
@@ -525,8 +521,7 @@ impl Encoder {
                         self.channel_state[1].common.prev_lag = 100;
                         self.channel_state[1].common.nsq.lag_prev = 100;
                         self.channel_state[1].shape.last_gain_index = 10;
-                        self.channel_state[1].common.prev_signal_type =
-                            TYPE_NO_VOICE_ACTIVITY as i8;
+                        self.channel_state[1].common.prev_signal_type = SignalType::NoVoiceActivity;
                         self.channel_state[1].common.nsq.prev_gain_q16 = 65536;
                         self.channel_state[1].common.first_frame_after_reset = 1;
                     }
@@ -686,12 +681,8 @@ impl Encoder {
                 n += 1;
             }
         }
-        enc_control.signal_type = i32::from(self.channel_state[0].common.indices.signal_type);
-        enc_control.offset = i32::from(
-            QUANTIZATION_OFFSETS_Q10
-                [(i32::from(self.channel_state[0].common.indices.signal_type) >> 1) as usize]
-                [self.channel_state[0].common.indices.quant_offset_type as usize],
-        );
+        enc_control.signal_type = self.channel_state[0].common.indices.signal_type;
+        enc_control.offset = self.channel_state[0].common.indices.quant_offset_q10();
         ret
     }
 }
@@ -724,7 +715,7 @@ pub(crate) struct EncoderControl {
     pub in_wb_mode_without_variable_lp: i32,
     pub stereo_width_q14: i32,
     pub switch_ready: i32,
-    pub signal_type: i32,
+    pub signal_type: SignalType,
     pub offset: i32,
 }
 
@@ -831,7 +822,7 @@ mod tests {
             in_wb_mode_without_variable_lp: 0,
             stereo_width_q14: 0,
             switch_ready: 0,
-            signal_type: 0,
+            signal_type: SignalType::NoVoiceActivity,
             offset: 0,
         }
     }

@@ -7,7 +7,7 @@
 use crate::silk::{
     constants::{
         LTP_ORDER, MAX_LPC_ORDER, MAX_NB_SUBFR, MAX_PREDICTION_POWER_GAIN,
-        MAX_PREDICTION_POWER_GAIN_AFTER_RESET, TYPE_VOICED,
+        MAX_PREDICTION_POWER_GAIN_AFTER_RESET,
     },
     float::{
         encoder_state::{EncoderFrameParams, EncoderState},
@@ -16,6 +16,7 @@ use crate::silk::{
         math::{exp2, vector_energy},
         wrappers::quant_ltp_gains_f32,
     },
+    indices::SignalType,
 };
 
 impl EncoderState {
@@ -39,7 +40,7 @@ impl EncoderState {
             inv_gains[_i as usize] = 1.0f32 / ps_enc_ctrl.gains[_i as usize];
             _i += 1;
         }
-        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+        if self.common.indices.signal_type == SignalType::Voiced {
             debug_assert!(
                 self.common.ltp_mem_length as i32 - self.common.predict_lpc_order
                     >= ps_enc_ctrl.pitch_l[0_usize] + 5 / 2

@@ -13,11 +13,10 @@ use crate::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
             MAX_API_FS_KHZ, MAX_FRAME_LENGTH, MAX_FRAME_LENGTH_MS, SHELL_CODEC_FRAME_LENGTH,
-            TYPE_NO_VOICE_ACTIVITY, TYPE_VOICED,
         },
         decoder_state::DecoderState,
         errors::{DEC_INVALID_FRAME_SIZE, DEC_INVALID_SAMPLING_FREQUENCY, NO_ERROR},
-        indices::LBRR_FLAGS_ICDF_PTR,
+        indices::{LBRR_FLAGS_ICDF_PTR, SignalType},
         pulses::decode_pulses,
         stereo::{StereoDecoderState, decode_mid_only, decode_pred},
     },
@@ -266,8 +265,8 @@ impl Decoder {
                             decode_pulses(
                                 ps_range_dec,
                                 &mut pulses[..frame_buffer_length],
-                                i32::from(channel_state[n as usize].indices.signal_type),
-                                i32::from(channel_state[n as usize].indices.quant_offset_type),
+                                channel_state[n as usize].indices.signal_type,
+                                channel_state[n as usize].indices.quant_offset_type,
                             );
                         }
                         n += 1;
@@ -308,7 +307,7 @@ impl Decoder {
             channel_state[1].s_lpc_q14_buf.fill(0);
             channel_state[1].lag_prev = 100;
             channel_state[1].last_gain_index = 10;
-            channel_state[1].prev_signal_type = TYPE_NO_VOICE_ACTIVITY;
+            channel_state[1].prev_signal_type = SignalType::NoVoiceActivity;
             channel_state[1].first_frame_after_reset = 1;
         }
 
@@ -536,7 +535,7 @@ impl Decoder {
             }
         }
 
-        if channel_state[0].prev_signal_type == TYPE_VOICED {
+        if channel_state[0].prev_signal_type == SignalType::Voiced {
             let mult_tab: [i32; 3] = [6, 4, 3];
             dec_control.prev_pitch_lag =
                 channel_state[0].lag_prev * mult_tab[((channel_state[0].fs_khz - 8) >> 2) as usize];

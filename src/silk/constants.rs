@@ -2,14 +2,12 @@
 //!
 //! Upstream C: `silk/define.h`
 
-pub(crate) const TYPE_NO_VOICE_ACTIVITY: i32 = 0;
 pub(crate) const MAX_LPC_ORDER: usize = 16;
 pub(crate) const MIN_LPC_ORDER: usize = 10;
 pub(crate) const MAX_NB_SUBFR: usize = 4;
 pub(crate) const SHELL_CODEC_FRAME_LENGTH: usize = 16;
 pub(crate) const N_RATE_LEVELS: usize = 10;
 pub(crate) const MAX_PULSES: usize = 16;
-pub(crate) const TYPE_VOICED: i32 = 2;
 pub(crate) const MAX_SHAPE_LPC_ORDER: i32 = 24;
 pub(crate) const HARM_SHAPE_FIR_TAPS: i32 = 3;
 pub(crate) const LTP_ORDER: usize = 5;
@@ -58,7 +56,6 @@ pub(crate) const TRANSITION_FRAMES: usize = TRANSITION_TIME_MS / MAX_FRAME_LENGT
 pub(crate) const LSF_COS_TAB_SZ_FIX: i32 = 128;
 pub(crate) const MAX_LPC_STABILIZE_ITERATIONS: i32 = 16;
 pub(crate) const MAX_PREDICTION_POWER_GAIN: f32 = 1e4f32;
-pub(crate) const TYPE_UNVOICED: i32 = 1;
 pub(crate) const NB_SPEECH_FRAMES_BEFORE_DTX: i32 = 10;
 pub(crate) const MAX_CONSECUTIVE_DTX: i32 = 20;
 pub(crate) const VAD_NO_ACTIVITY: i32 = 0;

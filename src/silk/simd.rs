@@ -325,7 +325,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     ltp_scale_q14: i32,
     gains_q16: &[i32],
     pitch_l: &[i32],
-    signal_type: i32,
+    signal_type: super::indices::SignalType,
     decision_delay: i32,
 ) {
     assert!(ps_enc_c.arch.has_sse4_1());
@@ -369,7 +369,7 @@ fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
 pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut super::nsq::NsqState,
     ps_del_dec: &mut [super::nsq_del_dec::NsqDelDecState],
-    signal_type: i32,
+    signal_type: super::indices::SignalType,
     x_q10: &[i32],
     pulses: &mut [i8],
     pulses_off: usize,

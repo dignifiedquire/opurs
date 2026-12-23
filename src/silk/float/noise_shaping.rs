@@ -15,14 +15,14 @@ use crate::{
     celt::math::sqrt,
     silk::{
         constants::{
-            MAX_NB_SUBFR, MAX_SHAPE_LPC_ORDER, MIN_QGAIN_DB, SHAPE_LPC_WIN_MAX, TYPE_VOICED,
-            USE_HARM_SHAPING,
+            MAX_NB_SUBFR, MAX_SHAPE_LPC_ORDER, MIN_QGAIN_DB, SHAPE_LPC_WIN_MAX, USE_HARM_SHAPING,
         },
         float::{
             encoder_state::{EncoderFrameParams, EncoderState, ShapeState},
             lpc::{bwexpander, k2a, schur},
             math::{autocorrelation, exp2, log2, sigmoid, vector_energy},
         },
+        indices::{QuantOffsetType, SignalType},
         tuning_parameters::{
             BANDWIDTH_EXPANSION, BG_SNR_DECR_DB, ENERGY_VARIATION_THRESHOLD_QNT_OFFSET,
             FIND_PITCH_WHITE_NOISE_FRACTION, HARM_HP_NOISE_COEF, HARM_SNR_INCR_DB,
@@ -195,14 +195,14 @@ impl EncoderState {
                 * b
                 * b;
         }
-        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+        if self.common.indices.signal_type == SignalType::Voiced {
             snr_adj_db += HARM_SNR_INCR_DB * self.ltp_corr;
         } else {
             snr_adj_db += (-0.4f32 * self.common.snr_db_q7 as f32 * (1_f32 / 128.0f32) + 6.0f32)
                 * (1.0f32 - ps_enc_ctrl.input_quality);
         }
-        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
-            self.common.indices.quant_offset_type = 0;
+        if self.common.indices.signal_type == SignalType::Voiced {
+            self.common.indices.quant_offset_type = QuantOffsetType::Low;
         } else {
             n_samples = 2 * self.common.fs_khz;
             energy_variation = 0.0f32;
@@ -222,9 +222,9 @@ impl EncoderState {
                 k += 1;
             }
             if energy_variation > ENERGY_VARIATION_THRESHOLD_QNT_OFFSET * (n_segs - 1) as f32 {
-                self.common.indices.quant_offset_type = 0;
+                self.common.indices.quant_offset_type = QuantOffsetType::Low;
             } else {
-                self.common.indices.quant_offset_type = 1;
+                self.common.indices.quant_offset_type = QuantOffsetType::High;
             }
         }
         strength = FIND_PITCH_WHITE_NOISE_FRACTION * ps_enc_ctrl.pred_gain;
@@ -317,7 +317,7 @@ impl EncoderState {
                         * (1.0f32 / 32768.0f32)
                         - 1.0f32));
         strength *= self.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-        let tilt: f32 = if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+        let tilt: f32 = if self.common.indices.signal_type == SignalType::Voiced {
             k = 0;
             while k < self.common.nb_subfr as i32 {
                 b = 0.2f32 / self.common.fs_khz as f32
@@ -343,7 +343,7 @@ impl EncoderState {
             }
             -HP_NOISE_COEF
         };
-        if USE_HARM_SHAPING != 0 && i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+        if USE_HARM_SHAPING != 0 && self.common.indices.signal_type == SignalType::Voiced {
             harm_shape_gain = HARMONIC_SHAPING;
             harm_shape_gain += HIGH_RATE_OR_LOW_QUALITY_HARMONIC_SHAPING
                 * (1.0f32 - (1.0f32 - ps_enc_ctrl.coding_quality) * ps_enc_ctrl.input_quality);

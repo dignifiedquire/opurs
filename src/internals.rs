@@ -185,7 +185,7 @@ pub mod hot_functions {
         },
         silk::{
             float::noise_shaping::warped_autocorrelation,
-            indices::SideInfoIndices,
+            indices::{QuantOffsetType, SideInfoIndices, SignalType},
             lpc::lpc_analysis_filter,
             nsq::{NsqConfig, NsqState},
             resampler::ResamplerState,

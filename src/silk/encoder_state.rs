@@ -11,7 +11,6 @@ use crate::{
         constants::{
             LA_SHAPE_MS, MAX_API_FS_KHZ, MAX_DEL_DEC_STATES, MAX_FS_KHZ, MAX_LPC_ORDER,
             MAX_NB_SUBFR, MIN_LPC_ORDER, SUB_FRAME_LENGTH_MS, TRANSITION_FRAMES,
-            TYPE_NO_VOICE_ACTIVITY,
         },
         encoder::EncoderControl,
         errors::{ENC_PACKET_SIZE_NOT_SUPPORTED, NO_ERROR},
@@ -20,7 +19,7 @@ use crate::{
             encoder_state::EncoderState,
             math::{float2short_array, short2float_array},
         },
-        indices::{SideInfoIndices, UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF},
+        indices::{SideInfoIndices, SignalType, UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF},
         nlsf_codebook::NlsfCodebook,
         nlsf_tables::{NLSF_CB_NB_MB, NLSF_CB_WB},
         nsq::{NsqConfig, NsqState},
@@ -89,7 +88,7 @@ pub(crate) struct CommonEncoderState {
     pub speech_activity_q8: i32,
     pub allow_bandwidth_switch: i32,
     pub lbrr_prev_last_gain_index: i8,
-    pub prev_signal_type: i8,
+    pub prev_signal_type: SignalType,
     pub prev_lag: i32,
     pub pitch_lpc_win_length: i32,
     pub max_pitch_lag: i32,
@@ -149,7 +148,7 @@ pub(crate) struct CommonEncoderState {
     pub n_channels_internal: i32,
     pub channel_nb: i32,
     pub frames_since_onset: i32,
-    pub ec_prev_signal_type: i32,
+    pub ec_prev_signal_type: SignalType,
     pub ec_prev_lag_index: i16,
     pub resampler_state: ResamplerState,
     pub use_dtx: i32,
@@ -402,7 +401,7 @@ impl Default for CommonEncoderState {
             speech_activity_q8: 0,
             allow_bandwidth_switch: 0,
             lbrr_prev_last_gain_index: 0,
-            prev_signal_type: 0,
+            prev_signal_type: SignalType::NoVoiceActivity,
             prev_lag: 0,
             pitch_lpc_win_length: 0,
             max_pitch_lag: 0,
@@ -458,7 +457,7 @@ impl Default for CommonEncoderState {
             n_channels_internal: 0,
             channel_nb: 0,
             frames_since_onset: 0,
-            ec_prev_signal_type: 0,
+            ec_prev_signal_type: SignalType::NoVoiceActivity,
             ec_prev_lag_index: 0,
             resampler_state: Default::default(),
             use_dtx: 0,
@@ -626,7 +625,7 @@ impl EncoderState {
             self.shape.last_gain_index = 10;
             self.common.nsq.lag_prev = 100;
             self.common.nsq.prev_gain_q16 = 65536;
-            self.common.prev_signal_type = TYPE_NO_VOICE_ACTIVITY as i8;
+            self.common.prev_signal_type = SignalType::NoVoiceActivity;
             self.common.fs_khz = fs_khz;
             if self.common.fs_khz == 8 {
                 if self.common.nb_subfr == MAX_NB_SUBFR {

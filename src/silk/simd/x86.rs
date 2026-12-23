@@ -12,13 +12,12 @@ use crate::silk::{
     constants::{
         DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_FRAME_LENGTH,
         MAX_SHAPE_LPC_ORDER, MAX_SUB_FRAME_LENGTH, NSQ_LPC_BUF_LENGTH, QUANT_LEVEL_ADJUST_Q10,
-        TYPE_VOICED,
     },
     fixed_point::{
         RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, inverse32_varq, lin2log, rand, rshift_round,
         smlawb, smlawt, smulbb, smulwb, smulww,
     },
-    indices::SideInfoIndices,
+    indices::{SideInfoIndices, SignalType},
     nsq::{NsqConfig, NsqState},
     nsq_del_dec::{NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters},
 };
@@ -289,7 +288,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     ltp_scale_q14: i32,
     gains_q16: &[i32],
     pitch_l: &[i32],
-    signal_type: i32,
+    signal_type: SignalType,
     decision_delay: i32,
 ) {
     // The raw loads and stores below cover x16[..subfr_length] and x_sc_q10[..subfr_length].
@@ -356,7 +355,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
         }
 
         // Scale LTP prediction state
-        if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
+        if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
             let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
             let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
             for val in s_ltp_q15[start..end].iter_mut() {
@@ -393,7 +392,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
 pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut NsqState,
     ps_del_dec: &mut [NsqDelDecState],
-    signal_type: i32,
+    signal_type: SignalType,
     x_q10: &[i32],
     pulses: &mut [i8],
     pulses_off: usize,
@@ -432,7 +431,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     // s_ltp_q15 from p0 - 3 to p0 + length - 1; each state's s_lpc_q14 rows reach length + 14.
     assert!(a_q12.len() >= 8 && a_q12.len() >= predict_lpc_order as usize);
     assert!(length >= 0 && length as usize <= MAX_SUB_FRAME_LENGTH);
-    if signal_type == TYPE_VOICED {
+    if signal_type == SignalType::Voiced {
         let p0 = nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2;
         assert!(b_q14.len() >= LTP_ORDER && p0 >= 4);
         assert!(p0 as usize + length as usize <= s_ltp_q15.len());
@@ -452,7 +451,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     };
 
     // Pre-load b_q14 for LTP
-    let b_q14_0123 = if signal_type == TYPE_VOICED {
+    let b_q14_0123 = if signal_type == SignalType::Voiced {
         _mm_cvtepi16_epi32(loadl_i16x4(b_q14, 0))
     } else {
         _mm_setzero_si128()
@@ -461,7 +460,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     for (_i, &x_q10_i) in x_q10.iter().take(length as usize).enumerate() {
         // ---- LTP prediction (SIMD for 4 taps + 1 scalar) ----
         let mut ltp_pred_q14: i32;
-        if signal_type == TYPE_VOICED {
+        if signal_type == SignalType::Voiced {
             ltp_pred_q14 = 2;
             let pred_vals = loadu_i32x4(s_ltp_q15, pred_lag_idx - 3);
             let pred_rev = _mm_shuffle_epi32(pred_vals, 0x1B);
@@ -1363,7 +1362,7 @@ impl NsqDelDecAvx2 {
 fn noise_shape_quantizer_del_dec_avx2(
     nsq: &mut NsqState,
     ps_del_dec: &mut NsqDelDecAvx2,
-    signal_type: i32,
+    signal_type: SignalType,
     x_q10: &[i32],
     pulses: &mut [i8],
     pulses_off: usize,
@@ -1406,7 +1405,7 @@ fn noise_shape_quantizer_del_dec_avx2(
     for (_i, &x_q10_i) in x_q10.iter().take(length as usize).enumerate() {
         // Long-term prediction
         let ltp_pred_q14: i32;
-        if signal_type == TYPE_VOICED {
+        if signal_type == SignalType::Voiced {
             let mut ltp = 2i32;
             // smulwb = (a * (i16)b) >> 16
             ltp = smlawb(ltp, s_ltp_q15[pred_lag_ptr_idx], i32::from(b_q14[0]));
@@ -1703,7 +1702,7 @@ fn nsq_del_dec_scale_states_avx2(
     ltp_scale_q14: i32,
     gains_q16: &[i32],
     pitch_l: &[i32],
-    signal_type: i32,
+    signal_type: SignalType,
     decision_delay: i32,
 ) {
     // The raw loads and stores below cover x16[..subfr_length] and x_sc_q10[..subfr_length].
@@ -1757,7 +1756,7 @@ fn nsq_del_dec_scale_states_avx2(
         }
 
         // Scale long-term prediction state
-        if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
+        if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
             let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
             let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
             for val in s_ltp_q15[start..end].iter_mut() {
@@ -1814,7 +1813,7 @@ pub(crate) fn nsq_del_dec_avx2(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    use crate::silk::{constants::MAX_LPC_ORDER, indices::QUANTIZATION_OFFSETS_Q10};
+    use crate::silk::constants::MAX_LPC_ORDER;
 
     let ltp_mem_len = ps_enc_c.ltp_mem_length;
     let frame_len = ps_enc_c.frame_length;
@@ -1850,16 +1849,13 @@ pub(crate) fn nsq_del_dec_avx2(
         ps_del_dec.s_ar2_q14[ii] = _mm256_set1_epi32(nsq.s_ar2_q14[ii]);
     }
 
-    let offset_q10 = i32::from(
-        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
-            [ps_indices.quant_offset_type as usize],
-    );
+    let offset_q10 = ps_indices.quant_offset_q10();
     let mut smpl_buf_idx: i32 = 0;
 
     let mut decision_delay = DECISION_DELAY.min(subfr_len as i32);
 
     // For voiced frames limit the decision delay
-    if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+    if ps_indices.signal_type == SignalType::Voiced {
         for &pl in pitch_l.iter().take(ps_enc_c.nb_subfr) {
             decision_delay = decision_delay.min(pl - LTP_ORDER as i32 / 2 - 1);
         }
@@ -1901,7 +1897,7 @@ pub(crate) fn nsq_del_dec_avx2(
         harm_shape_fir_packed_q14 |= (harm_shape_gain_q14[k] >> 1) << 16;
 
         nsq.rewhite_flag = 0;
-        if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+        if ps_indices.signal_type == SignalType::Voiced {
             lag = pitch_l[k];
 
             // Re-whitening
@@ -1976,7 +1972,7 @@ pub(crate) fn nsq_del_dec_avx2(
             ltp_scale_q14,
             gains_q16,
             pitch_l,
-            i32::from(ps_indices.signal_type),
+            ps_indices.signal_type,
             decision_delay,
         );
 
@@ -1986,7 +1982,7 @@ pub(crate) fn nsq_del_dec_avx2(
         noise_shape_quantizer_del_dec_avx2(
             nsq,
             &mut ps_del_dec,
-            i32::from(ps_indices.signal_type),
+            ps_indices.signal_type,
             &x_sc_q10[..subfr_len],
             pulses,
             pulses_off,

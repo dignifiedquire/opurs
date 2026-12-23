@@ -7,10 +7,10 @@ use crate::{
     silk::{
         constants::{
             DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_LPC_ORDER,
-            MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
+            MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
         },
         fixed_point::{div32_varq, inverse32_varq, rand, smlawb, smlawt, smulbb, smulwb, smulww},
-        indices::{QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+        indices::{SideInfoIndices, SignalType},
         lpc::lpc_analysis_filter,
         nsq::{NsqConfig, NsqState, noise_shape_quantizer_short_prediction},
     },
@@ -308,13 +308,10 @@ pub(crate) fn nsq_del_dec_scalar(
         ps_del_dec.s_ar2_q14 = nsq.s_ar2_q14;
     }
 
-    let offset_q10 = i32::from(
-        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
-            [ps_indices.quant_offset_type as usize],
-    );
+    let offset_q10 = ps_indices.quant_offset_q10();
     smpl_buf_idx = 0;
     decision_delay = DECISION_DELAY.min(subfr_len as i32);
-    if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+    if ps_indices.signal_type == SignalType::Voiced {
         for k in 0..ps_enc_c.nb_subfr as i32 {
             decision_delay = decision_delay.min(pitch_l[k as usize] - LTP_ORDER as i32 / 2 - 1);
         }
@@ -357,7 +354,7 @@ pub(crate) fn nsq_del_dec_scalar(
         harm_shape_fir_packed_q14 |= (harm_shape_gain_q14[k as usize] >> 1) << 16;
 
         nsq.rewhite_flag = 0;
-        if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+        if ps_indices.signal_type == SignalType::Voiced {
             lag = pitch_l[k as usize];
             if k & (3 - (lsf_interpolation_flag << 1)) == 0 {
                 if k == 2 {
@@ -434,7 +431,7 @@ pub(crate) fn nsq_del_dec_scalar(
                 ltp_scale_q14,
                 gains_q16,
                 pitch_l,
-                i32::from(ps_indices.signal_type),
+                ps_indices.signal_type,
                 decision_delay,
             );
         } else {
@@ -451,7 +448,7 @@ pub(crate) fn nsq_del_dec_scalar(
                 ltp_scale_q14,
                 gains_q16,
                 pitch_l,
-                i32::from(ps_indices.signal_type),
+                ps_indices.signal_type,
                 decision_delay,
             );
         }
@@ -462,7 +459,7 @@ pub(crate) fn nsq_del_dec_scalar(
             super::simd::noise_shape_quantizer_del_dec_sse4_1(
                 nsq,
                 &mut ps_del_dec,
-                i32::from(ps_indices.signal_type),
+                ps_indices.signal_type,
                 &x_sc_q10,
                 pulses,
                 pulses_off,
@@ -493,7 +490,7 @@ pub(crate) fn nsq_del_dec_scalar(
             noise_shape_quantizer_del_dec_scalar(
                 nsq,
                 &mut ps_del_dec,
-                i32::from(ps_indices.signal_type),
+                ps_indices.signal_type,
                 &x_sc_q10,
                 pulses,
                 pulses_off,
@@ -577,7 +574,7 @@ pub(crate) fn nsq_del_dec_scalar(
 fn noise_shape_quantizer_del_dec_scalar(
     nsq: &mut NsqState,
     ps_del_dec: &mut [NsqDelDecState],
-    signal_type: i32,
+    signal_type: SignalType,
     x_q10: &[i32],
     pulses: &mut [i8],
     pulses_off: usize,
@@ -648,7 +645,7 @@ fn noise_shape_quantizer_del_dec_scalar(
 
     for (_i, &x_q10_i) in x_q10.iter().take(length).enumerate() {
         // LTP prediction (shared across all states)
-        if signal_type == TYPE_VOICED {
+        if signal_type == SignalType::Voiced {
             ltp_pred_q14 = 2;
             ltp_pred_q14 = smlawb(ltp_pred_q14, s_ltp_q15[pred_lag_idx], i32::from(b_q14[0]));
             ltp_pred_q14 = smlawb(
@@ -946,7 +943,7 @@ fn nsq_del_dec_scale_states_scalar(
     ltp_scale_q14: i32,
     gains_q16: &[i32],
     pitch_l: &[i32],
-    signal_type: i32,
+    signal_type: SignalType,
     decision_delay: i32,
 ) {
     let lag = pitch_l[subfr as usize];
@@ -988,7 +985,7 @@ fn nsq_del_dec_scale_states_scalar(
             nsq.s_ltp_shp_q14[_i] = smulww(gain_adj_q16, nsq.s_ltp_shp_q14[_i]);
         }
 
-        if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
+        if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
             let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
             let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
             for val in s_ltp_q15[start..end].iter_mut() {

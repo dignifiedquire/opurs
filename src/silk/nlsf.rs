@@ -94,7 +94,7 @@ impl CommonEncoderState {
             &p_nlsfw_qw,
             nlsf_mu_q20,
             self.nlsf_msvq_survivors,
-            i32::from(self.indices.signal_type),
+            self.indices.signal_type,
         );
         nlsf2a(
             &mut pred_coef_q12[1][..self.predict_lpc_order as usize],

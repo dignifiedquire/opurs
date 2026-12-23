@@ -6,10 +6,10 @@ use crate::{
     arch::Arch,
     celt::float_cast::float2int,
     silk::{
-        constants::{LTP_ORDER, MAX_SHAPE_LPC_ORDER, TYPE_VOICED},
+        constants::{LTP_ORDER, MAX_SHAPE_LPC_ORDER},
         encoder_state::CommonEncoderState,
         float::encoder_state::EncoderFrameParams,
-        indices::{LTP_SCALES_TABLE_Q14, SideInfoIndices},
+        indices::{LTP_SCALES_TABLE_Q14, SideInfoIndices, SignalType},
         ltp::quant_ltp_gains,
         nlsf::{a2nlsf, nlsf2a},
         nsq::{NsqConfig, NsqState},
@@ -137,7 +137,7 @@ impl NsqState {
             gains_q16[_i as usize] = float2int(ps_enc_ctrl.gains[_i as usize] * 65536.0f32);
             _i += 1;
         }
-        let ltp_scale_q14: i32 = if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+        let ltp_scale_q14: i32 = if ps_indices.signal_type == SignalType::Voiced {
             i32::from(LTP_SCALES_TABLE_Q14[ps_indices.ltp_scale_index as usize])
         } else {
             0

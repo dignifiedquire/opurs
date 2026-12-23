@@ -9,7 +9,7 @@ use crate::{
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE,
-            OFFSET_UVH_Q10, OFFSET_UVL_Q10, OFFSET_VH_Q10, OFFSET_VL_Q10, TYPE_VOICED,
+            OFFSET_UVH_Q10, OFFSET_UVL_Q10, OFFSET_VH_Q10, OFFSET_VL_Q10,
         },
         decoder_state::DecoderState,
         encoder_state::CommonEncoderState,
@@ -30,7 +30,7 @@ const TYPE_OFFSET_VAD_ICDF: [u8; 4] = [232, 158, 10, 0];
 const TYPE_OFFSET_NO_VAD_ICDF: [u8; 2] = [230, 0];
 const NLSF_INTERPOLATION_FACTOR_ICDF: [u8; 5] = [243, 221, 192, 181, 0];
 
-pub(crate) const QUANTIZATION_OFFSETS_Q10: [[i16; 2]; 2] = [
+const QUANTIZATION_OFFSETS_Q10: [[i16; 2]; 2] = [
     [OFFSET_UVL_Q10 as i16, OFFSET_UVH_Q10 as i16],
     [OFFSET_VL_Q10 as i16, OFFSET_VH_Q10 as i16],
 ];
@@ -41,6 +41,29 @@ pub(crate) const UNIFORM6_ICDF: [u8; 6] = [213, 171, 128, 85, 43, 0];
 pub(crate) const UNIFORM8_ICDF: [u8; 8] = [224, 192, 160, 128, 96, 64, 32, 0];
 const NLSF_EXT_ICDF: [u8; 7] = [100, 40, 16, 7, 3, 1, 0];
 
+/// Kind of signal in a frame.
+///
+/// Upstream C: silk/define.h:TYPE_VOICED
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+pub enum SignalType {
+    #[default]
+    NoVoiceActivity,
+    Unvoiced,
+    Voiced,
+}
+
+/// Offset of the quantization levels from zero.
+///
+/// Upstream C: silk/define.h:OFFSET_VL_Q10
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+pub enum QuantOffsetType {
+    #[default]
+    Low,
+    High,
+}
+
 /// Upstream C: silk/structs.h:SideInfoIndices
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
@@ -50,12 +73,23 @@ pub struct SideInfoIndices {
     pub nlsf_indices: [i8; 17],
     pub lag_index: i16,
     pub contour_index: i8,
-    pub signal_type: i8,
-    pub quant_offset_type: i8,
+    pub signal_type: SignalType,
+    pub quant_offset_type: QuantOffsetType,
     pub nlsf_interp_coef_q2: i8,
     pub per_index: i8,
     pub ltp_scale_index: i8,
     pub seed: i8,
+}
+
+impl SideInfoIndices {
+    /// Returns the quantization offset in Q10.
+    #[must_use]
+    pub(crate) fn quant_offset_q10(&self) -> i32 {
+        i32::from(
+            QUANTIZATION_OFFSETS_Q10[usize::from(self.signal_type == SignalType::Voiced)]
+                [self.quant_offset_type as usize],
+        )
+    }
 }
 
 impl CommonEncoderState {
@@ -80,7 +114,7 @@ impl CommonEncoderState {
             self.indices
         };
         let type_offset: i32 =
-            2 * i32::from(ps_indices.signal_type) + i32::from(ps_indices.quant_offset_type);
+            2 * ps_indices.signal_type as i32 + ps_indices.quant_offset_type as i32;
         debug_assert!((0..6).contains(&type_offset));
         debug_assert!(encode_lbrr == 0 || type_offset >= 2);
         if encode_lbrr != 0 || type_offset >= 2 {
@@ -117,9 +151,7 @@ impl CommonEncoderState {
         }
         ps_range_enc.encode_icdf(
             i32::from(ps_indices.nlsf_indices[0_usize]),
-            &self.nlsf_codebook.cb1_icdf[((i32::from(ps_indices.signal_type) >> 1)
-                * i32::from(self.nlsf_codebook.n_vectors))
-                as usize..],
+            self.nlsf_codebook.stage1_icdf(ps_indices.signal_type),
             8,
         );
         self.nlsf_codebook.unpack(
@@ -173,9 +205,9 @@ impl CommonEncoderState {
                 8,
             );
         }
-        if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+        if ps_indices.signal_type == SignalType::Voiced {
             encode_absolute_lag_index = 1;
-            if cond_coding == CODE_CONDITIONALLY && self.ec_prev_signal_type == TYPE_VOICED {
+            if cond_coding == CODE_CONDITIONALLY && self.ec_prev_signal_type == SignalType::Voiced {
                 delta_lag_index =
                     i32::from(ps_indices.lag_index) - i32::from(self.ec_prev_lag_index);
                 if !(-(8)..=11).contains(&delta_lag_index) {
@@ -213,7 +245,7 @@ impl CommonEncoderState {
                 ps_range_enc.encode_icdf(i32::from(ps_indices.ltp_scale_index), &LTP_SCALE_ICDF, 8);
             }
         }
-        self.ec_prev_signal_type = i32::from(ps_indices.signal_type);
+        self.ec_prev_signal_type = ps_indices.signal_type;
         ps_range_enc.encode_icdf(i32::from(ps_indices.seed), &UNIFORM4_ICDF, 8);
     }
 }
@@ -245,8 +277,16 @@ impl DecoderState {
         } else {
             ps_range_dec.decode_icdf(&TYPE_OFFSET_NO_VAD_ICDF, 8)
         };
-        self.indices.signal_type = (ix >> 1) as i8;
-        self.indices.quant_offset_type = (ix & 1) as i8;
+        self.indices.signal_type = match ix >> 1 {
+            0 => SignalType::NoVoiceActivity,
+            1 => SignalType::Unvoiced,
+            _ => SignalType::Voiced,
+        };
+        self.indices.quant_offset_type = if ix & 1 == 0 {
+            QuantOffsetType::Low
+        } else {
+            QuantOffsetType::High
+        };
 
         /****************/
         /* Decode gains */
@@ -271,12 +311,9 @@ impl DecoderState {
         /**********************/
         /* Decode LSF Indices */
         /**********************/
-        self.indices.nlsf_indices[0] = ps_range_dec.decode_icdf(
-            &self.nlsf_codebook.cb1_icdf[((i32::from(self.indices.signal_type) >> 1)
-                * i32::from(self.nlsf_codebook.n_vectors))
-                as usize..],
-            8,
-        ) as i8;
+        self.indices.nlsf_indices[0] = ps_range_dec
+            .decode_icdf(self.nlsf_codebook.stage1_icdf(self.indices.signal_type), 8)
+            as i8;
 
         let mut ec_ix: [i16; 16] = [0; 16];
         self.nlsf_codebook.unpack(
@@ -307,13 +344,13 @@ impl DecoderState {
             self.indices.nlsf_interp_coef_q2 = 4;
         }
 
-        if i32::from(self.indices.signal_type) == TYPE_VOICED {
+        if self.indices.signal_type == SignalType::Voiced {
             /*********************/
             /* Decode pitch lags */
             /*********************/
             /* Get lag index */
             let mut decode_absolute_lag_index = true;
-            if cond_coding == CODE_CONDITIONALLY && self.ec_prev_signal_type == TYPE_VOICED {
+            if cond_coding == CODE_CONDITIONALLY && self.ec_prev_signal_type == SignalType::Voiced {
                 /* Decode Delta index */
                 let delta_lag_index =
                     i32::from(ps_range_dec.decode_icdf(&PITCH_DELTA_ICDF, 8) as i16);
@@ -358,7 +395,7 @@ impl DecoderState {
                 self.indices.ltp_scale_index = 0;
             }
         }
-        self.ec_prev_signal_type = i32::from(self.indices.signal_type);
+        self.ec_prev_signal_type = self.indices.signal_type;
 
         /***************/
         /* Decode seed */

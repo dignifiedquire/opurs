@@ -8,7 +8,6 @@ use crate::{
     arch::Arch,
     celt::pitch::pitch_xcorr,
     silk::{
-        constants::{TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, TYPE_VOICED},
         float::{
             encoder_state::{EncoderFrameParams, EncoderState},
             lpc::{bwexpander, k2a, lpc_analysis_filter, schur},
@@ -18,6 +17,7 @@ use crate::{
             },
             noise_shaping::apply_sine_window,
         },
+        indices::SignalType,
         pitch_lags::{
             CB_LAGS_STAGE2, CB_LAGS_STAGE2_10_MS, CB_LAGS_STAGE3, CB_LAGS_STAGE3_10_MS,
             LAG_RANGE_STAGE3, LAG_RANGE_STAGE3_10_MS, NB_CBK_SEARCHS_STAGE3, PE_FLATCONTOUR_BIAS,
@@ -735,13 +735,14 @@ impl EncoderState {
             buf_len,
             self.common.pitch_estimation_lpc_order,
         );
-        if i32::from(self.common.indices.signal_type) != TYPE_NO_VOICE_ACTIVITY
+        if self.common.indices.signal_type != SignalType::NoVoiceActivity
             && self.common.first_frame_after_reset == 0
         {
             thrhld = 0.6f32;
             thrhld -= 0.004f32 * self.common.pitch_estimation_lpc_order as f32;
             thrhld -= 0.1f32 * self.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-            thrhld -= 0.15f32 * (i32::from(self.common.prev_signal_type) >> 1) as f32;
+            thrhld -=
+                0.15f32 * f32::from(u8::from(self.common.prev_signal_type == SignalType::Voiced));
             thrhld -= 0.1f32 * self.common.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32);
             if pitch_analysis_core(
                 res,
@@ -758,9 +759,9 @@ impl EncoderState {
                 arch,
             ) == 0
             {
-                self.common.indices.signal_type = TYPE_VOICED as i8;
+                self.common.indices.signal_type = SignalType::Voiced;
             } else {
-                self.common.indices.signal_type = TYPE_UNVOICED as i8;
+                self.common.indices.signal_type = SignalType::Unvoiced;
             }
         } else {
             ps_enc_ctrl.pitch_l.fill(0);
