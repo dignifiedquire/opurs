@@ -13,9 +13,13 @@ pub(crate) const VERY_SMALL: f32 = 1e-30;
 /// Upstream C: celt/arch.h:Q15ONE
 pub(crate) const Q15ONE: f32 = 1.0;
 
+/// Upstream C: celt/mathops.h:cA
 const C_A: f32 = 0.43157974f32;
+/// Upstream C: celt/mathops.h:cB
 const C_B: f32 = 0.678_484_f32;
+/// Upstream C: celt/mathops.h:cC
 const C_C: f32 = 0.08595542f32;
+/// Upstream C: celt/mathops.h:cE
 const C_E: f32 = PI / 2_f32;
 
 /// Upstream C: celt/mathops.h:fast_atan2f
@@ -48,7 +52,7 @@ pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
     reason = "keeps the C literals"
 )]
 #[must_use]
-fn celt_atan_norm(x: f32) -> f32 {
+fn atan_norm(x: f32) -> f32 {
     const ATAN2_2_OVER_PI: f32 = 0.636619772367581f32;
     let x_sq = x * x;
 
@@ -83,21 +87,21 @@ fn celt_atan_norm(x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_atan2p_norm (new in 1.6.1)
 #[inline]
 #[must_use]
-pub fn celt_atan2p_norm(y: f32, x: f32) -> f32 {
+pub fn atan2p_norm(y: f32, x: f32) -> f32 {
     if (x * x + y * y) < 1e-18f32 {
         return 0.0;
     }
     if y < x {
-        celt_atan_norm(y / x)
+        atan_norm(y / x)
     } else {
-        1.0f32 - celt_atan_norm(x / y)
+        1.0f32 - atan_norm(x / y)
     }
 }
 
 /// Upstream C: celt/mathops.h:celt_maxabs16
 #[inline]
 #[must_use]
-pub(crate) fn celt_maxabs16(x: &[f32]) -> f32 {
+pub(crate) fn maxabs16(x: &[f32]) -> f32 {
     // Integers order magnitudes as floats do, in any grouping, with every NaN above infinity.
     let mut max = 0i32;
     for v in x {
@@ -125,7 +129,7 @@ pub(crate) fn celt_maxabs16(x: &[f32]) -> f32 {
 /// Upstream C: celt/mathops.h:celt_sqrt
 #[inline]
 #[must_use]
-pub fn celt_sqrt(x: f32) -> f32 {
+pub fn sqrt(x: f32) -> f32 {
     f64::from(x).sqrt() as f32
 }
 
@@ -141,8 +145,8 @@ pub(crate) fn ilog(x: u32) -> i32 {
 /// Upstream C: celt/mathops.h:celt_rsqrt
 #[inline]
 #[must_use]
-pub(crate) fn celt_rsqrt(x: f32) -> f32 {
-    1.0f32 / celt_sqrt(x)
+pub(crate) fn rsqrt(x: f32) -> f32 {
+    1.0f32 / sqrt(x)
 }
 
 ///
@@ -152,13 +156,13 @@ pub(crate) fn celt_rsqrt(x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_cos_norm
 #[inline]
 #[must_use]
-pub(crate) fn celt_cos_norm(x: f32) -> f32 {
+pub(crate) fn cos_norm(x: f32) -> f32 {
     (0.5 * f64::consts::PI * f64::from(x)).cos() as f32
 }
 
 /// Polynomial approximation of cos(PI/2 * x) using only even-powered terms.
 ///
-/// This is NOT the same as `celt_cos_norm` — it uses a Lolremez polynomial
+/// This is NOT the same as `cos_norm` — it uses a Lolremez polynomial
 /// approximation that must match the C reference exactly for QEXT bit-exactness.
 ///
 /// Upstream C: celt/mathops.h:celt_cos_norm2
@@ -166,7 +170,7 @@ pub(crate) fn celt_cos_norm(x: f32) -> f32 {
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[cfg(any(feature = "qext", feature = "osce", feature = "internals"))]
 #[must_use]
-pub fn celt_cos_norm2(x: f32) -> f32 {
+pub fn cos_norm2(x: f32) -> f32 {
     const COS_COEFF_A0: f32 = 9.999999403953552246093750000000e-01;
     const COS_COEFF_A2: f32 = -1.233698248863220214843750000000000;
     const COS_COEFF_A4: f32 = 2.536507546901702880859375000000e-01;
@@ -191,7 +195,7 @@ pub fn celt_cos_norm2(x: f32) -> f32 {
 }
 
 ///
-/// Computed as `celt_log2(x) * 0.6931471805599453f`, as C does.
+/// Computed as `log2(x) * 0.6931471805599453f`, as C does.
 /// Upstream C: celt/mathops.h:celt_log
 #[cfg(feature = "osce")]
 #[inline]
@@ -201,14 +205,14 @@ pub fn celt_cos_norm2(x: f32) -> f32 {
     reason = "keeps the C literals"
 )]
 #[must_use]
-pub(crate) fn celt_log(x: f32) -> f32 {
-    celt_log2(x) * 0.6931471805599453f32
+pub(crate) fn log(x: f32) -> f32 {
+    log2(x) * 0.6931471805599453f32
 }
 
 /// Upstream C: celt/mathops.h
 #[inline]
 #[must_use]
-pub(crate) fn celt_log10(x: f32) -> f32 {
+pub(crate) fn log10(x: f32) -> f32 {
     f64::from(x).log10() as f32
 }
 
@@ -223,7 +227,7 @@ pub(crate) fn celt_log10(x: f32) -> f32 {
     reason = "keeps the C literals"
 )]
 #[must_use]
-pub fn celt_log2(x: f32) -> f32 {
+pub fn log2(x: f32) -> f32 {
     (1.442695040888963387_f64 * f64::from(x).ln()) as f32
 }
 
@@ -238,7 +242,7 @@ pub fn celt_log2(x: f32) -> f32 {
     reason = "keeps the C literals"
 )]
 #[must_use]
-pub fn celt_exp2(x: f32) -> f32 {
+pub fn exp2(x: f32) -> f32 {
     (0.6931471805599453094_f64 * f64::from(x)).exp() as f32
 }
 
@@ -297,7 +301,7 @@ pub(crate) fn cold_path() {}
 /// Upstream C: celt/bands.c:celt_lcg_rand
 #[inline]
 #[must_use]
-pub(crate) fn celt_lcg_rand(seed: u32) -> u32 {
+pub(crate) fn lcg_rand(seed: u32) -> u32 {
     (1664525_u32).wrapping_mul(seed).wrapping_add(1013904223)
 }
 
@@ -319,7 +323,7 @@ pub(crate) fn celt_sudiv(n: i32, d: i32) -> i32 {
 mod tests {
     use std::mem;
 
-    use super::celt_maxabs16;
+    use super::maxabs16;
 
     #[test]
     fn maxabs16_matches_upstream_macros_on_special_values() {
@@ -333,16 +337,16 @@ mod tests {
         }
 
         let mut x: Vec<f32> = (0..37).map(|i| (i * 7 % 11) as f32 - 6.0).collect();
-        assert_eq!(celt_maxabs16(&x), 6.0);
+        assert_eq!(maxabs16(&x), 6.0);
         for special in [f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -9.0] {
             for i in 0..x.len() {
                 let old = mem::replace(&mut x[i], special);
-                assert_eq!(celt_maxabs16(&x).to_bits(), upstream(&x).to_bits());
+                assert_eq!(maxabs16(&x).to_bits(), upstream(&x).to_bits());
                 x[i] = old;
             }
         }
         for x in [&[0.0, -0.0][..], &[-0.0, 0.0], &[]] {
-            assert_eq!(celt_maxabs16(x).to_bits(), upstream(x).to_bits());
+            assert_eq!(maxabs16(x).to_bits(), upstream(x).to_bits());
         }
     }
 }

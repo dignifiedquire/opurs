@@ -6,11 +6,11 @@ use criterion::Criterion;
 use libopus_sys as c;
 use opurs::{
     internals::{
-        DownmixInput, SPREAD_NORMAL, celt_float2int16, ec_dec_init, ec_enc_done, ec_enc_init,
+        DownmixInput, SPREAD_NORMAL, ec_dec_init, ec_enc_done, ec_enc_init, float2int16_slice,
         hot_functions::{
-            BAND_ENCODE_SCRATCH_LEN, KissFftCpx, Prefilter, PvqSearch, bits2pulses,
-            celt_preemphasis, dc_reject, decode_pulses, deemphasis, downmix_and_resample,
-            encode_pulses, hp_cutoff, pulses2bits, quant_all_bands, transient_analysis,
+            BAND_ENCODE_SCRATCH_LEN, Complex32, Prefilter, PvqSearch, bits2pulses, dc_reject,
+            decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff, preemphasis,
+            pulses2bits, quant_all_bands, transient_analysis,
         },
         mdct_backward, mdct_forward, opus_custom_mode_create, opus_fft_c, opus_select_arch,
         pitch_downsample,
@@ -280,7 +280,7 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
             vec![0.0; FRAME_SIZE],
             |input, out| {
                 let coef = black_box(&PREEMPHASIS);
-                celt_preemphasis(input, out, n, channels, upsample, coef, &mut rust_mem, clip);
+                preemphasis(input, out, n, channels, upsample, coef, &mut rust_mem, clip);
             },
             // SAFETY: `input` holds `n` samples of each of `channels` channels and the function
             // reads the first channel, `out` holds `n` samples, and the filter has 4 coefficients.
@@ -436,10 +436,10 @@ pub(crate) fn bench_opus_fft(c: &mut Criterion) {
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
     for (shift, state) in mode.mdct.kfft.iter().enumerate().rev() {
         let points = state.nfft;
-        let inputs: Vec<Vec<KissFftCpx>> = windows(signal, 2 * points)
+        let inputs: Vec<Vec<Complex32>> = windows(signal, 2 * points)
             .map(|x| {
                 x.chunks_exact(2)
-                    .map(|x| KissFftCpx::new(x[0], x[1]))
+                    .map(|x| Complex32::new(x[0], x[1]))
                     .collect()
             })
             .collect();
@@ -448,7 +448,7 @@ pub(crate) fn bench_opus_fft(c: &mut Criterion) {
             "opus_fft",
             &points.to_string(),
             &inputs,
-            vec![KissFftCpx::new(0.0, 0.0); points],
+            vec![Complex32::new(0.0, 0.0); points],
             |input, out| opus_fft_c(black_box(state), input, out),
             // SAFETY: the mode is live, and its FFT for `shift` has `points` points. `input` and
             // `out` hold as many `repr(C)` pairs of a real and an imaginary `f32`.
@@ -948,7 +948,7 @@ pub(crate) fn bench_float2int16(c: &mut Criterion) {
             signal.label,
             &inputs,
             vec![0; inputs[0].len()],
-            |input, out| celt_float2int16(input, out, input.len(), arch),
+            |input, out| float2int16_slice(input, out, input.len(), arch),
             // SAFETY: `input` holds the samples counted, and `out` has room for as many.
             |input, out| unsafe {
                 c::opurs_hot_float2int16(

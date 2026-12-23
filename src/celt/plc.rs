@@ -19,28 +19,34 @@ use crate::{
     celt::{
         comb_filter::{COMBFILTER_MINPERIOD, comb_filter, comb_filter_inplace},
         decoder::{
-            DECODE_BUFFER_SIZE, FRAME_PLC_NOISE, FRAME_PLC_PERIODIC, OpusCustomDecoder,
-            PLC_FILTER_SCRATCH_SIZE, celt_synthesis, decoder_buffer_size, decoder_max_period,
-            decoder_qext_scale,
+            DECODE_BUFFER_SIZE, Decoder, FRAME_PLC_NOISE, FRAME_PLC_PERIODIC,
+            PLC_FILTER_SCRATCH_SIZE, decoder_buffer_size, decoder_max_period, decoder_qext_scale,
+            synthesize,
         },
-        lpc::{_celt_autocorr, _celt_lpc, LPC_ORDER, celt_fir_c, celt_iir},
-        math::{Q15ONE, celt_lcg_rand, celt_sqrt},
+        lpc::{LPC_ORDER, autocorrelation, compute_lpc, fir, iir},
+        math::{Q15ONE, lcg_rand, sqrt},
         pitch,
         vq::renormalise_vector,
     },
 };
 
+/// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MAX
 pub(crate) const PLC_PITCH_LAG_MAX: i32 = 720;
 
+/// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MIN
 pub(crate) const PLC_PITCH_LAG_MIN: i32 = 100;
 
 /// 10 ms frames of 16 kHz audio fed to the neural PLC when it takes over.
+///
+/// Upstream C: celt/celt_decoder.c:PLC_UPDATE_FRAMES
 #[cfg(feature = "deep-plc")]
 const PLC_UPDATE_FRAMES: usize = 4;
 
+/// Upstream C: celt/celt_decoder.c:PLC_UPDATE_SAMPLES
 #[cfg(feature = "deep-plc")]
 pub(crate) const PLC_UPDATE_SAMPLES: usize = PLC_UPDATE_FRAMES * FRAME_SIZE;
 
+/// Upstream C: celt/celt_decoder.c:SINC_ORDER
 #[cfg(feature = "deep-plc")]
 const SINC_ORDER: usize = 48;
 
@@ -101,7 +107,7 @@ const SINC_FILTER: [f32; SINC_ORDER + 1] = [
 ];
 
 /// Upstream C: celt/celt_decoder.c:celt_plc_pitch_search
-fn celt_plc_pitch_search(
+fn plc_pitch_search(
     ch0: &[f32],
     ch1: Option<&[f32]>,
     qext_scale: i32,
@@ -141,7 +147,7 @@ fn celt_plc_pitch_search(
 }
 
 /// Upstream C: celt/celt_decoder.c:prefilter_and_fold
-pub(crate) fn prefilter_and_fold(st: &mut OpusCustomDecoder, n_i32: i32) {
+pub(crate) fn prefilter_and_fold(st: &mut Decoder, n_i32: i32) {
     let coded_channels = st.channels as i32;
     let mode = st.mode;
     let overlap = mode.overlap as i32;
@@ -240,7 +246,7 @@ fn update_plc_state(
 #[cold]
 #[inline(never)]
 pub(crate) fn celt_decode_lost(
-    st: &mut OpusCustomDecoder,
+    st: &mut Decoder,
     n_i32: i32,
     lm: i32,
     #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,
@@ -250,7 +256,7 @@ pub(crate) fn celt_decode_lost(
     let nb_ebands = mode.nb_ebands as i32;
     let overlap = mode.overlap as i32;
     let overlap_u = overlap as usize;
-    let e_bands = &mode.e_bands;
+    let ebands = &mode.ebands;
     let decode_buffer_size = decoder_buffer_size(st);
     let max_period = decoder_max_period(st);
     let qext_scale = decoder_qext_scale(st);
@@ -332,12 +338,12 @@ pub(crate) fn celt_decode_lost(
         while c < channels {
             let mut i = start;
             while i < eff_end {
-                let boffs = (n_i32 * c + (i32::from(e_bands[i as usize]) << lm)) as usize;
-                let blen = ((i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
+                let boffs = (n_i32 * c + (i32::from(ebands[i as usize]) << lm)) as usize;
+                let blen = ((i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize]))
                     << lm) as usize;
                 let mut j = 0;
                 while j < blen {
-                    seed = celt_lcg_rand(seed);
+                    seed = lcg_rand(seed);
                     x[boffs + j] = (seed as i32 >> 20) as f32;
                     j += 1;
                 }
@@ -350,7 +356,7 @@ pub(crate) fn celt_decode_lost(
         {
             let out_syn_off = decode_buffer_size - n;
             let (ch0, ch1_region) = st.decode_mem.split_at_mut(chan_stride);
-            celt_synthesis(
+            synthesize(
                 mode,
                 &mut st.scratch,
                 &mut ch0[out_syn_off..],
@@ -447,7 +453,7 @@ pub(crate) fn celt_decode_lost(
         };
         if need_pitch_search {
             let (ch0, ch1_region) = st.decode_mem.split_at_mut(chan_stride);
-            pitch_index = celt_plc_pitch_search(
+            pitch_index = plc_pitch_search(
                 &ch0[..decode_buffer_size],
                 if channels == 2 {
                     Some(&ch1_region[..decode_buffer_size])
@@ -504,7 +510,7 @@ pub(crate) fn celt_decode_lost(
             }
             if need_pitch_search {
                 let mut ac: [f32; 25] = [0.; 25];
-                _celt_autocorr(
+                autocorrelation(
                     &_exc[exc_off..exc_off + max_period as usize],
                     &mut ac,
                     Some(&window[..overlap_u]),
@@ -520,14 +526,14 @@ pub(crate) fn celt_decode_lost(
                     i += 1;
                 }
                 let lpc_start = c as usize * LPC_ORDER;
-                _celt_lpc(&mut st.lpc[lpc_start..lpc_start + LPC_ORDER], &ac);
+                compute_lpc(&mut st.lpc[lpc_start..lpc_start + LPC_ORDER], &ac);
             }
             {
                 let fir_n = exc_length as usize;
                 let fir_start = max_period as usize - fir_n;
                 let fir_x = &_exc[fir_start..fir_start + LPC_ORDER + fir_n];
                 let lpc_start = c as usize * LPC_ORDER;
-                celt_fir_c(
+                fir(
                     fir_x,
                     &st.lpc[lpc_start..lpc_start + LPC_ORDER],
                     &mut fir_tmp[..fir_n],
@@ -555,7 +561,7 @@ pub(crate) fn celt_decode_lost(
                 }
             }
             e1 = if e1 < e2 { e1 } else { e2 };
-            let decay_0: f32 = celt_sqrt(e1 / e2);
+            let decay_0: f32 = sqrt(e1 / e2);
             st.decode_mem
                 .copy_within(ch_off + n..ch_off + decode_buffer_size, ch_off);
             let extrapolation_offset = max_period - pitch_index;
@@ -589,7 +595,7 @@ pub(crate) fn celt_decode_lost(
                 let lpc_start = c as usize * LPC_ORDER;
                 let iir_start = ch_off + decode_buffer_size - n;
                 let iir_buf = &mut st.decode_mem[iir_start..iir_start + extrapolation_len as usize];
-                celt_iir(
+                iir(
                     iir_buf,
                     extrapolation_len as usize,
                     &st.lpc[lpc_start..lpc_start + LPC_ORDER],
@@ -616,7 +622,7 @@ pub(crate) fn celt_decode_lost(
                 }
             } else if s1 < s2 {
                 // Upstream's SHR32(S1,1) is a no-op in the float build.
-                let ratio: f32 = celt_sqrt((s1 + 1.0) / (s2 + 1.0));
+                let ratio: f32 = sqrt((s1 + 1.0) / (s2 + 1.0));
                 let mut i = 0;
                 while i < overlap {
                     let tmp_g: f32 = Q15ONE - window[i as usize] * (1.0f32 - ratio);

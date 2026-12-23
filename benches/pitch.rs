@@ -5,8 +5,8 @@ use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_ma
 #[cfg(feature = "simd")]
 use opurs::internals::comb_filter_const;
 use opurs::internals::{
-    Arch, celt_inner_prod, celt_inner_prod_scalar, celt_pitch_xcorr, celt_pitch_xcorr_scalar,
-    comb_filter_const_c, dual_inner_prod, opus_select_arch, xcorr_kernel, xcorr_kernel_scalar,
+    Arch, comb_filter_const_scalar, dual_inner_prod, inner_prod, inner_prod_scalar,
+    opus_select_arch, pitch_xcorr, pitch_xcorr_scalar, xcorr_kernel, xcorr_kernel_scalar,
 };
 use test_rng::TestRng;
 
@@ -50,10 +50,10 @@ fn bench_celt_inner_prod(c: &mut Criterion) {
         let x = generate_signal(n, 42);
         let y = generate_signal(n, 123);
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
-            b.iter(|| black_box(celt_inner_prod_scalar(&x, &y, n)));
+            b.iter(|| black_box(inner_prod_scalar(&x, &y, n)));
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
-            b.iter(|| black_box(celt_inner_prod(&x, &y, n, arch)));
+            b.iter(|| black_box(inner_prod(&x, &y, n, arch)));
         });
     }
     group.finish();
@@ -89,7 +89,7 @@ fn bench_celt_pitch_xcorr(c: &mut Criterion) {
             |b, &(len, max_pitch)| {
                 let mut xcorr = vec![0.0f32; max_pitch];
                 b.iter(|| {
-                    celt_pitch_xcorr_scalar(&x[..len], &y, &mut xcorr, len);
+                    pitch_xcorr_scalar(&x[..len], &y, &mut xcorr, len);
                     black_box(&xcorr);
                 });
             },
@@ -100,7 +100,7 @@ fn bench_celt_pitch_xcorr(c: &mut Criterion) {
             |b, &(len, max_pitch)| {
                 let mut xcorr = vec![0.0f32; max_pitch];
                 b.iter(|| {
-                    celt_pitch_xcorr(&x[..len], &y, &mut xcorr, len, arch);
+                    pitch_xcorr(&x[..len], &y, &mut xcorr, len, arch);
                     black_box(&xcorr);
                 });
             },
@@ -121,7 +121,7 @@ fn bench_comb_filter_const(c: &mut Criterion) {
             let mut y = x.clone();
             let start = t + 2;
             b.iter(|| {
-                comb_filter_const_c(
+                comb_filter_const_scalar(
                     &mut y,
                     start,
                     black_box(&x),

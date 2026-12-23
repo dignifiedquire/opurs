@@ -52,14 +52,13 @@ impl<'a> DownmixInput<'a> {
             DownmixInput::Float(x) => {
                 let mut j = 0;
                 while j < subframe {
-                    y[j as usize] = x[((j + offset) * channels + c1) as usize] * CELT_SIG_SCALE;
+                    y[j as usize] = x[((j + offset) * channels + c1) as usize] * SIG_SCALE;
                     j += 1;
                 }
                 if c2 > -1 {
                     j = 0;
                     while j < subframe {
-                        y[j as usize] +=
-                            x[((j + offset) * channels + c2) as usize] * CELT_SIG_SCALE;
+                        y[j as usize] += x[((j + offset) * channels + c2) as usize] * SIG_SCALE;
                         j += 1;
                     }
                 } else if c2 == -2 {
@@ -68,7 +67,7 @@ impl<'a> DownmixInput<'a> {
                         j = 0;
                         while j < subframe {
                             y[j as usize] +=
-                                x[((j + offset) * channels + c_idx) as usize] * CELT_SIG_SCALE;
+                                x[((j + offset) * channels + c_idx) as usize] * SIG_SCALE;
                             j += 1;
                         }
                         c_idx += 1;
@@ -265,13 +264,15 @@ pub(crate) const NB_FRAMES: i32 = 8;
 pub(crate) const NB_TBANDS: i32 = 18;
 use std::{cmp::Ordering, f64::consts::PI};
 
+use num_complex::Complex32;
+
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        fft::{KissFftCpx, opus_fft_c},
-        float_cast::{CELT_SIG_SCALE, float2int},
-        math::{celt_log10, celt_sqrt, fast_atan2f},
-        mode::OpusCustomMode,
+        fft::opus_fft_c,
+        float_cast::{SIG_SCALE, float2int},
+        math::{fast_atan2f, log10, sqrt},
+        mode::CustomMode,
     },
     opus::mlp::analysis_mlp::run_analysis_mlp,
 };
@@ -1004,7 +1005,7 @@ pub(crate) const LEAKAGE_SLOPE: f32 = 2.0f32;
 
 fn tonality_analysis(
     tonal: &mut TonalityAnalysisState,
-    celt_mode: &OpusCustomMode,
+    celt_mode: &CustomMode,
     input: &DownmixInput<'_>,
     mut len: i32,
     mut offset: i32,
@@ -1112,8 +1113,8 @@ fn tonality_analysis(
         tonal.write_pos -= DETECT_SIZE;
     }
     let is_silence: i32 = is_digital_silence(&tonal.inmem, 720, 1, lsb_depth);
-    let mut in_0: [KissFftCpx; 480] = [KissFftCpx::ZERO; 480];
-    let mut out: [KissFftCpx; 480] = [KissFftCpx::ZERO; 480];
+    let mut in_0: [Complex32; 480] = [Complex32::ZERO; 480];
+    let mut out: [Complex32; 480] = [Complex32::ZERO; 480];
     let mut tonality: [f32; 240] = [0.; 240];
     let mut noisiness: [f32; 240] = [0.; 240];
     i = 0;
@@ -1273,7 +1274,7 @@ fn tonality_analysis(
         }
         tonal.e[tonal.e_count as usize][b as usize] = e_0;
         frame_noisiness += n_e / (1e-15f32 + e_0);
-        frame_loudness += celt_sqrt(e_0 + 1e-10f32);
+        frame_loudness += sqrt(e_0 + 1e-10f32);
         loge0 = f64::from(e_0 + 1e-10f32).ln() as f32;
         log_e[b as usize] = loge0;
         band_log2[(b + 1) as usize] = 0.5f32 * LOG2_E_UPSTREAM * loge0;
@@ -1314,13 +1315,13 @@ fn tonality_analysis(
         l1 = l2;
         i = 0;
         while i < NB_FRAMES {
-            l1 += celt_sqrt(tonal.e[i as usize][b as usize]);
+            l1 += sqrt(tonal.e[i as usize][b as usize]);
             l2 += tonal.e[i as usize][b as usize];
             i += 1;
         }
         // NB:
         //  because `1e-15` is specified without a suffix in the upstream,
-        //   this addition is performed as f64 and `celt_sqrt` can't be used
+        //   this addition is performed as f64 and `sqrt` can't be used
         stationarity = 0.99f32.min(l1 / (1e-15 + f64::from(NB_FRAMES as f32 * l2)).sqrt() as f32);
         stationarity *= stationarity;
         stationarity *= stationarity;
@@ -1430,7 +1431,7 @@ fn tonality_analysis(
         spec_variability += mindist;
         i += 1;
     }
-    spec_variability = celt_sqrt(spec_variability / NB_FRAMES as f32 / NB_TBANDS as f32);
+    spec_variability = sqrt(spec_variability / NB_FRAMES as f32 / NB_TBANDS as f32);
     bandwidth_mask = 0 as f32;
     bandwidth = 0;
     max_e = 0 as f32;
@@ -1534,7 +1535,7 @@ fn tonality_analysis(
     if tonal.count <= 2 {
         bandwidth = 20;
     }
-    frame_loudness = 20f32 * celt_log10(frame_loudness);
+    frame_loudness = 20f32 * log10(frame_loudness);
     tonal.e_tracker = if tonal.e_tracker - 0.003f32 > frame_loudness {
         tonal.e_tracker - 0.003f32
     } else {
@@ -1641,8 +1642,7 @@ fn tonality_analysis(
     }
     i = 0;
     while i < 9 {
-        features[(11 + i) as usize] =
-            celt_sqrt(tonal.std[i as usize]) - STD_FEATURE_BIAS[i as usize];
+        features[(11 + i) as usize] = sqrt(tonal.std[i as usize]) - STD_FEATURE_BIAS[i as usize];
         i += 1;
     }
     features[18] = spec_variability - 0.78f32;
@@ -1681,7 +1681,7 @@ impl TonalityAnalysisState {
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn run_analysis(
         &mut self,
-        celt_mode: &OpusCustomMode,
+        celt_mode: &CustomMode,
         input: Option<&DownmixInput<'_>>,
         mut analysis_frame_size: i32,
         frame_size: i32,

@@ -10,17 +10,19 @@ use std::{array, f32::consts::FRAC_1_SQRT_2};
 use crate::celt::{
     band_quantizer::MAX_BAND,
     encoder::MAX_BANDS,
-    mode::OpusCustomMode,
+    mode::CustomMode,
     range_coder::{EcDec, EcEnc, ec_dec_bit_logp, ec_enc_bit_logp, ec_tell},
 };
 
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.
 const TF_LEVELS: usize = 5;
 
+/// Upstream C: celt/bands.c:ordery_table
 const ORDERY_TABLE: [i32; 30] = [
     1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5,
 ];
 
+/// Upstream C: celt/celt.c:tf_select_table
 const TF_SELECT_TABLE: [[i8; 8]; 4] = [
     [0, -1, 0, -1, 0, -1, 0, -1],
     [0, -1, 0, -2, 1, 0, 1, -1],
@@ -49,7 +51,7 @@ pub(crate) fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -
 /// Upstream C: celt/celt_encoder.c:tf_analysis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn tf_analysis(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     len: i32,
     is_transient: i32,
     tf_res: &mut [i32],
@@ -83,11 +85,10 @@ pub(crate) fn tf_analysis(
     while i < len {
         let mut best_level: i32 = 0;
         let n_i32: i32 =
-            (i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize])) << lm;
-        let narrow: i32 = i32::from(
-            i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize]) == 1,
-        );
-        let x_offset = (tf_chan * n0 + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
+            (i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize])) << lm;
+        let narrow: i32 =
+            i32::from(i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize]) == 1);
+        let x_offset = (tf_chan * n0 + (i32::from(m.ebands[i as usize]) << lm)) as usize;
         let n = n_i32 as usize;
         levels[0][..n].copy_from_slice(&x[x_offset..x_offset + n]);
         let halvings = (lm + i32::from(!(is_transient != 0 || narrow != 0))) as usize;

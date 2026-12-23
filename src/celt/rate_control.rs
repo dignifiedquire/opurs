@@ -9,9 +9,9 @@ use crate::{
     celt::{
         encoder::MAX_BANDS,
         energy_quantizer::E_MEANS,
-        math::{EPSILON, celt_exp2, celt_log2, median_of_5},
-        mode::OpusCustomMode,
-        pitch::celt_inner_prod,
+        math::{EPSILON, exp2, log2, median_of_5},
+        mode::CustomMode,
+        pitch::inner_prod,
         range_coder::BITRES,
     },
     opus::analysis::AnalysisInfo,
@@ -20,7 +20,7 @@ use crate::{
 /// Upstream C: celt/celt_encoder.c:alloc_trim_analysis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn alloc_trim_analysis(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x: &[f32],
     band_log_e: &[f32],
     end: i32,
@@ -53,12 +53,12 @@ pub(crate) fn alloc_trim_analysis(
         let mut min_xc: f32;
         i = 0;
         while i < 8 {
-            let band_off = (i32::from(m.e_bands[i as usize]) << lm) as usize;
-            let band_off2 = (n0 + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
-            let band_len = ((i32::from(m.e_bands[(i + 1) as usize])
-                - i32::from(m.e_bands[i as usize]))
+            let band_off = (i32::from(m.ebands[i as usize]) << lm) as usize;
+            let band_off2 = (n0 + (i32::from(m.ebands[i as usize]) << lm)) as usize;
+            let band_len = ((i32::from(m.ebands[(i + 1) as usize])
+                - i32::from(m.ebands[i as usize]))
                 << lm) as usize;
-            let partial: f32 = celt_inner_prod(
+            let partial: f32 = inner_prod(
                 &x[band_off..band_off + band_len],
                 &x[band_off2..band_off2 + band_len],
                 band_len,
@@ -76,12 +76,12 @@ pub(crate) fn alloc_trim_analysis(
         min_xc = sum;
         i = 8;
         while i < intensity {
-            let band_off = (i32::from(m.e_bands[i as usize]) << lm) as usize;
-            let band_off2 = (n0 + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
-            let band_len = ((i32::from(m.e_bands[(i + 1) as usize])
-                - i32::from(m.e_bands[i as usize]))
+            let band_off = (i32::from(m.ebands[i as usize]) << lm) as usize;
+            let band_off2 = (n0 + (i32::from(m.ebands[i as usize]) << lm)) as usize;
+            let band_len = ((i32::from(m.ebands[(i + 1) as usize])
+                - i32::from(m.ebands[i as usize]))
                 << lm) as usize;
-            let partial_0: f32 = celt_inner_prod(
+            let partial_0: f32 = inner_prod(
                 &x[band_off..band_off + band_len],
                 &x[band_off2..band_off2 + band_len],
                 band_len,
@@ -99,11 +99,11 @@ pub(crate) fn alloc_trim_analysis(
         } else {
             (min_xc).abs()
         };
-        log_xc = celt_log2(1.001f32 - sum * sum);
-        log_xc2 = if 0.5f32 * log_xc > celt_log2(1.001f32 - min_xc * min_xc) {
+        log_xc = log2(1.001f32 - sum * sum);
+        log_xc2 = if 0.5f32 * log_xc > log2(1.001f32 - min_xc * min_xc) {
             0.5f32 * log_xc
         } else {
-            celt_log2(1.001f32 - min_xc * min_xc)
+            log2(1.001f32 - min_xc * min_xc)
         };
         trim += if -4.0f32 > 0.75f32 * log_xc {
             -4.0f32
@@ -170,7 +170,7 @@ pub(crate) fn alloc_trim_analysis(
 
 /// Upstream C: celt/celt_encoder.c:stereo_analysis
 #[must_use]
-pub(crate) fn stereo_analysis(m: &OpusCustomMode, x: &[f32], lm: i32, n0: i32) -> i32 {
+pub(crate) fn stereo_analysis(m: &CustomMode, x: &[f32], lm: i32, n0: i32) -> i32 {
     let mut i: i32;
     let mut thetas: i32;
     let mut sum_lr: f32 = EPSILON;
@@ -178,8 +178,8 @@ pub(crate) fn stereo_analysis(m: &OpusCustomMode, x: &[f32], lm: i32, n0: i32) -
     i = 0;
     while i < 13 {
         let mut j: i32;
-        j = i32::from(m.e_bands[i as usize]) << lm;
-        while j < i32::from(m.e_bands[(i + 1) as usize]) << lm {
+        j = i32::from(m.ebands[i as usize]) << lm;
+        while j < i32::from(m.ebands[(i + 1) as usize]) << lm {
             let l: f32 = x[j as usize];
             let r: f32 = x[(n0 + j) as usize];
             let m_ch: f32 = l + r;
@@ -198,8 +198,8 @@ pub(crate) fn stereo_analysis(m: &OpusCustomMode, x: &[f32], lm: i32, n0: i32) -
         thetas -= 8;
     }
     i32::from(
-        ((i32::from(m.e_bands[13]) << (lm + 1)) + thetas) as f32 * sum_ms
-            > (i32::from(m.e_bands[13]) << (lm + 1)) as f32 * sum_lr,
+        ((i32::from(m.ebands[13]) << (lm + 1)) + thetas) as f32 * sum_ms
+            > (i32::from(m.ebands[13]) << (lm + 1)) as f32 * sum_lr,
     )
 }
 
@@ -241,7 +241,7 @@ pub(crate) fn dynalloc_analysis(
     is_transient: i32,
     vbr: i32,
     constrained_vbr: i32,
-    e_bands: &[i16],
+    ebands: &[i16],
     lm: i32,
     effective_bytes: i32,
     tot_boost_: &mut i32,
@@ -512,7 +512,7 @@ pub(crate) fn dynalloc_analysis(
         while i < end {
             importance[i as usize] = (0.5f32
                 + 13.0
-                    * celt_exp2(if follower[i as usize] < 4.0f32 {
+                    * exp2(if follower[i as usize] < 4.0f32 {
                         follower[i as usize]
                     } else {
                         4.0f32
@@ -543,28 +543,28 @@ pub(crate) fn dynalloc_analysis(
             let freq_bin =
                 (0.5 + f64::from(qext_scale as f32 * tone_freq * 120.0) / PI).floor() as i32;
             for i in start..end {
-                if freq_bin >= i32::from(e_bands[i as usize])
-                    && freq_bin <= i32::from(e_bands[(i + 1) as usize])
+                if freq_bin >= i32::from(ebands[i as usize])
+                    && freq_bin <= i32::from(ebands[(i + 1) as usize])
                 {
                     follower[i as usize] += 2.0;
                 }
-                if freq_bin >= i32::from(e_bands[i as usize]) - 1
-                    && freq_bin <= i32::from(e_bands[(i + 1) as usize]) + 1
+                if freq_bin >= i32::from(ebands[i as usize]) - 1
+                    && freq_bin <= i32::from(ebands[(i + 1) as usize]) + 1
                 {
                     follower[i as usize] += 1.0;
                 }
-                if freq_bin >= i32::from(e_bands[i as usize]) - 2
-                    && freq_bin <= i32::from(e_bands[(i + 1) as usize]) + 2
+                if freq_bin >= i32::from(ebands[i as usize]) - 2
+                    && freq_bin <= i32::from(ebands[(i + 1) as usize]) + 2
                 {
                     follower[i as usize] += 1.0;
                 }
-                if freq_bin >= i32::from(e_bands[i as usize]) - 3
-                    && freq_bin <= i32::from(e_bands[(i + 1) as usize]) + 3
+                if freq_bin >= i32::from(ebands[i as usize]) - 3
+                    && freq_bin <= i32::from(ebands[(i + 1) as usize]) + 3
                 {
                     follower[i as usize] += 0.5;
                 }
             }
-            if freq_bin >= i32::from(e_bands[end as usize]) {
+            if freq_bin >= i32::from(ebands[end as usize]) {
                 follower[(end - 1) as usize] += 2.0;
                 follower[(end - 2) as usize] += 1.0;
             }
@@ -587,7 +587,7 @@ pub(crate) fn dynalloc_analysis(
                 4_f32
             };
             let width: i32 = (channels
-                * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+                * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])))
                 << lm;
             let boost_bits: i32 = if width < 6 {
                 boost = follower[i as usize] as i32;
@@ -630,7 +630,7 @@ pub(crate) fn dynalloc_analysis(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 #[must_use]
 pub(crate) fn compute_vbr(
-    mode: &OpusCustomMode,
+    mode: &CustomMode,
     analysis: &AnalysisInfo,
     base_target: i32,
     lm: i32,
@@ -654,17 +654,17 @@ pub(crate) fn compute_vbr(
     let mut target: i32;
     let mut coded_bins: i32;
 
-    let e_bands = &mode.e_bands;
+    let ebands = &mode.ebands;
     let nb_ebands: i32 = mode.nb_ebands as i32;
     let coded_bands: i32 = if last_coded_bands != 0 {
         last_coded_bands
     } else {
         nb_ebands
     };
-    coded_bins = i32::from(e_bands[coded_bands as usize]) << lm;
+    coded_bins = i32::from(ebands[coded_bands as usize]) << lm;
     if channels == 2 {
         coded_bins += i32::from(
-            e_bands[(if intensity < coded_bands {
+            ebands[(if intensity < coded_bands {
                 intensity
             } else {
                 coded_bands
@@ -683,7 +683,7 @@ pub(crate) fn compute_vbr(
             coded_bands
         };
         let coded_stereo_dof: i32 =
-            (i32::from(e_bands[coded_stereo_bands as usize]) << lm) - coded_stereo_bands;
+            (i32::from(ebands[coded_stereo_bands as usize]) << lm) - coded_stereo_bands;
         // Maximum fraction of bits we can save if the signal is effectively mono.
         let max_frac: f32 = 0.8f32 * coded_stereo_dof as f32 / coded_bins as f32;
         stereo_saving = if stereo_saving < 1.0f32 {
@@ -730,12 +730,12 @@ pub(crate) fn compute_vbr(
     let mut floor_depth: i32;
 
     #[cfg(not(feature = "qext"))]
-    let bins: i32 = i32::from(e_bands[(nb_ebands - 2) as usize]) << lm;
+    let bins: i32 = i32::from(ebands[(nb_ebands - 2) as usize]) << lm;
     #[cfg(feature = "qext")]
     let bins: i32 = if enable_qext != 0 {
         mode.short_mdct_size << lm
     } else {
-        i32::from(e_bands[(nb_ebands - 2) as usize]) << lm
+        i32::from(ebands[(nb_ebands - 2) as usize]) << lm
     };
     floor_depth = (((channels * bins) << 3) as f32 * max_depth) as i32;
     floor_depth = if floor_depth > target >> 2 {

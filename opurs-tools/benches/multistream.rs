@@ -4,9 +4,18 @@
 
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
-use core::f32::consts::PI;
+#[path = "common/clip.rs"]
+#[expect(dead_code, reason = "no case is mono")]
+mod clip;
 
-use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+use core::f32::consts::PI;
+use std::cell::LazyCell;
+
+use clip::read_clip;
+use criterion::{
+    BenchmarkGroup, BenchmarkId, Criterion, black_box, criterion_group, criterion_main,
+    measurement::WallTime,
+};
 use libopus_sys::{
     opus_multistream_decode as c_opus_multistream_decode,
     opus_multistream_decoder_create as c_opus_multistream_decoder_create,
@@ -15,10 +24,11 @@ use libopus_sys::{
     opus_multistream_encoder_create as c_opus_multistream_encoder_create,
     opus_multistream_encoder_ctl as c_opus_multistream_encoder_ctl,
     opus_multistream_encoder_destroy as c_opus_multistream_encoder_destroy,
+    opus_multistream_surround_encoder_create as c_opus_multistream_surround_encoder_create,
 };
 use opurs::{
     Complexity, Input,
-    multistream::{self, Layout},
+    multistream::{self, Layout, MappingFamily},
 };
 
 const SAMPLE_RATE: i32 = 48_000;
@@ -37,6 +47,22 @@ struct LayoutCase {
 const MAP_MONO: [u8; 1] = [0];
 const MAP_STEREO_DUAL_MONO: [u8; 2] = [0, 1];
 const MAP_5_1: [u8; 6] = [0, 4, 1, 2, 3, 5];
+const MAP_7_1: [u8; 8] = [0, 6, 1, 2, 3, 4, 5, 7];
+
+const LAYOUT_5_1: LayoutCase = LayoutCase {
+    name: "6ch",
+    channels: 6,
+    streams: 4,
+    coupled_streams: 2,
+    mapping: &MAP_5_1,
+};
+const LAYOUT_7_1: LayoutCase = LayoutCase {
+    name: "8ch",
+    channels: 8,
+    streams: 5,
+    coupled_streams: 3,
+    mapping: &MAP_7_1,
+};
 
 const LAYOUTS: [LayoutCase; 3] = [
     LayoutCase {
@@ -53,17 +79,58 @@ const LAYOUTS: [LayoutCase; 3] = [
         coupled_streams: 0,
         mapping: &MAP_STEREO_DUAL_MONO,
     },
-    LayoutCase {
-        name: "6ch",
-        channels: 6,
-        streams: 4,
-        coupled_streams: 2,
-        mapping: &MAP_5_1,
-    },
+    LAYOUT_5_1,
 ];
 
 const FRAME_SIZES: [(usize, &str); 2] = [(480, "10ms"), (960, "20ms")];
 const BITRATES: [i32; 3] = [32_000, 96_000, 192_000];
+
+#[derive(Clone, Copy)]
+enum EncoderKind {
+    Plain,
+    /// The channels of mapping family 1 mask each other.
+    Surround,
+}
+
+#[derive(Clone, Copy)]
+struct EncoderCase {
+    layout: LayoutCase,
+    kind: EncoderKind,
+    bitrate: i32,
+    complexity: u8,
+}
+
+struct MusicCase {
+    label: &'static str,
+    layout: LayoutCase,
+    kind: EncoderKind,
+    bitrate: i32,
+}
+
+const MUSIC_CASES: [MusicCase; 3] = [
+    MusicCase {
+        label: "music_5.1",
+        layout: LAYOUT_5_1,
+        kind: EncoderKind::Surround,
+        bitrate: 256_000,
+    },
+    MusicCase {
+        label: "music_7.1",
+        layout: LAYOUT_7_1,
+        kind: EncoderKind::Surround,
+        bitrate: 384_000,
+    },
+    MusicCase {
+        label: "music_6ch",
+        layout: LAYOUT_5_1,
+        kind: EncoderKind::Plain,
+        bitrate: 256_000,
+    },
+];
+const MUSIC_COMPLEXITIES: [u8; 3] = [2, 5, 10];
+const MUSIC_FRAME_SIZE: usize = 960;
+const MUSIC_START_MS: usize = 4900;
+const MUSIC_LEN_MS: usize = 2000;
 
 fn gen_pcm(layout: LayoutCase, frame_size: usize, frames: usize) -> Vec<i16> {
     let channels = layout.channels as usize;
@@ -81,45 +148,112 @@ fn gen_pcm(layout: LayoutCase, frame_size: usize, frames: usize) -> Vec<i16> {
     pcm
 }
 
+/// Mixes a clip of stereo music up to 5.1 or 7.1 in the Vorbis channel order.
+///
+/// The center is the mid signal at -3 dB. The side pair is delayed by 12 ms at -6 dB, and the back
+/// pair of 7.1 by 24 ms at -9 dB. The last channel is the mid signal below 120 Hz.
+fn read_music(layout: LayoutCase) -> Vec<i16> {
+    const SIDE_DELAY: usize = 576;
+    const BACK_DELAY: usize = 2 * SIDE_DELAY;
+
+    let clip = read_clip("testvector01.dec", MUSIC_START_MS - 24, MUSIC_LEN_MS + 24);
+    let smoothing = 1.0 - f32::exp(-2.0 * PI * 120.0 / SAMPLE_RATE as f32);
+    let mut low_pass = [0.0f32; 2];
+    let mut pcm = Vec::new();
+    for i in BACK_DELAY..clip.len() {
+        let [left, right] = clip[i].map(f32::from);
+        let mid = 0.5 * (left + right);
+        low_pass[0] += smoothing * (mid - low_pass[0]);
+        low_pass[1] += smoothing * (low_pass[0] - low_pass[1]);
+        let side = clip[i - SIDE_DELAY].map(|x| 0.5 * f32::from(x));
+        let back = clip[i - BACK_DELAY].map(|x| 0.35 * f32::from(x));
+        let mut samples = vec![left, 0.7 * mid, right, side[0], side[1]];
+        if layout.channels == 8 {
+            samples.extend(back);
+        }
+        samples.push(low_pass[1]);
+        pcm.extend(samples.iter().map(|x| x.round() as i16));
+    }
+    pcm
+}
+
 fn rust_layout(layout: LayoutCase) -> Layout {
     let streams = u8::try_from(layout.streams).unwrap();
     let coupled_streams = u8::try_from(layout.coupled_streams).unwrap();
     Layout::new(streams, coupled_streams, layout.mapping).expect("rust ms layout")
 }
 
-fn create_rust_encoder(layout: LayoutCase, bitrate: i32) -> multistream::Encoder {
-    let mut enc = multistream::Encoder::new(
-        opurs::SampleRate::Hz48000,
-        &rust_layout(layout),
-        opurs::Application::Audio,
-    )
+fn create_rust_encoder(case: EncoderCase) -> multistream::Encoder {
+    let layout = rust_layout(case.layout);
+    let rate = opurs::SampleRate::Hz48000;
+    let application = opurs::Application::Audio;
+    let mut enc = match case.kind {
+        EncoderKind::Plain => multistream::Encoder::new(rate, &layout, application),
+        EncoderKind::Surround => multistream::Encoder::surround(
+            rate,
+            case.layout.channels as u8,
+            MappingFamily::Vorbis,
+            application,
+        ),
+    }
     .expect("rust ms encoder create");
-    enc.set_bitrate(opurs::Bitrate::try_from(bitrate).unwrap());
-    enc.set_complexity(Complexity::try_from(10).unwrap());
+    assert_eq!(*enc.layout(), layout);
+    enc.set_bitrate(opurs::Bitrate::try_from(case.bitrate).unwrap());
+    enc.set_complexity(Complexity::try_from(case.complexity).unwrap());
     enc
 }
 
-fn create_c_encoder(layout: LayoutCase, bitrate: i32) -> *mut libopus_sys::OpusMSEncoder {
+fn create_c_encoder(case: EncoderCase) -> *mut libopus_sys::OpusMSEncoder {
+    let layout = case.layout;
     let mut err = 0i32;
-    // SAFETY: C validates the counts before it reads the entries of `layout.mapping`, one per
-    // channel, and it writes its status into the live local `err`.
-    let enc = unsafe {
-        c_opus_multistream_encoder_create(
-            SAMPLE_RATE,
-            layout.channels,
-            layout.streams,
-            layout.coupled_streams,
-            layout.mapping.as_ptr(),
-            libopus_sys::OPUS_APPLICATION_AUDIO,
-            &raw mut err,
-        )
+    let enc = match case.kind {
+        // SAFETY: C validates the counts before it reads the entries of `layout.mapping`, one per
+        // channel, and it writes its status into the live local `err`.
+        EncoderKind::Plain => unsafe {
+            c_opus_multistream_encoder_create(
+                SAMPLE_RATE,
+                layout.channels,
+                layout.streams,
+                layout.coupled_streams,
+                layout.mapping.as_ptr(),
+                libopus_sys::OPUS_APPLICATION_AUDIO,
+                &raw mut err,
+            )
+        },
+        EncoderKind::Surround => {
+            let (mut streams, mut coupled_streams) = (0i32, 0i32);
+            let mut mapping = vec![0u8; layout.mapping.len()];
+            // SAFETY: C writes the stream counts and its status into live locals, and one entry per
+            // channel into `mapping`, whose length is the channel count.
+            let enc = unsafe {
+                c_opus_multistream_surround_encoder_create(
+                    SAMPLE_RATE,
+                    layout.channels,
+                    1,
+                    &raw mut streams,
+                    &raw mut coupled_streams,
+                    mapping.as_mut_ptr(),
+                    libopus_sys::OPUS_APPLICATION_AUDIO,
+                    &raw mut err,
+                )
+            };
+            assert_eq!(
+                (streams, coupled_streams, &mapping[..]),
+                (layout.streams, layout.coupled_streams, layout.mapping)
+            );
+            enc
+        }
     };
     assert!(!enc.is_null(), "c ms encoder create failed: {err}");
     // SAFETY: `enc` is a live C multistream encoder, and each of these requests reads exactly one
     // `opus_int32`.
     unsafe {
-        c_opus_multistream_encoder_ctl(enc, libopus_sys::OPUS_SET_BITRATE_REQUEST, bitrate);
-        c_opus_multistream_encoder_ctl(enc, libopus_sys::OPUS_SET_COMPLEXITY_REQUEST, 10i32);
+        c_opus_multistream_encoder_ctl(enc, libopus_sys::OPUS_SET_BITRATE_REQUEST, case.bitrate);
+        c_opus_multistream_encoder_ctl(
+            enc,
+            libopus_sys::OPUS_SET_COMPLEXITY_REQUEST,
+            i32::from(case.complexity),
+        );
     }
     enc
 }
@@ -147,14 +281,9 @@ fn create_c_decoder(layout: LayoutCase) -> *mut libopus_sys::OpusMSDecoder {
     dec
 }
 
-fn pre_encode_rust(
-    layout: LayoutCase,
-    frame_size: usize,
-    bitrate: i32,
-    pcm: &[i16],
-) -> Vec<Vec<u8>> {
-    let channels = layout.channels as usize;
-    let mut enc = create_rust_encoder(layout, bitrate);
+fn pre_encode_rust(case: EncoderCase, frame_size: usize, pcm: &[i16]) -> Vec<Vec<u8>> {
+    let channels = case.layout.channels as usize;
+    let mut enc = create_rust_encoder(case);
     let mut packets = Vec::new();
     for frame in pcm.chunks_exact(frame_size * channels) {
         let mut out = vec![0u8; MAX_PACKET];
@@ -166,9 +295,9 @@ fn pre_encode_rust(
     packets
 }
 
-fn pre_encode_c(layout: LayoutCase, frame_size: usize, bitrate: i32, pcm: &[i16]) -> Vec<Vec<u8>> {
-    let channels = layout.channels as usize;
-    let enc = create_c_encoder(layout, bitrate);
+fn pre_encode_c(case: EncoderCase, frame_size: usize, pcm: &[i16]) -> Vec<Vec<u8>> {
+    let channels = case.layout.channels as usize;
+    let enc = create_c_encoder(case);
     let mut packets = Vec::new();
     for frame in pcm.chunks_exact(frame_size * channels) {
         let mut out = vec![0u8; MAX_PACKET];
@@ -192,54 +321,134 @@ fn pre_encode_c(layout: LayoutCase, frame_size: usize, bitrate: i32, pcm: &[i16]
     packets
 }
 
+// Criterion skips the closures of the benchmarks a filter leaves out, so their input is not read.
+fn bench_encode(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    id: &str,
+    case: EncoderCase,
+    frame_size: usize,
+    pcm: &LazyCell<Vec<i16>, impl FnOnce() -> Vec<i16>>,
+) {
+    let channels = case.layout.channels as usize;
+    group.bench_function(BenchmarkId::new("rust", id), |b| {
+        let pcm: &[i16] = pcm;
+        b.iter(|| {
+            let mut enc = create_rust_encoder(case);
+            let mut out = vec![0u8; MAX_PACKET];
+            let mut total = 0usize;
+            for frame in pcm.chunks_exact(frame_size * channels) {
+                total += enc.encode(frame, &mut out).unwrap();
+            }
+            black_box(total);
+        });
+    });
+
+    group.bench_function(BenchmarkId::new("c", id), |b| {
+        let pcm: &[i16] = pcm;
+        b.iter(|| {
+            let enc = create_c_encoder(case);
+            let mut out = vec![0u8; MAX_PACKET];
+            let mut total = 0i32;
+            for frame in pcm.chunks_exact(frame_size * channels) {
+                // SAFETY: `enc` is a live C multistream encoder, `frame` holds the `frame_size`
+                // samples per channel C reads, and `out` is writable for its whole length.
+                total += unsafe {
+                    c_opus_multistream_encode(
+                        enc,
+                        frame.as_ptr(),
+                        frame_size as i32,
+                        out.as_mut_ptr(),
+                        out.len() as i32,
+                    )
+                };
+            }
+            // SAFETY: `enc` is a live C multistream encoder and is not used again.
+            unsafe { c_opus_multistream_encoder_destroy(enc) };
+            black_box(total);
+        });
+    });
+}
+
+fn bench_decode(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    id: &str,
+    case: EncoderCase,
+    frame_size: usize,
+    pcm: &LazyCell<Vec<i16>, impl FnOnce() -> Vec<i16>>,
+) {
+    let layout = case.layout;
+    let channels = layout.channels as usize;
+    group.bench_function(BenchmarkId::new("rust", id), |b| {
+        let packets = pre_encode_rust(case, frame_size, pcm);
+        b.iter(|| {
+            let mut dec = create_rust_decoder(layout);
+            let mut out = vec![0i16; frame_size * channels];
+            let mut total = 0usize;
+            for packet in &packets {
+                total += dec.decode(Input::Packet(packet), &mut out).unwrap();
+            }
+            black_box(total);
+        });
+    });
+
+    group.bench_function(BenchmarkId::new("c", id), |b| {
+        let packets = pre_encode_c(case, frame_size, pcm);
+        b.iter(|| {
+            let dec = create_c_decoder(layout);
+            let mut out = vec![0i16; frame_size * channels];
+            let mut total = 0i32;
+            for packet in &packets {
+                // SAFETY: `dec` is a live C multistream decoder, `packet` is readable for its whole
+                // length, and `out` has room for `frame_size` samples per channel.
+                total += unsafe {
+                    c_opus_multistream_decode(
+                        dec,
+                        packet.as_ptr(),
+                        packet.len() as i32,
+                        out.as_mut_ptr(),
+                        frame_size as i32,
+                        0,
+                    )
+                };
+            }
+            // SAFETY: `dec` is a live C multistream decoder and is not used again.
+            unsafe { c_opus_multistream_decoder_destroy(dec) };
+            black_box(total);
+        });
+    });
+}
+
 fn bench_multistream_encode_cmp(c: &mut Criterion) {
     let mut group = c.benchmark_group("multistream_encode_cmp");
     group.sample_size(10);
 
     for layout in LAYOUTS {
         for (frame_size, frame_label) in FRAME_SIZES {
-            let pcm = gen_pcm(layout, frame_size, FRAMES_PER_ITER);
-            let channels = layout.channels as usize;
+            let pcm = LazyCell::new(|| gen_pcm(layout, frame_size, FRAMES_PER_ITER));
             for bitrate in BITRATES {
                 let id = format!("{}/{}/{bitrate}", layout.name, frame_label);
-
-                group.bench_with_input(BenchmarkId::new("rust", &id), &bitrate, |b, &bitrate| {
-                    b.iter(|| {
-                        let mut enc = create_rust_encoder(layout, bitrate);
-                        let mut out = vec![0u8; MAX_PACKET];
-                        let mut total = 0usize;
-                        for frame in pcm.chunks_exact(frame_size * channels) {
-                            total += enc.encode(frame, &mut out).unwrap();
-                        }
-                        black_box(total);
-                    });
-                });
-
-                group.bench_with_input(BenchmarkId::new("c", &id), &bitrate, |b, &bitrate| {
-                    b.iter(|| {
-                        let enc = create_c_encoder(layout, bitrate);
-                        let mut out = vec![0u8; MAX_PACKET];
-                        let mut total = 0i32;
-                        for frame in pcm.chunks_exact(frame_size * channels) {
-                            // SAFETY: `enc` is a live C multistream encoder, `frame` holds the
-                            // `frame_size` samples per channel C reads, and `out` is writable for
-                            // its whole length.
-                            total += unsafe {
-                                c_opus_multistream_encode(
-                                    enc,
-                                    frame.as_ptr(),
-                                    frame_size as i32,
-                                    out.as_mut_ptr(),
-                                    out.len() as i32,
-                                )
-                            };
-                        }
-                        // SAFETY: `enc` is a live C multistream encoder and is not used again.
-                        unsafe { c_opus_multistream_encoder_destroy(enc) };
-                        black_box(total);
-                    });
-                });
+                let case = EncoderCase {
+                    layout,
+                    kind: EncoderKind::Plain,
+                    bitrate,
+                    complexity: 10,
+                };
+                bench_encode(&mut group, &id, case, frame_size, &pcm);
             }
+        }
+    }
+
+    for music in MUSIC_CASES {
+        let pcm = LazyCell::new(|| read_music(music.layout));
+        for complexity in MUSIC_COMPLEXITIES {
+            let id = format!("{}/20ms/{}_c{complexity}", music.label, music.bitrate);
+            let case = EncoderCase {
+                layout: music.layout,
+                kind: music.kind,
+                bitrate: music.bitrate,
+                complexity,
+            };
+            bench_encode(&mut group, &id, case, MUSIC_FRAME_SIZE, &pcm);
         }
     }
 
@@ -252,52 +461,30 @@ fn bench_multistream_decode_cmp(c: &mut Criterion) {
 
     for layout in LAYOUTS {
         for (frame_size, frame_label) in FRAME_SIZES {
+            let pcm = LazyCell::new(|| gen_pcm(layout, frame_size, FRAMES_PER_ITER));
             for bitrate in BITRATES {
-                let pcm = gen_pcm(layout, frame_size, FRAMES_PER_ITER);
-                let packets_rust = pre_encode_rust(layout, frame_size, bitrate, &pcm);
-                let packets_c = pre_encode_c(layout, frame_size, bitrate, &pcm);
-                let channels = layout.channels as usize;
                 let id = format!("{}/{}/{bitrate}", layout.name, frame_label);
-
-                group.bench_with_input(BenchmarkId::new("rust", &id), &bitrate, |b, _| {
-                    b.iter(|| {
-                        let mut dec = create_rust_decoder(layout);
-                        let mut out = vec![0i16; frame_size * channels];
-                        let mut total = 0usize;
-                        for packet in &packets_rust {
-                            total += dec.decode(Input::Packet(packet), &mut out).unwrap();
-                        }
-                        black_box(total);
-                    });
-                });
-
-                group.bench_with_input(BenchmarkId::new("c", &id), &bitrate, |b, _| {
-                    b.iter(|| {
-                        let dec = create_c_decoder(layout);
-                        let mut out = vec![0i16; frame_size * channels];
-                        let mut total = 0i32;
-                        for packet in &packets_c {
-                            // SAFETY: `dec` is a live C multistream decoder, `packet` is readable
-                            // for its whole length, and `out` has room for `frame_size` samples per
-                            // channel.
-                            total += unsafe {
-                                c_opus_multistream_decode(
-                                    dec,
-                                    packet.as_ptr(),
-                                    packet.len() as i32,
-                                    out.as_mut_ptr(),
-                                    frame_size as i32,
-                                    0,
-                                )
-                            };
-                        }
-                        // SAFETY: `dec` is a live C multistream decoder and is not used again.
-                        unsafe { c_opus_multistream_decoder_destroy(dec) };
-                        black_box(total);
-                    });
-                });
+                let case = EncoderCase {
+                    layout,
+                    kind: EncoderKind::Plain,
+                    bitrate,
+                    complexity: 10,
+                };
+                bench_decode(&mut group, &id, case, frame_size, &pcm);
             }
         }
+    }
+
+    for music in MUSIC_CASES {
+        let pcm = LazyCell::new(|| read_music(music.layout));
+        let id = format!("{}/20ms/{}", music.label, music.bitrate);
+        let case = EncoderCase {
+            layout: music.layout,
+            kind: music.kind,
+            bitrate: music.bitrate,
+            complexity: 10,
+        };
+        bench_decode(&mut group, &id, case, MUSIC_FRAME_SIZE, &pcm);
     }
 
     group.finish();

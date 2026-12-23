@@ -4,7 +4,7 @@
 
 use std::array;
 
-use crate::celt::{encoder::MAX_BANDS, math::celt_sqrt};
+use crate::celt::{encoder::MAX_BANDS, math::sqrt};
 
 /// Computes the energy that masks each pair of samples in `C` channels.
 ///
@@ -165,10 +165,10 @@ pub fn transient_analysis(
         *weak_transient = 1;
     }
     // Arbitrary metric used for VBR boost behavior.
-    let tf_max: f32 = if 0 as f32 > celt_sqrt((27 * mask_metric) as f32) - 42_f32 {
+    let tf_max: f32 = if 0 as f32 > sqrt((27 * mask_metric) as f32) - 42_f32 {
         0 as f32
     } else {
-        celt_sqrt((27 * mask_metric) as f32) - 42_f32
+        sqrt((27 * mask_metric) as f32) - 42_f32
     };
     *tf_estimate = (if f64::from(0)
         > f64::from(0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) - 0.139f64

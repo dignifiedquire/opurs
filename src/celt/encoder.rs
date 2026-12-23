@@ -5,7 +5,7 @@
 use std::mem;
 
 #[cfg(feature = "qext")]
-use crate::celt::allocation::clt_compute_extra_allocation;
+use crate::celt::allocation::compute_extra_allocation;
 #[cfg(feature = "qext")]
 use crate::celt::mode::compute_qext_mode;
 #[cfg(feature = "qext")]
@@ -17,7 +17,7 @@ use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 use crate::{
     arch::Arch,
     celt::{
-        allocation::{TRIM_ICDF, clt_compute_allocation, init_caps},
+        allocation::{TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{BAND_ENCODE_SCRATCH_LEN, quant_all_bands},
         bands::{
             SPREAD_AGGRESSIVE, SPREAD_ICDF, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies,
@@ -27,11 +27,11 @@ use crate::{
         energy_quantizer::{
             amp2_log2, quant_coarse_energy, quant_energy_finalise, quant_fine_energy,
         },
-        float_cast::CELT_SIG_SCALE,
-        math::{celt_maxabs16, ilog},
+        float_cast::SIG_SCALE,
+        math::{ilog, maxabs16},
         mdct::mdct_forward,
         mode::{
-            OpusCustomMode, opus_custom_mode_create, resampling_factor,
+            CustomMode, opus_custom_mode_create, resampling_factor,
             should_convert_custom_signalling_header,
         },
         pitch::{PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE},
@@ -60,14 +60,16 @@ const PITCH_SCRATCH_LEN: usize = if PITCH_SEARCH_SCRATCH_SIZE > REMOVE_DOUBLING_
     REMOVE_DOUBLING_SCRATCH_SIZE
 };
 
+/// Upstream C: celt/celt.h:toOpusTable
 const TO_OPUS_TABLE: [u8; 20] = [
     0xE0, 0xE8, 0xF0, 0xF8, 0xC0, 0xC8, 0xD0, 0xD8, 0xA0, 0xA8, 0xB0, 0xB8, 0x00, 0x00, 0x00, 0x00,
     0x80, 0x88, 0x90, 0x98,
 ];
 
+/// Upstream C: celt/celt.h:SILKInfo
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
-pub(crate) struct SILKInfo {
+pub(crate) struct SilkInfo {
     pub signal_type: i32,
     pub offset: i32,
 }
@@ -80,8 +82,8 @@ pub(crate) struct SILKInfo {
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct OpusCustomEncoder {
-    pub(crate) mode: &'static OpusCustomMode,
+pub(crate) struct Encoder {
+    pub(crate) mode: &'static CustomMode,
     pub(crate) channels: i32,
     pub(crate) stream_channels: i32,
     pub(crate) force_intra: i32,
@@ -112,7 +114,7 @@ pub(crate) struct OpusCustomEncoder {
     pub(crate) prefilter_tapset: i32,
     pub(crate) consec_transient: i32,
     pub(crate) analysis: AnalysisInfo,
-    pub(crate) silk_info: SILKInfo,
+    pub(crate) silk_info: SilkInfo,
     #[debug(skip)]
     pub(crate) preemph_mem_e: [f32; 2],
     #[debug(skip)]
@@ -166,18 +168,18 @@ pub(crate) struct OpusCustomEncoder {
 }
 
 /// Returns the samples of the longest frame in `mode`.
-fn max_frame_len(mode: &OpusCustomMode) -> usize {
+fn max_frame_len(mode: &CustomMode) -> usize {
     (mode.short_mdct_size as usize) << mode.max_lm
 }
 
 /// Returns the samples of each channel in the encoder's `prefilter_mem`.
 #[must_use]
-pub(crate) fn prefilter_stride(mode: &OpusCustomMode, max_period: usize) -> usize {
+pub(crate) fn prefilter_stride(mode: &CustomMode, max_period: usize) -> usize {
     max_period + max_frame_len(mode)
 }
 
 /// Returns the scratch values the longest frame needs.
-fn scratch_len(mode: &OpusCustomMode, channels: usize, max_period: usize) -> usize {
+fn scratch_len(mode: &CustomMode, channels: usize, max_period: usize) -> usize {
     let n = max_frame_len(mode);
     let input = channels * (n + mode.overlap);
     let prefilter = (max_period + n) / 2 + PITCH_SCRATCH_LEN;
@@ -185,6 +187,7 @@ fn scratch_len(mode: &OpusCustomMode, channels: usize, max_period: usize) -> usi
     input + prefilter.max(spectrum + BAND_ENCODE_SCRATCH_LEN)
 }
 
+/// Upstream C: celt/celt.h:toOpus
 #[inline]
 fn to_opus_header_byte(c: u8) -> Option<u8> {
     if c >= 0xA0 {
@@ -198,8 +201,10 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
     }
 }
 
-impl OpusCustomEncoder {
+impl Encoder {
     /// Create a new CELT encoder. Returns Err(Error::InternalError as i32) on failure.
+    ///
+    /// Upstream C: celt/celt_encoder.c:celt_encoder_init
     pub(crate) fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, i32> {
         if !(0..=2).contains(&channels) {
             return Err(Error::BadArg as i32);
@@ -276,7 +281,7 @@ impl OpusCustomEncoder {
                 max_pitch_ratio: 0.0,
                 leak_boost: [0; 19],
             },
-            silk_info: SILKInfo {
+            silk_info: SilkInfo {
                 signal_type: 0,
                 offset: 0,
             },
@@ -315,6 +320,8 @@ impl OpusCustomEncoder {
     /// Zeros all transient state fields (rng, prefilter memory, band energies,
     /// VBR state, etc.) while preserving configuration fields (mode, channels,
     /// complexity, bitrate, etc.).
+    ///
+    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn reset(&mut self) {
         let nb_ebands = self.mode.nb_ebands;
         let cc = self.channels as usize;
@@ -344,7 +351,7 @@ impl OpusCustomEncoder {
             max_pitch_ratio: 0.0,
             leak_boost: [0; 19],
         };
-        self.silk_info = SILKInfo {
+        self.silk_info = SilkInfo {
             signal_type: 0,
             offset: 0,
         };
@@ -374,6 +381,8 @@ impl OpusCustomEncoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
+    ///
+    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
         let bitrate = i32::from(bitrate);
         if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
@@ -386,7 +395,7 @@ impl OpusCustomEncoder {
 
 /// Upstream C: celt/celt_encoder.c:compute_mdcts
 fn compute_mdcts(
-    mode: &OpusCustomMode,
+    mode: &CustomMode,
     short_blocks: i32,
     in_0: &mut [f32],
     out: &mut [f32],
@@ -466,7 +475,7 @@ fn compute_mdcts(
 }
 
 /// Upstream C: celt/celt_encoder.c:celt_preemphasis
-pub(crate) fn celt_preemphasis(
+pub(crate) fn preemphasis(
     pcmp: &[f32],
     inp: &mut [f32],
     n_i32: i32,
@@ -485,7 +494,7 @@ pub(crate) fn celt_preemphasis(
     if coef[1] == 0 as f32 && upsample == 1 && clip == 0 {
         let inp = &mut inp[..n_i32 as usize];
         let mut filter = |out: &mut f32, pcm: f32| {
-            let x = pcm * CELT_SIG_SCALE;
+            let x = pcm * SIG_SCALE;
             *out = x - m;
             m = coef0 * x;
         };
@@ -512,7 +521,7 @@ pub(crate) fn celt_preemphasis(
     }
     i = 0;
     while i < n_upsampled {
-        inp[(i * upsample) as usize] = pcmp[(coded_channels * i) as usize] * CELT_SIG_SCALE;
+        inp[(i * upsample) as usize] = pcmp[(coded_channels * i) as usize] * SIG_SCALE;
         i += 1;
     }
     if clip != 0 {
@@ -554,8 +563,9 @@ pub(crate) fn celt_preemphasis(
     *mem = m;
 }
 
+/// Upstream C: celt/celt_encoder.c:celt_encode_with_ec
 pub(crate) fn celt_encode_with_ec<'b>(
-    st: &mut OpusCustomEncoder,
+    st: &mut Encoder,
     pcm: &[f32],
     mut frame_size: i32,
     compressed: &'b mut [u8],
@@ -651,17 +661,17 @@ pub(crate) fn celt_encode_with_ec<'b>(
     #[cfg(feature = "qext")]
     let mut qext_dual_stereo: i32 = 0;
     #[cfg(feature = "qext")]
-    let mut qext_mode: Option<OpusCustomMode> = None;
+    let mut qext_mode: Option<CustomMode> = None;
     #[cfg(feature = "qext")]
     let mut qext_band_e = [0.0f32; 2 * NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
     let mut qext_band_log_e = [0.0f32; 2 * NB_QEXT_BANDS];
     #[cfg(feature = "qext")]
     let mut qext_error = [0.0f32; 2 * NB_QEXT_BANDS];
-    let mode: &'static OpusCustomMode = st.mode;
+    let mode: &'static CustomMode = st.mode;
     let nb_ebands: i32 = mode.nb_ebands as i32;
     let overlap: i32 = mode.overlap as i32;
-    let e_bands: &[i16] = mode.e_bands;
+    let ebands: &[i16] = mode.ebands;
     let start: i32 = st.start;
     end = st.end;
     let hybrid: i32 = i32::from(start != 0);
@@ -812,13 +822,13 @@ pub(crate) fn celt_encode_with_ec<'b>(
     let main_len = (channels * (n_i32 - overlap) / st.upsample) as usize;
     let overlap_len = (channels * overlap / st.upsample) as usize;
     // Upstream's MAX32 macro evaluates the maximum twice; once gives the same value.
-    let main_max = celt_maxabs16(&pcm[..main_len]);
+    let main_max = maxabs16(&pcm[..main_len]);
     sample_max = if st.overlap_max > main_max {
         st.overlap_max
     } else {
         main_max
     };
-    st.overlap_max = celt_maxabs16(&pcm[main_len..main_len + overlap_len]);
+    st.overlap_max = maxabs16(&pcm[main_len..main_len + overlap_len]);
     sample_max = if sample_max > st.overlap_max {
         sample_max
     } else {
@@ -855,7 +865,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     c = 0;
     loop {
         let need_clip: i32 = i32::from(st.clip != 0 && sample_max > 65536.0f32);
-        celt_preemphasis(
+        preemphasis(
             &pcm[c as usize..],
             &mut in_0[(c * (n_i32 + overlap) + overlap) as usize..],
             n_i32,
@@ -1074,9 +1084,8 @@ pub(crate) fn celt_encode_with_ec<'b>(
                     mask *= 0.5f32;
                 }
                 mask_avg += mask
-                    * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
-                        as f32;
-                count += i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]);
+                    * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])) as f32;
+                count += i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize]);
                 diff += mask * (1 + 2 * i - mask_end) as f32;
                 i += 1;
             }
@@ -1093,8 +1102,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
             -0.031f32
         };
         midband = 0;
-        while i32::from(e_bands[(midband + 1) as usize]) < i32::from(e_bands[mask_end as usize]) / 2
-        {
+        while i32::from(ebands[(midband + 1) as usize]) < i32::from(ebands[mask_end as usize]) / 2 {
             midband += 1;
         }
         count_dynalloc = 0;
@@ -1257,7 +1265,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         is_transient,
         st.vbr,
         st.constrained_vbr,
-        mode.e_bands,
+        mode.ebands,
         lm,
         effective_bytes,
         &mut tot_boost,
@@ -1410,7 +1418,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         let mut boost: i32;
         let mut j: i32;
         let width: i32 = (channels
-            * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+            * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])))
             << lm;
         let quanta: i32 = if (width << 3) < (if (6) << 3 > width { (6) << 3 } else { width }) {
             width << 3
@@ -1742,7 +1750,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     if st.lfe != 0 {
         signal_bandwidth = 1;
     }
-    let coded_bands: i32 = clt_compute_allocation(
+    let coded_bands: i32 = compute_allocation(
         mode,
         start,
         end,
@@ -1852,7 +1860,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     {
         // Upstream subtracts the main coder's position, as the decoder does.
         let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(enc) as i32 - 1;
-        clt_compute_extra_allocation(
+        compute_extra_allocation(
             mode,
             qext_mode.as_ref(),
             start,
@@ -2247,16 +2255,16 @@ mod tests {
 
     #[test]
     fn encoder_sets_qext_scale_from_mode() {
-        let enc_96k = OpusCustomEncoder::new(96000, 2, Arch::Scalar).unwrap();
+        let enc_96k = Encoder::new(96000, 2, Arch::Scalar).unwrap();
         assert_eq!(enc_96k.qext_scale, 2);
 
-        let enc_48k = OpusCustomEncoder::new(48000, 2, Arch::Scalar).unwrap();
+        let enc_48k = Encoder::new(48000, 2, Arch::Scalar).unwrap();
         assert_eq!(enc_48k.qext_scale, 1);
     }
 
     #[test]
     fn encoder_reset_clears_qext_history() {
-        let mut enc = OpusCustomEncoder::new(96000, 2, Arch::Scalar).unwrap();
+        let mut enc = Encoder::new(96000, 2, Arch::Scalar).unwrap();
         enc.qext_old_band_e.fill(1.0);
         enc.reset();
         assert!(enc.qext_old_band_e.iter().all(|&v| v == 0.0));
@@ -2264,12 +2272,12 @@ mod tests {
 
     #[test]
     fn encoder_prefilter_mem_capacity_scales_for_qext() {
-        let enc_96k = OpusCustomEncoder::new(96000, 2, Arch::Scalar).unwrap();
+        let enc_96k = Encoder::new(96000, 2, Arch::Scalar).unwrap();
         let needed_96k =
             (COMBFILTER_MAXPERIOD * enc_96k.qext_scale) as usize * enc_96k.channels as usize;
         assert!(enc_96k.prefilter_mem.len() >= needed_96k);
 
-        let enc_48k = OpusCustomEncoder::new(48000, 2, Arch::Scalar).unwrap();
+        let enc_48k = Encoder::new(48000, 2, Arch::Scalar).unwrap();
         let needed_48k =
             (COMBFILTER_MAXPERIOD * enc_48k.qext_scale) as usize * enc_48k.channels as usize;
         assert!(enc_48k.prefilter_mem.len() >= needed_48k);
@@ -2278,7 +2286,7 @@ mod tests {
     #[test]
     fn encoder_new_invalid_sampling_rate_returns_bad_arg() {
         assert!(matches!(
-            OpusCustomEncoder::new(12345, 2, Arch::Scalar),
+            Encoder::new(12345, 2, Arch::Scalar),
             Err(code) if code == Error::BadArg as i32
         ));
     }
@@ -2286,7 +2294,7 @@ mod tests {
     #[test]
     fn encoder_new_invalid_channels_returns_bad_arg() {
         assert!(matches!(
-            OpusCustomEncoder::new(48000, 3, Arch::Scalar),
+            Encoder::new(48000, 3, Arch::Scalar),
             Err(code) if code == Error::BadArg as i32
         ));
     }

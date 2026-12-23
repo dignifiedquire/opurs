@@ -2,15 +2,16 @@
 //!
 //! Upstream C: `dnn/lpcnet_enc.c`, `dnn/lpcnet_private.h`
 
+use num_complex::Complex32;
+
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::pitchdnn::PitchDnn;
 use crate::{
     arch::Arch,
     celt::{
-        fft::KissFftCpx,
-        lpc::celt_fir_c,
-        math::celt_log2,
-        pitch::{celt_inner_prod, celt_pitch_xcorr},
+        lpc::fir,
+        math::log2,
+        pitch::{inner_prod, pitch_xcorr},
     },
     dnn::{
         pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD, PitchDnnState},
@@ -47,7 +48,7 @@ pub struct FeatureExtractor {
     pub analysis_mem: Vec<f32>,
     pub mem_preemph: f32,
     #[debug(skip)]
-    prev_if: Vec<KissFftCpx>,
+    prev_if: Vec<Complex32>,
     #[debug(skip)]
     if_features: Vec<f32>,
     #[debug(skip)]
@@ -75,7 +76,7 @@ impl FeatureExtractor {
             pitchdnn: PitchDnnState::new(),
             analysis_mem: vec![0.0; OVERLAP_SIZE],
             mem_preemph: 0.0,
-            prev_if: vec![KissFftCpx::default(); PITCH_IF_MAX_FREQ],
+            prev_if: vec![Complex32::default(); PITCH_IF_MAX_FREQ],
             if_features: vec![0.0; PITCH_IF_FEATURES],
             xcorr_features: vec![0.0; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD],
             dnn_pitch: 0.0,
@@ -112,7 +113,7 @@ impl FeatureExtractor {
     /// Compute spectral features from input, FFT, and band energy.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:frame_analysis
-    fn analyze_frame(&mut self, x_out: &mut [KissFftCpx], ex: &mut [f32], input: &[f32]) {
+    fn analyze_frame(&mut self, x_out: &mut [Complex32], ex: &mut [f32], input: &[f32]) {
         let mut x = [0.0f32; WINDOW_SIZE];
         x[..OVERLAP_SIZE].copy_from_slice(&self.analysis_mem);
         x[OVERLAP_SIZE..OVERLAP_SIZE + FRAME_SIZE].copy_from_slice(&input[..FRAME_SIZE]);
@@ -131,7 +132,7 @@ impl FeatureExtractor {
         aligned_in[..TRAINING_OFFSET]
             .copy_from_slice(&self.analysis_mem[OVERLAP_SIZE - TRAINING_OFFSET..OVERLAP_SIZE]);
 
-        let mut x_fft = [KissFftCpx::ZERO; FREQ_SIZE];
+        let mut x_fft = [Complex32::ZERO; FREQ_SIZE];
         let mut ex = [0.0f32; NB_BANDS];
         self.analyze_frame(&mut x_fft, &mut ex, input);
 
@@ -195,7 +196,7 @@ impl FeatureExtractor {
         self.pitch_mem
             .copy_from_slice(&aligned_in[FRAME_SIZE - LPC_ORDER..FRAME_SIZE]);
 
-        celt_fir_c(
+        fir(
             &x,
             &self.lpc,
             &mut self.lp_buf[PITCH_MAX_PERIOD..PITCH_MAX_PERIOD + FRAME_SIZE],
@@ -226,7 +227,7 @@ impl FeatureExtractor {
 
         // Pitch cross-correlation, normalized in place
         let buf = &self.exc_buf;
-        celt_pitch_xcorr(
+        pitch_xcorr(
             &buf[PITCH_MAX_PERIOD..PITCH_MAX_PERIOD + FRAME_SIZE],
             buf,
             &mut self.xcorr_features,
@@ -234,13 +235,13 @@ impl FeatureExtractor {
             arch,
         );
 
-        let ener0 = celt_inner_prod(
+        let ener0 = inner_prod(
             &buf[PITCH_MAX_PERIOD..],
             &buf[PITCH_MAX_PERIOD..],
             FRAME_SIZE,
             arch,
         );
-        let mut ener1: f64 = f64::from(celt_inner_prod(buf, buf, FRAME_SIZE, arch));
+        let mut ener1: f64 = f64::from(inner_prod(buf, buf, FRAME_SIZE, arch));
 
         for (i, xcorr_i) in self.xcorr_features.iter_mut().enumerate() {
             // Upstream adds 1 in float before adding the double `ener1`.
@@ -261,20 +262,20 @@ impl FeatureExtractor {
         .floor() as i32;
 
         // Frame correlation
-        let xx = celt_inner_prod(
+        let xx = inner_prod(
             &self.lp_buf[PITCH_MAX_PERIOD..],
             &self.lp_buf[PITCH_MAX_PERIOD..],
             FRAME_SIZE,
             arch,
         );
         let pitch_u = pitch as usize;
-        let yy = celt_inner_prod(
+        let yy = inner_prod(
             &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
             &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
             FRAME_SIZE,
             arch,
         );
-        let xy = celt_inner_prod(
+        let xy = inner_prod(
             &self.lp_buf[PITCH_MAX_PERIOD..],
             &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
             FRAME_SIZE,
@@ -344,5 +345,5 @@ fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 
     reason = "keeps the C literals"
 )]
 fn log10_approx(x: f32) -> f32 {
-    0.30102999566 * celt_log2(x)
+    0.30102999566 * log2(x)
 }

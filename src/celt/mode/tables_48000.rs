@@ -92,13 +92,13 @@ pub(crate) static CACHE_CAPS50: [u8; 168] = [
 
 macro_rules! c {
     ($re:literal, $im:literal) => {
-        KissTwiddleCpx::new($re, $im)
+        Complex32::new($re, $im)
     };
 }
 
 #[allow(clippy::approx_constant, clippy::excessive_precision, reason = "keeps the C literals")]
 #[rustfmt::skip]
-static FFT_TWIDDLES48000_960: [KissTwiddleCpx; 480] = [
+static FFT_TWIDDLES48000_960: [Complex32; 480] = [
     c!(1.0000000, -0.0000000), c!(0.99991433, -0.013089596),
     c!(0.99965732, -0.026176948), c!(0.99922904, -0.039259816),
     c!(0.99862953, -0.052335956), c!(0.99785892, -0.065403129),
@@ -412,7 +412,7 @@ static FFT_BITREV60: [i16; 60] = [
     2, 14, 26, 38, 50, 6, 18, 30, 42, 54, 10, 22, 34, 46, 58,
     3, 15, 27, 39, 51, 7, 19, 31, 43, 55, 11, 23, 35, 47, 59,
 ];
-static FFT_STATE48000_960_0: KissFftState<'_> = KissFftState {
+static FFT_STATE48000_960_0: FftState<'_> = FftState {
     nfft: 480,
     scale: 0.0020833334,
     shift: -1,
@@ -429,7 +429,7 @@ static FFT_STATE48000_960_0: KissFftState<'_> = KissFftState {
     bitrev: &FFT_BITREV480,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-static FFT_STATE48000_960_1: KissFftState<'_> = KissFftState {
+static FFT_STATE48000_960_1: FftState<'_> = FftState {
     nfft: 240,
     scale: 0.004166667,
     shift: 1,
@@ -446,7 +446,7 @@ static FFT_STATE48000_960_1: KissFftState<'_> = KissFftState {
     bitrev: &FFT_BITREV240,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-static FFT_STATE48000_960_2: KissFftState<'_> = KissFftState {
+static FFT_STATE48000_960_2: FftState<'_> = FftState {
     nfft: 120,
     scale: 0.008333334,
     shift: 2,
@@ -463,7 +463,7 @@ static FFT_STATE48000_960_2: KissFftState<'_> = KissFftState {
     bitrev: &FFT_BITREV120,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-static FFT_STATE48000_960_3: KissFftState<'_> = KissFftState {
+static FFT_STATE48000_960_3: FftState<'_> = FftState {
     nfft: 60,
     scale: 0.016666667,
     shift: 3,
@@ -852,13 +852,13 @@ static MDCT_TWIDDLES960: [&[f32]; 4] = [
         -0.99186670, -0.99485864, -0.99716875, -0.99879546, -0.99973764,
     ],
 ];
-pub(crate) static MODE48000_960_120: OpusCustomMode = OpusCustomMode {
+pub(crate) static MODE48000_960_120: CustomMode = CustomMode {
     fs: 48000,
     overlap: 120,
     nb_ebands: 21,
     eff_ebands: 21,
     preemph: [0.850_006_1_f32, 0.0000000f32, 1.0000000f32, 1.0000000f32],
-    e_bands: &EBAND5MS,
+    ebands: &EBAND5MS,
     max_lm: 3,
     nb_short_mdcts: 8,
     short_mdct_size: 120,
@@ -866,7 +866,7 @@ pub(crate) static MODE48000_960_120: OpusCustomMode = OpusCustomMode {
     alloc_vectors: &BAND_ALLOCATION,
     log_n: &LOG_N400,
     window: &WINDOW120,
-    mdct: MdctLookup {
+    mdct: Mdct {
         n: 1920,
         maxshift: 3,
         kfft: [
@@ -894,12 +894,14 @@ pub(crate) static MODE48000_960_120: OpusCustomMode = OpusCustomMode {
     },
 };
 #[cfg(not(feature = "qext"))]
-pub(crate) static STATIC_MODE_LIST: [&OpusCustomMode; 1] = [&MODE48000_960_120];
+pub(crate) static STATIC_MODE_LIST: [&CustomMode; 1] = [&MODE48000_960_120];
+
+use num_complex::Complex32;
 
 use crate::celt::{
-    fft::{KissFftState, KissTwiddleCpx},
-    mdct::MdctLookup,
+    fft::FftState,
+    mdct::Mdct,
     mode::{
-        BAND_ALLOCATION, EBAND5MS, OpusCustomMode, PULSE_SEARCH_LEN, PulseCache, compute_midpoints,
+        BAND_ALLOCATION, CustomMode, EBAND5MS, PULSE_SEARCH_LEN, PulseCache, compute_midpoints,
     },
 };
