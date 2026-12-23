@@ -149,7 +149,7 @@ use crate::{
 
 /// Upstream C: silk/NSQ.c:silk_NSQ_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-#[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining both quantizers costs 2 percent.
+#[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
 pub(crate) fn silk_nsq(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
