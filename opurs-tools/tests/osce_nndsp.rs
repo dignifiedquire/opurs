@@ -239,16 +239,14 @@ fn rust_adacomb(lace: &Lace, num_frames: usize, seed: u32) -> Vec<f32> {
 
     for _ in 0..num_frames {
         let features: Vec<f32> = (0..feature_dim).map(|_| prng.next_float() * 0.1).collect();
-        let x_in: Vec<f32> = (0..frame_size).map(|_| prng.next_float() * 0.5).collect();
+        let mut x: Vec<f32> = (0..frame_size).map(|_| prng.next_float() * 0.5).collect();
         let pitch_lag = {
             let v = prng.next_float() * 32768.0 + 32768.0;
             LACE_CF1_KERNEL_SIZE as i32 + ((v as u32) % (250 - LACE_CF1_KERNEL_SIZE as u32)) as i32
         };
 
-        let mut x_out = vec![0.0f32; frame_size];
         state.process_frame(
-            &mut x_out,
-            &x_in,
+            &mut x,
             &features,
             &lace.layers.cf1_kernel,
             &lace.layers.cf1_gain,
@@ -265,7 +263,7 @@ fn rust_adacomb(lace: &Lace, num_frames: usize, seed: u32) -> Vec<f32> {
             &lace.window,
             arch,
         );
-        all_out.extend_from_slice(&x_out);
+        all_out.extend_from_slice(&x);
     }
     all_out
 }
@@ -281,12 +279,10 @@ fn rust_adashape(nolace: &NoLace, num_frames: usize, seed: u32) -> Vec<f32> {
 
     for _ in 0..num_frames {
         let features: Vec<f32> = (0..feature_dim).map(|_| prng.next_float() * 0.1).collect();
-        let x_in: Vec<f32> = (0..frame_size).map(|_| prng.next_float() * 0.5).collect();
+        let mut x: Vec<f32> = (0..frame_size).map(|_| prng.next_float() * 0.5).collect();
 
-        let mut x_out = vec![0.0f32; frame_size];
         state.process_frame(
-            &mut x_out,
-            &x_in,
+            &mut x,
             &features,
             &nolace.layers.tdshape1_alpha1_f,
             &nolace.layers.tdshape1_alpha1_t,
@@ -297,7 +293,7 @@ fn rust_adashape(nolace: &NoLace, num_frames: usize, seed: u32) -> Vec<f32> {
             1,
             arch,
         );
-        all_out.extend_from_slice(&x_out);
+        all_out.extend_from_slice(&x);
     }
     all_out
 }
@@ -615,8 +611,8 @@ fn test_tanh_approx() {
     // SAFETY: C writes 2 floats, the length of `c_tanh`.
     unsafe { libopus_sys::osce_test_tanh_approx(c_tanh.as_mut_ptr(), exact_val) };
     // A full vector holds the value of C's `tanh_approx`. The tail of `vec_tanh` differs on aarch64.
-    let mut rust_tanh = [0.0f32; 8];
-    vec_tanh(&mut rust_tanh, &[exact_val; 8], arch);
+    let mut rust_tanh = [exact_val; 8];
+    vec_tanh(&mut rust_tanh, arch);
     let rust_tanh = rust_tanh[0];
 
     assert_eq!(
@@ -726,8 +722,8 @@ fn test_compute_activation_softmax_tiers_match_c() {
             );
         };
 
-        let mut rust_out = vec![0.0f32; n];
-        compute_activation(&mut rust_out, &input, n, ACTIVATION_SOFTMAX, arch);
+        let mut rust_out = input.clone();
+        compute_activation(&mut rust_out, ACTIVATION_SOFTMAX, arch);
 
         let label = format!("compute_activation_softmax_tier_{name}");
         compare_outputs(&label, &rust_out, &c_out);
@@ -752,8 +748,8 @@ fn test_compute_activation_exp_arch_tiers_match_c() {
         } as usize;
         assert_eq!(c_n, n);
 
-        let mut rust_out = vec![0.0f32; n];
-        compute_activation(&mut rust_out, &input, n, ACTIVATION_EXP, arch);
+        let mut rust_out = input.clone();
+        compute_activation(&mut rust_out, ACTIVATION_EXP, arch);
 
         let label = format!("compute_activation_exp_arch_tier_{name}");
         compare_outputs(&label, &rust_out, &c_out);
@@ -892,8 +888,8 @@ fn test_compute_activation_edge_inputs_tiers_match_c() {
                 );
             };
 
-            let mut rust_out = vec![0.0f32; n];
-            compute_activation(&mut rust_out, &input, n, activation, arch);
+            let mut rust_out = input.clone();
+            compute_activation(&mut rust_out, activation, arch);
 
             let label = format!("compute_activation_{activation}_edge_inputs_tier_{name}");
             compare_outputs(&label, &rust_out, &c_out);

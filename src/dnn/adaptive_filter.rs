@@ -22,6 +22,8 @@ pub const ADACOMB_MAX_FRAME_SIZE: usize = 80;
 
 pub(crate) const ADASHAPE_MAX_INPUT_DIM: usize = 512;
 pub(crate) const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
+/// The most inputs of a layer: 160 features, 20 envelope values and their mean.
+const ADASHAPE_MAX_LAYER_INPUTS: usize = 181;
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 const TENV_EPSILON: f32 = 1.52587890625e-05f32;
 
@@ -82,18 +84,7 @@ impl AdaConvState {
         output_buffer.fill(0.0);
         let mut kernel_buffer = [0.0f32;
             ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS];
-        let mut input_buffer = [0.0f32;
-            ADACONV_MAX_INPUT_CHANNELS * (ADACONV_MAX_FRAME_SIZE + ADACONV_MAX_KERNEL_SIZE)];
         let mut gain_buffer = [0.0f32; ADACONV_MAX_OUTPUT_CHANNELS];
-
-        // Prepare input: history + new samples per channel
-        for i_in in 0..in_channels {
-            let base = i_in * (kernel_size + frame_size);
-            input_buffer[base..base + kernel_size]
-                .copy_from_slice(&self.history[i_in * kernel_size..(i_in + 1) * kernel_size]);
-            input_buffer[base + kernel_size..base + kernel_size + frame_size]
-                .copy_from_slice(&x_in[frame_size * i_in..frame_size * (i_in + 1)]);
-        }
 
         // Calculate new kernel and gain
         kernel_layer.compute_dense(&mut kernel_buffer, features, ACTIVATION_LINEAR, arch);
@@ -107,37 +98,43 @@ impl AdaConvState {
             &gain_buffer,
         );
 
-        // Calculate overlapping part using kernel from last frame + crossfade with new kernel
-        for i_out in 0..out_channels {
-            for i_in in 0..in_channels {
+        // C copies all channels first. Each output still adds up the input channels in order.
+        let mut input_buffer = [0.0f32; ADACONV_MAX_FRAME_SIZE + ADACONV_MAX_KERNEL_SIZE];
+        let mut channel_buffer0 = [0.0f32; ADACONV_MAX_OVERLAP_SIZE];
+        let mut channel_buffer1 = [0.0f32; ADACONV_MAX_FRAME_SIZE];
+        for i_in in 0..in_channels {
+            let x_in = &x_in[frame_size * i_in..frame_size * (i_in + 1)];
+            let history = &mut self.history[kernel_size * i_in..kernel_size * (i_in + 1)];
+            input_buffer[..kernel_size].copy_from_slice(history);
+            input_buffer[kernel_size..kernel_size + frame_size].copy_from_slice(x_in);
+            history.copy_from_slice(&x_in[frame_size - kernel_size..]);
+            let input = &input_buffer[kernel_size - left_padding..];
+
+            for i_out in 0..out_channels {
                 let mut kernel0 = [0.0f32; ADACONV_MAX_KERNEL_SIZE];
                 let mut kernel1 = [0.0f32; ADACONV_MAX_KERNEL_SIZE];
-                let mut channel_buffer0 = [0.0f32; ADACONV_MAX_OVERLAP_SIZE];
-                let mut channel_buffer1 = [0.0f32; ADACONV_MAX_FRAME_SIZE];
-
                 let k0_start = kernel_index!(i_out, i_in, 0, in_channels, kernel_size);
                 kernel0[..kernel_size]
                     .copy_from_slice(&self.last_kernel[k0_start..k0_start + kernel_size]);
                 kernel1[..kernel_size]
                     .copy_from_slice(&kernel_buffer[k0_start..k0_start + kernel_size]);
 
-                let p_base = i_in * (frame_size + kernel_size) + kernel_size;
-                let p_start = p_base - left_padding;
                 celt_pitch_xcorr(
-                    &kernel0[..ADACONV_MAX_KERNEL_SIZE],
-                    &input_buffer[p_start..],
+                    &kernel0,
+                    input,
                     &mut channel_buffer0[..overlap_size],
                     ADACONV_MAX_KERNEL_SIZE,
                     arch,
                 );
                 celt_pitch_xcorr(
-                    &kernel1[..ADACONV_MAX_KERNEL_SIZE],
-                    &input_buffer[p_start..],
+                    &kernel1,
+                    input,
                     &mut channel_buffer1[..frame_size],
                     ADACONV_MAX_KERNEL_SIZE,
                     arch,
                 );
 
+                // Crossfade from the last kernel to the new one
                 for i in 0..overlap_size {
                     // C uses two separate += to match FP rounding order
                     output_buffer[i + i_out * frame_size] += window[i] * channel_buffer0[i];
@@ -149,14 +146,6 @@ impl AdaConvState {
             }
         }
 
-        // Buffer update
-        for i_in in 0..in_channels {
-            let p_base = i_in * (frame_size + kernel_size) + kernel_size;
-            let src_start = p_base + frame_size - kernel_size;
-            let hist_start = i_in * kernel_size;
-            self.history[hist_start..hist_start + kernel_size]
-                .copy_from_slice(&input_buffer[src_start..src_start + kernel_size]);
-        }
         self.last_kernel[..kernel_size * in_channels * out_channels]
             .copy_from_slice(&kernel_buffer[..kernel_size * in_channels * out_channels]);
     }
@@ -188,14 +177,13 @@ impl AdaCombState {
         last_pitch_lag: 0,
     };
 
-    /// Adaptive comb filter.
+    /// Applies the adaptive comb filter to `x[..frame_size]` in place.
     ///
     /// Upstream C: dnn/nndsp.c:adacomb_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub fn process_frame(
         &mut self,
-        x_out: &mut [f32],
-        x_in: &[f32],
+        x: &mut [f32],
         features: &[f32],
         kernel_layer: &LinearLayer,
         gain_layer: &LinearLayer,
@@ -212,7 +200,7 @@ impl AdaCombState {
         window: &[f32],
         arch: Arch,
     ) {
-        let mut output_buffer = [0.0f32; ADACOMB_MAX_FRAME_SIZE];
+        let output_buffer = &mut x[..frame_size];
         let mut output_buffer_last = [0.0f32; ADACOMB_MAX_FRAME_SIZE];
         let mut kernel_buffer = [0.0f32; ADACOMB_MAX_KERNEL_SIZE];
         let mut input_buffer =
@@ -221,7 +209,7 @@ impl AdaCombState {
         // Prepare input buffer
         let hist_len = kernel_size + ADACOMB_MAX_LAG;
         input_buffer[..hist_len].copy_from_slice(&self.history[..hist_len]);
-        input_buffer[hist_len..hist_len + frame_size].copy_from_slice(&x_in[..frame_size]);
+        input_buffer[hist_len..hist_len + frame_size].copy_from_slice(output_buffer);
         let p_offset = kernel_size + ADACOMB_MAX_LAG; // p_input = input_buffer + p_offset
 
         // Calculate new kernel and gain
@@ -262,7 +250,7 @@ impl AdaCombState {
         celt_pitch_xcorr(
             &kernel[..ADACOMB_MAX_KERNEL_SIZE],
             &input_buffer[xcorr_start..],
-            &mut output_buffer[..frame_size],
+            output_buffer,
             ADACOMB_MAX_KERNEL_SIZE,
             arch,
         );
@@ -284,8 +272,6 @@ impl AdaCombState {
         for i in overlap_size..frame_size {
             output_buffer[i] = global_gain * (output_buffer[i] + input_buffer[p_offset + i]);
         }
-
-        x_out[..frame_size].copy_from_slice(&output_buffer[..frame_size]);
 
         // Buffer update
         self.last_kernel[..kernel_size].copy_from_slice(&kernel_buffer[..kernel_size]);
@@ -324,14 +310,13 @@ impl AdaShapeState {
         interpolate_state: [0.0],
     };
 
-    /// Adaptive shaping filter.
+    /// Applies the adaptive shaping filter to `x[..frame_size]` in place.
     ///
     /// Upstream C: dnn/nndsp.c:adashape_process_frame
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub fn process_frame(
         &mut self,
-        x_out: &mut [f32],
-        x_in: &[f32],
+        x: &mut [f32],
         features: &[f32],
         alpha1f: &LinearLayer,
         alpha1t: &LinearLayer,
@@ -347,9 +332,8 @@ impl AdaShapeState {
         let hidden_dim = frame_size / interpolate_k;
         let tenv_size = frame_size / avg_pool_k;
         let f = 1.0f32 / avg_pool_k as f32;
-        debug_assert!(feature_dim + tenv_size + 1 < ADASHAPE_MAX_INPUT_DIM);
 
-        let mut in_buffer = [0.0f32; ADASHAPE_MAX_INPUT_DIM + ADASHAPE_MAX_FRAME_SIZE];
+        let mut in_buffer = [0.0f32; ADASHAPE_MAX_LAYER_INPUTS];
         let mut out_buffer = [0.0f32; ADASHAPE_MAX_FRAME_SIZE];
         let mut tmp_buffer = [0.0f32; ADASHAPE_MAX_FRAME_SIZE];
 
@@ -361,7 +345,7 @@ impl AdaShapeState {
         let mut mean = 0.0f32;
         for (i, tenv_i) in tenv.iter_mut().enumerate().take(tenv_size) {
             for k in 0..avg_pool_k {
-                *tenv_i += x_in[i * avg_pool_k + k].abs();
+                *tenv_i += x[i * avg_pool_k + k].abs();
             }
             *tenv_i = celt_log(*tenv_i * f + TENV_EPSILON);
             mean += *tenv_i;
@@ -421,10 +405,9 @@ impl AdaShapeState {
         }
 
         // Shape signal
-        let exp_in = out_buffer;
-        compute_activation(&mut out_buffer, &exp_in, frame_size, ACTIVATION_EXP, arch);
+        compute_activation(&mut out_buffer[..frame_size], ACTIVATION_EXP, arch);
         for i in 0..frame_size {
-            x_out[i] = out_buffer[i] * x_in[i];
+            x[i] *= out_buffer[i];
         }
     }
 }

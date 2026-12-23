@@ -324,91 +324,79 @@ pub(super) fn exp_approx_sse2(x: f32) -> f32 {
 /// AVX2 batch tanh approximation.
 /// Port of `vec_avx.h:vec_tanh` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub(super) fn vec_tanh_avx2(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(8);
-    let mut ys = y[..n].chunks_exact_mut(8);
-    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
-        storeu_ps256(yw, 0, tanh8_approx(loadu_ps256(xw, 0)));
+pub(super) fn vec_tanh_avx2(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(8);
+    for chunk in chunks.by_ref() {
+        storeu_ps256(chunk, 0, tanh8_approx(loadu_ps256(chunk, 0)));
     }
     // Scalar tail: use broadcast-and-extract to match C's vec_avx.h which
     // redefines tanh_approx to use tanh8_approx (with _mm256_rcp_ps).
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = tanh_approx_avx2(xi);
+    for v in chunks.into_remainder() {
+        *v = tanh_approx_avx2(*v);
     }
 }
 
 /// AVX2 batch sigmoid approximation.
 /// Port of `vec_avx.h:vec_sigmoid` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub(super) fn vec_sigmoid_avx2(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(8);
-    let mut ys = y[..n].chunks_exact_mut(8);
-    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
-        storeu_ps256(yw, 0, sigmoid8_approx(loadu_ps256(xw, 0)));
+pub(super) fn vec_sigmoid_avx2(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(8);
+    for chunk in chunks.by_ref() {
+        storeu_ps256(chunk, 0, sigmoid8_approx(loadu_ps256(chunk, 0)));
     }
     // Scalar tail: use broadcast-and-extract to match C's vec_avx.h.
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = sigmoid_approx_avx2(xi);
+    for v in chunks.into_remainder() {
+        *v = sigmoid_approx_avx2(*v);
     }
 }
 
 /// SSE2 batch tanh approximation. Port of non-AVX `vec_avx.h:vec_tanh`.
 #[target_feature(enable = "sse2")]
-pub(super) fn vec_tanh_sse2(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
-        storeu_ps(yw, 0, tanh4_approx_sse2(loadu_ps(xw, 0)));
+pub(super) fn vec_tanh_sse2(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        storeu_ps(chunk, 0, tanh4_approx_sse2(loadu_ps(chunk, 0)));
     }
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = tanh_approx_sse2(xi);
+    for v in chunks.into_remainder() {
+        *v = tanh_approx_sse2(*v);
     }
 }
 
 /// SSE2 batch sigmoid approximation. Port of non-AVX `vec_avx.h:vec_sigmoid`.
 #[target_feature(enable = "sse2")]
-pub(super) fn vec_sigmoid_sse2(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
-        storeu_ps(yw, 0, sigmoid4_approx_sse2(loadu_ps(xw, 0)));
+pub(super) fn vec_sigmoid_sse2(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        storeu_ps(chunk, 0, sigmoid4_approx_sse2(loadu_ps(chunk, 0)));
     }
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = sigmoid_approx_sse2(xi);
+    for v in chunks.into_remainder() {
+        *v = sigmoid_approx_sse2(*v);
     }
 }
 
 /// AVX2 batch softmax (unnormalized exp).
 /// Port of `vec_avx.h:softmax`.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub(super) fn softmax_avx2(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(8);
-    let mut ys = y[..n].chunks_exact_mut(8);
-    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
-        storeu_ps256(yw, 0, exp8_approx(loadu_ps256(xw, 0)));
+pub(super) fn softmax_avx2(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(8);
+    for chunk in chunks.by_ref() {
+        storeu_ps256(chunk, 0, exp8_approx(loadu_ps256(chunk, 0)));
     }
     // Scalar tail: use broadcast-and-extract to match C's vec_avx.h.
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = exp_approx_avx2(xi);
+    for v in chunks.into_remainder() {
+        *v = exp_approx_avx2(*v);
     }
 }
 
 /// SSE2 batch softmax (unnormalized exp). Port of non-AVX `vec_avx.h:softmax`.
 #[target_feature(enable = "sse2")]
-pub(super) fn softmax_sse2(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (xw, yw) in xs.by_ref().zip(ys.by_ref()) {
-        storeu_ps(yw, 0, exp4_approx_sse2(loadu_ps(xw, 0)));
+pub(super) fn softmax_sse2(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        storeu_ps(chunk, 0, exp4_approx_sse2(loadu_ps(chunk, 0)));
     }
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = exp_approx_sse2(xi);
+    for v in chunks.into_remainder() {
+        *v = exp_approx_sse2(*v);
     }
 }
 
