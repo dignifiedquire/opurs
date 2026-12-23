@@ -13,7 +13,6 @@ use super::{
     burg::burg_analysis,
     spectrum_tables::{DCT_TABLE, HALF_WINDOW, kfft},
 };
-use crate::celt::fft::opus_fft_impl;
 
 // --- Constants ---
 
@@ -76,7 +75,7 @@ pub(crate) fn forward_transform(out: &mut [Complex32], input: &[f32]) {
     for (i, &rev) in fft_state.bitrev.iter().enumerate() {
         y[rev as usize] = fft_state.scale * Complex32::new(input[i], 0.0);
     }
-    opus_fft_impl(&fft_state, &mut y);
+    fft_state.transform_in_place(&mut y);
     out[..FREQ_SIZE].copy_from_slice(&y[..FREQ_SIZE]);
 }
 
@@ -96,7 +95,7 @@ pub(crate) fn inverse_transform(out: &mut [f32], input: &[Complex32]) {
         };
         y[rev as usize] = fft_state.scale * x;
     }
-    opus_fft_impl(&fft_state, &mut y);
+    fft_state.transform_in_place(&mut y);
     // Output in reverse order for IFFT
     out[0] = WINDOW_SIZE as f32 * y[0].re;
     for i in 1..WINDOW_SIZE {

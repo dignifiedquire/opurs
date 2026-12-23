@@ -92,12 +92,12 @@ pub use crate::{
         bands::SPREAD_NORMAL,
         comb_filter::{comb_filter, comb_filter_const_scalar},
         energy_quantizer::E_PROB_MODEL,
-        fft::{FftState, opus_fft_c, opus_fft_impl},
+        fft::FftState,
         float_cast::{float2int16, float2int16_slice},
         laplace::{LAPLACE_MINP, LAPLACE_NMIN, ec_laplace_decode, ec_laplace_encode},
         math::{atan2p_norm, cos_norm2, exp2, log2, sqrt},
-        mdct::{Mdct, mdct_backward, mdct_forward},
-        mode::{CustomMode, opus_custom_mode_create},
+        mdct::Mdct,
+        mode::CustomMode,
         pitch::{
             dual_inner_prod, inner_prod, inner_prod_scalar, pitch_downsample, pitch_search,
             pitch_xcorr, pitch_xcorr_scalar, remove_doubling, xcorr_kernel, xcorr_kernel_scalar,
@@ -174,7 +174,7 @@ pub mod hot_functions {
 
     use crate::{
         arch::{Arch, opus_select_arch},
-        celt::{encoder, encoder::Encoder, prefilter, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
+        celt::{encoder, encoder::Encoder, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
     };
     pub use crate::{
         celt::{
@@ -229,8 +229,7 @@ pub mod hot_functions {
             let analysis = encoder.analysis;
             let mut scratch = mem::take(&mut encoder.scratch);
             let (mut pitch, mut gain, mut quantized_gain) = (0, 0.0, 0);
-            prefilter::run_prefilter(
-                encoder,
+            encoder.run_prefilter(
                 frame,
                 encoder.channels,
                 n,
