@@ -605,9 +605,7 @@ fn encode_latents(
         xq[i] = x[i] * f32::from(scale[i]) * (1.0 / 256.0);
         deadzone[i] = xq[i] / (delta + eps);
     }
-    let mut input_copy = [0.0f32; MAX_DIM];
-    input_copy[..dim].copy_from_slice(deadzone);
-    compute_activation(deadzone, &input_copy[..dim], dim, ACTIVATION_TANH, arch);
+    compute_activation(deadzone, ACTIVATION_TANH, arch);
     for i in 0..dim {
         let delta = f32::from(dzone[i]) * (1.0 / 256.0);
         xq[i] -= delta * deadzone[i];

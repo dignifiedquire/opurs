@@ -160,50 +160,44 @@ pub(super) fn exp_approx_neon(x: f32) -> f32 {
 /// NEON batch tanh approximation.
 /// Port of `vec_neon.h:vec_tanh`.
 #[target_feature(enable = "neon")]
-pub(super) fn vec_tanh_neon(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
-        st1q_f32(y4, 0, tanh4_approx(ld1q_f32(x4, 0)));
+pub(super) fn vec_tanh_neon(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        st1q_f32(chunk, 0, tanh4_approx(ld1q_f32(chunk, 0)));
     }
     // Scalar tail: C uses lpcnet_exp (NEON version) based formula
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        let ex2 = exp_approx_neon(2.0 * xi);
-        *yi = (ex2 - 1.0) / (ex2 + 1.0);
+    for v in chunks.into_remainder() {
+        let ex2 = exp_approx_neon(2.0 * *v);
+        *v = (ex2 - 1.0) / (ex2 + 1.0);
     }
 }
 
 /// NEON batch sigmoid approximation.
 /// Port of `vec_neon.h:vec_sigmoid`.
 #[target_feature(enable = "neon")]
-pub(super) fn vec_sigmoid_neon(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
-        st1q_f32(y4, 0, sigmoid4_approx(ld1q_f32(x4, 0)));
+pub(super) fn vec_sigmoid_neon(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        st1q_f32(chunk, 0, sigmoid4_approx(ld1q_f32(chunk, 0)));
     }
     // Scalar tail: C uses lpcnet_exp (NEON version) based formula
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        let ex = exp_approx_neon(xi);
-        *yi = ex / (ex + 1.0);
+    for v in chunks.into_remainder() {
+        let ex = exp_approx_neon(*v);
+        *v = ex / (ex + 1.0);
     }
 }
 
 /// NEON batch softmax (unnormalized exp).
 /// Port of `vec_neon.h:softmax`.
 #[target_feature(enable = "neon")]
-pub(super) fn softmax_neon(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    let mut xs = x[..n].chunks_exact(4);
-    let mut ys = y[..n].chunks_exact_mut(4);
-    for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
-        st1q_f32(y4, 0, exp4_approx(ld1q_f32(x4, 0)));
+pub(super) fn softmax_neon(x: &mut [f32]) {
+    let mut chunks = x.chunks_exact_mut(4);
+    for chunk in chunks.by_ref() {
+        st1q_f32(chunk, 0, exp4_approx(ld1q_f32(chunk, 0)));
     }
     // Scalar tail: use `exp_approx_neon` for consistency
-    for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = exp_approx_neon(xi);
+    for v in chunks.into_remainder() {
+        *v = exp_approx_neon(*v);
     }
 }
 

@@ -41,7 +41,8 @@ fn bench_vec_tanh(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                vec_tanh_scalar(&mut y, black_box(&x));
+                y.copy_from_slice(black_box(&x));
+                vec_tanh_scalar(&mut y);
                 black_box(&y);
             });
         });
@@ -49,7 +50,8 @@ fn bench_vec_tanh(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                vec_tanh(&mut y, black_box(&x), arch);
+                y.copy_from_slice(black_box(&x));
+                vec_tanh(&mut y, arch);
                 black_box(&y);
             });
         });
@@ -66,7 +68,8 @@ fn bench_vec_sigmoid(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                vec_sigmoid_scalar(&mut y, black_box(&x));
+                y.copy_from_slice(black_box(&x));
+                vec_sigmoid_scalar(&mut y);
                 black_box(&y);
             });
         });
@@ -74,7 +77,8 @@ fn bench_vec_sigmoid(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                vec_sigmoid(&mut y, black_box(&x), arch);
+                y.copy_from_slice(black_box(&x));
+                vec_sigmoid(&mut y, arch);
                 black_box(&y);
             });
         });
@@ -91,7 +95,8 @@ fn bench_softmax(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                softmax_scalar(&mut y, black_box(&x));
+                y.copy_from_slice(black_box(&x));
+                softmax_scalar(&mut y);
                 black_box(&y);
             });
         });
@@ -99,7 +104,8 @@ fn bench_softmax(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             let mut y = vec![0.0f32; n];
             b.iter(|| {
-                softmax(&mut y, black_box(&x), arch);
+                y.copy_from_slice(black_box(&x));
+                softmax(&mut y, arch);
                 black_box(&y);
             });
         });

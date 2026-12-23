@@ -24,8 +24,8 @@ pub(crate) const OSCE_BWE_OUTPUT_DELAY: usize = 21;
 pub(crate) const BBWENET_FEATURE_DIM: usize = 114;
 pub(crate) const BBWENET_FRAME_SIZE16: usize = 80;
 pub(crate) const BBWENET_COND_DIM: usize = 128;
-/// Floats in each of BBWENet's two working buffers.
-const BBWENET_BUFFER_SIZE: usize = 3 * 3 * 4 * 3 * BBWENET_FRAME_SIZE16;
+/// Floats in each of BBWENet's two working buffers: 3 channels of 4 subframes at 48 kHz.
+const BBWENET_BUFFER_SIZE: usize = 3 * 4 * 3 * BBWENET_FRAME_SIZE16;
 /// Floats in the scratch of [`BbweNetState::run_feature_net`].
 const BBWE_FNET_SCRATCH_SIZE: usize = 2 * 4 * BBWENET_FNET_GRU_STATE_SIZE;
 /// Floats in the scratch of [`BbweNetState::process_frames`].
@@ -436,12 +436,9 @@ impl BbweNetState {
                     + i_ch * BBWENET_AF1_FRAME_SIZE;
                 let dst_offset = i_sub * BBWENET_TDSHAPE1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS
                     + i_ch * BBWENET_TDSHAPE1_FRAME_SIZE;
-                // Need temporary buffer since x_buffer1 is the source
-                let mut src = [0.0f32; BBWENET_AF1_FRAME_SIZE];
-                src.copy_from_slice(&x_buffer1[src_offset..src_offset + BBWENET_AF1_FRAME_SIZE]);
                 self.resampler_state[i_ch].upsample_2x(
                     &mut x_buffer2[dst_offset..dst_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-                    &src,
+                    &x_buffer1[src_offset..src_offset + BBWENET_AF1_FRAME_SIZE],
                     BBWENET_AF1_FRAME_SIZE,
                 );
             }
@@ -450,14 +447,8 @@ impl BbweNetState {
             let shape_offset = i_sub * BBWENET_AF1_OUT_CHANNELS * BBWENET_TDSHAPE1_FRAME_SIZE
                 + BBWENET_TDSHAPE1_FRAME_SIZE;
             let feat_offset = i_sub * BBWENET_COND_DIM;
-            // Need to copy x_in for in-place processing
-            let mut shape_in = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE];
-            shape_in.copy_from_slice(
-                &x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-            );
             self.tdshape1_state.process_frame(
                 &mut x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-                &shape_in,
                 &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
                 &model.layers.tdshape1_alpha1_f,
                 &model.layers.tdshape1_alpha1_t,
@@ -515,13 +506,9 @@ impl BbweNetState {
                     + i_ch * BBWENET_TDSHAPE1_FRAME_SIZE;
                 let dst_offset = i_sub * BBWENET_AF3_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS
                     + i_ch * BBWENET_TDSHAPE2_FRAME_SIZE;
-                let mut src = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE];
-                src.copy_from_slice(
-                    &x_buffer1[src_offset..src_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-                );
                 self.resampler_state[i_ch].interpolate_3_2(
                     &mut x_buffer2[dst_offset..dst_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
-                    &src,
+                    &x_buffer1[src_offset..src_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
                     BBWENET_TDSHAPE1_FRAME_SIZE,
                 );
             }
@@ -530,13 +517,8 @@ impl BbweNetState {
             let shape_offset = i_sub * BBWENET_AF2_OUT_CHANNELS * BBWENET_TDSHAPE2_FRAME_SIZE
                 + BBWENET_TDSHAPE2_FRAME_SIZE;
             let feat_offset = i_sub * BBWENET_COND_DIM;
-            let mut shape_in = [0.0f32; BBWENET_TDSHAPE2_FRAME_SIZE];
-            shape_in.copy_from_slice(
-                &x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
-            );
             self.tdshape2_state.process_frame(
                 &mut x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
-                &shape_in,
                 &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
                 &model.layers.tdshape2_alpha1_f,
                 &model.layers.tdshape2_alpha1_t,
