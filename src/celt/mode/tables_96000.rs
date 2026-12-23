@@ -1540,7 +1540,7 @@ pub(crate) static MODE96000_1920_240: CustomMode = CustomMode {
     nb_ebands: 21,
     eff_ebands: 21,
     preemph: [0.92300415, 0.22000122, 1.5128347, 0.66101074],
-    e_bands: &EBAND5MS,
+    ebands: &EBAND5MS,
     max_lm: 3,
     nb_short_mdcts: 8,
     short_mdct_size: 240,

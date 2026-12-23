@@ -112,7 +112,7 @@ const SMALL_ENERGY_ICDF: [u8; 3] = [2, 1, 0];
 
 /// Upstream C: celt/quant_bands.c:loss_distortion
 fn loss_distortion(
-    e_bands: &[f32],
+    ebands: &[f32],
     old_ebands: &[f32],
     start: i32,
     end: i32,
@@ -123,7 +123,7 @@ fn loss_distortion(
     let mut ch = 0;
     loop {
         for i in start..end {
-            let d = e_bands[(i + ch * len) as usize] - old_ebands[(i + ch * len) as usize];
+            let d = ebands[(i + ch * len) as usize] - old_ebands[(i + ch * len) as usize];
             dist += d * d;
         }
         ch += 1;
@@ -140,7 +140,7 @@ fn quant_coarse_energy_impl(
     m: &CustomMode,
     start: i32,
     end: i32,
-    e_bands: &[f32],
+    ebands: &[f32],
     old_ebands: &mut [f32],
     budget: i32,
     mut tell: i32,
@@ -171,7 +171,7 @@ fn quant_coarse_energy_impl(
     for i in start..end {
         let mut ch = 0;
         loop {
-            let x = e_bands[(i + ch * nb_ebands) as usize];
+            let x = ebands[(i + ch * nb_ebands) as usize];
             let old_e = (-9.0f32).max(old_ebands[(i + ch * nb_ebands) as usize]);
             let f = x - coef * old_e - prev[ch as usize];
             let mut qi = (0.5f32 + f).floor() as i32;
@@ -235,7 +235,7 @@ pub(crate) fn quant_coarse_energy(
     start: i32,
     end: i32,
     eff_end: i32,
-    e_bands: &[f32],
+    ebands: &[f32],
     old_ebands: &mut [f32],
     budget: u32,
     error: &mut [f32],
@@ -261,7 +261,7 @@ pub(crate) fn quant_coarse_energy(
                 && nb_available_bytes > (end - start) * c,
     );
     let intra_bias = (budget as f32 * *delayed_intra * loss_rate as f32 / (c * 512) as f32) as i32;
-    let new_distortion = loss_distortion(e_bands, old_ebands, start, eff_end, nb_ebands, c);
+    let new_distortion = loss_distortion(ebands, old_ebands, start, eff_end, nb_ebands, c);
     let tell = ec_tell(enc) as u32;
     if tell.wrapping_add(3) > budget {
         intra = 0;
@@ -287,7 +287,7 @@ pub(crate) fn quant_coarse_energy(
             m,
             start,
             end,
-            e_bands,
+            ebands,
             &mut old_ebands_intra,
             budget as i32,
             tell as i32,
@@ -323,7 +323,7 @@ pub(crate) fn quant_coarse_energy(
             m,
             start,
             end,
-            e_bands,
+            ebands,
             old_ebands,
             budget as i32,
             tell as i32,

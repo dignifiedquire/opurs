@@ -83,11 +83,10 @@ pub(crate) fn tf_analysis(
     while i < len {
         let mut best_level: i32 = 0;
         let n_i32: i32 =
-            (i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize])) << lm;
-        let narrow: i32 = i32::from(
-            i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize]) == 1,
-        );
-        let x_offset = (tf_chan * n0 + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
+            (i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize])) << lm;
+        let narrow: i32 =
+            i32::from(i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize]) == 1);
+        let x_offset = (tf_chan * n0 + (i32::from(m.ebands[i as usize]) << lm)) as usize;
         let n = n_i32 as usize;
         levels[0][..n].copy_from_slice(&x[x_offset..x_offset + n]);
         let halvings = (lm + i32::from(!(is_transient != 0 || narrow != 0))) as usize;

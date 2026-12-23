@@ -661,7 +661,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     let mode: &'static CustomMode = st.mode;
     let nb_ebands: i32 = mode.nb_ebands as i32;
     let overlap: i32 = mode.overlap as i32;
-    let e_bands: &[i16] = mode.e_bands;
+    let ebands: &[i16] = mode.ebands;
     let start: i32 = st.start;
     end = st.end;
     let hybrid: i32 = i32::from(start != 0);
@@ -1074,9 +1074,8 @@ pub(crate) fn celt_encode_with_ec<'b>(
                     mask *= 0.5f32;
                 }
                 mask_avg += mask
-                    * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
-                        as f32;
-                count += i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]);
+                    * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])) as f32;
+                count += i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize]);
                 diff += mask * (1 + 2 * i - mask_end) as f32;
                 i += 1;
             }
@@ -1093,8 +1092,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
             -0.031f32
         };
         midband = 0;
-        while i32::from(e_bands[(midband + 1) as usize]) < i32::from(e_bands[mask_end as usize]) / 2
-        {
+        while i32::from(ebands[(midband + 1) as usize]) < i32::from(ebands[mask_end as usize]) / 2 {
             midband += 1;
         }
         count_dynalloc = 0;
@@ -1257,7 +1255,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         is_transient,
         st.vbr,
         st.constrained_vbr,
-        mode.e_bands,
+        mode.ebands,
         lm,
         effective_bytes,
         &mut tot_boost,
@@ -1410,7 +1408,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         let mut boost: i32;
         let mut j: i32;
         let width: i32 = (channels
-            * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+            * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])))
             << lm;
         let quanta: i32 = if (width << 3) < (if (6) << 3 > width { (6) << 3 } else { width }) {
             width << 3

@@ -12,7 +12,7 @@ pub struct CustomMode {
     pub(crate) eff_ebands: i32,
     pub(crate) preemph: [f32; 4],
     #[debug(skip)]
-    pub(crate) e_bands: &'static [i16],
+    pub(crate) ebands: &'static [i16],
     pub(crate) max_lm: i32,
     pub(crate) nb_short_mdcts: i32,
     pub short_mdct_size: i32,
@@ -169,17 +169,17 @@ pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static Cust
 pub(crate) fn compute_qext_mode(m: &CustomMode) -> CustomMode {
     let mut qext = *m;
     if m.short_mdct_size * 48000 == 120 * m.fs {
-        qext.e_bands = &QEXT_EBANDS_240;
+        qext.ebands = &QEXT_EBANDS_240;
         qext.log_n = &QEXT_LOGN_240;
     } else {
         debug_assert_eq!(m.short_mdct_size * 48000, 90 * m.fs);
-        qext.e_bands = &QEXT_EBANDS_180;
+        qext.ebands = &QEXT_EBANDS_180;
         qext.log_n = &QEXT_LOGN_180;
     }
     qext.nb_ebands = NB_QEXT_BANDS;
     qext.eff_ebands = NB_QEXT_BANDS as i32;
     // Trim eff_ebands if last eBand exceeds short_mdct_size
-    while qext.e_bands[qext.eff_ebands as usize] > qext.short_mdct_size as i16 {
+    while qext.ebands[qext.eff_ebands as usize] > qext.short_mdct_size as i16 {
         qext.eff_ebands -= 1;
     }
     qext.nb_alloc_vectors = 0;

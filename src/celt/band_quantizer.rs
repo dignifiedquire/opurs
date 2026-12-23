@@ -1560,12 +1560,12 @@ fn special_hybrid_folding(
     m_stride: i32,
     dual_stereo: i32,
 ) {
-    let e_bands = &m.e_bands;
+    let ebands = &m.ebands;
     let n1 = (m_stride
-        * (i32::from(e_bands[(start + 1) as usize]) - i32::from(e_bands[start as usize])))
+        * (i32::from(ebands[(start + 1) as usize]) - i32::from(ebands[start as usize])))
         as usize;
     let n2 = (m_stride
-        * (i32::from(e_bands[(start + 2) as usize]) - i32::from(e_bands[(start + 1) as usize])))
+        * (i32::from(ebands[(start + 2) as usize]) - i32::from(ebands[(start + 1) as usize])))
         as usize;
     norm.copy_within(2 * n1 - n2..n1, n1);
     if dual_stereo != 0 {
@@ -1694,15 +1694,15 @@ pub fn quant_all_bands<'a>(
     let channels = if y_.is_some() { 2 } else { 1 };
     // Slices of the exact length let the compiler drop the bounds checks in the band loop.
     let (start_band, end_band) = (start as usize, end as usize);
-    let e_bands = &m.e_bands[..=end_band];
+    let ebands = &m.ebands[..=end_band];
     let pulses = &pulses[..end_band];
     let tf_res = &tf_res[..end_band];
     let collapse_masks = &mut collapse_masks[..channels * end_band];
-    let first_bin = |band: usize| (e_bands[band] as usize) << lm;
+    let first_bin = |band: usize| (ebands[band] as usize) << lm;
 
     let mut lowband_offset = 0;
     let mut update_lowband: i32 = 1;
-    let norm_offset = (m.e_bands[start_band] as usize) << lm;
+    let norm_offset = (m.ebands[start_band] as usize) << lm;
     let theta_rdo_base: i32 =
         i32::from(encode != 0 && y_.is_some() && dual_stereo == 0 && complexity >= 8);
     #[cfg(feature = "qext")]
@@ -1713,7 +1713,7 @@ pub fn quant_all_bands<'a>(
     let theta_rdo = theta_rdo_base;
     let resynth: i32 = i32::from(encode == 0 || theta_rdo != 0);
     let blocks: i32 = if short_blocks != 0 { 1 << lm } else { 1 };
-    let norm_size = ((m.e_bands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
+    let norm_size = ((m.ebands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
 
     let (norm, scratch) = scratch.split_at_mut(MAX_NORM);
     let (ctx_scratch, lowband_scratch) = scratch.split_at_mut(PVQ_SCRATCH_LEN);

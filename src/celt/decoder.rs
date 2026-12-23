@@ -585,7 +585,7 @@ pub(crate) fn synthesize(
                 silence,
             );
             // The mode's own bands end where the QEXT bands start.
-            &mut freq[..(m_stride * i32::from(qm.e_bands[0])) as usize]
+            &mut freq[..(m_stride * i32::from(qm.ebands[0])) as usize]
         } else {
             freq
         };
@@ -650,7 +650,7 @@ pub(crate) fn celt_decode_with_ec(
     let mode = st.mode;
     let nb_ebands = mode.nb_ebands as i32;
     let overlap = mode.overlap as i32;
-    let e_bands = &mode.e_bands;
+    let ebands = &mode.ebands;
     let start = st.start;
     let mut end = st.end;
     let decode_buffer_size = decoder_buffer_size(st);
@@ -819,7 +819,7 @@ pub(crate) fn celt_decode_with_ec(
             nb_ebands,
             overlap,
             mode,
-            e_bands,
+            ebands,
             out_syn_off,
             decode_buffer_size,
             chan_stride,
@@ -851,7 +851,7 @@ pub(crate) fn celt_decode_with_ec(
         nb_ebands,
         overlap,
         mode,
-        e_bands,
+        ebands,
         out_syn_off,
         decode_buffer_size,
         chan_stride,
@@ -886,7 +886,7 @@ fn celt_decode_body(
     nb_ebands: i32,
     overlap: i32,
     mode: &'static CustomMode,
-    e_bands: &[i16],
+    ebands: &[i16],
     out_syn_off: usize,
     decode_buffer_size: usize,
     chan_stride: usize,
@@ -1126,7 +1126,7 @@ fn celt_decode_body(
         let mut dynalloc_loop_logp: i32;
         let mut boost: i32;
         let width: i32 = (channels
-            * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+            * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])))
             << lm;
         let quanta: i32 = if (width << 3) < (if (6) << 3 > width { (6) << 3 } else { width }) {
             width << 3

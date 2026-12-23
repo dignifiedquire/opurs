@@ -250,7 +250,7 @@ pub(crate) fn celt_decode_lost(
     let nb_ebands = mode.nb_ebands as i32;
     let overlap = mode.overlap as i32;
     let overlap_u = overlap as usize;
-    let e_bands = &mode.e_bands;
+    let ebands = &mode.ebands;
     let decode_buffer_size = decoder_buffer_size(st);
     let max_period = decoder_max_period(st);
     let qext_scale = decoder_qext_scale(st);
@@ -332,8 +332,8 @@ pub(crate) fn celt_decode_lost(
         while c < channels {
             let mut i = start;
             while i < eff_end {
-                let boffs = (n_i32 * c + (i32::from(e_bands[i as usize]) << lm)) as usize;
-                let blen = ((i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
+                let boffs = (n_i32 * c + (i32::from(ebands[i as usize]) << lm)) as usize;
+                let blen = ((i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize]))
                     << lm) as usize;
                 let mut j = 0;
                 while j < blen {
