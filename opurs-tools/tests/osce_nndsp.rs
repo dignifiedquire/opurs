@@ -968,9 +968,16 @@ fn test_dense_tanh_lace_tconv() {
     compare_outputs("dense_tanh_lace_tconv", &rust_out, &c_out);
 }
 
-/// Test compute_conv2d on a deterministic 3x3 setup against upstream C.
+/// Test compute_conv2d on 3x3 setups against upstream C.
 #[test]
 fn test_compute_conv2d_3x3() {
+    // One input does not show every change in the order of the sums.
+    for seed in SEED..SEED + 100 {
+        assert_conv2d_3x3_matches_c(seed);
+    }
+}
+
+fn assert_conv2d_3x3_matches_c(seed: u32) {
     use opurs::internals::{ACTIVATION_TANH, Conv2dLayer};
 
     const IN_CHANNELS: usize = 3;
@@ -985,7 +992,7 @@ fn test_compute_conv2d_3x3() {
     let hist_size = (KTIME - 1) * time_stride;
     let w_size = OUT_CHANNELS * IN_CHANNELS * KTIME * KHEIGHT;
 
-    let mut prng = Prng::new(SEED);
+    let mut prng = Prng::new(seed);
     let weights: Vec<f32> = (0..w_size).map(|_| prng.next_float() * 0.25).collect();
     let bias: Vec<f32> = (0..OUT_CHANNELS).map(|_| prng.next_float() * 0.1).collect();
     let mem_init: Vec<f32> = (0..hist_size).map(|_| prng.next_float() * 0.05).collect();
@@ -1017,10 +1024,14 @@ fn test_compute_conv2d_3x3() {
     let mut c_out = vec![0.0f32; OUT_CHANNELS * HSTRIDE];
     let c_len =
         // SAFETY: C writes 17 floats for each of 2 output channels, which is the length of `c_out`.
-        unsafe { libopus_sys::osce_test_compute_conv2d_3x3(c_out.as_mut_ptr(), SEED) } as usize;
+        unsafe { libopus_sys::osce_test_compute_conv2d_3x3(c_out.as_mut_ptr(), seed) } as usize;
     c_out.truncate(c_len);
 
-    compare_outputs("compute_conv2d_3x3", &rust_out, &c_out);
+    compare_outputs(
+        &format!("compute_conv2d_3x3, seed {seed}"),
+        &rust_out,
+        &c_out,
+    );
 }
 
 /// Step-by-step bit-exact comparison of adacomb intermediates between Rust and C.

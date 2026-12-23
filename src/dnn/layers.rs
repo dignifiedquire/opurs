@@ -582,28 +582,25 @@ fn conv2d_3x3(
     hstride: usize,
 ) {
     let in_stride = height + 2;
+    let time_stride = in_channels * in_stride;
     for i in 0..out_channels {
-        for j in 0..height {
-            out[i * hstride + j] = 0.0;
-        }
+        let out = &mut out[i * hstride..][..height];
+        out.fill(0.0);
         for m in 0..in_channels {
-            for j in 0..height {
-                out[i * hstride + j] += weights[i * in_channels * 9 + m * 9]
-                    * input[m * in_stride + j]
-                    + weights[i * in_channels * 9 + m * 9 + 1] * input[m * in_stride + j + 1]
-                    + weights[i * in_channels * 9 + m * 9 + 2] * input[m * in_stride + j + 2]
-                    + weights[i * in_channels * 9 + m * 9 + 3]
-                        * input[in_channels * in_stride + m * in_stride + j]
-                    + weights[i * in_channels * 9 + m * 9 + 4]
-                        * input[in_channels * in_stride + m * in_stride + j + 1]
-                    + weights[i * in_channels * 9 + m * 9 + 5]
-                        * input[in_channels * in_stride + m * in_stride + j + 2]
-                    + weights[i * in_channels * 9 + m * 9 + 6]
-                        * input[2 * in_channels * in_stride + m * in_stride + j]
-                    + weights[i * in_channels * 9 + m * 9 + 7]
-                        * input[2 * in_channels * in_stride + m * in_stride + j + 1]
-                    + weights[i * in_channels * 9 + m * 9 + 8]
-                        * input[2 * in_channels * in_stride + m * in_stride + j + 2];
+            let w = &weights[(i * in_channels + m) * 9..][..9];
+            let triples =
+                |t: usize| input[t * time_stride + m * in_stride..][..in_stride].windows(3);
+            let frames = triples(0).zip(triples(1)).zip(triples(2));
+            for (out, ((x0, x1), x2)) in out.iter_mut().zip(frames) {
+                *out += w[0] * x0[0]
+                    + w[1] * x0[1]
+                    + w[2] * x0[2]
+                    + w[3] * x1[0]
+                    + w[4] * x1[1]
+                    + w[5] * x1[2]
+                    + w[6] * x2[0]
+                    + w[7] * x2[1]
+                    + w[8] * x2[2];
             }
         }
     }
