@@ -788,14 +788,14 @@ fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
     let scale: Vec<f32> = (0..ROWS).map(|i| 0.001 * (i + 1) as f32).collect();
     let idx = vec![3, 0, 8, 16, 5, 0, 4, 8, 12, 16];
     let dense = LinearLayer {
-        weights: weights.clone(),
+        weights: weights.as_slice().into(),
         scale: scale.clone(),
         nb_inputs: COLS,
         nb_outputs: ROWS,
         ..Default::default()
     };
     let sparse = LinearLayer {
-        weights: weights[..32 * 8].to_vec(),
+        weights: weights[..32 * 8].into(),
         weights_idx: SparseIndex::new(idx.clone(), ROWS, COLS).expect("valid index"),
         ..dense.clone()
     };

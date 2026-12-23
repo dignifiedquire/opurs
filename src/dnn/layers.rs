@@ -11,7 +11,8 @@ use super::kernels::*;
 use crate::{
     arch::Arch,
     dnn::weights::{
-        WeightArray, bytes_as_f32, bytes_as_i8, find_array_check, find_idx_check, opt_array_check,
+        AlignedVec, WeightArray, bytes_as_f32, bytes_as_i8, find_array_check, find_idx_check,
+        opt_array_check,
     },
 };
 
@@ -40,9 +41,9 @@ pub struct LinearLayer {
     #[debug(skip)]
     pub subias: Vec<f32>,
     #[debug(skip)]
-    pub weights: Vec<i8>,
+    pub weights: AlignedVec<i8>,
     #[debug(skip)]
-    pub float_weights: Vec<f32>,
+    pub float_weights: AlignedVec<f32>,
     pub weights_idx: SparseIndex,
     #[debug(skip)]
     pub diag: Vec<f32>,
@@ -98,8 +99,8 @@ impl LinearLayer {
             &self.bias
         };
         if !bias.is_empty() {
-            for i in 0..n {
-                out[i] += bias[i];
+            for (out, &bias) in out[..n].iter_mut().zip(&bias[..n]) {
+                *out += bias;
             }
         }
 
@@ -249,24 +250,24 @@ impl LinearLayer {
 
             if !weights_name.is_empty() {
                 let data = find_array_check(arrays, weights_name, 32 * total_blocks)?;
-                layer.weights = bytes_as_i8(data);
+                layer.weights = bytes_as_i8(data).as_slice().into();
             }
             if !float_weights_name.is_empty()
                 && let Some(data) =
                     opt_array_check(arrays, float_weights_name, 32 * total_blocks * 4)?
             {
-                layer.float_weights = bytes_as_f32(data);
+                layer.float_weights = bytes_as_f32(data).as_slice().into();
             }
         } else {
             if !weights_name.is_empty() {
                 let data = find_array_check(arrays, weights_name, nb_inputs * nb_outputs)?;
-                layer.weights = bytes_as_i8(data);
+                layer.weights = bytes_as_i8(data).as_slice().into();
             }
             if !float_weights_name.is_empty()
                 && let Some(data) =
                     opt_array_check(arrays, float_weights_name, nb_inputs * nb_outputs * 4)?
             {
-                layer.float_weights = bytes_as_f32(data);
+                layer.float_weights = bytes_as_f32(data).as_slice().into();
             }
         }
         if !diag_name.is_empty() {

@@ -65,8 +65,8 @@ pub use crate::dnn::{
     plc::{PlcModel, PlcState},
     spectrum::NB_FEATURES,
     weights::{
-        WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,
-        parse_weights, write_weights,
+        AlignedVec, WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT,
+        WeightArray, parse_weights, write_weights,
     },
 };
 #[cfg(feature = "builtin-weights")]
