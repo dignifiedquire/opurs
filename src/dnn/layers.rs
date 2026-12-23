@@ -591,10 +591,7 @@ fn conv2d_3x3(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        arch::opus_select_arch,
-        dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8},
-    };
+    use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8};
 
     fn i32_bytes(values: &[i32]) -> Vec<u8> {
         let mut out = Vec::with_capacity(values.len() * 4);
