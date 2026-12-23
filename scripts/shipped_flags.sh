@@ -85,7 +85,11 @@ case "$build" in
         export OPUS_SYS_NO_CUSTOM_MODES=1
         flags=(-O3 "${presume[@]}" "${hardened[@]}")
         ;;
-    # The fixed-point build of upstream's autotools, without custom modes
+    # The defaults of libopus's configure.ac, with floating-point and with fixed-point arithmetic
+    autotools)
+        export OPUS_SYS_NO_CUSTOM_MODES=1
+        flags=(-O2 -DFLOAT_APPROX "${upstream[@]}")
+        ;;
     fixed)
         export OPUS_SYS_NO_CUSTOM_MODES=1 OPUS_SYS_FIXED_POINT=1
         flags=(-O2 "${upstream[@]}")
@@ -95,5 +99,6 @@ case "$build" in
         exit 2
         ;;
 esac
-export OPUS_SYS_STOCK_FLAGS=1 CFLAGS="${flags[*]}" CARGO_TARGET_DIR="$root/target/bench-$build"
+export OPUS_SYS_STOCK_FLAGS=1 CFLAGS="${flags[*]}"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}/bench-$build"
 exec "$@"
