@@ -308,14 +308,14 @@ pub(crate) fn lcg_rand(seed: u32) -> u32 {
 /// Upstream C: celt/entcode.h:celt_udiv
 #[inline]
 #[must_use]
-pub(crate) fn celt_udiv(n: u32, d: u32) -> u32 {
+pub(crate) fn udiv(n: u32, d: u32) -> u32 {
     n.wrapping_div(d)
 }
 
 /// Upstream C: celt/entcode.h:celt_sudiv
 #[inline]
 #[must_use]
-pub(crate) fn celt_sudiv(n: i32, d: i32) -> i32 {
+pub(crate) fn sudiv(n: i32, d: i32) -> i32 {
     n / d
 }
 

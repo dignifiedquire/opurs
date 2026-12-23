@@ -8,7 +8,7 @@ use crate::dnn::osce::OsceModel;
 use crate::dnn::plc::PlcState;
 use crate::{
     arch::Arch,
-    celt::range_coder::{EcDec, ec_dec_bit_logp, ec_dec_icdf},
+    celt::range_coder::RangeCoder,
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
@@ -110,7 +110,7 @@ impl Decoder {
         dec_control: &mut DecoderControl,
         lost_flag: i32,
         new_packet_flag: i32,
-        ps_range_dec: &mut EcDec<'_>,
+        ps_range_dec: &mut RangeCoder<'_>,
         samples_out: &mut [f32],
         n_samples_out: &mut i32,
         #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,
@@ -200,10 +200,10 @@ impl Decoder {
                 _i = 0;
                 while _i < channel_state[n as usize].n_frames_per_packet {
                     channel_state[n as usize].vad_flags[_i as usize] =
-                        ec_dec_bit_logp(ps_range_dec, 1);
+                        ps_range_dec.decode_bit_logp(1);
                     _i += 1;
                 }
-                channel_state[n as usize].lbrr_flag = ec_dec_bit_logp(ps_range_dec, 1);
+                channel_state[n as usize].lbrr_flag = ps_range_dec.decode_bit_logp(1);
                 n += 1;
             }
             n = 0;
@@ -213,8 +213,7 @@ impl Decoder {
                     if channel_state[n as usize].n_frames_per_packet == 1 {
                         channel_state[n as usize].lbrr_flags[0] = 1;
                     } else {
-                        lbrr_symbol = ec_dec_icdf(
-                            ps_range_dec,
+                        lbrr_symbol = ps_range_dec.decode_icdf(
                             LBRR_FLAGS_ICDF_PTR
                                 [(channel_state[n as usize].n_frames_per_packet - 2) as usize],
                             8,
@@ -561,7 +560,7 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{arch::Arch, celt::range_coder::ec_dec_init};
+    use crate::{arch::Arch, celt::range_coder::RangeCoder};
 
     fn baseline_control() -> DecoderControl {
         DecoderControl {
@@ -585,7 +584,7 @@ mod tests {
 
     fn decode_once(dec: &mut Decoder, ctrl: &mut DecoderControl, out: &mut [f32]) -> i32 {
         let mut bytes = [0u8; 1];
-        let mut range_dec = ec_dec_init(&mut bytes);
+        let mut range_dec = RangeCoder::new_decoder(&mut bytes);
         let mut n_samples_out = 0;
         #[cfg(feature = "deep-plc")]
         {

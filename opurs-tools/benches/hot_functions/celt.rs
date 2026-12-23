@@ -6,8 +6,7 @@ use criterion::Criterion;
 use libopus_sys as c;
 use opurs::{
     internals::{
-        CustomMode, DownmixInput, SPREAD_NORMAL, ec_dec_init, ec_enc_done, ec_enc_init,
-        float2int16_slice,
+        CustomMode, DownmixInput, RangeCoder, SPREAD_NORMAL, float2int16_slice,
         hot_functions::{
             BAND_ENCODE_SCRATCH_LEN, Complex32, Prefilter, PvqSearch, bits2pulses, dc_reject,
             decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff, preemphasis,
@@ -620,13 +619,13 @@ pub(crate) fn bench_encode_pulses(c: &mut Criterion) {
             &case.pulse_vectors(),
             ([0; PULSES_CAPACITY], 0),
             |pulses, (packet, range)| {
-                let mut enc = ec_enc_init(packet);
+                let mut enc = RangeCoder::new_encoder(packet);
                 let mut start = 0;
                 for (&n, &k) in case.sizes.iter().zip(case.pulses) {
                     encode_pulses(&pulses[start..][..n as usize], k, &mut enc);
                     start += n as usize;
                 }
-                ec_enc_done(&mut enc);
+                enc.finish();
                 *range = enc.rng;
             },
             // SAFETY: `pulses` holds a vector of each size in `case.sizes`, `case.pulses` holds
@@ -652,13 +651,13 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
             .iter()
             .map(|pulses| {
                 let mut packet = [0; PULSES_CAPACITY];
-                let mut enc = ec_enc_init(&mut packet);
+                let mut enc = RangeCoder::new_encoder(&mut packet);
                 let mut start = 0;
                 for (&n, &k) in case.sizes.iter().zip(case.pulses) {
                     encode_pulses(&pulses[start..][..n as usize], k, &mut enc);
                     start += n as usize;
                 }
-                ec_enc_done(&mut enc);
+                enc.finish();
                 assert_eq!(enc.error, 0);
                 packet
             })
@@ -671,7 +670,7 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
             (vectors[0].clone(), 0.0),
             |packet, (pulses, energy)| {
                 let mut packet = *packet;
-                let mut dec = ec_dec_init(&mut packet);
+                let mut dec = RangeCoder::new_decoder(&mut packet);
                 *energy = 0.0;
                 for (pulses, &k) in split(pulses, case.sizes).zip(case.pulses) {
                     *energy += decode_pulses(pulses, k, &mut dec);
@@ -755,9 +754,9 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
                    packet: &mut [u8; PACKET_LEN]| {
         let complexity = if encode == 1 { 10 } else { 0 };
         let mut ec = if encode == 1 {
-            ec_enc_init(packet)
+            RangeCoder::new_encoder(packet)
         } else {
-            ec_dec_init(packet)
+            RangeCoder::new_decoder(packet)
         };
         let mut seed = 0;
         #[cfg(feature = "qext")]
@@ -788,7 +787,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             0,
             &mut scratch,
             #[cfg(feature = "qext")]
-            &mut ec_dec_init(&mut []),
+            &mut RangeCoder::new_decoder(&mut []),
             #[cfg(feature = "qext")]
             &zeros,
             #[cfg(feature = "qext")]
@@ -797,7 +796,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             &zeros,
         );
         if encode == 1 {
-            ec_enc_done(&mut ec);
+            ec.finish();
             assert_eq!(ec.error, 0);
         }
         seed ^ ec.rng

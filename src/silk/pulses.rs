@@ -11,7 +11,7 @@
 use std::{cmp, iter};
 
 use crate::{
-    celt::range_coder::{EcDec, EcEnc, ec_dec_icdf, ec_enc_icdf},
+    celt::range_coder::RangeCoder,
     silk::constants::{MAX_FRAME_LENGTH, MAX_PULSES, N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH},
 };
 
@@ -161,7 +161,7 @@ fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i3
 /// Encode quantization indices of excitation
 /// Upstream C: silk/encode_pulses.c:silk_encode_pulses
 pub(crate) fn encode_pulses(
-    ps_range_enc: &mut EcEnc<'_>,
+    ps_range_enc: &mut RangeCoder<'_>,
     signal_type: i32,
     quant_offset_type: i32,
     pulses_buffer: &mut [i8],
@@ -289,8 +289,7 @@ pub(crate) fn encode_pulses(
         rate_level_index
     };
 
-    ec_enc_icdf(
-        ps_range_enc,
+    ps_range_enc.encode_icdf(
         rate_level_index as i32,
         &RATE_LEVELS_ICDF[(signal_type >> 1) as usize],
         8,
@@ -302,25 +301,19 @@ pub(crate) fn encode_pulses(
     let cdf_ptr = &PULSES_PER_BLOCK_ICDF[rate_level_index];
     for (&sum_pulse, &n_rshifts) in sum_pulses[..iter].iter().zip(&n_rshifts[..iter]) {
         if n_rshifts == 0 {
-            ec_enc_icdf(ps_range_enc, sum_pulse, cdf_ptr, 8);
+            ps_range_enc.encode_icdf(sum_pulse, cdf_ptr, 8);
         } else {
-            ec_enc_icdf(ps_range_enc, MAX_PULSES as i32 + 1, cdf_ptr, 8);
+            ps_range_enc.encode_icdf(MAX_PULSES as i32 + 1, cdf_ptr, 8);
 
             for _ in 0..n_rshifts - 1 {
-                ec_enc_icdf(
-                    ps_range_enc,
+                ps_range_enc.encode_icdf(
                     MAX_PULSES as i32 + 1,
                     &PULSES_PER_BLOCK_ICDF[N_RATE_LEVELS - 1],
                     8,
                 );
             }
 
-            ec_enc_icdf(
-                ps_range_enc,
-                sum_pulse,
-                &PULSES_PER_BLOCK_ICDF[N_RATE_LEVELS - 1],
-                8,
-            );
+            ps_range_enc.encode_icdf(sum_pulse, &PULSES_PER_BLOCK_ICDF[N_RATE_LEVELS - 1], 8);
         }
     }
 
@@ -351,10 +344,10 @@ pub(crate) fn encode_pulses(
 
                 for j in (1..=n_ls).rev() {
                     let bit = abs_q >> j & 1;
-                    ec_enc_icdf(ps_range_enc, bit, &LSB_ICDF, 8);
+                    ps_range_enc.encode_icdf(bit, &LSB_ICDF, 8);
                 }
                 let bit = abs_q & 1;
-                ec_enc_icdf(ps_range_enc, bit, &LSB_ICDF, 8);
+                ps_range_enc.encode_icdf(bit, &LSB_ICDF, 8);
             }
         }
     }
@@ -386,7 +379,7 @@ pub(crate) fn encode_pulses(
 /// Upstream C: silk/decode_pulses.c:silk_decode_pulses
 #[inline]
 pub(crate) fn decode_pulses(
-    ps_range_dec: &mut EcDec<'_>,
+    ps_range_dec: &mut RangeCoder<'_>,
     pulses: &mut [i16],
     signal_type: i32,
     quant_offset_type: i32,
@@ -394,11 +387,8 @@ pub(crate) fn decode_pulses(
     /*********************/
     /* Decode rate level */
     /*********************/
-    let rate_level_index = ec_dec_icdf(
-        ps_range_dec,
-        &(RATE_LEVELS_ICDF[(signal_type >> 1) as usize]),
-        8,
-    );
+    let rate_level_index =
+        ps_range_dec.decode_icdf(&(RATE_LEVELS_ICDF[(signal_type >> 1) as usize]), 8);
     let frame_length = pulses.len();
     let mut iter = frame_length / SHELL_CODEC_FRAME_LENGTH;
     if iter * SHELL_CODEC_FRAME_LENGTH < frame_length {
@@ -418,13 +408,12 @@ pub(crate) fn decode_pulses(
     let cdf_ptr = &PULSES_PER_BLOCK_ICDF[rate_level_index as usize];
     for (out_n_lshifts, out_sum_pulse) in n_lshifts.iter_mut().zip(sum_pulses.iter_mut()) {
         let mut n_lshifts = 0;
-        let mut sum_pulses = ec_dec_icdf(ps_range_dec, cdf_ptr, 8);
+        let mut sum_pulses = ps_range_dec.decode_icdf(cdf_ptr, 8);
         /* LSB indication */
         while sum_pulses == MAX_PULSES as i32 + 1 {
             n_lshifts += 1;
             /* When we've already got 10 LSBs, we shift the table to not allow (MAX_PULSES + 1) */
-            sum_pulses = ec_dec_icdf(
-                ps_range_dec,
+            sum_pulses = ps_range_dec.decode_icdf(
                 &PULSES_PER_BLOCK_ICDF[N_RATE_LEVELS - 1][i32::from(n_lshifts == 10) as usize..],
                 8,
             );
@@ -463,7 +452,7 @@ pub(crate) fn decode_pulses(
 
                     for _ in 0..n_lshifts {
                         abs_q = ((abs_q as u32) << 1) as i32;
-                        abs_q += ec_dec_icdf(ps_range_dec, &LSB_ICDF, 8);
+                        abs_q += ps_range_dec.decode_icdf(&LSB_ICDF, 8);
                     }
 
                     *pulse = abs_q as i16;
@@ -508,10 +497,9 @@ fn combine_pulses(out: &mut [i32], in_: &[i32]) {
 
 /// Upstream C: silk/shell_coder.c:encode_split
 #[inline]
-fn encode_split(ps_range_enc: &mut EcEnc<'_>, p_child1: i32, p: i32, shell_table: &[u8]) {
+fn encode_split(ps_range_enc: &mut RangeCoder<'_>, p_child1: i32, p: i32, shell_table: &[u8]) {
     if p > 0 {
-        ec_enc_icdf(
-            ps_range_enc,
+        ps_range_enc.encode_icdf(
             p_child1,
             &shell_table[SHELL_CODE_TABLE_OFFSETS[p as usize] as usize..],
             8,
@@ -523,19 +511,19 @@ fn encode_split(ps_range_enc: &mut EcEnc<'_>, p_child1: i32, p: i32, shell_table
 ///
 /// Upstream C: silk/shell_coder.c:decode_split
 #[inline]
-fn decode_split(ps_range_dec: &mut EcDec<'_>, p: i16, shell_table: &[u8]) -> [i16; 2] {
+fn decode_split(ps_range_dec: &mut RangeCoder<'_>, p: i16, shell_table: &[u8]) -> [i16; 2] {
     if p <= 0 {
         return [0; 2];
     }
     let icdf = &shell_table[SHELL_CODE_TABLE_OFFSETS[p as usize] as usize..];
-    let first = ec_dec_icdf(ps_range_dec, icdf, 8) as i16;
+    let first = ps_range_dec.decode_icdf(icdf, 8) as i16;
     [first, p - first]
 }
 
 ///
 /// Shell encoder, operates on one shell code frame of 16 pulses
 /// Upstream C: silk/shell_coder.c:silk_shell_encoder
-fn encode_shell_block(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) {
+fn encode_shell_block(ps_range_enc: &mut RangeCoder<'_>, pulses0: &[i32]) {
     let mut pulses1: [i32; 8] = [0; 8];
     let mut pulses2: [i32; 4] = [0; 4];
     let mut pulses3: [i32; 2] = [0; 2];
@@ -567,7 +555,7 @@ fn encode_shell_block(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) {
 
 /// Upstream C: silk/shell_coder.c:silk_shell_decoder
 #[inline]
-fn decode_shell_block(pulses0: &mut [i16], ps_range_dec: &mut EcDec<'_>, pulses4: i32) {
+fn decode_shell_block(pulses0: &mut [i16], ps_range_dec: &mut RangeCoder<'_>, pulses4: i32) {
     debug_assert_eq!(pulses0.len(), SHELL_CODEC_FRAME_LENGTH);
     debug_assert_eq!(SHELL_CODEC_FRAME_LENGTH, 16);
 
@@ -621,7 +609,7 @@ fn dec_map(a: i32) -> i16 {
 /// ```
 /// Upstream C: silk/code_signs.c:silk_encode_signs
 fn encode_signs(
-    ps_range_enc: &mut EcEnc<'_>,
+    ps_range_enc: &mut RangeCoder<'_>,
     pulses: &[i8],
     signal_type: i32,
     quant_offset_type: i32,
@@ -637,7 +625,7 @@ fn encode_signs(
             let icdf = [icdf_ptr[cmp::min(p & 0x1f, 6) as usize], 0];
             for &q_ptr in q_ptr {
                 if q_ptr != 0 {
-                    ec_enc_icdf(ps_range_enc, enc_map(q_ptr), &icdf, 8);
+                    ps_range_enc.encode_icdf(enc_map(q_ptr), &icdf, 8);
                 }
             }
         }
@@ -658,7 +646,7 @@ fn encode_signs(
 /// Upstream C: silk/code_signs.c:silk_decode_signs
 #[inline]
 fn decode_signs(
-    ps_range_dec: &mut EcDec<'_>,
+    ps_range_dec: &mut RangeCoder<'_>,
     pulses: &mut [i16],
     signal_type: i32,
     quant_offset_type: i32,
@@ -674,7 +662,7 @@ fn decode_signs(
             let icdf = [icdf_ptr[cmp::min(p & 0x1f, 6) as usize], 0];
             for q_ptr in q_ptr[..SHELL_CODEC_FRAME_LENGTH].iter_mut() {
                 if *q_ptr > 0 {
-                    *q_ptr *= dec_map(ec_dec_icdf(ps_range_dec, &icdf, 8));
+                    *q_ptr *= dec_map(ps_range_dec.decode_icdf(&icdf, 8));
                 }
             }
         }

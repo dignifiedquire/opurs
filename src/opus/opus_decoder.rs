@@ -35,7 +35,7 @@ use crate::{
     celt::{
         float_cast::{float2int, float2int16_slice},
         math::exp2,
-        range_coder::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint, ec_tell},
+        range_coder::RangeCoder,
     },
     enums::{Bandwidth, Channels, Complexity, Extensions, Mode, PhaseInversion, SampleRate},
     error::Error,
@@ -746,7 +746,7 @@ fn opus_decode_frame(
     const MAX_F5_CH: usize = 2 * MAX_F2_5_CH;
     const MAX_F10_CH: usize = 4 * MAX_F2_5_CH;
     // data_copy must be declared before dec so it outlives the borrow.
-    // ec_dec_init requires &mut [u8]; decoder only reads from it.
+    // `RangeCoder::new_decoder` takes a `&mut [u8]` and only reads from it.
     // Use stack buffer to avoid heap allocation. Max 1275 bytes per standard packet,
     // up to QEXT_PACKET_SIZE_CAP (3825) with QEXT.
     #[cfg(feature = "qext")]
@@ -762,7 +762,7 @@ fn opus_decode_frame(
         }
         None => 0,
     };
-    let mut dec: EcDec<'_> = EcDec {
+    let mut dec: RangeCoder<'_> = RangeCoder {
         buf: &mut [],
         storage: 0,
         end_offs: 0,
@@ -817,7 +817,7 @@ fn opus_decode_frame(
         audiosize = st.frame_size;
         mode = st.mode;
         bandwidth = st.bandwidth;
-        dec = ec_dec_init(&mut data_copy[..data_copy_len]);
+        dec = RangeCoder::new_decoder(&mut data_copy[..data_copy_len]);
     } else {
         audiosize = frame_size;
         mode = if st.prev_redundancy {
@@ -1011,22 +1011,22 @@ fn opus_decode_frame(
     if part == PacketPart::Audio
         && mode != Some(Mode::CeltOnly)
         && data.is_some()
-        && ec_tell(&dec) + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
+        && dec.tell() + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
     {
         if mode == Some(Mode::Hybrid) {
-            redundancy = ec_dec_bit_logp(&mut dec, 12);
+            redundancy = dec.decode_bit_logp(12);
         } else {
             redundancy = 1;
         }
         if redundancy != 0 {
-            celt_to_silk = ec_dec_bit_logp(&mut dec, 1);
+            celt_to_silk = dec.decode_bit_logp(1);
             redundancy_bytes = if mode == Some(Mode::Hybrid) {
-                ec_dec_uint(&mut dec, 256) as i32 + 2
+                dec.decode_uint(256) as i32 + 2
             } else {
-                len - ((ec_tell(&dec) + 7) >> 3)
+                len - ((dec.tell() + 7) >> 3)
             };
             len -= redundancy_bytes;
-            if (len * 8) < ec_tell(&dec) {
+            if (len * 8) < dec.tell() {
                 len = 0;
                 redundancy_bytes = 0;
                 redundancy = 0;
