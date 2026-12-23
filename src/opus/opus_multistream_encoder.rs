@@ -14,7 +14,7 @@ use crate::{
         energy_quantizer::amp2_log2,
         math::log2,
         mode::{CustomMode, resampling_factor},
-        pitch::inner_prod,
+        pitch::{inner_prod, max32},
     },
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
@@ -1157,13 +1157,6 @@ fn log_sum(a: f32, b: f32) -> f32 {
     let frac = 2.0 * diff - low as f32;
     let low = low as usize;
     max + DIFF_TABLE[low] + frac * (DIFF_TABLE[low + 1] - DIFF_TABLE[low])
-}
-
-/// Returns the greater of `a` and `b`, or `b` if either is NaN.
-///
-/// Upstream C: celt/arch.h:MAX32
-fn max32(a: f32, b: f32) -> f32 {
-    if a > b { a } else { b }
 }
 
 /// Computes each channel's band energies relative to the masking of the other channels.
