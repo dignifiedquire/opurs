@@ -30,7 +30,7 @@ pub use input::{
     DecodeArgs, DnnOptions, EncodeArgs, EncoderOptions, FrameSize, MultistreamDecodeArgs,
     MultistreamEncodeArgs, MultistreamLayout, SampleRate, parse_multistream_mapping,
 };
-use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG};
+use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED};
 
 use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend};
 pub use self::{backend::OpusBackend, error::Error};
@@ -176,7 +176,8 @@ fn opus_demo_encode_impl<B: OpusBackendTrait>(
     if options.dred_duration > 0 {
         let loaded = match read_weights(dnn)? {
             Some(blob) => B::enc_set_dnn_blob(&mut enc, &blob),
-            None => B::enc_load_dnn_weights(&mut enc),
+            None if cfg!(all(feature = "dred", feature = "builtin-weights")) => Ok(()),
+            None => Err(OPUS_UNIMPLEMENTED),
         };
         if let Err(code) = loaded {
             B::opus_encoder_destroy(enc);
@@ -274,29 +275,18 @@ fn decode_stream<B: OpusBackendTrait>(
 ) -> Result<Vec<u8>, Error> {
     B::dec_set_ignore_extensions(dec, i32::from(options.ignore_extensions));
 
-    // DNN weight loading and decoder complexity
-    let load_weights = |dec: &mut B::Decoder| {
-        match dnn_blob {
-            Some(blob) => B::dec_set_dnn_blob(dec, blob),
-            None => B::dec_load_dnn_weights(dec),
-        }
-        .map_err(Error::Weights)
-    };
     if let Some(c) = complexity {
         B::dec_set_complexity(dec, i32::from(c));
-        load_weights(dec)?;
     }
-    #[cfg(feature = "dred")]
-    load_weights(dec)?;
+    if let Some(blob) = dnn_blob {
+        B::dec_set_dnn_blob(dec, blob).map_err(Error::Weights)?;
+    }
 
     #[cfg(feature = "dred")]
     let mut dred_state = match (B::dred_decoder_create(), B::dred_alloc()) {
         (Ok(mut dred_dec), Ok(dred)) => {
-            let loaded = match dnn_blob {
-                Some(blob) => B::dred_set_dnn_blob(&mut dred_dec, blob),
-                None => B::dred_load_dnn_weights(&mut dred_dec),
-            };
-            if let Err(code) = loaded {
+            let loaded = dnn_blob.map(|blob| B::dred_set_dnn_blob(&mut dred_dec, blob));
+            if let Some(Err(code)) = loaded {
                 B::dred_free(dred);
                 B::dred_decoder_destroy(dred_dec);
                 return Err(Error::Weights(code));
@@ -623,5 +613,18 @@ mod tests {
 
         let result = opus_demo_decode(OpusBackend::Rust, &stream, args, &dnn);
         assert!(matches!(result, Err(Error::Truncated)));
+    }
+
+    #[test]
+    fn decode_with_a_complexity_needs_no_weights() {
+        let args = DecodeArgs {
+            sample_rate: SampleRate::R48000,
+            channels: Channels::Mono,
+            options: CommonOptions::default(),
+            complexity: Some(Complexity::C5),
+        };
+
+        let result = opus_demo_decode(OpusBackend::Rust, &[], args, &DnnOptions::default());
+        assert!(matches!(result.as_deref(), Ok([])), "{result:?}");
     }
 }

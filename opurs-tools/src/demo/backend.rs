@@ -33,7 +33,6 @@ pub(crate) trait OpusBackendTrait {
     fn opus_encoder_destroy(st: Self::Encoder);
 
     fn enc_set_dred_duration(st: &mut Self::Encoder, val: i32);
-    fn enc_load_dnn_weights(st: &mut Self::Encoder) -> Result<(), i32>;
     fn enc_set_dnn_blob(st: &mut Self::Encoder, data: &[u8]) -> Result<(), i32>;
 
     fn opus_decoder_create(fs: i32, channels: i32) -> Result<Self::Decoder, i32>;
@@ -50,7 +49,6 @@ pub(crate) trait OpusBackendTrait {
     fn dec_set_complexity(st: &mut Self::Decoder, val: i32);
     fn dec_set_ignore_extensions(st: &mut Self::Decoder, val: i32);
     fn dec_set_osce_bwe(st: &mut Self::Decoder, val: i32);
-    fn dec_load_dnn_weights(st: &mut Self::Decoder) -> Result<(), i32>;
     fn dec_set_dnn_blob(st: &mut Self::Decoder, data: &[u8]) -> Result<(), i32>;
     fn opus_decoder_destroy(st: Self::Decoder);
 
@@ -62,8 +60,6 @@ pub(crate) trait OpusBackendTrait {
     fn dred_alloc() -> Result<Self::DredState, i32>;
     #[cfg(feature = "dred")]
     fn dred_free(st: Self::DredState);
-    #[cfg(feature = "dred")]
-    fn dred_load_dnn_weights(st: &mut Self::DredDecoder) -> Result<(), i32>;
     #[cfg(feature = "dred")]
     fn dred_set_dnn_blob(st: &mut Self::DredDecoder, data: &[u8]) -> Result<(), i32>;
     #[cfg(feature = "dred")]
@@ -377,16 +373,6 @@ mod rust_backend {
             let _ = (st, val);
         }
 
-        fn enc_load_dnn_weights(st: &mut Box<Encoder>) -> Result<(), i32> {
-            #[cfg(all(feature = "dred", feature = "builtin-weights"))]
-            return st.load_dnn_weights().map_err(i32::from);
-            #[cfg(not(all(feature = "dred", feature = "builtin-weights")))]
-            {
-                let _ = st;
-                Err(OPUS_UNIMPLEMENTED)
-            }
-        }
-
         fn enc_set_dnn_blob(st: &mut Box<Encoder>, data: &[u8]) -> Result<(), i32> {
             #[cfg(feature = "dred")]
             return st.set_dnn_blob(data).map_err(i32::from);
@@ -469,16 +455,6 @@ mod rust_backend {
             let _ = (st, val);
         }
 
-        fn dec_load_dnn_weights(st: &mut Box<Decoder>) -> Result<(), i32> {
-            #[cfg(all(feature = "deep-plc", feature = "builtin-weights"))]
-            return st.load_dnn_weights().map_err(i32::from);
-            #[cfg(not(all(feature = "deep-plc", feature = "builtin-weights")))]
-            {
-                let _ = st;
-                Err(OPUS_UNIMPLEMENTED)
-            }
-        }
-
         fn dec_set_dnn_blob(st: &mut Box<Decoder>, data: &[u8]) -> Result<(), i32> {
             #[cfg(feature = "deep-plc")]
             return st.set_dnn_blob(data).map_err(i32::from);
@@ -508,17 +484,6 @@ mod rust_backend {
 
         #[cfg(feature = "dred")]
         fn dred_free(_st: Self::DredState) {}
-
-        #[cfg(feature = "dred")]
-        fn dred_load_dnn_weights(st: &mut Self::DredDecoder) -> Result<(), i32> {
-            // `DredDecoder::new` loads the built-in model when there is one.
-            let _ = st;
-            if cfg!(feature = "builtin-weights") {
-                Ok(())
-            } else {
-                Err(OPUS_UNIMPLEMENTED)
-            }
-        }
 
         #[cfg(feature = "dred")]
         fn dred_set_dnn_blob(st: &mut Self::DredDecoder, data: &[u8]) -> Result<(), i32> {
@@ -946,11 +911,6 @@ mod libopus {
             unsafe { opus_encoder_ctl(*st, OPUS_SET_DRED_DURATION_REQUEST, val) };
         }
 
-        fn enc_load_dnn_weights(_st: &mut *mut OpusEncoder) -> Result<(), i32> {
-            // C library has weights compiled in; nothing to load.
-            Ok(())
-        }
-
         fn enc_set_dnn_blob(st: &mut *mut OpusEncoder, data: &[u8]) -> Result<(), i32> {
             // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and C
             // has its weights compiled in, so it rejects this request without reading the
@@ -1041,11 +1001,6 @@ mod libopus {
             unsafe { opus_decoder_ctl(*st, OPUS_SET_OSCE_BWE_REQUEST, val) };
         }
 
-        fn dec_load_dnn_weights(_st: &mut *mut OpusDecoder) -> Result<(), i32> {
-            // C library has weights compiled in; nothing to load.
-            Ok(())
-        }
-
         fn dec_set_dnn_blob(st: &mut *mut OpusDecoder, data: &[u8]) -> Result<(), i32> {
             // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and C
             // has its weights compiled in, so it rejects this request without reading the
@@ -1093,12 +1048,6 @@ mod libopus {
         fn dred_free(st: Self::DredState) {
             // SAFETY: `st` came from `opus_dred_alloc`, and taking it by value ends its use.
             unsafe { opus_dred_free(st) }
-        }
-
-        #[cfg(feature = "dred")]
-        fn dred_load_dnn_weights(_st: &mut Self::DredDecoder) -> Result<(), i32> {
-            // C library has weights compiled in; nothing to load.
-            Ok(())
         }
 
         #[cfg(feature = "dred")]
