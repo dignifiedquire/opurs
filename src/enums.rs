@@ -76,7 +76,7 @@ macro_rules! c_enum {
 }
 pub(crate) use c_enum;
 
-pub(crate) const OPUS_AUTO: i32 = -1000;
+const OPUS_AUTO: i32 = -1000;
 
 pub(crate) const OPUS_BITRATE_MAX: i32 = -1;
 

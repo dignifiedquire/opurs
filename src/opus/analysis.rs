@@ -30,20 +30,20 @@ use crate::{
 
 pub(crate) const ANALYSIS_BUF_SIZE: i32 = 720;
 
-pub(crate) const DETECT_SIZE: i32 = 100;
+const DETECT_SIZE: i32 = 100;
 
-pub(crate) const NB_FRAMES: i32 = 8;
+const NB_FRAMES: i32 = 8;
 
-pub(crate) const NB_TBANDS: i32 = 18;
+const NB_TBANDS: i32 = 18;
 
 #[allow(clippy::approx_constant, reason = "keeps the C literals")]
 const LOG2_E_UPSTREAM: f32 = 1.442695f32;
 
-pub(crate) const NB_TONAL_SKIP_BANDS: i32 = 9;
+const NB_TONAL_SKIP_BANDS: i32 = 9;
 
-pub(crate) const LEAKAGE_OFFSET: f32 = 2.5f32;
+const LEAKAGE_OFFSET: f32 = 2.5f32;
 
-pub(crate) const LEAKAGE_SLOPE: f32 = 2.0f32;
+const LEAKAGE_SLOPE: f32 = 2.0f32;
 
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
