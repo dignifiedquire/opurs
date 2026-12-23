@@ -13,14 +13,15 @@ fn silk_sum_sqr_shift_inner(mut nrg: i32, shft: i32, x: &[i16]) -> i32 {
 
     let mut _i = 0;
     while _i < len - 1 {
-        let nrg_tmp = silk_smulbb(x[_i] as i32, x[_i] as i32) as u32;
-        let nrg_tmp = nrg_tmp.wrapping_add(silk_smulbb(x[_i + 1] as i32, x[_i + 1] as i32) as u32);
+        let nrg_tmp = silk_smulbb(i32::from(x[_i]), i32::from(x[_i])) as u32;
+        let nrg_tmp =
+            nrg_tmp.wrapping_add(silk_smulbb(i32::from(x[_i + 1]), i32::from(x[_i + 1])) as u32);
         nrg = nrg.wrapping_add((nrg_tmp >> shft) as i32);
         _i += 2;
     }
     if _i < len {
         /* One sample left to process */
-        let nrg_tmp = silk_smulbb(x[_i] as i32, x[_i] as i32) as u32;
+        let nrg_tmp = silk_smulbb(i32::from(x[_i]), i32::from(x[_i])) as u32;
         nrg = nrg.wrapping_add((nrg_tmp >> shft) as i32);
     }
 

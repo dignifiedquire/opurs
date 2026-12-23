@@ -29,6 +29,7 @@ pub struct Decoder {
 
 impl Decoder {
     #[inline]
+    #[must_use]
     pub(crate) fn max_decode_frame_size(&self) -> i32 {
         self.sample_rate / 25 * 3
     }

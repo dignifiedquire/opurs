@@ -142,6 +142,7 @@ c_enum! {
 
 impl Bandwidth {
     /// Returns the bandwidth one step narrower, or `None` for narrowband.
+    #[must_use]
     pub(crate) fn narrow(self) -> Option<Self> {
         match self {
             Self::Narrowband => None,
@@ -229,6 +230,7 @@ pub enum Bitrate {
 
 impl Bitrate {
     /// Returns the bitrate with an explicit rate clamped to `min..=max`.
+    #[must_use]
     pub(crate) fn clamp_rate(self, min: u32, max: u32) -> Self {
         match self {
             Self::Auto | Self::Max => self,

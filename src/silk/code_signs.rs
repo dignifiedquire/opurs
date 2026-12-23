@@ -16,7 +16,7 @@ use crate::{
 ///
 /// Unused for `0`, but maps it to `1`
 fn silk_enc_map(a: i8) -> i32 {
-    (a as i32 >> 15) + 1
+    (i32::from(a) >> 15) + 1
 }
 /// Maps `0` to `-1` and `1` to `1`
 fn silk_dec_map(a: i32) -> i16 {

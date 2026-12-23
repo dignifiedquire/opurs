@@ -89,14 +89,14 @@ fn generate_sine_sweep_f32(
     amplitude: f64,
 ) -> Vec<f32> {
     let start_freq = 100.0f64;
-    let end_freq = sample_rate as f64 / 2.0;
-    let duration_s = samples_per_channel as f64 / sample_rate as f64;
+    let end_freq = f64::from(sample_rate) / 2.0;
+    let duration_s = samples_per_channel as f64 / f64::from(sample_rate);
     let b = ((end_freq + start_freq) / start_freq).ln() / duration_s;
     let a = start_freq / b;
 
     let mut out = vec![0.0f32; samples_per_channel * channels];
     for i in 0..samples_per_channel {
-        let t = i as f64 / sample_rate as f64;
+        let t = i as f64 / f64::from(sample_rate);
         let sample = amplitude * (2.0 * PI * a * (b * t).exp() - (b * t) - 1.0).sin();
         let s = sample as f32;
         for ch in 0..channels {
@@ -109,7 +109,7 @@ fn generate_sine_sweep_f32(
 fn to_i16(input: &[f32]) -> Vec<i16> {
     input
         .iter()
-        .map(|&x| ((x as f64 * 32767.0).round() as i32).clamp(-32768, 32767) as i16)
+        .map(|&x| ((f64::from(x) * 32767.0).round() as i32).clamp(-32768, 32767) as i16)
         .collect()
 }
 
@@ -119,7 +119,8 @@ fn to_i24(input: &[f32]) -> Vec<i32> {
     input
         .iter()
         .map(|&x| {
-            ((x as f64 * MAX24 as f64).round() as i64).clamp(MIN24 as i64, MAX24 as i64) as i32
+            ((f64::from(x) * f64::from(MAX24)).round() as i64)
+                .clamp(i64::from(MIN24), i64::from(MAX24)) as i32
         })
         .collect()
 }
@@ -283,16 +284,16 @@ fn make_corrupt_packet(packet: &[u8], rng: &mut TestRng) -> Vec<u8> {
         }
     }
 
-    let u = (rng.next_u32() as f64) / 4294967296.0;
+    let u = f64::from(rng.next_u32()) / 4294967296.0;
     let len2 = (1.0 - packet.len() as f64 * (1e-10 + u).ln()) as usize;
     let trunc_len = packet.len().min(len2.max(1));
     corrupt.truncate(trunc_len);
 
-    let u2 = (rng.next_u32() as f64) / 4294967296.0;
+    let u2 = f64::from(rng.next_u32()) / 4294967296.0;
     let ber_1 = 1.0 - 100.0 * (1e-10 + u2).ln();
     let mut error_pos_bits = 0usize;
     loop {
-        let u3 = (rng.next_u32() as f64) / 4294967296.0;
+        let u3 = f64::from(rng.next_u32()) / 4294967296.0;
         let step = (-ber_1 * (1e-10 + u3).ln()) as usize;
         error_pos_bits = error_pos_bits.saturating_add(step.max(1));
         if error_pos_bits >= trunc_len * 8 {

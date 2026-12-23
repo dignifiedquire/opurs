@@ -597,7 +597,7 @@ pub fn transient_analysis(
             mask_metric = metric;
         }
     }
-    is_transient = (mask_metric > 200) as i32;
+    is_transient = i32::from(mask_metric > 200);
     // Prevent the transient detector from confusing the partial cycle of a
     // very low frequency tone with a transient.
     if toneishness > 0.98 && tone_freq < 0.026 {
@@ -616,12 +616,12 @@ pub fn transient_analysis(
     } else {
         celt_sqrt((27 * mask_metric) as f32) - 42_f32
     };
-    *tf_estimate = (if 0 as f64
-        > (0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) as f64 - 0.139f64
+    *tf_estimate = (if f64::from(0)
+        > f64::from(0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) - 0.139f64
     {
-        0 as f64
+        f64::from(0)
     } else {
-        (0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) as f64 - 0.139f64
+        f64::from(0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) - 0.139f64
     })
     // here, a 64-bit sqrt __should__ be used
     .sqrt() as f32;
@@ -717,7 +717,7 @@ fn patch_transient_decision(
         }
     }
     mean_diff /= (channels * (end - 1 - (if 2 > start { 2 } else { start }))) as f32;
-    (mean_diff > 1.0f32) as i32
+    i32::from(mean_diff > 1.0f32)
 }
 /// Upstream C: celt/celt_encoder.c:compute_mdcts
 fn compute_mdcts(
@@ -942,13 +942,15 @@ fn tf_analysis(
     i = 0;
     while i < len {
         let mut best_level: i32 = 0;
-        let n_i32: i32 = (m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32) << lm;
-        let narrow: i32 =
-            (m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32 == 1) as i32;
-        let x_offset = (tf_chan * n0 + ((m.e_bands[i as usize] as i32) << lm)) as usize;
+        let n_i32: i32 =
+            (i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize])) << lm;
+        let narrow: i32 = i32::from(
+            i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize]) == 1,
+        );
+        let x_offset = (tf_chan * n0 + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
         let n = n_i32 as usize;
         levels[0][..n].copy_from_slice(&x[x_offset..x_offset + n]);
-        let halvings = (lm + !(is_transient != 0 || narrow != 0) as i32) as usize;
+        let halvings = (lm + i32::from(!(is_transient != 0 || narrow != 0))) as usize;
         for k in 0..halvings {
             let (done, next) = levels.split_at_mut(k + 1);
             next[0][..n].copy_from_slice(&done[k][..n]);
@@ -993,13 +995,16 @@ fn tf_analysis(
     while sel < 2 {
         cost0 = importance[0]
             * (metric[0]
-                - 2 * TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * sel) as usize] as i32)
-                .abs();
+                - 2 * i32::from(
+                    TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * sel) as usize],
+                ))
+            .abs();
         cost1 = importance[0]
             * (metric[0]
-                - 2 * TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * sel + 1) as usize]
-                    as i32)
-                .abs()
+                - 2 * i32::from(
+                    TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * sel + 1) as usize],
+                ))
+            .abs()
             + (if is_transient != 0 { 0 } else { lambda });
         i = 1;
         while i < len {
@@ -1016,16 +1021,17 @@ fn tf_analysis(
             cost0 = curr0
                 + importance[i as usize]
                     * (metric[i as usize]
-                        - 2 * TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * sel) as usize]
-                            as i32)
-                        .abs();
+                        - 2 * i32::from(
+                            TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * sel) as usize],
+                        ))
+                    .abs();
             cost1 = curr1
                 + importance[i as usize]
                     * (metric[i as usize]
-                        - 2 * TF_SELECT_TABLE[lm as usize]
-                            [(4 * is_transient + 2 * sel + 1) as usize]
-                            as i32)
-                        .abs();
+                        - 2 * i32::from(
+                            TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * sel + 1) as usize],
+                        ))
+                    .abs();
             i += 1;
         }
         cost0 = if cost0 < cost1 { cost0 } else { cost1 };
@@ -1037,13 +1043,16 @@ fn tf_analysis(
     }
     cost0 = importance[0]
         * (metric[0]
-            - 2 * TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * tf_select) as usize] as i32)
-            .abs();
+            - 2 * i32::from(
+                TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * tf_select) as usize],
+            ))
+        .abs();
     cost1 = importance[0]
         * (metric[0]
-            - 2 * TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * tf_select + 1) as usize]
-                as i32)
-            .abs()
+            - 2 * i32::from(
+                TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * tf_select + 1) as usize],
+            ))
+        .abs()
         + (if is_transient != 0 { 0 } else { lambda });
     i = 1;
     while i < len {
@@ -1072,16 +1081,18 @@ fn tf_analysis(
         cost0 = curr0_0
             + importance[i as usize]
                 * (metric[i as usize]
-                    - 2 * TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * tf_select) as usize]
-                        as i32)
-                    .abs();
+                    - 2 * i32::from(
+                        TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 * tf_select) as usize],
+                    ))
+                .abs();
         cost1 = curr1_0
             + importance[i as usize]
                 * (metric[i as usize]
-                    - 2 * TF_SELECT_TABLE[lm as usize]
-                        [(4 * is_transient + 2 * tf_select + 1) as usize]
-                        as i32)
-                    .abs();
+                    - 2 * i32::from(
+                        TF_SELECT_TABLE[lm as usize]
+                            [(4 * is_transient + 2 * tf_select + 1) as usize],
+                    ))
+                .abs();
         i += 1;
     }
     tf_res[(len - 1) as usize] = if cost0 < cost1 { 0 } else { 1 };
@@ -1117,7 +1128,7 @@ fn tf_encode(
     tell = ec_tell(enc) as u32;
     logp = if is_transient != 0 { 2 } else { 4 };
     let tf_select_rsv: i32 =
-        (lm > 0 && tell.wrapping_add(logp as u32).wrapping_add(1) <= budget) as i32;
+        i32::from(lm > 0 && tell.wrapping_add(logp as u32).wrapping_add(1) <= budget);
     budget = budget.wrapping_sub(tf_select_rsv as u32);
     tf_changed = 0;
     curr = tf_changed;
@@ -1135,8 +1146,8 @@ fn tf_encode(
         i += 1;
     }
     if tf_select_rsv != 0
-        && TF_SELECT_TABLE[lm as usize][((4 * is_transient) + tf_changed) as usize] as i32
-            != TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 + tf_changed) as usize] as i32
+        && i32::from(TF_SELECT_TABLE[lm as usize][((4 * is_transient) + tf_changed) as usize])
+            != i32::from(TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 + tf_changed) as usize])
     {
         ec_enc_bit_logp(enc, tf_select, 1);
     } else {
@@ -1144,9 +1155,10 @@ fn tf_encode(
     }
     i = start;
     while i < end {
-        tf_res[i as usize] = TF_SELECT_TABLE[lm as usize]
-            [(4 * is_transient + 2 * tf_select + tf_res[i as usize]) as usize]
-            as i32;
+        tf_res[i as usize] = i32::from(
+            TF_SELECT_TABLE[lm as usize]
+                [(4 * is_transient + 2 * tf_select + tf_res[i as usize]) as usize],
+        );
         i += 1;
     }
 }
@@ -1186,9 +1198,10 @@ fn alloc_trim_analysis(
         let mut min_xc: f32;
         i = 0;
         while i < 8 {
-            let band_off = ((m.e_bands[i as usize] as i32) << lm) as usize;
-            let band_off2 = (n0 + ((m.e_bands[i as usize] as i32) << lm)) as usize;
-            let band_len = ((m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32)
+            let band_off = (i32::from(m.e_bands[i as usize]) << lm) as usize;
+            let band_off2 = (n0 + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
+            let band_len = ((i32::from(m.e_bands[(i + 1) as usize])
+                - i32::from(m.e_bands[i as usize]))
                 << lm) as usize;
             let partial: f32 = celt_inner_prod(
                 &x[band_off..band_off + band_len],
@@ -1208,9 +1221,10 @@ fn alloc_trim_analysis(
         min_xc = sum;
         i = 8;
         while i < intensity {
-            let band_off = ((m.e_bands[i as usize] as i32) << lm) as usize;
-            let band_off2 = (n0 + ((m.e_bands[i as usize] as i32) << lm)) as usize;
-            let band_len = ((m.e_bands[(i + 1) as usize] as i32 - m.e_bands[i as usize] as i32)
+            let band_off = (i32::from(m.e_bands[i as usize]) << lm) as usize;
+            let band_off2 = (n0 + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
+            let band_len = ((i32::from(m.e_bands[(i + 1) as usize])
+                - i32::from(m.e_bands[i as usize]))
                 << lm) as usize;
             let partial_0: f32 = celt_inner_prod(
                 &x[band_off..band_off + band_len],
@@ -1307,8 +1321,8 @@ fn stereo_analysis(m: &OpusCustomMode, x: &[f32], lm: i32, n0: i32) -> i32 {
     i = 0;
     while i < 13 {
         let mut j: i32;
-        j = (m.e_bands[i as usize] as i32) << lm;
-        while j < (m.e_bands[(i + 1) as usize] as i32) << lm {
+        j = i32::from(m.e_bands[i as usize]) << lm;
+        while j < i32::from(m.e_bands[(i + 1) as usize]) << lm {
             let l: f32 = x[j as usize];
             let r: f32 = x[(n0 + j) as usize];
             let m_ch: f32 = l + r;
@@ -1326,8 +1340,10 @@ fn stereo_analysis(m: &OpusCustomMode, x: &[f32], lm: i32, n0: i32) -> i32 {
     if lm <= 1 {
         thetas -= 8;
     }
-    ((((m.e_bands[13] as i32) << (lm + 1)) + thetas) as f32 * sum_ms
-        > ((m.e_bands[13] as i32) << (lm + 1)) as f32 * sum_lr) as i32
+    i32::from(
+        ((i32::from(m.e_bands[13]) << (lm + 1)) + thetas) as f32 * sum_ms
+            > (i32::from(m.e_bands[13]) << (lm + 1)) as f32 * sum_lr,
+    )
 }
 /// Upstream C: celt/celt_encoder.c:median_of_5
 fn median_of_5(x: &[f32]) -> f32 {
@@ -1432,7 +1448,7 @@ fn dynalloc_analysis(
     i = 0;
     while i < end {
         noise_floor[i as usize] =
-            0.0625f32 * log_n[i as usize] as f32 + 0.5f32 + (9 - lsb_depth) as f32
+            0.0625f32 * f32::from(log_n[i as usize]) + 0.5f32 + (9 - lsb_depth) as f32
                 - E_MEANS[i as usize]
                 + 0.0062f32 * (i + 5) as f32 * (i + 5) as f32;
         i += 1;
@@ -1710,28 +1726,28 @@ fn dynalloc_analysis(
             let freq_bin =
                 (0.5 + f64::from(qext_scale as f32 * tone_freq * 120.0) / PI).floor() as i32;
             for i in start..end {
-                if freq_bin >= e_bands[i as usize] as i32
-                    && freq_bin <= e_bands[(i + 1) as usize] as i32
+                if freq_bin >= i32::from(e_bands[i as usize])
+                    && freq_bin <= i32::from(e_bands[(i + 1) as usize])
                 {
                     follower[i as usize] += 2.0;
                 }
-                if freq_bin >= e_bands[i as usize] as i32 - 1
-                    && freq_bin <= e_bands[(i + 1) as usize] as i32 + 1
+                if freq_bin >= i32::from(e_bands[i as usize]) - 1
+                    && freq_bin <= i32::from(e_bands[(i + 1) as usize]) + 1
                 {
                     follower[i as usize] += 1.0;
                 }
-                if freq_bin >= e_bands[i as usize] as i32 - 2
-                    && freq_bin <= e_bands[(i + 1) as usize] as i32 + 2
+                if freq_bin >= i32::from(e_bands[i as usize]) - 2
+                    && freq_bin <= i32::from(e_bands[(i + 1) as usize]) + 2
                 {
                     follower[i as usize] += 1.0;
                 }
-                if freq_bin >= e_bands[i as usize] as i32 - 3
-                    && freq_bin <= e_bands[(i + 1) as usize] as i32 + 3
+                if freq_bin >= i32::from(e_bands[i as usize]) - 3
+                    && freq_bin <= i32::from(e_bands[(i + 1) as usize]) + 3
                 {
                     follower[i as usize] += 0.5;
                 }
             }
-            if freq_bin >= e_bands[end as usize] as i32 {
+            if freq_bin >= i32::from(e_bands[end as usize]) {
                 follower[(end - 1) as usize] += 2.0;
                 follower[(end - 2) as usize] += 1.0;
             }
@@ -1740,7 +1756,7 @@ fn dynalloc_analysis(
             i = start;
             while i < (if (19) < end { 19 } else { end }) {
                 follower[i as usize] +=
-                    1.0f32 / 64.0f32 * analysis.leak_boost[i as usize] as i32 as f32;
+                    1.0f32 / 64.0f32 * i32::from(analysis.leak_boost[i as usize]) as f32;
                 i += 1;
             }
         }
@@ -1753,8 +1769,9 @@ fn dynalloc_analysis(
             } else {
                 4_f32
             };
-            let width: i32 =
-                (channels * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32)) << lm;
+            let width: i32 = (channels
+                * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+                << lm;
             let boost_bits: i32 = if width < 6 {
                 boost = follower[i as usize] as i32;
                 (boost * width) << BITRES
@@ -1986,7 +2003,7 @@ pub(crate) fn run_prefilter(
             multiple += 1;
         }
         if tf > 0.006148 {
-            pitch_index = ((0.5 + 2.0 * PI * multiple as f64 / tf as f64) as i32)
+            pitch_index = ((0.5 + 2.0 * PI * f64::from(multiple) / f64::from(tf)) as i32)
                 .min(COMBFILTER_MAXPERIOD - 2);
         } else {
             // If the pitch is too low, using a very high pitch will actually give
@@ -2262,17 +2279,18 @@ fn compute_vbr(
     } else {
         nb_ebands
     };
-    coded_bins = (e_bands[coded_bands as usize] as i32) << lm;
+    coded_bins = i32::from(e_bands[coded_bands as usize]) << lm;
     if channels == 2 {
-        coded_bins += (e_bands[(if intensity < coded_bands {
-            intensity
-        } else {
-            coded_bands
-        }) as usize] as i32)
-            << lm;
+        coded_bins += i32::from(
+            e_bands[(if intensity < coded_bands {
+                intensity
+            } else {
+                coded_bands
+            }) as usize],
+        ) << lm;
     }
     target = base_target;
-    if analysis.valid != 0 && (analysis.activity as f64) < 0.4f64 {
+    if analysis.valid != 0 && f64::from(analysis.activity) < 0.4f64 {
         target -= ((coded_bins << BITRES) as f32 * (0.4f32 - analysis.activity)) as i32;
     }
     // Stereo savings.
@@ -2283,7 +2301,7 @@ fn compute_vbr(
             coded_bands
         };
         let coded_stereo_dof: i32 =
-            ((e_bands[coded_stereo_bands as usize] as i32) << lm) - coded_stereo_bands;
+            (i32::from(e_bands[coded_stereo_bands as usize]) << lm) - coded_stereo_bands;
         // Maximum fraction of bits we can save if the signal is effectively mono.
         let max_frac: f32 = 0.8f32 * coded_stereo_dof as f32 / coded_bins as f32;
         stereo_saving = if stereo_saving < 1.0f32 {
@@ -2330,12 +2348,12 @@ fn compute_vbr(
     let mut floor_depth: i32;
 
     #[cfg(not(feature = "qext"))]
-    let bins: i32 = (e_bands[(nb_ebands - 2) as usize] as i32) << lm;
+    let bins: i32 = i32::from(e_bands[(nb_ebands - 2) as usize]) << lm;
     #[cfg(feature = "qext")]
     let bins: i32 = if enable_qext != 0 {
         mode.short_mdct_size << lm
     } else {
-        (e_bands[(nb_ebands - 2) as usize] as i32) << lm
+        i32::from(e_bands[(nb_ebands - 2) as usize]) << lm
     };
     floor_depth = (((channels * bins) << 3) as f32 * max_depth) as i32;
     floor_depth = if floor_depth > target >> 2 {
@@ -2489,7 +2507,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     let e_bands: &[i16] = mode.e_bands;
     let start: i32 = st.start;
     end = st.end;
-    let hybrid: i32 = (start != 0) as i32;
+    let hybrid: i32 = i32::from(start != 0);
     tf_estimate = 0 as f32;
     if nb_compressed_bytes < 2 || pcm.is_empty() {
         return Error::BadArg as i32;
@@ -2523,7 +2541,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         if nb_compressed_bytes < 2 || compressed.is_empty() {
             return Error::BadArg as i32;
         }
-        let mut c0: u8 = ((tmp << 5) | (lm << 3) | (((channels == 2) as i32) << 2)) as u8;
+        let mut c0: u8 = ((tmp << 5) | (lm << 3) | (i32::from(channels == 2) << 2)) as u8;
         if should_convert_custom_signalling_header(mode) {
             let Some(opus_c0) = to_opus_header_byte(c0) else {
                 return Error::BadArg as i32;
@@ -2562,7 +2580,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         }
         if st.bitrate != OPUS_BITRATE_MAX {
             let budget =
-                tmp.wrapping_add(4 * mode.fs) / (8 * mode.fs) - (st.signalling != 0) as i32;
+                tmp.wrapping_add(4 * mode.fs) / (8 * mode.fs) - i32::from(st.signalling != 0);
             // Upstream raises the budget to 2 bytes even when a custom header leaves 1, and then
             // writes past the caller's buffer.
             nb_compressed_bytes = nb_compressed_bytes.min(2.max(nb_compressed_bytes.min(budget)));
@@ -2649,7 +2667,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     } else {
         st.overlap_max
     };
-    silence = (sample_max <= 1_f32 / ((1) << st.lsb_depth) as f32) as i32;
+    silence = i32::from(sample_max <= 1_f32 / ((1) << st.lsb_depth) as f32);
     if tell == 1 {
         ec_enc_bit_logp(enc, silence, 15);
     } else {
@@ -2679,7 +2697,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     }
     c = 0;
     loop {
-        let need_clip: i32 = (st.clip != 0 && sample_max > 65536.0f32) as i32;
+        let need_clip: i32 = i32::from(st.clip != 0 && sample_max > 65536.0f32);
         celt_preemphasis(
             &pcm[c as usize..],
             &mut in_0[(c * (n_i32 + overlap) + overlap) as usize..],
@@ -2714,7 +2732,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     short_blocks = 0;
     if st.complexity >= 1 && st.lfe == 0 {
         let allow_weak_transients: i32 =
-            (hybrid != 0 && effective_bytes < 15 && st.silk_info.signal_type != 2) as i32;
+            i32::from(hybrid != 0 && effective_bytes < 15 && st.silk_info.signal_type != 2);
         is_transient = transient_analysis(
             in_0,
             n_i32 + overlap,
@@ -2731,12 +2749,13 @@ pub(crate) fn celt_encode_with_ec<'b>(
     toneishness = toneishness.min(1.0 - tf_estimate);
 
     let mut qg: i32 = 0;
-    let enabled: i32 = ((st.lfe != 0 && nb_available_bytes > 3
-        || nb_available_bytes > 12 * channels)
-        && hybrid == 0
-        && silence == 0
-        && tell + 16 <= total_bits
-        && st.disable_pf == 0) as i32;
+    let enabled: i32 = i32::from(
+        (st.lfe != 0 && nb_available_bytes > 3 || nb_available_bytes > 12 * channels)
+            && hybrid == 0
+            && silence == 0
+            && tell + 16 <= total_bits
+            && st.disable_pf == 0,
+    );
     let prefilter_tapset: i32 = st.tapset_decision;
     {
         let analysis = st.analysis;
@@ -2759,9 +2778,9 @@ pub(crate) fn celt_encode_with_ec<'b>(
         );
     }
     if (gain1 > 0.4f32 || st.prefilter_gain > 0.4f32)
-        && (st.analysis.valid == 0 || st.analysis.tonality as f64 > 0.3f64)
-        && (pitch_index as f64 > 1.26f64 * st.prefilter_period as f64
-            || (pitch_index as f64) < 0.79f64 * st.prefilter_period as f64)
+        && (st.analysis.valid == 0 || f64::from(st.analysis.tonality) > 0.3f64)
+        && (f64::from(pitch_index) > 1.26f64 * f64::from(st.prefilter_period)
+            || f64::from(pitch_index) < 0.79f64 * f64::from(st.prefilter_period))
     {
         pitch_change = 1;
     }
@@ -2798,7 +2817,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         scratch_rest.split_at_mut((coded_channels * n_i32 + m_stride - 1) as usize);
     let mut band_e = [0.0f32; 2 * MAX_BANDS];
     let mut band_log_e = [0.0f32; 2 * MAX_BANDS];
-    let second_mdct: i32 = (short_blocks != 0 && st.complexity >= 8) as i32;
+    let second_mdct: i32 = i32::from(short_blocks != 0 && st.complexity >= 8);
     let mut band_log_e2 = [0.0f32; 2 * MAX_BANDS];
     if second_mdct != 0 {
         compute_mdcts(
@@ -2897,9 +2916,10 @@ pub(crate) fn celt_encode_with_ec<'b>(
                 if mask > 0 as f32 {
                     mask *= 0.5f32;
                 }
-                mask_avg +=
-                    mask * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32) as f32;
-                count += e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32;
+                mask_avg += mask
+                    * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
+                        as f32;
+                count += i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]);
                 diff += mask * (1 + 2 * i - mask_end) as f32;
                 i += 1;
             }
@@ -2916,7 +2936,8 @@ pub(crate) fn celt_encode_with_ec<'b>(
             -0.031f32
         };
         midband = 0;
-        while (e_bands[(midband + 1) as usize] as i32) < e_bands[mask_end as usize] as i32 / 2 {
+        while i32::from(e_bands[(midband + 1) as usize]) < i32::from(e_bands[mask_end as usize]) / 2
+        {
             midband += 1;
         }
         count_dynalloc = 0;
@@ -3055,11 +3076,13 @@ pub(crate) fn celt_encode_with_ec<'b>(
     // Nothing reads the input after its last transform, so the normalized bands take its place.
     let x = &mut in_0[..(channels * n_i32) as usize];
     normalise_bands(mode, freq, x, &band_e, eff_end, channels, m_stride);
-    let enable_tf_analysis: i32 = (effective_bytes >= 15 * channels
-        && hybrid == 0
-        && st.complexity >= 2
-        && st.lfe == 0
-        && toneishness < 0.98) as i32;
+    let enable_tf_analysis: i32 = i32::from(
+        effective_bytes >= 15 * channels
+            && hybrid == 0
+            && st.complexity >= 2
+            && st.lfe == 0
+            && toneishness < 0.98,
+    );
     let mut offsets = [0i32; MAX_BANDS];
     let mut importance = [0i32; MAX_BANDS];
     let mut spread_weight = [0i32; MAX_BANDS];
@@ -3169,7 +3192,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         nb_available_bytes,
         st.force_intra,
         &mut st.delayed_intra,
-        (st.complexity >= 4) as i32,
+        i32::from(st.complexity >= 4),
         st.loss_rate,
         st.lfe,
     );
@@ -3200,7 +3223,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
                 st.spread_decision,
                 &mut st.hf_average,
                 &mut st.tapset_decision,
-                (pf_on != 0 && short_blocks == 0) as i32,
+                i32::from(pf_on != 0 && short_blocks == 0),
                 eff_end,
                 channels,
                 m_stride,
@@ -3229,8 +3252,9 @@ pub(crate) fn celt_encode_with_ec<'b>(
         let mut dynalloc_loop_logp: i32;
         let mut boost: i32;
         let mut j: i32;
-        let width: i32 =
-            (channels * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32)) << lm;
+        let width: i32 = (channels
+            * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+            << lm;
         let quanta: i32 = if (width << 3) < (if (6) << 3 > width { (6) << 3 } else { width }) {
             width << 3
         } else if (6) << 3 > width {
@@ -3244,7 +3268,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
         while tell + (dynalloc_loop_logp << BITRES) < total_bits - total_boost
             && boost < cap[i as usize]
         {
-            let flag: i32 = (j < offsets[i as usize]) as i32;
+            let flag: i32 = i32::from(j < offsets[i as usize]);
             ec_enc_bit_logp(enc, flag, dynalloc_loop_logp as u32);
             tell = ec_tell_frac(enc) as i32;
             if flag == 0 {
@@ -3366,7 +3390,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
                 pitch_change,
                 max_depth,
                 st.lfe,
-                energy_mask.is_some() as i32,
+                i32::from(energy_mask.is_some()),
                 surround_masking,
                 temporal_vbr,
                 #[cfg(feature = "qext")]
@@ -3465,7 +3489,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
                     pitch_change,
                     max_depth,
                     st.lfe,
-                    energy_mask.is_some() as i32,
+                    i32::from(energy_mask.is_some()),
                     surround_masking,
                     temporal_vbr,
                     st.enable_qext,
@@ -3521,7 +3545,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
                 } else {
                     2
                 };
-                ec_enc_bit_logp(&mut ext_enc, (qext_end == NB_QEXT_BANDS as i32) as i32, 1);
+                ec_enc_bit_logp(&mut ext_enc, i32::from(qext_end == NB_QEXT_BANDS as i32), 1);
             }
         } else {
             qext_bytes = 0;
@@ -3652,7 +3676,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
                 qext_bytes,
                 st.force_intra,
                 &mut qext_delayed_intra,
-                (st.complexity >= 4) as i32,
+                i32::from(st.complexity >= 4),
                 st.loss_rate,
                 st.lfe,
             );
@@ -3906,7 +3930,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     st.scratch = scratch;
 
     if anti_collapse_rsv > 0 {
-        anti_collapse_on = (st.consec_transient < 2) as i32;
+        anti_collapse_on = i32::from(st.consec_transient < 2);
         ec_enc_bits(enc, anti_collapse_on as u32, 1);
     }
 

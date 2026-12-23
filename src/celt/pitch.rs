@@ -48,6 +48,7 @@ fn celt_max32(a: f32, b: f32) -> f32 {
 /// Dispatch wrapper for `inner_prods`.
 #[cfg(feature = "simd")]
 #[inline]
+#[must_use]
 pub(crate) fn inner_prods<const N: usize>(
     pairs: [(&[f32], &[f32]); N],
     n: usize,
@@ -59,6 +60,7 @@ pub(crate) fn inner_prods<const N: usize>(
 /// Dispatch wrapper for `inner_prods` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
+#[must_use]
 pub(crate) fn inner_prods<const N: usize>(
     pairs: [(&[f32], &[f32]); N],
     n: usize,
@@ -71,6 +73,7 @@ pub(crate) fn inner_prods<const N: usize>(
 ///
 /// Upstream C: celt/pitch.h:dual_inner_prod
 #[inline]
+#[must_use]
 pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch) -> (f32, f32) {
     inner_prods([(x, y01), (x, y02)], n, arch).into()
 }
@@ -93,6 +96,7 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, _arch:
 ///
 /// Upstream C: celt/pitch.h:celt_inner_prod
 #[inline]
+#[must_use]
 pub fn celt_inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
     let [xy] = inner_prods([(x, y)], n, arch);
     xy
@@ -117,6 +121,7 @@ pub fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, _ar
 /// Every sum adds its products in order, whatever the number of pairs.
 // Each sum waits for its own previous value, so a few of them take as long as one.
 #[inline]
+#[must_use]
 pub(crate) fn inner_prods_scalar<const N: usize>(
     pairs: [(&[f32], &[f32]); N],
     n: usize,
@@ -130,16 +135,6 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
         }
     }
     sums
-}
-
-/// Upstream C: celt/pitch.h:dual_inner_prod_c
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
-#[inline]
-pub fn dual_inner_prod_scalar(x: &[f32], y01: &[f32], y02: &[f32], n: usize) -> (f32, f32) {
-    inner_prods_scalar([(x, y01), (x, y02)], n).into()
 }
 
 ///
@@ -243,6 +238,7 @@ pub fn xcorr_kernel_scalar(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize)
 
 /// Upstream C: celt/pitch.h:celt_inner_prod_c
 #[inline]
+#[must_use]
 pub fn celt_inner_prod_scalar(x: &[f32], y: &[f32], n: usize) -> f32 {
     let [xy] = inner_prods_scalar([(x, y)], n);
     xy
@@ -719,7 +715,7 @@ mod tests {
             let x = gen_f32(n, 42);
             let y01 = gen_f32(n, 123);
             let y02 = gen_f32(n, 456);
-            let (s1, s2) = dual_inner_prod_scalar(&x, &y01, &y02, n);
+            let (s1, s2) = dual_inner_prod(&x, &y01, &y02, n, Arch::Scalar);
             let (d1, d2) = dual_inner_prod(&x, &y01, &y02, n, arch);
             approx_eq(s1, d1, &format!("dual_inner_prod xy01 n={n}"));
             approx_eq(s2, d2, &format!("dual_inner_prod xy02 n={n}"));

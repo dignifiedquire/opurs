@@ -200,12 +200,12 @@ fn quant_coarse_energy_impl(
                 ec_laplace_encode(
                     enc,
                     &mut qi,
-                    ((prob_model[pi as usize] as i32) << 7) as u32,
-                    (prob_model[(pi + 1) as usize] as i32) << 6,
+                    (i32::from(prob_model[pi as usize]) << 7) as u32,
+                    i32::from(prob_model[(pi + 1) as usize]) << 6,
                 );
             } else if budget - tell >= 2 {
                 qi = (-1).max(qi.min(1));
-                ec_enc_icdf(enc, (2 * qi) ^ -((qi < 0) as i32), &SMALL_ENERGY_ICDF, 2);
+                ec_enc_icdf(enc, (2 * qi) ^ -i32::from(qi < 0), &SMALL_ENERGY_ICDF, 2);
             } else if budget - tell >= 1 {
                 qi = 0.min(qi);
                 ec_enc_bit_logp(enc, -qi, 1);
@@ -253,10 +253,12 @@ pub(crate) fn quant_coarse_energy(
     let nb_ebands = m.nb_ebands as i32;
     let band_size = (c * nb_ebands) as usize;
 
-    intra = (force_intra != 0
-        || two_pass == 0
-            && *delayed_intra > (2 * c * (end - start)) as f32
-            && nb_available_bytes > (end - start) * c) as i32;
+    intra = i32::from(
+        force_intra != 0
+            || two_pass == 0
+                && *delayed_intra > (2 * c * (end - start)) as f32
+                && nb_available_bytes > (end - start) * c,
+    );
     let intra_bias = (budget as f32 * *delayed_intra * loss_rate as f32 / (c * 512) as f32) as i32;
     let new_distortion = loss_distortion(e_bands, old_ebands, start, eff_end, nb_ebands, c);
     let tell = ec_tell(enc) as u32;
@@ -486,8 +488,8 @@ pub(crate) fn unquant_coarse_energy(
                 let pi = 2 * (i.min(20));
                 ec_laplace_decode(
                     dec,
-                    ((prob_model[pi as usize] as i32) << 7) as u32,
-                    (prob_model[(pi + 1) as usize] as i32) << 6,
+                    (i32::from(prob_model[pi as usize]) << 7) as u32,
+                    i32::from(prob_model[(pi + 1) as usize]) << 6,
                 )
             } else if budget - tell >= 2 {
                 let raw = ec_dec_icdf(dec, &SMALL_ENERGY_ICDF, 2);

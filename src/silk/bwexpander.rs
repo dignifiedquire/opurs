@@ -19,9 +19,9 @@ pub(crate) fn silk_bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     /* NB: Dont use silk_smulwb, instead of silk_rshift_round( silk_MUL(), 16 ), below.  */
     /* Bias in silk_smulwb can lead to unstable filters                                */
     for a in ar[..d - 1].iter_mut() {
-        *a = silk_rshift_round(chirp_q16 * *a as i32, 16) as i16;
+        *a = silk_rshift_round(chirp_q16 * i32::from(*a), 16) as i16;
         chirp_q16 += silk_rshift_round(chirp_q16 * chirp_minus_one_q16, 16);
     }
 
-    ar[d - 1] = silk_rshift_round(chirp_q16 * ar[d - 1] as i32, 16) as i16;
+    ar[d - 1] = silk_rshift_round(chirp_q16 * i32::from(ar[d - 1]), 16) as i16;
 }

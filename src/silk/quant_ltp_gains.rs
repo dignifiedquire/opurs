@@ -48,11 +48,11 @@ pub(crate) fn silk_quant_ltp_gains(
     best_sum_log_gain_q7 = 0;
     k = 0;
     while k < 3 {
-        let gain_safety: i32 = (0.4f64 * ((1) << 7) as f64 + 0.5f64) as i32;
+        let gain_safety: i32 = (0.4f64 * f64::from((1) << 7) + 0.5f64) as i32;
         let cl_ptr_q5 = SILK_LTP_GAIN_BITS_Q5_PTRS[k as usize];
         let cbk_ptr_q7 = SILK_LTP_VQ_PTRS_Q7[k as usize].as_flattened();
         let cbk_gain_ptr_q7 = SILK_LTP_VQ_GAIN_PTRS_Q7[k as usize];
-        cbk_size = SILK_LTP_VQ_SIZES[k as usize] as i32;
+        cbk_size = i32::from(SILK_LTP_VQ_SIZES[k as usize]);
         let mut xx_off: usize = 0;
         let mut xx_off_small: usize = 0;
         res_nrg_q15 = 0;
@@ -61,9 +61,9 @@ pub(crate) fn silk_quant_ltp_gains(
         j = 0;
         while j < nb_subfr {
             max_gain_q7 = silk_log2lin(
-                (MAX_SUM_LOG_GAIN_DB as f64 / 6.0f64 * ((1) << 7) as f64 + 0.5f64) as i32
+                (f64::from(MAX_SUM_LOG_GAIN_DB) / 6.0f64 * f64::from((1) << 7) + 0.5f64) as i32
                     - sum_log_gain_tmp_q7
-                    + ((7 * ((1) << 7)) as f64 + 0.5f64) as i32,
+                    + (f64::from(7 * ((1) << 7)) + 0.5f64) as i32,
             ) - gain_safety;
             let (res_nrg_q15_subfr, rate_dist_q7_subfr, gain_q7) = {
                 #[cfg(feature = "simd")]
@@ -121,12 +121,12 @@ pub(crate) fn silk_quant_ltp_gains(
                 rate_dist_q7 + rate_dist_q7_subfr
             };
             sum_log_gain_tmp_q7 = if 0 > sum_log_gain_tmp_q7 + silk_lin2log(gain_safety + gain_q7)
-                - ((7 * ((1) << 7)) as f64 + 0.5f64) as i32
+                - (f64::from(7 * ((1) << 7)) + 0.5f64) as i32
             {
                 0
             } else {
                 sum_log_gain_tmp_q7 + silk_lin2log(gain_safety + gain_q7)
-                    - ((7 * ((1) << 7)) as f64 + 0.5f64) as i32
+                    - (f64::from(7 * ((1) << 7)) + 0.5f64) as i32
             };
             xx_off += LTP_ORDER * LTP_ORDER;
             xx_off_small += LTP_ORDER;
@@ -157,5 +157,6 @@ pub(crate) fn silk_quant_ltp_gains(
         res_nrg_q15 >>= 2;
     }
     *sum_log_gain_q7 = best_sum_log_gain_q7;
-    *pred_gain_d_b_q7 = -3_i16 as i32 * (silk_lin2log(res_nrg_q15) - ((15) << 7)) as i16 as i32;
+    *pred_gain_d_b_q7 =
+        i32::from(-3_i16) * i32::from((silk_lin2log(res_nrg_q15) - ((15) << 7)) as i16);
 }

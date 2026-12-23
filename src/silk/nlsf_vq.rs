@@ -38,8 +38,8 @@ pub(crate) fn silk_nlsf_vq(
         for (((diffw_q24, &in_q15), &cb_q8), &w_q9) in
             diffw_q24.iter_mut().zip(in_q15).zip(cb_q8).zip(w_q9)
         {
-            let diff_q15 = in_q15 as i32 - ((cb_q8 as i32) << 7);
-            *diffw_q24 = diff_q15 as i16 as i32 * w_q9 as i32;
+            let diff_q15 = i32::from(in_q15) - (i32::from(cb_q8) << 7);
+            *diffw_q24 = i32::from(diff_q15 as i16) * i32::from(w_q9);
         }
         *err = diffw_q24[..=lpc_order]
             .windows(2)

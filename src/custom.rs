@@ -190,6 +190,7 @@ impl Encoder {
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn disable_inv(&self) -> i32 {
         self.celt.disable_inv
     }
@@ -317,30 +318,35 @@ impl Decoder {
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn complexity(&self) -> i32 {
         self.celt.complexity
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn overlap(&self) -> usize {
         self.celt.overlap
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn downsample(&self) -> i32 {
         self.celt.downsample
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn postfilter_period(&self) -> i32 {
         self.celt.postfilter_period
     }
 
     #[cfg(feature = "internals")]
     #[doc(hidden)]
+    #[must_use]
     pub fn disable_inv(&self) -> i32 {
         self.celt.disable_inv
     }

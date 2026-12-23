@@ -35,7 +35,7 @@ use crate::{
 /// Upstream c: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
 pub(crate) fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activity: i32) {
     let activity_threshold: i32 =
-        ((SPEECH_ACTIVITY_DTX_THRES * ((1) << 8) as f32) as f64 + 0.5f64) as i32;
+        (f64::from(SPEECH_ACTIVITY_DTX_THRES * ((1) << 8) as f32) + 0.5f64) as i32;
     let mut vad_input = [0i16; 321];
     vad_input.copy_from_slice(&ps_enc.s_cmn.input_buf[1..]);
     silk_vad_get_sa_q8(&mut ps_enc.s_cmn, &vad_input);
@@ -205,7 +205,7 @@ pub(crate) fn silk_encode_frame_flp(
         silk_process_gains_flp(&mut *ps_enc, &mut s_enc_ctrl, cond_coding);
         silk_lbrr_encode_flp(ps_enc, &mut s_enc_ctrl, x_frame_off, cond_coding);
         max_iter = 6;
-        gain_mult_q8 = (((1) << 8) as f64 + 0.5f64) as i32 as i16;
+        gain_mult_q8 = (f64::from((1) << 8) + 0.5f64) as i32 as i16;
         found_lower = 0;
         found_upper = 0;
         gains_id = silk_gains_id(&(&ps_enc.s_cmn.indices.gains_indices)[..ps_enc.s_cmn.nb_subfr]);
@@ -213,7 +213,7 @@ pub(crate) fn silk_encode_frame_flp(
         gains_id_upper = -1;
         s_range_enc_copy = ps_range_enc.save();
         s_nsq_copy = ps_enc.s_cmn.s_nsq;
-        seed_copy = ps_enc.s_cmn.indices.seed as i32;
+        seed_copy = i32::from(ps_enc.s_cmn.indices.seed);
         ec_prev_lag_index_copy = ps_enc.s_cmn.ec_prev_lag_index;
         ec_prev_signal_type_copy = ps_enc.s_cmn.ec_prev_signal_type;
         iter = 0;
@@ -258,8 +258,8 @@ pub(crate) fn silk_encode_frame_flp(
                 }
                 silk_encode_pulses(
                     ps_range_enc,
-                    ps_enc.s_cmn.indices.signal_type as i32,
-                    ps_enc.s_cmn.indices.quant_offset_type as i32,
+                    i32::from(ps_enc.s_cmn.indices.signal_type),
+                    i32::from(ps_enc.s_cmn.indices.quant_offset_type),
                     &mut ps_enc.s_cmn.pulses,
                     ps_enc.s_cmn.frame_length,
                 );
@@ -295,8 +295,8 @@ pub(crate) fn silk_encode_frame_flp(
                     }
                     silk_encode_pulses(
                         ps_range_enc,
-                        ps_enc.s_cmn.indices.signal_type as i32,
-                        ps_enc.s_cmn.indices.quant_offset_type as i32,
+                        i32::from(ps_enc.s_cmn.indices.signal_type),
+                        i32::from(ps_enc.s_cmn.indices.quant_offset_type),
                         &mut ps_enc.s_cmn.pulses,
                         ps_enc.s_cmn.frame_length,
                     );
@@ -332,7 +332,7 @@ pub(crate) fn silk_encode_frame_flp(
                     } else {
                         found_upper = 1;
                         n_bits_upper = n_bits;
-                        gain_mult_upper = gain_mult_q8 as i32;
+                        gain_mult_upper = i32::from(gain_mult_q8);
                         gains_id_upper = gains_id;
                     }
                 } else {
@@ -341,7 +341,7 @@ pub(crate) fn silk_encode_frame_flp(
                     }
                     found_lower = 1;
                     n_bits_lower = n_bits;
-                    gain_mult_lower = gain_mult_q8 as i32;
+                    gain_mult_lower = i32::from(gain_mult_q8);
                     if gains_id != gains_id_lower {
                         gains_id_lower = gains_id;
                         s_range_enc_copy2 = ps_range_enc.save();
@@ -360,7 +360,7 @@ pub(crate) fn silk_encode_frame_flp(
                         let mut sum: i32 = 0;
                         j = _i * ps_enc.s_cmn.subfr_length as i32;
                         while j < (_i + 1) * ps_enc.s_cmn.subfr_length as i32 {
-                            sum += (ps_enc.s_cmn.pulses[j as usize] as i32).abs();
+                            sum += i32::from(ps_enc.s_cmn.pulses[j as usize]).abs();
                             j += 1;
                         }
                         if iter == 0 || sum < best_sum[_i as usize] && gain_lock[_i as usize] == 0 {
@@ -374,21 +374,21 @@ pub(crate) fn silk_encode_frame_flp(
                 }
                 if found_lower & found_upper == 0 {
                     if n_bits > max_bits {
-                        gain_mult_q8 = 1024i32.min(gain_mult_q8 as i32 * 3 / 2) as i16;
+                        gain_mult_q8 = 1024i32.min(i32::from(gain_mult_q8) * 3 / 2) as i16;
                     } else {
-                        gain_mult_q8 = 64i32.max(gain_mult_q8 as i32 * 4 / 5) as i16;
+                        gain_mult_q8 = 64i32.max(i32::from(gain_mult_q8) * 4 / 5) as i16;
                     }
                 } else {
                     gain_mult_q8 = (gain_mult_lower
                         + (gain_mult_upper - gain_mult_lower) * (max_bits - n_bits_lower)
                             / (n_bits_upper - n_bits_lower))
                         as i16;
-                    if gain_mult_q8 as i32
+                    if i32::from(gain_mult_q8)
                         > gain_mult_lower + ((gain_mult_upper - gain_mult_lower) >> 2)
                     {
                         gain_mult_q8 =
                             (gain_mult_lower + ((gain_mult_upper - gain_mult_lower) >> 2)) as i16;
-                    } else if (gain_mult_q8 as i32)
+                    } else if i32::from(gain_mult_q8)
                         < gain_mult_upper - ((gain_mult_upper - gain_mult_lower) >> 2)
                     {
                         gain_mult_q8 =
@@ -403,32 +403,34 @@ pub(crate) fn silk_encode_frame_flp(
                         gain_mult_q8
                     };
                     p_gains_q16[_i as usize] = (((if 0x80000000_u32 as i32 >> 8 > 0x7fffffff >> 8 {
-                        if ((s_enc_ctrl.gains_unq_q16[_i as usize] as i64 * tmp as i64) >> 16)
-                            as i32
+                        if ((i64::from(s_enc_ctrl.gains_unq_q16[_i as usize]) * i64::from(tmp))
+                            >> 16) as i32
                             > 0x80000000_u32 as i32 >> 8
                         {
                             0x80000000_u32 as i32 >> 8
-                        } else if (((s_enc_ctrl.gains_unq_q16[_i as usize] as i64 * tmp as i64)
+                        } else if (((i64::from(s_enc_ctrl.gains_unq_q16[_i as usize])
+                            * i64::from(tmp))
                             >> 16) as i32)
                             < 0x7fffffff >> 8
                         {
                             0x7fffffff >> 8
                         } else {
-                            ((s_enc_ctrl.gains_unq_q16[_i as usize] as i64 * tmp as i64) >> 16)
-                                as i32
+                            ((i64::from(s_enc_ctrl.gains_unq_q16[_i as usize]) * i64::from(tmp))
+                                >> 16) as i32
                         }
-                    } else if ((s_enc_ctrl.gains_unq_q16[_i as usize] as i64 * tmp as i64) >> 16)
-                        as i32
+                    } else if ((i64::from(s_enc_ctrl.gains_unq_q16[_i as usize]) * i64::from(tmp))
+                        >> 16) as i32
                         > 0x7fffffff >> 8
                     {
                         0x7fffffff >> 8
-                    } else if (((s_enc_ctrl.gains_unq_q16[_i as usize] as i64 * tmp as i64) >> 16)
-                        as i32)
+                    } else if (((i64::from(s_enc_ctrl.gains_unq_q16[_i as usize]) * i64::from(tmp))
+                        >> 16) as i32)
                         < 0x80000000_u32 as i32 >> 8
                     {
                         0x80000000_u32 as i32 >> 8
                     } else {
-                        ((s_enc_ctrl.gains_unq_q16[_i as usize] as i64 * tmp as i64) >> 16) as i32
+                        ((i64::from(s_enc_ctrl.gains_unq_q16[_i as usize]) * i64::from(tmp)) >> 16)
+                            as i32
                     }) as u32)
                         << 8) as i32;
                     _i += 1;
@@ -483,7 +485,7 @@ pub(crate) fn silk_lbrr_encode_flp(
     let mut s_nsq_lbrr: silk_nsq_state = ps_enc.s_cmn.s_nsq;
     if ps_enc.s_cmn.lbrr_enabled != 0
         && ps_enc.s_cmn.speech_activity_q8
-            > ((LBRR_SPEECH_ACTIVITY_THRES * ((1) << 8) as f32) as f64 + 0.5f64) as i32
+            > (f64::from(LBRR_SPEECH_ACTIVITY_THRES * ((1) << 8) as f32) + 0.5f64) as i32
     {
         ps_enc.s_cmn.lbrr_flags[n_frames_encoded] = 1;
         ps_enc.s_cmn.indices_lbrr[n_frames_encoded] = ps_enc.s_cmn.indices;
@@ -492,11 +494,12 @@ pub(crate) fn silk_lbrr_encode_flp(
         if ps_enc.s_cmn.n_frames_encoded == 0 || ps_enc.s_cmn.lbrr_flags[n_frames_encoded - 1] == 0
         {
             ps_enc.s_cmn.lbrrprev_last_gain_index = ps_enc.s_shape.last_gain_index;
-            ps_indices_lbrr.gains_indices[0] =
-                (ps_indices_lbrr.gains_indices[0] as i32 + ps_enc.s_cmn.lbrr_gain_increases) as i8;
+            ps_indices_lbrr.gains_indices[0] = (i32::from(ps_indices_lbrr.gains_indices[0])
+                + ps_enc.s_cmn.lbrr_gain_increases)
+                as i8;
             ps_indices_lbrr.gains_indices[0] = silk_min_int(
-                ps_indices_lbrr.gains_indices[0] as i32,
-                N_LEVELS_QGAIN as i32 - 1,
+                i32::from(ps_indices_lbrr.gains_indices[0]),
+                i32::from(N_LEVELS_QGAIN) - 1,
             ) as i8;
         }
         silk_gains_dequant(

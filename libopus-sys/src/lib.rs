@@ -11,6 +11,7 @@
     clippy::absolute_paths,
     clippy::allow_attributes_without_reason,
     clippy::use_self,
+    missing_debug_implementations,
     reason = "bindgen writes the declarations"
 )]
 

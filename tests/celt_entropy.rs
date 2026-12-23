@@ -42,7 +42,7 @@ fn test_entropy_raw_encoding_decoding() {
     let mut enc = ec_enc_init(&mut buf);
     for ft in 2..1024 {
         for i in 0..ft {
-            _entropy += (ft as f64).ln() * M_LOG2E;
+            _entropy += f64::from(ft).ln() * M_LOG2E;
             ec_enc_uint(&mut enc, i, ft);
         }
     }
@@ -50,7 +50,7 @@ fn test_entropy_raw_encoding_decoding() {
     // Encode: raw bits
     for ftb in 1u32..16 {
         for i in 0..(1u32 << ftb) {
-            _entropy += ftb as f64;
+            _entropy += f64::from(ftb);
             let nbits = ec_tell(&enc);
             ec_enc_bits(&mut enc, i, ftb);
             let nbits2 = ec_tell(&enc);
@@ -89,8 +89,8 @@ fn test_entropy_raw_encoding_decoding() {
         nbits_enc,
         nbits_dec,
         "Reported bits used: enc={:.2}, dec={:.2}",
-        nbits_enc as f64 / 8.0,
-        nbits_dec as f64 / 8.0
+        f64::from(nbits_enc) / 8.0,
+        f64::from(nbits_dec) / 8.0
     );
 }
 
@@ -286,7 +286,7 @@ fn test_entropy_cross_method_compatibility() {
             let sym = match dec_method {
                 0 => {
                     let fs = ec_decode(&mut dec, p);
-                    let s = (fs >= p - 1) as u32;
+                    let s = u32::from(fs >= p - 1);
                     ec_dec_update(
                         &mut dec,
                         if s != 0 { p - 1 } else { 0 },
@@ -297,7 +297,7 @@ fn test_entropy_cross_method_compatibility() {
                 }
                 1 => {
                     let fs = ec_decode_bin(&mut dec, logp1[j]);
-                    let s = (fs >= p - 1) as u32;
+                    let s = u32::from(fs >= p - 1);
                     ec_dec_update(
                         &mut dec,
                         if s != 0 { p - 1 } else { 0 },

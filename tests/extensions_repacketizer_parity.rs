@@ -44,7 +44,7 @@ fn extension_repeat_roundtrip_count_parse_matches() {
     let payload = &buf[..len];
 
     assert!(
-        payload.iter().any(|b| (b >> 1) as i32 == 2),
+        payload.iter().any(|b| i32::from(b >> 1) == 2),
         "expected repeat-extension marker in generated payload"
     );
 

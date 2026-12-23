@@ -148,9 +148,9 @@ pub(crate) fn silk_pitch_analysis_core_flp(
     }
     // Low-pass filter
     let frame_4_fix = &frame_4_fix[..frame_length_4k_hz as usize];
-    frame_4k_hz[0] = frame_4_fix[0] as f32;
+    frame_4k_hz[0] = f32::from(frame_4_fix[0]);
     for (out, pair) in frame_4k_hz[1..].iter_mut().zip(frame_4_fix.windows(2)) {
-        *out = pair[0].saturating_add(pair[1]) as f32;
+        *out = f32::from(pair[0].saturating_add(pair[1]));
     }
     // c is already zero-initialized above
     // target_off tracks position in frame_4k_hz
@@ -171,21 +171,21 @@ pub(crate) fn silk_pitch_analysis_core_flp(
                 arch,
             );
         }
-        cross_corr = xcorr[(max_lag_4k_hz - min_lag_4k_hz) as usize] as f64;
+        cross_corr = f64::from(xcorr[(max_lag_4k_hz - min_lag_4k_hz) as usize]);
         normalizer =
             silk_energy_flp(&frame_4k_hz[target_off..target_off + sf_length_8k_hz as usize])
                 + silk_energy_flp(&frame_4k_hz[basis_off..basis_off + sf_length_8k_hz as usize])
-                + (sf_length_8k_hz as f32 * 4000.0f32) as f64;
+                + f64::from(sf_length_8k_hz as f32 * 4000.0f32);
         c[0][min_lag_4k_hz as usize] += (2_f64 * cross_corr / normalizer) as f32;
         // basis_off_d starts at basis_off and decrements
         let mut basis_off_d = basis_off;
         d = min_lag_4k_hz + 1;
         while d <= max_lag_4k_hz {
             basis_off_d -= 1;
-            cross_corr = xcorr[(max_lag_4k_hz - d) as usize] as f64;
-            normalizer += frame_4k_hz[basis_off_d] as f64 * frame_4k_hz[basis_off_d] as f64
-                - frame_4k_hz[basis_off_d + sf_length_8k_hz as usize] as f64
-                    * frame_4k_hz[basis_off_d + sf_length_8k_hz as usize] as f64;
+            cross_corr = f64::from(xcorr[(max_lag_4k_hz - d) as usize]);
+            normalizer += f64::from(frame_4k_hz[basis_off_d]) * f64::from(frame_4k_hz[basis_off_d])
+                - f64::from(frame_4k_hz[basis_off_d + sf_length_8k_hz as usize])
+                    * f64::from(frame_4k_hz[basis_off_d + sf_length_8k_hz as usize]);
             c[0][d as usize] += (2_f64 * cross_corr / normalizer) as f32;
             d += 1;
         }
@@ -237,15 +237,15 @@ pub(crate) fn silk_pitch_analysis_core_flp(
     }
     _i = max_lag_8k_hz + 3;
     while _i >= min_lag_8k_hz {
-        d_comp[_i as usize] = (d_comp[_i as usize] as i32
-            + (d_comp[(_i - 1) as usize] as i32 + d_comp[(_i - 2) as usize] as i32))
+        d_comp[_i as usize] = (i32::from(d_comp[_i as usize])
+            + (i32::from(d_comp[(_i - 1) as usize]) + i32::from(d_comp[(_i - 2) as usize])))
             as i16;
         _i -= 1;
     }
     length_d_srch = 0;
     _i = min_lag_8k_hz;
     while _i < max_lag_8k_hz + 1 {
-        if d_comp[(_i + 1) as usize] as i32 > 0 {
+        if i32::from(d_comp[(_i + 1) as usize]) > 0 {
             d_srch[length_d_srch as usize] = _i;
             length_d_srch += 1;
         }
@@ -253,16 +253,16 @@ pub(crate) fn silk_pitch_analysis_core_flp(
     }
     _i = max_lag_8k_hz + 3;
     while _i >= min_lag_8k_hz {
-        d_comp[_i as usize] = (d_comp[_i as usize] as i32
-            + (d_comp[(_i - 1) as usize] as i32
-                + d_comp[(_i - 2) as usize] as i32
-                + d_comp[(_i - 3) as usize] as i32)) as i16;
+        d_comp[_i as usize] = (i32::from(d_comp[_i as usize])
+            + (i32::from(d_comp[(_i - 1) as usize])
+                + i32::from(d_comp[(_i - 2) as usize])
+                + i32::from(d_comp[(_i - 3) as usize]))) as i16;
         _i -= 1;
     }
     length_d_comp = 0;
     _i = min_lag_8k_hz;
     while _i < max_lag_8k_hz + 4 {
-        if d_comp[_i as usize] as i32 > 0 {
+        if i32::from(d_comp[_i as usize]) > 0 {
             d_comp[length_d_comp as usize] = (_i - 2) as i16;
             length_d_comp += 1;
         }
@@ -278,14 +278,14 @@ pub(crate) fn silk_pitch_analysis_core_flp(
             silk_energy_flp(&frame_8[target_off..target_off + sf_length_8k_hz as usize]) + 1.0f64;
         j = 0;
         while j < length_d_comp {
-            d = d_comp[j as usize] as i32;
+            d = i32::from(d_comp[j as usize]);
             let basis_off = target_off - d as usize;
             cross_corr = silk_inner_product_flp(
                 &frame_8[basis_off..basis_off + sf_length_8k_hz as usize],
                 &frame_8[target_off..target_off + sf_length_8k_hz as usize],
                 arch,
             );
-            if cross_corr > 0.0f32 as f64 {
+            if cross_corr > f64::from(0.0f32) {
                 energy = silk_energy_flp(&frame_8[basis_off..basis_off + sf_length_8k_hz as usize]);
                 c[k as usize][d as usize] = (2_f64 * cross_corr / (energy + energy_tmp)) as f32;
             } else {
@@ -306,7 +306,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
         } else if fs_k_hz == 16 {
             prev_lag >>= 1;
         }
-        silk_log2(prev_lag as f32 as f64)
+        silk_log2(f64::from(prev_lag as f32))
     } else {
         0 as f32
     };
@@ -332,7 +332,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
             _i = 0;
             while _i < nb_subfr {
                 cc[j as usize] +=
-                    c[_i as usize][(d + lag_cb[(_i * cbk_size + j) as usize] as i32) as usize];
+                    c[_i as usize][(d + i32::from(lag_cb[(_i * cbk_size + j) as usize])) as usize];
                 _i += 1;
             }
             j += 1;
@@ -347,7 +347,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
             }
             _i += 1;
         }
-        lag_log2 = silk_log2(d as f32 as f64);
+        lag_log2 = silk_log2(f64::from(d as f32));
         ccmax_new_b = ccmax_new - PE_SHORTLAG_BIAS * nb_subfr as f32 * lag_log2;
         if prev_lag > 0 {
             delta_lag_log2_sqr = lag_log2 - prev_lag_log2;
@@ -373,7 +373,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
     *ltpcorr = ccmax / nb_subfr as f32;
     if fs_k_hz > 8 {
         if fs_k_hz == 12 {
-            lag = ((lag as i16 as i32 * 3) >> 1) + ((lag as i16 as i32 * 3) & 1);
+            lag = ((i32::from(lag as i16) * 3) >> 1) + ((i32::from(lag as i16) * 3) & 1);
         } else {
             lag = ((lag as u32) << 1) as i32;
         }
@@ -420,7 +420,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
         contour_bias = PE_FLATCONTOUR_BIAS / lag as f32;
         let lag_cb: &[i8];
         if nb_subfr == PE_MAX_NB_SUBFR as i32 {
-            nb_cbk_search = SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize] as i32;
+            nb_cbk_search = i32::from(SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize]);
             cbk_size = PE_NB_CBKS_STAGE3_MAX as i32;
             lag_cb = &SILK_CB_LAGS_STAGE3;
         } else {
@@ -441,8 +441,8 @@ pub(crate) fn silk_pitch_analysis_core_flp(
                 k = 0;
                 while k < nb_subfr {
                     cross_corr +=
-                        cross_corr_st3[k as usize][j as usize][lag_counter as usize] as f64;
-                    energy += energies_st3[k as usize][j as usize][lag_counter as usize] as f64;
+                        f64::from(cross_corr_st3[k as usize][j as usize][lag_counter as usize]);
+                    energy += f64::from(energies_st3[k as usize][j as usize][lag_counter as usize]);
                     k += 1;
                 }
                 if cross_corr > 0.0f64 {
@@ -451,7 +451,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
                 } else {
                     ccmax_new = 0.0f32;
                 }
-                if ccmax_new > ccmax && d + SILK_CB_LAGS_STAGE3[j as usize] as i32 <= max_lag {
+                if ccmax_new > ccmax && d + i32::from(SILK_CB_LAGS_STAGE3[j as usize]) <= max_lag {
                     ccmax = ccmax_new;
                     lag_new = d;
                     cbimax = j;
@@ -463,7 +463,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
         }
         k = 0;
         while k < nb_subfr {
-            pitch_out[k as usize] = lag_new + lag_cb[(k * cbk_size + cbimax) as usize] as i32;
+            pitch_out[k as usize] = lag_new + i32::from(lag_cb[(k * cbk_size + cbimax) as usize]);
             pitch_out[k as usize] = if min_lag > 18 * fs_k_hz {
                 if pitch_out[k as usize] > min_lag {
                     min_lag
@@ -486,7 +486,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
     } else {
         k = 0;
         while k < nb_subfr {
-            pitch_out[k as usize] = lag + lag_cb[(k * cbk_size + cbimax) as usize] as i32;
+            pitch_out[k as usize] = lag + i32::from(lag_cb[(k * cbk_size + cbimax) as usize]);
             pitch_out[k as usize] = if min_lag_8k_hz > 18 * 8 {
                 if pitch_out[k as usize] > min_lag_8k_hz {
                     min_lag_8k_hz
@@ -507,7 +507,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
         *lag_index = (lag - min_lag_8k_hz) as i16;
         *contour_index = cbimax as i8;
     }
-    debug_assert!(*lag_index as i32 >= 0);
+    debug_assert!(i32::from(*lag_index) >= 0);
     0
 }
 /// Upstream c: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_corr_st3
@@ -539,7 +539,7 @@ fn silk_p_ana_calc_corr_st3(
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         lag_range = &SILK_LAG_RANGE_STAGE3[complexity as usize];
         lag_cb = &SILK_CB_LAGS_STAGE3;
-        nb_cbk_search = SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize] as i32;
+        nb_cbk_search = i32::from(SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize]);
         cbk_size = PE_NB_CBKS_STAGE3_MAX as i32;
     } else {
         debug_assert!(nb_subfr == 4 >> 1);
@@ -552,8 +552,8 @@ fn silk_p_ana_calc_corr_st3(
     k = 0;
     while k < nb_subfr {
         lag_counter = 0;
-        lag_low = lag_range[k as usize][0] as i32;
-        lag_high = lag_range[k as usize][1] as i32;
+        lag_low = i32::from(lag_range[k as usize][0]);
+        lag_high = i32::from(lag_range[k as usize][1]);
         {
             let xcorr_len = (lag_high - lag_low + 1) as usize;
             let basis_start = target_off - start_lag as usize - lag_high as usize;
@@ -571,10 +571,10 @@ fn silk_p_ana_calc_corr_st3(
             lag_counter += 1;
             j += 1;
         }
-        delta = lag_range[k as usize][0] as i32;
+        delta = i32::from(lag_range[k as usize][0]);
         _i = 0;
         while _i < nb_cbk_search {
-            idx = lag_cb[(k * cbk_size + _i) as usize] as i32 - delta;
+            idx = i32::from(lag_cb[(k * cbk_size + _i) as usize]) - delta;
             j = 0;
             while j < PE_NB_STAGE3_LAGS {
                 cross_corr_st3[k as usize][_i as usize][j as usize] =
@@ -614,7 +614,7 @@ fn silk_p_ana_calc_energy_st3(
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         lag_range = &SILK_LAG_RANGE_STAGE3[complexity as usize];
         lag_cb = &SILK_CB_LAGS_STAGE3;
-        nb_cbk_search = SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize] as i32;
+        nb_cbk_search = i32::from(SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize]);
         cbk_size = PE_NB_CBKS_STAGE3_MAX as i32;
     } else {
         debug_assert!(nb_subfr == 4 >> 1);
@@ -627,26 +627,27 @@ fn silk_p_ana_calc_energy_st3(
     k = 0;
     while k < nb_subfr {
         lag_counter = 0;
-        let basis_off = target_off - (start_lag + lag_range[k as usize][0] as i32) as usize;
+        let basis_off = target_off - (start_lag + i32::from(lag_range[k as usize][0])) as usize;
         energy = silk_energy_flp(&frame[basis_off..basis_off + sf_length as usize]) + 1e-3f64;
         scratch_mem[lag_counter as usize] = energy as f32;
         lag_counter += 1;
-        lag_diff = lag_range[k as usize][1] as i32 - lag_range[k as usize][0] as i32 + 1;
+        lag_diff = i32::from(lag_range[k as usize][1]) - i32::from(lag_range[k as usize][0]) + 1;
         _i = 1;
         while _i < lag_diff {
             // basis_ptr.offset(sf_length - _i) => frame[basis_off + sf_length - _i]
             // basis_ptr.offset(-_i) => frame[basis_off - _i]
-            energy -= frame[basis_off + (sf_length - _i) as usize] as f64
-                * frame[basis_off + (sf_length - _i) as usize] as f64;
-            energy += frame[basis_off - _i as usize] as f64 * frame[basis_off - _i as usize] as f64;
+            energy -= f64::from(frame[basis_off + (sf_length - _i) as usize])
+                * f64::from(frame[basis_off + (sf_length - _i) as usize]);
+            energy += f64::from(frame[basis_off - _i as usize])
+                * f64::from(frame[basis_off - _i as usize]);
             scratch_mem[lag_counter as usize] = energy as f32;
             lag_counter += 1;
             _i += 1;
         }
-        delta = lag_range[k as usize][0] as i32;
+        delta = i32::from(lag_range[k as usize][0]);
         _i = 0;
         while _i < nb_cbk_search {
-            idx = lag_cb[(k * cbk_size + _i) as usize] as i32 - delta;
+            idx = i32::from(lag_cb[(k * cbk_size + _i) as usize]) - delta;
             j = 0;
             while j < PE_NB_STAGE3_LAGS {
                 energies_st3[k as usize][_i as usize][j as usize] = scratch_mem[(idx + j) as usize];

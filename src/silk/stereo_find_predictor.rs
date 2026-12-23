@@ -37,21 +37,22 @@ pub(crate) fn silk_stereo_find_predictor(
         silk_inner_prod_aligned_scale(&x[..length as usize], &y[..length as usize], scale, length);
     pred_q13 = silk_div32_varq(corr, nrgx, 13);
     pred_q13 = pred_q13.clamp(-((1) << 14), (1) << 14);
-    let pred2_q10: i32 = ((pred_q13 as i64 * pred_q13 as i16 as i64) >> 16) as i32;
+    let pred2_q10: i32 = ((i64::from(pred_q13) * i64::from(pred_q13 as i16)) >> 16) as i32;
     smooth_coef_q16 = silk_max_int(
         smooth_coef_q16,
         if pred2_q10 > 0 { pred2_q10 } else { -pred2_q10 },
     );
     scale >>= 1;
-    mid_res_amp_q0[0] = (mid_res_amp_q0[0] as i64
-        + (((((silk_sqrt_approx(nrgx) as u32) << scale) as i32 - mid_res_amp_q0[0]) as i64
-            * smooth_coef_q16 as i16 as i64)
+    mid_res_amp_q0[0] = (i64::from(mid_res_amp_q0[0])
+        + ((i64::from(((silk_sqrt_approx(nrgx) as u32) << scale) as i32 - mid_res_amp_q0[0])
+            * i64::from(smooth_coef_q16 as i16))
             >> 16)) as i32;
-    nrgy -= ((((corr as i64 * pred_q13 as i16 as i64) >> 16) as i32 as u32) << (3 + 1)) as i32;
-    nrgy += ((((nrgx as i64 * pred2_q10 as i16 as i64) >> 16) as i32 as u32) << 6) as i32;
-    mid_res_amp_q0[1] = (mid_res_amp_q0[1] as i64
-        + (((((silk_sqrt_approx(nrgy) as u32) << scale) as i32 - mid_res_amp_q0[1]) as i64
-            * smooth_coef_q16 as i16 as i64)
+    nrgy -=
+        ((((i64::from(corr) * i64::from(pred_q13 as i16)) >> 16) as i32 as u32) << (3 + 1)) as i32;
+    nrgy += ((((i64::from(nrgx) * i64::from(pred2_q10 as i16)) >> 16) as i32 as u32) << 6) as i32;
+    mid_res_amp_q0[1] = (i64::from(mid_res_amp_q0[1])
+        + ((i64::from(((silk_sqrt_approx(nrgy) as u32) << scale) as i32 - mid_res_amp_q0[1])
+            * i64::from(smooth_coef_q16 as i16))
             >> 16)) as i32;
     *ratio_q14 = silk_div32_varq(
         mid_res_amp_q0[1],

@@ -891,7 +891,7 @@ fn decoder_ignore_extensions_matches_unpadded_decode_for_real_qext_packets() {
                 let mut diff_count = 0usize;
                 let mut max_abs_diff = 0i32;
                 for (a, b) in pcm_with_ext.iter().zip(c_pcm_with_ext.iter()) {
-                    let d = (*a as i32 - *b as i32).abs();
+                    let d = (i32::from(*a) - i32::from(*b)).abs();
                     if d != 0 {
                         diff_count += 1;
                         max_abs_diff = max_abs_diff.max(d);
@@ -1205,7 +1205,7 @@ fn malformed_qext_extensions_fallback_matches_ignore_extensions_decode() {
                     let mut diff_count = 0usize;
                     let mut max_abs_diff = 0i32;
                     for (a, b) in pcm_with_ext_a.iter().zip(c_pcm_with_ext.iter()) {
-                        let d = (*a as i32 - *b as i32).abs();
+                        let d = (i32::from(*a) - i32::from(*b)).abs();
                         if d != 0 {
                             diff_count += 1;
                             max_abs_diff = max_abs_diff.max(d);

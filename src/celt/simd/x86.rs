@@ -255,6 +255,7 @@ pub(crate) fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len
 /// SSE implementation of `inner_prods`.
 /// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse` and `dual_inner_prod_sse`.
 #[target_feature(enable = "sse")]
+#[must_use]
 pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
     let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
     let mut sums = [_mm_setzero_ps(); N];
@@ -277,40 +278,25 @@ pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: u
     products
 }
 
-/// SSE2 implementation of `op_pvq_search`.
-/// Port of `celt/x86/vq_sse2.c:op_pvq_search_sse2`.
-///
-/// Uses `_mm_rsqrt_ps` for approximate reciprocal sqrt in the greedy pulse search,
-/// which may produce slightly different results from scalar (this matches C behavior).
+/// Runs [`op_pvq_search_sse2_in`] in scratch allocated for an `n` larger than any CELT band.
+#[cold]
+#[inline(never)]
 #[target_feature(enable = "sse2")]
 pub(crate) fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
-    // Standard CELT bands hold at most 176 coefficients. The scratch is padded to N+3 for SIMD
-    // overread and sentinel values, as upstream's ALLOCs are.
-    const STACK_LEN: usize = 176 + 3;
     assert!(n_i32 >= 0);
     let len = n_i32 as usize + 3;
-    if len <= STACK_LEN {
-        let mut x = [0.0f32; STACK_LEN];
-        let mut y = [0.0f32; STACK_LEN];
-        let mut signy = [0.0f32; STACK_LEN];
-        op_pvq_search_sse2_in(
-            x_in,
-            iy,
-            k,
-            n_i32,
-            &mut x[..len],
-            &mut y[..len],
-            &mut signy[..len],
-        )
-    } else {
-        let mut x = vec![0.0f32; len];
-        let mut y = vec![0.0f32; len];
-        let mut signy = vec![0.0f32; len];
-        op_pvq_search_sse2_in(x_in, iy, k, n_i32, &mut x, &mut y, &mut signy)
-    }
+    let mut x = vec![0.0f32; len];
+    let mut y = vec![0.0f32; len];
+    let mut signy = vec![0.0f32; len];
+    op_pvq_search_sse2_in(x_in, iy, k, n_i32, &mut x, &mut y, &mut signy)
 }
 
-/// Runs `op_pvq_search_sse2` in caller-provided scratch of N+3 values each.
+/// SSE2 PVQ search in caller-provided scratch of `n + 3` values each.
+///
+/// The approximate reciprocal square root of `_mm_rsqrt_ps` can give other results than the scalar
+/// search, as it does in C.
+///
+/// Upstream C: celt/x86/vq_sse2.c:op_pvq_search_sse2
 #[target_feature(enable = "sse2")]
 pub(crate) fn op_pvq_search_sse2_in(
     x_in: &mut [f32],

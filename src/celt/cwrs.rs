@@ -341,7 +341,7 @@ fn unext(u: &mut [u32], mut ui0: u32) {
 #[inline(never)]
 fn pvq_u_fallback(n: u32, k: u32) -> u32 {
     if n == 0 {
-        return (k == 0) as u32;
+        return u32::from(k == 0);
     }
     if k == 0 {
         return 0;
@@ -383,15 +383,17 @@ fn pvq_u_fallback(n: u32, k: u32) -> u32 {
 
 /// Upstream C: celt/cwrs.c:CELT_PVQ_V (macro)
 #[inline]
+#[must_use]
 pub fn pvq_v(n: u32, k: u32) -> u32 {
     pvq_u(n, k) + pvq_u(n, k + 1)
 }
 
 /// Upstream C: celt/cwrs.c:icwrs
+#[must_use]
 pub fn icwrs(n: usize, y: &[i32]) -> u32 {
     debug_assert!(n >= 2);
     let (y, last) = y[..n].split_at(n - 1);
-    let mut i = (last[0] < 0) as u32;
+    let mut i = u32::from(last[0] < 0);
     let mut k = last[0].unsigned_abs() as usize;
     // Pulses are signed at random, so a mask adds the negative half without a branch.
     let mask = |y: i32| (y >> 31) as u32;
@@ -450,14 +452,14 @@ fn decode_dimension(
         }
     }
     /*Are the pulses in this dimension negative?*/
-    let s = -((*i >= q) as i32);
+    let s = -i32::from(*i >= q);
     *i = i.wrapping_sub(q & s as u32);
     /*Count how many pulses were placed in this dimension.*/
     if k0 < n {
         *k = k0.wrapping_sub(1);
     } else {
         // The count is hard to predict here, so the first 4 candidates share one branch.
-        *k -= (0..4).map(|j| (u(k0 - j) > *i) as usize).sum::<usize>();
+        *k -= (0..4).map(|j| usize::from(u(k0 - j) > *i)).sum::<usize>();
     }
     while u(*k) > *i {
         *k = k.wrapping_sub(1);
@@ -507,7 +509,7 @@ pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     }
     /*_n==2*/
     let p = (2 * k + 1) as u32;
-    let s = -((i >= p) as i32);
+    let s = -i32::from(i >= p);
     i = i.wrapping_sub(p & s as u32);
     let k0 = k as i32;
     let k = (i.wrapping_add(1) >> 1) as i32;
@@ -515,13 +517,13 @@ pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
         i = i.wrapping_sub((2 * k - 1) as u32);
     }
     let val = ((k0 - k + s) ^ s) as i16;
-    last[0] = val as i32;
-    yy += val as f32 * val as f32;
+    last[0] = i32::from(val);
+    yy += f32::from(val) * f32::from(val);
     /*_n==1*/
     let s = -(i as i32);
     let val = ((k + s) ^ s) as i16;
-    last[1] = val as i32;
-    yy += val as f32 * val as f32;
+    last[1] = i32::from(val);
+    yy += f32::from(val) * f32::from(val);
     yy
 }
 

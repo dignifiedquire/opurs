@@ -11,6 +11,7 @@ pub(crate) const C_E: f32 = PI / 2_f32;
 
 /// Upstream C: celt/mathops.h:fast_atan2f
 #[inline]
+#[must_use]
 pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
     let x2 = x * x;
     let y2 = y * y;
@@ -37,6 +38,7 @@ pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
     clippy::excessive_precision,
     reason = "keeps the C literals"
 )]
+#[must_use]
 pub(crate) fn celt_atan_norm(x: f32) -> f32 {
     const ATAN2_2_OVER_PI: f32 = 0.636619772367581f32;
     let x_sq = x * x;
@@ -71,6 +73,7 @@ pub(crate) fn celt_atan_norm(x: f32) -> f32 {
 ///
 /// Upstream C: celt/mathops.h:celt_atan2p_norm (new in 1.6.1)
 #[inline]
+#[must_use]
 pub fn celt_atan2p_norm(y: f32, x: f32) -> f32 {
     if (x * x + y * y) < 1e-18f32 {
         return 0.0;
@@ -84,6 +87,7 @@ pub fn celt_atan2p_norm(y: f32, x: f32) -> f32 {
 
 /// Upstream C: celt/mathops.h:celt_maxabs16
 #[inline]
+#[must_use]
 pub(crate) fn celt_maxabs16(x: &[f32]) -> f32 {
     // Integers order magnitudes as floats do, in any grouping, with every NaN above infinity.
     let mut max = 0i32;
@@ -111,18 +115,21 @@ pub(crate) fn celt_maxabs16(x: &[f32]) -> f32 {
 
 /// Upstream C: celt/mathops.h:celt_sqrt
 #[inline]
+#[must_use]
 pub fn celt_sqrt(x: f32) -> f32 {
-    (x as f64).sqrt() as f32
+    f64::from(x).sqrt() as f32
 }
 
 /// Upstream C: celt/mathops.h:celt_rsqrt
 #[inline]
+#[must_use]
 pub(crate) fn celt_rsqrt(x: f32) -> f32 {
     1.0f32 / celt_sqrt(x)
 }
 
 /// Upstream C: celt/mathops.h:celt_rsqrt_norm
 #[inline]
+#[must_use]
 pub(crate) fn celt_rsqrt_norm(x: f32) -> f32 {
     celt_rsqrt(x)
 }
@@ -133,8 +140,9 @@ pub(crate) fn celt_rsqrt_norm(x: f32) -> f32 {
 /// then `* x` also promotes x to double. So the entire argument is computed in f64.
 /// Upstream C: celt/mathops.h:celt_cos_norm
 #[inline]
+#[must_use]
 pub(crate) fn celt_cos_norm(x: f32) -> f32 {
-    (0.5 * f64::consts::PI * x as f64).cos() as f32
+    (0.5 * f64::consts::PI * f64::from(x)).cos() as f32
 }
 
 /// Polynomial approximation of cos(PI/2 * x) using only even-powered terms.
@@ -145,10 +153,8 @@ pub(crate) fn celt_cos_norm(x: f32) -> f32 {
 /// Upstream C: celt/mathops.h:celt_cos_norm2
 #[inline]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(any(feature = "qext", feature = "osce", feature = "internals"))]
+#[must_use]
 pub fn celt_cos_norm2(x: f32) -> f32 {
     const COS_COEFF_A0: f32 = 9.999999403953552246093750000000e-01;
     const COS_COEFF_A2: f32 = -1.233698248863220214843750000000000;
@@ -183,14 +189,16 @@ pub fn celt_cos_norm2(x: f32) -> f32 {
     clippy::excessive_precision,
     reason = "keeps the C literals"
 )]
+#[must_use]
 pub(crate) fn celt_log(x: f32) -> f32 {
     celt_log2(x) * 0.6931471805599453f32
 }
 
 /// Upstream C: celt/mathops.h
 #[inline]
+#[must_use]
 pub(crate) fn celt_log10(x: f32) -> f32 {
-    (x as f64).log10() as f32
+    f64::from(x).log10() as f32
 }
 
 ///
@@ -203,8 +211,9 @@ pub(crate) fn celt_log10(x: f32) -> f32 {
     clippy::excessive_precision,
     reason = "keeps the C literals"
 )]
+#[must_use]
 pub fn celt_log2(x: f32) -> f32 {
-    (1.442695040888963387_f64 * (x as f64).ln()) as f32
+    (1.442695040888963387_f64 * f64::from(x).ln()) as f32
 }
 
 ///
@@ -217,8 +226,9 @@ pub fn celt_log2(x: f32) -> f32 {
     clippy::excessive_precision,
     reason = "keeps the C literals"
 )]
+#[must_use]
 pub fn celt_exp2(x: f32) -> f32 {
-    (0.6931471805599453094_f64 * x as f64).exp() as f32
+    (0.6931471805599453094_f64 * f64::from(x)).exp() as f32
 }
 
 #[cfg(test)]

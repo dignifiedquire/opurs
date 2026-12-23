@@ -26,11 +26,12 @@ pub(crate) fn silk_decoder_set_fs(
     debug_assert!(fs_k_hz == 8 || fs_k_hz == 12 || fs_k_hz == 16);
     debug_assert!(ps_dec.nb_subfr == 4 || ps_dec.nb_subfr == 4 / 2);
     ps_dec.subfr_length = 5 * fs_k_hz as usize;
-    let frame_length: i32 = ps_dec.nb_subfr as i16 as i32 * ps_dec.subfr_length as i16 as i32;
+    let frame_length: i32 =
+        i32::from(ps_dec.nb_subfr as i16) * i32::from(ps_dec.subfr_length as i16);
     if ps_dec.fs_k_hz != fs_k_hz || ps_dec.fs_api_hz != fs_api_hz {
         ret += silk_resampler_init(
             &mut ps_dec.resampler_state,
-            fs_k_hz as i16 as i32 * 1000,
+            i32::from(fs_k_hz as i16) * 1000,
             fs_api_hz,
             0,
         );

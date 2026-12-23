@@ -41,10 +41,10 @@ pub fn silk_lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
         cases where the result wraps around can only be triggered by invalid streams*/
         let mut out32_q12 = 0i32;
         for (&input, &b) in window.iter().zip(&*b_oldest_first) {
-            out32_q12 = out32_q12.wrapping_add(input as i32 * b as i32);
+            out32_q12 = out32_q12.wrapping_add(i32::from(input) * i32::from(b));
         }
         /* Subtract prediction */
-        out32_q12 = ((window[d] as i32) << 12).wrapping_sub(out32_q12);
+        out32_q12 = (i32::from(window[d]) << 12).wrapping_sub(out32_q12);
 
         /* Scale to Q0 */
         let out32 = silk_rshift_round(out32_q12, 12);

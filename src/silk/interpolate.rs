@@ -17,8 +17,8 @@ pub(crate) fn silk_interpolate(
     debug_assert!((0..=4).contains(&ifact_q2));
 
     for ((xi, &x0), &x1) in xi.iter_mut().zip(x0.iter()).zip(x1.iter()) {
-        let x0 = x0 as i32;
-        let x1 = x1 as i32;
-        *xi = (x0 + (((x1 - x0) as i16 as i32 * ifact_q2 as i16 as i32) >> 2)) as i16;
+        let x0 = i32::from(x0);
+        let x1 = i32::from(x1);
+        *xi = (x0 + ((i32::from((x1 - x0) as i16) * i32::from(ifact_q2 as i16)) >> 2)) as i16;
     }
 }

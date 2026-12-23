@@ -162,12 +162,12 @@ fn opus_demo_encode_impl<B: OpusBackendTrait>(
         &mut enc,
         options.bandwidth.map_or(OPUS_AUTO, Bandwidth::into_opus),
     );
-    B::enc_set_vbr(&mut enc, !options.cbr as i32);
-    B::enc_set_vbr_constraint(&mut enc, options.cvbr as i32);
+    B::enc_set_vbr(&mut enc, i32::from(!options.cbr));
+    B::enc_set_vbr_constraint(&mut enc, i32::from(options.cvbr));
     B::enc_set_complexity(&mut enc, i32::from(options.complexity));
     B::enc_set_force_channels(&mut enc, if options.forcemono { 1 } else { OPUS_AUTO });
-    B::enc_set_dtx(&mut enc, options.dtx as i32);
-    B::enc_set_qext(&mut enc, options.qext as i32);
+    B::enc_set_dtx(&mut enc, i32::from(options.dtx));
+    B::enc_set_qext(&mut enc, i32::from(options.qext));
     let skip = B::enc_get_lookahead(&mut enc);
     B::enc_set_lsb_depth(&mut enc, 16);
     B::enc_set_expert_frame_duration(&mut enc, OPUS_FRAMESIZE_ARG);
@@ -272,7 +272,7 @@ fn decode_stream<B: OpusBackendTrait>(
     complexity: Option<Complexity>,
     dnn_blob: Option<&[u8]>,
 ) -> Result<Vec<u8>, Error> {
-    B::dec_set_ignore_extensions(dec, options.ignore_extensions as i32);
+    B::dec_set_ignore_extensions(dec, i32::from(options.ignore_extensions));
 
     // DNN weight loading and decoder complexity
     let load_weights = |dec: &mut B::Decoder| {
@@ -508,14 +508,14 @@ fn opus_demo_encode_multistream_impl<B: OpusBackendTrait>(
         &mut enc,
         options.bandwidth.map_or(OPUS_AUTO, Bandwidth::into_opus),
     );
-    B::ms_enc_set_vbr(&mut enc, (!options.cbr) as i32);
-    B::ms_enc_set_vbr_constraint(&mut enc, options.cvbr as i32);
+    B::ms_enc_set_vbr(&mut enc, i32::from(!options.cbr));
+    B::ms_enc_set_vbr_constraint(&mut enc, i32::from(options.cvbr));
     B::ms_enc_set_complexity(&mut enc, i32::from(options.complexity));
-    B::ms_enc_set_inband_fec(&mut enc, options.common.inbandfec as i32);
+    B::ms_enc_set_inband_fec(&mut enc, i32::from(options.common.inbandfec));
     B::ms_enc_set_packet_loss_perc(&mut enc, options.common.loss as i32);
     B::ms_enc_set_force_channels(&mut enc, if options.forcemono { 1 } else { OPUS_AUTO });
-    B::ms_enc_set_dtx(&mut enc, options.dtx as i32);
-    B::ms_enc_set_qext(&mut enc, options.qext as i32);
+    B::ms_enc_set_dtx(&mut enc, i32::from(options.dtx));
+    B::ms_enc_set_qext(&mut enc, i32::from(options.qext));
     let skip = B::ms_enc_get_lookahead(&mut enc);
 
     let frame_size = options.framesize.samples_for_rate(sample_rate);
@@ -559,7 +559,7 @@ fn opus_demo_decode_multistream_impl<B: OpusBackendTrait>(
     if let Some(c) = complexity {
         B::ms_dec_set_complexity(&mut dec, i32::from(c));
     }
-    B::ms_dec_set_ignore_extensions(&mut dec, options.ignore_extensions as i32);
+    B::ms_dec_set_ignore_extensions(&mut dec, i32::from(options.ignore_extensions));
 
     let channels = layout.channels as usize;
     let mut samples = vec![0i16; MAX_FRAME_SIZE * channels];

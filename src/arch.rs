@@ -48,6 +48,10 @@ cpufeatures::new!(cpuid_dotprod, "dotprod");
 /// - x86:     0=none, 1=SSE, 2=SSE2, 3=SSE4.1, 4=AVX2
 /// - aarch64: 0=none, ..., 3=NEON, 4=DOTPROD
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    not(feature = "simd"),
+    allow(dead_code, reason = "only the `simd` feature selects a SIMD tier")
+)]
 pub enum Arch {
     /// No SIMD — scalar fallback. All platforms.
     #[default]
@@ -96,12 +100,14 @@ pub enum Arch {
     Neon,
 }
 
+#[cfg(feature = "simd")]
 impl Arch {
     // -- x86 / x86_64 helpers --
 
     /// True for any x86 SIMD level (SSE or higher).
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
+    #[must_use]
     pub fn has_sse(self) -> bool {
         matches!(self, Self::Sse | Self::Sse2 | Self::Sse4_1 | Self::Avx2)
     }
@@ -109,6 +115,7 @@ impl Arch {
     /// True for SSE2 or higher (x86).
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
+    #[must_use]
     pub fn has_sse2(self) -> bool {
         matches!(self, Self::Sse2 | Self::Sse4_1 | Self::Avx2)
     }
@@ -116,6 +123,7 @@ impl Arch {
     /// True for SSE4.1 or higher (x86).
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
+    #[must_use]
     pub fn has_sse4_1(self) -> bool {
         matches!(self, Self::Sse4_1 | Self::Avx2)
     }
@@ -123,34 +131,37 @@ impl Arch {
     /// True for AVX2 (x86).
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[inline]
+    #[must_use]
     pub fn has_avx2(self) -> bool {
         matches!(self, Self::Avx2)
     }
 
     // -- aarch64 helpers --
 
-    /// True for NEON or higher (ARM/aarch64).
-    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+    /// True for NEON or higher (aarch64).
+    #[cfg(target_arch = "aarch64")]
     #[inline]
+    #[must_use]
     pub fn has_neon(self) -> bool {
-        #[cfg(target_arch = "aarch64")]
-        {
-            matches!(self, Self::Neon | Self::DotProd)
-        }
-        #[cfg(target_arch = "arm")]
-        {
-            matches!(self, Self::Neon)
-        }
+        matches!(self, Self::Neon | Self::DotProd)
     }
 
     /// True for DOTPROD (aarch64).
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(
+        target_arch = "aarch64",
+        any(feature = "deep-plc", feature = "internals")
+    ))]
     #[inline]
+    #[must_use]
     pub fn has_dotprod(self) -> bool {
         matches!(self, Self::DotProd)
     }
+}
 
+#[cfg(feature = "internals")]
+impl Arch {
     /// Returns the C arch level of this tier.
+    #[must_use]
     pub fn level(self) -> i32 {
         match self {
             Self::Scalar => 0,
@@ -179,6 +190,7 @@ impl Arch {
     ///
     /// The result never exceeds this tier, so it keeps the guarantee that detection found its
     /// features.
+    #[must_use]
     pub fn capped(self, level: i32) -> Self {
         if self.level() <= level {
             self
@@ -231,6 +243,7 @@ impl Arch {
 /// the result is stored in state and passed through dispatch calls.
 ///
 /// When the `simd` feature is disabled, always returns [`Arch::Scalar`].
+#[must_use]
 pub fn opus_select_arch() -> Arch {
     let arch = detect_arch();
     #[cfg(feature = "internals")]
@@ -253,6 +266,7 @@ pub fn set_arch_cap(level: i32) {
 
 #[cfg(feature = "simd")]
 #[doc(hidden)]
+#[must_use]
 pub fn detect_arch() -> Arch {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -371,16 +385,17 @@ pub fn detect_arch() -> Arch {
 
 #[cfg(not(feature = "simd"))]
 #[doc(hidden)]
+#[must_use]
 pub fn detect_arch() -> Arch {
     Arch::Scalar
 }
 
 #[cfg(test)]
 mod tests {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(feature = "simd", target_arch = "aarch64"))]
     use super::Arch;
 
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(feature = "simd", target_arch = "aarch64"))]
     #[test]
     fn dotprod_implies_neon() {
         assert!(Arch::DotProd.has_dotprod());

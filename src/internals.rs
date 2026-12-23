@@ -1,8 +1,6 @@
 //! Codec internals and test hooks for the parity harness, tests and benchmarks.
 
 #[cfg(feature = "simd")]
-pub use crate::celt::simd::op_pvq_search;
-#[cfg(feature = "simd")]
 pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::{
@@ -82,14 +80,17 @@ pub use crate::silk::simd::silk_lpc_inverse_pred_gain;
 pub use crate::silk::simd::silk_vq_wmat_ec;
 #[cfg(feature = "simd")]
 pub use crate::silk::simd::{silk_vad_energy, silk_vad_energy_scalar};
-use crate::{Encoder, Mode, Result};
+use crate::{
+    Encoder, Mode, Result,
+    celt::vq::{self, PVQ_SEARCH_SCRATCH_LEN},
+};
 pub use crate::{
     arch::{Arch, detect_arch, opus_select_arch, set_arch_cap},
     celt::{
         bands::{SPREAD_NORMAL, bitexact_cos, bitexact_log2tan},
-        common::{comb_filter, comb_filter_const_c, opus_strerror},
+        common::{comb_filter, comb_filter_const_c},
         cwrs::{cwrsi, icwrs, pvq_v},
-        entcode::{ec_tell, ec_tell_frac},
+        entcode::{EcCtx, EcCtxSaved, ec_tell, ec_tell_frac},
         entdec::{
             ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint, ec_dec_update,
             ec_decode, ec_decode_bin,
@@ -102,15 +103,15 @@ pub use crate::{
         kiss_fft::{KissFftState, opus_fft_c, opus_fft_impl},
         laplace::{LAPLACE_MINP, LAPLACE_NMIN, ec_laplace_decode, ec_laplace_encode},
         mathops::{celt_atan2p_norm, celt_cos_norm2, celt_exp2, celt_log2, celt_sqrt},
-        mdct::{mdct_backward, mdct_forward},
+        mdct::{MdctLookup, mdct_backward, mdct_forward},
         modes::{OpusCustomMode, opus_custom_mode_create},
         pitch::{
             celt_inner_prod, celt_inner_prod_scalar, celt_pitch_xcorr, celt_pitch_xcorr_scalar,
-            dual_inner_prod, dual_inner_prod_scalar, pitch_downsample, pitch_search,
-            remove_doubling, xcorr_kernel, xcorr_kernel_scalar,
+            dual_inner_prod, pitch_downsample, pitch_search, remove_doubling, xcorr_kernel,
+            xcorr_kernel_scalar,
         },
         rate::get_pulses,
-        vq::{exp_rotation, op_pvq_search_c},
+        vq::exp_rotation,
     },
     enums::Lfe,
     opus::{
@@ -130,7 +131,6 @@ pub use crate::{
             corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
             energy_flp::silk_energy_flp,
             inner_product_flp::{silk_inner_product_flp, silk_inner_product_flp_scalar},
-            residual_energy_flp::silk_residual_energy_covar_flp,
         },
         inner_prod_aligned::silk_inner_prod_aligned_scale,
         lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c,
@@ -140,7 +140,7 @@ pub use crate::{
             silk_nsq_noise_shape_feedback_loop_c,
         },
         sigproc_fix::SILK_MAX_ORDER_LPC,
-        vq_wmat_ec::{SilkVqWmatEcParams, silk_vq_wmat_ec_c},
+        vq_wmat_ec::{SilkVqWmatEcParams, SilkVqWmatEcResult, silk_vq_wmat_ec_c},
     },
 };
 
@@ -159,6 +159,13 @@ pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()
     encoder.set_energy_mask(mask)
 }
 
+/// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
+///
+/// Upstream C: celt/vq.c:op_pvq_search_c
+pub fn op_pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
+    vq::op_pvq_search(x, iy, k, n, arch, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
+}
+
 /// Functions the `hot_functions` benchmark times.
 // Exporting a private function can stop the compiler from inlining it in the codec. These exports
 // therefore have a feature of their own.
@@ -166,15 +173,11 @@ pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()
 pub mod hot_functions {
     use std::mem;
 
-    #[cfg(feature = "simd")]
-    use crate::celt::simd::op_pvq_search_in;
-    #[cfg(not(feature = "simd"))]
-    use crate::celt::vq::op_pvq_search_c_in;
     use crate::{
         arch::{Arch, opus_select_arch},
         celt::{
             celt_encoder::{self, OpusCustomEncoder},
-            vq::PVQ_SEARCH_SCRATCH_LEN,
+            vq::{self, PVQ_SEARCH_SCRATCH_LEN},
         },
     };
     pub use crate::{
@@ -219,6 +222,7 @@ pub mod hot_functions {
 
     impl Prefilter {
         /// Creates the prefilter of a 48 kHz encoder, or returns `None` for a bad channel count.
+        #[must_use]
         pub fn new(channels: i32) -> Option<Self> {
             let encoder = OpusCustomEncoder::new(48000, channels, opus_select_arch()).ok()?;
             Some(Self(encoder))
@@ -267,13 +271,7 @@ pub mod hot_functions {
     impl PvqSearch {
         /// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
         pub fn search(&mut self, x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
-            #[cfg(feature = "simd")]
-            return op_pvq_search_in(x, iy, k, n, arch, &mut self.0);
-            #[cfg(not(feature = "simd"))]
-            {
-                let _ = arch;
-                op_pvq_search_c_in(x, iy, k, n, &mut self.0)
-            }
+            vq::op_pvq_search(x, iy, k, n, arch, &mut self.0)
         }
     }
 }

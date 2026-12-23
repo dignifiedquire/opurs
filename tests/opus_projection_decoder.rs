@@ -65,7 +65,7 @@ fn projection_decoder_identity_matrix_matches_expected_fixed_point_mix() {
         // Matrix diagonal is 32767, so projection output follows
         // mapping_matrix_multiply_channel_out_short:
         // out = (32767 * sample + 16384) >> 15
-        let expected = (((32767_i32 * ms as i32) + 16384) >> 15) as i16;
+        let expected = (((32767_i32 * i32::from(ms)) + 16384) >> 15) as i16;
         assert_eq!(
             proj, expected,
             "projection output mismatch at index {idx}: projection={proj}, expected={expected}, ms={ms}"

@@ -25,16 +25,19 @@ pub(crate) fn silk_ltp_scale_ctrl_flp(
             round_loss = 2 + silk_smulbb(round_loss, round_loss) / 100;
         }
         let ltp_pred_cod_gain_i32 = ps_enc_ctrl.lt_pred_cod_gain as i32;
-        ps_enc.s_cmn.indices.ltp_scale_index = (silk_smulbb(ltp_pred_cod_gain_i32, round_loss)
-            > silk_log2lin(2900 - ps_enc.s_cmn.snr_d_b_q7))
-            as i8;
-        ps_enc.s_cmn.indices.ltp_scale_index += (silk_smulbb(ltp_pred_cod_gain_i32, round_loss)
-            > silk_log2lin(3900 - ps_enc.s_cmn.snr_d_b_q7))
-            as i8;
+        ps_enc.s_cmn.indices.ltp_scale_index = i8::from(
+            silk_smulbb(ltp_pred_cod_gain_i32, round_loss)
+                > silk_log2lin(2900 - ps_enc.s_cmn.snr_d_b_q7),
+        );
+        ps_enc.s_cmn.indices.ltp_scale_index += i8::from(
+            silk_smulbb(ltp_pred_cod_gain_i32, round_loss)
+                > silk_log2lin(3900 - ps_enc.s_cmn.snr_d_b_q7),
+        );
     } else {
         /* Default is minimum scaling */
         ps_enc.s_cmn.indices.ltp_scale_index = 0;
     }
     ps_enc_ctrl.ltp_scale =
-        SILK_LTPSCALES_TABLE_Q14[ps_enc.s_cmn.indices.ltp_scale_index as usize] as f32 / 16384.0f32;
+        f32::from(SILK_LTPSCALES_TABLE_Q14[ps_enc.s_cmn.indices.ltp_scale_index as usize])
+            / 16384.0f32;
 }

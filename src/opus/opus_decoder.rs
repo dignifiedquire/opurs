@@ -61,6 +61,7 @@ pub enum Input<'a> {
 
 impl<'a> Input<'a> {
     /// Returns the packet bytes, and the part of the packet to decode.
+    #[must_use]
     pub(crate) fn into_parts(self) -> (&'a [u8], PacketPart) {
         match self {
             Input::Packet(data) => (data, PacketPart::Audio),
@@ -856,7 +857,7 @@ fn opus_decode_frame(
             }
         }
     }
-    let celt_accum: i32 = (mode != Some(Mode::CeltOnly)) as i32;
+    let celt_accum: i32 = i32::from(mode != Some(Mode::CeltOnly));
     if data.is_some()
         && st.prev_mode.is_some()
         && (mode == Some(Mode::CeltOnly)
@@ -957,11 +958,11 @@ fn opus_decode_frame(
         let lost_flag: i32 = if data.is_none() {
             1
         } else {
-            2 * (part == PacketPart::Fec) as i32
+            2 * i32::from(part == PacketPart::Fec)
         };
         decoded_samples = 0;
         loop {
-            let first_frame: i32 = (decoded_samples == 0) as i32;
+            let first_frame: i32 = i32::from(decoded_samples == 0);
             // SILK decodes into pcm directly, or pcm_silk if frame is too small
             let silk_out: &mut [f32] = match &mut pcm_silk {
                 Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
@@ -1009,7 +1010,7 @@ fn opus_decode_frame(
     if part == PacketPart::Audio
         && mode != Some(Mode::CeltOnly)
         && data.is_some()
-        && ec_tell(&dec) + 17 + 20 * (mode == Some(Mode::Hybrid)) as i32 <= 8 * len
+        && ec_tell(&dec) + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
     {
         if mode == Some(Mode::Hybrid) {
             redundancy = ec_dec_bit_logp(&mut dec, 12);

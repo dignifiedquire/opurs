@@ -362,7 +362,7 @@ fn opus_custom_decoder_init(
         start: 0,
         end: mode.eff_ebands,
         signalling: 1,
-        disable_inv: (channels == 1) as i32,
+        disable_inv: i32::from(channels == 1),
         complexity: 0,
         arch: opus_select_arch(),
 
@@ -672,7 +672,7 @@ fn celt_synthesis(
                 silence,
             );
             // The mode's own bands end where the QEXT bands start.
-            &mut freq[..(m_stride * qm.e_bands[0] as i32) as usize]
+            &mut freq[..(m_stride * i32::from(qm.e_bands[0])) as usize]
         } else {
             freq
         };
@@ -743,7 +743,7 @@ fn tf_decode(
     let mut tell: u32 = ec_tell(dec) as u32;
     logp = if is_transient != 0 { 2 } else { 4 };
     let tf_select_rsv: i32 =
-        (lm > 0 && tell.wrapping_add(logp as u32).wrapping_add(1) <= budget) as i32;
+        i32::from(lm > 0 && tell.wrapping_add(logp as u32).wrapping_add(1) <= budget);
     budget = budget.wrapping_sub(tf_select_rsv as u32);
     curr = 0;
     tf_changed = curr;
@@ -760,16 +760,17 @@ fn tf_decode(
     }
     tf_select = 0;
     if tf_select_rsv != 0
-        && TF_SELECT_TABLE[lm as usize][((4 * is_transient) + tf_changed) as usize] as i32
-            != TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 + tf_changed) as usize] as i32
+        && i32::from(TF_SELECT_TABLE[lm as usize][((4 * is_transient) + tf_changed) as usize])
+            != i32::from(TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 + tf_changed) as usize])
     {
         tf_select = ec_dec_bit_logp(dec, 1);
     }
     i = start;
     while i < end {
-        tf_res[i as usize] = TF_SELECT_TABLE[lm as usize]
-            [(4 * is_transient + 2 * tf_select + tf_res[i as usize]) as usize]
-            as i32;
+        tf_res[i as usize] = i32::from(
+            TF_SELECT_TABLE[lm as usize]
+                [(4 * is_transient + 2 * tf_select + tf_res[i as usize]) as usize],
+        );
         i += 1;
     }
 }
@@ -1004,9 +1005,9 @@ fn celt_decode_lost(
         while c < channels {
             let mut i = start;
             while i < eff_end {
-                let boffs = (n_i32 * c + ((e_bands[i as usize] as i32) << lm)) as usize;
-                let blen = ((e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32) << lm)
-                    as usize;
+                let boffs = (n_i32 * c + (i32::from(e_bands[i as usize]) << lm)) as usize;
+                let blen = ((i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
+                    << lm) as usize;
                 let mut j = 0;
                 while j < blen {
                     seed = celt_lcg_rand(seed);
@@ -1429,10 +1430,10 @@ pub(crate) fn celt_decode_with_ec(
                 };
                 data0 = v;
             }
-            end = 1.max(mode.eff_ebands - 2 * ((data0 as i32) >> 5));
+            end = 1.max(mode.eff_ebands - 2 * (i32::from(data0) >> 5));
             st.end = end;
-            lm = ((data0 as i32) >> 3) & 0x3;
-            channels = 1 + (((data0 as i32) >> 2) & 0x1);
+            lm = (i32::from(data0) >> 3) & 0x3;
+            channels = 1 + ((i32::from(data0) >> 2) & 0x1);
             if (d[0] & 0x03) == 0x03 {
                 cursor += 1;
                 len -= 1;
@@ -1448,7 +1449,7 @@ pub(crate) fn celt_decode_with_ec(
                         if len <= 0 || cursor >= d.len() {
                             return Error::InvalidPacket as i32;
                         }
-                        p = d[cursor] as i32;
+                        p = i32::from(d[cursor]);
                         cursor += 1;
                         len -= 1;
                         let tmp = if p == 255 { 254 } else { p };
@@ -1885,8 +1886,9 @@ fn celt_decode_body(
     while i < end {
         let mut dynalloc_loop_logp: i32;
         let mut boost: i32;
-        let width: i32 =
-            (channels * (e_bands[(i + 1) as usize] as i32 - e_bands[i as usize] as i32)) << lm;
+        let width: i32 = (channels
+            * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+            << lm;
         let quanta: i32 = if (width << 3) < (if (6) << 3 > width { (6) << 3 } else { width }) {
             width << 3
         } else if (6) << 3 > width {

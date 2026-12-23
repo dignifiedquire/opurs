@@ -45,7 +45,7 @@ fn silk_cng_exc(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
 
 /// Upstream c: silk/CNG.c:silk_CNG_Reset
 pub(crate) fn silk_cng_reset(ps_dec: &mut silk_decoder_state) {
-    let nlsf_step_q15 = i16::MAX as i32 / (ps_dec.lpc_order as i32 + 1);
+    let nlsf_step_q15 = i32::from(i16::MAX) / (ps_dec.lpc_order as i32 + 1);
     let mut nlsf_acc_q15 = 0;
     for _i in 0..ps_dec.lpc_order {
         nlsf_acc_q15 += nlsf_step_q15;
@@ -83,7 +83,7 @@ pub(crate) fn silk_cng(
         /* Smoothing of LSF's  */
         for _i in 0..ps_dec.lpc_order {
             ps_cng.cng_smth_nlsf_q15[_i] += silk_smulwb(
-                ps_dec.prev_nlsf_q15[_i] as i32 - ps_cng.cng_smth_nlsf_q15[_i] as i32,
+                i32::from(ps_dec.prev_nlsf_q15[_i]) - i32::from(ps_cng.cng_smth_nlsf_q15[_i]),
                 CNG_NLSF_SMTH_Q16,
             ) as i16;
         }
@@ -126,7 +126,7 @@ pub(crate) fn silk_cng(
 
         /* Generate CNG excitation */
         let mut gain_q16 = silk_smulww(
-            ps_dec.s_plc.rand_scale_q14 as i32,
+            i32::from(ps_dec.s_plc.rand_scale_q14),
             ps_dec.s_plc.prev_gain_q16[1],
         );
         if gain_q16 >= (1 << 21) || ps_cng.cng_smth_gain_q16 > (1 << 23) {
@@ -165,83 +165,83 @@ pub(crate) fn silk_cng(
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 1],
-                a_q12[0] as i32,
+                i32::from(a_q12[0]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 2],
-                a_q12[1] as i32,
+                i32::from(a_q12[1]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 3],
-                a_q12[2] as i32,
+                i32::from(a_q12[2]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 4],
-                a_q12[3] as i32,
+                i32::from(a_q12[3]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 5],
-                a_q12[4] as i32,
+                i32::from(a_q12[4]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 6],
-                a_q12[5] as i32,
+                i32::from(a_q12[5]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 7],
-                a_q12[6] as i32,
+                i32::from(a_q12[6]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 8],
-                a_q12[7] as i32,
+                i32::from(a_q12[7]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 9],
-                a_q12[8] as i32,
+                i32::from(a_q12[8]),
             );
             lpc_pred_q10 = silk_smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 10],
-                a_q12[9] as i32,
+                i32::from(a_q12[9]),
             );
             if ps_dec.lpc_order == 16 {
                 lpc_pred_q10 = silk_smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 11],
-                    a_q12[10] as i32,
+                    i32::from(a_q12[10]),
                 );
                 lpc_pred_q10 = silk_smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 12],
-                    a_q12[11] as i32,
+                    i32::from(a_q12[11]),
                 );
                 lpc_pred_q10 = silk_smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 13],
-                    a_q12[12] as i32,
+                    i32::from(a_q12[12]),
                 );
                 lpc_pred_q10 = silk_smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 14],
-                    a_q12[13] as i32,
+                    i32::from(a_q12[13]),
                 );
                 lpc_pred_q10 = silk_smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 15],
-                    a_q12[14] as i32,
+                    i32::from(a_q12[14]),
                 );
                 lpc_pred_q10 = silk_smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 16],
-                    a_q12[15] as i32,
+                    i32::from(a_q12[15]),
                 );
             }
 

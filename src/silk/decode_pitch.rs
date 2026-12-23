@@ -45,13 +45,13 @@ pub(crate) fn silk_decode_pitch(
         (&SILK_CB_LAGS_STAGE3_10_MS, PE_NB_CBKS_STAGE3_10MS)
     };
 
-    let min_lag = PE_MIN_LAG_MS * fs_k_hz as i16 as i32;
-    let max_lag = PE_MAX_LAG_MS * fs_k_hz as i16 as i32;
-    let lag = min_lag + lag_index as i32;
+    let min_lag = PE_MIN_LAG_MS * i32::from(fs_k_hz as i16);
+    let max_lag = PE_MAX_LAG_MS * i32::from(fs_k_hz as i16);
+    let lag = min_lag + i32::from(lag_index);
 
     for (k, out_lag) in pitch_lags.iter_mut().enumerate() {
         let lag_cb_row = &lag_cb_flat[k * ncols..][..ncols];
-        let lag = lag + lag_cb_row[contour_index as usize] as i32;
+        let lag = lag + i32::from(lag_cb_row[contour_index as usize]);
         *out_lag = silk_limit(lag, min_lag, max_lag);
     }
 }
