@@ -14,20 +14,19 @@ use crate::{
             TYPE_NO_VOICE_ACTIVITY,
         },
         encoder::EncoderControl,
-        errors::{SILK_ENC_PACKET_SIZE_NOT_SUPPORTED, SILK_NO_ERROR},
+        errors::{ENC_PACKET_SIZE_NOT_SUPPORTED, NO_ERROR},
         fixed_point::lin2log,
         float::{
             encoder_state::EncoderState,
             math::{float2short_array, short2float_array},
         },
-        indices::{SILK_UNIFORM4_ICDF, SILK_UNIFORM6_ICDF, SILK_UNIFORM8_ICDF, SideInfoIndices},
+        indices::{SideInfoIndices, UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF},
         nlsf_codebook::NlsfCodebook,
-        nlsf_tables::{SILK_NLSF_CB_NB_MB, SILK_NLSF_CB_WB},
+        nlsf_tables::{NLSF_CB_NB_MB, NLSF_CB_WB},
         nsq::{NsqConfig, NsqState},
         pitch_lags::{
-            SILK_PE_MAX_COMPLEX, SILK_PE_MID_COMPLEX, SILK_PE_MIN_COMPLEX,
-            SILK_PITCH_CONTOUR_10_MS_ICDF, SILK_PITCH_CONTOUR_10_MS_NB_ICDF,
-            SILK_PITCH_CONTOUR_ICDF, SILK_PITCH_CONTOUR_NB_ICDF,
+            PE_MAX_COMPLEX, PE_MID_COMPLEX, PE_MIN_COMPLEX, PITCH_CONTOUR_10_MS_ICDF,
+            PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF, PITCH_CONTOUR_NB_ICDF,
         },
         resampler::{ResamplerState, silk_resampler, silk_resampler_init},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, WARPING_MULTIPLIER},
@@ -41,7 +40,7 @@ for different target bitrates spaced at 400 bps interval. The first
 10 values are omitted (0-4 kb/s) because they're all zeros.
 These tables were obtained by running different SNRs through the
 encoder and measuring the active bitrate. */
-const SILK_TARGETRATE_NB_21: [u8; 107] = [
+const TARGET_RATE_NB_21: [u8; 107] = [
     0, 15, 39, 52, 61, 68, 74, 79, 84, 88, 92, 95, 99, 102, 105, 108, 111, 114, 117, 119, 122, 124,
     126, 129, 131, 133, 135, 137, 139, 142, 143, 145, 147, 149, 151, 153, 155, 157, 158, 160, 162,
     163, 165, 167, 168, 170, 171, 173, 174, 176, 177, 179, 180, 182, 183, 185, 186, 187, 189, 190,
@@ -50,7 +49,7 @@ const SILK_TARGETRATE_NB_21: [u8; 107] = [
     243, 245, 246, 248, 249, 250, 252, 253, 255,
 ];
 
-const SILK_TARGETRATE_MB_21: [u8; 155] = [
+const TARGET_RATE_MB_21: [u8; 155] = [
     0, 0, 28, 43, 52, 59, 65, 70, 74, 78, 81, 85, 87, 90, 93, 95, 98, 100, 102, 105, 107, 109, 111,
     113, 115, 116, 118, 120, 122, 123, 125, 127, 128, 130, 131, 133, 134, 136, 137, 138, 140, 141,
     143, 144, 145, 147, 148, 149, 151, 152, 153, 154, 156, 157, 158, 159, 160, 162, 163, 164, 165,
@@ -61,7 +60,7 @@ const SILK_TARGETRATE_MB_21: [u8; 155] = [
     238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255,
 ];
 
-const SILK_TARGETRATE_WB_21: [u8; 191] = [
+const TARGET_RATE_WB_21: [u8; 191] = [
     0, 0, 0, 8, 29, 41, 49, 56, 62, 66, 70, 74, 77, 80, 83, 86, 88, 91, 93, 95, 97, 99, 101, 103,
     105, 107, 108, 110, 112, 113, 115, 116, 118, 119, 121, 122, 123, 125, 126, 127, 129, 130, 131,
     132, 134, 135, 136, 137, 138, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152,
@@ -233,7 +232,7 @@ impl Default for CommonEncoderState {
             prefill_flag: 0,
             pitch_lag_low_bits_i_cdf: &[],
             pitch_contour_i_cdf: &[],
-            ps_nlsf_cb: &SILK_NLSF_CB_NB_MB,
+            ps_nlsf_cb: &NLSF_CB_NB_MB,
             input_quality_bands_q15: [0; 4],
             input_tilt_q15: 0,
             snr_d_b_q7: 0,
@@ -310,7 +309,7 @@ pub(crate) fn silk_control_encoder(
 fn silk_setup_resamplers(ps_enc: &mut EncoderState, fs_k_hz: i32) -> i32 {
     // Two 20 ms frames and the shaping lookahead.
     const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS as usize;
-    let mut ret: i32 = SILK_NO_ERROR;
+    let mut ret: i32 = NO_ERROR;
     if ps_enc.s_cmn.fs_k_hz != fs_k_hz || ps_enc.s_cmn.prev_api_fs_hz != ps_enc.s_cmn.api_fs_hz {
         if ps_enc.s_cmn.fs_k_hz == 0 {
             ret += silk_resampler_init(
@@ -379,14 +378,14 @@ fn silk_setup_resamplers(ps_enc: &mut EncoderState, fs_k_hz: i32) -> i32 {
 
 /// Upstream C: silk/control_codec.c:silk_setup_fs
 fn silk_setup_fs(ps_enc: &mut EncoderState, fs_k_hz: i32, packet_size_ms: i32) -> i32 {
-    let mut ret: i32 = SILK_NO_ERROR;
+    let mut ret: i32 = NO_ERROR;
     if packet_size_ms != ps_enc.s_cmn.packet_size_ms {
         if packet_size_ms != 10
             && packet_size_ms != 20
             && packet_size_ms != 40
             && packet_size_ms != 60
         {
-            ret = SILK_ENC_PACKET_SIZE_NOT_SUPPORTED;
+            ret = ENC_PACKET_SIZE_NOT_SUPPORTED;
         }
         if packet_size_ms <= 10 {
             ps_enc.s_cmn.n_frames_per_packet = 1;
@@ -395,9 +394,9 @@ fn silk_setup_fs(ps_enc: &mut EncoderState, fs_k_hz: i32, packet_size_ms: i32) -
             ps_enc.s_cmn.pitch_lpc_win_length =
                 i32::from((10 + ((2) << 1)) as i16) * i32::from(fs_k_hz as i16);
             if ps_enc.s_cmn.fs_k_hz == 8 {
-                ps_enc.s_cmn.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_10_MS_NB_ICDF;
+                ps_enc.s_cmn.pitch_contour_i_cdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
             } else {
-                ps_enc.s_cmn.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_10_MS_ICDF;
+                ps_enc.s_cmn.pitch_contour_i_cdf = &PITCH_CONTOUR_10_MS_ICDF;
             }
         } else {
             ps_enc.s_cmn.n_frames_per_packet = packet_size_ms / (5 * 4);
@@ -406,9 +405,9 @@ fn silk_setup_fs(ps_enc: &mut EncoderState, fs_k_hz: i32, packet_size_ms: i32) -
             ps_enc.s_cmn.pitch_lpc_win_length =
                 i32::from((20 + ((2) << 1)) as i16) * i32::from(fs_k_hz as i16);
             if ps_enc.s_cmn.fs_k_hz == 8 {
-                ps_enc.s_cmn.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_NB_ICDF;
+                ps_enc.s_cmn.pitch_contour_i_cdf = &PITCH_CONTOUR_NB_ICDF;
             } else {
-                ps_enc.s_cmn.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_ICDF;
+                ps_enc.s_cmn.pitch_contour_i_cdf = &PITCH_CONTOUR_ICDF;
             }
         }
         ps_enc.s_cmn.packet_size_ms = packet_size_ms;
@@ -433,21 +432,21 @@ fn silk_setup_fs(ps_enc: &mut EncoderState, fs_k_hz: i32, packet_size_ms: i32) -
         ps_enc.s_cmn.fs_k_hz = fs_k_hz;
         if ps_enc.s_cmn.fs_k_hz == 8 {
             if ps_enc.s_cmn.nb_subfr == MAX_NB_SUBFR {
-                ps_enc.s_cmn.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_NB_ICDF;
+                ps_enc.s_cmn.pitch_contour_i_cdf = &PITCH_CONTOUR_NB_ICDF;
             } else {
-                ps_enc.s_cmn.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_10_MS_NB_ICDF;
+                ps_enc.s_cmn.pitch_contour_i_cdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
             }
         } else if ps_enc.s_cmn.nb_subfr == MAX_NB_SUBFR {
-            ps_enc.s_cmn.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_ICDF;
+            ps_enc.s_cmn.pitch_contour_i_cdf = &PITCH_CONTOUR_ICDF;
         } else {
-            ps_enc.s_cmn.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_10_MS_ICDF;
+            ps_enc.s_cmn.pitch_contour_i_cdf = &PITCH_CONTOUR_10_MS_ICDF;
         }
         if ps_enc.s_cmn.fs_k_hz == 8 || ps_enc.s_cmn.fs_k_hz == 12 {
             ps_enc.s_cmn.predict_lpcorder = MIN_LPC_ORDER as i32;
-            ps_enc.s_cmn.ps_nlsf_cb = &SILK_NLSF_CB_NB_MB;
+            ps_enc.s_cmn.ps_nlsf_cb = &NLSF_CB_NB_MB;
         } else {
             ps_enc.s_cmn.predict_lpcorder = MAX_LPC_ORDER as i32;
-            ps_enc.s_cmn.ps_nlsf_cb = &SILK_NLSF_CB_WB;
+            ps_enc.s_cmn.ps_nlsf_cb = &NLSF_CB_WB;
         }
         ps_enc.s_cmn.subfr_length = SUB_FRAME_LENGTH_MS * fs_k_hz as usize;
         ps_enc.s_cmn.frame_length = ps_enc.s_cmn.subfr_length * ps_enc.s_cmn.nb_subfr;
@@ -462,11 +461,11 @@ fn silk_setup_fs(ps_enc: &mut EncoderState, fs_k_hz: i32, packet_size_ms: i32) -
                 i32::from((10 + ((2) << 1)) as i16) * i32::from(fs_k_hz as i16);
         }
         if ps_enc.s_cmn.fs_k_hz == 16 {
-            ps_enc.s_cmn.pitch_lag_low_bits_i_cdf = &SILK_UNIFORM8_ICDF;
+            ps_enc.s_cmn.pitch_lag_low_bits_i_cdf = &UNIFORM8_ICDF;
         } else if ps_enc.s_cmn.fs_k_hz == 12 {
-            ps_enc.s_cmn.pitch_lag_low_bits_i_cdf = &SILK_UNIFORM6_ICDF;
+            ps_enc.s_cmn.pitch_lag_low_bits_i_cdf = &UNIFORM6_ICDF;
         } else {
-            ps_enc.s_cmn.pitch_lag_low_bits_i_cdf = &SILK_UNIFORM4_ICDF;
+            ps_enc.s_cmn.pitch_lag_low_bits_i_cdf = &UNIFORM4_ICDF;
         }
     }
     debug_assert!(ps_enc.s_cmn.subfr_length * ps_enc.s_cmn.nb_subfr == ps_enc.s_cmn.frame_length);
@@ -477,7 +476,7 @@ fn silk_setup_fs(ps_enc: &mut EncoderState, fs_k_hz: i32, packet_size_ms: i32) -
 fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
     debug_assert!((0..=10).contains(&complexity));
     if complexity < 1 {
-        ps_enc_c.pitch_estimation_complexity = SILK_PE_MIN_COMPLEX;
+        ps_enc_c.pitch_estimation_complexity = PE_MIN_COMPLEX;
         ps_enc_c.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
         ps_enc_c.pitch_estimation_lpcorder = 6;
         ps_enc_c.shaping_lpcorder = 12;
@@ -487,7 +486,7 @@ fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
         ps_enc_c.nlsf_msvq_survivors = 2;
         ps_enc_c.warping_q16 = 0;
     } else if complexity < 2 {
-        ps_enc_c.pitch_estimation_complexity = SILK_PE_MID_COMPLEX;
+        ps_enc_c.pitch_estimation_complexity = PE_MID_COMPLEX;
         ps_enc_c.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
         ps_enc_c.pitch_estimation_lpcorder = 8;
         ps_enc_c.shaping_lpcorder = 14;
@@ -497,7 +496,7 @@ fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
         ps_enc_c.nlsf_msvq_survivors = 3;
         ps_enc_c.warping_q16 = 0;
     } else if complexity < 3 {
-        ps_enc_c.pitch_estimation_complexity = SILK_PE_MIN_COMPLEX;
+        ps_enc_c.pitch_estimation_complexity = PE_MIN_COMPLEX;
         ps_enc_c.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
         ps_enc_c.pitch_estimation_lpcorder = 6;
         ps_enc_c.shaping_lpcorder = 12;
@@ -507,7 +506,7 @@ fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
         ps_enc_c.nlsf_msvq_survivors = 2;
         ps_enc_c.warping_q16 = 0;
     } else if complexity < 4 {
-        ps_enc_c.pitch_estimation_complexity = SILK_PE_MID_COMPLEX;
+        ps_enc_c.pitch_estimation_complexity = PE_MID_COMPLEX;
         ps_enc_c.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
         ps_enc_c.pitch_estimation_lpcorder = 8;
         ps_enc_c.shaping_lpcorder = 14;
@@ -517,7 +516,7 @@ fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
         ps_enc_c.nlsf_msvq_survivors = 4;
         ps_enc_c.warping_q16 = 0;
     } else if complexity < 6 {
-        ps_enc_c.pitch_estimation_complexity = SILK_PE_MID_COMPLEX;
+        ps_enc_c.pitch_estimation_complexity = PE_MID_COMPLEX;
         ps_enc_c.pitch_estimation_threshold_q16 = (0.74f64 * f64::from((1) << 16) + 0.5f64) as i32;
         ps_enc_c.pitch_estimation_lpcorder = 10;
         ps_enc_c.shaping_lpcorder = 16;
@@ -528,7 +527,7 @@ fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
         ps_enc_c.warping_q16 =
             ps_enc_c.fs_k_hz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
     } else if complexity < 8 {
-        ps_enc_c.pitch_estimation_complexity = SILK_PE_MID_COMPLEX;
+        ps_enc_c.pitch_estimation_complexity = PE_MID_COMPLEX;
         ps_enc_c.pitch_estimation_threshold_q16 = (0.72f64 * f64::from((1) << 16) + 0.5f64) as i32;
         ps_enc_c.pitch_estimation_lpcorder = 12;
         ps_enc_c.shaping_lpcorder = 20;
@@ -539,7 +538,7 @@ fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
         ps_enc_c.warping_q16 =
             ps_enc_c.fs_k_hz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
     } else {
-        ps_enc_c.pitch_estimation_complexity = SILK_PE_MAX_COMPLEX as i32;
+        ps_enc_c.pitch_estimation_complexity = PE_MAX_COMPLEX as i32;
         ps_enc_c.pitch_estimation_threshold_q16 = (0.7f64 * f64::from((1) << 16) + 0.5f64) as i32;
         ps_enc_c.pitch_estimation_lpcorder = 16;
         ps_enc_c.shaping_lpcorder = 24;
@@ -672,11 +671,11 @@ pub(crate) fn silk_control_snr(ps_enc_c: &mut CommonEncoderState, mut target_rat
         target_rate_bps -= 2000 + ps_enc_c.fs_k_hz / 16;
     }
     let snr_table: &[u8] = if ps_enc_c.fs_k_hz == 8 {
-        &SILK_TARGETRATE_NB_21
+        &TARGET_RATE_NB_21
     } else if ps_enc_c.fs_k_hz == 12 {
-        &SILK_TARGETRATE_MB_21
+        &TARGET_RATE_MB_21
     } else {
-        &SILK_TARGETRATE_WB_21
+        &TARGET_RATE_WB_21
     };
     let id = (target_rate_bps + 200) / 400;
     let id = (id - 10).min(snr_table.len() as i32 - 1);

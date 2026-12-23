@@ -6,7 +6,7 @@
 
 use crate::silk::resampler::{
     RESAMPLER_MAX_BATCH_SIZE_IN,
-    tables::{SILK_RESAMPLER_2_3_COEFS_LQ, SILK_RESAMPLER_DOWN2_0, SILK_RESAMPLER_DOWN2_1},
+    tables::{RESAMPLER_2_3_COEFS_LQ, RESAMPLER_DOWN2_0, RESAMPLER_DOWN2_1},
 };
 
 const ORDER_FIR: usize = 4;
@@ -31,21 +31,20 @@ pub(crate) fn resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut i
             ar2_state,
             &mut buf[ORDER_FIR..][..n_samples_in],
             &in_0[..n_samples_in],
-            &SILK_RESAMPLER_2_3_COEFS_LQ,
+            &RESAMPLER_2_3_COEFS_LQ,
         );
         let mut buf_ptr = buf.as_mut_slice();
         let mut counter = n_samples_in;
         while counter > 2 {
-            res_q6 =
-                ((i64::from(buf_ptr[0]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[2])) >> 16) as i32;
+            res_q6 = ((i64::from(buf_ptr[0]) * i64::from(RESAMPLER_2_3_COEFS_LQ[2])) >> 16) as i32;
             res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[1]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[3])) >> 16))
+                + ((i64::from(buf_ptr[1]) * i64::from(RESAMPLER_2_3_COEFS_LQ[3])) >> 16))
                 as i32;
             res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[2]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[5])) >> 16))
+                + ((i64::from(buf_ptr[2]) * i64::from(RESAMPLER_2_3_COEFS_LQ[5])) >> 16))
                 as i32;
             res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[3]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[4])) >> 16))
+                + ((i64::from(buf_ptr[3]) * i64::from(RESAMPLER_2_3_COEFS_LQ[4])) >> 16))
                 as i32;
 
             out[0] = (if (if 6 == 1 {
@@ -69,16 +68,15 @@ pub(crate) fn resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut i
             }) as i16;
             out = &mut out[1..];
 
-            res_q6 =
-                ((i64::from(buf_ptr[1]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[4])) >> 16) as i32;
+            res_q6 = ((i64::from(buf_ptr[1]) * i64::from(RESAMPLER_2_3_COEFS_LQ[4])) >> 16) as i32;
             res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[2]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[5])) >> 16))
+                + ((i64::from(buf_ptr[2]) * i64::from(RESAMPLER_2_3_COEFS_LQ[5])) >> 16))
                 as i32;
             res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[3]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[3])) >> 16))
+                + ((i64::from(buf_ptr[3]) * i64::from(RESAMPLER_2_3_COEFS_LQ[3])) >> 16))
                 as i32;
             res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[4]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[2])) >> 16))
+                + ((i64::from(buf_ptr[4]) * i64::from(RESAMPLER_2_3_COEFS_LQ[2])) >> 16))
                 as i32;
 
             out[0] = (if (if 6 == 1 {
@@ -121,18 +119,18 @@ pub(crate) fn resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut i
 pub(crate) fn resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
     debug_assert_eq!(out.len() * 2, in_0.len());
 
-    debug_assert!(i32::from(SILK_RESAMPLER_DOWN2_0) > 0);
-    debug_assert!(i32::from(SILK_RESAMPLER_DOWN2_1) < 0);
+    debug_assert!(i32::from(RESAMPLER_DOWN2_0) > 0);
+    debug_assert!(i32::from(RESAMPLER_DOWN2_1) < 0);
     for k in 0..out.len() {
         let in32 = ((i32::from(in_0[2 * k]) as u32) << 10) as i32;
         let y = in32 - s[0];
-        let x = (i64::from(y) + ((i64::from(y) * i64::from(SILK_RESAMPLER_DOWN2_1)) >> 16)) as i32;
+        let x = (i64::from(y) + ((i64::from(y) * i64::from(RESAMPLER_DOWN2_1)) >> 16)) as i32;
         let mut out32 = s[0] + x;
         s[0] = in32 + x;
 
         let in32 = ((i32::from(in_0[2 * k + 1]) as u32) << 10) as i32;
         let y = in32 - s[1];
-        let x = ((i64::from(y) * i64::from(SILK_RESAMPLER_DOWN2_0)) >> 16) as i32;
+        let x = ((i64::from(y) * i64::from(RESAMPLER_DOWN2_0)) >> 16) as i32;
         out32 += s[1];
         out32 += x;
         s[1] = in32 + x;

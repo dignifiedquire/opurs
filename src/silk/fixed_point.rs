@@ -10,7 +10,7 @@
 pub(crate) const EC_CLZ0: i32 = 32;
 
 /// max Order of the LPC analysis in schur() and k2a()
-pub const SILK_MAX_ORDER_LPC: usize = 24;
+pub const MAX_FILTER_ORDER: usize = 24;
 pub(crate) const RAND_MULTIPLIER: i32 = 196314165;
 pub(crate) const RAND_INCREMENT: i32 = 907633515;
 
@@ -138,13 +138,13 @@ pub(crate) fn rshift_round64(a: i64, shift: i32) -> i64 {
 }
 
 /// Converts an `f64` constant to fixed point.
-macro_rules! SILK_FIX_CONST {
+macro_rules! fix_const {
     ($c:expr, $Q:expr) => {
         ($c * (1i64 << $Q) as f64 + 0.5f64) as i32
     };
 }
 
-pub(crate) use SILK_FIX_CONST;
+pub(crate) use fix_const;
 
 /// Upstream C: silk/SigProc_FIX.h:silk_LIMIT
 #[inline]

@@ -21,7 +21,7 @@ use crate::{
         decoder_state::{DecoderFrameParams, DecoderState},
         energy::sum_sqr_shift,
         fixed_point::{
-            SILK_FIX_CONST, clz32, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
+            clz32, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
             smulbb, smulww, sqrt_approx,
         },
         lpc::{bwexpander, lpc_analysis_filter},
@@ -75,8 +75,8 @@ pub(crate) struct ConcealmentState {
 /// Upstream C: silk/PLC.c:silk_PLC_Reset
 pub(crate) fn silk_plc_reset(ps_dec: &mut DecoderState) {
     ps_dec.s_plc.pitch_l_q8 = (ps_dec.frame_length as i32) << (8 - 1);
-    ps_dec.s_plc.prev_gain_q16[0] = SILK_FIX_CONST!(1.0, 16);
-    ps_dec.s_plc.prev_gain_q16[1] = SILK_FIX_CONST!(1.0, 16);
+    ps_dec.s_plc.prev_gain_q16[0] = fix_const!(1.0, 16);
+    ps_dec.s_plc.prev_gain_q16[1] = fix_const!(1.0, 16);
     ps_dec.s_plc.subfr_length = 20;
     ps_dec.s_plc.nb_subfr = 2;
 }
@@ -286,7 +286,7 @@ fn silk_plc_conceal(
     /* LPC concealment. Apply BWE to previous LPC */
     bwexpander(
         &mut ps_dec.s_plc.prev_lpc_q12[..ps_dec.lpc_order],
-        SILK_FIX_CONST!(0.99, 16),
+        fix_const!(0.99, 16),
     );
 
     /* Preload LPC coefficients to array on stack */

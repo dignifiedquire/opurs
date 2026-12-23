@@ -14,7 +14,7 @@ use crate::{
             encoder_state::{EncoderFrameParams, EncoderState},
             math::{inner_product, vector_energy},
         },
-        indices::SILK_LTPSCALES_TABLE_Q14,
+        indices::LTP_SCALES_TABLE_Q14,
         tuning_parameters::LTP_CORR_INV_MAX,
     },
 };
@@ -208,6 +208,5 @@ pub(crate) fn silk_ltp_scale_ctrl_flp(
         ps_enc.s_cmn.indices.ltp_scale_index = 0;
     }
     ps_enc_ctrl.ltp_scale =
-        f32::from(SILK_LTPSCALES_TABLE_Q14[ps_enc.s_cmn.indices.ltp_scale_index as usize])
-            / 16384.0f32;
+        f32::from(LTP_SCALES_TABLE_Q14[ps_enc.s_cmn.indices.ltp_scale_index as usize]) / 16384.0f32;
 }

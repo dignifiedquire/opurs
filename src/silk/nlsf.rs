@@ -16,10 +16,10 @@ use crate::{
     silk::{
         constants::{LSF_COS_TAB_SZ_FIX, MAX_LPC_STABILIZE_ITERATIONS},
         encoder_state::CommonEncoderState,
-        fixed_point::{SILK_MAX_ORDER_LPC, rshift_round, rshift_round64, smulww},
+        fixed_point::{MAX_FILTER_ORDER, rshift_round, rshift_round64, smulww},
         lpc::{bwexpander_32, lpc_fit},
         nlsf_codebook::silk_nlsf_encode,
-        nlsf_tables::SILK_LSFCOSTAB_FIX_Q12,
+        nlsf_tables::LSF_COS_TAB_FIX_Q12,
     },
 };
 
@@ -141,7 +141,7 @@ fn a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_eval_poly
 #[inline]
-fn a2nlsf_eval_poly(p: &[i32; SILK_MAX_ORDER_LPC / 2 + 1], x: i32, dd: i32) -> i32 {
+fn a2nlsf_eval_poly(p: &[i32; MAX_FILTER_ORDER / 2 + 1], x: i32, dd: i32) -> i32 {
     let x_q16 = ((x as u32) << 4) as i32;
     let evaluate = |p: &[i32]| {
         p.iter()
@@ -202,7 +202,7 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     let dd: i32 = d >> 1;
     a2nlsf_init(a_q16, &mut p, &mut q, dd);
     use_q = false;
-    xlo = i32::from(SILK_LSFCOSTAB_FIX_Q12[0_usize]);
+    xlo = i32::from(LSF_COS_TAB_FIX_Q12[0_usize]);
     ylo = a2nlsf_eval_poly(&p, xlo, dd);
     if ylo < 0 {
         nlsf[0] = 0;
@@ -216,7 +216,7 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     _i = 0;
     thr = 0;
     loop {
-        xhi = i32::from(SILK_LSFCOSTAB_FIX_Q12[k as usize]);
+        xhi = i32::from(LSF_COS_TAB_FIX_Q12[k as usize]);
         yhi = a2nlsf_eval_poly(if use_q { &q } else { &p }, xhi, dd);
         if ylo <= 0 && yhi >= thr || ylo >= 0 && yhi <= -thr {
             if yhi == 0 {
@@ -255,7 +255,7 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                 break;
             }
             use_q = (root_ix & 1) != 0;
-            xlo = i32::from(SILK_LSFCOSTAB_FIX_Q12[(k - 1) as usize]);
+            xlo = i32::from(LSF_COS_TAB_FIX_Q12[(k - 1) as usize]);
             ylo = (((1 - (root_ix & 2)) as u32) << 12) as i32;
         } else {
             k += 1;
@@ -277,7 +277,7 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                 bwexpander_32(&mut a_q16[..d as usize], 65536 - ((1) << _i));
                 a2nlsf_init(a_q16, &mut p, &mut q, dd);
                 use_q = false;
-                xlo = i32::from(SILK_LSFCOSTAB_FIX_Q12[0_usize]);
+                xlo = i32::from(LSF_COS_TAB_FIX_Q12[0_usize]);
                 ylo = a2nlsf_eval_poly(&p, xlo, dd);
                 if ylo < 0 {
                     nlsf[0] = 0;
@@ -353,7 +353,7 @@ pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
         ORDERING10.as_slice()
     };
 
-    let mut cos_lsf_qa: [i32; SILK_MAX_ORDER_LPC] = [0; 24];
+    let mut cos_lsf_qa: [i32; MAX_FILTER_ORDER] = [0; 24];
     let cos_lsf_qa = &mut cos_lsf_qa[..d + 1];
     for (&ordering, &nlsf) in ordering.iter().zip(nlsf.iter()) {
         debug_assert!(nlsf >= 0);
@@ -368,8 +368,8 @@ pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
         debug_assert!(f_int < LSF_COS_TAB_SZ_FIX);
 
         /* Read start and end value from table */
-        let cos_val = i32::from(SILK_LSFCOSTAB_FIX_Q12[f_int as usize]); /* Q12 */
-        let delta = i32::from(SILK_LSFCOSTAB_FIX_Q12[(f_int + 1) as usize]) - cos_val; /* Q12, with a range of 0..200 */
+        let cos_val = i32::from(LSF_COS_TAB_FIX_Q12[f_int as usize]); /* Q12 */
+        let delta = i32::from(LSF_COS_TAB_FIX_Q12[(f_int + 1) as usize]) - cos_val; /* Q12, with a range of 0..200 */
 
         cos_lsf_qa[ordering as usize] = rshift_round((cos_val << 8) + delta * f_frac, 20 - QA);
         /* QA */
@@ -378,15 +378,15 @@ pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
     let dd = d / 2;
 
     /* generate even and odd polynomials using convolution */
-    let mut p: [i32; SILK_MAX_ORDER_LPC / 2 + 1] = [0; 13];
-    let mut q: [i32; SILK_MAX_ORDER_LPC / 2 + 1] = [0; 13];
+    let mut p: [i32; MAX_FILTER_ORDER / 2 + 1] = [0; 13];
+    let mut q: [i32; MAX_FILTER_ORDER / 2 + 1] = [0; 13];
     let p = &mut p[..dd + 1];
     let q = &mut q[..dd + 1];
     nlsf2a_find_poly(p, &cos_lsf_qa[..d]);
     nlsf2a_find_poly(q, &cos_lsf_qa[1..][..d]);
 
     /* convert even and odd polynomials to opus_int32 Q12 filter coefs */
-    let mut a32_qa1: [i32; SILK_MAX_ORDER_LPC] = [0; 24];
+    let mut a32_qa1: [i32; MAX_FILTER_ORDER] = [0; 24];
     let a32_qa1 = &mut a32_qa1[..d];
     for k in 0..dd {
         let ptmp = p[k + 1] + p[k];

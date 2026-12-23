@@ -128,7 +128,7 @@ pub use crate::{
     },
     silk::{
         energy::inner_prod_aligned_scale,
-        fixed_point::SILK_MAX_ORDER_LPC,
+        fixed_point::MAX_FILTER_ORDER,
         float::{
             lpc::burg_modified,
             ltp::{corr_matrix, corr_vector},

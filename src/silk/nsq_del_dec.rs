@@ -10,7 +10,7 @@ use crate::{
             MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
         },
         fixed_point::{div32_varq, inverse32_varq, rand, smlawb},
-        indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+        indices::{QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
         lpc::lpc_analysis_filter,
         nsq::{NsqConfig, NsqState, noise_shape_quantizer_short_prediction},
     },
@@ -309,7 +309,7 @@ pub(crate) fn nsq_del_dec_scalar(
     }
 
     let offset_q10 = i32::from(
-        SILK_QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
+        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
             [ps_indices.quant_offset_type as usize],
     );
     smpl_buf_idx = 0;

@@ -15,42 +15,39 @@ use crate::{
     },
 };
 
-pub(crate) const SILK_LTP_PER_INDEX_ICDF: [u8; 3] = [179, 99, 0];
-const SILK_LTP_GAIN_ICDF_0: [u8; 8] = [71, 56, 43, 30, 21, 12, 6, 0];
+pub(crate) const LTP_PER_INDEX_ICDF: [u8; 3] = [179, 99, 0];
+const LTP_GAIN_ICDF_0: [u8; 8] = [71, 56, 43, 30, 21, 12, 6, 0];
 
-const SILK_LTP_GAIN_ICDF_1: [u8; 16] = [
+const LTP_GAIN_ICDF_1: [u8; 16] = [
     199, 165, 144, 124, 109, 96, 84, 71, 61, 51, 42, 32, 23, 15, 8, 0,
 ];
 
-const SILK_LTP_GAIN_ICDF_2: [u8; 32] = [
+const LTP_GAIN_ICDF_2: [u8; 32] = [
     241, 225, 211, 199, 187, 175, 164, 153, 142, 132, 123, 114, 105, 96, 88, 80, 72, 64, 57, 50,
     44, 38, 33, 29, 24, 20, 16, 12, 9, 5, 2, 0,
 ];
 
-const SILK_LTP_GAIN_BITS_Q5_0: [u8; 8] = [15, 131, 138, 138, 155, 155, 173, 173];
+const LTP_GAIN_BITS_Q5_0: [u8; 8] = [15, 131, 138, 138, 155, 155, 173, 173];
 
-const SILK_LTP_GAIN_BITS_Q5_1: [u8; 16] = [
+const LTP_GAIN_BITS_Q5_1: [u8; 16] = [
     69, 93, 115, 118, 131, 138, 141, 138, 150, 150, 155, 150, 155, 160, 166, 160,
 ];
 
-const SILK_LTP_GAIN_BITS_Q5_2: [u8; 32] = [
+const LTP_GAIN_BITS_Q5_2: [u8; 32] = [
     131, 128, 134, 141, 141, 141, 145, 145, 145, 150, 155, 155, 155, 155, 160, 160, 160, 160, 166,
     166, 173, 173, 182, 192, 182, 192, 192, 192, 205, 192, 205, 224,
 ];
 
-pub(crate) const SILK_LTP_GAIN_ICDF_PTRS: [&[u8]; 3] = [
-    &SILK_LTP_GAIN_ICDF_0,
-    &SILK_LTP_GAIN_ICDF_1,
-    &SILK_LTP_GAIN_ICDF_2,
+pub(crate) const LTP_GAIN_ICDF_PTRS: [&[u8]; 3] =
+    [&LTP_GAIN_ICDF_0, &LTP_GAIN_ICDF_1, &LTP_GAIN_ICDF_2];
+
+const LTP_GAIN_BITS_Q5_PTRS: [&[u8]; 3] = [
+    &LTP_GAIN_BITS_Q5_0,
+    &LTP_GAIN_BITS_Q5_1,
+    &LTP_GAIN_BITS_Q5_2,
 ];
 
-const SILK_LTP_GAIN_BITS_Q5_PTRS: [&[u8]; 3] = [
-    &SILK_LTP_GAIN_BITS_Q5_0,
-    &SILK_LTP_GAIN_BITS_Q5_1,
-    &SILK_LTP_GAIN_BITS_Q5_2,
-];
-
-const SILK_LTP_GAIN_VQ_0: [[i8; 5]; 8] = [
+const LTP_GAIN_VQ_0: [[i8; 5]; 8] = [
     [4, 6, 24, 7, 5],
     [0, 0, 2, 0, 0],
     [12, 28, 41, 13, -4],
@@ -61,7 +58,7 @@ const SILK_LTP_GAIN_VQ_0: [[i8; 5]; 8] = [
     [16, 14, 38, -3, 33],
 ];
 
-const SILK_LTP_GAIN_VQ_1: [[i8; 5]; 16] = [
+const LTP_GAIN_VQ_1: [[i8; 5]; 16] = [
     [13, 22, 39, 23, 12],
     [-1, 36, 64, 27, -6],
     [-7, 10, 55, 43, 17],
@@ -80,7 +77,7 @@ const SILK_LTP_GAIN_VQ_1: [[i8; 5]; 16] = [
     [3, -1, 21, 16, 41],
 ];
 
-const SILK_LTP_GAIN_VQ_2: [[i8; 5]; 32] = [
+const LTP_GAIN_VQ_2: [[i8; 5]; 32] = [
     [-6, 27, 61, 39, 5],
     [-11, 42, 88, 4, 1],
     [-2, 60, 65, 6, -4],
@@ -115,30 +112,26 @@ const SILK_LTP_GAIN_VQ_2: [[i8; 5]; 32] = [
     [2, 0, 9, 10, 88],
 ];
 
-pub(crate) const SILK_LTP_VQ_PTRS_Q7: [&[[i8; 5]]; 3] = [
-    &SILK_LTP_GAIN_VQ_0,
-    &SILK_LTP_GAIN_VQ_1,
-    &SILK_LTP_GAIN_VQ_2,
-];
+pub(crate) const LTP_VQ_PTRS_Q7: [&[[i8; 5]]; 3] = [&LTP_GAIN_VQ_0, &LTP_GAIN_VQ_1, &LTP_GAIN_VQ_2];
 
-const SILK_LTP_GAIN_VQ_0_GAIN: [u8; 8] = [46, 2, 90, 87, 93, 91, 82, 98];
+const LTP_GAIN_VQ_0_GAIN: [u8; 8] = [46, 2, 90, 87, 93, 91, 82, 98];
 
-const SILK_LTP_GAIN_VQ_1_GAIN: [u8; 16] = [
+const LTP_GAIN_VQ_1_GAIN: [u8; 16] = [
     109, 120, 118, 12, 113, 115, 117, 119, 99, 59, 87, 111, 63, 111, 112, 80,
 ];
 
-const SILK_LTP_GAIN_VQ_2_GAIN: [u8; 32] = [
+const LTP_GAIN_VQ_2_GAIN: [u8; 32] = [
     126, 124, 125, 124, 129, 121, 126, 23, 132, 127, 127, 127, 126, 127, 122, 133, 130, 134, 101,
     118, 119, 145, 126, 86, 124, 120, 123, 119, 170, 173, 107, 109,
 ];
 
-const SILK_LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
-    &SILK_LTP_GAIN_VQ_0_GAIN,
-    &SILK_LTP_GAIN_VQ_1_GAIN,
-    &SILK_LTP_GAIN_VQ_2_GAIN,
+const LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
+    &LTP_GAIN_VQ_0_GAIN,
+    &LTP_GAIN_VQ_1_GAIN,
+    &LTP_GAIN_VQ_2_GAIN,
 ];
 
-const SILK_LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];
+const LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];
 
 /// Upstream C: silk/quant_LTP_gains.c:silk_quant_LTP_gains
 pub(crate) fn quant_ltp_gains(
@@ -168,10 +161,10 @@ pub(crate) fn quant_ltp_gains(
     k = 0;
     while k < 3 {
         let gain_safety: i32 = (0.4f64 * f64::from((1) << 7) + 0.5f64) as i32;
-        let cl_ptr_q5 = SILK_LTP_GAIN_BITS_Q5_PTRS[k as usize];
-        let cbk_ptr_q7 = SILK_LTP_VQ_PTRS_Q7[k as usize].as_flattened();
-        let cbk_gain_ptr_q7 = SILK_LTP_VQ_GAIN_PTRS_Q7[k as usize];
-        cbk_size = i32::from(SILK_LTP_VQ_SIZES[k as usize]);
+        let cl_ptr_q5 = LTP_GAIN_BITS_Q5_PTRS[k as usize];
+        let cbk_ptr_q7 = LTP_VQ_PTRS_Q7[k as usize].as_flattened();
+        let cbk_gain_ptr_q7 = LTP_VQ_GAIN_PTRS_Q7[k as usize];
+        cbk_size = i32::from(LTP_VQ_SIZES[k as usize]);
         let mut xx_off: usize = 0;
         let mut xx_off_small: usize = 0;
         res_nrg_q15 = 0;
@@ -259,7 +252,7 @@ pub(crate) fn quant_ltp_gains(
         }
         k += 1;
     }
-    let best_cbk = SILK_LTP_VQ_PTRS_Q7[*periodicity_index as usize];
+    let best_cbk = LTP_VQ_PTRS_Q7[*periodicity_index as usize];
     j = 0;
     while j < nb_subfr {
         k = 0;

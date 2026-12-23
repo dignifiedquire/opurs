@@ -4,9 +4,9 @@
 //! Upstream C: `silk/check_control_input.c`
 
 pub(crate) use crate::silk::errors::{
-    SILK_ENC_FS_NOT_SUPPORTED, SILK_ENC_INVALID_CBR_SETTING, SILK_ENC_INVALID_COMPLEXITY_SETTING,
-    SILK_ENC_INVALID_DTX_SETTING, SILK_ENC_INVALID_INBAND_FEC_SETTING, SILK_ENC_INVALID_LOSS_RATE,
-    SILK_ENC_INVALID_NUMBER_OF_CHANNELS_ERROR, SILK_ENC_PACKET_SIZE_NOT_SUPPORTED, SILK_NO_ERROR,
+    ENC_FS_NOT_SUPPORTED, ENC_INVALID_CBR_SETTING, ENC_INVALID_COMPLEXITY_SETTING,
+    ENC_INVALID_DTX_SETTING, ENC_INVALID_INBAND_FEC_SETTING, ENC_INVALID_LOSS_RATE,
+    ENC_INVALID_NUMBER_OF_CHANNELS_ERROR, ENC_PACKET_SIZE_NOT_SUPPORTED, NO_ERROR,
 };
 use crate::{
     arch::Arch,
@@ -21,11 +21,11 @@ use crate::{
             ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS, TYPE_NO_VOICE_ACTIVITY,
         },
         encoder_state::{silk_control_encoder, silk_control_snr, silk_init_encoder},
-        errors::SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES,
+        errors::ENC_INPUT_INVALID_NO_OF_SAMPLES,
         float::encoder_state::{
             EncoderState, ShapeState, silk_encode_do_vad_flp, silk_encode_frame_flp,
         },
-        indices::{SILK_LBRR_FLAGS_ICDF_PTR, SILK_QUANTIZATION_OFFSETS_Q10, silk_encode_indices},
+        indices::{LBRR_FLAGS_ICDF_PTR, QUANTIZATION_OFFSETS_Q10, silk_encode_indices},
         nsq::NsqState,
         pulses::encode_pulses,
         resampler::silk_resampler,
@@ -209,7 +209,7 @@ pub(crate) fn silk_encode_api(
             saved_fs_k_hz: 0,
         };
         if n_blocks_of10ms != 1 {
-            return SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES;
+            return ENC_INPUT_INVALID_NO_OF_SAMPLES;
         }
         if prefill_flag == 2 {
             save_lp = ps_enc.state_fxx[0].s_cmn.s_lp;
@@ -238,10 +238,10 @@ pub(crate) fn silk_encode_api(
         }
     } else {
         if n_blocks_of10ms * enc_control.api_sample_rate != 100 * n_samples_in || n_samples_in < 0 {
-            return SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES;
+            return ENC_INPUT_INVALID_NO_OF_SAMPLES;
         }
         if 1000 * n_samples_in > enc_control.payload_size_ms * enc_control.api_sample_rate {
-            return SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES;
+            return ENC_INPUT_INVALID_NO_OF_SAMPLES;
         }
     }
     n = 0;
@@ -424,7 +424,7 @@ pub(crate) fn silk_encode_api(
                     ec_enc_icdf(
                         ps_range_enc,
                         lbrr_symbol - 1,
-                        SILK_LBRR_FLAGS_ICDF_PTR
+                        LBRR_FLAGS_ICDF_PTR
                             [(ps_enc.state_fxx[n as usize].s_cmn.n_frames_per_packet - 2) as usize],
                         8,
                     );
@@ -714,7 +714,7 @@ pub(crate) fn silk_encode_api(
     }
     enc_control.signal_type = i32::from(ps_enc.state_fxx[0].s_cmn.indices.signal_type);
     enc_control.offset = i32::from(
-        SILK_QUANTIZATION_OFFSETS_Q10
+        QUANTIZATION_OFFSETS_Q10
             [(i32::from(ps_enc.state_fxx[0].s_cmn.indices.signal_type) >> 1) as usize]
             [ps_enc.state_fxx[0].s_cmn.indices.quant_offset_type as usize],
     );
@@ -756,41 +756,41 @@ fn check_control_input(enc_control: &EncoderControl) -> i32 {
         || enc_control.max_internal_sample_rate < enc_control.desired_internal_sample_rate
         || enc_control.min_internal_sample_rate > enc_control.max_internal_sample_rate
     {
-        return SILK_ENC_FS_NOT_SUPPORTED;
+        return ENC_FS_NOT_SUPPORTED;
     }
     if enc_control.payload_size_ms != 10
         && enc_control.payload_size_ms != 20
         && enc_control.payload_size_ms != 40
         && enc_control.payload_size_ms != 60
     {
-        return SILK_ENC_PACKET_SIZE_NOT_SUPPORTED;
+        return ENC_PACKET_SIZE_NOT_SUPPORTED;
     }
     if enc_control.packet_loss_percentage < 0 || enc_control.packet_loss_percentage > 100 {
-        return SILK_ENC_INVALID_LOSS_RATE;
+        return ENC_INVALID_LOSS_RATE;
     }
     if enc_control.use_dtx < 0 || enc_control.use_dtx > 1 {
-        return SILK_ENC_INVALID_DTX_SETTING;
+        return ENC_INVALID_DTX_SETTING;
     }
     if enc_control.use_cbr < 0 || enc_control.use_cbr > 1 {
-        return SILK_ENC_INVALID_CBR_SETTING;
+        return ENC_INVALID_CBR_SETTING;
     }
     if enc_control.use_in_band_fec < 0 || enc_control.use_in_band_fec > 1 {
-        return SILK_ENC_INVALID_INBAND_FEC_SETTING;
+        return ENC_INVALID_INBAND_FEC_SETTING;
     }
     if enc_control.n_channels_api < 1 || enc_control.n_channels_api > ENCODER_NUM_CHANNELS {
-        return SILK_ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
+        return ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
     }
     if enc_control.n_channels_internal < 1 || enc_control.n_channels_internal > ENCODER_NUM_CHANNELS
     {
-        return SILK_ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
+        return ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
     }
     if enc_control.n_channels_internal > enc_control.n_channels_api {
-        return SILK_ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
+        return ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
     }
     if enc_control.complexity < 0 || enc_control.complexity > 10 {
-        return SILK_ENC_INVALID_COMPLEXITY_SETTING;
+        return ENC_INVALID_COMPLEXITY_SETTING;
     }
-    SILK_NO_ERROR
+    NO_ERROR
 }
 
 #[cfg(test)]
@@ -831,34 +831,28 @@ mod tests {
     #[test]
     fn valid_control_returns_no_error() {
         let ctrl = baseline_control();
-        assert_eq!(check_control_input(&ctrl), SILK_NO_ERROR);
+        assert_eq!(check_control_input(&ctrl), NO_ERROR);
     }
 
     #[test]
     fn invalid_payload_size_returns_expected_error() {
         let mut ctrl = baseline_control();
         ctrl.payload_size_ms = 15;
-        assert_eq!(
-            check_control_input(&ctrl),
-            SILK_ENC_PACKET_SIZE_NOT_SUPPORTED
-        );
+        assert_eq!(check_control_input(&ctrl), ENC_PACKET_SIZE_NOT_SUPPORTED);
     }
 
     #[test]
     fn invalid_loss_rate_returns_expected_error() {
         let mut ctrl = baseline_control();
         ctrl.packet_loss_percentage = 101;
-        assert_eq!(check_control_input(&ctrl), SILK_ENC_INVALID_LOSS_RATE);
+        assert_eq!(check_control_input(&ctrl), ENC_INVALID_LOSS_RATE);
     }
 
     #[test]
     fn invalid_complexity_returns_expected_error() {
         let mut ctrl = baseline_control();
         ctrl.complexity = 11;
-        assert_eq!(
-            check_control_input(&ctrl),
-            SILK_ENC_INVALID_COMPLEXITY_SETTING
-        );
+        assert_eq!(check_control_input(&ctrl), ENC_INVALID_COMPLEXITY_SETTING);
     }
 
     #[test]
@@ -868,7 +862,7 @@ mod tests {
         ctrl.n_channels_internal = 2;
         assert_eq!(
             check_control_input(&ctrl),
-            SILK_ENC_INVALID_NUMBER_OF_CHANNELS_ERROR
+            ENC_INVALID_NUMBER_OF_CHANNELS_ERROR
         );
     }
 
@@ -877,7 +871,7 @@ mod tests {
     fn non_qext_rejects_96k_api_rate() {
         let mut ctrl = baseline_control();
         ctrl.api_sample_rate = 96_000;
-        assert_eq!(check_control_input(&ctrl), SILK_ENC_FS_NOT_SUPPORTED);
+        assert_eq!(check_control_input(&ctrl), ENC_FS_NOT_SUPPORTED);
     }
 
     #[test]
@@ -885,6 +879,6 @@ mod tests {
     fn qext_accepts_96k_api_rate() {
         let mut ctrl = baseline_control();
         ctrl.api_sample_rate = 96_000;
-        assert_eq!(check_control_input(&ctrl), SILK_NO_ERROR);
+        assert_eq!(check_control_input(&ctrl), NO_ERROR);
     }
 }

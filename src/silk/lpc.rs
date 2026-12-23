@@ -11,13 +11,13 @@ use std::cmp;
 use crate::silk::{
     constants::MAX_PREDICTION_POWER_GAIN,
     fixed_point::{
-        SILK_FIX_CONST, SILK_MAX_ORDER_LPC, clz32, inverse32_varq, rshift_round, rshift_round64,
-        sat16, smmul, smulww,
+        MAX_FILTER_ORDER, clz32, fix_const, inverse32_varq, rshift_round, rshift_round64, sat16,
+        smmul, smulww,
     },
 };
 
 const QA: i32 = 24;
-const A_LIMIT: i32 = SILK_FIX_CONST!(0.99975, QA);
+const A_LIMIT: i32 = fix_const!(0.99975, QA);
 
 /// Upstream C: silk/LPC_inv_pred_gain.c:MUL32_FRAC_Q
 fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
@@ -36,7 +36,7 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
 fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
     let order = a_qa.len();
 
-    let mut inv_gain_q30 = SILK_FIX_CONST!(1.0, 30);
+    let mut inv_gain_q30 = fix_const!(1.0, 30);
     let mut k = order - 1;
     while k > 0 {
         /* Check for stability */
@@ -48,12 +48,12 @@ fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
         let rc_q31 = -(a_qa[k] << (31 - QA));
 
         /* rc_mult1_q30 range: [ 1 : 2^30 ] */
-        let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - smmul(rc_q31, rc_q31);
+        let rc_mult1_q30 = fix_const!(1.0, 30) - smmul(rc_q31, rc_q31);
 
         /* Update inverse gain */
         /* inv_gain_q30 range: [ 0 : 2^30 ] */
         inv_gain_q30 = smmul(inv_gain_q30, rc_mult1_q30) << 2;
-        if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
+        if inv_gain_q30 < fix_const!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
             return 0;
         }
 
@@ -100,12 +100,12 @@ fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
     let rc_q31 = -(a_qa[0] << (31 - QA));
 
     /* Range: [ 1 : 2^30 ] */
-    let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - smmul(rc_q31, rc_q31);
+    let rc_mult1_q30 = fix_const!(1.0, 30) - smmul(rc_q31, rc_q31);
 
     /* Update inverse gain */
     /* Range: [ 0 : 2^30 ] */
     let inv_gain_q30 = smmul(inv_gain_q30, rc_mult1_q30) << 2;
-    if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
+    if inv_gain_q30 < fix_const!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
         0
     } else {
         inv_gain_q30
@@ -124,7 +124,7 @@ fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
 #[inline]
 #[must_use]
 pub fn lpc_inverse_pred_gain_scalar(a_q12: &[i16]) -> i32 {
-    let mut atmp_qa: [i32; SILK_MAX_ORDER_LPC] = [0; 24];
+    let mut atmp_qa: [i32; MAX_FILTER_ORDER] = [0; 24];
     let mut dc_resp: i32 = 0;
 
     let atmp_qa = &mut atmp_qa[..a_q12.len()];
@@ -169,7 +169,7 @@ pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
     assert_eq!(out.len(), len);
 
     /* The oldest input sample of each window comes first, and so must its coefficient */
-    let mut b_oldest_first = [0i16; SILK_MAX_ORDER_LPC];
+    let mut b_oldest_first = [0i16; MAX_FILTER_ORDER];
     let b_oldest_first = &mut b_oldest_first[..d];
     for (reversed, &b) in b_oldest_first.iter_mut().zip(b.iter().rev()) {
         *reversed = b;
@@ -232,7 +232,7 @@ pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32
         if maxabs > i32::from(i16::MAX) {
             /* Reduce magnitude of prediction coefficients */
             maxabs = cmp::min(maxabs, 163838); /* ( i32::MAX >> 14 ) + i16::MAX = 163838 */
-            let chirp_q16 = SILK_FIX_CONST!(0.999f64, 16)
+            let chirp_q16 = fix_const!(0.999f64, 16)
                 - ((maxabs - i32::from(i16::MAX)) << 14) / ((maxabs * (idx as i32 + 1)) >> 2);
             bwexpander_32(a_qin, chirp_q16);
         } else {

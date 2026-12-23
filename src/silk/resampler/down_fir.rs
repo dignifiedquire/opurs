@@ -7,7 +7,7 @@ use std::{array, iter};
 use crate::silk::{
     fixed_point::{rshift_round, sat16},
     resampler::{
-        RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams, SILK_RESAMPLER_MAX_FIR_ORDER,
+        RESAMPLER_MAX_BATCH_SIZE_IN, RESAMPLER_MAX_FIR_ORDER, ResamplerParams,
         decimate::ar2,
         tables::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
     },
@@ -29,7 +29,7 @@ pub(super) struct ResamplerDownFirState {
     #[debug(skip)]
     ar2_state: [i32; 2],
     #[debug(skip)]
-    fir_state: [i32; SILK_RESAMPLER_MAX_FIR_ORDER],
+    fir_state: [i32; RESAMPLER_MAX_FIR_ORDER],
 }
 
 // can't derive Default because of the array size
@@ -37,7 +37,7 @@ impl Default for ResamplerDownFirState {
     fn default() -> Self {
         Self {
             ar2_state: [0; 2],
-            fir_state: [0; SILK_RESAMPLER_MAX_FIR_ORDER],
+            fir_state: [0; RESAMPLER_MAX_FIR_ORDER],
         }
     }
 }
@@ -150,7 +150,7 @@ fn down_fir_interpol<'a>(
 }
 
 /// The filter's history followed by a batch of input samples.
-pub(super) type DownFirBuffer = [i32; RESAMPLER_MAX_BATCH_SIZE_IN + SILK_RESAMPLER_MAX_FIR_ORDER];
+pub(super) type DownFirBuffer = [i32; RESAMPLER_MAX_BATCH_SIZE_IN + RESAMPLER_MAX_FIR_ORDER];
 
 /// Downsamples `in_0` into `out`, and overwrites `buf`.
 ///

@@ -15,7 +15,7 @@ use crate::silk::{
     },
 };
 
-const SILK_TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
+const TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
     [250767114, 501534038, 250767114],
     [209867381, 419732057, 209867381],
     [170987846, 341967853, 170987846],
@@ -23,7 +23,7 @@ const SILK_TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
     [89306658, 178584282, 89306658],
 ];
 
-const SILK_TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
+const TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
     [506393414, 239854379],
     [411067935, 169683996],
     [306733530, 116694253],
@@ -66,15 +66,15 @@ fn lp_interpolate_filter_taps(
                 /* Piece-wise linear interpolation of b and a */
                 for nb in 0..TRANSITION_NB {
                     b_q28[nb] = smlawb(
-                        SILK_TRANSITION_LP_B_Q28[ind][nb],
-                        SILK_TRANSITION_LP_B_Q28[ind + 1][nb] - SILK_TRANSITION_LP_B_Q28[ind][nb],
+                        TRANSITION_LP_B_Q28[ind][nb],
+                        TRANSITION_LP_B_Q28[ind + 1][nb] - TRANSITION_LP_B_Q28[ind][nb],
                         fac_q16,
                     );
                 }
                 for na in 0..TRANSITION_NA {
                     a_q28[na] = smlawb(
-                        SILK_TRANSITION_LP_A_Q28[ind][na],
-                        SILK_TRANSITION_LP_A_Q28[ind + 1][na] - SILK_TRANSITION_LP_A_Q28[ind][na],
+                        TRANSITION_LP_A_Q28[ind][na],
+                        TRANSITION_LP_A_Q28[ind + 1][na] - TRANSITION_LP_A_Q28[ind][na],
                         fac_q16,
                     );
                 }
@@ -85,26 +85,26 @@ fn lp_interpolate_filter_taps(
 
                 for nb in 0..TRANSITION_NB {
                     b_q28[nb] = smlawb(
-                        SILK_TRANSITION_LP_B_Q28[ind + 1][nb],
-                        SILK_TRANSITION_LP_B_Q28[ind + 1][nb] - SILK_TRANSITION_LP_B_Q28[ind][nb],
+                        TRANSITION_LP_B_Q28[ind + 1][nb],
+                        TRANSITION_LP_B_Q28[ind + 1][nb] - TRANSITION_LP_B_Q28[ind][nb],
                         fac_q16 - (1i32 << 16),
                     );
                 }
                 for na in 0..TRANSITION_NA {
                     a_q28[na] = smlawb(
-                        SILK_TRANSITION_LP_A_Q28[ind + 1][na],
-                        SILK_TRANSITION_LP_A_Q28[ind + 1][na] - SILK_TRANSITION_LP_A_Q28[ind][na],
+                        TRANSITION_LP_A_Q28[ind + 1][na],
+                        TRANSITION_LP_A_Q28[ind + 1][na] - TRANSITION_LP_A_Q28[ind][na],
                         fac_q16 - (1i32 << 16),
                     );
                 }
             }
         } else {
-            *b_q28 = SILK_TRANSITION_LP_B_Q28[ind];
-            *a_q28 = SILK_TRANSITION_LP_A_Q28[ind];
+            *b_q28 = TRANSITION_LP_B_Q28[ind];
+            *a_q28 = TRANSITION_LP_A_Q28[ind];
         }
     } else {
-        *b_q28 = SILK_TRANSITION_LP_B_Q28[4];
-        *a_q28 = SILK_TRANSITION_LP_A_Q28[4];
+        *b_q28 = TRANSITION_LP_B_Q28[4];
+        *a_q28 = TRANSITION_LP_A_Q28[4];
     };
 }
 

@@ -19,8 +19,8 @@ use crate::{
             DecoderState, silk_decode_frame, silk_decoder_set_fs, silk_decoder_state_new,
             silk_init_decoder_state, silk_reset_decoder_state,
         },
-        errors::{SILK_DEC_INVALID_FRAME_SIZE, SILK_DEC_INVALID_SAMPLING_FREQUENCY, SILK_NO_ERROR},
-        indices::{SILK_LBRR_FLAGS_ICDF_PTR, silk_decode_indices},
+        errors::{DEC_INVALID_FRAME_SIZE, DEC_INVALID_SAMPLING_FREQUENCY, NO_ERROR},
+        indices::{LBRR_FLAGS_ICDF_PTR, silk_decode_indices},
         pulses::decode_pulses,
         resampler::silk_resampler,
         stereo::{StereoDecoderState, decode_mid_only, decode_pred, silk_stereo_ms_to_lr},
@@ -122,7 +122,7 @@ pub(crate) fn silk_decode(
     let mut _i: i32;
     let mut n: i32;
     let mut decode_only_middle: bool = false;
-    let mut ret: i32 = SILK_NO_ERROR;
+    let mut ret: i32 = NO_ERROR;
     let mut n_samples_out_dec: i32 = 0;
     let mut lbrr_symbol: i32;
     let mut ms_pred_q13: [i32; 2] = [0, 0];
@@ -172,11 +172,11 @@ pub(crate) fn silk_decode(
                 channel_state[n as usize].n_frames_per_packet = 3;
                 channel_state[n as usize].nb_subfr = 4;
             } else {
-                return SILK_DEC_INVALID_FRAME_SIZE;
+                return DEC_INVALID_FRAME_SIZE;
             }
             let fs_k_hz_dec: i32 = (dec_control.internal_sample_rate >> 10) + 1;
             if fs_k_hz_dec != 8 && fs_k_hz_dec != 12 && fs_k_hz_dec != 16 {
-                return SILK_DEC_INVALID_SAMPLING_FREQUENCY;
+                return DEC_INVALID_SAMPLING_FREQUENCY;
             }
             ret += silk_decoder_set_fs(
                 &mut channel_state[n as usize],
@@ -197,7 +197,7 @@ pub(crate) fn silk_decode(
     ps_dec.n_channels_api = dec_control.n_channels_api as i32;
     ps_dec.n_channels_internal = dec_control.n_channels_internal;
     if dec_control.api_sample_rate > MAX_API_FS_KHZ * 1000 || dec_control.api_sample_rate < 8000 {
-        ret = SILK_DEC_INVALID_SAMPLING_FREQUENCY;
+        ret = DEC_INVALID_SAMPLING_FREQUENCY;
         return ret;
     }
     if lost_flag != FLAG_PACKET_LOST && (channel_state[0]).n_frames_decoded == 0 {
@@ -220,7 +220,7 @@ pub(crate) fn silk_decode(
                 } else {
                     lbrr_symbol = ec_dec_icdf(
                         ps_range_dec,
-                        SILK_LBRR_FLAGS_ICDF_PTR
+                        LBRR_FLAGS_ICDF_PTR
                             [(channel_state[n as usize].n_frames_per_packet - 2) as usize],
                         8,
                     ) + 1;
@@ -632,7 +632,7 @@ mod tests {
         let mut out = [0.0f32; 960];
         ctrl.payload_size_ms = 15;
         let ret = decode_once(&mut dec, &mut ctrl, &mut out);
-        assert_eq!(ret, SILK_DEC_INVALID_FRAME_SIZE);
+        assert_eq!(ret, DEC_INVALID_FRAME_SIZE);
     }
 
     #[test]
@@ -642,6 +642,6 @@ mod tests {
         let mut out = [0.0f32; 960];
         ctrl.internal_sample_rate = 44_100;
         let ret = decode_once(&mut dec, &mut ctrl, &mut out);
-        assert_eq!(ret, SILK_DEC_INVALID_SAMPLING_FREQUENCY);
+        assert_eq!(ret, DEC_INVALID_SAMPLING_FREQUENCY);
     }
 }

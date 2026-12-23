@@ -11,8 +11,7 @@ use crate::silk::{
     resampler::{
         RESAMPLER_MAX_BATCH_SIZE_MS, ResamplerParams,
         tables::{
-            RESAMPLER_ORDER_FIR_12, SILK_RESAMPLER_FRAC_FIR_12, SILK_RESAMPLER_UP2_HQ_0,
-            SILK_RESAMPLER_UP2_HQ_1,
+            RESAMPLER_FRAC_FIR_12, RESAMPLER_ORDER_FIR_12, RESAMPLER_UP2_HQ_0, RESAMPLER_UP2_HQ_1,
         },
     },
 };
@@ -26,7 +25,7 @@ static INTERPOLATION_FILTERS: [[i16; RESAMPLER_ORDER_FIR_12]; 12] = {
     while fraction < 12 {
         let mut tap = 0;
         while tap < 4 {
-            let coef = SILK_RESAMPLER_FRAC_FIR_12[fraction][tap];
+            let coef = RESAMPLER_FRAC_FIR_12[fraction][tap];
             filters[fraction][tap] = coef;
             filters[11 - fraction][7 - tap] = coef;
             tap += 1;
@@ -141,12 +140,12 @@ pub(super) fn silk_resampler_private_up2_hq(
     in_0: &[i16],
 ) {
     debug_assert_eq!(out.len(), 2 * in_0.len());
-    debug_assert!(SILK_RESAMPLER_UP2_HQ_0[0] > 0);
-    debug_assert!(SILK_RESAMPLER_UP2_HQ_0[1] > 0);
-    debug_assert!(SILK_RESAMPLER_UP2_HQ_0[2] < 0);
-    debug_assert!(SILK_RESAMPLER_UP2_HQ_1[0] > 0);
-    debug_assert!(SILK_RESAMPLER_UP2_HQ_1[1] > 0);
-    debug_assert!(SILK_RESAMPLER_UP2_HQ_1[2] < 0);
+    debug_assert!(RESAMPLER_UP2_HQ_0[0] > 0);
+    debug_assert!(RESAMPLER_UP2_HQ_0[1] > 0);
+    debug_assert!(RESAMPLER_UP2_HQ_0[2] < 0);
+    debug_assert!(RESAMPLER_UP2_HQ_1[0] > 0);
+    debug_assert!(RESAMPLER_UP2_HQ_1[1] > 0);
+    debug_assert!(RESAMPLER_UP2_HQ_1[2] < 0);
 
     let s = &mut state.iir_state;
 
@@ -157,20 +156,19 @@ pub(super) fn silk_resampler_private_up2_hq(
 
         /* First all-pass section for even output sample */
         let y = in32 - s[0];
-        let x = ((i64::from(y) * i64::from(SILK_RESAMPLER_UP2_HQ_0[0])) >> 16) as i32;
+        let x = ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_0[0])) >> 16) as i32;
         let out32_1 = s[0] + x;
         s[0] = in32 + x;
 
         /* Second all-pass section for even output sample */
         let y = out32_1 - s[1];
-        let x = ((i64::from(y) * i64::from(SILK_RESAMPLER_UP2_HQ_0[1])) >> 16) as i32;
+        let x = ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_0[1])) >> 16) as i32;
         let out32_2 = s[1] + x;
         s[1] = out32_1 + x;
 
         /* Third all-pass section for even output sample */
         let y = out32_2 - s[2];
-        let x =
-            (i64::from(y) + ((i64::from(y) * i64::from(SILK_RESAMPLER_UP2_HQ_0[2])) >> 16)) as i32;
+        let x = (i64::from(y) + ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_0[2])) >> 16)) as i32;
         let out32_1 = s[2] + x;
         s[2] = out32_2 + x;
 
@@ -197,20 +195,19 @@ pub(super) fn silk_resampler_private_up2_hq(
 
         /* First all-pass section for odd output sample */
         let y = in32 - s[3];
-        let x = ((i64::from(y) * i64::from(SILK_RESAMPLER_UP2_HQ_1[0])) >> 16) as i32;
+        let x = ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_1[0])) >> 16) as i32;
         let out32_1 = s[3] + x;
         s[3] = in32 + x;
 
         /* second all-pass section for odd output sample */
         let y = out32_1 - s[4];
-        let x = ((i64::from(y) * i64::from(SILK_RESAMPLER_UP2_HQ_1[1])) >> 16) as i32;
+        let x = ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_1[1])) >> 16) as i32;
         let out32_2 = s[4] + x;
         s[4] = out32_1 + x;
 
         /* Third all-pass section for odd output sample */
         let y = out32_2 - s[5];
-        let x =
-            (i64::from(y) + ((i64::from(y) * i64::from(SILK_RESAMPLER_UP2_HQ_1[2])) >> 16)) as i32;
+        let x = (i64::from(y) + ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_1[2])) >> 16)) as i32;
         let out32_1 = s[5] + x;
         s[5] = out32_2 + x;
 

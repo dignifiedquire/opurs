@@ -12,10 +12,10 @@ use crate::silk::{
         QUANT_LEVEL_ADJUST_Q10, TYPE_VOICED,
     },
     fixed_point::{
-        RAND_INCREMENT, RAND_MULTIPLIER, SILK_FIX_CONST, SILK_MAX_ORDER_LPC, clz32, div32_varq,
+        MAX_FILTER_ORDER, RAND_INCREMENT, RAND_MULTIPLIER, clz32, div32_varq, fix_const,
         inverse32_varq, rshift_round64, smlawb, smmul, smulwb, smulww,
     },
-    indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+    indices::{QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
     lpc::{lpc_analysis_filter, lpc_inverse_pred_gain_scalar},
     nsq::{NsqConfig, NsqState, nsq_noise_shape_feedback_loop_scalar},
 };
@@ -199,7 +199,7 @@ pub(crate) fn nsq_noise_shape_feedback_loop_neon(
 }
 
 const QA: i32 = 24;
-const A_LIMIT: i32 = SILK_FIX_CONST!(0.99975, QA);
+const A_LIMIT: i32 = fix_const!(0.99975, QA);
 
 /// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:MUL32_FRAC_Q
 fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
@@ -214,10 +214,10 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
 ///
 /// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:LPC_inverse_pred_gain_QA_neon
 #[target_feature(enable = "neon")]
-fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: usize) -> i32 {
+fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; MAX_FILTER_ORDER], order: usize) -> i32 {
     let mut max_s32x4 = vdupq_n_s32(i32::MIN);
     let mut min_s32x4 = vdupq_n_s32(i32::MAX);
-    let mut inv_gain_q30 = SILK_FIX_CONST!(1.0, 30);
+    let mut inv_gain_q30 = fix_const!(1.0, 30);
 
     let mut k = order - 1;
     while k > 0 {
@@ -230,7 +230,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         let rc_q31 = -(a_qa[k] << (31 - QA));
 
         // rc_mult1_q30 range: [ 1 : 2^30 ]
-        let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - smmul(rc_q31, rc_q31);
+        let rc_mult1_q30 = fix_const!(1.0, 30) - smmul(rc_q31, rc_q31);
         debug_assert!(rc_mult1_q30 > (1 << 15));
         debug_assert!(rc_mult1_q30 <= (1 << 30));
 
@@ -238,7 +238,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         inv_gain_q30 = smmul(inv_gain_q30, rc_mult1_q30) << 2;
         debug_assert!(inv_gain_q30 >= 0);
         debug_assert!(inv_gain_q30 <= (1 << 30));
-        if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
+        if inv_gain_q30 < fix_const!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
             return 0;
         }
 
@@ -356,13 +356,13 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
     let rc_q31 = -(a_qa[0] << (31 - QA));
 
     // Range: [ 1 : 2^30 ]
-    let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - smmul(rc_q31, rc_q31);
+    let rc_mult1_q30 = fix_const!(1.0, 30) - smmul(rc_q31, rc_q31);
 
     // Update inverse gain
     inv_gain_q30 = smmul(inv_gain_q30, rc_mult1_q30) << 2;
     debug_assert!(inv_gain_q30 >= 0);
     debug_assert!(inv_gain_q30 <= (1 << 30));
-    if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
+    if inv_gain_q30 < fix_const!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
         0
     } else {
         inv_gain_q30
@@ -381,13 +381,13 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
 pub(crate) fn lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
     let order = a_q12.len();
 
-    if SILK_MAX_ORDER_LPC != 24 || (order & 1) != 0 {
+    if MAX_FILTER_ORDER != 24 || (order & 1) != 0 {
         return lpc_inverse_pred_gain_scalar(a_q12);
     }
 
     // The widening loop below stores whole groups of 8 into atmp_qa.
-    assert!(order <= SILK_MAX_ORDER_LPC);
-    let mut atmp_qa = [0i32; SILK_MAX_ORDER_LPC];
+    assert!(order <= MAX_FILTER_ORDER);
+    let mut atmp_qa = [0i32; MAX_FILTER_ORDER];
 
     // Use NEON to widen a_q12 from i16 to i32 and shift left by (QA - 12) = 12
     // Also compute DC response (sum of all a_q12)
@@ -1518,7 +1518,7 @@ pub(crate) fn nsq_del_dec_neon(
     }
 
     let offset_q10 = i32::from(
-        SILK_QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
+        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
             [ps_indices.quant_offset_type as usize],
     );
     let mut smpl_buf_idx = 0i32;

@@ -11,7 +11,7 @@ use crate::{
             math::sigmoid,
         },
         gains::quantize_gains,
-        indices::SILK_QUANTIZATION_OFFSETS_Q10,
+        indices::QUANTIZATION_OFFSETS_Q10,
         tuning_parameters::{
             LAMBDA_CODING_QUALITY, LAMBDA_DELAYED_DECISIONS, LAMBDA_INPUT_QUALITY, LAMBDA_OFFSET,
             LAMBDA_QUANT_OFFSET, LAMBDA_SPEECH_ACT,
@@ -79,7 +79,7 @@ pub(crate) fn silk_process_gains_flp(
         }
     }
     let quant_offset: f32 = i32::from(
-        SILK_QUANTIZATION_OFFSETS_Q10[(i32::from(ps_enc.s_cmn.indices.signal_type) >> 1) as usize]
+        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_enc.s_cmn.indices.signal_type) >> 1) as usize]
             [ps_enc.s_cmn.indices.quant_offset_type as usize],
     ) as f32
         / 1024.0f32;

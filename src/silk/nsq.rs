@@ -10,7 +10,7 @@ use crate::{
             TYPE_VOICED,
         },
         fixed_point::{div32_varq, inverse32_varq, rand},
-        indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+        indices::{QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
         lpc::lpc_analysis_filter,
     },
 };
@@ -237,7 +237,7 @@ pub(crate) fn silk_nsq(
     nsq.rand_seed = i32::from(ps_indices.seed);
     lag = nsq.lag_prev;
     let offset_q10 = i32::from(
-        SILK_QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
+        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
             [ps_indices.quant_offset_type as usize],
     );
 

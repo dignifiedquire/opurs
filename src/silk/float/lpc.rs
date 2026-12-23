@@ -14,7 +14,7 @@ use crate::{
     silk::{
         constants::MAX_NB_SUBFR,
         encoder_state::CommonEncoderState,
-        fixed_point::SILK_MAX_ORDER_LPC,
+        fixed_point::MAX_FILTER_ORDER,
         float::{
             math::{inner_product, vector_energy},
             wrappers::{a2nlsf_f32, nlsf2a_f32},
@@ -73,7 +73,7 @@ pub fn burg_modified(
     }
     c_last_row.copy_from_slice(&c_first_row);
     // The start of every subframe backwards, so the loops below only run forwards.
-    let mut x_reversed = [[0.0f32; SILK_MAX_ORDER_LPC]; MAX_NB_SUBFR];
+    let mut x_reversed = [[0.0f32; MAX_FILTER_ORDER]; MAX_NB_SUBFR];
     for (x_reversed, x) in x_reversed
         .iter_mut()
         .zip(x.chunks_exact(subfr_length as usize))
@@ -90,7 +90,7 @@ pub fn burg_modified(
     while n < d {
         let length = n as usize + 1;
         for (x, x_reversed) in x.chunks_exact(subfr_length as usize).zip(&x_reversed) {
-            let first = &x_reversed[SILK_MAX_ORDER_LPC - length..];
+            let first = &x_reversed[MAX_FILTER_ORDER - length..];
             let last = &x[subfr_length as usize - length..];
             (tmp1, tmp2) = (f64::from(first[0]), f64::from(last[0]));
             for ((((&x_first, &x_last), &af), c_first_row), c_last_row) in

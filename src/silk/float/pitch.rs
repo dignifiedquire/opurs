@@ -19,12 +19,12 @@ use crate::{
             noise_shaping::apply_sine_window,
         },
         pitch_lags::{
-            PE_FLATCONTOUR_BIAS, PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR,
-            PE_MIN_LAG_MS, PE_NB_CBKS_STAGE2, PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT,
+            CB_LAGS_STAGE2, CB_LAGS_STAGE2_10_MS, CB_LAGS_STAGE3, CB_LAGS_STAGE3_10_MS,
+            LAG_RANGE_STAGE3, LAG_RANGE_STAGE3_10_MS, NB_CBK_SEARCHS_STAGE3, PE_FLATCONTOUR_BIAS,
+            PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR, PE_MIN_COMPLEX, PE_MIN_LAG_MS,
+            PE_NB_CBKS_STAGE2, PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT,
             PE_NB_CBKS_STAGE3_10MS, PE_NB_CBKS_STAGE3_MAX, PE_NB_STAGE3_LAGS, PE_PREVLAG_BIAS,
-            PE_SHORTLAG_BIAS, PE_SUBFR_LENGTH_MS, SILK_CB_LAGS_STAGE2, SILK_CB_LAGS_STAGE2_10_MS,
-            SILK_CB_LAGS_STAGE3, SILK_CB_LAGS_STAGE3_10_MS, SILK_LAG_RANGE_STAGE3,
-            SILK_LAG_RANGE_STAGE3_10_MS, SILK_NB_CBK_SEARCHS_STAGE3, SILK_PE_MIN_COMPLEX,
+            PE_SHORTLAG_BIAS, PE_SUBFR_LENGTH_MS,
         },
         resampler::{resampler_down2, resampler_down2_3},
         tuning_parameters::{FIND_PITCH_BANDWIDTH_EXPANSION, FIND_PITCH_WHITE_NOISE_FRACTION},
@@ -317,15 +317,15 @@ fn pitch_analysis_core(
     };
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         cbk_size = PE_NB_CBKS_STAGE2_EXT as i32;
-        lag_cb = &SILK_CB_LAGS_STAGE2;
-        if fs_k_hz == 8 && complexity > SILK_PE_MIN_COMPLEX {
+        lag_cb = &CB_LAGS_STAGE2;
+        if fs_k_hz == 8 && complexity > PE_MIN_COMPLEX {
             nb_cbk_search = PE_NB_CBKS_STAGE2_EXT as i32;
         } else {
             nb_cbk_search = PE_NB_CBKS_STAGE2;
         }
     } else {
         cbk_size = PE_NB_CBKS_STAGE2_10MS as i32;
-        lag_cb = &SILK_CB_LAGS_STAGE2_10_MS;
+        lag_cb = &CB_LAGS_STAGE2_10_MS;
         nb_cbk_search = PE_NB_CBKS_STAGE2_10MS as i32;
     }
     k = 0;
@@ -425,13 +425,13 @@ fn pitch_analysis_core(
         contour_bias = PE_FLATCONTOUR_BIAS / lag as f32;
         let lag_cb: &[i8];
         if nb_subfr == PE_MAX_NB_SUBFR as i32 {
-            nb_cbk_search = i32::from(SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize]);
+            nb_cbk_search = i32::from(NB_CBK_SEARCHS_STAGE3[complexity as usize]);
             cbk_size = PE_NB_CBKS_STAGE3_MAX as i32;
-            lag_cb = &SILK_CB_LAGS_STAGE3;
+            lag_cb = &CB_LAGS_STAGE3;
         } else {
             nb_cbk_search = PE_NB_CBKS_STAGE3_10MS as i32;
             cbk_size = PE_NB_CBKS_STAGE3_10MS as i32;
-            lag_cb = &SILK_CB_LAGS_STAGE3_10_MS;
+            lag_cb = &CB_LAGS_STAGE3_10_MS;
         }
         let target_st3 = (PE_LTP_MEM_LENGTH_MS * fs_k_hz) as usize;
         energy_tmp =
@@ -456,7 +456,7 @@ fn pitch_analysis_core(
                 } else {
                     ccmax_new = 0.0f32;
                 }
-                if ccmax_new > ccmax && d + i32::from(SILK_CB_LAGS_STAGE3[j as usize]) <= max_lag {
+                if ccmax_new > ccmax && d + i32::from(CB_LAGS_STAGE3[j as usize]) <= max_lag {
                     ccmax = ccmax_new;
                     lag_new = d;
                     cbimax = j;
@@ -543,14 +543,14 @@ fn calc_corr_st3(
     debug_assert!(complexity >= 0);
     debug_assert!(complexity <= 2);
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
-        lag_range = &SILK_LAG_RANGE_STAGE3[complexity as usize];
-        lag_cb = &SILK_CB_LAGS_STAGE3;
-        nb_cbk_search = i32::from(SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize]);
+        lag_range = &LAG_RANGE_STAGE3[complexity as usize];
+        lag_cb = &CB_LAGS_STAGE3;
+        nb_cbk_search = i32::from(NB_CBK_SEARCHS_STAGE3[complexity as usize]);
         cbk_size = PE_NB_CBKS_STAGE3_MAX as i32;
     } else {
         debug_assert!(nb_subfr == 4 >> 1);
-        lag_range = &SILK_LAG_RANGE_STAGE3_10_MS;
-        lag_cb = &SILK_CB_LAGS_STAGE3_10_MS;
+        lag_range = &LAG_RANGE_STAGE3_10_MS;
+        lag_cb = &CB_LAGS_STAGE3_10_MS;
         nb_cbk_search = PE_NB_CBKS_STAGE3_10MS as i32;
         cbk_size = PE_NB_CBKS_STAGE3_10MS as i32;
     }
@@ -619,14 +619,14 @@ fn calc_energy_st3(
     debug_assert!(complexity >= 0);
     debug_assert!(complexity <= 2);
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
-        lag_range = &SILK_LAG_RANGE_STAGE3[complexity as usize];
-        lag_cb = &SILK_CB_LAGS_STAGE3;
-        nb_cbk_search = i32::from(SILK_NB_CBK_SEARCHS_STAGE3[complexity as usize]);
+        lag_range = &LAG_RANGE_STAGE3[complexity as usize];
+        lag_cb = &CB_LAGS_STAGE3;
+        nb_cbk_search = i32::from(NB_CBK_SEARCHS_STAGE3[complexity as usize]);
         cbk_size = PE_NB_CBKS_STAGE3_MAX as i32;
     } else {
         debug_assert!(nb_subfr == 4 >> 1);
-        lag_range = &SILK_LAG_RANGE_STAGE3_10_MS;
-        lag_cb = &SILK_CB_LAGS_STAGE3_10_MS;
+        lag_range = &LAG_RANGE_STAGE3_10_MS;
+        lag_cb = &CB_LAGS_STAGE3_10_MS;
         nb_cbk_search = PE_NB_CBKS_STAGE3_10MS as i32;
         cbk_size = PE_NB_CBKS_STAGE3_10MS as i32;
     }

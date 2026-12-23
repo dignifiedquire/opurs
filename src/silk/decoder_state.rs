@@ -30,22 +30,22 @@ use crate::{
         },
         decoder::{FLAG_DECODE_LBRR, FLAG_DECODE_NORMAL},
         fixed_point::{
-            SILK_FIX_CONST, div32_varq, inverse32_varq, lshift_sat32, rand, rshift_round, sat16,
-            smlawb, smulwb, smulww,
+            div32_varq, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
+            smulwb, smulww,
         },
         gains::dequantize_gains,
         indices::{
-            SILK_LTPSCALES_TABLE_Q14, SILK_QUANTIZATION_OFFSETS_Q10, SILK_UNIFORM4_ICDF,
-            SILK_UNIFORM6_ICDF, SILK_UNIFORM8_ICDF, SideInfoIndices, silk_decode_indices,
+            LTP_SCALES_TABLE_Q14, QUANTIZATION_OFFSETS_Q10, SideInfoIndices, UNIFORM4_ICDF,
+            UNIFORM6_ICDF, UNIFORM8_ICDF, silk_decode_indices,
         },
         lpc::{bwexpander, lpc_analysis_filter},
-        ltp::SILK_LTP_VQ_PTRS_Q7,
+        ltp::LTP_VQ_PTRS_Q7,
         nlsf::nlsf2a,
         nlsf_codebook::{NlsfCodebook, silk_nlsf_decode},
-        nlsf_tables::{SILK_NLSF_CB_NB_MB, SILK_NLSF_CB_WB},
+        nlsf_tables::{NLSF_CB_NB_MB, NLSF_CB_WB},
         pitch_lags::{
-            SILK_PITCH_CONTOUR_10_MS_ICDF, SILK_PITCH_CONTOUR_10_MS_NB_ICDF,
-            SILK_PITCH_CONTOUR_ICDF, SILK_PITCH_CONTOUR_NB_ICDF, decode_pitch,
+            PITCH_CONTOUR_10_MS_ICDF, PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF,
+            PITCH_CONTOUR_NB_ICDF, decode_pitch,
         },
         plc::{ConcealmentState, silk_plc, silk_plc_glue_frames, silk_plc_reset},
         pulses::decode_pulses,
@@ -146,7 +146,7 @@ pub(crate) fn silk_reset_decoder_state(dec: &mut DecoderState) {
     dec.lbrr_flag = 0;
     dec.lbrr_flags = [0; 3];
     dec.resampler_state = ResamplerState::default();
-    dec.ps_nlsf_cb = &SILK_NLSF_CB_WB;
+    dec.ps_nlsf_cb = &NLSF_CB_WB;
     dec.indices = SideInfoIndices::default();
     dec.s_cng = ComfortNoiseState::default();
     dec.loss_cnt = 0;
@@ -189,7 +189,7 @@ fn zeroed_decoder_state() -> DecoderState {
         lbrr_flag: 0,
         lbrr_flags: [0; 3],
         resampler_state: ResamplerState::default(),
-        ps_nlsf_cb: &SILK_NLSF_CB_WB,
+        ps_nlsf_cb: &NLSF_CB_WB,
         indices: SideInfoIndices::default(),
         s_cng: ComfortNoiseState::default(),
         loss_cnt: 0,
@@ -245,30 +245,30 @@ pub(crate) fn silk_decoder_set_fs(ps_dec: &mut DecoderState, fs_k_hz: i32, fs_ap
     if ps_dec.fs_k_hz != fs_k_hz || frame_length != ps_dec.frame_length as i32 {
         if fs_k_hz == 8 {
             if ps_dec.nb_subfr == MAX_NB_SUBFR {
-                ps_dec.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_NB_ICDF;
+                ps_dec.pitch_contour_i_cdf = &PITCH_CONTOUR_NB_ICDF;
             } else {
-                ps_dec.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_10_MS_NB_ICDF;
+                ps_dec.pitch_contour_i_cdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
             }
         } else if ps_dec.nb_subfr == MAX_NB_SUBFR {
-            ps_dec.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_ICDF;
+            ps_dec.pitch_contour_i_cdf = &PITCH_CONTOUR_ICDF;
         } else {
-            ps_dec.pitch_contour_i_cdf = &SILK_PITCH_CONTOUR_10_MS_ICDF;
+            ps_dec.pitch_contour_i_cdf = &PITCH_CONTOUR_10_MS_ICDF;
         }
         if ps_dec.fs_k_hz != fs_k_hz {
             ps_dec.ltp_mem_length = 20 * fs_k_hz as i16 as usize;
             if fs_k_hz == 8 || fs_k_hz == 12 {
                 ps_dec.lpc_order = MIN_LPC_ORDER;
-                ps_dec.ps_nlsf_cb = &SILK_NLSF_CB_NB_MB;
+                ps_dec.ps_nlsf_cb = &NLSF_CB_NB_MB;
             } else {
                 ps_dec.lpc_order = MAX_LPC_ORDER;
-                ps_dec.ps_nlsf_cb = &SILK_NLSF_CB_WB;
+                ps_dec.ps_nlsf_cb = &NLSF_CB_WB;
             }
             if fs_k_hz == 16 {
-                ps_dec.pitch_lag_low_bits_i_cdf = &SILK_UNIFORM8_ICDF;
+                ps_dec.pitch_lag_low_bits_i_cdf = &UNIFORM8_ICDF;
             } else if fs_k_hz == 12 {
-                ps_dec.pitch_lag_low_bits_i_cdf = &SILK_UNIFORM6_ICDF;
+                ps_dec.pitch_lag_low_bits_i_cdf = &UNIFORM6_ICDF;
             } else if fs_k_hz == 8 {
-                ps_dec.pitch_lag_low_bits_i_cdf = &SILK_UNIFORM4_ICDF;
+                ps_dec.pitch_lag_low_bits_i_cdf = &UNIFORM4_ICDF;
             } else {
                 debug_assert!(false, "libopus: assert(0) called");
             }
@@ -508,7 +508,7 @@ fn silk_decode_parameters(
         );
 
         /* Decode Codebook Index */
-        let cbk_ptr_q7 = SILK_LTP_VQ_PTRS_Q7[ps_dec.indices.perindex as usize];
+        let cbk_ptr_q7 = LTP_VQ_PTRS_Q7[ps_dec.indices.perindex as usize];
 
         for k in 0..ps_dec.nb_subfr {
             let ix = ps_dec.indices.ltpindex[k] as usize;
@@ -524,7 +524,7 @@ fn silk_decode_parameters(
         /* Decode LTP scaling */
         /**********************/
         let ix = ps_dec.indices.ltp_scale_index as usize;
-        ps_dec_ctrl.ltp_scale_q14 = i32::from(SILK_LTPSCALES_TABLE_Q14[ix]);
+        ps_dec_ctrl.ltp_scale_q14 = i32::from(LTP_SCALES_TABLE_Q14[ix]);
     } else {
         pitch_l.fill(0);
         ltpcoef_q14.fill(0);
@@ -607,7 +607,7 @@ fn silk_decode_core(
     let mut s_lpc_q14 = [0i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER];
 
     let offset_q10 = i32::from(
-        SILK_QUANTIZATION_OFFSETS_Q10[(i32::from(ps_dec.indices.signal_type) >> 1) as usize]
+        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_dec.indices.signal_type) >> 1) as usize]
             [ps_dec.indices.quant_offset_type as usize],
     );
 
@@ -679,7 +679,7 @@ fn silk_decode_core(
             && k < MAX_NB_SUBFR / 2
         {
             b_q14[..LTP_ORDER].fill(0);
-            b_q14[LTP_ORDER / 2] = SILK_FIX_CONST!(0.25, 14) as i16;
+            b_q14[LTP_ORDER / 2] = fix_const!(0.25, 14) as i16;
 
             signal_type = TYPE_VOICED;
             ps_dec_ctrl.pitch_l[k] = ps_dec.lag_prev;

@@ -1853,7 +1853,7 @@ pub(crate) fn nsq_del_dec_avx2(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    use crate::silk::{constants::MAX_LPC_ORDER, indices::SILK_QUANTIZATION_OFFSETS_Q10};
+    use crate::silk::{constants::MAX_LPC_ORDER, indices::QUANTIZATION_OFFSETS_Q10};
 
     let ltp_mem_len = ps_enc_c.ltp_mem_length;
     let frame_len = ps_enc_c.frame_length;
@@ -1890,7 +1890,7 @@ pub(crate) fn nsq_del_dec_avx2(
     }
 
     let offset_q10 = i32::from(
-        SILK_QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
+        QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
             [ps_indices.quant_offset_type as usize],
     );
     let mut smpl_buf_idx: i32 = 0;

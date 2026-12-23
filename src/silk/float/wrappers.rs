@@ -9,7 +9,7 @@ use crate::{
         constants::{LTP_ORDER, MAX_SHAPE_LPC_ORDER, TYPE_VOICED},
         encoder_state::CommonEncoderState,
         float::encoder_state::EncoderFrameParams,
-        indices::{SILK_LTPSCALES_TABLE_Q14, SideInfoIndices},
+        indices::{LTP_SCALES_TABLE_Q14, SideInfoIndices},
         ltp::quant_ltp_gains,
         nlsf::{a2nlsf, nlsf2a, silk_process_nlsfs},
         nsq::{NsqConfig, NsqState, silk_nsq},
@@ -135,7 +135,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
         _i += 1;
     }
     let ltp_scale_q14: i32 = if i32::from(ps_indices.signal_type) == TYPE_VOICED {
-        i32::from(SILK_LTPSCALES_TABLE_Q14[ps_indices.ltp_scale_index as usize])
+        i32::from(LTP_SCALES_TABLE_Q14[ps_indices.ltp_scale_index as usize])
     } else {
         0
     };
