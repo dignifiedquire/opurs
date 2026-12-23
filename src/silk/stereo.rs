@@ -401,7 +401,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
 /// x1[]           I/O   Left input signal, becomes mid signal
 /// x2[]           I/O   Right input signal, becomes side signal
 /// pred_q13[]     I     Predictors
-/// fs_k_hz         I     Samples rate (kHz)
+/// fs_khz         I     Samples rate (kHz)
 /// frame_length   I     Number of samples
 /// ```
 /// Upstream C: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR

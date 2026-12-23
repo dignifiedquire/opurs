@@ -1562,7 +1562,7 @@ pub(crate) fn nsq_del_dec_neon(
         let b_q14 = &ltp_coef_q14[b_off..b_off + LTP_ORDER];
         let ar_off = (k * MAX_SHAPE_LPC_ORDER) as usize;
         // The NEON quantizer pre-shifts all MAX_SHAPE_LPC_ORDER coefficients of the row and uses
-        // the first shaping_lpcorder of them.
+        // the first shaping_lpc_order of them.
         let ar_q13 = &ar_q13[ar_off..ar_off + MAX_SHAPE_LPC_ORDER as usize];
 
         debug_assert!(harm_shape_gain_q14[k as usize] >= 0);

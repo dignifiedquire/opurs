@@ -1,7 +1,7 @@
 /// Tests for SILK LPC inverse prediction gain matching upstream
 /// `silk/tests/test_unit_LPC_inv_pred_gain.c`.
 ///
-/// Tests that silk_lpc_inverse_pred_gain_c() never reports a filter as stable
+/// Tests that lpc_inverse_pred_gain_scalar() never reports a filter as stable
 /// when it is definitely unstable (verified by impulse response simulation).
 ///
 /// Upstream C: silk/tests/test_unit_LPC_inv_pred_gain.c
@@ -65,8 +65,8 @@ fn check_stability(a_q12: &[i16], order: usize) -> bool {
 
 /// Run 10,000 iterations of random filter stability testing.
 ///
-/// For each iteration, test all even orders 2..=SILK_MAX_ORDER_LPC with
-/// 16 dynamic range shifts. Verify that when silk_lpc_inverse_pred_gain_c()
+/// For each iteration, test all even orders 2..=MAX_FILTER_ORDER with
+/// 16 dynamic range shifts. Verify that when lpc_inverse_pred_gain_scalar()
 /// reports stable (gain != 0), the filter is not definitely unstable.
 #[test]
 fn test_lpc_inverse_pred_gain() {

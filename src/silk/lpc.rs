@@ -28,9 +28,9 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
 /// Compute inverse of LPC prediction gain, and test if LPC coefficients are stable (all poles within unit circle)
 ///
 /// ```text
-///                              O   Returns inverse prediction gain in energy domain, Q30
-/// a_qa[ SILK_MAX_ORDER_LPC ]   I   Prediction coefficients
-/// order                        I   Prediction order
+///                            O   Returns inverse prediction gain in energy domain, Q30
+/// a_qa[ MAX_FILTER_ORDER ]   I   Prediction coefficients
+/// order                      I   Prediction order
 /// ```
 /// Upstream C: silk/LPC_inv_pred_gain.c:LPC_inverse_pred_gain_QA_c
 fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {

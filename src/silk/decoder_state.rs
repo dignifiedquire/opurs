@@ -515,7 +515,7 @@ fn silk_decode_parameters(
             for _i in 0..LTP_ORDER {
                 // ugh, I tried making it into a 2D array, but stuff broke
                 // no idea why
-                // ltpcoef_q14[k * LTP_ORDER as usize + _i] = (cbk_ptr_q7[ix][_i] as i16) << 7;
+                // ltp_coef_q14[k * LTP_ORDER as usize + _i] = (cbk_ptr_q7[ix][_i] as i16) << 7;
                 ltp_coef_q14[k * LTP_ORDER + _i] = i16::from(cbk_ptr_q7[ix][_i]) << 7;
             }
         }

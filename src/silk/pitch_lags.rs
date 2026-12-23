@@ -87,7 +87,7 @@ pub(crate) const NB_CBK_SEARCHS_STAGE3: [i8; PE_MAX_COMPLEX + 1] = [
 /// lag_index       I
 /// contour_index   O
 /// pitch_lags[]   O   4 pitch values
-/// fs_k_hz         I   sampling frequency (kHz)
+/// fs_khz         I   sampling frequency (kHz)
 /// nb_subfr       I   number of sub frames
 /// ```
 /// Upstream C: silk/decode_pitch.c:silk_decode_pitch
