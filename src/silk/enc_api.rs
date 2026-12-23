@@ -106,10 +106,10 @@ fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStr
     enc_status.use_in_band_fec = state.s_cmn.use_in_band_fec;
     enc_status.use_dtx = state.s_cmn.use_dtx;
     enc_status.use_cbr = state.s_cmn.use_cbr;
-    enc_status.internal_sample_rate = state.s_cmn.fs_k_hz as i16 as i32 * 1000;
+    enc_status.internal_sample_rate = i32::from(state.s_cmn.fs_k_hz as i16) * 1000;
     enc_status.allow_bandwidth_switch = state.s_cmn.allow_bandwidth_switch;
     enc_status.in_wbmode_without_variable_lp =
-        (state.s_cmn.fs_k_hz == 16 && state.s_cmn.s_lp.mode == 0) as i32;
+        i32::from(state.s_cmn.fs_k_hz == 16 && state.s_cmn.s_lp.mode == 0);
     SILK_NO_ERROR
 }
 /// Upstream c: silk/enc_API.c:silk_Encode
@@ -171,15 +171,16 @@ pub(crate) fn silk_encode_api(
         ps_enc.s_stereo.mid_side_amp_q0[2] = 0;
         ps_enc.s_stereo.mid_side_amp_q0[3] = 1;
         ps_enc.s_stereo.width_prev_q14 = 0;
-        ps_enc.s_stereo.smth_width_q14 = ((1 << 14) as f64 + 0.5f64) as i32 as i16;
+        ps_enc.s_stereo.smth_width_q14 = (f64::from(1 << 14) + 0.5f64) as i32 as i16;
         if ps_enc.n_channels_api == 2 {
             ps_enc.state_fxx[1].s_cmn.resampler_state = ps_enc.state_fxx[0].s_cmn.resampler_state;
             ps_enc.state_fxx[1].s_cmn.in_hp_state = ps_enc.state_fxx[0].s_cmn.in_hp_state;
         }
     }
-    let transition = (enc_control.payload_size_ms != ps_enc.state_fxx[0].s_cmn.packet_size_ms
-        || ps_enc.n_channels_internal != enc_control.n_channels_internal)
-        as i32;
+    let transition = i32::from(
+        enc_control.payload_size_ms != ps_enc.state_fxx[0].s_cmn.packet_size_ms
+            || ps_enc.n_channels_internal != enc_control.n_channels_internal,
+    );
     ps_enc.n_channels_api = enc_control.n_channels_api;
     ps_enc.n_channels_internal = enc_control.n_channels_internal;
     let n_blocks_of10ms = 100 * n_samples_in / enc_control.api_sample_rate;
@@ -317,9 +318,9 @@ pub(crate) fn silk_encode_api(
         } else if enc_control.n_channels_api == 2 && enc_control.n_channels_internal == 1 {
             // Downmix stereo to mono
             for k in 0..n_samples_from_input as usize {
-                let sum = float2int16(
+                let sum = i32::from(float2int16(
                     samples_in[samples_in_off + 2 * k] + samples_in[samples_in_off + 2 * k + 1],
-                ) as i32;
+                ));
                 buf[k] = ((sum >> 1) + (sum & 1)) as i16;
             }
             {
@@ -350,8 +351,8 @@ pub(crate) fn silk_encode_api(
                     let idx0 = (ix0 + k + 2) as usize;
                     let idx1 = (ix1 + k + 2) as usize;
                     ps_enc.state_fxx[0].s_cmn.input_buf[idx0] =
-                        ((ps_enc.state_fxx[0].s_cmn.input_buf[idx0] as i32
-                            + ps_enc.state_fxx[1].s_cmn.input_buf[idx1] as i32)
+                        ((i32::from(ps_enc.state_fxx[0].s_cmn.input_buf[idx0])
+                            + i32::from(ps_enc.state_fxx[1].s_cmn.input_buf[idx1]))
                             >> 1) as i16;
                 }
             }
@@ -453,10 +454,14 @@ pub(crate) fn silk_encode_api(
                         );
                         silk_encode_pulses(
                             ps_range_enc,
-                            ps_enc.state_fxx[n as usize].s_cmn.indices_lbrr[_i as usize].signal_type
-                                as i32,
-                            ps_enc.state_fxx[n as usize].s_cmn.indices_lbrr[_i as usize]
-                                .quant_offset_type as i32,
+                            i32::from(
+                                ps_enc.state_fxx[n as usize].s_cmn.indices_lbrr[_i as usize]
+                                    .signal_type,
+                            ),
+                            i32::from(
+                                ps_enc.state_fxx[n as usize].s_cmn.indices_lbrr[_i as usize]
+                                    .quant_offset_type,
+                            ),
                             &mut ps_enc.state_fxx[n as usize].s_cmn.pulses_lbrr[_i as usize],
                             ps_enc.state_fxx[n as usize].s_cmn.frame_length,
                         );
@@ -489,9 +494,9 @@ pub(crate) fn silk_encode_api(
         }
         n_bits /= ps_enc.state_fxx[0].s_cmn.n_frames_per_packet;
         if enc_control.payload_size_ms == 10 {
-            target_rate_bps = n_bits as i16 as i32 * 100;
+            target_rate_bps = i32::from(n_bits as i16) * 100;
         } else {
-            target_rate_bps = n_bits as i16 as i32 * 50;
+            target_rate_bps = i32::from(n_bits as i16) * 50;
         }
         target_rate_bps -= ps_enc.n_bits_exceeded * 1000 / BITRESERVOIR_DECAY_TIME_MS;
         if ps_enc.state_fxx[0].s_cmn.n_frames_encoded > 0
@@ -531,9 +536,9 @@ pub(crate) fn silk_encode_api(
                     frame_len_i32,
                 );
             }
-            if ps_enc.s_stereo.mid_only_flags[ps_enc.state_fxx[0].s_cmn.n_frames_encoded as usize]
-                as i32
-                == 0
+            if i32::from(
+                ps_enc.s_stereo.mid_only_flags[ps_enc.state_fxx[0].s_cmn.n_frames_encoded as usize],
+            ) == 0
             {
                 if ps_enc.prev_decode_only_middle == 1 {
                     ps_enc.state_fxx[1].s_shape = silk_shape_state_FLP::default();
@@ -555,7 +560,7 @@ pub(crate) fn silk_encode_api(
             if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
                 let nfe = ps_enc.state_fxx[0].s_cmn.n_frames_encoded as usize;
                 silk_stereo_encode_pred(ps_range_enc, &ps_enc.s_stereo.pred_ix[nfe]);
-                if ps_enc.state_fxx[1].s_cmn.vad_flags[nfe] as i32 == 0 {
+                if i32::from(ps_enc.state_fxx[1].s_cmn.vad_flags[nfe]) == 0 {
                     silk_stereo_encode_mid_only(ps_range_enc, ps_enc.s_stereo.mid_only_flags[nfe]);
                 }
             }
@@ -581,7 +586,7 @@ pub(crate) fn silk_encode_api(
                     max_bits = max_bits * 3 / 4;
                 }
             }
-            use_cbr = (enc_control.use_cbr != 0 && curr_block == tot_blocks - 1) as i32;
+            use_cbr = i32::from(enc_control.use_cbr != 0 && curr_block == tot_blocks - 1);
             if enc_control.n_channels_internal == 1 {
                 channel_rate_bps = target_rate_bps;
             } else {
@@ -618,9 +623,10 @@ pub(crate) fn silk_encode_api(
             ps_enc.state_fxx[n as usize].s_cmn.n_frames_encoded += 1;
             n += 1;
         }
-        ps_enc.prev_decode_only_middle = ps_enc.s_stereo.mid_only_flags
-            [(ps_enc.state_fxx[0].s_cmn.n_frames_encoded - 1) as usize]
-            as i32;
+        ps_enc.prev_decode_only_middle = i32::from(
+            ps_enc.s_stereo.mid_only_flags
+                [(ps_enc.state_fxx[0].s_cmn.n_frames_encoded - 1) as usize],
+        );
         if *n_bytes_out > 0
             && ps_enc.state_fxx[0].s_cmn.n_frames_encoded
                 == ps_enc.state_fxx[0].s_cmn.n_frames_per_packet
@@ -631,11 +637,11 @@ pub(crate) fn silk_encode_api(
                 _i = 0;
                 while _i < ps_enc.state_fxx[n as usize].s_cmn.n_frames_per_packet {
                     flags = ((flags as u32) << 1) as i32;
-                    flags |= ps_enc.state_fxx[n as usize].s_cmn.vad_flags[_i as usize] as i32;
+                    flags |= i32::from(ps_enc.state_fxx[n as usize].s_cmn.vad_flags[_i as usize]);
                     _i += 1;
                 }
                 flags = ((flags as u32) << 1) as i32;
-                flags |= ps_enc.state_fxx[n as usize].s_cmn.lbrr_flag as i32;
+                flags |= i32::from(ps_enc.state_fxx[n as usize].s_cmn.lbrr_flag);
                 n += 1;
             }
             if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
@@ -654,13 +660,16 @@ pub(crate) fn silk_encode_api(
             ps_enc.n_bits_exceeded += *n_bytes_out * 8;
             ps_enc.n_bits_exceeded -= enc_control.bit_rate * enc_control.payload_size_ms / 1000;
             ps_enc.n_bits_exceeded = ps_enc.n_bits_exceeded.clamp(0, 10000);
-            let speech_act_thr_for_switch_q8 =
-                (((SPEECH_ACTIVITY_DTX_THRES * (1 << 8) as f32) as f64 + 0.5f64) as i32 as i64
-                    + (((((1_f32 - SPEECH_ACTIVITY_DTX_THRES) / MAX_BANDWIDTH_SWITCH_DELAY_MS
-                        * (1 << (16 + 8)) as f32) as f64
-                        + 0.5f64) as i32 as i64
-                        * ps_enc.time_since_switch_allowed_ms as i16 as i64)
-                        >> 16)) as i32;
+            let speech_act_thr_for_switch_q8 = (i64::from(
+                (f64::from(SPEECH_ACTIVITY_DTX_THRES * (1 << 8) as f32) + 0.5f64) as i32,
+            ) + ((i64::from(
+                (f64::from(
+                    (1_f32 - SPEECH_ACTIVITY_DTX_THRES) / MAX_BANDWIDTH_SWITCH_DELAY_MS
+                        * (1 << (16 + 8)) as f32,
+                ) + 0.5f64) as i32,
+            ) * i64::from(
+                ps_enc.time_since_switch_allowed_ms as i16,
+            )) >> 16)) as i32;
             if ps_enc.state_fxx[0].s_cmn.speech_activity_q8 < speech_act_thr_for_switch_q8 {
                 ps_enc.allow_bandwidth_switch = 1;
                 ps_enc.time_since_switch_allowed_ms = 0;
@@ -676,14 +685,14 @@ pub(crate) fn silk_encode_api(
     }
     ps_enc.n_prev_channels_internal = enc_control.n_channels_internal;
     enc_control.allow_bandwidth_switch = ps_enc.allow_bandwidth_switch;
-    enc_control.in_wbmode_without_variable_lp = (ps_enc.state_fxx[0].s_cmn.fs_k_hz == 16
-        && ps_enc.state_fxx[0].s_cmn.s_lp.mode == 0)
-        as i32;
-    enc_control.internal_sample_rate = ps_enc.state_fxx[0].s_cmn.fs_k_hz as i16 as i32 * 1000;
+    enc_control.in_wbmode_without_variable_lp = i32::from(
+        ps_enc.state_fxx[0].s_cmn.fs_k_hz == 16 && ps_enc.state_fxx[0].s_cmn.s_lp.mode == 0,
+    );
+    enc_control.internal_sample_rate = i32::from(ps_enc.state_fxx[0].s_cmn.fs_k_hz as i16) * 1000;
     enc_control.stereo_width_q14 = if enc_control.to_mono != 0 {
         0
     } else {
-        ps_enc.s_stereo.smth_width_q14 as i32
+        i32::from(ps_enc.s_stereo.smth_width_q14)
     };
     if prefill_flag != 0 {
         enc_control.payload_size_ms = tmp_payload_size_ms;
@@ -697,10 +706,11 @@ pub(crate) fn silk_encode_api(
             n += 1;
         }
     }
-    enc_control.signal_type = ps_enc.state_fxx[0].s_cmn.indices.signal_type as i32;
-    enc_control.offset = SILK_QUANTIZATION_OFFSETS_Q10
-        [(ps_enc.state_fxx[0].s_cmn.indices.signal_type as i32 >> 1) as usize]
-        [ps_enc.state_fxx[0].s_cmn.indices.quant_offset_type as usize]
-        as i32;
+    enc_control.signal_type = i32::from(ps_enc.state_fxx[0].s_cmn.indices.signal_type);
+    enc_control.offset = i32::from(
+        SILK_QUANTIZATION_OFFSETS_Q10
+            [(i32::from(ps_enc.state_fxx[0].s_cmn.indices.signal_type) >> 1) as usize]
+            [ps_enc.state_fxx[0].s_cmn.indices.quant_offset_type as usize],
+    );
     ret
 }

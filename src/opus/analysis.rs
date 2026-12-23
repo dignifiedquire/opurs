@@ -140,13 +140,13 @@ fn downmix_int(
 ) {
     let mut j = 0;
     while j < subframe {
-        y[j as usize] = x(((j + offset) * channels + c1) as usize) as f32;
+        y[j as usize] = f32::from(x(((j + offset) * channels + c1) as usize));
         j += 1;
     }
     if c2 > -1 {
         j = 0;
         while j < subframe {
-            y[j as usize] += x(((j + offset) * channels + c2) as usize) as i32 as f32;
+            y[j as usize] += i32::from(x(((j + offset) * channels + c2) as usize)) as f32;
             j += 1;
         }
     } else if c2 == -2 {
@@ -154,7 +154,7 @@ fn downmix_int(
         while c_idx < channels {
             j = 0;
             while j < subframe {
-                y[j as usize] += x(((j + offset) * channels + c_idx) as usize) as i32 as f32;
+                y[j as usize] += i32::from(x(((j + offset) * channels + c_idx) as usize)) as f32;
                 j += 1;
             }
             c_idx += 1;
@@ -1180,10 +1180,10 @@ fn tonality_analysis(
         let x1i: f32 = out[i as usize].im - out[(n - i) as usize].im;
         let x2r: f32 = out[i as usize].im + out[(n - i) as usize].im;
         let x2i: f32 = out[(n - i) as usize].re - out[i as usize].re;
-        let angle: f32 = (0.5f32 as f64 / M_PI) as f32 * fast_atan2f(x1i, x1r);
+        let angle: f32 = (f64::from(0.5f32) / M_PI) as f32 * fast_atan2f(x1i, x1r);
         let d_angle: f32 = angle - tonal.angle[i as usize];
         let d2_angle: f32 = d_angle - tonal.d_angle[i as usize];
-        let angle2: f32 = (0.5f32 as f64 / M_PI) as f32 * fast_atan2f(x2i, x2r);
+        let angle2: f32 = (f64::from(0.5f32) / M_PI) as f32 * fast_atan2f(x2i, x2r);
         let d_angle2: f32 = angle2 - angle;
         let d2_angle2: f32 = d_angle2 - d_angle;
         mod1 = d2_angle - float2int(d2_angle) as f32;
@@ -1254,7 +1254,7 @@ fn tonality_analysis(
         i += 1;
     }
     e *= 1.0f32 / 32768.0 / 32768.0;
-    let mut loge0: f32 = ((e + 1e-10f32) as f64).ln() as f32;
+    let mut loge0: f32 = f64::from(e + 1e-10f32).ln() as f32;
     band_log2[0_usize] = 0.5f32 * LOG2_E_UPSTREAM * loge0;
     b = 0;
     while b < NB_TBANDS {
@@ -1288,7 +1288,7 @@ fn tonality_analysis(
         tonal.e[tonal.e_count as usize][b as usize] = e_0;
         frame_noisiness += n_e / (1e-15f32 + e_0);
         frame_loudness += celt_sqrt(e_0 + 1e-10f32);
-        loge0 = ((e_0 + 1e-10f32) as f64).ln() as f32;
+        loge0 = f64::from(e_0 + 1e-10f32).ln() as f32;
         log_e[b as usize] = loge0;
         band_log2[(b + 1) as usize] = 0.5f32 * LOG2_E_UPSTREAM * loge0;
         tonal.log_e[tonal.e_count as usize][b as usize] = log_e[b as usize];
@@ -1296,7 +1296,7 @@ fn tonality_analysis(
             tonal.low_e[b as usize] = log_e[b as usize];
             tonal.high_e[b as usize] = tonal.low_e[b as usize];
         }
-        if tonal.high_e[b as usize] as f64 > tonal.low_e[b as usize] as f64 + 7.5f64 {
+        if f64::from(tonal.high_e[b as usize]) > f64::from(tonal.low_e[b as usize]) + 7.5f64 {
             if tonal.high_e[b as usize] - log_e[b as usize]
                 > log_e[b as usize] - tonal.low_e[b as usize]
             {
@@ -1335,7 +1335,7 @@ fn tonality_analysis(
         // NB:
         //  because `1e-15` is specified without a suffix in the upstream,
         //   this addition is performed as f64 and `celt_sqrt` can't be used
-        stationarity = 0.99f32.min(l1 / (1e-15 + ((NB_FRAMES as f32 * l2) as f64)).sqrt() as f32);
+        stationarity = 0.99f32.min(l1 / (1e-15 + f64::from(NB_FRAMES as f32 * l2)).sqrt() as f32);
         stationarity *= stationarity;
         stationarity *= stationarity;
         frame_stationarity += stationarity;
@@ -1410,10 +1410,10 @@ fn tonality_analysis(
                 band_log2[b as usize] - (leakage_from[b as usize] + 2.5f32)
             });
         tonal.info[info_idx].leak_boost[b as usize] =
-            (if (255) < (0.5f64 + (64.0f32 * boost) as f64).floor() as i32 {
+            (if (255) < (0.5f64 + f64::from(64.0f32 * boost)).floor() as i32 {
                 255
             } else {
-                (0.5f64 + (64.0f32 * boost) as f64).floor() as i32
+                (0.5f64 + f64::from(64.0f32 * boost)).floor() as i32
             }) as u8;
         b += 1;
     }
@@ -1490,12 +1490,13 @@ fn tonality_analysis(
         {
             bandwidth = b + 1;
         }
-        is_masked[b as usize] = (e_1
-            < (if tonal.prev_bandwidth > b {
+        is_masked[b as usize] = i32::from(
+            e_1 < (if tonal.prev_bandwidth > b {
                 0.01f32
             } else {
                 0.05f32
-            }) * bandwidth_mask) as i32;
+            }) * bandwidth_mask,
+        );
         bandwidth_mask = if 0.05f32 * bandwidth_mask > e_1 {
             0.05f32 * bandwidth_mask
         } else {
@@ -1526,12 +1527,13 @@ fn tonality_analysis(
         {
             bandwidth = 20;
         }
-        is_masked[b as usize] = (e_2
-            < (if tonal.prev_bandwidth == 20 {
+        is_masked[b as usize] = i32::from(
+            e_2 < (if tonal.prev_bandwidth == 20 {
                 0.01f32
             } else {
                 0.05f32
-            }) * bandwidth_mask) as i32;
+            }) * bandwidth_mask,
+        );
     }
     if above_max_pitch > below_max_pitch {
         tonal.info[info_idx].max_pitch_ratio = below_max_pitch / above_max_pitch;

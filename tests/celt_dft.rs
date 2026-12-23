@@ -38,12 +38,12 @@ fn check_fft(input: &[Complex32], output: &[Complex32], nfft: usize, isinverse: 
                 im /= nfft as f64;
             }
 
-            ansr += input[k].re as f64 * re - input[k].im as f64 * im;
-            ansi += input[k].re as f64 * im + input[k].im as f64 * re;
+            ansr += f64::from(input[k].re) * re - f64::from(input[k].im) * im;
+            ansi += f64::from(input[k].re) * im + f64::from(input[k].im) * re;
         }
 
-        let difr = ansr - output[bin].re as f64;
-        let difi = ansi - output[bin].im as f64;
+        let difr = ansr - f64::from(output[bin].re);
+        let difi = ansi - f64::from(output[bin].im);
         errpow += difr * difr + difi * difi;
         sigpow += ansr * ansr + ansi * ansi;
     }

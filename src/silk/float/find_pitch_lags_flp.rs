@@ -86,13 +86,13 @@ pub(crate) fn silk_find_pitch_lags_flp(
         buf_len,
         ps_enc.s_cmn.pitch_estimation_lpcorder,
     );
-    if ps_enc.s_cmn.indices.signal_type as i32 != TYPE_NO_VOICE_ACTIVITY
+    if i32::from(ps_enc.s_cmn.indices.signal_type) != TYPE_NO_VOICE_ACTIVITY
         && ps_enc.s_cmn.first_frame_after_reset == 0
     {
         thrhld = 0.6f32;
         thrhld -= 0.004f32 * ps_enc.s_cmn.pitch_estimation_lpcorder as f32;
         thrhld -= 0.1f32 * ps_enc.s_cmn.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-        thrhld -= 0.15f32 * (ps_enc.s_cmn.prev_signal_type as i32 >> 1) as f32;
+        thrhld -= 0.15f32 * (i32::from(ps_enc.s_cmn.prev_signal_type) >> 1) as f32;
         thrhld -= 0.1f32 * ps_enc.s_cmn.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32);
         if silk_pitch_analysis_core_flp(
             res,

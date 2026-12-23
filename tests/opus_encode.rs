@@ -591,8 +591,8 @@ fn run_test1(no_fuzz: bool, rng: &mut TestRng) {
         let mut j = payload_offset as i32;
         while j < len {
             for jj in 0..8 {
-                packet[j as usize] = (packet[j as usize] as i32
-                    ^ ((!no_fuzz && rng.next_u32() & 1023 == 0) as i32) << jj)
+                packet[j as usize] = (i32::from(packet[j as usize])
+                    ^ i32::from(!no_fuzz && rng.next_u32() & 1023 == 0) << jj)
                     as u8;
             }
             j += 1;
@@ -683,13 +683,9 @@ fn fuzz_encoder_settings(num_encoders: i32, num_setting_changes: i32, rng: &mut 
     let use_dtx: [i32; 2] = [0, 1];
     let frame_sizes_ms_x2: [i32; 9] = [5, 10, 20, 40, 80, 120, 160, 200, 240];
 
-    // Helper to pick random element using sizeof-based indexing (matching upstream)
     macro_rules! pick {
         ($arr:expr) => {
-            $arr[(rng.next_u32() as u64).wrapping_rem(
-                (::core::mem::size_of_val(&$arr) as u64)
-                    .wrapping_div(::core::mem::size_of::<i32>() as u64),
-            ) as usize]
+            $arr[rng.next_u32() as usize % $arr.len()]
         };
     }
 

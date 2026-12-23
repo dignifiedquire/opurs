@@ -40,7 +40,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
         inv_gains[_i as usize] = 1.0f32 / ps_enc_ctrl.gains[_i as usize];
         _i += 1;
     }
-    if ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
+    if i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
         debug_assert!(
             ps_enc.s_cmn.ltp_mem_length as i32 - ps_enc.s_cmn.predict_lpcorder
                 >= ps_enc_ctrl.pitch_l[0_usize] + 5 / 2

@@ -118,6 +118,7 @@ pub(crate) fn silk_init_decoder(dec: &mut silk_decoder_state) -> i32 {
 }
 
 /// Rust convenience constructor mirroring upstream init sequence.
+#[must_use]
 pub(crate) fn silk_decoder_state_new() -> silk_decoder_state {
     let mut dec = zeroed_decoder_state();
     let _ = silk_init_decoder(&mut dec);

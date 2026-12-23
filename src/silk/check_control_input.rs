@@ -28,6 +28,7 @@ fn api_sample_rate_supported(api_sample_rate: i32) -> bool {
 }
 
 /// Upstream c: silk/check_control_input.c:check_control_input
+#[must_use]
 pub(crate) fn check_control_input(enc_control: &silk_EncControlStruct) -> i32 {
     if !api_sample_rate_supported(enc_control.api_sample_rate)
         || enc_control.desired_internal_sample_rate != 8000

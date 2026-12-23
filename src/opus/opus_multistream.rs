@@ -95,6 +95,7 @@ impl Layout {
     /// Returns a layout of the same streams with channel `i` carrying decoded channel `i`.
     ///
     /// Upstream C: src/opus_projection_decoder.c:opus_projection_decoder_init
+    #[must_use]
     pub(crate) fn decoded_channel_layout(&self) -> Self {
         Self {
             nb_streams: self.nb_streams,
@@ -117,6 +118,7 @@ impl Layout {
     /// Returns whether an encoder can code every stream of this layout from its channels.
     ///
     /// Upstream C: src/opus_multistream_encoder.c:validate_encoder_layout
+    #[must_use]
     pub(crate) fn validate_for_encoder(&self) -> bool {
         if self.streams() + self.coupled_streams() > self.channels() {
             return false;
@@ -127,6 +129,7 @@ impl Layout {
     /// Find channel index mapped as left channel for coupled stream `stream_id`.
     ///
     /// Upstream C: src/opus_multistream.c:get_left_channel
+    #[must_use]
     pub(crate) fn left_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
         let target = stream_id.checked_mul(2)?;
         find_mapping_channel(self, target, prev)
@@ -135,6 +138,7 @@ impl Layout {
     /// Find channel index mapped as right channel for coupled stream `stream_id`.
     ///
     /// Upstream C: src/opus_multistream.c:get_right_channel
+    #[must_use]
     pub(crate) fn right_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
         let target = stream_id.checked_mul(2)?.checked_add(1)?;
         find_mapping_channel(self, target, prev)
@@ -143,6 +147,7 @@ impl Layout {
     /// Find channel index mapped as mono channel for stream `stream_id`.
     ///
     /// Upstream C: src/opus_multistream.c:get_mono_channel
+    #[must_use]
     pub(crate) fn mono_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
         let target = stream_id.checked_add(i32::from(self.nb_coupled_streams))?;
         find_mapping_channel(self, target, prev)
@@ -169,7 +174,7 @@ fn find_mapping_channel(layout: &Layout, target: i32, prev: i32) -> Option<usize
     let start = if prev < 0 { 0 } else { prev as usize + 1 };
     layout.mapping[start..]
         .iter()
-        .position(|&m| m as i32 == target)
+        .position(|&m| i32::from(m) == target)
         .map(|idx| start + idx)
 }
 

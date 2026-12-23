@@ -31,7 +31,7 @@ pub fn ec_laplace_encode(enc: &mut EcEnc<'_>, value: &mut i32, mut fs: u32, deca
     fl = 0;
     if val != 0 {
         let mut i: i32;
-        let s: i32 = -((val < 0) as i32);
+        let s: i32 = -i32::from(val < 0);
         val = (val + s) ^ s;
         fl = fs;
         fs = ec_laplace_get_freq1(fs, decay);
@@ -138,7 +138,8 @@ pub(crate) fn ec_laplace_encode_p0(enc: &mut EcEnc<'_>, value: i32, p0: u16, dec
         let mut icdf = [0u16; 8];
         icdf[0] = 7.max(decay);
         for i in 1..7 {
-            icdf[i] = ((7 - i) as u16).max(((icdf[i - 1] as i32 * decay as i32) >> 15) as u16);
+            icdf[i] =
+                ((7 - i) as u16).max(((i32::from(icdf[i - 1]) * i32::from(decay)) >> 15) as u16);
         }
         icdf[7] = 0;
         value -= 1;
@@ -164,7 +165,8 @@ pub(crate) fn ec_laplace_decode_p0(dec: &mut EcDec<'_>, p0: u16, decay: u16) -> 
         let mut icdf = [0u16; 8];
         icdf[0] = 7.max(decay);
         for i in 1..7 {
-            icdf[i] = ((7 - i) as u16).max(((icdf[i - 1] as i32 * decay as i32) >> 15) as u16);
+            icdf[i] =
+                ((7 - i) as u16).max(((i32::from(icdf[i - 1]) * i32::from(decay)) >> 15) as u16);
         }
         icdf[7] = 0;
         let mut value: i32 = 1;

@@ -192,7 +192,10 @@ Pre-commit checks:
 cargo build
 cargo nextest run --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+./scripts/check_internal_lints.sh
 cargo make format-check
 ```
+
+`scripts/check_internal_lints.sh` runs the lints for exported items on the crate-private ones too: `Debug`, `Copy` and `must_use`.
 
 `cargo make format` formats the workspace and the fuzz crate with the project's rustfmt options. Plain `cargo fmt` does not apply them.

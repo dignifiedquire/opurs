@@ -27,7 +27,7 @@ fn test_bitexact_cos() {
     let mut last: i32 = 32767;
 
     for i in 64..=16320 {
-        let q = bitexact_cos(i as i16) as i32;
+        let q = i32::from(bitexact_cos(i as i16));
         chk ^= q * i;
         let d = last - q;
         if d > max_d {
@@ -42,14 +42,18 @@ fn test_bitexact_cos() {
     assert_eq!(chk, 89408644, "bitexact_cos checksum mismatch: got {chk}");
     assert_eq!(max_d, 5, "bitexact_cos max delta: got {max_d}");
     assert_eq!(min_d, 0, "bitexact_cos min delta: got {min_d}");
-    assert_eq!(bitexact_cos(64) as i32, 32767, "bitexact_cos(64) failed");
     assert_eq!(
-        bitexact_cos(16320) as i32,
+        i32::from(bitexact_cos(64)),
+        32767,
+        "bitexact_cos(64) failed"
+    );
+    assert_eq!(
+        i32::from(bitexact_cos(16320)),
         200,
         "bitexact_cos(16320) failed"
     );
     assert_eq!(
-        bitexact_cos(8192) as i32,
+        i32::from(bitexact_cos(8192)),
         23171,
         "bitexact_cos(8192) failed"
     );
@@ -68,8 +72,8 @@ fn test_bitexact_log2tan() {
     let mut fail = false;
 
     for i in 64..8193 {
-        let mid = bitexact_cos(i as i16) as i32;
-        let side = bitexact_cos((16384 - i) as i16) as i32;
+        let mid = i32::from(bitexact_cos(i as i16));
+        let side = i32::from(bitexact_cos((16384 - i) as i16));
         let q = bitexact_log2tan(mid, side);
         chk ^= q * i;
         let d = last - q;
@@ -122,9 +126,9 @@ fn test_celt_sqrt() {
     while i <= 1_000_000_000 {
         let val = celt_sqrt(i as f32);
         let expected = (i as f64).sqrt();
-        let ratio = val as f64 / expected;
+        let ratio = f64::from(val) / expected;
         assert!(
-            (ratio - 1.0).abs() <= 0.0005 || (val as f64 - expected).abs() <= 2.0,
+            (ratio - 1.0).abs() <= 0.0005 || (f64::from(val) - expected).abs() <= 2.0,
             "celt_sqrt({i}) = {val}, expected ~{expected:.4}, ratio = {ratio:.6}"
         );
         i += i >> 10;
@@ -139,9 +143,9 @@ fn test_celt_sqrt() {
 fn test_celt_log2() {
     let mut x: f32 = 0.001;
     while x < 1_677_700.0 {
-        let expected = LOG2_E * (x as f64).ln();
+        let expected = LOG2_E * f64::from(x).ln();
         let actual = celt_log2(x);
-        let error = (expected - actual as f64).abs() as f32;
+        let error = (expected - f64::from(actual)).abs() as f32;
         assert!(
             error <= 2.2e-6,
             "celt_log2({x}) = {actual}, expected {expected}, error = {error}"
@@ -158,7 +162,7 @@ fn test_celt_exp2() {
     let mut x: f32 = -11.0;
     while x < 24.0 {
         let result = celt_exp2(x);
-        let error = (x as f64 - LOG2_E * (result as f64).ln()).abs() as f32;
+        let error = (f64::from(x) - LOG2_E * f64::from(result).ln()).abs() as f32;
         assert!(
             error <= 2.3e-7,
             "celt_exp2({x}) = {result}, roundtrip error = {error}"
@@ -189,7 +193,7 @@ fn celt_cos_norm2_approximates_cos_of_half_pi_x() {
     let mut x: f32 = -4.0;
     while x < 4.0 {
         let actual = celt_cos_norm2(x);
-        let error = ((0.5 * PI * x as f64).cos() as f32 - actual).abs();
+        let error = ((0.5 * PI * f64::from(x)).cos() as f32 - actual).abs();
         assert!(
             error <= 6.0e-7,
             "celt_cos_norm2({x}) = {actual}, error = {error}"
@@ -207,7 +211,7 @@ fn celt_atan2p_norm_approximates_two_over_pi_atan2() {
         while y < 1.0 {
             if x != 0.0 || y != 0.0 {
                 let actual = celt_atan2p_norm(y, x);
-                let error = (FRAC_2_PI * (y as f64).atan2(x as f64) as f32 - actual).abs();
+                let error = (FRAC_2_PI * f64::from(y).atan2(f64::from(x)) as f32 - actual).abs();
                 assert!(
                     error <= 1.5e-7,
                     "celt_atan2p_norm({y}, {x}) = {actual}, error = {error}"
@@ -237,7 +241,7 @@ fn celt_float2int16_converts_like_float2int16_and_writes_only_cnt_samples() {
         while input.len() < buffer_size {
             let i = input.len();
             let mut value = (i * 7) as f32 + 0.5;
-            value = (value as f64 + if i & 1 != 0 { 0.1 } else { -0.1 }) as f32;
+            value = (f64::from(value) + if i & 1 != 0 { 0.1 } else { -0.1 }) as f32;
             value *= if i & 2 != 0 { 1.0 } else { -1.0 };
             input.push(value * scale);
         }

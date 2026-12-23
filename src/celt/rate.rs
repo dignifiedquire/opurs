@@ -34,6 +34,7 @@ const LOG2_FRAC_TABLE: [u8; 24] = [
 
 /// Upstream C: celt/rate.h:get_pulses
 #[inline]
+#[must_use]
 pub fn get_pulses(i: i32) -> i32 {
     if i < 8 {
         i
@@ -44,6 +45,7 @@ pub fn get_pulses(i: i32) -> i32 {
 
 /// Upstream C: celt/rate.h:bits2pulses
 #[inline]
+#[must_use]
 pub fn bits2pulses(m: &OpusCustomMode, band: i32, lm: i32, bits: i32) -> i32 {
     let offset = m.cache.index[((lm + 1) * m.nb_ebands as i32 + band) as usize] as usize;
     let midpoints = &m.cache.midpoints[offset..][..PULSE_SEARCH_LEN];
@@ -53,7 +55,7 @@ pub fn bits2pulses(m: &OpusCustomMode, band: i32, lm: i32, bits: i32) -> i32 {
     for step in [16, 4, 1] {
         q += (1..4)
             .map(|j| q + j * step)
-            .filter(|&i| (i <= max) & ((midpoints[i % PULSE_SEARCH_LEN] as i32) < bits - 1))
+            .filter(|&i| (i <= max) & (i32::from(midpoints[i % PULSE_SEARCH_LEN]) < bits - 1))
             .count()
             * step;
     }
@@ -62,6 +64,7 @@ pub fn bits2pulses(m: &OpusCustomMode, band: i32, lm: i32, bits: i32) -> i32 {
 
 /// Upstream C: celt/rate.h:pulses2bits
 #[inline]
+#[must_use]
 pub fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
     lm += 1;
     let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;
@@ -69,7 +72,7 @@ pub fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i
     if pulses == 0 {
         0
     } else {
-        cache[pulses as usize] as i32 + 1
+        i32::from(cache[pulses as usize]) + 1
     }
 }
 
@@ -104,7 +107,7 @@ fn interp_bits2pulses(
 ) -> i32 {
     let mut psum: i32;
     let mut j: i32;
-    let stereo: i32 = (c > 1) as i32;
+    let stereo: i32 = i32::from(c > 1);
     let log_m: i32 = lm << BITRES;
     let mut coded_bands: i32;
     let alloc_floor: i32 = c << BITRES;
@@ -175,12 +178,17 @@ fn interp_bits2pulses(
             left = total - psum;
             percoeff = celt_udiv(
                 left as u32,
-                (m.e_bands[coded_bands as usize] as i32 - m.e_bands[start as usize] as i32) as u32,
+                (i32::from(m.e_bands[coded_bands as usize]) - i32::from(m.e_bands[start as usize]))
+                    as u32,
             ) as i32;
-            left -= (m.e_bands[coded_bands as usize] as i32 - m.e_bands[start as usize] as i32)
+            left -= (i32::from(m.e_bands[coded_bands as usize])
+                - i32::from(m.e_bands[start as usize]))
                 * percoeff;
-            rem = (left - (m.e_bands[j as usize] as i32 - m.e_bands[start as usize] as i32)).max(0);
-            band_width = m.e_bands[coded_bands as usize] as i32 - m.e_bands[j as usize] as i32;
+            rem = (left
+                - (i32::from(m.e_bands[j as usize]) - i32::from(m.e_bands[start as usize])))
+            .max(0);
+            band_width =
+                i32::from(m.e_bands[coded_bands as usize]) - i32::from(m.e_bands[j as usize]);
             band_bits = bits[j as usize] + percoeff * band_width + rem;
             if band_bits >= thresh[j as usize].max(alloc_floor + ((1) << 3)) {
                 if encode != 0 {
@@ -205,7 +213,7 @@ fn interp_bits2pulses(
             }
             psum -= bits[j as usize] + intensity_rsv;
             if intensity_rsv > 0 {
-                intensity_rsv = LOG2_FRAC_TABLE[(j - start) as usize] as i32;
+                intensity_rsv = i32::from(LOG2_FRAC_TABLE[(j - start) as usize]);
             }
             psum += intensity_rsv;
             if band_bits >= alloc_floor {
@@ -250,19 +258,20 @@ fn interp_bits2pulses(
     left = total - psum;
     percoeff = celt_udiv(
         left as u32,
-        (m.e_bands[coded_bands as usize] as i32 - m.e_bands[start as usize] as i32) as u32,
+        (i32::from(m.e_bands[coded_bands as usize]) - i32::from(m.e_bands[start as usize])) as u32,
     ) as i32;
-    left -= (m.e_bands[coded_bands as usize] as i32 - m.e_bands[start as usize] as i32) * percoeff;
+    left -= (i32::from(m.e_bands[coded_bands as usize]) - i32::from(m.e_bands[start as usize]))
+        * percoeff;
     j = start;
     while j < coded_bands {
         bits[j as usize] +=
-            percoeff * (m.e_bands[(j + 1) as usize] as i32 - m.e_bands[j as usize] as i32);
+            percoeff * (i32::from(m.e_bands[(j + 1) as usize]) - i32::from(m.e_bands[j as usize]));
         j += 1;
     }
     j = start;
     while j < coded_bands {
         let tmp_1: i32 =
-            left.min(m.e_bands[(j + 1) as usize] as i32 - m.e_bands[j as usize] as i32);
+            left.min(i32::from(m.e_bands[(j + 1) as usize]) - i32::from(m.e_bands[j as usize]));
         bits[j as usize] += tmp_1;
         left -= tmp_1;
         j += 1;
@@ -276,7 +285,7 @@ fn interp_bits2pulses(
         let mut excess: i32;
 
         debug_assert!(bits[j as usize] >= 0);
-        let n0: i32 = m.e_bands[(j + 1) as usize] as i32 - m.e_bands[j as usize] as i32;
+        let n0: i32 = i32::from(m.e_bands[(j + 1) as usize]) - i32::from(m.e_bands[j as usize]);
         let n: i32 = n0 << lm;
         let bit: i32 = bits[j as usize] + balance;
         if n > 1 {
@@ -288,7 +297,7 @@ fn interp_bits2pulses(
                 } else {
                     0
                 });
-            nc_log_n = den * (m.log_n[j as usize] as i32 + log_m);
+            nc_log_n = den * (i32::from(m.log_n[j as usize]) + log_m);
             offset = (nc_log_n >> 1) - den * FINE_OFFSET;
             if n == 2 {
                 offset += den << BITRES >> 2;
@@ -305,7 +314,7 @@ fn interp_bits2pulses(
             }
             ebits[j as usize] = ebits[j as usize].min(8);
             fine_priority[j as usize] =
-                (ebits[j as usize] * (den << BITRES) >= bits[j as usize] + offset) as i32;
+                i32::from(ebits[j as usize] * (den << BITRES) >= bits[j as usize] + offset);
             bits[j as usize] -= (c * ebits[j as usize]) << BITRES;
         } else {
             excess = (bit - (c << 3)).max(0);
@@ -318,7 +327,7 @@ fn interp_bits2pulses(
                 (excess >> (stereo + BITRES)).min(MAX_FINE_BITS - ebits[j as usize]);
             ebits[j as usize] += extra_fine;
             let extra_bits: i32 = (extra_fine * c) << BITRES;
-            fine_priority[j as usize] = (extra_bits >= excess - balance) as i32;
+            fine_priority[j as usize] = i32::from(extra_bits >= excess - balance);
             excess -= extra_bits;
         }
         balance = excess;
@@ -331,7 +340,7 @@ fn interp_bits2pulses(
         ebits[j as usize] = bits[j as usize] >> stereo >> BITRES;
         debug_assert!((c * ebits[j as usize]) << 3 == bits[j as usize]);
         bits[j as usize] = 0;
-        fine_priority[j as usize] = (ebits[j as usize] < 1) as i32;
+        fine_priority[j as usize] = i32::from(ebits[j as usize] < 1);
         j += 1;
     }
     coded_bands
@@ -377,7 +386,7 @@ pub(crate) fn clt_compute_allocation(
     dual_stereo_rsv = 0;
     intensity_rsv = 0;
     if c == 2 {
-        intensity_rsv = LOG2_FRAC_TABLE[(end - start) as usize] as i32;
+        intensity_rsv = i32::from(LOG2_FRAC_TABLE[(end - start) as usize]);
         if intensity_rsv > total {
             intensity_rsv = 0;
         } else {
@@ -397,16 +406,18 @@ pub(crate) fn clt_compute_allocation(
     j = start;
     while j < end {
         thresh[j as usize] = (c << 3).max(
-            (3 * (m.e_bands[(j + 1) as usize] as i32 - m.e_bands[j as usize] as i32)) << lm << 3
+            (3 * (i32::from(m.e_bands[(j + 1) as usize]) - i32::from(m.e_bands[j as usize])))
+                << lm
+                << 3
                 >> 4,
         );
         trim_offset[j as usize] = (c
-            * (m.e_bands[(j + 1) as usize] as i32 - m.e_bands[j as usize] as i32)
+            * (i32::from(m.e_bands[(j + 1) as usize]) - i32::from(m.e_bands[j as usize]))
             * (alloc_trim - 5 - lm)
             * (end - j - 1)
             * ((1) << (lm + BITRES)))
             >> 6;
-        if (m.e_bands[(j + 1) as usize] as i32 - m.e_bands[j as usize] as i32) << lm == 1 {
+        if (i32::from(m.e_bands[(j + 1) as usize]) - i32::from(m.e_bands[j as usize])) << lm == 1 {
             trim_offset[j as usize] -= c << BITRES;
         }
         j += 1;
@@ -424,9 +435,9 @@ pub(crate) fn clt_compute_allocation(
             if fresh2 <= start {
                 break;
             }
-            let n: i32 = m.e_bands[(j + 1) as usize] as i32 - m.e_bands[j as usize] as i32;
+            let n: i32 = i32::from(m.e_bands[(j + 1) as usize]) - i32::from(m.e_bands[j as usize]);
             let mut bitsj: i32 =
-                (c * n * m.alloc_vectors[(mid * len + j) as usize] as i32) << lm >> 2;
+                (c * n * i32::from(m.alloc_vectors[(mid * len + j) as usize])) << lm >> 2;
             if bitsj > 0 {
                 bitsj = (bitsj + trim_offset[j as usize]).max(0);
             }
@@ -452,13 +463,13 @@ pub(crate) fn clt_compute_allocation(
     hi = fresh3;
     j = start;
     while j < end {
-        let n_0: i32 = m.e_bands[(j + 1) as usize] as i32 - m.e_bands[j as usize] as i32;
+        let n_0: i32 = i32::from(m.e_bands[(j + 1) as usize]) - i32::from(m.e_bands[j as usize]);
         let mut bits1j: i32 =
-            (c * n_0 * m.alloc_vectors[(lo * len + j) as usize] as i32) << lm >> 2;
+            (c * n_0 * i32::from(m.alloc_vectors[(lo * len + j) as usize])) << lm >> 2;
         let mut bits2j: i32 = if hi >= m.nb_alloc_vectors {
             cap[j as usize]
         } else {
-            (c * n_0 * m.alloc_vectors[(hi * len + j) as usize] as i32) << lm >> 2
+            (c * n_0 * i32::from(m.alloc_vectors[(hi * len + j) as usize])) << lm >> 2
         };
         if bits1j > 0 {
             bits1j = (bits1j + trim_offset[j as usize]).max(0);
@@ -643,11 +654,11 @@ pub(crate) fn clt_compute_extra_allocation(
     if let Some(qm) = qext_mode {
         debug_assert!(end == m.nb_ebands as i32);
         tot_bands = end + qext_end;
-        tot_samples = (qm.e_bands[qext_end as usize] as i32 * c) << lm;
+        tot_samples = (i32::from(qm.e_bands[qext_end as usize]) * c) << lm;
     } else {
         tot_bands = end;
         tot_samples =
-            ((m.e_bands[end as usize] as i32 - m.e_bands[start as usize] as i32) * c) << lm;
+            ((i32::from(m.e_bands[end as usize]) - i32::from(m.e_bands[start as usize])) * c) << lm;
     }
 
     // Max bands: 21 standard + 14 QEXT = 35; use stack buffers.
@@ -680,20 +691,21 @@ pub(crate) fn clt_compute_extra_allocation(
 
         for i in start..end {
             let iu = i as usize;
-            ncoef[iu] = ((m.e_bands[iu + 1] as i32 - m.e_bands[iu] as i32) * c) << lm;
+            ncoef[iu] = ((i32::from(m.e_bands[iu + 1]) - i32::from(m.e_bands[iu])) * c) << lm;
         }
 
         // Remove the effect of band width, E_MEANS and pre-emphasis to compute flat spectrum.
         for i in start..end {
             let iu = i as usize;
-            flat_e[iu] = band_log_e[iu] - 0.0625 * m.log_n[iu] as f32 + E_MEANS[iu]
+            flat_e[iu] = band_log_e[iu] - 0.0625 * f32::from(m.log_n[iu]) + E_MEANS[iu]
                 - 0.0062 * (i + 5) as f32 * (i + 5) as f32;
             min_arr[iu] = 0.0;
         }
         if c == 2 {
             for i in start..end {
                 let iu = i as usize;
-                let alt = band_log_e[m.nb_ebands + iu] - 0.0625 * m.log_n[iu] as f32 + E_MEANS[iu]
+                let alt = band_log_e[m.nb_ebands + iu] - 0.0625 * f32::from(m.log_n[iu])
+                    + E_MEANS[iu]
                     - 0.0062 * (i + 5) as f32 * (i + 5) as f32;
                 if alt > flat_e[iu] {
                     flat_e[iu] = alt;
@@ -708,7 +720,8 @@ pub(crate) fn clt_compute_extra_allocation(
             if total
                 >= ((3
                     * c
-                    * (qm.e_bands[qext_end as usize] as i32 - qm.e_bands[start as usize] as i32))
+                    * (i32::from(qm.e_bands[qext_end as usize])
+                        - i32::from(qm.e_bands[start as usize])))
                     << lm)
                     << BITRES
                 && (toneishness < 0.98 || tone_freq > 1.33)
@@ -718,20 +731,22 @@ pub(crate) fn clt_compute_extra_allocation(
             for i in 0..qext_end {
                 let iu = i as usize;
                 let eid = (end + i) as usize;
-                ncoef[eid] = ((qm.e_bands[iu + 1] as i32 - qm.e_bands[iu] as i32) * c) << lm;
+                ncoef[eid] =
+                    ((i32::from(qm.e_bands[iu + 1]) - i32::from(qm.e_bands[iu])) * c) << lm;
                 min_arr[eid] = min_depth;
             }
             for i in 0..qext_end {
                 let iu = i as usize;
                 let eid = (end + i) as usize;
-                flat_e[eid] = qext_band_log_e[iu] - 0.0625 * qm.log_n[iu] as f32 + E_MEANS[iu]
+                flat_e[eid] = qext_band_log_e[iu] - 0.0625 * f32::from(qm.log_n[iu]) + E_MEANS[iu]
                     - 0.0062 * (end + i + 5) as f32 * (end + i + 5) as f32;
             }
             if c == 2 {
                 for i in 0..qext_end {
                     let iu = i as usize;
                     let eid = (end + i) as usize;
-                    let alt = qext_band_log_e[NB_QEXT_BANDS + iu] - 0.0625 * qm.log_n[iu] as f32
+                    let alt = qext_band_log_e[NB_QEXT_BANDS + iu]
+                        - 0.0625 * f32::from(qm.log_n[iu])
                         + E_MEANS[iu]
                         - 0.0062 * (end + i + 5) as f32 * (end + i + 5) as f32;
                     if alt > flat_e[eid] {
@@ -826,7 +841,8 @@ pub(crate) fn clt_compute_extra_allocation(
     for i in start..end {
         let iu = i as usize;
         extra_equant[iu] = (depth[iu] + 3) >> 2;
-        extra_pulses[iu] = ((((m.e_bands[iu + 1] as i32 - m.e_bands[iu] as i32) << lm) - 1)
+        extra_pulses[iu] = ((((i32::from(m.e_bands[iu + 1]) - i32::from(m.e_bands[iu])) << lm)
+            - 1)
             * c
             * depth[iu]
             * (1 << BITRES)
@@ -839,12 +855,13 @@ pub(crate) fn clt_compute_extra_allocation(
             let iu = i as usize;
             let eid = (end + i) as usize;
             extra_equant[eid] = (depth[eid] + 3) >> 2;
-            extra_pulses[eid] = ((((qm.e_bands[iu + 1] as i32 - qm.e_bands[iu] as i32) << lm) - 1)
-                * c
-                * depth[eid]
-                * (1 << BITRES)
-                + 2)
-                >> 2;
+            extra_pulses[eid] =
+                ((((i32::from(qm.e_bands[iu + 1]) - i32::from(qm.e_bands[iu])) << lm) - 1)
+                    * c
+                    * depth[eid]
+                    * (1 << BITRES)
+                    + 2)
+                    >> 2;
         }
     }
 }
@@ -860,14 +877,14 @@ mod test {
         let (mut lo, mut hi) = (0, costs[0] as usize);
         for _ in 0..6 {
             let mid = (lo + hi + 1) >> 1;
-            if costs[mid] as i32 >= budget - 1 {
+            if i32::from(costs[mid]) >= budget - 1 {
                 hi = mid;
             } else {
                 lo = mid;
             }
         }
-        let below = if lo == 0 { -1 } else { costs[lo] as i32 };
-        let is_nearer_below = budget - 1 - below <= costs[hi] as i32 - (budget - 1);
+        let below = if lo == 0 { -1 } else { i32::from(costs[lo]) };
+        let is_nearer_below = budget - 1 - below <= i32::from(costs[hi]) - (budget - 1);
         (if is_nearer_below { lo } else { hi }) as i32
     }
 

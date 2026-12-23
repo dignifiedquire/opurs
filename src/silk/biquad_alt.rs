@@ -37,7 +37,7 @@ pub(crate) fn silk_biquad_alt_stride1(
     assert_eq!(signal.len() % 2, 0);
 
     for signal in signal.iter_mut() {
-        let inval = *signal as i32;
+        let inval = i32::from(*signal);
 
         /* s[ 0 ], s[ 1 ]: Q12 */
         let out32_q14 = silk_smlawb(s[0], b_q28[0], inval) << 2;

@@ -66,6 +66,7 @@ pub enum CustomEncoderControl {
 
 impl CustomEncoderControl {
     /// Returns the C request and its value.
+    #[must_use]
     pub fn request(self) -> (i32, i32) {
         match self {
             Self::Complexity(v) => (OPUS_SET_COMPLEXITY_REQUEST, v),
@@ -200,6 +201,7 @@ fn creation_codes(rust: Option<i32>, c: Option<i32>) -> Result<(), Divergence> {
 }
 
 /// An opurs custom encoder and a C custom encoder fed the same operations.
+#[derive(Debug)]
 pub struct CustomEncoderPair {
     rust: Box<custom::Encoder>,
     c: CCustomEncoder,
@@ -308,6 +310,7 @@ impl CustomEncoderPair {
 }
 
 /// An opurs custom decoder and a C custom decoder fed the same operations.
+#[derive(Debug)]
 pub struct CustomDecoderPair {
     rust: Box<custom::Decoder>,
     c: CCustomDecoder,
@@ -416,7 +419,7 @@ impl CustomDecoderPair {
 }
 
 /// A static C custom mode. C never frees static modes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct CMode(NonNull<c::OpusCustomMode>);
 
 impl CMode {
@@ -429,6 +432,7 @@ impl CMode {
 }
 
 /// A C custom encoder producing reference packets, destroyed on drop.
+#[derive(Debug)]
 pub struct CCustomEncoder {
     encoder: NonNull<c::OpusCustomEncoder>,
     channels: usize,
@@ -557,6 +561,7 @@ impl Drop for CCustomEncoder {
 }
 
 /// A C custom decoder, destroyed on drop.
+#[derive(Debug)]
 struct CCustomDecoder(NonNull<c::OpusCustomDecoder>);
 
 impl CCustomDecoder {

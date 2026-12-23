@@ -40,13 +40,13 @@ pub(crate) fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &m
     let mut n = 0;
     while n < 2 {
         ix[n][0] += 3 * ix[n][2];
-        let low_q13 = SILK_STEREO_PRED_QUANT_Q13[ix[n][0]] as i32;
+        let low_q13 = i32::from(SILK_STEREO_PRED_QUANT_Q13[ix[n][0]]);
         let step_q13 = silk_smulwb(
-            SILK_STEREO_PRED_QUANT_Q13[ix[n][0] + 1] as i32 - low_q13,
-            SILK_FIX_CONST!(0.5 / STEREO_QUANT_SUB_STEPS as f64, 16),
+            i32::from(SILK_STEREO_PRED_QUANT_Q13[ix[n][0] + 1]) - low_q13,
+            SILK_FIX_CONST!(0.5 / f64::from(STEREO_QUANT_SUB_STEPS), 16),
         );
 
-        pred_q13[n] = low_q13 + step_q13 as i16 as i32 * (2 * ix[n][1] + 1) as i16 as i32;
+        pred_q13[n] = low_q13 + i32::from(step_q13 as i16) * i32::from((2 * ix[n][1] + 1) as i16);
         n += 1;
     }
 

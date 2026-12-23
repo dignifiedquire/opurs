@@ -25,16 +25,16 @@ pub(crate) fn silk_ana_filt_bank_1(
         .zip(&mut out_h[..n2])
     {
         /* All-pass section for even input sample */
-        let in32 = (pair[0] as i32) << 10;
+        let in32 = i32::from(pair[0]) << 10;
         let y = in32 - s0;
-        let x = silk_smlawb(y, y, A_FB1_21 as i32);
+        let x = silk_smlawb(y, y, i32::from(A_FB1_21));
         let out_1 = s0 + x;
         s0 = in32 + x;
 
         /* All-pass section for odd input sample, and add to output of previous section */
-        let in32 = (pair[1] as i32) << 10;
+        let in32 = i32::from(pair[1]) << 10;
         let y = in32 - s1;
-        let x = silk_smulwb(y, A_FB1_20 as i32);
+        let x = silk_smulwb(y, i32::from(A_FB1_20));
         let out_2 = s1 + x;
         s1 = in32 + x;
 

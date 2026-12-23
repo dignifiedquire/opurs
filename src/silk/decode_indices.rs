@@ -81,8 +81,9 @@ pub(crate) fn silk_decode_indices(
     /**********************/
     ps_dec.indices.nlsfindices[0] = ec_dec_icdf(
         ps_range_dec,
-        &ps_dec.ps_nlsf_cb.cb1_i_cdf[((ps_dec.indices.signal_type as i32 >> 1)
-            * ps_dec.ps_nlsf_cb.n_vectors as i32) as usize..],
+        &ps_dec.ps_nlsf_cb.cb1_i_cdf[((i32::from(ps_dec.indices.signal_type) >> 1)
+            * i32::from(ps_dec.ps_nlsf_cb.n_vectors))
+            as usize..],
         8,
     ) as i8;
 
@@ -91,9 +92,9 @@ pub(crate) fn silk_decode_indices(
         &mut ec_ix,
         &mut [0; 16],
         ps_dec.ps_nlsf_cb,
-        ps_dec.indices.nlsfindices[0] as i32,
+        i32::from(ps_dec.indices.nlsfindices[0]),
     );
-    debug_assert_eq!(ps_dec.ps_nlsf_cb.order as i32, ps_dec.lpc_order as i32);
+    debug_assert_eq!(i32::from(ps_dec.ps_nlsf_cb.order), ps_dec.lpc_order as i32);
     for (_i, &ec_ix) in ec_ix
         .iter()
         .enumerate()
@@ -120,7 +121,7 @@ pub(crate) fn silk_decode_indices(
         ps_dec.indices.nlsfinterp_coef_q2 = 4;
     }
 
-    if ps_dec.indices.signal_type as i32 == TYPE_VOICED {
+    if i32::from(ps_dec.indices.signal_type) == TYPE_VOICED {
         /*********************/
         /* Decode pitch lags */
         /*********************/
@@ -129,21 +130,21 @@ pub(crate) fn silk_decode_indices(
         if cond_coding == CODE_CONDITIONALLY && ps_dec.ec_prev_signal_type == TYPE_VOICED {
             /* Decode Delta index */
             let delta_lag_index =
-                ec_dec_icdf(ps_range_dec, &SILK_PITCH_DELTA_ICDF, 8) as i16 as i32;
+                i32::from(ec_dec_icdf(ps_range_dec, &SILK_PITCH_DELTA_ICDF, 8) as i16);
             if delta_lag_index > 0 {
                 let delta_lag_index = delta_lag_index - 9;
                 ps_dec.indices.lag_index =
-                    (ps_dec.ec_prev_lag_index as i32 + delta_lag_index) as i16;
+                    (i32::from(ps_dec.ec_prev_lag_index) + delta_lag_index) as i16;
                 decode_absolute_lag_index = false;
             }
         }
         if decode_absolute_lag_index {
             /* Absolute decoding */
-            ps_dec.indices.lag_index = (ec_dec_icdf(ps_range_dec, &SILK_PITCH_LAG_ICDF, 8) as i16
-                as i32
-                * (ps_dec.fs_k_hz >> 1)) as i16;
-            ps_dec.indices.lag_index = (ps_dec.indices.lag_index as i32
-                + ec_dec_icdf(ps_range_dec, ps_dec.pitch_lag_low_bits_i_cdf, 8) as i16 as i32)
+            ps_dec.indices.lag_index =
+                (i32::from(ec_dec_icdf(ps_range_dec, &SILK_PITCH_LAG_ICDF, 8) as i16)
+                    * (ps_dec.fs_k_hz >> 1)) as i16;
+            ps_dec.indices.lag_index = (i32::from(ps_dec.indices.lag_index)
+                + i32::from(ec_dec_icdf(ps_range_dec, ps_dec.pitch_lag_low_bits_i_cdf, 8) as i16))
                 as i16;
         }
         ps_dec.ec_prev_lag_index = ps_dec.indices.lag_index;
@@ -175,7 +176,7 @@ pub(crate) fn silk_decode_indices(
             ps_dec.indices.ltp_scale_index = 0;
         }
     }
-    ps_dec.ec_prev_signal_type = ps_dec.indices.signal_type as i32;
+    ps_dec.ec_prev_signal_type = i32::from(ps_dec.indices.signal_type);
 
     /***************/
     /* Decode seed */

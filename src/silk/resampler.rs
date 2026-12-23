@@ -172,7 +172,7 @@ pub fn silk_resampler_init(
             debug_assert!(false, "libopus: assert(0) called");
             return SILK_RESAMPLER_INVALID;
         };
-        DELAY_MATRIX_ENC[in_id][out_id] as i32
+        i32::from(DELAY_MATRIX_ENC[in_id][out_id])
     } else {
         #[cfg(feature = "qext")]
         let output_valid = matches!(fs_hz_out, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
@@ -190,7 +190,7 @@ pub fn silk_resampler_init(
             debug_assert!(false, "libopus: assert(0) called");
             return SILK_RESAMPLER_INVALID;
         };
-        DELAY_MATRIX_DEC[in_id][out_id] as i32
+        i32::from(DELAY_MATRIX_DEC[in_id][out_id])
     };
 
     let fs_in_k_hz = fs_hz_in / 1000;
@@ -269,7 +269,7 @@ pub fn silk_resampler_init(
     let mut inv_ratio_q16 =
         (((((fs_hz_in as u32) << (14 + up2x)) as i32 / fs_hz_out) as u32) << 2) as i32;
     /* Make sure the ratio is rounded up */
-    while (((inv_ratio_q16 as i64 * fs_hz_out as i64) >> 16) as i32)
+    while (((i64::from(inv_ratio_q16) * i64::from(fs_hz_out)) >> 16) as i32)
         < ((fs_hz_in as u32) << up2x) as i32
     {
         inv_ratio_q16 += 1;

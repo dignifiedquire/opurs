@@ -35,15 +35,16 @@ pub(crate) fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], 
         let mut buf_ptr = buf.as_mut_slice();
         let mut counter = n_samples_in;
         while counter > 2 {
-            res_q6 = ((buf_ptr[0] as i64 * SILK_RESAMPLER_2_3_COEFS_LQ[2] as i64) >> 16) as i32;
-            res_q6 = (res_q6 as i64
-                + ((buf_ptr[1] as i64 * SILK_RESAMPLER_2_3_COEFS_LQ[3] as i64) >> 16))
+            res_q6 =
+                ((i64::from(buf_ptr[0]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[2])) >> 16) as i32;
+            res_q6 = (i64::from(res_q6)
+                + ((i64::from(buf_ptr[1]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[3])) >> 16))
                 as i32;
-            res_q6 = (res_q6 as i64
-                + ((buf_ptr[2] as i64 * SILK_RESAMPLER_2_3_COEFS_LQ[5] as i64) >> 16))
+            res_q6 = (i64::from(res_q6)
+                + ((i64::from(buf_ptr[2]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[5])) >> 16))
                 as i32;
-            res_q6 = (res_q6 as i64
-                + ((buf_ptr[3] as i64 * SILK_RESAMPLER_2_3_COEFS_LQ[4] as i64) >> 16))
+            res_q6 = (i64::from(res_q6)
+                + ((i64::from(buf_ptr[3]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[4])) >> 16))
                 as i32;
 
             out[0] = (if (if 6 == 1 {
@@ -67,15 +68,16 @@ pub(crate) fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], 
             }) as i16;
             out = &mut out[1..];
 
-            res_q6 = ((buf_ptr[1] as i64 * SILK_RESAMPLER_2_3_COEFS_LQ[4] as i64) >> 16) as i32;
-            res_q6 = (res_q6 as i64
-                + ((buf_ptr[2] as i64 * SILK_RESAMPLER_2_3_COEFS_LQ[5] as i64) >> 16))
+            res_q6 =
+                ((i64::from(buf_ptr[1]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[4])) >> 16) as i32;
+            res_q6 = (i64::from(res_q6)
+                + ((i64::from(buf_ptr[2]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[5])) >> 16))
                 as i32;
-            res_q6 = (res_q6 as i64
-                + ((buf_ptr[3] as i64 * SILK_RESAMPLER_2_3_COEFS_LQ[3] as i64) >> 16))
+            res_q6 = (i64::from(res_q6)
+                + ((i64::from(buf_ptr[3]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[3])) >> 16))
                 as i32;
-            res_q6 = (res_q6 as i64
-                + ((buf_ptr[4] as i64 * SILK_RESAMPLER_2_3_COEFS_LQ[2] as i64) >> 16))
+            res_q6 = (i64::from(res_q6)
+                + ((i64::from(buf_ptr[4]) * i64::from(SILK_RESAMPLER_2_3_COEFS_LQ[2])) >> 16))
                 as i32;
 
             out[0] = (if (if 6 == 1 {

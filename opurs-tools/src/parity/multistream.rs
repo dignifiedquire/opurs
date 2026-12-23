@@ -137,6 +137,7 @@ pub struct MultistreamDecoderState {
 }
 
 /// An opurs multistream or projection encoder and its C counterpart fed the same operations.
+#[derive(Debug)]
 pub struct MultistreamEncoderPair {
     rust: RustEncoder,
     c: CEncoder,
@@ -220,6 +221,7 @@ impl MultistreamEncoderPair {
     }
 
     /// Returns the stream layout both encoders chose.
+    #[must_use]
     pub fn layout(&self) -> &StreamLayout {
         &self.layout
     }
@@ -260,6 +262,7 @@ impl MultistreamEncoderPair {
 }
 
 /// An opurs multistream or projection decoder and its C counterpart fed the same operations.
+#[derive(Debug)]
 pub struct MultistreamDecoderPair {
     rust: RustDecoder,
     c: CDecoder,
@@ -415,6 +418,7 @@ impl MultistreamDecoderPair {
     }
 }
 
+#[derive(Debug)]
 enum RustEncoder {
     Multistream(Box<multistream::Encoder>),
     Projection(Box<projection::Encoder>),
@@ -582,6 +586,7 @@ impl RustEncoder {
 }
 
 /// A C multistream or projection encoder, destroyed on drop.
+#[derive(Debug)]
 enum CEncoder {
     Multistream(NonNull<c::OpusMSEncoder>),
     Projection(NonNull<c_void>),
@@ -895,6 +900,7 @@ impl Drop for CEncoder {
 }
 
 /// A C multistream or projection encoder producing reference packets.
+#[derive(Debug)]
 pub struct CMultistreamEncoder {
     encoder: CEncoder,
     layout: StreamLayout,
@@ -914,6 +920,7 @@ impl CMultistreamEncoder {
     }
 
     /// Returns the stream layout the encoder chose.
+    #[must_use]
     pub fn layout(&self) -> &StreamLayout {
         &self.layout
     }
@@ -937,6 +944,7 @@ impl CMultistreamEncoder {
     }
 }
 
+#[derive(Debug)]
 enum RustDecoder {
     Multistream(Box<multistream::Decoder>),
     Projection(Box<projection::Decoder>),
@@ -994,6 +1002,7 @@ impl RustDecoder {
 }
 
 /// A C multistream or projection decoder, destroyed on drop.
+#[derive(Debug)]
 enum CDecoder {
     Multistream(NonNull<c::OpusMSDecoder>),
     Projection(NonNull<c_void>),

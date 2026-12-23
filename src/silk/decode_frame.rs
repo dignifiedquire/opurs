@@ -72,8 +72,8 @@ pub(crate) fn silk_decode_frame(
         silk_decode_pulses(
             ps_range_dec,
             &mut pulses[..padded_frame_length],
-            ps_dec.indices.signal_type as i32,
-            ps_dec.indices.quant_offset_type as i32,
+            i32::from(ps_dec.indices.signal_type),
+            i32::from(ps_dec.indices.quant_offset_type),
         );
         silk_decode_parameters(ps_dec, &mut ps_dec_ctrl, cond_coding);
         silk_decode_core(
@@ -117,7 +117,7 @@ pub(crate) fn silk_decode_frame(
             arch,
         );
         ps_dec.loss_cnt = 0;
-        ps_dec.prev_signal_type = ps_dec.indices.signal_type as i32;
+        ps_dec.prev_signal_type = i32::from(ps_dec.indices.signal_type);
         debug_assert!(ps_dec.prev_signal_type >= 0 && ps_dec.prev_signal_type <= 2);
         ps_dec.first_frame_after_reset = 0;
     } else {

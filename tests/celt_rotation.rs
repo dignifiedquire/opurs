@@ -32,8 +32,8 @@ fn check_rotation(n: usize, k: i32, rng: &mut TestRng) {
     let mut err = 0.0f64;
     let mut ener = 0.0f64;
     for i in 0..n {
-        err += (x0[i] as f64 - x1[i] as f64) * (x0[i] as f64 - x1[i] as f64);
-        ener += x0[i] as f64 * x0[i] as f64;
+        err += (f64::from(x0[i]) - f64::from(x1[i])) * (f64::from(x0[i]) - f64::from(x1[i]));
+        ener += f64::from(x0[i]) * f64::from(x0[i]);
     }
     let snr0 = 20.0 * (ener / err).log10();
 
@@ -43,8 +43,8 @@ fn check_rotation(n: usize, k: i32, rng: &mut TestRng) {
     err = 0.0;
     ener = 0.0;
     for i in 0..n {
-        err += (x0[i] as f64 - x1[i] as f64) * (x0[i] as f64 - x1[i] as f64);
-        ener += x0[i] as f64 * x0[i] as f64;
+        err += (f64::from(x0[i]) - f64::from(x1[i])) * (f64::from(x0[i]) - f64::from(x1[i]));
+        ener += f64::from(x0[i]) * f64::from(x0[i]);
     }
     let snr = 20.0 * (ener / err).log10();
 

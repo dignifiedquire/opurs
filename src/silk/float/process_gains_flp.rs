@@ -31,7 +31,7 @@ pub(crate) fn silk_process_gains_flp(
 
     let mut gain: f32;
 
-    if ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
+    if i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
         s = 1.0f32 - 0.5f32 * silk_sigmoid(0.25f32 * (ps_enc_ctrl.lt_pred_cod_gain - 12.0f32));
         k = 0;
         while k < ps_enc.s_cmn.nb_subfr as i32 {
@@ -40,9 +40,9 @@ pub(crate) fn silk_process_gains_flp(
         }
     }
     // C divides in double before rounding to float.
-    let inv_max_sqr_val: f32 = (2f64
-        .powf((0.33f32 * (21.0f32 - ps_enc.s_cmn.snr_d_b_q7 as f32 * (1.0 / 128.0))) as f64)
-        / ps_enc.s_cmn.subfr_length as f64) as f32;
+    let inv_max_sqr_val: f32 = (2f64.powf(f64::from(
+        0.33f32 * (21.0f32 - ps_enc.s_cmn.snr_d_b_q7 as f32 * (1.0 / 128.0)),
+    )) / ps_enc.s_cmn.subfr_length as f64) as f32;
     k = 0;
     while k < ps_enc.s_cmn.nb_subfr as i32 {
         gain = ps_enc_ctrl.gains[k as usize];
@@ -69,7 +69,7 @@ pub(crate) fn silk_process_gains_flp(
         ps_enc_ctrl.gains[k as usize] = p_gains_q16[k as usize] as f32 / 65536.0f32;
         k += 1;
     }
-    if ps_enc.s_cmn.indices.signal_type as i32 == TYPE_VOICED {
+    if i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
         if ps_enc_ctrl.lt_pred_cod_gain + ps_enc.s_cmn.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32)
             > 1.0f32
         {
@@ -78,9 +78,10 @@ pub(crate) fn silk_process_gains_flp(
             ps_enc.s_cmn.indices.quant_offset_type = 1;
         }
     }
-    let quant_offset: f32 = SILK_QUANTIZATION_OFFSETS_Q10
-        [(ps_enc.s_cmn.indices.signal_type as i32 >> 1) as usize]
-        [ps_enc.s_cmn.indices.quant_offset_type as usize] as i32 as f32
+    let quant_offset: f32 = i32::from(
+        SILK_QUANTIZATION_OFFSETS_Q10[(i32::from(ps_enc.s_cmn.indices.signal_type) >> 1) as usize]
+            [ps_enc.s_cmn.indices.quant_offset_type as usize],
+    ) as f32
         / 1024.0f32;
     ps_enc_ctrl.lambda = LAMBDA_OFFSET
         + LAMBDA_DELAYED_DECISIONS * ps_enc.s_cmn.n_states_delayed_decision as f32

@@ -62,7 +62,7 @@ pub fn silk_corr_matrix_flp(x: &[f32], len: usize, xx: &mut [f32], order: usize,
         for j in 1..(order - lag) {
             energy +=
                 // yes, this is how it's done in the c impl: the sliding window diff is calculated as an f32
-                (hvalue_at(j) * hvalue_at(lag + j) - tvalue_at(j) * tvalue_at(lag + j)) as f64;
+                f64::from(hvalue_at(j) * hvalue_at(lag + j) - tvalue_at(j) * tvalue_at(lag + j));
             xx[(lag + j) * order + j] = energy as f32;
             xx[j * order + lag + j] = energy as f32;
         }

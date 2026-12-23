@@ -44,22 +44,22 @@ pub(crate) fn silk_stereo_ms_to_lr(
     state.s_side[..2].copy_from_slice(&x2[frame_length..]);
 
     /* Interpolate predictors and add prediction to side channel */
-    let mut pred0_q13 = state.pred_prev_q13[0] as i32;
-    let mut pred1_q13 = state.pred_prev_q13[1] as i32;
+    let mut pred0_q13 = i32::from(state.pred_prev_q13[0]);
+    let mut pred1_q13 = i32::from(state.pred_prev_q13[1]);
     let denom_q16 = ((1) << 16) / (8 * fs_k_hz) as i32;
     let delta0_q13 = silk_rshift_round(
-        silk_smulbb(pred_q13[0] - state.pred_prev_q13[0] as i32, denom_q16),
+        silk_smulbb(pred_q13[0] - i32::from(state.pred_prev_q13[0]), denom_q16),
         16,
     );
     let delta1_q13 = silk_rshift_round(
-        silk_smulbb(pred_q13[1] - state.pred_prev_q13[1] as i32, denom_q16),
+        silk_smulbb(pred_q13[1] - i32::from(state.pred_prev_q13[1]), denom_q16),
         16,
     );
 
     let predict_side = |side: &mut i16, mid: &[i16], pred0_q13: i32, pred1_q13: i32| {
-        let sum = (mid[0] as i32 + mid[2] as i32 + ((mid[1] as i32) << 1)) << 9; /* Q11 */
-        let sum = silk_smlawb((*side as i32) << 8, sum, pred0_q13); /* Q8  */
-        let sum = silk_smlawb(sum, (mid[1] as i32) << 11, pred1_q13); /* Q8  */
+        let sum = (i32::from(mid[0]) + i32::from(mid[2]) + (i32::from(mid[1]) << 1)) << 9; /* Q11 */
+        let sum = silk_smlawb(i32::from(*side) << 8, sum, pred0_q13); /* Q8  */
+        let sum = silk_smlawb(sum, i32::from(mid[1]) << 11, pred1_q13); /* Q8  */
         *side = silk_sat16(silk_rshift_round(sum, 8)) as i16;
     };
     let interp_length = STEREO_INTERP_LEN_MS * fs_k_hz;

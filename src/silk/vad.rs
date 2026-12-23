@@ -25,8 +25,8 @@ use crate::silk::{
 fn silk_vad_energy(x: &[i16], _arch: Arch) -> i32 {
     let mut sum: i32 = 0;
     for &sample in x {
-        let x_tmp = (sample as i32) >> 3;
-        sum += (x_tmp as i16 as i32) * (x_tmp as i16 as i32);
+        let x_tmp = i32::from(sample) >> 3;
+        sum += i32::from(x_tmp as i16) * i32::from(x_tmp as i16);
     }
     sum
 }
@@ -136,15 +136,15 @@ pub(crate) fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i1
         );
     }
     x[(decimated_framelength - 1) as usize] =
-        (x[(decimated_framelength - 1) as usize] as i32 >> 1) as i16;
+        (i32::from(x[(decimated_framelength - 1) as usize]) >> 1) as i16;
     let hpstate_tmp: i16 = x[(decimated_framelength - 1) as usize];
     _i = decimated_framelength - 1;
     while _i > 0 {
-        x[(_i - 1) as usize] = (x[(_i - 1) as usize] as i32 >> 1) as i16;
-        x[_i as usize] = (x[_i as usize] as i32 - x[(_i - 1) as usize] as i32) as i16;
+        x[(_i - 1) as usize] = (i32::from(x[(_i - 1) as usize]) >> 1) as i16;
+        x[_i as usize] = (i32::from(x[_i as usize]) - i32::from(x[(_i - 1) as usize])) as i16;
         _i -= 1;
     }
-    x[0] = (x[0] as i32 - ps_silk_vad.hpstate as i32) as i16;
+    x[0] = (i32::from(x[0]) - i32::from(ps_silk_vad.hpstate)) as i16;
     ps_silk_vad.hpstate = hpstate_tmp;
     b = 0;
     while b < VAD_N_BANDS {
@@ -200,14 +200,14 @@ pub(crate) fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i1
                     xnrg[b as usize] / ((ps_silk_vad.nl[b as usize] >> 8) + 1);
             }
             snr_q7 = silk_lin2log(nrg_to_noise_ratio_q8[b as usize]) - 8 * 128;
-            sum_squared += snr_q7 as i16 as i32 * snr_q7 as i16 as i32;
+            sum_squared += i32::from(snr_q7 as i16) * i32::from(snr_q7 as i16);
             if speech_nrg < (1) << 20 {
-                snr_q7 = ((((silk_sqrt_approx(speech_nrg) as u32) << 6) as i32 as i64
-                    * snr_q7 as i16 as i64)
+                snr_q7 = ((i64::from(((silk_sqrt_approx(speech_nrg) as u32) << 6) as i32)
+                    * i64::from(snr_q7 as i16))
                     >> 16) as i32;
             }
-            input_tilt = (input_tilt as i64
-                + ((TILT_WEIGHTS[b as usize] as i64 * snr_q7 as i16 as i64) >> 16))
+            input_tilt = (i64::from(input_tilt)
+                + ((i64::from(TILT_WEIGHTS[b as usize]) * i64::from(snr_q7 as i16)) >> 16))
                 as i32;
         } else {
             nrg_to_noise_ratio_q8[b as usize] = 256;
@@ -215,9 +215,10 @@ pub(crate) fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i1
         b += 1;
     }
     sum_squared /= 4;
-    let p_snr_d_b_q7: i32 = (3 * silk_sqrt_approx(sum_squared)) as i16 as i32;
-    sa_q15 =
-        silk_sigm_q15(((45000 * p_snr_d_b_q7 as i16 as i64) >> 16) as i32 - VAD_NEGATIVE_OFFSET_Q5);
+    let p_snr_d_b_q7: i32 = i32::from((3 * silk_sqrt_approx(sum_squared)) as i16);
+    sa_q15 = silk_sigm_q15(
+        ((45000 * i64::from(p_snr_d_b_q7 as i16)) >> 16) as i32 - VAD_NEGATIVE_OFFSET_Q5,
+    );
     ps_enc_c.input_tilt_q15 = (((silk_sigm_q15(input_tilt) - 16384) as u32) << 1) as i32;
     speech_nrg = 0;
     b = 0;
@@ -233,22 +234,23 @@ pub(crate) fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i1
     } else if speech_nrg < 16384 {
         speech_nrg = ((speech_nrg as u32) << 16) as i32;
         speech_nrg = silk_sqrt_approx(speech_nrg);
-        sa_q15 = (((32768 + speech_nrg) as i64 * sa_q15 as i16 as i64) >> 16) as i32;
+        sa_q15 = ((i64::from(32768 + speech_nrg) * i64::from(sa_q15 as i16)) >> 16) as i32;
     }
     ps_enc_c.speech_activity_q8 = silk_min_int(sa_q15 >> 7, SILK_UINT8_MAX);
-    smooth_coef_q16 =
-        ((4096 * ((sa_q15 as i64 * sa_q15 as i16 as i64) >> 16) as i32 as i16 as i64) >> 16) as i32;
+    smooth_coef_q16 = ((4096
+        * i64::from(((i64::from(sa_q15) * i64::from(sa_q15 as i16)) >> 16) as i32 as i16))
+        >> 16) as i32;
     if ps_enc_c.frame_length as i32 == 10 * ps_enc_c.fs_k_hz {
         smooth_coef_q16 >>= 1;
     }
     b = 0;
     while b < VAD_N_BANDS {
-        ps_silk_vad.nrg_ratio_smth_q8[b as usize] = (ps_silk_vad.nrg_ratio_smth_q8[b as usize]
-            as i64
-            + (((nrg_to_noise_ratio_q8[b as usize] - ps_silk_vad.nrg_ratio_smth_q8[b as usize])
-                as i64
-                * smooth_coef_q16 as i16 as i64)
-                >> 16)) as i32;
+        ps_silk_vad.nrg_ratio_smth_q8[b as usize] =
+            (i64::from(ps_silk_vad.nrg_ratio_smth_q8[b as usize])
+                + ((i64::from(
+                    nrg_to_noise_ratio_q8[b as usize] - ps_silk_vad.nrg_ratio_smth_q8[b as usize],
+                ) * i64::from(smooth_coef_q16 as i16))
+                    >> 16)) as i32;
         snr_q7 = 3 * (silk_lin2log(ps_silk_vad.nrg_ratio_smth_q8[b as usize]) - 8 * 128);
         ps_enc_c.input_quality_bands_q15[b as usize] = silk_sigm_q15((snr_q7 - 16 * 128) >> 4);
         b += 1;
@@ -303,14 +305,14 @@ fn silk_vad_get_noise_levels(p_x: &[i32; 4], ps_silk_vad: &mut silk_VAD_state) {
         } else if nrg < nl {
             coef = VAD_NOISE_LEVEL_SMOOTH_COEF_Q16;
         } else {
-            coef = ((((inv_nrg as i64 * nl as i64) >> 16) as i32 as i64
-                * ((1024) << 1) as i16 as i64)
+            coef = ((i64::from(((i64::from(inv_nrg) * i64::from(nl)) >> 16) as i32)
+                * i64::from(((1024) << 1) as i16))
                 >> 16) as i32;
         }
         coef = silk_max_int(coef, min_coef);
-        ps_silk_vad.inv_nl[k as usize] = (ps_silk_vad.inv_nl[k as usize] as i64
-            + (((inv_nrg - ps_silk_vad.inv_nl[k as usize]) as i64 * coef as i16 as i64) >> 16))
-            as i32;
+        ps_silk_vad.inv_nl[k as usize] = (i64::from(ps_silk_vad.inv_nl[k as usize])
+            + ((i64::from(inv_nrg - ps_silk_vad.inv_nl[k as usize]) * i64::from(coef as i16))
+                >> 16)) as i32;
         nl = 0x7fffffff / ps_silk_vad.inv_nl[k as usize];
         nl = if nl < 0xffffff { nl } else { 0xffffff };
         ps_silk_vad.nl[k as usize] = nl;

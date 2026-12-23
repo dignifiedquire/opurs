@@ -172,13 +172,14 @@ pub fn ec_enc_icdf(this: &mut EcEnc<'_>, s: i32, icdf: &[u8], ftb: u32) {
     if s > 0 {
         this.val = this.val.wrapping_add(
             this.rng
-                .wrapping_sub(r.wrapping_mul(icdf[s as usize - 1] as u32)),
+                .wrapping_sub(r.wrapping_mul(u32::from(icdf[s as usize - 1]))),
         );
-        this.rng = r.wrapping_mul((icdf[s as usize - 1] as i32 - icdf[s as usize] as i32) as u32);
+        this.rng =
+            r.wrapping_mul((i32::from(icdf[s as usize - 1]) - i32::from(icdf[s as usize])) as u32);
     } else {
         this.rng = this
             .rng
-            .wrapping_sub(r.wrapping_mul(icdf[s as usize] as u32));
+            .wrapping_sub(r.wrapping_mul(u32::from(icdf[s as usize])));
     }
     ec_enc_normalize(this);
 }
@@ -191,13 +192,14 @@ pub(crate) fn ec_enc_icdf16(this: &mut EcEnc<'_>, s: i32, icdf: &[u16], ftb: u32
     if s > 0 {
         this.val = this.val.wrapping_add(
             this.rng
-                .wrapping_sub(r.wrapping_mul(icdf[s as usize - 1] as u32)),
+                .wrapping_sub(r.wrapping_mul(u32::from(icdf[s as usize - 1]))),
         );
-        this.rng = r.wrapping_mul((icdf[s as usize - 1] as i32 - icdf[s as usize] as i32) as u32);
+        this.rng =
+            r.wrapping_mul((i32::from(icdf[s as usize - 1]) - i32::from(icdf[s as usize])) as u32);
     } else {
         this.rng = this
             .rng
-            .wrapping_sub(r.wrapping_mul(icdf[s as usize] as u32));
+            .wrapping_sub(r.wrapping_mul(u32::from(icdf[s as usize])));
     }
     ec_enc_normalize(this);
 }
@@ -260,7 +262,7 @@ pub fn ec_enc_patch_initial_bits(this: &mut EcEnc<'_>, mut _val: u32, mut _nbits
     let shift: i32 = (EC_SYM_BITS as u32).wrapping_sub(_nbits) as i32;
     let mask: u32 = ((((1) << _nbits) - 1) << shift) as u32;
     if this.offs > 0 {
-        this.buf[0] = (this.buf[0] as u32 & !mask | _val << shift) as u8;
+        this.buf[0] = (u32::from(this.buf[0]) & !mask | _val << shift) as u8;
     } else if this.rem >= 0 {
         this.rem = (this.rem as u32 & !mask | _val << shift) as i32;
     } else if this.rng <= EC_CODE_TOP >> _nbits {
@@ -333,7 +335,7 @@ pub fn ec_enc_done(this: &mut EcEnc<'_>) {
                     this.error = -1;
                 }
                 let fresh1 = &mut this.buf[(this.storage - this.end_offs - 1) as usize];
-                *fresh1 = (*fresh1 as i32 | window as u8 as i32) as u8;
+                *fresh1 = (i32::from(*fresh1) | i32::from(window as u8)) as u8;
             }
         }
     }

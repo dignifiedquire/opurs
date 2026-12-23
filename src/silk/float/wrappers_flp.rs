@@ -44,7 +44,7 @@ pub(crate) fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32
     );
     _i = 0;
     while _i < lpc_order {
-        p_ar[_i as usize] = a_fix_q12[_i as usize] as f32 * (1.0f32 / 4096.0f32);
+        p_ar[_i as usize] = f32::from(a_fix_q12[_i as usize]) * (1.0f32 / 4096.0f32);
         _i += 1;
     }
 }
@@ -64,7 +64,7 @@ pub(crate) fn silk_process_nlsfs_flp(
         _i = 0;
         while _i < ps_enc_c.predict_lpcorder {
             pred_coef[j as usize][_i as usize] =
-                pred_coef_q12[j as usize][_i as usize] as f32 * (1.0f32 / 4096.0f32);
+                f32::from(pred_coef_q12[j as usize][_i as usize]) * (1.0f32 / 4096.0f32);
             _i += 1;
         }
         j += 1;
@@ -105,7 +105,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
     while _i < ps_enc_c.nb_subfr as i32 {
         lf_shp_q14[_i as usize] =
             ((silk_float2int(ps_enc_ctrl.lf_ar_shp[_i as usize] * 16384.0f32) as u32) << 16) as i32
-                | silk_float2int(ps_enc_ctrl.lf_ma_shp[_i as usize] * 16384.0f32) as u16 as i32;
+                | i32::from(silk_float2int(ps_enc_ctrl.lf_ma_shp[_i as usize] * 16384.0f32) as u16);
         tilt_q14[_i as usize] = silk_float2int(ps_enc_ctrl.tilt[_i as usize] * 16384.0f32);
         harm_shape_gain_q14[_i as usize] =
             silk_float2int(ps_enc_ctrl.harm_shape_gain[_i as usize] * 16384.0f32);
@@ -133,8 +133,8 @@ pub(crate) fn silk_nsq_wrapper_flp(
         gains_q16[_i as usize] = silk_float2int(ps_enc_ctrl.gains[_i as usize] * 65536.0f32);
         _i += 1;
     }
-    let ltp_scale_q14: i32 = if ps_indices.signal_type as i32 == TYPE_VOICED {
-        SILK_LTPSCALES_TABLE_Q14[ps_indices.ltp_scale_index as usize] as i32
+    let ltp_scale_q14: i32 = if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+        i32::from(SILK_LTPSCALES_TABLE_Q14[ps_indices.ltp_scale_index as usize])
     } else {
         0
     };
@@ -224,7 +224,7 @@ pub(crate) fn silk_quant_ltp_gains_flp(
     );
     _i = 0;
     while _i < nb_subfr * LTP_ORDER as i32 {
-        b[_i as usize] = b_q14[_i as usize] as f32 * (1.0f32 / 16384.0f32);
+        b[_i as usize] = f32::from(b_q14[_i as usize]) * (1.0f32 / 16384.0f32);
         _i += 1;
     }
     *pred_gain_d_b = pred_gain_d_b_q7 as f32 * (1.0f32 / 128.0f32);

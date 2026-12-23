@@ -125,6 +125,7 @@ pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
 /// NEON implementation of `inner_prods`.
 /// Port of `celt/arm/pitch_neon_intr.c:celt_inner_prod_neon` and `dual_inner_prod_neon`.
 #[target_feature(enable = "neon")]
+#[must_use]
 pub(crate) fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
     let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
     let mut sums = [vdupq_n_f32(0.0); N];

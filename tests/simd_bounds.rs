@@ -9,13 +9,13 @@ use opurs::internals::{
 #[test]
 #[should_panic]
 fn celt_inner_prod_rejects_short_input() {
-    celt_inner_prod(&[1.0; 16], &[1.0; 8], 16, opus_select_arch());
+    let _ = celt_inner_prod(&[1.0; 16], &[1.0; 8], 16, opus_select_arch());
 }
 
 #[test]
 #[should_panic]
 fn dual_inner_prod_rejects_short_input() {
-    dual_inner_prod(&[1.0; 16], &[1.0; 16], &[1.0; 8], 16, opus_select_arch());
+    let _ = dual_inner_prod(&[1.0; 16], &[1.0; 16], &[1.0; 8], 16, opus_select_arch());
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn comb_filter_const_rejects_short_history() {
 #[test]
 #[should_panic]
 fn silk_lpc_inverse_pred_gain_rejects_more_than_24_coefficients() {
-    silk_lpc_inverse_pred_gain(&[0; 32], opus_select_arch());
+    let _ = silk_lpc_inverse_pred_gain(&[0; 32], opus_select_arch());
 }
 
 #[cfg(feature = "deep-plc")]

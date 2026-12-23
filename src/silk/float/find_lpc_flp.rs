@@ -96,11 +96,11 @@ pub(crate) fn silk_find_lpc_flp(
             k -= 1;
         }
     }
-    if ps_enc_c.indices.nlsfinterp_coef_q2 as i32 == 4 {
+    if i32::from(ps_enc_c.indices.nlsfinterp_coef_q2) == 4 {
         silk_a2nlsf_flp(nlsf_q15, &a, ps_enc_c.predict_lpcorder);
     }
     debug_assert!(
-        ps_enc_c.indices.nlsfinterp_coef_q2 as i32 == 4
+        i32::from(ps_enc_c.indices.nlsfinterp_coef_q2) == 4
             || ps_enc_c.use_interpolated_nlsfs != 0
                 && ps_enc_c.first_frame_after_reset == 0
                 && ps_enc_c.nb_subfr == 4
