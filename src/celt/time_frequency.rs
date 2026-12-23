@@ -17,10 +17,12 @@ use crate::celt::{
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.
 const TF_LEVELS: usize = 5;
 
+/// Upstream C: celt/bands.c:ordery_table
 const ORDERY_TABLE: [i32; 30] = [
     1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5,
 ];
 
+/// Upstream C: celt/celt.c:tf_select_table
 const TF_SELECT_TABLE: [[i8; 8]; 4] = [
     [0, -1, 0, -1, 0, -1, 0, -1],
     [0, -1, 0, -2, 1, 0, 1, -1],

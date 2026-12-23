@@ -8,10 +8,13 @@ use std::ptr;
 
 use crate::arch::Arch;
 
+/// Upstream C: celt/celt.h:tapset_icdf
 pub(crate) const TAPSET_ICDF: [u8; 3] = [2, 1, 0];
 
+/// Upstream C: celt/celt.h:COMBFILTER_MAXPERIOD
 pub(crate) const COMBFILTER_MAXPERIOD: i32 = 1024;
 
+/// Upstream C: celt/celt.h:COMBFILTER_MINPERIOD
 pub(crate) const COMBFILTER_MINPERIOD: i32 = 15;
 
 /// Half of QEXT's 240-sample overlap.
@@ -22,6 +25,7 @@ const QEXT_MAX_OVERLAP2: usize = 120;
 #[cfg(feature = "qext")]
 const QEXT_MAX_N2: usize = 960;
 
+/// Upstream C: celt/celt.c:gains
 const GAINS: [[f32; 3]; 3] = [
     [0.306_640_63_f32, 0.217_041_02_f32, 0.129_638_67_f32],
     [0.463_867_2_f32, 0.268_066_4_f32, 0.0f32],
@@ -221,6 +225,8 @@ pub fn comb_filter(
 }
 
 /// Filters in place with constant gains, one sample at a time.
+///
+/// Upstream C: celt/celt.c:comb_filter_const_c
 #[inline]
 pub(crate) fn comb_filter_const_inplace_scalar(
     buf: &mut [f32],

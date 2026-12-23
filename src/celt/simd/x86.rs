@@ -90,7 +90,8 @@ fn storeu_epi16(v: &mut [i16], i: usize, a: __m128i) {
 }
 
 /// SSE implementation of `xcorr_kernel`.
-/// Port of `celt/x86/pitch_sse.c:xcorr_kernel_sse`.
+///
+/// Upstream C: celt/x86/pitch_sse.c:xcorr_kernel_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     debug_assert!(len >= 3);
@@ -143,9 +144,10 @@ pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: us
 }
 
 /// AVX2+FMA implementation of 8-wide `xcorr_kernel`.
-/// Port of `celt/x86/pitch_avx.c:xcorr_kernel_avx`.
 /// Computes 8 cross-correlation results simultaneously using 256-bit vectors.
 /// Uses FMA (`_mm256_fmadd_ps`) to match C reference exactly.
+///
+/// Upstream C: celt/x86/pitch_avx.c:xcorr_kernel_avx
 #[target_feature(enable = "avx2", enable = "fma")]
 fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
     // The loads below reach x[len - 1] and y[len + 6].
@@ -219,6 +221,8 @@ fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
 /// AVX2 implementation of `pitch_xcorr`.
 /// Processes 8 correlations at a time using `xcorr_kernel_avx2`.
 /// Tail uses `inner_prods_sse`, matching C.
+///
+/// Upstream C: celt/x86/pitch_avx.c:celt_pitch_xcorr_avx2
 #[target_feature(enable = "avx2", enable = "fma")]
 pub(crate) fn pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
@@ -253,7 +257,9 @@ pub(crate) fn pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
 }
 
 /// SSE implementation of `inner_prods`.
-/// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse` and `dual_inner_prod_sse`.
+///
+/// Upstream C: celt/x86/pitch_sse.c:celt_inner_prod_sse
+/// Upstream C: celt/x86/pitch_sse.c:dual_inner_prod_sse
 #[target_feature(enable = "sse")]
 #[must_use]
 pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
@@ -283,6 +289,8 @@ pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: u
 }
 
 /// Runs [`pvq_search_sse2`] in scratch allocated for an `n` larger than any CELT band.
+///
+/// Upstream C: celt/x86/vq_sse2.c:op_pvq_search_sse2
 #[cold]
 #[inline(never)]
 #[target_feature(enable = "sse2")]
@@ -484,11 +492,12 @@ pub(crate) fn pvq_search_sse2(
 }
 
 /// SSE implementation of `comb_filter_const`.
-/// Port of `celt/x86/pitch_sse.c:comb_filter_const_sse`.
 ///
 /// Processes 4 samples at a time using shuffles to slide the pitch-tap window.
 /// The C version takes raw pointers with negative indexing; here we use explicit
 /// offsets into the buffer slices.
+///
+/// Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn comb_filter_const_sse(
     y: &mut [f32],
@@ -546,6 +555,8 @@ pub(crate) fn comb_filter_const_sse(
 }
 
 /// SSE implementation of in-place `comb_filter_const`.
+///
+/// Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
 #[target_feature(enable = "sse")]
 pub(crate) fn comb_filter_const_inplace_sse(
     buf: &mut [f32],

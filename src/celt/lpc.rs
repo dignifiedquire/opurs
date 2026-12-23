@@ -7,6 +7,7 @@ use crate::{
     celt::pitch::{pitch_xcorr, xcorr_kernel},
 };
 
+/// Upstream C: celt/celt_lpc.h:CELT_LPC_ORDER
 pub(crate) const LPC_ORDER: usize = 24;
 
 /// Levinson-Durbin LPC analysis.

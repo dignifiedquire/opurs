@@ -16,14 +16,19 @@ use crate::{
     },
 };
 
+/// Upstream C: celt/bands.h:SPREAD_NONE
 pub(crate) const SPREAD_NONE: i32 = 0;
 
+/// Upstream C: celt/bands.h:SPREAD_LIGHT
 const SPREAD_LIGHT: i32 = 1;
 
+/// Upstream C: celt/bands.h:SPREAD_NORMAL
 pub const SPREAD_NORMAL: i32 = 2;
 
+/// Upstream C: celt/bands.h:SPREAD_AGGRESSIVE
 pub(crate) const SPREAD_AGGRESSIVE: i32 = 3;
 
+/// Upstream C: celt/celt.h:spread_icdf
 pub(crate) const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
 
 /// Upstream C: celt/bands.c:hysteresis_decision

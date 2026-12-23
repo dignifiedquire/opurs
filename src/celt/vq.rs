@@ -34,6 +34,8 @@ pub(crate) const PVQ_SCRATCH_LEN: usize = 176 + 3;
 pub(crate) const PVQ_SEARCH_SCRATCH_LEN: usize = 3 * PVQ_SCRATCH_LEN;
 
 /// Dispatch wrapper for `pvq_search`.
+///
+/// Upstream C: celt/vq.h:op_pvq_search
 #[cfg(feature = "simd")]
 #[inline]
 pub(crate) fn pvq_search(
@@ -48,6 +50,8 @@ pub(crate) fn pvq_search(
 }
 
 /// Dispatch wrapper for `pvq_search` (scalar-only build).
+///
+/// Upstream C: celt/vq.h:op_pvq_search
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub(crate) fn pvq_search(

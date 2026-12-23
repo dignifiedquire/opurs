@@ -30,17 +30,23 @@ use crate::{
     },
 };
 
+/// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MAX
 pub(crate) const PLC_PITCH_LAG_MAX: i32 = 720;
 
+/// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MIN
 pub(crate) const PLC_PITCH_LAG_MIN: i32 = 100;
 
 /// 10 ms frames of 16 kHz audio fed to the neural PLC when it takes over.
+///
+/// Upstream C: celt/celt_decoder.c:PLC_UPDATE_FRAMES
 #[cfg(feature = "deep-plc")]
 const PLC_UPDATE_FRAMES: usize = 4;
 
+/// Upstream C: celt/celt_decoder.c:PLC_UPDATE_SAMPLES
 #[cfg(feature = "deep-plc")]
 pub(crate) const PLC_UPDATE_SAMPLES: usize = PLC_UPDATE_FRAMES * FRAME_SIZE;
 
+/// Upstream C: celt/celt_decoder.c:SINC_ORDER
 #[cfg(feature = "deep-plc")]
 const SINC_ORDER: usize = 48;
 

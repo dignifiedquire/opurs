@@ -13,6 +13,7 @@ use crate::celt::{
     },
 };
 
+/// Upstream C: celt/quant_bands.c:eMeans
 pub(crate) const E_MEANS: [f32; 25] = [
     6.437_5_f32,
     6.25_f32,
@@ -41,6 +42,7 @@ pub(crate) const E_MEANS: [f32; 25] = [
     3.75_f32,
 ];
 
+/// Upstream C: celt/quant_bands.c:pred_coef
 const PRED_COEF: [f32; 4] = [
     (29440_f64 / 32768.0f64) as f32,
     (26112_f64 / 32768.0f64) as f32,
@@ -48,6 +50,7 @@ const PRED_COEF: [f32; 4] = [
     (16384_f64 / 32768.0f64) as f32,
 ];
 
+/// Upstream C: celt/quant_bands.c:beta_coef
 const BETA_COEF: [f32; 4] = [
     (30147_f64 / 32768.0f64) as f32,
     (22282_f64 / 32768.0f64) as f32,
@@ -55,8 +58,10 @@ const BETA_COEF: [f32; 4] = [
     (6554_f64 / 32768.0f64) as f32,
 ];
 
+/// Upstream C: celt/quant_bands.c:beta_intra
 const BETA_INTRA: f32 = (4915_f64 / 32768.0f64) as f32;
 
+/// Upstream C: celt/quant_bands.c:e_prob_model
 pub const E_PROB_MODEL: [[[u8; 42]; 2]; 4] = [
     [
         [
@@ -108,6 +113,7 @@ pub const E_PROB_MODEL: [[[u8; 42]; 2]; 4] = [
     ],
 ];
 
+/// Upstream C: celt/quant_bands.c:small_energy_icdf
 const SMALL_ENERGY_ICDF: [u8; 3] = [2, 1, 0];
 
 /// Upstream C: celt/quant_bands.c:loss_distortion

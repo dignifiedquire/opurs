@@ -60,11 +60,13 @@ const PITCH_SCRATCH_LEN: usize = if PITCH_SEARCH_SCRATCH_SIZE > REMOVE_DOUBLING_
     REMOVE_DOUBLING_SCRATCH_SIZE
 };
 
+/// Upstream C: celt/celt.h:toOpusTable
 const TO_OPUS_TABLE: [u8; 20] = [
     0xE0, 0xE8, 0xF0, 0xF8, 0xC0, 0xC8, 0xD0, 0xD8, 0xA0, 0xA8, 0xB0, 0xB8, 0x00, 0x00, 0x00, 0x00,
     0x80, 0x88, 0x90, 0x98,
 ];
 
+/// Upstream C: celt/celt.h:SILKInfo
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct SilkInfo {
@@ -185,6 +187,7 @@ fn scratch_len(mode: &CustomMode, channels: usize, max_period: usize) -> usize {
     input + prefilter.max(spectrum + BAND_ENCODE_SCRATCH_LEN)
 }
 
+/// Upstream C: celt/celt.h:toOpus
 #[inline]
 fn to_opus_header_byte(c: u8) -> Option<u8> {
     if c >= 0xA0 {
@@ -200,6 +203,8 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
 
 impl Encoder {
     /// Create a new CELT encoder. Returns Err(Error::InternalError as i32) on failure.
+    ///
+    /// Upstream C: celt/celt_encoder.c:celt_encoder_init
     pub(crate) fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, i32> {
         if !(0..=2).contains(&channels) {
             return Err(Error::BadArg as i32);
@@ -315,6 +320,8 @@ impl Encoder {
     /// Zeros all transient state fields (rng, prefilter memory, band energies,
     /// VBR state, etc.) while preserving configuration fields (mode, channels,
     /// complexity, bitrate, etc.).
+    ///
+    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn reset(&mut self) {
         let nb_ebands = self.mode.nb_ebands;
         let cc = self.channels as usize;
@@ -374,6 +381,8 @@ impl Encoder {
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] for [`Bitrate::Auto`] and rates of 500 b/s or less.
+    ///
+    /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn set_bitrate(&mut self, bitrate: Bitrate) -> Result<(), Error> {
         let bitrate = i32::from(bitrate);
         if bitrate <= 500 && bitrate != OPUS_BITRATE_MAX {
@@ -554,6 +563,7 @@ pub(crate) fn preemphasis(
     *mem = m;
 }
 
+/// Upstream C: celt/celt_encoder.c:celt_encode_with_ec
 pub(crate) fn celt_encode_with_ec<'b>(
     st: &mut Encoder,
     pcm: &[f32],

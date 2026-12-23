@@ -319,6 +319,7 @@ fn load_pvq_u(n: usize, k: usize) -> u32 {
     pvq_u_fallback(n.min(k) as u32, n.max(k) as u32)
 }
 
+/// Upstream C: celt/cwrs.c:unext
 #[inline]
 fn unext(u: &mut [u32], mut ui0: u32) {
     let mut j = 1usize;

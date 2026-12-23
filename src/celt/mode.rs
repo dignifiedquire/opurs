@@ -78,6 +78,7 @@ pub(crate) const fn compute_midpoints<const N: usize>(bits: &[u8]) -> [u8; N] {
     midpoints
 }
 
+/// Upstream C: celt/modes.h:MAX_PERIOD
 pub(crate) const MAX_PERIOD: i32 = 1024;
 
 pub(crate) mod tables_48000;
@@ -86,6 +87,7 @@ pub(crate) mod tables_96000;
 
 #[cfg(not(feature = "qext"))]
 pub(crate) use crate::celt::mode::tables_48000::STATIC_MODE_LIST;
+/// Upstream C: celt/static_modes_float.h:static_mode_list
 #[cfg(feature = "qext")]
 pub(crate) const STATIC_MODE_LIST: [&CustomMode; 2] = [
     &tables_48000::MODE48000_960_120,
@@ -103,9 +105,11 @@ use crate::celt::mode::tables_96000::QEXT_LOGN_180;
 use crate::celt::mode::tables_96000::QEXT_LOGN_240;
 use crate::{celt::mdct::Mdct, error::Error};
 
+/// Upstream C: celt/modes.c:eband5ms
 const EBAND5MS: [i16; 22] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100,
 ];
+/// Upstream C: celt/modes.c:band_allocation
 const BAND_ALLOCATION: [u8; 231] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 90, 80, 75, 69, 63, 56, 49, 40,
     34, 29, 20, 18, 10, 0, 0, 0, 0, 0, 0, 0, 0, 110, 100, 90, 84, 78, 71, 65, 58, 51, 45, 39, 32,
@@ -188,6 +192,7 @@ pub(crate) fn compute_qext_mode(m: &CustomMode) -> CustomMode {
     qext
 }
 
+/// Upstream C: celt/celt.c:resampling_factor
 #[must_use]
 pub(crate) fn resampling_factor(rate: i32) -> i32 {
     match rate {

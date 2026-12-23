@@ -75,6 +75,8 @@ pub fn dual_inner_prod(x: &[f32], y01: &[f32], y02: &[f32], n: usize, arch: Arch
 }
 
 /// Dispatch wrapper for `xcorr_kernel`.
+///
+/// Upstream C: celt/pitch.h:xcorr_kernel
 #[cfg(feature = "simd")]
 #[inline]
 pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
@@ -82,6 +84,8 @@ pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: 
 }
 
 /// Dispatch wrapper for `xcorr_kernel` (scalar-only build).
+///
+/// Upstream C: celt/pitch.h:xcorr_kernel
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, _arch: Arch) {
@@ -99,6 +103,8 @@ pub fn inner_prod(x: &[f32], y: &[f32], n: usize, arch: Arch) -> f32 {
 }
 
 /// Dispatch wrapper for `pitch_xcorr`.
+///
+/// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[cfg(feature = "simd")]
 #[inline]
 pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
@@ -106,6 +112,8 @@ pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Ar
 }
 
 /// Dispatch wrapper for `pitch_xcorr` (scalar-only build).
+///
+/// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, _arch: Arch) {
@@ -510,6 +518,7 @@ fn compute_pitch_gain(xy: f32, xx: f32, yy: f32) -> f32 {
     xy / sqrt(1.0f32 + xx * yy)
 }
 
+/// Upstream C: celt/pitch.c:second_check
 const SECOND_CHECK: [i32; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
 
 ///

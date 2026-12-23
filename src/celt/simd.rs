@@ -29,6 +29,8 @@ pub(crate) mod aarch64;
 /// the standalone `xcorr_kernel` (called from celt_lpc). The NEON version does
 /// NOT accumulate into `sum` (starts from zero), while the scalar version does.
 /// To match C behavior, we use scalar on aarch64 for this function.
+///
+/// Upstream C: celt/pitch.h:xcorr_kernel
 #[inline(always)]
 pub(crate) fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize, arch: Arch) {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -73,6 +75,8 @@ pub(crate) fn inner_prods<const N: usize>(
 /// Dispatches to AVX2 on x86 or NEON on aarch64, with scalar fallback.
 ///
 /// Below AVX2, upstream x86 RTCD runs `pitch_xcorr_sse` with the SSE kernels.
+///
+/// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[inline(always)]
 pub(crate) fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
     #[cfg(target_arch = "aarch64")]
@@ -120,6 +124,8 @@ fn pitch_xcorr_sse(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Ar
 
 /// SIMD-accelerated constant-coefficient comb filter.
 /// Dispatches to SSE on x86, with scalar fallback.
+///
+/// Upstream C: celt/pitch.h:comb_filter_const
 #[inline(always)]
 pub fn comb_filter_const(
     y: &mut [f32],
@@ -146,6 +152,8 @@ pub fn comb_filter_const(
 
 /// SIMD-accelerated constant-coefficient in-place comb filter.
 /// Dispatches to SSE on x86, with scalar fallback.
+///
+/// Upstream C: celt/pitch.h:comb_filter_const
 #[inline(always)]
 pub fn comb_filter_const_inplace(
     buf: &mut [f32],
@@ -170,6 +178,8 @@ pub fn comb_filter_const_inplace(
 
 /// SIMD-accelerated conversion of samples to 16 bits.
 /// Dispatches to SSE2 on x86 or NEON on aarch64, with scalar fallback.
+///
+/// Upstream C: celt/mathops.h:celt_float2int16
 #[inline(always)]
 pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
     #[cfg(target_arch = "aarch64")]
@@ -193,6 +203,8 @@ pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
 /// Runs the PVQ search in caller-provided scratch.
 ///
 /// The SSE2 search pads its arrays to `n + 3` values, so it handles every `n`, as C does.
+///
+/// Upstream C: celt/vq.h:op_pvq_search
 #[inline(always)]
 pub(crate) fn pvq_search(
     x: &mut [f32],

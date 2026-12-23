@@ -33,7 +33,8 @@ fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
 }
 
 /// NEON implementation of `xcorr_kernel`.
-/// Port of `celt/arm/celt_neon_intr.c:xcorr_kernel_neon_float`.
+///
+/// Upstream C: celt/arm/celt_neon_intr.c:xcorr_kernel_neon_float
 #[target_feature(enable = "neon")]
 pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
     // The loads below reach x[len - 1] and y[len + 2]; the final-element load needs len > 0.
@@ -123,7 +124,9 @@ pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
 }
 
 /// NEON implementation of `inner_prods`.
-/// Port of `celt/arm/pitch_neon_intr.c:celt_inner_prod_neon` and `dual_inner_prod_neon`.
+///
+/// Upstream C: celt/arm/pitch_neon_intr.c:celt_inner_prod_neon
+/// Upstream C: celt/arm/pitch_neon_intr.c:dual_inner_prod_neon
 #[target_feature(enable = "neon")]
 #[must_use]
 pub(crate) fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
@@ -148,6 +151,8 @@ pub(crate) fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: 
 
 /// NEON implementation of `pitch_xcorr`.
 /// Processes 4 correlations at a time using `xcorr_kernel_neon`.
+///
+/// Upstream C: celt/arm/celt_neon_intr.c:celt_pitch_xcorr_float_neon
 #[target_feature(enable = "neon")]
 pub(crate) fn pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
@@ -171,7 +176,8 @@ pub(crate) fn pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
 }
 
 /// NEON implementation of `float2int16_slice`.
-/// Port of `celt/arm/celt_neon_intr.c:celt_float2int16_neon`.
+///
+/// Upstream C: celt/arm/celt_neon_intr.c:celt_float2int16_neon
 #[target_feature(enable = "neon")]
 pub(crate) fn float2int16_slice_neon(input: &[f32], output: &mut [i16]) {
     let convert = |x: float32x4_t| vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(x, SIG_SCALE)));

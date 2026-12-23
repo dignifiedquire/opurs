@@ -22,16 +22,23 @@ use crate::celt::{
     range_coder::{BITRES, EcCtx, ec_dec_bit_logp, ec_dec_uint, ec_enc_bit_logp, ec_enc_uint},
 };
 
+/// Upstream C: celt/rate.h:FINE_OFFSET
 const FINE_OFFSET: i32 = 21;
+/// Upstream C: celt/rate.h:MAX_FINE_BITS
 pub(crate) const MAX_FINE_BITS: i32 = 8;
+/// Upstream C: celt/rate.h:QTHETA_OFFSET_TWOPHASE
 pub(crate) const QTHETA_OFFSET_TWOPHASE: i32 = 16;
+/// Upstream C: celt/rate.h:QTHETA_OFFSET
 pub(crate) const QTHETA_OFFSET: i32 = 4;
+/// Upstream C: celt/rate.c:ALLOC_STEPS
 const ALLOC_STEPS: i32 = 6;
 
+/// Upstream C: celt/rate.c:LOG2_FRAC_TABLE
 const LOG2_FRAC_TABLE: [u8; 24] = [
     0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37,
 ];
 
+/// Upstream C: celt/celt.h:trim_icdf
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 
 /// Upstream C: celt/rate.h:get_pulses
@@ -523,10 +530,13 @@ pub(crate) fn compute_allocation(
 // QEXT extra allocation — depth-based bit allocation for extended bands
 // ---------------------------------------------------------------------------
 
+/// Upstream C: celt/rate.c:last_zero
 #[cfg(feature = "qext")]
 const LAST_ZERO: [u8; 3] = [64, 50, 0];
+/// Upstream C: celt/rate.c:last_cap
 #[cfg(feature = "qext")]
 const LAST_CAP: [u8; 3] = [110, 60, 0];
+/// Upstream C: celt/rate.c:last_other
 #[cfg(feature = "qext")]
 const LAST_OTHER: [u8; 4] = [120, 112, 70, 0];
 

@@ -41,6 +41,7 @@ use crate::{
     error::Error,
 };
 
+/// Upstream C: celt/celt_decoder.c:DECODE_BUFFER_SIZE
 pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
 
 /// Scratch values the concealment's excitation filters need. The windowed autocorrelation and the
@@ -58,24 +59,32 @@ const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > PLC_FILTER
     PLC_FILTER_SCRATCH_SIZE
 };
 
+/// Upstream C: celt/celt.h:fromOpusTable
 const FROM_OPUS_TABLE: [u8; 16] = [
     0x80, 0x88, 0x90, 0x98, 0x40, 0x48, 0x50, 0x58, 0x20, 0x28, 0x30, 0x38, 0x00, 0x08, 0x10, 0x18,
 ];
 
+/// Upstream C: celt/celt_decoder.c:FRAME_NONE
 const FRAME_NONE: i32 = 0;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_NORMAL
 const FRAME_NORMAL: i32 = 1;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_PLC_NOISE
 pub(crate) const FRAME_PLC_NOISE: i32 = 2;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_PLC_PERIODIC
 pub(crate) const FRAME_PLC_PERIODIC: i32 = 3;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_PLC_NEURAL
 #[cfg(feature = "deep-plc")]
 pub(crate) const FRAME_PLC_NEURAL: i32 = 4;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_DRED
 #[cfg(feature = "deep-plc")]
 pub(crate) const FRAME_DRED: i32 = 5;
 
+/// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct Decoder {
@@ -148,6 +157,7 @@ fn spectrum_len(mode: &CustomMode) -> usize {
     ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
 }
 
+/// Upstream C: celt/celt.h:fromOpus
 #[inline]
 fn from_opus_header_byte(c: u8) -> Option<u8> {
     if c < 0x80 {

@@ -13,9 +13,13 @@ pub(crate) const VERY_SMALL: f32 = 1e-30;
 /// Upstream C: celt/arch.h:Q15ONE
 pub(crate) const Q15ONE: f32 = 1.0;
 
+/// Upstream C: celt/mathops.h:cA
 const C_A: f32 = 0.43157974f32;
+/// Upstream C: celt/mathops.h:cB
 const C_B: f32 = 0.678_484_f32;
+/// Upstream C: celt/mathops.h:cC
 const C_C: f32 = 0.08595542f32;
+/// Upstream C: celt/mathops.h:cE
 const C_E: f32 = PI / 2_f32;
 
 /// Upstream C: celt/mathops.h:fast_atan2f
