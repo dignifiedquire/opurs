@@ -143,7 +143,7 @@ fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
 // 4-wide approximation (with FMA + vrecpe), and extract lane 0. This gives
 // different results than the scalar code due to FMA and approximate reciprocal.
 
-/// Scalar lpcnet_exp via NEON exp4_approx.
+/// Scalar exp via NEON `exp4_approx`.
 /// Port of `vec_neon.h:lpcnet_exp` (NEON override).
 #[target_feature(enable = "neon")]
 pub(super) fn exp_approx_neon(x: f32) -> f32 {
@@ -209,7 +209,7 @@ pub(super) fn softmax_neon(y: &mut [f32], x: &[f32]) {
     for (x4, y4) in xs.by_ref().zip(ys.by_ref()) {
         st1q_f32(y4, 0, exp4_approx(ld1q_f32(x4, 0)));
     }
-    // Scalar tail: use NEON lpcnet_exp for consistency
+    // Scalar tail: use `exp_approx_neon` for consistency
     for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
         *yi = exp_approx_neon(xi);
     }

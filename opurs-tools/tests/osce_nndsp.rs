@@ -470,7 +470,7 @@ fn test_compute_linear_lace_af1_kernel() {
     let mut prng = Prng::new(SEED);
     let input: Vec<f32> = (0..nb_inputs).map(|_| prng.next_float() * 0.1).collect();
 
-    // Run Rust compute_linear
+    // Run `LinearLayer::compute`
     let mut rust_out = vec![0.0f32; nb_outputs];
     lace.layers.af1_kernel.compute(&mut rust_out, &input, arch);
 

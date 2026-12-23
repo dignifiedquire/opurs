@@ -634,10 +634,11 @@ fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
 }
 
 /// Emulated dpbusds: unsigned*signed dot product and accumulate.
-/// Port of `vec_avx.h:opus_mm256_dpbusds_epi32` (AVX2 path).
 ///
 /// Computes: for each group of 4 bytes in a (unsigned) and b (signed),
 /// sum(a[k]*b[k]) and accumulate into src (i32x8).
+///
+/// Upstream C: dnn/vec_avx.h:opus_mm256_dpbusds_epi32
 #[inline]
 #[target_feature(enable = "avx2")]
 fn dpbusds_avx2(src: __m256i, a: __m256i, b: __m256i) -> __m256i {

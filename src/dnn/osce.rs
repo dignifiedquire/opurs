@@ -392,8 +392,6 @@ impl Default for OsceState {
     }
 }
 
-// ========== Reset ==========
-
 /// A debug output file, created on its first use.
 #[cfg(feature = "osce-dump-debug")]
 type DebugDump = LazyLock<io::Result<File>>;

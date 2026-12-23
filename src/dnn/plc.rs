@@ -137,8 +137,11 @@ impl PlcModel {
     }
 }
 
-// --- PLCNet state (GRU states for the PLC model) ---
+// --- PLC model state ---
 
+/// GRU states of the PLC model.
+///
+/// Upstream C: dnn/lpcnet_private.h:PLCNetState
 #[derive(Clone)]
 struct PlcModelState {
     gru1_state: [f32; PLC_GRU1_STATE_SIZE],
@@ -315,6 +318,8 @@ impl PlcState {
     }
 
     /// Compute PLC prediction from features.
+    ///
+    /// Upstream C: dnn/lpcnet_plc.c:compute_plc_pred
     fn predict_features(&mut self, out: &mut [f32], input: &[f32], arch: Arch) {
         debug_assert!(self.loaded);
         let mut tmp = [0.0f32; PLC_DENSE_IN_OUT_SIZE];
@@ -346,6 +351,8 @@ impl PlcState {
     /// Try to get FEC features, or fall back to prediction.
     ///
     /// Returns true if FEC was available.
+    ///
+    /// Upstream C: dnn/lpcnet_plc.c:get_fec_or_pred
     fn read_fec_or_predict(&mut self, out: &mut [f32], arch: Arch) -> bool {
         if self.fec_read_pos != self.fec_fill_pos && self.fec_skip == 0 {
             out[..NB_FEATURES].copy_from_slice(&self.fec[self.fec_read_pos][..NB_FEATURES]);

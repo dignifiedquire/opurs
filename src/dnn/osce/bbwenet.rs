@@ -363,7 +363,7 @@ impl BbweNetState {
 
     /// Process frames through BBWENet signal path.
     ///
-    /// Pipeline: AF1 → upsamp_2x → TDShape1 → AF2 → interpol_3_2 → TDShape2 → AF3
+    /// Pipeline: AF1 → `upsample_2x` → TDShape1 → AF2 → `interpolate_3_2` → TDShape2 → AF3
     ///
     /// Upstream C: dnn/osce.c:bbwenet_process_frames
     pub(super) fn process_frames(

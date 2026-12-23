@@ -660,6 +660,8 @@ impl Default for RdovaeEncState {
 }
 
 /// Conditionally initialize conv state on first use.
+///
+/// Upstream C: dnn/dred_rdovae_enc.c:conv1_cond_init
 fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
     if !*init {
         for i in 0..dilation {

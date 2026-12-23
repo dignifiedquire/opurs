@@ -311,8 +311,6 @@ impl Default for FeatureExtractor {
     }
 }
 
-// --- Frame analysis ---
-
 /// Pre-emphasis filter.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:preemphasis
@@ -342,6 +340,7 @@ fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 
     mem[1] = mem1;
 }
 
+/// Upstream C: dnn/lpcnet_enc.c:celt_log10
 #[allow(
     clippy::approx_constant,
     clippy::excessive_precision,

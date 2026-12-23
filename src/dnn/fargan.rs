@@ -754,6 +754,7 @@ fn pitch_period(features: &[f32]) -> i32 {
 
 // --- De-emphasis ---
 
+/// Upstream C: dnn/fargan.c:fargan_deemphasis
 fn deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
     for sample in pcm.iter_mut().take(FARGAN_SUBFRAME_SIZE) {
         *sample += FARGAN_DEEMPHASIS * *deemph_mem;
