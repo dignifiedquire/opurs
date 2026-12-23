@@ -7,7 +7,7 @@ use std::cmp;
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::double_to_int;
 #[cfg(feature = "deep-plc")]
-use crate::dnn::plc::{PlcState, lpcnet_plc_conceal, lpcnet_plc_update};
+use crate::dnn::plc::PlcState;
 use crate::{
     arch::Arch,
     silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
@@ -86,7 +86,7 @@ pub(crate) fn silk_plc(
             {
                 let subfr_length = ps_dec.subfr_length;
                 for k in (0..ps_dec.nb_subfr).step_by(2) {
-                    lpcnet_plc_update(lpcnet, &frame[k * subfr_length..(k + 2) * subfr_length]);
+                    lpcnet.update(&frame[k * subfr_length..(k + 2) * subfr_length]);
                 }
             }
         }
@@ -413,11 +413,7 @@ fn silk_plc_conceal(
             if run_deep_plc {
                 let subfr_length = ps_dec.subfr_length;
                 for k in (0..ps_dec.nb_subfr).step_by(2) {
-                    lpcnet_plc_conceal(
-                        lpcnet,
-                        &mut frame[k * subfr_length..(k + 2) * subfr_length],
-                        _arch,
-                    );
+                    lpcnet.conceal(&mut frame[k * subfr_length..(k + 2) * subfr_length], _arch);
                 }
                 // Reconstruct LPC state from neural PLC output so that
                 // the traditional PLC state stays consistent.
@@ -431,7 +427,7 @@ fn silk_plc_conceal(
             } else {
                 let subfr_length = ps_dec.subfr_length;
                 for k in (0..ps_dec.nb_subfr).step_by(2) {
-                    lpcnet_plc_update(lpcnet, &frame[k * subfr_length..(k + 2) * subfr_length]);
+                    lpcnet.update(&frame[k * subfr_length..(k + 2) * subfr_length]);
                 }
             }
         }

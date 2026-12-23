@@ -3,7 +3,7 @@
 //! Upstream c: `silk/init_decoder.c`
 
 #[cfg(feature = "osce")]
-use crate::dnn::osce::{OSCE_DEFAULT_METHOD, OsceBweState, OsceState, osce_reset};
+use crate::dnn::osce::{OSCE_DEFAULT_METHOD, OsceBweState, OsceState};
 use crate::{
     arch::{Arch, opus_select_arch},
     silk::{
@@ -54,7 +54,7 @@ pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) -> i32 {
     dec.s_plc = silk_PLC_struct::default();
     #[cfg(feature = "osce")]
     {
-        osce_reset(&mut dec.osce, OSCE_DEFAULT_METHOD);
+        dec.osce.reset(OSCE_DEFAULT_METHOD);
     }
 
     silk_cng_reset(dec);

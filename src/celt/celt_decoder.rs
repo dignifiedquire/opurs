@@ -11,10 +11,7 @@ use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 #[cfg(feature = "qext")]
 use crate::celt::{modes::data_96000::NB_QEXT_BANDS, rate::clt_compute_extra_allocation};
 #[cfg(feature = "deep-plc")]
-use crate::dnn::{
-    plc::{PlcState, lpcnet_plc_conceal, lpcnet_plc_update},
-    spectrum::FRAME_SIZE,
-};
+use crate::dnn::{plc::PlcState, spectrum::FRAME_SIZE};
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
@@ -894,7 +891,7 @@ fn update_plc_state(
     let fec_read_pos = lpcnet.fec_read_pos;
     let fec_skip = lpcnet.fec_skip;
     for frame in buf16k.chunks_exact(FRAME_SIZE) {
-        lpcnet_plc_update(lpcnet, frame);
+        lpcnet.update(frame);
     }
     lpcnet.fec_read_pos = fec_read_pos;
     lpcnet.fec_skip = fec_skip;
@@ -1318,7 +1315,7 @@ fn celt_decode_lost(
             }
             while st.plc_fill < samples_needed16k {
                 let fill = st.plc_fill;
-                lpcnet_plc_conceal(lpcnet, &mut st.plc_pcm[fill..fill + FRAME_SIZE], st.arch);
+                lpcnet.conceal(&mut st.plc_pcm[fill..fill + FRAME_SIZE], st.arch);
                 st.plc_fill += FRAME_SIZE;
             }
             let buf = &mut st.decode_mem[..chan_stride];

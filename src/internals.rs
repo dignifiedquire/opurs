@@ -7,7 +7,7 @@ pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::{
     config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
-    encoder::{DredEncoder, dred_compute_latents, dred_encode_silk_frame},
+    encoder::DredEncoder,
     rdovae_dec::RdovaeDec,
     rdovae_enc::RdovaeEnc,
 };
@@ -25,12 +25,11 @@ pub use crate::dnn::weights::builtin_weights;
 pub use crate::dnn::{
     adaptive_filter::{
         ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG, ADACONV_MAX_KERNEL_SIZE,
-        AdaCombState, AdaConvState, AdaShapeState, adacomb_process_frame, adaconv_process_frame,
-        adashape_process_frame, compute_overlap_window, scale_kernel,
+        AdaCombState, AdaConvState, AdaShapeState, compute_overlap_window, scale_kernel,
     },
     osce::{
         OsceBweState, OsceModel,
-        features::{OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, osce_bwe_calculate_features},
+        features::{OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN},
         lace::{
             LACE_AF1_FILTER_GAIN_A, LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS,
             LACE_AF1_KERNEL_SIZE, LACE_AF1_LEFT_PADDING, LACE_AF1_OUT_CHANNELS,
@@ -49,14 +48,11 @@ pub use crate::dnn::{
             NOLACE_COND_DIM, NOLACE_FRAME_SIZE, NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K,
             NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLace,
         },
-        osce_bwe_reset, osce_load_models, osce_load_models_from_arrays,
     },
 };
 #[cfg(feature = "deep-plc")]
 pub use crate::dnn::{
-    fargan::{
-        FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, fargan_cont, fargan_synthesize_int,
-    },
+    fargan::{FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState},
     features::FeatureExtractor,
     kernels::{
         SparseIndex, cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar,
@@ -66,10 +62,10 @@ pub use crate::dnn::{
     layers::{
         ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,
         ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
-        compute_conv2d, compute_generic_dense, compute_gru, compute_linear,
+        compute_gru,
     },
-    pitchdnn::{NB_XCORR_FEATURES, PitchDnn, PitchDnnState, compute_pitchdnn},
-    plc::{PlcModel, PlcState, lpcnet_plc_conceal, lpcnet_plc_update},
+    pitchdnn::{NB_XCORR_FEATURES, PitchDnn, PitchDnnState},
+    plc::{PlcModel, PlcState},
     spectrum::NB_FEATURES,
     weights::{
         WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,

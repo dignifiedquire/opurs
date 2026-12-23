@@ -384,14 +384,14 @@ impl FarganState {
             last_period: 0,
             skip_cat: vec![0.0; SIG_NET_SKIP_CAT_SIZE],
         };
-        let _ = st.init_state();
+        let _ = st.reset_and_load_builtin();
         st
     }
 
     /// Initialize state like upstream `fargan_init` (including builtin auto-load when enabled).
     ///
     /// Upstream C: dnn/fargan.c:fargan_init
-    pub fn init_state(&mut self) -> bool {
+    pub fn reset_and_load_builtin(&mut self) -> bool {
         self.reset();
         #[cfg(feature = "builtin-weights")]
         {
@@ -412,7 +412,7 @@ impl FarganState {
     /// Initialize model from parsed weight arrays.
     ///
     /// Upstream C: dnn/fargan_data.c:init_fargan
-    pub fn init(&mut self, arrays: &[WeightArray]) -> bool {
+    pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match Fargan::from_weights(arrays) {
             Some(model) => {
                 self.model = Arc::new(model);
@@ -430,11 +430,11 @@ impl FarganState {
         not(feature = "internals"),
         allow(dead_code, reason = "used through `internals`")
     )]
-    pub fn load_model(&mut self, data: &[u8]) -> bool {
+    pub fn load_blob(&mut self, data: &[u8]) -> bool {
         let Some(arrays) = parse_weights(data) else {
             return false;
         };
-        self.init(&arrays)
+        self.load_model(&arrays)
     }
 
     /// Reset state without reloading model.
@@ -466,54 +466,41 @@ fn pitch_period(features: &[f32]) -> i32 {
     }
 }
 
-/// Compute conditioning vector from features and pitch period.
-///
-/// Upstream C: dnn/fargan.c:compute_fargan_cond
-fn compute_fargan_cond(
-    st: &mut FarganState,
-    cond: &mut [f32],
-    features: &[f32],
-    period: i32,
-    arch: Arch,
-) {
-    let model = &st.model;
+impl FarganState {
+    /// Compute conditioning vector from features and pitch period.
+    ///
+    /// Upstream C: dnn/fargan.c:compute_fargan_cond
+    fn compute_cond(&mut self, cond: &mut [f32], features: &[f32], period: i32, arch: Arch) {
+        let model = &self.model;
 
-    // Build input: features + pitch embedding
-    let mut dense_in = [0.0f32; NB_FEATURES + COND_NET_PEMBED_OUT_SIZE];
-    dense_in[..NB_FEATURES].copy_from_slice(&features[..NB_FEATURES]);
-    let embed_idx = (period - 32).clamp(0, 223) as usize;
-    let embed_start = embed_idx * COND_NET_PEMBED_OUT_SIZE;
-    let embed_end = embed_start + COND_NET_PEMBED_OUT_SIZE;
-    dense_in[NB_FEATURES..NB_FEATURES + COND_NET_PEMBED_OUT_SIZE]
-        .copy_from_slice(&model.cond_net_pembed.float_weights[embed_start..embed_end]);
+        // Build input: features + pitch embedding
+        let mut dense_in = [0.0f32; NB_FEATURES + COND_NET_PEMBED_OUT_SIZE];
+        dense_in[..NB_FEATURES].copy_from_slice(&features[..NB_FEATURES]);
+        let embed_idx = (period - 32).clamp(0, 223) as usize;
+        let embed_start = embed_idx * COND_NET_PEMBED_OUT_SIZE;
+        let embed_end = embed_start + COND_NET_PEMBED_OUT_SIZE;
+        dense_in[NB_FEATURES..NB_FEATURES + COND_NET_PEMBED_OUT_SIZE]
+            .copy_from_slice(&model.cond_net_pembed.float_weights[embed_start..embed_end]);
 
-    let mut conv1_in = [0.0f32; COND_NET_FCONV1_IN_SIZE];
-    compute_generic_dense(
-        &model.cond_net_fdense1,
-        &mut conv1_in,
-        &dense_in,
-        ACTIVATION_TANH,
-        arch,
-    );
+        let mut conv1_in = [0.0f32; COND_NET_FCONV1_IN_SIZE];
+        model
+            .cond_net_fdense1
+            .compute_dense(&mut conv1_in, &dense_in, ACTIVATION_TANH, arch);
 
-    let mut fdense2_in = [0.0f32; COND_NET_FCONV1_OUT_SIZE];
-    compute_generic_conv1d(
-        &model.cond_net_fconv1,
-        &mut fdense2_in,
-        &mut st.cond_conv1_state,
-        &conv1_in,
-        COND_NET_FCONV1_IN_SIZE,
-        ACTIVATION_TANH,
-        arch,
-    );
+        let mut fdense2_in = [0.0f32; COND_NET_FCONV1_OUT_SIZE];
+        model.cond_net_fconv1.compute_conv1d(
+            &mut fdense2_in,
+            &mut self.cond_conv1_state,
+            &conv1_in,
+            COND_NET_FCONV1_IN_SIZE,
+            ACTIVATION_TANH,
+            arch,
+        );
 
-    compute_generic_dense(
-        &model.cond_net_fdense2,
-        cond,
-        &fdense2_in,
-        ACTIVATION_TANH,
-        arch,
-    );
+        model
+            .cond_net_fdense2
+            .compute_dense(cond, &fdense2_in, ACTIVATION_TANH, arch);
+    }
 }
 
 // --- De-emphasis ---
@@ -527,281 +514,262 @@ fn deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
 
 // --- Signal network subframe ---
 
-/// Run signal network for one subframe (40 samples).
-///
-/// Upstream C: dnn/fargan.c:run_fargan_subframe
-fn run_fargan_subframe(
-    st: &mut FarganState,
-    pcm: &mut [f32],
-    cond: &[f32],
-    period: i32,
-    arch: Arch,
-) {
-    debug_assert!(st.cont_initialized);
-    let model = &st.model;
+impl FarganState {
+    /// Run signal network for one subframe (40 samples).
+    ///
+    /// Upstream C: dnn/fargan.c:run_fargan_subframe
+    fn synthesize_subframe(&mut self, pcm: &mut [f32], cond: &[f32], period: i32, arch: Arch) {
+        debug_assert!(self.cont_initialized);
+        let model = &self.model;
 
-    // Gain from conditioning
-    let mut gain = [0.0f32; 1];
-    compute_generic_dense(
-        &model.sig_net_cond_gain_dense,
-        &mut gain,
-        cond,
-        ACTIVATION_LINEAR,
-        arch,
-    );
-    // C: gain = exp(gain) — float promoted to double, result truncated to float.
-    let gain = (gain[0] as f64).exp() as f32;
-    let gain_1 = 1.0 / (1e-5 + gain);
+        // Gain from conditioning
+        let mut gain = [0.0f32; 1];
+        model
+            .sig_net_cond_gain_dense
+            .compute_dense(&mut gain, cond, ACTIVATION_LINEAR, arch);
+        // C: gain = exp(gain) — float promoted to double, result truncated to float.
+        let gain = (gain[0] as f64).exp() as f32;
+        let gain_1 = 1.0 / (1e-5 + gain);
 
-    // Build pitch prediction and previous samples
-    let mut pred = [0.0f32; FARGAN_SUBFRAME_SIZE + 4];
-    let mut pos = PITCH_MAX_PERIOD as i32 - period - 2;
-    for pred_i in pred.iter_mut().take(FARGAN_SUBFRAME_SIZE + 4) {
-        let p = pos.max(0) as usize;
-        *pred_i = (gain_1 * st.pitch_buf[p]).clamp(-1.0, 1.0);
-        pos += 1;
-        if pos == PITCH_MAX_PERIOD as i32 {
-            pos -= period;
+        // Build pitch prediction and previous samples
+        let mut pred = [0.0f32; FARGAN_SUBFRAME_SIZE + 4];
+        let mut pos = PITCH_MAX_PERIOD as i32 - period - 2;
+        for pred_i in pred.iter_mut().take(FARGAN_SUBFRAME_SIZE + 4) {
+            let p = pos.max(0) as usize;
+            *pred_i = (gain_1 * self.pitch_buf[p]).clamp(-1.0, 1.0);
+            pos += 1;
+            if pos == PITCH_MAX_PERIOD as i32 {
+                pos -= period;
+            }
         }
-    }
 
-    let mut prev = [0.0f32; FARGAN_SUBFRAME_SIZE];
-    for (i, prev_i) in prev.iter_mut().enumerate().take(FARGAN_SUBFRAME_SIZE) {
-        *prev_i =
-            (gain_1 * st.pitch_buf[PITCH_MAX_PERIOD - FARGAN_SUBFRAME_SIZE + i]).clamp(-1.0, 1.0);
-    }
+        let mut prev = [0.0f32; FARGAN_SUBFRAME_SIZE];
+        for (i, prev_i) in prev.iter_mut().enumerate().take(FARGAN_SUBFRAME_SIZE) {
+            *prev_i = (gain_1 * self.pitch_buf[PITCH_MAX_PERIOD - FARGAN_SUBFRAME_SIZE + i])
+                .clamp(-1.0, 1.0);
+        }
 
-    // Build fwc0 input: cond + pred + prev
-    let mut fwc0_in = [0.0f32; SIG_NET_INPUT_SIZE];
-    fwc0_in[..FARGAN_COND_SIZE].copy_from_slice(&cond[..FARGAN_COND_SIZE]);
-    fwc0_in[FARGAN_COND_SIZE..FARGAN_COND_SIZE + FARGAN_SUBFRAME_SIZE + 4].copy_from_slice(&pred);
-    fwc0_in[FARGAN_COND_SIZE + FARGAN_SUBFRAME_SIZE + 4..].copy_from_slice(&prev);
+        // Build fwc0 input: cond + pred + prev
+        let mut fwc0_in = [0.0f32; SIG_NET_INPUT_SIZE];
+        fwc0_in[..FARGAN_COND_SIZE].copy_from_slice(&cond[..FARGAN_COND_SIZE]);
+        fwc0_in[FARGAN_COND_SIZE..FARGAN_COND_SIZE + FARGAN_SUBFRAME_SIZE + 4]
+            .copy_from_slice(&pred);
+        fwc0_in[FARGAN_COND_SIZE + FARGAN_SUBFRAME_SIZE + 4..].copy_from_slice(&prev);
 
-    // FWC0 conv + GLU
-    let mut gru1_in = [0.0f32; SIG_NET_FWC0_CONV_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
-    compute_generic_conv1d(
-        &model.sig_net_fwc0_conv,
-        &mut gru1_in,
-        &mut st.fwc0_mem,
-        &fwc0_in,
-        SIG_NET_INPUT_SIZE,
-        ACTIVATION_TANH,
-        arch,
-    );
-    let gru1_in_glu = gru1_in;
-    compute_glu(
-        &model.sig_net_fwc0_glu_gate,
-        &mut gru1_in[..SIG_NET_FWC0_CONV_OUT_SIZE],
-        &gru1_in_glu[..SIG_NET_FWC0_CONV_OUT_SIZE],
-        arch,
-    );
-
-    // Pitch gate
-    let mut pitch_gate = [0.0f32; 4];
-    compute_generic_dense(
-        &model.sig_net_gain_dense_out,
-        &mut pitch_gate,
-        &gru1_in,
-        ACTIVATION_SIGMOID,
-        arch,
-    );
-
-    // GRU1
-    for i in 0..FARGAN_SUBFRAME_SIZE {
-        gru1_in[SIG_NET_FWC0_CONV_OUT_SIZE + i] = pitch_gate[0] * pred[i + 2]; // SIG_NET_FWC0_GLU_GATE_OUT_SIZE == SIG_NET_FWC0_CONV_OUT_SIZE
-    }
-    gru1_in[SIG_NET_FWC0_CONV_OUT_SIZE + FARGAN_SUBFRAME_SIZE
-        ..SIG_NET_FWC0_CONV_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
-        .copy_from_slice(&prev);
-    compute_gru(
-        &model.sig_net_gru1_input,
-        &model.sig_net_gru1_recurrent,
-        &mut st.gru1_state,
-        &gru1_in,
-        arch,
-    );
-
-    let mut gru2_in = [0.0f32; SIG_NET_GRU1_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
-    compute_glu(
-        &model.sig_net_gru1_glu_gate,
-        &mut gru2_in[..SIG_NET_GRU1_OUT_SIZE],
-        &st.gru1_state,
-        arch,
-    );
-
-    // GRU2
-    for i in 0..FARGAN_SUBFRAME_SIZE {
-        gru2_in[SIG_NET_GRU1_OUT_SIZE + i] = pitch_gate[1] * pred[i + 2];
-    }
-    gru2_in[SIG_NET_GRU1_OUT_SIZE + FARGAN_SUBFRAME_SIZE
-        ..SIG_NET_GRU1_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
-        .copy_from_slice(&prev);
-    compute_gru(
-        &model.sig_net_gru2_input,
-        &model.sig_net_gru2_recurrent,
-        &mut st.gru2_state,
-        &gru2_in,
-        arch,
-    );
-
-    let mut gru3_in = [0.0f32; SIG_NET_GRU2_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
-    compute_glu(
-        &model.sig_net_gru2_glu_gate,
-        &mut gru3_in[..SIG_NET_GRU2_OUT_SIZE],
-        &st.gru2_state,
-        arch,
-    );
-
-    // GRU3
-    for i in 0..FARGAN_SUBFRAME_SIZE {
-        gru3_in[SIG_NET_GRU2_OUT_SIZE + i] = pitch_gate[2] * pred[i + 2];
-    }
-    gru3_in[SIG_NET_GRU2_OUT_SIZE + FARGAN_SUBFRAME_SIZE
-        ..SIG_NET_GRU2_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
-        .copy_from_slice(&prev);
-    compute_gru(
-        &model.sig_net_gru3_input,
-        &model.sig_net_gru3_recurrent,
-        &mut st.gru3_state,
-        &gru3_in,
-        arch,
-    );
-
-    // Skip connections: cat(gru1_glu, gru2_glu, gru3_glu, fwc0_glu, pitch_gate*pred, prev),
-    // every value written below.
-    let skip_cat = &mut st.skip_cat;
-    skip_cat[..SIG_NET_GRU1_OUT_SIZE].copy_from_slice(&gru2_in[..SIG_NET_GRU1_OUT_SIZE]);
-    skip_cat[SIG_NET_GRU1_OUT_SIZE..SIG_NET_GRU1_OUT_SIZE + SIG_NET_GRU2_OUT_SIZE]
-        .copy_from_slice(&gru3_in[..SIG_NET_GRU2_OUT_SIZE]);
-
-    let gru3_glu_start = SIG_NET_GRU1_OUT_SIZE + SIG_NET_GRU2_OUT_SIZE;
-    compute_glu(
-        &model.sig_net_gru3_glu_gate,
-        &mut skip_cat[gru3_glu_start..gru3_glu_start + SIG_NET_GRU3_OUT_SIZE],
-        &st.gru3_state,
-        arch,
-    );
-
-    let fwc0_start = gru3_glu_start + SIG_NET_GRU3_OUT_SIZE;
-    skip_cat[fwc0_start..fwc0_start + SIG_NET_FWC0_CONV_OUT_SIZE]
-        .copy_from_slice(&gru1_in[..SIG_NET_FWC0_CONV_OUT_SIZE]);
-    let pred_start = fwc0_start + SIG_NET_FWC0_CONV_OUT_SIZE;
-    for i in 0..FARGAN_SUBFRAME_SIZE {
-        skip_cat[pred_start + i] = pitch_gate[3] * pred[i + 2];
-    }
-    skip_cat[pred_start + FARGAN_SUBFRAME_SIZE..pred_start + 2 * FARGAN_SUBFRAME_SIZE]
-        .copy_from_slice(&prev);
-
-    // Skip dense + GLU
-    let mut skip_out = [0.0f32; SIG_NET_SKIP_DENSE_OUT_SIZE];
-    compute_generic_dense(
-        &model.sig_net_skip_dense,
-        &mut skip_out,
-        skip_cat,
-        ACTIVATION_TANH,
-        arch,
-    );
-    let skip_tmp = skip_out;
-    compute_glu(&model.sig_net_skip_glu_gate, &mut skip_out, &skip_tmp, arch);
-
-    // Final output
-    compute_generic_dense(
-        &model.sig_net_sig_dense_out,
-        pcm,
-        &skip_out,
-        ACTIVATION_TANH,
-        arch,
-    );
-    for sample in pcm.iter_mut().take(FARGAN_SUBFRAME_SIZE) {
-        *sample *= gain;
-    }
-
-    // Update pitch buffer
-    st.pitch_buf.copy_within(FARGAN_SUBFRAME_SIZE.., 0);
-    st.pitch_buf[PITCH_MAX_PERIOD - FARGAN_SUBFRAME_SIZE..]
-        .copy_from_slice(&pcm[..FARGAN_SUBFRAME_SIZE]);
-
-    deemphasis(pcm, &mut st.deemph_mem);
-}
-
-/// Initialize FARGAN from continuation context (5 feature frames + PCM).
-///
-/// Upstream C: dnn/fargan.c:fargan_cont
-pub fn fargan_cont(st: &mut FarganState, pcm0: &[f32], features0: &[f32], arch: Arch) {
-    let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
-    let mut period = 0i32;
-
-    // Pre-load features (5 frames)
-    for i in 0..5 {
-        let features = &features0[i * NB_FEATURES..];
-        st.last_period = period;
-        period = pitch_period(features);
-        compute_fargan_cond(st, &mut cond, features, period, arch);
-    }
-
-    // Pre-emphasis on continuation PCM
-    let mut x0 = [0.0f32; FARGAN_CONT_SAMPLES];
-    x0[0] = 0.0;
-    for i in 1..FARGAN_CONT_SAMPLES {
-        x0[i] = pcm0[i] - FARGAN_DEEMPHASIS * pcm0[i - 1];
-    }
-
-    // Fill pitch buffer with last frame
-    st.pitch_buf[PITCH_MAX_PERIOD - FARGAN_FRAME_SIZE..].copy_from_slice(&x0[..FARGAN_FRAME_SIZE]);
-    st.cont_initialized = true;
-
-    // Run subframes with the real continuation data
-    for i in 0..FARGAN_NB_SUBFRAMES {
-        let mut dummy = [0.0f32; FARGAN_SUBFRAME_SIZE];
-        run_fargan_subframe(
-            st,
-            &mut dummy,
-            &cond[i * FARGAN_COND_SIZE..],
-            st.last_period,
+        // FWC0 conv + GLU
+        let mut gru1_in = [0.0f32; SIG_NET_FWC0_CONV_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
+        model.sig_net_fwc0_conv.compute_conv1d(
+            &mut gru1_in,
+            &mut self.fwc0_mem,
+            &fwc0_in,
+            SIG_NET_INPUT_SIZE,
+            ACTIVATION_TANH,
             arch,
         );
-        // Override pitch buffer with actual continuation data
-        st.pitch_buf[PITCH_MAX_PERIOD - FARGAN_SUBFRAME_SIZE..].copy_from_slice(
-            &x0[FARGAN_FRAME_SIZE + i * FARGAN_SUBFRAME_SIZE
-                ..FARGAN_FRAME_SIZE + (i + 1) * FARGAN_SUBFRAME_SIZE],
-        );
-    }
-    st.deemph_mem = pcm0[FARGAN_CONT_SAMPLES - 1];
-}
-
-/// Synthesize one frame (160 samples) of float PCM from features.
-///
-/// Upstream C: dnn/fargan.c:fargan_synthesize
-pub(crate) fn fargan_synthesize(
-    st: &mut FarganState,
-    pcm: &mut [f32],
-    features: &[f32],
-    arch: Arch,
-) {
-    debug_assert!(st.cont_initialized);
-    let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
-    let period = pitch_period(features);
-    compute_fargan_cond(st, &mut cond, features, period, arch);
-    for subframe in 0..FARGAN_NB_SUBFRAMES {
-        run_fargan_subframe(
-            st,
-            &mut pcm[subframe * FARGAN_SUBFRAME_SIZE..],
-            &cond[subframe * FARGAN_COND_SIZE..],
-            st.last_period,
+        let gru1_in_glu = gru1_in;
+        model.sig_net_fwc0_glu_gate.compute_glu(
+            &mut gru1_in[..SIG_NET_FWC0_CONV_OUT_SIZE],
+            &gru1_in_glu[..SIG_NET_FWC0_CONV_OUT_SIZE],
             arch,
         );
+
+        // Pitch gate
+        let mut pitch_gate = [0.0f32; 4];
+        model.sig_net_gain_dense_out.compute_dense(
+            &mut pitch_gate,
+            &gru1_in,
+            ACTIVATION_SIGMOID,
+            arch,
+        );
+
+        // GRU1
+        for i in 0..FARGAN_SUBFRAME_SIZE {
+            gru1_in[SIG_NET_FWC0_CONV_OUT_SIZE + i] = pitch_gate[0] * pred[i + 2]; // SIG_NET_FWC0_GLU_GATE_OUT_SIZE == SIG_NET_FWC0_CONV_OUT_SIZE
+        }
+        gru1_in[SIG_NET_FWC0_CONV_OUT_SIZE + FARGAN_SUBFRAME_SIZE
+            ..SIG_NET_FWC0_CONV_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
+            .copy_from_slice(&prev);
+        compute_gru(
+            &model.sig_net_gru1_input,
+            &model.sig_net_gru1_recurrent,
+            &mut self.gru1_state,
+            &gru1_in,
+            arch,
+        );
+
+        let mut gru2_in = [0.0f32; SIG_NET_GRU1_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
+        model.sig_net_gru1_glu_gate.compute_glu(
+            &mut gru2_in[..SIG_NET_GRU1_OUT_SIZE],
+            &self.gru1_state,
+            arch,
+        );
+
+        // GRU2
+        for i in 0..FARGAN_SUBFRAME_SIZE {
+            gru2_in[SIG_NET_GRU1_OUT_SIZE + i] = pitch_gate[1] * pred[i + 2];
+        }
+        gru2_in[SIG_NET_GRU1_OUT_SIZE + FARGAN_SUBFRAME_SIZE
+            ..SIG_NET_GRU1_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
+            .copy_from_slice(&prev);
+        compute_gru(
+            &model.sig_net_gru2_input,
+            &model.sig_net_gru2_recurrent,
+            &mut self.gru2_state,
+            &gru2_in,
+            arch,
+        );
+
+        let mut gru3_in = [0.0f32; SIG_NET_GRU2_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE];
+        model.sig_net_gru2_glu_gate.compute_glu(
+            &mut gru3_in[..SIG_NET_GRU2_OUT_SIZE],
+            &self.gru2_state,
+            arch,
+        );
+
+        // GRU3
+        for i in 0..FARGAN_SUBFRAME_SIZE {
+            gru3_in[SIG_NET_GRU2_OUT_SIZE + i] = pitch_gate[2] * pred[i + 2];
+        }
+        gru3_in[SIG_NET_GRU2_OUT_SIZE + FARGAN_SUBFRAME_SIZE
+            ..SIG_NET_GRU2_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
+            .copy_from_slice(&prev);
+        compute_gru(
+            &model.sig_net_gru3_input,
+            &model.sig_net_gru3_recurrent,
+            &mut self.gru3_state,
+            &gru3_in,
+            arch,
+        );
+
+        // Skip connections: cat(gru1_glu, gru2_glu, gru3_glu, fwc0_glu, pitch_gate*pred, prev),
+        // every value written below.
+        let skip_cat = &mut self.skip_cat;
+        skip_cat[..SIG_NET_GRU1_OUT_SIZE].copy_from_slice(&gru2_in[..SIG_NET_GRU1_OUT_SIZE]);
+        skip_cat[SIG_NET_GRU1_OUT_SIZE..SIG_NET_GRU1_OUT_SIZE + SIG_NET_GRU2_OUT_SIZE]
+            .copy_from_slice(&gru3_in[..SIG_NET_GRU2_OUT_SIZE]);
+
+        let gru3_glu_start = SIG_NET_GRU1_OUT_SIZE + SIG_NET_GRU2_OUT_SIZE;
+        model.sig_net_gru3_glu_gate.compute_glu(
+            &mut skip_cat[gru3_glu_start..gru3_glu_start + SIG_NET_GRU3_OUT_SIZE],
+            &self.gru3_state,
+            arch,
+        );
+
+        let fwc0_start = gru3_glu_start + SIG_NET_GRU3_OUT_SIZE;
+        skip_cat[fwc0_start..fwc0_start + SIG_NET_FWC0_CONV_OUT_SIZE]
+            .copy_from_slice(&gru1_in[..SIG_NET_FWC0_CONV_OUT_SIZE]);
+        let pred_start = fwc0_start + SIG_NET_FWC0_CONV_OUT_SIZE;
+        for i in 0..FARGAN_SUBFRAME_SIZE {
+            skip_cat[pred_start + i] = pitch_gate[3] * pred[i + 2];
+        }
+        skip_cat[pred_start + FARGAN_SUBFRAME_SIZE..pred_start + 2 * FARGAN_SUBFRAME_SIZE]
+            .copy_from_slice(&prev);
+
+        // Skip dense + GLU
+        let mut skip_out = [0.0f32; SIG_NET_SKIP_DENSE_OUT_SIZE];
+        model
+            .sig_net_skip_dense
+            .compute_dense(&mut skip_out, skip_cat, ACTIVATION_TANH, arch);
+        let skip_tmp = skip_out;
+        model
+            .sig_net_skip_glu_gate
+            .compute_glu(&mut skip_out, &skip_tmp, arch);
+
+        // Final output
+        model
+            .sig_net_sig_dense_out
+            .compute_dense(pcm, &skip_out, ACTIVATION_TANH, arch);
+        for sample in pcm.iter_mut().take(FARGAN_SUBFRAME_SIZE) {
+            *sample *= gain;
+        }
+
+        // Update pitch buffer
+        self.pitch_buf.copy_within(FARGAN_SUBFRAME_SIZE.., 0);
+        self.pitch_buf[PITCH_MAX_PERIOD - FARGAN_SUBFRAME_SIZE..]
+            .copy_from_slice(&pcm[..FARGAN_SUBFRAME_SIZE]);
+
+        deemphasis(pcm, &mut self.deemph_mem);
     }
-    st.last_period = period;
 }
 
-/// Synthesize one frame (160 samples) of int16 PCM from features.
-///
-/// Upstream C: dnn/fargan.c:fargan_synthesize_int
-pub fn fargan_synthesize_int(st: &mut FarganState, pcm: &mut [i16], features: &[f32], arch: Arch) {
-    let mut fpcm = [0.0f32; FARGAN_FRAME_SIZE];
-    fargan_synthesize(st, &mut fpcm, features, arch);
-    for (dst, &x) in pcm[..LPCNET_FRAME_SIZE].iter_mut().zip(&fpcm) {
-        *dst = round_sample(x);
+impl FarganState {
+    /// Initialize FARGAN from continuation context (5 feature frames + PCM).
+    ///
+    /// Upstream C: dnn/fargan.c:fargan_cont
+    pub fn continue_from(&mut self, pcm0: &[f32], features0: &[f32], arch: Arch) {
+        let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
+        let mut period = 0i32;
+
+        // Pre-load features (5 frames)
+        for i in 0..5 {
+            let features = &features0[i * NB_FEATURES..];
+            self.last_period = period;
+            period = pitch_period(features);
+            self.compute_cond(&mut cond, features, period, arch);
+        }
+
+        // Pre-emphasis on continuation PCM
+        let mut x0 = [0.0f32; FARGAN_CONT_SAMPLES];
+        x0[0] = 0.0;
+        for i in 1..FARGAN_CONT_SAMPLES {
+            x0[i] = pcm0[i] - FARGAN_DEEMPHASIS * pcm0[i - 1];
+        }
+
+        // Fill pitch buffer with last frame
+        self.pitch_buf[PITCH_MAX_PERIOD - FARGAN_FRAME_SIZE..]
+            .copy_from_slice(&x0[..FARGAN_FRAME_SIZE]);
+        self.cont_initialized = true;
+
+        // Run subframes with the real continuation data
+        for i in 0..FARGAN_NB_SUBFRAMES {
+            let mut dummy = [0.0f32; FARGAN_SUBFRAME_SIZE];
+            self.synthesize_subframe(
+                &mut dummy,
+                &cond[i * FARGAN_COND_SIZE..],
+                self.last_period,
+                arch,
+            );
+            // Override pitch buffer with actual continuation data
+            self.pitch_buf[PITCH_MAX_PERIOD - FARGAN_SUBFRAME_SIZE..].copy_from_slice(
+                &x0[FARGAN_FRAME_SIZE + i * FARGAN_SUBFRAME_SIZE
+                    ..FARGAN_FRAME_SIZE + (i + 1) * FARGAN_SUBFRAME_SIZE],
+            );
+        }
+        self.deemph_mem = pcm0[FARGAN_CONT_SAMPLES - 1];
+    }
+}
+
+impl FarganState {
+    /// Synthesize one frame (160 samples) of float PCM from features.
+    ///
+    /// Upstream C: dnn/fargan.c:fargan_synthesize
+    pub(crate) fn synthesize(&mut self, pcm: &mut [f32], features: &[f32], arch: Arch) {
+        debug_assert!(self.cont_initialized);
+        let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
+        let period = pitch_period(features);
+        self.compute_cond(&mut cond, features, period, arch);
+        for subframe in 0..FARGAN_NB_SUBFRAMES {
+            self.synthesize_subframe(
+                &mut pcm[subframe * FARGAN_SUBFRAME_SIZE..],
+                &cond[subframe * FARGAN_COND_SIZE..],
+                self.last_period,
+                arch,
+            );
+        }
+        self.last_period = period;
+    }
+}
+
+impl FarganState {
+    /// Synthesize one frame (160 samples) of int16 PCM from features.
+    ///
+    /// Upstream C: dnn/fargan.c:fargan_synthesize_int
+    pub fn synthesize_i16(&mut self, pcm: &mut [i16], features: &[f32], arch: Arch) {
+        let mut fpcm = [0.0f32; FARGAN_FRAME_SIZE];
+        self.synthesize(&mut fpcm, features, arch);
+        for (dst, &x) in pcm[..LPCNET_FRAME_SIZE].iter_mut().zip(&fpcm) {
+            *dst = round_sample(x);
+        }
     }
 }
 
@@ -847,14 +815,9 @@ mod tests {
     fn fargan_synthesizes_from_a_pitch_feature_past_7_5() {
         let mut st = FarganState::new();
         let features0: Vec<f32> = (0..5).flat_map(|_| setup_features(8.0)).collect();
-        fargan_cont(
-            &mut st,
-            &[0.0; FARGAN_CONT_SAMPLES],
-            &features0,
-            Arch::default(),
-        );
+        st.continue_from(&[0.0; FARGAN_CONT_SAMPLES], &features0, Arch::default());
         let mut pcm = [0.0; FARGAN_FRAME_SIZE];
-        fargan_synthesize(&mut st, &mut pcm, &setup_features(8.0), Arch::default());
+        st.synthesize(&mut pcm, &setup_features(8.0), Arch::default());
         assert!(pcm.iter().all(|x| x.is_finite()));
     }
 }

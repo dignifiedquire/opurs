@@ -523,301 +523,281 @@ fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool)
     *init = true;
 }
 
-/// Initialize decoder GRU states from initial state vector.
-///
-/// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_dec_init_states
-pub(crate) fn dred_rdovae_dec_init_states(
-    h: &mut RdovaeDecState,
-    model: &RdovaeDec,
-    initial_state: &[f32],
-    arch: Arch,
-) {
-    let mut hidden = [0.0f32; DEC_HIDDEN_INIT_OUT_SIZE];
-    compute_generic_dense(
-        &model.dec_hidden_init,
-        &mut hidden,
-        initial_state,
-        ACTIVATION_TANH,
-        arch,
-    );
+impl RdovaeDecState {
+    /// Initialize decoder GRU states from initial state vector.
+    ///
+    /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_dec_init_states
+    pub(crate) fn set_initial_state(
+        &mut self,
+        model: &RdovaeDec,
+        initial_state: &[f32],
+        arch: Arch,
+    ) {
+        let mut hidden = [0.0f32; DEC_HIDDEN_INIT_OUT_SIZE];
+        model
+            .dec_hidden_init
+            .compute_dense(&mut hidden, initial_state, ACTIVATION_TANH, arch);
 
-    let mut state_init = [0.0f32; DEC_GRU_INIT_OUT_SIZE];
-    compute_generic_dense(
-        &model.dec_gru_init,
-        &mut state_init,
-        &hidden,
-        ACTIVATION_TANH,
-        arch,
-    );
+        let mut state_init = [0.0f32; DEC_GRU_INIT_OUT_SIZE];
+        model
+            .dec_gru_init
+            .compute_dense(&mut state_init, &hidden, ACTIVATION_TANH, arch);
 
-    let mut counter = 0;
-    h.gru1_state[..DEC_GRU1_STATE_SIZE]
-        .copy_from_slice(&state_init[counter..counter + DEC_GRU1_STATE_SIZE]);
-    counter += DEC_GRU1_STATE_SIZE;
-    h.gru2_state[..DEC_GRU2_STATE_SIZE]
-        .copy_from_slice(&state_init[counter..counter + DEC_GRU2_STATE_SIZE]);
-    counter += DEC_GRU2_STATE_SIZE;
-    h.gru3_state[..DEC_GRU3_STATE_SIZE]
-        .copy_from_slice(&state_init[counter..counter + DEC_GRU3_STATE_SIZE]);
-    counter += DEC_GRU3_STATE_SIZE;
-    h.gru4_state[..DEC_GRU4_STATE_SIZE]
-        .copy_from_slice(&state_init[counter..counter + DEC_GRU4_STATE_SIZE]);
-    counter += DEC_GRU4_STATE_SIZE;
-    h.gru5_state[..DEC_GRU5_STATE_SIZE]
-        .copy_from_slice(&state_init[counter..counter + DEC_GRU5_STATE_SIZE]);
-    h.initialized = false;
+        let mut counter = 0;
+        self.gru1_state[..DEC_GRU1_STATE_SIZE]
+            .copy_from_slice(&state_init[counter..counter + DEC_GRU1_STATE_SIZE]);
+        counter += DEC_GRU1_STATE_SIZE;
+        self.gru2_state[..DEC_GRU2_STATE_SIZE]
+            .copy_from_slice(&state_init[counter..counter + DEC_GRU2_STATE_SIZE]);
+        counter += DEC_GRU2_STATE_SIZE;
+        self.gru3_state[..DEC_GRU3_STATE_SIZE]
+            .copy_from_slice(&state_init[counter..counter + DEC_GRU3_STATE_SIZE]);
+        counter += DEC_GRU3_STATE_SIZE;
+        self.gru4_state[..DEC_GRU4_STATE_SIZE]
+            .copy_from_slice(&state_init[counter..counter + DEC_GRU4_STATE_SIZE]);
+        counter += DEC_GRU4_STATE_SIZE;
+        self.gru5_state[..DEC_GRU5_STATE_SIZE]
+            .copy_from_slice(&state_init[counter..counter + DEC_GRU5_STATE_SIZE]);
+        self.initialized = false;
+    }
 }
 
-/// Decode one quadruple feature frame from a latent vector.
-///
-/// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
-pub(crate) fn dred_rdovae_decode_qframe(
-    dec_state: &mut RdovaeDecState,
-    model: &RdovaeDec,
-    qframe: &mut [f32],
-    input: &[f32],
-    arch: Arch,
-) {
-    let mut buffer = [0.0f32; DEC_BUFFER_SIZE];
-    let mut conv_tmp = [0.0f32; DEC_CONV_DENSE1_OUT_SIZE];
-    let mut output_index = 0;
+impl RdovaeDecState {
+    /// Decode one quadruple feature frame from a latent vector.
+    ///
+    /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
+    pub(crate) fn decode_qframe(
+        &mut self,
+        model: &RdovaeDec,
+        qframe: &mut [f32],
+        input: &[f32],
+        arch: Arch,
+    ) {
+        let mut buffer = [0.0f32; DEC_BUFFER_SIZE];
+        let mut conv_tmp = [0.0f32; DEC_CONV_DENSE1_OUT_SIZE];
+        let mut output_index = 0;
 
-    // Dense1
-    compute_generic_dense(
-        &model.dec_dense1,
-        &mut buffer[output_index..output_index + DEC_DENSE1_OUT_SIZE],
-        input,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += DEC_DENSE1_OUT_SIZE;
-
-    // GRU1 + GLU + Conv1
-    compute_gru(
-        &model.dec_gru1_input,
-        &model.dec_gru1_recurrent,
-        &mut dec_state.gru1_state,
-        &buffer,
-        arch,
-    );
-    compute_glu(
-        &model.dec_glu1,
-        &mut buffer[output_index..output_index + DEC_GRU1_OUT_SIZE],
-        &dec_state.gru1_state,
-        arch,
-    );
-    output_index += DEC_GRU1_OUT_SIZE;
-    compute_generic_dense(
-        &model.dec_conv_dense1,
-        &mut conv_tmp[..DEC_CONV_DENSE1_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    init_conv1_mem(
-        &mut dec_state.conv1_state,
-        DEC_CONV1_IN_SIZE,
-        1,
-        &mut dec_state.initialized,
-    );
-    compute_generic_conv1d(
-        &model.dec_conv1,
-        &mut buffer[output_index..output_index + DEC_CONV1_OUT_SIZE],
-        &mut dec_state.conv1_state,
-        &conv_tmp[..DEC_CONV_DENSE1_OUT_SIZE],
-        DEC_CONV1_OUT_SIZE,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += DEC_CONV1_OUT_SIZE;
-
-    // GRU2 + GLU + Conv2
-    compute_gru(
-        &model.dec_gru2_input,
-        &model.dec_gru2_recurrent,
-        &mut dec_state.gru2_state,
-        &buffer,
-        arch,
-    );
-    compute_glu(
-        &model.dec_glu2,
-        &mut buffer[output_index..output_index + DEC_GRU2_OUT_SIZE],
-        &dec_state.gru2_state,
-        arch,
-    );
-    output_index += DEC_GRU2_OUT_SIZE;
-    compute_generic_dense(
-        &model.dec_conv_dense2,
-        &mut conv_tmp[..DEC_CONV_DENSE2_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    init_conv1_mem(
-        &mut dec_state.conv2_state,
-        DEC_CONV2_IN_SIZE,
-        1,
-        &mut dec_state.initialized,
-    );
-    compute_generic_conv1d(
-        &model.dec_conv2,
-        &mut buffer[output_index..output_index + DEC_CONV2_OUT_SIZE],
-        &mut dec_state.conv2_state,
-        &conv_tmp[..DEC_CONV_DENSE2_OUT_SIZE],
-        DEC_CONV2_OUT_SIZE,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += DEC_CONV2_OUT_SIZE;
-
-    // GRU3 + GLU + Conv3
-    compute_gru(
-        &model.dec_gru3_input,
-        &model.dec_gru3_recurrent,
-        &mut dec_state.gru3_state,
-        &buffer,
-        arch,
-    );
-    compute_glu(
-        &model.dec_glu3,
-        &mut buffer[output_index..output_index + DEC_GRU3_OUT_SIZE],
-        &dec_state.gru3_state,
-        arch,
-    );
-    output_index += DEC_GRU3_OUT_SIZE;
-    compute_generic_dense(
-        &model.dec_conv_dense3,
-        &mut conv_tmp[..DEC_CONV_DENSE3_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    init_conv1_mem(
-        &mut dec_state.conv3_state,
-        DEC_CONV3_IN_SIZE,
-        1,
-        &mut dec_state.initialized,
-    );
-    compute_generic_conv1d(
-        &model.dec_conv3,
-        &mut buffer[output_index..output_index + DEC_CONV3_OUT_SIZE],
-        &mut dec_state.conv3_state,
-        &conv_tmp[..DEC_CONV_DENSE3_OUT_SIZE],
-        DEC_CONV3_OUT_SIZE,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += DEC_CONV3_OUT_SIZE;
-
-    // GRU4 + GLU + Conv4
-    compute_gru(
-        &model.dec_gru4_input,
-        &model.dec_gru4_recurrent,
-        &mut dec_state.gru4_state,
-        &buffer,
-        arch,
-    );
-    compute_glu(
-        &model.dec_glu4,
-        &mut buffer[output_index..output_index + DEC_GRU4_OUT_SIZE],
-        &dec_state.gru4_state,
-        arch,
-    );
-    output_index += DEC_GRU4_OUT_SIZE;
-    compute_generic_dense(
-        &model.dec_conv_dense4,
-        &mut conv_tmp[..DEC_CONV_DENSE4_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    init_conv1_mem(
-        &mut dec_state.conv4_state,
-        DEC_CONV4_IN_SIZE,
-        1,
-        &mut dec_state.initialized,
-    );
-    compute_generic_conv1d(
-        &model.dec_conv4,
-        &mut buffer[output_index..output_index + DEC_CONV4_OUT_SIZE],
-        &mut dec_state.conv4_state,
-        &conv_tmp[..DEC_CONV_DENSE4_OUT_SIZE],
-        DEC_CONV4_OUT_SIZE,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += DEC_CONV4_OUT_SIZE;
-
-    // GRU5 + GLU + Conv5
-    compute_gru(
-        &model.dec_gru5_input,
-        &model.dec_gru5_recurrent,
-        &mut dec_state.gru5_state,
-        &buffer,
-        arch,
-    );
-    compute_glu(
-        &model.dec_glu5,
-        &mut buffer[output_index..output_index + DEC_GRU5_OUT_SIZE],
-        &dec_state.gru5_state,
-        arch,
-    );
-    output_index += DEC_GRU5_OUT_SIZE;
-    compute_generic_dense(
-        &model.dec_conv_dense5,
-        &mut conv_tmp[..DEC_CONV_DENSE5_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    init_conv1_mem(
-        &mut dec_state.conv5_state,
-        DEC_CONV5_IN_SIZE,
-        1,
-        &mut dec_state.initialized,
-    );
-    compute_generic_conv1d(
-        &model.dec_conv5,
-        &mut buffer[output_index..output_index + DEC_CONV5_OUT_SIZE],
-        &mut dec_state.conv5_state,
-        &conv_tmp[..DEC_CONV_DENSE5_OUT_SIZE],
-        DEC_CONV5_OUT_SIZE,
-        ACTIVATION_TANH,
-        arch,
-    );
-
-    // Output
-    compute_generic_dense(
-        &model.dec_output,
-        &mut qframe[..DEC_OUTPUT_OUT_SIZE],
-        &buffer,
-        ACTIVATION_LINEAR,
-        arch,
-    );
-}
-
-/// Decode all latent frames at once.
-///
-/// Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
-pub(crate) fn dred_rdovae_decode_all(
-    model: &RdovaeDec,
-    features: &mut [f32],
-    state: &[f32],
-    latents: &[f32],
-    nb_latents: usize,
-    arch: Arch,
-) {
-    let mut dec = RdovaeDecState::new();
-    dred_rdovae_dec_init_states(&mut dec, model, state, arch);
-    let mut i = 0;
-    while i < 2 * nb_latents {
-        dred_rdovae_decode_qframe(
-            &mut dec,
-            model,
-            &mut features[2 * i * DRED_NUM_FEATURES..],
-            &latents[(i / 2) * (DRED_LATENT_DIM + 1)..],
+        // Dense1
+        model.dec_dense1.compute_dense(
+            &mut buffer[output_index..output_index + DEC_DENSE1_OUT_SIZE],
+            input,
+            ACTIVATION_TANH,
             arch,
         );
-        i += 2;
+        output_index += DEC_DENSE1_OUT_SIZE;
+
+        // GRU1 + GLU + Conv1
+        compute_gru(
+            &model.dec_gru1_input,
+            &model.dec_gru1_recurrent,
+            &mut self.gru1_state,
+            &buffer,
+            arch,
+        );
+        model.dec_glu1.compute_glu(
+            &mut buffer[output_index..output_index + DEC_GRU1_OUT_SIZE],
+            &self.gru1_state,
+            arch,
+        );
+        output_index += DEC_GRU1_OUT_SIZE;
+        model.dec_conv_dense1.compute_dense(
+            &mut conv_tmp[..DEC_CONV_DENSE1_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv1_state,
+            DEC_CONV1_IN_SIZE,
+            1,
+            &mut self.initialized,
+        );
+        model.dec_conv1.compute_conv1d(
+            &mut buffer[output_index..output_index + DEC_CONV1_OUT_SIZE],
+            &mut self.conv1_state,
+            &conv_tmp[..DEC_CONV_DENSE1_OUT_SIZE],
+            DEC_CONV1_OUT_SIZE,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += DEC_CONV1_OUT_SIZE;
+
+        // GRU2 + GLU + Conv2
+        compute_gru(
+            &model.dec_gru2_input,
+            &model.dec_gru2_recurrent,
+            &mut self.gru2_state,
+            &buffer,
+            arch,
+        );
+        model.dec_glu2.compute_glu(
+            &mut buffer[output_index..output_index + DEC_GRU2_OUT_SIZE],
+            &self.gru2_state,
+            arch,
+        );
+        output_index += DEC_GRU2_OUT_SIZE;
+        model.dec_conv_dense2.compute_dense(
+            &mut conv_tmp[..DEC_CONV_DENSE2_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv2_state,
+            DEC_CONV2_IN_SIZE,
+            1,
+            &mut self.initialized,
+        );
+        model.dec_conv2.compute_conv1d(
+            &mut buffer[output_index..output_index + DEC_CONV2_OUT_SIZE],
+            &mut self.conv2_state,
+            &conv_tmp[..DEC_CONV_DENSE2_OUT_SIZE],
+            DEC_CONV2_OUT_SIZE,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += DEC_CONV2_OUT_SIZE;
+
+        // GRU3 + GLU + Conv3
+        compute_gru(
+            &model.dec_gru3_input,
+            &model.dec_gru3_recurrent,
+            &mut self.gru3_state,
+            &buffer,
+            arch,
+        );
+        model.dec_glu3.compute_glu(
+            &mut buffer[output_index..output_index + DEC_GRU3_OUT_SIZE],
+            &self.gru3_state,
+            arch,
+        );
+        output_index += DEC_GRU3_OUT_SIZE;
+        model.dec_conv_dense3.compute_dense(
+            &mut conv_tmp[..DEC_CONV_DENSE3_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv3_state,
+            DEC_CONV3_IN_SIZE,
+            1,
+            &mut self.initialized,
+        );
+        model.dec_conv3.compute_conv1d(
+            &mut buffer[output_index..output_index + DEC_CONV3_OUT_SIZE],
+            &mut self.conv3_state,
+            &conv_tmp[..DEC_CONV_DENSE3_OUT_SIZE],
+            DEC_CONV3_OUT_SIZE,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += DEC_CONV3_OUT_SIZE;
+
+        // GRU4 + GLU + Conv4
+        compute_gru(
+            &model.dec_gru4_input,
+            &model.dec_gru4_recurrent,
+            &mut self.gru4_state,
+            &buffer,
+            arch,
+        );
+        model.dec_glu4.compute_glu(
+            &mut buffer[output_index..output_index + DEC_GRU4_OUT_SIZE],
+            &self.gru4_state,
+            arch,
+        );
+        output_index += DEC_GRU4_OUT_SIZE;
+        model.dec_conv_dense4.compute_dense(
+            &mut conv_tmp[..DEC_CONV_DENSE4_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv4_state,
+            DEC_CONV4_IN_SIZE,
+            1,
+            &mut self.initialized,
+        );
+        model.dec_conv4.compute_conv1d(
+            &mut buffer[output_index..output_index + DEC_CONV4_OUT_SIZE],
+            &mut self.conv4_state,
+            &conv_tmp[..DEC_CONV_DENSE4_OUT_SIZE],
+            DEC_CONV4_OUT_SIZE,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += DEC_CONV4_OUT_SIZE;
+
+        // GRU5 + GLU + Conv5
+        compute_gru(
+            &model.dec_gru5_input,
+            &model.dec_gru5_recurrent,
+            &mut self.gru5_state,
+            &buffer,
+            arch,
+        );
+        model.dec_glu5.compute_glu(
+            &mut buffer[output_index..output_index + DEC_GRU5_OUT_SIZE],
+            &self.gru5_state,
+            arch,
+        );
+        output_index += DEC_GRU5_OUT_SIZE;
+        model.dec_conv_dense5.compute_dense(
+            &mut conv_tmp[..DEC_CONV_DENSE5_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv5_state,
+            DEC_CONV5_IN_SIZE,
+            1,
+            &mut self.initialized,
+        );
+        model.dec_conv5.compute_conv1d(
+            &mut buffer[output_index..output_index + DEC_CONV5_OUT_SIZE],
+            &mut self.conv5_state,
+            &conv_tmp[..DEC_CONV_DENSE5_OUT_SIZE],
+            DEC_CONV5_OUT_SIZE,
+            ACTIVATION_TANH,
+            arch,
+        );
+
+        // Output
+        model.dec_output.compute_dense(
+            &mut qframe[..DEC_OUTPUT_OUT_SIZE],
+            &buffer,
+            ACTIVATION_LINEAR,
+            arch,
+        );
+    }
+}
+
+impl RdovaeDec {
+    /// Decode all latent frames at once.
+    ///
+    /// Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
+    pub(crate) fn decode_all(
+        &self,
+        features: &mut [f32],
+        state: &[f32],
+        latents: &[f32],
+        nb_latents: usize,
+        arch: Arch,
+    ) {
+        let mut dec = RdovaeDecState::new();
+        dec.set_initial_state(self, state, arch);
+        let mut i = 0;
+        while i < 2 * nb_latents {
+            dec.decode_qframe(
+                self,
+                &mut features[2 * i * DRED_NUM_FEATURES..],
+                &latents[(i / 2) * (DRED_LATENT_DIM + 1)..],
+                arch,
+            );
+            i += 2;
+        }
     }
 }

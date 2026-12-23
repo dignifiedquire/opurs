@@ -4,12 +4,7 @@
 
 use std::{fmt, sync::Arc};
 
-use super::{
-    config::*,
-    quantizer::compute_quantizer,
-    rdovae_dec::{RdovaeDec, dred_rdovae_decode_all},
-    stats::*,
-};
+use super::{config::*, quantizer::compute_quantizer, rdovae_dec::RdovaeDec, stats::*};
 use crate::{
     arch::opus_select_arch,
     celt::{
@@ -192,105 +187,108 @@ fn decode_latents(
     }
 }
 
-/// Parse and decode DRED data from entropy-coded bytes.
-///
-/// Returns number of latent frames decoded.
-///
-/// Upstream C: dnn/dred_decoder.c:dred_ec_decode
-pub(crate) fn dred_ec_decode(
-    dred: &mut Dred,
-    bytes: &[u8],
-    num_bytes: usize,
-    min_feature_frames: usize,
-    dred_frame_offset: i32,
-) -> i32 {
-    const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
+impl Dred {
+    /// Parse and decode DRED data from entropy-coded bytes.
+    ///
+    /// Returns number of latent frames decoded.
+    ///
+    /// Upstream C: dnn/dred_decoder.c:dred_ec_decode
+    pub(crate) fn decode_payload(
+        &mut self,
+        bytes: &[u8],
+        num_bytes: usize,
+        min_feature_frames: usize,
+        dred_frame_offset: i32,
+    ) -> i32 {
+        const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
 
-    // The encoder writes at most DRED_MAX_DATA_SIZE bytes, so only longer payloads need the heap.
-    let mut stack_buf = [0u8; DRED_MAX_DATA_SIZE];
-    let mut heap_buf;
-    let bytes_buf = if num_bytes <= DRED_MAX_DATA_SIZE {
-        stack_buf[..num_bytes].copy_from_slice(&bytes[..num_bytes]);
-        &mut stack_buf[..num_bytes]
-    } else {
-        heap_buf = bytes[..num_bytes].to_vec();
-        &mut heap_buf[..]
-    };
-    let mut ec = ec_dec_init(bytes_buf);
-    let q0 = ec_dec_uint(&mut ec, 16) as i32;
-    let dq = ec_dec_uint(&mut ec, 8) as i32;
-    let extra_offset = if ec_dec_uint(&mut ec, 2) != 0 {
-        32 * ec_dec_uint(&mut ec, 256) as i32
-    } else {
-        0
-    };
-    dred.dred_offset = 16 - ec_dec_uint(&mut ec, 32) as i32 - extra_offset + dred_frame_offset;
-
-    let mut qmax = 15i32;
-    if q0 < 14 && dq > 0 {
-        let nvals = (15 - (q0 + 1)) as u32;
-        let ft = 2 * nvals;
-        let s = ec_decode(&mut ec, ft);
-        if s >= nvals {
-            qmax = q0 + (s as i32 - nvals as i32) + 1;
-            ec_dec_update(&mut ec, s, s + 1, ft);
+        // The encoder writes at most DRED_MAX_DATA_SIZE bytes, so only longer payloads need the heap.
+        let mut stack_buf = [0u8; DRED_MAX_DATA_SIZE];
+        let mut heap_buf;
+        let bytes_buf = if num_bytes <= DRED_MAX_DATA_SIZE {
+            stack_buf[..num_bytes].copy_from_slice(&bytes[..num_bytes]);
+            &mut stack_buf[..num_bytes]
         } else {
-            ec_dec_update(&mut ec, 0, nvals, ft);
-        }
-    }
+            heap_buf = bytes[..num_bytes].to_vec();
+            &mut heap_buf[..]
+        };
+        let mut ec = ec_dec_init(bytes_buf);
+        let q0 = ec_dec_uint(&mut ec, 16) as i32;
+        let dq = ec_dec_uint(&mut ec, 8) as i32;
+        let extra_offset = if ec_dec_uint(&mut ec, 2) != 0 {
+            32 * ec_dec_uint(&mut ec, 256) as i32
+        } else {
+            0
+        };
+        self.dred_offset = 16 - ec_dec_uint(&mut ec, 32) as i32 - extra_offset + dred_frame_offset;
 
-    // Decode initial state
-    let state_qoffset = q0 as usize * DRED_STATE_DIM;
-    decode_latents(
-        &mut ec,
-        &mut dred.state,
-        &DRED_STATE_QUANT_SCALES_Q8[state_qoffset..],
-        &DRED_STATE_R_Q8[state_qoffset..],
-        &DRED_STATE_P0_Q8[state_qoffset..],
-        DRED_STATE_DIM,
-    );
-
-    // Decode latent frames (newest to oldest, stored oldest to newest)
-    let limit = DRED_NUM_REDUNDANCY_FRAMES.min(min_feature_frames.div_ceil(2));
-    let mut i = 0;
-    while i < limit {
-        if 8 * num_bytes as i32 - ec_tell(&ec) <= 7 {
-            break;
+        let mut qmax = 15i32;
+        if q0 < 14 && dq > 0 {
+            let nvals = (15 - (q0 + 1)) as u32;
+            let ft = 2 * nvals;
+            let s = ec_decode(&mut ec, ft);
+            if s >= nvals {
+                qmax = q0 + (s as i32 - nvals as i32) + 1;
+                ec_dec_update(&mut ec, s, s + 1, ft);
+            } else {
+                ec_dec_update(&mut ec, 0, nvals, ft);
+            }
         }
-        let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
-        let offset = q_level as usize * DRED_LATENT_DIM;
-        let latent_offset = (i / 2) * (DRED_LATENT_DIM + 1);
+
+        // Decode initial state
+        let state_qoffset = q0 as usize * DRED_STATE_DIM;
         decode_latents(
             &mut ec,
-            &mut dred.latents[latent_offset..],
-            &DRED_LATENT_QUANT_SCALES_Q8[offset..],
-            &DRED_LATENT_R_Q8[offset..],
-            &DRED_LATENT_P0_Q8[offset..],
-            DRED_LATENT_DIM,
+            &mut self.state,
+            &DRED_STATE_QUANT_SCALES_Q8[state_qoffset..],
+            &DRED_STATE_R_Q8[state_qoffset..],
+            &DRED_STATE_P0_Q8[state_qoffset..],
+            DRED_STATE_DIM,
         );
-        dred.latents[latent_offset + DRED_LATENT_DIM] = q_level as f32 * 0.125 - 1.0;
-        i += 2;
+
+        // Decode latent frames (newest to oldest, stored oldest to newest)
+        let limit = DRED_NUM_REDUNDANCY_FRAMES.min(min_feature_frames.div_ceil(2));
+        let mut i = 0;
+        while i < limit {
+            if 8 * num_bytes as i32 - ec_tell(&ec) <= 7 {
+                break;
+            }
+            let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
+            let offset = q_level as usize * DRED_LATENT_DIM;
+            let latent_offset = (i / 2) * (DRED_LATENT_DIM + 1);
+            decode_latents(
+                &mut ec,
+                &mut self.latents[latent_offset..],
+                &DRED_LATENT_QUANT_SCALES_Q8[offset..],
+                &DRED_LATENT_R_Q8[offset..],
+                &DRED_LATENT_P0_Q8[offset..],
+                DRED_LATENT_DIM,
+            );
+            self.latents[latent_offset + DRED_LATENT_DIM] = q_level as f32 * 0.125 - 1.0;
+            i += 2;
+        }
+        self.process_stage = 1;
+        self.nb_latents = (i / 2) as i32;
+        (i / 2) as i32
     }
-    dred.process_stage = 1;
-    dred.nb_latents = (i / 2) as i32;
-    (i / 2) as i32
 }
 
-/// Process parsed DRED data: run RDOVAE decoder to reconstruct features.
-///
-/// Upstream C: src/opus_decoder.c:opus_dred_process
-pub(crate) fn opus_dred_process(dred_dec: &DredDecoder, dred: &mut Dred) {
-    debug_assert!(dred_dec.loaded, "libopus: assert(dec->loaded) called");
-    if dred.process_stage != 1 {
-        return;
+impl DredDecoder {
+    /// Process parsed DRED data: run RDOVAE decoder to reconstruct features.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_dred_process
+    pub(crate) fn decode_features(&self, dred: &mut Dred) {
+        debug_assert!(self.loaded, "libopus: assert(dec->loaded) called");
+        if dred.process_stage != 1 {
+            return;
+        }
+        self.model.decode_all(
+            &mut dred.fec_features,
+            &dred.state,
+            &dred.latents,
+            dred.nb_latents as usize,
+            opus_select_arch(),
+        );
+        dred.process_stage = 2;
     }
-    dred_rdovae_decode_all(
-        &dred_dec.model,
-        &mut dred.fec_features,
-        &dred.state,
-        &dred.latents,
-        dred.nb_latents as usize,
-        opus_select_arch(),
-    );
-    dred.process_stage = 2;
 }

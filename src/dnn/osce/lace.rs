@@ -11,14 +11,8 @@ use crate::dnn::{osce_lace_data::lacelayers_arrays, weights::shared_builtin};
 use crate::{
     arch::Arch,
     dnn::{
-        adaptive_filter::{
-            AdaCombState, AdaConvState, adacomb_process_frame, adaconv_process_frame,
-            compute_overlap_window,
-        },
-        layers::{
-            ACTIVATION_TANH, LinearLayer, compute_generic_conv1d, compute_generic_dense,
-            compute_gru,
-        },
+        adaptive_filter::{AdaCombState, AdaConvState, compute_overlap_window},
+        layers::{ACTIVATION_TANH, LinearLayer, compute_gru},
         weights::WeightArray,
     },
 };
@@ -72,7 +66,7 @@ const LACE_FNET_MAX_DIM: usize = if LACE_COND_DIM > LACE_HIDDEN_FEATURE_DIM {
 } else {
     LACE_HIDDEN_FEATURE_DIM
 };
-/// Floats in the scratch of [`lace_process_20ms_frame`].
+/// Floats in the scratch of [`LaceState::process_20ms_frame`].
 pub(super) const LACE_SCRATCH_SIZE: usize =
     4 * LACE_COND_DIM + 4 * LACE_FRAME_SIZE + 8 * LACE_FNET_MAX_DIM;
 
@@ -365,234 +359,233 @@ pub(super) fn compute_numbits_embedding(
     }
 }
 
-/// Run LACE feature network.
-///
-/// Upstream C: dnn/osce.c:lace_feature_net
-pub(crate) fn lace_feature_net(
-    lace: &Lace,
-    state: &mut LaceState,
-    output: &mut [f32],
-    features: &[f32],
-    numbits: &[f32],
-    periods: &[i32],
-    scratch: &mut [f32],
-    arch: Arch,
-) {
-    let (input_buffer, output_buffer) =
-        scratch[..8 * LACE_FNET_MAX_DIM].split_at_mut(4 * LACE_FNET_MAX_DIM);
-    input_buffer.fill(0.0);
-    output_buffer.fill(0.0);
-    let mut numbits_embedded = [0.0f32; 2 * LACE_NUMBITS_EMBEDDING_DIM];
+impl LaceState {
+    /// Run LACE feature network.
+    ///
+    /// Upstream C: dnn/osce.c:lace_feature_net
+    pub(crate) fn run_feature_net(
+        &mut self,
+        lace: &Lace,
+        output: &mut [f32],
+        features: &[f32],
+        numbits: &[f32],
+        periods: &[i32],
+        scratch: &mut [f32],
+        arch: Arch,
+    ) {
+        let (input_buffer, output_buffer) =
+            scratch[..8 * LACE_FNET_MAX_DIM].split_at_mut(4 * LACE_FNET_MAX_DIM);
+        input_buffer.fill(0.0);
+        output_buffer.fill(0.0);
+        let mut numbits_embedded = [0.0f32; 2 * LACE_NUMBITS_EMBEDDING_DIM];
 
-    // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
-    let range_low_ln = (LACE_NUMBITS_RANGE_LOW as f64).ln() as f32;
-    let range_high_ln = (LACE_NUMBITS_RANGE_HIGH as f64).ln() as f32;
-    compute_numbits_embedding(
-        &mut numbits_embedded[..LACE_NUMBITS_EMBEDDING_DIM],
-        numbits[0],
-        &LACE_NUMBITS_SCALES,
-        range_low_ln,
-        range_high_ln,
-        true,
-    );
-    compute_numbits_embedding(
-        &mut numbits_embedded[LACE_NUMBITS_EMBEDDING_DIM..],
-        numbits[1],
-        &LACE_NUMBITS_SCALES,
-        range_low_ln,
-        range_high_ln,
-        true,
-    );
+        // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
+        let range_low_ln = (LACE_NUMBITS_RANGE_LOW as f64).ln() as f32;
+        let range_high_ln = (LACE_NUMBITS_RANGE_HIGH as f64).ln() as f32;
+        compute_numbits_embedding(
+            &mut numbits_embedded[..LACE_NUMBITS_EMBEDDING_DIM],
+            numbits[0],
+            &LACE_NUMBITS_SCALES,
+            range_low_ln,
+            range_high_ln,
+            true,
+        );
+        compute_numbits_embedding(
+            &mut numbits_embedded[LACE_NUMBITS_EMBEDDING_DIM..],
+            numbits[1],
+            &LACE_NUMBITS_SCALES,
+            range_low_ln,
+            range_high_ln,
+            true,
+        );
 
-    // Per-subframe conv1
-    let input_size = LACE_NUM_FEATURES + LACE_PITCH_EMBEDDING_DIM + 2 * LACE_NUMBITS_EMBEDDING_DIM;
-    for sf in 0..4 {
-        input_buffer[..LACE_NUM_FEATURES]
-            .copy_from_slice(&features[sf * LACE_NUM_FEATURES..(sf + 1) * LACE_NUM_FEATURES]);
-        // Pitch embedding lookup
-        let pitch_idx = periods[sf] as usize;
-        let embed_start = pitch_idx * LACE_PITCH_EMBEDDING_DIM;
-        let embed_end = embed_start + LACE_PITCH_EMBEDDING_DIM;
-        if embed_end <= lace.layers.pitch_embedding.float_weights.len() {
-            input_buffer[LACE_NUM_FEATURES..LACE_NUM_FEATURES + LACE_PITCH_EMBEDDING_DIM]
-                .copy_from_slice(
-                    &lace.layers.pitch_embedding.float_weights[embed_start..embed_end],
-                );
+        // Per-subframe conv1
+        let input_size =
+            LACE_NUM_FEATURES + LACE_PITCH_EMBEDDING_DIM + 2 * LACE_NUMBITS_EMBEDDING_DIM;
+        for sf in 0..4 {
+            input_buffer[..LACE_NUM_FEATURES]
+                .copy_from_slice(&features[sf * LACE_NUM_FEATURES..(sf + 1) * LACE_NUM_FEATURES]);
+            // Pitch embedding lookup
+            let pitch_idx = periods[sf] as usize;
+            let embed_start = pitch_idx * LACE_PITCH_EMBEDDING_DIM;
+            let embed_end = embed_start + LACE_PITCH_EMBEDDING_DIM;
+            if embed_end <= lace.layers.pitch_embedding.float_weights.len() {
+                input_buffer[LACE_NUM_FEATURES..LACE_NUM_FEATURES + LACE_PITCH_EMBEDDING_DIM]
+                    .copy_from_slice(
+                        &lace.layers.pitch_embedding.float_weights[embed_start..embed_end],
+                    );
+            }
+            input_buffer[LACE_NUM_FEATURES + LACE_PITCH_EMBEDDING_DIM
+                ..LACE_NUM_FEATURES + LACE_PITCH_EMBEDDING_DIM + 2 * LACE_NUMBITS_EMBEDDING_DIM]
+                .copy_from_slice(&numbits_embedded);
+
+            lace.layers.fnet_conv1.compute_conv1d(
+                &mut output_buffer
+                    [sf * LACE_HIDDEN_FEATURE_DIM..(sf + 1) * LACE_HIDDEN_FEATURE_DIM],
+                &mut [], // NULL mem (no temporal state for conv1)
+                &input_buffer[..input_size],
+                input_size,
+                ACTIVATION_TANH,
+                arch,
+            );
         }
-        input_buffer[LACE_NUM_FEATURES + LACE_PITCH_EMBEDDING_DIM
-            ..LACE_NUM_FEATURES + LACE_PITCH_EMBEDDING_DIM + 2 * LACE_NUMBITS_EMBEDDING_DIM]
-            .copy_from_slice(&numbits_embedded);
 
-        compute_generic_conv1d(
-            &lace.layers.fnet_conv1,
-            &mut output_buffer[sf * LACE_HIDDEN_FEATURE_DIM..(sf + 1) * LACE_HIDDEN_FEATURE_DIM],
-            &mut [], // NULL mem (no temporal state for conv1)
-            &input_buffer[..input_size],
-            input_size,
+        // Subframe accumulation conv2
+        input_buffer[..4 * LACE_HIDDEN_FEATURE_DIM]
+            .copy_from_slice(&output_buffer[..4 * LACE_HIDDEN_FEATURE_DIM]);
+        lace.layers.fnet_conv2.compute_conv1d(
+            &mut *output_buffer,
+            &mut self.feature_net_conv2_state,
+            input_buffer,
+            4 * LACE_HIDDEN_FEATURE_DIM,
             ACTIVATION_TANH,
             arch,
         );
-    }
 
-    // Subframe accumulation conv2
-    input_buffer[..4 * LACE_HIDDEN_FEATURE_DIM]
-        .copy_from_slice(&output_buffer[..4 * LACE_HIDDEN_FEATURE_DIM]);
-    compute_generic_conv1d(
-        &lace.layers.fnet_conv2,
-        &mut *output_buffer,
-        &mut state.feature_net_conv2_state,
-        input_buffer,
-        4 * LACE_HIDDEN_FEATURE_DIM,
-        ACTIVATION_TANH,
-        arch,
-    );
-
-    // Tconv upsampling (dense)
-    input_buffer[..4 * LACE_COND_DIM].copy_from_slice(&output_buffer[..4 * LACE_COND_DIM]);
-    compute_generic_dense(
-        &lace.layers.fnet_tconv,
-        &mut *output_buffer,
-        input_buffer,
-        ACTIVATION_TANH,
-        arch,
-    );
-
-    // GRU per subframe
-    input_buffer[..4 * LACE_COND_DIM].copy_from_slice(&output_buffer[..4 * LACE_COND_DIM]);
-    for sf in 0..4 {
-        compute_gru(
-            &lace.layers.fnet_gru_input,
-            &lace.layers.fnet_gru_recurrent,
-            &mut state.feature_net_gru_state,
-            &input_buffer[sf * LACE_COND_DIM..(sf + 1) * LACE_COND_DIM],
+        // Tconv upsampling (dense)
+        input_buffer[..4 * LACE_COND_DIM].copy_from_slice(&output_buffer[..4 * LACE_COND_DIM]);
+        lace.layers.fnet_tconv.compute_dense(
+            &mut *output_buffer,
+            input_buffer,
+            ACTIVATION_TANH,
             arch,
         );
-        output[sf * LACE_COND_DIM..(sf + 1) * LACE_COND_DIM]
-            .copy_from_slice(&state.feature_net_gru_state);
+
+        // GRU per subframe
+        input_buffer[..4 * LACE_COND_DIM].copy_from_slice(&output_buffer[..4 * LACE_COND_DIM]);
+        for sf in 0..4 {
+            compute_gru(
+                &lace.layers.fnet_gru_input,
+                &lace.layers.fnet_gru_recurrent,
+                &mut self.feature_net_gru_state,
+                &input_buffer[sf * LACE_COND_DIM..(sf + 1) * LACE_COND_DIM],
+                arch,
+            );
+            output[sf * LACE_COND_DIM..(sf + 1) * LACE_COND_DIM]
+                .copy_from_slice(&self.feature_net_gru_state);
+        }
     }
 }
 
-/// Process one 20ms LACE frame.
-///
-/// Upstream C: dnn/osce.c:lace_process_20ms_frame
-pub(crate) fn lace_process_20ms_frame(
-    lace: &Lace,
-    state: &mut LaceState,
-    x_out: &mut [f32],
-    x_in: &[f32],
-    features: &[f32],
-    numbits: &[f32],
-    periods: &[i32],
-    scratch: &mut [f32],
-    arch: Arch,
-) {
-    let (feature_buffer, rest) = scratch.split_at_mut(4 * LACE_COND_DIM);
-    let (output_buffer, fnet_scratch) = rest.split_at_mut(4 * LACE_FRAME_SIZE);
-    feature_buffer.fill(0.0);
-    output_buffer.fill(0.0);
+impl LaceState {
+    /// Process one 20ms LACE frame.
+    ///
+    /// Upstream C: dnn/osce.c:lace_process_20ms_frame
+    pub(crate) fn process_20ms_frame(
+        &mut self,
+        lace: &Lace,
+        x_out: &mut [f32],
+        x_in: &[f32],
+        features: &[f32],
+        numbits: &[f32],
+        periods: &[i32],
+        scratch: &mut [f32],
+        arch: Arch,
+    ) {
+        let (feature_buffer, rest) = scratch.split_at_mut(4 * LACE_COND_DIM);
+        let (output_buffer, fnet_scratch) = rest.split_at_mut(4 * LACE_FRAME_SIZE);
+        feature_buffer.fill(0.0);
+        output_buffer.fill(0.0);
 
-    // Pre-emphasis
-    for i in 0..4 * LACE_FRAME_SIZE {
-        output_buffer[i] = x_in[i] - LACE_PREEMPH * state.preemph_mem;
-        state.preemph_mem = x_in[i];
-    }
+        // Pre-emphasis
+        for i in 0..4 * LACE_FRAME_SIZE {
+            output_buffer[i] = x_in[i] - LACE_PREEMPH * self.preemph_mem;
+            self.preemph_mem = x_in[i];
+        }
 
-    // Feature network
-    lace_feature_net(
-        lace,
-        state,
-        feature_buffer,
-        features,
-        numbits,
-        periods,
-        fnet_scratch,
-        arch,
-    );
-
-    // 1st comb filtering
-    for sf in 0..4 {
-        let buf_start = sf * LACE_FRAME_SIZE;
-        let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
-        x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
-        adacomb_process_frame(
-            &mut state.cf1_state,
-            &mut output_buffer[buf_start..],
-            &x_buf,
-            &feature_buffer[sf * LACE_COND_DIM..],
-            &lace.layers.cf1_kernel,
-            &lace.layers.cf1_gain,
-            &lace.layers.cf1_global_gain,
-            periods[sf],
-            LACE_COND_DIM,
-            LACE_FRAME_SIZE,
-            LACE_OVERLAP_SIZE,
-            LACE_CF1_KERNEL_SIZE,
-            LACE_CF1_LEFT_PADDING,
-            LACE_CF1_FILTER_GAIN_A,
-            LACE_CF1_FILTER_GAIN_B,
-            LACE_CF1_LOG_GAIN_LIMIT,
-            &lace.window,
+        // Feature network
+        self.run_feature_net(
+            lace,
+            feature_buffer,
+            features,
+            numbits,
+            periods,
+            fnet_scratch,
             arch,
         );
-    }
 
-    // 2nd comb filtering
-    for sf in 0..4 {
-        let buf_start = sf * LACE_FRAME_SIZE;
-        let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
-        x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
-        adacomb_process_frame(
-            &mut state.cf2_state,
-            &mut output_buffer[buf_start..],
-            &x_buf,
-            &feature_buffer[sf * LACE_COND_DIM..],
-            &lace.layers.cf2_kernel,
-            &lace.layers.cf2_gain,
-            &lace.layers.cf2_global_gain,
-            periods[sf],
-            LACE_COND_DIM,
-            LACE_FRAME_SIZE,
-            LACE_OVERLAP_SIZE,
-            LACE_CF2_KERNEL_SIZE,
-            LACE_CF2_LEFT_PADDING,
-            LACE_CF2_FILTER_GAIN_A,
-            LACE_CF2_FILTER_GAIN_B,
-            LACE_CF2_LOG_GAIN_LIMIT,
-            &lace.window,
-            arch,
-        );
-    }
+        // 1st comb filtering
+        for sf in 0..4 {
+            let buf_start = sf * LACE_FRAME_SIZE;
+            let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
+            x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
+            self.cf1_state.process_frame(
+                &mut output_buffer[buf_start..],
+                &x_buf,
+                &feature_buffer[sf * LACE_COND_DIM..],
+                &lace.layers.cf1_kernel,
+                &lace.layers.cf1_gain,
+                &lace.layers.cf1_global_gain,
+                periods[sf],
+                LACE_COND_DIM,
+                LACE_FRAME_SIZE,
+                LACE_OVERLAP_SIZE,
+                LACE_CF1_KERNEL_SIZE,
+                LACE_CF1_LEFT_PADDING,
+                LACE_CF1_FILTER_GAIN_A,
+                LACE_CF1_FILTER_GAIN_B,
+                LACE_CF1_LOG_GAIN_LIMIT,
+                &lace.window,
+                arch,
+            );
+        }
 
-    // Adaptive filtering
-    for sf in 0..4 {
-        let buf_start = sf * LACE_FRAME_SIZE;
-        let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
-        x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
-        adaconv_process_frame(
-            &mut state.af1_state,
-            &mut output_buffer[buf_start..],
-            &x_buf,
-            &feature_buffer[sf * LACE_COND_DIM..],
-            &lace.layers.af1_kernel,
-            &lace.layers.af1_gain,
-            LACE_COND_DIM,
-            LACE_FRAME_SIZE,
-            LACE_OVERLAP_SIZE,
-            LACE_AF1_IN_CHANNELS,
-            LACE_AF1_OUT_CHANNELS,
-            LACE_AF1_KERNEL_SIZE,
-            LACE_AF1_LEFT_PADDING,
-            LACE_AF1_FILTER_GAIN_A,
-            LACE_AF1_FILTER_GAIN_B,
-            LACE_AF1_SHAPE_GAIN,
-            &lace.window,
-            arch,
-        );
-    }
+        // 2nd comb filtering
+        for sf in 0..4 {
+            let buf_start = sf * LACE_FRAME_SIZE;
+            let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
+            x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
+            self.cf2_state.process_frame(
+                &mut output_buffer[buf_start..],
+                &x_buf,
+                &feature_buffer[sf * LACE_COND_DIM..],
+                &lace.layers.cf2_kernel,
+                &lace.layers.cf2_gain,
+                &lace.layers.cf2_global_gain,
+                periods[sf],
+                LACE_COND_DIM,
+                LACE_FRAME_SIZE,
+                LACE_OVERLAP_SIZE,
+                LACE_CF2_KERNEL_SIZE,
+                LACE_CF2_LEFT_PADDING,
+                LACE_CF2_FILTER_GAIN_A,
+                LACE_CF2_FILTER_GAIN_B,
+                LACE_CF2_LOG_GAIN_LIMIT,
+                &lace.window,
+                arch,
+            );
+        }
 
-    // De-emphasis
-    for i in 0..4 * LACE_FRAME_SIZE {
-        x_out[i] = output_buffer[i] + LACE_PREEMPH * state.deemph_mem;
-        state.deemph_mem = x_out[i];
+        // Adaptive filtering
+        for sf in 0..4 {
+            let buf_start = sf * LACE_FRAME_SIZE;
+            let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
+            x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
+            self.af1_state.process_frame(
+                &mut output_buffer[buf_start..],
+                &x_buf,
+                &feature_buffer[sf * LACE_COND_DIM..],
+                &lace.layers.af1_kernel,
+                &lace.layers.af1_gain,
+                LACE_COND_DIM,
+                LACE_FRAME_SIZE,
+                LACE_OVERLAP_SIZE,
+                LACE_AF1_IN_CHANNELS,
+                LACE_AF1_OUT_CHANNELS,
+                LACE_AF1_KERNEL_SIZE,
+                LACE_AF1_LEFT_PADDING,
+                LACE_AF1_FILTER_GAIN_A,
+                LACE_AF1_FILTER_GAIN_B,
+                LACE_AF1_SHAPE_GAIN,
+                &lace.window,
+                arch,
+            );
+        }
+
+        // De-emphasis
+        for i in 0..4 * LACE_FRAME_SIZE {
+            x_out[i] = output_buffer[i] + LACE_PREEMPH * self.deemph_mem;
+            self.deemph_mem = x_out[i];
+        }
     }
 }

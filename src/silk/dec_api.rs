@@ -4,7 +4,7 @@
 
 use crate::arch::Arch;
 #[cfg(feature = "osce")]
-use crate::dnn::osce::{OsceModel, osce_reset};
+use crate::dnn::osce::OsceModel;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 
@@ -359,7 +359,9 @@ pub(crate) fn silk_decode(
             #[cfg(feature = "osce")]
             {
                 if channel_state[n as usize].osce.method != dec_control.osce_method {
-                    osce_reset(&mut channel_state[n as usize].osce, dec_control.osce_method);
+                    channel_state[n as usize]
+                        .osce
+                        .reset(dec_control.osce_method);
                 }
             }
 
@@ -439,16 +441,15 @@ pub(crate) fn silk_decode(
         {
             use crate::dnn::osce::{
                 OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
-                features::cross_fade_10ms_i16, osce_bwe, osce_bwe_reset,
+                features::cross_fade_10ms_i16,
             };
 
             if dec_control.osce_extended_mode == OSCE_MODE_SILK_BBWE {
                 if dec_control.prev_osce_extended_mode != OSCE_MODE_SILK_BBWE {
-                    osce_bwe_reset(&mut channel_state[n as usize].osce_bwe);
+                    channel_state[n as usize].osce_bwe.reset();
                 }
 
-                osce_bwe(
-                    &ps_dec.osce_model,
+                ps_dec.osce_model.extend_bandwidth(
                     &mut channel_state[n as usize].osce_bwe,
                     resample_out,
                     resample_input,
@@ -478,8 +479,7 @@ pub(crate) fn silk_decode(
                     && dec_control.internal_sample_rate == 16000
                 {
                     // Fade out: run BWE into temp buffer and crossfade
-                    osce_bwe(
-                        &ps_dec.osce_model,
+                    ps_dec.osce_model.extend_bandwidth(
                         &mut channel_state[n as usize].osce_bwe,
                         &mut resamp_buffer,
                         resample_input,

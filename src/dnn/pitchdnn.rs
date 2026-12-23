@@ -169,7 +169,7 @@ pub struct PitchDnnState {
     pub xcorr_mem1: Vec<f32>,
     pub xcorr_mem2: Vec<f32>,
     pub xcorr_mem3: Vec<f32>,
-    /// Scratch of [`compute_pitchdnn`].
+    /// Scratch of [`PitchDnnState::estimate_pitch`].
     conv1_tmp1: Vec<f32>,
     conv1_tmp2: Vec<f32>,
     conv2d_in: Vec<f32>,
@@ -199,7 +199,7 @@ impl PitchDnnState {
     /// Initialize with pre-compiled weights (non-USE_WEIGHTS_FILE path).
     ///
     /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
-    pub fn init(&mut self, arrays: &[WeightArray]) -> bool {
+    pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match PitchDnn::from_weights(arrays) {
             Some(model) => {
                 self.set_model(Arc::new(model));
@@ -225,123 +225,116 @@ impl PitchDnnState {
         not(feature = "internals"),
         allow(dead_code, reason = "used through `internals`")
     )]
-    pub fn load_model(&mut self, data: &[u8]) -> bool {
+    pub fn load_blob(&mut self, data: &[u8]) -> bool {
         let Some(arrays) = parse_weights(data) else {
             return false;
         };
-        self.init(&arrays)
+        self.load_model(&arrays)
     }
 }
 
-/// Compute neural pitch estimate from IF and cross-correlation features.
-///
-/// Returns a continuous pitch value in the range used by LPCNet features.
-///
-/// Upstream C: dnn/pitchdnn.c:compute_pitchdnn
-pub fn compute_pitchdnn(
-    st: &mut PitchDnnState,
-    if_features: &[f32],
-    xcorr_features: &[f32],
-    arch: Arch,
-) -> f32 {
-    let model = &st.model;
+impl PitchDnnState {
+    /// Compute neural pitch estimate from IF and cross-correlation features.
+    ///
+    /// Returns a continuous pitch value in the range used by LPCNet features.
+    ///
+    /// Upstream C: dnn/pitchdnn.c:compute_pitchdnn
+    pub fn estimate_pitch(
+        &mut self,
+        if_features: &[f32],
+        xcorr_features: &[f32],
+        arch: Arch,
+    ) -> f32 {
+        let model = &self.model;
 
-    // IF path: two dense upsamplers
-    let mut if1_out = [0.0f32; DENSE_IF_UPSAMPLER_1_OUT_SIZE];
-    compute_generic_dense(
-        &model.dense_if_upsampler_1,
-        &mut if1_out,
-        if_features,
-        ACTIVATION_TANH,
-        arch,
-    );
+        // IF path: two dense upsamplers
+        let mut if1_out = [0.0f32; DENSE_IF_UPSAMPLER_1_OUT_SIZE];
+        model
+            .dense_if_upsampler_1
+            .compute_dense(&mut if1_out, if_features, ACTIVATION_TANH, arch);
 
-    let mut downsampler_in = [0.0f32; NB_XCORR_FEATURES + DENSE_IF_UPSAMPLER_2_OUT_SIZE];
-    compute_generic_dense(
-        &model.dense_if_upsampler_2,
-        &mut downsampler_in[NB_XCORR_FEATURES..],
-        &if1_out,
-        ACTIVATION_TANH,
-        arch,
-    );
+        let mut downsampler_in = [0.0f32; NB_XCORR_FEATURES + DENSE_IF_UPSAMPLER_2_OUT_SIZE];
+        model.dense_if_upsampler_2.compute_dense(
+            &mut downsampler_in[NB_XCORR_FEATURES..],
+            &if1_out,
+            ACTIVATION_TANH,
+            arch,
+        );
 
-    // Xcorr path: two conv2d layers. C zeroes both buffers on every call.
-    let conv1_tmp1 = &mut st.conv1_tmp1;
-    let conv1_tmp2 = &mut st.conv1_tmp2;
-    conv1_tmp1.fill(0.0);
-    conv1_tmp2.fill(0.0);
-    conv1_tmp1[1..1 + NB_XCORR_FEATURES].copy_from_slice(&xcorr_features[..NB_XCORR_FEATURES]);
+        // Xcorr path: two conv2d layers. C zeroes both buffers on every call.
+        let conv1_tmp1 = &mut self.conv1_tmp1;
+        let conv1_tmp2 = &mut self.conv1_tmp2;
+        conv1_tmp1.fill(0.0);
+        conv1_tmp2.fill(0.0);
+        conv1_tmp1[1..1 + NB_XCORR_FEATURES].copy_from_slice(&xcorr_features[..NB_XCORR_FEATURES]);
 
-    compute_conv2d(
-        &model.conv2d_1,
-        &mut conv1_tmp2[1..],
-        &mut st.xcorr_mem1,
-        conv1_tmp1,
-        NB_XCORR_FEATURES,
-        NB_XCORR_FEATURES + 2,
-        ACTIVATION_TANH,
-        &mut st.conv2d_in,
-        arch,
-    );
-    compute_conv2d(
-        &model.conv2d_2,
-        &mut downsampler_in[..NB_XCORR_FEATURES],
-        &mut st.xcorr_mem2,
-        conv1_tmp2,
-        NB_XCORR_FEATURES,
-        NB_XCORR_FEATURES,
-        ACTIVATION_TANH,
-        &mut st.conv2d_in,
-        arch,
-    );
+        model.conv2d_1.compute(
+            &mut conv1_tmp2[1..],
+            &mut self.xcorr_mem1,
+            conv1_tmp1,
+            NB_XCORR_FEATURES,
+            NB_XCORR_FEATURES + 2,
+            ACTIVATION_TANH,
+            &mut self.conv2d_in,
+            arch,
+        );
+        model.conv2d_2.compute(
+            &mut downsampler_in[..NB_XCORR_FEATURES],
+            &mut self.xcorr_mem2,
+            conv1_tmp2,
+            NB_XCORR_FEATURES,
+            NB_XCORR_FEATURES,
+            ACTIVATION_TANH,
+            &mut self.conv2d_in,
+            arch,
+        );
 
-    // Merge -> downsampler -> GRU -> upsampler
-    let mut downsampler_out = [0.0f32; DENSE_DOWNSAMPLER_OUT_SIZE];
-    compute_generic_dense(
-        &model.dense_downsampler,
-        &mut downsampler_out,
-        &downsampler_in,
-        ACTIVATION_TANH,
-        arch,
-    );
+        // Merge -> downsampler -> GRU -> upsampler
+        let mut downsampler_out = [0.0f32; DENSE_DOWNSAMPLER_OUT_SIZE];
+        model.dense_downsampler.compute_dense(
+            &mut downsampler_out,
+            &downsampler_in,
+            ACTIVATION_TANH,
+            arch,
+        );
 
-    compute_gru(
-        &model.gru_1_input,
-        &model.gru_1_recurrent,
-        &mut st.gru_state,
-        &downsampler_out,
-        arch,
-    );
+        compute_gru(
+            &model.gru_1_input,
+            &model.gru_1_recurrent,
+            &mut self.gru_state,
+            &downsampler_out,
+            arch,
+        );
 
-    let mut output = [0.0f32; DENSE_FINAL_UPSAMPLER_OUT_SIZE];
-    compute_generic_dense(
-        &model.dense_final_upsampler,
-        &mut output,
-        &st.gru_state,
-        ACTIVATION_LINEAR,
-        arch,
-    );
+        let mut output = [0.0f32; DENSE_FINAL_UPSAMPLER_OUT_SIZE];
+        model.dense_final_upsampler.compute_dense(
+            &mut output,
+            &self.gru_state,
+            ACTIVATION_LINEAR,
+            arch,
+        );
 
-    // Soft argmax: find peak in output, then weighted average around it
-    let mut pos = 0;
-    let mut maxval: f32 = -1.0;
-    for (i, &output_i) in output.iter().enumerate().take(180) {
-        if output_i > maxval {
-            pos = i;
-            maxval = output_i;
+        // Soft argmax: find peak in output, then weighted average around it
+        let mut pos = 0;
+        let mut maxval: f32 = -1.0;
+        for (i, &output_i) in output.iter().enumerate().take(180) {
+            if output_i > maxval {
+                pos = i;
+                maxval = output_i;
+            }
         }
-    }
 
-    let mut sum: f32 = 0.0;
-    let mut count: f32 = 0.0;
-    let start = pos.saturating_sub(2);
-    let end = 179.min(pos + 2);
-    for (i, &output_i) in output.iter().enumerate().take(end + 1).skip(start) {
-        // C: exp(output[i]) — standard double-precision exp, NOT lpcnet_exp fast approx.
-        let p = (output_i as f64).exp() as f32;
-        sum += p * i as f32;
-        count += p;
-    }
+        let mut sum: f32 = 0.0;
+        let mut count: f32 = 0.0;
+        let start = pos.saturating_sub(2);
+        let end = 179.min(pos + 2);
+        for (i, &output_i) in output.iter().enumerate().take(end + 1).skip(start) {
+            // C: exp(output[i]) — standard double-precision exp, NOT lpcnet_exp fast approx.
+            let p = (output_i as f64).exp() as f32;
+            sum += p * i as f32;
+            count += p;
+        }
 
-    (1.0 / 60.0) * (sum / count) - 1.5
+        (1.0 / 60.0) * (sum / count) - 1.5
+    }
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::{
     config::*,
     quantizer::compute_quantizer,
-    rdovae_enc::{RdovaeEnc, RdovaeEncState, dred_rdovae_encode_dframe},
+    rdovae_enc::{RdovaeEnc, RdovaeEncState},
     stats::*,
 };
 use crate::{
@@ -19,11 +19,7 @@ use crate::{
         float_cast::float2int16,
         laplace::ec_laplace_encode_p0,
     },
-    dnn::{
-        features::{FeatureExtractor, lpcnet_compute_single_frame_features_float},
-        layers::*,
-        weights::WeightArray,
-    },
+    dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
 };
 
 const RESAMPLING_ORDER: usize = 8;
@@ -130,7 +126,7 @@ impl DredEncoder {
         self.latents_buffer_fill = 0;
         self.state_buffer.fill(0.0);
         self.resample_mem.fill(0.0);
-        self.lpcnet_enc_state.init();
+        self.lpcnet_enc_state.reset_and_load_builtin();
         self.rdovae_enc = RdovaeEncState::new();
     }
 
@@ -355,99 +351,100 @@ fn convert_to_16k(
     }
 }
 
-/// Process one double frame through RDOVAE.
-///
-/// Upstream C: dnn/dred_encoder.c:dred_process_frame
-fn dred_process_frame(enc: &mut DredEncoder, arch: Arch) {
-    debug_assert!(enc.loaded, "libopus: assert(enc->loaded) called");
-    let mut feature_buffer = [0.0f32; 2 * 36];
-    let mut input_buffer = [0.0f32; 2 * DRED_NUM_FEATURES];
+impl DredEncoder {
+    /// Process one double frame through RDOVAE.
+    ///
+    /// Upstream C: dnn/dred_encoder.c:dred_process_frame
+    fn process_frame(&mut self, arch: Arch) {
+        debug_assert!(self.loaded, "libopus: assert(enc->loaded) called");
+        let mut feature_buffer = [0.0f32; 2 * 36];
+        let mut input_buffer = [0.0f32; 2 * DRED_NUM_FEATURES];
 
-    // Shift latents and state buffers
-    enc.latents_buffer
-        .copy_within(..((DRED_MAX_FRAMES - 1) * DRED_LATENT_DIM), DRED_LATENT_DIM);
-    enc.state_buffer
-        .copy_within(..((DRED_MAX_FRAMES - 1) * DRED_STATE_DIM), DRED_STATE_DIM);
+        // Shift latents and state buffers
+        self.latents_buffer
+            .copy_within(..((DRED_MAX_FRAMES - 1) * DRED_LATENT_DIM), DRED_LATENT_DIM);
+        self.state_buffer
+            .copy_within(..((DRED_MAX_FRAMES - 1) * DRED_STATE_DIM), DRED_STATE_DIM);
 
-    // Calculate LPCNet features for two frames
-    lpcnet_compute_single_frame_features_float(
-        &mut enc.lpcnet_enc_state,
-        &enc.input_buffer[..DRED_FRAME_SIZE],
-        &mut feature_buffer,
-        arch,
-    );
-    lpcnet_compute_single_frame_features_float(
-        &mut enc.lpcnet_enc_state,
-        &enc.input_buffer[DRED_FRAME_SIZE..2 * DRED_FRAME_SIZE],
-        &mut feature_buffer[36..],
-        arch,
-    );
+        // Calculate LPCNet features for two frames
+        self.lpcnet_enc_state.extract(
+            &self.input_buffer[..DRED_FRAME_SIZE],
+            &mut feature_buffer,
+            arch,
+        );
+        self.lpcnet_enc_state.extract(
+            &self.input_buffer[DRED_FRAME_SIZE..2 * DRED_FRAME_SIZE],
+            &mut feature_buffer[36..],
+            arch,
+        );
 
-    // Prepare input (discard LPC coefficients, keep first 20 features)
-    input_buffer[..DRED_NUM_FEATURES].copy_from_slice(&feature_buffer[..DRED_NUM_FEATURES]);
-    input_buffer[DRED_NUM_FEATURES..2 * DRED_NUM_FEATURES]
-        .copy_from_slice(&feature_buffer[36..36 + DRED_NUM_FEATURES]);
+        // Prepare input (discard LPC coefficients, keep first 20 features)
+        input_buffer[..DRED_NUM_FEATURES].copy_from_slice(&feature_buffer[..DRED_NUM_FEATURES]);
+        input_buffer[DRED_NUM_FEATURES..2 * DRED_NUM_FEATURES]
+            .copy_from_slice(&feature_buffer[36..36 + DRED_NUM_FEATURES]);
 
-    // Run RDOVAE encoder
-    dred_rdovae_encode_dframe(
-        &mut enc.rdovae_enc,
-        &enc.model,
-        &mut enc.latents_buffer[..DRED_LATENT_DIM],
-        &mut enc.state_buffer[..DRED_STATE_DIM],
-        &input_buffer,
-        arch,
-    );
-    enc.latents_buffer_fill = (enc.latents_buffer_fill + 1).min(DRED_NUM_REDUNDANCY_FRAMES);
+        // Run RDOVAE encoder
+        self.rdovae_enc.encode_dframe(
+            &self.model,
+            &mut self.latents_buffer[..DRED_LATENT_DIM],
+            &mut self.state_buffer[..DRED_STATE_DIM],
+            &input_buffer,
+            arch,
+        );
+        self.latents_buffer_fill = (self.latents_buffer_fill + 1).min(DRED_NUM_REDUNDANCY_FRAMES);
+    }
 }
 
-/// Compute latents from PCM audio.
-///
-/// Upstream C: dnn/dred_encoder.c:dred_compute_latents
-pub fn dred_compute_latents(
-    enc: &mut DredEncoder,
-    pcm: &[f32],
-    frame_size: usize,
-    extra_delay: usize,
-    arch: Arch,
-) {
-    debug_assert!(enc.loaded, "libopus: assert(enc->loaded) called");
-    let frame_size16k = frame_size * 16000 / enc.fs as usize;
-    let curr_offset16k =
-        40 + (extra_delay * 16000 / enc.fs as usize) as i32 - enc.input_buffer_fill as i32;
-    enc.dred_offset = ((curr_offset16k as f32 + 20.0) / 40.0).floor() as i32;
-    enc.latent_offset = 0;
+impl DredEncoder {
+    /// Compute latents from PCM audio.
+    ///
+    /// Upstream C: dnn/dred_encoder.c:dred_compute_latents
+    pub fn compute_latents(
+        &mut self,
+        pcm: &[f32],
+        frame_size: usize,
+        extra_delay: usize,
+        arch: Arch,
+    ) {
+        debug_assert!(self.loaded, "libopus: assert(enc->loaded) called");
+        let frame_size16k = frame_size * 16000 / self.fs as usize;
+        let curr_offset16k =
+            40 + (extra_delay * 16000 / self.fs as usize) as i32 - self.input_buffer_fill as i32;
+        self.dred_offset = ((curr_offset16k as f32 + 20.0) / 40.0).floor() as i32;
+        self.latent_offset = 0;
 
-    let mut remaining16k = frame_size16k;
-    let mut pcm_offset = 0;
-    while remaining16k > 0 {
-        let process_size16k = remaining16k.min(2 * DRED_FRAME_SIZE);
-        let process_size = process_size16k * enc.fs as usize / 16000;
-        let fill = enc.input_buffer_fill;
-        convert_to_16k(
-            enc.fs,
-            enc.channels,
-            &mut enc.resample_mem,
-            &pcm[pcm_offset..],
-            process_size,
-            &mut enc.input_buffer[fill..],
-            process_size16k,
-        );
-        enc.input_buffer_fill += process_size16k;
-        if enc.input_buffer_fill >= 2 * DRED_FRAME_SIZE {
-            dred_process_frame(enc, arch);
-            enc.input_buffer_fill -= 2 * DRED_FRAME_SIZE;
-            let fill = enc.input_buffer_fill;
-            enc.input_buffer
-                .copy_within(2 * DRED_FRAME_SIZE..2 * DRED_FRAME_SIZE + fill, 0);
-            // 15 ms (6*2.5 ms) is the ideal offset for DRED
-            if enc.dred_offset < 6 {
-                enc.dred_offset += 8;
-            } else {
-                enc.latent_offset += 1;
+        let mut remaining16k = frame_size16k;
+        let mut pcm_offset = 0;
+        while remaining16k > 0 {
+            let process_size16k = remaining16k.min(2 * DRED_FRAME_SIZE);
+            let process_size = process_size16k * self.fs as usize / 16000;
+            let fill = self.input_buffer_fill;
+            convert_to_16k(
+                self.fs,
+                self.channels,
+                &mut self.resample_mem,
+                &pcm[pcm_offset..],
+                process_size,
+                &mut self.input_buffer[fill..],
+                process_size16k,
+            );
+            self.input_buffer_fill += process_size16k;
+            if self.input_buffer_fill >= 2 * DRED_FRAME_SIZE {
+                self.process_frame(arch);
+                self.input_buffer_fill -= 2 * DRED_FRAME_SIZE;
+                let fill = self.input_buffer_fill;
+                self.input_buffer
+                    .copy_within(2 * DRED_FRAME_SIZE..2 * DRED_FRAME_SIZE + fill, 0);
+                // 15 ms (6*2.5 ms) is the ideal offset for DRED
+                if self.dred_offset < 6 {
+                    self.dred_offset += 8;
+                } else {
+                    self.latent_offset += 1;
+                }
             }
+            pcm_offset += process_size;
+            remaining16k -= process_size16k;
         }
-        pcm_offset += process_size;
-        remaining16k -= process_size16k;
     }
 }
 
@@ -508,127 +505,131 @@ fn is_voice_active(activity_mem: &[u8], offset: usize) -> bool {
     (0..16).any(|i| activity_mem.get(8 * offset + i) == Some(&1))
 }
 
-/// Encode DRED data into a byte buffer using entropy coding.
-///
-/// Returns number of bytes written, or 0 if DRED should not be sent.
-///
-/// Upstream C: dnn/dred_encoder.c:dred_encode_silk_frame
-pub fn dred_encode_silk_frame(
-    enc: &mut DredEncoder,
-    buf: &mut [u8],
-    max_chunks: usize,
-    max_bytes: usize,
-    q0: i32,
-    dq: i32,
-    qmax: i32,
-    activity_mem: &[u8],
-    arch: Arch,
-) -> usize {
-    let mut latent_offset = enc.latent_offset;
-    let mut extra_dred_offset = 0i32;
-    let mut delayed_dred = false;
+impl DredEncoder {
+    /// Encode DRED data into a byte buffer using entropy coding.
+    ///
+    /// Returns number of bytes written, or 0 if DRED should not be sent.
+    ///
+    /// Upstream C: dnn/dred_encoder.c:dred_encode_silk_frame
+    pub fn encode_payload(
+        &mut self,
+        buf: &mut [u8],
+        max_chunks: usize,
+        max_bytes: usize,
+        q0: i32,
+        dq: i32,
+        qmax: i32,
+        activity_mem: &[u8],
+        arch: Arch,
+    ) -> usize {
+        let mut latent_offset = self.latent_offset;
+        let mut extra_dred_offset = 0i32;
+        let mut delayed_dred = false;
 
-    // Delay new DRED data when just out of silence
-    if activity_mem[0] != 0 && enc.last_extra_dred_offset > 0 {
-        latent_offset = enc.last_extra_dred_offset as usize;
-        delayed_dred = true;
-        enc.last_extra_dred_offset = 0;
-    }
-    while latent_offset < enc.latents_buffer_fill && !is_voice_active(activity_mem, latent_offset) {
-        latent_offset += 1;
-        extra_dred_offset += 1;
-    }
-    if !delayed_dred {
-        enc.last_extra_dred_offset = extra_dred_offset;
-    }
-
-    // Entropy coding
-    let mut ec_encoder = ec_enc_init(&mut buf[..max_bytes]);
-    ec_enc_uint(&mut ec_encoder, q0 as u32, 16);
-    ec_enc_uint(&mut ec_encoder, dq as u32, 8);
-    let total_offset = 16 - (enc.dred_offset - extra_dred_offset * 8);
-    debug_assert!(total_offset >= 0);
-    if total_offset > 31 {
-        ec_enc_uint(&mut ec_encoder, 1, 2);
-        ec_enc_uint(&mut ec_encoder, (total_offset >> 5) as u32, 256);
-        ec_enc_uint(&mut ec_encoder, (total_offset & 31) as u32, 32);
-    } else {
-        ec_enc_uint(&mut ec_encoder, 0, 2);
-        ec_enc_uint(&mut ec_encoder, total_offset as u32, 32);
-    }
-
-    // Encode qmax
-    debug_assert!(qmax >= q0);
-    if q0 < 14 && dq > 0 {
-        debug_assert!(qmax > q0);
-        let nvals = (15 - (q0 + 1)) as u32;
-        if qmax >= 15 {
-            ec_encode(&mut ec_encoder, 0, nvals, 2 * nvals);
-        } else {
-            let s = nvals + (qmax - (q0 + 1)) as u32;
-            ec_encode(&mut ec_encoder, s, s + 1, 2 * nvals);
+        // Delay new DRED data when just out of silence
+        if activity_mem[0] != 0 && self.last_extra_dred_offset > 0 {
+            latent_offset = self.last_extra_dred_offset as usize;
+            delayed_dred = true;
+            self.last_extra_dred_offset = 0;
         }
-    }
+        while latent_offset < self.latents_buffer_fill
+            && !is_voice_active(activity_mem, latent_offset)
+        {
+            latent_offset += 1;
+            extra_dred_offset += 1;
+        }
+        if !delayed_dred {
+            self.last_extra_dred_offset = extra_dred_offset;
+        }
 
-    // Encode initial state
-    let state_qoffset = (q0 as usize) * DRED_STATE_DIM;
-    encode_latents(
-        &mut ec_encoder,
-        &enc.state_buffer[latent_offset * DRED_STATE_DIM..],
-        &DRED_STATE_QUANT_SCALES_Q8[state_qoffset..],
-        &DRED_STATE_DEAD_ZONE_Q8[state_qoffset..],
-        &DRED_STATE_R_Q8[state_qoffset..],
-        &DRED_STATE_P0_Q8[state_qoffset..],
-        DRED_STATE_DIM,
-        arch,
-    );
-    if ec_tell(&ec_encoder) > 8 * max_bytes as i32 {
-        return 0;
-    }
+        // Entropy coding
+        let mut ec_encoder = ec_enc_init(&mut buf[..max_bytes]);
+        ec_enc_uint(&mut ec_encoder, q0 as u32, 16);
+        ec_enc_uint(&mut ec_encoder, dq as u32, 8);
+        let total_offset = 16 - (self.dred_offset - extra_dred_offset * 8);
+        debug_assert!(total_offset >= 0);
+        if total_offset > 31 {
+            ec_enc_uint(&mut ec_encoder, 1, 2);
+            ec_enc_uint(&mut ec_encoder, (total_offset >> 5) as u32, 256);
+            ec_enc_uint(&mut ec_encoder, (total_offset & 31) as u32, 32);
+        } else {
+            ec_enc_uint(&mut ec_encoder, 0, 2);
+            ec_enc_uint(&mut ec_encoder, total_offset as u32, 32);
+        }
 
-    let mut ec_bak: EcCtxSaved = ec_encoder.save();
-    let mut prev_active = false;
-    let mut dred_encoded = 0;
-    let limit =
-        (2 * max_chunks as i32).min(enc.latents_buffer_fill as i32 - latent_offset as i32 - 1);
-    let mut i = 0usize;
-    while (i as i32) < limit {
-        let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
-        let offset = q_level as usize * DRED_LATENT_DIM;
+        // Encode qmax
+        debug_assert!(qmax >= q0);
+        if q0 < 14 && dq > 0 {
+            debug_assert!(qmax > q0);
+            let nvals = (15 - (q0 + 1)) as u32;
+            if qmax >= 15 {
+                ec_encode(&mut ec_encoder, 0, nvals, 2 * nvals);
+            } else {
+                let s = nvals + (qmax - (q0 + 1)) as u32;
+                ec_encode(&mut ec_encoder, s, s + 1, 2 * nvals);
+            }
+        }
+
+        // Encode initial state
+        let state_qoffset = (q0 as usize) * DRED_STATE_DIM;
         encode_latents(
             &mut ec_encoder,
-            &enc.latents_buffer[(i + latent_offset) * DRED_LATENT_DIM..],
-            &DRED_LATENT_QUANT_SCALES_Q8[offset..],
-            &DRED_LATENT_DEAD_ZONE_Q8[offset..],
-            &DRED_LATENT_R_Q8[offset..],
-            &DRED_LATENT_P0_Q8[offset..],
-            DRED_LATENT_DIM,
+            &self.state_buffer[latent_offset * DRED_STATE_DIM..],
+            &DRED_STATE_QUANT_SCALES_Q8[state_qoffset..],
+            &DRED_STATE_DEAD_ZONE_Q8[state_qoffset..],
+            &DRED_STATE_R_Q8[state_qoffset..],
+            &DRED_STATE_P0_Q8[state_qoffset..],
+            DRED_STATE_DIM,
             arch,
         );
         if ec_tell(&ec_encoder) > 8 * max_bytes as i32 {
-            if i == 0 {
-                return 0;
+            return 0;
+        }
+
+        let mut ec_bak: EcCtxSaved = ec_encoder.save();
+        let mut prev_active = false;
+        let mut dred_encoded = 0;
+        let limit =
+            (2 * max_chunks as i32).min(self.latents_buffer_fill as i32 - latent_offset as i32 - 1);
+        let mut i = 0usize;
+        while (i as i32) < limit {
+            let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
+            let offset = q_level as usize * DRED_LATENT_DIM;
+            encode_latents(
+                &mut ec_encoder,
+                &self.latents_buffer[(i + latent_offset) * DRED_LATENT_DIM..],
+                &DRED_LATENT_QUANT_SCALES_Q8[offset..],
+                &DRED_LATENT_DEAD_ZONE_Q8[offset..],
+                &DRED_LATENT_R_Q8[offset..],
+                &DRED_LATENT_P0_Q8[offset..],
+                DRED_LATENT_DIM,
+                arch,
+            );
+            if ec_tell(&ec_encoder) > 8 * max_bytes as i32 {
+                if i == 0 {
+                    return 0;
+                }
+                break;
             }
-            break;
+            let active = is_voice_active(activity_mem, i + latent_offset);
+            if active || prev_active {
+                ec_bak = ec_encoder.save();
+                dred_encoded = i + 2;
+            }
+            prev_active = active;
+            i += 2;
         }
-        let active = is_voice_active(activity_mem, i + latent_offset);
-        if active || prev_active {
-            ec_bak = ec_encoder.save();
-            dred_encoded = i + 2;
+
+        if dred_encoded == 0 || (dred_encoded <= 2 && extra_dred_offset > 0) {
+            return 0;
         }
-        prev_active = active;
-        i += 2;
-    }
+        ec_encoder.restore(ec_bak);
 
-    if dred_encoded == 0 || (dred_encoded <= 2 && extra_dred_offset > 0) {
-        return 0;
+        let ec_buffer_fill = ((ec_tell(&ec_encoder) + 7) / 8) as usize;
+        ec_enc_shrink(&mut ec_encoder, ec_buffer_fill as u32);
+        ec_enc_done(&mut ec_encoder);
+        ec_buffer_fill
     }
-    ec_encoder.restore(ec_bak);
-
-    let ec_buffer_fill = ((ec_tell(&ec_encoder) + 7) / 8) as usize;
-    ec_enc_shrink(&mut ec_encoder, ec_buffer_fill as u32);
-    ec_enc_done(&mut ec_encoder);
-    ec_buffer_fill
 }
 
 #[cfg(test)]

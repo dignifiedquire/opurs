@@ -5,7 +5,7 @@
 #[cfg(feature = "osce")]
 use crate::celt::entcode::ec_tell;
 #[cfg(feature = "osce")]
-use crate::dnn::osce::{OsceModel, osce_enhance_frame, osce_reset};
+use crate::dnn::osce::OsceModel;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 use crate::{
@@ -96,8 +96,7 @@ pub(crate) fn silk_decode_frame(
         #[cfg(feature = "osce")]
         {
             let num_bits = ec_tell(ps_range_dec) - ec_start;
-            osce_enhance_frame(
-                osce_model,
+            osce_model.enhance_frame(
                 ps_dec,
                 &ps_dec_ctrl,
                 p_out_slice,
@@ -136,7 +135,7 @@ pub(crate) fn silk_decode_frame(
         #[cfg(feature = "osce")]
         {
             let method = ps_dec.osce.method;
-            osce_reset(&mut ps_dec.osce, method);
+            ps_dec.osce.reset(method);
         }
 
         // Update output buffer
