@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `dnn/osce.c`, `dnn/osce_structs.h`, `dnn/bbwenet_data.h`
 
-#![allow(clippy::excessive_precision, reason = "keeps the C literals")]
-
 use std::f64::consts::PI;
 
 use crate::{

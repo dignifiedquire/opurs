@@ -4,6 +4,8 @@
 //!
 //! Upstream C: `dnn/osce.c`, `dnn/osce.h`, `dnn/osce_config.h`, `dnn/osce_structs.h`
 
+#![allow(clippy::excessive_precision, reason = "keeps the C literals")]
+
 use std::sync::Arc;
 #[cfg(feature = "osce-dump-debug")]
 use std::{fs::File, io, sync::LazyLock};

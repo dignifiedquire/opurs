@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `dnn/osce_features.c`, `dnn/osce_config.h`, `dnn/osce_structs.h`
 
-#![allow(clippy::excessive_precision, reason = "keeps the C literals")]
-
 use std::hint;
 
 use crate::{
