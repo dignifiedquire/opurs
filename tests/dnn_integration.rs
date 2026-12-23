@@ -6,8 +6,8 @@
 
 use opurs::internals::{
     Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, FeatureExtractor, NB_FEATURES,
-    NB_XCORR_FEATURES, PitchDnnState, PlcState, WeightArray, builtin_weights, compute_pitchdnn,
-    fargan_cont, fargan_synthesize_int, init_pitchdnn, init_plcmodel, write_weights,
+    NB_XCORR_FEATURES, PitchDnn, PitchDnnState, PlcModel, PlcState, WeightArray, builtin_weights,
+    compute_pitchdnn, fargan_cont, fargan_synthesize_int, write_weights,
 };
 
 fn get_weights() -> Vec<WeightArray> {
@@ -19,7 +19,7 @@ fn get_weights() -> Vec<WeightArray> {
 #[test]
 fn pitchdnn_model_loads() {
     let arrays = get_weights();
-    let model = init_pitchdnn(&arrays);
+    let model = PitchDnn::from_weights(&arrays);
     assert!(model.is_some(), "PitchDNN model failed to load");
 }
 
@@ -139,7 +139,7 @@ fn fargan_blob_loader_rejects_invalid_blob() {
 #[test]
 fn plcmodel_loads() {
     let arrays = get_weights();
-    let model = init_plcmodel(&arrays);
+    let model = PlcModel::from_weights(&arrays);
     assert!(model.is_some(), "PlcModel failed to load");
 }
 
@@ -192,7 +192,7 @@ fn lpcnet_blob_loaders_match_array_init() {
 mod dred_tests {
     use opurs::{
         dred::DredDecoder,
-        internals::{DredEncoder, init_rdovaedec, init_rdovaeenc},
+        internals::{DredEncoder, RdovaeDec, RdovaeEnc},
     };
 
     use super::*;
@@ -200,14 +200,14 @@ mod dred_tests {
     #[test]
     fn rdovaeenc_model_loads() {
         let arrays = get_weights();
-        let model = init_rdovaeenc(&arrays);
+        let model = RdovaeEnc::from_weights(&arrays);
         assert!(model.is_some(), "RdovaeEnc model failed to load");
     }
 
     #[test]
     fn rdovaedec_model_loads() {
         let arrays = get_weights();
-        let model = init_rdovaedec(&arrays);
+        let model = RdovaeDec::from_weights(&arrays);
         assert!(model.is_some(), "RdovaeDec model failed to load");
     }
 
@@ -278,7 +278,7 @@ mod dred_tests {
 #[cfg(feature = "osce")]
 mod osce_tests {
     use opurs::internals::{
-        OsceModel, init_lace, init_nolace, osce_load_models, osce_load_models_from_arrays,
+        Lace, NoLace, OsceModel, osce_load_models, osce_load_models_from_arrays,
     };
 
     use super::*;
@@ -286,14 +286,14 @@ mod osce_tests {
     #[test]
     fn lace_model_loads() {
         let arrays = get_weights();
-        let model = init_lace(&arrays);
+        let model = Lace::from_weights(&arrays);
         assert!(model.is_some(), "LACE model failed to load");
     }
 
     #[test]
     fn nolace_model_loads() {
         let arrays = get_weights();
-        let model = init_nolace(&arrays);
+        let model = NoLace::from_weights(&arrays);
         assert!(model.is_some(), "NoLACE model failed to load");
     }
 

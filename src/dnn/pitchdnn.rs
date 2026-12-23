@@ -6,12 +6,16 @@
 //! Upstream C: `dnn/pitchdnn.c`, `dnn/pitchdnn.h`, `dnn/pitchdnn_data.h`
 
 use std::sync::Arc;
+#[cfg(feature = "builtin-weights")]
+use std::sync::OnceLock;
 
 use super::{
     layers::*,
     weights::{WeightArray, parse_weights},
 };
 use crate::arch::Arch;
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::shared_builtin};
 
 // --- Constants from pitchdnn_data.h ---
 
@@ -44,86 +48,113 @@ pub struct PitchDnn {
     pub gru_1_recurrent: LinearLayer,
 }
 
-/// Initialize PitchDNN model from weight arrays.
-///
-/// Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
-pub fn init_pitchdnn(arrays: &[WeightArray]) -> Option<PitchDnn> {
-    Some(PitchDnn {
-        dense_if_upsampler_1: linear_init(
-            arrays,
-            "dense_if_upsampler_1_bias",
-            "dense_if_upsampler_1_subias",
-            "dense_if_upsampler_1_weights_int8",
-            "dense_if_upsampler_1_weights_float",
-            "",
-            "",
-            "dense_if_upsampler_1_scale",
-            88,
-            64,
-        )?,
-        dense_if_upsampler_2: linear_init(
-            arrays,
-            "dense_if_upsampler_2_bias",
-            "dense_if_upsampler_2_subias",
-            "dense_if_upsampler_2_weights_int8",
-            "dense_if_upsampler_2_weights_float",
-            "",
-            "",
-            "dense_if_upsampler_2_scale",
-            64,
-            64,
-        )?,
-        dense_downsampler: linear_init(
-            arrays,
-            "dense_downsampler_bias",
-            "dense_downsampler_subias",
-            "dense_downsampler_weights_int8",
-            "dense_downsampler_weights_float",
-            "",
-            "",
-            "dense_downsampler_scale",
-            288,
-            64,
-        )?,
-        dense_final_upsampler: linear_init(
-            arrays,
-            "dense_final_upsampler_bias",
-            "dense_final_upsampler_subias",
-            "dense_final_upsampler_weights_int8",
-            "dense_final_upsampler_weights_float",
-            "",
-            "",
-            "dense_final_upsampler_scale",
-            64,
-            192,
-        )?,
-        conv2d_1: conv2d_init(arrays, "conv2d_1_bias", "conv2d_1_weight_float", 1, 4, 3, 3)?,
-        conv2d_2: conv2d_init(arrays, "conv2d_2_bias", "conv2d_2_weight_float", 4, 1, 3, 3)?,
-        gru_1_input: linear_init(
-            arrays,
-            "gru_1_input_bias",
-            "gru_1_input_subias",
-            "gru_1_input_weights_int8",
-            "gru_1_input_weights_float",
-            "",
-            "",
-            "gru_1_input_scale",
-            64,
-            192,
-        )?,
-        gru_1_recurrent: linear_init(
-            arrays,
-            "gru_1_recurrent_bias",
-            "gru_1_recurrent_subias",
-            "gru_1_recurrent_weights_int8",
-            "gru_1_recurrent_weights_float",
-            "",
-            "",
-            "gru_1_recurrent_scale",
-            64,
-            192,
-        )?,
-    })
+impl PitchDnn {
+    /// Initialize PitchDNN model from weight arrays.
+    ///
+    /// Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
+    pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
+        Some(Self {
+            dense_if_upsampler_1: LinearLayer::from_weights(
+                arrays,
+                "dense_if_upsampler_1_bias",
+                "dense_if_upsampler_1_subias",
+                "dense_if_upsampler_1_weights_int8",
+                "dense_if_upsampler_1_weights_float",
+                "",
+                "",
+                "dense_if_upsampler_1_scale",
+                88,
+                64,
+            )?,
+            dense_if_upsampler_2: LinearLayer::from_weights(
+                arrays,
+                "dense_if_upsampler_2_bias",
+                "dense_if_upsampler_2_subias",
+                "dense_if_upsampler_2_weights_int8",
+                "dense_if_upsampler_2_weights_float",
+                "",
+                "",
+                "dense_if_upsampler_2_scale",
+                64,
+                64,
+            )?,
+            dense_downsampler: LinearLayer::from_weights(
+                arrays,
+                "dense_downsampler_bias",
+                "dense_downsampler_subias",
+                "dense_downsampler_weights_int8",
+                "dense_downsampler_weights_float",
+                "",
+                "",
+                "dense_downsampler_scale",
+                288,
+                64,
+            )?,
+            dense_final_upsampler: LinearLayer::from_weights(
+                arrays,
+                "dense_final_upsampler_bias",
+                "dense_final_upsampler_subias",
+                "dense_final_upsampler_weights_int8",
+                "dense_final_upsampler_weights_float",
+                "",
+                "",
+                "dense_final_upsampler_scale",
+                64,
+                192,
+            )?,
+            conv2d_1: Conv2dLayer::from_weights(
+                arrays,
+                "conv2d_1_bias",
+                "conv2d_1_weight_float",
+                1,
+                4,
+                3,
+                3,
+            )?,
+            conv2d_2: Conv2dLayer::from_weights(
+                arrays,
+                "conv2d_2_bias",
+                "conv2d_2_weight_float",
+                4,
+                1,
+                3,
+                3,
+            )?,
+            gru_1_input: LinearLayer::from_weights(
+                arrays,
+                "gru_1_input_bias",
+                "gru_1_input_subias",
+                "gru_1_input_weights_int8",
+                "gru_1_input_weights_float",
+                "",
+                "",
+                "gru_1_input_scale",
+                64,
+                192,
+            )?,
+            gru_1_recurrent: LinearLayer::from_weights(
+                arrays,
+                "gru_1_recurrent_bias",
+                "gru_1_recurrent_subias",
+                "gru_1_recurrent_weights_int8",
+                "gru_1_recurrent_weights_float",
+                "",
+                "",
+                "gru_1_recurrent_scale",
+                64,
+                192,
+            )?,
+        })
+    }
+
+    /// Returns the shared built-in PitchDNN model.
+    ///
+    /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
+    #[cfg(feature = "builtin-weights")]
+    pub(crate) fn builtin() -> Option<Arc<Self>> {
+        static MODEL: OnceLock<Option<Arc<PitchDnn>>> = OnceLock::new();
+        shared_builtin(&MODEL, pitchdnn_arrays, Self::from_weights)
+    }
 }
 
 // --- State ---
@@ -169,7 +200,7 @@ impl PitchDnnState {
     ///
     /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
     pub fn init(&mut self, arrays: &[WeightArray]) -> bool {
-        match init_pitchdnn(arrays) {
+        match PitchDnn::from_weights(arrays) {
             Some(model) => {
                 self.set_model(Arc::new(model));
                 true

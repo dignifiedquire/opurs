@@ -7,11 +7,9 @@ use std::{fmt, sync::Arc};
 use super::{
     config::*,
     quantizer::compute_quantizer,
-    rdovae_dec::{RdovaeDec, dred_rdovae_decode_all, init_rdovaedec},
+    rdovae_dec::{RdovaeDec, dred_rdovae_decode_all},
     stats::*,
 };
-#[cfg(feature = "builtin-weights")]
-use crate::dnn::weights::builtin_rdovae_dec;
 use crate::{
     arch::opus_select_arch,
     celt::{
@@ -128,7 +126,7 @@ impl DredDecoder {
     pub fn new() -> Result<Self> {
         #[cfg(feature = "builtin-weights")]
         let decoder = Self {
-            model: builtin_rdovae_dec().ok_or(Error::InternalError)?,
+            model: RdovaeDec::builtin().ok_or(Error::InternalError)?,
             loaded: true,
         };
         #[cfg(not(feature = "builtin-weights"))]
@@ -148,7 +146,7 @@ impl DredDecoder {
     /// Upstream C: src/opus_decoder.c:dred_decoder_load_model
     pub fn set_dnn_blob(&mut self, blob: &[u8]) -> Result<()> {
         let arrays = parse_weights(blob).ok_or(Error::BadArg)?;
-        let model = init_rdovaedec(&arrays).ok_or(Error::BadArg)?;
+        let model = RdovaeDec::from_weights(&arrays).ok_or(Error::BadArg)?;
         self.model = Arc::new(model);
         self.loaded = true;
         Ok(())

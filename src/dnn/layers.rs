@@ -507,110 +507,115 @@ pub fn compute_conv2d(
 
 // --- Weight initialization ---
 
-/// Initialize a LinearLayer from named weight arrays.
-///
-/// Names can be empty strings to skip optional fields.
-///
-/// Upstream C: dnn/parse_lpcnet_weights.c:linear_init
-pub(crate) fn linear_init(
-    arrays: &[WeightArray],
-    bias_name: &str,
-    subias_name: &str,
-    weights_name: &str,
-    float_weights_name: &str,
-    weights_idx_name: &str,
-    diag_name: &str,
-    scale_name: &str,
-    nb_inputs: usize,
-    nb_outputs: usize,
-) -> Option<LinearLayer> {
-    if nb_inputs > MAX_INPUTS {
-        return None;
-    }
-    let mut layer = LinearLayer {
-        nb_inputs,
-        nb_outputs,
-        ..Default::default()
-    };
+impl LinearLayer {
+    /// Initialize a LinearLayer from named weight arrays.
+    ///
+    /// Names can be empty strings to skip optional fields.
+    ///
+    /// Upstream C: dnn/parse_lpcnet_weights.c:linear_init
+    pub(crate) fn from_weights(
+        arrays: &[WeightArray],
+        bias_name: &str,
+        subias_name: &str,
+        weights_name: &str,
+        float_weights_name: &str,
+        weights_idx_name: &str,
+        diag_name: &str,
+        scale_name: &str,
+        nb_inputs: usize,
+        nb_outputs: usize,
+    ) -> Option<Self> {
+        if nb_inputs > MAX_INPUTS {
+            return None;
+        }
+        let mut layer = Self {
+            nb_inputs,
+            nb_outputs,
+            ..Default::default()
+        };
 
-    if !bias_name.is_empty() {
-        let data = find_array_check(arrays, bias_name, nb_outputs * 4)?;
-        layer.bias = bytes_as_f32(data);
-    }
-    if !subias_name.is_empty() {
-        let data = find_array_check(arrays, subias_name, nb_outputs * 4)?;
-        layer.subias = bytes_as_f32(data);
-    }
-    if !weights_idx_name.is_empty() {
-        let idx = find_idx_check(arrays, weights_idx_name, nb_inputs, nb_outputs)?;
-        let total_blocks = idx.blocks();
-        layer.weights_idx = idx;
+        if !bias_name.is_empty() {
+            let data = find_array_check(arrays, bias_name, nb_outputs * 4)?;
+            layer.bias = bytes_as_f32(data);
+        }
+        if !subias_name.is_empty() {
+            let data = find_array_check(arrays, subias_name, nb_outputs * 4)?;
+            layer.subias = bytes_as_f32(data);
+        }
+        if !weights_idx_name.is_empty() {
+            let idx = find_idx_check(arrays, weights_idx_name, nb_inputs, nb_outputs)?;
+            let total_blocks = idx.blocks();
+            layer.weights_idx = idx;
 
-        if !weights_name.is_empty() {
-            let data = find_array_check(arrays, weights_name, 32 * total_blocks)?;
-            layer.weights = bytes_as_i8(data);
+            if !weights_name.is_empty() {
+                let data = find_array_check(arrays, weights_name, 32 * total_blocks)?;
+                layer.weights = bytes_as_i8(data);
+            }
+            if !float_weights_name.is_empty()
+                && let Some(data) =
+                    opt_array_check(arrays, float_weights_name, 32 * total_blocks * 4)?
+            {
+                layer.float_weights = bytes_as_f32(data);
+            }
+        } else {
+            if !weights_name.is_empty() {
+                let data = find_array_check(arrays, weights_name, nb_inputs * nb_outputs)?;
+                layer.weights = bytes_as_i8(data);
+            }
+            if !float_weights_name.is_empty()
+                && let Some(data) =
+                    opt_array_check(arrays, float_weights_name, nb_inputs * nb_outputs * 4)?
+            {
+                layer.float_weights = bytes_as_f32(data);
+            }
         }
-        if !float_weights_name.is_empty()
-            && let Some(data) = opt_array_check(arrays, float_weights_name, 32 * total_blocks * 4)?
-        {
-            layer.float_weights = bytes_as_f32(data);
+        if !diag_name.is_empty() {
+            let data = find_array_check(arrays, diag_name, nb_outputs * 4)?;
+            layer.diag = bytes_as_f32(data);
         }
-    } else {
-        if !weights_name.is_empty() {
-            let data = find_array_check(arrays, weights_name, nb_inputs * nb_outputs)?;
-            layer.weights = bytes_as_i8(data);
+        if !weights_name.is_empty() && !scale_name.is_empty() {
+            let data = find_array_check(arrays, scale_name, nb_outputs * 4)?;
+            layer.scale = bytes_as_f32(data);
         }
-        if !float_weights_name.is_empty()
-            && let Some(data) =
-                opt_array_check(arrays, float_weights_name, nb_inputs * nb_outputs * 4)?
-        {
-            layer.float_weights = bytes_as_f32(data);
-        }
-    }
-    if !diag_name.is_empty() {
-        let data = find_array_check(arrays, diag_name, nb_outputs * 4)?;
-        layer.diag = bytes_as_f32(data);
-    }
-    if !weights_name.is_empty() && !scale_name.is_empty() {
-        let data = find_array_check(arrays, scale_name, nb_outputs * 4)?;
-        layer.scale = bytes_as_f32(data);
-    }
 
-    Some(layer)
+        Some(layer)
+    }
 }
 
-/// Initialize a Conv2dLayer from named weight arrays.
-///
-/// Upstream C: dnn/parse_lpcnet_weights.c:conv2d_init
-pub(crate) fn conv2d_init(
-    arrays: &[WeightArray],
-    bias_name: &str,
-    float_weights_name: &str,
-    in_channels: usize,
-    out_channels: usize,
-    ktime: usize,
-    kheight: usize,
-) -> Option<Conv2dLayer> {
-    let mut layer = Conv2dLayer {
-        in_channels,
-        out_channels,
-        ktime,
-        kheight,
-        ..Default::default()
-    };
+impl Conv2dLayer {
+    /// Initialize a Conv2dLayer from named weight arrays.
+    ///
+    /// Upstream C: dnn/parse_lpcnet_weights.c:conv2d_init
+    pub(crate) fn from_weights(
+        arrays: &[WeightArray],
+        bias_name: &str,
+        float_weights_name: &str,
+        in_channels: usize,
+        out_channels: usize,
+        ktime: usize,
+        kheight: usize,
+    ) -> Option<Self> {
+        let mut layer = Self {
+            in_channels,
+            out_channels,
+            ktime,
+            kheight,
+            ..Default::default()
+        };
 
-    if !bias_name.is_empty() {
-        let data = find_array_check(arrays, bias_name, out_channels * 4)?;
-        layer.bias = bytes_as_f32(data);
-    }
-    if !float_weights_name.is_empty() {
-        let size = in_channels * out_channels * ktime * kheight * 4;
-        if let Some(data) = opt_array_check(arrays, float_weights_name, size)? {
-            layer.float_weights = bytes_as_f32(data);
+        if !bias_name.is_empty() {
+            let data = find_array_check(arrays, bias_name, out_channels * 4)?;
+            layer.bias = bytes_as_f32(data);
         }
-    }
+        if !float_weights_name.is_empty() {
+            let size = in_channels * out_channels * ktime * kheight * 4;
+            if let Some(data) = opt_array_check(arrays, float_weights_name, size)? {
+                layer.float_weights = bytes_as_f32(data);
+            }
+        }
 
-    Some(layer)
+        Some(layer)
+    }
 }
 
 #[cfg(test)]
@@ -713,7 +718,7 @@ mod tests {
             size: 2 * 4,
             data: i32_bytes(&[2, 0]),
         }];
-        let layer = linear_init(&arrays, "", "", "", "", "idx", "", "", 16, 8);
+        let layer = LinearLayer::from_weights(&arrays, "", "", "", "", "idx", "", "", 16, 8);
         assert!(layer.is_none());
     }
 
@@ -725,7 +730,7 @@ mod tests {
             size: 2 * 4,
             data: i32_bytes(&[1, 2]),
         }];
-        let layer = linear_init(&arrays, "", "", "", "", "idx", "", "", 16, 8);
+        let layer = LinearLayer::from_weights(&arrays, "", "", "", "", "idx", "", "", 16, 8);
         assert!(layer.is_none());
     }
 
@@ -738,7 +743,7 @@ mod tests {
             size: 2 * 4,
             data: i32_bytes(&[1, 13]),
         }];
-        let layer = linear_init(&arrays, "", "", "", "", "idx", "", "", 16, 8);
+        let layer = LinearLayer::from_weights(&arrays, "", "", "", "", "idx", "", "", 16, 8);
         assert!(layer.is_none());
     }
 
@@ -753,7 +758,7 @@ mod tests {
 
     #[test]
     fn linear_init_rejects_more_inputs_than_max_inputs() {
-        let fits = linear_init(
+        let fits = LinearLayer::from_weights(
             &setup_int8_weights(2048),
             "",
             "",
@@ -766,7 +771,7 @@ mod tests {
             8,
         );
         assert!(fits.is_some());
-        let too_wide = linear_init(
+        let too_wide = LinearLayer::from_weights(
             &setup_int8_weights(2049),
             "",
             "",
@@ -789,7 +794,7 @@ mod tests {
             size: 3 * 4,
             data: i32_bytes(&[2, 0, 4]),
         }];
-        let layer = linear_init(&arrays, "", "", "", "", "idx", "", "", 16, 8)
+        let layer = LinearLayer::from_weights(&arrays, "", "", "", "", "idx", "", "", 16, 8)
             .expect("valid sparse index stream should be accepted");
         assert_eq!(layer.weights_idx.as_slice(), &[2, 0, 4]);
         assert_eq!(layer.nb_inputs, 16);
@@ -812,7 +817,7 @@ mod tests {
                 data: vec![0; 4],
             },
         ];
-        let layer = linear_init(&arrays, "", "", "w", "fw", "", "", "", 16, 8);
+        let layer = LinearLayer::from_weights(&arrays, "", "", "w", "fw", "", "", "", 16, 8);
         assert!(layer.is_none());
     }
 
@@ -838,7 +843,7 @@ mod tests {
                 data: vec![0; 4],
             },
         ];
-        let layer = linear_init(&arrays, "", "", "w", "fw", "idx", "", "", 16, 8);
+        let layer = LinearLayer::from_weights(&arrays, "", "", "w", "fw", "idx", "", "", 16, 8);
         assert!(layer.is_none());
     }
 
@@ -850,7 +855,7 @@ mod tests {
             size: 4,
             data: vec![0; 4],
         }];
-        let layer = conv2d_init(&arrays, "", "fw", 2, 3, 3, 3);
+        let layer = Conv2dLayer::from_weights(&arrays, "", "fw", 2, 3, 3, 3);
         assert!(layer.is_none());
     }
 }

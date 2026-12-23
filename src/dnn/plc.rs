@@ -5,7 +5,11 @@
 //! Upstream C: `dnn/lpcnet_plc.c`, `dnn/lpcnet_private.h`
 
 use std::sync::Arc;
+#[cfg(feature = "builtin-weights")]
+use std::sync::OnceLock;
 
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::{plc_data::plcmodel_arrays, weights::shared_builtin};
 use crate::{
     arch::Arch,
     dnn::{
@@ -15,7 +19,6 @@ use crate::{
         },
         layers::{
             ACTIVATION_LINEAR, ACTIVATION_TANH, LinearLayer, compute_generic_dense, compute_gru,
-            linear_init,
         },
         spectrum::{FRAME_SIZE, NB_BANDS, NB_FEATURES, burg_cepstral_analysis},
         weights::{WeightArray, parse_weights},
@@ -47,84 +50,95 @@ pub struct PlcModel {
     pub plc_gru2_recurrent: LinearLayer,
 }
 
-/// Initialize PLC model from weight arrays.
-///
-/// Upstream C: dnn/plc_data.c:init_plcmodel
-pub fn init_plcmodel(arrays: &[WeightArray]) -> Option<PlcModel> {
-    Some(PlcModel {
-        plc_dense_in: linear_init(
-            arrays,
-            "plc_dense_in_bias",
-            "",
-            "",
-            "plc_dense_in_weights_float",
-            "",
-            "",
-            "",
-            57,
-            128,
-        )?,
-        plc_dense_out: linear_init(
-            arrays,
-            "plc_dense_out_bias",
-            "",
-            "",
-            "plc_dense_out_weights_float",
-            "",
-            "",
-            "",
-            192,
-            20,
-        )?,
-        plc_gru1_input: linear_init(
-            arrays,
-            "plc_gru1_input_bias",
-            "plc_gru1_input_subias",
-            "plc_gru1_input_weights_int8",
-            "plc_gru1_input_weights_float",
-            "",
-            "",
-            "plc_gru1_input_scale",
-            128,
-            576,
-        )?,
-        plc_gru1_recurrent: linear_init(
-            arrays,
-            "plc_gru1_recurrent_bias",
-            "plc_gru1_recurrent_subias",
-            "plc_gru1_recurrent_weights_int8",
-            "plc_gru1_recurrent_weights_float",
-            "",
-            "",
-            "plc_gru1_recurrent_scale",
-            192,
-            576,
-        )?,
-        plc_gru2_input: linear_init(
-            arrays,
-            "plc_gru2_input_bias",
-            "plc_gru2_input_subias",
-            "plc_gru2_input_weights_int8",
-            "plc_gru2_input_weights_float",
-            "",
-            "",
-            "plc_gru2_input_scale",
-            192,
-            576,
-        )?,
-        plc_gru2_recurrent: linear_init(
-            arrays,
-            "plc_gru2_recurrent_bias",
-            "plc_gru2_recurrent_subias",
-            "plc_gru2_recurrent_weights_int8",
-            "plc_gru2_recurrent_weights_float",
-            "",
-            "",
-            "plc_gru2_recurrent_scale",
-            192,
-            576,
-        )?,
-    })
+impl PlcModel {
+    /// Initialize PLC model from weight arrays.
+    ///
+    /// Upstream C: dnn/plc_data.c:init_plcmodel
+    pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
+        Some(Self {
+            plc_dense_in: LinearLayer::from_weights(
+                arrays,
+                "plc_dense_in_bias",
+                "",
+                "",
+                "plc_dense_in_weights_float",
+                "",
+                "",
+                "",
+                57,
+                128,
+            )?,
+            plc_dense_out: LinearLayer::from_weights(
+                arrays,
+                "plc_dense_out_bias",
+                "",
+                "",
+                "plc_dense_out_weights_float",
+                "",
+                "",
+                "",
+                192,
+                20,
+            )?,
+            plc_gru1_input: LinearLayer::from_weights(
+                arrays,
+                "plc_gru1_input_bias",
+                "plc_gru1_input_subias",
+                "plc_gru1_input_weights_int8",
+                "plc_gru1_input_weights_float",
+                "",
+                "",
+                "plc_gru1_input_scale",
+                128,
+                576,
+            )?,
+            plc_gru1_recurrent: LinearLayer::from_weights(
+                arrays,
+                "plc_gru1_recurrent_bias",
+                "plc_gru1_recurrent_subias",
+                "plc_gru1_recurrent_weights_int8",
+                "plc_gru1_recurrent_weights_float",
+                "",
+                "",
+                "plc_gru1_recurrent_scale",
+                192,
+                576,
+            )?,
+            plc_gru2_input: LinearLayer::from_weights(
+                arrays,
+                "plc_gru2_input_bias",
+                "plc_gru2_input_subias",
+                "plc_gru2_input_weights_int8",
+                "plc_gru2_input_weights_float",
+                "",
+                "",
+                "plc_gru2_input_scale",
+                192,
+                576,
+            )?,
+            plc_gru2_recurrent: LinearLayer::from_weights(
+                arrays,
+                "plc_gru2_recurrent_bias",
+                "plc_gru2_recurrent_subias",
+                "plc_gru2_recurrent_weights_int8",
+                "plc_gru2_recurrent_weights_float",
+                "",
+                "",
+                "plc_gru2_recurrent_scale",
+                192,
+                576,
+            )?,
+        })
+    }
+
+    /// Returns the shared built-in PLC model.
+    ///
+    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
+    #[cfg(feature = "builtin-weights")]
+    pub(crate) fn builtin() -> Option<Arc<Self>> {
+        static MODEL: OnceLock<Option<Arc<PlcModel>>> = OnceLock::new();
+        shared_builtin(&MODEL, plcmodel_arrays, Self::from_weights)
+    }
 }
 
 // --- PLCNet state (GRU states for the PLC model) ---
@@ -230,7 +244,7 @@ impl PlcState {
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        let Some(model) = init_plcmodel(arrays) else {
+        let Some(model) = PlcModel::from_weights(arrays) else {
             return false;
         };
         self.model = Arc::new(model);
@@ -250,10 +264,10 @@ impl PlcState {
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
     #[cfg(feature = "builtin-weights")]
     pub fn load_builtin(&mut self) -> bool {
-        use crate::dnn::weights::{builtin_fargan, builtin_pitchdnn, builtin_plcmodel};
+        use crate::dnn::{fargan::Fargan, pitchdnn::PitchDnn};
 
         let (Some(model), Some(pitchdnn), Some(fargan)) =
-            (builtin_plcmodel(), builtin_pitchdnn(), builtin_fargan())
+            (PlcModel::builtin(), PitchDnn::builtin(), Fargan::builtin())
         else {
             return false;
         };

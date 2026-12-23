@@ -8,8 +8,8 @@ pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
 pub use crate::dnn::dred::{
     config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
     encoder::{DredEncoder, dred_compute_latents, dred_encode_silk_frame},
-    rdovae_dec::init_rdovaedec,
-    rdovae_enc::init_rdovaeenc,
+    rdovae_dec::RdovaeDec,
+    rdovae_enc::RdovaeEnc,
 };
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
 pub use crate::dnn::dred::{rdovae_dec_data::rdovaedec_arrays, rdovae_enc_data::rdovaeenc_arrays};
@@ -36,7 +36,7 @@ pub use crate::dnn::{
             LACE_AF1_KERNEL_SIZE, LACE_AF1_LEFT_PADDING, LACE_AF1_OUT_CHANNELS,
             LACE_AF1_SHAPE_GAIN, LACE_CF1_FILTER_GAIN_A, LACE_CF1_FILTER_GAIN_B,
             LACE_CF1_KERNEL_SIZE, LACE_CF1_LEFT_PADDING, LACE_CF1_LOG_GAIN_LIMIT, LACE_COND_DIM,
-            LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, Lace, init_lace,
+            LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, Lace,
         },
         nolace::{
             NOLACE_AF1_FILTER_GAIN_A, NOLACE_AF1_FILTER_GAIN_B, NOLACE_AF1_IN_CHANNELS,
@@ -47,7 +47,7 @@ pub use crate::dnn::{
             NOLACE_AF4_FILTER_GAIN_B, NOLACE_AF4_IN_CHANNELS, NOLACE_AF4_KERNEL_SIZE,
             NOLACE_AF4_LEFT_PADDING, NOLACE_AF4_OUT_CHANNELS, NOLACE_AF4_SHAPE_GAIN,
             NOLACE_COND_DIM, NOLACE_FRAME_SIZE, NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K,
-            NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLace, init_nolace,
+            NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLace,
         },
         osce_bwe_reset, osce_load_models, osce_load_models_from_arrays,
     },
@@ -68,8 +68,8 @@ pub use crate::dnn::{
         ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
         compute_conv2d, compute_generic_dense, compute_gru, compute_linear,
     },
-    pitchdnn::{NB_XCORR_FEATURES, PitchDnnState, compute_pitchdnn, init_pitchdnn},
-    plc::{PlcState, init_plcmodel, lpcnet_plc_conceal, lpcnet_plc_update},
+    pitchdnn::{NB_XCORR_FEATURES, PitchDnn, PitchDnnState, compute_pitchdnn},
+    plc::{PlcModel, PlcState, lpcnet_plc_conceal, lpcnet_plc_update},
     spectrum::NB_FEATURES,
     weights::{
         WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,

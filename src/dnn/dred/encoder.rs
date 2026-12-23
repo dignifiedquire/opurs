@@ -8,11 +8,9 @@ use std::sync::Arc;
 use super::{
     config::*,
     quantizer::compute_quantizer,
-    rdovae_enc::{RdovaeEnc, RdovaeEncState, dred_rdovae_encode_dframe, init_rdovaeenc},
+    rdovae_enc::{RdovaeEnc, RdovaeEncState, dred_rdovae_encode_dframe},
     stats::*,
 };
-#[cfg(feature = "builtin-weights")]
-use crate::dnn::weights::builtin_rdovae_enc;
 use crate::{
     arch::Arch,
     celt::{
@@ -91,7 +89,7 @@ impl DredEncoder {
     ///
     /// Upstream C: dnn/dred_encoder.c:dred_encoder_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
-        match init_rdovaeenc(arrays) {
+        match RdovaeEnc::from_weights(arrays) {
             Some(model) => {
                 self.model = Arc::new(model);
                 if !self.lpcnet_enc_state.load_model(arrays) {
@@ -108,9 +106,9 @@ impl DredEncoder {
     /// [`Self::load_model`] does for parsed arrays.
     #[cfg(feature = "builtin-weights")]
     pub fn load_builtin(&mut self) -> bool {
-        use crate::dnn::weights::{builtin_pitchdnn, builtin_rdovae_enc};
+        use crate::dnn::pitchdnn::PitchDnn;
 
-        let (Some(model), Some(pitchdnn)) = (builtin_rdovae_enc(), builtin_pitchdnn()) else {
+        let (Some(model), Some(pitchdnn)) = (RdovaeEnc::builtin(), PitchDnn::builtin()) else {
             return false;
         };
         self.model = model;
@@ -144,7 +142,7 @@ impl DredEncoder {
         self.channels = channels;
         self.loaded = false;
         #[cfg(feature = "builtin-weights")]
-        if let Some(model) = builtin_rdovae_enc() {
+        if let Some(model) = RdovaeEnc::builtin() {
             self.model = model;
             self.loaded = true;
         }
@@ -180,7 +178,8 @@ fn filter_df2t(
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-#[inline(never)] // Out of line, as in C, so the feature analysis does not carry its buffer.
+#[inline(never)]
+// Out of line, as in C, so the feature analysis does not carry its buffer.
 fn convert_to_16k(
     fs: i32,
     channels: i32,

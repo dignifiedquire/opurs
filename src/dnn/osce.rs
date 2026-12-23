@@ -16,17 +16,15 @@ use crate::{
         osce::{
             bbwenet::{
                 BBWENET_SCRATCH_SIZE, BbweNet, BbweNetState, OSCE_BWE_OUTPUT_DELAY,
-                bbwenet_process_frames, init_bbwenet, reset_bbwenet_state,
+                bbwenet_process_frames, reset_bbwenet_state,
             },
             features::{
                 OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, OSCE_FEATURE_DIM,
                 OsceBweFeatureState, OsceFeatureState, cross_fade_10ms,
                 osce_bwe_calculate_features, osce_calculate_features,
             },
-            lace::{LACE_SCRATCH_SIZE, Lace, LaceState, init_lace, lace_process_20ms_frame},
-            nolace::{
-                NOLACE_SCRATCH_SIZE, NoLace, NoLaceState, init_nolace, nolace_process_20ms_frame,
-            },
+            lace::{LACE_SCRATCH_SIZE, Lace, LaceState, lace_process_20ms_frame},
+            nolace::{NOLACE_SCRATCH_SIZE, NoLace, NoLaceState, nolace_process_20ms_frame},
         },
         weights::{WeightArray, parse_weights},
     },
@@ -122,9 +120,9 @@ impl Default for OsceState {
 
 /// Load OSCE models from parsed weight arrays.
 pub fn osce_load_models_from_arrays(model: &mut OsceModel, arrays: &[WeightArray]) -> bool {
-    model.lace = init_lace(arrays).map(Arc::new);
-    model.nolace = init_nolace(arrays).map(Arc::new);
-    model.bbwenet = init_bbwenet(arrays).map(Arc::new);
+    model.lace = Lace::from_weights(arrays).map(Arc::new);
+    model.nolace = NoLace::from_weights(arrays).map(Arc::new);
+    model.bbwenet = BbweNet::from_weights(arrays).map(Arc::new);
     model.loaded = model.lace.is_some() && model.nolace.is_some() && model.bbwenet.is_some();
     model.loaded
 }
@@ -134,11 +132,9 @@ pub fn osce_load_models_from_arrays(model: &mut OsceModel, arrays: &[WeightArray
 /// Upstream C: dnn/osce.c:osce_load_models
 #[cfg(feature = "builtin-weights")]
 pub(crate) fn osce_load_builtin_models(model: &mut OsceModel) -> bool {
-    use crate::dnn::weights::{builtin_bbwenet, builtin_lace, builtin_nolace};
-
-    model.lace = builtin_lace();
-    model.nolace = builtin_nolace();
-    model.bbwenet = builtin_bbwenet();
+    model.lace = Lace::builtin();
+    model.nolace = NoLace::builtin();
+    model.bbwenet = BbweNet::builtin();
     model.loaded = model.lace.is_some() && model.nolace.is_some() && model.bbwenet.is_some();
     model.loaded
 }

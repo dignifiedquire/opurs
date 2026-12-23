@@ -32,8 +32,8 @@ use opurs::internals::{
     NOLACE_AF4_OUT_CHANNELS, NOLACE_AF4_SHAPE_GAIN, NOLACE_COND_DIM, NOLACE_FRAME_SIZE,
     NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K, NOLACE_TDSHAPE1_FEATURE_DIM,
     NOLACE_TDSHAPE1_FRAME_SIZE, NoLace, adacomb_process_frame, adaconv_process_frame,
-    adashape_process_frame, builtin_weights, compute_overlap_window, init_lace, init_nolace,
-    opus_select_arch, scale_kernel,
+    adashape_process_frame, builtin_weights, compute_overlap_window, opus_select_arch,
+    scale_kernel,
 };
 
 /// Same xorshift32 PRNG as the C test harness.
@@ -332,7 +332,7 @@ const SEED: u32 = 12345;
 #[test]
 fn test_adaconv_lace_af1() {
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
     let frame_size = LACE_FRAME_SIZE;
     let out_channels = LACE_AF1_OUT_CHANNELS;
     let out_size = NUM_FRAMES * frame_size * out_channels;
@@ -345,7 +345,7 @@ fn test_adaconv_lace_af1() {
 #[test]
 fn test_adaconv_nolace_af1() {
     let arrays = builtin_weights();
-    let nolace = init_nolace(&arrays).expect("NoLACE init failed");
+    let nolace = NoLace::from_weights(&arrays).expect("NoLACE init failed");
     let out_size = NUM_FRAMES * NOLACE_FRAME_SIZE * NOLACE_AF1_OUT_CHANNELS;
 
     let c_out = c_adaconv(1, NUM_FRAMES as i32, SEED, out_size);
@@ -356,7 +356,7 @@ fn test_adaconv_nolace_af1() {
 #[test]
 fn test_adaconv_nolace_af2() {
     let arrays = builtin_weights();
-    let nolace = init_nolace(&arrays).expect("NoLACE init failed");
+    let nolace = NoLace::from_weights(&arrays).expect("NoLACE init failed");
     let out_size = NUM_FRAMES * NOLACE_FRAME_SIZE * NOLACE_AF2_OUT_CHANNELS;
 
     let c_out = c_adaconv(2, NUM_FRAMES as i32, SEED, out_size);
@@ -367,7 +367,7 @@ fn test_adaconv_nolace_af2() {
 #[test]
 fn test_adaconv_nolace_af4() {
     let arrays = builtin_weights();
-    let nolace = init_nolace(&arrays).expect("NoLACE init failed");
+    let nolace = NoLace::from_weights(&arrays).expect("NoLACE init failed");
     let out_size = NUM_FRAMES * NOLACE_FRAME_SIZE * NOLACE_AF4_OUT_CHANNELS;
 
     let c_out = c_adaconv(3, NUM_FRAMES as i32, SEED, out_size);
@@ -430,7 +430,7 @@ fn adaconv_scales_small_kernels_like_c() {
 #[test]
 fn test_adacomb_lace_cf1() {
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
     let out_size = NUM_FRAMES * LACE_FRAME_SIZE;
 
     let c_out = c_adacomb(0, NUM_FRAMES as i32, SEED, out_size);
@@ -441,7 +441,7 @@ fn test_adacomb_lace_cf1() {
 #[test]
 fn test_adashape_nolace_tdshape1() {
     let arrays = builtin_weights();
-    let nolace = init_nolace(&arrays).expect("NoLACE init failed");
+    let nolace = NoLace::from_weights(&arrays).expect("NoLACE init failed");
     let frame_size = NOLACE_TDSHAPE1_FRAME_SIZE;
 
     // Test 1 frame first
@@ -463,7 +463,7 @@ fn test_compute_linear_lace_af1_kernel() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
     // Get C reference
     let mut c_out = vec![0.0f32; 512];
@@ -491,7 +491,7 @@ fn test_dense_tanh_lace_af1_gain() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
     let mut c_out = vec![0.0f32; 512];
     // SAFETY: C writes one float per output of the layer, 1 in all, and `c_out` holds 512.
@@ -553,7 +553,7 @@ fn test_compute_linear_nolace_tdshape() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let nolace = init_nolace(&arrays).expect("NoLACE init failed");
+    let nolace = NoLace::from_weights(&arrays).expect("NoLACE init failed");
 
     let layer = &nolace.layers.tdshape1_alpha1_f;
     let nb_inputs = layer.nb_inputs;
@@ -585,7 +585,7 @@ fn test_compute_linear_nolace_af2() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let nolace = init_nolace(&arrays).expect("NoLACE init failed");
+    let nolace = NoLace::from_weights(&arrays).expect("NoLACE init failed");
 
     let layer = &nolace.layers.af2_kernel;
     let nb_inputs = layer.nb_inputs;
@@ -617,7 +617,7 @@ fn test_tanh_approx() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
     // Generate input from the gain layer's compute_linear output
     let nb_inputs = lace.layers.af1_gain.nb_inputs;
@@ -650,7 +650,7 @@ fn test_compute_linear_int8_lace_fnet_conv2() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
     let mut c_out = vec![0.0f32; 512];
     let nb_inputs =
@@ -674,7 +674,7 @@ fn test_compute_linear_int8_arch_tiers_match_c() {
     use opurs::internals::compute_linear;
 
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
     let layer = &lace.layers.fnet_conv2;
     let nb_inputs = layer.nb_inputs;
     let nb_outputs = layer.nb_outputs;
@@ -926,7 +926,7 @@ fn test_gru_lace_fnet() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
     let mut c_out = vec![0.0f32; 2 * LACE_COND_DIM];
     // SAFETY: C writes the 128 state values after each of 2 steps, which is the length of `c_out`.
@@ -969,7 +969,7 @@ fn test_dense_tanh_lace_tconv() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
     let mut c_out = vec![0.0f32; 512];
     let nb_inputs =
@@ -1059,7 +1059,7 @@ fn test_adacomb_intermediates() {
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
-    let lace = init_lace(&arrays).expect("LACE init failed");
+    let lace = Lace::from_weights(&arrays).expect("LACE init failed");
 
     // C intermediates layout (452 floats):
     //   [0..15]=kernel, [16]=gain, [17]=global_gain, [18]=gain_exp, [19]=ggain_exp,

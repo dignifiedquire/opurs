@@ -3,7 +3,7 @@
 //! Upstream C: `dnn/lpcnet_enc.c`, `dnn/lpcnet_private.h`
 
 #[cfg(feature = "builtin-weights")]
-use crate::dnn::weights::builtin_pitchdnn;
+use crate::dnn::pitchdnn::PitchDnn;
 use crate::{
     arch::Arch,
     celt::{
@@ -92,7 +92,7 @@ impl FeatureExtractor {
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_init
     pub fn init(&mut self) {
         #[cfg(feature = "builtin-weights")]
-        let model = builtin_pitchdnn().unwrap_or_else(|| self.pitchdnn.model.clone());
+        let model = PitchDnn::builtin().unwrap_or_else(|| self.pitchdnn.model.clone());
         #[cfg(not(feature = "builtin-weights"))]
         let model = self.pitchdnn.model.clone();
         *self = Self::new();
