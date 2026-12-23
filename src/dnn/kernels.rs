@@ -733,6 +733,24 @@ mod tests {
     }
 
     #[test]
+    fn cgemv8x4_ignores_columns_without_weight() {
+        let arch = select_arch();
+        let mut rng = TestRng::from_iseed(9);
+        for cols in (476..=500).step_by(4) {
+            let mut w: Vec<i8> = (0..8 * cols).map(|_| rng.next_u32() as i8).collect();
+            let scale = gen_signal(8, rng.next_u32());
+            let x = gen_signal(2 * cols, rng.next_u32());
+            let mut out = [0.0; 8];
+            cgemv8x4(&mut out, &w, &scale, 8, cols, &x, arch);
+
+            w.resize(16 * cols, 0);
+            let mut wide = [0.0; 8];
+            cgemv8x4(&mut wide, &w, &scale, 8, 2 * cols, &x, arch);
+            assert_eq!(out, wide, "cols {cols}");
+        }
+    }
+
+    #[test]
     fn test_vec_tanh_scalar_approx() {
         // Scalar Padé approximation with true division: max error ~6e-5 vs f64 tanh.
         for &n in &[1, 4, 7, 8, 15, 16, 64, 256] {

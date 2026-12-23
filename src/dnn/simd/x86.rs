@@ -684,8 +684,16 @@ pub(super) fn cgemv8x4_avx2(
     _x: &[f32],
 ) {
     const MAX_INPUTS: usize = 2048;
-    let mut x = [0u8; MAX_INPUTS];
-    vector_ps_to_u8(&mut x, _x, cols);
+    // The last vector store ends at most 24 bytes past `cols`.
+    let (mut small, mut large);
+    let x: &mut [u8] = if cols <= 488 {
+        small = [0; 512];
+        &mut small
+    } else {
+        large = [0; MAX_INPUTS];
+        &mut large
+    };
+    vector_ps_to_u8(x, _x, cols);
 
     let xq = &x[..cols];
     let mut w = w;
