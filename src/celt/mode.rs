@@ -5,7 +5,7 @@
 
 /// Upstream C: celt/modes.h:OpusCustomMode
 #[derive(Copy, Clone, derive_more::Debug, PartialEq)]
-pub struct OpusCustomMode {
+pub struct CustomMode {
     pub(crate) fs: i32,
     pub overlap: usize,
     pub(crate) nb_ebands: usize,
@@ -24,7 +24,7 @@ pub struct OpusCustomMode {
     #[debug(skip)]
     pub window: &'static [f32],
     #[debug(skip)]
-    pub mdct: MdctLookup<'static>,
+    pub mdct: Mdct<'static>,
     #[debug(skip)]
     pub(crate) cache: PulseCache,
     #[cfg(feature = "qext")]
@@ -33,7 +33,7 @@ pub struct OpusCustomMode {
 }
 
 #[cfg(feature = "internals")]
-impl OpusCustomMode {
+impl CustomMode {
     #[doc(hidden)]
     #[must_use]
     pub fn fs(&self) -> i32 {
@@ -87,7 +87,7 @@ pub(crate) mod tables_96000;
 #[cfg(not(feature = "qext"))]
 pub(crate) use crate::celt::mode::tables_48000::STATIC_MODE_LIST;
 #[cfg(feature = "qext")]
-pub(crate) const STATIC_MODE_LIST: [&OpusCustomMode; 2] = [
+pub(crate) const STATIC_MODE_LIST: [&CustomMode; 2] = [
     &tables_48000::MODE48000_960_120,
     &tables_96000::MODE96000_1920_240,
 ];
@@ -101,7 +101,7 @@ use crate::celt::mode::tables_96000::QEXT_EBANDS_240;
 use crate::celt::mode::tables_96000::QEXT_LOGN_180;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::QEXT_LOGN_240;
-use crate::{celt::mdct::MdctLookup, error::Error};
+use crate::{celt::mdct::Mdct, error::Error};
 
 const EBAND5MS: [i16; 22] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100,
@@ -123,7 +123,7 @@ const BAND_ALLOCATION: [u8; 231] = [
 #[cfg(feature = "qext")]
 #[inline]
 #[must_use]
-pub(crate) fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
+pub(crate) fn qext_scale_for_mode(mode: &CustomMode) -> i32 {
     if mode.fs == 96000 && (mode.short_mdct_size == 240 || mode.short_mdct_size == 180) {
         2
     } else {
@@ -133,7 +133,7 @@ pub(crate) fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
 
 #[inline]
 #[must_use]
-pub(crate) fn should_convert_custom_signalling_header(mode: &OpusCustomMode) -> bool {
+pub(crate) fn should_convert_custom_signalling_header(mode: &CustomMode) -> bool {
     #[cfg(feature = "qext")]
     {
         let _ = mode;
@@ -146,7 +146,7 @@ pub(crate) fn should_convert_custom_signalling_header(mode: &OpusCustomMode) -> 
 }
 
 /// Upstream C: celt/modes.c:opus_custom_mode_create
-pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static OpusCustomMode, Error> {
+pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static CustomMode, Error> {
     for mode in STATIC_MODE_LIST {
         for j in 0..4 {
             if fs == mode.fs && frame_size << j == mode.short_mdct_size * mode.nb_short_mdcts {
@@ -166,7 +166,7 @@ pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static Opus
 /// Upstream C: celt/modes.c:compute_qext_mode
 #[cfg(feature = "qext")]
 #[must_use]
-pub(crate) fn compute_qext_mode(m: &OpusCustomMode) -> OpusCustomMode {
+pub(crate) fn compute_qext_mode(m: &CustomMode) -> CustomMode {
     let mut qext = *m;
     if m.short_mdct_size * 48000 == 120 * m.fs {
         qext.e_bands = &QEXT_EBANDS_240;

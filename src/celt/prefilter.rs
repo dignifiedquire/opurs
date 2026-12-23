@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 use crate::{
     celt::{
         comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, comb_filter},
-        encoder::{OpusCustomEncoder, prefilter_stride},
+        encoder::{Encoder, prefilter_stride},
         pitch::{pitch_downsample, pitch_search, remove_doubling},
         time_frequency::sum_magnitudes,
     },
@@ -22,7 +22,7 @@ use crate::{
 #[allow(clippy::approx_constant, reason = "keeps the C literals")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn run_prefilter(
-    st: &mut OpusCustomEncoder,
+    st: &mut Encoder,
     in_0: &mut [f32],
     coded_channels: i32,
     n_i32: i32,

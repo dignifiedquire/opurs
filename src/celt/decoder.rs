@@ -27,7 +27,7 @@ use crate::{
         math::VERY_SMALL,
         mdct::mdct_backward,
         mode::{
-            MAX_PERIOD, OpusCustomMode, opus_custom_mode_create, resampling_factor,
+            CustomMode, MAX_PERIOD, opus_custom_mode_create, resampling_factor,
             should_convert_custom_signalling_header,
         },
         pitch,
@@ -78,10 +78,10 @@ pub(crate) const FRAME_DRED: i32 = 5;
 
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct OpusCustomDecoder {
+pub(crate) struct Decoder {
     // TODO: a lot of the stuff from the mode should become constants
     // we only have one "opus custom mode" after all
-    pub(crate) mode: &'static OpusCustomMode,
+    pub(crate) mode: &'static CustomMode,
     pub(crate) overlap: usize,
     pub(crate) channels: usize,
     pub(crate) stream_channels: usize,
@@ -144,7 +144,7 @@ pub(crate) struct OpusCustomDecoder {
 }
 
 /// Returns the values [`celt_synthesis`] needs for the spectrum of a stereo frame in `mode`.
-fn spectrum_len(mode: &OpusCustomMode) -> usize {
+fn spectrum_len(mode: &CustomMode) -> usize {
     ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
 }
 
@@ -159,7 +159,7 @@ fn from_opus_header_byte(c: u8) -> Option<u8> {
 
 #[inline]
 #[must_use]
-pub(crate) fn decoder_qext_scale(st: &OpusCustomDecoder) -> i32 {
+pub(crate) fn decoder_qext_scale(st: &Decoder) -> i32 {
     #[cfg(feature = "qext")]
     {
         st.qext_scale
@@ -173,13 +173,13 @@ pub(crate) fn decoder_qext_scale(st: &OpusCustomDecoder) -> i32 {
 
 #[inline]
 #[must_use]
-pub(crate) fn decoder_buffer_size(st: &OpusCustomDecoder) -> usize {
+pub(crate) fn decoder_buffer_size(st: &Decoder) -> usize {
     DECODE_BUFFER_SIZE * decoder_qext_scale(st) as usize
 }
 
 #[inline]
 #[must_use]
-pub(crate) fn decoder_max_period(st: &OpusCustomDecoder) -> i32 {
+pub(crate) fn decoder_max_period(st: &Decoder) -> i32 {
     MAX_PERIOD * decoder_qext_scale(st)
 }
 
@@ -187,7 +187,7 @@ pub(crate) fn decoder_max_period(st: &OpusCustomDecoder) -> i32 {
 /// over memory.
 ///
 /// Upstream C: celt/celt_decoder.c:validate_celt_decoder
-fn validate_celt_decoder(st: &OpusCustomDecoder) {
+fn validate_celt_decoder(st: &Decoder) {
     #[cfg(feature = "qext")]
     debug_assert!(st.mode.fs == 48000 || st.mode.fs == 96000);
     #[cfg(not(feature = "qext"))]
@@ -220,10 +220,7 @@ fn validate_celt_decoder(st: &OpusCustomDecoder) {
 /// output downsampling factor from the caller sample rate.
 ///
 /// Upstream C: celt/celt_decoder.c:celt_decoder_init
-pub(crate) fn celt_decoder_init(
-    sampling_rate: i32,
-    channels: usize,
-) -> Result<OpusCustomDecoder, i32> {
+pub(crate) fn celt_decoder_init(sampling_rate: i32, channels: usize) -> Result<Decoder, i32> {
     #[cfg(feature = "qext")]
     let (mode, downsample) = if sampling_rate == 96000 {
         (
@@ -259,10 +256,7 @@ pub(crate) fn celt_decoder_init(
 ///
 /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_init
 #[inline]
-fn opus_custom_decoder_init(
-    mode: &'static OpusCustomMode,
-    channels: usize,
-) -> Result<OpusCustomDecoder, i32> {
+fn opus_custom_decoder_init(mode: &'static CustomMode, channels: usize) -> Result<Decoder, i32> {
     if channels > 2 {
         return Err(Error::BadArg as i32);
     }
@@ -271,7 +265,7 @@ fn opus_custom_decoder_init(
     #[cfg(not(feature = "qext"))]
     let qext_scale = 1;
 
-    let mut st = OpusCustomDecoder {
+    let mut st = Decoder {
         mode,
         overlap: mode.overlap,
         channels,
@@ -324,7 +318,7 @@ fn opus_custom_decoder_init(
     Ok(st)
 }
 
-impl OpusCustomDecoder {
+impl Decoder {
     /// Reset the decoder state to initial defaults.
     ///
     /// Zeros all transient state fields (rng, error, postfilter, decode memory,
@@ -536,7 +530,7 @@ pub fn deemphasis(
 /// Upstream C: celt/celt_decoder.c:celt_synthesis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn celt_synthesis(
-    mode: &OpusCustomMode,
+    mode: &CustomMode,
     x: &mut [f32],
     out_syn_ch0: &mut [f32],
     out_syn_ch1: &mut [f32],
@@ -549,7 +543,7 @@ pub(crate) fn celt_synthesis(
     lm: i32,
     downsample: i32,
     silence: i32,
-    #[cfg(feature = "qext")] qext_mode: Option<&OpusCustomMode>,
+    #[cfg(feature = "qext")] qext_mode: Option<&CustomMode>,
     #[cfg(feature = "qext")] qext_band_log_e: &[f32],
     #[cfg(feature = "qext")] mut qext_end: i32,
 ) {
@@ -638,7 +632,7 @@ pub(crate) fn celt_synthesis(
 
 /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec / celt_decode_with_ec_dred
 pub(crate) fn celt_decode_with_ec(
-    st: &mut OpusCustomDecoder,
+    st: &mut Decoder,
     data: Option<&[u8]>,
     pcm: &mut [f32],
     mut frame_size: i32,
@@ -874,7 +868,7 @@ pub(crate) fn celt_decode_with_ec(
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn celt_decode_body(
-    st: &mut OpusCustomDecoder,
+    st: &mut Decoder,
     pcm: &mut [f32],
     frame_size: i32,
     dec: &mut EcDec<'_>,
@@ -891,7 +885,7 @@ fn celt_decode_body(
     eff_end: i32,
     nb_ebands: i32,
     overlap: i32,
-    mode: &'static OpusCustomMode,
+    mode: &'static CustomMode,
     e_bands: &[i16],
     out_syn_off: usize,
     decode_buffer_size: usize,
@@ -1057,7 +1051,7 @@ fn celt_decode_body(
     #[cfg(feature = "qext")]
     let mut ext_dec: EcDec<'_>;
     #[cfg(feature = "qext")]
-    let qext_mode: Option<OpusCustomMode>;
+    let qext_mode: Option<CustomMode>;
     #[cfg(feature = "qext")]
     {
         use crate::celt::mode::{

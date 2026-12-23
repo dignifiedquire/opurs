@@ -14,7 +14,7 @@ use crate::{
         energy_quantizer::amp2_log2,
         math::celt_log2,
         mdct::mdct_forward,
-        mode::{OpusCustomMode, resampling_factor},
+        mode::{CustomMode, resampling_factor},
         pitch::celt_inner_prod,
     },
     enums::{
@@ -1181,7 +1181,7 @@ fn max32(a: f32, b: f32) -> f32 {
 /// Upstream C: src/opus_multistream_encoder.c:surround_analysis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn surround_analysis(
-    mode: &OpusCustomMode,
+    mode: &CustomMode,
     pcm: &ChannelSource<'_>,
     band_log_e: &mut [f32],
     mem: &mut [f32],

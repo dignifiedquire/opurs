@@ -6,7 +6,7 @@ use crate::celt::{
     allocation::MAX_FINE_BITS,
     laplace::{ec_laplace_decode, ec_laplace_encode},
     math::celt_log2,
-    mode::OpusCustomMode,
+    mode::CustomMode,
     range_coder::{
         EcDec, EcEnc, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_enc_bit_logp, ec_enc_bits,
         ec_enc_icdf, ec_tell, ec_tell_frac,
@@ -137,7 +137,7 @@ fn loss_distortion(
 /// Upstream C: celt/quant_bands.c:quant_coarse_energy_impl
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn quant_coarse_energy_impl(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     e_bands: &[f32],
@@ -231,7 +231,7 @@ fn quant_coarse_energy_impl(
 /// Upstream C: celt/quant_bands.c:quant_coarse_energy
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn quant_coarse_energy(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     eff_end: i32,
@@ -361,7 +361,7 @@ pub(crate) fn quant_coarse_energy(
 
 /// Upstream C: celt/quant_bands.c:quant_fine_energy
 pub(crate) fn quant_fine_energy(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -413,7 +413,7 @@ pub(crate) fn quant_fine_energy(
 
 /// Upstream C: celt/quant_bands.c:quant_energy_finalise
 pub(crate) fn quant_energy_finalise(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -459,7 +459,7 @@ pub(crate) fn quant_energy_finalise(
 /// Upstream C: celt/quant_bands.c:unquant_coarse_energy
 #[inline]
 pub(crate) fn unquant_coarse_energy(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -517,7 +517,7 @@ pub(crate) fn unquant_coarse_energy(
 /// Upstream C: celt/quant_bands.c:unquant_fine_energy
 #[inline]
 pub(crate) fn unquant_fine_energy(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -554,7 +554,7 @@ pub(crate) fn unquant_fine_energy(
 /// Upstream C: celt/quant_bands.c:unquant_energy_finalise
 #[inline]
 pub(crate) fn unquant_energy_finalise(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -592,7 +592,7 @@ pub(crate) fn unquant_energy_finalise(
 
 /// Upstream C: celt/quant_bands.c:amp2Log2
 pub(crate) fn amp2_log2(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     eff_end: i32,
     end: i32,
     band_e: &[f32],

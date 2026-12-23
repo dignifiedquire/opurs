@@ -7,7 +7,7 @@
 
 use num_complex::Complex32;
 
-use crate::celt::fft::{KissFftState, KissTwiddleCpx};
+use crate::celt::fft::FftState;
 
 /// Bit-reversal table for the 320-point FFT.
 ///
@@ -36,7 +36,7 @@ const FFT_BITREV: [i16; 320] = [
 /// Only the first 320 entries are used.
 ///
 /// Upstream C: dnn/lpcnet_tables.c:fft_twiddles
-const FFT_TWIDDLES: [KissTwiddleCpx; 480] = {
+const FFT_TWIDDLES: [Complex32; 480] = {
     let mut t = [Complex32 { re: 0.0, im: 0.0 }; 480];
     let src: [(f32, f32); 320] = [
         (1.00000000, -0.00000000),
@@ -378,8 +378,8 @@ const FFT_TWIDDLES: [KissTwiddleCpx; 480] = {
 ///
 /// Upstream C: dnn/lpcnet_tables.c:kfft
 #[must_use]
-pub(crate) fn kfft() -> KissFftState<'static> {
-    KissFftState {
+pub(crate) fn kfft() -> FftState<'static> {
+    FftState {
         nfft: 320,
         scale: 0.003125,
         shift: -1,

@@ -19,7 +19,7 @@ use crate::{
     celt::{
         comb_filter::{COMBFILTER_MINPERIOD, comb_filter, comb_filter_inplace},
         decoder::{
-            DECODE_BUFFER_SIZE, FRAME_PLC_NOISE, FRAME_PLC_PERIODIC, OpusCustomDecoder,
+            DECODE_BUFFER_SIZE, Decoder, FRAME_PLC_NOISE, FRAME_PLC_PERIODIC,
             PLC_FILTER_SCRATCH_SIZE, celt_synthesis, decoder_buffer_size, decoder_max_period,
             decoder_qext_scale,
         },
@@ -141,7 +141,7 @@ fn celt_plc_pitch_search(
 }
 
 /// Upstream C: celt/celt_decoder.c:prefilter_and_fold
-pub(crate) fn prefilter_and_fold(st: &mut OpusCustomDecoder, n_i32: i32) {
+pub(crate) fn prefilter_and_fold(st: &mut Decoder, n_i32: i32) {
     let coded_channels = st.channels as i32;
     let mode = st.mode;
     let overlap = mode.overlap as i32;
@@ -240,7 +240,7 @@ fn update_plc_state(
 #[cold]
 #[inline(never)]
 pub(crate) fn celt_decode_lost(
-    st: &mut OpusCustomDecoder,
+    st: &mut Decoder,
     n_i32: i32,
     lm: i32,
     #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,

@@ -266,13 +266,15 @@ pub(crate) const NB_TBANDS: i32 = 18;
 const M_PI: f64 = PI;
 use std::{cmp::Ordering, f64::consts::PI};
 
+use num_complex::Complex32;
+
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        fft::{KissFftCpx, opus_fft_c},
+        fft::opus_fft_c,
         float_cast::{CELT_SIG_SCALE, float2int},
         math::{celt_log10, celt_sqrt, fast_atan2f},
-        mode::OpusCustomMode,
+        mode::CustomMode,
     },
     opus::mlp::analysis_mlp::run_analysis_mlp,
 };
@@ -1018,7 +1020,7 @@ pub(crate) const LEAKAGE_SLOPE: f32 = 2.0f32;
 
 fn tonality_analysis(
     tonal: &mut TonalityAnalysisState,
-    celt_mode: &OpusCustomMode,
+    celt_mode: &CustomMode,
     input: &DownmixInput<'_>,
     mut len: i32,
     mut offset: i32,
@@ -1126,8 +1128,8 @@ fn tonality_analysis(
         tonal.write_pos -= DETECT_SIZE;
     }
     let is_silence: i32 = is_digital_silence(&tonal.inmem, 720, 1, lsb_depth);
-    let mut in_0: [KissFftCpx; 480] = [KissFftCpx::ZERO; 480];
-    let mut out: [KissFftCpx; 480] = [KissFftCpx::ZERO; 480];
+    let mut in_0: [Complex32; 480] = [Complex32::ZERO; 480];
+    let mut out: [Complex32; 480] = [Complex32::ZERO; 480];
     let mut tonality: [f32; 240] = [0.; 240];
     let mut noisiness: [f32; 240] = [0.; 240];
     i = 0;
@@ -1698,7 +1700,7 @@ impl TonalityAnalysisState {
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn run_analysis(
         &mut self,
-        celt_mode: &OpusCustomMode,
+        celt_mode: &CustomMode,
         input: Option<&DownmixInput<'_>>,
         mut analysis_frame_size: i32,
         frame_size: i32,

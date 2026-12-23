@@ -2,12 +2,13 @@
 //!
 //! Upstream C: `dnn/lpcnet_enc.c`, `dnn/lpcnet_private.h`
 
+use num_complex::Complex32;
+
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::pitchdnn::PitchDnn;
 use crate::{
     arch::Arch,
     celt::{
-        fft::KissFftCpx,
         lpc::celt_fir_c,
         math::celt_log2,
         pitch::{celt_inner_prod, celt_pitch_xcorr},
@@ -47,7 +48,7 @@ pub struct FeatureExtractor {
     pub analysis_mem: Vec<f32>,
     pub mem_preemph: f32,
     #[debug(skip)]
-    prev_if: Vec<KissFftCpx>,
+    prev_if: Vec<Complex32>,
     #[debug(skip)]
     if_features: Vec<f32>,
     #[debug(skip)]
@@ -75,7 +76,7 @@ impl FeatureExtractor {
             pitchdnn: PitchDnnState::new(),
             analysis_mem: vec![0.0; OVERLAP_SIZE],
             mem_preemph: 0.0,
-            prev_if: vec![KissFftCpx::default(); PITCH_IF_MAX_FREQ],
+            prev_if: vec![Complex32::default(); PITCH_IF_MAX_FREQ],
             if_features: vec![0.0; PITCH_IF_FEATURES],
             xcorr_features: vec![0.0; PITCH_MAX_PERIOD - PITCH_MIN_PERIOD],
             dnn_pitch: 0.0,
@@ -112,7 +113,7 @@ impl FeatureExtractor {
     /// Compute spectral features from input, FFT, and band energy.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:frame_analysis
-    fn analyze_frame(&mut self, x_out: &mut [KissFftCpx], ex: &mut [f32], input: &[f32]) {
+    fn analyze_frame(&mut self, x_out: &mut [Complex32], ex: &mut [f32], input: &[f32]) {
         let mut x = [0.0f32; WINDOW_SIZE];
         x[..OVERLAP_SIZE].copy_from_slice(&self.analysis_mem);
         x[OVERLAP_SIZE..OVERLAP_SIZE + FRAME_SIZE].copy_from_slice(&input[..FRAME_SIZE]);
@@ -131,7 +132,7 @@ impl FeatureExtractor {
         aligned_in[..TRAINING_OFFSET]
             .copy_from_slice(&self.analysis_mem[OVERLAP_SIZE - TRAINING_OFFSET..OVERLAP_SIZE]);
 
-        let mut x_fft = [KissFftCpx::ZERO; FREQ_SIZE];
+        let mut x_fft = [Complex32::ZERO; FREQ_SIZE];
         let mut ex = [0.0f32; NB_BANDS];
         self.analyze_frame(&mut x_fft, &mut ex, input);
 

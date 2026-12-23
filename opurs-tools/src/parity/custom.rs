@@ -14,9 +14,9 @@ use libopus_sys::{
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Bitrate, Channels, Complexity, Error, LsbDepth, PacketLoss, SampleRate,
-    custom::{self, Header},
-    internals::{OpusCustomMode, opus_custom_mode_create},
+    Bitrate, Channels, Complexity, Error, LsbDepth, PacketLoss, SampleRate, custom,
+    custom::Header,
+    internals::{CustomMode, opus_custom_mode_create},
 };
 
 use super::{
@@ -176,7 +176,7 @@ pub fn compare_custom_creation(
 }
 
 /// Returns the sample rate of `mode`.
-fn mode_rate(mode: &OpusCustomMode) -> Result<SampleRate, Error> {
+fn mode_rate(mode: &CustomMode) -> Result<SampleRate, Error> {
     SampleRate::try_from(mode.fs())
 }
 

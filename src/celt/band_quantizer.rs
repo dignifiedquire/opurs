@@ -22,7 +22,7 @@ use crate::{
         math::{
             EPSILON, Q15ONE, celt_lcg_rand, celt_rsqrt, celt_sqrt, celt_sudiv, celt_udiv, ilog,
         },
-        mode::OpusCustomMode,
+        mode::CustomMode,
         pitch::{celt_inner_prod, dual_inner_prod},
         range_coder::{
             BITRES, EcCtx, ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode,
@@ -61,7 +61,7 @@ pub const BAND_ENCODE_SCRATCH_LEN: usize =
 struct BandCtx<'a, 'b> {
     encode: i32,
     resynth: i32,
-    m: &'a OpusCustomMode,
+    m: &'a CustomMode,
     i: i32,
     intensity: i32,
     spread: i32,
@@ -239,7 +239,7 @@ fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
 /// Upstream C: celt/bands.c:intensity_stereo
 #[inline]
 fn intensity_stereo(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x: &mut [f32],
     y: &[f32],
     band_e: &[f32],
@@ -1555,7 +1555,7 @@ fn quant_band_stereo(
 /// Upstream C: celt/bands.c:special_hybrid_folding
 #[inline]
 fn special_hybrid_folding(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     norm: &mut [f32],
     norm2: &mut [f32],
     start: i32,
@@ -1658,7 +1658,7 @@ fn split_norm<'a>(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn quant_all_bands<'a>(
     encode: i32,
-    m: &'a OpusCustomMode,
+    m: &'a CustomMode,
     start: i32,
     end: i32,
     x_: &mut [f32],

@@ -5,20 +5,18 @@
 #![forbid(unsafe_code)]
 
 use std::{array, f32::consts::FRAC_1_SQRT_2};
-/// Upstream C: celt/kiss_fft.h:kiss_fft_cpx
-pub type KissFftCpx = num_complex::Complex32;
-/// Upstream C: celt/kiss_fft.h:kiss_twiddle_cpx
-pub(crate) type KissTwiddleCpx = num_complex::Complex32;
+
+use num_complex::Complex32;
 
 /// Upstream C: celt/kiss_fft.h:kiss_fft_state
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub struct KissFftState<'a> {
+pub struct FftState<'a> {
     pub nfft: usize,
     pub scale: f32,
     pub shift: i32,
     pub factors: [(i32, i32); 8],
     pub bitrev: &'a [i16],
-    pub twiddles: &'a [KissTwiddleCpx],
+    pub twiddles: &'a [Complex32],
 }
 
 /// Largest `m` of a radix-3 stage.
@@ -34,11 +32,11 @@ const SHORT_M: usize = 12;
 // Contiguous twiddles let LLVM vectorize the butterflies.
 #[inline]
 fn stage_twiddles<const R: usize, const N: usize>(
-    st: &KissFftState<'_>,
+    st: &FftState<'_>,
     fstride: usize,
     m: usize,
-) -> [[KissTwiddleCpx; N]; R] {
-    let mut tw = [[KissTwiddleCpx::ZERO; N]; R];
+) -> [[Complex32; N]; R] {
+    let mut tw = [[Complex32::ZERO; N]; R];
     for (k, input_tw) in tw.iter_mut().enumerate() {
         let steps = st.twiddles.chunks_exact((k + 1) * fstride);
         for (tw, step) in input_tw[..m].iter_mut().zip(steps) {
@@ -50,7 +48,7 @@ fn stage_twiddles<const R: usize, const N: usize>(
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly2
 #[inline]
-fn kf_bfly2(fout: &mut [KissFftCpx], m: usize, n: i32) {
+fn kf_bfly2(fout: &mut [Complex32], m: usize, n: i32) {
     let tw: f32 = FRAC_1_SQRT_2;
     /* We know that m==4 here because the radix-2 is just after a radix-4 */
     debug_assert_eq!(m, 4);
@@ -62,18 +60,18 @@ fn kf_bfly2(fout: &mut [KissFftCpx], m: usize, n: i32) {
         fout2[0] = fout[0] - t;
         fout[0] += t;
 
-        let t = KissFftCpx::new(
+        let t = Complex32::new(
             (fout2[1].re + fout2[1].im) * tw,
             (fout2[1].im - fout2[1].re) * tw,
         );
         fout2[1] = fout[1] - t;
         fout[1] += t;
 
-        let t = KissFftCpx::new(fout2[2].im, -fout2[2].re);
+        let t = Complex32::new(fout2[2].im, -fout2[2].re);
         fout2[2] = fout[2] - t;
         fout[2] += t;
 
-        let t = KissFftCpx::new(
+        let t = Complex32::new(
             (fout2[3].im - fout2[3].re) * tw,
             -(fout2[3].im + fout2[3].re) * tw,
         );
@@ -83,7 +81,7 @@ fn kf_bfly2(fout: &mut [KissFftCpx], m: usize, n: i32) {
 }
 /// Upstream C: celt/kiss_fft.c:kf_bfly4
 #[inline]
-fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState<'_>, m: usize) {
+fn kf_bfly4(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     if m == 1 {
         /* Degenerate case where all the twiddles are 1. */
         for chunk in fout.chunks_exact_mut(4) {
@@ -115,15 +113,15 @@ fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState<'_>, m: u
 // `map` is not inlined in every build, and the loops would then check every twiddle index.
 #[inline]
 fn kf_bfly4_group(
-    f0: &mut [KissFftCpx],
-    f1: &mut [KissFftCpx],
-    f2: &mut [KissFftCpx],
-    f3: &mut [KissFftCpx],
-    tw: &[[KissTwiddleCpx; MAX_M4]; 3],
+    f0: &mut [Complex32],
+    f1: &mut [Complex32],
+    f2: &mut [Complex32],
+    f3: &mut [Complex32],
+    tw: &[[Complex32; MAX_M4]; 3],
 ) {
     let m = f0.len();
     let (f1, f2, f3) = (&mut f1[..m], &mut f2[..m], &mut f3[..m]);
-    let [tw1, tw2, tw3]: [&[KissTwiddleCpx]; 3] = array::from_fn(|k| &tw[k][..m]);
+    let [tw1, tw2, tw3]: [&[Complex32]; 3] = array::from_fn(|k| &tw[k][..m]);
     for j in 0..m {
         let scratch0 = f1[j] * tw1[j];
         let scratch1 = f2[j] * tw2[j];
@@ -136,19 +134,14 @@ fn kf_bfly4_group(
         f2[j] = sum - scratch3;
         f0[j] = sum + scratch3;
 
-        f1[j] = KissFftCpx::new(scratch5.re + scratch4.im, scratch5.im - scratch4.re);
-        f3[j] = KissFftCpx::new(scratch5.re - scratch4.im, scratch5.im + scratch4.re);
+        f1[j] = Complex32::new(scratch5.re + scratch4.im, scratch5.im - scratch4.re);
+        f3[j] = Complex32::new(scratch5.re - scratch4.im, scratch5.im + scratch4.re);
     }
 }
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly3
 #[inline]
-fn kf_bfly3<const N: usize>(
-    fout: &mut [KissFftCpx],
-    fstride: usize,
-    st: &KissFftState<'_>,
-    m: usize,
-) {
+fn kf_bfly3<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     let epi3 = st.twiddles[fstride * m];
     let tw = stage_twiddles::<2, N>(st, fstride, m);
     for chunk in fout.chunks_exact_mut(3 * m) {
@@ -160,15 +153,15 @@ fn kf_bfly3<const N: usize>(
 
 #[inline]
 fn kf_bfly3_group<const N: usize>(
-    f0: &mut [KissFftCpx],
-    f1: &mut [KissFftCpx],
-    f2: &mut [KissFftCpx],
-    tw: &[[KissTwiddleCpx; N]; 2],
-    epi3: KissTwiddleCpx,
+    f0: &mut [Complex32],
+    f1: &mut [Complex32],
+    f2: &mut [Complex32],
+    tw: &[[Complex32; N]; 2],
+    epi3: Complex32,
 ) {
     let m = f0.len();
     let (f1, f2) = (&mut f1[..m], &mut f2[..m]);
-    let [tw1, tw2]: [&[KissTwiddleCpx]; 2] = array::from_fn(|k| &tw[k][..m]);
+    let [tw1, tw2]: [&[Complex32]; 2] = array::from_fn(|k| &tw[k][..m]);
     for j in 0..m {
         let scratch1 = f1[j] * tw1[j];
         let scratch2 = f2[j] * tw2[j];
@@ -179,19 +172,14 @@ fn kf_bfly3_group<const N: usize>(
         let y = f0[j] - scratch3 * 0.5f32;
         f0[j] += scratch3;
 
-        f1[j] = KissFftCpx::new(y.re - scratch0.im, y.im + scratch0.re);
-        f2[j] = KissFftCpx::new(y.re + scratch0.im, y.im - scratch0.re);
+        f1[j] = Complex32::new(y.re - scratch0.im, y.im + scratch0.re);
+        f2[j] = Complex32::new(y.re + scratch0.im, y.im - scratch0.re);
     }
 }
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly5
 #[inline]
-fn kf_bfly5<const N: usize>(
-    fout: &mut [KissFftCpx],
-    fstride: usize,
-    st: &KissFftState<'_>,
-    m: usize,
-) {
+fn kf_bfly5<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     let ya = st.twiddles[fstride * m];
     let yb = st.twiddles[fstride * m * 2];
     let tw = stage_twiddles::<4, N>(st, fstride, m);
@@ -206,18 +194,18 @@ fn kf_bfly5<const N: usize>(
 
 #[inline]
 fn kf_bfly5_group<const N: usize>(
-    f0: &mut [KissFftCpx],
-    f1: &mut [KissFftCpx],
-    f2: &mut [KissFftCpx],
-    f3: &mut [KissFftCpx],
-    f4: &mut [KissFftCpx],
-    tw: &[[KissTwiddleCpx; N]; 4],
-    [ya, yb]: [KissTwiddleCpx; 2],
+    f0: &mut [Complex32],
+    f1: &mut [Complex32],
+    f2: &mut [Complex32],
+    f3: &mut [Complex32],
+    f4: &mut [Complex32],
+    tw: &[[Complex32; N]; 4],
+    [ya, yb]: [Complex32; 2],
 ) {
     let m = f0.len();
     let (f1, f2) = (&mut f1[..m], &mut f2[..m]);
     let (f3, f4) = (&mut f3[..m], &mut f4[..m]);
-    let [tw1, tw2, tw3, tw4]: [&[KissTwiddleCpx]; 4] = array::from_fn(|k| &tw[k][..m]);
+    let [tw1, tw2, tw3, tw4]: [&[Complex32]; 4] = array::from_fn(|k| &tw[k][..m]);
     for u in 0..m {
         let scratch0 = f0[u];
 
@@ -234,7 +222,7 @@ fn kf_bfly5_group<const N: usize>(
         f0[u] += scratch7 + scratch8;
 
         let scratch5 = scratch0 + (scratch7 * ya.re + scratch8 * yb.re);
-        let scratch6 = KissFftCpx::new(
+        let scratch6 = Complex32::new(
             scratch10.im * ya.im + scratch9.im * yb.im,
             -(scratch10.re * ya.im + scratch9.re * yb.im),
         );
@@ -243,7 +231,7 @@ fn kf_bfly5_group<const N: usize>(
         f4[u] = scratch5 + scratch6;
 
         let scratch11 = scratch0 + (scratch7 * yb.re + scratch8 * ya.re);
-        let scratch12 = KissFftCpx::new(
+        let scratch12 = Complex32::new(
             scratch9.im * ya.im - scratch10.im * yb.im,
             scratch10.re * yb.im - scratch9.re * ya.im,
         );
@@ -255,7 +243,7 @@ fn kf_bfly5_group<const N: usize>(
 
 /// Upstream C: celt/kiss_fft.c:opus_fft_impl
 #[inline]
-pub fn opus_fft_impl(st: &KissFftState<'_>, fout: &mut [KissFftCpx]) {
+pub fn opus_fft_impl(st: &FftState<'_>, fout: &mut [Complex32]) {
     debug_assert_eq!(st.nfft, fout.len());
     let shift = st.shift.max(0);
 
@@ -292,7 +280,7 @@ pub fn opus_fft_impl(st: &KissFftState<'_>, fout: &mut [KissFftCpx]) {
 
 /// Upstream C: celt/kiss_fft.c:opus_fft_c
 #[inline]
-pub fn opus_fft_c(st: &KissFftState<'_>, fin: &[KissFftCpx], fout: &mut [KissFftCpx]) {
+pub fn opus_fft_c(st: &FftState<'_>, fin: &[Complex32], fout: &mut [Complex32]) {
     let scale: f32 = st.scale;
     debug_assert_eq!(fin.len(), st.nfft);
     debug_assert_eq!(fout.len(), st.nfft);

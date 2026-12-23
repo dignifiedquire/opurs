@@ -10,7 +10,7 @@ use crate::{
     celt::{
         energy_quantizer::E_MEANS,
         math::{Q15ONE, celt_exp2, celt_lcg_rand, celt_rsqrt, celt_sqrt, celt_udiv},
-        mode::OpusCustomMode,
+        mode::CustomMode,
         pitch::celt_inner_prod,
         vq::renormalise_vector,
     },
@@ -53,7 +53,7 @@ pub(crate) fn hysteresis_decision(
 
 /// Upstream C: celt/bands.c:compute_band_energies
 pub(crate) fn compute_band_energies(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x: &[f32],
     band_e: &mut [f32],
     end: i32,
@@ -89,7 +89,7 @@ pub(crate) fn compute_band_energies(
 
 /// Upstream C: celt/bands.c:normalise_bands
 pub(crate) fn normalise_bands(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     freq: &[f32],
     x: &mut [f32],
     band_e: &[f32],
@@ -126,7 +126,7 @@ pub(crate) fn normalise_bands(
 /// Upstream C: celt/bands.c:denormalise_bands
 #[inline]
 pub(crate) fn denormalise_bands(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     freq: &mut [f32],
     band_log_e: &[f32],
     mut start: i32,
@@ -176,7 +176,7 @@ pub(crate) fn denormalise_bands(
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn anti_collapse(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x_: &mut [f32],
     collapse_masks: &mut [u8],
     lm: i32,
@@ -254,7 +254,7 @@ pub(crate) fn anti_collapse(
 /// Upstream C: celt/bands.c:spreading_decision
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn spreading_decision(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x: &[f32],
     average: &mut i32,
     last_decision: i32,

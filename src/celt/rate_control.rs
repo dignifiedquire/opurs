@@ -10,7 +10,7 @@ use crate::{
         encoder::MAX_BANDS,
         energy_quantizer::E_MEANS,
         math::{EPSILON, celt_exp2, celt_log2, median_of_5},
-        mode::OpusCustomMode,
+        mode::CustomMode,
         pitch::celt_inner_prod,
         range_coder::BITRES,
     },
@@ -20,7 +20,7 @@ use crate::{
 /// Upstream C: celt/celt_encoder.c:alloc_trim_analysis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn alloc_trim_analysis(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x: &[f32],
     band_log_e: &[f32],
     end: i32,
@@ -170,7 +170,7 @@ pub(crate) fn alloc_trim_analysis(
 
 /// Upstream C: celt/celt_encoder.c:stereo_analysis
 #[must_use]
-pub(crate) fn stereo_analysis(m: &OpusCustomMode, x: &[f32], lm: i32, n0: i32) -> i32 {
+pub(crate) fn stereo_analysis(m: &CustomMode, x: &[f32], lm: i32, n0: i32) -> i32 {
     let mut i: i32;
     let mut thetas: i32;
     let mut sum_lr: f32 = EPSILON;
@@ -630,7 +630,7 @@ pub(crate) fn dynalloc_analysis(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 #[must_use]
 pub(crate) fn compute_vbr(
-    mode: &OpusCustomMode,
+    mode: &CustomMode,
     analysis: &AnalysisInfo,
     base_target: i32,
     lm: i32,

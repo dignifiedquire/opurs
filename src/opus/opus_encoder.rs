@@ -16,7 +16,7 @@ use crate::dnn::{
 use crate::{
     celt::{
         math::{EPSILON, Q15ONE, VERY_SMALL},
-        mode::OpusCustomMode,
+        mode::CustomMode,
     },
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
@@ -42,8 +42,9 @@ use crate::enums::DredDuration;
 use crate::enums::Qext;
 use crate::{
     arch::{Arch, opus_select_arch},
+    celt,
     celt::{
-        encoder::{OpusCustomEncoder, SILKInfo, celt_encode_with_ec},
+        encoder::{SilkInfo, celt_encode_with_ec},
         math::{celt_exp2, celt_maxabs16, celt_sqrt},
         pitch::celt_inner_prod,
         range_coder::{
@@ -93,7 +94,7 @@ pub struct Encoder {
     #[debug(skip)]
     pub(crate) silk_enc: silk::Encoder,
     #[debug(skip)]
-    pub(crate) celt_enc: OpusCustomEncoder,
+    pub(crate) celt_enc: celt::Encoder,
     #[debug(skip)]
     pub(crate) silk_mode: EncoderControl,
     pub(crate) application: Application,
@@ -223,7 +224,7 @@ fn grow<T: Copy + Default>(buf: &mut Vec<T>, len: usize) {
 }
 
 /// Sets the CELT bitrate unless upstream's `OPUS_SET_BITRATE` rejects it.
-fn set_celt_bitrate(celt_enc: &mut OpusCustomEncoder, bitrate: i32) {
+fn set_celt_bitrate(celt_enc: &mut celt::Encoder, bitrate: i32) {
     // Upstream ignores the status of the request.
     let _ = Bitrate::try_from(bitrate).and_then(|bitrate| celt_enc.set_bitrate(bitrate));
 }
@@ -272,7 +273,7 @@ impl Encoder {
 
         // Build CELT encoder state
         let mut celt_enc =
-            OpusCustomEncoder::new(fs, channels as i32, arch).map_err(Error::from_code)?;
+            celt::Encoder::new(fs, channels as i32, arch).map_err(Error::from_code)?;
         celt_enc.signalling = 0;
         celt_enc.complexity = silk_mode.complexity;
 
@@ -1758,7 +1759,7 @@ fn apply_hb_gain_fade(
     pcm_buf: &mut [f32],
     prev_hb_gain: f32,
     hb_gain: f32,
-    celt_mode: &OpusCustomMode,
+    celt_mode: &CustomMode,
     frame_size: i32,
     channels: i32,
     fs: i32,
@@ -1783,7 +1784,7 @@ fn apply_stereo_fade(
     pcm_buf: &mut [f32],
     g1: f32,
     g2: f32,
-    celt_mode: &OpusCustomMode,
+    celt_mode: &CustomMode,
     frame_size: i32,
     channels: i32,
     fs: i32,
@@ -1805,7 +1806,7 @@ fn apply_stereo_fade(
 #[cold]
 #[inline(never)]
 fn encode_silk_to_celt_redundancy(
-    celt_enc: &mut OpusCustomEncoder,
+    celt_enc: &mut celt::Encoder,
     pcm_buf: &[f32],
     redundancy_tmp: &mut [u8],
     redundancy_bytes: i32,
@@ -1839,7 +1840,7 @@ fn encode_silk_to_celt_redundancy(
 #[inline(never)]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn encode_celt_to_silk_redundancy(
-    celt_enc: &mut OpusCustomEncoder,
+    celt_enc: &mut celt::Encoder,
     pcm_buf: &[f32],
     redundancy_tmp: &mut [u8],
     redundancy_bytes: i32,
@@ -3131,7 +3132,7 @@ impl Encoder {
             self.celt_enc.analysis = *analysis_info;
         }
         if self.mode == Mode::Hybrid {
-            let mut info: SILKInfo = SILKInfo {
+            let mut info: SilkInfo = SilkInfo {
                 signal_type: 0,
                 offset: 0,
             };

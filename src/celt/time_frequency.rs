@@ -10,7 +10,7 @@ use std::{array, f32::consts::FRAC_1_SQRT_2};
 use crate::celt::{
     band_quantizer::MAX_BAND,
     encoder::MAX_BANDS,
-    mode::OpusCustomMode,
+    mode::CustomMode,
     range_coder::{EcDec, EcEnc, ec_dec_bit_logp, ec_enc_bit_logp, ec_tell},
 };
 
@@ -49,7 +49,7 @@ pub(crate) fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -
 /// Upstream C: celt/celt_encoder.c:tf_analysis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn tf_analysis(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     len: i32,
     is_transient: i32,
     tf_res: &mut [i32],

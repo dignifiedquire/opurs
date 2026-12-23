@@ -31,8 +31,9 @@ use crate::enums::OsceBwe;
 use crate::opus::extensions::ExtensionRef;
 use crate::{
     arch::opus_select_arch,
+    celt,
     celt::{
-        decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
+        decoder::{celt_decode_with_ec, celt_decoder_init},
         float_cast::{celt_float2int16, float2int},
         math::celt_exp2,
         range_coder::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint, ec_tell},
@@ -120,7 +121,7 @@ pub(crate) enum Clip {
 /// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
     #[debug(skip)]
-    pub(crate) celt_dec: OpusCustomDecoder,
+    pub(crate) celt_dec: celt::Decoder,
     #[debug(skip)]
     pub(crate) silk_dec: silk::Decoder,
     pub(crate) channels: Channels,

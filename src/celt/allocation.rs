@@ -18,7 +18,7 @@ use crate::celt::range_coder::ec_enc_icdf;
 use crate::celt::range_coder::ec_tell_frac;
 use crate::celt::{
     math::celt_udiv,
-    mode::{OpusCustomMode, PULSE_SEARCH_LEN},
+    mode::{CustomMode, PULSE_SEARCH_LEN},
     range_coder::{BITRES, EcCtx, ec_dec_bit_logp, ec_dec_uint, ec_enc_bit_logp, ec_enc_uint},
 };
 
@@ -48,7 +48,7 @@ pub fn get_pulses(i: i32) -> i32 {
 /// Upstream C: celt/rate.h:bits2pulses
 #[inline]
 #[must_use]
-pub fn bits2pulses(m: &OpusCustomMode, band: i32, lm: i32, bits: i32) -> i32 {
+pub fn bits2pulses(m: &CustomMode, band: i32, lm: i32, bits: i32) -> i32 {
     let offset = m.cache.index[((lm + 1) * m.nb_ebands as i32 + band) as usize] as usize;
     let midpoints = &m.cache.midpoints[offset..][..PULSE_SEARCH_LEN];
     let max = midpoints[0] as usize;
@@ -67,7 +67,7 @@ pub fn bits2pulses(m: &OpusCustomMode, band: i32, lm: i32, bits: i32) -> i32 {
 /// Upstream C: celt/rate.h:pulses2bits
 #[inline]
 #[must_use]
-pub fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
+pub fn pulses2bits(m: &CustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
     lm += 1;
     let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;
     let cache = &m.cache.bits[cache_off..];
@@ -82,7 +82,7 @@ pub fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn interp_bits2pulses(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     skip_start: i32,
@@ -351,7 +351,7 @@ fn interp_bits2pulses(
 /// Upstream C: celt/rate.c:clt_compute_allocation
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn clt_compute_allocation(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     offsets: &[i32],
@@ -604,8 +604,8 @@ fn ec_dec_depth(dec: &mut EcCtx<'_>, cap: i32, last: &mut i32) -> i32 {
 #[cfg(feature = "qext")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn clt_compute_extra_allocation(
-    m: &OpusCustomMode,
-    qext_mode: Option<&OpusCustomMode>,
+    m: &CustomMode,
+    qext_mode: Option<&CustomMode>,
     start: i32,
     end: i32,
     qext_end: i32,
@@ -840,7 +840,7 @@ pub(crate) fn clt_compute_extra_allocation(
 }
 
 /// Upstream C: celt/celt.c:init_caps
-pub(crate) fn init_caps(m: &OpusCustomMode, cap: &mut [i32], lm: i32, c: i32) {
+pub(crate) fn init_caps(m: &CustomMode, cap: &mut [i32], lm: i32, c: i32) {
     for (i, cap_i) in cap.iter_mut().enumerate().take(m.nb_ebands) {
         let n = (i32::from(m.e_bands[i + 1]) - i32::from(m.e_bands[i])) << lm;
         *cap_i = ((i32::from(m.cache.caps[m.nb_ebands * (2 * lm as usize + c as usize - 1) + i])
@@ -856,7 +856,7 @@ mod test {
     use super::bits2pulses;
     #[cfg(feature = "qext")]
     use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
-    use crate::celt::mode::{OpusCustomMode, STATIC_MODE_LIST};
+    use crate::celt::mode::{CustomMode, STATIC_MODE_LIST};
 
     fn search_costs(costs: &[u8], budget: i32) -> i32 {
         let (mut lo, mut hi) = (0, costs[0] as usize);
@@ -873,7 +873,7 @@ mod test {
         (if is_nearer_below { lo } else { hi }) as i32
     }
 
-    fn check_all_rows(m: &OpusCustomMode) {
+    fn check_all_rows(m: &CustomMode) {
         for (i, &start) in m.cache.index.iter().enumerate().filter(|&(_, &s)| s >= 0) {
             let (lm, band) = ((i / m.nb_ebands) as i32 - 1, (i % m.nb_ebands) as i32);
             let costs = &m.cache.bits[start as usize..];
@@ -890,7 +890,7 @@ mod test {
         for m in STATIC_MODE_LIST {
             check_all_rows(m);
             #[cfg(feature = "qext")]
-            check_all_rows(&OpusCustomMode {
+            check_all_rows(&CustomMode {
                 nb_ebands: NB_QEXT_BANDS,
                 cache: m.qext_cache,
                 ..*m
