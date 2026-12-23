@@ -382,9 +382,35 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        let len = opus_encode(self, pcm, frame_size, output)?;
-        Ok(len as usize)
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let frame_size = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        )?;
+        let vla = (frame_size * self.channels as i32) as usize;
+        // The scratch leaves the encoder while the encoder reads it.
+        let mut in_0 = mem::take(&mut self.pcm_in);
+        grow(&mut in_0, vla);
+        for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
+            *y = 1.0f32 / 32768.0f32 * i32::from(x) as f32;
+        }
+        let ret = self.encode_native(
+            &in_0[..vla],
+            frame_size,
+            output,
+            output.len() as i32,
+            16,
+            Some(&DownmixInput::Int(pcm)),
+            analysis_frame_size,
+            0,
+            -2,
+            self.channels as i32,
+            0,
+        );
+        self.pcm_in = in_0;
+        ret.map(|len| len as usize)
     }
 
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
@@ -394,9 +420,31 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        let len = opus_encode_float(self, pcm, frame_size, output)?;
-        Ok(len as usize)
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let Ok(frame_size) = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        ) else {
+            // Upstream's native encode clears the final range before it rejects the frame size.
+            self.range_final = 0;
+            return Err(Error::BadArg);
+        };
+        self.encode_native(
+            pcm,
+            frame_size,
+            output,
+            output.len() as i32,
+            24,
+            Some(&DownmixInput::Float(pcm)),
+            analysis_frame_size,
+            0,
+            -2,
+            self.channels as i32,
+            1,
+        )
+        .map(|len| len as usize)
     }
 
     /// Encodes a frame of interleaved 24-bit samples in `i32` into `output`, and returns the bytes
@@ -406,9 +454,35 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        let len = opus_encode24(self, pcm, frame_size, output)?;
-        Ok(len as usize)
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let frame_size = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        )?;
+        let vla = (frame_size * self.channels as i32) as usize;
+        // The scratch leaves the encoder while the encoder reads it.
+        let mut in_0 = mem::take(&mut self.pcm_in);
+        grow(&mut in_0, vla);
+        for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
+            *y = 1.0f32 / 32768.0f32 / 256.0f32 * x as f32;
+        }
+        let ret = self.encode_native(
+            &in_0[..vla],
+            frame_size,
+            output,
+            output.len() as i32,
+            24,
+            Some(&DownmixInput::Int24(pcm)),
+            analysis_frame_size,
+            0,
+            -2,
+            self.channels as i32,
+            1,
+        );
+        self.pcm_in = in_0;
+        ret.map(|len| len as usize)
     }
 
     // -- Type-safe CTL getters and setters --
@@ -3411,110 +3485,6 @@ impl Encoder {
         }
         Ok(ret)
     }
-}
-/// Upstream C: src/opus_encoder.c:opus_encode
-fn opus_encode(
-    st: &mut Encoder,
-    pcm: &[i16],
-    analysis_frame_size: i32,
-    data: &mut [u8],
-) -> Result<i32, Error> {
-    let frame_size = frame_size_select(
-        st.application,
-        analysis_frame_size,
-        st.variable_duration,
-        st.fs,
-    )?;
-    let vla = (frame_size * st.channels as i32) as usize;
-    // The scratch leaves the encoder while the encoder reads it.
-    let mut in_0 = mem::take(&mut st.pcm_in);
-    grow(&mut in_0, vla);
-    for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
-        *y = 1.0f32 / 32768.0f32 * i32::from(x) as f32;
-    }
-    let ret = st.encode_native(
-        &in_0[..vla],
-        frame_size,
-        data,
-        data.len() as i32,
-        16,
-        Some(&DownmixInput::Int(pcm)),
-        analysis_frame_size,
-        0,
-        -2,
-        st.channels as i32,
-        0,
-    );
-    st.pcm_in = in_0;
-    ret
-}
-/// Upstream C: src/opus_encoder.c:opus_encode_float
-fn opus_encode_float(
-    st: &mut Encoder,
-    pcm: &[f32],
-    analysis_frame_size: i32,
-    data: &mut [u8],
-) -> Result<i32, Error> {
-    let Ok(frame_size) = frame_size_select(
-        st.application,
-        analysis_frame_size,
-        st.variable_duration,
-        st.fs,
-    ) else {
-        // Upstream's native encode clears the final range before it rejects the frame size.
-        st.range_final = 0;
-        return Err(Error::BadArg);
-    };
-    st.encode_native(
-        pcm,
-        frame_size,
-        data,
-        data.len() as i32,
-        24,
-        Some(&DownmixInput::Float(pcm)),
-        analysis_frame_size,
-        0,
-        -2,
-        st.channels as i32,
-        1,
-    )
-}
-
-/// Upstream C: src/opus_encoder.c:opus_encode24
-fn opus_encode24(
-    st: &mut Encoder,
-    pcm: &[i32],
-    analysis_frame_size: i32,
-    data: &mut [u8],
-) -> Result<i32, Error> {
-    let frame_size = frame_size_select(
-        st.application,
-        analysis_frame_size,
-        st.variable_duration,
-        st.fs,
-    )?;
-    let vla = (frame_size * st.channels as i32) as usize;
-    // The scratch leaves the encoder while the encoder reads it.
-    let mut in_0 = mem::take(&mut st.pcm_in);
-    grow(&mut in_0, vla);
-    for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
-        *y = 1.0f32 / 32768.0f32 / 256.0f32 * x as f32;
-    }
-    let ret = st.encode_native(
-        &in_0[..vla],
-        frame_size,
-        data,
-        data.len() as i32,
-        24,
-        Some(&DownmixInput::Int24(pcm)),
-        analysis_frame_size,
-        0,
-        -2,
-        st.channels as i32,
-        1,
-    );
-    st.pcm_in = in_0;
-    ret
 }
 
 #[cfg(test)]
