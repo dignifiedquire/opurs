@@ -4,10 +4,17 @@
 
 use std::{f32::consts::PI, f64, mem};
 
-pub(crate) const C_A: f32 = 0.43157974f32;
-pub(crate) const C_B: f32 = 0.678_484_f32;
-pub(crate) const C_C: f32 = 0.08595542f32;
-pub(crate) const C_E: f32 = PI / 2_f32;
+/// Upstream C: celt/arch.h:EPSILON
+pub(crate) const EPSILON: f32 = 1e-15;
+/// Upstream C: celt/arch.h:VERY_SMALL
+pub(crate) const VERY_SMALL: f32 = 1e-30;
+/// Upstream C: celt/arch.h:Q15ONE
+pub(crate) const Q15ONE: f32 = 1.0;
+
+const C_A: f32 = 0.43157974f32;
+const C_B: f32 = 0.678_484_f32;
+const C_C: f32 = 0.08595542f32;
+const C_E: f32 = PI / 2_f32;
 
 /// Upstream C: celt/mathops.h:fast_atan2f
 #[inline]

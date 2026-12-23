@@ -14,7 +14,10 @@ use crate::dnn::{
     weights::{WeightArray, parse_weights},
 };
 use crate::{
-    celt::modes::OpusCustomMode,
+    celt::{
+        mathops::{EPSILON, Q15ONE, VERY_SMALL},
+        modes::OpusCustomMode,
+    },
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
         LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
@@ -22,9 +25,6 @@ use crate::{
     error::Error,
 };
 
-const Q15ONE: f32 = 1.0;
-const EPSILON: f32 = 1e-15;
-const VERY_SMALL: f32 = 1e-30;
 /// The most bytes of a redundant CELT frame.
 const MAX_REDUNDANCY_BYTES: usize = 257;
 /// The largest packet a single frame can take.

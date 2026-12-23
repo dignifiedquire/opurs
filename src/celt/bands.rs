@@ -20,7 +20,7 @@ use crate::{
         entcode::{BITRES, EcCtx, celt_sudiv, celt_udiv, ec_tell_frac},
         entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode},
         entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode},
-        mathops::{celt_exp2, celt_rsqrt, celt_sqrt, ilog},
+        mathops::{EPSILON, Q15ONE, celt_exp2, celt_rsqrt, celt_sqrt, ilog},
         modes::OpusCustomMode,
         pitch::{celt_inner_prod, dual_inner_prod},
         quant_bands::E_MEANS,
@@ -31,10 +31,6 @@ use crate::{
         },
     },
 };
-
-const EPSILON: f32 = 1e-15f32;
-const Q15ONE: f32 = 1.0f32;
-const NORM_SCALING: f32 = 1.0f32;
 
 pub(crate) const SPREAD_NONE: i32 = 0;
 pub(crate) const SPREAD_LIGHT: i32 = 1;
@@ -1068,11 +1064,7 @@ fn quant_band_n1(
             _b -= (1) << BITRES;
         }
         if ctx.resynth != 0 {
-            x[0] = if sign != 0 {
-                -NORM_SCALING
-            } else {
-                NORM_SCALING
-            };
+            x[0] = if sign != 0 { -1.0 } else { 1.0 };
         }
     }
     // c=1: process y (if stereo)
@@ -1089,11 +1081,7 @@ fn quant_band_n1(
             _b -= (1) << BITRES;
         }
         if ctx.resynth != 0 {
-            yv[0] = if sign != 0 {
-                -NORM_SCALING
-            } else {
-                NORM_SCALING
-            };
+            yv[0] = if sign != 0 { -1.0 } else { 1.0 };
         }
     }
     if let Some(lbo) = lowband_out {

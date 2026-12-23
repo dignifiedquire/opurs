@@ -16,12 +16,10 @@ use crate::{
         entcode::celt_udiv,
         entdec::EcDec,
         entenc::EcEnc,
-        mathops::{celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, cold_path},
+        mathops::{EPSILON, celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, cold_path},
         pitch::celt_inner_prod,
     },
 };
-
-const EPSILON: f32 = 1e-15f32;
 
 /// Values each PVQ search scratch array holds: the largest CELT band plus the SSE2 padding.
 pub(crate) const PVQ_SCRATCH_LEN: usize = 176 + 3;

@@ -15,10 +15,8 @@ use crate::{
     },
 };
 
-const CELT_SIG_SCALE: f32 = 32768.0;
 /// Bands of every mode, without the bands of the quality extension.
 const MAX_BANDS: usize = 21;
-const EPSILON: f32 = 1e-15;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct SILKInfo {
@@ -41,7 +39,8 @@ use crate::{
             EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
             ec_enc_shrink, ec_enc_uint,
         },
-        mathops::{celt_exp2, celt_log2, celt_maxabs16, celt_sqrt, ilog, median_of_5},
+        float_cast::CELT_SIG_SCALE,
+        mathops::{EPSILON, celt_exp2, celt_log2, celt_maxabs16, celt_sqrt, ilog, median_of_5},
         mdct::mdct_forward,
         modes::{OpusCustomMode, opus_custom_mode_create, should_convert_custom_signalling_header},
         pitch::{

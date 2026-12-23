@@ -29,7 +29,8 @@ use crate::{
         },
         entcode::{BITRES, ec_get_error, ec_tell, ec_tell_frac},
         entdec::{EcDec, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint},
-        mathops::celt_sqrt,
+        float_cast::CELT_SIG_SCALE,
+        mathops::{Q15ONE, VERY_SMALL, celt_sqrt},
         mdct::mdct_backward,
         modes::{
             MAX_PERIOD, OpusCustomMode, opus_custom_mode_create,
@@ -42,10 +43,6 @@ use crate::{
     },
     error::Error,
 };
-
-const Q15ONE: f32 = 1.0;
-const VERY_SMALL: f32 = 1e-30;
-const CELT_SIG_SCALE: f32 = 32768.0;
 
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
