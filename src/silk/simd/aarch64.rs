@@ -449,7 +449,7 @@ struct NeonDelDecStates {
     #[debug(skip)]
     shape_q14: [[i32; NEON_MAX_DEL_DEC_STATES]; DECISION_DELAY as usize],
     #[debug(skip)]
-    s_ar2_q14: [[i32; NEON_MAX_DEL_DEC_STATES]; MAX_SHAPE_LPC_ORDER as usize],
+    s_ar2_q14: [[i32; NEON_MAX_DEL_DEC_STATES]; MAX_SHAPE_LPC_ORDER],
     lf_ar_q14: [i32; NEON_MAX_DEL_DEC_STATES],
     diff_q14: [i32; NEON_MAX_DEL_DEC_STATES],
     seed: [i32; NEON_MAX_DEL_DEC_STATES],
@@ -472,7 +472,7 @@ impl NeonDelDecStates {
             xq_q14: [zero; DECISION_DELAY as usize],
             pred_q15: [zero; DECISION_DELAY as usize],
             shape_q14: [zero; DECISION_DELAY as usize],
-            s_ar2_q14: [zero; MAX_SHAPE_LPC_ORDER as usize],
+            s_ar2_q14: [zero; MAX_SHAPE_LPC_ORDER],
             lf_ar_q14: zero,
             diff_q14: zero,
             seed: zero,
@@ -909,11 +909,11 @@ fn neon_noise_shape_quantizer_del_dec(
 ) {
     // The pre-shift below loads all MAX_SHAPE_LPC_ORDER shaping coefficients, and the short-term
     // prediction reads 16 rows of dd.s_lpc_q14 from row i < length.
-    assert!(ar_shp_q13.len() >= MAX_SHAPE_LPC_ORDER as usize);
+    assert!(ar_shp_q13.len() >= MAX_SHAPE_LPC_ORDER);
     assert!(length >= 0 && length as usize <= MAX_SUB_FRAME_LENGTH);
     let warping_v = vdup_n_s32((warping_q16 << 16) >> 1);
     let lf_shp_q29 = (lf_shp_q14 << 16) >> 1;
-    let mut ar_shp_q28 = [0i32; MAX_SHAPE_LPC_ORDER as usize];
+    let mut ar_shp_q28 = [0i32; MAX_SHAPE_LPC_ORDER];
     let rand_mul = vdupq_n_u32(RAND_MULTIPLIER as u32);
     let rand_inc = vdupq_n_u32(RAND_INCREMENT as u32);
 
@@ -926,7 +926,7 @@ fn neon_noise_shape_quantizer_del_dec(
     // Pre-shift ar_shp_q13 to Q28
     {
         let mut j = 0i32;
-        while j < MAX_SHAPE_LPC_ORDER - 7 {
+        while j < MAX_SHAPE_LPC_ORDER as i32 - 7 {
             let t = ld1q_s16(ar_shp_q13, j as usize);
             st1q_s32(
                 &mut ar_shp_q28,
@@ -940,7 +940,7 @@ fn neon_noise_shape_quantizer_del_dec(
             );
             j += 8;
         }
-        while j < MAX_SHAPE_LPC_ORDER {
+        while j < MAX_SHAPE_LPC_ORDER as i32 {
             ar_shp_q28[j as usize] = i32::from(ar_shp_q13[j as usize]) << 15;
             j += 1;
         }
@@ -1406,7 +1406,7 @@ fn neon_scale_states(
             for ii in 0..NSQ_LPC_BUF_LENGTH {
                 neon_smulww_small_4(&mut dd.s_lpc_q14[ii], gv);
             }
-            for ii in 0..MAX_SHAPE_LPC_ORDER as usize {
+            for ii in 0..MAX_SHAPE_LPC_ORDER {
                 neon_smulww_small_4(&mut dd.s_ar2_q14[ii], gv);
             }
             for ii in 0..DECISION_DELAY as usize {
@@ -1444,7 +1444,7 @@ fn neon_scale_states(
             for ii in 0..NSQ_LPC_BUF_LENGTH {
                 neon_smulww_4(&mut dd.s_lpc_q14[ii], gv);
             }
-            for ii in 0..MAX_SHAPE_LPC_ORDER as usize {
+            for ii in 0..MAX_SHAPE_LPC_ORDER {
                 neon_smulww_4(&mut dd.s_ar2_q14[ii], gv);
             }
             for ii in 0..DECISION_DELAY as usize {
@@ -1548,10 +1548,10 @@ pub(crate) fn nsq_del_dec_neon(
         let a_q12 = &pred_coef_q12[a_off..a_off + ps_enc_c.predict_lpc_order as usize];
         let b_off = (k * LTP_ORDER as i32) as usize;
         let b_q14 = &ltp_coef_q14[b_off..b_off + LTP_ORDER];
-        let ar_off = (k * MAX_SHAPE_LPC_ORDER) as usize;
+        let ar_off = k as usize * MAX_SHAPE_LPC_ORDER;
         // The NEON quantizer pre-shifts all MAX_SHAPE_LPC_ORDER coefficients of the row and uses
         // the first shaping_lpc_order of them.
-        let ar_q13 = &ar_q13[ar_off..ar_off + MAX_SHAPE_LPC_ORDER as usize];
+        let ar_q13 = &ar_q13[ar_off..ar_off + MAX_SHAPE_LPC_ORDER];
 
         debug_assert!(harm_shape_gain_q14[k as usize] >= 0);
         let mut hsp = harm_shape_gain_q14[k as usize] >> 2;

@@ -371,7 +371,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
             for j in 0..NSQ_LPC_BUF_LENGTH {
                 ps_dd.s_lpc_q14[j] = smulww(gain_adj_q16, ps_dd.s_lpc_q14[j]);
             }
-            for j in 0..MAX_SHAPE_LPC_ORDER as usize {
+            for j in 0..MAX_SHAPE_LPC_ORDER {
                 ps_dd.s_ar2_q14[j] = smulww(gain_adj_q16, ps_dd.s_ar2_q14[j]);
             }
             for j in 0..DECISION_DELAY as usize {
@@ -420,8 +420,8 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     decision_delay: i32,
 ) {
     let n_states = n_states_delayed_decision as usize;
-    let mut ps_sample_state: [NsqSamplePair; MAX_DEL_DEC_STATES as usize] =
-        [[NsqSample::default(); 2]; MAX_DEL_DEC_STATES as usize];
+    let mut ps_sample_state: [NsqSamplePair; MAX_DEL_DEC_STATES] =
+        [[NsqSample::default(); 2]; MAX_DEL_DEC_STATES];
     let ps_sample_state = &mut ps_sample_state[..n_states];
 
     let mut shp_lag_idx = (nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
@@ -1329,7 +1329,7 @@ struct NsqDelDecAvx2 {
     diff_q14: __m128i,
     /// The states are in the low halves of the 64-bit lanes, and the high halves are arbitrary.
     #[debug(skip)]
-    s_ar2_q14: [__m256i; MAX_SHAPE_LPC_ORDER as usize],
+    s_ar2_q14: [__m256i; MAX_SHAPE_LPC_ORDER],
     #[debug(skip)]
     samples: [NsqDelDecSampleAvx2; DECISION_DELAY as usize],
     /// For each delayed sample, the byte selector from its lanes to the current states.
@@ -1349,7 +1349,7 @@ impl NsqDelDecAvx2 {
             seed_init: _mm_setzero_si128(),
             rd_q10: _mm_setzero_si128(),
             diff_q14: _mm_setzero_si128(),
-            s_ar2_q14: [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER as usize],
+            s_ar2_q14: [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER],
             samples: [NsqDelDecSampleAvx2::new_zeroed(); DECISION_DELAY as usize],
             origins: [identity_selector(); DECISION_DELAY as usize],
         }
@@ -1399,7 +1399,7 @@ fn noise_shape_quantizer_del_dec_avx2(
     for (shifted, &a_q12) in a_q28.iter_mut().zip(a_q12.iter().rev()) {
         *shifted = _mm256_set1_epi32(i32::from(a_q12) << 16);
     }
-    let mut ar_shp_q29 = [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER as usize];
+    let mut ar_shp_q29 = [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER];
     for (shifted, &ar_shp_q13) in ar_shp_q29.iter_mut().zip(ar_shp_q13) {
         *shifted = _mm256_set1_epi32(i32::from(ar_shp_q13) << 16);
     }
@@ -1780,7 +1780,7 @@ fn nsq_del_dec_scale_states_avx2(
             ps_del_dec.samples[jj].shape_q14 =
                 mm_smulww_epi32(ps_del_dec.samples[jj].shape_q14, gain_adj_q16);
         }
-        for jj in 0..MAX_SHAPE_LPC_ORDER as usize {
+        for jj in 0..MAX_SHAPE_LPC_ORDER {
             ps_del_dec.s_ar2_q14[jj] = _mm256_srli_epi64::<16>(_mm256_mul_epi32(
                 ps_del_dec.s_ar2_q14[jj],
                 _mm256_set1_epi32(gain_adj_q16),
@@ -1847,7 +1847,7 @@ pub(crate) fn nsq_del_dec_avx2(
     for ii in 0..NSQ_LPC_BUF_LENGTH {
         ps_del_dec.s_lpc_q14[ii] = _mm_set1_epi32(nsq.s_lpc_q14[ii]);
     }
-    for ii in 0..MAX_SHAPE_LPC_ORDER as usize {
+    for ii in 0..MAX_SHAPE_LPC_ORDER {
         ps_del_dec.s_ar2_q14[ii] = _mm256_set1_epi32(nsq.s_ar2_q14[ii]);
     }
 
@@ -1890,7 +1890,7 @@ pub(crate) fn nsq_del_dec_avx2(
         let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order as usize];
         let b_q14_off = k * LTP_ORDER;
         let b_q14 = &ltp_coef_q14[b_q14_off..b_q14_off + LTP_ORDER];
-        let ar_shp_off = k * MAX_SHAPE_LPC_ORDER as usize;
+        let ar_shp_off = k * MAX_SHAPE_LPC_ORDER;
         let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order as usize];
 
         // Noise shape parameters
@@ -2045,7 +2045,7 @@ pub(crate) fn nsq_del_dec_avx2(
     for ii in 0..NSQ_LPC_BUF_LENGTH {
         nsq.s_lpc_q14[ii] = select_winner(ps_del_dec.s_lpc_q14[ii], winner_selector);
     }
-    for ii in 0..MAX_SHAPE_LPC_ORDER as usize {
+    for ii in 0..MAX_SHAPE_LPC_ORDER {
         let s_ar2_q14 = cvtepi64_epi32_low(ps_del_dec.s_ar2_q14[ii]);
         nsq.s_ar2_q14[ii] = select_winner(s_ar2_q14, winner_selector);
     }

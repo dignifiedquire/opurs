@@ -176,7 +176,7 @@ impl CommonEncoderState {
             &mut pred_q8,
             i32::from(ps_indices.nlsf_indices[0_usize]),
         );
-        debug_assert!(i32::from(self.nlsf_codebook.order) == self.predict_lpc_order);
+        debug_assert!(self.nlsf_codebook.order as usize == self.predict_lpc_order);
         _i = 0;
         while _i < i32::from(self.nlsf_codebook.order) {
             if i32::from(ps_indices.nlsf_indices[(_i + 1) as usize]) >= NLSF_QUANT_MAX_AMPLITUDE {
@@ -238,9 +238,10 @@ impl CommonEncoderState {
                 ps_range_enc.encode_icdf(delta_lag_index, &PITCH_DELTA_ICDF, 8);
             }
             if encode_absolute_lag_index {
-                let pitch_high_bits: i32 = i32::from(ps_indices.lag_index) / (self.fs_khz >> 1);
-                let pitch_low_bits: i32 =
-                    i32::from(ps_indices.lag_index) - smulbb(pitch_high_bits, self.fs_khz >> 1);
+                let half_fs_khz = self.fs_khz as i32 >> 1;
+                let pitch_high_bits = i32::from(ps_indices.lag_index) / half_fs_khz;
+                let pitch_low_bits =
+                    i32::from(ps_indices.lag_index) - smulbb(pitch_high_bits, half_fs_khz);
                 ps_range_enc.encode_icdf(pitch_high_bits, &PITCH_LAG_ICDF, 8);
                 ps_range_enc.encode_icdf(pitch_low_bits, self.pitch_lag_low_bits_icdf, 8);
             }

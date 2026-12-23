@@ -25,7 +25,6 @@ impl EncoderState {
         ps_enc_ctrl: &mut EncoderFrameParams,
         cond_coding: CodingMode,
     ) {
-        let mut k: i32;
         let mut p_gains_q16: [i32; 4] = [0; 4];
         let s: f32;
 
@@ -33,27 +32,21 @@ impl EncoderState {
 
         if self.common.indices.signal_type == SignalType::Voiced {
             s = 1.0f32 - 0.5f32 * sigmoid(0.25f32 * (ps_enc_ctrl.lt_pred_cod_gain - 12.0f32));
-            k = 0;
-            while k < self.common.nb_subfr as i32 {
-                ps_enc_ctrl.gains[k as usize] *= s;
-                k += 1;
+            for k in 0..self.common.nb_subfr {
+                ps_enc_ctrl.gains[k] *= s;
             }
         }
         // C divides in double before rounding to float.
         let inv_max_sqr_val: f32 = (2f64.powf(f64::from(
             0.33f32 * (21.0f32 - self.common.snr_db_q7 as f32 * (1.0 / 128.0)),
         )) / self.common.subfr_length as f64) as f32;
-        k = 0;
-        while k < self.common.nb_subfr as i32 {
-            gain = ps_enc_ctrl.gains[k as usize];
-            gain = sqrt(gain * gain + ps_enc_ctrl.res_nrg[k as usize] * inv_max_sqr_val);
-            ps_enc_ctrl.gains[k as usize] = if gain < 32767.0f32 { gain } else { 32767.0f32 };
-            k += 1;
+        for k in 0..self.common.nb_subfr {
+            gain = ps_enc_ctrl.gains[k];
+            gain = sqrt(gain * gain + ps_enc_ctrl.res_nrg[k] * inv_max_sqr_val);
+            ps_enc_ctrl.gains[k] = if gain < 32767.0f32 { gain } else { 32767.0f32 };
         }
-        k = 0;
-        while k < self.common.nb_subfr as i32 {
-            p_gains_q16[k as usize] = (ps_enc_ctrl.gains[k as usize] * 65536.0f32) as i32;
-            k += 1;
+        for k in 0..self.common.nb_subfr {
+            p_gains_q16[k] = (ps_enc_ctrl.gains[k] * 65536.0f32) as i32;
         }
         let nb = self.common.nb_subfr;
         ps_enc_ctrl.gains_unq_q16[..nb].copy_from_slice(&p_gains_q16[..nb]);
@@ -64,10 +57,8 @@ impl EncoderState {
             &mut self.shape.last_gain_index,
             cond_coding,
         );
-        k = 0;
-        while k < self.common.nb_subfr as i32 {
-            ps_enc_ctrl.gains[k as usize] = p_gains_q16[k as usize] as f32 / 65536.0f32;
-            k += 1;
+        for k in 0..self.common.nb_subfr {
+            ps_enc_ctrl.gains[k] = p_gains_q16[k] as f32 / 65536.0f32;
         }
         if self.common.indices.signal_type == SignalType::Voiced {
             if ps_enc_ctrl.lt_pred_cod_gain

@@ -284,7 +284,7 @@ impl StereoEncoderState {
             self.silent_side_len = (i32::from(self.silent_side_len)
                 + (frame_length - STEREO_INTERP_LEN_MS as i32 * fs_khz))
                 as i16;
-            if i32::from(self.silent_side_len) < LA_SHAPE_MS * fs_khz {
+            if i32::from(self.silent_side_len) < LA_SHAPE_MS as i32 * fs_khz {
                 self.mid_only_flags[frame_idx] = false;
             } else {
                 self.silent_side_len = 10000;

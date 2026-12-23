@@ -89,8 +89,8 @@ pub(crate) fn apply_shaping_filters(
     states: &mut [NsqDelDecState],
     ar_shp_q13: &[i16],
     warping_q16: i32,
-) -> [i32; MAX_DEL_DEC_STATES as usize] {
-    let mut n_ar_q11 = [0; MAX_DEL_DEC_STATES as usize];
+) -> [i32; MAX_DEL_DEC_STATES] {
+    let mut n_ar_q11 = [0; MAX_DEL_DEC_STATES];
     match states {
         [a] => n_ar_q11[..1].copy_from_slice(&filter_states([a], ar_shp_q13, warping_q16)),
         [a, b] => n_ar_q11[..2].copy_from_slice(&filter_states([a, b], ar_shp_q13, warping_q16)),
@@ -111,7 +111,7 @@ fn filter_states<const N: usize>(
     warping_q16: i32,
 ) -> [i32; N] {
     let order = ar_shp_q13.len();
-    assert!((1..=MAX_SHAPE_LPC_ORDER as usize).contains(&order));
+    assert!((1..=MAX_SHAPE_LPC_ORDER).contains(&order));
     let mut input = [0; N];
     let mut n_ar_q11 = [order as i32 >> 1; N];
     for k in 0..N {
@@ -347,7 +347,7 @@ pub(crate) fn nsq_del_dec_scalar(
         let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order as usize];
         let b_q14_off = (k * LTP_ORDER as i32) as usize;
         let b_q14 = &ltp_coef_q14[b_q14_off..b_q14_off + LTP_ORDER];
-        let ar_shp_off = (k * MAX_SHAPE_LPC_ORDER) as usize;
+        let ar_shp_off = k as usize * MAX_SHAPE_LPC_ORDER;
         let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order as usize];
 
         harm_shape_fir_packed_q14 = harm_shape_gain_q14[k as usize] >> 2;
@@ -999,7 +999,7 @@ fn nsq_del_dec_scale_states_scalar(
             for j in 0..NSQ_LPC_BUF_LENGTH {
                 ps_dd.s_lpc_q14[j] = smulww(gain_adj_q16, ps_dd.s_lpc_q14[j]);
             }
-            for j in 0..MAX_SHAPE_LPC_ORDER as usize {
+            for j in 0..MAX_SHAPE_LPC_ORDER {
                 ps_dd.s_ar2_q14[j] = smulww(gain_adj_q16, ps_dd.s_ar2_q14[j]);
             }
             for j in 0..DECISION_DELAY as usize {

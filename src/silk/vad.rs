@@ -312,7 +312,7 @@ impl CommonEncoderState {
             speech_nrg += (b + 1) * ((xnrg[b as usize] - ps_silk_vad.nl[b as usize]) >> 4);
             b += 1;
         }
-        if self.frame_length as i32 == 20 * self.fs_khz {
+        if self.frame_length == 20 * self.fs_khz {
             speech_nrg >>= 1;
         }
         if speech_nrg <= 0 {
@@ -324,7 +324,7 @@ impl CommonEncoderState {
         }
         self.speech_activity_q8 = (sa_q15 >> 7).min(i32::from(u8::MAX));
         smooth_coef_q16 = smulwb(4096, smulwb(sa_q15, sa_q15));
-        if self.frame_length as i32 == 10 * self.fs_khz {
+        if self.frame_length == 10 * self.fs_khz {
             smooth_coef_q16 >>= 1;
         }
         b = 0;

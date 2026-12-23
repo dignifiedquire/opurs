@@ -249,9 +249,9 @@ impl Encoder {
         let mut silk_enc = silk::Encoder::default();
         let mut silk_mode = EncoderControl::default();
         silk_enc.reset(arch, &mut silk_mode);
-        silk_mode.n_channels_api = channels as i32;
-        silk_mode.n_channels_internal = channels as i32;
-        silk_mode.api_sample_rate = fs;
+        silk_mode.n_channels_api = channels as usize;
+        silk_mode.n_channels_internal = channels as usize;
+        silk_mode.api_sample_rate = fs as u32;
         silk_mode.max_internal_sample_rate = 16000;
         silk_mode.min_internal_sample_rate = 8000;
         silk_mode.desired_internal_sample_rate = 16000;
@@ -269,7 +269,7 @@ impl Encoder {
         let mut celt_enc =
             celt::Encoder::new(fs, channels as i32, arch).map_err(Error::from_code)?;
         celt_enc.signalling = 0;
-        celt_enc.complexity = silk_mode.complexity;
+        celt_enc.complexity = i32::from(silk_mode.complexity);
 
         // Build analysis state
         let mut analysis = TonalityAnalysisState::default();
@@ -847,8 +847,8 @@ impl Encoder {
             self.fs / frame_size,
             i32::from(self.use_vbr),
             None,
-            self.silk_mode.complexity,
-            self.silk_mode.packet_loss_percentage,
+            i32::from(self.silk_mode.complexity),
+            i32::from(self.silk_mode.packet_loss_percentage),
         );
         if self.signal_type == Some(Signal::Voice) {
             voice_est = 127;
@@ -891,8 +891,8 @@ impl Encoder {
             self.fs / frame_size,
             i32::from(self.use_vbr),
             None,
-            self.silk_mode.complexity,
-            self.silk_mode.packet_loss_percentage,
+            i32::from(self.silk_mode.complexity),
+            i32::from(self.silk_mode.packet_loss_percentage),
         );
         self.silk_mode.use_dtx = self.use_dtx && !(analysis_info.valid != 0 || is_silence != 0);
         if self.application == Application::RestrictedSilk {
@@ -926,7 +926,7 @@ impl Encoder {
                 Mode::SilkOnly
             };
             if self.silk_mode.use_in_band_fec
-                && self.silk_mode.packet_loss_percentage > (128 - voice_est) >> 4
+                && i32::from(self.silk_mode.packet_loss_percentage) > (128 - voice_est) >> 4
                 && (self.fec_config != InbandFec::EnabledWithoutSilkSwitch || voice_est > 25)
             {
                 self.mode = Mode::SilkOnly;
@@ -982,8 +982,8 @@ impl Encoder {
             self.fs / frame_size,
             i32::from(self.use_vbr),
             Some(self.mode),
-            self.silk_mode.complexity,
-            self.silk_mode.packet_loss_percentage,
+            i32::from(self.silk_mode.complexity),
+            i32::from(self.silk_mode.packet_loss_percentage),
         );
         if self.mode != Mode::CeltOnly && self.prev_mode == Some(Mode::CeltOnly) {
             init_silk_after_celt(self);
@@ -1107,7 +1107,7 @@ impl Encoder {
         }
         self.silk_mode.lbrr_coded = decide_fec(
             i32::from(self.silk_mode.use_in_band_fec),
-            self.silk_mode.packet_loss_percentage,
+            i32::from(self.silk_mode.packet_loss_percentage),
             i32::from(self.silk_mode.lbrr_coded),
             self.mode,
             &mut self.bandwidth,
@@ -1559,9 +1559,9 @@ impl Encoder {
                     self.silk_mode.bit_rate += rate_offset;
                 }
             }
-            self.silk_mode.payload_size_ms = 1000 * frame_size / self.fs;
-            self.silk_mode.n_channels_api = self.channels as i32;
-            self.silk_mode.n_channels_internal = self.stream_channels as i32;
+            self.silk_mode.payload_size_ms = (1000 * frame_size / self.fs) as u32;
+            self.silk_mode.n_channels_api = self.channels as usize;
+            self.silk_mode.n_channels_internal = self.stream_channels as usize;
             if curr_bandwidth == Bandwidth::Narrowband {
                 self.silk_mode.desired_internal_sample_rate = 8000;
             } else if curr_bandwidth == Bandwidth::Mediumband {
@@ -1661,7 +1661,7 @@ impl Encoder {
                 let _ = self.silk_enc.encode(
                     &mut self.silk_mode,
                     &self.delay_buffer,
-                    self.encoder_buffer,
+                    self.encoder_buffer as usize,
                     None,
                     prefill,
                     activity,
@@ -1673,7 +1673,7 @@ impl Encoder {
                 .encode(
                     &mut self.silk_mode,
                     &pcm_buf[(total_buffer * self.channels as i32) as usize..],
-                    frame_size,
+                    frame_size as usize,
                     Some(&mut enc),
                     Prefill::Off,
                     activity,

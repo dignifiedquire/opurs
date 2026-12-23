@@ -59,27 +59,27 @@ impl CommonEncoderState {
         }
         assert!(nlsf_mu_q20 > 0);
         nlsf_vq_weights_laroia(
-            &mut p_nlsfw_qw[..self.predict_lpc_order as usize],
-            &p_nlsf_q15[..self.predict_lpc_order as usize],
+            &mut p_nlsfw_qw[..self.predict_lpc_order],
+            &p_nlsf_q15[..self.predict_lpc_order],
         );
         let do_interpolate =
             self.use_interpolated_nlsfs && i32::from(self.indices.nlsf_interp_coef_q2) < 4;
         if do_interpolate {
             interpolate(
-                &mut p_nlsf0_temp_q15[..self.predict_lpc_order as usize],
-                &prev_nlsfq_q15[..self.predict_lpc_order as usize],
-                &p_nlsf_q15[..self.predict_lpc_order as usize],
+                &mut p_nlsf0_temp_q15[..self.predict_lpc_order],
+                &prev_nlsfq_q15[..self.predict_lpc_order],
+                &p_nlsf_q15[..self.predict_lpc_order],
                 i32::from(self.indices.nlsf_interp_coef_q2),
             );
             nlsf_vq_weights_laroia(
-                &mut p_nlsfw0_temp_qw[..self.predict_lpc_order as usize],
-                &p_nlsf0_temp_q15[..self.predict_lpc_order as usize],
+                &mut p_nlsfw0_temp_qw[..self.predict_lpc_order],
+                &p_nlsf0_temp_q15[..self.predict_lpc_order],
             );
             i_sqr_q15 = ((i32::from(i16::from(self.indices.nlsf_interp_coef_q2))
                 * i32::from(i16::from(self.indices.nlsf_interp_coef_q2)))
                 << 11) as i16;
             _i = 0;
-            while _i < self.predict_lpc_order {
+            while _i < self.predict_lpc_order as i32 {
                 p_nlsfw_qw[_i as usize] = ((i32::from(p_nlsfw_qw[_i as usize]) >> 1)
                     + ((i32::from(p_nlsfw0_temp_qw[_i as usize]) * i32::from(i_sqr_q15)) >> 16))
                     as i16;
@@ -91,29 +91,29 @@ impl CommonEncoderState {
             p_nlsf_q15,
             &p_nlsfw_qw,
             nlsf_mu_q20,
-            self.nlsf_msvq_survivors,
+            self.nlsf_msvq_survivors as i32,
             self.indices.signal_type,
         );
         nlsf2a(
-            &mut pred_coef_q12[1][..self.predict_lpc_order as usize],
-            &p_nlsf_q15[..self.predict_lpc_order as usize],
+            &mut pred_coef_q12[1][..self.predict_lpc_order],
+            &p_nlsf_q15[..self.predict_lpc_order],
             self.arch,
         );
         if do_interpolate {
             interpolate(
-                &mut p_nlsf0_temp_q15[..self.predict_lpc_order as usize],
-                &prev_nlsfq_q15[..self.predict_lpc_order as usize],
-                &p_nlsf_q15[..self.predict_lpc_order as usize],
+                &mut p_nlsf0_temp_q15[..self.predict_lpc_order],
+                &prev_nlsfq_q15[..self.predict_lpc_order],
+                &p_nlsf_q15[..self.predict_lpc_order],
                 i32::from(self.indices.nlsf_interp_coef_q2),
             );
             nlsf2a(
-                &mut pred_coef_q12[0][..self.predict_lpc_order as usize],
-                &p_nlsf0_temp_q15[..self.predict_lpc_order as usize],
+                &mut pred_coef_q12[0][..self.predict_lpc_order],
+                &p_nlsf0_temp_q15[..self.predict_lpc_order],
                 self.arch,
             );
         } else {
             assert!(self.predict_lpc_order <= 16);
-            let order = self.predict_lpc_order as usize;
+            let order = self.predict_lpc_order;
             let [ref mut dst, ref src] = *pred_coef_q12;
             dst[..order].copy_from_slice(&src[..order]);
         };

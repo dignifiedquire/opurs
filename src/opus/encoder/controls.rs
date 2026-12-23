@@ -89,9 +89,9 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
-        let complexity = i32::from(complexity.get());
+        let complexity = complexity.get();
         self.silk_mode.complexity = complexity;
-        self.celt_enc.complexity = complexity;
+        self.celt_enc.complexity = i32::from(complexity);
     }
 
     /// Returns the complexity.
@@ -99,7 +99,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
-        Complexity::saturating_from(self.silk_mode.complexity)
+        Complexity::saturating_from(i32::from(self.silk_mode.complexity))
     }
 
     /// Sets the signal type hint, or lets the encoder detect it with `None`.
@@ -254,9 +254,9 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
-        let pct = i32::from(loss.get());
+        let pct = loss.get();
         self.silk_mode.packet_loss_percentage = pct;
-        self.celt_enc.loss_rate = pct;
+        self.celt_enc.loss_rate = i32::from(pct);
     }
 
     /// Returns the expected packet loss percentage.
@@ -264,7 +264,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn packet_loss(&self) -> PacketLoss {
-        PacketLoss::saturating_from(self.silk_mode.packet_loss_percentage)
+        PacketLoss::saturating_from(i32::from(self.silk_mode.packet_loss_percentage))
     }
 
     /// Sets discontinuous transmission.
