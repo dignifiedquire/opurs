@@ -4,10 +4,9 @@
 
 use std::hint;
 
-use crate::{
-    celt::fft::KissFftCpx,
-    dnn::spectrum::{NB_BANDS, dct, forward_transform},
-};
+use num_complex::Complex32;
+
+use crate::dnn::spectrum::{NB_BANDS, dct, forward_transform};
 
 // ========== OSCE Config (osce_config.h) ==========
 
@@ -421,7 +420,7 @@ impl OsceBweFeatureState {
             }
 
             // DFT
-            let mut fft_buffer = [KissFftCpx { re: 0.0, im: 0.0 }; OSCE_BWE_WINDOW_SIZE];
+            let mut fft_buffer = [Complex32 { re: 0.0, im: 0.0 }; OSCE_BWE_WINDOW_SIZE];
             forward_transform(&mut fft_buffer, &buffer);
 
             // Instantaneous frequency
@@ -517,7 +516,7 @@ fn apply_filterbank(
 ///
 /// Upstream C: dnn/osce_features.c:mag_spec_320_onesided
 fn mag_spec_320_onesided(out: &mut [f32], input: &[f32]) {
-    let mut buffer = [KissFftCpx { re: 0.0, im: 0.0 }; OSCE_SPEC_WINDOW_SIZE];
+    let mut buffer = [Complex32 { re: 0.0, im: 0.0 }; OSCE_SPEC_WINDOW_SIZE];
     forward_transform(&mut buffer, input);
     for k in 0..OSCE_SPEC_NUM_FREQS {
         // C: OSCE_SPEC_WINDOW_SIZE * sqrt(re*re + im*im) — entire expression in double

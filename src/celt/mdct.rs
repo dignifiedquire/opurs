@@ -13,14 +13,14 @@ use std::array;
 
 use num_complex::Complex;
 
-use crate::celt::fft::{KissFftState, opus_fft_impl};
+use crate::celt::fft::{FftState, opus_fft_impl};
 
 /// Upstream C: celt/mdct.h:mdct_lookup
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub struct MdctLookup<'a> {
+pub struct Mdct<'a> {
     pub n: usize,
     pub maxshift: i32,
-    pub kfft: [&'a KissFftState<'a>; 4],
+    pub kfft: [&'a FftState<'a>; 4],
     pub trig: &'a [&'a [f32]; 4],
 }
 
@@ -52,7 +52,7 @@ fn post_rotate(yp0: &mut [Complex<f32>], yp1: &mut [Complex<f32>], trig: &[f32],
 /// Upstream C: celt/mdct.c:clt_mdct_forward_c
 #[inline]
 pub fn mdct_forward(
-    l: &MdctLookup<'_>,
+    l: &Mdct<'_>,
     input: &[f32],
     out: &mut [f32],
     window: &[f32],
@@ -60,7 +60,7 @@ pub fn mdct_forward(
     shift: usize,
     output_stride: usize,
 ) {
-    let st: &KissFftState<'_> = l.kfft[shift];
+    let st: &FftState<'_> = l.kfft[shift];
     let scale = st.scale;
     let trig = l.trig[shift];
     let n = l.n >> shift;
@@ -181,7 +181,7 @@ pub fn mdct_forward(
 /// Upstream C: celt/mdct.c:clt_mdct_backward_c
 #[inline]
 pub fn mdct_backward(
-    l: &MdctLookup<'_>,
+    l: &Mdct<'_>,
     input: &[f32],
     out: &mut [f32],
     window: &[f32],

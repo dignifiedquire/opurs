@@ -12,7 +12,7 @@ use std::{
 };
 
 use crate::{
-    celt::math::celt_sqrt,
+    celt::math::sqrt,
     silk::{
         constants::{
             MAX_NB_SUBFR, MAX_SHAPE_LPC_ORDER, MIN_QGAIN_DB, SHAPE_LPC_WIN_MAX, TYPE_VOICED,
@@ -273,7 +273,7 @@ impl EncoderState {
                 &rc,
                 self.common.shaping_lpc_order,
             );
-            ps_enc_ctrl.gains[k as usize] = celt_sqrt(nrg);
+            ps_enc_ctrl.gains[k as usize] = sqrt(nrg);
             if self.common.warping_q16 > 0 {
                 ps_enc_ctrl.gains[k as usize] *= warped_gain(
                     &(&ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
@@ -347,7 +347,7 @@ impl EncoderState {
             harm_shape_gain = HARMONIC_SHAPING;
             harm_shape_gain += HIGH_RATE_OR_LOW_QUALITY_HARMONIC_SHAPING
                 * (1.0f32 - (1.0f32 - ps_enc_ctrl.coding_quality) * ps_enc_ctrl.input_quality);
-            harm_shape_gain *= celt_sqrt(self.ltp_corr);
+            harm_shape_gain *= sqrt(self.ltp_corr);
         } else {
             harm_shape_gain = 0.0f32;
         }

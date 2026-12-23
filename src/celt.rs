@@ -29,3 +29,6 @@ pub(crate) mod time_frequency;
 pub(crate) mod tone;
 pub(crate) mod transient;
 pub(crate) mod vq;
+
+pub(crate) use decoder::Decoder;
+pub(crate) use encoder::Encoder;

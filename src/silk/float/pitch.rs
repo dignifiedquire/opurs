@@ -6,7 +6,7 @@
 
 use crate::{
     arch::Arch,
-    celt::pitch::celt_pitch_xcorr,
+    celt::pitch::pitch_xcorr,
     silk::{
         constants::{TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, TYPE_VOICED},
         float::{
@@ -168,7 +168,7 @@ fn pitch_analysis_core(
         debug_assert!(basis_off + sf_length_8khz as usize <= frame_length_4khz as usize);
         {
             let xcorr_len = (max_lag_4khz - min_lag_4khz + 1) as usize;
-            celt_pitch_xcorr(
+            pitch_xcorr(
                 &frame_4khz[target_off..target_off + sf_length_8khz as usize],
                 &frame_4khz[target_off - max_lag_4khz as usize
                     ..target_off - max_lag_4khz as usize + sf_length_8khz as usize + xcorr_len],
@@ -563,7 +563,7 @@ fn calc_corr_st3(
         {
             let xcorr_len = (lag_high - lag_low + 1) as usize;
             let basis_start = target_off - start_lag as usize - lag_high as usize;
-            celt_pitch_xcorr(
+            pitch_xcorr(
                 &frame[target_off..target_off + sf_length as usize],
                 &frame[basis_start..basis_start + sf_length as usize + xcorr_len],
                 &mut xcorr[..xcorr_len],

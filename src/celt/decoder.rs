@@ -3,7 +3,7 @@
 //! Upstream C: `celt/celt_decoder.c`
 
 #[cfg(feature = "qext")]
-use crate::celt::allocation::clt_compute_extra_allocation;
+use crate::celt::allocation::compute_extra_allocation;
 #[cfg(feature = "qext")]
 use crate::celt::mode::qext_scale_for_mode;
 #[cfg(feature = "qext")]
@@ -17,17 +17,17 @@ use crate::dnn::plc::PlcState;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        allocation::{TRIM_ICDF, clt_compute_allocation, init_caps},
+        allocation::{TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{BAND_SCRATCH_LEN, quant_all_bands},
         bands::{SPREAD_ICDF, SPREAD_NORMAL, anti_collapse, denormalise_bands},
         comb_filter::{TAPSET_ICDF, comb_filter_inplace},
         energy_quantizer::{unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy},
-        float_cast::CELT_SIG_SCALE,
+        float_cast::SIG_SCALE,
         lpc::LPC_ORDER,
         math::VERY_SMALL,
         mdct::mdct_backward,
         mode::{
-            MAX_PERIOD, OpusCustomMode, opus_custom_mode_create, resampling_factor,
+            CustomMode, MAX_PERIOD, opus_custom_mode_create, resampling_factor,
             should_convert_custom_signalling_header,
         },
         pitch,
@@ -41,6 +41,7 @@ use crate::{
     error::Error,
 };
 
+/// Upstream C: celt/celt_decoder.c:DECODE_BUFFER_SIZE
 pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
 
 /// Scratch values the concealment's excitation filters need. The windowed autocorrelation and the
@@ -58,30 +59,38 @@ const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > PLC_FILTER
     PLC_FILTER_SCRATCH_SIZE
 };
 
+/// Upstream C: celt/celt.h:fromOpusTable
 const FROM_OPUS_TABLE: [u8; 16] = [
     0x80, 0x88, 0x90, 0x98, 0x40, 0x48, 0x50, 0x58, 0x20, 0x28, 0x30, 0x38, 0x00, 0x08, 0x10, 0x18,
 ];
 
+/// Upstream C: celt/celt_decoder.c:FRAME_NONE
 const FRAME_NONE: i32 = 0;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_NORMAL
 const FRAME_NORMAL: i32 = 1;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_PLC_NOISE
 pub(crate) const FRAME_PLC_NOISE: i32 = 2;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_PLC_PERIODIC
 pub(crate) const FRAME_PLC_PERIODIC: i32 = 3;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_PLC_NEURAL
 #[cfg(feature = "deep-plc")]
 pub(crate) const FRAME_PLC_NEURAL: i32 = 4;
 
+/// Upstream C: celt/celt_decoder.c:FRAME_DRED
 #[cfg(feature = "deep-plc")]
 pub(crate) const FRAME_DRED: i32 = 5;
 
+/// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct OpusCustomDecoder {
+pub(crate) struct Decoder {
     // TODO: a lot of the stuff from the mode should become constants
     // we only have one "opus custom mode" after all
-    pub(crate) mode: &'static OpusCustomMode,
+    pub(crate) mode: &'static CustomMode,
     pub(crate) overlap: usize,
     pub(crate) channels: usize,
     pub(crate) stream_channels: usize,
@@ -143,11 +152,12 @@ pub(crate) struct OpusCustomDecoder {
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
-/// Returns the values [`celt_synthesis`] needs for the spectrum of a stereo frame in `mode`.
-fn spectrum_len(mode: &OpusCustomMode) -> usize {
+/// Returns the values [`synthesize`] needs for the spectrum of a stereo frame in `mode`.
+fn spectrum_len(mode: &CustomMode) -> usize {
     ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
 }
 
+/// Upstream C: celt/celt.h:fromOpus
 #[inline]
 fn from_opus_header_byte(c: u8) -> Option<u8> {
     if c < 0x80 {
@@ -159,7 +169,7 @@ fn from_opus_header_byte(c: u8) -> Option<u8> {
 
 #[inline]
 #[must_use]
-pub(crate) fn decoder_qext_scale(st: &OpusCustomDecoder) -> i32 {
+pub(crate) fn decoder_qext_scale(st: &Decoder) -> i32 {
     #[cfg(feature = "qext")]
     {
         st.qext_scale
@@ -173,13 +183,13 @@ pub(crate) fn decoder_qext_scale(st: &OpusCustomDecoder) -> i32 {
 
 #[inline]
 #[must_use]
-pub(crate) fn decoder_buffer_size(st: &OpusCustomDecoder) -> usize {
+pub(crate) fn decoder_buffer_size(st: &Decoder) -> usize {
     DECODE_BUFFER_SIZE * decoder_qext_scale(st) as usize
 }
 
 #[inline]
 #[must_use]
-pub(crate) fn decoder_max_period(st: &OpusCustomDecoder) -> i32 {
+pub(crate) fn decoder_max_period(st: &Decoder) -> i32 {
     MAX_PERIOD * decoder_qext_scale(st)
 }
 
@@ -187,7 +197,7 @@ pub(crate) fn decoder_max_period(st: &OpusCustomDecoder) -> i32 {
 /// over memory.
 ///
 /// Upstream C: celt/celt_decoder.c:validate_celt_decoder
-fn validate_celt_decoder(st: &OpusCustomDecoder) {
+fn validate_celt_decoder(st: &Decoder) {
     #[cfg(feature = "qext")]
     debug_assert!(st.mode.fs == 48000 || st.mode.fs == 96000);
     #[cfg(not(feature = "qext"))]
@@ -220,10 +230,7 @@ fn validate_celt_decoder(st: &OpusCustomDecoder) {
 /// output downsampling factor from the caller sample rate.
 ///
 /// Upstream C: celt/celt_decoder.c:celt_decoder_init
-pub(crate) fn celt_decoder_init(
-    sampling_rate: i32,
-    channels: usize,
-) -> Result<OpusCustomDecoder, i32> {
+pub(crate) fn celt_decoder_init(sampling_rate: i32, channels: usize) -> Result<Decoder, i32> {
     #[cfg(feature = "qext")]
     let (mode, downsample) = if sampling_rate == 96000 {
         (
@@ -259,10 +266,7 @@ pub(crate) fn celt_decoder_init(
 ///
 /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_init
 #[inline]
-fn opus_custom_decoder_init(
-    mode: &'static OpusCustomMode,
-    channels: usize,
-) -> Result<OpusCustomDecoder, i32> {
+fn opus_custom_decoder_init(mode: &'static CustomMode, channels: usize) -> Result<Decoder, i32> {
     if channels > 2 {
         return Err(Error::BadArg as i32);
     }
@@ -271,7 +275,7 @@ fn opus_custom_decoder_init(
     #[cfg(not(feature = "qext"))]
     let qext_scale = 1;
 
-    let mut st = OpusCustomDecoder {
+    let mut st = Decoder {
         mode,
         overlap: mode.overlap,
         channels,
@@ -324,7 +328,7 @@ fn opus_custom_decoder_init(
     Ok(st)
 }
 
-impl OpusCustomDecoder {
+impl Decoder {
     /// Reset the decoder state to initial defaults.
     ///
     /// Zeros all transient state fields (rng, error, postfilter, decode memory,
@@ -387,8 +391,8 @@ fn deemphasis_stereo_simple(
         let tmp1: f32 = c1 + VERY_SMALL + m1;
         m0 = coef0 * tmp0;
         m1 = coef0 * tmp1;
-        out[0] = tmp0 * (1_f32 / CELT_SIG_SCALE);
-        out[1] = tmp1 * (1_f32 / CELT_SIG_SCALE);
+        out[0] = tmp0 * (1_f32 / SIG_SCALE);
+        out[1] = tmp1 * (1_f32 / SIG_SCALE);
     }
     mem[0] = m0;
     mem[1] = m1;
@@ -465,7 +469,7 @@ pub fn deemphasis(
             while j < n_i32 {
                 let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp;
-                pcm[(c + j * channels) as usize] += tmp * (1_f32 / CELT_SIG_SCALE);
+                pcm[(c + j * channels) as usize] += tmp * (1_f32 / SIG_SCALE);
                 j += 1;
             }
         } else {
@@ -473,7 +477,7 @@ pub fn deemphasis(
             while j < n_i32 {
                 let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp_0;
-                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / CELT_SIG_SCALE);
+                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / SIG_SCALE);
                 j += 1;
             }
         }
@@ -492,7 +496,7 @@ pub fn deemphasis(
             while j < n_i32 {
                 let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp;
-                pcm[(c + j * channels) as usize] += tmp * (1_f32 / CELT_SIG_SCALE);
+                pcm[(c + j * channels) as usize] += tmp * (1_f32 / SIG_SCALE);
                 j += 1;
             }
         } else {
@@ -500,7 +504,7 @@ pub fn deemphasis(
             while j < n_i32 {
                 let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp_0;
-                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / CELT_SIG_SCALE);
+                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / SIG_SCALE);
                 j += 1;
             }
         }
@@ -510,14 +514,14 @@ pub fn deemphasis(
                 j = 0;
                 while j < n_down {
                     pcm[(c + j * channels) as usize] +=
-                        scratch[(j * downsample) as usize] * (1_f32 / CELT_SIG_SCALE);
+                        scratch[(j * downsample) as usize] * (1_f32 / SIG_SCALE);
                     j += 1;
                 }
             } else {
                 j = 0;
                 while j < n_down {
                     pcm[(c + j * channels) as usize] =
-                        scratch[(j * downsample) as usize] * (1_f32 / CELT_SIG_SCALE);
+                        scratch[(j * downsample) as usize] * (1_f32 / SIG_SCALE);
                     j += 1;
                 }
             }
@@ -535,8 +539,8 @@ pub fn deemphasis(
 ///
 /// Upstream C: celt/celt_decoder.c:celt_synthesis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn celt_synthesis(
-    mode: &OpusCustomMode,
+pub(crate) fn synthesize(
+    mode: &CustomMode,
     x: &mut [f32],
     out_syn_ch0: &mut [f32],
     out_syn_ch1: &mut [f32],
@@ -549,7 +553,7 @@ pub(crate) fn celt_synthesis(
     lm: i32,
     downsample: i32,
     silence: i32,
-    #[cfg(feature = "qext")] qext_mode: Option<&OpusCustomMode>,
+    #[cfg(feature = "qext")] qext_mode: Option<&CustomMode>,
     #[cfg(feature = "qext")] qext_band_log_e: &[f32],
     #[cfg(feature = "qext")] mut qext_end: i32,
 ) {
@@ -591,7 +595,7 @@ pub(crate) fn celt_synthesis(
                 silence,
             );
             // The mode's own bands end where the QEXT bands start.
-            &mut freq[..(m_stride * i32::from(qm.e_bands[0])) as usize]
+            &mut freq[..(m_stride * i32::from(qm.ebands[0])) as usize]
         } else {
             freq
         };
@@ -638,7 +642,7 @@ pub(crate) fn celt_synthesis(
 
 /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec / celt_decode_with_ec_dred
 pub(crate) fn celt_decode_with_ec(
-    st: &mut OpusCustomDecoder,
+    st: &mut Decoder,
     data: Option<&[u8]>,
     pcm: &mut [f32],
     mut frame_size: i32,
@@ -656,7 +660,7 @@ pub(crate) fn celt_decode_with_ec(
     let mode = st.mode;
     let nb_ebands = mode.nb_ebands as i32;
     let overlap = mode.overlap as i32;
-    let e_bands = &mode.e_bands;
+    let ebands = &mode.ebands;
     let start = st.start;
     let mut end = st.end;
     let decode_buffer_size = decoder_buffer_size(st);
@@ -825,7 +829,7 @@ pub(crate) fn celt_decode_with_ec(
             nb_ebands,
             overlap,
             mode,
-            e_bands,
+            ebands,
             out_syn_off,
             decode_buffer_size,
             chan_stride,
@@ -857,7 +861,7 @@ pub(crate) fn celt_decode_with_ec(
         nb_ebands,
         overlap,
         mode,
-        e_bands,
+        ebands,
         out_syn_off,
         decode_buffer_size,
         chan_stride,
@@ -874,7 +878,7 @@ pub(crate) fn celt_decode_with_ec(
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn celt_decode_body(
-    st: &mut OpusCustomDecoder,
+    st: &mut Decoder,
     pcm: &mut [f32],
     frame_size: i32,
     dec: &mut EcDec<'_>,
@@ -891,8 +895,8 @@ fn celt_decode_body(
     eff_end: i32,
     nb_ebands: i32,
     overlap: i32,
-    mode: &'static OpusCustomMode,
-    e_bands: &[i16],
+    mode: &'static CustomMode,
+    ebands: &[i16],
     out_syn_off: usize,
     decode_buffer_size: usize,
     chan_stride: usize,
@@ -1057,7 +1061,7 @@ fn celt_decode_body(
     #[cfg(feature = "qext")]
     let mut ext_dec: EcDec<'_>;
     #[cfg(feature = "qext")]
-    let qext_mode: Option<OpusCustomMode>;
+    let qext_mode: Option<CustomMode>;
     #[cfg(feature = "qext")]
     {
         use crate::celt::mode::{
@@ -1132,7 +1136,7 @@ fn celt_decode_body(
         let mut dynalloc_loop_logp: i32;
         let mut boost: i32;
         let width: i32 = (channels
-            * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+            * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])))
             << lm;
         let quanta: i32 = if (width << 3) < (if (6) << 3 > width { (6) << 3 } else { width }) {
             width << 3
@@ -1180,7 +1184,7 @@ fn celt_decode_body(
     bits -= anti_collapse_rsv;
     let mut pulses = [0i32; 21];
     let mut fine_priority = [0i32; 21];
-    let coded_bands: i32 = clt_compute_allocation(
+    let coded_bands: i32 = compute_allocation(
         mode,
         start,
         end,
@@ -1227,7 +1231,7 @@ fn celt_decode_body(
     #[cfg(feature = "qext")]
     {
         let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(dec) as i32 - 1;
-        clt_compute_extra_allocation(
+        compute_extra_allocation(
             mode,
             qext_mode.as_ref(),
             start,
@@ -1527,7 +1531,7 @@ fn celt_decode_body(
     {
         let out_syn_len = n + overlap as usize;
         let (ch0, ch1_region) = st.decode_mem.split_at_mut(chan_stride);
-        celt_synthesis(
+        synthesize(
             mode,
             &mut st.scratch,
             &mut ch0[out_syn_off..out_syn_off + out_syn_len],
@@ -1789,7 +1793,7 @@ mod tests {
             let tmp = xi + m + VERY_SMALL;
             m = coef[0] * tmp - coef[1] * xi;
             let scratch = coef[3] * tmp;
-            expected[i] = scratch * (1.0 / CELT_SIG_SCALE);
+            expected[i] = scratch * (1.0 / SIG_SCALE);
         }
 
         for i in 0..x.len() {

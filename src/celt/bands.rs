@@ -9,21 +9,26 @@ use crate::{
     arch::Arch,
     celt::{
         energy_quantizer::E_MEANS,
-        math::{Q15ONE, celt_exp2, celt_lcg_rand, celt_rsqrt, celt_sqrt, celt_udiv},
-        mode::OpusCustomMode,
-        pitch::celt_inner_prod,
+        math::{Q15ONE, celt_udiv, exp2, lcg_rand, rsqrt, sqrt},
+        mode::CustomMode,
+        pitch::inner_prod,
         vq::renormalise_vector,
     },
 };
 
+/// Upstream C: celt/bands.h:SPREAD_NONE
 pub(crate) const SPREAD_NONE: i32 = 0;
 
+/// Upstream C: celt/bands.h:SPREAD_LIGHT
 const SPREAD_LIGHT: i32 = 1;
 
+/// Upstream C: celt/bands.h:SPREAD_NORMAL
 pub const SPREAD_NORMAL: i32 = 2;
 
+/// Upstream C: celt/bands.h:SPREAD_AGGRESSIVE
 pub(crate) const SPREAD_AGGRESSIVE: i32 = 3;
 
+/// Upstream C: celt/celt.h:spread_icdf
 pub(crate) const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
 
 /// Upstream C: celt/bands.c:hysteresis_decision
@@ -53,7 +58,7 @@ pub(crate) fn hysteresis_decision(
 
 /// Upstream C: celt/bands.c:compute_band_energies
 pub(crate) fn compute_band_energies(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x: &[f32],
     band_e: &mut [f32],
     end: i32,
@@ -61,23 +66,23 @@ pub(crate) fn compute_band_energies(
     lm: i32,
     _arch: Arch,
 ) {
-    let e_bands = &m.e_bands;
+    let ebands = &m.ebands;
     let n = m.short_mdct_size << lm;
     let mut ch = 0;
     loop {
         let mut i = 0;
         while i < end {
-            let band_off = (ch * n + (i32::from(e_bands[i as usize]) << lm)) as usize;
-            let band_len = ((i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
+            let band_off = (ch * n + (i32::from(ebands[i as usize]) << lm)) as usize;
+            let band_len = ((i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize]))
                 << lm) as usize;
             let sum = 1e-27f32
-                + celt_inner_prod(
+                + inner_prod(
                     &x[band_off..band_off + band_len],
                     &x[band_off..band_off + band_len],
                     band_len,
                     _arch,
                 );
-            band_e[(i + ch * m.nb_ebands as i32) as usize] = celt_sqrt(sum);
+            band_e[(i + ch * m.nb_ebands as i32) as usize] = sqrt(sum);
             i += 1;
         }
         ch += 1;
@@ -89,7 +94,7 @@ pub(crate) fn compute_band_energies(
 
 /// Upstream C: celt/bands.c:normalise_bands
 pub(crate) fn normalise_bands(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     freq: &[f32],
     x: &mut [f32],
     band_e: &[f32],
@@ -97,15 +102,15 @@ pub(crate) fn normalise_bands(
     channels: i32,
     m_blocks: i32,
 ) {
-    let e_bands = &m.e_bands;
+    let ebands = &m.ebands;
     let n = m_blocks * m.short_mdct_size;
     let mut ch = 0;
     loop {
         let mut i = 0;
         while i < end {
             let g = 1.0f32 / (1e-27f32 + band_e[(i + ch * m.nb_ebands as i32) as usize]);
-            let band_start = (m_blocks * i32::from(e_bands[i as usize]) + ch * n) as usize;
-            let band_end = (m_blocks * i32::from(e_bands[(i + 1) as usize]) + ch * n) as usize;
+            let band_start = (m_blocks * i32::from(ebands[i as usize]) + ch * n) as usize;
+            let band_end = (m_blocks * i32::from(ebands[(i + 1) as usize]) + ch * n) as usize;
             for (xv, &f) in x[band_start..band_end]
                 .iter_mut()
                 .zip(&freq[band_start..band_end])
@@ -126,7 +131,7 @@ pub(crate) fn normalise_bands(
 /// Upstream C: celt/bands.c:denormalise_bands
 #[inline]
 pub(crate) fn denormalise_bands(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     freq: &mut [f32],
     band_log_e: &[f32],
     mut start: i32,
@@ -135,9 +140,9 @@ pub(crate) fn denormalise_bands(
     downsample: i32,
     silence: i32,
 ) {
-    let e_bands = &m.e_bands;
+    let ebands = &m.ebands;
     let n = m_blocks * m.short_mdct_size;
-    let mut bound = m_blocks * i32::from(e_bands[end as usize]);
+    let mut bound = m_blocks * i32::from(ebands[end as usize]);
     if downsample != 1 {
         bound = if bound < n / downsample {
             bound
@@ -150,19 +155,19 @@ pub(crate) fn denormalise_bands(
         end = 0;
         start = end;
     }
-    let start_bin = (m_blocks * i32::from(e_bands[start as usize])) as usize;
+    let start_bin = (m_blocks * i32::from(ebands[start as usize])) as usize;
     if start != 0 {
         freq[..start_bin].fill(0.0);
     }
-    let end_bin = (m_blocks * i32::from(e_bands[end as usize])) as usize;
+    let end_bin = (m_blocks * i32::from(ebands[end as usize])) as usize;
     let freq_band = &mut freq[start_bin..end_bin];
     let mut off = 0usize;
     for i in start..end {
         let band_len = (m_blocks
-            * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
+            * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize])))
             as usize;
         let lg = band_log_e[i as usize] + E_MEANS[i as usize];
-        let g = celt_exp2(if 32.0 < lg { 32.0f32 } else { lg });
+        let g = exp2(if 32.0 < lg { 32.0f32 } else { lg });
         for f in &mut freq_band[off..off + band_len] {
             *f *= g;
         }
@@ -176,7 +181,7 @@ pub(crate) fn denormalise_bands(
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn anti_collapse(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x_: &mut [f32],
     collapse_masks: &mut [u8],
     lm: i32,
@@ -194,13 +199,13 @@ pub(crate) fn anti_collapse(
 ) {
     let mut i = start;
     while i < end {
-        let n0 = i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize]);
+        let n0 = i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize]);
         let depth = (celt_udiv(
             (1 + pulses[i as usize]) as u32,
-            (i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize])) as u32,
+            (i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize])) as u32,
         ) >> lm) as i32;
-        let thresh = 0.5f32 * celt_exp2(-0.125f32 * depth as f32);
-        let sqrt_1 = celt_rsqrt((n0 << lm) as f32);
+        let thresh = 0.5f32 * exp2(-0.125f32 * depth as f32);
+        let sqrt_1 = rsqrt((n0 << lm) as f32);
         let mut ch = 0;
         loop {
             let mut prev1 = prev1log_e[(ch * m.nb_ebands as i32 + i) as usize];
@@ -220,20 +225,20 @@ pub(crate) fn anti_collapse(
             let ediff = log_e[(ch * m.nb_ebands as i32 + i) as usize]
                 - (if prev1 < prev2 { prev1 } else { prev2 });
             let ediff = if 0.0f32 > ediff { 0.0f32 } else { ediff };
-            let mut r = 2.0f32 * celt_exp2(-ediff);
+            let mut r = 2.0f32 * exp2(-ediff);
             if lm == 3 {
                 r *= SQRT_2;
             }
             r = if thresh < r { thresh } else { r };
             r *= sqrt_1;
-            let x_off = (ch * size + (i32::from(m.e_bands[i as usize]) << lm)) as usize;
+            let x_off = (ch * size + (i32::from(m.ebands[i as usize]) << lm)) as usize;
             let x_len = (n0 << lm) as usize;
             let mut renormalize = 0;
             let x_sub = &mut x_[x_off..x_off + x_len];
             for k in 0..(1i32 << lm) {
                 if i32::from(collapse_masks[(i * channels + ch) as usize]) & (1) << k == 0 {
                     for j in 0..n0 {
-                        seed = celt_lcg_rand(seed);
+                        seed = lcg_rand(seed);
                         x_sub[((j << lm) + k) as usize] = if seed & 0x8000 != 0 { r } else { -r };
                     }
                     renormalize = 1;
@@ -254,7 +259,7 @@ pub(crate) fn anti_collapse(
 /// Upstream C: celt/bands.c:spreading_decision
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn spreading_decision(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x: &[f32],
     average: &mut i32,
     last_decision: i32,
@@ -268,11 +273,11 @@ pub(crate) fn spreading_decision(
 ) -> i32 {
     let mut sum: i32 = 0;
     let mut nb_bands: i32 = 0;
-    let e_bands = &m.e_bands;
+    let ebands = &m.ebands;
     let mut hf_sum: i32 = 0;
     debug_assert!(end > 0);
     let n0 = m_blocks * m.short_mdct_size;
-    if m_blocks * (i32::from(e_bands[end as usize]) - i32::from(e_bands[(end - 1) as usize])) <= 8 {
+    if m_blocks * (i32::from(ebands[end as usize]) - i32::from(ebands[(end - 1) as usize])) <= 8 {
         return SPREAD_NONE;
     }
     let mut ch = 0;
@@ -280,9 +285,9 @@ pub(crate) fn spreading_decision(
         let mut i = 0;
         while i < end {
             let n =
-                m_blocks * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]));
+                m_blocks * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize]));
             if n > 8 {
-                let x_off = (m_blocks * i32::from(e_bands[i as usize]) + ch * n0) as usize;
+                let x_off = (m_blocks * i32::from(ebands[i as usize]) + ch * n0) as usize;
                 let mut tcount: [i32; 3] = [0, 0, 0];
                 let x_band = &x[x_off..x_off + n as usize];
                 for &xv in x_band {

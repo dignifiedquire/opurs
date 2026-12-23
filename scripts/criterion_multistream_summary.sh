@@ -16,6 +16,18 @@ declare -a CASES=(
   "6ch_10ms_32000"
   "6ch_10ms_96000"
   "6ch_20ms_96000"
+  "music_5.1_20ms_256000_c2"
+  "music_5.1_20ms_256000_c5"
+  "music_5.1_20ms_256000_c10"
+  "music_5.1_20ms_256000"
+  "music_7.1_20ms_384000_c2"
+  "music_7.1_20ms_384000_c5"
+  "music_7.1_20ms_384000_c10"
+  "music_7.1_20ms_384000"
+  "music_6ch_20ms_256000_c2"
+  "music_6ch_20ms_256000_c5"
+  "music_6ch_20ms_256000_c10"
+  "music_6ch_20ms_256000"
 )
 
 median_point_estimate() {

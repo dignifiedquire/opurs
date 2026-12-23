@@ -7,9 +7,10 @@ use std::mem;
 use crate::enums::Qext;
 use crate::{
     arch::opus_select_arch,
+    celt,
     celt::{
-        decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
-        encoder::{OpusCustomEncoder, celt_encode_with_ec},
+        decoder::{celt_decode_with_ec, celt_decoder_init},
+        encoder::celt_encode_with_ec,
         float_cast::{float2int, float2int16},
         mode::STATIC_MODE_LIST,
     },
@@ -38,7 +39,7 @@ pub enum Header {
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
-    celt: OpusCustomEncoder,
+    celt: celt::Encoder,
     /// Scratch for samples converted to float.
     #[debug(skip)]
     buf: Vec<f32>,
@@ -53,9 +54,8 @@ impl Encoder {
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
-        let celt =
-            OpusCustomEncoder::new(mode_rate(rate)?, i32::from(channels), opus_select_arch())
-                .map_err(Error::from_code)?;
+        let celt = celt::Encoder::new(mode_rate(rate)?, i32::from(channels), opus_select_arch())
+            .map_err(Error::from_code)?;
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -103,7 +103,7 @@ impl Encoder {
         Self::encode_native(&mut self.celt, buf, out)
     }
 
-    fn encode_native(celt: &mut OpusCustomEncoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
+    fn encode_native(celt: &mut celt::Encoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), celt.channels as usize)?;
         let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
         let ret = celt_encode_with_ec(
@@ -202,7 +202,7 @@ impl Encoder {
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
     #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
-    celt: OpusCustomDecoder,
+    celt: celt::Decoder,
     /// Scratch for decoded float samples.
     #[debug(skip)]
     buf: Vec<f32>,
@@ -273,7 +273,7 @@ impl Decoder {
     }
 
     fn decode_native(
-        celt: &mut OpusCustomDecoder,
+        celt: &mut celt::Decoder,
         packet: &[u8],
         frame_size: i32,
         pcm: &mut [f32],

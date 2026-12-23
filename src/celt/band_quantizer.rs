@@ -5,7 +5,7 @@
 use std::f32::consts::FRAC_1_SQRT_2;
 
 #[cfg(feature = "qext")]
-use crate::celt::math::celt_cos_norm2;
+use crate::celt::math::cos_norm2;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
 #[cfg(feature = "qext")]
@@ -19,11 +19,9 @@ use crate::{
     celt::{
         allocation::{QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE, bits2pulses, get_pulses, pulses2bits},
         bands::SPREAD_AGGRESSIVE,
-        math::{
-            EPSILON, Q15ONE, celt_lcg_rand, celt_rsqrt, celt_sqrt, celt_sudiv, celt_udiv, ilog,
-        },
-        mode::OpusCustomMode,
-        pitch::{celt_inner_prod, dual_inner_prod},
+        math::{EPSILON, Q15ONE, celt_sudiv, celt_udiv, ilog, lcg_rand, rsqrt, sqrt},
+        mode::CustomMode,
+        pitch::{dual_inner_prod, inner_prod},
         range_coder::{
             BITRES, EcCtx, ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode,
             ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode, ec_tell_frac,
@@ -61,7 +59,7 @@ pub const BAND_ENCODE_SCRATCH_LEN: usize =
 struct BandCtx<'a, 'b> {
     encode: i32,
     resynth: i32,
-    m: &'a OpusCustomMode,
+    m: &'a CustomMode,
     i: i32,
     intensity: i32,
     spread: i32,
@@ -239,7 +237,7 @@ fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
 /// Upstream C: celt/bands.c:intensity_stereo
 #[inline]
 fn intensity_stereo(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     x: &mut [f32],
     y: &[f32],
     band_e: &[f32],
@@ -249,7 +247,7 @@ fn intensity_stereo(
     let i = band_id;
     let left = band_e[i as usize];
     let right = band_e[(i + m.nb_ebands as i32) as usize];
-    let norm = EPSILON + celt_sqrt(1e-15f32 + left * left + right * right);
+    let norm = EPSILON + sqrt(1e-15f32 + left * left + right * right);
     let a1 = left / norm;
     let a2 = right / norm;
     for (xv, &r) in x[..n as usize].iter_mut().zip(&y[..n as usize]) {
@@ -282,8 +280,8 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, n: i32, _arch: Arch) {
         y[..n].copy_from_slice(&x[..n]);
         return;
     }
-    let lgain = celt_rsqrt(el);
-    let rgain = celt_rsqrt(er);
+    let lgain = rsqrt(el);
+    let rgain = rsqrt(er);
     for (xv, yv) in x[..n].iter_mut().zip(y[..n].iter_mut()) {
         let l = mid * *xv;
         let r = *yv;
@@ -732,8 +730,8 @@ fn quant_partition(
         #[cfg(feature = "qext")]
         {
             let _ = (imid, iside);
-            mid = celt_cos_norm2(sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-            side = celt_cos_norm2(1.0f32 - sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
+            mid = cos_norm2(sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
+            side = cos_norm2(1.0f32 - sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
         }
         #[cfg(not(feature = "qext"))]
         {
@@ -950,14 +948,14 @@ fn quant_partition(
                         if let Some(lb) = lowband {
                             for (x, &l) in x[..n_usize].iter_mut().zip(&lb[..n_usize]) {
                                 let mut tmp = 1.0f32 / 256.0f32;
-                                ctx.seed = celt_lcg_rand(ctx.seed);
+                                ctx.seed = lcg_rand(ctx.seed);
                                 tmp = if ctx.seed & 0x8000 != 0 { tmp } else { -tmp };
                                 *x = l + tmp;
                             }
                             cm = fill as u32;
                         } else {
                             for x in &mut x[..n_usize] {
-                                ctx.seed = celt_lcg_rand(ctx.seed);
+                                ctx.seed = lcg_rand(ctx.seed);
                                 *x = (ctx.seed as i32 >> 20) as f32;
                             }
                             cm = cm_mask;
@@ -979,14 +977,14 @@ fn quant_partition(
                         if let Some(lb) = lowband {
                             for (x, &l) in x[..n_usize].iter_mut().zip(&lb[..n_usize]) {
                                 let mut tmp = 1.0f32 / 256.0f32;
-                                ctx.seed = celt_lcg_rand(ctx.seed);
+                                ctx.seed = lcg_rand(ctx.seed);
                                 tmp = if ctx.seed & 0x8000 != 0 { tmp } else { -tmp };
                                 *x = l + tmp;
                             }
                             cm = fill as u32;
                         } else {
                             for x in &mut x[..n_usize] {
-                                ctx.seed = celt_lcg_rand(ctx.seed);
+                                ctx.seed = lcg_rand(ctx.seed);
                                 *x = (ctx.seed as i32 >> 20) as f32;
                             }
                             cm = cm_mask;
@@ -1055,8 +1053,8 @@ fn cubic_quant_partition(
         let itheta_q30 = qtheta << (30 - theta_res);
         b -= theta_res << BITRES;
         let delta = ((n0 - 1) * 23 * ((itheta_q30 >> 16) - 8192)) >> (17 - BITRES);
-        let g1 = celt_cos_norm2(itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-        let g2 = celt_cos_norm2(1.0f32 - itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
+        let g1 = cos_norm2(itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
+        let g2 = cos_norm2(1.0f32 - itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
         let (b1, b2);
         if itheta_q30 == 0 {
             b1 = b;
@@ -1235,7 +1233,7 @@ fn quant_band(
         }
         blocks <<= recombine;
         if let Some(lbo) = lowband_out {
-            let n = celt_sqrt(n0 as f32);
+            let n = sqrt(n0 as f32);
             for j in 0..n0 as usize {
                 lbo[j] = n * x[j];
             }
@@ -1325,8 +1323,8 @@ fn quant_band_stereo(
     #[cfg(feature = "qext")]
     {
         let _ = (imid, iside);
-        mid = celt_cos_norm2(sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
-        side = celt_cos_norm2(1.0f32 - sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
+        mid = cos_norm2(sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
+        side = cos_norm2(1.0f32 - sctx.itheta_q30 as f32 * (1.0f32 / (1i32 << 30) as f32));
     }
     #[cfg(not(feature = "qext"))]
     {
@@ -1555,19 +1553,19 @@ fn quant_band_stereo(
 /// Upstream C: celt/bands.c:special_hybrid_folding
 #[inline]
 fn special_hybrid_folding(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     norm: &mut [f32],
     norm2: &mut [f32],
     start: i32,
     m_stride: i32,
     dual_stereo: i32,
 ) {
-    let e_bands = &m.e_bands;
+    let ebands = &m.ebands;
     let n1 = (m_stride
-        * (i32::from(e_bands[(start + 1) as usize]) - i32::from(e_bands[start as usize])))
+        * (i32::from(ebands[(start + 1) as usize]) - i32::from(ebands[start as usize])))
         as usize;
     let n2 = (m_stride
-        * (i32::from(e_bands[(start + 2) as usize]) - i32::from(e_bands[(start + 1) as usize])))
+        * (i32::from(ebands[(start + 2) as usize]) - i32::from(ebands[(start + 1) as usize])))
         as usize;
     norm.copy_within(2 * n1 - n2..n1, n1);
     if dual_stereo != 0 {
@@ -1658,7 +1656,7 @@ fn split_norm<'a>(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn quant_all_bands<'a>(
     encode: i32,
-    m: &'a OpusCustomMode,
+    m: &'a CustomMode,
     start: i32,
     end: i32,
     x_: &mut [f32],
@@ -1696,15 +1694,15 @@ pub fn quant_all_bands<'a>(
     let channels = if y_.is_some() { 2 } else { 1 };
     // Slices of the exact length let the compiler drop the bounds checks in the band loop.
     let (start_band, end_band) = (start as usize, end as usize);
-    let e_bands = &m.e_bands[..=end_band];
+    let ebands = &m.ebands[..=end_band];
     let pulses = &pulses[..end_band];
     let tf_res = &tf_res[..end_band];
     let collapse_masks = &mut collapse_masks[..channels * end_band];
-    let first_bin = |band: usize| (e_bands[band] as usize) << lm;
+    let first_bin = |band: usize| (ebands[band] as usize) << lm;
 
     let mut lowband_offset = 0;
     let mut update_lowband: i32 = 1;
-    let norm_offset = (m.e_bands[start_band] as usize) << lm;
+    let norm_offset = (m.ebands[start_band] as usize) << lm;
     let theta_rdo_base: i32 =
         i32::from(encode != 0 && y_.is_some() && dual_stereo == 0 && complexity >= 8);
     #[cfg(feature = "qext")]
@@ -1715,7 +1713,7 @@ pub fn quant_all_bands<'a>(
     let theta_rdo = theta_rdo_base;
     let resynth: i32 = i32::from(encode == 0 || theta_rdo != 0);
     let blocks: i32 = if short_blocks != 0 { 1 << lm } else { 1 };
-    let norm_size = ((m.e_bands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
+    let norm_size = ((m.ebands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
 
     let (norm, scratch) = scratch.split_at_mut(MAX_NORM);
     let (ctx_scratch, lowband_scratch) = scratch.split_at_mut(PVQ_SCRATCH_LEN);
@@ -2033,8 +2031,8 @@ pub fn quant_all_bands<'a>(
                         cm as i32,
                         ec,
                     );
-                    let dist0: f32 = w[0] * celt_inner_prod(&rdo.x[..n], x_band, n, arch)
-                        + w[1] * celt_inner_prod(&rdo.y[..n], y_band, n, arch);
+                    let dist0: f32 = w[0] * inner_prod(&rdo.x[..n], x_band, n, arch)
+                        + w[1] * inner_prod(&rdo.y[..n], y_band, n, arch);
                     let cm2: u32 = x_cm;
                     let ec_save2 = ec.save();
                     #[cfg(feature = "qext")]
@@ -2085,8 +2083,8 @@ pub fn quant_all_bands<'a>(
                         cm as i32,
                         ec,
                     );
-                    let dist1: f32 = w[0] * celt_inner_prod(&rdo.x[..n], x_band, n, arch)
-                        + w[1] * celt_inner_prod(&rdo.y[..n], y_band, n, arch);
+                    let dist1: f32 = w[0] * inner_prod(&rdo.x[..n], x_band, n, arch)
+                        + w[1] * inner_prod(&rdo.y[..n], y_band, n, arch);
                     if dist0 >= dist1 {
                         x_cm = cm2;
                         ec.restore(ec_save2);
