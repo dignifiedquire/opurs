@@ -12,6 +12,7 @@ use std::{fs::File, io, sync::LazyLock};
 
 use crate::{
     arch::Arch,
+    celt::float_cast::float2int,
     dnn::{
         osce::{
             bbwenet::{BBWENET_SCRATCH_SIZE, BbweNet, BbweNetState, OSCE_BWE_OUTPUT_DELAY},
@@ -245,12 +246,7 @@ impl OsceModel {
             ps_dec.osce.features.reset = 0;
         }
 
-        // Scale output back to i16
-        // C uses float2int(tmp) = lrintf(tmp) — round-to-nearest-even
-        for i in 0..320 {
-            let tmp = 32768.0f32 * out_buffer[i];
-            xq[i] = tmp.clamp(-32767.0, 32767.0).round_ties_even() as i16;
-        }
+        osce_float2int16(&out_buffer, &mut xq[..320]);
     }
 
     /// Top-level BWE function: extract features, run BBWENet, scale/delay output.
@@ -303,24 +299,21 @@ impl OsceModel {
             arch,
         );
 
-        // Scale and delay output
-        // Copy delayed samples from previous call
-        xq48[..OSCE_BWE_OUTPUT_DELAY].copy_from_slice(&h_osce_bwe.state.output_buffer);
+        // The last samples of each call are the first ones of the next call.
+        let delayed = &mut h_osce_bwe.state.output_buffer;
+        let (now, later) = out_buffer.split_at(out_len - OSCE_BWE_OUTPUT_DELAY);
+        xq48[..OSCE_BWE_OUTPUT_DELAY].copy_from_slice(delayed);
+        osce_float2int16(now, &mut xq48[OSCE_BWE_OUTPUT_DELAY..out_len]);
+        osce_float2int16(later, delayed);
+    }
+}
 
-        // Convert float output to i16 with clipping
-        for i in 0..out_len - OSCE_BWE_OUTPUT_DELAY {
-            let tmp = 32768.0f32 * out_buffer[i];
-            let tmp = tmp.clamp(-32767.0, 32767.0);
-            // C uses float2int(tmp) = lrintf(tmp) — round-to-nearest-even
-            xq48[i + OSCE_BWE_OUTPUT_DELAY] = tmp.round_ties_even() as i16;
-        }
-
-        // Save tail samples for next call's delay
-        for i in 0..OSCE_BWE_OUTPUT_DELAY {
-            let tmp = 32768.0f32 * out_buffer[out_len - OSCE_BWE_OUTPUT_DELAY + i];
-            let tmp = tmp.clamp(-32767.0, 32767.0);
-            h_osce_bwe.state.output_buffer[i] = tmp.round_ties_even() as i16;
-        }
+/// Converts samples to 16 bits and clips them to -32767..=32767.
+///
+/// Upstream C: dnn/osce.c:osce_enhance_frame
+pub fn osce_float2int16(input: &[f32], output: &mut [i16]) {
+    for (y, &x) in output.iter_mut().zip(input) {
+        *y = float2int((32768.0 * x).clamp(-32767.0, 32767.0)) as i16;
     }
 }
 

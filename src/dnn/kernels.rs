@@ -196,10 +196,9 @@ pub(crate) fn sigmoid_approx(x: f32) -> f32 {
     all(feature = "simd", target_arch = "aarch64"),
     allow(dead_code, reason = "the NEON kernel replaces it")
 )]
-pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    for i in 0..n {
-        y[i] = exp_approx(x[i]);
+pub fn softmax_scalar(x: &mut [f32]) {
+    for v in x {
+        *v = exp_approx(*v);
     }
 }
 
@@ -210,10 +209,9 @@ pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
     all(feature = "simd", target_arch = "aarch64"),
     allow(dead_code, reason = "the NEON kernel replaces it")
 )]
-pub fn vec_tanh_scalar(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    for i in 0..n {
-        y[i] = tanh_approx(x[i]);
+pub fn vec_tanh_scalar(x: &mut [f32]) {
+    for v in x {
+        *v = tanh_approx(*v);
     }
 }
 
@@ -224,10 +222,9 @@ pub fn vec_tanh_scalar(y: &mut [f32], x: &[f32]) {
     all(feature = "simd", target_arch = "aarch64"),
     allow(dead_code, reason = "the NEON kernel replaces it")
 )]
-pub fn vec_sigmoid_scalar(y: &mut [f32], x: &[f32]) {
-    let n = x.len().min(y.len());
-    for i in 0..n {
-        y[i] = sigmoid_approx(x[i]);
+pub fn vec_sigmoid_scalar(x: &mut [f32]) {
+    for v in x {
+        *v = sigmoid_approx(*v);
     }
 }
 
@@ -258,43 +255,43 @@ pub(crate) fn has_su_kernels(_arch: Arch) -> bool {
 /// Dispatch wrapper for `softmax`.
 #[cfg(feature = "simd")]
 #[inline]
-pub fn softmax(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::softmax(y, x, arch);
+pub fn softmax(x: &mut [f32], arch: Arch) {
+    super::simd::softmax(x, arch);
 }
 
 /// Dispatch wrapper for `softmax` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
-    softmax_scalar(y, x);
+pub fn softmax(x: &mut [f32], _arch: Arch) {
+    softmax_scalar(x);
 }
 
 /// Dispatch wrapper for `vec_tanh`.
 #[cfg(feature = "simd")]
 #[inline]
-pub fn vec_tanh(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::vec_tanh(y, x, arch);
+pub fn vec_tanh(x: &mut [f32], arch: Arch) {
+    super::simd::vec_tanh(x, arch);
 }
 
 /// Dispatch wrapper for `vec_tanh` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
-    vec_tanh_scalar(y, x);
+pub fn vec_tanh(x: &mut [f32], _arch: Arch) {
+    vec_tanh_scalar(x);
 }
 
 /// Dispatch wrapper for `vec_sigmoid`.
 #[cfg(feature = "simd")]
 #[inline]
-pub fn vec_sigmoid(y: &mut [f32], x: &[f32], arch: Arch) {
-    super::simd::vec_sigmoid(y, x, arch);
+pub fn vec_sigmoid(x: &mut [f32], arch: Arch) {
+    super::simd::vec_sigmoid(x, arch);
 }
 
 /// Dispatch wrapper for `vec_sigmoid` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
-    vec_sigmoid_scalar(y, x);
+pub fn vec_sigmoid(x: &mut [f32], _arch: Arch) {
+    vec_sigmoid_scalar(x);
 }
 
 /// Dispatch wrapper for `sgemv`.
@@ -713,12 +710,35 @@ mod tests {
     }
 
     #[test]
+    fn cgemv8x4_output_is_independent_of_the_row_count() {
+        let arch = select_arch();
+        let mut rng = TestRng::from_iseed(7);
+        for rows in [8, 16, 24, 40, 64] {
+            for cols in [4, 12, 16, 20, 60, 128, 260] {
+                let w: Vec<i8> = (0..rows * cols).map(|_| rng.next_u32() as i8).collect();
+                let scale = gen_signal(rows, rng.next_u32());
+                let x = gen_signal(cols, rng.next_u32());
+                let mut out = vec![0.0; rows];
+                cgemv8x4(&mut out, &w, &scale, rows, cols, &x, arch);
+
+                let mut by_block = vec![0.0; rows];
+                for (i, w) in w.chunks_exact(8 * cols).enumerate() {
+                    let block = 8 * i..8 * i + 8;
+                    let out = &mut by_block[block.clone()];
+                    cgemv8x4(out, w, &scale[block], 8, cols, &x, arch);
+                }
+                assert_eq!(out, by_block, "rows {rows}, cols {cols}");
+            }
+        }
+    }
+
+    #[test]
     fn test_vec_tanh_scalar_approx() {
         // Scalar Padé approximation with true division: max error ~6e-5 vs f64 tanh.
         for &n in &[1, 4, 7, 8, 15, 16, 64, 256] {
             let x = gen_signal(n, 42);
-            let mut y_scalar = vec![0.0f32; n];
-            vec_tanh_scalar(&mut y_scalar, &x);
+            let mut y_scalar = x.clone();
+            vec_tanh_scalar(&mut y_scalar);
             for i in 0..n {
                 let reference = f64::from(x[i]).tanh() as f32;
                 assert!(
@@ -741,8 +761,8 @@ mod tests {
         for &n in &[1, 4, 7, 8, 15, 16, 64, 256] {
             let arch = select_arch();
             let x = gen_signal(n, 42);
-            let mut y_dispatch = vec![0.0f32; n];
-            vec_tanh(&mut y_dispatch, &x, arch);
+            let mut y_dispatch = x.clone();
+            vec_tanh(&mut y_dispatch, arch);
             for i in 0..n {
                 let reference = f64::from(x[i]).tanh() as f32;
                 assert!(
@@ -762,8 +782,8 @@ mod tests {
         // Scalar sigmoid = 0.5 + 0.5 * tanh(0.5*x): max error ~3e-5.
         for &n in &[1, 4, 7, 8, 15, 16, 64, 256] {
             let x = gen_signal(n, 123);
-            let mut y_scalar = vec![0.0f32; n];
-            vec_sigmoid_scalar(&mut y_scalar, &x);
+            let mut y_scalar = x.clone();
+            vec_sigmoid_scalar(&mut y_scalar);
             for i in 0..n {
                 let reference = (1.0 / (1.0 + (-f64::from(x[i])).exp())) as f32;
                 assert!(
@@ -785,8 +805,8 @@ mod tests {
         for &n in &[1, 4, 7, 8, 15, 16, 64, 256] {
             let arch = select_arch();
             let x = gen_signal(n, 123);
-            let mut y_dispatch = vec![0.0f32; n];
-            vec_sigmoid(&mut y_dispatch, &x, arch);
+            let mut y_dispatch = x.clone();
+            vec_sigmoid(&mut y_dispatch, arch);
             for i in 0..n {
                 let reference = (1.0 / (1.0 + (-f64::from(x[i])).exp())) as f32;
                 assert!(
@@ -806,10 +826,10 @@ mod tests {
         for &n in &[1, 4, 7, 8, 15, 16, 64, 256] {
             let arch = select_arch();
             let x = gen_signal(n, 77);
-            let mut y_scalar = vec![0.0f32; n];
-            let mut y_dispatch = vec![0.0f32; n];
-            softmax_scalar(&mut y_scalar, &x);
-            softmax(&mut y_dispatch, &x, arch);
+            let mut y_scalar = x.clone();
+            let mut y_dispatch = x.clone();
+            softmax_scalar(&mut y_scalar);
+            softmax(&mut y_dispatch, arch);
             for i in 0..n {
                 let tol = y_scalar[i].abs() * 1e-4 + 1e-6;
                 assert!(

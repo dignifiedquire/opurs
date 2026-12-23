@@ -790,11 +790,8 @@ impl NoLaceState {
         // 1st comb filtering + post conv
         for sf in 0..4 {
             let buf_start = sf * NOLACE_FRAME_SIZE;
-            let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE];
-            x_buf.copy_from_slice(&x_buffer1[buf_start..buf_start + NOLACE_FRAME_SIZE]);
             self.cf1_state.process_frame(
                 &mut x_buffer1[buf_start..],
-                &x_buf,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.cf1_kernel,
                 &nolace.layers.cf1_gain,
@@ -826,11 +823,8 @@ impl NoLaceState {
         // 2nd comb filtering + post conv
         for sf in 0..4 {
             let buf_start = sf * NOLACE_FRAME_SIZE;
-            let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE];
-            x_buf.copy_from_slice(&x_buffer1[buf_start..buf_start + NOLACE_FRAME_SIZE]);
             self.cf2_state.process_frame(
                 &mut x_buffer1[buf_start..],
-                &x_buf,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.cf2_kernel,
                 &nolace.layers.cf2_gain,
@@ -863,11 +857,9 @@ impl NoLaceState {
         for sf in 0..4 {
             let in_start = sf * NOLACE_FRAME_SIZE;
             let out_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF1_OUT_CHANNELS;
-            let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE];
-            x_buf.copy_from_slice(&x_buffer1[in_start..in_start + NOLACE_FRAME_SIZE]);
             self.af1_state.process_frame(
                 &mut x_buffer2[out_start..],
-                &x_buf,
+                &x_buffer1[in_start..],
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.af1_kernel,
                 &nolace.layers.af1_gain,
@@ -899,11 +891,8 @@ impl NoLaceState {
         // 1st shape-mix: TDShape1 on 2nd channel + AF2 (2→2)
         for sf in 0..4 {
             let ch2_start = sf * NOLACE_AF1_OUT_CHANNELS * NOLACE_FRAME_SIZE + NOLACE_FRAME_SIZE;
-            let mut ch2_buf = [0.0f32; NOLACE_FRAME_SIZE];
-            ch2_buf.copy_from_slice(&x_buffer2[ch2_start..ch2_start + NOLACE_FRAME_SIZE]);
             self.tdshape1_state.process_frame(
                 &mut x_buffer2[ch2_start..],
-                &ch2_buf,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.tdshape1_alpha1_f,
                 &nolace.layers.tdshape1_alpha1_t,
@@ -917,13 +906,9 @@ impl NoLaceState {
 
             let in_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF2_IN_CHANNELS;
             let out_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF2_OUT_CHANNELS;
-            let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE * NOLACE_AF2_IN_CHANNELS];
-            x_buf.copy_from_slice(
-                &x_buffer2[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF2_IN_CHANNELS],
-            );
             self.af2_state.process_frame(
                 &mut x_buffer1[out_start..],
-                &x_buf,
+                &x_buffer2[in_start..],
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.af2_kernel,
                 &nolace.layers.af2_gain,
@@ -955,11 +940,8 @@ impl NoLaceState {
         // 2nd shape-mix: TDShape2 on 2nd channel + AF3 (2→2)
         for sf in 0..4 {
             let ch2_start = sf * NOLACE_AF2_OUT_CHANNELS * NOLACE_FRAME_SIZE + NOLACE_FRAME_SIZE;
-            let mut ch2_buf = [0.0f32; NOLACE_FRAME_SIZE];
-            ch2_buf.copy_from_slice(&x_buffer1[ch2_start..ch2_start + NOLACE_FRAME_SIZE]);
             self.tdshape2_state.process_frame(
                 &mut x_buffer1[ch2_start..],
-                &ch2_buf,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.tdshape2_alpha1_f,
                 &nolace.layers.tdshape2_alpha1_t,
@@ -973,13 +955,9 @@ impl NoLaceState {
 
             let in_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF3_IN_CHANNELS;
             let out_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF3_OUT_CHANNELS;
-            let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE * NOLACE_AF3_IN_CHANNELS];
-            x_buf.copy_from_slice(
-                &x_buffer1[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF3_IN_CHANNELS],
-            );
             self.af3_state.process_frame(
                 &mut x_buffer2[out_start..],
-                &x_buf,
+                &x_buffer1[in_start..],
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.af3_kernel,
                 &nolace.layers.af3_gain,
@@ -1011,11 +989,8 @@ impl NoLaceState {
         // 3rd shape-mix: TDShape3 on 2nd channel + AF4 (2→1)
         for sf in 0..4 {
             let ch2_start = sf * NOLACE_AF3_OUT_CHANNELS * NOLACE_FRAME_SIZE + NOLACE_FRAME_SIZE;
-            let mut ch2_buf = [0.0f32; NOLACE_FRAME_SIZE];
-            ch2_buf.copy_from_slice(&x_buffer2[ch2_start..ch2_start + NOLACE_FRAME_SIZE]);
             self.tdshape3_state.process_frame(
                 &mut x_buffer2[ch2_start..],
-                &ch2_buf,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.tdshape3_alpha1_f,
                 &nolace.layers.tdshape3_alpha1_t,
@@ -1029,13 +1004,9 @@ impl NoLaceState {
 
             let in_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF4_IN_CHANNELS;
             let out_start = sf * NOLACE_FRAME_SIZE * NOLACE_AF4_OUT_CHANNELS;
-            let mut x_buf = [0.0f32; NOLACE_FRAME_SIZE * NOLACE_AF4_IN_CHANNELS];
-            x_buf.copy_from_slice(
-                &x_buffer2[in_start..in_start + NOLACE_FRAME_SIZE * NOLACE_AF4_IN_CHANNELS],
-            );
             self.af4_state.process_frame(
                 &mut x_buffer1[out_start..],
-                &x_buf,
+                &x_buffer2[in_start..],
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 &nolace.layers.af4_kernel,
                 &nolace.layers.af4_gain,

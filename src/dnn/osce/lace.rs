@@ -465,11 +465,8 @@ impl LaceState {
         // 1st comb filtering
         for sf in 0..4 {
             let buf_start = sf * LACE_FRAME_SIZE;
-            let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
-            x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
             self.cf1_state.process_frame(
                 &mut output_buffer[buf_start..],
-                &x_buf,
                 &feature_buffer[sf * LACE_COND_DIM..],
                 &lace.layers.cf1_kernel,
                 &lace.layers.cf1_gain,
@@ -491,11 +488,8 @@ impl LaceState {
         // 2nd comb filtering
         for sf in 0..4 {
             let buf_start = sf * LACE_FRAME_SIZE;
-            let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
-            x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
             self.cf2_state.process_frame(
                 &mut output_buffer[buf_start..],
-                &x_buf,
                 &feature_buffer[sf * LACE_COND_DIM..],
                 &lace.layers.cf2_kernel,
                 &lace.layers.cf2_gain,
@@ -517,11 +511,9 @@ impl LaceState {
         // Adaptive filtering
         for sf in 0..4 {
             let buf_start = sf * LACE_FRAME_SIZE;
-            let mut x_buf = [0.0f32; LACE_FRAME_SIZE];
-            x_buf.copy_from_slice(&output_buffer[buf_start..buf_start + LACE_FRAME_SIZE]);
             self.af1_state.process_frame(
-                &mut output_buffer[buf_start..],
-                &x_buf,
+                &mut x_out[buf_start..],
+                &output_buffer[buf_start..],
                 &feature_buffer[sf * LACE_COND_DIM..],
                 &lace.layers.af1_kernel,
                 &lace.layers.af1_gain,
@@ -542,7 +534,7 @@ impl LaceState {
 
         // De-emphasis
         for i in 0..4 * LACE_FRAME_SIZE {
-            x_out[i] = output_buffer[i] + LACE_PREEMPH * self.deemph_mem;
+            x_out[i] += LACE_PREEMPH * self.deemph_mem;
             self.deemph_mem = x_out[i];
         }
     }

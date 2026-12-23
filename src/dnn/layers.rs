@@ -5,8 +5,6 @@
 //!
 //! Upstream C: `dnn/nnet.h`, `dnn/nnet.c`, `dnn/nnet_arch.h`, `dnn/parse_lpcnet_weights.c`
 
-use std::ptr;
-
 use super::kernels::*;
 use crate::{
     arch::Arch,
@@ -120,7 +118,7 @@ impl LinearLayer {
     /// Upstream C: dnn/nnet.c:compute_generic_dense
     pub fn compute_dense(&self, output: &mut [f32], input: &[f32], activation: i32, arch: Arch) {
         self.compute(output, input, arch);
-        compute_activation_inplace(output, self.nb_outputs, activation, arch);
+        compute_activation(&mut output[..self.nb_outputs], activation, arch);
     }
 
     /// Gated Linear Unit: out = input * sigmoid(W*input)
@@ -131,7 +129,7 @@ impl LinearLayer {
         let n = self.nb_outputs;
         // The gate goes into `output` first. The product is commutative, so this matches C.
         self.compute(output, input, arch);
-        compute_activation_inplace(output, n, ACTIVATION_SIGMOID, arch);
+        compute_activation(&mut output[..n], ACTIVATION_SIGMOID, arch);
         for i in 0..n {
             output[i] *= input[i];
         }
@@ -151,18 +149,24 @@ impl LinearLayer {
         activation: i32,
         arch: Arch,
     ) {
-        let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
-        debug_assert!(self.nb_inputs <= MAX_CONV_INPUTS_ALL);
         let hist_size = self.nb_inputs - input_size;
-        if hist_size > 0 {
-            tmp[..hist_size].copy_from_slice(&mem[..hist_size]);
+        if hist_size == 0 {
+            self.compute_dense(output, input, activation, arch);
+            return;
         }
-        tmp[hist_size..hist_size + input_size].copy_from_slice(&input[..input_size]);
-        self.compute(output, &tmp, arch);
-        compute_activation_inplace(output, self.nb_outputs, activation, arch);
-        if hist_size > 0 {
-            mem[..hist_size].copy_from_slice(&tmp[input_size..input_size + hist_size]);
-        }
+        // Only one layer of LACE and one of NoLACE need the large buffer.
+        let (mut small, mut large);
+        let tmp: &mut [f32] = if self.nb_inputs <= 384 {
+            small = [0.0; 384];
+            &mut small[..self.nb_inputs]
+        } else {
+            large = [0.0; MAX_CONV_INPUTS_ALL];
+            &mut large[..self.nb_inputs]
+        };
+        tmp[..hist_size].copy_from_slice(&mem[..hist_size]);
+        tmp[hist_size..].copy_from_slice(&input[..input_size]);
+        self.compute_dense(output, tmp, activation, arch);
+        mem[..hist_size].copy_from_slice(&tmp[input_size..]);
     }
 
     /// Dilated causal 1D convolution.
@@ -179,9 +183,8 @@ impl LinearLayer {
         activation: i32,
         arch: Arch,
     ) {
-        let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
+        let mut tmp = [0.0f32; MAX_DILATED_INPUTS];
         let ksize = self.nb_inputs / input_size;
-        debug_assert!(self.nb_inputs <= MAX_CONV_INPUTS_ALL);
 
         if dilation == 1 {
             let hist_size = self.nb_inputs - input_size;
@@ -196,7 +199,7 @@ impl LinearLayer {
         tmp[(ksize - 1) * input_size..ksize * input_size].copy_from_slice(&input[..input_size]);
 
         self.compute(output, &tmp, arch);
-        compute_activation_inplace(output, self.nb_outputs, activation, arch);
+        compute_activation(&mut output[..self.nb_outputs], activation, arch);
 
         if dilation == 1 {
             let hist_size = self.nb_inputs - input_size;
@@ -362,7 +365,7 @@ impl Conv2dLayer {
         }
 
         for i in 0..self.out_channels {
-            compute_activation_inplace(&mut out[i * hstride..], height, activation, arch);
+            compute_activation(&mut out[i * hstride..][..height], activation, arch);
         }
     }
 
@@ -404,57 +407,40 @@ impl Conv2dLayer {
 
 // --- Activation ---
 
-const MAX_ACTIVATIONS: usize = 4096;
-
-fn vec_swish(y: &mut [f32], x: &[f32], n: usize, arch: Arch) {
-    debug_assert!(n <= MAX_ACTIVATIONS);
+fn vec_swish(x: &mut [f32], arch: Arch) {
     // The sigmoid kernels map runs of 4 or 8 values and finish with a scalar tail, so chunks of a
     // multiple of 8 values give the same output as a single pass.
     const CHUNK: usize = 256;
     let mut tmp = [0.0f32; CHUNK];
-    for (y, x) in y[..n].chunks_mut(CHUNK).zip(x[..n].chunks(CHUNK)) {
+    for x in x.chunks_mut(CHUNK) {
         let tmp = &mut tmp[..x.len()];
-        vec_sigmoid(tmp, x, arch);
-        for i in 0..x.len() {
-            y[i] = x[i] * tmp[i];
+        tmp.copy_from_slice(x);
+        vec_sigmoid(tmp, arch);
+        for (x, &sigmoid) in x.iter_mut().zip(&*tmp) {
+            *x *= sigmoid;
         }
     }
 }
 
-/// Apply activation function in-place or from input to output.
+/// Applies an activation to `x` in place.
 ///
 /// Upstream C: dnn/nnet_arch.h:compute_activation_
-pub fn compute_activation(
-    output: &mut [f32],
-    input: &[f32],
-    n: usize,
-    activation: i32,
-    arch: Arch,
-) {
+pub fn compute_activation(x: &mut [f32], activation: i32, arch: Arch) {
     match activation {
-        ACTIVATION_SIGMOID => vec_sigmoid(&mut output[..n], &input[..n], arch),
-        ACTIVATION_TANH => vec_tanh(&mut output[..n], &input[..n], arch),
-        ACTIVATION_SWISH => vec_swish(&mut output[..n], &input[..n], n, arch),
+        ACTIVATION_SIGMOID => vec_sigmoid(x, arch),
+        ACTIVATION_TANH => vec_tanh(x, arch),
+        ACTIVATION_SWISH => vec_swish(x, arch),
         ACTIVATION_RELU => {
-            for i in 0..n {
-                output[i] = if input[i] < 0.0 { 0.0 } else { input[i] };
+            for v in x {
+                *v = if *v < 0.0 { 0.0 } else { *v };
             }
         }
         ACTIVATION_SOFTMAX => {
-            softmax(&mut output[..n], &input[..n], arch);
-            normalize_softmax(&mut output[..n]);
+            softmax(x, arch);
+            normalize_softmax(x);
         }
-        ACTIVATION_EXP => softmax(&mut output[..n], &input[..n], arch),
-        ACTIVATION_LINEAR => {
-            if !ptr::eq(output.as_ptr(), input.as_ptr()) {
-                output[..n].copy_from_slice(&input[..n]);
-            }
-        }
-        _ => {
-            if !ptr::eq(output.as_ptr(), input.as_ptr()) {
-                output[..n].copy_from_slice(&input[..n]);
-            }
-        }
+        ACTIVATION_EXP => softmax(x, arch),
+        _ => {}
     }
 }
 
@@ -468,25 +454,6 @@ fn normalize_softmax(y: &mut [f32]) {
     let scale = (1.0 / (f64::from(sum) + 1e-30)) as f32;
     for v in y {
         *v *= scale;
-    }
-}
-
-/// Applies an activation to `x[..n]` in place.
-fn compute_activation_inplace(x: &mut [f32], n: usize, activation: i32, arch: Arch) {
-    if activation == ACTIVATION_SOFTMAX {
-        // The normalization spans all `n` values, so only the exponentials go by chunks.
-        compute_activation_inplace(x, n, ACTIVATION_EXP, arch);
-        normalize_softmax(&mut x[..n]);
-        return;
-    }
-    // Every kernel maps runs of 4 or 8 values independently and finishes with a scalar tail,
-    // so chunks of a multiple of 8 values give the same output as a single pass.
-    const CHUNK: usize = 256;
-    let mut tmp = [0.0f32; CHUNK];
-    for chunk in x[..n].chunks_mut(CHUNK) {
-        let len = chunk.len();
-        tmp[..len].copy_from_slice(chunk);
-        compute_activation(chunk, &tmp[..len], len, activation, arch);
     }
 }
 
@@ -521,13 +488,13 @@ pub fn compute_gru(
     for i in 0..2 * n {
         zrh[i] += recur[i];
     }
-    compute_activation_inplace(zrh, 2 * n, ACTIVATION_SIGMOID, arch);
+    compute_activation(&mut zrh[..2 * n], ACTIVATION_SIGMOID, arch);
 
     // h: add r-gated recurrent, then tanh
     for i in 0..n {
         zrh[2 * n + i] += recur[2 * n + i] * zrh[n + i]; // r[i] gates recurrent
     }
-    compute_activation_inplace(&mut zrh[2 * n..], n, ACTIVATION_TANH, arch);
+    compute_activation(&mut zrh[2 * n..], ACTIVATION_TANH, arch);
 
     // state = z*state + (1-z)*h
     for i in 0..n {
@@ -535,7 +502,12 @@ pub fn compute_gru(
     }
 }
 
-const MAX_CONV_INPUTS_ALL: usize = 1536; // DRED_MAX_CONV_INPUTS
+/// The most inputs of a convolution, in LACE and NoLACE.
+const MAX_CONV_INPUTS_ALL: usize = 768;
+
+/// The most inputs of a dilated convolution, in the DRED encoder.
+#[cfg(feature = "dred")]
+const MAX_DILATED_INPUTS: usize = 128;
 
 /// The widest GRU, the PLC model's.
 const MAX_RNN_NEURONS_ALL: usize = 192;
@@ -619,36 +591,7 @@ fn conv2d_3x3(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        arch::opus_select_arch,
-        dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8},
-    };
-
-    #[test]
-    fn in_place_activations_match_a_single_pass() {
-        let arch = opus_select_arch();
-        let n = 3 * 256 + 13;
-        let input: Vec<f32> = (0..n)
-            .map(|i| ((i * 37 % 101) as f32 - 50.0) / 20.0)
-            .collect();
-        for activation in [
-            ACTIVATION_LINEAR,
-            ACTIVATION_SIGMOID,
-            ACTIVATION_TANH,
-            ACTIVATION_RELU,
-            ACTIVATION_SOFTMAX,
-            ACTIVATION_SWISH,
-            ACTIVATION_EXP,
-        ] {
-            let mut expected = vec![0.0f32; n];
-            compute_activation(&mut expected, &input, n, activation, arch);
-            let mut in_place = input.clone();
-            compute_activation_inplace(&mut in_place, n, activation, arch);
-            let expected: Vec<u32> = expected.iter().map(|x| x.to_bits()).collect();
-            let in_place: Vec<u32> = in_place.iter().map(|x| x.to_bits()).collect();
-            assert_eq!(in_place, expected, "activation {activation}");
-        }
-    }
+    use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8};
 
     fn i32_bytes(values: &[i32]) -> Vec<u8> {
         let mut out = Vec::with_capacity(values.len() * 4);
