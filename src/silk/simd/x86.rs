@@ -1335,12 +1335,17 @@ fn silk_lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len:
 
 /// SoA sample struct — each field holds 4 decision states.
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 struct NsqDelDecSampleAvx2 {
+    #[debug(skip)]
     rand_state: __m128i,
+    #[debug(skip)]
     q_q10: __m128i,
+    #[debug(skip)]
     xq_q14: __m128i,
+    #[debug(skip)]
     pred_q15: __m128i,
+    #[debug(skip)]
     shape_q14: __m128i,
 }
 
@@ -1359,7 +1364,9 @@ impl NsqDelDecSampleAvx2 {
 
 /// SoA delayed decision state — each scalar field is now a __m128i holding 4 states.
 #[repr(C)]
+#[derive(derive_more::Debug)]
 struct NsqDelDecAvx2 {
+    #[debug(skip)]
     s_lpc_q14: [__m128i; MAX_SUB_FRAME_LENGTH + NSQ_LPC_BUF_LENGTH],
     lf_ar_q14: __m128i,
     seed: __m128i,
@@ -1367,11 +1374,14 @@ struct NsqDelDecAvx2 {
     rd_q10: __m128i,
     diff_q14: __m128i,
     /// The states are in the low halves of the 64-bit lanes, and the high halves are arbitrary.
+    #[debug(skip)]
     s_ar2_q14: [__m256i; MAX_SHAPE_LPC_ORDER as usize],
+    #[debug(skip)]
     samples: [NsqDelDecSampleAvx2; DECISION_DELAY as usize],
     /// For each delayed sample, the byte selector from its lanes to the current states.
     ///
     /// The delayed samples stay in place when a state is replaced, and only these change.
+    #[debug(skip)]
     origins: [__m128i; DECISION_DELAY as usize],
 }
 

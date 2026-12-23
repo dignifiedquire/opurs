@@ -191,7 +191,9 @@ pub fn opus_packet_extensions_generate(
     generate_extensions_internal(Some(output), len, extensions, nb_frames, pad)
 }
 
+#[derive(derive_more::Debug)]
 struct ExtWriter<'a> {
+    #[debug(skip)]
     out: Option<&'a mut [u8]>,
     len: usize,
     pos: usize,
@@ -551,8 +553,9 @@ fn skip_extension_full(data: &[u8], pos: usize, len: i32) -> Result<(usize, i32,
 /// rather than raw pointers.
 ///
 /// Upstream C: src/opus_private.h:OpusExtensionIterator
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub(crate) struct OpusExtensionIterator<'a> {
+    #[debug(skip)]
     data: &'a [u8],
     /// Current read position (byte offset into `data`).
     curr_pos: usize,

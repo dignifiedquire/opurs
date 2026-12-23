@@ -20,15 +20,22 @@ use crate::{
     },
 };
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct NSQ_del_dec_struct {
+    #[debug(skip)]
     pub s_lpc_q14: [i32; 96],
+    #[debug(skip)]
     pub rand_state: [i32; 40],
+    #[debug(skip)]
     pub q_q10: [i32; 40],
+    #[debug(skip)]
     pub xq_q14: [i32; 40],
+    #[debug(skip)]
     pub pred_q15: [i32; 40],
+    #[debug(skip)]
     pub shape_q14: [i32; 40],
+    #[debug(skip)]
     pub s_ar2_q14: [i32; 24],
     pub lf_ar_q14: i32,
     pub diff_q14: i32,
@@ -132,7 +139,7 @@ pub(crate) fn copy_del_dec_state_partial(
     dst.rd_q10 = src.rd_q10;
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct NSQ_sample_struct {

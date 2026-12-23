@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `dnn/dred_decoder.c`, `dnn/dred_decoder.h`
 
-use std::{fmt, sync::Arc};
+use std::sync::Arc;
 
 use super::{
     config::*,
@@ -26,20 +26,17 @@ use crate::{
 /// Neural redundancy parsed from a packet, for concealing the audio lost before it.
 ///
 /// Upstream C: dnn/dred_decoder.h:OpusDRED
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Dred {
+    #[debug(skip)]
     pub(crate) fec_features: [f32; 2 * DRED_NUM_REDUNDANCY_FRAMES * DRED_NUM_FEATURES],
+    #[debug(skip)]
     pub(crate) state: [f32; DRED_STATE_DIM],
+    #[debug(skip)]
     pub(crate) latents: [f32; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
     pub(crate) nb_latents: i32,
     pub(crate) process_stage: i32, // 0=empty, 1=parsed, 2=processed
     pub(crate) dred_offset: i32,
-}
-
-impl fmt::Debug for Dred {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Dred").finish_non_exhaustive()
-    }
 }
 
 impl Default for Dred {
@@ -105,17 +102,11 @@ impl Dred {
 /// ```
 ///
 /// Upstream C: src/opus_decoder.c:OpusDREDDecoder
+#[derive(derive_more::Debug)]
 pub struct DredDecoder {
+    #[debug(skip)]
     pub(crate) model: Arc<RDOVAEDec>,
     pub(crate) loaded: bool,
-}
-
-impl fmt::Debug for DredDecoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DredDecoder")
-            .field("loaded", &self.loaded)
-            .finish_non_exhaustive()
-    }
 }
 
 impl DredDecoder {

@@ -8,7 +8,7 @@ use crate::dnn::osce::{OSCEModel, osce_reset};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::LPCNetPLCState;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct silk_DecControlStruct {
     pub n_channels_api: usize,
@@ -60,7 +60,7 @@ use crate::{
     },
 };
 
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_decoder {
     pub channel_state: [silk_decoder_state; 2],
@@ -69,12 +69,15 @@ pub(crate) struct silk_decoder {
     pub n_channels_internal: i32,
     pub prev_decode_only_middle: bool,
     #[cfg(feature = "osce")]
+    #[debug(skip)]
     pub osce_model: OSCEModel,
     /// Scratch for the enhancement of both channels, allocated when enhancement first runs.
     #[cfg(feature = "osce")]
+    #[debug(skip)]
     pub osce_scratch: Vec<f32>,
     /// Scratch for the bandwidth extension of both channels, allocated when it is first enabled.
     #[cfg(feature = "osce")]
+    #[debug(skip)]
     pub osce_bwe_scratch: Vec<f32>,
 }
 pub(crate) fn silk_init_decoder() -> silk_decoder {

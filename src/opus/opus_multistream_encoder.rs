@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `src/opus_multistream_encoder.c`
 
-use std::fmt;
-
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
@@ -55,10 +53,11 @@ enum MappingType {
 }
 
 /// The interleaved samples a multistream encode reads its channels from.
+#[derive(derive_more::Debug)]
 pub(crate) enum ChannelSource<'a> {
-    Int(&'a [i16]),
-    Int24(&'a [i32]),
-    Float(&'a [f32]),
+    Int(#[debug(skip)] &'a [i16]),
+    Int24(#[debug(skip)] &'a [i32]),
+    Float(#[debug(skip)] &'a [f32]),
     /// Channels mixed from the samples of another source by a matrix's rows.
     Mixed(&'a Self, &'a MappingMatrix),
 }
@@ -158,12 +157,13 @@ impl ChannelSource<'_> {
 /// ```
 ///
 /// Upstream C: include/opus_multistream.h:OpusMSEncoder
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
     layout: Layout,
     sample_rate: SampleRate,
     /// Frame sizes and surround masking follow the application given at creation.
     application: Application,
+    #[debug(skip)]
     encoders: Vec<opus_encoder::Encoder>,
     requested_bitrate: Bitrate,
     mapping_type: MappingType,
@@ -172,30 +172,26 @@ pub struct Encoder {
     variable_duration: Option<FrameDuration>,
     arch: Arch,
     /// The MDCT overlap of each channel's surround analysis.
+    #[debug(skip)]
     window_mem: Vec<f32>,
     /// The pre-emphasis filter state of each channel's surround analysis.
+    #[debug(skip)]
     preemph_mem: Vec<f32>,
     /// Two channels of the longest frame, the input of a single stream.
+    #[debug(skip)]
     buf: Vec<f32>,
     /// The scratch of the surround analysis.
+    #[debug(skip)]
     surround_buf: Vec<f32>,
     /// The packet of a single stream.
+    #[debug(skip)]
     tmp_data: Vec<u8>,
     /// The repacketizer self-delimiting each stream's packet.
+    #[debug(skip)]
     rp: Repacketizer,
 }
 
-impl fmt::Debug for Encoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Encoder")
-            .field("sample_rate", &self.sample_rate())
-            .field("layout", &self.layout)
-            .field("application", &self.application())
-            .finish_non_exhaustive()
-    }
-}
-
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct VorbisLayout {
     streams: u8,
     coupled_streams: u8,

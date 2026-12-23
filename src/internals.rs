@@ -218,6 +218,7 @@ pub mod hot_functions {
     }
 
     /// The pitch prefilter of a CELT encoder, with the state it keeps between frames.
+    #[derive(Debug)]
     pub struct Prefilter(OpusCustomEncoder);
 
     impl Prefilter {
@@ -258,7 +259,8 @@ pub mod hot_functions {
     }
 
     /// A PVQ search in scratch kept across bands, as the encoder runs it.
-    pub struct PvqSearch([f32; PVQ_SEARCH_SCRATCH_LEN]);
+    #[derive(derive_more::Debug)]
+    pub struct PvqSearch(#[debug(skip)] [f32; PVQ_SEARCH_SCRATCH_LEN]);
 
     impl Default for PvqSearch {
         fn default() -> Self {

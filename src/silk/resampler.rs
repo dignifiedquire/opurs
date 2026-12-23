@@ -109,10 +109,11 @@ fn rate_id(r: i32) -> Option<usize> {
 pub(crate) const SILK_RESAMPLER_MAX_FIR_ORDER: usize = 36;
 const SILK_RESAMPLER_INVALID: i32 = -1;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 pub struct ResamplerState {
     params: ResamplerParams,
     mode: ResamplerMode,
+    #[debug(skip)]
     delay_buf: [i16; RESAMPLER_MAX_FS_KHZ],
 }
 
@@ -126,7 +127,7 @@ impl Default for ResamplerState {
     }
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 struct ResamplerParams {
     pub batch_size: usize,
     pub inv_ratio_q16: i32,
@@ -136,7 +137,7 @@ struct ResamplerParams {
 }
 
 /// Includes the resampler mode, as well as the necessary params and state
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 enum ResamplerMode {
     #[default]
     Copy,

@@ -35,13 +35,14 @@ pub(crate) enum Fill {
 /// supported, so a multistream packet is handled only when it holds a single stream.
 ///
 /// Upstream C: include/opus.h:@ref opus_repacketizer
-#[derive(Debug, Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Repacketizer {
     toc: u8,
     nb_frames: i32,
     // Each frame is an offset into `data`. `data` holds a copy of every packet queued since the
     // last `clear`, so output never reads the caller's buffers.
     frames: [usize; 48],
+    #[debug(skip)]
     data: Vec<u8>,
     len: [i16; 48],
     framesize: i32,

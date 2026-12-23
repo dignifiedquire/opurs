@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
-use std::{fmt, mem};
+use std::mem;
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
@@ -98,7 +98,7 @@ pub(crate) enum Clip {
     Soft,
 }
 
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 /// A codec state decoding Opus packets into mono or stereo audio.
 ///
@@ -128,14 +128,18 @@ pub(crate) enum Clip {
 ///
 /// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
+    #[debug(skip)]
     pub(crate) celt_dec: OpusCustomDecoder,
+    #[debug(skip)]
     pub(crate) silk_dec: silk_decoder,
     pub(crate) channels: Channels,
     pub(crate) fs: SampleRate,
+    #[debug(skip)]
     pub(crate) dec_control: silk_DecControlStruct,
     pub(crate) decode_gain: i32,
     pub(crate) complexity: Complexity,
     #[cfg(feature = "deep-plc")]
+    #[debug(skip)]
     pub(crate) lpcnet: LPCNetPLCState,
     pub(crate) stream_channels: Channels,
     pub(crate) bandwidth: Option<Bandwidth>,
@@ -144,20 +148,13 @@ pub struct Decoder {
     pub(crate) frame_size: i32,
     pub(crate) prev_redundancy: bool,
     pub(crate) last_packet_duration: i32,
+    #[debug(skip)]
     pub(crate) softclip_mem: [f32; 2],
     pub(crate) range_final: u32,
     pub(crate) ignore_extensions: bool,
     /// The float output of the integer decode calls.
+    #[debug(skip)]
     pcm_out: Vec<f32>,
-}
-
-impl fmt::Debug for Decoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Decoder")
-            .field("sample_rate", &self.sample_rate())
-            .field("channels", &self.channels)
-            .finish_non_exhaustive()
-    }
 }
 impl Decoder {
     /// Returns the channel count of the output.

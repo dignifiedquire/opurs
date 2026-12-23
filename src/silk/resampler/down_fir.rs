@@ -16,16 +16,19 @@ use crate::silk::{
 /// The most fractions a filter of the first order interpolates between.
 const MAX_FIR_FRACS: usize = 3;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 pub(super) struct ResamplerDownFirParams {
     pub fir_order: usize,
     pub fir_fracs: i32,
+    #[debug(skip)]
     pub coefs: &'static [i16],
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 pub(super) struct ResamplerDownFirState {
+    #[debug(skip)]
     ar2_state: [i32; 2],
+    #[debug(skip)]
     fir_state: [i32; SILK_RESAMPLER_MAX_FIR_ORDER],
 }
 

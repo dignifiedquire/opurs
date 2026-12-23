@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `src/opus_multistream_decoder.c`
 
-use std::fmt;
-
 use crate::{
     celt::float_cast::{float2int, float2int16},
     enums::{Bandwidth, Channels, Complexity, PhaseInversion, SampleRate},
@@ -18,22 +16,15 @@ use crate::{
 /// A codec state decoding multistream Opus packets into the channels of a [`Layout`].
 ///
 /// Upstream C: include/opus_multistream.h:OpusMSDecoder
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
     sample_rate: i32,
     layout: Layout,
+    #[debug(skip)]
     decoders: Vec<opus_decoder::Decoder>,
     /// The audio of the stream being decoded, two channels of the longest frame.
+    #[debug(skip)]
     buf: Vec<f32>,
-}
-
-impl fmt::Debug for Decoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Decoder")
-            .field("sample_rate", &self.sample_rate())
-            .field("layout", &self.layout)
-            .finish_non_exhaustive()
-    }
 }
 
 impl Decoder {
