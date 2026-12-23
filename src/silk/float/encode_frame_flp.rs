@@ -25,7 +25,6 @@ use crate::{
         },
         gain_quant::{silk_gains_dequant, silk_gains_id, silk_gains_quant},
         lp_variable_cutoff::silk_lp_variable_cutoff,
-        sigproc_fix::silk_min_int,
         structs::silk_nsq_state,
         tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES},
         vad::silk_vad_get_sa_q8,
@@ -68,7 +67,7 @@ pub(crate) fn silk_encode_frame_flp(
     cond_coding: i32,
     max_bits: i32,
     use_cbr: i32,
-) -> i32 {
+) {
     let mut s_enc_ctrl: silk_encoder_control_FLP = silk_encoder_control_FLP {
         gains: [0.; 4],
         pred_coef: [[0.; 16]; 2],
@@ -94,7 +93,6 @@ pub(crate) fn silk_encode_frame_flp(
     let max_iter: i32;
     let mut found_upper: i32;
     let mut found_lower: i32;
-    let ret: i32 = 0;
     let mut res_pitch: [f32; 672] = [0.; 672];
     let s_range_enc_copy: EcCtxSaved;
     let mut s_range_enc_copy2 = EcCtxSaved::default();
@@ -461,14 +459,12 @@ pub(crate) fn silk_encode_frame_flp(
     }
     let Some(ps_range_enc) = ps_range_enc else {
         *pn_bytes_out = 0;
-        return ret;
+        return;
     };
     ps_enc.s_cmn.prev_lag = s_enc_ctrl.pitch_l[ps_enc.s_cmn.nb_subfr - 1];
     ps_enc.s_cmn.prev_signal_type = ps_enc.s_cmn.indices.signal_type;
     ps_enc.s_cmn.first_frame_after_reset = 0;
     *pn_bytes_out = (ec_tell(ps_range_enc) + 7) >> 3;
-
-    ret
 }
 /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
 #[inline]
@@ -497,10 +493,9 @@ pub(crate) fn silk_lbrr_encode_flp(
             ps_indices_lbrr.gains_indices[0] = (i32::from(ps_indices_lbrr.gains_indices[0])
                 + ps_enc.s_cmn.lbrr_gain_increases)
                 as i8;
-            ps_indices_lbrr.gains_indices[0] = silk_min_int(
-                i32::from(ps_indices_lbrr.gains_indices[0]),
-                i32::from(N_LEVELS_QGAIN) - 1,
-            ) as i8;
+            ps_indices_lbrr.gains_indices[0] = i32::from(ps_indices_lbrr.gains_indices[0])
+                .min(i32::from(N_LEVELS_QGAIN) - 1)
+                as i8;
         }
         silk_gains_dequant(
             &mut gains_q16[..nb_subfr],

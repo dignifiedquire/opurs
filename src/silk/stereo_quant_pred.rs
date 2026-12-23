@@ -5,7 +5,6 @@
 use crate::silk::{
     define::{STEREO_QUANT_SUB_STEPS, STEREO_QUANT_TAB_SIZE},
     tables_other::SILK_STEREO_PRED_QUANT_Q13,
-    typedefs::SILK_INT32_MAX,
 };
 
 /// Upstream C: silk/stereo_quant_pred.c:silk_stereo_quant_pred
@@ -21,7 +20,7 @@ pub(crate) fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
     let mut quant_pred_q13: i32 = 0;
     n = 0;
     while n < 2 {
-        err_min_q13 = SILK_INT32_MAX;
+        err_min_q13 = i32::MAX;
         _i = 0;
         's_18: while _i < STEREO_QUANT_TAB_SIZE - 1 {
             low_q13 = i32::from(SILK_STEREO_PRED_QUANT_Q13[_i as usize]);

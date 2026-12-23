@@ -5,11 +5,9 @@
 use crate::silk::{
     define::{LA_SHAPE_MS, MAX_FRAME_LENGTH, STEREO_INTERP_LEN_MS},
     inlines::silk_div32_varq,
-    sigproc_fix::silk_max_int,
     stereo_find_predictor::silk_stereo_find_predictor,
     stereo_quant_pred::silk_stereo_quant_pred,
     structs::stereo_enc_state,
-    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
 };
 
 ///
@@ -58,7 +56,8 @@ pub(crate) fn silk_stereo_lr_to_ms(
         sum = i32::from(x1[n as usize]) + i32::from(x2[n as usize]);
         diff = i32::from(x1[n as usize]) - i32::from(x2[n as usize]);
         x1[n as usize] = ((sum >> 1) + (sum & 1)) as i16;
-        side[n as usize] = ((diff >> 1) + (diff & 1)).clamp(SILK_INT16_MIN, SILK_INT16_MAX) as i16;
+        side[n as usize] =
+            ((diff >> 1) + (diff & 1)).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         n += 1;
     }
 
@@ -244,7 +243,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     }
     if i32::from(state.mid_only_flags[frame_idx]) == 0 && mid_side_rates_bps[1] < 1 {
         mid_side_rates_bps[1] = 1;
-        mid_side_rates_bps[0] = silk_max_int(1, total_rate_bps - mid_side_rates_bps[1]);
+        mid_side_rates_bps[0] = (total_rate_bps - mid_side_rates_bps[1]).max(1);
     }
     pred0_q13 = -i32::from(state.pred_prev_q13[0_usize]);
     pred1_q13 = -i32::from(state.pred_prev_q13[1_usize]);
@@ -310,7 +309,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
         // x2 output index: in c, x2.offset(n-1) = input_buf[2 + n - 1] = input_buf[n+1]
         // In our version with x2 starting at input_buf[0]: x2[n+1]
         x2[(n + 1) as usize] =
-            (((sum >> (8 - 1)) + 1) >> 1).clamp(SILK_INT16_MIN, SILK_INT16_MAX) as i16;
+            (((sum >> (8 - 1)) + 1) >> 1).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         n += 1;
     }
     pred0_q13 = -pred_q13[0_usize];
@@ -329,7 +328,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
                 * i64::from(pred1_q13 as i16))
                 >> 16)) as i32;
         x2[(n + 1) as usize] =
-            (((sum >> (8 - 1)) + 1) >> 1).clamp(SILK_INT16_MIN, SILK_INT16_MAX) as i16;
+            (((sum >> (8 - 1)) + 1) >> 1).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         n += 1;
     }
     state.pred_prev_q13[0_usize] = pred_q13[0_usize] as i16;

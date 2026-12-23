@@ -5,7 +5,7 @@
 use crate::{
     arch::Arch,
     silk::{
-        define,
+        define::LTP_ORDER,
         float::{
             corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
             energy_flp::silk_energy_flp,
@@ -13,8 +13,6 @@ use crate::{
         tuning_parameters::LTP_CORR_INV_MAX,
     },
 };
-
-const LTP_ORDER: usize = define::LTP_ORDER;
 
 ///
 /// LTP analysis

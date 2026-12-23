@@ -16,7 +16,6 @@ use crate::silk::{
     },
     pitch_est_tables::{SILK_PE_MAX_COMPLEX, SILK_PE_MID_COMPLEX, SILK_PE_MIN_COMPLEX},
     resampler::{ResamplerState, silk_resampler, silk_resampler_init},
-    sigproc_fix::{silk_max_int, silk_min_int},
     structs::silk_encoder_state,
     tables_nlsf_cb_nb_mb::SILK_NLSF_CB_NB_MB,
     tables_nlsf_cb_wb::SILK_NLSF_CB_WB,
@@ -61,9 +60,9 @@ pub(crate) fn silk_control_encoder(
     }
     ret += silk_setup_resamplers(ps_enc, fs_k_hz);
     ret += silk_setup_fs(ps_enc, fs_k_hz, enc_control.payload_size_ms);
-    ret += silk_setup_complexity(&mut ps_enc.s_cmn, enc_control.complexity);
+    silk_setup_complexity(&mut ps_enc.s_cmn, enc_control.complexity);
     ps_enc.s_cmn.packet_loss_perc = enc_control.packet_loss_percentage;
-    ret += silk_setup_lbrr(&mut ps_enc.s_cmn, enc_control);
+    silk_setup_lbrr(&mut ps_enc.s_cmn, enc_control);
     ps_enc.s_cmn.controlled_since_last_payload = 1;
     ret
 }
@@ -112,7 +111,7 @@ fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i
             /* Temporary resampling of x_buf data to api_fs_hz */
             let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ as usize];
             let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples as usize];
-            ret += silk_resampler(
+            silk_resampler(
                 &mut temp_resampler_state,
                 x_buf_api_fs_hz,
                 &x_buf_fix[..old_buf_samples as usize],
@@ -123,7 +122,7 @@ fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i
                 i32::from(fs_k_hz as i16) * 1000,
                 1,
             );
-            ret += silk_resampler(
+            silk_resampler(
                 &mut ps_enc.s_cmn.resampler_state,
                 x_buf_fix,
                 &x_buf_api_fs_hz[..api_buf_samples as usize],
@@ -233,8 +232,7 @@ fn silk_setup_fs(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32, packet_size_
     ret
 }
 /// Upstream C: silk/control_codec.c:silk_setup_complexity
-fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) -> i32 {
-    let ret: i32 = 0;
+fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) {
     debug_assert!((0..=10).contains(&complexity));
     if complexity < 1 {
         ps_enc_c.pitch_estimation_complexity = SILK_PE_MIN_COMPLEX;
@@ -310,10 +308,9 @@ fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) -> 
         ps_enc_c.warping_q16 =
             ps_enc_c.fs_k_hz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
     }
-    ps_enc_c.pitch_estimation_lpcorder = silk_min_int(
-        ps_enc_c.pitch_estimation_lpcorder,
-        ps_enc_c.predict_lpcorder,
-    );
+    ps_enc_c.pitch_estimation_lpcorder = ps_enc_c
+        .pitch_estimation_lpcorder
+        .min(ps_enc_c.predict_lpcorder);
     ps_enc_c.shape_win_length =
         SUB_FRAME_LENGTH_MS as i32 * ps_enc_c.fs_k_hz + 2 * ps_enc_c.la_shape;
     ps_enc_c.complexity = complexity;
@@ -323,25 +320,21 @@ fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) -> 
     debug_assert!(ps_enc_c.warping_q16 <= 32767);
     debug_assert!(ps_enc_c.la_shape <= 5 * 16);
     debug_assert!(ps_enc_c.shape_win_length <= 15 * 16);
-    ret
 }
 /// Upstream C: silk/control_codec.c:silk_setup_LBRR
 #[inline]
-fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncControlStruct) -> i32 {
-    let ret: i32 = SILK_NO_ERROR;
+fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncControlStruct) {
     let lbrr_in_previous_packet: i32 = ps_enc_c.lbrr_enabled;
     ps_enc_c.lbrr_enabled = enc_control.lbrr_coded;
     if ps_enc_c.lbrr_enabled != 0 {
         if lbrr_in_previous_packet == 0 {
             ps_enc_c.lbrr_gain_increases = 7;
         } else {
-            ps_enc_c.lbrr_gain_increases = silk_max_int(
-                7 - ((i64::from(ps_enc_c.packet_loss_perc)
+            ps_enc_c.lbrr_gain_increases = (7
+                - ((i64::from(ps_enc_c.packet_loss_perc)
                     * i64::from((0.2f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
-                    >> 16) as i32,
-                3,
-            );
+                    >> 16) as i32)
+                .max(3);
         }
     }
-    ret
 }

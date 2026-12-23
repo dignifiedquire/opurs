@@ -3,12 +3,8 @@
 //! Upstream C: `silk/A2NLSF.c`
 
 use crate::silk::{
-    bwexpander_32::silk_bwexpander_32,
-    define::LSF_COS_TAB_SZ_FIX,
-    macros::silk_smulww,
-    sigproc_fix::{SILK_MAX_ORDER_LPC, silk_min_32},
-    table_lsf_cos::SILK_LSFCOSTAB_FIX_Q12,
-    typedefs::SILK_INT16_MAX,
+    bwexpander_32::silk_bwexpander_32, define::LSF_COS_TAB_SZ_FIX, macros::silk_smulww,
+    sigproc_fix::SILK_MAX_ORDER_LPC, table_lsf_cos::SILK_LSFCOSTAB_FIX_Q12,
 };
 
 pub(crate) const BIN_DIV_STEPS_A2NLSF_FIX: i32 = 3;
@@ -134,7 +130,7 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                 ffrac += ylo / ((ylo - yhi) >> (8 - 3));
             }
             nlsf[root_ix as usize] =
-                silk_min_32(((k as u32) << 8) as i32 + ffrac, SILK_INT16_MAX) as i16;
+                (((k as u32) << 8) as i32 + ffrac).min(i32::from(i16::MAX)) as i16;
             root_ix += 1;
             if root_ix >= d {
                 break;

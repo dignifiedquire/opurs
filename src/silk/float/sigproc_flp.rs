@@ -6,13 +6,6 @@ use std::f64::consts::LOG2_10;
 
 use crate::{celt::float_cast::float2int, silk::sigproc_fix::silk_sat16};
 
-/// Upstream C: silk/float/SigProc_FLP.h:silk_float2int
-#[inline]
-#[must_use]
-pub(crate) fn silk_float2int(x: f32) -> i32 {
-    float2int(x)
-}
-
 /// Upstream C: silk/float/SigProc_FLP.h:silk_float2short_array
 #[inline]
 pub(crate) fn silk_float2short_array(out: &mut [i16], input: &[f32]) {

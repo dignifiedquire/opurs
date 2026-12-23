@@ -49,7 +49,7 @@ use crate::{
         },
         encode_indices::silk_encode_indices,
         encode_pulses::silk_encode_pulses,
-        errors::{SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES, SILK_NO_ERROR},
+        errors::SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES,
         float::{
             encode_frame_flp::{silk_encode_do_vad_flp, silk_encode_frame_flp},
             structs_flp::{silk_encoder, silk_shape_state_FLP},
@@ -72,26 +72,18 @@ pub(crate) fn silk_init_encoder_api(
     ps_enc: &mut silk_encoder,
     arch: Arch,
     enc_status: &mut silk_EncControlStruct,
-) -> i32 {
+) {
     // Zero-init the encoder state
     *ps_enc = silk_encoder::default();
-    let mut ret: i32 = SILK_NO_ERROR;
     for n in 0..ENCODER_NUM_CHANNELS as usize {
-        ret += silk_init_encoder(&mut ps_enc.state_fxx[n], arch);
-        if ret != 0 {
-            return ret;
-        }
+        silk_init_encoder(&mut ps_enc.state_fxx[n], arch);
     }
     ps_enc.n_channels_api = 1;
     ps_enc.n_channels_internal = 1;
-    ret += silk_query_encoder(ps_enc, enc_status);
-    if ret != 0 {
-        return ret;
-    }
-    ret
+    silk_query_encoder(ps_enc, enc_status);
 }
 /// Upstream C: silk/enc_API.c:silk_QueryEncoder
-fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStruct) -> i32 {
+fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStruct) {
     let state = &ps_enc.state_fxx[0];
     enc_status.n_channels_api = ps_enc.n_channels_api;
     enc_status.n_channels_internal = ps_enc.n_channels_internal;
@@ -110,7 +102,6 @@ fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStr
     enc_status.allow_bandwidth_switch = state.s_cmn.allow_bandwidth_switch;
     enc_status.in_wbmode_without_variable_lp =
         i32::from(state.s_cmn.fs_k_hz == 16 && state.s_cmn.s_lp.mode == 0);
-    SILK_NO_ERROR
 }
 /// Upstream C: silk/enc_API.c:silk_Encode
 pub(crate) fn silk_encode_api(
@@ -163,7 +154,7 @@ pub(crate) fn silk_encode_api(
     enc_control.switch_ready = 0;
     if enc_control.n_channels_internal > ps_enc.n_channels_internal {
         let arch = ps_enc.state_fxx[0].s_cmn.arch;
-        ret += silk_init_encoder(&mut ps_enc.state_fxx[1], arch);
+        silk_init_encoder(&mut ps_enc.state_fxx[1], arch);
         ps_enc.s_stereo.pred_prev_q13 = [0; 2];
         ps_enc.s_stereo.s_side = [0; 2];
         ps_enc.s_stereo.mid_side_amp_q0[0] = 0;
@@ -207,11 +198,10 @@ pub(crate) fn silk_encode_api(
         n = 0;
         while n < enc_control.n_channels_internal {
             let arch = ps_enc.state_fxx[n as usize].s_cmn.arch;
-            ret = silk_init_encoder(&mut ps_enc.state_fxx[n as usize], arch);
+            silk_init_encoder(&mut ps_enc.state_fxx[n as usize], arch);
             if prefill_flag == 2 {
                 ps_enc.state_fxx[n as usize].s_cmn.s_lp = save_lp;
             }
-            debug_assert_eq!(ret, 0);
             n += 1;
         }
         tmp_payload_size_ms = enc_control.payload_size_ms;
@@ -289,7 +279,7 @@ pub(crate) fn silk_encode_api(
             {
                 let ix0 = ps_enc.state_fxx[0].s_cmn.input_buf_ix as usize;
                 let [s0, _] = &mut ps_enc.state_fxx;
-                ret += silk_resampler(
+                silk_resampler(
                     &mut s0.s_cmn.resampler_state,
                     &mut s0.s_cmn.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer as usize],
                     &buf[..n_samples_from_input as usize],
@@ -308,7 +298,7 @@ pub(crate) fn silk_encode_api(
             {
                 let ix1 = ps_enc.state_fxx[1].s_cmn.input_buf_ix as usize;
                 let [_, s1] = &mut ps_enc.state_fxx;
-                ret += silk_resampler(
+                silk_resampler(
                     &mut s1.s_cmn.resampler_state,
                     &mut s1.s_cmn.input_buf[ix1 + 2..ix1 + 2 + n_samples_to_buffer as usize],
                     &buf[..n_samples_from_input as usize],
@@ -326,7 +316,7 @@ pub(crate) fn silk_encode_api(
             {
                 let ix0 = ps_enc.state_fxx[0].s_cmn.input_buf_ix as usize;
                 let [s0, _] = &mut ps_enc.state_fxx;
-                ret += silk_resampler(
+                silk_resampler(
                     &mut s0.s_cmn.resampler_state,
                     &mut s0.s_cmn.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer as usize],
                     &buf[..n_samples_from_input as usize],
@@ -338,7 +328,7 @@ pub(crate) fn silk_encode_api(
                 {
                     let ix1 = ps_enc.state_fxx[1].s_cmn.input_buf_ix as usize;
                     let [_, s1] = &mut ps_enc.state_fxx;
-                    ret += silk_resampler(
+                    silk_resampler(
                         &mut s1.s_cmn.resampler_state,
                         &mut s1.s_cmn.input_buf[ix1 + 2..],
                         &buf[..n_samples_from_input as usize],
@@ -365,7 +355,7 @@ pub(crate) fn silk_encode_api(
             {
                 let ix0 = ps_enc.state_fxx[0].s_cmn.input_buf_ix as usize;
                 let [s0, _] = &mut ps_enc.state_fxx;
-                ret += silk_resampler(
+                silk_resampler(
                     &mut s0.s_cmn.resampler_state,
                     &mut s0.s_cmn.input_buf[ix0 + 2..ix0 + 2 + n_samples_to_buffer as usize],
                     &buf[..n_samples_from_input as usize],
@@ -606,7 +596,7 @@ pub(crate) fn silk_encode_api(
                     CODE_CONDITIONALLY
                 };
                 let ps_range_enc = ps_range_enc.as_deref_mut();
-                ret = silk_encode_frame_flp(
+                silk_encode_frame_flp(
                     &mut ps_enc.state_fxx[n as usize],
                     n_bytes_out,
                     ps_range_enc,
@@ -614,7 +604,6 @@ pub(crate) fn silk_encode_api(
                     max_bits,
                     use_cbr,
                 );
-                debug_assert_eq!(ret, 0);
             }
             ps_enc.state_fxx[n as usize]
                 .s_cmn

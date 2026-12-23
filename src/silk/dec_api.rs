@@ -101,7 +101,7 @@ pub(crate) fn silk_init_decoder() -> silk_decoder {
 /// Upstream C: silk/dec_API.c:silk_ResetDecoder
 pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder) {
     for ch in dec.channel_state.iter_mut() {
-        let _ = silk_reset_decoder_state(ch);
+        silk_reset_decoder_state(ch);
     }
     dec.s_stereo = stereo_dec_state::default();
     dec.prev_decode_only_middle = false;
@@ -149,7 +149,7 @@ pub(crate) fn silk_decode(
         }
     }
     if dec_control.n_channels_internal > ps_dec.n_channels_internal {
-        ret += silk_init_decoder_state(&mut channel_state[1]);
+        silk_init_decoder_state(&mut channel_state[1]);
     }
     let stereo_to_mono: i32 = i32::from(
         dec_control.n_channels_internal == 1
@@ -374,7 +374,7 @@ pub(crate) fn silk_decode(
             #[cfg(feature = "deep-plc")]
             let lpcnet_ch = if n == 0 { lpcnet.as_deref_mut() } else { None };
 
-            let (err, n_out) = silk_decode_frame(
+            n_samples_out_dec = silk_decode_frame(
                 &mut channel_state[n as usize],
                 ps_range_dec,
                 out_slice,
@@ -388,8 +388,6 @@ pub(crate) fn silk_decode(
                 &mut ps_dec.osce_scratch,
                 arch,
             );
-            ret += err;
-            n_samples_out_dec = n_out;
         } else {
             let ch_off = if n == 0 { ch0_off } else { ch1_off };
             samples_out1_tmp_storage[ch_off + 2..ch_off + 2 + n_samples_out_dec as usize].fill(0);
@@ -475,7 +473,7 @@ pub(crate) fn silk_decode(
                     cross_fade_10ms_i16(resample_out, &resamp_buffer, 480);
                 }
             } else {
-                ret += silk_resampler(
+                silk_resampler(
                     &mut channel_state[n as usize].resampler_state,
                     resample_out,
                     resample_input,
@@ -499,7 +497,7 @@ pub(crate) fn silk_decode(
 
         #[cfg(not(feature = "osce"))]
         {
-            ret += silk_resampler(
+            silk_resampler(
                 &mut channel_state[n as usize].resampler_state,
                 resample_out,
                 resample_input,
@@ -530,7 +528,7 @@ pub(crate) fn silk_decode(
         if stereo_to_mono != 0 {
             let resample_input =
                 &samples_out1_tmp_storage[ch0_off + 1..ch0_off + 1 + n_samples_out_dec as usize];
-            ret += silk_resampler(
+            silk_resampler(
                 &mut channel_state[1].resampler_state,
                 &mut samples_out2_tmp,
                 resample_input,

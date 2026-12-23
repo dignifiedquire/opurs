@@ -12,7 +12,6 @@ use crate::silk::{
     },
     interpolate::silk_interpolate,
     structs::silk_encoder_state,
-    typedefs::SILK_FLOAT_MAX,
 };
 
 /// Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
@@ -57,7 +56,7 @@ pub(crate) fn silk_find_lpc_flp(
             ps_enc_c.arch,
         );
         silk_a2nlsf_flp(nlsf_q15, &a_tmp, ps_enc_c.predict_lpcorder);
-        res_nrg_2nd = SILK_FLOAT_MAX;
+        res_nrg_2nd = f32::MAX;
         k = 3;
         while k >= 0 {
             silk_interpolate(

@@ -17,7 +17,6 @@ use crate::{
             SILK_LTP_VQ_SIZES,
         },
         tuning_parameters::MAX_SUM_LOG_GAIN_DB,
-        typedefs::SILK_INT32_MAX,
     },
 };
 
@@ -44,7 +43,7 @@ pub(crate) fn silk_quant_ltp_gains(
     let mut sum_log_gain_tmp_q7: i32;
     let mut best_sum_log_gain_q7: i32;
     let mut max_gain_q7: i32;
-    min_rate_dist_q7 = SILK_INT32_MAX;
+    min_rate_dist_q7 = i32::MAX;
     best_sum_log_gain_q7 = 0;
     k = 0;
     while k < 3 {
@@ -108,7 +107,7 @@ pub(crate) fn silk_quant_ltp_gains(
                 & 0x80000000_u32
                 != 0
             {
-                SILK_INT32_MAX
+                i32::MAX
             } else {
                 res_nrg_q15 + res_nrg_q15_subfr
             };
@@ -116,7 +115,7 @@ pub(crate) fn silk_quant_ltp_gains(
                 & 0x80000000_u32
                 != 0
             {
-                SILK_INT32_MAX
+                i32::MAX
             } else {
                 rate_dist_q7 + rate_dist_q7_subfr
             };

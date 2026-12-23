@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `silk/VQ_WMat_EC.c`
 
-use crate::silk::{define::LTP_ORDER, lin2log::silk_lin2log, typedefs::SILK_INT32_MAX};
+use crate::silk::{define::LTP_ORDER, lin2log::silk_lin2log};
 
 #[derive(derive_more::Debug)]
 pub struct SilkVqWmatEcParams<'a> {
@@ -47,8 +47,8 @@ pub fn silk_vq_wmat_ec_c(params: &SilkVqWmatEcParams<'_>) -> SilkVqWmatEcResult 
     neg_x_x_q24[4_usize] = -(((params.x_x_q17[4] as u32) << 7) as i32);
     let mut out = SilkVqWmatEcResult {
         ind: 0,
-        res_nrg_q15: SILK_INT32_MAX,
-        rate_dist_q8: SILK_INT32_MAX,
+        res_nrg_q15: i32::MAX,
+        rate_dist_q8: i32::MAX,
         gain_q7: 0,
     };
     cb_row_off = 0;
