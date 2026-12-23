@@ -1275,6 +1275,7 @@ unsafe extern "C" {
         seed: ::std::os::raw::c_uint,
     ) -> ::std::os::raw::c_int;
     pub fn osce_test_tanh_approx(out: *mut f32, value: f32) -> ::std::os::raw::c_int;
+    pub fn osce_test_float2int16(out: *mut i16, in_: *const f32, n: ::std::os::raw::c_int);
     pub fn osce_test_adashape_intermediates(
         out: *mut f32,
         seed: ::std::os::raw::c_uint,

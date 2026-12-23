@@ -706,6 +706,37 @@ fn detected_tiers() -> Vec<(Arch, i32, &'static str)> {
 }
 
 #[test]
+fn output_conversion_matches_c_for_ties_and_special_values() {
+    use opurs::internals::osce_float2int16;
+
+    let quarter_steps = (-4 * 33_000..=4 * 33_000).map(|i| i as f32 / 4.0 / 32768.0);
+    let special = [
+        f32::NAN,
+        -f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::MAX,
+        f32::MIN,
+        f32::MIN_POSITIVE,
+        -0.0,
+        65_536.0,
+        -65_536.0,
+    ];
+    let input: Vec<f32> = quarter_steps.chain(special).collect();
+    let mut c_out = vec![1i16; input.len()];
+    // SAFETY: C reads `input.len()` floats of `input` and writes as many values of `c_out`, which
+    // has the same length.
+    unsafe {
+        libopus_sys::osce_test_float2int16(c_out.as_mut_ptr(), input.as_ptr(), input.len() as i32);
+    };
+    let mut rust_out = vec![1i16; input.len()];
+    osce_float2int16(&input, &mut rust_out);
+    for ((x, rust), c) in input.iter().zip(&rust_out).zip(&c_out) {
+        assert_eq!(rust, c, "input {x}");
+    }
+}
+
+#[test]
 fn test_compute_activation_softmax_tiers_match_c() {
     use opurs::internals::{ACTIVATION_SOFTMAX, compute_activation};
 
