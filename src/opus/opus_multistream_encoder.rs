@@ -13,7 +13,6 @@ use crate::{
         encoder::preemphasis,
         energy_quantizer::amp2_log2,
         math::log2,
-        mdct::mdct_forward,
         mode::{CustomMode, resampling_factor},
         pitch::inner_prod,
     },
@@ -1230,8 +1229,7 @@ fn surround_analysis(
         for frame in 0..nb_frames {
             let mut tmp_e = [0f32; 21];
             let start = freq_size * frame;
-            mdct_forward(
-                &mode.mdct,
+            mode.mdct.forward(
                 &input[start..start + freq_size + overlap],
                 freq,
                 mode.window,

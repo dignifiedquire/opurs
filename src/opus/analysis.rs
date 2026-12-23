@@ -269,7 +269,6 @@ use num_complex::Complex32;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        fft::opus_fft_c,
         float_cast::{SIG_SCALE, float2int},
         math::{fast_atan2f, log10, sqrt},
         mode::CustomMode,
@@ -1154,7 +1153,7 @@ fn tonality_analysis(
         tonal.info[info_idx] = tonal.info[prev_pos as usize];
         return;
     }
-    opus_fft_c(kfft, &in_0, &mut out);
+    kfft.transform(&in_0, &mut out);
     if out[0].re.is_nan() {
         tonal.info[info_idx].valid = 0;
         return;

@@ -6,14 +6,14 @@ use criterion::Criterion;
 use libopus_sys as c;
 use opurs::{
     internals::{
-        DownmixInput, SPREAD_NORMAL, ec_dec_init, ec_enc_done, ec_enc_init, float2int16_slice,
+        CustomMode, DownmixInput, SPREAD_NORMAL, ec_dec_init, ec_enc_done, ec_enc_init,
+        float2int16_slice,
         hot_functions::{
             BAND_ENCODE_SCRATCH_LEN, Complex32, Prefilter, PvqSearch, bits2pulses, dc_reject,
             decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff, preemphasis,
             pulses2bits, quant_all_bands, transient_analysis,
         },
-        mdct_backward, mdct_forward, opus_custom_mode_create, opus_fft_c, opus_select_arch,
-        pitch_downsample,
+        opus_select_arch, pitch_downsample,
     },
     packet::SoftClip,
 };
@@ -133,11 +133,12 @@ fn normalize(x: &mut [f32]) -> f32 {
 
 /// Returns the MDCT of each 20 ms frame of a channel.
 fn transform_frames(signal: &[f32]) -> Vec<Vec<f32>> {
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     windows(signal, FRAME_SIZE + OVERLAP)
         .map(|input| {
             let mut out = vec![0.0; FRAME_SIZE];
-            mdct_forward(&mode.mdct, input, &mut out, mode.window, OVERLAP, 0, 1);
+            mode.mdct
+                .forward(input, &mut out, mode.window, OVERLAP, 0, 1);
             out
         })
         .collect()
@@ -432,7 +433,7 @@ pub(crate) fn bench_run_prefilter(c: &mut Criterion) {
 
 pub(crate) fn bench_opus_fft(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
     for (shift, state) in mode.mdct.kfft.iter().enumerate().rev() {
         let points = state.nfft;
@@ -449,7 +450,7 @@ pub(crate) fn bench_opus_fft(c: &mut Criterion) {
             &points.to_string(),
             &inputs,
             vec![Complex32::new(0.0, 0.0); points],
-            |input, out| opus_fft_c(black_box(state), input, out),
+            |input, out| black_box(state).transform(input, out),
             // SAFETY: the mode is live, and its FFT for `shift` has `points` points. `input` and
             // `out` hold as many `repr(C)` pairs of a real and an imaginary `f32`.
             |input, out| unsafe {
@@ -467,7 +468,7 @@ pub(crate) fn bench_opus_fft(c: &mut Criterion) {
 
 pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
     for (label, n, blocks) in MDCT_SIZES {
         let inputs: Vec<&[f32]> = windows(signal, blocks * n + OVERLAP).collect();
@@ -482,7 +483,8 @@ pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
             |input, out| {
                 for b in 0..blocks {
                     let (input, out) = (&input[b * n..], &mut out[b..]);
-                    mdct_forward(&mode.mdct, input, out, mode.window, OVERLAP, shift, stride);
+                    mode.mdct
+                        .forward(input, out, mode.window, OVERLAP, shift, stride);
                 }
             },
             |input, out| {
@@ -507,7 +509,7 @@ pub(crate) fn bench_mdct_forward(c: &mut Criterion) {
 
 pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
     let signal = &Signal::read_music().preemphasize()[0];
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, c_arch) = (create_c_mode(), select_c_arch());
     for (label, n, blocks) in MDCT_SIZES {
         let shift = black_box((FRAME_SIZE / n).ilog2() as usize);
@@ -517,7 +519,8 @@ pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
                 let mut bins = vec![0.0; blocks * n + blocks - 1];
                 for b in 0..blocks {
                     let (input, bins) = (&input[b * n..], &mut bins[b..]);
-                    mdct_forward(&mode.mdct, input, bins, mode.window, OVERLAP, shift, stride);
+                    mode.mdct
+                        .forward(input, bins, mode.window, OVERLAP, shift, stride);
                 }
                 bins
             })
@@ -534,7 +537,8 @@ pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
                 for b in 0..blocks {
                     let input = &input[b..][..blocks * n];
                     let out = &mut out[b * n..][..n + OVERLAP];
-                    mdct_backward(&mode.mdct, input, out, mode.window, OVERLAP, shift, stride);
+                    mode.mdct
+                        .backward(input, out, mode.window, OVERLAP, shift, stride);
                 }
             },
             |input, out| {
@@ -695,7 +699,7 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
 pub(crate) fn bench_bits2pulses(c: &mut Criterion) {
     const BUDGETS: usize = 8;
 
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let c_mode = create_c_mode();
     // Budgets are in eighths of a bit, and a band with more than about 32 bits is split.
     let mut rng = TestRng::from_iseed(42);
@@ -740,7 +744,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
     const INTENSITY: i32 = 14;
     const CODED_BANDS: i32 = 20;
 
-    let mode = opus_custom_mode_create(48000, FRAME_SIZE as i32).unwrap();
+    let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, arch, c_arch) = (create_c_mode(), opus_select_arch(), select_c_arch());
 
     let mut scratch = vec![0.0; BAND_ENCODE_SCRATCH_LEN];

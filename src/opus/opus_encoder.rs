@@ -41,7 +41,7 @@ use crate::{
     arch::{Arch, opus_select_arch},
     celt,
     celt::{
-        encoder::{SilkInfo, celt_encode_with_ec},
+        encoder::SilkInfo,
         math::{exp2, maxabs16, sqrt},
         pitch::inner_prod,
         range_coder::{
@@ -1782,8 +1782,7 @@ fn encode_silk_to_celt_redundancy(
     celt_enc.start = 0;
     celt_enc.vbr = 0;
     celt_enc.bitrate = -1;
-    let err = celt_encode_with_ec(
-        celt_enc,
+    let err = celt_enc.encode(
         pcm_buf,
         fs / 200,
         redundancy_tmp,
@@ -1831,8 +1830,7 @@ fn encode_celt_to_silk_redundancy(
         *nb_compr_bytes = ret;
         ec_enc_shrink(enc, *nb_compr_bytes as u32);
     }
-    celt_encode_with_ec(
-        celt_enc,
+    celt_enc.encode(
         &pcm_buf[(channels * (frame_size - n2 - n4)) as usize..],
         n4,
         &mut dummy_1,
@@ -1841,8 +1839,7 @@ fn encode_celt_to_silk_redundancy(
         #[cfg(feature = "qext")]
         None,
     );
-    let err_0 = celt_encode_with_ec(
-        celt_enc,
+    let err_0 = celt_enc.encode(
         &pcm_buf[(channels * (frame_size - n2)) as usize..],
         n2,
         redundancy_tmp,
@@ -3155,8 +3152,7 @@ impl Encoder {
             {
                 let mut dummy_0: [u8; 2] = [0; 2];
                 self.celt_enc.reset();
-                celt_encode_with_ec(
-                    &mut self.celt_enc,
+                self.celt_enc.encode(
                     tmp_prefill,
                     self.fs / 400,
                     &mut dummy_0,
@@ -3173,8 +3169,7 @@ impl Encoder {
                 if self.mode == Mode::CeltOnly {
                     self.celt_enc.enable_qext = i32::from(self.enable_qext);
                 }
-                ret = celt_encode_with_ec(
-                    &mut self.celt_enc,
+                ret = self.celt_enc.encode(
                     pcm_buf,
                     frame_size,
                     &mut [],

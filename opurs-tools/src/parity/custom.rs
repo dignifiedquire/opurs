@@ -14,9 +14,8 @@ use libopus_sys::{
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Bitrate, Channels, Complexity, Error, LsbDepth, PacketLoss, SampleRate, custom,
-    custom::Header,
-    internals::{CustomMode, opus_custom_mode_create},
+    Bitrate, Channels, Complexity, Error, LsbDepth, PacketLoss, SampleRate, custom, custom::Header,
+    internals::CustomMode,
 };
 
 use super::{
@@ -150,7 +149,7 @@ pub fn compare_custom_creation(
     frame_size: i32,
     channels: i32,
 ) -> Result<(), Divergence> {
-    let rust = opus_custom_mode_create(sample_rate, frame_size).map_err(i32::from);
+    let rust = CustomMode::find(sample_rate, frame_size).map_err(i32::from);
     let c = CMode::new(sample_rate, frame_size);
     let (rust_mode, c_mode) = match (rust, c) {
         (Ok(rust), Ok(c)) => (rust, c),
@@ -209,10 +208,10 @@ pub struct CustomEncoderPair {
 }
 
 impl CustomEncoderPair {
-    /// Creates both encoders for the mode `opus_custom_mode_create(sample_rate, frame_size)`
+    /// Creates both encoders for the mode `CustomMode::find(sample_rate, frame_size)`
     /// returns.
     pub fn new(sample_rate: i32, frame_size: i32, channels: Channels) -> Result<Self, Divergence> {
-        let rust = opus_custom_mode_create(sample_rate, frame_size)
+        let rust = CustomMode::find(sample_rate, frame_size)
             .and_then(|mode| custom::Encoder::new(mode_rate(mode)?, channels))
             .map_err(i32::from);
         let c = CCustomEncoder::new(sample_rate, frame_size, i32::from(channels));
@@ -318,11 +317,11 @@ pub struct CustomDecoderPair {
 }
 
 impl CustomDecoderPair {
-    /// Creates both decoders for the mode `opus_custom_mode_create(sample_rate, frame_size)`
+    /// Creates both decoders for the mode `CustomMode::find(sample_rate, frame_size)`
     /// returns.
     pub fn new(sample_rate: i32, frame_size: i32, channels: Channels) -> Result<Self, Divergence> {
         let count = if channels == Channels::Mono { 1 } else { 2 };
-        let rust = opus_custom_mode_create(sample_rate, frame_size)
+        let rust = CustomMode::find(sample_rate, frame_size)
             .and_then(|mode| custom::Decoder::new(mode_rate(mode)?, channels))
             .map_err(i32::from);
         let c = CMode::new(sample_rate, frame_size)
@@ -439,7 +438,7 @@ pub struct CCustomEncoder {
 }
 
 impl CCustomEncoder {
-    /// Creates an encoder for the mode `opus_custom_mode_create(sample_rate, frame_size)`
+    /// Creates an encoder for the mode `CustomMode::find(sample_rate, frame_size)`
     /// returns, or returns the C error code.
     pub fn new(sample_rate: i32, frame_size: i32, channels: i32) -> Result<Self, i32> {
         Self::with_mode(CMode::new(sample_rate, frame_size)?, channels)

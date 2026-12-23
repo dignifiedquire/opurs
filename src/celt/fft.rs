@@ -19,6 +19,75 @@ pub struct FftState<'a> {
     pub twiddles: &'a [Complex32],
 }
 
+impl FftState<'_> {
+    /// Copies the twiddles of a radix `R + 1` stage with `m` butterflies into one array per input.
+    // Contiguous twiddles let LLVM vectorize the butterflies.
+    #[inline]
+    fn stage_twiddles<const R: usize, const N: usize>(
+        &self,
+        fstride: usize,
+        m: usize,
+    ) -> [[Complex32; N]; R] {
+        let mut tw = [[Complex32::ZERO; N]; R];
+        for (k, input_tw) in tw.iter_mut().enumerate() {
+            let steps = self.twiddles.chunks_exact((k + 1) * fstride);
+            for (tw, step) in input_tw[..m].iter_mut().zip(steps) {
+                *tw = step[0];
+            }
+        }
+        tw
+    }
+
+    /// Upstream C: celt/kiss_fft.c:opus_fft_impl
+    #[inline]
+    pub fn transform_in_place(&self, fout: &mut [Complex32]) {
+        debug_assert_eq!(self.nfft, fout.len());
+        let shift = self.shift.max(0);
+
+        let mut fstride: [i32; 8] = [0; 8];
+        fstride[0] = 1;
+
+        let mut levels = 0_usize;
+        loop {
+            let (p, m) = self.factors[levels];
+            fstride[levels + 1] = fstride[levels] * p;
+            levels += 1;
+            if m == 1 {
+                break;
+            }
+        }
+
+        for i in (0..levels).rev() {
+            let (p, m) = self.factors[i];
+            let n = fstride[i];
+            debug_assert_eq!(fout.len(), (n * p * m) as usize);
+            let fstride = (n << shift) as usize;
+            let m = m as usize;
+            match p {
+                2 => butterfly2(fout, m, n),
+                3 if m <= SHORT_M => butterfly3::<SHORT_M>(fout, fstride, self, m),
+                3 => butterfly3::<MAX_M3>(fout, fstride, self, m),
+                4 => butterfly4(fout, fstride, self, m),
+                5 if m <= SHORT_M => butterfly5::<SHORT_M>(fout, fstride, self, m),
+                5 => butterfly5::<MAX_M5>(fout, fstride, self, m),
+                _ => {}
+            }
+        }
+    }
+
+    /// Upstream C: celt/kiss_fft.c:opus_fft_c
+    #[inline]
+    pub fn transform(&self, fin: &[Complex32], fout: &mut [Complex32]) {
+        let scale: f32 = self.scale;
+        debug_assert_eq!(fin.len(), self.nfft);
+        debug_assert_eq!(fout.len(), self.nfft);
+        for (&x, &i) in fin.iter().zip(self.bitrev) {
+            fout[i as usize] = scale * x;
+        }
+        self.transform_in_place(fout);
+    }
+}
+
 /// Largest `m` of a radix-3 stage.
 const MAX_M3: usize = if cfg!(feature = "qext") { 64 } else { 32 };
 /// Largest `m` of a radix-4 stage.
@@ -27,24 +96,6 @@ const MAX_M4: usize = 16;
 const MAX_M5: usize = if cfg!(feature = "qext") { 192 } else { 96 };
 /// Largest `m` of the radix-3 and radix-5 stages in a 60-point transform.
 const SHORT_M: usize = 12;
-
-/// Copies the twiddles of a radix `R + 1` stage with `m` butterflies into one array per input.
-// Contiguous twiddles let LLVM vectorize the butterflies.
-#[inline]
-fn stage_twiddles<const R: usize, const N: usize>(
-    st: &FftState<'_>,
-    fstride: usize,
-    m: usize,
-) -> [[Complex32; N]; R] {
-    let mut tw = [[Complex32::ZERO; N]; R];
-    for (k, input_tw) in tw.iter_mut().enumerate() {
-        let steps = st.twiddles.chunks_exact((k + 1) * fstride);
-        for (tw, step) in input_tw[..m].iter_mut().zip(steps) {
-            *tw = step[0];
-        }
-    }
-    tw
-}
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly2
 #[inline]
@@ -98,7 +149,7 @@ fn butterfly4(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usiz
             chunk[3].im = scratch0.im + scratch1.re;
         }
     } else {
-        let tw = stage_twiddles::<3, MAX_M4>(st, fstride, m);
+        let tw = st.stage_twiddles::<3, MAX_M4>(fstride, m);
         for chunk in fout.chunks_exact_mut(4 * m) {
             let (f0, rest) = chunk.split_at_mut(m);
             let (f1, rest) = rest.split_at_mut(m);
@@ -143,7 +194,7 @@ fn butterfly4_group(
 #[inline]
 fn butterfly3<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     let epi3 = st.twiddles[fstride * m];
-    let tw = stage_twiddles::<2, N>(st, fstride, m);
+    let tw = st.stage_twiddles::<2, N>(fstride, m);
     for chunk in fout.chunks_exact_mut(3 * m) {
         let (f0, rest) = chunk.split_at_mut(m);
         let (f1, f2) = rest.split_at_mut(m);
@@ -182,7 +233,7 @@ fn butterfly3_group<const N: usize>(
 fn butterfly5<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     let ya = st.twiddles[fstride * m];
     let yb = st.twiddles[fstride * m * 2];
-    let tw = stage_twiddles::<4, N>(st, fstride, m);
+    let tw = st.stage_twiddles::<4, N>(fstride, m);
     for chunk in fout.chunks_exact_mut(5 * m) {
         let (f0, rest) = chunk.split_at_mut(m);
         let (f1, rest) = rest.split_at_mut(m);
@@ -239,53 +290,4 @@ fn butterfly5_group<const N: usize>(
         f2[u] = scratch11 + scratch12;
         f3[u] = scratch11 - scratch12;
     }
-}
-
-/// Upstream C: celt/kiss_fft.c:opus_fft_impl
-#[inline]
-pub fn opus_fft_impl(st: &FftState<'_>, fout: &mut [Complex32]) {
-    debug_assert_eq!(st.nfft, fout.len());
-    let shift = st.shift.max(0);
-
-    let mut fstride: [i32; 8] = [0; 8];
-    fstride[0] = 1;
-
-    let mut levels = 0_usize;
-    loop {
-        let (p, m) = st.factors[levels];
-        fstride[levels + 1] = fstride[levels] * p;
-        levels += 1;
-        if m == 1 {
-            break;
-        }
-    }
-
-    for i in (0..levels).rev() {
-        let (p, m) = st.factors[i];
-        let n = fstride[i];
-        debug_assert_eq!(fout.len(), (n * p * m) as usize);
-        let fstride = (n << shift) as usize;
-        let m = m as usize;
-        match p {
-            2 => butterfly2(fout, m, n),
-            3 if m <= SHORT_M => butterfly3::<SHORT_M>(fout, fstride, st, m),
-            3 => butterfly3::<MAX_M3>(fout, fstride, st, m),
-            4 => butterfly4(fout, fstride, st, m),
-            5 if m <= SHORT_M => butterfly5::<SHORT_M>(fout, fstride, st, m),
-            5 => butterfly5::<MAX_M5>(fout, fstride, st, m),
-            _ => {}
-        }
-    }
-}
-
-/// Upstream C: celt/kiss_fft.c:opus_fft_c
-#[inline]
-pub fn opus_fft_c(st: &FftState<'_>, fin: &[Complex32], fout: &mut [Complex32]) {
-    let scale: f32 = st.scale;
-    debug_assert_eq!(fin.len(), st.nfft);
-    debug_assert_eq!(fout.len(), st.nfft);
-    for (&x, &i) in fin.iter().zip(st.bitrev) {
-        fout[i as usize] = scale * x;
-    }
-    opus_fft_impl(st, fout);
 }
