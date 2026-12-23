@@ -702,15 +702,3 @@ pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
         samples
     }
 }
-
-/// Returns the samples per channel `packet` decodes to at `fs` Hz.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub(crate) fn opus_packet_get_nb_samples(packet: &[u8], fs: i32) -> Result<usize> {
-    let ret = opus_packet_get_nb_samples_raw(packet, fs);
-    if ret < 0 {
-        Err(Error::from_code(ret))
-    } else {
-        Ok(ret as usize)
-    }
-}
