@@ -7,7 +7,7 @@
 //! Upstream C: `silk/decode_core.c`
 
 #[cfg(feature = "osce")]
-use crate::celt::entcode::ec_tell;
+use crate::celt::range_coder::ec_tell;
 #[cfg(feature = "osce")]
 use crate::dnn::osce::OSCE_DEFAULT_METHOD;
 #[cfg(feature = "osce")]
@@ -20,7 +20,7 @@ use crate::dnn::osce::OsceState;
 use crate::dnn::plc::PlcState;
 use crate::{
     arch::{Arch, opus_select_arch},
-    celt::entdec::EcDec,
+    celt::range_coder::EcDec,
     silk::{
         cng::ComfortNoiseState,
         constants::{

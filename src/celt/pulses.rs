@@ -2,10 +2,7 @@
 //!
 //! Upstream C: `celt/cwrs.c`
 
-use crate::celt::{
-    entdec::{EcDec, ec_dec_uint},
-    entenc::{EcEnc, ec_enc_uint},
-};
+use crate::celt::range_coder::{EcDec, EcEnc, ec_dec_uint, ec_enc_uint};
 
 /*Although derived separately, the pulse vector coding scheme is equivalent to
  a Pyramid Vector Quantizer \cite{Fis86}.
@@ -613,6 +610,6 @@ mod test {
             }
         }
 
-        assert_eq!(table, include_str!("cwrs_pvq_u_table.txt"));
+        assert_eq!(table, include_str!("pvq_u_table.txt"));
     }
 }

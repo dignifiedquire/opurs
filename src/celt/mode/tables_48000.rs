@@ -3,7 +3,7 @@
 //! Upstream C: `celt/static_modes_float.h`
 
 #[rustfmt::skip]
-pub(crate) static WINDOW120: [f32; 120] = [
+static WINDOW120: [f32; 120] = [
     6.7286966e-05, 0.00060551348, 0.001_681_597, 0.0032947962, 0.0054439943,
     0.008_127_692, 0.011344001, 0.015090633, 0.019364886, 0.024163635,
     0.029483315, 0.035319905, 0.041_668_91, 0.048_525_35, 0.055883718,
@@ -98,7 +98,7 @@ macro_rules! c {
 
 #[allow(clippy::approx_constant, clippy::excessive_precision, reason = "keeps the C literals")]
 #[rustfmt::skip]
-pub(crate) static FFT_TWIDDLES48000_960: [KissTwiddleCpx; 480] = [
+static FFT_TWIDDLES48000_960: [KissTwiddleCpx; 480] = [
     c!(1.0000000, -0.0000000), c!(0.99991433, -0.013089596),
     c!(0.99965732, -0.026176948), c!(0.99922904, -0.039259816),
     c!(0.99862953, -0.052335956), c!(0.99785892, -0.065403129),
@@ -406,13 +406,13 @@ pub(crate) static FFT_BITREV120: [i16; 120] = [
     7, 31, 55, 79, 103, 15, 39, 63, 87, 111, 23, 47, 71, 95, 119,
 ];
 #[rustfmt::skip]
-pub(crate) static FFT_BITREV60: [i16; 60] = [
+static FFT_BITREV60: [i16; 60] = [
     0, 12, 24, 36, 48, 4, 16, 28, 40, 52, 8, 20, 32, 44, 56,
     1, 13, 25, 37, 49, 5, 17, 29, 41, 53, 9, 21, 33, 45, 57,
     2, 14, 26, 38, 50, 6, 18, 30, 42, 54, 10, 22, 34, 46, 58,
     3, 15, 27, 39, 51, 7, 19, 31, 43, 55, 11, 23, 35, 47, 59,
 ];
-pub(crate) static FFT_STATE48000_960_0: KissFftState<'_> = KissFftState {
+static FFT_STATE48000_960_0: KissFftState<'_> = KissFftState {
     nfft: 480,
     scale: 0.0020833334,
     shift: -1,
@@ -429,7 +429,7 @@ pub(crate) static FFT_STATE48000_960_0: KissFftState<'_> = KissFftState {
     bitrev: &FFT_BITREV480,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-pub(crate) static FFT_STATE48000_960_1: KissFftState<'_> = KissFftState {
+static FFT_STATE48000_960_1: KissFftState<'_> = KissFftState {
     nfft: 240,
     scale: 0.004166667,
     shift: 1,
@@ -446,7 +446,7 @@ pub(crate) static FFT_STATE48000_960_1: KissFftState<'_> = KissFftState {
     bitrev: &FFT_BITREV240,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-pub(crate) static FFT_STATE48000_960_2: KissFftState<'_> = KissFftState {
+static FFT_STATE48000_960_2: KissFftState<'_> = KissFftState {
     nfft: 120,
     scale: 0.008333334,
     shift: 2,
@@ -463,7 +463,7 @@ pub(crate) static FFT_STATE48000_960_2: KissFftState<'_> = KissFftState {
     bitrev: &FFT_BITREV120,
     twiddles: &FFT_TWIDDLES48000_960,
 };
-pub(crate) static FFT_STATE48000_960_3: KissFftState<'_> = KissFftState {
+static FFT_STATE48000_960_3: KissFftState<'_> = KissFftState {
     nfft: 60,
     scale: 0.016666667,
     shift: 3,
@@ -482,7 +482,7 @@ pub(crate) static FFT_STATE48000_960_3: KissFftState<'_> = KissFftState {
 };
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[rustfmt::skip]
-pub(crate) static MDCT_TWIDDLES960: [&[f32]; 4] = [
+static MDCT_TWIDDLES960: [&[f32]; 4] = [
     &[
         0.99999992, 0.99999322, 0.99997582, 0.99994771, 0.99990889,
         0.99985936, 0.99979913, 0.99972818, 0.99964653, 0.99955418,
@@ -887,18 +887,19 @@ pub(crate) static MODE48000_960_120: OpusCustomMode = OpusCustomMode {
     #[cfg(feature = "qext")]
     qext_cache: PulseCache {
         size: 86,
-        index: &super::data_96000::QEXT_CACHE_INDEX50,
-        bits: &super::data_96000::QEXT_CACHE_BITS50,
-        midpoints: &super::data_96000::QEXT_CACHE_MIDPOINTS50,
-        caps: &super::data_96000::QEXT_CACHE_CAPS50,
+        index: &super::tables_96000::QEXT_CACHE_INDEX50,
+        bits: &super::tables_96000::QEXT_CACHE_BITS50,
+        midpoints: &super::tables_96000::QEXT_CACHE_MIDPOINTS50,
+        caps: &super::tables_96000::QEXT_CACHE_CAPS50,
     },
 };
 #[cfg(not(feature = "qext"))]
 pub(crate) static STATIC_MODE_LIST: [&OpusCustomMode; 1] = [&MODE48000_960_120];
 
-use super::{BAND_ALLOCATION, EBAND5MS};
 use crate::celt::{
-    kiss_fft::{KissFftState, KissTwiddleCpx},
+    fft::{KissFftState, KissTwiddleCpx},
     mdct::MdctLookup,
-    modes::{OpusCustomMode, PULSE_SEARCH_LEN, PulseCache, compute_midpoints},
+    mode::{
+        BAND_ALLOCATION, EBAND5MS, OpusCustomMode, PULSE_SEARCH_LEN, PulseCache, compute_midpoints,
+    },
 };

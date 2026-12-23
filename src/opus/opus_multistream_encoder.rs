@@ -3,15 +3,19 @@
 //! Upstream C: `src/opus_multistream_encoder.c`
 
 #[cfg(feature = "qext")]
-use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
+use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        bands::compute_band_energies, celt_encoder::celt_preemphasis, common::resampling_factor,
-        mathops::celt_log2, mdct::mdct_forward, modes::OpusCustomMode, pitch::celt_inner_prod,
-        quant_bands::amp2_log2,
+        bands::compute_band_energies,
+        encoder::celt_preemphasis,
+        energy_quantizer::amp2_log2,
+        math::celt_log2,
+        mdct::mdct_forward,
+        mode::{OpusCustomMode, resampling_factor},
+        pitch::celt_inner_prod,
     },
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
@@ -22,7 +26,8 @@ use crate::{
         analysis::DownmixInput,
         mapping_matrix::MappingMatrix,
         opus_defines::OPUS_OK,
-        opus_encoder::{self, bitrate_to_bits, bits_to_bitrate, frame_size_select},
+        opus_encoder,
+        opus_encoder::{bitrate_to_bits, bits_to_bitrate, frame_size_select},
         opus_multistream::{Layout, MappingFamily, ambisonics_order, frame_size},
         repacketizer::Repacketizer,
     },

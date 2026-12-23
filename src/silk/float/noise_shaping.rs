@@ -12,7 +12,7 @@ use std::{
 };
 
 use crate::{
-    celt::mathops::celt_sqrt,
+    celt::math::celt_sqrt,
     silk::{
         constants::{
             MAX_NB_SUBFR, MAX_SHAPE_LPC_ORDER, MIN_QGAIN_DB, SHAPE_LPC_WIN_MAX, TYPE_VOICED,

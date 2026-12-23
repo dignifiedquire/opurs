@@ -5,10 +5,7 @@
 //! Upstream C: `silk/tables_other.c`
 
 use crate::{
-    celt::{
-        entdec::{EcDec, ec_dec_icdf},
-        entenc::{EcEnc, ec_enc_icdf},
-    },
+    celt::range_coder::{EcDec, EcEnc, ec_dec_icdf, ec_enc_icdf},
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE,

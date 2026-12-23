@@ -7,9 +7,9 @@ use crate::dnn::pitchdnn::PitchDnn;
 use crate::{
     arch::Arch,
     celt::{
-        celt_lpc::celt_fir_c,
-        kiss_fft::KissFftCpx,
-        mathops::celt_log2,
+        fft::KissFftCpx,
+        lpc::celt_fir_c,
+        math::celt_log2,
         pitch::{celt_inner_prod, celt_pitch_xcorr},
     },
     dnn::{

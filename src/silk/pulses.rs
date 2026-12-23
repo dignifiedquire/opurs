@@ -11,10 +11,7 @@
 use std::{cmp, iter};
 
 use crate::{
-    celt::{
-        entdec::{EcDec, ec_dec_icdf},
-        entenc::{EcEnc, ec_enc_icdf},
-    },
+    celt::range_coder::{EcDec, EcEnc, ec_dec_icdf, ec_enc_icdf},
     silk::constants::{MAX_FRAME_LENGTH, MAX_PULSES, N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH},
 };
 
