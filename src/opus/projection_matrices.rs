@@ -2,10 +2,12 @@
 //!
 //! Upstream C: `src/mapping_matrix.c`
 
+#[derive(derive_more::Debug)]
 pub(crate) struct ProjectionMatrixDef {
     pub rows: i32,
     pub cols: i32,
     pub gain: i16,
+    #[debug(skip)]
     pub data: &'static [i16],
 }
 

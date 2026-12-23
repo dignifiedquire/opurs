@@ -4,17 +4,24 @@
 
 use crate::silk::{define::LTP_ORDER, lin2log::silk_lin2log, typedefs::SILK_INT32_MAX};
 
+#[derive(derive_more::Debug)]
 pub struct SilkVqWmatEcParams<'a> {
+    #[debug(skip)]
     pub xx_q17: &'a [i32],
+    #[debug(skip)]
     pub x_x_q17: &'a [i32],
+    #[debug(skip)]
     pub cb_q7: &'a [i8],
+    #[debug(skip)]
     pub cb_gain_q7: &'a [u8],
+    #[debug(skip)]
     pub cl_q5: &'a [u8],
     pub subfr_len: i32,
     pub max_gain_q7: i32,
     pub l: i32,
 }
 
+#[derive(Debug)]
 pub struct SilkVqWmatEcResult {
     pub ind: i8,
     pub res_nrg_q15: i32,

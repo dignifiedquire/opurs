@@ -13,23 +13,31 @@ use crate::{
     },
 };
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_NLSF_CB_struct {
     pub n_vectors: i16,
     pub order: i16,
     pub quant_step_size_q16: i16,
     pub inv_quant_step_size_q6: i16,
+    #[debug(skip)]
     pub cb1_nlsf_q8: &'static [u8],
+    #[debug(skip)]
     pub cb1_wght_q9: &'static [i16],
+    #[debug(skip)]
     pub cb1_i_cdf: &'static [u8; 64],
+    #[debug(skip)]
     pub pred_q8: &'static [u8],
+    #[debug(skip)]
     pub ec_sel: &'static [u8],
+    #[debug(skip)]
     pub ec_i_cdf: &'static [u8; 72],
+    #[debug(skip)]
     pub ec_rates_q5: &'static [u8; 72],
+    #[debug(skip)]
     pub delta_min_q15: &'static [i16],
 }
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub struct SideInfoIndices {
     pub gains_indices: [i8; 4],
@@ -46,13 +54,15 @@ pub struct SideInfoIndices {
 }
 
 /// Struct for Packet Loss Concealment
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_PLC_struct {
     /// Pitch lag to use for voiced concealment
     pub pitch_l_q8: i32,
     /// LTP coeficients to use for voiced concealment
+    #[debug(skip)]
     pub ltpcoef_q14: [i16; LTP_ORDER],
+    #[debug(skip)]
     pub prev_lpc_q12: [i16; MAX_LPC_ORDER],
     /// Was previous frame lost
     pub last_frame_lost: i32,
@@ -71,11 +81,14 @@ pub(crate) struct silk_PLC_struct {
     pub enable_deep_plc: bool,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_CNG_struct {
+    #[debug(skip)]
     pub cng_exc_buf_q14: [i32; MAX_FRAME_LENGTH],
+    #[debug(skip)]
     pub cng_smth_nlsf_q15: [i16; MAX_LPC_ORDER],
+    #[debug(skip)]
     pub cng_synth_state: [i32; MAX_LPC_ORDER],
     pub cng_smth_gain_q16: i32,
     pub rand_seed: i32,
@@ -95,12 +108,15 @@ impl Default for silk_CNG_struct {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_decoder_state {
     pub prev_gain_q16: i32,
+    #[debug(skip)]
     pub exc_q14: [i32; MAX_FRAME_LENGTH],
+    #[debug(skip)]
     pub s_lpc_q14_buf: [i32; MAX_LPC_ORDER],
+    #[debug(skip)]
     pub out_buf: [i16; 480],
     pub lag_prev: i32,
     pub last_gain_index: i8,
@@ -111,9 +127,12 @@ pub(crate) struct silk_decoder_state {
     pub subfr_length: usize,
     pub ltp_mem_length: usize,
     pub lpc_order: usize,
+    #[debug(skip)]
     pub prev_nlsf_q15: [i16; MAX_LPC_ORDER],
     pub first_frame_after_reset: i32,
+    #[debug(skip)]
     pub pitch_lag_low_bits_i_cdf: &'static [u8],
+    #[debug(skip)]
     pub pitch_contour_i_cdf: &'static [u8],
     pub n_frames_decoded: i32,
     pub n_frames_per_packet: i32,
@@ -132,16 +151,20 @@ pub(crate) struct silk_decoder_state {
     pub s_plc: silk_PLC_struct,
     // The OSCE states are boxed to keep the decoder small enough to build on the stack.
     #[cfg(feature = "osce")]
+    #[debug(skip)]
     pub osce: Box<OSCEState>,
     #[cfg(feature = "osce")]
+    #[debug(skip)]
     pub osce_bwe: Box<OSCEBWE>,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_decoder_control {
     pub pitch_l: [i32; MAX_NB_SUBFR],
     pub gains_q16: [i32; MAX_NB_SUBFR],
+    #[debug(skip)]
     pub pred_coef_q12: [[i16; MAX_LPC_ORDER]; 2],
+    #[debug(skip)]
     pub ltpcoef_q14: [i16; LTP_ORDER * MAX_NB_SUBFR],
     pub ltp_scale_q14: i32,
 }
@@ -149,7 +172,7 @@ pub(crate) struct silk_decoder_control {
 /// Read-only config fields needed by the NSQ quantization pipeline.
 /// Extracted from `silk_encoder_state` to avoid borrow conflicts when
 /// the caller also needs mutable access to `indices`, `s_nsq`, and `pulses`.
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub struct NsqConfig {
     pub nb_subfr: usize,
     pub frame_length: usize,
@@ -162,12 +185,16 @@ pub struct NsqConfig {
     pub arch: Arch,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub struct silk_nsq_state {
+    #[debug(skip)]
     pub xq: [i16; 640],
+    #[debug(skip)]
     pub s_ltp_shp_q14: [i32; 640],
+    #[debug(skip)]
     pub s_lpc_q14: [i32; 96],
+    #[debug(skip)]
     pub s_ar2_q14: [i32; 24],
     pub s_lf_ar_shp_q14: i32,
     pub s_diff_shp_q14: i32,
@@ -197,37 +224,44 @@ impl Default for silk_nsq_state {
         }
     }
 }
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_VAD_state {
+    #[debug(skip)]
     pub ana_state: [i32; 2],
+    #[debug(skip)]
     pub ana_state1: [i32; 2],
+    #[debug(skip)]
     pub ana_state2: [i32; 2],
     pub xnrg_subfr: [i32; 4],
     pub nrg_ratio_smth_q8: [i32; 4],
+    #[debug(skip)]
     pub hpstate: i16,
     pub nl: [i32; 4],
     pub inv_nl: [i32; 4],
     pub noise_level_bias: [i32; 4],
     pub counter: i32,
 }
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_LP_state {
+    #[debug(skip)]
     pub in_lp_state: [i32; 2],
     pub transition_frame_no: i32,
     pub mode: i32,
     pub saved_fs_k_hz: i32,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_encoder_state {
+    #[debug(skip)]
     pub in_hp_state: [i32; 2],
     pub variable_hp_smth1_q15: i32,
     pub variable_hp_smth2_q15: i32,
     pub s_lp: silk_LP_state,
     pub s_vad: silk_VAD_state,
     pub s_nsq: silk_nsq_state,
+    #[debug(skip)]
     pub prev_nlsfq_q15: [i16; 16],
     pub speech_activity_q8: i32,
     pub allow_bandwidth_switch: i32,
@@ -268,7 +302,9 @@ pub(crate) struct silk_encoder_state {
     pub warping_q16: i32,
     pub use_cbr: i32,
     pub prefill_flag: i32,
+    #[debug(skip)]
     pub pitch_lag_low_bits_i_cdf: &'static [u8],
+    #[debug(skip)]
     pub pitch_contour_i_cdf: &'static [u8],
     pub ps_nlsf_cb: &'static silk_NLSF_CB_struct,
     pub input_quality_bands_q15: [i32; 4],
@@ -278,8 +314,10 @@ pub(crate) struct silk_encoder_state {
     pub lbrr_flag: i8,
     pub lbrr_flags: [i32; 3],
     pub indices: SideInfoIndices,
+    #[debug(skip)]
     pub pulses: [i8; 320],
     pub arch: Arch,
+    #[debug(skip)]
     pub input_buf: [i16; 322],
     pub input_buf_ix: i32,
     pub n_frames_per_packet: i32,
@@ -298,6 +336,7 @@ pub(crate) struct silk_encoder_state {
     pub lbrr_enabled: i32,
     pub lbrr_gain_increases: i32,
     pub indices_lbrr: [SideInfoIndices; 3],
+    #[debug(skip)]
     pub pulses_lbrr: [[i8; 320]; 3],
 }
 
@@ -402,11 +441,13 @@ impl Default for silk_encoder_state {
     }
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct stereo_enc_state {
     pub pred_prev_q13: [i16; 2],
+    #[debug(skip)]
     pub s_mid: [i16; 2],
+    #[debug(skip)]
     pub s_side: [i16; 2],
     pub mid_side_amp_q0: [i32; 4],
     pub smth_width_q14: i16,
@@ -416,10 +457,12 @@ pub(crate) struct stereo_enc_state {
     pub mid_only_flags: [i8; 3],
 }
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct stereo_dec_state {
     pub pred_prev_q13: [i16; 2],
+    #[debug(skip)]
     pub s_mid: [i16; 2],
+    #[debug(skip)]
     pub s_side: [i16; 2],
 }

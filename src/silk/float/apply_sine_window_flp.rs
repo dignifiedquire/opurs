@@ -7,9 +7,12 @@ use std::{array, f32::consts::PI, iter};
 const MAX_LENGTH: usize = 96;
 
 /// Half of a sine window, for any number of signals.
+#[derive(derive_more::Debug)]
 pub(super) struct SineSlope {
     /// Each sample is multiplied by one of these first.
+    #[debug(skip)]
     scales: [f32; MAX_LENGTH],
+    #[debug(skip)]
     sines: [f32; MAX_LENGTH],
     length: usize,
 }

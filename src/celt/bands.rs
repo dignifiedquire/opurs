@@ -59,6 +59,7 @@ pub const BAND_ENCODE_SCRATCH_LEN: usize =
 /// Band encoding/decoding context.
 ///
 /// Upstream C: celt/bands.c:struct BandCtx
+#[derive(derive_more::Debug)]
 struct BandCtx<'a, 'b> {
     encode: i32,
     resynth: i32,
@@ -68,6 +69,7 @@ struct BandCtx<'a, 'b> {
     spread: i32,
     tf_change: i32,
     remaining_bits: i32,
+    #[debug(skip)]
     band_e: &'a [f32],
     seed: u32,
     arch: Arch,
@@ -75,8 +77,10 @@ struct BandCtx<'a, 'b> {
     disable_inv: i32,
     avoid_split_noise: i32,
     /// Scratch for the pulses of a partition, or for reordering the bins of a band.
+    #[debug(skip)]
     scratch: &'b mut [f32],
     /// Scratch for the PVQ searches, present only when encoding.
+    #[debug(skip)]
     search_scratch: Option<&'b mut [f32]>,
     #[cfg(feature = "qext")]
     ext_ec: &'b mut EcCtx<'a>,
@@ -94,7 +98,7 @@ struct BandCtx<'a, 'b> {
     _lifetime: PhantomData<&'b mut ()>,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 struct BandCtxSnapshot {
     encode: i32,
     resynth: i32,
@@ -170,7 +174,7 @@ impl BandCtx<'_, '_> {
 }
 
 /// Upstream C: celt/bands.c:struct SplitCtx
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 struct SplitCtx {
     inv: i32,
     imid: i32,
@@ -1998,14 +2002,22 @@ fn special_hybrid_folding(
 }
 
 /// Copies of a band, kept while the encoder tries both roundings of theta.
+#[derive(derive_more::Debug)]
 struct ThetaRdoScratch<'a> {
+    #[debug(skip)]
     x: &'a mut [f32],
+    #[debug(skip)]
     y: &'a mut [f32],
+    #[debug(skip)]
     x2: &'a mut [f32],
+    #[debug(skip)]
     y2: &'a mut [f32],
+    #[debug(skip)]
     norm2: &'a mut [f32],
+    #[debug(skip)]
     bytes: &'a mut [u8],
     #[cfg(feature = "qext")]
+    #[debug(skip)]
     ext_bytes: &'a mut [u8],
 }
 

@@ -2,9 +2,9 @@
 //!
 //! Upstream C: `src/opus_encoder.c`
 
+use std::mem;
 #[cfg(feature = "dred")]
 use std::slice;
-use std::{fmt, mem};
 
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
@@ -67,7 +67,7 @@ use crate::{
     },
 };
 
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 /// A codec state compressing mono or stereo audio into Opus packets.
 ///
@@ -119,6 +119,7 @@ pub struct Encoder {
     pub(crate) hybrid_stereo_width_q14: i16,
     pub(crate) variable_hp_smth2_q15: i32,
     pub(crate) prev_hb_gain: f32,
+    #[debug(skip)]
     pub(crate) hp_mem: [f32; 4],
     pub(crate) mode: Mode,
     pub(crate) prev_mode: Option<Mode>,
@@ -132,9 +133,11 @@ pub struct Encoder {
     pub(crate) in_dtx: bool,
     /// Energy mask for surround encoding (set by multistream encoder).
     /// `energy_masking_len == 0` means no mask is active.
+    #[debug(skip)]
     pub(crate) energy_masking: [f32; 2 * 21],
     pub(crate) energy_masking_len: usize,
     pub(crate) width_mem: StereoWidthState,
+    #[debug(skip)]
     pub(crate) delay_buffer: [f32; 1920],
     pub(crate) detected_bandwidth: Option<Bandwidth>,
     pub(crate) nb_no_activity_ms_q1: i32,
@@ -142,6 +145,7 @@ pub struct Encoder {
     pub(crate) nonfinal_frame: bool,
     pub(crate) range_final: u32,
     #[cfg(feature = "dred")]
+    #[debug(skip)]
     pub(crate) dred_encoder: DREDEnc,
     #[cfg(feature = "dred")]
     pub(crate) dred_duration: i32,
@@ -156,33 +160,30 @@ pub struct Encoder {
     /// Activity memory for DRED encoder (2.5ms resolution).
     /// Size: DRED_MAX_FRAMES * 4 = 416 bytes.
     #[cfg(feature = "dred")]
+    #[debug(skip)]
     pub(crate) activity_mem: [u8; DRED_MAX_FRAMES * 4],
     #[cfg(feature = "qext")]
     pub(crate) enable_qext: bool,
     /// The input of an integer encode call, converted to float.
+    #[debug(skip)]
     pcm_in: Vec<f32>,
     /// The delayed and filtered input of a single frame.
+    #[debug(skip)]
     pcm_buf: Vec<f32>,
     /// The start of the delay buffer, kept for the CELT prefill.
+    #[debug(skip)]
     tmp_prefill: Vec<f32>,
     /// The frames of a packet coded as several frames.
+    #[debug(skip)]
     tmp_data: Vec<u8>,
     /// The repacketizer merging those frames.
+    #[debug(skip)]
     rp: Repacketizer,
     /// The repacketizer padding the packet of a single frame, with room for the largest one.
+    #[debug(skip)]
     pad_rp: Repacketizer,
 }
-
-impl fmt::Debug for Encoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Encoder")
-            .field("sample_rate", &self.sample_rate())
-            .field("channels", &self.channels)
-            .field("application", &self.application)
-            .finish_non_exhaustive()
-    }
-}
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 #[repr(C)]
 /// Helper state for stereo width tracking during analysis.
 ///
@@ -3523,15 +3524,22 @@ mod tests {
     use crate::celt::bands::celt_lcg_rand;
 
     #[test]
-    fn debug_output_holds_no_samples() {
+    fn debug_output_holds_no_buffers() {
         let mut encoder =
             Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
         encoder.encode(&[12_345; 960], &mut [0; 1500]).unwrap();
+        let output = format!("{encoder:?}");
+        let longest_list = output
+            .split('[')
+            .map(|rest| {
+                rest.split([',', ']'])
+                    .take_while(|item| item.trim().parse::<f64>().is_ok())
+                    .count()
+            })
+            .max();
 
-        assert_eq!(
-            format!("{encoder:?}"),
-            "Encoder { sample_rate: Hz48000, channels: Mono, application: Audio, .. }"
-        );
+        assert!(output.starts_with("Encoder { "));
+        assert!(longest_list <= Some(20), "{output}");
     }
 
     #[test]

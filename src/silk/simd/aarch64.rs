@@ -423,15 +423,22 @@ const NEON_MAX_DEL_DEC_STATES: usize = 4;
 
 /// SoA delayed-decision state for up to 4 states processed in parallel via NEON.
 /// Each `[i32; 4]` holds one value per state and is loaded/stored as `int32x4_t`.
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C, align(16))]
 struct NeonDelDecStates {
+    #[debug(skip)]
     s_lpc_q14: [[i32; NEON_MAX_DEL_DEC_STATES]; MAX_SUB_FRAME_LENGTH + NSQ_LPC_BUF_LENGTH],
+    #[debug(skip)]
     rand_state: [[i32; NEON_MAX_DEL_DEC_STATES]; DECISION_DELAY as usize],
+    #[debug(skip)]
     q_q10: [[i32; NEON_MAX_DEL_DEC_STATES]; DECISION_DELAY as usize],
+    #[debug(skip)]
     xq_q14: [[i32; NEON_MAX_DEL_DEC_STATES]; DECISION_DELAY as usize],
+    #[debug(skip)]
     pred_q15: [[i32; NEON_MAX_DEL_DEC_STATES]; DECISION_DELAY as usize],
+    #[debug(skip)]
     shape_q14: [[i32; NEON_MAX_DEL_DEC_STATES]; DECISION_DELAY as usize],
+    #[debug(skip)]
     s_ar2_q14: [[i32; NEON_MAX_DEL_DEC_STATES]; MAX_SHAPE_LPC_ORDER as usize],
     lf_ar_q14: [i32; NEON_MAX_DEL_DEC_STATES],
     diff_q14: [i32; NEON_MAX_DEL_DEC_STATES],
@@ -441,6 +448,7 @@ struct NeonDelDecStates {
     /// For each state, the lane its history has in every delayed sample.
     ///
     /// The delayed samples stay in place when a state is replaced, and only these change.
+    #[debug(skip)]
     origins: [[u8; DECISION_DELAY as usize]; NEON_MAX_DEL_DEC_STATES],
 }
 
@@ -466,7 +474,7 @@ impl NeonDelDecStates {
 }
 
 /// Per-sample candidate state for quantization decisions.
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 #[repr(C, align(16))]
 struct NeonSampleState {
     q_q10: [i32; NEON_MAX_DEL_DEC_STATES],
