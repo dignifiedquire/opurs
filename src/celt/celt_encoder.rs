@@ -56,7 +56,7 @@ use crate::{
     enums::Bitrate,
     error::Error,
     opus::{analysis::AnalysisInfo, opus_defines::OPUS_BITRATE_MAX},
-    silk::macros::EC_CLZ0,
+    silk::fixed_point::EC_CLZ0,
 };
 
 ///

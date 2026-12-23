@@ -5,17 +5,14 @@
 use crate::{
     arch::Arch,
     silk::{
-        define::{
+        constants::{
             DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_LPC_ORDER,
             MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
         },
-        inlines::{silk_div32_varq, silk_inverse32_varq},
-        lpc_analysis_filter::silk_lpc_analysis_filter,
-        macros::silk_smlawb,
-        nsq::silk_noise_shape_quantizer_short_prediction,
-        sigproc_fix::silk_rand,
-        structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
-        tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
+        fixed_point::{silk_div32_varq, silk_inverse32_varq, silk_rand, silk_smlawb},
+        indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+        lpc::silk_lpc_analysis_filter,
+        nsq::{NsqConfig, silk_noise_shape_quantizer_short_prediction, silk_nsq_state},
     },
 };
 

@@ -55,14 +55,12 @@ use crate::{
         repacketizer::{Fill, Repacketizer},
     },
     silk::{
-        define::{
+        constants::{
             DTX_ACTIVITY_THRESHOLD, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
             TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION,
         },
-        enc_api::{silk_EncControlStruct, silk_encode_api, silk_init_encoder_api},
-        float::structs_flp::silk_encoder,
-        lin2log::silk_lin2log,
-        log2lin::silk_log2lin,
+        encoder::{silk_EncControlStruct, silk_encode_api, silk_encoder, silk_init_encoder_api},
+        fixed_point::{silk_lin2log, silk_log2lin},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
     },
 };
@@ -1558,7 +1556,7 @@ fn estimate_dred_bitrate(
 /// Upstream C: src/opus_encoder.c:compute_dred_bitrate
 #[cfg(feature = "dred")]
 fn compute_dred_bitrate(st: &mut Encoder, bitrate_bps: i32, frame_size: i32) -> i32 {
-    use crate::silk::macros::EC_CLZ0;
+    use crate::silk::fixed_point::EC_CLZ0;
 
     let bitrate_offset: i32;
     let mut dred_frac: f32;

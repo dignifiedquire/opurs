@@ -13,7 +13,7 @@ use crate::{
     celt::entcode::{
         EC_CODE_BITS, EC_CODE_BOT, EC_CODE_SHIFT, EC_CODE_TOP, EC_SYM_BITS, EC_SYM_MAX,
     },
-    silk::macros::EC_CLZ0,
+    silk::fixed_point::EC_CLZ0,
 };
 
 /// Upstream C: celt/entenc.c:ec_write_byte

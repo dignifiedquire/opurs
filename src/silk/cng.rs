@@ -3,16 +3,44 @@
 //! Upstream C: `silk/CNG.c`
 
 use crate::silk::{
-    define::{
+    constants::{
         CNG_BUF_MASK_MAX, CNG_GAIN_SMTH_Q16, CNG_GAIN_SMTH_THRESHOLD_Q16, CNG_NLSF_SMTH_Q16,
         MAX_FRAME_LENGTH, MAX_LPC_ORDER, TYPE_NO_VOICE_ACTIVITY,
     },
-    inlines::silk_sqrt_approx,
-    macros::{silk_smlawb, silk_smulwb, silk_smulww},
-    nlsf2a::silk_nlsf2a,
-    sigproc_fix::{silk_lshift_sat32, silk_rand, silk_rshift_round, silk_sat16, silk_smultt},
-    structs::{silk_CNG_struct, silk_decoder_control, silk_decoder_state},
+    decoder_state::{silk_decoder_control, silk_decoder_state},
+    fixed_point::{
+        silk_lshift_sat32, silk_rand, silk_rshift_round, silk_sat16, silk_smlawb, silk_smultt,
+        silk_smulwb, silk_smulww, silk_sqrt_approx,
+    },
+    nlsf::silk_nlsf2a,
 };
+
+#[derive(Copy, Clone, derive_more::Debug)]
+#[repr(C)]
+pub(crate) struct silk_CNG_struct {
+    #[debug(skip)]
+    pub cng_exc_buf_q14: [i32; MAX_FRAME_LENGTH],
+    #[debug(skip)]
+    pub cng_smth_nlsf_q15: [i16; MAX_LPC_ORDER],
+    #[debug(skip)]
+    pub cng_synth_state: [i32; MAX_LPC_ORDER],
+    pub cng_smth_gain_q16: i32,
+    pub rand_seed: i32,
+    pub fs_k_hz: i32,
+}
+
+impl Default for silk_CNG_struct {
+    fn default() -> Self {
+        Self {
+            cng_exc_buf_q14: [0; 320],
+            cng_smth_nlsf_q15: [0; 16],
+            cng_synth_state: [0; 16],
+            cng_smth_gain_q16: 0,
+            rand_seed: 0,
+            fs_k_hz: 0,
+        }
+    }
+}
 
 /// Generates excitation for CNG LPC synthesis
 ///

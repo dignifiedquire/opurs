@@ -4,13 +4,13 @@
 
 use std::{array, iter};
 
-use super::{
-    ar2::silk_resampler_private_ar2,
-    rom::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
-};
 use crate::silk::{
-    resampler::{RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams, SILK_RESAMPLER_MAX_FIR_ORDER},
-    sigproc_fix::{silk_rshift_round, silk_sat16},
+    fixed_point::{silk_rshift_round, silk_sat16},
+    resampler::{
+        RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams, SILK_RESAMPLER_MAX_FIR_ORDER,
+        decimate::silk_resampler_private_ar2,
+        tables::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
+    },
 };
 
 /// The most fractions a filter of the first order interpolates between.

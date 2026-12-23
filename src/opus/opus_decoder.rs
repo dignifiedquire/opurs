@@ -41,7 +41,7 @@ use crate::{
         opus_packet_get_nb_samples_raw, opus_packet_get_samples_per_frame, opus_packet_parse_impl,
         opus_pcm_soft_clip_impl,
     },
-    silk::dec_api::{
+    silk::decoder::{
         silk_DecControlStruct, silk_decode, silk_decoder, silk_init_decoder, silk_reset_decoder,
     },
 };

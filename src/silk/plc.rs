@@ -4,39 +4,71 @@
 
 use std::cmp;
 
-use crate::arch::Arch;
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::double_to_int;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
+#[cfg(not(feature = "simd"))]
+use crate::silk::lpc::silk_lpc_inverse_pred_gain_c;
+#[cfg(feature = "simd")]
+use crate::silk::simd::silk_lpc_inverse_pred_gain;
+use crate::{
+    arch::Arch,
+    silk::{
+        constants::{
+            LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED,
+        },
+        decoder_state::{silk_decoder_control, silk_decoder_state},
+        energy::silk_sum_sqr_shift,
+        fixed_point::{
+            SILK_FIX_CONST, silk_clz32, silk_inverse32_varq, silk_lshift_sat32, silk_rand,
+            silk_rshift_round, silk_sat16, silk_smlawb, silk_smulbb, silk_smulww, silk_sqrt_approx,
+        },
+        lpc::{silk_bwexpander, silk_lpc_analysis_filter},
+    },
+};
+
 // const BWE_COEF: f64 = 0.99;
 
 /// 0.7 in Q14
 const V_PITCH_GAIN_START_MIN_Q14: i32 = 11469;
+
 /// 0.95 in Q14
 const V_PITCH_GAIN_START_MAX_Q14: i32 = 15565;
-
-pub(crate) const RAND_BUF_MASK: i32 = RAND_BUF_SIZE - 1;
-pub(crate) const RAND_BUF_SIZE: i32 = 128;
-#[cfg(not(feature = "simd"))]
-use crate::silk::lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c;
-#[cfg(feature = "simd")]
-use crate::silk::simd::silk_lpc_inverse_pred_gain;
-use crate::silk::{
-    bwexpander::silk_bwexpander,
-    define::{LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED},
-    inlines::{silk_inverse32_varq, silk_sqrt_approx},
-    lpc_analysis_filter::silk_lpc_analysis_filter,
-    macros::{silk_clz32, silk_smlawb, silk_smulbb, silk_smulww},
-    sigproc_fix::{SILK_FIX_CONST, silk_lshift_sat32, silk_rand, silk_rshift_round, silk_sat16},
-    structs::{silk_decoder_control, silk_decoder_state},
-    sum_sqr_shift::silk_sum_sqr_shift,
-};
-
-pub(crate) const NB_ATT: i32 = 2;
+const RAND_BUF_MASK: i32 = RAND_BUF_SIZE - 1;
+const RAND_BUF_SIZE: i32 = 128;
+const NB_ATT: i32 = 2;
 const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
 const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
+
+/// Struct for Packet Loss Concealment
+#[derive(Copy, Clone, derive_more::Debug, Default)]
+#[repr(C)]
+pub(crate) struct silk_PLC_struct {
+    /// Pitch lag to use for voiced concealment
+    pub pitch_l_q8: i32,
+    /// LTP coeficients to use for voiced concealment
+    #[debug(skip)]
+    pub ltpcoef_q14: [i16; LTP_ORDER],
+    #[debug(skip)]
+    pub prev_lpc_q12: [i16; MAX_LPC_ORDER],
+    /// Was previous frame lost
+    pub last_frame_lost: i32,
+    /// seed for unvoiced signal generation
+    pub rand_seed: i32,
+    /// Scaling of unvoiced random signal
+    pub rand_scale_q14: i16,
+    pub conc_energy: i32,
+    pub conc_energy_shift: i32,
+    pub prev_ltp_scale_q14: i16,
+    pub prev_gain_q16: [i32; 2],
+    pub fs_k_hz: i32,
+    pub nb_subfr: i32,
+    pub subfr_length: i32,
+    /// Whether Deep PLC is enabled (complexity >= 5)
+    pub enable_deep_plc: bool,
+}
 
 /// Upstream C: silk/PLC.c:silk_PLC_Reset
 pub(crate) fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {

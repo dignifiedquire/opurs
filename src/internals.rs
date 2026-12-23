@@ -127,22 +127,21 @@ pub use crate::{
         repacketizer::opus_packet_pad_impl,
     },
     silk::{
+        energy::silk_inner_prod_aligned_scale,
+        fixed_point::SILK_MAX_ORDER_LPC,
         float::{
-            burg_modified_flp::silk_burg_modified_flp,
-            corr_matrix_flp::{silk_corr_matrix_flp, silk_corr_vector_flp},
-            energy_flp::silk_energy_flp,
-            inner_product_flp::{silk_inner_product_flp, silk_inner_product_flp_scalar},
+            lpc::silk_burg_modified_flp,
+            ltp::{silk_corr_matrix_flp, silk_corr_vector_flp},
+            math::{silk_energy_flp, silk_inner_product_flp, silk_inner_product_flp_scalar},
         },
-        inner_prod_aligned::silk_inner_prod_aligned_scale,
-        lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c,
+        lpc::silk_lpc_inverse_pred_gain_c,
+        ltp::{SilkVqWmatEcParams, SilkVqWmatEcResult, silk_vq_wmat_ec_c},
         nsq::{
             silk_noise_shape_quantizer_short_prediction,
             silk_noise_shape_quantizer_short_prediction_c, silk_nsq_noise_shape_feedback_loop,
             silk_nsq_noise_shape_feedback_loop_c,
         },
-        sigproc_fix::SILK_MAX_ORDER_LPC,
         vad::silk_vad_energy_scalar,
-        vq_wmat_ec::{SilkVqWmatEcParams, SilkVqWmatEcResult, silk_vq_wmat_ec_c},
     },
 };
 
@@ -196,11 +195,12 @@ pub mod hot_functions {
             opus_encoder::{dc_reject, hp_cutoff},
         },
         silk::{
-            float::warped_autocorrelation_flp::silk_warped_autocorrelation_flp,
-            lpc_analysis_filter::silk_lpc_analysis_filter,
+            float::noise_shaping::silk_warped_autocorrelation_flp,
+            indices::SideInfoIndices,
+            lpc::silk_lpc_analysis_filter,
+            nsq::{NsqConfig, silk_nsq_state},
             nsq_del_dec::silk_nsq_del_dec,
             resampler::{ResamplerState, silk_resampler, silk_resampler_init},
-            structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
         },
     };
 

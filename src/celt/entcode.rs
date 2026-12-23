@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::silk::macros::EC_CLZ0;
+use crate::silk::fixed_point::EC_CLZ0;
 
 /// Upstream C: celt/entcode.h
 pub(crate) const EC_SYM_BITS: i32 = 8;

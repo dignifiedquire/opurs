@@ -2,6 +2,75 @@
 //!
 //! Upstream C: `silk/NSQ.c`
 
+use crate::{
+    arch::Arch,
+    silk::{
+        constants::{
+            HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
+            TYPE_VOICED,
+        },
+        fixed_point::{silk_div32_varq, silk_inverse32_varq, silk_rand},
+        indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+        lpc::silk_lpc_analysis_filter,
+    },
+};
+
+/// Read-only config fields needed by the NSQ quantization pipeline.
+/// Extracted from `silk_encoder_state` to avoid borrow conflicts when
+/// the caller also needs mutable access to `indices`, `s_nsq`, and `pulses`.
+#[derive(Copy, Clone, Debug)]
+pub struct NsqConfig {
+    pub nb_subfr: usize,
+    pub frame_length: usize,
+    pub subfr_length: usize,
+    pub ltp_mem_length: usize,
+    pub predict_lpcorder: i32,
+    pub shaping_lpcorder: i32,
+    pub n_states_delayed_decision: i32,
+    pub warping_q16: i32,
+    pub arch: Arch,
+}
+
+#[derive(Copy, Clone, derive_more::Debug)]
+#[repr(C)]
+pub struct silk_nsq_state {
+    #[debug(skip)]
+    pub xq: [i16; 640],
+    #[debug(skip)]
+    pub s_ltp_shp_q14: [i32; 640],
+    #[debug(skip)]
+    pub s_lpc_q14: [i32; 96],
+    #[debug(skip)]
+    pub s_ar2_q14: [i32; 24],
+    pub s_lf_ar_shp_q14: i32,
+    pub s_diff_shp_q14: i32,
+    pub lag_prev: i32,
+    pub s_ltp_buf_idx: i32,
+    pub s_ltp_shp_buf_idx: i32,
+    pub rand_seed: i32,
+    pub prev_gain_q16: i32,
+    pub rewhite_flag: i32,
+}
+
+impl Default for silk_nsq_state {
+    fn default() -> Self {
+        Self {
+            xq: [0; 640],
+            s_ltp_shp_q14: [0; 640],
+            s_lpc_q14: [0; 96],
+            s_ar2_q14: [0; 24],
+            s_lf_ar_shp_q14: 0,
+            s_diff_shp_q14: 0,
+            lag_prev: 0,
+            s_ltp_buf_idx: 0,
+            s_ltp_shp_buf_idx: 0,
+            rand_seed: 0,
+            prev_gain_q16: 0,
+            rewhite_flag: 0,
+        }
+    }
+}
+
 ///
 /// Short-term prediction using LPC coefficients. `buf32` is indexed as
 /// `buf32[pos], buf32[pos-1], ..., buf32[pos-order+1]` and `coef16` has
@@ -131,21 +200,6 @@ pub fn silk_nsq_noise_shape_feedback_loop(
 ) -> i32 {
     silk_nsq_noise_shape_feedback_loop_c(data0, data1, coef, order)
 }
-
-use crate::{
-    arch::Arch,
-    silk::{
-        define::{
-            HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
-            TYPE_VOICED,
-        },
-        inlines::{silk_div32_varq, silk_inverse32_varq},
-        lpc_analysis_filter::silk_lpc_analysis_filter,
-        sigproc_fix::silk_rand,
-        structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
-        tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
-    },
-};
 
 /// Upstream C: silk/NSQ.c:silk_NSQ_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]

@@ -4,35 +4,38 @@
 
 #![forbid(unsafe_code)]
 
-mod ar2;
+mod decimate;
 mod down_fir;
 mod iir_fir;
-mod rom;
-mod up2_hq;
-
-mod down2;
-mod down2_3;
+mod tables;
 
 use std::cmp::Ordering;
 
-use down_fir::{
-    DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState, silk_resampler_private_down_fir,
+pub(crate) use crate::silk::resampler::decimate::{silk_resampler_down2, silk_resampler_down2_3};
+use crate::silk::resampler::{
+    down_fir::{
+        DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState,
+        silk_resampler_private_down_fir,
+    },
+    iir_fir::{
+        IirFirBuffer, ResamplerIirFirState, ResamplerUp2HqState, silk_resampler_private_iir_fir,
+        silk_resampler_private_up2_hq,
+    },
+    tables::{
+        RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
+        SILK_RESAMPLER_1_2_COEFS, SILK_RESAMPLER_1_3_COEFS, SILK_RESAMPLER_1_4_COEFS,
+        SILK_RESAMPLER_1_6_COEFS, SILK_RESAMPLER_2_3_COEFS, SILK_RESAMPLER_3_4_COEFS,
+    },
 };
-pub(crate) use down2::silk_resampler_down2;
-pub(crate) use down2_3::silk_resampler_down2_3;
-use iir_fir::{IirFirBuffer, ResamplerIirFirState, silk_resampler_private_iir_fir};
-use rom::{
-    RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2,
-    SILK_RESAMPLER_1_2_COEFS, SILK_RESAMPLER_1_3_COEFS, SILK_RESAMPLER_1_4_COEFS,
-    SILK_RESAMPLER_1_6_COEFS, SILK_RESAMPLER_2_3_COEFS, SILK_RESAMPLER_3_4_COEFS,
-};
-use up2_hq::{ResamplerUp2HqState, silk_resampler_private_up2_hq};
 
 const RESAMPLER_MAX_BATCH_SIZE_MS: i32 = 10;
+
 #[cfg(feature = "qext")]
 const RESAMPLER_MAX_FS_KHZ: usize = 96;
+
 #[cfg(not(feature = "qext"))]
 const RESAMPLER_MAX_FS_KHZ: usize = 48;
+
 pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
     RESAMPLER_MAX_BATCH_SIZE_MS as usize * RESAMPLER_MAX_FS_KHZ;
 
@@ -65,6 +68,7 @@ const DELAY_MATRIX_ENC: [[i8; 3]; 6] = [
     /* 48 */   [ 18, 10, 12 ],
     /* 96 */   [  0,  0, 44 ],
 ];
+
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
 const DELAY_MATRIX_ENC: [[i8; 3]; 5] = [
@@ -75,6 +79,7 @@ const DELAY_MATRIX_ENC: [[i8; 3]; 5] = [
     /* 24 */   [  0,  2,  6 ],
     /* 48 */   [ 18, 10, 12 ],
 ];
+
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
 const DELAY_MATRIX_DEC: [[i8; 6]; 3] = [
@@ -83,6 +88,7 @@ const DELAY_MATRIX_DEC: [[i8; 6]; 3] = [
     /* 12 */   [  0,  9,  4,  7,  4,  4 ],
     /* 16 */   [  0,  3, 12,  7,  7,  7 ],
 ];
+
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
 const DELAY_MATRIX_DEC: [[i8; 5]; 3] = [
@@ -91,6 +97,9 @@ const DELAY_MATRIX_DEC: [[i8; 5]; 3] = [
     /* 12 */   [  0,  9,  4,  7,  4 ],
     /* 16 */   [  0,  3, 12,  7,  7 ],
 ];
+
+pub(crate) const SILK_RESAMPLER_MAX_FIR_ORDER: usize = 36;
+const SILK_RESAMPLER_INVALID: i32 = -1;
 
 /* Simple way to make [8000, 12000, 16000, 24000, 48000, (96000)] into table IDs. */
 fn rate_id(r: i32) -> Option<usize> {
@@ -105,9 +114,6 @@ fn rate_id(r: i32) -> Option<usize> {
         _ => return None,
     })
 }
-
-pub(crate) const SILK_RESAMPLER_MAX_FIR_ORDER: usize = 36;
-const SILK_RESAMPLER_INVALID: i32 = -1;
 
 #[derive(Copy, Clone, derive_more::Debug)]
 pub struct ResamplerState {

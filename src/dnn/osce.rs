@@ -25,7 +25,7 @@ use crate::{
         },
         weights::WeightArray,
     },
-    silk::structs::{silk_decoder_control, silk_decoder_state},
+    silk::decoder_state::{silk_decoder_control, silk_decoder_state},
 };
 
 pub(crate) mod bbwenet;
