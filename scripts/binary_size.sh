@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Prints the stripped sizes of minimal opurs and libopus programs as a Markdown table, for
-# Cargo's default release settings with libopus at -O2, and for size-optimized settings with
-# libopus at -Os.
+# Cargo's default release settings with libopus as its autotools build it, at -O2, and for
+# size-optimized settings with libopus at -Os.
 
 cd "$(dirname "$0")/.."
 programs=(size_baseline size_opurs size_libopus size_opurs_decoder size_libopus_decoder)
@@ -11,14 +11,15 @@ programs=(size_baseline size_opurs size_libopus size_opurs_decoder size_libopus_
 measure() {
     local name=$1
     shift
-    local dir="target/binary-size-$name"
+    local dir="${CARGO_TARGET_DIR:-target}/binary-size-$name"
     local args=()
     for program in "${programs[@]}"; do
         args+=(--example "$program")
     done
     env "$@" CARGO_TARGET_DIR="$dir" CARGO_PROFILE_RELEASE_DEBUG=false \
-        CARGO_PROFILE_RELEASE_STRIP=true OPUS_SYS_STOCK_FLAGS=1 \
-        cargo build -q --release -p opurs-tools "${args[@]}"
+        CARGO_PROFILE_RELEASE_STRIP=true \
+        ./scripts/shipped_flags.sh autotools cargo build -q --release -p opurs-tools "${args[@]}"
+    dir="$dir/bench-autotools"
     local baseline
     baseline=$(wc -c < "$dir/release/examples/size_baseline")
     for program in "${programs[@]:1}"; do

@@ -38,10 +38,10 @@ fn get_sources(mk: &HashMap<String, Vec<String>>, var: &str) -> Vec<String> {
 // that overflows signed integers computes different results at other levels.
 const C_OPT_LEVEL: u32 = 3;
 
-// When set, the C library is built as upstream's autotools build is by default: -O2 and the
-// compiler's own C standard and floating-point contraction. gcc contracts only without a strict
-// standard such as c11. The output no longer matches Rust, so only the benchmarks use this build,
-// with a target directory of their own.
+// When set, the C library is built with -O2 and the compiler's own C standard, floating-point
+// contraction and frame pointers. gcc contracts only without a strict standard such as c11. The
+// output no longer matches Rust, so only the benchmarks use this build, with a target directory of
+// their own. scripts/shipped_flags.sh adds the flags of the builds people ship through `CFLAGS`.
 const STOCK_FLAGS_ENV: &str = "OPUS_SYS_STOCK_FLAGS";
 const STOCK_OPT_LEVEL: u32 = 2;
 
@@ -52,6 +52,10 @@ const FIXED_POINT_ENV: &str = "OPUS_SYS_FIXED_POINT";
 // This variable leaves out the custom modes API, as browsers and upstream's defaults do. C then has a
 // faster de-emphasis for stereo. The custom codec tests need the API, so only benchmarks use this.
 const NO_CUSTOM_MODES_ENV: &str = "OPUS_SYS_NO_CUSTOM_MODES";
+
+// This variable leaves out the AVX2 kernels, as Firefox does. C then selects SSE4.1 at most, so only
+// benchmarks use it.
+const NO_AVX2_ENV: &str = "OPUS_SYS_NO_AVX2";
 
 const OPUS_INCLUDES: &[&str] = &[
     ".",
@@ -89,7 +93,9 @@ const CONFIG_H: &str = r##"
 #define PACKAGE_URL ""
 #define PACKAGE_VERSION "1.6.1"
 #define STDC_HEADERS 1
+#ifndef USE_ALLOCA
 #define VAR_ARRAYS 1
+#endif
 
 /* M_PI is not guaranteed by strict -std=c11; upstream gets it from -std=gnu11.
    Provide it here so that nndsp.c's fallback (which has a float suffix bug)
@@ -200,11 +206,8 @@ fn build_opus() {
             } else {
                 supports_flags("-msse4.1")
             };
-            x86_may_have_avx2 = if probe_is_msvc {
-                true
-            } else {
-                supports_flags("-mavx -mfma -mavx2")
-            };
+            let no_avx2 = env::var_os(NO_AVX2_ENV).is_some();
+            x86_may_have_avx2 = !no_avx2 && (probe_is_msvc || supports_flags("-mavx -mfma -mavx2"));
 
             // SIMD sources with per-group compiler flags
             simd_groups.push((get_sources(&celt_sources_mk, "CELT_SOURCES_SSE"), "-msse"));
@@ -240,7 +243,7 @@ fn build_opus() {
                         "-mavx -mfma -mavx2",
                     ));
                 }
-            } else {
+            } else if !no_avx2 {
                 println!(
                     "cargo:warning=AVX/AVX2/FMA compile flags not supported; disabling x86 AVX2 MAY_HAVE paths"
                 );
@@ -493,7 +496,10 @@ fn build_opus() {
     // Disable FMA fusion and other FP trickery that Rust doesn't do.
     // Important for reproducible bit-exact output on FMA-capable CPUs (like Arm64).
     let compiler = build.get_compiler();
-    if !stock_flags {
+    if stock_flags {
+        // `cc` keeps frame pointers when Cargo's profile has debug info, as this workspace's does.
+        build.force_frame_pointer(false);
+    } else {
         build.std("c11");
         if compiler.is_like_clang() || compiler.is_like_gnu() {
             build.flag("-ffp-contract=off");
@@ -534,7 +540,9 @@ fn build_opus() {
 
         // Copy the same FP and platform flags
         let compiler = simd_build.get_compiler();
-        if !stock_flags {
+        if stock_flags {
+            simd_build.force_frame_pointer(false);
+        } else {
             simd_build.std("c11");
             if compiler.is_like_clang() || compiler.is_like_gnu() {
                 simd_build.flag("-ffp-contract=off");
@@ -626,6 +634,7 @@ fn build_opus() {
     println!("cargo:rerun-if-env-changed={STOCK_FLAGS_ENV}");
     println!("cargo:rerun-if-env-changed={FIXED_POINT_ENV}");
     println!("cargo:rerun-if-env-changed={NO_CUSTOM_MODES_ENV}");
+    println!("cargo:rerun-if-env-changed={NO_AVX2_ENV}");
 }
 
 fn main() {
