@@ -18,7 +18,7 @@ use crate::{
 
 pub(crate) const SPREAD_NONE: i32 = 0;
 
-pub(crate) const SPREAD_LIGHT: i32 = 1;
+const SPREAD_LIGHT: i32 = 1;
 
 pub const SPREAD_NORMAL: i32 = 2;
 

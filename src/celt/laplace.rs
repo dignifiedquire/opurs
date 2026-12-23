@@ -9,7 +9,7 @@ use crate::celt::range_coder::ec_enc_icdf16;
 use crate::celt::range_coder::{EcDec, EcEnc, ec_dec_update, ec_decode_bin, ec_encode_bin};
 
 /// Upstream C: celt/laplace.c
-pub(crate) const LAPLACE_LOG_MINP: i32 = 0;
+const LAPLACE_LOG_MINP: i32 = 0;
 /// Upstream C: celt/laplace.c
 pub const LAPLACE_MINP: i32 = (1) << LAPLACE_LOG_MINP;
 /// Upstream C: celt/laplace.c

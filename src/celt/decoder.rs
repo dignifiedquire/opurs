@@ -187,7 +187,7 @@ pub(crate) fn decoder_max_period(st: &OpusCustomDecoder) -> i32 {
 /// over memory.
 ///
 /// Upstream C: celt/celt_decoder.c:validate_celt_decoder
-pub(crate) fn validate_celt_decoder(st: &OpusCustomDecoder) {
+fn validate_celt_decoder(st: &OpusCustomDecoder) {
     #[cfg(feature = "qext")]
     debug_assert!(st.mode.fs == 48000 || st.mode.fs == 96000);
     #[cfg(not(feature = "qext"))]

@@ -10,37 +10,37 @@
 use crate::celt::math::{celt_udiv, ilog};
 
 /// Upstream C: celt/entcode.h
-pub(crate) const EC_SYM_BITS: i32 = 8;
+const EC_SYM_BITS: i32 = 8;
 
 /// Upstream C: celt/entcode.h
-pub(crate) const EC_CODE_BITS: i32 = 32;
+const EC_CODE_BITS: i32 = 32;
 
 /// Upstream C: celt/entcode.h
-pub(crate) const EC_SYM_MAX: u32 = (1_u32 << EC_SYM_BITS).wrapping_sub(1);
+const EC_SYM_MAX: u32 = (1_u32 << EC_SYM_BITS).wrapping_sub(1);
 
 /// Upstream C: celt/entcode.h
-pub(crate) const EC_CODE_SHIFT: i32 = EC_CODE_BITS - EC_SYM_BITS - 1;
+const EC_CODE_SHIFT: i32 = EC_CODE_BITS - EC_SYM_BITS - 1;
 
 /// Upstream C: celt/entcode.h
-pub(crate) const EC_CODE_TOP: u32 = 1_u32 << (EC_CODE_BITS - 1);
+const EC_CODE_TOP: u32 = 1_u32 << (EC_CODE_BITS - 1);
 
 /// Upstream C: celt/entcode.h
-pub(crate) const EC_CODE_BOT: u32 = EC_CODE_TOP >> EC_SYM_BITS;
+const EC_CODE_BOT: u32 = EC_CODE_TOP >> EC_SYM_BITS;
 
 /// Upstream C: celt/entcode.h
-pub(crate) const EC_CODE_EXTRA: i32 = (EC_CODE_BITS - 2) % EC_SYM_BITS + 1;
+const EC_CODE_EXTRA: i32 = (EC_CODE_BITS - 2) % EC_SYM_BITS + 1;
 
 /// Upstream C: celt/entcode.h:EC_UINT_BITS
-pub(crate) const EC_UINT_BITS: i32 = 8;
+const EC_UINT_BITS: i32 = 8;
 
 /// Upstream C: celt/entcode.h:EC_WINDOW_SIZE
-pub(crate) const EC_WINDOW_SIZE: i32 = size_of::<EcWindow>() as i32 * 8;
+const EC_WINDOW_SIZE: i32 = size_of::<EcWindow>() as i32 * 8;
 
 /// Upstream C: celt/entcode.h:BITRES
 pub(crate) const BITRES: i32 = 3;
 
 /// Upstream C: celt/entcode.h:ec_window
-pub(crate) type EcWindow = u32;
+type EcWindow = u32;
 
 /// Upstream C: celt/entcode.h:ec_ctx
 #[derive(derive_more::Debug)]

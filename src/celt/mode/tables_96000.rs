@@ -58,7 +58,7 @@ pub(crate) static QEXT_LOGN_180: [i16; 15] =
     [24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 21, 21, 21];
 
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-pub(crate) static WINDOW240: [f32; 240] = [
+static WINDOW240: [f32; 240] = [
     1.6821922e-05,
     0.00015139297,
     0.00042051200,
@@ -334,7 +334,7 @@ pub(crate) static QEXT_CACHE_CAPS50: [u8; 112] = [
 
 #[rustfmt::skip]
 #[allow(clippy::approx_constant, clippy::excessive_precision, reason = "keeps the C literals")]
-pub(crate) static FFT_TWIDDLES96000_1920: [KissTwiddleCpx; 960] = [
+static FFT_TWIDDLES96000_1920: [KissTwiddleCpx; 960] = [
     c!(1.0000000, -0.0000000), c!(0.99997858, -0.0065449380), c!(0.99991433, -0.013089596),
     c!(0.99980724, -0.019633692), c!(0.99965732, -0.026176948), c!(0.99946459, -0.032719083),
     c!(0.99922904, -0.039259816), c!(0.99895068, -0.045798867), c!(0.99862953, -0.052335956),
@@ -658,7 +658,7 @@ pub(crate) static FFT_TWIDDLES96000_1920: [KissTwiddleCpx; 960] = [
 ];
 
 #[rustfmt::skip]
-pub(crate) static FFT_BITREV960: [i16; 960] = [
+static FFT_BITREV960: [i16; 960] = [
     0, 192, 384, 576, 768, 64, 256, 448, 640, 832, 128, 320, 512, 704, 896,
     16, 208, 400, 592, 784, 80, 272, 464, 656, 848, 144, 336, 528, 720, 912,
     32, 224, 416, 608, 800, 96, 288, 480, 672, 864, 160, 352, 544, 736, 928,
@@ -801,7 +801,7 @@ static FFT_STATE96000_1920_3: KissFftState<'_> = KissFftState {
 
 #[rustfmt::skip]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-pub(crate) static MDCT_TWIDDLES1920: [&[f32]; 4] = [
+static MDCT_TWIDDLES1920: [&[f32]; 4] = [
     &[
         0.99999998, 0.99999831, 0.99999396, 0.99998693, 0.99997722,
         0.99996484, 0.99994978, 0.99993204, 0.99991163, 0.99988854,

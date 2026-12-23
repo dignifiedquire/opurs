@@ -341,7 +341,7 @@ pub(crate) fn comb_filter_inplace(
 /// Upstream C: celt/celt.c:comb_filter_qext
 #[cfg(feature = "qext")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn comb_filter_qext(
+fn comb_filter_qext(
     y: &mut [f32],
     y_start: usize,
     x: &[f32],

@@ -22,11 +22,11 @@ use crate::celt::{
     range_coder::{BITRES, EcCtx, ec_dec_bit_logp, ec_dec_uint, ec_enc_bit_logp, ec_enc_uint},
 };
 
-pub(crate) const FINE_OFFSET: i32 = 21;
+const FINE_OFFSET: i32 = 21;
 pub(crate) const MAX_FINE_BITS: i32 = 8;
 pub(crate) const QTHETA_OFFSET_TWOPHASE: i32 = 16;
 pub(crate) const QTHETA_OFFSET: i32 = 4;
-pub(crate) const ALLOC_STEPS: i32 = 6;
+const ALLOC_STEPS: i32 = 6;
 
 const LOG2_FRAC_TABLE: [u8; 24] = [
     0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37,

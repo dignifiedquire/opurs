@@ -48,7 +48,7 @@ pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
     reason = "keeps the C literals"
 )]
 #[must_use]
-pub(crate) fn celt_atan_norm(x: f32) -> f32 {
+fn celt_atan_norm(x: f32) -> f32 {
     const ATAN2_2_OVER_PI: f32 = 0.636619772367581f32;
     let x_sq = x * x;
 
