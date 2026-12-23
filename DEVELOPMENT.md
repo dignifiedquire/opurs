@@ -93,23 +93,21 @@ cargo bench -p opurs-tools --bench projection  # Projection encode/decode
 `hot_functions` times the functions that dominate real encodes and decodes, in Rust and in C, on inputs from the test vectors. It first checks that both return the same output. One function takes a few seconds, and the whole file about a minute.
 
 ```bash
-# Build C as Chromium does
-export CC=clang OPUS_SYS_STOCK_FLAGS=1 OPUS_SYS_NO_CUSTOM_MODES=1 CFLAGS="-O3 -ffp-contract=off"
-export CARGO_TARGET_DIR="$PWD/target/bench-chromium"
-
 # 1. Time one function, before and after a change. On Linux, prefix it with `taskset -c 2`
-cargo bench -p opurs-tools --features hot-functions --bench hot_functions -- pitch_downsample
+./scripts/shipped_flags.sh chromium cargo bench -p opurs-tools --features hot-functions --bench hot_functions -- pitch_downsample
 
 # 2. Compare the Rust and C assembly
 ./scripts/compare_asm.sh pitch_downsample | less
 
 # 3. Count the instructions of a whole encode on Linux, in Rust and in C
-cargo build --release -p opurs-tools --bin opus_demo
-perf stat -e instructions:u "$CARGO_TARGET_DIR/release/opus_demo" \
+./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin opus_demo
+perf stat -e instructions:u target/bench-chromium/release/opus_demo \
   enc audio 48000 2 64000 opus_newvectors/testvector01.dec /dev/null
-perf stat -e instructions:u "$CARGO_TARGET_DIR/release/opus_demo" --backend c \
+perf stat -e instructions:u target/bench-chromium/release/opus_demo --backend c \
   enc audio 48000 2 64000 opus_newvectors/testvector01.dec /dev/null
 ```
+
+`shipped_flags.sh` runs a command that builds libopus with the compiler flags of Chromium, Firefox, a Linux distribution, Homebrew or CMake, and lists them all. Each build has its own target directory.
 
 Instruction counts repeat to about 0.01 percent, so they show changes that a timing hides. When a function is inlined everywhere, the script lists the callers that contain it.
 
