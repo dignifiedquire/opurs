@@ -138,23 +138,19 @@ impl Arch {
 
     // -- aarch64 helpers --
 
-    /// True for NEON or higher (ARM/aarch64).
-    #[cfg(any(target_arch = "aarch64", target_arch = "arm"))]
+    /// True for NEON or higher (aarch64).
+    #[cfg(target_arch = "aarch64")]
     #[inline]
     #[must_use]
     pub fn has_neon(self) -> bool {
-        #[cfg(target_arch = "aarch64")]
-        {
-            matches!(self, Self::Neon | Self::DotProd)
-        }
-        #[cfg(target_arch = "arm")]
-        {
-            matches!(self, Self::Neon)
-        }
+        matches!(self, Self::Neon | Self::DotProd)
     }
 
     /// True for DOTPROD (aarch64).
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(all(
+        target_arch = "aarch64",
+        any(feature = "deep-plc", feature = "internals")
+    ))]
     #[inline]
     #[must_use]
     pub fn has_dotprod(self) -> bool {
