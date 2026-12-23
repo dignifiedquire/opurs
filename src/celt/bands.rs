@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `celt/bands.c`
 
-#[cfg(not(feature = "qext"))]
-use core::marker::PhantomData;
 use std::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
 
 #[cfg(feature = "qext")]
@@ -89,8 +87,6 @@ struct BandCtx<'a, 'b> {
     ext_b: i32,
     #[cfg(feature = "qext")]
     cap: &'b [i32],
-    #[cfg(not(feature = "qext"))]
-    _lifetime: PhantomData<&'b mut ()>,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -1044,12 +1040,10 @@ fn quant_band_n1(
     ctx: &mut BandCtx<'_, '_>,
     x: &mut [f32],
     y: Option<&mut [f32]>,
-    mut _b: i32,
     lowband_out: Option<&mut [f32]>,
     ec: &mut EcCtx<'_>,
 ) -> u32 {
     let encode = ctx.encode;
-    let _stereo = if y.is_some() { 1 } else { 0 };
     // c=0: process x
     {
         let mut sign: i32 = 0;
@@ -1061,7 +1055,6 @@ fn quant_band_n1(
                 sign = ec_dec_bits(ec, 1) as i32;
             }
             ctx.remaining_bits -= (1) << BITRES;
-            _b -= (1) << BITRES;
         }
         if ctx.resynth != 0 {
             x[0] = if sign != 0 { -1.0 } else { 1.0 };
@@ -1078,7 +1071,6 @@ fn quant_band_n1(
                 sign = ec_dec_bits(ec, 1) as i32;
             }
             ctx.remaining_bits -= (1) << BITRES;
-            _b -= (1) << BITRES;
         }
         if ctx.resynth != 0 {
             yv[0] = if sign != 0 { -1.0 } else { 1.0 };
@@ -1547,7 +1539,7 @@ fn quant_band(
     n_b = celt_udiv(n_b as u32, blocks as u32) as i32;
     if n == 1 {
         let y_opt: Option<&mut [f32]> = None;
-        return quant_band_n1(ctx, &mut x[..1], y_opt, b, lowband_out, ec);
+        return quant_band_n1(ctx, &mut x[..1], y_opt, lowband_out, ec);
     }
     if tf_change > 0 {
         recombine = tf_change;
@@ -1708,7 +1700,7 @@ fn quant_band_stereo(
     let orig_fill = fill;
     let encode = ctx.encode;
     if n == 1 {
-        return quant_band_n1(ctx, &mut x[..1], Some(&mut y[..1]), b, lowband_out, ec);
+        return quant_band_n1(ctx, &mut x[..1], Some(&mut y[..1]), lowband_out, ec);
     }
     // When one stereo channel has near-zero energy, copy the other channel's data
     // to avoid numerical issues in the stereo angle computation.
@@ -2194,8 +2186,6 @@ pub fn quant_all_bands<'a>(
         ext_b: 0,
         #[cfg(feature = "qext")]
         cap,
-        #[cfg(not(feature = "qext"))]
-        _lifetime: PhantomData,
     };
 
     for band in start_band..end_band {

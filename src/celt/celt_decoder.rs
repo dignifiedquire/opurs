@@ -603,7 +603,6 @@ fn celt_synthesis(
     lm: i32,
     downsample: i32,
     silence: i32,
-    _arch: Arch,
     #[cfg(feature = "qext")] qext_mode: Option<&OpusCustomMode>,
     #[cfg(feature = "qext")] qext_band_log_e: &[f32],
     #[cfg(feature = "qext")] mut qext_end: i32,
@@ -1005,7 +1004,6 @@ fn celt_decode_lost(
                 lm,
                 st.downsample,
                 0,
-                st.arch,
                 #[cfg(feature = "qext")]
                 None,
                 #[cfg(feature = "qext")]
@@ -2264,7 +2262,6 @@ fn celt_decode_body(
             lm,
             st.downsample,
             silence,
-            st.arch,
             #[cfg(feature = "qext")]
             qext_mode.as_ref(),
             #[cfg(feature = "qext")]

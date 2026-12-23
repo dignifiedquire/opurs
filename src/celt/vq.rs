@@ -688,13 +688,10 @@ pub(crate) fn alg_unquant(
     let mut ryy = decode_pulses(&mut iy[..n as usize], k, dec);
     #[cfg(not(feature = "qext"))]
     let ryy = decode_pulses(&mut iy[..n as usize], k, dec);
-    #[cfg(feature = "qext")]
-    let mut yy_shift: i32 = 0;
 
     #[cfg(feature = "qext")]
     {
         if n == 2 && extra_bits >= 2 {
-            yy_shift = 0.max(extra_bits - 7);
             let up = (1 << extra_bits) - 1;
             let refine = ec_dec_uint(ext_dec, up as u32) as i32 - (up - 1) / 2;
             iy[0] *= up;
@@ -716,7 +713,6 @@ pub(crate) fn alg_unquant(
             ryy = iy[0] as f32 * iy[0] as f32 + iy[1] as f32 * iy[1] as f32;
         } else if extra_bits >= 2 {
             let n_usize = n as usize;
-            yy_shift = 0.max(extra_bits - 7);
             let up = (1 << extra_bits) - 1;
             let use_entropy =
                 (ext_dec.storage as i32 * 8 - ec_tell(ext_dec)) > (n - 1) * (extra_bits + 3) + 1;
@@ -747,8 +743,6 @@ pub(crate) fn alg_unquant(
         }
     }
 
-    #[cfg(feature = "qext")]
-    let _ = yy_shift; // used by fixed-point only
     normalise_residual(iy, x, n, ryy, gain);
     exp_rotation(x, n, -1, b, k, spread);
     extract_collapse_mask(iy, n, b)
