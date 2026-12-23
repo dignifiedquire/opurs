@@ -184,7 +184,7 @@ pub struct Encoder {
     #[debug(skip)]
     pad_rp: Repacketizer,
 }
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 /// Helper state for stereo width tracking during analysis.
 ///
@@ -325,13 +325,7 @@ impl Encoder {
             in_dtx: false,
             energy_masking: [0.0; 2 * 21],
             energy_masking_len: 0,
-            width_mem: StereoWidthState {
-                xx: 0.0,
-                xy: 0.0,
-                yy: 0.0,
-                smoothed_width: 0.0,
-                max_follower: 0.0,
-            },
+            width_mem: StereoWidthState::default(),
             delay_buffer: [0.0; 1920],
             detected_bandwidth: None,
             nb_no_activity_ms_q1: 0,
@@ -968,26 +962,16 @@ impl Encoder {
         let mut dummy = EncoderControl::default();
         self.analysis.reset();
         // Zero from stream_channels to end of struct (matches C OPUS_RESET_STATE)
-        self.hybrid_stereo_width_q14 = 0;
-        self.variable_hp_smth2_q15 = 0;
-        self.prev_hb_gain = 0.0;
         self.hp_mem = [0.0; 4];
         self.prev_mode = None;
         self.prev_channels = None;
         self.prev_framesize = 0;
         self.auto_bandwidth = None;
         self.silk_bw_switch = false;
-        self.first = false;
         self.in_dtx = false;
         self.energy_masking = [0.0; 2 * 21];
         self.energy_masking_len = 0;
-        self.width_mem = StereoWidthState {
-            xx: 0.0,
-            xy: 0.0,
-            yy: 0.0,
-            smoothed_width: 0.0,
-            max_follower: 0.0,
-        };
+        self.width_mem = StereoWidthState::default();
         self.delay_buffer = [0.0; 1920];
         self.detected_bandwidth = None;
         self.nb_no_activity_ms_q1 = 0;
@@ -1792,35 +1776,7 @@ fn encode_low_bitrate_frame(
 #[cold]
 #[inline(never)]
 fn init_silk_after_celt(st: &mut Encoder) {
-    let mut dummy: EncoderControl = EncoderControl {
-        n_channels_api: 0,
-        n_channels_internal: 0,
-        api_sample_rate: 0,
-        max_internal_sample_rate: 0,
-        min_internal_sample_rate: 0,
-        desired_internal_sample_rate: 0,
-        payload_size_ms: 0,
-        bit_rate: 0,
-        packet_loss_percentage: 0,
-        complexity: 0,
-        use_in_band_fec: 0,
-        use_dred: 0,
-        lbrr_coded: 0,
-        use_dtx: 0,
-        use_cbr: 0,
-        max_bits: 0,
-        to_mono: 0,
-        opus_can_switch: 0,
-        reduced_dependency: 0,
-        internal_sample_rate: 0,
-        allow_bandwidth_switch: 0,
-        in_wb_mode_without_variable_lp: 0,
-        stereo_width_q14: 0,
-        switch_ready: 0,
-        signal_type: 0,
-        offset: 0,
-    };
-    st.silk_enc.reset(st.arch, &mut dummy);
+    st.silk_enc.reset(st.arch, &mut EncoderControl::default());
 }
 
 /// Cold path: encode SILK→CELT redundancy frame.

@@ -783,20 +783,7 @@ impl TonalityAnalysisState {
         self.initialized = 0;
         self.rnn_state = [0.0; 24];
         self.downmix_state = [0.0; 3];
-        self.info = [AnalysisInfo {
-            valid: 0,
-            tonality: 0.0,
-            tonality_slope: 0.0,
-            noisiness: 0.0,
-            activity: 0.0,
-            music_prob: 0.0,
-            music_prob_min: 0.0,
-            music_prob_max: 0.0,
-            bandwidth: 0,
-            activity_probability: 0.0,
-            max_pitch_ratio: 0.0,
-            leak_boost: [0; 19],
-        }; 100];
+        self.info = [AnalysisInfo::default(); 100];
     }
 
     pub(crate) fn get_info(&mut self, info_out: &mut AnalysisInfo, len: i32) {
