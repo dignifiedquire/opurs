@@ -194,7 +194,7 @@ fn assert_float_layer_matches_c(
         );
     };
     let layer = LinearLayer {
-        float_weights: weights,
+        float_weights: weights.as_slice().into(),
         weights_idx,
         nb_inputs: inputs,
         nb_outputs: outputs,

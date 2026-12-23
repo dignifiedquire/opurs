@@ -2,6 +2,7 @@
 //!
 //! Upstream C: `dnn/nnet.h`, `dnn/parse_lpcnet_weights.c`
 
+use std::ops::Deref;
 #[cfg(feature = "builtin-weights")]
 use std::sync::{Arc, OnceLock};
 
@@ -39,6 +40,9 @@ pub const WEIGHT_TYPE_INT8: i32 = 3;
 pub(crate) const WEIGHT_BLOB_VERSION: i32 = 0;
 pub(crate) const WEIGHT_BLOCK_SIZE: usize = 64;
 
+/// Alignment of an [`AlignedVec`] in bytes.
+const VEC_ALIGN: usize = 32;
+
 // --- Weight data ---
 
 /// A named array of weight data from a model file.
@@ -50,6 +54,44 @@ pub struct WeightArray {
     pub type_id: i32,
     pub size: usize,
     pub data: Vec<u8>,
+}
+
+/// Heap array with its first element on a 32-byte boundary.
+///
+/// The AVX2 kernels load 32 bytes at a time, and a load across two cache lines is slower.
+#[derive(Default, derive_more::Debug)]
+pub struct AlignedVec<T> {
+    /// Holds the padding before the boundary, and then the array.
+    #[debug(skip)]
+    padded: Vec<T>,
+    start: usize,
+}
+
+impl<T: Copy + Default> From<&[T]> for AlignedVec<T> {
+    fn from(data: &[T]) -> Self {
+        let max_start = VEC_ALIGN / size_of::<T>() - 1;
+        // The capacity includes the padding, so the buffer does not move while it is filled.
+        let mut padded: Vec<T> = Vec::with_capacity(max_start + data.len());
+        let start = padded.as_ptr().align_offset(VEC_ALIGN);
+        padded.resize(start, T::default());
+        padded.extend_from_slice(data);
+        Self { padded, start }
+    }
+}
+
+// A copy of the buffer can start at another offset, so it needs its own padding.
+impl<T: Copy + Default> Clone for AlignedVec<T> {
+    fn clone(&self) -> Self {
+        Self::from(&**self)
+    }
+}
+
+impl<T> Deref for AlignedVec<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        &self.padded[self.start..]
+    }
 }
 
 /// Find a named array in the weight list.
@@ -253,7 +295,69 @@ pub(super) fn shared_builtin<M>(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "builtin-weights")]
+    use std::slice;
+
     use super::*;
+    #[cfg(feature = "builtin-weights")]
+    use crate::dnn::layers::LinearLayer;
+
+    fn is_aligned<T>(values: &[T]) -> bool {
+        values.as_ptr().addr().is_multiple_of(VEC_ALIGN)
+    }
+
+    #[test]
+    fn aligned_vecs_of_all_lengths_and_their_clones_start_on_a_boundary() {
+        let data: Vec<f32> = (0..300u16).map(f32::from).collect();
+        let vecs: Vec<AlignedVec<f32>> = (0..=data.len()).map(|n| data[..n].into()).collect();
+        for vecs in [&vecs, &vecs.clone()] {
+            for (n, vec) in vecs.iter().enumerate() {
+                assert_eq!(vec[..], data[..n]);
+                assert!(is_aligned(vec), "{n} values");
+            }
+        }
+    }
+
+    #[cfg(feature = "builtin-weights")]
+    #[test]
+    fn layers_of_builtin_and_loaded_weights_start_on_a_boundary() {
+        let builtin = builtin_weights();
+        let loaded = parse_weights(&write_weights(&builtin)).expect("a valid blob");
+        let mut layers = Vec::new();
+        for array in builtin.iter().chain(&loaded) {
+            let (weights, float_weights, len) = match array.type_id {
+                WEIGHT_TYPE_INT8 => (array.name.as_str(), "", array.size),
+                WEIGHT_TYPE_FLOAT => ("", array.name.as_str(), array.size / 4),
+                _ => continue,
+            };
+            let arrays = slice::from_ref(array);
+            let layer = LinearLayer::from_weights(
+                arrays,
+                "",
+                "",
+                weights,
+                float_weights,
+                "",
+                "",
+                "",
+                1,
+                len,
+            )
+            .expect("a dense layer");
+            assert_eq!(layer.weights.len() + layer.float_weights.len(), len);
+            layers.push((&array.name, layer));
+        }
+        for (name, layer) in layers.iter().chain(&layers.clone()) {
+            assert!(
+                layer.weights.is_empty() || is_aligned(&layer.weights),
+                "{name}"
+            );
+            assert!(
+                layer.float_weights.is_empty() || is_aligned(&layer.float_weights),
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn test_write_weights_roundtrip() {
