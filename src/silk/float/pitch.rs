@@ -31,13 +31,20 @@ use crate::{
     },
 };
 
+/// Pitch lags of a voiced frame, as indices for the entropy coder.
+#[derive(Copy, Clone, Debug, Default)]
+struct PitchIndices {
+    lag: i16,
+    contour: i8,
+}
+
+/// Returns `None` for an unvoiced frame.
+///
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn pitch_analysis_core(
     frame: &[f32],
     pitch_out: &mut [i32],
-    lag_index: &mut i16,
-    contour_index: &mut i8,
     ltp_corr: &mut f32,
     mut prev_lag: i32,
     search_thres1: f32,
@@ -46,7 +53,7 @@ fn pitch_analysis_core(
     complexity: PitchComplexity,
     nb_subfr: i32,
     arch: Arch,
-) -> i32 {
+) -> Option<PitchIndices> {
     let mut _i: i32;
     let mut k: i32;
     let mut d: i32;
@@ -212,9 +219,7 @@ fn pitch_analysis_core(
     if cmax < 0.2f32 {
         pitch_out[..nb_subfr as usize].fill(0);
         *ltp_corr = 0.0f32;
-        *lag_index = 0;
-        *contour_index = 0;
-        return 1;
+        return None;
     }
     let threshold: f32 = search_thres1 * cmax;
     _i = 0;
@@ -369,12 +374,10 @@ fn pitch_analysis_core(
     if lag == -1 {
         pitch_out[..nb_subfr as usize].fill(0);
         *ltp_corr = 0.0f32;
-        *lag_index = 0;
-        *contour_index = 0;
-        return 1;
+        return None;
     }
     *ltp_corr = ccmax / nb_subfr as f32;
-    if fs_khz > 8 {
+    let indices = if fs_khz > 8 {
         if fs_khz == 12 {
             lag = ((i32::from(lag as i16) * 3) >> 1) + ((i32::from(lag as i16) * 3) & 1);
         } else {
@@ -484,8 +487,10 @@ fn pitch_analysis_core(
             };
             k += 1;
         }
-        *lag_index = (lag_new - min_lag) as i16;
-        *contour_index = cbimax as i8;
+        PitchIndices {
+            lag: (lag_new - min_lag) as i16,
+            contour: cbimax as i8,
+        }
     } else {
         k = 0;
         while k < nb_subfr {
@@ -507,11 +512,13 @@ fn pitch_analysis_core(
             };
             k += 1;
         }
-        *lag_index = (lag - min_lag_8khz) as i16;
-        *contour_index = cbimax as i8;
-    }
-    debug_assert!(i32::from(*lag_index) >= 0);
-    0
+        PitchIndices {
+            lag: (lag - min_lag_8khz) as i16,
+            contour: cbimax as i8,
+        }
+    };
+    debug_assert!(indices.lag >= 0);
+    Some(indices)
 }
 
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_corr_st3
@@ -738,11 +745,9 @@ impl EncoderState {
             thrhld -=
                 0.15f32 * f32::from(u8::from(self.common.prev_signal_type == SignalType::Voiced));
             thrhld -= 0.1f32 * self.common.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32);
-            if pitch_analysis_core(
+            let indices = pitch_analysis_core(
                 res,
                 &mut ps_enc_ctrl.pitch_l,
-                &mut self.common.indices.lag_index,
-                &mut self.common.indices.contour_index,
                 &mut self.ltp_corr,
                 self.common.prev_lag,
                 self.common.pitch_estimation_threshold_q16 as f32 / 65536.0f32,
@@ -751,12 +756,15 @@ impl EncoderState {
                 self.common.pitch_estimation_complexity,
                 self.common.nb_subfr as i32,
                 arch,
-            ) == 0
-            {
-                self.common.indices.signal_type = SignalType::Voiced;
+            );
+            self.common.indices.signal_type = if indices.is_some() {
+                SignalType::Voiced
             } else {
-                self.common.indices.signal_type = SignalType::Unvoiced;
-            }
+                SignalType::Unvoiced
+            };
+            let indices = indices.unwrap_or_default();
+            self.common.indices.lag_index = indices.lag;
+            self.common.indices.contour_index = indices.contour;
         } else {
             ps_enc_ctrl.pitch_l.fill(0);
             self.common.indices.lag_index = 0;

@@ -205,10 +205,9 @@ pub(crate) fn smmul(a32: i32, b32: i32) -> i32 {
 /// get number of leading zeros and fractional part (the bits right after the leading one
 /// Upstream C: silk/Inlines.h:silk_CLZ_FRAC
 #[inline]
-fn clz_frac(in_0: i32, lz: &mut i32, frac_q7: &mut i32) {
-    let lzeros: i32 = clz32(in_0);
-    *lz = lzeros;
-    *frac_q7 = ror32(in_0, 24 - lzeros) & 0x7f;
+fn clz_frac(in_0: i32) -> (i32, i32) {
+    let lz: i32 = clz32(in_0);
+    (lz, ror32(in_0, 24 - lz) & 0x7f)
 }
 
 ///
@@ -220,12 +219,10 @@ fn clz_frac(in_0: i32, lz: &mut i32, frac_q7: &mut i32) {
 #[must_use]
 pub(crate) fn sqrt_approx(x: i32) -> i32 {
     let mut y: i32;
-    let mut lz: i32 = 0;
-    let mut frac_q7: i32 = 0;
     if x <= 0 {
         return 0;
     }
-    clz_frac(x, &mut lz, &mut frac_q7);
+    let (lz, frac_q7) = clz_frac(x);
     if lz & 1 != 0 {
         y = 32768;
     } else {
@@ -322,9 +319,7 @@ pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
 /// Upstream C: silk/lin2log.c:silk_lin2log
 #[must_use]
 pub(crate) fn lin2log(in_lin: i32) -> i32 {
-    let mut lz: i32 = 0;
-    let mut frac_q7: i32 = 0;
-    clz_frac(in_lin, &mut lz, &mut frac_q7);
+    let (lz, frac_q7) = clz_frac(in_lin);
     /* Piece-wise parabolic approximation */
     (i64::from(frac_q7) + ((i64::from(frac_q7 * (128 - frac_q7)) * 179_i64) >> 16)) as i32
         + ((31 - lz) << 7)

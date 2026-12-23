@@ -145,48 +145,25 @@ fn bench_vq_wmat_ec(c: &mut Criterion) {
             .collect();
         let cb_gain_q7: Vec<u8> = (0..l).map(|i| (40 + i) as u8).collect();
         let cl_q5: Vec<u8> = (0..l).map(|i| (10 + i * 2) as u8).collect();
+        let params = VqWmatEcParams {
+            xx_q17: &xx_q17,
+            x_x_q17: &x_x_q17,
+            cb_q7: &cb_q7,
+            cb_gain_q7: &cb_gain_q7,
+            cl_q5: &cl_q5,
+            subfr_len: ltp_order as i32,
+            max_gain_q7: 127,
+            l: l as i32,
+        };
         let label = format!("L{}", l);
 
         group.bench_with_input(BenchmarkId::new("scalar", &label), &l, |b, &_l| {
-            b.iter(|| {
-                let vq = vq_wmat_ec_scalar(&VqWmatEcParams {
-                    xx_q17: &xx_q17,
-                    x_x_q17: &x_x_q17,
-                    cb_q7: &cb_q7,
-                    cb_gain_q7: &cb_gain_q7,
-                    cl_q5: &cl_q5,
-                    subfr_len: ltp_order as i32,
-                    max_gain_q7: 127,
-                    l: l as i32,
-                });
-                black_box((vq.ind, vq.res_nrg_q15, vq.rate_dist_q8, vq.gain_q7))
-            });
+            b.iter(|| black_box(vq_wmat_ec_scalar(black_box(&params))));
         });
 
         #[cfg(feature = "simd")]
         group.bench_with_input(BenchmarkId::new("dispatch", &label), &l, |b, &_l| {
-            b.iter(|| {
-                let mut ind: i8 = 0;
-                let mut res_nrg_q15: i32 = 0;
-                let mut rate_dist_q8: i32 = 0;
-                let mut gain_q7: i32 = 0;
-                vq_wmat_ec(
-                    &mut ind,
-                    &mut res_nrg_q15,
-                    &mut rate_dist_q8,
-                    &mut gain_q7,
-                    &xx_q17,
-                    &x_x_q17,
-                    &cb_q7,
-                    &cb_gain_q7,
-                    &cl_q5,
-                    ltp_order as i32,
-                    127,
-                    l as i32,
-                    arch,
-                );
-                black_box((ind, res_nrg_q15, rate_dist_q8, gain_q7))
-            });
+            b.iter(|| black_box(vq_wmat_ec(black_box(&params), arch)));
         });
     }
     group.finish();

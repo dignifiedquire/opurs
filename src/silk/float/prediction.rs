@@ -59,12 +59,10 @@ impl EncoderState {
                 subfr_length,
                 self.common.arch,
             );
-            quant_ltp_gains_f32(
+            (self.common.indices.per_index, ps_enc_ctrl.lt_pred_cod_gain) = quant_ltp_gains_f32(
                 &mut ps_enc_ctrl.ltp_coef,
                 &mut self.common.indices.ltp_index,
-                &mut self.common.indices.per_index,
                 &mut self.common.sum_log_gain_q7,
-                &mut ps_enc_ctrl.lt_pred_cod_gain,
                 &xxltp,
                 &x_xltp,
                 self.common.subfr_length as i32,

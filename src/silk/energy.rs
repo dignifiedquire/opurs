@@ -26,17 +26,18 @@ fn sum_sqr_shift_inner(mut nrg: i32, shft: i32, x: &[i16]) -> i32 {
     nrg
 }
 
+/// Energy of a signal, shifted right to fit in 32 bits.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct ShiftedEnergy {
+    pub energy: i32,
+    pub shift: i32,
+}
+
+/// Returns the energy of `x` with two bits of headroom.
 ///
-/// Compute number of bits to right shift the sum of squares of a vector of int16s to make it fit in an int32
-///
-/// ```text
-/// energy   O   Energy of x, after shifting to the right
-/// shift    O   Number of bits right shift applied to energy
-/// x        I   Input vector
-/// len      I   Length of input vector
-/// ```
 /// Upstream C: silk/sum_sqr_shift.c:silk_sum_sqr_shift
-pub(crate) fn sum_sqr_shift(energy: &mut i32, shift: &mut i32, x: &[i16]) {
+#[must_use]
+pub(crate) fn sum_sqr_shift(x: &[i16]) -> ShiftedEnergy {
     let len = x.len();
 
     /* Do a first run with the maximum shift we could have. */
@@ -46,12 +47,10 @@ pub(crate) fn sum_sqr_shift(energy: &mut i32, shift: &mut i32, x: &[i16]) {
 
     /* Make sure the result will fit in a 32-bit signed integer with two bits
     of headroom. */
-    let shft = (shft + 3 - clz32(nrg)).max(0);
-    let nrg = sum_sqr_shift_inner(0, shft, x);
+    let shift = (shft + 3 - clz32(nrg)).max(0);
+    let energy = sum_sqr_shift_inner(0, shift, x);
 
-    /* Output arguments */
-    *shift = shft;
-    *energy = nrg;
+    ShiftedEnergy { energy, shift }
 }
 
 /// Upstream C: silk/inner_prod_aligned.c:silk_inner_prod_aligned_scale

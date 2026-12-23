@@ -186,21 +186,20 @@ impl NsqState {
     }
 }
 
+/// Returns the periodicity index and the prediction gain in dB.
+///
 /// Upstream C: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
 pub(crate) fn quant_ltp_gains_f32(
     b: &mut [f32],
     cbk_index: &mut [i8],
-    periodicity_index: &mut i8,
     sum_log_gain_q7: &mut i32,
-    pred_gain_db: &mut f32,
     xx: &[f32],
     x_x: &[f32],
     subfr_len: i32,
     nb_subfr: i32,
     arch: Arch,
-) {
+) -> (i8, f32) {
     let mut _i: i32;
-    let mut pred_gain_db_q7: i32 = 0;
     let mut b_q14: [i16; 20] = [0; 20];
     let mut xx_q17: [i32; 100] = [0; 100];
     let mut x_x_q17: [i32; 20] = [0; 20];
@@ -214,12 +213,10 @@ pub(crate) fn quant_ltp_gains_f32(
         x_x_q17[_i as usize] = float2int(x_x[_i as usize] * 131072.0f32);
         _i += 1;
     }
-    quant_ltp_gains(
+    let (periodicity_index, pred_gain_db_q7) = quant_ltp_gains(
         &mut b_q14,
         cbk_index,
-        periodicity_index,
         sum_log_gain_q7,
-        &mut pred_gain_db_q7,
         &xx_q17,
         &x_x_q17,
         subfr_len,
@@ -231,5 +228,8 @@ pub(crate) fn quant_ltp_gains_f32(
         b[_i as usize] = f32::from(b_q14[_i as usize]) * (1.0f32 / 16384.0f32);
         _i += 1;
     }
-    *pred_gain_db = pred_gain_db_q7 as f32 * (1.0f32 / 128.0f32);
+    (
+        periodicity_index,
+        pred_gain_db_q7 as f32 * (1.0f32 / 128.0f32),
+    )
 }

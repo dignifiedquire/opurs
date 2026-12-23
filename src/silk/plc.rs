@@ -17,7 +17,7 @@ use crate::{
     silk::{
         constants::{LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH},
         decoder_state::{DecoderFrameParams, DecoderState},
-        energy::sum_sqr_shift,
+        energy::{ShiftedEnergy, sum_sqr_shift},
         fixed_point::{
             clz32, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
             smulbb, smulwb, smulww, sqrt_approx,
@@ -225,15 +225,7 @@ impl DecoderState {
             self.plc.prev_lpc_q12.fill(0);
         }
 
-        let mut energy1: i32 = 0;
-        let mut shift1: i32 = 0;
-        let mut energy2: i32 = 0;
-        let mut shift2: i32 = 0;
-        plc_energy(
-            &mut energy1,
-            &mut shift1,
-            &mut energy2,
-            &mut shift2,
+        let [first, second] = plc_energy(
             &self.exc_q14,
             &prev_gain_q10,
             self.subfr_length,
@@ -241,7 +233,7 @@ impl DecoderState {
         );
 
         let ps_plc = &self.plc;
-        let rand_off = if energy1 >> shift2 < energy2 >> shift1 {
+        let rand_off = if first.energy >> second.shift < second.energy >> first.shift {
             /* First sub-frame has lowest energy */
             ((ps_plc.nb_subfr - 1) * ps_plc.subfr_length - RAND_BUF_SIZE).max(0) as usize
         } else {
@@ -454,23 +446,19 @@ impl DecoderState {
     /// Upstream C: silk/PLC.c:silk_PLC_glue_frames
     pub(crate) fn glue_frames(&mut self, frame: &mut [i16], length: i32) {
         let mut _i: i32;
-        let mut energy_shift: i32 = 0;
-        let mut energy: i32 = 0;
         let ps_plc = &mut self.plc;
         if self.loss_cnt != 0 {
-            sum_sqr_shift(
-                &mut ps_plc.conc_energy,
-                &mut ps_plc.conc_energy_shift,
-                &frame[..length as usize],
-            );
+            let concealed = sum_sqr_shift(&frame[..length as usize]);
+            ps_plc.conc_energy = concealed.energy;
+            ps_plc.conc_energy_shift = concealed.shift;
             ps_plc.last_frame_lost = true;
         } else {
             if ps_plc.last_frame_lost {
-                sum_sqr_shift(&mut energy, &mut energy_shift, &frame[..length as usize]);
-                if energy_shift > ps_plc.conc_energy_shift {
-                    ps_plc.conc_energy >>= energy_shift - ps_plc.conc_energy_shift;
-                } else if energy_shift < ps_plc.conc_energy_shift {
-                    energy >>= ps_plc.conc_energy_shift - energy_shift;
+                let ShiftedEnergy { mut energy, shift } = sum_sqr_shift(&frame[..length as usize]);
+                if shift > ps_plc.conc_energy_shift {
+                    ps_plc.conc_energy >>= shift - ps_plc.conc_energy_shift;
+                } else if shift < ps_plc.conc_energy_shift {
+                    energy >>= ps_plc.conc_energy_shift - shift;
                 }
                 if energy > ps_plc.conc_energy {
                     let mut gain_q16: i32;
@@ -513,15 +501,11 @@ impl DecoderState {
 /// Upstream C: silk/PLC.c:silk_PLC_energy
 #[inline]
 fn plc_energy(
-    energy1: &mut i32,
-    shift1: &mut i32,
-    energy2: &mut i32,
-    shift2: &mut i32,
     exc_q14: &[i32],
     prev_gain_q10: &[i32; 2],
     subfr_length: usize,
     nb_subfr: usize,
-) {
+) -> [ShiftedEnergy; 2] {
     // Max: 2 * subfr_length(80) = 160
     let mut exc_buf = [0i16; 2 * MAX_SUB_FRAME_LENGTH];
     for k in 0..2 {
@@ -532,6 +516,8 @@ fn plc_energy(
                 val.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }
     }
-    sum_sqr_shift(energy1, shift1, &exc_buf[..subfr_length]);
-    sum_sqr_shift(energy2, shift2, &exc_buf[subfr_length..2 * subfr_length]);
+    [
+        sum_sqr_shift(&exc_buf[..subfr_length]),
+        sum_sqr_shift(&exc_buf[subfr_length..2 * subfr_length]),
+    ]
 }

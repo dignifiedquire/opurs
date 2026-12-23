@@ -18,6 +18,7 @@ use crate::silk::{
         smlawb, smlawt, smulbb, smulwb, smulww,
     },
     indices::{SideInfoIndices, SignalType},
+    ltp::{VqWmatEcParams, VqWmatEcResult},
     nsq::{NsqConfig, NsqState},
     nsq_del_dec::{NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters},
 };
@@ -776,21 +777,17 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 ///
 /// Upstream C: silk/x86/VQ_WMat_EC_sse4_1.c:silk_VQ_WMat_EC_sse4_1
 #[target_feature(enable = "sse4.1")]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn vq_wmat_ec_sse4_1(
-    ind: &mut i8,
-    res_nrg_q15: &mut i32,
-    rate_dist_q8: &mut i32,
-    gain_q7: &mut i32,
-    xx_q17: &[i32],
-    x_x_q17: &[i32],
-    cb_q7: &[i8],
-    cb_gain_q7: &[u8],
-    cl_q5: &[u8],
-    subfr_len: i32,
-    max_gain_q7: i32,
-    l: i32,
-) {
+pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
+    let &VqWmatEcParams {
+        xx_q17,
+        x_x_q17,
+        cb_q7,
+        cb_gain_q7,
+        cl_q5,
+        subfr_len,
+        max_gain_q7,
+        l,
+    } = params;
     let mut neg_x_x_q24: [i32; 5] = [0; 5];
     neg_x_x_q24[0] = -(x_x_q17[0] << 7);
     neg_x_x_q24[1] = -(x_x_q17[1] << 7);
@@ -807,9 +804,12 @@ pub(crate) fn vq_wmat_ec_sse4_1(
     // v_XX_42_Q17 = [XX_Q17[2], XX_Q17[3], XX_Q17[4], XX_Q17[1]]
     let v_xx_42_q17 = _mm_shuffle_epi32(v_xx_31_q17, 0x39); // _MM_SHUFFLE(0,3,2,1)
 
-    *rate_dist_q8 = i32::MAX;
-    *res_nrg_q15 = i32::MAX;
-    *ind = 0;
+    let mut out = VqWmatEcResult {
+        ind: 0,
+        res_nrg_q15: i32::MAX,
+        rate_dist_q8: i32::MAX,
+        gain_q7: 0,
+    };
     let mut cb_row_off: usize = 0;
 
     for k in 0..l as usize {
@@ -867,15 +867,16 @@ pub(crate) fn vq_wmat_ec_sse4_1(
         if sum1_q15 >= 0 {
             let bits_res_q8 = smulbb(subfr_len, lin2log(sum1_q15 + penalty) - (15 << 7));
             let bits_tot_q8 = bits_res_q8 + (u32::from(cl_q5[k]) << (3 - 1)) as i32;
-            if bits_tot_q8 <= *rate_dist_q8 {
-                *rate_dist_q8 = bits_tot_q8;
-                *res_nrg_q15 = sum1_q15 + penalty;
-                *ind = k as i8;
-                *gain_q7 = gain_tmp_q7;
+            if bits_tot_q8 <= out.rate_dist_q8 {
+                out.rate_dist_q8 = bits_tot_q8;
+                out.res_nrg_q15 = sum1_q15 + penalty;
+                out.ind = k as i8;
+                out.gain_q7 = gain_tmp_q7;
             }
         }
         cb_row_off += LTP_ORDER;
     }
+    out
 }
 
 // ============================================================================
