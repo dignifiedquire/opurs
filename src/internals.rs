@@ -92,15 +92,6 @@ pub use crate::{
         bands::SPREAD_NORMAL,
         comb_filter::{comb_filter, comb_filter_const_c},
         energy_quantizer::E_PROB_MODEL,
-        entcode::{EcCtx, EcCtxSaved, ec_tell, ec_tell_frac},
-        entdec::{
-            ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint, ec_dec_update,
-            ec_decode, ec_decode_bin,
-        },
-        entenc::{
-            ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
-            ec_enc_patch_initial_bits, ec_enc_uint, ec_encode, ec_encode_bin,
-        },
         fft::{KissFftState, opus_fft_c, opus_fft_impl},
         float_cast::{celt_float2int16, float2int16},
         laplace::{LAPLACE_MINP, LAPLACE_NMIN, ec_laplace_decode, ec_laplace_encode},
@@ -113,6 +104,12 @@ pub use crate::{
             xcorr_kernel_scalar,
         },
         pulses::{cwrsi, icwrs, pvq_v},
+        range_coder::{
+            EcCtx, EcCtxSaved, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint,
+            ec_dec_update, ec_decode, ec_decode_bin, ec_enc_bit_logp, ec_enc_bits, ec_enc_done,
+            ec_enc_icdf, ec_enc_init, ec_enc_patch_initial_bits, ec_enc_uint, ec_encode,
+            ec_encode_bin, ec_tell, ec_tell_frac,
+        },
         vq::exp_rotation,
     },
     enums::Lfe,

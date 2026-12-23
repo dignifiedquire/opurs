@@ -10,10 +10,8 @@ use std::{array, f32::consts::FRAC_1_SQRT_2};
 use crate::celt::{
     band_quantizer::MAX_BAND,
     encoder::MAX_BANDS,
-    entcode::ec_tell,
-    entdec::{EcDec, ec_dec_bit_logp},
-    entenc::{EcEnc, ec_enc_bit_logp},
     mode::OpusCustomMode,
+    range_coder::{EcDec, EcEnc, ec_dec_bit_logp, ec_enc_bit_logp, ec_tell},
 };
 
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.

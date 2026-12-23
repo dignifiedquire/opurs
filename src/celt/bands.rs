@@ -9,8 +9,7 @@ use crate::{
     arch::Arch,
     celt::{
         energy_quantizer::E_MEANS,
-        entcode::celt_udiv,
-        math::{Q15ONE, celt_exp2, celt_lcg_rand, celt_rsqrt, celt_sqrt},
+        math::{Q15ONE, celt_exp2, celt_lcg_rand, celt_rsqrt, celt_sqrt, celt_udiv},
         mode::OpusCustomMode,
         pitch::celt_inner_prod,
         vq::renormalise_vector,

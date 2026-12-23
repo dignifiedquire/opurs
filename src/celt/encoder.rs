@@ -27,11 +27,6 @@ use crate::{
         energy_quantizer::{
             amp2_log2, quant_coarse_energy, quant_energy_finalise, quant_fine_energy,
         },
-        entcode::{BITRES, ec_get_error, ec_tell, ec_tell_frac},
-        entenc::{
-            EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
-            ec_enc_shrink, ec_enc_uint,
-        },
         float_cast::CELT_SIG_SCALE,
         math::{celt_maxabs16, ilog},
         mdct::mdct_forward,
@@ -41,6 +36,10 @@ use crate::{
         },
         pitch::{PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE},
         prefilter::run_prefilter,
+        range_coder::{
+            BITRES, EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
+            ec_enc_shrink, ec_enc_uint, ec_get_error, ec_tell, ec_tell_frac,
+        },
         rate_control::{alloc_trim_analysis, compute_vbr, dynalloc_analysis, stereo_analysis},
         time_frequency::{tf_analysis, tf_encode},
         tone::tone_detect,
@@ -2003,7 +2002,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
 
             // Dummy encoder for the nested ext_enc arg of quant_all_bands
             let mut dummy_buf = [0u8; 4];
-            let mut dummy_enc = crate::celt::entcode::EcCtx {
+            let mut dummy_enc = crate::celt::range_coder::EcCtx {
                 buf: &mut dummy_buf,
                 storage: 4,
                 end_offs: 0,

@@ -33,10 +33,9 @@ use crate::{
     arch::opus_select_arch,
     celt::{
         decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
-        entcode::ec_tell,
-        entdec::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint},
         float_cast::{celt_float2int16, float2int},
         math::celt_exp2,
+        range_coder::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint, ec_tell},
     },
     enums::{Bandwidth, Channels, Complexity, Extensions, Mode, PhaseInversion, SampleRate},
     error::Error,

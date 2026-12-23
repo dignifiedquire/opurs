@@ -8,9 +8,8 @@ use crate::{
     arch::Arch,
     celt::{
         comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD},
-        entcode::celt_udiv,
         lpc::{_celt_autocorr, _celt_lpc},
-        math::{celt_sqrt, cold_path},
+        math::{celt_sqrt, celt_udiv, cold_path},
     },
 };
 

@@ -9,10 +9,10 @@ use crate::{
     celt::{
         encoder::MAX_BANDS,
         energy_quantizer::E_MEANS,
-        entcode::BITRES,
         math::{EPSILON, celt_exp2, celt_log2, median_of_5},
         mode::OpusCustomMode,
         pitch::celt_inner_prod,
+        range_coder::BITRES,
     },
     opus::analysis::AnalysisInfo,
 };

@@ -10,10 +10,7 @@
 use std::iter;
 
 use crate::{
-    celt::{
-        entdec::{EcDec, ec_dec_icdf},
-        entenc::{EcEnc, ec_enc_icdf},
-    },
+    celt::range_coder::{EcDec, EcEnc, ec_dec_icdf, ec_enc_icdf},
     silk::{
         constants::{
             LA_SHAPE_MS, MAX_FRAME_LENGTH, STEREO_INTERP_LEN_MS, STEREO_QUANT_SUB_STEPS,

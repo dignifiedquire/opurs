@@ -44,10 +44,11 @@ use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
         encoder::{OpusCustomEncoder, SILKInfo, celt_encode_with_ec},
-        entcode::ec_tell,
-        entenc::{EcEnc, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint},
         math::{celt_exp2, celt_maxabs16, celt_sqrt},
         pitch::celt_inner_prod,
+        range_coder::{
+            EcEnc, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_tell,
+        },
     },
     opus::{
         analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState},

@@ -7,20 +7,19 @@
 #[cfg(feature = "qext")]
 use crate::celt::energy_quantizer::E_MEANS;
 #[cfg(feature = "qext")]
-use crate::celt::entcode::ec_tell_frac;
-#[cfg(feature = "qext")]
-use crate::celt::entdec::ec_dec_icdf;
-#[cfg(feature = "qext")]
-use crate::celt::entenc::ec_enc_icdf;
-#[cfg(feature = "qext")]
 use crate::celt::math::median_of_5;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
+#[cfg(feature = "qext")]
+use crate::celt::range_coder::ec_dec_icdf;
+#[cfg(feature = "qext")]
+use crate::celt::range_coder::ec_enc_icdf;
+#[cfg(feature = "qext")]
+use crate::celt::range_coder::ec_tell_frac;
 use crate::celt::{
-    entcode::{BITRES, EcCtx, celt_udiv},
-    entdec::{ec_dec_bit_logp, ec_dec_uint},
-    entenc::{ec_enc_bit_logp, ec_enc_uint},
+    math::celt_udiv,
     mode::{OpusCustomMode, PULSE_SEARCH_LEN},
+    range_coder::{BITRES, EcCtx, ec_dec_bit_logp, ec_dec_uint, ec_enc_bit_logp, ec_enc_uint},
 };
 
 pub(crate) const FINE_OFFSET: i32 = 21;

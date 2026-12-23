@@ -5,7 +5,6 @@
 //! Upstream C: `celt/static_modes_float.h` (ENABLE_QEXT sections)
 
 use crate::celt::{
-    entcode::BITRES,
     fft::{KissFftState, KissTwiddleCpx},
     mdct::MdctLookup,
     mode::{
@@ -15,6 +14,7 @@ use crate::celt::{
             FFT_BITREV240, FFT_BITREV480, LOG_N400,
         },
     },
+    range_coder::BITRES,
 };
 
 macro_rules! c {

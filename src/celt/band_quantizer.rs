@@ -19,12 +19,15 @@ use crate::{
     celt::{
         allocation::{QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE, bits2pulses, get_pulses, pulses2bits},
         bands::SPREAD_AGGRESSIVE,
-        entcode::{BITRES, EcCtx, celt_sudiv, celt_udiv, ec_tell_frac},
-        entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode},
-        entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode},
-        math::{EPSILON, Q15ONE, celt_lcg_rand, celt_rsqrt, celt_sqrt, ilog},
+        math::{
+            EPSILON, Q15ONE, celt_lcg_rand, celt_rsqrt, celt_sqrt, celt_sudiv, celt_udiv, ilog,
+        },
         mode::OpusCustomMode,
         pitch::{celt_inner_prod, dual_inner_prod},
+        range_coder::{
+            BITRES, EcCtx, ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode,
+            ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode, ec_tell_frac,
+        },
         time_frequency::{deinterleave_hadamard, haar1, interleave_hadamard},
         vq::{
             PVQ_SCRATCH_LEN, PVQ_SEARCH_SCRATCH_LEN, alg_quant, alg_unquant, renormalise_vector,
