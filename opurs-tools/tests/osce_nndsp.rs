@@ -527,7 +527,7 @@ fn test_dense_tanh_lace_af1_gain() {
 /// Uses same PRNG-generated kernel and signal data, len=16 (ADACONV_MAX_KERNEL_SIZE).
 #[test]
 fn test_celt_pitch_xcorr_neon() {
-    use opurs::internals::celt_pitch_xcorr;
+    use opurs::internals::pitch_xcorr;
 
     let max_pitch = 40; // typical overlap_size
     let len = ADACONV_MAX_KERNEL_SIZE;
@@ -549,7 +549,7 @@ fn test_celt_pitch_xcorr_neon() {
 
     let arch = opus_select_arch();
     let mut rust_out = vec![0.0f32; max_pitch];
-    celt_pitch_xcorr(&kernel, &signal, &mut rust_out, len, arch);
+    pitch_xcorr(&kernel, &signal, &mut rust_out, len, arch);
 
     compare_outputs("celt_pitch_xcorr_neon", &rust_out, &c_out);
 }
@@ -1095,7 +1095,7 @@ fn assert_conv2d_3x3_matches_c(seed: u32) {
 /// Step-by-step bit-exact comparison of adacomb intermediates between Rust and C.
 #[test]
 fn test_adacomb_intermediates() {
-    use opurs::internals::{ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_TANH, celt_pitch_xcorr};
+    use opurs::internals::{ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_TANH, pitch_xcorr};
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
@@ -1247,7 +1247,7 @@ fn test_adacomb_intermediates() {
     let xcorr_start = p_offset - left_padding - pitch_lag as usize;
     let arch = opus_select_arch();
     let mut rust_xcorr = vec![0.0f32; frame_size];
-    celt_pitch_xcorr(
+    pitch_xcorr(
         &kernel_padded,
         &input_buffer[xcorr_start..],
         &mut rust_xcorr,

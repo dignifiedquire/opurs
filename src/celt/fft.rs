@@ -48,7 +48,7 @@ fn stage_twiddles<const R: usize, const N: usize>(
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly2
 #[inline]
-fn kf_bfly2(fout: &mut [Complex32], m: usize, n: i32) {
+fn butterfly2(fout: &mut [Complex32], m: usize, n: i32) {
     let tw: f32 = FRAC_1_SQRT_2;
     /* We know that m==4 here because the radix-2 is just after a radix-4 */
     debug_assert_eq!(m, 4);
@@ -81,7 +81,7 @@ fn kf_bfly2(fout: &mut [Complex32], m: usize, n: i32) {
 }
 /// Upstream C: celt/kiss_fft.c:kf_bfly4
 #[inline]
-fn kf_bfly4(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
+fn butterfly4(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     if m == 1 {
         /* Degenerate case where all the twiddles are 1. */
         for chunk in fout.chunks_exact_mut(4) {
@@ -103,7 +103,7 @@ fn kf_bfly4(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize)
             let (f0, rest) = chunk.split_at_mut(m);
             let (f1, rest) = rest.split_at_mut(m);
             let (f2, f3) = rest.split_at_mut(m);
-            kf_bfly4_group(f0, f1, f2, f3, &tw);
+            butterfly4_group(f0, f1, f2, f3, &tw);
         }
     }
 }
@@ -112,7 +112,7 @@ fn kf_bfly4(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize)
 // do not alias, and without it the loops are not vectorized.
 // `map` is not inlined in every build, and the loops would then check every twiddle index.
 #[inline]
-fn kf_bfly4_group(
+fn butterfly4_group(
     f0: &mut [Complex32],
     f1: &mut [Complex32],
     f2: &mut [Complex32],
@@ -141,18 +141,18 @@ fn kf_bfly4_group(
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly3
 #[inline]
-fn kf_bfly3<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
+fn butterfly3<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     let epi3 = st.twiddles[fstride * m];
     let tw = stage_twiddles::<2, N>(st, fstride, m);
     for chunk in fout.chunks_exact_mut(3 * m) {
         let (f0, rest) = chunk.split_at_mut(m);
         let (f1, f2) = rest.split_at_mut(m);
-        kf_bfly3_group(f0, f1, f2, &tw, epi3);
+        butterfly3_group(f0, f1, f2, &tw, epi3);
     }
 }
 
 #[inline]
-fn kf_bfly3_group<const N: usize>(
+fn butterfly3_group<const N: usize>(
     f0: &mut [Complex32],
     f1: &mut [Complex32],
     f2: &mut [Complex32],
@@ -179,7 +179,7 @@ fn kf_bfly3_group<const N: usize>(
 
 /// Upstream C: celt/kiss_fft.c:kf_bfly5
 #[inline]
-fn kf_bfly5<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
+fn butterfly5<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftState<'_>, m: usize) {
     let ya = st.twiddles[fstride * m];
     let yb = st.twiddles[fstride * m * 2];
     let tw = stage_twiddles::<4, N>(st, fstride, m);
@@ -188,12 +188,12 @@ fn kf_bfly5<const N: usize>(fout: &mut [Complex32], fstride: usize, st: &FftStat
         let (f1, rest) = rest.split_at_mut(m);
         let (f2, rest) = rest.split_at_mut(m);
         let (f3, f4) = rest.split_at_mut(m);
-        kf_bfly5_group(f0, f1, f2, f3, f4, &tw, [ya, yb]);
+        butterfly5_group(f0, f1, f2, f3, f4, &tw, [ya, yb]);
     }
 }
 
 #[inline]
-fn kf_bfly5_group<const N: usize>(
+fn butterfly5_group<const N: usize>(
     f0: &mut [Complex32],
     f1: &mut [Complex32],
     f2: &mut [Complex32],
@@ -267,12 +267,12 @@ pub fn opus_fft_impl(st: &FftState<'_>, fout: &mut [Complex32]) {
         let fstride = (n << shift) as usize;
         let m = m as usize;
         match p {
-            2 => kf_bfly2(fout, m, n),
-            3 if m <= SHORT_M => kf_bfly3::<SHORT_M>(fout, fstride, st, m),
-            3 => kf_bfly3::<MAX_M3>(fout, fstride, st, m),
-            4 => kf_bfly4(fout, fstride, st, m),
-            5 if m <= SHORT_M => kf_bfly5::<SHORT_M>(fout, fstride, st, m),
-            5 => kf_bfly5::<MAX_M5>(fout, fstride, st, m),
+            2 => butterfly2(fout, m, n),
+            3 if m <= SHORT_M => butterfly3::<SHORT_M>(fout, fstride, st, m),
+            3 => butterfly3::<MAX_M3>(fout, fstride, st, m),
+            4 => butterfly4(fout, fstride, st, m),
+            5 if m <= SHORT_M => butterfly5::<SHORT_M>(fout, fstride, st, m),
+            5 => butterfly5::<MAX_M5>(fout, fstride, st, m),
             _ => {}
         }
     }

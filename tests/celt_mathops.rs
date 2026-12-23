@@ -10,9 +10,10 @@ use std::{
 /// this Rust port uses f32 throughout.
 ///
 /// Upstream C: celt/tests/test_unit_mathops.c
+use opurs::internals::bitexact_cos;
 use opurs::internals::{
-    bitexact_cos, bitexact_log2tan, celt_atan2p_norm, celt_cos_norm2, celt_exp2, celt_float2int16,
-    celt_log2, celt_sqrt, float2int16, opus_select_arch,
+    atan2p_norm, bitexact_log2tan, cos_norm2, exp2, float2int16, float2int16_slice, log2,
+    opus_select_arch, sqrt,
 };
 
 ///
@@ -124,7 +125,7 @@ fn test_bitexact_log2tan() {
 fn test_celt_sqrt() {
     let mut i: i64 = 1;
     while i <= 1_000_000_000 {
-        let val = celt_sqrt(i as f32);
+        let val = sqrt(i as f32);
         let expected = (i as f64).sqrt();
         let ratio = f64::from(val) / expected;
         assert!(
@@ -144,7 +145,7 @@ fn test_celt_log2() {
     let mut x: f32 = 0.001;
     while x < 1_677_700.0 {
         let expected = LOG2_E * f64::from(x).ln();
-        let actual = celt_log2(x);
+        let actual = log2(x);
         let error = (expected - f64::from(actual)).abs() as f32;
         assert!(
             error <= 2.2e-6,
@@ -161,7 +162,7 @@ fn test_celt_log2() {
 fn test_celt_exp2() {
     let mut x: f32 = -11.0;
     while x < 24.0 {
-        let result = celt_exp2(x);
+        let result = exp2(x);
         let error = (f64::from(x) - LOG2_E * f64::from(result).ln()).abs() as f32;
         assert!(
             error <= 2.3e-7,
@@ -178,7 +179,7 @@ fn test_celt_exp2() {
 fn test_celt_exp2_log2_roundtrip() {
     let mut x: f32 = -11.0;
     while x < 24.0 {
-        let error = (x - celt_log2(celt_exp2(x))).abs();
+        let error = (x - log2(exp2(x))).abs();
         assert!(
             error <= 2.0e-6,
             "exp2/log2 roundtrip failed: x={x}, error={error}"
@@ -192,7 +193,7 @@ fn test_celt_exp2_log2_roundtrip() {
 fn celt_cos_norm2_approximates_cos_of_half_pi_x() {
     let mut x: f32 = -4.0;
     while x < 4.0 {
-        let actual = celt_cos_norm2(x);
+        let actual = cos_norm2(x);
         let error = ((0.5 * PI * f64::from(x)).cos() as f32 - actual).abs();
         assert!(
             error <= 6.0e-7,
@@ -210,7 +211,7 @@ fn celt_atan2p_norm_approximates_two_over_pi_atan2() {
         let mut y: f32 = 0.0;
         while y < 1.0 {
             if x != 0.0 || y != 0.0 {
-                let actual = celt_atan2p_norm(y, x);
+                let actual = atan2p_norm(y, x);
                 let error = (FRAC_2_PI * f64::from(y).atan2(f64::from(x)) as f32 - actual).abs();
                 assert!(
                     error <= 1.5e-7,
@@ -247,7 +248,7 @@ fn celt_float2int16_converts_like_float2int16_and_writes_only_cnt_samples() {
         }
 
         let mut output = [42i16; MAX_BUFFER_SIZE];
-        celt_float2int16(&input, &mut output, input.len(), opus_select_arch());
+        float2int16_slice(&input, &mut output, input.len(), opus_select_arch());
 
         for (i, (&x, &converted)) in input.iter().zip(&output).enumerate() {
             assert_eq!(

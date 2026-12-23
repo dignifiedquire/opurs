@@ -25,7 +25,7 @@ pub(crate) mod aarch64;
 /// SIMD-accelerated 4-way cross-correlation kernel.
 /// Dispatches to SSE on x86 (arch >= SSE), with scalar fallback.
 ///
-/// On aarch64, the C reference only uses NEON for `celt_pitch_xcorr`, not for
+/// On aarch64, the C reference only uses NEON for `pitch_xcorr`, not for
 /// the standalone `xcorr_kernel` (called from celt_lpc). The NEON version does
 /// NOT accumulate into `sum` (starts from zero), while the scalar version does.
 /// To match C behavior, we use scalar on aarch64 for this function.
@@ -72,14 +72,14 @@ pub(crate) fn inner_prods<const N: usize>(
 /// SIMD-accelerated pitch cross-correlation.
 /// Dispatches to AVX2 on x86 or NEON on aarch64, with scalar fallback.
 ///
-/// Below AVX2, upstream x86 RTCD runs `celt_pitch_xcorr_c` with the SSE kernels.
+/// Below AVX2, upstream x86 RTCD runs `pitch_xcorr_sse` with the SSE kernels.
 #[inline(always)]
-pub(crate) fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
+pub(crate) fn pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
-        unsafe { aarch64::celt_pitch_xcorr_neon(x, y, xcorr, len) };
+        unsafe { aarch64::pitch_xcorr_neon(x, y, xcorr, len) };
         return;
     }
 
@@ -87,23 +87,23 @@ pub(crate) fn celt_pitch_xcorr(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
     if arch.has_avx2() {
         // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
         // other crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::celt_pitch_xcorr_avx2(x, y, xcorr, len) };
+        return unsafe { x86::pitch_xcorr_avx2(x, y, xcorr, len) };
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse() {
-        return celt_pitch_xcorr_c(x, y, xcorr, len, arch);
+        return pitch_xcorr_sse(x, y, xcorr, len, arch);
     }
 
     let _ = arch;
-    super::pitch::celt_pitch_xcorr_scalar(x, y, xcorr, len);
+    super::pitch::pitch_xcorr_scalar(x, y, xcorr, len);
 }
 
 /// Computes the pitch cross-correlation with the dispatched kernels.
 ///
 /// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-fn celt_pitch_xcorr_c(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
+fn pitch_xcorr_sse(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Arch) {
     let max_pitch = xcorr.len();
     let mut i = 0;
     while i + 3 < max_pitch {
@@ -141,7 +141,7 @@ pub fn comb_filter_const(
     }
 
     let _ = arch;
-    super::comb_filter::comb_filter_const_c(y, y_start, x, x_start, t, n, g10, g11, g12);
+    super::comb_filter::comb_filter_const_scalar(y, y_start, x, x_start, t, n, g10, g11, g12);
 }
 
 /// SIMD-accelerated constant-coefficient in-place comb filter.
@@ -171,30 +171,30 @@ pub fn comb_filter_const_inplace(
 /// SIMD-accelerated conversion of samples to 16 bits.
 /// Dispatches to SSE2 on x86 or NEON on aarch64, with scalar fallback.
 #[inline(always)]
-pub(crate) fn celt_float2int16(input: &[f32], output: &mut [i16], arch: Arch) {
+pub(crate) fn float2int16_slice(input: &[f32], output: &mut [i16], arch: Arch) {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
-        return unsafe { aarch64::celt_float2int16_neon(input, output) };
+        return unsafe { aarch64::float2int16_slice_neon(input, output) };
     }
 
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {
         // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::celt_float2int16_sse2(input, output) };
+        return unsafe { x86::float2int16_slice_sse2(input, output) };
     }
 
     let _ = arch;
-    super::float_cast::celt_float2int16_scalar(input, output);
+    super::float_cast::float2int16_slice_scalar(input, output);
 }
 
 /// Runs the PVQ search in caller-provided scratch.
 ///
 /// The SSE2 search pads its arrays to `n + 3` values, so it handles every `n`, as C does.
 #[inline(always)]
-pub(crate) fn op_pvq_search_in(
+pub(crate) fn pvq_search(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
@@ -208,15 +208,15 @@ pub(crate) fn op_pvq_search_in(
         if len > super::vq::PVQ_SCRATCH_LEN {
             // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
             // crates cannot construct a SIMD tier of `Arch`.
-            return unsafe { x86::op_pvq_search_sse2(x, iy, k, n) };
+            return unsafe { x86::pvq_search_sse2_large(x, iy, k, n) };
         }
         let (x_copy, rest) = scratch.split_at_mut(len);
         let (y, signy) = rest.split_at_mut(len);
         // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::op_pvq_search_sse2_in(x, iy, k, n, x_copy, y, &mut signy[..len]) };
+        return unsafe { x86::pvq_search_sse2(x, iy, k, n, x_copy, y, &mut signy[..len]) };
     }
 
     let _ = arch;
-    super::vq::op_pvq_search_c_in(x, iy, k, n, scratch)
+    super::vq::pvq_search_scalar(x, iy, k, n, scratch)
 }

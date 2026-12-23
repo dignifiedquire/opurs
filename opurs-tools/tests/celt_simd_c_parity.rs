@@ -5,8 +5,8 @@ mod test_common;
 
 use libopus_sys as _;
 use opurs::internals::{
-    Arch, celt_inner_prod, celt_pitch_xcorr, comb_filter_const, comb_filter_const_inplace,
-    dual_inner_prod, op_pvq_search, opus_select_arch, xcorr_kernel,
+    Arch, comb_filter_const, comb_filter_const_inplace, dual_inner_prod, inner_prod,
+    opus_select_arch, pitch_xcorr, pvq_search, xcorr_kernel,
 };
 use rand_core::Rng;
 use test_common::TestRng;
@@ -94,7 +94,7 @@ fn op_pvq_search_matches_c_at_every_tier() {
                         level as i32,
                     )
                 };
-                let yy_r = op_pvq_search(&mut x_r, &mut iy_r, k, n as i32, arch);
+                let yy_r = pvq_search(&mut x_r, &mut iy_r, k, n as i32, arch);
 
                 assert_eq!(
                     yy_r.to_bits(),
@@ -160,7 +160,7 @@ fn xcorr_inner_dual_comb_match_c_at_every_tier() {
             // SAFETY: x and y hold more than len samples, and the CPU has every feature of tier
             // `level`, which is at most the level C detected.
             let in_c = unsafe { c_inner(x.as_ptr(), y.as_ptr(), len as i32) };
-            let in_r = celt_inner_prod(&x, &y, len, arch);
+            let in_r = inner_prod(&x, &y, len, arch);
             assert_eq!(
                 in_r.to_bits(),
                 in_c.to_bits(),
@@ -280,7 +280,7 @@ fn pitch_xcorr_matches_c_at_every_tier() {
                         level as i32,
                     );
                 };
-                celt_pitch_xcorr(&x, &y, &mut out_r, len, arch);
+                pitch_xcorr(&x, &y, &mut out_r, len, arch);
                 for i in 0..max_pitch {
                     assert_eq!(
                         out_r[i].to_bits(),

@@ -350,7 +350,7 @@ fn interp_bits2pulses(
 
 /// Upstream C: celt/rate.c:clt_compute_allocation
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn clt_compute_allocation(
+pub(crate) fn compute_allocation(
     m: &CustomMode,
     start: i32,
     end: i32,
@@ -603,7 +603,7 @@ fn ec_dec_depth(dec: &mut EcCtx<'_>, cap: i32, last: &mut i32) -> i32 {
 /// Upstream C: celt/rate.c:clt_compute_extra_allocation
 #[cfg(feature = "qext")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn clt_compute_extra_allocation(
+pub(crate) fn compute_extra_allocation(
     m: &CustomMode,
     qext_mode: Option<&CustomMode>,
     start: i32,

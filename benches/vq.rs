@@ -2,7 +2,7 @@
 mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
-use opurs::internals::{Arch, celt_inner_prod, op_pvq_search, opus_select_arch};
+use opurs::internals::{Arch, inner_prod, opus_select_arch, pvq_search};
 use test_rng::TestRng;
 
 fn generate_f32_signal(len: usize, seed: u32) -> Vec<f32> {
@@ -22,7 +22,7 @@ fn bench_celt_inner_prod_vq(c: &mut Criterion) {
         let y = generate_f32_signal(n, 123);
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
             let arch = opus_select_arch();
-            b.iter(|| black_box(celt_inner_prod(&x, &y, n, arch)));
+            b.iter(|| black_box(inner_prod(&x, &y, n, arch)));
         });
     }
     group.finish();
@@ -37,7 +37,7 @@ fn bench_op_pvq_search(c: &mut Criterion) {
             b.iter(|| {
                 let mut x = generate_f32_signal(n, 42);
                 let mut iy = vec![0i32; n];
-                black_box(op_pvq_search(&mut x, &mut iy, k, n as i32, Arch::Scalar))
+                black_box(pvq_search(&mut x, &mut iy, k, n as i32, Arch::Scalar))
             });
         });
         group.bench_with_input(
@@ -47,7 +47,7 @@ fn bench_op_pvq_search(c: &mut Criterion) {
                 b.iter(|| {
                     let mut x = generate_f32_signal(n, 42);
                     let mut iy = vec![0i32; n];
-                    black_box(op_pvq_search(&mut x, &mut iy, k, n as i32, arch))
+                    black_box(pvq_search(&mut x, &mut iy, k, n as i32, arch))
                 });
             },
         );

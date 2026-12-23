@@ -4,7 +4,7 @@
 
 use crate::{
     arch::Arch,
-    celt::pitch::{celt_pitch_xcorr, xcorr_kernel},
+    celt::pitch::{pitch_xcorr, xcorr_kernel},
 };
 
 pub(crate) const LPC_ORDER: usize = 24;
@@ -16,7 +16,7 @@ pub(crate) const LPC_ORDER: usize = 24;
 ///
 /// Upstream C: celt/celt_lpc.c:_celt_lpc
 #[inline]
-pub(crate) fn _celt_lpc(lpc: &mut [f32], ac: &[f32]) {
+pub(crate) fn compute_lpc(lpc: &mut [f32], ac: &[f32]) {
     let p = lpc.len();
     debug_assert!(ac.len() > p);
     lpc.fill(0.0);
@@ -53,7 +53,7 @@ pub(crate) fn _celt_lpc(lpc: &mut [f32], ac: &[f32]) {
 ///
 /// Upstream C: celt/celt_lpc.c:celt_fir_c
 #[inline]
-pub(crate) fn celt_fir_c(x: &[f32], num: &[f32], y: &mut [f32], ord: usize, arch: Arch) {
+pub(crate) fn fir(x: &[f32], num: &[f32], y: &mut [f32], ord: usize, arch: Arch) {
     let n = y.len();
     debug_assert!(x.len() >= n + ord);
     debug_assert!(num.len() >= ord);
@@ -99,7 +99,7 @@ pub(crate) fn celt_fir_c(x: &[f32], num: &[f32], y: &mut [f32], ord: usize, arch
 ///
 /// Upstream C: celt/celt_lpc.c:celt_iir
 #[inline]
-pub(crate) fn celt_iir(
+pub(crate) fn iir(
     buf: &mut [f32],
     n: usize,
     den: &[f32],
@@ -175,7 +175,7 @@ pub(crate) fn celt_iir(
 ///
 /// Upstream C: celt/celt_lpc.c:_celt_autocorr
 #[inline]
-pub(crate) fn _celt_autocorr(
+pub(crate) fn autocorrelation(
     x: &[f32],
     ac: &mut [f32],
     window: Option<&[f32]>,
@@ -202,7 +202,7 @@ pub(crate) fn _celt_autocorr(
         x
     };
 
-    celt_pitch_xcorr(xptr, xptr, &mut ac[..lag + 1], fast_n, arch);
+    pitch_xcorr(xptr, xptr, &mut ac[..lag + 1], fast_n, arch);
 
     for k in 0..=lag {
         let mut d = 0.0f32;

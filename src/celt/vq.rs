@@ -20,10 +20,8 @@ use crate::{
     arch::Arch,
     celt::{
         bands::SPREAD_NONE,
-        math::{
-            EPSILON, celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, celt_udiv, cold_path,
-        },
-        pitch::celt_inner_prod,
+        math::{EPSILON, atan2p_norm, celt_udiv, cold_path, cos_norm, rsqrt, sqrt},
+        pitch::inner_prod,
         pulses::{decode_pulses, encode_pulses},
         range_coder::{EcDec, EcEnc},
     },
@@ -35,10 +33,10 @@ pub(crate) const PVQ_SCRATCH_LEN: usize = 176 + 3;
 /// Scratch values a PVQ search needs. It writes them before it reads them.
 pub(crate) const PVQ_SEARCH_SCRATCH_LEN: usize = 3 * PVQ_SCRATCH_LEN;
 
-/// Dispatch wrapper for `op_pvq_search`.
+/// Dispatch wrapper for `pvq_search`.
 #[cfg(feature = "simd")]
 #[inline]
-pub(crate) fn op_pvq_search(
+pub(crate) fn pvq_search(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
@@ -46,13 +44,13 @@ pub(crate) fn op_pvq_search(
     arch: Arch,
     scratch: &mut [f32],
 ) -> f32 {
-    super::simd::op_pvq_search_in(x, iy, k, n, arch, scratch)
+    super::simd::pvq_search(x, iy, k, n, arch, scratch)
 }
 
-/// Dispatch wrapper for `op_pvq_search` (scalar-only build).
+/// Dispatch wrapper for `pvq_search` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub(crate) fn op_pvq_search(
+pub(crate) fn pvq_search(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
@@ -60,7 +58,7 @@ pub(crate) fn op_pvq_search(
     _arch: Arch,
     scratch: &mut [f32],
 ) -> f32 {
-    op_pvq_search_c_in(x, iy, k, n, scratch)
+    pvq_search_scalar(x, iy, k, n, scratch)
 }
 
 /// Upstream C: celt/vq.c:exp_rotation1
@@ -136,8 +134,8 @@ pub fn exp_rotation(x: &mut [f32], mut len: i32, dir: i32, stride: i32, k: i32, 
     let factor = SPREAD_FACTOR[(spread - 1) as usize];
     let gain: f32 = 1.0f32 * len as f32 / (len + factor * k) as f32;
     let theta: f32 = 0.5f32 * (gain * gain);
-    let c = celt_cos_norm(theta);
-    let s = celt_cos_norm(1.0f32 - theta);
+    let c = cos_norm(theta);
+    let s = cos_norm(1.0f32 - theta);
     if len >= 8 * stride {
         stride2 = 1;
         while (stride2 * stride2 + stride2) * stride + (stride >> 2) < len {
@@ -165,7 +163,7 @@ pub fn exp_rotation(x: &mut [f32], mut len: i32, dir: i32, stride: i32, k: i32, 
 /// Upstream C: celt/vq.c:normalise_residual
 #[inline]
 fn normalise_residual(iy: &[i32], x: &mut [f32], n: i32, ryy: f32, gain: f32) {
-    let g = celt_rsqrt(ryy) * gain;
+    let g = rsqrt(ryy) * gain;
     for i in 0..n as usize {
         x[i] = g * iy[i] as f32;
     }
@@ -191,7 +189,7 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
 /// Searches the pulse vector closest to `x`.
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_c
-pub(crate) fn op_pvq_search_c_in(
+pub(crate) fn pvq_search_scalar(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
@@ -289,7 +287,7 @@ pub(crate) fn op_pvq_search_c_in(
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_N2
 #[cfg(feature = "qext")]
-fn op_pvq_search_n2(
+fn pvq_search_n2(
     x: &[f32],
     iy: &mut [i32],
     up_iy: &mut [i32],
@@ -331,7 +329,7 @@ fn op_pvq_search_n2(
 ///
 /// Upstream C: celt/vq.c:op_pvq_refine
 #[cfg(feature = "qext")]
-fn op_pvq_refine(
+fn pvq_refine(
     xn: &[f32],
     iy: &mut [i32],
     iy0: Option<&[i32]>,
@@ -388,7 +386,7 @@ fn op_pvq_refine(
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_extra
 #[cfg(feature = "qext")]
-fn op_pvq_search_extra(
+fn pvq_search_extra(
     x: &[f32],
     iy: &mut [i32],
     up_iy: &mut [i32],
@@ -413,8 +411,8 @@ fn op_pvq_search_extra(
         }
     }
     // Upstream refines `iy` against itself, then `up_iy` against the refined `iy`.
-    failed = failed || op_pvq_refine(xn, iy, None, k, 1, k + 1, n_i32);
-    failed = failed || op_pvq_refine(xn, up_iy, Some(&iy[..n_usize]), up * k, up, up, n_i32);
+    failed = failed || pvq_refine(xn, iy, None, k, 1, k + 1, n_i32);
+    failed = failed || pvq_refine(xn, up_iy, Some(&iy[..n_usize]), up * k, up, up, n_i32);
     if failed {
         iy[0] = k;
         iy[1..].fill(0);
@@ -619,7 +617,7 @@ pub(crate) fn alg_quant(
             let mut up_iy = [0i32; 2];
             let mut refine = 0i32;
             let up = (1 << extra_bits) - 1;
-            let yy = op_pvq_search_n2(x, iy, &mut up_iy, k, up, &mut refine);
+            let yy = pvq_search_n2(x, iy, &mut up_iy, k, up, &mut refine);
             collapse_mask = extract_collapse_mask(&up_iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
             ec_enc_uint(ext_enc, (refine + (up - 1) / 2) as u32, up as u32);
@@ -634,7 +632,7 @@ pub(crate) fn alg_quant(
             let mut refine = [0i32; PVQ_SCRATCH_LEN];
             let refine = &mut refine[..n_usize];
             let up = (1 << extra_bits) - 1;
-            let yy = op_pvq_search_extra(x, iy, up_iy, k, up, refine, n);
+            let yy = pvq_search_extra(x, iy, up_iy, k, up, refine, n);
             collapse_mask = extract_collapse_mask(up_iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
             let use_entropy =
@@ -650,7 +648,7 @@ pub(crate) fn alg_quant(
                 exp_rotation(x, n, -1, b, k, spread);
             }
         } else {
-            let yy = op_pvq_search(x, iy, k, n, arch, search);
+            let yy = pvq_search(x, iy, k, n, arch, search);
             collapse_mask = extract_collapse_mask(iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
             if resynth != 0 {
@@ -662,7 +660,7 @@ pub(crate) fn alg_quant(
 
     #[cfg(not(feature = "qext"))]
     {
-        let yy = op_pvq_search(x, iy, k, n, arch, search);
+        let yy = pvq_search(x, iy, k, n, arch, search);
         collapse_mask = extract_collapse_mask(iy, n, b);
         encode_pulses(&iy[..n as usize], k, enc);
         if resynth != 0 {
@@ -759,8 +757,8 @@ pub(crate) fn alg_unquant(
 /// Upstream C: celt/vq.c:renormalise_vector
 #[inline]
 pub(crate) fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
-    let energy = EPSILON + celt_inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
-    let g = celt_rsqrt(energy) * gain;
+    let energy = EPSILON + inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
+    let g = rsqrt(energy) * gain;
     for xi in x[..n as usize].iter_mut() {
         *xi *= g;
     }
@@ -783,12 +781,12 @@ pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], stereo: i32, n: i32, _arch: Ar
             eside += s * s;
         }
     } else {
-        emid += celt_inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
-        eside += celt_inner_prod(&y[..n as usize], &y[..n as usize], n as usize, _arch);
+        emid += inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
+        eside += inner_prod(&y[..n as usize], &y[..n as usize], n as usize, _arch);
     }
-    let mid = celt_sqrt(emid);
-    let side = celt_sqrt(eside);
-    (0.5f32 + 65536.0 * 16384.0 * celt_atan2p_norm(side, mid)).floor() as i32
+    let mid = sqrt(emid);
+    let side = sqrt(eside);
+    (0.5f32 + 65536.0 * 16384.0 * atan2p_norm(side, mid)).floor() as i32
 }
 
 #[cfg(all(test, feature = "qext"))]
@@ -798,7 +796,7 @@ mod tests {
     #[test]
     fn refine_rounds_halves_in_double_as_upstream_does() {
         let mut iy = [0i32; 3];
-        let failed = op_pvq_refine(&[0.49999997, 0.49999997, 6e-8], &mut iy, None, 1, 1, 2, 3);
+        let failed = pvq_refine(&[0.49999997, 0.49999997, 6e-8], &mut iy, None, 1, 1, 2, 3);
         assert!(!failed);
         assert_eq!(iy, [1, 0, 0]);
     }
@@ -809,7 +807,7 @@ mod tests {
         let mut iy = [0i32; 5];
         let mut up_iy = [0i32; 5];
         let mut refine = [0i32; 5];
-        let yy = op_pvq_search_extra(&x, &mut iy, &mut up_iy, 5, 2047, &mut refine, 5);
+        let yy = pvq_search_extra(&x, &mut iy, &mut up_iy, 5, 2047, &mut refine, 5);
         assert_eq!(up_iy, [2859, 3526, 1734, -809, -1307]);
         assert_eq!(yy, 25976040.0);
     }

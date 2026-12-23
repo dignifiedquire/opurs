@@ -1,6 +1,6 @@
 //! The signals the benchmarks run on.
 
-use opurs::internals::hot_functions::{ResamplerState, celt_preemphasis};
+use opurs::internals::hot_functions::{ResamplerState, preemphasis};
 
 use crate::clip::{mix_down, read_clip};
 
@@ -62,7 +62,7 @@ impl Signal {
             .map(|c| {
                 let mut out = vec![0.0; n];
                 let channels = self.channels as i32;
-                celt_preemphasis(
+                preemphasis(
                     &pcm[c..],
                     &mut out,
                     n as i32,

@@ -45,8 +45,8 @@ use crate::{
     celt,
     celt::{
         encoder::{SilkInfo, celt_encode_with_ec},
-        math::{celt_exp2, celt_maxabs16, celt_sqrt},
-        pitch::celt_inner_prod,
+        math::{exp2, maxabs16, sqrt},
+        pitch::inner_prod,
         range_coder::{
             EcEnc, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_tell,
         },
@@ -1311,10 +1311,10 @@ pub(crate) fn compute_stereo_width(
     mem.xy = if 0 as f32 > mem.xy { 0 as f32 } else { mem.xy };
     mem.yy = if 0 as f32 > mem.yy { 0 as f32 } else { mem.yy };
     if (if mem.xx > mem.yy { mem.xx } else { mem.yy }) > 8e-4f32 {
-        sqrt_xx = celt_sqrt(mem.xx);
-        sqrt_yy = celt_sqrt(mem.yy);
-        qrrt_xx = celt_sqrt(sqrt_xx);
-        qrrt_yy = celt_sqrt(sqrt_yy);
+        sqrt_xx = sqrt(mem.xx);
+        sqrt_yy = sqrt(mem.yy);
+        qrrt_xx = sqrt(sqrt_xx);
+        qrrt_yy = sqrt(sqrt_yy);
         mem.xy = if mem.xy < sqrt_xx * sqrt_yy {
             mem.xy
         } else {
@@ -1322,7 +1322,7 @@ pub(crate) fn compute_stereo_width(
         };
         let corr: f32 = mem.xy / (1e-15f32 + sqrt_xx * sqrt_yy);
         let ldiff: f32 = 1.0f32 * (qrrt_xx - qrrt_yy).abs() / (EPSILON + qrrt_xx + qrrt_yy);
-        let width: f32 = celt_sqrt(1.0f32 - corr * corr).min(Q15ONE) * ldiff;
+        let width: f32 = sqrt(1.0f32 - corr * corr).min(Q15ONE) * ldiff;
         mem.smoothed_width += (width - mem.smoothed_width) / frame_rate as f32;
         mem.max_follower = if mem.max_follower - 0.02f32 / frame_rate as f32 > mem.smoothed_width {
             mem.max_follower - 0.02f32 / frame_rate as f32
@@ -1484,7 +1484,7 @@ pub(crate) fn is_digital_silence(
     channels: i32,
     lsb_depth: i32,
 ) -> i32 {
-    let sample_max = celt_maxabs16(&pcm[..(frame_size * channels) as usize]);
+    let sample_max = maxabs16(&pcm[..(frame_size * channels) as usize]);
     i32::from(sample_max <= 1_f32 / ((1) << lsb_depth) as f32)
 }
 /// Upstream C: src/opus_encoder.c:compute_frame_energy
@@ -1492,7 +1492,7 @@ pub(crate) fn is_digital_silence(
 fn compute_frame_energy(pcm: &[f32], frame_size: i32, channels: i32, _arch: Arch) -> f32 {
     let len = (frame_size * channels) as usize;
     let s = &pcm[..len];
-    celt_inner_prod(s, s, len, _arch) / len as f32
+    inner_prod(s, s, len, _arch) / len as f32
 }
 /// Upstream C: src/opus_encoder.c:decide_dtx_mode
 fn decide_dtx_mode(
@@ -2693,7 +2693,7 @@ impl Encoder {
             {
                 let off = (total_buffer * self.channels as i32) as usize;
                 let n = (frame_size * self.channels as i32) as usize;
-                sum = celt_inner_prod(&pcm_buf[off..], &pcm_buf[off..], n, self.arch);
+                sum = inner_prod(&pcm_buf[off..], &pcm_buf[off..], n, self.arch);
             }
             if sum >= 1e9f32 || sum.is_nan() {
                 {
@@ -2744,7 +2744,7 @@ impl Encoder {
                 );
                 if self.energy_masking_len == 0 {
                     celt_rate = total_bit_rate - self.silk_mode.bit_rate;
-                    hb_gain = Q15ONE - celt_exp2(-celt_rate as f32 * (1.0f32 / 1024f32));
+                    hb_gain = Q15ONE - exp2(-celt_rate as f32 * (1.0f32 / 1024f32));
                 }
             } else {
                 self.silk_mode.bit_rate = total_bit_rate;
@@ -3524,7 +3524,7 @@ mod tests {
     use std::f32::consts::TAU;
 
     use super::*;
-    use crate::celt::math::celt_lcg_rand;
+    use crate::celt::math::lcg_rand;
 
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {
@@ -3695,7 +3695,7 @@ mod tests {
                 let bitrate = Bitrate::try_from(bitrate).expect("bitrate");
                 let input: Vec<f32> = (0..frame_size * channels as usize)
                     .map(|j| {
-                        seed = celt_lcg_rand(seed);
+                        seed = lcg_rand(seed);
                         let noise = seed as i32 as f32 / 2.0f32.powi(31);
                         let phase = (i * frame_size + j / channels as usize) % 200;
                         let pulses = phase as f32 / 400.0 - 0.25;

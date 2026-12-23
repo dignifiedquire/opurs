@@ -9,9 +9,9 @@ use crate::{
     arch::Arch,
     celt::{
         energy_quantizer::E_MEANS,
-        math::{Q15ONE, celt_exp2, celt_lcg_rand, celt_rsqrt, celt_sqrt, celt_udiv},
+        math::{Q15ONE, celt_udiv, exp2, lcg_rand, rsqrt, sqrt},
         mode::CustomMode,
-        pitch::celt_inner_prod,
+        pitch::inner_prod,
         vq::renormalise_vector,
     },
 };
@@ -71,13 +71,13 @@ pub(crate) fn compute_band_energies(
             let band_len = ((i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize]))
                 << lm) as usize;
             let sum = 1e-27f32
-                + celt_inner_prod(
+                + inner_prod(
                     &x[band_off..band_off + band_len],
                     &x[band_off..band_off + band_len],
                     band_len,
                     _arch,
                 );
-            band_e[(i + ch * m.nb_ebands as i32) as usize] = celt_sqrt(sum);
+            band_e[(i + ch * m.nb_ebands as i32) as usize] = sqrt(sum);
             i += 1;
         }
         ch += 1;
@@ -162,7 +162,7 @@ pub(crate) fn denormalise_bands(
             * (i32::from(e_bands[(i + 1) as usize]) - i32::from(e_bands[i as usize])))
             as usize;
         let lg = band_log_e[i as usize] + E_MEANS[i as usize];
-        let g = celt_exp2(if 32.0 < lg { 32.0f32 } else { lg });
+        let g = exp2(if 32.0 < lg { 32.0f32 } else { lg });
         for f in &mut freq_band[off..off + band_len] {
             *f *= g;
         }
@@ -199,8 +199,8 @@ pub(crate) fn anti_collapse(
             (1 + pulses[i as usize]) as u32,
             (i32::from(m.e_bands[(i + 1) as usize]) - i32::from(m.e_bands[i as usize])) as u32,
         ) >> lm) as i32;
-        let thresh = 0.5f32 * celt_exp2(-0.125f32 * depth as f32);
-        let sqrt_1 = celt_rsqrt((n0 << lm) as f32);
+        let thresh = 0.5f32 * exp2(-0.125f32 * depth as f32);
+        let sqrt_1 = rsqrt((n0 << lm) as f32);
         let mut ch = 0;
         loop {
             let mut prev1 = prev1log_e[(ch * m.nb_ebands as i32 + i) as usize];
@@ -220,7 +220,7 @@ pub(crate) fn anti_collapse(
             let ediff = log_e[(ch * m.nb_ebands as i32 + i) as usize]
                 - (if prev1 < prev2 { prev1 } else { prev2 });
             let ediff = if 0.0f32 > ediff { 0.0f32 } else { ediff };
-            let mut r = 2.0f32 * celt_exp2(-ediff);
+            let mut r = 2.0f32 * exp2(-ediff);
             if lm == 3 {
                 r *= SQRT_2;
             }
@@ -233,7 +233,7 @@ pub(crate) fn anti_collapse(
             for k in 0..(1i32 << lm) {
                 if i32::from(collapse_masks[(i * channels + ch) as usize]) & (1) << k == 0 {
                     for j in 0..n0 {
-                        seed = celt_lcg_rand(seed);
+                        seed = lcg_rand(seed);
                         x_sub[((j << lm) + k) as usize] = if seed & 0x8000 != 0 { r } else { -r };
                     }
                     renormalize = 1;

@@ -3,7 +3,7 @@
 //! Upstream C: `celt/celt_decoder.c`
 
 #[cfg(feature = "qext")]
-use crate::celt::allocation::clt_compute_extra_allocation;
+use crate::celt::allocation::compute_extra_allocation;
 #[cfg(feature = "qext")]
 use crate::celt::mode::qext_scale_for_mode;
 #[cfg(feature = "qext")]
@@ -17,7 +17,7 @@ use crate::dnn::plc::PlcState;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        allocation::{TRIM_ICDF, clt_compute_allocation, init_caps},
+        allocation::{TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{BAND_SCRATCH_LEN, quant_all_bands},
         bands::{SPREAD_ICDF, SPREAD_NORMAL, anti_collapse, denormalise_bands},
         comb_filter::{TAPSET_ICDF, comb_filter_inplace},
@@ -143,7 +143,7 @@ pub(crate) struct Decoder {
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
-/// Returns the values [`celt_synthesis`] needs for the spectrum of a stereo frame in `mode`.
+/// Returns the values [`synthesize`] needs for the spectrum of a stereo frame in `mode`.
 fn spectrum_len(mode: &CustomMode) -> usize {
     ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
 }
@@ -529,7 +529,7 @@ pub fn deemphasis(
 ///
 /// Upstream C: celt/celt_decoder.c:celt_synthesis
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn celt_synthesis(
+pub(crate) fn synthesize(
     mode: &CustomMode,
     x: &mut [f32],
     out_syn_ch0: &mut [f32],
@@ -1174,7 +1174,7 @@ fn celt_decode_body(
     bits -= anti_collapse_rsv;
     let mut pulses = [0i32; 21];
     let mut fine_priority = [0i32; 21];
-    let coded_bands: i32 = clt_compute_allocation(
+    let coded_bands: i32 = compute_allocation(
         mode,
         start,
         end,
@@ -1221,7 +1221,7 @@ fn celt_decode_body(
     #[cfg(feature = "qext")]
     {
         let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(dec) as i32 - 1;
-        clt_compute_extra_allocation(
+        compute_extra_allocation(
             mode,
             qext_mode.as_ref(),
             start,
@@ -1521,7 +1521,7 @@ fn celt_decode_body(
     {
         let out_syn_len = n + overlap as usize;
         let (ch0, ch1_region) = st.decode_mem.split_at_mut(chan_stride);
-        celt_synthesis(
+        synthesize(
             mode,
             &mut st.scratch,
             &mut ch0[out_syn_off..out_syn_off + out_syn_len],

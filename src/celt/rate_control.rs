@@ -9,9 +9,9 @@ use crate::{
     celt::{
         encoder::MAX_BANDS,
         energy_quantizer::E_MEANS,
-        math::{EPSILON, celt_exp2, celt_log2, median_of_5},
+        math::{EPSILON, exp2, log2, median_of_5},
         mode::CustomMode,
-        pitch::celt_inner_prod,
+        pitch::inner_prod,
         range_coder::BITRES,
     },
     opus::analysis::AnalysisInfo,
@@ -58,7 +58,7 @@ pub(crate) fn alloc_trim_analysis(
             let band_len = ((i32::from(m.e_bands[(i + 1) as usize])
                 - i32::from(m.e_bands[i as usize]))
                 << lm) as usize;
-            let partial: f32 = celt_inner_prod(
+            let partial: f32 = inner_prod(
                 &x[band_off..band_off + band_len],
                 &x[band_off2..band_off2 + band_len],
                 band_len,
@@ -81,7 +81,7 @@ pub(crate) fn alloc_trim_analysis(
             let band_len = ((i32::from(m.e_bands[(i + 1) as usize])
                 - i32::from(m.e_bands[i as usize]))
                 << lm) as usize;
-            let partial_0: f32 = celt_inner_prod(
+            let partial_0: f32 = inner_prod(
                 &x[band_off..band_off + band_len],
                 &x[band_off2..band_off2 + band_len],
                 band_len,
@@ -99,11 +99,11 @@ pub(crate) fn alloc_trim_analysis(
         } else {
             (min_xc).abs()
         };
-        log_xc = celt_log2(1.001f32 - sum * sum);
-        log_xc2 = if 0.5f32 * log_xc > celt_log2(1.001f32 - min_xc * min_xc) {
+        log_xc = log2(1.001f32 - sum * sum);
+        log_xc2 = if 0.5f32 * log_xc > log2(1.001f32 - min_xc * min_xc) {
             0.5f32 * log_xc
         } else {
-            celt_log2(1.001f32 - min_xc * min_xc)
+            log2(1.001f32 - min_xc * min_xc)
         };
         trim += if -4.0f32 > 0.75f32 * log_xc {
             -4.0f32
@@ -512,7 +512,7 @@ pub(crate) fn dynalloc_analysis(
         while i < end {
             importance[i as usize] = (0.5f32
                 + 13.0
-                    * celt_exp2(if follower[i as usize] < 4.0f32 {
+                    * exp2(if follower[i as usize] < 4.0f32 {
                         follower[i as usize]
                     } else {
                         4.0f32

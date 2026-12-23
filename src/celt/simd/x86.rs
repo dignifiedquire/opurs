@@ -9,7 +9,7 @@ use core::arch::x86::*;
 use core::arch::x86_64::*;
 use std::array;
 
-use crate::celt::float_cast::{CELT_SIG_SCALE, celt_float2int16_scalar};
+use crate::celt::float_cast::{CELT_SIG_SCALE, float2int16_slice_scalar};
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
@@ -216,11 +216,11 @@ fn xcorr_kernel_avx2(x: &[f32], y: &[f32], sum: &mut [f32; 8], len: usize) {
     storeu_ps256(sum, 0, xsum0);
 }
 
-/// AVX2 implementation of `celt_pitch_xcorr`.
+/// AVX2 implementation of `pitch_xcorr`.
 /// Processes 8 correlations at a time using `xcorr_kernel_avx2`.
 /// Tail uses `inner_prods_sse`, matching C.
 #[target_feature(enable = "avx2", enable = "fma")]
-pub(crate) fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
+pub(crate) fn pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
     debug_assert!(max_pitch > 0);
     debug_assert!(x.len() >= len);
@@ -240,7 +240,7 @@ pub(crate) fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len
         i += 8;
     }
     // Handle remaining 1-7 with SSE inner products, matching C's
-    // `celt_inner_prod(_x, _y+i, len, arch)` which dispatches to SSE.
+    // `inner_prod(_x, _y+i, len, arch)` which dispatches to SSE.
     while i < max_pitch {
         // The last lag fills up the group, and computing it again gives the same value.
         let lags: [usize; 4] = array::from_fn(|k| (i + k).min(max_pitch - 1));
@@ -282,17 +282,17 @@ pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: u
     products
 }
 
-/// Runs [`op_pvq_search_sse2_in`] in scratch allocated for an `n` larger than any CELT band.
+/// Runs [`pvq_search_sse2`] in scratch allocated for an `n` larger than any CELT band.
 #[cold]
 #[inline(never)]
 #[target_feature(enable = "sse2")]
-pub(crate) fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
+pub(crate) fn pvq_search_sse2_large(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32: i32) -> f32 {
     assert!(n_i32 >= 0);
     let len = n_i32 as usize + 3;
     let mut x = vec![0.0f32; len];
     let mut y = vec![0.0f32; len];
     let mut signy = vec![0.0f32; len];
-    op_pvq_search_sse2_in(x_in, iy, k, n_i32, &mut x, &mut y, &mut signy)
+    pvq_search_sse2(x_in, iy, k, n_i32, &mut x, &mut y, &mut signy)
 }
 
 /// SSE2 PVQ search in caller-provided scratch of `n + 3` values each.
@@ -302,7 +302,7 @@ pub(crate) fn op_pvq_search_sse2(x_in: &mut [f32], iy: &mut [i32], k: i32, n_i32
 ///
 /// Upstream C: celt/x86/vq_sse2.c:op_pvq_search_sse2
 #[target_feature(enable = "sse2")]
-pub(crate) fn op_pvq_search_sse2_in(
+pub(crate) fn pvq_search_sse2(
     x_in: &mut [f32],
     iy: &mut [i32],
     k: i32,
@@ -595,11 +595,11 @@ pub(crate) fn comb_filter_const_inplace_sse(
     // Intentionally no scalar tail: upstream SSE path only processes i < N-3.
 }
 
-/// SSE2 implementation of `celt_float2int16`, equal to the scalar form for every input.
+/// SSE2 implementation of `float2int16_slice`, equal to the scalar form for every input.
 ///
 /// Upstream has no x86 kernel for this conversion.
 #[target_feature(enable = "sse2")]
-pub(crate) fn celt_float2int16_sse2(input: &[f32], output: &mut [i16]) {
+pub(crate) fn float2int16_slice_sse2(input: &[f32], output: &mut [i16]) {
     let scale = _mm_set1_ps(CELT_SIG_SCALE);
     let low = _mm_set1_ps(-32768.0);
     let high = _mm_set1_ps(32767.0);
@@ -616,5 +616,5 @@ pub(crate) fn celt_float2int16_sse2(input: &[f32], output: &mut [i16]) {
         let y4 = convert(loadu_ps(x, 4));
         storeu_epi16(y, 0, _mm_packs_epi32(y0, y4));
     }
-    celt_float2int16_scalar(inputs.remainder(), outputs.into_remainder());
+    float2int16_slice_scalar(inputs.remainder(), outputs.into_remainder());
 }

@@ -2,14 +2,14 @@
 #![cfg(feature = "simd")]
 
 use opurs::internals::{
-    celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod, lpc_inverse_pred_gain,
-    op_pvq_search, opus_select_arch, xcorr_kernel,
+    comb_filter_const, dual_inner_prod, inner_prod, lpc_inverse_pred_gain, opus_select_arch,
+    pitch_xcorr, pvq_search, xcorr_kernel,
 };
 
 #[test]
 #[should_panic]
 fn celt_inner_prod_rejects_short_input() {
-    let _ = celt_inner_prod(&[1.0; 16], &[1.0; 8], 16, opus_select_arch());
+    let _ = inner_prod(&[1.0; 16], &[1.0; 8], 16, opus_select_arch());
 }
 
 #[test]
@@ -29,7 +29,7 @@ fn xcorr_kernel_rejects_short_input() {
 #[should_panic]
 fn celt_pitch_xcorr_rejects_short_input() {
     let mut xcorr = [0.0; 16];
-    celt_pitch_xcorr(&[1.0; 64], &[1.0; 64], &mut xcorr, 64, opus_select_arch());
+    pitch_xcorr(&[1.0; 64], &[1.0; 64], &mut xcorr, 64, opus_select_arch());
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn celt_pitch_xcorr_rejects_short_input() {
 fn op_pvq_search_rejects_short_pulses() {
     let mut x = [1.0; 8];
     let mut iy = [0; 4];
-    op_pvq_search(&mut x, &mut iy, 4, 8, opus_select_arch());
+    pvq_search(&mut x, &mut iy, 4, 8, opus_select_arch());
 }
 
 #[test]

@@ -85,7 +85,7 @@ fn comb_filter_qext_inplace(
 /// `x` must contain at least `T+2` samples before `x_start` for lookback.
 /// Upstream C: celt/celt.c:comb_filter_const_c
 #[inline]
-pub fn comb_filter_const_c(
+pub fn comb_filter_const_scalar(
     y: &mut [f32],
     y_start: usize,
     x: &[f32],
@@ -206,7 +206,7 @@ pub fn comb_filter(
     }
     #[cfg(not(feature = "simd"))]
     {
-        comb_filter_const_c(
+        comb_filter_const_scalar(
             y,
             y_start + i as usize,
             x,

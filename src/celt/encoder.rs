@@ -5,7 +5,7 @@
 use std::mem;
 
 #[cfg(feature = "qext")]
-use crate::celt::allocation::clt_compute_extra_allocation;
+use crate::celt::allocation::compute_extra_allocation;
 #[cfg(feature = "qext")]
 use crate::celt::mode::compute_qext_mode;
 #[cfg(feature = "qext")]
@@ -17,7 +17,7 @@ use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 use crate::{
     arch::Arch,
     celt::{
-        allocation::{TRIM_ICDF, clt_compute_allocation, init_caps},
+        allocation::{TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{BAND_ENCODE_SCRATCH_LEN, quant_all_bands},
         bands::{
             SPREAD_AGGRESSIVE, SPREAD_ICDF, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies,
@@ -28,7 +28,7 @@ use crate::{
             amp2_log2, quant_coarse_energy, quant_energy_finalise, quant_fine_energy,
         },
         float_cast::CELT_SIG_SCALE,
-        math::{celt_maxabs16, ilog},
+        math::{ilog, maxabs16},
         mdct::mdct_forward,
         mode::{
             CustomMode, opus_custom_mode_create, resampling_factor,
@@ -466,7 +466,7 @@ fn compute_mdcts(
 }
 
 /// Upstream C: celt/celt_encoder.c:celt_preemphasis
-pub(crate) fn celt_preemphasis(
+pub(crate) fn preemphasis(
     pcmp: &[f32],
     inp: &mut [f32],
     n_i32: i32,
@@ -812,13 +812,13 @@ pub(crate) fn celt_encode_with_ec<'b>(
     let main_len = (channels * (n_i32 - overlap) / st.upsample) as usize;
     let overlap_len = (channels * overlap / st.upsample) as usize;
     // Upstream's MAX32 macro evaluates the maximum twice; once gives the same value.
-    let main_max = celt_maxabs16(&pcm[..main_len]);
+    let main_max = maxabs16(&pcm[..main_len]);
     sample_max = if st.overlap_max > main_max {
         st.overlap_max
     } else {
         main_max
     };
-    st.overlap_max = celt_maxabs16(&pcm[main_len..main_len + overlap_len]);
+    st.overlap_max = maxabs16(&pcm[main_len..main_len + overlap_len]);
     sample_max = if sample_max > st.overlap_max {
         sample_max
     } else {
@@ -855,7 +855,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     c = 0;
     loop {
         let need_clip: i32 = i32::from(st.clip != 0 && sample_max > 65536.0f32);
-        celt_preemphasis(
+        preemphasis(
             &pcm[c as usize..],
             &mut in_0[(c * (n_i32 + overlap) + overlap) as usize..],
             n_i32,
@@ -1742,7 +1742,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     if st.lfe != 0 {
         signal_bandwidth = 1;
     }
-    let coded_bands: i32 = clt_compute_allocation(
+    let coded_bands: i32 = compute_allocation(
         mode,
         start,
         end,
@@ -1852,7 +1852,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     {
         // Upstream subtracts the main coder's position, as the decoder does.
         let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(enc) as i32 - 1;
-        clt_compute_extra_allocation(
+        compute_extra_allocation(
             mode,
             qext_mode.as_ref(),
             start,

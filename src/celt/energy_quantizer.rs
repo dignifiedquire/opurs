@@ -5,7 +5,7 @@
 use crate::celt::{
     allocation::MAX_FINE_BITS,
     laplace::{ec_laplace_decode, ec_laplace_encode},
-    math::celt_log2,
+    math::log2,
     mode::CustomMode,
     range_coder::{
         EcDec, EcEnc, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_enc_bit_logp, ec_enc_bits,
@@ -604,7 +604,7 @@ pub(crate) fn amp2_log2(
     loop {
         for i in 0..eff_end {
             band_log_e[(i + c * nb_ebands) as usize] =
-                celt_log2(band_e[(i + c * nb_ebands) as usize]) - E_MEANS[i as usize];
+                log2(band_e[(i + c * nb_ebands) as usize]) - E_MEANS[i as usize];
         }
         for i in eff_end..end {
             band_log_e[(c * nb_ebands + i) as usize] = -14.0f32;

@@ -90,18 +90,17 @@ pub use crate::{
         allocation::get_pulses,
         band_quantizer::{bitexact_cos, bitexact_log2tan},
         bands::SPREAD_NORMAL,
-        comb_filter::{comb_filter, comb_filter_const_c},
+        comb_filter::{comb_filter, comb_filter_const_scalar},
         energy_quantizer::E_PROB_MODEL,
         fft::{FftState, opus_fft_c, opus_fft_impl},
-        float_cast::{celt_float2int16, float2int16},
+        float_cast::{float2int16, float2int16_slice},
         laplace::{LAPLACE_MINP, LAPLACE_NMIN, ec_laplace_decode, ec_laplace_encode},
-        math::{celt_atan2p_norm, celt_cos_norm2, celt_exp2, celt_log2, celt_sqrt},
+        math::{atan2p_norm, cos_norm2, exp2, log2, sqrt},
         mdct::{Mdct, mdct_backward, mdct_forward},
         mode::{CustomMode, opus_custom_mode_create},
         pitch::{
-            celt_inner_prod, celt_inner_prod_scalar, celt_pitch_xcorr, celt_pitch_xcorr_scalar,
-            dual_inner_prod, pitch_downsample, pitch_search, remove_doubling, xcorr_kernel,
-            xcorr_kernel_scalar,
+            dual_inner_prod, inner_prod, inner_prod_scalar, pitch_downsample, pitch_search,
+            pitch_xcorr, pitch_xcorr_scalar, remove_doubling, xcorr_kernel, xcorr_kernel_scalar,
         },
         pulses::{cwrsi, icwrs, pvq_v},
         range_coder::{
@@ -160,8 +159,8 @@ pub fn set_energy_mask(encoder: &mut Encoder, mask: Option<&[f32]>) -> Result<()
 /// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_c
-pub fn op_pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
-    vq::op_pvq_search(x, iy, k, n, arch, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
+pub fn pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
+    vq::pvq_search(x, iy, k, n, arch, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
 }
 
 /// Functions the `hot_functions` benchmark times.
@@ -199,7 +198,7 @@ pub mod hot_functions {
     };
 
     /// Applies the CELT pre-emphasis to one channel of interleaved PCM.
-    pub fn celt_preemphasis(
+    pub fn preemphasis(
         pcm: &[f32],
         out: &mut [f32],
         n: i32,
@@ -209,7 +208,7 @@ pub mod hot_functions {
         mem: &mut f32,
         clip: i32,
     ) {
-        encoder::celt_preemphasis(pcm, out, n, channels, upsample, coef, mem, clip);
+        encoder::preemphasis(pcm, out, n, channels, upsample, coef, mem, clip);
     }
 
     /// The pitch prefilter of a CELT encoder, with the state it keeps between frames.
@@ -267,7 +266,7 @@ pub mod hot_functions {
     impl PvqSearch {
         /// Finds the `k` pulses closest to `x`, and returns the energy of the pulse vector.
         pub fn search(&mut self, x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
-            vq::op_pvq_search(x, iy, k, n, arch, &mut self.0)
+            vq::pvq_search(x, iy, k, n, arch, &mut self.0)
         }
     }
 }
