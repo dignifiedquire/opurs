@@ -4,7 +4,7 @@
 
 use crate::silk::structs::{silk_encoder_state, stereo_enc_state};
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_encoder {
     pub state_fxx: [silk_encoder_state_FLP; 2],
@@ -18,11 +18,12 @@ pub(crate) struct silk_encoder {
     pub allow_bandwidth_switch: i32,
     pub prev_decode_only_middle: i32,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_encoder_state_FLP {
     pub s_cmn: silk_encoder_state,
     pub s_shape: silk_shape_state_FLP,
+    #[debug(skip)]
     pub x_buf: [f32; 720],
     pub ltpcorr: f32,
 }
@@ -37,21 +38,24 @@ impl Default for silk_encoder_state_FLP {
         }
     }
 }
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_shape_state_FLP {
     pub last_gain_index: i8,
     pub harm_shape_gain_smth: f32,
     pub tilt_smth: f32,
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_encoder_control_FLP {
     pub gains: [f32; 4],
+    #[debug(skip)]
     pub pred_coef: [[f32; 16]; 2],
+    #[debug(skip)]
     pub ltp_coef: [f32; 20],
     pub ltp_scale: f32,
     pub pitch_l: [i32; 4],
+    #[debug(skip)]
     pub ar: [f32; 96],
     pub lf_ma_shp: [f32; 4],
     pub lf_ar_shp: [f32; 4],

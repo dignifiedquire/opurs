@@ -25,7 +25,9 @@ pub(crate) const EC_CODE_EXTRA: i32 = (EC_CODE_BITS - 2) % EC_SYM_BITS + 1;
 pub(crate) type EcWindow = u32;
 
 /// Upstream C: celt/entcode.h:ec_ctx
+#[derive(derive_more::Debug)]
 pub struct EcCtx<'a> {
+    #[debug(skip)]
     pub buf: &'a mut [u8],
     pub storage: u32,
     pub end_offs: u32,
@@ -41,7 +43,7 @@ pub struct EcCtx<'a> {
 }
 
 /// Upstream C: (no direct C equivalent — Rust-only save/restore helper)
-#[derive(Default, Copy, Clone)]
+#[derive(Default, Copy, Clone, Debug)]
 pub struct EcCtxSaved {
     pub storage: u32,
     pub end_offs: u32,

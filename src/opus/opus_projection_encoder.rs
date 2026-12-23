@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `src/opus_projection_encoder.c`
 
-use std::fmt;
-
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
@@ -25,7 +23,7 @@ use crate::{
 /// A codec state mixing Ambisonics channels into the streams of multistream Opus packets.
 ///
 /// Upstream C: include/opus_projection.h:OpusProjectionEncoder
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Encoder {
     channels: i32,
     streams: i32,
@@ -33,16 +31,6 @@ pub struct Encoder {
     mixing_matrix: MappingMatrix,
     demixing_matrix: MappingMatrix,
     encoder: opus_multistream_encoder::Encoder,
-}
-
-impl fmt::Debug for Encoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Encoder")
-            .field("sample_rate", &self.encoder.sample_rate())
-            .field("layout", &self.layout())
-            .field("application", &self.application())
-            .finish_non_exhaustive()
-    }
 }
 
 fn get_order_plus_one_from_channels(channels: i32) -> Result<i32, Error> {

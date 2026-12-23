@@ -5,8 +5,9 @@
 use super::rom::{SILK_RESAMPLER_UP2_HQ_0, SILK_RESAMPLER_UP2_HQ_1};
 use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 
-#[derive(Default, Copy, Clone)]
+#[derive(Default, Copy, Clone, derive_more::Debug)]
 pub(super) struct ResamplerUp2HqState {
+    #[debug(skip)]
     iir_state: [i32; 6],
 }
 

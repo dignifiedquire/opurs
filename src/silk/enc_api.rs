@@ -2,7 +2,7 @@
 //!
 //! Upstream c: `silk/enc_API.c`
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_EncControlStruct {
     pub n_channels_api: i32,

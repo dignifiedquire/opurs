@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/opus_decoder.c`
 
-use std::{fmt, mem};
+use std::mem;
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
@@ -38,8 +38,8 @@ use crate::{
     error::Error,
     opus::packet::{
         opus_packet_get_bandwidth, opus_packet_get_mode, opus_packet_get_nb_channels,
-        opus_packet_get_nb_samples, opus_packet_get_nb_samples_raw,
-        opus_packet_get_samples_per_frame, opus_packet_parse_impl, opus_pcm_soft_clip_impl,
+        opus_packet_get_nb_samples_raw, opus_packet_get_samples_per_frame, opus_packet_parse_impl,
+        opus_pcm_soft_clip_impl,
     },
     silk::dec_api::{
         silk_DecControlStruct, silk_decode, silk_decoder, silk_init_decoder, silk_reset_decoder,
@@ -88,7 +88,7 @@ pub(crate) enum Clip {
     Soft,
 }
 
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 /// A codec state decoding Opus packets into mono or stereo audio.
 ///
@@ -118,14 +118,18 @@ pub(crate) enum Clip {
 ///
 /// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
+    #[debug(skip)]
     pub(crate) celt_dec: OpusCustomDecoder,
+    #[debug(skip)]
     pub(crate) silk_dec: silk_decoder,
     pub(crate) channels: Channels,
     pub(crate) fs: SampleRate,
+    #[debug(skip)]
     pub(crate) dec_control: silk_DecControlStruct,
     pub(crate) decode_gain: i32,
     pub(crate) complexity: Complexity,
     #[cfg(feature = "deep-plc")]
+    #[debug(skip)]
     pub(crate) lpcnet: PlcState,
     pub(crate) stream_channels: Channels,
     pub(crate) bandwidth: Option<Bandwidth>,
@@ -134,20 +138,13 @@ pub struct Decoder {
     pub(crate) frame_size: i32,
     pub(crate) prev_redundancy: bool,
     pub(crate) last_packet_duration: i32,
+    #[debug(skip)]
     pub(crate) softclip_mem: [f32; 2],
     pub(crate) range_final: u32,
     pub(crate) ignore_extensions: bool,
     /// The float output of the integer decode calls.
+    #[debug(skip)]
     pcm_out: Vec<f32>,
-}
-
-impl fmt::Debug for Decoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Decoder")
-            .field("sample_rate", &self.sample_rate())
-            .field("channels", &self.channels)
-            .finish_non_exhaustive()
-    }
 }
 impl Decoder {
     /// Returns the channel count of the output.
@@ -461,17 +458,6 @@ impl Decoder {
         }
         self.pcm_out = out;
         result.map(|ret| ret as usize)
-    }
-
-    /// Returns the samples per channel in `packet` at the decoder's sample rate.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidPacket`] if `packet` is malformed.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_get_nb_samples
-    pub fn nb_samples(&self, packet: &[u8]) -> Result<usize, Error> {
-        opus_packet_get_nb_samples(packet, i32::from(self.fs))
     }
 
     // -- Type-safe CTL getters and setters --

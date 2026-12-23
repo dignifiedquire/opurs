@@ -19,7 +19,7 @@ const CELT_SIG_SCALE: f32 = 32768.0;
 /// Bands of every mode, without the bands of the quality extension.
 const MAX_BANDS: usize = 21;
 const EPSILON: f32 = 1e-15;
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct SILKInfo {
     pub signal_type: i32,
@@ -65,7 +65,7 @@ use crate::{
 /// allocation. This Rust version uses fixed-size arrays sized for the maximum case
 /// (2 channels, overlap=240 with QEXT 96 kHz, nb_ebands=21, COMBFILTER_MAXPERIOD=1024).
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct OpusCustomEncoder {
     pub(crate) mode: &'static OpusCustomMode,
@@ -100,7 +100,9 @@ pub(crate) struct OpusCustomEncoder {
     pub(crate) consec_transient: i32,
     pub(crate) analysis: AnalysisInfo,
     pub(crate) silk_info: SILKInfo,
+    #[debug(skip)]
     pub(crate) preemph_mem_e: [f32; 2],
+    #[debug(skip)]
     pub(crate) preemph_mem_d: [f32; 2],
     pub(crate) vbr_reservoir: i32,
     pub(crate) vbr_drift: i32,
@@ -111,24 +113,32 @@ pub(crate) struct OpusCustomEncoder {
     pub(crate) intensity: i32,
     /// Energy mask for surround encoding (set by multistream encoder).
     /// `energy_mask_len == 0` means no mask is active.
+    #[debug(skip)]
     pub(crate) energy_mask: [f32; 2 * 21],
     pub(crate) energy_mask_len: usize,
     pub(crate) spec_avg: f32,
     /// Overlap memory, size = channels * overlap (max 2*240 = 480)
+    #[debug(skip)]
     pub(crate) in_mem: [f32; 2 * 240],
     /// For each channel, the last QEXT_SCALE(COMBFILTER_MAXPERIOD) samples before the prefilter
     /// and room for a frame after them.
+    #[debug(skip)]
     pub(crate) prefilter_mem: Vec<f32>,
     /// Old band energies, size = channels * nb_ebands (max 2*21 = 42)
+    #[debug(skip)]
     pub(crate) old_band_e: [f32; 2 * 21],
     /// Old log energies, size = channels * nb_ebands (max 2*21 = 42)
+    #[debug(skip)]
     pub(crate) old_log_e: [f32; 2 * 21],
     /// Old log energies (2 frames ago), size = channels * nb_ebands (max 2*21 = 42)
+    #[debug(skip)]
     pub(crate) old_log_e2: [f32; 2 * 21],
     /// Energy quantization error, size = channels * nb_ebands (max 2*21 = 42)
+    #[debug(skip)]
     pub(crate) energy_error: [f32; 2 * 21],
     /// Scratch for a frame's input and its analysis, and then for its spectrum and the coding of
     /// its bands. Every user writes the values it reads.
+    #[debug(skip)]
     pub(crate) scratch: Vec<f32>,
     /// QEXT: enable quality extension encoding
     #[cfg(feature = "qext")]
@@ -138,6 +148,7 @@ pub(crate) struct OpusCustomEncoder {
     pub(crate) qext_scale: i32,
     /// QEXT: old band energies for extension bands
     #[cfg(feature = "qext")]
+    #[debug(skip)]
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 

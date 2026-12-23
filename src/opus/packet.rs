@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `src/opus.c`
 
-use std::fmt;
-
 use crate::{
     arch::Arch,
     enums::{Bandwidth, Channels, Mode, SampleRate},
@@ -483,10 +481,12 @@ pub fn opus_packet_parse_impl(
 /// assert_eq!(packet.samples(rate), 960);
 /// # Ok::<(), opurs::Error>(())
 /// ```
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Packet<'a> {
     toc: u8,
+    #[debug("{:?}", frames.get(..*count).unwrap_or_default())]
     frames: [&'a [u8]; MAX_FRAMES],
+    #[debug(skip)]
     count: usize,
     padding: &'a [u8],
 }
@@ -610,16 +610,6 @@ impl<'a> Packet<'a> {
     }
 }
 
-impl fmt::Debug for Packet<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Packet")
-            .field("toc", &self.toc)
-            .field("frames", &self.frames.get(..self.count).unwrap_or_default())
-            .field("padding", &self.padding)
-            .finish()
-    }
-}
-
 /// Returns the audio bandwidth the TOC byte `toc` signals.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
@@ -704,17 +694,5 @@ pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
         Error::InvalidPacket as i32
     } else {
         samples
-    }
-}
-
-/// Returns the samples per channel `packet` decodes to at `fs` Hz.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub(crate) fn opus_packet_get_nb_samples(packet: &[u8], fs: i32) -> Result<usize> {
-    let ret = opus_packet_get_nb_samples_raw(packet, fs);
-    if ret < 0 {
-        Err(Error::from_code(ret))
-    } else {
-        Ok(ret as usize)
     }
 }

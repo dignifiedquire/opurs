@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/analysis.c`
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct AnalysisInfo {
     pub valid: i32,
@@ -21,12 +21,13 @@ pub(crate) struct AnalysisInfo {
 pub(crate) const LEAK_BANDS: i32 = 19;
 
 /// Safe representation of interleaved PCM input for downmixing.
+#[derive(derive_more::Debug)]
 pub enum DownmixInput<'a> {
-    Float(&'a [f32]),
-    Int(&'a [i16]),
-    Int24(&'a [i32]),
+    Float(#[debug(skip)] &'a [f32]),
+    Int(#[debug(skip)] &'a [i16]),
+    Int24(#[debug(skip)] &'a [i32]),
     /// 24-bit samples read as 16-bit samples in memory order, two per sample.
-    Int24AsInt(&'a [i32]),
+    Int24AsInt(#[debug(skip)] &'a [i32]),
 }
 
 impl<'a> DownmixInput<'a> {
@@ -161,27 +162,40 @@ fn downmix_int(
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct TonalityAnalysisState {
     pub arch: Arch,
     pub application: i32,
     pub fs: i32,
+    #[debug(skip)]
     pub angle: [f32; 240],
+    #[debug(skip)]
     pub d_angle: [f32; 240],
+    #[debug(skip)]
     pub d2_angle: [f32; 240],
+    #[debug(skip)]
     pub inmem: [f32; 720],
     pub mem_fill: i32,
+    #[debug(skip)]
     pub prev_band_tonality: [f32; 18],
     pub prev_tonality: f32,
     pub prev_bandwidth: i32,
+    #[debug(skip)]
     pub e: [[f32; 18]; 8],
+    #[debug(skip)]
     pub log_e: [[f32; 18]; 8],
+    #[debug(skip)]
     pub low_e: [f32; 18],
+    #[debug(skip)]
     pub high_e: [f32; 18],
+    #[debug(skip)]
     pub mean_e: [f32; 19],
+    #[debug(skip)]
     pub mem: [f32; 32],
+    #[debug(skip)]
     pub cmean: [f32; 8],
+    #[debug(skip)]
     pub std: [f32; 9],
     pub e_tracker: f32,
     pub low_e_count: f32,
@@ -193,10 +207,14 @@ pub(crate) struct TonalityAnalysisState {
     pub read_subframe: i32,
     pub hp_ener_accum: f32,
     pub initialized: i32,
+    #[debug(skip)]
     pub rnn_state: [f32; 24],
+    #[debug(skip)]
     pub downmix_state: [f32; 3],
+    #[debug(skip)]
     pub info: [AnalysisInfo; 100],
     /// Scratch for the downmixed input of one call, before it is resampled.
+    #[debug(skip)]
     pub downmix_buf: Vec<f32>,
 }
 impl Default for TonalityAnalysisState {

@@ -25,6 +25,12 @@ fn res_to_i32(r: Result<usize, Error>) -> i32 {
     }
 }
 
+/// Returns the samples per channel `decoder` produces for the valid `packet`.
+fn decoded_samples(decoder: &Decoder, packet: &[u8]) -> i32 {
+    let packet = Packet::parse(packet).unwrap();
+    packet.samples(decoder.sample_rate()) as i32
+}
+
 /// Sample rates used by the decoder tests (matching upstream fsv[]).
 const SAMPLE_RATES: [i32; 5] = [48000, 24000, 16000, 12000, 8000];
 
@@ -193,10 +199,10 @@ fn test_decoder_all_2byte_prefixes() {
 
         // Get expected sample counts
         for t in 0..NUM_DECODERS {
-            expected[t] = res_to_i32(decoders[t].nb_samples(&packet[..1]));
+            expected[t] = decoded_samples(&decoders[t], &packet[..1]);
             assert!(
                 expected[t] <= 2880,
-                "dec[{t}] mode {i}: nb_samples {} > 2880",
+                "dec[{t}] mode {i}: {} samples > 2880",
                 expected[t]
             );
         }
@@ -387,7 +393,7 @@ fn test_decoder_fuzz() {
         packet[0] = (i << 2) as u8;
 
         for t in 0..NUM_DECODERS {
-            expected[t] = res_to_i32(decoders[t].nb_samples(&packet[..1]));
+            expected[t] = decoded_samples(&decoders[t], &packet[..1]);
         }
 
         let mut j = 2 + skip;
@@ -439,7 +445,7 @@ fn test_decoder_fuzz() {
         packet[0] = (modes[i] as i32 * 4) as u8;
 
         for t in 0..NUM_DECODERS {
-            expected[t] = res_to_i32(decoders[t].nb_samples(&packet[..plen as usize]));
+            expected[t] = decoded_samples(&decoders[t], &packet[..plen as usize]);
         }
 
         for j in 0..plen {
@@ -505,7 +511,7 @@ fn test_decoder_fuzz() {
 
     for i in 0..4096 {
         packet[0] = (modes[i] as i32 * 4) as u8;
-        let expected = res_to_i32(decoders[t].nb_samples(&packet[..plen as usize]));
+        let expected = decoded_samples(&decoders[t], &packet[..plen as usize]);
 
         for _ in 0..10 {
             for j in 0..plen {

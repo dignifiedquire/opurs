@@ -3,24 +3,31 @@
 //! Upstream C: `celt/modes.c`, `celt/modes.h`
 
 /// Upstream C: celt/modes.h:OpusCustomMode
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, derive_more::Debug, PartialEq)]
 pub struct OpusCustomMode {
     pub(crate) fs: i32,
     pub overlap: usize,
     pub(crate) nb_ebands: usize,
     pub(crate) eff_ebands: i32,
     pub(crate) preemph: [f32; 4],
+    #[debug(skip)]
     pub(crate) e_bands: &'static [i16],
     pub(crate) max_lm: i32,
     pub(crate) nb_short_mdcts: i32,
     pub short_mdct_size: i32,
     pub(crate) nb_alloc_vectors: i32,
+    #[debug(skip)]
     pub(crate) alloc_vectors: &'static [u8],
+    #[debug(skip)]
     pub(crate) log_n: &'static [i16],
+    #[debug(skip)]
     pub window: &'static [f32],
+    #[debug(skip)]
     pub mdct: MdctLookup<'static>,
+    #[debug(skip)]
     pub(crate) cache: PulseCache,
     #[cfg(feature = "qext")]
+    #[debug(skip)]
     pub(crate) qext_cache: PulseCache,
 }
 

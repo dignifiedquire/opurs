@@ -41,7 +41,7 @@ const Q15ONE: f32 = 1.0;
 const VERY_SMALL: f32 = 1e-30;
 const CELT_SIG_SCALE: f32 = 32768.0;
 
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct OpusCustomDecoder {
     // TODO: a lot of the stuff from the mode should become constants
@@ -71,29 +71,40 @@ pub(crate) struct OpusCustomDecoder {
     pub(crate) postfilter_tapset: i32,
     pub(crate) postfilter_tapset_old: i32,
     pub(crate) prefilter_and_fold: i32,
+    #[debug(skip)]
     pub(crate) preemph_mem_d: [f32; 2],
     /// 16 kHz neural PLC output not yet resampled.
     #[cfg(feature = "deep-plc")]
+    #[debug(skip)]
     pub(crate) plc_pcm: [i16; PLC_UPDATE_SAMPLES],
     #[cfg(feature = "deep-plc")]
     pub(crate) plc_fill: usize,
     #[cfg(feature = "deep-plc")]
+    #[debug(skip)]
     pub(crate) plc_preemphasis_mem: f32,
 
+    #[debug(skip)]
     pub(crate) decode_mem: Vec<f32>, /* Size = channels*(QEXT_SCALE(DECODE_BUFFER_SIZE)+mode->overlap) */
+    #[debug(skip)]
     pub(crate) lpc: [f32; 2 * LPC_ORDER], /* Size = channels*LPC_ORDER */
+    #[debug(skip)]
     pub(crate) old_ebands: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
+    #[debug(skip)]
     pub(crate) old_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
+    #[debug(skip)]
     pub(crate) old_log_e2: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
+    #[debug(skip)]
     pub(crate) background_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
     /// Scratch for a frame's spectrum and the decoding of its bands, for the concealment's pitch
     /// search and excitation filters, or for deemphasis. Every user writes the values it reads.
+    #[debug(skip)]
     pub(crate) scratch: Vec<f32>,
     /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
     #[cfg(feature = "qext")]
     pub(crate) qext_scale: i32,
     /// QEXT: old band energies for extension bands
     #[cfg(feature = "qext")]
+    #[debug(skip)]
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 

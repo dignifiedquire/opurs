@@ -13,7 +13,7 @@ use crate::silk::define::{MAX_SHAPE_LPC_ORDER, SHAPE_LPC_WIN_MAX};
 const SAMPLES_PER_PASS: usize = 4;
 
 /// A value for each of two windows.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Pair([f64; 2]);
 
 impl Add for Pair {

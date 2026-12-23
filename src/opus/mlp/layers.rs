@@ -23,13 +23,17 @@ fn gemm_accum(out: &mut [f32], weights: &[i8], n: usize, m: usize, col_stride: u
     }
 }
 
+#[derive(Debug)]
 pub(super) enum ActivationFunction {
     Tansig,
     Sigmoid,
 }
 
+#[derive(derive_more::Debug)]
 pub(super) struct AnalysisDenseLayer {
+    #[debug(skip)]
     pub bias: &'static [i8],
+    #[debug(skip)]
     pub input_weights: &'static [i8],
     pub activation: ActivationFunction,
 }
@@ -75,10 +79,14 @@ impl AnalysisDenseLayer {
     }
 }
 
+#[derive(derive_more::Debug)]
 pub(super) struct AnalysisGRULayer {
     // `bias`, `input_weights` and `recurrent_weights` are three concatenated matrices for update, reset and output components
+    #[debug(skip)]
     pub bias: &'static [i8],
+    #[debug(skip)]
     pub input_weights: &'static [i8],
+    #[debug(skip)]
     pub recurrent_weights: &'static [i8],
 }
 

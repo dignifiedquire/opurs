@@ -71,6 +71,9 @@ bytemuck = "1.16.1"
 # idiomatic error types
 thiserror = "2"
 
+# Debug output without audio, packets and weights
+derive_more = { version = "2.1.1", default-features = false, features = ["debug"] }
+
 [target.'cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64"))'.dependencies]
 # runtime CPU feature detection for the simd feature
 cpufeatures = { version = "0.3.2", optional = true }

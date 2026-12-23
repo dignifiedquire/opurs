@@ -48,12 +48,13 @@ impl DemixingMatrix {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct MappingMatrix {
     rows: usize,
     cols: usize,
     gain: i16,
     // Col-wise ordering: rows*col + row.
+    #[debug(skip)]
     data: Vec<i16>,
 }
 
