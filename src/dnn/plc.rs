@@ -14,8 +14,8 @@ use crate::{
             FeatureExtractor, NB_TOTAL_FEATURES, lpcnet_compute_single_frame_features_float,
         },
         layers::{
-            ACTIVATION_LINEAR, ACTIVATION_TANH, LinearLayer, compute_generic_dense,
-            compute_generic_gru, linear_init,
+            ACTIVATION_LINEAR, ACTIVATION_TANH, LinearLayer, compute_generic_dense, compute_gru,
+            linear_init,
         },
         spectrum::{FRAME_SIZE, NB_BANDS, NB_FEATURES, burg_cepstral_analysis},
         weights::{WeightArray, parse_weights},
@@ -322,14 +322,14 @@ fn compute_plc_pred(st: &mut PlcState, out: &mut [f32], input: &[f32], arch: Arc
         ACTIVATION_TANH,
         arch,
     );
-    compute_generic_gru(
+    compute_gru(
         &st.model.plc_gru1_input,
         &st.model.plc_gru1_recurrent,
         &mut st.plc_net.gru1_state,
         &tmp,
         arch,
     );
-    compute_generic_gru(
+    compute_gru(
         &st.model.plc_gru2_input,
         &st.model.plc_gru2_recurrent,
         &mut st.plc_net.gru2_state,

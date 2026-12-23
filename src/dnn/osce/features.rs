@@ -527,7 +527,7 @@ pub(crate) fn osce_calculate_features(
 /// Cross-fade enhanced signal with original over 10ms.
 ///
 /// Upstream C: dnn/osce_features.c:osce_cross_fade_10ms
-pub(crate) fn osce_cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
+pub(crate) fn cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
     debug_assert!(length >= 160);
     let window = &OSCE_WINDOW;
     for i in 0..160 {
@@ -677,7 +677,7 @@ pub fn osce_bwe_calculate_features(
 /// Cross-fade BWE output with resampled fallback over 10ms.
 ///
 /// Upstream C: dnn/osce_features.c:osce_bwe_cross_fade_10ms
-pub(crate) fn osce_bwe_cross_fade_10ms(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
+pub(crate) fn cross_fade_10ms_i16(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
     debug_assert!(length >= 480);
     let osce_window = &OSCE_WINDOW;
     let f = 1.0f32 / 3.0;

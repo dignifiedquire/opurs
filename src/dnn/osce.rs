@@ -20,8 +20,8 @@ use crate::{
             },
             features::{
                 OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, OSCE_FEATURE_DIM,
-                OsceBweFeatureState, OsceFeatureState, osce_bwe_calculate_features,
-                osce_calculate_features, osce_cross_fade_10ms,
+                OsceBweFeatureState, OsceFeatureState, cross_fade_10ms,
+                osce_bwe_calculate_features, osce_calculate_features,
             },
             lace::{LACE_SCRATCH_SIZE, Lace, LaceState, init_lace, lace_process_20ms_frame},
             nolace::{
@@ -326,7 +326,7 @@ pub(crate) fn osce_enhance_frame(
         out_buffer.copy_from_slice(&in_buffer);
         ps_dec.osce.features.reset -= 1;
     } else if ps_dec.osce.features.reset == 1 {
-        osce_cross_fade_10ms(&mut out_buffer, &in_buffer, 320);
+        cross_fade_10ms(&mut out_buffer, &in_buffer, 320);
         ps_dec.osce.features.reset = 0;
     }
 

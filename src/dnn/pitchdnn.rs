@@ -274,7 +274,7 @@ pub fn compute_pitchdnn(
         arch,
     );
 
-    compute_generic_gru(
+    compute_gru(
         &model.gru_1_input,
         &model.gru_1_recurrent,
         &mut st.gru_state,

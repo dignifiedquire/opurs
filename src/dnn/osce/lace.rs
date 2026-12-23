@@ -13,7 +13,7 @@ use crate::{
         },
         layers::{
             ACTIVATION_TANH, LinearLayer, compute_generic_conv1d, compute_generic_dense,
-            compute_generic_gru, linear_init,
+            compute_gru, linear_init,
         },
         weights::WeightArray,
     },
@@ -445,7 +445,7 @@ pub(crate) fn lace_feature_net(
     // GRU per subframe
     input_buffer[..4 * LACE_COND_DIM].copy_from_slice(&output_buffer[..4 * LACE_COND_DIM]);
     for sf in 0..4 {
-        compute_generic_gru(
+        compute_gru(
             &lace.layers.fnet_gru_input,
             &lace.layers.fnet_gru_recurrent,
             &mut state.feature_net_gru_state,

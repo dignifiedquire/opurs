@@ -187,7 +187,7 @@ pub fn compute_linear(linear: &LinearLayer, out: &mut [f32], input: &[f32], arch
         }
     }
 
-    let bias = if used_int8_path && use_su_bias(arch) && !linear.subias.is_empty() {
+    let bias = if used_int8_path && has_su_kernels(arch) && !linear.subias.is_empty() {
         // USE_SU_BIAS: x86 AVX2 cgemv8x4 uses unsigned u8 quantization,
         // so subias compensates for the +127 offset. NEON and scalar use
         // signed i8 quantization and need regular bias.
@@ -233,7 +233,7 @@ pub fn compute_generic_dense(
 /// `state` is both input (previous state) and output (new state).
 ///
 /// Upstream C: dnn/nnet.c:compute_generic_gru
-pub fn compute_generic_gru(
+pub fn compute_gru(
     input_weights: &LinearLayer,
     recurrent_weights: &LinearLayer,
     state: &mut [f32],
@@ -368,7 +368,7 @@ const MAX_CONV2D_INPUTS: usize = 8192;
 /// 2D convolution (generic kernel size).
 ///
 /// Upstream C: dnn/nnet_arch.h:conv2d_float
-fn conv2d_float(
+fn conv2d(
     out: &mut [f32],
     weights: &[f32],
     in_channels: usize,
@@ -403,7 +403,7 @@ fn conv2d_float(
 /// 3x3 specialized convolution used by upstream for common PitchDNN kernels.
 ///
 /// Upstream C: dnn/nnet_arch.h:conv2d_3x3_float
-fn conv2d_3x3_float(
+fn conv2d_3x3(
     out: &mut [f32],
     weights: &[f32],
     in_channels: usize,
@@ -469,7 +469,7 @@ pub fn compute_conv2d(
     mem[..hist_size].copy_from_slice(&in_buf[time_stride..time_stride + hist_size]);
 
     if conv.kheight == 3 && conv.ktime == 3 {
-        conv2d_3x3_float(
+        conv2d_3x3(
             out,
             &conv.float_weights,
             conv.in_channels,
@@ -479,7 +479,7 @@ pub fn compute_conv2d(
             hstride,
         );
     } else {
-        conv2d_float(
+        conv2d(
             out,
             &conv.float_weights,
             conv.in_channels,

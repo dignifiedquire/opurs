@@ -433,7 +433,7 @@ impl RdovaeEncState {
 }
 
 /// Conditionally initialize conv state on first use.
-fn conv1_cond_init(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
+fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
     if !*init {
         for i in 0..dilation {
             mem[i * len..i * len + len].fill(0.0);
@@ -470,7 +470,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
     output_index += ENC_DENSE1_OUT_SIZE;
 
     // GRU1 + Conv1
-    compute_generic_gru(
+    compute_gru(
         &model.enc_gru1_input,
         &model.enc_gru1_recurrent,
         &mut enc_state.gru1_state,
@@ -486,7 +486,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut enc_state.conv1_state,
         ENC_CONV1_IN_SIZE,
         1,
@@ -504,7 +504,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
     output_index += ENC_CONV1_OUT_SIZE;
 
     // GRU2 + Conv2 (dilation=2)
-    compute_generic_gru(
+    compute_gru(
         &model.enc_gru2_input,
         &model.enc_gru2_recurrent,
         &mut enc_state.gru2_state,
@@ -520,7 +520,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut enc_state.conv2_state,
         ENC_CONV2_IN_SIZE,
         2,
@@ -539,7 +539,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
     output_index += ENC_CONV2_OUT_SIZE;
 
     // GRU3 + Conv3 (dilation=2)
-    compute_generic_gru(
+    compute_gru(
         &model.enc_gru3_input,
         &model.enc_gru3_recurrent,
         &mut enc_state.gru3_state,
@@ -555,7 +555,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut enc_state.conv3_state,
         ENC_CONV3_IN_SIZE,
         2,
@@ -574,7 +574,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
     output_index += ENC_CONV3_OUT_SIZE;
 
     // GRU4 + Conv4 (dilation=2)
-    compute_generic_gru(
+    compute_gru(
         &model.enc_gru4_input,
         &model.enc_gru4_recurrent,
         &mut enc_state.gru4_state,
@@ -590,7 +590,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut enc_state.conv4_state,
         ENC_CONV4_IN_SIZE,
         2,
@@ -609,7 +609,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
     output_index += ENC_CONV4_OUT_SIZE;
 
     // GRU5 + Conv5 (dilation=2)
-    compute_generic_gru(
+    compute_gru(
         &model.enc_gru5_input,
         &model.enc_gru5_recurrent,
         &mut enc_state.gru5_state,
@@ -625,7 +625,7 @@ pub(crate) fn dred_rdovae_encode_dframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut enc_state.conv5_state,
         ENC_CONV5_IN_SIZE,
         2,

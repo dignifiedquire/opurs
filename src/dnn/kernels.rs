@@ -125,7 +125,7 @@ pub(super) fn quantize_to_u8(x: f32) -> u8 {
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp2
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-pub(crate) fn lpcnet_exp2(x: f32) -> f32 {
+pub(crate) fn exp2_approx(x: f32) -> f32 {
     let integer = x.floor() as i32;
     if integer < -50 {
         return 0.0;
@@ -139,7 +139,7 @@ pub(crate) fn lpcnet_exp2(x: f32) -> f32 {
     f
 }
 
-/// Fast e^x approximation: `lpcnet_exp2(x * 1.44269504)`
+/// Fast e^x approximation: `exp2_approx(x * 1.44269504)`
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp
 #[allow(
@@ -147,8 +147,8 @@ pub(crate) fn lpcnet_exp2(x: f32) -> f32 {
     clippy::excessive_precision,
     reason = "keeps the C literals"
 )]
-pub(crate) fn lpcnet_exp(x: f32) -> f32 {
-    lpcnet_exp2(x * 1.44269504)
+pub(crate) fn exp_approx(x: f32) -> f32 {
+    exp2_approx(x * 1.44269504)
 }
 
 /// Fast tanh approximation using Padé rational function.
@@ -187,7 +187,7 @@ pub(crate) fn sigmoid_approx(x: f32) -> f32 {
 pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     for i in 0..n {
-        y[i] = lpcnet_exp(x[i]);
+        y[i] = exp_approx(x[i]);
     }
 }
 
@@ -230,14 +230,14 @@ pub fn vec_sigmoid_scalar(y: &mut [f32], x: &[f32]) {
 /// Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[cfg(feature = "simd")]
 #[inline]
-pub(crate) fn use_su_bias(arch: Arch) -> bool {
-    super::simd::use_su_bias(arch)
+pub(crate) fn has_su_kernels(arch: Arch) -> bool {
+    super::simd::has_su_kernels(arch)
 }
 
 /// Scalar-only build: always `false` (scalar cgemv8x4 uses signed i8 quantization).
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub(crate) fn use_su_bias(_arch: Arch) -> bool {
+pub(crate) fn has_su_kernels(_arch: Arch) -> bool {
     false
 }
 

@@ -498,7 +498,7 @@ impl RdovaeDecState {
 }
 
 /// Conditionally initialize conv state on first use.
-fn conv1_cond_init(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
+fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
     if !*init {
         for i in 0..dilation {
             mem[i * len..i * len + len].fill(0.0);
@@ -577,7 +577,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
     output_index += DEC_DENSE1_OUT_SIZE;
 
     // GRU1 + GLU + Conv1
-    compute_generic_gru(
+    compute_gru(
         &model.dec_gru1_input,
         &model.dec_gru1_recurrent,
         &mut dec_state.gru1_state,
@@ -598,7 +598,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut dec_state.conv1_state,
         DEC_CONV1_IN_SIZE,
         1,
@@ -616,7 +616,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
     output_index += DEC_CONV1_OUT_SIZE;
 
     // GRU2 + GLU + Conv2
-    compute_generic_gru(
+    compute_gru(
         &model.dec_gru2_input,
         &model.dec_gru2_recurrent,
         &mut dec_state.gru2_state,
@@ -637,7 +637,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut dec_state.conv2_state,
         DEC_CONV2_IN_SIZE,
         1,
@@ -655,7 +655,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
     output_index += DEC_CONV2_OUT_SIZE;
 
     // GRU3 + GLU + Conv3
-    compute_generic_gru(
+    compute_gru(
         &model.dec_gru3_input,
         &model.dec_gru3_recurrent,
         &mut dec_state.gru3_state,
@@ -676,7 +676,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut dec_state.conv3_state,
         DEC_CONV3_IN_SIZE,
         1,
@@ -694,7 +694,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
     output_index += DEC_CONV3_OUT_SIZE;
 
     // GRU4 + GLU + Conv4
-    compute_generic_gru(
+    compute_gru(
         &model.dec_gru4_input,
         &model.dec_gru4_recurrent,
         &mut dec_state.gru4_state,
@@ -715,7 +715,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut dec_state.conv4_state,
         DEC_CONV4_IN_SIZE,
         1,
@@ -733,7 +733,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
     output_index += DEC_CONV4_OUT_SIZE;
 
     // GRU5 + GLU + Conv5
-    compute_generic_gru(
+    compute_gru(
         &model.dec_gru5_input,
         &model.dec_gru5_recurrent,
         &mut dec_state.gru5_state,
@@ -754,7 +754,7 @@ pub(crate) fn dred_rdovae_decode_qframe(
         ACTIVATION_TANH,
         arch,
     );
-    conv1_cond_init(
+    init_conv1_mem(
         &mut dec_state.conv5_state,
         DEC_CONV5_IN_SIZE,
         1,

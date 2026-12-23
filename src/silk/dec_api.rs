@@ -439,7 +439,7 @@ pub(crate) fn silk_decode(
         {
             use crate::dnn::osce::{
                 OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
-                features::osce_bwe_cross_fade_10ms, osce_bwe, osce_bwe_reset,
+                features::cross_fade_10ms_i16, osce_bwe, osce_bwe_reset,
             };
 
             if dec_control.osce_extended_mode == OSCE_MODE_SILK_BBWE {
@@ -466,7 +466,7 @@ pub(crate) fn silk_decode(
                         &mut resamp_buffer,
                         resample_input,
                     );
-                    osce_bwe_cross_fade_10ms(resample_out, &resamp_buffer, 480);
+                    cross_fade_10ms_i16(resample_out, &resamp_buffer, 480);
                 }
             } else {
                 ret += silk_resampler(
@@ -487,7 +487,7 @@ pub(crate) fn silk_decode(
                         &mut ps_dec.osce_bwe_scratch,
                         arch,
                     );
-                    osce_bwe_cross_fade_10ms(resample_out, &resamp_buffer, 480);
+                    cross_fade_10ms_i16(resample_out, &resamp_buffer, 480);
                 }
             }
         }

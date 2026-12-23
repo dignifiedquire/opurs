@@ -16,7 +16,7 @@ use crate::{
         pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD, PitchDnnState, compute_pitchdnn},
         spectrum::{
             FRAME_SIZE, FREQ_SIZE, LPC_ORDER, NB_BANDS, OVERLAP_SIZE, PREEMPHASIS, WINDOW_SIZE,
-            apply_window, dct, forward_transform, lpc_from_cepstrum, lpcn_compute_band_energy,
+            apply_window, compute_band_energy, dct, forward_transform, lpc_from_cepstrum,
         },
         weights::{WeightArray, parse_weights},
     },
@@ -155,7 +155,7 @@ fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 
     clippy::excessive_precision,
     reason = "keeps the C literals"
 )]
-fn celt_log10(x: f32) -> f32 {
+fn log10_approx(x: f32) -> f32 {
     0.30102999566 * celt_log2(x)
 }
 
@@ -175,7 +175,7 @@ fn frame_analysis(
         .copy_from_slice(&input[FRAME_SIZE - OVERLAP_SIZE..FRAME_SIZE]);
     apply_window(&mut x);
     forward_transform(x_out, &x);
-    lpcn_compute_band_energy(ex, x_out);
+    compute_band_energy(ex, x_out);
 }
 
 /// Compute full frame features from input PCM.
@@ -192,7 +192,7 @@ pub(crate) fn compute_frame_features(st: &mut FeatureExtractor, input: &[f32], a
 
     // Instantaneous frequency features
     st.if_features[0] = ((1.0 / 64.0)
-        * (10.0 * celt_log10(1e-15 + x_fft[0].re * x_fft[0].re) - 6.0))
+        * (10.0 * log10_approx(1e-15 + x_fft[0].re * x_fft[0].re) - 6.0))
         .clamp(-1.0, 1.0);
     for (i, (x_fft_i, prev_if_i)) in x_fft
         .iter()
@@ -210,7 +210,8 @@ pub(crate) fn compute_frame_features(st: &mut FeatureExtractor, input: &[f32], a
         st.if_features[3 * i - 2] = prod_r * norm_1;
         st.if_features[3 * i - 1] = prod_i * norm_1;
         st.if_features[3 * i] = ((1.0 / 64.0)
-            * (10.0 * celt_log10(1e-15 + x_fft_i.re * x_fft_i.re + x_fft_i.im * x_fft_i.im) - 6.0))
+            * (10.0 * log10_approx(1e-15 + x_fft_i.re * x_fft_i.re + x_fft_i.im * x_fft_i.im)
+                - 6.0))
             .clamp(-1.0, 1.0);
     }
     st.prev_if[..PITCH_IF_MAX_FREQ].copy_from_slice(&x_fft[..PITCH_IF_MAX_FREQ]);
@@ -220,7 +221,7 @@ pub(crate) fn compute_frame_features(st: &mut FeatureExtractor, input: &[f32], a
     let mut log_max: f32 = -2.0;
     let mut follow: f32 = -2.0;
     for i in 0..NB_BANDS {
-        ly[i] = celt_log10(1e-2 + ex[i]);
+        ly[i] = log10_approx(1e-2 + ex[i]);
         ly[i] = ly[i].max(log_max - 8.0).max(follow - 2.5);
         log_max = log_max.max(ly[i]);
         follow = (follow - 2.5).max(ly[i]);

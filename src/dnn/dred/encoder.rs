@@ -181,7 +181,7 @@ fn filter_df2t(
 /// Upstream C: dnn/dred_encoder.c:dred_convert_to_16k
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 #[inline(never)] // Out of line, as in C, so the feature analysis does not carry its buffer.
-fn dred_convert_to_16k(
+fn convert_to_16k(
     fs: i32,
     channels: i32,
     resample_mem: &mut [f32],
@@ -424,7 +424,7 @@ pub fn dred_compute_latents(
         let process_size16k = remaining16k.min(2 * DRED_FRAME_SIZE);
         let process_size = process_size16k * enc.fs as usize / 16000;
         let fill = enc.input_buffer_fill;
-        dred_convert_to_16k(
+        convert_to_16k(
             enc.fs,
             enc.channels,
             &mut enc.resample_mem,
@@ -455,7 +455,7 @@ pub fn dred_compute_latents(
 /// Encode latents using Laplace coding.
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_encode_latents
-fn dred_encode_latents(
+fn encode_latents(
     ec: &mut EcEnc<'_>,
     x: &[f32],
     scale: &[u8],
@@ -505,7 +505,7 @@ fn dred_encode_latents(
 /// Check if voice is active at a given offset.
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_voice_active
-fn dred_voice_active(activity_mem: &[u8], offset: usize) -> bool {
+fn is_voice_active(activity_mem: &[u8], offset: usize) -> bool {
     (0..16).any(|i| activity_mem.get(8 * offset + i) == Some(&1))
 }
 
@@ -535,8 +535,7 @@ pub fn dred_encode_silk_frame(
         delayed_dred = true;
         enc.last_extra_dred_offset = 0;
     }
-    while latent_offset < enc.latents_buffer_fill && !dred_voice_active(activity_mem, latent_offset)
-    {
+    while latent_offset < enc.latents_buffer_fill && !is_voice_active(activity_mem, latent_offset) {
         latent_offset += 1;
         extra_dred_offset += 1;
     }
@@ -574,7 +573,7 @@ pub fn dred_encode_silk_frame(
 
     // Encode initial state
     let state_qoffset = (q0 as usize) * DRED_STATE_DIM;
-    dred_encode_latents(
+    encode_latents(
         &mut ec_encoder,
         &enc.state_buffer[latent_offset * DRED_STATE_DIM..],
         &DRED_STATE_QUANT_SCALES_Q8[state_qoffset..],
@@ -597,7 +596,7 @@ pub fn dred_encode_silk_frame(
     while (i as i32) < limit {
         let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
         let offset = q_level as usize * DRED_LATENT_DIM;
-        dred_encode_latents(
+        encode_latents(
             &mut ec_encoder,
             &enc.latents_buffer[(i + latent_offset) * DRED_LATENT_DIM..],
             &DRED_LATENT_QUANT_SCALES_Q8[offset..],
@@ -613,7 +612,7 @@ pub fn dred_encode_silk_frame(
             }
             break;
         }
-        let active = dred_voice_active(activity_mem, i + latent_offset);
+        let active = is_voice_active(activity_mem, i + latent_offset);
         if active || prev_active {
             ec_bak = ec_encoder.save();
             dred_encoded = i + 2;
@@ -636,7 +635,7 @@ pub fn dred_encode_silk_frame(
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "qext")]
-    use super::{RESAMPLING_ORDER, dred_convert_to_16k};
+    use super::{RESAMPLING_ORDER, convert_to_16k};
 
     #[cfg(feature = "qext")]
     #[test]
@@ -647,7 +646,7 @@ mod tests {
         let mut output = vec![0.0f32; out_len];
         let mut mem = vec![0.0f32; RESAMPLING_ORDER + 1];
 
-        dred_convert_to_16k(96000, 1, &mut mem, &input, in_len, &mut output, out_len);
+        convert_to_16k(96000, 1, &mut mem, &input, in_len, &mut output, out_len);
         assert!(output.iter().all(|v| v.is_finite()));
     }
 }

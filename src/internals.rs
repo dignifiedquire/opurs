@@ -20,7 +20,7 @@ pub use crate::dnn::osce_nolace_data::nolacelayers_arrays;
 #[cfg(all(feature = "deep-plc", feature = "simd"))]
 pub use crate::dnn::simd::tanh_approx;
 #[cfg(feature = "builtin-weights")]
-pub use crate::dnn::weights::compiled_weights;
+pub use crate::dnn::weights::builtin_weights;
 #[cfg(feature = "osce")]
 pub use crate::dnn::{
     adaptive_filter::{
@@ -66,7 +66,7 @@ pub use crate::dnn::{
     layers::{
         ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,
         ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
-        compute_conv2d, compute_generic_dense, compute_generic_gru, compute_linear,
+        compute_conv2d, compute_generic_dense, compute_gru, compute_linear,
     },
     pitchdnn::{NB_XCORR_FEATURES, PitchDnnState, compute_pitchdnn, init_pitchdnn},
     plc::{PlcState, init_plcmodel, lpcnet_plc_conceal, lpcnet_plc_update},

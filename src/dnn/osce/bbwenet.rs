@@ -592,7 +592,7 @@ fn bbwe_feature_net(
     arch: Arch,
 ) {
     use crate::dnn::layers::{
-        ACTIVATION_TANH, compute_generic_conv1d, compute_generic_dense, compute_generic_gru,
+        ACTIVATION_TANH, compute_generic_conv1d, compute_generic_dense, compute_gru,
     };
 
     debug_assert_eq!(BBWENET_FNET_GRU_STATE_SIZE, BBWENET_FNET_TCONV_OUT_CHANNELS);
@@ -658,7 +658,7 @@ fn bbwe_feature_net(
     let num_subframes = BBWENET_FNET_TCONV_STRIDE * num_frames;
     for i_subframe in 0..num_subframes {
         let in_offset = i_subframe * BBWENET_FNET_TCONV_OUT_CHANNELS;
-        compute_generic_gru(
+        compute_gru(
             &model.layers.fnet_gru_input,
             &model.layers.fnet_gru_recurrent,
             &mut state.feature_net_gru_state,

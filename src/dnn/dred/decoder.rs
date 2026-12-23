@@ -176,7 +176,7 @@ pub struct DredSpan {
 /// Decode latents from entropy-coded bytes.
 ///
 /// Upstream C: dnn/dred_decoder.c:dred_decode_latents
-fn dred_decode_latents(
+fn decode_latents(
     ec: &mut EcDec<'_>,
     x: &mut [f32],
     scale: &[u8],
@@ -243,7 +243,7 @@ pub(crate) fn dred_ec_decode(
 
     // Decode initial state
     let state_qoffset = q0 as usize * DRED_STATE_DIM;
-    dred_decode_latents(
+    decode_latents(
         &mut ec,
         &mut dred.state,
         &DRED_STATE_QUANT_SCALES_Q8[state_qoffset..],
@@ -262,7 +262,7 @@ pub(crate) fn dred_ec_decode(
         let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
         let offset = q_level as usize * DRED_LATENT_DIM;
         let latent_offset = (i / 2) * (DRED_LATENT_DIM + 1);
-        dred_decode_latents(
+        decode_latents(
             &mut ec,
             &mut dred.latents[latent_offset..],
             &DRED_LATENT_QUANT_SCALES_Q8[offset..],

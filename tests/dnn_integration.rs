@@ -6,12 +6,12 @@
 
 use opurs::internals::{
     Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, FeatureExtractor, NB_FEATURES,
-    NB_XCORR_FEATURES, PitchDnnState, PlcState, WeightArray, compiled_weights, compute_pitchdnn,
+    NB_XCORR_FEATURES, PitchDnnState, PlcState, WeightArray, builtin_weights, compute_pitchdnn,
     fargan_cont, fargan_synthesize_int, init_pitchdnn, init_plcmodel, write_weights,
 };
 
 fn get_weights() -> Vec<WeightArray> {
-    compiled_weights()
+    builtin_weights()
 }
 
 // ---- Model loading tests ----

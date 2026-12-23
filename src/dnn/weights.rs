@@ -220,7 +220,7 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
     not(feature = "internals"),
     allow(dead_code, reason = "used through `internals`")
 )]
-pub fn compiled_weights() -> Vec<WeightArray> {
+pub fn builtin_weights() -> Vec<WeightArray> {
     let mut arrays = Vec::new();
     arrays.extend(super::pitchdnn_data::pitchdnn_arrays());
     arrays.extend(super::fargan_data::fargan_arrays());

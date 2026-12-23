@@ -441,7 +441,7 @@ impl FarganState {
 // --- Conditioning network ---
 
 /// Returns the pitch period a feature frame selects.
-fn fargan_period(features: &[f32]) -> i32 {
+fn pitch_period(features: &[f32]) -> i32 {
     let period = (0.5
         + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
     .floor() as i32;
@@ -505,7 +505,7 @@ fn compute_fargan_cond(
 
 // --- De-emphasis ---
 
-fn fargan_deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
+fn deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
     for sample in pcm.iter_mut().take(FARGAN_SUBFRAME_SIZE) {
         *sample += FARGAN_DEEMPHASIS * *deemph_mem;
         *deemph_mem = *sample;
@@ -600,7 +600,7 @@ fn run_fargan_subframe(
     gru1_in[SIG_NET_FWC0_CONV_OUT_SIZE + FARGAN_SUBFRAME_SIZE
         ..SIG_NET_FWC0_CONV_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
         .copy_from_slice(&prev);
-    compute_generic_gru(
+    compute_gru(
         &model.sig_net_gru1_input,
         &model.sig_net_gru1_recurrent,
         &mut st.gru1_state,
@@ -623,7 +623,7 @@ fn run_fargan_subframe(
     gru2_in[SIG_NET_GRU1_OUT_SIZE + FARGAN_SUBFRAME_SIZE
         ..SIG_NET_GRU1_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
         .copy_from_slice(&prev);
-    compute_generic_gru(
+    compute_gru(
         &model.sig_net_gru2_input,
         &model.sig_net_gru2_recurrent,
         &mut st.gru2_state,
@@ -646,7 +646,7 @@ fn run_fargan_subframe(
     gru3_in[SIG_NET_GRU2_OUT_SIZE + FARGAN_SUBFRAME_SIZE
         ..SIG_NET_GRU2_OUT_SIZE + 2 * FARGAN_SUBFRAME_SIZE]
         .copy_from_slice(&prev);
-    compute_generic_gru(
+    compute_gru(
         &model.sig_net_gru3_input,
         &model.sig_net_gru3_recurrent,
         &mut st.gru3_state,
@@ -708,7 +708,7 @@ fn run_fargan_subframe(
     st.pitch_buf[PITCH_MAX_PERIOD - FARGAN_SUBFRAME_SIZE..]
         .copy_from_slice(&pcm[..FARGAN_SUBFRAME_SIZE]);
 
-    fargan_deemphasis(pcm, &mut st.deemph_mem);
+    deemphasis(pcm, &mut st.deemph_mem);
 }
 
 /// Initialize FARGAN from continuation context (5 feature frames + PCM).
@@ -722,7 +722,7 @@ pub fn fargan_cont(st: &mut FarganState, pcm0: &[f32], features0: &[f32], arch: 
     for i in 0..5 {
         let features = &features0[i * NB_FEATURES..];
         st.last_period = period;
-        period = fargan_period(features);
+        period = pitch_period(features);
         compute_fargan_cond(st, &mut cond, features, period, arch);
     }
 
@@ -767,7 +767,7 @@ pub(crate) fn fargan_synthesize(
 ) {
     debug_assert!(st.cont_initialized);
     let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
-    let period = fargan_period(features);
+    let period = pitch_period(features);
     compute_fargan_cond(st, &mut cond, features, period, arch);
     for subframe in 0..FARGAN_NB_SUBFRAMES {
         run_fargan_subframe(
@@ -810,15 +810,15 @@ mod tests {
 
     #[test]
     fn fargan_period_keeps_periods_from_1_to_31_and_above_256() {
-        assert_eq!(fargan_period(&setup_features(2.0)), 23);
-        assert_eq!(fargan_period(&setup_features(-2.0)), 362);
+        assert_eq!(pitch_period(&setup_features(2.0)), 23);
+        assert_eq!(pitch_period(&setup_features(-2.0)), 362);
     }
 
     #[test]
     fn fargan_period_raises_periods_below_one_to_the_minimum() {
-        assert_eq!(fargan_period(&setup_features(8.0)), PITCH_MIN_PERIOD as i32);
+        assert_eq!(pitch_period(&setup_features(8.0)), PITCH_MIN_PERIOD as i32);
         assert_eq!(
-            fargan_period(&setup_features(f32::NAN)),
+            pitch_period(&setup_features(f32::NAN)),
             PITCH_MIN_PERIOD as i32
         );
     }
