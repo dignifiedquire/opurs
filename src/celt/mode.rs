@@ -159,7 +159,7 @@ pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static Cust
 
 /// Build a temporary QEXT mode from the base mode.
 ///
-/// Selects the appropriate e_bands/log_n tables based on frame size,
+/// Selects the appropriate ebands/log_n tables based on frame size,
 /// sets nb_ebands/eff_ebands to NB_QEXT_BANDS, and copies the
 /// pre-computed pulse cache from the base mode's qext_cache.
 ///

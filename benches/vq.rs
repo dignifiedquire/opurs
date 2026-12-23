@@ -15,7 +15,7 @@ fn generate_f32_signal(len: usize, seed: u32) -> Vec<f32> {
 }
 
 fn bench_celt_inner_prod_vq(c: &mut Criterion) {
-    // VQ uses celt_inner_prod extensively — benchmark at VQ-typical sizes
+    // VQ uses inner_prod extensively — benchmark at VQ-typical sizes
     let mut group = c.benchmark_group("vq_inner_prod");
     for &n in &[8, 16, 32, 64, 128] {
         let x = generate_f32_signal(n, 42);

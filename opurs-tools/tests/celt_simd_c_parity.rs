@@ -64,7 +64,7 @@ fn setup_tiers() -> Vec<(Arch, usize)> {
 }
 
 #[test]
-fn op_pvq_search_matches_c_at_every_tier() {
+fn pvq_search_matches_c_at_every_tier() {
     let mut rng = TestRng::from_iseed(0xdead_beef);
     let tiers = setup_tiers();
 

@@ -523,7 +523,7 @@ fn test_dense_tanh_lace_af1_gain() {
     compare_outputs("dense_tanh_lace_af1_gain", &rust_out, &c_out);
 }
 
-/// Test celt_pitch_xcorr in isolation to check for NEON bit-exactness.
+/// Test pitch_xcorr in isolation to check for NEON bit-exactness.
 /// Uses same PRNG-generated kernel and signal data, len=16 (ADACONV_MAX_KERNEL_SIZE).
 #[test]
 fn test_celt_pitch_xcorr_neon() {

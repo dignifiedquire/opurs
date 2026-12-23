@@ -40,7 +40,7 @@ pub(crate) const QEXT_PAYLOAD_SIZE_CAP: usize = (i32::MAX >> (3 + BITRES)) as us
 /// Upstream C: celt/modes.h:NB_QEXT_BANDS
 pub(crate) const NB_QEXT_BANDS: usize = 14;
 
-/// QEXT e_bands for short_mdct_size=240 (20ms @ 96kHz or 40ms @ 48kHz).
+/// QEXT ebands for short_mdct_size=240 (20ms @ 96kHz or 40ms @ 48kHz).
 /// 14 bands covering 20-48 kHz, each ~2 kHz wide.
 pub(crate) static QEXT_EBANDS_240: [i16; NB_QEXT_BANDS + 1] = [
     100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240,
@@ -50,7 +50,7 @@ pub(crate) static QEXT_EBANDS_240: [i16; NB_QEXT_BANDS + 1] = [
 pub(crate) static QEXT_LOGN_240: [i16; NB_QEXT_BANDS] =
     [27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27];
 
-/// QEXT e_bands for short_mdct_size=180 (15ms @ 96kHz or 30ms @ 48kHz).
+/// QEXT ebands for short_mdct_size=180 (15ms @ 96kHz or 30ms @ 48kHz).
 pub(crate) static QEXT_EBANDS_180: [i16; NB_QEXT_BANDS + 1] = [
     74, 82, 90, 98, 106, 114, 122, 130, 138, 146, 154, 162, 168, 174, 180,
 ];

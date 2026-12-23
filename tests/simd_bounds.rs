@@ -8,7 +8,7 @@ use opurs::internals::{
 
 #[test]
 #[should_panic]
-fn celt_inner_prod_rejects_short_input() {
+fn inner_prod_rejects_short_input() {
     let _ = inner_prod(&[1.0; 16], &[1.0; 8], 16, opus_select_arch());
 }
 
@@ -27,14 +27,14 @@ fn xcorr_kernel_rejects_short_input() {
 
 #[test]
 #[should_panic]
-fn celt_pitch_xcorr_rejects_short_input() {
+fn pitch_xcorr_rejects_short_input() {
     let mut xcorr = [0.0; 16];
     pitch_xcorr(&[1.0; 64], &[1.0; 64], &mut xcorr, 64, opus_select_arch());
 }
 
 #[test]
 #[should_panic]
-fn op_pvq_search_rejects_short_pulses() {
+fn pvq_search_rejects_short_pulses() {
     let mut x = [1.0; 8];
     let mut iy = [0; 4];
     pvq_search(&mut x, &mut iy, 4, 8, opus_select_arch());

@@ -118,7 +118,7 @@ fn test_bitexact_log2tan() {
 }
 
 ///
-/// Tests celt_sqrt() accuracy over a wide range with adaptive step sizes.
+/// Tests sqrt() accuracy over a wide range with adaptive step sizes.
 /// Allows up to 0.05% relative error or 2 unit absolute error.
 /// Upstream C: testsqrt() (float path)
 #[test]
@@ -130,7 +130,7 @@ fn test_celt_sqrt() {
         let ratio = f64::from(val) / expected;
         assert!(
             (ratio - 1.0).abs() <= 0.0005 || (f64::from(val) - expected).abs() <= 2.0,
-            "celt_sqrt({i}) = {val}, expected ~{expected:.4}, ratio = {ratio:.6}"
+            "sqrt({i}) = {val}, expected ~{expected:.4}, ratio = {ratio:.6}"
         );
         i += i >> 10;
         i = i.max(i + 1); // ensure progress even for small i
@@ -138,7 +138,7 @@ fn test_celt_sqrt() {
 }
 
 ///
-/// Tests celt_log2() against reference log2 over a wide positive range.
+/// Tests log2() against reference log2 over a wide positive range.
 /// Upstream C: testlog2() (float path)
 #[test]
 fn test_celt_log2() {
@@ -149,14 +149,14 @@ fn test_celt_log2() {
         let error = (expected - f64::from(actual)).abs() as f32;
         assert!(
             error <= 2.2e-6,
-            "celt_log2({x}) = {actual}, expected {expected}, error = {error}"
+            "log2({x}) = {actual}, expected {expected}, error = {error}"
         );
         x += x / 8.0;
     }
 }
 
 ///
-/// Tests celt_exp2() by verifying log2(exp2(x)) ≈ x.
+/// Tests exp2() by verifying log2(exp2(x)) ≈ x.
 /// Upstream C: testexp2() (float path)
 #[test]
 fn test_celt_exp2() {
@@ -166,14 +166,14 @@ fn test_celt_exp2() {
         let error = (f64::from(x) - LOG2_E * f64::from(result).ln()).abs() as f32;
         assert!(
             error <= 2.3e-7,
-            "celt_exp2({x}) = {result}, roundtrip error = {error}"
+            "exp2({x}) = {result}, roundtrip error = {error}"
         );
         x += 0.0007;
     }
 }
 
 ///
-/// Tests roundtrip: celt_log2(celt_exp2(x)) ≈ x.
+/// Tests roundtrip: log2(exp2(x)) ≈ x.
 /// Upstream C: testexp2log2() (float path)
 #[test]
 fn test_celt_exp2_log2_roundtrip() {
@@ -226,7 +226,7 @@ fn celt_atan2p_norm_approximates_two_over_pi_atan2() {
 
 /// Upstream C: testcelt_float2int16()
 #[test]
-fn celt_float2int16_converts_like_float2int16_and_writes_only_cnt_samples() {
+fn float2int16_slice_converts_like_float2int16_and_writes_only_cnt_samples() {
     const MAX_BUFFER_SIZE: usize = 2080;
     const PATTERN: [f32; 15] = [
         77777.0, 33000.0, 32768.0, 32767.4, 32766.6, 0.501, 0.499, 0.0, -0.499, -0.501, -32767.6,
@@ -259,7 +259,7 @@ fn celt_float2int16_converts_like_float2int16_and_writes_only_cnt_samples() {
         }
         assert!(
             output[input.len()..].iter().all(|&sample| sample == 42),
-            "celt_float2int16 wrote past {buffer_size} samples"
+            "float2int16_slice wrote past {buffer_size} samples"
         );
     }
 }
