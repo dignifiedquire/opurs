@@ -1496,6 +1496,11 @@ unsafe extern "C" {
         arch: ::std::os::raw::c_int,
     );
     pub fn opurs_hot_resampler_create() -> *mut ::std::os::raw::c_void;
+    pub fn opurs_hot_mapping_matrix_create(
+        rows: ::std::os::raw::c_int,
+        cols: ::std::os::raw::c_int,
+        data: *const i16,
+    ) -> *mut ::std::os::raw::c_void;
 
     pub fn celt_preemphasis(
         pcmp: *const f32,
@@ -1513,6 +1518,60 @@ unsafe extern "C" {
         C: ::std::os::raw::c_int,
         declip_mem: *mut f32,
         arch: ::std::os::raw::c_int,
+    );
+    pub fn mapping_matrix_multiply_channel_in_float(
+        matrix: *const ::std::os::raw::c_void,
+        input: *const f32,
+        input_rows: ::std::os::raw::c_int,
+        output: *mut f32,
+        output_row: ::std::os::raw::c_int,
+        output_rows: ::std::os::raw::c_int,
+        frame_size: ::std::os::raw::c_int,
+    );
+    pub fn mapping_matrix_multiply_channel_out_float(
+        matrix: *const ::std::os::raw::c_void,
+        input: *const f32,
+        input_row: ::std::os::raw::c_int,
+        input_rows: ::std::os::raw::c_int,
+        output: *mut f32,
+        output_rows: ::std::os::raw::c_int,
+        frame_size: ::std::os::raw::c_int,
+    );
+    pub fn mapping_matrix_multiply_channel_in_short(
+        matrix: *const ::std::os::raw::c_void,
+        input: *const i16,
+        input_rows: ::std::os::raw::c_int,
+        output: *mut f32,
+        output_row: ::std::os::raw::c_int,
+        output_rows: ::std::os::raw::c_int,
+        frame_size: ::std::os::raw::c_int,
+    );
+    pub fn mapping_matrix_multiply_channel_out_short(
+        matrix: *const ::std::os::raw::c_void,
+        input: *const f32,
+        input_row: ::std::os::raw::c_int,
+        input_rows: ::std::os::raw::c_int,
+        output: *mut i16,
+        output_rows: ::std::os::raw::c_int,
+        frame_size: ::std::os::raw::c_int,
+    );
+    pub fn mapping_matrix_multiply_channel_in_int24(
+        matrix: *const ::std::os::raw::c_void,
+        input: *const i32,
+        input_rows: ::std::os::raw::c_int,
+        output: *mut f32,
+        output_row: ::std::os::raw::c_int,
+        output_rows: ::std::os::raw::c_int,
+        frame_size: ::std::os::raw::c_int,
+    );
+    pub fn mapping_matrix_multiply_channel_out_int24(
+        matrix: *const ::std::os::raw::c_void,
+        input: *const f32,
+        input_row: ::std::os::raw::c_int,
+        input_rows: ::std::os::raw::c_int,
+        output: *mut i32,
+        output_rows: ::std::os::raw::c_int,
+        frame_size: ::std::os::raw::c_int,
     );
     pub fn silk_LPC_analysis_filter(
         out: *mut i16,

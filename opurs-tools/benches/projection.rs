@@ -35,6 +35,7 @@ const FRAMES_PER_ITER: usize = 50;
 const CHANNELS: [i32; 2] = [4, 9];
 const FRAME_SIZES: [(usize, &str); 2] = [(480, "10ms"), (960, "20ms")];
 const BITRATES: [i32; 2] = [96_000, 192_000];
+const COMPLEXITIES: [u8; 2] = [2, 10];
 
 #[derive(Clone)]
 struct PreparedProjection {
@@ -61,7 +62,11 @@ fn gen_pcm(channels: i32, frame_size: usize, frames: usize) -> Vec<i16> {
     pcm
 }
 
-fn create_rust_encoder(channels: i32, bitrate: i32) -> (projection::Encoder, i32, i32) {
+fn create_rust_encoder(
+    channels: i32,
+    bitrate: i32,
+    complexity: u8,
+) -> (projection::Encoder, i32, i32) {
     let mut enc = projection::Encoder::new(
         SampleRate::Hz48000,
         u8::try_from(channels).unwrap(),
@@ -70,13 +75,13 @@ fn create_rust_encoder(channels: i32, bitrate: i32) -> (projection::Encoder, i32
     )
     .expect("rust projection encoder create");
     enc.set_bitrate(Bitrate::try_from(bitrate).unwrap());
-    enc.set_complexity(Complexity::try_from(10).unwrap());
+    enc.set_complexity(Complexity::try_from(complexity).unwrap());
     let streams = enc.layout().streams() as i32;
     let coupled_streams = enc.layout().coupled_streams() as i32;
     (enc, streams, coupled_streams)
 }
 
-fn create_c_encoder(channels: i32, bitrate: i32) -> (*mut c_void, i32, i32) {
+fn create_c_encoder(channels: i32, bitrate: i32, complexity: u8) -> (*mut c_void, i32, i32) {
     let mut streams = -1i32;
     let mut coupled_streams = -1i32;
     let mut err = 0i32;
@@ -102,7 +107,7 @@ fn create_c_encoder(channels: i32, bitrate: i32) -> (*mut c_void, i32, i32) {
     let set_complexity =
         // SAFETY: `enc` is a live C projection encoder, and this request reads exactly one
         // `opus_int32`.
-        unsafe { c_opus_projection_encoder_ctl(enc, OPUS_SET_COMPLEXITY_REQUEST, 10i32) };
+        unsafe { c_opus_projection_encoder_ctl(enc, OPUS_SET_COMPLEXITY_REQUEST, i32::from(complexity)) };
     assert_eq!(
         set_complexity, OPUS_OK,
         "c projection set complexity failed"
@@ -177,7 +182,7 @@ fn pre_encode_rust(
     bitrate: i32,
     pcm: &[i16],
 ) -> PreparedProjection {
-    let (mut enc, streams, coupled_streams) = create_rust_encoder(channels, bitrate);
+    let (mut enc, streams, coupled_streams) = create_rust_encoder(channels, bitrate, 10);
     let demixing_matrix = enc.demixing_matrix().as_bytes().to_vec();
 
     let mut packets = Vec::new();
@@ -200,7 +205,7 @@ fn pre_encode_rust(
 }
 
 fn pre_encode_c(channels: i32, frame_size: usize, bitrate: i32, pcm: &[i16]) -> PreparedProjection {
-    let (enc, streams, coupled_streams) = create_c_encoder(channels, bitrate);
+    let (enc, streams, coupled_streams) = create_c_encoder(channels, bitrate, 10);
     let demixing_matrix = fetch_c_demixing_matrix(enc);
 
     let mut packets = Vec::new();
@@ -240,12 +245,15 @@ fn bench_projection_encode_cmp(c: &mut Criterion) {
     for channels in CHANNELS {
         for (frame_size, frame_label) in FRAME_SIZES {
             let pcm = gen_pcm(channels, frame_size, FRAMES_PER_ITER);
-            for bitrate in BITRATES {
-                let id = format!("{channels}ch_{frame_label}_{bitrate}");
+            for (bitrate, complexity) in BITRATES
+                .into_iter()
+                .flat_map(|bitrate| COMPLEXITIES.map(|complexity| (bitrate, complexity)))
+            {
+                let id = format!("{channels}ch_{frame_label}_{bitrate}_c{complexity}");
 
-                group.bench_with_input(BenchmarkId::new("rust", &id), &bitrate, |b, &bitrate| {
+                group.bench_function(BenchmarkId::new("rust", &id), |b| {
                     b.iter(|| {
-                        let (mut enc, _, _) = create_rust_encoder(channels, bitrate);
+                        let (mut enc, _, _) = create_rust_encoder(channels, bitrate, complexity);
                         let mut packet = vec![0u8; MAX_PACKET];
                         let mut total = 0usize;
                         for frame in pcm.chunks_exact(frame_size * channels as usize) {
@@ -256,9 +264,9 @@ fn bench_projection_encode_cmp(c: &mut Criterion) {
                     });
                 });
 
-                group.bench_with_input(BenchmarkId::new("c", &id), &bitrate, |b, &bitrate| {
+                group.bench_function(BenchmarkId::new("c", &id), |b| {
                     b.iter(|| {
-                        let (enc, _, _) = create_c_encoder(channels, bitrate);
+                        let (enc, _, _) = create_c_encoder(channels, bitrate, complexity);
                         let mut packet = vec![0u8; MAX_PACKET];
                         let mut total = 0i32;
                         for frame in pcm.chunks_exact(frame_size * channels as usize) {
@@ -349,7 +357,7 @@ fn bench_projection_matrix_apply(c: &mut Criterion) {
 
     for channels in [4i32, 9, 16] {
         for (frame_size, frame_label) in FRAME_SIZES {
-            let (enc, streams, coupled_streams) = create_rust_encoder(channels, BITRATES[0]);
+            let (enc, streams, coupled_streams) = create_rust_encoder(channels, BITRATES[0], 10);
             let input_channels = (streams + coupled_streams) as usize;
             let demixing_matrix = enc.demixing_matrix().as_bytes().to_vec();
             let matrix = MappingMatrix::from_bytes_le(

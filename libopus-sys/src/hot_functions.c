@@ -20,6 +20,7 @@
 #include "src/analysis.c"
 #undef dct_table
 #include "silk/main.h"
+#include "src/mapping_matrix.h"
 
 /* Detection is slow, so the benchmark runs it once and passes the result to the functions below. */
 int opurs_hot_arch(void)
@@ -193,4 +194,12 @@ void *opurs_hot_resampler_create(void)
    silk_resampler_state_struct *S = calloc(1, sizeof(*S));
    silk_resampler_init(S, 16000, 48000, 0);
    return S;
+}
+
+/* Creates a mapping matrix without gain. It is never freed. */
+void *opurs_hot_mapping_matrix_create(int rows, int cols, const short *data)
+{
+   MappingMatrix *matrix = malloc(mapping_matrix_get_size(rows, cols));
+   mapping_matrix_init(matrix, rows, cols, 0, data, rows*cols*sizeof(*data));
+   return matrix;
 }
