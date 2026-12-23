@@ -394,15 +394,16 @@ impl AdaShapeState {
         );
 
         // Interpolation stage
-        // When interpolate_k=1, hidden_dim=frame_size, inner loop runs once with alpha=1.0 → no-op
-        for i in 0..hidden_dim {
-            for k in 0..interpolate_k {
-                let alpha = (k + 1) as f32 / interpolate_k as f32;
-                out_buffer[i * interpolate_k + k] =
-                    alpha * tmp_buffer[i] + (1.0 - alpha) * self.interpolate_state[0];
+        for k in 0..interpolate_k {
+            let alpha = (k + 1) as f32 / interpolate_k as f32;
+            let mut last = self.interpolate_state[0];
+            let out = out_buffer[k..].iter_mut().step_by(interpolate_k);
+            for (out, &tmp) in out.zip(&tmp_buffer[..hidden_dim]) {
+                *out = alpha * tmp + (1.0 - alpha) * last;
+                last = tmp;
             }
-            self.interpolate_state[0] = tmp_buffer[i];
         }
+        self.interpolate_state[0] = tmp_buffer[hidden_dim - 1];
 
         // Shape signal
         compute_activation(&mut out_buffer[..frame_size], ACTIVATION_EXP, arch);
