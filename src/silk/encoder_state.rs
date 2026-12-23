@@ -365,7 +365,6 @@ impl CommonEncoderState {
     ///
     /// Control SNR of residual quantizer
     ///
-    /// ps_enc_c         I/O  Pointer to Silk encoder state
     /// target_rate_bps I    Target max bitrate (bps)
     /// Upstream C: silk/control_SNR.c:silk_control_SNR
     pub(crate) fn control_snr(&mut self, mut target_rate_bps: i32) {

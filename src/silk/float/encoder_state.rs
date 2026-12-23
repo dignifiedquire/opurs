@@ -154,8 +154,8 @@ impl EncoderState {
             _i += 1;
         }
         if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
-            // Copy x_buf to local to avoid borrow conflicts (functions take &mut ps_enc
-            // while also needing to read from ps_enc.x_buf)
+            // Copy x_buf to local to avoid borrow conflicts (methods take &mut self
+            // while also needing to read from self.x_buf)
             let x_buf_copy = self.x_buf;
             {
                 let ltp_mem = self.common.ltp_mem_length;

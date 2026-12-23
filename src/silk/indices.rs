@@ -253,7 +253,6 @@ impl DecoderState {
     /// Decode side-information parameters from payload
     ///
     /// ```text
-    /// ps_dec         _i/O   State
     /// ps_range_dec    _i/O   Compressor data structure
     /// frame_index    _i     Frame number
     /// decode_lbrr   _i     Flag indicating LBRR data is being decoded

@@ -87,7 +87,6 @@ impl DecoderState {
     /// Updates CNG estimate, and applies the CNG when packet was lost
     ///
     /// ```text
-    /// ps_dec         I/O   Decoder state
     /// ps_dec_ctrl     I/O   Decoder control
     /// frame[]       I/O   Signal
     /// length        I     Length of residual

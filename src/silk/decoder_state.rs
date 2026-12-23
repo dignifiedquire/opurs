@@ -391,7 +391,6 @@ impl DecoderState {
     /// Decode parameters from payload
     ///
     /// ```text
-    /// ps_dec        I/O   State
     /// ps_dec_ctrl    I/O   Decoder control
     /// cond_coding   I     The type of conditional coding to use
     /// ```
@@ -508,7 +507,6 @@ impl DecoderState {
     /// Core decoder. Performs inverse NSQ operation LTP + LPC
     ///
     /// ```text
-    /// ps_dec                        I/O   Decoder state
     /// ps_dec_ctrl                    I     Decoder control
     /// xq[]                         O     Decoded speech
     /// pulses[ MAX_FRAME_LENGTH ]   I     Pulse signal
@@ -698,7 +696,7 @@ impl DecoderState {
             /* Update LPC filter state */
             s_lpc_q14.copy_within(self.subfr_length..self.subfr_length + MAX_LPC_ORDER, 0);
             pexc_q14 = &mut pexc_q14[self.subfr_length..];
-            // pxq = &mut pxq[ps_dec.subfr_length..];
+            // pxq = &mut pxq[self.subfr_length..];
             k += 1;
         }
 

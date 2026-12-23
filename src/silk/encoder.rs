@@ -462,7 +462,7 @@ impl Encoder {
             hp_variable_cutoff(&mut self.channel_state);
             n_bits = enc_control.bit_rate * enc_control.payload_size_ms / 1000;
             if prefill_flag == 0 {
-                // ps_enc.n_bits_used_lbrr is an exponential moving average of the LBRR usage,
+                // self.n_bits_used_lbrr is an exponential moving average of the LBRR usage,
                 // except that for the first LBRR frame it does no averaging and for the first
                 // frame after LBRR, it goes back to zero immediately.
                 if curr_n_bits_used_lbrr < 10 {

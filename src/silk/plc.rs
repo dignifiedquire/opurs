@@ -124,7 +124,6 @@ impl DecoderState {
     /// Update state of PLC
     ///
     /// ```text
-    /// ps_dec       I/O   Decoder state
     /// ps_dec_ctrl   I/O   Decoder control
     /// ```
     ///

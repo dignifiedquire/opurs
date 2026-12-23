@@ -401,7 +401,6 @@ impl StereoDecoderState {
     /// Convert adaptive Mid/Side representation to Left/Right stereo signal
     ///
     /// ```text
-    /// state          I/O   State
     /// x1[]           I/O   Left input signal, becomes mid signal
     /// x2[]           I/O   Right input signal, becomes side signal
     /// pred_q13[]     I     Predictors
