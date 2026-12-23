@@ -52,14 +52,13 @@ pub fn silk_warped_autocorrelation_flp(
 ) {
     // Zeros fill up the last pass, and add nothing to the sums.
     let samples: [_; SHAPE_LPC_WIN_MAX] = array::from_fn(|n| {
-        let sample = |window: &[f32; SHAPE_LPC_WIN_MAX]| {
+        Pair(array::from_fn(|k| {
             if n < length {
-                f64::from(window[n])
+                f64::from(windows[k][n])
             } else {
                 0.0
             }
-        };
-        Pair(windows.each_ref().map(sample))
+        }))
     });
     let (samples, _) = samples.as_chunks::<SAMPLES_PER_PASS>();
 
