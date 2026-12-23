@@ -14,10 +14,7 @@ use crate::dnn::{
     weights::{WeightArray, parse_weights},
 };
 use crate::{
-    celt::{
-        mathops::{EPSILON, Q15ONE, VERY_SMALL},
-        modes::OpusCustomMode,
-    },
+    celt::mathops::{EPSILON, Q15ONE, VERY_SMALL},
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
         LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
@@ -1160,6 +1157,8 @@ pub fn dc_reject(
     };
 }
 /// Upstream C: src/opus_encoder.c:stereo_fade
+#[cold]
+#[inline(never)]
 fn stereo_fade(
     buf: &mut [f32],
     mut g1: f32,
@@ -1197,6 +1196,7 @@ fn stereo_fade(
     }
 }
 /// Upstream C: src/opus_encoder.c:gain_fade
+#[inline(never)]
 fn gain_fade(
     buf: &mut [f32],
     g1: f32,
@@ -1821,56 +1821,6 @@ fn init_silk_after_celt(st: &mut Encoder) {
         offset: 0,
     };
     st.silk_enc.reset(st.arch, &mut dummy);
-}
-
-/// Cold path: apply HB gain fade when gain is changing.
-/// Upstream C: src/opus_encoder.c:opus_encode_frame_native
-#[cold]
-#[inline(never)]
-fn apply_hb_gain_fade(
-    pcm_buf: &mut [f32],
-    prev_hb_gain: f32,
-    hb_gain: f32,
-    celt_mode: &OpusCustomMode,
-    frame_size: i32,
-    channels: i32,
-    fs: i32,
-) {
-    gain_fade(
-        pcm_buf,
-        prev_hb_gain,
-        hb_gain,
-        celt_mode.overlap as i32,
-        frame_size,
-        channels,
-        celt_mode.window,
-        fs,
-    );
-}
-
-/// Cold path: apply stereo fade when stereo width is changing.
-/// Upstream C: src/opus_encoder.c:opus_encode_frame_native
-#[cold]
-#[inline(never)]
-fn apply_stereo_fade(
-    pcm_buf: &mut [f32],
-    g1: f32,
-    g2: f32,
-    celt_mode: &OpusCustomMode,
-    frame_size: i32,
-    channels: i32,
-    fs: i32,
-) {
-    stereo_fade(
-        pcm_buf,
-        g1,
-        g2,
-        celt_mode.overlap as i32,
-        frame_size,
-        channels,
-        celt_mode.window,
-        fs,
-    );
 }
 
 /// Cold path: encode SILK→CELT redundancy frame.
@@ -3092,13 +3042,14 @@ impl Encoder {
             }
         }
         if self.prev_hb_gain < Q15ONE || hb_gain < Q15ONE {
-            apply_hb_gain_fade(
+            gain_fade(
                 pcm_buf,
                 self.prev_hb_gain,
                 hb_gain,
-                celt_mode,
+                celt_mode.overlap as i32,
                 frame_size,
                 self.channels as i32,
+                celt_mode.window,
                 self.fs,
             );
         }
@@ -3120,13 +3071,14 @@ impl Encoder {
         {
             let g1 = f32::from(self.hybrid_stereo_width_q14) * (1.0f32 / 16384_f32);
             let g2 = self.silk_mode.stereo_width_q14 as f32 * (1.0f32 / 16384_f32);
-            apply_stereo_fade(
+            stereo_fade(
                 pcm_buf,
                 g1,
                 g2,
-                celt_mode,
+                celt_mode.overlap as i32,
                 frame_size,
                 self.channels as i32,
+                celt_mode.window,
                 self.fs,
             );
             self.hybrid_stereo_width_q14 = self.silk_mode.stereo_width_q14 as i16;
