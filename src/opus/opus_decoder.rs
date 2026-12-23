@@ -48,8 +48,8 @@ use crate::{
     error::Error,
     opus::packet::{
         opus_packet_get_bandwidth, opus_packet_get_mode, opus_packet_get_nb_channels,
-        opus_packet_get_nb_samples, opus_packet_get_nb_samples_raw,
-        opus_packet_get_samples_per_frame, opus_packet_parse_impl, opus_pcm_soft_clip_impl,
+        opus_packet_get_nb_samples_raw, opus_packet_get_samples_per_frame, opus_packet_parse_impl,
+        opus_pcm_soft_clip_impl,
     },
     silk::dec_api::{
         silk_DecControlStruct, silk_decode, silk_decoder, silk_init_decoder, silk_reset_decoder,
@@ -471,17 +471,6 @@ impl Decoder {
         }
         self.pcm_out = out;
         result.map(|ret| ret as usize)
-    }
-
-    /// Returns the samples per channel in `packet` at the decoder's sample rate.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::InvalidPacket`] if `packet` is malformed.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_decoder_get_nb_samples
-    pub fn nb_samples(&self, packet: &[u8]) -> Result<usize, Error> {
-        opus_packet_get_nb_samples(packet, i32::from(self.fs))
     }
 
     // -- Type-safe CTL getters and setters --
