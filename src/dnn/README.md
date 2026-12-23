@@ -25,7 +25,8 @@ dnn/
 ├── simd/                # x86 and aarch64 kernels
 ├── spectrum.rs          # FFT, band energies, DCT and LPC analysis
 ├── burg.rs              # Burg's method for LPC estimation
-├── lpcnet.rs            # LPCNet encoder + PLC state (orchestrates PitchDNN + FARGAN)
+├── features.rs          # Features for deep PLC and DRED (uses PitchDNN)
+├── plc.rs               # Deep PLC model, state and concealment (uses FARGAN)
 ├── spectrum_tables.rs   # FFT, window and DCT tables
 ├── pitchdnn.rs          # PitchDNN: neural pitch estimator
 ├── fargan.rs            # FARGAN: neural vocoder for speech synthesis
@@ -42,7 +43,12 @@ dnn/
 │   ├── stats.rs         # Quantization statistics
 │   ├── quantizer.rs     # Quantizer level of a DRED frame
 │   └── config.rs        # DRED constants
-├── osce.rs              # OSCE: LACE + NoLACE models and inference (feature: osce)
+├── osce.rs              # OSCE model loading, state and frame processing (feature: osce)
+├── osce/
+│   ├── features.rs      # Features for the OSCE models
+│   ├── lace.rs          # LACE model
+│   ├── nolace.rs        # NoLACE model
+│   └── bbwenet.rs       # BBWENet model for bandwidth extension
 ├── osce_lace_data.rs    # [generated] LACE weights (42 arrays)
 ├── osce_nolace_data.rs  # [generated] NoLACE weights (104 arrays)
 ├── bbwenet_data.rs      # [generated] BBWENet weights (52 arrays)
@@ -53,7 +59,7 @@ dnn/
 
 | Feature    | What it enables                             | Depends on |
 |------------|---------------------------------------------|------------|
-| `deep-plc` | Deep PLC (layers, pitchdnn, fargan, lpcnet) | —          |
+| `deep-plc` | Deep PLC (plc, features, pitchdnn, fargan) | —          |
 | `dred`     | DRED encoder/decoder + RDOVAE              | `deep-plc` |
 | `osce`     | LACE/NoLACE speech enhancement             | `deep-plc` |
 | `dnn`      | All of the above                            | `deep-plc`, `dred`, `osce` |

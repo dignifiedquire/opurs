@@ -15,9 +15,9 @@ pub(crate) mod dred;
 pub(crate) mod fargan;
 #[cfg(feature = "builtin-weights")]
 pub(crate) mod fargan_data;
+pub(crate) mod features;
 pub(crate) mod kernels;
 pub(crate) mod layers;
-pub(crate) mod lpcnet;
 #[cfg(feature = "osce")]
 pub(crate) mod osce;
 #[cfg(all(feature = "osce", feature = "builtin-weights"))]
@@ -27,6 +27,7 @@ pub(crate) mod osce_nolace_data;
 pub(crate) mod pitchdnn;
 #[cfg(feature = "builtin-weights")]
 pub(crate) mod pitchdnn_data;
+pub(crate) mod plc;
 #[cfg(feature = "builtin-weights")]
 pub(crate) mod plc_data;
 pub(crate) mod spectrum;

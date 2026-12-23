@@ -22,8 +22,8 @@ use crate::{
         laplace::ec_laplace_encode_p0,
     },
     dnn::{
+        features::{LPCNetEncState, lpcnet_compute_single_frame_features_float},
         layers::*,
-        lpcnet::{LPCNetEncState, lpcnet_compute_single_frame_features_float},
         weights::WeightArray,
     },
 };

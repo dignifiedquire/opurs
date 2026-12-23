@@ -12,7 +12,7 @@ use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 use crate::celt::{modes::data_96000::NB_QEXT_BANDS, rate::clt_compute_extra_allocation};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
-    lpcnet::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update},
+    plc::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update},
     spectrum::FRAME_SIZE,
 };
 use crate::{

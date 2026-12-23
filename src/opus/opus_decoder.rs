@@ -14,9 +14,23 @@ use crate::dnn::osce::osce_load_models_from_arrays;
 use crate::dnn::osce::{
     OSCE_MODE_CELT_ONLY, OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
 };
+#[cfg(feature = "dred")]
+use crate::dnn::{
+    dred::{
+        config::{
+            DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
+            DRED_NUM_FEATURES, DRED_NUM_REDUNDANCY_FRAMES,
+        },
+        decoder::{
+            Dred, DredDecoder, DredSpan, Processing, dred_ec_decode,
+            opus_dred_process as dred_process_impl,
+        },
+    },
+    plc::{lpcnet_plc_fec_add, lpcnet_plc_fec_clear},
+};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
-    lpcnet::LPCNetPLCState,
+    plc::LPCNetPLCState,
     weights::{WeightArray, parse_weights},
 };
 #[cfg(feature = "osce")]
@@ -43,20 +57,6 @@ use crate::{
 };
 #[cfg(feature = "qext")]
 use crate::{celt::modes::data_96000::QEXT_EXTENSION_ID, opus::extensions::ExtensionRef};
-#[cfg(feature = "dred")]
-use crate::{
-    dnn::dred::{
-        config::{
-            DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
-            DRED_NUM_FEATURES, DRED_NUM_REDUNDANCY_FRAMES,
-        },
-        decoder::{
-            Dred, DredDecoder, DredSpan, Processing, dred_ec_decode,
-            opus_dred_process as dred_process_impl,
-        },
-    },
-    dnn::lpcnet::{lpcnet_plc_fec_add, lpcnet_plc_fec_clear},
-};
 
 /// The input of a decode call.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

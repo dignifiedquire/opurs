@@ -281,12 +281,12 @@ pub(crate) fn builtin_fargan() -> Option<Arc<super::fargan::FARGAN>> {
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
 #[cfg(feature = "builtin-weights")]
-pub(crate) fn builtin_plcmodel() -> Option<Arc<super::lpcnet::PLCModel>> {
-    static MODEL: OnceLock<Option<Arc<super::lpcnet::PLCModel>>> = OnceLock::new();
+pub(crate) fn builtin_plcmodel() -> Option<Arc<super::plc::PLCModel>> {
+    static MODEL: OnceLock<Option<Arc<super::plc::PLCModel>>> = OnceLock::new();
     shared_builtin(
         &MODEL,
         super::plc_data::plcmodel_arrays,
-        super::lpcnet::init_plcmodel,
+        super::plc::init_plcmodel,
     )
 }
 
@@ -320,12 +320,12 @@ pub(crate) fn builtin_rdovae_dec() -> Option<Arc<super::dred::rdovae_dec::RDOVAE
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
 #[cfg(all(feature = "builtin-weights", feature = "osce"))]
-pub(crate) fn builtin_lace() -> Option<Arc<super::osce::LACE>> {
-    static MODEL: OnceLock<Option<Arc<super::osce::LACE>>> = OnceLock::new();
+pub(crate) fn builtin_lace() -> Option<Arc<super::osce::lace::LACE>> {
+    static MODEL: OnceLock<Option<Arc<super::osce::lace::LACE>>> = OnceLock::new();
     shared_builtin(
         &MODEL,
         super::osce_lace_data::lacelayers_arrays,
-        super::osce::init_lace,
+        super::osce::lace::init_lace,
     )
 }
 
@@ -333,12 +333,12 @@ pub(crate) fn builtin_lace() -> Option<Arc<super::osce::LACE>> {
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
 #[cfg(all(feature = "builtin-weights", feature = "osce"))]
-pub(crate) fn builtin_nolace() -> Option<Arc<super::osce::NoLACE>> {
-    static MODEL: OnceLock<Option<Arc<super::osce::NoLACE>>> = OnceLock::new();
+pub(crate) fn builtin_nolace() -> Option<Arc<super::osce::nolace::NoLACE>> {
+    static MODEL: OnceLock<Option<Arc<super::osce::nolace::NoLACE>>> = OnceLock::new();
     shared_builtin(
         &MODEL,
         super::osce_nolace_data::nolacelayers_arrays,
-        super::osce::init_nolace,
+        super::osce::nolace::init_nolace,
     )
 }
 
@@ -346,12 +346,12 @@ pub(crate) fn builtin_nolace() -> Option<Arc<super::osce::NoLACE>> {
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
 #[cfg(all(feature = "builtin-weights", feature = "osce"))]
-pub(crate) fn builtin_bbwenet() -> Option<Arc<super::osce::BBWENet>> {
-    static MODEL: OnceLock<Option<Arc<super::osce::BBWENet>>> = OnceLock::new();
+pub(crate) fn builtin_bbwenet() -> Option<Arc<super::osce::bbwenet::BBWENet>> {
+    static MODEL: OnceLock<Option<Arc<super::osce::bbwenet::BBWENet>>> = OnceLock::new();
     shared_builtin(
         &MODEL,
         super::bbwenet_data::bbwenetlayers_arrays,
-        super::osce::init_bbwenet,
+        super::osce::bbwenet::init_bbwenet,
     )
 }
 
