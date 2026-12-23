@@ -246,7 +246,7 @@ impl EncoderState {
                         let n_frames_encoded = self.common.n_frames_encoded;
                         self.common.encode_indices(
                             ps_range_enc,
-                            n_frames_encoded as i32,
+                            n_frames_encoded,
                             FrameCopy::Primary,
                             cond_coding,
                         );
@@ -278,7 +278,7 @@ impl EncoderState {
                             let n_frames_encoded = self.common.n_frames_encoded;
                             self.common.encode_indices(
                                 ps_range_enc,
-                                n_frames_encoded as i32,
+                                n_frames_encoded,
                                 FrameCopy::Primary,
                                 cond_coding,
                             );

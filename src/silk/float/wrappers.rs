@@ -22,7 +22,7 @@ pub(crate) fn a2nlsf_f32(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: usize) {
     for _i in 0..lpc_order {
         a_fix_q16[_i] = float2int(p_ar[_i] * 65536.0f32);
     }
-    a2nlsf(&mut nlsf_q15[..lpc_order], &mut a_fix_q16, lpc_order as i32);
+    a2nlsf(&mut nlsf_q15[..lpc_order], &mut a_fix_q16);
 }
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_NLSF2A_FLP

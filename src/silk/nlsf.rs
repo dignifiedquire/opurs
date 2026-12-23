@@ -39,8 +39,6 @@ impl CommonEncoderState {
         p_nlsf_q15: &mut [i16],
         prev_nlsfq_q15: &[i16],
     ) {
-        let mut _i: i32;
-
         let mut nlsf_mu_q20: i32;
         let i_sqr_q15: i16;
         let mut p_nlsf0_temp_q15: [i16; 16] = [0; 16];
@@ -78,12 +76,10 @@ impl CommonEncoderState {
             i_sqr_q15 = ((i32::from(i16::from(self.indices.nlsf_interp_coef_q2))
                 * i32::from(i16::from(self.indices.nlsf_interp_coef_q2)))
                 << 11) as i16;
-            _i = 0;
-            while _i < self.predict_lpc_order as i32 {
-                p_nlsfw_qw[_i as usize] = ((i32::from(p_nlsfw_qw[_i as usize]) >> 1)
-                    + ((i32::from(p_nlsfw0_temp_qw[_i as usize]) * i32::from(i_sqr_q15)) >> 16))
+            for _i in 0..self.predict_lpc_order {
+                p_nlsfw_qw[_i] = ((i32::from(p_nlsfw_qw[_i]) >> 1)
+                    + ((i32::from(p_nlsfw0_temp_qw[_i]) * i32::from(i_sqr_q15)) >> 16))
                     as i16;
-                _i += 1;
             }
         }
         self.nlsf_codebook.encode(
@@ -91,7 +87,7 @@ impl CommonEncoderState {
             p_nlsf_q15,
             &p_nlsfw_qw,
             nlsf_mu_q20,
-            self.nlsf_msvq_survivors as i32,
+            self.nlsf_msvq_survivors,
             self.indices.signal_type,
         );
         nlsf2a(
@@ -122,24 +118,18 @@ impl CommonEncoderState {
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_trans_poly
 #[inline]
-fn a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
-    let mut k: i32;
-    let mut n: i32;
-    k = 2;
-    while k <= dd {
-        n = dd;
-        while n > k {
-            p[(n - 2) as usize] -= p[n as usize];
-            n -= 1;
+fn a2nlsf_trans_poly(p: &mut [i32], dd: usize) {
+    for k in 2..=dd {
+        for n in (k + 1..=dd).rev() {
+            p[n - 2] -= p[n];
         }
-        p[(k - 2) as usize] -= p[k as usize] << 1;
-        k += 1;
+        p[k - 2] -= p[k] << 1;
     }
 }
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_eval_poly
 #[inline]
-fn a2nlsf_eval_poly(p: &[i32; MAX_FILTER_ORDER / 2 + 1], x: i32, dd: i32) -> i32 {
+fn a2nlsf_eval_poly(p: &[i32; MAX_FILTER_ORDER / 2 + 1], x: i32, dd: usize) -> i32 {
     let x_q16 = x << 4;
     let evaluate = |p: &[i32]| {
         p.iter()
@@ -150,39 +140,33 @@ fn a2nlsf_eval_poly(p: &[i32; MAX_FILTER_ORDER / 2 + 1], x: i32, dd: i32) -> i32
     if dd == 8 {
         evaluate(&p[..=8])
     } else {
-        evaluate(&p[..=dd as usize])
+        evaluate(&p[..=dd])
     }
 }
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_init
 #[inline]
-fn a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: i32) {
-    let mut k: i32;
-    p[dd as usize] = (1) << 16;
-    q[dd as usize] = (1) << 16;
-    k = 0;
-    while k < dd {
-        p[k as usize] = -a_q16[(dd - k - 1) as usize] - a_q16[(dd + k) as usize];
-        q[k as usize] = -a_q16[(dd - k - 1) as usize] + a_q16[(dd + k) as usize];
-        k += 1;
+fn a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: usize) {
+    p[dd] = (1) << 16;
+    q[dd] = (1) << 16;
+    for k in 0..dd {
+        p[k] = -a_q16[dd - k - 1] - a_q16[dd + k];
+        q[k] = -a_q16[dd - k - 1] + a_q16[dd + k];
     }
-    k = dd;
-    while k > 0 {
-        p[(k - 1) as usize] -= p[k as usize];
-        q[(k - 1) as usize] += q[k as usize];
-        k -= 1;
+    for k in (1..=dd).rev() {
+        p[k - 1] -= p[k];
+        q[k - 1] += q[k];
     }
     a2nlsf_trans_poly(p, dd);
     a2nlsf_trans_poly(q, dd);
 }
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF
-pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
+pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32]) {
     let mut _i: i32;
-    let mut k: i32;
-    let mut m: i32;
+    let mut k: usize;
 
-    let mut root_ix: i32;
+    let mut root_ix: usize;
     let mut ffrac: i32;
     let mut xlo: i32;
     let mut xhi: i32;
@@ -197,7 +181,8 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     let mut q: [i32; 13] = [0; 13];
     // use_q: false = use p, true = use q
     let mut use_q: bool;
-    let dd: i32 = d >> 1;
+    let d = nlsf.len();
+    let dd = d >> 1;
     a2nlsf_init(a_q16, &mut p, &mut q, dd);
     use_q = false;
     xlo = i32::from(LSF_COS_TAB_FIX_Q12[0_usize]);
@@ -214,7 +199,7 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     _i = 0;
     thr = 0;
     loop {
-        xhi = i32::from(LSF_COS_TAB_FIX_Q12[k as usize]);
+        xhi = i32::from(LSF_COS_TAB_FIX_Q12[k]);
         yhi = a2nlsf_eval_poly(if use_q { &q } else { &p }, xhi, dd);
         if ylo <= 0 && yhi >= thr || ylo >= 0 && yhi <= -thr {
             if yhi == 0 {
@@ -223,8 +208,7 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                 thr = 0;
             }
             ffrac = -(256);
-            m = 0;
-            while m < BIN_DIV_STEPS_A2NLSF_FIX {
+            for m in 0..BIN_DIV_STEPS_A2NLSF_FIX {
                 xmid = ((xlo + xhi) >> 1) + ((xlo + xhi) & 1);
                 ymid = a2nlsf_eval_poly(if use_q { &q } else { &p }, xmid, dd);
                 if ylo <= 0 && ymid >= 0 || ylo >= 0 && ymid <= 0 {
@@ -235,7 +219,6 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                     ylo = ymid;
                     ffrac += 128 >> m;
                 }
-                m += 1;
             }
             if (if ylo > 0 { ylo } else { -ylo }) < 65536 {
                 den = ylo - yhi;
@@ -246,14 +229,14 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
             } else {
                 ffrac += ylo / ((ylo - yhi) >> (8 - 3));
             }
-            nlsf[root_ix as usize] = ((k << 8) + ffrac).min(i32::from(i16::MAX)) as i16;
+            nlsf[root_ix] = (((k as i32) << 8) + ffrac).min(i32::from(i16::MAX)) as i16;
             root_ix += 1;
             if root_ix >= d {
                 break;
             }
             use_q = (root_ix & 1) != 0;
-            xlo = i32::from(LSF_COS_TAB_FIX_Q12[(k - 1) as usize]);
-            ylo = (1 - (root_ix & 2)) << 12;
+            xlo = i32::from(LSF_COS_TAB_FIX_Q12[k - 1]);
+            ylo = (1 - (root_ix & 2) as i32) << 12;
         } else {
             k += 1;
             xlo = xhi;
@@ -262,16 +245,13 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
             if k > LSF_COS_TAB_SZ_FIX {
                 _i += 1;
                 if _i > MAX_ITERATIONS_A2NLSF_FIX {
-                    nlsf[0] = (((1) << 15) / (d + 1)) as i16;
-                    k = 1;
-                    while k < d {
-                        nlsf[k as usize] =
-                            (i32::from(nlsf[(k - 1) as usize]) + i32::from(nlsf[0])) as i16;
-                        k += 1;
+                    nlsf[0] = (((1) << 15) / (d as i32 + 1)) as i16;
+                    for k in 1..d {
+                        nlsf[k] = (i32::from(nlsf[k - 1]) + i32::from(nlsf[0])) as i16;
                     }
                     return;
                 }
-                bwexpander_32(&mut a_q16[..d as usize], 65536 - ((1) << _i));
+                bwexpander_32(&mut a_q16[..d], 65536 - ((1) << _i));
                 a2nlsf_init(a_q16, &mut p, &mut q, dd);
                 use_q = false;
                 xlo = i32::from(LSF_COS_TAB_FIX_Q12[0_usize]);
@@ -362,7 +342,7 @@ pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
         let f_frac = i32::from(nlsf) - (f_int << (15 - 7));
 
         debug_assert!(f_int >= 0);
-        debug_assert!(f_int < LSF_COS_TAB_SZ_FIX);
+        debug_assert!(f_int < LSF_COS_TAB_SZ_FIX as i32);
 
         /* Read start and end value from table */
         let cos_val = i32::from(LSF_COS_TAB_FIX_Q12[f_int as usize]); /* Q12 */
@@ -614,45 +594,38 @@ pub(crate) fn interpolate(
 }
 
 /// Upstream C: silk/sort.c:silk_insertion_sort_increasing
-pub(crate) fn insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: i32, k: i32) {
+pub(crate) fn insertion_sort_increasing(a: &mut [i32], idx: &mut [usize], k: usize) {
     let mut value: i32;
-    let mut _i: i32;
-    let mut j: i32;
+    let mut j: usize;
+    let l = a.len();
     debug_assert!(k > 0);
-    debug_assert!(l > 0);
     debug_assert!(l >= k);
-    _i = 0;
-    while _i < k {
-        idx[_i as usize] = _i;
-        _i += 1;
+    for _i in 0..k {
+        idx[_i] = _i;
     }
-    _i = 1;
-    while _i < k {
-        value = a[_i as usize];
-        j = _i - 1;
-        while j >= 0 && value < a[j as usize] {
-            a[(j + 1) as usize] = a[j as usize];
-            idx[(j + 1) as usize] = idx[j as usize];
+    for _i in 1..k {
+        value = a[_i];
+        j = _i;
+        while j > 0 && value < a[j - 1] {
+            a[j] = a[j - 1];
+            idx[j] = idx[j - 1];
             j -= 1;
         }
-        a[(j + 1) as usize] = value;
-        idx[(j + 1) as usize] = _i;
-        _i += 1;
+        a[j] = value;
+        idx[j] = _i;
     }
-    _i = k;
-    while _i < l {
-        value = a[_i as usize];
-        if value < a[(k - 1) as usize] {
-            j = k - 2;
-            while j >= 0 && value < a[j as usize] {
-                a[(j + 1) as usize] = a[j as usize];
-                idx[(j + 1) as usize] = idx[j as usize];
+    for _i in k..l {
+        value = a[_i];
+        if value < a[k - 1] {
+            j = k - 1;
+            while j > 0 && value < a[j - 1] {
+                a[j] = a[j - 1];
+                idx[j] = idx[j - 1];
                 j -= 1;
             }
-            a[(j + 1) as usize] = value;
-            idx[(j + 1) as usize] = _i;
+            a[j] = value;
+            idx[j] = _i;
         }
-        _i += 1;
     }
 }
 

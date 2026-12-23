@@ -373,7 +373,7 @@ impl Encoder {
                                 };
                             self.channel_state[n].common.encode_indices(
                                 ps_range_enc,
-                                _i as i32,
+                                _i,
                                 FrameCopy::Lbrr,
                                 cond_coding,
                             );
@@ -450,8 +450,8 @@ impl Encoder {
                         target_rate_bps,
                         speech_activity,
                         next_channels,
-                        fs_khz as i32,
-                        frame_length as i32,
+                        fs_khz,
+                        frame_length,
                     );
                 }
                 if !self.stereo.mid_only_flags[self.channel_state[0].common.n_frames_encoded] {
