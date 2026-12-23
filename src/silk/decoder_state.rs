@@ -772,6 +772,35 @@ mod tests {
         assert_eq!(dec.first_frame_after_reset, 1);
     }
 
+    #[cfg(feature = "osce")]
+    #[test]
+    fn enhance_frame_limits_samples_with_the_method_off() {
+        let mut dec = DecoderState::zeroed();
+        dec.fs_khz = 16;
+        dec.nb_subfr = 4;
+        let params = DecoderFrameParams {
+            pitch_l: [0; MAX_NB_SUBFR],
+            gains_q16: [0; MAX_NB_SUBFR],
+            pred_coef_q12: [[0; MAX_LPC_ORDER]; 2],
+            ltp_coef_q14: [0; LTP_ORDER * MAX_NB_SUBFR],
+            ltp_scale_q14: 0,
+        };
+        let mut xq: Vec<i16> = (0..320).map(|i| i * 100 - 16_000).collect();
+        xq[0] = i16::MIN;
+        let expected: Vec<i16> = xq.iter().map(|&x| x.max(-i16::MAX)).collect();
+
+        OsceModel::default().enhance_frame(
+            &mut dec,
+            &params,
+            &mut xq,
+            240,
+            &mut [],
+            opus_select_arch(),
+        );
+
+        assert_eq!(xq, expected);
+    }
+
     #[test]
     fn init_decoder_in_place_returns_success() {
         let mut dec = DecoderState::zeroed();
