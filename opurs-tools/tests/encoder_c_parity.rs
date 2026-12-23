@@ -524,3 +524,29 @@ fn silk_quantizer_overflow_wraps_as_c_does() {
         run(&scenario).expect("matches C");
     }
 }
+
+/// The packet lengths of these tones depend on the last bit of the CELT noise floor.
+#[test]
+fn celt_rate_at_the_noise_floor_matches_c() {
+    for (amplitude, hz) in [(13, 13_700), (81, 11_320), (225, 14_160), (341, 15_420)] {
+        let scenario = Scenario {
+            sample_rate: 48000,
+            channels: 1,
+            application: OPUS_APPLICATION_RESTRICTED_CELT,
+            steps: vec![Step {
+                before: vec![
+                    EncoderOp::Set(EncoderControl::Bitrate(256_000)),
+                    EncoderOp::Set(EncoderControl::VbrConstraint(0)),
+                ],
+                signal: Signal::Sine { hz, amplitude },
+                duration: Duration::Units(8),
+                format: Format::I16,
+                max_bytes: MAX_PACKET,
+            }],
+        };
+        for level in parity::arch_levels() {
+            parity::set_arch_cap(level);
+            run(&scenario).expect("matches C");
+        }
+    }
+}

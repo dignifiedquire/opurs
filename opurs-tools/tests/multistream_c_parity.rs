@@ -509,3 +509,42 @@ fn typed_controls_reject_the_values_c_rejects() {
         }
     }
 }
+
+/// A change from SILK to CELT clears the surround mask of the frame.
+#[test]
+fn surround_mask_after_a_mode_change_matches_c() {
+    let encode = |signal, frame_units| EncoderStep::Encode {
+        signal,
+        frame_units,
+        format: Format::I16,
+        max_bytes: MAX_PACKET,
+    };
+    let scenario = EncoderScenario {
+        sample_rate: 8000,
+        layout: EncoderLayout::Surround {
+            channels: 3,
+            mapping_family: 1,
+        },
+        application: OPUS_APPLICATION_VOIP,
+        steps: vec![
+            encode(
+                Signal::Square {
+                    hz: 340,
+                    amplitude: 10_581,
+                },
+                4,
+            ),
+            encode(
+                Signal::Sine {
+                    hz: 2265,
+                    amplitude: -5528,
+                },
+                1,
+            ),
+        ],
+    };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        run_encoder(&scenario).expect("matches C");
+    }
+}

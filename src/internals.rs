@@ -110,6 +110,7 @@ pub use crate::{
             dual_inner_prod, pitch_downsample, pitch_search, remove_doubling, xcorr_kernel,
             xcorr_kernel_scalar,
         },
+        quant_bands::E_PROB_MODEL,
         rate::get_pulses,
         vq::exp_rotation,
     },
