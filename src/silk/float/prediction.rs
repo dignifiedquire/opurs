@@ -140,7 +140,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
 }
 
 /// Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
-pub(crate) fn silk_residual_energy_flp(
+fn silk_residual_energy_flp(
     nrgs: &mut [f32],
     x: &[f32],
     a: &[[f32; 16]],
@@ -185,12 +185,7 @@ pub(crate) fn silk_residual_energy_flp(
 }
 
 /// Upstream C: silk/float/scale_copy_vector_FLP.c:silk_scale_copy_vector_FLP
-pub(crate) fn silk_scale_copy_vector_flp(
-    data_out: &mut [f32],
-    data_in: &[f32],
-    gain: f32,
-    data_size: i32,
-) {
+fn silk_scale_copy_vector_flp(data_out: &mut [f32], data_in: &[f32], gain: f32, data_size: i32) {
     let mut _i: i32;
 
     let data_size4: i32 = data_size & 0xfffc;

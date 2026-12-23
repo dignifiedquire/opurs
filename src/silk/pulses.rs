@@ -18,11 +18,11 @@ use crate::{
     silk::constants::{MAX_FRAME_LENGTH, N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH, SILK_MAX_PULSES},
 };
 
-pub(crate) const SILK_LSB_ICDF: [u8; 2] = [120, 0];
+const SILK_LSB_ICDF: [u8; 2] = [120, 0];
 
-pub(crate) const SILK_MAX_PULSES_TABLE: [u8; 4] = [8, 10, 12, 16];
+const SILK_MAX_PULSES_TABLE: [u8; 4] = [8, 10, 12, 16];
 
-pub(crate) const SILK_PULSES_PER_BLOCK_ICDF: [[u8; SILK_MAX_PULSES + 2]; N_RATE_LEVELS] = [
+const SILK_PULSES_PER_BLOCK_ICDF: [[u8; SILK_MAX_PULSES + 2]; N_RATE_LEVELS] = [
     [
         125, 51, 26, 18, 15, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
     ],
@@ -55,7 +55,7 @@ pub(crate) const SILK_PULSES_PER_BLOCK_ICDF: [[u8; SILK_MAX_PULSES + 2]; N_RATE_
     ],
 ];
 
-pub(crate) const SILK_PULSES_PER_BLOCK_BITS_Q5: [[u8; SILK_MAX_PULSES + 2]; N_RATE_LEVELS - 1] = [
+const SILK_PULSES_PER_BLOCK_BITS_Q5: [[u8; SILK_MAX_PULSES + 2]; N_RATE_LEVELS - 1] = [
     [
         31, 57, 107, 160, 205, 205, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     ],
@@ -85,17 +85,17 @@ pub(crate) const SILK_PULSES_PER_BLOCK_BITS_Q5: [[u8; SILK_MAX_PULSES + 2]; N_RA
     ],
 ];
 
-pub(crate) const SILK_RATE_LEVELS_ICDF: [[u8; N_RATE_LEVELS - 1]; 2] = [
+const SILK_RATE_LEVELS_ICDF: [[u8; N_RATE_LEVELS - 1]; 2] = [
     [241, 190, 178, 132, 87, 74, 41, 14, 0],
     [223, 193, 157, 140, 106, 57, 39, 18, 0],
 ];
 
-pub(crate) const SILK_RATE_LEVELS_BITS_Q5: [[u8; N_RATE_LEVELS - 1]; 2] = [
+const SILK_RATE_LEVELS_BITS_Q5: [[u8; N_RATE_LEVELS - 1]; 2] = [
     [131, 74, 141, 79, 80, 138, 95, 104, 134],
     [95, 99, 91, 125, 93, 76, 123, 115, 123],
 ];
 
-pub(crate) const SILK_SHELL_CODE_TABLE0: [u8; 152] = [
+const SILK_SHELL_CODE_TABLE0: [u8; 152] = [
     128, 0, 214, 42, 0, 235, 128, 21, 0, 244, 184, 72, 11, 0, 248, 214, 128, 42, 7, 0, 248, 225,
     170, 80, 25, 5, 0, 251, 236, 198, 126, 54, 18, 3, 0, 250, 238, 211, 159, 82, 35, 15, 5, 0, 250,
     231, 203, 168, 128, 88, 53, 25, 6, 0, 252, 238, 216, 185, 148, 108, 71, 40, 18, 4, 0, 253, 243,
@@ -105,7 +105,7 @@ pub(crate) const SILK_SHELL_CODE_TABLE0: [u8; 152] = [
     3, 1, 0, 255, 253, 249, 242, 229, 208, 180, 146, 110, 76, 48, 27, 14, 7, 3, 1, 0,
 ];
 
-pub(crate) const SILK_SHELL_CODE_TABLE1: [u8; 152] = [
+const SILK_SHELL_CODE_TABLE1: [u8; 152] = [
     129, 0, 207, 50, 0, 236, 129, 20, 0, 245, 185, 72, 10, 0, 249, 213, 129, 42, 6, 0, 250, 226,
     169, 87, 27, 4, 0, 251, 233, 194, 130, 62, 20, 4, 0, 250, 236, 207, 160, 99, 47, 17, 3, 0, 255,
     240, 217, 182, 131, 81, 41, 11, 1, 0, 255, 254, 233, 201, 159, 107, 61, 20, 2, 1, 0, 255, 249,
@@ -115,7 +115,7 @@ pub(crate) const SILK_SHELL_CODE_TABLE1: [u8; 152] = [
     3, 1, 0, 255, 254, 250, 241, 226, 205, 177, 145, 111, 79, 51, 30, 15, 6, 2, 1, 0,
 ];
 
-pub(crate) const SILK_SHELL_CODE_TABLE2: [u8; 152] = [
+const SILK_SHELL_CODE_TABLE2: [u8; 152] = [
     129, 0, 203, 54, 0, 234, 129, 23, 0, 245, 184, 73, 10, 0, 250, 215, 129, 41, 5, 0, 252, 232,
     173, 86, 24, 3, 0, 253, 240, 200, 129, 56, 15, 2, 0, 253, 244, 217, 164, 94, 38, 10, 1, 0, 253,
     245, 226, 189, 132, 71, 27, 7, 1, 0, 253, 246, 231, 203, 159, 105, 56, 23, 6, 1, 0, 255, 248,
@@ -125,7 +125,7 @@ pub(crate) const SILK_SHELL_CODE_TABLE2: [u8; 152] = [
     1, 0, 255, 254, 252, 246, 234, 213, 183, 147, 109, 73, 43, 22, 10, 4, 2, 1, 0,
 ];
 
-pub(crate) const SILK_SHELL_CODE_TABLE3: [u8; 152] = [
+const SILK_SHELL_CODE_TABLE3: [u8; 152] = [
     130, 0, 200, 58, 0, 231, 130, 26, 0, 244, 184, 76, 12, 0, 249, 214, 130, 43, 6, 0, 252, 232,
     173, 87, 24, 3, 0, 253, 241, 203, 131, 56, 14, 2, 0, 254, 246, 221, 167, 94, 35, 8, 1, 0, 254,
     249, 232, 193, 130, 65, 23, 5, 1, 0, 255, 251, 239, 211, 162, 99, 45, 15, 4, 1, 0, 255, 251,
@@ -135,11 +135,11 @@ pub(crate) const SILK_SHELL_CODE_TABLE3: [u8; 152] = [
     0, 255, 254, 253, 252, 239, 221, 194, 158, 117, 76, 42, 18, 4, 3, 2, 1, 0,
 ];
 
-pub(crate) const SILK_SHELL_CODE_TABLE_OFFSETS: [u8; 17] = [
+const SILK_SHELL_CODE_TABLE_OFFSETS: [u8; 17] = [
     0, 0, 2, 5, 9, 14, 20, 27, 35, 44, 54, 65, 77, 90, 104, 119, 135,
 ];
 
-pub(crate) const SILK_SIGN_ICDF: [u8; 42] = [
+const SILK_SIGN_ICDF: [u8; 42] = [
     254, 49, 67, 77, 82, 93, 99, 198, 11, 18, 24, 31, 36, 45, 255, 46, 66, 78, 87, 94, 104, 208,
     14, 21, 32, 42, 51, 66, 255, 94, 104, 109, 112, 115, 118, 248, 53, 69, 80, 88, 95, 102,
 ];
@@ -539,7 +539,7 @@ fn decode_split(ps_range_dec: &mut EcDec<'_>, p: i16, shell_table: &[u8]) -> [i1
 ///
 /// Shell encoder, operates on one shell code frame of 16 pulses
 /// Upstream C: silk/shell_coder.c:silk_shell_encoder
-pub(crate) fn silk_shell_encoder(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) {
+fn silk_shell_encoder(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) {
     let mut pulses1: [i32; 8] = [0; 8];
     let mut pulses2: [i32; 4] = [0; 4];
     let mut pulses3: [i32; 2] = [0; 2];
@@ -646,7 +646,7 @@ pub(crate) fn silk_shell_encoder(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) 
 
 /// Upstream C: silk/shell_coder.c:silk_shell_decoder
 #[inline]
-pub(crate) fn silk_shell_decoder(pulses0: &mut [i16], ps_range_dec: &mut EcDec<'_>, pulses4: i32) {
+fn silk_shell_decoder(pulses0: &mut [i16], ps_range_dec: &mut EcDec<'_>, pulses4: i32) {
     debug_assert_eq!(pulses0.len(), SHELL_CODEC_FRAME_LENGTH);
     debug_assert_eq!(SHELL_CODEC_FRAME_LENGTH, 16);
 
@@ -695,7 +695,7 @@ fn silk_dec_map(a: i32) -> i16 {
 /// sum_pulses[ MAX_NB_SHELL_BLOCKS ]   I     Sum of absolute pulses per block
 /// ```
 /// Upstream C: silk/code_signs.c:silk_encode_signs
-pub(crate) fn silk_encode_signs(
+fn silk_encode_signs(
     ps_range_enc: &mut EcEnc<'_>,
     pulses: &[i8],
     signal_type: i32,
@@ -732,7 +732,7 @@ pub(crate) fn silk_encode_signs(
 /// ```
 /// Upstream C: silk/code_signs.c:silk_decode_signs
 #[inline]
-pub(crate) fn silk_decode_signs(
+fn silk_decode_signs(
     ps_range_dec: &mut EcDec<'_>,
     pulses: &mut [i16],
     signal_type: i32,

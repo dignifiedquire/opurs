@@ -582,7 +582,7 @@ fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncCont
 }
 
 /// Upstream C: silk/control_audio_bandwidth.c:silk_control_audio_bandwidth
-pub(crate) fn silk_control_audio_bandwidth(
+fn silk_control_audio_bandwidth(
     ps_enc_c: &mut silk_encoder_state,
     enc_control: &mut silk_EncControlStruct,
 ) -> i32 {

@@ -35,9 +35,9 @@ const V_PITCH_GAIN_START_MIN_Q14: i32 = 11469;
 
 /// 0.95 in Q14
 const V_PITCH_GAIN_START_MAX_Q14: i32 = 15565;
-pub(crate) const RAND_BUF_MASK: i32 = RAND_BUF_SIZE - 1;
-pub(crate) const RAND_BUF_SIZE: i32 = 128;
-pub(crate) const NB_ATT: i32 = 2;
+const RAND_BUF_MASK: i32 = RAND_BUF_SIZE - 1;
+const RAND_BUF_SIZE: i32 = 128;
+const NB_ATT: i32 = 2;
 const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
 const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];

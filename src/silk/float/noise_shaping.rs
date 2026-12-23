@@ -44,7 +44,7 @@ const MAX_LENGTH: usize = 96;
 /// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_gain
 #[inline]
 #[must_use]
-pub(crate) fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
+fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
     let mut _i: i32;
     let mut gain: f32;
     lambda = -lambda;
@@ -59,7 +59,7 @@ pub(crate) fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
 
 /// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_true2monic_coefs
 #[inline]
-pub(crate) fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: i32) {
+fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: i32) {
     let mut _i: i32;
     let mut iter: i32;
     let mut ind: i32 = 0;
@@ -124,7 +124,7 @@ pub(crate) fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32
 
 /// Upstream C: silk/float/noise_shape_analysis_FLP.c:limit_coefs
 #[inline]
-pub(crate) fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
+fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
     let mut _i: i32;
     let mut iter: i32;
     let mut ind: i32 = 0;
@@ -451,7 +451,7 @@ pub fn silk_warped_autocorrelation_flp(
 
 /// Half of a sine window, for any number of signals.
 #[derive(derive_more::Debug)]
-pub(super) struct SineSlope {
+struct SineSlope {
     /// Each sample is multiplied by one of these first.
     #[debug(skip)]
     scales: [f32; MAX_LENGTH],

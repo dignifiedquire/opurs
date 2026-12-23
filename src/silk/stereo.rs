@@ -27,19 +27,19 @@ use crate::{
     },
 };
 
-pub(crate) const SILK_STEREO_PRED_QUANT_Q13: [i16; 16] = [
+const SILK_STEREO_PRED_QUANT_Q13: [i16; 16] = [
     -13732, -10050, -8266, -7526, -6500, -5000, -2950, -820, 820, 2950, 5000, 6500, 7526, 8266,
     10050, 13732,
 ];
 
-pub(crate) const SILK_STEREO_PRED_JOINT_ICDF: [u8; 25] = [
+const SILK_STEREO_PRED_JOINT_ICDF: [u8; 25] = [
     249, 247, 246, 245, 244, 234, 210, 202, 201, 200, 197, 174, 82, 59, 56, 55, 54, 46, 22, 12, 11,
     10, 9, 7, 0,
 ];
 
-pub(crate) const SILK_STEREO_ONLY_CODE_MID_ICDF: [u8; 2] = [64, 0];
-pub(crate) const SILK_UNIFORM3_ICDF: [u8; 3] = [171, 85, 0];
-pub(crate) const SILK_UNIFORM5_ICDF: [u8; 5] = [205, 154, 102, 51, 0];
+const SILK_STEREO_ONLY_CODE_MID_ICDF: [u8; 2] = [64, 0];
+const SILK_UNIFORM3_ICDF: [u8; 3] = [171, 85, 0];
+const SILK_UNIFORM5_ICDF: [u8; 5] = [205, 154, 102, 51, 0];
 
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
@@ -466,7 +466,7 @@ pub(crate) fn silk_stereo_ms_to_lr(
 }
 
 /// Upstream C: silk/stereo_find_predictor.c:silk_stereo_find_predictor
-pub(crate) fn silk_stereo_find_predictor(
+fn silk_stereo_find_predictor(
     ratio_q14: &mut i32,
     x: &[i16],
     y: &[i16],
@@ -521,7 +521,7 @@ pub(crate) fn silk_stereo_find_predictor(
 }
 
 /// Upstream C: silk/stereo_quant_pred.c:silk_stereo_quant_pred
-pub(crate) fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
+fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
     let mut _i: i32;
     let mut j: i32;
     let mut n: i32;

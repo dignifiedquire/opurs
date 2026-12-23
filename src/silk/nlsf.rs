@@ -23,12 +23,12 @@ use crate::{
     },
 };
 
-pub(crate) const BIN_DIV_STEPS_A2NLSF_FIX: i32 = 3;
-pub(crate) const MAX_ITERATIONS_A2NLSF_FIX: i32 = 16;
+const BIN_DIV_STEPS_A2NLSF_FIX: i32 = 3;
+const MAX_ITERATIONS_A2NLSF_FIX: i32 = 16;
 
 pub(crate) const QA: i32 = 16;
 
-pub(crate) const MAX_LOOPS: i32 = 20;
+const MAX_LOOPS: i32 = 20;
 
 const NLSF_W_Q: i32 = 2;
 
@@ -557,7 +557,7 @@ pub(crate) fn silk_nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) 
 /// Parameters Using Structured Vector Quantization", Proc. IEEE Int. Conf. Acoust., Speech,
 /// Signal Processing, pp. 641-644, 1991.
 /// Upstream C: silk/NLSF_VQ_weights_laroia.c:silk_NLSF_VQ_weights_laroia
-pub(crate) fn silk_nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
+fn silk_nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
     let mut tmp1_int: i32;
     let mut tmp2_int: i32;
 
@@ -656,7 +656,7 @@ pub(crate) fn silk_insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: 
     }
 }
 
-pub(crate) fn silk_insertion_sort_increasing_all_values_int16(a: &mut [i16]) {
+fn silk_insertion_sort_increasing_all_values_int16(a: &mut [i16]) {
     for _i in 1..a.len() {
         let mut j = _i;
         while j > 0 && a[j] < a[j - 1] {

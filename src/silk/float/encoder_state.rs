@@ -522,7 +522,7 @@ pub(crate) fn silk_encode_frame_flp(
 
 /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
 #[inline]
-pub(crate) fn silk_lbrr_encode_flp(
+fn silk_lbrr_encode_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,
     x_frame_off: usize,

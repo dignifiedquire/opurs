@@ -15,7 +15,7 @@ use crate::silk::{
     },
 };
 
-pub(crate) const SILK_TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
+const SILK_TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
     [250767114, 501534038, 250767114],
     [209867381, 419732057, 209867381],
     [170987846, 341967853, 170987846],
@@ -23,7 +23,7 @@ pub(crate) const SILK_TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT
     [89306658, 178584282, 89306658],
 ];
 
-pub(crate) const SILK_TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
+const SILK_TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
     [506393414, 239854379],
     [411067935, 169683996],
     [306733530, 116694253],
@@ -241,7 +241,7 @@ pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [silk_encoder_state_FLP]) 
 /// in     _i/O   input/output signal, length must be even
 /// ```
 /// Upstream C: silk/biquad_alt.c:silk_biquad_alt_stride1
-pub(crate) fn silk_biquad_alt_stride1(
+fn silk_biquad_alt_stride1(
     b_q28: &[i32; 3],
     a_q28: &[i32; 2],
     s: &mut [i32; 2],

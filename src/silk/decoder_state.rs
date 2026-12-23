@@ -425,7 +425,7 @@ pub(crate) fn silk_decode_frame(
 /// ```
 /// Upstream C: silk/decode_parameters.c:silk_decode_parameters
 #[inline]
-pub(crate) fn silk_decode_parameters(
+fn silk_decode_parameters(
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &mut silk_decoder_control,
     cond_coding: i32,
@@ -587,7 +587,7 @@ fn synthesize_speech<const ORDER: usize>(
 /// ```
 /// Upstream C: silk/decode_core.c:silk_decode_core
 #[inline]
-pub(crate) fn silk_decode_core(
+fn silk_decode_core(
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &mut silk_decoder_control,
     xq: &mut [i16],

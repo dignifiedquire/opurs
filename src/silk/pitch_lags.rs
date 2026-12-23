@@ -28,15 +28,15 @@ pub(crate) const SILK_PITCH_CONTOUR_10_MS_ICDF: [u8; 12] =
 
 pub(crate) const SILK_PITCH_CONTOUR_10_MS_NB_ICDF: [u8; 3] = [113, 63, 0];
 
-pub(crate) const PE_NB_CBKS_STAGE3_MIN: i32 = 16;
-pub(crate) const PE_NB_CBKS_STAGE3_MID: i32 = 24;
+const PE_NB_CBKS_STAGE3_MIN: i32 = 16;
+const PE_NB_CBKS_STAGE3_MID: i32 = 24;
 pub(crate) const PE_NB_CBKS_STAGE3_MAX: usize = 34;
 pub(crate) const PE_NB_CBKS_STAGE3_10MS: usize = 12;
 pub(crate) const PE_NB_STAGE3_LAGS: i32 = 5;
 pub(crate) const PE_NB_CBKS_STAGE2_EXT: usize = 11;
 pub(crate) const PE_NB_CBKS_STAGE2_10MS: usize = 3;
 pub(crate) const PE_MAX_NB_SUBFR: usize = 4;
-pub(crate) const PE_MAX_NB_SUBFR_OVER_2: usize = PE_MAX_NB_SUBFR / 2;
+const PE_MAX_NB_SUBFR_OVER_2: usize = PE_MAX_NB_SUBFR / 2;
 pub(crate) const PE_SUBFR_LENGTH_MS: i32 = 5;
 pub(crate) const PE_LTP_MEM_LENGTH_MS: i32 = 4 * PE_SUBFR_LENGTH_MS;
 pub(crate) const PE_MAX_LAG_MS: i32 = 18;

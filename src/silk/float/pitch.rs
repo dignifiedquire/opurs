@@ -35,7 +35,7 @@ use crate::{
 
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_pitch_analysis_core_flp(
+fn silk_pitch_analysis_core_flp(
     frame: &[f32],
     pitch_out: &mut [i32],
     lag_index: &mut i16,
@@ -772,7 +772,7 @@ pub(crate) fn silk_find_pitch_lags_flp(
 }
 
 /// Upstream C: silk/float/sort_FLP.c:silk_insertion_sort_decreasing_FLP
-pub(crate) fn silk_insertion_sort_decreasing_flp(a: &mut [f32], idx: &mut [i32], l: i32, k: i32) {
+fn silk_insertion_sort_decreasing_flp(a: &mut [f32], idx: &mut [i32], l: i32, k: i32) {
     let mut value: f32;
     let mut _i: i32;
     let mut j: i32;

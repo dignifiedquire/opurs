@@ -346,7 +346,7 @@ pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[must_use]
-pub(crate) fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
+fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
     arch.has_avx2() && n_states > 2 && n_states <= 4
 }
 
@@ -425,7 +425,7 @@ pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
 #[cfg(target_arch = "aarch64")]
 #[inline]
 #[must_use]
-pub(crate) fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
+fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
     arch.has_neon() && n_states > 2 && n_states <= 4
 }
 

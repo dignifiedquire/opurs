@@ -33,7 +33,7 @@ use crate::{
 
 pub(crate) const FLAG_DECODE_NORMAL: i32 = 0;
 pub(crate) const FLAG_DECODE_LBRR: i32 = 2;
-pub(crate) const FLAG_PACKET_LOST: i32 = 1;
+const FLAG_PACKET_LOST: i32 = 1;
 
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]

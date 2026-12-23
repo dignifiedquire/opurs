@@ -171,7 +171,7 @@ pub(crate) fn silk_nlsf_encode(
 }
 
 /// Upstream C: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
-pub(crate) fn silk_nlsf_del_dec_quant(
+fn silk_nlsf_del_dec_quant(
     indices: &mut [i8],
     x_q10: &[i16],
     w_q5: &[i16],
@@ -369,7 +369,7 @@ pub(crate) fn silk_nlsf_del_dec_quant(
 ///
 /// Compute quantization errors for an lpc_order element input vector for a VQ codebook
 /// Upstream C: silk/NLSF_VQ.c:silk_NLSF_VQ
-pub(crate) fn silk_nlsf_vq(
+fn silk_nlsf_vq(
     // Quantization errors [k]
     err_q24: &mut [i32],
     // Input vectors to be quantized [lpc_order]

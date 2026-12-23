@@ -73,7 +73,7 @@ pub(crate) fn silk_smulww(a32: i32, b32: i32) -> i32 {
 /// Upstream C: silk/SigProc_FIX.h:silk_ROR32
 #[inline]
 #[must_use]
-pub(crate) fn silk_ror32(a32: i32, rot: i32) -> i32 {
+fn silk_ror32(a32: i32, rot: i32) -> i32 {
     let x: u32 = a32 as u32;
     let r: u32 = rot as u32;
     let m: u32 = -rot as u32;
@@ -191,7 +191,7 @@ pub(crate) fn silk_smmul(a32: i32, b32: i32) -> i32 {
 /// get number of leading zeros and fractional part (the bits right after the leading one
 /// Upstream C: silk/Inlines.h:silk_CLZ_FRAC
 #[inline]
-pub(crate) fn silk_clz_frac(in_0: i32, lz: &mut i32, frac_q7: &mut i32) {
+fn silk_clz_frac(in_0: i32, lz: &mut i32, frac_q7: &mut i32) {
     let lzeros: i32 = silk_clz32(in_0);
     *lz = lzeros;
     *frac_q7 = silk_ror32(in_0, 24 - lzeros) & 0x7f;

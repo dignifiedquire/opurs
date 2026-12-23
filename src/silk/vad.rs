@@ -331,13 +331,7 @@ fn silk_vad_get_noise_levels(p_x: &[i32; 4], ps_silk_vad: &mut silk_VAD_state) {
 }
 
 /// Upstream C: silk/ana_filt_bank_1.c:silk_ana_filt_bank_1
-pub(crate) fn silk_ana_filt_bank_1(
-    in_0: &[i16],
-    s: &mut [i32],
-    out_l: &mut [i16],
-    out_h: &mut [i16],
-    n: i32,
-) {
+fn silk_ana_filt_bank_1(in_0: &[i16], s: &mut [i32], out_l: &mut [i16], out_h: &mut [i16], n: i32) {
     let n2 = (n >> 1) as usize;
     let (mut s0, mut s1) = (s[0], s[1]);
     for ((pair, out_l), out_h) in in_0

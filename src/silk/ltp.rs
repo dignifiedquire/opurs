@@ -44,7 +44,7 @@ pub(crate) const SILK_LTP_GAIN_ICDF_PTRS: [&[u8]; 3] = [
     &SILK_LTP_GAIN_ICDF_2,
 ];
 
-pub(crate) const SILK_LTP_GAIN_BITS_Q5_PTRS: [&[u8]; 3] = [
+const SILK_LTP_GAIN_BITS_Q5_PTRS: [&[u8]; 3] = [
     &SILK_LTP_GAIN_BITS_Q5_0,
     &SILK_LTP_GAIN_BITS_Q5_1,
     &SILK_LTP_GAIN_BITS_Q5_2,
@@ -132,13 +132,13 @@ const SILK_LTP_GAIN_VQ_2_GAIN: [u8; 32] = [
     118, 119, 145, 126, 86, 124, 120, 123, 119, 170, 173, 107, 109,
 ];
 
-pub(crate) const SILK_LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
+const SILK_LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
     &SILK_LTP_GAIN_VQ_0_GAIN,
     &SILK_LTP_GAIN_VQ_1_GAIN,
     &SILK_LTP_GAIN_VQ_2_GAIN,
 ];
 
-pub(crate) const SILK_LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];
+const SILK_LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];
 
 /// Upstream C: silk/quant_LTP_gains.c:silk_quant_LTP_gains
 pub(crate) fn silk_quant_ltp_gains(
