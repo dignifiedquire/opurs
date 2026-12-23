@@ -151,7 +151,6 @@ pub(crate) struct silk_decoder_state {
     pub s_plc: silk_PLC_struct,
     // The OSCE states are boxed to keep the decoder small enough to build on the stack.
     #[cfg(feature = "osce")]
-    #[debug(skip)]
     pub osce: Box<OsceState>,
     #[cfg(feature = "osce")]
     #[debug(skip)]

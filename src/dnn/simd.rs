@@ -243,50 +243,6 @@ pub(crate) fn sparse_cgemv8x4(
     }
 }
 
-// =========================================================================
-// Scalar activation functions (dispatch to NEON/AVX on supported platforms)
-// =========================================================================
-// On aarch64, C's vec_neon.h redefines the scalar activation functions to
-// broadcast into a NEON register, call the 4-wide version, and extract lane 0.
-// This gives slightly different results due to FMA and approximate reciprocal.
-
-/// Scalar tanh approximation, matching platform-specific behavior.
-///
-/// On aarch64: broadcasts into NEON, calls tanh4_approx, extracts lane 0.
-/// On x86 with AVX2: broadcasts into __m256, calls tanh8_approx, extracts lane 0.
-/// This matches C's `vec_avx.h:tanh_approx` which uses `_mm256_rcp_ps` (approximate
-/// reciprocal) rather than true division, producing slightly different results.
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
-#[inline]
-pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        // SAFETY: this code compiles only for targets that enable NEON.
-        unsafe { aarch64::tanh_approx_neon(x) }
-    }
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
-    {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                return unsafe { x86::tanh_approx_avx2(x) };
-            }
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                return unsafe { x86::tanh_approx_sse2(x) };
-            }
-        }
-
-        super::kernels::tanh_approx(x)
-    }
-}
-
 /// SIMD-accelerated batch tanh approximation.
 #[inline]
 pub(crate) fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
@@ -358,6 +314,7 @@ pub(crate) fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
 ///
 /// Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[inline]
+#[must_use]
 pub(crate) fn has_su_kernels(arch: Arch) -> bool {
     #[cfg(target_arch = "aarch64")]
     {

@@ -29959,6 +29959,7 @@ static PLC_GRU2_RECURRENT_BIAS: &[u8] = &[
 ];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub fn plcmodel_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {

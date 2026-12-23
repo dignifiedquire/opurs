@@ -1,5 +1,7 @@
 use std::fmt::Debug;
 
+#[cfg(feature = "dred")]
+use opurs::dred::{Dred, DredDecoder};
 use opurs::{Application, Channels, Decoder, Encoder, Input, SampleRate};
 
 const FRAME: usize = 960;
@@ -40,4 +42,16 @@ fn decoder_debug_output_is_short_and_holds_no_buffers() {
         .unwrap();
 
     assert_short_without_buffers(&decoder);
+}
+
+#[cfg(feature = "dred")]
+#[test]
+fn dred_debug_output_is_short_and_holds_no_buffers() {
+    assert_short_without_buffers(&Dred::new());
+}
+
+#[cfg(feature = "dred")]
+#[test]
+fn dred_decoder_debug_output_is_short_and_holds_no_buffers() {
+    assert_short_without_buffers(&DredDecoder::new().unwrap());
 }

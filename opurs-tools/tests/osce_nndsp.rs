@@ -596,7 +596,7 @@ fn test_compute_linear_nolace_af2() {
 #[cfg(feature = "simd")]
 #[test]
 fn test_tanh_approx() {
-    use opurs::internals::tanh_approx;
+    use opurs::internals::vec_tanh;
 
     let arch = opus_select_arch();
     let arrays = builtin_weights();
@@ -609,12 +609,15 @@ fn test_tanh_approx() {
     let mut linear_out = vec![0.0f32; lace.layers.af1_gain.nb_outputs];
     lace.layers.af1_gain.compute(&mut linear_out, &input, arch);
 
-    // Compare Rust tanh_approx against C tanh_approx for the computed value
+    // Compare Rust vec_tanh against C tanh_approx for the computed value
     let exact_val = linear_out[0];
     let mut c_tanh = [0.0f32; 2];
     // SAFETY: C writes 2 floats, the length of `c_tanh`.
     unsafe { libopus_sys::osce_test_tanh_approx(c_tanh.as_mut_ptr(), exact_val) };
-    let rust_tanh = tanh_approx(exact_val, arch);
+    // A full vector holds the value of C's `tanh_approx`. The tail of `vec_tanh` differs on aarch64.
+    let mut rust_tanh = [0.0f32; 8];
+    vec_tanh(&mut rust_tanh, &[exact_val; 8], arch);
+    let rust_tanh = rust_tanh[0];
 
     assert_eq!(
         rust_tanh.to_bits(),

@@ -265,6 +265,7 @@ fn exp4_approx_sse2(x: __m128) -> __m128 {
 
 /// Scalar tanh via AVX2 broadcast. Port of `vec_avx.h:tanh_approx` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
+#[must_use]
 pub(super) fn tanh_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = tanh8_approx(xv);
@@ -273,6 +274,7 @@ pub(super) fn tanh_approx_avx2(x: f32) -> f32 {
 
 /// Scalar sigmoid via AVX2 broadcast. Port of `vec_avx.h:sigmoid_approx` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
+#[must_use]
 pub(super) fn sigmoid_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = sigmoid8_approx(xv);
@@ -281,6 +283,7 @@ pub(super) fn sigmoid_approx_avx2(x: f32) -> f32 {
 
 /// Scalar tanh via SSE2 broadcast. Port of non-AVX `vec_avx.h:tanh_approx`.
 #[target_feature(enable = "sse2")]
+#[must_use]
 pub(super) fn tanh_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = tanh4_approx_sse2(xv);
@@ -289,6 +292,7 @@ pub(super) fn tanh_approx_sse2(x: f32) -> f32 {
 
 /// Scalar sigmoid via SSE2 broadcast. Port of non-AVX `vec_avx.h:sigmoid_approx`.
 #[target_feature(enable = "sse2")]
+#[must_use]
 pub(super) fn sigmoid_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = sigmoid4_approx_sse2(xv);
@@ -297,6 +301,7 @@ pub(super) fn sigmoid_approx_sse2(x: f32) -> f32 {
 
 /// Scalar exp via AVX2 broadcast. Port of `vec_avx.h:lpcnet_exp` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
+#[must_use]
 pub(super) fn exp_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = exp8_approx(xv);
@@ -305,6 +310,7 @@ pub(super) fn exp_approx_avx2(x: f32) -> f32 {
 
 /// Scalar exp via SSE2 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
 #[target_feature(enable = "sse2")]
+#[must_use]
 pub(super) fn exp_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = exp4_approx_sse2(xv);

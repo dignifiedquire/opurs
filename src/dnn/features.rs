@@ -18,7 +18,7 @@ use crate::{
             FRAME_SIZE, FREQ_SIZE, LPC_ORDER, NB_BANDS, OVERLAP_SIZE, PREEMPHASIS, WINDOW_SIZE,
             apply_window, compute_band_energy, dct, forward_transform, lpc_from_cepstrum,
         },
-        weights::{WeightArray, parse_weights},
+        weights::WeightArray,
     },
 };
 
@@ -40,25 +40,36 @@ const TRAINING_OFFSET: usize = 80 * TRAINING_OFFSET_5MS;
 /// LPCNet encoder state for feature extraction.
 ///
 /// Upstream C: dnn/lpcnet_private.h:LPCNetEncState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct FeatureExtractor {
     pub pitchdnn: PitchDnnState,
+    #[debug(skip)]
     pub analysis_mem: Vec<f32>,
     pub mem_preemph: f32,
+    #[debug(skip)]
     prev_if: Vec<KissFftCpx>,
+    #[debug(skip)]
     if_features: Vec<f32>,
+    #[debug(skip)]
     xcorr_features: Vec<f32>,
     pub dnn_pitch: f32,
+    #[debug(skip)]
     pitch_mem: Vec<f32>,
     pitch_filt: f32,
+    #[debug(skip)]
     exc_buf: Vec<f32>,
+    #[debug(skip)]
     lp_buf: Vec<f32>,
+    #[debug(skip)]
     lp_mem: [f32; 2],
+    #[debug(skip)]
     pub lpc: Vec<f32>,
+    #[debug(skip)]
     pub features: Vec<f32>,
 }
 
 impl FeatureExtractor {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             pitchdnn: PitchDnnState::new(),
@@ -96,20 +107,6 @@ impl FeatureExtractor {
     /// Load model weights.
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         self.pitchdnn.load_model(arrays)
-    }
-
-    /// Load model from binary weight blob.
-    ///
-    /// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn load_blob(&mut self, data: &[u8]) -> bool {
-        match parse_weights(data) {
-            Some(arrays) => self.load_model(&arrays),
-            None => false,
-        }
     }
 
     /// Compute spectral features from input, FFT, and band energy.
@@ -243,15 +240,15 @@ impl FeatureExtractor {
             FRAME_SIZE,
             arch,
         );
-        let mut ener1: f64 = celt_inner_prod(buf, buf, FRAME_SIZE, arch) as f64;
+        let mut ener1: f64 = f64::from(celt_inner_prod(buf, buf, FRAME_SIZE, arch));
 
         for (i, xcorr_i) in self.xcorr_features.iter_mut().enumerate() {
             // Upstream adds 1 in float before adding the double `ener1`.
             let ener = f64::from(1.0f32 + ener0) + ener1;
             // C scales, stores the norm and divides in a second loop, with the same rounding.
             *xcorr_i = 2.0 * *xcorr_i / ener as f32;
-            ener1 += buf[i + FRAME_SIZE] as f64 * buf[i + FRAME_SIZE] as f64
-                - buf[i] as f64 * buf[i] as f64;
+            ener1 += f64::from(buf[i + FRAME_SIZE]) * f64::from(buf[i + FRAME_SIZE])
+                - f64::from(buf[i]) * f64::from(buf[i]);
         }
 
         // Neural pitch estimation
@@ -260,7 +257,7 @@ impl FeatureExtractor {
                 .estimate_pitch(&self.if_features, &self.xcorr_features, arch);
 
         let pitch = (0.5
-            + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((self.dnn_pitch as f64 + 1.5) * 60.0)))
+            + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(self.dnn_pitch) + 1.5) * 60.0)))
         .floor() as i32;
 
         // Frame correlation

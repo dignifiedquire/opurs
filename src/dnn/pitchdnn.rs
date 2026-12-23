@@ -9,10 +9,7 @@ use std::sync::Arc;
 #[cfg(feature = "builtin-weights")]
 use std::sync::OnceLock;
 
-use super::{
-    layers::*,
-    weights::{WeightArray, parse_weights},
-};
+use super::{layers::*, weights::WeightArray};
 use crate::arch::Arch;
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::shared_builtin};
@@ -52,6 +49,7 @@ impl PitchDnn {
     /// Initialize PitchDNN model from weight arrays.
     ///
     /// Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
+    #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
             dense_if_upsampler_1: LinearLayer::from_weights(
@@ -162,20 +160,29 @@ impl PitchDnn {
 /// PitchDNN state: model + per-frame state.
 ///
 /// Upstream C: dnn/pitchdnn.h:PitchDNNState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct PitchDnnState {
+    #[debug(skip)]
     pub model: Arc<PitchDnn>,
+    #[debug(skip)]
     pub gru_state: Vec<f32>,
+    #[debug(skip)]
     pub xcorr_mem1: Vec<f32>,
+    #[debug(skip)]
     pub xcorr_mem2: Vec<f32>,
+    #[debug(skip)]
     pub xcorr_mem3: Vec<f32>,
     /// Scratch of [`PitchDnnState::estimate_pitch`].
+    #[debug(skip)]
     conv1_tmp1: Vec<f32>,
+    #[debug(skip)]
     conv1_tmp2: Vec<f32>,
+    #[debug(skip)]
     conv2d_in: Vec<f32>,
 }
 
 impl PitchDnnState {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             model: Arc::default(),
@@ -210,20 +217,6 @@ impl PitchDnnState {
         self.xcorr_mem1.fill(0.0);
         self.xcorr_mem2.fill(0.0);
         self.xcorr_mem3.fill(0.0);
-    }
-
-    /// Initialize from a serialized DNN weight blob in one call.
-    ///
-    /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn load_blob(&mut self, data: &[u8]) -> bool {
-        let Some(arrays) = parse_weights(data) else {
-            return false;
-        };
-        self.load_model(&arrays)
     }
 
     /// Compute neural pitch estimate from IF and cross-correlation features.
@@ -322,7 +315,7 @@ impl PitchDnnState {
         let end = 179.min(pos + 2);
         for (i, &output_i) in output.iter().enumerate().take(end + 1).skip(start) {
             // C: exp(output[i]) — standard double-precision exp, NOT lpcnet_exp fast approx.
-            let p = (output_i as f64).exp() as f32;
+            let p = f64::from(output_i).exp() as f32;
             sum += p * i as f32;
             count += p;
         }

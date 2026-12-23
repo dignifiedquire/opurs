@@ -69,7 +69,6 @@ pub(crate) struct silk_decoder {
     pub n_channels_internal: i32,
     pub prev_decode_only_middle: bool,
     #[cfg(feature = "osce")]
-    #[debug(skip)]
     pub osce_model: OsceModel,
     /// Scratch for the enhancement of both channels, allocated when enhancement first runs.
     #[cfg(feature = "osce")]

@@ -70986,6 +70986,7 @@ static NOLACE_POST_AF3_BIAS: &[u8] = &[
 ];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub fn nolacelayers_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {
