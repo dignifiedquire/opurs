@@ -39,8 +39,9 @@ fn get_sources(mk: &HashMap<String, Vec<String>>, var: &str) -> Vec<String> {
 const C_OPT_LEVEL: u32 = 3;
 
 // When set, the C library is built as upstream's autotools build is by default: -O2 and the
-// compiler's own floating-point contraction. Its output no longer matches Rust, so only the
-// benchmarks use it, with a target directory of their own.
+// compiler's own C standard and floating-point contraction. gcc contracts only without a strict
+// standard such as c11. The output no longer matches Rust, so only the benchmarks use this build,
+// with a target directory of their own.
 const STOCK_FLAGS_ENV: &str = "OPUS_SYS_STOCK_FLAGS";
 const STOCK_OPT_LEVEL: u32 = 2;
 
@@ -479,7 +480,6 @@ fn build_opus() {
 
     let mut build = cc::Build::new();
     build
-        .std("c11")
         .opt_level(opt_level)
         .includes(
             OPUS_INCLUDES
@@ -494,6 +494,7 @@ fn build_opus() {
     // Important for reproducible bit-exact output on FMA-capable CPUs (like Arm64).
     let compiler = build.get_compiler();
     if !stock_flags {
+        build.std("c11");
         if compiler.is_like_clang() || compiler.is_like_gnu() {
             build.flag("-ffp-contract=off");
         }
@@ -522,7 +523,6 @@ fn build_opus() {
     for (i, (simd_sources, arch_flags)) in simd_groups.iter().enumerate() {
         let mut simd_build = cc::Build::new();
         simd_build
-            .std("c11")
             .opt_level(opt_level)
             .includes(
                 OPUS_INCLUDES
@@ -535,6 +535,7 @@ fn build_opus() {
         // Copy the same FP and platform flags
         let compiler = simd_build.get_compiler();
         if !stock_flags {
+            simd_build.std("c11");
             if compiler.is_like_clang() || compiler.is_like_gnu() {
                 simd_build.flag("-ffp-contract=off");
             }
