@@ -12,12 +12,12 @@ use crate::{
     arch::Arch,
     celt::{
         bands::SPREAD_NONE,
-        cwrs::{decode_pulses, encode_pulses},
         entcode::celt_udiv,
         entdec::EcDec,
         entenc::EcEnc,
-        mathops::{EPSILON, celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, cold_path},
+        math::{EPSILON, celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, cold_path},
         pitch::celt_inner_prod,
+        pulses::{decode_pulses, encode_pulses},
     },
 };
 

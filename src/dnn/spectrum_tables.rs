@@ -7,7 +7,7 @@
 
 use num_complex::Complex32;
 
-use crate::celt::kiss_fft::{KissFftState, KissTwiddleCpx};
+use crate::celt::fft::{KissFftState, KissTwiddleCpx};
 
 /// Bit-reversal table for the 320-point FFT.
 ///

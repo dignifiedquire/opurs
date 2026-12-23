@@ -3,13 +3,13 @@
 //! Upstream C: `celt/quant_bands.c`
 
 use crate::celt::{
+    allocation::MAX_FINE_BITS,
     entcode::{ec_tell, ec_tell_frac},
     entdec::{EcDec, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf},
     entenc::{EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_icdf},
     laplace::{ec_laplace_decode, ec_laplace_encode},
-    mathops::celt_log2,
-    modes::OpusCustomMode,
-    rate::MAX_FINE_BITS,
+    math::celt_log2,
+    mode::OpusCustomMode,
 };
 
 pub(crate) const E_MEANS: [f32; 25] = [

@@ -7,10 +7,10 @@ use std::array;
 use crate::{
     arch::Arch,
     celt::{
-        celt_lpc::{_celt_autocorr, _celt_lpc},
-        common::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD},
+        comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD},
         entcode::celt_udiv,
-        mathops::{celt_sqrt, cold_path},
+        lpc::{_celt_autocorr, _celt_lpc},
+        math::{celt_sqrt, cold_path},
     },
 };
 

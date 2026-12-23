@@ -1,28 +1,23 @@
-//! Shared CELT constants, type aliases, comb filter, and utility functions.
+//! Comb filter of the pitch prefilter and postfilter.
 //!
-//! Upstream C: `celt/celt.c`, `celt/celt.h`
+//! Upstream C: `celt/celt.c`
+//! Upstream C: `celt/celt.h`
 
 #[cfg(feature = "qext")]
 use std::ptr;
 
-use crate::{arch::Arch, celt::modes::OpusCustomMode};
+use crate::arch::Arch;
 
-pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
-pub(crate) const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
 pub(crate) const TAPSET_ICDF: [u8; 3] = [2, 1, 0];
-pub(crate) const TF_SELECT_TABLE: [[i8; 8]; 4] = [
-    [0, -1, 0, -1, 0, -1, 0, -1],
-    [0, -1, 0, -2, 1, 0, 1, -1],
-    [0, -2, 0, -3, 2, 0, 1, -1],
-    [0, -2, 0, -3, 3, 0, 1, -1],
-];
 
 pub(crate) const COMBFILTER_MAXPERIOD: i32 = 1024;
+
 pub(crate) const COMBFILTER_MINPERIOD: i32 = 15;
 
 /// Half of QEXT's 240-sample overlap.
 #[cfg(feature = "qext")]
 const QEXT_MAX_OVERLAP2: usize = 120;
+
 /// Half of QEXT's longest frame.
 #[cfg(feature = "qext")]
 const QEXT_MAX_N2: usize = 960;
@@ -82,20 +77,6 @@ fn comb_filter_qext_inplace(
         for i in 0..n2 {
             buf[start + 2 * i + s] = mem_buf[cf_start + i];
         }
-    }
-}
-
-#[must_use]
-pub(crate) fn resampling_factor(rate: i32) -> i32 {
-    match rate {
-        #[cfg(feature = "qext")]
-        96000 => 1,
-        48000 => 1,
-        24000 => 2,
-        16000 => 3,
-        12000 => 4,
-        8000 => 6,
-        _ => 0,
     }
 }
 
@@ -452,32 +433,4 @@ pub(crate) fn comb_filter_qext(
             }
         }
     }
-}
-
-/// Upstream C: celt/celt.c:init_caps
-pub(crate) fn init_caps(m: &OpusCustomMode, cap: &mut [i32], lm: i32, c: i32) {
-    for (i, cap_i) in cap.iter_mut().enumerate().take(m.nb_ebands) {
-        let n = (i32::from(m.e_bands[i + 1]) - i32::from(m.e_bands[i])) << lm;
-        *cap_i = ((i32::from(m.cache.caps[m.nb_ebands * (2 * lm as usize + c as usize - 1) + i])
-            + 64)
-            * c
-            * n)
-            >> 2;
-    }
-}
-
-/// Returns the library name and version, such as `opurs 0.3.0`.
-#[must_use]
-pub fn opus_get_version_string() -> &'static str {
-    use std::sync::OnceLock;
-
-    static VERSION: OnceLock<String> = OnceLock::new();
-    VERSION
-        .get_or_init(|| {
-            format!(
-                "opurs {}",
-                option_env!("CARGO_PKG_VERSION").unwrap_or("unknown")
-            )
-        })
-        .as_str()
 }

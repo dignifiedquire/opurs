@@ -13,7 +13,7 @@ use std::array;
 
 use num_complex::Complex;
 
-use crate::celt::kiss_fft::{KissFftState, opus_fft_impl};
+use crate::celt::fft::{KissFftState, opus_fft_impl};
 
 /// Upstream C: celt/mdct.h:mdct_lookup
 #[derive(Copy, Clone, Debug, PartialEq)]

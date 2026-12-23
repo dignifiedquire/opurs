@@ -8,10 +8,10 @@ use crate::enums::Qext;
 use crate::{
     arch::opus_select_arch,
     celt::{
-        celt_decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
-        celt_encoder::{OpusCustomEncoder, celt_encode_with_ec},
+        decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
+        encoder::{OpusCustomEncoder, celt_encode_with_ec},
         float_cast::{float2int, float2int16},
-        modes::STATIC_MODE_LIST,
+        mode::STATIC_MODE_LIST,
     },
     enums::{Bitrate, Channels, Complexity, LsbDepth, PacketLoss, RateControl, SampleRate},
     error::{Error, Result},

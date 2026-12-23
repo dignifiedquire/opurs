@@ -11,7 +11,7 @@ pub(crate) type EcEnc<'a> = EcCtx<'a>;
 
 use crate::celt::{
     entcode::{EC_CODE_BITS, EC_CODE_BOT, EC_CODE_SHIFT, EC_CODE_TOP, EC_SYM_BITS, EC_SYM_MAX},
-    mathops::ilog,
+    math::ilog,
 };
 
 /// Upstream C: celt/entenc.c:ec_write_byte

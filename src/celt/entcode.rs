@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::celt::mathops::ilog;
+use crate::celt::math::ilog;
 
 /// Upstream C: celt/entcode.h
 pub(crate) const EC_SYM_BITS: i32 = 8;

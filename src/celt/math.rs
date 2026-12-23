@@ -1,6 +1,7 @@
 //! Fixed-point and floating-point math operations.
 //!
 //! Upstream C: `celt/mathops.c`
+//! Upstream C: `celt/bands.c`
 
 use std::{f32::consts::PI, f64, mem};
 
@@ -291,6 +292,13 @@ pub(crate) fn median_of_5(x: &[f32]) -> f32 {
 #[cold]
 #[inline]
 pub(crate) fn cold_path() {}
+
+/// Upstream C: celt/bands.c:celt_lcg_rand
+#[inline]
+#[must_use]
+pub(crate) fn celt_lcg_rand(seed: u32) -> u32 {
+    (1664525_u32).wrapping_mul(seed).wrapping_add(1013904223)
+}
 
 #[cfg(test)]
 mod tests {

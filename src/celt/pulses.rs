@@ -613,6 +613,6 @@ mod test {
             }
         }
 
-        assert_eq!(table, include_str!("cwrs_pvq_u_table.txt"));
+        assert_eq!(table, include_str!("pvq_u_table.txt"));
     }
 }

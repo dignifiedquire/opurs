@@ -887,18 +887,19 @@ pub(crate) static MODE48000_960_120: OpusCustomMode = OpusCustomMode {
     #[cfg(feature = "qext")]
     qext_cache: PulseCache {
         size: 86,
-        index: &super::data_96000::QEXT_CACHE_INDEX50,
-        bits: &super::data_96000::QEXT_CACHE_BITS50,
-        midpoints: &super::data_96000::QEXT_CACHE_MIDPOINTS50,
-        caps: &super::data_96000::QEXT_CACHE_CAPS50,
+        index: &super::tables_96000::QEXT_CACHE_INDEX50,
+        bits: &super::tables_96000::QEXT_CACHE_BITS50,
+        midpoints: &super::tables_96000::QEXT_CACHE_MIDPOINTS50,
+        caps: &super::tables_96000::QEXT_CACHE_CAPS50,
     },
 };
 #[cfg(not(feature = "qext"))]
 pub(crate) static STATIC_MODE_LIST: [&OpusCustomMode; 1] = [&MODE48000_960_120];
 
-use super::{BAND_ALLOCATION, EBAND5MS};
 use crate::celt::{
-    kiss_fft::{KissFftState, KissTwiddleCpx},
+    fft::{KissFftState, KissTwiddleCpx},
     mdct::MdctLookup,
-    modes::{OpusCustomMode, PULSE_SEARCH_LEN, PulseCache, compute_midpoints},
+    mode::{
+        BAND_ALLOCATION, EBAND5MS, OpusCustomMode, PULSE_SEARCH_LEN, PulseCache, compute_midpoints,
+    },
 };

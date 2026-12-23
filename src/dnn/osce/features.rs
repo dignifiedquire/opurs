@@ -5,7 +5,7 @@
 use std::hint;
 
 use crate::{
-    celt::kiss_fft::KissFftCpx,
+    celt::fft::KissFftCpx,
     dnn::spectrum::{NB_BANDS, dct, forward_transform},
 };
 

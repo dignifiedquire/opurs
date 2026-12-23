@@ -6,7 +6,7 @@
 
 use crate::celt::{
     entcode::{EC_UINT_BITS, EC_WINDOW_SIZE, EcCtx, EcWindow, celt_udiv},
-    mathops::ilog,
+    math::ilog,
 };
 
 /// Upstream C: celt/entdec.h:ec_dec

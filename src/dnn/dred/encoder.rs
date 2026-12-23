@@ -18,7 +18,7 @@ use crate::{
         entenc::{EcEnc, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_encode},
         float_cast::float2int16,
         laplace::ec_laplace_encode_p0,
-        mathops::VERY_SMALL,
+        math::VERY_SMALL,
     },
     dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
 };

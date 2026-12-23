@@ -67,6 +67,7 @@ mod silk;
 #[cfg(test)]
 #[path = "../tests/test_common/rng.rs"]
 mod test_rng;
+mod version;
 
 #[cfg(feature = "deep-plc")]
 mod dnn;
@@ -87,9 +88,9 @@ pub use enums::{
 pub use error::{Error, Result};
 
 pub use crate::{
-    celt::common::opus_get_version_string as version,
     opus::{
         opus_decoder::{Decoder, Input},
         opus_encoder::Encoder,
     },
+    version::opus_get_version_string as version,
 };
