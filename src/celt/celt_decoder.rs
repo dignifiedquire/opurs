@@ -12,8 +12,8 @@ use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 use crate::celt::{modes::data_96000::NB_QEXT_BANDS, rate::clt_compute_extra_allocation};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
-    freq::FRAME_SIZE,
-    lpcnet::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update},
+    plc::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update},
+    spectrum::FRAME_SIZE,
 };
 use crate::{
     arch::{Arch, opus_select_arch},
@@ -876,7 +876,7 @@ fn update_plc_state(
     plc_preemphasis_mem: &mut f32,
     channels: usize,
 ) {
-    use crate::dnn::freq::{FRAME_SIZE, PREEMPHASIS};
+    use crate::dnn::spectrum::{FRAME_SIZE, PREEMPHASIS};
 
     let mut buf48k = [0f32; DECODE_BUFFER_SIZE];
     if channels == 1 {
@@ -1312,7 +1312,7 @@ fn celt_decode_lost(
         }
         #[cfg(feature = "deep-plc")]
         if curr_neural && let Some(lpcnet) = lpcnet {
-            use crate::dnn::freq::{FRAME_SIZE, PREEMPHASIS};
+            use crate::dnn::spectrum::{FRAME_SIZE, PREEMPHASIS};
 
             let base = decode_buffer_size - n;
             // The periodic concealment's first `overlap` samples, kept for the cross-fade.

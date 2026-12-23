@@ -15,7 +15,7 @@
 
 use crate::{
     arch::Arch,
-    dnn::vec::{MAX_INT8_COLS, SparseIndex},
+    dnn::kernels::{MAX_INT8_COLS, SparseIndex},
 };
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -78,7 +78,7 @@ pub(crate) fn sgemv(
             }
         }
 
-        super::vec::sgemv_scalar(out, weights, rows, cols, col_stride, x);
+        super::kernels::sgemv_scalar(out, weights, rows, cols, col_stride, x);
     }
 }
 
@@ -120,7 +120,7 @@ pub(crate) fn sparse_sgemv8x4(
             }
         }
 
-        super::vec::sparse_sgemv8x4_scalar(out, w, idx, rows, x);
+        super::kernels::sparse_sgemv8x4_scalar(out, w, idx, rows, x);
     }
 }
 
@@ -175,11 +175,11 @@ pub(crate) fn cgemv8x4(
                 return;
             }
             // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
-            super::vec::cgemv8x4_scalar_su(out, w, scale, rows, cols, x);
+            super::kernels::cgemv8x4_scalar_su(out, w, scale, rows, cols, x);
         }
 
         #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-        super::vec::cgemv8x4_scalar(out, w, scale, rows, cols, x);
+        super::kernels::cgemv8x4_scalar(out, w, scale, rows, cols, x);
     }
 }
 
@@ -235,11 +235,11 @@ pub(crate) fn sparse_cgemv8x4(
                 return;
             }
             // C runs its SSE2 kernel at this tier too. This computes the same sums without SSE2.
-            super::vec::sparse_cgemv8x4_scalar_su(out, w, idx, scale, rows, cols, x);
+            super::kernels::sparse_cgemv8x4_scalar_su(out, w, idx, scale, rows, cols, x);
         }
 
         #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
-        super::vec::sparse_cgemv8x4_scalar(out, w, idx, scale, rows, cols, x);
+        super::kernels::sparse_cgemv8x4_scalar(out, w, idx, scale, rows, cols, x);
     }
 }
 
@@ -283,7 +283,7 @@ pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
             }
         }
 
-        super::vec::tanh_approx(x)
+        super::kernels::tanh_approx(x)
     }
 }
 
@@ -313,7 +313,7 @@ pub(crate) fn vec_tanh(y: &mut [f32], x: &[f32], _arch: Arch) {
             }
         }
 
-        super::vec::vec_tanh_scalar(y, x);
+        super::kernels::vec_tanh_scalar(y, x);
     }
 }
 
@@ -343,7 +343,7 @@ pub(crate) fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
             }
         }
 
-        super::vec::vec_sigmoid_scalar(y, x);
+        super::kernels::vec_sigmoid_scalar(y, x);
     }
 }
 
@@ -405,6 +405,6 @@ pub(crate) fn softmax(y: &mut [f32], x: &[f32], _arch: Arch) {
             }
         }
 
-        super::vec::softmax_scalar(y, x);
+        super::kernels::softmax_scalar(y, x);
     }
 }

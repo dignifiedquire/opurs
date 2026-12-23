@@ -11,7 +11,7 @@ use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "dred")]
 use crate::dnn::{
     dred::encoder::{DREDEnc, dred_compute_latents},
-    nnet::{WeightArray, parse_weights},
+    weights::{WeightArray, parse_weights},
 };
 use crate::{
     celt::modes::OpusCustomMode,
@@ -1531,8 +1531,8 @@ fn estimate_dred_bitrate(
     target_chunks: &mut i32,
 ) -> i32 {
     use crate::dnn::dred::{
-        coding::compute_quantizer,
         config::{DRED_EXPERIMENTAL_BYTES, DRED_NUM_REDUNDANCY_FRAMES},
+        quantizer::compute_quantizer,
     };
 
     // Signaling DRED costs 3 bytes.

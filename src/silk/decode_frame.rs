@@ -4,10 +4,10 @@
 
 #[cfg(feature = "osce")]
 use crate::celt::entcode::ec_tell;
-#[cfg(feature = "deep-plc")]
-use crate::dnn::lpcnet::LPCNetPLCState;
 #[cfg(feature = "osce")]
 use crate::dnn::osce::{OSCEModel, osce_enhance_frame, osce_reset};
+#[cfg(feature = "deep-plc")]
+use crate::dnn::plc::LPCNetPLCState;
 use crate::{
     arch::Arch,
     celt::entdec::EcDec,
