@@ -33,6 +33,15 @@ fn has_sse2_kernels(arch: Arch) -> bool {
     cfg!(target_feature = "sse2") || arch.has_sse2()
 }
 
+/// Returns whether the target or the CPU has SSE4.1, the condition for the SSE4.1 int8 kernels.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[inline]
+fn has_sse4_1_kernels(arch: Arch) -> bool {
+    // Upstream's generic DNN code saturates pair sums whenever `__SSSE3__` is defined, and
+    // compilers for x86_64 Macs define it.
+    cfg!(target_feature = "sse4.1") || arch.has_sse4_1()
+}
+
 // -- Dispatch functions --
 // Each function selects the best available SIMD implementation at runtime,
 // falling back to the scalar version.
@@ -162,9 +171,9 @@ pub(crate) fn cgemv8x4(
                 unsafe { x86::cgemv8x4_avx2(out, w, scale, rows, cols, x) };
                 return;
             }
-            if _arch.has_sse4_1() {
-                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-                // crates cannot construct a SIMD tier of `Arch`.
+            if has_sse4_1_kernels(_arch) {
+                // SAFETY: `has_sse4_1_kernels` holds only when the target enables SSE4.1 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
                 unsafe { x86::cgemv8x4_sse4_1(out, w, scale, rows, cols, x) };
                 return;
             }
@@ -222,9 +231,9 @@ pub(crate) fn sparse_cgemv8x4(
                 unsafe { x86::sparse_cgemv8x4_avx2(out, w, idx, scale, rows, cols, x) };
                 return;
             }
-            if _arch.has_sse4_1() {
-                // SAFETY: `_arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
-                // crates cannot construct a SIMD tier of `Arch`.
+            if has_sse4_1_kernels(_arch) {
+                // SAFETY: `has_sse4_1_kernels` holds only when the target enables SSE4.1 or runtime detection
+                // found it, because other crates cannot construct a SIMD tier of `Arch`.
                 unsafe { x86::sparse_cgemv8x4_sse4_1(out, w, idx, scale, rows, cols, x) };
                 return;
             }

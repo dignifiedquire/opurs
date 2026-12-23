@@ -892,9 +892,11 @@ fn test_compute_linear_int8_pair_overflow_tiers_match_c() {
                 .map(|(_, _, out)| out)
         };
         if let (Some(sse2), Some(sse4_1)) = (at(2), at(3)) {
-            assert_ne!(
-                sse2, sse4_1,
-                "{kind}: C's SSE2 and SSE4.1 sums must differ here"
+            // C also saturates at the SSE2 tier where the whole build has SSE4.1, as on x86_64 Macs.
+            assert_eq!(
+                sse2 == sse4_1,
+                cfg!(target_feature = "sse4.1"),
+                "{kind}: the input must reach the saturation"
             );
         }
     }
