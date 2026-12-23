@@ -18,7 +18,7 @@ use crate::silk::{
     },
     indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
     lpc::{silk_lpc_analysis_filter, silk_lpc_inverse_pred_gain_c},
-    nsq::{NsqConfig, silk_nsq_noise_shape_feedback_loop_c, silk_nsq_state},
+    nsq::{NsqConfig, NsqState, silk_nsq_noise_shape_feedback_loop_c},
 };
 
 /// Loads `v[i..i + 4]`.
@@ -693,7 +693,7 @@ fn neon_copy_winner_kernel(
     pulses: &mut [i8],
     p_off: usize,
     xq_off: usize,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
 ) {
     let origins = &dd.origins[winner];
     // Load q_q10 from winner state
@@ -775,7 +775,7 @@ fn neon_copy_winner_state(
     pulses: &mut [i8],
     p_off: usize,
     xq_off: usize,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
 ) {
     // The vector stores below reach back decision_delay samples from p_off in pulses, from xq_off
     // in nsq.xq and from s_ltp_shp_buf_idx in nsq.s_ltp_shp_q14.
@@ -880,7 +880,7 @@ fn neon_copy_winner_state(
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_noise_shape_quantizer_del_dec(
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     dd: &mut NeonDelDecStates,
     signal_type: i32,
     x_q10: &[i32],
@@ -1336,7 +1336,7 @@ fn neon_noise_shape_quantizer_del_dec(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn neon_scale_states(
     cfg: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     dd: &mut NeonDelDecStates,
     x16: &[i16],
     x_sc_q10: &mut [i32],
@@ -1475,7 +1475,7 @@ fn neon_scale_states(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_neon(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     ps_indices: &mut SideInfoIndices,
     x16: &[i16],
     pulses: &mut [i8],

@@ -16,17 +16,16 @@ use crate::{
             TYPE_NO_VOICE_ACTIVITY, TYPE_VOICED,
         },
         decoder_state::{
-            silk_decode_frame, silk_decoder_set_fs, silk_decoder_state, silk_decoder_state_new,
-            silk_init_decoder as silk_init_decoder_state,
-            silk_reset_decoder as silk_reset_decoder_state,
+            DecoderState, silk_decode_frame, silk_decoder_set_fs, silk_decoder_state_new,
+            silk_init_decoder_state, silk_reset_decoder_state,
         },
         errors::{SILK_DEC_INVALID_FRAME_SIZE, SILK_DEC_INVALID_SAMPLING_FREQUENCY, SILK_NO_ERROR},
         indices::{SILK_LBRR_FLAGS_ICDF_PTR, silk_decode_indices},
         pulses::silk_decode_pulses,
         resampler::silk_resampler,
         stereo::{
-            silk_stereo_decode_mid_only, silk_stereo_decode_pred, silk_stereo_ms_to_lr,
-            stereo_dec_state,
+            StereoDecoderState, silk_stereo_decode_mid_only, silk_stereo_decode_pred,
+            silk_stereo_ms_to_lr,
         },
     },
 };
@@ -38,7 +37,7 @@ const FLAG_PACKET_LOST: i32 = 1;
 /// Upstream C: silk/control.h:silk_DecControlStruct
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
-pub(crate) struct silk_DecControlStruct {
+pub(crate) struct DecoderControl {
     pub n_channels_api: usize,
     pub n_channels_internal: i32,
     pub api_sample_rate: i32,
@@ -64,9 +63,9 @@ pub(crate) struct silk_DecControlStruct {
 /// Upstream C: silk/dec_API.c:silk_decoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_decoder {
-    pub channel_state: [silk_decoder_state; 2],
-    pub s_stereo: stereo_dec_state,
+pub(crate) struct Decoder {
+    pub channel_state: [DecoderState; 2],
+    pub s_stereo: StereoDecoderState,
     pub n_channels_api: i32,
     pub n_channels_internal: i32,
     pub prev_decode_only_middle: bool,
@@ -84,10 +83,10 @@ pub(crate) struct silk_decoder {
 
 /// Upstream C: silk/dec_API.c:silk_InitDecoder
 #[must_use]
-pub(crate) fn silk_init_decoder() -> silk_decoder {
-    silk_decoder {
+pub(crate) fn silk_init_decoder() -> Decoder {
+    Decoder {
         channel_state: [silk_decoder_state_new(), silk_decoder_state_new()],
-        s_stereo: stereo_dec_state::default(),
+        s_stereo: StereoDecoderState::default(),
         n_channels_api: 0,
         n_channels_internal: 0,
         prev_decode_only_middle: false,
@@ -103,18 +102,18 @@ pub(crate) fn silk_init_decoder() -> silk_decoder {
 /// Reset decoder state without full reinitialization.
 ///
 /// Upstream C: silk/dec_API.c:silk_ResetDecoder
-pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder) {
+pub(crate) fn silk_reset_decoder(dec: &mut Decoder) {
     for ch in dec.channel_state.iter_mut() {
         silk_reset_decoder_state(ch);
     }
-    dec.s_stereo = stereo_dec_state::default();
+    dec.s_stereo = StereoDecoderState::default();
     dec.prev_decode_only_middle = false;
 }
 
 /// Upstream C: silk/dec_API.c:silk_Decode
 pub(crate) fn silk_decode(
-    dec_state: &mut silk_decoder,
-    dec_control: &mut silk_DecControlStruct,
+    dec_state: &mut Decoder,
+    dec_control: &mut DecoderControl,
     lost_flag: i32,
     new_packet_flag: i32,
     ps_range_dec: &mut EcDec<'_>,
@@ -576,8 +575,8 @@ mod tests {
     use super::*;
     use crate::{arch::Arch, celt::entdec::ec_dec_init};
 
-    fn baseline_control() -> silk_DecControlStruct {
-        silk_DecControlStruct {
+    fn baseline_control() -> DecoderControl {
+        DecoderControl {
             n_channels_api: 1,
             n_channels_internal: 1,
             api_sample_rate: 16_000,
@@ -596,11 +595,7 @@ mod tests {
         }
     }
 
-    fn decode_once(
-        dec: &mut silk_decoder,
-        ctrl: &mut silk_DecControlStruct,
-        out: &mut [f32],
-    ) -> i32 {
+    fn decode_once(dec: &mut Decoder, ctrl: &mut DecoderControl, out: &mut [f32]) -> i32 {
         let mut bytes = [0u8; 1];
         let mut range_dec = ec_dec_init(&mut bytes);
         let mut n_samples_out = 0;

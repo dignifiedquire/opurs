@@ -31,3 +31,6 @@ pub(crate) mod stereo;
 pub(crate) mod tuning_parameters;
 pub(crate) mod vad;
 pub(crate) mod variable_cutoff;
+
+pub(crate) use decoder::Decoder;
+pub(crate) use encoder::Encoder;

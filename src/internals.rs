@@ -135,7 +135,7 @@ pub use crate::{
             math::{silk_energy_flp, silk_inner_product_flp, silk_inner_product_flp_scalar},
         },
         lpc::silk_lpc_inverse_pred_gain_c,
-        ltp::{SilkVqWmatEcParams, SilkVqWmatEcResult, silk_vq_wmat_ec_c},
+        ltp::{VqWmatEcParams, VqWmatEcResult, silk_vq_wmat_ec_c},
         nsq::{
             silk_noise_shape_quantizer_short_prediction,
             silk_noise_shape_quantizer_short_prediction_c, silk_nsq_noise_shape_feedback_loop,
@@ -198,7 +198,7 @@ pub mod hot_functions {
             float::noise_shaping::silk_warped_autocorrelation_flp,
             indices::SideInfoIndices,
             lpc::silk_lpc_analysis_filter,
-            nsq::{NsqConfig, silk_nsq_state},
+            nsq::{NsqConfig, NsqState},
             nsq_del_dec::silk_nsq_del_dec,
             resampler::{ResamplerState, silk_resampler, silk_resampler_init},
         },

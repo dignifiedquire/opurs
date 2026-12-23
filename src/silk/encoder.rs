@@ -23,30 +23,29 @@ use crate::{
         encoder_state::{silk_control_encoder, silk_control_snr, silk_init_encoder},
         errors::SILK_ENC_INPUT_INVALID_NO_OF_SAMPLES,
         float::encoder_state::{
-            silk_encode_do_vad_flp, silk_encode_frame_flp, silk_encoder_state_FLP,
-            silk_shape_state_FLP,
+            EncoderState, ShapeState, silk_encode_do_vad_flp, silk_encode_frame_flp,
         },
         indices::{SILK_LBRR_FLAGS_ICDF_PTR, SILK_QUANTIZATION_OFFSETS_Q10, silk_encode_indices},
-        nsq::silk_nsq_state,
+        nsq::NsqState,
         pulses::silk_encode_pulses,
         resampler::silk_resampler,
         stereo::{
-            silk_stereo_encode_mid_only, silk_stereo_encode_pred, silk_stereo_lr_to_ms,
-            stereo_enc_state,
+            StereoEncoderState, silk_stereo_encode_mid_only, silk_stereo_encode_pred,
+            silk_stereo_lr_to_ms,
         },
         tuning_parameters::{
             BITRESERVOIR_DECAY_TIME_MS, MAX_BANDWIDTH_SWITCH_DELAY_MS, SPEECH_ACTIVITY_DTX_THRES,
         },
-        variable_cutoff::{silk_LP_state, silk_hp_variable_cutoff},
+        variable_cutoff::{LowPassState, silk_hp_variable_cutoff},
     },
 };
 
 /// Upstream C: silk/float/structs_FLP.h:silk_encoder
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
-pub(crate) struct silk_encoder {
-    pub state_fxx: [silk_encoder_state_FLP; 2],
-    pub s_stereo: stereo_enc_state,
+pub(crate) struct Encoder {
+    pub state_fxx: [EncoderState; 2],
+    pub s_stereo: StereoEncoderState,
     pub n_bits_used_lbrr: i32,
     pub n_bits_exceeded: i32,
     pub n_channels_api: i32,
@@ -60,7 +59,7 @@ pub(crate) struct silk_encoder {
 /// Upstream C: silk/control.h:silk_EncControlStruct
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
-pub(crate) struct silk_EncControlStruct {
+pub(crate) struct EncoderControl {
     pub n_channels_api: i32,
     pub n_channels_internal: i32,
     pub api_sample_rate: i32,
@@ -91,12 +90,12 @@ pub(crate) struct silk_EncControlStruct {
 
 /// Upstream C: silk/enc_API.c:silk_InitEncoder
 pub(crate) fn silk_init_encoder_api(
-    ps_enc: &mut silk_encoder,
+    ps_enc: &mut Encoder,
     arch: Arch,
-    enc_status: &mut silk_EncControlStruct,
+    enc_status: &mut EncoderControl,
 ) {
     // Zero-init the encoder state
-    *ps_enc = silk_encoder::default();
+    *ps_enc = Encoder::default();
     for n in 0..ENCODER_NUM_CHANNELS as usize {
         silk_init_encoder(&mut ps_enc.state_fxx[n], arch);
     }
@@ -106,7 +105,7 @@ pub(crate) fn silk_init_encoder_api(
 }
 
 /// Upstream C: silk/enc_API.c:silk_QueryEncoder
-fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStruct) {
+fn silk_query_encoder(ps_enc: &Encoder, enc_status: &mut EncoderControl) {
     let state = &ps_enc.state_fxx[0];
     enc_status.n_channels_api = ps_enc.n_channels_api;
     enc_status.n_channels_internal = ps_enc.n_channels_internal;
@@ -129,8 +128,8 @@ fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStr
 
 /// Upstream C: silk/enc_API.c:silk_Encode
 pub(crate) fn silk_encode_api(
-    ps_enc: &mut silk_encoder,
-    enc_control: &mut silk_EncControlStruct,
+    ps_enc: &mut Encoder,
+    enc_control: &mut EncoderControl,
     samples_in: &[f32],
     n_samples_in: i32,
     mut ps_range_enc: Option<&mut EcEnc<'_>>,
@@ -206,7 +205,7 @@ pub(crate) fn silk_encode_api(
     };
     let mut curr_block: i32 = 0;
     if prefill_flag != 0 {
-        let mut save_lp = silk_LP_state {
+        let mut save_lp = LowPassState {
             in_lp_state: [0; 2],
             transition_frame_no: 0,
             mode: 0,
@@ -555,8 +554,8 @@ pub(crate) fn silk_encode_api(
             ) == 0
             {
                 if ps_enc.prev_decode_only_middle == 1 {
-                    ps_enc.state_fxx[1].s_shape = silk_shape_state_FLP::default();
-                    ps_enc.state_fxx[1].s_cmn.s_nsq = silk_nsq_state::default();
+                    ps_enc.state_fxx[1].s_shape = ShapeState::default();
+                    ps_enc.state_fxx[1].s_cmn.s_nsq = NsqState::default();
                     ps_enc.state_fxx[1].s_cmn.prev_nlsfq_q15 = [0; 16];
                     ps_enc.state_fxx[1].s_cmn.s_lp.in_lp_state = [0; 2];
                     ps_enc.state_fxx[1].s_cmn.prev_lag = 100;
@@ -748,7 +747,7 @@ fn api_sample_rate_supported(api_sample_rate: i32) -> bool {
 
 /// Upstream C: silk/check_control_input.c:check_control_input
 #[must_use]
-fn check_control_input(enc_control: &silk_EncControlStruct) -> i32 {
+fn check_control_input(enc_control: &EncoderControl) -> i32 {
     if !api_sample_rate_supported(enc_control.api_sample_rate)
         || enc_control.desired_internal_sample_rate != 8000
             && enc_control.desired_internal_sample_rate != 12000
@@ -804,8 +803,8 @@ fn check_control_input(enc_control: &silk_EncControlStruct) -> i32 {
 mod tests {
     use super::*;
 
-    fn baseline_control() -> silk_EncControlStruct {
-        silk_EncControlStruct {
+    fn baseline_control() -> EncoderControl {
+        EncoderControl {
             n_channels_api: 1,
             n_channels_internal: 1,
             api_sample_rate: 48_000,

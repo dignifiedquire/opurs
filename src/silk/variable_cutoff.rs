@@ -6,9 +6,9 @@
 
 use crate::silk::{
     constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB, TYPE_VOICED},
-    encoder_state::silk_encoder_state,
+    encoder_state::CommonEncoderState,
     fixed_point::{silk_lin2log, silk_rshift_round, silk_sat16, silk_smlawb, silk_smulwb},
-    float::encoder_state::silk_encoder_state_FLP,
+    float::encoder_state::EncoderState,
     tuning_parameters::{
         VARIABLE_HP_MAX_CUTOFF_HZ, VARIABLE_HP_MAX_DELTA_FREQ, VARIABLE_HP_MIN_CUTOFF_HZ,
         VARIABLE_HP_SMTH_COEF1,
@@ -34,7 +34,7 @@ const SILK_TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
 /// Upstream C: silk/structs.h:silk_LP_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct silk_LP_state {
+pub(crate) struct LowPassState {
     #[debug(skip)]
     pub in_lp_state: [i32; 2],
     pub transition_frame_no: i32,
@@ -121,7 +121,7 @@ fn silk_lp_interpolate_filter_taps(
 /// frame_length _i    Frame length
 /// ```
 /// Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
-pub(crate) fn silk_lp_variable_cutoff(ps_lp: &mut silk_LP_state, frame: &mut [i16]) {
+pub(crate) fn silk_lp_variable_cutoff(ps_lp: &mut LowPassState, frame: &mut [i16]) {
     assert!(
         ps_lp.transition_frame_no >= 0 && ps_lp.transition_frame_no <= TRANSITION_FRAMES as i32
     );
@@ -144,12 +144,12 @@ pub(crate) fn silk_lp_variable_cutoff(ps_lp: &mut silk_LP_state, frame: &mut [i1
 }
 
 /// Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
-pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [silk_encoder_state_FLP]) {
+pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [EncoderState]) {
     let quality_q15: i32;
     let pitch_freq_hz_q16: i32;
     let mut pitch_freq_log_q7: i32;
     let mut delta_freq_q7: i32;
-    let ps_enc_c1: &mut silk_encoder_state = &mut state_fxx[0].s_cmn;
+    let ps_enc_c1: &mut CommonEncoderState = &mut state_fxx[0].s_cmn;
     if i32::from(ps_enc_c1.prev_signal_type) == TYPE_VOICED {
         pitch_freq_hz_q16 = (((ps_enc_c1.fs_k_hz * 1000) as u32) << 16) as i32 / ps_enc_c1.prev_lag;
         pitch_freq_log_q7 = silk_lin2log(pitch_freq_hz_q16) - ((16) << 7);

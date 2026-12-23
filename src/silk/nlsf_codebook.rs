@@ -33,7 +33,7 @@ const OUTER_RATES_Q5: [i16; 21] = {
 /// Upstream C: silk/structs.h:silk_NLSF_CB_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_NLSF_CB_struct {
+pub(crate) struct NlsfCodebook {
     pub n_vectors: i16,
     pub order: i16,
     pub quant_step_size_q16: i16,
@@ -60,7 +60,7 @@ pub(crate) struct silk_NLSF_CB_struct {
 pub(crate) fn silk_nlsf_encode(
     nlsfindices: &mut [i8],
     p_nlsf_q15: &mut [i16],
-    ps_nlsf_cb: &silk_NLSF_CB_struct,
+    ps_nlsf_cb: &NlsfCodebook,
     p_w_q2: &[i16],
     nlsf_mu_q20: i32,
     n_survivors: i32,
@@ -453,7 +453,7 @@ fn silk_nlsf_residual_dequant(
 pub(crate) fn silk_nlsf_decode(
     p_nlsf_q15: &mut [i16],
     nlsfindices: &[i8],
-    ps_nlsf_cb: &silk_NLSF_CB_struct,
+    ps_nlsf_cb: &NlsfCodebook,
 ) {
     assert_eq!(p_nlsf_q15.len(), ps_nlsf_cb.order as usize);
     assert_eq!(nlsfindices.len(), 1 + ps_nlsf_cb.order as usize);
@@ -499,7 +499,7 @@ pub(crate) fn silk_nlsf_decode(
 pub(crate) fn silk_nlsf_unpack(
     ec_ix: &mut [i16],
     pred_q8: &mut [u8],
-    ps_nlsf_cb: &silk_NLSF_CB_struct,
+    ps_nlsf_cb: &NlsfCodebook,
     cb1_index: i32,
 ) {
     let mut entry: u8;

@@ -12,7 +12,7 @@ use crate::{
             CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
             NB_SPEECH_FRAMES_BEFORE_DTX, TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, VAD_NO_ACTIVITY,
         },
-        encoder_state::silk_encoder_state,
+        encoder_state::CommonEncoderState,
         float::{
             gains::silk_process_gains_flp, math::silk_short2float_array,
             noise_shaping::silk_noise_shape_analysis_flp, pitch::silk_find_pitch_lags_flp,
@@ -20,7 +20,7 @@ use crate::{
         },
         gains::{silk_gains_dequant, silk_gains_id, silk_gains_quant},
         indices::silk_encode_indices,
-        nsq::silk_nsq_state,
+        nsq::NsqState,
         pulses::silk_encode_pulses,
         tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES},
         vad::silk_vad_get_sa_q8,
@@ -31,15 +31,15 @@ use crate::{
 /// Upstream C: silk/float/structs_FLP.h:silk_encoder_state_FLP
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_encoder_state_FLP {
-    pub s_cmn: silk_encoder_state,
-    pub s_shape: silk_shape_state_FLP,
+pub(crate) struct EncoderState {
+    pub s_cmn: CommonEncoderState,
+    pub s_shape: ShapeState,
     #[debug(skip)]
     pub x_buf: [f32; 720],
     pub ltpcorr: f32,
 }
 
-impl Default for silk_encoder_state_FLP {
+impl Default for EncoderState {
     fn default() -> Self {
         Self {
             s_cmn: Default::default(),
@@ -53,7 +53,7 @@ impl Default for silk_encoder_state_FLP {
 /// Upstream C: silk/float/structs_FLP.h:silk_shape_state_FLP
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
-pub(crate) struct silk_shape_state_FLP {
+pub(crate) struct ShapeState {
     pub last_gain_index: i8,
     pub harm_shape_gain_smth: f32,
     pub tilt_smth: f32,
@@ -62,7 +62,7 @@ pub(crate) struct silk_shape_state_FLP {
 /// Upstream C: silk/float/structs_FLP.h:silk_encoder_control_FLP
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_encoder_control_FLP {
+pub(crate) struct EncoderFrameParams {
     pub gains: [f32; 4],
     #[debug(skip)]
     pub pred_coef: [[f32; 16]; 2],
@@ -87,7 +87,7 @@ pub(crate) struct silk_encoder_control_FLP {
 }
 
 /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
-pub(crate) fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activity: i32) {
+pub(crate) fn silk_encode_do_vad_flp(ps_enc: &mut EncoderState, activity: i32) {
     let activity_threshold: i32 =
         (f64::from(SPEECH_ACTIVITY_DTX_THRES * ((1) << 8) as f32) + 0.5f64) as i32;
     let mut vad_input = [0i16; 321];
@@ -117,14 +117,14 @@ pub(crate) fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activi
 
 /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
 pub(crate) fn silk_encode_frame_flp(
-    ps_enc: &mut silk_encoder_state_FLP,
+    ps_enc: &mut EncoderState,
     pn_bytes_out: &mut i32,
     mut ps_range_enc: Option<&mut EcEnc<'_>>,
     cond_coding: i32,
     max_bits: i32,
     use_cbr: i32,
 ) {
-    let mut s_enc_ctrl: silk_encoder_control_FLP = silk_encoder_control_FLP {
+    let mut s_enc_ctrl: EncoderFrameParams = EncoderFrameParams {
         gains: [0.; 4],
         pred_coef: [[0.; 16]; 2],
         ltp_coef: [0.; 20],
@@ -152,8 +152,8 @@ pub(crate) fn silk_encode_frame_flp(
     let mut res_pitch: [f32; 672] = [0.; 672];
     let s_range_enc_copy: EcCtxSaved;
     let mut s_range_enc_copy2 = EcCtxSaved::default();
-    let s_nsq_copy: silk_nsq_state;
-    let mut s_nsq_copy2: Option<silk_nsq_state> = None;
+    let s_nsq_copy: NsqState;
+    let mut s_nsq_copy2: Option<NsqState> = None;
     let seed_copy: i32;
     let mut n_bits: i32;
     let mut n_bits_lower: i32;
@@ -526,8 +526,8 @@ pub(crate) fn silk_encode_frame_flp(
 /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
 #[inline]
 fn silk_lbrr_encode_flp(
-    ps_enc: &mut silk_encoder_state_FLP,
-    ps_enc_ctrl: &mut silk_encoder_control_FLP,
+    ps_enc: &mut EncoderState,
+    ps_enc_ctrl: &mut EncoderFrameParams,
     x_frame_off: usize,
     cond_coding: i32,
 ) {
@@ -535,7 +535,7 @@ fn silk_lbrr_encode_flp(
     let mut gains_q16: [i32; 4] = [0; 4];
     let nb_subfr = ps_enc.s_cmn.nb_subfr;
     let n_frames_encoded = ps_enc.s_cmn.n_frames_encoded as usize;
-    let mut s_nsq_lbrr: silk_nsq_state = ps_enc.s_cmn.s_nsq;
+    let mut s_nsq_lbrr: NsqState = ps_enc.s_cmn.s_nsq;
     if ps_enc.s_cmn.lbrr_enabled != 0
         && ps_enc.s_cmn.speech_activity_q8
             > (f64::from(LBRR_SPEECH_ACTIVITY_THRES * ((1) << 8) as f32) + 0.5f64) as i32

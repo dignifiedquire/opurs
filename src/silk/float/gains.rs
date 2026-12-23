@@ -7,7 +7,7 @@ use crate::{
     silk::{
         constants::{CODE_CONDITIONALLY, TYPE_VOICED},
         float::{
-            encoder_state::{silk_encoder_control_FLP, silk_encoder_state_FLP},
+            encoder_state::{EncoderFrameParams, EncoderState},
             math::silk_sigmoid,
         },
         gains::silk_gains_quant,
@@ -21,8 +21,8 @@ use crate::{
 
 /// Upstream C: silk/float/process_gains_FLP.c:silk_process_gains_FLP
 pub(crate) fn silk_process_gains_flp(
-    ps_enc: &mut silk_encoder_state_FLP,
-    ps_enc_ctrl: &mut silk_encoder_control_FLP,
+    ps_enc: &mut EncoderState,
+    ps_enc_ctrl: &mut EncoderFrameParams,
     cond_coding: i32,
 ) {
     let mut k: i32;

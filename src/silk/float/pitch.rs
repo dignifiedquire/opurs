@@ -10,7 +10,7 @@ use crate::{
     silk::{
         constants::{TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, TYPE_VOICED},
         float::{
-            encoder_state::{silk_encoder_control_FLP, silk_encoder_state_FLP},
+            encoder_state::{EncoderFrameParams, EncoderState},
             lpc::{
                 silk_bwexpander_flp, silk_k2a_flp, silk_lpc_analysis_filter_flp, silk_schur_flp,
             },
@@ -672,8 +672,8 @@ fn silk_p_ana_calc_energy_st3(
 
 /// Upstream C: silk/float/find_pitch_lags_FLP.c:silk_find_pitch_lags_FLP
 pub(crate) fn silk_find_pitch_lags_flp(
-    ps_enc: &mut silk_encoder_state_FLP,
-    ps_enc_ctrl: &mut silk_encoder_control_FLP,
+    ps_enc: &mut EncoderState,
+    ps_enc_ctrl: &mut EncoderFrameParams,
     res: &mut [f32],
     x: &[f32],
     arch: Arch,

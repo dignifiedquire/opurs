@@ -19,9 +19,7 @@ use crate::{
             USE_HARM_SHAPING,
         },
         float::{
-            encoder_state::{
-                silk_encoder_control_FLP, silk_encoder_state_FLP, silk_shape_state_FLP,
-            },
+            encoder_state::{EncoderFrameParams, EncoderState, ShapeState},
             lpc::{silk_bwexpander_flp, silk_k2a_flp, silk_schur_flp},
             math::{silk_autocorrelation_flp, silk_energy_flp, silk_exp2, silk_log2, silk_sigmoid},
         },
@@ -155,12 +153,12 @@ fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
 
 /// Upstream C: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
 pub(crate) fn silk_noise_shape_analysis_flp(
-    ps_enc: &mut silk_encoder_state_FLP,
-    ps_enc_ctrl: &mut silk_encoder_control_FLP,
+    ps_enc: &mut EncoderState,
+    ps_enc_ctrl: &mut EncoderFrameParams,
     pitch_res: &[f32],
     x: &[f32],
 ) {
-    let ps_shape_st: &mut silk_shape_state_FLP = &mut ps_enc.s_shape;
+    let ps_shape_st: &mut ShapeState = &mut ps_enc.s_shape;
     let mut k: i32;
     let n_samples: i32;
     let n_segs: i32;

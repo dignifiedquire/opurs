@@ -19,10 +19,9 @@ use crate::silk::{
         silk_rand, silk_rshift_round,
     },
     indices::SideInfoIndices,
-    nsq::{NsqConfig, silk_nsq_state},
+    nsq::{NsqConfig, NsqState},
     nsq_del_dec::{
-        NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, apply_shaping_filters,
-        copy_del_dec_state_partial,
+        NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters, copy_del_dec_state_partial,
     },
 };
 
@@ -281,8 +280,8 @@ pub(crate) fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
-    ps_del_dec: &mut [NSQ_del_dec_struct],
+    nsq: &mut NsqState,
+    ps_del_dec: &mut [NsqDelDecState],
     x16: &[i16],
     x_sc_q10: &mut [i32],
     s_ltp: &[i16],
@@ -400,8 +399,8 @@ pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
 #[target_feature(enable = "sse4.1")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
-    nsq: &mut silk_nsq_state,
-    ps_del_dec: &mut [NSQ_del_dec_struct],
+    nsq: &mut NsqState,
+    ps_del_dec: &mut [NsqDelDecState],
     signal_type: i32,
     x_q10: &[i32],
     pulses: &mut [i8],
@@ -430,7 +429,7 @@ pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
 ) {
     let n_states = n_states_delayed_decision as usize;
     let mut ps_sample_state: [NsqSamplePair; MAX_DEL_DEC_STATES as usize] =
-        [[NSQ_sample_struct::default(); 2]; MAX_DEL_DEC_STATES as usize];
+        [[NsqSample::default(); 2]; MAX_DEL_DEC_STATES as usize];
     let ps_sample_state = &mut ps_sample_state[..n_states];
 
     let mut shp_lag_idx = (nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
@@ -1390,7 +1389,7 @@ impl NsqDelDecAvx2 {
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_noise_shape_quantizer_del_dec_avx2(
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     ps_del_dec: &mut NsqDelDecAvx2,
     signal_type: i32,
     x_q10: &[i32],
@@ -1741,7 +1740,7 @@ fn silk_noise_shape_quantizer_del_dec_avx2(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_nsq_del_dec_scale_states_avx2(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     ps_del_dec: &mut NsqDelDecAvx2,
     x16: &[i16],
     x_sc_q10: &mut [i32],
@@ -1853,7 +1852,7 @@ fn silk_nsq_del_dec_scale_states_avx2(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_avx2(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     ps_indices: &mut SideInfoIndices,
     x16: &[i16],
     pulses: &mut [i8],

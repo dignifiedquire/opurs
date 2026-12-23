@@ -6,8 +6,8 @@ use criterion::Criterion;
 use libopus_sys as c;
 use opurs::internals::{
     hot_functions::{
-        NsqConfig, ResamplerState, SideInfoIndices, silk_lpc_analysis_filter, silk_nsq_del_dec,
-        silk_nsq_state, silk_resampler, silk_resampler_init, silk_warped_autocorrelation_flp,
+        NsqConfig, NsqState, ResamplerState, SideInfoIndices, silk_lpc_analysis_filter,
+        silk_nsq_del_dec, silk_resampler, silk_resampler_init, silk_warped_autocorrelation_flp,
     },
     opus_select_arch, silk_burg_modified_flp,
 };
@@ -169,39 +169,37 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
         seed: voiced_frame::SEED,
         ..SideInfoIndices::default()
     };
-    let quantize = |state: &mut silk_nsq_state,
-                    indices: &mut SideInfoIndices,
-                    x16: &[i16],
-                    pulses: &mut [i8]| {
-        silk_nsq_del_dec(
-            black_box(&config),
-            state,
-            indices,
-            x16,
-            pulses,
-            &voiced_frame::PRED_COEF_Q12,
-            &voiced_frame::LTP_COEF_Q14,
-            &voiced_frame::AR_Q13,
-            &voiced_frame::HARM_SHAPE_GAIN_Q14,
-            &voiced_frame::TILT_Q14,
-            &voiced_frame::LF_SHP_Q14,
-            &voiced_frame::GAINS_Q16,
-            &voiced_frame::PITCH_LAGS,
-            voiced_frame::LAMBDA_Q10,
-            voiced_frame::LTP_SCALE_Q14,
-        );
-    };
+    let quantize =
+        |state: &mut NsqState, indices: &mut SideInfoIndices, x16: &[i16], pulses: &mut [i8]| {
+            silk_nsq_del_dec(
+                black_box(&config),
+                state,
+                indices,
+                x16,
+                pulses,
+                &voiced_frame::PRED_COEF_Q12,
+                &voiced_frame::LTP_COEF_Q14,
+                &voiced_frame::AR_Q13,
+                &voiced_frame::HARM_SHAPE_GAIN_Q14,
+                &voiced_frame::TILT_Q14,
+                &voiced_frame::LF_SHP_Q14,
+                &voiced_frame::GAINS_Q16,
+                &voiced_frame::PITCH_LAGS,
+                voiced_frame::LAMBDA_Q10,
+                voiced_frame::LTP_SCALE_Q14,
+            );
+        };
 
     let signal = Signal::read_speech().resample_to_wideband();
     // The parameters fit one frame, so the inputs are that frame at small offsets. Each has the
     // state the frames before it leave.
-    let inputs: Vec<(silk_nsq_state, &[i16])> = (0..8)
+    let inputs: Vec<(NsqState, &[i16])> = (0..8)
         .map(|i| {
             let start = voiced_frame::START + 10 * i;
-            let mut state = silk_nsq_state {
+            let mut state = NsqState {
                 lag_prev: 100,
                 prev_gain_q16: 1 << 16,
-                ..silk_nsq_state::default()
+                ..NsqState::default()
             };
             for frame in signal[start - 3 * FRAME_SIZE..start].chunks_exact(FRAME_SIZE) {
                 quantize(
@@ -228,7 +226,7 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
         },
         |(state, x16), (pulses, seed, xq)| {
             let (mut state, mut indices) = (*state, start_indices);
-            // SAFETY: `silk_nsq_state` and `SideInfoIndices` are `repr(C)` with the fields of the C
+            // SAFETY: `NsqState` and `SideInfoIndices` are `repr(C)` with the fields of the C
             // structs. The arrays hold what the function reads: 4 subframes of 80 samples, 2 sets
             // of 16 prediction coefficients, and for each subframe 5 LTP coefficients, 24 shaping
             // coefficients and one value of everything else. `pulses` holds its 320 pulses.

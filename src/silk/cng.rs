@@ -7,7 +7,7 @@ use crate::silk::{
         CNG_BUF_MASK_MAX, CNG_GAIN_SMTH_Q16, CNG_GAIN_SMTH_THRESHOLD_Q16, CNG_NLSF_SMTH_Q16,
         MAX_FRAME_LENGTH, MAX_LPC_ORDER, TYPE_NO_VOICE_ACTIVITY,
     },
-    decoder_state::{silk_decoder_control, silk_decoder_state},
+    decoder_state::{DecoderFrameParams, DecoderState},
     fixed_point::{
         silk_lshift_sat32, silk_rand, silk_rshift_round, silk_sat16, silk_smlawb, silk_smultt,
         silk_smulwb, silk_smulww, silk_sqrt_approx,
@@ -18,7 +18,7 @@ use crate::silk::{
 /// Upstream C: silk/structs.h:silk_CNG_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_CNG_struct {
+pub(crate) struct ComfortNoiseState {
     #[debug(skip)]
     pub cng_exc_buf_q14: [i32; MAX_FRAME_LENGTH],
     #[debug(skip)]
@@ -30,7 +30,7 @@ pub(crate) struct silk_CNG_struct {
     pub fs_k_hz: i32,
 }
 
-impl Default for silk_CNG_struct {
+impl Default for ComfortNoiseState {
     fn default() -> Self {
         Self {
             cng_exc_buf_q14: [0; 320],
@@ -73,7 +73,7 @@ fn silk_cng_exc(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
 }
 
 /// Upstream C: silk/CNG.c:silk_CNG_Reset
-pub(crate) fn silk_cng_reset(ps_dec: &mut silk_decoder_state) {
+pub(crate) fn silk_cng_reset(ps_dec: &mut DecoderState) {
     let nlsf_step_q15 = i32::from(i16::MAX) / (ps_dec.lpc_order as i32 + 1);
     let mut nlsf_acc_q15 = 0;
     for _i in 0..ps_dec.lpc_order {
@@ -95,8 +95,8 @@ pub(crate) fn silk_cng_reset(ps_dec: &mut silk_decoder_state) {
 #[inline]
 /// Upstream C: silk/CNG.c:silk_CNG
 pub(crate) fn silk_cng(
-    ps_dec: &mut silk_decoder_state,
-    ps_dec_ctrl: &mut silk_decoder_control,
+    ps_dec: &mut DecoderState,
+    ps_dec_ctrl: &mut DecoderFrameParams,
     frame: &mut [i16],
 ) {
     if ps_dec.fs_k_hz != ps_dec.s_cng.fs_k_hz {
@@ -105,7 +105,7 @@ pub(crate) fn silk_cng(
 
         ps_dec.s_cng.fs_k_hz = ps_dec.fs_k_hz;
     }
-    let ps_cng: &mut silk_CNG_struct = &mut ps_dec.s_cng;
+    let ps_cng: &mut ComfortNoiseState = &mut ps_dec.s_cng;
     if ps_dec.loss_cnt == 0 && ps_dec.prev_signal_type == TYPE_NO_VOICE_ACTIVITY {
         /* Update CNG parameters */
 

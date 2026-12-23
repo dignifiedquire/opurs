@@ -44,7 +44,7 @@ const SILK_UNIFORM5_ICDF: [u8; 5] = [205, 154, 102, 51, 0];
 /// Upstream C: silk/structs.h:stereo_enc_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct stereo_enc_state {
+pub(crate) struct StereoEncoderState {
     pub pred_prev_q13: [i16; 2],
     #[debug(skip)]
     pub s_mid: [i16; 2],
@@ -61,7 +61,7 @@ pub(crate) struct stereo_enc_state {
 /// Upstream C: silk/structs.h:stereo_dec_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct stereo_dec_state {
+pub(crate) struct StereoDecoderState {
     pub pred_prev_q13: [i16; 2],
     #[debug(skip)]
     pub s_mid: [i16; 2],
@@ -76,7 +76,7 @@ pub(crate) struct stereo_dec_state {
 /// Upstream C: silk/stereo_LR_to_MS.c:silk_stereo_LR_to_MS
 #[inline(never)] // Out of line, as in C, so mono encodes do not carry its buffers.
 pub(crate) fn silk_stereo_lr_to_ms(
-    state: &mut stereo_enc_state,
+    state: &mut StereoEncoderState,
     x1: &mut [i16],
     x2: &mut [i16],
     frame_idx: usize,
@@ -407,7 +407,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
 /// ```
 /// Upstream C: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
 pub(crate) fn silk_stereo_ms_to_lr(
-    state: &mut stereo_dec_state,
+    state: &mut StereoDecoderState,
     x1: &mut [i16],
     x2: &mut [i16],
     pred_q13: &[i32; 2],

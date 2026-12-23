@@ -3,7 +3,7 @@ mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use opurs::internals::{
-    SilkVqWmatEcParams, opus_select_arch, silk_inner_prod_aligned_scale, silk_inner_product_flp,
+    VqWmatEcParams, opus_select_arch, silk_inner_prod_aligned_scale, silk_inner_product_flp,
     silk_inner_product_flp_scalar, silk_lpc_inverse_pred_gain_c,
     silk_noise_shape_quantizer_short_prediction, silk_noise_shape_quantizer_short_prediction_c,
     silk_nsq_noise_shape_feedback_loop, silk_nsq_noise_shape_feedback_loop_c, silk_vq_wmat_ec_c,
@@ -156,7 +156,7 @@ fn bench_vq_wmat_ec(c: &mut Criterion) {
 
         group.bench_with_input(BenchmarkId::new("scalar", &label), &l, |b, &_l| {
             b.iter(|| {
-                let vq = silk_vq_wmat_ec_c(&SilkVqWmatEcParams {
+                let vq = silk_vq_wmat_ec_c(&VqWmatEcParams {
                     xx_q17: &xx_q17,
                     x_x_q17: &x_x_q17,
                     cb_q7: &cb_q7,

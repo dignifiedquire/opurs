@@ -11,7 +11,7 @@ use crate::{
         constants::{CODE_INDEPENDENTLY, LTP_ORDER},
         fixed_point::{silk_log2lin, silk_smulbb},
         float::{
-            encoder_state::{silk_encoder_control_FLP, silk_encoder_state_FLP},
+            encoder_state::{EncoderFrameParams, EncoderState},
             math::{silk_energy_flp, silk_inner_product_flp},
         },
         indices::SILK_LTPSCALES_TABLE_Q14,
@@ -184,8 +184,8 @@ pub(crate) fn silk_ltp_analysis_filter_flp(
 
 /// Upstream C: silk/float/LTP_scale_ctrl_FLP.c:silk_LTP_scale_ctrl_FLP
 pub(crate) fn silk_ltp_scale_ctrl_flp(
-    ps_enc: &mut silk_encoder_state_FLP,
-    ps_enc_ctrl: &mut silk_encoder_control_FLP,
+    ps_enc: &mut EncoderState,
+    ps_enc_ctrl: &mut EncoderFrameParams,
     cond_coding: i32,
 ) {
     if cond_coding == CODE_INDEPENDENTLY {

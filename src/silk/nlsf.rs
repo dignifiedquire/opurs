@@ -15,7 +15,7 @@ use crate::{
     arch::Arch,
     silk::{
         constants::{LSF_COS_TAB_SZ_FIX, MAX_LPC_STABILIZE_ITERATIONS},
-        encoder_state::silk_encoder_state,
+        encoder_state::CommonEncoderState,
         fixed_point::{SILK_MAX_ORDER_LPC, silk_rshift_round, silk_rshift_round64, silk_smulww},
         lpc::{silk_bwexpander_32, silk_lpc_fit},
         nlsf_codebook::silk_nlsf_encode,
@@ -34,7 +34,7 @@ const NLSF_W_Q: i32 = 2;
 
 /// Upstream C: silk/process_NLSFs.c:silk_process_NLSFs
 pub(crate) fn silk_process_nlsfs(
-    ps_enc_c: &mut silk_encoder_state,
+    ps_enc_c: &mut CommonEncoderState,
     pred_coef_q12: &mut [[i16; 16]; 2],
     p_nlsf_q15: &mut [i16],
     prev_nlsfq_q15: &[i16],

@@ -209,7 +209,7 @@ pub(crate) fn silk_quant_ltp_gains(
                 }
                 #[cfg(not(feature = "simd"))]
                 {
-                    let vq = silk_vq_wmat_ec_c(&SilkVqWmatEcParams {
+                    let vq = silk_vq_wmat_ec_c(&VqWmatEcParams {
                         xx_q17: &xx_q17[xx_off..xx_off + LTP_ORDER * LTP_ORDER],
                         x_x_q17: &x_x_q17[xx_off_small..xx_off_small + LTP_ORDER],
                         cb_q7: &cbk_ptr_q7[..cbk_size as usize * LTP_ORDER],
@@ -281,7 +281,7 @@ pub(crate) fn silk_quant_ltp_gains(
 }
 
 #[derive(derive_more::Debug)]
-pub struct SilkVqWmatEcParams<'a> {
+pub struct VqWmatEcParams<'a> {
     #[debug(skip)]
     pub xx_q17: &'a [i32],
     #[debug(skip)]
@@ -298,7 +298,7 @@ pub struct SilkVqWmatEcParams<'a> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct SilkVqWmatEcResult {
+pub struct VqWmatEcResult {
     pub ind: i8,
     pub res_nrg_q15: i32,
     pub rate_dist_q8: i32,
@@ -307,7 +307,7 @@ pub struct SilkVqWmatEcResult {
 
 /// Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
 #[must_use]
-pub fn silk_vq_wmat_ec_c(params: &SilkVqWmatEcParams<'_>) -> SilkVqWmatEcResult {
+pub fn silk_vq_wmat_ec_c(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     let mut k: i32;
     let mut gain_tmp_q7: i32;
     let mut cb_row_off: usize;
@@ -321,7 +321,7 @@ pub fn silk_vq_wmat_ec_c(params: &SilkVqWmatEcParams<'_>) -> SilkVqWmatEcResult 
     neg_x_x_q24[2_usize] = -(((params.x_x_q17[2] as u32) << 7) as i32);
     neg_x_x_q24[3_usize] = -(((params.x_x_q17[3] as u32) << 7) as i32);
     neg_x_x_q24[4_usize] = -(((params.x_x_q17[4] as u32) << 7) as i32);
-    let mut out = SilkVqWmatEcResult {
+    let mut out = VqWmatEcResult {
         ind: 0,
         res_nrg_q15: i32::MAX,
         rate_dist_q8: i32::MAX,

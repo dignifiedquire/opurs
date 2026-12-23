@@ -162,7 +162,7 @@ pub fn silk_vq_wmat_ec(
     }
 
     let _ = arch;
-    let vq = super::ltp::silk_vq_wmat_ec_c(&super::ltp::SilkVqWmatEcParams {
+    let vq = super::ltp::silk_vq_wmat_ec_c(&super::ltp::VqWmatEcParams {
         xx_q17,
         x_x_q17,
         cb_q7,
@@ -211,14 +211,14 @@ pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
     }
 }
 
-/// Full-function nsq-del-dec dispatch, matching upstream RTCD `silk_nsq_del_dec`.
+/// Full-function nsq-del-dec dispatch, matching upstream RTCD `silk_nsq_del_dec_tier`.
 ///
 /// Upstream C: silk/main.h:silk_NSQ_del_dec
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq_del_dec(
+pub(crate) fn silk_nsq_del_dec_tier(
     ps_enc_c: &super::nsq::NsqConfig,
-    nsq: &mut super::nsq::silk_nsq_state,
+    nsq: &mut super::nsq::NsqState,
     ps_indices: &mut super::indices::SideInfoIndices,
     x16: &[i16],
     pulses: &mut [i8],
@@ -318,8 +318,8 @@ pub(crate) fn silk_nsq_del_dec(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &super::nsq::NsqConfig,
-    nsq: &mut super::nsq::silk_nsq_state,
-    ps_del_dec: &mut [super::nsq_del_dec::NSQ_del_dec_struct],
+    nsq: &mut super::nsq::NsqState,
+    ps_del_dec: &mut [super::nsq_del_dec::NsqDelDecState],
     x16: &[i16],
     x_sc_q10: &mut [i32],
     s_ltp: &[i16],
@@ -371,8 +371,8 @@ fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
-    nsq: &mut super::nsq::silk_nsq_state,
-    ps_del_dec: &mut [super::nsq_del_dec::NSQ_del_dec_struct],
+    nsq: &mut super::nsq::NsqState,
+    ps_del_dec: &mut [super::nsq_del_dec::NsqDelDecState],
     signal_type: i32,
     x_q10: &[i32],
     pulses: &mut [i8],

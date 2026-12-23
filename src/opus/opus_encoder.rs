@@ -55,11 +55,12 @@ use crate::{
         repacketizer::{Fill, Repacketizer},
     },
     silk::{
+        self,
         constants::{
             DTX_ACTIVITY_THRESHOLD, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
             TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION,
         },
-        encoder::{silk_EncControlStruct, silk_encode_api, silk_encoder, silk_init_encoder_api},
+        encoder::{EncoderControl, silk_encode_api, silk_init_encoder_api},
         fixed_point::{silk_lin2log, silk_log2lin},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
     },
@@ -89,11 +90,11 @@ use crate::{
 /// Upstream C: include/opus.h:OpusEncoder
 pub struct Encoder {
     #[debug(skip)]
-    pub(crate) silk_enc: silk_encoder,
+    pub(crate) silk_enc: silk::Encoder,
     #[debug(skip)]
     pub(crate) celt_enc: OpusCustomEncoder,
     #[debug(skip)]
-    pub(crate) silk_mode: silk_EncControlStruct,
+    pub(crate) silk_mode: EncoderControl,
     pub(crate) application: Application,
     pub(crate) channels: Channels,
     pub(crate) delay_compensation: i32,
@@ -249,8 +250,8 @@ impl Encoder {
         let fs: i32 = sample_rate.into();
         let arch = opus_select_arch();
         // Build silk encoder state
-        let mut silk_enc = silk_encoder::default();
-        let mut silk_mode = silk_EncControlStruct::default();
+        let mut silk_enc = silk::Encoder::default();
+        let mut silk_mode = EncoderControl::default();
         silk_init_encoder_api(&mut silk_enc, arch, &mut silk_mode);
         silk_mode.n_channels_api = channels as i32;
         silk_mode.n_channels_internal = channels as i32;
@@ -893,7 +894,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn reset(&mut self) {
-        let mut dummy = silk_EncControlStruct::default();
+        let mut dummy = EncoderControl::default();
         self.analysis.reset();
         // Zero from stream_channels to end of struct (matches C OPUS_RESET_STATE)
         self.hybrid_stereo_width_q14 = 0;
@@ -1719,7 +1720,7 @@ fn encode_low_bitrate_frame(
 #[cold]
 #[inline(never)]
 fn init_silk_after_celt(st: &mut Encoder) {
-    let mut dummy: silk_EncControlStruct = silk_EncControlStruct {
+    let mut dummy: EncoderControl = EncoderControl {
         n_channels_api: 0,
         n_channels_internal: 0,
         api_sample_rate: 0,

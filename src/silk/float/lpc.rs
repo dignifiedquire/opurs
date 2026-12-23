@@ -13,7 +13,7 @@ use crate::{
     arch::Arch,
     silk::{
         constants::MAX_NB_SUBFR,
-        encoder_state::silk_encoder_state,
+        encoder_state::CommonEncoderState,
         fixed_point::SILK_MAX_ORDER_LPC,
         float::{
             math::{silk_energy_flp, silk_inner_product_flp},
@@ -203,7 +203,7 @@ pub fn silk_burg_modified_flp(
 
 /// Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
 pub(crate) fn silk_find_lpc_flp(
-    ps_enc_c: &mut silk_encoder_state,
+    ps_enc_c: &mut CommonEncoderState,
     nlsf_q15: &mut [i16],
     x: &[f32],
     min_inv_gain: f32,

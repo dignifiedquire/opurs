@@ -12,14 +12,14 @@ use crate::{
         fixed_point::{silk_div32_varq, silk_inverse32_varq, silk_rand, silk_smlawb},
         indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
         lpc::silk_lpc_analysis_filter,
-        nsq::{NsqConfig, silk_noise_shape_quantizer_short_prediction, silk_nsq_state},
+        nsq::{NsqConfig, NsqState, silk_noise_shape_quantizer_short_prediction},
     },
 };
 
 /// Upstream C: silk/NSQ_del_dec.c:NSQ_del_dec_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct NSQ_del_dec_struct {
+pub(crate) struct NsqDelDecState {
     #[debug(skip)]
     pub s_lpc_q14: [i32; 96],
     #[debug(skip)]
@@ -41,7 +41,7 @@ pub(crate) struct NSQ_del_dec_struct {
     pub rd_q10: i32,
 }
 
-impl Default for NSQ_del_dec_struct {
+impl Default for NsqDelDecState {
     fn default() -> Self {
         Self {
             s_lpc_q14: [0; 96],
@@ -65,7 +65,7 @@ impl Default for NSQ_del_dec_struct {
 /// `ar_shp_q13` holds as many coefficients as the filter has sections.
 #[inline]
 pub(crate) fn apply_shaping_filters(
-    states: &mut [NSQ_del_dec_struct],
+    states: &mut [NsqDelDecState],
     ar_shp_q13: &[i16],
     warping_q16: i32,
 ) -> [i32; MAX_DEL_DEC_STATES as usize] {
@@ -85,7 +85,7 @@ pub(crate) fn apply_shaping_filters(
 // Every section waits for the one before it, so the states advance together through the sections.
 #[inline(always)]
 fn filter_states<const N: usize>(
-    states: [&mut NSQ_del_dec_struct; N],
+    states: [&mut NsqDelDecState; N],
     ar_shp_q13: &[i16],
     warping_q16: i32,
 ) -> [i32; N] {
@@ -118,8 +118,8 @@ fn filter_states<const N: usize>(
 /// which copies s_lpc_q14[_i..] and all fields after s_lpc_q14.
 #[inline]
 pub(crate) fn copy_del_dec_state_partial(
-    dst: &mut NSQ_del_dec_struct,
-    src: &NSQ_del_dec_struct,
+    dst: &mut NsqDelDecState,
+    src: &NsqDelDecState,
     keep: usize,
 ) {
     dst.s_lpc_q14[keep..].copy_from_slice(&src.s_lpc_q14[keep..]);
@@ -140,7 +140,7 @@ pub(crate) fn copy_del_dec_state_partial(
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct NSQ_sample_struct {
+pub(crate) struct NsqSample {
     pub q_q10: i32,
     pub rd_q10: i32,
     pub xq_q14: i32,
@@ -150,7 +150,7 @@ pub(crate) struct NSQ_sample_struct {
     pub lpc_exc_q14: i32,
 }
 
-pub(crate) type NsqSamplePair = [NSQ_sample_struct; 2];
+pub(crate) type NsqSamplePair = [NsqSample; 2];
 
 /// Helper: saturating round-shift for xq output: silk_rshift_round + silk_sat16
 #[inline]
@@ -177,7 +177,7 @@ fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn silk_nsq_del_dec(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     ps_indices: &mut SideInfoIndices,
     x16: &[i16],
     pulses: &mut [i8],
@@ -192,7 +192,7 @@ pub fn silk_nsq_del_dec(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    super::simd::silk_nsq_del_dec(
+    super::simd::silk_nsq_del_dec_tier(
         ps_enc_c,
         nsq,
         ps_indices,
@@ -219,7 +219,7 @@ pub fn silk_nsq_del_dec(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn silk_nsq_del_dec(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     ps_indices: &mut SideInfoIndices,
     x16: &[i16],
     pulses: &mut [i8],
@@ -258,7 +258,7 @@ pub fn silk_nsq_del_dec(
 #[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
 pub(crate) fn silk_nsq_del_dec_c(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     ps_indices: &mut SideInfoIndices,
     x16: &[i16],
     pulses: &mut [i8],
@@ -294,7 +294,7 @@ pub(crate) fn silk_nsq_del_dec_c(
     // MAX_DEL_DEC_STATES = 4; n_states <= 4
     const MAX_STATES: usize = 4;
     debug_assert!(n_states <= MAX_STATES);
-    let mut ps_del_dec = [NSQ_del_dec_struct::default(); MAX_STATES];
+    let mut ps_del_dec = [NsqDelDecState::default(); MAX_STATES];
 
     for (k, ps_del_dec) in ps_del_dec.iter_mut().take(n_states).enumerate() {
         ps_del_dec.seed = (k as i32 + i32::from(ps_indices.seed)) & 3;
@@ -575,8 +575,8 @@ pub(crate) fn silk_nsq_del_dec_c(
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_noise_shape_quantizer_del_dec(
-    nsq: &mut silk_nsq_state,
-    ps_del_dec: &mut [NSQ_del_dec_struct],
+    nsq: &mut NsqState,
+    ps_del_dec: &mut [NsqDelDecState],
     signal_type: i32,
     x_q10: &[i32],
     pulses: &mut [i8],
@@ -636,8 +636,7 @@ fn silk_noise_shape_quantizer_del_dec(
 
     const MAX_STATES: usize = 4;
     debug_assert!(n_states <= MAX_STATES);
-    let mut ps_sample_state: [NsqSamplePair; MAX_STATES] =
-        [[NSQ_sample_struct::default(); 2]; MAX_STATES];
+    let mut ps_sample_state: [NsqSamplePair; MAX_STATES] = [[NsqSample::default(); 2]; MAX_STATES];
 
     let mut shp_lag_idx = (nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
     let mut pred_lag_idx = (nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2) as usize;
@@ -937,8 +936,8 @@ fn silk_noise_shape_quantizer_del_dec(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_nsq_del_dec_scale_states(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
-    ps_del_dec: &mut [NSQ_del_dec_struct],
+    nsq: &mut NsqState,
+    ps_del_dec: &mut [NsqDelDecState],
     x16: &[i16],
     x_sc_q10: &mut [i32],
     s_ltp: &[i16],

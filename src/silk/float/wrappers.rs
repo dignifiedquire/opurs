@@ -7,12 +7,12 @@ use crate::{
     celt::float_cast::float2int,
     silk::{
         constants::{LTP_ORDER, MAX_SHAPE_LPC_ORDER, TYPE_VOICED},
-        encoder_state::silk_encoder_state,
-        float::encoder_state::silk_encoder_control_FLP,
+        encoder_state::CommonEncoderState,
+        float::encoder_state::EncoderFrameParams,
         indices::{SILK_LTPSCALES_TABLE_Q14, SideInfoIndices},
         ltp::silk_quant_ltp_gains,
         nlsf::{silk_a2nlsf, silk_nlsf2a, silk_process_nlsfs},
-        nsq::{NsqConfig, silk_nsq, silk_nsq_state},
+        nsq::{NsqConfig, NsqState, silk_nsq},
         nsq_del_dec::silk_nsq_del_dec,
     },
 };
@@ -51,7 +51,7 @@ pub(crate) fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_process_NLSFs_FLP
 pub(crate) fn silk_process_nlsfs_flp(
-    ps_enc_c: &mut silk_encoder_state,
+    ps_enc_c: &mut CommonEncoderState,
     pred_coef: &mut [[f32; 16]; 2],
     nlsf_q15: &mut [i16],
     prev_nlsf_q15: &[i16],
@@ -75,9 +75,9 @@ pub(crate) fn silk_process_nlsfs_flp(
 /// Upstream C: silk/float/wrappers_FLP.c:silk_NSQ_wrapper_FLP
 pub(crate) fn silk_nsq_wrapper_flp(
     ps_enc_c: &NsqConfig,
-    ps_enc_ctrl: &silk_encoder_control_FLP,
+    ps_enc_ctrl: &EncoderFrameParams,
     ps_indices: &mut SideInfoIndices,
-    ps_nsq: &mut silk_nsq_state,
+    ps_nsq: &mut NsqState,
     pulses: &mut [i8],
     x: &[f32],
 ) {

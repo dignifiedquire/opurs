@@ -22,7 +22,7 @@ use crate::{
     arch::{Arch, opus_select_arch},
     celt::entdec::EcDec,
     silk::{
-        cng::{silk_CNG_struct, silk_cng, silk_cng_reset},
+        cng::{ComfortNoiseState, silk_cng, silk_cng_reset},
         constants::{
             BWE_AFTER_LOSS_Q16, CODE_CONDITIONALLY, LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER,
             MAX_NB_SUBFR, MAX_SUB_FRAME_LENGTH, MIN_LPC_ORDER, QUANT_LEVEL_ADJUST_Q10,
@@ -41,13 +41,13 @@ use crate::{
         lpc::{silk_bwexpander, silk_lpc_analysis_filter},
         ltp::SILK_LTP_VQ_PTRS_Q7,
         nlsf::silk_nlsf2a,
-        nlsf_codebook::{silk_NLSF_CB_struct, silk_nlsf_decode},
+        nlsf_codebook::{NlsfCodebook, silk_nlsf_decode},
         nlsf_tables::{SILK_NLSF_CB_NB_MB, SILK_NLSF_CB_WB},
         pitch_lags::{
             SILK_PITCH_CONTOUR_10_MS_ICDF, SILK_PITCH_CONTOUR_10_MS_NB_ICDF,
             SILK_PITCH_CONTOUR_ICDF, SILK_PITCH_CONTOUR_NB_ICDF, silk_decode_pitch,
         },
-        plc::{silk_PLC_struct, silk_plc, silk_plc_glue_frames, silk_plc_reset},
+        plc::{ConcealmentState, silk_plc, silk_plc_glue_frames, silk_plc_reset},
         pulses::silk_decode_pulses,
         resampler::{ResamplerState, silk_resampler_init},
     },
@@ -56,7 +56,7 @@ use crate::{
 /// Upstream C: silk/structs.h:silk_decoder_state
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_decoder_state {
+pub(crate) struct DecoderState {
     pub prev_gain_q16: i32,
     #[debug(skip)]
     pub exc_q14: [i32; MAX_FRAME_LENGTH],
@@ -88,13 +88,13 @@ pub(crate) struct silk_decoder_state {
     pub lbrr_flag: i32,
     pub lbrr_flags: [i32; 3],
     pub resampler_state: ResamplerState,
-    pub ps_nlsf_cb: &'static silk_NLSF_CB_struct,
+    pub ps_nlsf_cb: &'static NlsfCodebook,
     pub indices: SideInfoIndices,
-    pub s_cng: silk_CNG_struct,
+    pub s_cng: ComfortNoiseState,
     pub loss_cnt: i32,
     pub prev_signal_type: i32,
     pub arch: Arch,
-    pub s_plc: silk_PLC_struct,
+    pub s_plc: ConcealmentState,
     // The OSCE states are boxed to keep the decoder small enough to build on the stack.
     #[cfg(feature = "osce")]
     pub osce: Box<OsceState>,
@@ -106,7 +106,7 @@ pub(crate) struct silk_decoder_state {
 /// Upstream C: silk/structs.h:silk_decoder_control
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_decoder_control {
+pub(crate) struct DecoderFrameParams {
     pub pitch_l: [i32; MAX_NB_SUBFR],
     pub gains_q16: [i32; MAX_NB_SUBFR],
     #[debug(skip)]
@@ -119,7 +119,7 @@ pub(crate) struct silk_decoder_control {
 /// Reset decoder state, preserving model data (OSCE, etc.).
 ///
 /// Upstream C: silk/init_decoder.c:silk_reset_decoder
-pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) {
+pub(crate) fn silk_reset_decoder_state(dec: &mut DecoderState) {
     // Clear everything from prev_gain_q16 onward (SILK_DECODER_STATE_RESET_START)
     dec.prev_gain_q16 = 65536;
     dec.exc_q14 = [0; 320];
@@ -148,11 +148,11 @@ pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) {
     dec.resampler_state = ResamplerState::default();
     dec.ps_nlsf_cb = &SILK_NLSF_CB_WB;
     dec.indices = SideInfoIndices::default();
-    dec.s_cng = silk_CNG_struct::default();
+    dec.s_cng = ComfortNoiseState::default();
     dec.loss_cnt = 0;
     dec.prev_signal_type = 0;
     dec.arch = opus_select_arch();
-    dec.s_plc = silk_PLC_struct::default();
+    dec.s_plc = ConcealmentState::default();
     #[cfg(feature = "osce")]
     {
         dec.osce.reset(OSCE_DEFAULT_METHOD);
@@ -162,8 +162,8 @@ pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) {
     silk_plc_reset(dec);
 }
 
-fn zeroed_decoder_state() -> silk_decoder_state {
-    silk_decoder_state {
+fn zeroed_decoder_state() -> DecoderState {
+    DecoderState {
         prev_gain_q16: 0,
         exc_q14: [0; 320],
         s_lpc_q14_buf: [0; 16],
@@ -191,11 +191,11 @@ fn zeroed_decoder_state() -> silk_decoder_state {
         resampler_state: ResamplerState::default(),
         ps_nlsf_cb: &SILK_NLSF_CB_WB,
         indices: SideInfoIndices::default(),
-        s_cng: silk_CNG_struct::default(),
+        s_cng: ComfortNoiseState::default(),
         loss_cnt: 0,
         prev_signal_type: 0,
         arch: Arch::Scalar,
-        s_plc: silk_PLC_struct::default(),
+        s_plc: ConcealmentState::default(),
         #[cfg(feature = "osce")]
         osce: Box::default(),
         #[cfg(feature = "osce")]
@@ -206,30 +206,26 @@ fn zeroed_decoder_state() -> silk_decoder_state {
 /// Initialize a decoder state in place.
 ///
 /// Upstream C: silk/init_decoder.c:silk_init_decoder
-pub(crate) fn silk_init_decoder(dec: &mut silk_decoder_state) {
+pub(crate) fn silk_init_decoder_state(dec: &mut DecoderState) {
     // The reset sets every other field, so clearing the OSCE states in place zeroes the whole state.
     #[cfg(feature = "osce")]
     {
         *dec.osce = OsceState::ZERO;
         *dec.osce_bwe = OsceBweState::ZERO;
     }
-    silk_reset_decoder(dec);
+    silk_reset_decoder_state(dec);
 }
 
 /// Rust convenience constructor mirroring upstream init sequence.
 #[must_use]
-pub(crate) fn silk_decoder_state_new() -> silk_decoder_state {
+pub(crate) fn silk_decoder_state_new() -> DecoderState {
     let mut dec = zeroed_decoder_state();
-    silk_init_decoder(&mut dec);
+    silk_init_decoder_state(&mut dec);
     dec
 }
 
 /// Upstream C: silk/decoder_set_fs.c:silk_decoder_set_fs
-pub(crate) fn silk_decoder_set_fs(
-    ps_dec: &mut silk_decoder_state,
-    fs_k_hz: i32,
-    fs_api_hz: i32,
-) -> i32 {
+pub(crate) fn silk_decoder_set_fs(ps_dec: &mut DecoderState, fs_k_hz: i32, fs_api_hz: i32) -> i32 {
     let mut ret: i32 = 0;
 
     debug_assert!(fs_k_hz == 8 || fs_k_hz == 12 || fs_k_hz == 16);
@@ -295,7 +291,7 @@ pub(crate) fn silk_decoder_set_fs(
 /// Upstream C: silk/decode_frame.c:silk_decode_frame
 #[inline]
 pub(crate) fn silk_decode_frame(
-    ps_dec: &mut silk_decoder_state,
+    ps_dec: &mut DecoderState,
     ps_range_dec: &mut EcDec<'_>,
     p_out: &mut [i16],
     lost_flag: i32,
@@ -306,7 +302,7 @@ pub(crate) fn silk_decode_frame(
     arch: Arch,
 ) -> i32 {
     let l = ps_dec.frame_length as i32;
-    let mut ps_dec_ctrl = silk_decoder_control {
+    let mut ps_dec_ctrl = DecoderFrameParams {
         pitch_l: [0; 4],
         gains_q16: [0; 4],
         pred_coef_q12: [[0; 16]; 2],
@@ -428,8 +424,8 @@ pub(crate) fn silk_decode_frame(
 /// Upstream C: silk/decode_parameters.c:silk_decode_parameters
 #[inline]
 fn silk_decode_parameters(
-    ps_dec: &mut silk_decoder_state,
-    ps_dec_ctrl: &mut silk_decoder_control,
+    ps_dec: &mut DecoderState,
+    ps_dec_ctrl: &mut DecoderFrameParams,
     cond_coding: i32,
 ) {
     let [pred_coef_q12_0, pred_coef_q12_1] = &mut ps_dec_ctrl.pred_coef_q12;
@@ -590,8 +586,8 @@ fn synthesize_speech<const ORDER: usize>(
 /// Upstream C: silk/decode_core.c:silk_decode_core
 #[inline]
 fn silk_decode_core(
-    ps_dec: &mut silk_decoder_state,
-    ps_dec_ctrl: &mut silk_decoder_control,
+    ps_dec: &mut DecoderState,
+    ps_dec_ctrl: &mut DecoderFrameParams,
     xq: &mut [i16],
     pulses: &[i16],
 ) {
@@ -796,7 +792,7 @@ mod tests {
         let mut dec = zeroed_decoder_state();
         dec.prev_gain_q16 = 123;
         dec.first_frame_after_reset = 0;
-        silk_reset_decoder(&mut dec);
+        silk_reset_decoder_state(&mut dec);
         assert_eq!(dec.prev_gain_q16, 65536);
         assert_eq!(dec.first_frame_after_reset, 1);
     }
@@ -806,7 +802,7 @@ mod tests {
         let mut dec = zeroed_decoder_state();
         dec.n_frames_decoded = 7;
         dec.prev_signal_type = 2;
-        silk_init_decoder(&mut dec);
+        silk_init_decoder_state(&mut dec);
         assert_eq!(dec.n_frames_decoded, 0);
         assert_eq!(dec.prev_signal_type, 0);
         assert_eq!(dec.prev_gain_q16, 65536);

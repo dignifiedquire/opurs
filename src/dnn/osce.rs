@@ -25,7 +25,7 @@ use crate::{
         },
         weights::WeightArray,
     },
-    silk::decoder_state::{silk_decoder_control, silk_decoder_state},
+    silk::decoder_state::{DecoderFrameParams, DecoderState},
 };
 
 pub(crate) mod bbwenet;
@@ -128,8 +128,8 @@ impl OsceModel {
     /// Upstream C: dnn/osce.c:osce_enhance_frame
     pub(crate) fn enhance_frame(
         &self,
-        ps_dec: &mut silk_decoder_state,
-        ps_dec_ctrl: &silk_decoder_control,
+        ps_dec: &mut DecoderState,
+        ps_dec_ctrl: &DecoderFrameParams,
         xq: &mut [i16],
         num_bits: i32,
         scratch: &mut [f32],

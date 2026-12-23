@@ -18,7 +18,7 @@ use crate::{
         constants::{
             LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED,
         },
-        decoder_state::{silk_decoder_control, silk_decoder_state},
+        decoder_state::{DecoderFrameParams, DecoderState},
         energy::silk_sum_sqr_shift,
         fixed_point::{
             SILK_FIX_CONST, silk_clz32, silk_inverse32_varq, silk_lshift_sat32, silk_rand,
@@ -47,7 +47,7 @@ const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 /// Upstream C: silk/structs.h:silk_PLC_struct
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct silk_PLC_struct {
+pub(crate) struct ConcealmentState {
     /// Pitch lag to use for voiced concealment
     pub pitch_l_q8: i32,
     /// LTP coeficients to use for voiced concealment
@@ -73,7 +73,7 @@ pub(crate) struct silk_PLC_struct {
 }
 
 /// Upstream C: silk/PLC.c:silk_PLC_Reset
-pub(crate) fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
+pub(crate) fn silk_plc_reset(ps_dec: &mut DecoderState) {
     ps_dec.s_plc.pitch_l_q8 = (ps_dec.frame_length as i32) << (8 - 1);
     ps_dec.s_plc.prev_gain_q16[0] = SILK_FIX_CONST!(1.0, 16);
     ps_dec.s_plc.prev_gain_q16[1] = SILK_FIX_CONST!(1.0, 16);
@@ -84,8 +84,8 @@ pub(crate) fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
 /// Upstream C: silk/PLC.c:silk_PLC
 #[inline]
 pub(crate) fn silk_plc(
-    ps_dec: &mut silk_decoder_state,
-    ps_dec_ctrl: &mut silk_decoder_control,
+    ps_dec: &mut DecoderState,
+    ps_dec_ctrl: &mut DecoderFrameParams,
     frame: &mut [i16],
     lost: i32,
     #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
@@ -130,7 +130,7 @@ pub(crate) fn silk_plc(
 ///
 /// Upstream C: silk/PLC.c:silk_PLC_update
 #[inline]
-fn silk_plc_update(ps_dec: &mut silk_decoder_state, ps_dec_ctrl: &mut silk_decoder_control) {
+fn silk_plc_update(ps_dec: &mut DecoderState, ps_dec_ctrl: &mut DecoderFrameParams) {
     let ps_plc = &mut ps_dec.s_plc;
 
     /* Update parameters used in case of packet loss */
@@ -228,8 +228,8 @@ fn silk_plc_energy(
 /// Upstream C: silk/PLC.c:silk_PLC_conceal
 #[inline]
 fn silk_plc_conceal(
-    ps_dec: &mut silk_decoder_state,
-    ps_dec_ctrl: &mut silk_decoder_control,
+    ps_dec: &mut DecoderState,
+    ps_dec_ctrl: &mut DecoderFrameParams,
     frame: &mut [i16],
     #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
     _arch: Arch,
@@ -480,11 +480,7 @@ fn silk_plc_conceal(
 }
 
 /// Upstream C: silk/PLC.c:silk_PLC_glue_frames
-pub(crate) fn silk_plc_glue_frames(
-    ps_dec: &mut silk_decoder_state,
-    frame: &mut [i16],
-    length: i32,
-) {
+pub(crate) fn silk_plc_glue_frames(ps_dec: &mut DecoderState, frame: &mut [i16], length: i32) {
     let mut _i: i32;
     let mut energy_shift: i32 = 0;
     let mut energy: i32 = 0;

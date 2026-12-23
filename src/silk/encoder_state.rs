@@ -13,17 +13,17 @@ use crate::{
             MAX_NB_SUBFR, MIN_LPC_ORDER, SUB_FRAME_LENGTH_MS, TRANSITION_FRAMES,
             TYPE_NO_VOICE_ACTIVITY,
         },
-        encoder::silk_EncControlStruct,
+        encoder::EncoderControl,
         errors::{SILK_ENC_PACKET_SIZE_NOT_SUPPORTED, SILK_NO_ERROR},
         fixed_point::silk_lin2log,
         float::{
-            encoder_state::silk_encoder_state_FLP,
+            encoder_state::EncoderState,
             math::{silk_float2short_array, silk_short2float_array},
         },
         indices::{SILK_UNIFORM4_ICDF, SILK_UNIFORM6_ICDF, SILK_UNIFORM8_ICDF, SideInfoIndices},
-        nlsf_codebook::silk_NLSF_CB_struct,
+        nlsf_codebook::NlsfCodebook,
         nlsf_tables::{SILK_NLSF_CB_NB_MB, SILK_NLSF_CB_WB},
-        nsq::{NsqConfig, silk_nsq_state},
+        nsq::{NsqConfig, NsqState},
         pitch_lags::{
             SILK_PE_MAX_COMPLEX, SILK_PE_MID_COMPLEX, SILK_PE_MIN_COMPLEX,
             SILK_PITCH_CONTOUR_10_MS_ICDF, SILK_PITCH_CONTOUR_10_MS_NB_ICDF,
@@ -31,8 +31,8 @@ use crate::{
         },
         resampler::{ResamplerState, silk_resampler, silk_resampler_init},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, WARPING_MULTIPLIER},
-        vad::{silk_VAD_state, silk_vad_init},
-        variable_cutoff::silk_LP_state,
+        vad::{VadState, silk_vad_init},
+        variable_cutoff::LowPassState,
     },
 };
 
@@ -77,14 +77,14 @@ const SILK_TARGETRATE_WB_21: [u8; 191] = [
 /// Upstream C: silk/structs.h:silk_encoder_state
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_encoder_state {
+pub(crate) struct CommonEncoderState {
     #[debug(skip)]
     pub in_hp_state: [i32; 2],
     pub variable_hp_smth1_q15: i32,
     pub variable_hp_smth2_q15: i32,
-    pub s_lp: silk_LP_state,
-    pub s_vad: silk_VAD_state,
-    pub s_nsq: silk_nsq_state,
+    pub s_lp: LowPassState,
+    pub s_vad: VadState,
+    pub s_nsq: NsqState,
     #[debug(skip)]
     pub prev_nlsfq_q15: [i16; 16],
     pub speech_activity_q8: i32,
@@ -130,7 +130,7 @@ pub(crate) struct silk_encoder_state {
     pub pitch_lag_low_bits_i_cdf: &'static [u8],
     #[debug(skip)]
     pub pitch_contour_i_cdf: &'static [u8],
-    pub ps_nlsf_cb: &'static silk_NLSF_CB_struct,
+    pub ps_nlsf_cb: &'static NlsfCodebook,
     pub input_quality_bands_q15: [i32; 4],
     pub input_tilt_q15: i32,
     pub snr_d_b_q7: i32,
@@ -164,7 +164,7 @@ pub(crate) struct silk_encoder_state {
     pub pulses_lbrr: [[i8; 320]; 3],
 }
 
-impl silk_encoder_state {
+impl CommonEncoderState {
     /// Extract the read-only config fields needed by the NSQ pipeline.
     #[must_use]
     pub(crate) fn nsq_config(&self) -> NsqConfig {
@@ -182,7 +182,7 @@ impl silk_encoder_state {
     }
 }
 
-impl Default for silk_encoder_state {
+impl Default for CommonEncoderState {
     fn default() -> Self {
         Self {
             in_hp_state: [0; 2],
@@ -268,8 +268,8 @@ impl Default for silk_encoder_state {
 
 /// Upstream C: silk/control_codec.c:silk_control_encoder
 pub(crate) fn silk_control_encoder(
-    ps_enc: &mut silk_encoder_state_FLP,
-    enc_control: &mut silk_EncControlStruct,
+    ps_enc: &mut EncoderState,
+    enc_control: &mut EncoderControl,
     allow_bw_switch: i32,
     channel_nb: i32,
     force_fs_k_hz: i32,
@@ -307,7 +307,7 @@ pub(crate) fn silk_control_encoder(
 }
 
 /// Upstream C: silk/control_codec.c:silk_setup_resamplers
-fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i32 {
+fn silk_setup_resamplers(ps_enc: &mut EncoderState, fs_k_hz: i32) -> i32 {
     // Two 20 ms frames and the shaping lookahead.
     const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS as usize;
     let mut ret: i32 = SILK_NO_ERROR;
@@ -378,7 +378,7 @@ fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i
 }
 
 /// Upstream C: silk/control_codec.c:silk_setup_fs
-fn silk_setup_fs(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32, packet_size_ms: i32) -> i32 {
+fn silk_setup_fs(ps_enc: &mut EncoderState, fs_k_hz: i32, packet_size_ms: i32) -> i32 {
     let mut ret: i32 = SILK_NO_ERROR;
     if packet_size_ms != ps_enc.s_cmn.packet_size_ms {
         if packet_size_ms != 10
@@ -474,7 +474,7 @@ fn silk_setup_fs(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32, packet_size_
 }
 
 /// Upstream C: silk/control_codec.c:silk_setup_complexity
-fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) {
+fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
     debug_assert!((0..=10).contains(&complexity));
     if complexity < 1 {
         ps_enc_c.pitch_estimation_complexity = SILK_PE_MIN_COMPLEX;
@@ -566,7 +566,7 @@ fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) {
 
 /// Upstream C: silk/control_codec.c:silk_setup_LBRR
 #[inline]
-fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncControlStruct) {
+fn silk_setup_lbrr(ps_enc_c: &mut CommonEncoderState, enc_control: &EncoderControl) {
     let lbrr_in_previous_packet: i32 = ps_enc_c.lbrr_enabled;
     ps_enc_c.lbrr_enabled = enc_control.lbrr_coded;
     if ps_enc_c.lbrr_enabled != 0 {
@@ -584,8 +584,8 @@ fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncCont
 
 /// Upstream C: silk/control_audio_bandwidth.c:silk_control_audio_bandwidth
 fn silk_control_audio_bandwidth(
-    ps_enc_c: &mut silk_encoder_state,
-    enc_control: &mut silk_EncControlStruct,
+    ps_enc_c: &mut CommonEncoderState,
+    enc_control: &mut EncoderControl,
 ) -> i32 {
     let mut fs_k_hz: i32;
     let mut orig_k_hz: i32;
@@ -666,7 +666,7 @@ fn silk_control_audio_bandwidth(
 /// ps_enc_c         I/O  Pointer to Silk encoder state
 /// target_rate_bps I    Target max bitrate (bps)
 /// Upstream C: silk/control_SNR.c:silk_control_SNR
-pub(crate) fn silk_control_snr(ps_enc_c: &mut silk_encoder_state, mut target_rate_bps: i32) {
+pub(crate) fn silk_control_snr(ps_enc_c: &mut CommonEncoderState, mut target_rate_bps: i32) {
     ps_enc_c.target_rate_bps = target_rate_bps;
     if ps_enc_c.nb_subfr == 2 {
         target_rate_bps -= 2000 + ps_enc_c.fs_k_hz / 16;
@@ -688,7 +688,7 @@ pub(crate) fn silk_control_snr(ps_enc_c: &mut silk_encoder_state, mut target_rat
 }
 
 /// Upstream C: silk/init_encoder.c:silk_init_encoder
-pub(crate) fn silk_init_encoder(ps_enc: &mut silk_encoder_state_FLP, arch: Arch) {
+pub(crate) fn silk_init_encoder(ps_enc: &mut EncoderState, arch: Arch) {
     *ps_enc = Default::default();
     ps_enc.s_cmn.arch = arch;
     ps_enc.s_cmn.variable_hp_smth1_q15 =

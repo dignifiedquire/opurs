@@ -14,8 +14,8 @@ use crate::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE,
             OFFSET_UVH_Q10, OFFSET_UVL_Q10, OFFSET_VH_Q10, OFFSET_VL_Q10, TYPE_VOICED,
         },
-        decoder_state::silk_decoder_state,
-        encoder_state::silk_encoder_state,
+        decoder_state::DecoderState,
+        encoder_state::CommonEncoderState,
         gains::{SILK_DELTA_GAIN_ICDF, SILK_GAIN_ICDF},
         ltp::{SILK_LTP_GAIN_ICDF_PTRS, SILK_LTP_PER_INDEX_ICDF},
         nlsf_codebook::silk_nlsf_unpack,
@@ -64,7 +64,7 @@ pub struct SideInfoIndices {
 
 /// Upstream C: silk/encode_indices.c:silk_encode_indices
 pub(crate) fn silk_encode_indices(
-    ps_enc_c: &mut silk_encoder_state,
+    ps_enc_c: &mut CommonEncoderState,
     ps_range_enc: &mut EcEnc<'_>,
     frame_index: i32,
     encode_lbrr: i32,
@@ -263,7 +263,7 @@ pub(crate) fn silk_encode_indices(
 /// Upstream C: silk/decode_indices.c:silk_decode_indices
 #[inline]
 pub(crate) fn silk_decode_indices(
-    ps_dec: &mut silk_decoder_state,
+    ps_dec: &mut DecoderState,
     ps_range_dec: &mut EcDec<'_>,
     frame_index: i32,
     decode_lbrr: i32,

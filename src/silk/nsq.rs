@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// Read-only config fields needed by the NSQ quantization pipeline.
-/// Extracted from `silk_encoder_state` to avoid borrow conflicts when
+/// Extracted from `CommonEncoderState` to avoid borrow conflicts when
 /// the caller also needs mutable access to `indices`, `s_nsq`, and `pulses`.
 #[derive(Copy, Clone, Debug)]
 pub struct NsqConfig {
@@ -34,7 +34,7 @@ pub struct NsqConfig {
 /// Upstream C: silk/structs.h:silk_nsq_state
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
-pub struct silk_nsq_state {
+pub struct NsqState {
     #[debug(skip)]
     pub xq: [i16; 640],
     #[debug(skip)]
@@ -53,7 +53,7 @@ pub struct silk_nsq_state {
     pub rewhite_flag: i32,
 }
 
-impl Default for silk_nsq_state {
+impl Default for NsqState {
     fn default() -> Self {
         Self {
             xq: [0; 640],
@@ -215,7 +215,7 @@ pub fn silk_nsq_noise_shape_feedback_loop(
 #[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
 pub(crate) fn silk_nsq(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     ps_indices: &mut SideInfoIndices,
     x16: &[i16],
     pulses: &mut [i8],
@@ -346,7 +346,7 @@ pub(crate) fn silk_nsq(
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_noise_shape_quantizer(
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     signal_type: i32,
     x_sc_q10: &[i32],
     pulses: &mut [i8],
@@ -612,7 +612,7 @@ fn silk_noise_shape_quantizer(
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_nsq_scale_states(
     ps_enc_c: &NsqConfig,
-    nsq: &mut silk_nsq_state,
+    nsq: &mut NsqState,
     x16: &[i16],
     x_sc_q10: &mut [i32],
     s_ltp: &[i16],

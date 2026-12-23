@@ -12,7 +12,7 @@ use crate::silk::{
         VAD_INTERNAL_SUBFRAMES, VAD_N_BANDS, VAD_NEGATIVE_OFFSET_Q5,
         VAD_NOISE_LEVEL_SMOOTH_COEF_Q16,
     },
-    encoder_state::silk_encoder_state,
+    encoder_state::CommonEncoderState,
     fixed_point::{
         silk_lin2log, silk_rshift_round, silk_sat16, silk_sigm_q15, silk_smlawb, silk_smulwb,
         silk_sqrt_approx,
@@ -27,7 +27,7 @@ const A_FB1_21: i16 = -24290_i16;
 /// Upstream C: silk/structs.h:silk_VAD_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct silk_VAD_state {
+pub(crate) struct VadState {
     #[debug(skip)]
     pub ana_state: [i32; 2],
     #[debug(skip)]
@@ -61,7 +61,7 @@ fn silk_vad_energy(x: &[i16], _arch: Arch) -> i32 {
 }
 
 /// Upstream C: silk/VAD.c:silk_VAD_Init
-pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) {
+pub(crate) fn silk_vad_init(ps_silk_vad: &mut VadState) {
     let mut b: i32;
     *ps_silk_vad = Default::default();
     b = 0;
@@ -84,7 +84,7 @@ pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) {
 }
 
 /// Upstream C: silk/VAD.c:silk_VAD_GetSA_Q8_c
-pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) {
+pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut CommonEncoderState, p_in: &[i16]) {
     let mut sa_q15: i32;
 
     let mut input_tilt: i32;
@@ -103,7 +103,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
     let mut nrg_to_noise_ratio_q8: [i32; 4] = [0; 4];
     let mut speech_nrg: i32;
     let mut x_offset: [i32; 4] = [0; 4];
-    let ps_silk_vad: &mut silk_VAD_state = &mut ps_enc_c.s_vad;
+    let ps_silk_vad: &mut VadState = &mut ps_enc_c.s_vad;
     debug_assert!(5 * 4 * 16 >= ps_enc_c.frame_length);
     debug_assert!(ps_enc_c.frame_length <= 512);
     debug_assert!(ps_enc_c.frame_length == 8 * (ps_enc_c.frame_length >> 3));
@@ -285,7 +285,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
 
 /// Upstream C: silk/VAD.c:silk_VAD_GetNoiseLevels
 #[inline]
-fn silk_vad_get_noise_levels(p_x: &[i32; 4], ps_silk_vad: &mut silk_VAD_state) {
+fn silk_vad_get_noise_levels(p_x: &[i32; 4], ps_silk_vad: &mut VadState) {
     let mut k: i32;
     let mut nl: i32;
     let mut nrg: i32;

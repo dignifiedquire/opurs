@@ -10,7 +10,7 @@ use crate::silk::{
         MAX_PREDICTION_POWER_GAIN_AFTER_RESET, TYPE_VOICED,
     },
     float::{
-        encoder_state::{silk_encoder_control_FLP, silk_encoder_state_FLP},
+        encoder_state::{EncoderFrameParams, EncoderState},
         lpc::{silk_find_lpc_flp, silk_lpc_analysis_filter_flp},
         ltp::{silk_find_ltp_flp, silk_ltp_analysis_filter_flp, silk_ltp_scale_ctrl_flp},
         math::{silk_energy_flp, silk_exp2},
@@ -20,8 +20,8 @@ use crate::silk::{
 
 /// Upstream C: silk/float/find_pred_coefs_FLP.c:silk_find_pred_coefs_FLP
 pub(crate) fn silk_find_pred_coefs_flp(
-    ps_enc: &mut silk_encoder_state_FLP,
-    ps_enc_ctrl: &mut silk_encoder_control_FLP,
+    ps_enc: &mut EncoderState,
+    ps_enc_ctrl: &mut EncoderFrameParams,
     res_pitch: &[f32],
     x: &[f32],
     cond_coding: i32,
