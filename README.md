@@ -23,6 +23,10 @@ opurs is not on crates.io yet, so depend on the repository:
 opurs = { git = "https://github.com/dignifiedquire/opurs" }
 ```
 
+Cargo's default release profile is fine. `codegen-units = 1` in the profile of
+the final program saves up to 4 percent of the CPU cycles. Avoid `lto = "off"`
+with several codegen units, because opurs then takes 1.4 to 3.2 times as long.
+
 ## Example
 
 ```rust
