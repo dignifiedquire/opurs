@@ -265,23 +265,23 @@ jobs:
       - name: Build DNN codec end-to-end bench
         run: cargo bench --features "dnn,builtin-weights" --bench dnn_codec --no-run
       - name: Run short multistream encode bench slices
-        run: cargo bench -p opurs-tools --bench multistream -- multistream_encode_cmp/rust/1ch_10ms_32000
+        run: ./scripts/bench_smoke.sh multistream multistream_encode_cmp/rust/1ch/10ms/32000
       - name: Run short multistream encode C slice
-        run: cargo bench -p opurs-tools --bench multistream -- multistream_encode_cmp/c/1ch_10ms_32000
+        run: ./scripts/bench_smoke.sh multistream multistream_encode_cmp/c/1ch/10ms/32000
       - name: Run short multistream decode bench slice
-        run: cargo bench -p opurs-tools --bench multistream -- multistream_decode_cmp/rust/1ch_10ms_32000
+        run: ./scripts/bench_smoke.sh multistream multistream_decode_cmp/rust/1ch/10ms/32000
       - name: Run short multistream decode C slice
-        run: cargo bench -p opurs-tools --bench multistream -- multistream_decode_cmp/c/1ch_10ms_32000
+        run: ./scripts/bench_smoke.sh multistream multistream_decode_cmp/c/1ch/10ms/32000
       - name: Run short projection encode bench slices
-        run: cargo bench -p opurs-tools --bench projection -- projection_encode_cmp/rust/4ch_10ms_96000
+        run: ./scripts/bench_smoke.sh projection projection_encode_cmp/rust/4ch_10ms_96000
       - name: Run short projection encode C slice
-        run: cargo bench -p opurs-tools --bench projection -- projection_encode_cmp/c/4ch_10ms_96000
+        run: ./scripts/bench_smoke.sh projection projection_encode_cmp/c/4ch_10ms_96000
       - name: Run short projection decode bench slice
-        run: cargo bench -p opurs-tools --bench projection -- projection_decode_cmp/rust/4ch_10ms_96000
+        run: ./scripts/bench_smoke.sh projection projection_decode_cmp/rust/4ch_10ms_96000
       - name: Run short projection decode C slice
-        run: cargo bench -p opurs-tools --bench projection -- projection_decode_cmp/c/4ch_10ms_96000
+        run: ./scripts/bench_smoke.sh projection projection_decode_cmp/c/4ch_10ms_96000
       - name: Run short projection matrix-apply bench slice
-        run: cargo bench -p opurs-tools --bench projection -- projection_matrix_apply/4ch_10ms
+        run: ./scripts/bench_smoke.sh projection projection_matrix_apply/4ch_10ms
       - name: Generate benchmark summary
         run: |
           ./scripts/criterion_multistream_summary.sh target/criterion target/criterion/multistream-smoke-summary.md
