@@ -9,22 +9,22 @@ use crate::celt::float_cast::double_to_int;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 #[cfg(not(feature = "simd"))]
-use crate::silk::lpc::silk_lpc_inverse_pred_gain_c;
+use crate::silk::lpc::lpc_inverse_pred_gain_scalar;
 #[cfg(feature = "simd")]
-use crate::silk::simd::silk_lpc_inverse_pred_gain;
+use crate::silk::simd::lpc_inverse_pred_gain;
 use crate::{
     arch::Arch,
     silk::{
         constants::{
             LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED,
         },
-        decoder_state::{silk_decoder_control, silk_decoder_state},
-        energy::silk_sum_sqr_shift,
+        decoder_state::{DecoderFrameParams, DecoderState},
+        energy::sum_sqr_shift,
         fixed_point::{
-            SILK_FIX_CONST, silk_clz32, silk_inverse32_varq, silk_lshift_sat32, silk_rand,
-            silk_rshift_round, silk_sat16, silk_smlawb, silk_smulbb, silk_smulww, silk_sqrt_approx,
+            clz32, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
+            smulbb, smulww, sqrt_approx,
         },
-        lpc::{silk_bwexpander, silk_lpc_analysis_filter},
+        lpc::{bwexpander, lpc_analysis_filter},
     },
 };
 
@@ -43,14 +43,16 @@ const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 
 /// Struct for Packet Loss Concealment
+///
+/// Upstream C: silk/structs.h:silk_PLC_struct
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct silk_PLC_struct {
+pub(crate) struct ConcealmentState {
     /// Pitch lag to use for voiced concealment
     pub pitch_l_q8: i32,
     /// LTP coeficients to use for voiced concealment
     #[debug(skip)]
-    pub ltpcoef_q14: [i16; LTP_ORDER],
+    pub ltp_coef_q14: [i16; LTP_ORDER],
     #[debug(skip)]
     pub prev_lpc_q12: [i16; MAX_LPC_ORDER],
     /// Was previous frame lost
@@ -63,7 +65,7 @@ pub(crate) struct silk_PLC_struct {
     pub conc_energy_shift: i32,
     pub prev_ltp_scale_q14: i16,
     pub prev_gain_q16: [i32; 2],
-    pub fs_k_hz: i32,
+    pub fs_khz: i32,
     pub nb_subfr: i32,
     pub subfr_length: i32,
     /// Whether Deep PLC is enabled (complexity >= 5)
@@ -71,27 +73,27 @@ pub(crate) struct silk_PLC_struct {
 }
 
 /// Upstream C: silk/PLC.c:silk_PLC_Reset
-pub(crate) fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
-    ps_dec.s_plc.pitch_l_q8 = (ps_dec.frame_length as i32) << (8 - 1);
-    ps_dec.s_plc.prev_gain_q16[0] = SILK_FIX_CONST!(1.0, 16);
-    ps_dec.s_plc.prev_gain_q16[1] = SILK_FIX_CONST!(1.0, 16);
-    ps_dec.s_plc.subfr_length = 20;
-    ps_dec.s_plc.nb_subfr = 2;
+pub(crate) fn silk_plc_reset(ps_dec: &mut DecoderState) {
+    ps_dec.plc.pitch_l_q8 = (ps_dec.frame_length as i32) << (8 - 1);
+    ps_dec.plc.prev_gain_q16[0] = fix_const!(1.0, 16);
+    ps_dec.plc.prev_gain_q16[1] = fix_const!(1.0, 16);
+    ps_dec.plc.subfr_length = 20;
+    ps_dec.plc.nb_subfr = 2;
 }
 
 /// Upstream C: silk/PLC.c:silk_PLC
 #[inline]
 pub(crate) fn silk_plc(
-    ps_dec: &mut silk_decoder_state,
-    ps_dec_ctrl: &mut silk_decoder_control,
+    ps_dec: &mut DecoderState,
+    ps_dec_ctrl: &mut DecoderFrameParams,
     frame: &mut [i16],
     lost: i32,
     #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
     arch: Arch,
 ) {
-    if ps_dec.fs_k_hz != ps_dec.s_plc.fs_k_hz {
+    if ps_dec.fs_khz != ps_dec.plc.fs_khz {
         silk_plc_reset(ps_dec);
-        ps_dec.s_plc.fs_k_hz = ps_dec.fs_k_hz;
+        ps_dec.plc.fs_khz = ps_dec.fs_khz;
     }
     if lost != 0 {
         silk_plc_conceal(
@@ -108,7 +110,7 @@ pub(crate) fn silk_plc(
         #[cfg(feature = "deep-plc")]
         {
             if let Some(lpcnet) = lpcnet
-                && ps_dec.s_plc.fs_k_hz == 16
+                && ps_dec.plc.fs_khz == 16
             {
                 let subfr_length = ps_dec.subfr_length;
                 for k in (0..ps_dec.nb_subfr).step_by(2) {
@@ -125,9 +127,11 @@ pub(crate) fn silk_plc(
 /// ps_dec       I/O   Decoder state
 /// ps_dec_ctrl   I/O   Decoder control
 /// ```
+///
+/// Upstream C: silk/PLC.c:silk_PLC_update
 #[inline]
-fn silk_plc_update(ps_dec: &mut silk_decoder_state, ps_dec_ctrl: &mut silk_decoder_control) {
-    let ps_plc = &mut ps_dec.s_plc;
+fn silk_plc_update(ps_dec: &mut DecoderState, ps_dec_ctrl: &mut DecoderFrameParams) {
+    let ps_plc = &mut ps_dec.plc;
 
     /* Update parameters used in case of packet loss */
     ps_dec.prev_signal_type = i32::from(ps_dec.indices.signal_type);
@@ -143,40 +147,40 @@ fn silk_plc_update(ps_dec: &mut silk_decoder_state, ps_dec_ctrl: &mut silk_decod
             let mut temp_ltp_gain_q14 = 0;
             for _i in 0..LTP_ORDER {
                 temp_ltp_gain_q14 +=
-                    i32::from(ps_dec_ctrl.ltpcoef_q14[(ps_dec.nb_subfr - 1 - j) * LTP_ORDER + _i]);
+                    i32::from(ps_dec_ctrl.ltp_coef_q14[(ps_dec.nb_subfr - 1 - j) * LTP_ORDER + _i]);
             }
             if temp_ltp_gain_q14 > ltp_gain_q14 {
                 ltp_gain_q14 = temp_ltp_gain_q14;
-                ps_plc.ltpcoef_q14.copy_from_slice(
-                    &ps_dec_ctrl.ltpcoef_q14[(ps_dec.nb_subfr - 1 - j) * LTP_ORDER..][..LTP_ORDER],
+                ps_plc.ltp_coef_q14.copy_from_slice(
+                    &ps_dec_ctrl.ltp_coef_q14[(ps_dec.nb_subfr - 1 - j) * LTP_ORDER..][..LTP_ORDER],
                 );
                 ps_plc.pitch_l_q8 =
                     ((ps_dec_ctrl.pitch_l[ps_dec.nb_subfr - 1 - j] as u32) << 8) as i32;
             }
         }
 
-        ps_plc.ltpcoef_q14.fill(0);
-        ps_plc.ltpcoef_q14[LTP_ORDER / 2] = ltp_gain_q14 as i16;
+        ps_plc.ltp_coef_q14.fill(0);
+        ps_plc.ltp_coef_q14[LTP_ORDER / 2] = ltp_gain_q14 as i16;
 
         /* Limit LT coefs */
         if ltp_gain_q14 < V_PITCH_GAIN_START_MIN_Q14 {
             let tmp = V_PITCH_GAIN_START_MIN_Q14 << 10;
             let scale_q10 = tmp / cmp::max(ltp_gain_q14, 1);
             for _i in 0..LTP_ORDER {
-                ps_plc.ltpcoef_q14[_i] =
-                    (silk_smulbb(i32::from(ps_plc.ltpcoef_q14[_i]), scale_q10) >> 10) as i16;
+                ps_plc.ltp_coef_q14[_i] =
+                    (smulbb(i32::from(ps_plc.ltp_coef_q14[_i]), scale_q10) >> 10) as i16;
             }
         } else if ltp_gain_q14 > V_PITCH_GAIN_START_MAX_Q14 {
             let tmp_0 = V_PITCH_GAIN_START_MAX_Q14 << 14;
             let scale_q14 = tmp_0 / cmp::max(ltp_gain_q14, 1);
             for _i in 0..LTP_ORDER {
-                ps_plc.ltpcoef_q14[_i] =
-                    (silk_smulbb(i32::from(ps_plc.ltpcoef_q14[_i]), scale_q14) >> 14) as i16;
+                ps_plc.ltp_coef_q14[_i] =
+                    (smulbb(i32::from(ps_plc.ltp_coef_q14[_i]), scale_q14) >> 14) as i16;
             }
         }
     } else {
-        ps_plc.pitch_l_q8 = silk_smulbb(ps_dec.fs_k_hz, 18) << 8;
-        ps_plc.ltpcoef_q14.fill(0);
+        ps_plc.pitch_l_q8 = smulbb(ps_dec.fs_khz, 18) << 8;
+        ps_plc.ltp_coef_q14.fill(0);
     }
 
     /* Save LPC coeficients */
@@ -195,7 +199,7 @@ fn silk_plc_update(ps_dec: &mut silk_decoder_state, ps_dec_ctrl: &mut silk_decod
 
 /// Upstream C: silk/PLC.c:silk_PLC_energy
 #[inline]
-fn silk_plc_energy(
+fn plc_energy(
     energy1: &mut i32,
     shift1: &mut i32,
     energy2: &mut i32,
@@ -217,15 +221,15 @@ fn silk_plc_energy(
                 val.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }
     }
-    silk_sum_sqr_shift(energy1, shift1, &exc_buf[..subfr_length]);
-    silk_sum_sqr_shift(energy2, shift2, &exc_buf[subfr_length..2 * subfr_length]);
+    sum_sqr_shift(energy1, shift1, &exc_buf[..subfr_length]);
+    sum_sqr_shift(energy2, shift2, &exc_buf[subfr_length..2 * subfr_length]);
 }
 
 /// Upstream C: silk/PLC.c:silk_PLC_conceal
 #[inline]
 fn silk_plc_conceal(
-    ps_dec: &mut silk_decoder_state,
-    ps_dec_ctrl: &mut silk_decoder_control,
+    ps_dec: &mut DecoderState,
+    ps_dec_ctrl: &mut DecoderFrameParams,
     frame: &mut [i16],
     #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
     _arch: Arch,
@@ -235,19 +239,19 @@ fn silk_plc_conceal(
     let mut s_ltp = [0i16; MAX_FRAME_LENGTH];
 
     let prev_gain_q10: [i32; 2] = [
-        ps_dec.s_plc.prev_gain_q16[0] >> 6,
-        ps_dec.s_plc.prev_gain_q16[1] >> 6,
+        ps_dec.plc.prev_gain_q16[0] >> 6,
+        ps_dec.plc.prev_gain_q16[1] >> 6,
     ];
 
     if ps_dec.first_frame_after_reset != 0 {
-        ps_dec.s_plc.prev_lpc_q12.fill(0);
+        ps_dec.plc.prev_lpc_q12.fill(0);
     }
 
     let mut energy1: i32 = 0;
     let mut shift1: i32 = 0;
     let mut energy2: i32 = 0;
     let mut shift2: i32 = 0;
-    silk_plc_energy(
+    plc_energy(
         &mut energy1,
         &mut shift1,
         &mut energy2,
@@ -258,7 +262,7 @@ fn silk_plc_conceal(
         ps_dec.nb_subfr,
     );
 
-    let ps_plc = &ps_dec.s_plc;
+    let ps_plc = &ps_dec.plc;
     let rand_off = if energy1 >> shift2 < energy2 >> shift1 {
         /* First sub-frame has lowest energy */
         ((ps_plc.nb_subfr - 1) * ps_plc.subfr_length - RAND_BUF_SIZE).max(0) as usize
@@ -268,8 +272,8 @@ fn silk_plc_conceal(
     };
 
     /* Set up Gain to random noise component */
-    let mut b_q14: [i16; LTP_ORDER] = ps_dec.s_plc.ltpcoef_q14;
-    let mut rand_scale_q14: i16 = ps_dec.s_plc.rand_scale_q14;
+    let mut b_q14: [i16; LTP_ORDER] = ps_dec.plc.ltp_coef_q14;
+    let mut rand_scale_q14: i16 = ps_dec.plc.rand_scale_q14;
 
     /* Set up attenuation gains */
     let harm_gain_q15 = i32::from(HARM_ATT_Q15[(NB_ATT - 1).min(ps_dec.loss_cnt) as usize]);
@@ -280,14 +284,14 @@ fn silk_plc_conceal(
     };
 
     /* LPC concealment. Apply BWE to previous LPC */
-    silk_bwexpander(
-        &mut ps_dec.s_plc.prev_lpc_q12[..ps_dec.lpc_order],
-        SILK_FIX_CONST!(0.99, 16),
+    bwexpander(
+        &mut ps_dec.plc.prev_lpc_q12[..ps_dec.lpc_order],
+        fix_const!(0.99, 16),
     );
 
     /* Preload LPC coefficients to array on stack */
     let mut a_q12 = [0i16; MAX_LPC_ORDER];
-    a_q12[..ps_dec.lpc_order].copy_from_slice(&ps_dec.s_plc.prev_lpc_q12[..ps_dec.lpc_order]);
+    a_q12[..ps_dec.lpc_order].copy_from_slice(&ps_dec.plc.prev_lpc_q12[..ps_dec.lpc_order]);
 
     /* First lost frame */
     if ps_dec.loss_cnt == 0 {
@@ -299,23 +303,20 @@ fn silk_plc_conceal(
                 rand_scale_q14 = (i32::from(rand_scale_q14) - i32::from(*b)) as i16;
             }
             rand_scale_q14 = rand_scale_q14.max(3277); /* 0.2 */
-            rand_scale_q14 = (silk_smulbb(
+            rand_scale_q14 = (smulbb(
                 i32::from(rand_scale_q14),
-                i32::from(ps_dec.s_plc.prev_ltp_scale_q14),
+                i32::from(ps_dec.plc.prev_ltp_scale_q14),
             ) >> 14) as i16;
         } else {
             /* Reduce random noise for unvoiced frames with high LPC gain */
             let inv_gain_q30 = {
                 #[cfg(feature = "simd")]
                 {
-                    silk_lpc_inverse_pred_gain(
-                        &ps_dec.s_plc.prev_lpc_q12[..ps_dec.lpc_order],
-                        _arch,
-                    )
+                    lpc_inverse_pred_gain(&ps_dec.plc.prev_lpc_q12[..ps_dec.lpc_order], _arch)
                 }
                 #[cfg(not(feature = "simd"))]
                 {
-                    silk_lpc_inverse_pred_gain_c(&ps_dec.s_plc.prev_lpc_q12[..ps_dec.lpc_order])
+                    lpc_inverse_pred_gain_scalar(&ps_dec.plc.prev_lpc_q12[..ps_dec.lpc_order])
                 }
             };
             let mut down_scale_q30 = ((1i32) << 30 >> 3).min(inv_gain_q30);
@@ -326,22 +327,22 @@ fn silk_plc_conceal(
         }
     }
 
-    let mut rand_seed = ps_dec.s_plc.rand_seed;
-    let mut lag = silk_rshift_round(ps_dec.s_plc.pitch_l_q8, 8);
+    let mut rand_seed = ps_dec.plc.rand_seed;
+    let mut lag = rshift_round(ps_dec.plc.pitch_l_q8, 8);
     let mut s_ltp_buf_idx = ps_dec.ltp_mem_length;
 
     /* Rewhiten LTP state */
     let idx = ps_dec.ltp_mem_length as i32 - lag - ps_dec.lpc_order as i32 - LTP_ORDER as i32 / 2;
     debug_assert!(idx > 0);
     let idx = idx as usize;
-    silk_lpc_analysis_filter(
+    lpc_analysis_filter(
         &mut s_ltp[idx..ps_dec.ltp_mem_length],
         &ps_dec.out_buf[idx..ps_dec.ltp_mem_length],
         &a_q12[..ps_dec.lpc_order],
     );
 
     /* Scale LTP state */
-    let mut inv_gain_q30 = silk_inverse32_varq(ps_dec.s_plc.prev_gain_q16[1], 46);
+    let mut inv_gain_q30 = inverse32_varq(ps_dec.plc.prev_gain_q16[1], 46);
     inv_gain_q30 = inv_gain_q30.min(0x7fffffff >> 1);
     for _i in (idx + ps_dec.lpc_order)..ps_dec.ltp_mem_length {
         s_ltp_q14[_i] = ((i64::from(inv_gain_q30) * i64::from(s_ltp[_i])) >> 16) as i32;
@@ -356,14 +357,14 @@ fn silk_plc_conceal(
             /* Unrolled LTP prediction */
             let plp = pred_lag_base as usize + _i;
             let mut ltp_pred_q12 = 2i32;
-            ltp_pred_q12 = silk_smlawb(ltp_pred_q12, s_ltp_q14[plp], i32::from(b_q14[0]));
-            ltp_pred_q12 = silk_smlawb(ltp_pred_q12, s_ltp_q14[plp - 1], i32::from(b_q14[1]));
-            ltp_pred_q12 = silk_smlawb(ltp_pred_q12, s_ltp_q14[plp - 2], i32::from(b_q14[2]));
-            ltp_pred_q12 = silk_smlawb(ltp_pred_q12, s_ltp_q14[plp - 3], i32::from(b_q14[3]));
-            ltp_pred_q12 = silk_smlawb(ltp_pred_q12, s_ltp_q14[plp - 4], i32::from(b_q14[4]));
+            ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp], i32::from(b_q14[0]));
+            ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp - 1], i32::from(b_q14[1]));
+            ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp - 2], i32::from(b_q14[2]));
+            ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp - 3], i32::from(b_q14[3]));
+            ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp - 4], i32::from(b_q14[4]));
 
             /* Generate LPC excitation */
-            rand_seed = silk_rand(rand_seed);
+            rand_seed = rand(rand_seed);
             let ridx = (rand_seed >> 25 & RAND_BUF_MASK) as usize;
             let rand_val = ps_dec.exc_q14[rand_off + ridx];
             s_ltp_q14[s_ltp_buf_idx + _i] = (((i64::from(ltp_pred_q12)
@@ -382,13 +383,12 @@ fn silk_plc_conceal(
             ((i32::from(rand_scale_q14) * i32::from(rand_gain_q15 as i16)) >> 15) as i16;
 
         /* Slowly increase pitch lag */
-        ps_dec.s_plc.pitch_l_q8 =
-            silk_smlawb(ps_dec.s_plc.pitch_l_q8, ps_dec.s_plc.pitch_l_q8, 655);
-        ps_dec.s_plc.pitch_l_q8 = ps_dec
-            .s_plc
+        ps_dec.plc.pitch_l_q8 = smlawb(ps_dec.plc.pitch_l_q8, ps_dec.plc.pitch_l_q8, 655);
+        ps_dec.plc.pitch_l_q8 = ps_dec
+            .plc
             .pitch_l_q8
-            .min((((18 * i32::from(ps_dec.fs_k_hz as i16)) as u32) << 8) as i32);
-        lag = silk_rshift_round(ps_dec.s_plc.pitch_l_q8, 8);
+            .min((((18 * i32::from(ps_dec.fs_khz as i16)) as u32) << 8) as i32);
+        lag = rshift_round(ps_dec.plc.pitch_l_q8, 8);
     }
 
     /***************************/
@@ -405,26 +405,26 @@ fn silk_plc_conceal(
         /* Partly unrolled LPC prediction */
         let s = s_lpc_off + MAX_LPC_ORDER + _i;
         let mut lpc_pred_q10 = (ps_dec.lpc_order as i32) >> 1;
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 1], i32::from(a_q12[0]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 2], i32::from(a_q12[1]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 3], i32::from(a_q12[2]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 4], i32::from(a_q12[3]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 5], i32::from(a_q12[4]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 6], i32::from(a_q12[5]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 7], i32::from(a_q12[6]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 8], i32::from(a_q12[7]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 9], i32::from(a_q12[8]));
-        lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - 10], i32::from(a_q12[9]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 1], i32::from(a_q12[0]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 2], i32::from(a_q12[1]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 3], i32::from(a_q12[2]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 4], i32::from(a_q12[3]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 5], i32::from(a_q12[4]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 6], i32::from(a_q12[5]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 7], i32::from(a_q12[6]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 8], i32::from(a_q12[7]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 9], i32::from(a_q12[8]));
+        lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 10], i32::from(a_q12[9]));
         for j in 10..ps_dec.lpc_order {
-            lpc_pred_q10 = silk_smlawb(lpc_pred_q10, s_ltp_q14[s - j - 1], i32::from(a_q12[j]));
+            lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - j - 1], i32::from(a_q12[j]));
         }
 
-        /* Add prediction to LPC excitation: silk_ADD_SAT32(x, silk_lshift_sat32(lpc_pred_q10, 4)) */
-        s_ltp_q14[s] = s_ltp_q14[s].saturating_add(silk_lshift_sat32(lpc_pred_q10, 4));
+        /* Add prediction to LPC excitation: silk_ADD_SAT32(x, lshift_sat32(lpc_pred_q10, 4)) */
+        s_ltp_q14[s] = s_ltp_q14[s].saturating_add(lshift_sat32(lpc_pred_q10, 4));
 
         /* Scale with Gain */
-        *frame_i = silk_sat16(silk_sat16(silk_rshift_round(
-            silk_smulww(s_ltp_q14[s], prev_gain_q10[1]),
+        *frame_i = sat16(sat16(rshift_round(
+            smulww(s_ltp_q14[s], prev_gain_q10[1]),
             8,
         ))) as i16;
     }
@@ -434,9 +434,9 @@ fn silk_plc_conceal(
     {
         if let Some(lpcnet) = lpcnet
             && lpcnet.loaded
-            && ps_dec.s_plc.fs_k_hz == 16
+            && ps_dec.plc.fs_khz == 16
         {
-            let run_deep_plc = ps_dec.s_plc.enable_deep_plc || lpcnet.fec_fill_pos != 0;
+            let run_deep_plc = ps_dec.plc.enable_deep_plc || lpcnet.fec_fill_pos != 0;
             if run_deep_plc {
                 let subfr_length = ps_dec.subfr_length;
                 for k in (0..ps_dec.nb_subfr).step_by(2) {
@@ -469,24 +469,20 @@ fn silk_plc_conceal(
     /**************************************/
     /* Update states                      */
     /**************************************/
-    ps_dec.s_plc.rand_seed = rand_seed;
-    ps_dec.s_plc.rand_scale_q14 = rand_scale_q14;
-    ps_dec.s_plc.ltpcoef_q14 = b_q14;
+    ps_dec.plc.rand_seed = rand_seed;
+    ps_dec.plc.rand_scale_q14 = rand_scale_q14;
+    ps_dec.plc.ltp_coef_q14 = b_q14;
     ps_dec_ctrl.pitch_l.fill(lag);
 }
 
 /// Upstream C: silk/PLC.c:silk_PLC_glue_frames
-pub(crate) fn silk_plc_glue_frames(
-    ps_dec: &mut silk_decoder_state,
-    frame: &mut [i16],
-    length: i32,
-) {
+pub(crate) fn silk_plc_glue_frames(ps_dec: &mut DecoderState, frame: &mut [i16], length: i32) {
     let mut _i: i32;
     let mut energy_shift: i32 = 0;
     let mut energy: i32 = 0;
-    let ps_plc = &mut ps_dec.s_plc;
+    let ps_plc = &mut ps_dec.plc;
     if ps_dec.loss_cnt != 0 {
-        silk_sum_sqr_shift(
+        sum_sqr_shift(
             &mut ps_plc.conc_energy,
             &mut ps_plc.conc_energy_shift,
             &frame[..length as usize],
@@ -494,7 +490,7 @@ pub(crate) fn silk_plc_glue_frames(
         ps_plc.last_frame_lost = 1;
     } else {
         if ps_plc.last_frame_lost != 0 {
-            silk_sum_sqr_shift(&mut energy, &mut energy_shift, &frame[..length as usize]);
+            sum_sqr_shift(&mut energy, &mut energy_shift, &frame[..length as usize]);
             if energy_shift > ps_plc.conc_energy_shift {
                 ps_plc.conc_energy >>= energy_shift - ps_plc.conc_energy_shift;
             } else if energy_shift < ps_plc.conc_energy_shift {
@@ -503,11 +499,11 @@ pub(crate) fn silk_plc_glue_frames(
             if energy > ps_plc.conc_energy {
                 let mut gain_q16: i32;
                 let mut slope_q16: i32;
-                let lz = silk_clz32(ps_plc.conc_energy) - 1;
+                let lz = clz32(ps_plc.conc_energy) - 1;
                 ps_plc.conc_energy = ((ps_plc.conc_energy as u32) << lz) as i32;
                 energy >>= (24 - lz).max(0);
                 let frac_q24 = ps_plc.conc_energy / (if energy > 1 { energy } else { 1 });
-                gain_q16 = ((silk_sqrt_approx(frac_q24) as u32) << 4) as i32;
+                gain_q16 = ((sqrt_approx(frac_q24) as u32) << 4) as i32;
                 slope_q16 = (((1) << 16) - gain_q16) / length;
                 slope_q16 = ((slope_q16 as u32) << 2) as i32;
                 // When deep-plc is compiled in, skip the energy fade-in for 16 kHz
@@ -516,7 +512,7 @@ pub(crate) fn silk_plc_glue_frames(
                 //   if ( ps_dec->s_plc.fs_k_hz != 16 )
                 //   #endif
                 #[cfg(feature = "deep-plc")]
-                let do_fade = ps_plc.fs_k_hz != 16;
+                let do_fade = ps_plc.fs_khz != 16;
                 #[cfg(not(feature = "deep-plc"))]
                 let do_fade = true;
                 if do_fade {

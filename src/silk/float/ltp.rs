@@ -9,12 +9,12 @@ use crate::{
     arch::Arch,
     silk::{
         constants::{CODE_INDEPENDENTLY, LTP_ORDER},
-        fixed_point::{silk_log2lin, silk_smulbb},
+        fixed_point::{log2lin, smulbb},
         float::{
-            encoder_state::{silk_encoder_control_FLP, silk_encoder_state_FLP},
-            math::{silk_energy_flp, silk_inner_product_flp},
+            encoder_state::{EncoderFrameParams, EncoderState},
+            math::{inner_product, vector_energy},
         },
-        indices::SILK_LTPSCALES_TABLE_Q14,
+        indices::LTP_SCALES_TABLE_Q14,
         tuning_parameters::LTP_CORR_INV_MAX,
     },
 };
@@ -32,13 +32,13 @@ use crate::{
 /// xt      O    x'*t correlation vector [Order]
 /// ```
 /// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrVector_FLP
-pub fn silk_corr_vector_flp(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
+pub fn corr_vector(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
     let len = t.len();
     let order = xt.len();
     assert_eq!(x.len(), len + order - 1);
 
     for (lag, xt) in xt.iter_mut().enumerate() {
-        *xt = silk_inner_product_flp(&x[order - 1 - lag..][..len], t, arch) as f32;
+        *xt = inner_product(&x[order - 1 - lag..][..len], t, arch) as f32;
     }
 }
 
@@ -52,7 +52,7 @@ pub fn silk_corr_vector_flp(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
 /// xx      O   x'*x correlation matrix [Order x Order]
 /// ```
 /// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrMatrix_FLP
-pub fn silk_corr_matrix_flp(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Arch) {
+pub fn corr_matrix(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Arch) {
     assert_eq!(x.len(), len + order - 1);
     assert_eq!(xx.len(), order * order);
 
@@ -64,9 +64,9 @@ pub fn silk_corr_matrix_flp(x: &[f32], len: usize, xx: &mut [f32], order: usize,
     for lag in 0..order {
         // use a sliding window
         let mut energy = if lag == 0 {
-            silk_energy_flp(window_at(0))
+            vector_energy(window_at(0))
         } else {
-            silk_inner_product_flp(window_at(0), window_at(lag), arch)
+            inner_product(window_at(0), window_at(lag), arch)
         };
         xx[lag * order] = energy as f32;
         xx[lag] = energy as f32;
@@ -93,7 +93,7 @@ pub fn silk_corr_matrix_flp(x: &[f32], len: usize, xx: &mut [f32], order: usize,
 /// nb_subfr                                    /* I    number of subframes
 /// ```
 /// Upstream C: silk/float/find_LTP_FLP.c:silk_find_LTP_FLP
-pub(crate) fn silk_find_ltp_flp(
+pub(crate) fn find_ltp(
     xx: &mut [f32],
     x_x: &mut [f32],
     r: &[f32],
@@ -114,10 +114,10 @@ pub(crate) fn silk_find_ltp_flp(
         let r_frame = &r[r_ptr..][..subfr_length];
         let lag_frame = &r[r_ptr - lag as usize - LTP_ORDER / 2..][..subfr_length + LTP_ORDER - 1];
 
-        silk_corr_matrix_flp(lag_frame, subfr_length, xx_ptr, LTP_ORDER, arch);
-        silk_corr_vector_flp(lag_frame, r_frame, x_x_ptr, arch);
+        corr_matrix(lag_frame, subfr_length, xx_ptr, LTP_ORDER, arch);
+        corr_vector(lag_frame, r_frame, x_x_ptr, arch);
 
-        let xx = silk_energy_flp(&r[r_ptr..][..subfr_length + LTP_ORDER]) as f32;
+        let xx = vector_energy(&r[r_ptr..][..subfr_length + LTP_ORDER]) as f32;
         let temp = 1.0
             / xx.max(
                 LTP_CORR_INV_MAX * 0.5 * (xx_ptr[0] + xx_ptr[LTP_ORDER * LTP_ORDER - 1]) + 1.0,
@@ -135,7 +135,7 @@ pub(crate) fn silk_find_ltp_flp(
 /// must extend backwards from `x_offset` by at least `max(pitch_l) + LTP_ORDER/2`
 /// samples to cover pitch lag history.
 /// Upstream C: silk/float/LTP_analysis_filter_FLP.c:silk_LTP_analysis_filter_FLP
-pub(crate) fn silk_ltp_analysis_filter_flp(
+pub(crate) fn ltp_analysis_filter(
     ltp_res: &mut [f32],
     x: &[f32],
     x_offset: usize,
@@ -184,32 +184,30 @@ pub(crate) fn silk_ltp_analysis_filter_flp(
 
 /// Upstream C: silk/float/LTP_scale_ctrl_FLP.c:silk_LTP_scale_ctrl_FLP
 pub(crate) fn silk_ltp_scale_ctrl_flp(
-    ps_enc: &mut silk_encoder_state_FLP,
-    ps_enc_ctrl: &mut silk_encoder_control_FLP,
+    ps_enc: &mut EncoderState,
+    ps_enc_ctrl: &mut EncoderFrameParams,
     cond_coding: i32,
 ) {
     if cond_coding == CODE_INDEPENDENTLY {
         /* Only scale if first frame in packet */
-        let mut round_loss = ps_enc.s_cmn.packet_loss_perc * ps_enc.s_cmn.n_frames_per_packet;
-        if ps_enc.s_cmn.lbrr_flag != 0 {
+        let mut round_loss = ps_enc.common.packet_loss_perc * ps_enc.common.n_frames_per_packet;
+        if ps_enc.common.lbrr_flag != 0 {
             /* LBRR reduces the effective loss. In practice, it does not square the loss because
             losses aren't independent, but that still seems to work best. We also never go below 2%. */
-            round_loss = 2 + silk_smulbb(round_loss, round_loss) / 100;
+            round_loss = 2 + smulbb(round_loss, round_loss) / 100;
         }
         let ltp_pred_cod_gain_i32 = ps_enc_ctrl.lt_pred_cod_gain as i32;
-        ps_enc.s_cmn.indices.ltp_scale_index = i8::from(
-            silk_smulbb(ltp_pred_cod_gain_i32, round_loss)
-                > silk_log2lin(2900 - ps_enc.s_cmn.snr_d_b_q7),
+        ps_enc.common.indices.ltp_scale_index = i8::from(
+            smulbb(ltp_pred_cod_gain_i32, round_loss) > log2lin(2900 - ps_enc.common.snr_db_q7),
         );
-        ps_enc.s_cmn.indices.ltp_scale_index += i8::from(
-            silk_smulbb(ltp_pred_cod_gain_i32, round_loss)
-                > silk_log2lin(3900 - ps_enc.s_cmn.snr_d_b_q7),
+        ps_enc.common.indices.ltp_scale_index += i8::from(
+            smulbb(ltp_pred_cod_gain_i32, round_loss) > log2lin(3900 - ps_enc.common.snr_db_q7),
         );
     } else {
         /* Default is minimum scaling */
-        ps_enc.s_cmn.indices.ltp_scale_index = 0;
+        ps_enc.common.indices.ltp_scale_index = 0;
     }
     ps_enc_ctrl.ltp_scale =
-        f32::from(SILK_LTPSCALES_TABLE_Q14[ps_enc.s_cmn.indices.ltp_scale_index as usize])
+        f32::from(LTP_SCALES_TABLE_Q14[ps_enc.common.indices.ltp_scale_index as usize])
             / 16384.0f32;
 }

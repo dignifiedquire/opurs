@@ -2,8 +2,8 @@
 #![cfg(feature = "simd")]
 
 use opurs::internals::{
-    celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod, op_pvq_search,
-    opus_select_arch, silk_lpc_inverse_pred_gain, xcorr_kernel,
+    celt_inner_prod, celt_pitch_xcorr, comb_filter_const, dual_inner_prod, lpc_inverse_pred_gain,
+    op_pvq_search, opus_select_arch, xcorr_kernel,
 };
 
 #[test]
@@ -61,7 +61,7 @@ fn comb_filter_const_rejects_short_history() {
 #[test]
 #[should_panic]
 fn silk_lpc_inverse_pred_gain_rejects_more_than_24_coefficients() {
-    let _ = silk_lpc_inverse_pred_gain(&[0; 32], opus_select_arch());
+    let _ = lpc_inverse_pred_gain(&[0; 32], opus_select_arch());
 }
 
 #[cfg(feature = "deep-plc")]

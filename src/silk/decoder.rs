@@ -16,18 +16,14 @@ use crate::{
             TYPE_NO_VOICE_ACTIVITY, TYPE_VOICED,
         },
         decoder_state::{
-            silk_decode_frame, silk_decoder_set_fs, silk_decoder_state, silk_decoder_state_new,
-            silk_init_decoder as silk_init_decoder_state,
-            silk_reset_decoder as silk_reset_decoder_state,
+            DecoderState, silk_decode_frame, silk_decoder_set_fs, silk_decoder_state_new,
+            silk_init_decoder_state, silk_reset_decoder_state,
         },
-        errors::{SILK_DEC_INVALID_FRAME_SIZE, SILK_DEC_INVALID_SAMPLING_FREQUENCY, SILK_NO_ERROR},
-        indices::{SILK_LBRR_FLAGS_ICDF_PTR, silk_decode_indices},
-        pulses::silk_decode_pulses,
+        errors::{DEC_INVALID_FRAME_SIZE, DEC_INVALID_SAMPLING_FREQUENCY, NO_ERROR},
+        indices::{LBRR_FLAGS_ICDF_PTR, silk_decode_indices},
+        pulses::decode_pulses,
         resampler::silk_resampler,
-        stereo::{
-            silk_stereo_decode_mid_only, silk_stereo_decode_pred, silk_stereo_ms_to_lr,
-            stereo_dec_state,
-        },
+        stereo::{StereoDecoderState, decode_mid_only, decode_pred, silk_stereo_ms_to_lr},
     },
 };
 
@@ -35,9 +31,10 @@ pub(crate) const FLAG_DECODE_NORMAL: i32 = 0;
 pub(crate) const FLAG_DECODE_LBRR: i32 = 2;
 const FLAG_PACKET_LOST: i32 = 1;
 
+/// Upstream C: silk/control.h:silk_DecControlStruct
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
-pub(crate) struct silk_DecControlStruct {
+pub(crate) struct DecoderControl {
     pub n_channels_api: usize,
     pub n_channels_internal: i32,
     pub api_sample_rate: i32,
@@ -60,11 +57,12 @@ pub(crate) struct silk_DecControlStruct {
     pub prev_osce_extended_mode: i32,
 }
 
+/// Upstream C: silk/dec_API.c:silk_decoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
-pub(crate) struct silk_decoder {
-    pub channel_state: [silk_decoder_state; 2],
-    pub s_stereo: stereo_dec_state,
+pub(crate) struct Decoder {
+    pub channel_state: [DecoderState; 2],
+    pub stereo: StereoDecoderState,
     pub n_channels_api: i32,
     pub n_channels_internal: i32,
     pub prev_decode_only_middle: bool,
@@ -80,11 +78,12 @@ pub(crate) struct silk_decoder {
     pub osce_bwe_scratch: Vec<f32>,
 }
 
+/// Upstream C: silk/dec_API.c:silk_InitDecoder
 #[must_use]
-pub(crate) fn silk_init_decoder() -> silk_decoder {
-    silk_decoder {
+pub(crate) fn silk_init_decoder() -> Decoder {
+    Decoder {
         channel_state: [silk_decoder_state_new(), silk_decoder_state_new()],
-        s_stereo: stereo_dec_state::default(),
+        stereo: StereoDecoderState::default(),
         n_channels_api: 0,
         n_channels_internal: 0,
         prev_decode_only_middle: false,
@@ -100,18 +99,18 @@ pub(crate) fn silk_init_decoder() -> silk_decoder {
 /// Reset decoder state without full reinitialization.
 ///
 /// Upstream C: silk/dec_API.c:silk_ResetDecoder
-pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder) {
+pub(crate) fn silk_reset_decoder(dec: &mut Decoder) {
     for ch in dec.channel_state.iter_mut() {
         silk_reset_decoder_state(ch);
     }
-    dec.s_stereo = stereo_dec_state::default();
+    dec.stereo = StereoDecoderState::default();
     dec.prev_decode_only_middle = false;
 }
 
 /// Upstream C: silk/dec_API.c:silk_Decode
 pub(crate) fn silk_decode(
-    dec_state: &mut silk_decoder,
-    dec_control: &mut silk_DecControlStruct,
+    dec_state: &mut Decoder,
+    dec_control: &mut DecoderControl,
     lost_flag: i32,
     new_packet_flag: i32,
     ps_range_dec: &mut EcDec<'_>,
@@ -123,7 +122,7 @@ pub(crate) fn silk_decode(
     let mut _i: i32;
     let mut n: i32;
     let mut decode_only_middle: bool = false;
-    let mut ret: i32 = SILK_NO_ERROR;
+    let mut ret: i32 = NO_ERROR;
     let mut n_samples_out_dec: i32 = 0;
     let mut lbrr_symbol: i32;
     let mut ms_pred_q13: [i32; 2] = [0, 0];
@@ -155,7 +154,7 @@ pub(crate) fn silk_decode(
     let stereo_to_mono: i32 = i32::from(
         dec_control.n_channels_internal == 1
             && ps_dec.n_channels_internal == 2
-            && dec_control.internal_sample_rate == 1000 * (channel_state[0]).fs_k_hz,
+            && dec_control.internal_sample_rate == 1000 * (channel_state[0]).fs_khz,
     );
     if (channel_state[0]).n_frames_decoded == 0 {
         n = 0;
@@ -173,15 +172,15 @@ pub(crate) fn silk_decode(
                 channel_state[n as usize].n_frames_per_packet = 3;
                 channel_state[n as usize].nb_subfr = 4;
             } else {
-                return SILK_DEC_INVALID_FRAME_SIZE;
+                return DEC_INVALID_FRAME_SIZE;
             }
-            let fs_k_hz_dec: i32 = (dec_control.internal_sample_rate >> 10) + 1;
-            if fs_k_hz_dec != 8 && fs_k_hz_dec != 12 && fs_k_hz_dec != 16 {
-                return SILK_DEC_INVALID_SAMPLING_FREQUENCY;
+            let fs_khz_dec: i32 = (dec_control.internal_sample_rate >> 10) + 1;
+            if fs_khz_dec != 8 && fs_khz_dec != 12 && fs_khz_dec != 16 {
+                return DEC_INVALID_SAMPLING_FREQUENCY;
             }
             ret += silk_decoder_set_fs(
                 &mut channel_state[n as usize],
-                fs_k_hz_dec,
+                fs_khz_dec,
                 dec_control.api_sample_rate,
             );
             n += 1;
@@ -191,14 +190,14 @@ pub(crate) fn silk_decode(
         && dec_control.n_channels_internal == 2
         && (ps_dec.n_channels_api == 1 || ps_dec.n_channels_internal == 1)
     {
-        ps_dec.s_stereo.pred_prev_q13.fill(0);
-        ps_dec.s_stereo.s_side.fill(0);
+        ps_dec.stereo.pred_prev_q13.fill(0);
+        ps_dec.stereo.s_side.fill(0);
         channel_state[1].resampler_state = channel_state[0].resampler_state;
     }
     ps_dec.n_channels_api = dec_control.n_channels_api as i32;
     ps_dec.n_channels_internal = dec_control.n_channels_internal;
     if dec_control.api_sample_rate > MAX_API_FS_KHZ * 1000 || dec_control.api_sample_rate < 8000 {
-        ret = SILK_DEC_INVALID_SAMPLING_FREQUENCY;
+        ret = DEC_INVALID_SAMPLING_FREQUENCY;
         return ret;
     }
     if lost_flag != FLAG_PACKET_LOST && (channel_state[0]).n_frames_decoded == 0 {
@@ -221,7 +220,7 @@ pub(crate) fn silk_decode(
                 } else {
                     lbrr_symbol = ec_dec_icdf(
                         ps_range_dec,
-                        SILK_LBRR_FLAGS_ICDF_PTR
+                        LBRR_FLAGS_ICDF_PTR
                             [(channel_state[n as usize].n_frames_per_packet - 2) as usize],
                         8,
                     ) + 1;
@@ -242,9 +241,9 @@ pub(crate) fn silk_decode(
                     if channel_state[n as usize].lbrr_flags[_i as usize] != 0 {
                         let mut pulses: [i16; 320] = [0; 320];
                         if dec_control.n_channels_internal == 2 && n == 0 {
-                            silk_stereo_decode_pred(ps_range_dec, &mut ms_pred_q13);
+                            decode_pred(ps_range_dec, &mut ms_pred_q13);
                             if channel_state[1].lbrr_flags[_i as usize] == 0 {
-                                silk_stereo_decode_mid_only(ps_range_dec, &mut decode_only_middle);
+                                decode_mid_only(ps_range_dec, &mut decode_only_middle);
                             }
                         }
                         let cond_coding: i32 = if _i > 0
@@ -270,7 +269,7 @@ pub(crate) fn silk_decode(
                         }
                         let frame_buffer_length = shell_frames * SHELL_CODEC_FRAME_LENGTH;
 
-                        silk_decode_pulses(
+                        decode_pulses(
                             ps_range_dec,
                             &mut pulses[..frame_buffer_length],
                             i32::from(channel_state[n as usize].indices.signal_type),
@@ -288,20 +287,20 @@ pub(crate) fn silk_decode(
             || lost_flag == FLAG_DECODE_LBRR
                 && channel_state[0].lbrr_flags[channel_state[0].n_frames_decoded as usize] == 1
         {
-            silk_stereo_decode_pred(ps_range_dec, &mut ms_pred_q13);
+            decode_pred(ps_range_dec, &mut ms_pred_q13);
             if lost_flag == FLAG_DECODE_NORMAL
                 && channel_state[1].vad_flags[channel_state[0].n_frames_decoded as usize] == 0
                 || lost_flag == FLAG_DECODE_LBRR
                     && channel_state[1].lbrr_flags[channel_state[0].n_frames_decoded as usize] == 0
             {
-                silk_stereo_decode_mid_only(ps_range_dec, &mut decode_only_middle);
+                decode_mid_only(ps_range_dec, &mut decode_only_middle);
             } else {
                 decode_only_middle = false;
             }
         } else {
             n = 0;
             while n < 2 {
-                ms_pred_q13[n as usize] = i32::from(ps_dec.s_stereo.pred_prev_q13[n as usize]);
+                ms_pred_q13[n as usize] = i32::from(ps_dec.stereo.pred_prev_q13[n as usize]);
                 n += 1;
             }
         }
@@ -340,7 +339,7 @@ pub(crate) fn silk_decode(
                     && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize] == 1,
         )
     };
-    channel_state[0].s_plc.enable_deep_plc = dec_control.enable_deep_plc;
+    channel_state[0].plc.enable_deep_plc = dec_control.enable_deep_plc;
     n = 0;
     while n < dec_control.n_channels_internal {
         if n == 0 || has_side != 0 {
@@ -400,25 +399,24 @@ pub(crate) fn silk_decode(
     if dec_control.n_channels_api == 2 && dec_control.n_channels_internal == 2 {
         let (ch0_slice, ch1_slice) = samples_out1_tmp_storage.split_at_mut(ch1_off);
         silk_stereo_ms_to_lr(
-            &mut ps_dec.s_stereo,
+            &mut ps_dec.stereo,
             &mut ch0_slice[ch0_off..ch0_off + n_samples_out_dec as usize + 2],
             &mut ch1_slice[..n_samples_out_dec as usize + 2],
             &ms_pred_q13,
-            channel_state[0].fs_k_hz as usize,
+            channel_state[0].fs_khz as usize,
             n_samples_out_dec,
         );
     } else {
         // Copy s_mid[0..2] to beginning of channel 0 buffer
-        samples_out1_tmp_storage[ch0_off] = ps_dec.s_stereo.s_mid[0];
-        samples_out1_tmp_storage[ch0_off + 1] = ps_dec.s_stereo.s_mid[1];
+        samples_out1_tmp_storage[ch0_off] = ps_dec.stereo.s_mid[0];
+        samples_out1_tmp_storage[ch0_off + 1] = ps_dec.stereo.s_mid[1];
         // Save last 2 samples back to s_mid
-        ps_dec.s_stereo.s_mid[0] = samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize];
-        ps_dec.s_stereo.s_mid[1] =
-            samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize + 1];
+        ps_dec.stereo.s_mid[0] = samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize];
+        ps_dec.stereo.s_mid[1] = samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize + 1];
     }
 
     *n_samples_out = n_samples_out_dec * dec_control.api_sample_rate
-        / (i32::from(channel_state[0].fs_k_hz as i16) * 1000);
+        / (i32::from(channel_state[0].fs_khz as i16) * 1000);
 
     // Upstream sizes this to `*nSamplesOut`, at most a 20 ms frame at the API rate.
     let mut samples_out2_tmp = [0i16; MAX_FRAME_LENGTH_MS * MAX_API_FS_KHZ as usize];
@@ -551,7 +549,7 @@ pub(crate) fn silk_decode(
     if channel_state[0].prev_signal_type == TYPE_VOICED {
         let mult_tab: [i32; 3] = [6, 4, 3];
         dec_control.prev_pitch_lag =
-            channel_state[0].lag_prev * mult_tab[((channel_state[0].fs_k_hz - 8) >> 2) as usize];
+            channel_state[0].lag_prev * mult_tab[((channel_state[0].fs_khz - 8) >> 2) as usize];
     } else {
         dec_control.prev_pitch_lag = 0;
     }
@@ -573,8 +571,8 @@ mod tests {
     use super::*;
     use crate::{arch::Arch, celt::entdec::ec_dec_init};
 
-    fn baseline_control() -> silk_DecControlStruct {
-        silk_DecControlStruct {
+    fn baseline_control() -> DecoderControl {
+        DecoderControl {
             n_channels_api: 1,
             n_channels_internal: 1,
             api_sample_rate: 16_000,
@@ -593,11 +591,7 @@ mod tests {
         }
     }
 
-    fn decode_once(
-        dec: &mut silk_decoder,
-        ctrl: &mut silk_DecControlStruct,
-        out: &mut [f32],
-    ) -> i32 {
+    fn decode_once(dec: &mut Decoder, ctrl: &mut DecoderControl, out: &mut [f32]) -> i32 {
         let mut bytes = [0u8; 1];
         let mut range_dec = ec_dec_init(&mut bytes);
         let mut n_samples_out = 0;
@@ -637,7 +631,7 @@ mod tests {
         let mut out = [0.0f32; 960];
         ctrl.payload_size_ms = 15;
         let ret = decode_once(&mut dec, &mut ctrl, &mut out);
-        assert_eq!(ret, SILK_DEC_INVALID_FRAME_SIZE);
+        assert_eq!(ret, DEC_INVALID_FRAME_SIZE);
     }
 
     #[test]
@@ -647,6 +641,6 @@ mod tests {
         let mut out = [0.0f32; 960];
         ctrl.internal_sample_rate = 44_100;
         let ret = decode_once(&mut dec, &mut ctrl, &mut out);
-        assert_eq!(ret, SILK_DEC_INVALID_SAMPLING_FREQUENCY);
+        assert_eq!(ret, DEC_INVALID_SAMPLING_FREQUENCY);
     }
 }

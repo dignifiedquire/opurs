@@ -7,18 +7,18 @@ use crate::{
     celt::float_cast::float2int,
     silk::{
         constants::{LTP_ORDER, MAX_SHAPE_LPC_ORDER, TYPE_VOICED},
-        encoder_state::silk_encoder_state,
-        float::encoder_state::silk_encoder_control_FLP,
-        indices::{SILK_LTPSCALES_TABLE_Q14, SideInfoIndices},
-        ltp::silk_quant_ltp_gains,
-        nlsf::{silk_a2nlsf, silk_nlsf2a, silk_process_nlsfs},
-        nsq::{NsqConfig, silk_nsq, silk_nsq_state},
+        encoder_state::CommonEncoderState,
+        float::encoder_state::EncoderFrameParams,
+        indices::{LTP_SCALES_TABLE_Q14, SideInfoIndices},
+        ltp::quant_ltp_gains,
+        nlsf::{a2nlsf, nlsf2a, silk_process_nlsfs},
+        nsq::{NsqConfig, NsqState, silk_nsq},
         nsq_del_dec::silk_nsq_del_dec,
     },
 };
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_A2NLSF_FLP
-pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {
+pub(crate) fn a2nlsf_f32(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {
     let mut _i: i32;
     let mut a_fix_q16: [i32; 16] = [0; 16];
     _i = 0;
@@ -26,7 +26,7 @@ pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32
         a_fix_q16[_i as usize] = float2int(p_ar[_i as usize] * 65536.0f32);
         _i += 1;
     }
-    silk_a2nlsf(
+    a2nlsf(
         &mut nlsf_q15[..lpc_order as usize],
         &mut a_fix_q16,
         lpc_order,
@@ -34,10 +34,10 @@ pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32
 }
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_NLSF2A_FLP
-pub(crate) fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32, arch: Arch) {
+pub(crate) fn nlsf2a_f32(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32, arch: Arch) {
     let mut _i: i32;
     let mut a_fix_q12: [i16; 16] = [0; 16];
-    silk_nlsf2a(
+    nlsf2a(
         &mut a_fix_q12[..lpc_order as usize],
         &nlsf_q15[..lpc_order as usize],
         arch,
@@ -51,7 +51,7 @@ pub(crate) fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_process_NLSFs_FLP
 pub(crate) fn silk_process_nlsfs_flp(
-    ps_enc_c: &mut silk_encoder_state,
+    ps_enc_c: &mut CommonEncoderState,
     pred_coef: &mut [[f32; 16]; 2],
     nlsf_q15: &mut [i16],
     prev_nlsf_q15: &[i16],
@@ -63,7 +63,7 @@ pub(crate) fn silk_process_nlsfs_flp(
     j = 0;
     while j < 2 {
         _i = 0;
-        while _i < ps_enc_c.predict_lpcorder {
+        while _i < ps_enc_c.predict_lpc_order {
             pred_coef[j as usize][_i as usize] =
                 f32::from(pred_coef_q12[j as usize][_i as usize]) * (1.0f32 / 4096.0f32);
             _i += 1;
@@ -75,9 +75,9 @@ pub(crate) fn silk_process_nlsfs_flp(
 /// Upstream C: silk/float/wrappers_FLP.c:silk_NSQ_wrapper_FLP
 pub(crate) fn silk_nsq_wrapper_flp(
     ps_enc_c: &NsqConfig,
-    ps_enc_ctrl: &silk_encoder_control_FLP,
+    ps_enc_ctrl: &EncoderFrameParams,
     ps_indices: &mut SideInfoIndices,
-    ps_nsq: &mut silk_nsq_state,
+    ps_nsq: &mut NsqState,
     pulses: &mut [i8],
     x: &[f32],
 ) {
@@ -86,7 +86,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
     let mut x16: [i16; 320] = [0; 320];
     let mut gains_q16: [i32; 4] = [0; 4];
     let mut pred_coef_q12: [[i16; 16]; 2] = [[0; 16]; 2];
-    let mut ltpcoef_q14: [i16; 20] = [0; 20];
+    let mut ltp_coef_q14: [i16; 20] = [0; 20];
     let mut ar_q13: [i16; 96] = [0; 96];
     let mut lf_shp_q14: [i32; 4] = [0; 4];
 
@@ -95,7 +95,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
     _i = 0;
     while _i < ps_enc_c.nb_subfr as i32 {
         j = 0;
-        while j < ps_enc_c.shaping_lpcorder {
+        while j < ps_enc_c.shaping_lpc_order {
             ar_q13[(_i * MAX_SHAPE_LPC_ORDER + j) as usize] =
                 float2int(ps_enc_ctrl.ar[(_i * MAX_SHAPE_LPC_ORDER + j) as usize] * 8192.0f32)
                     as i16;
@@ -116,13 +116,14 @@ pub(crate) fn silk_nsq_wrapper_flp(
     let lambda_q10: i32 = float2int(ps_enc_ctrl.lambda * 1024.0f32);
     _i = 0;
     while _i < ps_enc_c.nb_subfr as i32 * LTP_ORDER as i32 {
-        ltpcoef_q14[_i as usize] = float2int(ps_enc_ctrl.ltp_coef[_i as usize] * 16384.0f32) as i16;
+        ltp_coef_q14[_i as usize] =
+            float2int(ps_enc_ctrl.ltp_coef[_i as usize] * 16384.0f32) as i16;
         _i += 1;
     }
     j = 0;
     while j < 2 {
         _i = 0;
-        while _i < ps_enc_c.predict_lpcorder {
+        while _i < ps_enc_c.predict_lpc_order {
             pred_coef_q12[j as usize][_i as usize] =
                 float2int(ps_enc_ctrl.pred_coef[j as usize][_i as usize] * 4096.0f32) as i16;
             _i += 1;
@@ -135,7 +136,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
         _i += 1;
     }
     let ltp_scale_q14: i32 = if i32::from(ps_indices.signal_type) == TYPE_VOICED {
-        i32::from(SILK_LTPSCALES_TABLE_Q14[ps_indices.ltp_scale_index as usize])
+        i32::from(LTP_SCALES_TABLE_Q14[ps_indices.ltp_scale_index as usize])
     } else {
         0
     };
@@ -153,7 +154,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
             &x16[..frame_length],
             pulses,
             pred_coef_q12.as_flattened(),
-            &ltpcoef_q14,
+            &ltp_coef_q14,
             &ar_q13,
             &harm_shape_gain_q14,
             &tilt_q14,
@@ -171,7 +172,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
             &x16[..frame_length],
             pulses,
             pred_coef_q12.as_flattened(),
-            &ltpcoef_q14,
+            &ltp_coef_q14,
             &ar_q13,
             &harm_shape_gain_q14,
             &tilt_q14,
@@ -185,12 +186,12 @@ pub(crate) fn silk_nsq_wrapper_flp(
 }
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
-pub(crate) fn silk_quant_ltp_gains_flp(
+pub(crate) fn quant_ltp_gains_f32(
     b: &mut [f32],
     cbk_index: &mut [i8],
     periodicity_index: &mut i8,
     sum_log_gain_q7: &mut i32,
-    pred_gain_d_b: &mut f32,
+    pred_gain_db: &mut f32,
     xx: &[f32],
     x_x: &[f32],
     subfr_len: i32,
@@ -198,7 +199,7 @@ pub(crate) fn silk_quant_ltp_gains_flp(
     arch: Arch,
 ) {
     let mut _i: i32;
-    let mut pred_gain_d_b_q7: i32 = 0;
+    let mut pred_gain_db_q7: i32 = 0;
     let mut b_q14: [i16; 20] = [0; 20];
     let mut xx_q17: [i32; 100] = [0; 100];
     let mut x_x_q17: [i32; 20] = [0; 20];
@@ -212,12 +213,12 @@ pub(crate) fn silk_quant_ltp_gains_flp(
         x_x_q17[_i as usize] = float2int(x_x[_i as usize] * 131072.0f32);
         _i += 1;
     }
-    silk_quant_ltp_gains(
+    quant_ltp_gains(
         &mut b_q14,
         cbk_index,
         periodicity_index,
         sum_log_gain_q7,
-        &mut pred_gain_d_b_q7,
+        &mut pred_gain_db_q7,
         &xx_q17,
         &x_x_q17,
         subfr_len,
@@ -229,5 +230,5 @@ pub(crate) fn silk_quant_ltp_gains_flp(
         b[_i as usize] = f32::from(b_q14[_i as usize]) * (1.0f32 / 16384.0f32);
         _i += 1;
     }
-    *pred_gain_d_b = pred_gain_d_b_q7 as f32 * (1.0f32 / 128.0f32);
+    *pred_gain_db = pred_gain_db_q7 as f32 * (1.0f32 / 128.0f32);
 }

@@ -11,31 +11,32 @@ use std::cmp;
 use crate::silk::{
     constants::MAX_PREDICTION_POWER_GAIN,
     fixed_point::{
-        SILK_FIX_CONST, SILK_MAX_ORDER_LPC, silk_clz32, silk_inverse32_varq, silk_rshift_round,
-        silk_rshift_round64, silk_sat16, silk_smmul, silk_smulww,
+        MAX_FILTER_ORDER, clz32, fix_const, inverse32_varq, rshift_round, rshift_round64, sat16,
+        smmul, smulww,
     },
 };
 
 const QA: i32 = 24;
-const A_LIMIT: i32 = SILK_FIX_CONST!(0.99975, QA);
+const A_LIMIT: i32 = fix_const!(0.99975, QA);
 
+/// Upstream C: silk/LPC_inv_pred_gain.c:MUL32_FRAC_Q
 fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
-    silk_rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
+    rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
 ///
 /// Compute inverse of LPC prediction gain, and test if LPC coefficients are stable (all poles within unit circle)
 ///
 /// ```text
-///                              O   Returns inverse prediction gain in energy domain, Q30
-/// a_qa[ SILK_MAX_ORDER_LPC ]   I   Prediction coefficients
-/// order                        I   Prediction order
+///                            O   Returns inverse prediction gain in energy domain, Q30
+/// a_qa[ MAX_FILTER_ORDER ]   I   Prediction coefficients
+/// order                      I   Prediction order
 /// ```
 /// Upstream C: silk/LPC_inv_pred_gain.c:LPC_inverse_pred_gain_QA_c
-fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
+fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
     let order = a_qa.len();
 
-    let mut inv_gain_q30 = SILK_FIX_CONST!(1.0, 30);
+    let mut inv_gain_q30 = fix_const!(1.0, 30);
     let mut k = order - 1;
     while k > 0 {
         /* Check for stability */
@@ -47,25 +48,25 @@ fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
         let rc_q31 = -(a_qa[k] << (31 - QA));
 
         /* rc_mult1_q30 range: [ 1 : 2^30 ] */
-        let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - silk_smmul(rc_q31, rc_q31);
+        let rc_mult1_q30 = fix_const!(1.0, 30) - smmul(rc_q31, rc_q31);
 
         /* Update inverse gain */
         /* inv_gain_q30 range: [ 0 : 2^30 ] */
-        inv_gain_q30 = silk_smmul(inv_gain_q30, rc_mult1_q30) << 2;
-        if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
+        inv_gain_q30 = smmul(inv_gain_q30, rc_mult1_q30) << 2;
+        if inv_gain_q30 < fix_const!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
             return 0;
         }
 
         /* rc_mult2 range: [ 2^30 : i32::MAX ] */
-        let mult2_q = 32 - silk_clz32(rc_mult1_q30.abs());
-        let rc_mult2 = silk_inverse32_varq(rc_mult1_q30, mult2_q + 30);
+        let mult2_q = 32 - clz32(rc_mult1_q30.abs());
+        let rc_mult2 = inverse32_varq(rc_mult1_q30, mult2_q + 30);
 
         /* Update AR coefficient */
         let mut n = 0;
         while n < k.div_ceil(2) {
             let tmp1 = a_qa[n];
             let tmp2 = a_qa[k - n - 1];
-            let tmp64 = silk_rshift_round64(
+            let tmp64 = rshift_round64(
                 i64::from(tmp1.saturating_sub(mul32_frac_q(tmp2, rc_q31, 31)))
                     * i64::from(rc_mult2),
                 mult2_q,
@@ -75,7 +76,7 @@ fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
                 return 0;
             }
             a_qa[n] = tmp64 as i32;
-            let tmp64 = silk_rshift_round64(
+            let tmp64 = rshift_round64(
                 i64::from(tmp2.saturating_sub(mul32_frac_q(tmp1, rc_q31, 31)))
                     * i64::from(rc_mult2),
                 mult2_q,
@@ -99,12 +100,12 @@ fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
     let rc_q31 = -(a_qa[0] << (31 - QA));
 
     /* Range: [ 1 : 2^30 ] */
-    let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - silk_smmul(rc_q31, rc_q31);
+    let rc_mult1_q30 = fix_const!(1.0, 30) - smmul(rc_q31, rc_q31);
 
     /* Update inverse gain */
     /* Range: [ 0 : 2^30 ] */
-    let inv_gain_q30 = silk_smmul(inv_gain_q30, rc_mult1_q30) << 2;
-    if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
+    let inv_gain_q30 = smmul(inv_gain_q30, rc_mult1_q30) << 2;
+    if inv_gain_q30 < fix_const!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
         0
     } else {
         inv_gain_q30
@@ -122,8 +123,8 @@ fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
 /// Upstream C: silk/LPC_inv_pred_gain.c:silk_LPC_inverse_pred_gain_c
 #[inline]
 #[must_use]
-pub fn silk_lpc_inverse_pred_gain_c(a_q12: &[i16]) -> i32 {
-    let mut atmp_qa: [i32; SILK_MAX_ORDER_LPC] = [0; 24];
+pub fn lpc_inverse_pred_gain_scalar(a_q12: &[i16]) -> i32 {
+    let mut atmp_qa: [i32; MAX_FILTER_ORDER] = [0; 24];
     let mut dc_resp: i32 = 0;
 
     let atmp_qa = &mut atmp_qa[..a_q12.len()];
@@ -139,7 +140,7 @@ pub fn silk_lpc_inverse_pred_gain_c(a_q12: &[i16]) -> i32 {
     if dc_resp >= 4096 {
         return 0;
     }
-    lpc_inverse_pred_gain_qa_c(atmp_qa)
+    lpc_inverse_pred_gain_qa_scalar(atmp_qa)
 }
 
 ///
@@ -158,7 +159,7 @@ pub fn silk_lpc_inverse_pred_gain_c(a_q12: &[i16]) -> i32 {
 /// ```
 /// Upstream C: silk/LPC_analysis_filter.c:silk_LPC_analysis_filter
 #[inline]
-pub fn silk_lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
+pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
     let len = input.len();
     let d = b.len();
 
@@ -168,7 +169,7 @@ pub fn silk_lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
     assert_eq!(out.len(), len);
 
     /* The oldest input sample of each window comes first, and so must its coefficient */
-    let mut b_oldest_first = [0i16; SILK_MAX_ORDER_LPC];
+    let mut b_oldest_first = [0i16; MAX_FILTER_ORDER];
     let b_oldest_first = &mut b_oldest_first[..d];
     for (reversed, &b) in b_oldest_first.iter_mut().zip(b.iter().rev()) {
         *reversed = b;
@@ -185,10 +186,10 @@ pub fn silk_lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
         out32_q12 = (i32::from(window[d]) << 12).wrapping_sub(out32_q12);
 
         /* Scale to Q0 */
-        let out32 = silk_rshift_round(out32_q12, 12);
+        let out32 = rshift_round(out32_q12, 12);
 
         /* Saturate output */
-        *out = silk_sat16(out32) as i16;
+        *out = sat16(out32) as i16;
     }
 
     /* Set first d output samples to zero */
@@ -207,7 +208,7 @@ pub fn silk_lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
 /// ```
 /// Upstream C: silk/LPC_fit.c:silk_LPC_fit
 #[inline]
-pub(crate) fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
+pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
     let d = a_qout.len();
     assert_eq!(a_qin.len(), d);
 
@@ -226,14 +227,14 @@ pub(crate) fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin
             }
             k += 1;
         }
-        maxabs = silk_rshift_round(maxabs, qin - qout);
+        maxabs = rshift_round(maxabs, qin - qout);
 
         if maxabs > i32::from(i16::MAX) {
             /* Reduce magnitude of prediction coefficients */
             maxabs = cmp::min(maxabs, 163838); /* ( i32::MAX >> 14 ) + i16::MAX = 163838 */
-            let chirp_q16 = SILK_FIX_CONST!(0.999f64, 16)
+            let chirp_q16 = fix_const!(0.999f64, 16)
                 - ((maxabs - i32::from(i16::MAX)) << 14) / ((maxabs * (idx as i32 + 1)) >> 2);
-            silk_bwexpander_32(a_qin, chirp_q16);
+            bwexpander_32(a_qin, chirp_q16);
         } else {
             break;
         }
@@ -244,12 +245,12 @@ pub(crate) fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin
     if _i == 10 {
         /* Reached the last iteration, clip the coefficients */
         for (out, input) in a_qout.iter_mut().zip(a_qin.iter_mut()) {
-            *out = silk_sat16(silk_rshift_round(*input, qin - qout)) as i16;
+            *out = sat16(rshift_round(*input, qin - qout)) as i16;
             *input = i32::from(*out) << (qin - qout);
         }
     } else {
         for (out, input) in a_qout.iter_mut().zip(a_qin.iter()) {
-            *out = silk_rshift_round(*input, qin - qout) as i16;
+            *out = rshift_round(*input, qin - qout) as i16;
         }
     };
 }
@@ -261,19 +262,19 @@ pub(crate) fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin
 /// `d`:         I    number of parameters in the AR filter
 /// `chirp_q16`: I    chirp factor (typically in the range 0 to 1)
 /// Upstream C: silk/bwexpander.c:silk_bwexpander
-pub(crate) fn silk_bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
+pub(crate) fn bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     let d = ar.len();
 
     let chirp_minus_one_q16: i32 = chirp_q16 - 65536;
 
-    /* NB: Dont use silk_smulwb, instead of silk_rshift_round( silk_MUL(), 16 ), below.  */
-    /* Bias in silk_smulwb can lead to unstable filters                                */
+    /* NB: Dont use smulwb, instead of rshift_round( silk_MUL(), 16 ), below.  */
+    /* Bias in smulwb can lead to unstable filters                                */
     for a in ar[..d - 1].iter_mut() {
-        *a = silk_rshift_round(chirp_q16 * i32::from(*a), 16) as i16;
-        chirp_q16 += silk_rshift_round(chirp_q16 * chirp_minus_one_q16, 16);
+        *a = rshift_round(chirp_q16 * i32::from(*a), 16) as i16;
+        chirp_q16 += rshift_round(chirp_q16 * chirp_minus_one_q16, 16);
     }
 
-    ar[d - 1] = silk_rshift_round(chirp_q16 * i32::from(ar[d - 1]), 16) as i16;
+    ar[d - 1] = rshift_round(chirp_q16 * i32::from(ar[d - 1]), 16) as i16;
 }
 
 ///
@@ -285,15 +286,15 @@ pub(crate) fn silk_bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
 /// chirp_q16   I     Chirp factor in Q16
 /// ```
 /// Upstream C: silk/bwexpander_32.c:silk_bwexpander_32
-pub(crate) fn silk_bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
+pub(crate) fn bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
     let d = ar.len();
 
     let chirp_minus_one_q16: i32 = chirp_q16 - 65536;
 
     for ar in ar.iter_mut().take(d - 1) {
-        *ar = silk_smulww(chirp_q16, *ar);
-        chirp_q16 += silk_rshift_round(chirp_q16 * chirp_minus_one_q16, 16);
+        *ar = smulww(chirp_q16, *ar);
+        chirp_q16 += rshift_round(chirp_q16 * chirp_minus_one_q16, 16);
     }
 
-    ar[d - 1] = silk_smulww(chirp_q16, ar[d - 1]);
+    ar[d - 1] = smulww(chirp_q16, ar[d - 1]);
 }

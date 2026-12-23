@@ -25,7 +25,7 @@ use crate::{
         },
         weights::WeightArray,
     },
-    silk::decoder_state::{silk_decoder_control, silk_decoder_state},
+    silk::decoder_state::{DecoderFrameParams, DecoderState},
 };
 
 pub(crate) mod bbwenet;
@@ -128,15 +128,15 @@ impl OsceModel {
     /// Upstream C: dnn/osce.c:osce_enhance_frame
     pub(crate) fn enhance_frame(
         &self,
-        ps_dec: &mut silk_decoder_state,
-        ps_dec_ctrl: &silk_decoder_control,
+        ps_dec: &mut DecoderState,
+        ps_dec_ctrl: &DecoderFrameParams,
         xq: &mut [i16],
         num_bits: i32,
         scratch: &mut [f32],
         arch: Arch,
     ) {
         // Enhancement only implemented for 20 ms frame at 16kHz
-        if ps_dec.fs_k_hz != 16 || ps_dec.nb_subfr != 4 {
+        if ps_dec.fs_khz != 16 || ps_dec.nb_subfr != 4 {
             let method = ps_dec.osce.method;
             ps_dec.osce.reset(method);
             return;
@@ -156,7 +156,7 @@ impl OsceModel {
             i32::from(ps_dec.indices.signal_type),
             &pred_coef_refs,
             &ps_dec_ctrl.pitch_l,
-            &ps_dec_ctrl.ltpcoef_q14,
+            &ps_dec_ctrl.ltp_coef_q14,
             &ps_dec_ctrl.gains_q16,
             xq,
             num_bits,

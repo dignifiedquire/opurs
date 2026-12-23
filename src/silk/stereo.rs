@@ -19,31 +19,31 @@ use crate::{
             LA_SHAPE_MS, MAX_FRAME_LENGTH, STEREO_INTERP_LEN_MS, STEREO_QUANT_SUB_STEPS,
             STEREO_QUANT_TAB_SIZE,
         },
-        energy::{silk_inner_prod_aligned_scale, silk_sum_sqr_shift},
+        energy::{inner_prod_aligned_scale, sum_sqr_shift},
         fixed_point::{
-            SILK_FIX_CONST, silk_div32_varq, silk_rshift_round, silk_sat16, silk_smlawb,
-            silk_smulbb, silk_smulwb, silk_sqrt_approx,
+            div32_varq, fix_const, rshift_round, sat16, smlawb, smulbb, smulwb, sqrt_approx,
         },
     },
 };
 
-const SILK_STEREO_PRED_QUANT_Q13: [i16; 16] = [
+const STEREO_PRED_QUANT_Q13: [i16; 16] = [
     -13732, -10050, -8266, -7526, -6500, -5000, -2950, -820, 820, 2950, 5000, 6500, 7526, 8266,
     10050, 13732,
 ];
 
-const SILK_STEREO_PRED_JOINT_ICDF: [u8; 25] = [
+const STEREO_PRED_JOINT_ICDF: [u8; 25] = [
     249, 247, 246, 245, 244, 234, 210, 202, 201, 200, 197, 174, 82, 59, 56, 55, 54, 46, 22, 12, 11,
     10, 9, 7, 0,
 ];
 
-const SILK_STEREO_ONLY_CODE_MID_ICDF: [u8; 2] = [64, 0];
-const SILK_UNIFORM3_ICDF: [u8; 3] = [171, 85, 0];
-const SILK_UNIFORM5_ICDF: [u8; 5] = [205, 154, 102, 51, 0];
+const STEREO_ONLY_CODE_MID_ICDF: [u8; 2] = [64, 0];
+const UNIFORM3_ICDF: [u8; 3] = [171, 85, 0];
+const UNIFORM5_ICDF: [u8; 5] = [205, 154, 102, 51, 0];
 
+/// Upstream C: silk/structs.h:stereo_enc_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct stereo_enc_state {
+pub(crate) struct StereoEncoderState {
     pub pred_prev_q13: [i16; 2],
     #[debug(skip)]
     pub s_mid: [i16; 2],
@@ -57,9 +57,10 @@ pub(crate) struct stereo_enc_state {
     pub mid_only_flags: [i8; 3],
 }
 
+/// Upstream C: silk/structs.h:stereo_dec_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
-pub(crate) struct stereo_dec_state {
+pub(crate) struct StereoDecoderState {
     pub pred_prev_q13: [i16; 2],
     #[debug(skip)]
     pub s_mid: [i16; 2],
@@ -74,7 +75,7 @@ pub(crate) struct stereo_dec_state {
 /// Upstream C: silk/stereo_LR_to_MS.c:silk_stereo_LR_to_MS
 #[inline(never)] // Out of line, as in C, so mono encodes do not carry its buffers.
 pub(crate) fn silk_stereo_lr_to_ms(
-    state: &mut stereo_enc_state,
+    state: &mut StereoEncoderState,
     x1: &mut [i16],
     x2: &mut [i16],
     frame_idx: usize,
@@ -82,7 +83,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     mut total_rate_bps: i32,
     prev_speech_act_q8: i32,
     to_mono: i32,
-    fs_k_hz: i32,
+    fs_khz: i32,
     frame_length: i32,
 ) {
     let mut n: i32;
@@ -164,7 +165,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
         hp_side[n as usize] = (i32::from(side[(n + 1) as usize]) - sum) as i16;
         n += 1;
     }
-    let is10ms_frame: i32 = i32::from(frame_length == 10 * fs_k_hz);
+    let is10ms_frame: i32 = i32::from(frame_length == 10 * fs_khz);
     smooth_coef_q16 = if is10ms_frame != 0 {
         (0.01f64 / 2_f64 * f64::from((1) << 16) + 0.5f64) as i32
     } else {
@@ -174,7 +175,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
         ((i64::from(i32::from(prev_speech_act_q8 as i16) * i32::from(prev_speech_act_q8 as i16))
             * i64::from(smooth_coef_q16 as i16))
             >> 16) as i32;
-    pred_q13[0_usize] = silk_stereo_find_predictor(
+    pred_q13[0_usize] = find_predictor(
         &mut lp_ratio_q14,
         lp_mid,
         lp_side,
@@ -182,7 +183,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
         frame_length,
         smooth_coef_q16,
     );
-    pred_q13[1_usize] = silk_stereo_find_predictor(
+    pred_q13[1_usize] = find_predictor(
         &mut hp_ratio_q14,
         hp_mid,
         hp_side,
@@ -200,9 +201,9 @@ pub(crate) fn silk_stereo_lr_to_ms(
     if total_rate_bps < 1 {
         total_rate_bps = 1;
     }
-    let min_mid_rate_bps: i32 = 2000 + i32::from(fs_k_hz as i16) * 600;
+    let min_mid_rate_bps: i32 = 2000 + i32::from(fs_khz as i16) * 600;
     let frac_3_q16: i32 = 3 * frac_q16;
-    mid_side_rates_bps[0] = silk_div32_varq(
+    mid_side_rates_bps[0] = div32_varq(
         total_rate_bps,
         ((i64::from(8 + 5) * ((1) << 16)) as f64 + 0.5f64) as i32 + frac_3_q16,
         16 + 3,
@@ -210,7 +211,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     if mid_side_rates_bps[0] < min_mid_rate_bps {
         mid_side_rates_bps[0] = min_mid_rate_bps;
         mid_side_rates_bps[1] = total_rate_bps - mid_side_rates_bps[0];
-        width_q14 = silk_div32_varq(
+        width_q14 = div32_varq(
             ((mid_side_rates_bps[1] as u32) << 1) as i32 - min_mid_rate_bps,
             ((i64::from((f64::from((1) << 16) + 0.5f64) as i32 + frac_3_q16)
                 * i64::from(min_mid_rate_bps as i16))
@@ -245,7 +246,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
         width_q14 = 0;
         pred_q13[0_usize] = 0;
         pred_q13[1_usize] = 0;
-        silk_stereo_quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
+        quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
     } else if i32::from(state.width_prev_q14) == 0
         && (8 * total_rate_bps < 13 * min_mid_rate_bps
             || (((i64::from(frac_q16) * i64::from(state.smth_width_q14)) >> 16) as i32)
@@ -255,7 +256,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
             (i32::from(state.smth_width_q14) * i32::from(pred_q13[0_usize] as i16)) >> 14;
         pred_q13[1_usize] =
             (i32::from(state.smth_width_q14) * i32::from(pred_q13[1_usize] as i16)) >> 14;
-        silk_stereo_quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
+        quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
         width_q14 = 0;
         pred_q13[0_usize] = 0;
         pred_q13[1_usize] = 0;
@@ -271,26 +272,26 @@ pub(crate) fn silk_stereo_lr_to_ms(
             (i32::from(state.smth_width_q14) * i32::from(pred_q13[0_usize] as i16)) >> 14;
         pred_q13[1_usize] =
             (i32::from(state.smth_width_q14) * i32::from(pred_q13[1_usize] as i16)) >> 14;
-        silk_stereo_quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
+        quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
         width_q14 = 0;
         pred_q13[0_usize] = 0;
         pred_q13[1_usize] = 0;
     } else if i32::from(state.smth_width_q14) > (0.95f64 * f64::from((1) << 14) + 0.5f64) as i32 {
-        silk_stereo_quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
+        quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
         width_q14 = (f64::from((1) << 14) + 0.5f64) as i32;
     } else {
         pred_q13[0_usize] =
             (i32::from(state.smth_width_q14) * i32::from(pred_q13[0_usize] as i16)) >> 14;
         pred_q13[1_usize] =
             (i32::from(state.smth_width_q14) * i32::from(pred_q13[1_usize] as i16)) >> 14;
-        silk_stereo_quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
+        quant_pred(&mut pred_q13, &mut state.pred_ix[frame_idx]);
         width_q14 = i32::from(state.smth_width_q14);
     }
     if i32::from(state.mid_only_flags[frame_idx]) == 1 {
         state.silent_side_len = (i32::from(state.silent_side_len)
-            + (frame_length - STEREO_INTERP_LEN_MS as i32 * fs_k_hz))
+            + (frame_length - STEREO_INTERP_LEN_MS as i32 * fs_khz))
             as i16;
-        if i32::from(state.silent_side_len) < LA_SHAPE_MS * fs_k_hz {
+        if i32::from(state.silent_side_len) < LA_SHAPE_MS * fs_khz {
             state.mid_only_flags[frame_idx] = 0;
         } else {
             state.silent_side_len = 10000;
@@ -305,7 +306,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     pred0_q13 = -i32::from(state.pred_prev_q13[0_usize]);
     pred1_q13 = -i32::from(state.pred_prev_q13[1_usize]);
     w_q24 = ((state.width_prev_q14 as u32) << 10) as i32;
-    let denom_q16: i32 = ((1) << 16) / (8 * fs_k_hz);
+    let denom_q16: i32 = ((1) << 16) / (8 * fs_khz);
     let delta0_q13: i32 =
         -((((i32::from((pred_q13[0_usize] - i32::from(state.pred_prev_q13[0_usize])) as i16)
             * i32::from(denom_q16 as i16))
@@ -326,7 +327,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     // Interpolation loop: reconstruct x2 (side channel) from mid and side
     // mid = x1 (in-place), x2 is overwritten with the reconstructed side signal
     n = 0;
-    while n < STEREO_INTERP_LEN_MS as i32 * fs_k_hz {
+    while n < STEREO_INTERP_LEN_MS as i32 * fs_khz {
         pred0_q13 += delta0_q13;
         pred1_q13 += delta1_q13;
         w_q24 += deltaw_q24;
@@ -372,7 +373,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     pred0_q13 = -pred_q13[0_usize];
     pred1_q13 = -pred_q13[1_usize];
     w_q24 = ((width_q14 as u32) << 10) as i32;
-    n = STEREO_INTERP_LEN_MS as i32 * fs_k_hz;
+    n = STEREO_INTERP_LEN_MS as i32 * fs_khz;
     while n < frame_length {
         sum = (((i32::from(x1[n as usize])
             + i32::from(x1[(n + 2) as usize])
@@ -400,23 +401,23 @@ pub(crate) fn silk_stereo_lr_to_ms(
 /// x1[]           I/O   Left input signal, becomes mid signal
 /// x2[]           I/O   Right input signal, becomes side signal
 /// pred_q13[]     I     Predictors
-/// fs_k_hz         I     Samples rate (kHz)
+/// fs_khz         I     Samples rate (kHz)
 /// frame_length   I     Number of samples
 /// ```
 /// Upstream C: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
 pub(crate) fn silk_stereo_ms_to_lr(
-    state: &mut stereo_dec_state,
+    state: &mut StereoDecoderState,
     x1: &mut [i16],
     x2: &mut [i16],
     pred_q13: &[i32; 2],
-    fs_k_hz: usize,
+    fs_khz: usize,
     frame_length: i32,
 ) {
     let frame_length = frame_length as usize;
 
     assert_eq!(x1.len(), x2.len());
     assert_eq!(x1.len(), frame_length + 2);
-    assert!(STEREO_INTERP_LEN_MS * fs_k_hz <= frame_length);
+    assert!(STEREO_INTERP_LEN_MS * fs_khz <= frame_length);
 
     /* Buffering */
     x1[..2].copy_from_slice(&state.s_mid);
@@ -428,23 +429,23 @@ pub(crate) fn silk_stereo_ms_to_lr(
     /* Interpolate predictors and add prediction to side channel */
     let mut pred0_q13 = i32::from(state.pred_prev_q13[0]);
     let mut pred1_q13 = i32::from(state.pred_prev_q13[1]);
-    let denom_q16 = ((1) << 16) / (8 * fs_k_hz) as i32;
-    let delta0_q13 = silk_rshift_round(
-        silk_smulbb(pred_q13[0] - i32::from(state.pred_prev_q13[0]), denom_q16),
+    let denom_q16 = ((1) << 16) / (8 * fs_khz) as i32;
+    let delta0_q13 = rshift_round(
+        smulbb(pred_q13[0] - i32::from(state.pred_prev_q13[0]), denom_q16),
         16,
     );
-    let delta1_q13 = silk_rshift_round(
-        silk_smulbb(pred_q13[1] - i32::from(state.pred_prev_q13[1]), denom_q16),
+    let delta1_q13 = rshift_round(
+        smulbb(pred_q13[1] - i32::from(state.pred_prev_q13[1]), denom_q16),
         16,
     );
 
     let predict_side = |side: &mut i16, mid: &[i16], pred0_q13: i32, pred1_q13: i32| {
         let sum = (i32::from(mid[0]) + i32::from(mid[2]) + (i32::from(mid[1]) << 1)) << 9; /* Q11 */
-        let sum = silk_smlawb(i32::from(*side) << 8, sum, pred0_q13); /* Q8  */
-        let sum = silk_smlawb(sum, i32::from(mid[1]) << 11, pred1_q13); /* Q8  */
-        *side = silk_sat16(silk_rshift_round(sum, 8)) as i16;
+        let sum = smlawb(i32::from(*side) << 8, sum, pred0_q13); /* Q8  */
+        let sum = smlawb(sum, i32::from(mid[1]) << 11, pred1_q13); /* Q8  */
+        *side = sat16(rshift_round(sum, 8)) as i16;
     };
-    let interp_length = STEREO_INTERP_LEN_MS * fs_k_hz;
+    let interp_length = STEREO_INTERP_LEN_MS * fs_khz;
     let (interp_side, side) = x2[1..=frame_length].split_at_mut(interp_length);
     for (side, mid) in interp_side.iter_mut().zip(x1.windows(3)) {
         pred0_q13 += delta0_q13;
@@ -466,7 +467,7 @@ pub(crate) fn silk_stereo_ms_to_lr(
 }
 
 /// Upstream C: silk/stereo_find_predictor.c:silk_stereo_find_predictor
-fn silk_stereo_find_predictor(
+fn find_predictor(
     ratio_q14: &mut i32,
     x: &[i16],
     y: &[i16],
@@ -482,32 +483,32 @@ fn silk_stereo_find_predictor(
 
     let mut pred_q13: i32;
 
-    silk_sum_sqr_shift(&mut nrgx, &mut scale1, &x[..length as usize]);
-    silk_sum_sqr_shift(&mut nrgy, &mut scale2, &y[..length as usize]);
+    sum_sqr_shift(&mut nrgx, &mut scale1, &x[..length as usize]);
+    sum_sqr_shift(&mut nrgy, &mut scale2, &y[..length as usize]);
     scale = scale1.max(scale2);
     scale = scale + (scale & 1);
     nrgy >>= scale - scale2;
     nrgx >>= scale - scale1;
     nrgx = nrgx.max(1);
     let corr: i32 =
-        silk_inner_prod_aligned_scale(&x[..length as usize], &y[..length as usize], scale, length);
-    pred_q13 = silk_div32_varq(corr, nrgx, 13);
+        inner_prod_aligned_scale(&x[..length as usize], &y[..length as usize], scale, length);
+    pred_q13 = div32_varq(corr, nrgx, 13);
     pred_q13 = pred_q13.clamp(-((1) << 14), (1) << 14);
     let pred2_q10: i32 = ((i64::from(pred_q13) * i64::from(pred_q13 as i16)) >> 16) as i32;
     smooth_coef_q16 = smooth_coef_q16.max(if pred2_q10 > 0 { pred2_q10 } else { -pred2_q10 });
     scale >>= 1;
     mid_res_amp_q0[0] = (i64::from(mid_res_amp_q0[0])
-        + ((i64::from(((silk_sqrt_approx(nrgx) as u32) << scale) as i32 - mid_res_amp_q0[0])
+        + ((i64::from(((sqrt_approx(nrgx) as u32) << scale) as i32 - mid_res_amp_q0[0])
             * i64::from(smooth_coef_q16 as i16))
             >> 16)) as i32;
     nrgy -=
         ((((i64::from(corr) * i64::from(pred_q13 as i16)) >> 16) as i32 as u32) << (3 + 1)) as i32;
     nrgy += ((((i64::from(nrgx) * i64::from(pred2_q10 as i16)) >> 16) as i32 as u32) << 6) as i32;
     mid_res_amp_q0[1] = (i64::from(mid_res_amp_q0[1])
-        + ((i64::from(((silk_sqrt_approx(nrgy) as u32) << scale) as i32 - mid_res_amp_q0[1])
+        + ((i64::from(((sqrt_approx(nrgy) as u32) << scale) as i32 - mid_res_amp_q0[1])
             * i64::from(smooth_coef_q16 as i16))
             >> 16)) as i32;
-    *ratio_q14 = silk_div32_varq(
+    *ratio_q14 = div32_varq(
         mid_res_amp_q0[1],
         if mid_res_amp_q0[0] > 1 {
             mid_res_amp_q0[0]
@@ -521,7 +522,7 @@ fn silk_stereo_find_predictor(
 }
 
 /// Upstream C: silk/stereo_quant_pred.c:silk_stereo_quant_pred
-fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
+fn quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
     let mut _i: i32;
     let mut j: i32;
     let mut n: i32;
@@ -536,11 +537,10 @@ fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
         err_min_q13 = i32::MAX;
         _i = 0;
         's_18: while _i < STEREO_QUANT_TAB_SIZE - 1 {
-            low_q13 = i32::from(SILK_STEREO_PRED_QUANT_Q13[_i as usize]);
-            step_q13 =
-                ((i64::from(i32::from(SILK_STEREO_PRED_QUANT_Q13[(_i + 1) as usize]) - low_q13)
-                    * i64::from((0.5f64 / 5_f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
-                    >> 16) as i32;
+            low_q13 = i32::from(STEREO_PRED_QUANT_Q13[_i as usize]);
+            step_q13 = ((i64::from(i32::from(STEREO_PRED_QUANT_Q13[(_i + 1) as usize]) - low_q13)
+                * i64::from((0.5f64 / 5_f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
+                >> 16) as i32;
             j = 0;
             while j < STEREO_QUANT_SUB_STEPS {
                 lvl_q13 = low_q13 + i32::from(step_q13 as i16) * i32::from((2 * j + 1) as i16);
@@ -570,11 +570,11 @@ fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
 }
 
 /// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_pred
-pub(crate) fn silk_stereo_encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3]]) {
+pub(crate) fn encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3]]) {
     let mut n: i32;
     n = 5 * i32::from(ix[0][2_usize]) + i32::from(ix[1][2_usize]);
     debug_assert!(n < 25);
-    ec_enc_icdf(ps_range_enc, n, &SILK_STEREO_PRED_JOINT_ICDF, 8);
+    ec_enc_icdf(ps_range_enc, n, &STEREO_PRED_JOINT_ICDF, 8);
     n = 0;
     while n < 2 {
         debug_assert!(i32::from(ix[n as usize][0_usize]) < 3);
@@ -582,13 +582,13 @@ pub(crate) fn silk_stereo_encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3
         ec_enc_icdf(
             ps_range_enc,
             i32::from(ix[n as usize][0_usize]),
-            &SILK_UNIFORM3_ICDF,
+            &UNIFORM3_ICDF,
             8,
         );
         ec_enc_icdf(
             ps_range_enc,
             i32::from(ix[n as usize][1_usize]),
-            &SILK_UNIFORM5_ICDF,
+            &UNIFORM5_ICDF,
             8,
         );
         n += 1;
@@ -596,11 +596,11 @@ pub(crate) fn silk_stereo_encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3
 }
 
 /// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
-pub(crate) fn silk_stereo_encode_mid_only(ps_range_enc: &mut EcEnc<'_>, mid_only_flag: i8) {
+pub(crate) fn encode_mid_only(ps_range_enc: &mut EcEnc<'_>, mid_only_flag: i8) {
     ec_enc_icdf(
         ps_range_enc,
         i32::from(mid_only_flag),
-        &SILK_STEREO_ONLY_CODE_MID_ICDF,
+        &STEREO_ONLY_CODE_MID_ICDF,
         8,
     );
 }
@@ -611,8 +611,10 @@ pub(crate) fn silk_stereo_encode_mid_only(ps_range_enc: &mut EcEnc<'_>, mid_only
 /// ps_range_dec    I/O   Compressor data structure
 /// pred_q13[]    O     Predictors
 /// ```
-pub(crate) fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &mut [i32; 2]) {
-    let n = ec_dec_icdf(ps_range_dec, &SILK_STEREO_PRED_JOINT_ICDF, 8) as usize;
+///
+/// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_pred
+pub(crate) fn decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &mut [i32; 2]) {
+    let n = ec_dec_icdf(ps_range_dec, &STEREO_PRED_JOINT_ICDF, 8) as usize;
 
     let mut ix: [[usize; 3]; 2] = [[0; 3]; 2];
     ix[0][2] = n / 5;
@@ -621,8 +623,8 @@ pub(crate) fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &m
     /* Entropy decoding */
     let mut n = 0;
     while n < 2 {
-        ix[n][0] = ec_dec_icdf(ps_range_dec, &SILK_UNIFORM3_ICDF, 8) as usize;
-        ix[n][1] = ec_dec_icdf(ps_range_dec, &SILK_UNIFORM5_ICDF, 8) as usize;
+        ix[n][0] = ec_dec_icdf(ps_range_dec, &UNIFORM3_ICDF, 8) as usize;
+        ix[n][1] = ec_dec_icdf(ps_range_dec, &UNIFORM5_ICDF, 8) as usize;
         n += 1;
     }
 
@@ -630,10 +632,10 @@ pub(crate) fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &m
     let mut n = 0;
     while n < 2 {
         ix[n][0] += 3 * ix[n][2];
-        let low_q13 = i32::from(SILK_STEREO_PRED_QUANT_Q13[ix[n][0]]);
-        let step_q13 = silk_smulwb(
-            i32::from(SILK_STEREO_PRED_QUANT_Q13[ix[n][0] + 1]) - low_q13,
-            SILK_FIX_CONST!(0.5 / f64::from(STEREO_QUANT_SUB_STEPS), 16),
+        let low_q13 = i32::from(STEREO_PRED_QUANT_Q13[ix[n][0]]);
+        let step_q13 = smulwb(
+            i32::from(STEREO_PRED_QUANT_Q13[ix[n][0] + 1]) - low_q13,
+            fix_const!(0.5 / f64::from(STEREO_QUANT_SUB_STEPS), 16),
         );
 
         pred_q13[n] = low_q13 + i32::from(step_q13 as i16) * i32::from((2 * ix[n][1] + 1) as i16);
@@ -650,10 +652,9 @@ pub(crate) fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &m
 /// ps_range_dec        I/O   Compressor data structure
 /// decode_only_mid   O     Flag that only mid channel has been coded
 /// ```
-pub(crate) fn silk_stereo_decode_mid_only(
-    ps_range_dec: &mut EcDec<'_>,
-    decode_only_mid: &mut bool,
-) {
+///
+/// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_mid_only
+pub(crate) fn decode_mid_only(ps_range_dec: &mut EcDec<'_>, decode_only_mid: &mut bool) {
     /* Decode flag that only mid channel is coded */
-    *decode_only_mid = ec_dec_icdf(ps_range_dec, &SILK_STEREO_ONLY_CODE_MID_ICDF, 8) != 0;
+    *decode_only_mid = ec_dec_icdf(ps_range_dec, &STEREO_ONLY_CODE_MID_ICDF, 8) != 0;
 }

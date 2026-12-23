@@ -13,19 +13,19 @@ use crate::{
     arch::Arch,
     silk::{
         constants::MAX_NB_SUBFR,
-        encoder_state::silk_encoder_state,
-        fixed_point::SILK_MAX_ORDER_LPC,
+        encoder_state::CommonEncoderState,
+        fixed_point::MAX_FILTER_ORDER,
         float::{
-            math::{silk_energy_flp, silk_inner_product_flp},
-            wrappers::{silk_a2nlsf_flp, silk_nlsf2a_flp},
+            math::{inner_product, vector_energy},
+            wrappers::{a2nlsf_f32, nlsf2a_f32},
         },
-        nlsf::silk_interpolate,
+        nlsf::interpolate,
         tuning_parameters::FIND_LPC_COND_FAC,
     },
 };
 
 /// Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
-pub fn silk_burg_modified_flp(
+pub fn burg_modified(
     a: &mut [f32],
     x: &[f32],
     min_inv_gain: f32,
@@ -54,7 +54,7 @@ pub fn silk_burg_modified_flp(
     let mut af: [f64; 24] = [0.; 24];
     debug_assert!(subfr_length * nb_subfr <= 384);
     let x = &x[..(nb_subfr * subfr_length) as usize];
-    c0 = silk_energy_flp(x);
+    c0 = vector_energy(x);
     c_first_row[..24].fill(0.0);
     s = 0;
     while s < nb_subfr {
@@ -62,7 +62,7 @@ pub fn silk_burg_modified_flp(
         n = 1;
         while n < d + 1 {
             let size = (subfr_length - n) as usize;
-            c_first_row[(n - 1) as usize] += silk_inner_product_flp(
+            c_first_row[(n - 1) as usize] += inner_product(
                 &x[x_off..x_off + size],
                 &x[x_off + n as usize..x_off + n as usize + size],
                 arch,
@@ -73,7 +73,7 @@ pub fn silk_burg_modified_flp(
     }
     c_last_row.copy_from_slice(&c_first_row);
     // The start of every subframe backwards, so the loops below only run forwards.
-    let mut x_reversed = [[0.0f32; SILK_MAX_ORDER_LPC]; MAX_NB_SUBFR];
+    let mut x_reversed = [[0.0f32; MAX_FILTER_ORDER]; MAX_NB_SUBFR];
     for (x_reversed, x) in x_reversed
         .iter_mut()
         .zip(x.chunks_exact(subfr_length as usize))
@@ -90,7 +90,7 @@ pub fn silk_burg_modified_flp(
     while n < d {
         let length = n as usize + 1;
         for (x, x_reversed) in x.chunks_exact(subfr_length as usize).zip(&x_reversed) {
-            let first = &x_reversed[SILK_MAX_ORDER_LPC - length..];
+            let first = &x_reversed[MAX_FILTER_ORDER - length..];
             let last = &x[subfr_length as usize - length..];
             (tmp1, tmp2) = (f64::from(first[0]), f64::from(last[0]));
             for ((((&x_first, &x_last), &af), c_first_row), c_last_row) in
@@ -181,7 +181,7 @@ pub fn silk_burg_modified_flp(
         s = 0;
         while s < nb_subfr {
             let x_off = (s * subfr_length) as usize;
-            c0 -= silk_energy_flp(&x[x_off..x_off + d as usize]);
+            c0 -= vector_energy(&x[x_off..x_off + d as usize]);
             s += 1;
         }
         nrg_f = c0 * inv_gain;
@@ -203,7 +203,7 @@ pub fn silk_burg_modified_flp(
 
 /// Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
 pub(crate) fn silk_find_lpc_flp(
-    ps_enc_c: &mut silk_encoder_state,
+    ps_enc_c: &mut CommonEncoderState,
     nlsf_q15: &mut [i16],
     x: &[f32],
     min_inv_gain: f32,
@@ -217,15 +217,15 @@ pub(crate) fn silk_find_lpc_flp(
     let mut nlsf0_q15: [i16; 16] = [0; 16];
     let mut a_tmp: [f32; 16] = [0.; 16];
     let mut lpc_res: [f32; 384] = [0.; 384];
-    let subfr_length: i32 = ps_enc_c.subfr_length as i32 + ps_enc_c.predict_lpcorder;
-    ps_enc_c.indices.nlsfinterp_coef_q2 = 4;
-    res_nrg = silk_burg_modified_flp(
+    let subfr_length: i32 = ps_enc_c.subfr_length as i32 + ps_enc_c.predict_lpc_order;
+    ps_enc_c.indices.nlsf_interp_coef_q2 = 4;
+    res_nrg = burg_modified(
         &mut a,
         x,
         min_inv_gain,
         subfr_length,
         ps_enc_c.nb_subfr as i32,
-        ps_enc_c.predict_lpcorder,
+        ps_enc_c.predict_lpc_order,
         ps_enc_c.arch,
     );
     if ps_enc_c.use_interpolated_nlsfs != 0
@@ -233,48 +233,48 @@ pub(crate) fn silk_find_lpc_flp(
         && ps_enc_c.nb_subfr == MAX_NB_SUBFR
     {
         let half_off = (MAX_NB_SUBFR as i32 / 2 * subfr_length) as usize;
-        res_nrg -= silk_burg_modified_flp(
+        res_nrg -= burg_modified(
             &mut a_tmp,
             &x[half_off..],
             min_inv_gain,
             subfr_length,
             MAX_NB_SUBFR as i32 / 2,
-            ps_enc_c.predict_lpcorder,
+            ps_enc_c.predict_lpc_order,
             ps_enc_c.arch,
         );
-        silk_a2nlsf_flp(nlsf_q15, &a_tmp, ps_enc_c.predict_lpcorder);
+        a2nlsf_f32(nlsf_q15, &a_tmp, ps_enc_c.predict_lpc_order);
         res_nrg_2nd = f32::MAX;
         k = 3;
         while k >= 0 {
-            silk_interpolate(
-                &mut nlsf0_q15[..ps_enc_c.predict_lpcorder as usize],
-                &ps_enc_c.prev_nlsfq_q15[..ps_enc_c.predict_lpcorder as usize],
-                &nlsf_q15[..ps_enc_c.predict_lpcorder as usize],
+            interpolate(
+                &mut nlsf0_q15[..ps_enc_c.predict_lpc_order as usize],
+                &ps_enc_c.prev_nlsfq_q15[..ps_enc_c.predict_lpc_order as usize],
+                &nlsf_q15[..ps_enc_c.predict_lpc_order as usize],
                 k,
             );
-            silk_nlsf2a_flp(
+            nlsf2a_f32(
                 &mut a_tmp,
                 &nlsf0_q15,
-                ps_enc_c.predict_lpcorder,
+                ps_enc_c.predict_lpc_order,
                 ps_enc_c.arch,
             );
-            silk_lpc_analysis_filter_flp(
+            lpc_analysis_filter(
                 &mut lpc_res,
                 &a_tmp,
                 &x[..(2 * subfr_length) as usize],
                 2 * subfr_length,
-                ps_enc_c.predict_lpcorder,
+                ps_enc_c.predict_lpc_order,
             );
-            res_nrg_interp = (silk_energy_flp(
-                &lpc_res[ps_enc_c.predict_lpcorder as usize..]
-                    [..(subfr_length - ps_enc_c.predict_lpcorder) as usize],
-            ) + silk_energy_flp(
-                &lpc_res[(ps_enc_c.predict_lpcorder + subfr_length) as usize..]
-                    [..(subfr_length - ps_enc_c.predict_lpcorder) as usize],
+            res_nrg_interp = (vector_energy(
+                &lpc_res[ps_enc_c.predict_lpc_order as usize..]
+                    [..(subfr_length - ps_enc_c.predict_lpc_order) as usize],
+            ) + vector_energy(
+                &lpc_res[(ps_enc_c.predict_lpc_order + subfr_length) as usize..]
+                    [..(subfr_length - ps_enc_c.predict_lpc_order) as usize],
             )) as f32;
             if res_nrg_interp < res_nrg {
                 res_nrg = res_nrg_interp;
-                ps_enc_c.indices.nlsfinterp_coef_q2 = k as i8;
+                ps_enc_c.indices.nlsf_interp_coef_q2 = k as i8;
             } else if res_nrg_interp > res_nrg_2nd {
                 break;
             }
@@ -282,11 +282,11 @@ pub(crate) fn silk_find_lpc_flp(
             k -= 1;
         }
     }
-    if i32::from(ps_enc_c.indices.nlsfinterp_coef_q2) == 4 {
-        silk_a2nlsf_flp(nlsf_q15, &a, ps_enc_c.predict_lpcorder);
+    if i32::from(ps_enc_c.indices.nlsf_interp_coef_q2) == 4 {
+        a2nlsf_f32(nlsf_q15, &a, ps_enc_c.predict_lpc_order);
     }
     debug_assert!(
-        i32::from(ps_enc_c.indices.nlsfinterp_coef_q2) == 4
+        i32::from(ps_enc_c.indices.nlsf_interp_coef_q2) == 4
             || ps_enc_c.use_interpolated_nlsfs != 0
                 && ps_enc_c.first_frame_after_reset == 0
                 && ps_enc_c.nb_subfr == 4
@@ -340,7 +340,7 @@ fn filter<const ORDER: usize, const BLOCK: usize>(r_lpc: &mut [f32], pred_coef: 
 }
 
 /// Upstream C: silk/float/LPC_analysis_filter_FLP.c:silk_LPC_analysis_filter_FLP
-pub(crate) fn silk_lpc_analysis_filter_flp(
+pub(crate) fn lpc_analysis_filter(
     r_lpc: &mut [f32],
     pred_coef: &[f32],
     s: &[f32],
@@ -362,7 +362,7 @@ pub(crate) fn silk_lpc_analysis_filter_flp(
 }
 
 /// Upstream C: silk/float/schur_FLP.c:silk_schur_FLP
-pub(crate) fn silk_schur_flp(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32 {
+pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32 {
     debug_assert!((0..=24).contains(&order));
     let order = order as usize;
     // C keeps these in one array of pairs, but as two arrays they are vectors.
@@ -384,7 +384,7 @@ pub(crate) fn silk_schur_flp(refl_coef: &mut [f32], auto_corr: &[f32], order: i3
 }
 
 /// Upstream C: silk/float/k2a_FLP.c:silk_k2a_FLP
-pub(crate) fn silk_k2a_flp(a: &mut [f32], rc: &[f32], order: i32) {
+pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: i32) {
     for (k, &rck) in rc[..order as usize].iter().enumerate() {
         let (first, last) = a[..k].split_at_mut(k / 2);
         for (first, last) in first.iter_mut().zip(last.iter_mut().rev()) {
@@ -400,7 +400,7 @@ pub(crate) fn silk_k2a_flp(a: &mut [f32], rc: &[f32], order: i32) {
 }
 
 /// Upstream C: silk/float/bwexpander_FLP.c:silk_bwexpander_FLP
-pub(crate) fn silk_bwexpander_flp(ar: &mut [f32], d: i32, chirp: f32) {
+pub(crate) fn bwexpander(ar: &mut [f32], d: i32, chirp: f32) {
     let mut _i: i32;
     let mut cfac: f32 = chirp;
     _i = 0;

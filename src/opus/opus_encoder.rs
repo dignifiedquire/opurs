@@ -55,12 +55,13 @@ use crate::{
         repacketizer::{Fill, Repacketizer},
     },
     silk::{
+        self,
         constants::{
             DTX_ACTIVITY_THRESHOLD, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
             TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION,
         },
-        encoder::{silk_EncControlStruct, silk_encode_api, silk_encoder, silk_init_encoder_api},
-        fixed_point::{silk_lin2log, silk_log2lin},
+        encoder::{EncoderControl, silk_encode_api, silk_init_encoder_api},
+        fixed_point::{lin2log, log2lin},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
     },
 };
@@ -89,11 +90,11 @@ use crate::{
 /// Upstream C: include/opus.h:OpusEncoder
 pub struct Encoder {
     #[debug(skip)]
-    pub(crate) silk_enc: silk_encoder,
+    pub(crate) silk_enc: silk::Encoder,
     #[debug(skip)]
     pub(crate) celt_enc: OpusCustomEncoder,
     #[debug(skip)]
-    pub(crate) silk_mode: silk_EncControlStruct,
+    pub(crate) silk_mode: EncoderControl,
     pub(crate) application: Application,
     pub(crate) channels: Channels,
     pub(crate) delay_compensation: i32,
@@ -249,8 +250,8 @@ impl Encoder {
         let fs: i32 = sample_rate.into();
         let arch = opus_select_arch();
         // Build silk encoder state
-        let mut silk_enc = silk_encoder::default();
-        let mut silk_mode = silk_EncControlStruct::default();
+        let mut silk_enc = silk::Encoder::default();
+        let mut silk_mode = EncoderControl::default();
         silk_init_encoder_api(&mut silk_enc, arch, &mut silk_mode);
         silk_mode.n_channels_api = channels as i32;
         silk_mode.n_channels_internal = channels as i32;
@@ -313,7 +314,7 @@ impl Encoder {
             analysis,
             stream_channels: channels,
             hybrid_stereo_width_q14: ((1) << 14) as i16,
-            variable_hp_smth2_q15: ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32,
+            variable_hp_smth2_q15: ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32,
             prev_hb_gain: Q15ONE,
             hp_mem: [0.0; 4],
             mode: Mode::Hybrid,
@@ -817,12 +818,12 @@ impl Encoder {
             && (self.prev_mode == Some(Mode::SilkOnly) || self.prev_mode == Some(Mode::Hybrid))
         {
             let silk_enc = &self.silk_enc;
-            if silk_enc.state_fxx[0].s_cmn.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX {
+            if silk_enc.channel_state[0].common.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX {
                 return false;
             }
             if self.silk_mode.n_channels_internal == 2
                 && silk_enc.prev_decode_only_middle == 0
-                && silk_enc.state_fxx[1].s_cmn.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX
+                && silk_enc.channel_state[1].common.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX
             {
                 return false;
             }
@@ -893,7 +894,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn reset(&mut self) {
-        let mut dummy = silk_EncControlStruct::default();
+        let mut dummy = EncoderControl::default();
         self.analysis.reset();
         // Zero from stream_channels to end of struct (matches C OPUS_RESET_STATE)
         self.hybrid_stereo_width_q14 = 0;
@@ -942,7 +943,7 @@ impl Encoder {
         self.first = true;
         self.mode = Mode::Hybrid;
         self.bandwidth = Bandwidth::Fullband;
-        self.variable_hp_smth2_q15 = ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32;
+        self.variable_hp_smth2_q15 = ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32;
         #[cfg(feature = "dred")]
         self.dred_encoder.reset();
     }
@@ -1717,7 +1718,7 @@ fn encode_low_bitrate_frame(
 #[cold]
 #[inline(never)]
 fn init_silk_after_celt(st: &mut Encoder) {
-    let mut dummy: silk_EncControlStruct = silk_EncControlStruct {
+    let mut dummy: EncoderControl = EncoderControl {
         n_channels_api: 0,
         n_channels_internal: 0,
         api_sample_rate: 0,
@@ -1739,7 +1740,7 @@ fn init_silk_after_celt(st: &mut Encoder) {
         reduced_dependency: 0,
         internal_sample_rate: 0,
         allow_bandwidth_switch: 0,
-        in_wbmode_without_variable_lp: 0,
+        in_wb_mode_without_variable_lp: 0,
         stereo_width_q14: 0,
         switch_ready: 0,
         signal_type: 0,
@@ -2282,7 +2283,7 @@ impl Encoder {
             self.bandwidth = bandwidth;
             if !self.first
                 && self.mode != Mode::CeltOnly
-                && self.silk_mode.in_wbmode_without_variable_lp == 0
+                && self.silk_mode.in_wb_mode_without_variable_lp == 0
                 && self.bandwidth as i32 > Bandwidth::Wideband as i32
             {
                 self.bandwidth = Bandwidth::Wideband;
@@ -2640,9 +2641,9 @@ impl Encoder {
             pcm_buf[..len].copy_from_slice(&self.delay_buffer[src_off..src_off + len]);
         }
         let hp_freq_smth1: i32 = if self.mode == Mode::CeltOnly {
-            ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
+            ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
         } else {
-            self.silk_enc.state_fxx[0].s_cmn.variable_hp_smth1_q15
+            self.silk_enc.channel_state[0].common.variable_hp_smth1_q15
         };
         self.variable_hp_smth2_q15 = (i64::from(self.variable_hp_smth2_q15)
             + ((i64::from(hp_freq_smth1 - self.variable_hp_smth2_q15)
@@ -2650,7 +2651,7 @@ impl Encoder {
                     (f64::from(VARIABLE_HP_SMTH_COEF2 * ((1) << 16) as f32) + 0.5f64) as i32 as i16,
                 ))
                 >> 16)) as i32;
-        let cutoff_hz: i32 = silk_log2lin(self.variable_hp_smth2_q15 >> 8);
+        let cutoff_hz: i32 = log2lin(self.variable_hp_smth2_q15 >> 8);
         {
             let pcm_slice = &pcm[..(frame_size * self.channels as i32) as usize];
             let out_off = (total_buffer * self.channels as i32) as usize;

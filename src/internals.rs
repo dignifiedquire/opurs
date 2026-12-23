@@ -75,11 +75,11 @@ pub use crate::dnn::{
     fargan_data::fargan_arrays, pitchdnn_data::pitchdnn_arrays, plc_data::plcmodel_arrays,
 };
 #[cfg(feature = "simd")]
-pub use crate::silk::simd::silk_lpc_inverse_pred_gain;
+pub use crate::silk::simd::lpc_inverse_pred_gain;
 #[cfg(feature = "simd")]
-pub use crate::silk::simd::silk_vad_energy;
+pub use crate::silk::simd::vad_energy;
 #[cfg(feature = "simd")]
-pub use crate::silk::simd::silk_vq_wmat_ec;
+pub use crate::silk::simd::vq_wmat_ec;
 use crate::{
     Encoder, Mode, Result,
     celt::vq::{self, PVQ_SEARCH_SCRATCH_LEN},
@@ -127,21 +127,20 @@ pub use crate::{
         repacketizer::opus_packet_pad_impl,
     },
     silk::{
-        energy::silk_inner_prod_aligned_scale,
-        fixed_point::SILK_MAX_ORDER_LPC,
+        energy::inner_prod_aligned_scale,
+        fixed_point::MAX_FILTER_ORDER,
         float::{
-            lpc::silk_burg_modified_flp,
-            ltp::{silk_corr_matrix_flp, silk_corr_vector_flp},
-            math::{silk_energy_flp, silk_inner_product_flp, silk_inner_product_flp_scalar},
+            lpc::burg_modified,
+            ltp::{corr_matrix, corr_vector},
+            math::{inner_product, inner_product_scalar, vector_energy},
         },
-        lpc::silk_lpc_inverse_pred_gain_c,
-        ltp::{SilkVqWmatEcParams, SilkVqWmatEcResult, silk_vq_wmat_ec_c},
+        lpc::lpc_inverse_pred_gain_scalar,
+        ltp::{VqWmatEcParams, VqWmatEcResult, vq_wmat_ec_scalar},
         nsq::{
-            silk_noise_shape_quantizer_short_prediction,
-            silk_noise_shape_quantizer_short_prediction_c, silk_nsq_noise_shape_feedback_loop,
-            silk_nsq_noise_shape_feedback_loop_c,
+            noise_shape_quantizer_short_prediction, noise_shape_quantizer_short_prediction_scalar,
+            nsq_noise_shape_feedback_loop, nsq_noise_shape_feedback_loop_scalar,
         },
-        vad::silk_vad_energy_scalar,
+        vad::vad_energy_scalar,
     },
 };
 
@@ -195,10 +194,10 @@ pub mod hot_functions {
             opus_encoder::{dc_reject, hp_cutoff},
         },
         silk::{
-            float::noise_shaping::silk_warped_autocorrelation_flp,
+            float::noise_shaping::warped_autocorrelation,
             indices::SideInfoIndices,
-            lpc::silk_lpc_analysis_filter,
-            nsq::{NsqConfig, silk_nsq_state},
+            lpc::lpc_analysis_filter,
+            nsq::{NsqConfig, NsqState},
             nsq_del_dec::silk_nsq_del_dec,
             resampler::{ResamplerState, silk_resampler, silk_resampler_init},
         },

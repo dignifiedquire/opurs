@@ -41,8 +41,9 @@ use crate::{
         opus_packet_get_nb_samples_raw, opus_packet_get_samples_per_frame, opus_packet_parse_impl,
         opus_pcm_soft_clip_impl,
     },
-    silk::decoder::{
-        silk_DecControlStruct, silk_decode, silk_decoder, silk_init_decoder, silk_reset_decoder,
+    silk::{
+        self,
+        decoder::{DecoderControl, silk_decode, silk_init_decoder, silk_reset_decoder},
     },
 };
 #[cfg(feature = "qext")]
@@ -122,11 +123,11 @@ pub struct Decoder {
     #[debug(skip)]
     pub(crate) celt_dec: OpusCustomDecoder,
     #[debug(skip)]
-    pub(crate) silk_dec: silk_decoder,
+    pub(crate) silk_dec: silk::Decoder,
     pub(crate) channels: Channels,
     pub(crate) fs: SampleRate,
     #[debug(skip)]
-    pub(crate) dec_control: silk_DecControlStruct,
+    pub(crate) dec_control: DecoderControl,
     pub(crate) decode_gain: i32,
     pub(crate) complexity: Complexity,
     #[cfg(feature = "deep-plc")]
@@ -166,7 +167,7 @@ impl Decoder {
             silk_dec: silk_init_decoder(),
             channels,
             fs: sample_rate,
-            dec_control: silk_DecControlStruct {
+            dec_control: DecoderControl {
                 n_channels_api: channels as usize,
                 n_channels_internal: 0,
                 api_sample_rate: fs,
