@@ -11,7 +11,11 @@ use crate::dnn::kernels::SparseIndex;
 
 #[cfg(any(feature = "builtin-weights", feature = "internals", test))]
 pub const WEIGHT_TYPE_FLOAT: i32 = 0;
-#[cfg(any(feature = "builtin-weights", feature = "internals", test))]
+#[cfg(any(
+    all(feature = "builtin-weights", feature = "dred"),
+    feature = "internals",
+    test
+))]
 pub const WEIGHT_TYPE_INT: i32 = 1;
 #[cfg(feature = "internals")]
 pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
