@@ -7,7 +7,10 @@
 
 use std::sync::Arc;
 
-use super::nnet::*;
+use super::{
+    layers::*,
+    weights::{WeightArray, parse_weights},
+};
 use crate::arch::Arch;
 
 // --- Constants from pitchdnn_data.h ---

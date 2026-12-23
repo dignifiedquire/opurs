@@ -3,10 +3,10 @@
 //! Upstream c: `silk/dec_API.c`
 
 use crate::arch::Arch;
-#[cfg(feature = "deep-plc")]
-use crate::dnn::lpcnet::LPCNetPLCState;
 #[cfg(feature = "osce")]
 use crate::dnn::osce::{OSCEModel, osce_reset};
+#[cfg(feature = "deep-plc")]
+use crate::dnn::plc::LPCNetPLCState;
 
 #[derive(Copy, Clone)]
 #[repr(C)]
@@ -438,8 +438,8 @@ pub(crate) fn silk_decode(
         #[cfg(feature = "osce")]
         {
             use crate::dnn::osce::{
-                OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY, osce_bwe,
-                osce_bwe_cross_fade_10ms, osce_bwe_reset,
+                OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
+                features::osce_bwe_cross_fade_10ms, osce_bwe, osce_bwe_reset,
             };
 
             if dec_control.osce_extended_mode == OSCE_MODE_SILK_BBWE {
