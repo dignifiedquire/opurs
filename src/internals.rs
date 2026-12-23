@@ -198,8 +198,7 @@ pub mod hot_functions {
             indices::SideInfoIndices,
             lpc::lpc_analysis_filter,
             nsq::{NsqConfig, NsqState},
-            nsq_del_dec::silk_nsq_del_dec,
-            resampler::{ResamplerState, silk_resampler, silk_resampler_init},
+            resampler::ResamplerState,
         },
     };
 

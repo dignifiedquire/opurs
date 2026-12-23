@@ -8,7 +8,7 @@ use opurs::internals::{
     burg_modified,
     hot_functions::{
         NsqConfig, NsqState, ResamplerState, SideInfoIndices, lpc_analysis_filter,
-        silk_nsq_del_dec, silk_resampler, silk_resampler_init, warped_autocorrelation,
+        warped_autocorrelation,
     },
     opus_select_arch,
 };
@@ -172,9 +172,8 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
     };
     let quantize =
         |state: &mut NsqState, indices: &mut SideInfoIndices, x16: &[i16], pulses: &mut [i8]| {
-            silk_nsq_del_dec(
+            state.quantize_del_dec(
                 black_box(&config),
-                state,
                 indices,
                 x16,
                 pulses,
@@ -295,7 +294,7 @@ pub(crate) fn bench_silk_resampler(c: &mut Criterion) {
     let signal = Signal::read_speech().resample_to_wideband();
     let inputs: Vec<&[i16]> = signal.chunks_exact(FRAME_SIZE).take(FRAMES).collect();
     let mut resampler = ResamplerState::default();
-    assert_eq!(silk_resampler_init(&mut resampler, 16000, 48000, 0), 0);
+    assert_eq!(resampler.init(16000, 48000, 0), 0);
     // SAFETY: the function takes no arguments, and returns a new state that is never freed.
     let c_resampler = unsafe { c::opurs_hot_resampler_create() };
     compare(
@@ -305,7 +304,7 @@ pub(crate) fn bench_silk_resampler(c: &mut Criterion) {
         &inputs,
         vec![0; 3 * FRAME_SIZE],
         |input, out| {
-            silk_resampler(&mut resampler, out, input);
+            resampler.resample(out, input);
         },
         // SAFETY: `c_resampler` is a live state that triples the rate, `input` holds the samples
         // counted, and `out` has room for 3 times as many.

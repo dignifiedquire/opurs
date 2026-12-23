@@ -11,132 +11,131 @@ use crate::silk::{
     },
     float::{
         encoder_state::{EncoderFrameParams, EncoderState},
-        lpc::{lpc_analysis_filter, silk_find_lpc_flp},
-        ltp::{find_ltp, ltp_analysis_filter, silk_ltp_scale_ctrl_flp},
+        lpc::lpc_analysis_filter,
+        ltp::{find_ltp, ltp_analysis_filter},
         math::{exp2, vector_energy},
-        wrappers::{quant_ltp_gains_f32, silk_process_nlsfs_flp},
+        wrappers::quant_ltp_gains_f32,
     },
 };
 
-/// Upstream C: silk/float/find_pred_coefs_FLP.c:silk_find_pred_coefs_FLP
-pub(crate) fn silk_find_pred_coefs_flp(
-    ps_enc: &mut EncoderState,
-    ps_enc_ctrl: &mut EncoderFrameParams,
-    res_pitch: &[f32],
-    x: &[f32],
-    cond_coding: i32,
-) {
-    let mut _i: i32;
-    let mut xxltp: [f32; MAX_NB_SUBFR * LTP_ORDER * LTP_ORDER] = [0.; 100];
-    let mut x_xltp: [f32; MAX_NB_SUBFR * LTP_ORDER] = [0.; 20];
-    let mut inv_gains: [f32; MAX_NB_SUBFR] = [0.; 4];
-    let mut nlsf_q15: [i16; MAX_LPC_ORDER] = [0; 16];
-    let mut lpc_in_pre: [f32; MAX_NB_SUBFR * MAX_LPC_ORDER + 320] = [0.; 384];
-    let mut min_inv_gain: f32;
-    _i = 0;
-    while _i < ps_enc.common.nb_subfr as i32 {
-        inv_gains[_i as usize] = 1.0f32 / ps_enc_ctrl.gains[_i as usize];
-        _i += 1;
-    }
-    if i32::from(ps_enc.common.indices.signal_type) == TYPE_VOICED {
-        debug_assert!(
-            ps_enc.common.ltp_mem_length as i32 - ps_enc.common.predict_lpc_order
-                >= ps_enc_ctrl.pitch_l[0_usize] + 5 / 2
-        );
-        let nb_subfr = ps_enc.common.nb_subfr;
-        let subfr_length = ps_enc.common.subfr_length;
-
-        let r_ptr = ps_enc.common.ltp_mem_length;
-        // res_pitch is passed already offset to start at -ltp_mem_length
-        find_ltp(
-            &mut xxltp,
-            &mut x_xltp,
-            res_pitch,
-            r_ptr,
-            &ps_enc_ctrl.pitch_l[..nb_subfr],
-            subfr_length,
-            ps_enc.common.arch,
-        );
-        quant_ltp_gains_f32(
-            &mut ps_enc_ctrl.ltp_coef,
-            &mut ps_enc.common.indices.ltp_index,
-            &mut ps_enc.common.indices.per_index,
-            &mut ps_enc.common.sum_log_gain_q7,
-            &mut ps_enc_ctrl.lt_pred_cod_gain,
-            &xxltp,
-            &x_xltp,
-            ps_enc.common.subfr_length as i32,
-            ps_enc.common.nb_subfr as i32,
-            ps_enc.common.arch,
-        );
-        silk_ltp_scale_ctrl_flp(ps_enc, ps_enc_ctrl, cond_coding);
-        {
-            let ltp_mem = ps_enc.common.ltp_mem_length;
-            let pred_order = ps_enc.common.predict_lpc_order as usize;
-            let nb = ps_enc.common.nb_subfr;
-            let subfr_len = ps_enc.common.subfr_length;
-            // x starts at -ltp_mem_length, total_len = ltp_mem + nb * subfr_len
-            let x_offset = ltp_mem - pred_order;
-            ltp_analysis_filter(
-                &mut lpc_in_pre,
-                x,
-                x_offset,
-                &ps_enc_ctrl.ltp_coef,
-                &ps_enc_ctrl.pitch_l,
-                &inv_gains,
-                subfr_len as i32,
-                nb as i32,
-                pred_order as i32,
-            );
-        }
-    } else {
-        let ltp_mem = ps_enc.common.ltp_mem_length;
-        let pred_order = ps_enc.common.predict_lpc_order as usize;
-        let subfr_len = ps_enc.common.subfr_length;
-        let copy_len = subfr_len + pred_order;
-        // x starts at offset 0 of x_buf; frame data starts at ltp_mem.
-        // Each subframe needs pred_order samples before it, so base = ltp_mem - pred_order.
-        let x_base = ltp_mem - pred_order;
+impl EncoderState {
+    /// Upstream C: silk/float/find_pred_coefs_FLP.c:silk_find_pred_coefs_FLP
+    pub(crate) fn find_pred_coefs(
+        &mut self,
+        ps_enc_ctrl: &mut EncoderFrameParams,
+        res_pitch: &[f32],
+        x: &[f32],
+        cond_coding: i32,
+    ) {
+        let mut _i: i32;
+        let mut xxltp: [f32; MAX_NB_SUBFR * LTP_ORDER * LTP_ORDER] = [0.; 100];
+        let mut x_xltp: [f32; MAX_NB_SUBFR * LTP_ORDER] = [0.; 20];
+        let mut inv_gains: [f32; MAX_NB_SUBFR] = [0.; 4];
+        let mut nlsf_q15: [i16; MAX_LPC_ORDER] = [0; 16];
+        let mut lpc_in_pre: [f32; MAX_NB_SUBFR * MAX_LPC_ORDER + 320] = [0.; 384];
+        let mut min_inv_gain: f32;
         _i = 0;
-        while _i < ps_enc.common.nb_subfr as i32 {
-            let x_off = x_base + _i as usize * subfr_len;
-            let pre_off = _i as usize * copy_len;
-            scale_copy_vector(
-                &mut lpc_in_pre[pre_off..pre_off + copy_len],
-                &x[x_off..x_off + copy_len],
-                inv_gains[_i as usize],
-                copy_len as i32,
-            );
+        while _i < self.common.nb_subfr as i32 {
+            inv_gains[_i as usize] = 1.0f32 / ps_enc_ctrl.gains[_i as usize];
             _i += 1;
         }
-        (&mut ps_enc_ctrl.ltp_coef)[..(ps_enc.common.nb_subfr * 5)].fill(0.0);
-        ps_enc_ctrl.lt_pred_cod_gain = 0.0f32;
-        ps_enc.common.sum_log_gain_q7 = 0;
+        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+            debug_assert!(
+                self.common.ltp_mem_length as i32 - self.common.predict_lpc_order
+                    >= ps_enc_ctrl.pitch_l[0_usize] + 5 / 2
+            );
+            let nb_subfr = self.common.nb_subfr;
+            let subfr_length = self.common.subfr_length;
+
+            let r_ptr = self.common.ltp_mem_length;
+            // res_pitch is passed already offset to start at -ltp_mem_length
+            find_ltp(
+                &mut xxltp,
+                &mut x_xltp,
+                res_pitch,
+                r_ptr,
+                &ps_enc_ctrl.pitch_l[..nb_subfr],
+                subfr_length,
+                self.common.arch,
+            );
+            quant_ltp_gains_f32(
+                &mut ps_enc_ctrl.ltp_coef,
+                &mut self.common.indices.ltp_index,
+                &mut self.common.indices.per_index,
+                &mut self.common.sum_log_gain_q7,
+                &mut ps_enc_ctrl.lt_pred_cod_gain,
+                &xxltp,
+                &x_xltp,
+                self.common.subfr_length as i32,
+                self.common.nb_subfr as i32,
+                self.common.arch,
+            );
+            self.control_ltp_scale(ps_enc_ctrl, cond_coding);
+            {
+                let ltp_mem = self.common.ltp_mem_length;
+                let pred_order = self.common.predict_lpc_order as usize;
+                let nb = self.common.nb_subfr;
+                let subfr_len = self.common.subfr_length;
+                // x starts at -ltp_mem_length, total_len = ltp_mem + nb * subfr_len
+                let x_offset = ltp_mem - pred_order;
+                ltp_analysis_filter(
+                    &mut lpc_in_pre,
+                    x,
+                    x_offset,
+                    &ps_enc_ctrl.ltp_coef,
+                    &ps_enc_ctrl.pitch_l,
+                    &inv_gains,
+                    subfr_len as i32,
+                    nb as i32,
+                    pred_order as i32,
+                );
+            }
+        } else {
+            let ltp_mem = self.common.ltp_mem_length;
+            let pred_order = self.common.predict_lpc_order as usize;
+            let subfr_len = self.common.subfr_length;
+            let copy_len = subfr_len + pred_order;
+            // x starts at offset 0 of x_buf; frame data starts at ltp_mem.
+            // Each subframe needs pred_order samples before it, so base = ltp_mem - pred_order.
+            let x_base = ltp_mem - pred_order;
+            _i = 0;
+            while _i < self.common.nb_subfr as i32 {
+                let x_off = x_base + _i as usize * subfr_len;
+                let pre_off = _i as usize * copy_len;
+                scale_copy_vector(
+                    &mut lpc_in_pre[pre_off..pre_off + copy_len],
+                    &x[x_off..x_off + copy_len],
+                    inv_gains[_i as usize],
+                    copy_len as i32,
+                );
+                _i += 1;
+            }
+            (&mut ps_enc_ctrl.ltp_coef)[..(self.common.nb_subfr * 5)].fill(0.0);
+            ps_enc_ctrl.lt_pred_cod_gain = 0.0f32;
+            self.common.sum_log_gain_q7 = 0;
+        }
+        if self.common.first_frame_after_reset != 0 {
+            min_inv_gain = 1.0f32 / MAX_PREDICTION_POWER_GAIN_AFTER_RESET;
+        } else {
+            min_inv_gain = exp2(ps_enc_ctrl.lt_pred_cod_gain / 3.0) / MAX_PREDICTION_POWER_GAIN;
+            min_inv_gain /= 0.25f32 + 0.75f32 * ps_enc_ctrl.coding_quality;
+        }
+        self.common
+            .find_lpc(&mut nlsf_q15, &lpc_in_pre, min_inv_gain);
+        let prev_nlsfq_q15 = self.common.prev_nlsfq_q15;
+        self.common
+            .process_nlsfs_f32(&mut ps_enc_ctrl.pred_coef, &mut nlsf_q15, &prev_nlsfq_q15);
+        residual_energy(
+            &mut ps_enc_ctrl.res_nrg,
+            &lpc_in_pre,
+            &ps_enc_ctrl.pred_coef,
+            &ps_enc_ctrl.gains,
+            self.common.subfr_length as i32,
+            self.common.nb_subfr as i32,
+            self.common.predict_lpc_order,
+        );
+        self.common.prev_nlsfq_q15.copy_from_slice(&nlsf_q15);
     }
-    if ps_enc.common.first_frame_after_reset != 0 {
-        min_inv_gain = 1.0f32 / MAX_PREDICTION_POWER_GAIN_AFTER_RESET;
-    } else {
-        min_inv_gain = exp2(ps_enc_ctrl.lt_pred_cod_gain / 3.0) / MAX_PREDICTION_POWER_GAIN;
-        min_inv_gain /= 0.25f32 + 0.75f32 * ps_enc_ctrl.coding_quality;
-    }
-    silk_find_lpc_flp(&mut ps_enc.common, &mut nlsf_q15, &lpc_in_pre, min_inv_gain);
-    let prev_nlsfq_q15 = ps_enc.common.prev_nlsfq_q15;
-    silk_process_nlsfs_flp(
-        &mut ps_enc.common,
-        &mut ps_enc_ctrl.pred_coef,
-        &mut nlsf_q15,
-        &prev_nlsfq_q15,
-    );
-    residual_energy(
-        &mut ps_enc_ctrl.res_nrg,
-        &lpc_in_pre,
-        &ps_enc_ctrl.pred_coef,
-        &ps_enc_ctrl.gains,
-        ps_enc.common.subfr_length as i32,
-        ps_enc.common.nb_subfr as i32,
-        ps_enc.common.predict_lpc_order,
-    );
-    ps_enc.common.prev_nlsfq_q15.copy_from_slice(&nlsf_q15);
 }
 
 /// Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP

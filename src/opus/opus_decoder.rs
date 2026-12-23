@@ -41,10 +41,7 @@ use crate::{
         opus_packet_get_nb_samples_raw, opus_packet_get_samples_per_frame, opus_packet_parse_impl,
         opus_pcm_soft_clip_impl,
     },
-    silk::{
-        self,
-        decoder::{DecoderControl, silk_decode, silk_init_decoder, silk_reset_decoder},
-    },
+    silk::{self, decoder::DecoderControl},
 };
 #[cfg(feature = "qext")]
 use crate::{celt::modes::data_96000::QEXT_EXTENSION_ID, opus::extensions::ExtensionRef};
@@ -164,7 +161,7 @@ impl Decoder {
 
         let mut st = Self {
             celt_dec: celt_decoder_init(fs, channels as usize).map_err(Error::from_code)?,
-            silk_dec: silk_init_decoder(),
+            silk_dec: silk::Decoder::new(),
             channels,
             fs: sample_rate,
             dec_control: DecoderControl {
@@ -660,7 +657,7 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn reset(&mut self) {
         self.celt_dec.reset();
-        silk_reset_decoder(&mut self.silk_dec);
+        self.silk_dec.reset();
         #[cfg(feature = "deep-plc")]
         self.lpcnet.reset();
         self.stream_channels = self.channels;
@@ -900,7 +897,7 @@ fn opus_decode_frame(
         let mut decoded_samples: i32;
         let mut pcm_ptr_off: usize = 0;
         if st.prev_mode == Some(Mode::CeltOnly) {
-            silk_reset_decoder(&mut st.silk_dec);
+            st.silk_dec.reset();
         }
         st.dec_control.payload_size_ms = if 10 > 1000 * audiosize / fs {
             10
@@ -971,8 +968,7 @@ fn opus_decode_frame(
                 Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
                 None => &mut pcm[pcm_ptr_off..],
             };
-            silk_ret = silk_decode(
-                &mut st.silk_dec,
+            silk_ret = st.silk_dec.decode(
                 &mut st.dec_control,
                 lost_flag,
                 first_frame,

@@ -151,212 +151,215 @@ fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
     }
 }
 
-/// Upstream C: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
-pub(crate) fn silk_noise_shape_analysis_flp(
-    ps_enc: &mut EncoderState,
-    ps_enc_ctrl: &mut EncoderFrameParams,
-    pitch_res: &[f32],
-    x: &[f32],
-) {
-    let ps_shape_st: &mut ShapeState = &mut ps_enc.shape;
-    let mut k: i32;
-    let n_samples: i32;
-    let n_segs: i32;
-    let mut snr_adj_db: f32;
-    let mut harm_shape_gain: f32;
+impl EncoderState {
+    /// Upstream C: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
+    pub(crate) fn analyze_noise_shape(
+        &mut self,
+        ps_enc_ctrl: &mut EncoderFrameParams,
+        pitch_res: &[f32],
+        x: &[f32],
+    ) {
+        let ps_shape_st: &mut ShapeState = &mut self.shape;
+        let mut k: i32;
+        let n_samples: i32;
+        let n_segs: i32;
+        let mut snr_adj_db: f32;
+        let mut harm_shape_gain: f32;
 
-    let mut nrg: f32;
-    let mut log_energy: f32;
-    let mut log_energy_prev: f32;
-    let mut energy_variation: f32;
+        let mut nrg: f32;
+        let mut log_energy: f32;
+        let mut log_energy_prev: f32;
+        let mut energy_variation: f32;
 
-    let mut strength: f32;
-    let mut b: f32;
+        let mut strength: f32;
+        let mut b: f32;
 
-    let mut x_windowed = [[0.0; SHAPE_LPC_WIN_MAX]; 2];
-    let mut auto_corr = [[0.0; MAX_SHAPE_LPC_ORDER as usize + 1]; MAX_NB_SUBFR];
-    let mut rc: [f32; 25] = [0.; 25];
-    let mut x_off: usize = 0;
-    let mut pitch_res_off: usize = 0;
+        let mut x_windowed = [[0.0; SHAPE_LPC_WIN_MAX]; 2];
+        let mut auto_corr = [[0.0; MAX_SHAPE_LPC_ORDER as usize + 1]; MAX_NB_SUBFR];
+        let mut rc: [f32; 25] = [0.; 25];
+        let mut x_off: usize = 0;
+        let mut pitch_res_off: usize = 0;
 
-    // x starts at -la_shape offset relative to frame data
-    snr_adj_db = ps_enc.common.snr_db_q7 as f32 * (1_f32 / 128.0f32);
-    ps_enc_ctrl.input_quality = 0.5f32
-        * (ps_enc.common.input_quality_bands_q15[0_usize]
-            + ps_enc.common.input_quality_bands_q15[1_usize]) as f32
-        * (1.0f32 / 32768.0f32);
-    ps_enc_ctrl.coding_quality = sigmoid(0.25f32 * (snr_adj_db - 20.0f32));
-    if ps_enc.common.use_cbr == 0 {
-        b = 1.0f32 - ps_enc.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-        snr_adj_db -= BG_SNR_DECR_DB
-            * ps_enc_ctrl.coding_quality
-            * (0.5f32 + 0.5f32 * ps_enc_ctrl.input_quality)
-            * b
-            * b;
-    }
-    if i32::from(ps_enc.common.indices.signal_type) == TYPE_VOICED {
-        snr_adj_db += HARM_SNR_INCR_DB * ps_enc.ltp_corr;
-    } else {
-        snr_adj_db += (-0.4f32 * ps_enc.common.snr_db_q7 as f32 * (1_f32 / 128.0f32) + 6.0f32)
-            * (1.0f32 - ps_enc_ctrl.input_quality);
-    }
-    if i32::from(ps_enc.common.indices.signal_type) == TYPE_VOICED {
-        ps_enc.common.indices.quant_offset_type = 0;
-    } else {
-        n_samples = 2 * ps_enc.common.fs_khz;
-        energy_variation = 0.0f32;
-        log_energy_prev = 0.0f32;
-        n_segs = 5 * i32::from(ps_enc.common.nb_subfr as i16) / 2;
-        k = 0;
-        while k < n_segs {
-            nrg = n_samples as f32
-                + vector_energy(&pitch_res[pitch_res_off..pitch_res_off + n_samples as usize])
-                    as f32;
-            log_energy = log2(f64::from(nrg));
-            if k > 0 {
-                energy_variation += (log_energy - log_energy_prev).abs();
+        // x starts at -la_shape offset relative to frame data
+        snr_adj_db = self.common.snr_db_q7 as f32 * (1_f32 / 128.0f32);
+        ps_enc_ctrl.input_quality = 0.5f32
+            * (self.common.input_quality_bands_q15[0_usize]
+                + self.common.input_quality_bands_q15[1_usize]) as f32
+            * (1.0f32 / 32768.0f32);
+        ps_enc_ctrl.coding_quality = sigmoid(0.25f32 * (snr_adj_db - 20.0f32));
+        if self.common.use_cbr == 0 {
+            b = 1.0f32 - self.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
+            snr_adj_db -= BG_SNR_DECR_DB
+                * ps_enc_ctrl.coding_quality
+                * (0.5f32 + 0.5f32 * ps_enc_ctrl.input_quality)
+                * b
+                * b;
+        }
+        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+            snr_adj_db += HARM_SNR_INCR_DB * self.ltp_corr;
+        } else {
+            snr_adj_db += (-0.4f32 * self.common.snr_db_q7 as f32 * (1_f32 / 128.0f32) + 6.0f32)
+                * (1.0f32 - ps_enc_ctrl.input_quality);
+        }
+        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+            self.common.indices.quant_offset_type = 0;
+        } else {
+            n_samples = 2 * self.common.fs_khz;
+            energy_variation = 0.0f32;
+            log_energy_prev = 0.0f32;
+            n_segs = 5 * i32::from(self.common.nb_subfr as i16) / 2;
+            k = 0;
+            while k < n_segs {
+                nrg = n_samples as f32
+                    + vector_energy(&pitch_res[pitch_res_off..pitch_res_off + n_samples as usize])
+                        as f32;
+                log_energy = log2(f64::from(nrg));
+                if k > 0 {
+                    energy_variation += (log_energy - log_energy_prev).abs();
+                }
+                log_energy_prev = log_energy;
+                pitch_res_off += n_samples as usize;
+                k += 1;
             }
-            log_energy_prev = log_energy;
-            pitch_res_off += n_samples as usize;
-            k += 1;
+            if energy_variation > ENERGY_VARIATION_THRESHOLD_QNT_OFFSET * (n_segs - 1) as f32 {
+                self.common.indices.quant_offset_type = 0;
+            } else {
+                self.common.indices.quant_offset_type = 1;
+            }
         }
-        if energy_variation > ENERGY_VARIATION_THRESHOLD_QNT_OFFSET * (n_segs - 1) as f32 {
-            ps_enc.common.indices.quant_offset_type = 0;
-        } else {
-            ps_enc.common.indices.quant_offset_type = 1;
+        strength = FIND_PITCH_WHITE_NOISE_FRACTION * ps_enc_ctrl.pred_gain;
+        let bwexp: f32 = BANDWIDTH_EXPANSION / (1.0f32 + strength * strength);
+        let warping: f32 =
+            self.common.warping_q16 as f32 / 65536.0f32 + 0.01f32 * ps_enc_ctrl.coding_quality;
+        let length = self.common.shape_win_length as usize;
+        let order = self.common.shaping_lpc_order as usize;
+        // All subframes have the same window.
+        let flat_part = self.common.fs_khz as usize * 3;
+        let slope_part = (length - flat_part) / 2;
+        let rising = SineSlope::new(1, slope_part);
+        let falling = SineSlope::new(2, slope_part);
+        let auto_corr = &mut auto_corr[..self.common.nb_subfr];
+        // A frame has two or four subframes.
+        for auto_corr in auto_corr.as_chunks_mut::<2>().0 {
+            for x_windowed in &mut x_windowed {
+                let x = &x[x_off..x_off + length];
+                rising.apply(&mut x_windowed[..slope_part], &x[..slope_part]);
+                x_windowed[slope_part..length - slope_part]
+                    .copy_from_slice(&x[slope_part..length - slope_part]);
+                falling.apply(
+                    &mut x_windowed[length - slope_part..length],
+                    &x[length - slope_part..],
+                );
+                x_off += self.common.subfr_length;
+            }
+            if self.common.warping_q16 > 0 {
+                warped_autocorrelation(auto_corr, &x_windowed, warping, length, order);
+            } else {
+                for (auto_corr, x_windowed) in auto_corr.iter_mut().zip(&x_windowed) {
+                    autocorrelation(
+                        &mut auto_corr[..=order],
+                        &x_windowed[..length],
+                        self.common.arch,
+                    );
+                }
+            }
         }
-    }
-    strength = FIND_PITCH_WHITE_NOISE_FRACTION * ps_enc_ctrl.pred_gain;
-    let bwexp: f32 = BANDWIDTH_EXPANSION / (1.0f32 + strength * strength);
-    let warping: f32 =
-        ps_enc.common.warping_q16 as f32 / 65536.0f32 + 0.01f32 * ps_enc_ctrl.coding_quality;
-    let length = ps_enc.common.shape_win_length as usize;
-    let order = ps_enc.common.shaping_lpc_order as usize;
-    // All subframes have the same window.
-    let flat_part = ps_enc.common.fs_khz as usize * 3;
-    let slope_part = (length - flat_part) / 2;
-    let rising = SineSlope::new(1, slope_part);
-    let falling = SineSlope::new(2, slope_part);
-    let auto_corr = &mut auto_corr[..ps_enc.common.nb_subfr];
-    // A frame has two or four subframes.
-    for auto_corr in auto_corr.as_chunks_mut::<2>().0 {
-        for x_windowed in &mut x_windowed {
-            let x = &x[x_off..x_off + length];
-            rising.apply(&mut x_windowed[..slope_part], &x[..slope_part]);
-            x_windowed[slope_part..length - slope_part]
-                .copy_from_slice(&x[slope_part..length - slope_part]);
-            falling.apply(
-                &mut x_windowed[length - slope_part..length],
-                &x[length - slope_part..],
+        k = 0;
+        for auto_corr in auto_corr {
+            auto_corr[0_usize] += auto_corr[0_usize] * SHAPE_WHITE_NOISE_FRACTION + 1.0f32;
+            nrg = schur(&mut rc, auto_corr, self.common.shaping_lpc_order);
+            k2a(
+                &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
+                &rc,
+                self.common.shaping_lpc_order,
             );
-            x_off += ps_enc.common.subfr_length;
-        }
-        if ps_enc.common.warping_q16 > 0 {
-            warped_autocorrelation(auto_corr, &x_windowed, warping, length, order);
-        } else {
-            for (auto_corr, x_windowed) in auto_corr.iter_mut().zip(&x_windowed) {
-                autocorrelation(
-                    &mut auto_corr[..=order],
-                    &x_windowed[..length],
-                    ps_enc.common.arch,
+            ps_enc_ctrl.gains[k as usize] = celt_sqrt(nrg);
+            if self.common.warping_q16 > 0 {
+                ps_enc_ctrl.gains[k as usize] *= warped_gain(
+                    &(&ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
+                    warping,
+                    self.common.shaping_lpc_order,
                 );
             }
-        }
-    }
-    k = 0;
-    for auto_corr in auto_corr {
-        auto_corr[0_usize] += auto_corr[0_usize] * SHAPE_WHITE_NOISE_FRACTION + 1.0f32;
-        nrg = schur(&mut rc, auto_corr, ps_enc.common.shaping_lpc_order);
-        k2a(
-            &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
-            &rc,
-            ps_enc.common.shaping_lpc_order,
-        );
-        ps_enc_ctrl.gains[k as usize] = celt_sqrt(nrg);
-        if ps_enc.common.warping_q16 > 0 {
-            ps_enc_ctrl.gains[k as usize] *= warped_gain(
-                &(&ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
-                warping,
-                ps_enc.common.shaping_lpc_order,
-            );
-        }
-        bwexpander(
-            &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
-            ps_enc.common.shaping_lpc_order,
-            bwexp,
-        );
-        if ps_enc.common.warping_q16 > 0 {
-            warped_true2monic_coefs(
+            bwexpander(
                 &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
-                warping,
-                3.999f32,
-                ps_enc.common.shaping_lpc_order,
+                self.common.shaping_lpc_order,
+                bwexp,
             );
-        } else {
-            limit_coefs(
-                &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
-                3.999f32,
-                ps_enc.common.shaping_lpc_order,
-            );
+            if self.common.warping_q16 > 0 {
+                warped_true2monic_coefs(
+                    &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
+                    warping,
+                    3.999f32,
+                    self.common.shaping_lpc_order,
+                );
+            } else {
+                limit_coefs(
+                    &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
+                    3.999f32,
+                    self.common.shaping_lpc_order,
+                );
+            }
+            k += 1;
         }
-        k += 1;
-    }
-    let gain_mult: f32 = exp2(-0.16f32 * snr_adj_db);
-    let gain_add: f32 = exp2(0.16f32 * MIN_QGAIN_DB as f32);
-    k = 0;
-    while k < ps_enc.common.nb_subfr as i32 {
-        ps_enc_ctrl.gains[k as usize] *= gain_mult;
-        ps_enc_ctrl.gains[k as usize] += gain_add;
-        k += 1;
-    }
-    strength = LOW_FREQ_SHAPING
-        * (1.0f32
-            + LOW_QUALITY_LOW_FREQ_SHAPING_DECR
-                * (ps_enc.common.input_quality_bands_q15[0_usize] as f32 * (1.0f32 / 32768.0f32)
-                    - 1.0f32));
-    strength *= ps_enc.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-    let tilt: f32 = if i32::from(ps_enc.common.indices.signal_type) == TYPE_VOICED {
+        let gain_mult: f32 = exp2(-0.16f32 * snr_adj_db);
+        let gain_add: f32 = exp2(0.16f32 * MIN_QGAIN_DB as f32);
         k = 0;
-        while k < ps_enc.common.nb_subfr as i32 {
-            b = 0.2f32 / ps_enc.common.fs_khz as f32
-                + 3.0f32 / ps_enc_ctrl.pitch_l[k as usize] as f32;
-            ps_enc_ctrl.lf_ma_shp[k as usize] = -1.0f32 + b;
-            ps_enc_ctrl.lf_ar_shp[k as usize] = 1.0f32 - b - b * strength;
+        while k < self.common.nb_subfr as i32 {
+            ps_enc_ctrl.gains[k as usize] *= gain_mult;
+            ps_enc_ctrl.gains[k as usize] += gain_add;
             k += 1;
         }
-        -HP_NOISE_COEF
-            - (1_f32 - HP_NOISE_COEF)
-                * HARM_HP_NOISE_COEF
-                * ps_enc.common.speech_activity_q8 as f32
-                * (1.0f32 / 256.0f32)
-    } else {
-        b = 1.3f32 / ps_enc.common.fs_khz as f32;
-        ps_enc_ctrl.lf_ma_shp[0_usize] = -1.0f32 + b;
-        ps_enc_ctrl.lf_ar_shp[0_usize] = 1.0f32 - b - b * strength * 0.6f32;
-        k = 1;
-        while k < ps_enc.common.nb_subfr as i32 {
-            ps_enc_ctrl.lf_ma_shp[k as usize] = ps_enc_ctrl.lf_ma_shp[0_usize];
-            ps_enc_ctrl.lf_ar_shp[k as usize] = ps_enc_ctrl.lf_ar_shp[0_usize];
+        strength = LOW_FREQ_SHAPING
+            * (1.0f32
+                + LOW_QUALITY_LOW_FREQ_SHAPING_DECR
+                    * (self.common.input_quality_bands_q15[0_usize] as f32
+                        * (1.0f32 / 32768.0f32)
+                        - 1.0f32));
+        strength *= self.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
+        let tilt: f32 = if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+            k = 0;
+            while k < self.common.nb_subfr as i32 {
+                b = 0.2f32 / self.common.fs_khz as f32
+                    + 3.0f32 / ps_enc_ctrl.pitch_l[k as usize] as f32;
+                ps_enc_ctrl.lf_ma_shp[k as usize] = -1.0f32 + b;
+                ps_enc_ctrl.lf_ar_shp[k as usize] = 1.0f32 - b - b * strength;
+                k += 1;
+            }
+            -HP_NOISE_COEF
+                - (1_f32 - HP_NOISE_COEF)
+                    * HARM_HP_NOISE_COEF
+                    * self.common.speech_activity_q8 as f32
+                    * (1.0f32 / 256.0f32)
+        } else {
+            b = 1.3f32 / self.common.fs_khz as f32;
+            ps_enc_ctrl.lf_ma_shp[0_usize] = -1.0f32 + b;
+            ps_enc_ctrl.lf_ar_shp[0_usize] = 1.0f32 - b - b * strength * 0.6f32;
+            k = 1;
+            while k < self.common.nb_subfr as i32 {
+                ps_enc_ctrl.lf_ma_shp[k as usize] = ps_enc_ctrl.lf_ma_shp[0_usize];
+                ps_enc_ctrl.lf_ar_shp[k as usize] = ps_enc_ctrl.lf_ar_shp[0_usize];
+                k += 1;
+            }
+            -HP_NOISE_COEF
+        };
+        if USE_HARM_SHAPING != 0 && i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+            harm_shape_gain = HARMONIC_SHAPING;
+            harm_shape_gain += HIGH_RATE_OR_LOW_QUALITY_HARMONIC_SHAPING
+                * (1.0f32 - (1.0f32 - ps_enc_ctrl.coding_quality) * ps_enc_ctrl.input_quality);
+            harm_shape_gain *= celt_sqrt(self.ltp_corr);
+        } else {
+            harm_shape_gain = 0.0f32;
+        }
+        k = 0;
+        while k < self.common.nb_subfr as i32 {
+            ps_shape_st.harm_shape_gain_smth +=
+                SUBFR_SMTH_COEF * (harm_shape_gain - ps_shape_st.harm_shape_gain_smth);
+            ps_enc_ctrl.harm_shape_gain[k as usize] = ps_shape_st.harm_shape_gain_smth;
+            ps_shape_st.tilt_smth += SUBFR_SMTH_COEF * (tilt - ps_shape_st.tilt_smth);
+            ps_enc_ctrl.tilt[k as usize] = ps_shape_st.tilt_smth;
             k += 1;
         }
-        -HP_NOISE_COEF
-    };
-    if USE_HARM_SHAPING != 0 && i32::from(ps_enc.common.indices.signal_type) == TYPE_VOICED {
-        harm_shape_gain = HARMONIC_SHAPING;
-        harm_shape_gain += HIGH_RATE_OR_LOW_QUALITY_HARMONIC_SHAPING
-            * (1.0f32 - (1.0f32 - ps_enc_ctrl.coding_quality) * ps_enc_ctrl.input_quality);
-        harm_shape_gain *= celt_sqrt(ps_enc.ltp_corr);
-    } else {
-        harm_shape_gain = 0.0f32;
-    }
-    k = 0;
-    while k < ps_enc.common.nb_subfr as i32 {
-        ps_shape_st.harm_shape_gain_smth +=
-            SUBFR_SMTH_COEF * (harm_shape_gain - ps_shape_st.harm_shape_gain_smth);
-        ps_enc_ctrl.harm_shape_gain[k as usize] = ps_shape_st.harm_shape_gain_smth;
-        ps_shape_st.tilt_smth += SUBFR_SMTH_COEF * (tilt - ps_shape_st.tilt_smth);
-        ps_enc_ctrl.tilt[k as usize] = ps_shape_st.tilt_smth;
-        k += 1;
     }
 }
 

@@ -32,6 +32,53 @@ pub(super) struct ResamplerDownFirState {
     fir_state: [i32; RESAMPLER_MAX_FIR_ORDER],
 }
 
+impl ResamplerDownFirState {
+    /// Downsamples `in_0` into `out`, and overwrites `buf`.
+    ///
+    /// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR
+    pub(super) fn resample(
+        &mut self,
+        resampler_params: &ResamplerParams,
+        params: &ResamplerDownFirParams,
+        buf: &mut DownFirBuffer,
+        mut out: &mut [i16],
+        mut in_0: &[i16],
+    ) {
+        let mut n_samples_in: usize;
+
+        buf[..params.fir_order].copy_from_slice(&self.fir_state[..params.fir_order]);
+
+        let index_increment_q16 = resampler_params.inv_ratio_q16;
+        loop {
+            n_samples_in = in_0.len().min(resampler_params.batch_size);
+            ar2(
+                &mut self.ar2_state,
+                &mut buf[params.fir_order..][..n_samples_in],
+                &in_0[..n_samples_in],
+                &params.coefs[..2],
+            );
+            let max_index_q16 = ((n_samples_in as u32) << 16) as i32;
+            out = down_fir_interpol(
+                out,
+                buf,
+                &params.coefs[2..],
+                params.fir_order,
+                params.fir_fracs,
+                max_index_q16,
+                index_increment_q16,
+            );
+            in_0 = &in_0[n_samples_in..];
+            if in_0.is_empty() {
+                break;
+            }
+
+            buf.copy_within(n_samples_in..n_samples_in + params.fir_order, 0);
+        }
+        self.fir_state[..params.fir_order]
+            .copy_from_slice(&buf[n_samples_in..n_samples_in + params.fir_order]);
+    }
+}
+
 // can't derive Default because of the array size
 impl Default for ResamplerDownFirState {
     fn default() -> Self {
@@ -151,48 +198,3 @@ fn down_fir_interpol<'a>(
 
 /// The filter's history followed by a batch of input samples.
 pub(super) type DownFirBuffer = [i32; RESAMPLER_MAX_BATCH_SIZE_IN + RESAMPLER_MAX_FIR_ORDER];
-
-/// Downsamples `in_0` into `out`, and overwrites `buf`.
-///
-/// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR
-pub(super) fn silk_resampler_private_down_fir(
-    resampler_params: &ResamplerParams,
-    params: &ResamplerDownFirParams,
-    state: &mut ResamplerDownFirState,
-    buf: &mut DownFirBuffer,
-    mut out: &mut [i16],
-    mut in_0: &[i16],
-) {
-    let mut n_samples_in: usize;
-
-    buf[..params.fir_order].copy_from_slice(&state.fir_state[..params.fir_order]);
-
-    let index_increment_q16 = resampler_params.inv_ratio_q16;
-    loop {
-        n_samples_in = in_0.len().min(resampler_params.batch_size);
-        ar2(
-            &mut state.ar2_state,
-            &mut buf[params.fir_order..][..n_samples_in],
-            &in_0[..n_samples_in],
-            &params.coefs[..2],
-        );
-        let max_index_q16 = ((n_samples_in as u32) << 16) as i32;
-        out = down_fir_interpol(
-            out,
-            buf,
-            &params.coefs[2..],
-            params.fir_order,
-            params.fir_fracs,
-            max_index_q16,
-            index_increment_q16,
-        );
-        in_0 = &in_0[n_samples_in..];
-        if in_0.is_empty() {
-            break;
-        }
-
-        buf.copy_within(n_samples_in..n_samples_in + params.fir_order, 0);
-    }
-    state.fir_state[..params.fir_order]
-        .copy_from_slice(&buf[n_samples_in..n_samples_in + params.fir_order]);
-}

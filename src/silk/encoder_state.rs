@@ -28,9 +28,9 @@ use crate::{
             PE_MAX_COMPLEX, PE_MID_COMPLEX, PE_MIN_COMPLEX, PITCH_CONTOUR_10_MS_ICDF,
             PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF, PITCH_CONTOUR_NB_ICDF,
         },
-        resampler::{ResamplerState, silk_resampler, silk_resampler_init},
+        resampler::ResamplerState,
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, WARPING_MULTIPLIER},
-        vad::{VadState, silk_vad_init},
+        vad::VadState,
         variable_cutoff::LowPassState,
     },
 };
@@ -179,6 +179,214 @@ impl CommonEncoderState {
             arch: self.arch,
         }
     }
+
+    /// Upstream C: silk/control_codec.c:silk_setup_complexity
+    fn setup_complexity(&mut self, complexity: i32) {
+        debug_assert!((0..=10).contains(&complexity));
+        if complexity < 1 {
+            self.pitch_estimation_complexity = PE_MIN_COMPLEX;
+            self.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
+            self.pitch_estimation_lpc_order = 6;
+            self.shaping_lpc_order = 12;
+            self.la_shape = 3 * self.fs_khz;
+            self.n_states_delayed_decision = 1;
+            self.use_interpolated_nlsfs = 0;
+            self.nlsf_msvq_survivors = 2;
+            self.warping_q16 = 0;
+        } else if complexity < 2 {
+            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
+            self.pitch_estimation_lpc_order = 8;
+            self.shaping_lpc_order = 14;
+            self.la_shape = 5 * self.fs_khz;
+            self.n_states_delayed_decision = 1;
+            self.use_interpolated_nlsfs = 0;
+            self.nlsf_msvq_survivors = 3;
+            self.warping_q16 = 0;
+        } else if complexity < 3 {
+            self.pitch_estimation_complexity = PE_MIN_COMPLEX;
+            self.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
+            self.pitch_estimation_lpc_order = 6;
+            self.shaping_lpc_order = 12;
+            self.la_shape = 3 * self.fs_khz;
+            self.n_states_delayed_decision = 2;
+            self.use_interpolated_nlsfs = 0;
+            self.nlsf_msvq_survivors = 2;
+            self.warping_q16 = 0;
+        } else if complexity < 4 {
+            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
+            self.pitch_estimation_lpc_order = 8;
+            self.shaping_lpc_order = 14;
+            self.la_shape = 5 * self.fs_khz;
+            self.n_states_delayed_decision = 2;
+            self.use_interpolated_nlsfs = 0;
+            self.nlsf_msvq_survivors = 4;
+            self.warping_q16 = 0;
+        } else if complexity < 6 {
+            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_threshold_q16 = (0.74f64 * f64::from((1) << 16) + 0.5f64) as i32;
+            self.pitch_estimation_lpc_order = 10;
+            self.shaping_lpc_order = 16;
+            self.la_shape = 5 * self.fs_khz;
+            self.n_states_delayed_decision = 2;
+            self.use_interpolated_nlsfs = 1;
+            self.nlsf_msvq_survivors = 6;
+            self.warping_q16 =
+                self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
+        } else if complexity < 8 {
+            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_threshold_q16 = (0.72f64 * f64::from((1) << 16) + 0.5f64) as i32;
+            self.pitch_estimation_lpc_order = 12;
+            self.shaping_lpc_order = 20;
+            self.la_shape = 5 * self.fs_khz;
+            self.n_states_delayed_decision = 3;
+            self.use_interpolated_nlsfs = 1;
+            self.nlsf_msvq_survivors = 8;
+            self.warping_q16 =
+                self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
+        } else {
+            self.pitch_estimation_complexity = PE_MAX_COMPLEX as i32;
+            self.pitch_estimation_threshold_q16 = (0.7f64 * f64::from((1) << 16) + 0.5f64) as i32;
+            self.pitch_estimation_lpc_order = 16;
+            self.shaping_lpc_order = 24;
+            self.la_shape = 5 * self.fs_khz;
+            self.n_states_delayed_decision = MAX_DEL_DEC_STATES;
+            self.use_interpolated_nlsfs = 1;
+            self.nlsf_msvq_survivors = 16;
+            self.warping_q16 =
+                self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
+        }
+        self.pitch_estimation_lpc_order =
+            self.pitch_estimation_lpc_order.min(self.predict_lpc_order);
+        self.shape_win_length = SUB_FRAME_LENGTH_MS as i32 * self.fs_khz + 2 * self.la_shape;
+        self.complexity = complexity;
+        debug_assert!(self.pitch_estimation_lpc_order <= 16);
+        debug_assert!(self.shaping_lpc_order <= 24);
+        debug_assert!(self.n_states_delayed_decision <= 4);
+        debug_assert!(self.warping_q16 <= 32767);
+        debug_assert!(self.la_shape <= 5 * 16);
+        debug_assert!(self.shape_win_length <= 15 * 16);
+    }
+
+    /// Upstream C: silk/control_codec.c:silk_setup_LBRR
+    #[inline]
+    fn setup_lbrr(&mut self, enc_control: &EncoderControl) {
+        let lbrr_in_previous_packet: i32 = self.lbrr_enabled;
+        self.lbrr_enabled = enc_control.lbrr_coded;
+        if self.lbrr_enabled != 0 {
+            if lbrr_in_previous_packet == 0 {
+                self.lbrr_gain_increases = 7;
+            } else {
+                self.lbrr_gain_increases = (7
+                    - ((i64::from(self.packet_loss_perc)
+                        * i64::from((0.2f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
+                        >> 16) as i32)
+                    .max(3);
+            }
+        }
+    }
+
+    /// Upstream C: silk/control_audio_bandwidth.c:silk_control_audio_bandwidth
+    fn control_audio_bandwidth(&mut self, enc_control: &mut EncoderControl) -> i32 {
+        let mut fs_khz: i32;
+        let mut orig_khz: i32;
+        let mut fs_hz: i32;
+        orig_khz = self.fs_khz;
+        if orig_khz == 0 {
+            orig_khz = self.low_pass.saved_fs_khz;
+        }
+        fs_khz = orig_khz;
+        fs_hz = i32::from(fs_khz as i16) * 1000;
+        if fs_hz == 0 {
+            fs_hz = if self.desired_internal_fs_hz < self.api_fs_hz {
+                self.desired_internal_fs_hz
+            } else {
+                self.api_fs_hz
+            };
+            fs_khz = fs_hz / 1000;
+        } else if fs_hz > self.api_fs_hz
+            || fs_hz > self.max_internal_fs_hz
+            || fs_hz < self.min_internal_fs_hz
+        {
+            fs_hz = self.api_fs_hz;
+            fs_hz = if fs_hz < self.max_internal_fs_hz {
+                fs_hz
+            } else {
+                self.max_internal_fs_hz
+            };
+            fs_hz = if fs_hz > self.min_internal_fs_hz {
+                fs_hz
+            } else {
+                self.min_internal_fs_hz
+            };
+            fs_khz = fs_hz / 1000;
+        } else {
+            if self.low_pass.transition_frame_no >= TRANSITION_FRAMES as i32 {
+                self.low_pass.mode = 0;
+            }
+            if self.allow_bandwidth_switch != 0 || enc_control.opus_can_switch != 0 {
+                if i32::from(orig_khz as i16) * 1000 > self.desired_internal_fs_hz {
+                    if self.low_pass.mode == 0 {
+                        self.low_pass.transition_frame_no = TRANSITION_FRAMES as i32;
+                        self.low_pass.in_lp_state.fill(0);
+                    }
+                    if enc_control.opus_can_switch != 0 {
+                        self.low_pass.mode = 0;
+                        fs_khz = if orig_khz == 16 { 12 } else { 8 };
+                    } else if self.low_pass.transition_frame_no <= 0 {
+                        enc_control.switch_ready = 1;
+                        enc_control.max_bits -=
+                            enc_control.max_bits * 5 / (enc_control.payload_size_ms + 5);
+                    } else {
+                        self.low_pass.mode = -(2);
+                    }
+                } else if (i32::from(orig_khz as i16) * 1000) < self.desired_internal_fs_hz {
+                    if enc_control.opus_can_switch != 0 {
+                        fs_khz = if orig_khz == 8 { 12 } else { 16 };
+                        self.low_pass.transition_frame_no = 0;
+                        self.low_pass.in_lp_state.fill(0);
+                        self.low_pass.mode = 1;
+                    } else if self.low_pass.mode == 0 {
+                        enc_control.switch_ready = 1;
+                        enc_control.max_bits -=
+                            enc_control.max_bits * 5 / (enc_control.payload_size_ms + 5);
+                    } else {
+                        self.low_pass.mode = 1;
+                    }
+                } else if self.low_pass.mode < 0 {
+                    self.low_pass.mode = 1;
+                }
+            }
+        }
+        fs_khz
+    }
+
+    ///
+    /// Control SNR of residual quantizer
+    ///
+    /// target_rate_bps I    Target max bitrate (bps)
+    /// Upstream C: silk/control_SNR.c:silk_control_SNR
+    pub(crate) fn control_snr(&mut self, mut target_rate_bps: i32) {
+        self.target_rate_bps = target_rate_bps;
+        if self.nb_subfr == 2 {
+            target_rate_bps -= 2000 + self.fs_khz / 16;
+        }
+        let snr_table: &[u8] = if self.fs_khz == 8 {
+            &TARGET_RATE_NB_21
+        } else if self.fs_khz == 12 {
+            &TARGET_RATE_MB_21
+        } else {
+            &TARGET_RATE_WB_21
+        };
+        let id = (target_rate_bps + 200) / 400;
+        let id = (id - 10).min(snr_table.len() as i32 - 1);
+        if id <= 0 {
+            self.snr_db_q7 = 0;
+        } else {
+            self.snr_db_q7 = i32::from(snr_table[id as usize]) * 21;
+        }
+    }
 }
 
 impl Default for CommonEncoderState {
@@ -265,438 +473,215 @@ impl Default for CommonEncoderState {
     }
 }
 
-/// Upstream C: silk/control_codec.c:silk_control_encoder
-pub(crate) fn silk_control_encoder(
-    ps_enc: &mut EncoderState,
-    enc_control: &mut EncoderControl,
-    allow_bw_switch: i32,
-    channel_nb: i32,
-    force_fs_khz: i32,
-) -> i32 {
-    let mut fs_khz: i32;
-    let mut ret: i32 = 0;
-    ps_enc.common.use_dtx = enc_control.use_dtx;
-    ps_enc.common.use_cbr = enc_control.use_cbr;
-    ps_enc.common.api_fs_hz = enc_control.api_sample_rate;
-    ps_enc.common.max_internal_fs_hz = enc_control.max_internal_sample_rate;
-    ps_enc.common.min_internal_fs_hz = enc_control.min_internal_sample_rate;
-    ps_enc.common.desired_internal_fs_hz = enc_control.desired_internal_sample_rate;
-    ps_enc.common.use_in_band_fec = enc_control.use_in_band_fec;
-    ps_enc.common.n_channels_api = enc_control.n_channels_api;
-    ps_enc.common.n_channels_internal = enc_control.n_channels_internal;
-    ps_enc.common.allow_bandwidth_switch = allow_bw_switch;
-    ps_enc.common.channel_nb = channel_nb;
-    if ps_enc.common.controlled_since_last_payload != 0 && ps_enc.common.prefill_flag == 0 {
-        if ps_enc.common.api_fs_hz != ps_enc.common.prev_api_fs_hz && ps_enc.common.fs_khz > 0 {
-            ret += silk_setup_resamplers(ps_enc, ps_enc.common.fs_khz);
-        }
-        return ret;
-    }
-    fs_khz = silk_control_audio_bandwidth(&mut ps_enc.common, enc_control);
-    if force_fs_khz != 0 {
-        fs_khz = force_fs_khz;
-    }
-    ret += silk_setup_resamplers(ps_enc, fs_khz);
-    ret += silk_setup_fs(ps_enc, fs_khz, enc_control.payload_size_ms);
-    silk_setup_complexity(&mut ps_enc.common, enc_control.complexity);
-    ps_enc.common.packet_loss_perc = enc_control.packet_loss_percentage;
-    silk_setup_lbrr(&mut ps_enc.common, enc_control);
-    ps_enc.common.controlled_since_last_payload = 1;
-    ret
-}
-
-/// Upstream C: silk/control_codec.c:silk_setup_resamplers
-fn silk_setup_resamplers(ps_enc: &mut EncoderState, fs_khz: i32) -> i32 {
-    // Two 20 ms frames and the shaping lookahead.
-    const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS as usize;
-    let mut ret: i32 = NO_ERROR;
-    if ps_enc.common.fs_khz != fs_khz || ps_enc.common.prev_api_fs_hz != ps_enc.common.api_fs_hz {
-        if ps_enc.common.fs_khz == 0 {
-            ret += silk_resampler_init(
-                &mut ps_enc.common.resampler_state,
-                ps_enc.common.api_fs_hz,
-                fs_khz * 1000,
-                1,
-            );
-        } else {
-            let buf_length_ms: i32 =
-                (((ps_enc.common.nb_subfr * 5) as u32) << 1) as i32 + LA_SHAPE_MS;
-            let old_buf_samples: i32 = buf_length_ms * ps_enc.common.fs_khz;
-            let new_buf_samples: i32 = buf_length_ms * fs_khz;
-            let vla = (if old_buf_samples > new_buf_samples {
-                old_buf_samples
-            } else {
-                new_buf_samples
-            }) as usize;
-            let mut x_buf_fix = [0i16; MAX_BUF_MS * MAX_FS_KHZ];
-            let x_buf_fix = &mut x_buf_fix[..vla];
-            float2short_array(
-                &mut x_buf_fix[..old_buf_samples as usize],
-                &ps_enc.x_buf[..old_buf_samples as usize],
-            );
-
-            /* Initialize resampler for temporary resampling of x_buf data to api_fs_hz */
-            let mut temp_resampler_state = ResamplerState::default();
-            ret += silk_resampler_init(
-                &mut temp_resampler_state,
-                i32::from(ps_enc.common.fs_khz as i16) * 1000,
-                ps_enc.common.api_fs_hz,
-                0,
-            );
-
-            /* Calculate number of samples to temporarily upsample */
-            let api_buf_samples: i32 = buf_length_ms * (ps_enc.common.api_fs_hz / 1000);
-
-            /* Temporary resampling of x_buf data to api_fs_hz */
-            let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ as usize];
-            let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples as usize];
-            silk_resampler(
-                &mut temp_resampler_state,
-                x_buf_api_fs_hz,
-                &x_buf_fix[..old_buf_samples as usize],
-            );
-            ret += silk_resampler_init(
-                &mut ps_enc.common.resampler_state,
-                ps_enc.common.api_fs_hz,
-                i32::from(fs_khz as i16) * 1000,
-                1,
-            );
-            silk_resampler(
-                &mut ps_enc.common.resampler_state,
-                x_buf_fix,
-                &x_buf_api_fs_hz[..api_buf_samples as usize],
-            );
-            short2float_array(
-                &mut ps_enc.x_buf[..new_buf_samples as usize],
-                &x_buf_fix[..new_buf_samples as usize],
-            );
-        }
-    }
-    ps_enc.common.prev_api_fs_hz = ps_enc.common.api_fs_hz;
-    ret
-}
-
-/// Upstream C: silk/control_codec.c:silk_setup_fs
-fn silk_setup_fs(ps_enc: &mut EncoderState, fs_khz: i32, packet_size_ms: i32) -> i32 {
-    let mut ret: i32 = NO_ERROR;
-    if packet_size_ms != ps_enc.common.packet_size_ms {
-        if packet_size_ms != 10
-            && packet_size_ms != 20
-            && packet_size_ms != 40
-            && packet_size_ms != 60
-        {
-            ret = ENC_PACKET_SIZE_NOT_SUPPORTED;
-        }
-        if packet_size_ms <= 10 {
-            ps_enc.common.n_frames_per_packet = 1;
-            ps_enc.common.nb_subfr = if packet_size_ms == 10 { 2 } else { 1 };
-            ps_enc.common.frame_length = packet_size_ms as usize * fs_khz as usize;
-            ps_enc.common.pitch_lpc_win_length =
-                i32::from((10 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
-            if ps_enc.common.fs_khz == 8 {
-                ps_enc.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
-            } else {
-                ps_enc.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
+impl EncoderState {
+    /// Upstream C: silk/control_codec.c:silk_control_encoder
+    pub(crate) fn apply_control(
+        &mut self,
+        enc_control: &mut EncoderControl,
+        allow_bw_switch: i32,
+        channel_nb: i32,
+        force_fs_khz: i32,
+    ) -> i32 {
+        let mut fs_khz: i32;
+        let mut ret: i32 = 0;
+        self.common.use_dtx = enc_control.use_dtx;
+        self.common.use_cbr = enc_control.use_cbr;
+        self.common.api_fs_hz = enc_control.api_sample_rate;
+        self.common.max_internal_fs_hz = enc_control.max_internal_sample_rate;
+        self.common.min_internal_fs_hz = enc_control.min_internal_sample_rate;
+        self.common.desired_internal_fs_hz = enc_control.desired_internal_sample_rate;
+        self.common.use_in_band_fec = enc_control.use_in_band_fec;
+        self.common.n_channels_api = enc_control.n_channels_api;
+        self.common.n_channels_internal = enc_control.n_channels_internal;
+        self.common.allow_bandwidth_switch = allow_bw_switch;
+        self.common.channel_nb = channel_nb;
+        if self.common.controlled_since_last_payload != 0 && self.common.prefill_flag == 0 {
+            if self.common.api_fs_hz != self.common.prev_api_fs_hz && self.common.fs_khz > 0 {
+                ret += self.setup_resamplers(self.common.fs_khz);
             }
-        } else {
-            ps_enc.common.n_frames_per_packet = packet_size_ms / (5 * 4);
-            ps_enc.common.nb_subfr = MAX_NB_SUBFR;
-            ps_enc.common.frame_length = 20 * fs_khz as usize;
-            ps_enc.common.pitch_lpc_win_length =
-                i32::from((20 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
-            if ps_enc.common.fs_khz == 8 {
-                ps_enc.common.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
+            return ret;
+        }
+        fs_khz = self.common.control_audio_bandwidth(enc_control);
+        if force_fs_khz != 0 {
+            fs_khz = force_fs_khz;
+        }
+        ret += self.setup_resamplers(fs_khz);
+        ret += self.setup_fs(fs_khz, enc_control.payload_size_ms);
+        self.common.setup_complexity(enc_control.complexity);
+        self.common.packet_loss_perc = enc_control.packet_loss_percentage;
+        self.common.setup_lbrr(enc_control);
+        self.common.controlled_since_last_payload = 1;
+        ret
+    }
+
+    /// Upstream C: silk/control_codec.c:silk_setup_resamplers
+    fn setup_resamplers(&mut self, fs_khz: i32) -> i32 {
+        // Two 20 ms frames and the shaping lookahead.
+        const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS as usize;
+        let mut ret: i32 = NO_ERROR;
+        if self.common.fs_khz != fs_khz || self.common.prev_api_fs_hz != self.common.api_fs_hz {
+            if self.common.fs_khz == 0 {
+                ret += self
+                    .common
+                    .resampler_state
+                    .init(self.common.api_fs_hz, fs_khz * 1000, 1);
             } else {
-                ps_enc.common.pitch_contour_icdf = &PITCH_CONTOUR_ICDF;
-            }
-        }
-        ps_enc.common.packet_size_ms = packet_size_ms;
-        ps_enc.common.target_rate_bps = 0;
-    }
-    debug_assert!(fs_khz == 8 || fs_khz == 12 || fs_khz == 16);
-    debug_assert!(ps_enc.common.nb_subfr == 2 || ps_enc.common.nb_subfr == 4);
-    if ps_enc.common.fs_khz != fs_khz {
-        ps_enc.shape = Default::default();
-        ps_enc.common.nsq = Default::default();
-        ps_enc.common.prev_nlsfq_q15.fill(0);
-        ps_enc.common.low_pass.in_lp_state.fill(0);
-        ps_enc.common.input_buf_ix = 0;
-        ps_enc.common.n_frames_encoded = 0;
-        ps_enc.common.target_rate_bps = 0;
-        ps_enc.common.prev_lag = 100;
-        ps_enc.common.first_frame_after_reset = 1;
-        ps_enc.shape.last_gain_index = 10;
-        ps_enc.common.nsq.lag_prev = 100;
-        ps_enc.common.nsq.prev_gain_q16 = 65536;
-        ps_enc.common.prev_signal_type = TYPE_NO_VOICE_ACTIVITY as i8;
-        ps_enc.common.fs_khz = fs_khz;
-        if ps_enc.common.fs_khz == 8 {
-            if ps_enc.common.nb_subfr == MAX_NB_SUBFR {
-                ps_enc.common.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
-            } else {
-                ps_enc.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
-            }
-        } else if ps_enc.common.nb_subfr == MAX_NB_SUBFR {
-            ps_enc.common.pitch_contour_icdf = &PITCH_CONTOUR_ICDF;
-        } else {
-            ps_enc.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
-        }
-        if ps_enc.common.fs_khz == 8 || ps_enc.common.fs_khz == 12 {
-            ps_enc.common.predict_lpc_order = MIN_LPC_ORDER as i32;
-            ps_enc.common.nlsf_codebook = &NLSF_CB_NB_MB;
-        } else {
-            ps_enc.common.predict_lpc_order = MAX_LPC_ORDER as i32;
-            ps_enc.common.nlsf_codebook = &NLSF_CB_WB;
-        }
-        ps_enc.common.subfr_length = SUB_FRAME_LENGTH_MS * fs_khz as usize;
-        ps_enc.common.frame_length = ps_enc.common.subfr_length * ps_enc.common.nb_subfr;
-        ps_enc.common.ltp_mem_length = 20 * fs_khz as usize;
-        ps_enc.common.la_pitch = 2 * i32::from(fs_khz as i16);
-        ps_enc.common.max_pitch_lag = 18 * i32::from(fs_khz as i16);
-        if ps_enc.common.nb_subfr == MAX_NB_SUBFR {
-            ps_enc.common.pitch_lpc_win_length =
-                i32::from((20 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
-        } else {
-            ps_enc.common.pitch_lpc_win_length =
-                i32::from((10 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
-        }
-        if ps_enc.common.fs_khz == 16 {
-            ps_enc.common.pitch_lag_low_bits_icdf = &UNIFORM8_ICDF;
-        } else if ps_enc.common.fs_khz == 12 {
-            ps_enc.common.pitch_lag_low_bits_icdf = &UNIFORM6_ICDF;
-        } else {
-            ps_enc.common.pitch_lag_low_bits_icdf = &UNIFORM4_ICDF;
-        }
-    }
-    debug_assert!(
-        ps_enc.common.subfr_length * ps_enc.common.nb_subfr == ps_enc.common.frame_length
-    );
-    ret
-}
-
-/// Upstream C: silk/control_codec.c:silk_setup_complexity
-fn silk_setup_complexity(ps_enc_c: &mut CommonEncoderState, complexity: i32) {
-    debug_assert!((0..=10).contains(&complexity));
-    if complexity < 1 {
-        ps_enc_c.pitch_estimation_complexity = PE_MIN_COMPLEX;
-        ps_enc_c.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
-        ps_enc_c.pitch_estimation_lpc_order = 6;
-        ps_enc_c.shaping_lpc_order = 12;
-        ps_enc_c.la_shape = 3 * ps_enc_c.fs_khz;
-        ps_enc_c.n_states_delayed_decision = 1;
-        ps_enc_c.use_interpolated_nlsfs = 0;
-        ps_enc_c.nlsf_msvq_survivors = 2;
-        ps_enc_c.warping_q16 = 0;
-    } else if complexity < 2 {
-        ps_enc_c.pitch_estimation_complexity = PE_MID_COMPLEX;
-        ps_enc_c.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
-        ps_enc_c.pitch_estimation_lpc_order = 8;
-        ps_enc_c.shaping_lpc_order = 14;
-        ps_enc_c.la_shape = 5 * ps_enc_c.fs_khz;
-        ps_enc_c.n_states_delayed_decision = 1;
-        ps_enc_c.use_interpolated_nlsfs = 0;
-        ps_enc_c.nlsf_msvq_survivors = 3;
-        ps_enc_c.warping_q16 = 0;
-    } else if complexity < 3 {
-        ps_enc_c.pitch_estimation_complexity = PE_MIN_COMPLEX;
-        ps_enc_c.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
-        ps_enc_c.pitch_estimation_lpc_order = 6;
-        ps_enc_c.shaping_lpc_order = 12;
-        ps_enc_c.la_shape = 3 * ps_enc_c.fs_khz;
-        ps_enc_c.n_states_delayed_decision = 2;
-        ps_enc_c.use_interpolated_nlsfs = 0;
-        ps_enc_c.nlsf_msvq_survivors = 2;
-        ps_enc_c.warping_q16 = 0;
-    } else if complexity < 4 {
-        ps_enc_c.pitch_estimation_complexity = PE_MID_COMPLEX;
-        ps_enc_c.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
-        ps_enc_c.pitch_estimation_lpc_order = 8;
-        ps_enc_c.shaping_lpc_order = 14;
-        ps_enc_c.la_shape = 5 * ps_enc_c.fs_khz;
-        ps_enc_c.n_states_delayed_decision = 2;
-        ps_enc_c.use_interpolated_nlsfs = 0;
-        ps_enc_c.nlsf_msvq_survivors = 4;
-        ps_enc_c.warping_q16 = 0;
-    } else if complexity < 6 {
-        ps_enc_c.pitch_estimation_complexity = PE_MID_COMPLEX;
-        ps_enc_c.pitch_estimation_threshold_q16 = (0.74f64 * f64::from((1) << 16) + 0.5f64) as i32;
-        ps_enc_c.pitch_estimation_lpc_order = 10;
-        ps_enc_c.shaping_lpc_order = 16;
-        ps_enc_c.la_shape = 5 * ps_enc_c.fs_khz;
-        ps_enc_c.n_states_delayed_decision = 2;
-        ps_enc_c.use_interpolated_nlsfs = 1;
-        ps_enc_c.nlsf_msvq_survivors = 6;
-        ps_enc_c.warping_q16 =
-            ps_enc_c.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
-    } else if complexity < 8 {
-        ps_enc_c.pitch_estimation_complexity = PE_MID_COMPLEX;
-        ps_enc_c.pitch_estimation_threshold_q16 = (0.72f64 * f64::from((1) << 16) + 0.5f64) as i32;
-        ps_enc_c.pitch_estimation_lpc_order = 12;
-        ps_enc_c.shaping_lpc_order = 20;
-        ps_enc_c.la_shape = 5 * ps_enc_c.fs_khz;
-        ps_enc_c.n_states_delayed_decision = 3;
-        ps_enc_c.use_interpolated_nlsfs = 1;
-        ps_enc_c.nlsf_msvq_survivors = 8;
-        ps_enc_c.warping_q16 =
-            ps_enc_c.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
-    } else {
-        ps_enc_c.pitch_estimation_complexity = PE_MAX_COMPLEX as i32;
-        ps_enc_c.pitch_estimation_threshold_q16 = (0.7f64 * f64::from((1) << 16) + 0.5f64) as i32;
-        ps_enc_c.pitch_estimation_lpc_order = 16;
-        ps_enc_c.shaping_lpc_order = 24;
-        ps_enc_c.la_shape = 5 * ps_enc_c.fs_khz;
-        ps_enc_c.n_states_delayed_decision = MAX_DEL_DEC_STATES;
-        ps_enc_c.use_interpolated_nlsfs = 1;
-        ps_enc_c.nlsf_msvq_survivors = 16;
-        ps_enc_c.warping_q16 =
-            ps_enc_c.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
-    }
-    ps_enc_c.pitch_estimation_lpc_order = ps_enc_c
-        .pitch_estimation_lpc_order
-        .min(ps_enc_c.predict_lpc_order);
-    ps_enc_c.shape_win_length =
-        SUB_FRAME_LENGTH_MS as i32 * ps_enc_c.fs_khz + 2 * ps_enc_c.la_shape;
-    ps_enc_c.complexity = complexity;
-    debug_assert!(ps_enc_c.pitch_estimation_lpc_order <= 16);
-    debug_assert!(ps_enc_c.shaping_lpc_order <= 24);
-    debug_assert!(ps_enc_c.n_states_delayed_decision <= 4);
-    debug_assert!(ps_enc_c.warping_q16 <= 32767);
-    debug_assert!(ps_enc_c.la_shape <= 5 * 16);
-    debug_assert!(ps_enc_c.shape_win_length <= 15 * 16);
-}
-
-/// Upstream C: silk/control_codec.c:silk_setup_LBRR
-#[inline]
-fn silk_setup_lbrr(ps_enc_c: &mut CommonEncoderState, enc_control: &EncoderControl) {
-    let lbrr_in_previous_packet: i32 = ps_enc_c.lbrr_enabled;
-    ps_enc_c.lbrr_enabled = enc_control.lbrr_coded;
-    if ps_enc_c.lbrr_enabled != 0 {
-        if lbrr_in_previous_packet == 0 {
-            ps_enc_c.lbrr_gain_increases = 7;
-        } else {
-            ps_enc_c.lbrr_gain_increases = (7
-                - ((i64::from(ps_enc_c.packet_loss_perc)
-                    * i64::from((0.2f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
-                    >> 16) as i32)
-                .max(3);
-        }
-    }
-}
-
-/// Upstream C: silk/control_audio_bandwidth.c:silk_control_audio_bandwidth
-fn silk_control_audio_bandwidth(
-    ps_enc_c: &mut CommonEncoderState,
-    enc_control: &mut EncoderControl,
-) -> i32 {
-    let mut fs_khz: i32;
-    let mut orig_khz: i32;
-    let mut fs_hz: i32;
-    orig_khz = ps_enc_c.fs_khz;
-    if orig_khz == 0 {
-        orig_khz = ps_enc_c.low_pass.saved_fs_khz;
-    }
-    fs_khz = orig_khz;
-    fs_hz = i32::from(fs_khz as i16) * 1000;
-    if fs_hz == 0 {
-        fs_hz = if ps_enc_c.desired_internal_fs_hz < ps_enc_c.api_fs_hz {
-            ps_enc_c.desired_internal_fs_hz
-        } else {
-            ps_enc_c.api_fs_hz
-        };
-        fs_khz = fs_hz / 1000;
-    } else if fs_hz > ps_enc_c.api_fs_hz
-        || fs_hz > ps_enc_c.max_internal_fs_hz
-        || fs_hz < ps_enc_c.min_internal_fs_hz
-    {
-        fs_hz = ps_enc_c.api_fs_hz;
-        fs_hz = if fs_hz < ps_enc_c.max_internal_fs_hz {
-            fs_hz
-        } else {
-            ps_enc_c.max_internal_fs_hz
-        };
-        fs_hz = if fs_hz > ps_enc_c.min_internal_fs_hz {
-            fs_hz
-        } else {
-            ps_enc_c.min_internal_fs_hz
-        };
-        fs_khz = fs_hz / 1000;
-    } else {
-        if ps_enc_c.low_pass.transition_frame_no >= TRANSITION_FRAMES as i32 {
-            ps_enc_c.low_pass.mode = 0;
-        }
-        if ps_enc_c.allow_bandwidth_switch != 0 || enc_control.opus_can_switch != 0 {
-            if i32::from(orig_khz as i16) * 1000 > ps_enc_c.desired_internal_fs_hz {
-                if ps_enc_c.low_pass.mode == 0 {
-                    ps_enc_c.low_pass.transition_frame_no = TRANSITION_FRAMES as i32;
-                    ps_enc_c.low_pass.in_lp_state.fill(0);
-                }
-                if enc_control.opus_can_switch != 0 {
-                    ps_enc_c.low_pass.mode = 0;
-                    fs_khz = if orig_khz == 16 { 12 } else { 8 };
-                } else if ps_enc_c.low_pass.transition_frame_no <= 0 {
-                    enc_control.switch_ready = 1;
-                    enc_control.max_bits -=
-                        enc_control.max_bits * 5 / (enc_control.payload_size_ms + 5);
+                let buf_length_ms: i32 =
+                    (((self.common.nb_subfr * 5) as u32) << 1) as i32 + LA_SHAPE_MS;
+                let old_buf_samples: i32 = buf_length_ms * self.common.fs_khz;
+                let new_buf_samples: i32 = buf_length_ms * fs_khz;
+                let vla = (if old_buf_samples > new_buf_samples {
+                    old_buf_samples
                 } else {
-                    ps_enc_c.low_pass.mode = -(2);
-                }
-            } else if (i32::from(orig_khz as i16) * 1000) < ps_enc_c.desired_internal_fs_hz {
-                if enc_control.opus_can_switch != 0 {
-                    fs_khz = if orig_khz == 8 { 12 } else { 16 };
-                    ps_enc_c.low_pass.transition_frame_no = 0;
-                    ps_enc_c.low_pass.in_lp_state.fill(0);
-                    ps_enc_c.low_pass.mode = 1;
-                } else if ps_enc_c.low_pass.mode == 0 {
-                    enc_control.switch_ready = 1;
-                    enc_control.max_bits -=
-                        enc_control.max_bits * 5 / (enc_control.payload_size_ms + 5);
-                } else {
-                    ps_enc_c.low_pass.mode = 1;
-                }
-            } else if ps_enc_c.low_pass.mode < 0 {
-                ps_enc_c.low_pass.mode = 1;
+                    new_buf_samples
+                }) as usize;
+                let mut x_buf_fix = [0i16; MAX_BUF_MS * MAX_FS_KHZ];
+                let x_buf_fix = &mut x_buf_fix[..vla];
+                float2short_array(
+                    &mut x_buf_fix[..old_buf_samples as usize],
+                    &self.x_buf[..old_buf_samples as usize],
+                );
+
+                /* Initialize resampler for temporary resampling of x_buf data to api_fs_hz */
+                let mut temp_resampler_state = ResamplerState::default();
+                ret += temp_resampler_state.init(
+                    i32::from(self.common.fs_khz as i16) * 1000,
+                    self.common.api_fs_hz,
+                    0,
+                );
+
+                /* Calculate number of samples to temporarily upsample */
+                let api_buf_samples: i32 = buf_length_ms * (self.common.api_fs_hz / 1000);
+
+                /* Temporary resampling of x_buf data to api_fs_hz */
+                let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ as usize];
+                let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples as usize];
+                temp_resampler_state
+                    .resample(x_buf_api_fs_hz, &x_buf_fix[..old_buf_samples as usize]);
+                ret += self.common.resampler_state.init(
+                    self.common.api_fs_hz,
+                    i32::from(fs_khz as i16) * 1000,
+                    1,
+                );
+                self.common
+                    .resampler_state
+                    .resample(x_buf_fix, &x_buf_api_fs_hz[..api_buf_samples as usize]);
+                short2float_array(
+                    &mut self.x_buf[..new_buf_samples as usize],
+                    &x_buf_fix[..new_buf_samples as usize],
+                );
             }
         }
+        self.common.prev_api_fs_hz = self.common.api_fs_hz;
+        ret
     }
-    fs_khz
-}
 
-///
-/// Control SNR of residual quantizer
-///
-/// ps_enc_c         I/O  Pointer to Silk encoder state
-/// target_rate_bps I    Target max bitrate (bps)
-/// Upstream C: silk/control_SNR.c:silk_control_SNR
-pub(crate) fn silk_control_snr(ps_enc_c: &mut CommonEncoderState, mut target_rate_bps: i32) {
-    ps_enc_c.target_rate_bps = target_rate_bps;
-    if ps_enc_c.nb_subfr == 2 {
-        target_rate_bps -= 2000 + ps_enc_c.fs_khz / 16;
+    /// Upstream C: silk/control_codec.c:silk_setup_fs
+    fn setup_fs(&mut self, fs_khz: i32, packet_size_ms: i32) -> i32 {
+        let mut ret: i32 = NO_ERROR;
+        if packet_size_ms != self.common.packet_size_ms {
+            if packet_size_ms != 10
+                && packet_size_ms != 20
+                && packet_size_ms != 40
+                && packet_size_ms != 60
+            {
+                ret = ENC_PACKET_SIZE_NOT_SUPPORTED;
+            }
+            if packet_size_ms <= 10 {
+                self.common.n_frames_per_packet = 1;
+                self.common.nb_subfr = if packet_size_ms == 10 { 2 } else { 1 };
+                self.common.frame_length = packet_size_ms as usize * fs_khz as usize;
+                self.common.pitch_lpc_win_length =
+                    i32::from((10 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
+                if self.common.fs_khz == 8 {
+                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
+                } else {
+                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
+                }
+            } else {
+                self.common.n_frames_per_packet = packet_size_ms / (5 * 4);
+                self.common.nb_subfr = MAX_NB_SUBFR;
+                self.common.frame_length = 20 * fs_khz as usize;
+                self.common.pitch_lpc_win_length =
+                    i32::from((20 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
+                if self.common.fs_khz == 8 {
+                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
+                } else {
+                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_ICDF;
+                }
+            }
+            self.common.packet_size_ms = packet_size_ms;
+            self.common.target_rate_bps = 0;
+        }
+        debug_assert!(fs_khz == 8 || fs_khz == 12 || fs_khz == 16);
+        debug_assert!(self.common.nb_subfr == 2 || self.common.nb_subfr == 4);
+        if self.common.fs_khz != fs_khz {
+            self.shape = Default::default();
+            self.common.nsq = Default::default();
+            self.common.prev_nlsfq_q15.fill(0);
+            self.common.low_pass.in_lp_state.fill(0);
+            self.common.input_buf_ix = 0;
+            self.common.n_frames_encoded = 0;
+            self.common.target_rate_bps = 0;
+            self.common.prev_lag = 100;
+            self.common.first_frame_after_reset = 1;
+            self.shape.last_gain_index = 10;
+            self.common.nsq.lag_prev = 100;
+            self.common.nsq.prev_gain_q16 = 65536;
+            self.common.prev_signal_type = TYPE_NO_VOICE_ACTIVITY as i8;
+            self.common.fs_khz = fs_khz;
+            if self.common.fs_khz == 8 {
+                if self.common.nb_subfr == MAX_NB_SUBFR {
+                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
+                } else {
+                    self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
+                }
+            } else if self.common.nb_subfr == MAX_NB_SUBFR {
+                self.common.pitch_contour_icdf = &PITCH_CONTOUR_ICDF;
+            } else {
+                self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
+            }
+            if self.common.fs_khz == 8 || self.common.fs_khz == 12 {
+                self.common.predict_lpc_order = MIN_LPC_ORDER as i32;
+                self.common.nlsf_codebook = &NLSF_CB_NB_MB;
+            } else {
+                self.common.predict_lpc_order = MAX_LPC_ORDER as i32;
+                self.common.nlsf_codebook = &NLSF_CB_WB;
+            }
+            self.common.subfr_length = SUB_FRAME_LENGTH_MS * fs_khz as usize;
+            self.common.frame_length = self.common.subfr_length * self.common.nb_subfr;
+            self.common.ltp_mem_length = 20 * fs_khz as usize;
+            self.common.la_pitch = 2 * i32::from(fs_khz as i16);
+            self.common.max_pitch_lag = 18 * i32::from(fs_khz as i16);
+            if self.common.nb_subfr == MAX_NB_SUBFR {
+                self.common.pitch_lpc_win_length =
+                    i32::from((20 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
+            } else {
+                self.common.pitch_lpc_win_length =
+                    i32::from((10 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
+            }
+            if self.common.fs_khz == 16 {
+                self.common.pitch_lag_low_bits_icdf = &UNIFORM8_ICDF;
+            } else if self.common.fs_khz == 12 {
+                self.common.pitch_lag_low_bits_icdf = &UNIFORM6_ICDF;
+            } else {
+                self.common.pitch_lag_low_bits_icdf = &UNIFORM4_ICDF;
+            }
+        }
+        debug_assert!(self.common.subfr_length * self.common.nb_subfr == self.common.frame_length);
+        ret
     }
-    let snr_table: &[u8] = if ps_enc_c.fs_khz == 8 {
-        &TARGET_RATE_NB_21
-    } else if ps_enc_c.fs_khz == 12 {
-        &TARGET_RATE_MB_21
-    } else {
-        &TARGET_RATE_WB_21
-    };
-    let id = (target_rate_bps + 200) / 400;
-    let id = (id - 10).min(snr_table.len() as i32 - 1);
-    if id <= 0 {
-        ps_enc_c.snr_db_q7 = 0;
-    } else {
-        ps_enc_c.snr_db_q7 = i32::from(snr_table[id as usize]) * 21;
-    }
-}
 
-/// Upstream C: silk/init_encoder.c:silk_init_encoder
-pub(crate) fn silk_init_encoder(ps_enc: &mut EncoderState, arch: Arch) {
-    *ps_enc = Default::default();
-    ps_enc.common.arch = arch;
-    ps_enc.common.variable_hp_smth1_q15 =
-        (((lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32)
-            - ((16) << 7)) as u32)
-            << 8) as i32;
-    ps_enc.common.variable_hp_smth2_q15 = ps_enc.common.variable_hp_smth1_q15;
-    ps_enc.common.first_frame_after_reset = 1;
-    silk_vad_init(&mut ps_enc.common.vad);
+    /// Upstream C: silk/init_encoder.c:silk_init_encoder
+    pub(crate) fn reset(&mut self, arch: Arch) {
+        *self = Default::default();
+        self.common.arch = arch;
+        self.common.variable_hp_smth1_q15 =
+            (((lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32)
+                - ((16) << 7)) as u32)
+                << 8) as i32;
+        self.common.variable_hp_smth2_q15 = self.common.variable_hp_smth1_q15;
+        self.common.first_frame_after_reset = 1;
+        self.common.vad.reset();
+    }
 }

@@ -42,6 +42,43 @@ pub(crate) struct LowPassState {
     pub saved_fs_khz: i32,
 }
 
+impl LowPassState {
+    ///
+    /// Low-pass filter with variable cutoff frequency based on
+    /// piece-wise linear interpolation between elliptic filters
+    ///
+    /// Start by setting ps_enc_c->mode <> 0;
+    /// Deactivate by setting ps_enc_c->mode = 0;
+    ///
+    /// ```text
+    /// ps_lp         _i/O  LP filter state
+    /// frame        _i/O  Low-pass filtered output signal
+    /// frame_length _i    Frame length
+    /// ```
+    /// Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
+    pub(crate) fn filter(&mut self, frame: &mut [i16]) {
+        assert!(
+            self.transition_frame_no >= 0 && self.transition_frame_no <= TRANSITION_FRAMES as i32
+        );
+
+        /* Run filter if needed */
+        if self.mode != 0 {
+            /* Calculate index and interpolation factor for interpolation */
+            let fac_q16 = (TRANSITION_FRAMES as i32 - self.transition_frame_no) << (16 - 6);
+            let ind = fac_q16 >> 16;
+            let fac_q16 = fac_q16 - (ind << 16);
+
+            let mut b_q28: [i32; TRANSITION_NB] = [0; TRANSITION_NB];
+            let mut a_q28: [i32; TRANSITION_NA] = [0; TRANSITION_NA];
+
+            lp_interpolate_filter_taps(&mut b_q28, &mut a_q28, ind as usize, fac_q16);
+            self.transition_frame_no =
+                (self.transition_frame_no + self.mode).clamp(0, 5120 / (5 * 4));
+            biquad_alt_stride1(&b_q28, &a_q28, &mut self.in_lp_state, frame);
+        }
+    }
+}
+
 /*
     Elliptic/Cauer filters designed with 0.1 dB passband ripple,
     80 dB minimum stopband attenuation, and
@@ -106,41 +143,6 @@ fn lp_interpolate_filter_taps(
         *b_q28 = TRANSITION_LP_B_Q28[4];
         *a_q28 = TRANSITION_LP_A_Q28[4];
     };
-}
-
-///
-/// Low-pass filter with variable cutoff frequency based on
-/// piece-wise linear interpolation between elliptic filters
-///
-/// Start by setting ps_enc_c->mode <> 0;
-/// Deactivate by setting ps_enc_c->mode = 0;
-///
-/// ```text
-/// ps_lp         _i/O  LP filter state
-/// frame        _i/O  Low-pass filtered output signal
-/// frame_length _i    Frame length
-/// ```
-/// Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
-pub(crate) fn silk_lp_variable_cutoff(ps_lp: &mut LowPassState, frame: &mut [i16]) {
-    assert!(
-        ps_lp.transition_frame_no >= 0 && ps_lp.transition_frame_no <= TRANSITION_FRAMES as i32
-    );
-
-    /* Run filter if needed */
-    if ps_lp.mode != 0 {
-        /* Calculate index and interpolation factor for interpolation */
-        let fac_q16 = (TRANSITION_FRAMES as i32 - ps_lp.transition_frame_no) << (16 - 6);
-        let ind = fac_q16 >> 16;
-        let fac_q16 = fac_q16 - (ind << 16);
-
-        let mut b_q28: [i32; TRANSITION_NB] = [0; TRANSITION_NB];
-        let mut a_q28: [i32; TRANSITION_NA] = [0; TRANSITION_NA];
-
-        lp_interpolate_filter_taps(&mut b_q28, &mut a_q28, ind as usize, fac_q16);
-        ps_lp.transition_frame_no =
-            (ps_lp.transition_frame_no + ps_lp.mode).clamp(0, 5120 / (5 * 4));
-        biquad_alt_stride1(&b_q28, &a_q28, &mut ps_lp.in_lp_state, frame);
-    }
 }
 
 /// Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff

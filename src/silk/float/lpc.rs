@@ -201,96 +201,88 @@ pub fn burg_modified(
     nrg_f as f32
 }
 
-/// Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
-pub(crate) fn silk_find_lpc_flp(
-    ps_enc_c: &mut CommonEncoderState,
-    nlsf_q15: &mut [i16],
-    x: &[f32],
-    min_inv_gain: f32,
-) {
-    let mut k: i32;
+impl CommonEncoderState {
+    /// Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
+    pub(crate) fn find_lpc(&mut self, nlsf_q15: &mut [i16], x: &[f32], min_inv_gain: f32) {
+        let mut k: i32;
 
-    let mut a: [f32; 16] = [0.; 16];
-    let mut res_nrg: f32;
-    let mut res_nrg_2nd: f32;
-    let mut res_nrg_interp: f32;
-    let mut nlsf0_q15: [i16; 16] = [0; 16];
-    let mut a_tmp: [f32; 16] = [0.; 16];
-    let mut lpc_res: [f32; 384] = [0.; 384];
-    let subfr_length: i32 = ps_enc_c.subfr_length as i32 + ps_enc_c.predict_lpc_order;
-    ps_enc_c.indices.nlsf_interp_coef_q2 = 4;
-    res_nrg = burg_modified(
-        &mut a,
-        x,
-        min_inv_gain,
-        subfr_length,
-        ps_enc_c.nb_subfr as i32,
-        ps_enc_c.predict_lpc_order,
-        ps_enc_c.arch,
-    );
-    if ps_enc_c.use_interpolated_nlsfs != 0
-        && ps_enc_c.first_frame_after_reset == 0
-        && ps_enc_c.nb_subfr == MAX_NB_SUBFR
-    {
-        let half_off = (MAX_NB_SUBFR as i32 / 2 * subfr_length) as usize;
-        res_nrg -= burg_modified(
-            &mut a_tmp,
-            &x[half_off..],
+        let mut a: [f32; 16] = [0.; 16];
+        let mut res_nrg: f32;
+        let mut res_nrg_2nd: f32;
+        let mut res_nrg_interp: f32;
+        let mut nlsf0_q15: [i16; 16] = [0; 16];
+        let mut a_tmp: [f32; 16] = [0.; 16];
+        let mut lpc_res: [f32; 384] = [0.; 384];
+        let subfr_length: i32 = self.subfr_length as i32 + self.predict_lpc_order;
+        self.indices.nlsf_interp_coef_q2 = 4;
+        res_nrg = burg_modified(
+            &mut a,
+            x,
             min_inv_gain,
             subfr_length,
-            MAX_NB_SUBFR as i32 / 2,
-            ps_enc_c.predict_lpc_order,
-            ps_enc_c.arch,
+            self.nb_subfr as i32,
+            self.predict_lpc_order,
+            self.arch,
         );
-        a2nlsf_f32(nlsf_q15, &a_tmp, ps_enc_c.predict_lpc_order);
-        res_nrg_2nd = f32::MAX;
-        k = 3;
-        while k >= 0 {
-            interpolate(
-                &mut nlsf0_q15[..ps_enc_c.predict_lpc_order as usize],
-                &ps_enc_c.prev_nlsfq_q15[..ps_enc_c.predict_lpc_order as usize],
-                &nlsf_q15[..ps_enc_c.predict_lpc_order as usize],
-                k,
-            );
-            nlsf2a_f32(
+        if self.use_interpolated_nlsfs != 0
+            && self.first_frame_after_reset == 0
+            && self.nb_subfr == MAX_NB_SUBFR
+        {
+            let half_off = (MAX_NB_SUBFR as i32 / 2 * subfr_length) as usize;
+            res_nrg -= burg_modified(
                 &mut a_tmp,
-                &nlsf0_q15,
-                ps_enc_c.predict_lpc_order,
-                ps_enc_c.arch,
+                &x[half_off..],
+                min_inv_gain,
+                subfr_length,
+                MAX_NB_SUBFR as i32 / 2,
+                self.predict_lpc_order,
+                self.arch,
             );
-            lpc_analysis_filter(
-                &mut lpc_res,
-                &a_tmp,
-                &x[..(2 * subfr_length) as usize],
-                2 * subfr_length,
-                ps_enc_c.predict_lpc_order,
-            );
-            res_nrg_interp = (vector_energy(
-                &lpc_res[ps_enc_c.predict_lpc_order as usize..]
-                    [..(subfr_length - ps_enc_c.predict_lpc_order) as usize],
-            ) + vector_energy(
-                &lpc_res[(ps_enc_c.predict_lpc_order + subfr_length) as usize..]
-                    [..(subfr_length - ps_enc_c.predict_lpc_order) as usize],
-            )) as f32;
-            if res_nrg_interp < res_nrg {
-                res_nrg = res_nrg_interp;
-                ps_enc_c.indices.nlsf_interp_coef_q2 = k as i8;
-            } else if res_nrg_interp > res_nrg_2nd {
-                break;
+            a2nlsf_f32(nlsf_q15, &a_tmp, self.predict_lpc_order);
+            res_nrg_2nd = f32::MAX;
+            k = 3;
+            while k >= 0 {
+                interpolate(
+                    &mut nlsf0_q15[..self.predict_lpc_order as usize],
+                    &self.prev_nlsfq_q15[..self.predict_lpc_order as usize],
+                    &nlsf_q15[..self.predict_lpc_order as usize],
+                    k,
+                );
+                nlsf2a_f32(&mut a_tmp, &nlsf0_q15, self.predict_lpc_order, self.arch);
+                lpc_analysis_filter(
+                    &mut lpc_res,
+                    &a_tmp,
+                    &x[..(2 * subfr_length) as usize],
+                    2 * subfr_length,
+                    self.predict_lpc_order,
+                );
+                res_nrg_interp = (vector_energy(
+                    &lpc_res[self.predict_lpc_order as usize..]
+                        [..(subfr_length - self.predict_lpc_order) as usize],
+                ) + vector_energy(
+                    &lpc_res[(self.predict_lpc_order + subfr_length) as usize..]
+                        [..(subfr_length - self.predict_lpc_order) as usize],
+                )) as f32;
+                if res_nrg_interp < res_nrg {
+                    res_nrg = res_nrg_interp;
+                    self.indices.nlsf_interp_coef_q2 = k as i8;
+                } else if res_nrg_interp > res_nrg_2nd {
+                    break;
+                }
+                res_nrg_2nd = res_nrg_interp;
+                k -= 1;
             }
-            res_nrg_2nd = res_nrg_interp;
-            k -= 1;
         }
+        if i32::from(self.indices.nlsf_interp_coef_q2) == 4 {
+            a2nlsf_f32(nlsf_q15, &a, self.predict_lpc_order);
+        }
+        debug_assert!(
+            i32::from(self.indices.nlsf_interp_coef_q2) == 4
+                || self.use_interpolated_nlsfs != 0
+                    && self.first_frame_after_reset == 0
+                    && self.nb_subfr == 4
+        );
     }
-    if i32::from(ps_enc_c.indices.nlsf_interp_coef_q2) == 4 {
-        a2nlsf_f32(nlsf_q15, &a, ps_enc_c.predict_lpc_order);
-    }
-    debug_assert!(
-        i32::from(ps_enc_c.indices.nlsf_interp_coef_q2) == 4
-            || ps_enc_c.use_interpolated_nlsfs != 0
-                && ps_enc_c.first_frame_after_reset == 0
-                && ps_enc_c.nb_subfr == 4
-    );
 }
 
 /// Predicts `N` consecutive samples from the ones before them.
