@@ -252,6 +252,8 @@ pub fn silk_nsq_del_dec(
 
 /// Upstream C: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+// With both quantizers inlined, the encoder is 2 percent slower at complexity 2.
+#[cfg_attr(target_arch = "x86_64", inline(never))]
 pub(crate) fn silk_nsq_del_dec_c(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
