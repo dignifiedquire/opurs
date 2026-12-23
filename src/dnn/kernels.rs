@@ -713,6 +713,29 @@ mod tests {
     }
 
     #[test]
+    fn cgemv8x4_output_is_independent_of_the_row_count() {
+        let arch = select_arch();
+        let mut rng = TestRng::from_iseed(7);
+        for rows in [8, 16, 24, 40, 64] {
+            for cols in [4, 12, 16, 20, 60, 128, 260] {
+                let w: Vec<i8> = (0..rows * cols).map(|_| rng.next_u32() as i8).collect();
+                let scale = gen_signal(rows, rng.next_u32());
+                let x = gen_signal(cols, rng.next_u32());
+                let mut out = vec![0.0; rows];
+                cgemv8x4(&mut out, &w, &scale, rows, cols, &x, arch);
+
+                let mut by_block = vec![0.0; rows];
+                for (i, w) in w.chunks_exact(8 * cols).enumerate() {
+                    let block = 8 * i..8 * i + 8;
+                    let out = &mut by_block[block.clone()];
+                    cgemv8x4(out, w, &scale[block], 8, cols, &x, arch);
+                }
+                assert_eq!(out, by_block, "rows {rows}, cols {cols}");
+            }
+        }
+    }
+
+    #[test]
     fn test_vec_tanh_scalar_approx() {
         // Scalar Padé approximation with true division: max error ~6e-5 vs f64 tanh.
         for &n in &[1, 4, 7, 8, 15, 16, 64, 256] {
