@@ -16,7 +16,7 @@ use crate::{
     silk::{
         constants::{LSF_COS_TAB_SZ_FIX, MAX_LPC_STABILIZE_ITERATIONS},
         encoder_state::CommonEncoderState,
-        fixed_point::{MAX_FILTER_ORDER, rshift_round, rshift_round64, smulww},
+        fixed_point::{MAX_FILTER_ORDER, rshift_round, rshift_round64, smlawb, smulbb, smulww},
         lpc::{bwexpander_32, lpc_fit},
         nlsf_tables::LSF_COS_TAB_FIX_Q12,
     },
@@ -50,10 +50,11 @@ impl CommonEncoderState {
             self.use_interpolated_nlsfs == 1
                 || i32::from(self.indices.nlsf_interp_coef_q2) == (1) << 2
         );
-        nlsf_mu_q20 = (i64::from((0.003f64 * f64::from((1) << 20) + 0.5f64) as i32)
-            + ((i64::from((-0.001f64 * f64::from((1) << 28) + 0.5f64) as i32)
-                * i64::from(self.speech_activity_q8 as i16))
-                >> 16)) as i32;
+        nlsf_mu_q20 = smlawb(
+            (0.003f64 * f64::from(1 << 20) + 0.5f64) as i32,
+            (-0.001f64 * f64::from(1 << 28) + 0.5f64) as i32,
+            self.speech_activity_q8,
+        );
         if self.nb_subfr == 2 {
             nlsf_mu_q20 = nlsf_mu_q20 + (nlsf_mu_q20 >> 1);
         }
@@ -610,7 +611,7 @@ pub(crate) fn interpolate(
     for ((xi, &x0), &x1) in xi.iter_mut().zip(x0.iter()).zip(x1.iter()) {
         let x0 = i32::from(x0);
         let x1 = i32::from(x1);
-        *xi = (x0 + ((i32::from((x1 - x0) as i16) * i32::from(ifact_q2 as i16)) >> 2)) as i16;
+        *xi = (x0 + (smulbb(x1 - x0, ifact_q2) >> 2)) as i16;
     }
 }
 

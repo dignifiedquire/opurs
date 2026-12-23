@@ -7,7 +7,7 @@
 use crate::silk::{
     constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB, TYPE_VOICED},
     encoder_state::CommonEncoderState,
-    fixed_point::{lin2log, rshift_round, sat16, smlawb, smulwb},
+    fixed_point::{lin2log, rshift_round, sat16, smlawb, smulbb, smulwb},
     float::encoder_state::EncoderState,
     tuning_parameters::{
         VARIABLE_HP_MAX_CUTOFF_HZ, VARIABLE_HP_MAX_DELTA_FREQ, VARIABLE_HP_MIN_CUTOFF_HZ,
@@ -156,15 +156,13 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
         pitch_freq_hz_q16 = ((ps_enc_c1.fs_khz * 1000) << 16) / ps_enc_c1.prev_lag;
         pitch_freq_log_q7 = lin2log(pitch_freq_hz_q16) - ((16) << 7);
         quality_q15 = ps_enc_c1.input_quality_bands_q15[0_usize];
-        pitch_freq_log_q7 = (i64::from(pitch_freq_log_q7)
-            + ((i64::from(
-                ((i64::from((-quality_q15) << 2) * i64::from(quality_q15 as i16)) >> 16) as i32,
-            ) * i64::from(
-                (pitch_freq_log_q7
-                    - (lin2log(
-                        (f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32,
-                    ) - ((16) << 7))) as i16,
-            )) >> 16)) as i32;
+        pitch_freq_log_q7 = smlawb(
+            pitch_freq_log_q7,
+            smulwb((-quality_q15) << 2, quality_q15),
+            pitch_freq_log_q7
+                - (lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * (1 << 16)) + 0.5f64) as i32)
+                    - (16 << 7)),
+        );
         delta_freq_q7 = pitch_freq_log_q7 - (ps_enc_c1.variable_hp_smth1_q15 >> 8);
         if delta_freq_q7 < 0 {
             delta_freq_q7 *= 3;
@@ -195,12 +193,11 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
         } else {
             delta_freq_q7
         };
-        ps_enc_c1.variable_hp_smth1_q15 = (i64::from(ps_enc_c1.variable_hp_smth1_q15)
-            + ((i64::from(
-                i32::from(ps_enc_c1.speech_activity_q8 as i16) * i32::from(delta_freq_q7 as i16),
-            ) * i64::from(
-                (f64::from(VARIABLE_HP_SMTH_COEF1 * ((1) << 16) as f32) + 0.5f64) as i32 as i16,
-            )) >> 16)) as i32;
+        ps_enc_c1.variable_hp_smth1_q15 = smlawb(
+            ps_enc_c1.variable_hp_smth1_q15,
+            smulbb(ps_enc_c1.speech_activity_q8, delta_freq_q7),
+            (f64::from(VARIABLE_HP_SMTH_COEF1 * (1 << 16) as f32) + 0.5f64) as i32,
+        );
         ps_enc_c1.variable_hp_smth1_q15 = if (lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8)
             > (lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8)
         {

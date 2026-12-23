@@ -17,6 +17,7 @@ use crate::{
             ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS, TYPE_NO_VOICE_ACTIVITY,
         },
         errors::ENC_INPUT_INVALID_NO_OF_SAMPLES,
+        fixed_point::smlawb,
         float::encoder_state::{EncoderState, ShapeState},
         indices::{LBRR_FLAGS_ICDF_PTR, QUANTIZATION_OFFSETS_Q10},
         nsq::NsqState,
@@ -639,16 +640,14 @@ impl Encoder {
                 self.n_bits_exceeded += *n_bytes_out * 8;
                 self.n_bits_exceeded -= enc_control.bit_rate * enc_control.payload_size_ms / 1000;
                 self.n_bits_exceeded = self.n_bits_exceeded.clamp(0, 10000);
-                let speech_act_thr_for_switch_q8 = (i64::from(
+                let speech_act_thr_for_switch_q8 = smlawb(
                     (f64::from(SPEECH_ACTIVITY_DTX_THRES * (1 << 8) as f32) + 0.5f64) as i32,
-                ) + ((i64::from(
                     (f64::from(
                         (1_f32 - SPEECH_ACTIVITY_DTX_THRES) / MAX_BANDWIDTH_SWITCH_DELAY_MS
                             * (1 << (16 + 8)) as f32,
                     ) + 0.5f64) as i32,
-                ) * i64::from(
-                    self.time_since_switch_allowed_ms as i16,
-                )) >> 16)) as i32;
+                    self.time_since_switch_allowed_ms,
+                );
                 if self.channel_state[0].common.speech_activity_q8 < speech_act_thr_for_switch_q8 {
                     self.allow_bandwidth_switch = 1;
                     self.time_since_switch_allowed_ms = 0;

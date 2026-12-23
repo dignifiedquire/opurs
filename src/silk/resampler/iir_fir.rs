@@ -7,7 +7,7 @@
 
 use crate::silk::{
     constants::MAX_FS_KHZ,
-    fixed_point::{rshift_round, sat16},
+    fixed_point::{rshift_round, sat16, smlawb, smulwb},
     resampler::{
         RESAMPLER_MAX_BATCH_SIZE_MS, ResamplerParams,
         tables::{
@@ -153,20 +153,19 @@ impl ResamplerUp2HqState {
 
             /* First all-pass section for even output sample */
             let y = in32 - s[0];
-            let x = ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_0[0])) >> 16) as i32;
+            let x = smulwb(y, i32::from(RESAMPLER_UP2_HQ_0[0]));
             let out32_1 = s[0] + x;
             s[0] = in32 + x;
 
             /* Second all-pass section for even output sample */
             let y = out32_1 - s[1];
-            let x = ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_0[1])) >> 16) as i32;
+            let x = smulwb(y, i32::from(RESAMPLER_UP2_HQ_0[1]));
             let out32_2 = s[1] + x;
             s[1] = out32_1 + x;
 
             /* Third all-pass section for even output sample */
             let y = out32_2 - s[2];
-            let x =
-                (i64::from(y) + ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_0[2])) >> 16)) as i32;
+            let x = smlawb(y, y, i32::from(RESAMPLER_UP2_HQ_0[2]));
             let out32_1 = s[2] + x;
             s[2] = out32_2 + x;
 
@@ -193,20 +192,19 @@ impl ResamplerUp2HqState {
 
             /* First all-pass section for odd output sample */
             let y = in32 - s[3];
-            let x = ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_1[0])) >> 16) as i32;
+            let x = smulwb(y, i32::from(RESAMPLER_UP2_HQ_1[0]));
             let out32_1 = s[3] + x;
             s[3] = in32 + x;
 
             /* second all-pass section for odd output sample */
             let y = out32_1 - s[4];
-            let x = ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_1[1])) >> 16) as i32;
+            let x = smulwb(y, i32::from(RESAMPLER_UP2_HQ_1[1]));
             let out32_2 = s[4] + x;
             s[4] = out32_1 + x;
 
             /* Third all-pass section for odd output sample */
             let y = out32_2 - s[5];
-            let x =
-                (i64::from(y) + ((i64::from(y) * i64::from(RESAMPLER_UP2_HQ_1[2])) >> 16)) as i32;
+            let x = smlawb(y, y, i32::from(RESAMPLER_UP2_HQ_1[2]));
             let out32_1 = s[5] + x;
             s[5] = out32_2 + x;
 

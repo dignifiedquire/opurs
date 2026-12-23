@@ -22,7 +22,7 @@ use crate::{
         energy::sum_sqr_shift,
         fixed_point::{
             clz32, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
-            smulbb, smulww, sqrt_approx,
+            smulbb, smulwb, smulww, sqrt_approx,
         },
         lpc::{bwexpander, lpc_analysis_filter},
     },
@@ -294,9 +294,7 @@ impl DecoderState {
                 let mut down_scale_q30 = ((1i32) << 30 >> 3).min(inv_gain_q30);
                 down_scale_q30 = ((1i32) << 30 >> 8).max(down_scale_q30);
                 down_scale_q30 <<= 3;
-                rand_gain_q15 = ((i64::from(down_scale_q30) * i64::from(rand_gain_q15 as i16))
-                    >> 16) as i32
-                    >> 14;
+                rand_gain_q15 = smulwb(down_scale_q30, rand_gain_q15) >> 14;
             }
         }
 
@@ -318,7 +316,7 @@ impl DecoderState {
         let mut inv_gain_q30 = inverse32_varq(self.plc.prev_gain_q16[1], 46);
         inv_gain_q30 = inv_gain_q30.min(0x7fffffff >> 1);
         for _i in (idx + self.lpc_order)..self.ltp_mem_length {
-            s_ltp_q14[_i] = ((i64::from(inv_gain_q30) * i64::from(s_ltp[_i])) >> 16) as i32;
+            s_ltp_q14[_i] = smulwb(inv_gain_q30, i32::from(s_ltp[_i]));
         }
 
         /***************************/
@@ -340,10 +338,8 @@ impl DecoderState {
                 rand_seed = rand(rand_seed);
                 let ridx = (rand_seed >> 25 & RAND_BUF_MASK) as usize;
                 let rand_val = self.exc_q14[rand_off + ridx];
-                s_ltp_q14[s_ltp_buf_idx + _i] = ((i64::from(ltp_pred_q12)
-                    + ((i64::from(rand_val) * i64::from(rand_scale_q14)) >> 16))
-                    as i32)
-                    << 2;
+                s_ltp_q14[s_ltp_buf_idx + _i] =
+                    smlawb(ltp_pred_q12, rand_val, i32::from(rand_scale_q14)) << 2;
             }
             s_ltp_buf_idx += self.subfr_length;
 
@@ -492,10 +488,8 @@ impl DecoderState {
                     if do_fade {
                         _i = 0;
                         while _i < length {
-                            frame[_i as usize] = ((i64::from(gain_q16)
-                                * i64::from(frame[_i as usize]))
-                                >> 16) as i32
-                                as i16;
+                            frame[_i as usize] =
+                                smulwb(gain_q16, i32::from(frame[_i as usize])) as i16;
                             gain_q16 += slope_q16;
                             if gain_q16 > (1) << 16 {
                                 break;
@@ -527,9 +521,7 @@ fn plc_energy(
     for k in 0..2 {
         let exc_off = (k + nb_subfr - 2) * subfr_length;
         for _i in 0..subfr_length {
-            let val = ((i64::from(exc_q14[_i + exc_off]) * i64::from(prev_gain_q10[k])) >> 16)
-                as i32
-                >> 8;
+            let val = smulww(exc_q14[_i + exc_off], prev_gain_q10[k]) >> 8;
             exc_buf[k * subfr_length + _i] =
                 val.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }

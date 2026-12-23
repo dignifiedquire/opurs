@@ -13,7 +13,7 @@ use crate::silk::{
     },
     fixed_point::{
         MAX_FILTER_ORDER, RAND_INCREMENT, RAND_MULTIPLIER, clz32, div32_varq, fix_const,
-        inverse32_varq, rshift_round64, smlawb, smmul, smulwb, smulww,
+        inverse32_varq, rshift_round64, smlawb, smlawt, smmul, smulwb, smulww,
     },
     indices::{QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
     lpc::{lpc_analysis_filter, lpc_inverse_pred_gain_scalar},
@@ -114,8 +114,8 @@ pub(crate) fn noise_shape_quantizer_short_prediction_neon(
 
     // For order 10, handle remaining 2 elements scalar
     if order == 10 {
-        out = (i64::from(out) + ((i64::from(buf32[b - 9]) * i64::from(coef16[8])) >> 16)) as i32;
-        out = (i64::from(out) + ((i64::from(buf32[b - 10]) * i64::from(coef16[9])) >> 16)) as i32;
+        out = smlawb(out, buf32[b - 9], i32::from(coef16[8]));
+        out = smlawb(out, buf32[b - 10], i32::from(coef16[9]));
     }
 
     out
@@ -973,10 +973,7 @@ fn neon_noise_shape_quantizer_del_dec(
             let sum = i64::from(nsq.s_ltp_shp_q14[shp_lag_idx])
                 + i64::from(nsq.s_ltp_shp_q14[shp_lag_idx - 2]);
             let mut v = ((sum * i64::from(harm_shape_packed as i16)) >> 16) as i32;
-            v = (i64::from(v)
-                + ((i64::from(nsq.s_ltp_shp_q14[shp_lag_idx - 1])
-                    * (i64::from(harm_shape_packed) >> 16))
-                    >> 16)) as i32;
+            v = smlawt(v, nsq.s_ltp_shp_q14[shp_lag_idx - 1], harm_shape_packed);
             n_ltp = ltp_pred - (v << 2);
             shp_lag_idx += 1;
         } else {

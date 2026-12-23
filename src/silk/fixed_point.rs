@@ -47,6 +47,13 @@ pub(crate) fn smlawb(a32: i32, b32: i32, c32: i32) -> i32 {
     (i64::from(a32) + ((i64::from(b32) * i64::from(c32 as i16)) >> 16)) as i32
 }
 
+/// Upstream C: silk/macros.h:silk_SMLAWT
+#[inline]
+#[must_use]
+pub(crate) fn smlawt(a32: i32, b32: i32, c32: i32) -> i32 {
+    (i64::from(a32) + ((i64::from(b32) * (i64::from(c32) >> 16)) >> 16)) as i32
+}
+
 ///
 /// (opus_int32)((opus_int16)(a3))) * (opus_int32)((opus_int16)(b32)) output have to be 32bit int
 /// Upstream C: silk/macros.h:silk_SMULBB
@@ -63,6 +70,13 @@ pub(crate) fn smulbb(a32: i32, b32: i32) -> i32 {
 #[must_use]
 pub(crate) fn smulww(a32: i32, b32: i32) -> i32 {
     ((i64::from(a32) * i64::from(b32)) >> 16) as i32
+}
+
+/// Upstream C: silk/macros.h:silk_SMLAWW
+#[inline]
+#[must_use]
+pub(crate) fn smlaww(a32: i32, b32: i32, c32: i32) -> i32 {
+    (i64::from(a32) + ((i64::from(b32) * i64::from(c32)) >> 16)) as i32
 }
 
 ///
@@ -218,9 +232,7 @@ pub(crate) fn sqrt_approx(x: i32) -> i32 {
         y = 46214;
     }
     y >>= lz >> 1;
-    y = (i64::from(y)
-        + ((i64::from(y) * i64::from((213 * i32::from(frac_q7 as i16)) as i16)) >> 16))
-        as i32;
+    y = smlawb(y, y, 213 * i32::from(frac_q7 as i16));
     y
 }
 
@@ -238,9 +250,9 @@ pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
     let b_headrm: i32 = clz32(if b32 > 0 { b32 } else { -b32 }) - 1;
     let b32_nrm: i32 = b32 << b_headrm;
     let b32_inv: i32 = (0x7fffffff >> 2) / (b32_nrm >> 16);
-    result = ((i64::from(a32_nrm) * i64::from(b32_inv as i16)) >> 16) as i32;
-    a32_nrm = a32_nrm.wrapping_sub((((i64::from(b32_nrm) * i64::from(result)) >> 32) as i32) << 3);
-    result = (i64::from(result) + ((i64::from(a32_nrm) * i64::from(b32_inv as i16)) >> 16)) as i32;
+    result = smulwb(a32_nrm, b32_inv);
+    a32_nrm = a32_nrm.wrapping_sub(smmul(b32_nrm, result) << 3);
+    result = smlawb(result, a32_nrm, b32_inv);
     let lshift: i32 = 29 + a_headrm - b_headrm - qres;
     if lshift < 0 {
         (if 0x80000000_u32 as i32 >> -lshift > 0x7fffffff >> -lshift {
@@ -278,9 +290,8 @@ pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
     let b32_nrm: i32 = b32 << b_headrm;
     let b32_inv: i32 = (0x7fffffff >> 2) / (b32_nrm >> 16);
     result = b32_inv << 16;
-    let err_q32: i32 =
-        ((1 << 29) - ((i64::from(b32_nrm) * i64::from(b32_inv as i16)) >> 16) as i32) << 3;
-    result = (i64::from(result) + ((i64::from(err_q32) * i64::from(b32_inv)) >> 16)) as i32;
+    let err_q32: i32 = ((1 << 29) - smulwb(b32_nrm, b32_inv)) << 3;
+    result = smlaww(result, err_q32, b32_inv);
     let lshift: i32 = 61 - b_headrm - qres;
     if lshift <= 0 {
         (if 0x80000000_u32 as i32 >> -lshift > 0x7fffffff >> -lshift {
@@ -335,20 +346,9 @@ pub(crate) fn log2lin(in_log_q7: i32) -> i32 {
     out = (1) << (in_log_q7 >> 7);
     let frac_q7: i32 = in_log_q7 & 0x7f;
     if in_log_q7 < 2048 {
-        out = out
-            + ((out
-                * (i64::from(frac_q7)
-                    + ((i64::from(i32::from(frac_q7 as i16) * i32::from((128 - frac_q7) as i16))
-                        * i64::from(-174_i16))
-                        >> 16)) as i32)
-                >> 7);
+        out = out + ((out * smlawb(frac_q7, smulbb(frac_q7, 128 - frac_q7), -174)) >> 7);
     } else {
-        out = out
-            + (out >> 7)
-                * (i64::from(frac_q7)
-                    + ((i64::from(i32::from(frac_q7 as i16) * i32::from((128 - frac_q7) as i16))
-                        * i64::from(-174_i16))
-                        >> 16)) as i32;
+        out = out + (out >> 7) * smlawb(frac_q7, smulbb(frac_q7, 128 - frac_q7), -174);
     }
     out
 }
@@ -363,15 +363,12 @@ pub(crate) fn sigm_q15(mut in_q5: i32) -> i32 {
             0
         } else {
             ind = in_q5 >> 5;
-            SIGM_LUT_NEG_Q15[ind as usize]
-                - i32::from(SIGM_LUT_SLOPE_Q10[ind as usize] as i16)
-                    * i32::from((in_q5 & 0x1f) as i16)
+            SIGM_LUT_NEG_Q15[ind as usize] - smulbb(SIGM_LUT_SLOPE_Q10[ind as usize], in_q5 & 0x1f)
         }
     } else if in_q5 >= 6 * 32 {
         32767
     } else {
         ind = in_q5 >> 5;
-        SIGM_LUT_POS_Q15[ind as usize]
-            + i32::from(SIGM_LUT_SLOPE_Q10[ind as usize] as i16) * i32::from((in_q5 & 0x1f) as i16)
+        SIGM_LUT_POS_Q15[ind as usize] + smulbb(SIGM_LUT_SLOPE_Q10[ind as usize], in_q5 & 0x1f)
     }
 }

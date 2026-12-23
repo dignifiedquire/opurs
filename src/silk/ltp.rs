@@ -10,7 +10,7 @@ use crate::{
     arch::Arch,
     silk::{
         constants::LTP_ORDER,
-        fixed_point::{lin2log, log2lin},
+        fixed_point::{lin2log, log2lin, smlawb, smulbb},
         tuning_parameters::MAX_SUM_LOG_GAIN_DB,
     },
 };
@@ -336,41 +336,30 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
         sum2_q24 += params.xx_q17[4] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum2_q24 <<= 1;
         sum2_q24 += params.xx_q17[0] * i32::from(params.cb_q7[cb_row_off]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off]));
         sum2_q24 =
             neg_x_x_q24[1_usize] + params.xx_q17[7] * i32::from(params.cb_q7[cb_row_off + 2]);
         sum2_q24 += params.xx_q17[8] * i32::from(params.cb_q7[cb_row_off + 3]);
         sum2_q24 += params.xx_q17[9] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum2_q24 <<= 1;
         sum2_q24 += params.xx_q17[6] * i32::from(params.cb_q7[cb_row_off + 1]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 1]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off + 1]));
         sum2_q24 =
             neg_x_x_q24[2_usize] + params.xx_q17[13] * i32::from(params.cb_q7[cb_row_off + 3]);
         sum2_q24 += params.xx_q17[14] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum2_q24 <<= 1;
         sum2_q24 += params.xx_q17[12] * i32::from(params.cb_q7[cb_row_off + 2]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 2]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off + 2]));
         sum2_q24 =
             neg_x_x_q24[3_usize] + params.xx_q17[19] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum2_q24 <<= 1;
         sum2_q24 += params.xx_q17[18] * i32::from(params.cb_q7[cb_row_off + 3]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 3]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off + 3]));
         sum2_q24 = neg_x_x_q24[4_usize] << 1;
         sum2_q24 += params.xx_q17[24] * i32::from(params.cb_q7[cb_row_off + 4]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 4]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off + 4]));
         if sum1_q15 >= 0 {
-            bits_res_q8 = i32::from(params.subfr_len as i16)
-                * i32::from((lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16);
+            bits_res_q8 = smulbb(params.subfr_len, lin2log(sum1_q15 + penalty) - (15 << 7));
             bits_tot_q8 = bits_res_q8 + (u32::from(params.cl_q5[k as usize]) << (3 - 1)) as i32;
             if bits_tot_q8 <= out.rate_dist_q8 {
                 out.rate_dist_q8 = bits_tot_q8;
