@@ -9,6 +9,8 @@
     unused_assignments
 )]
 
+use std::array;
+
 use num_complex::Complex;
 
 use crate::celt::kiss_fft::{KissFftState, opus_fft_impl};
@@ -112,8 +114,10 @@ pub fn mdct_forward(
         let (wh, wt) = window.split_at(o2);
         let (xh1, xh2) = input[..o].split_at(o2);
         let (xt1, xt2) = input[n2..].split_at(o2);
-        let [wh, wt, xh1, xh2, xt1, xt2] =
-            [wh, wt, xh1, xh2, xt1, xt2].map(|half| &half.as_chunks::<2>().0[..o4]);
+        let halves = [wh, wt, xh1, xh2, xt1, xt2];
+        // `map` is not inlined in every build, and the loop then checks every index.
+        let [wh, wt, xh1, xh2, xt1, xt2]: [&[[f32; 2]]; 6] =
+            array::from_fn(|k| &halves[k].as_chunks::<2>().0[..o4]);
 
         /* Head chunk: indices 0..o4 */
         let (t0, t1, rev) = (&trig_real[..o4], &trig_imag[..o4], &st.bitrev[..o4]);

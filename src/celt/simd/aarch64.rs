@@ -127,7 +127,11 @@ pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
 #[target_feature(enable = "neon")]
 #[must_use]
 pub(crate) fn inner_prods_neon<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
-    let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
+    // `map` is not inlined in every build, and the loop then checks every index.
+    let pairs: [_; N] = array::from_fn(|k| {
+        let (x, y) = pairs[k];
+        (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>())
+    });
     let mut sums = [vdupq_n_f32(0.0); N];
     for i in 0..n / 4 {
         for (sum, ((x, _), (y, _))) in sums.iter_mut().zip(pairs) {
