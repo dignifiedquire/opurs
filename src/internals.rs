@@ -120,6 +120,7 @@ pub use crate::{
     },
     silk::{
         energy::inner_prod_aligned_scale,
+        errors::SilkError,
         fixed_point::MAX_FILTER_ORDER,
         float::{
             lpc::burg_modified,

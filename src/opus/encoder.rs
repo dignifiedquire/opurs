@@ -1314,7 +1314,6 @@ impl Encoder {
         let _ = first_frame;
         let mut i: i32;
         let mut ret: i32 = 0;
-        let mut n_bytes: i32 = 0;
         let mut start_band: i32 = 0;
         let mut redundancy_bytes: i32 = 0;
         let mut nb_compr_bytes: i32;
@@ -1632,7 +1631,6 @@ impl Encoder {
                 self.silk_mode.max_bits = bitrate_to_bits(max_bit_rate, self.fs, frame_size);
             }
             if prefill != Prefill::Off && self.application != Application::RestrictedSilk {
-                let mut zero: i32 = 0;
                 let prefill_offset: i32 = self.channels as i32
                     * (self.encoder_buffer - self.delay_compensation - self.fs / 400);
                 {
@@ -1649,29 +1647,28 @@ impl Encoder {
                     );
                 }
                 self.delay_buffer[..prefill_offset as usize].fill(0.0);
-                self.silk_enc.encode(
+                // As in C, an error of the prefill has no effect.
+                let _ = self.silk_enc.encode(
                     &mut self.silk_mode,
                     &self.delay_buffer,
                     self.encoder_buffer,
                     None,
-                    &mut zero,
                     prefill,
                     activity,
                 );
                 self.silk_mode.opus_can_switch = false;
             }
-            ret = self.silk_enc.encode(
-                &mut self.silk_mode,
-                &pcm_buf[(total_buffer * self.channels as i32) as usize..],
-                frame_size,
-                Some(&mut enc),
-                &mut n_bytes,
-                Prefill::Off,
-                activity,
-            );
-            if ret != 0 {
-                return Err(Error::InternalError);
-            }
+            let n_bytes = self
+                .silk_enc
+                .encode(
+                    &mut self.silk_mode,
+                    &pcm_buf[(total_buffer * self.channels as i32) as usize..],
+                    frame_size,
+                    Some(&mut enc),
+                    Prefill::Off,
+                    activity,
+                )
+                .map_err(|_| Error::InternalError)?;
             if self.mode == Mode::SilkOnly {
                 if self.silk_mode.internal_sample_rate == 8000 {
                     curr_bandwidth = Bandwidth::Narrowband;

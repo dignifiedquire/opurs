@@ -3,17 +3,13 @@
 //! Upstream C: `silk/enc_API.c`
 //! Upstream C: `silk/check_control_input.c`
 
-pub(crate) use crate::silk::errors::{
-    ENC_FS_NOT_SUPPORTED, ENC_INVALID_COMPLEXITY_SETTING, ENC_INVALID_LOSS_RATE,
-    ENC_INVALID_NUMBER_OF_CHANNELS_ERROR, ENC_PACKET_SIZE_NOT_SUPPORTED, NO_ERROR,
-};
 use crate::{
     arch::Arch,
     celt::{float_cast::float2int16, range_coder::RangeCoder},
     enums::{Channels, RateControl},
     silk::{
         constants::{ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS},
-        errors::ENC_INPUT_INVALID_NO_OF_SAMPLES,
+        errors::SilkError,
         fixed_point::smlawb,
         float::encoder_state::{EncoderState, ShapeState},
         indices::{CodingMode, FrameCopy, LBRR_FLAGS_ICDF_PTR, SignalType},
@@ -96,17 +92,16 @@ impl Encoder {
         samples_in: &[f32],
         n_samples_in: i32,
         mut ps_range_enc: Option<&mut RangeCoder<'_>>,
-        n_bytes_out: &mut i32,
         prefill: Prefill,
         activity: OpusActivity,
-    ) -> i32 {
+    ) -> Result<i32, SilkError> {
+        let mut n_bytes_out = 0;
         let mut n: i32;
         let mut _i: i32;
         let mut n_bits: i32;
         let mut flags: i32;
         let mut tmp_payload_size_ms: i32 = 0;
         let mut tmp_complexity: i32 = 0;
-        let mut ret: i32;
         let mut n_samples_to_buffer: i32;
         let mut n_samples_from_input: i32;
         let mut target_rate_bps: i32;
@@ -135,10 +130,7 @@ impl Encoder {
             self.channel_state[n as usize].common.n_frames_encoded = 0;
             n += 1;
         }
-        ret = enc_control.validate();
-        if ret != 0 {
-            return ret;
-        }
+        enc_control.validate()?;
         enc_control.switch_ready = false;
         if enc_control.n_channels_internal > self.n_channels_internal {
             let arch = self.channel_state[0].common.arch;
@@ -178,7 +170,7 @@ impl Encoder {
                 saved_fs_khz: 0,
             };
             if n_blocks_of_10ms != 1 {
-                return ENC_INPUT_INVALID_NO_OF_SAMPLES;
+                return Err(SilkError::SampleCount);
             }
             if prefill == Prefill::KeepLowPass {
                 save_lp = self.channel_state[0].common.low_pass;
@@ -209,10 +201,10 @@ impl Encoder {
             if n_blocks_of_10ms * enc_control.api_sample_rate != 100 * n_samples_in
                 || n_samples_in < 0
             {
-                return ENC_INPUT_INVALID_NO_OF_SAMPLES;
+                return Err(SilkError::SampleCount);
             }
             if 1000 * n_samples_in > enc_control.payload_size_ms * enc_control.api_sample_rate {
-                return ENC_INPUT_INVALID_NO_OF_SAMPLES;
+                return Err(SilkError::SampleCount);
             }
         }
         n = 0;
@@ -224,10 +216,7 @@ impl Encoder {
             };
             self.channel_state[n as usize].common.allow_bandwidth_switch =
                 self.allow_bandwidth_switch;
-            ret = self.channel_state[n as usize].apply_control(enc_control, n, force_fs_khz);
-            if ret != 0 {
-                return ret;
-            }
+            self.channel_state[n as usize].apply_control(enc_control, n, force_fs_khz)?;
             if self.channel_state[n as usize]
                 .common
                 .first_frame_after_reset
@@ -589,8 +578,7 @@ impl Encoder {
                             CodingMode::Conditionally
                         };
                     let ps_range_enc = ps_range_enc.as_deref_mut();
-                    self.channel_state[n as usize].encode_frame(
-                        n_bytes_out,
+                    n_bytes_out = self.channel_state[n as usize].encode_frame(
                         ps_range_enc,
                         cond_coding_0,
                         max_bits,
@@ -606,7 +594,7 @@ impl Encoder {
             }
             self.prev_decode_only_middle = self.stereo.mid_only_flags
                 [(self.channel_state[0].common.n_frames_encoded - 1) as usize];
-            if *n_bytes_out > 0
+            if n_bytes_out > 0
                 && self.channel_state[0].common.n_frames_encoded
                     == self.channel_state[0].common.n_frames_per_packet
             {
@@ -634,9 +622,9 @@ impl Encoder {
                 if self.channel_state[0].common.in_dtx
                     && (enc_control.n_channels_internal == 1 || self.channel_state[1].common.in_dtx)
                 {
-                    *n_bytes_out = 0;
+                    n_bytes_out = 0;
                 }
-                self.n_bits_exceeded += *n_bytes_out * 8;
+                self.n_bits_exceeded += n_bytes_out * 8;
                 self.n_bits_exceeded -= enc_control.bit_rate * enc_control.payload_size_ms / 1000;
                 self.n_bits_exceeded = self.n_bits_exceeded.clamp(0, 10000);
                 let speech_act_thr_for_switch_q8 = smlawb(
@@ -685,7 +673,7 @@ impl Encoder {
         }
         enc_control.signal_type = self.channel_state[0].common.indices.signal_type;
         enc_control.offset = self.channel_state[0].common.indices.quant_offset_q10();
-        ret
+        Ok(n_bytes_out)
     }
 }
 
@@ -723,8 +711,7 @@ pub(crate) struct EncoderControl {
 
 impl EncoderControl {
     /// Upstream C: silk/check_control_input.c:check_control_input
-    #[must_use]
-    fn validate(&self) -> i32 {
+    fn validate(&self) -> Result<(), SilkError> {
         if !api_sample_rate_supported(self.api_sample_rate)
             || self.desired_internal_sample_rate != 8000
                 && self.desired_internal_sample_rate != 12000
@@ -739,31 +726,31 @@ impl EncoderControl {
             || self.max_internal_sample_rate < self.desired_internal_sample_rate
             || self.min_internal_sample_rate > self.max_internal_sample_rate
         {
-            return ENC_FS_NOT_SUPPORTED;
+            return Err(SilkError::SampleRate);
         }
         if self.payload_size_ms != 10
             && self.payload_size_ms != 20
             && self.payload_size_ms != 40
             && self.payload_size_ms != 60
         {
-            return ENC_PACKET_SIZE_NOT_SUPPORTED;
+            return Err(SilkError::PacketDuration);
         }
         if self.packet_loss_percentage < 0 || self.packet_loss_percentage > 100 {
-            return ENC_INVALID_LOSS_RATE;
+            return Err(SilkError::PacketLoss);
         }
         if self.n_channels_api < 1 || self.n_channels_api > ENCODER_NUM_CHANNELS {
-            return ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
+            return Err(SilkError::ChannelCount);
         }
         if self.n_channels_internal < 1 || self.n_channels_internal > ENCODER_NUM_CHANNELS {
-            return ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
+            return Err(SilkError::ChannelCount);
         }
         if self.n_channels_internal > self.n_channels_api {
-            return ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
+            return Err(SilkError::ChannelCount);
         }
         if self.complexity < 0 || self.complexity > 10 {
-            return ENC_INVALID_COMPLEXITY_SETTING;
+            return Err(SilkError::Complexity);
         }
-        NO_ERROR
+        Ok(())
     }
 }
 
@@ -823,28 +810,28 @@ mod tests {
     #[test]
     fn valid_control_returns_no_error() {
         let ctrl = baseline_control();
-        assert_eq!(ctrl.validate(), NO_ERROR);
+        assert_eq!(ctrl.validate(), Ok(()));
     }
 
     #[test]
     fn invalid_payload_size_returns_expected_error() {
         let mut ctrl = baseline_control();
         ctrl.payload_size_ms = 15;
-        assert_eq!(ctrl.validate(), ENC_PACKET_SIZE_NOT_SUPPORTED);
+        assert_eq!(ctrl.validate(), Err(SilkError::PacketDuration));
     }
 
     #[test]
     fn invalid_loss_rate_returns_expected_error() {
         let mut ctrl = baseline_control();
         ctrl.packet_loss_percentage = 101;
-        assert_eq!(ctrl.validate(), ENC_INVALID_LOSS_RATE);
+        assert_eq!(ctrl.validate(), Err(SilkError::PacketLoss));
     }
 
     #[test]
     fn invalid_complexity_returns_expected_error() {
         let mut ctrl = baseline_control();
         ctrl.complexity = 11;
-        assert_eq!(ctrl.validate(), ENC_INVALID_COMPLEXITY_SETTING);
+        assert_eq!(ctrl.validate(), Err(SilkError::Complexity));
     }
 
     #[test]
@@ -852,7 +839,7 @@ mod tests {
         let mut ctrl = baseline_control();
         ctrl.n_channels_api = 1;
         ctrl.n_channels_internal = 2;
-        assert_eq!(ctrl.validate(), ENC_INVALID_NUMBER_OF_CHANNELS_ERROR);
+        assert_eq!(ctrl.validate(), Err(SilkError::ChannelCount));
     }
 
     #[test]
@@ -860,7 +847,7 @@ mod tests {
     fn non_qext_rejects_96k_api_rate() {
         let mut ctrl = baseline_control();
         ctrl.api_sample_rate = 96_000;
-        assert_eq!(ctrl.validate(), ENC_FS_NOT_SUPPORTED);
+        assert_eq!(ctrl.validate(), Err(SilkError::SampleRate));
     }
 
     #[test]
@@ -868,6 +855,6 @@ mod tests {
     fn qext_accepts_96k_api_rate() {
         let mut ctrl = baseline_control();
         ctrl.api_sample_rate = 96_000;
-        assert_eq!(ctrl.validate(), NO_ERROR);
+        assert_eq!(ctrl.validate(), Ok(()));
     }
 }

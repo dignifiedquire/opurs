@@ -69,12 +69,11 @@ impl EncoderState {
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
     pub(crate) fn encode_frame(
         &mut self,
-        pn_bytes_out: &mut i32,
         mut ps_range_enc: Option<&mut RangeCoder<'_>>,
         cond_coding: CodingMode,
         max_bits: i32,
         rate_control: RateControl,
-    ) {
+    ) -> i32 {
         let mut s_enc_ctrl: EncoderFrameParams = EncoderFrameParams {
             gains: [0.; 4],
             pred_coef: [[0.; 16]; 2],
@@ -459,13 +458,12 @@ impl EncoderState {
                 .copy_within(frame_length..frame_length + shift_len, 0);
         }
         let Some(ps_range_enc) = ps_range_enc else {
-            *pn_bytes_out = 0;
-            return;
+            return 0;
         };
         self.common.prev_lag = s_enc_ctrl.pitch_l[self.common.nb_subfr - 1];
         self.common.prev_signal_type = self.common.indices.signal_type;
         self.common.first_frame_after_reset = false;
-        *pn_bytes_out = (ps_range_enc.tell() + 7) >> 3;
+        (ps_range_enc.tell() + 7) >> 3
     }
 
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP

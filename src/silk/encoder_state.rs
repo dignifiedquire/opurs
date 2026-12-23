@@ -13,7 +13,7 @@ use crate::{
             MAX_NB_SUBFR, MIN_LPC_ORDER, SUB_FRAME_LENGTH_MS, TRANSITION_FRAMES,
         },
         encoder::EncoderControl,
-        errors::{ENC_PACKET_SIZE_NOT_SUPPORTED, NO_ERROR},
+        errors::SilkError,
         fixed_point::{lin2log, smulbb, smulwb},
         float::{
             encoder_state::EncoderState,
@@ -479,9 +479,8 @@ impl EncoderState {
         enc_control: &mut EncoderControl,
         channel_nb: i32,
         force_fs_khz: i32,
-    ) -> i32 {
+    ) -> Result<(), SilkError> {
         let mut fs_khz: i32;
-        let mut ret: i32 = 0;
         self.common.use_dtx = enc_control.use_dtx;
         self.common.use_cbr = enc_control.use_cbr;
         self.common.api_fs_hz = enc_control.api_sample_rate;
@@ -494,31 +493,32 @@ impl EncoderState {
         self.common.channel_nb = channel_nb;
         if self.common.controlled_since_last_payload && !self.common.prefill_flag {
             if self.common.api_fs_hz != self.common.prev_api_fs_hz && self.common.fs_khz > 0 {
-                ret += self.setup_resamplers(self.common.fs_khz);
+                self.setup_resamplers(self.common.fs_khz)?;
             }
-            return ret;
+            return Ok(());
         }
         fs_khz = self.common.control_audio_bandwidth(enc_control);
         if force_fs_khz != 0 {
             fs_khz = force_fs_khz;
         }
-        ret += self.setup_resamplers(fs_khz);
-        ret += self.setup_fs(fs_khz, enc_control.payload_size_ms);
+        // As in C, an error does not stop the setup.
+        let resamplers = self.setup_resamplers(fs_khz);
+        let rates = self.setup_fs(fs_khz, enc_control.payload_size_ms);
         self.common.setup_complexity(enc_control.complexity);
         self.common.packet_loss_perc = enc_control.packet_loss_percentage;
         self.common.setup_lbrr(enc_control);
         self.common.controlled_since_last_payload = true;
-        ret
+        resamplers.and(rates)
     }
 
     /// Upstream C: silk/control_codec.c:silk_setup_resamplers
-    fn setup_resamplers(&mut self, fs_khz: i32) -> i32 {
+    fn setup_resamplers(&mut self, fs_khz: i32) -> Result<(), SilkError> {
         // Two 20 ms frames and the shaping lookahead.
         const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS as usize;
-        let mut ret: i32 = NO_ERROR;
+        let mut result = Ok(());
         if self.common.fs_khz != fs_khz || self.common.prev_api_fs_hz != self.common.api_fs_hz {
             if self.common.fs_khz == 0 {
-                ret += self.common.resampler_state.init(
+                result = self.common.resampler_state.init(
                     self.common.api_fs_hz,
                     fs_khz * 1000,
                     ResamplerUser::Encoder,
@@ -542,7 +542,7 @@ impl EncoderState {
 
                 /* Initialize resampler for temporary resampling of x_buf data to api_fs_hz */
                 let mut temp_resampler_state = ResamplerState::default();
-                ret += temp_resampler_state.init(
+                let upsampler = temp_resampler_state.init(
                     i32::from(self.common.fs_khz as i16) * 1000,
                     self.common.api_fs_hz,
                     ResamplerUser::Decoder,
@@ -556,11 +556,12 @@ impl EncoderState {
                 let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples as usize];
                 temp_resampler_state
                     .resample(x_buf_api_fs_hz, &x_buf_fix[..old_buf_samples as usize]);
-                ret += self.common.resampler_state.init(
+                let downsampler = self.common.resampler_state.init(
                     self.common.api_fs_hz,
                     i32::from(fs_khz as i16) * 1000,
                     ResamplerUser::Encoder,
                 );
+                result = upsampler.and(downsampler);
                 self.common
                     .resampler_state
                     .resample(x_buf_fix, &x_buf_api_fs_hz[..api_buf_samples as usize]);
@@ -571,19 +572,19 @@ impl EncoderState {
             }
         }
         self.common.prev_api_fs_hz = self.common.api_fs_hz;
-        ret
+        result
     }
 
     /// Upstream C: silk/control_codec.c:silk_setup_fs
-    fn setup_fs(&mut self, fs_khz: i32, packet_size_ms: i32) -> i32 {
-        let mut ret: i32 = NO_ERROR;
+    fn setup_fs(&mut self, fs_khz: i32, packet_size_ms: i32) -> Result<(), SilkError> {
+        let mut result = Ok(());
         if packet_size_ms != self.common.packet_size_ms {
             if packet_size_ms != 10
                 && packet_size_ms != 20
                 && packet_size_ms != 40
                 && packet_size_ms != 60
             {
-                ret = ENC_PACKET_SIZE_NOT_SUPPORTED;
+                result = Err(SilkError::PacketDuration);
             }
             if packet_size_ms <= 10 {
                 self.common.n_frames_per_packet = 1;
@@ -663,7 +664,7 @@ impl EncoderState {
             }
         }
         debug_assert!(self.common.subfr_length * self.common.nb_subfr == self.common.frame_length);
-        ret
+        result
     }
 
     /// Upstream C: silk/init_encoder.c:silk_init_encoder

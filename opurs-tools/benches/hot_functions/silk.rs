@@ -296,7 +296,7 @@ pub(crate) fn bench_silk_resampler(c: &mut Criterion) {
     let signal = Signal::read_speech().resample_to_wideband();
     let inputs: Vec<&[i16]> = signal.chunks_exact(FRAME_SIZE).take(FRAMES).collect();
     let mut resampler = ResamplerState::default();
-    assert_eq!(resampler.init(16000, 48000, ResamplerUser::Decoder), 0);
+    assert!(resampler.init(16000, 48000, ResamplerUser::Decoder).is_ok());
     // SAFETY: the function takes no arguments, and returns a new state that is never freed.
     let c_resampler = unsafe { c::opurs_hot_resampler_create() };
     compare(

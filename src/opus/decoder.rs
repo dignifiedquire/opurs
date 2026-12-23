@@ -710,7 +710,6 @@ fn opus_decode_frame(
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
 ) -> Result<i32, Error> {
     let mut i: i32;
-    let mut silk_ret: i32;
     let mut celt_ret: i32 = 0;
     // The longest frames are 96 kHz stereo with QEXT, and 48 kHz stereo without it.
     #[cfg(feature = "qext")]
@@ -750,7 +749,6 @@ fn opus_decode_frame(
         rem: 0,
         error: 0,
     };
-    let mut silk_frame_size: i32 = 0;
 
     let mut audiosize: i32;
     let mode: Option<Mode>;
@@ -948,21 +946,21 @@ fn opus_decode_frame(
                 Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
                 None => &mut pcm[pcm_ptr_off..],
             };
-            silk_ret = st.silk_dec.decode(
+            let decoded = st.silk_dec.decode(
                 &mut st.dec_control,
                 decode_mode,
                 position,
                 &mut dec,
                 silk_out,
-                &mut silk_frame_size,
                 #[cfg(feature = "deep-plc")]
                 Some(&mut st.lpcnet),
                 st.celt_dec.arch,
             );
-            if silk_ret != 0 {
-                if decode_mode != DecodeMode::Normal {
+            let silk_frame_size = match decoded {
+                Ok(silk_frame_size) => silk_frame_size,
+                Err(_) if decode_mode != DecodeMode::Normal => {
                     // Earlier sub-frames already filled the start of the frame.
-                    silk_frame_size = frame_size - decoded_samples;
+                    let silk_frame_size = frame_size - decoded_samples;
                     let silk_out: &mut [f32] = match &mut pcm_silk {
                         Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
                         None => &mut pcm[pcm_ptr_off..],
@@ -970,10 +968,10 @@ fn opus_decode_frame(
                     for s in silk_out[..(silk_frame_size * channels) as usize].iter_mut() {
                         *s = 0.;
                     }
-                } else {
-                    return Err(Error::InternalError);
+                    silk_frame_size
                 }
-            }
+                Err(_) => return Err(Error::InternalError),
+            };
             pcm_ptr_off += (silk_frame_size * channels) as usize;
             decoded_samples += silk_frame_size;
             if decoded_samples >= frame_size {

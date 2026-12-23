@@ -14,7 +14,7 @@ use crate::{
             MAX_API_FS_KHZ, MAX_FRAME_LENGTH, MAX_FRAME_LENGTH_MS, SHELL_CODEC_FRAME_LENGTH,
         },
         decoder_state::DecoderState,
-        errors::{DEC_INVALID_FRAME_SIZE, DEC_INVALID_SAMPLING_FREQUENCY, NO_ERROR},
+        errors::SilkError,
         indices::{CodingMode, FrameCopy, LBRR_FLAGS_ICDF_PTR, SignalType},
         pulses::decode_pulses,
         stereo::{StereoDecoderState, decode_mid_only, decode_pred},
@@ -123,14 +123,13 @@ impl Decoder {
         position: FramePosition,
         ps_range_dec: &mut RangeCoder<'_>,
         samples_out: &mut [f32],
-        n_samples_out: &mut i32,
         #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,
         arch: Arch,
-    ) -> i32 {
+    ) -> Result<i32, SilkError> {
         let mut _i: i32;
         let mut n: i32;
         let mut decode_only_middle: bool = false;
-        let mut ret: i32 = NO_ERROR;
+        let mut result = Ok(());
         let mut n_samples_out_dec: i32 = 0;
         let mut lbrr_symbol: i32;
         let mut ms_pred_q13: [i32; 2] = [0, 0];
@@ -180,13 +179,16 @@ impl Decoder {
                     channel_state[n as usize].n_frames_per_packet = 3;
                     channel_state[n as usize].nb_subfr = 4;
                 } else {
-                    return DEC_INVALID_FRAME_SIZE;
+                    return Err(SilkError::PacketDuration);
                 }
                 let fs_khz_dec: i32 = (dec_control.internal_sample_rate >> 10) + 1;
                 if fs_khz_dec != 8 && fs_khz_dec != 12 && fs_khz_dec != 16 {
-                    return DEC_INVALID_SAMPLING_FREQUENCY;
+                    return Err(SilkError::SampleRate);
                 }
-                ret += channel_state[n as usize].set_fs(fs_khz_dec, dec_control.api_sample_rate);
+                // As in C, an error does not stop the decoder.
+                let rates =
+                    channel_state[n as usize].set_fs(fs_khz_dec, dec_control.api_sample_rate);
+                result = result.and(rates);
                 n += 1;
             }
         }
@@ -202,8 +204,7 @@ impl Decoder {
         ps_dec.n_channels_internal = dec_control.n_channels_internal;
         if dec_control.api_sample_rate > MAX_API_FS_KHZ * 1000 || dec_control.api_sample_rate < 8000
         {
-            ret = DEC_INVALID_SAMPLING_FREQUENCY;
-            return ret;
+            return Err(SilkError::SampleRate);
         }
         if mode != DecodeMode::PacketLost && (channel_state[0]).n_frames_decoded == 0 {
             n = 0;
@@ -422,7 +423,7 @@ impl Decoder {
                 samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize + 1];
         }
 
-        *n_samples_out = n_samples_out_dec * dec_control.api_sample_rate
+        let n_samples_out = n_samples_out_dec * dec_control.api_sample_rate
             / (i32::from(channel_state[0].fs_khz as i16) * 1000);
 
         // Upstream sizes this to `*nSamplesOut`, at most a 20 ms frame at the API rate.
@@ -502,7 +503,7 @@ impl Decoder {
             }
 
             // Interleave if stereo output, or copy for mono; convert int16→float
-            let resampled = &samples_out2_tmp[..*n_samples_out as usize];
+            let resampled = &samples_out2_tmp[..n_samples_out as usize];
             if dec_control.n_channels_api == 2 {
                 for (frame, &sample) in samples_out.chunks_exact_mut(2).zip(resampled) {
                     frame[n as usize] = f32::from(sample) * (1.0 / 32768.0);
@@ -528,15 +529,12 @@ impl Decoder {
                 channel_state[1]
                     .resampler_state
                     .resample(&mut samples_out2_tmp, resample_input);
-                let resampled = &samples_out2_tmp[..*n_samples_out as usize];
+                let resampled = &samples_out2_tmp[..n_samples_out as usize];
                 for (frame, &sample) in samples_out.chunks_exact_mut(2).zip(resampled) {
                     frame[1] = f32::from(sample) * (1.0 / 32768.0);
                 }
             } else {
-                for frame in samples_out
-                    .chunks_exact_mut(2)
-                    .take(*n_samples_out as usize)
-                {
+                for frame in samples_out.chunks_exact_mut(2).take(n_samples_out as usize) {
                     frame[1] = frame[0];
                 }
             }
@@ -559,7 +557,7 @@ impl Decoder {
         } else {
             ps_dec.prev_decode_only_middle = decode_only_middle;
         }
-        ret
+        result.map(|()| n_samples_out)
     }
 }
 
@@ -588,10 +586,13 @@ mod tests {
         }
     }
 
-    fn decode_once(dec: &mut Decoder, ctrl: &mut DecoderControl, out: &mut [f32]) -> i32 {
+    fn decode_once(
+        dec: &mut Decoder,
+        ctrl: &mut DecoderControl,
+        out: &mut [f32],
+    ) -> Result<i32, SilkError> {
         let mut bytes = [0u8; 1];
         let mut range_dec = RangeCoder::new_decoder(&mut bytes);
-        let mut n_samples_out = 0;
         #[cfg(feature = "deep-plc")]
         {
             dec.decode(
@@ -600,7 +601,6 @@ mod tests {
                 FramePosition::First,
                 &mut range_dec,
                 out,
-                &mut n_samples_out,
                 None,
                 Arch::default(),
             )
@@ -613,7 +613,6 @@ mod tests {
                 FramePosition::First,
                 &mut range_dec,
                 out,
-                &mut n_samples_out,
                 Arch::default(),
             )
         }
@@ -626,7 +625,7 @@ mod tests {
         let mut out = [0.0f32; 960];
         ctrl.payload_size_ms = 15;
         let ret = decode_once(&mut dec, &mut ctrl, &mut out);
-        assert_eq!(ret, DEC_INVALID_FRAME_SIZE);
+        assert_eq!(ret, Err(SilkError::PacketDuration));
     }
 
     #[test]
@@ -636,6 +635,6 @@ mod tests {
         let mut out = [0.0f32; 960];
         ctrl.internal_sample_rate = 44_100;
         let ret = decode_once(&mut dec, &mut ctrl, &mut out);
-        assert_eq!(ret, DEC_INVALID_SAMPLING_FREQUENCY);
+        assert_eq!(ret, Err(SilkError::SampleRate));
     }
 }

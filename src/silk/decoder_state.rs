@@ -26,6 +26,7 @@ use crate::{
             MAX_SUB_FRAME_LENGTH, MIN_LPC_ORDER, QUANT_LEVEL_ADJUST_Q10, SHELL_CODEC_FRAME_LENGTH,
         },
         decoder::DecodeMode,
+        errors::SilkError,
         fixed_point::{
             div32_varq, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
             smulbb, smulwb, smulww,
@@ -210,15 +211,15 @@ impl DecoderState {
     }
 
     /// Upstream C: silk/decoder_set_fs.c:silk_decoder_set_fs
-    pub(crate) fn set_fs(&mut self, fs_khz: i32, fs_api_hz: i32) -> i32 {
-        let mut ret: i32 = 0;
+    pub(crate) fn set_fs(&mut self, fs_khz: i32, fs_api_hz: i32) -> Result<(), SilkError> {
+        let mut result = Ok(());
 
         debug_assert!(fs_khz == 8 || fs_khz == 12 || fs_khz == 16);
         debug_assert!(self.nb_subfr == 4 || self.nb_subfr == 4 / 2);
         self.subfr_length = 5 * fs_khz as usize;
         let frame_length: i32 = smulbb(self.nb_subfr as i32, self.subfr_length as i32);
         if self.fs_khz != fs_khz || self.fs_api_hz != fs_api_hz {
-            ret += self.resampler_state.init(
+            result = self.resampler_state.init(
                 i32::from(fs_khz as i16) * 1000,
                 fs_api_hz,
                 ResamplerUser::Decoder,
@@ -267,7 +268,7 @@ impl DecoderState {
         }
         debug_assert!(self.frame_length > 0 && self.frame_length <= 5 * 4 * 16);
 
-        ret
+        result
     }
 
     /// Decodes a SILK frame to `p_out`, and returns the number of samples written.
