@@ -56,120 +56,176 @@ pub(crate) struct NlsfCodebook {
     pub delta_min_q15: &'static [i16],
 }
 
-/// Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
-pub(crate) fn silk_nlsf_encode(
-    nlsf_indices: &mut [i8],
-    p_nlsf_q15: &mut [i16],
-    nlsf_codebook: &NlsfCodebook,
-    p_w_q2: &[i16],
-    nlsf_mu_q20: i32,
-    n_survivors: i32,
-    signal_type: i32,
-) -> i32 {
-    let mut _i: i32;
-    let mut s: i32;
-    let mut ind1: i32;
-    let mut best_index: i32 = 0;
-    let mut prob_q8: i32;
-    let mut bits_q7: i32;
-    let mut w_tmp_q9: i32;
+impl NlsfCodebook {
+    /// Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
+    pub(crate) fn encode(
+        &self,
+        nlsf_indices: &mut [i8],
+        p_nlsf_q15: &mut [i16],
+        p_w_q2: &[i16],
+        nlsf_mu_q20: i32,
+        n_survivors: i32,
+        signal_type: i32,
+    ) -> i32 {
+        let mut _i: i32;
+        let mut s: i32;
+        let mut ind1: i32;
+        let mut best_index: i32 = 0;
+        let mut prob_q8: i32;
+        let mut bits_q7: i32;
+        let mut w_tmp_q9: i32;
 
-    let mut res_q10: [i16; 16] = [0; 16];
-    let mut nlsf_tmp_q15: [i16; 16] = [0; 16];
-    let mut w_adj_q5: [i16; 16] = [0; 16];
-    let mut pred_q8: [u8; 16] = [0; 16];
-    let mut ec_ix: [i16; 16] = [0; 16];
-    let order = nlsf_codebook.order as usize;
-    assert!((0..=2).contains(&signal_type));
-    nlsf_stabilize(&mut p_nlsf_q15[..order], nlsf_codebook.delta_min_q15);
-    let vla = nlsf_codebook.n_vectors as usize;
-    // n_vectors max: 32; n_survivors max: 16
-    const MAX_VECTORS: usize = 32;
-    const MAX_SURVIVORS: usize = 16;
-    debug_assert!(vla <= MAX_VECTORS);
-    debug_assert!(n_survivors as usize <= MAX_SURVIVORS);
-    let mut err_q24 = [0i32; MAX_VECTORS];
-    nlsf_vq(
-        &mut err_q24,
-        &p_nlsf_q15[..order],
-        nlsf_codebook.cb1_nlsf_q8,
-        nlsf_codebook.cb1_wght_q9,
-        nlsf_codebook.n_vectors as usize,
-        order,
-    );
-    let mut temp_indices1 = [0i32; MAX_SURVIVORS];
-    insertion_sort_increasing(
-        &mut err_q24,
-        &mut temp_indices1,
-        i32::from(nlsf_codebook.n_vectors),
-        n_survivors,
-    );
-    let mut rd_q25 = [0i32; MAX_SURVIVORS];
-    let mut temp_indices2 = [0i8; MAX_SURVIVORS * MAX_LPC_ORDER];
-    s = 0;
-    while s < n_survivors {
-        ind1 = temp_indices1[s as usize];
-        let p_cb_element =
-            &nlsf_codebook.cb1_nlsf_q8[(ind1 * i32::from(nlsf_codebook.order)) as usize..];
-        let p_cb_wght_q9 =
-            &nlsf_codebook.cb1_wght_q9[(ind1 * i32::from(nlsf_codebook.order)) as usize..];
-        _i = 0;
-        while _i < i32::from(nlsf_codebook.order) {
-            nlsf_tmp_q15[_i as usize] =
-                (i32::from(i16::from(p_cb_element[_i as usize]) as u16) << 7) as i16;
-            w_tmp_q9 = i32::from(p_cb_wght_q9[_i as usize]);
-            res_q10[_i as usize] = ((i32::from(
-                (i32::from(p_nlsf_q15[_i as usize]) - i32::from(nlsf_tmp_q15[_i as usize])) as i16,
-            ) * i32::from(w_tmp_q9 as i16))
-                >> 14) as i16;
-            w_adj_q5[_i as usize] = div32_varq(
-                i32::from(p_w_q2[_i as usize]),
-                i32::from(w_tmp_q9 as i16) * i32::from(w_tmp_q9 as i16),
-                21,
-            ) as i16;
-            _i += 1;
-        }
-        silk_nlsf_unpack(&mut ec_ix, &mut pred_q8, nlsf_codebook, ind1);
-        let idx_start = (s * MAX_LPC_ORDER as i32) as usize;
-        rd_q25[s as usize] = nlsf_del_dec_quant(
-            &mut temp_indices2[idx_start..idx_start + MAX_LPC_ORDER],
-            &res_q10,
-            &w_adj_q5,
-            &pred_q8,
-            &ec_ix,
-            nlsf_codebook.ec_rates_q5,
-            i32::from(nlsf_codebook.quant_step_size_q16),
-            nlsf_codebook.inv_quant_step_size_q6,
-            nlsf_mu_q20,
-            nlsf_codebook.order,
+        let mut res_q10: [i16; 16] = [0; 16];
+        let mut nlsf_tmp_q15: [i16; 16] = [0; 16];
+        let mut w_adj_q5: [i16; 16] = [0; 16];
+        let mut pred_q8: [u8; 16] = [0; 16];
+        let mut ec_ix: [i16; 16] = [0; 16];
+        let order = self.order as usize;
+        assert!((0..=2).contains(&signal_type));
+        nlsf_stabilize(&mut p_nlsf_q15[..order], self.delta_min_q15);
+        let vla = self.n_vectors as usize;
+        // n_vectors max: 32; n_survivors max: 16
+        const MAX_VECTORS: usize = 32;
+        const MAX_SURVIVORS: usize = 16;
+        debug_assert!(vla <= MAX_VECTORS);
+        debug_assert!(n_survivors as usize <= MAX_SURVIVORS);
+        let mut err_q24 = [0i32; MAX_VECTORS];
+        nlsf_vq(
+            &mut err_q24,
+            &p_nlsf_q15[..order],
+            self.cb1_nlsf_q8,
+            self.cb1_wght_q9,
+            self.n_vectors as usize,
+            order,
         );
-        let icdf_ptr = &(nlsf_codebook.cb1_icdf)
-            [((signal_type >> 1) * i32::from(nlsf_codebook.n_vectors)) as usize..];
-        if ind1 == 0 {
-            prob_q8 = 256 - i32::from(icdf_ptr[ind1 as usize]);
-        } else {
-            prob_q8 = i32::from(icdf_ptr[(ind1 - 1) as usize]) - i32::from(icdf_ptr[ind1 as usize]);
+        let mut temp_indices1 = [0i32; MAX_SURVIVORS];
+        insertion_sort_increasing(
+            &mut err_q24,
+            &mut temp_indices1,
+            i32::from(self.n_vectors),
+            n_survivors,
+        );
+        let mut rd_q25 = [0i32; MAX_SURVIVORS];
+        let mut temp_indices2 = [0i8; MAX_SURVIVORS * MAX_LPC_ORDER];
+        s = 0;
+        while s < n_survivors {
+            ind1 = temp_indices1[s as usize];
+            let p_cb_element = &self.cb1_nlsf_q8[(ind1 * i32::from(self.order)) as usize..];
+            let p_cb_wght_q9 = &self.cb1_wght_q9[(ind1 * i32::from(self.order)) as usize..];
+            _i = 0;
+            while _i < i32::from(self.order) {
+                nlsf_tmp_q15[_i as usize] =
+                    (i32::from(i16::from(p_cb_element[_i as usize]) as u16) << 7) as i16;
+                w_tmp_q9 = i32::from(p_cb_wght_q9[_i as usize]);
+                res_q10[_i as usize] = ((i32::from(
+                    (i32::from(p_nlsf_q15[_i as usize]) - i32::from(nlsf_tmp_q15[_i as usize]))
+                        as i16,
+                ) * i32::from(w_tmp_q9 as i16))
+                    >> 14) as i16;
+                w_adj_q5[_i as usize] = div32_varq(
+                    i32::from(p_w_q2[_i as usize]),
+                    i32::from(w_tmp_q9 as i16) * i32::from(w_tmp_q9 as i16),
+                    21,
+                ) as i16;
+                _i += 1;
+            }
+            self.unpack(&mut ec_ix, &mut pred_q8, ind1);
+            let idx_start = (s * MAX_LPC_ORDER as i32) as usize;
+            rd_q25[s as usize] = nlsf_del_dec_quant(
+                &mut temp_indices2[idx_start..idx_start + MAX_LPC_ORDER],
+                &res_q10,
+                &w_adj_q5,
+                &pred_q8,
+                &ec_ix,
+                self.ec_rates_q5,
+                i32::from(self.quant_step_size_q16),
+                self.inv_quant_step_size_q6,
+                nlsf_mu_q20,
+                self.order,
+            );
+            let icdf_ptr =
+                &(self.cb1_icdf)[((signal_type >> 1) * i32::from(self.n_vectors)) as usize..];
+            if ind1 == 0 {
+                prob_q8 = 256 - i32::from(icdf_ptr[ind1 as usize]);
+            } else {
+                prob_q8 =
+                    i32::from(icdf_ptr[(ind1 - 1) as usize]) - i32::from(icdf_ptr[ind1 as usize]);
+            }
+            bits_q7 = ((8) << 7) - lin2log(prob_q8);
+            rd_q25[s as usize] += i32::from(bits_q7 as i16) * i32::from((nlsf_mu_q20 >> 2) as i16);
+            s += 1;
         }
-        bits_q7 = ((8) << 7) - lin2log(prob_q8);
-        rd_q25[s as usize] += i32::from(bits_q7 as i16) * i32::from((nlsf_mu_q20 >> 2) as i16);
-        s += 1;
+        insertion_sort_increasing(
+            &mut rd_q25,
+            slice::from_mut(&mut best_index),
+            n_survivors,
+            1,
+        );
+        nlsf_indices[0] = temp_indices1[best_index as usize] as i8;
+        let best_start = (best_index * 16) as usize;
+        nlsf_indices[1..1 + order].copy_from_slice(&temp_indices2[best_start..best_start + order]);
+        self.decode(&mut p_nlsf_q15[..order], &nlsf_indices[..order + 1]);
+        let ret: i32 = rd_q25[0];
+        ret
     }
-    insertion_sort_increasing(
-        &mut rd_q25,
-        slice::from_mut(&mut best_index),
-        n_survivors,
-        1,
-    );
-    nlsf_indices[0] = temp_indices1[best_index as usize] as i8;
-    let best_start = (best_index * 16) as usize;
-    nlsf_indices[1..1 + order].copy_from_slice(&temp_indices2[best_start..best_start + order]);
-    silk_nlsf_decode(
-        &mut p_nlsf_q15[..order],
-        &nlsf_indices[..order + 1],
-        nlsf_codebook,
-    );
-    let ret: i32 = rd_q25[0];
-    ret
+
+    ///
+    /// nlsf vector decoder
+    /// Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
+    pub(crate) fn decode(&self, p_nlsf_q15: &mut [i16], nlsf_indices: &[i8]) {
+        assert_eq!(p_nlsf_q15.len(), self.order as usize);
+        assert_eq!(nlsf_indices.len(), 1 + self.order as usize);
+
+        let mut pred_q8: [u8; 16] = [0; 16];
+        let mut ec_ix: [i16; 16] = [0; 16];
+        let mut res_q10: [i16; 16] = [0; 16];
+        let mut nlsf_q15_tmp: i32;
+
+        // Unpack entropy table indices and predictor for current CB1 index
+        self.unpack(&mut ec_ix, &mut pred_q8, i32::from(nlsf_indices[0]));
+
+        // Predictive residual dequantizer
+        nlsf_residual_dequant(
+            &mut res_q10[..self.order as usize],
+            &nlsf_indices[1..],
+            &pred_q8[..self.order as usize],
+            i32::from(self.quant_step_size_q16),
+        );
+
+        // Apply inverse square-rooted weights to first stage and add to output
+        let p_cb_element =
+            &self.cb1_nlsf_q8[(i32::from(nlsf_indices[0]) * i32::from(self.order)) as usize..];
+        let p_cb_wght_q9 =
+            &self.cb1_wght_q9[(i32::from(nlsf_indices[0]) * i32::from(self.order)) as usize..];
+        for (out, ((&res_q10, &p_cb_wght_q9), &p_cb_element)) in p_nlsf_q15
+            .iter_mut()
+            .zip(res_q10.iter().zip(p_cb_wght_q9).zip(p_cb_element))
+        {
+            nlsf_q15_tmp = ((i32::from(res_q10) as u32) << 14) as i32 / i32::from(p_cb_wght_q9)
+                + ((i16::from(p_cb_element) as u32) << 7) as i32;
+            *out = nlsf_q15_tmp.clamp(0, 32767) as i16;
+        }
+        nlsf_stabilize(p_nlsf_q15, self.delta_min_q15);
+    }
+
+    /// Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack
+    pub(crate) fn unpack(&self, ec_ix: &mut [i16], pred_q8: &mut [u8], cb1_index: i32) {
+        let mut entry: u8;
+        let mut ec_sel_ptr = &self.ec_sel[(cb1_index * i32::from(self.order) / 2) as usize..];
+        let mut _i = 0usize;
+        while _i < self.order as usize {
+            entry = ec_sel_ptr[0];
+            ec_sel_ptr = &ec_sel_ptr[1..];
+            ec_ix[_i] = (i32::from((i32::from(entry) >> 1 & 7) as i16)
+                * i32::from((2 * 4 + 1) as i16)) as i16;
+            pred_q8[_i] = self.pred_q8[_i + (entry as usize & 1) * (self.order as usize - 1)];
+            ec_ix[_i + 1] = (i32::from((i32::from(entry) >> 5 & 7) as i16)
+                * i32::from((2 * 4 + 1) as i16)) as i16;
+            pred_q8[_i + 1] =
+                self.pred_q8[_i + (entry as usize >> 4 & 1) * (self.order as usize - 1) + 1];
+            _i += 2;
+        }
+    }
 }
 
 /// Upstream C: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
@@ -445,79 +501,5 @@ fn nlsf_residual_dequant(
             + ((i64::from(out_q10) * i64::from(quant_step_size_q16 as i16)) >> 16))
             as i32;
         *x_q10 = out_q10 as i16;
-    }
-}
-
-///
-/// nlsf vector decoder
-/// Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
-pub(crate) fn silk_nlsf_decode(
-    p_nlsf_q15: &mut [i16],
-    nlsf_indices: &[i8],
-    nlsf_codebook: &NlsfCodebook,
-) {
-    assert_eq!(p_nlsf_q15.len(), nlsf_codebook.order as usize);
-    assert_eq!(nlsf_indices.len(), 1 + nlsf_codebook.order as usize);
-
-    let mut pred_q8: [u8; 16] = [0; 16];
-    let mut ec_ix: [i16; 16] = [0; 16];
-    let mut res_q10: [i16; 16] = [0; 16];
-    let mut nlsf_q15_tmp: i32;
-
-    // Unpack entropy table indices and predictor for current CB1 index
-    silk_nlsf_unpack(
-        &mut ec_ix,
-        &mut pred_q8,
-        nlsf_codebook,
-        i32::from(nlsf_indices[0]),
-    );
-
-    // Predictive residual dequantizer
-    nlsf_residual_dequant(
-        &mut res_q10[..nlsf_codebook.order as usize],
-        &nlsf_indices[1..],
-        &pred_q8[..nlsf_codebook.order as usize],
-        i32::from(nlsf_codebook.quant_step_size_q16),
-    );
-
-    // Apply inverse square-rooted weights to first stage and add to output
-    let p_cb_element = &nlsf_codebook.cb1_nlsf_q8
-        [(i32::from(nlsf_indices[0]) * i32::from(nlsf_codebook.order)) as usize..];
-    let p_cb_wght_q9 = &nlsf_codebook.cb1_wght_q9
-        [(i32::from(nlsf_indices[0]) * i32::from(nlsf_codebook.order)) as usize..];
-    for (out, ((&res_q10, &p_cb_wght_q9), &p_cb_element)) in p_nlsf_q15
-        .iter_mut()
-        .zip(res_q10.iter().zip(p_cb_wght_q9).zip(p_cb_element))
-    {
-        nlsf_q15_tmp = ((i32::from(res_q10) as u32) << 14) as i32 / i32::from(p_cb_wght_q9)
-            + ((i16::from(p_cb_element) as u32) << 7) as i32;
-        *out = nlsf_q15_tmp.clamp(0, 32767) as i16;
-    }
-    nlsf_stabilize(p_nlsf_q15, nlsf_codebook.delta_min_q15);
-}
-
-/// Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack
-pub(crate) fn silk_nlsf_unpack(
-    ec_ix: &mut [i16],
-    pred_q8: &mut [u8],
-    nlsf_codebook: &NlsfCodebook,
-    cb1_index: i32,
-) {
-    let mut entry: u8;
-    let mut ec_sel_ptr =
-        &nlsf_codebook.ec_sel[(cb1_index * i32::from(nlsf_codebook.order) / 2) as usize..];
-    let mut _i = 0usize;
-    while _i < nlsf_codebook.order as usize {
-        entry = ec_sel_ptr[0];
-        ec_sel_ptr = &ec_sel_ptr[1..];
-        ec_ix[_i] =
-            (i32::from((i32::from(entry) >> 1 & 7) as i16) * i32::from((2 * 4 + 1) as i16)) as i16;
-        pred_q8[_i] =
-            nlsf_codebook.pred_q8[_i + (entry as usize & 1) * (nlsf_codebook.order as usize - 1)];
-        ec_ix[_i + 1] =
-            (i32::from((i32::from(entry) >> 5 & 7) as i16) * i32::from((2 * 4 + 1) as i16)) as i16;
-        pred_q8[_i + 1] = nlsf_codebook.pred_q8
-            [_i + (entry as usize >> 4 & 1) * (nlsf_codebook.order as usize - 1) + 1];
-        _i += 2;
     }
 }

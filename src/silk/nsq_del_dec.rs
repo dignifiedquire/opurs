@@ -41,6 +41,27 @@ pub(crate) struct NsqDelDecState {
     pub rd_q10: i32,
 }
 
+impl NsqDelDecState {
+    /// Copy all fields of src into dst except s_lpc_q14[0..keep].
+    /// This matches the c pattern: memcpy(dst+_i, src+_i, sizeof(struct)-_i*sizeof(i32))
+    /// which copies s_lpc_q14[_i..] and all fields after s_lpc_q14.
+    #[inline]
+    pub(crate) fn copy_partial_from(&mut self, src: &Self, keep: usize) {
+        self.s_lpc_q14[keep..].copy_from_slice(&src.s_lpc_q14[keep..]);
+        self.rand_state = src.rand_state;
+        self.q_q10 = src.q_q10;
+        self.xq_q14 = src.xq_q14;
+        self.pred_q15 = src.pred_q15;
+        self.shape_q14 = src.shape_q14;
+        self.s_ar2_q14 = src.s_ar2_q14;
+        self.lf_ar_q14 = src.lf_ar_q14;
+        self.diff_q14 = src.diff_q14;
+        self.seed = src.seed;
+        self.seed_init = src.seed_init;
+        self.rd_q10 = src.rd_q10;
+    }
+}
+
 impl Default for NsqDelDecState {
     fn default() -> Self {
         Self {
@@ -113,29 +134,6 @@ fn filter_states<const N: usize>(
     n_ar_q11
 }
 
-/// Copy all fields of src into dst except s_lpc_q14[0..keep].
-/// This matches the c pattern: memcpy(dst+_i, src+_i, sizeof(struct)-_i*sizeof(i32))
-/// which copies s_lpc_q14[_i..] and all fields after s_lpc_q14.
-#[inline]
-pub(crate) fn copy_del_dec_state_partial(
-    dst: &mut NsqDelDecState,
-    src: &NsqDelDecState,
-    keep: usize,
-) {
-    dst.s_lpc_q14[keep..].copy_from_slice(&src.s_lpc_q14[keep..]);
-    dst.rand_state = src.rand_state;
-    dst.q_q10 = src.q_q10;
-    dst.xq_q14 = src.xq_q14;
-    dst.pred_q15 = src.pred_q15;
-    dst.shape_q14 = src.shape_q14;
-    dst.s_ar2_q14 = src.s_ar2_q14;
-    dst.lf_ar_q14 = src.lf_ar_q14;
-    dst.diff_q14 = src.diff_q14;
-    dst.seed = src.seed;
-    dst.seed_init = src.seed_init;
-    dst.rd_q10 = src.rd_q10;
-}
-
 /// Upstream C: silk/NSQ_del_dec.c:NSQ_sample_struct
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
@@ -169,88 +167,90 @@ fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
     }
 }
 
-/// Dispatch wrapper for nsq delayed-decision, matching upstream `silk_nsq_del_dec`.
-///
-/// Upstream C: silk/main.h:silk_NSQ_del_dec
-#[cfg(feature = "simd")]
-#[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub fn silk_nsq_del_dec(
-    ps_enc_c: &NsqConfig,
-    nsq: &mut NsqState,
-    ps_indices: &mut SideInfoIndices,
-    x16: &[i16],
-    pulses: &mut [i8],
-    pred_coef_q12: &[i16],
-    ltp_coef_q14: &[i16],
-    ar_q13: &[i16],
-    harm_shape_gain_q14: &[i32],
-    tilt_q14: &[i32],
-    lf_shp_q14: &[i32],
-    gains_q16: &[i32],
-    pitch_l: &[i32],
-    lambda_q10: i32,
-    ltp_scale_q14: i32,
-) {
-    super::simd::nsq_del_dec(
-        ps_enc_c,
-        nsq,
-        ps_indices,
-        x16,
-        pulses,
-        pred_coef_q12,
-        ltp_coef_q14,
-        ar_q13,
-        harm_shape_gain_q14,
-        tilt_q14,
-        lf_shp_q14,
-        gains_q16,
-        pitch_l,
-        lambda_q10,
-        ltp_scale_q14,
-    );
-}
+impl NsqState {
+    /// Dispatch wrapper for nsq delayed-decision, matching upstream `silk_nsq_del_dec`.
+    ///
+    /// Upstream C: silk/main.h:silk_NSQ_del_dec
+    #[cfg(feature = "simd")]
+    #[inline]
+    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+    pub fn quantize_del_dec(
+        &mut self,
+        ps_enc_c: &NsqConfig,
+        ps_indices: &mut SideInfoIndices,
+        x16: &[i16],
+        pulses: &mut [i8],
+        pred_coef_q12: &[i16],
+        ltp_coef_q14: &[i16],
+        ar_q13: &[i16],
+        harm_shape_gain_q14: &[i32],
+        tilt_q14: &[i32],
+        lf_shp_q14: &[i32],
+        gains_q16: &[i32],
+        pitch_l: &[i32],
+        lambda_q10: i32,
+        ltp_scale_q14: i32,
+    ) {
+        super::simd::nsq_del_dec(
+            ps_enc_c,
+            self,
+            ps_indices,
+            x16,
+            pulses,
+            pred_coef_q12,
+            ltp_coef_q14,
+            ar_q13,
+            harm_shape_gain_q14,
+            tilt_q14,
+            lf_shp_q14,
+            gains_q16,
+            pitch_l,
+            lambda_q10,
+            ltp_scale_q14,
+        );
+    }
 
-/// Scalar-only build wrapper for nsq delayed-decision.
-///
-/// Upstream C: silk/main.h:silk_NSQ_del_dec
-#[cfg(not(feature = "simd"))]
-#[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub fn silk_nsq_del_dec(
-    ps_enc_c: &NsqConfig,
-    nsq: &mut NsqState,
-    ps_indices: &mut SideInfoIndices,
-    x16: &[i16],
-    pulses: &mut [i8],
-    pred_coef_q12: &[i16],
-    ltp_coef_q14: &[i16],
-    ar_q13: &[i16],
-    harm_shape_gain_q14: &[i32],
-    tilt_q14: &[i32],
-    lf_shp_q14: &[i32],
-    gains_q16: &[i32],
-    pitch_l: &[i32],
-    lambda_q10: i32,
-    ltp_scale_q14: i32,
-) {
-    nsq_del_dec_scalar(
-        ps_enc_c,
-        nsq,
-        ps_indices,
-        x16,
-        pulses,
-        pred_coef_q12,
-        ltp_coef_q14,
-        ar_q13,
-        harm_shape_gain_q14,
-        tilt_q14,
-        lf_shp_q14,
-        gains_q16,
-        pitch_l,
-        lambda_q10,
-        ltp_scale_q14,
-    );
+    /// Scalar-only build wrapper for nsq delayed-decision.
+    ///
+    /// Upstream C: silk/main.h:silk_NSQ_del_dec
+    #[cfg(not(feature = "simd"))]
+    #[inline]
+    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+    pub fn quantize_del_dec(
+        &mut self,
+        ps_enc_c: &NsqConfig,
+        ps_indices: &mut SideInfoIndices,
+        x16: &[i16],
+        pulses: &mut [i8],
+        pred_coef_q12: &[i16],
+        ltp_coef_q14: &[i16],
+        ar_q13: &[i16],
+        harm_shape_gain_q14: &[i32],
+        tilt_q14: &[i32],
+        lf_shp_q14: &[i32],
+        gains_q16: &[i32],
+        pitch_l: &[i32],
+        lambda_q10: i32,
+        ltp_scale_q14: i32,
+    ) {
+        nsq_del_dec_scalar(
+            ps_enc_c,
+            self,
+            ps_indices,
+            x16,
+            pulses,
+            pred_coef_q12,
+            ltp_coef_q14,
+            ar_q13,
+            harm_shape_gain_q14,
+            tilt_q14,
+            lf_shp_q14,
+            gains_q16,
+            pitch_l,
+            lambda_q10,
+            ltp_scale_q14,
+        );
+    }
 }
 
 /// Upstream C: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
@@ -873,7 +873,7 @@ fn noise_shape_quantizer_del_dec_scalar(
                     let (l, r) = ps_del_dec.split_at_mut(rdmax_ind as usize);
                     (&mut r[0], &l[rdmin_ind as usize])
                 };
-                copy_del_dec_state_partial(left, right, _i);
+                left.copy_partial_from(right, _i);
             }
             ps_sample_state[rdmax_ind as usize][0] = ps_sample_state[rdmin_ind as usize][1];
         }

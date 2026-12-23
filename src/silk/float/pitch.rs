@@ -667,105 +667,108 @@ fn calc_energy_st3(
     }
 }
 
-/// Upstream C: silk/float/find_pitch_lags_FLP.c:silk_find_pitch_lags_FLP
-pub(crate) fn silk_find_pitch_lags_flp(
-    ps_enc: &mut EncoderState,
-    ps_enc_ctrl: &mut EncoderFrameParams,
-    res: &mut [f32],
-    x: &[f32],
-    arch: Arch,
-) {
-    let mut thrhld: f32;
+impl EncoderState {
+    /// Upstream C: silk/float/find_pitch_lags_FLP.c:silk_find_pitch_lags_FLP
+    pub(crate) fn find_pitch_lags(
+        &mut self,
+        ps_enc_ctrl: &mut EncoderFrameParams,
+        res: &mut [f32],
+        x: &[f32],
+        arch: Arch,
+    ) {
+        let mut thrhld: f32;
 
-    let mut auto_corr: [f32; 17] = [0.; 17];
-    let mut a: [f32; 16] = [0.; 16];
-    let mut refl_coef: [f32; 16] = [0.; 16];
-    let mut wsig: [f32; 384] = [0.; 384];
-    let buf_len: i32 = ps_enc.common.la_pitch
-        + ps_enc.common.frame_length as i32
-        + ps_enc.common.ltp_mem_length as i32;
-    debug_assert!(buf_len >= ps_enc.common.pitch_lpc_win_length);
-    // x starts at offset 0, covers ltp_mem_length + frame_length + la_pitch = buf_len
-    let x_buf = x;
-    let la = ps_enc.common.la_pitch as usize;
-    let win_len = ps_enc.common.pitch_lpc_win_length as usize;
-    let x_buf_off = buf_len as usize - win_len;
-    // Apply first half sine window
-    apply_sine_window(
-        &mut wsig[..la],
-        &x_buf[x_buf_off..x_buf_off + la],
-        1,
-        la as i32,
-    );
-    // Copy flat middle section
-    let flat_len = win_len - (la << 1);
-    wsig[la..la + flat_len].copy_from_slice(&x_buf[x_buf_off + la..x_buf_off + la + flat_len]);
-    // Apply second half sine window
-    let shift = la + flat_len;
-    apply_sine_window(
-        &mut wsig[shift..shift + la],
-        &x_buf[x_buf_off + shift..x_buf_off + shift + la],
-        2,
-        la as i32,
-    );
-    autocorrelation(
-        &mut auto_corr[..(ps_enc.common.pitch_estimation_lpc_order + 1) as usize],
-        &wsig[..ps_enc.common.pitch_lpc_win_length as usize],
-        arch,
-    );
-    auto_corr[0_usize] += auto_corr[0_usize] * FIND_PITCH_WHITE_NOISE_FRACTION + 1_f32;
-    let res_nrg: f32 = schur(
-        &mut refl_coef,
-        &auto_corr,
-        ps_enc.common.pitch_estimation_lpc_order,
-    );
-    ps_enc_ctrl.pred_gain = auto_corr[0_usize] / (if res_nrg > 1.0f32 { res_nrg } else { 1.0f32 });
-    k2a(&mut a, &refl_coef, ps_enc.common.pitch_estimation_lpc_order);
-    bwexpander(
-        &mut a,
-        ps_enc.common.pitch_estimation_lpc_order,
-        FIND_PITCH_BANDWIDTH_EXPANSION,
-    );
-    lpc_analysis_filter(
-        &mut res[..buf_len as usize],
-        &a,
-        x_buf,
-        buf_len,
-        ps_enc.common.pitch_estimation_lpc_order,
-    );
-    if i32::from(ps_enc.common.indices.signal_type) != TYPE_NO_VOICE_ACTIVITY
-        && ps_enc.common.first_frame_after_reset == 0
-    {
-        thrhld = 0.6f32;
-        thrhld -= 0.004f32 * ps_enc.common.pitch_estimation_lpc_order as f32;
-        thrhld -= 0.1f32 * ps_enc.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-        thrhld -= 0.15f32 * (i32::from(ps_enc.common.prev_signal_type) >> 1) as f32;
-        thrhld -= 0.1f32 * ps_enc.common.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32);
-        if pitch_analysis_core(
-            res,
-            &mut ps_enc_ctrl.pitch_l,
-            &mut ps_enc.common.indices.lag_index,
-            &mut ps_enc.common.indices.contour_index,
-            &mut ps_enc.ltp_corr,
-            ps_enc.common.prev_lag,
-            ps_enc.common.pitch_estimation_threshold_q16 as f32 / 65536.0f32,
-            thrhld,
-            ps_enc.common.fs_khz,
-            ps_enc.common.pitch_estimation_complexity,
-            ps_enc.common.nb_subfr as i32,
+        let mut auto_corr: [f32; 17] = [0.; 17];
+        let mut a: [f32; 16] = [0.; 16];
+        let mut refl_coef: [f32; 16] = [0.; 16];
+        let mut wsig: [f32; 384] = [0.; 384];
+        let buf_len: i32 = self.common.la_pitch
+            + self.common.frame_length as i32
+            + self.common.ltp_mem_length as i32;
+        debug_assert!(buf_len >= self.common.pitch_lpc_win_length);
+        // x starts at offset 0, covers ltp_mem_length + frame_length + la_pitch = buf_len
+        let x_buf = x;
+        let la = self.common.la_pitch as usize;
+        let win_len = self.common.pitch_lpc_win_length as usize;
+        let x_buf_off = buf_len as usize - win_len;
+        // Apply first half sine window
+        apply_sine_window(
+            &mut wsig[..la],
+            &x_buf[x_buf_off..x_buf_off + la],
+            1,
+            la as i32,
+        );
+        // Copy flat middle section
+        let flat_len = win_len - (la << 1);
+        wsig[la..la + flat_len].copy_from_slice(&x_buf[x_buf_off + la..x_buf_off + la + flat_len]);
+        // Apply second half sine window
+        let shift = la + flat_len;
+        apply_sine_window(
+            &mut wsig[shift..shift + la],
+            &x_buf[x_buf_off + shift..x_buf_off + shift + la],
+            2,
+            la as i32,
+        );
+        autocorrelation(
+            &mut auto_corr[..(self.common.pitch_estimation_lpc_order + 1) as usize],
+            &wsig[..self.common.pitch_lpc_win_length as usize],
             arch,
-        ) == 0
+        );
+        auto_corr[0_usize] += auto_corr[0_usize] * FIND_PITCH_WHITE_NOISE_FRACTION + 1_f32;
+        let res_nrg: f32 = schur(
+            &mut refl_coef,
+            &auto_corr,
+            self.common.pitch_estimation_lpc_order,
+        );
+        ps_enc_ctrl.pred_gain =
+            auto_corr[0_usize] / (if res_nrg > 1.0f32 { res_nrg } else { 1.0f32 });
+        k2a(&mut a, &refl_coef, self.common.pitch_estimation_lpc_order);
+        bwexpander(
+            &mut a,
+            self.common.pitch_estimation_lpc_order,
+            FIND_PITCH_BANDWIDTH_EXPANSION,
+        );
+        lpc_analysis_filter(
+            &mut res[..buf_len as usize],
+            &a,
+            x_buf,
+            buf_len,
+            self.common.pitch_estimation_lpc_order,
+        );
+        if i32::from(self.common.indices.signal_type) != TYPE_NO_VOICE_ACTIVITY
+            && self.common.first_frame_after_reset == 0
         {
-            ps_enc.common.indices.signal_type = TYPE_VOICED as i8;
+            thrhld = 0.6f32;
+            thrhld -= 0.004f32 * self.common.pitch_estimation_lpc_order as f32;
+            thrhld -= 0.1f32 * self.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
+            thrhld -= 0.15f32 * (i32::from(self.common.prev_signal_type) >> 1) as f32;
+            thrhld -= 0.1f32 * self.common.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32);
+            if pitch_analysis_core(
+                res,
+                &mut ps_enc_ctrl.pitch_l,
+                &mut self.common.indices.lag_index,
+                &mut self.common.indices.contour_index,
+                &mut self.ltp_corr,
+                self.common.prev_lag,
+                self.common.pitch_estimation_threshold_q16 as f32 / 65536.0f32,
+                thrhld,
+                self.common.fs_khz,
+                self.common.pitch_estimation_complexity,
+                self.common.nb_subfr as i32,
+                arch,
+            ) == 0
+            {
+                self.common.indices.signal_type = TYPE_VOICED as i8;
+            } else {
+                self.common.indices.signal_type = TYPE_UNVOICED as i8;
+            }
         } else {
-            ps_enc.common.indices.signal_type = TYPE_UNVOICED as i8;
-        }
-    } else {
-        ps_enc_ctrl.pitch_l.fill(0);
-        ps_enc.common.indices.lag_index = 0;
-        ps_enc.common.indices.contour_index = 0;
-        ps_enc.ltp_corr = 0 as f32;
-    };
+            ps_enc_ctrl.pitch_l.fill(0);
+            self.common.indices.lag_index = 0;
+            self.common.indices.contour_index = 0;
+            self.ltp_corr = 0 as f32;
+        };
+    }
 }
 
 /// Upstream C: silk/float/sort_FLP.c:silk_insertion_sort_decreasing_FLP

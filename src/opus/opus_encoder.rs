@@ -60,7 +60,7 @@ use crate::{
             DTX_ACTIVITY_THRESHOLD, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
             TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION,
         },
-        encoder::{EncoderControl, silk_encode_api, silk_init_encoder_api},
+        encoder::EncoderControl,
         fixed_point::{lin2log, log2lin},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
     },
@@ -252,7 +252,7 @@ impl Encoder {
         // Build silk encoder state
         let mut silk_enc = silk::Encoder::default();
         let mut silk_mode = EncoderControl::default();
-        silk_init_encoder_api(&mut silk_enc, arch, &mut silk_mode);
+        silk_enc.reset(arch, &mut silk_mode);
         silk_mode.n_channels_api = channels as i32;
         silk_mode.n_channels_internal = channels as i32;
         silk_mode.api_sample_rate = fs;
@@ -936,7 +936,7 @@ impl Encoder {
 
         self.celt_enc.reset();
         self.sync_celt_controls();
-        silk_init_encoder_api(&mut self.silk_enc, self.arch, &mut dummy);
+        self.silk_enc.reset(self.arch, &mut dummy);
         self.stream_channels = self.channels;
         self.hybrid_stereo_width_q14 = ((1) << 14) as i16;
         self.prev_hb_gain = Q15ONE;
@@ -1746,7 +1746,7 @@ fn init_silk_after_celt(st: &mut Encoder) {
         signal_type: 0,
         offset: 0,
     };
-    silk_init_encoder_api(&mut st.silk_enc, st.arch, &mut dummy);
+    st.silk_enc.reset(st.arch, &mut dummy);
 }
 
 /// Cold path: apply HB gain fade when gain is changing.
@@ -2895,8 +2895,7 @@ impl Encoder {
                     );
                 }
                 self.delay_buffer[..prefill_offset as usize].fill(0.0);
-                silk_encode_api(
-                    &mut self.silk_enc,
+                self.silk_enc.encode(
                     &mut self.silk_mode,
                     &self.delay_buffer,
                     self.encoder_buffer,
@@ -2907,8 +2906,7 @@ impl Encoder {
                 );
                 self.silk_mode.opus_can_switch = 0;
             }
-            ret = silk_encode_api(
-                &mut self.silk_enc,
+            ret = self.silk_enc.encode(
                 &mut self.silk_mode,
                 &pcm_buf[(total_buffer * self.channels as i32) as usize..],
                 frame_size,

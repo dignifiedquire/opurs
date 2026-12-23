@@ -19,9 +19,7 @@ use crate::silk::{
     },
     indices::SideInfoIndices,
     nsq::{NsqConfig, NsqState},
-    nsq_del_dec::{
-        NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters, copy_del_dec_state_partial,
-    },
+    nsq_del_dec::{NsqDelDecState, NsqSample, NsqSamplePair, apply_shaping_filters},
 };
 
 /// Loads `v[i..i + 8]`.
@@ -737,7 +735,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
                     let (left_states, right_states) = ps_del_dec.split_at_mut(rdmax_ind as usize);
                     (&mut right_states[0], &left_states[rdmin_ind as usize])
                 };
-                copy_del_dec_state_partial(left, right, _i);
+                left.copy_partial_from(right, _i);
             }
             ps_sample_state[rdmax_ind as usize][0] = ps_sample_state[rdmin_ind as usize][1];
         }
