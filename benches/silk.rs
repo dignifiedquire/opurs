@@ -2,20 +2,14 @@
 mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
-#[cfg(feature = "simd")]
-use opurs::internals::lpc_inverse_pred_gain;
-#[cfg(feature = "simd")]
-use opurs::internals::vad_energy;
-#[cfg(feature = "simd")]
-use opurs::internals::vad_energy_scalar;
-#[cfg(feature = "simd")]
-use opurs::internals::vq_wmat_ec;
 use opurs::internals::{
     VqWmatEcParams, inner_prod_aligned_scale, inner_product, inner_product_scalar,
     lpc_inverse_pred_gain_scalar, noise_shape_quantizer_short_prediction,
     noise_shape_quantizer_short_prediction_scalar, nsq_noise_shape_feedback_loop,
     nsq_noise_shape_feedback_loop_scalar, opus_select_arch, vq_wmat_ec_scalar,
 };
+#[cfg(feature = "simd")]
+use opurs::internals::{lpc_inverse_pred_gain, vad_energy, vad_energy_scalar, vq_wmat_ec};
 use rand_core::Rng;
 use test_rng::TestRng;
 
