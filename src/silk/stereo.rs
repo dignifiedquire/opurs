@@ -157,8 +157,8 @@ impl StereoEncoderState {
             hp_side[n as usize] = (i32::from(side[(n + 1) as usize]) - sum) as i16;
             n += 1;
         }
-        let is10ms_frame: i32 = i32::from(frame_length == 10 * fs_khz);
-        smooth_coef_q16 = if is10ms_frame != 0 {
+        let is10ms_frame = frame_length == 10 * fs_khz;
+        smooth_coef_q16 = if is10ms_frame {
             (0.01f64 / 2_f64 * f64::from((1) << 16) + 0.5f64) as i32
         } else {
             (0.01f64 * f64::from((1) << 16) + 0.5f64) as i32
@@ -187,7 +187,7 @@ impl StereoEncoderState {
         } else {
             (f64::from((1) << 16) + 0.5f64) as i32
         };
-        total_rate_bps -= if is10ms_frame != 0 { 1200 } else { 600 };
+        total_rate_bps -= if is10ms_frame { 1200 } else { 600 };
         if total_rate_bps < 1 {
             total_rate_bps = 1;
         }

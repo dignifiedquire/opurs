@@ -149,10 +149,8 @@ impl Encoder {
                 self.channel_state[1].common.in_hp_state = self.channel_state[0].common.in_hp_state;
             }
         }
-        let transition = i32::from(
-            enc_control.payload_size_ms != self.channel_state[0].common.packet_size_ms
-                || self.n_channels_internal != enc_control.n_channels_internal,
-        );
+        let transition = enc_control.payload_size_ms != self.channel_state[0].common.packet_size_ms
+            || self.n_channels_internal != enc_control.n_channels_internal;
         self.n_channels_api = enc_control.n_channels_api;
         self.n_channels_internal = enc_control.n_channels_internal;
         let n_blocks_of_10ms = 100 * n_samples_in / enc_control.api_sample_rate;
@@ -220,7 +218,7 @@ impl Encoder {
             if self.channel_state[n as usize]
                 .common
                 .first_frame_after_reset
-                || transition != 0
+                || transition
             {
                 _i = 0;
                 while _i < self.channel_state[0].common.n_frames_per_packet {

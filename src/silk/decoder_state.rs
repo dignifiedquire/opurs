@@ -535,11 +535,7 @@ impl DecoderState {
 
         let offset_q10 = self.indices.quant_offset_q10();
 
-        let nlsf_interpolation_flag = if i32::from(self.indices.nlsf_interp_coef_q2) < (1) << 2 {
-            1
-        } else {
-            0
-        };
+        let interpolates_nlsfs = i32::from(self.indices.nlsf_interp_coef_q2) < (1) << 2;
 
         /* Decode excitation */
         let mut rand_seed = i32::from(self.indices.seed);
@@ -615,7 +611,7 @@ impl DecoderState {
                 lag = ps_dec_ctrl.pitch_l[k] as usize;
 
                 /* Re-whitening */
-                if k == 0 || k == 2 && nlsf_interpolation_flag != 0 {
+                if k == 0 || k == 2 && interpolates_nlsfs {
                     /* Rewhiten with new a coefs */
                     let start_idx = self.ltp_mem_length - lag - self.lpc_order - LTP_ORDER / 2;
                     debug_assert!(start_idx > 0);

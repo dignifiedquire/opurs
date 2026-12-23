@@ -158,11 +158,9 @@ impl Decoder {
         if dec_control.n_channels_internal > ps_dec.n_channels_internal {
             channel_state[1].reset_all();
         }
-        let stereo_to_mono: i32 = i32::from(
-            dec_control.n_channels_internal == 1
-                && ps_dec.n_channels_internal == 2
-                && dec_control.internal_sample_rate == 1000 * (channel_state[0]).fs_khz,
-        );
+        let stereo_to_mono = dec_control.n_channels_internal == 1
+            && ps_dec.n_channels_internal == 2
+            && dec_control.internal_sample_rate == 1000 * (channel_state[0]).fs_khz;
         if (channel_state[0]).n_frames_decoded == 0 {
             n = 0;
             while n < dec_control.n_channels_internal {
@@ -337,20 +335,18 @@ impl Decoder {
         let ch0_off: usize = 0;
         let ch1_off: usize = ch_buf_len;
 
-        let has_side: i32 = if mode == DecodeMode::Normal {
-            i32::from(!decode_only_middle)
+        let has_side = if mode == DecodeMode::Normal {
+            !decode_only_middle
         } else {
-            i32::from(
-                !ps_dec.prev_decode_only_middle
-                    || dec_control.n_channels_internal == 2
-                        && mode == DecodeMode::Lbrr
-                        && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize],
-            )
+            !ps_dec.prev_decode_only_middle
+                || dec_control.n_channels_internal == 2
+                    && mode == DecodeMode::Lbrr
+                    && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize]
         };
         channel_state[0].plc.enable_deep_plc = dec_control.enable_deep_plc;
         n = 0;
         while n < dec_control.n_channels_internal {
-            if n == 0 || has_side != 0 {
+            if n == 0 || has_side {
                 let frame_index: i32 = channel_state[0].n_frames_decoded - n;
                 let cond_coding_0: CodingMode = if frame_index <= 0 {
                     CodingMode::Independently
@@ -523,7 +519,7 @@ impl Decoder {
 
         // Create two channel output from mono stream
         if dec_control.n_channels_api == 2 && dec_control.n_channels_internal == 1 {
-            if stereo_to_mono != 0 {
+            if stereo_to_mono {
                 let resample_input = &samples_out1_tmp_storage
                     [ch0_off + 1..ch0_off + 1 + n_samples_out_dec as usize];
                 channel_state[1]

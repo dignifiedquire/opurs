@@ -121,7 +121,7 @@ impl CommonEncoderState {
         let mut _i: i32;
         let mut k: i32;
 
-        let mut encode_absolute_lag_index: i32;
+        let mut encode_absolute_lag_index: bool;
         let mut delta_lag_index: i32;
         let mut ec_ix: [i16; 16] = [0; 16];
         let mut pred_q8: [u8; 16] = [0; 16];
@@ -223,7 +223,7 @@ impl CommonEncoderState {
             );
         }
         if ps_indices.signal_type == SignalType::Voiced {
-            encode_absolute_lag_index = 1;
+            encode_absolute_lag_index = true;
             if cond_coding == CodingMode::Conditionally
                 && self.ec_prev_signal_type == SignalType::Voiced
             {
@@ -233,11 +233,11 @@ impl CommonEncoderState {
                     delta_lag_index = 0;
                 } else {
                     delta_lag_index += 9;
-                    encode_absolute_lag_index = 0;
+                    encode_absolute_lag_index = false;
                 }
                 ps_range_enc.encode_icdf(delta_lag_index, &PITCH_DELTA_ICDF, 8);
             }
-            if encode_absolute_lag_index != 0 {
+            if encode_absolute_lag_index {
                 let pitch_high_bits: i32 = i32::from(ps_indices.lag_index) / (self.fs_khz >> 1);
                 let pitch_low_bits: i32 =
                     i32::from(ps_indices.lag_index) - smulbb(pitch_high_bits, self.fs_khz >> 1);

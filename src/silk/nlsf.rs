@@ -62,10 +62,9 @@ impl CommonEncoderState {
             &mut p_nlsfw_qw[..self.predict_lpc_order as usize],
             &p_nlsf_q15[..self.predict_lpc_order as usize],
         );
-        let do_interpolate: i32 = i32::from(
-            self.use_interpolated_nlsfs && i32::from(self.indices.nlsf_interp_coef_q2) < 4,
-        );
-        if do_interpolate != 0 {
+        let do_interpolate =
+            self.use_interpolated_nlsfs && i32::from(self.indices.nlsf_interp_coef_q2) < 4;
+        if do_interpolate {
             interpolate(
                 &mut p_nlsf0_temp_q15[..self.predict_lpc_order as usize],
                 &prev_nlsfq_q15[..self.predict_lpc_order as usize],
@@ -100,7 +99,7 @@ impl CommonEncoderState {
             &p_nlsf_q15[..self.predict_lpc_order as usize],
             self.arch,
         );
-        if do_interpolate != 0 {
+        if do_interpolate {
             interpolate(
                 &mut p_nlsf0_temp_q15[..self.predict_lpc_order as usize],
                 &prev_nlsfq_q15[..self.predict_lpc_order as usize],

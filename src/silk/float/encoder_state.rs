@@ -97,8 +97,8 @@ impl EncoderState {
         let mut _i: i32;
         let mut iter: i32;
         let max_iter: i32;
-        let mut found_upper: i32;
-        let mut found_lower: i32;
+        let mut found_upper: bool;
+        let mut found_lower: bool;
         let mut res_pitch: [f32; 672] = [0.; 672];
         let s_range_enc_copy: RangeCoderSnapshot;
         let mut s_range_enc_copy2 = RangeCoderSnapshot::default();
@@ -119,7 +119,7 @@ impl EncoderState {
         let mut last_gain_index_copy2: i8;
         let mut p_gains_q16: [i32; 4] = [0; 4];
         let mut ec_buf_copy: Option<[u8; 1275]> = None;
-        let mut gain_lock: [i32; 4] = [0, 0, 0, 0];
+        let mut gain_lock = [false; 4];
         let mut best_gain_mult: [i16; 4] = [0; 4];
         let mut best_sum: [i32; 4] = [0; 4];
         debug_assert_eq!(ps_range_enc.is_none(), self.common.prefill_flag);
@@ -207,8 +207,8 @@ impl EncoderState {
             self.encode_lbrr(&mut s_enc_ctrl, x_frame_off, cond_coding);
             max_iter = 6;
             gain_mult_q8 = (f64::from((1) << 8) + 0.5f64) as i32 as i16;
-            found_lower = 0;
-            found_upper = 0;
+            found_lower = false;
+            found_upper = false;
             gains_id =
                 gain_indices_id(&(&self.common.indices.gains_indices)[..self.common.nb_subfr]);
             gains_id_lower = -1;
@@ -244,7 +244,7 @@ impl EncoderState {
                             &self.x_buf[x_frame_off..x_frame_off + frame_len],
                         );
                     }
-                    if iter == max_iter && found_lower == 0 {
+                    if iter == max_iter && !found_lower {
                         s_range_enc_copy2 = ps_range_enc.snapshot();
                     }
                     {
@@ -264,7 +264,7 @@ impl EncoderState {
                         self.common.frame_length,
                     );
                     n_bits = ps_range_enc.tell();
-                    if iter == max_iter && found_lower == 0 && n_bits > max_bits {
+                    if iter == max_iter && !found_lower && n_bits > max_bits {
                         ps_range_enc.restore(s_range_enc_copy2);
                         self.shape.last_gain_index = s_enc_ctrl.last_gain_index_prev;
                         _i = 0;
@@ -306,7 +306,7 @@ impl EncoderState {
                     }
                 }
                 if iter == max_iter {
-                    if found_lower != 0 && (gains_id == gains_id_lower || n_bits > max_bits) {
+                    if found_lower && (gains_id == gains_id_lower || n_bits > max_bits) {
                         ps_range_enc.restore(s_range_enc_copy2);
                         debug_assert!(s_range_enc_copy2.offs <= 1275);
                         let offs = s_range_enc_copy2.offs as usize;
@@ -320,17 +320,17 @@ impl EncoderState {
                     break;
                 } else {
                     if n_bits > max_bits {
-                        if found_lower == 0 && iter >= 2 {
+                        if !found_lower && iter >= 2 {
                             s_enc_ctrl.lambda = if s_enc_ctrl.lambda * 1.5f32 > 1.5f32 {
                                 s_enc_ctrl.lambda * 1.5f32
                             } else {
                                 1.5f32
                             };
                             self.common.indices.quant_offset_type = QuantOffsetType::Low;
-                            found_upper = 0;
+                            found_upper = false;
                             gains_id_upper = -1;
                         } else {
-                            found_upper = 1;
+                            found_upper = true;
                             n_bits_upper = n_bits;
                             gain_mult_upper = i32::from(gain_mult_q8);
                             gains_id_upper = gains_id;
@@ -339,7 +339,7 @@ impl EncoderState {
                         if n_bits >= max_bits - bits_margin {
                             break;
                         }
-                        found_lower = 1;
+                        found_lower = true;
                         n_bits_lower = n_bits;
                         gain_mult_lower = i32::from(gain_mult_q8);
                         if gains_id != gains_id_lower {
@@ -353,7 +353,7 @@ impl EncoderState {
                             last_gain_index_copy2 = self.shape.last_gain_index;
                         }
                     }
-                    if found_lower == 0 && n_bits > max_bits {
+                    if !found_lower && n_bits > max_bits {
                         let mut j: i32;
                         _i = 0;
                         while _i < self.common.nb_subfr as i32 {
@@ -363,18 +363,16 @@ impl EncoderState {
                                 sum += i32::from(self.common.pulses[j as usize]).abs();
                                 j += 1;
                             }
-                            if iter == 0
-                                || sum < best_sum[_i as usize] && gain_lock[_i as usize] == 0
-                            {
+                            if iter == 0 || sum < best_sum[_i as usize] && !gain_lock[_i as usize] {
                                 best_sum[_i as usize] = sum;
                                 best_gain_mult[_i as usize] = gain_mult_q8;
                             } else {
-                                gain_lock[_i as usize] = 1;
+                                gain_lock[_i as usize] = true;
                             }
                             _i += 1;
                         }
                     }
-                    if found_lower & found_upper == 0 {
+                    if !(found_lower && found_upper) {
                         if n_bits > max_bits {
                             gain_mult_q8 = 1024i32.min(i32::from(gain_mult_q8) * 3 / 2) as i16;
                         } else {
@@ -401,7 +399,7 @@ impl EncoderState {
                     }
                     _i = 0;
                     while _i < self.common.nb_subfr as i32 {
-                        let tmp: i16 = if gain_lock[_i as usize] != 0 {
+                        let tmp: i16 = if gain_lock[_i as usize] {
                             best_gain_mult[_i as usize]
                         } else {
                             gain_mult_q8
