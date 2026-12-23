@@ -674,11 +674,15 @@ fn silk_shell_decoder(pulses0: &mut [i16], ps_range_dec: &mut EcDec<'_>, pulses4
 /// Maps negative numbers to `0` and positive numbers to `1`
 ///
 /// Unused for `0`, but maps it to `1`
+///
+/// Upstream C: silk/code_signs.c:silk_enc_map
 fn silk_enc_map(a: i8) -> i32 {
     (i32::from(a) >> 15) + 1
 }
 
 /// Maps `0` to `-1` and `1` to `1`
+///
+/// Upstream C: silk/code_signs.c:silk_dec_map
 fn silk_dec_map(a: i32) -> i16 {
     ((a << 1) - 1) as i16
 }

@@ -74,6 +74,7 @@ const SILK_TARGETRATE_WB_21: [u8; 191] = [
     243, 243, 244, 245, 246, 246, 247, 248, 249, 249, 250, 251, 252, 253, 255,
 ];
 
+/// Upstream C: silk/structs.h:silk_encoder_state
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_encoder_state {

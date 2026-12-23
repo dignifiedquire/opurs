@@ -41,6 +41,7 @@ use crate::{
     },
 };
 
+/// Upstream C: silk/float/structs_FLP.h:silk_encoder
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_encoder {
@@ -56,6 +57,7 @@ pub(crate) struct silk_encoder {
     pub prev_decode_only_middle: i32,
 }
 
+/// Upstream C: silk/control.h:silk_EncControlStruct
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_EncControlStruct {

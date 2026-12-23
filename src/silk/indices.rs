@@ -45,6 +45,7 @@ pub(crate) const SILK_UNIFORM6_ICDF: [u8; 6] = [213, 171, 128, 85, 43, 0];
 pub(crate) const SILK_UNIFORM8_ICDF: [u8; 8] = [224, 192, 160, 128, 96, 64, 32, 0];
 const SILK_NLSF_EXT_ICDF: [u8; 7] = [100, 40, 16, 7, 3, 1, 0];
 
+/// Upstream C: silk/structs.h:SideInfoIndices
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub struct SideInfoIndices {

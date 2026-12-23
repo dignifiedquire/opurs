@@ -15,6 +15,7 @@ use crate::silk::{
     nlsf::silk_nlsf2a,
 };
 
+/// Upstream C: silk/structs.h:silk_CNG_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_CNG_struct {

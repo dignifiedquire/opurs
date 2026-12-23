@@ -35,6 +35,7 @@ pub(crate) const FLAG_DECODE_NORMAL: i32 = 0;
 pub(crate) const FLAG_DECODE_LBRR: i32 = 2;
 const FLAG_PACKET_LOST: i32 = 1;
 
+/// Upstream C: silk/control.h:silk_DecControlStruct
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct silk_DecControlStruct {
@@ -60,6 +61,7 @@ pub(crate) struct silk_DecControlStruct {
     pub prev_osce_extended_mode: i32,
 }
 
+/// Upstream C: silk/dec_API.c:silk_decoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_decoder {
@@ -80,6 +82,7 @@ pub(crate) struct silk_decoder {
     pub osce_bwe_scratch: Vec<f32>,
 }
 
+/// Upstream C: silk/dec_API.c:silk_InitDecoder
 #[must_use]
 pub(crate) fn silk_init_decoder() -> silk_decoder {
     silk_decoder {

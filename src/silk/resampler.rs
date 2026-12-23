@@ -115,6 +115,7 @@ fn rate_id(r: i32) -> Option<usize> {
     })
 }
 
+/// Upstream C: silk/resampler_structs.h:silk_resampler_state_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 pub struct ResamplerState {
     params: ResamplerParams,

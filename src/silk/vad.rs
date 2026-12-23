@@ -24,6 +24,7 @@ const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
 const A_FB1_20: i16 = ((5394) << 1) as i16;
 const A_FB1_21: i16 = -24290_i16;
 
+/// Upstream C: silk/structs.h:silk_VAD_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_VAD_state {

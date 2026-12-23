@@ -53,6 +53,7 @@ use crate::{
     },
 };
 
+/// Upstream C: silk/structs.h:silk_decoder_state
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_decoder_state {
@@ -102,6 +103,7 @@ pub(crate) struct silk_decoder_state {
     pub osce_bwe: Box<OsceBweState>,
 }
 
+/// Upstream C: silk/structs.h:silk_decoder_control
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_decoder_control {

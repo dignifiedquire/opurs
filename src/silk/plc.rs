@@ -43,6 +43,8 @@ const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 
 /// Struct for Packet Loss Concealment
+///
+/// Upstream C: silk/structs.h:silk_PLC_struct
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_PLC_struct {
@@ -125,6 +127,8 @@ pub(crate) fn silk_plc(
 /// ps_dec       I/O   Decoder state
 /// ps_dec_ctrl   I/O   Decoder control
 /// ```
+///
+/// Upstream C: silk/PLC.c:silk_PLC_update
 #[inline]
 fn silk_plc_update(ps_dec: &mut silk_decoder_state, ps_dec_ctrl: &mut silk_decoder_control) {
     let ps_plc = &mut ps_dec.s_plc;

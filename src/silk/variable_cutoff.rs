@@ -31,6 +31,7 @@ const SILK_TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
     [35497197, 57401098],
 ];
 
+/// Upstream C: silk/structs.h:silk_LP_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_LP_state {

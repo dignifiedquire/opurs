@@ -41,6 +41,7 @@ const SILK_STEREO_ONLY_CODE_MID_ICDF: [u8; 2] = [64, 0];
 const SILK_UNIFORM3_ICDF: [u8; 3] = [171, 85, 0];
 const SILK_UNIFORM5_ICDF: [u8; 5] = [205, 154, 102, 51, 0];
 
+/// Upstream C: silk/structs.h:stereo_enc_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct stereo_enc_state {
@@ -57,6 +58,7 @@ pub(crate) struct stereo_enc_state {
     pub mid_only_flags: [i8; 3],
 }
 
+/// Upstream C: silk/structs.h:stereo_dec_state
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct stereo_dec_state {
@@ -611,6 +613,8 @@ pub(crate) fn silk_stereo_encode_mid_only(ps_range_enc: &mut EcEnc<'_>, mid_only
 /// ps_range_dec    I/O   Compressor data structure
 /// pred_q13[]    O     Predictors
 /// ```
+///
+/// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_pred
 pub(crate) fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &mut [i32; 2]) {
     let n = ec_dec_icdf(ps_range_dec, &SILK_STEREO_PRED_JOINT_ICDF, 8) as usize;
 
@@ -650,6 +654,8 @@ pub(crate) fn silk_stereo_decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &m
 /// ps_range_dec        I/O   Compressor data structure
 /// decode_only_mid   O     Flag that only mid channel has been coded
 /// ```
+///
+/// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_mid_only
 pub(crate) fn silk_stereo_decode_mid_only(
     ps_range_dec: &mut EcDec<'_>,
     decode_only_mid: &mut bool,

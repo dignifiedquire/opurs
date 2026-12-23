@@ -122,6 +122,7 @@ pub(crate) fn silk_process_nlsfs(
     };
 }
 
+/// Upstream C: silk/A2NLSF.c:silk_A2NLSF_trans_poly
 #[inline]
 fn silk_a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
     let mut k: i32;
@@ -138,6 +139,7 @@ fn silk_a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
     }
 }
 
+/// Upstream C: silk/A2NLSF.c:silk_A2NLSF_eval_poly
 #[inline]
 fn silk_a2nlsf_eval_poly(p: &[i32; SILK_MAX_ORDER_LPC / 2 + 1], x: i32, dd: i32) -> i32 {
     let x_q16 = ((x as u32) << 4) as i32;
@@ -154,6 +156,7 @@ fn silk_a2nlsf_eval_poly(p: &[i32; SILK_MAX_ORDER_LPC / 2 + 1], x: i32, dd: i32)
     }
 }
 
+/// Upstream C: silk/A2NLSF.c:silk_A2NLSF_init
 #[inline]
 fn silk_a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: i32) {
     let mut k: i32;
@@ -656,6 +659,7 @@ pub(crate) fn silk_insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: 
     }
 }
 
+/// Upstream C: silk/sort.c:silk_insertion_sort_increasing_all_values_int16
 fn silk_insertion_sort_increasing_all_values_int16(a: &mut [i16]) {
     for _i in 1..a.len() {
         let mut j = _i;

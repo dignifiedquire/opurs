@@ -16,6 +16,7 @@ use crate::{
     },
 };
 
+/// Upstream C: silk/NSQ_del_dec.c:NSQ_del_dec_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct NSQ_del_dec_struct {
@@ -135,6 +136,7 @@ pub(crate) fn copy_del_dec_state_partial(
     dst.rd_q10 = src.rd_q10;
 }
 
+/// Upstream C: silk/NSQ_del_dec.c:NSQ_sample_struct
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 #[derive(Default)]
@@ -168,6 +170,8 @@ fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
 }
 
 /// Dispatch wrapper for nsq delayed-decision, matching upstream `silk_nsq_del_dec`.
+///
+/// Upstream C: silk/main.h:silk_NSQ_del_dec
 #[cfg(feature = "simd")]
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -208,6 +212,8 @@ pub fn silk_nsq_del_dec(
 }
 
 /// Scalar-only build wrapper for nsq delayed-decision.
+///
+/// Upstream C: silk/main.h:silk_NSQ_del_dec
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]

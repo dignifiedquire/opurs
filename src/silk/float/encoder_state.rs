@@ -28,6 +28,7 @@ use crate::{
     },
 };
 
+/// Upstream C: silk/float/structs_FLP.h:silk_encoder_state_FLP
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_encoder_state_FLP {
@@ -49,6 +50,7 @@ impl Default for silk_encoder_state_FLP {
     }
 }
 
+/// Upstream C: silk/float/structs_FLP.h:silk_shape_state_FLP
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct silk_shape_state_FLP {
@@ -57,6 +59,7 @@ pub(crate) struct silk_shape_state_FLP {
     pub tilt_smth: f32,
 }
 
+/// Upstream C: silk/float/structs_FLP.h:silk_encoder_control_FLP
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_encoder_control_FLP {

@@ -31,6 +31,7 @@ pub struct NsqConfig {
     pub arch: Arch,
 }
 
+/// Upstream C: silk/structs.h:silk_nsq_state
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub struct silk_nsq_state {
@@ -150,6 +151,8 @@ pub fn silk_nsq_noise_shape_feedback_loop_c(
 }
 
 /// Dispatch wrapper for short prediction — routes to SIMD when available.
+///
+/// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[cfg(feature = "simd")]
 #[inline(always)]
 #[must_use]
@@ -163,6 +166,8 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 }
 
 /// Dispatch wrapper for short prediction (scalar-only build).
+///
+/// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[must_use]
@@ -176,6 +181,8 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 }
 
 /// Dispatch wrapper for noise shape feedback loop — routes to SIMD when available.
+///
+/// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[cfg(feature = "simd")]
 #[inline(always)]
 pub fn silk_nsq_noise_shape_feedback_loop(
@@ -189,6 +196,8 @@ pub fn silk_nsq_noise_shape_feedback_loop(
 }
 
 /// Dispatch wrapper for noise shape feedback loop (scalar-only build).
+///
+/// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[cfg(not(feature = "simd"))]
 #[inline]
 pub fn silk_nsq_noise_shape_feedback_loop(

@@ -19,6 +19,7 @@ use crate::silk::{
 const QA: i32 = 24;
 const A_LIMIT: i32 = SILK_FIX_CONST!(0.99975, QA);
 
+/// Upstream C: silk/LPC_inv_pred_gain.c:MUL32_FRAC_Q
 fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
     silk_rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }

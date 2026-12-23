@@ -30,6 +30,7 @@ const OUTER_RATES_Q5: [i16; 21] = {
     rates_q5
 };
 
+/// Upstream C: silk/structs.h:silk_NLSF_CB_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct silk_NLSF_CB_struct {
