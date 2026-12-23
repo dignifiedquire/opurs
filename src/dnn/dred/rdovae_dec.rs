@@ -468,6 +468,31 @@ impl RdovaeDec {
         static MODEL: OnceLock<Option<Arc<RdovaeDec>>> = OnceLock::new();
         shared_builtin(&MODEL, rdovaedec_arrays, Self::from_weights)
     }
+
+    /// Decode all latent frames at once.
+    ///
+    /// Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
+    pub(crate) fn decode_all(
+        &self,
+        features: &mut [f32],
+        state: &[f32],
+        latents: &[f32],
+        nb_latents: usize,
+        arch: Arch,
+    ) {
+        let mut dec = RdovaeDecState::new();
+        dec.set_initial_state(self, state, arch);
+        let mut i = 0;
+        while i < 2 * nb_latents {
+            dec.decode_qframe(
+                self,
+                &mut features[2 * i * DRED_NUM_FEATURES..],
+                &latents[(i / 2) * (DRED_LATENT_DIM + 1)..],
+                arch,
+            );
+            i += 2;
+        }
+    }
 }
 
 // --- State ---
@@ -489,12 +514,6 @@ pub(crate) struct RdovaeDecState {
     pub conv5_state: [f32; DEC_CONV5_STATE_SIZE],
 }
 
-impl Default for RdovaeDecState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl RdovaeDecState {
     pub(crate) fn new() -> Self {
         Self {
@@ -511,19 +530,7 @@ impl RdovaeDecState {
             conv5_state: [0.0; DEC_CONV5_STATE_SIZE],
         }
     }
-}
 
-/// Conditionally initialize conv state on first use.
-fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
-    if !*init {
-        for i in 0..dilation {
-            mem[i * len..i * len + len].fill(0.0);
-        }
-    }
-    *init = true;
-}
-
-impl RdovaeDecState {
     /// Initialize decoder GRU states from initial state vector.
     ///
     /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_dec_init_states
@@ -560,9 +567,7 @@ impl RdovaeDecState {
             .copy_from_slice(&state_init[counter..counter + DEC_GRU5_STATE_SIZE]);
         self.initialized = false;
     }
-}
 
-impl RdovaeDecState {
     /// Decode one quadruple feature frame from a latent vector.
     ///
     /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
@@ -775,29 +780,18 @@ impl RdovaeDecState {
     }
 }
 
-impl RdovaeDec {
-    /// Decode all latent frames at once.
-    ///
-    /// Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
-    pub(crate) fn decode_all(
-        &self,
-        features: &mut [f32],
-        state: &[f32],
-        latents: &[f32],
-        nb_latents: usize,
-        arch: Arch,
-    ) {
-        let mut dec = RdovaeDecState::new();
-        dec.set_initial_state(self, state, arch);
-        let mut i = 0;
-        while i < 2 * nb_latents {
-            dec.decode_qframe(
-                self,
-                &mut features[2 * i * DRED_NUM_FEATURES..],
-                &latents[(i / 2) * (DRED_LATENT_DIM + 1)..],
-                arch,
-            );
-            i += 2;
+impl Default for RdovaeDecState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Conditionally initialize conv state on first use.
+fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
+    if !*init {
+        for i in 0..dilation {
+            mem[i * len..i * len + len].fill(0.0);
         }
     }
+    *init = true;
 }

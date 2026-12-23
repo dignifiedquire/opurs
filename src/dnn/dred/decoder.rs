@@ -29,18 +29,6 @@ pub struct Dred {
     pub(crate) dred_offset: i32,
 }
 
-impl fmt::Debug for Dred {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Dred").finish_non_exhaustive()
-    }
-}
-
-impl Default for Dred {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Dred {
     /// Creates a state without redundancy.
     #[must_use]
@@ -54,140 +42,7 @@ impl Dred {
             dred_offset: 0,
         }
     }
-}
 
-/// The RDOVAE model, and the parser for the redundancy in packet extensions.
-///
-/// # Examples
-///
-/// ```
-/// # #[cfg(feature = "builtin-weights")]
-/// # {
-/// use opurs::{
-///     Application, Bitrate, Channels, Decoder, DredDuration, Encoder, PacketLoss, SampleRate,
-///     dred::{Dred, DredDecoder, Processing},
-/// };
-///
-/// let rate = SampleRate::Hz16000;
-/// let mut encoder = Encoder::new(rate, Channels::Mono, Application::Voip)?;
-/// encoder.set_bitrate(Bitrate::try_from(32_000)?);
-/// encoder.set_dred_duration(DredDuration::try_from(10)?);
-/// encoder.set_packet_loss(PacketLoss::try_from(20)?);
-///
-/// // Encodes 500 ms of a tone in 20 ms frames, keeping the last packet.
-/// let tone: Vec<i16> = (0..8000)
-///     .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
-///     .collect();
-/// let mut packet = [0u8; 1500];
-/// let mut len = 0;
-/// for frame in tone.chunks(320) {
-///     len = encoder.encode(frame, &mut packet)?;
-/// }
-///
-/// // The packet carries up to 100 ms of redundancy for the audio before it.
-/// let mut dred = Dred::new();
-/// let span = DredDecoder::new()?.parse(&packet[..len], 1600, rate, Processing::Now, &mut dred)?;
-/// assert!(span.available >= 320);
-///
-/// // Conceals the lost 20 ms right before the packet.
-/// let mut decoder = Decoder::new(rate, Channels::Mono)?;
-/// let mut pcm = [0i16; 320];
-/// assert_eq!(decoder.decode_dred(&dred, 320, &mut pcm)?, 320);
-/// # }
-/// # Ok::<(), opurs::Error>(())
-/// ```
-///
-/// Upstream C: src/opus_decoder.c:OpusDREDDecoder
-pub struct DredDecoder {
-    pub(crate) model: Arc<RdovaeDec>,
-    pub(crate) loaded: bool,
-}
-
-impl fmt::Debug for DredDecoder {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DredDecoder")
-            .field("loaded", &self.loaded)
-            .finish_non_exhaustive()
-    }
-}
-
-impl DredDecoder {
-    /// Creates a decoder with the built-in model.
-    ///
-    /// Without the `builtin-weights` feature the decoder has no model until
-    /// [`set_dnn_blob`](Self::set_dnn_blob) loads one.
-    ///
-    /// Upstream C: src/opus_decoder.c:opus_dred_decoder_create
-    pub fn new() -> Result<Self> {
-        #[cfg(feature = "builtin-weights")]
-        let decoder = Self {
-            model: RdovaeDec::builtin().ok_or(Error::InternalError)?,
-            loaded: true,
-        };
-        #[cfg(not(feature = "builtin-weights"))]
-        let decoder = Self {
-            model: Arc::default(),
-            loaded: false,
-        };
-        Ok(decoder)
-    }
-
-    /// Loads the model from a weight blob in the upstream "DNNw" format.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::BadArg`] if `blob` holds no valid model, and the loaded model stays.
-    ///
-    /// Upstream C: src/opus_decoder.c:dred_decoder_load_model
-    pub fn set_dnn_blob(&mut self, blob: &[u8]) -> Result<()> {
-        let arrays = parse_weights(blob).ok_or(Error::BadArg)?;
-        let model = RdovaeDec::from_weights(&arrays).ok_or(Error::BadArg)?;
-        self.model = Arc::new(model);
-        self.loaded = true;
-        Ok(())
-    }
-}
-
-/// The step decoding the features of a DRED parse.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum Processing {
-    /// The parse decodes them.
-    Now,
-    /// [`DredDecoder::process`] decodes them later.
-    Deferred,
-}
-
-/// The audio a DRED parse covers, in samples before the start of its packet.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub struct DredSpan {
-    /// The offset of the oldest audio covered, zero for a packet without DRED.
-    pub available: usize,
-    /// The offset of the newest audio covered.
-    pub end: usize,
-}
-
-/// Decode latents from entropy-coded bytes.
-///
-/// Upstream C: dnn/dred_decoder.c:dred_decode_latents
-fn decode_latents(
-    ec: &mut EcDec<'_>,
-    x: &mut [f32],
-    scale: &[u8],
-    r: &[u8],
-    p0: &[u8],
-    dim: usize,
-) {
-    for i in 0..dim {
-        let q = if r[i] == 0 || p0[i] == 255 {
-            0
-        } else {
-            ec_laplace_decode_p0(ec, (p0[i] as u16) << 7, (r[i] as u16) << 7)
-        };
-        x[i] = q as f32 * 256.0 / (if scale[i] == 0 { 1 } else { scale[i] }) as f32;
-    }
-}
-
-impl Dred {
     /// Parse and decode DRED data from entropy-coded bytes.
     ///
     /// Returns number of latent frames decoded.
@@ -273,7 +128,101 @@ impl Dred {
     }
 }
 
+impl fmt::Debug for Dred {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Dred").finish_non_exhaustive()
+    }
+}
+
+impl Default for Dred {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The RDOVAE model, and the parser for the redundancy in packet extensions.
+///
+/// # Examples
+///
+/// ```
+/// # #[cfg(feature = "builtin-weights")]
+/// # {
+/// use opurs::{
+///     Application, Bitrate, Channels, Decoder, DredDuration, Encoder, PacketLoss, SampleRate,
+///     dred::{Dred, DredDecoder, Processing},
+/// };
+///
+/// let rate = SampleRate::Hz16000;
+/// let mut encoder = Encoder::new(rate, Channels::Mono, Application::Voip)?;
+/// encoder.set_bitrate(Bitrate::try_from(32_000)?);
+/// encoder.set_dred_duration(DredDuration::try_from(10)?);
+/// encoder.set_packet_loss(PacketLoss::try_from(20)?);
+///
+/// // Encodes 500 ms of a tone in 20 ms frames, keeping the last packet.
+/// let tone: Vec<i16> = (0..8000)
+///     .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
+///     .collect();
+/// let mut packet = [0u8; 1500];
+/// let mut len = 0;
+/// for frame in tone.chunks(320) {
+///     len = encoder.encode(frame, &mut packet)?;
+/// }
+///
+/// // The packet carries up to 100 ms of redundancy for the audio before it.
+/// let mut dred = Dred::new();
+/// let span = DredDecoder::new()?.parse(&packet[..len], 1600, rate, Processing::Now, &mut dred)?;
+/// assert!(span.available >= 320);
+///
+/// // Conceals the lost 20 ms right before the packet.
+/// let mut decoder = Decoder::new(rate, Channels::Mono)?;
+/// let mut pcm = [0i16; 320];
+/// assert_eq!(decoder.decode_dred(&dred, 320, &mut pcm)?, 320);
+/// # }
+/// # Ok::<(), opurs::Error>(())
+/// ```
+///
+/// Upstream C: src/opus_decoder.c:OpusDREDDecoder
+pub struct DredDecoder {
+    pub(crate) model: Arc<RdovaeDec>,
+    pub(crate) loaded: bool,
+}
+
 impl DredDecoder {
+    /// Creates a decoder with the built-in model.
+    ///
+    /// Without the `builtin-weights` feature the decoder has no model until
+    /// [`set_dnn_blob`](Self::set_dnn_blob) loads one.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_dred_decoder_create
+    pub fn new() -> Result<Self> {
+        #[cfg(feature = "builtin-weights")]
+        let decoder = Self {
+            model: RdovaeDec::builtin().ok_or(Error::InternalError)?,
+            loaded: true,
+        };
+        #[cfg(not(feature = "builtin-weights"))]
+        let decoder = Self {
+            model: Arc::default(),
+            loaded: false,
+        };
+        Ok(decoder)
+    }
+
+    /// Loads the model from a weight blob in the upstream "DNNw" format.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `blob` holds no valid model, and the loaded model stays.
+    ///
+    /// Upstream C: src/opus_decoder.c:dred_decoder_load_model
+    pub fn set_dnn_blob(&mut self, blob: &[u8]) -> Result<()> {
+        let arrays = parse_weights(blob).ok_or(Error::BadArg)?;
+        let model = RdovaeDec::from_weights(&arrays).ok_or(Error::BadArg)?;
+        self.model = Arc::new(model);
+        self.loaded = true;
+        Ok(())
+    }
+
     /// Process parsed DRED data: run RDOVAE decoder to reconstruct features.
     ///
     /// Upstream C: src/opus_decoder.c:opus_dred_process
@@ -290,5 +239,52 @@ impl DredDecoder {
             opus_select_arch(),
         );
         dred.process_stage = 2;
+    }
+}
+
+impl fmt::Debug for DredDecoder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DredDecoder")
+            .field("loaded", &self.loaded)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The step decoding the features of a DRED parse.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Processing {
+    /// The parse decodes them.
+    Now,
+    /// [`DredDecoder::process`] decodes them later.
+    Deferred,
+}
+
+/// The audio a DRED parse covers, in samples before the start of its packet.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub struct DredSpan {
+    /// The offset of the oldest audio covered, zero for a packet without DRED.
+    pub available: usize,
+    /// The offset of the newest audio covered.
+    pub end: usize,
+}
+
+/// Decode latents from entropy-coded bytes.
+///
+/// Upstream C: dnn/dred_decoder.c:dred_decode_latents
+fn decode_latents(
+    ec: &mut EcDec<'_>,
+    x: &mut [f32],
+    scale: &[u8],
+    r: &[u8],
+    p0: &[u8],
+    dim: usize,
+) {
+    for i in 0..dim {
+        let q = if r[i] == 0 || p0[i] == 255 {
+            0
+        } else {
+            ec_laplace_decode_p0(ec, (p0[i] as u16) << 7, (r[i] as u16) << 7)
+        };
+        x[i] = q as f32 * 256.0 / (if scale[i] == 0 { 1 } else { scale[i] }) as f32;
     }
 }

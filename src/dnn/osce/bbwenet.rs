@@ -97,6 +97,114 @@ impl UpsamplerState {
         upsamp_buffer: [[0.0; 3]; 2],
         interpol_buffer: [0.0; 8],
     };
+
+    /// 2x upsampling via IIR allpass filter.
+    ///
+    /// Upstream C: dnn/osce.c:upsamp_2x
+    fn upsample_2x(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
+        debug_assert!(num_samples > 1);
+        debug_assert!(num_samples < 4 * BBWENET_FRAME_SIZE16);
+
+        let mut buffer = [0.0f32; 4 * BBWENET_FRAME_SIZE16];
+        buffer[..num_samples].copy_from_slice(&x_in[..num_samples]);
+
+        let (s_even, s_rest) = self.upsamp_buffer.split_at_mut(1);
+        let s_even = &mut s_even[0];
+        let s_odd = &mut s_rest[0];
+
+        for k in 0..num_samples {
+            let x = buffer[k];
+
+            // even sample
+            let mut y = x - s_even[0];
+            let mut big_x = y * HQ_2X_EVEN[0];
+            let mut tmp1 = s_even[0] + big_x;
+            s_even[0] = x + big_x;
+
+            y = tmp1 - s_even[1];
+            big_x = y * HQ_2X_EVEN[1];
+            let mut tmp2 = s_even[1] + big_x;
+            s_even[1] = tmp1 + big_x;
+
+            y = tmp2 - s_even[2];
+            big_x = y * (1.0 + HQ_2X_EVEN[2]);
+            let tmp3 = s_even[2] + big_x;
+            s_even[2] = tmp2 + big_x;
+
+            x_out[2 * k] = tmp3;
+
+            // odd sample
+            y = x - s_odd[0];
+            big_x = y * HQ_2X_ODD[0];
+            tmp1 = s_odd[0] + big_x;
+            s_odd[0] = x + big_x;
+
+            y = tmp1 - s_odd[1];
+            big_x = y * HQ_2X_ODD[1];
+            tmp2 = s_odd[1] + big_x;
+            s_odd[1] = tmp1 + big_x;
+
+            y = tmp2 - s_odd[2];
+            big_x = y * (1.0 + HQ_2X_ODD[2]);
+            let tmp3 = s_odd[2] + big_x;
+            s_odd[2] = tmp2 + big_x;
+
+            x_out[2 * k + 1] = tmp3;
+        }
+    }
+
+    /// 3:2 polyphase interpolation (upsamples by factor 1.5).
+    ///
+    /// Upstream C: dnn/osce.c:interpol_3_2
+    fn interpolate_3_2(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
+        debug_assert!(num_samples > 1);
+        debug_assert!(num_samples < 8 * BBWENET_FRAME_SIZE16);
+        debug_assert!(num_samples.is_multiple_of(2));
+
+        let mut buffer = [0.0f32; 8 * BBWENET_FRAME_SIZE16 + DELAY_SAMPLES];
+        buffer[..DELAY_SAMPLES].copy_from_slice(&self.interpol_buffer);
+        buffer[DELAY_SAMPLES..DELAY_SAMPLES + num_samples].copy_from_slice(&x_in[..num_samples]);
+
+        let mut i_out = 0;
+        let mut i_sample = 0;
+        while i_sample < num_samples {
+            x_out[i_out] = buffer[i_sample] * FRAC_01_24[0]
+                + buffer[i_sample + 1] * FRAC_01_24[1]
+                + buffer[i_sample + 2] * FRAC_01_24[2]
+                + buffer[i_sample + 3] * FRAC_01_24[3]
+                + buffer[i_sample + 4] * FRAC_01_24[4]
+                + buffer[i_sample + 5] * FRAC_01_24[5]
+                + buffer[i_sample + 6] * FRAC_01_24[6]
+                + buffer[i_sample + 7] * FRAC_01_24[7];
+            i_out += 1;
+
+            x_out[i_out] = buffer[i_sample] * FRAC_17_24[0]
+                + buffer[i_sample + 1] * FRAC_17_24[1]
+                + buffer[i_sample + 2] * FRAC_17_24[2]
+                + buffer[i_sample + 3] * FRAC_17_24[3]
+                + buffer[i_sample + 4] * FRAC_17_24[4]
+                + buffer[i_sample + 5] * FRAC_17_24[5]
+                + buffer[i_sample + 6] * FRAC_17_24[6]
+                + buffer[i_sample + 7] * FRAC_17_24[7];
+            i_out += 1;
+
+            x_out[i_out] = buffer[i_sample + 1] * FRAC_09_24[0]
+                + buffer[i_sample + 2] * FRAC_09_24[1]
+                + buffer[i_sample + 3] * FRAC_09_24[2]
+                + buffer[i_sample + 4] * FRAC_09_24[3]
+                + buffer[i_sample + 5] * FRAC_09_24[4]
+                + buffer[i_sample + 6] * FRAC_09_24[5]
+                + buffer[i_sample + 7] * FRAC_09_24[6]
+                + buffer[i_sample + 8] * FRAC_09_24[7];
+            i_out += 1;
+
+            i_sample += 2;
+        }
+
+        // Save last DELAY_SAMPLES for next call
+        self.interpol_buffer
+            .copy_from_slice(&buffer[num_samples..num_samples + DELAY_SAMPLES]);
+    }
 }
 
 impl Default for UpsamplerState {
@@ -164,6 +272,319 @@ impl BbweNetState {
             UpsamplerState::ZERO,
         ],
     };
+
+    /// BBWENet feature network: conv1 → conv2 → tconv → GRU.
+    ///
+    /// Upstream C: dnn/osce.c:bbwe_feature_net
+    fn run_feature_net(
+        &mut self,
+        model: &BbweNet,
+        output: &mut [f32],
+        features: &[f32],
+        num_frames: usize,
+        scratch: &mut [f32],
+        arch: Arch,
+    ) {
+        use crate::dnn::layers::{ACTIVATION_TANH, compute_gru};
+
+        debug_assert_eq!(BBWENET_FNET_GRU_STATE_SIZE, BBWENET_FNET_TCONV_OUT_CHANNELS);
+        debug_assert_eq!(BBWENET_FNET_TCONV_OUT_CHANNELS, BBWENET_FNET_CONV2_OUT_SIZE);
+        debug_assert_eq!(BBWENET_FNET_CONV2_OUT_SIZE, BBWENET_FNET_CONV1_OUT_SIZE);
+
+        let (input_buffer, output_buffer) =
+            scratch[..BBWE_FNET_SCRATCH_SIZE].split_at_mut(4 * BBWENET_FNET_GRU_STATE_SIZE);
+        input_buffer.fill(0.0);
+        output_buffer.fill(0.0);
+
+        // First conv layer
+        for i_frame in 0..num_frames {
+            model.layers.fnet_conv1.compute_conv1d(
+                &mut output_buffer[i_frame * BBWENET_FNET_CONV1_OUT_SIZE
+                    ..(i_frame + 1) * BBWENET_FNET_CONV1_OUT_SIZE],
+                &mut self.feature_net_conv1_state,
+                &features[i_frame * BBWENET_FEATURE_DIM..(i_frame + 1) * BBWENET_FEATURE_DIM],
+                BBWENET_FEATURE_DIM,
+                ACTIVATION_TANH,
+                arch,
+            );
+        }
+        input_buffer[..num_frames * BBWENET_FNET_CONV1_OUT_SIZE]
+            .copy_from_slice(&output_buffer[..num_frames * BBWENET_FNET_CONV1_OUT_SIZE]);
+
+        // Second conv layer
+        for i_frame in 0..num_frames {
+            model.layers.fnet_conv2.compute_conv1d(
+                &mut output_buffer[i_frame * BBWENET_FNET_CONV2_OUT_SIZE
+                    ..(i_frame + 1) * BBWENET_FNET_CONV2_OUT_SIZE],
+                &mut self.feature_net_conv2_state,
+                &input_buffer[i_frame * BBWENET_FNET_CONV1_OUT_SIZE
+                    ..(i_frame + 1) * BBWENET_FNET_CONV1_OUT_SIZE],
+                BBWENET_FNET_CONV1_OUT_SIZE,
+                ACTIVATION_TANH,
+                arch,
+            );
+        }
+        let tconv_out_len =
+            num_frames * BBWENET_FNET_TCONV_OUT_CHANNELS * BBWENET_FNET_TCONV_STRIDE;
+        input_buffer[..num_frames * BBWENET_FNET_CONV2_OUT_SIZE]
+            .copy_from_slice(&output_buffer[..num_frames * BBWENET_FNET_CONV2_OUT_SIZE]);
+
+        // Transposed convolution upsampling
+        for i_frame in 0..num_frames {
+            let out_offset = i_frame * BBWENET_FNET_TCONV_OUT_CHANNELS * BBWENET_FNET_TCONV_STRIDE;
+            let in_offset = i_frame * BBWENET_FNET_CONV2_OUT_SIZE;
+            model.layers.fnet_tconv.compute_dense(
+                &mut output_buffer[out_offset
+                    ..out_offset + BBWENET_FNET_TCONV_OUT_CHANNELS * BBWENET_FNET_TCONV_STRIDE],
+                &input_buffer[in_offset..in_offset + BBWENET_FNET_CONV2_OUT_SIZE],
+                ACTIVATION_TANH,
+                arch,
+            );
+        }
+        input_buffer[..tconv_out_len].copy_from_slice(&output_buffer[..tconv_out_len]);
+
+        // GRU
+        debug_assert_eq!(BBWENET_FNET_TCONV_STRIDE, 2);
+        let num_subframes = BBWENET_FNET_TCONV_STRIDE * num_frames;
+        for i_subframe in 0..num_subframes {
+            let in_offset = i_subframe * BBWENET_FNET_TCONV_OUT_CHANNELS;
+            compute_gru(
+                &model.layers.fnet_gru_input,
+                &model.layers.fnet_gru_recurrent,
+                &mut self.feature_net_gru_state,
+                &input_buffer[in_offset..in_offset + BBWENET_FNET_TCONV_OUT_CHANNELS],
+                arch,
+            );
+            let out_offset = i_subframe * BBWENET_FNET_GRU_STATE_SIZE;
+            output[out_offset..out_offset + BBWENET_FNET_GRU_STATE_SIZE]
+                .copy_from_slice(&self.feature_net_gru_state);
+        }
+    }
+
+    /// Process frames through BBWENet signal path.
+    ///
+    /// Pipeline: AF1 → upsamp_2x → TDShape1 → AF2 → interpol_3_2 → TDShape2 → AF3
+    ///
+    /// Upstream C: dnn/osce.c:bbwenet_process_frames
+    pub(super) fn process_frames(
+        &mut self,
+        model: &BbweNet,
+        x_out: &mut [f32],
+        x_in: &[f32],
+        features: &[f32],
+        num_frames: usize,
+        scratch: &mut [f32],
+        arch: Arch,
+    ) {
+        let num_subframes = 2 * num_frames;
+        // C zeroes both buffers on every call.
+        scratch[..BBWENET_SCRATCH_SIZE].fill(0.0);
+        let (latent_features, rest) = scratch.split_at_mut(4 * BBWENET_COND_DIM);
+        let (x_buffer1, rest) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
+        let (x_buffer2, fnet_scratch) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
+
+        // Feature net
+        self.run_feature_net(
+            model,
+            latent_features,
+            features,
+            num_frames,
+            fnet_scratch,
+            arch,
+        );
+
+        // Stage 1: Adaptive filtering (1ch → 3ch at 16kHz)
+        for i_sub in 0..num_subframes {
+            let out_offset = i_sub * BBWENET_AF1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS;
+            let in_offset = i_sub * BBWENET_AF1_FRAME_SIZE;
+            let feat_offset = i_sub * BBWENET_COND_DIM;
+            self.af1_state.process_frame(
+                &mut x_buffer1
+                    [out_offset..out_offset + BBWENET_AF1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS],
+                &x_in[in_offset..in_offset + BBWENET_AF1_FRAME_SIZE],
+                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
+                &model.layers.af1_kernel,
+                &model.layers.af1_gain,
+                BBWENET_COND_DIM,
+                BBWENET_AF1_FRAME_SIZE,
+                BBWENET_AF1_OVERLAP_SIZE,
+                BBWENET_AF1_IN_CHANNELS,
+                BBWENET_AF1_OUT_CHANNELS,
+                BBWENET_AF1_KERNEL_SIZE,
+                BBWENET_AF1_LEFT_PADDING,
+                BBWENET_AF1_FILTER_GAIN_A,
+                BBWENET_AF1_FILTER_GAIN_B,
+                BBWENET_AF1_SHAPE_GAIN,
+                &model.window16,
+                arch,
+            );
+        }
+
+        // Stage 2: Upsample 2x (16kHz → 32kHz) + TDShape1 + Valin activation
+        debug_assert_eq!(BBWENET_AF1_OUT_CHANNELS, 3);
+        debug_assert_eq!(2 * BBWENET_AF1_FRAME_SIZE, BBWENET_TDSHAPE1_FRAME_SIZE);
+        for i_sub in 0..num_subframes {
+            // 2x upsample each of the 3 channels
+            for i_ch in 0..3 {
+                let src_offset = i_sub * BBWENET_AF1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS
+                    + i_ch * BBWENET_AF1_FRAME_SIZE;
+                let dst_offset = i_sub * BBWENET_TDSHAPE1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS
+                    + i_ch * BBWENET_TDSHAPE1_FRAME_SIZE;
+                // Need temporary buffer since x_buffer1 is the source
+                let mut src = [0.0f32; BBWENET_AF1_FRAME_SIZE];
+                src.copy_from_slice(&x_buffer1[src_offset..src_offset + BBWENET_AF1_FRAME_SIZE]);
+                self.resampler_state[i_ch].upsample_2x(
+                    &mut x_buffer2[dst_offset..dst_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
+                    &src,
+                    BBWENET_AF1_FRAME_SIZE,
+                );
+            }
+
+            // TDShape on second channel (in place)
+            let shape_offset = i_sub * BBWENET_AF1_OUT_CHANNELS * BBWENET_TDSHAPE1_FRAME_SIZE
+                + BBWENET_TDSHAPE1_FRAME_SIZE;
+            let feat_offset = i_sub * BBWENET_COND_DIM;
+            // Need to copy x_in for in-place processing
+            let mut shape_in = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE];
+            shape_in.copy_from_slice(
+                &x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
+            );
+            self.tdshape1_state.process_frame(
+                &mut x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
+                &shape_in,
+                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
+                &model.layers.tdshape1_alpha1_f,
+                &model.layers.tdshape1_alpha1_t,
+                &model.layers.tdshape1_alpha2,
+                BBWENET_TDSHAPE1_FEATURE_DIM,
+                BBWENET_TDSHAPE1_FRAME_SIZE,
+                BBWENET_TDSHAPE1_AVG_POOL_K,
+                BBWENET_TDSHAPE1_INTERPOLATE_K,
+                arch,
+            );
+
+            // Valin activation on third channel (in place)
+            let act_offset = i_sub * BBWENET_AF1_OUT_CHANNELS * BBWENET_TDSHAPE1_FRAME_SIZE
+                + 2 * BBWENET_TDSHAPE1_FRAME_SIZE;
+            apply_valin_activation(
+                &mut x_buffer2[act_offset..act_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
+            );
+        }
+
+        // Stage 3: Mixing via AF2 (3ch → 3ch at 32kHz)
+        for i_sub in 0..num_subframes {
+            let out_offset = i_sub * BBWENET_AF2_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS;
+            let in_offset = i_sub * BBWENET_AF2_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS;
+            let feat_offset = i_sub * BBWENET_COND_DIM;
+            self.af2_state.process_frame(
+                &mut x_buffer1
+                    [out_offset..out_offset + BBWENET_AF2_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS],
+                &x_buffer2
+                    [in_offset..in_offset + BBWENET_AF2_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS],
+                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
+                &model.layers.af2_kernel,
+                &model.layers.af2_gain,
+                BBWENET_COND_DIM,
+                BBWENET_AF2_FRAME_SIZE,
+                BBWENET_AF2_OVERLAP_SIZE,
+                BBWENET_AF2_IN_CHANNELS,
+                BBWENET_AF2_OUT_CHANNELS,
+                BBWENET_AF2_KERNEL_SIZE,
+                BBWENET_AF2_LEFT_PADDING,
+                BBWENET_AF2_FILTER_GAIN_A,
+                BBWENET_AF2_FILTER_GAIN_B,
+                BBWENET_AF2_SHAPE_GAIN,
+                &model.window32,
+                arch,
+            );
+        }
+
+        // Stage 4: Interpolate 3:2 (32kHz → 48kHz) + TDShape2 + Valin activation
+        debug_assert_eq!(BBWENET_AF2_OUT_CHANNELS, 3);
+        debug_assert_eq!(3 * BBWENET_AF2_FRAME_SIZE, 2 * BBWENET_TDSHAPE2_FRAME_SIZE);
+        for i_sub in 0..num_subframes {
+            // 3:2 interpolation on each of the 3 channels
+            for i_ch in 0..3 {
+                let src_offset = i_sub * BBWENET_TDSHAPE1_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS
+                    + i_ch * BBWENET_TDSHAPE1_FRAME_SIZE;
+                let dst_offset = i_sub * BBWENET_AF3_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS
+                    + i_ch * BBWENET_TDSHAPE2_FRAME_SIZE;
+                let mut src = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE];
+                src.copy_from_slice(
+                    &x_buffer1[src_offset..src_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
+                );
+                self.resampler_state[i_ch].interpolate_3_2(
+                    &mut x_buffer2[dst_offset..dst_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
+                    &src,
+                    BBWENET_TDSHAPE1_FRAME_SIZE,
+                );
+            }
+
+            // TDShape on second channel (in place)
+            let shape_offset = i_sub * BBWENET_AF2_OUT_CHANNELS * BBWENET_TDSHAPE2_FRAME_SIZE
+                + BBWENET_TDSHAPE2_FRAME_SIZE;
+            let feat_offset = i_sub * BBWENET_COND_DIM;
+            let mut shape_in = [0.0f32; BBWENET_TDSHAPE2_FRAME_SIZE];
+            shape_in.copy_from_slice(
+                &x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
+            );
+            self.tdshape2_state.process_frame(
+                &mut x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
+                &shape_in,
+                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
+                &model.layers.tdshape2_alpha1_f,
+                &model.layers.tdshape2_alpha1_t,
+                &model.layers.tdshape2_alpha2,
+                BBWENET_TDSHAPE2_FEATURE_DIM,
+                BBWENET_TDSHAPE2_FRAME_SIZE,
+                BBWENET_TDSHAPE2_AVG_POOL_K,
+                BBWENET_TDSHAPE2_INTERPOLATE_K,
+                arch,
+            );
+
+            // Valin activation on third channel (in place)
+            let act_offset = i_sub * BBWENET_AF2_OUT_CHANNELS * BBWENET_TDSHAPE2_FRAME_SIZE
+                + 2 * BBWENET_TDSHAPE2_FRAME_SIZE;
+            apply_valin_activation(
+                &mut x_buffer2[act_offset..act_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
+            );
+        }
+
+        // Stage 5: Final mixing via AF3 (3ch → 1ch at 48kHz)
+        debug_assert_eq!(BBWENET_AF3_OUT_CHANNELS, 1);
+        for i_sub in 0..num_subframes {
+            let out_offset = i_sub * BBWENET_AF3_FRAME_SIZE;
+            let in_offset = i_sub * BBWENET_TDSHAPE2_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS;
+            let feat_offset = i_sub * BBWENET_COND_DIM;
+            self.af3_state.process_frame(
+                &mut x_out[out_offset..out_offset + BBWENET_AF3_FRAME_SIZE],
+                &x_buffer2
+                    [in_offset..in_offset + BBWENET_TDSHAPE2_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS],
+                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
+                &model.layers.af3_kernel,
+                &model.layers.af3_gain,
+                BBWENET_COND_DIM,
+                BBWENET_AF3_FRAME_SIZE,
+                BBWENET_AF3_OVERLAP_SIZE,
+                BBWENET_AF3_IN_CHANNELS,
+                BBWENET_AF3_OUT_CHANNELS,
+                BBWENET_AF3_KERNEL_SIZE,
+                BBWENET_AF3_LEFT_PADDING,
+                BBWENET_AF3_FILTER_GAIN_A,
+                BBWENET_AF3_FILTER_GAIN_B,
+                BBWENET_AF3_SHAPE_GAIN,
+                &model.window48,
+                arch,
+            );
+        }
+    }
+
+    /// Reset BBWENet state.
+    ///
+    /// Upstream C: dnn/osce.c:reset_bbwenet_state
+    pub(super) fn reset(&mut self) {
+        *self = Self::ZERO;
+    }
 }
 
 impl Default for BbweNetState {
@@ -418,8 +839,6 @@ impl BbweNet {
     }
 }
 
-// ========== BBWENet: Bandwidth Extension ==========
-
 // Resampling filter coefficients (from osce.c)
 
 const HQ_2X_EVEN: [f32; 3] = [0.026641845703125, 0.228668212890625, -0.4036407470703125];
@@ -458,118 +877,6 @@ const FRAC_09_24: [f32; 8] = [
 
 const DELAY_SAMPLES: usize = 8;
 
-impl UpsamplerState {
-    /// 2x upsampling via IIR allpass filter.
-    ///
-    /// Upstream C: dnn/osce.c:upsamp_2x
-    fn upsample_2x(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
-        debug_assert!(num_samples > 1);
-        debug_assert!(num_samples < 4 * BBWENET_FRAME_SIZE16);
-
-        let mut buffer = [0.0f32; 4 * BBWENET_FRAME_SIZE16];
-        buffer[..num_samples].copy_from_slice(&x_in[..num_samples]);
-
-        let (s_even, s_rest) = self.upsamp_buffer.split_at_mut(1);
-        let s_even = &mut s_even[0];
-        let s_odd = &mut s_rest[0];
-
-        for k in 0..num_samples {
-            let x = buffer[k];
-
-            // even sample
-            let mut y = x - s_even[0];
-            let mut big_x = y * HQ_2X_EVEN[0];
-            let mut tmp1 = s_even[0] + big_x;
-            s_even[0] = x + big_x;
-
-            y = tmp1 - s_even[1];
-            big_x = y * HQ_2X_EVEN[1];
-            let mut tmp2 = s_even[1] + big_x;
-            s_even[1] = tmp1 + big_x;
-
-            y = tmp2 - s_even[2];
-            big_x = y * (1.0 + HQ_2X_EVEN[2]);
-            let tmp3 = s_even[2] + big_x;
-            s_even[2] = tmp2 + big_x;
-
-            x_out[2 * k] = tmp3;
-
-            // odd sample
-            y = x - s_odd[0];
-            big_x = y * HQ_2X_ODD[0];
-            tmp1 = s_odd[0] + big_x;
-            s_odd[0] = x + big_x;
-
-            y = tmp1 - s_odd[1];
-            big_x = y * HQ_2X_ODD[1];
-            tmp2 = s_odd[1] + big_x;
-            s_odd[1] = tmp1 + big_x;
-
-            y = tmp2 - s_odd[2];
-            big_x = y * (1.0 + HQ_2X_ODD[2]);
-            let tmp3 = s_odd[2] + big_x;
-            s_odd[2] = tmp2 + big_x;
-
-            x_out[2 * k + 1] = tmp3;
-        }
-    }
-}
-
-impl UpsamplerState {
-    /// 3:2 polyphase interpolation (upsamples by factor 1.5).
-    ///
-    /// Upstream C: dnn/osce.c:interpol_3_2
-    fn interpolate_3_2(&mut self, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
-        debug_assert!(num_samples > 1);
-        debug_assert!(num_samples < 8 * BBWENET_FRAME_SIZE16);
-        debug_assert!(num_samples.is_multiple_of(2));
-
-        let mut buffer = [0.0f32; 8 * BBWENET_FRAME_SIZE16 + DELAY_SAMPLES];
-        buffer[..DELAY_SAMPLES].copy_from_slice(&self.interpol_buffer);
-        buffer[DELAY_SAMPLES..DELAY_SAMPLES + num_samples].copy_from_slice(&x_in[..num_samples]);
-
-        let mut i_out = 0;
-        let mut i_sample = 0;
-        while i_sample < num_samples {
-            x_out[i_out] = buffer[i_sample] * FRAC_01_24[0]
-                + buffer[i_sample + 1] * FRAC_01_24[1]
-                + buffer[i_sample + 2] * FRAC_01_24[2]
-                + buffer[i_sample + 3] * FRAC_01_24[3]
-                + buffer[i_sample + 4] * FRAC_01_24[4]
-                + buffer[i_sample + 5] * FRAC_01_24[5]
-                + buffer[i_sample + 6] * FRAC_01_24[6]
-                + buffer[i_sample + 7] * FRAC_01_24[7];
-            i_out += 1;
-
-            x_out[i_out] = buffer[i_sample] * FRAC_17_24[0]
-                + buffer[i_sample + 1] * FRAC_17_24[1]
-                + buffer[i_sample + 2] * FRAC_17_24[2]
-                + buffer[i_sample + 3] * FRAC_17_24[3]
-                + buffer[i_sample + 4] * FRAC_17_24[4]
-                + buffer[i_sample + 5] * FRAC_17_24[5]
-                + buffer[i_sample + 6] * FRAC_17_24[6]
-                + buffer[i_sample + 7] * FRAC_17_24[7];
-            i_out += 1;
-
-            x_out[i_out] = buffer[i_sample + 1] * FRAC_09_24[0]
-                + buffer[i_sample + 2] * FRAC_09_24[1]
-                + buffer[i_sample + 3] * FRAC_09_24[2]
-                + buffer[i_sample + 4] * FRAC_09_24[3]
-                + buffer[i_sample + 5] * FRAC_09_24[4]
-                + buffer[i_sample + 6] * FRAC_09_24[5]
-                + buffer[i_sample + 7] * FRAC_09_24[6]
-                + buffer[i_sample + 8] * FRAC_09_24[7];
-            i_out += 1;
-
-            i_sample += 2;
-        }
-
-        // Save last DELAY_SAMPLES for next call
-        self.interpol_buffer
-            .copy_from_slice(&buffer[num_samples..num_samples + DELAY_SAMPLES]);
-    }
-}
-
 /// Valin activation: x *= sin(log(|x| + eps)).
 ///
 /// Upstream C: dnn/osce.c:apply_valin_activation
@@ -591,324 +898,5 @@ fn apply_valin_activation(x: &mut [f32]) {
         // Upstream's `celt_sin` forms its argument in double, because `PI` is a double.
         let arg = (0.5 * PI * f64::from(y_i) - 1.0) as f32;
         *x_i *= celt_cos_norm2(arg);
-    }
-}
-
-impl BbweNetState {
-    /// BBWENet feature network: conv1 → conv2 → tconv → GRU.
-    ///
-    /// Upstream C: dnn/osce.c:bbwe_feature_net
-    fn run_feature_net(
-        &mut self,
-        model: &BbweNet,
-        output: &mut [f32],
-        features: &[f32],
-        num_frames: usize,
-        scratch: &mut [f32],
-        arch: Arch,
-    ) {
-        use crate::dnn::layers::{ACTIVATION_TANH, compute_gru};
-
-        debug_assert_eq!(BBWENET_FNET_GRU_STATE_SIZE, BBWENET_FNET_TCONV_OUT_CHANNELS);
-        debug_assert_eq!(BBWENET_FNET_TCONV_OUT_CHANNELS, BBWENET_FNET_CONV2_OUT_SIZE);
-        debug_assert_eq!(BBWENET_FNET_CONV2_OUT_SIZE, BBWENET_FNET_CONV1_OUT_SIZE);
-
-        let (input_buffer, output_buffer) =
-            scratch[..BBWE_FNET_SCRATCH_SIZE].split_at_mut(4 * BBWENET_FNET_GRU_STATE_SIZE);
-        input_buffer.fill(0.0);
-        output_buffer.fill(0.0);
-
-        // First conv layer
-        for i_frame in 0..num_frames {
-            model.layers.fnet_conv1.compute_conv1d(
-                &mut output_buffer[i_frame * BBWENET_FNET_CONV1_OUT_SIZE
-                    ..(i_frame + 1) * BBWENET_FNET_CONV1_OUT_SIZE],
-                &mut self.feature_net_conv1_state,
-                &features[i_frame * BBWENET_FEATURE_DIM..(i_frame + 1) * BBWENET_FEATURE_DIM],
-                BBWENET_FEATURE_DIM,
-                ACTIVATION_TANH,
-                arch,
-            );
-        }
-        input_buffer[..num_frames * BBWENET_FNET_CONV1_OUT_SIZE]
-            .copy_from_slice(&output_buffer[..num_frames * BBWENET_FNET_CONV1_OUT_SIZE]);
-
-        // Second conv layer
-        for i_frame in 0..num_frames {
-            model.layers.fnet_conv2.compute_conv1d(
-                &mut output_buffer[i_frame * BBWENET_FNET_CONV2_OUT_SIZE
-                    ..(i_frame + 1) * BBWENET_FNET_CONV2_OUT_SIZE],
-                &mut self.feature_net_conv2_state,
-                &input_buffer[i_frame * BBWENET_FNET_CONV1_OUT_SIZE
-                    ..(i_frame + 1) * BBWENET_FNET_CONV1_OUT_SIZE],
-                BBWENET_FNET_CONV1_OUT_SIZE,
-                ACTIVATION_TANH,
-                arch,
-            );
-        }
-        let tconv_out_len =
-            num_frames * BBWENET_FNET_TCONV_OUT_CHANNELS * BBWENET_FNET_TCONV_STRIDE;
-        input_buffer[..num_frames * BBWENET_FNET_CONV2_OUT_SIZE]
-            .copy_from_slice(&output_buffer[..num_frames * BBWENET_FNET_CONV2_OUT_SIZE]);
-
-        // Transposed convolution upsampling
-        for i_frame in 0..num_frames {
-            let out_offset = i_frame * BBWENET_FNET_TCONV_OUT_CHANNELS * BBWENET_FNET_TCONV_STRIDE;
-            let in_offset = i_frame * BBWENET_FNET_CONV2_OUT_SIZE;
-            model.layers.fnet_tconv.compute_dense(
-                &mut output_buffer[out_offset
-                    ..out_offset + BBWENET_FNET_TCONV_OUT_CHANNELS * BBWENET_FNET_TCONV_STRIDE],
-                &input_buffer[in_offset..in_offset + BBWENET_FNET_CONV2_OUT_SIZE],
-                ACTIVATION_TANH,
-                arch,
-            );
-        }
-        input_buffer[..tconv_out_len].copy_from_slice(&output_buffer[..tconv_out_len]);
-
-        // GRU
-        debug_assert_eq!(BBWENET_FNET_TCONV_STRIDE, 2);
-        let num_subframes = BBWENET_FNET_TCONV_STRIDE * num_frames;
-        for i_subframe in 0..num_subframes {
-            let in_offset = i_subframe * BBWENET_FNET_TCONV_OUT_CHANNELS;
-            compute_gru(
-                &model.layers.fnet_gru_input,
-                &model.layers.fnet_gru_recurrent,
-                &mut self.feature_net_gru_state,
-                &input_buffer[in_offset..in_offset + BBWENET_FNET_TCONV_OUT_CHANNELS],
-                arch,
-            );
-            let out_offset = i_subframe * BBWENET_FNET_GRU_STATE_SIZE;
-            output[out_offset..out_offset + BBWENET_FNET_GRU_STATE_SIZE]
-                .copy_from_slice(&self.feature_net_gru_state);
-        }
-    }
-}
-
-impl BbweNetState {
-    /// Process frames through BBWENet signal path.
-    ///
-    /// Pipeline: AF1 → upsamp_2x → TDShape1 → AF2 → interpol_3_2 → TDShape2 → AF3
-    ///
-    /// Upstream C: dnn/osce.c:bbwenet_process_frames
-    pub(super) fn process_frames(
-        &mut self,
-        model: &BbweNet,
-        x_out: &mut [f32],
-        x_in: &[f32],
-        features: &[f32],
-        num_frames: usize,
-        scratch: &mut [f32],
-        arch: Arch,
-    ) {
-        let num_subframes = 2 * num_frames;
-        // C zeroes both buffers on every call.
-        scratch[..BBWENET_SCRATCH_SIZE].fill(0.0);
-        let (latent_features, rest) = scratch.split_at_mut(4 * BBWENET_COND_DIM);
-        let (x_buffer1, rest) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
-        let (x_buffer2, fnet_scratch) = rest.split_at_mut(BBWENET_BUFFER_SIZE);
-
-        // Feature net
-        self.run_feature_net(
-            model,
-            latent_features,
-            features,
-            num_frames,
-            fnet_scratch,
-            arch,
-        );
-
-        // Stage 1: Adaptive filtering (1ch → 3ch at 16kHz)
-        for i_sub in 0..num_subframes {
-            let out_offset = i_sub * BBWENET_AF1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS;
-            let in_offset = i_sub * BBWENET_AF1_FRAME_SIZE;
-            let feat_offset = i_sub * BBWENET_COND_DIM;
-            self.af1_state.process_frame(
-                &mut x_buffer1
-                    [out_offset..out_offset + BBWENET_AF1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS],
-                &x_in[in_offset..in_offset + BBWENET_AF1_FRAME_SIZE],
-                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
-                &model.layers.af1_kernel,
-                &model.layers.af1_gain,
-                BBWENET_COND_DIM,
-                BBWENET_AF1_FRAME_SIZE,
-                BBWENET_AF1_OVERLAP_SIZE,
-                BBWENET_AF1_IN_CHANNELS,
-                BBWENET_AF1_OUT_CHANNELS,
-                BBWENET_AF1_KERNEL_SIZE,
-                BBWENET_AF1_LEFT_PADDING,
-                BBWENET_AF1_FILTER_GAIN_A,
-                BBWENET_AF1_FILTER_GAIN_B,
-                BBWENET_AF1_SHAPE_GAIN,
-                &model.window16,
-                arch,
-            );
-        }
-
-        // Stage 2: Upsample 2x (16kHz → 32kHz) + TDShape1 + Valin activation
-        debug_assert_eq!(BBWENET_AF1_OUT_CHANNELS, 3);
-        debug_assert_eq!(2 * BBWENET_AF1_FRAME_SIZE, BBWENET_TDSHAPE1_FRAME_SIZE);
-        for i_sub in 0..num_subframes {
-            // 2x upsample each of the 3 channels
-            for i_ch in 0..3 {
-                let src_offset = i_sub * BBWENET_AF1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS
-                    + i_ch * BBWENET_AF1_FRAME_SIZE;
-                let dst_offset = i_sub * BBWENET_TDSHAPE1_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS
-                    + i_ch * BBWENET_TDSHAPE1_FRAME_SIZE;
-                // Need temporary buffer since x_buffer1 is the source
-                let mut src = [0.0f32; BBWENET_AF1_FRAME_SIZE];
-                src.copy_from_slice(&x_buffer1[src_offset..src_offset + BBWENET_AF1_FRAME_SIZE]);
-                self.resampler_state[i_ch].upsample_2x(
-                    &mut x_buffer2[dst_offset..dst_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-                    &src,
-                    BBWENET_AF1_FRAME_SIZE,
-                );
-            }
-
-            // TDShape on second channel (in place)
-            let shape_offset = i_sub * BBWENET_AF1_OUT_CHANNELS * BBWENET_TDSHAPE1_FRAME_SIZE
-                + BBWENET_TDSHAPE1_FRAME_SIZE;
-            let feat_offset = i_sub * BBWENET_COND_DIM;
-            // Need to copy x_in for in-place processing
-            let mut shape_in = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE];
-            shape_in.copy_from_slice(
-                &x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-            );
-            self.tdshape1_state.process_frame(
-                &mut x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-                &shape_in,
-                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
-                &model.layers.tdshape1_alpha1_f,
-                &model.layers.tdshape1_alpha1_t,
-                &model.layers.tdshape1_alpha2,
-                BBWENET_TDSHAPE1_FEATURE_DIM,
-                BBWENET_TDSHAPE1_FRAME_SIZE,
-                BBWENET_TDSHAPE1_AVG_POOL_K,
-                BBWENET_TDSHAPE1_INTERPOLATE_K,
-                arch,
-            );
-
-            // Valin activation on third channel (in place)
-            let act_offset = i_sub * BBWENET_AF1_OUT_CHANNELS * BBWENET_TDSHAPE1_FRAME_SIZE
-                + 2 * BBWENET_TDSHAPE1_FRAME_SIZE;
-            apply_valin_activation(
-                &mut x_buffer2[act_offset..act_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-            );
-        }
-
-        // Stage 3: Mixing via AF2 (3ch → 3ch at 32kHz)
-        for i_sub in 0..num_subframes {
-            let out_offset = i_sub * BBWENET_AF2_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS;
-            let in_offset = i_sub * BBWENET_AF2_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS;
-            let feat_offset = i_sub * BBWENET_COND_DIM;
-            self.af2_state.process_frame(
-                &mut x_buffer1
-                    [out_offset..out_offset + BBWENET_AF2_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS],
-                &x_buffer2
-                    [in_offset..in_offset + BBWENET_AF2_FRAME_SIZE * BBWENET_AF1_OUT_CHANNELS],
-                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
-                &model.layers.af2_kernel,
-                &model.layers.af2_gain,
-                BBWENET_COND_DIM,
-                BBWENET_AF2_FRAME_SIZE,
-                BBWENET_AF2_OVERLAP_SIZE,
-                BBWENET_AF2_IN_CHANNELS,
-                BBWENET_AF2_OUT_CHANNELS,
-                BBWENET_AF2_KERNEL_SIZE,
-                BBWENET_AF2_LEFT_PADDING,
-                BBWENET_AF2_FILTER_GAIN_A,
-                BBWENET_AF2_FILTER_GAIN_B,
-                BBWENET_AF2_SHAPE_GAIN,
-                &model.window32,
-                arch,
-            );
-        }
-
-        // Stage 4: Interpolate 3:2 (32kHz → 48kHz) + TDShape2 + Valin activation
-        debug_assert_eq!(BBWENET_AF2_OUT_CHANNELS, 3);
-        debug_assert_eq!(3 * BBWENET_AF2_FRAME_SIZE, 2 * BBWENET_TDSHAPE2_FRAME_SIZE);
-        for i_sub in 0..num_subframes {
-            // 3:2 interpolation on each of the 3 channels
-            for i_ch in 0..3 {
-                let src_offset = i_sub * BBWENET_TDSHAPE1_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS
-                    + i_ch * BBWENET_TDSHAPE1_FRAME_SIZE;
-                let dst_offset = i_sub * BBWENET_AF3_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS
-                    + i_ch * BBWENET_TDSHAPE2_FRAME_SIZE;
-                let mut src = [0.0f32; BBWENET_TDSHAPE1_FRAME_SIZE];
-                src.copy_from_slice(
-                    &x_buffer1[src_offset..src_offset + BBWENET_TDSHAPE1_FRAME_SIZE],
-                );
-                self.resampler_state[i_ch].interpolate_3_2(
-                    &mut x_buffer2[dst_offset..dst_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
-                    &src,
-                    BBWENET_TDSHAPE1_FRAME_SIZE,
-                );
-            }
-
-            // TDShape on second channel (in place)
-            let shape_offset = i_sub * BBWENET_AF2_OUT_CHANNELS * BBWENET_TDSHAPE2_FRAME_SIZE
-                + BBWENET_TDSHAPE2_FRAME_SIZE;
-            let feat_offset = i_sub * BBWENET_COND_DIM;
-            let mut shape_in = [0.0f32; BBWENET_TDSHAPE2_FRAME_SIZE];
-            shape_in.copy_from_slice(
-                &x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
-            );
-            self.tdshape2_state.process_frame(
-                &mut x_buffer2[shape_offset..shape_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
-                &shape_in,
-                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
-                &model.layers.tdshape2_alpha1_f,
-                &model.layers.tdshape2_alpha1_t,
-                &model.layers.tdshape2_alpha2,
-                BBWENET_TDSHAPE2_FEATURE_DIM,
-                BBWENET_TDSHAPE2_FRAME_SIZE,
-                BBWENET_TDSHAPE2_AVG_POOL_K,
-                BBWENET_TDSHAPE2_INTERPOLATE_K,
-                arch,
-            );
-
-            // Valin activation on third channel (in place)
-            let act_offset = i_sub * BBWENET_AF2_OUT_CHANNELS * BBWENET_TDSHAPE2_FRAME_SIZE
-                + 2 * BBWENET_TDSHAPE2_FRAME_SIZE;
-            apply_valin_activation(
-                &mut x_buffer2[act_offset..act_offset + BBWENET_TDSHAPE2_FRAME_SIZE],
-            );
-        }
-
-        // Stage 5: Final mixing via AF3 (3ch → 1ch at 48kHz)
-        debug_assert_eq!(BBWENET_AF3_OUT_CHANNELS, 1);
-        for i_sub in 0..num_subframes {
-            let out_offset = i_sub * BBWENET_AF3_FRAME_SIZE;
-            let in_offset = i_sub * BBWENET_TDSHAPE2_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS;
-            let feat_offset = i_sub * BBWENET_COND_DIM;
-            self.af3_state.process_frame(
-                &mut x_out[out_offset..out_offset + BBWENET_AF3_FRAME_SIZE],
-                &x_buffer2
-                    [in_offset..in_offset + BBWENET_TDSHAPE2_FRAME_SIZE * BBWENET_AF2_OUT_CHANNELS],
-                &latent_features[feat_offset..feat_offset + BBWENET_COND_DIM],
-                &model.layers.af3_kernel,
-                &model.layers.af3_gain,
-                BBWENET_COND_DIM,
-                BBWENET_AF3_FRAME_SIZE,
-                BBWENET_AF3_OVERLAP_SIZE,
-                BBWENET_AF3_IN_CHANNELS,
-                BBWENET_AF3_OUT_CHANNELS,
-                BBWENET_AF3_KERNEL_SIZE,
-                BBWENET_AF3_LEFT_PADDING,
-                BBWENET_AF3_FILTER_GAIN_A,
-                BBWENET_AF3_FILTER_GAIN_B,
-                BBWENET_AF3_SHAPE_GAIN,
-                &model.window48,
-                arch,
-            );
-        }
-    }
-}
-
-impl BbweNetState {
-    /// Reset BBWENet state.
-    ///
-    /// Upstream C: dnn/osce.c:reset_bbwenet_state
-    pub(super) fn reset(&mut self) {
-        *self = Self::ZERO;
     }
 }

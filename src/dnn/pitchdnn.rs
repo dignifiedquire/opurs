@@ -175,12 +175,6 @@ pub struct PitchDnnState {
     conv2d_in: Vec<f32>,
 }
 
-impl Default for PitchDnnState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl PitchDnnState {
     pub fn new() -> Self {
         Self {
@@ -231,9 +225,7 @@ impl PitchDnnState {
         };
         self.load_model(&arrays)
     }
-}
 
-impl PitchDnnState {
     /// Compute neural pitch estimate from IF and cross-correlation features.
     ///
     /// Returns a continuous pitch value in the range used by LPCNet features.
@@ -336,5 +328,11 @@ impl PitchDnnState {
         }
 
         (1.0 / 60.0) * (sum / count) - 1.5
+    }
+}
+
+impl Default for PitchDnnState {
+    fn default() -> Self {
+        Self::new()
     }
 }

@@ -25,6 +25,12 @@ pub(crate) const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 const TENV_EPSILON: f32 = 1.52587890625e-05f32;
 
+macro_rules! kernel_index {
+    ($i_out:expr, $i_in:expr, $i_k:expr, $in_channels:expr, $kernel_size:expr) => {
+        (($i_out) * ($in_channels) + ($i_in)) * ($kernel_size) + ($i_k)
+    };
+}
+
 /// Upstream C: dnn/nndsp.h:AdaConvState
 #[derive(Clone)]
 pub struct AdaConvState {
@@ -41,127 +47,7 @@ impl AdaConvState {
             * ADACONV_MAX_INPUT_CHANNELS
             * ADACONV_MAX_OUTPUT_CHANNELS],
     };
-}
 
-impl Default for AdaConvState {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
-
-/// Upstream C: dnn/nndsp.h:AdaCombState
-#[derive(Clone)]
-pub struct AdaCombState {
-    pub history: [f32; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
-    pub last_kernel: [f32; ADACOMB_MAX_KERNEL_SIZE],
-    pub last_global_gain: f32,
-    pub last_pitch_lag: i32,
-}
-
-impl AdaCombState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        history: [0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
-        last_kernel: [0.0; ADACOMB_MAX_KERNEL_SIZE],
-        last_global_gain: 0.0,
-        last_pitch_lag: 0,
-    };
-}
-
-impl Default for AdaCombState {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
-
-/// Upstream C: dnn/nndsp.h:AdaShapeState
-#[derive(Clone)]
-pub struct AdaShapeState {
-    pub conv_alpha1f_state: [f32; ADASHAPE_MAX_INPUT_DIM],
-    pub conv_alpha1t_state: [f32; ADASHAPE_MAX_INPUT_DIM],
-    pub conv_alpha2_state: [f32; ADASHAPE_MAX_FRAME_SIZE],
-    pub interpolate_state: [f32; 1],
-}
-
-impl AdaShapeState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        conv_alpha1f_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
-        conv_alpha1t_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
-        conv_alpha2_state: [0.0; ADASHAPE_MAX_FRAME_SIZE],
-        interpolate_state: [0.0],
-    };
-}
-
-impl Default for AdaShapeState {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
-
-/// Compute overlap window (raised cosine).
-///
-/// Upstream C: dnn/nndsp.c:compute_overlap_window
-pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
-    for (i, win_i) in window.iter_mut().enumerate().take(overlap_size) {
-        let angle = PI * (i as f64 + 0.5) / overlap_size as f64;
-        *win_i = (0.5 + 0.5 * angle.cos()) as f32;
-    }
-}
-
-macro_rules! kernel_index {
-    ($i_out:expr, $i_in:expr, $i_k:expr, $in_channels:expr, $kernel_size:expr) => {
-        (($i_out) * ($in_channels) + ($i_in)) * ($kernel_size) + ($i_k)
-    };
-}
-
-/// Normalize kernel over input channel and kernel dimension.
-///
-/// Upstream C: dnn/nndsp.c:scale_kernel
-pub fn scale_kernel(
-    kernel: &mut [f32],
-    in_channels: usize,
-    out_channels: usize,
-    kernel_size: usize,
-    gain: &[f32],
-) {
-    for (i_out, &gain_out) in gain.iter().enumerate().take(out_channels) {
-        let mut norm = 0.0f32;
-        for i_in in 0..in_channels {
-            for i_k in 0..kernel_size {
-                let idx = kernel_index!(i_out, i_in, i_k, in_channels, kernel_size);
-                norm += kernel[idx] * kernel[idx];
-            }
-        }
-        // C adds the float `1e-6f` to a double root and divides in double precision.
-        norm = (1.0 / (f64::from(1e-6f32) + f64::from(norm).sqrt())) as f32;
-        for i_in in 0..in_channels {
-            for i_k in 0..kernel_size {
-                let idx = kernel_index!(i_out, i_in, i_k, in_channels, kernel_size);
-                kernel[idx] *= norm * gain_out;
-            }
-        }
-    }
-}
-
-/// Transform gains with exp(a*x + b).
-///
-/// Upstream C: dnn/nndsp.c:transform_gains
-pub(crate) fn transform_gains(
-    gains: &mut [f32],
-    num_gains: usize,
-    filter_gain_a: f32,
-    filter_gain_b: f32,
-) {
-    for gain in gains.iter_mut().take(num_gains) {
-        // C uses double-precision exp(): float promotes to double, exp in double, truncate back
-        // black_box prevents LLVM auto-vectorization of exp() (see compute_overlap_window comment).
-        let val = (filter_gain_a * *gain + filter_gain_b) as f64;
-        *gain = hint::black_box(val).exp() as f32;
-    }
-}
-
-impl AdaConvState {
     /// Adaptive convolution filter.
     ///
     /// Upstream C: dnn/nndsp.c:adaconv_process_frame
@@ -274,7 +160,30 @@ impl AdaConvState {
     }
 }
 
+impl Default for AdaConvState {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+/// Upstream C: dnn/nndsp.h:AdaCombState
+#[derive(Clone)]
+pub struct AdaCombState {
+    pub history: [f32; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
+    pub last_kernel: [f32; ADACOMB_MAX_KERNEL_SIZE],
+    pub last_global_gain: f32,
+    pub last_pitch_lag: i32,
+}
+
 impl AdaCombState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = Self {
+        history: [0.0; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
+        last_kernel: [0.0; ADACOMB_MAX_KERNEL_SIZE],
+        last_global_gain: 0.0,
+        last_pitch_lag: 0,
+    };
+
     /// Adaptive comb filter.
     ///
     /// Upstream C: dnn/nndsp.c:adacomb_process_frame
@@ -383,7 +292,30 @@ impl AdaCombState {
     }
 }
 
+impl Default for AdaCombState {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+/// Upstream C: dnn/nndsp.h:AdaShapeState
+#[derive(Clone)]
+pub struct AdaShapeState {
+    pub conv_alpha1f_state: [f32; ADASHAPE_MAX_INPUT_DIM],
+    pub conv_alpha1t_state: [f32; ADASHAPE_MAX_INPUT_DIM],
+    pub conv_alpha2_state: [f32; ADASHAPE_MAX_FRAME_SIZE],
+    pub interpolate_state: [f32; 1],
+}
+
 impl AdaShapeState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub const ZERO: Self = Self {
+        conv_alpha1f_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
+        conv_alpha1t_state: [0.0; ADASHAPE_MAX_INPUT_DIM],
+        conv_alpha2_state: [0.0; ADASHAPE_MAX_FRAME_SIZE],
+        interpolate_state: [0.0],
+    };
+
     /// Adaptive shaping filter.
     ///
     /// Upstream C: dnn/nndsp.c:adashape_process_frame
@@ -486,5 +418,67 @@ impl AdaShapeState {
         for i in 0..frame_size {
             x_out[i] = out_buffer[i] * x_in[i];
         }
+    }
+}
+
+impl Default for AdaShapeState {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+/// Compute overlap window (raised cosine).
+///
+/// Upstream C: dnn/nndsp.c:compute_overlap_window
+pub fn compute_overlap_window(window: &mut [f32], overlap_size: usize) {
+    for (i, win_i) in window.iter_mut().enumerate().take(overlap_size) {
+        let angle = PI * (i as f64 + 0.5) / overlap_size as f64;
+        *win_i = (0.5 + 0.5 * angle.cos()) as f32;
+    }
+}
+
+/// Normalize kernel over input channel and kernel dimension.
+///
+/// Upstream C: dnn/nndsp.c:scale_kernel
+pub fn scale_kernel(
+    kernel: &mut [f32],
+    in_channels: usize,
+    out_channels: usize,
+    kernel_size: usize,
+    gain: &[f32],
+) {
+    for (i_out, &gain_out) in gain.iter().enumerate().take(out_channels) {
+        let mut norm = 0.0f32;
+        for i_in in 0..in_channels {
+            for i_k in 0..kernel_size {
+                let idx = kernel_index!(i_out, i_in, i_k, in_channels, kernel_size);
+                norm += kernel[idx] * kernel[idx];
+            }
+        }
+        // C adds the float `1e-6f` to a double root and divides in double precision.
+        norm = (1.0 / (f64::from(1e-6f32) + f64::from(norm).sqrt())) as f32;
+        for i_in in 0..in_channels {
+            for i_k in 0..kernel_size {
+                let idx = kernel_index!(i_out, i_in, i_k, in_channels, kernel_size);
+                kernel[idx] *= norm * gain_out;
+            }
+        }
+    }
+}
+
+/// Transform gains with exp(a*x + b).
+///
+/// Upstream C: dnn/nndsp.c:transform_gains
+pub(crate) fn transform_gains(
+    gains: &mut [f32],
+    num_gains: usize,
+    filter_gain_a: f32,
+    filter_gain_b: f32,
+) {
+    for gain in gains.iter_mut().take(num_gains) {
+        // C uses double-precision exp(): float promotes to double, exp in double, truncate back
+        // black_box prevents LLVM auto-vectorization of exp() (see compute_overlap_window comment).
+        let val = (filter_gain_a * *gain + filter_gain_b) as f64;
+        *gain = hint::black_box(val).exp() as f32;
     }
 }

@@ -156,61 +156,6 @@ pub struct NoLace {
     pub window: Vec<f32>,
 }
 
-/// NoLACE runtime state.
-///
-/// Upstream C: dnn/osce_structs.h:NoLACEState
-#[derive(Clone)]
-pub(crate) struct NoLaceState {
-    pub feature_net_conv2_state: [f32; 384],
-    pub feature_net_gru_state: [f32; NOLACE_COND_DIM],
-    pub post_cf1_state: [f32; NOLACE_COND_DIM],
-    pub post_cf2_state: [f32; NOLACE_COND_DIM],
-    pub post_af1_state: [f32; NOLACE_COND_DIM],
-    pub post_af2_state: [f32; NOLACE_COND_DIM],
-    pub post_af3_state: [f32; NOLACE_COND_DIM],
-    pub cf1_state: AdaCombState,
-    pub cf2_state: AdaCombState,
-    pub af1_state: AdaConvState,
-    pub af2_state: AdaConvState,
-    pub af3_state: AdaConvState,
-    pub af4_state: AdaConvState,
-    pub tdshape1_state: AdaShapeState,
-    pub tdshape2_state: AdaShapeState,
-    pub tdshape3_state: AdaShapeState,
-    pub preemph_mem: f32,
-    pub deemph_mem: f32,
-}
-
-impl NoLaceState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = Self {
-        feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
-        feature_net_gru_state: [0.0; NOLACE_COND_DIM],
-        post_cf1_state: [0.0; NOLACE_COND_DIM],
-        post_cf2_state: [0.0; NOLACE_COND_DIM],
-        post_af1_state: [0.0; NOLACE_COND_DIM],
-        post_af2_state: [0.0; NOLACE_COND_DIM],
-        post_af3_state: [0.0; NOLACE_COND_DIM],
-        cf1_state: AdaCombState::ZERO,
-        cf2_state: AdaCombState::ZERO,
-        af1_state: AdaConvState::ZERO,
-        af2_state: AdaConvState::ZERO,
-        af3_state: AdaConvState::ZERO,
-        af4_state: AdaConvState::ZERO,
-        tdshape1_state: AdaShapeState::ZERO,
-        tdshape2_state: AdaShapeState::ZERO,
-        tdshape3_state: AdaShapeState::ZERO,
-        preemph_mem: 0.0,
-        deemph_mem: 0.0,
-    };
-}
-
-impl Default for NoLaceState {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
-
 impl NoLace {
     /// Initialize NoLACE model from weight arrays.
     ///
@@ -641,9 +586,54 @@ impl NoLace {
     }
 }
 
-// ========== NoLACE Processing ==========
+/// NoLACE runtime state.
+///
+/// Upstream C: dnn/osce_structs.h:NoLACEState
+#[derive(Clone)]
+pub(crate) struct NoLaceState {
+    pub feature_net_conv2_state: [f32; 384],
+    pub feature_net_gru_state: [f32; NOLACE_COND_DIM],
+    pub post_cf1_state: [f32; NOLACE_COND_DIM],
+    pub post_cf2_state: [f32; NOLACE_COND_DIM],
+    pub post_af1_state: [f32; NOLACE_COND_DIM],
+    pub post_af2_state: [f32; NOLACE_COND_DIM],
+    pub post_af3_state: [f32; NOLACE_COND_DIM],
+    pub cf1_state: AdaCombState,
+    pub cf2_state: AdaCombState,
+    pub af1_state: AdaConvState,
+    pub af2_state: AdaConvState,
+    pub af3_state: AdaConvState,
+    pub af4_state: AdaConvState,
+    pub tdshape1_state: AdaShapeState,
+    pub tdshape2_state: AdaShapeState,
+    pub tdshape3_state: AdaShapeState,
+    pub preemph_mem: f32,
+    pub deemph_mem: f32,
+}
 
 impl NoLaceState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub(crate) const ZERO: Self = Self {
+        feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
+        feature_net_gru_state: [0.0; NOLACE_COND_DIM],
+        post_cf1_state: [0.0; NOLACE_COND_DIM],
+        post_cf2_state: [0.0; NOLACE_COND_DIM],
+        post_af1_state: [0.0; NOLACE_COND_DIM],
+        post_af2_state: [0.0; NOLACE_COND_DIM],
+        post_af3_state: [0.0; NOLACE_COND_DIM],
+        cf1_state: AdaCombState::ZERO,
+        cf2_state: AdaCombState::ZERO,
+        af1_state: AdaConvState::ZERO,
+        af2_state: AdaConvState::ZERO,
+        af3_state: AdaConvState::ZERO,
+        af4_state: AdaConvState::ZERO,
+        tdshape1_state: AdaShapeState::ZERO,
+        tdshape2_state: AdaShapeState::ZERO,
+        tdshape3_state: AdaShapeState::ZERO,
+        preemph_mem: 0.0,
+        deemph_mem: 0.0,
+    };
+
     /// Run NoLACE feature network.
     ///
     /// Upstream C: dnn/osce.c:nolace_feature_net
@@ -747,9 +737,7 @@ impl NoLaceState {
                 .copy_from_slice(&self.feature_net_gru_state);
         }
     }
-}
 
-impl NoLaceState {
     /// Process one 20ms NoLACE frame.
     ///
     /// Upstream C: dnn/osce.c:nolace_process_20ms_frame
@@ -1062,5 +1050,11 @@ impl NoLaceState {
             x_out[i] = x_buffer1[i] + NOLACE_PREEMPH * self.deemph_mem;
             self.deemph_mem = x_out[i];
         }
+    }
+}
+
+impl Default for NoLaceState {
+    fn default() -> Self {
+        Self::ZERO
     }
 }

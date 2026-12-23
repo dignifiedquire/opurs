@@ -46,6 +46,235 @@ pub struct LinearLayer {
     pub nb_outputs: usize,
 }
 
+impl LinearLayer {
+    /// Compute affine transform: out = W*in + bias + diag*in
+    ///
+    /// Dispatches to float sgemv or int8 cgemv depending on which weights are present.
+    ///
+    /// Upstream C: dnn/nnet_arch.h:compute_linear_
+    pub fn compute(&self, out: &mut [f32], input: &[f32], arch: Arch) {
+        let m = self.nb_inputs;
+        let n = self.nb_outputs;
+        let mut used_int8_path = false;
+
+        if !self.float_weights.is_empty() {
+            if !self.weights_idx.is_empty() {
+                sparse_sgemv8x4(out, &self.float_weights, &self.weights_idx, input, arch);
+            } else {
+                sgemv(out, &self.float_weights, n, m, n, input, arch);
+            }
+        } else if !self.weights.is_empty() {
+            used_int8_path = true;
+            if !self.weights_idx.is_empty() {
+                sparse_cgemv8x4(
+                    out,
+                    &self.weights,
+                    &self.weights_idx,
+                    &self.scale,
+                    input,
+                    arch,
+                );
+            } else {
+                cgemv8x4(out, &self.weights, &self.scale, n, m, input, arch);
+            }
+        } else {
+            for out_i in out.iter_mut().take(n) {
+                *out_i = 0.0;
+            }
+        }
+
+        let bias = if used_int8_path && has_su_kernels(arch) && !self.subias.is_empty() {
+            // USE_SU_BIAS: x86 AVX2 cgemv8x4 uses unsigned u8 quantization,
+            // so subias compensates for the +127 offset. NEON and scalar use
+            // signed i8 quantization and need regular bias.
+            &self.subias
+        } else {
+            &self.bias
+        };
+        if !bias.is_empty() {
+            for i in 0..n {
+                out[i] += bias[i];
+            }
+        }
+
+        if !self.diag.is_empty() {
+            // Diag is only used for GRU recurrent weights: 3*M == N
+            debug_assert!(3 * m == n);
+            for i in 0..m {
+                out[i] += self.diag[i] * input[i];
+                out[i + m] += self.diag[i + m] * input[i];
+                out[i + 2 * m] += self.diag[i + 2 * m] * input[i];
+            }
+        }
+    }
+
+    /// Dense layer: linear transform + activation.
+    ///
+    /// Upstream C: dnn/nnet.c:compute_generic_dense
+    pub fn compute_dense(&self, output: &mut [f32], input: &[f32], activation: i32, arch: Arch) {
+        self.compute(output, input, arch);
+        compute_activation_inplace(output, self.nb_outputs, activation, arch);
+    }
+
+    /// Gated Linear Unit: out = input * sigmoid(W*input)
+    ///
+    /// Upstream C: dnn/nnet.c:compute_glu
+    pub(crate) fn compute_glu(&self, output: &mut [f32], input: &[f32], arch: Arch) {
+        debug_assert!(self.nb_inputs == self.nb_outputs);
+        let n = self.nb_outputs;
+        // The gate goes into `output` first. The product is commutative, so this matches C.
+        self.compute(output, input, arch);
+        compute_activation_inplace(output, n, ACTIVATION_SIGMOID, arch);
+        for i in 0..n {
+            output[i] *= input[i];
+        }
+    }
+
+    /// Causal 1D convolution: linear(concat(mem, input)) + activation.
+    ///
+    /// `mem` stores the history from previous frames.
+    ///
+    /// Upstream C: dnn/nnet.c:compute_generic_conv1d
+    pub(crate) fn compute_conv1d(
+        &self,
+        output: &mut [f32],
+        mem: &mut [f32],
+        input: &[f32],
+        input_size: usize,
+        activation: i32,
+        arch: Arch,
+    ) {
+        let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
+        debug_assert!(self.nb_inputs <= MAX_CONV_INPUTS_ALL);
+        let hist_size = self.nb_inputs - input_size;
+        if hist_size > 0 {
+            tmp[..hist_size].copy_from_slice(&mem[..hist_size]);
+        }
+        tmp[hist_size..hist_size + input_size].copy_from_slice(&input[..input_size]);
+        self.compute(output, &tmp, arch);
+        compute_activation_inplace(output, self.nb_outputs, activation, arch);
+        if hist_size > 0 {
+            mem[..hist_size].copy_from_slice(&tmp[input_size..input_size + hist_size]);
+        }
+    }
+
+    /// Dilated causal 1D convolution.
+    ///
+    /// Upstream C: dnn/nnet.c:compute_generic_conv1d_dilation
+    #[cfg(feature = "dred")]
+    pub(crate) fn compute_dilated_conv1d(
+        &self,
+        output: &mut [f32],
+        mem: &mut [f32],
+        input: &[f32],
+        input_size: usize,
+        dilation: usize,
+        activation: i32,
+        arch: Arch,
+    ) {
+        let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
+        let ksize = self.nb_inputs / input_size;
+        debug_assert!(self.nb_inputs <= MAX_CONV_INPUTS_ALL);
+
+        if dilation == 1 {
+            let hist_size = self.nb_inputs - input_size;
+            tmp[..hist_size].copy_from_slice(&mem[..hist_size]);
+        } else {
+            for i in 0..ksize - 1 {
+                tmp[i * input_size..(i + 1) * input_size].copy_from_slice(
+                    &mem[i * input_size * dilation..i * input_size * dilation + input_size],
+                );
+            }
+        }
+        tmp[(ksize - 1) * input_size..ksize * input_size].copy_from_slice(&input[..input_size]);
+
+        self.compute(output, &tmp, arch);
+        compute_activation_inplace(output, self.nb_outputs, activation, arch);
+
+        if dilation == 1 {
+            let hist_size = self.nb_inputs - input_size;
+            mem[..hist_size].copy_from_slice(&tmp[input_size..input_size + hist_size]);
+        } else {
+            let mem_len = input_size * dilation * (ksize - 1);
+            mem.copy_within(input_size..mem_len, 0);
+            mem[mem_len - input_size..mem_len].copy_from_slice(&input[..input_size]);
+        }
+    }
+
+    /// Initialize a LinearLayer from named weight arrays.
+    ///
+    /// Names can be empty strings to skip optional fields.
+    ///
+    /// Upstream C: dnn/parse_lpcnet_weights.c:linear_init
+    pub(crate) fn from_weights(
+        arrays: &[WeightArray],
+        bias_name: &str,
+        subias_name: &str,
+        weights_name: &str,
+        float_weights_name: &str,
+        weights_idx_name: &str,
+        diag_name: &str,
+        scale_name: &str,
+        nb_inputs: usize,
+        nb_outputs: usize,
+    ) -> Option<Self> {
+        if nb_inputs > MAX_INPUTS {
+            return None;
+        }
+        let mut layer = Self {
+            nb_inputs,
+            nb_outputs,
+            ..Default::default()
+        };
+
+        if !bias_name.is_empty() {
+            let data = find_array_check(arrays, bias_name, nb_outputs * 4)?;
+            layer.bias = bytes_as_f32(data);
+        }
+        if !subias_name.is_empty() {
+            let data = find_array_check(arrays, subias_name, nb_outputs * 4)?;
+            layer.subias = bytes_as_f32(data);
+        }
+        if !weights_idx_name.is_empty() {
+            let idx = find_idx_check(arrays, weights_idx_name, nb_inputs, nb_outputs)?;
+            let total_blocks = idx.blocks();
+            layer.weights_idx = idx;
+
+            if !weights_name.is_empty() {
+                let data = find_array_check(arrays, weights_name, 32 * total_blocks)?;
+                layer.weights = bytes_as_i8(data);
+            }
+            if !float_weights_name.is_empty()
+                && let Some(data) =
+                    opt_array_check(arrays, float_weights_name, 32 * total_blocks * 4)?
+            {
+                layer.float_weights = bytes_as_f32(data);
+            }
+        } else {
+            if !weights_name.is_empty() {
+                let data = find_array_check(arrays, weights_name, nb_inputs * nb_outputs)?;
+                layer.weights = bytes_as_i8(data);
+            }
+            if !float_weights_name.is_empty()
+                && let Some(data) =
+                    opt_array_check(arrays, float_weights_name, nb_inputs * nb_outputs * 4)?
+            {
+                layer.float_weights = bytes_as_f32(data);
+            }
+        }
+        if !diag_name.is_empty() {
+            let data = find_array_check(arrays, diag_name, nb_outputs * 4)?;
+            layer.diag = bytes_as_f32(data);
+        }
+        if !weights_name.is_empty() && !scale_name.is_empty() {
+            let data = find_array_check(arrays, scale_name, nb_outputs * 4)?;
+            layer.scale = bytes_as_f32(data);
+        }
+
+        Some(layer)
+    }
+}
+
 /// 2D convolution layer.
 ///
 /// Used only by PitchDNN. Weights are always float32.
@@ -59,6 +288,107 @@ pub struct Conv2dLayer {
     pub out_channels: usize,
     pub ktime: usize,
     pub kheight: usize,
+}
+
+impl Conv2dLayer {
+    /// Compute Conv2D layer with temporal memory.
+    ///
+    /// `in_buf` holds the layer's input history while it runs, `ktime` frames of
+    /// `in_channels * (height + kheight - 1)` values.
+    ///
+    /// Upstream C: dnn/nnet_arch.h:compute_conv2d_
+    pub fn compute(
+        &self,
+        out: &mut [f32],
+        mem: &mut [f32],
+        input: &[f32],
+        height: usize,
+        hstride: usize,
+        activation: i32,
+        in_buf: &mut [f32],
+        arch: Arch,
+    ) {
+        let time_stride = self.in_channels * (height + self.kheight - 1);
+        debug_assert!(self.ktime * time_stride <= MAX_CONV2D_INPUTS);
+        debug_assert!(self.ktime * time_stride <= in_buf.len());
+
+        // Copy history from mem, then current input
+        let hist_size = self.ktime.saturating_sub(1) * time_stride;
+        in_buf[..hist_size].copy_from_slice(&mem[..hist_size]);
+        in_buf[hist_size..hist_size + time_stride].copy_from_slice(&input[..time_stride]);
+        // Shift memory
+        mem[..hist_size].copy_from_slice(&in_buf[time_stride..time_stride + hist_size]);
+
+        if self.kheight == 3 && self.ktime == 3 {
+            conv2d_3x3(
+                out,
+                &self.float_weights,
+                self.in_channels,
+                self.out_channels,
+                in_buf,
+                height,
+                hstride,
+            );
+        } else {
+            conv2d(
+                out,
+                &self.float_weights,
+                self.in_channels,
+                self.out_channels,
+                self.ktime,
+                self.kheight,
+                in_buf,
+                height,
+                hstride,
+            );
+        }
+
+        if !self.bias.is_empty() {
+            for i in 0..self.out_channels {
+                for j in 0..height {
+                    out[i * hstride + j] += self.bias[i];
+                }
+            }
+        }
+
+        for i in 0..self.out_channels {
+            compute_activation_inplace(&mut out[i * hstride..], height, activation, arch);
+        }
+    }
+
+    /// Initialize a Conv2dLayer from named weight arrays.
+    ///
+    /// Upstream C: dnn/parse_lpcnet_weights.c:conv2d_init
+    pub(crate) fn from_weights(
+        arrays: &[WeightArray],
+        bias_name: &str,
+        float_weights_name: &str,
+        in_channels: usize,
+        out_channels: usize,
+        ktime: usize,
+        kheight: usize,
+    ) -> Option<Self> {
+        let mut layer = Self {
+            in_channels,
+            out_channels,
+            ktime,
+            kheight,
+            ..Default::default()
+        };
+
+        if !bias_name.is_empty() {
+            let data = find_array_check(arrays, bias_name, out_channels * 4)?;
+            layer.bias = bytes_as_f32(data);
+        }
+        if !float_weights_name.is_empty() {
+            let size = in_channels * out_channels * ktime * kheight * 4;
+            if let Some(data) = opt_array_check(arrays, float_weights_name, size)? {
+                layer.float_weights = bytes_as_f32(data);
+            }
+        }
+
+        Some(layer)
+    }
 }
 
 // --- Activation ---
@@ -149,82 +479,7 @@ fn compute_activation_inplace(x: &mut [f32], n: usize, activation: i32, arch: Ar
     }
 }
 
-// --- Linear computation ---
-
-impl LinearLayer {
-    /// Compute affine transform: out = W*in + bias + diag*in
-    ///
-    /// Dispatches to float sgemv or int8 cgemv depending on which weights are present.
-    ///
-    /// Upstream C: dnn/nnet_arch.h:compute_linear_
-    pub fn compute(&self, out: &mut [f32], input: &[f32], arch: Arch) {
-        let m = self.nb_inputs;
-        let n = self.nb_outputs;
-        let mut used_int8_path = false;
-
-        if !self.float_weights.is_empty() {
-            if !self.weights_idx.is_empty() {
-                sparse_sgemv8x4(out, &self.float_weights, &self.weights_idx, input, arch);
-            } else {
-                sgemv(out, &self.float_weights, n, m, n, input, arch);
-            }
-        } else if !self.weights.is_empty() {
-            used_int8_path = true;
-            if !self.weights_idx.is_empty() {
-                sparse_cgemv8x4(
-                    out,
-                    &self.weights,
-                    &self.weights_idx,
-                    &self.scale,
-                    input,
-                    arch,
-                );
-            } else {
-                cgemv8x4(out, &self.weights, &self.scale, n, m, input, arch);
-            }
-        } else {
-            for out_i in out.iter_mut().take(n) {
-                *out_i = 0.0;
-            }
-        }
-
-        let bias = if used_int8_path && has_su_kernels(arch) && !self.subias.is_empty() {
-            // USE_SU_BIAS: x86 AVX2 cgemv8x4 uses unsigned u8 quantization,
-            // so subias compensates for the +127 offset. NEON and scalar use
-            // signed i8 quantization and need regular bias.
-            &self.subias
-        } else {
-            &self.bias
-        };
-        if !bias.is_empty() {
-            for i in 0..n {
-                out[i] += bias[i];
-            }
-        }
-
-        if !self.diag.is_empty() {
-            // Diag is only used for GRU recurrent weights: 3*M == N
-            debug_assert!(3 * m == n);
-            for i in 0..m {
-                out[i] += self.diag[i] * input[i];
-                out[i + m] += self.diag[i + m] * input[i];
-                out[i + 2 * m] += self.diag[i + 2 * m] * input[i];
-            }
-        }
-    }
-}
-
 // --- High-level layer operations ---
-
-impl LinearLayer {
-    /// Dense layer: linear transform + activation.
-    ///
-    /// Upstream C: dnn/nnet.c:compute_generic_dense
-    pub fn compute_dense(&self, output: &mut [f32], input: &[f32], activation: i32, arch: Arch) {
-        self.compute(output, input, arch);
-        compute_activation_inplace(output, self.nb_outputs, activation, arch);
-    }
-}
 
 /// GRU layer: standard z/r/h gated recurrent unit.
 ///
@@ -269,101 +524,10 @@ pub fn compute_gru(
     }
 }
 
-impl LinearLayer {
-    /// Gated Linear Unit: out = input * sigmoid(W*input)
-    ///
-    /// Upstream C: dnn/nnet.c:compute_glu
-    pub(crate) fn compute_glu(&self, output: &mut [f32], input: &[f32], arch: Arch) {
-        debug_assert!(self.nb_inputs == self.nb_outputs);
-        let n = self.nb_outputs;
-        // The gate goes into `output` first. The product is commutative, so this matches C.
-        self.compute(output, input, arch);
-        compute_activation_inplace(output, n, ACTIVATION_SIGMOID, arch);
-        for i in 0..n {
-            output[i] *= input[i];
-        }
-    }
-}
-
 const MAX_CONV_INPUTS_ALL: usize = 1536; // DRED_MAX_CONV_INPUTS
 
 /// The widest GRU, the PLC model's.
 const MAX_RNN_NEURONS_ALL: usize = 192;
-
-impl LinearLayer {
-    /// Causal 1D convolution: linear(concat(mem, input)) + activation.
-    ///
-    /// `mem` stores the history from previous frames.
-    ///
-    /// Upstream C: dnn/nnet.c:compute_generic_conv1d
-    pub(crate) fn compute_conv1d(
-        &self,
-        output: &mut [f32],
-        mem: &mut [f32],
-        input: &[f32],
-        input_size: usize,
-        activation: i32,
-        arch: Arch,
-    ) {
-        let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
-        debug_assert!(self.nb_inputs <= MAX_CONV_INPUTS_ALL);
-        let hist_size = self.nb_inputs - input_size;
-        if hist_size > 0 {
-            tmp[..hist_size].copy_from_slice(&mem[..hist_size]);
-        }
-        tmp[hist_size..hist_size + input_size].copy_from_slice(&input[..input_size]);
-        self.compute(output, &tmp, arch);
-        compute_activation_inplace(output, self.nb_outputs, activation, arch);
-        if hist_size > 0 {
-            mem[..hist_size].copy_from_slice(&tmp[input_size..input_size + hist_size]);
-        }
-    }
-}
-
-impl LinearLayer {
-    /// Dilated causal 1D convolution.
-    ///
-    /// Upstream C: dnn/nnet.c:compute_generic_conv1d_dilation
-    #[cfg(feature = "dred")]
-    pub(crate) fn compute_dilated_conv1d(
-        &self,
-        output: &mut [f32],
-        mem: &mut [f32],
-        input: &[f32],
-        input_size: usize,
-        dilation: usize,
-        activation: i32,
-        arch: Arch,
-    ) {
-        let mut tmp = [0.0f32; MAX_CONV_INPUTS_ALL];
-        let ksize = self.nb_inputs / input_size;
-        debug_assert!(self.nb_inputs <= MAX_CONV_INPUTS_ALL);
-
-        if dilation == 1 {
-            let hist_size = self.nb_inputs - input_size;
-            tmp[..hist_size].copy_from_slice(&mem[..hist_size]);
-        } else {
-            for i in 0..ksize - 1 {
-                tmp[i * input_size..(i + 1) * input_size].copy_from_slice(
-                    &mem[i * input_size * dilation..i * input_size * dilation + input_size],
-                );
-            }
-        }
-        tmp[(ksize - 1) * input_size..ksize * input_size].copy_from_slice(&input[..input_size]);
-
-        self.compute(output, &tmp, arch);
-        compute_activation_inplace(output, self.nb_outputs, activation, arch);
-
-        if dilation == 1 {
-            let hist_size = self.nb_inputs - input_size;
-            mem[..hist_size].copy_from_slice(&tmp[input_size..input_size + hist_size]);
-        } else {
-            let mem_len = input_size * dilation * (ksize - 1);
-            mem.copy_within(input_size..mem_len, 0);
-            mem[mem_len - input_size..mem_len].copy_from_slice(&input[..input_size]);
-        }
-    }
-}
 
 // --- Conv2D ---
 
@@ -441,186 +605,6 @@ fn conv2d_3x3(
                         * input[2 * in_channels * in_stride + m * in_stride + j + 2];
             }
         }
-    }
-}
-
-impl Conv2dLayer {
-    /// Compute Conv2D layer with temporal memory.
-    ///
-    /// `in_buf` holds the layer's input history while it runs, `ktime` frames of
-    /// `in_channels * (height + kheight - 1)` values.
-    ///
-    /// Upstream C: dnn/nnet_arch.h:compute_conv2d_
-    pub fn compute(
-        &self,
-        out: &mut [f32],
-        mem: &mut [f32],
-        input: &[f32],
-        height: usize,
-        hstride: usize,
-        activation: i32,
-        in_buf: &mut [f32],
-        arch: Arch,
-    ) {
-        let time_stride = self.in_channels * (height + self.kheight - 1);
-        debug_assert!(self.ktime * time_stride <= MAX_CONV2D_INPUTS);
-        debug_assert!(self.ktime * time_stride <= in_buf.len());
-
-        // Copy history from mem, then current input
-        let hist_size = self.ktime.saturating_sub(1) * time_stride;
-        in_buf[..hist_size].copy_from_slice(&mem[..hist_size]);
-        in_buf[hist_size..hist_size + time_stride].copy_from_slice(&input[..time_stride]);
-        // Shift memory
-        mem[..hist_size].copy_from_slice(&in_buf[time_stride..time_stride + hist_size]);
-
-        if self.kheight == 3 && self.ktime == 3 {
-            conv2d_3x3(
-                out,
-                &self.float_weights,
-                self.in_channels,
-                self.out_channels,
-                in_buf,
-                height,
-                hstride,
-            );
-        } else {
-            conv2d(
-                out,
-                &self.float_weights,
-                self.in_channels,
-                self.out_channels,
-                self.ktime,
-                self.kheight,
-                in_buf,
-                height,
-                hstride,
-            );
-        }
-
-        if !self.bias.is_empty() {
-            for i in 0..self.out_channels {
-                for j in 0..height {
-                    out[i * hstride + j] += self.bias[i];
-                }
-            }
-        }
-
-        for i in 0..self.out_channels {
-            compute_activation_inplace(&mut out[i * hstride..], height, activation, arch);
-        }
-    }
-}
-
-// --- Weight initialization ---
-
-impl LinearLayer {
-    /// Initialize a LinearLayer from named weight arrays.
-    ///
-    /// Names can be empty strings to skip optional fields.
-    ///
-    /// Upstream C: dnn/parse_lpcnet_weights.c:linear_init
-    pub(crate) fn from_weights(
-        arrays: &[WeightArray],
-        bias_name: &str,
-        subias_name: &str,
-        weights_name: &str,
-        float_weights_name: &str,
-        weights_idx_name: &str,
-        diag_name: &str,
-        scale_name: &str,
-        nb_inputs: usize,
-        nb_outputs: usize,
-    ) -> Option<Self> {
-        if nb_inputs > MAX_INPUTS {
-            return None;
-        }
-        let mut layer = Self {
-            nb_inputs,
-            nb_outputs,
-            ..Default::default()
-        };
-
-        if !bias_name.is_empty() {
-            let data = find_array_check(arrays, bias_name, nb_outputs * 4)?;
-            layer.bias = bytes_as_f32(data);
-        }
-        if !subias_name.is_empty() {
-            let data = find_array_check(arrays, subias_name, nb_outputs * 4)?;
-            layer.subias = bytes_as_f32(data);
-        }
-        if !weights_idx_name.is_empty() {
-            let idx = find_idx_check(arrays, weights_idx_name, nb_inputs, nb_outputs)?;
-            let total_blocks = idx.blocks();
-            layer.weights_idx = idx;
-
-            if !weights_name.is_empty() {
-                let data = find_array_check(arrays, weights_name, 32 * total_blocks)?;
-                layer.weights = bytes_as_i8(data);
-            }
-            if !float_weights_name.is_empty()
-                && let Some(data) =
-                    opt_array_check(arrays, float_weights_name, 32 * total_blocks * 4)?
-            {
-                layer.float_weights = bytes_as_f32(data);
-            }
-        } else {
-            if !weights_name.is_empty() {
-                let data = find_array_check(arrays, weights_name, nb_inputs * nb_outputs)?;
-                layer.weights = bytes_as_i8(data);
-            }
-            if !float_weights_name.is_empty()
-                && let Some(data) =
-                    opt_array_check(arrays, float_weights_name, nb_inputs * nb_outputs * 4)?
-            {
-                layer.float_weights = bytes_as_f32(data);
-            }
-        }
-        if !diag_name.is_empty() {
-            let data = find_array_check(arrays, diag_name, nb_outputs * 4)?;
-            layer.diag = bytes_as_f32(data);
-        }
-        if !weights_name.is_empty() && !scale_name.is_empty() {
-            let data = find_array_check(arrays, scale_name, nb_outputs * 4)?;
-            layer.scale = bytes_as_f32(data);
-        }
-
-        Some(layer)
-    }
-}
-
-impl Conv2dLayer {
-    /// Initialize a Conv2dLayer from named weight arrays.
-    ///
-    /// Upstream C: dnn/parse_lpcnet_weights.c:conv2d_init
-    pub(crate) fn from_weights(
-        arrays: &[WeightArray],
-        bias_name: &str,
-        float_weights_name: &str,
-        in_channels: usize,
-        out_channels: usize,
-        ktime: usize,
-        kheight: usize,
-    ) -> Option<Self> {
-        let mut layer = Self {
-            in_channels,
-            out_channels,
-            ktime,
-            kheight,
-            ..Default::default()
-        };
-
-        if !bias_name.is_empty() {
-            let data = find_array_check(arrays, bias_name, out_channels * 4)?;
-            layer.bias = bytes_as_f32(data);
-        }
-        if !float_weights_name.is_empty() {
-            let size = in_channels * out_channels * ktime * kheight * 4;
-            if let Some(data) = opt_array_check(arrays, float_weights_name, size)? {
-                layer.float_weights = bytes_as_f32(data);
-            }
-        }
-
-        Some(layer)
     }
 }
 

@@ -100,39 +100,6 @@ pub struct Lace {
     pub window: Vec<f32>,
 }
 
-/// LACE runtime state.
-///
-/// Upstream C: dnn/osce_structs.h:LACEState
-#[derive(Clone)]
-pub(crate) struct LaceState {
-    pub feature_net_conv2_state: [f32; 384],
-    pub feature_net_gru_state: [f32; LACE_COND_DIM],
-    pub cf1_state: AdaCombState,
-    pub cf2_state: AdaCombState,
-    pub af1_state: AdaConvState,
-    pub preemph_mem: f32,
-    pub deemph_mem: f32,
-}
-
-impl LaceState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = Self {
-        feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
-        feature_net_gru_state: [0.0; LACE_COND_DIM],
-        cf1_state: AdaCombState::ZERO,
-        cf2_state: AdaCombState::ZERO,
-        af1_state: AdaConvState::ZERO,
-        preemph_mem: 0.0,
-        deemph_mem: 0.0,
-    };
-}
-
-impl Default for LaceState {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
-
 impl Lace {
     /// Initialize LACE model from weight arrays.
     ///
@@ -323,43 +290,32 @@ impl Lace {
     }
 }
 
-// ========== LACE Processing ==========
-
-/// Compute numbits embedding (sinusoidal positional encoding).
+/// LACE runtime state.
 ///
-/// Upstream C: dnn/osce.c:compute_lace_numbits_embedding
-pub(super) fn compute_numbits_embedding(
-    emb: &mut [f32],
-    numbits: f32,
-    scales: &[f32; 8],
-    min_val: f32,
-    max_val: f32,
-    logscale: bool,
-) {
-    // C: log() and sin() are double precision
-    let nb = if logscale {
-        (numbits as f64).ln() as f32
-    } else {
-        numbits
-    };
-    // Upstream C uses a buggy CLIP macro:
-    //   #define CLIP(a, min, max) (((a) < (min) ? (min) : (a)) > (max) ? (max) : (a))
-    // When a < min, this expands to: (min > max ? max : a) = a (not min).
-    // So the lower bound is never enforced. We must replicate this behavior.
-    let clipped = if (if nb < min_val { min_val } else { nb }) > max_val {
-        max_val
-    } else {
-        nb
-    };
-    let x = clipped - (max_val + min_val) / 2.0;
-    for i in 0..8 {
-        // black_box prevents LLVM auto-vectorization of sin() (see adaptive_filter::compute_overlap_window).
-        let val = (x * scales[i] - 0.5) as f64;
-        emb[i] = hint::black_box(val).sin() as f32;
-    }
+/// Upstream C: dnn/osce_structs.h:LACEState
+#[derive(Clone)]
+pub(crate) struct LaceState {
+    pub feature_net_conv2_state: [f32; 384],
+    pub feature_net_gru_state: [f32; LACE_COND_DIM],
+    pub cf1_state: AdaCombState,
+    pub cf2_state: AdaCombState,
+    pub af1_state: AdaConvState,
+    pub preemph_mem: f32,
+    pub deemph_mem: f32,
 }
 
 impl LaceState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub(crate) const ZERO: Self = Self {
+        feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
+        feature_net_gru_state: [0.0; LACE_COND_DIM],
+        cf1_state: AdaCombState::ZERO,
+        cf2_state: AdaCombState::ZERO,
+        af1_state: AdaConvState::ZERO,
+        preemph_mem: 0.0,
+        deemph_mem: 0.0,
+    };
+
     /// Run LACE feature network.
     ///
     /// Upstream C: dnn/osce.c:lace_feature_net
@@ -465,9 +421,7 @@ impl LaceState {
                 .copy_from_slice(&self.feature_net_gru_state);
         }
     }
-}
 
-impl LaceState {
     /// Process one 20ms LACE frame.
     ///
     /// Upstream C: dnn/osce.c:lace_process_20ms_frame
@@ -587,5 +541,47 @@ impl LaceState {
             x_out[i] = output_buffer[i] + LACE_PREEMPH * self.deemph_mem;
             self.deemph_mem = x_out[i];
         }
+    }
+}
+
+impl Default for LaceState {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+// ========== LACE Processing ==========
+
+/// Compute numbits embedding (sinusoidal positional encoding).
+///
+/// Upstream C: dnn/osce.c:compute_lace_numbits_embedding
+pub(super) fn compute_numbits_embedding(
+    emb: &mut [f32],
+    numbits: f32,
+    scales: &[f32; 8],
+    min_val: f32,
+    max_val: f32,
+    logscale: bool,
+) {
+    // C: log() and sin() are double precision
+    let nb = if logscale {
+        (numbits as f64).ln() as f32
+    } else {
+        numbits
+    };
+    // Upstream C uses a buggy CLIP macro:
+    //   #define CLIP(a, min, max) (((a) < (min) ? (min) : (a)) > (max) ? (max) : (a))
+    // When a < min, this expands to: (min > max ? max : a) = a (not min).
+    // So the lower bound is never enforced. We must replicate this behavior.
+    let clipped = if (if nb < min_val { min_val } else { nb }) > max_val {
+        max_val
+    } else {
+        nb
+    };
+    let x = clipped - (max_val + min_val) / 2.0;
+    for i in 0..8 {
+        // black_box prevents LLVM auto-vectorization of sin() (see adaptive_filter::compute_overlap_window).
+        let val = (x * scales[i] - 0.5) as f64;
+        emb[i] = hint::black_box(val).sin() as f32;
     }
 }

@@ -183,12 +183,6 @@ pub struct PlcState {
     plc_bak: [PlcModelState; 2],
 }
 
-impl Default for PlcState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl PlcState {
     pub fn new() -> Self {
         Self {
@@ -288,9 +282,7 @@ impl PlcState {
             None => false,
         }
     }
-}
 
-impl PlcState {
     /// Add FEC features to the PLC state.
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
@@ -311,9 +303,7 @@ impl PlcState {
             }
         }
     }
-}
 
-impl PlcState {
     /// Clear FEC buffer.
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
@@ -323,9 +313,7 @@ impl PlcState {
         self.fec_fill_pos = 0;
         self.fec_skip = 0;
     }
-}
 
-impl PlcState {
     /// Compute PLC prediction from features.
     fn predict_features(&mut self, out: &mut [f32], input: &[f32], arch: Arch) {
         debug_assert!(self.loaded);
@@ -354,9 +342,7 @@ impl PlcState {
             arch,
         );
     }
-}
 
-impl PlcState {
     /// Try to get FEC features, or fall back to prediction.
     ///
     /// Returns true if FEC was available.
@@ -381,15 +367,7 @@ impl PlcState {
             false
         }
     }
-}
 
-/// Queue features into the continuation feature buffer.
-fn queue_features(cont_features: &mut [f32], features: &[f32]) {
-    cont_features.copy_within(NB_FEATURES.., 0);
-    cont_features[(CONT_VECTORS - 1) * NB_FEATURES..].copy_from_slice(&features[..NB_FEATURES]);
-}
-
-impl PlcState {
     /// Update PLC state with a good (received) frame.
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_update
@@ -412,12 +390,7 @@ impl PlcState {
         self.loss_count = 0;
         self.blend = 0;
     }
-}
 
-/// Attenuation table for increasing loss count.
-const ATT_TABLE: [f32; 10] = [0.0, 0.0, -0.2, -0.2, -0.4, -0.4, -0.8, -0.8, -1.6, -1.6];
-
-impl PlcState {
     /// Conceal a lost frame using neural PLC.
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_conceal
@@ -514,3 +487,18 @@ impl PlcState {
         self.blend = 1;
     }
 }
+
+impl Default for PlcState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Queue features into the continuation feature buffer.
+fn queue_features(cont_features: &mut [f32], features: &[f32]) {
+    cont_features.copy_within(NB_FEATURES.., 0);
+    cont_features[(CONT_VECTORS - 1) * NB_FEATURES..].copy_from_slice(&features[..NB_FEATURES]);
+}
+
+/// Attenuation table for increasing loss count.
+const ATT_TABLE: [f32; 10] = [0.0, 0.0, -0.2, -0.2, -0.4, -0.4, -0.8, -0.8, -1.6, -1.6];

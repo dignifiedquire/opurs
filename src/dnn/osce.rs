@@ -72,6 +72,18 @@ impl OsceBweState {
         features: OsceBweFeatureState::ZERO,
         state: BbweNetState::ZERO,
     };
+
+    /// Reset OSCE BWE state.
+    ///
+    /// Upstream C: dnn/osce.c:osce_bwe_reset
+    pub fn reset(&mut self) {
+        *self = Self::ZERO;
+        // "weird python initialization: Fix eventually!" — matches C
+        for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
+            self.features.last_spec[2 * k] = 1e-9;
+        }
+        self.state.reset();
+    }
 }
 
 /// Top-level OSCE model container.
@@ -85,35 +97,6 @@ pub struct OsceModel {
     pub bbwenet: Option<Arc<BbweNet>>,
 }
 
-/// Combined OSCE state (features + method-specific runtime state).
-///
-/// Upstream C: silk/structs.h:silk_OSCE_struct
-#[derive(Clone)]
-pub(crate) struct OsceState {
-    pub features: OsceFeatureState,
-    pub lace_state: LaceState,
-    pub nolace_state: NoLaceState,
-    pub method: i32,
-}
-
-impl OsceState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub(crate) const ZERO: Self = Self {
-        features: OsceFeatureState::ZERO,
-        lace_state: LaceState::ZERO,
-        nolace_state: NoLaceState::ZERO,
-        method: OSCE_METHOD_NONE,
-    };
-}
-
-impl Default for OsceState {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
-
-// ========== Weight Initialization ==========
-
 impl OsceModel {
     /// Load OSCE models from parsed weight arrays.
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
@@ -123,9 +106,7 @@ impl OsceModel {
         self.loaded = self.lace.is_some() && self.nolace.is_some() && self.bbwenet.is_some();
         self.loaded
     }
-}
 
-impl OsceModel {
     /// Installs the shared built-in LACE, NoLACE and BBWENet models.
     ///
     /// Upstream C: dnn/osce.c:osce_load_models
@@ -137,9 +118,7 @@ impl OsceModel {
         self.loaded = self.lace.is_some() && self.nolace.is_some() && self.bbwenet.is_some();
         self.loaded
     }
-}
 
-impl OsceModel {
     /// Load OSCE models from binary weight blob.
     ///
     /// Upstream C: dnn/osce.c:osce_load_models
@@ -164,50 +143,7 @@ impl OsceModel {
             None => false,
         }
     }
-}
 
-// ========== Reset ==========
-
-impl OsceState {
-    /// Reset OSCE state for given method.
-    ///
-    /// Upstream C: dnn/osce.c:osce_reset
-    pub(crate) fn reset(&mut self, method: i32) {
-        self.features = OsceFeatureState::ZERO;
-        match method {
-            OSCE_METHOD_NONE => {}
-            OSCE_METHOD_LACE => {
-                self.lace_state = LaceState::ZERO;
-            }
-            OSCE_METHOD_NOLACE => {
-                self.nolace_state = NoLaceState::ZERO;
-            }
-            _ => {}
-        }
-        self.method = method;
-        self.features.reset = 2;
-    }
-}
-
-/// A debug output file, created on its first use.
-#[cfg(feature = "osce-dump-debug")]
-type DebugDump = LazyLock<io::Result<File>>;
-
-/// Appends `bytes` to `dump`, or prints why that failed.
-#[cfg(feature = "osce-dump-debug")]
-fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
-    use std::io::Write;
-
-    let result = dump
-        .as_ref()
-        .map_err(ToString::to_string)
-        .and_then(|mut file| file.write_all(bytes).map_err(|e| e.to_string()));
-    if let Err(error) = result {
-        eprintln!("OSCE debug dump: {error}");
-    }
-}
-
-impl OsceModel {
     /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
     ///
     /// Upstream C: dnn/osce.c:osce_enhance_frame
@@ -338,23 +274,7 @@ impl OsceModel {
             xq[i] = tmp.clamp(-32767.0, 32767.0).round_ties_even() as i16;
         }
     }
-}
 
-impl OsceBweState {
-    /// Reset OSCE BWE state.
-    ///
-    /// Upstream C: dnn/osce.c:osce_bwe_reset
-    pub fn reset(&mut self) {
-        *self = Self::ZERO;
-        // "weird python initialization: Fix eventually!" — matches C
-        for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
-            self.features.last_spec[2 * k] = 1e-9;
-        }
-        self.state.reset();
-    }
-}
-
-impl OsceModel {
     /// Top-level BWE function: extract features, run BBWENet, scale/delay output.
     ///
     /// Upstream C: dnn/osce.c:osce_bwe
@@ -423,5 +343,71 @@ impl OsceModel {
             let tmp = tmp.clamp(-32767.0, 32767.0);
             h_osce_bwe.state.output_buffer[i] = tmp.round_ties_even() as i16;
         }
+    }
+}
+
+/// Combined OSCE state (features + method-specific runtime state).
+///
+/// Upstream C: silk/structs.h:silk_OSCE_struct
+#[derive(Clone)]
+pub(crate) struct OsceState {
+    pub features: OsceFeatureState,
+    pub lace_state: LaceState,
+    pub nolace_state: NoLaceState,
+    pub method: i32,
+}
+
+impl OsceState {
+    /// The zeroed state, for clearing a state in place without a stack temporary.
+    pub(crate) const ZERO: Self = Self {
+        features: OsceFeatureState::ZERO,
+        lace_state: LaceState::ZERO,
+        nolace_state: NoLaceState::ZERO,
+        method: OSCE_METHOD_NONE,
+    };
+
+    /// Reset OSCE state for given method.
+    ///
+    /// Upstream C: dnn/osce.c:osce_reset
+    pub(crate) fn reset(&mut self, method: i32) {
+        self.features = OsceFeatureState::ZERO;
+        match method {
+            OSCE_METHOD_NONE => {}
+            OSCE_METHOD_LACE => {
+                self.lace_state = LaceState::ZERO;
+            }
+            OSCE_METHOD_NOLACE => {
+                self.nolace_state = NoLaceState::ZERO;
+            }
+            _ => {}
+        }
+        self.method = method;
+        self.features.reset = 2;
+    }
+}
+
+impl Default for OsceState {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+// ========== Reset ==========
+
+/// A debug output file, created on its first use.
+#[cfg(feature = "osce-dump-debug")]
+type DebugDump = LazyLock<io::Result<File>>;
+
+/// Appends `bytes` to `dump`, or prints why that failed.
+#[cfg(feature = "osce-dump-debug")]
+fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
+    use std::io::Write;
+
+    let result = dump
+        .as_ref()
+        .map_err(ToString::to_string)
+        .and_then(|mut file| file.write_all(bytes).map_err(|e| e.to_string()));
+    if let Err(error) = result {
+        eprintln!("OSCE debug dump: {error}");
     }
 }

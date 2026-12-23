@@ -58,12 +58,6 @@ pub struct FeatureExtractor {
     pub features: Vec<f32>,
 }
 
-impl Default for FeatureExtractor {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl FeatureExtractor {
     pub fn new() -> Self {
         Self {
@@ -117,49 +111,7 @@ impl FeatureExtractor {
             None => false,
         }
     }
-}
 
-// --- Frame analysis ---
-
-/// Pre-emphasis filter.
-///
-/// Upstream C: dnn/lpcnet_enc.c:preemphasis
-pub(crate) fn preemphasis(y: &mut [f32], mem: &mut f32, x: &[f32], coef: f32, n: usize) {
-    for i in 0..n {
-        let yi = x[i] + *mem;
-        *mem = -coef * x[i];
-        y[i] = yi;
-    }
-}
-
-/// Biquad IIR filter.
-///
-/// Upstream C: dnn/lpcnet_enc.c:biquad
-fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 2], n: usize) {
-    let mut mem0 = mem[0];
-    let mut mem1 = mem[1];
-    for i in 0..n {
-        let xi = x[i];
-        let yi = x[i] + mem0;
-        let mem00 = mem0;
-        mem0 = (b[0] - a[0]) * xi + mem1 - a[0] * mem0;
-        mem1 = (b[1] - a[1]) * xi + 1e-30 - a[1] * mem00;
-        y[i] = yi;
-    }
-    mem[0] = mem0;
-    mem[1] = mem1;
-}
-
-#[allow(
-    clippy::approx_constant,
-    clippy::excessive_precision,
-    reason = "keeps the C literals"
-)]
-fn log10_approx(x: f32) -> f32 {
-    0.30102999566 * celt_log2(x)
-}
-
-impl FeatureExtractor {
     /// Compute spectral features from input, FFT, and band energy.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:frame_analysis
@@ -173,9 +125,7 @@ impl FeatureExtractor {
         forward_transform(x_out, &x);
         compute_band_energy(ex, x_out);
     }
-}
 
-impl FeatureExtractor {
     /// Compute full frame features from input PCM.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:compute_frame_features
@@ -341,9 +291,7 @@ impl FeatureExtractor {
         self.features[NB_BANDS] = self.dnn_pitch;
         self.features[NB_BANDS + 1] = frame_corr - 0.5;
     }
-}
 
-impl FeatureExtractor {
     /// Compute features from float PCM.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features_float
@@ -355,4 +303,50 @@ impl FeatureExtractor {
         self.compute_frame_features(&x, arch);
         features[..NB_TOTAL_FEATURES].copy_from_slice(&self.features[..NB_TOTAL_FEATURES]);
     }
+}
+
+impl Default for FeatureExtractor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// --- Frame analysis ---
+
+/// Pre-emphasis filter.
+///
+/// Upstream C: dnn/lpcnet_enc.c:preemphasis
+pub(crate) fn preemphasis(y: &mut [f32], mem: &mut f32, x: &[f32], coef: f32, n: usize) {
+    for i in 0..n {
+        let yi = x[i] + *mem;
+        *mem = -coef * x[i];
+        y[i] = yi;
+    }
+}
+
+/// Biquad IIR filter.
+///
+/// Upstream C: dnn/lpcnet_enc.c:biquad
+fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 2], n: usize) {
+    let mut mem0 = mem[0];
+    let mut mem1 = mem[1];
+    for i in 0..n {
+        let xi = x[i];
+        let yi = x[i] + mem0;
+        let mem00 = mem0;
+        mem0 = (b[0] - a[0]) * xi + mem1 - a[0] * mem0;
+        mem1 = (b[1] - a[1]) * xi + 1e-30 - a[1] * mem00;
+        y[i] = yi;
+    }
+    mem[0] = mem0;
+    mem[1] = mem1;
+}
+
+#[allow(
+    clippy::approx_constant,
+    clippy::excessive_precision,
+    reason = "keeps the C literals"
+)]
+fn log10_approx(x: f32) -> f32 {
+    0.30102999566 * celt_log2(x)
 }

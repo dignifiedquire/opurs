@@ -424,12 +424,6 @@ pub struct RdovaeEncState {
     pub conv5_state: Vec<f32>,
 }
 
-impl Default for RdovaeEncState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl RdovaeEncState {
     pub fn new() -> Self {
         Self {
@@ -446,19 +440,7 @@ impl RdovaeEncState {
             conv5_state: vec![0.0; 2 * ENC_CONV5_STATE_SIZE],
         }
     }
-}
 
-/// Conditionally initialize conv state on first use.
-fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
-    if !*init {
-        for i in 0..dilation {
-            mem[i * len..i * len + len].fill(0.0);
-        }
-    }
-    *init = true;
-}
-
-impl RdovaeEncState {
     /// Encode a double feature frame (two concatenated 20-dim feature vectors).
     ///
     /// Produces a latent vector and an initial state for the decoder.
@@ -669,4 +651,20 @@ impl RdovaeEncState {
         );
         initial_state[..DRED_STATE_DIM].copy_from_slice(&padded_state[..DRED_STATE_DIM]);
     }
+}
+
+impl Default for RdovaeEncState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Conditionally initialize conv state on first use.
+fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
+    if !*init {
+        for i in 0..dilation {
+            mem[i * len..i * len + len].fill(0.0);
+        }
+    }
+    *init = true;
 }

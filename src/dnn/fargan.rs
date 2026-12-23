@@ -363,12 +363,6 @@ pub struct FarganState {
     skip_cat: Vec<f32>,
 }
 
-impl Default for FarganState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl FarganState {
     pub fn new() -> Self {
         let mut st = Self {
@@ -449,24 +443,7 @@ impl FarganState {
         self.gru3_state.fill(0.0);
         self.last_period = 0;
     }
-}
 
-// --- Conditioning network ---
-
-/// Returns the pitch period a feature frame selects.
-fn pitch_period(features: &[f32]) -> i32 {
-    let period = (0.5
-        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
-    .floor() as i32;
-    // A period below 1 would read past the end of pitch_buf.
-    if period < 1 {
-        PITCH_MIN_PERIOD as i32
-    } else {
-        period
-    }
-}
-
-impl FarganState {
     /// Compute conditioning vector from features and pitch period.
     ///
     /// Upstream C: dnn/fargan.c:compute_fargan_cond
@@ -501,20 +478,7 @@ impl FarganState {
             .cond_net_fdense2
             .compute_dense(cond, &fdense2_in, ACTIVATION_TANH, arch);
     }
-}
 
-// --- De-emphasis ---
-
-fn deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
-    for sample in pcm.iter_mut().take(FARGAN_SUBFRAME_SIZE) {
-        *sample += FARGAN_DEEMPHASIS * *deemph_mem;
-        *deemph_mem = *sample;
-    }
-}
-
-// --- Signal network subframe ---
-
-impl FarganState {
     /// Run signal network for one subframe (40 samples).
     ///
     /// Upstream C: dnn/fargan.c:run_fargan_subframe
@@ -690,9 +654,7 @@ impl FarganState {
 
         deemphasis(pcm, &mut self.deemph_mem);
     }
-}
 
-impl FarganState {
     /// Initialize FARGAN from continuation context (5 feature frames + PCM).
     ///
     /// Upstream C: dnn/fargan.c:fargan_cont
@@ -737,9 +699,7 @@ impl FarganState {
         }
         self.deemph_mem = pcm0[FARGAN_CONT_SAMPLES - 1];
     }
-}
 
-impl FarganState {
     /// Synthesize one frame (160 samples) of float PCM from features.
     ///
     /// Upstream C: dnn/fargan.c:fargan_synthesize
@@ -758,9 +718,7 @@ impl FarganState {
         }
         self.last_period = period;
     }
-}
 
-impl FarganState {
     /// Synthesize one frame (160 samples) of int16 PCM from features.
     ///
     /// Upstream C: dnn/fargan.c:fargan_synthesize_int
@@ -772,6 +730,38 @@ impl FarganState {
         }
     }
 }
+
+impl Default for FarganState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// --- Conditioning network ---
+
+/// Returns the pitch period a feature frame selects.
+fn pitch_period(features: &[f32]) -> i32 {
+    let period = (0.5
+        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
+    .floor() as i32;
+    // A period below 1 would read past the end of pitch_buf.
+    if period < 1 {
+        PITCH_MIN_PERIOD as i32
+    } else {
+        period
+    }
+}
+
+// --- De-emphasis ---
+
+fn deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
+    for sample in pcm.iter_mut().take(FARGAN_SUBFRAME_SIZE) {
+        *sample += FARGAN_DEEMPHASIS * *deemph_mem;
+        *deemph_mem = *sample;
+    }
+}
+
+// --- Signal network subframe ---
 
 /// Converts a sample in [-1, 1] to 16 bits.
 fn round_sample(x: f32) -> i16 {
