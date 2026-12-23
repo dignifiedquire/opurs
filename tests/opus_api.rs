@@ -160,7 +160,6 @@ fn test_dec_api() {
     cfgs += 1;
 
     packet[0] = 0;
-    assert_eq!(dec.nb_samples(&packet[..1]).unwrap(), 480);
     let parsed = Packet::parse(&packet[..1]).unwrap();
     assert_eq!(parsed.samples(SampleRate::Hz48000), 480);
     #[cfg(feature = "qext")]
@@ -178,9 +177,8 @@ fn test_dec_api() {
         Packet::parse(&packet[..2]).err(),
         Some(Error::InvalidPacket)
     );
-    assert!(dec.nb_samples(&packet[..2]).is_err());
-    println!("    opus_{{packet,decoder}}_get_nb_samples() ....... OK.");
-    cfgs += 8;
+    println!("    opus_packet_get_nb_samples() ................. OK.");
+    cfgs += 6;
 
     let frame_count = |packet: &[u8]| match packet[0] & 3 {
         0 => 1,
