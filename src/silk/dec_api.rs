@@ -101,7 +101,7 @@ pub(crate) fn silk_init_decoder() -> silk_decoder {
 /// Upstream C: silk/dec_API.c:silk_ResetDecoder
 pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder) {
     for ch in dec.channel_state.iter_mut() {
-        let _ = silk_reset_decoder_state(ch);
+        silk_reset_decoder_state(ch);
     }
     dec.s_stereo = stereo_dec_state::default();
     dec.prev_decode_only_middle = false;
