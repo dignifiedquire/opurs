@@ -109,7 +109,7 @@ pub(crate) const NOLACE_TDSHAPE3_AVG_POOL_K: usize = 4;
 /// NoLACE model layers.
 ///
 /// Upstream C: dnn/nolace_data.h:NOLACELayers
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct NoLaceLayers {
     pub pitch_embedding: LinearLayer,
     pub fnet_conv1: LinearLayer,
@@ -150,9 +150,10 @@ pub struct NoLaceLayers {
 /// NoLACE model (layers + overlap window).
 ///
 /// Upstream C: dnn/osce_structs.h:NoLACE
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct NoLace {
     pub layers: NoLaceLayers,
+    #[debug(skip)]
     pub window: Vec<f32>,
 }
 
@@ -160,6 +161,7 @@ impl NoLace {
     /// Initialize NoLACE model from weight arrays.
     ///
     /// Upstream C: dnn/nolace_data.c:init_nolacelayers
+    #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         let layers = NoLaceLayers {
             pitch_embedding: LinearLayer::from_weights(
@@ -589,14 +591,21 @@ impl NoLace {
 /// NoLACE runtime state.
 ///
 /// Upstream C: dnn/osce_structs.h:NoLACEState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub(crate) struct NoLaceState {
+    #[debug(skip)]
     pub feature_net_conv2_state: [f32; 384],
+    #[debug(skip)]
     pub feature_net_gru_state: [f32; NOLACE_COND_DIM],
+    #[debug(skip)]
     pub post_cf1_state: [f32; NOLACE_COND_DIM],
+    #[debug(skip)]
     pub post_cf2_state: [f32; NOLACE_COND_DIM],
+    #[debug(skip)]
     pub post_af1_state: [f32; NOLACE_COND_DIM],
+    #[debug(skip)]
     pub post_af2_state: [f32; NOLACE_COND_DIM],
+    #[debug(skip)]
     pub post_af3_state: [f32; NOLACE_COND_DIM],
     pub cf1_state: AdaCombState,
     pub cf2_state: AdaCombState,

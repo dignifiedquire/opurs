@@ -33,14 +33,20 @@ pub const ACTIVATION_EXP: i32 = 6;
 /// Weights can be either int8-quantized (with scale) or float32.
 ///
 /// Upstream C: dnn/nnet.h:LinearLayer
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default, derive_more::Debug)]
 pub struct LinearLayer {
+    #[debug(skip)]
     pub bias: Vec<f32>,
+    #[debug(skip)]
     pub subias: Vec<f32>,
+    #[debug(skip)]
     pub weights: Vec<i8>,
+    #[debug(skip)]
     pub float_weights: Vec<f32>,
     pub weights_idx: SparseIndex,
+    #[debug(skip)]
     pub diag: Vec<f32>,
+    #[debug(skip)]
     pub scale: Vec<f32>,
     pub nb_inputs: usize,
     pub nb_outputs: usize,
@@ -206,6 +212,7 @@ impl LinearLayer {
     /// Names can be empty strings to skip optional fields.
     ///
     /// Upstream C: dnn/parse_lpcnet_weights.c:linear_init
+    #[must_use]
     pub(crate) fn from_weights(
         arrays: &[WeightArray],
         bias_name: &str,
@@ -280,9 +287,11 @@ impl LinearLayer {
 /// Used only by PitchDNN. Weights are always float32.
 ///
 /// Upstream C: dnn/nnet.h:Conv2dLayer
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default, derive_more::Debug)]
 pub struct Conv2dLayer {
+    #[debug(skip)]
     pub bias: Vec<f32>,
+    #[debug(skip)]
     pub float_weights: Vec<f32>,
     pub in_channels: usize,
     pub out_channels: usize,
@@ -359,6 +368,7 @@ impl Conv2dLayer {
     /// Initialize a Conv2dLayer from named weight arrays.
     ///
     /// Upstream C: dnn/parse_lpcnet_weights.c:conv2d_init
+    #[must_use]
     pub(crate) fn from_weights(
         arrays: &[WeightArray],
         bias_name: &str,

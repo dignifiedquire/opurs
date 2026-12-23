@@ -216,12 +216,13 @@ const OSCE_WINDOW: [f32; 320] = [
 /// Feature extraction state.
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEFeatureState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub(crate) struct OsceFeatureState {
     pub numbits_smooth: f32,
     pub pitch_hangover_count: usize,
     pub last_lag: i32,
     pub last_type: i32,
+    #[debug(skip)]
     pub signal_history: [f32; OSCE_FEATURES_MAX_HISTORY],
     pub reset: i32,
 }
@@ -367,9 +368,11 @@ impl Default for OsceFeatureState {
 /// BWE feature extraction state.
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEBWEFeatureState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct OsceBweFeatureState {
+    #[debug(skip)]
     pub signal_history: [f32; OSCE_BWE_HALF_WINDOW_SIZE],
+    #[debug(skip)]
     pub last_spec: [f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
 }
 

@@ -101,6 +101,7 @@ impl RdovaeEnc {
     /// Initialize RDOVAE encoder model from weight arrays.
     ///
     /// Upstream C: dnn/dred_rdovae_enc_data.c:init_rdovaeenc
+    #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
             enc_dense1: LinearLayer::from_weights(
@@ -409,22 +410,33 @@ impl RdovaeEnc {
 /// RDOVAE encoder state.
 ///
 /// Upstream C: dnn/dred_rdovae_enc.h:RDOVAEEncStruct
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct RdovaeEncState {
     pub initialized: bool,
+    #[debug(skip)]
     pub gru1_state: Vec<f32>,
+    #[debug(skip)]
     pub gru2_state: Vec<f32>,
+    #[debug(skip)]
     pub gru3_state: Vec<f32>,
+    #[debug(skip)]
     pub gru4_state: Vec<f32>,
+    #[debug(skip)]
     pub gru5_state: Vec<f32>,
+    #[debug(skip)]
     pub conv1_state: Vec<f32>,
+    #[debug(skip)]
     pub conv2_state: Vec<f32>,
+    #[debug(skip)]
     pub conv3_state: Vec<f32>,
+    #[debug(skip)]
     pub conv4_state: Vec<f32>,
+    #[debug(skip)]
     pub conv5_state: Vec<f32>,
 }
 
 impl RdovaeEncState {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             initialized: false,

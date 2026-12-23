@@ -9,33 +9,16 @@ use crate::dnn::kernels::SparseIndex;
 
 // --- Weight array types ---
 
-#[cfg_attr(
-    not(any(feature = "builtin-weights", feature = "internals")),
-    allow(
-        dead_code,
-        reason = "used by the built-in weights and through `internals`"
-    )
-)]
+#[cfg(any(feature = "builtin-weights", feature = "internals", test))]
 pub const WEIGHT_TYPE_FLOAT: i32 = 0;
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(any(feature = "builtin-weights", feature = "internals", test))]
 pub const WEIGHT_TYPE_INT: i32 = 1;
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(feature = "internals")]
 pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
-#[cfg_attr(
-    not(any(feature = "builtin-weights", feature = "internals")),
-    allow(
-        dead_code,
-        reason = "used by the built-in weights and through `internals`"
-    )
-)]
+#[cfg(any(feature = "builtin-weights", feature = "internals", test))]
 pub const WEIGHT_TYPE_INT8: i32 = 3;
 
+#[cfg(any(feature = "internals", test))]
 pub(crate) const WEIGHT_BLOB_VERSION: i32 = 0;
 pub(crate) const WEIGHT_BLOCK_SIZE: usize = 64;
 
@@ -44,11 +27,16 @@ pub(crate) const WEIGHT_BLOCK_SIZE: usize = 64;
 /// A named array of weight data from a model file.
 ///
 /// Upstream C: dnn/nnet.h:WeightArray
-#[derive(Clone, Debug)]
+#[derive(Clone, derive_more::Debug)]
 pub struct WeightArray {
     pub name: String,
+    #[cfg_attr(
+        not(feature = "internals"),
+        allow(dead_code, reason = "only the blob writer and the generator read it")
+    )]
     pub type_id: i32,
     pub size: usize,
+    #[debug(skip)]
     pub data: Vec<u8>,
 }
 
@@ -58,6 +46,7 @@ fn find_array<'a>(arrays: &'a [WeightArray], name: &str) -> Option<&'a WeightArr
 }
 
 /// Find a named array and verify its size matches.
+#[must_use]
 pub(super) fn find_array_check<'a>(
     arrays: &'a [WeightArray],
     name: &str,
@@ -70,6 +59,7 @@ pub(super) fn find_array_check<'a>(
 /// Find an optional named array and validate size when present.
 ///
 /// Upstream C: dnn/parse_lpcnet_weights.c:opt_array_check
+#[must_use]
 pub(super) fn opt_array_check<'a>(
     arrays: &'a [WeightArray],
     name: &str,
@@ -83,6 +73,7 @@ pub(super) fn opt_array_check<'a>(
 }
 
 /// Helper to interpret raw bytes as a slice of f32.
+#[must_use]
 pub(super) fn bytes_as_f32(data: &[u8]) -> Vec<f32> {
     data.chunks_exact(4)
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
@@ -99,6 +90,7 @@ fn bytes_as_i32(data: &[u8]) -> Vec<i32> {
 /// Validate sparse index stream shape and bounds.
 ///
 /// Upstream C: dnn/parse_lpcnet_weights.c:find_idx_check
+#[must_use]
 pub(super) fn find_idx_check(
     arrays: &[WeightArray],
     name: &str,
@@ -110,6 +102,7 @@ pub(super) fn find_idx_check(
 }
 
 /// Helper to interpret raw bytes as a slice of i8.
+#[must_use]
 pub(super) fn bytes_as_i8(data: &[u8]) -> Vec<i8> {
     data.iter().map(|&b| b as i8).collect()
 }
@@ -117,6 +110,7 @@ pub(super) fn bytes_as_i8(data: &[u8]) -> Vec<i8> {
 /// Parse a binary weight blob into named arrays.
 ///
 /// Upstream C: dnn/parse_lpcnet_weights.c:parse_weights
+#[must_use]
 pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
     let mut arrays = Vec::new();
     let mut pos = 0;
@@ -183,10 +177,8 @@ pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
 /// header followed by the data padded to a 64-byte boundary.
 ///
 /// Upstream C: dnn/write_lpcnet_weights.c:write_weights
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(any(feature = "internals", test))]
+#[must_use]
 pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
     let mut out = Vec::new();
     for array in arrays {
@@ -215,11 +207,8 @@ pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
 /// The returned arrays can be passed to `load_model()` on any DNN model struct.
 ///
 /// Requires the `builtin-weights` feature.
-#[cfg(feature = "builtin-weights")]
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(all(feature = "builtin-weights", feature = "internals"))]
+#[must_use]
 pub fn builtin_weights() -> Vec<WeightArray> {
     let mut arrays = Vec::new();
     arrays.extend(super::pitchdnn_data::pitchdnn_arrays());
@@ -304,6 +293,11 @@ mod tests {
         assert_eq!(blob.len(), 128);
         let parsed = parse_weights(&blob).unwrap();
         assert_eq!(parsed[0].data, vec![1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn parse_weights_rejects_a_truncated_header() {
+        assert!(parse_weights(&[0, 1, 2, 3]).is_none());
     }
 
     #[test]

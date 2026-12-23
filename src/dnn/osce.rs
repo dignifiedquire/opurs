@@ -22,7 +22,7 @@ use crate::{
             lace::{LACE_SCRATCH_SIZE, Lace, LaceState},
             nolace::{NOLACE_SCRATCH_SIZE, NoLace, NoLaceState},
         },
-        weights::{WeightArray, parse_weights},
+        weights::WeightArray,
     },
     silk::structs::{silk_decoder_control, silk_decoder_state},
 };
@@ -60,7 +60,7 @@ pub(crate) const OSCE_SCRATCH_SIZE: usize = if LACE_SCRATCH_SIZE > NOLACE_SCRATC
 /// Combined SILK OSCE-BWE state (features + runtime state).
 ///
 /// Upstream C: silk/structs.h:silk_OSCE_BWE_struct
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct OsceBweState {
     pub features: OsceBweFeatureState,
     pub state: BbweNetState,
@@ -89,11 +89,14 @@ impl OsceBweState {
 /// Top-level OSCE model container.
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEModel
-#[derive(Clone, Default)]
+#[derive(Clone, Default, derive_more::Debug)]
 pub struct OsceModel {
     pub loaded: bool,
+    #[debug(skip)]
     pub lace: Option<Arc<Lace>>,
+    #[debug(skip)]
     pub nolace: Option<Arc<NoLace>>,
+    #[debug(skip)]
     pub bbwenet: Option<Arc<BbweNet>>,
 }
 
@@ -117,31 +120,6 @@ impl OsceModel {
         self.bbwenet = BbweNet::builtin();
         self.loaded = self.lace.is_some() && self.nolace.is_some() && self.bbwenet.is_some();
         self.loaded
-    }
-
-    /// Load OSCE models from binary weight blob.
-    ///
-    /// Upstream C: dnn/osce.c:osce_load_models
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn load_blob(&mut self, data: &[u8]) -> bool {
-        if data.is_empty() {
-            #[cfg(feature = "builtin-weights")]
-            {
-                return self.load_builtin();
-            }
-            #[cfg(not(feature = "builtin-weights"))]
-            {
-                return false;
-            }
-        }
-
-        match parse_weights(data) {
-            Some(arrays) => self.load_model(&arrays),
-            None => false,
-        }
     }
 
     /// Enhance one decoded SILK frame using OSCE (LACE or NoLACE).
@@ -349,7 +327,7 @@ impl OsceModel {
 /// Combined OSCE state (features + method-specific runtime state).
 ///
 /// Upstream C: silk/structs.h:silk_OSCE_struct
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct OsceState {
     pub features: OsceFeatureState,
     pub lace_state: LaceState,

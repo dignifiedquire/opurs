@@ -73,7 +73,7 @@ pub(super) const LACE_SCRATCH_SIZE: usize =
 /// LACE model layers.
 ///
 /// Upstream C: dnn/lace_data.h:LACELayers
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct LaceLayers {
     pub pitch_embedding: LinearLayer,
     pub fnet_conv1: LinearLayer,
@@ -94,9 +94,10 @@ pub struct LaceLayers {
 /// LACE model (layers + overlap window).
 ///
 /// Upstream C: dnn/osce_structs.h:LACE
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct Lace {
     pub layers: LaceLayers,
+    #[debug(skip)]
     pub window: Vec<f32>,
 }
 
@@ -104,6 +105,7 @@ impl Lace {
     /// Initialize LACE model from weight arrays.
     ///
     /// Upstream C: dnn/lace_data.c:init_lacelayers
+    #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         let layers = LaceLayers {
             pitch_embedding: LinearLayer::from_weights(
@@ -293,9 +295,11 @@ impl Lace {
 /// LACE runtime state.
 ///
 /// Upstream C: dnn/osce_structs.h:LACEState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub(crate) struct LaceState {
+    #[debug(skip)]
     pub feature_net_conv2_state: [f32; 384],
+    #[debug(skip)]
     pub feature_net_gru_state: [f32; LACE_COND_DIM],
     pub cf1_state: AdaCombState,
     pub cf2_state: AdaCombState,

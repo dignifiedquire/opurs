@@ -5,9 +5,8 @@
 #![cfg(all(feature = "dnn", feature = "builtin-weights"))]
 
 use opurs::internals::{
-    Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, FeatureExtractor, NB_FEATURES,
-    NB_XCORR_FEATURES, PitchDnn, PitchDnnState, PlcModel, PlcState, WeightArray, builtin_weights,
-    write_weights,
+    Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, NB_FEATURES, PitchDnn, PlcModel,
+    PlcState, WeightArray, builtin_weights, write_weights,
 };
 
 fn get_weights() -> Vec<WeightArray> {
@@ -24,69 +23,10 @@ fn pitchdnn_model_loads() {
 }
 
 #[test]
-fn pitchdnn_blob_loader_matches_array_init() {
-    let arrays = get_weights();
-    let blob = write_weights(&arrays);
-
-    let mut from_arrays = PitchDnnState::new();
-    assert!(from_arrays.load_model(&arrays));
-
-    let mut from_blob = PitchDnnState::new();
-    assert!(from_blob.load_blob(&blob));
-
-    let if_features = vec![0.01f32; 88];
-    let xcorr_features = vec![0.02f32; NB_XCORR_FEATURES];
-    let out_arrays = from_arrays.estimate_pitch(&if_features, &xcorr_features, Arch::default());
-    let out_blob = from_blob.estimate_pitch(&if_features, &xcorr_features, Arch::default());
-    assert!((out_arrays - out_blob).abs() < 1e-6);
-}
-
-#[test]
-fn pitchdnn_blob_loader_rejects_invalid_blob() {
-    let mut st = PitchDnnState::new();
-    assert!(!st.load_blob(&[0x00, 0x01, 0x02, 0x03]));
-}
-
-#[test]
 fn fargan_model_loads() {
     let arrays = get_weights();
     let mut state = FarganState::new();
     assert!(state.load_model(&arrays), "FARGAN model failed to load");
-}
-
-#[test]
-fn fargan_blob_loader_matches_array_init() {
-    let arrays = get_weights();
-    let blob = write_weights(&arrays);
-
-    let mut from_arrays = FarganState::new();
-    assert!(from_arrays.load_model(&arrays));
-
-    let mut from_blob = FarganState::new();
-    assert!(from_blob.load_blob(&blob));
-
-    let mut pcm0 = vec![0.0f32; FARGAN_CONT_SAMPLES];
-    for (i, sample) in pcm0.iter_mut().enumerate() {
-        *sample = ((i as f32) * 0.013).sin() * 0.03;
-    }
-    let mut cont_features = vec![0.0f32; 5 * NB_FEATURES];
-    for (i, feature) in cont_features.iter_mut().enumerate() {
-        *feature = ((i as f32) * 0.021).cos() * 0.05;
-    }
-    let mut features = vec![0.0f32; NB_FEATURES];
-    for (i, feature) in features.iter_mut().enumerate() {
-        *feature = ((i as f32) * 0.017).sin() * 0.04;
-    }
-
-    let arch = Arch::default();
-    from_arrays.continue_from(&pcm0, &cont_features, arch);
-    from_blob.continue_from(&pcm0, &cont_features, arch);
-
-    let mut out_arrays = vec![0i16; FARGAN_FRAME_SIZE];
-    let mut out_blob = vec![0i16; FARGAN_FRAME_SIZE];
-    from_arrays.synthesize_i16(&mut out_arrays, &features, arch);
-    from_blob.synthesize_i16(&mut out_blob, &features, arch);
-    assert_eq!(out_arrays, out_blob);
 }
 
 #[test]
@@ -121,12 +61,6 @@ fn fargan_new_matches_builtin_init_entrypoint() {
 }
 
 #[test]
-fn fargan_blob_loader_rejects_invalid_blob() {
-    let mut st = FarganState::new();
-    assert!(!st.load_blob(&[0x00, 0x01, 0x02, 0x03]));
-}
-
-#[test]
 fn plcmodel_loads() {
     let arrays = get_weights();
     let model = PlcModel::from_weights(&arrays);
@@ -155,27 +89,6 @@ fn lpcnet_plc_load_rejects_partial_weights() {
         !plc.loaded,
         "PlcState.loaded should remain false on partial load"
     );
-}
-
-#[test]
-fn lpcnet_blob_loaders_match_array_init() {
-    let arrays = get_weights();
-    let blob = write_weights(&arrays);
-
-    let mut enc_from_arrays = FeatureExtractor::new();
-    assert!(enc_from_arrays.load_model(&arrays));
-
-    let mut enc_from_blob = FeatureExtractor::new();
-    assert!(enc_from_blob.load_blob(&blob));
-
-    let mut plc_from_arrays = PlcState::new();
-    assert!(plc_from_arrays.load_model(&arrays));
-
-    let mut plc_from_blob = PlcState::new();
-    assert!(plc_from_blob.load_blob(&blob));
-
-    assert!(plc_from_arrays.loaded);
-    assert!(plc_from_blob.loaded);
 }
 
 #[cfg(feature = "dred")]
@@ -317,23 +230,6 @@ mod osce_tests {
             "BBWENet should be absent when its weights are removed"
         );
     }
-
-    #[test]
-    fn osce_model_blob_loader_matches_array_init() {
-        let arrays = get_weights();
-        let blob = write_weights(&arrays);
-
-        let mut from_arrays = OsceModel::default();
-        assert!(from_arrays.load_model(&arrays));
-
-        let mut from_blob = OsceModel::default();
-        assert!(from_blob.load_blob(&blob));
-
-        assert_eq!(from_arrays.loaded, from_blob.loaded);
-        assert_eq!(from_arrays.lace.is_some(), from_blob.lace.is_some());
-        assert_eq!(from_arrays.nolace.is_some(), from_blob.nolace.is_some());
-        assert_eq!(from_arrays.bbwenet.is_some(), from_blob.bbwenet.is_some());
-    }
 }
 
 // ---- Encoder/Decoder integration ----
@@ -371,4 +267,45 @@ fn decoder_load_dnn_weights() {
         dec.load_dnn_weights().is_ok(),
         "Decoder DNN weight load failed"
     );
+}
+
+#[test]
+fn decoder_conceals_the_same_with_the_built_in_weights_from_a_blob() {
+    let rate = opurs::SampleRate::Hz16000;
+    let mono = opurs::Channels::Mono;
+    let mut encoder = opurs::Encoder::new(rate, mono, opurs::Application::Voip).unwrap();
+    let packets: Vec<Vec<u8>> = (0..8)
+        .map(|frame| {
+            let tone: Vec<i16> = (frame * 320..(frame + 1) * 320)
+                .map(|i| ((i as f32 * 0.1).sin() * 8000.0) as i16)
+                .collect();
+            let mut packet = vec![0; 1500];
+            let len = encoder.encode(&tone, &mut packet).unwrap();
+            packet.truncate(len);
+            packet
+        })
+        .collect();
+    let play = |mut decoder: opurs::Decoder| {
+        decoder.set_complexity(opurs::Complexity::try_from(7).unwrap());
+        let mut played = Vec::new();
+        for (frame, packet) in packets.iter().enumerate() {
+            let input = if frame == 5 {
+                opurs::Input::Lost
+            } else {
+                opurs::Input::Packet(packet)
+            };
+            let mut pcm = [0i16; 320];
+            decoder.decode(input, &mut pcm).unwrap();
+            played.extend(pcm);
+        }
+        played
+    };
+
+    let built_in = opurs::Decoder::new(rate, mono).unwrap();
+    let mut from_blob = opurs::Decoder::new(rate, mono).unwrap();
+    from_blob
+        .set_dnn_blob(&write_weights(&get_weights()))
+        .unwrap();
+
+    assert_eq!(play(from_blob), play(built_in));
 }

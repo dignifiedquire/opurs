@@ -17,7 +17,7 @@ use crate::{
         features::{FeatureExtractor, NB_TOTAL_FEATURES},
         layers::{ACTIVATION_LINEAR, ACTIVATION_TANH, LinearLayer, compute_gru},
         spectrum::{FRAME_SIZE, NB_BANDS, NB_FEATURES, burg_cepstral_analysis},
-        weights::{WeightArray, parse_weights},
+        weights::WeightArray,
     },
 };
 
@@ -50,6 +50,7 @@ impl PlcModel {
     /// Initialize PLC model from weight arrays.
     ///
     /// Upstream C: dnn/plc_data.c:init_plcmodel
+    #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
             plc_dense_in: LinearLayer::from_weights(
@@ -142,9 +143,11 @@ impl PlcModel {
 /// GRU states of the PLC model.
 ///
 /// Upstream C: dnn/lpcnet_private.h:PLCNetState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 struct PlcModelState {
+    #[debug(skip)]
     gru1_state: [f32; PLC_GRU1_STATE_SIZE],
+    #[debug(skip)]
     gru2_state: [f32; PLC_GRU2_STATE_SIZE],
 }
 
@@ -162,14 +165,16 @@ impl PlcModelState {
 /// LPCNet PLC state: combines encoder, FARGAN, and PLC model.
 ///
 /// Upstream C: dnn/lpcnet_private.h:LPCNetPLCState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct PlcState {
+    #[debug(skip)]
     pub model: Arc<PlcModel>,
     pub fargan: FarganState,
     pub enc: FeatureExtractor,
     pub loaded: bool,
 
     // Fields that get reset (LPCNET_PLC_RESET_START)
+    #[debug(skip)]
     pub fec: Vec<Vec<f32>>,
     pub analysis_gap: bool,
     pub fec_read_pos: usize,
@@ -177,9 +182,12 @@ pub struct PlcState {
     pub fec_skip: usize,
     pub analysis_pos: usize,
     pub predict_pos: usize,
+    #[debug(skip)]
     pub pcm: Vec<f32>,
     pub blend: i32,
+    #[debug(skip)]
     pub features: Vec<f32>,
+    #[debug(skip)]
     pub cont_features: Vec<f32>,
     pub loss_count: i32,
     plc_net: PlcModelState,
@@ -187,6 +195,7 @@ pub struct PlcState {
 }
 
 impl PlcState {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             model: Arc::default(),
@@ -270,20 +279,6 @@ impl PlcState {
         self.fargan.reset();
         self.loaded = true;
         true
-    }
-
-    /// Load model from binary weight blob.
-    ///
-    /// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn load_blob(&mut self, data: &[u8]) -> bool {
-        match parse_weights(data) {
-            Some(arrays) => self.load_model(&arrays),
-            None => false,
-        }
     }
 
     /// Add FEC features to the PLC state.

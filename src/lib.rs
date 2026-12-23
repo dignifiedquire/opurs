@@ -69,16 +69,6 @@ mod silk;
 mod test_rng;
 
 #[cfg(feature = "deep-plc")]
-#[allow(clippy::upper_case_acronyms, reason = "the types mirror C's")]
-#[allow(
-    clippy::cast_lossless,
-    clippy::must_use_candidate,
-    clippy::return_self_not_must_use,
-    missing_copy_implementations,
-    missing_debug_implementations,
-    unnameable_types,
-    reason = "the DNN code does not follow these lints yet"
-)]
 mod dnn;
 
 mod arch;

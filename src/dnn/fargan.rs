@@ -13,7 +13,7 @@ use super::{
     layers::*,
     pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD},
     spectrum::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS, NB_FEATURES},
-    weights::{WeightArray, parse_weights},
+    weights::WeightArray,
 };
 use crate::arch::Arch;
 #[cfg(feature = "builtin-weights")]
@@ -87,6 +87,7 @@ impl Fargan {
     /// Initialize FARGAN model from weight arrays.
     ///
     /// Upstream C: dnn/fargan_data.c:init_fargan
+    #[must_use]
     pub(crate) fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
             cond_net_pembed: LinearLayer::from_weights(
@@ -347,23 +348,32 @@ impl Fargan {
 /// FARGAN synthesizer state.
 ///
 /// Upstream C: dnn/fargan.h:FARGANState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct FarganState {
+    #[debug(skip)]
     pub model: Arc<Fargan>,
     pub cont_initialized: bool,
     pub deemph_mem: f32,
+    #[debug(skip)]
     pub pitch_buf: Vec<f32>,
+    #[debug(skip)]
     pub cond_conv1_state: Vec<f32>,
+    #[debug(skip)]
     pub fwc0_mem: Vec<f32>,
+    #[debug(skip)]
     pub gru1_state: Vec<f32>,
+    #[debug(skip)]
     pub gru2_state: Vec<f32>,
+    #[debug(skip)]
     pub gru3_state: Vec<f32>,
     pub last_period: i32,
     /// Scratch for the skip connections.
+    #[debug(skip)]
     skip_cat: Vec<f32>,
 }
 
 impl FarganState {
+    #[must_use]
     pub fn new() -> Self {
         let mut st = Self {
             model: Arc::default(),
@@ -415,20 +425,6 @@ impl FarganState {
             }
             None => false,
         }
-    }
-
-    /// Initialize from a serialized DNN weight blob in one call.
-    ///
-    /// Upstream C: dnn/fargan.c:fargan_load_model
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn load_blob(&mut self, data: &[u8]) -> bool {
-        let Some(arrays) = parse_weights(data) else {
-            return false;
-        };
-        self.load_model(&arrays)
     }
 
     /// Reset state without reloading model.

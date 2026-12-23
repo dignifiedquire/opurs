@@ -32,9 +32,11 @@ macro_rules! kernel_index {
 }
 
 /// Upstream C: dnn/nndsp.h:AdaConvState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct AdaConvState {
+    #[debug(skip)]
     pub history: [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
+    #[debug(skip)]
     pub last_kernel:
         [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS],
 }
@@ -167,9 +169,11 @@ impl Default for AdaConvState {
 }
 
 /// Upstream C: dnn/nndsp.h:AdaCombState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct AdaCombState {
+    #[debug(skip)]
     pub history: [f32; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
+    #[debug(skip)]
     pub last_kernel: [f32; ADACOMB_MAX_KERNEL_SIZE],
     pub last_global_gain: f32,
     pub last_pitch_lag: i32,
@@ -299,11 +303,15 @@ impl Default for AdaCombState {
 }
 
 /// Upstream C: dnn/nndsp.h:AdaShapeState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct AdaShapeState {
+    #[debug(skip)]
     pub conv_alpha1f_state: [f32; ADASHAPE_MAX_INPUT_DIM],
+    #[debug(skip)]
     pub conv_alpha1t_state: [f32; ADASHAPE_MAX_INPUT_DIM],
+    #[debug(skip)]
     pub conv_alpha2_state: [f32; ADASHAPE_MAX_FRAME_SIZE],
+    #[debug(skip)]
     pub interpolate_state: [f32; 1],
 }
 

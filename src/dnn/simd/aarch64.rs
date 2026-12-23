@@ -146,18 +146,10 @@ fn sigmoid4_approx(x: float32x4_t) -> float32x4_t {
 /// Scalar exp via NEON `exp4_approx`.
 /// Port of `vec_neon.h:lpcnet_exp` (NEON override).
 #[target_feature(enable = "neon")]
+#[must_use]
 pub(super) fn exp_approx_neon(x: f32) -> f32 {
     let xv = vdupq_n_f32(x);
     let yv = exp4_approx(xv);
-    vgetq_lane_f32(yv, 0)
-}
-
-/// Scalar tanh_approx via NEON tanh4_approx.
-/// Port of `vec_neon.h:tanh_approx` (NEON override).
-#[target_feature(enable = "neon")]
-pub(super) fn tanh_approx_neon(x: f32) -> f32 {
-    let xv = vdupq_n_f32(x);
-    let yv = tanh4_approx(xv);
     vgetq_lane_f32(yv, 0)
 }
 

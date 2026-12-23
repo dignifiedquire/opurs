@@ -18,7 +18,7 @@ use crate::{
             FRAME_SIZE, FREQ_SIZE, LPC_ORDER, NB_BANDS, OVERLAP_SIZE, PREEMPHASIS, WINDOW_SIZE,
             apply_window, compute_band_energy, dct, forward_transform, lpc_from_cepstrum,
         },
-        weights::{WeightArray, parse_weights},
+        weights::WeightArray,
     },
 };
 
@@ -40,25 +40,36 @@ const TRAINING_OFFSET: usize = 80 * TRAINING_OFFSET_5MS;
 /// LPCNet encoder state for feature extraction.
 ///
 /// Upstream C: dnn/lpcnet_private.h:LPCNetEncState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct FeatureExtractor {
     pub pitchdnn: PitchDnnState,
+    #[debug(skip)]
     pub analysis_mem: Vec<f32>,
     pub mem_preemph: f32,
+    #[debug(skip)]
     prev_if: Vec<KissFftCpx>,
+    #[debug(skip)]
     if_features: Vec<f32>,
+    #[debug(skip)]
     xcorr_features: Vec<f32>,
     pub dnn_pitch: f32,
+    #[debug(skip)]
     pitch_mem: Vec<f32>,
     pitch_filt: f32,
+    #[debug(skip)]
     exc_buf: Vec<f32>,
+    #[debug(skip)]
     lp_buf: Vec<f32>,
+    #[debug(skip)]
     lp_mem: [f32; 2],
+    #[debug(skip)]
     pub lpc: Vec<f32>,
+    #[debug(skip)]
     pub features: Vec<f32>,
 }
 
 impl FeatureExtractor {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             pitchdnn: PitchDnnState::new(),
@@ -96,20 +107,6 @@ impl FeatureExtractor {
     /// Load model weights.
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         self.pitchdnn.load_model(arrays)
-    }
-
-    /// Load model from binary weight blob.
-    ///
-    /// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn load_blob(&mut self, data: &[u8]) -> bool {
-        match parse_weights(data) {
-            Some(arrays) => self.load_model(&arrays),
-            None => false,
-        }
     }
 
     /// Compute spectral features from input, FFT, and band energy.

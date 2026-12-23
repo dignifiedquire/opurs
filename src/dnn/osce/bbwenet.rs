@@ -85,9 +85,11 @@ pub(crate) const BBWENET_AF3_OUT_CHANNELS: usize = 1;
 /// Resampler state for 2x upsampling and 3:2 interpolation.
 ///
 /// Upstream C: dnn/osce_structs.h:resamp_state
-#[derive(Clone)]
+#[derive(Clone, Copy, derive_more::Debug)]
 pub struct UpsamplerState {
+    #[debug(skip)]
     pub upsamp_buffer: [[f32; 3]; 2],
+    #[debug(skip)]
     pub interpol_buffer: [f32; 8],
 }
 
@@ -216,7 +218,7 @@ impl Default for UpsamplerState {
 /// BBWENet model layers.
 ///
 /// Upstream C: dnn/osce_structs.h:BBWENETLayers
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct BbweNetLayers {
     pub fnet_conv1: LinearLayer,
     pub fnet_conv2: LinearLayer,
@@ -240,11 +242,15 @@ pub struct BbweNetLayers {
 /// BBWENet runtime state.
 ///
 /// Upstream C: dnn/osce_structs.h:BBWENetState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct BbweNetState {
+    #[debug(skip)]
     pub feature_net_conv1_state: [f32; BBWENET_FNET_CONV1_STATE_SIZE],
+    #[debug(skip)]
     pub feature_net_conv2_state: [f32; BBWENET_FNET_CONV2_STATE_SIZE],
+    #[debug(skip)]
     pub feature_net_gru_state: [f32; BBWENET_FNET_GRU_STATE_SIZE],
+    #[debug(skip)]
     pub output_buffer: [i16; OSCE_BWE_OUTPUT_DELAY],
     pub af1_state: AdaConvState,
     pub af2_state: AdaConvState,
@@ -596,11 +602,14 @@ impl Default for BbweNetState {
 /// BBWENet model (layers + overlap windows at 16/32/48 kHz).
 ///
 /// Upstream C: dnn/osce_structs.h:BBWENet
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct BbweNet {
     pub layers: BbweNetLayers,
+    #[debug(skip)]
     pub window16: Vec<f32>,
+    #[debug(skip)]
     pub window32: Vec<f32>,
+    #[debug(skip)]
     pub window48: Vec<f32>,
 }
 
@@ -608,6 +617,7 @@ impl BbweNet {
     /// Initialize BBWENet model from weight arrays.
     ///
     /// Upstream C: dnn/osce.c:init_bbwenet
+    #[must_use]
     pub(crate) fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         let layers = BbweNetLayers {
             fnet_conv1: LinearLayer::from_weights(

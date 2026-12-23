@@ -33,8 +33,9 @@ const MAX_DOWNMIX_BUFFER: usize = 960 * 2;
 /// Full DRED encoder state.
 ///
 /// Upstream C: dnn/dred_encoder.h:DREDEnc
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct DredEncoder {
+    #[debug(skip)]
     pub model: Arc<RdovaeEnc>,
     pub lpcnet_enc_state: FeatureExtractor,
     pub rdovae_enc: RdovaeEncState,
@@ -43,18 +44,23 @@ pub struct DredEncoder {
     pub channels: i32,
 
     // Fields that get reset (DREDENC_RESET_START)
+    #[debug(skip)]
     pub input_buffer: Vec<f32>,
     pub input_buffer_fill: usize,
     pub dred_offset: i32,
     pub latent_offset: usize,
     pub last_extra_dred_offset: i32,
+    #[debug(skip)]
     pub latents_buffer: Vec<f32>,
     pub latents_buffer_fill: usize,
+    #[debug(skip)]
     pub state_buffer: Vec<f32>,
+    #[debug(skip)]
     pub resample_mem: Vec<f32>,
 }
 
 impl DredEncoder {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             model: Arc::default(),
