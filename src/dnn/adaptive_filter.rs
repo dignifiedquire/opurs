@@ -6,7 +6,7 @@ use std::{f64::consts::PI, hint, slice};
 
 use crate::{
     arch::Arch,
-    celt::{math::celt_log, pitch::celt_pitch_xcorr},
+    celt::{math::log, pitch::pitch_xcorr},
     dnn::layers::*,
 };
 
@@ -116,14 +116,14 @@ impl AdaConvState {
 
                 // C pads the kernels with zeros to ADACONV_MAX_KERNEL_SIZE. For finite input that
                 // gives the same output.
-                celt_pitch_xcorr(
+                pitch_xcorr(
                     &self.last_kernel[taps.clone()],
                     input,
                     &mut channel_buffer0[..overlap_size],
                     kernel_size,
                     arch,
                 );
-                celt_pitch_xcorr(
+                pitch_xcorr(
                     &kernel_buffer[taps],
                     input,
                     &mut channel_buffer1[..frame_size],
@@ -234,7 +234,7 @@ impl AdaCombState {
         // Xcorr with last kernel (for overlap)
         let last_lag = self.last_pitch_lag as usize;
         let xcorr_start_last = p_offset - left_padding - last_lag;
-        celt_pitch_xcorr(
+        pitch_xcorr(
             &last_kernel[..ADACOMB_MAX_KERNEL_SIZE],
             &input_buffer[xcorr_start_last..],
             &mut output_buffer_last[..overlap_size],
@@ -244,7 +244,7 @@ impl AdaCombState {
 
         // Xcorr with new kernel (full frame)
         let xcorr_start = p_offset - left_padding - pitch_lag as usize;
-        celt_pitch_xcorr(
+        pitch_xcorr(
             &kernel[..ADACOMB_MAX_KERNEL_SIZE],
             &input_buffer[xcorr_start..],
             output_buffer,
@@ -344,7 +344,7 @@ impl AdaShapeState {
             for k in 0..avg_pool_k {
                 *tenv_i += x[i * avg_pool_k + k].abs();
             }
-            *tenv_i = celt_log(*tenv_i * f + TENV_EPSILON);
+            *tenv_i = log(*tenv_i * f + TENV_EPSILON);
             mean += *tenv_i;
         }
         mean /= tenv_size as f32;

@@ -3,7 +3,7 @@
 mod test_common;
 
 use libopus_sys::op_pvq_search_sse2;
-use opurs::internals::{op_pvq_search, opus_select_arch};
+use opurs::internals::{opus_select_arch, pvq_search};
 use rand_core::Rng;
 use test_common::TestRng;
 
@@ -28,7 +28,7 @@ fn pvq_sse2_matches_c() {
                 // values of `x_c`, and it rounds the `n` entries of `iy_c` it writes up to a
                 // multiple of 4, which the 4 spare entries cover.
                 unsafe { op_pvq_search_sse2(x_c.as_mut_ptr(), iy_c.as_mut_ptr(), k, n as i32, 2) };
-            let yy_r = op_pvq_search(
+            let yy_r = pvq_search(
                 &mut x_r,
                 &mut iy_r,
                 k,

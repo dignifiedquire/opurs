@@ -31,10 +31,11 @@ use crate::enums::OsceBwe;
 use crate::opus::extensions::ExtensionRef;
 use crate::{
     arch::opus_select_arch,
+    celt,
     celt::{
-        decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
-        float_cast::{celt_float2int16, float2int},
-        math::celt_exp2,
+        decoder::{celt_decode_with_ec, celt_decoder_init},
+        float_cast::{float2int, float2int16_slice},
+        math::exp2,
         range_coder::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint, ec_tell},
     },
     enums::{Bandwidth, Channels, Complexity, Extensions, Mode, PhaseInversion, SampleRate},
@@ -120,7 +121,7 @@ pub(crate) enum Clip {
 /// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
     #[debug(skip)]
-    pub(crate) celt_dec: OpusCustomDecoder,
+    pub(crate) celt_dec: celt::Decoder,
     #[debug(skip)]
     pub(crate) silk_dec: silk::Decoder,
     pub(crate) channels: Channels,
@@ -249,7 +250,7 @@ impl Decoder {
                     0,
                 )
             },
-            |out, ret| celt_float2int16(out, pcm, (ret * channels) as usize, arch),
+            |out, ret| float2int16_slice(out, pcm, (ret * channels) as usize, arch),
         )
     }
 
@@ -1243,7 +1244,7 @@ fn opus_decode_frame(
         }
     }
     if st.decode_gain != 0 {
-        let gain: f32 = celt_exp2(6.488_141e-4_f32 * st.decode_gain as f32);
+        let gain: f32 = exp2(6.488_141e-4_f32 * st.decode_gain as f32);
         i = 0;
         while i < frame_size * channels {
             pcm[i as usize] *= gain;
@@ -1699,7 +1700,7 @@ mod tests {
     use crate::dnn::dred::config::DRED_MAX_LATENTS;
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::write_weights};
-    use crate::{Application, Bitrate, Encoder, celt::math::celt_lcg_rand};
+    use crate::{Application, Bitrate, Encoder, celt::math::lcg_rand};
 
     #[test]
     fn decoder_is_send_and_sync() {
@@ -1749,7 +1750,7 @@ mod tests {
                 enc.set_bitrate(Bitrate::try_from(bitrate).expect("bitrate"));
                 let input: Vec<f32> = (0..frame_size * coded as usize)
                     .map(|_| {
-                        seed = celt_lcg_rand(seed);
+                        seed = lcg_rand(seed);
                         seed as i32 as f32 / 2.0f32.powi(33)
                     })
                     .collect();

@@ -873,7 +873,7 @@ const DELAY_SAMPLES: usize = 8;
 ///
 /// Upstream C: dnn/osce.c:apply_valin_activation
 fn apply_valin_activation(x: &mut [f32]) {
-    use crate::celt::math::{celt_cos_norm2, celt_log};
+    use crate::celt::math::{cos_norm2, log};
 
     let len = x.len();
     debug_assert!(len <= 2 * BBWENET_TDSHAPE2_FRAME_SIZE);
@@ -884,11 +884,11 @@ fn apply_valin_activation(x: &mut [f32]) {
         *y_i = x_i.abs() + 1e-6;
     }
     for y_i in y.iter_mut().take(len) {
-        *y_i = celt_log(*y_i);
+        *y_i = log(*y_i);
     }
     for (x_i, &y_i) in x.iter_mut().zip(y.iter()).take(len) {
         // Upstream's `celt_sin` forms its argument in double, because `PI` is a double.
         let arg = (0.5 * PI * f64::from(y_i) - 1.0) as f32;
-        *x_i *= celt_cos_norm2(arg);
+        *x_i *= cos_norm2(arg);
     }
 }

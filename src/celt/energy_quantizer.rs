@@ -5,14 +5,15 @@
 use crate::celt::{
     allocation::MAX_FINE_BITS,
     laplace::{ec_laplace_decode, ec_laplace_encode},
-    math::celt_log2,
-    mode::OpusCustomMode,
+    math::log2,
+    mode::CustomMode,
     range_coder::{
         EcDec, EcEnc, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_enc_bit_logp, ec_enc_bits,
         ec_enc_icdf, ec_tell, ec_tell_frac,
     },
 };
 
+/// Upstream C: celt/quant_bands.c:eMeans
 pub(crate) const E_MEANS: [f32; 25] = [
     6.437_5_f32,
     6.25_f32,
@@ -41,6 +42,7 @@ pub(crate) const E_MEANS: [f32; 25] = [
     3.75_f32,
 ];
 
+/// Upstream C: celt/quant_bands.c:pred_coef
 const PRED_COEF: [f32; 4] = [
     (29440_f64 / 32768.0f64) as f32,
     (26112_f64 / 32768.0f64) as f32,
@@ -48,6 +50,7 @@ const PRED_COEF: [f32; 4] = [
     (16384_f64 / 32768.0f64) as f32,
 ];
 
+/// Upstream C: celt/quant_bands.c:beta_coef
 const BETA_COEF: [f32; 4] = [
     (30147_f64 / 32768.0f64) as f32,
     (22282_f64 / 32768.0f64) as f32,
@@ -55,8 +58,10 @@ const BETA_COEF: [f32; 4] = [
     (6554_f64 / 32768.0f64) as f32,
 ];
 
+/// Upstream C: celt/quant_bands.c:beta_intra
 const BETA_INTRA: f32 = (4915_f64 / 32768.0f64) as f32;
 
+/// Upstream C: celt/quant_bands.c:e_prob_model
 pub const E_PROB_MODEL: [[[u8; 42]; 2]; 4] = [
     [
         [
@@ -108,11 +113,12 @@ pub const E_PROB_MODEL: [[[u8; 42]; 2]; 4] = [
     ],
 ];
 
+/// Upstream C: celt/quant_bands.c:small_energy_icdf
 const SMALL_ENERGY_ICDF: [u8; 3] = [2, 1, 0];
 
 /// Upstream C: celt/quant_bands.c:loss_distortion
 fn loss_distortion(
-    e_bands: &[f32],
+    ebands: &[f32],
     old_ebands: &[f32],
     start: i32,
     end: i32,
@@ -123,7 +129,7 @@ fn loss_distortion(
     let mut ch = 0;
     loop {
         for i in start..end {
-            let d = e_bands[(i + ch * len) as usize] - old_ebands[(i + ch * len) as usize];
+            let d = ebands[(i + ch * len) as usize] - old_ebands[(i + ch * len) as usize];
             dist += d * d;
         }
         ch += 1;
@@ -137,10 +143,10 @@ fn loss_distortion(
 /// Upstream C: celt/quant_bands.c:quant_coarse_energy_impl
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn quant_coarse_energy_impl(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
-    e_bands: &[f32],
+    ebands: &[f32],
     old_ebands: &mut [f32],
     budget: i32,
     mut tell: i32,
@@ -171,7 +177,7 @@ fn quant_coarse_energy_impl(
     for i in start..end {
         let mut ch = 0;
         loop {
-            let x = e_bands[(i + ch * nb_ebands) as usize];
+            let x = ebands[(i + ch * nb_ebands) as usize];
             let old_e = (-9.0f32).max(old_ebands[(i + ch * nb_ebands) as usize]);
             let f = x - coef * old_e - prev[ch as usize];
             let mut qi = (0.5f32 + f).floor() as i32;
@@ -231,11 +237,11 @@ fn quant_coarse_energy_impl(
 /// Upstream C: celt/quant_bands.c:quant_coarse_energy
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn quant_coarse_energy(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     eff_end: i32,
-    e_bands: &[f32],
+    ebands: &[f32],
     old_ebands: &mut [f32],
     budget: u32,
     error: &mut [f32],
@@ -261,7 +267,7 @@ pub(crate) fn quant_coarse_energy(
                 && nb_available_bytes > (end - start) * c,
     );
     let intra_bias = (budget as f32 * *delayed_intra * loss_rate as f32 / (c * 512) as f32) as i32;
-    let new_distortion = loss_distortion(e_bands, old_ebands, start, eff_end, nb_ebands, c);
+    let new_distortion = loss_distortion(ebands, old_ebands, start, eff_end, nb_ebands, c);
     let tell = ec_tell(enc) as u32;
     if tell.wrapping_add(3) > budget {
         intra = 0;
@@ -287,7 +293,7 @@ pub(crate) fn quant_coarse_energy(
             m,
             start,
             end,
-            e_bands,
+            ebands,
             &mut old_ebands_intra,
             budget as i32,
             tell as i32,
@@ -323,7 +329,7 @@ pub(crate) fn quant_coarse_energy(
             m,
             start,
             end,
-            e_bands,
+            ebands,
             old_ebands,
             budget as i32,
             tell as i32,
@@ -361,7 +367,7 @@ pub(crate) fn quant_coarse_energy(
 
 /// Upstream C: celt/quant_bands.c:quant_fine_energy
 pub(crate) fn quant_fine_energy(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -413,7 +419,7 @@ pub(crate) fn quant_fine_energy(
 
 /// Upstream C: celt/quant_bands.c:quant_energy_finalise
 pub(crate) fn quant_energy_finalise(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -459,7 +465,7 @@ pub(crate) fn quant_energy_finalise(
 /// Upstream C: celt/quant_bands.c:unquant_coarse_energy
 #[inline]
 pub(crate) fn unquant_coarse_energy(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -517,7 +523,7 @@ pub(crate) fn unquant_coarse_energy(
 /// Upstream C: celt/quant_bands.c:unquant_fine_energy
 #[inline]
 pub(crate) fn unquant_fine_energy(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -554,7 +560,7 @@ pub(crate) fn unquant_fine_energy(
 /// Upstream C: celt/quant_bands.c:unquant_energy_finalise
 #[inline]
 pub(crate) fn unquant_energy_finalise(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     start: i32,
     end: i32,
     old_ebands: &mut [f32],
@@ -592,7 +598,7 @@ pub(crate) fn unquant_energy_finalise(
 
 /// Upstream C: celt/quant_bands.c:amp2Log2
 pub(crate) fn amp2_log2(
-    m: &OpusCustomMode,
+    m: &CustomMode,
     eff_end: i32,
     end: i32,
     band_e: &[f32],
@@ -604,7 +610,7 @@ pub(crate) fn amp2_log2(
     loop {
         for i in 0..eff_end {
             band_log_e[(i + c * nb_ebands) as usize] =
-                celt_log2(band_e[(i + c * nb_ebands) as usize]) - E_MEANS[i as usize];
+                log2(band_e[(i + c * nb_ebands) as usize]) - E_MEANS[i as usize];
         }
         for i in eff_end..end {
             band_log_e[(c * nb_ebands + i) as usize] = -14.0f32;

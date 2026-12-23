@@ -4,11 +4,13 @@
 //! This file is auto-generated from the C static mode tables.
 //! Upstream C: `celt/static_modes_float.h` (ENABLE_QEXT sections)
 
+use num_complex::Complex32;
+
 use crate::celt::{
-    fft::{KissFftState, KissTwiddleCpx},
-    mdct::MdctLookup,
+    fft::FftState,
+    mdct::Mdct,
     mode::{
-        BAND_ALLOCATION, EBAND5MS, OpusCustomMode, PULSE_SEARCH_LEN, PulseCache, compute_midpoints,
+        BAND_ALLOCATION, CustomMode, EBAND5MS, PULSE_SEARCH_LEN, PulseCache, compute_midpoints,
         tables_48000::{
             CACHE_BITS50, CACHE_CAPS50, CACHE_INDEX50, CACHE_MIDPOINTS50, FFT_BITREV120,
             FFT_BITREV240, FFT_BITREV480, LOG_N400,
@@ -19,7 +21,7 @@ use crate::celt::{
 
 macro_rules! c {
     ($re:literal, $im:literal) => {
-        KissTwiddleCpx::new($re, $im)
+        Complex32::new($re, $im)
     };
 }
 /// Extension ID for QEXT in packet headers.
@@ -38,7 +40,7 @@ pub(crate) const QEXT_PAYLOAD_SIZE_CAP: usize = (i32::MAX >> (3 + BITRES)) as us
 /// Upstream C: celt/modes.h:NB_QEXT_BANDS
 pub(crate) const NB_QEXT_BANDS: usize = 14;
 
-/// QEXT e_bands for short_mdct_size=240 (20ms @ 96kHz or 40ms @ 48kHz).
+/// QEXT ebands for short_mdct_size=240 (20ms @ 96kHz or 40ms @ 48kHz).
 /// 14 bands covering 20-48 kHz, each ~2 kHz wide.
 pub(crate) static QEXT_EBANDS_240: [i16; NB_QEXT_BANDS + 1] = [
     100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240,
@@ -48,7 +50,7 @@ pub(crate) static QEXT_EBANDS_240: [i16; NB_QEXT_BANDS + 1] = [
 pub(crate) static QEXT_LOGN_240: [i16; NB_QEXT_BANDS] =
     [27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27];
 
-/// QEXT e_bands for short_mdct_size=180 (15ms @ 96kHz or 30ms @ 48kHz).
+/// QEXT ebands for short_mdct_size=180 (15ms @ 96kHz or 30ms @ 48kHz).
 pub(crate) static QEXT_EBANDS_180: [i16; NB_QEXT_BANDS + 1] = [
     74, 82, 90, 98, 106, 114, 122, 130, 138, 146, 154, 162, 168, 174, 180,
 ];
@@ -334,7 +336,7 @@ pub(crate) static QEXT_CACHE_CAPS50: [u8; 112] = [
 
 #[rustfmt::skip]
 #[allow(clippy::approx_constant, clippy::excessive_precision, reason = "keeps the C literals")]
-static FFT_TWIDDLES96000_1920: [KissTwiddleCpx; 960] = [
+static FFT_TWIDDLES96000_1920: [Complex32; 960] = [
     c!(1.0000000, -0.0000000), c!(0.99997858, -0.0065449380), c!(0.99991433, -0.013089596),
     c!(0.99980724, -0.019633692), c!(0.99965732, -0.026176948), c!(0.99946459, -0.032719083),
     c!(0.99922904, -0.039259816), c!(0.99895068, -0.045798867), c!(0.99862953, -0.052335956),
@@ -725,7 +727,7 @@ static FFT_BITREV960: [i16; 960] = [
     63, 255, 447, 639, 831, 127, 319, 511, 703, 895, 191, 383, 575, 767, 959,
 ];
 
-static FFT_STATE96000_1920_0: KissFftState<'_> = KissFftState {
+static FFT_STATE96000_1920_0: FftState<'_> = FftState {
     nfft: 960,
     scale: 0.0010416667,
     shift: -1,
@@ -743,7 +745,7 @@ static FFT_STATE96000_1920_0: KissFftState<'_> = KissFftState {
     twiddles: &FFT_TWIDDLES96000_1920,
 };
 
-static FFT_STATE96000_1920_1: KissFftState<'_> = KissFftState {
+static FFT_STATE96000_1920_1: FftState<'_> = FftState {
     nfft: 480,
     scale: 0.0020833334,
     shift: 1,
@@ -762,7 +764,7 @@ static FFT_STATE96000_1920_1: KissFftState<'_> = KissFftState {
 };
 
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-static FFT_STATE96000_1920_2: KissFftState<'_> = KissFftState {
+static FFT_STATE96000_1920_2: FftState<'_> = FftState {
     nfft: 240,
     scale: 0.0041666669,
     shift: 2,
@@ -781,7 +783,7 @@ static FFT_STATE96000_1920_2: KissFftState<'_> = KissFftState {
 };
 
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-static FFT_STATE96000_1920_3: KissFftState<'_> = KissFftState {
+static FFT_STATE96000_1920_3: FftState<'_> = FftState {
     nfft: 120,
     scale: 0.0083333338,
     shift: 3,
@@ -1532,13 +1534,13 @@ static MDCT_TWIDDLES1920: [&[f32]; 4] = [
     ],
 ];
 
-pub(crate) static MODE96000_1920_240: OpusCustomMode = OpusCustomMode {
+pub(crate) static MODE96000_1920_240: CustomMode = CustomMode {
     fs: 96000,
     overlap: 240,
     nb_ebands: 21,
     eff_ebands: 21,
     preemph: [0.92300415, 0.22000122, 1.5128347, 0.66101074],
-    e_bands: &EBAND5MS,
+    ebands: &EBAND5MS,
     max_lm: 3,
     nb_short_mdcts: 8,
     short_mdct_size: 240,
@@ -1546,7 +1548,7 @@ pub(crate) static MODE96000_1920_240: OpusCustomMode = OpusCustomMode {
     alloc_vectors: &BAND_ALLOCATION,
     log_n: &LOG_N400,
     window: &WINDOW240,
-    mdct: MdctLookup {
+    mdct: Mdct {
         n: 3840,
         maxshift: 3,
         kfft: [

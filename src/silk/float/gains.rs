@@ -3,7 +3,7 @@
 //! Upstream C: `silk/float/process_gains_FLP.c`
 
 use crate::{
-    celt::math::celt_sqrt,
+    celt::math::sqrt,
     silk::{
         constants::{CODE_CONDITIONALLY, TYPE_VOICED},
         float::{
@@ -43,7 +43,7 @@ impl EncoderState {
         k = 0;
         while k < self.common.nb_subfr as i32 {
             gain = ps_enc_ctrl.gains[k as usize];
-            gain = celt_sqrt(gain * gain + ps_enc_ctrl.res_nrg[k as usize] * inv_max_sqr_val);
+            gain = sqrt(gain * gain + ps_enc_ctrl.res_nrg[k as usize] * inv_max_sqr_val);
             ps_enc_ctrl.gains[k as usize] = if gain < 32767.0f32 { gain } else { 32767.0f32 };
             k += 1;
         }
