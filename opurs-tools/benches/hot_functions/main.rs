@@ -13,6 +13,7 @@ mod celt;
 #[path = "../common/clip.rs"]
 mod clip;
 mod compare;
+mod projection;
 mod signal;
 mod silk;
 #[path = "../../../tests/test_common/rng.rs"]
@@ -49,6 +50,8 @@ criterion_group! {
         celt::bench_deemphasis,
         celt::bench_soft_clip,
         celt::bench_float2int16,
+        projection::bench_multiply_channel_in,
+        projection::bench_multiply_channel_out,
         silk::bench_silk_warped_autocorrelation,
         silk::bench_silk_burg_modified,
         silk::bench_silk_nsq_del_dec,
