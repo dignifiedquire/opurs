@@ -9,7 +9,7 @@ set -euo pipefail
 #
 # The flags are those of 64-bit Linux and macOS, from the build files listed at each case. Two
 # things are left out: link-time optimization, which Chromium, Firefox, Fedora and Arch use, and
-# profiles, which Chromium and Firefox use.
+# profiles, which Chromium and Firefox use. Flags in CFLAGS come after those of the build.
 
 if [ $# -lt 2 ]; then
     echo "usage: $0 BUILD COMMAND [ARGUMENTS]" >&2
@@ -75,10 +75,14 @@ case "$build" in
         flags+=(-fexceptions "${frame_pointers[@]}" ${linux[@]+"${linux[@]}"})
         ;;
     # https://github.com/Homebrew/homebrew-core Formula/o/opus.rb
-    # https://github.com/Homebrew/brew Library/Homebrew/shims/super/cc
+    # https://github.com/Homebrew/brew Library/Homebrew/shims/super/cc, extend/ENV/super.rb and
+    # extend/os/linux/extend/ENV/super.rb
     homebrew)
         export OPUS_SYS_NO_CUSTOM_MODES=1
-        flags=(-Os -DFLOAT_APPROX "${upstream[@]}")
+        flags=(-Os)
+        [ "$(uname -s)" = Darwin ] || flags=(-O2)
+        [ "$(uname -sm)" != "Linux x86_64" ] || flags+=(-march=core2)
+        flags+=(-DFLOAT_APPROX "${upstream[@]}")
         ;;
     # CMakeLists.txt of libopus with the build type Release
     cmake)
@@ -99,6 +103,6 @@ case "$build" in
         exit 2
         ;;
 esac
-export OPUS_SYS_STOCK_FLAGS=1 CFLAGS="${flags[*]}"
+export OPUS_SYS_STOCK_FLAGS=1 CFLAGS="${flags[*]}${CFLAGS:+ $CFLAGS}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}/bench-$build"
 exec "$@"
