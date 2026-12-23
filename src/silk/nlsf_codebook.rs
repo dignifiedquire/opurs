@@ -201,8 +201,8 @@ impl NlsfCodebook {
             .iter_mut()
             .zip(res_q10.iter().zip(p_cb_wght_q9).zip(p_cb_element))
         {
-            nlsf_q15_tmp = ((i32::from(res_q10) as u32) << 14) as i32 / i32::from(p_cb_wght_q9)
-                + ((i16::from(p_cb_element) as u32) << 7) as i32;
+            nlsf_q15_tmp = (i32::from(res_q10) << 14) / i32::from(p_cb_wght_q9)
+                + (i32::from(p_cb_element) << 7);
             *out = nlsf_q15_tmp.clamp(0, 32767) as i16;
         }
         nlsf_stabilize(p_nlsf_q15, self.delta_min_q15);
@@ -269,7 +269,7 @@ fn nlsf_del_dec_quant(
     let mut out1_q10_table: [i32; 20] = [0; 20];
     _i = -NLSF_QUANT_MAX_AMPLITUDE_EXT;
     while _i < NLSF_QUANT_MAX_AMPLITUDE_EXT {
-        out0_q10 = ((_i as u32) << 10) as i32 as i16;
+        out0_q10 = (_i << 10) as i16;
         out1_q10 = (i32::from(out0_q10) + 1024) as i16;
         if _i > 0 {
             out0_q10 =
@@ -343,7 +343,7 @@ fn nlsf_del_dec_quant(
                     (i32::from(ind[j as usize][_i as usize]) + 1) as i8;
                 j += 1;
             }
-            n_states = ((n_states as u32) << 1) as i32;
+            n_states <<= 1;
             j = n_states;
             while j < NLSF_QUANT_DEL_DEC_STATES {
                 ind[j as usize][_i as usize] = ind[(j - n_states) as usize][_i as usize];
@@ -491,7 +491,7 @@ fn nlsf_residual_dequant(
         .rev()
     {
         let pred_q10 = (i32::from(out_q10 as i16) * i32::from(i16::from(pref_coef_q8))) >> 8;
-        out_q10 = ((index as u32) << 10) as i32;
+        out_q10 = i32::from(index) << 10;
         if out_q10 > 0 {
             out_q10 -= (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32;
         } else if out_q10 < 0 {

@@ -126,7 +126,7 @@ impl StereoEncoderState {
             // mid = x1
             sum = (((i32::from(x1[n as usize])
                 + i32::from(x1[(n + 2) as usize])
-                + ((x1[(n + 1) as usize] as u32) << 1) as i32)
+                + (i32::from(x1[(n + 1) as usize]) << 1))
                 >> (2 - 1))
                 + 1)
                 >> 1;
@@ -142,7 +142,7 @@ impl StereoEncoderState {
         while n < frame_length {
             sum = (((i32::from(side[n as usize])
                 + i32::from(side[(n + 2) as usize])
-                + ((side[(n + 1) as usize] as u32) << 1) as i32)
+                + (i32::from(side[(n + 1) as usize]) << 1))
                 >> (2 - 1))
                 + 1)
                 >> 1;
@@ -197,7 +197,7 @@ impl StereoEncoderState {
             mid_side_rates_bps[0] = min_mid_rate_bps;
             mid_side_rates_bps[1] = total_rate_bps - mid_side_rates_bps[0];
             width_q14 = div32_varq(
-                ((mid_side_rates_bps[1] as u32) << 1) as i32 - min_mid_rate_bps,
+                (mid_side_rates_bps[1] << 1) - min_mid_rate_bps,
                 ((i64::from((f64::from((1) << 16) + 0.5f64) as i32 + frac_3_q16)
                     * i64::from(min_mid_rate_bps as i16))
                     >> 16) as i32,
@@ -291,7 +291,7 @@ impl StereoEncoderState {
         }
         pred0_q13 = -i32::from(self.pred_prev_q13[0_usize]);
         pred1_q13 = -i32::from(self.pred_prev_q13[1_usize]);
-        w_q24 = ((self.width_prev_q14 as u32) << 10) as i32;
+        w_q24 = i32::from(self.width_prev_q14) << 10;
         let denom_q16: i32 = ((1) << 16) / (8 * fs_khz);
         let delta0_q13: i32 =
             -((((i32::from((pred_q13[0_usize] - i32::from(self.pred_prev_q13[0_usize])) as i16)
@@ -305,10 +305,10 @@ impl StereoEncoderState {
                 >> (16 - 1))
                 + 1)
                 >> 1);
-        let deltaw_q24: i32 = ((((i64::from(width_q14 - i32::from(self.width_prev_q14))
+        let deltaw_q24: i32 = (((i64::from(width_q14 - i32::from(self.width_prev_q14))
             * i64::from(denom_q16 as i16))
-            >> 16) as i32 as u32)
-            << 10) as i32;
+            >> 16) as i32)
+            << 10;
 
         // Interpolation loop: reconstruct x2 (side channel) from mid and side
         // mid = x1 (in-place), x2 is overwritten with the reconstructed side signal
@@ -317,14 +317,14 @@ impl StereoEncoderState {
             pred0_q13 += delta0_q13;
             pred1_q13 += delta1_q13;
             w_q24 += deltaw_q24;
-            sum = (((i32::from(x1[n as usize])
+            sum = (i32::from(x1[n as usize])
                 + i32::from(x1[(n + 2) as usize])
-                + ((x1[(n + 1) as usize] as u32) << 1) as i32) as u32)
-                << 9) as i32;
+                + (i32::from(x1[(n + 1) as usize]) << 1))
+                << 9;
             sum = (i64::from(((i64::from(w_q24) * i64::from(side[(n + 1) as usize])) >> 16) as i32)
                 + ((i64::from(sum) * i64::from(pred0_q13 as i16)) >> 16)) as i32;
             sum = (i64::from(sum)
-                + ((i64::from(((i32::from(x1[(n + 1) as usize]) as u32) << 11) as i32)
+                + ((i64::from(i32::from(x1[(n + 1) as usize]) << 11)
                     * i64::from(pred1_q13 as i16))
                     >> 16)) as i32;
             // x2 output is at offset n-1 relative to mid; but since our slices start 2 before frame,
@@ -359,17 +359,17 @@ impl StereoEncoderState {
         }
         pred0_q13 = -pred_q13[0_usize];
         pred1_q13 = -pred_q13[1_usize];
-        w_q24 = ((width_q14 as u32) << 10) as i32;
+        w_q24 = width_q14 << 10;
         n = STEREO_INTERP_LEN_MS as i32 * fs_khz;
         while n < frame_length {
-            sum = (((i32::from(x1[n as usize])
+            sum = (i32::from(x1[n as usize])
                 + i32::from(x1[(n + 2) as usize])
-                + ((x1[(n + 1) as usize] as u32) << 1) as i32) as u32)
-                << 9) as i32;
+                + (i32::from(x1[(n + 1) as usize]) << 1))
+                << 9;
             sum = (i64::from(((i64::from(w_q24) * i64::from(side[(n + 1) as usize])) >> 16) as i32)
                 + ((i64::from(sum) * i64::from(pred0_q13 as i16)) >> 16)) as i32;
             sum = (i64::from(sum)
-                + ((i64::from(((i32::from(x1[(n + 1) as usize]) as u32) << 11) as i32)
+                + ((i64::from(i32::from(x1[(n + 1) as usize]) << 11)
                     * i64::from(pred1_q13 as i16))
                     >> 16)) as i32;
             x2[(n + 1) as usize] = (((sum >> (8 - 1)) + 1) >> 1)
@@ -499,14 +499,13 @@ fn find_predictor(
     smooth_coef_q16 = smooth_coef_q16.max(if pred2_q10 > 0 { pred2_q10 } else { -pred2_q10 });
     scale >>= 1;
     mid_res_amp_q0[0] = (i64::from(mid_res_amp_q0[0])
-        + ((i64::from(((sqrt_approx(nrgx) as u32) << scale) as i32 - mid_res_amp_q0[0])
+        + ((i64::from((sqrt_approx(nrgx) << scale) - mid_res_amp_q0[0])
             * i64::from(smooth_coef_q16 as i16))
             >> 16)) as i32;
-    nrgy -=
-        ((((i64::from(corr) * i64::from(pred_q13 as i16)) >> 16) as i32 as u32) << (3 + 1)) as i32;
-    nrgy += ((((i64::from(nrgx) * i64::from(pred2_q10 as i16)) >> 16) as i32 as u32) << 6) as i32;
+    nrgy -= (((i64::from(corr) * i64::from(pred_q13 as i16)) >> 16) as i32) << (3 + 1);
+    nrgy += (((i64::from(nrgx) * i64::from(pred2_q10 as i16)) >> 16) as i32) << 6;
     mid_res_amp_q0[1] = (i64::from(mid_res_amp_q0[1])
-        + ((i64::from(((sqrt_approx(nrgy) as u32) << scale) as i32 - mid_res_amp_q0[1])
+        + ((i64::from((sqrt_approx(nrgy) << scale) - mid_res_amp_q0[1])
             * i64::from(smooth_coef_q16 as i16))
             >> 16)) as i32;
     *ratio_q14 = div32_varq(

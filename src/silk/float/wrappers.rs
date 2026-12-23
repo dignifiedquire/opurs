@@ -107,9 +107,9 @@ impl NsqState {
         }
         _i = 0;
         while _i < ps_enc_c.nb_subfr as i32 {
-            lf_shp_q14[_i as usize] =
-                ((float2int(ps_enc_ctrl.lf_ar_shp[_i as usize] * 16384.0f32) as u32) << 16) as i32
-                    | i32::from(float2int(ps_enc_ctrl.lf_ma_shp[_i as usize] * 16384.0f32) as u16);
+            lf_shp_q14[_i as usize] = (float2int(ps_enc_ctrl.lf_ar_shp[_i as usize] * 16384.0f32)
+                << 16)
+                | i32::from(float2int(ps_enc_ctrl.lf_ma_shp[_i as usize] * 16384.0f32) as u16);
             tilt_q14[_i as usize] = float2int(ps_enc_ctrl.tilt[_i as usize] * 16384.0f32);
             harm_shape_gain_q14[_i as usize] =
                 float2int(ps_enc_ctrl.harm_shape_gain[_i as usize] * 16384.0f32);

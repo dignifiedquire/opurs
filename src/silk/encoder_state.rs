@@ -677,9 +677,9 @@ impl EncoderState {
         *self = Default::default();
         self.common.arch = arch;
         self.common.variable_hp_smth1_q15 =
-            (((lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32)
-                - ((16) << 7)) as u32)
-                << 8) as i32;
+            (lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * (1 << 16)) + 0.5f64) as i32)
+                - (16 << 7))
+                << 8;
         self.common.variable_hp_smth2_q15 = self.common.variable_hp_smth1_q15;
         self.common.first_frame_after_reset = 1;
         self.common.vad.reset();

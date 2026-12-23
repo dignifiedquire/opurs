@@ -234,18 +234,16 @@ pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
 
     let mut result: i32;
     let a_headrm: i32 = clz32(if a32 > 0 { a32 } else { -a32 }) - 1;
-    a32_nrm = ((a32 as u32) << a_headrm) as i32;
+    a32_nrm = a32 << a_headrm;
     let b_headrm: i32 = clz32(if b32 > 0 { b32 } else { -b32 }) - 1;
-    let b32_nrm: i32 = ((b32 as u32) << b_headrm) as i32;
+    let b32_nrm: i32 = b32 << b_headrm;
     let b32_inv: i32 = (0x7fffffff >> 2) / (b32_nrm >> 16);
     result = ((i64::from(a32_nrm) * i64::from(b32_inv as i16)) >> 16) as i32;
-    a32_nrm = (a32_nrm as u32).wrapping_sub(
-        ((((i64::from(b32_nrm) * i64::from(result)) >> 32) as i32 as u32) << 3) as i32 as u32,
-    ) as i32;
+    a32_nrm = a32_nrm.wrapping_sub((((i64::from(b32_nrm) * i64::from(result)) >> 32) as i32) << 3);
     result = (i64::from(result) + ((i64::from(a32_nrm) * i64::from(b32_inv as i16)) >> 16)) as i32;
     let lshift: i32 = 29 + a_headrm - b_headrm - qres;
     if lshift < 0 {
-        (((if 0x80000000_u32 as i32 >> -lshift > 0x7fffffff >> -lshift {
+        (if 0x80000000_u32 as i32 >> -lshift > 0x7fffffff >> -lshift {
             if result > 0x80000000_u32 as i32 >> -lshift {
                 0x80000000_u32 as i32 >> -lshift
             } else if result < 0x7fffffff >> -lshift {
@@ -259,8 +257,7 @@ pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
             0x80000000_u32 as i32 >> -lshift
         } else {
             result
-        }) as u32)
-            << -lshift) as i32
+        }) << -lshift
     } else if lshift < 32 {
         result >> lshift
     } else {
@@ -278,16 +275,15 @@ pub(crate) fn div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
 pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
     let mut result: i32;
     let b_headrm: i32 = clz32(if b32 > 0 { b32 } else { -b32 }) - 1;
-    let b32_nrm: i32 = ((b32 as u32) << b_headrm) as i32;
+    let b32_nrm: i32 = b32 << b_headrm;
     let b32_inv: i32 = (0x7fffffff >> 2) / (b32_nrm >> 16);
-    result = ((b32_inv as u32) << 16) as i32;
+    result = b32_inv << 16;
     let err_q32: i32 =
-        (((((1) << 29) - ((i64::from(b32_nrm) * i64::from(b32_inv as i16)) >> 16) as i32) as u32)
-            << 3) as i32;
+        ((1 << 29) - ((i64::from(b32_nrm) * i64::from(b32_inv as i16)) >> 16) as i32) << 3;
     result = (i64::from(result) + ((i64::from(err_q32) * i64::from(b32_inv)) >> 16)) as i32;
     let lshift: i32 = 61 - b_headrm - qres;
     if lshift <= 0 {
-        (((if 0x80000000_u32 as i32 >> -lshift > 0x7fffffff >> -lshift {
+        (if 0x80000000_u32 as i32 >> -lshift > 0x7fffffff >> -lshift {
             if result > 0x80000000_u32 as i32 >> -lshift {
                 0x80000000_u32 as i32 >> -lshift
             } else if result < 0x7fffffff >> -lshift {
@@ -301,8 +297,7 @@ pub(crate) fn inverse32_varq(b32: i32, qres: i32) -> i32 {
             0x80000000_u32 as i32 >> -lshift
         } else {
             result
-        }) as u32)
-            << -lshift) as i32
+        }) << -lshift
     } else if lshift < 32 {
         result >> lshift
     } else {
@@ -321,7 +316,7 @@ pub(crate) fn lin2log(in_lin: i32) -> i32 {
     clz_frac(in_lin, &mut lz, &mut frac_q7);
     /* Piece-wise parabolic approximation */
     (i64::from(frac_q7) + ((i64::from(frac_q7 * (128 - frac_q7)) * 179_i64) >> 16)) as i32
-        + (((31 - lz) as u32) << 7) as i32
+        + ((31 - lz) << 7)
 }
 
 ///

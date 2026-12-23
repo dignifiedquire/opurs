@@ -92,7 +92,7 @@ impl VadState {
                 p_x[k as usize] + self.noise_level_bias[k as usize]
             };
             inv_nrg = 0x7fffffff / nrg;
-            if nrg > ((nl as u32) << 3) as i32 {
+            if nrg > (nl << 3) {
                 coef = VAD_NOISE_LEVEL_SMOOTH_COEF_Q16 >> 3;
             } else if nrg < nl {
                 coef = VAD_NOISE_LEVEL_SMOOTH_COEF_Q16;
@@ -267,7 +267,7 @@ impl CommonEncoderState {
             if speech_nrg > 0 {
                 if xnrg[b as usize] as u32 & 0xff800000_u32 == 0 {
                     nrg_to_noise_ratio_q8[b as usize] =
-                        ((xnrg[b as usize] as u32) << 8) as i32 / (ps_silk_vad.nl[b as usize] + 1);
+                        (xnrg[b as usize] << 8) / (ps_silk_vad.nl[b as usize] + 1);
                 } else {
                     nrg_to_noise_ratio_q8[b as usize] =
                         xnrg[b as usize] / ((ps_silk_vad.nl[b as usize] >> 8) + 1);
@@ -275,8 +275,7 @@ impl CommonEncoderState {
                 snr_q7 = lin2log(nrg_to_noise_ratio_q8[b as usize]) - 8 * 128;
                 sum_squared += i32::from(snr_q7 as i16) * i32::from(snr_q7 as i16);
                 if speech_nrg < (1) << 20 {
-                    snr_q7 = ((i64::from(((sqrt_approx(speech_nrg) as u32) << 6) as i32)
-                        * i64::from(snr_q7 as i16))
+                    snr_q7 = ((i64::from(sqrt_approx(speech_nrg) << 6) * i64::from(snr_q7 as i16))
                         >> 16) as i32;
                 }
                 input_tilt = (i64::from(input_tilt)
@@ -292,7 +291,7 @@ impl CommonEncoderState {
         sa_q15 = sigm_q15(
             ((45000 * i64::from(p_snr_db_q7 as i16)) >> 16) as i32 - VAD_NEGATIVE_OFFSET_Q5,
         );
-        self.input_tilt_q15 = (((sigm_q15(input_tilt) - 16384) as u32) << 1) as i32;
+        self.input_tilt_q15 = (sigm_q15(input_tilt) - 16384) << 1;
         speech_nrg = 0;
         b = 0;
         while b < VAD_N_BANDS {
@@ -305,7 +304,7 @@ impl CommonEncoderState {
         if speech_nrg <= 0 {
             sa_q15 >>= 1;
         } else if speech_nrg < 16384 {
-            speech_nrg = ((speech_nrg as u32) << 16) as i32;
+            speech_nrg <<= 16;
             speech_nrg = sqrt_approx(speech_nrg);
             sa_q15 = ((i64::from(32768 + speech_nrg) * i64::from(sa_q15 as i16)) >> 16) as i32;
         }

@@ -258,7 +258,7 @@ pub(crate) fn quant_ltp_gains(
         k = 0;
         while k < LTP_ORDER as i32 {
             b_q14[(j * LTP_ORDER as i32 + k) as usize] =
-                ((best_cbk[cbk_index[j as usize] as usize][k as usize] as u32) << 7) as i32 as i16;
+                i16::from(best_cbk[cbk_index[j as usize] as usize][k as usize]) << 7;
             k += 1;
         }
         j += 1;
@@ -308,11 +308,11 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     let mut sum2_q24: i32;
     let mut bits_res_q8: i32;
     let mut bits_tot_q8: i32;
-    neg_x_x_q24[0_usize] = -(((params.x_x_q17[0] as u32) << 7) as i32);
-    neg_x_x_q24[1_usize] = -(((params.x_x_q17[1] as u32) << 7) as i32);
-    neg_x_x_q24[2_usize] = -(((params.x_x_q17[2] as u32) << 7) as i32);
-    neg_x_x_q24[3_usize] = -(((params.x_x_q17[3] as u32) << 7) as i32);
-    neg_x_x_q24[4_usize] = -(((params.x_x_q17[4] as u32) << 7) as i32);
+    neg_x_x_q24[0_usize] = -(params.x_x_q17[0] << 7);
+    neg_x_x_q24[1_usize] = -(params.x_x_q17[1] << 7);
+    neg_x_x_q24[2_usize] = -(params.x_x_q17[2] << 7);
+    neg_x_x_q24[3_usize] = -(params.x_x_q17[3] << 7);
+    neg_x_x_q24[4_usize] = -(params.x_x_q17[4] << 7);
     let mut out = VqWmatEcResult {
         ind: 0,
         res_nrg_q15: i32::MAX,
@@ -324,18 +324,17 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     while k < params.l {
         gain_tmp_q7 = i32::from(params.cb_gain_q7[k as usize]);
         sum1_q15 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
-        let penalty: i32 = (((if gain_tmp_q7 - params.max_gain_q7 > 0 {
+        let penalty: i32 = (if gain_tmp_q7 - params.max_gain_q7 > 0 {
             gain_tmp_q7 - params.max_gain_q7
         } else {
             0
-        }) as u32)
-            << 11) as i32;
+        }) << 11;
         sum2_q24 =
             neg_x_x_q24[0_usize] + params.xx_q17[1] * i32::from(params.cb_q7[cb_row_off + 1]);
         sum2_q24 += params.xx_q17[2] * i32::from(params.cb_q7[cb_row_off + 2]);
         sum2_q24 += params.xx_q17[3] * i32::from(params.cb_q7[cb_row_off + 3]);
         sum2_q24 += params.xx_q17[4] * i32::from(params.cb_q7[cb_row_off + 4]);
-        sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
+        sum2_q24 <<= 1;
         sum2_q24 += params.xx_q17[0] * i32::from(params.cb_q7[cb_row_off]);
         sum1_q15 = (i64::from(sum1_q15)
             + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off]))) >> 16))
@@ -344,7 +343,7 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
             neg_x_x_q24[1_usize] + params.xx_q17[7] * i32::from(params.cb_q7[cb_row_off + 2]);
         sum2_q24 += params.xx_q17[8] * i32::from(params.cb_q7[cb_row_off + 3]);
         sum2_q24 += params.xx_q17[9] * i32::from(params.cb_q7[cb_row_off + 4]);
-        sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
+        sum2_q24 <<= 1;
         sum2_q24 += params.xx_q17[6] * i32::from(params.cb_q7[cb_row_off + 1]);
         sum1_q15 = (i64::from(sum1_q15)
             + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 1]))) >> 16))
@@ -352,19 +351,19 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
         sum2_q24 =
             neg_x_x_q24[2_usize] + params.xx_q17[13] * i32::from(params.cb_q7[cb_row_off + 3]);
         sum2_q24 += params.xx_q17[14] * i32::from(params.cb_q7[cb_row_off + 4]);
-        sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
+        sum2_q24 <<= 1;
         sum2_q24 += params.xx_q17[12] * i32::from(params.cb_q7[cb_row_off + 2]);
         sum1_q15 = (i64::from(sum1_q15)
             + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 2]))) >> 16))
             as i32;
         sum2_q24 =
             neg_x_x_q24[3_usize] + params.xx_q17[19] * i32::from(params.cb_q7[cb_row_off + 4]);
-        sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
+        sum2_q24 <<= 1;
         sum2_q24 += params.xx_q17[18] * i32::from(params.cb_q7[cb_row_off + 3]);
         sum1_q15 = (i64::from(sum1_q15)
             + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 3]))) >> 16))
             as i32;
-        sum2_q24 = ((neg_x_x_q24[4_usize] as u32) << 1) as i32;
+        sum2_q24 = neg_x_x_q24[4_usize] << 1;
         sum2_q24 += params.xx_q17[24] * i32::from(params.cb_q7[cb_row_off + 4]);
         sum1_q15 = (i64::from(sum1_q15)
             + ((i64::from(sum2_q24) * i64::from(i16::from(params.cb_q7[cb_row_off + 4]))) >> 16))

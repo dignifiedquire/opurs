@@ -155,8 +155,7 @@ impl DecoderState {
                         &ps_dec_ctrl.ltp_coef_q14[(self.nb_subfr - 1 - j) * LTP_ORDER..]
                             [..LTP_ORDER],
                     );
-                    ps_plc.pitch_l_q8 =
-                        ((ps_dec_ctrl.pitch_l[self.nb_subfr - 1 - j] as u32) << 8) as i32;
+                    ps_plc.pitch_l_q8 = ps_dec_ctrl.pitch_l[self.nb_subfr - 1 - j] << 8;
                 }
             }
 
@@ -294,7 +293,7 @@ impl DecoderState {
                 };
                 let mut down_scale_q30 = ((1i32) << 30 >> 3).min(inv_gain_q30);
                 down_scale_q30 = ((1i32) << 30 >> 8).max(down_scale_q30);
-                down_scale_q30 = ((down_scale_q30 as u32) << 3) as i32;
+                down_scale_q30 <<= 3;
                 rand_gain_q15 = ((i64::from(down_scale_q30) * i64::from(rand_gain_q15 as i16))
                     >> 16) as i32
                     >> 14;
@@ -341,10 +340,10 @@ impl DecoderState {
                 rand_seed = rand(rand_seed);
                 let ridx = (rand_seed >> 25 & RAND_BUF_MASK) as usize;
                 let rand_val = self.exc_q14[rand_off + ridx];
-                s_ltp_q14[s_ltp_buf_idx + _i] = (((i64::from(ltp_pred_q12)
+                s_ltp_q14[s_ltp_buf_idx + _i] = ((i64::from(ltp_pred_q12)
                     + ((i64::from(rand_val) * i64::from(rand_scale_q14)) >> 16))
-                    as i32 as u32)
-                    << 2) as i32;
+                    as i32)
+                    << 2;
             }
             s_ltp_buf_idx += self.subfr_length;
 
@@ -361,7 +360,7 @@ impl DecoderState {
             self.plc.pitch_l_q8 = self
                 .plc
                 .pitch_l_q8
-                .min((((18 * i32::from(self.fs_khz as i16)) as u32) << 8) as i32);
+                .min((18 * i32::from(self.fs_khz as i16)) << 8);
             lag = rshift_round(self.plc.pitch_l_q8, 8);
         }
 
@@ -475,12 +474,12 @@ impl DecoderState {
                     let mut gain_q16: i32;
                     let mut slope_q16: i32;
                     let lz = clz32(ps_plc.conc_energy) - 1;
-                    ps_plc.conc_energy = ((ps_plc.conc_energy as u32) << lz) as i32;
+                    ps_plc.conc_energy <<= lz;
                     energy >>= (24 - lz).max(0);
                     let frac_q24 = ps_plc.conc_energy / (if energy > 1 { energy } else { 1 });
-                    gain_q16 = ((sqrt_approx(frac_q24) as u32) << 4) as i32;
+                    gain_q16 = sqrt_approx(frac_q24) << 4;
                     slope_q16 = (((1) << 16) - gain_q16) / length;
-                    slope_q16 = ((slope_q16 as u32) << 2) as i32;
+                    slope_q16 <<= 2;
                     // When deep-plc is compiled in, skip the energy fade-in for 16 kHz
                     // SILK frames — the DNN PLC handles it. Matches upstream c behavior:
                     //   #ifdef ENABLE_DEEP_PLC

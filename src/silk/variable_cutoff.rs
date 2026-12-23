@@ -153,13 +153,12 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     let mut delta_freq_q7: i32;
     let ps_enc_c1: &mut CommonEncoderState = &mut channel_state[0].common;
     if i32::from(ps_enc_c1.prev_signal_type) == TYPE_VOICED {
-        pitch_freq_hz_q16 = (((ps_enc_c1.fs_khz * 1000) as u32) << 16) as i32 / ps_enc_c1.prev_lag;
+        pitch_freq_hz_q16 = ((ps_enc_c1.fs_khz * 1000) << 16) / ps_enc_c1.prev_lag;
         pitch_freq_log_q7 = lin2log(pitch_freq_hz_q16) - ((16) << 7);
         quality_q15 = ps_enc_c1.input_quality_bands_q15[0_usize];
         pitch_freq_log_q7 = (i64::from(pitch_freq_log_q7)
             + ((i64::from(
-                ((i64::from(((-quality_q15 as u32) << 2) as i32) * i64::from(quality_q15 as i16))
-                    >> 16) as i32,
+                ((i64::from((-quality_q15) << 2) * i64::from(quality_q15 as i16)) >> 16) as i32,
             ) * i64::from(
                 (pitch_freq_log_q7
                     - (lin2log(
@@ -202,29 +201,20 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
             ) * i64::from(
                 (f64::from(VARIABLE_HP_SMTH_COEF1 * ((1) << 16) as f32) + 0.5f64) as i32 as i16,
             )) >> 16)) as i32;
-        ps_enc_c1.variable_hp_smth1_q15 = if ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8)
-            as i32
-            > ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
+        ps_enc_c1.variable_hp_smth1_q15 = if (lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8)
+            > (lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8)
         {
-            if ps_enc_c1.variable_hp_smth1_q15
-                > ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
-            {
-                ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
-            } else if ps_enc_c1.variable_hp_smth1_q15
-                < ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
-            {
-                ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
+            if ps_enc_c1.variable_hp_smth1_q15 > (lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8) {
+                lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8
+            } else if ps_enc_c1.variable_hp_smth1_q15 < (lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8) {
+                lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8
             } else {
                 ps_enc_c1.variable_hp_smth1_q15
             }
-        } else if ps_enc_c1.variable_hp_smth1_q15
-            > ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
-        {
-            ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
-        } else if ps_enc_c1.variable_hp_smth1_q15
-            < ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
-        {
-            ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
+        } else if ps_enc_c1.variable_hp_smth1_q15 > (lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8) {
+            lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8
+        } else if ps_enc_c1.variable_hp_smth1_q15 < (lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8) {
+            lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8
         } else {
             ps_enc_c1.variable_hp_smth1_q15
         };

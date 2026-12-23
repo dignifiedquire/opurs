@@ -784,7 +784,7 @@ fn neon_copy_winner_state(
     assert!(nsq.s_ltp_shp_buf_idx >= decision_delay);
     assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
     let origins = &dd.origins[winner];
-    let gain_lo = vdup_n_s32(((gain & 0x0000FFFF) as u32 as i32) << 15);
+    let gain_lo = vdup_n_s32((gain & 0x0000FFFF) << 15);
     let gain_hi = vdup_n_s32(gain >> 16);
     let shift_v = vdupq_n_s32(-shift);
     let t0 = vdupq_n_s32(0);
@@ -911,8 +911,8 @@ fn neon_noise_shape_quantizer_del_dec(
     // prediction reads 16 rows of dd.s_lpc_q14 from row i < length.
     assert!(ar_shp_q13.len() >= MAX_SHAPE_LPC_ORDER as usize);
     assert!(length >= 0 && length as usize <= MAX_SUB_FRAME_LENGTH);
-    let warping_v = vdup_n_s32(((warping_q16 as u32) << 16) as i32 >> 1);
-    let lf_shp_q29 = ((lf_shp_q14 as u32) << 16) as i32 >> 1;
+    let warping_v = vdup_n_s32((warping_q16 << 16) >> 1);
+    let lf_shp_q29 = (lf_shp_q14 << 16) >> 1;
     let mut ar_shp_q28 = [0i32; MAX_SHAPE_LPC_ORDER as usize];
     let rand_mul = vdupq_n_u32(RAND_MULTIPLIER as u32);
     let rand_inc = vdupq_n_u32(RAND_INCREMENT as u32);
@@ -959,7 +959,7 @@ fn neon_noise_shape_quantizer_del_dec(
             p = smlawb(p, s_ltp_q15[pred_lag_idx - 2], i32::from(b_q14[2]));
             p = smlawb(p, s_ltp_q15[pred_lag_idx - 3], i32::from(b_q14[3]));
             p = smlawb(p, s_ltp_q15[pred_lag_idx - 4], i32::from(b_q14[4]));
-            ltp_pred = ((p as u32) << 1) as i32;
+            ltp_pred = p << 1;
             pred_lag_idx += 1;
         } else {
             ltp_pred = 0;
@@ -977,7 +977,7 @@ fn neon_noise_shape_quantizer_del_dec(
                 + ((i64::from(nsq.s_ltp_shp_q14[shp_lag_idx - 1])
                     * (i64::from(harm_shape_packed) >> 16))
                     >> 16)) as i32;
-            n_ltp = ltp_pred - ((v as u32) << 2) as i32;
+            n_ltp = ltp_pred - (v << 2);
             shp_lag_idx += 1;
         } else {
             n_ltp = 0;
@@ -1034,10 +1034,7 @@ fn neon_noise_shape_quantizer_del_dec(
         n_ar_v = vshlq_n_s32::<1>(n_ar_v); // Q11 -> Q12
         n_ar_v = vaddq_s32(
             n_ar_v,
-            vqdmulhq_n_s32(
-                ld1q_s32(&dd.lf_ar_q14, 0),
-                ((tilt_q14 as u32) << 16) as i32 >> 1,
-            ),
+            vqdmulhq_n_s32(ld1q_s32(&dd.lf_ar_q14, 0), (tilt_q14 << 16) >> 1),
         );
         n_ar_v = vshlq_n_s32::<2>(n_ar_v); // Q12 -> Q14
 
@@ -1047,10 +1044,7 @@ fn neon_noise_shape_quantizer_del_dec(
         );
         n_lf_v = vaddq_s32(
             n_lf_v,
-            vqdmulhq_n_s32(
-                ld1q_s32(&dd.lf_ar_q14, 0),
-                ((lf_shp_q14 >> 16) as u32 as i32) << 15,
-            ),
+            vqdmulhq_n_s32(ld1q_s32(&dd.lf_ar_q14, 0), (lf_shp_q14 >> 16) << 15),
         );
         n_lf_v = vshlq_n_s32::<2>(n_lf_v); // Q12 -> Q14
 
@@ -1362,7 +1356,7 @@ fn neon_scale_states(
 
     if nsq.rewhite_flag != 0 {
         if subfr == 0 {
-            inv_gain_q31 = ((smulwb(inv_gain_q31, ltp_scale_q14) as u32) << 2) as i32;
+            inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
         }
         // The loop below covers s_ltp and s_ltp_q15 from start up to s_ltp_buf_idx.
         assert!(lag + LTP_ORDER as i32 / 2 >= 0);
@@ -1386,7 +1380,7 @@ fn neon_scale_states(
         let gain_adj = div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
 
         if (-65536..65536).contains(&gain_adj) {
-            let gv = vdup_n_s32((gain_adj as u32 as i32) << 15);
+            let gv = vdup_n_s32(gain_adj << 15);
 
             let shp_start = (nsq.s_ltp_shp_buf_idx - cfg.ltp_mem_length as i32) as usize;
             let shp_end = nsq.s_ltp_shp_buf_idx as usize;
@@ -1423,7 +1417,7 @@ fn neon_scale_states(
                 neon_smulww_small_4(&mut dd.shape_q14[ii], gv);
             }
         } else {
-            let mut gv = vdup_n_s32(((gain_adj & 0x0000FFFF) as u32 as i32) << 15);
+            let mut gv = vdup_n_s32((gain_adj & 0x0000FFFF) << 15);
             gv = vset_lane_s32::<1>(gain_adj >> 16, gv);
 
             let shp_start = (nsq.s_ltp_shp_buf_idx - cfg.ltp_mem_length as i32) as usize;
@@ -1567,12 +1561,12 @@ pub(crate) fn nsq_del_dec_neon(
 
         debug_assert!(harm_shape_gain_q14[k as usize] >= 0);
         let mut hsp = harm_shape_gain_q14[k as usize] >> 2;
-        hsp |= (((harm_shape_gain_q14[k as usize] >> 1) as u32) << 16) as i32;
+        hsp |= (harm_shape_gain_q14[k as usize] >> 1) << 16;
 
         nsq.rewhite_flag = 0;
         if i32::from(ps_indices.signal_type) == TYPE_VOICED {
             lag = pitch_l[k as usize];
-            if k & (3 - ((lsf_interp as u32) << 1) as i32) == 0 {
+            if k & (3 - (lsf_interp << 1)) == 0 {
                 if k == 2 {
                     let mut rd_min = dd.rd_q10[0];
                     let mut winner = 0usize;

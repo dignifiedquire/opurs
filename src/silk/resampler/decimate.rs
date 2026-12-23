@@ -122,13 +122,13 @@ pub(crate) fn resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
     debug_assert!(i32::from(RESAMPLER_DOWN2_0) > 0);
     debug_assert!(i32::from(RESAMPLER_DOWN2_1) < 0);
     for k in 0..out.len() {
-        let in32 = ((i32::from(in_0[2 * k]) as u32) << 10) as i32;
+        let in32 = i32::from(in_0[2 * k]) << 10;
         let y = in32 - s[0];
         let x = (i64::from(y) + ((i64::from(y) * i64::from(RESAMPLER_DOWN2_1)) >> 16)) as i32;
         let mut out32 = s[0] + x;
         s[0] = in32 + x;
 
-        let in32 = ((i32::from(in_0[2 * k + 1]) as u32) << 10) as i32;
+        let in32 = i32::from(in_0[2 * k + 1]) << 10;
         let y = in32 - s[1];
         let x = ((i64::from(y) * i64::from(RESAMPLER_DOWN2_0)) >> 16) as i32;
         out32 += s[1];
@@ -163,10 +163,10 @@ pub(super) fn ar2(state: &mut [i32; 2], out_q8: &mut [i32], in_0: &[i16], a_q14:
     assert_eq!(out_q8.len(), in_0.len());
 
     for k in 0..in_0.len() {
-        let out32 = state[0] + ((i32::from(in_0[k]) as u32) << 8) as i32;
+        let out32 = state[0] + (i32::from(in_0[k]) << 8);
         out_q8[k] = out32;
 
-        let out32 = ((out32 as u32) << 2) as i32;
+        let out32 = out32 << 2;
         state[0] = (i64::from(state[1]) + ((i64::from(out32) * i64::from(a_q14[0])) >> 16)) as i32;
         state[1] = ((i64::from(out32) * i64::from(a_q14[1])) >> 16) as i32;
     }

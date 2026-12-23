@@ -393,8 +393,7 @@ impl EncoderState {
                         } else {
                             gain_mult_q8
                         };
-                        p_gains_q16[_i as usize] = (((if 0x80000000_u32 as i32 >> 8
-                            > 0x7fffffff >> 8
+                        p_gains_q16[_i as usize] = (if 0x80000000_u32 as i32 >> 8 > 0x7fffffff >> 8
                         {
                             if ((i64::from(s_enc_ctrl.gains_unq_q16[_i as usize]) * i64::from(tmp))
                                 >> 16) as i32
@@ -427,8 +426,7 @@ impl EncoderState {
                         } else {
                             ((i64::from(s_enc_ctrl.gains_unq_q16[_i as usize]) * i64::from(tmp))
                                 >> 16) as i32
-                        }) as u32)
-                            << 8) as i32;
+                        }) << 8;
                         _i += 1;
                     }
                     self.shape.last_gain_index = s_enc_ctrl.last_gain_index_prev;

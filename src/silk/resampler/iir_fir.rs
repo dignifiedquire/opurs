@@ -149,7 +149,7 @@ impl ResamplerUp2HqState {
         /* Internal variables and self are in Q10 format */
         for k in 0..in_0.len() {
             /* Convert to Q10 */
-            let in32 = ((i32::from(in_0[k]) as u32) << 10) as i32;
+            let in32 = i32::from(in_0[k]) << 10;
 
             /* First all-pass section for even output sample */
             let y = in32 - s[0];

@@ -76,10 +76,9 @@ impl CommonEncoderState {
                 &mut p_nlsfw0_temp_qw[..self.predict_lpc_order as usize],
                 &p_nlsf0_temp_q15[..self.predict_lpc_order as usize],
             );
-            i_sqr_q15 = (((i32::from(i16::from(self.indices.nlsf_interp_coef_q2))
+            i_sqr_q15 = ((i32::from(i16::from(self.indices.nlsf_interp_coef_q2))
                 * i32::from(i16::from(self.indices.nlsf_interp_coef_q2)))
-                as u32)
-                << 11) as i32 as i16;
+                << 11) as i16;
             _i = 0;
             while _i < self.predict_lpc_order {
                 p_nlsfw_qw[_i as usize] = ((i32::from(p_nlsfw_qw[_i as usize]) >> 1)
@@ -134,7 +133,7 @@ fn a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
             p[(n - 2) as usize] -= p[n as usize];
             n -= 1;
         }
-        p[(k - 2) as usize] -= ((p[k as usize] as u32) << 1) as i32;
+        p[(k - 2) as usize] -= p[k as usize] << 1;
         k += 1;
     }
 }
@@ -142,7 +141,7 @@ fn a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_eval_poly
 #[inline]
 fn a2nlsf_eval_poly(p: &[i32; MAX_FILTER_ORDER / 2 + 1], x: i32, dd: i32) -> i32 {
-    let x_q16 = ((x as u32) << 4) as i32;
+    let x_q16 = x << 4;
     let evaluate = |p: &[i32]| {
         p.iter()
             .rev()
@@ -241,22 +240,21 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
             }
             if (if ylo > 0 { ylo } else { -ylo }) < 65536 {
                 den = ylo - yhi;
-                nom = ((ylo as u32) << (8 - 3)) as i32 + (den >> 1);
+                nom = (ylo << (8 - 3)) + (den >> 1);
                 if den != 0 {
                     ffrac += nom / den;
                 }
             } else {
                 ffrac += ylo / ((ylo - yhi) >> (8 - 3));
             }
-            nlsf[root_ix as usize] =
-                (((k as u32) << 8) as i32 + ffrac).min(i32::from(i16::MAX)) as i16;
+            nlsf[root_ix as usize] = ((k << 8) + ffrac).min(i32::from(i16::MAX)) as i16;
             root_ix += 1;
             if root_ix >= d {
                 break;
             }
             use_q = (root_ix & 1) != 0;
             xlo = i32::from(LSF_COS_TAB_FIX_Q12[(k - 1) as usize]);
-            ylo = (((1 - (root_ix & 2)) as u32) << 12) as i32;
+            ylo = (1 - (root_ix & 2)) << 12;
         } else {
             k += 1;
             xlo = xhi;

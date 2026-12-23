@@ -379,9 +379,8 @@ impl Encoder {
                     lbrr_symbol = 0;
                     _i = 0;
                     while _i < self.channel_state[n as usize].common.n_frames_per_packet {
-                        lbrr_symbol |= ((self.channel_state[n as usize].common.lbrr_flags
-                            [_i as usize] as u32)
-                            << _i) as i32;
+                        lbrr_symbol |=
+                            self.channel_state[n as usize].common.lbrr_flags[_i as usize] << _i;
                         _i += 1;
                     }
                     self.channel_state[n as usize].common.lbrr_flag =
@@ -615,12 +614,12 @@ impl Encoder {
                 while n < enc_control.n_channels_internal {
                     _i = 0;
                     while _i < self.channel_state[n as usize].common.n_frames_per_packet {
-                        flags = ((flags as u32) << 1) as i32;
+                        flags <<= 1;
                         flags |=
                             i32::from(self.channel_state[n as usize].common.vad_flags[_i as usize]);
                         _i += 1;
                     }
-                    flags = ((flags as u32) << 1) as i32;
+                    flags <<= 1;
                     flags |= i32::from(self.channel_state[n as usize].common.lbrr_flag);
                     n += 1;
                 }

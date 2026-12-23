@@ -234,11 +234,10 @@ impl ResamplerState {
         };
 
         /* Ratio of input/output samples */
-        let mut inv_ratio_q16 =
-            (((((fs_hz_in as u32) << (14 + up2x)) as i32 / fs_hz_out) as u32) << 2) as i32;
+        let mut inv_ratio_q16 = ((fs_hz_in << (14 + up2x)) / fs_hz_out) << 2;
         /* Make sure the ratio is rounded up */
         while (((i64::from(inv_ratio_q16) * i64::from(fs_hz_out)) >> 16) as i32)
-            < ((fs_hz_in as u32) << up2x) as i32
+            < (fs_hz_in << up2x)
         {
             inv_ratio_q16 += 1;
         }
