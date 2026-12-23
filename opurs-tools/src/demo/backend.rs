@@ -128,7 +128,9 @@ pub(crate) trait OpusBackendTrait {
 }
 
 mod rust_backend {
-    use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED};
+    #[cfg(not(feature = "dred"))]
+    use libopus_sys::OPUS_UNIMPLEMENTED;
+    use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG};
     #[cfg(feature = "osce")]
     use opurs::OsceBwe;
     #[cfg(feature = "qext")]
@@ -1341,18 +1343,14 @@ mod tests {
 
     use super::{OpusBackendTrait, UpstreamLibopusBackend};
 
-    fn load_with_c(blob: &[u8]) -> Result<(), i32> {
-        let mut dec = UpstreamLibopusBackend::opus_decoder_create(48000, 1).unwrap();
-        let result = UpstreamLibopusBackend::dec_set_dnn_blob(&mut dec, blob);
-        UpstreamLibopusBackend::opus_decoder_destroy(dec);
-        result
-    }
-
     /// C dereferences a null pointer if a blob does not parse, and a sparse index with a negative
     /// or an excessive entry makes it read out of bounds.
     #[test]
     fn a_malformed_blob_never_reaches_c() {
-        assert_eq!(load_with_c(&[0; 3]), Err(OPUS_BAD_ARG));
+        let mut dec = UpstreamLibopusBackend::opus_decoder_create(48000, 1).unwrap();
+        let result = UpstreamLibopusBackend::dec_set_dnn_blob(&mut dec, &[0; 3]);
+        UpstreamLibopusBackend::opus_decoder_destroy(dec);
+        assert_eq!(result, Err(OPUS_BAD_ARG));
         for index in [[1, -4], [-1, 0], [2, 0]] {
             let data = index
                 .into_iter()
@@ -1362,7 +1360,7 @@ mod tests {
                 name: "plc_gru1_input_weights_idx".to_owned(),
                 type_id: WEIGHT_TYPE_INT,
                 size: data.len(),
-                data: data.into(),
+                data,
             }]);
             assert_eq!(super::libopus::leak_weights(&blob), None, "{index:?}");
         }
