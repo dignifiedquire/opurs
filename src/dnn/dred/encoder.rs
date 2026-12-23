@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use super::{
-    coding::compute_quantizer,
     config::*,
+    quantizer::compute_quantizer,
     rdovae_enc::{RDOVAEEnc, RDOVAEEncState, dred_rdovae_encode_dframe, init_rdovaeenc},
     stats::*,
 };
@@ -22,8 +22,9 @@ use crate::{
         laplace::ec_laplace_encode_p0,
     },
     dnn::{
-        lpcnet::{LPCNetEncState, lpcnet_compute_single_frame_features_float},
-        nnet::*,
+        features::{LPCNetEncState, lpcnet_compute_single_frame_features_float},
+        layers::*,
+        weights::WeightArray,
     },
 };
 
