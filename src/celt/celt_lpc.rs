@@ -183,7 +183,7 @@ pub(crate) fn _celt_autocorr(
     lag: usize,
     xx: &mut [f32],
     arch: Arch,
-) -> i32 {
+) {
     let n = x.len();
     let fast_n = n - lag;
     debug_assert!(n > 0);
@@ -211,6 +211,4 @@ pub(crate) fn _celt_autocorr(
         }
         ac[k] += d;
     }
-
-    0 // shift (always 0 for float)
 }

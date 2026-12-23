@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `celt/bands.c`
 
-#[cfg(not(feature = "qext"))]
-use core::marker::PhantomData;
 use std::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
 
 #[cfg(feature = "qext")]
@@ -20,7 +18,7 @@ use crate::{
         entcode::{BITRES, EcCtx, celt_sudiv, celt_udiv, ec_tell_frac},
         entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode},
         entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode},
-        mathops::{celt_exp2, celt_rsqrt, celt_rsqrt_norm, celt_sqrt},
+        mathops::{EPSILON, Q15ONE, celt_exp2, celt_rsqrt, celt_sqrt, ilog},
         modes::OpusCustomMode,
         pitch::{celt_inner_prod, dual_inner_prod},
         quant_bands::E_MEANS,
@@ -30,12 +28,7 @@ use crate::{
             stereo_itheta,
         },
     },
-    silk::fixed_point::EC_CLZ0,
 };
-
-const EPSILON: f32 = 1e-15f32;
-const Q15ONE: f32 = 1.0f32;
-const NORM_SCALING: f32 = 1.0f32;
 
 pub(crate) const SPREAD_NONE: i32 = 0;
 pub(crate) const SPREAD_LIGHT: i32 = 1;
@@ -94,8 +87,6 @@ struct BandCtx<'a, 'b> {
     ext_b: i32,
     #[cfg(feature = "qext")]
     cap: &'b [i32],
-    #[cfg(not(feature = "qext"))]
-    _lifetime: PhantomData<&'b mut ()>,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -244,8 +235,8 @@ pub fn bitexact_cos(x: i16) -> i16 {
 /// Upstream C: celt/bands.c:bitexact_log2tan
 #[must_use]
 pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
-    let lc = EC_CLZ0 - (icos as u32).leading_zeros() as i32;
-    let ls = EC_CLZ0 - (isin as u32).leading_zeros() as i32;
+    let lc = ilog(icos as u32);
+    let ls = ilog(isin as u32);
     icos <<= 15 - lc;
     isin <<= 15 - ls;
     (ls - lc) * ((1) << 11)
@@ -518,8 +509,8 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, n: i32, _arch: Arch) {
         y[..n].copy_from_slice(&x[..n]);
         return;
     }
-    let lgain = celt_rsqrt_norm(el);
-    let rgain = celt_rsqrt_norm(er);
+    let lgain = celt_rsqrt(el);
+    let rgain = celt_rsqrt(er);
     for (xv, yv) in x[..n].iter_mut().zip(y[..n].iter_mut()) {
         let l = mid * *xv;
         let r = *yv;
@@ -1049,12 +1040,10 @@ fn quant_band_n1(
     ctx: &mut BandCtx<'_, '_>,
     x: &mut [f32],
     y: Option<&mut [f32]>,
-    mut _b: i32,
     lowband_out: Option<&mut [f32]>,
     ec: &mut EcCtx<'_>,
 ) -> u32 {
     let encode = ctx.encode;
-    let _stereo = if y.is_some() { 1 } else { 0 };
     // c=0: process x
     {
         let mut sign: i32 = 0;
@@ -1066,14 +1055,9 @@ fn quant_band_n1(
                 sign = ec_dec_bits(ec, 1) as i32;
             }
             ctx.remaining_bits -= (1) << BITRES;
-            _b -= (1) << BITRES;
         }
         if ctx.resynth != 0 {
-            x[0] = if sign != 0 {
-                -NORM_SCALING
-            } else {
-                NORM_SCALING
-            };
+            x[0] = if sign != 0 { -1.0 } else { 1.0 };
         }
     }
     // c=1: process y (if stereo)
@@ -1087,14 +1071,9 @@ fn quant_band_n1(
                 sign = ec_dec_bits(ec, 1) as i32;
             }
             ctx.remaining_bits -= (1) << BITRES;
-            _b -= (1) << BITRES;
         }
         if ctx.resynth != 0 {
-            yv[0] = if sign != 0 {
-                -NORM_SCALING
-            } else {
-                NORM_SCALING
-            };
+            yv[0] = if sign != 0 { -1.0 } else { 1.0 };
         }
     }
     if let Some(lbo) = lowband_out {
@@ -1560,7 +1539,7 @@ fn quant_band(
     n_b = celt_udiv(n_b as u32, blocks as u32) as i32;
     if n == 1 {
         let y_opt: Option<&mut [f32]> = None;
-        return quant_band_n1(ctx, &mut x[..1], y_opt, b, lowband_out, ec);
+        return quant_band_n1(ctx, &mut x[..1], y_opt, lowband_out, ec);
     }
     if tf_change > 0 {
         recombine = tf_change;
@@ -1721,7 +1700,7 @@ fn quant_band_stereo(
     let orig_fill = fill;
     let encode = ctx.encode;
     if n == 1 {
-        return quant_band_n1(ctx, &mut x[..1], Some(&mut y[..1]), b, lowband_out, ec);
+        return quant_band_n1(ctx, &mut x[..1], Some(&mut y[..1]), lowband_out, ec);
     }
     // When one stereo channel has near-zero energy, copy the other channel's data
     // to avoid numerical issues in the stereo angle computation.
@@ -2207,8 +2186,6 @@ pub fn quant_all_bands<'a>(
         ext_b: 0,
         #[cfg(feature = "qext")]
         cap,
-        #[cfg(not(feature = "qext"))]
-        _lifetime: PhantomData,
     };
 
     for band in start_band..end_band {

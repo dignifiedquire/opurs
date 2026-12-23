@@ -16,12 +16,10 @@ use crate::{
         entcode::celt_udiv,
         entdec::EcDec,
         entenc::EcEnc,
-        mathops::{celt_atan2p_norm, celt_cos_norm, celt_rsqrt_norm, celt_sqrt},
+        mathops::{EPSILON, celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, cold_path},
         pitch::celt_inner_prod,
     },
 };
-
-const EPSILON: f32 = 1e-15f32;
 
 /// Values each PVQ search scratch array holds: the largest CELT band plus the SSE2 padding.
 pub(crate) const PVQ_SCRATCH_LEN: usize = 176 + 3;
@@ -159,7 +157,7 @@ pub fn exp_rotation(x: &mut [f32], mut len: i32, dir: i32, stride: i32, k: i32, 
 /// Upstream C: celt/vq.c:normalise_residual
 #[inline]
 fn normalise_residual(iy: &[i32], x: &mut [f32], n: i32, ryy: f32, gain: f32) {
-    let g = celt_rsqrt_norm(ryy) * gain;
+    let g = celt_rsqrt(ryy) * gain;
     for i in 0..n as usize {
         x[i] = g * iy[i] as f32;
     }
@@ -181,13 +179,6 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
     }
     collapse_mask
 }
-
-/// Marks the branch that calls it as unlikely.
-// Upstream marks the best-pulse update `opus_unlikely`, so it stays a rarely taken branch. As a
-// conditional select it would chain every iteration to the previous one's best values.
-#[cold]
-#[inline]
-fn cold_path() {}
 
 /// Searches the pulse vector closest to `x`.
 ///
@@ -262,6 +253,8 @@ pub(crate) fn op_pvq_search_c_in(
             let rxy = xy + x[j];
             let ryy = yy + y[j];
             let rxy2 = rxy * rxy;
+            // Upstream marks the update `opus_unlikely`, so it stays a rarely taken branch. As a
+            // conditional select it would chain every iteration to the previous one's best values.
             if best_den * rxy2 > ryy * best_num {
                 cold_path();
                 best_den = ryy;
@@ -695,13 +688,10 @@ pub(crate) fn alg_unquant(
     let mut ryy = decode_pulses(&mut iy[..n as usize], k, dec);
     #[cfg(not(feature = "qext"))]
     let ryy = decode_pulses(&mut iy[..n as usize], k, dec);
-    #[cfg(feature = "qext")]
-    let mut yy_shift: i32 = 0;
 
     #[cfg(feature = "qext")]
     {
         if n == 2 && extra_bits >= 2 {
-            yy_shift = 0.max(extra_bits - 7);
             let up = (1 << extra_bits) - 1;
             let refine = ec_dec_uint(ext_dec, up as u32) as i32 - (up - 1) / 2;
             iy[0] *= up;
@@ -723,7 +713,6 @@ pub(crate) fn alg_unquant(
             ryy = iy[0] as f32 * iy[0] as f32 + iy[1] as f32 * iy[1] as f32;
         } else if extra_bits >= 2 {
             let n_usize = n as usize;
-            yy_shift = 0.max(extra_bits - 7);
             let up = (1 << extra_bits) - 1;
             let use_entropy =
                 (ext_dec.storage as i32 * 8 - ec_tell(ext_dec)) > (n - 1) * (extra_bits + 3) + 1;
@@ -754,8 +743,6 @@ pub(crate) fn alg_unquant(
         }
     }
 
-    #[cfg(feature = "qext")]
-    let _ = yy_shift; // used by fixed-point only
     normalise_residual(iy, x, n, ryy, gain);
     exp_rotation(x, n, -1, b, k, spread);
     extract_collapse_mask(iy, n, b)
@@ -765,7 +752,7 @@ pub(crate) fn alg_unquant(
 #[inline]
 pub(crate) fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
     let energy = EPSILON + celt_inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
-    let g = celt_rsqrt_norm(energy) * gain;
+    let g = celt_rsqrt(energy) * gain;
     for xi in x[..n as usize].iter_mut() {
         *xi *= g;
     }

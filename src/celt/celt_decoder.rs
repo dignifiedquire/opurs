@@ -9,7 +9,10 @@ use crate::celt::float_cast::float2int;
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 #[cfg(feature = "qext")]
-use crate::celt::{modes::data_96000::NB_QEXT_BANDS, rate::clt_compute_extra_allocation};
+use crate::celt::{
+    modes::{data_96000::NB_QEXT_BANDS, qext_scale_for_mode},
+    rate::clt_compute_extra_allocation,
+};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{plc::PlcState, spectrum::FRAME_SIZE};
 use crate::{
@@ -26,9 +29,13 @@ use crate::{
         },
         entcode::{BITRES, ec_get_error, ec_tell, ec_tell_frac},
         entdec::{EcDec, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint},
-        mathops::celt_sqrt,
+        float_cast::CELT_SIG_SCALE,
+        mathops::{Q15ONE, VERY_SMALL, celt_sqrt},
         mdct::mdct_backward,
-        modes::{MAX_PERIOD, OpusCustomMode, opus_custom_mode_create},
+        modes::{
+            MAX_PERIOD, OpusCustomMode, opus_custom_mode_create,
+            should_convert_custom_signalling_header,
+        },
         pitch,
         quant_bands::{unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy},
         rate::clt_compute_allocation,
@@ -36,10 +43,6 @@ use crate::{
     },
     error::Error,
 };
-
-const Q15ONE: f32 = 1.0;
-const VERY_SMALL: f32 = 1e-30;
-const CELT_SIG_SCALE: f32 = 32768.0;
 
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
@@ -108,16 +111,6 @@ pub(crate) struct OpusCustomDecoder {
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
-    if mode.fs == 96000 && (mode.short_mdct_size == 240 || mode.short_mdct_size == 180) {
-        2
-    } else {
-        1
-    }
-}
-
 pub(crate) const PLC_PITCH_LAG_MAX: i32 = 720;
 pub(crate) const PLC_PITCH_LAG_MIN: i32 = 100;
 pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
@@ -140,25 +133,6 @@ const FROM_OPUS_TABLE: [u8; 16] = [
 /// Returns the values [`celt_synthesis`] needs for the spectrum of a stereo frame in `mode`.
 fn spectrum_len(mode: &OpusCustomMode) -> usize {
     ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
-}
-
-/// Returns `x` unchanged, as upstream's float `SATURATE` does.
-#[inline]
-fn saturate_sig(x: f32) -> f32 {
-    x
-}
-
-#[inline]
-fn should_convert_custom_signalling_header(mode: &OpusCustomMode) -> bool {
-    #[cfg(feature = "qext")]
-    {
-        let _ = mode;
-        true
-    }
-    #[cfg(not(feature = "qext"))]
-    {
-        mode.fs == 48000 && mode.short_mdct_size == 120
-    }
 }
 
 #[inline]
@@ -465,8 +439,8 @@ fn deemphasis_stereo_simple(
         .zip(&ch1[..n])
         .zip(pcm[..2 * n].chunks_exact_mut(2))
     {
-        let tmp0: f32 = saturate_sig(c0 + VERY_SMALL + m0);
-        let tmp1: f32 = saturate_sig(c1 + VERY_SMALL + m1);
+        let tmp0: f32 = c0 + VERY_SMALL + m0;
+        let tmp1: f32 = c1 + VERY_SMALL + m1;
         m0 = coef0 * tmp0;
         m1 = coef0 * tmp1;
         out[0] = tmp0 * (1_f32 / CELT_SIG_SCALE);
@@ -526,7 +500,7 @@ pub fn deemphasis(
             let coef3: f32 = coef.get(3).copied().unwrap_or(0.0);
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + m + VERY_SMALL);
+                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp - coef1 * x[j as usize];
                 scratch[j as usize] = coef3 * tmp;
                 j += 1;
@@ -535,7 +509,7 @@ pub fn deemphasis(
         } else if downsample > 1 {
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + VERY_SMALL + m);
+                let tmp: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp;
                 scratch[j as usize] = tmp;
                 j += 1;
@@ -544,7 +518,7 @@ pub fn deemphasis(
         } else if accum != 0 {
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + m + VERY_SMALL);
+                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp;
                 pcm[(c + j * channels) as usize] += tmp * (1_f32 / CELT_SIG_SCALE);
                 j += 1;
@@ -552,7 +526,7 @@ pub fn deemphasis(
         } else {
             j = 0;
             while j < n_i32 {
-                let tmp_0: f32 = saturate_sig(x[j as usize] + VERY_SMALL + m);
+                let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp_0;
                 pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / CELT_SIG_SCALE);
                 j += 1;
@@ -562,7 +536,7 @@ pub fn deemphasis(
         if downsample > 1 {
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + VERY_SMALL + m);
+                let tmp: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp;
                 scratch[j as usize] = tmp;
                 j += 1;
@@ -571,7 +545,7 @@ pub fn deemphasis(
         } else if accum != 0 {
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + m + VERY_SMALL);
+                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp;
                 pcm[(c + j * channels) as usize] += tmp * (1_f32 / CELT_SIG_SCALE);
                 j += 1;
@@ -579,7 +553,7 @@ pub fn deemphasis(
         } else {
             j = 0;
             while j < n_i32 {
-                let tmp_0: f32 = saturate_sig(x[j as usize] + VERY_SMALL + m);
+                let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp_0;
                 pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / CELT_SIG_SCALE);
                 j += 1;
@@ -629,7 +603,6 @@ fn celt_synthesis(
     lm: i32,
     downsample: i32,
     silence: i32,
-    _arch: Arch,
     #[cfg(feature = "qext")] qext_mode: Option<&OpusCustomMode>,
     #[cfg(feature = "qext")] qext_band_log_e: &[f32],
     #[cfg(feature = "qext")] mut qext_end: i32,
@@ -713,16 +686,6 @@ fn celt_synthesis(
         inverse_mdct(x, out_syn_ch0);
         if coded_channels >= 2 {
             inverse_mdct(&x[n..], out_syn_ch1);
-        }
-    }
-    // Saturate IMDCT output so that we can't overflow in the pitch postfilter
-    // and in deemphasis.
-    for v in &mut out_syn_ch0[..n] {
-        *v = saturate_sig(*v);
-    }
-    if coded_channels >= 2 {
-        for v in &mut out_syn_ch1[..n] {
-            *v = saturate_sig(*v);
         }
     }
 }
@@ -1041,7 +1004,6 @@ fn celt_decode_lost(
                 lm,
                 st.downsample,
                 0,
-                st.arch,
                 #[cfg(feature = "qext")]
                 None,
                 #[cfg(feature = "qext")]
@@ -2300,7 +2262,6 @@ fn celt_decode_body(
             lm,
             st.downsample,
             silence,
-            st.arch,
             #[cfg(feature = "qext")]
             qext_mode.as_ref(),
             #[cfg(feature = "qext")]

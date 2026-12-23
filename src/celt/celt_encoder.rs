@@ -15,10 +15,8 @@ use crate::{
     },
 };
 
-const CELT_SIG_SCALE: f32 = 32768.0;
 /// Bands of every mode, without the bands of the quality extension.
 const MAX_BANDS: usize = 21;
-const EPSILON: f32 = 1e-15;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct SILKInfo {
@@ -27,7 +25,7 @@ pub(crate) struct SILKInfo {
 }
 
 #[cfg(feature = "qext")]
-use crate::celt::modes::{compute_qext_mode, data_96000::NB_QEXT_BANDS};
+use crate::celt::modes::{compute_qext_mode, data_96000::NB_QEXT_BANDS, qext_scale_for_mode};
 #[cfg(feature = "qext")]
 use crate::celt::rate::clt_compute_extra_allocation;
 use crate::{
@@ -41,9 +39,10 @@ use crate::{
             EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
             ec_enc_shrink, ec_enc_uint,
         },
-        mathops::{celt_exp2, celt_log2, celt_maxabs16, celt_sqrt},
+        float_cast::CELT_SIG_SCALE,
+        mathops::{EPSILON, celt_exp2, celt_log2, celt_maxabs16, celt_sqrt, ilog, median_of_5},
         mdct::mdct_forward,
-        modes::{OpusCustomMode, opus_custom_mode_create},
+        modes::{OpusCustomMode, opus_custom_mode_create, should_convert_custom_signalling_header},
         pitch::{
             PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE, celt_inner_prod,
             pitch_downsample, pitch_search, remove_doubling,
@@ -56,7 +55,6 @@ use crate::{
     enums::Bitrate,
     error::Error,
     opus::{analysis::AnalysisInfo, opus_defines::OPUS_BITRATE_MAX},
-    silk::fixed_point::EC_CLZ0,
 };
 
 ///
@@ -152,16 +150,6 @@ pub(crate) struct OpusCustomEncoder {
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
-    if mode.fs == 96000 && (mode.short_mdct_size == 240 || mode.short_mdct_size == 180) {
-        2
-    } else {
-        1
-    }
-}
-
 /// Values of the scratch the prefilter's pitch search and pitch doubling check share.
 const PITCH_SCRATCH_LEN: usize = if PITCH_SEARCH_SCRATCH_SIZE > REMOVE_DOUBLING_SCRATCH_SIZE {
     PITCH_SEARCH_SCRATCH_SIZE
@@ -192,19 +180,6 @@ const TO_OPUS_TABLE: [u8; 20] = [
     0xE0, 0xE8, 0xF0, 0xF8, 0xC0, 0xC8, 0xD0, 0xD8, 0xA0, 0xA8, 0xB0, 0xB8, 0x00, 0x00, 0x00, 0x00,
     0x80, 0x88, 0x90, 0x98,
 ];
-
-#[inline]
-fn should_convert_custom_signalling_header(mode: &OpusCustomMode) -> bool {
-    #[cfg(feature = "qext")]
-    {
-        let _ = mode;
-        true
-    }
-    #[cfg(not(feature = "qext"))]
-    {
-        mode.fs == 48000 && mode.short_mdct_size == 120
-    }
-}
 
 #[inline]
 fn to_opus_header_byte(c: u8) -> Option<u8> {
@@ -1351,48 +1326,7 @@ fn stereo_analysis(m: &OpusCustomMode, x: &[f32], lm: i32, n0: i32) -> i32 {
             > (i32::from(m.e_bands[13]) << (lm + 1)) as f32 * sum_lr,
     )
 }
-/// Upstream C: celt/celt_encoder.c:median_of_5
-fn median_of_5(x: &[f32]) -> f32 {
-    let mut t0: f32;
-    let mut t1: f32;
 
-    let mut t3: f32;
-    let mut t4: f32;
-    let t2: f32 = x[2];
-    if x[0] > x[1] {
-        t0 = x[1];
-        t1 = x[0];
-    } else {
-        t0 = x[0];
-        t1 = x[1];
-    }
-    if x[3] > x[4] {
-        t3 = x[4];
-        t4 = x[3];
-    } else {
-        t3 = x[3];
-        t4 = x[4];
-    }
-    if t0 > t3 {
-        mem::swap(&mut t0, &mut t3);
-        mem::swap(&mut t1, &mut t4);
-    }
-    if t2 > t1 {
-        if t1 < t3 {
-            if t2 < t3 { t2 } else { t3 }
-        } else if t4 < t1 {
-            t4
-        } else {
-            t1
-        }
-    } else if t2 < t3 {
-        if t1 < t3 { t1 } else { t3 }
-    } else if t2 < t4 {
-        t2
-    } else {
-        t4
-    }
-}
 /// Upstream C: celt/celt_encoder.c:median_of_3
 fn median_of_3(x: &[f32]) -> f32 {
     let t0: f32;
@@ -2797,7 +2731,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     } else {
         ec_enc_bit_logp(enc, 1, 1);
         pitch_index += 1;
-        let octave: i32 = EC_CLZ0 - (pitch_index as u32).leading_zeros() as i32 - 5;
+        let octave: i32 = ilog(pitch_index as u32) - 5;
         ec_enc_uint(enc, octave as u32, 6);
         ec_enc_bits(
             enc,
