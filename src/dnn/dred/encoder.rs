@@ -24,6 +24,7 @@ use crate::{
     dnn::{
         lpcnet::{LPCNetEncState, lpcnet_compute_single_frame_features_float},
         nnet::*,
+        weights::WeightArray,
     },
 };
 

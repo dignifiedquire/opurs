@@ -18,6 +18,7 @@ use crate::{
         freq::{NB_BANDS, dct, forward_transform},
         nndsp::*,
         nnet::*,
+        weights::{WeightArray, parse_weights},
     },
     silk::structs::{silk_decoder_control, silk_decoder_state},
 };

@@ -19,7 +19,7 @@ use crate::{
         entdec::{EcDec, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode},
         laplace::ec_laplace_decode_p0,
     },
-    dnn::nnet::parse_weights,
+    dnn::weights::parse_weights,
     error::{Error, Result},
 };
 

@@ -11,7 +11,7 @@ use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "dred")]
 use crate::dnn::{
     dred::encoder::{DREDEnc, dred_compute_latents},
-    nnet::{WeightArray, parse_weights},
+    weights::{WeightArray, parse_weights},
 };
 use crate::{
     celt::modes::OpusCustomMode,

@@ -18,8 +18,8 @@ implementation in `dnn/`. Provides three codec enhancements:
 
 ```
 dnn/
-├── nnet.rs              # Core: WeightArray, parse_weights, write_weights, linear_init, conv2d_init
-├── weights.rs           # Built-in weights and the models built from them (feature: builtin-weights)
+├── nnet.rs              # Layer types and their inference (dense, GRU, Conv1D, Conv2D, GLU)
+├── weights.rs           # Weight arrays, the blob format and the built-in models
 ├── vec.rs               # SIMD-free vector math (dot products, activations)
 ├── simd.rs              # Kernels that choose the instruction set at runtime (feature: simd)
 ├── simd/                # x86 and aarch64 kernels

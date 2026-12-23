@@ -32,16 +32,18 @@ pub use crate::dnn::{
     },
     nnet::{
         ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,
-        ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, WEIGHT_TYPE_FLOAT,
-        WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray, compute_activation,
-        compute_conv2d, compute_generic_dense, compute_generic_gru, compute_linear, parse_weights,
-        write_weights,
+        ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
+        compute_conv2d, compute_generic_dense, compute_generic_gru, compute_linear,
     },
     pitchdnn::{NB_XCORR_FEATURES, PitchDNNState, compute_pitchdnn, init_pitchdnn},
     vec::{
         SparseIndex, cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar,
         sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar,
         vec_sigmoid, vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
+    },
+    weights::{
+        WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,
+        parse_weights, write_weights,
     },
 };
 #[cfg(feature = "builtin-weights")]

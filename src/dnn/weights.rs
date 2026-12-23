@@ -1,8 +1,213 @@
-//! Built-in DNN weights and the models built from them.
+//! DNN weights: arrays, the blob format and the built-in models.
+//!
+//! Upstream C: `dnn/nnet.h`, `dnn/parse_lpcnet_weights.c`
 
+#[cfg(feature = "builtin-weights")]
 use std::sync::{Arc, OnceLock};
 
-use super::nnet::WeightArray;
+use crate::dnn::vec::SparseIndex;
+
+// --- Weight array types ---
+
+#[cfg_attr(
+    not(any(feature = "builtin-weights", feature = "internals")),
+    allow(
+        dead_code,
+        reason = "used by the built-in weights and through `internals`"
+    )
+)]
+pub const WEIGHT_TYPE_FLOAT: i32 = 0;
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
+pub const WEIGHT_TYPE_INT: i32 = 1;
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
+pub const WEIGHT_TYPE_QWEIGHT: i32 = 2;
+#[cfg_attr(
+    not(any(feature = "builtin-weights", feature = "internals")),
+    allow(
+        dead_code,
+        reason = "used by the built-in weights and through `internals`"
+    )
+)]
+pub const WEIGHT_TYPE_INT8: i32 = 3;
+
+pub(crate) const WEIGHT_BLOB_VERSION: i32 = 0;
+pub(crate) const WEIGHT_BLOCK_SIZE: usize = 64;
+
+// --- Weight data ---
+
+/// A named array of weight data from a model file.
+///
+/// Upstream C: dnn/nnet.h:WeightArray
+#[derive(Clone, Debug)]
+pub struct WeightArray {
+    pub name: String,
+    pub type_id: i32,
+    pub size: usize,
+    pub data: Vec<u8>,
+}
+
+/// Find a named array in the weight list.
+fn find_array<'a>(arrays: &'a [WeightArray], name: &str) -> Option<&'a WeightArray> {
+    arrays.iter().find(|a| a.name == name)
+}
+
+/// Find a named array and verify its size matches.
+pub(super) fn find_array_check<'a>(
+    arrays: &'a [WeightArray],
+    name: &str,
+    size: usize,
+) -> Option<&'a [u8]> {
+    let a = find_array(arrays, name)?;
+    if a.size == size { Some(&a.data) } else { None }
+}
+
+/// Find an optional named array and validate size when present.
+///
+/// Upstream C: dnn/parse_lpcnet_weights.c:opt_array_check
+pub(super) fn opt_array_check<'a>(
+    arrays: &'a [WeightArray],
+    name: &str,
+    size: usize,
+) -> Option<Option<&'a [u8]>> {
+    match find_array(arrays, name) {
+        None => Some(None),
+        Some(a) if a.size == size => Some(Some(&a.data)),
+        Some(_) => None,
+    }
+}
+
+/// Helper to interpret raw bytes as a slice of f32.
+pub(super) fn bytes_as_f32(data: &[u8]) -> Vec<f32> {
+    data.chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
+}
+
+/// Helper to interpret raw bytes as a slice of i32.
+fn bytes_as_i32(data: &[u8]) -> Vec<i32> {
+    data.chunks_exact(4)
+        .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
+}
+
+/// Validate sparse index stream shape and bounds.
+///
+/// Upstream C: dnn/parse_lpcnet_weights.c:find_idx_check
+pub(super) fn find_idx_check(
+    arrays: &[WeightArray],
+    name: &str,
+    nb_inputs: usize,
+    nb_outputs: usize,
+) -> Option<SparseIndex> {
+    let idx_array = find_array(arrays, name)?;
+    SparseIndex::new(bytes_as_i32(&idx_array.data), nb_outputs, nb_inputs)
+}
+
+/// Helper to interpret raw bytes as a slice of i8.
+pub(super) fn bytes_as_i8(data: &[u8]) -> Vec<i8> {
+    data.iter().map(|&b| b as i8).collect()
+}
+
+/// Parse a binary weight blob into named arrays.
+///
+/// Upstream C: dnn/parse_lpcnet_weights.c:parse_weights
+pub fn parse_weights(data: &[u8]) -> Option<Vec<WeightArray>> {
+    let mut arrays = Vec::new();
+    let mut pos = 0;
+    while pos < data.len() {
+        if data.len() - pos < WEIGHT_BLOCK_SIZE {
+            return None;
+        }
+        // Parse header (64 bytes)
+        let head = &data[pos..pos + 4];
+        if head != b"DNNw" {
+            return None;
+        }
+        // version at offset 4
+        // type at offset 8
+        let type_id =
+            i32::from_le_bytes([data[pos + 8], data[pos + 9], data[pos + 10], data[pos + 11]]);
+        let size_i32 = i32::from_le_bytes([
+            data[pos + 12],
+            data[pos + 13],
+            data[pos + 14],
+            data[pos + 15],
+        ]);
+        let block_size_i32 = i32::from_le_bytes([
+            data[pos + 16],
+            data[pos + 17],
+            data[pos + 18],
+            data[pos + 19],
+        ]);
+
+        if size_i32 <= 0 || block_size_i32 < 0 {
+            return None;
+        }
+        let size = size_i32 as usize;
+        let block_size = block_size_i32 as usize;
+
+        // Name at offset 20, 44 bytes, null-terminated
+        let name_bytes = &data[pos + 20..pos + 64];
+        if name_bytes[43] != 0 {
+            return None;
+        }
+        let name_end = name_bytes.iter().position(|&b| b == 0).unwrap_or(43);
+        let name = String::from_utf8_lossy(&name_bytes[..name_end]).to_string();
+
+        if block_size < size || block_size > data.len() - pos - WEIGHT_BLOCK_SIZE {
+            return None;
+        }
+
+        let array_data = data[pos + WEIGHT_BLOCK_SIZE..pos + WEIGHT_BLOCK_SIZE + size].to_vec();
+        arrays.push(WeightArray {
+            name,
+            type_id,
+            size,
+            data: array_data,
+        });
+
+        pos += WEIGHT_BLOCK_SIZE + block_size;
+    }
+    Some(arrays)
+}
+
+/// Serialize weight arrays to the binary "DNNw" blob format.
+///
+/// This is the inverse of [`parse_weights`]. Each array is written as a 64-byte
+/// header followed by the data padded to a 64-byte boundary.
+///
+/// Upstream C: dnn/write_lpcnet_weights.c:write_weights
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
+pub fn write_weights(arrays: &[WeightArray]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for array in arrays {
+        // 64-byte header
+        let mut header = [0u8; WEIGHT_BLOCK_SIZE];
+        header[0..4].copy_from_slice(b"DNNw");
+        header[4..8].copy_from_slice(&WEIGHT_BLOB_VERSION.to_le_bytes());
+        header[8..12].copy_from_slice(&array.type_id.to_le_bytes());
+        header[12..16].copy_from_slice(&(array.size as i32).to_le_bytes());
+        let block_size = array.size.div_ceil(WEIGHT_BLOCK_SIZE) * WEIGHT_BLOCK_SIZE;
+        header[16..20].copy_from_slice(&(block_size as i32).to_le_bytes());
+        let name_bytes = array.name.as_bytes();
+        let copy_len = name_bytes.len().min(43);
+        header[20..20 + copy_len].copy_from_slice(&name_bytes[..copy_len]);
+        out.extend_from_slice(&header);
+        // Data + zero-padding to block boundary
+        out.extend_from_slice(&array.data[..array.size]);
+        out.resize(out.len() + block_size - array.size, 0);
+    }
+    out
+}
 
 /// Return all compiled-in weight arrays.
 ///
@@ -10,6 +215,7 @@ use super::nnet::WeightArray;
 /// The returned arrays can be passed to `load_model()` on any DNN model struct.
 ///
 /// Requires the `builtin-weights` feature.
+#[cfg(feature = "builtin-weights")]
 #[cfg_attr(
     not(feature = "internals"),
     allow(dead_code, reason = "used through `internals`")
@@ -36,6 +242,7 @@ pub fn compiled_weights() -> Vec<WeightArray> {
 /// Builds a built-in model on first use and returns the shared instance.
 ///
 /// Upstream points its models at static weight arrays, so every codec shares them.
+#[cfg(feature = "builtin-weights")]
 fn shared_builtin<M>(
     cell: &'static OnceLock<Option<Arc<M>>>,
     arrays: fn() -> Vec<WeightArray>,
@@ -47,6 +254,7 @@ fn shared_builtin<M>(
 /// Returns the shared built-in PitchDNN model.
 ///
 /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
+#[cfg(feature = "builtin-weights")]
 pub(crate) fn builtin_pitchdnn() -> Option<Arc<super::pitchdnn::PitchDNN>> {
     static MODEL: OnceLock<Option<Arc<super::pitchdnn::PitchDNN>>> = OnceLock::new();
     shared_builtin(
@@ -59,6 +267,7 @@ pub(crate) fn builtin_pitchdnn() -> Option<Arc<super::pitchdnn::PitchDNN>> {
 /// Returns the shared built-in FARGAN model.
 ///
 /// Upstream C: dnn/fargan.c:fargan_init
+#[cfg(feature = "builtin-weights")]
 pub(crate) fn builtin_fargan() -> Option<Arc<super::fargan::FARGAN>> {
     static MODEL: OnceLock<Option<Arc<super::fargan::FARGAN>>> = OnceLock::new();
     shared_builtin(
@@ -71,6 +280,7 @@ pub(crate) fn builtin_fargan() -> Option<Arc<super::fargan::FARGAN>> {
 /// Returns the shared built-in PLC model.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
+#[cfg(feature = "builtin-weights")]
 pub(crate) fn builtin_plcmodel() -> Option<Arc<super::lpcnet::PLCModel>> {
     static MODEL: OnceLock<Option<Arc<super::lpcnet::PLCModel>>> = OnceLock::new();
     shared_builtin(
@@ -83,7 +293,7 @@ pub(crate) fn builtin_plcmodel() -> Option<Arc<super::lpcnet::PLCModel>> {
 /// Returns the shared built-in RDOVAE encoder model.
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_encoder_init
-#[cfg(feature = "dred")]
+#[cfg(all(feature = "builtin-weights", feature = "dred"))]
 pub(crate) fn builtin_rdovae_enc() -> Option<Arc<super::dred::rdovae_enc::RDOVAEEnc>> {
     static MODEL: OnceLock<Option<Arc<super::dred::rdovae_enc::RDOVAEEnc>>> = OnceLock::new();
     shared_builtin(
@@ -96,7 +306,7 @@ pub(crate) fn builtin_rdovae_enc() -> Option<Arc<super::dred::rdovae_enc::RDOVAE
 /// Returns the shared built-in RDOVAE decoder model.
 ///
 /// Upstream C: src/opus_decoder.c:opus_dred_decoder_init
-#[cfg(feature = "dred")]
+#[cfg(all(feature = "builtin-weights", feature = "dred"))]
 pub(crate) fn builtin_rdovae_dec() -> Option<Arc<super::dred::rdovae_dec::RDOVAEDec>> {
     static MODEL: OnceLock<Option<Arc<super::dred::rdovae_dec::RDOVAEDec>>> = OnceLock::new();
     shared_builtin(
@@ -109,7 +319,7 @@ pub(crate) fn builtin_rdovae_dec() -> Option<Arc<super::dred::rdovae_dec::RDOVAE
 /// Returns the shared built-in LACE model.
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
-#[cfg(feature = "osce")]
+#[cfg(all(feature = "builtin-weights", feature = "osce"))]
 pub(crate) fn builtin_lace() -> Option<Arc<super::osce::LACE>> {
     static MODEL: OnceLock<Option<Arc<super::osce::LACE>>> = OnceLock::new();
     shared_builtin(
@@ -122,7 +332,7 @@ pub(crate) fn builtin_lace() -> Option<Arc<super::osce::LACE>> {
 /// Returns the shared built-in NoLACE model.
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
-#[cfg(feature = "osce")]
+#[cfg(all(feature = "builtin-weights", feature = "osce"))]
 pub(crate) fn builtin_nolace() -> Option<Arc<super::osce::NoLACE>> {
     static MODEL: OnceLock<Option<Arc<super::osce::NoLACE>>> = OnceLock::new();
     shared_builtin(
@@ -135,7 +345,7 @@ pub(crate) fn builtin_nolace() -> Option<Arc<super::osce::NoLACE>> {
 /// Returns the shared built-in BBWENet model.
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
-#[cfg(feature = "osce")]
+#[cfg(all(feature = "builtin-weights", feature = "osce"))]
 pub(crate) fn builtin_bbwenet() -> Option<Arc<super::osce::BBWENet>> {
     static MODEL: OnceLock<Option<Arc<super::osce::BBWENet>>> = OnceLock::new();
     shared_builtin(
@@ -143,4 +353,86 @@ pub(crate) fn builtin_bbwenet() -> Option<Arc<super::osce::BBWENet>> {
         super::bbwenet_data::bbwenetlayers_arrays,
         super::osce::init_bbwenet,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_write_weights_roundtrip() {
+        let original = vec![
+            WeightArray {
+                name: "test_bias".into(),
+                type_id: WEIGHT_TYPE_FLOAT,
+                size: 12,
+                data: vec![0u8; 12],
+            },
+            WeightArray {
+                name: "test_weights_int8".into(),
+                type_id: WEIGHT_TYPE_INT8,
+                size: 100,
+                data: (0..100u8).collect(),
+            },
+        ];
+        let blob = write_weights(&original);
+        let parsed = parse_weights(&blob).unwrap();
+        assert_eq!(original.len(), parsed.len());
+        for (orig, p) in original.iter().zip(parsed.iter()) {
+            assert_eq!(orig.name, p.name);
+            assert_eq!(orig.type_id, p.type_id);
+            assert_eq!(orig.size, p.size);
+            assert_eq!(orig.data, p.data);
+        }
+    }
+
+    #[test]
+    fn test_write_weights_empty() {
+        let blob = write_weights(&[]);
+        assert!(blob.is_empty());
+        let parsed = parse_weights(&blob).unwrap();
+        assert!(parsed.is_empty());
+    }
+
+    #[test]
+    fn test_write_weights_block_alignment() {
+        // Data size not a multiple of 64 — verify padding
+        let arrays = vec![WeightArray {
+            name: "odd_size".into(),
+            type_id: WEIGHT_TYPE_INT8,
+            size: 7,
+            data: vec![1, 2, 3, 4, 5, 6, 7],
+        }];
+        let blob = write_weights(&arrays);
+        // Header (64) + data padded to 64 = 128 bytes total
+        assert_eq!(blob.len(), 128);
+        let parsed = parse_weights(&blob).unwrap();
+        assert_eq!(parsed[0].data, vec![1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn parse_weights_rejects_zero_size_record() {
+        let arrays = vec![WeightArray {
+            name: "r".into(),
+            type_id: WEIGHT_TYPE_INT8,
+            size: 1,
+            data: vec![1],
+        }];
+        let mut blob = write_weights(&arrays);
+        blob[12..16].copy_from_slice(&0i32.to_le_bytes());
+        assert!(parse_weights(&blob).is_none());
+    }
+
+    #[test]
+    fn parse_weights_rejects_non_terminated_name_field() {
+        let arrays = vec![WeightArray {
+            name: "r".into(),
+            type_id: WEIGHT_TYPE_INT8,
+            size: 1,
+            data: vec![1],
+        }];
+        let mut blob = write_weights(&arrays);
+        blob[63] = b'X';
+        assert!(parse_weights(&blob).is_none());
+    }
 }

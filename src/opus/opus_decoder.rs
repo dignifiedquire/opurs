@@ -17,7 +17,7 @@ use crate::dnn::osce::{
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
     lpcnet::LPCNetPLCState,
-    nnet::{WeightArray, parse_weights},
+    weights::{WeightArray, parse_weights},
 };
 #[cfg(feature = "osce")]
 use crate::enums::OsceBwe;
@@ -1721,7 +1721,7 @@ mod tests {
     #[cfg(feature = "dred")]
     use crate::dnn::dred::config::DRED_MAX_LATENTS;
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
-    use crate::dnn::{nnet::write_weights, pitchdnn_data::pitchdnn_arrays};
+    use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::write_weights};
     use crate::{Application, Bitrate, Encoder, celt::bands::celt_lcg_rand};
 
     #[test]

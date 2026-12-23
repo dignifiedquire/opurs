@@ -7,7 +7,13 @@
 
 use std::sync::Arc;
 
-use super::{fargan::*, freq::*, nnet::*, pitchdnn::*};
+use super::{
+    fargan::*,
+    freq::*,
+    nnet::*,
+    pitchdnn::*,
+    weights::{WeightArray, parse_weights},
+};
 #[cfg(feature = "builtin-weights")]
 use crate::dnn::weights::builtin_pitchdnn;
 use crate::{

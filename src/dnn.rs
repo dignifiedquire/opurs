@@ -31,7 +31,6 @@ pub(crate) mod pitchdnn_data;
 #[cfg(feature = "builtin-weights")]
 pub(crate) mod plc_data;
 pub(crate) mod vec;
-#[cfg(feature = "builtin-weights")]
 pub(crate) mod weights;
 
 #[cfg(feature = "simd")]
