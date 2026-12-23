@@ -627,7 +627,7 @@ mod tests {
     use rand_core::Rng;
 
     use super::*;
-    use crate::{dnn::vec, test_rng::TestRng};
+    use crate::{dnn::kernels, test_rng::TestRng};
 
     fn gen_f32(len: usize, seed: u32) -> Vec<f32> {
         let mut v = Vec::with_capacity(len);
@@ -663,7 +663,7 @@ mod tests {
         let mut out_scalar = vec![0.0f32; rows];
         let mut out_dotprod = vec![0.0f32; rows];
 
-        vec::cgemv8x4_scalar(&mut out_scalar, &w, &scale, rows, cols, &x);
+        kernels::cgemv8x4_scalar(&mut out_scalar, &w, &scale, rows, cols, &x);
         // SAFETY: the test returned early unless runtime detection found DOTPROD.
         unsafe {
             cgemv8x4_dotprod(&mut out_dotprod, &w, &scale, rows, cols, &x);
@@ -696,7 +696,7 @@ mod tests {
         let mut out_scalar = vec![0.0f32; rows];
         let mut out_dotprod = vec![0.0f32; rows];
 
-        vec::sparse_cgemv8x4_scalar(&mut out_scalar, &w, &idx, &scale, rows, cols, &x);
+        kernels::sparse_cgemv8x4_scalar(&mut out_scalar, &w, &idx, &scale, rows, cols, &x);
         // SAFETY: the test returned early unless runtime detection found DOTPROD.
         unsafe {
             sparse_cgemv8x4_dotprod(&mut out_dotprod, &w, &idx, &scale, rows, cols, &x);

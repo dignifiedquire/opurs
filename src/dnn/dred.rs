@@ -5,10 +5,10 @@
 //!
 //! Upstream C: `dnn/dred_*.c`, `dnn/dred_*.h`
 
-pub(crate) mod coding;
 pub(crate) mod config;
 pub(crate) mod decoder;
 pub(crate) mod encoder;
+pub(crate) mod quantizer;
 pub(crate) mod rdovae_dec;
 #[cfg(feature = "builtin-weights")]
 pub(crate) mod rdovae_dec_data;

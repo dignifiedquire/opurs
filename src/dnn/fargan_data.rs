@@ -3,7 +3,7 @@
 //!
 //! DO NOT EDIT — regenerate with the command above.
 
-use crate::dnn::nnet::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
+use crate::dnn::weights::{WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT8, WeightArray};
 
 static COND_NET_PEMBED_WEIGHTS_FLOAT: &[u8] = &[
     0x82, 0xda, 0x62, 0x3f, 0x87, 0x32, 0x0d, 0xbf, 0x51, 0x72, 0x19, 0x3f, 0xfd, 0x93, 0x33, 0x3f,

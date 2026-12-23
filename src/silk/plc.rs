@@ -7,7 +7,7 @@ use std::cmp;
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::double_to_int;
 #[cfg(feature = "deep-plc")]
-use crate::dnn::lpcnet::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update};
+use crate::dnn::plc::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update};
 use crate::{
     arch::Arch,
     silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},

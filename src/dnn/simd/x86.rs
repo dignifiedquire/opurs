@@ -7,7 +7,7 @@ use core::arch::x86::*;
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
 
-use crate::dnn::vec::quantize_to_u8;
+use crate::dnn::kernels::quantize_to_u8;
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
@@ -934,7 +934,7 @@ pub(super) fn sparse_cgemv8x4_sse4_1(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dnn::vec::{sgemv_scalar, sparse_sgemv8x4_scalar};
+    use crate::dnn::kernels::{sgemv_scalar, sparse_sgemv8x4_scalar};
 
     #[test]
     fn sgemv_sse2_matches_scalar_reference() {

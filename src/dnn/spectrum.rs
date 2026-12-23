@@ -9,7 +9,7 @@ use std::hint;
 
 use super::{
     burg::silk_burg_analysis,
-    lpcnet_tables::{DCT_TABLE, HALF_WINDOW, kfft},
+    spectrum_tables::{DCT_TABLE, HALF_WINDOW, kfft},
 };
 use crate::celt::kiss_fft::{KissFftCpx, opus_fft_impl};
 
