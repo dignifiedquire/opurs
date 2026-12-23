@@ -37,6 +37,7 @@ pub enum Header {
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Encoder {
+    #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
     celt: OpusCustomEncoder,
     /// Scratch for samples converted to float.
     #[debug(skip)]
@@ -199,6 +200,7 @@ impl Encoder {
 /// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[derive(Clone, derive_more::Debug)]
 pub struct Decoder {
+    #[debug("{{ sample_rate: {}, channels: {} }}", celt.mode.fs, celt.channels)]
     celt: OpusCustomDecoder,
     /// Scratch for decoded float samples.
     #[debug(skip)]

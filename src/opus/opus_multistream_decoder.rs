@@ -20,6 +20,7 @@ use crate::{
 pub struct Decoder {
     sample_rate: i32,
     layout: Layout,
+    #[debug(skip)]
     decoders: Vec<opus_decoder::Decoder>,
     /// The audio of the stream being decoded, two channels of the longest frame.
     #[debug(skip)]
