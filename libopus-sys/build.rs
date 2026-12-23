@@ -120,6 +120,7 @@ fn build_opus() {
     let deep_plc = env::var("CARGO_FEATURE_DEEP_PLC").is_ok();
     let dred = env::var("CARGO_FEATURE_DRED").is_ok();
     let osce = env::var("CARGO_FEATURE_OSCE").is_ok();
+    let builtin_weights = env::var("CARGO_FEATURE_BUILTIN_WEIGHTS").is_ok();
     let qext = env::var("CARGO_FEATURE_QEXT").is_ok();
     let fuzzing = env::var("CARGO_FEATURE_FUZZING").is_ok();
     let assertions = env::var("CARGO_FEATURE_ASSERTIONS").is_ok();
@@ -406,6 +407,9 @@ fn build_opus() {
     }
     if deep_plc {
         config.push_str("#define ENABLE_DEEP_PLC 1\n");
+        if !builtin_weights {
+            config.push_str("#define USE_WEIGHTS_FILE 1\n");
+        }
     }
     if dred {
         config.push_str("#define ENABLE_DRED 1\n");

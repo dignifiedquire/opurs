@@ -77,6 +77,17 @@ fn run_demo(backend: &str, args: &[&str], input: &Path, output: &Path) -> Vec<u8
     fs::read(output).unwrap()
 }
 
+#[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+#[allow(unsafe_code, reason = "calls the C reference library")]
+fn read_c_weights() -> Vec<u8> {
+    // SAFETY: the function takes no arguments.
+    let size = unsafe { libopus_sys::opus_dnn_weights_blob_size() };
+    let mut blob = vec![0; size as usize];
+    // SAFETY: C writes exactly the size it returned above, the length of `blob`.
+    unsafe { libopus_sys::opus_dnn_write_weights_blob(blob.as_mut_ptr()) };
+    blob
+}
+
 fn assert_backends_agree(workspace: &mut Workspace, args: &[&str], input: &Path) -> Vec<u8> {
     let rust = run_demo("rust", args, input, &workspace.output());
     let c = run_demo("c", args, input, &workspace.output());
@@ -272,6 +283,36 @@ fn dred_matches_between_backends() {
     assert_option_applies(
         &mut workspace,
         &["enc-dec", "voip", "16000", "1", "24000", "--loss", "20"],
+        &["--dred", "20"],
+        &input,
+    );
+}
+
+#[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+#[test]
+fn weights_file_matches_between_backends() {
+    let mut workspace = setup_workspace("weights");
+    let input = setup_pcm(&workspace);
+    let weights = workspace.dir.join("weights.bin");
+    fs::write(&weights, read_c_weights()).unwrap();
+    let weights = weights.to_str().unwrap();
+    let base = [
+        "enc-dec",
+        "voip",
+        "16000",
+        "1",
+        "24000",
+        "--loss",
+        "20",
+        "--dec-complexity",
+        "5",
+    ];
+    let option = ["--weights", weights];
+    assert_option_applies(&mut workspace, &base, &option, &input);
+    #[cfg(feature = "dred")]
+    assert_option_applies(
+        &mut workspace,
+        &[&base[..], &option].concat(),
         &["--dred", "20"],
         &input,
     );

@@ -4,10 +4,11 @@
 
 use crate::{
     arch::Arch,
+    celt::float_cast::float2int,
     silk::{
         a2nlsf::silk_a2nlsf,
         define::{LTP_ORDER, MAX_SHAPE_LPC_ORDER, TYPE_VOICED},
-        float::{sigproc_flp::silk_float2int, structs_flp::silk_encoder_control_FLP},
+        float::structs_flp::silk_encoder_control_FLP,
         nlsf2a::silk_nlsf2a,
         nsq::silk_nsq,
         nsq_del_dec::silk_nsq_del_dec,
@@ -24,7 +25,7 @@ pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32
     let mut a_fix_q16: [i32; 16] = [0; 16];
     _i = 0;
     while _i < lpc_order {
-        a_fix_q16[_i as usize] = silk_float2int(p_ar[_i as usize] * 65536.0f32);
+        a_fix_q16[_i as usize] = float2int(p_ar[_i as usize] * 65536.0f32);
         _i += 1;
     }
     silk_a2nlsf(
@@ -95,7 +96,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
         j = 0;
         while j < ps_enc_c.shaping_lpcorder {
             ar_q13[(_i * MAX_SHAPE_LPC_ORDER + j) as usize] =
-                silk_float2int(ps_enc_ctrl.ar[(_i * MAX_SHAPE_LPC_ORDER + j) as usize] * 8192.0f32)
+                float2int(ps_enc_ctrl.ar[(_i * MAX_SHAPE_LPC_ORDER + j) as usize] * 8192.0f32)
                     as i16;
             j += 1;
         }
@@ -104,18 +105,17 @@ pub(crate) fn silk_nsq_wrapper_flp(
     _i = 0;
     while _i < ps_enc_c.nb_subfr as i32 {
         lf_shp_q14[_i as usize] =
-            ((silk_float2int(ps_enc_ctrl.lf_ar_shp[_i as usize] * 16384.0f32) as u32) << 16) as i32
-                | i32::from(silk_float2int(ps_enc_ctrl.lf_ma_shp[_i as usize] * 16384.0f32) as u16);
-        tilt_q14[_i as usize] = silk_float2int(ps_enc_ctrl.tilt[_i as usize] * 16384.0f32);
+            ((float2int(ps_enc_ctrl.lf_ar_shp[_i as usize] * 16384.0f32) as u32) << 16) as i32
+                | i32::from(float2int(ps_enc_ctrl.lf_ma_shp[_i as usize] * 16384.0f32) as u16);
+        tilt_q14[_i as usize] = float2int(ps_enc_ctrl.tilt[_i as usize] * 16384.0f32);
         harm_shape_gain_q14[_i as usize] =
-            silk_float2int(ps_enc_ctrl.harm_shape_gain[_i as usize] * 16384.0f32);
+            float2int(ps_enc_ctrl.harm_shape_gain[_i as usize] * 16384.0f32);
         _i += 1;
     }
-    let lambda_q10: i32 = silk_float2int(ps_enc_ctrl.lambda * 1024.0f32);
+    let lambda_q10: i32 = float2int(ps_enc_ctrl.lambda * 1024.0f32);
     _i = 0;
     while _i < ps_enc_c.nb_subfr as i32 * LTP_ORDER as i32 {
-        ltpcoef_q14[_i as usize] =
-            silk_float2int(ps_enc_ctrl.ltp_coef[_i as usize] * 16384.0f32) as i16;
+        ltpcoef_q14[_i as usize] = float2int(ps_enc_ctrl.ltp_coef[_i as usize] * 16384.0f32) as i16;
         _i += 1;
     }
     j = 0;
@@ -123,14 +123,14 @@ pub(crate) fn silk_nsq_wrapper_flp(
         _i = 0;
         while _i < ps_enc_c.predict_lpcorder {
             pred_coef_q12[j as usize][_i as usize] =
-                silk_float2int(ps_enc_ctrl.pred_coef[j as usize][_i as usize] * 4096.0f32) as i16;
+                float2int(ps_enc_ctrl.pred_coef[j as usize][_i as usize] * 4096.0f32) as i16;
             _i += 1;
         }
         j += 1;
     }
     _i = 0;
     while _i < ps_enc_c.nb_subfr as i32 {
-        gains_q16[_i as usize] = silk_float2int(ps_enc_ctrl.gains[_i as usize] * 65536.0f32);
+        gains_q16[_i as usize] = float2int(ps_enc_ctrl.gains[_i as usize] * 65536.0f32);
         _i += 1;
     }
     let ltp_scale_q14: i32 = if i32::from(ps_indices.signal_type) == TYPE_VOICED {
@@ -141,7 +141,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
     let frame_length = ps_enc_c.frame_length;
     _i = 0;
     while _i < frame_length as i32 {
-        x16[_i as usize] = silk_float2int(x[_i as usize]) as i16;
+        x16[_i as usize] = float2int(x[_i as usize]) as i16;
         _i += 1;
     }
     if ps_enc_c.n_states_delayed_decision > 1 || ps_enc_c.warping_q16 > 0 {
@@ -202,12 +202,12 @@ pub(crate) fn silk_quant_ltp_gains_flp(
     let mut x_x_q17: [i32; 20] = [0; 20];
     _i = 0;
     while _i < nb_subfr * LTP_ORDER as i32 * LTP_ORDER as i32 {
-        xx_q17[_i as usize] = silk_float2int(xx[_i as usize] * 131072.0f32);
+        xx_q17[_i as usize] = float2int(xx[_i as usize] * 131072.0f32);
         _i += 1;
     }
     _i = 0;
     while _i < nb_subfr * LTP_ORDER as i32 {
-        x_x_q17[_i as usize] = silk_float2int(x_x[_i as usize] * 131072.0f32);
+        x_x_q17[_i as usize] = float2int(x_x[_i as usize] * 131072.0f32);
         _i += 1;
     }
     silk_quant_ltp_gains(

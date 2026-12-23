@@ -44,7 +44,7 @@ pub(crate) fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin
 
         if maxabs > i32::from(i16::MAX) {
             /* Reduce magnitude of prediction coefficients */
-            maxabs = cmp::min(maxabs, 163838); /* ( SILK_INT32_MAX >> 14 ) + SILK_INT16_MAX = 163838 */
+            maxabs = cmp::min(maxabs, 163838); /* ( i32::MAX >> 14 ) + i16::MAX = 163838 */
             let chirp_q16 = SILK_FIX_CONST!(0.999f64, 16)
                 - ((maxabs - i32::from(i16::MAX)) << 14) / ((maxabs * (idx as i32 + 1)) >> 2);
             silk_bwexpander_32(a_qin, chirp_q16);

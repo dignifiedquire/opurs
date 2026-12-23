@@ -85,39 +85,6 @@ macro_rules! SILK_FIX_CONST {
 }
 pub(crate) use SILK_FIX_CONST;
 
-/// Upstream C: silk/SigProc_FIX.h:silk_min_int
-#[inline]
-#[must_use]
-pub(crate) fn silk_min_int(a: i32, b: i32) -> i32 {
-    a.min(b)
-}
-/// Upstream C: silk/SigProc_FIX.h:silk_max_int
-#[inline]
-#[must_use]
-pub(crate) fn silk_max_int(a: i32, b: i32) -> i32 {
-    a.max(b)
-}
-
-/// Upstream C: silk/SigProc_FIX.h:silk_max_16
-#[inline]
-#[must_use]
-pub(crate) fn silk_max_16(a: i16, b: i16) -> i16 {
-    a.max(b)
-}
-
-/// Upstream C: silk/SigProc_FIX.h:silk_min_32
-#[inline]
-#[must_use]
-pub(crate) fn silk_min_32(a: i32, b: i32) -> i32 {
-    a.min(b)
-}
-/// Upstream C: silk/SigProc_FIX.h:silk_max_32
-#[inline]
-#[must_use]
-pub(crate) fn silk_max_32(a: i32, b: i32) -> i32 {
-    a.max(b)
-}
-
 /// Upstream C: silk/SigProc_FIX.h:silk_LIMIT
 #[inline]
 pub(crate) fn silk_limit<T: Ord>(a: T, limit1: T, limit2: T) -> T {

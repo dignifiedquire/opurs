@@ -6,11 +6,7 @@
 //!    Euclidean distance to input vector
 //!  - Output are sorted nlsf coefficients
 
-use crate::silk::{
-    sigproc_fix::{silk_max_int, silk_min_int},
-    sort::silk_insertion_sort_increasing_all_values_int16,
-    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
-};
+use crate::silk::sort::silk_insertion_sort_increasing_all_values_int16;
 
 pub(crate) const MAX_LOOPS: i32 = 20;
 
@@ -114,33 +110,28 @@ pub(crate) fn silk_nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) 
         silk_insertion_sort_increasing_all_values_int16(nlsf_q15);
 
         /* First nlsf should be no less than NDeltaMin[0] */
-        nlsf_q15[0] =
-            silk_max_int(i32::from(nlsf_q15[0]), i32::from(ndelta_min_q15[0_usize])) as i16;
+        nlsf_q15[0] = i32::from(nlsf_q15[0]).max(i32::from(ndelta_min_q15[0_usize])) as i16;
 
         /* Keep delta_min distance between the NLSFs */
         i = 1;
         while i < l {
-            nlsf_q15[i] = silk_max_int(
-                i32::from(nlsf_q15[i]),
+            nlsf_q15[i] = i32::from(nlsf_q15[i]).max(
                 (i32::from(nlsf_q15[i - 1]) + i32::from(ndelta_min_q15[i]))
-                    .clamp(SILK_INT16_MIN, SILK_INT16_MAX),
+                    .clamp(i32::from(i16::MIN), i32::from(i16::MAX)),
             ) as i16;
             i += 1;
         }
 
         /* Last nlsf should be no higher than 1 - NDeltaMin[L] */
-        nlsf_q15[l - 1] = silk_min_int(
-            i32::from(nlsf_q15[l - 1]),
-            ((1) << 15) - i32::from(ndelta_min_q15[l]),
-        ) as i16;
+        nlsf_q15[l - 1] =
+            i32::from(nlsf_q15[l - 1]).min(((1) << 15) - i32::from(ndelta_min_q15[l])) as i16;
 
         /* Keep NDeltaMin distance between the NLSFs */
 
         for i in (0..=l - 2).rev() {
-            nlsf_q15[i] = silk_min_int(
-                i32::from(nlsf_q15[i]),
-                i32::from(nlsf_q15[i + 1]) - i32::from(ndelta_min_q15[i + 1]),
-            ) as i16;
+            nlsf_q15[i] = i32::from(nlsf_q15[i])
+                .min(i32::from(nlsf_q15[i + 1]) - i32::from(ndelta_min_q15[i + 1]))
+                as i16;
         }
     }
 }

@@ -13,10 +13,9 @@ use crate::{
         lpc_analysis_filter::silk_lpc_analysis_filter,
         macros::silk_smlawb,
         nsq::silk_noise_shape_quantizer_short_prediction,
-        sigproc_fix::{silk_min_int, silk_rand},
+        sigproc_fix::silk_rand,
         structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
         tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
-        typedefs::{SILK_INT16_MAX, SILK_INT16_MIN, SILK_INT32_MAX},
     },
 };
 
@@ -162,10 +161,10 @@ fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
     } else {
         ((val >> (shift - 1)) + 1) >> 1
     };
-    if rounded > SILK_INT16_MAX {
-        SILK_INT16_MAX as i16
-    } else if rounded < SILK_INT16_MIN {
-        SILK_INT16_MIN as i16
+    if rounded > i32::from(i16::MAX) {
+        i16::MAX
+    } else if rounded < i32::from(i16::MIN) {
+        i16::MIN
     } else {
         rounded as i16
     }
@@ -253,6 +252,7 @@ pub fn silk_nsq_del_dec(
 
 /// Upstream C: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+#[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
 pub(crate) fn silk_nsq_del_dec_c(
     ps_enc_c: &NsqConfig,
     nsq: &mut silk_nsq_state,
@@ -270,60 +270,6 @@ pub(crate) fn silk_nsq_del_dec_c(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    // AVX2 fast path: replaces entire function when n_states_delayed_decision is 3 or 4
-    #[cfg(feature = "simd")]
-    {
-        if super::simd::use_nsq_del_dec_avx2(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision) {
-            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-            super::simd::silk_nsq_del_dec_avx2(
-                ps_enc_c,
-                nsq,
-                ps_indices,
-                x16,
-                pulses,
-                pred_coef_q12,
-                ltpcoef_q14,
-                ar_q13,
-                harm_shape_gain_q14,
-                tilt_q14,
-                lf_shp_q14,
-                gains_q16,
-                pitch_l,
-                lambda_q10,
-                ltp_scale_q14,
-            );
-            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-            return;
-        }
-    }
-
-    // NEON fast path: replaces entire function when n_states_delayed_decision is 3 or 4 on aarch64
-    #[cfg(feature = "simd")]
-    {
-        if super::simd::use_neon_nsq_del_dec(ps_enc_c.arch, ps_enc_c.n_states_delayed_decision) {
-            #[cfg(target_arch = "aarch64")]
-            super::simd::silk_nsq_del_dec_neon(
-                ps_enc_c,
-                nsq,
-                ps_indices,
-                x16,
-                pulses,
-                pred_coef_q12,
-                ltpcoef_q14,
-                ar_q13,
-                harm_shape_gain_q14,
-                tilt_q14,
-                lf_shp_q14,
-                gains_q16,
-                pitch_l,
-                lambda_q10,
-                ltp_scale_q14,
-            );
-            #[cfg(target_arch = "aarch64")]
-            return;
-        }
-    }
-
     let mut lag: i32;
     let mut start_idx: i32;
     let mut winner_ind: i32;
@@ -364,16 +310,13 @@ pub(crate) fn silk_nsq_del_dec_c(
             [ps_indices.quant_offset_type as usize],
     );
     smpl_buf_idx = 0;
-    decision_delay = silk_min_int(DECISION_DELAY, subfr_len as i32);
+    decision_delay = DECISION_DELAY.min(subfr_len as i32);
     if i32::from(ps_indices.signal_type) == TYPE_VOICED {
         for k in 0..ps_enc_c.nb_subfr as i32 {
-            decision_delay = silk_min_int(
-                decision_delay,
-                pitch_l[k as usize] - LTP_ORDER as i32 / 2 - 1,
-            );
+            decision_delay = decision_delay.min(pitch_l[k as usize] - LTP_ORDER as i32 / 2 - 1);
         }
     } else if lag > 0 {
-        decision_delay = silk_min_int(decision_delay, lag - LTP_ORDER as i32 / 2 - 1);
+        decision_delay = decision_delay.min(lag - LTP_ORDER as i32 / 2 - 1);
     }
     let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsfinterp_coef_q2) == 4 {
         0
@@ -427,7 +370,7 @@ pub(crate) fn silk_nsq_del_dec_c(
                     // Penalize non-winners
                     for (_i, ps_del_dec) in ps_del_dec.iter_mut().enumerate().take(n_states) {
                         if _i as i32 != winner_ind {
-                            ps_del_dec.rd_q10 += SILK_INT32_MAX >> 4;
+                            ps_del_dec.rd_q10 += i32::MAX >> 4;
                         }
                     }
                     // Output delayed samples from winner

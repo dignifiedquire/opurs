@@ -18,7 +18,7 @@ use crate::{
 /// Reset decoder state, preserving model data (OSCE, etc.).
 ///
 /// Upstream C: silk/init_decoder.c:silk_reset_decoder
-pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) -> i32 {
+pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) {
     // Clear everything from prev_gain_q16 onward (SILK_DECODER_STATE_RESET_START)
     dec.prev_gain_q16 = 65536;
     dec.exc_q14 = [0; 320];
@@ -59,8 +59,6 @@ pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) -> i32 {
 
     silk_cng_reset(dec);
     silk_plc_reset(dec);
-
-    0
 }
 
 fn zeroed_decoder_state() -> silk_decoder_state {
@@ -107,21 +105,21 @@ fn zeroed_decoder_state() -> silk_decoder_state {
 /// Initialize a decoder state in place.
 ///
 /// Upstream C: silk/init_decoder.c:silk_init_decoder
-pub(crate) fn silk_init_decoder(dec: &mut silk_decoder_state) -> i32 {
+pub(crate) fn silk_init_decoder(dec: &mut silk_decoder_state) {
     // The reset sets every other field, so clearing the OSCE states in place zeroes the whole state.
     #[cfg(feature = "osce")]
     {
         *dec.osce = OsceState::ZERO;
         *dec.osce_bwe = OsceBweState::ZERO;
     }
-    silk_reset_decoder(dec)
+    silk_reset_decoder(dec);
 }
 
 /// Rust convenience constructor mirroring upstream init sequence.
 #[must_use]
 pub(crate) fn silk_decoder_state_new() -> silk_decoder_state {
     let mut dec = zeroed_decoder_state();
-    let _ = silk_init_decoder(&mut dec);
+    silk_init_decoder(&mut dec);
     dec
 }
 
@@ -134,8 +132,7 @@ mod tests {
         let mut dec = zeroed_decoder_state();
         dec.prev_gain_q16 = 123;
         dec.first_frame_after_reset = 0;
-        let ret = silk_reset_decoder(&mut dec);
-        assert_eq!(ret, 0);
+        silk_reset_decoder(&mut dec);
         assert_eq!(dec.prev_gain_q16, 65536);
         assert_eq!(dec.first_frame_after_reset, 1);
     }
@@ -145,8 +142,7 @@ mod tests {
         let mut dec = zeroed_decoder_state();
         dec.n_frames_decoded = 7;
         dec.prev_signal_type = 2;
-        let ret = silk_init_decoder(&mut dec);
-        assert_eq!(ret, 0);
+        silk_init_decoder(&mut dec);
         assert_eq!(dec.n_frames_decoded, 0);
         assert_eq!(dec.prev_signal_type, 0);
         assert_eq!(dec.prev_gain_q16, 65536);

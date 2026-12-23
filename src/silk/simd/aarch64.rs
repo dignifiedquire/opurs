@@ -17,12 +17,11 @@ use crate::silk::{
     macros::{silk_clz32, silk_smlawb, silk_smulwb, silk_smulww},
     nsq::silk_nsq_noise_shape_feedback_loop_c,
     sigproc_fix::{
-        RAND_INCREMENT, RAND_MULTIPLIER, SILK_FIX_CONST, SILK_MAX_ORDER_LPC, silk_min_int,
-        silk_rshift_round64, silk_smmul,
+        RAND_INCREMENT, RAND_MULTIPLIER, SILK_FIX_CONST, SILK_MAX_ORDER_LPC, silk_rshift_round64,
+        silk_smmul,
     },
     structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
     tables_other::SILK_QUANTIZATION_OFFSETS_Q10,
-    typedefs::SILK_INT32_MAX,
 };
 
 /// Loads `v[i..i + 4]`.
@@ -240,7 +239,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
             return 0;
         }
 
-        // rc_mult2 range: [ 2^30 : SILK_INT32_MAX ]
+        // rc_mult2 range: [ 2^30 : i32::MAX ]
         let mult2_q = 32 - silk_clz32(rc_mult1_q30.abs());
         let rc_mult2 = silk_inverse32_varq(rc_mult1_q30, mult2_q + 30);
 
@@ -1513,15 +1512,15 @@ pub(crate) fn silk_nsq_del_dec_neon(
     );
     let mut smpl_buf_idx = 0i32;
 
-    let mut ddly = silk_min_int(DECISION_DELAY, subfr_len as i32);
+    let mut ddly = DECISION_DELAY.min(subfr_len as i32);
     if i32::from(ps_indices.signal_type) == TYPE_VOICED {
         let mut pitch_min = pitch_l[0];
         for p in pitch_l.iter().take(ps_enc_c.nb_subfr).skip(1) {
-            pitch_min = silk_min_int(pitch_min, *p);
+            pitch_min = pitch_min.min(*p);
         }
-        ddly = silk_min_int(ddly, pitch_min - LTP_ORDER as i32 / 2 - 1);
+        ddly = ddly.min(pitch_min - LTP_ORDER as i32 / 2 - 1);
     } else if lag > 0 {
-        ddly = silk_min_int(ddly, lag - LTP_ORDER as i32 / 2 - 1);
+        ddly = ddly.min(lag - LTP_ORDER as i32 / 2 - 1);
     }
 
     let lsf_interp: i32 = if i32::from(ps_indices.nlsfinterp_coef_q2) == 4 {
@@ -1572,9 +1571,9 @@ pub(crate) fn silk_nsq_del_dec_neon(
                             winner = ii;
                         }
                     }
-                    dd.rd_q10[winner] -= SILK_INT32_MAX >> 4;
+                    dd.rd_q10[winner] -= i32::MAX >> 4;
                     let mut rv = ld1q_s32(&dd.rd_q10, 0);
-                    rv = vaddq_s32(rv, vdupq_n_s32(SILK_INT32_MAX >> 4));
+                    rv = vaddq_s32(rv, vdupq_n_s32(i32::MAX >> 4));
                     st1q_s32(&mut dd.rd_q10, 0, rv);
 
                     neon_copy_winner_state(

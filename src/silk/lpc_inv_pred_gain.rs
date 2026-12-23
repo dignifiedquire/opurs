@@ -49,7 +49,7 @@ fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
             return 0;
         }
 
-        /* rc_mult2 range: [ 2^30 : SILK_INT32_MAX ] */
+        /* rc_mult2 range: [ 2^30 : i32::MAX ] */
         let mult2_q = 32 - silk_clz32(rc_mult1_q30.abs());
         let rc_mult2 = silk_inverse32_varq(rc_mult1_q30, mult2_q + 30);
 

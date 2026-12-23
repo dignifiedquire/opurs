@@ -76,9 +76,9 @@ pub use crate::dnn::{
 #[cfg(feature = "simd")]
 pub use crate::silk::simd::silk_lpc_inverse_pred_gain;
 #[cfg(feature = "simd")]
-pub use crate::silk::simd::silk_vq_wmat_ec;
+pub use crate::silk::simd::silk_vad_energy;
 #[cfg(feature = "simd")]
-pub use crate::silk::simd::{silk_vad_energy, silk_vad_energy_scalar};
+pub use crate::silk::simd::silk_vq_wmat_ec;
 use crate::{
     Encoder, Mode, Result,
     celt::vq::{self, PVQ_SEARCH_SCRATCH_LEN},
@@ -139,6 +139,7 @@ pub use crate::{
             silk_nsq_noise_shape_feedback_loop_c,
         },
         sigproc_fix::SILK_MAX_ORDER_LPC,
+        vad::silk_vad_energy_scalar,
         vq_wmat_ec::{SilkVqWmatEcParams, SilkVqWmatEcResult, silk_vq_wmat_ec_c},
     },
 };

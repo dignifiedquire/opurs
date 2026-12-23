@@ -253,10 +253,7 @@ impl Encoder {
         // Build silk encoder state
         let mut silk_enc = silk_encoder::default();
         let mut silk_mode = silk_EncControlStruct::default();
-        let ret = silk_init_encoder_api(&mut silk_enc, arch, &mut silk_mode);
-        if ret != 0 {
-            return Err(Error::InternalError);
-        }
+        silk_init_encoder_api(&mut silk_enc, arch, &mut silk_mode);
         silk_mode.n_channels_api = channels as i32;
         silk_mode.n_channels_internal = channels as i32;
         silk_mode.api_sample_rate = fs;
