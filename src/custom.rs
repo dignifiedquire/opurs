@@ -9,8 +9,6 @@ use crate::{
     arch::opus_select_arch,
     celt,
     celt::{
-        decoder::{celt_decode_with_ec, celt_decoder_init},
-        encoder::celt_encode_with_ec,
         float_cast::{float2int, float2int16},
         mode::STATIC_MODE_LIST,
     },
@@ -106,8 +104,7 @@ impl Encoder {
     fn encode_native(celt: &mut celt::Encoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), celt.channels as usize)?;
         let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
-        let ret = celt_encode_with_ec(
-            celt,
+        let ret = celt.encode(
             pcm,
             frame_size,
             out,
@@ -218,7 +215,7 @@ impl Decoder {
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
         let celt =
-            celt_decoder_init(mode_rate(rate)?, channels as usize).map_err(Error::from_code)?;
+            celt::Decoder::new(mode_rate(rate)?, channels as usize).map_err(Error::from_code)?;
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -283,8 +280,7 @@ impl Decoder {
         } else {
             Some(packet)
         };
-        let ret = celt_decode_with_ec(
-            celt,
+        let ret = celt.decode(
             packet,
             pcm,
             frame_size,

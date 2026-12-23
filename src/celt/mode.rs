@@ -32,6 +32,76 @@ pub struct CustomMode {
     pub(crate) qext_cache: PulseCache,
 }
 
+impl CustomMode {
+    /// Upstream C: celt/modes.c:opus_custom_mode_create
+    pub fn find(fs: i32, frame_size: i32) -> Result<&'static Self, Error> {
+        for mode in STATIC_MODE_LIST {
+            for j in 0..4 {
+                if fs == mode.fs && frame_size << j == mode.short_mdct_size * mode.nb_short_mdcts {
+                    return Ok(mode);
+                }
+            }
+        }
+        Err(Error::BadArg)
+    }
+
+    #[cfg(feature = "qext")]
+    #[inline]
+    #[must_use]
+    pub(crate) fn qext_scale(&self) -> i32 {
+        if self.fs == 96000 && (self.short_mdct_size == 240 || self.short_mdct_size == 180) {
+            2
+        } else {
+            1
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub(crate) fn has_opus_header(&self) -> bool {
+        #[cfg(feature = "qext")]
+        {
+            let _ = self;
+            true
+        }
+        #[cfg(not(feature = "qext"))]
+        {
+            self.fs == 48000 && self.short_mdct_size == 120
+        }
+    }
+
+    /// Build a temporary QEXT mode from the base mode.
+    ///
+    /// Selects the appropriate ebands/log_n tables based on frame size,
+    /// sets nb_ebands/eff_ebands to NB_QEXT_BANDS, and copies the
+    /// pre-computed pulse cache from the base mode's qext_cache.
+    ///
+    /// Upstream C: celt/modes.c:compute_qext_mode
+    #[cfg(feature = "qext")]
+    #[must_use]
+    pub(crate) fn qext_mode(&self) -> Self {
+        let mut qext = *self;
+        if self.short_mdct_size * 48000 == 120 * self.fs {
+            qext.ebands = &QEXT_EBANDS_240;
+            qext.log_n = &QEXT_LOGN_240;
+        } else {
+            debug_assert_eq!(self.short_mdct_size * 48000, 90 * self.fs);
+            qext.ebands = &QEXT_EBANDS_180;
+            qext.log_n = &QEXT_LOGN_180;
+        }
+        qext.nb_ebands = NB_QEXT_BANDS;
+        qext.eff_ebands = NB_QEXT_BANDS as i32;
+        // Trim eff_ebands if last eBand exceeds short_mdct_size
+        while qext.ebands[qext.eff_ebands as usize] > qext.short_mdct_size as i16 {
+            qext.eff_ebands -= 1;
+        }
+        qext.nb_alloc_vectors = 0;
+        qext.alloc_vectors = &[];
+        qext.cache = self.qext_cache;
+        qext
+    }
+}
+
 #[cfg(feature = "internals")]
 impl CustomMode {
     #[doc(hidden)]
@@ -123,74 +193,6 @@ const BAND_ALLOCATION: [u8; 231] = [
     200, 200, 200, 200, 200, 200, 200, 198, 193, 188, 183, 178, 173, 168, 163, 158, 153, 148, 129,
     104,
 ];
-
-#[cfg(feature = "qext")]
-#[inline]
-#[must_use]
-pub(crate) fn qext_scale_for_mode(mode: &CustomMode) -> i32 {
-    if mode.fs == 96000 && (mode.short_mdct_size == 240 || mode.short_mdct_size == 180) {
-        2
-    } else {
-        1
-    }
-}
-
-#[inline]
-#[must_use]
-pub(crate) fn should_convert_custom_signalling_header(mode: &CustomMode) -> bool {
-    #[cfg(feature = "qext")]
-    {
-        let _ = mode;
-        true
-    }
-    #[cfg(not(feature = "qext"))]
-    {
-        mode.fs == 48000 && mode.short_mdct_size == 120
-    }
-}
-
-/// Upstream C: celt/modes.c:opus_custom_mode_create
-pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static CustomMode, Error> {
-    for mode in STATIC_MODE_LIST {
-        for j in 0..4 {
-            if fs == mode.fs && frame_size << j == mode.short_mdct_size * mode.nb_short_mdcts {
-                return Ok(mode);
-            }
-        }
-    }
-    Err(Error::BadArg)
-}
-
-/// Build a temporary QEXT mode from the base mode.
-///
-/// Selects the appropriate ebands/log_n tables based on frame size,
-/// sets nb_ebands/eff_ebands to NB_QEXT_BANDS, and copies the
-/// pre-computed pulse cache from the base mode's qext_cache.
-///
-/// Upstream C: celt/modes.c:compute_qext_mode
-#[cfg(feature = "qext")]
-#[must_use]
-pub(crate) fn compute_qext_mode(m: &CustomMode) -> CustomMode {
-    let mut qext = *m;
-    if m.short_mdct_size * 48000 == 120 * m.fs {
-        qext.ebands = &QEXT_EBANDS_240;
-        qext.log_n = &QEXT_LOGN_240;
-    } else {
-        debug_assert_eq!(m.short_mdct_size * 48000, 90 * m.fs);
-        qext.ebands = &QEXT_EBANDS_180;
-        qext.log_n = &QEXT_LOGN_180;
-    }
-    qext.nb_ebands = NB_QEXT_BANDS;
-    qext.eff_ebands = NB_QEXT_BANDS as i32;
-    // Trim eff_ebands if last eBand exceeds short_mdct_size
-    while qext.ebands[qext.eff_ebands as usize] > qext.short_mdct_size as i16 {
-        qext.eff_ebands -= 1;
-    }
-    qext.nb_alloc_vectors = 0;
-    qext.alloc_vectors = &[];
-    qext.cache = m.qext_cache;
-    qext
-}
 
 /// Upstream C: celt/celt.c:resampling_factor
 #[must_use]

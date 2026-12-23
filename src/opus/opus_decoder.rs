@@ -33,7 +33,6 @@ use crate::{
     arch::opus_select_arch,
     celt,
     celt::{
-        decoder::{celt_decode_with_ec, celt_decoder_init},
         float_cast::{float2int, float2int16_slice},
         math::exp2,
         range_coder::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint, ec_tell},
@@ -163,7 +162,7 @@ impl Decoder {
         let fs = i32::from(sample_rate);
 
         let mut st = Self {
-            celt_dec: celt_decoder_init(fs, channels as usize).map_err(Error::from_code)?,
+            celt_dec: celt::Decoder::new(fs, channels as usize).map_err(Error::from_code)?,
             silk_dec: silk::Decoder::new(),
             channels,
             fs: sample_rate,
@@ -1074,8 +1073,7 @@ fn opus_decode_frame(
         && celt_to_silk != 0
     {
         celt_dec.start = 0;
-        celt_decode_with_ec(
-            celt_dec,
+        celt_dec.decode(
             data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
             redundant_audio,
             f5,
@@ -1099,8 +1097,7 @@ fn opus_decode_frame(
         if mode != st.prev_mode && st.prev_mode.is_some() && !st.prev_redundancy {
             celt_dec.reset();
         }
-        celt_ret = celt_decode_with_ec(
-            celt_dec,
+        celt_ret = celt_dec.decode(
             if part == PacketPart::Fec {
                 None
             } else {
@@ -1127,8 +1124,7 @@ fn opus_decode_frame(
             && !(redundancy != 0 && celt_to_silk != 0 && st.prev_redundancy)
         {
             celt_dec.start = 0;
-            celt_decode_with_ec(
-                celt_dec,
+            celt_dec.decode(
                 Some(&silence[..2]),
                 &mut pcm[..(f2_5 * channels) as usize],
                 f2_5,
@@ -1150,8 +1146,7 @@ fn opus_decode_frame(
     {
         celt_dec.reset();
         celt_dec.start = 0;
-        celt_decode_with_ec(
-            celt_dec,
+        celt_dec.decode(
             data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
             redundant_audio,
             f5,
