@@ -316,8 +316,9 @@ impl Decoder {
                 )
             },
             |out, ret| {
-                for i in 0..(ret * channels) as usize {
-                    pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
+                let n = (ret * channels) as usize;
+                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                    *sample = float2int(32768.0f32 * 256.0f32 * x);
                 }
             },
         )
@@ -402,8 +403,9 @@ impl Decoder {
                 )
             },
             |out, ret| {
-                for i in 0..(ret * channels) as usize {
-                    pcm[i] = float2int(32768.0f32 * 256.0f32 * out[i]);
+                let n = (ret * channels) as usize;
+                for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
+                    *sample = float2int(32768.0f32 * 256.0f32 * x);
                 }
             },
         )
