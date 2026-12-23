@@ -45,6 +45,7 @@ pub use crate::dnn::{
             NOLACE_COND_DIM, NOLACE_FRAME_SIZE, NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K,
             NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLace, NoLaceLayers,
         },
+        osce_float2int16,
     },
 };
 #[cfg(feature = "deep-plc")]
