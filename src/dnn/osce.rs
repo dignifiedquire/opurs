@@ -152,7 +152,7 @@ impl OsceModel {
         ps_dec.osce.features.calculate_features(
             ps_dec.nb_subfr,
             ps_dec.lpc_order,
-            ps_dec.indices.signal_type as i32,
+            i32::from(ps_dec.indices.signal_type),
             &pred_coef_refs,
             &ps_dec_ctrl.pitch_l,
             &ps_dec_ctrl.ltpcoef_q14,
@@ -167,7 +167,7 @@ impl OsceModel {
         // Scale input to float [-1, 1]
         let mut in_buffer = [0.0f32; 320];
         for i in 0..320 {
-            in_buffer[i] = xq[i] as f32 * (1.0 / 32768.0);
+            in_buffer[i] = f32::from(xq[i]) * (1.0 / 32768.0);
         }
 
         #[cfg(feature = "osce-dump-debug")]
@@ -282,7 +282,7 @@ impl OsceModel {
         // Scale input to float [-1, 1]
         let in_buffer = &mut in_buffer[..xq16_len];
         for i in 0..xq16_len {
-            in_buffer[i] = xq16[i] as f32 * (1.0 / 32768.0);
+            in_buffer[i] = f32::from(xq16[i]) * (1.0 / 32768.0);
         }
 
         // Calculate features

@@ -488,7 +488,7 @@ impl FarganState {
             .sig_net_cond_gain_dense
             .compute_dense(&mut gain, cond, ACTIVATION_LINEAR, arch);
         // C: gain = exp(gain) — float promoted to double, result truncated to float.
-        let gain = (gain[0] as f64).exp() as f32;
+        let gain = f64::from(gain[0]).exp() as f32;
         let gain_1 = 1.0 / (1e-5 + gain);
 
         // Build pitch prediction and previous samples
@@ -738,7 +738,7 @@ impl Default for FarganState {
 /// Returns the pitch period a feature frame selects.
 fn pitch_period(features: &[f32]) -> i32 {
     let period = (0.5
-        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
+        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(features[NB_BANDS]) + 1.5) * 60.0)))
     .floor() as i32;
     // A period below 1 would read past the end of pitch_buf.
     if period < 1 {

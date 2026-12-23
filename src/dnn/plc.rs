@@ -387,7 +387,7 @@ impl PlcState {
             .iter_mut()
             .zip(pcm.iter().take(FRAME_SIZE))
         {
-            *dst = src as f32 / 32768.0;
+            *dst = f32::from(src) / 32768.0;
         }
         self.loss_count = 0;
         self.blend = 0;
@@ -484,7 +484,7 @@ impl PlcState {
             .iter_mut()
             .zip(pcm.iter().take(FRAME_SIZE))
         {
-            *dst = src as f32 / 32768.0;
+            *dst = f32::from(src) / 32768.0;
         }
         self.blend = 1;
     }

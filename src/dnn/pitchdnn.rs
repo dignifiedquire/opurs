@@ -315,7 +315,7 @@ impl PitchDnnState {
         let end = 179.min(pos + 2);
         for (i, &output_i) in output.iter().enumerate().take(end + 1).skip(start) {
             // C: exp(output[i]) — standard double-precision exp, NOT lpcnet_exp fast approx.
-            let p = (output_i as f64).exp() as f32;
+            let p = f64::from(output_i).exp() as f32;
             sum += p * i as f32;
             count += p;
         }

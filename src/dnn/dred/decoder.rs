@@ -274,8 +274,8 @@ fn decode_latents(
         let q = if r[i] == 0 || p0[i] == 255 {
             0
         } else {
-            ec_laplace_decode_p0(ec, (p0[i] as u16) << 7, (r[i] as u16) << 7)
+            ec_laplace_decode_p0(ec, u16::from(p0[i]) << 7, u16::from(r[i]) << 7)
         };
-        x[i] = q as f32 * 256.0 / (if scale[i] == 0 { 1 } else { scale[i] }) as f32;
+        x[i] = q as f32 * 256.0 / f32::from(if scale[i] == 0 { 1 } else { scale[i] });
     }
 }

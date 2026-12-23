@@ -517,15 +517,15 @@ pub fn cgemv8x4_scalar(
     let mut w_pos = 0;
     for i in (0..rows).step_by(8) {
         for j in (0..cols).step_by(4) {
-            let xj0 = x[j] as f32;
-            let xj1 = x[j + 1] as f32;
-            let xj2 = x[j + 2] as f32;
-            let xj3 = x[j + 3] as f32;
+            let xj0 = f32::from(x[j]);
+            let xj1 = f32::from(x[j + 1]);
+            let xj2 = f32::from(x[j + 2]);
+            let xj3 = f32::from(x[j + 3]);
             for k in 0..8 {
-                out[i + k] += w[w_pos + k * 4] as f32 * xj0
-                    + w[w_pos + k * 4 + 1] as f32 * xj1
-                    + w[w_pos + k * 4 + 2] as f32 * xj2
-                    + w[w_pos + k * 4 + 3] as f32 * xj3;
+                out[i + k] += f32::from(w[w_pos + k * 4]) * xj0
+                    + f32::from(w[w_pos + k * 4 + 1]) * xj1
+                    + f32::from(w[w_pos + k * 4 + 2]) * xj2
+                    + f32::from(w[w_pos + k * 4 + 3]) * xj3;
             }
             w_pos += 32;
         }
@@ -558,15 +558,15 @@ pub(crate) fn cgemv8x4_scalar_su(
     for i in (0..rows).step_by(8) {
         let mut acc = [0i32; 8];
         for j in (0..cols).step_by(4) {
-            let xj0 = x[j] as i32;
-            let xj1 = x[j + 1] as i32;
-            let xj2 = x[j + 2] as i32;
-            let xj3 = x[j + 3] as i32;
+            let xj0 = i32::from(x[j]);
+            let xj1 = i32::from(x[j + 1]);
+            let xj2 = i32::from(x[j + 2]);
+            let xj3 = i32::from(x[j + 3]);
             for k in 0..8 {
-                acc[k] += w[w_pos + k * 4] as i32 * xj0
-                    + w[w_pos + k * 4 + 1] as i32 * xj1
-                    + w[w_pos + k * 4 + 2] as i32 * xj2
-                    + w[w_pos + k * 4 + 3] as i32 * xj3;
+                acc[k] += i32::from(w[w_pos + k * 4]) * xj0
+                    + i32::from(w[w_pos + k * 4 + 1]) * xj1
+                    + i32::from(w[w_pos + k * 4 + 2]) * xj2
+                    + i32::from(w[w_pos + k * 4 + 3]) * xj3;
             }
             w_pos += 32;
         }
@@ -611,15 +611,15 @@ pub fn sparse_cgemv8x4_scalar(
         for _j in 0..colblocks {
             let pos = idx[idx_pos] as usize;
             idx_pos += 1;
-            let xj0 = x[pos] as i32;
-            let xj1 = x[pos + 1] as i32;
-            let xj2 = x[pos + 2] as i32;
-            let xj3 = x[pos + 3] as i32;
+            let xj0 = i32::from(x[pos]);
+            let xj1 = i32::from(x[pos + 1]);
+            let xj2 = i32::from(x[pos + 2]);
+            let xj3 = i32::from(x[pos + 3]);
             for k in 0..8 {
-                out[i + k] += (w[w_pos + k * 4] as i32 * xj0
-                    + w[w_pos + k * 4 + 1] as i32 * xj1
-                    + w[w_pos + k * 4 + 2] as i32 * xj2
-                    + w[w_pos + k * 4 + 3] as i32 * xj3) as f32;
+                out[i + k] += (i32::from(w[w_pos + k * 4]) * xj0
+                    + i32::from(w[w_pos + k * 4 + 1]) * xj1
+                    + i32::from(w[w_pos + k * 4 + 2]) * xj2
+                    + i32::from(w[w_pos + k * 4 + 3]) * xj3) as f32;
             }
             w_pos += 32;
         }
@@ -658,15 +658,15 @@ pub(crate) fn sparse_cgemv8x4_scalar_su(
         for _j in 0..colblocks {
             let pos = idx[idx_pos] as usize;
             idx_pos += 1;
-            let xj0 = x[pos] as i32;
-            let xj1 = x[pos + 1] as i32;
-            let xj2 = x[pos + 2] as i32;
-            let xj3 = x[pos + 3] as i32;
+            let xj0 = i32::from(x[pos]);
+            let xj1 = i32::from(x[pos + 1]);
+            let xj2 = i32::from(x[pos + 2]);
+            let xj3 = i32::from(x[pos + 3]);
             for k in 0..8 {
-                acc[k] += w[w_pos + k * 4] as i32 * xj0
-                    + w[w_pos + k * 4 + 1] as i32 * xj1
-                    + w[w_pos + k * 4 + 2] as i32 * xj2
-                    + w[w_pos + k * 4 + 3] as i32 * xj3;
+                acc[k] += i32::from(w[w_pos + k * 4]) * xj0
+                    + i32::from(w[w_pos + k * 4 + 1]) * xj1
+                    + i32::from(w[w_pos + k * 4 + 2]) * xj2
+                    + i32::from(w[w_pos + k * 4 + 3]) * xj3;
             }
             w_pos += 32;
         }
@@ -720,7 +720,7 @@ mod tests {
             let mut y_scalar = vec![0.0f32; n];
             vec_tanh_scalar(&mut y_scalar, &x);
             for i in 0..n {
-                let reference = (x[i] as f64).tanh() as f32;
+                let reference = f64::from(x[i]).tanh() as f32;
                 assert!(
                     (y_scalar[i] - reference).abs() < 1e-4,
                     "vec_tanh_scalar vs f64 tanh at [{}]: scalar={} ref={} (n={})",
@@ -744,7 +744,7 @@ mod tests {
             let mut y_dispatch = vec![0.0f32; n];
             vec_tanh(&mut y_dispatch, &x, arch);
             for i in 0..n {
-                let reference = (x[i] as f64).tanh() as f32;
+                let reference = f64::from(x[i]).tanh() as f32;
                 assert!(
                     (y_dispatch[i] - reference).abs() < 2e-3,
                     "vec_tanh dispatch vs f64 tanh at [{}]: dispatch={} ref={} (n={})",
@@ -765,7 +765,7 @@ mod tests {
             let mut y_scalar = vec![0.0f32; n];
             vec_sigmoid_scalar(&mut y_scalar, &x);
             for i in 0..n {
-                let reference = (1.0 / (1.0 + (-(x[i] as f64)).exp())) as f32;
+                let reference = (1.0 / (1.0 + (-f64::from(x[i])).exp())) as f32;
                 assert!(
                     (y_scalar[i] - reference).abs() < 1e-4,
                     "vec_sigmoid_scalar vs f64 sigmoid at [{}]: scalar={} ref={} (n={})",
@@ -788,7 +788,7 @@ mod tests {
             let mut y_dispatch = vec![0.0f32; n];
             vec_sigmoid(&mut y_dispatch, &x, arch);
             for i in 0..n {
-                let reference = (1.0 / (1.0 + (-(x[i] as f64)).exp())) as f32;
+                let reference = (1.0 / (1.0 + (-f64::from(x[i])).exp())) as f32;
                 assert!(
                     (y_dispatch[i] - reference).abs() < 2e-3,
                     "vec_sigmoid dispatch vs f64 sigmoid at [{}]: dispatch={} ref={} (n={})",

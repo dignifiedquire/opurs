@@ -240,15 +240,15 @@ impl FeatureExtractor {
             FRAME_SIZE,
             arch,
         );
-        let mut ener1: f64 = celt_inner_prod(buf, buf, FRAME_SIZE, arch) as f64;
+        let mut ener1: f64 = f64::from(celt_inner_prod(buf, buf, FRAME_SIZE, arch));
 
         for (i, xcorr_i) in self.xcorr_features.iter_mut().enumerate() {
             // Upstream adds 1 in float before adding the double `ener1`.
             let ener = f64::from(1.0f32 + ener0) + ener1;
             // C scales, stores the norm and divides in a second loop, with the same rounding.
             *xcorr_i = 2.0 * *xcorr_i / ener as f32;
-            ener1 += buf[i + FRAME_SIZE] as f64 * buf[i + FRAME_SIZE] as f64
-                - buf[i] as f64 * buf[i] as f64;
+            ener1 += f64::from(buf[i + FRAME_SIZE]) * f64::from(buf[i + FRAME_SIZE])
+                - f64::from(buf[i]) * f64::from(buf[i]);
         }
 
         // Neural pitch estimation
@@ -257,7 +257,7 @@ impl FeatureExtractor {
                 .estimate_pitch(&self.if_features, &self.xcorr_features, arch);
 
         let pitch = (0.5
-            + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((self.dnn_pitch as f64 + 1.5) * 60.0)))
+            + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(self.dnn_pitch) + 1.5) * 60.0)))
         .floor() as i32;
 
         // Frame correlation

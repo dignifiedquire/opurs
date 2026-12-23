@@ -175,7 +175,7 @@ pub(crate) fn dct(out: &mut [f32], input: &[f32]) {
         for j in 0..NB_BANDS {
             sum += input[j] * DCT_TABLE[j * NB_BANDS + i];
         }
-        out[i] = (sum as f64 * scale) as f32;
+        out[i] = (f64::from(sum) * scale) as f32;
     }
 }
 
@@ -190,7 +190,7 @@ fn idct(out: &mut [f32], input: &[f32]) {
         for j in 0..NB_BANDS {
             sum += input[j] * DCT_TABLE[i * NB_BANDS + j];
         }
-        out[i] = (sum as f64 * scale) as f32;
+        out[i] = (f64::from(sum) * scale) as f32;
     }
 }
 
@@ -278,7 +278,7 @@ pub(crate) fn lpc_from_cepstrum(lpc: &mut [f32], cepstrum: &[f32]) -> f32 {
     for (ex_i, &comp) in ex.iter_mut().zip(COMPENSATION.iter()).take(NB_BANDS) {
         // C: pow(10.f, Ex[i]) — both floats promoted to double, result truncated back to float.
         // black_box prevents LLVM auto-vectorization of powf().
-        *ex_i = (hint::black_box(10.0f64).powf(*ex_i as f64) * comp as f64) as f32;
+        *ex_i = (hint::black_box(10.0f64).powf(f64::from(*ex_i)) * f64::from(comp)) as f32;
     }
     lpc_from_bands(lpc, &ex)
 }
@@ -345,7 +345,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
     for i in 0..NB_BANDS {
         // C: log10(1e-2+Eburg[i]) — 1e-2 is double, Eburg[i] promoted to double, result is double,
         // truncated to float on assignment.
-        ly[i] = (1e-2f64 + eburg[i] as f64).log10() as f32;
+        ly[i] = (1e-2f64 + f64::from(eburg[i])).log10() as f32;
         // Upstream's `MAX16` is a ternary, so a NaN on its right side wins.
         let max16 = |a: f32, b: f32| if a > b { a } else { b };
         ly[i] = max16(log_max - 8.0, max16(follow - 2.5, ly[i]));

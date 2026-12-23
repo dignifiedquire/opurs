@@ -340,8 +340,8 @@ impl LaceState {
         let mut numbits_embedded = [0.0f32; 2 * LACE_NUMBITS_EMBEDDING_DIM];
 
         // C: log(RANGE_LOW), log(RANGE_HIGH) — log() on integer constants, double precision
-        let range_low_ln = (LACE_NUMBITS_RANGE_LOW as f64).ln() as f32;
-        let range_high_ln = (LACE_NUMBITS_RANGE_HIGH as f64).ln() as f32;
+        let range_low_ln = f64::from(LACE_NUMBITS_RANGE_LOW).ln() as f32;
+        let range_high_ln = f64::from(LACE_NUMBITS_RANGE_HIGH).ln() as f32;
         compute_numbits_embedding(
             &mut numbits_embedded[..LACE_NUMBITS_EMBEDDING_DIM],
             numbits[0],
@@ -569,7 +569,7 @@ pub(super) fn compute_numbits_embedding(
 ) {
     // C: log() and sin() are double precision
     let nb = if logscale {
-        (numbits as f64).ln() as f32
+        f64::from(numbits).ln() as f32
     } else {
         numbits
     };
@@ -585,7 +585,7 @@ pub(super) fn compute_numbits_embedding(
     let x = clipped - (max_val + min_val) / 2.0;
     for i in 0..8 {
         // black_box prevents LLVM auto-vectorization of sin() (see adaptive_filter::compute_overlap_window).
-        let val = (x * scales[i] - 0.5) as f64;
+        let val = f64::from(x * scales[i] - 0.5);
         emb[i] = hint::black_box(val).sin() as f32;
     }
 }
