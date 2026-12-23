@@ -21,38 +21,9 @@ pub use crate::dnn::osce_nolace_data::nolacelayers_arrays;
 pub use crate::dnn::simd::tanh_approx;
 #[cfg(feature = "builtin-weights")]
 pub use crate::dnn::weights::compiled_weights;
-#[cfg(feature = "deep-plc")]
-pub use crate::dnn::{
-    fargan::{
-        FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FARGANState, fargan_cont, fargan_synthesize_int,
-    },
-    freq::NB_FEATURES,
-    lpcnet::{
-        LPCNetEncState, LPCNetPLCState, init_plcmodel, lpcnet_plc_conceal, lpcnet_plc_update,
-    },
-    nnet::{
-        ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,
-        ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
-        compute_conv2d, compute_generic_dense, compute_generic_gru, compute_linear,
-    },
-    pitchdnn::{NB_XCORR_FEATURES, PitchDNNState, compute_pitchdnn, init_pitchdnn},
-    vec::{
-        SparseIndex, cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar,
-        sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar,
-        vec_sigmoid, vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
-    },
-    weights::{
-        WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,
-        parse_weights, write_weights,
-    },
-};
-#[cfg(feature = "builtin-weights")]
-pub use crate::dnn::{
-    fargan_data::fargan_arrays, pitchdnn_data::pitchdnn_arrays, plc_data::plcmodel_arrays,
-};
 #[cfg(feature = "osce")]
 pub use crate::dnn::{
-    nndsp::{
+    adaptive_filter::{
         ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG, ADACONV_MAX_KERNEL_SIZE,
         AdaCombState, AdaConvState, AdaShapeState, adacomb_process_frame, adaconv_process_frame,
         adashape_process_frame, compute_overlap_window, scale_kernel,
@@ -75,6 +46,35 @@ pub use crate::dnn::{
         init_nolace, osce_bwe_calculate_features, osce_bwe_reset, osce_load_models,
         osce_load_models_from_arrays,
     },
+};
+#[cfg(feature = "deep-plc")]
+pub use crate::dnn::{
+    fargan::{
+        FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FARGANState, fargan_cont, fargan_synthesize_int,
+    },
+    kernels::{
+        SparseIndex, cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar,
+        sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar,
+        vec_sigmoid, vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
+    },
+    layers::{
+        ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,
+        ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
+        compute_conv2d, compute_generic_dense, compute_generic_gru, compute_linear,
+    },
+    lpcnet::{
+        LPCNetEncState, LPCNetPLCState, init_plcmodel, lpcnet_plc_conceal, lpcnet_plc_update,
+    },
+    pitchdnn::{NB_XCORR_FEATURES, PitchDNNState, compute_pitchdnn, init_pitchdnn},
+    spectrum::NB_FEATURES,
+    weights::{
+        WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,
+        parse_weights, write_weights,
+    },
+};
+#[cfg(feature = "builtin-weights")]
+pub use crate::dnn::{
+    fargan_data::fargan_arrays, pitchdnn_data::pitchdnn_arrays, plc_data::plcmodel_arrays,
 };
 #[cfg(feature = "simd")]
 pub use crate::silk::simd::silk_lpc_inverse_pred_gain;

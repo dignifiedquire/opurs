@@ -5,7 +5,7 @@
 use super::config::*;
 use crate::{
     arch::Arch,
-    dnn::{nnet::*, weights::WeightArray},
+    dnn::{layers::*, weights::WeightArray},
 };
 
 // --- Layer size constants from dred_rdovae_enc_data.h ---

@@ -7,7 +7,7 @@ use std::{f64::consts::PI, hint, slice};
 use crate::{
     arch::Arch,
     celt::{mathops::celt_log, pitch::celt_pitch_xcorr},
-    dnn::nnet::*,
+    dnn::layers::*,
 };
 
 pub const ADACONV_MAX_KERNEL_SIZE: usize = 32;

@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use super::{
     fargan::*,
-    freq::*,
-    nnet::*,
+    layers::*,
     pitchdnn::*,
+    spectrum::*,
     weights::{WeightArray, parse_weights},
 };
 #[cfg(feature = "builtin-weights")]

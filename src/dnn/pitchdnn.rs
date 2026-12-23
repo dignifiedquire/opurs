@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use super::{
-    nnet::*,
+    layers::*,
     weights::{WeightArray, parse_weights},
 };
 use crate::arch::Arch;

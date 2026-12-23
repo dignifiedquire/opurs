@@ -5,7 +5,7 @@
 #[cfg(feature = "builtin-weights")]
 use std::sync::{Arc, OnceLock};
 
-use crate::dnn::vec::SparseIndex;
+use crate::dnn::kernels::SparseIndex;
 
 // --- Weight array types ---
 

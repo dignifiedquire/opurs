@@ -18,15 +18,15 @@ implementation in `dnn/`. Provides three codec enhancements:
 
 ```
 dnn/
-├── nnet.rs              # Layer types and their inference (dense, GRU, Conv1D, Conv2D, GLU)
+├── layers.rs            # Layer types and their inference (dense, GRU, Conv1D, Conv2D, GLU)
 ├── weights.rs           # Weight arrays, the blob format and the built-in models
-├── vec.rs               # SIMD-free vector math (dot products, activations)
+├── kernels.rs           # Matrix and activation kernels without SIMD
 ├── simd.rs              # Kernels that choose the instruction set at runtime (feature: simd)
 ├── simd/                # x86 and aarch64 kernels
-├── freq.rs              # Frequency-domain utilities (bark scale, DCT)
+├── spectrum.rs          # FFT, band energies, DCT and LPC analysis
 ├── burg.rs              # Burg's method for LPC estimation
 ├── lpcnet.rs            # LPCNet encoder + PLC state (orchestrates PitchDNN + FARGAN)
-├── lpcnet_tables.rs     # LPC codec tables
+├── spectrum_tables.rs   # FFT, window and DCT tables
 ├── pitchdnn.rs          # PitchDNN: neural pitch estimator
 ├── fargan.rs            # FARGAN: neural vocoder for speech synthesis
 ├── pitchdnn_data.rs     # [generated] PitchDNN weights (28 arrays)
@@ -40,20 +40,20 @@ dnn/
 │   ├── rdovae_enc_data.rs  # [generated] RDOVAE encoder weights (105 arrays)
 │   ├── rdovae_dec_data.rs  # [generated] RDOVAE decoder weights (124 arrays)
 │   ├── stats.rs         # Quantization statistics
-│   ├── coding.rs        # Entropy coding for DRED latents
+│   ├── quantizer.rs     # Quantizer level of a DRED frame
 │   └── config.rs        # DRED constants
 ├── osce.rs              # OSCE: LACE + NoLACE models and inference (feature: osce)
 ├── osce_lace_data.rs    # [generated] LACE weights (42 arrays)
 ├── osce_nolace_data.rs  # [generated] NoLACE weights (104 arrays)
 ├── bbwenet_data.rs      # [generated] BBWENet weights (52 arrays)
-└── nndsp.rs             # Neural DSP primitives for OSCE (feature: osce)
+└── adaptive_filter.rs   # Adaptive convolution, comb filter and shaping for OSCE (feature: osce)
 ```
 
 ## Feature Flags
 
 | Feature    | What it enables                             | Depends on |
 |------------|---------------------------------------------|------------|
-| `deep-plc` | Deep PLC (nnet, pitchdnn, fargan, lpcnet)  | —          |
+| `deep-plc` | Deep PLC (layers, pitchdnn, fargan, lpcnet) | —          |
 | `dred`     | DRED encoder/decoder + RDOVAE              | `deep-plc` |
 | `osce`     | LACE/NoLACE speech enhancement             | `deep-plc` |
 | `dnn`      | All of the above                            | `deep-plc`, `dred`, `osce` |

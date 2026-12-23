@@ -1525,8 +1525,8 @@ fn estimate_dred_bitrate(
     target_chunks: &mut i32,
 ) -> i32 {
     use crate::dnn::dred::{
-        coding::compute_quantizer,
         config::{DRED_EXPERIMENTAL_BYTES, DRED_NUM_REDUNDANCY_FRAMES},
+        quantizer::compute_quantizer,
     };
 
     // Signaling DRED costs 3 bytes.

@@ -7,7 +7,7 @@
 
 use std::ptr;
 
-use super::vec::*;
+use super::kernels::*;
 use crate::{
     arch::Arch,
     dnn::weights::{

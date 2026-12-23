@@ -5,8 +5,8 @@
 use std::{fmt, sync::Arc};
 
 use super::{
-    coding::compute_quantizer,
     config::*,
+    quantizer::compute_quantizer,
     rdovae_dec::{RDOVAEDec, dred_rdovae_decode_all, init_rdovaedec},
     stats::*,
 };

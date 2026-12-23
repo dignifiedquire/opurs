@@ -15,9 +15,9 @@ use crate::{
     arch::Arch,
     celt::kiss_fft::KissFftCpx,
     dnn::{
-        freq::{NB_BANDS, dct, forward_transform},
-        nndsp::*,
-        nnet::*,
+        adaptive_filter::*,
+        layers::*,
+        spectrum::{NB_BANDS, dct, forward_transform},
         weights::{WeightArray, parse_weights},
     },
     silk::structs::{silk_decoder_control, silk_decoder_state},
@@ -1787,7 +1787,7 @@ fn calculate_log_spectrum_from_lpc(spec: &mut [f32], a_q12: &[i16], lpc_order: u
 
     for i in 0..OSCE_CLEAN_SPEC_NUM_BANDS {
         // C: 0.3f * log(spec[i] + 1e-9f) — 0.3f promoted to double, entire expr in double
-        // black_box prevents LLVM auto-vectorization of ln() (see nndsp::compute_overlap_window).
+        // black_box prevents LLVM auto-vectorization of ln() (see adaptive_filter::compute_overlap_window).
         let val = (filtered[i] + 1e-9) as f64;
         spec[i] = (0.3f32 as f64 * hint::black_box(val).ln()) as f32;
     }
@@ -1817,12 +1817,12 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
 
     for spec_n in spec.iter_mut().take(OSCE_NOISY_SPEC_NUM_BANDS) {
         // C: log(spec[n] + 1e-9f) — log() is double precision
-        // black_box prevents LLVM auto-vectorization of ln() (see nndsp::compute_overlap_window).
+        // black_box prevents LLVM auto-vectorization of ln() (see adaptive_filter::compute_overlap_window).
         let val = (*spec_n + 1e-9) as f64;
         *spec_n = hint::black_box(val).ln() as f32;
     }
 
-    // DCT-II (orthonormal) — uses the same dct function from freq.rs
+    // DCT-II (orthonormal) — uses the same dct function from spectrum.rs
     debug_assert_eq!(OSCE_NOISY_SPEC_NUM_BANDS, NB_BANDS);
     dct(cepstrum, &spec);
 }
@@ -2013,7 +2013,7 @@ fn compute_numbits_embedding(
     };
     let x = clipped - (max_val + min_val) / 2.0;
     for i in 0..8 {
-        // black_box prevents LLVM auto-vectorization of sin() (see nndsp::compute_overlap_window).
+        // black_box prevents LLVM auto-vectorization of sin() (see adaptive_filter::compute_overlap_window).
         let val = (x * scales[i] - 0.5) as f64;
         emb[i] = hint::black_box(val).sin() as f32;
     }
@@ -3083,7 +3083,7 @@ fn bbwe_feature_net(
     scratch: &mut [f32],
     arch: Arch,
 ) {
-    use crate::dnn::nnet::{
+    use crate::dnn::layers::{
         ACTIVATION_TANH, compute_generic_conv1d, compute_generic_dense, compute_generic_gru,
     };
 

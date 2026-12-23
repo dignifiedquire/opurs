@@ -8,9 +8,9 @@
 use std::sync::Arc;
 
 use super::{
-    freq::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS, NB_FEATURES},
-    nnet::*,
+    layers::*,
     pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD},
+    spectrum::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS, NB_FEATURES},
     weights::{WeightArray, parse_weights},
 };
 use crate::arch::Arch;
