@@ -28,7 +28,7 @@ pub(crate) mod aarch64;
 /// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[inline(always)]
 #[must_use]
-pub(crate) fn silk_noise_shape_quantizer_short_prediction(
+pub(crate) fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -39,7 +39,7 @@ pub(crate) fn silk_noise_shape_quantizer_short_prediction(
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
         return unsafe {
-            aarch64::silk_noise_shape_quantizer_short_prediction_neon(buf32, coef16, order)
+            aarch64::noise_shape_quantizer_short_prediction_neon(buf32, coef16, order)
         };
     }
 
@@ -47,13 +47,11 @@ pub(crate) fn silk_noise_shape_quantizer_short_prediction(
     if arch.has_sse4_1() {
         // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe {
-            x86::silk_noise_shape_quantizer_short_prediction_sse4_1(buf32, coef16, order)
-        };
+        return unsafe { x86::noise_shape_quantizer_short_prediction_sse4_1(buf32, coef16, order) };
     }
 
     let _ = arch;
-    super::nsq::silk_noise_shape_quantizer_short_prediction_c(buf32, coef16, order)
+    super::nsq::noise_shape_quantizer_short_prediction_scalar(buf32, coef16, order)
 }
 
 /// SIMD-accelerated f32→f64 inner product.
@@ -64,32 +62,32 @@ pub(crate) fn silk_noise_shape_quantizer_short_prediction(
 /// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[inline]
 #[must_use]
-pub(crate) fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
+pub(crate) fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2() {
         // SAFETY: `arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because
         // other crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::silk_inner_product_flp_avx2(data1, data2) };
+        return unsafe { x86::inner_product_avx2(data1, data2) };
     }
 
     let _ = arch;
-    super::float::math::silk_inner_product_flp_scalar(data1, data2)
+    super::float::math::inner_product_scalar(data1, data2)
 }
 
 /// SIMD-accelerated VAD energy accumulation: sum of (X\[_i\] >> 3)^2.
 /// Dispatches to SSE2 on x86, with scalar fallback.
 #[inline]
 #[must_use]
-pub fn silk_vad_energy(x: &[i16], arch: Arch) -> i32 {
+pub fn vad_energy(x: &[i16], arch: Arch) -> i32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {
         // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::silk_vad_energy_sse2(x) };
+        return unsafe { x86::vad_energy_sse2(x) };
     }
 
     let _ = arch;
-    super::vad::silk_vad_energy_scalar(x)
+    super::vad::vad_energy_scalar(x)
 }
 
 /// SIMD-accelerated noise shape feedback loop.
@@ -97,7 +95,7 @@ pub fn silk_vad_energy(x: &[i16], arch: Arch) -> i32 {
 ///
 /// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[inline(always)]
-pub(crate) fn silk_nsq_noise_shape_feedback_loop(
+pub(crate) fn nsq_noise_shape_feedback_loop(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
@@ -108,13 +106,11 @@ pub(crate) fn silk_nsq_noise_shape_feedback_loop(
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
-        return unsafe {
-            aarch64::silk_nsq_noise_shape_feedback_loop_neon(data0, data1, coef, order)
-        };
+        return unsafe { aarch64::nsq_noise_shape_feedback_loop_neon(data0, data1, coef, order) };
     }
 
     let _ = arch;
-    super::nsq::silk_nsq_noise_shape_feedback_loop_c(data0, data1, coef, order)
+    super::nsq::nsq_noise_shape_feedback_loop_scalar(data0, data1, coef, order)
 }
 
 /// SIMD-accelerated VQ_WMat_EC.
@@ -123,7 +119,7 @@ pub(crate) fn silk_nsq_noise_shape_feedback_loop(
 /// Upstream C: silk/main.h:silk_VQ_WMat_EC
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub fn silk_vq_wmat_ec(
+pub fn vq_wmat_ec(
     ind: &mut i8,
     res_nrg_q15: &mut i32,
     rate_dist_q8: &mut i32,
@@ -143,7 +139,7 @@ pub fn silk_vq_wmat_ec(
         // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
         // crates cannot construct a SIMD tier of `Arch`.
         unsafe {
-            x86::silk_vq_wmat_ec_sse4_1(
+            x86::vq_wmat_ec_sse4_1(
                 ind,
                 res_nrg_q15,
                 rate_dist_q8,
@@ -162,7 +158,7 @@ pub fn silk_vq_wmat_ec(
     }
 
     let _ = arch;
-    let vq = super::ltp::silk_vq_wmat_ec_c(&super::ltp::VqWmatEcParams {
+    let vq = super::ltp::vq_wmat_ec_scalar(&super::ltp::VqWmatEcParams {
         xx_q17,
         x_x_q17,
         cb_q7,
@@ -184,16 +180,16 @@ pub fn silk_vq_wmat_ec(
 /// Upstream C: silk/SigProc_FIX.h:silk_LPC_inverse_pred_gain
 #[inline]
 #[must_use]
-pub fn silk_lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
+pub fn lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
-        return unsafe { aarch64::silk_lpc_inverse_pred_gain_neon(a_q12) };
+        return unsafe { aarch64::lpc_inverse_pred_gain_neon(a_q12) };
     }
 
     let _ = arch;
-    super::lpc::silk_lpc_inverse_pred_gain_c(a_q12)
+    super::lpc::lpc_inverse_pred_gain_scalar(a_q12)
 }
 
 /// Returns true if the SSE4.1 nsq quantizer should be used.
@@ -211,12 +207,12 @@ pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
     }
 }
 
-/// Full-function nsq-del-dec dispatch, matching upstream RTCD `silk_nsq_del_dec_tier`.
+/// Full-function nsq-del-dec dispatch, matching upstream RTCD `nsq_del_dec`.
 ///
 /// Upstream C: silk/main.h:silk_NSQ_del_dec
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq_del_dec_tier(
+pub(crate) fn nsq_del_dec(
     ps_enc_c: &super::nsq::NsqConfig,
     nsq: &mut super::nsq::NsqState,
     ps_indices: &mut super::indices::SideInfoIndices,
@@ -241,7 +237,7 @@ pub(crate) fn silk_nsq_del_dec_tier(
             // SAFETY: `ps_enc_c.arch.has_avx2()` holds only when runtime detection found AVX2 and
             // FMA, because other crates cannot construct a SIMD tier of `Arch`.
             unsafe {
-                x86::silk_nsq_del_dec_avx2(
+                x86::nsq_del_dec_avx2(
                     ps_enc_c,
                     nsq,
                     ps_indices,
@@ -269,7 +265,7 @@ pub(crate) fn silk_nsq_del_dec_tier(
             // SAFETY: every aarch64 target includes NEON, and `use_neon_nsq_del_dec` returns true
             // only when `arch.has_neon()` confirms the NEON tier was selected.
             unsafe {
-                aarch64::silk_nsq_del_dec_neon(
+                aarch64::nsq_del_dec_neon(
                     ps_enc_c,
                     nsq,
                     ps_indices,
@@ -291,7 +287,7 @@ pub(crate) fn silk_nsq_del_dec_tier(
         }
     }
 
-    super::nsq_del_dec::silk_nsq_del_dec_c(
+    super::nsq_del_dec::nsq_del_dec_scalar(
         ps_enc_c,
         nsq,
         ps_indices,
@@ -316,7 +312,7 @@ pub(crate) fn silk_nsq_del_dec_tier(
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
+pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     ps_enc_c: &super::nsq::NsqConfig,
     nsq: &mut super::nsq::NsqState,
     ps_del_dec: &mut [super::nsq_del_dec::NsqDelDecState],
@@ -336,7 +332,7 @@ pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
     // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
     // crates cannot construct a SIMD tier of `Arch`.
     unsafe {
-        x86::silk_nsq_del_dec_scale_states_sse4_1(
+        x86::nsq_del_dec_scale_states_sse4_1(
             ps_enc_c,
             nsq,
             ps_del_dec,
@@ -370,7 +366,7 @@ fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
+pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut super::nsq::NsqState,
     ps_del_dec: &mut [super::nsq_del_dec::NsqDelDecState],
     signal_type: i32,
@@ -404,7 +400,7 @@ pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
     // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
     // crates cannot construct a SIMD tier of `Arch`.
     unsafe {
-        x86::silk_noise_shape_quantizer_del_dec_sse4_1(
+        x86::noise_shape_quantizer_del_dec_sse4_1(
             nsq,
             ps_del_dec,
             signal_type,

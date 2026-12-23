@@ -9,9 +9,9 @@ use crate::{
             HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
             TYPE_VOICED,
         },
-        fixed_point::{silk_div32_varq, silk_inverse32_varq, silk_rand},
+        fixed_point::{div32_varq, inverse32_varq, rand},
         indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
-        lpc::silk_lpc_analysis_filter,
+        lpc::lpc_analysis_filter,
     },
 };
 
@@ -80,7 +80,7 @@ impl Default for NsqState {
 /// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction_c
 #[inline(always)]
 #[must_use]
-pub fn silk_noise_shape_quantizer_short_prediction_c(
+pub fn noise_shape_quantizer_short_prediction_scalar(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -120,7 +120,7 @@ pub fn silk_noise_shape_quantizer_short_prediction_c(
 /// Shifts new value into data1 while computing the weighted sum.
 /// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop_c
 #[inline]
-pub fn silk_nsq_noise_shape_feedback_loop_c(
+pub fn nsq_noise_shape_feedback_loop_scalar(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
@@ -156,13 +156,13 @@ pub fn silk_nsq_noise_shape_feedback_loop_c(
 #[cfg(feature = "simd")]
 #[inline(always)]
 #[must_use]
-pub fn silk_noise_shape_quantizer_short_prediction(
+pub fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
     arch: Arch,
 ) -> i32 {
-    super::simd::silk_noise_shape_quantizer_short_prediction(buf32, coef16, order, arch)
+    super::simd::noise_shape_quantizer_short_prediction(buf32, coef16, order, arch)
 }
 
 /// Dispatch wrapper for short prediction (scalar-only build).
@@ -171,13 +171,13 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 #[cfg(not(feature = "simd"))]
 #[inline]
 #[must_use]
-pub fn silk_noise_shape_quantizer_short_prediction(
+pub fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
     _arch: Arch,
 ) -> i32 {
-    silk_noise_shape_quantizer_short_prediction_c(buf32, coef16, order)
+    noise_shape_quantizer_short_prediction_scalar(buf32, coef16, order)
 }
 
 /// Dispatch wrapper for noise shape feedback loop — routes to SIMD when available.
@@ -185,14 +185,14 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 /// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[cfg(feature = "simd")]
 #[inline(always)]
-pub fn silk_nsq_noise_shape_feedback_loop(
+pub fn nsq_noise_shape_feedback_loop(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
     order: i32,
     arch: Arch,
 ) -> i32 {
-    super::simd::silk_nsq_noise_shape_feedback_loop(data0, data1, coef, order, arch)
+    super::simd::nsq_noise_shape_feedback_loop(data0, data1, coef, order, arch)
 }
 
 /// Dispatch wrapper for noise shape feedback loop (scalar-only build).
@@ -200,14 +200,14 @@ pub fn silk_nsq_noise_shape_feedback_loop(
 /// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop
 #[cfg(not(feature = "simd"))]
 #[inline]
-pub fn silk_nsq_noise_shape_feedback_loop(
+pub fn nsq_noise_shape_feedback_loop(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
     order: i32,
     _arch: Arch,
 ) -> i32 {
-    silk_nsq_noise_shape_feedback_loop_c(data0, data1, coef, order)
+    nsq_noise_shape_feedback_loop_scalar(data0, data1, coef, order)
 }
 
 /// Upstream C: silk/NSQ.c:silk_NSQ_c
@@ -284,7 +284,7 @@ pub(crate) fn silk_nsq(
                 start_idx =
                     ltp_mem_len as i32 - lag - ps_enc_c.predict_lpcorder - LTP_ORDER as i32 / 2;
                 debug_assert!(start_idx > 0);
-                silk_lpc_analysis_filter(
+                lpc_analysis_filter(
                     &mut s_ltp[start_idx as usize..ltp_mem_len],
                     &nsq.xq[(start_idx + k * subfr_len as i32) as usize..]
                         [..(ltp_mem_len - start_idx as usize)],
@@ -408,10 +408,10 @@ fn silk_noise_shape_quantizer(
     let pulses = &mut pulses[..length];
 
     for _i in 0..length {
-        nsq.rand_seed = silk_rand(nsq.rand_seed);
+        nsq.rand_seed = rand(nsq.rand_seed);
 
         // LPC prediction: pass slice ending at current position
-        lpc_pred_q10 = silk_noise_shape_quantizer_short_prediction(
+        lpc_pred_q10 = noise_shape_quantizer_short_prediction(
             &nsq.s_lpc_q14[..lpc_idx + 1],
             a_q12,
             predict_lpcorder,
@@ -443,7 +443,7 @@ fn silk_noise_shape_quantizer(
 
         // Noise shape feedback
         debug_assert!(shaping_lpcorder & 1 == 0);
-        n_ar_q12 = silk_nsq_noise_shape_feedback_loop(
+        n_ar_q12 = nsq_noise_shape_feedback_loop(
             nsq.s_diff_shp_q14,
             &mut nsq.s_ar2_q14,
             ar_shp_q13,
@@ -624,7 +624,7 @@ fn silk_nsq_scale_states(
     signal_type: i32,
 ) {
     let lag = pitch_l[subfr as usize];
-    let mut inv_gain_q31 = silk_inverse32_varq(
+    let mut inv_gain_q31 = inverse32_varq(
         if gains_q16[subfr as usize] > 1 {
             gains_q16[subfr as usize]
         } else {
@@ -656,7 +656,7 @@ fn silk_nsq_scale_states(
     }
 
     if gains_q16[subfr as usize] != nsq.prev_gain_q16 {
-        let gain_adj_q16 = silk_div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
+        let gain_adj_q16 = div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
 
         let shp_start = (nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
         let shp_end = nsq.s_ltp_shp_buf_idx as usize;

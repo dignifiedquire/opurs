@@ -9,7 +9,7 @@ use crate::silk::{
     constants::{
         MAX_DELTA_GAIN_QUANT, MAX_QGAIN_DB, MIN_DELTA_GAIN_QUANT, MIN_QGAIN_DB, N_LEVELS_QGAIN,
     },
-    fixed_point::{silk_limit, silk_lin2log, silk_log2lin, silk_smulwb},
+    fixed_point::{limit, lin2log, log2lin, smulwb},
 };
 
 const OFFSET: i32 = MIN_QGAIN_DB * 128 / 6 + 16 * 128;
@@ -42,7 +42,7 @@ pub(crate) const SILK_DELTA_GAIN_ICDF: [u8; 41] = [
 /// nb_subfr                   I     number of subframes
 /// ```
 /// Upstream C: silk/gain_quant.c:silk_gains_quant
-pub(crate) fn silk_gains_quant(
+pub(crate) fn quantize_gains(
     ind: &mut [i8],
     gain_q16: &mut [i32],
     prev_ind: &mut i8,
@@ -50,18 +50,18 @@ pub(crate) fn silk_gains_quant(
 ) {
     for (k, (out, gain)) in ind.iter_mut().zip(gain_q16.iter_mut()).enumerate() {
         /* Convert to log scale, scale, floor() */
-        let mut ind = silk_smulwb(SCALE_Q16, silk_lin2log(*gain) - OFFSET) as i8;
+        let mut ind = smulwb(SCALE_Q16, lin2log(*gain) - OFFSET) as i8;
 
         /* Round towards previous quantized gain (hysteresis) */
         if ind < *prev_ind {
             ind += 1;
         }
-        ind = silk_limit(ind, 0, N_LEVELS_QGAIN - 1);
+        ind = limit(ind, 0, N_LEVELS_QGAIN - 1);
 
         /* Compute delta indices and limit */
         if k == 0 && !conditional {
             /* Full index */
-            ind = silk_limit(ind, *prev_ind + MIN_DELTA_GAIN_QUANT, N_LEVELS_QGAIN - 1);
+            ind = limit(ind, *prev_ind + MIN_DELTA_GAIN_QUANT, N_LEVELS_QGAIN - 1);
             *prev_ind = ind;
         } else {
             /* Delta index */
@@ -73,7 +73,7 @@ pub(crate) fn silk_gains_quant(
                 ind = double_step_size_threshold + (ind - double_step_size_threshold + 1) / 2;
             }
 
-            ind = silk_limit(ind, MIN_DELTA_GAIN_QUANT, MAX_DELTA_GAIN_QUANT);
+            ind = limit(ind, MIN_DELTA_GAIN_QUANT, MAX_DELTA_GAIN_QUANT);
 
             /* Accumulate deltas */
             if ind > double_step_size_threshold {
@@ -90,8 +90,8 @@ pub(crate) fn silk_gains_quant(
         *out = ind;
 
         /* Scale and convert to linear scale */
-        *gain = silk_log2lin(cmp::min(
-            silk_smulwb(INV_SCALE_Q16, i32::from(*prev_ind)) + OFFSET,
+        *gain = log2lin(cmp::min(
+            smulwb(INV_SCALE_Q16, i32::from(*prev_ind)) + OFFSET,
             3967, /* 3967 = 31 in Q7 */
         ));
     }
@@ -108,7 +108,7 @@ pub(crate) fn silk_gains_quant(
 /// nb_subfr                   I     number of subframes
 /// ```
 /// Upstream C: silk/gain_quant.c:silk_gains_dequant
-pub(crate) fn silk_gains_dequant(
+pub(crate) fn dequantize_gains(
     gain_q16: &mut [i32],
     ind: &[i8],
     prev_ind: &mut i8,
@@ -130,11 +130,11 @@ pub(crate) fn silk_gains_dequant(
                 *prev_ind += ind_tmp;
             }
         }
-        *prev_ind = silk_limit(*prev_ind, 0, N_LEVELS_QGAIN - 1);
+        *prev_ind = limit(*prev_ind, 0, N_LEVELS_QGAIN - 1);
 
         /* Scale and convert to linear scale */
-        *out = silk_log2lin(cmp::min(
-            silk_smulwb(INV_SCALE_Q16, i32::from(*prev_ind)) + OFFSET,
+        *out = log2lin(cmp::min(
+            smulwb(INV_SCALE_Q16, i32::from(*prev_ind)) + OFFSET,
             3967, /* 3967 = 31 in Q7 */
         ));
     }
@@ -145,7 +145,7 @@ pub(crate) fn silk_gains_dequant(
 /// Upstream C: silk/gain_quant.c:silk_gains_ID
 #[inline]
 #[must_use]
-pub(crate) fn silk_gains_id(ind: &[i8]) -> i32 {
+pub(crate) fn gain_indices_id(ind: &[i8]) -> i32 {
     assert!(ind.len() <= 4);
     let mut gains_id = 0;
 

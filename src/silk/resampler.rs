@@ -11,7 +11,7 @@ mod tables;
 
 use std::cmp::Ordering;
 
-pub(crate) use crate::silk::resampler::decimate::{silk_resampler_down2, silk_resampler_down2_3};
+pub(crate) use crate::silk::resampler::decimate::{resampler_down2, resampler_down2_3};
 use crate::silk::resampler::{
     down_fir::{
         DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState,

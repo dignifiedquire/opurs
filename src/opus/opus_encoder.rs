@@ -61,7 +61,7 @@ use crate::{
             TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION,
         },
         encoder::{EncoderControl, silk_encode_api, silk_init_encoder_api},
-        fixed_point::{silk_lin2log, silk_log2lin},
+        fixed_point::{lin2log, log2lin},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
     },
 };
@@ -314,7 +314,7 @@ impl Encoder {
             analysis,
             stream_channels: channels,
             hybrid_stereo_width_q14: ((1) << 14) as i16,
-            variable_hp_smth2_q15: ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32,
+            variable_hp_smth2_q15: ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32,
             prev_hb_gain: Q15ONE,
             hp_mem: [0.0; 4],
             mode: Mode::Hybrid,
@@ -943,7 +943,7 @@ impl Encoder {
         self.first = true;
         self.mode = Mode::Hybrid;
         self.bandwidth = Bandwidth::Fullband;
-        self.variable_hp_smth2_q15 = ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32;
+        self.variable_hp_smth2_q15 = ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32;
         #[cfg(feature = "dred")]
         self.dred_encoder.reset();
     }
@@ -2643,7 +2643,7 @@ impl Encoder {
             pcm_buf[..len].copy_from_slice(&self.delay_buffer[src_off..src_off + len]);
         }
         let hp_freq_smth1: i32 = if self.mode == Mode::CeltOnly {
-            ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
+            ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
         } else {
             self.silk_enc.state_fxx[0].s_cmn.variable_hp_smth1_q15
         };
@@ -2653,7 +2653,7 @@ impl Encoder {
                     (f64::from(VARIABLE_HP_SMTH_COEF2 * ((1) << 16) as f32) + 0.5f64) as i32 as i16,
                 ))
                 >> 16)) as i32;
-        let cutoff_hz: i32 = silk_log2lin(self.variable_hp_smth2_q15 >> 8);
+        let cutoff_hz: i32 = log2lin(self.variable_hp_smth2_q15 >> 8);
         {
             let pcm_slice = &pcm[..(frame_size * self.channels as i32) as usize];
             let out_off = (total_buffer * self.channels as i32) as usize;

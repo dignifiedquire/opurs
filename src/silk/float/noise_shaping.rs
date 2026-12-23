@@ -20,8 +20,8 @@ use crate::{
         },
         float::{
             encoder_state::{EncoderFrameParams, EncoderState, ShapeState},
-            lpc::{silk_bwexpander_flp, silk_k2a_flp, silk_schur_flp},
-            math::{silk_autocorrelation_flp, silk_energy_flp, silk_exp2, silk_log2, silk_sigmoid},
+            lpc::{bwexpander, k2a, schur},
+            math::{autocorrelation, exp2, log2, sigmoid, vector_energy},
         },
         tuning_parameters::{
             BANDWIDTH_EXPANSION, BG_SNR_DECR_DB, ENERGY_VARIATION_THRESHOLD_QNT_OFFSET,
@@ -104,7 +104,7 @@ fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: i3
         }
         chirp = 0.99f32
             - (0.8f32 + 0.1f32 * iter as f32) * (maxabs - limit) / (maxabs * (ind + 1) as f32);
-        silk_bwexpander_flp(coefs, order, chirp);
+        bwexpander(coefs, order, chirp);
         _i = order - 1;
         while _i > 0 {
             coefs[(_i - 1) as usize] -= lambda * coefs[_i as usize];
@@ -146,7 +146,7 @@ fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
         }
         chirp = 0.99f32
             - (0.8f32 + 0.1f32 * iter as f32) * (maxabs - limit) / (maxabs * (ind + 1) as f32);
-        silk_bwexpander_flp(coefs, order, chirp);
+        bwexpander(coefs, order, chirp);
         iter += 1;
     }
 }
@@ -185,7 +185,7 @@ pub(crate) fn silk_noise_shape_analysis_flp(
         * (ps_enc.s_cmn.input_quality_bands_q15[0_usize]
             + ps_enc.s_cmn.input_quality_bands_q15[1_usize]) as f32
         * (1.0f32 / 32768.0f32);
-    ps_enc_ctrl.coding_quality = silk_sigmoid(0.25f32 * (snr_adj_d_b - 20.0f32));
+    ps_enc_ctrl.coding_quality = sigmoid(0.25f32 * (snr_adj_d_b - 20.0f32));
     if ps_enc.s_cmn.use_cbr == 0 {
         b = 1.0f32 - ps_enc.s_cmn.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
         snr_adj_d_b -= BG_SNR_DECR_DB
@@ -210,9 +210,9 @@ pub(crate) fn silk_noise_shape_analysis_flp(
         k = 0;
         while k < n_segs {
             nrg = n_samples as f32
-                + silk_energy_flp(&pitch_res[pitch_res_off..pitch_res_off + n_samples as usize])
+                + vector_energy(&pitch_res[pitch_res_off..pitch_res_off + n_samples as usize])
                     as f32;
-            log_energy = silk_log2(f64::from(nrg));
+            log_energy = log2(f64::from(nrg));
             if k > 0 {
                 energy_variation += (log_energy - log_energy_prev).abs();
             }
@@ -252,10 +252,10 @@ pub(crate) fn silk_noise_shape_analysis_flp(
             x_off += ps_enc.s_cmn.subfr_length;
         }
         if ps_enc.s_cmn.warping_q16 > 0 {
-            silk_warped_autocorrelation_flp(auto_corr, &x_windowed, warping, length, order);
+            warped_autocorrelation(auto_corr, &x_windowed, warping, length, order);
         } else {
             for (auto_corr, x_windowed) in auto_corr.iter_mut().zip(&x_windowed) {
-                silk_autocorrelation_flp(
+                autocorrelation(
                     &mut auto_corr[..=order],
                     &x_windowed[..length],
                     ps_enc.s_cmn.arch,
@@ -266,8 +266,8 @@ pub(crate) fn silk_noise_shape_analysis_flp(
     k = 0;
     for auto_corr in auto_corr {
         auto_corr[0_usize] += auto_corr[0_usize] * SHAPE_WHITE_NOISE_FRACTION + 1.0f32;
-        nrg = silk_schur_flp(&mut rc, auto_corr, ps_enc.s_cmn.shaping_lpcorder);
-        silk_k2a_flp(
+        nrg = schur(&mut rc, auto_corr, ps_enc.s_cmn.shaping_lpcorder);
+        k2a(
             &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
             &rc,
             ps_enc.s_cmn.shaping_lpcorder,
@@ -280,7 +280,7 @@ pub(crate) fn silk_noise_shape_analysis_flp(
                 ps_enc.s_cmn.shaping_lpcorder,
             );
         }
-        silk_bwexpander_flp(
+        bwexpander(
             &mut (&mut ps_enc_ctrl.ar)[(k * MAX_SHAPE_LPC_ORDER) as usize..],
             ps_enc.s_cmn.shaping_lpcorder,
             bwexp,
@@ -301,8 +301,8 @@ pub(crate) fn silk_noise_shape_analysis_flp(
         }
         k += 1;
     }
-    let gain_mult: f32 = silk_exp2(-0.16f32 * snr_adj_d_b);
-    let gain_add: f32 = silk_exp2(0.16f32 * MIN_QGAIN_DB as f32);
+    let gain_mult: f32 = exp2(-0.16f32 * snr_adj_d_b);
+    let gain_add: f32 = exp2(0.16f32 * MIN_QGAIN_DB as f32);
     k = 0;
     while k < ps_enc.s_cmn.nb_subfr as i32 {
         ps_enc_ctrl.gains[k as usize] *= gain_mult;
@@ -391,7 +391,7 @@ impl Mul for Pair {
 /// Computes the first `order + 1` autocorrelations of two windows.
 ///
 /// Upstream C: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
-pub fn silk_warped_autocorrelation_flp(
+pub fn warped_autocorrelation(
     corr: &mut [[f32; MAX_SHAPE_LPC_ORDER as usize + 1]; 2],
     windows: &[[f32; SHAPE_LPC_WIN_MAX]; 2],
     warping: f32,
@@ -498,12 +498,7 @@ impl SineSlope {
 }
 
 /// Upstream C: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
-pub(crate) fn silk_apply_sine_window_flp(
-    px_win: &mut [f32],
-    px: &[f32],
-    win_type: i32,
-    length: i32,
-) {
+pub(crate) fn apply_sine_window(px_win: &mut [f32], px: &[f32], win_type: i32, length: i32) {
     SineSlope::new(win_type, length as usize).apply(px_win, px);
 }
 
@@ -540,7 +535,7 @@ mod tests {
         for order in (12..=MAX_SHAPE_LPC_ORDER as usize).step_by(2) {
             for length in [88, 120, 180, 239, SHAPE_LPC_WIN_MAX] {
                 let mut corr = [[0.0; MAX_SHAPE_LPC_ORDER as usize + 1]; 2];
-                silk_warped_autocorrelation_flp(&mut corr, &windows, 0.2438, length, order);
+                warped_autocorrelation(&mut corr, &windows, 0.2438, length, order);
                 for (corr, window) in corr.iter().zip(&windows) {
                     let expected = autocorrelate_by_sample(&window[..length], 0.2438, order);
                     assert_eq!(corr[..=order], expected, "{order}, {length}");

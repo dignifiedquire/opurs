@@ -11,10 +11,10 @@ use crate::silk::{
     },
     float::{
         encoder_state::{EncoderFrameParams, EncoderState},
-        lpc::{silk_find_lpc_flp, silk_lpc_analysis_filter_flp},
-        ltp::{silk_find_ltp_flp, silk_ltp_analysis_filter_flp, silk_ltp_scale_ctrl_flp},
-        math::{silk_energy_flp, silk_exp2},
-        wrappers::{silk_process_nlsfs_flp, silk_quant_ltp_gains_flp},
+        lpc::{lpc_analysis_filter, silk_find_lpc_flp},
+        ltp::{find_ltp, ltp_analysis_filter, silk_ltp_scale_ctrl_flp},
+        math::{exp2, vector_energy},
+        wrappers::{quant_ltp_gains_f32, silk_process_nlsfs_flp},
     },
 };
 
@@ -48,7 +48,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
 
         let r_ptr = ps_enc.s_cmn.ltp_mem_length;
         // res_pitch is passed already offset to start at -ltp_mem_length
-        silk_find_ltp_flp(
+        find_ltp(
             &mut xxltp,
             &mut x_xltp,
             res_pitch,
@@ -57,7 +57,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
             subfr_length,
             ps_enc.s_cmn.arch,
         );
-        silk_quant_ltp_gains_flp(
+        quant_ltp_gains_f32(
             &mut ps_enc_ctrl.ltp_coef,
             &mut ps_enc.s_cmn.indices.ltpindex,
             &mut ps_enc.s_cmn.indices.perindex,
@@ -77,7 +77,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
             let subfr_len = ps_enc.s_cmn.subfr_length;
             // x starts at -ltp_mem_length, total_len = ltp_mem + nb * subfr_len
             let x_offset = ltp_mem - pred_order;
-            silk_ltp_analysis_filter_flp(
+            ltp_analysis_filter(
                 &mut lpc_in_pre,
                 x,
                 x_offset,
@@ -101,7 +101,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
         while _i < ps_enc.s_cmn.nb_subfr as i32 {
             let x_off = x_base + _i as usize * subfr_len;
             let pre_off = _i as usize * copy_len;
-            silk_scale_copy_vector_flp(
+            scale_copy_vector(
                 &mut lpc_in_pre[pre_off..pre_off + copy_len],
                 &x[x_off..x_off + copy_len],
                 inv_gains[_i as usize],
@@ -116,7 +116,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
     if ps_enc.s_cmn.first_frame_after_reset != 0 {
         min_inv_gain = 1.0f32 / MAX_PREDICTION_POWER_GAIN_AFTER_RESET;
     } else {
-        min_inv_gain = silk_exp2(ps_enc_ctrl.lt_pred_cod_gain / 3.0) / MAX_PREDICTION_POWER_GAIN;
+        min_inv_gain = exp2(ps_enc_ctrl.lt_pred_cod_gain / 3.0) / MAX_PREDICTION_POWER_GAIN;
         min_inv_gain /= 0.25f32 + 0.75f32 * ps_enc_ctrl.coding_quality;
     }
     silk_find_lpc_flp(&mut ps_enc.s_cmn, &mut nlsf_q15, &lpc_in_pre, min_inv_gain);
@@ -127,7 +127,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
         &mut nlsf_q15,
         &prev_nlsfq_q15,
     );
-    silk_residual_energy_flp(
+    residual_energy(
         &mut ps_enc_ctrl.res_nrg,
         &lpc_in_pre,
         &ps_enc_ctrl.pred_coef,
@@ -140,7 +140,7 @@ pub(crate) fn silk_find_pred_coefs_flp(
 }
 
 /// Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
-fn silk_residual_energy_flp(
+fn residual_energy(
     nrgs: &mut [f32],
     x: &[f32],
     a: &[[f32; 16]],
@@ -152,7 +152,7 @@ fn silk_residual_energy_flp(
     let mut lpc_res: [f32; 192] = [0.; 192];
     let res_off = lpc_order as usize;
     let shift: i32 = lpc_order + subfr_length;
-    silk_lpc_analysis_filter_flp(
+    lpc_analysis_filter(
         &mut lpc_res,
         &a[0],
         &x[0..(2 * shift) as usize],
@@ -160,13 +160,13 @@ fn silk_residual_energy_flp(
         lpc_order,
     );
     nrgs[0] = (f64::from(gains[0] * gains[0])
-        * silk_energy_flp(&lpc_res[res_off..res_off + subfr_length as usize])) as f32;
+        * vector_energy(&lpc_res[res_off..res_off + subfr_length as usize])) as f32;
     nrgs[1] = (f64::from(gains[1] * gains[1])
-        * silk_energy_flp(
+        * vector_energy(
             &lpc_res[res_off + shift as usize..res_off + shift as usize + subfr_length as usize],
         )) as f32;
     if nb_subfr == MAX_NB_SUBFR as i32 {
-        silk_lpc_analysis_filter_flp(
+        lpc_analysis_filter(
             &mut lpc_res,
             &a[1],
             &x[(2 * shift) as usize..(4 * shift) as usize],
@@ -174,10 +174,10 @@ fn silk_residual_energy_flp(
             lpc_order,
         );
         nrgs[2] = (f64::from(gains[2] * gains[2])
-            * silk_energy_flp(&lpc_res[res_off..res_off + subfr_length as usize]))
+            * vector_energy(&lpc_res[res_off..res_off + subfr_length as usize]))
             as f32;
         nrgs[3] = (f64::from(gains[3] * gains[3])
-            * silk_energy_flp(
+            * vector_energy(
                 &lpc_res
                     [res_off + shift as usize..res_off + shift as usize + subfr_length as usize],
             )) as f32;
@@ -185,7 +185,7 @@ fn silk_residual_energy_flp(
 }
 
 /// Upstream C: silk/float/scale_copy_vector_FLP.c:silk_scale_copy_vector_FLP
-fn silk_scale_copy_vector_flp(data_out: &mut [f32], data_in: &[f32], gain: f32, data_size: i32) {
+fn scale_copy_vector(data_out: &mut [f32], data_in: &[f32], gain: f32, data_size: i32) {
     let mut _i: i32;
 
     let data_size4: i32 = data_size & 0xfffc;

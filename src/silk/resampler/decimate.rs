@@ -14,7 +14,7 @@ const ORDER_FIR: usize = 4;
 ///
 /// Downsample by a factor 2/3, low quality
 /// Upstream C: silk/resampler_down2_3.c:silk_resampler_down2_3
-pub(crate) fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut in_0: &[i16]) {
+pub(crate) fn resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut in_0: &[i16]) {
     let mut n_samples_in: usize;
     let mut res_q6: i32;
     let mut buf: [i32; RESAMPLER_MAX_BATCH_SIZE_IN + ORDER_FIR] =
@@ -27,7 +27,7 @@ pub(crate) fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], 
     loop {
         n_samples_in = in_0.len().min(RESAMPLER_MAX_BATCH_SIZE_IN);
         let [_, _, _, _, ar2_state @ ..] = &mut *s;
-        silk_resampler_private_ar2(
+        ar2(
             ar2_state,
             &mut buf[ORDER_FIR..][..n_samples_in],
             &in_0[..n_samples_in],
@@ -118,7 +118,7 @@ pub(crate) fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], 
 }
 
 /// Upstream C: silk/resampler_down2.c:silk_resampler_down2
-pub(crate) fn silk_resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
+pub(crate) fn resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
     debug_assert_eq!(out.len() * 2, in_0.len());
 
     debug_assert!(i32::from(SILK_RESAMPLER_DOWN2_0) > 0);
@@ -161,12 +161,7 @@ pub(crate) fn silk_resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i1
 
 /* Second Order AR filter with single delay elements */
 /// Upstream C: silk/resampler_private_AR2.c:silk_resampler_private_AR2
-pub(super) fn silk_resampler_private_ar2(
-    state: &mut [i32; 2],
-    out_q8: &mut [i32],
-    in_0: &[i16],
-    a_q14: &[i16],
-) {
+pub(super) fn ar2(state: &mut [i32; 2], out_q8: &mut [i32], in_0: &[i16], a_q14: &[i16]) {
     assert_eq!(out_q8.len(), in_0.len());
 
     for k in 0..in_0.len() {

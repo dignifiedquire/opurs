@@ -10,15 +10,15 @@ use crate::{
         encoder_state::CommonEncoderState,
         float::encoder_state::EncoderFrameParams,
         indices::{SILK_LTPSCALES_TABLE_Q14, SideInfoIndices},
-        ltp::silk_quant_ltp_gains,
-        nlsf::{silk_a2nlsf, silk_nlsf2a, silk_process_nlsfs},
+        ltp::quant_ltp_gains,
+        nlsf::{a2nlsf, nlsf2a, silk_process_nlsfs},
         nsq::{NsqConfig, NsqState, silk_nsq},
         nsq_del_dec::silk_nsq_del_dec,
     },
 };
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_A2NLSF_FLP
-pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {
+pub(crate) fn a2nlsf_f32(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {
     let mut _i: i32;
     let mut a_fix_q16: [i32; 16] = [0; 16];
     _i = 0;
@@ -26,7 +26,7 @@ pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32
         a_fix_q16[_i as usize] = float2int(p_ar[_i as usize] * 65536.0f32);
         _i += 1;
     }
-    silk_a2nlsf(
+    a2nlsf(
         &mut nlsf_q15[..lpc_order as usize],
         &mut a_fix_q16,
         lpc_order,
@@ -34,10 +34,10 @@ pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32
 }
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_NLSF2A_FLP
-pub(crate) fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32, arch: Arch) {
+pub(crate) fn nlsf2a_f32(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32, arch: Arch) {
     let mut _i: i32;
     let mut a_fix_q12: [i16; 16] = [0; 16];
-    silk_nlsf2a(
+    nlsf2a(
         &mut a_fix_q12[..lpc_order as usize],
         &nlsf_q15[..lpc_order as usize],
         arch,
@@ -185,7 +185,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
 }
 
 /// Upstream C: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
-pub(crate) fn silk_quant_ltp_gains_flp(
+pub(crate) fn quant_ltp_gains_f32(
     b: &mut [f32],
     cbk_index: &mut [i8],
     periodicity_index: &mut i8,
@@ -212,7 +212,7 @@ pub(crate) fn silk_quant_ltp_gains_flp(
         x_x_q17[_i as usize] = float2int(x_x[_i as usize] * 131072.0f32);
         _i += 1;
     }
-    silk_quant_ltp_gains(
+    quant_ltp_gains(
         &mut b_q14,
         cbk_index,
         periodicity_index,

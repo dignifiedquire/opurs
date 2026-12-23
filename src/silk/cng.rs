@@ -9,10 +9,9 @@ use crate::silk::{
     },
     decoder_state::{DecoderFrameParams, DecoderState},
     fixed_point::{
-        silk_lshift_sat32, silk_rand, silk_rshift_round, silk_sat16, silk_smlawb, silk_smultt,
-        silk_smulwb, silk_smulww, silk_sqrt_approx,
+        lshift_sat32, rand, rshift_round, sat16, smlawb, smultt, smulwb, smulww, sqrt_approx,
     },
-    nlsf::silk_nlsf2a,
+    nlsf::nlsf2a,
 };
 
 /// Upstream C: silk/structs.h:silk_CNG_struct
@@ -53,7 +52,7 @@ impl Default for ComfortNoiseState {
 /// ```
 #[inline]
 /// Upstream C: silk/CNG.c:silk_CNG_exc
-fn silk_cng_exc(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
+fn cng_excitation(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
     let mut exc_mask = CNG_BUF_MASK_MAX;
     while exc_mask > exc_q14.len() as i32 {
         exc_mask >>= 1;
@@ -62,7 +61,7 @@ fn silk_cng_exc(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
     let mut seed = *rand_seed;
     let mut _i = 0;
     while _i < exc_q14.len() {
-        seed = silk_rand(seed);
+        seed = rand(seed);
         let idx = (seed >> 24) & exc_mask;
         debug_assert!(idx >= 0);
         debug_assert!(idx <= CNG_BUF_MASK_MAX);
@@ -111,7 +110,7 @@ pub(crate) fn silk_cng(
 
         /* Smoothing of LSF's  */
         for _i in 0..ps_dec.lpc_order {
-            ps_cng.cng_smth_nlsf_q15[_i] += silk_smulwb(
+            ps_cng.cng_smth_nlsf_q15[_i] += smulwb(
                 i32::from(ps_dec.prev_nlsf_q15[_i]) - i32::from(ps_cng.cng_smth_nlsf_q15[_i]),
                 CNG_NLSF_SMTH_Q16,
             ) as i16;
@@ -136,11 +135,11 @@ pub(crate) fn silk_cng(
 
         /* Smooth gains */
         for _i in 0..ps_dec.nb_subfr {
-            ps_cng.cng_smth_gain_q16 += silk_smulwb(
+            ps_cng.cng_smth_gain_q16 += smulwb(
                 ps_dec_ctrl.gains_q16[_i] - ps_cng.cng_smth_gain_q16,
                 CNG_GAIN_SMTH_Q16,
             );
-            if silk_smulww(ps_cng.cng_smth_gain_q16, CNG_GAIN_SMTH_THRESHOLD_Q16)
+            if smulww(ps_cng.cng_smth_gain_q16, CNG_GAIN_SMTH_THRESHOLD_Q16)
                 > ps_dec_ctrl.gains_q16[_i]
             {
                 ps_cng.cng_smth_gain_q16 = ps_dec_ctrl.gains_q16[_i];
@@ -154,23 +153,21 @@ pub(crate) fn silk_cng(
         let mut cng_sig_q14 = [0i32; MAX_FRAME_LENGTH + MAX_LPC_ORDER];
 
         /* Generate CNG excitation */
-        let mut gain_q16 = silk_smulww(
+        let mut gain_q16 = smulww(
             i32::from(ps_dec.s_plc.rand_scale_q14),
             ps_dec.s_plc.prev_gain_q16[1],
         );
         if gain_q16 >= (1 << 21) || ps_cng.cng_smth_gain_q16 > (1 << 23) {
-            gain_q16 = silk_smultt(gain_q16, gain_q16);
-            gain_q16 =
-                silk_smultt(ps_cng.cng_smth_gain_q16, ps_cng.cng_smth_gain_q16) - (gain_q16 << 5);
-            gain_q16 = silk_sqrt_approx(gain_q16) << 16;
+            gain_q16 = smultt(gain_q16, gain_q16);
+            gain_q16 = smultt(ps_cng.cng_smth_gain_q16, ps_cng.cng_smth_gain_q16) - (gain_q16 << 5);
+            gain_q16 = sqrt_approx(gain_q16) << 16;
         } else {
-            gain_q16 = silk_smulww(gain_q16, gain_q16);
-            gain_q16 =
-                silk_smulww(ps_cng.cng_smth_gain_q16, ps_cng.cng_smth_gain_q16) - (gain_q16 << 5);
-            gain_q16 = silk_sqrt_approx(gain_q16) << 8;
+            gain_q16 = smulww(gain_q16, gain_q16);
+            gain_q16 = smulww(ps_cng.cng_smth_gain_q16, ps_cng.cng_smth_gain_q16) - (gain_q16 << 5);
+            gain_q16 = sqrt_approx(gain_q16) << 8;
         }
         let gain_q10 = gain_q16 >> 6;
-        silk_cng_exc(
+        cng_excitation(
             &mut cng_sig_q14[MAX_LPC_ORDER..MAX_LPC_ORDER + frame.len()],
             &ps_cng.cng_exc_buf_q14[..frame.len()],
             &mut ps_cng.rand_seed,
@@ -179,7 +176,7 @@ pub(crate) fn silk_cng(
         let mut a_q12: [i16; MAX_LPC_ORDER] = [0; 16];
 
         /* Convert CNG nlsf to filter representation */
-        silk_nlsf2a(
+        nlsf2a(
             &mut a_q12[..ps_dec.lpc_order],
             &ps_cng.cng_smth_nlsf_q15[..ps_dec.lpc_order],
             ps_dec.arch,
@@ -189,85 +186,85 @@ pub(crate) fn silk_cng(
         cng_sig_q14[..MAX_LPC_ORDER].copy_from_slice(&ps_cng.cng_synth_state);
         debug_assert!(ps_dec.lpc_order == 10 || ps_dec.lpc_order == 16);
         for _i in 0..frame.len() {
-            /* Avoids introducing a bias because silk_smlawb() always rounds to -inf */
+            /* Avoids introducing a bias because smlawb() always rounds to -inf */
             let mut lpc_pred_q10 = ps_dec.lpc_order as i32 >> 1;
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 1],
                 i32::from(a_q12[0]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 2],
                 i32::from(a_q12[1]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 3],
                 i32::from(a_q12[2]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 4],
                 i32::from(a_q12[3]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 5],
                 i32::from(a_q12[4]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 6],
                 i32::from(a_q12[5]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 7],
                 i32::from(a_q12[6]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 8],
                 i32::from(a_q12[7]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 9],
                 i32::from(a_q12[8]),
             );
-            lpc_pred_q10 = silk_smlawb(
+            lpc_pred_q10 = smlawb(
                 lpc_pred_q10,
                 cng_sig_q14[MAX_LPC_ORDER + _i - 10],
                 i32::from(a_q12[9]),
             );
             if ps_dec.lpc_order == 16 {
-                lpc_pred_q10 = silk_smlawb(
+                lpc_pred_q10 = smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 11],
                     i32::from(a_q12[10]),
                 );
-                lpc_pred_q10 = silk_smlawb(
+                lpc_pred_q10 = smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 12],
                     i32::from(a_q12[11]),
                 );
-                lpc_pred_q10 = silk_smlawb(
+                lpc_pred_q10 = smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 13],
                     i32::from(a_q12[12]),
                 );
-                lpc_pred_q10 = silk_smlawb(
+                lpc_pred_q10 = smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 14],
                     i32::from(a_q12[13]),
                 );
-                lpc_pred_q10 = silk_smlawb(
+                lpc_pred_q10 = smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 15],
                     i32::from(a_q12[14]),
                 );
-                lpc_pred_q10 = silk_smlawb(
+                lpc_pred_q10 = smlawb(
                     lpc_pred_q10,
                     cng_sig_q14[MAX_LPC_ORDER + _i - 16],
                     i32::from(a_q12[15]),
@@ -276,11 +273,11 @@ pub(crate) fn silk_cng(
 
             /* Update states */
             cng_sig_q14[MAX_LPC_ORDER + _i] =
-                cng_sig_q14[MAX_LPC_ORDER + _i].saturating_add(silk_lshift_sat32(lpc_pred_q10, 4));
+                cng_sig_q14[MAX_LPC_ORDER + _i].saturating_add(lshift_sat32(lpc_pred_q10, 4));
 
             /* Scale with Gain and add to input signal */
-            frame[_i] = frame[_i].saturating_add(silk_sat16(silk_rshift_round(
-                silk_smulww(cng_sig_q14[MAX_LPC_ORDER + _i], gain_q10),
+            frame[_i] = frame[_i].saturating_add(sat16(rshift_round(
+                smulww(cng_sig_q14[MAX_LPC_ORDER + _i], gain_q10),
                 8,
             )) as i16);
         }

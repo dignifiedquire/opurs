@@ -27,16 +27,13 @@ use crate::{
         },
         indices::{SILK_LBRR_FLAGS_ICDF_PTR, SILK_QUANTIZATION_OFFSETS_Q10, silk_encode_indices},
         nsq::NsqState,
-        pulses::silk_encode_pulses,
+        pulses::encode_pulses,
         resampler::silk_resampler,
-        stereo::{
-            StereoEncoderState, silk_stereo_encode_mid_only, silk_stereo_encode_pred,
-            silk_stereo_lr_to_ms,
-        },
+        stereo::{StereoEncoderState, encode_mid_only, encode_pred, silk_stereo_lr_to_ms},
         tuning_parameters::{
             BITRESERVOIR_DECAY_TIME_MS, MAX_BANDWIDTH_SWITCH_DELAY_MS, SPEECH_ACTIVITY_DTX_THRES,
         },
-        variable_cutoff::{LowPassState, silk_hp_variable_cutoff},
+        variable_cutoff::{LowPassState, hp_variable_cutoff},
     },
 };
 
@@ -440,12 +437,9 @@ pub(crate) fn silk_encode_api(
                 while n < enc_control.n_channels_internal {
                     if ps_enc.state_fxx[n as usize].s_cmn.lbrr_flags[_i as usize] != 0 {
                         if enc_control.n_channels_internal == 2 && n == 0 {
-                            silk_stereo_encode_pred(
-                                ps_range_enc,
-                                &ps_enc.s_stereo.pred_ix[_i as usize],
-                            );
+                            encode_pred(ps_range_enc, &ps_enc.s_stereo.pred_ix[_i as usize]);
                             if ps_enc.state_fxx[1].s_cmn.lbrr_flags[_i as usize] == 0 {
-                                silk_stereo_encode_mid_only(
+                                encode_mid_only(
                                     ps_range_enc,
                                     ps_enc.s_stereo.mid_only_flags[_i as usize],
                                 );
@@ -465,7 +459,7 @@ pub(crate) fn silk_encode_api(
                             1,
                             cond_coding,
                         );
-                        silk_encode_pulses(
+                        encode_pulses(
                             ps_range_enc,
                             i32::from(
                                 ps_enc.state_fxx[n as usize].s_cmn.indices_lbrr[_i as usize]
@@ -490,7 +484,7 @@ pub(crate) fn silk_encode_api(
             }
             curr_n_bits_used_lbrr = ec_tell(ps_range_enc) - curr_n_bits_used_lbrr;
         }
-        silk_hp_variable_cutoff(&mut ps_enc.state_fxx);
+        hp_variable_cutoff(&mut ps_enc.state_fxx);
         n_bits = enc_control.bit_rate * enc_control.payload_size_ms / 1000;
         if prefill_flag == 0 {
             // ps_enc.n_bits_used_lbrr is an exponential moving average of the LBRR usage,
@@ -572,9 +566,9 @@ pub(crate) fn silk_encode_api(
             }
             if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
                 let nfe = ps_enc.state_fxx[0].s_cmn.n_frames_encoded as usize;
-                silk_stereo_encode_pred(ps_range_enc, &ps_enc.s_stereo.pred_ix[nfe]);
+                encode_pred(ps_range_enc, &ps_enc.s_stereo.pred_ix[nfe]);
                 if i32::from(ps_enc.state_fxx[1].s_cmn.vad_flags[nfe]) == 0 {
-                    silk_stereo_encode_mid_only(ps_range_enc, ps_enc.s_stereo.mid_only_flags[nfe]);
+                    encode_mid_only(ps_range_enc, ps_enc.s_stereo.mid_only_flags[nfe]);
                 }
             }
         } else {

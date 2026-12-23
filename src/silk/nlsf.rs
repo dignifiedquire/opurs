@@ -8,16 +8,16 @@
 //! Upstream C: `silk/sort.c`
 
 #[cfg(not(feature = "simd"))]
-use crate::silk::lpc::silk_lpc_inverse_pred_gain_c;
+use crate::silk::lpc::lpc_inverse_pred_gain_scalar;
 #[cfg(feature = "simd")]
-use crate::silk::simd::silk_lpc_inverse_pred_gain;
+use crate::silk::simd::lpc_inverse_pred_gain;
 use crate::{
     arch::Arch,
     silk::{
         constants::{LSF_COS_TAB_SZ_FIX, MAX_LPC_STABILIZE_ITERATIONS},
         encoder_state::CommonEncoderState,
-        fixed_point::{SILK_MAX_ORDER_LPC, silk_rshift_round, silk_rshift_round64, silk_smulww},
-        lpc::{silk_bwexpander_32, silk_lpc_fit},
+        fixed_point::{SILK_MAX_ORDER_LPC, rshift_round, rshift_round64, smulww},
+        lpc::{bwexpander_32, lpc_fit},
         nlsf_codebook::silk_nlsf_encode,
         nlsf_tables::SILK_LSFCOSTAB_FIX_Q12,
     },
@@ -58,7 +58,7 @@ pub(crate) fn silk_process_nlsfs(
         nlsf_mu_q20 = nlsf_mu_q20 + (nlsf_mu_q20 >> 1);
     }
     assert!(nlsf_mu_q20 > 0);
-    silk_nlsf_vq_weights_laroia(
+    nlsf_vq_weights_laroia(
         &mut p_nlsfw_qw[..ps_enc_c.predict_lpcorder as usize],
         &p_nlsf_q15[..ps_enc_c.predict_lpcorder as usize],
     );
@@ -66,13 +66,13 @@ pub(crate) fn silk_process_nlsfs(
         ps_enc_c.use_interpolated_nlsfs == 1 && i32::from(ps_enc_c.indices.nlsfinterp_coef_q2) < 4,
     );
     if do_interpolate != 0 {
-        silk_interpolate(
+        interpolate(
             &mut p_nlsf0_temp_q15[..ps_enc_c.predict_lpcorder as usize],
             &prev_nlsfq_q15[..ps_enc_c.predict_lpcorder as usize],
             &p_nlsf_q15[..ps_enc_c.predict_lpcorder as usize],
             i32::from(ps_enc_c.indices.nlsfinterp_coef_q2),
         );
-        silk_nlsf_vq_weights_laroia(
+        nlsf_vq_weights_laroia(
             &mut p_nlsfw0_temp_qw[..ps_enc_c.predict_lpcorder as usize],
             &p_nlsf0_temp_q15[..ps_enc_c.predict_lpcorder as usize],
         );
@@ -97,19 +97,19 @@ pub(crate) fn silk_process_nlsfs(
         ps_enc_c.nlsf_msvq_survivors,
         i32::from(ps_enc_c.indices.signal_type),
     );
-    silk_nlsf2a(
+    nlsf2a(
         &mut pred_coef_q12[1][..ps_enc_c.predict_lpcorder as usize],
         &p_nlsf_q15[..ps_enc_c.predict_lpcorder as usize],
         ps_enc_c.arch,
     );
     if do_interpolate != 0 {
-        silk_interpolate(
+        interpolate(
             &mut p_nlsf0_temp_q15[..ps_enc_c.predict_lpcorder as usize],
             &prev_nlsfq_q15[..ps_enc_c.predict_lpcorder as usize],
             &p_nlsf_q15[..ps_enc_c.predict_lpcorder as usize],
             i32::from(ps_enc_c.indices.nlsfinterp_coef_q2),
         );
-        silk_nlsf2a(
+        nlsf2a(
             &mut pred_coef_q12[0][..ps_enc_c.predict_lpcorder as usize],
             &p_nlsf0_temp_q15[..ps_enc_c.predict_lpcorder as usize],
             ps_enc_c.arch,
@@ -124,7 +124,7 @@ pub(crate) fn silk_process_nlsfs(
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_trans_poly
 #[inline]
-fn silk_a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
+fn a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
     let mut k: i32;
     let mut n: i32;
     k = 2;
@@ -141,12 +141,12 @@ fn silk_a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_eval_poly
 #[inline]
-fn silk_a2nlsf_eval_poly(p: &[i32; SILK_MAX_ORDER_LPC / 2 + 1], x: i32, dd: i32) -> i32 {
+fn a2nlsf_eval_poly(p: &[i32; SILK_MAX_ORDER_LPC / 2 + 1], x: i32, dd: i32) -> i32 {
     let x_q16 = ((x as u32) << 4) as i32;
     let evaluate = |p: &[i32]| {
         p.iter()
             .rev()
-            .fold(0, |y32: i32, &p| p.wrapping_add(silk_smulww(y32, x_q16)))
+            .fold(0, |y32: i32, &p| p.wrapping_add(smulww(y32, x_q16)))
     };
     // The compiler unrolls the usual order.
     if dd == 8 {
@@ -158,7 +158,7 @@ fn silk_a2nlsf_eval_poly(p: &[i32; SILK_MAX_ORDER_LPC / 2 + 1], x: i32, dd: i32)
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_init
 #[inline]
-fn silk_a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: i32) {
+fn a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: i32) {
     let mut k: i32;
     p[dd as usize] = (1) << 16;
     q[dd as usize] = (1) << 16;
@@ -174,12 +174,12 @@ fn silk_a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: i32) {
         q[(k - 1) as usize] += q[k as usize];
         k -= 1;
     }
-    silk_a2nlsf_trans_poly(p, dd);
-    silk_a2nlsf_trans_poly(q, dd);
+    a2nlsf_trans_poly(p, dd);
+    a2nlsf_trans_poly(q, dd);
 }
 
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF
-pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
+pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     let mut _i: i32;
     let mut k: i32;
     let mut m: i32;
@@ -200,14 +200,14 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     // use_q: false = use p, true = use q
     let mut use_q: bool;
     let dd: i32 = d >> 1;
-    silk_a2nlsf_init(a_q16, &mut p, &mut q, dd);
+    a2nlsf_init(a_q16, &mut p, &mut q, dd);
     use_q = false;
     xlo = i32::from(SILK_LSFCOSTAB_FIX_Q12[0_usize]);
-    ylo = silk_a2nlsf_eval_poly(&p, xlo, dd);
+    ylo = a2nlsf_eval_poly(&p, xlo, dd);
     if ylo < 0 {
         nlsf[0] = 0;
         use_q = true;
-        ylo = silk_a2nlsf_eval_poly(&q, xlo, dd);
+        ylo = a2nlsf_eval_poly(&q, xlo, dd);
         root_ix = 1;
     } else {
         root_ix = 0;
@@ -217,7 +217,7 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     thr = 0;
     loop {
         xhi = i32::from(SILK_LSFCOSTAB_FIX_Q12[k as usize]);
-        yhi = silk_a2nlsf_eval_poly(if use_q { &q } else { &p }, xhi, dd);
+        yhi = a2nlsf_eval_poly(if use_q { &q } else { &p }, xhi, dd);
         if ylo <= 0 && yhi >= thr || ylo >= 0 && yhi <= -thr {
             if yhi == 0 {
                 thr = 1;
@@ -228,7 +228,7 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
             m = 0;
             while m < BIN_DIV_STEPS_A2NLSF_FIX {
                 xmid = ((xlo + xhi) >> 1) + ((xlo + xhi) & 1);
-                ymid = silk_a2nlsf_eval_poly(if use_q { &q } else { &p }, xmid, dd);
+                ymid = a2nlsf_eval_poly(if use_q { &q } else { &p }, xmid, dd);
                 if ylo <= 0 && ymid >= 0 || ylo >= 0 && ymid <= 0 {
                     xhi = xmid;
                     yhi = ymid;
@@ -274,15 +274,15 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
                     }
                     return;
                 }
-                silk_bwexpander_32(&mut a_q16[..d as usize], 65536 - ((1) << _i));
-                silk_a2nlsf_init(a_q16, &mut p, &mut q, dd);
+                bwexpander_32(&mut a_q16[..d as usize], 65536 - ((1) << _i));
+                a2nlsf_init(a_q16, &mut p, &mut q, dd);
                 use_q = false;
                 xlo = i32::from(SILK_LSFCOSTAB_FIX_Q12[0_usize]);
-                ylo = silk_a2nlsf_eval_poly(&p, xlo, dd);
+                ylo = a2nlsf_eval_poly(&p, xlo, dd);
                 if ylo < 0 {
                     nlsf[0] = 0;
                     use_q = true;
-                    ylo = silk_a2nlsf_eval_poly(&q, xlo, dd);
+                    ylo = a2nlsf_eval_poly(&q, xlo, dd);
                     root_ix = 1;
                 } else {
                     root_ix = 0;
@@ -303,7 +303,7 @@ pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
 /// ```
 /// Upstream C: silk/NLSF2A.c:silk_NLSF2A_find_poly
 #[inline]
-fn silk_nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
+fn nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
     let d = c_lsf.len();
     let dd = d / 2;
     assert_eq!(out.len(), dd + 1);
@@ -314,11 +314,11 @@ fn silk_nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
     for k in 1..dd {
         let ftmp = c_lsf[2 * k]; /* QA */
         out[k + 1] =
-            out[k - 1] * 2 - silk_rshift_round64(i64::from(ftmp) * i64::from(out[k]), QA) as i32;
+            out[k - 1] * 2 - rshift_round64(i64::from(ftmp) * i64::from(out[k]), QA) as i32;
 
         for n in (2..=k).rev() {
-            out[n] += out[n - 2]
-                - silk_rshift_round64(i64::from(ftmp) * i64::from(out[n - 1]), QA) as i32;
+            out[n] +=
+                out[n - 2] - rshift_round64(i64::from(ftmp) * i64::from(out[n - 1]), QA) as i32;
         }
 
         out[1] -= ftmp;
@@ -336,11 +336,11 @@ fn silk_nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
 /// ```
 /// Upstream C: silk/NLSF2A.c:silk_NLSF2A
 #[inline]
-pub(crate) fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
+pub(crate) fn nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
     let d = a_q12.len();
 
     /* This ordering was found to maximize quality. It improves the numerical accuracy of
-    silk_nlsf2a_find_poly() compared to "standard" ordering. */
+    nlsf2a_find_poly() compared to "standard" ordering. */
     const ORDERING16: [u8; 16] = [0, 15, 8, 7, 4, 11, 12, 3, 2, 13, 10, 5, 6, 9, 14, 1];
     const ORDERING10: [u8; 10] = [0, 9, 6, 3, 4, 5, 8, 1, 2, 7];
 
@@ -371,7 +371,7 @@ pub(crate) fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
         let cos_val = i32::from(SILK_LSFCOSTAB_FIX_Q12[f_int as usize]); /* Q12 */
         let delta = i32::from(SILK_LSFCOSTAB_FIX_Q12[(f_int + 1) as usize]) - cos_val; /* Q12, with a range of 0..200 */
 
-        cos_lsf_qa[ordering as usize] = silk_rshift_round((cos_val << 8) + delta * f_frac, 20 - QA);
+        cos_lsf_qa[ordering as usize] = rshift_round((cos_val << 8) + delta * f_frac, 20 - QA);
         /* QA */
     }
 
@@ -382,8 +382,8 @@ pub(crate) fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
     let mut q: [i32; SILK_MAX_ORDER_LPC / 2 + 1] = [0; 13];
     let p = &mut p[..dd + 1];
     let q = &mut q[..dd + 1];
-    silk_nlsf2a_find_poly(p, &cos_lsf_qa[..d]);
-    silk_nlsf2a_find_poly(q, &cos_lsf_qa[1..][..d]);
+    nlsf2a_find_poly(p, &cos_lsf_qa[..d]);
+    nlsf2a_find_poly(q, &cos_lsf_qa[1..][..d]);
 
     /* convert even and odd polynomials to opus_int32 Q12 filter coefs */
     let mut a32_qa1: [i32; SILK_MAX_ORDER_LPC] = [0; 24];
@@ -397,23 +397,23 @@ pub(crate) fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
     }
 
     /* Convert int32 coefficients to Q12 int16 coefs */
-    silk_lpc_fit(a_q12, &mut a32_qa1[..d], 12, QA + 1);
+    lpc_fit(a_q12, &mut a32_qa1[..d], 12, QA + 1);
 
     let mut _i = 0;
     #[cfg(feature = "simd")]
-    let pred_gain_fn = |a: &[i16]| silk_lpc_inverse_pred_gain(a, arch);
+    let pred_gain_fn = |a: &[i16]| lpc_inverse_pred_gain(a, arch);
     #[cfg(not(feature = "simd"))]
     let pred_gain_fn = {
         let _ = arch;
-        silk_lpc_inverse_pred_gain_c
+        lpc_inverse_pred_gain_scalar
     };
     while pred_gain_fn(a_q12) == 0 && _i < MAX_LPC_STABILIZE_ITERATIONS {
         /* Prediction coefficients are (too close to) unstable; apply bandwidth expansion   */
         /* on the unscaled coefficients, convert to Q12 and measure again                   */
-        silk_bwexpander_32(a32_qa1, 65536 - (2 << _i));
+        bwexpander_32(a32_qa1, 65536 - (2 << _i));
 
         for (a_q12, &a32_qa1) in a_q12.iter_mut().zip(a32_qa1.iter()) {
-            *a_q12 = silk_rshift_round(a32_qa1, QA + 1 - 12) as i16; /* QA+1 -> Q12 */
+            *a_q12 = rshift_round(a32_qa1, QA + 1 - 12) as i16; /* QA+1 -> Q12 */
         }
 
         _i += 1;
@@ -430,7 +430,7 @@ pub(crate) fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
 /// - Output are sorted nlsf coefficients
 ///
 /// Upstream C: silk/NLSF_stabilize.c:silk_NLSF_stabilize
-pub(crate) fn silk_nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
+pub(crate) fn nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
     let mut i: usize;
     let mut i_min: usize;
     let mut k: usize;
@@ -524,7 +524,7 @@ pub(crate) fn silk_nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) 
         /* Insertion sort (fast for already almost sorted arrays):   */
         /* Best case:  O(n)   for an already sorted array            */
         /* Worst case: O(n^2) for an inversely sorted array          */
-        silk_insertion_sort_increasing_all_values_int16(nlsf_q15);
+        insertion_sort_increasing_i16(nlsf_q15);
 
         /* First nlsf should be no less than NDeltaMin[0] */
         nlsf_q15[0] = i32::from(nlsf_q15[0]).max(i32::from(ndelta_min_q15[0_usize])) as i16;
@@ -560,7 +560,7 @@ pub(crate) fn silk_nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) 
 /// Parameters Using Structured Vector Quantization", Proc. IEEE Int. Conf. Acoust., Speech,
 /// Signal Processing, pp. 641-644, 1991.
 /// Upstream C: silk/NLSF_VQ_weights_laroia.c:silk_NLSF_VQ_weights_laroia
-fn silk_nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
+fn nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
     let mut tmp1_int: i32;
     let mut tmp2_int: i32;
 
@@ -597,7 +597,7 @@ fn silk_nlsf_vq_weights_laroia(p_nlsfw_q_out: &mut [i16], p_nlsf_q15: &[i16]) {
 
 // Interpolate two vectors
 /// Upstream C: silk/interpolate.c:silk_interpolate
-pub(crate) fn silk_interpolate(
+pub(crate) fn interpolate(
     xi: &mut [i16],
     x0: &[i16],
     x1: &[i16],
@@ -617,7 +617,7 @@ pub(crate) fn silk_interpolate(
 }
 
 /// Upstream C: silk/sort.c:silk_insertion_sort_increasing
-pub(crate) fn silk_insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: i32, k: i32) {
+pub(crate) fn insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: i32, k: i32) {
     let mut value: i32;
     let mut _i: i32;
     let mut j: i32;
@@ -660,7 +660,7 @@ pub(crate) fn silk_insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: 
 }
 
 /// Upstream C: silk/sort.c:silk_insertion_sort_increasing_all_values_int16
-fn silk_insertion_sort_increasing_all_values_int16(a: &mut [i16]) {
+fn insertion_sort_increasing_i16(a: &mut [i16]) {
     for _i in 1..a.len() {
         let mut j = _i;
         while j > 0 && a[j] < a[j - 1] {

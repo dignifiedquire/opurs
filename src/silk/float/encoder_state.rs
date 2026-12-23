@@ -14,14 +14,14 @@ use crate::{
         },
         encoder_state::CommonEncoderState,
         float::{
-            gains::silk_process_gains_flp, math::silk_short2float_array,
+            gains::silk_process_gains_flp, math::short2float_array,
             noise_shaping::silk_noise_shape_analysis_flp, pitch::silk_find_pitch_lags_flp,
             prediction::silk_find_pred_coefs_flp, wrappers::silk_nsq_wrapper_flp,
         },
-        gains::{silk_gains_dequant, silk_gains_id, silk_gains_quant},
+        gains::{dequantize_gains, gain_indices_id, quantize_gains},
         indices::silk_encode_indices,
         nsq::NsqState,
-        pulses::silk_encode_pulses,
+        pulses::encode_pulses,
         tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES},
         vad::silk_vad_get_sa_q8,
         variable_cutoff::silk_lp_variable_cutoff,
@@ -193,7 +193,7 @@ pub(crate) fn silk_encode_frame_flp(
     {
         let la_offset = (LA_SHAPE_MS * ps_enc.s_cmn.fs_k_hz) as usize;
         let dst_start = x_frame_off + la_offset;
-        silk_short2float_array(
+        short2float_array(
             &mut ps_enc.x_buf[dst_start..dst_start + frame_length],
             &ps_enc.s_cmn.input_buf[1..1 + frame_length],
         );
@@ -262,7 +262,7 @@ pub(crate) fn silk_encode_frame_flp(
         gain_mult_q8 = (f64::from((1) << 8) + 0.5f64) as i32 as i16;
         found_lower = 0;
         found_upper = 0;
-        gains_id = silk_gains_id(&(&ps_enc.s_cmn.indices.gains_indices)[..ps_enc.s_cmn.nb_subfr]);
+        gains_id = gain_indices_id(&(&ps_enc.s_cmn.indices.gains_indices)[..ps_enc.s_cmn.nb_subfr]);
         gains_id_lower = -1;
         gains_id_upper = -1;
         s_range_enc_copy = ps_range_enc.save();
@@ -310,7 +310,7 @@ pub(crate) fn silk_encode_frame_flp(
                         cond_coding,
                     );
                 }
-                silk_encode_pulses(
+                encode_pulses(
                     ps_range_enc,
                     i32::from(ps_enc.s_cmn.indices.signal_type),
                     i32::from(ps_enc.s_cmn.indices.quant_offset_type),
@@ -347,7 +347,7 @@ pub(crate) fn silk_encode_frame_flp(
                             cond_coding,
                         );
                     }
-                    silk_encode_pulses(
+                    encode_pulses(
                         ps_range_enc,
                         i32::from(ps_enc.s_cmn.indices.signal_type),
                         i32::from(ps_enc.s_cmn.indices.quant_offset_type),
@@ -490,14 +490,15 @@ pub(crate) fn silk_encode_frame_flp(
                     _i += 1;
                 }
                 ps_enc.s_shape.last_gain_index = s_enc_ctrl.last_gain_index_prev;
-                silk_gains_quant(
+                quantize_gains(
                     &mut (&mut ps_enc.s_cmn.indices.gains_indices)[..ps_enc.s_cmn.nb_subfr],
                     &mut p_gains_q16[..ps_enc.s_cmn.nb_subfr],
                     &mut ps_enc.s_shape.last_gain_index,
                     cond_coding == CODE_CONDITIONALLY,
                 );
-                gains_id =
-                    silk_gains_id(&(&ps_enc.s_cmn.indices.gains_indices)[..ps_enc.s_cmn.nb_subfr]);
+                gains_id = gain_indices_id(
+                    &(&ps_enc.s_cmn.indices.gains_indices)[..ps_enc.s_cmn.nb_subfr],
+                );
                 _i = 0;
                 while _i < ps_enc.s_cmn.nb_subfr as i32 {
                     s_enc_ctrl.gains[_i as usize] = p_gains_q16[_i as usize] as f32 / 65536.0f32;
@@ -554,7 +555,7 @@ fn silk_lbrr_encode_flp(
                 .min(i32::from(N_LEVELS_QGAIN) - 1)
                 as i8;
         }
-        silk_gains_dequant(
+        dequantize_gains(
             &mut gains_q16[..nb_subfr],
             &ps_indices_lbrr.gains_indices[..nb_subfr],
             &mut ps_enc.s_cmn.lbrrprev_last_gain_index,

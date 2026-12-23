@@ -30,25 +30,25 @@ use crate::{
         },
         decoder::{FLAG_DECODE_LBRR, FLAG_DECODE_NORMAL},
         fixed_point::{
-            SILK_FIX_CONST, silk_div32_varq, silk_inverse32_varq, silk_lshift_sat32, silk_rand,
-            silk_rshift_round, silk_sat16, silk_smlawb, silk_smulwb, silk_smulww,
+            SILK_FIX_CONST, div32_varq, inverse32_varq, lshift_sat32, rand, rshift_round, sat16,
+            smlawb, smulwb, smulww,
         },
-        gains::silk_gains_dequant,
+        gains::dequantize_gains,
         indices::{
             SILK_LTPSCALES_TABLE_Q14, SILK_QUANTIZATION_OFFSETS_Q10, SILK_UNIFORM4_ICDF,
             SILK_UNIFORM6_ICDF, SILK_UNIFORM8_ICDF, SideInfoIndices, silk_decode_indices,
         },
-        lpc::{silk_bwexpander, silk_lpc_analysis_filter},
+        lpc::{bwexpander, lpc_analysis_filter},
         ltp::SILK_LTP_VQ_PTRS_Q7,
-        nlsf::silk_nlsf2a,
+        nlsf::nlsf2a,
         nlsf_codebook::{NlsfCodebook, silk_nlsf_decode},
         nlsf_tables::{SILK_NLSF_CB_NB_MB, SILK_NLSF_CB_WB},
         pitch_lags::{
             SILK_PITCH_CONTOUR_10_MS_ICDF, SILK_PITCH_CONTOUR_10_MS_NB_ICDF,
-            SILK_PITCH_CONTOUR_ICDF, SILK_PITCH_CONTOUR_NB_ICDF, silk_decode_pitch,
+            SILK_PITCH_CONTOUR_ICDF, SILK_PITCH_CONTOUR_NB_ICDF, decode_pitch,
         },
         plc::{ConcealmentState, silk_plc, silk_plc_glue_frames, silk_plc_reset},
-        pulses::silk_decode_pulses,
+        pulses::decode_pulses,
         resampler::{ResamplerState, silk_resampler_init},
     },
 };
@@ -329,7 +329,7 @@ pub(crate) fn silk_decode_frame(
             lost_flag,
             cond_coding,
         );
-        silk_decode_pulses(
+        decode_pulses(
             ps_range_dec,
             &mut pulses[..padded_frame_length],
             i32::from(ps_dec.indices.signal_type),
@@ -444,7 +444,7 @@ fn silk_decode_parameters(
     let ltpcoef_q14 = &mut ps_dec_ctrl.ltpcoef_q14[..ps_dec.nb_subfr * LTP_ORDER];
 
     /* Dequant Gains */
-    silk_gains_dequant(
+    dequantize_gains(
         gains_q16,
         gains_indices,
         &mut ps_dec.last_gain_index,
@@ -459,7 +459,7 @@ fn silk_decode_parameters(
     silk_nlsf_decode(p_nlsf_q15, nlsfindices, ps_dec.ps_nlsf_cb);
 
     /* Convert NLSF parameters to AR prediction filter coefficients */
-    silk_nlsf2a(pred_coef_q12_1, p_nlsf_q15, ps_dec.arch);
+    nlsf2a(pred_coef_q12_1, p_nlsf_q15, ps_dec.arch);
 
     /* If just reset, e.g., because internal fs changed, do not allow interpolation */
     /* improves the case of packet loss in the first frame after a switch           */
@@ -480,7 +480,7 @@ fn silk_decode_parameters(
         }
 
         /* Convert NLSF parameters to AR prediction filter coefficients */
-        silk_nlsf2a(pred_coef_q12_0, p_nlsf0_q15, ps_dec.arch);
+        nlsf2a(pred_coef_q12_0, p_nlsf0_q15, ps_dec.arch);
     } else {
         /* Copy LPC coefficients for first half from second half */
         pred_coef_q12_0.copy_from_slice(pred_coef_q12_1);
@@ -490,8 +490,8 @@ fn silk_decode_parameters(
 
     /* After a packet loss do BWE of LPC coefs */
     if ps_dec.loss_cnt != 0 {
-        silk_bwexpander(pred_coef_q12_0, BWE_AFTER_LOSS_Q16);
-        silk_bwexpander(pred_coef_q12_1, BWE_AFTER_LOSS_Q16);
+        bwexpander(pred_coef_q12_0, BWE_AFTER_LOSS_Q16);
+        bwexpander(pred_coef_q12_1, BWE_AFTER_LOSS_Q16);
     }
 
     if i32::from(ps_dec.indices.signal_type) == TYPE_VOICED {
@@ -500,7 +500,7 @@ fn silk_decode_parameters(
         /*********************/
 
         /* Decode pitch values */
-        silk_decode_pitch(
+        decode_pitch(
             ps_dec.indices.lag_index,
             ps_dec.indices.contour_index,
             pitch_l,
@@ -561,15 +561,15 @@ fn synthesize_speech<const ORDER: usize>(
         for (&s_q14, &a_q12) in window.iter().zip(a_q12_older) {
             older_q10 += (i64::from(s_q14) * i64::from(a_q12)) >> 16;
         }
-        let newest_q10 = silk_smulwb(newest_q14, i32::from(a_q12_newest[0]));
+        let newest_q10 = smulwb(newest_q14, i32::from(a_q12_newest[0]));
         let lpc_pred_q10 = (older_q10 as i32).wrapping_add(newest_q10);
 
         /* Add prediction to LPC excitation */
-        newest_q14 = res_q14.saturating_add(silk_lshift_sat32(lpc_pred_q10, 4));
+        newest_q14 = res_q14.saturating_add(lshift_sat32(lpc_pred_q10, 4));
         window[ORDER] = newest_q14;
 
         /* Scale with gain */
-        *xq = silk_sat16(silk_rshift_round(silk_smulww(newest_q14, gain_q10), 8)) as i16;
+        *xq = sat16(rshift_round(smulww(newest_q14, gain_q10), 8)) as i16;
     }
 }
 
@@ -621,7 +621,7 @@ fn silk_decode_core(
     let mut rand_seed = i32::from(ps_dec.indices.seed);
     let mut _i = 0;
     while _i < ps_dec.frame_length {
-        rand_seed = silk_rand(rand_seed);
+        rand_seed = rand(rand_seed);
         ps_dec.exc_q14[_i] = i32::from(pulses[_i]) << 14;
         if ps_dec.exc_q14[_i] > 0 {
             ps_dec.exc_q14[_i] -= QUANT_LEVEL_ADJUST_Q10 << 4;
@@ -652,15 +652,15 @@ fn silk_decode_core(
         let mut signal_type = i32::from(ps_dec.indices.signal_type);
 
         let gain_q10 = ps_dec_ctrl.gains_q16[k] >> 6;
-        let mut inv_gain_q31 = silk_inverse32_varq(ps_dec_ctrl.gains_q16[k], 47);
+        let mut inv_gain_q31 = inverse32_varq(ps_dec_ctrl.gains_q16[k], 47);
 
         /* Calculate gain adjustment factor */
         let gain_adj_q16 = if ps_dec_ctrl.gains_q16[k] != ps_dec.prev_gain_q16 {
-            let gain_adj_q16 = silk_div32_varq(ps_dec.prev_gain_q16, ps_dec_ctrl.gains_q16[k], 16);
+            let gain_adj_q16 = div32_varq(ps_dec.prev_gain_q16, ps_dec_ctrl.gains_q16[k], 16);
 
             /* Scale short term state */
             for val in s_lpc_q14[..MAX_LPC_ORDER].iter_mut() {
-                *val = silk_smulww(gain_adj_q16, *val);
+                *val = smulww(gain_adj_q16, *val);
             }
 
             gain_adj_q16
@@ -701,7 +701,7 @@ fn silk_decode_core(
                         .copy_from_slice(&xq[..2 * ps_dec.subfr_length]);
                 }
 
-                silk_lpc_analysis_filter(
+                lpc_analysis_filter(
                     &mut s_ltp[start_idx..ps_dec.ltp_mem_length],
                     &ps_dec.out_buf[start_idx + k * ps_dec.subfr_length..]
                         [..(ps_dec.ltp_mem_length - start_idx)],
@@ -711,11 +711,11 @@ fn silk_decode_core(
                 /* After rewhitening the LTP state is unscaled */
                 if k == 0 {
                     /* Do LTP downscaling to reduce inter-packet dependency */
-                    inv_gain_q31 = silk_smulwb(inv_gain_q31, ps_dec_ctrl.ltp_scale_q14) << 2;
+                    inv_gain_q31 = smulwb(inv_gain_q31, ps_dec_ctrl.ltp_scale_q14) << 2;
                 }
                 let mut _i = 0;
                 while _i < lag + LTP_ORDER / 2 {
-                    s_ltp_q15[s_ltp_buf_idx - _i - 1] = silk_smulwb(
+                    s_ltp_q15[s_ltp_buf_idx - _i - 1] = smulwb(
                         inv_gain_q31,
                         i32::from(s_ltp[ps_dec.ltp_mem_length - _i - 1]),
                     );
@@ -726,7 +726,7 @@ fn silk_decode_core(
                 let mut _i = 0;
                 while _i < lag + LTP_ORDER / 2 {
                     s_ltp_q15[s_ltp_buf_idx - _i - 1] =
-                        silk_smulww(gain_adj_q16, s_ltp_q15[s_ltp_buf_idx - _i - 1]);
+                        smulww(gain_adj_q16, s_ltp_q15[s_ltp_buf_idx - _i - 1]);
                     _i += 1;
                 }
             }
@@ -740,10 +740,10 @@ fn silk_decode_core(
 
             for (pres_q14, &exc_q14) in pres_q14.iter_mut().zip(&pexc_q14[..ps_dec.subfr_length]) {
                 let window = &s_ltp_q15[s_ltp_buf_idx - lag - LTP_ORDER / 2..][..LTP_ORDER];
-                /* Avoids introducing a bias because silk_smlawb() always rounds to -inf */
+                /* Avoids introducing a bias because smlawb() always rounds to -inf */
                 let mut ltp_pred_q13 = 2;
                 for (&s_q15, &b_q14) in window.iter().zip(&b_q14_oldest_first) {
-                    ltp_pred_q13 = silk_smlawb(ltp_pred_q13, s_q15, i32::from(b_q14));
+                    ltp_pred_q13 = smlawb(ltp_pred_q13, s_q15, i32::from(b_q14));
                 }
 
                 /* Generate LPC excitation */
@@ -788,7 +788,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn silk_reset_decoder_returns_success_and_sets_defaults() {
+    fn reset_decoder_returns_success_and_sets_defaults() {
         let mut dec = zeroed_decoder_state();
         dec.prev_gain_q16 = 123;
         dec.first_frame_after_reset = 0;
@@ -798,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn silk_init_decoder_in_place_returns_success() {
+    fn init_decoder_in_place_returns_success() {
         let mut dec = zeroed_decoder_state();
         dec.n_frames_decoded = 7;
         dec.prev_signal_type = 2;

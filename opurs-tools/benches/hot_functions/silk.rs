@@ -5,11 +5,12 @@ use std::{array, f32::consts::PI, hint::black_box};
 use criterion::Criterion;
 use libopus_sys as c;
 use opurs::internals::{
+    burg_modified,
     hot_functions::{
-        NsqConfig, NsqState, ResamplerState, SideInfoIndices, silk_lpc_analysis_filter,
-        silk_nsq_del_dec, silk_resampler, silk_resampler_init, silk_warped_autocorrelation_flp,
+        NsqConfig, NsqState, ResamplerState, SideInfoIndices, lpc_analysis_filter,
+        silk_nsq_del_dec, silk_resampler, silk_resampler_init, warped_autocorrelation,
     },
-    opus_select_arch, silk_burg_modified_flp,
+    opus_select_arch,
 };
 
 use crate::{
@@ -83,7 +84,7 @@ pub(crate) fn bench_silk_warped_autocorrelation(c: &mut Criterion) {
         "2x240",
         &inputs,
         [[0.0; ORDER + 1]; 2],
-        |input, corr| silk_warped_autocorrelation_flp(corr, input, warping, length, order),
+        |input, corr| warped_autocorrelation(corr, input, warping, length, order),
         |input, corr| {
             for (input, corr) in input.iter().zip(corr) {
                 // SAFETY: `input` holds `length` samples, and `corr` has room for `order + 1`
@@ -132,7 +133,7 @@ pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
             &inputs,
             ([0.0; LPC_ORDER], 0.0),
             |x, (a, energy)| {
-                *energy = silk_burg_modified_flp(a, x, MIN_INV_GAIN, size, subframes, order, arch);
+                *energy = burg_modified(a, x, MIN_INV_GAIN, size, subframes, order, arch);
             },
             // SAFETY: `x` holds `subframes` runs of `size` samples, and `a` holds `order` values.
             |x, (a, energy)| unsafe {
@@ -272,7 +273,7 @@ pub(crate) fn bench_silk_lpc_analysis_filter(c: &mut Criterion) {
             label,
             &inputs,
             vec![0; len],
-            |input, out| silk_lpc_analysis_filter(out, input, coefs),
+            |input, out| lpc_analysis_filter(out, input, coefs),
             // SAFETY: `input` and `out` hold the samples counted, more than the filter order, and
             // `coefs` holds a coefficient for each step of that order.
             |input, out| unsafe {

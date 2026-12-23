@@ -9,10 +9,10 @@ use crate::{
             DECISION_DELAY, HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_DEL_DEC_STATES, MAX_LPC_ORDER,
             MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH, TYPE_VOICED,
         },
-        fixed_point::{silk_div32_varq, silk_inverse32_varq, silk_rand, silk_smlawb},
+        fixed_point::{div32_varq, inverse32_varq, rand, smlawb},
         indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
-        lpc::silk_lpc_analysis_filter,
-        nsq::{NsqConfig, NsqState, silk_noise_shape_quantizer_short_prediction},
+        lpc::lpc_analysis_filter,
+        nsq::{NsqConfig, NsqState, noise_shape_quantizer_short_prediction},
     },
 };
 
@@ -94,20 +94,20 @@ fn filter_states<const N: usize>(
     let mut input = [0; N];
     let mut n_ar_q11 = [order as i32 >> 1; N];
     for k in 0..N {
-        input[k] = silk_smlawb(states[k].diff_q14, states[k].s_ar2_q14[0], warping_q16);
+        input[k] = smlawb(states[k].diff_q14, states[k].s_ar2_q14[0], warping_q16);
     }
     for j in 0..order - 1 {
         for k in 0..N {
             let s_ar2_q14 = &mut states[k].s_ar2_q14;
             let difference = s_ar2_q14[j + 1].wrapping_sub(input[k]);
-            let output = silk_smlawb(s_ar2_q14[j], difference, warping_q16);
-            n_ar_q11[k] = silk_smlawb(n_ar_q11[k], input[k], i32::from(ar_shp_q13[j]));
+            let output = smlawb(s_ar2_q14[j], difference, warping_q16);
+            n_ar_q11[k] = smlawb(n_ar_q11[k], input[k], i32::from(ar_shp_q13[j]));
             s_ar2_q14[j] = input[k];
             input[k] = output;
         }
     }
     for k in 0..N {
-        n_ar_q11[k] = silk_smlawb(n_ar_q11[k], input[k], i32::from(ar_shp_q13[order - 1]));
+        n_ar_q11[k] = smlawb(n_ar_q11[k], input[k], i32::from(ar_shp_q13[order - 1]));
         states[k].s_ar2_q14[order - 1] = input[k];
     }
     n_ar_q11
@@ -152,7 +152,7 @@ pub(crate) struct NsqSample {
 
 pub(crate) type NsqSamplePair = [NsqSample; 2];
 
-/// Helper: saturating round-shift for xq output: silk_rshift_round + silk_sat16
+/// Helper: saturating round-shift for xq output: rshift_round + sat16
 #[inline]
 fn rshift_round_sat16(val: i32, shift: i32) -> i16 {
     let rounded = if shift == 1 {
@@ -192,7 +192,7 @@ pub fn silk_nsq_del_dec(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    super::simd::silk_nsq_del_dec_tier(
+    super::simd::nsq_del_dec(
         ps_enc_c,
         nsq,
         ps_indices,
@@ -234,7 +234,7 @@ pub fn silk_nsq_del_dec(
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
-    silk_nsq_del_dec_c(
+    nsq_del_dec_scalar(
         ps_enc_c,
         nsq,
         ps_indices,
@@ -256,7 +256,7 @@ pub fn silk_nsq_del_dec(
 /// Upstream C: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 #[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
-pub(crate) fn silk_nsq_del_dec_c(
+pub(crate) fn nsq_del_dec_scalar(
     ps_enc_c: &NsqConfig,
     nsq: &mut NsqState,
     ps_indices: &mut SideInfoIndices,
@@ -404,7 +404,7 @@ pub(crate) fn silk_nsq_del_dec_c(
                 start_idx =
                     ltp_mem_len as i32 - lag - ps_enc_c.predict_lpcorder - LTP_ORDER as i32 / 2;
                 debug_assert!(start_idx > 0);
-                silk_lpc_analysis_filter(
+                lpc_analysis_filter(
                     &mut s_ltp[start_idx as usize..ltp_mem_len],
                     &nsq.xq[(start_idx + k * subfr_len as i32) as usize..]
                         [..ltp_mem_len - start_idx as usize],
@@ -421,7 +421,7 @@ pub(crate) fn silk_nsq_del_dec_c(
 
         if use_simd {
             #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-            super::simd::silk_nsq_del_dec_scale_states_sse4_1(
+            super::simd::nsq_del_dec_scale_states_sse4_1(
                 ps_enc_c,
                 nsq,
                 &mut ps_del_dec,
@@ -438,7 +438,7 @@ pub(crate) fn silk_nsq_del_dec_c(
                 decision_delay,
             );
         } else {
-            silk_nsq_del_dec_scale_states(
+            nsq_del_dec_scale_states_scalar(
                 ps_enc_c,
                 nsq,
                 &mut ps_del_dec,
@@ -459,7 +459,7 @@ pub(crate) fn silk_nsq_del_dec_c(
         subfr += 1;
         if use_simd {
             #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
-            super::simd::silk_noise_shape_quantizer_del_dec_sse4_1(
+            super::simd::noise_shape_quantizer_del_dec_sse4_1(
                 nsq,
                 &mut ps_del_dec,
                 i32::from(ps_indices.signal_type),
@@ -490,7 +490,7 @@ pub(crate) fn silk_nsq_del_dec_c(
                 ps_enc_c.arch,
             );
         } else {
-            silk_noise_shape_quantizer_del_dec(
+            noise_shape_quantizer_del_dec_scalar(
                 nsq,
                 &mut ps_del_dec,
                 i32::from(ps_indices.signal_type),
@@ -574,7 +574,7 @@ pub(crate) fn silk_nsq_del_dec_c(
 /// Upstream C: silk/NSQ_del_dec.c:silk_noise_shape_quantizer_del_dec
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-fn silk_noise_shape_quantizer_del_dec(
+fn noise_shape_quantizer_del_dec_scalar(
     nsq: &mut NsqState,
     ps_del_dec: &mut [NsqDelDecState],
     signal_type: i32,
@@ -693,11 +693,11 @@ fn silk_noise_shape_quantizer_del_dec(
         // Per-state processing
         for k in 0..n_states {
             let ps_dd = &mut ps_del_dec[k];
-            ps_dd.seed = silk_rand(ps_dd.seed);
+            ps_dd.seed = rand(ps_dd.seed);
 
             // LPC prediction
             let lpc_idx = NSQ_LPC_BUF_LENGTH - 1 + _i;
-            lpc_pred_q14 = silk_noise_shape_quantizer_short_prediction(
+            lpc_pred_q14 = noise_shape_quantizer_short_prediction(
                 &ps_dd.s_lpc_q14[..lpc_idx + 1],
                 a_q12,
                 predict_lpcorder,
@@ -934,7 +934,7 @@ fn silk_noise_shape_quantizer_del_dec(
 /// Upstream C: silk/NSQ_del_dec.c:silk_nsq_del_dec_scale_states
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-fn silk_nsq_del_dec_scale_states(
+fn nsq_del_dec_scale_states_scalar(
     ps_enc_c: &NsqConfig,
     nsq: &mut NsqState,
     ps_del_dec: &mut [NsqDelDecState],
@@ -951,7 +951,7 @@ fn silk_nsq_del_dec_scale_states(
     decision_delay: i32,
 ) {
     let lag = pitch_l[subfr as usize];
-    let mut inv_gain_q31 = silk_inverse32_varq(
+    let mut inv_gain_q31 = inverse32_varq(
         if gains_q16[subfr as usize] > 1 {
             gains_q16[subfr as usize]
         } else {
@@ -983,7 +983,7 @@ fn silk_nsq_del_dec_scale_states(
     }
 
     if gains_q16[subfr as usize] != nsq.prev_gain_q16 {
-        let gain_adj_q16 = silk_div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
+        let gain_adj_q16 = div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
 
         let shp_start = (nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
         let shp_end = nsq.s_ltp_shp_buf_idx as usize;

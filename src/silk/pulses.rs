@@ -163,7 +163,7 @@ fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i3
 ///
 /// Encode quantization indices of excitation
 /// Upstream C: silk/encode_pulses.c:silk_encode_pulses
-pub(crate) fn silk_encode_pulses(
+pub(crate) fn encode_pulses(
     ps_range_enc: &mut EcEnc<'_>,
     signal_type: i32,
     quant_offset_type: i32,
@@ -335,7 +335,7 @@ pub(crate) fn silk_encode_pulses(
         .zip(abs_pulses[..padded_frame_length].chunks_exact(SHELL_CODEC_FRAME_LENGTH))
     {
         if sum_pulses > 0 {
-            silk_shell_encoder(ps_range_enc, abs_pulses_frame);
+            encode_shell_block(ps_range_enc, abs_pulses_frame);
         }
     }
 
@@ -365,7 +365,7 @@ pub(crate) fn silk_encode_pulses(
     /****************/
     /* Encode signs */
     /****************/
-    silk_encode_signs(
+    encode_signs(
         ps_range_enc,
         pulses_frame,
         signal_type,
@@ -388,7 +388,7 @@ pub(crate) fn silk_encode_pulses(
 /// ```
 /// Upstream C: silk/decode_pulses.c:silk_decode_pulses
 #[inline]
-pub(crate) fn silk_decode_pulses(
+pub(crate) fn decode_pulses(
     ps_range_dec: &mut EcDec<'_>,
     pulses: &mut [i16],
     signal_type: i32,
@@ -447,7 +447,7 @@ pub(crate) fn silk_decode_pulses(
             .zip(pulses_buf.chunks_exact_mut(SHELL_CODEC_FRAME_LENGTH))
         {
             if sum_pulses > 0 {
-                silk_shell_decoder(pulses_frame, ps_range_dec, sum_pulses);
+                decode_shell_block(pulses_frame, ps_range_dec, sum_pulses);
             } else {
                 pulses_frame.fill(0);
             }
@@ -481,7 +481,7 @@ pub(crate) fn silk_decode_pulses(
         /****************************************/
         /* Decode and add signs to pulse signal */
         /****************************************/
-        silk_decode_signs(
+        decode_signs(
             ps_range_dec,
             pulses_buf,
             signal_type,
@@ -539,7 +539,7 @@ fn decode_split(ps_range_dec: &mut EcDec<'_>, p: i16, shell_table: &[u8]) -> [i1
 ///
 /// Shell encoder, operates on one shell code frame of 16 pulses
 /// Upstream C: silk/shell_coder.c:silk_shell_encoder
-fn silk_shell_encoder(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) {
+fn encode_shell_block(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) {
     let mut pulses1: [i32; 8] = [0; 8];
     let mut pulses2: [i32; 4] = [0; 4];
     let mut pulses3: [i32; 2] = [0; 2];
@@ -646,7 +646,7 @@ fn silk_shell_encoder(ps_range_enc: &mut EcEnc<'_>, pulses0: &[i32]) {
 
 /// Upstream C: silk/shell_coder.c:silk_shell_decoder
 #[inline]
-fn silk_shell_decoder(pulses0: &mut [i16], ps_range_dec: &mut EcDec<'_>, pulses4: i32) {
+fn decode_shell_block(pulses0: &mut [i16], ps_range_dec: &mut EcDec<'_>, pulses4: i32) {
     debug_assert_eq!(pulses0.len(), SHELL_CODEC_FRAME_LENGTH);
     debug_assert_eq!(SHELL_CODEC_FRAME_LENGTH, 16);
 
@@ -676,14 +676,14 @@ fn silk_shell_decoder(pulses0: &mut [i16], ps_range_dec: &mut EcDec<'_>, pulses4
 /// Unused for `0`, but maps it to `1`
 ///
 /// Upstream C: silk/code_signs.c:silk_enc_map
-fn silk_enc_map(a: i8) -> i32 {
+fn enc_map(a: i8) -> i32 {
     (i32::from(a) >> 15) + 1
 }
 
 /// Maps `0` to `-1` and `1` to `1`
 ///
 /// Upstream C: silk/code_signs.c:silk_dec_map
-fn silk_dec_map(a: i32) -> i16 {
+fn dec_map(a: i32) -> i16 {
     ((a << 1) - 1) as i16
 }
 
@@ -699,7 +699,7 @@ fn silk_dec_map(a: i32) -> i16 {
 /// sum_pulses[ MAX_NB_SHELL_BLOCKS ]   I     Sum of absolute pulses per block
 /// ```
 /// Upstream C: silk/code_signs.c:silk_encode_signs
-fn silk_encode_signs(
+fn encode_signs(
     ps_range_enc: &mut EcEnc<'_>,
     pulses: &[i8],
     signal_type: i32,
@@ -716,7 +716,7 @@ fn silk_encode_signs(
             let icdf = [icdf_ptr[cmp::min(p & 0x1f, 6) as usize], 0];
             for &q_ptr in q_ptr {
                 if q_ptr != 0 {
-                    ec_enc_icdf(ps_range_enc, silk_enc_map(q_ptr), &icdf, 8);
+                    ec_enc_icdf(ps_range_enc, enc_map(q_ptr), &icdf, 8);
                 }
             }
         }
@@ -736,7 +736,7 @@ fn silk_encode_signs(
 /// ```
 /// Upstream C: silk/code_signs.c:silk_decode_signs
 #[inline]
-fn silk_decode_signs(
+fn decode_signs(
     ps_range_dec: &mut EcDec<'_>,
     pulses: &mut [i16],
     signal_type: i32,
@@ -753,7 +753,7 @@ fn silk_decode_signs(
             let icdf = [icdf_ptr[cmp::min(p & 0x1f, 6) as usize], 0];
             for q_ptr in q_ptr[..SHELL_CODEC_FRAME_LENGTH].iter_mut() {
                 if *q_ptr > 0 {
-                    *q_ptr *= silk_dec_map(ec_dec_icdf(ps_range_dec, &icdf, 8));
+                    *q_ptr *= dec_map(ec_dec_icdf(ps_range_dec, &icdf, 8));
                 }
             }
         }

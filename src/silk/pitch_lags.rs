@@ -4,7 +4,7 @@
 //! Upstream C: `silk/tables_pitch_lag.c`
 //! Upstream C: `silk/pitch_est_tables.c`
 
-use crate::silk::fixed_point::silk_limit;
+use crate::silk::fixed_point::limit;
 
 pub(crate) const SILK_PITCH_LAG_ICDF: [u8; 32] = [
     253, 250, 244, 233, 212, 182, 150, 131, 120, 110, 98, 85, 72, 60, 49, 40, 32, 25, 19, 15, 13,
@@ -92,7 +92,7 @@ pub(crate) const SILK_NB_CBK_SEARCHS_STAGE3: [i8; SILK_PE_MAX_COMPLEX + 1] = [
 /// nb_subfr       I   number of sub frames
 /// ```
 /// Upstream C: silk/decode_pitch.c:silk_decode_pitch
-pub(crate) fn silk_decode_pitch(
+pub(crate) fn decode_pitch(
     lag_index: i16,
     contour_index: i8,
     pitch_lags: &mut [i32],
@@ -121,6 +121,6 @@ pub(crate) fn silk_decode_pitch(
     for (k, out_lag) in pitch_lags.iter_mut().enumerate() {
         let lag_cb_row = &lag_cb_flat[k * ncols..][..ncols];
         let lag = lag + i32::from(lag_cb_row[contour_index as usize]);
-        *out_lag = silk_limit(lag, min_lag, max_lag);
+        *out_lag = limit(lag, min_lag, max_lag);
     }
 }

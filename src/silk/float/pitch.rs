@@ -11,14 +11,12 @@ use crate::{
         constants::{TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, TYPE_VOICED},
         float::{
             encoder_state::{EncoderFrameParams, EncoderState},
-            lpc::{
-                silk_bwexpander_flp, silk_k2a_flp, silk_lpc_analysis_filter_flp, silk_schur_flp,
-            },
+            lpc::{bwexpander, k2a, lpc_analysis_filter, schur},
             math::{
-                silk_autocorrelation_flp, silk_energy_flp, silk_float2short_array,
-                silk_inner_product_flp, silk_log2, silk_short2float_array,
+                autocorrelation, float2short_array, inner_product, log2, short2float_array,
+                vector_energy,
             },
-            noise_shaping::silk_apply_sine_window_flp,
+            noise_shaping::apply_sine_window,
         },
         pitch_lags::{
             PE_FLATCONTOUR_BIAS, PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR,
@@ -28,14 +26,14 @@ use crate::{
             SILK_CB_LAGS_STAGE3, SILK_CB_LAGS_STAGE3_10_MS, SILK_LAG_RANGE_STAGE3,
             SILK_LAG_RANGE_STAGE3_10_MS, SILK_NB_CBK_SEARCHS_STAGE3, SILK_PE_MIN_COMPLEX,
         },
-        resampler::{silk_resampler_down2, silk_resampler_down2_3},
+        resampler::{resampler_down2, resampler_down2_3},
         tuning_parameters::{FIND_PITCH_BANDWIDTH_EXPANSION, FIND_PITCH_WHITE_NOISE_FRACTION},
     },
 };
 
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-fn silk_pitch_analysis_core_flp(
+fn pitch_analysis_core(
     frame: &[f32],
     pitch_out: &mut [i32],
     lag_index: &mut i16,
@@ -107,40 +105,40 @@ fn silk_pitch_analysis_core_flp(
     let max_lag_8k_hz: i32 = PE_MAX_LAG_MS * 8 - 1;
     if fs_k_hz == 16 {
         let mut frame_16_fix: [i16; 640] = [0; 640];
-        silk_float2short_array(
+        float2short_array(
             &mut frame_16_fix[..frame_length as usize],
             &frame[..frame_length as usize],
         );
         let [filt_state @ .., _, _, _, _] = &mut filt_state;
         filt_state.fill(0);
-        silk_resampler_down2(
+        resampler_down2(
             filt_state,
             &mut frame_8_fix[..frame_length_8k_hz as usize],
             &frame_16_fix[..frame_length as usize],
         );
-        silk_short2float_array(
+        short2float_array(
             &mut frame_8k_hz[..frame_length_8k_hz as usize],
             &frame_8_fix[..frame_length_8k_hz as usize],
         );
     } else if fs_k_hz == 12 {
         let mut frame_12_fix: [i16; 480] = [0; 480];
-        silk_float2short_array(
+        float2short_array(
             &mut frame_12_fix[..frame_length as usize],
             &frame[..frame_length as usize],
         );
         filt_state.fill(0);
-        silk_resampler_down2_3(
+        resampler_down2_3(
             &mut filt_state,
             &mut frame_8_fix[..frame_length_8k_hz as usize],
             &frame_12_fix[..frame_length as usize],
         );
-        silk_short2float_array(
+        short2float_array(
             &mut frame_8k_hz[..frame_length_8k_hz as usize],
             &frame_8_fix[..frame_length_8k_hz as usize],
         );
     } else {
         debug_assert!(fs_k_hz == 8);
-        silk_float2short_array(
+        float2short_array(
             &mut frame_8_fix[..frame_length_8k_hz as usize],
             &frame[..frame_length_8k_hz as usize],
         );
@@ -148,7 +146,7 @@ fn silk_pitch_analysis_core_flp(
     {
         let [filt_state @ .., _, _, _, _] = &mut filt_state;
         filt_state.fill(0);
-        silk_resampler_down2(
+        resampler_down2(
             filt_state,
             &mut frame_4_fix[..frame_length_4k_hz as usize],
             &frame_8_fix[..frame_length_8k_hz as usize],
@@ -180,10 +178,9 @@ fn silk_pitch_analysis_core_flp(
             );
         }
         cross_corr = f64::from(xcorr[(max_lag_4k_hz - min_lag_4k_hz) as usize]);
-        normalizer =
-            silk_energy_flp(&frame_4k_hz[target_off..target_off + sf_length_8k_hz as usize])
-                + silk_energy_flp(&frame_4k_hz[basis_off..basis_off + sf_length_8k_hz as usize])
-                + f64::from(sf_length_8k_hz as f32 * 4000.0f32);
+        normalizer = vector_energy(&frame_4k_hz[target_off..target_off + sf_length_8k_hz as usize])
+            + vector_energy(&frame_4k_hz[basis_off..basis_off + sf_length_8k_hz as usize])
+            + f64::from(sf_length_8k_hz as f32 * 4000.0f32);
         c[0][min_lag_4k_hz as usize] += (2_f64 * cross_corr / normalizer) as f32;
         // basis_off_d starts at basis_off and decrements
         let mut basis_off_d = basis_off;
@@ -207,7 +204,7 @@ fn silk_pitch_analysis_core_flp(
     }
     length_d_srch = 4 + 2 * complexity;
     debug_assert!(3 * length_d_srch <= 24);
-    silk_insertion_sort_decreasing_flp(
+    insertion_sort_decreasing(
         &mut c[0][min_lag_4k_hz as usize..],
         &mut d_srch,
         max_lag_4k_hz - min_lag_4k_hz + 1,
@@ -283,18 +280,18 @@ fn silk_pitch_analysis_core_flp(
     k = 0;
     while k < nb_subfr {
         energy_tmp =
-            silk_energy_flp(&frame_8[target_off..target_off + sf_length_8k_hz as usize]) + 1.0f64;
+            vector_energy(&frame_8[target_off..target_off + sf_length_8k_hz as usize]) + 1.0f64;
         j = 0;
         while j < length_d_comp {
             d = i32::from(d_comp[j as usize]);
             let basis_off = target_off - d as usize;
-            cross_corr = silk_inner_product_flp(
+            cross_corr = inner_product(
                 &frame_8[basis_off..basis_off + sf_length_8k_hz as usize],
                 &frame_8[target_off..target_off + sf_length_8k_hz as usize],
                 arch,
             );
             if cross_corr > f64::from(0.0f32) {
-                energy = silk_energy_flp(&frame_8[basis_off..basis_off + sf_length_8k_hz as usize]);
+                energy = vector_energy(&frame_8[basis_off..basis_off + sf_length_8k_hz as usize]);
                 c[k as usize][d as usize] = (2_f64 * cross_corr / (energy + energy_tmp)) as f32;
             } else {
                 c[k as usize][d as usize] = 0.0f32;
@@ -314,7 +311,7 @@ fn silk_pitch_analysis_core_flp(
         } else if fs_k_hz == 16 {
             prev_lag >>= 1;
         }
-        silk_log2(f64::from(prev_lag as f32))
+        log2(f64::from(prev_lag as f32))
     } else {
         0 as f32
     };
@@ -355,7 +352,7 @@ fn silk_pitch_analysis_core_flp(
             }
             _i += 1;
         }
-        lag_log2 = silk_log2(f64::from(d as f32));
+        lag_log2 = log2(f64::from(d as f32));
         ccmax_new_b = ccmax_new - PE_SHORTLAG_BIAS * nb_subfr as f32 * lag_log2;
         if prev_lag > 0 {
             delta_lag_log2_sqr = lag_log2 - prev_lag_log2;
@@ -407,7 +404,7 @@ fn silk_pitch_analysis_core_flp(
         ccmax = -1000.0f32;
         let mut energies_st3 = [[[0.0; 5]; 34]; 4];
         let mut cross_corr_st3 = [[[0.0; 5]; 34]; 4];
-        silk_p_ana_calc_corr_st3(
+        calc_corr_st3(
             &mut cross_corr_st3,
             frame,
             start_lag,
@@ -416,7 +413,7 @@ fn silk_pitch_analysis_core_flp(
             complexity,
             arch,
         );
-        silk_p_ana_calc_energy_st3(
+        calc_energy_st3(
             &mut energies_st3,
             frame,
             start_lag,
@@ -438,7 +435,7 @@ fn silk_pitch_analysis_core_flp(
         }
         let target_st3 = (PE_LTP_MEM_LENGTH_MS * fs_k_hz) as usize;
         energy_tmp =
-            silk_energy_flp(&frame[target_st3..target_st3 + (nb_subfr * sf_length) as usize])
+            vector_energy(&frame[target_st3..target_st3 + (nb_subfr * sf_length) as usize])
                 + 1.0f64;
         d = start_lag;
         while d <= end_lag {
@@ -520,7 +517,7 @@ fn silk_pitch_analysis_core_flp(
 }
 
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_corr_st3
-fn silk_p_ana_calc_corr_st3(
+fn calc_corr_st3(
     cross_corr_st3: &mut [[[f32; 5]; 34]; 4],
     frame: &[f32],
     start_lag: i32,
@@ -598,7 +595,7 @@ fn silk_p_ana_calc_corr_st3(
 }
 
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_energy_st3
-fn silk_p_ana_calc_energy_st3(
+fn calc_energy_st3(
     energies_st3: &mut [[[f32; 5]; 34]; 4],
     frame: &[f32],
     start_lag: i32,
@@ -638,7 +635,7 @@ fn silk_p_ana_calc_energy_st3(
     while k < nb_subfr {
         lag_counter = 0;
         let basis_off = target_off - (start_lag + i32::from(lag_range[k as usize][0])) as usize;
-        energy = silk_energy_flp(&frame[basis_off..basis_off + sf_length as usize]) + 1e-3f64;
+        energy = vector_energy(&frame[basis_off..basis_off + sf_length as usize]) + 1e-3f64;
         scratch_mem[lag_counter as usize] = energy as f32;
         lag_counter += 1;
         lag_diff = i32::from(lag_range[k as usize][1]) - i32::from(lag_range[k as usize][0]) + 1;
@@ -694,7 +691,7 @@ pub(crate) fn silk_find_pitch_lags_flp(
     let win_len = ps_enc.s_cmn.pitch_lpc_win_length as usize;
     let x_buf_off = buf_len as usize - win_len;
     // Apply first half sine window
-    silk_apply_sine_window_flp(
+    apply_sine_window(
         &mut wsig[..la],
         &x_buf[x_buf_off..x_buf_off + la],
         1,
@@ -705,31 +702,31 @@ pub(crate) fn silk_find_pitch_lags_flp(
     wsig[la..la + flat_len].copy_from_slice(&x_buf[x_buf_off + la..x_buf_off + la + flat_len]);
     // Apply second half sine window
     let shift = la + flat_len;
-    silk_apply_sine_window_flp(
+    apply_sine_window(
         &mut wsig[shift..shift + la],
         &x_buf[x_buf_off + shift..x_buf_off + shift + la],
         2,
         la as i32,
     );
-    silk_autocorrelation_flp(
+    autocorrelation(
         &mut auto_corr[..(ps_enc.s_cmn.pitch_estimation_lpcorder + 1) as usize],
         &wsig[..ps_enc.s_cmn.pitch_lpc_win_length as usize],
         arch,
     );
     auto_corr[0_usize] += auto_corr[0_usize] * FIND_PITCH_WHITE_NOISE_FRACTION + 1_f32;
-    let res_nrg: f32 = silk_schur_flp(
+    let res_nrg: f32 = schur(
         &mut refl_coef,
         &auto_corr,
         ps_enc.s_cmn.pitch_estimation_lpcorder,
     );
     ps_enc_ctrl.pred_gain = auto_corr[0_usize] / (if res_nrg > 1.0f32 { res_nrg } else { 1.0f32 });
-    silk_k2a_flp(&mut a, &refl_coef, ps_enc.s_cmn.pitch_estimation_lpcorder);
-    silk_bwexpander_flp(
+    k2a(&mut a, &refl_coef, ps_enc.s_cmn.pitch_estimation_lpcorder);
+    bwexpander(
         &mut a,
         ps_enc.s_cmn.pitch_estimation_lpcorder,
         FIND_PITCH_BANDWIDTH_EXPANSION,
     );
-    silk_lpc_analysis_filter_flp(
+    lpc_analysis_filter(
         &mut res[..buf_len as usize],
         &a,
         x_buf,
@@ -744,7 +741,7 @@ pub(crate) fn silk_find_pitch_lags_flp(
         thrhld -= 0.1f32 * ps_enc.s_cmn.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
         thrhld -= 0.15f32 * (i32::from(ps_enc.s_cmn.prev_signal_type) >> 1) as f32;
         thrhld -= 0.1f32 * ps_enc.s_cmn.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32);
-        if silk_pitch_analysis_core_flp(
+        if pitch_analysis_core(
             res,
             &mut ps_enc_ctrl.pitch_l,
             &mut ps_enc.s_cmn.indices.lag_index,
@@ -772,7 +769,7 @@ pub(crate) fn silk_find_pitch_lags_flp(
 }
 
 /// Upstream C: silk/float/sort_FLP.c:silk_insertion_sort_decreasing_FLP
-fn silk_insertion_sort_decreasing_flp(a: &mut [f32], idx: &mut [i32], l: i32, k: i32) {
+fn insertion_sort_decreasing(a: &mut [f32], idx: &mut [i32], l: i32, k: i32) {
     let mut value: f32;
     let mut _i: i32;
     let mut j: i32;

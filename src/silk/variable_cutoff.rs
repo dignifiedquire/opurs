@@ -7,7 +7,7 @@
 use crate::silk::{
     constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB, TYPE_VOICED},
     encoder_state::CommonEncoderState,
-    fixed_point::{silk_lin2log, silk_rshift_round, silk_sat16, silk_smlawb, silk_smulwb},
+    fixed_point::{lin2log, rshift_round, sat16, smlawb, smulwb},
     float::encoder_state::EncoderState,
     tuning_parameters::{
         VARIABLE_HP_MAX_CUTOFF_HZ, VARIABLE_HP_MAX_DELTA_FREQ, VARIABLE_HP_MIN_CUTOFF_HZ,
@@ -52,7 +52,7 @@ pub(crate) struct LowPassState {
 /// Helper function, interpolates the filter taps
 /// Upstream C: silk/LP_variable_cutoff.c:silk_LP_interpolate_filter_taps
 #[inline]
-fn silk_lp_interpolate_filter_taps(
+fn lp_interpolate_filter_taps(
     b_q28: &mut [i32; 3],
     a_q28: &mut [i32; 2],
     ind: usize,
@@ -65,14 +65,14 @@ fn silk_lp_interpolate_filter_taps(
 
                 /* Piece-wise linear interpolation of b and a */
                 for nb in 0..TRANSITION_NB {
-                    b_q28[nb] = silk_smlawb(
+                    b_q28[nb] = smlawb(
                         SILK_TRANSITION_LP_B_Q28[ind][nb],
                         SILK_TRANSITION_LP_B_Q28[ind + 1][nb] - SILK_TRANSITION_LP_B_Q28[ind][nb],
                         fac_q16,
                     );
                 }
                 for na in 0..TRANSITION_NA {
-                    a_q28[na] = silk_smlawb(
+                    a_q28[na] = smlawb(
                         SILK_TRANSITION_LP_A_Q28[ind][na],
                         SILK_TRANSITION_LP_A_Q28[ind + 1][na] - SILK_TRANSITION_LP_A_Q28[ind][na],
                         fac_q16,
@@ -80,18 +80,18 @@ fn silk_lp_interpolate_filter_taps(
                 }
             } else {
                 /* (fac_q16 - (1 << 16)) is in range of a 16-bit int */
-                assert_eq!(fac_q16 - (1 << 16), silk_sat16(fac_q16 - (1 << 16)));
+                assert_eq!(fac_q16 - (1 << 16), sat16(fac_q16 - (1 << 16)));
                 /* Piece-wise linear interpolation of b and a */
 
                 for nb in 0..TRANSITION_NB {
-                    b_q28[nb] = silk_smlawb(
+                    b_q28[nb] = smlawb(
                         SILK_TRANSITION_LP_B_Q28[ind + 1][nb],
                         SILK_TRANSITION_LP_B_Q28[ind + 1][nb] - SILK_TRANSITION_LP_B_Q28[ind][nb],
                         fac_q16 - (1i32 << 16),
                     );
                 }
                 for na in 0..TRANSITION_NA {
-                    a_q28[na] = silk_smlawb(
+                    a_q28[na] = smlawb(
                         SILK_TRANSITION_LP_A_Q28[ind + 1][na],
                         SILK_TRANSITION_LP_A_Q28[ind + 1][na] - SILK_TRANSITION_LP_A_Q28[ind][na],
                         fac_q16 - (1i32 << 16),
@@ -136,15 +136,15 @@ pub(crate) fn silk_lp_variable_cutoff(ps_lp: &mut LowPassState, frame: &mut [i16
         let mut b_q28: [i32; TRANSITION_NB] = [0; TRANSITION_NB];
         let mut a_q28: [i32; TRANSITION_NA] = [0; TRANSITION_NA];
 
-        silk_lp_interpolate_filter_taps(&mut b_q28, &mut a_q28, ind as usize, fac_q16);
+        lp_interpolate_filter_taps(&mut b_q28, &mut a_q28, ind as usize, fac_q16);
         ps_lp.transition_frame_no =
             (ps_lp.transition_frame_no + ps_lp.mode).clamp(0, 5120 / (5 * 4));
-        silk_biquad_alt_stride1(&b_q28, &a_q28, &mut ps_lp.in_lp_state, frame);
+        biquad_alt_stride1(&b_q28, &a_q28, &mut ps_lp.in_lp_state, frame);
     }
 }
 
 /// Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
-pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [EncoderState]) {
+pub(crate) fn hp_variable_cutoff(state_fxx: &mut [EncoderState]) {
     let quality_q15: i32;
     let pitch_freq_hz_q16: i32;
     let mut pitch_freq_log_q7: i32;
@@ -152,7 +152,7 @@ pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [EncoderState]) {
     let ps_enc_c1: &mut CommonEncoderState = &mut state_fxx[0].s_cmn;
     if i32::from(ps_enc_c1.prev_signal_type) == TYPE_VOICED {
         pitch_freq_hz_q16 = (((ps_enc_c1.fs_k_hz * 1000) as u32) << 16) as i32 / ps_enc_c1.prev_lag;
-        pitch_freq_log_q7 = silk_lin2log(pitch_freq_hz_q16) - ((16) << 7);
+        pitch_freq_log_q7 = lin2log(pitch_freq_hz_q16) - ((16) << 7);
         quality_q15 = ps_enc_c1.input_quality_bands_q15[0_usize];
         pitch_freq_log_q7 = (i64::from(pitch_freq_log_q7)
             + ((i64::from(
@@ -160,7 +160,7 @@ pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [EncoderState]) {
                     >> 16) as i32,
             ) * i64::from(
                 (pitch_freq_log_q7
-                    - (silk_lin2log(
+                    - (lin2log(
                         (f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32,
                     ) - ((16) << 7))) as i16,
             )) >> 16)) as i32;
@@ -200,29 +200,29 @@ pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [EncoderState]) {
             ) * i64::from(
                 (f64::from(VARIABLE_HP_SMTH_COEF1 * ((1) << 16) as f32) + 0.5f64) as i32 as i16,
             )) >> 16)) as i32;
-        ps_enc_c1.variable_hp_smth1_q15 = if ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8)
+        ps_enc_c1.variable_hp_smth1_q15 = if ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8)
             as i32
-            > ((silk_lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
+            > ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
         {
             if ps_enc_c1.variable_hp_smth1_q15
-                > ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
+                > ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
             {
-                ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
+                ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
             } else if ps_enc_c1.variable_hp_smth1_q15
-                < ((silk_lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
+                < ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
             {
-                ((silk_lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
+                ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
             } else {
                 ps_enc_c1.variable_hp_smth1_q15
             }
         } else if ps_enc_c1.variable_hp_smth1_q15
-            > ((silk_lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
+            > ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
         {
-            ((silk_lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
+            ((lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) as u32) << 8) as i32
         } else if ps_enc_c1.variable_hp_smth1_q15
-            < ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
+            < ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
         {
-            ((silk_lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
+            ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
         } else {
             ps_enc_c1.variable_hp_smth1_q15
         };
@@ -242,12 +242,7 @@ pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [EncoderState]) {
 /// in     _i/O   input/output signal, length must be even
 /// ```
 /// Upstream C: silk/biquad_alt.c:silk_biquad_alt_stride1
-fn silk_biquad_alt_stride1(
-    b_q28: &[i32; 3],
-    a_q28: &[i32; 2],
-    s: &mut [i32; 2],
-    signal: &mut [i16],
-) {
+fn biquad_alt_stride1(b_q28: &[i32; 3], a_q28: &[i32; 2], s: &mut [i32; 2], signal: &mut [i16]) {
     /* DIRECT FORM II TRANSPOSED (uses 2 element state vector) */
 
     /* Negate a_q28 values and split in two parts */
@@ -262,17 +257,17 @@ fn silk_biquad_alt_stride1(
         let inval = i32::from(*signal);
 
         /* s[ 0 ], s[ 1 ]: Q12 */
-        let out32_q14 = silk_smlawb(s[0], b_q28[0], inval) << 2;
+        let out32_q14 = smlawb(s[0], b_q28[0], inval) << 2;
 
-        s[0] = s[1] + silk_rshift_round(silk_smulwb(out32_q14, a0_l_q28), 14);
-        s[0] = silk_smlawb(s[0], out32_q14, a0_u_q28);
-        s[0] = silk_smlawb(s[0], b_q28[1], inval);
+        s[0] = s[1] + rshift_round(smulwb(out32_q14, a0_l_q28), 14);
+        s[0] = smlawb(s[0], out32_q14, a0_u_q28);
+        s[0] = smlawb(s[0], b_q28[1], inval);
 
-        s[1] = silk_rshift_round(silk_smulwb(out32_q14, a1_l_q28), 14);
-        s[1] = silk_smlawb(s[1], out32_q14, a1_u_q28);
-        s[1] = silk_smlawb(s[1], b_q28[2], inval);
+        s[1] = rshift_round(smulwb(out32_q14, a1_l_q28), 14);
+        s[1] = smlawb(s[1], out32_q14, a1_u_q28);
+        s[1] = smlawb(s[1], b_q28[2], inval);
 
         /* Scale back to Q0 and saturate */
-        *signal = silk_sat16((out32_q14 + (1 << 14) - 1) >> 14) as i16;
+        *signal = sat16((out32_q14 + (1 << 14) - 1) >> 14) as i16;
     }
 }

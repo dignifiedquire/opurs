@@ -8,9 +8,9 @@ use crate::{
         constants::{CODE_CONDITIONALLY, TYPE_VOICED},
         float::{
             encoder_state::{EncoderFrameParams, EncoderState},
-            math::silk_sigmoid,
+            math::sigmoid,
         },
-        gains::silk_gains_quant,
+        gains::quantize_gains,
         indices::SILK_QUANTIZATION_OFFSETS_Q10,
         tuning_parameters::{
             LAMBDA_CODING_QUALITY, LAMBDA_DELAYED_DECISIONS, LAMBDA_INPUT_QUALITY, LAMBDA_OFFSET,
@@ -32,7 +32,7 @@ pub(crate) fn silk_process_gains_flp(
     let mut gain: f32;
 
     if i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
-        s = 1.0f32 - 0.5f32 * silk_sigmoid(0.25f32 * (ps_enc_ctrl.lt_pred_cod_gain - 12.0f32));
+        s = 1.0f32 - 0.5f32 * sigmoid(0.25f32 * (ps_enc_ctrl.lt_pred_cod_gain - 12.0f32));
         k = 0;
         while k < ps_enc.s_cmn.nb_subfr as i32 {
             ps_enc_ctrl.gains[k as usize] *= s;
@@ -58,7 +58,7 @@ pub(crate) fn silk_process_gains_flp(
     let nb = ps_enc.s_cmn.nb_subfr;
     ps_enc_ctrl.gains_unq_q16[..nb].copy_from_slice(&p_gains_q16[..nb]);
     ps_enc_ctrl.last_gain_index_prev = ps_enc.s_shape.last_gain_index;
-    silk_gains_quant(
+    quantize_gains(
         &mut ps_enc.s_cmn.indices.gains_indices[..nb],
         &mut p_gains_q16[..nb],
         &mut ps_enc.s_shape.last_gain_index,

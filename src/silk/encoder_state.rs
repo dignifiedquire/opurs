@@ -15,10 +15,10 @@ use crate::{
         },
         encoder::EncoderControl,
         errors::{SILK_ENC_PACKET_SIZE_NOT_SUPPORTED, SILK_NO_ERROR},
-        fixed_point::silk_lin2log,
+        fixed_point::lin2log,
         float::{
             encoder_state::EncoderState,
-            math::{silk_float2short_array, silk_short2float_array},
+            math::{float2short_array, short2float_array},
         },
         indices::{SILK_UNIFORM4_ICDF, SILK_UNIFORM6_ICDF, SILK_UNIFORM8_ICDF, SideInfoIndices},
         nlsf_codebook::NlsfCodebook,
@@ -331,7 +331,7 @@ fn silk_setup_resamplers(ps_enc: &mut EncoderState, fs_k_hz: i32) -> i32 {
             }) as usize;
             let mut x_buf_fix = [0i16; MAX_BUF_MS * MAX_FS_KHZ];
             let x_buf_fix = &mut x_buf_fix[..vla];
-            silk_float2short_array(
+            float2short_array(
                 &mut x_buf_fix[..old_buf_samples as usize],
                 &ps_enc.x_buf[..old_buf_samples as usize],
             );
@@ -367,7 +367,7 @@ fn silk_setup_resamplers(ps_enc: &mut EncoderState, fs_k_hz: i32) -> i32 {
                 x_buf_fix,
                 &x_buf_api_fs_hz[..api_buf_samples as usize],
             );
-            silk_short2float_array(
+            short2float_array(
                 &mut ps_enc.x_buf[..new_buf_samples as usize],
                 &x_buf_fix[..new_buf_samples as usize],
             );
@@ -692,7 +692,7 @@ pub(crate) fn silk_init_encoder(ps_enc: &mut EncoderState, arch: Arch) {
     *ps_enc = Default::default();
     ps_enc.s_cmn.arch = arch;
     ps_enc.s_cmn.variable_hp_smth1_q15 =
-        (((silk_lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32)
+        (((lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32)
             - ((16) << 7)) as u32)
             << 8) as i32;
     ps_enc.s_cmn.variable_hp_smth2_q15 = ps_enc.s_cmn.variable_hp_smth1_q15;

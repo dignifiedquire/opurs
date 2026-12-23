@@ -5,12 +5,12 @@
 //! Upstream C: `silk/tables_LTP.c`
 
 #[cfg(feature = "simd")]
-use crate::silk::simd::silk_vq_wmat_ec;
+use crate::silk::simd::vq_wmat_ec;
 use crate::{
     arch::Arch,
     silk::{
         constants::LTP_ORDER,
-        fixed_point::{silk_lin2log, silk_log2lin},
+        fixed_point::{lin2log, log2lin},
         tuning_parameters::MAX_SUM_LOG_GAIN_DB,
     },
 };
@@ -141,7 +141,7 @@ const SILK_LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
 const SILK_LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];
 
 /// Upstream C: silk/quant_LTP_gains.c:silk_quant_LTP_gains
-pub(crate) fn silk_quant_ltp_gains(
+pub(crate) fn quant_ltp_gains(
     b_q14: &mut [i16],
     cbk_index: &mut [i8],
     periodicity_index: &mut i8,
@@ -179,7 +179,7 @@ pub(crate) fn silk_quant_ltp_gains(
         sum_log_gain_tmp_q7 = *sum_log_gain_q7;
         j = 0;
         while j < nb_subfr {
-            max_gain_q7 = silk_log2lin(
+            max_gain_q7 = log2lin(
                 (f64::from(MAX_SUM_LOG_GAIN_DB) / 6.0f64 * f64::from((1) << 7) + 0.5f64) as i32
                     - sum_log_gain_tmp_q7
                     + (f64::from(7 * ((1) << 7)) + 0.5f64) as i32,
@@ -190,7 +190,7 @@ pub(crate) fn silk_quant_ltp_gains(
                     let mut res_nrg_q15_subfr: i32 = 0;
                     let mut rate_dist_q7_subfr: i32 = 0;
                     let mut gain_q7: i32 = 0;
-                    silk_vq_wmat_ec(
+                    vq_wmat_ec(
                         &mut temp_idx[j as usize],
                         &mut res_nrg_q15_subfr,
                         &mut rate_dist_q7_subfr,
@@ -209,7 +209,7 @@ pub(crate) fn silk_quant_ltp_gains(
                 }
                 #[cfg(not(feature = "simd"))]
                 {
-                    let vq = silk_vq_wmat_ec_c(&VqWmatEcParams {
+                    let vq = vq_wmat_ec_scalar(&VqWmatEcParams {
                         xx_q17: &xx_q17[xx_off..xx_off + LTP_ORDER * LTP_ORDER],
                         x_x_q17: &x_x_q17[xx_off_small..xx_off_small + LTP_ORDER],
                         cb_q7: &cbk_ptr_q7[..cbk_size as usize * LTP_ORDER],
@@ -239,12 +239,12 @@ pub(crate) fn silk_quant_ltp_gains(
             } else {
                 rate_dist_q7 + rate_dist_q7_subfr
             };
-            sum_log_gain_tmp_q7 = if 0 > sum_log_gain_tmp_q7 + silk_lin2log(gain_safety + gain_q7)
+            sum_log_gain_tmp_q7 = if 0 > sum_log_gain_tmp_q7 + lin2log(gain_safety + gain_q7)
                 - (f64::from(7 * ((1) << 7)) + 0.5f64) as i32
             {
                 0
             } else {
-                sum_log_gain_tmp_q7 + silk_lin2log(gain_safety + gain_q7)
+                sum_log_gain_tmp_q7 + lin2log(gain_safety + gain_q7)
                     - (f64::from(7 * ((1) << 7)) + 0.5f64) as i32
             };
             xx_off += LTP_ORDER * LTP_ORDER;
@@ -276,8 +276,7 @@ pub(crate) fn silk_quant_ltp_gains(
         res_nrg_q15 >>= 2;
     }
     *sum_log_gain_q7 = best_sum_log_gain_q7;
-    *pred_gain_d_b_q7 =
-        i32::from(-3_i16) * i32::from((silk_lin2log(res_nrg_q15) - ((15) << 7)) as i16);
+    *pred_gain_d_b_q7 = i32::from(-3_i16) * i32::from((lin2log(res_nrg_q15) - ((15) << 7)) as i16);
 }
 
 #[derive(derive_more::Debug)]
@@ -307,7 +306,7 @@ pub struct VqWmatEcResult {
 
 /// Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
 #[must_use]
-pub fn silk_vq_wmat_ec_c(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
+pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     let mut k: i32;
     let mut gain_tmp_q7: i32;
     let mut cb_row_off: usize;
@@ -379,7 +378,7 @@ pub fn silk_vq_wmat_ec_c(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
             as i32;
         if sum1_q15 >= 0 {
             bits_res_q8 = i32::from(params.subfr_len as i16)
-                * i32::from((silk_lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16);
+                * i32::from((lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16);
             bits_tot_q8 = bits_res_q8 + (u32::from(params.cl_q5[k as usize]) << (3 - 1)) as i32;
             if bits_tot_q8 <= out.rate_dist_q8 {
                 out.rate_dist_q8 = bits_tot_q8;

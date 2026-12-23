@@ -7,7 +7,7 @@
 /// Upstream C: silk/tests/test_unit_LPC_inv_pred_gain.c
 mod test_common;
 
-use opurs::internals::{SILK_MAX_ORDER_LPC, silk_lpc_inverse_pred_gain_c};
+use opurs::internals::{SILK_MAX_ORDER_LPC, lpc_inverse_pred_gain_scalar};
 use test_common::TestRng;
 
 /// Check filter stability via impulse response simulation.
@@ -80,7 +80,7 @@ fn test_lpc_inverse_pred_gain() {
                     *coeff = (rng.next_i32() as i16) >> shift;
                 }
 
-                let gain = silk_lpc_inverse_pred_gain_c(&a_q12[..order]);
+                let gain = lpc_inverse_pred_gain_scalar(&a_q12[..order]);
 
                 assert!(
                     gain == 0 || check_stability(&a_q12, order),

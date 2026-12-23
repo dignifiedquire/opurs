@@ -7,7 +7,7 @@
 
 use crate::silk::{
     constants::MAX_FS_KHZ,
-    fixed_point::{silk_rshift_round, silk_sat16},
+    fixed_point::{rshift_round, sat16},
     resampler::{
         RESAMPLER_MAX_BATCH_SIZE_MS, ResamplerParams,
         tables::{
@@ -46,7 +46,7 @@ pub(super) struct ResamplerIirFirState {
 
 /// Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR_INTERPOL
 #[inline]
-fn silk_resampler_private_iir_fir_interpol<'a>(
+fn iir_fir_interpol<'a>(
     mut out: &'a mut [i16],
     buf: &[i16],
     max_index_q16: i32,
@@ -63,7 +63,7 @@ fn silk_resampler_private_iir_fir_interpol<'a>(
             res_q15 += i32::from(sample) * i32::from(coef);
         }
 
-        out[0] = silk_sat16(silk_rshift_round(res_q15, 15)) as i16;
+        out[0] = sat16(rshift_round(res_q15, 15)) as i16;
 
         out = &mut out[1..];
 
@@ -105,7 +105,7 @@ pub(super) fn silk_resampler_private_iir_fir(
             &in_0[..n_samples_in],
         );
         max_index_q16 = ((n_samples_in as u32) << (16 + 1)) as i32; /* + 1 because 2x upsampling */
-        out = silk_resampler_private_iir_fir_interpol(out, buf, max_index_q16, index_increment_q16);
+        out = iir_fir_interpol(out, buf, max_index_q16, index_increment_q16);
         in_0 = &in_0[n_samples_in..];
 
         if in_0.is_empty() {

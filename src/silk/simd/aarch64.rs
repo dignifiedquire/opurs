@@ -12,13 +12,12 @@ use crate::silk::{
         QUANT_LEVEL_ADJUST_Q10, TYPE_VOICED,
     },
     fixed_point::{
-        RAND_INCREMENT, RAND_MULTIPLIER, SILK_FIX_CONST, SILK_MAX_ORDER_LPC, silk_clz32,
-        silk_div32_varq, silk_inverse32_varq, silk_rshift_round64, silk_smlawb, silk_smmul,
-        silk_smulwb, silk_smulww,
+        RAND_INCREMENT, RAND_MULTIPLIER, SILK_FIX_CONST, SILK_MAX_ORDER_LPC, clz32, div32_varq,
+        inverse32_varq, rshift_round64, smlawb, smmul, smulwb, smulww,
     },
     indices::{SILK_QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
-    lpc::{silk_lpc_analysis_filter, silk_lpc_inverse_pred_gain_c},
-    nsq::{NsqConfig, NsqState, silk_nsq_noise_shape_feedback_loop_c},
+    lpc::{lpc_analysis_filter, lpc_inverse_pred_gain_scalar},
+    nsq::{NsqConfig, NsqState, nsq_noise_shape_feedback_loop_scalar},
 };
 
 /// Loads `v[i..i + 4]`.
@@ -77,13 +76,13 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
     unsafe { vst1_s8(v.as_mut_ptr(), a) }
 }
 
-/// NEON implementation of `silk_noise_shape_quantizer_short_prediction`.
+/// NEON implementation of `noise_shape_quantizer_short_prediction`.
 /// Port of `silk/arm/NSQ_neon.h`.
 ///
 /// Upstream C: silk/arm/NSQ_neon.c:silk_noise_shape_quantizer_short_prediction_neon
 #[target_feature(enable = "neon")]
 #[must_use]
-pub(crate) fn silk_noise_shape_quantizer_short_prediction_neon(
+pub(crate) fn noise_shape_quantizer_short_prediction_neon(
     buf32: &[i32],
     coef16: &[i16],
     order: i32,
@@ -140,7 +139,7 @@ fn neon_smlawb_rev4(acc: int64x2_t, buf: int32x4_t, c16: int16x4_t) -> int64x2_t
     vaddq_s64(acc, vshrq_n_s64(prod_hi, 16))
 }
 
-/// NEON implementation of `silk_nsq_noise_shape_feedback_loop`.
+/// NEON implementation of `nsq_noise_shape_feedback_loop`.
 /// Port of `silk/arm/NSQ_neon.c:silk_nsq_noise_shape_feedback_loop_neon`.
 ///
 /// Only handles order == 8 with NEON. Other orders fall through to scalar.
@@ -151,7 +150,7 @@ fn neon_smlawb_rev4(acc: int64x2_t, buf: int32x4_t, c16: int16x4_t) -> int64x2_t
 ///
 /// Upstream C: silk/arm/NSQ_neon.c:silk_NSQ_noise_shape_feedback_loop_neon
 #[target_feature(enable = "neon")]
-pub(crate) fn silk_nsq_noise_shape_feedback_loop_neon(
+pub(crate) fn nsq_noise_shape_feedback_loop_neon(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
@@ -196,7 +195,7 @@ pub(crate) fn silk_nsq_noise_shape_feedback_loop_neon(
     }
 
     // Fall through to scalar for other orders
-    silk_nsq_noise_shape_feedback_loop_c(data0, data1, coef, order)
+    nsq_noise_shape_feedback_loop_scalar(data0, data1, coef, order)
 }
 
 const QA: i32 = 24;
@@ -204,7 +203,7 @@ const A_LIMIT: i32 = SILK_FIX_CONST!(0.99975, QA);
 
 /// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:MUL32_FRAC_Q
 fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
-    silk_rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
+    rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
 /// NEON-accelerated inner function for LPC inverse prediction gain.
@@ -231,12 +230,12 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         let rc_q31 = -(a_qa[k] << (31 - QA));
 
         // rc_mult1_q30 range: [ 1 : 2^30 ]
-        let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - silk_smmul(rc_q31, rc_q31);
+        let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - smmul(rc_q31, rc_q31);
         debug_assert!(rc_mult1_q30 > (1 << 15));
         debug_assert!(rc_mult1_q30 <= (1 << 30));
 
         // Update inverse gain
-        inv_gain_q30 = silk_smmul(inv_gain_q30, rc_mult1_q30) << 2;
+        inv_gain_q30 = smmul(inv_gain_q30, rc_mult1_q30) << 2;
         debug_assert!(inv_gain_q30 >= 0);
         debug_assert!(inv_gain_q30 <= (1 << 30));
         if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
@@ -244,8 +243,8 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         }
 
         // rc_mult2 range: [ 2^30 : i32::MAX ]
-        let mult2_q = 32 - silk_clz32(rc_mult1_q30.abs());
-        let rc_mult2 = silk_inverse32_varq(rc_mult1_q30, mult2_q + 30);
+        let mult2_q = 32 - clz32(rc_mult1_q30.abs());
+        let rc_mult2 = inverse32_varq(rc_mult1_q30, mult2_q + 30);
 
         // NEON: Update AR coefficients 4 at a time
         let rc_q31_s32x2 = vdup_n_s32(rc_q31);
@@ -308,7 +307,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
         while n < half {
             let tmp1 = a_qa[n];
             let tmp2 = a_qa[k - n - 1];
-            let tmp64 = silk_rshift_round64(
+            let tmp64 = rshift_round64(
                 i64::from(tmp1.saturating_sub(mul32_frac_q(tmp2, rc_q31, 31)))
                     * i64::from(rc_mult2),
                 mult2_q,
@@ -317,7 +316,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
                 return 0;
             }
             a_qa[n] = tmp64 as i32;
-            let tmp64 = silk_rshift_round64(
+            let tmp64 = rshift_round64(
                 i64::from(tmp2.saturating_sub(mul32_frac_q(tmp1, rc_q31, 31)))
                     * i64::from(rc_mult2),
                 mult2_q,
@@ -357,10 +356,10 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
     let rc_q31 = -(a_qa[0] << (31 - QA));
 
     // Range: [ 1 : 2^30 ]
-    let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - silk_smmul(rc_q31, rc_q31);
+    let rc_mult1_q30 = SILK_FIX_CONST!(1.0, 30) - smmul(rc_q31, rc_q31);
 
     // Update inverse gain
-    inv_gain_q30 = silk_smmul(inv_gain_q30, rc_mult1_q30) << 2;
+    inv_gain_q30 = smmul(inv_gain_q30, rc_mult1_q30) << 2;
     debug_assert!(inv_gain_q30 >= 0);
     debug_assert!(inv_gain_q30 <= (1 << 30));
     if inv_gain_q30 < SILK_FIX_CONST!(f64::from(1.0 / MAX_PREDICTION_POWER_GAIN), 30) {
@@ -370,7 +369,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
     }
 }
 
-/// NEON implementation of `silk_lpc_inverse_pred_gain`.
+/// NEON implementation of `lpc_inverse_pred_gain`.
 /// Port of `silk/arm/LPC_inv_pred_gain_neon_intr.c:silk_lpc_inverse_pred_gain_neon`.
 ///
 /// Uses NEON widening shifts for Q12→QA conversion and NEON pairwise adds
@@ -379,11 +378,11 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
 /// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:silk_LPC_inverse_pred_gain_neon
 #[target_feature(enable = "neon")]
 #[must_use]
-pub(crate) fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
+pub(crate) fn lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
     let order = a_q12.len();
 
     if SILK_MAX_ORDER_LPC != 24 || (order & 1) != 0 {
-        return silk_lpc_inverse_pred_gain_c(a_q12);
+        return lpc_inverse_pred_gain_scalar(a_q12);
     }
 
     // The widening loop below stores whole groups of 8 into atmp_qa.
@@ -499,7 +498,7 @@ struct NeonSampleState {
     lpc_exc_q14: [i32; NEON_MAX_DEL_DEC_STATES],
 }
 
-/// Helper: saturating round-shift for xq output: silk_rshift_round + silk_sat16
+/// Helper: saturating round-shift for xq output: rshift_round + sat16
 #[inline]
 fn neon_rshift_round_sat16(val: i32, shift: i32) -> i16 {
     let rounded = if shift == 1 {
@@ -663,7 +662,7 @@ fn neon_smulww_8(a: &mut [i32], b: int32x2_t) {
     st1q_s32(a, 4, o1);
 }
 
-/// SMULWW loop: compute o[_i] = silk_smulww(a[_i], b) using NEON.
+/// SMULWW loop: compute o[_i] = smulww(a[_i], b) using NEON.
 #[target_feature(enable = "neon")]
 fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
     let b_v = vdup_n_s32(b);
@@ -673,7 +672,7 @@ fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
         neon_smulwb_8(a, b_v, o);
     }
     for (&a, o) in a8.remainder().iter().zip(o8.into_remainder()) {
-        *o = silk_smulww(i32::from(a), b);
+        *o = smulww(i32::from(a), b);
     }
 }
 
@@ -955,11 +954,11 @@ fn neon_noise_shape_quantizer_del_dec(
         let ltp_pred;
         if signal_type == TYPE_VOICED {
             let mut p = 2i32;
-            p = silk_smlawb(p, s_ltp_q15[pred_lag_idx], i32::from(b_q14[0]));
-            p = silk_smlawb(p, s_ltp_q15[pred_lag_idx - 1], i32::from(b_q14[1]));
-            p = silk_smlawb(p, s_ltp_q15[pred_lag_idx - 2], i32::from(b_q14[2]));
-            p = silk_smlawb(p, s_ltp_q15[pred_lag_idx - 3], i32::from(b_q14[3]));
-            p = silk_smlawb(p, s_ltp_q15[pred_lag_idx - 4], i32::from(b_q14[4]));
+            p = smlawb(p, s_ltp_q15[pred_lag_idx], i32::from(b_q14[0]));
+            p = smlawb(p, s_ltp_q15[pred_lag_idx - 1], i32::from(b_q14[1]));
+            p = smlawb(p, s_ltp_q15[pred_lag_idx - 2], i32::from(b_q14[2]));
+            p = smlawb(p, s_ltp_q15[pred_lag_idx - 3], i32::from(b_q14[3]));
+            p = smlawb(p, s_ltp_q15[pred_lag_idx - 4], i32::from(b_q14[4]));
             ltp_pred = ((p as u32) << 1) as i32;
             pred_lag_idx += 1;
         } else {
@@ -1350,7 +1349,7 @@ fn neon_scale_states(
     decision_delay: i32,
 ) {
     let lag = pitch_l[subfr as usize];
-    let mut inv_gain_q31 = silk_inverse32_varq(gains_q16[subfr as usize].max(1), 47);
+    let mut inv_gain_q31 = inverse32_varq(gains_q16[subfr as usize].max(1), 47);
 
     let inv_gain_q26 = ((inv_gain_q31 >> 4) + 1) >> 1;
     // The loop below reads x16[..subfr_length] and writes x_sc_q10[..subfr_length].
@@ -1363,7 +1362,7 @@ fn neon_scale_states(
 
     if nsq.rewhite_flag != 0 {
         if subfr == 0 {
-            inv_gain_q31 = ((silk_smulwb(inv_gain_q31, ltp_scale_q14) as u32) << 2) as i32;
+            inv_gain_q31 = ((smulwb(inv_gain_q31, ltp_scale_q14) as u32) << 2) as i32;
         }
         // The loop below covers s_ltp and s_ltp_q15 from start up to s_ltp_buf_idx.
         assert!(lag + LTP_ORDER as i32 / 2 >= 0);
@@ -1384,7 +1383,7 @@ fn neon_scale_states(
             assert!(decision_delay >= 0 && nsq.s_ltp_buf_idx >= decision_delay);
             assert!((nsq.s_ltp_buf_idx - decision_delay) as usize <= s_ltp_q15.len());
         }
-        let gain_adj = silk_div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
+        let gain_adj = div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
 
         if (-65536..65536).contains(&gain_adj) {
             let gv = vdup_n_s32((gain_adj as u32 as i32) << 15);
@@ -1396,7 +1395,7 @@ fn neon_scale_states(
                 neon_smulww_small_8(v8, gv);
             }
             for v in shp.into_remainder() {
-                *v = silk_smulww(gain_adj, *v);
+                *v = smulww(gain_adj, *v);
             }
 
             if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
@@ -1407,7 +1406,7 @@ fn neon_scale_states(
                     neon_smulww_small_8(v8, gv);
                 }
                 for v in ltp.into_remainder() {
-                    *v = silk_smulww(gain_adj, *v);
+                    *v = smulww(gain_adj, *v);
                 }
             }
 
@@ -1434,7 +1433,7 @@ fn neon_scale_states(
                 neon_smulww_8(v8, gv);
             }
             for v in shp.into_remainder() {
-                *v = silk_smulww(gain_adj, *v);
+                *v = smulww(gain_adj, *v);
             }
 
             if signal_type == TYPE_VOICED && nsq.rewhite_flag == 0 {
@@ -1445,7 +1444,7 @@ fn neon_scale_states(
                     neon_smulww_8(v8, gv);
                 }
                 for v in ltp.into_remainder() {
-                    *v = silk_smulww(gain_adj, *v);
+                    *v = smulww(gain_adj, *v);
                 }
             }
 
@@ -1467,13 +1466,13 @@ fn neon_scale_states(
     }
 }
 
-/// NEON nsq del_dec: complete outer function replacing `silk_nsq_del_dec_c`
+/// NEON nsq del_dec: complete outer function replacing `nsq_del_dec_scalar`
 /// when 2 < n_states_delayed_decision <= 4 on aarch64.
 ///
 /// Upstream C: silk/arm/NSQ_del_dec_neon_intr.c:silk_NSQ_del_dec_neon
 #[target_feature(enable = "neon")]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn silk_nsq_del_dec_neon(
+pub(crate) fn nsq_del_dec_neon(
     ps_enc_c: &NsqConfig,
     nsq: &mut NsqState,
     ps_indices: &mut SideInfoIndices,
@@ -1606,7 +1605,7 @@ pub(crate) fn silk_nsq_del_dec_neon(
                 let start_idx =
                     ltp_mem_len as i32 - lag - ps_enc_c.predict_lpcorder - LTP_ORDER as i32 / 2;
                 debug_assert!(start_idx > 0);
-                silk_lpc_analysis_filter(
+                lpc_analysis_filter(
                     &mut s_ltp[start_idx as usize..ltp_mem_len],
                     &nsq.xq[(start_idx + k * subfr_len as i32) as usize..]
                         [..ltp_mem_len - start_idx as usize],

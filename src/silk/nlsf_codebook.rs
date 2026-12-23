@@ -13,8 +13,8 @@ use crate::silk::{
         MAX_LPC_ORDER, NLSF_QUANT_DEL_DEC_STATES, NLSF_QUANT_MAX_AMPLITUDE,
         NLSF_QUANT_MAX_AMPLITUDE_EXT,
     },
-    fixed_point::{silk_div32_varq, silk_lin2log},
-    nlsf::{silk_insertion_sort_increasing, silk_nlsf_stabilize},
+    fixed_point::{div32_varq, lin2log},
+    nlsf::{insertion_sort_increasing, nlsf_stabilize},
 };
 
 /// The rates of the indices from -10 to 10, with zeros for the seven the codebook has rates for.
@@ -81,7 +81,7 @@ pub(crate) fn silk_nlsf_encode(
     let mut ec_ix: [i16; 16] = [0; 16];
     let order = ps_nlsf_cb.order as usize;
     assert!((0..=2).contains(&signal_type));
-    silk_nlsf_stabilize(&mut p_nlsf_q15[..order], ps_nlsf_cb.delta_min_q15);
+    nlsf_stabilize(&mut p_nlsf_q15[..order], ps_nlsf_cb.delta_min_q15);
     let vla = ps_nlsf_cb.n_vectors as usize;
     // n_vectors max: 32; n_survivors max: 16
     const MAX_VECTORS: usize = 32;
@@ -89,7 +89,7 @@ pub(crate) fn silk_nlsf_encode(
     debug_assert!(vla <= MAX_VECTORS);
     debug_assert!(n_survivors as usize <= MAX_SURVIVORS);
     let mut err_q24 = [0i32; MAX_VECTORS];
-    silk_nlsf_vq(
+    nlsf_vq(
         &mut err_q24,
         &p_nlsf_q15[..order],
         ps_nlsf_cb.cb1_nlsf_q8,
@@ -98,7 +98,7 @@ pub(crate) fn silk_nlsf_encode(
         order,
     );
     let mut temp_indices1 = [0i32; MAX_SURVIVORS];
-    silk_insertion_sort_increasing(
+    insertion_sort_increasing(
         &mut err_q24,
         &mut temp_indices1,
         i32::from(ps_nlsf_cb.n_vectors),
@@ -120,7 +120,7 @@ pub(crate) fn silk_nlsf_encode(
                 (i32::from(p_nlsf_q15[_i as usize]) - i32::from(nlsf_tmp_q15[_i as usize])) as i16,
             ) * i32::from(w_tmp_q9 as i16))
                 >> 14) as i16;
-            w_adj_q5[_i as usize] = silk_div32_varq(
+            w_adj_q5[_i as usize] = div32_varq(
                 i32::from(p_w_q2[_i as usize]),
                 i32::from(w_tmp_q9 as i16) * i32::from(w_tmp_q9 as i16),
                 21,
@@ -129,7 +129,7 @@ pub(crate) fn silk_nlsf_encode(
         }
         silk_nlsf_unpack(&mut ec_ix, &mut pred_q8, ps_nlsf_cb, ind1);
         let idx_start = (s * MAX_LPC_ORDER as i32) as usize;
-        rd_q25[s as usize] = silk_nlsf_del_dec_quant(
+        rd_q25[s as usize] = nlsf_del_dec_quant(
             &mut temp_indices2[idx_start..idx_start + MAX_LPC_ORDER],
             &res_q10,
             &w_adj_q5,
@@ -149,11 +149,11 @@ pub(crate) fn silk_nlsf_encode(
             prob_q8 =
                 i32::from(i_cdf_ptr[(ind1 - 1) as usize]) - i32::from(i_cdf_ptr[ind1 as usize]);
         }
-        bits_q7 = ((8) << 7) - silk_lin2log(prob_q8);
+        bits_q7 = ((8) << 7) - lin2log(prob_q8);
         rd_q25[s as usize] += i32::from(bits_q7 as i16) * i32::from((nlsf_mu_q20 >> 2) as i16);
         s += 1;
     }
-    silk_insertion_sort_increasing(
+    insertion_sort_increasing(
         &mut rd_q25,
         slice::from_mut(&mut best_index),
         n_survivors,
@@ -172,7 +172,7 @@ pub(crate) fn silk_nlsf_encode(
 }
 
 /// Upstream C: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
-fn silk_nlsf_del_dec_quant(
+fn nlsf_del_dec_quant(
     indices: &mut [i8],
     x_q10: &[i16],
     w_q5: &[i16],
@@ -370,7 +370,7 @@ fn silk_nlsf_del_dec_quant(
 ///
 /// Compute quantization errors for an lpc_order element input vector for a VQ codebook
 /// Upstream C: silk/NLSF_VQ.c:silk_NLSF_VQ
-fn silk_nlsf_vq(
+fn nlsf_vq(
     // Quantization errors [k]
     err_q24: &mut [i32],
     // Input vectors to be quantized [lpc_order]
@@ -417,7 +417,7 @@ fn silk_nlsf_vq(
 /// Returns RD value in Q30
 /// Upstream C: silk/NLSF_decode.c:silk_NLSF_residual_dequant
 #[inline]
-fn silk_nlsf_residual_dequant(
+fn nlsf_residual_dequant(
     x_q10: &mut [i16],
     indices: &[i8],
     pred_coef_q8: &[u8],
@@ -472,7 +472,7 @@ pub(crate) fn silk_nlsf_decode(
     );
 
     // Predictive residual dequantizer
-    silk_nlsf_residual_dequant(
+    nlsf_residual_dequant(
         &mut res_q10[..ps_nlsf_cb.order as usize],
         &nlsfindices[1..],
         &pred_q8[..ps_nlsf_cb.order as usize],
@@ -492,7 +492,7 @@ pub(crate) fn silk_nlsf_decode(
             + ((i16::from(p_cb_element) as u32) << 7) as i32;
         *out = nlsf_q15_tmp.clamp(0, 32767) as i16;
     }
-    silk_nlsf_stabilize(p_nlsf_q15, ps_nlsf_cb.delta_min_q15);
+    nlsf_stabilize(p_nlsf_q15, ps_nlsf_cb.delta_min_q15);
 }
 
 /// Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack

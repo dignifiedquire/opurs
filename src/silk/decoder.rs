@@ -21,12 +21,9 @@ use crate::{
         },
         errors::{SILK_DEC_INVALID_FRAME_SIZE, SILK_DEC_INVALID_SAMPLING_FREQUENCY, SILK_NO_ERROR},
         indices::{SILK_LBRR_FLAGS_ICDF_PTR, silk_decode_indices},
-        pulses::silk_decode_pulses,
+        pulses::decode_pulses,
         resampler::silk_resampler,
-        stereo::{
-            StereoDecoderState, silk_stereo_decode_mid_only, silk_stereo_decode_pred,
-            silk_stereo_ms_to_lr,
-        },
+        stereo::{StereoDecoderState, decode_mid_only, decode_pred, silk_stereo_ms_to_lr},
     },
 };
 
@@ -244,9 +241,9 @@ pub(crate) fn silk_decode(
                     if channel_state[n as usize].lbrr_flags[_i as usize] != 0 {
                         let mut pulses: [i16; 320] = [0; 320];
                         if dec_control.n_channels_internal == 2 && n == 0 {
-                            silk_stereo_decode_pred(ps_range_dec, &mut ms_pred_q13);
+                            decode_pred(ps_range_dec, &mut ms_pred_q13);
                             if channel_state[1].lbrr_flags[_i as usize] == 0 {
-                                silk_stereo_decode_mid_only(ps_range_dec, &mut decode_only_middle);
+                                decode_mid_only(ps_range_dec, &mut decode_only_middle);
                             }
                         }
                         let cond_coding: i32 = if _i > 0
@@ -272,7 +269,7 @@ pub(crate) fn silk_decode(
                         }
                         let frame_buffer_length = shell_frames * SHELL_CODEC_FRAME_LENGTH;
 
-                        silk_decode_pulses(
+                        decode_pulses(
                             ps_range_dec,
                             &mut pulses[..frame_buffer_length],
                             i32::from(channel_state[n as usize].indices.signal_type),
@@ -290,13 +287,13 @@ pub(crate) fn silk_decode(
             || lost_flag == FLAG_DECODE_LBRR
                 && channel_state[0].lbrr_flags[channel_state[0].n_frames_decoded as usize] == 1
         {
-            silk_stereo_decode_pred(ps_range_dec, &mut ms_pred_q13);
+            decode_pred(ps_range_dec, &mut ms_pred_q13);
             if lost_flag == FLAG_DECODE_NORMAL
                 && channel_state[1].vad_flags[channel_state[0].n_frames_decoded as usize] == 0
                 || lost_flag == FLAG_DECODE_LBRR
                     && channel_state[1].lbrr_flags[channel_state[0].n_frames_decoded as usize] == 0
             {
-                silk_stereo_decode_mid_only(ps_range_dec, &mut decode_only_middle);
+                decode_mid_only(ps_range_dec, &mut decode_only_middle);
             } else {
                 decode_only_middle = false;
             }

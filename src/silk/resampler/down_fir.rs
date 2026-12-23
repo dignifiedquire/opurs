@@ -5,10 +5,10 @@
 use std::{array, iter};
 
 use crate::silk::{
-    fixed_point::{silk_rshift_round, silk_sat16},
+    fixed_point::{rshift_round, sat16},
     resampler::{
         RESAMPLER_MAX_BATCH_SIZE_IN, ResamplerParams, SILK_RESAMPLER_MAX_FIR_ORDER,
-        decimate::silk_resampler_private_ar2,
+        decimate::ar2,
         tables::{RESAMPLER_DOWN_ORDER_FIR0, RESAMPLER_DOWN_ORDER_FIR1, RESAMPLER_DOWN_ORDER_FIR2},
     },
 };
@@ -60,7 +60,7 @@ fn downsample<'a, const ORDER: usize>(
         let res_q6 = filter(window, index_q16 & 0xffff);
 
         /* Scale down, saturate and store in output array */
-        out[0] = silk_sat16(silk_rshift_round(res_q6, 6)) as i16;
+        out[0] = sat16(rshift_round(res_q6, 6)) as i16;
         out = &mut out[1..];
 
         index_q16 += index_increment_q16;
@@ -90,7 +90,7 @@ fn downsample_symmetric<'a, const ORDER: usize, const HALF_ORDER: usize>(
 
 /// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR_INTERPOL
 #[inline]
-fn silk_resampler_private_down_fir_interpol<'a>(
+fn down_fir_interpol<'a>(
     out: &'a mut [i16],
     buf: &[i32],
     fir_coefs: &[i16],
@@ -170,14 +170,14 @@ pub(super) fn silk_resampler_private_down_fir(
     let index_increment_q16 = resampler_params.inv_ratio_q16;
     loop {
         n_samples_in = in_0.len().min(resampler_params.batch_size);
-        silk_resampler_private_ar2(
+        ar2(
             &mut state.ar2_state,
             &mut buf[params.fir_order..][..n_samples_in],
             &in_0[..n_samples_in],
             &params.coefs[..2],
         );
         let max_index_q16 = ((n_samples_in as u32) << 16) as i32;
-        out = silk_resampler_private_down_fir_interpol(
+        out = down_fir_interpol(
             out,
             buf,
             &params.coefs[2..],
