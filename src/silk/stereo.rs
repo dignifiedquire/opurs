@@ -83,7 +83,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     mut total_rate_bps: i32,
     prev_speech_act_q8: i32,
     to_mono: i32,
-    fs_k_hz: i32,
+    fs_khz: i32,
     frame_length: i32,
 ) {
     let mut n: i32;
@@ -165,7 +165,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
         hp_side[n as usize] = (i32::from(side[(n + 1) as usize]) - sum) as i16;
         n += 1;
     }
-    let is10ms_frame: i32 = i32::from(frame_length == 10 * fs_k_hz);
+    let is10ms_frame: i32 = i32::from(frame_length == 10 * fs_khz);
     smooth_coef_q16 = if is10ms_frame != 0 {
         (0.01f64 / 2_f64 * f64::from((1) << 16) + 0.5f64) as i32
     } else {
@@ -201,7 +201,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     if total_rate_bps < 1 {
         total_rate_bps = 1;
     }
-    let min_mid_rate_bps: i32 = 2000 + i32::from(fs_k_hz as i16) * 600;
+    let min_mid_rate_bps: i32 = 2000 + i32::from(fs_khz as i16) * 600;
     let frac_3_q16: i32 = 3 * frac_q16;
     mid_side_rates_bps[0] = div32_varq(
         total_rate_bps,
@@ -289,9 +289,9 @@ pub(crate) fn silk_stereo_lr_to_ms(
     }
     if i32::from(state.mid_only_flags[frame_idx]) == 1 {
         state.silent_side_len = (i32::from(state.silent_side_len)
-            + (frame_length - STEREO_INTERP_LEN_MS as i32 * fs_k_hz))
+            + (frame_length - STEREO_INTERP_LEN_MS as i32 * fs_khz))
             as i16;
-        if i32::from(state.silent_side_len) < LA_SHAPE_MS * fs_k_hz {
+        if i32::from(state.silent_side_len) < LA_SHAPE_MS * fs_khz {
             state.mid_only_flags[frame_idx] = 0;
         } else {
             state.silent_side_len = 10000;
@@ -306,7 +306,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     pred0_q13 = -i32::from(state.pred_prev_q13[0_usize]);
     pred1_q13 = -i32::from(state.pred_prev_q13[1_usize]);
     w_q24 = ((state.width_prev_q14 as u32) << 10) as i32;
-    let denom_q16: i32 = ((1) << 16) / (8 * fs_k_hz);
+    let denom_q16: i32 = ((1) << 16) / (8 * fs_khz);
     let delta0_q13: i32 =
         -((((i32::from((pred_q13[0_usize] - i32::from(state.pred_prev_q13[0_usize])) as i16)
             * i32::from(denom_q16 as i16))
@@ -327,7 +327,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     // Interpolation loop: reconstruct x2 (side channel) from mid and side
     // mid = x1 (in-place), x2 is overwritten with the reconstructed side signal
     n = 0;
-    while n < STEREO_INTERP_LEN_MS as i32 * fs_k_hz {
+    while n < STEREO_INTERP_LEN_MS as i32 * fs_khz {
         pred0_q13 += delta0_q13;
         pred1_q13 += delta1_q13;
         w_q24 += deltaw_q24;
@@ -373,7 +373,7 @@ pub(crate) fn silk_stereo_lr_to_ms(
     pred0_q13 = -pred_q13[0_usize];
     pred1_q13 = -pred_q13[1_usize];
     w_q24 = ((width_q14 as u32) << 10) as i32;
-    n = STEREO_INTERP_LEN_MS as i32 * fs_k_hz;
+    n = STEREO_INTERP_LEN_MS as i32 * fs_khz;
     while n < frame_length {
         sum = (((i32::from(x1[n as usize])
             + i32::from(x1[(n + 2) as usize])
@@ -410,14 +410,14 @@ pub(crate) fn silk_stereo_ms_to_lr(
     x1: &mut [i16],
     x2: &mut [i16],
     pred_q13: &[i32; 2],
-    fs_k_hz: usize,
+    fs_khz: usize,
     frame_length: i32,
 ) {
     let frame_length = frame_length as usize;
 
     assert_eq!(x1.len(), x2.len());
     assert_eq!(x1.len(), frame_length + 2);
-    assert!(STEREO_INTERP_LEN_MS * fs_k_hz <= frame_length);
+    assert!(STEREO_INTERP_LEN_MS * fs_khz <= frame_length);
 
     /* Buffering */
     x1[..2].copy_from_slice(&state.s_mid);
@@ -429,7 +429,7 @@ pub(crate) fn silk_stereo_ms_to_lr(
     /* Interpolate predictors and add prediction to side channel */
     let mut pred0_q13 = i32::from(state.pred_prev_q13[0]);
     let mut pred1_q13 = i32::from(state.pred_prev_q13[1]);
-    let denom_q16 = ((1) << 16) / (8 * fs_k_hz) as i32;
+    let denom_q16 = ((1) << 16) / (8 * fs_khz) as i32;
     let delta0_q13 = rshift_round(
         smulbb(pred_q13[0] - i32::from(state.pred_prev_q13[0]), denom_q16),
         16,
@@ -445,7 +445,7 @@ pub(crate) fn silk_stereo_ms_to_lr(
         let sum = smlawb(sum, i32::from(mid[1]) << 11, pred1_q13); /* Q8  */
         *side = sat16(rshift_round(sum, 8)) as i16;
     };
-    let interp_length = STEREO_INTERP_LEN_MS * fs_k_hz;
+    let interp_length = STEREO_INTERP_LEN_MS * fs_khz;
     let (interp_side, side) = x2[1..=frame_length].split_at_mut(interp_length);
     for (side, mid) in interp_side.iter_mut().zip(x1.windows(3)) {
         pred0_q13 += delta0_q13;

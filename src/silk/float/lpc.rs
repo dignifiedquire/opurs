@@ -217,15 +217,15 @@ pub(crate) fn silk_find_lpc_flp(
     let mut nlsf0_q15: [i16; 16] = [0; 16];
     let mut a_tmp: [f32; 16] = [0.; 16];
     let mut lpc_res: [f32; 384] = [0.; 384];
-    let subfr_length: i32 = ps_enc_c.subfr_length as i32 + ps_enc_c.predict_lpcorder;
-    ps_enc_c.indices.nlsfinterp_coef_q2 = 4;
+    let subfr_length: i32 = ps_enc_c.subfr_length as i32 + ps_enc_c.predict_lpc_order;
+    ps_enc_c.indices.nlsf_interp_coef_q2 = 4;
     res_nrg = burg_modified(
         &mut a,
         x,
         min_inv_gain,
         subfr_length,
         ps_enc_c.nb_subfr as i32,
-        ps_enc_c.predict_lpcorder,
+        ps_enc_c.predict_lpc_order,
         ps_enc_c.arch,
     );
     if ps_enc_c.use_interpolated_nlsfs != 0
@@ -239,23 +239,23 @@ pub(crate) fn silk_find_lpc_flp(
             min_inv_gain,
             subfr_length,
             MAX_NB_SUBFR as i32 / 2,
-            ps_enc_c.predict_lpcorder,
+            ps_enc_c.predict_lpc_order,
             ps_enc_c.arch,
         );
-        a2nlsf_f32(nlsf_q15, &a_tmp, ps_enc_c.predict_lpcorder);
+        a2nlsf_f32(nlsf_q15, &a_tmp, ps_enc_c.predict_lpc_order);
         res_nrg_2nd = f32::MAX;
         k = 3;
         while k >= 0 {
             interpolate(
-                &mut nlsf0_q15[..ps_enc_c.predict_lpcorder as usize],
-                &ps_enc_c.prev_nlsfq_q15[..ps_enc_c.predict_lpcorder as usize],
-                &nlsf_q15[..ps_enc_c.predict_lpcorder as usize],
+                &mut nlsf0_q15[..ps_enc_c.predict_lpc_order as usize],
+                &ps_enc_c.prev_nlsfq_q15[..ps_enc_c.predict_lpc_order as usize],
+                &nlsf_q15[..ps_enc_c.predict_lpc_order as usize],
                 k,
             );
             nlsf2a_f32(
                 &mut a_tmp,
                 &nlsf0_q15,
-                ps_enc_c.predict_lpcorder,
+                ps_enc_c.predict_lpc_order,
                 ps_enc_c.arch,
             );
             lpc_analysis_filter(
@@ -263,18 +263,18 @@ pub(crate) fn silk_find_lpc_flp(
                 &a_tmp,
                 &x[..(2 * subfr_length) as usize],
                 2 * subfr_length,
-                ps_enc_c.predict_lpcorder,
+                ps_enc_c.predict_lpc_order,
             );
             res_nrg_interp = (vector_energy(
-                &lpc_res[ps_enc_c.predict_lpcorder as usize..]
-                    [..(subfr_length - ps_enc_c.predict_lpcorder) as usize],
+                &lpc_res[ps_enc_c.predict_lpc_order as usize..]
+                    [..(subfr_length - ps_enc_c.predict_lpc_order) as usize],
             ) + vector_energy(
-                &lpc_res[(ps_enc_c.predict_lpcorder + subfr_length) as usize..]
-                    [..(subfr_length - ps_enc_c.predict_lpcorder) as usize],
+                &lpc_res[(ps_enc_c.predict_lpc_order + subfr_length) as usize..]
+                    [..(subfr_length - ps_enc_c.predict_lpc_order) as usize],
             )) as f32;
             if res_nrg_interp < res_nrg {
                 res_nrg = res_nrg_interp;
-                ps_enc_c.indices.nlsfinterp_coef_q2 = k as i8;
+                ps_enc_c.indices.nlsf_interp_coef_q2 = k as i8;
             } else if res_nrg_interp > res_nrg_2nd {
                 break;
             }
@@ -282,11 +282,11 @@ pub(crate) fn silk_find_lpc_flp(
             k -= 1;
         }
     }
-    if i32::from(ps_enc_c.indices.nlsfinterp_coef_q2) == 4 {
-        a2nlsf_f32(nlsf_q15, &a, ps_enc_c.predict_lpcorder);
+    if i32::from(ps_enc_c.indices.nlsf_interp_coef_q2) == 4 {
+        a2nlsf_f32(nlsf_q15, &a, ps_enc_c.predict_lpc_order);
     }
     debug_assert!(
-        i32::from(ps_enc_c.indices.nlsfinterp_coef_q2) == 4
+        i32::from(ps_enc_c.indices.nlsf_interp_coef_q2) == 4
             || ps_enc_c.use_interpolated_nlsfs != 0
                 && ps_enc_c.first_frame_after_reset == 0
                 && ps_enc_c.nb_subfr == 4

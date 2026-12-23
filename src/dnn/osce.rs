@@ -136,7 +136,7 @@ impl OsceModel {
         arch: Arch,
     ) {
         // Enhancement only implemented for 20 ms frame at 16kHz
-        if ps_dec.fs_k_hz != 16 || ps_dec.nb_subfr != 4 {
+        if ps_dec.fs_khz != 16 || ps_dec.nb_subfr != 4 {
             let method = ps_dec.osce.method;
             ps_dec.osce.reset(method);
             return;
@@ -156,7 +156,7 @@ impl OsceModel {
             i32::from(ps_dec.indices.signal_type),
             &pred_coef_refs,
             &ps_dec_ctrl.pitch_l,
-            &ps_dec_ctrl.ltpcoef_q14,
+            &ps_dec_ctrl.ltp_coef_q14,
             &ps_dec_ctrl.gains_q16,
             xq,
             num_bits,

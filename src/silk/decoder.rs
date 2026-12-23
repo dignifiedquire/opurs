@@ -62,7 +62,7 @@ pub(crate) struct DecoderControl {
 #[repr(C)]
 pub(crate) struct Decoder {
     pub channel_state: [DecoderState; 2],
-    pub s_stereo: StereoDecoderState,
+    pub stereo: StereoDecoderState,
     pub n_channels_api: i32,
     pub n_channels_internal: i32,
     pub prev_decode_only_middle: bool,
@@ -83,7 +83,7 @@ pub(crate) struct Decoder {
 pub(crate) fn silk_init_decoder() -> Decoder {
     Decoder {
         channel_state: [silk_decoder_state_new(), silk_decoder_state_new()],
-        s_stereo: StereoDecoderState::default(),
+        stereo: StereoDecoderState::default(),
         n_channels_api: 0,
         n_channels_internal: 0,
         prev_decode_only_middle: false,
@@ -103,7 +103,7 @@ pub(crate) fn silk_reset_decoder(dec: &mut Decoder) {
     for ch in dec.channel_state.iter_mut() {
         silk_reset_decoder_state(ch);
     }
-    dec.s_stereo = StereoDecoderState::default();
+    dec.stereo = StereoDecoderState::default();
     dec.prev_decode_only_middle = false;
 }
 
@@ -154,7 +154,7 @@ pub(crate) fn silk_decode(
     let stereo_to_mono: i32 = i32::from(
         dec_control.n_channels_internal == 1
             && ps_dec.n_channels_internal == 2
-            && dec_control.internal_sample_rate == 1000 * (channel_state[0]).fs_k_hz,
+            && dec_control.internal_sample_rate == 1000 * (channel_state[0]).fs_khz,
     );
     if (channel_state[0]).n_frames_decoded == 0 {
         n = 0;
@@ -174,13 +174,13 @@ pub(crate) fn silk_decode(
             } else {
                 return DEC_INVALID_FRAME_SIZE;
             }
-            let fs_k_hz_dec: i32 = (dec_control.internal_sample_rate >> 10) + 1;
-            if fs_k_hz_dec != 8 && fs_k_hz_dec != 12 && fs_k_hz_dec != 16 {
+            let fs_khz_dec: i32 = (dec_control.internal_sample_rate >> 10) + 1;
+            if fs_khz_dec != 8 && fs_khz_dec != 12 && fs_khz_dec != 16 {
                 return DEC_INVALID_SAMPLING_FREQUENCY;
             }
             ret += silk_decoder_set_fs(
                 &mut channel_state[n as usize],
-                fs_k_hz_dec,
+                fs_khz_dec,
                 dec_control.api_sample_rate,
             );
             n += 1;
@@ -190,8 +190,8 @@ pub(crate) fn silk_decode(
         && dec_control.n_channels_internal == 2
         && (ps_dec.n_channels_api == 1 || ps_dec.n_channels_internal == 1)
     {
-        ps_dec.s_stereo.pred_prev_q13.fill(0);
-        ps_dec.s_stereo.s_side.fill(0);
+        ps_dec.stereo.pred_prev_q13.fill(0);
+        ps_dec.stereo.s_side.fill(0);
         channel_state[1].resampler_state = channel_state[0].resampler_state;
     }
     ps_dec.n_channels_api = dec_control.n_channels_api as i32;
@@ -300,7 +300,7 @@ pub(crate) fn silk_decode(
         } else {
             n = 0;
             while n < 2 {
-                ms_pred_q13[n as usize] = i32::from(ps_dec.s_stereo.pred_prev_q13[n as usize]);
+                ms_pred_q13[n as usize] = i32::from(ps_dec.stereo.pred_prev_q13[n as usize]);
                 n += 1;
             }
         }
@@ -339,7 +339,7 @@ pub(crate) fn silk_decode(
                     && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize] == 1,
         )
     };
-    channel_state[0].s_plc.enable_deep_plc = dec_control.enable_deep_plc;
+    channel_state[0].plc.enable_deep_plc = dec_control.enable_deep_plc;
     n = 0;
     while n < dec_control.n_channels_internal {
         if n == 0 || has_side != 0 {
@@ -399,25 +399,24 @@ pub(crate) fn silk_decode(
     if dec_control.n_channels_api == 2 && dec_control.n_channels_internal == 2 {
         let (ch0_slice, ch1_slice) = samples_out1_tmp_storage.split_at_mut(ch1_off);
         silk_stereo_ms_to_lr(
-            &mut ps_dec.s_stereo,
+            &mut ps_dec.stereo,
             &mut ch0_slice[ch0_off..ch0_off + n_samples_out_dec as usize + 2],
             &mut ch1_slice[..n_samples_out_dec as usize + 2],
             &ms_pred_q13,
-            channel_state[0].fs_k_hz as usize,
+            channel_state[0].fs_khz as usize,
             n_samples_out_dec,
         );
     } else {
         // Copy s_mid[0..2] to beginning of channel 0 buffer
-        samples_out1_tmp_storage[ch0_off] = ps_dec.s_stereo.s_mid[0];
-        samples_out1_tmp_storage[ch0_off + 1] = ps_dec.s_stereo.s_mid[1];
+        samples_out1_tmp_storage[ch0_off] = ps_dec.stereo.s_mid[0];
+        samples_out1_tmp_storage[ch0_off + 1] = ps_dec.stereo.s_mid[1];
         // Save last 2 samples back to s_mid
-        ps_dec.s_stereo.s_mid[0] = samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize];
-        ps_dec.s_stereo.s_mid[1] =
-            samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize + 1];
+        ps_dec.stereo.s_mid[0] = samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize];
+        ps_dec.stereo.s_mid[1] = samples_out1_tmp_storage[ch0_off + n_samples_out_dec as usize + 1];
     }
 
     *n_samples_out = n_samples_out_dec * dec_control.api_sample_rate
-        / (i32::from(channel_state[0].fs_k_hz as i16) * 1000);
+        / (i32::from(channel_state[0].fs_khz as i16) * 1000);
 
     // Upstream sizes this to `*nSamplesOut`, at most a 20 ms frame at the API rate.
     let mut samples_out2_tmp = [0i16; MAX_FRAME_LENGTH_MS * MAX_API_FS_KHZ as usize];
@@ -550,7 +549,7 @@ pub(crate) fn silk_decode(
     if channel_state[0].prev_signal_type == TYPE_VOICED {
         let mult_tab: [i32; 3] = [6, 4, 3];
         dec_control.prev_pitch_lag =
-            channel_state[0].lag_prev * mult_tab[((channel_state[0].fs_k_hz - 8) >> 2) as usize];
+            channel_state[0].lag_prev * mult_tab[((channel_state[0].fs_khz - 8) >> 2) as usize];
     } else {
         dec_control.prev_pitch_lag = 0;
     }

@@ -34,19 +34,19 @@ pub(crate) fn silk_find_pred_coefs_flp(
     let mut lpc_in_pre: [f32; MAX_NB_SUBFR * MAX_LPC_ORDER + 320] = [0.; 384];
     let mut min_inv_gain: f32;
     _i = 0;
-    while _i < ps_enc.s_cmn.nb_subfr as i32 {
+    while _i < ps_enc.common.nb_subfr as i32 {
         inv_gains[_i as usize] = 1.0f32 / ps_enc_ctrl.gains[_i as usize];
         _i += 1;
     }
-    if i32::from(ps_enc.s_cmn.indices.signal_type) == TYPE_VOICED {
+    if i32::from(ps_enc.common.indices.signal_type) == TYPE_VOICED {
         debug_assert!(
-            ps_enc.s_cmn.ltp_mem_length as i32 - ps_enc.s_cmn.predict_lpcorder
+            ps_enc.common.ltp_mem_length as i32 - ps_enc.common.predict_lpc_order
                 >= ps_enc_ctrl.pitch_l[0_usize] + 5 / 2
         );
-        let nb_subfr = ps_enc.s_cmn.nb_subfr;
-        let subfr_length = ps_enc.s_cmn.subfr_length;
+        let nb_subfr = ps_enc.common.nb_subfr;
+        let subfr_length = ps_enc.common.subfr_length;
 
-        let r_ptr = ps_enc.s_cmn.ltp_mem_length;
+        let r_ptr = ps_enc.common.ltp_mem_length;
         // res_pitch is passed already offset to start at -ltp_mem_length
         find_ltp(
             &mut xxltp,
@@ -55,26 +55,26 @@ pub(crate) fn silk_find_pred_coefs_flp(
             r_ptr,
             &ps_enc_ctrl.pitch_l[..nb_subfr],
             subfr_length,
-            ps_enc.s_cmn.arch,
+            ps_enc.common.arch,
         );
         quant_ltp_gains_f32(
             &mut ps_enc_ctrl.ltp_coef,
-            &mut ps_enc.s_cmn.indices.ltpindex,
-            &mut ps_enc.s_cmn.indices.perindex,
-            &mut ps_enc.s_cmn.sum_log_gain_q7,
+            &mut ps_enc.common.indices.ltp_index,
+            &mut ps_enc.common.indices.per_index,
+            &mut ps_enc.common.sum_log_gain_q7,
             &mut ps_enc_ctrl.lt_pred_cod_gain,
             &xxltp,
             &x_xltp,
-            ps_enc.s_cmn.subfr_length as i32,
-            ps_enc.s_cmn.nb_subfr as i32,
-            ps_enc.s_cmn.arch,
+            ps_enc.common.subfr_length as i32,
+            ps_enc.common.nb_subfr as i32,
+            ps_enc.common.arch,
         );
         silk_ltp_scale_ctrl_flp(ps_enc, ps_enc_ctrl, cond_coding);
         {
-            let ltp_mem = ps_enc.s_cmn.ltp_mem_length;
-            let pred_order = ps_enc.s_cmn.predict_lpcorder as usize;
-            let nb = ps_enc.s_cmn.nb_subfr;
-            let subfr_len = ps_enc.s_cmn.subfr_length;
+            let ltp_mem = ps_enc.common.ltp_mem_length;
+            let pred_order = ps_enc.common.predict_lpc_order as usize;
+            let nb = ps_enc.common.nb_subfr;
+            let subfr_len = ps_enc.common.subfr_length;
             // x starts at -ltp_mem_length, total_len = ltp_mem + nb * subfr_len
             let x_offset = ltp_mem - pred_order;
             ltp_analysis_filter(
@@ -90,15 +90,15 @@ pub(crate) fn silk_find_pred_coefs_flp(
             );
         }
     } else {
-        let ltp_mem = ps_enc.s_cmn.ltp_mem_length;
-        let pred_order = ps_enc.s_cmn.predict_lpcorder as usize;
-        let subfr_len = ps_enc.s_cmn.subfr_length;
+        let ltp_mem = ps_enc.common.ltp_mem_length;
+        let pred_order = ps_enc.common.predict_lpc_order as usize;
+        let subfr_len = ps_enc.common.subfr_length;
         let copy_len = subfr_len + pred_order;
         // x starts at offset 0 of x_buf; frame data starts at ltp_mem.
         // Each subframe needs pred_order samples before it, so base = ltp_mem - pred_order.
         let x_base = ltp_mem - pred_order;
         _i = 0;
-        while _i < ps_enc.s_cmn.nb_subfr as i32 {
+        while _i < ps_enc.common.nb_subfr as i32 {
             let x_off = x_base + _i as usize * subfr_len;
             let pre_off = _i as usize * copy_len;
             scale_copy_vector(
@@ -109,20 +109,20 @@ pub(crate) fn silk_find_pred_coefs_flp(
             );
             _i += 1;
         }
-        (&mut ps_enc_ctrl.ltp_coef)[..(ps_enc.s_cmn.nb_subfr * 5)].fill(0.0);
+        (&mut ps_enc_ctrl.ltp_coef)[..(ps_enc.common.nb_subfr * 5)].fill(0.0);
         ps_enc_ctrl.lt_pred_cod_gain = 0.0f32;
-        ps_enc.s_cmn.sum_log_gain_q7 = 0;
+        ps_enc.common.sum_log_gain_q7 = 0;
     }
-    if ps_enc.s_cmn.first_frame_after_reset != 0 {
+    if ps_enc.common.first_frame_after_reset != 0 {
         min_inv_gain = 1.0f32 / MAX_PREDICTION_POWER_GAIN_AFTER_RESET;
     } else {
         min_inv_gain = exp2(ps_enc_ctrl.lt_pred_cod_gain / 3.0) / MAX_PREDICTION_POWER_GAIN;
         min_inv_gain /= 0.25f32 + 0.75f32 * ps_enc_ctrl.coding_quality;
     }
-    silk_find_lpc_flp(&mut ps_enc.s_cmn, &mut nlsf_q15, &lpc_in_pre, min_inv_gain);
-    let prev_nlsfq_q15 = ps_enc.s_cmn.prev_nlsfq_q15;
+    silk_find_lpc_flp(&mut ps_enc.common, &mut nlsf_q15, &lpc_in_pre, min_inv_gain);
+    let prev_nlsfq_q15 = ps_enc.common.prev_nlsfq_q15;
     silk_process_nlsfs_flp(
-        &mut ps_enc.s_cmn,
+        &mut ps_enc.common,
         &mut ps_enc_ctrl.pred_coef,
         &mut nlsf_q15,
         &prev_nlsfq_q15,
@@ -132,11 +132,11 @@ pub(crate) fn silk_find_pred_coefs_flp(
         &lpc_in_pre,
         &ps_enc_ctrl.pred_coef,
         &ps_enc_ctrl.gains,
-        ps_enc.s_cmn.subfr_length as i32,
-        ps_enc.s_cmn.nb_subfr as i32,
-        ps_enc.s_cmn.predict_lpcorder,
+        ps_enc.common.subfr_length as i32,
+        ps_enc.common.nb_subfr as i32,
+        ps_enc.common.predict_lpc_order,
     );
-    ps_enc.s_cmn.prev_nlsfq_q15.copy_from_slice(&nlsf_q15);
+    ps_enc.common.prev_nlsfq_q15.copy_from_slice(&nlsf_q15);
 }
 
 /// Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP

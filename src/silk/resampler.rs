@@ -200,9 +200,9 @@ pub fn silk_resampler_init(
         i32::from(DELAY_MATRIX_DEC[in_id][out_id])
     };
 
-    let fs_in_k_hz = fs_hz_in / 1000;
-    let fs_out_k_hz = fs_hz_out / 1000;
-    let batch_size = fs_in_k_hz * RESAMPLER_MAX_BATCH_SIZE_MS;
+    let fs_in_khz = fs_hz_in / 1000;
+    let fs_out_khz = fs_hz_out / 1000;
+    let batch_size = fs_in_khz * RESAMPLER_MAX_BATCH_SIZE_MS;
 
     let mut up2x = 0;
     let mode = match fs_hz_out.cmp(&fs_hz_in) {
@@ -285,8 +285,8 @@ pub fn silk_resampler_init(
     let params = ResamplerParams {
         batch_size: batch_size as usize,
         inv_ratio_q16,
-        fs_in_khz: fs_in_k_hz as usize,
-        fs_out_khz: fs_out_k_hz as usize,
+        fs_in_khz: fs_in_khz as usize,
+        fs_out_khz: fs_out_khz as usize,
         input_delay: input_delay as usize,
     };
 

@@ -39,7 +39,7 @@ pub(crate) struct LowPassState {
     pub in_lp_state: [i32; 2],
     pub transition_frame_no: i32,
     pub mode: i32,
-    pub saved_fs_k_hz: i32,
+    pub saved_fs_khz: i32,
 }
 
 /*
@@ -144,14 +144,14 @@ pub(crate) fn silk_lp_variable_cutoff(ps_lp: &mut LowPassState, frame: &mut [i16
 }
 
 /// Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
-pub(crate) fn hp_variable_cutoff(state_fxx: &mut [EncoderState]) {
+pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     let quality_q15: i32;
     let pitch_freq_hz_q16: i32;
     let mut pitch_freq_log_q7: i32;
     let mut delta_freq_q7: i32;
-    let ps_enc_c1: &mut CommonEncoderState = &mut state_fxx[0].s_cmn;
+    let ps_enc_c1: &mut CommonEncoderState = &mut channel_state[0].common;
     if i32::from(ps_enc_c1.prev_signal_type) == TYPE_VOICED {
-        pitch_freq_hz_q16 = (((ps_enc_c1.fs_k_hz * 1000) as u32) << 16) as i32 / ps_enc_c1.prev_lag;
+        pitch_freq_hz_q16 = (((ps_enc_c1.fs_khz * 1000) as u32) << 16) as i32 / ps_enc_c1.prev_lag;
         pitch_freq_log_q7 = lin2log(pitch_freq_hz_q16) - ((16) << 7);
         quality_q15 = ps_enc_c1.input_quality_bands_q15[0_usize];
         pitch_freq_log_q7 = (i64::from(pitch_freq_log_q7)

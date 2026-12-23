@@ -411,7 +411,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     b_q14: &[i16],
     ar_shp_q13: &[i16],
     lag: i32,
-    harm_shape_firpacked_q14: i32,
+    harm_shape_fir_packed_q14: i32,
     tilt_q14: i32,
     lf_shp_q14: i32,
     gain_q16: i32,
@@ -419,8 +419,8 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     offset_q10: i32,
     length: i32,
     subfr: i32,
-    shaping_lpcorder: i32,
-    predict_lpcorder: i32,
+    shaping_lpc_order: i32,
+    predict_lpc_order: i32,
     warping_q16: i32,
     n_states_delayed_decision: i32,
     smpl_buf_idx: &mut i32,
@@ -437,7 +437,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 
     // The raw loads below read a_q12[..8] (a_q12[..16] at order 16), b_q14[..4] and, when voiced,
     // s_ltp_q15 from p0 - 3 to p0 + length - 1; each state's s_lpc_q14 rows reach length + 14.
-    assert!(a_q12.len() >= 8 && a_q12.len() >= predict_lpcorder as usize);
+    assert!(a_q12.len() >= 8 && a_q12.len() >= predict_lpc_order as usize);
     assert!(length >= 0 && length as usize <= MAX_SUB_FRAME_LENGTH);
     if signal_type == TYPE_VOICED {
         let p0 = nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2;
@@ -449,7 +449,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     // Pre-load a_q12 coefficients into SIMD registers
     let a_q12_0123 = _mm_cvtepi16_epi32(loadl_i16x4(a_q12, 0));
     let a_q12_4567 = _mm_cvtepi16_epi32(loadl_i16x4(a_q12, 4));
-    let (a_q12_89_ab, a_q12_cdef) = if predict_lpcorder == 16 {
+    let (a_q12_89_ab, a_q12_cdef) = if predict_lpc_order == 16 {
         (
             _mm_cvtepi16_epi32(loadl_i16x4(a_q12, 8)),
             _mm_cvtepi16_epi32(loadl_i16x4(a_q12, 12)),
@@ -495,11 +495,11 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
                 let t = (i64::from(
                     nsq.s_ltp_shp_q14[shp_lag_idx]
                         .saturating_add(nsq.s_ltp_shp_q14[shp_lag_idx - 2]),
-                ) * i64::from(harm_shape_firpacked_q14 as i16))
+                ) * i64::from(harm_shape_fir_packed_q14 as i16))
                     >> 16;
                 let t2 = (t
                     + ((i64::from(nsq.s_ltp_shp_q14[shp_lag_idx - 1])
-                        * (i64::from(harm_shape_firpacked_q14) >> 16))
+                        * (i64::from(harm_shape_fir_packed_q14) >> 16))
                         >> 16)) as i32;
                 ltp_pred_q14 - ((t2 as u32) << 2) as i32
             };
@@ -510,7 +510,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 
         let n_ar_q11 = apply_shaping_filters(
             &mut ps_del_dec[..n_states],
-            &ar_shp_q13[..shaping_lpcorder as usize],
+            &ar_shp_q13[..shaping_lpc_order as usize],
             warping_q16,
         );
 
@@ -522,7 +522,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             // ---- SIMD LPC prediction ----
             // The 16 LPC states ending at index NSQ_LPC_BUF_LENGTH - 1 + _i.
             let lpc = &ps_dd.s_lpc_q14[_i..NSQ_LPC_BUF_LENGTH + _i];
-            let mut lpc_pred_q14: i32 = predict_lpcorder >> 1;
+            let mut lpc_pred_q14: i32 = predict_lpc_order >> 1;
 
             let mut acc = _mm_setzero_si128();
 
@@ -542,7 +542,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             let a_rot = _mm_shuffle_epi32(a_q12_4567, 0x39);
             acc = _mm_add_epi32(acc, _mm_srli_epi64(_mm_mul_epi32(lpc_rot, a_rot), 16));
 
-            if predict_lpcorder == 16 {
+            if predict_lpc_order == 16 {
                 // Step 3: coefficients 8-11
                 let lpc_vals = loadu_i32x4(lpc, 4);
                 let lpc_rev = _mm_shuffle_epi32(lpc_vals, 0x1B);
@@ -1401,7 +1401,7 @@ fn noise_shape_quantizer_del_dec_avx2(
     b_q14: &[i16],
     ar_shp_q13: &[i16],
     lag: i32,
-    harm_shape_firpacked_q14: i32,
+    harm_shape_fir_packed_q14: i32,
     tilt_q14: i32,
     lf_shp_q14: i32,
     gain_q16: i32,
@@ -1409,8 +1409,8 @@ fn noise_shape_quantizer_del_dec_avx2(
     offset_q10: i32,
     length: i32,
     subfr: i32,
-    shaping_lpcorder: i32,
-    predict_lpcorder: i32,
+    shaping_lpc_order: i32,
+    predict_lpc_order: i32,
     warping_q16: i32,
     mask_del_dec: __m128i,
     smpl_buf_idx: &mut i32,
@@ -1421,7 +1421,7 @@ fn noise_shape_quantizer_del_dec_avx2(
     let gain_q10 = gain_q16 >> 6;
     let warping_q32 = _mm256_set1_epi32(warping_q16 << 16);
     let mut a_q28 = [_mm256_setzero_si256(); NSQ_LPC_BUF_LENGTH];
-    let a_q28 = &mut a_q28[..predict_lpcorder as usize];
+    let a_q28 = &mut a_q28[..predict_lpc_order as usize];
     for (shifted, &a_q12) in a_q28.iter_mut().zip(a_q12.iter().rev()) {
         *shifted = _mm256_set1_epi32(i32::from(a_q12) << 16);
     }
@@ -1465,11 +1465,11 @@ fn noise_shape_quantizer_del_dec_avx2(
                 nsq.s_ltp_shp_q14[shp_lag_ptr_idx - 2],
             );
             // smulwb
-            n = ((i64::from(n) * i64::from(harm_shape_firpacked_q14 as i16)) >> 16) as i32;
+            n = ((i64::from(n) * i64::from(harm_shape_fir_packed_q14 as i16)) >> 16) as i32;
             // silk_SMULWT
             n = (i64::from(n)
                 + ((i64::from(nsq.s_ltp_shp_q14[shp_lag_ptr_idx - 1])
-                    * (i64::from(harm_shape_firpacked_q14) >> 16))
+                    * (i64::from(harm_shape_fir_packed_q14) >> 16))
                     >> 16)) as i32;
             n_ltp_q14 = ltp_pred_q14 - ((n as u32) << 2) as i32; // Q12 -> Q14
             shp_lag_ptr_idx += 1;
@@ -1488,16 +1488,16 @@ fn noise_shape_quantizer_del_dec_avx2(
         let lpc_pred_q14 = _mm_slli_epi32(lpc_pred_q14, 4); // Q10 -> Q14
 
         // Noise shape feedback
-        debug_assert!(shaping_lpcorder > 0);
-        debug_assert!(shaping_lpcorder & 1 == 0);
+        debug_assert!(shaping_lpc_order > 0);
+        debug_assert!(shaping_lpc_order & 1 == 0);
         // Output of lowpass section
         let mut tmp0 = _mm256_add_epi32(
             _mm256_cvtepi32_epi64(ps_del_dec.diff_q14),
             mm256_smulwb_epi64(ps_del_dec.s_ar2_q14[0], warping_q32),
         );
         // The products are summed in the high halves of the lanes
-        let mut n_ar_q11 = _mm256_set1_epi32(shaping_lpcorder >> 1);
-        for j in 0..shaping_lpcorder as usize - 1 {
+        let mut n_ar_q11 = _mm256_set1_epi32(shaping_lpc_order >> 1);
+        for j in 0..shaping_lpc_order as usize - 1 {
             let tmp1 = ps_del_dec.s_ar2_q14[j];
             ps_del_dec.s_ar2_q14[j] = tmp0;
             n_ar_q11 = _mm256_add_epi32(n_ar_q11, _mm256_mul_epi32(tmp0, ar_shp_q29[j]));
@@ -1509,10 +1509,10 @@ fn noise_shape_quantizer_del_dec_avx2(
                 ),
             );
         }
-        ps_del_dec.s_ar2_q14[shaping_lpcorder as usize - 1] = tmp0;
+        ps_del_dec.s_ar2_q14[shaping_lpc_order as usize - 1] = tmp0;
         n_ar_q11 = _mm256_add_epi32(
             n_ar_q11,
-            _mm256_mul_epi32(tmp0, ar_shp_q29[shaping_lpcorder as usize - 1]),
+            _mm256_mul_epi32(tmp0, ar_shp_q29[shaping_lpc_order as usize - 1]),
         );
 
         let mut n_ar_q14 = cvtepi64_epi32_high(n_ar_q11);
@@ -1843,7 +1843,7 @@ pub(crate) fn nsq_del_dec_avx2(
     x16: &[i16],
     pulses: &mut [i8],
     pred_coef_q12: &[i16],
-    ltpcoef_q14: &[i16],
+    ltp_coef_q14: &[i16],
     ar_q13: &[i16],
     harm_shape_gain_q14: &[i32],
     tilt_q14: &[i32],
@@ -1906,7 +1906,7 @@ pub(crate) fn nsq_del_dec_avx2(
         decision_delay = decision_delay.min(lag - LTP_ORDER as i32 / 2 - 1);
     }
 
-    let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsfinterp_coef_q2) == 4 {
+    let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsf_interp_coef_q2) == 4 {
         0
     } else {
         1
@@ -1928,16 +1928,16 @@ pub(crate) fn nsq_del_dec_avx2(
 
     for k in 0..ps_enc_c.nb_subfr {
         let a_q12_off = ((k >> 1) | ((1 - lsf_interpolation_flag) as usize)) * MAX_LPC_ORDER;
-        let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpcorder as usize];
+        let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order as usize];
         let b_q14_off = k * LTP_ORDER;
-        let b_q14 = &ltpcoef_q14[b_q14_off..b_q14_off + LTP_ORDER];
+        let b_q14 = &ltp_coef_q14[b_q14_off..b_q14_off + LTP_ORDER];
         let ar_shp_off = k * MAX_SHAPE_LPC_ORDER as usize;
-        let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpcorder as usize];
+        let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order as usize];
 
         // Noise shape parameters
         debug_assert!(harm_shape_gain_q14[k] >= 0);
-        let mut harm_shape_firpacked_q14: i32 = harm_shape_gain_q14[k] >> 2;
-        harm_shape_firpacked_q14 |= (((harm_shape_gain_q14[k] >> 1) as u32) << 16) as i32;
+        let mut harm_shape_fir_packed_q14: i32 = harm_shape_gain_q14[k] >> 2;
+        harm_shape_fir_packed_q14 |= (((harm_shape_gain_q14[k] >> 1) as u32) << 16) as i32;
 
         nsq.rewhite_flag = 0;
         if i32::from(ps_indices.signal_type) == TYPE_VOICED {
@@ -1987,7 +1987,7 @@ pub(crate) fn nsq_del_dec_avx2(
 
                 // Rewhiten with new a coefs
                 let start_idx =
-                    ltp_mem_len as i32 - lag - ps_enc_c.predict_lpcorder - LTP_ORDER as i32 / 2;
+                    ltp_mem_len as i32 - lag - ps_enc_c.predict_lpc_order - LTP_ORDER as i32 / 2;
                 debug_assert!(start_idx > 0);
 
                 lpc_analysis_filter_avx2(
@@ -1995,7 +1995,7 @@ pub(crate) fn nsq_del_dec_avx2(
                     &nsq.xq[(start_idx + k as i32 * subfr_len as i32) as usize..],
                     a_q12,
                     ltp_mem_len as i32 - start_idx,
-                    ps_enc_c.predict_lpcorder,
+                    ps_enc_c.predict_lpc_order,
                 );
 
                 nsq.s_ltp_buf_idx = ltp_mem_len as i32;
@@ -2036,7 +2036,7 @@ pub(crate) fn nsq_del_dec_avx2(
             b_q14,
             ar_shp_q13,
             lag,
-            harm_shape_firpacked_q14,
+            harm_shape_fir_packed_q14,
             tilt_q14[k],
             lf_shp_q14[k],
             gains_q16[k],
@@ -2044,8 +2044,8 @@ pub(crate) fn nsq_del_dec_avx2(
             offset_q10,
             subfr_len as i32,
             fresh_subfr,
-            ps_enc_c.shaping_lpcorder,
-            ps_enc_c.predict_lpcorder,
+            ps_enc_c.shaping_lpc_order,
+            ps_enc_c.predict_lpc_order,
             ps_enc_c.warping_q16,
             mask_del_dec,
             &mut smpl_buf_idx,

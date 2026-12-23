@@ -1479,7 +1479,7 @@ pub(crate) fn nsq_del_dec_neon(
     x16: &[i16],
     pulses: &mut [i8],
     pred_coef_q12: &[i16],
-    ltpcoef_q14: &[i16],
+    ltp_coef_q14: &[i16],
     ar_q13: &[i16],
     harm_shape_gain_q14: &[i32],
     tilt_q14: &[i32],
@@ -1534,7 +1534,7 @@ pub(crate) fn nsq_del_dec_neon(
         ddly = ddly.min(lag - LTP_ORDER as i32 / 2 - 1);
     }
 
-    let lsf_interp: i32 = if i32::from(ps_indices.nlsfinterp_coef_q2) == 4 {
+    let lsf_interp: i32 = if i32::from(ps_indices.nlsf_interp_coef_q2) == 4 {
         0
     } else {
         1
@@ -1557,9 +1557,9 @@ pub(crate) fn nsq_del_dec_neon(
 
     for k in 0..ps_enc_c.nb_subfr as i32 {
         let a_off = (((k >> 1) | (1 - lsf_interp)) * MAX_LPC_ORDER as i32) as usize;
-        let a_q12 = &pred_coef_q12[a_off..a_off + ps_enc_c.predict_lpcorder as usize];
+        let a_q12 = &pred_coef_q12[a_off..a_off + ps_enc_c.predict_lpc_order as usize];
         let b_off = (k * LTP_ORDER as i32) as usize;
-        let b_q14 = &ltpcoef_q14[b_off..b_off + LTP_ORDER];
+        let b_q14 = &ltp_coef_q14[b_off..b_off + LTP_ORDER];
         let ar_off = (k * MAX_SHAPE_LPC_ORDER) as usize;
         // The NEON quantizer pre-shifts all MAX_SHAPE_LPC_ORDER coefficients of the row and uses
         // the first shaping_lpcorder of them.
@@ -1603,7 +1603,7 @@ pub(crate) fn nsq_del_dec_neon(
                 }
 
                 let start_idx =
-                    ltp_mem_len as i32 - lag - ps_enc_c.predict_lpcorder - LTP_ORDER as i32 / 2;
+                    ltp_mem_len as i32 - lag - ps_enc_c.predict_lpc_order - LTP_ORDER as i32 / 2;
                 debug_assert!(start_idx > 0);
                 lpc_analysis_filter(
                     &mut s_ltp[start_idx as usize..ltp_mem_len],
@@ -1657,8 +1657,8 @@ pub(crate) fn nsq_del_dec_neon(
             offset_q10,
             subfr_len as i32,
             fresh_subfr,
-            ps_enc_c.shaping_lpcorder,
-            ps_enc_c.predict_lpcorder,
+            ps_enc_c.shaping_lpc_order,
+            ps_enc_c.predict_lpc_order,
             ps_enc_c.warping_q16,
             n_states,
             &mut smpl_buf_idx,

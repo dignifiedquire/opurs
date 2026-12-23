@@ -91,15 +91,10 @@ pub(crate) const NB_CBK_SEARCHS_STAGE3: [i8; PE_MAX_COMPLEX + 1] = [
 /// nb_subfr       I   number of sub frames
 /// ```
 /// Upstream C: silk/decode_pitch.c:silk_decode_pitch
-pub(crate) fn decode_pitch(
-    lag_index: i16,
-    contour_index: i8,
-    pitch_lags: &mut [i32],
-    fs_k_hz: i32,
-) {
+pub(crate) fn decode_pitch(lag_index: i16, contour_index: i8, pitch_lags: &mut [i32], fs_khz: i32) {
     let nb_subfr = pitch_lags.len();
 
-    let (lag_cb_flat, ncols): (&[i8], usize) = if fs_k_hz == 8 {
+    let (lag_cb_flat, ncols): (&[i8], usize) = if fs_khz == 8 {
         if nb_subfr == PE_MAX_NB_SUBFR {
             (&CB_LAGS_STAGE2, PE_NB_CBKS_STAGE2_EXT)
         } else {
@@ -113,8 +108,8 @@ pub(crate) fn decode_pitch(
         (&CB_LAGS_STAGE3_10_MS, PE_NB_CBKS_STAGE3_10MS)
     };
 
-    let min_lag = PE_MIN_LAG_MS * i32::from(fs_k_hz as i16);
-    let max_lag = PE_MAX_LAG_MS * i32::from(fs_k_hz as i16);
+    let min_lag = PE_MIN_LAG_MS * i32::from(fs_khz as i16);
+    let max_lag = PE_MAX_LAG_MS * i32::from(fs_khz as i16);
     let lag = min_lag + i32::from(lag_index);
 
     for (k, out_lag) in pitch_lags.iter_mut().enumerate() {

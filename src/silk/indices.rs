@@ -49,14 +49,14 @@ const NLSF_EXT_ICDF: [u8; 7] = [100, 40, 16, 7, 3, 1, 0];
 #[repr(C)]
 pub struct SideInfoIndices {
     pub gains_indices: [i8; 4],
-    pub ltpindex: [i8; 4],
-    pub nlsfindices: [i8; 17],
+    pub ltp_index: [i8; 4],
+    pub nlsf_indices: [i8; 17],
     pub lag_index: i16,
     pub contour_index: i8,
     pub signal_type: i8,
     pub quant_offset_type: i8,
-    pub nlsfinterp_coef_q2: i8,
-    pub perindex: i8,
+    pub nlsf_interp_coef_q2: i8,
+    pub per_index: i8,
     pub ltp_scale_index: i8,
     pub seed: i8,
 }
@@ -123,53 +123,53 @@ pub(crate) fn silk_encode_indices(
     }
     ec_enc_icdf(
         ps_range_enc,
-        i32::from(ps_indices.nlsfindices[0_usize]),
-        &ps_enc_c.ps_nlsf_cb.cb1_i_cdf[((i32::from(ps_indices.signal_type) >> 1)
-            * i32::from(ps_enc_c.ps_nlsf_cb.n_vectors))
+        i32::from(ps_indices.nlsf_indices[0_usize]),
+        &ps_enc_c.nlsf_codebook.cb1_icdf[((i32::from(ps_indices.signal_type) >> 1)
+            * i32::from(ps_enc_c.nlsf_codebook.n_vectors))
             as usize..],
         8,
     );
     silk_nlsf_unpack(
         &mut ec_ix,
         &mut pred_q8,
-        ps_enc_c.ps_nlsf_cb,
-        i32::from(ps_indices.nlsfindices[0_usize]),
+        ps_enc_c.nlsf_codebook,
+        i32::from(ps_indices.nlsf_indices[0_usize]),
     );
-    debug_assert!(i32::from(ps_enc_c.ps_nlsf_cb.order) == ps_enc_c.predict_lpcorder);
+    debug_assert!(i32::from(ps_enc_c.nlsf_codebook.order) == ps_enc_c.predict_lpc_order);
     _i = 0;
-    while _i < i32::from(ps_enc_c.ps_nlsf_cb.order) {
-        if i32::from(ps_indices.nlsfindices[(_i + 1) as usize]) >= NLSF_QUANT_MAX_AMPLITUDE {
+    while _i < i32::from(ps_enc_c.nlsf_codebook.order) {
+        if i32::from(ps_indices.nlsf_indices[(_i + 1) as usize]) >= NLSF_QUANT_MAX_AMPLITUDE {
             ec_enc_icdf(
                 ps_range_enc,
                 2 * NLSF_QUANT_MAX_AMPLITUDE,
-                &ps_enc_c.ps_nlsf_cb.ec_i_cdf[ec_ix[_i as usize] as usize..],
+                &ps_enc_c.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
                 8,
             );
             ec_enc_icdf(
                 ps_range_enc,
-                i32::from(ps_indices.nlsfindices[(_i + 1) as usize]) - NLSF_QUANT_MAX_AMPLITUDE,
+                i32::from(ps_indices.nlsf_indices[(_i + 1) as usize]) - NLSF_QUANT_MAX_AMPLITUDE,
                 &NLSF_EXT_ICDF,
                 8,
             );
-        } else if i32::from(ps_indices.nlsfindices[(_i + 1) as usize]) <= -NLSF_QUANT_MAX_AMPLITUDE
+        } else if i32::from(ps_indices.nlsf_indices[(_i + 1) as usize]) <= -NLSF_QUANT_MAX_AMPLITUDE
         {
             ec_enc_icdf(
                 ps_range_enc,
                 0,
-                &ps_enc_c.ps_nlsf_cb.ec_i_cdf[ec_ix[_i as usize] as usize..],
+                &ps_enc_c.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
                 8,
             );
             ec_enc_icdf(
                 ps_range_enc,
-                -i32::from(ps_indices.nlsfindices[(_i + 1) as usize]) - NLSF_QUANT_MAX_AMPLITUDE,
+                -i32::from(ps_indices.nlsf_indices[(_i + 1) as usize]) - NLSF_QUANT_MAX_AMPLITUDE,
                 &NLSF_EXT_ICDF,
                 8,
             );
         } else {
             ec_enc_icdf(
                 ps_range_enc,
-                i32::from(ps_indices.nlsfindices[(_i + 1) as usize]) + NLSF_QUANT_MAX_AMPLITUDE,
-                &ps_enc_c.ps_nlsf_cb.ec_i_cdf[ec_ix[_i as usize] as usize..],
+                i32::from(ps_indices.nlsf_indices[(_i + 1) as usize]) + NLSF_QUANT_MAX_AMPLITUDE,
+                &ps_enc_c.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
                 8,
             );
         }
@@ -178,7 +178,7 @@ pub(crate) fn silk_encode_indices(
     if ps_enc_c.nb_subfr == MAX_NB_SUBFR {
         ec_enc_icdf(
             ps_range_enc,
-            i32::from(ps_indices.nlsfinterp_coef_q2),
+            i32::from(ps_indices.nlsf_interp_coef_q2),
             &NLSF_INTERPOLATION_FACTOR_ICDF,
             8,
         );
@@ -197,14 +197,14 @@ pub(crate) fn silk_encode_indices(
             ec_enc_icdf(ps_range_enc, delta_lag_index, &PITCH_DELTA_ICDF, 8);
         }
         if encode_absolute_lag_index != 0 {
-            let pitch_high_bits: i32 = i32::from(ps_indices.lag_index) / (ps_enc_c.fs_k_hz >> 1);
+            let pitch_high_bits: i32 = i32::from(ps_indices.lag_index) / (ps_enc_c.fs_khz >> 1);
             let pitch_low_bits: i32 = i32::from(ps_indices.lag_index)
-                - i32::from(pitch_high_bits as i16) * i32::from((ps_enc_c.fs_k_hz >> 1) as i16);
+                - i32::from(pitch_high_bits as i16) * i32::from((ps_enc_c.fs_khz >> 1) as i16);
             ec_enc_icdf(ps_range_enc, pitch_high_bits, &PITCH_LAG_ICDF, 8);
             ec_enc_icdf(
                 ps_range_enc,
                 pitch_low_bits,
-                ps_enc_c.pitch_lag_low_bits_i_cdf,
+                ps_enc_c.pitch_lag_low_bits_icdf,
                 8,
             );
         }
@@ -212,12 +212,12 @@ pub(crate) fn silk_encode_indices(
         ec_enc_icdf(
             ps_range_enc,
             i32::from(ps_indices.contour_index),
-            ps_enc_c.pitch_contour_i_cdf,
+            ps_enc_c.pitch_contour_icdf,
             8,
         );
         ec_enc_icdf(
             ps_range_enc,
-            i32::from(ps_indices.perindex),
+            i32::from(ps_indices.per_index),
             &LTP_PER_INDEX_ICDF,
             8,
         );
@@ -225,8 +225,8 @@ pub(crate) fn silk_encode_indices(
         while k < ps_enc_c.nb_subfr as i32 {
             ec_enc_icdf(
                 ps_range_enc,
-                i32::from(ps_indices.ltpindex[k as usize]),
-                LTP_GAIN_ICDF_PTRS[ps_indices.perindex as usize],
+                i32::from(ps_indices.ltp_index[k as usize]),
+                LTP_GAIN_ICDF_PTRS[ps_indices.per_index as usize],
                 8,
             );
             k += 1;
@@ -300,10 +300,10 @@ pub(crate) fn silk_decode_indices(
     /**********************/
     /* Decode LSF Indices */
     /**********************/
-    ps_dec.indices.nlsfindices[0] = ec_dec_icdf(
+    ps_dec.indices.nlsf_indices[0] = ec_dec_icdf(
         ps_range_dec,
-        &ps_dec.ps_nlsf_cb.cb1_i_cdf[((i32::from(ps_dec.indices.signal_type) >> 1)
-            * i32::from(ps_dec.ps_nlsf_cb.n_vectors))
+        &ps_dec.nlsf_codebook.cb1_icdf[((i32::from(ps_dec.indices.signal_type) >> 1)
+            * i32::from(ps_dec.nlsf_codebook.n_vectors))
             as usize..],
         8,
     ) as i8;
@@ -312,18 +312,21 @@ pub(crate) fn silk_decode_indices(
     silk_nlsf_unpack(
         &mut ec_ix,
         &mut [0; 16],
-        ps_dec.ps_nlsf_cb,
-        i32::from(ps_dec.indices.nlsfindices[0]),
+        ps_dec.nlsf_codebook,
+        i32::from(ps_dec.indices.nlsf_indices[0]),
     );
-    debug_assert_eq!(i32::from(ps_dec.ps_nlsf_cb.order), ps_dec.lpc_order as i32);
+    debug_assert_eq!(
+        i32::from(ps_dec.nlsf_codebook.order),
+        ps_dec.lpc_order as i32
+    );
     for (_i, &ec_ix) in ec_ix
         .iter()
         .enumerate()
-        .take(ps_dec.ps_nlsf_cb.order as usize)
+        .take(ps_dec.nlsf_codebook.order as usize)
     {
         let mut ix = ec_dec_icdf(
             ps_range_dec,
-            &ps_dec.ps_nlsf_cb.ec_i_cdf[ec_ix as usize..],
+            &ps_dec.nlsf_codebook.ec_icdf[ec_ix as usize..],
             8,
         );
         if ix == 0 {
@@ -331,15 +334,15 @@ pub(crate) fn silk_decode_indices(
         } else if ix == 2 * NLSF_QUANT_MAX_AMPLITUDE {
             ix += ec_dec_icdf(ps_range_dec, &NLSF_EXT_ICDF, 8);
         }
-        ps_dec.indices.nlsfindices[_i + 1] = (ix - NLSF_QUANT_MAX_AMPLITUDE) as i8;
+        ps_dec.indices.nlsf_indices[_i + 1] = (ix - NLSF_QUANT_MAX_AMPLITUDE) as i8;
     }
 
     /* Decode LSF interpolation factor */
     if ps_dec.nb_subfr == MAX_NB_SUBFR {
-        ps_dec.indices.nlsfinterp_coef_q2 =
+        ps_dec.indices.nlsf_interp_coef_q2 =
             ec_dec_icdf(ps_range_dec, &NLSF_INTERPOLATION_FACTOR_ICDF, 8) as i8;
     } else {
-        ps_dec.indices.nlsfinterp_coef_q2 = 4;
+        ps_dec.indices.nlsf_interp_coef_q2 = 4;
     }
 
     if i32::from(ps_dec.indices.signal_type) == TYPE_VOICED {
@@ -362,26 +365,26 @@ pub(crate) fn silk_decode_indices(
             /* Absolute decoding */
             ps_dec.indices.lag_index =
                 (i32::from(ec_dec_icdf(ps_range_dec, &PITCH_LAG_ICDF, 8) as i16)
-                    * (ps_dec.fs_k_hz >> 1)) as i16;
+                    * (ps_dec.fs_khz >> 1)) as i16;
             ps_dec.indices.lag_index = (i32::from(ps_dec.indices.lag_index)
-                + i32::from(ec_dec_icdf(ps_range_dec, ps_dec.pitch_lag_low_bits_i_cdf, 8) as i16))
+                + i32::from(ec_dec_icdf(ps_range_dec, ps_dec.pitch_lag_low_bits_icdf, 8) as i16))
                 as i16;
         }
         ps_dec.ec_prev_lag_index = ps_dec.indices.lag_index;
 
         /* Get countour index */
         ps_dec.indices.contour_index =
-            ec_dec_icdf(ps_range_dec, ps_dec.pitch_contour_i_cdf, 8) as i8;
+            ec_dec_icdf(ps_range_dec, ps_dec.pitch_contour_icdf, 8) as i8;
 
         /********************/
         /* Decode LTP gains */
         /********************/
-        /* Decode perindex value */
-        ps_dec.indices.perindex = ec_dec_icdf(ps_range_dec, &LTP_PER_INDEX_ICDF, 8) as i8;
+        /* Decode per_index value */
+        ps_dec.indices.per_index = ec_dec_icdf(ps_range_dec, &LTP_PER_INDEX_ICDF, 8) as i8;
         for k in 0..ps_dec.nb_subfr {
-            ps_dec.indices.ltpindex[k] = ec_dec_icdf(
+            ps_dec.indices.ltp_index[k] = ec_dec_icdf(
                 ps_range_dec,
-                LTP_GAIN_ICDF_PTRS[ps_dec.indices.perindex as usize],
+                LTP_GAIN_ICDF_PTRS[ps_dec.indices.per_index as usize],
                 8,
             ) as i8;
         }

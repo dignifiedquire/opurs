@@ -818,12 +818,12 @@ impl Encoder {
             && (self.prev_mode == Some(Mode::SilkOnly) || self.prev_mode == Some(Mode::Hybrid))
         {
             let silk_enc = &self.silk_enc;
-            if silk_enc.state_fxx[0].s_cmn.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX {
+            if silk_enc.channel_state[0].common.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX {
                 return false;
             }
             if self.silk_mode.n_channels_internal == 2
                 && silk_enc.prev_decode_only_middle == 0
-                && silk_enc.state_fxx[1].s_cmn.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX
+                && silk_enc.channel_state[1].common.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX
             {
                 return false;
             }
@@ -1742,7 +1742,7 @@ fn init_silk_after_celt(st: &mut Encoder) {
         reduced_dependency: 0,
         internal_sample_rate: 0,
         allow_bandwidth_switch: 0,
-        in_wbmode_without_variable_lp: 0,
+        in_wb_mode_without_variable_lp: 0,
         stereo_width_q14: 0,
         switch_ready: 0,
         signal_type: 0,
@@ -2285,7 +2285,7 @@ impl Encoder {
             self.bandwidth = bandwidth;
             if !self.first
                 && self.mode != Mode::CeltOnly
-                && self.silk_mode.in_wbmode_without_variable_lp == 0
+                && self.silk_mode.in_wb_mode_without_variable_lp == 0
                 && self.bandwidth as i32 > Bandwidth::Wideband as i32
             {
                 self.bandwidth = Bandwidth::Wideband;
@@ -2645,7 +2645,7 @@ impl Encoder {
         let hp_freq_smth1: i32 = if self.mode == Mode::CeltOnly {
             ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
         } else {
-            self.silk_enc.state_fxx[0].s_cmn.variable_hp_smth1_q15
+            self.silk_enc.channel_state[0].common.variable_hp_smth1_q15
         };
         self.variable_hp_smth2_q15 = (i64::from(self.variable_hp_smth2_q15)
             + ((i64::from(hp_freq_smth1 - self.variable_hp_smth2_q15)

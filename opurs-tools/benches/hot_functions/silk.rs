@@ -158,15 +158,15 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
         frame_length: FRAME_SIZE,
         subfr_length: SUBFRAME_SIZE,
         ltp_mem_length: FRAME_SIZE,
-        predict_lpcorder: LPC_ORDER as i32,
-        shaping_lpcorder: 24,
+        predict_lpc_order: LPC_ORDER as i32,
+        shaping_lpc_order: 24,
         n_states_delayed_decision: 4,
         warping_q16: 15728,
         arch: opus_select_arch(),
     };
     let start_indices = SideInfoIndices {
         signal_type: voiced_frame::SIGNAL_TYPE,
-        nlsfinterp_coef_q2: voiced_frame::NLSF_INTERP_COEF_Q2,
+        nlsf_interp_coef_q2: voiced_frame::NLSF_INTERP_COEF_Q2,
         seed: voiced_frame::SEED,
         ..SideInfoIndices::default()
     };

@@ -31,10 +31,10 @@ pub(crate) struct VadState {
     pub ana_state1: [i32; 2],
     #[debug(skip)]
     pub ana_state2: [i32; 2],
-    pub xnrg_subfr: [i32; 4],
+    pub x_nrg_subfr: [i32; 4],
     pub nrg_ratio_smth_q8: [i32; 4],
     #[debug(skip)]
-    pub hpstate: i16,
+    pub hp_state: i16,
     pub nl: [i32; 4],
     pub inv_nl: [i32; 4],
     pub noise_level_bias: [i32; 4],
@@ -100,7 +100,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut CommonEncoderState, p_in: &[i16]
     let mut nrg_to_noise_ratio_q8: [i32; 4] = [0; 4];
     let mut speech_nrg: i32;
     let mut x_offset: [i32; 4] = [0; 4];
-    let ps_silk_vad: &mut VadState = &mut ps_enc_c.s_vad;
+    let ps_silk_vad: &mut VadState = &mut ps_enc_c.vad;
     debug_assert!(5 * 4 * 16 >= ps_enc_c.frame_length);
     debug_assert!(ps_enc_c.frame_length <= 512);
     debug_assert!(ps_enc_c.frame_length == 8 * (ps_enc_c.frame_length >> 3));
@@ -167,14 +167,14 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut CommonEncoderState, p_in: &[i16]
         x[_i as usize] = (i32::from(x[_i as usize]) - i32::from(x[(_i - 1) as usize])) as i16;
         _i -= 1;
     }
-    x[0] = (i32::from(x[0]) - i32::from(ps_silk_vad.hpstate)) as i16;
-    ps_silk_vad.hpstate = hpstate_tmp;
+    x[0] = (i32::from(x[0]) - i32::from(ps_silk_vad.hp_state)) as i16;
+    ps_silk_vad.hp_state = hpstate_tmp;
     b = 0;
     while b < VAD_N_BANDS {
         decimated_framelength = ps_enc_c.frame_length as i32 >> (4 - b).min(4 - 1);
         dec_subframe_length = decimated_framelength >> 2;
         dec_subframe_offset = 0;
-        xnrg[b as usize] = ps_silk_vad.xnrg_subfr[b as usize];
+        xnrg[b as usize] = ps_silk_vad.x_nrg_subfr[b as usize];
         s = 0;
         while s < VAD_INTERNAL_SUBFRAMES {
             {
@@ -205,7 +205,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut CommonEncoderState, p_in: &[i16]
             dec_subframe_offset += dec_subframe_length;
             s += 1;
         }
-        ps_silk_vad.xnrg_subfr[b as usize] = sum_squared;
+        ps_silk_vad.x_nrg_subfr[b as usize] = sum_squared;
         b += 1;
     }
     silk_vad_get_noise_levels(&xnrg, ps_silk_vad);
@@ -238,9 +238,9 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut CommonEncoderState, p_in: &[i16]
         b += 1;
     }
     sum_squared /= 4;
-    let p_snr_d_b_q7: i32 = i32::from((3 * sqrt_approx(sum_squared)) as i16);
+    let p_snr_db_q7: i32 = i32::from((3 * sqrt_approx(sum_squared)) as i16);
     sa_q15 =
-        sigm_q15(((45000 * i64::from(p_snr_d_b_q7 as i16)) >> 16) as i32 - VAD_NEGATIVE_OFFSET_Q5);
+        sigm_q15(((45000 * i64::from(p_snr_db_q7 as i16)) >> 16) as i32 - VAD_NEGATIVE_OFFSET_Q5);
     ps_enc_c.input_tilt_q15 = (((sigm_q15(input_tilt) - 16384) as u32) << 1) as i32;
     speech_nrg = 0;
     b = 0;
@@ -248,7 +248,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut CommonEncoderState, p_in: &[i16]
         speech_nrg += (b + 1) * ((xnrg[b as usize] - ps_silk_vad.nl[b as usize]) >> 4);
         b += 1;
     }
-    if ps_enc_c.frame_length as i32 == 20 * ps_enc_c.fs_k_hz {
+    if ps_enc_c.frame_length as i32 == 20 * ps_enc_c.fs_khz {
         speech_nrg >>= 1;
     }
     if speech_nrg <= 0 {
@@ -262,7 +262,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut CommonEncoderState, p_in: &[i16]
     smooth_coef_q16 = ((4096
         * i64::from(((i64::from(sa_q15) * i64::from(sa_q15 as i16)) >> 16) as i32 as i16))
         >> 16) as i32;
-    if ps_enc_c.frame_length as i32 == 10 * ps_enc_c.fs_k_hz {
+    if ps_enc_c.frame_length as i32 == 10 * ps_enc_c.fs_khz {
         smooth_coef_q16 >>= 1;
     }
     b = 0;

@@ -139,7 +139,7 @@ pub(crate) fn quant_ltp_gains(
     cbk_index: &mut [i8],
     periodicity_index: &mut i8,
     sum_log_gain_q7: &mut i32,
-    pred_gain_d_b_q7: &mut i32,
+    pred_gain_db_q7: &mut i32,
     xx_q17: &[i32],
     x_x_q17: &[i32],
     subfr_len: i32,
@@ -269,7 +269,7 @@ pub(crate) fn quant_ltp_gains(
         res_nrg_q15 >>= 2;
     }
     *sum_log_gain_q7 = best_sum_log_gain_q7;
-    *pred_gain_d_b_q7 = i32::from(-3_i16) * i32::from((lin2log(res_nrg_q15) - ((15) << 7)) as i16);
+    *pred_gain_db_q7 = i32::from(-3_i16) * i32::from((lin2log(res_nrg_q15) - ((15) << 7)) as i16);
 }
 
 #[derive(derive_more::Debug)]

@@ -26,7 +26,7 @@ pub(crate) struct ComfortNoiseState {
     pub cng_synth_state: [i32; MAX_LPC_ORDER],
     pub cng_smth_gain_q16: i32,
     pub rand_seed: i32,
-    pub fs_k_hz: i32,
+    pub fs_khz: i32,
 }
 
 impl Default for ComfortNoiseState {
@@ -37,7 +37,7 @@ impl Default for ComfortNoiseState {
             cng_synth_state: [0; 16],
             cng_smth_gain_q16: 0,
             rand_seed: 0,
-            fs_k_hz: 0,
+            fs_khz: 0,
         }
     }
 }
@@ -77,10 +77,10 @@ pub(crate) fn silk_cng_reset(ps_dec: &mut DecoderState) {
     let mut nlsf_acc_q15 = 0;
     for _i in 0..ps_dec.lpc_order {
         nlsf_acc_q15 += nlsf_step_q15;
-        ps_dec.s_cng.cng_smth_nlsf_q15[_i] = nlsf_acc_q15 as i16;
+        ps_dec.cng.cng_smth_nlsf_q15[_i] = nlsf_acc_q15 as i16;
     }
-    ps_dec.s_cng.cng_smth_gain_q16 = 0;
-    ps_dec.s_cng.rand_seed = 3176576;
+    ps_dec.cng.cng_smth_gain_q16 = 0;
+    ps_dec.cng.rand_seed = 3176576;
 }
 
 /// Updates CNG estimate, and applies the CNG when packet was lost
@@ -98,13 +98,13 @@ pub(crate) fn silk_cng(
     ps_dec_ctrl: &mut DecoderFrameParams,
     frame: &mut [i16],
 ) {
-    if ps_dec.fs_k_hz != ps_dec.s_cng.fs_k_hz {
+    if ps_dec.fs_khz != ps_dec.cng.fs_khz {
         /* Reset state */
         silk_cng_reset(ps_dec);
 
-        ps_dec.s_cng.fs_k_hz = ps_dec.fs_k_hz;
+        ps_dec.cng.fs_khz = ps_dec.fs_khz;
     }
-    let ps_cng: &mut ComfortNoiseState = &mut ps_dec.s_cng;
+    let ps_cng: &mut ComfortNoiseState = &mut ps_dec.cng;
     if ps_dec.loss_cnt == 0 && ps_dec.prev_signal_type == TYPE_NO_VOICE_ACTIVITY {
         /* Update CNG parameters */
 
@@ -154,8 +154,8 @@ pub(crate) fn silk_cng(
 
         /* Generate CNG excitation */
         let mut gain_q16 = smulww(
-            i32::from(ps_dec.s_plc.rand_scale_q14),
-            ps_dec.s_plc.prev_gain_q16[1],
+            i32::from(ps_dec.plc.rand_scale_q14),
+            ps_dec.plc.prev_gain_q16[1],
         );
         if gain_q16 >= (1 << 21) || ps_cng.cng_smth_gain_q16 > (1 << 23) {
             gain_q16 = smultt(gain_q16, gain_q16);

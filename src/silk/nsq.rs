@@ -17,15 +17,15 @@ use crate::{
 
 /// Read-only config fields needed by the NSQ quantization pipeline.
 /// Extracted from `CommonEncoderState` to avoid borrow conflicts when
-/// the caller also needs mutable access to `indices`, `s_nsq`, and `pulses`.
+/// the caller also needs mutable access to `indices`, `nsq`, and `pulses`.
 #[derive(Copy, Clone, Debug)]
 pub struct NsqConfig {
     pub nb_subfr: usize,
     pub frame_length: usize,
     pub subfr_length: usize,
     pub ltp_mem_length: usize,
-    pub predict_lpcorder: i32,
-    pub shaping_lpcorder: i32,
+    pub predict_lpc_order: i32,
+    pub shaping_lpc_order: i32,
     pub n_states_delayed_decision: i32,
     pub warping_q16: i32,
     pub arch: Arch,
@@ -220,7 +220,7 @@ pub(crate) fn silk_nsq(
     x16: &[i16],
     pulses: &mut [i8],
     pred_coef_q12: &[i16],
-    ltpcoef_q14: &[i16],
+    ltp_coef_q14: &[i16],
     ar_q13: &[i16],
     harm_shape_gain_q14: &[i32],
     tilt_q14: &[i32],
@@ -232,7 +232,7 @@ pub(crate) fn silk_nsq(
 ) {
     let mut lag: i32;
     let mut start_idx: i32;
-    let mut harm_shape_firpacked_q14: i32;
+    let mut harm_shape_fir_packed_q14: i32;
 
     nsq.rand_seed = i32::from(ps_indices.seed);
     lag = nsq.lag_prev;
@@ -241,7 +241,7 @@ pub(crate) fn silk_nsq(
             [ps_indices.quant_offset_type as usize],
     );
 
-    let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsfinterp_coef_q2) == 4 {
+    let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsf_interp_coef_q2) == 4 {
         0
     } else {
         1
@@ -268,21 +268,21 @@ pub(crate) fn silk_nsq(
 
     for k in 0..ps_enc_c.nb_subfr as i32 {
         let a_q12_off = (((k >> 1) | (1 - lsf_interpolation_flag)) * MAX_LPC_ORDER as i32) as usize;
-        let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpcorder as usize];
+        let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order as usize];
         let b_q14_off = (k * LTP_ORDER as i32) as usize;
-        let b_q14 = &ltpcoef_q14[b_q14_off..b_q14_off + LTP_ORDER];
+        let b_q14 = &ltp_coef_q14[b_q14_off..b_q14_off + LTP_ORDER];
         let ar_shp_off = (k * MAX_SHAPE_LPC_ORDER) as usize;
-        let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpcorder as usize];
+        let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order as usize];
 
-        harm_shape_firpacked_q14 = harm_shape_gain_q14[k as usize] >> 2;
-        harm_shape_firpacked_q14 |= (((harm_shape_gain_q14[k as usize] >> 1) as u32) << 16) as i32;
+        harm_shape_fir_packed_q14 = harm_shape_gain_q14[k as usize] >> 2;
+        harm_shape_fir_packed_q14 |= (((harm_shape_gain_q14[k as usize] >> 1) as u32) << 16) as i32;
 
         nsq.rewhite_flag = 0;
         if i32::from(ps_indices.signal_type) == TYPE_VOICED {
             lag = pitch_l[k as usize];
             if k & (3 - ((lsf_interpolation_flag as u32) << 1) as i32) == 0 {
                 start_idx =
-                    ltp_mem_len as i32 - lag - ps_enc_c.predict_lpcorder - LTP_ORDER as i32 / 2;
+                    ltp_mem_len as i32 - lag - ps_enc_c.predict_lpc_order - LTP_ORDER as i32 / 2;
                 debug_assert!(start_idx > 0);
                 lpc_analysis_filter(
                     &mut s_ltp[start_idx as usize..ltp_mem_len],
@@ -318,15 +318,15 @@ pub(crate) fn silk_nsq(
             b_q14,
             ar_shp_q13,
             lag,
-            harm_shape_firpacked_q14,
+            harm_shape_fir_packed_q14,
             tilt_q14[k as usize],
             lf_shp_q14[k as usize],
             gains_q16[k as usize],
             lambda_q10,
             offset_q10,
             subfr_len as i32,
-            ps_enc_c.shaping_lpcorder,
-            ps_enc_c.predict_lpcorder,
+            ps_enc_c.shaping_lpc_order,
+            ps_enc_c.predict_lpc_order,
             ps_enc_c.arch,
         );
         x16_off += subfr_len;
@@ -356,15 +356,15 @@ fn silk_noise_shape_quantizer(
     b_q14: &[i16],
     ar_shp_q13: &[i16],
     lag: i32,
-    harm_shape_firpacked_q14: i32,
+    harm_shape_fir_packed_q14: i32,
     tilt_q14: i32,
     lf_shp_q14: i32,
     gain_q16: i32,
     lambda_q10: i32,
     offset_q10: i32,
     length: i32,
-    shaping_lpcorder: i32,
-    predict_lpcorder: i32,
+    shaping_lpc_order: i32,
+    predict_lpc_order: i32,
     _arch: Arch,
 ) {
     let mut ltp_pred_q13: i32;
@@ -414,7 +414,7 @@ fn silk_noise_shape_quantizer(
         lpc_pred_q10 = noise_shape_quantizer_short_prediction(
             &nsq.s_lpc_q14[..lpc_idx + 1],
             a_q12,
-            predict_lpcorder,
+            predict_lpc_order,
             _arch,
         );
 
@@ -442,12 +442,12 @@ fn silk_noise_shape_quantizer(
         }
 
         // Noise shape feedback
-        debug_assert!(shaping_lpcorder & 1 == 0);
+        debug_assert!(shaping_lpc_order & 1 == 0);
         n_ar_q12 = nsq_noise_shape_feedback_loop(
             nsq.s_diff_shp_q14,
             &mut nsq.s_ar2_q14,
             ar_shp_q13,
-            shaping_lpcorder,
+            shaping_lpc_order,
             _arch,
         );
 
@@ -469,11 +469,11 @@ fn silk_noise_shape_quantizer(
         if lag > 0 {
             n_ltp_q13 = ((i64::from(
                 nsq.s_ltp_shp_q14[shp_lag_idx].saturating_add(nsq.s_ltp_shp_q14[shp_lag_idx - 2]),
-            ) * i64::from(harm_shape_firpacked_q14 as i16))
+            ) * i64::from(harm_shape_fir_packed_q14 as i16))
                 >> 16) as i32;
             n_ltp_q13 = (i64::from(n_ltp_q13)
                 + ((i64::from(nsq.s_ltp_shp_q14[shp_lag_idx - 1])
-                    * (i64::from(harm_shape_firpacked_q14) >> 16))
+                    * (i64::from(harm_shape_fir_packed_q14) >> 16))
                     >> 16)) as i32;
             n_ltp_q13 = ((n_ltp_q13 as u32) << 1) as i32;
             shp_lag_idx += 1;

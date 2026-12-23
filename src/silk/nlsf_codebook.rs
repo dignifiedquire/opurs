@@ -43,13 +43,13 @@ pub(crate) struct NlsfCodebook {
     #[debug(skip)]
     pub cb1_wght_q9: &'static [i16],
     #[debug(skip)]
-    pub cb1_i_cdf: &'static [u8; 64],
+    pub cb1_icdf: &'static [u8; 64],
     #[debug(skip)]
     pub pred_q8: &'static [u8],
     #[debug(skip)]
     pub ec_sel: &'static [u8],
     #[debug(skip)]
-    pub ec_i_cdf: &'static [u8; 72],
+    pub ec_icdf: &'static [u8; 72],
     #[debug(skip)]
     pub ec_rates_q5: &'static [u8; 72],
     #[debug(skip)]
@@ -58,9 +58,9 @@ pub(crate) struct NlsfCodebook {
 
 /// Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
 pub(crate) fn silk_nlsf_encode(
-    nlsfindices: &mut [i8],
+    nlsf_indices: &mut [i8],
     p_nlsf_q15: &mut [i16],
-    ps_nlsf_cb: &NlsfCodebook,
+    nlsf_codebook: &NlsfCodebook,
     p_w_q2: &[i16],
     nlsf_mu_q20: i32,
     n_survivors: i32,
@@ -79,10 +79,10 @@ pub(crate) fn silk_nlsf_encode(
     let mut w_adj_q5: [i16; 16] = [0; 16];
     let mut pred_q8: [u8; 16] = [0; 16];
     let mut ec_ix: [i16; 16] = [0; 16];
-    let order = ps_nlsf_cb.order as usize;
+    let order = nlsf_codebook.order as usize;
     assert!((0..=2).contains(&signal_type));
-    nlsf_stabilize(&mut p_nlsf_q15[..order], ps_nlsf_cb.delta_min_q15);
-    let vla = ps_nlsf_cb.n_vectors as usize;
+    nlsf_stabilize(&mut p_nlsf_q15[..order], nlsf_codebook.delta_min_q15);
+    let vla = nlsf_codebook.n_vectors as usize;
     // n_vectors max: 32; n_survivors max: 16
     const MAX_VECTORS: usize = 32;
     const MAX_SURVIVORS: usize = 16;
@@ -92,16 +92,16 @@ pub(crate) fn silk_nlsf_encode(
     nlsf_vq(
         &mut err_q24,
         &p_nlsf_q15[..order],
-        ps_nlsf_cb.cb1_nlsf_q8,
-        ps_nlsf_cb.cb1_wght_q9,
-        ps_nlsf_cb.n_vectors as usize,
+        nlsf_codebook.cb1_nlsf_q8,
+        nlsf_codebook.cb1_wght_q9,
+        nlsf_codebook.n_vectors as usize,
         order,
     );
     let mut temp_indices1 = [0i32; MAX_SURVIVORS];
     insertion_sort_increasing(
         &mut err_q24,
         &mut temp_indices1,
-        i32::from(ps_nlsf_cb.n_vectors),
+        i32::from(nlsf_codebook.n_vectors),
         n_survivors,
     );
     let mut rd_q25 = [0i32; MAX_SURVIVORS];
@@ -109,10 +109,12 @@ pub(crate) fn silk_nlsf_encode(
     s = 0;
     while s < n_survivors {
         ind1 = temp_indices1[s as usize];
-        let p_cb_element = &ps_nlsf_cb.cb1_nlsf_q8[(ind1 * i32::from(ps_nlsf_cb.order)) as usize..];
-        let p_cb_wght_q9 = &ps_nlsf_cb.cb1_wght_q9[(ind1 * i32::from(ps_nlsf_cb.order)) as usize..];
+        let p_cb_element =
+            &nlsf_codebook.cb1_nlsf_q8[(ind1 * i32::from(nlsf_codebook.order)) as usize..];
+        let p_cb_wght_q9 =
+            &nlsf_codebook.cb1_wght_q9[(ind1 * i32::from(nlsf_codebook.order)) as usize..];
         _i = 0;
-        while _i < i32::from(ps_nlsf_cb.order) {
+        while _i < i32::from(nlsf_codebook.order) {
             nlsf_tmp_q15[_i as usize] =
                 (i32::from(i16::from(p_cb_element[_i as usize]) as u16) << 7) as i16;
             w_tmp_q9 = i32::from(p_cb_wght_q9[_i as usize]);
@@ -127,7 +129,7 @@ pub(crate) fn silk_nlsf_encode(
             ) as i16;
             _i += 1;
         }
-        silk_nlsf_unpack(&mut ec_ix, &mut pred_q8, ps_nlsf_cb, ind1);
+        silk_nlsf_unpack(&mut ec_ix, &mut pred_q8, nlsf_codebook, ind1);
         let idx_start = (s * MAX_LPC_ORDER as i32) as usize;
         rd_q25[s as usize] = nlsf_del_dec_quant(
             &mut temp_indices2[idx_start..idx_start + MAX_LPC_ORDER],
@@ -135,19 +137,18 @@ pub(crate) fn silk_nlsf_encode(
             &w_adj_q5,
             &pred_q8,
             &ec_ix,
-            ps_nlsf_cb.ec_rates_q5,
-            i32::from(ps_nlsf_cb.quant_step_size_q16),
-            ps_nlsf_cb.inv_quant_step_size_q6,
+            nlsf_codebook.ec_rates_q5,
+            i32::from(nlsf_codebook.quant_step_size_q16),
+            nlsf_codebook.inv_quant_step_size_q6,
             nlsf_mu_q20,
-            ps_nlsf_cb.order,
+            nlsf_codebook.order,
         );
-        let i_cdf_ptr = &(ps_nlsf_cb.cb1_i_cdf)
-            [((signal_type >> 1) * i32::from(ps_nlsf_cb.n_vectors)) as usize..];
+        let icdf_ptr = &(nlsf_codebook.cb1_icdf)
+            [((signal_type >> 1) * i32::from(nlsf_codebook.n_vectors)) as usize..];
         if ind1 == 0 {
-            prob_q8 = 256 - i32::from(i_cdf_ptr[ind1 as usize]);
+            prob_q8 = 256 - i32::from(icdf_ptr[ind1 as usize]);
         } else {
-            prob_q8 =
-                i32::from(i_cdf_ptr[(ind1 - 1) as usize]) - i32::from(i_cdf_ptr[ind1 as usize]);
+            prob_q8 = i32::from(icdf_ptr[(ind1 - 1) as usize]) - i32::from(icdf_ptr[ind1 as usize]);
         }
         bits_q7 = ((8) << 7) - lin2log(prob_q8);
         rd_q25[s as usize] += i32::from(bits_q7 as i16) * i32::from((nlsf_mu_q20 >> 2) as i16);
@@ -159,13 +160,13 @@ pub(crate) fn silk_nlsf_encode(
         n_survivors,
         1,
     );
-    nlsfindices[0] = temp_indices1[best_index as usize] as i8;
+    nlsf_indices[0] = temp_indices1[best_index as usize] as i8;
     let best_start = (best_index * 16) as usize;
-    nlsfindices[1..1 + order].copy_from_slice(&temp_indices2[best_start..best_start + order]);
+    nlsf_indices[1..1 + order].copy_from_slice(&temp_indices2[best_start..best_start + order]);
     silk_nlsf_decode(
         &mut p_nlsf_q15[..order],
-        &nlsfindices[..order + 1],
-        ps_nlsf_cb,
+        &nlsf_indices[..order + 1],
+        nlsf_codebook,
     );
     let ret: i32 = rd_q25[0];
     ret
@@ -452,11 +453,11 @@ fn nlsf_residual_dequant(
 /// Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
 pub(crate) fn silk_nlsf_decode(
     p_nlsf_q15: &mut [i16],
-    nlsfindices: &[i8],
-    ps_nlsf_cb: &NlsfCodebook,
+    nlsf_indices: &[i8],
+    nlsf_codebook: &NlsfCodebook,
 ) {
-    assert_eq!(p_nlsf_q15.len(), ps_nlsf_cb.order as usize);
-    assert_eq!(nlsfindices.len(), 1 + ps_nlsf_cb.order as usize);
+    assert_eq!(p_nlsf_q15.len(), nlsf_codebook.order as usize);
+    assert_eq!(nlsf_indices.len(), 1 + nlsf_codebook.order as usize);
 
     let mut pred_q8: [u8; 16] = [0; 16];
     let mut ec_ix: [i16; 16] = [0; 16];
@@ -467,23 +468,23 @@ pub(crate) fn silk_nlsf_decode(
     silk_nlsf_unpack(
         &mut ec_ix,
         &mut pred_q8,
-        ps_nlsf_cb,
-        i32::from(nlsfindices[0]),
+        nlsf_codebook,
+        i32::from(nlsf_indices[0]),
     );
 
     // Predictive residual dequantizer
     nlsf_residual_dequant(
-        &mut res_q10[..ps_nlsf_cb.order as usize],
-        &nlsfindices[1..],
-        &pred_q8[..ps_nlsf_cb.order as usize],
-        i32::from(ps_nlsf_cb.quant_step_size_q16),
+        &mut res_q10[..nlsf_codebook.order as usize],
+        &nlsf_indices[1..],
+        &pred_q8[..nlsf_codebook.order as usize],
+        i32::from(nlsf_codebook.quant_step_size_q16),
     );
 
     // Apply inverse square-rooted weights to first stage and add to output
-    let p_cb_element = &ps_nlsf_cb.cb1_nlsf_q8
-        [(i32::from(nlsfindices[0]) * i32::from(ps_nlsf_cb.order)) as usize..];
-    let p_cb_wght_q9 = &ps_nlsf_cb.cb1_wght_q9
-        [(i32::from(nlsfindices[0]) * i32::from(ps_nlsf_cb.order)) as usize..];
+    let p_cb_element = &nlsf_codebook.cb1_nlsf_q8
+        [(i32::from(nlsf_indices[0]) * i32::from(nlsf_codebook.order)) as usize..];
+    let p_cb_wght_q9 = &nlsf_codebook.cb1_wght_q9
+        [(i32::from(nlsf_indices[0]) * i32::from(nlsf_codebook.order)) as usize..];
     for (out, ((&res_q10, &p_cb_wght_q9), &p_cb_element)) in p_nlsf_q15
         .iter_mut()
         .zip(res_q10.iter().zip(p_cb_wght_q9).zip(p_cb_element))
@@ -492,31 +493,31 @@ pub(crate) fn silk_nlsf_decode(
             + ((i16::from(p_cb_element) as u32) << 7) as i32;
         *out = nlsf_q15_tmp.clamp(0, 32767) as i16;
     }
-    nlsf_stabilize(p_nlsf_q15, ps_nlsf_cb.delta_min_q15);
+    nlsf_stabilize(p_nlsf_q15, nlsf_codebook.delta_min_q15);
 }
 
 /// Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack
 pub(crate) fn silk_nlsf_unpack(
     ec_ix: &mut [i16],
     pred_q8: &mut [u8],
-    ps_nlsf_cb: &NlsfCodebook,
+    nlsf_codebook: &NlsfCodebook,
     cb1_index: i32,
 ) {
     let mut entry: u8;
     let mut ec_sel_ptr =
-        &ps_nlsf_cb.ec_sel[(cb1_index * i32::from(ps_nlsf_cb.order) / 2) as usize..];
+        &nlsf_codebook.ec_sel[(cb1_index * i32::from(nlsf_codebook.order) / 2) as usize..];
     let mut _i = 0usize;
-    while _i < ps_nlsf_cb.order as usize {
+    while _i < nlsf_codebook.order as usize {
         entry = ec_sel_ptr[0];
         ec_sel_ptr = &ec_sel_ptr[1..];
         ec_ix[_i] =
             (i32::from((i32::from(entry) >> 1 & 7) as i16) * i32::from((2 * 4 + 1) as i16)) as i16;
         pred_q8[_i] =
-            ps_nlsf_cb.pred_q8[_i + (entry as usize & 1) * (ps_nlsf_cb.order as usize - 1)];
+            nlsf_codebook.pred_q8[_i + (entry as usize & 1) * (nlsf_codebook.order as usize - 1)];
         ec_ix[_i + 1] =
             (i32::from((i32::from(entry) >> 5 & 7) as i16) * i32::from((2 * 4 + 1) as i16)) as i16;
-        pred_q8[_i + 1] = ps_nlsf_cb.pred_q8
-            [_i + (entry as usize >> 4 & 1) * (ps_nlsf_cb.order as usize - 1) + 1];
+        pred_q8[_i + 1] = nlsf_codebook.pred_q8
+            [_i + (entry as usize >> 4 & 1) * (nlsf_codebook.order as usize - 1) + 1];
         _i += 2;
     }
 }
