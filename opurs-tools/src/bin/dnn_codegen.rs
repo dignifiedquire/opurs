@@ -152,6 +152,7 @@ fn emit_rust_file(
     writeln!(
         src,
         "/// Return all weight arrays for this model.\n\
+         #[must_use]\n\
          {visibility} fn {fn_name}() -> Vec<WeightArray> {{\n    vec![",
         visibility = desc.visibility,
         fn_name = desc.fn_name,

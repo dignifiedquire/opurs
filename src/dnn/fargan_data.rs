@@ -54713,6 +54713,7 @@ static SIG_NET_GAIN_DENSE_OUT_BIAS: &[u8] = &[
 ];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub fn fargan_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {

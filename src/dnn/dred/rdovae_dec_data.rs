@@ -20114,6 +20114,7 @@ static DEC_CONV5_BIAS: &[u8] = &[
 ];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub fn rdovaedec_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {

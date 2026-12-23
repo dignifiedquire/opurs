@@ -27155,6 +27155,7 @@ static LACE_AF1_GAIN_WEIGHTS_FLOAT: &[u8] = &[
 static LACE_AF1_GAIN_BIAS: &[u8] = &[0xe6, 0x54, 0x1c, 0xbd];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub fn lacelayers_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {
