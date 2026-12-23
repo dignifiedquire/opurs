@@ -72,7 +72,7 @@ fn test_mdct_forward(nfft: usize) {
     let n2 = nfft / 2;
     let mut rng = TestRng::new(42);
 
-    // mdct_forward expects input.len() >= n2 + overlap = nfft
+    // `Mdct::forward` expects input.len() >= n2 + overlap = nfft
     let mut input = vec![0.0f32; nfft];
     // output needs n2 elements
     let mut output = vec![0.0f32; n2];
@@ -113,7 +113,7 @@ fn test_mdct_inverse(nfft: usize) {
         *elem = ((rng.next_u32() % 32768) as f32 - 16384.0) * 32768.0 / nfft as f32;
     }
 
-    // mdct_backward: input.len() == n2, out.len() == n2 + overlap = nfft
+    // `Mdct::backward`: input.len() == n2, out.len() == n2 + overlap = nfft
     let mut output = vec![0.0f32; nfft];
     let window = vec![1.0f32; overlap];
 

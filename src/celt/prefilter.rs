@@ -17,7 +17,7 @@ use crate::{
 impl Encoder {
     /// Searches the pitch of a frame and filters it in place.
     ///
-    /// `scratch` holds the values [`scratch_len`] counts for the prefilter.
+    /// `scratch` holds the values `encoder::scratch_len` counts for the prefilter.
     ///
     /// Upstream C: celt/celt_encoder.c:run_prefilter
     #[allow(clippy::approx_constant, reason = "keeps the C literals")]

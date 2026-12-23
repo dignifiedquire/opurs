@@ -71,7 +71,7 @@ const COMPENSATION: [f32; NB_BANDS] = [
 pub(crate) fn forward_transform(out: &mut [Complex32], input: &[f32]) {
     let fft_state = kfft();
     let mut y = [Complex32::ZERO; WINDOW_SIZE];
-    // As `opus_fft_c`, with the input scaled straight into bit-reversed order.
+    // As `FftState::transform`, with the input scaled straight into bit-reversed order.
     for (i, &rev) in fft_state.bitrev.iter().enumerate() {
         y[rev as usize] = fft_state.scale * Complex32::new(input[i], 0.0);
     }
@@ -85,7 +85,7 @@ pub(crate) fn forward_transform(out: &mut [Complex32], input: &[f32]) {
 pub(crate) fn inverse_transform(out: &mut [f32], input: &[Complex32]) {
     let fft_state = kfft();
     let mut y = [Complex32::ZERO; WINDOW_SIZE];
-    // As `opus_fft_c` on the input completed by its mirrored conjugate for a real-valued IFFT,
+    // As `FftState::transform` on the input completed by its mirrored conjugate for a real-valued IFFT,
     // scaled straight into bit-reversed order.
     for (i, &rev) in fft_state.bitrev.iter().enumerate() {
         let x = if i < FREQ_SIZE {

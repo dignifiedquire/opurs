@@ -761,7 +761,7 @@ impl Encoder {
             is_transient = 0;
             transient_got_disabled = 1;
         }
-        // Allocate n_i32 + m_stride - 1 elements so that strided mdct_forward calls
+        // Allocate n_i32 + m_stride - 1 elements so that strided calls of `Mdct::forward`
         // can form slices freq[b..b + n_i32*B] for b in 0..B without going
         // out of bounds. The extra elements are never read (stride skips them).
         let (freq, band_scratch) =
