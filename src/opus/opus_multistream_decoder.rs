@@ -9,7 +9,7 @@ use crate::{
     opus::{
         opus_decoder::{self, Clip, Input, PacketPart},
         opus_multistream::{Layout, frame_size},
-        packet::{opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
+        packet::{MAX_FRAMES, opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
     },
 };
 
@@ -415,7 +415,7 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
         }
 
         let mut toc = 0u8;
-        let mut size = [0i16; 48];
+        let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let count = opus_packet_parse_impl(
             payload,

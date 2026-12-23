@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
-const MAX_FRAMES: usize = 48;
+pub(crate) const MAX_FRAMES: usize = 48;
 
 /// Applies soft-clipping to bring a float signal within `[-1, 1]`.
 ///

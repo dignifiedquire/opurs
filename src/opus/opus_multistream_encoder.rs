@@ -23,7 +23,7 @@ use crate::{
         mapping_matrix::MappingMatrix,
         opus_defines::OPUS_OK,
         opus_encoder::{self, bitrate_to_bits, bits_to_bitrate, frame_size_select},
-        opus_multistream::{Layout, MappingFamily, frame_size},
+        opus_multistream::{Layout, MappingFamily, ambisonics_order, frame_size},
         repacketizer::Repacketizer,
     },
 };
@@ -1334,7 +1334,10 @@ fn surround_layout(channels: u8, family: MappingFamily) -> Result<Layout, Error>
             )
         }
         MappingFamily::Ambisonics => {
-            let (streams, coupled_streams) = validate_ambisonics(channels).ok_or(Error::BadArg)?;
+            let (order_plus_one, has_nondiegetic) =
+                ambisonics_order(channels).ok_or(Error::BadArg)?;
+            let coupled_streams = u8::from(has_nondiegetic);
+            let streams = order_plus_one * order_plus_one + coupled_streams;
             let coupled_channels = 2 * coupled_streams;
             let mapping: Vec<u8> = (0..streams - coupled_streams)
                 .map(|stream| coupled_channels + stream)
@@ -1348,28 +1351,4 @@ fn surround_layout(channels: u8, family: MappingFamily) -> Result<Layout, Error>
         }
         MappingFamily::AmbisonicsProjection => Err(Error::Unimplemented),
     }
-}
-
-/// Returns the streams and coupled streams of an Ambisonics layout of `channels` channels.
-///
-/// Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
-fn validate_ambisonics(channels: u8) -> Option<(u8, u8)> {
-    if !(1..=227).contains(&channels) {
-        return None;
-    }
-    let channels = i32::from(channels);
-
-    let mut order_plus_one = 0i32;
-    while (order_plus_one + 1) * (order_plus_one + 1) <= channels {
-        order_plus_one += 1;
-    }
-    let acn_channels = order_plus_one * order_plus_one;
-    let nondiegetic_channels = channels - acn_channels;
-    if nondiegetic_channels != 0 && nondiegetic_channels != 2 {
-        return None;
-    }
-
-    let coupled_streams = u8::from(nondiegetic_channels != 0);
-    let streams = u8::try_from(acn_channels).ok()? + coupled_streams;
-    Some((streams, coupled_streams))
 }

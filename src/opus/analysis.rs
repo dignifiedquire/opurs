@@ -263,7 +263,6 @@ const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE as usize;
 pub(crate) const DETECT_SIZE: i32 = 100;
 pub(crate) const NB_FRAMES: i32 = 8;
 pub(crate) const NB_TBANDS: i32 = 18;
-const M_PI: f64 = PI;
 use std::{cmp::Ordering, f64::consts::PI};
 
 use crate::{
@@ -1025,7 +1024,7 @@ fn tonality_analysis(
     let mut frame_tonality: f32;
     let mut max_frame_tonality: f32;
     let mut frame_noisiness: f32;
-    let pi4: f32 = (M_PI * M_PI * M_PI * M_PI) as f32;
+    let pi4: f32 = (PI * PI * PI * PI) as f32;
     let mut slope: f32 = 0 as f32;
     let mut frame_stationarity: f32;
     let mut relative_e: f32;
@@ -1167,10 +1166,10 @@ fn tonality_analysis(
         let x1i: f32 = out[i as usize].im - out[(n - i) as usize].im;
         let x2r: f32 = out[i as usize].im + out[(n - i) as usize].im;
         let x2i: f32 = out[(n - i) as usize].re - out[i as usize].re;
-        let angle: f32 = (f64::from(0.5f32) / M_PI) as f32 * fast_atan2f(x1i, x1r);
+        let angle: f32 = (f64::from(0.5f32) / PI) as f32 * fast_atan2f(x1i, x1r);
         let d_angle: f32 = angle - tonal.angle[i as usize];
         let d2_angle: f32 = d_angle - tonal.d_angle[i as usize];
-        let angle2: f32 = (f64::from(0.5f32) / M_PI) as f32 * fast_atan2f(x2i, x2r);
+        let angle2: f32 = (f64::from(0.5f32) / PI) as f32 * fast_atan2f(x2i, x2r);
         let d_angle2: f32 = angle2 - angle;
         let d2_angle2: f32 = d_angle2 - d_angle;
         mod1 = d2_angle - float2int(d2_angle) as f32;

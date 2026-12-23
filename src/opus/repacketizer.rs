@@ -10,7 +10,7 @@ use crate::{
         extensions::OpusExtensionData,
         opus_defines::OPUS_OK,
         packet::{
-            encode_size, opus_packet_get_nb_frames, opus_packet_get_samples_per_frame,
+            MAX_FRAMES, encode_size, opus_packet_get_nb_frames, opus_packet_get_samples_per_frame,
             opus_packet_parse_impl,
         },
     },
@@ -41,14 +41,14 @@ pub struct Repacketizer {
     nb_frames: i32,
     // Each frame is an offset into `data`. `data` holds a copy of every packet queued since the
     // last `clear`, so output never reads the caller's buffers.
-    frames: [usize; 48],
+    frames: [usize; MAX_FRAMES],
     #[debug(skip)]
     data: Vec<u8>,
-    len: [i16; 48],
+    len: [i16; MAX_FRAMES],
     framesize: i32,
     // Each padding is a range of `data`.
-    paddings: [Option<Range<usize>>; 48],
-    padding_nb_frames: [u8; 48],
+    paddings: [Option<Range<usize>>; MAX_FRAMES],
+    padding_nb_frames: [u8; MAX_FRAMES],
 }
 
 impl Default for Repacketizer {
@@ -59,12 +59,12 @@ impl Default for Repacketizer {
         Self {
             toc: 0,
             nb_frames: 0,
-            frames: [0; 48],
+            frames: [0; MAX_FRAMES],
             data: Vec::new(),
-            len: [0; 48],
+            len: [0; MAX_FRAMES],
             framesize: 0,
             paddings: array::from_fn(|_| None),
-            padding_nb_frames: [0; 48],
+            padding_nb_frames: [0; MAX_FRAMES],
         }
     }
 }
@@ -100,7 +100,7 @@ impl Repacketizer {
         self.nb_frames = 0;
         self.data.clear();
         self.paddings = array::from_fn(|_| None);
-        self.padding_nb_frames = [0; 48];
+        self.padding_nb_frames = [0; MAX_FRAMES];
     }
 
     /// Queues every frame of `packet`, or none of them.
@@ -635,7 +635,7 @@ pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()>
             return Err(Error::InvalidPacket);
         }
         let mut toc = 0u8;
-        let mut size = [0i16; 48];
+        let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let count = opus_packet_parse_impl(
             &buf[offset..offset + remaining as usize],
@@ -687,7 +687,7 @@ pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
         }
 
         let mut toc = 0u8;
-        let mut size = [0i16; 48];
+        let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let ret = opus_packet_parse_impl(
             &buf[src_offset..src_offset + remaining as usize],

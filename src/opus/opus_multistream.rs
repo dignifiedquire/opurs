@@ -167,6 +167,24 @@ pub(crate) fn frame_size(len: usize, channels: usize) -> Result<i32, Error> {
     i32::try_from(len / channels).map_err(|_| Error::BadArg)
 }
 
+/// Returns the Ambisonics order of `channels` channels plus one, and whether two of them are
+/// non-diegetic.
+///
+/// `channels` has to be `(1 + n)^2 + 2 * j` with `n` up to 14 and `j` 0 or 1.
+///
+/// Upstream C: src/opus_projection_encoder.c:get_order_plus_one_from_channels, src/opus_multistream_encoder.c:validate_ambisonics
+pub(crate) fn ambisonics_order(channels: u8) -> Option<(u8, bool)> {
+    if !(1..=227).contains(&channels) {
+        return None;
+    }
+    let order_plus_one = channels.isqrt();
+    match channels - order_plus_one * order_plus_one {
+        0 => Some((order_plus_one, false)),
+        2 => Some((order_plus_one, true)),
+        _ => None,
+    }
+}
+
 fn find_mapping_channel(layout: &Layout, target: i32, prev: i32) -> Option<usize> {
     if target < 0 {
         return None;
