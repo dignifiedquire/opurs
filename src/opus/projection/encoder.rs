@@ -10,13 +10,18 @@ use crate::{
         LsbDepth, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
     },
     error::Error,
+    opus,
     opus::{
-        analysis::DownmixInput,
-        mapping_matrix::{DemixingMatrix, MappingMatrix},
-        opus_encoder,
-        opus_multistream::{Layout, MappingFamily, ambisonics_order, frame_size},
-        opus_multistream_encoder::{self, ChannelSource},
-        projection_matrices::projection_matrices_for_order_plus_one,
+        downmix::DownmixInput,
+        multistream,
+        multistream::{
+            encoder::ChannelSource,
+            layout::{Layout, MappingFamily, ambisonics_order, frame_size},
+        },
+        projection::{
+            matrix::{DemixingMatrix, MappingMatrix},
+            tables::projection_matrices_for_order_plus_one,
+        },
     },
 };
 
@@ -30,7 +35,7 @@ pub struct Encoder {
     coupled_streams: i32,
     mixing_matrix: MappingMatrix,
     demixing_matrix: MappingMatrix,
-    encoder: opus_multistream_encoder::Encoder,
+    encoder: multistream::Encoder,
 }
 
 fn get_streams_from_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, i32), Error> {
@@ -97,7 +102,7 @@ impl Encoder {
 
         let mapping: Vec<u8> = (0..channels).collect();
         let layout = Layout::new(streams, coupled_streams, &mapping)?;
-        let encoder = opus_multistream_encoder::Encoder::new(sample_rate, &layout, application)?;
+        let encoder = multistream::Encoder::new(sample_rate, &layout, application)?;
 
         Ok(Self {
             channels: i32::from(channels),
@@ -345,14 +350,14 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[must_use]
-    pub fn stream(&self, index: usize) -> Option<&opus_encoder::Encoder> {
+    pub fn stream(&self, index: usize) -> Option<&opus::Encoder> {
         self.encoder.stream(index)
     }
 
     /// Returns the encoder of stream `index` to change, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
-    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus_encoder::Encoder> {
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Encoder> {
         self.encoder.stream_mut(index)
     }
 

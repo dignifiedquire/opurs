@@ -6,9 +6,10 @@ use crate::{
     celt::float_cast::{float2int, float2int16},
     enums::{Bandwidth, Channels, Complexity, PhaseInversion, SampleRate},
     error::Error,
+    opus,
     opus::{
-        opus_decoder::{self, Clip, Input, PacketPart},
-        opus_multistream::{Layout, frame_size},
+        decoder::{Clip, Input, PacketPart},
+        multistream::layout::{Layout, frame_size},
         packet::{MAX_FRAMES, opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
     },
 };
@@ -21,7 +22,7 @@ pub struct Decoder {
     sample_rate: i32,
     layout: Layout,
     #[debug(skip)]
-    decoders: Vec<opus_decoder::Decoder>,
+    decoders: Vec<opus::Decoder>,
     /// The audio of the stream being decoded, two channels of the longest frame.
     #[debug(skip)]
     buf: Vec<f32>,
@@ -45,7 +46,7 @@ impl Decoder {
             } else {
                 Channels::Mono
             };
-            decoders.push(opus_decoder::Decoder::new(sample_rate, stream_channels)?);
+            decoders.push(opus::Decoder::new(sample_rate, stream_channels)?);
         }
         let fs: i32 = sample_rate.into();
         Ok(Self {
@@ -333,14 +334,14 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
-    pub fn stream(&self, index: usize) -> Option<&opus_decoder::Decoder> {
+    pub fn stream(&self, index: usize) -> Option<&opus::Decoder> {
         self.decoders.get(index)
     }
 
     /// Returns the decoder of stream `index` to change, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
-    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus_decoder::Decoder> {
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Decoder> {
         self.decoders.get_mut(index)
     }
 
@@ -349,7 +350,7 @@ impl Decoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn gain(&self) -> i16 {
-        self.decoders.first().map_or(0, opus_decoder::Decoder::gain)
+        self.decoders.first().map_or(0, opus::Decoder::gain)
     }
 
     /// Returns the bandwidth of the last packet, or `None` before the first packet.
@@ -357,9 +358,7 @@ impl Decoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn bandwidth(&self) -> Option<Bandwidth> {
-        self.decoders
-            .first()
-            .and_then(opus_decoder::Decoder::bandwidth)
+        self.decoders.first().and_then(opus::Decoder::bandwidth)
     }
 
     /// Returns the complexity of the first stream.
@@ -367,10 +366,9 @@ impl Decoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
-        self.decoders.first().map_or_else(
-            || Complexity::saturating_from(0),
-            opus_decoder::Decoder::complexity,
-        )
+        self.decoders
+            .first()
+            .map_or_else(|| Complexity::saturating_from(0), opus::Decoder::complexity)
     }
 
     /// Returns the phase inversion setting of the first stream.
@@ -378,10 +376,9 @@ impl Decoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
-        self.decoders.first().map_or(
-            PhaseInversion::Enabled,
-            opus_decoder::Decoder::phase_inversion,
-        )
+        self.decoders
+            .first()
+            .map_or(PhaseInversion::Enabled, opus::Decoder::phase_inversion)
     }
 
     /// Returns the samples per channel of the last packet decoded or concealed.
@@ -391,7 +388,7 @@ impl Decoder {
     pub fn last_packet_duration(&self) -> usize {
         self.decoders
             .first()
-            .map_or(0, opus_decoder::Decoder::last_packet_duration)
+            .map_or(0, opus::Decoder::last_packet_duration)
     }
 }
 

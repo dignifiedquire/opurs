@@ -7,14 +7,13 @@ use std::{cmp, f64::consts::PI};
 use crate::{
     arch::Arch,
     celt::{
-        encoder::MAX_BANDS,
+        encoder::{AnalysisInfo, MAX_BANDS},
         energy_quantizer::E_MEANS,
         math::{EPSILON, exp2, log2, median_of_5},
         mode::CustomMode,
         pitch::inner_prod,
         range_coder::BITRES,
     },
-    opus::analysis::AnalysisInfo,
 };
 
 /// Upstream C: celt/celt_encoder.c:alloc_trim_analysis
@@ -778,4 +777,18 @@ pub(crate) fn compute_vbr(
         target
     };
     target
+}
+
+/// Upstream C: celt/celt.h:bits_to_bitrate
+#[inline]
+#[must_use]
+pub(crate) fn bits_to_bitrate(bits: i32, fs: i32, frame_size: i32) -> i32 {
+    bits * (6 * fs / frame_size) / 6
+}
+
+/// Upstream C: celt/celt.h:bitrate_to_bits
+#[inline]
+#[must_use]
+pub(crate) fn bitrate_to_bits(bitrate: i32, fs: i32, frame_size: i32) -> i32 {
+    bitrate * 6 / (6 * fs / frame_size)
 }

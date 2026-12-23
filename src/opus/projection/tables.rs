@@ -384,24 +384,28 @@ pub(crate) const FOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     gain: 0,
     data: &FOA_MIXING_DATA,
 };
+
 pub(crate) const SOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     rows: 11,
     cols: 11,
     gain: 0,
     data: &SOA_MIXING_DATA,
 };
+
 pub(crate) const TOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     rows: 18,
     cols: 18,
     gain: 0,
     data: &TOA_MIXING_DATA,
 };
+
 pub(crate) const FOURTHOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     rows: 27,
     cols: 27,
     gain: 0,
     data: &FOURTHOA_MIXING_DATA,
 };
+
 pub(crate) const FIFTHOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     rows: 38,
     cols: 38,
@@ -415,24 +419,28 @@ pub(crate) const FOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     gain: 0,
     data: &FOA_DEMIXING_DATA,
 };
+
 pub(crate) const SOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     rows: 11,
     cols: 11,
     gain: 3050,
     data: &SOA_DEMIXING_DATA,
 };
+
 pub(crate) const TOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     rows: 18,
     cols: 18,
     gain: 0,
     data: &TOA_DEMIXING_DATA,
 };
+
 pub(crate) const FOURTHOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     rows: 27,
     cols: 27,
     gain: 0,
     data: &FOURTHOA_DEMIXING_DATA,
 };
+
 pub(crate) const FIFTHOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     rows: 38,
     cols: 38,

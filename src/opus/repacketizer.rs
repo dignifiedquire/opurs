@@ -8,7 +8,6 @@ use crate::{
     error::{Error, Result},
     opus::{
         extensions::OpusExtensionData,
-        opus_defines::OPUS_OK,
         packet::{
             MAX_FRAMES, encode_size, opus_packet_get_nb_frames, opus_packet_get_samples_per_frame,
             opus_packet_parse_impl,
@@ -18,6 +17,8 @@ use crate::{
 
 /// The most extensions a packet's output collects on the stack before it uses the heap.
 const STACK_EXTENSIONS: usize = 64;
+
+pub(crate) const OPUS_OK: i32 = 0;
 
 /// The bytes padding adds to a packet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

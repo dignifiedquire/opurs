@@ -1,9 +1,9 @@
 //! Multistream Opus: several mono and stereo streams in one packet.
 
-pub use crate::opus::{
-    opus_multistream::{Layout, MappingFamily},
-    opus_multistream_decoder::Decoder,
-    opus_multistream_encoder::Encoder,
+pub use crate::opus::multistream::{
+    decoder::Decoder,
+    encoder::Encoder,
+    layout::{Layout, MappingFamily},
 };
 
 #[cfg(test)]
