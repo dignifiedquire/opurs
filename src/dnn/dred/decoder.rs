@@ -7,10 +7,7 @@ use std::sync::Arc;
 use super::{config::*, quantizer::compute_quantizer, rdovae_dec::RdovaeDec, stats::*};
 use crate::{
     arch::opus_select_arch,
-    celt::{
-        laplace::ec_laplace_decode_p0,
-        range_coder::{RangeCoder, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode, ec_tell},
-    },
+    celt::range_coder::RangeCoder,
     dnn::weights::parse_weights,
     error::{Error, Result},
 };
@@ -69,26 +66,26 @@ impl Dred {
             heap_buf = bytes[..num_bytes].to_vec();
             &mut heap_buf[..]
         };
-        let mut ec = ec_dec_init(bytes_buf);
-        let q0 = ec_dec_uint(&mut ec, 16) as i32;
-        let dq = ec_dec_uint(&mut ec, 8) as i32;
-        let extra_offset = if ec_dec_uint(&mut ec, 2) != 0 {
-            32 * ec_dec_uint(&mut ec, 256) as i32
+        let mut ec = RangeCoder::new_decoder(bytes_buf);
+        let q0 = ec.decode_uint(16) as i32;
+        let dq = ec.decode_uint(8) as i32;
+        let extra_offset = if ec.decode_uint(2) != 0 {
+            32 * ec.decode_uint(256) as i32
         } else {
             0
         };
-        self.dred_offset = 16 - ec_dec_uint(&mut ec, 32) as i32 - extra_offset + dred_frame_offset;
+        self.dred_offset = 16 - ec.decode_uint(32) as i32 - extra_offset + dred_frame_offset;
 
         let mut qmax = 15i32;
         if q0 < 14 && dq > 0 {
             let nvals = (15 - (q0 + 1)) as u32;
             let ft = 2 * nvals;
-            let s = ec_decode(&mut ec, ft);
+            let s = ec.decode(ft);
             if s >= nvals {
                 qmax = q0 + (s as i32 - nvals as i32) + 1;
-                ec_dec_update(&mut ec, s, s + 1, ft);
+                ec.update_decoder(s, s + 1, ft);
             } else {
-                ec_dec_update(&mut ec, 0, nvals, ft);
+                ec.update_decoder(0, nvals, ft);
             }
         }
 
@@ -107,7 +104,7 @@ impl Dred {
         let limit = DRED_NUM_REDUNDANCY_FRAMES.min(min_feature_frames.div_ceil(2));
         let mut i = 0;
         while i < limit {
-            if 8 * num_bytes as i32 - ec_tell(&ec) <= 7 {
+            if 8 * num_bytes as i32 - ec.tell() <= 7 {
                 break;
             }
             let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
@@ -273,7 +270,7 @@ fn decode_latents(
         let q = if r[i] == 0 || p0[i] == 255 {
             0
         } else {
-            ec_laplace_decode_p0(ec, u16::from(p0[i]) << 7, u16::from(r[i]) << 7)
+            ec.decode_laplace_p0(u16::from(p0[i]) << 7, u16::from(r[i]) << 7)
         };
         x[i] = q as f32 * 256.0 / f32::from(if scale[i] == 0 { 1 } else { scale[i] });
     }

@@ -26,10 +26,7 @@ use crate::{
         mode::{CustomMode, MAX_PERIOD, resampling_factor},
         pitch,
         plc::{PLC_PITCH_LAG_MAX, PLC_PITCH_LAG_MIN},
-        range_coder::{
-            BITRES, RangeCoder, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init,
-            ec_dec_uint, ec_get_error, ec_tell, ec_tell_frac,
-        },
+        range_coder::{BITRES, RangeCoder},
         time_frequency::tf_decode,
     },
     error::Error,
@@ -546,7 +543,7 @@ impl Decoder {
         // a const-to-mut cast. Max 1275 bytes per validation above.
         let mut data_copy = [0u8; 1275];
         data_copy[..data_slice.len()].copy_from_slice(data_slice);
-        let mut _dec = ec_dec_init(&mut data_copy[..data_slice.len()]);
+        let mut _dec = RangeCoder::new_decoder(&mut data_copy[..data_slice.len()]);
         self.decode_body(
             pcm,
             frame_size,
@@ -635,39 +632,39 @@ impl Decoder {
             }
         }
         total_bits = len * 8;
-        tell = ec_tell(dec);
+        tell = dec.tell();
         let silence: i32 = if tell >= total_bits {
             1
         } else if tell == 1 {
-            ec_dec_bit_logp(dec, 15)
+            dec.decode_bit_logp(15)
         } else {
             0
         };
         if silence != 0 {
             // Pretend we've read all the remaining bits.
             tell = len * 8;
-            dec.nbits_total += tell - ec_tell(dec);
+            dec.nbits_total += tell - dec.tell();
         }
         postfilter_gain = 0 as f32;
         postfilter_pitch = 0;
         postfilter_tapset = 0;
         if start == 0 && tell + 16 <= total_bits {
-            if ec_dec_bit_logp(dec, 1) != 0 {
-                let octave: i32 = ec_dec_uint(dec, 6) as i32;
+            if dec.decode_bit_logp(1) != 0 {
+                let octave: i32 = dec.decode_uint(6) as i32;
                 postfilter_pitch = (((16) << octave) as u32)
-                    .wrapping_add(ec_dec_bits(dec, (4 + octave) as u32))
+                    .wrapping_add(dec.decode_bits((4 + octave) as u32))
                     .wrapping_sub(1) as i32;
-                let qg: i32 = ec_dec_bits(dec, 3) as i32;
-                if ec_tell(dec) + 2 <= total_bits {
-                    postfilter_tapset = ec_dec_icdf(dec, &TAPSET_ICDF, 2);
+                let qg: i32 = dec.decode_bits(3) as i32;
+                if dec.tell() + 2 <= total_bits {
+                    postfilter_tapset = dec.decode_icdf(&TAPSET_ICDF, 2);
                 }
                 postfilter_gain = 0.09375f32 * (qg + 1) as f32;
             }
-            tell = ec_tell(dec);
+            tell = dec.tell();
         }
         let is_transient: i32 = if lm > 0 && tell + 3 <= total_bits {
-            let v = ec_dec_bit_logp(dec, 3);
-            tell = ec_tell(dec);
+            let v = dec.decode_bit_logp(3);
+            tell = dec.tell();
             v
         } else {
             0
@@ -675,7 +672,7 @@ impl Decoder {
         let short_blocks: i32 = if is_transient != 0 { m_stride } else { 0 };
         // Decode the global flags (first symbols in the stream).
         let intra_ener: i32 = if tell + 3 <= total_bits {
-            ec_dec_bit_logp(dec, 3)
+            dec.decode_bit_logp(3)
         } else {
             0
         };
@@ -772,11 +769,11 @@ impl Decoder {
 
             if let Some(payload) = qext_payload.filter(|p| p.len() <= QEXT_PAYLOAD_SIZE_CAP) {
                 ext_dec_buf = payload.to_vec();
-                ext_dec = ec_dec_init(&mut ext_dec_buf);
+                ext_dec = RangeCoder::new_decoder(&mut ext_dec_buf);
                 qext_bytes = payload.len() as i32;
             } else {
                 ext_dec_buf = Vec::new();
-                ext_dec = ec_dec_init(&mut ext_dec_buf);
+                ext_dec = RangeCoder::new_decoder(&mut ext_dec_buf);
                 qext_bytes = 0;
             }
 
@@ -787,19 +784,19 @@ impl Decoder {
                     || mode.short_mdct_size == 90 * self.qext_scale)
             {
                 let qext_mode_struct = mode.qext_mode();
-                qext_end = if ec_dec_bit_logp(&mut ext_dec, 1) != 0 {
+                qext_end = if ext_dec.decode_bit_logp(1) != 0 {
                     NB_QEXT_BANDS as i32
                 } else {
                     2
                 };
                 if channels == 2 {
-                    qext_intensity = ec_dec_uint(&mut ext_dec, (qext_end + 1) as u32) as i32;
+                    qext_intensity = ext_dec.decode_uint((qext_end + 1) as u32) as i32;
                     if qext_intensity != 0 {
-                        qext_dual_stereo = ec_dec_bit_logp(&mut ext_dec, 1);
+                        qext_dual_stereo = ext_dec.decode_bit_logp(1);
                     }
                 }
-                let qext_intra_ener = if ec_tell(&ext_dec) + 3 <= qext_bytes * 8 {
-                    ec_dec_bit_logp(&mut ext_dec, 3)
+                let qext_intra_ener = if ext_dec.tell() + 3 <= qext_bytes * 8 {
+                    ext_dec.decode_bit_logp(3)
                 } else {
                     0
                 };
@@ -821,17 +818,17 @@ impl Decoder {
 
         let mut tf_res = [0i32; 21];
         tf_decode(start, end, is_transient, &mut tf_res, lm, dec);
-        tell = ec_tell(dec);
+        tell = dec.tell();
         spread_decision = SPREAD_NORMAL;
         if tell + 4 <= total_bits {
-            spread_decision = ec_dec_icdf(dec, &SPREAD_ICDF, 5);
+            spread_decision = dec.decode_icdf(&SPREAD_ICDF, 5);
         }
         let mut cap = [0i32; 21];
         init_caps(mode, &mut cap, lm, channels);
         let mut offsets = [0i32; 21];
         dynalloc_logp = 6;
         total_bits <<= BITRES;
-        tell = ec_tell_frac(dec) as i32;
+        tell = dec.tell_frac() as i32;
         i = start;
         while i < end {
             let mut dynalloc_loop_logp: i32;
@@ -849,8 +846,8 @@ impl Decoder {
             dynalloc_loop_logp = dynalloc_logp;
             boost = 0;
             while tell + (dynalloc_loop_logp << BITRES) < total_bits && boost < cap[i as usize] {
-                let flag: i32 = ec_dec_bit_logp(dec, dynalloc_loop_logp as u32);
-                tell = ec_tell_frac(dec) as i32;
+                let flag: i32 = dec.decode_bit_logp(dynalloc_loop_logp as u32);
+                tell = dec.tell_frac() as i32;
                 if flag == 0 {
                     break;
                 }
@@ -870,12 +867,12 @@ impl Decoder {
         }
         let mut fine_quant = [0i32; 21];
         let alloc_trim: i32 = if tell + ((6) << BITRES) <= total_bits {
-            ec_dec_icdf(dec, &TRIM_ICDF, 7)
+            dec.decode_icdf(&TRIM_ICDF, 7)
         } else {
             5
         };
         bits = (((len * 8) << BITRES) as u32)
-            .wrapping_sub(ec_tell_frac(dec))
+            .wrapping_sub(dec.tell_frac())
             .wrapping_sub(1) as i32;
         let anti_collapse_rsv: i32 = if is_transient != 0 && lm >= 2 && bits >= (lm + 2) << BITRES {
             (1) << BITRES
@@ -931,7 +928,7 @@ impl Decoder {
         let extra_quant = &mut extra_quant[..extra_len];
         #[cfg(feature = "qext")]
         {
-            let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(dec) as i32 - 1;
+            let qext_bits = ((qext_bytes * 8) << BITRES) - dec.tell_frac() as i32 - 1;
             compute_extra_allocation(
                 mode,
                 qext_mode.as_ref(),
@@ -1056,13 +1053,13 @@ impl Decoder {
             if let Some(ref qm) = qext_mode {
                 let mut qext_collapse_masks = [0u8; 2 * NB_QEXT_BANDS];
                 let mut dummy_buf = [0u8; 0];
-                let mut dummy_dec = ec_dec_init(&mut dummy_buf);
+                let mut dummy_dec = RangeCoder::new_decoder(&mut dummy_buf);
                 let zeros = [0i32; 21];
                 let zeros = &zeros[..nb_ebands as usize];
                 let mut tf_res = [0i32; 21];
                 let tf_res = &mut tf_res[..nb_ebands as usize];
                 let ext_balance = {
-                    let mut bal = qext_bytes * (8 << BITRES) - ec_tell_frac(&ext_dec) as i32;
+                    let mut bal = qext_bytes * (8 << BITRES) - ext_dec.tell_frac() as i32;
                     for j in 0..qext_end {
                         bal -= extra_pulses[nb_ebands as usize + j as usize]
                             + channels * (extra_quant[nb_ebands as usize + 1] << BITRES);
@@ -1155,7 +1152,7 @@ impl Decoder {
         }
 
         if anti_collapse_rsv > 0 {
-            anti_collapse_on = ec_dec_bits(dec, 1) as i32;
+            anti_collapse_on = dec.decode_bits(1) as i32;
         }
         #[cfg(feature = "qext")]
         {
@@ -1170,7 +1167,7 @@ impl Decoder {
                     &mut dummy_old[..(channels * nb_ebands) as usize],
                     &fine_quant,
                     &fine_priority,
-                    len * 8 - ec_tell(dec),
+                    len * 8 - dec.tell(),
                     dec,
                     channels,
                 );
@@ -1182,7 +1179,7 @@ impl Decoder {
                     &mut self.old_ebands[..(channels * nb_ebands) as usize],
                     &fine_quant,
                     &fine_priority,
-                    len * 8 - ec_tell(dec),
+                    len * 8 - dec.tell(),
                     dec,
                     channels,
                 );
@@ -1196,7 +1193,7 @@ impl Decoder {
             &mut self.old_ebands[..(channels * nb_ebands) as usize],
             &fine_quant,
             &fine_priority,
-            len * 8 - ec_tell(dec),
+            len * 8 - dec.tell(),
             dec,
             channels,
         );
@@ -1400,10 +1397,10 @@ impl Decoder {
         self.plc_duration = 0;
         self.last_frame_type = FRAME_NORMAL;
         self.prefilter_and_fold = 0;
-        if ec_tell(dec) > 8 * len {
+        if dec.tell() > 8 * len {
             return Error::InternalError as i32;
         }
-        if ec_get_error(dec) != 0 {
+        if dec.error() != 0 {
             self.error = 1;
         }
         frame_size / self.downsample

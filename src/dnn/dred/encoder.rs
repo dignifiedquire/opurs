@@ -15,12 +15,8 @@ use crate::{
     arch::Arch,
     celt::{
         float_cast::float2int16,
-        laplace::ec_laplace_encode_p0,
         math::VERY_SMALL,
-        range_coder::{
-            RangeCoder, RangeCoderSnapshot, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint,
-            ec_encode, ec_tell,
-        },
+        range_coder::{RangeCoder, RangeCoderSnapshot},
     },
     dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
 };
@@ -277,18 +273,18 @@ impl DredEncoder {
         }
 
         // Entropy coding
-        let mut ec_encoder = ec_enc_init(&mut buf[..max_bytes]);
-        ec_enc_uint(&mut ec_encoder, q0 as u32, 16);
-        ec_enc_uint(&mut ec_encoder, dq as u32, 8);
+        let mut ec_encoder = RangeCoder::new_encoder(&mut buf[..max_bytes]);
+        ec_encoder.encode_uint(q0 as u32, 16);
+        ec_encoder.encode_uint(dq as u32, 8);
         let total_offset = 16 - (self.dred_offset - extra_dred_offset * 8);
         debug_assert!(total_offset >= 0);
         if total_offset > 31 {
-            ec_enc_uint(&mut ec_encoder, 1, 2);
-            ec_enc_uint(&mut ec_encoder, (total_offset >> 5) as u32, 256);
-            ec_enc_uint(&mut ec_encoder, (total_offset & 31) as u32, 32);
+            ec_encoder.encode_uint(1, 2);
+            ec_encoder.encode_uint((total_offset >> 5) as u32, 256);
+            ec_encoder.encode_uint((total_offset & 31) as u32, 32);
         } else {
-            ec_enc_uint(&mut ec_encoder, 0, 2);
-            ec_enc_uint(&mut ec_encoder, total_offset as u32, 32);
+            ec_encoder.encode_uint(0, 2);
+            ec_encoder.encode_uint(total_offset as u32, 32);
         }
 
         // Encode qmax
@@ -297,10 +293,10 @@ impl DredEncoder {
             debug_assert!(qmax > q0);
             let nvals = (15 - (q0 + 1)) as u32;
             if qmax >= 15 {
-                ec_encode(&mut ec_encoder, 0, nvals, 2 * nvals);
+                ec_encoder.encode(0, nvals, 2 * nvals);
             } else {
                 let s = nvals + (qmax - (q0 + 1)) as u32;
-                ec_encode(&mut ec_encoder, s, s + 1, 2 * nvals);
+                ec_encoder.encode(s, s + 1, 2 * nvals);
             }
         }
 
@@ -316,7 +312,7 @@ impl DredEncoder {
             DRED_STATE_DIM,
             arch,
         );
-        if ec_tell(&ec_encoder) > 8 * max_bytes as i32 {
+        if ec_encoder.tell() > 8 * max_bytes as i32 {
             return 0;
         }
 
@@ -339,7 +335,7 @@ impl DredEncoder {
                 DRED_LATENT_DIM,
                 arch,
             );
-            if ec_tell(&ec_encoder) > 8 * max_bytes as i32 {
+            if ec_encoder.tell() > 8 * max_bytes as i32 {
                 if i == 0 {
                     return 0;
                 }
@@ -359,9 +355,9 @@ impl DredEncoder {
         }
         ec_encoder.restore(ec_bak);
 
-        let ec_buffer_fill = ((ec_tell(&ec_encoder) + 7) / 8) as usize;
-        ec_enc_shrink(&mut ec_encoder, ec_buffer_fill as u32);
-        ec_enc_done(&mut ec_encoder);
+        let ec_buffer_fill = ((ec_encoder.tell() + 7) / 8) as usize;
+        ec_encoder.shrink(ec_buffer_fill as u32);
+        ec_encoder.finish();
         ec_buffer_fill
     }
 }
@@ -619,7 +615,7 @@ fn encode_latents(
         if r[i] == 0 || p0[i] == 255 {
             q[i] = 0;
         } else {
-            ec_laplace_encode_p0(ec, q[i], u16::from(p0[i]) << 7, u16::from(r[i]) << 7);
+            ec.encode_laplace_p0(q[i], u16::from(p0[i]) << 7, u16::from(r[i]) << 7);
         }
     }
 }

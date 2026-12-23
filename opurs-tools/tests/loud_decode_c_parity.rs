@@ -1,9 +1,6 @@
 use opurs::{
     Channels, SampleRate,
-    internals::{
-        E_PROB_MODEL, ec_enc_bit_logp, ec_enc_done, ec_enc_icdf, ec_enc_init, ec_enc_uint,
-        ec_laplace_encode, ec_tell,
-    },
+    internals::{E_PROB_MODEL, RangeCoder},
 };
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use proptest::prelude::*;
@@ -34,18 +31,18 @@ impl LoudFrame {
         let lm = usize::from(config & 3);
         let end_band = [13, 17, 19, 21][usize::from(config >> 2 & 3)];
         let mut data = self.bytes.clone();
-        let mut enc = ec_enc_init(&mut data);
+        let mut enc = RangeCoder::new_encoder(&mut data);
         let silence = 0;
-        ec_enc_bit_logp(&mut enc, silence, 15);
-        ec_enc_bit_logp(&mut enc, i32::from(self.postfilter.is_some()), 1);
+        enc.encode_bit_logp(silence, 15);
+        enc.encode_bit_logp(i32::from(self.postfilter.is_some()), 1);
         if let Some(postfilter) = &self.postfilter {
-            ec_enc_uint(&mut enc, postfilter.octave, 6);
-            ec_enc_icdf(&mut enc, postfilter.tapset, &[2, 1, 0], 2);
+            enc.encode_uint(postfilter.octave, 6);
+            enc.encode_icdf(postfilter.tapset, &[2, 1, 0], 2);
         }
         if lm > 0 {
-            ec_enc_bit_logp(&mut enc, i32::from(self.is_transient), 3);
+            enc.encode_bit_logp(i32::from(self.is_transient), 3);
         }
-        ec_enc_bit_logp(&mut enc, i32::from(self.is_intra), 3);
+        enc.encode_bit_logp(i32::from(self.is_intra), 3);
         let model = &E_PROB_MODEL[lm][usize::from(self.is_intra)];
         let mut steps = self.energy_steps.iter().copied().cycle();
         for band in 0..end_band {
@@ -53,11 +50,11 @@ impl LoudFrame {
                 let mut step = steps.next().expect("endless");
                 let i = 2 * band.min(20);
                 let (fs, decay) = (u32::from(model[i]) << 7, i32::from(model[i + 1]) << 6);
-                ec_laplace_encode(&mut enc, &mut step, fs, decay);
+                enc.encode_laplace(&mut step, fs, decay);
             }
         }
-        let used = ec_tell(&enc) as usize / 8 + 1;
-        ec_enc_done(&mut enc);
+        let used = enc.tell() as usize / 8 + 1;
+        enc.finish();
         data[used..].copy_from_slice(&self.bytes[used..]);
         data
     }

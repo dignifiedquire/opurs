@@ -7,8 +7,6 @@
 //! Upstream C: `silk/decode_core.c`
 
 #[cfg(feature = "osce")]
-use crate::celt::range_coder::ec_tell;
-#[cfg(feature = "osce")]
 use crate::dnn::osce::OSCE_DEFAULT_METHOD;
 #[cfg(feature = "osce")]
 use crate::dnn::osce::OsceBweState;
@@ -301,7 +299,7 @@ impl DecoderState {
             || lost_flag == FLAG_DECODE_LBRR && self.lbrr_flags[self.n_frames_decoded as usize] == 1
         {
             #[cfg(feature = "osce")]
-            let ec_start = ec_tell(ps_range_dec);
+            let ec_start = ps_range_dec.tell();
 
             // add room for padding samples so that the samples are a multiple of 16
             // these samples are not _really_ part of the frame
@@ -332,7 +330,7 @@ impl DecoderState {
             // Run OSCE enhancement
             #[cfg(feature = "osce")]
             {
-                let num_bits = ec_tell(ps_range_dec) - ec_start;
+                let num_bits = ps_range_dec.tell() - ec_start;
                 osce_model.enhance_frame(
                     self,
                     &ps_dec_ctrl,

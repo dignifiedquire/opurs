@@ -3,7 +3,7 @@
 //! Upstream C: `silk/float/encode_frame_FLP.c`
 
 use crate::{
-    celt::range_coder::{RangeCoder, RangeCoderSnapshot, ec_tell},
+    celt::range_coder::{RangeCoder, RangeCoderSnapshot},
     silk::{
         constants::{
             CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
@@ -250,7 +250,7 @@ impl EncoderState {
                         &mut self.common.pulses,
                         self.common.frame_length,
                     );
-                    n_bits = ec_tell(ps_range_enc);
+                    n_bits = ps_range_enc.tell();
                     if iter == max_iter && found_lower == 0 && n_bits > max_bits {
                         ps_range_enc.restore(s_range_enc_copy2);
                         self.shape.last_gain_index = s_enc_ctrl.last_gain_index_prev;
@@ -286,7 +286,7 @@ impl EncoderState {
                             &mut self.common.pulses,
                             self.common.frame_length,
                         );
-                        n_bits = ec_tell(ps_range_enc);
+                        n_bits = ps_range_enc.tell();
                     }
                     if use_cbr == 0 && iter == 0 && n_bits <= max_bits {
                         break;
@@ -463,7 +463,7 @@ impl EncoderState {
         self.common.prev_lag = s_enc_ctrl.pitch_l[self.common.nb_subfr - 1];
         self.common.prev_signal_type = self.common.indices.signal_type;
         self.common.first_frame_after_reset = 0;
-        *pn_bytes_out = (ec_tell(ps_range_enc) + 7) >> 3;
+        *pn_bytes_out = (ps_range_enc.tell() + 7) >> 3;
     }
 
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP

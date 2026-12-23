@@ -10,7 +10,7 @@
 use std::iter;
 
 use crate::{
-    celt::range_coder::{RangeCoder, ec_dec_icdf, ec_enc_icdf},
+    celt::range_coder::RangeCoder,
     silk::{
         constants::{
             LA_SHAPE_MS, MAX_FRAME_LENGTH, STEREO_INTERP_LEN_MS, STEREO_QUANT_SUB_STEPS,
@@ -575,35 +575,20 @@ pub(crate) fn encode_pred(ps_range_enc: &mut RangeCoder<'_>, ix: &[[i8; 3]]) {
     let mut n: i32;
     n = 5 * i32::from(ix[0][2_usize]) + i32::from(ix[1][2_usize]);
     debug_assert!(n < 25);
-    ec_enc_icdf(ps_range_enc, n, &STEREO_PRED_JOINT_ICDF, 8);
+    ps_range_enc.encode_icdf(n, &STEREO_PRED_JOINT_ICDF, 8);
     n = 0;
     while n < 2 {
         debug_assert!(i32::from(ix[n as usize][0_usize]) < 3);
         debug_assert!(i32::from(ix[n as usize][1_usize]) < 5);
-        ec_enc_icdf(
-            ps_range_enc,
-            i32::from(ix[n as usize][0_usize]),
-            &UNIFORM3_ICDF,
-            8,
-        );
-        ec_enc_icdf(
-            ps_range_enc,
-            i32::from(ix[n as usize][1_usize]),
-            &UNIFORM5_ICDF,
-            8,
-        );
+        ps_range_enc.encode_icdf(i32::from(ix[n as usize][0_usize]), &UNIFORM3_ICDF, 8);
+        ps_range_enc.encode_icdf(i32::from(ix[n as usize][1_usize]), &UNIFORM5_ICDF, 8);
         n += 1;
     }
 }
 
 /// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
 pub(crate) fn encode_mid_only(ps_range_enc: &mut RangeCoder<'_>, mid_only_flag: i8) {
-    ec_enc_icdf(
-        ps_range_enc,
-        i32::from(mid_only_flag),
-        &STEREO_ONLY_CODE_MID_ICDF,
-        8,
-    );
+    ps_range_enc.encode_icdf(i32::from(mid_only_flag), &STEREO_ONLY_CODE_MID_ICDF, 8);
 }
 
 /// Decode mid/side predictors
@@ -615,7 +600,7 @@ pub(crate) fn encode_mid_only(ps_range_enc: &mut RangeCoder<'_>, mid_only_flag: 
 ///
 /// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_pred
 pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32; 2]) {
-    let n = ec_dec_icdf(ps_range_dec, &STEREO_PRED_JOINT_ICDF, 8) as usize;
+    let n = ps_range_dec.decode_icdf(&STEREO_PRED_JOINT_ICDF, 8) as usize;
 
     let mut ix: [[usize; 3]; 2] = [[0; 3]; 2];
     ix[0][2] = n / 5;
@@ -624,8 +609,8 @@ pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32
     /* Entropy decoding */
     let mut n = 0;
     while n < 2 {
-        ix[n][0] = ec_dec_icdf(ps_range_dec, &UNIFORM3_ICDF, 8) as usize;
-        ix[n][1] = ec_dec_icdf(ps_range_dec, &UNIFORM5_ICDF, 8) as usize;
+        ix[n][0] = ps_range_dec.decode_icdf(&UNIFORM3_ICDF, 8) as usize;
+        ix[n][1] = ps_range_dec.decode_icdf(&UNIFORM5_ICDF, 8) as usize;
         n += 1;
     }
 
@@ -657,5 +642,5 @@ pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32
 /// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_mid_only
 pub(crate) fn decode_mid_only(ps_range_dec: &mut RangeCoder<'_>, decode_only_mid: &mut bool) {
     /* Decode flag that only mid channel is coded */
-    *decode_only_mid = ec_dec_icdf(ps_range_dec, &STEREO_ONLY_CODE_MID_ICDF, 8) != 0;
+    *decode_only_mid = ps_range_dec.decode_icdf(&STEREO_ONLY_CODE_MID_ICDF, 8) != 0;
 }

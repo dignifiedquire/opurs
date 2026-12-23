@@ -10,16 +10,10 @@ use crate::celt::energy_quantizer::E_MEANS;
 use crate::celt::math::median_of_5;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_dec_icdf;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_enc_icdf;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_tell_frac;
 use crate::celt::{
     math::udiv,
     mode::{CustomMode, PULSE_SEARCH_LEN},
-    range_coder::{BITRES, RangeCoder, ec_dec_bit_logp, ec_dec_uint, ec_enc_bit_logp, ec_enc_uint},
+    range_coder::{BITRES, RangeCoder},
 };
 
 /// Upstream C: celt/rate.h:FINE_OFFSET
@@ -208,12 +202,12 @@ fn interp_bits2pulses(
                         || band_bits > (depth_threshold * band_width) << lm << BITRES >> 4
                             && j <= signal_bandwidth
                     {
-                        ec_enc_bit_logp(ec, 1, 1);
+                        ec.encode_bit_logp(1, 1);
                         break;
                     } else {
-                        ec_enc_bit_logp(ec, 0, 1);
+                        ec.encode_bit_logp(0, 1);
                     }
-                } else if ec_dec_bit_logp(ec, 1) != 0 {
+                } else if ec.decode_bit_logp(1) != 0 {
                     break;
                 }
                 psum += (1) << BITRES;
@@ -237,14 +231,13 @@ fn interp_bits2pulses(
     if intensity_rsv > 0 {
         if encode != 0 {
             *intensity = (*intensity).min(coded_bands);
-            ec_enc_uint(
-                ec,
+            ec.encode_uint(
                 (*intensity - start) as u32,
                 (coded_bands + 1 - start) as u32,
             );
         } else {
             *intensity = (start as u32)
-                .wrapping_add(ec_dec_uint(ec, (coded_bands + 1 - start) as u32))
+                .wrapping_add(ec.decode_uint((coded_bands + 1 - start) as u32))
                 as i32;
         }
     } else {
@@ -256,9 +249,9 @@ fn interp_bits2pulses(
     }
     if dual_stereo_rsv > 0 {
         if encode != 0 {
-            ec_enc_bit_logp(ec, *dual_stereo, 1);
+            ec.encode_bit_logp(*dual_stereo, 1);
         } else {
-            *dual_stereo = ec_dec_bit_logp(ec, 1);
+            *dual_stereo = ec.decode_bit_logp(1);
         }
     } else {
         *dual_stereo = 0;
@@ -540,59 +533,61 @@ const LAST_CAP: [u8; 3] = [110, 60, 0];
 #[cfg(feature = "qext")]
 const LAST_OTHER: [u8; 4] = [120, 112, 70, 0];
 
-/// Context-adaptive entropy encoding of a depth value.
-///
-/// Upstream C: celt/rate.c:ec_enc_depth
-#[cfg(feature = "qext")]
-fn ec_enc_depth(enc: &mut RangeCoder<'_>, depth: i32, cap: i32, last: &mut i32) {
-    let mut sym = 3;
-    if depth == *last {
-        sym = 2;
+impl RangeCoder<'_> {
+    /// Context-adaptive entropy encoding of a depth value.
+    ///
+    /// Upstream C: celt/rate.c:ec_enc_depth
+    #[cfg(feature = "qext")]
+    fn encode_depth(&mut self, depth: i32, cap: i32, last: &mut i32) {
+        let mut sym = 3;
+        if depth == *last {
+            sym = 2;
+        }
+        if depth == cap {
+            sym = 1;
+        }
+        if depth == 0 {
+            sym = 0;
+        }
+        if *last == 0 {
+            self.encode_icdf(sym.min(2), &LAST_ZERO, 7);
+        } else if *last == cap {
+            self.encode_icdf(sym.min(2), &LAST_CAP, 7);
+        } else {
+            self.encode_icdf(sym, &LAST_OTHER, 7);
+        }
+        if sym == 3 {
+            self.encode_uint((depth - 1) as u32, cap as u32);
+        }
+        *last = depth;
     }
-    if depth == cap {
-        sym = 1;
-    }
-    if depth == 0 {
-        sym = 0;
-    }
-    if *last == 0 {
-        ec_enc_icdf(enc, sym.min(2), &LAST_ZERO, 7);
-    } else if *last == cap {
-        ec_enc_icdf(enc, sym.min(2), &LAST_CAP, 7);
-    } else {
-        ec_enc_icdf(enc, sym, &LAST_OTHER, 7);
-    }
-    if sym == 3 {
-        ec_enc_uint(enc, (depth - 1) as u32, cap as u32);
-    }
-    *last = depth;
-}
 
-/// Context-adaptive entropy decoding of a depth value.
-///
-/// Upstream C: celt/rate.c:ec_dec_depth
-#[cfg(feature = "qext")]
-fn ec_dec_depth(dec: &mut RangeCoder<'_>, cap: i32, last: &mut i32) -> i32 {
-    let sym = if *last == 0 {
-        let s = ec_dec_icdf(dec, &LAST_ZERO, 7);
-        if s == 2 { 3 } else { s }
-    } else if *last == cap {
-        let s = ec_dec_icdf(dec, &LAST_CAP, 7);
-        if s == 2 { 3 } else { s }
-    } else {
-        ec_dec_icdf(dec, &LAST_OTHER, 7)
-    };
-    let depth = if sym == 0 {
-        0
-    } else if sym == 1 {
-        cap
-    } else if sym == 2 {
-        *last
-    } else {
-        1 + ec_dec_uint(dec, cap as u32) as i32
-    };
-    *last = depth;
-    depth
+    /// Context-adaptive entropy decoding of a depth value.
+    ///
+    /// Upstream C: celt/rate.c:ec_dec_depth
+    #[cfg(feature = "qext")]
+    fn decode_depth(&mut self, cap: i32, last: &mut i32) -> i32 {
+        let sym = if *last == 0 {
+            let s = self.decode_icdf(&LAST_ZERO, 7);
+            if s == 2 { 3 } else { s }
+        } else if *last == cap {
+            let s = self.decode_icdf(&LAST_CAP, 7);
+            if s == 2 { 3 } else { s }
+        } else {
+            self.decode_icdf(&LAST_OTHER, 7)
+        };
+        let depth = if sym == 0 {
+            0
+        } else if sym == 1 {
+            cap
+        } else if sym == 2 {
+            *last
+        } else {
+            1 + self.decode_uint(cap as u32) as i32
+        };
+        *last = depth;
+        depth
+    }
 }
 
 /// Compute extra bit allocation (depth) for QEXT extended bands.
@@ -800,8 +795,8 @@ pub(crate) fn compute_extra_allocation(
             // Upstream rounds with the double `.5`.
             depth[iu] = (0.5 + f64::from(4.0 * clamped)).floor() as i32;
 
-            if ec_tell_frac(ec) + 80 < (ec.storage * 8) << BITRES {
-                ec_enc_depth(ec, depth[iu], 4 * cap[iu], &mut last);
+            if ec.tell_frac() + 80 < (ec.storage * 8) << BITRES {
+                ec.encode_depth(depth[iu], 4 * cap[iu], &mut last);
             } else {
                 depth[iu] = 0;
             }
@@ -810,8 +805,8 @@ pub(crate) fn compute_extra_allocation(
         // Decode path
         for i in start..tot_bands {
             let iu = i as usize;
-            if ec_tell_frac(ec) + 80 < (ec.storage * 8) << BITRES {
-                depth[iu] = ec_dec_depth(ec, 4 * cap[iu], &mut last);
+            if ec.tell_frac() + 80 < (ec.storage * 8) << BITRES {
+                depth[iu] = ec.decode_depth(4 * cap[iu], &mut last);
             } else {
                 depth[iu] = 0;
             }

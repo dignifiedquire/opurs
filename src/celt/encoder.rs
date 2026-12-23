@@ -27,10 +27,7 @@ use crate::{
         math::{ilog, maxabs16},
         mode::{CustomMode, resampling_factor},
         pitch::{PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE},
-        range_coder::{
-            BITRES, RangeCoder, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf,
-            ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_get_error, ec_tell, ec_tell_frac,
-        },
+        range_coder::{BITRES, RangeCoder},
         rate_control::{alloc_trim_analysis, compute_vbr, dynalloc_analysis, stereo_analysis},
         time_frequency::{tf_analysis, tf_encode},
         tone::tone_detect,
@@ -432,7 +429,7 @@ impl Encoder {
         let max_period = COMBFILTER_MAXPERIOD * qext_scale;
         // The QEXT payload coder stays empty until the QEXT budget is known.
         #[cfg(feature = "qext")]
-        let mut ext_enc = ec_enc_init(&mut []);
+        let mut ext_enc = RangeCoder::new_encoder(&mut []);
         #[cfg(feature = "qext")]
         let mut qext_bytes: i32 = 0;
         #[cfg(feature = "qext")]
@@ -476,8 +473,8 @@ impl Encoder {
         let m_stride: i32 = (1) << lm;
         let n_i32: i32 = m_stride * mode.short_mdct_size;
         if let Some(enc) = enc.as_mut() {
-            tell0_frac = ec_tell_frac(enc) as i32;
-            tell = ec_tell(enc);
+            tell0_frac = enc.tell_frac() as i32;
+            tell = enc.tell();
             nb_filled_bytes = (tell + 4) >> 3;
         } else {
             tell = 1;
@@ -536,7 +533,7 @@ impl Encoder {
                 nb_compressed_bytes =
                     nb_compressed_bytes.min(2.max(nb_compressed_bytes.min(budget)));
                 if let Some(enc) = enc.as_mut() {
-                    ec_enc_shrink(enc, nb_compressed_bytes as u32);
+                    enc.shrink(nb_compressed_bytes as u32);
                 }
             }
             effective_bytes = nb_compressed_bytes - nb_filled_bytes;
@@ -566,7 +563,7 @@ impl Encoder {
             };
             #[cfg(not(feature = "qext"))]
             let body = &mut compressed[compressed_offset..];
-            _enc = ec_enc_init(&mut body[..nb_compressed_bytes as usize]);
+            _enc = RangeCoder::new_encoder(&mut body[..nb_compressed_bytes as usize]);
             &mut _enc
         };
         if vbr_rate > 0 && self.constrained_vbr != 0 {
@@ -592,7 +589,7 @@ impl Encoder {
             if max_allowed < nb_available_bytes {
                 nb_compressed_bytes = nb_filled_bytes + max_allowed;
                 nb_available_bytes = max_allowed;
-                ec_enc_shrink(enc, nb_compressed_bytes as u32);
+                enc.shrink(nb_compressed_bytes as u32);
             }
         }
         total_bits = nb_compressed_bytes * 8;
@@ -621,7 +618,7 @@ impl Encoder {
         };
         silence = i32::from(sample_max <= 1_f32 / ((1) << self.lsb_depth) as f32);
         if tell == 1 {
-            ec_enc_bit_logp(enc, silence, 15);
+            enc.encode_bit_logp(silence, 15);
         } else {
             silence = 0;
         }
@@ -635,17 +632,17 @@ impl Encoder {
                 effective_bytes = nb_compressed_bytes;
                 total_bits = nb_compressed_bytes * 8;
                 nb_available_bytes = 2;
-                ec_enc_shrink(enc, nb_compressed_bytes as u32);
+                enc.shrink(nb_compressed_bytes as u32);
             }
             #[cfg(feature = "qext")]
             if vbr_rate <= 0 && self.enable_qext != 0 {
                 nb_compressed_bytes = nb_compressed_bytes.min(1275);
                 nb_available_bytes = nb_compressed_bytes - nb_filled_bytes;
                 total_bits = nb_compressed_bytes * 8;
-                ec_enc_shrink(enc, nb_compressed_bytes as u32);
+                enc.shrink(nb_compressed_bytes as u32);
             }
             tell = nb_compressed_bytes * 8;
-            enc.nbits_total += tell - ec_tell(enc);
+            enc.nbits_total += tell - enc.tell();
         }
         c = 0;
         loop {
@@ -737,23 +734,19 @@ impl Encoder {
         }
         if pf_on == 0 {
             if hybrid == 0 && tell + 16 <= total_bits {
-                ec_enc_bit_logp(enc, 0, 1);
+                enc.encode_bit_logp(0, 1);
             }
         } else {
-            ec_enc_bit_logp(enc, 1, 1);
+            enc.encode_bit_logp(1, 1);
             pitch_index += 1;
             let octave: i32 = ilog(pitch_index as u32) - 5;
-            ec_enc_uint(enc, octave as u32, 6);
-            ec_enc_bits(
-                enc,
-                (pitch_index - ((16) << octave)) as u32,
-                (4 + octave) as u32,
-            );
+            enc.encode_uint(octave as u32, 6);
+            enc.encode_bits((pitch_index - ((16) << octave)) as u32, (4 + octave) as u32);
             pitch_index -= 1;
-            ec_enc_bits(enc, qg as u32, 3);
-            ec_enc_icdf(enc, prefilter_tapset, &TAPSET_ICDF, 2);
+            enc.encode_bits(qg as u32, 3);
+            enc.encode_icdf(prefilter_tapset, &TAPSET_ICDF, 2);
         }
-        if lm > 0 && ec_tell(enc) + 3 <= total_bits {
+        if lm > 0 && enc.tell() + 3 <= total_bits {
             if is_transient != 0 {
                 short_blocks = m_stride;
             }
@@ -983,7 +976,7 @@ impl Encoder {
             band_log_e2[..len].copy_from_slice(&band_log_e[..len]);
         }
         if lm > 0
-            && ec_tell(enc) + 3 <= total_bits
+            && enc.tell() + 3 <= total_bits
             && is_transient == 0
             && self.complexity >= 5
             && self.lfe == 0
@@ -1022,8 +1015,8 @@ impl Encoder {
             }
             tf_estimate = 0.2f32;
         }
-        if lm > 0 && ec_tell(enc) + 3 <= total_bits {
-            ec_enc_bit_logp(enc, is_transient, 3);
+        if lm > 0 && enc.tell() + 3 <= total_bits {
+            enc.encode_bit_logp(is_transient, 3);
         }
         // Nothing reads the input after its last transform, so the normalized bands take its place.
         let x = &mut in_0[..(channels * n_i32) as usize];
@@ -1149,7 +1142,7 @@ impl Encoder {
             self.lfe,
         );
         tf_encode(start, end, is_transient, &mut tf_res, lm, tf_select, enc);
-        if ec_tell(enc) + 4 <= total_bits {
+        if enc.tell() + 4 <= total_bits {
             if self.lfe != 0 {
                 self.tapset_decision = 0;
                 self.spread_decision = SPREAD_NORMAL;
@@ -1183,7 +1176,7 @@ impl Encoder {
                     &spread_weight,
                 );
             }
-            ec_enc_icdf(enc, self.spread_decision, &SPREAD_ICDF, 5);
+            enc.encode_icdf(self.spread_decision, &SPREAD_ICDF, 5);
         } else {
             self.spread_decision = SPREAD_NORMAL;
         }
@@ -1199,7 +1192,7 @@ impl Encoder {
         dynalloc_logp = 6;
         total_bits <<= BITRES;
         total_boost = 0;
-        tell = ec_tell_frac(enc) as i32;
+        tell = enc.tell_frac() as i32;
         i = start;
         while i < end {
             let mut dynalloc_loop_logp: i32;
@@ -1222,8 +1215,8 @@ impl Encoder {
                 && boost < cap[i as usize]
             {
                 let flag: i32 = i32::from(j < offsets[i as usize]);
-                ec_enc_bit_logp(enc, flag, dynalloc_loop_logp as u32);
-                tell = ec_tell_frac(enc) as i32;
+                enc.encode_bit_logp(flag, dynalloc_loop_logp as u32);
+                tell = enc.tell_frac() as i32;
                 if flag == 0 {
                     break;
                 }
@@ -1297,8 +1290,8 @@ impl Encoder {
                     self.arch,
                 );
             }
-            ec_enc_icdf(enc, alloc_trim, &TRIM_ICDF, 7);
-            tell = ec_tell_frac(enc) as i32;
+            enc.encode_icdf(alloc_trim, &TRIM_ICDF, 7);
+            tell = enc.tell_frac() as i32;
         }
         // In VBR mode the frame must keep enough bytes that the decoder's bust-prevention logic has
         // not triggered yet, and in hybrid mode the 37 bits that signal a redundant frame.
@@ -1410,7 +1403,7 @@ impl Encoder {
             } else {
                 nb_available_bytes
             };
-            ec_enc_shrink(enc, nb_compressed_bytes as u32);
+            enc.shrink(nb_compressed_bytes as u32);
         }
         #[cfg(feature = "qext")]
         if self.enable_qext != 0 {
@@ -1465,7 +1458,7 @@ impl Encoder {
                 let header_bytes = 1 + qext_padding_len_bytes as usize;
                 let new_compressed_bytes =
                     nb_compressed_bytes - qext_bytes - qext_padding_len_bytes - 1;
-                ec_enc_shrink(enc, new_compressed_bytes as u32);
+                enc.shrink(new_compressed_bytes as u32);
                 if let Some(toc) = toc {
                     *toc |= 0x03;
                 }
@@ -1486,7 +1479,7 @@ impl Encoder {
                 qext_bytes -= 1;
                 let payload = &mut ext[1..1 + qext_bytes as usize];
                 payload.fill(0);
-                ext_enc = ec_enc_init(payload);
+                ext_enc = RangeCoder::new_encoder(payload);
                 nb_compressed_bytes = new_compressed_bytes;
                 if end == nb_ebands
                     && (mode.fs == 48000 || mode.fs == 96000)
@@ -1499,7 +1492,7 @@ impl Encoder {
                     } else {
                         2
                     };
-                    ec_enc_bit_logp(&mut ext_enc, i32::from(qext_end == NB_QEXT_BANDS as i32), 1);
+                    ext_enc.encode_bit_logp(i32::from(qext_end == NB_QEXT_BANDS as i32), 1);
                 }
             } else {
                 qext_bytes = 0;
@@ -1509,7 +1502,7 @@ impl Encoder {
         let mut pulses = [0i32; MAX_BANDS];
         let mut fine_priority = [0i32; MAX_BANDS];
         bits = (((nb_compressed_bytes * 8) << BITRES) as u32)
-            .wrapping_sub(ec_tell_frac(enc))
+            .wrapping_sub(enc.tell_frac())
             .wrapping_sub(1) as i32;
         let anti_collapse_rsv: i32 = if is_transient != 0 && lm >= 2 && bits >= (lm + 2) << BITRES {
             (1) << BITRES
@@ -1615,9 +1608,9 @@ impl Encoder {
                 if channels == 2 {
                     qext_intensity = qext_end;
                     qext_dual_stereo = dual_stereo;
-                    ec_enc_uint(&mut ext_enc, qext_intensity as u32, (qext_end + 1) as u32);
+                    ext_enc.encode_uint(qext_intensity as u32, (qext_end + 1) as u32);
                     if qext_intensity != 0 {
-                        ec_enc_bit_logp(&mut ext_enc, qext_dual_stereo, 1);
+                        ext_enc.encode_bit_logp(qext_dual_stereo, 1);
                     }
                 }
 
@@ -1656,7 +1649,7 @@ impl Encoder {
         #[cfg(feature = "qext")]
         {
             // Upstream subtracts the main coder's position, as the decoder does.
-            let qext_bits = ((qext_bytes * 8) << BITRES) - ec_tell_frac(enc) as i32 - 1;
+            let qext_bits = ((qext_bytes * 8) << BITRES) - enc.tell_frac() as i32 - 1;
             compute_extra_allocation(
                 mode,
                 qext_mode.as_ref(),
@@ -1786,7 +1779,7 @@ impl Encoder {
                 let zeros = [0i32; MAX_BANDS];
 
                 // Compute ext_balance
-                let mut ext_balance = qext_bytes * (8 << BITRES) - ec_tell_frac(&ext_enc) as i32;
+                let mut ext_balance = qext_bytes * (8 << BITRES) - ext_enc.tell_frac() as i32;
                 for j in 0..qext_end {
                     ext_balance -= extra_pulses[nb_ebands as usize + j as usize]
                         + channels * (extra_quant[nb_ebands as usize + 1] << BITRES);
@@ -1893,7 +1886,7 @@ impl Encoder {
 
         if anti_collapse_rsv > 0 {
             anti_collapse_on = i32::from(self.consec_transient < 2);
-            ec_enc_bits(enc, anti_collapse_on as u32, 1);
+            enc.encode_bits(anti_collapse_on as u32, 1);
         }
 
         // Energy finalisation: skip when QEXT is active (use error_bak instead)
@@ -1908,7 +1901,7 @@ impl Encoder {
                     &mut error,
                     &fine_quant,
                     &fine_priority,
-                    nb_compressed_bytes * 8 - ec_tell(enc),
+                    nb_compressed_bytes * 8 - enc.tell(),
                     enc,
                     channels,
                 );
@@ -1924,7 +1917,7 @@ impl Encoder {
                 &mut error,
                 &fine_quant,
                 &fine_priority,
-                nb_compressed_bytes * 8 - ec_tell(enc),
+                nb_compressed_bytes * 8 - enc.tell(),
                 enc,
                 channels,
             );
@@ -1957,7 +1950,7 @@ impl Encoder {
                     &mut error_bak,
                     &fine_quant,
                     &fine_priority,
-                    nb_compressed_bytes * 8 - ec_tell(enc),
+                    nb_compressed_bytes * 8 - enc.tell(),
                     enc,
                     channels,
                 );
@@ -2022,23 +2015,23 @@ impl Encoder {
             self.consec_transient = 0;
         }
         self.rng = enc.rng;
-        ec_enc_done(enc);
+        enc.finish();
         // QEXT: finalize the payload, count it in the packet and fold its range into the state.
         #[cfg(feature = "qext")]
         {
-            ec_enc_done(&mut ext_enc);
+            ext_enc.finish();
             if qext_bytes > 0 {
                 nb_compressed_bytes += qext_padding_len_bytes + 2 + qext_bytes;
                 self.rng ^= ext_enc.rng;
             }
-            if ec_get_error(&ext_enc) != 0 {
+            if ext_enc.error() != 0 {
                 return Error::InternalError as i32;
             }
         }
         if wrote_custom_header {
             nb_compressed_bytes += 1;
         }
-        if ec_get_error(enc) != 0 {
+        if enc.error() != 0 {
             Error::InternalError as i32
         } else {
             nb_compressed_bytes

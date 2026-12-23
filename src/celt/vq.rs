@@ -2,20 +2,6 @@
 //!
 //! Upstream C: `celt/vq.c`
 
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_dec_bit_logp;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_dec_bits;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_dec_uint;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_enc_bit_logp;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_enc_bits;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_enc_uint;
-#[cfg(feature = "qext")]
-use crate::celt::range_coder::ec_tell;
 use crate::{
     arch::Arch,
     celt::{
@@ -441,46 +427,38 @@ fn pvq_search_extra(
     yy
 }
 
-/// Encode refinement value with adaptive bit allocation.
-///
-/// Upstream C: celt/vq.c:ec_enc_refine
-#[cfg(feature = "qext")]
-fn ec_enc_refine(
-    enc: &mut RangeCoder<'_>,
-    refine: i32,
-    up: i32,
-    extra_bits: i32,
-    use_entropy: bool,
-) {
-    let large = refine.abs() > up / 2;
-    ec_enc_bit_logp(enc, i32::from(large), if use_entropy { 3 } else { 1 });
-    if large {
-        ec_enc_bits(enc, u32::from(refine < 0), 1);
-        ec_enc_bits(
-            enc,
-            (refine.abs() - up / 2 - 1) as u32,
-            extra_bits as u32 - 1,
-        );
-    } else {
-        ec_enc_bits(enc, (refine + up / 2) as u32, extra_bits as u32);
-    }
-}
-
-/// Decode refinement value with adaptive bit allocation.
-///
-/// Upstream C: celt/vq.c:ec_dec_refine
-#[cfg(feature = "qext")]
-fn ec_dec_refine(dec: &mut RangeCoder<'_>, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
-    let large = ec_dec_bit_logp(dec, if use_entropy { 3 } else { 1 });
-    if large != 0 {
-        let sign = ec_dec_bits(dec, 1);
-        let mut refine = ec_dec_bits(dec, extra_bits as u32 - 1) as i32 + up / 2 + 1;
-        if sign != 0 {
-            refine = -refine;
+impl RangeCoder<'_> {
+    /// Encode refinement value with adaptive bit allocation.
+    ///
+    /// Upstream C: celt/vq.c:ec_enc_refine
+    #[cfg(feature = "qext")]
+    fn encode_refinement(&mut self, refine: i32, up: i32, extra_bits: i32, use_entropy: bool) {
+        let large = refine.abs() > up / 2;
+        self.encode_bit_logp(i32::from(large), if use_entropy { 3 } else { 1 });
+        if large {
+            self.encode_bits(u32::from(refine < 0), 1);
+            self.encode_bits((refine.abs() - up / 2 - 1) as u32, extra_bits as u32 - 1);
+        } else {
+            self.encode_bits((refine + up / 2) as u32, extra_bits as u32);
         }
-        refine
-    } else {
-        ec_dec_bits(dec, extra_bits as u32) as i32 - up / 2
+    }
+
+    /// Decode refinement value with adaptive bit allocation.
+    ///
+    /// Upstream C: celt/vq.c:ec_dec_refine
+    #[cfg(feature = "qext")]
+    fn decode_refinement(&mut self, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
+        let large = self.decode_bit_logp(if use_entropy { 3 } else { 1 });
+        if large != 0 {
+            let sign = self.decode_bits(1);
+            let mut refine = self.decode_bits(extra_bits as u32 - 1) as i32 + up / 2 + 1;
+            if sign != 0 {
+                refine = -refine;
+            }
+            refine
+        } else {
+            self.decode_bits(extra_bits as u32) as i32 - up / 2
+        }
     }
 }
 
@@ -538,8 +516,8 @@ pub(crate) fn cubic_quant(
         }
     }
     let sign = x[face] < 0.0;
-    ec_enc_uint(enc, face as u32, n_i32 as u32);
-    ec_enc_bits(enc, u32::from(sign), 1);
+    enc.encode_uint(face as u32, n_i32 as u32);
+    enc.encode_bits(u32::from(sign), 1);
     let norm = 0.5 * k as f32 / (faceval + EPSILON);
     let mut iy = [0i32; PVQ_SCRATCH_LEN];
     let iy = &mut iy[..n_usize];
@@ -548,7 +526,7 @@ pub(crate) fn cubic_quant(
     }
     for (i, &iy_i) in iy.iter().enumerate().take(n_usize) {
         if i != face {
-            ec_enc_bits(enc, iy_i as u32, res as u32);
+            enc.encode_bits(iy_i as u32, res as u32);
         }
     }
     if resynth != 0 {
@@ -579,13 +557,13 @@ pub(crate) fn cubic_unquant(
         x[..n_usize].fill(0.0);
         return 0;
     }
-    let face = ec_dec_uint(dec, n_i32 as u32) as usize;
-    let sign = ec_dec_bits(dec, 1) != 0;
+    let face = dec.decode_uint(n_i32 as u32) as usize;
+    let sign = dec.decode_bits(1) != 0;
     let mut iy = [0i32; PVQ_SCRATCH_LEN];
     let iy = &mut iy[..n_usize];
     for (i, iy_i) in iy.iter_mut().enumerate().take(n_usize) {
         if i != face {
-            *iy_i = ec_dec_bits(dec, res as u32) as i32;
+            *iy_i = dec.decode_bits(res as u32) as i32;
         }
     }
     iy[face] = 0;
@@ -630,7 +608,7 @@ pub(crate) fn alg_quant(
             let yy = pvq_search_n2(x, iy, &mut up_iy, k, up, &mut refine);
             collapse_mask = extract_collapse_mask(&up_iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
-            ec_enc_uint(ext_enc, (refine + (up - 1) / 2) as u32, up as u32);
+            ext_enc.encode_uint((refine + (up - 1) / 2) as u32, up as u32);
             if resynth != 0 {
                 normalise_residual(&up_iy, x, n, yy, gain);
                 exp_rotation(x, n, -1, b, k, spread);
@@ -646,12 +624,12 @@ pub(crate) fn alg_quant(
             collapse_mask = extract_collapse_mask(up_iy, n, b);
             encode_pulses(&iy[..n as usize], k, enc);
             let use_entropy =
-                (ext_enc.storage as i32 * 8 - ec_tell(ext_enc)) > (n - 1) * (extra_bits + 3) + 1;
+                (ext_enc.storage as i32 * 8 - ext_enc.tell()) > (n - 1) * (extra_bits + 3) + 1;
             for &refine_i in refine.iter().take(n_usize - 1) {
-                ec_enc_refine(ext_enc, refine_i, up, extra_bits, use_entropy);
+                ext_enc.encode_refinement(refine_i, up, extra_bits, use_entropy);
             }
             if iy[n_usize - 1] == 0 {
-                ec_enc_bits(ext_enc, u32::from(up_iy[n_usize - 1] < 0), 1);
+                ext_enc.encode_bits(u32::from(up_iy[n_usize - 1] < 0), 1);
             }
             if resynth != 0 {
                 normalise_residual(up_iy, x, n, yy, gain);
@@ -709,7 +687,7 @@ pub(crate) fn alg_unquant(
     {
         if n == 2 && extra_bits >= 2 {
             let up = (1 << extra_bits) - 1;
-            let refine = ec_dec_uint(ext_dec, up as u32) as i32 - (up - 1) / 2;
+            let refine = ext_dec.decode_uint(up as u32) as i32 - (up - 1) / 2;
             iy[0] *= up;
             iy[1] *= up;
             if iy[1] == 0 {
@@ -731,14 +709,14 @@ pub(crate) fn alg_unquant(
             let n_usize = n as usize;
             let up = (1 << extra_bits) - 1;
             let use_entropy =
-                (ext_dec.storage as i32 * 8 - ec_tell(ext_dec)) > (n - 1) * (extra_bits + 3) + 1;
+                (ext_dec.storage as i32 * 8 - ext_dec.tell()) > (n - 1) * (extra_bits + 3) + 1;
             let mut refine = [0i32; PVQ_SCRATCH_LEN];
             let refine = &mut refine[..n_usize];
             for refine_i in refine.iter_mut().take(n_usize - 1) {
-                *refine_i = ec_dec_refine(ext_dec, up, extra_bits, use_entropy);
+                *refine_i = ext_dec.decode_refinement(up, extra_bits, use_entropy);
             }
             let sign = if iy[n_usize - 1] == 0 {
-                ec_dec_bits(ext_dec, 1) != 0
+                ext_dec.decode_bits(1) != 0
             } else {
                 iy[n_usize - 1] < 0
             };

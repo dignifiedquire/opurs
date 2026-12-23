@@ -5,7 +5,7 @@
 //! Upstream C: `silk/tables_other.c`
 
 use crate::{
-    celt::range_coder::{RangeCoder, ec_dec_icdf, ec_enc_icdf},
+    celt::range_coder::RangeCoder,
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE,
@@ -83,26 +83,23 @@ impl CommonEncoderState {
         debug_assert!((0..6).contains(&type_offset));
         debug_assert!(encode_lbrr == 0 || type_offset >= 2);
         if encode_lbrr != 0 || type_offset >= 2 {
-            ec_enc_icdf(ps_range_enc, type_offset - 2, &TYPE_OFFSET_VAD_ICDF, 8);
+            ps_range_enc.encode_icdf(type_offset - 2, &TYPE_OFFSET_VAD_ICDF, 8);
         } else {
-            ec_enc_icdf(ps_range_enc, type_offset, &TYPE_OFFSET_NO_VAD_ICDF, 8);
+            ps_range_enc.encode_icdf(type_offset, &TYPE_OFFSET_NO_VAD_ICDF, 8);
         }
         if cond_coding == CODE_CONDITIONALLY {
-            ec_enc_icdf(
-                ps_range_enc,
+            ps_range_enc.encode_icdf(
                 i32::from(ps_indices.gains_indices[0_usize]),
                 &DELTA_GAIN_ICDF,
                 8,
             );
         } else {
-            ec_enc_icdf(
-                ps_range_enc,
+            ps_range_enc.encode_icdf(
                 i32::from(ps_indices.gains_indices[0_usize]) >> 3,
                 &GAIN_ICDF[ps_indices.signal_type as usize],
                 8,
             );
-            ec_enc_icdf(
-                ps_range_enc,
+            ps_range_enc.encode_icdf(
                 i32::from(ps_indices.gains_indices[0_usize]) & 7,
                 &UNIFORM8_ICDF,
                 8,
@@ -110,16 +107,14 @@ impl CommonEncoderState {
         }
         _i = 1;
         while _i < self.nb_subfr as i32 {
-            ec_enc_icdf(
-                ps_range_enc,
+            ps_range_enc.encode_icdf(
                 i32::from(ps_indices.gains_indices[_i as usize]),
                 &DELTA_GAIN_ICDF,
                 8,
             );
             _i += 1;
         }
-        ec_enc_icdf(
-            ps_range_enc,
+        ps_range_enc.encode_icdf(
             i32::from(ps_indices.nlsf_indices[0_usize]),
             &self.nlsf_codebook.cb1_icdf[((i32::from(ps_indices.signal_type) >> 1)
                 * i32::from(self.nlsf_codebook.n_vectors))
@@ -135,14 +130,12 @@ impl CommonEncoderState {
         _i = 0;
         while _i < i32::from(self.nlsf_codebook.order) {
             if i32::from(ps_indices.nlsf_indices[(_i + 1) as usize]) >= NLSF_QUANT_MAX_AMPLITUDE {
-                ec_enc_icdf(
-                    ps_range_enc,
+                ps_range_enc.encode_icdf(
                     2 * NLSF_QUANT_MAX_AMPLITUDE,
                     &self.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
                     8,
                 );
-                ec_enc_icdf(
-                    ps_range_enc,
+                ps_range_enc.encode_icdf(
                     i32::from(ps_indices.nlsf_indices[(_i + 1) as usize])
                         - NLSF_QUANT_MAX_AMPLITUDE,
                     &NLSF_EXT_ICDF,
@@ -151,22 +144,19 @@ impl CommonEncoderState {
             } else if i32::from(ps_indices.nlsf_indices[(_i + 1) as usize])
                 <= -NLSF_QUANT_MAX_AMPLITUDE
             {
-                ec_enc_icdf(
-                    ps_range_enc,
+                ps_range_enc.encode_icdf(
                     0,
                     &self.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
                     8,
                 );
-                ec_enc_icdf(
-                    ps_range_enc,
+                ps_range_enc.encode_icdf(
                     -i32::from(ps_indices.nlsf_indices[(_i + 1) as usize])
                         - NLSF_QUANT_MAX_AMPLITUDE,
                     &NLSF_EXT_ICDF,
                     8,
                 );
             } else {
-                ec_enc_icdf(
-                    ps_range_enc,
+                ps_range_enc.encode_icdf(
                     i32::from(ps_indices.nlsf_indices[(_i + 1) as usize])
                         + NLSF_QUANT_MAX_AMPLITUDE,
                     &self.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
@@ -176,8 +166,7 @@ impl CommonEncoderState {
             _i += 1;
         }
         if self.nb_subfr == MAX_NB_SUBFR {
-            ec_enc_icdf(
-                ps_range_enc,
+            ps_range_enc.encode_icdf(
                 i32::from(ps_indices.nlsf_interp_coef_q2),
                 &NLSF_INTERPOLATION_FACTOR_ICDF,
                 8,
@@ -194,37 +183,25 @@ impl CommonEncoderState {
                     delta_lag_index += 9;
                     encode_absolute_lag_index = 0;
                 }
-                ec_enc_icdf(ps_range_enc, delta_lag_index, &PITCH_DELTA_ICDF, 8);
+                ps_range_enc.encode_icdf(delta_lag_index, &PITCH_DELTA_ICDF, 8);
             }
             if encode_absolute_lag_index != 0 {
                 let pitch_high_bits: i32 = i32::from(ps_indices.lag_index) / (self.fs_khz >> 1);
                 let pitch_low_bits: i32 = i32::from(ps_indices.lag_index)
                     - i32::from(pitch_high_bits as i16) * i32::from((self.fs_khz >> 1) as i16);
-                ec_enc_icdf(ps_range_enc, pitch_high_bits, &PITCH_LAG_ICDF, 8);
-                ec_enc_icdf(
-                    ps_range_enc,
-                    pitch_low_bits,
-                    self.pitch_lag_low_bits_icdf,
-                    8,
-                );
+                ps_range_enc.encode_icdf(pitch_high_bits, &PITCH_LAG_ICDF, 8);
+                ps_range_enc.encode_icdf(pitch_low_bits, self.pitch_lag_low_bits_icdf, 8);
             }
             self.ec_prev_lag_index = ps_indices.lag_index;
-            ec_enc_icdf(
-                ps_range_enc,
+            ps_range_enc.encode_icdf(
                 i32::from(ps_indices.contour_index),
                 self.pitch_contour_icdf,
                 8,
             );
-            ec_enc_icdf(
-                ps_range_enc,
-                i32::from(ps_indices.per_index),
-                &LTP_PER_INDEX_ICDF,
-                8,
-            );
+            ps_range_enc.encode_icdf(i32::from(ps_indices.per_index), &LTP_PER_INDEX_ICDF, 8);
             k = 0;
             while k < self.nb_subfr as i32 {
-                ec_enc_icdf(
-                    ps_range_enc,
+                ps_range_enc.encode_icdf(
                     i32::from(ps_indices.ltp_index[k as usize]),
                     LTP_GAIN_ICDF_PTRS[ps_indices.per_index as usize],
                     8,
@@ -232,16 +209,11 @@ impl CommonEncoderState {
                 k += 1;
             }
             if cond_coding == CODE_INDEPENDENTLY {
-                ec_enc_icdf(
-                    ps_range_enc,
-                    i32::from(ps_indices.ltp_scale_index),
-                    &LTP_SCALE_ICDF,
-                    8,
-                );
+                ps_range_enc.encode_icdf(i32::from(ps_indices.ltp_scale_index), &LTP_SCALE_ICDF, 8);
             }
         }
         self.ec_prev_signal_type = i32::from(ps_indices.signal_type);
-        ec_enc_icdf(ps_range_enc, i32::from(ps_indices.seed), &UNIFORM4_ICDF, 8);
+        ps_range_enc.encode_icdf(i32::from(ps_indices.seed), &UNIFORM4_ICDF, 8);
     }
 }
 
@@ -268,9 +240,9 @@ impl DecoderState {
         /* Decode signal type and quantizer offset */
         /*******************************************/
         let ix = if decode_lbrr != 0 || self.vad_flags[frame_index as usize] != 0 {
-            ec_dec_icdf(ps_range_dec, &TYPE_OFFSET_VAD_ICDF, 8) + 2
+            ps_range_dec.decode_icdf(&TYPE_OFFSET_VAD_ICDF, 8) + 2
         } else {
-            ec_dec_icdf(ps_range_dec, &TYPE_OFFSET_NO_VAD_ICDF, 8)
+            ps_range_dec.decode_icdf(&TYPE_OFFSET_NO_VAD_ICDF, 8)
         };
         self.indices.signal_type = (ix >> 1) as i8;
         self.indices.quant_offset_type = (ix & 1) as i8;
@@ -281,28 +253,24 @@ impl DecoderState {
         /* First subframe */
         if cond_coding == CODE_CONDITIONALLY {
             /* Conditional coding */
-            self.indices.gains_indices[0] = ec_dec_icdf(ps_range_dec, &DELTA_GAIN_ICDF, 8) as i8;
+            self.indices.gains_indices[0] = ps_range_dec.decode_icdf(&DELTA_GAIN_ICDF, 8) as i8;
         } else {
             /* Independent coding, in two stages: MSB bits followed by 3 LSBs */
-            self.indices.gains_indices[0] = (ec_dec_icdf(
-                ps_range_dec,
-                &GAIN_ICDF[self.indices.signal_type as usize],
-                8,
-            ) as i8)
-                << 3;
-            self.indices.gains_indices[0] += ec_dec_icdf(ps_range_dec, &UNIFORM8_ICDF, 8) as i8;
+            self.indices.gains_indices[0] =
+                (ps_range_dec.decode_icdf(&GAIN_ICDF[self.indices.signal_type as usize], 8) as i8)
+                    << 3;
+            self.indices.gains_indices[0] += ps_range_dec.decode_icdf(&UNIFORM8_ICDF, 8) as i8;
         }
 
         /* Remaining subframes */
         for _i in 1..self.nb_subfr {
-            self.indices.gains_indices[_i] = ec_dec_icdf(ps_range_dec, &DELTA_GAIN_ICDF, 8) as i8;
+            self.indices.gains_indices[_i] = ps_range_dec.decode_icdf(&DELTA_GAIN_ICDF, 8) as i8;
         }
 
         /**********************/
         /* Decode LSF Indices */
         /**********************/
-        self.indices.nlsf_indices[0] = ec_dec_icdf(
-            ps_range_dec,
+        self.indices.nlsf_indices[0] = ps_range_dec.decode_icdf(
             &self.nlsf_codebook.cb1_icdf[((i32::from(self.indices.signal_type) >> 1)
                 * i32::from(self.nlsf_codebook.n_vectors))
                 as usize..],
@@ -321,15 +289,11 @@ impl DecoderState {
             .enumerate()
             .take(self.nlsf_codebook.order as usize)
         {
-            let mut ix = ec_dec_icdf(
-                ps_range_dec,
-                &self.nlsf_codebook.ec_icdf[ec_ix as usize..],
-                8,
-            );
+            let mut ix = ps_range_dec.decode_icdf(&self.nlsf_codebook.ec_icdf[ec_ix as usize..], 8);
             if ix == 0 {
-                ix -= ec_dec_icdf(ps_range_dec, &NLSF_EXT_ICDF, 8);
+                ix -= ps_range_dec.decode_icdf(&NLSF_EXT_ICDF, 8);
             } else if ix == 2 * NLSF_QUANT_MAX_AMPLITUDE {
-                ix += ec_dec_icdf(ps_range_dec, &NLSF_EXT_ICDF, 8);
+                ix += ps_range_dec.decode_icdf(&NLSF_EXT_ICDF, 8);
             }
             self.indices.nlsf_indices[_i + 1] = (ix - NLSF_QUANT_MAX_AMPLITUDE) as i8;
         }
@@ -337,7 +301,7 @@ impl DecoderState {
         /* Decode LSF interpolation factor */
         if self.nb_subfr == MAX_NB_SUBFR {
             self.indices.nlsf_interp_coef_q2 =
-                ec_dec_icdf(ps_range_dec, &NLSF_INTERPOLATION_FACTOR_ICDF, 8) as i8;
+                ps_range_dec.decode_icdf(&NLSF_INTERPOLATION_FACTOR_ICDF, 8) as i8;
         } else {
             self.indices.nlsf_interp_coef_q2 = 4;
         }
@@ -351,7 +315,7 @@ impl DecoderState {
             if cond_coding == CODE_CONDITIONALLY && self.ec_prev_signal_type == TYPE_VOICED {
                 /* Decode Delta index */
                 let delta_lag_index =
-                    i32::from(ec_dec_icdf(ps_range_dec, &PITCH_DELTA_ICDF, 8) as i16);
+                    i32::from(ps_range_dec.decode_icdf(&PITCH_DELTA_ICDF, 8) as i16);
                 if delta_lag_index > 0 {
                     let delta_lag_index = delta_lag_index - 9;
                     self.indices.lag_index =
@@ -362,36 +326,33 @@ impl DecoderState {
             if decode_absolute_lag_index {
                 /* Absolute decoding */
                 self.indices.lag_index =
-                    (i32::from(ec_dec_icdf(ps_range_dec, &PITCH_LAG_ICDF, 8) as i16)
+                    (i32::from(ps_range_dec.decode_icdf(&PITCH_LAG_ICDF, 8) as i16)
                         * (self.fs_khz >> 1)) as i16;
                 self.indices.lag_index = (i32::from(self.indices.lag_index)
-                    + i32::from(ec_dec_icdf(ps_range_dec, self.pitch_lag_low_bits_icdf, 8) as i16))
+                    + i32::from(ps_range_dec.decode_icdf(self.pitch_lag_low_bits_icdf, 8) as i16))
                     as i16;
             }
             self.ec_prev_lag_index = self.indices.lag_index;
 
             /* Get countour index */
-            self.indices.contour_index =
-                ec_dec_icdf(ps_range_dec, self.pitch_contour_icdf, 8) as i8;
+            self.indices.contour_index = ps_range_dec.decode_icdf(self.pitch_contour_icdf, 8) as i8;
 
             /********************/
             /* Decode LTP gains */
             /********************/
             /* Decode per_index value */
-            self.indices.per_index = ec_dec_icdf(ps_range_dec, &LTP_PER_INDEX_ICDF, 8) as i8;
+            self.indices.per_index = ps_range_dec.decode_icdf(&LTP_PER_INDEX_ICDF, 8) as i8;
             for k in 0..self.nb_subfr {
-                self.indices.ltp_index[k] = ec_dec_icdf(
-                    ps_range_dec,
-                    LTP_GAIN_ICDF_PTRS[self.indices.per_index as usize],
-                    8,
-                ) as i8;
+                self.indices.ltp_index[k] = ps_range_dec
+                    .decode_icdf(LTP_GAIN_ICDF_PTRS[self.indices.per_index as usize], 8)
+                    as i8;
             }
 
             /**********************/
             /* Decode LTP scaling */
             /**********************/
             if cond_coding == CODE_INDEPENDENTLY {
-                self.indices.ltp_scale_index = ec_dec_icdf(ps_range_dec, &LTP_SCALE_ICDF, 8) as i8;
+                self.indices.ltp_scale_index = ps_range_dec.decode_icdf(&LTP_SCALE_ICDF, 8) as i8;
             } else {
                 self.indices.ltp_scale_index = 0;
             }
@@ -401,6 +362,6 @@ impl DecoderState {
         /***************/
         /* Decode seed */
         /***************/
-        self.indices.seed = ec_dec_icdf(ps_range_dec, &UNIFORM4_ICDF, 8) as i8;
+        self.indices.seed = ps_range_dec.decode_icdf(&UNIFORM4_ICDF, 8) as i8;
     }
 }
