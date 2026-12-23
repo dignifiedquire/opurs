@@ -92,8 +92,8 @@ impl LinearLayer {
             &self.bias
         };
         if !bias.is_empty() {
-            for i in 0..n {
-                out[i] += bias[i];
+            for (out, &bias) in out[..n].iter_mut().zip(&bias[..n]) {
+                *out += bias;
             }
         }
 
