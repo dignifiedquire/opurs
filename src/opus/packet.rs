@@ -271,12 +271,6 @@ pub fn opus_packet_parse_impl(
     if len < 0 {
         return Error::BadArg as i32;
     }
-    assert!(
-        len as usize <= data.len(),
-        "len too large {} > {}",
-        len,
-        data.len()
-    );
     if let Some(padding_out) = padding_out.as_mut() {
         **padding_out = 0;
     }

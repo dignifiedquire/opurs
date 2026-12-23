@@ -763,9 +763,6 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis = DownmixInput::Int(pcm);
         let ret = self.encode_native(
             &ChannelSource::Int(pcm),
@@ -785,9 +782,6 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis = DownmixInput::Float(pcm);
         let ret = self.encode_native(
             &ChannelSource::Float(pcm),
@@ -808,9 +802,6 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis = DownmixInput::Int24(pcm);
         let ret = self.encode_native(
             &ChannelSource::Int24(pcm),

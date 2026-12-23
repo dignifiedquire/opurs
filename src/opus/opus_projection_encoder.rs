@@ -144,9 +144,6 @@ impl Encoder {
     pub fn encode(&mut self, pcm: &[i16], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
-        if analysis_frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis_input = DownmixInput::Int(pcm);
         let ret = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Int(pcm), &self.mixing_matrix),
@@ -171,9 +168,6 @@ impl Encoder {
     pub fn encode_float(&mut self, pcm: &[f32], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
-        if analysis_frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis_input = DownmixInput::Float(pcm);
         let ret = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Float(pcm), &self.mixing_matrix),
@@ -199,9 +193,6 @@ impl Encoder {
     pub fn encode24(&mut self, pcm: &[i32], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
-        if analysis_frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         // Upstream analyzes this input with `downmix_int`, reading the 32-bit samples as
         // 16-bit halves in memory order.
         let analysis_input = DownmixInput::Int24AsInt(pcm);
