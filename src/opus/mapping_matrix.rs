@@ -5,7 +5,6 @@
 use crate::{
     celt::float_cast::{float2int, float2int16},
     error::Error,
-    opus::opus_private::align,
 };
 
 /// The most rows or columns of a matrix.
@@ -62,24 +61,17 @@ pub struct MappingMatrix {
 }
 
 impl MappingMatrix {
+    /// Returns whether a matrix of these dimensions is supported.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_get_size
-    #[must_use]
-    pub fn size(rows: i32, cols: i32) -> i32 {
-        if rows < 0 || cols < 0 || rows > 255 || cols > 255 {
-            return 0;
-        }
-        let cell_size = rows.saturating_mul(cols).saturating_mul(2);
-        if cell_size > 65004 {
-            return 0;
-        }
-        // C uses align(sizeof(MappingMatrix)) + align(rows*cols*sizeof(opus_int16)).
-        // MappingMatrix stores 3 ints in the header.
-        align((size_of::<i32>() * 3) as i32) + align(cell_size)
+    fn is_supported_size(rows: i32, cols: i32) -> bool {
+        let channels = 0..=MAX_CHANNELS as i32;
+        channels.contains(&rows) && channels.contains(&cols) && 2 * rows * cols <= 65004
     }
 
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_init
     pub fn new(rows: i32, cols: i32, gain: i16, data: &[i16]) -> Result<Self, Error> {
-        if Self::size(rows, cols) == 0 {
+        if !Self::is_supported_size(rows, cols) {
             return Err(Error::BadArg);
         }
         let rows = rows as usize;
@@ -380,15 +372,15 @@ mod tests {
 
     #[test]
     fn mapping_matrix_get_size_limits() {
-        assert!(MappingMatrix::size(4, 3) > 0);
-        assert!(MappingMatrix::size(0, 3) > 0);
-        assert!(MappingMatrix::size(3, 0) > 0);
-        assert_eq!(MappingMatrix::size(-1, 3), 0);
-        assert_eq!(MappingMatrix::size(3, -1), 0);
-        assert_eq!(MappingMatrix::size(256, 3), 0);
-        assert_eq!(MappingMatrix::size(3, 256), 0);
+        assert!(MappingMatrix::is_supported_size(4, 3));
+        assert!(MappingMatrix::is_supported_size(0, 3));
+        assert!(MappingMatrix::is_supported_size(3, 0));
+        assert!(!MappingMatrix::is_supported_size(-1, 3));
+        assert!(!MappingMatrix::is_supported_size(3, -1));
+        assert!(!MappingMatrix::is_supported_size(256, 3));
+        assert!(!MappingMatrix::is_supported_size(3, 256));
         // 181*181*2 > 65004
-        assert_eq!(MappingMatrix::size(181, 181), 0);
+        assert!(!MappingMatrix::is_supported_size(181, 181));
     }
 
     #[test]

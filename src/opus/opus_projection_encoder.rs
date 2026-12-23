@@ -14,7 +14,7 @@ use crate::{
         analysis::DownmixInput,
         mapping_matrix::{DemixingMatrix, MappingMatrix},
         opus_encoder,
-        opus_multistream::{Layout, MappingFamily, frame_size},
+        opus_multistream::{Layout, MappingFamily, ambisonics_order, frame_size},
         opus_multistream_encoder::{self, ChannelSource},
         projection_matrices::projection_matrices_for_order_plus_one,
     },
@@ -33,29 +33,16 @@ pub struct Encoder {
     encoder: opus_multistream_encoder::Encoder,
 }
 
-fn get_order_plus_one_from_channels(channels: i32) -> Result<i32, Error> {
-    // Allowed: (1+n)^2 + 2j where n in [0,14], j in {0,1}.
-    if !(1..=227).contains(&channels) {
-        return Err(Error::BadArg);
-    }
-    let mut order_plus_one = 0i32;
-    while (order_plus_one + 1) * (order_plus_one + 1) <= channels {
-        order_plus_one += 1;
-    }
-    let acn_channels = order_plus_one * order_plus_one;
-    let nondiegetic_channels = channels - acn_channels;
-    if nondiegetic_channels != 0 && nondiegetic_channels != 2 {
-        return Err(Error::BadArg);
-    }
-    Ok(order_plus_one)
-}
-
 fn get_streams_from_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, i32), Error> {
     if family != MappingFamily::AmbisonicsProjection {
         return Err(Error::BadArg);
     }
-    let order_plus_one = get_order_plus_one_from_channels(i32::from(channels))?;
-    Ok((channels.div_ceil(2), channels / 2, order_plus_one))
+    let (order_plus_one, _) = ambisonics_order(channels).ok_or(Error::BadArg)?;
+    Ok((
+        channels.div_ceil(2),
+        channels / 2,
+        i32::from(order_plus_one),
+    ))
 }
 
 impl Encoder {
@@ -157,9 +144,6 @@ impl Encoder {
     pub fn encode(&mut self, pcm: &[i16], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
-        if analysis_frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis_input = DownmixInput::Int(pcm);
         let ret = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Int(pcm), &self.mixing_matrix),
@@ -184,9 +168,6 @@ impl Encoder {
     pub fn encode_float(&mut self, pcm: &[f32], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
-        if analysis_frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let analysis_input = DownmixInput::Float(pcm);
         let ret = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Float(pcm), &self.mixing_matrix),
@@ -212,9 +193,6 @@ impl Encoder {
     pub fn encode24(&mut self, pcm: &[i32], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
-        if analysis_frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         // Upstream analyzes this input with `downmix_int`, reading the 32-bit samples as
         // 16-bit halves in memory order.
         let analysis_input = DownmixInput::Int24AsInt(pcm);

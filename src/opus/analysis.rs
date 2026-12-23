@@ -262,7 +262,6 @@ const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE as usize;
 pub(crate) const DETECT_SIZE: i32 = 100;
 pub(crate) const NB_FRAMES: i32 = 8;
 pub(crate) const NB_TBANDS: i32 = 18;
-const M_PI: f64 = PI;
 use std::{cmp::Ordering, f64::consts::PI};
 
 use num_complex::Complex32;
@@ -783,20 +782,7 @@ impl TonalityAnalysisState {
         self.initialized = 0;
         self.rnn_state = [0.0; 24];
         self.downmix_state = [0.0; 3];
-        self.info = [AnalysisInfo {
-            valid: 0,
-            tonality: 0.0,
-            tonality_slope: 0.0,
-            noisiness: 0.0,
-            activity: 0.0,
-            music_prob: 0.0,
-            music_prob_min: 0.0,
-            music_prob_max: 0.0,
-            bandwidth: 0,
-            activity_probability: 0.0,
-            max_pitch_ratio: 0.0,
-            leak_boost: [0; 19],
-        }; 100];
+        self.info = [AnalysisInfo::default(); 100];
     }
 
     pub(crate) fn get_info(&mut self, info_out: &mut AnalysisInfo, len: i32) {
@@ -1038,7 +1024,7 @@ fn tonality_analysis(
     let mut frame_tonality: f32;
     let mut max_frame_tonality: f32;
     let mut frame_noisiness: f32;
-    let pi4: f32 = (M_PI * M_PI * M_PI * M_PI) as f32;
+    let pi4: f32 = (PI * PI * PI * PI) as f32;
     let mut slope: f32 = 0 as f32;
     let mut frame_stationarity: f32;
     let mut relative_e: f32;
@@ -1180,10 +1166,10 @@ fn tonality_analysis(
         let x1i: f32 = out[i as usize].im - out[(n - i) as usize].im;
         let x2r: f32 = out[i as usize].im + out[(n - i) as usize].im;
         let x2i: f32 = out[(n - i) as usize].re - out[i as usize].re;
-        let angle: f32 = (f64::from(0.5f32) / M_PI) as f32 * fast_atan2f(x1i, x1r);
+        let angle: f32 = (f64::from(0.5f32) / PI) as f32 * fast_atan2f(x1i, x1r);
         let d_angle: f32 = angle - tonal.angle[i as usize];
         let d2_angle: f32 = d_angle - tonal.d_angle[i as usize];
-        let angle2: f32 = (f64::from(0.5f32) / M_PI) as f32 * fast_atan2f(x2i, x2r);
+        let angle2: f32 = (f64::from(0.5f32) / PI) as f32 * fast_atan2f(x2i, x2r);
         let d_angle2: f32 = angle2 - angle;
         let d2_angle2: f32 = d_angle2 - d_angle;
         mod1 = d2_angle - float2int(d2_angle) as f32;
@@ -1667,9 +1653,6 @@ fn tonality_analysis(
 
     let frame_probs = run_analysis_mlp(&features, &mut tonal.rnn_state);
 
-    // compute_dense(&layer0, &mut layer_out, &features);
-    // compute_gru(&layer1, &mut tonal.rnn_state, &layer_out);
-    // compute_dense(&layer2, &mut frame_probs, &tonal.rnn_state);
     tonal.info[info_idx].activity_probability = frame_probs[1];
     tonal.info[info_idx].music_prob = frame_probs[0];
     tonal.info[info_idx].bandwidth = bandwidth;

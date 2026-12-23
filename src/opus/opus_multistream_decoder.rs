@@ -9,7 +9,7 @@ use crate::{
     opus::{
         opus_decoder::{self, Clip, Input, PacketPart},
         opus_multistream::{Layout, frame_size},
-        packet::{opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
+        packet::{MAX_FRAMES, opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
     },
 };
 
@@ -103,9 +103,6 @@ impl Decoder {
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
@@ -139,9 +136,6 @@ impl Decoder {
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
@@ -176,9 +170,6 @@ impl Decoder {
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let channels = self.layout.channels();
         let frame_size = frame_size(pcm.len(), channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let (data, part) = input.into_parts();
         let effective_frame_size = frame_size.min(self.max_decode_frame_size());
 
@@ -414,13 +405,12 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
             return Err(Error::InvalidPacket as i32);
         }
 
-        let mut toc = 0u8;
-        let mut size = [0i16; 48];
+        let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let count = opus_packet_parse_impl(
             payload,
             stream_idx != nb_streams - 1,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             None,

@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
-const MAX_FRAMES: usize = 48;
+pub(crate) const MAX_FRAMES: usize = 48;
 
 /// Applies soft-clipping to bring a float signal within `[-1, 1]`.
 ///
@@ -271,12 +271,6 @@ pub fn opus_packet_parse_impl(
     if len < 0 {
         return Error::BadArg as i32;
     }
-    assert!(
-        len as usize <= data.len(),
-        "len too large {} > {}",
-        len,
-        data.len()
-    );
     if let Some(padding_out) = padding_out.as_mut() {
         **padding_out = 0;
     }

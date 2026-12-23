@@ -7,7 +7,7 @@
 //!
 //! Upstream C: `src/extensions.c`
 
-use crate::error::Error;
+use crate::{error::Error, opus::packet::MAX_FRAMES};
 
 /// Extension ID 2: "Repeat These Extensions" indicator.
 pub(crate) const EXTENSION_ID_REPEAT: i32 = 2;
@@ -115,11 +115,11 @@ pub fn opus_packet_extensions_parse_ext(
     nb_frame_exts: &[i32],
     nb_frames: i32,
 ) -> Result<Vec<OpusExtensionData>, Error> {
-    if !(0..=48).contains(&nb_frames) || nb_frame_exts.len() < nb_frames as usize {
+    if !(0..=MAX_FRAMES as i32).contains(&nb_frames) || nb_frame_exts.len() < nb_frames as usize {
         return Err(Error::BadArg);
     }
 
-    let mut frame_offsets = [0i32; 49];
+    let mut frame_offsets = [0i32; MAX_FRAMES + 1];
     let mut running = 0i32;
     for frame in 0..nb_frames as usize {
         frame_offsets[frame] = running;
@@ -244,18 +244,11 @@ fn write_extension_payload<D: AsRef<[u8]>>(
             writer.put(*first)?;
         }
     } else {
-        let mut length_bytes = 1 + data.len() / 255;
-        if last {
-            length_bytes = 0;
-        }
         if !last {
             for _ in 0..data.len() / 255 {
                 writer.put(255)?;
             }
             writer.put((data.len() % 255) as u8)?;
-        }
-        if length_bytes > 0 && data.is_empty() {
-            // Keep behavior explicit for clippy/readability.
         }
         writer.put_slice(data)?;
     }
@@ -291,16 +284,16 @@ pub(crate) fn generate_extensions_internal<D: AsRef<[u8]>>(
     nb_frames: i32,
     pad: bool,
 ) -> Result<usize, Error> {
-    if !(0..=48).contains(&nb_frames) {
+    if !(0..=MAX_FRAMES as i32).contains(&nb_frames) {
         return Err(Error::BadArg);
     }
 
     let nb_extensions = extensions.len();
     let mut writer = ExtWriter::new(out, len);
 
-    let mut frame_min_idx = [0i32; 48];
-    let mut frame_max_idx = [0i32; 48];
-    let mut frame_repeat_idx = [0i32; 48];
+    let mut frame_min_idx = [0i32; MAX_FRAMES];
+    let mut frame_max_idx = [0i32; MAX_FRAMES];
+    let mut frame_repeat_idx = [0i32; MAX_FRAMES];
 
     for item in frame_min_idx.iter_mut().take(nb_frames as usize) {
         *item = nb_extensions as i32;
@@ -574,7 +567,7 @@ impl<'a> OpusExtensionIterator<'a> {
     /// Upstream C: src/extensions.c:opus_extension_iterator_init
     #[must_use]
     pub(crate) fn new(data: &'a [u8], nb_frames: i32) -> Self {
-        debug_assert!((0..=48).contains(&nb_frames));
+        debug_assert!((0..=MAX_FRAMES as i32).contains(&nb_frames));
         let len = data.len() as i32;
         OpusExtensionIterator {
             data,

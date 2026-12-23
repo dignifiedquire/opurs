@@ -14,10 +14,7 @@ use crate::dnn::{
     weights::{WeightArray, parse_weights},
 };
 use crate::{
-    celt::{
-        math::{EPSILON, Q15ONE, VERY_SMALL},
-        mode::CustomMode,
-    },
+    celt::math::{EPSILON, Q15ONE, VERY_SMALL},
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
         LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
@@ -189,7 +186,7 @@ pub struct Encoder {
     #[debug(skip)]
     pad_rp: Repacketizer,
 }
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 /// Helper state for stereo width tracking during analysis.
 ///
@@ -330,13 +327,7 @@ impl Encoder {
             in_dtx: false,
             energy_masking: [0.0; 2 * 21],
             energy_masking_len: 0,
-            width_mem: StereoWidthState {
-                xx: 0.0,
-                xy: 0.0,
-                yy: 0.0,
-                smoothed_width: 0.0,
-                max_follower: 0.0,
-            },
+            width_mem: StereoWidthState::default(),
             delay_buffer: [0.0; 1920],
             detected_bandwidth: None,
             nb_no_activity_ms_q1: 0,
@@ -384,9 +375,35 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        let len = opus_encode(self, pcm, frame_size, output)?;
-        Ok(len as usize)
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let frame_size = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        )?;
+        let vla = (frame_size * self.channels as i32) as usize;
+        // The scratch leaves the encoder while the encoder reads it.
+        let mut in_0 = mem::take(&mut self.pcm_in);
+        grow(&mut in_0, vla);
+        for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
+            *y = 1.0f32 / 32768.0f32 * i32::from(x) as f32;
+        }
+        let ret = self.encode_native(
+            &in_0[..vla],
+            frame_size,
+            output,
+            output.len() as i32,
+            16,
+            Some(&DownmixInput::Int(pcm)),
+            analysis_frame_size,
+            0,
+            -2,
+            self.channels as i32,
+            0,
+        );
+        self.pcm_in = in_0;
+        ret.map(|len| len as usize)
     }
 
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
@@ -396,9 +413,31 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        let len = opus_encode_float(self, pcm, frame_size, output)?;
-        Ok(len as usize)
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let Ok(frame_size) = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        ) else {
+            // Upstream's native encode clears the final range before it rejects the frame size.
+            self.range_final = 0;
+            return Err(Error::BadArg);
+        };
+        self.encode_native(
+            pcm,
+            frame_size,
+            output,
+            output.len() as i32,
+            24,
+            Some(&DownmixInput::Float(pcm)),
+            analysis_frame_size,
+            0,
+            -2,
+            self.channels as i32,
+            1,
+        )
+        .map(|len| len as usize)
     }
 
     /// Encodes a frame of interleaved 24-bit samples in `i32` into `output`, and returns the bytes
@@ -408,9 +447,35 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())?;
-        let len = opus_encode24(self, pcm, frame_size, output)?;
-        Ok(len as usize)
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let frame_size = frame_size_select(
+            self.application,
+            analysis_frame_size,
+            self.variable_duration,
+            self.fs,
+        )?;
+        let vla = (frame_size * self.channels as i32) as usize;
+        // The scratch leaves the encoder while the encoder reads it.
+        let mut in_0 = mem::take(&mut self.pcm_in);
+        grow(&mut in_0, vla);
+        for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
+            *y = 1.0f32 / 32768.0f32 / 256.0f32 * x as f32;
+        }
+        let ret = self.encode_native(
+            &in_0[..vla],
+            frame_size,
+            output,
+            output.len() as i32,
+            24,
+            Some(&DownmixInput::Int24(pcm)),
+            analysis_frame_size,
+            0,
+            -2,
+            self.channels as i32,
+            1,
+        );
+        self.pcm_in = in_0;
+        ret.map(|len| len as usize)
     }
 
     // -- Type-safe CTL getters and setters --
@@ -899,26 +964,16 @@ impl Encoder {
         let mut dummy = EncoderControl::default();
         self.analysis.reset();
         // Zero from stream_channels to end of struct (matches C OPUS_RESET_STATE)
-        self.hybrid_stereo_width_q14 = 0;
-        self.variable_hp_smth2_q15 = 0;
-        self.prev_hb_gain = 0.0;
         self.hp_mem = [0.0; 4];
         self.prev_mode = None;
         self.prev_channels = None;
         self.prev_framesize = 0;
         self.auto_bandwidth = None;
         self.silk_bw_switch = false;
-        self.first = false;
         self.in_dtx = false;
         self.energy_masking = [0.0; 2 * 21];
         self.energy_masking_len = 0;
-        self.width_mem = StereoWidthState {
-            xx: 0.0,
-            xy: 0.0,
-            yy: 0.0,
-            smoothed_width: 0.0,
-            max_follower: 0.0,
-        };
+        self.width_mem = StereoWidthState::default();
         self.delay_buffer = [0.0; 1920];
         self.detected_bandwidth = None;
         self.nb_no_activity_ms_q1 = 0;
@@ -1016,7 +1071,6 @@ pub fn hp_cutoff(
     len: i32,
     channels: i32,
     fs: i32,
-    _arch: Arch,
 ) {
     let mut b_q28: [i32; 3] = [0; 3];
     let mut a_q28: [i32; 2] = [0; 2];
@@ -1088,6 +1142,8 @@ pub fn dc_reject(
     };
 }
 /// Upstream C: src/opus_encoder.c:stereo_fade
+#[cold]
+#[inline(never)]
 fn stereo_fade(
     buf: &mut [f32],
     mut g1: f32,
@@ -1125,6 +1181,7 @@ fn stereo_fade(
     }
 }
 /// Upstream C: src/opus_encoder.c:gain_fade
+#[inline(never)]
 fn gain_fade(
     buf: &mut [f32],
     g1: f32,
@@ -1489,10 +1546,10 @@ pub(crate) fn is_digital_silence(
 }
 /// Upstream C: src/opus_encoder.c:compute_frame_energy
 #[inline(never)]
-fn compute_frame_energy(pcm: &[f32], frame_size: i32, channels: i32, _arch: Arch) -> f32 {
+fn compute_frame_energy(pcm: &[f32], frame_size: i32, channels: i32, arch: Arch) -> f32 {
     let len = (frame_size * channels) as usize;
     let s = &pcm[..len];
-    inner_prod(s, s, len, _arch) / len as f32
+    inner_prod(s, s, len, arch) / len as f32
 }
 /// Upstream C: src/opus_encoder.c:decide_dtx_mode
 fn decide_dtx_mode(
@@ -1720,85 +1777,7 @@ fn encode_low_bitrate_frame(
 #[cold]
 #[inline(never)]
 fn init_silk_after_celt(st: &mut Encoder) {
-    let mut dummy: EncoderControl = EncoderControl {
-        n_channels_api: 0,
-        n_channels_internal: 0,
-        api_sample_rate: 0,
-        max_internal_sample_rate: 0,
-        min_internal_sample_rate: 0,
-        desired_internal_sample_rate: 0,
-        payload_size_ms: 0,
-        bit_rate: 0,
-        packet_loss_percentage: 0,
-        complexity: 0,
-        use_in_band_fec: 0,
-        use_dred: 0,
-        lbrr_coded: 0,
-        use_dtx: 0,
-        use_cbr: 0,
-        max_bits: 0,
-        to_mono: 0,
-        opus_can_switch: 0,
-        reduced_dependency: 0,
-        internal_sample_rate: 0,
-        allow_bandwidth_switch: 0,
-        in_wb_mode_without_variable_lp: 0,
-        stereo_width_q14: 0,
-        switch_ready: 0,
-        signal_type: 0,
-        offset: 0,
-    };
-    st.silk_enc.reset(st.arch, &mut dummy);
-}
-
-/// Cold path: apply HB gain fade when gain is changing.
-/// Upstream C: src/opus_encoder.c:opus_encode_frame_native
-#[cold]
-#[inline(never)]
-fn apply_hb_gain_fade(
-    pcm_buf: &mut [f32],
-    prev_hb_gain: f32,
-    hb_gain: f32,
-    celt_mode: &CustomMode,
-    frame_size: i32,
-    channels: i32,
-    fs: i32,
-) {
-    gain_fade(
-        pcm_buf,
-        prev_hb_gain,
-        hb_gain,
-        celt_mode.overlap as i32,
-        frame_size,
-        channels,
-        celt_mode.window,
-        fs,
-    );
-}
-
-/// Cold path: apply stereo fade when stereo width is changing.
-/// Upstream C: src/opus_encoder.c:opus_encode_frame_native
-#[cold]
-#[inline(never)]
-fn apply_stereo_fade(
-    pcm_buf: &mut [f32],
-    g1: f32,
-    g2: f32,
-    celt_mode: &CustomMode,
-    frame_size: i32,
-    channels: i32,
-    fs: i32,
-) {
-    stereo_fade(
-        pcm_buf,
-        g1,
-        g2,
-        celt_mode.overlap as i32,
-        frame_size,
-        channels,
-        celt_mode.window,
-        fs,
-    );
+    st.silk_enc.reset(st.arch, &mut EncoderControl::default());
 }
 
 /// Cold path: encode SILK→CELT redundancy frame.
@@ -2667,7 +2646,6 @@ impl Encoder {
                     frame_size,
                     self.channels as i32,
                     self.fs,
-                    self.arch,
                 );
             } else if skip_hp {
                 // At 96 kHz with QEXT, skip DC rejection and copy directly.
@@ -3017,13 +2995,14 @@ impl Encoder {
             }
         }
         if self.prev_hb_gain < Q15ONE || hb_gain < Q15ONE {
-            apply_hb_gain_fade(
+            gain_fade(
                 pcm_buf,
                 self.prev_hb_gain,
                 hb_gain,
-                celt_mode,
+                celt_mode.overlap as i32,
                 frame_size,
                 self.channels as i32,
+                celt_mode.window,
                 self.fs,
             );
         }
@@ -3045,13 +3024,14 @@ impl Encoder {
         {
             let g1 = f32::from(self.hybrid_stereo_width_q14) * (1.0f32 / 16384_f32);
             let g2 = self.silk_mode.stereo_width_q14 as f32 * (1.0f32 / 16384_f32);
-            apply_stereo_fade(
+            stereo_fade(
                 pcm_buf,
                 g1,
                 g2,
-                celt_mode,
+                celt_mode.overlap as i32,
                 frame_size,
                 self.channels as i32,
+                celt_mode.window,
                 self.fs,
             );
             self.hybrid_stereo_width_q14 = self.silk_mode.stereo_width_q14 as i16;
@@ -3408,110 +3388,6 @@ impl Encoder {
         }
         Ok(ret)
     }
-}
-/// Upstream C: src/opus_encoder.c:opus_encode
-fn opus_encode(
-    st: &mut Encoder,
-    pcm: &[i16],
-    analysis_frame_size: i32,
-    data: &mut [u8],
-) -> Result<i32, Error> {
-    let frame_size = frame_size_select(
-        st.application,
-        analysis_frame_size,
-        st.variable_duration,
-        st.fs,
-    )?;
-    let vla = (frame_size * st.channels as i32) as usize;
-    // The scratch leaves the encoder while the encoder reads it.
-    let mut in_0 = mem::take(&mut st.pcm_in);
-    grow(&mut in_0, vla);
-    for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
-        *y = 1.0f32 / 32768.0f32 * i32::from(x) as f32;
-    }
-    let ret = st.encode_native(
-        &in_0[..vla],
-        frame_size,
-        data,
-        data.len() as i32,
-        16,
-        Some(&DownmixInput::Int(pcm)),
-        analysis_frame_size,
-        0,
-        -2,
-        st.channels as i32,
-        0,
-    );
-    st.pcm_in = in_0;
-    ret
-}
-/// Upstream C: src/opus_encoder.c:opus_encode_float
-fn opus_encode_float(
-    st: &mut Encoder,
-    pcm: &[f32],
-    analysis_frame_size: i32,
-    data: &mut [u8],
-) -> Result<i32, Error> {
-    let Ok(frame_size) = frame_size_select(
-        st.application,
-        analysis_frame_size,
-        st.variable_duration,
-        st.fs,
-    ) else {
-        // Upstream's native encode clears the final range before it rejects the frame size.
-        st.range_final = 0;
-        return Err(Error::BadArg);
-    };
-    st.encode_native(
-        pcm,
-        frame_size,
-        data,
-        data.len() as i32,
-        24,
-        Some(&DownmixInput::Float(pcm)),
-        analysis_frame_size,
-        0,
-        -2,
-        st.channels as i32,
-        1,
-    )
-}
-
-/// Upstream C: src/opus_encoder.c:opus_encode24
-fn opus_encode24(
-    st: &mut Encoder,
-    pcm: &[i32],
-    analysis_frame_size: i32,
-    data: &mut [u8],
-) -> Result<i32, Error> {
-    let frame_size = frame_size_select(
-        st.application,
-        analysis_frame_size,
-        st.variable_duration,
-        st.fs,
-    )?;
-    let vla = (frame_size * st.channels as i32) as usize;
-    // The scratch leaves the encoder while the encoder reads it.
-    let mut in_0 = mem::take(&mut st.pcm_in);
-    grow(&mut in_0, vla);
-    for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
-        *y = 1.0f32 / 32768.0f32 / 256.0f32 * x as f32;
-    }
-    let ret = st.encode_native(
-        &in_0[..vla],
-        frame_size,
-        data,
-        data.len() as i32,
-        24,
-        Some(&DownmixInput::Int24(pcm)),
-        analysis_frame_size,
-        0,
-        -2,
-        st.channels as i32,
-        1,
-    );
-    st.pcm_in = in_0;
-    ret
 }
 
 #[cfg(test)]

@@ -192,7 +192,7 @@ pub(crate) fn bench_dc_reject(c: &mut Criterion) {
 }
 
 pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
-    let (arch, c_arch) = (opus_select_arch(), select_c_arch());
+    let c_arch = select_c_arch();
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let pcm = signal.to_float();
         let inputs: Vec<&[f32]> = signal.frames(&pcm);
@@ -205,16 +205,7 @@ pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
             &inputs,
             vec![0.0; FRAME_SIZE * signal.channels],
             |input, out| {
-                hp_cutoff(
-                    input,
-                    cutoff_hz,
-                    out,
-                    &mut rust_mem,
-                    n,
-                    channels,
-                    48000,
-                    arch,
-                );
+                hp_cutoff(input, cutoff_hz, out, &mut rust_mem, n, channels, 48000);
             },
             // SAFETY: `input` and `out` hold `n` samples of each channel, and `c_mem` holds the 4
             // values of the filter state.

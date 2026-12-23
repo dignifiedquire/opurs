@@ -18,4 +18,3 @@ pub(crate) mod projection_matrices;
 pub(crate) mod repacketizer;
 // stuff for structs that do not have a clear home, named after the header files
 pub(crate) mod opus_defines;
-pub(crate) mod opus_private;

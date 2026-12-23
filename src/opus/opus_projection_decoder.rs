@@ -75,9 +75,6 @@ impl Decoder {
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
         let output_channels = self.channels as usize;
         let frame_size = frame_size(pcm.len(), output_channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
@@ -118,9 +115,6 @@ impl Decoder {
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
         let output_channels = self.channels as usize;
         let frame_size = frame_size(pcm.len(), output_channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
@@ -161,9 +155,6 @@ impl Decoder {
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
         let output_channels = self.channels as usize;
         let frame_size = frame_size(pcm.len(), output_channels)?;
-        if frame_size <= 0 {
-            return Err(Error::BadArg);
-        }
         let frame_size = frame_size.min(self.decoder.max_decode_frame_size()) as usize;
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];

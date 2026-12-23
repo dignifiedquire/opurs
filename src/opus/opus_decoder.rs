@@ -40,7 +40,7 @@ use crate::{
     enums::{Bandwidth, Channels, Complexity, Extensions, Mode, PhaseInversion, SampleRate},
     error::Error,
     opus::packet::{
-        opus_packet_get_bandwidth, opus_packet_get_mode, opus_packet_get_nb_channels,
+        MAX_FRAMES, opus_packet_get_bandwidth, opus_packet_get_mode, opus_packet_get_nb_channels,
         opus_packet_get_nb_samples_raw, opus_packet_get_samples_per_frame, opus_packet_parse_impl,
         opus_pcm_soft_clip_impl,
     },
@@ -1326,8 +1326,7 @@ impl Decoder {
         let mut i: i32;
         let mut nb_samples: usize = 0;
         let mut offset: i32 = 0;
-        let mut toc: u8 = 0;
-        let mut size: [i16; 48] = [0; 48];
+        let mut size: [i16; MAX_FRAMES] = [0; MAX_FRAMES];
         validate_opus_decoder(&*self);
         let channels = i32::from(self.channels);
         let fs = i32::from(self.fs);
@@ -1372,7 +1371,7 @@ impl Decoder {
         let count = opus_packet_parse_impl(
             data,
             self_delimited,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             Some(&mut offset),
@@ -1545,7 +1544,7 @@ impl Decoder {
 
 #[cfg(feature = "dred")]
 fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, Error> {
-    let mut sizes = [0i16; 48];
+    let mut sizes = [0i16; MAX_FRAMES];
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
     let nb_frames = opus_packet_parse_impl(

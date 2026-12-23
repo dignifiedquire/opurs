@@ -123,7 +123,19 @@ impl Layout {
         if self.streams() + self.coupled_streams() > self.channels() {
             return false;
         }
-        validate_encoder_layout(self)
+        let coupled = i32::from(self.nb_coupled_streams);
+        for stream in 0..i32::from(self.nb_streams) {
+            if stream < coupled {
+                if self.left_channel(stream, -1).is_none()
+                    || self.right_channel(stream, -1).is_none()
+                {
+                    return false;
+                }
+            } else if self.mono_channel(stream, -1).is_none() {
+                return false;
+            }
+        }
+        true
     }
 
     /// Find channel index mapped as left channel for coupled stream `stream_id`.
@@ -158,13 +170,33 @@ impl Layout {
 ///
 /// # Errors
 ///
-/// [`Error::BadArg`] if `len` is not a multiple of `channels`, or the frame size does not fit
+/// [`Error::BadArg`] if `len` is 0 or not a multiple of `channels`, or the frame size does not fit
 /// `i32`.
 pub(crate) fn frame_size(len: usize, channels: usize) -> Result<i32, Error> {
-    if channels == 0 || !len.is_multiple_of(channels) {
+    if len == 0 || channels == 0 || !len.is_multiple_of(channels) {
         return Err(Error::BadArg);
     }
     i32::try_from(len / channels).map_err(|_| Error::BadArg)
+}
+
+/// Returns the Ambisonics order of `channels` channels plus one, and whether two of them are
+/// non-diegetic.
+///
+/// `channels` has to be `(1 + n)^2 + 2 * j` with `n` up to 14 and `j` 0 or 1.
+///
+/// Upstream C: src/opus_projection_encoder.c:get_order_plus_one_from_channels
+/// Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
+#[must_use]
+pub(crate) fn ambisonics_order(channels: u8) -> Option<(u8, bool)> {
+    if !(1..=227).contains(&channels) {
+        return None;
+    }
+    let order_plus_one = channels.isqrt();
+    match channels - order_plus_one * order_plus_one {
+        0 => Some((order_plus_one, false)),
+        2 => Some((order_plus_one, true)),
+        _ => None,
+    }
 }
 
 fn find_mapping_channel(layout: &Layout, target: i32, prev: i32) -> Option<usize> {
@@ -176,22 +208,6 @@ fn find_mapping_channel(layout: &Layout, target: i32, prev: i32) -> Option<usize
         .iter()
         .position(|&m| i32::from(m) == target)
         .map(|idx| start + idx)
-}
-
-fn validate_encoder_layout(layout: &Layout) -> bool {
-    let coupled = i32::from(layout.nb_coupled_streams);
-    for stream in 0..i32::from(layout.nb_streams) {
-        if stream < coupled {
-            if layout.left_channel(stream, -1).is_none()
-                || layout.right_channel(stream, -1).is_none()
-            {
-                return false;
-            }
-        } else if layout.mono_channel(stream, -1).is_none() {
-            return false;
-        }
-    }
-    true
 }
 
 #[cfg(test)]
