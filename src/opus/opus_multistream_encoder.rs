@@ -163,6 +163,7 @@ pub struct Encoder {
     sample_rate: SampleRate,
     /// Frame sizes and surround masking follow the application given at creation.
     application: Application,
+    #[debug(skip)]
     encoders: Vec<opus_encoder::Encoder>,
     requested_bitrate: Bitrate,
     mapping_type: MappingType,

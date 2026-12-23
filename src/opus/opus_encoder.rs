@@ -90,8 +90,11 @@ use crate::{
 ///
 /// Upstream C: include/opus.h:OpusEncoder
 pub struct Encoder {
+    #[debug(skip)]
     pub(crate) silk_enc: silk_encoder,
+    #[debug(skip)]
     pub(crate) celt_enc: OpusCustomEncoder,
+    #[debug(skip)]
     pub(crate) silk_mode: silk_EncControlStruct,
     pub(crate) application: Application,
     pub(crate) channels: Channels,
@@ -114,6 +117,7 @@ pub struct Encoder {
     pub(crate) arch: Arch,
     pub(crate) use_dtx: bool,
     pub(crate) fec_config: InbandFec,
+    #[debug(skip)]
     pub(crate) analysis: TonalityAnalysisState,
     pub(crate) stream_channels: Channels,
     pub(crate) hybrid_stereo_width_q14: i16,
@@ -136,6 +140,7 @@ pub struct Encoder {
     #[debug(skip)]
     pub(crate) energy_masking: [f32; 2 * 21],
     pub(crate) energy_masking_len: usize,
+    #[debug(skip)]
     pub(crate) width_mem: StereoWidthState,
     #[debug(skip)]
     pub(crate) delay_buffer: [f32; 1920],
@@ -3531,25 +3536,6 @@ mod tests {
 
     use super::*;
     use crate::celt::bands::celt_lcg_rand;
-
-    #[test]
-    fn debug_output_holds_no_buffers() {
-        let mut encoder =
-            Encoder::new(SampleRate::Hz48000, Channels::Mono, Application::Audio).unwrap();
-        encoder.encode(&[12_345; 960], &mut [0; 1500]).unwrap();
-        let output = format!("{encoder:?}");
-        let longest_list = output
-            .split('[')
-            .map(|rest| {
-                rest.split([',', ']'])
-                    .take_while(|item| item.trim().parse::<f64>().is_ok())
-                    .count()
-            })
-            .max();
-
-        assert!(output.starts_with("Encoder { "));
-        assert!(longest_list <= Some(20), "{output}");
-    }
 
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {

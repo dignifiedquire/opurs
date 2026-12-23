@@ -129,10 +129,13 @@ pub(crate) enum Clip {
 ///
 /// Upstream C: include/opus.h:OpusDecoder
 pub struct Decoder {
+    #[debug(skip)]
     pub(crate) celt_dec: OpusCustomDecoder,
+    #[debug(skip)]
     pub(crate) silk_dec: silk_decoder,
     pub(crate) channels: Channels,
     pub(crate) fs: SampleRate,
+    #[debug(skip)]
     pub(crate) dec_control: silk_DecControlStruct,
     pub(crate) decode_gain: i32,
     pub(crate) complexity: Complexity,
