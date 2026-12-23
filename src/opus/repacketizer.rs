@@ -174,13 +174,12 @@ impl Repacketizer {
             return Error::InvalidPacket as i32;
         }
 
-        let mut tmp_toc: u8 = 0;
         let mut packet_offset = 0i32;
         let mut padding_len = 0i32;
         let num_frames = opus_packet_parse_impl(
             data,
             self_delimited,
-            Some(&mut tmp_toc),
+            None,
             Some(&mut self.frames[self.nb_frames as usize..]),
             &mut self.len[self.nb_frames as usize..],
             None,
@@ -634,13 +633,12 @@ pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()>
         if remaining <= 0 {
             return Err(Error::InvalidPacket);
         }
-        let mut toc = 0u8;
         let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let count = opus_packet_parse_impl(
             &buf[offset..offset + remaining as usize],
             true,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             None,
@@ -686,13 +684,12 @@ pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
             return Err(Error::InvalidPacket);
         }
 
-        let mut toc = 0u8;
         let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let ret = opus_packet_parse_impl(
             &buf[src_offset..src_offset + remaining as usize],
             self_delimited,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             None,

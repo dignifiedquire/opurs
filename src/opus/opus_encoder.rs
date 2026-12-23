@@ -1069,7 +1069,6 @@ pub fn hp_cutoff(
     len: i32,
     channels: i32,
     fs: i32,
-    _arch: Arch,
 ) {
     let mut b_q28: [i32; 3] = [0; 3];
     let mut a_q28: [i32; 2] = [0; 2];
@@ -1545,10 +1544,10 @@ pub(crate) fn is_digital_silence(
 }
 /// Upstream C: src/opus_encoder.c:compute_frame_energy
 #[inline(never)]
-fn compute_frame_energy(pcm: &[f32], frame_size: i32, channels: i32, _arch: Arch) -> f32 {
+fn compute_frame_energy(pcm: &[f32], frame_size: i32, channels: i32, arch: Arch) -> f32 {
     let len = (frame_size * channels) as usize;
     let s = &pcm[..len];
-    celt_inner_prod(s, s, len, _arch) / len as f32
+    celt_inner_prod(s, s, len, arch) / len as f32
 }
 /// Upstream C: src/opus_encoder.c:decide_dtx_mode
 fn decide_dtx_mode(
@@ -2648,7 +2647,6 @@ impl Encoder {
                     frame_size,
                     self.channels as i32,
                     self.fs,
-                    self.arch,
                 );
             } else if skip_hp {
                 // At 96 kHz with QEXT, skip DC rejection and copy directly.

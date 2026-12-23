@@ -405,13 +405,12 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
             return Err(Error::InvalidPacket as i32);
         }
 
-        let mut toc = 0u8;
         let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
         let count = opus_packet_parse_impl(
             payload,
             stream_idx != nb_streams - 1,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             None,

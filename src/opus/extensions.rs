@@ -244,18 +244,11 @@ fn write_extension_payload<D: AsRef<[u8]>>(
             writer.put(*first)?;
         }
     } else {
-        let mut length_bytes = 1 + data.len() / 255;
-        if last {
-            length_bytes = 0;
-        }
         if !last {
             for _ in 0..data.len() / 255 {
                 writer.put(255)?;
             }
             writer.put((data.len() % 255) as u8)?;
-        }
-        if length_bytes > 0 && data.is_empty() {
-            // Keep behavior explicit for clippy/readability.
         }
         writer.put_slice(data)?;
     }

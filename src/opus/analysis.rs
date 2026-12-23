@@ -1654,9 +1654,6 @@ fn tonality_analysis(
 
     let frame_probs = run_analysis_mlp(&features, &mut tonal.rnn_state);
 
-    // compute_dense(&layer0, &mut layer_out, &features);
-    // compute_gru(&layer1, &mut tonal.rnn_state, &layer_out);
-    // compute_dense(&layer2, &mut frame_probs, &tonal.rnn_state);
     tonal.info[info_idx].activity_probability = frame_probs[1];
     tonal.info[info_idx].music_prob = frame_probs[0];
     tonal.info[info_idx].bandwidth = bandwidth;

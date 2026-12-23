@@ -1328,7 +1328,6 @@ impl Decoder {
         let mut i: i32;
         let mut nb_samples: usize = 0;
         let mut offset: i32 = 0;
-        let mut toc: u8 = 0;
         let mut size: [i16; MAX_FRAMES] = [0; MAX_FRAMES];
         validate_opus_decoder(&*self);
         let channels = i32::from(self.channels);
@@ -1374,7 +1373,7 @@ impl Decoder {
         let count = opus_packet_parse_impl(
             data,
             self_delimited,
-            Some(&mut toc),
+            None,
             None,
             &mut size,
             Some(&mut offset),
