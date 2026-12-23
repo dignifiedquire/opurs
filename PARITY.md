@@ -117,6 +117,8 @@ opurs reproduces these upstream behaviors so that its output stays identical:
   `__SSSE3__` and uses the exact SSE2 sums there, so its DNN output at that tier
   can differ from gcc, clang and opurs. CI builds the C reference with clang on
   every platform.
+  On x86_64 Macs the compilers enable SSE4.1 for the whole build, so upstream and
+  opurs saturate at the lower tiers too.
 
 ## Upstream fixes beyond 1.6.1
 
