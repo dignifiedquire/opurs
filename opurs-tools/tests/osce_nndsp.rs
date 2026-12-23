@@ -367,54 +367,80 @@ fn test_adaconv_nolace_af4() {
     compare_outputs("nolace_af4", &rust_out, &c_out);
 }
 
-#[test]
-fn adaconv_scales_small_kernels_like_c() {
+/// Compares one frame of the adaptive convolution with C at every tier.
+fn compare_adaconv_kernel(name: &str, kernel: &[f32], x_in: &[f32; 80]) {
     use opurs::internals::LinearLayer;
 
-    let mut prng = Prng::new(SEED);
-    let x_in: [f32; 80] = array::from_fn(|_| prng.next_float());
-    for step in 0..400 {
-        let amplitude = 1e-8 * 1.01f32.powi(step);
-        let kernel: [f32; 16] = array::from_fn(|_| prng.next_float() * amplitude);
+    let layer = |bias: &[f32]| LinearLayer {
+        bias: bias.to_vec(),
+        nb_inputs: 1,
+        nb_outputs: bias.len(),
+        ..Default::default()
+    };
+    for (arch, c_arch, tier) in detected_tiers() {
         let mut c_out = [0.0f32; 80];
-        // SAFETY: C reads 16 and 80 floats and writes 80, the lengths of the three arrays.
+        // SAFETY: C reads `kernel.len()` and 80 floats and writes 80, the lengths of the three
+        // slices, and `detected_tiers` only returns a `c_arch` this CPU supports.
         unsafe {
             libopus_sys::osce_test_adaconv_kernel(
                 c_out.as_mut_ptr(),
                 kernel.as_ptr(),
-                16,
+                kernel.len() as i32,
                 x_in.as_ptr(),
                 80,
+                c_arch,
             );
         }
 
-        let layer = |bias: &[f32]| LinearLayer {
-            bias: bias.to_vec(),
-            nb_inputs: 1,
-            nb_outputs: bias.len(),
-            ..Default::default()
-        };
         let mut rust_out = [0.0f32; 80];
         AdaConvState::default().process_frame(
             &mut rust_out,
-            &x_in,
+            x_in,
             &[0.0],
-            &layer(&kernel),
+            &layer(kernel),
             &layer(&[0.0]),
             1,
             80,
             40,
             1,
             1,
-            16,
-            15,
+            kernel.len(),
+            kernel.len() - 1,
             1.0,
             0.0,
             1.0,
             &[0.0; 40],
-            opus_select_arch(),
+            arch,
         );
-        compare_outputs(&format!("amplitude {amplitude}"), &rust_out, &c_out);
+        compare_outputs(&format!("{name}, {tier}"), &rust_out, &c_out);
+    }
+}
+
+#[test]
+fn adaconv_scales_small_kernels_like_c() {
+    let mut prng = Prng::new(SEED);
+    let x_in: [f32; 80] = array::from_fn(|_| prng.next_float());
+    for step in 0..400 {
+        let amplitude = 1e-8 * 1.01f32.powi(step);
+        let kernel: [f32; 16] = array::from_fn(|_| prng.next_float() * amplitude);
+        compare_adaconv_kernel(&format!("amplitude {amplitude}"), &kernel, &x_in);
+    }
+}
+
+#[test]
+fn adaconv_matches_c_for_every_kernel_length() {
+    let mut prng = Prng::new(SEED);
+    // The smallest amplitude makes products that round to negative zero.
+    for amplitude in [1.0, 1e-20, 1e-38, 1e-44] {
+        for zeros in [1, 2, 80] {
+            let mut x_in: [f32; 80] = array::from_fn(|_| prng.next_float() * amplitude);
+            x_in.iter_mut().step_by(zeros).for_each(|x| *x = -0.0);
+            for len in [16, 32] {
+                let kernel: Vec<f32> = (0..len).map(|_| prng.next_float()).collect();
+                let label = format!("length {len}, amplitude {amplitude}, zeros {zeros}");
+                compare_adaconv_kernel(&label, &kernel, &x_in);
+            }
+        }
     }
 }
 

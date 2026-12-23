@@ -111,26 +111,23 @@ impl AdaConvState {
             let input = &input_buffer[kernel_size - left_padding..];
 
             for i_out in 0..out_channels {
-                let mut kernel0 = [0.0f32; ADACONV_MAX_KERNEL_SIZE];
-                let mut kernel1 = [0.0f32; ADACONV_MAX_KERNEL_SIZE];
                 let k0_start = kernel_index!(i_out, i_in, 0, in_channels, kernel_size);
-                kernel0[..kernel_size]
-                    .copy_from_slice(&self.last_kernel[k0_start..k0_start + kernel_size]);
-                kernel1[..kernel_size]
-                    .copy_from_slice(&kernel_buffer[k0_start..k0_start + kernel_size]);
+                let taps = k0_start..k0_start + kernel_size;
 
+                // C pads the kernels with zeros to ADACONV_MAX_KERNEL_SIZE. For finite input that
+                // gives the same output.
                 celt_pitch_xcorr(
-                    &kernel0,
+                    &self.last_kernel[taps.clone()],
                     input,
                     &mut channel_buffer0[..overlap_size],
-                    ADACONV_MAX_KERNEL_SIZE,
+                    kernel_size,
                     arch,
                 );
                 celt_pitch_xcorr(
-                    &kernel1,
+                    &kernel_buffer[taps],
                     input,
                     &mut channel_buffer1[..frame_size],
-                    ADACONV_MAX_KERNEL_SIZE,
+                    kernel_size,
                     arch,
                 );
 

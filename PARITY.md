@@ -39,6 +39,10 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
       and offsets. C takes them, and the typed API cannot express them.
   - [x] OSCE LACE and NoLACE. **lockstep** (`dnn`)
   - [x] OSCE bandwidth extension. **lockstep**, **unit** (`opurs-tools/tests/osce_bwe_features.rs`)
+  - Deviation in LACE, NoLACE and the bandwidth extension: an infinite or NaN
+    sample inside the adaptive convolution makes up to 16 more samples before it
+    NaN in C, which pads its kernels of 16 values with zeros to 32. Only weights
+    that overflow can produce such a sample. **none**
   - [x] 96 kHz output and QEXT payloads (`qext`), including damaged
     payloads. **lockstep**, **vectors**
   - [x] Built-in DNN weights, loaded at creation as upstream does

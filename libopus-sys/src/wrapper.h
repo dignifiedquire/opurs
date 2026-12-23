@@ -32,7 +32,7 @@ int opus_dnn_bbwenet_write(unsigned char *buf);
 
 void osce_test_libm_values(float *out);
 int osce_test_adaconv(float *out, int use_nolace, int num_frames, unsigned int seed);
-void osce_test_adaconv_kernel(float *out, const float *kernel, int kernel_size, const float *x_in, int frame_size);
+void osce_test_adaconv_kernel(float *out, const float *kernel, int kernel_size, const float *x_in, int frame_size, int arch);
 int osce_test_adacomb(float *out, int use_nolace, int num_frames, unsigned int seed);
 int osce_test_adashape(float *out, int num_frames, unsigned int seed);
 int osce_test_compute_linear(float *out, unsigned int seed);
