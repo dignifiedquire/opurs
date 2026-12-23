@@ -11,10 +11,7 @@ use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 #[cfg(feature = "qext")]
 use crate::celt::{modes::data_96000::NB_QEXT_BANDS, rate::clt_compute_extra_allocation};
 #[cfg(feature = "deep-plc")]
-use crate::dnn::{
-    plc::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update},
-    spectrum::FRAME_SIZE,
-};
+use crate::dnn::{plc::PlcState, spectrum::FRAME_SIZE};
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
@@ -871,7 +868,7 @@ fn prefilter_and_fold(st: &mut OpusCustomDecoder, n_i32: i32) {
 /// Upstream C: celt/celt_decoder.c:update_plc_state
 #[cfg(feature = "deep-plc")]
 fn update_plc_state(
-    lpcnet: &mut LPCNetPLCState,
+    lpcnet: &mut PlcState,
     decode_mem: &[f32],
     chan_stride: usize,
     plc_preemphasis_mem: &mut f32,
@@ -906,7 +903,7 @@ fn update_plc_state(
     let fec_read_pos = lpcnet.fec_read_pos;
     let fec_skip = lpcnet.fec_skip;
     for frame in buf16k.chunks_exact(FRAME_SIZE) {
-        lpcnet_plc_update(lpcnet, frame);
+        lpcnet.update(frame);
     }
     lpcnet.fec_read_pos = fec_read_pos;
     lpcnet.fec_skip = fec_skip;
@@ -919,7 +916,7 @@ fn celt_decode_lost(
     st: &mut OpusCustomDecoder,
     n_i32: i32,
     lm: i32,
-    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,
 ) {
     let channels: i32 = st.channels as i32;
     let mode = st.mode;
@@ -1330,7 +1327,7 @@ fn celt_decode_lost(
             }
             while st.plc_fill < samples_needed16k {
                 let fill = st.plc_fill;
-                lpcnet_plc_conceal(lpcnet, &mut st.plc_pcm[fill..fill + FRAME_SIZE], st.arch);
+                lpcnet.conceal(&mut st.plc_pcm[fill..fill + FRAME_SIZE], st.arch);
                 st.plc_fill += FRAME_SIZE;
             }
             let buf = &mut st.decode_mem[..chan_stride];
@@ -1402,7 +1399,7 @@ pub(crate) fn celt_decode_with_ec(
     mut frame_size: i32,
     dec: Option<&mut EcDec<'_>>,
     accum: i32,
-    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
 ) -> i32 {
     #[cfg(feature = "qext")]

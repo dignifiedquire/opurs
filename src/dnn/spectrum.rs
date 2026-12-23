@@ -8,7 +8,7 @@
 use std::hint;
 
 use super::{
-    burg::silk_burg_analysis,
+    burg::burg_analysis,
     spectrum_tables::{DCT_TABLE, HALF_WINDOW, kfft},
 };
 use crate::celt::kiss_fft::{KissFftCpx, opus_fft_impl};
@@ -107,7 +107,7 @@ pub(crate) fn inverse_transform(out: &mut [f32], input: &[KissFftCpx]) {
 /// Compute band energy from FFT magnitudes using triangular overlap.
 ///
 /// Upstream C: dnn/freq.c:lpcn_compute_band_energy
-pub(crate) fn lpcn_compute_band_energy(band_e: &mut [f32], x: &[KissFftCpx]) {
+pub(crate) fn compute_band_energy(band_e: &mut [f32], x: &[KissFftCpx]) {
     let mut sum = [0.0f32; NB_BANDS];
     for i in 0..NB_BANDS - 1 {
         let band_size = (EBAND5MS[i + 1] - EBAND5MS[i]) * WINDOW_SIZE_5MS;
@@ -201,7 +201,7 @@ fn idct(out: &mut [f32], input: &[f32]) {
 /// Returns prediction error.
 ///
 /// Upstream C: dnn/freq.c:lpcn_lpc
-fn lpcn_lpc(lpc: &mut [f32], rc: &mut [f32], ac: &[f32], p: usize) -> f32 {
+fn lpc_from_autocorrelation(lpc: &mut [f32], rc: &mut [f32], ac: &[f32], p: usize) -> f32 {
     for i in 0..p {
         lpc[i] = 0.0;
         rc[i] = 0.0;
@@ -263,7 +263,7 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
         *ac_i = (f64::from(*ac_i) * (1.0 - 6e-5 * i as f64 * i as f64)) as f32;
     }
     let mut rc = [0.0f32; LPC_ORDER];
-    lpcn_lpc(lpc, &mut rc, &ac, LPC_ORDER)
+    lpc_from_autocorrelation(lpc, &mut rc, &ac, LPC_ORDER)
 }
 
 /// Compute LPC from cepstral coefficients.
@@ -312,7 +312,7 @@ fn compute_burg_cepstrum(pcm: &[f32], burg_cepstrum: &mut [f32], len: usize, ord
 
     // Burg LPC analysis
     let mut burg_lpc = [0.0f32; LPC_ORDER];
-    let g = silk_burg_analysis(&mut burg_lpc, &burg_in[..len - 1], 1e-3, len - 1, 1, order);
+    let g = burg_analysis(&mut burg_lpc, &burg_in[..len - 1], 1e-3, len - 1, 1, order);
     let g = g / (len as f32 - 2.0 * (order as f32 - 1.0));
 
     // Build LPC impulse response with decay

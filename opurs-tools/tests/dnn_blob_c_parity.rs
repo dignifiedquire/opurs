@@ -6,8 +6,8 @@ mod test_common;
 use std::{array, f32::consts::TAU, ptr};
 
 use opurs::internals::{
-    Arch, LPCNetPLCState, LinearLayer, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, compute_linear,
-    lpcnet_plc_conceal, lpcnet_plc_update, opus_select_arch, parse_weights, write_weights,
+    Arch, LinearLayer, PlcState, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, opus_select_arch,
+    parse_weights, write_weights,
 };
 use test_common::TestRng;
 
@@ -83,16 +83,16 @@ fn add_float_copies(arrays: &mut Vec<WeightArray>) {
 }
 
 fn conceal_with_rust(blob: &[u8]) -> Vec<i16> {
-    let mut st = LPCNetPLCState::new();
-    assert!(st.load_model_blob(blob));
+    let mut st = PlcState::new();
+    assert!(st.load_blob(blob));
     let mut concealed = Vec::new();
     for frame in 0..FRAMES {
         let mut pcm = generate_frame(frame);
         if is_lost(frame) {
-            lpcnet_plc_conceal(&mut st, &mut pcm, opus_select_arch());
+            st.conceal(&mut pcm, opus_select_arch());
             concealed.extend(pcm);
         } else {
-            lpcnet_plc_update(&mut st, &pcm);
+            st.update(&pcm);
         }
     }
     concealed
@@ -201,7 +201,7 @@ fn assert_float_layer_matches_c(
         ..Default::default()
     };
     let mut actual = vec![0.0f32; outputs];
-    compute_linear(&layer, &mut actual, input, arch);
+    layer.compute(&mut actual, input, arch);
     assert_eq!(actual, expected, "{outputs} outputs, {arch:?}");
 }
 

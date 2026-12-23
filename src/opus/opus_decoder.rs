@@ -6,31 +6,21 @@ use std::mem;
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
-#[cfg(all(feature = "builtin-weights", feature = "osce"))]
-use crate::dnn::osce::osce_load_builtin_models;
-#[cfg(all(feature = "deep-plc", feature = "osce"))]
-use crate::dnn::osce::osce_load_models_from_arrays;
+#[cfg(feature = "dred")]
+use crate::dnn::dred::{
+    config::{
+        DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID, DRED_NUM_FEATURES,
+        DRED_NUM_REDUNDANCY_FRAMES,
+    },
+    decoder::{Dred, DredDecoder, DredSpan, Processing},
+};
 #[cfg(feature = "osce")]
 use crate::dnn::osce::{
     OSCE_MODE_CELT_ONLY, OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
 };
-#[cfg(feature = "dred")]
-use crate::dnn::{
-    dred::{
-        config::{
-            DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
-            DRED_NUM_FEATURES, DRED_NUM_REDUNDANCY_FRAMES,
-        },
-        decoder::{
-            Dred, DredDecoder, DredSpan, Processing, dred_ec_decode,
-            opus_dred_process as dred_process_impl,
-        },
-    },
-    plc::{lpcnet_plc_fec_add, lpcnet_plc_fec_clear},
-};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
-    plc::LPCNetPLCState,
+    plc::PlcState,
     weights::{WeightArray, parse_weights},
 };
 #[cfg(feature = "osce")]
@@ -141,7 +131,7 @@ pub struct Decoder {
     pub(crate) complexity: Complexity,
     #[cfg(feature = "deep-plc")]
     #[debug(skip)]
-    pub(crate) lpcnet: LPCNetPLCState,
+    pub(crate) lpcnet: PlcState,
     pub(crate) stream_channels: Channels,
     pub(crate) bandwidth: Option<Bandwidth>,
     pub(crate) mode: Option<Mode>,
@@ -196,7 +186,7 @@ impl Decoder {
             decode_gain: 0,
             complexity: Complexity::saturating_from(0),
             #[cfg(feature = "deep-plc")]
-            lpcnet: LPCNetPLCState::new(),
+            lpcnet: PlcState::new(),
             stream_channels: channels,
             bandwidth: None,
             mode: None,
@@ -626,7 +616,7 @@ impl Decoder {
             return Err(Error::InternalError);
         }
         #[cfg(feature = "osce")]
-        if !osce_load_builtin_models(&mut self.silk_dec.osce_model) {
+        if !self.silk_dec.osce_model.load_builtin() {
             return Err(Error::InternalError);
         }
         Ok(())
@@ -651,7 +641,7 @@ impl Decoder {
         // Upstream loads the OSCE models even after the PLC models fail, and a failed OSCE load
         // disables OSCE.
         #[cfg(feature = "osce")]
-        let osce_loaded = osce_load_models_from_arrays(&mut self.silk_dec.osce_model, arrays);
+        let osce_loaded = self.silk_dec.osce_model.load_model(arrays);
         #[cfg(not(feature = "osce"))]
         let osce_loaded = true;
         // Upstream signals this failure with 1, a value outside the Opus error codes.
@@ -1288,7 +1278,7 @@ fn stage_dred_features_for_decode(
         return;
     }
 
-    lpcnet_plc_fec_clear(&mut st.lpcnet);
+    st.lpcnet.clear_fec();
     let f10 = i32::from(st.fs) / 100;
     let init_frames = if st.lpcnet.blend == 0 { 2 } else { 0 };
     let features_per_frame = 1.max(frame_size / f10);
@@ -1304,17 +1294,17 @@ fn stage_dred_features_for_decode(
             let start = feature_offset as usize * DRED_NUM_FEATURES;
             let end = start + DRED_NUM_FEATURES;
             if end <= dred.fec_features.len() {
-                lpcnet_plc_fec_add(&mut st.lpcnet, Some(&dred.fec_features[start..end]));
+                st.lpcnet.add_fec(Some(&dred.fec_features[start..end]));
             } else {
                 debug_assert!(
                     false,
                     "libopus: DRED feature buffer bounds mismatch (start={start}, end={end}, len={})",
                     dred.fec_features.len()
                 );
-                lpcnet_plc_fec_add(&mut st.lpcnet, None);
+                st.lpcnet.add_fec(None);
             }
         } else if feature_offset >= 0 {
-            lpcnet_plc_fec_add(&mut st.lpcnet, None);
+            st.lpcnet.add_fec(None);
         }
     }
 }
@@ -1653,8 +1643,7 @@ impl DredDecoder {
             .wrapping_add(offset)
             .min((2 * DRED_NUM_REDUNDANCY_FRAMES) as i32)
             .max(0) as usize;
-        dred_ec_decode(
-            dred,
+        dred.decode_payload(
             &packet[start..start + payload_len],
             payload_len,
             min_feature_frames,
@@ -1662,7 +1651,7 @@ impl DredDecoder {
         );
         if processing == Processing::Now {
             if dred.process_stage == 1 {
-                dred_process_impl(self, dred);
+                self.decode_features(dred);
             } else if dred.process_stage != 2 {
                 return Err(Error::BadArg);
             }
@@ -1694,7 +1683,7 @@ impl DredDecoder {
         if !self.loaded {
             return Err(Error::Unimplemented);
         }
-        dred_process_impl(self, dred);
+        self.decode_features(dred);
         Ok(())
     }
 }

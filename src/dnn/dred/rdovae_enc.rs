@@ -2,7 +2,12 @@
 //!
 //! Upstream C: `dnn/dred_rdovae_enc.c`, `dnn/dred_rdovae_enc.h`, `dnn/dred_rdovae_enc_data.h`
 
+#[cfg(feature = "builtin-weights")]
+use std::sync::{Arc, OnceLock};
+
 use super::config::*;
+#[cfg(feature = "builtin-weights")]
+use crate::dnn::{dred::rdovae_enc_data::rdovaeenc_arrays, weights::shared_builtin};
 use crate::{
     arch::Arch,
     dnn::{layers::*, weights::WeightArray},
@@ -65,7 +70,7 @@ const ENC_BUFFER_SIZE: usize = ENC_DENSE1_OUT_SIZE
 ///
 /// Upstream C: dnn/dred_rdovae_enc_data.h:RDOVAEEnc
 #[derive(Clone, Debug, Default)]
-pub struct RDOVAEEnc {
+pub struct RdovaeEnc {
     pub enc_dense1: LinearLayer,
     pub enc_zdense: LinearLayer,
     pub gdense2: LinearLayer,
@@ -92,300 +97,311 @@ pub struct RDOVAEEnc {
     pub enc_conv5: LinearLayer,
 }
 
-/// Initialize RDOVAE encoder model from weight arrays.
-///
-/// Upstream C: dnn/dred_rdovae_enc_data.c:init_rdovaeenc
-pub fn init_rdovaeenc(arrays: &[WeightArray]) -> Option<RDOVAEEnc> {
-    Some(RDOVAEEnc {
-        enc_dense1: linear_init(
-            arrays,
-            "enc_dense1_bias",
-            "",
-            "",
-            "enc_dense1_weights_float",
-            "",
-            "",
-            "",
-            40,
-            64,
-        )?,
-        enc_zdense: linear_init(
-            arrays,
-            "enc_zdense_bias",
-            "enc_zdense_subias",
-            "enc_zdense_weights_int8",
-            "enc_zdense_weights_float",
-            "",
-            "",
-            "enc_zdense_scale",
-            544,
-            32,
-        )?,
-        gdense2: linear_init(
-            arrays,
-            "gdense2_bias",
-            "gdense2_subias",
-            "gdense2_weights_int8",
-            "gdense2_weights_float",
-            "",
-            "",
-            "gdense2_scale",
-            128,
-            56,
-        )?,
-        gdense1: linear_init(
-            arrays,
-            "gdense1_bias",
-            "gdense1_subias",
-            "gdense1_weights_int8",
-            "gdense1_weights_float",
-            "gdense1_weights_idx",
-            "",
-            "gdense1_scale",
-            544,
-            128,
-        )?,
-        enc_conv_dense1: linear_init(
-            arrays,
-            "enc_conv_dense1_bias",
-            "enc_conv_dense1_subias",
-            "enc_conv_dense1_weights_int8",
-            "enc_conv_dense1_weights_float",
-            "enc_conv_dense1_weights_idx",
-            "",
-            "enc_conv_dense1_scale",
-            96,
-            64,
-        )?,
-        enc_conv_dense2: linear_init(
-            arrays,
-            "enc_conv_dense2_bias",
-            "enc_conv_dense2_subias",
-            "enc_conv_dense2_weights_int8",
-            "enc_conv_dense2_weights_float",
-            "enc_conv_dense2_weights_idx",
-            "",
-            "enc_conv_dense2_scale",
-            192,
-            64,
-        )?,
-        enc_conv_dense3: linear_init(
-            arrays,
-            "enc_conv_dense3_bias",
-            "enc_conv_dense3_subias",
-            "enc_conv_dense3_weights_int8",
-            "enc_conv_dense3_weights_float",
-            "enc_conv_dense3_weights_idx",
-            "",
-            "enc_conv_dense3_scale",
-            288,
-            64,
-        )?,
-        enc_conv_dense4: linear_init(
-            arrays,
-            "enc_conv_dense4_bias",
-            "enc_conv_dense4_subias",
-            "enc_conv_dense4_weights_int8",
-            "enc_conv_dense4_weights_float",
-            "enc_conv_dense4_weights_idx",
-            "",
-            "enc_conv_dense4_scale",
-            384,
-            64,
-        )?,
-        enc_conv_dense5: linear_init(
-            arrays,
-            "enc_conv_dense5_bias",
-            "enc_conv_dense5_subias",
-            "enc_conv_dense5_weights_int8",
-            "enc_conv_dense5_weights_float",
-            "enc_conv_dense5_weights_idx",
-            "",
-            "enc_conv_dense5_scale",
-            480,
-            64,
-        )?,
-        enc_gru1_input: linear_init(
-            arrays,
-            "enc_gru1_input_bias",
-            "enc_gru1_input_subias",
-            "enc_gru1_input_weights_int8",
-            "enc_gru1_input_weights_float",
-            "enc_gru1_input_weights_idx",
-            "",
-            "enc_gru1_input_scale",
-            64,
-            96,
-        )?,
-        enc_gru1_recurrent: linear_init(
-            arrays,
-            "enc_gru1_recurrent_bias",
-            "enc_gru1_recurrent_subias",
-            "enc_gru1_recurrent_weights_int8",
-            "enc_gru1_recurrent_weights_float",
-            "",
-            "",
-            "enc_gru1_recurrent_scale",
-            32,
-            96,
-        )?,
-        enc_gru2_input: linear_init(
-            arrays,
-            "enc_gru2_input_bias",
-            "enc_gru2_input_subias",
-            "enc_gru2_input_weights_int8",
-            "enc_gru2_input_weights_float",
-            "enc_gru2_input_weights_idx",
-            "",
-            "enc_gru2_input_scale",
-            160,
-            96,
-        )?,
-        enc_gru2_recurrent: linear_init(
-            arrays,
-            "enc_gru2_recurrent_bias",
-            "enc_gru2_recurrent_subias",
-            "enc_gru2_recurrent_weights_int8",
-            "enc_gru2_recurrent_weights_float",
-            "",
-            "",
-            "enc_gru2_recurrent_scale",
-            32,
-            96,
-        )?,
-        enc_gru3_input: linear_init(
-            arrays,
-            "enc_gru3_input_bias",
-            "enc_gru3_input_subias",
-            "enc_gru3_input_weights_int8",
-            "enc_gru3_input_weights_float",
-            "enc_gru3_input_weights_idx",
-            "",
-            "enc_gru3_input_scale",
-            256,
-            96,
-        )?,
-        enc_gru3_recurrent: linear_init(
-            arrays,
-            "enc_gru3_recurrent_bias",
-            "enc_gru3_recurrent_subias",
-            "enc_gru3_recurrent_weights_int8",
-            "enc_gru3_recurrent_weights_float",
-            "",
-            "",
-            "enc_gru3_recurrent_scale",
-            32,
-            96,
-        )?,
-        enc_gru4_input: linear_init(
-            arrays,
-            "enc_gru4_input_bias",
-            "enc_gru4_input_subias",
-            "enc_gru4_input_weights_int8",
-            "enc_gru4_input_weights_float",
-            "enc_gru4_input_weights_idx",
-            "",
-            "enc_gru4_input_scale",
-            352,
-            96,
-        )?,
-        enc_gru4_recurrent: linear_init(
-            arrays,
-            "enc_gru4_recurrent_bias",
-            "enc_gru4_recurrent_subias",
-            "enc_gru4_recurrent_weights_int8",
-            "enc_gru4_recurrent_weights_float",
-            "",
-            "",
-            "enc_gru4_recurrent_scale",
-            32,
-            96,
-        )?,
-        enc_gru5_input: linear_init(
-            arrays,
-            "enc_gru5_input_bias",
-            "enc_gru5_input_subias",
-            "enc_gru5_input_weights_int8",
-            "enc_gru5_input_weights_float",
-            "enc_gru5_input_weights_idx",
-            "",
-            "enc_gru5_input_scale",
-            448,
-            96,
-        )?,
-        enc_gru5_recurrent: linear_init(
-            arrays,
-            "enc_gru5_recurrent_bias",
-            "enc_gru5_recurrent_subias",
-            "enc_gru5_recurrent_weights_int8",
-            "enc_gru5_recurrent_weights_float",
-            "",
-            "",
-            "enc_gru5_recurrent_scale",
-            32,
-            96,
-        )?,
-        enc_conv1: linear_init(
-            arrays,
-            "enc_conv1_bias",
-            "enc_conv1_subias",
-            "enc_conv1_weights_int8",
-            "enc_conv1_weights_float",
-            "",
-            "",
-            "enc_conv1_scale",
-            128,
-            64,
-        )?,
-        enc_conv2: linear_init(
-            arrays,
-            "enc_conv2_bias",
-            "enc_conv2_subias",
-            "enc_conv2_weights_int8",
-            "enc_conv2_weights_float",
-            "",
-            "",
-            "enc_conv2_scale",
-            128,
-            64,
-        )?,
-        enc_conv3: linear_init(
-            arrays,
-            "enc_conv3_bias",
-            "enc_conv3_subias",
-            "enc_conv3_weights_int8",
-            "enc_conv3_weights_float",
-            "",
-            "",
-            "enc_conv3_scale",
-            128,
-            64,
-        )?,
-        enc_conv4: linear_init(
-            arrays,
-            "enc_conv4_bias",
-            "enc_conv4_subias",
-            "enc_conv4_weights_int8",
-            "enc_conv4_weights_float",
-            "",
-            "",
-            "enc_conv4_scale",
-            128,
-            64,
-        )?,
-        enc_conv5: linear_init(
-            arrays,
-            "enc_conv5_bias",
-            "enc_conv5_subias",
-            "enc_conv5_weights_int8",
-            "enc_conv5_weights_float",
-            "",
-            "",
-            "enc_conv5_scale",
-            128,
-            64,
-        )?,
-    })
+impl RdovaeEnc {
+    /// Initialize RDOVAE encoder model from weight arrays.
+    ///
+    /// Upstream C: dnn/dred_rdovae_enc_data.c:init_rdovaeenc
+    pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
+        Some(Self {
+            enc_dense1: LinearLayer::from_weights(
+                arrays,
+                "enc_dense1_bias",
+                "",
+                "",
+                "enc_dense1_weights_float",
+                "",
+                "",
+                "",
+                40,
+                64,
+            )?,
+            enc_zdense: LinearLayer::from_weights(
+                arrays,
+                "enc_zdense_bias",
+                "enc_zdense_subias",
+                "enc_zdense_weights_int8",
+                "enc_zdense_weights_float",
+                "",
+                "",
+                "enc_zdense_scale",
+                544,
+                32,
+            )?,
+            gdense2: LinearLayer::from_weights(
+                arrays,
+                "gdense2_bias",
+                "gdense2_subias",
+                "gdense2_weights_int8",
+                "gdense2_weights_float",
+                "",
+                "",
+                "gdense2_scale",
+                128,
+                56,
+            )?,
+            gdense1: LinearLayer::from_weights(
+                arrays,
+                "gdense1_bias",
+                "gdense1_subias",
+                "gdense1_weights_int8",
+                "gdense1_weights_float",
+                "gdense1_weights_idx",
+                "",
+                "gdense1_scale",
+                544,
+                128,
+            )?,
+            enc_conv_dense1: LinearLayer::from_weights(
+                arrays,
+                "enc_conv_dense1_bias",
+                "enc_conv_dense1_subias",
+                "enc_conv_dense1_weights_int8",
+                "enc_conv_dense1_weights_float",
+                "enc_conv_dense1_weights_idx",
+                "",
+                "enc_conv_dense1_scale",
+                96,
+                64,
+            )?,
+            enc_conv_dense2: LinearLayer::from_weights(
+                arrays,
+                "enc_conv_dense2_bias",
+                "enc_conv_dense2_subias",
+                "enc_conv_dense2_weights_int8",
+                "enc_conv_dense2_weights_float",
+                "enc_conv_dense2_weights_idx",
+                "",
+                "enc_conv_dense2_scale",
+                192,
+                64,
+            )?,
+            enc_conv_dense3: LinearLayer::from_weights(
+                arrays,
+                "enc_conv_dense3_bias",
+                "enc_conv_dense3_subias",
+                "enc_conv_dense3_weights_int8",
+                "enc_conv_dense3_weights_float",
+                "enc_conv_dense3_weights_idx",
+                "",
+                "enc_conv_dense3_scale",
+                288,
+                64,
+            )?,
+            enc_conv_dense4: LinearLayer::from_weights(
+                arrays,
+                "enc_conv_dense4_bias",
+                "enc_conv_dense4_subias",
+                "enc_conv_dense4_weights_int8",
+                "enc_conv_dense4_weights_float",
+                "enc_conv_dense4_weights_idx",
+                "",
+                "enc_conv_dense4_scale",
+                384,
+                64,
+            )?,
+            enc_conv_dense5: LinearLayer::from_weights(
+                arrays,
+                "enc_conv_dense5_bias",
+                "enc_conv_dense5_subias",
+                "enc_conv_dense5_weights_int8",
+                "enc_conv_dense5_weights_float",
+                "enc_conv_dense5_weights_idx",
+                "",
+                "enc_conv_dense5_scale",
+                480,
+                64,
+            )?,
+            enc_gru1_input: LinearLayer::from_weights(
+                arrays,
+                "enc_gru1_input_bias",
+                "enc_gru1_input_subias",
+                "enc_gru1_input_weights_int8",
+                "enc_gru1_input_weights_float",
+                "enc_gru1_input_weights_idx",
+                "",
+                "enc_gru1_input_scale",
+                64,
+                96,
+            )?,
+            enc_gru1_recurrent: LinearLayer::from_weights(
+                arrays,
+                "enc_gru1_recurrent_bias",
+                "enc_gru1_recurrent_subias",
+                "enc_gru1_recurrent_weights_int8",
+                "enc_gru1_recurrent_weights_float",
+                "",
+                "",
+                "enc_gru1_recurrent_scale",
+                32,
+                96,
+            )?,
+            enc_gru2_input: LinearLayer::from_weights(
+                arrays,
+                "enc_gru2_input_bias",
+                "enc_gru2_input_subias",
+                "enc_gru2_input_weights_int8",
+                "enc_gru2_input_weights_float",
+                "enc_gru2_input_weights_idx",
+                "",
+                "enc_gru2_input_scale",
+                160,
+                96,
+            )?,
+            enc_gru2_recurrent: LinearLayer::from_weights(
+                arrays,
+                "enc_gru2_recurrent_bias",
+                "enc_gru2_recurrent_subias",
+                "enc_gru2_recurrent_weights_int8",
+                "enc_gru2_recurrent_weights_float",
+                "",
+                "",
+                "enc_gru2_recurrent_scale",
+                32,
+                96,
+            )?,
+            enc_gru3_input: LinearLayer::from_weights(
+                arrays,
+                "enc_gru3_input_bias",
+                "enc_gru3_input_subias",
+                "enc_gru3_input_weights_int8",
+                "enc_gru3_input_weights_float",
+                "enc_gru3_input_weights_idx",
+                "",
+                "enc_gru3_input_scale",
+                256,
+                96,
+            )?,
+            enc_gru3_recurrent: LinearLayer::from_weights(
+                arrays,
+                "enc_gru3_recurrent_bias",
+                "enc_gru3_recurrent_subias",
+                "enc_gru3_recurrent_weights_int8",
+                "enc_gru3_recurrent_weights_float",
+                "",
+                "",
+                "enc_gru3_recurrent_scale",
+                32,
+                96,
+            )?,
+            enc_gru4_input: LinearLayer::from_weights(
+                arrays,
+                "enc_gru4_input_bias",
+                "enc_gru4_input_subias",
+                "enc_gru4_input_weights_int8",
+                "enc_gru4_input_weights_float",
+                "enc_gru4_input_weights_idx",
+                "",
+                "enc_gru4_input_scale",
+                352,
+                96,
+            )?,
+            enc_gru4_recurrent: LinearLayer::from_weights(
+                arrays,
+                "enc_gru4_recurrent_bias",
+                "enc_gru4_recurrent_subias",
+                "enc_gru4_recurrent_weights_int8",
+                "enc_gru4_recurrent_weights_float",
+                "",
+                "",
+                "enc_gru4_recurrent_scale",
+                32,
+                96,
+            )?,
+            enc_gru5_input: LinearLayer::from_weights(
+                arrays,
+                "enc_gru5_input_bias",
+                "enc_gru5_input_subias",
+                "enc_gru5_input_weights_int8",
+                "enc_gru5_input_weights_float",
+                "enc_gru5_input_weights_idx",
+                "",
+                "enc_gru5_input_scale",
+                448,
+                96,
+            )?,
+            enc_gru5_recurrent: LinearLayer::from_weights(
+                arrays,
+                "enc_gru5_recurrent_bias",
+                "enc_gru5_recurrent_subias",
+                "enc_gru5_recurrent_weights_int8",
+                "enc_gru5_recurrent_weights_float",
+                "",
+                "",
+                "enc_gru5_recurrent_scale",
+                32,
+                96,
+            )?,
+            enc_conv1: LinearLayer::from_weights(
+                arrays,
+                "enc_conv1_bias",
+                "enc_conv1_subias",
+                "enc_conv1_weights_int8",
+                "enc_conv1_weights_float",
+                "",
+                "",
+                "enc_conv1_scale",
+                128,
+                64,
+            )?,
+            enc_conv2: LinearLayer::from_weights(
+                arrays,
+                "enc_conv2_bias",
+                "enc_conv2_subias",
+                "enc_conv2_weights_int8",
+                "enc_conv2_weights_float",
+                "",
+                "",
+                "enc_conv2_scale",
+                128,
+                64,
+            )?,
+            enc_conv3: LinearLayer::from_weights(
+                arrays,
+                "enc_conv3_bias",
+                "enc_conv3_subias",
+                "enc_conv3_weights_int8",
+                "enc_conv3_weights_float",
+                "",
+                "",
+                "enc_conv3_scale",
+                128,
+                64,
+            )?,
+            enc_conv4: LinearLayer::from_weights(
+                arrays,
+                "enc_conv4_bias",
+                "enc_conv4_subias",
+                "enc_conv4_weights_int8",
+                "enc_conv4_weights_float",
+                "",
+                "",
+                "enc_conv4_scale",
+                128,
+                64,
+            )?,
+            enc_conv5: LinearLayer::from_weights(
+                arrays,
+                "enc_conv5_bias",
+                "enc_conv5_subias",
+                "enc_conv5_weights_int8",
+                "enc_conv5_weights_float",
+                "",
+                "",
+                "enc_conv5_scale",
+                128,
+                64,
+            )?,
+        })
+    }
+
+    /// Returns the shared built-in RDOVAE encoder model.
+    ///
+    /// Upstream C: dnn/dred_encoder.c:dred_encoder_init
+    #[cfg(feature = "builtin-weights")]
+    pub(crate) fn builtin() -> Option<Arc<Self>> {
+        static MODEL: OnceLock<Option<Arc<RdovaeEnc>>> = OnceLock::new();
+        shared_builtin(&MODEL, rdovaeenc_arrays, Self::from_weights)
+    }
 }
 
 // --- State ---
@@ -394,7 +410,7 @@ pub fn init_rdovaeenc(arrays: &[WeightArray]) -> Option<RDOVAEEnc> {
 ///
 /// Upstream C: dnn/dred_rdovae_enc.h:RDOVAEEncStruct
 #[derive(Clone)]
-pub struct RDOVAEEncState {
+pub struct RdovaeEncState {
     pub initialized: bool,
     pub gru1_state: Vec<f32>,
     pub gru2_state: Vec<f32>,
@@ -408,13 +424,7 @@ pub struct RDOVAEEncState {
     pub conv5_state: Vec<f32>,
 }
 
-impl Default for RDOVAEEncState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl RDOVAEEncState {
+impl RdovaeEncState {
     pub fn new() -> Self {
         Self {
             initialized: false,
@@ -430,245 +440,233 @@ impl RDOVAEEncState {
             conv5_state: vec![0.0; 2 * ENC_CONV5_STATE_SIZE],
         }
     }
+
+    /// Encode a double feature frame (two concatenated 20-dim feature vectors).
+    ///
+    /// Produces a latent vector and an initial state for the decoder.
+    ///
+    /// Upstream C: dnn/dred_rdovae_enc.c:dred_rdovae_encode_dframe
+    pub(crate) fn encode_dframe(
+        &mut self,
+        model: &RdovaeEnc,
+        latents: &mut [f32],
+        initial_state: &mut [f32],
+        input: &[f32],
+        arch: Arch,
+    ) {
+        let mut buffer = [0.0f32; ENC_BUFFER_SIZE];
+        let mut conv_tmp = [0.0f32; ENC_CONV_DENSE1_OUT_SIZE];
+        let mut output_index = 0;
+
+        // Dense1
+        model.enc_dense1.compute_dense(
+            &mut buffer[output_index..output_index + ENC_DENSE1_OUT_SIZE],
+            input,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += ENC_DENSE1_OUT_SIZE;
+
+        // GRU1 + Conv1
+        compute_gru(
+            &model.enc_gru1_input,
+            &model.enc_gru1_recurrent,
+            &mut self.gru1_state,
+            &buffer,
+            arch,
+        );
+        buffer[output_index..output_index + ENC_GRU1_OUT_SIZE].copy_from_slice(&self.gru1_state);
+        output_index += ENC_GRU1_OUT_SIZE;
+        model.enc_conv_dense1.compute_dense(
+            &mut conv_tmp[..ENC_CONV_DENSE1_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv1_state,
+            ENC_CONV1_IN_SIZE,
+            1,
+            &mut self.initialized,
+        );
+        model.enc_conv1.compute_conv1d(
+            &mut buffer[output_index..output_index + ENC_CONV1_OUT_SIZE],
+            &mut self.conv1_state,
+            &conv_tmp[..ENC_CONV_DENSE1_OUT_SIZE],
+            ENC_CONV1_OUT_SIZE,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += ENC_CONV1_OUT_SIZE;
+
+        // GRU2 + Conv2 (dilation=2)
+        compute_gru(
+            &model.enc_gru2_input,
+            &model.enc_gru2_recurrent,
+            &mut self.gru2_state,
+            &buffer,
+            arch,
+        );
+        buffer[output_index..output_index + ENC_GRU2_OUT_SIZE].copy_from_slice(&self.gru2_state);
+        output_index += ENC_GRU2_OUT_SIZE;
+        model.enc_conv_dense2.compute_dense(
+            &mut conv_tmp[..ENC_CONV_DENSE2_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv2_state,
+            ENC_CONV2_IN_SIZE,
+            2,
+            &mut self.initialized,
+        );
+        model.enc_conv2.compute_dilated_conv1d(
+            &mut buffer[output_index..output_index + ENC_CONV2_OUT_SIZE],
+            &mut self.conv2_state,
+            &conv_tmp[..ENC_CONV_DENSE2_OUT_SIZE],
+            ENC_CONV2_OUT_SIZE,
+            2,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += ENC_CONV2_OUT_SIZE;
+
+        // GRU3 + Conv3 (dilation=2)
+        compute_gru(
+            &model.enc_gru3_input,
+            &model.enc_gru3_recurrent,
+            &mut self.gru3_state,
+            &buffer,
+            arch,
+        );
+        buffer[output_index..output_index + ENC_GRU3_OUT_SIZE].copy_from_slice(&self.gru3_state);
+        output_index += ENC_GRU3_OUT_SIZE;
+        model.enc_conv_dense3.compute_dense(
+            &mut conv_tmp[..ENC_CONV_DENSE3_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv3_state,
+            ENC_CONV3_IN_SIZE,
+            2,
+            &mut self.initialized,
+        );
+        model.enc_conv3.compute_dilated_conv1d(
+            &mut buffer[output_index..output_index + ENC_CONV3_OUT_SIZE],
+            &mut self.conv3_state,
+            &conv_tmp[..ENC_CONV_DENSE3_OUT_SIZE],
+            ENC_CONV3_OUT_SIZE,
+            2,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += ENC_CONV3_OUT_SIZE;
+
+        // GRU4 + Conv4 (dilation=2)
+        compute_gru(
+            &model.enc_gru4_input,
+            &model.enc_gru4_recurrent,
+            &mut self.gru4_state,
+            &buffer,
+            arch,
+        );
+        buffer[output_index..output_index + ENC_GRU4_OUT_SIZE].copy_from_slice(&self.gru4_state);
+        output_index += ENC_GRU4_OUT_SIZE;
+        model.enc_conv_dense4.compute_dense(
+            &mut conv_tmp[..ENC_CONV_DENSE4_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv4_state,
+            ENC_CONV4_IN_SIZE,
+            2,
+            &mut self.initialized,
+        );
+        model.enc_conv4.compute_dilated_conv1d(
+            &mut buffer[output_index..output_index + ENC_CONV4_OUT_SIZE],
+            &mut self.conv4_state,
+            &conv_tmp[..ENC_CONV_DENSE4_OUT_SIZE],
+            ENC_CONV4_OUT_SIZE,
+            2,
+            ACTIVATION_TANH,
+            arch,
+        );
+        output_index += ENC_CONV4_OUT_SIZE;
+
+        // GRU5 + Conv5 (dilation=2)
+        compute_gru(
+            &model.enc_gru5_input,
+            &model.enc_gru5_recurrent,
+            &mut self.gru5_state,
+            &buffer,
+            arch,
+        );
+        buffer[output_index..output_index + ENC_GRU5_OUT_SIZE].copy_from_slice(&self.gru5_state);
+        output_index += ENC_GRU5_OUT_SIZE;
+        model.enc_conv_dense5.compute_dense(
+            &mut conv_tmp[..ENC_CONV_DENSE5_OUT_SIZE],
+            &buffer[..output_index],
+            ACTIVATION_TANH,
+            arch,
+        );
+        init_conv1_mem(
+            &mut self.conv5_state,
+            ENC_CONV5_IN_SIZE,
+            2,
+            &mut self.initialized,
+        );
+        model.enc_conv5.compute_dilated_conv1d(
+            &mut buffer[output_index..output_index + ENC_CONV5_OUT_SIZE],
+            &mut self.conv5_state,
+            &conv_tmp[..ENC_CONV_DENSE5_OUT_SIZE],
+            ENC_CONV5_OUT_SIZE,
+            2,
+            ACTIVATION_TANH,
+            arch,
+        );
+
+        // Latent vector
+        let mut padded_latents = [0.0f32; DRED_PADDED_LATENT_DIM];
+        model
+            .enc_zdense
+            .compute_dense(&mut padded_latents, &buffer, ACTIVATION_LINEAR, arch);
+        latents[..DRED_LATENT_DIM].copy_from_slice(&padded_latents[..DRED_LATENT_DIM]);
+
+        // Initial state for decoder
+        let mut state_hidden = [0.0f32; GDENSE1_OUT_SIZE];
+        model
+            .gdense1
+            .compute_dense(&mut state_hidden, &buffer, ACTIVATION_TANH, arch);
+        let mut padded_state = [0.0f32; GDENSE2_OUT_SIZE];
+        model.gdense2.compute_dense(
+            &mut padded_state[..GDENSE2_OUT_SIZE],
+            &state_hidden,
+            ACTIVATION_LINEAR,
+            arch,
+        );
+        initial_state[..DRED_STATE_DIM].copy_from_slice(&padded_state[..DRED_STATE_DIM]);
+    }
+}
+
+impl Default for RdovaeEncState {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Conditionally initialize conv state on first use.
-fn conv1_cond_init(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
+///
+/// Upstream C: dnn/dred_rdovae_enc.c:conv1_cond_init
+fn init_conv1_mem(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool) {
     if !*init {
         for i in 0..dilation {
             mem[i * len..i * len + len].fill(0.0);
         }
     }
     *init = true;
-}
-
-/// Encode a double feature frame (two concatenated 20-dim feature vectors).
-///
-/// Produces a latent vector and an initial state for the decoder.
-///
-/// Upstream C: dnn/dred_rdovae_enc.c:dred_rdovae_encode_dframe
-pub(crate) fn dred_rdovae_encode_dframe(
-    enc_state: &mut RDOVAEEncState,
-    model: &RDOVAEEnc,
-    latents: &mut [f32],
-    initial_state: &mut [f32],
-    input: &[f32],
-    arch: Arch,
-) {
-    let mut buffer = [0.0f32; ENC_BUFFER_SIZE];
-    let mut conv_tmp = [0.0f32; ENC_CONV_DENSE1_OUT_SIZE];
-    let mut output_index = 0;
-
-    // Dense1
-    compute_generic_dense(
-        &model.enc_dense1,
-        &mut buffer[output_index..output_index + ENC_DENSE1_OUT_SIZE],
-        input,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += ENC_DENSE1_OUT_SIZE;
-
-    // GRU1 + Conv1
-    compute_generic_gru(
-        &model.enc_gru1_input,
-        &model.enc_gru1_recurrent,
-        &mut enc_state.gru1_state,
-        &buffer,
-        arch,
-    );
-    buffer[output_index..output_index + ENC_GRU1_OUT_SIZE].copy_from_slice(&enc_state.gru1_state);
-    output_index += ENC_GRU1_OUT_SIZE;
-    compute_generic_dense(
-        &model.enc_conv_dense1,
-        &mut conv_tmp[..ENC_CONV_DENSE1_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    conv1_cond_init(
-        &mut enc_state.conv1_state,
-        ENC_CONV1_IN_SIZE,
-        1,
-        &mut enc_state.initialized,
-    );
-    compute_generic_conv1d(
-        &model.enc_conv1,
-        &mut buffer[output_index..output_index + ENC_CONV1_OUT_SIZE],
-        &mut enc_state.conv1_state,
-        &conv_tmp[..ENC_CONV_DENSE1_OUT_SIZE],
-        ENC_CONV1_OUT_SIZE,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += ENC_CONV1_OUT_SIZE;
-
-    // GRU2 + Conv2 (dilation=2)
-    compute_generic_gru(
-        &model.enc_gru2_input,
-        &model.enc_gru2_recurrent,
-        &mut enc_state.gru2_state,
-        &buffer,
-        arch,
-    );
-    buffer[output_index..output_index + ENC_GRU2_OUT_SIZE].copy_from_slice(&enc_state.gru2_state);
-    output_index += ENC_GRU2_OUT_SIZE;
-    compute_generic_dense(
-        &model.enc_conv_dense2,
-        &mut conv_tmp[..ENC_CONV_DENSE2_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    conv1_cond_init(
-        &mut enc_state.conv2_state,
-        ENC_CONV2_IN_SIZE,
-        2,
-        &mut enc_state.initialized,
-    );
-    compute_generic_conv1d_dilation(
-        &model.enc_conv2,
-        &mut buffer[output_index..output_index + ENC_CONV2_OUT_SIZE],
-        &mut enc_state.conv2_state,
-        &conv_tmp[..ENC_CONV_DENSE2_OUT_SIZE],
-        ENC_CONV2_OUT_SIZE,
-        2,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += ENC_CONV2_OUT_SIZE;
-
-    // GRU3 + Conv3 (dilation=2)
-    compute_generic_gru(
-        &model.enc_gru3_input,
-        &model.enc_gru3_recurrent,
-        &mut enc_state.gru3_state,
-        &buffer,
-        arch,
-    );
-    buffer[output_index..output_index + ENC_GRU3_OUT_SIZE].copy_from_slice(&enc_state.gru3_state);
-    output_index += ENC_GRU3_OUT_SIZE;
-    compute_generic_dense(
-        &model.enc_conv_dense3,
-        &mut conv_tmp[..ENC_CONV_DENSE3_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    conv1_cond_init(
-        &mut enc_state.conv3_state,
-        ENC_CONV3_IN_SIZE,
-        2,
-        &mut enc_state.initialized,
-    );
-    compute_generic_conv1d_dilation(
-        &model.enc_conv3,
-        &mut buffer[output_index..output_index + ENC_CONV3_OUT_SIZE],
-        &mut enc_state.conv3_state,
-        &conv_tmp[..ENC_CONV_DENSE3_OUT_SIZE],
-        ENC_CONV3_OUT_SIZE,
-        2,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += ENC_CONV3_OUT_SIZE;
-
-    // GRU4 + Conv4 (dilation=2)
-    compute_generic_gru(
-        &model.enc_gru4_input,
-        &model.enc_gru4_recurrent,
-        &mut enc_state.gru4_state,
-        &buffer,
-        arch,
-    );
-    buffer[output_index..output_index + ENC_GRU4_OUT_SIZE].copy_from_slice(&enc_state.gru4_state);
-    output_index += ENC_GRU4_OUT_SIZE;
-    compute_generic_dense(
-        &model.enc_conv_dense4,
-        &mut conv_tmp[..ENC_CONV_DENSE4_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    conv1_cond_init(
-        &mut enc_state.conv4_state,
-        ENC_CONV4_IN_SIZE,
-        2,
-        &mut enc_state.initialized,
-    );
-    compute_generic_conv1d_dilation(
-        &model.enc_conv4,
-        &mut buffer[output_index..output_index + ENC_CONV4_OUT_SIZE],
-        &mut enc_state.conv4_state,
-        &conv_tmp[..ENC_CONV_DENSE4_OUT_SIZE],
-        ENC_CONV4_OUT_SIZE,
-        2,
-        ACTIVATION_TANH,
-        arch,
-    );
-    output_index += ENC_CONV4_OUT_SIZE;
-
-    // GRU5 + Conv5 (dilation=2)
-    compute_generic_gru(
-        &model.enc_gru5_input,
-        &model.enc_gru5_recurrent,
-        &mut enc_state.gru5_state,
-        &buffer,
-        arch,
-    );
-    buffer[output_index..output_index + ENC_GRU5_OUT_SIZE].copy_from_slice(&enc_state.gru5_state);
-    output_index += ENC_GRU5_OUT_SIZE;
-    compute_generic_dense(
-        &model.enc_conv_dense5,
-        &mut conv_tmp[..ENC_CONV_DENSE5_OUT_SIZE],
-        &buffer[..output_index],
-        ACTIVATION_TANH,
-        arch,
-    );
-    conv1_cond_init(
-        &mut enc_state.conv5_state,
-        ENC_CONV5_IN_SIZE,
-        2,
-        &mut enc_state.initialized,
-    );
-    compute_generic_conv1d_dilation(
-        &model.enc_conv5,
-        &mut buffer[output_index..output_index + ENC_CONV5_OUT_SIZE],
-        &mut enc_state.conv5_state,
-        &conv_tmp[..ENC_CONV_DENSE5_OUT_SIZE],
-        ENC_CONV5_OUT_SIZE,
-        2,
-        ACTIVATION_TANH,
-        arch,
-    );
-
-    // Latent vector
-    let mut padded_latents = [0.0f32; DRED_PADDED_LATENT_DIM];
-    compute_generic_dense(
-        &model.enc_zdense,
-        &mut padded_latents,
-        &buffer,
-        ACTIVATION_LINEAR,
-        arch,
-    );
-    latents[..DRED_LATENT_DIM].copy_from_slice(&padded_latents[..DRED_LATENT_DIM]);
-
-    // Initial state for decoder
-    let mut state_hidden = [0.0f32; GDENSE1_OUT_SIZE];
-    compute_generic_dense(
-        &model.gdense1,
-        &mut state_hidden,
-        &buffer,
-        ACTIVATION_TANH,
-        arch,
-    );
-    let mut padded_state = [0.0f32; GDENSE2_OUT_SIZE];
-    compute_generic_dense(
-        &model.gdense2,
-        &mut padded_state[..GDENSE2_OUT_SIZE],
-        &state_hidden,
-        ACTIVATION_LINEAR,
-        arch,
-    );
-    initial_state[..DRED_STATE_DIM].copy_from_slice(&padded_state[..DRED_STATE_DIM]);
 }

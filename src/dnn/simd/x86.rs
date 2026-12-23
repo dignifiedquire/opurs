@@ -297,7 +297,7 @@ pub(super) fn sigmoid_approx_sse2(x: f32) -> f32 {
 
 /// Scalar exp via AVX2 broadcast. Port of `vec_avx.h:lpcnet_exp` (AVX path).
 #[target_feature(enable = "avx2", enable = "fma")]
-pub(super) fn lpcnet_exp_avx2(x: f32) -> f32 {
+pub(super) fn exp_approx_avx2(x: f32) -> f32 {
     let xv = _mm256_set1_ps(x);
     let yv = exp8_approx(xv);
     _mm_cvtss_f32(_mm256_castps256_ps128(yv))
@@ -305,7 +305,7 @@ pub(super) fn lpcnet_exp_avx2(x: f32) -> f32 {
 
 /// Scalar exp via SSE2 broadcast. Port of non-AVX `vec_avx.h:lpcnet_exp`.
 #[target_feature(enable = "sse2")]
-pub(super) fn lpcnet_exp_sse2(x: f32) -> f32 {
+pub(super) fn exp_approx_sse2(x: f32) -> f32 {
     let xv = _mm_set1_ps(x);
     let yv = exp4_approx_sse2(xv);
     _mm_cvtss_f32(yv)
@@ -388,7 +388,7 @@ pub(super) fn softmax_avx2(y: &mut [f32], x: &[f32]) {
     }
     // Scalar tail: use broadcast-and-extract to match C's vec_avx.h.
     for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = lpcnet_exp_avx2(xi);
+        *yi = exp_approx_avx2(xi);
     }
 }
 
@@ -402,7 +402,7 @@ pub(super) fn softmax_sse2(y: &mut [f32], x: &[f32]) {
         storeu_ps(yw, 0, exp4_approx_sse2(loadu_ps(xw, 0)));
     }
     for (yi, &xi) in ys.into_remainder().iter_mut().zip(xs.remainder()) {
-        *yi = lpcnet_exp_sse2(xi);
+        *yi = exp_approx_sse2(xi);
     }
 }
 
@@ -634,13 +634,14 @@ fn vector_ps_to_u8(dst: &mut [u8], src: &[f32], len: usize) {
 }
 
 /// Emulated dpbusds: unsigned*signed dot product and accumulate.
-/// Port of `vec_avx.h:opus_mm256_dpbusds_epi32` (AVX2 path).
 ///
 /// Computes: for each group of 4 bytes in a (unsigned) and b (signed),
 /// sum(a[k]*b[k]) and accumulate into src (i32x8).
+///
+/// Upstream C: dnn/vec_avx.h:opus_mm256_dpbusds_epi32
 #[inline]
 #[target_feature(enable = "avx2")]
-fn opus_mm256_dpbusds_epi32(src: __m256i, a: __m256i, b: __m256i) -> __m256i {
+fn dpbusds_avx2(src: __m256i, a: __m256i, b: __m256i) -> __m256i {
     let ones = _mm256_set1_epi16(1);
     let tmp = _mm256_maddubs_epi16(a, b);
     let tmp = _mm256_madd_epi16(tmp, ones);
@@ -704,13 +705,13 @@ pub(super) fn cgemv8x4_avx2(
         let ws = wrow.chunks_exact(128);
         let (xr, wr) = (xs.remainder(), ws.remainder());
         for (x16, w128) in xs.zip(ws) {
-            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x16, 0), loadu_si256(w128, 0));
-            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x16, 4), loadu_si256(w128, 32));
-            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x16, 8), loadu_si256(w128, 64));
-            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x16, 12), loadu_si256(w128, 96));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(x16, 0), loadu_si256(w128, 0));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(x16, 4), loadu_si256(w128, 32));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(x16, 8), loadu_si256(w128, 64));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(x16, 12), loadu_si256(w128, 96));
         }
         for (x4, w32) in xr.chunks_exact(4).zip(wr.chunks_exact(32)) {
-            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(x4, 0), loadu_si256(w32, 0));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(x4, 0), loadu_si256(w32, 0));
         }
         let vout = _mm256_cvtepi32_ps(vy0);
         storeu_ps256(out8, 0, _mm256_mul_ps(vout, loadu_ps256(scale8, 0)));
@@ -829,16 +830,13 @@ pub(super) fn sparse_cgemv8x4_avx2(
         let ws = wg.chunks_exact(128);
         let (idr, wr) = (ids4.remainder(), ws.remainder());
         for (p, w128) in ids4.zip(ws) {
-            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(p[0])), loadu_si256(w128, 0));
-            vy0 =
-                opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(p[1])), loadu_si256(w128, 32));
-            vy0 =
-                opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(p[2])), loadu_si256(w128, 64));
-            vy0 =
-                opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(p[3])), loadu_si256(w128, 96));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(&x, at(p[0])), loadu_si256(w128, 0));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(&x, at(p[1])), loadu_si256(w128, 32));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(&x, at(p[2])), loadu_si256(w128, 64));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(&x, at(p[3])), loadu_si256(w128, 96));
         }
         for (&pos, w32) in idr.iter().zip(wr.chunks_exact(32)) {
-            vy0 = opus_mm256_dpbusds_epi32(vy0, broadcast_u8x4(&x, at(pos)), loadu_si256(w32, 0));
+            vy0 = dpbusds_avx2(vy0, broadcast_u8x4(&x, at(pos)), loadu_si256(w32, 0));
         }
         let vout = _mm256_cvtepi32_ps(vy0);
         storeu_ps256(out8, 0, _mm256_mul_ps(vout, loadu_ps256(scale8, 0)));

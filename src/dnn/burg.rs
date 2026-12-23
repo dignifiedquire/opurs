@@ -13,7 +13,7 @@ const FIND_LPC_COND_FAC: f32 = 1e-5;
 /// Sum of squares of a float array, computed in double precision.
 ///
 /// Upstream C: dnn/burg.c:silk_energy_FLP
-fn silk_energy_flp(data: &[f32]) -> f64 {
+fn energy(data: &[f32]) -> f64 {
     let mut result: f64 = 0.0;
     // 4x unrolled loop
     let chunks = data.chunks_exact(4);
@@ -35,7 +35,7 @@ fn silk_energy_flp(data: &[f32]) -> f64 {
 /// Inner product of two float arrays, computed in double precision.
 ///
 /// Upstream C: dnn/burg.c:silk_inner_product_FLP
-fn silk_inner_product_flp(data1: &[f32], data2: &[f32]) -> f64 {
+fn inner_product(data1: &[f32], data2: &[f32]) -> f64 {
     let n = data1.len().min(data2.len());
     let mut result: f64 = 0.0;
     // 4x unrolled loop
@@ -67,7 +67,7 @@ fn silk_inner_product_flp(data1: &[f32], data2: &[f32]) -> f64 {
 /// * `d` - LPC order
 ///
 /// Upstream C: dnn/burg.c:silk_burg_analysis
-pub(crate) fn silk_burg_analysis(
+pub(crate) fn burg_analysis(
     a: &mut [f32],
     x: &[f32],
     min_inv_gain: f32,
@@ -79,13 +79,13 @@ pub(crate) fn silk_burg_analysis(
     debug_assert!(d <= SILK_MAX_ORDER_LPC);
 
     // Compute autocorrelations, added over subframes
-    let mut c0 = silk_energy_flp(&x[..nb_subfr * subfr_length]);
+    let mut c0 = energy(&x[..nb_subfr * subfr_length]);
     let mut c_first_row = [0.0f64; SILK_MAX_ORDER_LPC];
     for s in 0..nb_subfr {
         let x_ptr = &x[s * subfr_length..];
         for n in 1..d + 1 {
             c_first_row[n - 1] +=
-                silk_inner_product_flp(&x_ptr[..subfr_length - n], &x_ptr[n..subfr_length]);
+                inner_product(&x_ptr[..subfr_length - n], &x_ptr[n..subfr_length]);
         }
     }
     let mut c_last_row = c_first_row;
@@ -194,7 +194,7 @@ pub(crate) fn silk_burg_analysis(
         }
         // Subtract energy of preceding samples from C0
         for s in 0..nb_subfr {
-            c0 -= silk_energy_flp(&x[s * subfr_length..s * subfr_length + d]);
+            c0 -= energy(&x[s * subfr_length..s * subfr_length + d]);
         }
         // Approximate residual energy
         c0 * inv_gain
@@ -226,6 +226,6 @@ mod tests {
         let mut a = [0.0; SILK_MAX_ORDER_LPC];
         let mut x = [0.0; 160];
         x[10] = f32::NAN;
-        silk_burg_analysis(&mut a, &x, 1e-3, x.len(), 1, SILK_MAX_ORDER_LPC);
+        burg_analysis(&mut a, &x, 1e-3, x.len(), 1, SILK_MAX_ORDER_LPC);
     }
 }

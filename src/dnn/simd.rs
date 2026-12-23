@@ -358,7 +358,7 @@ pub(crate) fn vec_sigmoid(y: &mut [f32], x: &[f32], _arch: Arch) {
 ///
 /// Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[inline]
-pub(crate) fn use_su_bias(arch: Arch) -> bool {
+pub(crate) fn has_su_kernels(arch: Arch) -> bool {
     #[cfg(target_arch = "aarch64")]
     {
         let _ = arch;

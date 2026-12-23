@@ -4,9 +4,9 @@
 
 use crate::arch::Arch;
 #[cfg(feature = "osce")]
-use crate::dnn::osce::{OSCEModel, osce_reset};
+use crate::dnn::osce::OsceModel;
 #[cfg(feature = "deep-plc")]
-use crate::dnn::plc::LPCNetPLCState;
+use crate::dnn::plc::PlcState;
 
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
@@ -70,7 +70,7 @@ pub(crate) struct silk_decoder {
     pub prev_decode_only_middle: bool,
     #[cfg(feature = "osce")]
     #[debug(skip)]
-    pub osce_model: OSCEModel,
+    pub osce_model: OsceModel,
     /// Scratch for the enhancement of both channels, allocated when enhancement first runs.
     #[cfg(feature = "osce")]
     #[debug(skip)]
@@ -89,7 +89,7 @@ pub(crate) fn silk_init_decoder() -> silk_decoder {
         n_channels_internal: 0,
         prev_decode_only_middle: false,
         #[cfg(feature = "osce")]
-        osce_model: OSCEModel::default(),
+        osce_model: OsceModel::default(),
         #[cfg(feature = "osce")]
         osce_scratch: Vec::new(),
         #[cfg(feature = "osce")]
@@ -117,7 +117,7 @@ pub(crate) fn silk_decode(
     ps_range_dec: &mut EcDec<'_>,
     samples_out: &mut [f32],
     n_samples_out: &mut i32,
-    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,
     arch: Arch,
 ) -> i32 {
     let mut _i: i32;
@@ -365,7 +365,9 @@ pub(crate) fn silk_decode(
             #[cfg(feature = "osce")]
             {
                 if channel_state[n as usize].osce.method != dec_control.osce_method {
-                    osce_reset(&mut channel_state[n as usize].osce, dec_control.osce_method);
+                    channel_state[n as usize]
+                        .osce
+                        .reset(dec_control.osce_method);
                 }
             }
 
@@ -445,16 +447,15 @@ pub(crate) fn silk_decode(
         {
             use crate::dnn::osce::{
                 OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
-                features::osce_bwe_cross_fade_10ms, osce_bwe, osce_bwe_reset,
+                features::cross_fade_10ms_i16,
             };
 
             if dec_control.osce_extended_mode == OSCE_MODE_SILK_BBWE {
                 if dec_control.prev_osce_extended_mode != OSCE_MODE_SILK_BBWE {
-                    osce_bwe_reset(&mut channel_state[n as usize].osce_bwe);
+                    channel_state[n as usize].osce_bwe.reset();
                 }
 
-                osce_bwe(
-                    &ps_dec.osce_model,
+                ps_dec.osce_model.extend_bandwidth(
                     &mut channel_state[n as usize].osce_bwe,
                     resample_out,
                     resample_input,
@@ -472,7 +473,7 @@ pub(crate) fn silk_decode(
                         &mut resamp_buffer,
                         resample_input,
                     );
-                    osce_bwe_cross_fade_10ms(resample_out, &resamp_buffer, 480);
+                    cross_fade_10ms_i16(resample_out, &resamp_buffer, 480);
                 }
             } else {
                 ret += silk_resampler(
@@ -484,8 +485,7 @@ pub(crate) fn silk_decode(
                     && dec_control.internal_sample_rate == 16000
                 {
                     // Fade out: run BWE into temp buffer and crossfade
-                    osce_bwe(
-                        &ps_dec.osce_model,
+                    ps_dec.osce_model.extend_bandwidth(
                         &mut channel_state[n as usize].osce_bwe,
                         &mut resamp_buffer,
                         resample_input,
@@ -493,7 +493,7 @@ pub(crate) fn silk_decode(
                         &mut ps_dec.osce_bwe_scratch,
                         arch,
                     );
-                    osce_bwe_cross_fade_10ms(resample_out, &resamp_buffer, 480);
+                    cross_fade_10ms_i16(resample_out, &resamp_buffer, 480);
                 }
             }
         }

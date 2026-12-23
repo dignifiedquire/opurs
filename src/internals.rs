@@ -5,9 +5,9 @@ pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::{
     config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
-    encoder::{DREDEnc, dred_compute_latents, dred_encode_silk_frame},
-    rdovae_dec::init_rdovaedec,
-    rdovae_enc::init_rdovaeenc,
+    encoder::DredEncoder,
+    rdovae_dec::RdovaeDec,
+    rdovae_enc::RdovaeEnc,
 };
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
 pub use crate::dnn::dred::{rdovae_dec_data::rdovaedec_arrays, rdovae_enc_data::rdovaeenc_arrays};
@@ -18,23 +18,22 @@ pub use crate::dnn::osce_nolace_data::nolacelayers_arrays;
 #[cfg(all(feature = "deep-plc", feature = "simd"))]
 pub use crate::dnn::simd::tanh_approx;
 #[cfg(feature = "builtin-weights")]
-pub use crate::dnn::weights::compiled_weights;
+pub use crate::dnn::weights::builtin_weights;
 #[cfg(feature = "osce")]
 pub use crate::dnn::{
     adaptive_filter::{
         ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG, ADACONV_MAX_KERNEL_SIZE,
-        AdaCombState, AdaConvState, AdaShapeState, adacomb_process_frame, adaconv_process_frame,
-        adashape_process_frame, compute_overlap_window, scale_kernel,
+        AdaCombState, AdaConvState, AdaShapeState, compute_overlap_window, scale_kernel,
     },
     osce::{
-        OSCEBWE, OSCEModel,
-        features::{OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, osce_bwe_calculate_features},
+        OsceBweState, OsceModel,
+        features::{OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN},
         lace::{
-            LACE, LACE_AF1_FILTER_GAIN_A, LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS,
+            LACE_AF1_FILTER_GAIN_A, LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS,
             LACE_AF1_KERNEL_SIZE, LACE_AF1_LEFT_PADDING, LACE_AF1_OUT_CHANNELS,
             LACE_AF1_SHAPE_GAIN, LACE_CF1_FILTER_GAIN_A, LACE_CF1_FILTER_GAIN_B,
             LACE_CF1_KERNEL_SIZE, LACE_CF1_LEFT_PADDING, LACE_CF1_LOG_GAIN_LIMIT, LACE_COND_DIM,
-            LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, init_lace,
+            LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, Lace,
         },
         nolace::{
             NOLACE_AF1_FILTER_GAIN_A, NOLACE_AF1_FILTER_GAIN_B, NOLACE_AF1_IN_CHANNELS,
@@ -45,17 +44,14 @@ pub use crate::dnn::{
             NOLACE_AF4_FILTER_GAIN_B, NOLACE_AF4_IN_CHANNELS, NOLACE_AF4_KERNEL_SIZE,
             NOLACE_AF4_LEFT_PADDING, NOLACE_AF4_OUT_CHANNELS, NOLACE_AF4_SHAPE_GAIN,
             NOLACE_COND_DIM, NOLACE_FRAME_SIZE, NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K,
-            NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLACE, init_nolace,
+            NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLace,
         },
-        osce_bwe_reset, osce_load_models, osce_load_models_from_arrays,
     },
 };
 #[cfg(feature = "deep-plc")]
 pub use crate::dnn::{
-    fargan::{
-        FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FARGANState, fargan_cont, fargan_synthesize_int,
-    },
-    features::LPCNetEncState,
+    fargan::{FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState},
+    features::FeatureExtractor,
     kernels::{
         SparseIndex, cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar,
         sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar,
@@ -64,10 +60,10 @@ pub use crate::dnn::{
     layers::{
         ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,
         ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
-        compute_conv2d, compute_generic_dense, compute_generic_gru, compute_linear,
+        compute_gru,
     },
-    pitchdnn::{NB_XCORR_FEATURES, PitchDNNState, compute_pitchdnn, init_pitchdnn},
-    plc::{LPCNetPLCState, init_plcmodel, lpcnet_plc_conceal, lpcnet_plc_update},
+    pitchdnn::{NB_XCORR_FEATURES, PitchDnn, PitchDnnState},
+    plc::{PlcModel, PlcState},
     spectrum::NB_FEATURES,
     weights::{
         WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,

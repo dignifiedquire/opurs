@@ -217,7 +217,7 @@ const OSCE_WINDOW: [f32; 320] = [
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEFeatureState
 #[derive(Clone)]
-pub(crate) struct OSCEFeatureState {
+pub(crate) struct OsceFeatureState {
     pub numbits_smooth: f32,
     pub pitch_hangover_count: usize,
     pub last_lag: i32,
@@ -226,7 +226,7 @@ pub(crate) struct OSCEFeatureState {
     pub reset: i32,
 }
 
-impl OSCEFeatureState {
+impl OsceFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub(crate) const ZERO: Self = Self {
         numbits_smooth: 0.0,
@@ -236,9 +236,129 @@ impl OSCEFeatureState {
         signal_history: [0.0; OSCE_FEATURES_MAX_HISTORY],
         reset: 0,
     };
+
+    /// Pitch postprocessing with hangover.
+    ///
+    /// Upstream C: dnn/osce_features.c:pitch_postprocessing
+    fn postprocess_pitch(&mut self, lag: i32, signal_type: i32) -> i32 {
+        const TYPE_VOICED: i32 = 2;
+
+        let new_lag;
+        if signal_type != TYPE_VOICED {
+            new_lag = OSCE_NO_PITCH_VALUE;
+            self.pitch_hangover_count = 0;
+        } else {
+            new_lag = lag;
+            self.last_lag = lag;
+            self.pitch_hangover_count = 0;
+        }
+        self.last_type = signal_type;
+        debug_assert!(new_lag != 0);
+        new_lag
+    }
+
+    /// Calculate OSCE features from decoded SILK frame.
+    ///
+    /// `xq` is decoded speech (i16), `pred_coef_q12` is \[num_subframes/2\]\[lpc_order\],
+    /// `pitch_l` is per-subframe pitch lags, `ltp_coef_q14` is [num_subframes * 5],
+    /// `gains_q16` is per-subframe gains.
+    ///
+    /// Upstream C: dnn/osce_features.c:osce_calculate_features
+    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+    pub(crate) fn calculate_features(
+        &mut self,
+        num_subframes: usize,
+        lpc_order: usize,
+        signal_type: i32,
+        pred_coef_q12: &[&[i16]],
+        pitch_l: &[i32],
+        ltp_coef_q14: &[i16],
+        gains_q16: &[i32],
+        xq: &[i16],
+        num_bits: i32,
+        features: &mut [f32],
+        numbits: &mut [f32],
+        periods: &mut [i32],
+    ) {
+        let num_samples = num_subframes * 80;
+
+        // Smooth bit count
+        self.numbits_smooth = 0.9 * self.numbits_smooth + 0.1 * num_bits as f32;
+        numbits[0] = num_bits as f32;
+        numbits[1] = self.numbits_smooth;
+
+        let mut buffer = [0.0f32; OSCE_FEATURES_MAX_HISTORY + OSCE_MAX_FEATURE_FRAMES * 80];
+        let buffer = &mut buffer[..OSCE_FEATURES_MAX_HISTORY + num_samples];
+        for n in 0..num_samples {
+            buffer[OSCE_FEATURES_MAX_HISTORY + n] = xq[n] as f32 / (1 << 15) as f32;
+        }
+        buffer[..OSCE_FEATURES_MAX_HISTORY]
+            .copy_from_slice(&self.signal_history[..OSCE_FEATURES_MAX_HISTORY]);
+
+        for k in 0..num_subframes {
+            let base = k * OSCE_FEATURE_DIM;
+            let frame_offset = OSCE_FEATURES_MAX_HISTORY + k * 80;
+            features[base..base + OSCE_FEATURE_DIM].fill(0.0);
+
+            // Clean spectrum from LPCs (update every other frame)
+            if k % 2 == 0 {
+                calculate_log_spectrum_from_lpc(
+                    &mut features[base + OSCE_CLEAN_SPEC_START..],
+                    pred_coef_q12[k >> 1],
+                    lpc_order,
+                );
+            } else {
+                let prev_start = (k - 1) * OSCE_FEATURE_DIM + OSCE_CLEAN_SPEC_START;
+                let dst_start = base + OSCE_CLEAN_SPEC_START;
+                for i in 0..OSCE_CLEAN_SPEC_LENGTH {
+                    features[dst_start + i] = features[prev_start + i];
+                }
+            }
+
+            // Noisy cepstrum from signal (update every other frame)
+            if k % 2 == 0 {
+                let sig_start = frame_offset - 160;
+                calculate_cepstrum(
+                    &mut features[base + OSCE_NOISY_CEPSTRUM_START..],
+                    &buffer[sig_start..sig_start + OSCE_SPEC_WINDOW_SIZE],
+                );
+            } else {
+                let prev_start = (k - 1) * OSCE_FEATURE_DIM + OSCE_NOISY_CEPSTRUM_START;
+                let dst_start = base + OSCE_NOISY_CEPSTRUM_START;
+                for i in 0..OSCE_NOISY_CEPSTRUM_LENGTH {
+                    features[dst_start + i] = features[prev_start + i];
+                }
+            }
+
+            // Pitch postprocessing
+            periods[k] = self.postprocess_pitch(pitch_l[k], signal_type);
+
+            // Autocorrelation around pitch lag
+            calculate_acorr(
+                &mut features[base + OSCE_ACORR_START..],
+                buffer,
+                frame_offset,
+                periods[k],
+            );
+
+            // LTP coefficients
+            for i in 0..OSCE_LTP_LENGTH {
+                features[base + OSCE_LTP_START + i] =
+                    ltp_coef_q14[k * OSCE_LTP_LENGTH + i] as f32 / (1 << 14) as f32;
+            }
+
+            // Frame gain — C: log(gain / 65536 + 1e-9f) — log() is double precision
+            let gain_val = (gains_q16[k] as f32 / (1u32 << 16) as f32 + 1e-9) as f64;
+            features[base + OSCE_LOG_GAIN_START] = hint::black_box(gain_val).ln() as f32;
+        }
+
+        // Buffer update
+        self.signal_history[..OSCE_FEATURES_MAX_HISTORY]
+            .copy_from_slice(&buffer[num_samples..num_samples + OSCE_FEATURES_MAX_HISTORY]);
+    }
 }
 
-impl Default for OSCEFeatureState {
+impl Default for OsceFeatureState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -248,20 +368,112 @@ impl Default for OSCEFeatureState {
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEBWEFeatureState
 #[derive(Clone)]
-pub struct OSCEBWEFeatureState {
+pub struct OsceBweFeatureState {
     pub signal_history: [f32; OSCE_BWE_HALF_WINDOW_SIZE],
     pub last_spec: [f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
 }
 
-impl OSCEBWEFeatureState {
+impl OsceBweFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub const ZERO: Self = Self {
         signal_history: [0.0; OSCE_BWE_HALF_WINDOW_SIZE],
         last_spec: [0.0; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
     };
+
+    /// Calculate BWE features (log magnitude spectrum + instantaneous frequency).
+    ///
+    /// Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
+    pub fn calculate_features(&mut self, features: &mut [f32], xq: &[i16], num_samples: usize) {
+        debug_assert!(num_samples.is_multiple_of(OSCE_BWE_HALF_WINDOW_SIZE));
+        debug_assert_eq!(OSCE_BWE_WINDOW_SIZE, 320);
+
+        let osce_window = &OSCE_WINDOW;
+        let num_frames = num_samples / OSCE_BWE_HALF_WINDOW_SIZE;
+
+        for frame in 0..num_frames {
+            let feat_offset = frame * OSCE_BWE_FEATURE_DIM;
+            // Clear feature vector for this frame
+            for v in features[feat_offset..feat_offset + OSCE_BWE_FEATURE_DIM].iter_mut() {
+                *v = 0.0;
+            }
+
+            let lmspec_offset = feat_offset;
+            let instafreq_offset = feat_offset + OSCE_BWE_NUM_BANDS;
+            let x = &xq[frame * OSCE_BWE_HALF_WINDOW_SIZE..];
+
+            // Build analysis window: [history | new samples]
+            let mut buffer = [0.0f32; OSCE_BWE_WINDOW_SIZE];
+            buffer[..OSCE_BWE_HALF_WINDOW_SIZE].copy_from_slice(&self.signal_history);
+            for n in 0..OSCE_BWE_HALF_WINDOW_SIZE {
+                buffer[n + OSCE_BWE_HALF_WINDOW_SIZE] = x[n] as f32 / (1u32 << 15) as f32;
+            }
+
+            // Update signal history
+            self.signal_history
+                .copy_from_slice(&buffer[OSCE_BWE_HALF_WINDOW_SIZE..]);
+
+            // Apply window
+            for n in 0..OSCE_BWE_WINDOW_SIZE {
+                buffer[n] *= osce_window[n];
+            }
+
+            // DFT
+            let mut fft_buffer = [KissFftCpx { re: 0.0, im: 0.0 }; OSCE_BWE_WINDOW_SIZE];
+            forward_transform(&mut fft_buffer, &buffer);
+
+            // Instantaneous frequency
+            let mut spec = [0.0f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2];
+            for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
+                // Upstream's `1e-9` here is a double, so the sum rounds once from double.
+                spec[2 * k] =
+                    (f64::from(OSCE_BWE_WINDOW_SIZE as f32 * fft_buffer[k].re) + 1e-9) as f32;
+                spec[2 * k + 1] = OSCE_BWE_WINDOW_SIZE as f32 * fft_buffer[k].im;
+
+                let re1 = spec[2 * k];
+                let im1 = spec[2 * k + 1];
+                let re2 = self.last_spec[2 * k];
+                let im2 = self.last_spec[2 * k + 1];
+                let aux_r = re1 * re2 + im1 * im2;
+                let aux_i = im1 * re2 - re1 * im2;
+                // C uses double-precision sqrt
+                let aux_abs = ((aux_r * aux_r + aux_i * aux_i) as f64).sqrt() as f32;
+                let denom = f64::from(aux_abs) + 1e-9;
+                features[instafreq_offset + k] = (f64::from(aux_r) / denom) as f32;
+                features[instafreq_offset + k + OSCE_BWE_MAX_INSTAFREQ_BIN + 1] =
+                    (f64::from(aux_i) / denom) as f32;
+            }
+
+            // ERB-scale magnitude spectrogram
+            let mut mag_spec = [0.0f32; OSCE_SPEC_NUM_FREQS];
+            for k in 0..OSCE_SPEC_NUM_FREQS {
+                // C uses double-precision sqrt
+                mag_spec[k] = (OSCE_BWE_WINDOW_SIZE as f64
+                    * ((fft_buffer[k].re * fft_buffer[k].re + fft_buffer[k].im * fft_buffer[k].im)
+                        as f64)
+                        .sqrt()) as f32;
+            }
+
+            apply_filterbank(
+                &mut features[lmspec_offset..lmspec_offset + OSCE_BWE_NUM_BANDS],
+                &mag_spec,
+                &CENTER_BINS_BWE,
+                &BAND_WEIGHTS_BWE,
+                OSCE_BWE_NUM_BANDS,
+            );
+
+            for k in 0..OSCE_BWE_NUM_BANDS {
+                // Upstream adds the double `1e-9` and takes the log in double.
+                let val = f64::from(features[lmspec_offset + k]) + 1e-9;
+                features[lmspec_offset + k] = val.ln() as f32;
+            }
+
+            // Update instafreq buffer
+            self.last_spec.copy_from_slice(&spec);
+        }
+    }
 }
 
-impl Default for OSCEBWEFeatureState {
+impl Default for OsceBweFeatureState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -404,130 +616,10 @@ fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag:
     }
 }
 
-/// Pitch postprocessing with hangover.
-///
-/// Upstream C: dnn/osce_features.c:pitch_postprocessing
-fn pitch_postprocessing(features: &mut OSCEFeatureState, lag: i32, signal_type: i32) -> i32 {
-    const TYPE_VOICED: i32 = 2;
-
-    let new_lag;
-    if signal_type != TYPE_VOICED {
-        new_lag = OSCE_NO_PITCH_VALUE;
-        features.pitch_hangover_count = 0;
-    } else {
-        new_lag = lag;
-        features.last_lag = lag;
-        features.pitch_hangover_count = 0;
-    }
-    features.last_type = signal_type;
-    debug_assert!(new_lag != 0);
-    new_lag
-}
-
-/// Calculate OSCE features from decoded SILK frame.
-///
-/// `xq` is decoded speech (i16), `pred_coef_q12` is \[num_subframes/2\]\[lpc_order\],
-/// `pitch_l` is per-subframe pitch lags, `ltp_coef_q14` is [num_subframes * 5],
-/// `gains_q16` is per-subframe gains.
-///
-/// Upstream C: dnn/osce_features.c:osce_calculate_features
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn osce_calculate_features(
-    osce_features: &mut OSCEFeatureState,
-    num_subframes: usize,
-    lpc_order: usize,
-    signal_type: i32,
-    pred_coef_q12: &[&[i16]],
-    pitch_l: &[i32],
-    ltp_coef_q14: &[i16],
-    gains_q16: &[i32],
-    xq: &[i16],
-    num_bits: i32,
-    features: &mut [f32],
-    numbits: &mut [f32],
-    periods: &mut [i32],
-) {
-    let num_samples = num_subframes * 80;
-
-    // Smooth bit count
-    osce_features.numbits_smooth = 0.9 * osce_features.numbits_smooth + 0.1 * num_bits as f32;
-    numbits[0] = num_bits as f32;
-    numbits[1] = osce_features.numbits_smooth;
-
-    let mut buffer = [0.0f32; OSCE_FEATURES_MAX_HISTORY + OSCE_MAX_FEATURE_FRAMES * 80];
-    let buffer = &mut buffer[..OSCE_FEATURES_MAX_HISTORY + num_samples];
-    for n in 0..num_samples {
-        buffer[OSCE_FEATURES_MAX_HISTORY + n] = xq[n] as f32 / (1 << 15) as f32;
-    }
-    buffer[..OSCE_FEATURES_MAX_HISTORY]
-        .copy_from_slice(&osce_features.signal_history[..OSCE_FEATURES_MAX_HISTORY]);
-
-    for k in 0..num_subframes {
-        let base = k * OSCE_FEATURE_DIM;
-        let frame_offset = OSCE_FEATURES_MAX_HISTORY + k * 80;
-        features[base..base + OSCE_FEATURE_DIM].fill(0.0);
-
-        // Clean spectrum from LPCs (update every other frame)
-        if k % 2 == 0 {
-            calculate_log_spectrum_from_lpc(
-                &mut features[base + OSCE_CLEAN_SPEC_START..],
-                pred_coef_q12[k >> 1],
-                lpc_order,
-            );
-        } else {
-            let prev_start = (k - 1) * OSCE_FEATURE_DIM + OSCE_CLEAN_SPEC_START;
-            let dst_start = base + OSCE_CLEAN_SPEC_START;
-            for i in 0..OSCE_CLEAN_SPEC_LENGTH {
-                features[dst_start + i] = features[prev_start + i];
-            }
-        }
-
-        // Noisy cepstrum from signal (update every other frame)
-        if k % 2 == 0 {
-            let sig_start = frame_offset - 160;
-            calculate_cepstrum(
-                &mut features[base + OSCE_NOISY_CEPSTRUM_START..],
-                &buffer[sig_start..sig_start + OSCE_SPEC_WINDOW_SIZE],
-            );
-        } else {
-            let prev_start = (k - 1) * OSCE_FEATURE_DIM + OSCE_NOISY_CEPSTRUM_START;
-            let dst_start = base + OSCE_NOISY_CEPSTRUM_START;
-            for i in 0..OSCE_NOISY_CEPSTRUM_LENGTH {
-                features[dst_start + i] = features[prev_start + i];
-            }
-        }
-
-        // Pitch postprocessing
-        periods[k] = pitch_postprocessing(osce_features, pitch_l[k], signal_type);
-
-        // Autocorrelation around pitch lag
-        calculate_acorr(
-            &mut features[base + OSCE_ACORR_START..],
-            buffer,
-            frame_offset,
-            periods[k],
-        );
-
-        // LTP coefficients
-        for i in 0..OSCE_LTP_LENGTH {
-            features[base + OSCE_LTP_START + i] =
-                ltp_coef_q14[k * OSCE_LTP_LENGTH + i] as f32 / (1 << 14) as f32;
-        }
-
-        // Frame gain — C: log(gain / 65536 + 1e-9f) — log() is double precision
-        let gain_val = (gains_q16[k] as f32 / (1u32 << 16) as f32 + 1e-9) as f64;
-        features[base + OSCE_LOG_GAIN_START] = hint::black_box(gain_val).ln() as f32;
-    }
-
-    // Buffer update
-    osce_features.signal_history[..OSCE_FEATURES_MAX_HISTORY]
-        .copy_from_slice(&buffer[num_samples..num_samples + OSCE_FEATURES_MAX_HISTORY]);
-}
-
 /// Cross-fade enhanced signal with original over 10ms.
 ///
 /// Upstream C: dnn/osce_features.c:osce_cross_fade_10ms
-pub(crate) fn osce_cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
+pub(crate) fn cross_fade_10ms(x_enhanced: &mut [f32], x_in: &[f32], length: usize) {
     debug_assert!(length >= 160);
     let window = &OSCE_WINDOW;
     for i in 0..160 {
@@ -577,107 +669,10 @@ const BAND_WEIGHTS_BWE: [f32; 32] = [
     0.181818182,
 ];
 
-/// Calculate BWE features (log magnitude spectrum + instantaneous frequency).
-///
-/// Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
-pub fn osce_bwe_calculate_features(
-    ps_features: &mut OSCEBWEFeatureState,
-    features: &mut [f32],
-    xq: &[i16],
-    num_samples: usize,
-) {
-    debug_assert!(num_samples.is_multiple_of(OSCE_BWE_HALF_WINDOW_SIZE));
-    debug_assert_eq!(OSCE_BWE_WINDOW_SIZE, 320);
-
-    let osce_window = &OSCE_WINDOW;
-    let num_frames = num_samples / OSCE_BWE_HALF_WINDOW_SIZE;
-
-    for frame in 0..num_frames {
-        let feat_offset = frame * OSCE_BWE_FEATURE_DIM;
-        // Clear feature vector for this frame
-        for v in features[feat_offset..feat_offset + OSCE_BWE_FEATURE_DIM].iter_mut() {
-            *v = 0.0;
-        }
-
-        let lmspec_offset = feat_offset;
-        let instafreq_offset = feat_offset + OSCE_BWE_NUM_BANDS;
-        let x = &xq[frame * OSCE_BWE_HALF_WINDOW_SIZE..];
-
-        // Build analysis window: [history | new samples]
-        let mut buffer = [0.0f32; OSCE_BWE_WINDOW_SIZE];
-        buffer[..OSCE_BWE_HALF_WINDOW_SIZE].copy_from_slice(&ps_features.signal_history);
-        for n in 0..OSCE_BWE_HALF_WINDOW_SIZE {
-            buffer[n + OSCE_BWE_HALF_WINDOW_SIZE] = x[n] as f32 / (1u32 << 15) as f32;
-        }
-
-        // Update signal history
-        ps_features
-            .signal_history
-            .copy_from_slice(&buffer[OSCE_BWE_HALF_WINDOW_SIZE..]);
-
-        // Apply window
-        for n in 0..OSCE_BWE_WINDOW_SIZE {
-            buffer[n] *= osce_window[n];
-        }
-
-        // DFT
-        let mut fft_buffer = [KissFftCpx { re: 0.0, im: 0.0 }; OSCE_BWE_WINDOW_SIZE];
-        forward_transform(&mut fft_buffer, &buffer);
-
-        // Instantaneous frequency
-        let mut spec = [0.0f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2];
-        for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
-            // Upstream's `1e-9` here is a double, so the sum rounds once from double.
-            spec[2 * k] = (f64::from(OSCE_BWE_WINDOW_SIZE as f32 * fft_buffer[k].re) + 1e-9) as f32;
-            spec[2 * k + 1] = OSCE_BWE_WINDOW_SIZE as f32 * fft_buffer[k].im;
-
-            let re1 = spec[2 * k];
-            let im1 = spec[2 * k + 1];
-            let re2 = ps_features.last_spec[2 * k];
-            let im2 = ps_features.last_spec[2 * k + 1];
-            let aux_r = re1 * re2 + im1 * im2;
-            let aux_i = im1 * re2 - re1 * im2;
-            // C uses double-precision sqrt
-            let aux_abs = ((aux_r * aux_r + aux_i * aux_i) as f64).sqrt() as f32;
-            let denom = f64::from(aux_abs) + 1e-9;
-            features[instafreq_offset + k] = (f64::from(aux_r) / denom) as f32;
-            features[instafreq_offset + k + OSCE_BWE_MAX_INSTAFREQ_BIN + 1] =
-                (f64::from(aux_i) / denom) as f32;
-        }
-
-        // ERB-scale magnitude spectrogram
-        let mut mag_spec = [0.0f32; OSCE_SPEC_NUM_FREQS];
-        for k in 0..OSCE_SPEC_NUM_FREQS {
-            // C uses double-precision sqrt
-            mag_spec[k] = (OSCE_BWE_WINDOW_SIZE as f64
-                * ((fft_buffer[k].re * fft_buffer[k].re + fft_buffer[k].im * fft_buffer[k].im)
-                    as f64)
-                    .sqrt()) as f32;
-        }
-
-        apply_filterbank(
-            &mut features[lmspec_offset..lmspec_offset + OSCE_BWE_NUM_BANDS],
-            &mag_spec,
-            &CENTER_BINS_BWE,
-            &BAND_WEIGHTS_BWE,
-            OSCE_BWE_NUM_BANDS,
-        );
-
-        for k in 0..OSCE_BWE_NUM_BANDS {
-            // Upstream adds the double `1e-9` and takes the log in double.
-            let val = f64::from(features[lmspec_offset + k]) + 1e-9;
-            features[lmspec_offset + k] = val.ln() as f32;
-        }
-
-        // Update instafreq buffer
-        ps_features.last_spec.copy_from_slice(&spec);
-    }
-}
-
 /// Cross-fade BWE output with resampled fallback over 10ms.
 ///
 /// Upstream C: dnn/osce_features.c:osce_bwe_cross_fade_10ms
-pub(crate) fn osce_bwe_cross_fade_10ms(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
+pub(crate) fn cross_fade_10ms_i16(x_fadein: &mut [i16], x_fadeout: &[i16], length: usize) {
     debug_assert!(length >= 480);
     let osce_window = &OSCE_WINDOW;
     let f = 1.0f32 / 3.0;

@@ -10,7 +10,7 @@ use std::slice;
 use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "dred")]
 use crate::dnn::{
-    dred::encoder::{DREDEnc, dred_compute_latents},
+    dred::encoder::DredEncoder,
     weights::{WeightArray, parse_weights},
 };
 use crate::{
@@ -151,7 +151,7 @@ pub struct Encoder {
     pub(crate) range_final: u32,
     #[cfg(feature = "dred")]
     #[debug(skip)]
-    pub(crate) dred_encoder: DREDEnc,
+    pub(crate) dred_encoder: DredEncoder,
     #[cfg(feature = "dred")]
     pub(crate) dred_duration: i32,
     #[cfg(feature = "dred")]
@@ -346,7 +346,7 @@ impl Encoder {
             nonfinal_frame: false,
             range_final: 0,
             #[cfg(feature = "dred")]
-            dred_encoder: DREDEnc::new(),
+            dred_encoder: DredEncoder::new(),
             #[cfg(feature = "dred")]
             dred_duration: 0,
             #[cfg(feature = "dred")]
@@ -2716,8 +2716,7 @@ impl Encoder {
         {
             if self.dred_duration > 0 && self.dred_encoder.loaded {
                 let frame_size_400hz = (frame_size * 400 / self.fs) as usize;
-                dred_compute_latents(
-                    &mut self.dred_encoder,
+                self.dred_encoder.compute_latents(
                     &pcm_buf[(total_buffer * self.channels as i32) as usize..],
                     frame_size as usize,
                     total_buffer as usize,
@@ -3334,12 +3333,9 @@ impl Encoder {
         let apply_padding = !self.use_vbr;
         #[cfg(feature = "dred")]
         {
-            use crate::dnn::dred::{
-                config::{
-                    DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
-                    DRED_MAX_DATA_SIZE, DRED_MIN_BYTES, DRED_NUM_REDUNDANCY_FRAMES,
-                },
-                encoder::dred_encode_silk_frame,
+            use crate::dnn::dred::config::{
+                DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
+                DRED_MAX_DATA_SIZE, DRED_MIN_BYTES, DRED_NUM_REDUNDANCY_FRAMES,
             };
 
             if self.dred_duration > 0 && self.dred_encoder.loaded && first_frame != 0 {
@@ -3370,8 +3366,7 @@ impl Encoder {
                     activity[len..len + 4]
                         .copy_from_slice(&i32::from(self.nonfinal_frame).to_ne_bytes());
                     activity[len + 4..].copy_from_slice(&self.range_final.to_ne_bytes());
-                    let dred_bytes = dred_encode_silk_frame(
-                        &mut self.dred_encoder,
+                    let dred_bytes = self.dred_encoder.encode_payload(
                         &mut buf[DRED_EXPERIMENTAL_BYTES..],
                         dred_chunks as usize,
                         (dred_bytes_left - DRED_EXPERIMENTAL_BYTES as i32) as usize,

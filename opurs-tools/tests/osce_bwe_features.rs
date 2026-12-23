@@ -1,18 +1,15 @@
 #![cfg(feature = "dnn")]
 
-use opurs::internals::{
-    OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, OSCEBWE, osce_bwe_calculate_features,
-    osce_bwe_reset,
-};
+use opurs::internals::{OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, OsceBweState};
 
 const SAMPLES: usize = 320;
 const SPEC_LEN: usize = 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2;
 
 fn rust_features(xq: &[i16]) -> (Vec<f32>, Vec<f32>) {
-    let mut bwe = OSCEBWE::default();
-    osce_bwe_reset(&mut bwe);
+    let mut bwe = OsceBweState::default();
+    bwe.reset();
     let mut features = vec![0.0f32; 2 * OSCE_BWE_FEATURE_DIM];
-    osce_bwe_calculate_features(&mut bwe.features, &mut features, xq, xq.len());
+    bwe.features.calculate_features(&mut features, xq, xq.len());
     (features, bwe.features.last_spec.to_vec())
 }
 
