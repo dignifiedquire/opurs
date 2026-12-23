@@ -52,14 +52,13 @@ impl<'a> DownmixInput<'a> {
             DownmixInput::Float(x) => {
                 let mut j = 0;
                 while j < subframe {
-                    y[j as usize] = x[((j + offset) * channels + c1) as usize] * CELT_SIG_SCALE;
+                    y[j as usize] = x[((j + offset) * channels + c1) as usize] * SIG_SCALE;
                     j += 1;
                 }
                 if c2 > -1 {
                     j = 0;
                     while j < subframe {
-                        y[j as usize] +=
-                            x[((j + offset) * channels + c2) as usize] * CELT_SIG_SCALE;
+                        y[j as usize] += x[((j + offset) * channels + c2) as usize] * SIG_SCALE;
                         j += 1;
                     }
                 } else if c2 == -2 {
@@ -68,7 +67,7 @@ impl<'a> DownmixInput<'a> {
                         j = 0;
                         while j < subframe {
                             y[j as usize] +=
-                                x[((j + offset) * channels + c_idx) as usize] * CELT_SIG_SCALE;
+                                x[((j + offset) * channels + c_idx) as usize] * SIG_SCALE;
                             j += 1;
                         }
                         c_idx += 1;
@@ -272,7 +271,7 @@ use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
         fft::opus_fft_c,
-        float_cast::{CELT_SIG_SCALE, float2int},
+        float_cast::{SIG_SCALE, float2int},
         math::{fast_atan2f, log10, sqrt},
         mode::CustomMode,
     },

@@ -22,7 +22,7 @@ use crate::{
         bands::{SPREAD_ICDF, SPREAD_NORMAL, anti_collapse, denormalise_bands},
         comb_filter::{TAPSET_ICDF, comb_filter_inplace},
         energy_quantizer::{unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy},
-        float_cast::CELT_SIG_SCALE,
+        float_cast::SIG_SCALE,
         lpc::LPC_ORDER,
         math::VERY_SMALL,
         mdct::mdct_backward,
@@ -381,8 +381,8 @@ fn deemphasis_stereo_simple(
         let tmp1: f32 = c1 + VERY_SMALL + m1;
         m0 = coef0 * tmp0;
         m1 = coef0 * tmp1;
-        out[0] = tmp0 * (1_f32 / CELT_SIG_SCALE);
-        out[1] = tmp1 * (1_f32 / CELT_SIG_SCALE);
+        out[0] = tmp0 * (1_f32 / SIG_SCALE);
+        out[1] = tmp1 * (1_f32 / SIG_SCALE);
     }
     mem[0] = m0;
     mem[1] = m1;
@@ -459,7 +459,7 @@ pub fn deemphasis(
             while j < n_i32 {
                 let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp;
-                pcm[(c + j * channels) as usize] += tmp * (1_f32 / CELT_SIG_SCALE);
+                pcm[(c + j * channels) as usize] += tmp * (1_f32 / SIG_SCALE);
                 j += 1;
             }
         } else {
@@ -467,7 +467,7 @@ pub fn deemphasis(
             while j < n_i32 {
                 let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp_0;
-                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / CELT_SIG_SCALE);
+                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / SIG_SCALE);
                 j += 1;
             }
         }
@@ -486,7 +486,7 @@ pub fn deemphasis(
             while j < n_i32 {
                 let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp;
-                pcm[(c + j * channels) as usize] += tmp * (1_f32 / CELT_SIG_SCALE);
+                pcm[(c + j * channels) as usize] += tmp * (1_f32 / SIG_SCALE);
                 j += 1;
             }
         } else {
@@ -494,7 +494,7 @@ pub fn deemphasis(
             while j < n_i32 {
                 let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp_0;
-                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / CELT_SIG_SCALE);
+                pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / SIG_SCALE);
                 j += 1;
             }
         }
@@ -504,14 +504,14 @@ pub fn deemphasis(
                 j = 0;
                 while j < n_down {
                     pcm[(c + j * channels) as usize] +=
-                        scratch[(j * downsample) as usize] * (1_f32 / CELT_SIG_SCALE);
+                        scratch[(j * downsample) as usize] * (1_f32 / SIG_SCALE);
                     j += 1;
                 }
             } else {
                 j = 0;
                 while j < n_down {
                     pcm[(c + j * channels) as usize] =
-                        scratch[(j * downsample) as usize] * (1_f32 / CELT_SIG_SCALE);
+                        scratch[(j * downsample) as usize] * (1_f32 / SIG_SCALE);
                     j += 1;
                 }
             }
@@ -1783,7 +1783,7 @@ mod tests {
             let tmp = xi + m + VERY_SMALL;
             m = coef[0] * tmp - coef[1] * xi;
             let scratch = coef[3] * tmp;
-            expected[i] = scratch * (1.0 / CELT_SIG_SCALE);
+            expected[i] = scratch * (1.0 / SIG_SCALE);
         }
 
         for i in 0..x.len() {

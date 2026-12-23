@@ -27,7 +27,7 @@ use crate::{
         energy_quantizer::{
             amp2_log2, quant_coarse_energy, quant_energy_finalise, quant_fine_energy,
         },
-        float_cast::CELT_SIG_SCALE,
+        float_cast::SIG_SCALE,
         math::{ilog, maxabs16},
         mdct::mdct_forward,
         mode::{
@@ -485,7 +485,7 @@ pub(crate) fn preemphasis(
     if coef[1] == 0 as f32 && upsample == 1 && clip == 0 {
         let inp = &mut inp[..n_i32 as usize];
         let mut filter = |out: &mut f32, pcm: f32| {
-            let x = pcm * CELT_SIG_SCALE;
+            let x = pcm * SIG_SCALE;
             *out = x - m;
             m = coef0 * x;
         };
@@ -512,7 +512,7 @@ pub(crate) fn preemphasis(
     }
     i = 0;
     while i < n_upsampled {
-        inp[(i * upsample) as usize] = pcmp[(coded_channels * i) as usize] * CELT_SIG_SCALE;
+        inp[(i * upsample) as usize] = pcmp[(coded_channels * i) as usize] * SIG_SCALE;
         i += 1;
     }
     if clip != 0 {

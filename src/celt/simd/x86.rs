@@ -9,7 +9,7 @@ use core::arch::x86::*;
 use core::arch::x86_64::*;
 use std::array;
 
-use crate::celt::float_cast::{CELT_SIG_SCALE, float2int16_slice_scalar};
+use crate::celt::float_cast::{SIG_SCALE, float2int16_slice_scalar};
 
 /// Loads `v[i..i + 4]`.
 #[target_feature(enable = "sse")]
@@ -600,7 +600,7 @@ pub(crate) fn comb_filter_const_inplace_sse(
 /// Upstream has no x86 kernel for this conversion.
 #[target_feature(enable = "sse2")]
 pub(crate) fn float2int16_slice_sse2(input: &[f32], output: &mut [i16]) {
-    let scale = _mm_set1_ps(CELT_SIG_SCALE);
+    let scale = _mm_set1_ps(SIG_SCALE);
     let low = _mm_set1_ps(-32768.0);
     let high = _mm_set1_ps(32767.0);
     let convert = |x: __m128| {

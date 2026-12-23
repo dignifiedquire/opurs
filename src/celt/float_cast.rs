@@ -5,7 +5,7 @@
 use crate::arch::Arch;
 
 /// Upstream C: celt/float_cast.h:CELT_SIG_SCALE
-pub(crate) const CELT_SIG_SCALE: f32 = 32768.0f32;
+pub(crate) const SIG_SCALE: f32 = 32768.0f32;
 
 ///
 /// Per-sample scalar conversion. On all platforms, C uses `float2int` which is
@@ -14,7 +14,7 @@ pub(crate) const CELT_SIG_SCALE: f32 = 32768.0f32;
 #[inline]
 #[must_use]
 pub fn float2int16(x: f32) -> i16 {
-    let x = x * CELT_SIG_SCALE;
+    let x = x * SIG_SCALE;
     let x = x.max(-32768.0);
     let x = x.min(32767.0);
     float2int(x) as i16

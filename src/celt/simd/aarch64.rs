@@ -6,7 +6,7 @@
 use core::arch::aarch64::*;
 use std::array;
 
-use crate::celt::float_cast::{CELT_SIG_SCALE, float2int16_slice_scalar};
+use crate::celt::float_cast::{SIG_SCALE, float2int16_slice_scalar};
 
 /// Loads `v[i..i + 4]`.
 #[inline(always)]
@@ -174,7 +174,7 @@ pub(crate) fn pitch_xcorr_neon(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
 /// Port of `celt/arm/celt_neon_intr.c:celt_float2int16_neon`.
 #[target_feature(enable = "neon")]
 pub(crate) fn float2int16_slice_neon(input: &[f32], output: &mut [i16]) {
-    let convert = |x: float32x4_t| vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(x, CELT_SIG_SCALE)));
+    let convert = |x: float32x4_t| vqmovn_s32(vcvtaq_s32_f32(vmulq_n_f32(x, SIG_SCALE)));
     // The scalar form rounds ties differently, so the blocks must be C's 16 samples long.
     let mut inputs = input.chunks_exact(16);
     let mut outputs = output.chunks_exact_mut(16);
