@@ -1250,6 +1250,7 @@ unsafe extern "C" {
         kernel_size: ::std::os::raw::c_int,
         x_in: *const f32,
         frame_size: ::std::os::raw::c_int,
+        arch: ::std::os::raw::c_int,
     );
     pub fn osce_test_adacomb(
         out: *mut f32,

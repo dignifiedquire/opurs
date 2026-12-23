@@ -187,7 +187,8 @@ void osce_test_adaconv_kernel(
     const float *kernel,
     int kernel_size,
     const float *x_in,
-    int frame_size
+    int frame_size,
+    int arch
 )
 {
     AdaConvState hAdaConv;
@@ -210,7 +211,7 @@ void osce_test_adaconv_kernel(
         frame_size, 40, 1, 1,
         kernel_size, kernel_size - 1,
         1.f, 0.f, 1.f,
-        window, opus_select_arch());
+        window, arch);
 }
 
 /* Run adacomb for num_frames with deterministic inputs. */
