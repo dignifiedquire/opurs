@@ -85,12 +85,12 @@ pub(crate) const BBWENET_AF3_OUT_CHANNELS: usize = 1;
 ///
 /// Upstream C: dnn/osce_structs.h:resamp_state
 #[derive(Clone)]
-pub struct ResampState {
+pub struct UpsamplerState {
     pub upsamp_buffer: [[f32; 3]; 2],
     pub interpol_buffer: [f32; 8],
 }
 
-impl ResampState {
+impl UpsamplerState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub const ZERO: Self = Self {
         upsamp_buffer: [[0.0; 3]; 2],
@@ -98,7 +98,7 @@ impl ResampState {
     };
 }
 
-impl Default for ResampState {
+impl Default for UpsamplerState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -108,7 +108,7 @@ impl Default for ResampState {
 ///
 /// Upstream C: dnn/osce_structs.h:BBWENETLayers
 #[derive(Clone)]
-pub struct BBWENETLayers {
+pub struct BbweNetLayers {
     pub fnet_conv1: LinearLayer,
     pub fnet_conv2: LinearLayer,
     pub fnet_gru_input: LinearLayer,
@@ -132,7 +132,7 @@ pub struct BBWENETLayers {
 ///
 /// Upstream C: dnn/osce_structs.h:BBWENetState
 #[derive(Clone)]
-pub struct BBWENetState {
+pub struct BbweNetState {
     pub feature_net_conv1_state: [f32; BBWENET_FNET_CONV1_STATE_SIZE],
     pub feature_net_conv2_state: [f32; BBWENET_FNET_CONV2_STATE_SIZE],
     pub feature_net_gru_state: [f32; BBWENET_FNET_GRU_STATE_SIZE],
@@ -142,10 +142,10 @@ pub struct BBWENetState {
     pub af3_state: AdaConvState,
     pub tdshape1_state: AdaShapeState,
     pub tdshape2_state: AdaShapeState,
-    pub resampler_state: [ResampState; 3],
+    pub resampler_state: [UpsamplerState; 3],
 }
 
-impl BBWENetState {
+impl BbweNetState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub const ZERO: Self = Self {
         feature_net_conv1_state: [0.0; BBWENET_FNET_CONV1_STATE_SIZE],
@@ -157,11 +157,15 @@ impl BBWENetState {
         af3_state: AdaConvState::ZERO,
         tdshape1_state: AdaShapeState::ZERO,
         tdshape2_state: AdaShapeState::ZERO,
-        resampler_state: [ResampState::ZERO, ResampState::ZERO, ResampState::ZERO],
+        resampler_state: [
+            UpsamplerState::ZERO,
+            UpsamplerState::ZERO,
+            UpsamplerState::ZERO,
+        ],
     };
 }
 
-impl Default for BBWENetState {
+impl Default for BbweNetState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -171,8 +175,8 @@ impl Default for BBWENetState {
 ///
 /// Upstream C: dnn/osce_structs.h:BBWENet
 #[derive(Clone)]
-pub struct BBWENet {
-    pub layers: BBWENETLayers,
+pub struct BbweNet {
+    pub layers: BbweNetLayers,
     pub window16: Vec<f32>,
     pub window32: Vec<f32>,
     pub window48: Vec<f32>,
@@ -181,8 +185,8 @@ pub struct BBWENet {
 /// Initialize BBWENet model from weight arrays.
 ///
 /// Upstream C: dnn/osce.c:init_bbwenet
-pub(crate) fn init_bbwenet(arrays: &[WeightArray]) -> Option<BBWENet> {
-    let layers = BBWENETLayers {
+pub(crate) fn init_bbwenet(arrays: &[WeightArray]) -> Option<BbweNet> {
+    let layers = BbweNetLayers {
         fnet_conv1: linear_init(
             arrays,
             "bbwenet_fnet_conv1_bias",
@@ -394,7 +398,7 @@ pub(crate) fn init_bbwenet(arrays: &[WeightArray]) -> Option<BBWENet> {
     compute_overlap_window(&mut window32, BBWENET_AF2_OVERLAP_SIZE);
     let mut window48 = vec![0.0f32; BBWENET_AF3_OVERLAP_SIZE];
     compute_overlap_window(&mut window48, BBWENET_AF3_OVERLAP_SIZE);
-    Some(BBWENet {
+    Some(BbweNet {
         layers,
         window16,
         window32,
@@ -445,7 +449,7 @@ const DELAY_SAMPLES: usize = 8;
 /// 2x upsampling via IIR allpass filter.
 ///
 /// Upstream C: dnn/osce.c:upsamp_2x
-fn upsamp_2x(state: &mut ResampState, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
+fn upsamp_2x(state: &mut UpsamplerState, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
     debug_assert!(num_samples > 1);
     debug_assert!(num_samples < 4 * BBWENET_FRAME_SIZE16);
 
@@ -500,7 +504,7 @@ fn upsamp_2x(state: &mut ResampState, x_out: &mut [f32], x_in: &[f32], num_sampl
 /// 3:2 polyphase interpolation (upsamples by factor 1.5).
 ///
 /// Upstream C: dnn/osce.c:interpol_3_2
-fn interpol_3_2(state: &mut ResampState, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
+fn interpol_3_2(state: &mut UpsamplerState, x_out: &mut [f32], x_in: &[f32], num_samples: usize) {
     debug_assert!(num_samples > 1);
     debug_assert!(num_samples < 8 * BBWENET_FRAME_SIZE16);
     debug_assert!(num_samples.is_multiple_of(2));
@@ -579,8 +583,8 @@ fn apply_valin_activation(x: &mut [f32]) {
 ///
 /// Upstream C: dnn/osce.c:bbwe_feature_net
 fn bbwe_feature_net(
-    model: &BBWENet,
-    state: &mut BBWENetState,
+    model: &BbweNet,
+    state: &mut BbweNetState,
     output: &mut [f32],
     features: &[f32],
     num_frames: usize,
@@ -673,8 +677,8 @@ fn bbwe_feature_net(
 ///
 /// Upstream C: dnn/osce.c:bbwenet_process_frames
 pub(super) fn bbwenet_process_frames(
-    model: &BBWENet,
-    state: &mut BBWENetState,
+    model: &BbweNet,
+    state: &mut BbweNetState,
     x_out: &mut [f32],
     x_in: &[f32],
     features: &[f32],
@@ -891,6 +895,6 @@ pub(super) fn bbwenet_process_frames(
 /// Reset BBWENet state.
 ///
 /// Upstream C: dnn/osce.c:reset_bbwenet_state
-pub(super) fn reset_bbwenet_state(state: &mut BBWENetState) {
-    *state = BBWENetState::ZERO;
+pub(super) fn reset_bbwenet_state(state: &mut BbweNetState) {
+    *state = BbweNetState::ZERO;
 }

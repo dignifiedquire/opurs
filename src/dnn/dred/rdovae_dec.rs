@@ -66,7 +66,7 @@ const DEC_BUFFER_SIZE: usize = DEC_DENSE1_OUT_SIZE
 ///
 /// Upstream C: dnn/dred_rdovae_dec_data.h:RDOVAEDec
 #[derive(Clone, Debug, Default)]
-pub struct RDOVAEDec {
+pub struct RdovaeDec {
     pub dec_dense1: LinearLayer,
     pub dec_glu1: LinearLayer,
     pub dec_glu2: LinearLayer,
@@ -101,8 +101,8 @@ pub struct RDOVAEDec {
 /// Initialize RDOVAE decoder model from weight arrays.
 ///
 /// Upstream C: dnn/dred_rdovae_dec_data.c:init_rdovaedec
-pub fn init_rdovaedec(arrays: &[WeightArray]) -> Option<RDOVAEDec> {
-    Some(RDOVAEDec {
+pub fn init_rdovaedec(arrays: &[WeightArray]) -> Option<RdovaeDec> {
+    Some(RdovaeDec {
         dec_dense1: linear_init(
             arrays,
             "dec_dense1_bias",
@@ -459,7 +459,7 @@ pub fn init_rdovaedec(arrays: &[WeightArray]) -> Option<RDOVAEDec> {
 /// RDOVAE decoder state.
 ///
 /// Upstream C: dnn/dred_rdovae_dec.h:RDOVAEDecStruct
-pub(crate) struct RDOVAEDecState {
+pub(crate) struct RdovaeDecState {
     pub initialized: bool,
     pub gru1_state: [f32; DEC_GRU1_STATE_SIZE],
     pub gru2_state: [f32; DEC_GRU2_STATE_SIZE],
@@ -473,13 +473,13 @@ pub(crate) struct RDOVAEDecState {
     pub conv5_state: [f32; DEC_CONV5_STATE_SIZE],
 }
 
-impl Default for RDOVAEDecState {
+impl Default for RdovaeDecState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RDOVAEDecState {
+impl RdovaeDecState {
     pub(crate) fn new() -> Self {
         Self {
             initialized: false,
@@ -511,8 +511,8 @@ fn conv1_cond_init(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool
 ///
 /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_dec_init_states
 pub(crate) fn dred_rdovae_dec_init_states(
-    h: &mut RDOVAEDecState,
-    model: &RDOVAEDec,
+    h: &mut RdovaeDecState,
+    model: &RdovaeDec,
     initial_state: &[f32],
     arch: Arch,
 ) {
@@ -556,8 +556,8 @@ pub(crate) fn dred_rdovae_dec_init_states(
 ///
 /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
 pub(crate) fn dred_rdovae_decode_qframe(
-    dec_state: &mut RDOVAEDecState,
-    model: &RDOVAEDec,
+    dec_state: &mut RdovaeDecState,
+    model: &RdovaeDec,
     qframe: &mut [f32],
     input: &[f32],
     arch: Arch,
@@ -784,14 +784,14 @@ pub(crate) fn dred_rdovae_decode_qframe(
 ///
 /// Upstream C: dnn/dred_rdovae_dec.c:DRED_rdovae_decode_all
 pub(crate) fn dred_rdovae_decode_all(
-    model: &RDOVAEDec,
+    model: &RdovaeDec,
     features: &mut [f32],
     state: &[f32],
     latents: &[f32],
     nb_latents: usize,
     arch: Arch,
 ) {
-    let mut dec = RDOVAEDecState::new();
+    let mut dec = RdovaeDecState::new();
     dred_rdovae_dec_init_states(&mut dec, model, state, arch);
     let mut i = 0;
     while i < 2 * nb_latents {

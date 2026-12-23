@@ -5,8 +5,8 @@
 #![cfg(all(feature = "dnn", feature = "builtin-weights"))]
 
 use opurs::internals::{
-    Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FARGANState, LPCNetEncState, LPCNetPLCState,
-    NB_FEATURES, NB_XCORR_FEATURES, PitchDNNState, WeightArray, compiled_weights, compute_pitchdnn,
+    Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, FeatureExtractor, NB_FEATURES,
+    NB_XCORR_FEATURES, PitchDnnState, PlcState, WeightArray, compiled_weights, compute_pitchdnn,
     fargan_cont, fargan_synthesize_int, init_pitchdnn, init_plcmodel, write_weights,
 };
 
@@ -28,10 +28,10 @@ fn pitchdnn_blob_loader_matches_array_init() {
     let arrays = get_weights();
     let blob = write_weights(&arrays);
 
-    let mut from_arrays = PitchDNNState::new();
+    let mut from_arrays = PitchDnnState::new();
     assert!(from_arrays.init(&arrays));
 
-    let mut from_blob = PitchDNNState::new();
+    let mut from_blob = PitchDnnState::new();
     assert!(from_blob.load_model(&blob));
 
     let if_features = vec![0.01f32; 88];
@@ -53,14 +53,14 @@ fn pitchdnn_blob_loader_matches_array_init() {
 
 #[test]
 fn pitchdnn_blob_loader_rejects_invalid_blob() {
-    let mut st = PitchDNNState::new();
+    let mut st = PitchDnnState::new();
     assert!(!st.load_model(&[0x00, 0x01, 0x02, 0x03]));
 }
 
 #[test]
 fn fargan_model_loads() {
     let arrays = get_weights();
-    let mut state = FARGANState::new();
+    let mut state = FarganState::new();
     assert!(state.init(&arrays), "FARGAN model failed to load");
 }
 
@@ -69,10 +69,10 @@ fn fargan_blob_loader_matches_array_init() {
     let arrays = get_weights();
     let blob = write_weights(&arrays);
 
-    let mut from_arrays = FARGANState::new();
+    let mut from_arrays = FarganState::new();
     assert!(from_arrays.init(&arrays));
 
-    let mut from_blob = FARGANState::new();
+    let mut from_blob = FarganState::new();
     assert!(from_blob.load_model(&blob));
 
     let mut pcm0 = vec![0.0f32; FARGAN_CONT_SAMPLES];
@@ -102,8 +102,8 @@ fn fargan_blob_loader_matches_array_init() {
 #[test]
 fn fargan_new_matches_builtin_init_entrypoint() {
     let arrays = get_weights();
-    let mut from_new = FARGANState::new();
-    let mut from_arrays = FARGANState::new();
+    let mut from_new = FarganState::new();
+    let mut from_arrays = FarganState::new();
     assert!(from_arrays.init(&arrays));
 
     let mut pcm0 = vec![0.0f32; FARGAN_CONT_SAMPLES];
@@ -132,7 +132,7 @@ fn fargan_new_matches_builtin_init_entrypoint() {
 
 #[test]
 fn fargan_blob_loader_rejects_invalid_blob() {
-    let mut st = FARGANState::new();
+    let mut st = FarganState::new();
     assert!(!st.load_model(&[0x00, 0x01, 0x02, 0x03]));
 }
 
@@ -140,15 +140,15 @@ fn fargan_blob_loader_rejects_invalid_blob() {
 fn plcmodel_loads() {
     let arrays = get_weights();
     let model = init_plcmodel(&arrays);
-    assert!(model.is_some(), "PLCModel failed to load");
+    assert!(model.is_some(), "PlcModel failed to load");
 }
 
 #[test]
 fn lpcnet_plc_full_load() {
     let arrays = get_weights();
-    let mut plc = LPCNetPLCState::new();
-    assert!(plc.load_model(&arrays), "LPCNetPLCState full load failed");
-    assert!(plc.loaded, "LPCNetPLCState.loaded should be true");
+    let mut plc = PlcState::new();
+    assert!(plc.load_model(&arrays), "PlcState full load failed");
+    assert!(plc.loaded, "PlcState.loaded should be true");
 }
 
 #[test]
@@ -156,14 +156,14 @@ fn lpcnet_plc_load_rejects_partial_weights() {
     let mut arrays = get_weights();
     arrays.retain(|w| !w.name.starts_with("dense_if_upsampler_1_"));
 
-    let mut plc = LPCNetPLCState::new();
+    let mut plc = PlcState::new();
     assert!(
         !plc.load_model(&arrays),
-        "LPCNetPLCState load should fail when encoder weights are missing"
+        "PlcState load should fail when encoder weights are missing"
     );
     assert!(
         !plc.loaded,
-        "LPCNetPLCState.loaded should remain false on partial load"
+        "PlcState.loaded should remain false on partial load"
     );
 }
 
@@ -172,16 +172,16 @@ fn lpcnet_blob_loaders_match_array_init() {
     let arrays = get_weights();
     let blob = write_weights(&arrays);
 
-    let mut enc_from_arrays = LPCNetEncState::new();
+    let mut enc_from_arrays = FeatureExtractor::new();
     assert!(enc_from_arrays.load_model(&arrays));
 
-    let mut enc_from_blob = LPCNetEncState::new();
+    let mut enc_from_blob = FeatureExtractor::new();
     assert!(enc_from_blob.load_model_blob(&blob));
 
-    let mut plc_from_arrays = LPCNetPLCState::new();
+    let mut plc_from_arrays = PlcState::new();
     assert!(plc_from_arrays.load_model(&arrays));
 
-    let mut plc_from_blob = LPCNetPLCState::new();
+    let mut plc_from_blob = PlcState::new();
     assert!(plc_from_blob.load_model_blob(&blob));
 
     assert!(plc_from_arrays.loaded);
@@ -192,7 +192,7 @@ fn lpcnet_blob_loaders_match_array_init() {
 mod dred_tests {
     use opurs::{
         dred::DredDecoder,
-        internals::{DREDEnc, init_rdovaedec, init_rdovaeenc},
+        internals::{DredEncoder, init_rdovaedec, init_rdovaeenc},
     };
 
     use super::*;
@@ -201,22 +201,22 @@ mod dred_tests {
     fn rdovaeenc_model_loads() {
         let arrays = get_weights();
         let model = init_rdovaeenc(&arrays);
-        assert!(model.is_some(), "RDOVAEEnc model failed to load");
+        assert!(model.is_some(), "RdovaeEnc model failed to load");
     }
 
     #[test]
     fn rdovaedec_model_loads() {
         let arrays = get_weights();
         let model = init_rdovaedec(&arrays);
-        assert!(model.is_some(), "RDOVAEDec model failed to load");
+        assert!(model.is_some(), "RdovaeDec model failed to load");
     }
 
     #[test]
     fn dred_encoder_full_load() {
         let arrays = get_weights();
-        let mut enc = DREDEnc::new();
-        assert!(enc.load_model(&arrays), "DREDEnc full load failed");
-        assert!(enc.loaded, "DREDEnc.loaded should be true");
+        let mut enc = DredEncoder::new();
+        assert!(enc.load_model(&arrays), "DredEncoder full load failed");
+        assert!(enc.loaded, "DredEncoder.loaded should be true");
     }
 
     fn setup_blob_with_negative_sparse_position(index_name: &str) -> Vec<u8> {
@@ -278,7 +278,7 @@ mod dred_tests {
 #[cfg(feature = "osce")]
 mod osce_tests {
     use opurs::internals::{
-        OSCEModel, init_lace, init_nolace, osce_load_models, osce_load_models_from_arrays,
+        OsceModel, init_lace, init_nolace, osce_load_models, osce_load_models_from_arrays,
     };
 
     use super::*;
@@ -300,12 +300,12 @@ mod osce_tests {
     #[test]
     fn osce_model_full_load() {
         let arrays = get_weights();
-        let mut model = OSCEModel::default();
+        let mut model = OsceModel::default();
         assert!(
             osce_load_models_from_arrays(&mut model, &arrays),
-            "OSCEModel full load failed"
+            "OsceModel full load failed"
         );
-        assert!(model.loaded, "OSCEModel.loaded should be true");
+        assert!(model.loaded, "OsceModel.loaded should be true");
     }
 
     #[test]
@@ -313,12 +313,12 @@ mod osce_tests {
         let mut arrays = get_weights();
         arrays.retain(|w| !w.name.starts_with("bbwenet_"));
 
-        let mut model = OSCEModel::default();
+        let mut model = OsceModel::default();
         assert!(
             !osce_load_models_from_arrays(&mut model, &arrays),
-            "OSCEModel load should fail when BBWENet weights are missing"
+            "OsceModel load should fail when BBWENet weights are missing"
         );
-        assert!(!model.loaded, "OSCEModel.loaded should be false");
+        assert!(!model.loaded, "OsceModel.loaded should be false");
         assert!(
             model.lace.is_some(),
             "LACE should still parse from provided weights"
@@ -338,10 +338,10 @@ mod osce_tests {
         let arrays = get_weights();
         let blob = write_weights(&arrays);
 
-        let mut from_arrays = OSCEModel::default();
+        let mut from_arrays = OsceModel::default();
         assert!(osce_load_models_from_arrays(&mut from_arrays, &arrays));
 
-        let mut from_blob = OSCEModel::default();
+        let mut from_blob = OsceModel::default();
         assert!(osce_load_models(&mut from_blob, &blob));
 
         assert_eq!(from_arrays.loaded, from_blob.loaded);

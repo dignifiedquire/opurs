@@ -65,7 +65,7 @@ const ENC_BUFFER_SIZE: usize = ENC_DENSE1_OUT_SIZE
 ///
 /// Upstream C: dnn/dred_rdovae_enc_data.h:RDOVAEEnc
 #[derive(Clone, Debug, Default)]
-pub struct RDOVAEEnc {
+pub struct RdovaeEnc {
     pub enc_dense1: LinearLayer,
     pub enc_zdense: LinearLayer,
     pub gdense2: LinearLayer,
@@ -95,8 +95,8 @@ pub struct RDOVAEEnc {
 /// Initialize RDOVAE encoder model from weight arrays.
 ///
 /// Upstream C: dnn/dred_rdovae_enc_data.c:init_rdovaeenc
-pub fn init_rdovaeenc(arrays: &[WeightArray]) -> Option<RDOVAEEnc> {
-    Some(RDOVAEEnc {
+pub fn init_rdovaeenc(arrays: &[WeightArray]) -> Option<RdovaeEnc> {
+    Some(RdovaeEnc {
         enc_dense1: linear_init(
             arrays,
             "enc_dense1_bias",
@@ -394,7 +394,7 @@ pub fn init_rdovaeenc(arrays: &[WeightArray]) -> Option<RDOVAEEnc> {
 ///
 /// Upstream C: dnn/dred_rdovae_enc.h:RDOVAEEncStruct
 #[derive(Clone)]
-pub struct RDOVAEEncState {
+pub struct RdovaeEncState {
     pub initialized: bool,
     pub gru1_state: Vec<f32>,
     pub gru2_state: Vec<f32>,
@@ -408,13 +408,13 @@ pub struct RDOVAEEncState {
     pub conv5_state: Vec<f32>,
 }
 
-impl Default for RDOVAEEncState {
+impl Default for RdovaeEncState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RDOVAEEncState {
+impl RdovaeEncState {
     pub fn new() -> Self {
         Self {
             initialized: false,
@@ -448,8 +448,8 @@ fn conv1_cond_init(mem: &mut [f32], len: usize, dilation: usize, init: &mut bool
 ///
 /// Upstream C: dnn/dred_rdovae_enc.c:dred_rdovae_encode_dframe
 pub(crate) fn dred_rdovae_encode_dframe(
-    enc_state: &mut RDOVAEEncState,
-    model: &RDOVAEEnc,
+    enc_state: &mut RdovaeEncState,
+    model: &RdovaeEnc,
     latents: &mut [f32],
     initial_state: &mut [f32],
     input: &[f32],

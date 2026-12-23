@@ -13,7 +13,7 @@ use crate::{
         pitch::{celt_inner_prod, celt_pitch_xcorr},
     },
     dnn::{
-        pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD, PitchDNNState, compute_pitchdnn},
+        pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD, PitchDnnState, compute_pitchdnn},
         spectrum::{
             FRAME_SIZE, FREQ_SIZE, LPC_ORDER, NB_BANDS, OVERLAP_SIZE, PREEMPHASIS, WINDOW_SIZE,
             apply_window, dct, forward_transform, lpc_from_cepstrum, lpcn_compute_band_energy,
@@ -41,8 +41,8 @@ const TRAINING_OFFSET: usize = 80 * TRAINING_OFFSET_5MS;
 ///
 /// Upstream C: dnn/lpcnet_private.h:LPCNetEncState
 #[derive(Clone)]
-pub struct LPCNetEncState {
-    pub pitchdnn: PitchDNNState,
+pub struct FeatureExtractor {
+    pub pitchdnn: PitchDnnState,
     pub analysis_mem: Vec<f32>,
     pub mem_preemph: f32,
     prev_if: Vec<KissFftCpx>,
@@ -58,16 +58,16 @@ pub struct LPCNetEncState {
     pub features: Vec<f32>,
 }
 
-impl Default for LPCNetEncState {
+impl Default for FeatureExtractor {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl LPCNetEncState {
+impl FeatureExtractor {
     pub fn new() -> Self {
         Self {
-            pitchdnn: PitchDNNState::new(),
+            pitchdnn: PitchDnnState::new(),
             analysis_mem: vec![0.0; OVERLAP_SIZE],
             mem_preemph: 0.0,
             prev_if: vec![KissFftCpx::default(); PITCH_IF_MAX_FREQ],
@@ -163,7 +163,7 @@ fn celt_log10(x: f32) -> f32 {
 ///
 /// Upstream C: dnn/lpcnet_enc.c:frame_analysis
 fn frame_analysis(
-    st: &mut LPCNetEncState,
+    st: &mut FeatureExtractor,
     x_out: &mut [KissFftCpx],
     ex: &mut [f32],
     input: &[f32],
@@ -181,7 +181,7 @@ fn frame_analysis(
 /// Compute full frame features from input PCM.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:compute_frame_features
-pub(crate) fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arch: Arch) {
+pub(crate) fn compute_frame_features(st: &mut FeatureExtractor, input: &[f32], arch: Arch) {
     let mut aligned_in = [0.0f32; FRAME_SIZE];
     aligned_in[..TRAINING_OFFSET]
         .copy_from_slice(&st.analysis_mem[OVERLAP_SIZE - TRAINING_OFFSET..OVERLAP_SIZE]);
@@ -342,7 +342,7 @@ pub(crate) fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arc
 ///
 /// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features_float
 pub(crate) fn lpcnet_compute_single_frame_features_float(
-    st: &mut LPCNetEncState,
+    st: &mut FeatureExtractor,
     pcm: &[f32],
     features: &mut [f32],
     arch: Arch,

@@ -152,7 +152,7 @@ mod per_model {
             plcmodel_arrays,
             libopus_sys::opus_dnn_plcmodel_blob_size,
             libopus_sys::opus_dnn_plcmodel_write,
-            "PLCModel",
+            "PlcModel",
         );
     }
 
@@ -162,7 +162,7 @@ mod per_model {
             rdovaeenc_arrays,
             libopus_sys::opus_dnn_rdovaeenc_blob_size,
             libopus_sys::opus_dnn_rdovaeenc_write,
-            "RDOVAEEnc",
+            "RdovaeEnc",
         );
     }
 
@@ -172,7 +172,7 @@ mod per_model {
             rdovaedec_arrays,
             libopus_sys::opus_dnn_rdovaedec_blob_size,
             libopus_sys::opus_dnn_rdovaedec_write,
-            "RDOVAEDec",
+            "RdovaeDec",
         );
     }
 

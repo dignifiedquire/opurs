@@ -7,7 +7,7 @@ use std::cmp;
 #[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::double_to_int;
 #[cfg(feature = "deep-plc")]
-use crate::dnn::plc::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update};
+use crate::dnn::plc::{PlcState, lpcnet_plc_conceal, lpcnet_plc_update};
 use crate::{
     arch::Arch,
     silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
@@ -60,7 +60,7 @@ pub(crate) fn silk_plc(
     ps_dec_ctrl: &mut silk_decoder_control,
     frame: &mut [i16],
     lost: i32,
-    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
     arch: Arch,
 ) {
     if ps_dec.fs_k_hz != ps_dec.s_plc.fs_k_hz {
@@ -198,7 +198,7 @@ fn silk_plc_conceal(
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &mut silk_decoder_control,
     frame: &mut [i16],
-    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
     _arch: Arch,
 ) {
     // Max: ltp_mem_length(320) + frame_length(320) = 640

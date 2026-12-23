@@ -30,7 +30,7 @@ use crate::dnn::{
 };
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
-    plc::LPCNetPLCState,
+    plc::PlcState,
     weights::{WeightArray, parse_weights},
 };
 #[cfg(feature = "osce")]
@@ -136,7 +136,7 @@ pub struct Decoder {
     pub(crate) decode_gain: i32,
     pub(crate) complexity: Complexity,
     #[cfg(feature = "deep-plc")]
-    pub(crate) lpcnet: LPCNetPLCState,
+    pub(crate) lpcnet: PlcState,
     pub(crate) stream_channels: Channels,
     pub(crate) bandwidth: Option<Bandwidth>,
     pub(crate) mode: Option<Mode>,
@@ -198,7 +198,7 @@ impl Decoder {
             decode_gain: 0,
             complexity: Complexity::saturating_from(0),
             #[cfg(feature = "deep-plc")]
-            lpcnet: LPCNetPLCState::new(),
+            lpcnet: PlcState::new(),
             stream_channels: channels,
             bandwidth: None,
             mode: None,

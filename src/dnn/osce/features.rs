@@ -217,7 +217,7 @@ const OSCE_WINDOW: [f32; 320] = [
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEFeatureState
 #[derive(Clone)]
-pub(crate) struct OSCEFeatureState {
+pub(crate) struct OsceFeatureState {
     pub numbits_smooth: f32,
     pub pitch_hangover_count: usize,
     pub last_lag: i32,
@@ -226,7 +226,7 @@ pub(crate) struct OSCEFeatureState {
     pub reset: i32,
 }
 
-impl OSCEFeatureState {
+impl OsceFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub(crate) const ZERO: Self = Self {
         numbits_smooth: 0.0,
@@ -238,7 +238,7 @@ impl OSCEFeatureState {
     };
 }
 
-impl Default for OSCEFeatureState {
+impl Default for OsceFeatureState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -248,12 +248,12 @@ impl Default for OSCEFeatureState {
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEBWEFeatureState
 #[derive(Clone)]
-pub struct OSCEBWEFeatureState {
+pub struct OsceBweFeatureState {
     pub signal_history: [f32; OSCE_BWE_HALF_WINDOW_SIZE],
     pub last_spec: [f32; 2 * OSCE_BWE_MAX_INSTAFREQ_BIN + 2],
 }
 
-impl OSCEBWEFeatureState {
+impl OsceBweFeatureState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub const ZERO: Self = Self {
         signal_history: [0.0; OSCE_BWE_HALF_WINDOW_SIZE],
@@ -261,7 +261,7 @@ impl OSCEBWEFeatureState {
     };
 }
 
-impl Default for OSCEBWEFeatureState {
+impl Default for OsceBweFeatureState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -407,7 +407,7 @@ fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag:
 /// Pitch postprocessing with hangover.
 ///
 /// Upstream C: dnn/osce_features.c:pitch_postprocessing
-fn pitch_postprocessing(features: &mut OSCEFeatureState, lag: i32, signal_type: i32) -> i32 {
+fn pitch_postprocessing(features: &mut OsceFeatureState, lag: i32, signal_type: i32) -> i32 {
     const TYPE_VOICED: i32 = 2;
 
     let new_lag;
@@ -433,7 +433,7 @@ fn pitch_postprocessing(features: &mut OSCEFeatureState, lag: i32, signal_type: 
 /// Upstream C: dnn/osce_features.c:osce_calculate_features
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn osce_calculate_features(
-    osce_features: &mut OSCEFeatureState,
+    osce_features: &mut OsceFeatureState,
     num_subframes: usize,
     lpc_order: usize,
     signal_type: i32,
@@ -581,7 +581,7 @@ const BAND_WEIGHTS_BWE: [f32; 32] = [
 ///
 /// Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
 pub fn osce_bwe_calculate_features(
-    ps_features: &mut OSCEBWEFeatureState,
+    ps_features: &mut OsceBweFeatureState,
     features: &mut [f32],
     xq: &[i16],
     num_samples: usize,

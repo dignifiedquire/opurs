@@ -5,9 +5,9 @@
 #[cfg(feature = "osce")]
 use crate::celt::entcode::ec_tell;
 #[cfg(feature = "osce")]
-use crate::dnn::osce::{OSCEModel, osce_enhance_frame, osce_reset};
+use crate::dnn::osce::{OsceModel, osce_enhance_frame, osce_reset};
 #[cfg(feature = "deep-plc")]
-use crate::dnn::plc::LPCNetPLCState;
+use crate::dnn::plc::PlcState;
 use crate::{
     arch::Arch,
     celt::entdec::EcDec,
@@ -35,8 +35,8 @@ pub(crate) fn silk_decode_frame(
     p_out: &mut [i16],
     lost_flag: i32,
     cond_coding: i32,
-    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
-    #[cfg(feature = "osce")] osce_model: &OSCEModel,
+    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
+    #[cfg(feature = "osce")] osce_model: &OsceModel,
     #[cfg(feature = "osce")] osce_scratch: &mut [f32],
     arch: Arch,
 ) -> (i32, i32) {

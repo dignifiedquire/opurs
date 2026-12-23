@@ -10,7 +10,7 @@ use std::{fmt, mem};
 use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "dred")]
 use crate::dnn::{
-    dred::encoder::{DREDEnc, dred_compute_latents},
+    dred::encoder::{DredEncoder, dred_compute_latents},
     weights::{WeightArray, parse_weights},
 };
 use crate::{
@@ -142,7 +142,7 @@ pub struct Encoder {
     pub(crate) nonfinal_frame: bool,
     pub(crate) range_final: u32,
     #[cfg(feature = "dred")]
-    pub(crate) dred_encoder: DREDEnc,
+    pub(crate) dred_encoder: DredEncoder,
     #[cfg(feature = "dred")]
     pub(crate) dred_duration: i32,
     #[cfg(feature = "dred")]
@@ -340,7 +340,7 @@ impl Encoder {
             nonfinal_frame: false,
             range_final: 0,
             #[cfg(feature = "dred")]
-            dred_encoder: DREDEnc::new(),
+            dred_encoder: DredEncoder::new(),
             #[cfg(feature = "dred")]
             dred_duration: 0,
             #[cfg(feature = "dred")]

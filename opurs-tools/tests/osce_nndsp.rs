@@ -18,11 +18,11 @@ use std::{array, f64::consts::PI, ptr};
 
 use opurs::internals::{
     ACTIVATION_TANH, ADACOMB_MAX_FRAME_SIZE, ADACOMB_MAX_KERNEL_SIZE, ADACOMB_MAX_LAG,
-    ADACONV_MAX_KERNEL_SIZE, AdaCombState, AdaConvState, AdaShapeState, Arch, LACE,
+    ADACONV_MAX_KERNEL_SIZE, AdaCombState, AdaConvState, AdaShapeState, Arch,
     LACE_AF1_FILTER_GAIN_A, LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS, LACE_AF1_KERNEL_SIZE,
     LACE_AF1_LEFT_PADDING, LACE_AF1_OUT_CHANNELS, LACE_AF1_SHAPE_GAIN, LACE_CF1_FILTER_GAIN_A,
     LACE_CF1_FILTER_GAIN_B, LACE_CF1_KERNEL_SIZE, LACE_CF1_LEFT_PADDING, LACE_CF1_LOG_GAIN_LIMIT,
-    LACE_COND_DIM, LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, NOLACE_AF1_FILTER_GAIN_A,
+    LACE_COND_DIM, LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, Lace, NOLACE_AF1_FILTER_GAIN_A,
     NOLACE_AF1_FILTER_GAIN_B, NOLACE_AF1_IN_CHANNELS, NOLACE_AF1_KERNEL_SIZE,
     NOLACE_AF1_LEFT_PADDING, NOLACE_AF1_OUT_CHANNELS, NOLACE_AF1_SHAPE_GAIN,
     NOLACE_AF2_FILTER_GAIN_A, NOLACE_AF2_FILTER_GAIN_B, NOLACE_AF2_IN_CHANNELS,
@@ -31,7 +31,7 @@ use opurs::internals::{
     NOLACE_AF4_IN_CHANNELS, NOLACE_AF4_KERNEL_SIZE, NOLACE_AF4_LEFT_PADDING,
     NOLACE_AF4_OUT_CHANNELS, NOLACE_AF4_SHAPE_GAIN, NOLACE_COND_DIM, NOLACE_FRAME_SIZE,
     NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K, NOLACE_TDSHAPE1_FEATURE_DIM,
-    NOLACE_TDSHAPE1_FRAME_SIZE, NoLACE, adacomb_process_frame, adaconv_process_frame,
+    NOLACE_TDSHAPE1_FRAME_SIZE, NoLace, adacomb_process_frame, adaconv_process_frame,
     adashape_process_frame, compiled_weights, compute_overlap_window, init_lace, init_nolace,
     opus_select_arch, scale_kernel,
 };
@@ -97,8 +97,8 @@ fn c_adashape(num_frames: i32, seed: u32, out_size: usize) -> Vec<f32> {
 
 /// Run Rust adaconv with same PRNG inputs as C harness.
 fn rust_adaconv(
-    lace: Option<&LACE>,
-    nolace: Option<&NoLACE>,
+    lace: Option<&Lace>,
+    nolace: Option<&NoLace>,
     use_nolace: i32,
     num_frames: usize,
     seed: u32,
@@ -231,7 +231,7 @@ fn rust_adaconv(
 }
 
 /// Run Rust adacomb with same PRNG inputs as C harness.
-fn rust_adacomb(lace: &LACE, num_frames: usize, seed: u32) -> Vec<f32> {
+fn rust_adacomb(lace: &Lace, num_frames: usize, seed: u32) -> Vec<f32> {
     let arch = opus_select_arch();
     let mut state = AdaCombState::default();
     let mut prng = Prng::new(seed);
@@ -274,7 +274,7 @@ fn rust_adacomb(lace: &LACE, num_frames: usize, seed: u32) -> Vec<f32> {
 }
 
 /// Run Rust adashape with same PRNG inputs as C harness.
-fn rust_adashape(nolace: &NoLACE, num_frames: usize, seed: u32) -> Vec<f32> {
+fn rust_adashape(nolace: &NoLace, num_frames: usize, seed: u32) -> Vec<f32> {
     let arch = opus_select_arch();
     let mut state = AdaShapeState::default();
     let mut prng = Prng::new(seed);

@@ -440,10 +440,10 @@ fn dred_opus_encoding_allocates_nothing() {
 #[cfg(all(feature = "dred", feature = "builtin-weights"))]
 #[test]
 fn dred_encoding_allocates_nothing() {
-    use opurs::internals::{DREDEnc, dred_compute_latents, dred_encode_silk_frame};
+    use opurs::internals::{DredEncoder, dred_compute_latents, dred_encode_silk_frame};
 
     let arch = opus_select_arch();
-    let mut encoder = DREDEnc::new();
+    let mut encoder = DredEncoder::new();
     encoder.init(48_000, 2);
     assert!(encoder.loaded, "DRED weights");
     let activity = [1u8; 4 * 50];

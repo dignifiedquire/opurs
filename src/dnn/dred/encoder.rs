@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::{
     config::*,
     quantizer::compute_quantizer,
-    rdovae_enc::{RDOVAEEnc, RDOVAEEncState, dred_rdovae_encode_dframe, init_rdovaeenc},
+    rdovae_enc::{RdovaeEnc, RdovaeEncState, dred_rdovae_encode_dframe, init_rdovaeenc},
     stats::*,
 };
 #[cfg(feature = "builtin-weights")]
@@ -22,7 +22,7 @@ use crate::{
         laplace::ec_laplace_encode_p0,
     },
     dnn::{
-        features::{LPCNetEncState, lpcnet_compute_single_frame_features_float},
+        features::{FeatureExtractor, lpcnet_compute_single_frame_features_float},
         layers::*,
         weights::WeightArray,
     },
@@ -40,10 +40,10 @@ const MAX_DOWNMIX_BUFFER: usize = 960 * 2;
 ///
 /// Upstream C: dnn/dred_encoder.h:DREDEnc
 #[derive(Clone)]
-pub struct DREDEnc {
-    pub model: Arc<RDOVAEEnc>,
-    pub lpcnet_enc_state: LPCNetEncState,
-    pub rdovae_enc: RDOVAEEncState,
+pub struct DredEncoder {
+    pub model: Arc<RdovaeEnc>,
+    pub lpcnet_enc_state: FeatureExtractor,
+    pub rdovae_enc: RdovaeEncState,
     pub loaded: bool,
     pub fs: i32,
     pub channels: i32,
@@ -60,18 +60,18 @@ pub struct DREDEnc {
     pub resample_mem: Vec<f32>,
 }
 
-impl Default for DREDEnc {
+impl Default for DredEncoder {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl DREDEnc {
+impl DredEncoder {
     pub fn new() -> Self {
         Self {
             model: Arc::default(),
-            lpcnet_enc_state: LPCNetEncState::new(),
-            rdovae_enc: RDOVAEEncState::new(),
+            lpcnet_enc_state: FeatureExtractor::new(),
+            rdovae_enc: RdovaeEncState::new(),
             loaded: false,
             fs: 48000,
             channels: 1,
@@ -133,7 +133,7 @@ impl DREDEnc {
         self.state_buffer.fill(0.0);
         self.resample_mem.fill(0.0);
         self.lpcnet_enc_state.init();
-        self.rdovae_enc = RDOVAEEncState::new();
+        self.rdovae_enc = RdovaeEncState::new();
     }
 
     /// Initialize encoder for given sample rate and channels.
@@ -359,7 +359,7 @@ fn dred_convert_to_16k(
 /// Process one double frame through RDOVAE.
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_process_frame
-fn dred_process_frame(enc: &mut DREDEnc, arch: Arch) {
+fn dred_process_frame(enc: &mut DredEncoder, arch: Arch) {
     debug_assert!(enc.loaded, "libopus: assert(enc->loaded) called");
     let mut feature_buffer = [0.0f32; 2 * 36];
     let mut input_buffer = [0.0f32; 2 * DRED_NUM_FEATURES];
@@ -405,7 +405,7 @@ fn dred_process_frame(enc: &mut DREDEnc, arch: Arch) {
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_compute_latents
 pub fn dred_compute_latents(
-    enc: &mut DREDEnc,
+    enc: &mut DredEncoder,
     pcm: &[f32],
     frame_size: usize,
     extra_delay: usize,
@@ -515,7 +515,7 @@ fn dred_voice_active(activity_mem: &[u8], offset: usize) -> bool {
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_encode_silk_frame
 pub fn dred_encode_silk_frame(
-    enc: &mut DREDEnc,
+    enc: &mut DredEncoder,
     buf: &mut [u8],
     max_chunks: usize,
     max_bytes: usize,

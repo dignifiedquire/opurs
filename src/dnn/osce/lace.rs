@@ -76,7 +76,7 @@ pub(super) const LACE_SCRATCH_SIZE: usize =
 ///
 /// Upstream C: dnn/lace_data.h:LACELayers
 #[derive(Clone)]
-pub struct LACELayers {
+pub struct LaceLayers {
     pub pitch_embedding: LinearLayer,
     pub fnet_conv1: LinearLayer,
     pub fnet_conv2: LinearLayer,
@@ -97,8 +97,8 @@ pub struct LACELayers {
 ///
 /// Upstream C: dnn/osce_structs.h:LACE
 #[derive(Clone)]
-pub struct LACE {
-    pub layers: LACELayers,
+pub struct Lace {
+    pub layers: LaceLayers,
     pub window: Vec<f32>,
 }
 
@@ -106,7 +106,7 @@ pub struct LACE {
 ///
 /// Upstream C: dnn/osce_structs.h:LACEState
 #[derive(Clone)]
-pub(crate) struct LACEState {
+pub(crate) struct LaceState {
     pub feature_net_conv2_state: [f32; 384],
     pub feature_net_gru_state: [f32; LACE_COND_DIM],
     pub cf1_state: AdaCombState,
@@ -116,7 +116,7 @@ pub(crate) struct LACEState {
     pub deemph_mem: f32,
 }
 
-impl LACEState {
+impl LaceState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub(crate) const ZERO: Self = Self {
         feature_net_conv2_state: [0.0; 384], // LACE_FNET_CONV2_STATE_SIZE
@@ -129,7 +129,7 @@ impl LACEState {
     };
 }
 
-impl Default for LACEState {
+impl Default for LaceState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -138,8 +138,8 @@ impl Default for LACEState {
 /// Initialize LACE model from weight arrays.
 ///
 /// Upstream C: dnn/lace_data.c:init_lacelayers
-pub fn init_lace(arrays: &[WeightArray]) -> Option<LACE> {
-    let layers = LACELayers {
+pub fn init_lace(arrays: &[WeightArray]) -> Option<Lace> {
+    let layers = LaceLayers {
         pitch_embedding: linear_init(
             arrays,
             "lace_pitch_embedding_bias",
@@ -311,7 +311,7 @@ pub fn init_lace(arrays: &[WeightArray]) -> Option<LACE> {
     };
     let mut window = vec![0.0f32; LACE_OVERLAP_SIZE];
     compute_overlap_window(&mut window, LACE_OVERLAP_SIZE);
-    Some(LACE { layers, window })
+    Some(Lace { layers, window })
 }
 
 // ========== LACE Processing ==========
@@ -354,8 +354,8 @@ pub(super) fn compute_numbits_embedding(
 ///
 /// Upstream C: dnn/osce.c:lace_feature_net
 pub(crate) fn lace_feature_net(
-    lace: &LACE,
-    state: &mut LACEState,
+    lace: &Lace,
+    state: &mut LaceState,
     output: &mut [f32],
     features: &[f32],
     numbits: &[f32],
@@ -461,8 +461,8 @@ pub(crate) fn lace_feature_net(
 ///
 /// Upstream C: dnn/osce.c:lace_process_20ms_frame
 pub(crate) fn lace_process_20ms_frame(
-    lace: &LACE,
-    state: &mut LACEState,
+    lace: &Lace,
+    state: &mut LaceState,
     x_out: &mut [f32],
     x_in: &[f32],
     features: &[f32],

@@ -9,8 +9,10 @@ use std::sync::Arc;
 use crate::{
     arch::Arch,
     dnn::{
-        fargan::{FARGAN_CONT_SAMPLES, FARGANState, fargan_cont, fargan_synthesize_int},
-        features::{LPCNetEncState, NB_TOTAL_FEATURES, lpcnet_compute_single_frame_features_float},
+        fargan::{FARGAN_CONT_SAMPLES, FarganState, fargan_cont, fargan_synthesize_int},
+        features::{
+            FeatureExtractor, NB_TOTAL_FEATURES, lpcnet_compute_single_frame_features_float,
+        },
         layers::{
             ACTIVATION_LINEAR, ACTIVATION_TANH, LinearLayer, compute_generic_dense,
             compute_generic_gru, linear_init,
@@ -36,7 +38,7 @@ const PLC_GRU2_STATE_SIZE: usize = 192;
 ///
 /// Upstream C: dnn/plc_data.h:PLCModel
 #[derive(Clone, Debug, Default)]
-pub struct PLCModel {
+pub struct PlcModel {
     pub plc_dense_in: LinearLayer,
     pub plc_dense_out: LinearLayer,
     pub plc_gru1_input: LinearLayer,
@@ -48,8 +50,8 @@ pub struct PLCModel {
 /// Initialize PLC model from weight arrays.
 ///
 /// Upstream C: dnn/plc_data.c:init_plcmodel
-pub fn init_plcmodel(arrays: &[WeightArray]) -> Option<PLCModel> {
-    Some(PLCModel {
+pub fn init_plcmodel(arrays: &[WeightArray]) -> Option<PlcModel> {
+    Some(PlcModel {
         plc_dense_in: linear_init(
             arrays,
             "plc_dense_in_bias",
@@ -128,12 +130,12 @@ pub fn init_plcmodel(arrays: &[WeightArray]) -> Option<PLCModel> {
 // --- PLCNet state (GRU states for the PLC model) ---
 
 #[derive(Clone)]
-struct PLCNetState {
+struct PlcModelState {
     gru1_state: [f32; PLC_GRU1_STATE_SIZE],
     gru2_state: [f32; PLC_GRU2_STATE_SIZE],
 }
 
-impl PLCNetState {
+impl PlcModelState {
     fn new() -> Self {
         Self {
             gru1_state: [0.0; PLC_GRU1_STATE_SIZE],
@@ -148,10 +150,10 @@ impl PLCNetState {
 ///
 /// Upstream C: dnn/lpcnet_private.h:LPCNetPLCState
 #[derive(Clone)]
-pub struct LPCNetPLCState {
-    pub model: Arc<PLCModel>,
-    pub fargan: FARGANState,
-    pub enc: LPCNetEncState,
+pub struct PlcState {
+    pub model: Arc<PlcModel>,
+    pub fargan: FarganState,
+    pub enc: FeatureExtractor,
     pub loaded: bool,
 
     // Fields that get reset (LPCNET_PLC_RESET_START)
@@ -167,22 +169,22 @@ pub struct LPCNetPLCState {
     pub features: Vec<f32>,
     pub cont_features: Vec<f32>,
     pub loss_count: i32,
-    plc_net: PLCNetState,
-    plc_bak: [PLCNetState; 2],
+    plc_net: PlcModelState,
+    plc_bak: [PlcModelState; 2],
 }
 
-impl Default for LPCNetPLCState {
+impl Default for PlcState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl LPCNetPLCState {
+impl PlcState {
     pub fn new() -> Self {
         Self {
             model: Arc::default(),
-            fargan: FARGANState::new(),
-            enc: LPCNetEncState::new(),
+            fargan: FarganState::new(),
+            enc: FeatureExtractor::new(),
             loaded: false,
             fec: vec![vec![0.0; NB_FEATURES]; PLC_MAX_FEC],
             analysis_gap: true,
@@ -196,8 +198,8 @@ impl LPCNetPLCState {
             features: vec![0.0; NB_TOTAL_FEATURES],
             cont_features: vec![0.0; CONT_VECTORS * NB_FEATURES],
             loss_count: 0,
-            plc_net: PLCNetState::new(),
-            plc_bak: [PLCNetState::new(), PLCNetState::new()],
+            plc_net: PlcModelState::new(),
+            plc_bak: [PlcModelState::new(), PlcModelState::new()],
         }
     }
 
@@ -219,8 +221,8 @@ impl LPCNetPLCState {
         self.features.fill(0.0);
         self.cont_features.fill(0.0);
         self.loss_count = 0;
-        self.plc_net = PLCNetState::new();
-        self.plc_bak = [PLCNetState::new(), PLCNetState::new()];
+        self.plc_net = PlcModelState::new();
+        self.plc_bak = [PlcModelState::new(), PlcModelState::new()];
         self.enc.init();
     }
 
@@ -282,7 +284,7 @@ impl LPCNetPLCState {
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
 #[cfg(feature = "dred")]
-pub(crate) fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
+pub(crate) fn lpcnet_plc_fec_add(st: &mut PlcState, features: Option<&[f32]>) {
     match features {
         None => {
             st.fec_skip += 1;
@@ -303,14 +305,14 @@ pub(crate) fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
 #[cfg(feature = "dred")]
-pub(crate) fn lpcnet_plc_fec_clear(st: &mut LPCNetPLCState) {
+pub(crate) fn lpcnet_plc_fec_clear(st: &mut PlcState) {
     st.fec_read_pos = 0;
     st.fec_fill_pos = 0;
     st.fec_skip = 0;
 }
 
 /// Compute PLC prediction from features.
-fn compute_plc_pred(st: &mut LPCNetPLCState, out: &mut [f32], input: &[f32], arch: Arch) {
+fn compute_plc_pred(st: &mut PlcState, out: &mut [f32], input: &[f32], arch: Arch) {
     debug_assert!(st.loaded);
     let mut tmp = [0.0f32; PLC_DENSE_IN_OUT_SIZE];
     compute_generic_dense(
@@ -346,7 +348,7 @@ fn compute_plc_pred(st: &mut LPCNetPLCState, out: &mut [f32], input: &[f32], arc
 /// Try to get FEC features, or fall back to prediction.
 ///
 /// Returns true if FEC was available.
-fn get_fec_or_pred(st: &mut LPCNetPLCState, out: &mut [f32], arch: Arch) -> bool {
+fn get_fec_or_pred(st: &mut PlcState, out: &mut [f32], arch: Arch) -> bool {
     if st.fec_read_pos != st.fec_fill_pos && st.fec_skip == 0 {
         out[..NB_FEATURES].copy_from_slice(&st.fec[st.fec_read_pos][..NB_FEATURES]);
         st.fec_read_pos += 1;
@@ -376,7 +378,7 @@ fn queue_features(cont_features: &mut [f32], features: &[f32]) {
 /// Update PLC state with a good (received) frame.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_update
-pub fn lpcnet_plc_update(st: &mut LPCNetPLCState, pcm: &[i16]) {
+pub fn lpcnet_plc_update(st: &mut PlcState, pcm: &[i16]) {
     if st.analysis_pos >= FRAME_SIZE {
         st.analysis_pos -= FRAME_SIZE;
     } else {
@@ -402,7 +404,7 @@ const ATT_TABLE: [f32; 10] = [0.0, 0.0, -0.2, -0.2, -0.4, -0.4, -0.8, -0.8, -1.6
 /// Conceal a lost frame using neural PLC.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_conceal
-pub fn lpcnet_plc_conceal(st: &mut LPCNetPLCState, pcm: &mut [i16], arch: Arch) {
+pub fn lpcnet_plc_conceal(st: &mut PlcState, pcm: &mut [i16], arch: Arch) {
     debug_assert!(st.loaded);
 
     if st.blend == 0 {

@@ -12,7 +12,7 @@ use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 use crate::celt::{modes::data_96000::NB_QEXT_BANDS, rate::clt_compute_extra_allocation};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{
-    plc::{LPCNetPLCState, lpcnet_plc_conceal, lpcnet_plc_update},
+    plc::{PlcState, lpcnet_plc_conceal, lpcnet_plc_update},
     spectrum::FRAME_SIZE,
 };
 use crate::{
@@ -859,7 +859,7 @@ fn prefilter_and_fold(st: &mut OpusCustomDecoder, n_i32: i32) {
 /// Upstream C: celt/celt_decoder.c:update_plc_state
 #[cfg(feature = "deep-plc")]
 fn update_plc_state(
-    lpcnet: &mut LPCNetPLCState,
+    lpcnet: &mut PlcState,
     decode_mem: &[f32],
     chan_stride: usize,
     plc_preemphasis_mem: &mut f32,
@@ -907,7 +907,7 @@ fn celt_decode_lost(
     st: &mut OpusCustomDecoder,
     n_i32: i32,
     lm: i32,
-    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,
 ) {
     let channels: i32 = st.channels as i32;
     let mode = st.mode;
@@ -1390,7 +1390,7 @@ pub(crate) fn celt_decode_with_ec(
     mut frame_size: i32,
     dec: Option<&mut EcDec<'_>>,
     accum: i32,
-    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut LPCNetPLCState>,
+    #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
 ) -> i32 {
     #[cfg(feature = "qext")]

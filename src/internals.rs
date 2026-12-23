@@ -7,7 +7,7 @@ pub use crate::celt::simd::{comb_filter_const, comb_filter_const_inplace};
 #[cfg(feature = "dred")]
 pub use crate::dnn::dred::{
     config::{DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID},
-    encoder::{DREDEnc, dred_compute_latents, dred_encode_silk_frame},
+    encoder::{DredEncoder, dred_compute_latents, dred_encode_silk_frame},
     rdovae_dec::init_rdovaedec,
     rdovae_enc::init_rdovaeenc,
 };
@@ -29,14 +29,14 @@ pub use crate::dnn::{
         adashape_process_frame, compute_overlap_window, scale_kernel,
     },
     osce::{
-        OSCEBWE, OSCEModel,
+        OsceBweState, OsceModel,
         features::{OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, osce_bwe_calculate_features},
         lace::{
-            LACE, LACE_AF1_FILTER_GAIN_A, LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS,
+            LACE_AF1_FILTER_GAIN_A, LACE_AF1_FILTER_GAIN_B, LACE_AF1_IN_CHANNELS,
             LACE_AF1_KERNEL_SIZE, LACE_AF1_LEFT_PADDING, LACE_AF1_OUT_CHANNELS,
             LACE_AF1_SHAPE_GAIN, LACE_CF1_FILTER_GAIN_A, LACE_CF1_FILTER_GAIN_B,
             LACE_CF1_KERNEL_SIZE, LACE_CF1_LEFT_PADDING, LACE_CF1_LOG_GAIN_LIMIT, LACE_COND_DIM,
-            LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, init_lace,
+            LACE_FRAME_SIZE, LACE_OVERLAP_SIZE, Lace, init_lace,
         },
         nolace::{
             NOLACE_AF1_FILTER_GAIN_A, NOLACE_AF1_FILTER_GAIN_B, NOLACE_AF1_IN_CHANNELS,
@@ -47,7 +47,7 @@ pub use crate::dnn::{
             NOLACE_AF4_FILTER_GAIN_B, NOLACE_AF4_IN_CHANNELS, NOLACE_AF4_KERNEL_SIZE,
             NOLACE_AF4_LEFT_PADDING, NOLACE_AF4_OUT_CHANNELS, NOLACE_AF4_SHAPE_GAIN,
             NOLACE_COND_DIM, NOLACE_FRAME_SIZE, NOLACE_OVERLAP_SIZE, NOLACE_TDSHAPE1_AVG_POOL_K,
-            NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLACE, init_nolace,
+            NOLACE_TDSHAPE1_FEATURE_DIM, NOLACE_TDSHAPE1_FRAME_SIZE, NoLace, init_nolace,
         },
         osce_bwe_reset, osce_load_models, osce_load_models_from_arrays,
     },
@@ -55,9 +55,9 @@ pub use crate::dnn::{
 #[cfg(feature = "deep-plc")]
 pub use crate::dnn::{
     fargan::{
-        FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FARGANState, fargan_cont, fargan_synthesize_int,
+        FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FarganState, fargan_cont, fargan_synthesize_int,
     },
-    features::LPCNetEncState,
+    features::FeatureExtractor,
     kernels::{
         SparseIndex, cgemv8x4, cgemv8x4_scalar, sgemv, sgemv_scalar, softmax, softmax_scalar,
         sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar,
@@ -68,8 +68,8 @@ pub use crate::dnn::{
         ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
         compute_conv2d, compute_generic_dense, compute_generic_gru, compute_linear,
     },
-    pitchdnn::{NB_XCORR_FEATURES, PitchDNNState, compute_pitchdnn, init_pitchdnn},
-    plc::{LPCNetPLCState, init_plcmodel, lpcnet_plc_conceal, lpcnet_plc_update},
+    pitchdnn::{NB_XCORR_FEATURES, PitchDnnState, compute_pitchdnn, init_pitchdnn},
+    plc::{PlcState, init_plcmodel, lpcnet_plc_conceal, lpcnet_plc_update},
     spectrum::NB_FEATURES,
     weights::{
         WEIGHT_TYPE_FLOAT, WEIGHT_TYPE_INT, WEIGHT_TYPE_INT8, WEIGHT_TYPE_QWEIGHT, WeightArray,

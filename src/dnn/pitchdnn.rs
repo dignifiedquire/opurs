@@ -33,7 +33,7 @@ pub const NB_XCORR_FEATURES: usize = PITCH_MAX_PERIOD - PITCH_MIN_PERIOD;
 ///
 /// Upstream C: dnn/pitchdnn_data.h:PitchDNN
 #[derive(Clone, Debug, Default)]
-pub struct PitchDNN {
+pub struct PitchDnn {
     pub dense_if_upsampler_1: LinearLayer,
     pub dense_if_upsampler_2: LinearLayer,
     pub dense_downsampler: LinearLayer,
@@ -47,8 +47,8 @@ pub struct PitchDNN {
 /// Initialize PitchDNN model from weight arrays.
 ///
 /// Upstream C: dnn/pitchdnn_data.c:init_pitchdnn
-pub fn init_pitchdnn(arrays: &[WeightArray]) -> Option<PitchDNN> {
-    Some(PitchDNN {
+pub fn init_pitchdnn(arrays: &[WeightArray]) -> Option<PitchDnn> {
+    Some(PitchDnn {
         dense_if_upsampler_1: linear_init(
             arrays,
             "dense_if_upsampler_1_bias",
@@ -132,8 +132,8 @@ pub fn init_pitchdnn(arrays: &[WeightArray]) -> Option<PitchDNN> {
 ///
 /// Upstream C: dnn/pitchdnn.h:PitchDNNState
 #[derive(Clone)]
-pub struct PitchDNNState {
-    pub model: Arc<PitchDNN>,
+pub struct PitchDnnState {
+    pub model: Arc<PitchDnn>,
     pub gru_state: Vec<f32>,
     pub xcorr_mem1: Vec<f32>,
     pub xcorr_mem2: Vec<f32>,
@@ -144,13 +144,13 @@ pub struct PitchDNNState {
     conv2d_in: Vec<f32>,
 }
 
-impl Default for PitchDNNState {
+impl Default for PitchDnnState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl PitchDNNState {
+impl PitchDnnState {
     pub fn new() -> Self {
         Self {
             model: Arc::default(),
@@ -179,7 +179,7 @@ impl PitchDNNState {
     }
 
     /// Installs `model` and clears the per-frame state.
-    pub(crate) fn set_model(&mut self, model: Arc<PitchDNN>) {
+    pub(crate) fn set_model(&mut self, model: Arc<PitchDnn>) {
         self.model = model;
         self.gru_state.fill(0.0);
         self.xcorr_mem1.fill(0.0);
@@ -208,7 +208,7 @@ impl PitchDNNState {
 ///
 /// Upstream C: dnn/pitchdnn.c:compute_pitchdnn
 pub fn compute_pitchdnn(
-    st: &mut PitchDNNState,
+    st: &mut PitchDnnState,
     if_features: &[f32],
     xcorr_features: &[f32],
     arch: Arch,

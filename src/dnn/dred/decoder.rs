@@ -7,7 +7,7 @@ use std::{fmt, sync::Arc};
 use super::{
     config::*,
     quantizer::compute_quantizer,
-    rdovae_dec::{RDOVAEDec, dred_rdovae_decode_all, init_rdovaedec},
+    rdovae_dec::{RdovaeDec, dred_rdovae_decode_all, init_rdovaedec},
     stats::*,
 };
 #[cfg(feature = "builtin-weights")]
@@ -106,7 +106,7 @@ impl Dred {
 ///
 /// Upstream C: src/opus_decoder.c:OpusDREDDecoder
 pub struct DredDecoder {
-    pub(crate) model: Arc<RDOVAEDec>,
+    pub(crate) model: Arc<RdovaeDec>,
     pub(crate) loaded: bool,
 }
 

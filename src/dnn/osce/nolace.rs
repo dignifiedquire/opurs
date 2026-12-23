@@ -111,7 +111,7 @@ pub(crate) const NOLACE_TDSHAPE3_AVG_POOL_K: usize = 4;
 ///
 /// Upstream C: dnn/nolace_data.h:NOLACELayers
 #[derive(Clone)]
-pub struct NOLACELayers {
+pub struct NoLaceLayers {
     pub pitch_embedding: LinearLayer,
     pub fnet_conv1: LinearLayer,
     pub fnet_conv2: LinearLayer,
@@ -152,8 +152,8 @@ pub struct NOLACELayers {
 ///
 /// Upstream C: dnn/osce_structs.h:NoLACE
 #[derive(Clone)]
-pub struct NoLACE {
-    pub layers: NOLACELayers,
+pub struct NoLace {
+    pub layers: NoLaceLayers,
     pub window: Vec<f32>,
 }
 
@@ -161,7 +161,7 @@ pub struct NoLACE {
 ///
 /// Upstream C: dnn/osce_structs.h:NoLACEState
 #[derive(Clone)]
-pub(crate) struct NoLACEState {
+pub(crate) struct NoLaceState {
     pub feature_net_conv2_state: [f32; 384],
     pub feature_net_gru_state: [f32; NOLACE_COND_DIM],
     pub post_cf1_state: [f32; NOLACE_COND_DIM],
@@ -182,7 +182,7 @@ pub(crate) struct NoLACEState {
     pub deemph_mem: f32,
 }
 
-impl NoLACEState {
+impl NoLaceState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub(crate) const ZERO: Self = Self {
         feature_net_conv2_state: [0.0; 384], // NOLACE_FNET_CONV2_STATE_SIZE
@@ -206,7 +206,7 @@ impl NoLACEState {
     };
 }
 
-impl Default for NoLACEState {
+impl Default for NoLaceState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -215,8 +215,8 @@ impl Default for NoLACEState {
 /// Initialize NoLACE model from weight arrays.
 ///
 /// Upstream C: dnn/nolace_data.c:init_nolacelayers
-pub fn init_nolace(arrays: &[WeightArray]) -> Option<NoLACE> {
-    let layers = NOLACELayers {
+pub fn init_nolace(arrays: &[WeightArray]) -> Option<NoLace> {
+    let layers = NoLaceLayers {
         pitch_embedding: linear_init(
             arrays,
             "nolace_pitch_embedding_bias",
@@ -628,7 +628,7 @@ pub fn init_nolace(arrays: &[WeightArray]) -> Option<NoLACE> {
     };
     let mut window = vec![0.0f32; NOLACE_OVERLAP_SIZE];
     compute_overlap_window(&mut window, NOLACE_OVERLAP_SIZE);
-    Some(NoLACE { layers, window })
+    Some(NoLace { layers, window })
 }
 
 // ========== NoLACE Processing ==========
@@ -637,8 +637,8 @@ pub fn init_nolace(arrays: &[WeightArray]) -> Option<NoLACE> {
 ///
 /// Upstream C: dnn/osce.c:nolace_feature_net
 fn nolace_feature_net(
-    nolace: &NoLACE,
-    state: &mut NoLACEState,
+    nolace: &NoLace,
+    state: &mut NoLaceState,
     output: &mut [f32],
     features: &[f32],
     numbits: &[f32],
@@ -741,8 +741,8 @@ fn nolace_feature_net(
 ///
 /// Upstream C: dnn/osce.c:nolace_process_20ms_frame
 pub(crate) fn nolace_process_20ms_frame(
-    nolace: &NoLACE,
-    state: &mut NoLACEState,
+    nolace: &NoLace,
+    state: &mut NoLaceState,
     x_out: &mut [f32],
     x_in: &[f32],
     features: &[f32],

@@ -15,17 +15,17 @@ use crate::{
     dnn::{
         osce::{
             bbwenet::{
-                BBWENET_SCRATCH_SIZE, BBWENet, BBWENetState, OSCE_BWE_OUTPUT_DELAY,
+                BBWENET_SCRATCH_SIZE, BbweNet, BbweNetState, OSCE_BWE_OUTPUT_DELAY,
                 bbwenet_process_frames, init_bbwenet, reset_bbwenet_state,
             },
             features::{
                 OSCE_BWE_FEATURE_DIM, OSCE_BWE_MAX_INSTAFREQ_BIN, OSCE_FEATURE_DIM,
-                OSCEBWEFeatureState, OSCEFeatureState, osce_bwe_calculate_features,
+                OsceBweFeatureState, OsceFeatureState, osce_bwe_calculate_features,
                 osce_calculate_features, osce_cross_fade_10ms,
             },
-            lace::{LACE, LACE_SCRATCH_SIZE, LACEState, init_lace, lace_process_20ms_frame},
+            lace::{LACE_SCRATCH_SIZE, Lace, LaceState, init_lace, lace_process_20ms_frame},
             nolace::{
-                NOLACE_SCRATCH_SIZE, NoLACE, NoLACEState, init_nolace, nolace_process_20ms_frame,
+                NOLACE_SCRATCH_SIZE, NoLace, NoLaceState, init_nolace, nolace_process_20ms_frame,
             },
         },
         weights::{WeightArray, parse_weights},
@@ -63,35 +63,20 @@ pub(crate) const OSCE_SCRATCH_SIZE: usize = if LACE_SCRATCH_SIZE > NOLACE_SCRATC
 
 // ========== Structs ==========
 
-/// BWE state container (wraps BBWENetState).
-///
-/// Upstream C: dnn/osce_structs.h:OSCEBWEState
-#[derive(Clone, Default)]
-pub struct OSCEBWEState {
-    pub bbwenet: BBWENetState,
-}
-
-impl OSCEBWEState {
-    /// The zeroed state, for clearing a state in place without a stack temporary.
-    pub const ZERO: Self = Self {
-        bbwenet: BBWENetState::ZERO,
-    };
-}
-
 /// Combined SILK OSCE-BWE state (features + runtime state).
 ///
 /// Upstream C: silk/structs.h:silk_OSCE_BWE_struct
 #[derive(Clone, Default)]
-pub struct OSCEBWE {
-    pub features: OSCEBWEFeatureState,
-    pub state: OSCEBWEState,
+pub struct OsceBweState {
+    pub features: OsceBweFeatureState,
+    pub state: BbweNetState,
 }
 
-impl OSCEBWE {
+impl OsceBweState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub const ZERO: Self = Self {
-        features: OSCEBWEFeatureState::ZERO,
-        state: OSCEBWEState::ZERO,
+        features: OsceBweFeatureState::ZERO,
+        state: BbweNetState::ZERO,
     };
 }
 
@@ -99,35 +84,35 @@ impl OSCEBWE {
 ///
 /// Upstream C: dnn/osce_structs.h:OSCEModel
 #[derive(Clone, Default)]
-pub struct OSCEModel {
+pub struct OsceModel {
     pub loaded: bool,
-    pub lace: Option<Arc<LACE>>,
-    pub nolace: Option<Arc<NoLACE>>,
-    pub bbwenet: Option<Arc<BBWENet>>,
+    pub lace: Option<Arc<Lace>>,
+    pub nolace: Option<Arc<NoLace>>,
+    pub bbwenet: Option<Arc<BbweNet>>,
 }
 
 /// Combined OSCE state (features + method-specific runtime state).
 ///
 /// Upstream C: silk/structs.h:silk_OSCE_struct
 #[derive(Clone)]
-pub(crate) struct OSCEState {
-    pub features: OSCEFeatureState,
-    pub lace_state: LACEState,
-    pub nolace_state: NoLACEState,
+pub(crate) struct OsceState {
+    pub features: OsceFeatureState,
+    pub lace_state: LaceState,
+    pub nolace_state: NoLaceState,
     pub method: i32,
 }
 
-impl OSCEState {
+impl OsceState {
     /// The zeroed state, for clearing a state in place without a stack temporary.
     pub(crate) const ZERO: Self = Self {
-        features: OSCEFeatureState::ZERO,
-        lace_state: LACEState::ZERO,
-        nolace_state: NoLACEState::ZERO,
+        features: OsceFeatureState::ZERO,
+        lace_state: LaceState::ZERO,
+        nolace_state: NoLaceState::ZERO,
         method: OSCE_METHOD_NONE,
     };
 }
 
-impl Default for OSCEState {
+impl Default for OsceState {
     fn default() -> Self {
         Self::ZERO
     }
@@ -136,7 +121,7 @@ impl Default for OSCEState {
 // ========== Weight Initialization ==========
 
 /// Load OSCE models from parsed weight arrays.
-pub fn osce_load_models_from_arrays(model: &mut OSCEModel, arrays: &[WeightArray]) -> bool {
+pub fn osce_load_models_from_arrays(model: &mut OsceModel, arrays: &[WeightArray]) -> bool {
     model.lace = init_lace(arrays).map(Arc::new);
     model.nolace = init_nolace(arrays).map(Arc::new);
     model.bbwenet = init_bbwenet(arrays).map(Arc::new);
@@ -148,7 +133,7 @@ pub fn osce_load_models_from_arrays(model: &mut OSCEModel, arrays: &[WeightArray
 ///
 /// Upstream C: dnn/osce.c:osce_load_models
 #[cfg(feature = "builtin-weights")]
-pub(crate) fn osce_load_builtin_models(model: &mut OSCEModel) -> bool {
+pub(crate) fn osce_load_builtin_models(model: &mut OsceModel) -> bool {
     use crate::dnn::weights::{builtin_bbwenet, builtin_lace, builtin_nolace};
 
     model.lace = builtin_lace();
@@ -165,7 +150,7 @@ pub(crate) fn osce_load_builtin_models(model: &mut OSCEModel) -> bool {
     not(feature = "internals"),
     allow(dead_code, reason = "used through `internals`")
 )]
-pub fn osce_load_models(model: &mut OSCEModel, data: &[u8]) -> bool {
+pub fn osce_load_models(model: &mut OsceModel, data: &[u8]) -> bool {
     if data.is_empty() {
         #[cfg(feature = "builtin-weights")]
         {
@@ -188,15 +173,15 @@ pub fn osce_load_models(model: &mut OSCEModel, data: &[u8]) -> bool {
 /// Reset OSCE state for given method.
 ///
 /// Upstream C: dnn/osce.c:osce_reset
-pub(crate) fn osce_reset(state: &mut OSCEState, method: i32) {
-    state.features = OSCEFeatureState::ZERO;
+pub(crate) fn osce_reset(state: &mut OsceState, method: i32) {
+    state.features = OsceFeatureState::ZERO;
     match method {
         OSCE_METHOD_NONE => {}
         OSCE_METHOD_LACE => {
-            state.lace_state = LACEState::ZERO;
+            state.lace_state = LaceState::ZERO;
         }
         OSCE_METHOD_NOLACE => {
-            state.nolace_state = NoLACEState::ZERO;
+            state.nolace_state = NoLaceState::ZERO;
         }
         _ => {}
     }
@@ -226,7 +211,7 @@ fn append_to_dump(dump: &DebugDump, bytes: &[u8]) {
 ///
 /// Upstream C: dnn/osce.c:osce_enhance_frame
 pub(crate) fn osce_enhance_frame(
-    model: &OSCEModel,
+    model: &OsceModel,
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &silk_decoder_control,
     xq: &mut [i16],
@@ -356,21 +341,21 @@ pub(crate) fn osce_enhance_frame(
 /// Reset OSCE BWE state.
 ///
 /// Upstream C: dnn/osce.c:osce_bwe_reset
-pub fn osce_bwe_reset(h_osce_bwe: &mut OSCEBWE) {
-    *h_osce_bwe = OSCEBWE::ZERO;
+pub fn osce_bwe_reset(h_osce_bwe: &mut OsceBweState) {
+    *h_osce_bwe = OsceBweState::ZERO;
     // "weird python initialization: Fix eventually!" — matches C
     for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
         h_osce_bwe.features.last_spec[2 * k] = 1e-9;
     }
-    reset_bbwenet_state(&mut h_osce_bwe.state.bbwenet);
+    reset_bbwenet_state(&mut h_osce_bwe.state);
 }
 
 /// Top-level BWE function: extract features, run BBWENet, scale/delay output.
 ///
 /// Upstream C: dnn/osce.c:osce_bwe
 pub(crate) fn osce_bwe(
-    model: &OSCEModel,
-    h_osce_bwe: &mut OSCEBWE,
+    model: &OsceModel,
+    h_osce_bwe: &mut OsceBweState,
     xq48: &mut [i16],
     xq16: &[i16],
     xq16_len: usize,
@@ -405,7 +390,7 @@ pub(crate) fn osce_bwe(
     let out_buffer = &mut out_buffer[..out_len];
     bbwenet_process_frames(
         bbwenet,
-        &mut h_osce_bwe.state.bbwenet,
+        &mut h_osce_bwe.state,
         out_buffer,
         in_buffer,
         features,
@@ -416,7 +401,7 @@ pub(crate) fn osce_bwe(
 
     // Scale and delay output
     // Copy delayed samples from previous call
-    xq48[..OSCE_BWE_OUTPUT_DELAY].copy_from_slice(&h_osce_bwe.state.bbwenet.output_buffer);
+    xq48[..OSCE_BWE_OUTPUT_DELAY].copy_from_slice(&h_osce_bwe.state.output_buffer);
 
     // Convert float output to i16 with clipping
     for i in 0..out_len - OSCE_BWE_OUTPUT_DELAY {
@@ -430,6 +415,6 @@ pub(crate) fn osce_bwe(
     for i in 0..OSCE_BWE_OUTPUT_DELAY {
         let tmp = 32768.0f32 * out_buffer[out_len - OSCE_BWE_OUTPUT_DELAY + i];
         let tmp = tmp.clamp(-32767.0, 32767.0);
-        h_osce_bwe.state.bbwenet.output_buffer[i] = tmp.round_ties_even() as i16;
+        h_osce_bwe.state.output_buffer[i] = tmp.round_ties_even() as i16;
     }
 }

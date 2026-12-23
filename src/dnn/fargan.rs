@@ -58,7 +58,7 @@ const SIG_NET_INPUT_SIZE: usize = FARGAN_COND_SIZE + 2 * FARGAN_SUBFRAME_SIZE + 
 ///
 /// Upstream C: dnn/fargan_data.h:FARGAN
 #[derive(Clone, Debug, Default)]
-pub struct FARGAN {
+pub struct Fargan {
     pub cond_net_pembed: LinearLayer,
     pub cond_net_fdense1: LinearLayer,
     pub cond_net_fconv1: LinearLayer,
@@ -84,8 +84,8 @@ pub struct FARGAN {
 /// Initialize FARGAN model from weight arrays.
 ///
 /// Upstream C: dnn/fargan_data.c:init_fargan
-pub(crate) fn init_fargan(arrays: &[WeightArray]) -> Option<FARGAN> {
-    Some(FARGAN {
+pub(crate) fn init_fargan(arrays: &[WeightArray]) -> Option<Fargan> {
+    Some(Fargan {
         cond_net_pembed: linear_init(
             arrays,
             "cond_net_pembed_bias",
@@ -335,8 +335,8 @@ pub(crate) fn init_fargan(arrays: &[WeightArray]) -> Option<FARGAN> {
 ///
 /// Upstream C: dnn/fargan.h:FARGANState
 #[derive(Clone)]
-pub struct FARGANState {
-    pub model: Arc<FARGAN>,
+pub struct FarganState {
+    pub model: Arc<Fargan>,
     pub cont_initialized: bool,
     pub deemph_mem: f32,
     pub pitch_buf: Vec<f32>,
@@ -350,13 +350,13 @@ pub struct FARGANState {
     skip_cat: Vec<f32>,
 }
 
-impl Default for FARGANState {
+impl Default for FarganState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl FARGANState {
+impl FarganState {
     pub fn new() -> Self {
         let mut st = Self {
             model: Arc::default(),
@@ -457,7 +457,7 @@ fn fargan_period(features: &[f32]) -> i32 {
 ///
 /// Upstream C: dnn/fargan.c:compute_fargan_cond
 fn compute_fargan_cond(
-    st: &mut FARGANState,
+    st: &mut FarganState,
     cond: &mut [f32],
     features: &[f32],
     period: i32,
@@ -518,7 +518,7 @@ fn fargan_deemphasis(pcm: &mut [f32], deemph_mem: &mut f32) {
 ///
 /// Upstream C: dnn/fargan.c:run_fargan_subframe
 fn run_fargan_subframe(
-    st: &mut FARGANState,
+    st: &mut FarganState,
     pcm: &mut [f32],
     cond: &[f32],
     period: i32,
@@ -714,7 +714,7 @@ fn run_fargan_subframe(
 /// Initialize FARGAN from continuation context (5 feature frames + PCM).
 ///
 /// Upstream C: dnn/fargan.c:fargan_cont
-pub fn fargan_cont(st: &mut FARGANState, pcm0: &[f32], features0: &[f32], arch: Arch) {
+pub fn fargan_cont(st: &mut FarganState, pcm0: &[f32], features0: &[f32], arch: Arch) {
     let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
     let mut period = 0i32;
 
@@ -760,7 +760,7 @@ pub fn fargan_cont(st: &mut FARGANState, pcm0: &[f32], features0: &[f32], arch: 
 ///
 /// Upstream C: dnn/fargan.c:fargan_synthesize
 pub(crate) fn fargan_synthesize(
-    st: &mut FARGANState,
+    st: &mut FarganState,
     pcm: &mut [f32],
     features: &[f32],
     arch: Arch,
@@ -784,7 +784,7 @@ pub(crate) fn fargan_synthesize(
 /// Synthesize one frame (160 samples) of int16 PCM from features.
 ///
 /// Upstream C: dnn/fargan.c:fargan_synthesize_int
-pub fn fargan_synthesize_int(st: &mut FARGANState, pcm: &mut [i16], features: &[f32], arch: Arch) {
+pub fn fargan_synthesize_int(st: &mut FarganState, pcm: &mut [i16], features: &[f32], arch: Arch) {
     let mut fpcm = [0.0f32; FARGAN_FRAME_SIZE];
     fargan_synthesize(st, &mut fpcm, features, arch);
     for (dst, &x) in pcm[..LPCNET_FRAME_SIZE].iter_mut().zip(&fpcm) {
@@ -832,7 +832,7 @@ mod tests {
     #[cfg(feature = "builtin-weights")]
     #[test]
     fn fargan_synthesizes_from_a_pitch_feature_past_7_5() {
-        let mut st = FARGANState::new();
+        let mut st = FarganState::new();
         let features0: Vec<f32> = (0..5).flat_map(|_| setup_features(8.0)).collect();
         fargan_cont(
             &mut st,
