@@ -41,7 +41,7 @@ use crate::{
             EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
             ec_enc_shrink, ec_enc_uint,
         },
-        mathops::{celt_exp2, celt_log2, celt_maxabs16, celt_sqrt},
+        mathops::{celt_exp2, celt_log2, celt_maxabs16, celt_sqrt, ilog},
         mdct::mdct_forward,
         modes::{OpusCustomMode, opus_custom_mode_create},
         pitch::{
@@ -56,7 +56,6 @@ use crate::{
     enums::Bitrate,
     error::Error,
     opus::{analysis::AnalysisInfo, opus_defines::OPUS_BITRATE_MAX},
-    silk::fixed_point::EC_CLZ0,
 };
 
 ///
@@ -2797,7 +2796,7 @@ pub(crate) fn celt_encode_with_ec<'b>(
     } else {
         ec_enc_bit_logp(enc, 1, 1);
         pitch_index += 1;
-        let octave: i32 = EC_CLZ0 - (pitch_index as u32).leading_zeros() as i32 - 5;
+        let octave: i32 = ilog(pitch_index as u32) - 5;
         ec_enc_uint(enc, octave as u32, 6);
         ec_enc_bits(
             enc,

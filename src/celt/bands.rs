@@ -20,7 +20,7 @@ use crate::{
         entcode::{BITRES, EcCtx, celt_sudiv, celt_udiv, ec_tell_frac},
         entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint, ec_dec_update, ec_decode},
         entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint, ec_encode},
-        mathops::{celt_exp2, celt_rsqrt, celt_rsqrt_norm, celt_sqrt},
+        mathops::{celt_exp2, celt_rsqrt, celt_sqrt, ilog},
         modes::OpusCustomMode,
         pitch::{celt_inner_prod, dual_inner_prod},
         quant_bands::E_MEANS,
@@ -30,7 +30,6 @@ use crate::{
             stereo_itheta,
         },
     },
-    silk::fixed_point::EC_CLZ0,
 };
 
 const EPSILON: f32 = 1e-15f32;
@@ -244,8 +243,8 @@ pub fn bitexact_cos(x: i16) -> i16 {
 /// Upstream C: celt/bands.c:bitexact_log2tan
 #[must_use]
 pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
-    let lc = EC_CLZ0 - (icos as u32).leading_zeros() as i32;
-    let ls = EC_CLZ0 - (isin as u32).leading_zeros() as i32;
+    let lc = ilog(icos as u32);
+    let ls = ilog(isin as u32);
     icos <<= 15 - lc;
     isin <<= 15 - ls;
     (ls - lc) * ((1) << 11)
@@ -518,8 +517,8 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, n: i32, _arch: Arch) {
         y[..n].copy_from_slice(&x[..n]);
         return;
     }
-    let lgain = celt_rsqrt_norm(el);
-    let rgain = celt_rsqrt_norm(er);
+    let lgain = celt_rsqrt(el);
+    let rgain = celt_rsqrt(er);
     for (xv, yv) in x[..n].iter_mut().zip(y[..n].iter_mut()) {
         let l = mid * *xv;
         let r = *yv;

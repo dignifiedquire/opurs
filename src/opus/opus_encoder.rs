@@ -1556,7 +1556,7 @@ fn estimate_dred_bitrate(
 /// Upstream C: src/opus_encoder.c:compute_dred_bitrate
 #[cfg(feature = "dred")]
 fn compute_dred_bitrate(st: &mut Encoder, bitrate_bps: i32, frame_size: i32) -> i32 {
-    use crate::silk::fixed_point::EC_CLZ0;
+    use crate::celt::mathops::ilog;
 
     let bitrate_offset: i32;
     let mut dred_frac: f32;
@@ -1576,9 +1576,7 @@ fn compute_dred_bitrate(st: &mut Encoder, bitrate_bps: i32, frame_size: i32) -> 
     dred_frac =
         dred_frac / (dred_frac + (1.0 - dred_frac) * (frame_size as f32 * 50.0) / st.fs as f32);
     // Approximate fit based on a few experiments.
-    let q0 = 15.min(4.max(
-        51 - 3 * (EC_CLZ0 - (1.max(bitrate_bps - bitrate_offset) as u32).leading_zeros() as i32),
-    ));
+    let q0 = 15.min(4.max(51 - 3 * ilog(1.max(bitrate_bps - bitrate_offset) as u32)));
     let dq = if bitrate_bps - bitrate_offset > 36000 {
         3
     } else {

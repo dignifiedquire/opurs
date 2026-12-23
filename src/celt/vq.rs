@@ -16,7 +16,7 @@ use crate::{
         entcode::celt_udiv,
         entdec::EcDec,
         entenc::EcEnc,
-        mathops::{celt_atan2p_norm, celt_cos_norm, celt_rsqrt_norm, celt_sqrt},
+        mathops::{celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt},
         pitch::celt_inner_prod,
     },
 };
@@ -159,7 +159,7 @@ pub fn exp_rotation(x: &mut [f32], mut len: i32, dir: i32, stride: i32, k: i32, 
 /// Upstream C: celt/vq.c:normalise_residual
 #[inline]
 fn normalise_residual(iy: &[i32], x: &mut [f32], n: i32, ryy: f32, gain: f32) {
-    let g = celt_rsqrt_norm(ryy) * gain;
+    let g = celt_rsqrt(ryy) * gain;
     for i in 0..n as usize {
         x[i] = g * iy[i] as f32;
     }
@@ -765,7 +765,7 @@ pub(crate) fn alg_unquant(
 #[inline]
 pub(crate) fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
     let energy = EPSILON + celt_inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
-    let g = celt_rsqrt_norm(energy) * gain;
+    let g = celt_rsqrt(energy) * gain;
     for xi in x[..n as usize].iter_mut() {
         *xi *= g;
     }

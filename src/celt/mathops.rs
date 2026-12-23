@@ -120,18 +120,20 @@ pub fn celt_sqrt(x: f32) -> f32 {
     f64::from(x).sqrt() as f32
 }
 
+/// Returns the number of bits `x` needs, zero for zero.
+///
+/// Upstream C: celt/ecintrin.h:EC_ILOG
+#[inline]
+#[must_use]
+pub(crate) fn ilog(x: u32) -> i32 {
+    32 - x.leading_zeros() as i32
+}
+
 /// Upstream C: celt/mathops.h:celt_rsqrt
 #[inline]
 #[must_use]
 pub(crate) fn celt_rsqrt(x: f32) -> f32 {
     1.0f32 / celt_sqrt(x)
-}
-
-/// Upstream C: celt/mathops.h:celt_rsqrt_norm
-#[inline]
-#[must_use]
-pub(crate) fn celt_rsqrt_norm(x: f32) -> f32 {
-    celt_rsqrt(x)
 }
 
 ///
