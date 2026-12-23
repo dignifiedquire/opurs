@@ -142,12 +142,6 @@ fn spectrum_len(mode: &OpusCustomMode) -> usize {
     ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
 }
 
-/// Returns `x` unchanged, as upstream's float `SATURATE` does.
-#[inline]
-fn saturate_sig(x: f32) -> f32 {
-    x
-}
-
 #[inline]
 fn should_convert_custom_signalling_header(mode: &OpusCustomMode) -> bool {
     #[cfg(feature = "qext")]
@@ -465,8 +459,8 @@ fn deemphasis_stereo_simple(
         .zip(&ch1[..n])
         .zip(pcm[..2 * n].chunks_exact_mut(2))
     {
-        let tmp0: f32 = saturate_sig(c0 + VERY_SMALL + m0);
-        let tmp1: f32 = saturate_sig(c1 + VERY_SMALL + m1);
+        let tmp0: f32 = c0 + VERY_SMALL + m0;
+        let tmp1: f32 = c1 + VERY_SMALL + m1;
         m0 = coef0 * tmp0;
         m1 = coef0 * tmp1;
         out[0] = tmp0 * (1_f32 / CELT_SIG_SCALE);
@@ -526,7 +520,7 @@ pub fn deemphasis(
             let coef3: f32 = coef.get(3).copied().unwrap_or(0.0);
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + m + VERY_SMALL);
+                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp - coef1 * x[j as usize];
                 scratch[j as usize] = coef3 * tmp;
                 j += 1;
@@ -535,7 +529,7 @@ pub fn deemphasis(
         } else if downsample > 1 {
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + VERY_SMALL + m);
+                let tmp: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp;
                 scratch[j as usize] = tmp;
                 j += 1;
@@ -544,7 +538,7 @@ pub fn deemphasis(
         } else if accum != 0 {
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + m + VERY_SMALL);
+                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp;
                 pcm[(c + j * channels) as usize] += tmp * (1_f32 / CELT_SIG_SCALE);
                 j += 1;
@@ -552,7 +546,7 @@ pub fn deemphasis(
         } else {
             j = 0;
             while j < n_i32 {
-                let tmp_0: f32 = saturate_sig(x[j as usize] + VERY_SMALL + m);
+                let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp_0;
                 pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / CELT_SIG_SCALE);
                 j += 1;
@@ -562,7 +556,7 @@ pub fn deemphasis(
         if downsample > 1 {
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + VERY_SMALL + m);
+                let tmp: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp;
                 scratch[j as usize] = tmp;
                 j += 1;
@@ -571,7 +565,7 @@ pub fn deemphasis(
         } else if accum != 0 {
             j = 0;
             while j < n_i32 {
-                let tmp: f32 = saturate_sig(x[j as usize] + m + VERY_SMALL);
+                let tmp: f32 = x[j as usize] + m + VERY_SMALL;
                 m = coef0 * tmp;
                 pcm[(c + j * channels) as usize] += tmp * (1_f32 / CELT_SIG_SCALE);
                 j += 1;
@@ -579,7 +573,7 @@ pub fn deemphasis(
         } else {
             j = 0;
             while j < n_i32 {
-                let tmp_0: f32 = saturate_sig(x[j as usize] + VERY_SMALL + m);
+                let tmp_0: f32 = x[j as usize] + VERY_SMALL + m;
                 m = coef0 * tmp_0;
                 pcm[(c + j * channels) as usize] = tmp_0 * (1_f32 / CELT_SIG_SCALE);
                 j += 1;
@@ -713,16 +707,6 @@ fn celt_synthesis(
         inverse_mdct(x, out_syn_ch0);
         if coded_channels >= 2 {
             inverse_mdct(&x[n..], out_syn_ch1);
-        }
-    }
-    // Saturate IMDCT output so that we can't overflow in the pitch postfilter
-    // and in deemphasis.
-    for v in &mut out_syn_ch0[..n] {
-        *v = saturate_sig(*v);
-    }
-    if coded_channels >= 2 {
-        for v in &mut out_syn_ch1[..n] {
-            *v = saturate_sig(*v);
         }
     }
 }

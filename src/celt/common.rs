@@ -33,12 +33,6 @@ const GAINS: [[f32; 3]; 3] = [
     [0.799_804_7_f32, 0.100_097_656_f32, 0.0f32],
 ];
 
-/// Returns `x` unchanged, as upstream's float `SATURATE` does.
-#[inline]
-fn saturate_sig(x: f32) -> f32 {
-    x
-}
-
 #[cfg(feature = "qext")]
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -128,8 +122,7 @@ pub fn comb_filter_const_c(
     let mut x1 = x[x_start - t + 1];
     for i in 0..n as usize {
         let x0 = x[x_start + i - t + 2];
-        y[y_start + i] =
-            saturate_sig(x[x_start + i] + g10 * x2 + g11 * (x1 + x3) + g12 * (x0 + x4));
+        y[y_start + i] = x[x_start + i] + g10 * x2 + g11 * (x1 + x3) + g12 * (x0 + x4);
         x4 = x3;
         x3 = x2;
         x2 = x1;
@@ -192,19 +185,17 @@ pub fn comb_filter(
         let iu = i as usize;
         let x0 = x[x_start + iu - t1 as usize + 2];
         let f = window[iu] * window[iu];
-        y[y_start + iu] = saturate_sig(
-            x[x_start + iu]
-                + (1.0f32 - f) * g00 * x[x_start + iu - t0 as usize]
-                + (1.0f32 - f)
-                    * g01
-                    * (x[x_start + iu - t0 as usize + 1] + x[x_start + iu - t0 as usize - 1])
-                + (1.0f32 - f)
-                    * g02
-                    * (x[x_start + iu - t0 as usize + 2] + x[x_start + iu - t0 as usize - 2])
-                + f * g10 * x2
-                + f * g11 * (x1 + x3)
-                + f * g12 * (x0 + x4),
-        );
+        y[y_start + iu] = x[x_start + iu]
+            + (1.0f32 - f) * g00 * x[x_start + iu - t0 as usize]
+            + (1.0f32 - f)
+                * g01
+                * (x[x_start + iu - t0 as usize + 1] + x[x_start + iu - t0 as usize - 1])
+            + (1.0f32 - f)
+                * g02
+                * (x[x_start + iu - t0 as usize + 2] + x[x_start + iu - t0 as usize - 2])
+            + f * g10 * x2
+            + f * g11 * (x1 + x3)
+            + f * g12 * (x0 + x4);
         x4 = x3;
         x3 = x2;
         x2 = x1;
@@ -246,10 +237,6 @@ pub fn comb_filter(
             g12,
         );
     }
-    let tail_start = y_start + i as usize;
-    y[tail_start..y_start + n as usize]
-        .iter_mut()
-        .for_each(|v| *v = saturate_sig(*v));
 }
 
 ///
@@ -304,19 +291,17 @@ pub(crate) fn comb_filter_inplace(
         let x0 = buf[start + i - t1 as usize + 2];
         let f = window[i] * window[i];
         // Since T >= 15, reads at [start + i - T] are always before writes at [start + i]
-        buf[start + i] = saturate_sig(
-            buf[start + i]
-                + (1.0f32 - f) * g00 * buf[start + i - t0 as usize]
-                + (1.0f32 - f)
-                    * g01
-                    * (buf[start + i - t0 as usize + 1] + buf[start + i - t0 as usize - 1])
-                + (1.0f32 - f)
-                    * g02
-                    * (buf[start + i - t0 as usize + 2] + buf[start + i - t0 as usize - 2])
-                + f * g10 * x2
-                + f * g11 * (x1 + x3)
-                + f * g12 * (x0 + x4),
-        );
+        buf[start + i] = buf[start + i]
+            + (1.0f32 - f) * g00 * buf[start + i - t0 as usize]
+            + (1.0f32 - f)
+                * g01
+                * (buf[start + i - t0 as usize + 1] + buf[start + i - t0 as usize - 1])
+            + (1.0f32 - f)
+                * g02
+                * (buf[start + i - t0 as usize + 2] + buf[start + i - t0 as usize - 2])
+            + f * g10 * x2
+            + f * g11 * (x1 + x3)
+            + f * g12 * (x0 + x4);
         x4 = x3;
         x3 = x2;
         x2 = x1;
@@ -353,10 +338,6 @@ pub(crate) fn comb_filter_inplace(
             xv1 = xv0;
         }
     }
-    let tail_start = start + i;
-    buf[tail_start..start + n as usize]
-        .iter_mut()
-        .for_each(|v| *v = saturate_sig(*v));
 }
 
 /// Comb filter for 96 kHz QEXT operation.
