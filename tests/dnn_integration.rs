@@ -7,8 +7,7 @@
 use opurs::internals::{
     Arch, FARGAN_CONT_SAMPLES, FARGAN_FRAME_SIZE, FARGANState, LPCNetEncState, LPCNetPLCState,
     NB_FEATURES, NB_XCORR_FEATURES, PitchDNNState, WeightArray, compiled_weights, compute_pitchdnn,
-    fargan_cont, fargan_synthesize_int, init_pitchdnn, init_plcmodel, lpcnet_encoder_load_model,
-    lpcnet_plc_load_model, write_weights,
+    fargan_cont, fargan_synthesize_int, init_pitchdnn, init_plcmodel, write_weights,
 };
 
 fn get_weights() -> Vec<WeightArray> {
@@ -153,18 +152,18 @@ fn lpcnet_plc_full_load() {
 }
 
 #[test]
-fn lpcnet_plc_init_rejects_partial_weights() {
+fn lpcnet_plc_load_rejects_partial_weights() {
     let mut arrays = get_weights();
     arrays.retain(|w| !w.name.starts_with("dense_if_upsampler_1_"));
 
     let mut plc = LPCNetPLCState::new();
     assert!(
-        !plc.init(&arrays),
-        "LPCNetPLCState init should fail when encoder weights are missing"
+        !plc.load_model(&arrays),
+        "LPCNetPLCState load should fail when encoder weights are missing"
     );
     assert!(
         !plc.loaded,
-        "LPCNetPLCState.loaded should remain false on partial init"
+        "LPCNetPLCState.loaded should remain false on partial load"
     );
 }
 
@@ -177,13 +176,13 @@ fn lpcnet_blob_loaders_match_array_init() {
     assert!(enc_from_arrays.load_model(&arrays));
 
     let mut enc_from_blob = LPCNetEncState::new();
-    assert!(lpcnet_encoder_load_model(&mut enc_from_blob, &blob));
+    assert!(enc_from_blob.load_model_blob(&blob));
 
     let mut plc_from_arrays = LPCNetPLCState::new();
     assert!(plc_from_arrays.load_model(&arrays));
 
     let mut plc_from_blob = LPCNetPLCState::new();
-    assert!(lpcnet_plc_load_model(&mut plc_from_blob, &blob));
+    assert!(plc_from_blob.load_model_blob(&blob));
 
     assert!(plc_from_arrays.loaded);
     assert!(plc_from_blob.loaded);

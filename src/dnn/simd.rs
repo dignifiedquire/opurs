@@ -5,8 +5,8 @@
 //! On aarch64, NEON is always available and selected at compile time.
 //! On other architectures (or with the `simd` feature disabled), falls through to scalar.
 //!
-//! Unlike CELT/SILK (which require bit-exactness), DNN inference is approximate,
-//! so FMA instructions are used freely.
+//! Each kernel matches the C kernel of its tier bit for bit. A fused multiply-add therefore stands
+//! exactly where C has one, and the results of two tiers can differ, as they do in C.
 
 #![allow(
     unsafe_code,
@@ -256,6 +256,10 @@ pub(crate) fn sparse_cgemv8x4(
 /// On x86 with AVX2: broadcasts into __m256, calls tanh8_approx, extracts lane 0.
 /// This matches C's `vec_avx.h:tanh_approx` which uses `_mm256_rcp_ps` (approximate
 /// reciprocal) rather than true division, producing slightly different results.
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 #[inline]
 pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
@@ -280,69 +284,6 @@ pub fn tanh_approx(x: f32, _arch: Arch) -> f32 {
         }
 
         super::vec::tanh_approx(x)
-    }
-}
-
-/// Scalar sigmoid approximation, matching platform-specific behavior.
-///
-/// On aarch64: broadcasts into NEON, calls sigmoid4_approx, extracts lane 0.
-/// On x86 with AVX2: broadcasts into __m256, calls sigmoid8_approx, extracts lane 0.
-#[inline]
-pub(crate) fn sigmoid_approx(x: f32, _arch: Arch) -> f32 {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        // SAFETY: this code compiles only for targets that enable NEON.
-        unsafe { aarch64::sigmoid_approx_neon(x) }
-    }
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
-    {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                return unsafe { x86::sigmoid_approx_avx2(x) };
-            }
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                return unsafe { x86::sigmoid_approx_sse2(x) };
-            }
-        }
-
-        super::vec::sigmoid_approx(x)
-    }
-}
-
-/// Scalar lpcnet_exp, matching platform-specific behavior.
-///
-/// On aarch64: broadcasts into NEON, calls exp4_approx, extracts lane 0.
-/// On x86 with AVX2: broadcasts into __m256, calls exp8_approx, extracts lane 0.
-#[inline]
-pub(crate) fn lpcnet_exp(x: f32, _arch: Arch) -> f32 {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        // SAFETY: this code compiles only for targets that enable NEON.
-        unsafe { aarch64::lpcnet_exp_neon(x) }
-    }
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
-    {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        {
-            if _arch.has_avx2() {
-                // SAFETY: `_arch.has_avx2()` holds only when runtime detection found AVX2 and FMA, because other
-                // crates cannot construct a SIMD tier of `Arch`.
-                return unsafe { x86::lpcnet_exp_avx2(x) };
-            }
-            // C's SSE4.1 build computes the SSE2 exponential.
-            if has_sse2_kernels(_arch) {
-                // SAFETY: `has_sse2_kernels` holds only when the target enables SSE2 or runtime detection
-                // found it, because other crates cannot construct a SIMD tier of `Arch`.
-                return unsafe { x86::lpcnet_exp_sse2(x) };
-            }
-        }
-
-        super::vec::lpcnet_exp(x)
     }
 }
 

@@ -161,15 +161,6 @@ pub(super) fn tanh_approx_neon(x: f32) -> f32 {
     vgetq_lane_f32(yv, 0)
 }
 
-/// Scalar sigmoid_approx via NEON sigmoid4_approx.
-/// Port of `vec_neon.h:sigmoid_approx` (NEON override).
-#[target_feature(enable = "neon")]
-pub(super) fn sigmoid_approx_neon(x: f32) -> f32 {
-    let xv = vdupq_n_f32(x);
-    let yv = sigmoid4_approx(xv);
-    vgetq_lane_f32(yv, 0)
-}
-
 // =========================================================================
 // Batch activation functions
 // =========================================================================

@@ -19,7 +19,6 @@ pub(crate) const ADACONV_MAX_OVERLAP_SIZE: usize = 120;
 pub const ADACOMB_MAX_LAG: usize = 300;
 pub const ADACOMB_MAX_KERNEL_SIZE: usize = 16;
 pub const ADACOMB_MAX_FRAME_SIZE: usize = 80;
-pub(crate) const ADACOMB_MAX_OVERLAP_SIZE: usize = 40;
 
 pub(crate) const ADASHAPE_MAX_INPUT_DIM: usize = 512;
 pub(crate) const ADASHAPE_MAX_FRAME_SIZE: usize = 240;
@@ -32,7 +31,6 @@ pub struct AdaConvState {
     pub history: [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
     pub last_kernel:
         [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS],
-    pub last_gain: f32,
 }
 
 impl AdaConvState {
@@ -42,7 +40,6 @@ impl AdaConvState {
         last_kernel: [0.0; ADACONV_MAX_KERNEL_SIZE
             * ADACONV_MAX_INPUT_CHANNELS
             * ADACONV_MAX_OUTPUT_CHANNELS],
-        last_gain: 0.0,
     };
 }
 

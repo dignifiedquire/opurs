@@ -19,7 +19,7 @@ use crate::{
         entdec::{EcDec, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode},
         laplace::ec_laplace_decode_p0,
     },
-    dnn::weights::load_weights,
+    dnn::nnet::parse_weights,
     error::{Error, Result},
 };
 
@@ -147,7 +147,7 @@ impl DredDecoder {
     ///
     /// Upstream C: src/opus_decoder.c:dred_decoder_load_model
     pub fn set_dnn_blob(&mut self, blob: &[u8]) -> Result<()> {
-        let arrays = load_weights(blob).ok_or(Error::BadArg)?;
+        let arrays = parse_weights(blob).ok_or(Error::BadArg)?;
         let model = init_rdovaedec(&arrays).ok_or(Error::BadArg)?;
         self.model = Arc::new(model);
         self.loaded = true;

@@ -266,17 +266,6 @@ fn lpc_from_bands(lpc: &mut [f32], ex: &[f32]) -> f32 {
     lpcn_lpc(lpc, &mut rc, &ac, LPC_ORDER)
 }
 
-/// Apply LPC weighting (bandwidth expansion).
-///
-/// Upstream C: dnn/freq.c:lpc_weighting
-pub(crate) fn lpc_weighting(lpc: &mut [f32], gamma: f32) {
-    let mut gamma_i = gamma;
-    for lpc_i in lpc.iter_mut().take(LPC_ORDER) {
-        *lpc_i *= gamma_i;
-        gamma_i *= gamma;
-    }
-}
-
 /// Compute LPC from cepstral coefficients.
 ///
 /// Upstream C: dnn/freq.c:lpc_from_cepstrum

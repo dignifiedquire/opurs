@@ -7,11 +7,6 @@
 
 use crate::arch::Arch;
 
-/// Scale factor for int8 quantized weights: `128.0 * 127.0`
-pub(crate) const SCALE: f32 = 128.0 * 127.0;
-/// Inverse scale factor: `1.0 / (128.0 * 127.0)`
-pub(crate) const SCALE_1: f32 = 1.0 / 128.0 / 127.0;
-
 pub(crate) const MAX_INPUTS: usize = 2048;
 
 /// The most input columns the int8 kernels accept.
@@ -119,6 +114,7 @@ fn quantize_to_i8(x: f32) -> i8 {
 
 /// Quantizes an input as `vec_avx.h` does without AVX2: `127+(int)floor(.5+127*x)`, with
 /// `127*x` in float and the sum wrapped into an `unsigned char`.
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 #[inline]
 pub(super) fn quantize_to_u8(x: f32) -> u8 {
     127i32.wrapping_add(x86_f64_to_i32((0.5f64 + f64::from(127.0f32 * x)).floor())) as u8
@@ -184,6 +180,10 @@ pub(crate) fn sigmoid_approx(x: f32) -> f32 {
 /// Batch softmax (unnormalized exp) — scalar implementation.
 ///
 /// Upstream C: dnn/vec.h:softmax
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     for i in 0..n {
@@ -194,6 +194,10 @@ pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
 /// Batch tanh approximation — scalar implementation.
 ///
 /// Upstream C: dnn/vec.h:vec_tanh
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn vec_tanh_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     for i in 0..n {
@@ -204,6 +208,10 @@ pub fn vec_tanh_scalar(y: &mut [f32], x: &[f32]) {
 /// Batch sigmoid approximation — scalar implementation.
 ///
 /// Upstream C: dnn/vec.h:vec_sigmoid
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn vec_sigmoid_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
     for i in 0..n {
@@ -383,6 +391,10 @@ pub fn sparse_cgemv8x4(
 /// `out` has `rows` elements, `x` has `cols` elements.
 ///
 /// Upstream C: dnn/vec.h:sgemv
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn sgemv_scalar(
     out: &mut [f32],
     weights: &[f32],
@@ -431,6 +443,10 @@ pub fn sgemv_scalar(
 /// `w` contains the 8x4 weight blocks packed sequentially.
 ///
 /// Upstream C: dnn/vec.h:sparse_sgemv8x4
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
     out[..rows].fill(0.0);
     let mut w_pos = 0;
@@ -463,6 +479,10 @@ pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usi
 /// weights, then scaled per-output by `scale[i]`.
 ///
 /// Upstream C: dnn/vec.h:cgemv8x4 (non-USE_SU_BIAS path)
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn cgemv8x4_scalar(
     out: &mut [f32],
     w: &[i8],
@@ -504,6 +524,7 @@ pub fn cgemv8x4_scalar(
 /// matching x86 `USE_SU_BIAS` behavior in upstream C (`vec_avx.h` and `vec.h`).
 ///
 /// Upstream C: dnn/vec.h:cgemv8x4 (USE_SU_BIAS path)
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 pub(crate) fn cgemv8x4_scalar_su(
     out: &mut [f32],
     w: &[i8],
@@ -543,6 +564,10 @@ pub(crate) fn cgemv8x4_scalar_su(
 /// Same quantization as `cgemv8x4` but with sparse block indices.
 ///
 /// Upstream C: dnn/vec.h:sparse_cgemv8x4 (non-USE_SU_BIAS path)
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "used through `internals`")
+)]
 pub fn sparse_cgemv8x4_scalar(
     out: &mut [f32],
     w: &[i8],
@@ -590,6 +615,7 @@ pub fn sparse_cgemv8x4_scalar(
 /// matching x86 `USE_SU_BIAS` behavior in upstream C.
 ///
 /// Upstream C: dnn/vec.h:sparse_cgemv8x4 (USE_SU_BIAS path)
+#[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 pub(crate) fn sparse_cgemv8x4_scalar_su(
     out: &mut [f32],
     w: &[i8],

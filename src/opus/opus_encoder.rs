@@ -11,8 +11,7 @@ use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "dred")]
 use crate::dnn::{
     dred::encoder::{DREDEnc, dred_compute_latents},
-    nnet::WeightArray,
-    weights::load_weights,
+    nnet::{WeightArray, parse_weights},
 };
 use crate::{
     celt::modes::OpusCustomMode,
@@ -877,7 +876,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
     pub fn set_dnn_blob(&mut self, data: &[u8]) -> Result<(), Error> {
-        let arrays = load_weights(data).ok_or(Error::BadArg)?;
+        let arrays = parse_weights(data).ok_or(Error::BadArg)?;
         self.load_dnn_from_arrays(&arrays)
     }
 

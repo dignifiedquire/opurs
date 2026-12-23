@@ -18,14 +18,12 @@ use crate::{
         mathops::celt_log2,
         pitch::{celt_inner_prod, celt_pitch_xcorr},
     },
-    dnn::weights::load_weights,
 };
 
 // --- Constants ---
 
 // Keep float literals aligned with upstream C constants.
 
-const NB_FEATURES: usize = 20;
 pub(crate) const NB_TOTAL_FEATURES: usize = 36;
 
 const PITCH_FRAME_SIZE: usize = 320;
@@ -180,7 +178,6 @@ pub struct LPCNetEncState {
     lp_mem: [f32; 2],
     pub lpc: Vec<f32>,
     pub features: Vec<f32>,
-    pub burg_cepstrum: Vec<f32>,
 }
 
 impl Default for LPCNetEncState {
@@ -206,7 +203,6 @@ impl LPCNetEncState {
             lp_mem: [0.0; 2],
             lpc: vec![0.0; LPC_ORDER],
             features: vec![0.0; NB_TOTAL_FEATURES],
-            burg_cepstrum: vec![0.0; 2 * NB_BANDS],
         }
     }
 
@@ -233,8 +229,12 @@ impl LPCNetEncState {
     /// Load model from binary weight blob.
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
+    #[cfg_attr(
+        not(feature = "internals"),
+        allow(dead_code, reason = "used through `internals`")
+    )]
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
-        match load_weights(data) {
+        match parse_weights(data) {
             Some(arrays) => self.load_model(&arrays),
             None => false,
         }
@@ -460,26 +460,6 @@ pub(crate) fn compute_frame_features(st: &mut LPCNetEncState, input: &[f32], arc
     st.features[NB_BANDS + 1] = frame_corr - 0.5;
 }
 
-/// Compute features from int16 PCM.
-///
-/// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features
-pub(crate) fn lpcnet_compute_single_frame_features(
-    st: &mut LPCNetEncState,
-    pcm: &[i16],
-    features: &mut [f32],
-    arch: Arch,
-) {
-    let mut x = [0.0f32; FRAME_SIZE];
-    for i in 0..FRAME_SIZE {
-        x[i] = pcm[i] as f32;
-    }
-    // In-place preemphasis: C does preemphasis(x, mem, x, coef, N)
-    let tmp = x;
-    preemphasis(&mut x, &mut st.mem_preemph, &tmp, PREEMPHASIS, FRAME_SIZE);
-    compute_frame_features(st, &x, arch);
-    features[..NB_TOTAL_FEATURES].copy_from_slice(&st.features[..NB_TOTAL_FEATURES]);
-}
-
 /// Compute features from float PCM.
 ///
 /// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features_float
@@ -579,31 +559,6 @@ impl LPCNetPLCState {
         self.enc.init();
     }
 
-    /// Initialize PLC state with compiled-in weights.
-    ///
-    /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_init
-    pub fn init(&mut self, arrays: &[WeightArray]) -> bool {
-        self.fargan = FARGANState::new();
-        self.enc.init();
-        self.loaded = false;
-
-        let Some(model) = init_plcmodel(arrays) else {
-            return false;
-        };
-        self.model = Arc::new(model);
-
-        if !self.enc.load_model(arrays) {
-            return false;
-        }
-        if !self.fargan.init(arrays) {
-            return false;
-        }
-
-        self.loaded = true;
-        self.reset();
-        true
-    }
-
     /// Load model weights.
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
@@ -646,31 +601,22 @@ impl LPCNetPLCState {
     /// Load model from binary weight blob.
     ///
     /// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
+    #[cfg_attr(
+        not(feature = "internals"),
+        allow(dead_code, reason = "used through `internals`")
+    )]
     pub fn load_model_blob(&mut self, data: &[u8]) -> bool {
-        match load_weights(data) {
+        match parse_weights(data) {
             Some(arrays) => self.load_model(&arrays),
             None => false,
         }
     }
 }
 
-/// Load LPCNet encoder model from binary weight blob.
-///
-/// Upstream C: dnn/lpcnet.h:lpcnet_encoder_load_model
-pub fn lpcnet_encoder_load_model(st: &mut LPCNetEncState, data: &[u8]) -> bool {
-    st.load_model_blob(data)
-}
-
-/// Load LPCNet PLC model from binary weight blob.
-///
-/// Upstream C: dnn/lpcnet.h:lpcnet_plc_load_model
-pub fn lpcnet_plc_load_model(st: &mut LPCNetPLCState, data: &[u8]) -> bool {
-    st.load_model_blob(data)
-}
-
 /// Add FEC features to the PLC state.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_add
+#[cfg(feature = "dred")]
 pub(crate) fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32]>) {
     match features {
         None => {
@@ -691,6 +637,7 @@ pub(crate) fn lpcnet_plc_fec_add(st: &mut LPCNetPLCState, features: Option<&[f32
 /// Clear FEC buffer.
 ///
 /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_fec_clear
+#[cfg(feature = "dred")]
 pub(crate) fn lpcnet_plc_fec_clear(st: &mut LPCNetPLCState) {
     st.fec_read_pos = 0;
     st.fec_fill_pos = 0;
@@ -759,13 +706,6 @@ fn get_fec_or_pred(st: &mut LPCNetPLCState, out: &mut [f32], arch: Arch) -> bool
 fn queue_features(cont_features: &mut [f32], features: &[f32]) {
     cont_features.copy_within(NB_FEATURES.., 0);
     cont_features[(CONT_VECTORS - 1) * NB_FEATURES..].copy_from_slice(&features[..NB_FEATURES]);
-}
-
-/// Reset PLC state (preserving model weights).
-///
-/// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_reset
-pub(crate) fn lpcnet_plc_reset(st: &mut LPCNetPLCState) {
-    st.reset();
 }
 
 /// Update PLC state with a good (received) frame.

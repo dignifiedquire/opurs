@@ -80,11 +80,7 @@ mod silk;
 mod test_rng;
 
 #[cfg(feature = "deep-plc")]
-#[allow(
-    dead_code,
-    clippy::upper_case_acronyms,
-    reason = "each DNN feature uses a part of these modules, and the types mirror C's"
-)]
+#[allow(clippy::upper_case_acronyms, reason = "the types mirror C's")]
 mod dnn;
 
 #[cfg_attr(

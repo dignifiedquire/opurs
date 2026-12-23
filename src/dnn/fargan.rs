@@ -8,10 +8,9 @@
 use std::sync::Arc;
 
 use super::{
-    freq::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS},
+    freq::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS, NB_FEATURES},
     nnet::*,
     pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD},
-    weights::load_weights,
 };
 use crate::arch::Arch;
 #[cfg(feature = "builtin-weights")]
@@ -50,7 +49,6 @@ pub const FARGAN_FRAME_SIZE: usize = FARGAN_NB_SUBFRAMES * FARGAN_SUBFRAME_SIZE;
 const FARGAN_COND_SIZE: usize = COND_NET_FDENSE2_OUT_SIZE / FARGAN_NB_SUBFRAMES;
 const FARGAN_DEEMPHASIS: f32 = 0.85;
 
-const NB_FEATURES: usize = 20;
 const SIG_NET_INPUT_SIZE: usize = FARGAN_COND_SIZE + 2 * FARGAN_SUBFRAME_SIZE + 4;
 
 // --- Model ---
@@ -372,7 +370,7 @@ impl FARGANState {
             last_period: 0,
             skip_cat: vec![0.0; SIG_NET_SKIP_CAT_SIZE],
         };
-        let _ = fargan_init(&mut st);
+        let _ = st.init_state();
         st
     }
 
@@ -414,8 +412,15 @@ impl FARGANState {
     /// Initialize from a serialized DNN weight blob in one call.
     ///
     /// Upstream C: dnn/fargan.c:fargan_load_model
+    #[cfg_attr(
+        not(feature = "internals"),
+        allow(dead_code, reason = "used through `internals`")
+    )]
     pub fn load_model(&mut self, data: &[u8]) -> bool {
-        fargan_load_model(self, data)
+        let Some(arrays) = parse_weights(data) else {
+            return false;
+        };
+        self.init(&arrays)
     }
 
     /// Reset state without reloading model.
@@ -430,23 +435,6 @@ impl FARGANState {
         self.gru3_state.fill(0.0);
         self.last_period = 0;
     }
-}
-
-/// Initialize FARGAN state, loading built-in weights when that feature is enabled.
-///
-/// Upstream C: dnn/fargan.c:fargan_init
-pub(crate) fn fargan_init(st: &mut FARGANState) -> bool {
-    st.init_state()
-}
-
-/// One-shot FARGAN model loading from a serialized weight blob.
-///
-/// Upstream C: dnn/fargan.c:fargan_load_model
-pub(crate) fn fargan_load_model(st: &mut FARGANState, data: &[u8]) -> bool {
-    let Some(arrays) = load_weights(data) else {
-        return false;
-    };
-    st.init(&arrays)
 }
 
 // --- Conditioning network ---
