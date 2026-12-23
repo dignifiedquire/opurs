@@ -11,6 +11,7 @@ use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 /// (_i.e. the element at `buf32[buf32.len()-1]` is `buf32[pos]`).
 /// Upstream c: silk/nsq.h:silk_noise_shape_quantizer_short_prediction_c
 #[inline(always)]
+#[must_use]
 pub fn silk_noise_shape_quantizer_short_prediction_c(
     buf32: &[i32],
     coef16: &[i16],
@@ -84,6 +85,7 @@ pub fn silk_nsq_noise_shape_feedback_loop_c(
 /// Dispatch wrapper for short prediction — routes to SIMD when available.
 #[cfg(feature = "simd")]
 #[inline(always)]
+#[must_use]
 pub fn silk_noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
@@ -96,6 +98,7 @@ pub fn silk_noise_shape_quantizer_short_prediction(
 /// Dispatch wrapper for short prediction (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
+#[must_use]
 pub fn silk_noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],

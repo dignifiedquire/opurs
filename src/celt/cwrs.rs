@@ -383,11 +383,13 @@ fn pvq_u_fallback(n: u32, k: u32) -> u32 {
 
 /// Upstream C: celt/cwrs.c:CELT_PVQ_V (macro)
 #[inline]
+#[must_use]
 pub fn pvq_v(n: u32, k: u32) -> u32 {
     pvq_u(n, k) + pvq_u(n, k + 1)
 }
 
 /// Upstream C: celt/cwrs.c:icwrs
+#[must_use]
 pub fn icwrs(n: usize, y: &[i32]) -> u32 {
     debug_assert!(n >= 2);
     let (y, last) = y[..n].split_at(n - 1);

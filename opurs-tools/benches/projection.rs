@@ -359,7 +359,10 @@ fn bench_projection_matrix_apply(c: &mut Criterion) {
                 &demixing_matrix,
             )
             .expect("mapping matrix from bytes");
-            let input = gen_pcm(streams + coupled_streams, frame_size, 1);
+            let input: Vec<f32> = gen_pcm(streams + coupled_streams, frame_size, 1)
+                .into_iter()
+                .map(|sample| f32::from(sample) / 32768.0)
+                .collect();
             let id = format!("{channels}ch_{frame_label}");
 
             group.bench_function(BenchmarkId::from_parameter(id), |b| {
@@ -367,7 +370,7 @@ fn bench_projection_matrix_apply(c: &mut Criterion) {
                     let mut output = vec![0i16; frame_size * channels as usize];
                     for input_row in 0..input_channels {
                         matrix
-                            .multiply_channel_out_short_i16(
+                            .multiply_channel_out_short(
                                 &input[input_row..],
                                 input_row,
                                 input_channels,

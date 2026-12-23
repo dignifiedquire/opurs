@@ -7,6 +7,7 @@
 /// Upstream C: `src/mlp.c:tansig_approx`
 #[inline]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
+#[must_use]
 pub(super) fn tansig_approx(x: f32) -> f32 {
     const N0: f32 = 952.528_015_14;
     const N1: f32 = 96.392_356_87;
@@ -25,6 +26,7 @@ pub(super) fn tansig_approx(x: f32) -> f32 {
 
 /// Upstream C: `src/mlp.c:sigmoid_approx`
 #[inline]
+#[must_use]
 pub(super) fn sigmoid_approx(x: f32) -> f32 {
     0.5 + 0.5 * tansig_approx(0.5 * x)
 }

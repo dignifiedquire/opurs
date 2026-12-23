@@ -255,6 +255,7 @@ pub(crate) fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len
 /// SSE implementation of `inner_prods`.
 /// Port of `celt/x86/pitch_sse.c:celt_inner_prod_sse` and `dual_inner_prod_sse`.
 #[target_feature(enable = "sse")]
+#[must_use]
 pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
     let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
     let mut sums = [_mm_setzero_ps(); N];

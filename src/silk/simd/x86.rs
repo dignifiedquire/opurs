@@ -90,6 +90,7 @@ fn read_i32_i16(v: &[i16], i: usize) -> i32 {
 /// SSE4.1 implementation of `silk_noise_shape_quantizer_short_prediction`.
 /// Port of `silk/x86/NSQ_sse4_1.c`.
 #[target_feature(enable = "sse4.1")]
+#[must_use]
 pub(crate) fn silk_noise_shape_quantizer_short_prediction_sse4_1(
     buf32: &[i32],
     coef16: &[i16],
@@ -193,6 +194,7 @@ pub(crate) fn silk_noise_shape_quantizer_short_prediction_sse4_1(
 /// Computes sum of (X[_i] >> 3)^2 for _i in 0..len.
 /// Port of `silk/x86/VAD_sse4_1.c` inner loop (uses only SSE2 instructions).
 #[target_feature(enable = "sse2")]
+#[must_use]
 pub(crate) fn silk_vad_energy_sse2(x: &[i16]) -> i32 {
     let mut acc = _mm_setzero_si128();
     let (body, tail) = x.split_at(x.len() & !7);
@@ -314,6 +316,7 @@ pub(crate) fn silk_nsq_del_dec_sse4_1(
 /// f32→f64 inner product using dual 256-bit accumulators with fused multiply-add.
 /// Port of `silk/float/x86/inner_product_FLP_avx2.c`.
 #[target_feature(enable = "avx2", enable = "fma")]
+#[must_use]
 pub(crate) fn silk_inner_product_flp_avx2(data1: &[f32], data2: &[f32]) -> f64 {
     let n = data1.len().min(data2.len());
     let mut d1 = data1[..n].chunks_exact(8);

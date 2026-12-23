@@ -1168,12 +1168,14 @@ fn gain_fade(
 
 /// Upstream C: celt/celt.h:bits_to_bitrate
 #[inline]
+#[must_use]
 pub(crate) fn bits_to_bitrate(bits: i32, fs: i32, frame_size: i32) -> i32 {
     bits * (6 * fs / frame_size) / 6
 }
 
 /// Upstream C: celt/celt.h:bitrate_to_bits
 #[inline]
+#[must_use]
 pub(crate) fn bitrate_to_bits(bitrate: i32, fs: i32, frame_size: i32) -> i32 {
     bitrate * 6 / (6 * fs / frame_size)
 }
@@ -1468,6 +1470,7 @@ fn compute_equiv_rate(
     equiv
 }
 /// Upstream C: src/analysis.c:is_digital_silence
+#[must_use]
 pub(crate) fn is_digital_silence(
     pcm: &[f32],
     frame_size: i32,

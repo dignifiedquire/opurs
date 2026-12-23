@@ -25,6 +25,7 @@ pub(crate) mod aarch64;
 /// SIMD-accelerated short-term prediction for noise shaping quantizer.
 /// Dispatches to NEON on aarch64, SSE4.1 on x86, with scalar fallback.
 #[inline(always)]
+#[must_use]
 pub(crate) fn silk_noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
@@ -58,6 +59,7 @@ pub(crate) fn silk_noise_shape_quantizer_short_prediction(
 ///
 /// Upstream only overrides this path on x86 AVX2.
 #[inline]
+#[must_use]
 pub(crate) fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_avx2() {
@@ -73,6 +75,7 @@ pub(crate) fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -
 /// SIMD-accelerated VAD energy accumulation: sum of (X\[_i\] >> 3)^2.
 /// Dispatches to SSE2 on x86, with scalar fallback.
 #[inline]
+#[must_use]
 pub fn silk_vad_energy(x: &[i16], arch: Arch) -> i32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {
@@ -102,6 +105,7 @@ pub(crate) fn silk_vad_get_sa_q8(
 }
 
 /// Scalar implementation of VAD energy accumulation.
+#[must_use]
 pub fn silk_vad_energy_scalar(x: &[i16]) -> i32 {
     let mut sum: i32 = 0;
     for &sample in x {
@@ -196,6 +200,7 @@ pub fn silk_vq_wmat_ec(
 /// SIMD-accelerated LPC inverse prediction gain.
 /// Dispatches to NEON on aarch64, with scalar fallback.
 #[inline]
+#[must_use]
 pub fn silk_lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
     #[cfg(target_arch = "aarch64")]
     if arch.has_neon() {
@@ -210,6 +215,7 @@ pub fn silk_lpc_inverse_pred_gain(a_q12: &[i16], arch: Arch) -> i32 {
 
 /// Returns true if the SSE4.1 nsq quantizer should be used.
 #[inline]
+#[must_use]
 pub(crate) fn use_nsq_sse4_1(arch: Arch) -> bool {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -454,6 +460,7 @@ pub(crate) fn silk_nsq_del_dec_scale_states_sse4_1(
 /// Returns true if the AVX2 nsq del_dec path should be used.
 /// Requires AVX2 and n_states_delayed_decision == 3 or 4.
 #[inline]
+#[must_use]
 pub(crate) fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
@@ -584,6 +591,7 @@ pub(crate) fn silk_noise_shape_quantizer_del_dec_sse4_1(
 /// Returns true if the aarch64 NEON nsq del_dec path should be used.
 /// Requires NEON and n_states_delayed_decision == 3 or 4.
 #[inline]
+#[must_use]
 pub(crate) fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
     #[cfg(target_arch = "aarch64")]
     {

@@ -59,6 +59,7 @@ pub struct EcCtxSaved {
 }
 
 impl EcCtx<'_> {
+    #[must_use]
     pub fn save(&self) -> EcCtxSaved {
         EcCtxSaved {
             storage: self.storage,
@@ -102,29 +103,34 @@ pub(crate) const BITRES: i32 = 3;
 
 /// Upstream C: celt/entcode.h:ec_get_error (macro in C)
 #[inline]
+#[must_use]
 pub(crate) fn ec_get_error(this: &EcCtx<'_>) -> i32 {
     this.error
 }
 
 /// Upstream C: celt/entcode.h:ec_tell (macro in C)
 #[inline]
+#[must_use]
 pub fn ec_tell(this: &EcCtx<'_>) -> i32 {
     this.nbits_total - (EC_CLZ0 - this.rng.leading_zeros() as i32)
 }
 
 /// Upstream C: celt/entcode.h:celt_udiv
 #[inline]
+#[must_use]
 pub(crate) fn celt_udiv(n: u32, d: u32) -> u32 {
     n.wrapping_div(d)
 }
 
 /// Upstream C: celt/entcode.h:celt_sudiv
 #[inline]
+#[must_use]
 pub(crate) fn celt_sudiv(n: i32, d: i32) -> i32 {
     n / d
 }
 
 /// Upstream C: celt/entcode.c:ec_tell_frac
+#[must_use]
 pub fn ec_tell_frac(this: &EcCtx<'_>) -> u32 {
     const CORRECTION: [u32; 8] = [35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535];
 

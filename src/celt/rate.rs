@@ -34,6 +34,7 @@ const LOG2_FRAC_TABLE: [u8; 24] = [
 
 /// Upstream C: celt/rate.h:get_pulses
 #[inline]
+#[must_use]
 pub fn get_pulses(i: i32) -> i32 {
     if i < 8 {
         i
@@ -44,6 +45,7 @@ pub fn get_pulses(i: i32) -> i32 {
 
 /// Upstream C: celt/rate.h:bits2pulses
 #[inline]
+#[must_use]
 pub fn bits2pulses(m: &OpusCustomMode, band: i32, lm: i32, bits: i32) -> i32 {
     let offset = m.cache.index[((lm + 1) * m.nb_ebands as i32 + band) as usize] as usize;
     let midpoints = &m.cache.midpoints[offset..][..PULSE_SEARCH_LEN];
@@ -62,6 +64,7 @@ pub fn bits2pulses(m: &OpusCustomMode, band: i32, lm: i32, bits: i32) -> i32 {
 
 /// Upstream C: celt/rate.h:pulses2bits
 #[inline]
+#[must_use]
 pub fn pulses2bits(m: &OpusCustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
     lm += 1;
     let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;

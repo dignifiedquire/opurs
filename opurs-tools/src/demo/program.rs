@@ -10,12 +10,12 @@ use libopus_sys::{
     OPUS_FRAMESIZE_40_MS, OPUS_FRAMESIZE_60_MS, OPUS_FRAMESIZE_80_MS, OPUS_FRAMESIZE_100_MS,
     OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED,
 };
-use opurs::{Application, internals::opus_strerror};
+use opurs::Application;
 
 use super::{
     Bandwidth, Channels, Complexity, FrameSize, SampleRate,
     backend::{OpusBackend, OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend},
-    error::Error,
+    error::{Error, opus_strerror},
     random::{RAND_MAX, Random},
 };
 
@@ -209,7 +209,7 @@ impl ModeTest {
 }
 
 /// Encoder settings of a run.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct EncoderSettings {
     pub application: Application,
     pub bitrate: i32,
@@ -246,7 +246,7 @@ pub struct DecoderSettings {
 }
 
 /// The coding a run does, with its settings.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Operation {
     /// Encodes PCM and decodes the packets again, upstream's default.
     EncodeDecode(EncoderSettings, DecoderSettings),

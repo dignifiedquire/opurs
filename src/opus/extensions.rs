@@ -33,14 +33,9 @@ pub struct OpusExtensionData<D = Vec<u8>> {
 /// The count ends at the first malformed extension.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(feature = "internals")]
 pub fn opus_packet_extensions_count(data: &[u8], nb_frames: i32) -> Result<i32, Error> {
     let mut iter = OpusExtensionIterator::new(data, nb_frames);
-    iter.set_frame_max(nb_frames);
-    iter.reset();
     let mut count = 0;
     while let Ok(Some(_)) = iter.next() {
         count += 1;
@@ -55,10 +50,7 @@ pub fn opus_packet_extensions_count(data: &[u8], nb_frames: i32) -> Result<i32, 
 /// extension.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count_ext
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(feature = "internals")]
 pub fn opus_packet_extensions_count_ext(
     data: &[u8],
     nb_frame_exts: &mut [i32],
@@ -86,10 +78,7 @@ pub fn opus_packet_extensions_count_ext(
 /// extensions, this is not always frame order.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_parse
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(feature = "internals")]
 pub fn opus_packet_extensions_parse(
     data: &[u8],
     max_extensions: i32,
@@ -119,10 +108,7 @@ pub fn opus_packet_extensions_parse(
 /// Like the C API, this excludes padding/separator/repeat-indicator entries.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_parse_ext
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(feature = "internals")]
 pub fn opus_packet_extensions_parse_ext(
     data: &[u8],
     max_extensions: i32,
@@ -177,10 +163,7 @@ pub fn opus_packet_extensions_parse_ext(
 /// Returns the number of bytes written, or a negative error code.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
+#[cfg(feature = "internals")]
 pub fn opus_packet_extensions_generate(
     output: &mut [u8],
     extensions: &[OpusExtensionData],
@@ -455,7 +438,7 @@ pub(crate) fn generate_extensions_internal<D: AsRef<[u8]>>(
 ///
 /// Like `OpusExtensionData` but borrows the payload instead of copying it.
 /// Upstream C: src/opus_private.h:opus_extension_data
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct ExtensionRef {
     pub id: i32,
     pub frame: i32,
@@ -589,6 +572,7 @@ impl<'a> OpusExtensionIterator<'a> {
     /// Create a new extension iterator over the given padding data.
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_init
+    #[must_use]
     pub(crate) fn new(data: &'a [u8], nb_frames: i32) -> Self {
         debug_assert!((0..=48).contains(&nb_frames));
         let len = data.len() as i32;
@@ -608,34 +592,6 @@ impl<'a> OpusExtensionIterator<'a> {
             repeat_l: 0,
             repeat_len: 0,
         }
-    }
-
-    /// Reset iterator state to the first extension.
-    ///
-    /// Upstream C: src/extensions.c:opus_extension_iterator_reset
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub(crate) fn reset(&mut self) {
-        self.repeat_pos = 0;
-        self.curr_pos = 0;
-        self.last_long_pos = None;
-        self.curr_len = self.data.len() as i32;
-        self.repeat_frame = 0;
-        self.curr_frame = 0;
-        self.trailing_short_len = 0;
-    }
-
-    /// Set an exclusive maximum frame index to return extensions for.
-    ///
-    /// Upstream C: src/extensions.c:opus_extension_iterator_set_frame_max
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub(crate) fn set_frame_max(&mut self, frame_max: i32) {
-        self.frame_max = frame_max;
     }
 
     /// Return the next repeated extension, or 0 if repeat is finished,

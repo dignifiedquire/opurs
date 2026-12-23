@@ -4,6 +4,7 @@
 
 use core::ffi::c_void;
 #[inline]
+#[must_use]
 pub(crate) fn align(i: i32) -> i32 {
     #[repr(C)]
     union OpusAlign {

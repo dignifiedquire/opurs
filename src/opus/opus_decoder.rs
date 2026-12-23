@@ -71,6 +71,7 @@ pub enum Input<'a> {
 
 impl<'a> Input<'a> {
     /// Returns the packet bytes, and the part of the packet to decode.
+    #[must_use]
     pub(crate) fn into_parts(self) -> (&'a [u8], PacketPart) {
         match self {
             Input::Packet(data) => (data, PacketPart::Audio),

@@ -2,9 +2,7 @@
 mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
-#[cfg(feature = "simd")]
-use opurs::internals::op_pvq_search;
-use opurs::internals::{celt_inner_prod, op_pvq_search_c, opus_select_arch};
+use opurs::internals::{Arch, celt_inner_prod, op_pvq_search, opus_select_arch};
 use test_rng::TestRng;
 
 fn generate_f32_signal(len: usize, seed: u32) -> Vec<f32> {
@@ -39,10 +37,9 @@ fn bench_op_pvq_search(c: &mut Criterion) {
             b.iter(|| {
                 let mut x = generate_f32_signal(n, 42);
                 let mut iy = vec![0i32; n];
-                black_box(op_pvq_search_c(&mut x, &mut iy, k, n as i32, arch))
+                black_box(op_pvq_search(&mut x, &mut iy, k, n as i32, Arch::Scalar))
             });
         });
-        #[cfg(feature = "simd")]
         group.bench_with_input(
             BenchmarkId::new("dispatch", &label),
             &(n, k),

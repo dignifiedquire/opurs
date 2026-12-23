@@ -16,6 +16,7 @@ pub enum Application {
 }
 
 impl Application {
+    #[must_use]
     pub fn into_opus(self) -> i32 {
         match self {
             Self::Voip => OPUS_APPLICATION_VOIP,
@@ -118,6 +119,7 @@ pub enum Bandwidth {
 }
 
 impl Bandwidth {
+    #[must_use]
     pub fn into_opus(self) -> i32 {
         match self {
             Self::Narrowband => OPUS_BANDWIDTH_NARROWBAND,
@@ -159,6 +161,7 @@ pub enum FrameSize {
 }
 
 impl FrameSize {
+    #[must_use]
     pub fn samples_for_rate(self, rate: SampleRate) -> usize {
         let rate: usize = rate.into();
         match self {

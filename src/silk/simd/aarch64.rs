@@ -84,6 +84,7 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
 /// NEON implementation of `silk_noise_shape_quantizer_short_prediction`.
 /// Port of `silk/arm/NSQ_neon.h`.
 #[target_feature(enable = "neon")]
+#[must_use]
 pub(crate) fn silk_noise_shape_quantizer_short_prediction_neon(
     buf32: &[i32],
     coef16: &[i16],
@@ -370,6 +371,7 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; SILK_MAX_ORDER_LPC], order: us
 /// Uses NEON widening shifts for Q12→QA conversion and NEON pairwise adds
 /// for DC response accumulation.
 #[target_feature(enable = "neon")]
+#[must_use]
 pub(crate) fn silk_lpc_inverse_pred_gain_neon(a_q12: &[i16]) -> i32 {
     let order = a_q12.len();
 

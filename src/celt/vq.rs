@@ -32,7 +32,7 @@ pub(crate) const PVQ_SEARCH_SCRATCH_LEN: usize = 3 * PVQ_SCRATCH_LEN;
 /// Dispatch wrapper for `op_pvq_search`.
 #[cfg(feature = "simd")]
 #[inline]
-fn op_pvq_search(
+pub(crate) fn op_pvq_search(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
@@ -46,7 +46,7 @@ fn op_pvq_search(
 /// Dispatch wrapper for `op_pvq_search` (scalar-only build).
 #[cfg(not(feature = "simd"))]
 #[inline]
-fn op_pvq_search(
+pub(crate) fn op_pvq_search(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
@@ -189,16 +189,9 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
 #[inline]
 fn cold_path() {}
 
+/// Searches the pulse vector closest to `x`.
+///
 /// Upstream C: celt/vq.c:op_pvq_search_c
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
-pub fn op_pvq_search_c(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, _arch: Arch) -> f32 {
-    op_pvq_search_c_in(x, iy, k, n, &mut [0.0; PVQ_SEARCH_SCRATCH_LEN])
-}
-
-/// Runs `op_pvq_search_c` in caller-provided scratch.
 pub(crate) fn op_pvq_search_c_in(
     x: &mut [f32],
     iy: &mut [i32],
@@ -783,6 +776,7 @@ pub(crate) fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) 
 /// Callers that need Q14 should right-shift by 16.
 /// Upstream C: celt/vq.c:stereo_itheta
 #[inline(never)]
+#[must_use]
 pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], stereo: i32, n: i32, _arch: Arch) -> i32 {
     let mut emid: f32 = 0.0;
     let mut eside: f32 = 0.0;

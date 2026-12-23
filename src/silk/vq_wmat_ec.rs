@@ -21,7 +21,7 @@ pub struct SilkVqWmatEcParams<'a> {
     pub l: i32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct SilkVqWmatEcResult {
     pub ind: i8,
     pub res_nrg_q15: i32,
@@ -30,6 +30,7 @@ pub struct SilkVqWmatEcResult {
 }
 
 /// Upstream c: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
+#[must_use]
 pub fn silk_vq_wmat_ec_c(params: &SilkVqWmatEcParams<'_>) -> SilkVqWmatEcResult {
     let mut k: i32;
     let mut gain_tmp_q7: i32;

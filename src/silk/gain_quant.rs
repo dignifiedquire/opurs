@@ -133,6 +133,7 @@ pub(crate) fn silk_gains_dequant(
 /// Compute unique identifier of gain indices vector
 /// Upstream c: silk/gain_quant.c:silk_gains_ID
 #[inline]
+#[must_use]
 pub(crate) fn silk_gains_id(ind: &[i8]) -> i32 {
     assert!(ind.len() <= 4);
     let mut gains_id = 0;

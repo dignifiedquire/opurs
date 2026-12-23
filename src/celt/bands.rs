@@ -187,6 +187,7 @@ struct SplitCtx {
 }
 
 /// Upstream C: celt/bands.c:hysteresis_decision
+#[must_use]
 pub(crate) fn hysteresis_decision(
     val: f32,
     thresholds: &[f32],
@@ -212,12 +213,14 @@ pub(crate) fn hysteresis_decision(
 
 /// Upstream C: celt/bands.c:celt_lcg_rand
 #[inline]
+#[must_use]
 pub(crate) fn celt_lcg_rand(seed: u32) -> u32 {
     (1664525_u32).wrapping_mul(seed).wrapping_add(1013904223)
 }
 
 /// Upstream C: celt/bands.c:bitexact_cos
 #[inline]
+#[must_use]
 pub fn bitexact_cos(x: i16) -> i16 {
     let tmp = (4096 + x as i32 * x as i32) >> 13;
     let x2 = tmp as i16;
@@ -235,6 +238,7 @@ pub fn bitexact_cos(x: i16) -> i16 {
 }
 
 /// Upstream C: celt/bands.c:bitexact_log2tan
+#[must_use]
 pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
     let lc = EC_CLZ0 - (icos as u32).leading_zeros() as i32;
     let ls = EC_CLZ0 - (isin as u32).leading_zeros() as i32;

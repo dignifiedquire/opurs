@@ -13,6 +13,7 @@ use crate::silk::simd;
 /// When the `simd` feature is enabled, dispatches to AVX2/NEON on supported platforms.
 /// Upstream c: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(feature = "simd")]
+#[must_use]
 pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     simd::silk_inner_product_flp(data1, data2, arch)
 }
@@ -21,6 +22,7 @@ pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
 /// Inner product of two silk_float arrays, with result as double (scalar-only build).
 /// Upstream c: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(not(feature = "simd"))]
+#[must_use]
 pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], _arch: Arch) -> f64 {
     silk_inner_product_flp_scalar(data1, data2)
 }
@@ -28,6 +30,7 @@ pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], _arch: Arch) -> f64 
 /// Returns the inner product as C's scalar code sums it, four products at a time.
 ///
 /// The encoder's output depends on this order.
+#[must_use]
 pub fn silk_inner_product_flp_scalar(data1: &[f32], data2: &[f32]) -> f64 {
     let len = data1.len().min(data2.len());
     let (blocks1, tail1) = data1[..len].as_chunks::<8>();

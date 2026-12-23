@@ -45,6 +45,7 @@ pub(crate) fn xcorr_kernel(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize,
 /// SIMD-accelerated inner products.
 /// Dispatches to SSE on x86 or NEON on aarch64, with scalar fallback.
 #[inline(always)]
+#[must_use]
 pub(crate) fn inner_prods<const N: usize>(
     pairs: [(&[f32], &[f32]); N],
     n: usize,
@@ -202,28 +203,9 @@ pub(crate) fn celt_float2int16(input: &[f32], output: &mut [i16], arch: Arch) {
     super::float_cast::celt_float2int16_scalar(input, output);
 }
 
-/// SIMD-accelerated PVQ search.
-/// Dispatches to SSE2 on x86, with scalar fallback.
-/// The SSE2 version handles any N by zero-padding arrays to N+3 elements,
-/// matching C which always uses SSE2 at arch >= 2 regardless of alignment.
-#[inline(always)]
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
-pub fn op_pvq_search(x: &mut [f32], iy: &mut [i32], k: i32, n: i32, arch: Arch) -> f32 {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-    if arch.has_sse2() {
-        // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
-        // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::op_pvq_search_sse2(x, iy, k, n) };
-    }
-
-    let _ = arch;
-    super::vq::op_pvq_search_c(x, iy, k, n, arch)
-}
-
-/// Runs `op_pvq_search` in caller-provided scratch.
+/// Runs the PVQ search in caller-provided scratch.
+///
+/// The SSE2 search pads its arrays to `n + 3` values, so it handles every `n`, as C does.
 #[inline(always)]
 pub(crate) fn op_pvq_search_in(
     x: &mut [f32],

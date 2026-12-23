@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/mapping_matrix.c`
 
-#[derive(derive_more::Debug)]
+#[derive(Clone, Copy, derive_more::Debug)]
 pub(crate) struct ProjectionMatrixDef {
     pub rows: i32,
     pub cols: i32,
@@ -440,6 +440,7 @@ pub(crate) const FIFTHOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
     data: &FIFTHOA_DEMIXING_DATA,
 };
 
+#[must_use]
 pub(crate) fn projection_matrices_for_order_plus_one(
     order_plus_one: i32,
 ) -> Option<(&'static ProjectionMatrixDef, &'static ProjectionMatrixDef)> {

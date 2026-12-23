@@ -91,6 +91,7 @@ fn comb_filter_qext_inplace(
     }
 }
 
+#[must_use]
 pub(crate) fn resampling_factor(rate: i32) -> i32 {
     match rate {
         #[cfg(feature = "qext")]
@@ -469,28 +470,6 @@ pub(crate) fn init_caps(m: &OpusCustomMode, cap: &mut [i32], lm: i32, c: i32) {
             * c
             * n)
             >> 2;
-    }
-}
-
-#[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
-)]
-pub fn opus_strerror(error: i32) -> &'static str {
-    const ERROR_STRINGS: [&str; 8] = [
-        "success",
-        "invalid argument",
-        "buffer too small",
-        "internal error",
-        "corrupted stream",
-        "request not implemented",
-        "invalid state",
-        "memory allocation failed",
-    ];
-    if !(-7..=0).contains(&error) {
-        "unknown error"
-    } else {
-        ERROR_STRINGS[-error as usize]
     }
 }
 

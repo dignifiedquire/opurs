@@ -342,6 +342,7 @@ pub(crate) struct silk_encoder_state {
 
 impl silk_encoder_state {
     /// Extract the read-only config fields needed by the NSQ pipeline.
+    #[must_use]
     pub(crate) fn nsq_config(&self) -> NsqConfig {
         NsqConfig {
             nb_subfr: self.nb_subfr,

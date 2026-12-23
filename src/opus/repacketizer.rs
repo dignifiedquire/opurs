@@ -79,6 +79,7 @@ impl Repacketizer {
     }
 
     /// Creates an empty repacketizer with room for `bytes` of queued packets.
+    #[must_use]
     pub(crate) fn with_capacity(bytes: usize) -> Self {
         Self {
             data: Vec::with_capacity(bytes),

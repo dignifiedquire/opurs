@@ -5,9 +5,8 @@ use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_ma
 #[cfg(feature = "simd")]
 use opurs::internals::comb_filter_const;
 use opurs::internals::{
-    celt_inner_prod, celt_inner_prod_scalar, celt_pitch_xcorr, celt_pitch_xcorr_scalar,
-    comb_filter_const_c, dual_inner_prod, dual_inner_prod_scalar, opus_select_arch, xcorr_kernel,
-    xcorr_kernel_scalar,
+    Arch, celt_inner_prod, celt_inner_prod_scalar, celt_pitch_xcorr, celt_pitch_xcorr_scalar,
+    comb_filter_const_c, dual_inner_prod, opus_select_arch, xcorr_kernel, xcorr_kernel_scalar,
 };
 use test_rng::TestRng;
 
@@ -68,7 +67,7 @@ fn bench_dual_inner_prod(c: &mut Criterion) {
         let y01 = generate_signal(n, 123);
         let y02 = generate_signal(n, 456);
         group.bench_with_input(BenchmarkId::new("scalar", n), &n, |b, &n| {
-            b.iter(|| black_box(dual_inner_prod_scalar(&x, &y01, &y02, n)));
+            b.iter(|| black_box(dual_inner_prod(&x, &y01, &y02, n, Arch::Scalar)));
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &n| {
             b.iter(|| black_box(dual_inner_prod(&x, &y01, &y02, n, arch)));

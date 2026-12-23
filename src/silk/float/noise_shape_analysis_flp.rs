@@ -33,6 +33,7 @@ use crate::{
 
 /// Upstream c: silk/float/noise_shape_analysis_FLP.c:warped_gain
 #[inline]
+#[must_use]
 pub(crate) fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
     let mut _i: i32;
     let mut gain: f32;

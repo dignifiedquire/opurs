@@ -221,6 +221,7 @@ fn parse_size(data: &[u8], len: i32, size: &mut i16) -> i32 {
 /// Returns the number of samples per frame.
 ///
 /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+#[must_use]
 pub(crate) fn opus_packet_get_samples_per_frame(data: u8, fs: i32) -> i32 {
     if data & 0x80 != 0 {
         let audiosize = data as i32 >> 3 & 0x3;
@@ -613,6 +614,7 @@ impl<'a> Packet<'a> {
 /// Returns the audio bandwidth the TOC byte `toc` signals.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+#[must_use]
 pub(crate) fn opus_packet_get_bandwidth(toc: u8) -> Bandwidth {
     if toc & 0x80 != 0 {
         match toc >> 5 & 0x3 {
@@ -639,6 +641,7 @@ pub(crate) fn opus_packet_get_bandwidth(toc: u8) -> Bandwidth {
 /// Returns the channel count the TOC byte `toc` signals.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+#[must_use]
 pub(crate) fn opus_packet_get_nb_channels(toc: u8) -> Channels {
     if toc & 0x4 != 0 {
         Channels::Stereo
@@ -650,6 +653,7 @@ pub(crate) fn opus_packet_get_nb_channels(toc: u8) -> Channels {
 /// Returns the codec mode the TOC byte `toc` signals.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+#[must_use]
 pub(crate) fn opus_packet_get_mode(toc: u8) -> Mode {
     if toc & 0x80 != 0 {
         Mode::CeltOnly
@@ -663,6 +667,7 @@ pub(crate) fn opus_packet_get_mode(toc: u8) -> Mode {
 /// Returns the frame count the first two bytes of `packet` signal, or a negative `OPUS_*` code.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
+#[must_use]
 pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
     if packet.is_empty() {
         return Error::BadArg as i32;
@@ -684,6 +689,7 @@ pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
 /// Reads only the first two bytes, and rejects packets longer than 120 ms.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
+#[must_use]
 pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
     let count: i32 = opus_packet_get_nb_frames(packet);
     if count < 0 {

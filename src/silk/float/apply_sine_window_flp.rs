@@ -19,6 +19,7 @@ pub(super) struct SineSlope {
 
 impl SineSlope {
     /// Computes a slope from 0 to 1 for `win_type` 1, and from 1 to 0 for `win_type` 2.
+    #[must_use]
     pub(super) fn new(win_type: i32, length: usize) -> Self {
         debug_assert!(win_type == 1 || win_type == 2);
         debug_assert!(length & 3 == 0);

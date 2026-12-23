@@ -34,6 +34,7 @@ pub struct OpusCustomMode {
 #[cfg(feature = "internals")]
 impl OpusCustomMode {
     #[doc(hidden)]
+    #[must_use]
     pub fn fs(&self) -> i32 {
         self.fs
     }
@@ -55,6 +56,7 @@ pub(crate) const PULSE_SEARCH_LEN: usize = 64;
 /// Returns the midpoints between neighboring costs in the rows of [`PulseCache::bits`].
 ///
 /// Each row starts with its length, as in `bits`. `N` leaves room for a whole search after the last.
+#[must_use]
 pub(crate) const fn compute_midpoints<const N: usize>(bits: &[u8]) -> [u8; N] {
     let mut midpoints = [0; N];
     let mut start = 0;
@@ -131,6 +133,7 @@ pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static Opus
 ///
 /// Upstream C: celt/modes.c:compute_qext_mode
 #[cfg(feature = "qext")]
+#[must_use]
 pub(crate) fn compute_qext_mode(m: &OpusCustomMode) -> OpusCustomMode {
     let mut qext = *m;
     if m.short_mdct_size * 48000 == 120 * m.fs {

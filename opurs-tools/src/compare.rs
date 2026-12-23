@@ -136,7 +136,7 @@ impl Default for CompareParams {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Copy, Debug, thiserror::Error)]
 pub enum CompareError {
     #[error("sampling rate must be 8000, 12000, 16000, 24000, or 48000")]
     SampleRate,
@@ -155,6 +155,7 @@ pub struct CompareResult {
 }
 
 impl CompareResult {
+    #[must_use]
     pub fn is_success(&self) -> bool {
         self.quality >= 0f64
     }

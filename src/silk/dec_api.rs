@@ -80,6 +80,7 @@ pub(crate) struct silk_decoder {
     #[debug(skip)]
     pub osce_bwe_scratch: Vec<f32>,
 }
+#[must_use]
 pub(crate) fn silk_init_decoder() -> silk_decoder {
     silk_decoder {
         channel_state: [silk_decoder_state_new(), silk_decoder_state_new()],

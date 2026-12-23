@@ -112,6 +112,7 @@ fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
 /// ```
 /// Upstream c: silk/LPC_inv_pred_gain.c:silk_LPC_inverse_pred_gain_c
 #[inline]
+#[must_use]
 pub fn silk_lpc_inverse_pred_gain_c(a_q12: &[i16]) -> i32 {
     let mut atmp_qa: [i32; SILK_MAX_ORDER_LPC] = [0; 24];
     let mut dc_resp: i32 = 0;

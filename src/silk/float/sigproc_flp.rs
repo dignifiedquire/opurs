@@ -8,6 +8,7 @@ use crate::{celt::float_cast::float2int, silk::sigproc_fix::silk_sat16};
 
 /// Upstream c: silk/float/SigProc_FLP.h:silk_float2int
 #[inline]
+#[must_use]
 pub(crate) fn silk_float2int(x: f32) -> i32 {
     float2int(x)
 }
@@ -36,12 +37,14 @@ pub(crate) fn silk_short2float_array(out: &mut [f32], input: &[i16]) {
 
 /// Upstream c: silk/float/SigProc_FLP.h:silk_log2
 #[inline]
+#[must_use]
 pub(crate) fn silk_log2(x: f64) -> f32 {
     (LOG2_10 * x.log10()) as f32
 }
 
 /// Upstream c: silk/float/SigProc_FLP.h:silk_sigmoid
 #[inline]
+#[must_use]
 pub(crate) fn silk_sigmoid(x: f32) -> f32 {
     (1.0f64 / (1.0f64 + (-x as f64).exp())) as f32
 }

@@ -20,6 +20,7 @@ pub(crate) fn silk_clz_frac(in_0: i32, lz: &mut i32, frac_q7: &mut i32) {
 ///            < +/- 2.5% for output values > 120
 /// Upstream c: silk/Inlines.h:silk_SQRT_APPROX
 #[inline]
+#[must_use]
 pub(crate) fn silk_sqrt_approx(x: i32) -> i32 {
     let mut y: i32;
     let mut lz: i32 = 0;
@@ -42,6 +43,7 @@ pub(crate) fn silk_sqrt_approx(x: i32) -> i32 {
 /// Divide two int32 values and return result as int32 in a given Q-domain
 /// Upstream c: silk/Inlines.h:silk_DIV32_varQ
 #[inline]
+#[must_use]
 pub(crate) fn silk_div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
     let mut a32_nrm: i32;
 
@@ -87,6 +89,7 @@ pub(crate) fn silk_div32_varq(a32: i32, b32: i32, qres: i32) -> i32 {
 /// returns a good approximation of "(1 << qres) / b32"
 /// Upstream c: silk/Inlines.h:silk_INVERSE32_varQ
 #[inline]
+#[must_use]
 pub(crate) fn silk_inverse32_varq(b32: i32, qres: i32) -> i32 {
     let mut result: i32;
     let b_headrm: i32 = silk_clz32(if b32 > 0 { b32 } else { -b32 }) - 1;
