@@ -1148,7 +1148,6 @@ fn stereo_fade(
     mut g2: f32,
     overlap48: i32,
     frame_size: i32,
-    channels: i32,
     window: &[f32],
     fs: i32,
 ) {
@@ -1162,19 +1161,17 @@ fn stereo_fade(
     while i < overlap {
         let w: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
         let g: f32 = w * g2 + (1.0f32 - w) * g1;
-        let mut diff: f32 =
-            0.5f32 * (buf[(i * channels) as usize] - buf[(i * channels + 1) as usize]);
+        let mut diff: f32 = 0.5f32 * (buf[(i * 2) as usize] - buf[(i * 2 + 1) as usize]);
         diff *= g;
-        buf[(i * channels) as usize] -= diff;
-        buf[(i * channels + 1) as usize] += diff;
+        buf[(i * 2) as usize] -= diff;
+        buf[(i * 2 + 1) as usize] += diff;
         i += 1;
     }
     while i < frame_size {
-        let mut diff_0: f32 =
-            0.5f32 * (buf[(i * channels) as usize] - buf[(i * channels + 1) as usize]);
+        let mut diff_0: f32 = 0.5f32 * (buf[(i * 2) as usize] - buf[(i * 2 + 1) as usize]);
         diff_0 *= g2;
-        buf[(i * channels) as usize] -= diff_0;
-        buf[(i * channels + 1) as usize] += diff_0;
+        buf[(i * 2) as usize] -= diff_0;
+        buf[(i * 2 + 1) as usize] += diff_0;
         i += 1;
     }
 }
@@ -1193,7 +1190,6 @@ fn gain_fade(
     let mut i: i32;
     let inc: i32 = (48000 / fs).max(1);
     let overlap: i32 = overlap48 / inc;
-    let mut c: i32;
     if channels == 1 {
         i = 0;
         while i < overlap {
@@ -1212,17 +1208,8 @@ fn gain_fade(
             i += 1;
         }
     }
-    c = 0;
-    loop {
-        i = overlap;
-        while i < frame_size {
-            buf[(i * channels + c) as usize] *= g2;
-            i += 1;
-        }
-        c += 1;
-        if c >= channels {
-            break;
-        }
+    for x in &mut buf[(overlap * channels) as usize..(frame_size * channels) as usize] {
+        *x *= g2;
     }
 }
 
@@ -3031,7 +3018,6 @@ impl Encoder {
                 g2,
                 celt_mode.overlap as i32,
                 frame_size,
-                self.channels as i32,
                 celt_mode.window,
                 self.fs,
             );
