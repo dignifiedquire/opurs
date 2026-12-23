@@ -1,6 +1,6 @@
 //! Decoding of quantized parameters.
 //!
-//! Upstream c: `silk/decode_parameters.c`
+//! Upstream C: `silk/decode_parameters.c`
 
 use crate::silk::{
     bwexpander::silk_bwexpander,
@@ -22,7 +22,7 @@ use crate::silk::{
 /// ps_dec_ctrl    I/O   Decoder control
 /// cond_coding   I     The type of conditional coding to use
 /// ```
-/// Upstream c: silk/decode_parameters.c:silk_decode_parameters
+/// Upstream C: silk/decode_parameters.c:silk_decode_parameters
 #[inline]
 pub(crate) fn silk_decode_parameters(
     ps_dec: &mut silk_decoder_state,

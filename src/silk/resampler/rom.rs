@@ -1,6 +1,6 @@
 //! Resampler filter coefficient tables.
 //!
-//! Upstream c: `silk/resampler_rom.c`, `silk/resampler_rom.h`
+//! Upstream C: `silk/resampler_rom.c`, `silk/resampler_rom.h`
 
 pub(super) const RESAMPLER_DOWN_ORDER_FIR2: usize = 36;
 pub(super) const RESAMPLER_DOWN_ORDER_FIR1: usize = 24;

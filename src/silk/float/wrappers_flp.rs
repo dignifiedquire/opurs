@@ -1,6 +1,6 @@
 //! Floating-point wrappers for fixed-point SILK functions.
 //!
-//! Upstream c: `silk/float/wrappers_FLP.c`
+//! Upstream C: `silk/float/wrappers_FLP.c`
 
 use crate::{
     arch::Arch,
@@ -18,7 +18,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/float/wrappers_FLP.c:silk_A2NLSF_FLP
+/// Upstream C: silk/float/wrappers_FLP.c:silk_A2NLSF_FLP
 pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32) {
     let mut _i: i32;
     let mut a_fix_q16: [i32; 16] = [0; 16];
@@ -33,7 +33,7 @@ pub(crate) fn silk_a2nlsf_flp(nlsf_q15: &mut [i16], p_ar: &[f32], lpc_order: i32
         lpc_order,
     );
 }
-/// Upstream c: silk/float/wrappers_FLP.c:silk_NLSF2A_FLP
+/// Upstream C: silk/float/wrappers_FLP.c:silk_NLSF2A_FLP
 pub(crate) fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32, arch: Arch) {
     let mut _i: i32;
     let mut a_fix_q12: [i16; 16] = [0; 16];
@@ -48,7 +48,7 @@ pub(crate) fn silk_nlsf2a_flp(p_ar: &mut [f32], nlsf_q15: &[i16], lpc_order: i32
         _i += 1;
     }
 }
-/// Upstream c: silk/float/wrappers_FLP.c:silk_process_NLSFs_FLP
+/// Upstream C: silk/float/wrappers_FLP.c:silk_process_NLSFs_FLP
 pub(crate) fn silk_process_nlsfs_flp(
     ps_enc_c: &mut silk_encoder_state,
     pred_coef: &mut [[f32; 16]; 2],
@@ -70,7 +70,7 @@ pub(crate) fn silk_process_nlsfs_flp(
         j += 1;
     }
 }
-/// Upstream c: silk/float/wrappers_FLP.c:silk_NSQ_wrapper_FLP
+/// Upstream C: silk/float/wrappers_FLP.c:silk_NSQ_wrapper_FLP
 pub(crate) fn silk_nsq_wrapper_flp(
     ps_enc_c: &NsqConfig,
     ps_enc_ctrl: &silk_encoder_control_FLP,
@@ -182,7 +182,7 @@ pub(crate) fn silk_nsq_wrapper_flp(
         );
     };
 }
-/// Upstream c: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
+/// Upstream C: silk/float/wrappers_FLP.c:silk_quant_LTP_gains_FLP
 pub(crate) fn silk_quant_ltp_gains_flp(
     b: &mut [f32],
     cbk_index: &mut [i8],

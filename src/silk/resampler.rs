@@ -1,6 +1,6 @@
 //! Audio resampler.
 //!
-//! Upstream c: `silk/resampler.c`
+//! Upstream C: `silk/resampler.c`
 
 #![forbid(unsafe_code)]
 
@@ -146,7 +146,7 @@ enum ResamplerMode {
     DownFir(ResamplerDownFirParams, ResamplerDownFirState),
 }
 
-/// Upstream c: silk/resampler.c:silk_resampler_init
+/// Upstream C: silk/resampler.c:silk_resampler_init
 pub fn silk_resampler_init(
     s: &mut ResamplerState,
     fs_hz_in: i32,
@@ -293,7 +293,7 @@ pub fn silk_resampler_init(
 
 /* Resampler: convert from one sampling rate to another */
 /* Input and output sampling rate are at most 48000 Hz (96 kHz with QEXT). */
-/// Upstream c: silk/resampler.c:silk_resampler
+/// Upstream C: silk/resampler.c:silk_resampler
 #[inline]
 pub fn silk_resampler(s: &mut ResamplerState, out: &mut [i16], in_0: &[i16]) -> i32 {
     /* Need at least 1 ms of input data */

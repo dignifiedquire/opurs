@@ -1,6 +1,6 @@
 //! Floating-point SILK frame encoding.
 //!
-//! Upstream c: `silk/float/encode_frame_FLP.c`
+//! Upstream C: `silk/float/encode_frame_FLP.c`
 
 use crate::{
     celt::{
@@ -32,7 +32,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
+/// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
 pub(crate) fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activity: i32) {
     let activity_threshold: i32 =
         (f64::from(SPEECH_ACTIVITY_DTX_THRES * ((1) << 8) as f32) + 0.5f64) as i32;
@@ -60,7 +60,7 @@ pub(crate) fn silk_encode_do_vad_flp(ps_enc: &mut silk_encoder_state_FLP, activi
         ps_enc.s_cmn.vad_flags[ps_enc.s_cmn.n_frames_encoded as usize] = 1;
     };
 }
-/// Upstream c: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
+/// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
 pub(crate) fn silk_encode_frame_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     pn_bytes_out: &mut i32,
@@ -470,7 +470,7 @@ pub(crate) fn silk_encode_frame_flp(
 
     ret
 }
-/// Upstream c: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
+/// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
 #[inline]
 pub(crate) fn silk_lbrr_encode_flp(
     ps_enc: &mut silk_encoder_state_FLP,

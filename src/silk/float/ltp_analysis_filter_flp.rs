@@ -1,6 +1,6 @@
 //! Floating-point LTP analysis filter.
 //!
-//! Upstream c: `silk/float/LTP_analysis_filter_FLP.c`
+//! Upstream C: `silk/float/LTP_analysis_filter_FLP.c`
 
 use crate::silk::define::LTP_ORDER;
 ///
@@ -8,7 +8,7 @@ use crate::silk::define::LTP_ORDER;
 /// (corresponding to the `x` pointer in the original c code). The slice `x`
 /// must extend backwards from `x_offset` by at least `max(pitch_l) + LTP_ORDER/2`
 /// samples to cover pitch lag history.
-/// Upstream c: silk/float/LTP_analysis_filter_FLP.c:silk_LTP_analysis_filter_FLP
+/// Upstream C: silk/float/LTP_analysis_filter_FLP.c:silk_LTP_analysis_filter_FLP
 pub(crate) fn silk_ltp_analysis_filter_flp(
     ltp_res: &mut [f32],
     x: &[f32],

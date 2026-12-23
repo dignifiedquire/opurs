@@ -1,6 +1,6 @@
 //! Stereo predictor decoding.
 //!
-//! Upstream c: `silk/stereo_decode_pred.c`
+//! Upstream C: `silk/stereo_decode_pred.c`
 
 use crate::{
     celt::entdec::{EcDec, ec_dec_icdf},

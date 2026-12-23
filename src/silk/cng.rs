@@ -1,6 +1,6 @@
 //! Comfort noise generation.
 //!
-//! Upstream c: `silk/CNG.c`
+//! Upstream C: `silk/CNG.c`
 
 use crate::silk::{
     define::{
@@ -23,7 +23,7 @@ use crate::silk::{
 /// rand_seed       I/O   seed to random index generator
 /// ```
 #[inline]
-/// Upstream c: silk/CNG.c:silk_CNG_exc
+/// Upstream C: silk/CNG.c:silk_CNG_exc
 fn silk_cng_exc(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
     let mut exc_mask = CNG_BUF_MASK_MAX;
     while exc_mask > exc_q14.len() as i32 {
@@ -43,7 +43,7 @@ fn silk_cng_exc(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
     *rand_seed = seed;
 }
 
-/// Upstream c: silk/CNG.c:silk_CNG_Reset
+/// Upstream C: silk/CNG.c:silk_CNG_Reset
 pub(crate) fn silk_cng_reset(ps_dec: &mut silk_decoder_state) {
     let nlsf_step_q15 = i32::from(i16::MAX) / (ps_dec.lpc_order as i32 + 1);
     let mut nlsf_acc_q15 = 0;
@@ -64,7 +64,7 @@ pub(crate) fn silk_cng_reset(ps_dec: &mut silk_decoder_state) {
 /// length        I     Length of residual
 /// ```
 #[inline]
-/// Upstream c: silk/CNG.c:silk_CNG
+/// Upstream C: silk/CNG.c:silk_CNG
 pub(crate) fn silk_cng(
     ps_dec: &mut silk_decoder_state,
     ps_dec_ctrl: &mut silk_decoder_control,

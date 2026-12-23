@@ -1,13 +1,13 @@
 //! Floating-point residual energy computation.
 //!
-//! Upstream c: `silk/float/residual_energy_FLP.c`
+//! Upstream C: `silk/float/residual_energy_FLP.c`
 
 use crate::silk::{
     define::MAX_NB_SUBFR,
     float::{energy_flp::silk_energy_flp, lpc_analysis_filter_flp::silk_lpc_analysis_filter_flp},
 };
 
-/// Upstream c: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
+/// Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
 pub(crate) fn silk_residual_energy_flp(
     nrgs: &mut [f32],
     x: &[f32],

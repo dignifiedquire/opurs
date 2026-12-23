@@ -1,8 +1,8 @@
 //! SILK math operations.
 //!
-//! Upstream c: (no direct c equivalent, SILK-specific math)
+//! Upstream C: (no direct C equivalent, SILK-specific math)
 
-/// Upstream c: (Rust-specific helper, no direct c equivalent)
+/// Upstream C: (Rust-specific helper, no direct C equivalent)
 #[must_use]
 pub(crate) fn silk_exp2(x: f32) -> f32 {
     2f64.powf(f64::from(x)) as f32

@@ -1,6 +1,6 @@
 //! Conversion from LPC to LSF coefficients.
 //!
-//! Upstream c: `silk/A2NLSF.c`
+//! Upstream C: `silk/A2NLSF.c`
 
 use crate::silk::{
     bwexpander_32::silk_bwexpander_32,
@@ -63,7 +63,7 @@ fn silk_a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: i32) {
     silk_a2nlsf_trans_poly(p, dd);
     silk_a2nlsf_trans_poly(q, dd);
 }
-/// Upstream c: silk/A2NLSF.c:silk_A2NLSF
+/// Upstream C: silk/A2NLSF.c:silk_A2NLSF
 pub(crate) fn silk_a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
     let mut _i: i32;
     let mut k: i32;

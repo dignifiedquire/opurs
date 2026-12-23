@@ -1,13 +1,13 @@
 //! Log to linear scale conversion.
 //!
-//! Upstream c: `silk/log2lin.c`
+//! Upstream C: `silk/log2lin.c`
 
 use crate::silk::typedefs::SILK_INT32_MAX;
 
 ///
 /// Approximation of 2^() (very close inverse of silk_lin2log()) */
 /// Convert input to a linear scale
-/// Upstream c: silk/log2lin.c:silk_log2lin
+/// Upstream C: silk/log2lin.c:silk_log2lin
 #[must_use]
 pub(crate) fn silk_log2lin(in_log_q7: i32) -> i32 {
     let mut out: i32;

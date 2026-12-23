@@ -1,6 +1,6 @@
 //! Gain quantization.
 //!
-//! Upstream c: `silk/gain_quant.c`
+//! Upstream C: `silk/gain_quant.c`
 
 use std::cmp;
 
@@ -30,7 +30,7 @@ const INV_SCALE_Q16: i32 =
 /// conditional                I     first gain is delta coded if 1
 /// nb_subfr                   I     number of subframes
 /// ```
-/// Upstream c: silk/gain_quant.c:silk_gains_quant
+/// Upstream C: silk/gain_quant.c:silk_gains_quant
 pub(crate) fn silk_gains_quant(
     ind: &mut [i8],
     gain_q16: &mut [i32],
@@ -96,7 +96,7 @@ pub(crate) fn silk_gains_quant(
 /// conditional                I     first gain is delta coded if 1
 /// nb_subfr                   I     number of subframes
 /// ```
-/// Upstream c: silk/gain_quant.c:silk_gains_dequant
+/// Upstream C: silk/gain_quant.c:silk_gains_dequant
 pub(crate) fn silk_gains_dequant(
     gain_q16: &mut [i32],
     ind: &[i8],
@@ -131,7 +131,7 @@ pub(crate) fn silk_gains_dequant(
 
 ///
 /// Compute unique identifier of gain indices vector
-/// Upstream c: silk/gain_quant.c:silk_gains_ID
+/// Upstream C: silk/gain_quant.c:silk_gains_ID
 #[inline]
 #[must_use]
 pub(crate) fn silk_gains_id(ind: &[i8]) -> i32 {

@@ -1,6 +1,6 @@
 //! Low-pass filter with variable cutoff.
 //!
-//! Upstream c: `silk/LP_variable_cutoff.c`
+//! Upstream C: `silk/LP_variable_cutoff.c`
 
 use crate::silk::{
     biquad_alt::silk_biquad_alt_stride1,
@@ -19,7 +19,7 @@ use crate::silk::{
 
 ///
 /// Helper function, interpolates the filter taps
-/// Upstream c: silk/LP_variable_cutoff.c:silk_LP_interpolate_filter_taps
+/// Upstream C: silk/LP_variable_cutoff.c:silk_LP_interpolate_filter_taps
 #[inline]
 fn silk_lp_interpolate_filter_taps(
     b_q28: &mut [i32; 3],
@@ -89,7 +89,7 @@ fn silk_lp_interpolate_filter_taps(
 /// frame        _i/O  Low-pass filtered output signal
 /// frame_length _i    Frame length
 /// ```
-/// Upstream c: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
+/// Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
 pub(crate) fn silk_lp_variable_cutoff(ps_lp: &mut silk_LP_state, frame: &mut [i16]) {
     assert!(
         ps_lp.transition_frame_no >= 0 && ps_lp.transition_frame_no <= TRANSITION_FRAMES as i32

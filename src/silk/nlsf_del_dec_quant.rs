@@ -1,6 +1,6 @@
 //! nlsf delayed-decision quantization.
 //!
-//! Upstream c: `silk/NLSF_del_dec_quant.c`
+//! Upstream C: `silk/NLSF_del_dec_quant.c`
 
 use crate::silk::{
     define::{NLSF_QUANT_DEL_DEC_STATES, NLSF_QUANT_MAX_AMPLITUDE, NLSF_QUANT_MAX_AMPLITUDE_EXT},
@@ -20,7 +20,7 @@ const OUTER_RATES_Q5: [i16; 21] = {
     rates_q5
 };
 
-/// Upstream c: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
+/// Upstream C: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
 pub(crate) fn silk_nlsf_del_dec_quant(
     indices: &mut [i8],
     x_q10: &[i16],

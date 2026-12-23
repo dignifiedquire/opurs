@@ -1,6 +1,6 @@
 //! Encoder tuning parameters.
 //!
-//! Upstream c: `silk/tuning_parameters.h`
+//! Upstream C: `silk/tuning_parameters.h`
 
 /// Decay time for bitreservoir
 pub(crate) const BITRESERVOIR_DECAY_TIME_MS: i32 = 500;

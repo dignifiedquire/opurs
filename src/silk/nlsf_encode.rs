@@ -1,6 +1,6 @@
 //! nlsf codebook encoding.
 //!
-//! Upstream c: `silk/NLSF_encode.c`
+//! Upstream C: `silk/NLSF_encode.c`
 
 use std::slice;
 
@@ -11,7 +11,7 @@ use crate::silk::{
     sort::silk_insertion_sort_increasing, structs::silk_NLSF_CB_struct,
 };
 
-/// Upstream c: silk/NLSF_encode.c:silk_NLSF_encode
+/// Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
 pub(crate) fn silk_nlsf_encode(
     nlsfindices: &mut [i8],
     p_nlsf_q15: &mut [i16],

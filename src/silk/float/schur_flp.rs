@@ -1,8 +1,8 @@
 //! Floating-point Schur algorithm.
 //!
-//! Upstream c: `silk/float/schur_FLP.c`
+//! Upstream C: `silk/float/schur_FLP.c`
 
-/// Upstream c: silk/float/schur_FLP.c:silk_schur_FLP
+/// Upstream C: silk/float/schur_FLP.c:silk_schur_FLP
 pub(crate) fn silk_schur_flp(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32 {
     debug_assert!((0..=24).contains(&order));
     let order = order as usize;

@@ -1,6 +1,6 @@
 //! Decoder sample rate configuration.
 //!
-//! Upstream c: `silk/decoder_set_fs.c`
+//! Upstream C: `silk/decoder_set_fs.c`
 
 use crate::silk::{
     define::{MAX_LPC_ORDER, MAX_NB_SUBFR, MIN_LPC_ORDER, TYPE_NO_VOICE_ACTIVITY},
@@ -15,7 +15,7 @@ use crate::silk::{
     },
 };
 
-/// Upstream c: silk/decoder_set_fs.c:silk_decoder_set_fs
+/// Upstream C: silk/decoder_set_fs.c:silk_decoder_set_fs
 pub(crate) fn silk_decoder_set_fs(
     ps_dec: &mut silk_decoder_state,
     fs_k_hz: i32,

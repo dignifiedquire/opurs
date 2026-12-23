@@ -1,6 +1,6 @@
 //! Excitation pulse encoding.
 //!
-//! Upstream c: `silk/encode_pulses.c`
+//! Upstream C: `silk/encode_pulses.c`
 
 use crate::{
     celt::entenc::{EcEnc, ec_enc_icdf},
@@ -16,7 +16,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/encode_pulses.c:combine_and_check
+/// Upstream C: silk/encode_pulses.c:combine_and_check
 #[inline]
 fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i32]> {
     let len = pulses_comb.len() / 2;
@@ -34,7 +34,7 @@ fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i3
 
 ///
 /// Encode quantization indices of excitation
-/// Upstream c: silk/encode_pulses.c:silk_encode_pulses
+/// Upstream C: silk/encode_pulses.c:silk_encode_pulses
 pub(crate) fn silk_encode_pulses(
     ps_range_enc: &mut EcEnc<'_>,
     signal_type: i32,

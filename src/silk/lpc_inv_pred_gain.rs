@@ -1,6 +1,6 @@
 //! LPC inverse prediction gain computation.
 //!
-//! Upstream c: `silk/LPC_inv_pred_gain.c`
+//! Upstream C: `silk/LPC_inv_pred_gain.c`
 
 use crate::silk::{
     define::MAX_PREDICTION_POWER_GAIN,
@@ -24,7 +24,7 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
 /// a_qa[ SILK_MAX_ORDER_LPC ]   I   Prediction coefficients
 /// order                        I   Prediction order
 /// ```
-/// Upstream c: silk/LPC_inv_pred_gain.c:LPC_inverse_pred_gain_QA_c
+/// Upstream C: silk/LPC_inv_pred_gain.c:LPC_inverse_pred_gain_QA_c
 fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
     let order = a_qa.len();
 
@@ -112,7 +112,7 @@ fn lpc_inverse_pred_gain_qa_c(a_qa: &mut [i32]) -> i32 {
 /// a_q12   I   Prediction coefficients, Q12 [order]
 /// order   I   Prediction order
 /// ```
-/// Upstream c: silk/LPC_inv_pred_gain.c:silk_LPC_inverse_pred_gain_c
+/// Upstream C: silk/LPC_inv_pred_gain.c:silk_LPC_inverse_pred_gain_c
 #[inline]
 #[must_use]
 pub fn silk_lpc_inverse_pred_gain_c(a_q12: &[i16]) -> i32 {

@@ -1,6 +1,6 @@
 //! SILK floating-point processing variants.
 //!
-//! Upstream c: `silk/float/`
+//! Upstream C: `silk/float/`
 
 pub(crate) mod apply_sine_window_flp;
 pub(crate) mod autocorrelation_flp;

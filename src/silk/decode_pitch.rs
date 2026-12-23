@@ -1,6 +1,6 @@
 //! Pitch lag decoding.
 //!
-//! Upstream c: `silk/decode_pitch.c`
+//! Upstream C: `silk/decode_pitch.c`
 
 use crate::silk::{
     pitch_est_tables::{
@@ -22,7 +22,7 @@ use crate::silk::{
 /// fs_k_hz         I   sampling frequency (kHz)
 /// nb_subfr       I   number of sub frames
 /// ```
-/// Upstream c: silk/decode_pitch.c:silk_decode_pitch
+/// Upstream C: silk/decode_pitch.c:silk_decode_pitch
 pub(crate) fn silk_decode_pitch(
     lag_index: i16,
     contour_index: i8,

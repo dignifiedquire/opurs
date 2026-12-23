@@ -1,6 +1,6 @@
 //! Floating-point pitch analysis core.
 //!
-//! Upstream c: `silk/float/pitch_analysis_core_FLP.c`
+//! Upstream C: `silk/float/pitch_analysis_core_FLP.c`
 
 use crate::{
     arch::Arch,
@@ -25,7 +25,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
+/// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_pitch_analysis_core_flp(
     frame: &[f32],
@@ -510,7 +510,7 @@ pub(crate) fn silk_pitch_analysis_core_flp(
     debug_assert!(i32::from(*lag_index) >= 0);
     0
 }
-/// Upstream c: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_corr_st3
+/// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_corr_st3
 fn silk_p_ana_calc_corr_st3(
     cross_corr_st3: &mut [[[f32; 5]; 34]; 4],
     frame: &[f32],
@@ -587,7 +587,7 @@ fn silk_p_ana_calc_corr_st3(
         k += 1;
     }
 }
-/// Upstream c: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_energy_st3
+/// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_energy_st3
 fn silk_p_ana_calc_energy_st3(
     energies_st3: &mut [[[f32; 5]; 34]; 4],
     frame: &[f32],

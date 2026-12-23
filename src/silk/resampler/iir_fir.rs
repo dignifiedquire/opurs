@@ -1,6 +1,6 @@
 //! Combined IIR/FIR resampler.
 //!
-//! Upstream c: `silk/resampler_private_IIR_FIR.c`
+//! Upstream C: `silk/resampler_private_IIR_FIR.c`
 
 #![forbid(unsafe_code)]
 
@@ -41,7 +41,7 @@ pub(super) struct ResamplerIirFirState {
     fir_state: [i16; RESAMPLER_ORDER_FIR_12],
 }
 
-/// Upstream c: silk/resampler_private_IIR_FIR.c:silk_resampler_private_iir_fir_interpol
+/// Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR_INTERPOL
 #[inline]
 fn silk_resampler_private_iir_fir_interpol<'a>(
     mut out: &'a mut [i16],
@@ -78,7 +78,7 @@ pub(super) type IirFirBuffer =
 
 /// Upsamples `in_0` into `out`, and overwrites `buf`.
 ///
-/// Upstream c: silk/resampler_private_IIR_FIR.c:silk_resampler_private_iir_fir
+/// Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR
 /* Upsample using a combination of allpass-based 2x upsampling and FIR interpolation */
 pub(super) fn silk_resampler_private_iir_fir(
     resampler_params: &ResamplerParams,

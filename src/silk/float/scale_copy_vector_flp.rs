@@ -1,8 +1,8 @@
 //! Floating-point vector scaling and copying.
 //!
-//! Upstream c: `silk/float/scale_copy_vector_FLP.c`
+//! Upstream C: `silk/float/scale_copy_vector_FLP.c`
 
-/// Upstream c: silk/float/scale_copy_vector_FLP.c:silk_scale_copy_vector_FLP
+/// Upstream C: silk/float/scale_copy_vector_FLP.c:silk_scale_copy_vector_FLP
 pub(crate) fn silk_scale_copy_vector_flp(
     data_out: &mut [f32],
     data_in: &[f32],

@@ -1,6 +1,6 @@
 //! LPC coefficient stabilization.
 //!
-//! Upstream c: `silk/LPC_fit.c`
+//! Upstream C: `silk/LPC_fit.c`
 
 use std::cmp;
 
@@ -19,7 +19,7 @@ use crate::silk::{
 /// qin      I     Input Q domain
 /// d        I     Filter Order
 /// ```
-/// Upstream c: silk/LPC_fit.c:silk_LPC_fit
+/// Upstream C: silk/LPC_fit.c:silk_LPC_fit
 #[inline]
 pub(crate) fn silk_lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
     let d = a_qout.len();

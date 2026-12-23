@@ -1,6 +1,6 @@
 //! Sum of squared values with bit shifting.
 //!
-//! Upstream c: `silk/sum_sqr_shift.c`
+//! Upstream C: `silk/sum_sqr_shift.c`
 
 use crate::silk::{
     macros::{silk_clz32, silk_smulbb},
@@ -37,7 +37,7 @@ fn silk_sum_sqr_shift_inner(mut nrg: i32, shft: i32, x: &[i16]) -> i32 {
 /// x        I   Input vector
 /// len      I   Length of input vector
 /// ```
-/// Upstream c: silk/sum_sqr_shift.c:silk_sum_sqr_shift
+/// Upstream C: silk/sum_sqr_shift.c:silk_sum_sqr_shift
 pub(crate) fn silk_sum_sqr_shift(energy: &mut i32, shift: &mut i32, x: &[i16]) {
     let len = x.len();
 

@@ -1,6 +1,6 @@
 //! Encoder initialization.
 //!
-//! Upstream c: `silk/init_encoder.c`
+//! Upstream C: `silk/init_encoder.c`
 
 use crate::{
     arch::Arch,
@@ -10,7 +10,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/init_encoder.c:silk_init_encoder
+/// Upstream C: silk/init_encoder.c:silk_init_encoder
 pub(crate) fn silk_init_encoder(ps_enc: &mut silk_encoder_state_FLP, arch: Arch) -> i32 {
     let mut ret: i32 = 0;
     *ps_enc = Default::default();

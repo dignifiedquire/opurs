@@ -1,6 +1,6 @@
 //! Floating-point correlation matrix computation.
 //!
-//! Upstream c: `silk/float/corrMatrix_FLP.c`
+//! Upstream C: `silk/float/corrMatrix_FLP.c`
 
 use crate::{
     arch::Arch,
@@ -19,7 +19,7 @@ use crate::{
 /// Order   _i    Max lag for correlation
 /// xt      O    x'*t correlation vector [Order]
 /// ```
-/// Upstream c: silk/float/corrMatrix_FLP.c:silk_corr_vector_flp
+/// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrVector_FLP
 pub fn silk_corr_vector_flp(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
     let len = t.len();
     let order = xt.len();
@@ -39,7 +39,7 @@ pub fn silk_corr_vector_flp(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
 /// Order   _i   Max lag for correlation
 /// xx      O   x'*x correlation matrix [Order x Order]
 /// ```
-/// Upstream c: silk/float/corrMatrix_FLP.c:silk_corr_matrix_flp
+/// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrMatrix_FLP
 pub fn silk_corr_matrix_flp(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Arch) {
     assert_eq!(x.len(), len + order - 1);
     assert_eq!(xx.len(), order * order);

@@ -1,11 +1,11 @@
 //! 2x downsampler.
 //!
-//! Upstream c: `silk/resampler_down2.c`
+//! Upstream C: `silk/resampler_down2.c`
 
 use super::rom::{SILK_RESAMPLER_DOWN2_0, SILK_RESAMPLER_DOWN2_1};
 use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 
-/// Upstream c: silk/resampler_down2.c:silk_resampler_down2
+/// Upstream C: silk/resampler_down2.c:silk_resampler_down2
 pub(crate) fn silk_resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
     debug_assert_eq!(out.len() * 2, in_0.len());
 

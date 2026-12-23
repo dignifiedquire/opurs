@@ -1,6 +1,6 @@
 //! Floating-point SILK data structures.
 //!
-//! Upstream c: `silk/float/structs_FLP.h`
+//! Upstream C: `silk/float/structs_FLP.h`
 
 use crate::silk::structs::{silk_encoder_state, stereo_enc_state};
 

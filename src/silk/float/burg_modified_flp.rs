@@ -1,6 +1,6 @@
 //! Floating-point modified Burg algorithm.
 //!
-//! Upstream c: `silk/float/burg_modified_FLP.c`
+//! Upstream C: `silk/float/burg_modified_FLP.c`
 
 use std::iter;
 
@@ -14,7 +14,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
+/// Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
 pub fn silk_burg_modified_flp(
     a: &mut [f32],
     x: &[f32],

@@ -1,6 +1,6 @@
 //! Encoding of side-information indices.
 //!
-//! Upstream c: `silk/encode_indices.c`
+//! Upstream C: `silk/encode_indices.c`
 
 use crate::{
     celt::entenc::{EcEnc, ec_enc_icdf},
@@ -22,7 +22,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/encode_indices.c:silk_encode_indices
+/// Upstream C: silk/encode_indices.c:silk_encode_indices
 pub(crate) fn silk_encode_indices(
     ps_enc_c: &mut silk_encoder_state,
     ps_range_enc: &mut EcEnc<'_>,

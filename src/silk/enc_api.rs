@@ -1,6 +1,6 @@
 //! SILK encoder API.
 //!
-//! Upstream c: `silk/enc_API.c`
+//! Upstream C: `silk/enc_API.c`
 
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
@@ -67,7 +67,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/enc_API.c:silk_InitEncoder
+/// Upstream C: silk/enc_API.c:silk_InitEncoder
 pub(crate) fn silk_init_encoder_api(
     ps_enc: &mut silk_encoder,
     arch: Arch,
@@ -90,7 +90,7 @@ pub(crate) fn silk_init_encoder_api(
     }
     ret
 }
-/// Upstream c: silk/enc_API.c:silk_QueryEncoder
+/// Upstream C: silk/enc_API.c:silk_QueryEncoder
 fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStruct) -> i32 {
     let state = &ps_enc.state_fxx[0];
     enc_status.n_channels_api = ps_enc.n_channels_api;
@@ -112,7 +112,7 @@ fn silk_query_encoder(ps_enc: &silk_encoder, enc_status: &mut silk_EncControlStr
         i32::from(state.s_cmn.fs_k_hz == 16 && state.s_cmn.s_lp.mode == 0);
     SILK_NO_ERROR
 }
-/// Upstream c: silk/enc_API.c:silk_Encode
+/// Upstream C: silk/enc_API.c:silk_Encode
 pub(crate) fn silk_encode_api(
     ps_enc: &mut silk_encoder,
     enc_control: &mut silk_EncControlStruct,

@@ -1,6 +1,6 @@
 //! SILK codec — speech-optimized audio coding.
 //!
-//! Upstream c: `silk/`
+//! Upstream C: `silk/`
 
 #[cfg(feature = "simd")]
 pub(crate) mod simd;

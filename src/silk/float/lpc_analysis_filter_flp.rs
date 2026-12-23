@@ -1,6 +1,6 @@
 //! Floating-point LPC analysis filter.
 //!
-//! Upstream c: `silk/float/LPC_analysis_filter_FLP.c`
+//! Upstream C: `silk/float/LPC_analysis_filter_FLP.c`
 
 /// Predicts `N` consecutive samples from the ones before them.
 ///
@@ -48,7 +48,7 @@ fn filter<const ORDER: usize, const BLOCK: usize>(r_lpc: &mut [f32], pred_coef: 
     }
 }
 
-/// Upstream c: silk/float/LPC_analysis_filter_FLP.c:silk_LPC_analysis_filter_FLP
+/// Upstream C: silk/float/LPC_analysis_filter_FLP.c:silk_LPC_analysis_filter_FLP
 pub(crate) fn silk_lpc_analysis_filter_flp(
     r_lpc: &mut [f32],
     pred_coef: &[f32],

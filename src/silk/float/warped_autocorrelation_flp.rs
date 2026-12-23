@@ -1,6 +1,6 @@
 //! Floating-point warped autocorrelation.
 //!
-//! Upstream c: `silk/float/warped_autocorrelation_FLP.c`
+//! Upstream C: `silk/float/warped_autocorrelation_FLP.c`
 
 use std::{
     array, mem,
@@ -42,7 +42,7 @@ impl Mul for Pair {
 
 /// Computes the first `order + 1` autocorrelations of two windows.
 ///
-/// Upstream c: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
+/// Upstream C: silk/float/warped_autocorrelation_FLP.c:silk_warped_autocorrelation_FLP
 pub fn silk_warped_autocorrelation_flp(
     corr: &mut [[f32; MAX_SHAPE_LPC_ORDER as usize + 1]; 2],
     windows: &[[f32; SHAPE_LPC_WIN_MAX]; 2],

@@ -1,6 +1,6 @@
 //! Core SILK decoder.
 //!
-//! Upstream c: `silk/decode_core.c`
+//! Upstream C: `silk/decode_core.c`
 
 use crate::silk::{
     define::{
@@ -64,7 +64,7 @@ fn synthesize_speech<const ORDER: usize>(
 /// pulses[ MAX_FRAME_LENGTH ]   I     Pulse signal
 /// arch                         I     Run-time architecture
 /// ```
-/// Upstream c: silk/decode_core.c:silk_decode_core
+/// Upstream C: silk/decode_core.c:silk_decode_core
 #[inline]
 pub(crate) fn silk_decode_core(
     ps_dec: &mut silk_decoder_state,

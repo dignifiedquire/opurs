@@ -1,6 +1,6 @@
 //! Floating-point LTP coefficient search.
 //!
-//! Upstream c: `silk/float/find_LTP_FLP.c`
+//! Upstream C: `silk/float/find_LTP_FLP.c`
 
 use crate::{
     arch::Arch,
@@ -27,7 +27,7 @@ const LTP_ORDER: usize = define::LTP_ORDER;
 /// subfr_length                                /* I    Subframe length
 /// nb_subfr                                    /* I    number of subframes
 /// ```
-/// Upstream c: silk/float/find_LTP_FLP.c:silk_find_ltp_flp
+/// Upstream C: silk/float/find_LTP_FLP.c:silk_find_LTP_FLP
 pub(crate) fn silk_find_ltp_flp(
     xx: &mut [f32],
     x_x: &mut [f32],

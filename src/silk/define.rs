@@ -1,6 +1,6 @@
 //! SILK codec configuration constants.
 //!
-//! Upstream c: `silk/define.h`
+//! Upstream C: `silk/define.h`
 
 pub(crate) const TYPE_NO_VOICE_ACTIVITY: i32 = 0;
 pub(crate) const MAX_LPC_ORDER: usize = 16;

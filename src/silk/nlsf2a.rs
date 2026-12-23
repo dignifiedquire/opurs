@@ -1,6 +1,6 @@
 //! Conversion from LSF to LPC coefficients.
 //!
-//! Upstream c: `silk/NLSF2A.c`
+//! Upstream C: `silk/NLSF2A.c`
 
 #[cfg(not(feature = "simd"))]
 use crate::silk::lpc_inv_pred_gain::silk_lpc_inverse_pred_gain_c;
@@ -27,7 +27,7 @@ pub(crate) const QA: i32 = 16;
 /// c_lsf    I   vector of interleaved 2*cos(LSFs), QA [d]
 /// dd      I   polynomial Order (= 1/2 * filter Order)
 /// ```
-/// Upstream c: silk/NLSF2A.c:silk_NLSF2A_find_poly
+/// Upstream C: silk/NLSF2A.c:silk_NLSF2A_find_poly
 #[inline]
 fn silk_nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
     let d = c_lsf.len();
@@ -60,7 +60,7 @@ fn silk_nlsf2a_find_poly(out: &mut [i32], c_lsf: &[i32]) {
 /// d       I   filter Order (should be even)
 /// arch    I   Run-time architecture
 /// ```
-/// Upstream c: silk/NLSF2A.c:silk_NLSF2A
+/// Upstream C: silk/NLSF2A.c:silk_NLSF2A
 #[inline]
 pub(crate) fn silk_nlsf2a(a_q12: &mut [i16], nlsf: &[i16], arch: Arch) {
     let d = a_q12.len();

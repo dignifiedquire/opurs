@@ -1,6 +1,6 @@
 //! Mid/side to left/right conversion.
 //!
-//! Upstream c: `silk/stereo_MS_to_LR.c`
+//! Upstream C: `silk/stereo_MS_to_LR.c`
 
 use std::iter;
 
@@ -21,7 +21,7 @@ use crate::silk::{
 /// fs_k_hz         I     Samples rate (kHz)
 /// frame_length   I     Number of samples
 /// ```
-/// Upstream c: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
+/// Upstream C: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
 pub(crate) fn silk_stereo_ms_to_lr(
     state: &mut stereo_dec_state,
     x1: &mut [i16],

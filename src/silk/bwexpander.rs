@@ -1,6 +1,6 @@
 //! Bandwidth expansion (chirp filtering).
 //!
-//! Upstream c: `silk/bwexpander.c`
+//! Upstream C: `silk/bwexpander.c`
 
 use crate::silk::sigproc_fix::silk_rshift_round;
 
@@ -10,7 +10,7 @@ use crate::silk::sigproc_fix::silk_rshift_round;
 /// `ar`:        I/O  AR filter to be expanded (without leading 1)
 /// `d`:         I    number of parameters in the AR filter
 /// `chirp_q16`: I    chirp factor (typically in the range 0 to 1)
-/// Upstream c: silk/bwexpander.c:silk_bwexpander
+/// Upstream C: silk/bwexpander.c:silk_bwexpander
 pub(crate) fn silk_bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     let d = ar.len();
 

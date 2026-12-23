@@ -1,6 +1,6 @@
 //! LPC analysis filter.
 //!
-//! Upstream c: `silk/LPC_analysis_filter.c`
+//! Upstream C: `silk/LPC_analysis_filter.c`
 
 use crate::silk::sigproc_fix::{SILK_MAX_ORDER_LPC, silk_rshift_round, silk_sat16};
 
@@ -18,7 +18,7 @@ use crate::silk::sigproc_fix::{SILK_MAX_ORDER_LPC, silk_rshift_round, silk_sat16
 /// len   I   Signal length
 /// d     I   Filter Order
 /// ```
-/// Upstream c: silk/LPC_analysis_filter.c:silk_LPC_analysis_filter
+/// Upstream C: silk/LPC_analysis_filter.c:silk_LPC_analysis_filter
 #[inline]
 pub fn silk_lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
     let len = input.len();

@@ -1,6 +1,6 @@
 //! Floating-point LTP scaling control.
 //!
-//! Upstream c: `silk/float/LTP_scale_ctrl_FLP.c`
+//! Upstream C: `silk/float/LTP_scale_ctrl_FLP.c`
 
 use crate::silk::{
     define::CODE_INDEPENDENTLY,
@@ -10,7 +10,7 @@ use crate::silk::{
     tables_other::SILK_LTPSCALES_TABLE_Q14,
 };
 
-/// Upstream c: silk/float/LTP_scale_ctrl_FLP.c:silk_LTP_scale_ctrl_FLP
+/// Upstream C: silk/float/LTP_scale_ctrl_FLP.c:silk_LTP_scale_ctrl_FLP
 pub(crate) fn silk_ltp_scale_ctrl_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,

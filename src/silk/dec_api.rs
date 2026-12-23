@@ -1,6 +1,6 @@
 //! SILK decoder API.
 //!
-//! Upstream c: `silk/dec_API.c`
+//! Upstream C: `silk/dec_API.c`
 
 use crate::arch::Arch;
 #[cfg(feature = "osce")]
@@ -99,7 +99,7 @@ pub(crate) fn silk_init_decoder() -> silk_decoder {
 
 /// Reset decoder state without full reinitialization.
 ///
-/// Upstream c: silk/dec_API.c:silk_ResetDecoder
+/// Upstream C: silk/dec_API.c:silk_ResetDecoder
 pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder) {
     for ch in dec.channel_state.iter_mut() {
         let _ = silk_reset_decoder_state(ch);
@@ -108,7 +108,7 @@ pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder) {
     dec.prev_decode_only_middle = false;
 }
 
-/// Upstream c: silk/dec_API.c:silk_Decode
+/// Upstream C: silk/dec_API.c:silk_Decode
 pub(crate) fn silk_decode(
     dec_state: &mut silk_decoder,
     dec_control: &mut silk_DecControlStruct,
