@@ -740,10 +740,51 @@ mod libopus {
         opus_dred_decoder_create, opus_dred_decoder_ctl, opus_dred_decoder_destroy, opus_dred_free,
         opus_dred_parse,
     };
+    #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+    use opurs::internals::{parse_weights, write_weights};
+
     const OPUS_SET_QEXT_REQUEST: i32 = 4056;
     const OPUS_SET_IGNORE_EXTENSIONS_REQUEST: i32 = 4058;
 
     pub(crate) struct UpstreamLibopusBackend;
+
+    /// Copies `data` for C, which reads a blob in place for as long as a codec uses it.
+    ///
+    /// Returns `None` for a blob that C would read out of bounds: C does not notice that a blob
+    /// fails to parse, and it trusts the counts and positions of a sparse index.
+    #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+    pub(super) fn leak_weights(data: &[u8]) -> Option<&'static [u64]> {
+        let arrays = parse_weights(data)?;
+        for array in arrays.iter().filter(|a| a.name.ends_with("_weights_idx")) {
+            let words = array.data.as_chunks().0.iter().copied();
+            let mut entries = words.map(|word| u32::try_from(i32::from_ne_bytes(word)).ok());
+            while let Some(count) = entries.next() {
+                for _ in 0..count? {
+                    entries.next()??;
+                }
+            }
+        }
+        // Every record starts at a multiple of 64 bytes here, so `u64` aligns all arrays.
+        let blob = write_weights(&arrays);
+        let words: Vec<u64> = blob
+            .as_chunks()
+            .0
+            .iter()
+            .copied()
+            .map(u64::from_ne_bytes)
+            .collect();
+        Some(words.leak())
+    }
+
+    /// Passes `data` to C through `set`, a call of `OPUS_SET_DNN_BLOB_REQUEST`.
+    ///
+    /// `set` gets a blob that C can read and keep, unless C rejects the request without reading it.
+    fn set_weights(data: &[u8], set: impl FnOnce(*const u8, i32) -> i32) -> Result<(), i32> {
+        #[cfg(all(feature = "deep-plc", not(feature = "builtin-weights")))]
+        let data = leak_weights(data).ok_or(OPUS_BAD_ARG)?;
+        let ret = set(data.as_ptr().cast(), size_of_val(data) as i32);
+        if ret < 0 { Err(ret) } else { Ok(()) }
+    }
 
     impl super::OpusBackendTrait for UpstreamLibopusBackend {
         type Encoder = *mut OpusEncoder;
@@ -912,18 +953,11 @@ mod libopus {
         }
 
         fn enc_set_dnn_blob(st: &mut *mut OpusEncoder, data: &[u8]) -> Result<(), i32> {
-            // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and C
-            // has its weights compiled in, so it rejects this request without reading the
-            // arguments.
-            let ret = unsafe {
-                opus_encoder_ctl(
-                    *st,
-                    OPUS_SET_DNN_BLOB_REQUEST,
-                    data.as_ptr(),
-                    data.len() as i32,
-                )
-            };
-            if ret < 0 { Err(ret) } else { Ok(()) }
+            set_weights(data, |blob, len| {
+                // SAFETY: `st` came from `opus_encoder_create` and is destroyed only by value, and
+                // `set_weights` passes a blob that C can read and keep.
+                unsafe { opus_encoder_ctl(*st, OPUS_SET_DNN_BLOB_REQUEST, blob, len) }
+            })
         }
 
         fn opus_encoder_destroy(st: *mut OpusEncoder) {
@@ -1002,18 +1036,11 @@ mod libopus {
         }
 
         fn dec_set_dnn_blob(st: &mut *mut OpusDecoder, data: &[u8]) -> Result<(), i32> {
-            // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and C
-            // has its weights compiled in, so it rejects this request without reading the
-            // arguments.
-            let ret = unsafe {
-                opus_decoder_ctl(
-                    *st,
-                    OPUS_SET_DNN_BLOB_REQUEST,
-                    data.as_ptr(),
-                    data.len() as i32,
-                )
-            };
-            if ret < 0 { Err(ret) } else { Ok(()) }
+            set_weights(data, |blob, len| {
+                // SAFETY: `st` came from `opus_decoder_create` and is destroyed only by value, and
+                // `set_weights` passes a blob that C can read and keep.
+                unsafe { opus_decoder_ctl(*st, OPUS_SET_DNN_BLOB_REQUEST, blob, len) }
+            })
         }
 
         fn opus_decoder_destroy(st: *mut OpusDecoder) {
@@ -1052,18 +1079,11 @@ mod libopus {
 
         #[cfg(feature = "dred")]
         fn dred_set_dnn_blob(st: &mut Self::DredDecoder, data: &[u8]) -> Result<(), i32> {
-            // SAFETY: `st` came from `opus_dred_decoder_create` and is destroyed only by value, and
-            // C has its weights compiled in, so it rejects this request without reading the
-            // arguments.
-            let ret = unsafe {
-                opus_dred_decoder_ctl(
-                    *st,
-                    OPUS_SET_DNN_BLOB_REQUEST,
-                    data.as_ptr(),
-                    data.len() as i32,
-                )
-            };
-            if ret < 0 { Err(ret) } else { Ok(()) }
+            set_weights(data, |blob, len| {
+                // SAFETY: `st` came from `opus_dred_decoder_create` and is destroyed only by value,
+                // and `set_weights` passes a blob that C can read and keep.
+                unsafe { opus_dred_decoder_ctl(*st, OPUS_SET_DNN_BLOB_REQUEST, blob, len) }
+            })
         }
 
         #[cfg(feature = "dred")]
@@ -1312,4 +1332,39 @@ pub enum OpusBackend {
     /// The C reference
     #[value(name = "c")]
     Upstream,
+}
+
+#[cfg(all(test, feature = "deep-plc", not(feature = "builtin-weights")))]
+mod tests {
+    use libopus_sys::OPUS_BAD_ARG;
+    use opurs::internals::{WEIGHT_TYPE_INT, WeightArray, write_weights};
+
+    use super::{OpusBackendTrait, UpstreamLibopusBackend};
+
+    fn load_with_c(blob: &[u8]) -> Result<(), i32> {
+        let mut dec = UpstreamLibopusBackend::opus_decoder_create(48000, 1).unwrap();
+        let result = UpstreamLibopusBackend::dec_set_dnn_blob(&mut dec, blob);
+        UpstreamLibopusBackend::opus_decoder_destroy(dec);
+        result
+    }
+
+    /// C dereferences a null pointer if a blob does not parse, and a sparse index with a negative
+    /// or an excessive entry makes it read out of bounds.
+    #[test]
+    fn a_malformed_blob_never_reaches_c() {
+        assert_eq!(load_with_c(&[0; 3]), Err(OPUS_BAD_ARG));
+        for index in [[1, -4], [-1, 0], [2, 0]] {
+            let data = index
+                .into_iter()
+                .flat_map(i32::to_le_bytes)
+                .collect::<Vec<_>>();
+            let blob = write_weights(&[WeightArray {
+                name: "plc_gru1_input_weights_idx".to_owned(),
+                type_id: WEIGHT_TYPE_INT,
+                size: data.len(),
+                data: data.into(),
+            }]);
+            assert_eq!(super::libopus::leak_weights(&blob), None, "{index:?}");
+        }
+    }
 }
