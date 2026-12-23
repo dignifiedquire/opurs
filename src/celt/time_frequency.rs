@@ -11,7 +11,7 @@ use crate::celt::{
     band_quantizer::MAX_BAND,
     encoder::MAX_BANDS,
     mode::CustomMode,
-    range_coder::{EcDec, EcEnc, ec_dec_bit_logp, ec_enc_bit_logp, ec_tell},
+    range_coder::{RangeCoder, ec_dec_bit_logp, ec_enc_bit_logp, ec_tell},
 };
 
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.
@@ -257,7 +257,7 @@ pub(crate) fn tf_encode(
     tf_res: &mut [i32],
     lm: i32,
     mut tf_select: i32,
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
 ) {
     let mut curr: i32;
     let mut i: i32;
@@ -312,7 +312,7 @@ pub(crate) fn tf_decode(
     is_transient: i32,
     tf_res: &mut [i32],
     lm: i32,
-    dec: &mut EcDec<'_>,
+    dec: &mut RangeCoder<'_>,
 ) {
     let mut curr: i32;
     let mut tf_select: i32;

@@ -9,7 +9,7 @@ use crate::{
     celt::{
         comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD},
         lpc::{autocorrelation, compute_lpc},
-        math::{celt_udiv, cold_path, sqrt},
+        math::{cold_path, sqrt, udiv},
     },
 };
 
@@ -569,7 +569,7 @@ pub fn remove_doubling(
     let mut candidates = [(0i32, 0i32); 14];
     let mut count = 0;
     for k in 2..=15 {
-        let t1 = celt_udiv((2 * t0_val + k) as u32, (2 * k) as u32) as i32;
+        let t1 = udiv((2 * t0_val + k) as u32, (2 * k) as u32) as i32;
         if t1 < minperiod {
             break;
         }
@@ -581,7 +581,7 @@ pub fn remove_doubling(
                 t1b = t0_val + t1;
             }
         } else {
-            t1b = celt_udiv(
+            t1b = udiv(
                 (2 * SECOND_CHECK[k as usize] * t0_val + k) as u32,
                 (2 * k) as u32,
             ) as i32;

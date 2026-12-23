@@ -28,8 +28,8 @@ use crate::{
         mode::{CustomMode, resampling_factor},
         pitch::{PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE},
         range_coder::{
-            BITRES, EcEnc, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
-            ec_enc_shrink, ec_enc_uint, ec_get_error, ec_tell, ec_tell_frac,
+            BITRES, RangeCoder, ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf,
+            ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_get_error, ec_tell, ec_tell_frac,
         },
         rate_control::{alloc_trim_analysis, compute_vbr, dynalloc_analysis, stereo_analysis},
         time_frequency::{tf_analysis, tf_encode},
@@ -353,14 +353,14 @@ impl Encoder {
         mut frame_size: i32,
         compressed: &'b mut [u8],
         mut nb_compressed_bytes: i32,
-        mut enc: Option<&mut EcEnc<'b>>,
+        mut enc: Option<&mut RangeCoder<'b>>,
         #[cfg(feature = "qext")] mut toc: Option<&'b mut u8>,
     ) -> i32 {
         let mut i: i32;
         let mut c: i32;
 
         let mut bits: i32;
-        let mut _enc: EcEnc<'_> = EcEnc {
+        let mut _enc: RangeCoder<'_> = RangeCoder {
             buf: &mut [],
             storage: 0,
             end_offs: 0,
@@ -1807,7 +1807,7 @@ impl Encoder {
 
                 // Dummy encoder for the nested ext_enc arg of quant_all_bands
                 let mut dummy_buf = [0u8; 4];
-                let mut dummy_enc = crate::celt::range_coder::EcCtx {
+                let mut dummy_enc = RangeCoder {
                     buf: &mut dummy_buf,
                     storage: 4,
                     end_offs: 0,

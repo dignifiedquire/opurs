@@ -8,7 +8,7 @@ use crate::dnn::osce::OsceModel;
 use crate::dnn::plc::PlcState;
 use crate::{
     arch::Arch,
-    celt::range_coder::{EcDec, ec_dec_bit_logp, ec_dec_icdf},
+    celt::range_coder::{RangeCoder, ec_dec_bit_logp, ec_dec_icdf},
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
@@ -110,7 +110,7 @@ impl Decoder {
         dec_control: &mut DecoderControl,
         lost_flag: i32,
         new_packet_flag: i32,
-        ps_range_dec: &mut EcDec<'_>,
+        ps_range_dec: &mut RangeCoder<'_>,
         samples_out: &mut [f32],
         n_samples_out: &mut i32,
         #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,

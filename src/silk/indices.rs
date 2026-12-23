@@ -5,7 +5,7 @@
 //! Upstream C: `silk/tables_other.c`
 
 use crate::{
-    celt::range_coder::{EcDec, EcEnc, ec_dec_icdf, ec_enc_icdf},
+    celt::range_coder::{RangeCoder, ec_dec_icdf, ec_enc_icdf},
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE,
@@ -61,7 +61,7 @@ impl CommonEncoderState {
     /// Upstream C: silk/encode_indices.c:silk_encode_indices
     pub(crate) fn encode_indices(
         &mut self,
-        ps_range_enc: &mut EcEnc<'_>,
+        ps_range_enc: &mut RangeCoder<'_>,
         frame_index: i32,
         encode_lbrr: i32,
         cond_coding: i32,
@@ -259,7 +259,7 @@ impl DecoderState {
     #[inline]
     pub(crate) fn decode_indices(
         &mut self,
-        ps_range_dec: &mut EcDec<'_>,
+        ps_range_dec: &mut RangeCoder<'_>,
         frame_index: i32,
         decode_lbrr: i32,
         cond_coding: i32,

@@ -9,7 +9,7 @@ use crate::{
     arch::opus_select_arch,
     celt::{
         laplace::ec_laplace_decode_p0,
-        range_coder::{EcDec, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode, ec_tell},
+        range_coder::{RangeCoder, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode, ec_tell},
     },
     dnn::weights::parse_weights,
     error::{Error, Result},
@@ -262,7 +262,7 @@ pub struct DredSpan {
 ///
 /// Upstream C: dnn/dred_decoder.c:dred_decode_latents
 fn decode_latents(
-    ec: &mut EcDec<'_>,
+    ec: &mut RangeCoder<'_>,
     x: &mut [f32],
     scale: &[u8],
     r: &[u8],

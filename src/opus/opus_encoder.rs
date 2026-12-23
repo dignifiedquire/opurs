@@ -48,7 +48,8 @@ use crate::{
         math::{exp2, maxabs16, sqrt},
         pitch::inner_prod,
         range_coder::{
-            EcEnc, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_tell,
+            RangeCoder, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint,
+            ec_tell,
         },
     },
     opus::{
@@ -1843,7 +1844,7 @@ fn encode_celt_to_silk_redundancy(
     pcm_buf: &[f32],
     redundancy_tmp: &mut [u8],
     redundancy_bytes: i32,
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
     nb_compr_bytes: &mut i32,
     ret: i32,
     frame_size: i32,

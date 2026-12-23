@@ -8,7 +8,7 @@ use crate::celt::{
     math::log2,
     mode::CustomMode,
     range_coder::{
-        EcDec, EcEnc, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_enc_bit_logp, ec_enc_bits,
+        RangeCoder, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_enc_bit_logp, ec_enc_bits,
         ec_enc_icdf, ec_tell, ec_tell_frac,
     },
 };
@@ -152,7 +152,7 @@ fn quant_coarse_energy_impl(
     mut tell: i32,
     prob_model: &[u8],
     error: &mut [f32],
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
     channels: i32,
     lm: i32,
     intra: i32,
@@ -245,7 +245,7 @@ pub(crate) fn quant_coarse_energy(
     old_ebands: &mut [f32],
     budget: u32,
     error: &mut [f32],
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
     c: i32,
     lm: i32,
     nb_available_bytes: i32,
@@ -280,7 +280,7 @@ pub(crate) fn quant_coarse_energy(
     if lfe != 0 {
         max_decay = 3.0f32;
     }
-    let enc_start_state = enc.save();
+    let enc_start_state = enc.snapshot();
     // band_size = c * nb_ebands; max is 2 * 21 = 42; use stack buffers.
     const MAX_BAND_SIZE: usize = 48;
     debug_assert!(band_size <= MAX_BAND_SIZE);
@@ -309,7 +309,7 @@ pub(crate) fn quant_coarse_energy(
     }
     if intra == 0 {
         let tell_intra = ec_tell_frac(enc) as i32;
-        let enc_intra_state = enc.save();
+        let enc_intra_state = enc.snapshot();
         let nstart_bytes = enc_start_state.offs as usize;
         let nintra_bytes = enc_intra_state.offs as usize;
         let save_bytes = if nintra_bytes - nstart_bytes == 0 {
@@ -374,7 +374,7 @@ pub(crate) fn quant_fine_energy(
     error: &mut [f32],
     prev_quant: Option<&[i32]>,
     extra_quant: &[i32],
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
     channels: i32,
 ) {
     let nb_ebands = m.nb_ebands as i32;
@@ -427,7 +427,7 @@ pub(crate) fn quant_energy_finalise(
     fine_quant: &[i32],
     fine_priority: &[i32],
     mut bits_left: i32,
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
     channels: i32,
 ) {
     let nb_ebands = m.nb_ebands as i32;
@@ -470,7 +470,7 @@ pub(crate) fn unquant_coarse_energy(
     end: i32,
     old_ebands: &mut [f32],
     intra: i32,
-    dec: &mut EcDec<'_>,
+    dec: &mut RangeCoder<'_>,
     channels: i32,
     lm: i32,
 ) {
@@ -529,7 +529,7 @@ pub(crate) fn unquant_fine_energy(
     old_ebands: &mut [f32],
     prev_quant: Option<&[i32]>,
     extra_quant: &[i32],
-    dec: &mut EcDec<'_>,
+    dec: &mut RangeCoder<'_>,
     channels: i32,
 ) {
     let nb_ebands = m.nb_ebands as i32;
@@ -567,7 +567,7 @@ pub(crate) fn unquant_energy_finalise(
     fine_quant: &[i32],
     fine_priority: &[i32],
     mut bits_left: i32,
-    dec: &mut EcDec<'_>,
+    dec: &mut RangeCoder<'_>,
     channels: i32,
 ) {
     let nb_ebands = m.nb_ebands as i32;

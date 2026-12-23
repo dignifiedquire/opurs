@@ -20,7 +20,7 @@ use crate::dnn::osce::OsceState;
 use crate::dnn::plc::PlcState;
 use crate::{
     arch::{Arch, opus_select_arch},
-    celt::range_coder::EcDec,
+    celt::range_coder::RangeCoder,
     silk::{
         cng::ComfortNoiseState,
         constants::{
@@ -277,7 +277,7 @@ impl DecoderState {
     #[inline]
     pub(crate) fn decode_frame(
         &mut self,
-        ps_range_dec: &mut EcDec<'_>,
+        ps_range_dec: &mut RangeCoder<'_>,
         p_out: &mut [i16],
         lost_flag: i32,
         cond_coding: i32,

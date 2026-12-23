@@ -18,8 +18,8 @@ use crate::{
         laplace::ec_laplace_encode_p0,
         math::VERY_SMALL,
         range_coder::{
-            EcCtxSaved, EcEnc, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_encode,
-            ec_tell,
+            RangeCoder, RangeCoderSnapshot, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint,
+            ec_encode, ec_tell,
         },
     },
     dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
@@ -320,7 +320,7 @@ impl DredEncoder {
             return 0;
         }
 
-        let mut ec_bak: EcCtxSaved = ec_encoder.save();
+        let mut ec_bak: RangeCoderSnapshot = ec_encoder.snapshot();
         let mut prev_active = false;
         let mut dred_encoded = 0;
         let limit =
@@ -347,7 +347,7 @@ impl DredEncoder {
             }
             let active = is_voice_active(activity_mem, i + latent_offset);
             if active || prev_active {
-                ec_bak = ec_encoder.save();
+                ec_bak = ec_encoder.snapshot();
                 dred_encoded = i + 2;
             }
             prev_active = active;
@@ -580,7 +580,7 @@ fn convert_to_16k(
 ///
 /// Upstream C: dnn/dred_encoder.c:dred_encode_latents
 fn encode_latents(
-    ec: &mut EcEnc<'_>,
+    ec: &mut RangeCoder<'_>,
     x: &[f32],
     scale: &[u8],
     dzone: &[u8],

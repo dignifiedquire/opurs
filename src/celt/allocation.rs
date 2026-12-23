@@ -17,9 +17,9 @@ use crate::celt::range_coder::ec_enc_icdf;
 #[cfg(feature = "qext")]
 use crate::celt::range_coder::ec_tell_frac;
 use crate::celt::{
-    math::celt_udiv,
+    math::udiv,
     mode::{CustomMode, PULSE_SEARCH_LEN},
-    range_coder::{BITRES, EcCtx, ec_dec_bit_logp, ec_dec_uint, ec_enc_bit_logp, ec_enc_uint},
+    range_coder::{BITRES, RangeCoder, ec_dec_bit_logp, ec_dec_uint, ec_enc_bit_logp, ec_enc_uint},
 };
 
 /// Upstream C: celt/rate.h:FINE_OFFSET
@@ -109,7 +109,7 @@ fn interp_bits2pulses(
     fine_priority: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx<'_>,
+    ec: &mut RangeCoder<'_>,
     encode: i32,
     prev: i32,
     signal_bandwidth: i32,
@@ -185,7 +185,7 @@ fn interp_bits2pulses(
             break;
         } else {
             left = total - psum;
-            percoeff = celt_udiv(
+            percoeff = udiv(
                 left as u32,
                 (i32::from(m.ebands[coded_bands as usize]) - i32::from(m.ebands[start as usize]))
                     as u32,
@@ -264,7 +264,7 @@ fn interp_bits2pulses(
         *dual_stereo = 0;
     }
     left = total - psum;
-    percoeff = celt_udiv(
+    percoeff = udiv(
         left as u32,
         (i32::from(m.ebands[coded_bands as usize]) - i32::from(m.ebands[start as usize])) as u32,
     ) as i32;
@@ -316,7 +316,7 @@ fn interp_bits2pulses(
                 offset += nc_log_n >> 3;
             }
             ebits[j as usize] = (bits[j as usize] + offset + (den << (BITRES - 1))).max(0);
-            ebits[j as usize] = (celt_udiv(ebits[j as usize] as u32, den as u32) >> BITRES) as i32;
+            ebits[j as usize] = (udiv(ebits[j as usize] as u32, den as u32) >> BITRES) as i32;
             if c * ebits[j as usize] > bits[j as usize] >> BITRES {
                 ebits[j as usize] = bits[j as usize] >> stereo >> BITRES;
             }
@@ -372,7 +372,7 @@ pub(crate) fn compute_allocation(
     fine_priority: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx<'_>,
+    ec: &mut RangeCoder<'_>,
     encode: i32,
     prev: i32,
     signal_bandwidth: i32,
@@ -544,7 +544,7 @@ const LAST_OTHER: [u8; 4] = [120, 112, 70, 0];
 ///
 /// Upstream C: celt/rate.c:ec_enc_depth
 #[cfg(feature = "qext")]
-fn ec_enc_depth(enc: &mut EcCtx<'_>, depth: i32, cap: i32, last: &mut i32) {
+fn ec_enc_depth(enc: &mut RangeCoder<'_>, depth: i32, cap: i32, last: &mut i32) {
     let mut sym = 3;
     if depth == *last {
         sym = 2;
@@ -572,7 +572,7 @@ fn ec_enc_depth(enc: &mut EcCtx<'_>, depth: i32, cap: i32, last: &mut i32) {
 ///
 /// Upstream C: celt/rate.c:ec_dec_depth
 #[cfg(feature = "qext")]
-fn ec_dec_depth(dec: &mut EcCtx<'_>, cap: i32, last: &mut i32) -> i32 {
+fn ec_dec_depth(dec: &mut RangeCoder<'_>, cap: i32, last: &mut i32) -> i32 {
     let sym = if *last == 0 {
         let s = ec_dec_icdf(dec, &LAST_ZERO, 7);
         if s == 2 { 3 } else { s }
@@ -625,7 +625,7 @@ pub(crate) fn compute_extra_allocation(
     extra_equant: &mut [i32],
     c: i32,
     lm: i32,
-    ec: &mut EcCtx<'_>,
+    ec: &mut RangeCoder<'_>,
     tone_freq: f32,
     toneishness: f32,
 ) {

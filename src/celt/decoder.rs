@@ -27,8 +27,8 @@ use crate::{
         pitch,
         plc::{PLC_PITCH_LAG_MAX, PLC_PITCH_LAG_MIN},
         range_coder::{
-            BITRES, EcDec, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint,
-            ec_get_error, ec_tell, ec_tell_frac,
+            BITRES, RangeCoder, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init,
+            ec_dec_uint, ec_get_error, ec_tell, ec_tell_frac,
         },
         time_frequency::tf_decode,
     },
@@ -353,7 +353,7 @@ impl Decoder {
         data: Option<&[u8]>,
         pcm: &mut [f32],
         mut frame_size: i32,
-        dec: Option<&mut EcDec<'_>>,
+        dec: Option<&mut RangeCoder<'_>>,
         accum: i32,
         #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
         #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
@@ -585,7 +585,7 @@ impl Decoder {
         &mut self,
         pcm: &mut [f32],
         frame_size: i32,
-        dec: &mut EcDec<'_>,
+        dec: &mut RangeCoder<'_>,
         accum: i32,
         channels: i32,
         coded_channels: i32,
@@ -763,7 +763,7 @@ impl Decoder {
         #[cfg(feature = "qext")]
         let mut ext_dec_buf: Vec<u8>;
         #[cfg(feature = "qext")]
-        let mut ext_dec: EcDec<'_>;
+        let mut ext_dec: RangeCoder<'_>;
         #[cfg(feature = "qext")]
         let qext_mode: Option<CustomMode>;
         #[cfg(feature = "qext")]

@@ -20,10 +20,10 @@ use crate::{
     arch::Arch,
     celt::{
         bands::SPREAD_NONE,
-        math::{EPSILON, atan2p_norm, celt_udiv, cold_path, cos_norm, rsqrt, sqrt},
+        math::{EPSILON, atan2p_norm, cold_path, cos_norm, rsqrt, sqrt, udiv},
         pitch::inner_prod,
         pulses::{decode_pulses, encode_pulses},
-        range_coder::{EcDec, EcEnc},
+        range_coder::RangeCoder,
     },
 };
 
@@ -146,7 +146,7 @@ pub fn exp_rotation(x: &mut [f32], mut len: i32, dir: i32, stride: i32, k: i32, 
             stride2 += 1;
         }
     }
-    len = celt_udiv(len as u32, stride as u32) as i32;
+    len = udiv(len as u32, stride as u32) as i32;
     for i in 0..stride {
         let off = (i * len) as usize;
         let sub = &mut x[off..off + len as usize];
@@ -178,7 +178,7 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
     if b <= 1 {
         return 1;
     }
-    let n0 = celt_udiv(n as u32, b as u32) as i32;
+    let n0 = udiv(n as u32, b as u32) as i32;
     let mut collapse_mask: u32 = 0;
     for i in 0..b {
         let mut tmp: u32 = 0;
@@ -445,7 +445,13 @@ fn pvq_search_extra(
 ///
 /// Upstream C: celt/vq.c:ec_enc_refine
 #[cfg(feature = "qext")]
-fn ec_enc_refine(enc: &mut EcEnc<'_>, refine: i32, up: i32, extra_bits: i32, use_entropy: bool) {
+fn ec_enc_refine(
+    enc: &mut RangeCoder<'_>,
+    refine: i32,
+    up: i32,
+    extra_bits: i32,
+    use_entropy: bool,
+) {
     let large = refine.abs() > up / 2;
     ec_enc_bit_logp(enc, i32::from(large), if use_entropy { 3 } else { 1 });
     if large {
@@ -464,7 +470,7 @@ fn ec_enc_refine(enc: &mut EcEnc<'_>, refine: i32, up: i32, extra_bits: i32, use
 ///
 /// Upstream C: celt/vq.c:ec_dec_refine
 #[cfg(feature = "qext")]
-fn ec_dec_refine(dec: &mut EcDec<'_>, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
+fn ec_dec_refine(dec: &mut RangeCoder<'_>, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
     let large = ec_dec_bit_logp(dec, if use_entropy { 3 } else { 1 });
     if large != 0 {
         let sign = ec_dec_bits(dec, 1);
@@ -506,7 +512,7 @@ pub(crate) fn cubic_quant(
     n: i32,
     res: i32,
     b: i32,
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
     gain: f32,
     resynth: i32,
 ) -> u32 {
@@ -560,7 +566,7 @@ pub(crate) fn cubic_unquant(
     n: i32,
     res: i32,
     b: i32,
-    dec: &mut EcDec<'_>,
+    dec: &mut RangeCoder<'_>,
     gain: f32,
 ) -> u32 {
     let n_i32 = n;
@@ -597,11 +603,11 @@ pub(crate) fn alg_quant(
     k: i32,
     spread: i32,
     b: i32,
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
     gain: f32,
     resynth: i32,
     arch: Arch,
-    #[cfg(feature = "qext")] ext_enc: &mut EcEnc<'_>,
+    #[cfg(feature = "qext")] ext_enc: &mut RangeCoder<'_>,
     #[cfg(feature = "qext")] extra_bits: i32,
 ) -> u32 {
     debug_assert!(k > 0);
@@ -687,9 +693,9 @@ pub(crate) fn alg_unquant(
     k: i32,
     spread: i32,
     b: i32,
-    dec: &mut EcDec<'_>,
+    dec: &mut RangeCoder<'_>,
     gain: f32,
-    #[cfg(feature = "qext")] ext_dec: &mut EcDec<'_>,
+    #[cfg(feature = "qext")] ext_dec: &mut RangeCoder<'_>,
     #[cfg(feature = "qext")] extra_bits: i32,
 ) -> u32 {
     debug_assert!(k > 0);

@@ -12,7 +12,7 @@ use crate::{
     arch::Arch,
     celt::{
         float_cast::float2int16,
-        range_coder::{EcEnc, ec_enc_icdf, ec_enc_patch_initial_bits, ec_tell},
+        range_coder::{RangeCoder, ec_enc_icdf, ec_enc_patch_initial_bits, ec_tell},
     },
     silk::{
         constants::{
@@ -89,7 +89,7 @@ impl Encoder {
         enc_control: &mut EncoderControl,
         samples_in: &[f32],
         n_samples_in: i32,
-        mut ps_range_enc: Option<&mut EcEnc<'_>>,
+        mut ps_range_enc: Option<&mut RangeCoder<'_>>,
         n_bytes_out: &mut i32,
         prefill_flag: i32,
         activity: i32,

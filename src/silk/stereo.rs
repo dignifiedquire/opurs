@@ -10,7 +10,7 @@
 use std::iter;
 
 use crate::{
-    celt::range_coder::{EcDec, EcEnc, ec_dec_icdf, ec_enc_icdf},
+    celt::range_coder::{RangeCoder, ec_dec_icdf, ec_enc_icdf},
     silk::{
         constants::{
             LA_SHAPE_MS, MAX_FRAME_LENGTH, STEREO_INTERP_LEN_MS, STEREO_QUANT_SUB_STEPS,
@@ -571,7 +571,7 @@ fn quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
 }
 
 /// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_pred
-pub(crate) fn encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3]]) {
+pub(crate) fn encode_pred(ps_range_enc: &mut RangeCoder<'_>, ix: &[[i8; 3]]) {
     let mut n: i32;
     n = 5 * i32::from(ix[0][2_usize]) + i32::from(ix[1][2_usize]);
     debug_assert!(n < 25);
@@ -597,7 +597,7 @@ pub(crate) fn encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3]]) {
 }
 
 /// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
-pub(crate) fn encode_mid_only(ps_range_enc: &mut EcEnc<'_>, mid_only_flag: i8) {
+pub(crate) fn encode_mid_only(ps_range_enc: &mut RangeCoder<'_>, mid_only_flag: i8) {
     ec_enc_icdf(
         ps_range_enc,
         i32::from(mid_only_flag),
@@ -614,7 +614,7 @@ pub(crate) fn encode_mid_only(ps_range_enc: &mut EcEnc<'_>, mid_only_flag: i8) {
 /// ```
 ///
 /// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_pred
-pub(crate) fn decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &mut [i32; 2]) {
+pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32; 2]) {
     let n = ec_dec_icdf(ps_range_dec, &STEREO_PRED_JOINT_ICDF, 8) as usize;
 
     let mut ix: [[usize; 3]; 2] = [[0; 3]; 2];
@@ -655,7 +655,7 @@ pub(crate) fn decode_pred(ps_range_dec: &mut EcDec<'_>, pred_q13: &mut [i32; 2])
 /// ```
 ///
 /// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_mid_only
-pub(crate) fn decode_mid_only(ps_range_dec: &mut EcDec<'_>, decode_only_mid: &mut bool) {
+pub(crate) fn decode_mid_only(ps_range_dec: &mut RangeCoder<'_>, decode_only_mid: &mut bool) {
     /* Decode flag that only mid channel is coded */
     *decode_only_mid = ec_dec_icdf(ps_range_dec, &STEREO_ONLY_CODE_MID_ICDF, 8) != 0;
 }

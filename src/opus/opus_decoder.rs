@@ -35,7 +35,7 @@ use crate::{
     celt::{
         float_cast::{float2int, float2int16_slice},
         math::exp2,
-        range_coder::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint, ec_tell},
+        range_coder::{RangeCoder, ec_dec_bit_logp, ec_dec_init, ec_dec_uint, ec_tell},
     },
     enums::{Bandwidth, Channels, Complexity, Extensions, Mode, PhaseInversion, SampleRate},
     error::Error,
@@ -762,7 +762,7 @@ fn opus_decode_frame(
         }
         None => 0,
     };
-    let mut dec: EcDec<'_> = EcDec {
+    let mut dec: RangeCoder<'_> = RangeCoder {
         buf: &mut [],
         storage: 0,
         end_offs: 0,

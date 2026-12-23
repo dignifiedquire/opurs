@@ -9,7 +9,7 @@ use crate::{
     arch::Arch,
     celt::{
         energy_quantizer::E_MEANS,
-        math::{Q15ONE, celt_udiv, exp2, lcg_rand, rsqrt, sqrt},
+        math::{Q15ONE, exp2, lcg_rand, rsqrt, sqrt, udiv},
         mode::CustomMode,
         pitch::inner_prod,
         vq::renormalise_vector,
@@ -200,7 +200,7 @@ pub(crate) fn anti_collapse(
     let mut i = start;
     while i < end {
         let n0 = i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize]);
-        let depth = (celt_udiv(
+        let depth = (udiv(
             (1 + pulses[i as usize]) as u32,
             (i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize])) as u32,
         ) >> lm) as i32;
@@ -304,7 +304,7 @@ pub(crate) fn spreading_decision(
                 }
                 if i > m.nb_ebands as i32 - 4 {
                     hf_sum = (hf_sum as u32)
-                        .wrapping_add(celt_udiv((32 * (tcount[1] + tcount[0])) as u32, n as u32))
+                        .wrapping_add(udiv((32 * (tcount[1] + tcount[0])) as u32, n as u32))
                         as i32;
                 }
                 let tmp = i32::from(2 * tcount[2] >= n)
@@ -322,7 +322,7 @@ pub(crate) fn spreading_decision(
     }
     if update_hf != 0 {
         if hf_sum != 0 {
-            hf_sum = celt_udiv(
+            hf_sum = udiv(
                 hf_sum as u32,
                 (channels * (4 - m.nb_ebands as i32 + end)) as u32,
             ) as i32;
@@ -344,7 +344,7 @@ pub(crate) fn spreading_decision(
     }
     debug_assert!(nb_bands > 0);
     debug_assert!(sum >= 0);
-    sum = celt_udiv((sum << 8) as u32, nb_bands as u32) as i32;
+    sum = udiv((sum << 8) as u32, nb_bands as u32) as i32;
     sum = (sum + *average) >> 1;
     *average = sum;
     sum = (3 * sum + (((3 - last_decision) << 7) + 64) + 2) >> 2;
