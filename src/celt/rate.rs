@@ -3,14 +3,13 @@
 //! Upstream C: `celt/rate.c`
 
 #[cfg(feature = "qext")]
-use std::mem;
-
-#[cfg(feature = "qext")]
 use crate::celt::entcode::ec_tell_frac;
 #[cfg(feature = "qext")]
 use crate::celt::entdec::ec_dec_icdf;
 #[cfg(feature = "qext")]
 use crate::celt::entenc::ec_enc_icdf;
+#[cfg(feature = "qext")]
+use crate::celt::mathops::median_of_5;
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::NB_QEXT_BANDS;
 #[cfg(feature = "qext")]
@@ -584,35 +583,6 @@ fn ec_dec_depth(dec: &mut EcCtx<'_>, cap: i32, last: &mut i32) -> i32 {
     depth
 }
 
-/// Compute median of 5 values using a comparison network.
-///
-/// Upstream C: celt/rate.c:median_of_5_val16
-#[cfg(feature = "qext")]
-fn median_of_5_val16(x: &[f32]) -> f32 {
-    let t2 = x[2];
-    let (mut t0, mut t1) = if x[0] > x[1] {
-        (x[1], x[0])
-    } else {
-        (x[0], x[1])
-    };
-    let (mut t3, mut t4) = if x[3] > x[4] {
-        (x[4], x[3])
-    } else {
-        (x[3], x[4])
-    };
-    if t0 > t3 {
-        mem::swap(&mut t0, &mut t3);
-        mem::swap(&mut t1, &mut t4);
-    }
-    if t2 > t1 {
-        if t1 < t3 { t2.min(t3) } else { t4.min(t1) }
-    } else if t2 < t3 {
-        t1.min(t3)
-    } else {
-        t2.min(t4)
-    }
-}
-
 /// Compute extra bit allocation (depth) for QEXT extended bands.
 ///
 /// On encode: analyses the spectrum, computes depth per band, entropy-codes the depths.
@@ -759,7 +729,7 @@ pub(crate) fn clt_compute_extra_allocation(
         // Median filter to smooth spectrum
         let mut follower = [0.0f32; MAX_BANDS];
         for i in (start + 2)..(tot_bands - 2) {
-            follower[i as usize] = median_of_5_val16(&flat_e[(i - 2) as usize..]);
+            follower[i as usize] = median_of_5(&flat_e[(i - 2) as usize..]);
         }
         follower[start as usize] = follower[(start + 2) as usize];
         follower[(start + 1) as usize] = follower[(start + 2) as usize];

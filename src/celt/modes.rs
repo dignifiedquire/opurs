@@ -113,6 +113,31 @@ const BAND_ALLOCATION: [u8; 231] = [
     104,
 ];
 
+#[cfg(feature = "qext")]
+#[inline]
+#[must_use]
+pub(crate) fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
+    if mode.fs == 96000 && (mode.short_mdct_size == 240 || mode.short_mdct_size == 180) {
+        2
+    } else {
+        1
+    }
+}
+
+#[inline]
+#[must_use]
+pub(crate) fn should_convert_custom_signalling_header(mode: &OpusCustomMode) -> bool {
+    #[cfg(feature = "qext")]
+    {
+        let _ = mode;
+        true
+    }
+    #[cfg(not(feature = "qext"))]
+    {
+        mode.fs == 48000 && mode.short_mdct_size == 120
+    }
+}
+
 /// Upstream C: celt/modes.c:opus_custom_mode_create
 pub fn opus_custom_mode_create(fs: i32, frame_size: i32) -> Result<&'static OpusCustomMode, Error> {
     for mode in STATIC_MODE_LIST {

@@ -9,11 +9,9 @@ use crate::celt::entcode::{EC_UINT_BITS, EC_WINDOW_SIZE, EcCtx, EcWindow, celt_u
 /// Upstream C: celt/entenc.h:ec_enc
 pub(crate) type EcEnc<'a> = EcCtx<'a>;
 
-use crate::{
-    celt::entcode::{
-        EC_CODE_BITS, EC_CODE_BOT, EC_CODE_SHIFT, EC_CODE_TOP, EC_SYM_BITS, EC_SYM_MAX,
-    },
-    silk::fixed_point::EC_CLZ0,
+use crate::celt::{
+    entcode::{EC_CODE_BITS, EC_CODE_BOT, EC_CODE_SHIFT, EC_CODE_TOP, EC_SYM_BITS, EC_SYM_MAX},
+    mathops::ilog,
 };
 
 /// Upstream C: celt/entenc.c:ec_write_byte
@@ -214,7 +212,7 @@ pub fn ec_enc_uint(mut _this: &mut EcEnc<'_>, mut _fl: u32, mut _ft: u32) {
     let mut ftb: i32;
     debug_assert!(_ft > 1);
     _ft = _ft.wrapping_sub(1);
-    ftb = EC_CLZ0 - _ft.leading_zeros() as i32;
+    ftb = ilog(_ft);
     if ftb > EC_UINT_BITS {
         ftb -= EC_UINT_BITS;
         ft = (_ft >> ftb).wrapping_add(1);
@@ -294,7 +292,7 @@ pub fn ec_enc_done(this: &mut EcEnc<'_>) {
     let mut l: i32;
     /*We output the minimum number of bits that ensures that the symbols encoded
     thus far will be decoded correctly regardless of the bits that follow.*/
-    l = EC_CODE_BITS - (EC_CLZ0 - (this.rng).leading_zeros() as i32);
+    l = EC_CODE_BITS - ilog(this.rng);
     msk = EC_CODE_TOP.wrapping_sub(1) >> l;
     end = (this.val).wrapping_add(msk) & !msk;
     if end | msk >= (this.val).wrapping_add(this.rng) {

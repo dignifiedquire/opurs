@@ -4,9 +4,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::{
-    celt::entcode::{EC_UINT_BITS, EC_WINDOW_SIZE, EcCtx, EcWindow, celt_udiv},
-    silk::fixed_point::EC_CLZ0,
+use crate::celt::{
+    entcode::{EC_UINT_BITS, EC_WINDOW_SIZE, EcCtx, EcWindow, celt_udiv},
+    mathops::ilog,
 };
 
 /// Upstream C: celt/entdec.h:ec_dec
@@ -196,7 +196,7 @@ pub fn ec_dec_uint(mut _this: &mut EcDec<'_>, mut _ft: u32) -> u32 {
     let mut ftb: i32;
     debug_assert!(_ft > 1);
     _ft = _ft.wrapping_sub(1);
-    ftb = EC_CLZ0 - _ft.leading_zeros() as i32;
+    ftb = ilog(_ft);
     if ftb > EC_UINT_BITS {
         ftb -= EC_UINT_BITS;
         ft = (_ft >> ftb).wrapping_add(1);

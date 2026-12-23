@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::silk::fixed_point::EC_CLZ0;
+use crate::celt::mathops::ilog;
 
 /// Upstream C: celt/entcode.h
 pub(crate) const EC_SYM_BITS: i32 = 8;
@@ -112,7 +112,7 @@ pub(crate) fn ec_get_error(this: &EcCtx<'_>) -> i32 {
 #[inline]
 #[must_use]
 pub fn ec_tell(this: &EcCtx<'_>) -> i32 {
-    this.nbits_total - (EC_CLZ0 - this.rng.leading_zeros() as i32)
+    this.nbits_total - ilog(this.rng)
 }
 
 /// Upstream C: celt/entcode.h:celt_udiv
@@ -137,7 +137,7 @@ pub fn ec_tell_frac(this: &EcCtx<'_>) -> u32 {
     let mut l: i32;
     let mut b: u32;
     let nbits: u32 = (this.nbits_total << BITRES) as u32;
-    l = EC_CLZ0 - (this.rng).leading_zeros() as i32;
+    l = ilog(this.rng);
     let r: u32 = this.rng >> (l - 16);
     b = (r >> 12).wrapping_sub(8);
     b = b.wrapping_add(i32::from(r > CORRECTION[b as usize]) as u32);

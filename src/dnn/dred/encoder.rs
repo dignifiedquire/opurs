@@ -18,13 +18,12 @@ use crate::{
         entenc::{EcEnc, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_encode},
         float_cast::float2int16,
         laplace::ec_laplace_encode_p0,
+        mathops::VERY_SMALL,
     },
     dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
 };
 
 const RESAMPLING_ORDER: usize = 8;
-/// Upstream C: celt/arch.h:VERY_SMALL
-const VERY_SMALL: f32 = 1e-30;
 #[cfg(feature = "qext")]
 const MAX_DOWNMIX_BUFFER: usize = 1920 * 2;
 #[cfg(not(feature = "qext"))]

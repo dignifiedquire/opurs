@@ -2,12 +2,19 @@
 //!
 //! Upstream C: `celt/mathops.c`
 
-use std::{f32::consts::PI, f64};
+use std::{f32::consts::PI, f64, mem};
 
-pub(crate) const C_A: f32 = 0.43157974f32;
-pub(crate) const C_B: f32 = 0.678_484_f32;
-pub(crate) const C_C: f32 = 0.08595542f32;
-pub(crate) const C_E: f32 = PI / 2_f32;
+/// Upstream C: celt/arch.h:EPSILON
+pub(crate) const EPSILON: f32 = 1e-15;
+/// Upstream C: celt/arch.h:VERY_SMALL
+pub(crate) const VERY_SMALL: f32 = 1e-30;
+/// Upstream C: celt/arch.h:Q15ONE
+pub(crate) const Q15ONE: f32 = 1.0;
+
+const C_A: f32 = 0.43157974f32;
+const C_B: f32 = 0.678_484_f32;
+const C_C: f32 = 0.08595542f32;
+const C_E: f32 = PI / 2_f32;
 
 /// Upstream C: celt/mathops.h:fast_atan2f
 #[inline]
@@ -120,18 +127,20 @@ pub fn celt_sqrt(x: f32) -> f32 {
     f64::from(x).sqrt() as f32
 }
 
+/// Returns the number of bits `x` needs, zero for zero.
+///
+/// Upstream C: celt/ecintrin.h:EC_ILOG
+#[inline]
+#[must_use]
+pub(crate) fn ilog(x: u32) -> i32 {
+    32 - x.leading_zeros() as i32
+}
+
 /// Upstream C: celt/mathops.h:celt_rsqrt
 #[inline]
 #[must_use]
 pub(crate) fn celt_rsqrt(x: f32) -> f32 {
     1.0f32 / celt_sqrt(x)
-}
-
-/// Upstream C: celt/mathops.h:celt_rsqrt_norm
-#[inline]
-#[must_use]
-pub(crate) fn celt_rsqrt_norm(x: f32) -> f32 {
-    celt_rsqrt(x)
 }
 
 ///
@@ -230,6 +239,58 @@ pub fn celt_log2(x: f32) -> f32 {
 pub fn celt_exp2(x: f32) -> f32 {
     (0.6931471805599453094_f64 * f64::from(x)).exp() as f32
 }
+
+/// Returns the median of the first 5 values.
+///
+/// Upstream C: celt/celt_encoder.c:median_of_5
+/// Upstream C: celt/rate.c:median_of_5_val16
+#[must_use]
+pub(crate) fn median_of_5(x: &[f32]) -> f32 {
+    let mut t0: f32;
+    let mut t1: f32;
+
+    let mut t3: f32;
+    let mut t4: f32;
+    let t2: f32 = x[2];
+    if x[0] > x[1] {
+        t0 = x[1];
+        t1 = x[0];
+    } else {
+        t0 = x[0];
+        t1 = x[1];
+    }
+    if x[3] > x[4] {
+        t3 = x[4];
+        t4 = x[3];
+    } else {
+        t3 = x[3];
+        t4 = x[4];
+    }
+    if t0 > t3 {
+        mem::swap(&mut t0, &mut t3);
+        mem::swap(&mut t1, &mut t4);
+    }
+    if t2 > t1 {
+        if t1 < t3 {
+            if t2 < t3 { t2 } else { t3 }
+        } else if t4 < t1 {
+            t4
+        } else {
+            t1
+        }
+    } else if t2 < t3 {
+        if t1 < t3 { t1 } else { t3 }
+    } else if t2 < t4 {
+        t2
+    } else {
+        t4
+    }
+}
+
+/// Marks the branch that calls it as unlikely.
+#[cold]
+#[inline]
+pub(crate) fn cold_path() {}
 
 #[cfg(test)]
 mod tests {

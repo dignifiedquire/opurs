@@ -165,20 +165,7 @@ pub fn comb_filter_const_inplace(
     }
 
     let _ = arch;
-    let t_usize = t as usize;
-    let n_usize = n as usize;
-    let mut x4 = buf[start - t_usize - 2];
-    let mut x3 = buf[start - t_usize - 1];
-    let mut x2 = buf[start - t_usize];
-    let mut x1 = buf[start - t_usize + 1];
-    for i in 0..n_usize {
-        let x0 = buf[start + i - t_usize + 2];
-        buf[start + i] = buf[start + i] + g10 * x2 + g11 * (x1 + x3) + g12 * (x0 + x4);
-        x4 = x3;
-        x3 = x2;
-        x2 = x1;
-        x1 = x0;
-    }
+    super::common::comb_filter_const_inplace_scalar(buf, start, t, n, g10, g11, g12);
 }
 
 /// SIMD-accelerated conversion of samples to 16 bits.
