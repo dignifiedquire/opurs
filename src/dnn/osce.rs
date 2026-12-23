@@ -141,6 +141,13 @@ impl OsceModel {
             ps_dec.osce.reset(method);
             return;
         }
+        // C computes the features here too. Switching the method on clears them, so nothing reads them.
+        if ps_dec.osce.method == OSCE_METHOD_NONE {
+            for x in &mut xq[..320] {
+                *x = (*x).max(-i16::MAX);
+            }
+            return;
+        }
 
         let mut features = [0.0f32; 4 * OSCE_FEATURE_DIM];
         let mut numbits = [0.0f32; 2];
