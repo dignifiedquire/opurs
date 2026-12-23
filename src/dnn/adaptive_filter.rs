@@ -6,7 +6,7 @@ use std::{f64::consts::PI, hint, slice};
 
 use crate::{
     arch::Arch,
-    celt::{mathops::celt_log, pitch::celt_pitch_xcorr},
+    celt::{math::celt_log, pitch::celt_pitch_xcorr},
     dnn::layers::*,
 };
 

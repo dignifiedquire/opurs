@@ -8,7 +8,7 @@ use crate::dnn::osce::OsceModel;
 use crate::dnn::plc::PlcState;
 use crate::{
     arch::Arch,
-    celt::entdec::{EcDec, ec_dec_bit_logp, ec_dec_icdf},
+    celt::range_coder::{EcDec, ec_dec_bit_logp, ec_dec_icdf},
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
@@ -561,7 +561,7 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{arch::Arch, celt::entdec::ec_dec_init};
+    use crate::{arch::Arch, celt::range_coder::ec_dec_init};
 
     fn baseline_control() -> DecoderControl {
         DecoderControl {

@@ -1,6 +1,7 @@
 //! Codec mode configuration and static mode tables.
 //!
 //! Upstream C: `celt/modes.c`, `celt/modes.h`
+//! Upstream C: `celt/celt.c`
 
 /// Upstream C: celt/modes.h:OpusCustomMode
 #[derive(Copy, Clone, derive_more::Debug, PartialEq)]
@@ -79,21 +80,27 @@ pub(crate) const fn compute_midpoints<const N: usize>(bits: &[u8]) -> [u8; N] {
 
 pub(crate) const MAX_PERIOD: i32 = 1024;
 
+pub(crate) mod tables_48000;
 #[cfg(feature = "qext")]
-pub(crate) mod data_96000;
-pub(crate) mod static_modes_float;
+pub(crate) mod tables_96000;
 
 #[cfg(not(feature = "qext"))]
-pub(crate) use self::static_modes_float::STATIC_MODE_LIST;
+pub(crate) use crate::celt::mode::tables_48000::STATIC_MODE_LIST;
 #[cfg(feature = "qext")]
 pub(crate) const STATIC_MODE_LIST: [&OpusCustomMode; 2] = [
-    &static_modes_float::MODE48000_960_120,
-    &data_96000::MODE96000_1920_240,
+    &tables_48000::MODE48000_960_120,
+    &tables_96000::MODE96000_1920_240,
 ];
 #[cfg(feature = "qext")]
-use self::data_96000::{
-    NB_QEXT_BANDS, QEXT_EBANDS_180, QEXT_EBANDS_240, QEXT_LOGN_180, QEXT_LOGN_240,
-};
+use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
+#[cfg(feature = "qext")]
+use crate::celt::mode::tables_96000::QEXT_EBANDS_180;
+#[cfg(feature = "qext")]
+use crate::celt::mode::tables_96000::QEXT_EBANDS_240;
+#[cfg(feature = "qext")]
+use crate::celt::mode::tables_96000::QEXT_LOGN_180;
+#[cfg(feature = "qext")]
+use crate::celt::mode::tables_96000::QEXT_LOGN_240;
 use crate::{celt::mdct::MdctLookup, error::Error};
 
 const EBAND5MS: [i16; 22] = [
@@ -179,4 +186,18 @@ pub(crate) fn compute_qext_mode(m: &OpusCustomMode) -> OpusCustomMode {
     qext.alloc_vectors = &[];
     qext.cache = m.qext_cache;
     qext
+}
+
+#[must_use]
+pub(crate) fn resampling_factor(rate: i32) -> i32 {
+    match rate {
+        #[cfg(feature = "qext")]
+        96000 => 1,
+        48000 => 1,
+        24000 => 2,
+        16000 => 3,
+        12000 => 4,
+        8000 => 6,
+        _ => 0,
+    }
 }

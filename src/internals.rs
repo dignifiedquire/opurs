@@ -87,31 +87,29 @@ use crate::{
 pub use crate::{
     arch::{Arch, detect_arch, opus_select_arch, set_arch_cap},
     celt::{
-        bands::{SPREAD_NORMAL, bitexact_cos, bitexact_log2tan},
-        common::{comb_filter, comb_filter_const_c},
-        cwrs::{cwrsi, icwrs, pvq_v},
-        entcode::{EcCtx, EcCtxSaved, ec_tell, ec_tell_frac},
-        entdec::{
-            ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint, ec_dec_update,
-            ec_decode, ec_decode_bin,
-        },
-        entenc::{
-            ec_enc_bit_logp, ec_enc_bits, ec_enc_done, ec_enc_icdf, ec_enc_init,
-            ec_enc_patch_initial_bits, ec_enc_uint, ec_encode, ec_encode_bin,
-        },
+        allocation::get_pulses,
+        band_quantizer::{bitexact_cos, bitexact_log2tan},
+        bands::SPREAD_NORMAL,
+        comb_filter::{comb_filter, comb_filter_const_c},
+        energy_quantizer::E_PROB_MODEL,
+        fft::{KissFftState, opus_fft_c, opus_fft_impl},
         float_cast::{celt_float2int16, float2int16},
-        kiss_fft::{KissFftState, opus_fft_c, opus_fft_impl},
         laplace::{LAPLACE_MINP, LAPLACE_NMIN, ec_laplace_decode, ec_laplace_encode},
-        mathops::{celt_atan2p_norm, celt_cos_norm2, celt_exp2, celt_log2, celt_sqrt},
+        math::{celt_atan2p_norm, celt_cos_norm2, celt_exp2, celt_log2, celt_sqrt},
         mdct::{MdctLookup, mdct_backward, mdct_forward},
-        modes::{OpusCustomMode, opus_custom_mode_create},
+        mode::{OpusCustomMode, opus_custom_mode_create},
         pitch::{
             celt_inner_prod, celt_inner_prod_scalar, celt_pitch_xcorr, celt_pitch_xcorr_scalar,
             dual_inner_prod, pitch_downsample, pitch_search, remove_doubling, xcorr_kernel,
             xcorr_kernel_scalar,
         },
-        quant_bands::E_PROB_MODEL,
-        rate::get_pulses,
+        pulses::{cwrsi, icwrs, pvq_v},
+        range_coder::{
+            EcCtx, EcCtxSaved, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint,
+            ec_dec_update, ec_decode, ec_decode_bin, ec_enc_bit_logp, ec_enc_bits, ec_enc_done,
+            ec_enc_icdf, ec_enc_init, ec_enc_patch_initial_bits, ec_enc_uint, ec_encode,
+            ec_encode_bin, ec_tell, ec_tell_frac,
+        },
         vq::exp_rotation,
     },
     enums::Lfe,
@@ -175,19 +173,16 @@ pub mod hot_functions {
 
     use crate::{
         arch::{Arch, opus_select_arch},
-        celt::{
-            celt_encoder::{self, OpusCustomEncoder},
-            vq::{self, PVQ_SEARCH_SCRATCH_LEN},
-        },
+        celt::{encoder, encoder::OpusCustomEncoder, prefilter, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
     };
     pub use crate::{
         celt::{
-            bands::{BAND_ENCODE_SCRATCH_LEN, quant_all_bands},
-            celt_decoder::deemphasis,
-            celt_encoder::transient_analysis,
-            cwrs::{decode_pulses, encode_pulses},
-            kiss_fft::KissFftCpx,
-            rate::{bits2pulses, pulses2bits},
+            allocation::{bits2pulses, pulses2bits},
+            band_quantizer::{BAND_ENCODE_SCRATCH_LEN, quant_all_bands},
+            decoder::deemphasis,
+            fft::KissFftCpx,
+            pulses::{decode_pulses, encode_pulses},
+            transient::transient_analysis,
         },
         opus::{
             analysis::downmix_and_resample,
@@ -213,7 +208,7 @@ pub mod hot_functions {
         mem: &mut f32,
         clip: i32,
     ) {
-        celt_encoder::celt_preemphasis(pcm, out, n, channels, upsample, coef, mem, clip);
+        encoder::celt_preemphasis(pcm, out, n, channels, upsample, coef, mem, clip);
     }
 
     /// The pitch prefilter of a CELT encoder, with the state it keeps between frames.
@@ -234,7 +229,7 @@ pub mod hot_functions {
             let analysis = encoder.analysis;
             let mut scratch = mem::take(&mut encoder.scratch);
             let (mut pitch, mut gain, mut quantized_gain) = (0, 0.0, 0);
-            celt_encoder::run_prefilter(
+            prefilter::run_prefilter(
                 encoder,
                 frame,
                 encoder.channels,

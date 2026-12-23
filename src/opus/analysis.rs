@@ -268,10 +268,10 @@ use std::{cmp::Ordering, f64::consts::PI};
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
+        fft::{KissFftCpx, opus_fft_c},
         float_cast::{CELT_SIG_SCALE, float2int},
-        kiss_fft::{KissFftCpx, opus_fft_c},
-        mathops::{celt_log10, celt_sqrt, fast_atan2f},
-        modes::OpusCustomMode,
+        math::{celt_log10, celt_sqrt, fast_atan2f},
+        mode::OpusCustomMode,
     },
     opus::mlp::analysis_mlp::run_analysis_mlp,
 };

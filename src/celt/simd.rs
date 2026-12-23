@@ -141,7 +141,7 @@ pub fn comb_filter_const(
     }
 
     let _ = arch;
-    super::common::comb_filter_const_c(y, y_start, x, x_start, t, n, g10, g11, g12);
+    super::comb_filter::comb_filter_const_c(y, y_start, x, x_start, t, n, g10, g11, g12);
 }
 
 /// SIMD-accelerated constant-coefficient in-place comb filter.
@@ -165,7 +165,7 @@ pub fn comb_filter_const_inplace(
     }
 
     let _ = arch;
-    super::common::comb_filter_const_inplace_scalar(buf, start, t, n, g10, g11, g12);
+    super::comb_filter::comb_filter_const_inplace_scalar(buf, start, t, n, g10, g11, g12);
 }
 
 /// SIMD-accelerated conversion of samples to 16 bits.

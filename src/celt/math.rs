@@ -1,6 +1,8 @@
 //! Fixed-point and floating-point math operations.
 //!
 //! Upstream C: `celt/mathops.c`
+//! Upstream C: `celt/bands.c`
+//! Upstream C: `celt/entcode.h`
 
 use std::{f32::consts::PI, f64, mem};
 
@@ -46,7 +48,7 @@ pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
     reason = "keeps the C literals"
 )]
 #[must_use]
-pub(crate) fn celt_atan_norm(x: f32) -> f32 {
+fn celt_atan_norm(x: f32) -> f32 {
     const ATAN2_2_OVER_PI: f32 = 0.636619772367581f32;
     let x_sq = x * x;
 
@@ -291,6 +293,27 @@ pub(crate) fn median_of_5(x: &[f32]) -> f32 {
 #[cold]
 #[inline]
 pub(crate) fn cold_path() {}
+
+/// Upstream C: celt/bands.c:celt_lcg_rand
+#[inline]
+#[must_use]
+pub(crate) fn celt_lcg_rand(seed: u32) -> u32 {
+    (1664525_u32).wrapping_mul(seed).wrapping_add(1013904223)
+}
+
+/// Upstream C: celt/entcode.h:celt_udiv
+#[inline]
+#[must_use]
+pub(crate) fn celt_udiv(n: u32, d: u32) -> u32 {
+    n.wrapping_div(d)
+}
+
+/// Upstream C: celt/entcode.h:celt_sudiv
+#[inline]
+#[must_use]
+pub(crate) fn celt_sudiv(n: i32, d: i32) -> i32 {
+    n / d
+}
 
 #[cfg(test)]
 mod tests {

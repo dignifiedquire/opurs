@@ -1,35 +1,38 @@
 //! Bit allocation.
 //!
 //! Upstream C: `celt/rate.c`
+//! Upstream C: `celt/celt.c`
+//! Upstream C: `celt/celt.h`
 
 #[cfg(feature = "qext")]
-use crate::celt::entcode::ec_tell_frac;
+use crate::celt::energy_quantizer::E_MEANS;
 #[cfg(feature = "qext")]
-use crate::celt::entdec::ec_dec_icdf;
+use crate::celt::math::median_of_5;
 #[cfg(feature = "qext")]
-use crate::celt::entenc::ec_enc_icdf;
+use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
 #[cfg(feature = "qext")]
-use crate::celt::mathops::median_of_5;
+use crate::celt::range_coder::ec_dec_icdf;
 #[cfg(feature = "qext")]
-use crate::celt::modes::data_96000::NB_QEXT_BANDS;
+use crate::celt::range_coder::ec_enc_icdf;
 #[cfg(feature = "qext")]
-use crate::celt::quant_bands::E_MEANS;
+use crate::celt::range_coder::ec_tell_frac;
 use crate::celt::{
-    entcode::{BITRES, EcCtx, celt_udiv},
-    entdec::{ec_dec_bit_logp, ec_dec_uint},
-    entenc::{ec_enc_bit_logp, ec_enc_uint},
-    modes::{OpusCustomMode, PULSE_SEARCH_LEN},
+    math::celt_udiv,
+    mode::{OpusCustomMode, PULSE_SEARCH_LEN},
+    range_coder::{BITRES, EcCtx, ec_dec_bit_logp, ec_dec_uint, ec_enc_bit_logp, ec_enc_uint},
 };
 
-pub(crate) const FINE_OFFSET: i32 = 21;
+const FINE_OFFSET: i32 = 21;
 pub(crate) const MAX_FINE_BITS: i32 = 8;
 pub(crate) const QTHETA_OFFSET_TWOPHASE: i32 = 16;
 pub(crate) const QTHETA_OFFSET: i32 = 4;
-pub(crate) const ALLOC_STEPS: i32 = 6;
+const ALLOC_STEPS: i32 = 6;
 
 const LOG2_FRAC_TABLE: [u8; 24] = [
     0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37,
 ];
+
+pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 
 /// Upstream C: celt/rate.h:get_pulses
 #[inline]
@@ -836,12 +839,24 @@ pub(crate) fn clt_compute_extra_allocation(
     }
 }
 
+/// Upstream C: celt/celt.c:init_caps
+pub(crate) fn init_caps(m: &OpusCustomMode, cap: &mut [i32], lm: i32, c: i32) {
+    for (i, cap_i) in cap.iter_mut().enumerate().take(m.nb_ebands) {
+        let n = (i32::from(m.e_bands[i + 1]) - i32::from(m.e_bands[i])) << lm;
+        *cap_i = ((i32::from(m.cache.caps[m.nb_ebands * (2 * lm as usize + c as usize - 1) + i])
+            + 64)
+            * c
+            * n)
+            >> 2;
+    }
+}
+
 #[cfg(test)]
 mod test {
     use super::bits2pulses;
     #[cfg(feature = "qext")]
-    use crate::celt::modes::data_96000::NB_QEXT_BANDS;
-    use crate::celt::modes::{OpusCustomMode, STATIC_MODE_LIST};
+    use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
+    use crate::celt::mode::{OpusCustomMode, STATIC_MODE_LIST};
 
     fn search_costs(costs: &[u8], budget: i32) -> i32 {
         let (mut lo, mut hi) = (0, costs[0] as usize);
