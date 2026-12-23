@@ -14,11 +14,13 @@ use super::{
 use crate::{
     arch::Arch,
     celt::{
-        entcode::{EcCtxSaved, ec_tell},
-        entenc::{EcEnc, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_encode},
         float_cast::float2int16,
         laplace::ec_laplace_encode_p0,
-        mathops::VERY_SMALL,
+        math::VERY_SMALL,
+        range_coder::{
+            EcCtxSaved, EcEnc, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_encode,
+            ec_tell,
+        },
     },
     dnn::{features::FeatureExtractor, layers::*, weights::WeightArray},
 };

@@ -3,21 +3,29 @@
 //! Upstream C: `celt/vq.c`
 
 #[cfg(feature = "qext")]
-use crate::celt::entcode::ec_tell;
+use crate::celt::range_coder::ec_dec_bit_logp;
 #[cfg(feature = "qext")]
-use crate::celt::entdec::{ec_dec_bit_logp, ec_dec_bits, ec_dec_uint};
+use crate::celt::range_coder::ec_dec_bits;
 #[cfg(feature = "qext")]
-use crate::celt::entenc::{ec_enc_bit_logp, ec_enc_bits, ec_enc_uint};
+use crate::celt::range_coder::ec_dec_uint;
+#[cfg(feature = "qext")]
+use crate::celt::range_coder::ec_enc_bit_logp;
+#[cfg(feature = "qext")]
+use crate::celt::range_coder::ec_enc_bits;
+#[cfg(feature = "qext")]
+use crate::celt::range_coder::ec_enc_uint;
+#[cfg(feature = "qext")]
+use crate::celt::range_coder::ec_tell;
 use crate::{
     arch::Arch,
     celt::{
         bands::SPREAD_NONE,
-        cwrs::{decode_pulses, encode_pulses},
-        entcode::celt_udiv,
-        entdec::EcDec,
-        entenc::EcEnc,
-        mathops::{EPSILON, celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, cold_path},
+        math::{
+            EPSILON, celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, celt_udiv, cold_path,
+        },
         pitch::celt_inner_prod,
+        pulses::{decode_pulses, encode_pulses},
+        range_coder::{EcDec, EcEnc},
     },
 };
 

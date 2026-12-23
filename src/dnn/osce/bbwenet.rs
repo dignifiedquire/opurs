@@ -873,7 +873,7 @@ const DELAY_SAMPLES: usize = 8;
 ///
 /// Upstream C: dnn/osce.c:apply_valin_activation
 fn apply_valin_activation(x: &mut [f32]) {
-    use crate::celt::mathops::{celt_cos_norm2, celt_log};
+    use crate::celt::math::{celt_cos_norm2, celt_log};
 
     let len = x.len();
     debug_assert!(len <= 2 * BBWENET_TDSHAPE2_FRAME_SIZE);

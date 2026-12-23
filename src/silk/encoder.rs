@@ -11,9 +11,8 @@ pub(crate) use crate::silk::errors::{
 use crate::{
     arch::Arch,
     celt::{
-        entcode::ec_tell,
-        entenc::{EcEnc, ec_enc_icdf, ec_enc_patch_initial_bits},
         float_cast::float2int16,
+        range_coder::{EcEnc, ec_enc_icdf, ec_enc_patch_initial_bits, ec_tell},
     },
     silk::{
         constants::{

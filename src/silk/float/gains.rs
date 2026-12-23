@@ -3,7 +3,7 @@
 //! Upstream C: `silk/float/process_gains_FLP.c`
 
 use crate::{
-    celt::mathops::celt_sqrt,
+    celt::math::celt_sqrt,
     silk::{
         constants::{CODE_CONDITIONALLY, TYPE_VOICED},
         float::{

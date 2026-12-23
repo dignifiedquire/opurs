@@ -8,9 +8,8 @@ use super::{config::*, quantizer::compute_quantizer, rdovae_dec::RdovaeDec, stat
 use crate::{
     arch::opus_select_arch,
     celt::{
-        entcode::ec_tell,
-        entdec::{EcDec, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode},
         laplace::ec_laplace_decode_p0,
+        range_coder::{EcDec, ec_dec_init, ec_dec_uint, ec_dec_update, ec_decode, ec_tell},
     },
     dnn::weights::parse_weights,
     error::{Error, Result},

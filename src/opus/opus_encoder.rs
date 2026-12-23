@@ -7,7 +7,7 @@ use std::mem;
 use std::slice;
 
 #[cfg(feature = "qext")]
-use crate::celt::modes::data_96000::QEXT_PACKET_SIZE_CAP;
+use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "dred")]
 use crate::dnn::{
     dred::encoder::DredEncoder,
@@ -15,8 +15,8 @@ use crate::dnn::{
 };
 use crate::{
     celt::{
-        mathops::{EPSILON, Q15ONE, VERY_SMALL},
-        modes::OpusCustomMode,
+        math::{EPSILON, Q15ONE, VERY_SMALL},
+        mode::OpusCustomMode,
     },
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
@@ -43,19 +43,20 @@ use crate::enums::Qext;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        celt_encoder::{OpusCustomEncoder, SILKInfo, celt_encode_with_ec},
-        entcode::ec_tell,
-        entenc::{EcEnc, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint},
-        mathops::{celt_exp2, celt_maxabs16, celt_sqrt},
+        encoder::{OpusCustomEncoder, SILKInfo, celt_encode_with_ec},
+        math::{celt_exp2, celt_maxabs16, celt_sqrt},
         pitch::celt_inner_prod,
+        range_coder::{
+            EcEnc, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_tell,
+        },
     },
     opus::{
         analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState},
         extensions::OpusExtensionData,
         repacketizer::{Fill, Repacketizer},
     },
+    silk,
     silk::{
-        self,
         constants::{
             DTX_ACTIVITY_THRESHOLD, MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX,
             TYPE_NO_VOICE_ACTIVITY, VAD_NO_DECISION,
@@ -1557,7 +1558,7 @@ fn estimate_dred_bitrate(
 /// Upstream C: src/opus_encoder.c:compute_dred_bitrate
 #[cfg(feature = "dred")]
 fn compute_dred_bitrate(st: &mut Encoder, bitrate_bps: i32, frame_size: i32) -> i32 {
-    use crate::celt::mathops::ilog;
+    use crate::celt::math::ilog;
 
     let bitrate_offset: i32;
     let mut dred_frac: f32;
@@ -3522,7 +3523,7 @@ mod tests {
     use std::f32::consts::TAU;
 
     use super::*;
-    use crate::celt::bands::celt_lcg_rand;
+    use crate::celt::math::celt_lcg_rand;
 
     #[test]
     fn frame_size_select_restricted_silk_rejects_sub_10ms() {

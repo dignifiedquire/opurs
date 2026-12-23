@@ -6,6 +6,8 @@ use std::mem;
 
 #[cfg(feature = "dred")]
 use crate::celt::float_cast::{double_to_int, float2int16};
+#[cfg(feature = "qext")]
+use crate::celt::mode::tables_96000::QEXT_EXTENSION_ID;
 #[cfg(feature = "dred")]
 use crate::dnn::dred::{
     config::{
@@ -25,14 +27,15 @@ use crate::dnn::{
 };
 #[cfg(feature = "osce")]
 use crate::enums::OsceBwe;
+#[cfg(feature = "qext")]
+use crate::opus::extensions::ExtensionRef;
 use crate::{
     arch::opus_select_arch,
     celt::{
-        celt_decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
-        entcode::ec_tell,
-        entdec::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint},
+        decoder::{OpusCustomDecoder, celt_decode_with_ec, celt_decoder_init},
         float_cast::{celt_float2int16, float2int},
-        mathops::celt_exp2,
+        math::celt_exp2,
+        range_coder::{EcDec, ec_dec_bit_logp, ec_dec_init, ec_dec_uint, ec_tell},
     },
     enums::{Bandwidth, Channels, Complexity, Extensions, Mode, PhaseInversion, SampleRate},
     error::Error,
@@ -41,10 +44,9 @@ use crate::{
         opus_packet_get_nb_samples_raw, opus_packet_get_samples_per_frame, opus_packet_parse_impl,
         opus_pcm_soft_clip_impl,
     },
-    silk::{self, decoder::DecoderControl},
+    silk,
+    silk::decoder::DecoderControl,
 };
-#[cfg(feature = "qext")]
-use crate::{celt::modes::data_96000::QEXT_EXTENSION_ID, opus::extensions::ExtensionRef};
 
 /// The input of a decode call.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1697,7 +1699,7 @@ mod tests {
     use crate::dnn::dred::config::DRED_MAX_LATENTS;
     #[cfg(all(feature = "osce", feature = "builtin-weights"))]
     use crate::dnn::{pitchdnn_data::pitchdnn_arrays, weights::write_weights};
-    use crate::{Application, Bitrate, Encoder, celt::bands::celt_lcg_rand};
+    use crate::{Application, Bitrate, Encoder, celt::math::celt_lcg_rand};
 
     #[test]
     fn decoder_is_send_and_sync() {

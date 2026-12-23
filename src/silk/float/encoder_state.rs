@@ -3,10 +3,7 @@
 //! Upstream C: `silk/float/encode_frame_FLP.c`
 
 use crate::{
-    celt::{
-        entcode::{EcCtxSaved, ec_tell},
-        entenc::EcEnc,
-    },
+    celt::range_coder::{EcCtxSaved, EcEnc, ec_tell},
     silk::{
         constants::{
             CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
