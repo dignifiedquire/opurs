@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::f32::consts::FRAC_1_SQRT_2;
+use std::{array, f32::consts::FRAC_1_SQRT_2};
 /// Upstream C: celt/kiss_fft.h:kiss_fft_cpx
 pub type KissFftCpx = num_complex::Complex32;
 /// Upstream C: celt/kiss_fft.h:kiss_twiddle_cpx
@@ -112,6 +112,7 @@ fn kf_bfly4(fout: &mut [KissFftCpx], fstride: usize, st: &KissFftState<'_>, m: u
 
 // The `_group` functions take every part as an argument of its own. This tells LLVM that the parts
 // do not alias, and without it the loops are not vectorized.
+// `map` is not inlined in every build, and the loops would then check every twiddle index.
 #[inline]
 fn kf_bfly4_group(
     f0: &mut [KissFftCpx],
@@ -122,7 +123,7 @@ fn kf_bfly4_group(
 ) {
     let m = f0.len();
     let (f1, f2, f3) = (&mut f1[..m], &mut f2[..m], &mut f3[..m]);
-    let [tw1, tw2, tw3] = tw.each_ref().map(|tw| &tw[..m]);
+    let [tw1, tw2, tw3]: [&[KissTwiddleCpx]; 3] = array::from_fn(|k| &tw[k][..m]);
     for j in 0..m {
         let scratch0 = f1[j] * tw1[j];
         let scratch1 = f2[j] * tw2[j];
@@ -167,7 +168,7 @@ fn kf_bfly3_group<const N: usize>(
 ) {
     let m = f0.len();
     let (f1, f2) = (&mut f1[..m], &mut f2[..m]);
-    let [tw1, tw2] = tw.each_ref().map(|tw| &tw[..m]);
+    let [tw1, tw2]: [&[KissTwiddleCpx]; 2] = array::from_fn(|k| &tw[k][..m]);
     for j in 0..m {
         let scratch1 = f1[j] * tw1[j];
         let scratch2 = f2[j] * tw2[j];
@@ -216,7 +217,7 @@ fn kf_bfly5_group<const N: usize>(
     let m = f0.len();
     let (f1, f2) = (&mut f1[..m], &mut f2[..m]);
     let (f3, f4) = (&mut f3[..m], &mut f4[..m]);
-    let [tw1, tw2, tw3, tw4] = tw.each_ref().map(|tw| &tw[..m]);
+    let [tw1, tw2, tw3, tw4]: [&[KissTwiddleCpx]; 4] = array::from_fn(|k| &tw[k][..m]);
     for u in 0..m {
         let scratch0 = f0[u];
 

@@ -469,23 +469,28 @@ fn compute_masking<const C: usize>(
 ) -> ([f32; C], [f32; C]) {
     // First few samples are unreliable because filter memory isn't propagated.
     const UNRELIABLE_PAIRS: usize = 6;
-    let channels = channels.map(|pairs| &pairs[..masking.len()]);
+    // `map` is not inlined in every build, and the loop then checks every index.
+    let channels: [&[[f32; 2]]; C] = array::from_fn(|c| &channels[c][..masking.len()]);
     let (mut mem0, mut mem1) = ([0.0f32; C], [0.0f32; C]);
     let (mut decayed, mut total) = ([0.0f32; C], [0.0f32; C]);
     for (i, masking) in masking.iter_mut().enumerate() {
-        for c in 0..C {
-            // High-pass filter: (1 - 2*z^-1 + z^-2) / (1 - z^-1 + .5*z^-2).
-            let [y0, y1] = channels[c][i].map(|x| {
-                let y = mem0[c] + x;
+        // High-pass filter: (1 - 2*z^-1 + z^-2) / (1 - z^-1 + .5*z^-2).
+        let mut pair = [[0.0f32; C]; 2];
+        for (k, y) in pair.iter_mut().enumerate() {
+            for c in 0..C {
+                let x = channels[c][i][k];
+                y[c] = mem0[c] + x;
                 let mem00 = mem0[c];
                 mem0[c] = mem00 - x + 0.5f32 * mem1[c];
                 mem1[c] = x - mem00;
-                y
-            });
+            }
+        }
+        let [y0, y1] = pair;
+        for c in 0..C {
             let energy = if i < UNRELIABLE_PAIRS {
                 0.0
             } else {
-                y0 * y0 + y1 * y1
+                y0[c] * y0[c] + y1[c] * y1[c]
             };
             total[c] += energy;
             // Forward pass to compute the post-echo threshold.
@@ -890,7 +895,8 @@ pub(crate) fn celt_preemphasis(
 /// Returns the sum of the first `len` magnitudes of each signal, added in order.
 // Every sum waits for its own previous value, so all of them together take as long as one.
 fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -> [f32; N] {
-    let signals = signals.map(|signal| &signal[..len]);
+    // `map` is not inlined in every build, and the loop then checks every index.
+    let signals: [&[f32]; N] = array::from_fn(|k| &signals[k][..len]);
     let mut sums = [0.0f32; N];
     for i in 0..len {
         for k in 0..N {
