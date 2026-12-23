@@ -16,7 +16,6 @@ use crate::silk::{
     },
     pitch_est_tables::{SILK_PE_MAX_COMPLEX, SILK_PE_MID_COMPLEX, SILK_PE_MIN_COMPLEX},
     resampler::{ResamplerState, silk_resampler, silk_resampler_init},
-    sigproc_fix::{silk_max_int, silk_min_int},
     structs::silk_encoder_state,
     tables_nlsf_cb_nb_mb::SILK_NLSF_CB_NB_MB,
     tables_nlsf_cb_wb::SILK_NLSF_CB_WB,
@@ -310,10 +309,9 @@ fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) -> 
         ps_enc_c.warping_q16 =
             ps_enc_c.fs_k_hz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
     }
-    ps_enc_c.pitch_estimation_lpcorder = silk_min_int(
-        ps_enc_c.pitch_estimation_lpcorder,
-        ps_enc_c.predict_lpcorder,
-    );
+    ps_enc_c.pitch_estimation_lpcorder = ps_enc_c
+        .pitch_estimation_lpcorder
+        .min(ps_enc_c.predict_lpcorder);
     ps_enc_c.shape_win_length =
         SUB_FRAME_LENGTH_MS as i32 * ps_enc_c.fs_k_hz + 2 * ps_enc_c.la_shape;
     ps_enc_c.complexity = complexity;
@@ -335,12 +333,11 @@ fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncCont
         if lbrr_in_previous_packet == 0 {
             ps_enc_c.lbrr_gain_increases = 7;
         } else {
-            ps_enc_c.lbrr_gain_increases = silk_max_int(
-                7 - ((i64::from(ps_enc_c.packet_loss_perc)
+            ps_enc_c.lbrr_gain_increases = (7
+                - ((i64::from(ps_enc_c.packet_loss_perc)
                     * i64::from((0.2f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
-                    >> 16) as i32,
-                3,
-            );
+                    >> 16) as i32)
+                .max(3);
         }
     }
     ret

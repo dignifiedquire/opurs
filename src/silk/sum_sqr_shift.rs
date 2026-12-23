@@ -2,10 +2,7 @@
 //!
 //! Upstream C: `silk/sum_sqr_shift.c`
 
-use crate::silk::{
-    macros::{silk_clz32, silk_smulbb},
-    sigproc_fix::silk_max_32,
-};
+use crate::silk::macros::{silk_clz32, silk_smulbb};
 
 /// Rust-specific helper: inner loop for silk_sum_sqr_shift
 fn silk_sum_sqr_shift_inner(mut nrg: i32, shft: i32, x: &[i16]) -> i32 {
@@ -48,7 +45,7 @@ pub(crate) fn silk_sum_sqr_shift(energy: &mut i32, shift: &mut i32, x: &[i16]) {
 
     /* Make sure the result will fit in a 32-bit signed integer with two bits
     of headroom. */
-    let shft = silk_max_32(0, shft + 3 - silk_clz32(nrg));
+    let shft = (shft + 3 - silk_clz32(nrg)).max(0);
     let nrg = silk_sum_sqr_shift_inner(0, shft, x);
 
     /* Output arguments */

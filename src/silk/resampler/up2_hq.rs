@@ -3,7 +3,6 @@
 //! Upstream C: `silk/resampler_private_up2_HQ.c`
 
 use super::rom::{SILK_RESAMPLER_UP2_HQ_0, SILK_RESAMPLER_UP2_HQ_1};
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 
 #[derive(Default, Copy, Clone, derive_more::Debug)]
 pub(super) struct ResamplerUp2HqState {
@@ -59,16 +58,16 @@ pub(super) fn silk_resampler_private_up2_hq(
             (out32_1 >> 1) + (out32_1 & 1)
         } else {
             ((out32_1 >> (10 - 1)) + 1) >> 1
-        }) > SILK_INT16_MAX
+        }) > i32::from(i16::MAX)
         {
-            SILK_INT16_MAX
+            i32::from(i16::MAX)
         } else if (if 10 == 1 {
             (out32_1 >> 1) + (out32_1 & 1)
         } else {
             ((out32_1 >> (10 - 1)) + 1) >> 1
-        }) < SILK_INT16_MIN
+        }) < i32::from(i16::MIN)
         {
-            SILK_INT16_MIN
+            i32::from(i16::MIN)
         } else if 10 == 1 {
             (out32_1 >> 1) + (out32_1 & 1)
         } else {
@@ -99,16 +98,16 @@ pub(super) fn silk_resampler_private_up2_hq(
             (out32_1 >> 1) + (out32_1 & 1)
         } else {
             ((out32_1 >> (10 - 1)) + 1) >> 1
-        }) > SILK_INT16_MAX
+        }) > i32::from(i16::MAX)
         {
-            SILK_INT16_MAX
+            i32::from(i16::MAX)
         } else if (if 10 == 1 {
             (out32_1 >> 1) + (out32_1 & 1)
         } else {
             ((out32_1 >> (10 - 1)) + 1) >> 1
-        }) < SILK_INT16_MIN
+        }) < i32::from(i16::MIN)
         {
-            SILK_INT16_MIN
+            i32::from(i16::MIN)
         } else if 10 == 1 {
             (out32_1 >> 1) + (out32_1 & 1)
         } else {

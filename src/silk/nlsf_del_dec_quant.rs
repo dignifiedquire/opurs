@@ -2,9 +2,8 @@
 //!
 //! Upstream C: `silk/NLSF_del_dec_quant.c`
 
-use crate::silk::{
-    define::{NLSF_QUANT_DEL_DEC_STATES, NLSF_QUANT_MAX_AMPLITUDE, NLSF_QUANT_MAX_AMPLITUDE_EXT},
-    typedefs::SILK_INT32_MAX,
+use crate::silk::define::{
+    NLSF_QUANT_DEL_DEC_STATES, NLSF_QUANT_MAX_AMPLITUDE, NLSF_QUANT_MAX_AMPLITUDE_EXT,
 };
 
 /// The rates of the indices from -10 to 10, with zeros for the seven the codebook has rates for.
@@ -158,7 +157,7 @@ pub(crate) fn silk_nlsf_del_dec_quant(
                 ind_sort[j] = j as i32 + i32::from(is_swapped) * NLSF_QUANT_DEL_DEC_STATES;
             }
             loop {
-                min_max_q25 = SILK_INT32_MAX;
+                min_max_q25 = i32::MAX;
                 max_min_q25 = 0;
                 ind_min_max = 0;
                 ind_max_min = 0;
@@ -184,7 +183,7 @@ pub(crate) fn silk_nlsf_del_dec_quant(
                 prev_out_q10[ind_max_min as usize] =
                     prev_out_q10[(ind_min_max + NLSF_QUANT_DEL_DEC_STATES) as usize];
                 rd_min_q25[ind_max_min as usize] = 0;
-                rd_max_q25[ind_min_max as usize] = SILK_INT32_MAX;
+                rd_max_q25[ind_min_max as usize] = i32::MAX;
                 let tmp = ind[ind_min_max as usize];
                 ind[ind_max_min as usize] = tmp;
             }
@@ -198,7 +197,7 @@ pub(crate) fn silk_nlsf_del_dec_quant(
         _i -= 1;
     }
     ind_tmp = 0;
-    min_q25 = SILK_INT32_MAX;
+    min_q25 = i32::MAX;
     j = 0;
     while j < 2 * NLSF_QUANT_DEL_DEC_STATES {
         if min_q25 > rd_q25[j as usize] {

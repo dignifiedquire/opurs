@@ -3,10 +3,7 @@
 //! Upstream C: `silk/resampler_down2_3.c`
 
 use super::{ar2::silk_resampler_private_ar2, rom::SILK_RESAMPLER_2_3_COEFS_LQ};
-use crate::silk::{
-    resampler::RESAMPLER_MAX_BATCH_SIZE_IN,
-    typedefs::{SILK_INT16_MAX, SILK_INT16_MIN},
-};
+use crate::silk::resampler::RESAMPLER_MAX_BATCH_SIZE_IN;
 
 const ORDER_FIR: usize = 4;
 
@@ -51,16 +48,16 @@ pub(crate) fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], 
                 (res_q6 >> 1) + (res_q6 & 1)
             } else {
                 ((res_q6 >> (6 - 1)) + 1) >> 1
-            }) > SILK_INT16_MAX
+            }) > i32::from(i16::MAX)
             {
-                SILK_INT16_MAX
+                i32::from(i16::MAX)
             } else if (if 6 == 1 {
                 (res_q6 >> 1) + (res_q6 & 1)
             } else {
                 ((res_q6 >> (6 - 1)) + 1) >> 1
-            }) < SILK_INT16_MIN
+            }) < i32::from(i16::MIN)
             {
-                SILK_INT16_MIN
+                i32::from(i16::MIN)
             } else if 6 == 1 {
                 (res_q6 >> 1) + (res_q6 & 1)
             } else {
@@ -84,16 +81,16 @@ pub(crate) fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], 
                 (res_q6 >> 1) + (res_q6 & 1)
             } else {
                 ((res_q6 >> (6 - 1)) + 1) >> 1
-            }) > SILK_INT16_MAX
+            }) > i32::from(i16::MAX)
             {
-                SILK_INT16_MAX
+                i32::from(i16::MAX)
             } else if (if 6 == 1 {
                 (res_q6 >> 1) + (res_q6 & 1)
             } else {
                 ((res_q6 >> (6 - 1)) + 1) >> 1
-            }) < SILK_INT16_MIN
+            }) < i32::from(i16::MIN)
             {
-                SILK_INT16_MIN
+                i32::from(i16::MIN)
             } else if 6 == 1 {
                 (res_q6 >> 1) + (res_q6 & 1)
             } else {

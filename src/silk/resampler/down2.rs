@@ -3,7 +3,6 @@
 //! Upstream C: `silk/resampler_down2.c`
 
 use super::rom::{SILK_RESAMPLER_DOWN2_0, SILK_RESAMPLER_DOWN2_1};
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 
 /// Upstream C: silk/resampler_down2.c:silk_resampler_down2
 pub(crate) fn silk_resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
@@ -29,16 +28,16 @@ pub(crate) fn silk_resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i1
             (out32 >> 1) + (out32 & 1)
         } else {
             ((out32 >> (11 - 1)) + 1) >> 1
-        }) > SILK_INT16_MAX
+        }) > i32::from(i16::MAX)
         {
-            SILK_INT16_MAX
+            i32::from(i16::MAX)
         } else if (if 11 == 1 {
             (out32 >> 1) + (out32 & 1)
         } else {
             ((out32 >> (11 - 1)) + 1) >> 1
-        }) < SILK_INT16_MIN
+        }) < i32::from(i16::MIN)
         {
-            SILK_INT16_MIN
+            i32::from(i16::MIN)
         } else if 11 == 1 {
             (out32 >> 1) + (out32 & 1)
         } else {

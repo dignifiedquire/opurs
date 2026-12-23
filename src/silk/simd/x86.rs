@@ -20,7 +20,7 @@ use crate::silk::{
         NSQ_del_dec_struct, NSQ_sample_struct, NsqSamplePair, apply_shaping_filters,
         copy_del_dec_state_partial,
     },
-    sigproc_fix::{silk_min_int, silk_rand, silk_rshift_round},
+    sigproc_fix::{RAND_INCREMENT, RAND_MULTIPLIER, silk_rand, silk_rshift_round},
     structs::{NsqConfig, SideInfoIndices, silk_nsq_state},
 };
 
@@ -903,9 +903,6 @@ pub(crate) fn silk_vq_wmat_ec_sse4_1(
 // Port of silk/x86/NSQ_del_dec_avx2.c
 // ============================================================================
 
-const RAND_MULTIPLIER_I32: i32 = 196314165;
-const RAND_INCREMENT_I32: i32 = 907633515;
-
 /// Extract high 32 bits of each 64-bit lane from a 256-bit vector.
 /// Equivalent to c: `silk_cvtepi64_epi32_high`
 #[target_feature(enable = "avx2")]
@@ -1131,8 +1128,8 @@ fn silk_mm_mask_hmax_epi32(num: __m128i, mask: __m128i) -> __m128i {
 #[target_feature(enable = "avx2")]
 #[inline]
 fn silk_mm256_rand_epi32(seed: __m128i) -> __m128i {
-    let seed = _mm_mullo_epi32(seed, _mm_set1_epi32(RAND_MULTIPLIER_I32));
-    _mm_add_epi32(seed, _mm_set1_epi32(RAND_INCREMENT_I32))
+    let seed = _mm_mullo_epi32(seed, _mm_set1_epi32(RAND_MULTIPLIER));
+    _mm_add_epi32(seed, _mm_set1_epi32(RAND_INCREMENT))
 }
 
 /// Find the index (0-3) of the first lane in `a` that equals `b` (broadcast min/max).
@@ -1842,15 +1839,15 @@ pub(crate) fn silk_nsq_del_dec_avx2(
     );
     let mut smpl_buf_idx: i32 = 0;
 
-    let mut decision_delay = silk_min_int(DECISION_DELAY, subfr_len as i32);
+    let mut decision_delay = DECISION_DELAY.min(subfr_len as i32);
 
     // For voiced frames limit the decision delay
     if i32::from(ps_indices.signal_type) == TYPE_VOICED {
         for &pl in pitch_l.iter().take(ps_enc_c.nb_subfr) {
-            decision_delay = silk_min_int(decision_delay, pl - LTP_ORDER as i32 / 2 - 1);
+            decision_delay = decision_delay.min(pl - LTP_ORDER as i32 / 2 - 1);
         }
     } else if lag > 0 {
-        decision_delay = silk_min_int(decision_delay, lag - LTP_ORDER as i32 / 2 - 1);
+        decision_delay = decision_delay.min(lag - LTP_ORDER as i32 / 2 - 1);
     }
 
     let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsfinterp_coef_q2) == 4 {

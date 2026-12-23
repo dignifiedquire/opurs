@@ -21,7 +21,6 @@ use crate::{
             SILK_LAG_RANGE_STAGE3_10_MS, SILK_NB_CBK_SEARCHS_STAGE3, SILK_PE_MIN_COMPLEX,
         },
         resampler::{silk_resampler_down2, silk_resampler_down2_3},
-        sigproc_fix::{silk_max_int, silk_min_int},
     },
 };
 
@@ -392,8 +391,8 @@ pub(crate) fn silk_pitch_analysis_core_flp(
         } else {
             lag
         };
-        start_lag = silk_max_int(lag - 2, min_lag);
-        end_lag = silk_min_int(lag + 2, max_lag);
+        start_lag = (lag - 2).max(min_lag);
+        end_lag = (lag + 2).min(max_lag);
         lag_new = lag;
         cbimax = 0;
         ccmax = -1000.0f32;

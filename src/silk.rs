@@ -83,6 +83,5 @@ pub(crate) mod macros;
 pub(crate) mod sigproc_fix;
 pub(crate) mod structs;
 pub(crate) mod tuning_parameters;
-pub(crate) mod typedefs;
 
 pub(crate) mod mathops;

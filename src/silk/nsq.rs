@@ -2,8 +2,6 @@
 //!
 //! Upstream C: `silk/NSQ.c`
 
-use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
-
 ///
 /// Short-term prediction using LPC coefficients. `buf32` is indexed as
 /// `buf32[pos], buf32[pos-1], ..., buf32[pos-order+1]` and `coef16` has
@@ -503,17 +501,17 @@ fn silk_noise_shape_quantizer(
                 + (((i64::from(xq_q14) * i64::from(gain_q10)) >> 16) as i32 & 1)
         } else {
             ((((i64::from(xq_q14) * i64::from(gain_q10)) >> 16) as i32 >> (8 - 1)) + 1) >> 1
-        }) > SILK_INT16_MAX
+        }) > i32::from(i16::MAX)
         {
-            SILK_INT16_MAX
+            i32::from(i16::MAX)
         } else if (if 8 == 1 {
             (((i64::from(xq_q14) * i64::from(gain_q10)) >> 16) as i32 >> 1)
                 + (((i64::from(xq_q14) * i64::from(gain_q10)) >> 16) as i32 & 1)
         } else {
             ((((i64::from(xq_q14) * i64::from(gain_q10)) >> 16) as i32 >> (8 - 1)) + 1) >> 1
-        }) < SILK_INT16_MIN
+        }) < i32::from(i16::MIN)
         {
-            SILK_INT16_MIN
+            i32::from(i16::MIN)
         } else if 8 == 1 {
             (((i64::from(xq_q14) * i64::from(gain_q10)) >> 16) as i32 >> 1)
                 + (((i64::from(xq_q14) * i64::from(gain_q10)) >> 16) as i32 & 1)

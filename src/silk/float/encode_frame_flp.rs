@@ -25,7 +25,6 @@ use crate::{
         },
         gain_quant::{silk_gains_dequant, silk_gains_id, silk_gains_quant},
         lp_variable_cutoff::silk_lp_variable_cutoff,
-        sigproc_fix::silk_min_int,
         structs::silk_nsq_state,
         tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES},
         vad::silk_vad_get_sa_q8,
@@ -497,10 +496,9 @@ pub(crate) fn silk_lbrr_encode_flp(
             ps_indices_lbrr.gains_indices[0] = (i32::from(ps_indices_lbrr.gains_indices[0])
                 + ps_enc.s_cmn.lbrr_gain_increases)
                 as i8;
-            ps_indices_lbrr.gains_indices[0] = silk_min_int(
-                i32::from(ps_indices_lbrr.gains_indices[0]),
-                i32::from(N_LEVELS_QGAIN) - 1,
-            ) as i8;
+            ps_indices_lbrr.gains_indices[0] = i32::from(ps_indices_lbrr.gains_indices[0])
+                .min(i32::from(N_LEVELS_QGAIN) - 1)
+                as i8;
         }
         silk_gains_dequant(
             &mut gains_q16[..nb_subfr],

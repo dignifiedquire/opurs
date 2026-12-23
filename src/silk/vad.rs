@@ -15,9 +15,7 @@ use crate::silk::{
     inlines::silk_sqrt_approx,
     lin2log::silk_lin2log,
     sigm_q15::silk_sigm_q15,
-    sigproc_fix::{silk_max_32, silk_max_int, silk_min_int},
     structs::{silk_VAD_state, silk_encoder_state},
-    typedefs::{SILK_INT32_MAX, SILK_UINT8_MAX},
 };
 
 /// Scalar implementation of VAD energy accumulation.
@@ -43,7 +41,7 @@ pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
     *ps_silk_vad = Default::default();
     b = 0;
     while b < VAD_N_BANDS {
-        ps_silk_vad.noise_level_bias[b as usize] = silk_max_32(50 / (b + 1), 1);
+        ps_silk_vad.noise_level_bias[b as usize] = (50 / (b + 1)).max(1);
         b += 1;
     }
     b = 0;
@@ -153,7 +151,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
     ps_silk_vad.hpstate = hpstate_tmp;
     b = 0;
     while b < VAD_N_BANDS {
-        decimated_framelength = ps_enc_c.frame_length as i32 >> silk_min_int(4 - b, 4 - 1);
+        decimated_framelength = ps_enc_c.frame_length as i32 >> (4 - b).min(4 - 1);
         dec_subframe_length = decimated_framelength >> 2;
         dec_subframe_offset = 0;
         xnrg[b as usize] = ps_silk_vad.xnrg_subfr[b as usize];
@@ -169,7 +167,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
                     & 0x80000000_u32
                     != 0
                 {
-                    SILK_INT32_MAX
+                    i32::MAX
                 } else {
                     xnrg[b as usize] + sum_squared
                 };
@@ -179,7 +177,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
                     & 0x80000000_u32
                     != 0
                 {
-                    SILK_INT32_MAX
+                    i32::MAX
                 } else {
                     xnrg[b as usize] + (sum_squared >> 1)
                 };
@@ -241,7 +239,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
         speech_nrg = silk_sqrt_approx(speech_nrg);
         sa_q15 = ((i64::from(32768 + speech_nrg) * i64::from(sa_q15 as i16)) >> 16) as i32;
     }
-    ps_enc_c.speech_activity_q8 = silk_min_int(sa_q15 >> 7, SILK_UINT8_MAX);
+    ps_enc_c.speech_activity_q8 = (sa_q15 >> 7).min(i32::from(u8::MAX));
     smooth_coef_q16 = ((4096
         * i64::from(((i64::from(sa_q15) * i64::from(sa_q15 as i16)) >> 16) as i32 as i16))
         >> 16) as i32;
@@ -286,7 +284,7 @@ fn silk_vad_get_noise_levels(p_x: &[i32; 4], ps_silk_vad: &mut silk_VAD_state) {
             & 0x80000000_u32
             != 0
         {
-            SILK_INT32_MAX
+            i32::MAX
         } else {
             p_x[k as usize] + ps_silk_vad.noise_level_bias[k as usize]
         };
@@ -300,7 +298,7 @@ fn silk_vad_get_noise_levels(p_x: &[i32; 4], ps_silk_vad: &mut silk_VAD_state) {
                 * i64::from(((1024) << 1) as i16))
                 >> 16) as i32;
         }
-        coef = silk_max_int(coef, min_coef);
+        coef = coef.max(min_coef);
         ps_silk_vad.inv_nl[k as usize] = (i64::from(ps_silk_vad.inv_nl[k as usize])
             + ((i64::from(inv_nrg - ps_silk_vad.inv_nl[k as usize]) * i64::from(coef as i16))
                 >> 16)) as i32;

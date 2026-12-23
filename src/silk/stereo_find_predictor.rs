@@ -5,7 +5,6 @@
 use crate::silk::{
     inlines::{silk_div32_varq, silk_sqrt_approx},
     inner_prod_aligned::silk_inner_prod_aligned_scale,
-    sigproc_fix::silk_max_int,
     sum_sqr_shift::silk_sum_sqr_shift,
 };
 
@@ -28,20 +27,17 @@ pub(crate) fn silk_stereo_find_predictor(
 
     silk_sum_sqr_shift(&mut nrgx, &mut scale1, &x[..length as usize]);
     silk_sum_sqr_shift(&mut nrgy, &mut scale2, &y[..length as usize]);
-    scale = silk_max_int(scale1, scale2);
+    scale = scale1.max(scale2);
     scale = scale + (scale & 1);
     nrgy >>= scale - scale2;
     nrgx >>= scale - scale1;
-    nrgx = silk_max_int(nrgx, 1);
+    nrgx = nrgx.max(1);
     let corr: i32 =
         silk_inner_prod_aligned_scale(&x[..length as usize], &y[..length as usize], scale, length);
     pred_q13 = silk_div32_varq(corr, nrgx, 13);
     pred_q13 = pred_q13.clamp(-((1) << 14), (1) << 14);
     let pred2_q10: i32 = ((i64::from(pred_q13) * i64::from(pred_q13 as i16)) >> 16) as i32;
-    smooth_coef_q16 = silk_max_int(
-        smooth_coef_q16,
-        if pred2_q10 > 0 { pred2_q10 } else { -pred2_q10 },
-    );
+    smooth_coef_q16 = smooth_coef_q16.max(if pred2_q10 > 0 { pred2_q10 } else { -pred2_q10 });
     scale >>= 1;
     mid_res_amp_q0[0] = (i64::from(mid_res_amp_q0[0])
         + ((i64::from(((silk_sqrt_approx(nrgx) as u32) << scale) as i32 - mid_res_amp_q0[0])
