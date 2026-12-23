@@ -3431,8 +3431,8 @@ fn opus_encode(
     // The scratch leaves the encoder while the encoder reads it.
     let mut in_0 = mem::take(&mut st.pcm_in);
     grow(&mut in_0, vla);
-    for i in 0..(frame_size * st.channels as i32) as usize {
-        in_0[i] = 1.0f32 / 32768.0f32 * i32::from(pcm[i]) as f32;
+    for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
+        *y = 1.0f32 / 32768.0f32 * i32::from(x) as f32;
     }
     let ret = st.encode_native(
         &in_0[..vla],
@@ -3499,8 +3499,8 @@ fn opus_encode24(
     // The scratch leaves the encoder while the encoder reads it.
     let mut in_0 = mem::take(&mut st.pcm_in);
     grow(&mut in_0, vla);
-    for i in 0..(frame_size * st.channels as i32) as usize {
-        in_0[i] = 1.0f32 / 32768.0f32 / 256.0f32 * pcm[i] as f32;
+    for (y, &x) in in_0[..vla].iter_mut().zip(&pcm[..vla]) {
+        *y = 1.0f32 / 32768.0f32 / 256.0f32 * x as f32;
     }
     let ret = st.encode_native(
         &in_0[..vla],
