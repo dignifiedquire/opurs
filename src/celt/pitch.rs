@@ -10,7 +10,7 @@ use crate::{
         celt_lpc::{_celt_autocorr, _celt_lpc},
         common::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD},
         entcode::celt_udiv,
-        mathops::celt_sqrt,
+        mathops::{celt_sqrt, cold_path},
     },
 };
 
@@ -32,9 +32,6 @@ pub(crate) const PITCH_SEARCH_SCRATCH_SIZE: usize =
     (MAX_SEARCH_LEN >> 2) + ((MAX_SEARCH_LEN + MAX_SEARCH_PITCH) >> 2) + (MAX_SEARCH_PITCH >> 1);
 /// Scratch values [`remove_doubling`] needs for the longest period.
 pub(crate) const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
-
-#[cold]
-fn cold_path() {}
 
 #[inline]
 fn celt_max32(a: f32, b: f32) -> f32 {

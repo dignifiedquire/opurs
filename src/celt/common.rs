@@ -239,6 +239,33 @@ pub fn comb_filter(
     }
 }
 
+/// Filters in place with constant gains, one sample at a time.
+#[inline]
+pub(crate) fn comb_filter_const_inplace_scalar(
+    buf: &mut [f32],
+    start: usize,
+    t: i32,
+    n: i32,
+    g10: f32,
+    g11: f32,
+    g12: f32,
+) {
+    let t_usize = t as usize;
+    let n_usize = n as usize;
+    let mut x4 = buf[start - t_usize - 2];
+    let mut x3 = buf[start - t_usize - 1];
+    let mut x2 = buf[start - t_usize];
+    let mut x1 = buf[start - t_usize + 1];
+    for i in 0..n_usize {
+        let x0 = buf[start + i - t_usize + 2];
+        buf[start + i] = buf[start + i] + g10 * x2 + g11 * (x1 + x3) + g12 * (x0 + x4);
+        x4 = x3;
+        x3 = x2;
+        x2 = x1;
+        x1 = x0;
+    }
+}
+
 ///
 /// In-place comb filter where input and output are in the same buffer.
 /// The buffer must have lookback data before `start`. Reads from
@@ -321,23 +348,7 @@ pub(crate) fn comb_filter_inplace(
         super::simd::comb_filter_const_inplace(buf, pos, t1, remain as i32, g10, g11, g12, _arch);
     }
     #[cfg(not(feature = "simd"))]
-    {
-        let t = t1 as usize;
-        let pos = start + i;
-        let remain = (n as usize) - i;
-        let mut xv4 = buf[pos - t - 2];
-        let mut xv3 = buf[pos - t - 1];
-        let mut xv2 = buf[pos - t];
-        let mut xv1 = buf[pos - t + 1];
-        for j in 0..remain {
-            let xv0 = buf[pos + j - t + 2];
-            buf[pos + j] = buf[pos + j] + g10 * xv2 + g11 * (xv1 + xv3) + g12 * (xv0 + xv4);
-            xv4 = xv3;
-            xv3 = xv2;
-            xv2 = xv1;
-            xv1 = xv0;
-        }
-    }
+    comb_filter_const_inplace_scalar(buf, start + i, t1, n - i as i32, g10, g11, g12);
 }
 
 /// Comb filter for 96 kHz QEXT operation.

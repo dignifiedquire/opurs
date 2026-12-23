@@ -9,7 +9,10 @@ use crate::celt::float_cast::float2int;
 #[cfg(feature = "qext")]
 use crate::celt::modes::data_96000::QEXT_EXTENSION_ID;
 #[cfg(feature = "qext")]
-use crate::celt::{modes::data_96000::NB_QEXT_BANDS, rate::clt_compute_extra_allocation};
+use crate::celt::{
+    modes::{data_96000::NB_QEXT_BANDS, qext_scale_for_mode},
+    rate::clt_compute_extra_allocation,
+};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::{plc::PlcState, spectrum::FRAME_SIZE};
 use crate::{
@@ -28,7 +31,10 @@ use crate::{
         entdec::{EcDec, ec_dec_bit_logp, ec_dec_bits, ec_dec_icdf, ec_dec_init, ec_dec_uint},
         mathops::celt_sqrt,
         mdct::mdct_backward,
-        modes::{MAX_PERIOD, OpusCustomMode, opus_custom_mode_create},
+        modes::{
+            MAX_PERIOD, OpusCustomMode, opus_custom_mode_create,
+            should_convert_custom_signalling_header,
+        },
         pitch,
         quant_bands::{unquant_coarse_energy, unquant_energy_finalise, unquant_fine_energy},
         rate::clt_compute_allocation,
@@ -108,16 +114,6 @@ pub(crate) struct OpusCustomDecoder {
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
-#[cfg(feature = "qext")]
-#[inline]
-fn qext_scale_for_mode(mode: &OpusCustomMode) -> i32 {
-    if mode.fs == 96000 && (mode.short_mdct_size == 240 || mode.short_mdct_size == 180) {
-        2
-    } else {
-        1
-    }
-}
-
 pub(crate) const PLC_PITCH_LAG_MAX: i32 = 720;
 pub(crate) const PLC_PITCH_LAG_MIN: i32 = 100;
 pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
@@ -140,19 +136,6 @@ const FROM_OPUS_TABLE: [u8; 16] = [
 /// Returns the values [`celt_synthesis`] needs for the spectrum of a stereo frame in `mode`.
 fn spectrum_len(mode: &OpusCustomMode) -> usize {
     ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
-}
-
-#[inline]
-fn should_convert_custom_signalling_header(mode: &OpusCustomMode) -> bool {
-    #[cfg(feature = "qext")]
-    {
-        let _ = mode;
-        true
-    }
-    #[cfg(not(feature = "qext"))]
-    {
-        mode.fs == 48000 && mode.short_mdct_size == 120
-    }
 }
 
 #[inline]

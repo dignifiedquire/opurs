@@ -16,7 +16,7 @@ use crate::{
         entcode::celt_udiv,
         entdec::EcDec,
         entenc::EcEnc,
-        mathops::{celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt},
+        mathops::{celt_atan2p_norm, celt_cos_norm, celt_rsqrt, celt_sqrt, cold_path},
         pitch::celt_inner_prod,
     },
 };
@@ -182,13 +182,6 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
     collapse_mask
 }
 
-/// Marks the branch that calls it as unlikely.
-// Upstream marks the best-pulse update `opus_unlikely`, so it stays a rarely taken branch. As a
-// conditional select it would chain every iteration to the previous one's best values.
-#[cold]
-#[inline]
-fn cold_path() {}
-
 /// Searches the pulse vector closest to `x`.
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_c
@@ -262,6 +255,8 @@ pub(crate) fn op_pvq_search_c_in(
             let rxy = xy + x[j];
             let ryy = yy + y[j];
             let rxy2 = rxy * rxy;
+            // Upstream marks the update `opus_unlikely`, so it stays a rarely taken branch. As a
+            // conditional select it would chain every iteration to the previous one's best values.
             if best_den * rxy2 > ryy * best_num {
                 cold_path();
                 best_den = ryy;
