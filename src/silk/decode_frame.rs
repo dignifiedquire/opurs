@@ -24,9 +24,7 @@ use crate::{
     },
 };
 
-///
-/// Decodes a SILK frame, writing `ps_dec.frame_length` samples to `p_out`.
-/// Returns `(error_code, num_samples_written)`.
+/// Decodes a SILK frame to `p_out`, and returns the number of samples written.
 /// Upstream C: silk/decode_frame.c:silk_decode_frame
 #[inline]
 pub(crate) fn silk_decode_frame(
@@ -39,9 +37,8 @@ pub(crate) fn silk_decode_frame(
     #[cfg(feature = "osce")] osce_model: &OsceModel,
     #[cfg(feature = "osce")] osce_scratch: &mut [f32],
     arch: Arch,
-) -> (i32, i32) {
+) -> i32 {
     let l = ps_dec.frame_length as i32;
-    let ret: i32 = 0;
     let mut ps_dec_ctrl = silk_decoder_control {
         pitch_l: [0; 4],
         gains_q16: [0; 4],
@@ -150,5 +147,5 @@ pub(crate) fn silk_decode_frame(
     silk_cng(ps_dec, &mut ps_dec_ctrl, p_out_slice);
     silk_plc_glue_frames(ps_dec, p_out_slice, l);
     ps_dec.lag_prev = ps_dec_ctrl.pitch_l[ps_dec.nb_subfr - 1];
-    (ret, l)
+    l
 }

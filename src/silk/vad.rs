@@ -35,9 +35,8 @@ fn silk_vad_energy(x: &[i16], _arch: Arch) -> i32 {
 }
 
 /// Upstream C: silk/VAD.c:silk_VAD_Init
-pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
+pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) {
     let mut b: i32;
-    let ret: i32 = 0;
     *ps_silk_vad = Default::default();
     b = 0;
     while b < VAD_N_BANDS {
@@ -56,11 +55,10 @@ pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
         ps_silk_vad.nrg_ratio_smth_q8[b as usize] = 100 * 256;
         b += 1;
     }
-    ret
 }
 const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
 /// Upstream C: silk/VAD.c:silk_VAD_GetSA_Q8_c
-pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
+pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) {
     let mut sa_q15: i32;
 
     let mut input_tilt: i32;
@@ -79,7 +77,6 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
     let mut nrg_to_noise_ratio_q8: [i32; 4] = [0; 4];
     let mut speech_nrg: i32;
     let mut x_offset: [i32; 4] = [0; 4];
-    let ret: i32 = 0;
     let ps_silk_vad: &mut silk_VAD_state = &mut ps_enc_c.s_vad;
     debug_assert!(5 * 4 * 16 >= ps_enc_c.frame_length);
     debug_assert!(ps_enc_c.frame_length <= 512);
@@ -258,7 +255,6 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
         ps_enc_c.input_quality_bands_q15[b as usize] = silk_sigm_q15((snr_q7 - 16 * 128) >> 4);
         b += 1;
     }
-    ret
 }
 
 /// Upstream C: silk/VAD.c:silk_VAD_GetNoiseLevels

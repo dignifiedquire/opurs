@@ -60,9 +60,9 @@ pub(crate) fn silk_control_encoder(
     }
     ret += silk_setup_resamplers(ps_enc, fs_k_hz);
     ret += silk_setup_fs(ps_enc, fs_k_hz, enc_control.payload_size_ms);
-    ret += silk_setup_complexity(&mut ps_enc.s_cmn, enc_control.complexity);
+    silk_setup_complexity(&mut ps_enc.s_cmn, enc_control.complexity);
     ps_enc.s_cmn.packet_loss_perc = enc_control.packet_loss_percentage;
-    ret += silk_setup_lbrr(&mut ps_enc.s_cmn, enc_control);
+    silk_setup_lbrr(&mut ps_enc.s_cmn, enc_control);
     ps_enc.s_cmn.controlled_since_last_payload = 1;
     ret
 }
@@ -111,7 +111,7 @@ fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i
             /* Temporary resampling of x_buf data to api_fs_hz */
             let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ as usize];
             let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples as usize];
-            ret += silk_resampler(
+            silk_resampler(
                 &mut temp_resampler_state,
                 x_buf_api_fs_hz,
                 &x_buf_fix[..old_buf_samples as usize],
@@ -122,7 +122,7 @@ fn silk_setup_resamplers(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32) -> i
                 i32::from(fs_k_hz as i16) * 1000,
                 1,
             );
-            ret += silk_resampler(
+            silk_resampler(
                 &mut ps_enc.s_cmn.resampler_state,
                 x_buf_fix,
                 &x_buf_api_fs_hz[..api_buf_samples as usize],
@@ -232,8 +232,7 @@ fn silk_setup_fs(ps_enc: &mut silk_encoder_state_FLP, fs_k_hz: i32, packet_size_
     ret
 }
 /// Upstream C: silk/control_codec.c:silk_setup_complexity
-fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) -> i32 {
-    let ret: i32 = 0;
+fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) {
     debug_assert!((0..=10).contains(&complexity));
     if complexity < 1 {
         ps_enc_c.pitch_estimation_complexity = SILK_PE_MIN_COMPLEX;
@@ -321,12 +320,10 @@ fn silk_setup_complexity(ps_enc_c: &mut silk_encoder_state, complexity: i32) -> 
     debug_assert!(ps_enc_c.warping_q16 <= 32767);
     debug_assert!(ps_enc_c.la_shape <= 5 * 16);
     debug_assert!(ps_enc_c.shape_win_length <= 15 * 16);
-    ret
 }
 /// Upstream C: silk/control_codec.c:silk_setup_LBRR
 #[inline]
-fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncControlStruct) -> i32 {
-    let ret: i32 = SILK_NO_ERROR;
+fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncControlStruct) {
     let lbrr_in_previous_packet: i32 = ps_enc_c.lbrr_enabled;
     ps_enc_c.lbrr_enabled = enc_control.lbrr_coded;
     if ps_enc_c.lbrr_enabled != 0 {
@@ -340,5 +337,4 @@ fn silk_setup_lbrr(ps_enc_c: &mut silk_encoder_state, enc_control: &silk_EncCont
                 .max(3);
         }
     }
-    ret
 }

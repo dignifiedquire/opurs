@@ -295,7 +295,7 @@ pub fn silk_resampler_init(
 /* Input and output sampling rate are at most 48000 Hz (96 kHz with QEXT). */
 /// Upstream C: silk/resampler.c:silk_resampler
 #[inline]
-pub fn silk_resampler(s: &mut ResamplerState, out: &mut [i16], in_0: &[i16]) -> i32 {
+pub fn silk_resampler(s: &mut ResamplerState, out: &mut [i16], in_0: &[i16]) {
     /* Need at least 1 ms of input data */
     debug_assert!(in_0.len() >= s.params.fs_in_khz);
     /* Delay can't exceed the 1 ms of buffering */
@@ -338,8 +338,6 @@ pub fn silk_resampler(s: &mut ResamplerState, out: &mut [i16], in_0: &[i16]) -> 
 
     /* Copy to delay buffer */
     s.delay_buf[..s.params.input_delay].copy_from_slice(&in_0[in_0.len() - s.params.input_delay..]);
-
-    0
 }
 
 #[cfg(test)]
