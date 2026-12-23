@@ -188,7 +188,7 @@ pub mod hot_functions {
             indices::{QuantOffsetType, SideInfoIndices, SignalType},
             lpc::lpc_analysis_filter,
             nsq::{NsqConfig, NsqState},
-            resampler::ResamplerState,
+            resampler::{ResamplerState, ResamplerUser},
         },
     };
 

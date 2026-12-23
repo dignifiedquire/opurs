@@ -57,6 +57,13 @@ pub(crate) struct DecoderControl {
     pub prev_osce_extended_mode: Option<OsceMode>,
 }
 
+/// Position of a frame in the output of a packet.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum FramePosition {
+    First,
+    Later,
+}
+
 /// Upstream C: silk/dec_API.c:silk_decoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
@@ -113,7 +120,7 @@ impl Decoder {
         &mut self,
         dec_control: &mut DecoderControl,
         mode: DecodeMode,
-        new_packet_flag: i32,
+        position: FramePosition,
         ps_range_dec: &mut RangeCoder<'_>,
         samples_out: &mut [f32],
         n_samples_out: &mut i32,
@@ -142,7 +149,7 @@ impl Decoder {
         let channel_state = &mut ps_dec.channel_state;
 
         debug_assert!(dec_control.n_channels_internal == 1 || dec_control.n_channels_internal == 2);
-        if new_packet_flag != 0 {
+        if position == FramePosition::First {
             n = 0;
             while n < dec_control.n_channels_internal {
                 channel_state[n as usize].n_frames_decoded = 0;
@@ -204,18 +211,18 @@ impl Decoder {
                 _i = 0;
                 while _i < channel_state[n as usize].n_frames_per_packet {
                     channel_state[n as usize].vad_flags[_i as usize] =
-                        ps_range_dec.decode_bit_logp(1);
+                        ps_range_dec.decode_bit_logp(1) != 0;
                     _i += 1;
                 }
-                channel_state[n as usize].lbrr_flag = ps_range_dec.decode_bit_logp(1);
+                channel_state[n as usize].lbrr_flag = ps_range_dec.decode_bit_logp(1) != 0;
                 n += 1;
             }
             n = 0;
             while n < dec_control.n_channels_internal {
-                channel_state[n as usize].lbrr_flags.fill(0);
-                if channel_state[n as usize].lbrr_flag != 0 {
+                channel_state[n as usize].lbrr_flags.fill(false);
+                if channel_state[n as usize].lbrr_flag {
                     if channel_state[n as usize].n_frames_per_packet == 1 {
-                        channel_state[n as usize].lbrr_flags[0] = 1;
+                        channel_state[n as usize].lbrr_flags[0] = true;
                     } else {
                         lbrr_symbol = ps_range_dec.decode_icdf(
                             LBRR_FLAGS_ICDF_PTR
@@ -225,7 +232,7 @@ impl Decoder {
                         _i = 0;
                         while _i < channel_state[n as usize].n_frames_per_packet {
                             channel_state[n as usize].lbrr_flags[_i as usize] =
-                                lbrr_symbol >> _i & 1;
+                                lbrr_symbol >> _i & 1 != 0;
                             _i += 1;
                         }
                     }
@@ -237,16 +244,16 @@ impl Decoder {
                 while _i < channel_state[0].n_frames_per_packet {
                     n = 0;
                     while n < dec_control.n_channels_internal {
-                        if channel_state[n as usize].lbrr_flags[_i as usize] != 0 {
+                        if channel_state[n as usize].lbrr_flags[_i as usize] {
                             let mut pulses: [i16; 320] = [0; 320];
                             if dec_control.n_channels_internal == 2 && n == 0 {
                                 decode_pred(ps_range_dec, &mut ms_pred_q13);
-                                if channel_state[1].lbrr_flags[_i as usize] == 0 {
-                                    decode_mid_only(ps_range_dec, &mut decode_only_middle);
+                                if !channel_state[1].lbrr_flags[_i as usize] {
+                                    decode_only_middle = decode_mid_only(ps_range_dec);
                                 }
                             }
                             let cond_coding: CodingMode = if _i > 0
-                                && channel_state[n as usize].lbrr_flags[(_i - 1) as usize] != 0
+                                && channel_state[n as usize].lbrr_flags[(_i - 1) as usize]
                             {
                                 CodingMode::Conditionally
                             } else {
@@ -283,16 +290,15 @@ impl Decoder {
         if dec_control.n_channels_internal == 2 {
             if mode == DecodeMode::Normal
                 || mode == DecodeMode::Lbrr
-                    && channel_state[0].lbrr_flags[channel_state[0].n_frames_decoded as usize] == 1
+                    && channel_state[0].lbrr_flags[channel_state[0].n_frames_decoded as usize]
             {
                 decode_pred(ps_range_dec, &mut ms_pred_q13);
                 if mode == DecodeMode::Normal
-                    && channel_state[1].vad_flags[channel_state[0].n_frames_decoded as usize] == 0
+                    && !channel_state[1].vad_flags[channel_state[0].n_frames_decoded as usize]
                     || mode == DecodeMode::Lbrr
-                        && channel_state[1].lbrr_flags[channel_state[0].n_frames_decoded as usize]
-                            == 0
+                        && !channel_state[1].lbrr_flags[channel_state[0].n_frames_decoded as usize]
                 {
-                    decode_mid_only(ps_range_dec, &mut decode_only_middle);
+                    decode_only_middle = decode_mid_only(ps_range_dec);
                 } else {
                     decode_only_middle = false;
                 }
@@ -313,7 +319,7 @@ impl Decoder {
             channel_state[1].lag_prev = 100;
             channel_state[1].last_gain_index = 10;
             channel_state[1].prev_signal_type = SignalType::NoVoiceActivity;
-            channel_state[1].first_frame_after_reset = 1;
+            channel_state[1].first_frame_after_reset = true;
         }
 
         // Temporary buffers for decoded samples. Each channel needs frame_length + 2 elements.
@@ -337,8 +343,7 @@ impl Decoder {
                 !ps_dec.prev_decode_only_middle
                     || dec_control.n_channels_internal == 2
                         && mode == DecodeMode::Lbrr
-                        && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize]
-                            == 1,
+                        && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize],
             )
         };
         channel_state[0].plc.enable_deep_plc = dec_control.enable_deep_plc;
@@ -349,7 +354,7 @@ impl Decoder {
                 let cond_coding_0: CodingMode = if frame_index <= 0 {
                     CodingMode::Independently
                 } else if mode == DecodeMode::Lbrr {
-                    if channel_state[n as usize].lbrr_flags[(frame_index - 1) as usize] != 0 {
+                    if channel_state[n as usize].lbrr_flags[(frame_index - 1) as usize] {
                         CodingMode::Conditionally
                     } else {
                         CodingMode::Independently
@@ -592,7 +597,7 @@ mod tests {
             dec.decode(
                 ctrl,
                 DecodeMode::PacketLost,
-                1,
+                FramePosition::First,
                 &mut range_dec,
                 out,
                 &mut n_samples_out,
@@ -605,7 +610,7 @@ mod tests {
             dec.decode(
                 ctrl,
                 DecodeMode::PacketLost,
-                1,
+                FramePosition::First,
                 &mut range_dec,
                 out,
                 &mut n_samples_out,

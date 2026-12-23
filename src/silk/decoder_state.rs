@@ -44,9 +44,9 @@ use crate::{
             PITCH_CONTOUR_10_MS_ICDF, PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF,
             PITCH_CONTOUR_NB_ICDF, decode_pitch,
         },
-        plc::ConcealmentState,
+        plc::{ConcealmentState, Reception},
         pulses::decode_pulses,
-        resampler::ResamplerState,
+        resampler::{ResamplerState, ResamplerUser},
     },
 };
 
@@ -72,7 +72,7 @@ pub(crate) struct DecoderState {
     pub lpc_order: usize,
     #[debug(skip)]
     pub prev_nlsf_q15: [i16; MAX_LPC_ORDER],
-    pub first_frame_after_reset: i32,
+    pub first_frame_after_reset: bool,
     #[debug(skip)]
     pub pitch_lag_low_bits_icdf: &'static [u8],
     #[debug(skip)]
@@ -81,9 +81,9 @@ pub(crate) struct DecoderState {
     pub n_frames_per_packet: i32,
     pub ec_prev_signal_type: SignalType,
     pub ec_prev_lag_index: i16,
-    pub vad_flags: [i32; 3],
-    pub lbrr_flag: i32,
-    pub lbrr_flags: [i32; 3],
+    pub vad_flags: [bool; 3],
+    pub lbrr_flag: bool,
+    pub lbrr_flags: [bool; 3],
     pub resampler_state: ResamplerState,
     pub nlsf_codebook: &'static NlsfCodebook,
     pub indices: SideInfoIndices,
@@ -120,16 +120,16 @@ impl DecoderState {
         self.ltp_mem_length = 0;
         self.lpc_order = 0;
         self.prev_nlsf_q15 = [0; 16];
-        self.first_frame_after_reset = 1;
+        self.first_frame_after_reset = true;
         self.pitch_lag_low_bits_icdf = &[];
         self.pitch_contour_icdf = &[];
         self.n_frames_decoded = 0;
         self.n_frames_per_packet = 0;
         self.ec_prev_signal_type = SignalType::NoVoiceActivity;
         self.ec_prev_lag_index = 0;
-        self.vad_flags = [0; 3];
-        self.lbrr_flag = 0;
-        self.lbrr_flags = [0; 3];
+        self.vad_flags = [false; 3];
+        self.lbrr_flag = false;
+        self.lbrr_flags = [false; 3];
         self.resampler_state = ResamplerState::default();
         self.nlsf_codebook = &NLSF_CB_WB;
         self.indices = SideInfoIndices::default();
@@ -163,16 +163,16 @@ impl DecoderState {
             ltp_mem_length: 0,
             lpc_order: 0,
             prev_nlsf_q15: [0; 16],
-            first_frame_after_reset: 0,
+            first_frame_after_reset: false,
             pitch_lag_low_bits_icdf: &[],
             pitch_contour_icdf: &[],
             n_frames_decoded: 0,
             n_frames_per_packet: 0,
             ec_prev_signal_type: SignalType::NoVoiceActivity,
             ec_prev_lag_index: 0,
-            vad_flags: [0; 3],
-            lbrr_flag: 0,
-            lbrr_flags: [0; 3],
+            vad_flags: [false; 3],
+            lbrr_flag: false,
+            lbrr_flags: [false; 3],
             resampler_state: ResamplerState::default(),
             nlsf_codebook: &NLSF_CB_WB,
             indices: SideInfoIndices::default(),
@@ -218,9 +218,11 @@ impl DecoderState {
         self.subfr_length = 5 * fs_khz as usize;
         let frame_length: i32 = smulbb(self.nb_subfr as i32, self.subfr_length as i32);
         if self.fs_khz != fs_khz || self.fs_api_hz != fs_api_hz {
-            ret += self
-                .resampler_state
-                .init(i32::from(fs_khz as i16) * 1000, fs_api_hz, 0);
+            ret += self.resampler_state.init(
+                i32::from(fs_khz as i16) * 1000,
+                fs_api_hz,
+                ResamplerUser::Decoder,
+            );
             self.fs_api_hz = fs_api_hz;
         }
         if self.fs_khz != fs_khz || frame_length != self.frame_length as i32 {
@@ -253,7 +255,7 @@ impl DecoderState {
                 } else {
                     debug_assert!(false, "libopus: assert(0) called");
                 }
-                self.first_frame_after_reset = 1;
+                self.first_frame_after_reset = true;
                 self.lag_prev = 100;
                 self.last_gain_index = 10;
                 self.prev_signal_type = SignalType::NoVoiceActivity;
@@ -294,7 +296,7 @@ impl DecoderState {
         debug_assert!(p_out.len() >= l as usize);
         let p_out_slice = &mut p_out[..l as usize];
         if mode == DecodeMode::Normal
-            || mode == DecodeMode::Lbrr && self.lbrr_flags[self.n_frames_decoded as usize] == 1
+            || mode == DecodeMode::Lbrr && self.lbrr_flags[self.n_frames_decoded as usize]
         {
             #[cfg(feature = "osce")]
             let ec_start = ps_range_dec.tell();
@@ -347,20 +349,20 @@ impl DecoderState {
             self.conceal_or_update(
                 &mut ps_dec_ctrl,
                 p_out_slice,
-                0,
+                Reception::Received,
                 #[cfg(feature = "deep-plc")]
                 lpcnet,
                 arch,
             );
             self.loss_cnt = 0;
             self.prev_signal_type = self.indices.signal_type;
-            self.first_frame_after_reset = 0;
+            self.first_frame_after_reset = false;
         } else {
             self.indices.signal_type = self.prev_signal_type;
             self.conceal_or_update(
                 &mut ps_dec_ctrl,
                 p_out_slice,
-                1,
+                Reception::Lost,
                 #[cfg(feature = "deep-plc")]
                 lpcnet,
                 arch,
@@ -432,7 +434,7 @@ impl DecoderState {
 
         /* If just reset, e.g., because internal fs changed, do not allow interpolation */
         /* improves the case of packet loss in the first frame after a switch           */
-        if self.first_frame_after_reset == 1 {
+        if self.first_frame_after_reset {
             self.indices.nlsf_interp_coef_q2 = 4;
         }
         if i32::from(self.indices.nlsf_interp_coef_q2) < 4 {
@@ -763,10 +765,10 @@ mod tests {
     fn reset_decoder_returns_success_and_sets_defaults() {
         let mut dec = DecoderState::zeroed();
         dec.prev_gain_q16 = 123;
-        dec.first_frame_after_reset = 0;
+        dec.first_frame_after_reset = false;
         dec.reset();
         assert_eq!(dec.prev_gain_q16, 65536);
-        assert_eq!(dec.first_frame_after_reset, 1);
+        assert!(dec.first_frame_after_reset);
     }
 
     #[cfg(feature = "osce")]
@@ -807,6 +809,6 @@ mod tests {
         assert_eq!(dec.n_frames_decoded, 0);
         assert_eq!(dec.prev_signal_type, SignalType::NoVoiceActivity);
         assert_eq!(dec.prev_gain_q16, 65536);
-        assert_eq!(dec.first_frame_after_reset, 1);
+        assert!(dec.first_frame_after_reset);
     }
 }

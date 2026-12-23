@@ -11,6 +11,7 @@ use std::iter;
 
 use crate::{
     celt::range_coder::RangeCoder,
+    enums::Channels,
     silk::{
         constants::{
             LA_SHAPE_MS, MAX_FRAME_LENGTH, STEREO_INTERP_LEN_MS, STEREO_QUANT_SUB_STEPS,
@@ -51,10 +52,16 @@ pub(crate) struct StereoEncoderState {
     pub width_prev_q14: i16,
     pub silent_side_len: i16,
     pub pred_ix: [[[i8; 3]; 2]; 3],
-    pub mid_only_flags: [i8; 3],
+    pub mid_only_flags: [bool; 3],
 }
 
 impl StereoEncoderState {
+    /// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
+    pub(crate) fn encode_mid_only(&self, ps_range_enc: &mut RangeCoder<'_>, frame_idx: usize) {
+        let mid_only = i32::from(self.mid_only_flags[frame_idx]);
+        ps_range_enc.encode_icdf(mid_only, &STEREO_ONLY_CODE_MID_ICDF, 8);
+    }
+
     ///
     /// `x1` and `x2` are slices starting 2 samples before the frame data
     /// (_i.e., they include 2 history samples at index 0..1, frame at 2..frame_length+1).
@@ -69,7 +76,7 @@ impl StereoEncoderState {
         mid_side_rates_bps: &mut [i32],
         mut total_rate_bps: i32,
         prev_speech_act_q8: i32,
-        to_mono: i32,
+        next_channels: Channels,
         fs_khz: i32,
         frame_length: i32,
     ) {
@@ -228,8 +235,8 @@ impl StereoEncoderState {
             width_q14 - i32::from(self.smth_width_q14),
             smooth_coef_q16,
         ) as i16;
-        self.mid_only_flags[frame_idx] = 0;
-        if to_mono != 0 {
+        self.mid_only_flags[frame_idx] = false;
+        if next_channels == Channels::Mono {
             width_q14 = 0;
             pred_q13[0_usize] = 0;
             pred_q13[1_usize] = 0;
@@ -249,7 +256,7 @@ impl StereoEncoderState {
             pred_q13[1_usize] = 0;
             mid_side_rates_bps[0] = total_rate_bps;
             mid_side_rates_bps[1] = 0;
-            self.mid_only_flags[frame_idx] = 1;
+            self.mid_only_flags[frame_idx] = true;
         } else if i32::from(self.width_prev_q14) != 0
             && (8 * total_rate_bps < 11 * min_mid_rate_bps
                 || smulwb(frac_q16, i32::from(self.smth_width_q14))
@@ -275,19 +282,19 @@ impl StereoEncoderState {
             quant_pred(&mut pred_q13, &mut self.pred_ix[frame_idx]);
             width_q14 = i32::from(self.smth_width_q14);
         }
-        if i32::from(self.mid_only_flags[frame_idx]) == 1 {
+        if self.mid_only_flags[frame_idx] {
             self.silent_side_len = (i32::from(self.silent_side_len)
                 + (frame_length - STEREO_INTERP_LEN_MS as i32 * fs_khz))
                 as i16;
             if i32::from(self.silent_side_len) < LA_SHAPE_MS * fs_khz {
-                self.mid_only_flags[frame_idx] = 0;
+                self.mid_only_flags[frame_idx] = false;
             } else {
                 self.silent_side_len = 10000;
             }
         } else {
             self.silent_side_len = 0;
         }
-        if i32::from(self.mid_only_flags[frame_idx]) == 0 && mid_side_rates_bps[1] < 1 {
+        if !self.mid_only_flags[frame_idx] && mid_side_rates_bps[1] < 1 {
             mid_side_rates_bps[1] = 1;
             mid_side_rates_bps[0] = (total_rate_bps - mid_side_rates_bps[1]).max(1);
         }
@@ -587,11 +594,6 @@ pub(crate) fn encode_pred(ps_range_enc: &mut RangeCoder<'_>, ix: &[[i8; 3]]) {
     }
 }
 
-/// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
-pub(crate) fn encode_mid_only(ps_range_enc: &mut RangeCoder<'_>, mid_only_flag: i8) {
-    ps_range_enc.encode_icdf(i32::from(mid_only_flag), &STEREO_ONLY_CODE_MID_ICDF, 8);
-}
-
 /// Decode mid/side predictors
 ///
 /// ```text
@@ -633,15 +635,9 @@ pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32
     pred_q13[0] -= pred_q13[1];
 }
 
-/// Decode mid-only flag
-///
-/// ```text
-/// ps_range_dec        I/O   Compressor data structure
-/// decode_only_mid   O     Flag that only mid channel has been coded
-/// ```
+/// Decodes the flag of a frame with only a mid channel.
 ///
 /// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_mid_only
-pub(crate) fn decode_mid_only(ps_range_dec: &mut RangeCoder<'_>, decode_only_mid: &mut bool) {
-    /* Decode flag that only mid channel is coded */
-    *decode_only_mid = ps_range_dec.decode_icdf(&STEREO_ONLY_CODE_MID_ICDF, 8) != 0;
+pub(crate) fn decode_mid_only(ps_range_dec: &mut RangeCoder<'_>) -> bool {
+    ps_range_dec.decode_icdf(&STEREO_ONLY_CODE_MID_ICDF, 8) != 0
 }

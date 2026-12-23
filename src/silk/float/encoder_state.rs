@@ -4,6 +4,7 @@
 
 use crate::{
     celt::range_coder::{RangeCoder, RangeCoderSnapshot},
+    enums::RateControl,
     silk::{
         constants::{
             LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
@@ -49,19 +50,19 @@ impl EncoderState {
             self.common.indices.signal_type = SignalType::NoVoiceActivity;
             self.common.no_speech_counter += 1;
             if self.common.no_speech_counter <= NB_SPEECH_FRAMES_BEFORE_DTX {
-                self.common.in_dtx = 0;
+                self.common.in_dtx = false;
             } else if self.common.no_speech_counter
                 > MAX_CONSECUTIVE_DTX + NB_SPEECH_FRAMES_BEFORE_DTX
             {
                 self.common.no_speech_counter = NB_SPEECH_FRAMES_BEFORE_DTX;
-                self.common.in_dtx = 0;
+                self.common.in_dtx = false;
             }
-            self.common.vad_flags[self.common.n_frames_encoded as usize] = 0;
+            self.common.vad_flags[self.common.n_frames_encoded as usize] = false;
         } else {
             self.common.no_speech_counter = 0;
-            self.common.in_dtx = 0;
+            self.common.in_dtx = false;
             self.common.indices.signal_type = SignalType::Unvoiced;
-            self.common.vad_flags[self.common.n_frames_encoded as usize] = 1;
+            self.common.vad_flags[self.common.n_frames_encoded as usize] = true;
         };
     }
 
@@ -72,7 +73,7 @@ impl EncoderState {
         mut ps_range_enc: Option<&mut RangeCoder<'_>>,
         cond_coding: CodingMode,
         max_bits: i32,
-        use_cbr: i32,
+        rate_control: RateControl,
     ) {
         let mut s_enc_ctrl: EncoderFrameParams = EncoderFrameParams {
             gains: [0.; 4],
@@ -122,9 +123,13 @@ impl EncoderState {
         let mut gain_lock: [i32; 4] = [0, 0, 0, 0];
         let mut best_gain_mult: [i16; 4] = [0; 4];
         let mut best_sum: [i32; 4] = [0; 4];
-        debug_assert_eq!(ps_range_enc.is_none(), self.common.prefill_flag != 0);
+        debug_assert_eq!(ps_range_enc.is_none(), self.common.prefill_flag);
         // For CBR, 5 bits below budget is close enough. For VBR, allow up to 25% below the cap.
-        let bits_margin: i32 = if use_cbr != 0 { 5 } else { max_bits / 4 };
+        let bits_margin: i32 = if rate_control == RateControl::Cbr {
+            5
+        } else {
+            max_bits / 4
+        };
         gain_mult_upper = 0;
         gain_mult_lower = gain_mult_upper;
         n_bits_upper = gain_mult_lower;
@@ -297,7 +302,7 @@ impl EncoderState {
                         );
                         n_bits = ps_range_enc.tell();
                     }
-                    if use_cbr == 0 && iter == 0 && n_bits <= max_bits {
+                    if rate_control != RateControl::Cbr && iter == 0 && n_bits <= max_bits {
                         break;
                     }
                 }
@@ -459,7 +464,7 @@ impl EncoderState {
         };
         self.common.prev_lag = s_enc_ctrl.pitch_l[self.common.nb_subfr - 1];
         self.common.prev_signal_type = self.common.indices.signal_type;
-        self.common.first_frame_after_reset = 0;
+        self.common.first_frame_after_reset = false;
         *pn_bytes_out = (ps_range_enc.tell() + 7) >> 3;
     }
 
@@ -476,17 +481,15 @@ impl EncoderState {
         let nb_subfr = self.common.nb_subfr;
         let n_frames_encoded = self.common.n_frames_encoded as usize;
         let mut s_nsq_lbrr: NsqState = self.common.nsq;
-        if self.common.lbrr_enabled != 0
+        if self.common.lbrr_enabled
             && self.common.speech_activity_q8
                 > (f64::from(LBRR_SPEECH_ACTIVITY_THRES * ((1) << 8) as f32) + 0.5f64) as i32
         {
-            self.common.lbrr_flags[n_frames_encoded] = 1;
+            self.common.lbrr_flags[n_frames_encoded] = true;
             self.common.indices_lbrr[n_frames_encoded] = self.common.indices;
             let temp_gains: [f32; 4] = ps_enc_ctrl.gains;
             let ps_indices_lbrr = &mut self.common.indices_lbrr[n_frames_encoded];
-            if self.common.n_frames_encoded == 0
-                || self.common.lbrr_flags[n_frames_encoded - 1] == 0
-            {
+            if self.common.n_frames_encoded == 0 || !self.common.lbrr_flags[n_frames_encoded - 1] {
                 self.common.lbrr_prev_last_gain_index = self.shape.last_gain_index;
                 ps_indices_lbrr.gains_indices[0] = (i32::from(ps_indices_lbrr.gains_indices[0])
                     + self.common.lbrr_gain_increases)

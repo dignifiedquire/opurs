@@ -353,7 +353,7 @@ pub(crate) fn nsq_del_dec_scalar(
         harm_shape_fir_packed_q14 = harm_shape_gain_q14[k as usize] >> 2;
         harm_shape_fir_packed_q14 |= (harm_shape_gain_q14[k as usize] >> 1) << 16;
 
-        nsq.rewhite_flag = 0;
+        nsq.rewhite_flag = false;
         if ps_indices.signal_type == SignalType::Voiced {
             lag = pitch_l[k as usize];
             if k & (3 - (lsf_interpolation_flag << 1)) == 0 {
@@ -408,7 +408,7 @@ pub(crate) fn nsq_del_dec_scalar(
                     a_q12,
                 );
                 nsq.s_ltp_buf_idx = ltp_mem_len as i32;
-                nsq.rewhite_flag = 1;
+                nsq.rewhite_flag = true;
             }
         }
         #[cfg(feature = "simd")]
@@ -965,7 +965,7 @@ fn nsq_del_dec_scale_states_scalar(
         x_sc_q10[_i] = smulww(i32::from(x16[_i]), inv_gain_q26);
     }
 
-    if nsq.rewhite_flag != 0 {
+    if nsq.rewhite_flag {
         if subfr == 0 {
             inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
         }
@@ -985,7 +985,7 @@ fn nsq_del_dec_scale_states_scalar(
             nsq.s_ltp_shp_q14[_i] = smulww(gain_adj_q16, nsq.s_ltp_shp_q14[_i]);
         }
 
-        if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
+        if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
             let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
             let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
             for val in s_ltp_q15[start..end].iter_mut() {

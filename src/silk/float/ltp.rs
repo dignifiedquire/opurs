@@ -192,7 +192,7 @@ impl EncoderState {
         if cond_coding == CodingMode::Independently {
             /* Only scale if first frame in packet */
             let mut round_loss = self.common.packet_loss_perc * self.common.n_frames_per_packet;
-            if self.common.lbrr_flag != 0 {
+            if self.common.lbrr_flag {
                 /* LBRR reduces the effective loss. In practice, it does not square the loss because
                 losses aren't independent, but that still seems to work best. We also never go below 2%. */
                 round_loss = 2 + smulbb(round_loss, round_loss) / 100;

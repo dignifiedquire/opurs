@@ -187,7 +187,7 @@ impl EncoderState {
                 + self.common.input_quality_bands_q15[1_usize]) as f32
             * (1.0f32 / 32768.0f32);
         ps_enc_ctrl.coding_quality = sigmoid(0.25f32 * (snr_adj_db - 20.0f32));
-        if self.common.use_cbr == 0 {
+        if !self.common.use_cbr {
             b = 1.0f32 - self.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
             snr_adj_db -= BG_SNR_DECR_DB
                 * ps_enc_ctrl.coding_quality

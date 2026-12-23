@@ -44,7 +44,7 @@ use crate::{
         soft_clip::opus_pcm_soft_clip_impl,
     },
     silk,
-    silk::decoder::{DecodeMode, DecoderControl},
+    silk::decoder::{DecodeMode, DecoderControl, FramePosition},
 };
 
 /// The input of a decode call.
@@ -938,7 +938,11 @@ fn opus_decode_frame(
         };
         decoded_samples = 0;
         loop {
-            let first_frame: i32 = i32::from(decoded_samples == 0);
+            let position = if decoded_samples == 0 {
+                FramePosition::First
+            } else {
+                FramePosition::Later
+            };
             // SILK decodes into pcm directly, or pcm_silk if frame is too small
             let silk_out: &mut [f32] = match &mut pcm_silk {
                 Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
@@ -947,7 +951,7 @@ fn opus_decode_frame(
             silk_ret = st.silk_dec.decode(
                 &mut st.dec_control,
                 decode_mode,
-                first_frame,
+                position,
                 &mut dec,
                 silk_out,
                 &mut silk_frame_size,

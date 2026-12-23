@@ -112,6 +112,13 @@ fn rate_id(r: i32) -> Option<usize> {
     })
 }
 
+/// Codec side a resampler belongs to.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ResamplerUser {
+    Encoder,
+    Decoder,
+}
+
 /// Upstream C: silk/resampler_structs.h:silk_resampler_state_struct
 #[derive(Copy, Clone, derive_more::Debug)]
 pub struct ResamplerState {
@@ -123,10 +130,10 @@ pub struct ResamplerState {
 
 impl ResamplerState {
     /// Upstream C: silk/resampler.c:silk_resampler_init
-    pub fn init(&mut self, fs_hz_in: i32, fs_hz_out: i32, for_enc: i32) -> i32 {
+    pub fn init(&mut self, fs_hz_in: i32, fs_hz_out: i32, user: ResamplerUser) -> i32 {
         *self = Self::default();
 
-        let input_delay = if for_enc != 0 {
+        let input_delay = if user == ResamplerUser::Encoder {
             #[cfg(feature = "qext")]
             let input_valid = matches!(fs_hz_in, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
             #[cfg(not(feature = "qext"))]
@@ -345,7 +352,7 @@ mod tests {
     #[test]
     fn encoder_delay_table_matches_upstream_for_48k_to_16k() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(48000, 16000, 1), 0);
+        assert_eq!(state.init(48000, 16000, ResamplerUser::Encoder), 0);
         assert_eq!(state.params.input_delay, 12);
     }
 
@@ -353,7 +360,7 @@ mod tests {
     #[test]
     fn qext_encoder_supports_96k_input() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(96000, 16000, 1), 0);
+        assert_eq!(state.init(96000, 16000, ResamplerUser::Encoder), 0);
         assert_eq!(state.params.fs_in_khz, 96);
         assert_eq!(state.params.input_delay, 44);
         assert_eq!(state.delay_buf.len(), RESAMPLER_MAX_FS_KHZ);
@@ -363,7 +370,7 @@ mod tests {
     #[test]
     fn qext_decoder_supports_96k_output() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(16000, 96000, 0), 0);
+        assert_eq!(state.init(16000, 96000, ResamplerUser::Decoder), 0);
         assert_eq!(state.params.fs_out_khz, 96);
         assert_eq!(state.params.input_delay, 7);
     }
@@ -373,7 +380,7 @@ mod tests {
     #[should_panic(expected = "libopus: assert(0) called")]
     fn invalid_encoder_rates_debug_assert() {
         let mut state = ResamplerState::default();
-        let _ = state.init(11025, 16000, 1);
+        let _ = state.init(11025, 16000, ResamplerUser::Encoder);
     }
 
     #[cfg(debug_assertions)]
@@ -381,22 +388,22 @@ mod tests {
     #[should_panic(expected = "libopus: assert(0) called")]
     fn invalid_decoder_rates_debug_assert() {
         let mut state = ResamplerState::default();
-        let _ = state.init(48000, 16000, 0);
+        let _ = state.init(48000, 16000, ResamplerUser::Decoder);
     }
 
     #[cfg(not(debug_assertions))]
     #[test]
     fn invalid_encoder_rates_return_error() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(11025, 16000, 1), -1);
-        assert_eq!(state.init(48000, 24000, 1), -1);
+        assert_eq!(state.init(11025, 16000, ResamplerUser::Encoder), -1);
+        assert_eq!(state.init(48000, 24000, ResamplerUser::Encoder), -1);
     }
 
     #[cfg(not(debug_assertions))]
     #[test]
     fn invalid_decoder_rates_return_error() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(48000, 16000, 0), -1);
-        assert_eq!(state.init(16000, 44100, 0), -1);
+        assert_eq!(state.init(48000, 16000, ResamplerUser::Decoder), -1);
+        assert_eq!(state.init(16000, 44100, ResamplerUser::Decoder), -1);
     }
 }

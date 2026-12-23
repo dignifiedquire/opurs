@@ -41,6 +41,13 @@ const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
 const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 
+/// Whether a frame arrived.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Reception {
+    Received,
+    Lost,
+}
+
 /// Struct for Packet Loss Concealment
 ///
 /// Upstream C: silk/structs.h:silk_PLC_struct
@@ -55,7 +62,7 @@ pub(crate) struct ConcealmentState {
     #[debug(skip)]
     pub prev_lpc_q12: [i16; MAX_LPC_ORDER],
     /// Was previous frame lost
-    pub last_frame_lost: i32,
+    pub last_frame_lost: bool,
     /// seed for unvoiced signal generation
     pub rand_seed: i32,
     /// Scaling of unvoiced random signal
@@ -87,7 +94,7 @@ impl DecoderState {
         &mut self,
         ps_dec_ctrl: &mut DecoderFrameParams,
         frame: &mut [i16],
-        lost: i32,
+        reception: Reception,
         #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
         arch: Arch,
     ) {
@@ -95,7 +102,7 @@ impl DecoderState {
             self.reset_concealment();
             self.plc.fs_khz = self.fs_khz;
         }
-        if lost != 0 {
+        if reception == Reception::Lost {
             self.conceal(
                 ps_dec_ctrl,
                 frame,
@@ -214,7 +221,7 @@ impl DecoderState {
             self.plc.prev_gain_q16[1] >> 6,
         ];
 
-        if self.first_frame_after_reset != 0 {
+        if self.first_frame_after_reset {
             self.plc.prev_lpc_q12.fill(0);
         }
 
@@ -456,9 +463,9 @@ impl DecoderState {
                 &mut ps_plc.conc_energy_shift,
                 &frame[..length as usize],
             );
-            ps_plc.last_frame_lost = 1;
+            ps_plc.last_frame_lost = true;
         } else {
-            if ps_plc.last_frame_lost != 0 {
+            if ps_plc.last_frame_lost {
                 sum_sqr_shift(&mut energy, &mut energy_shift, &frame[..length as usize]);
                 if energy_shift > ps_plc.conc_energy_shift {
                     ps_plc.conc_energy >>= energy_shift - ps_plc.conc_energy_shift;
@@ -498,7 +505,7 @@ impl DecoderState {
                     }
                 }
             }
-            ps_plc.last_frame_lost = 0;
+            ps_plc.last_frame_lost = false;
         };
     }
 }

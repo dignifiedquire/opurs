@@ -115,7 +115,7 @@ impl EncoderState {
             ps_enc_ctrl.lt_pred_cod_gain = 0.0f32;
             self.common.sum_log_gain_q7 = 0;
         }
-        if self.common.first_frame_after_reset != 0 {
+        if self.common.first_frame_after_reset {
             min_inv_gain = 1.0f32 / MAX_PREDICTION_POWER_GAIN_AFTER_RESET;
         } else {
             min_inv_gain = exp2(ps_enc_ctrl.lt_pred_cod_gain / 3.0) / MAX_PREDICTION_POWER_GAIN;

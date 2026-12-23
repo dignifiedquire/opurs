@@ -291,7 +291,7 @@ impl DecoderState {
         /*******************************************/
         /* Decode signal type and quantizer offset */
         /*******************************************/
-        let ix = if copy == FrameCopy::Lbrr || self.vad_flags[frame_index as usize] != 0 {
+        let ix = if copy == FrameCopy::Lbrr || self.vad_flags[frame_index as usize] {
             ps_range_dec.decode_icdf(&TYPE_OFFSET_VAD_ICDF, 8) + 2
         } else {
             ps_range_dec.decode_icdf(&TYPE_OFFSET_NO_VAD_ICDF, 8)

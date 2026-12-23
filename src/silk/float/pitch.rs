@@ -730,7 +730,7 @@ impl EncoderState {
             self.common.pitch_estimation_lpc_order,
         );
         if self.common.indices.signal_type != SignalType::NoVoiceActivity
-            && self.common.first_frame_after_reset == 0
+            && !self.common.first_frame_after_reset
         {
             thrhld = 0.6f32;
             thrhld -= 0.004f32 * self.common.pitch_estimation_lpc_order as f32;

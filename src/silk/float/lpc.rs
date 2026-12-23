@@ -224,8 +224,8 @@ impl CommonEncoderState {
             self.predict_lpc_order,
             self.arch,
         );
-        if self.use_interpolated_nlsfs != 0
-            && self.first_frame_after_reset == 0
+        if self.use_interpolated_nlsfs
+            && !self.first_frame_after_reset
             && self.nb_subfr == MAX_NB_SUBFR
         {
             let half_off = (MAX_NB_SUBFR as i32 / 2 * subfr_length) as usize;
@@ -278,8 +278,8 @@ impl CommonEncoderState {
         }
         debug_assert!(
             i32::from(self.indices.nlsf_interp_coef_q2) == 4
-                || self.use_interpolated_nlsfs != 0
-                    && self.first_frame_after_reset == 0
+                || self.use_interpolated_nlsfs
+                    && !self.first_frame_after_reset
                     && self.nb_subfr == 4
         );
     }

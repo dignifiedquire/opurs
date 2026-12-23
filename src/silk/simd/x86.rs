@@ -318,7 +318,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     }
 
     // LTP state rewhitening (scalar)
-    if nsq.rewhite_flag != 0 {
+    if nsq.rewhite_flag {
         if subfr == 0 {
             inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
         }
@@ -355,7 +355,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
         }
 
         // Scale LTP prediction state
-        if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
+        if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
             let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
             let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
             for val in s_ltp_q15[start..end].iter_mut() {
@@ -1725,7 +1725,7 @@ fn nsq_del_dec_scale_states_avx2(
     }
 
     // After rewhitening the LTP state is un-scaled, so scale with inv_gain_Q16
-    if nsq.rewhite_flag != 0 {
+    if nsq.rewhite_flag {
         if subfr == 0 {
             // Do LTP downscaling
             // silk_LSHIFT(smulwb(inv_gain_q31, ltp_scale_q14), 2)
@@ -1756,7 +1756,7 @@ fn nsq_del_dec_scale_states_avx2(
         }
 
         // Scale long-term prediction state
-        if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
+        if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
             let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
             let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
             for val in s_ltp_q15[start..end].iter_mut() {
@@ -1896,7 +1896,7 @@ pub(crate) fn nsq_del_dec_avx2(
         let mut harm_shape_fir_packed_q14: i32 = harm_shape_gain_q14[k] >> 2;
         harm_shape_fir_packed_q14 |= (harm_shape_gain_q14[k] >> 1) << 16;
 
-        nsq.rewhite_flag = 0;
+        nsq.rewhite_flag = false;
         if ps_indices.signal_type == SignalType::Voiced {
             lag = pitch_l[k];
 
@@ -1956,7 +1956,7 @@ pub(crate) fn nsq_del_dec_avx2(
                 );
 
                 nsq.s_ltp_buf_idx = ltp_mem_len as i32;
-                nsq.rewhite_flag = 1;
+                nsq.rewhite_flag = true;
             }
         }
 

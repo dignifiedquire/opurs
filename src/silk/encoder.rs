@@ -4,13 +4,13 @@
 //! Upstream C: `silk/check_control_input.c`
 
 pub(crate) use crate::silk::errors::{
-    ENC_FS_NOT_SUPPORTED, ENC_INVALID_CBR_SETTING, ENC_INVALID_COMPLEXITY_SETTING,
-    ENC_INVALID_DTX_SETTING, ENC_INVALID_INBAND_FEC_SETTING, ENC_INVALID_LOSS_RATE,
+    ENC_FS_NOT_SUPPORTED, ENC_INVALID_COMPLEXITY_SETTING, ENC_INVALID_LOSS_RATE,
     ENC_INVALID_NUMBER_OF_CHANNELS_ERROR, ENC_PACKET_SIZE_NOT_SUPPORTED, NO_ERROR,
 };
 use crate::{
     arch::Arch,
     celt::{float_cast::float2int16, range_coder::RangeCoder},
+    enums::{Channels, RateControl},
     silk::{
         constants::{ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS},
         errors::ENC_INPUT_INVALID_NO_OF_SAMPLES,
@@ -19,7 +19,7 @@ use crate::{
         indices::{CodingMode, FrameCopy, LBRR_FLAGS_ICDF_PTR, SignalType},
         nsq::NsqState,
         pulses::encode_pulses,
-        stereo::{StereoEncoderState, encode_mid_only, encode_pred},
+        stereo::{StereoEncoderState, encode_pred},
         tuning_parameters::{
             BITRESERVOIR_DECAY_TIME_MS, MAX_BANDWIDTH_SWITCH_DELAY_MS, SPEECH_ACTIVITY_DTX_THRES,
         },
@@ -50,8 +50,8 @@ pub(crate) struct Encoder {
     pub n_channels_internal: i32,
     pub n_prev_channels_internal: i32,
     pub time_since_switch_allowed_ms: i32,
-    pub allow_bandwidth_switch: i32,
-    pub prev_decode_only_middle: i32,
+    pub allow_bandwidth_switch: bool,
+    pub prev_decode_only_middle: bool,
 }
 
 impl Encoder {
@@ -86,7 +86,7 @@ impl Encoder {
         enc_status.internal_sample_rate = i32::from(state.common.fs_khz as i16) * 1000;
         enc_status.allow_bandwidth_switch = state.common.allow_bandwidth_switch;
         enc_status.in_wb_mode_without_variable_lp =
-            i32::from(state.common.fs_khz == 16 && state.common.low_pass.mode == 0);
+            state.common.fs_khz == 16 && state.common.low_pass.mode == 0;
     }
 
     /// Upstream C: silk/enc_API.c:silk_Encode
@@ -121,12 +121,12 @@ impl Encoder {
             enc_control.n_channels_api >= enc_control.n_channels_internal
                 && enc_control.n_channels_api >= self.n_channels_internal
         );
-        if enc_control.reduced_dependency != 0 {
+        if enc_control.reduced_dependency {
             n = 0;
             while n < enc_control.n_channels_api {
                 self.channel_state[n as usize]
                     .common
-                    .first_frame_after_reset = 1;
+                    .first_frame_after_reset = true;
                 n += 1;
             }
         }
@@ -139,7 +139,7 @@ impl Encoder {
         if ret != 0 {
             return ret;
         }
-        enc_control.switch_ready = 0;
+        enc_control.switch_ready = false;
         if enc_control.n_channels_internal > self.n_channels_internal {
             let arch = self.channel_state[0].common.arch;
             self.channel_state[1].reset(arch);
@@ -201,8 +201,8 @@ impl Encoder {
             while n < enc_control.n_channels_internal {
                 self.channel_state[n as usize]
                     .common
-                    .controlled_since_last_payload = 0;
-                self.channel_state[n as usize].common.prefill_flag = 1;
+                    .controlled_since_last_payload = false;
+                self.channel_state[n as usize].common.prefill_flag = true;
                 n += 1;
             }
         } else {
@@ -222,24 +222,20 @@ impl Encoder {
             } else {
                 0
             };
-            ret = self.channel_state[n as usize].apply_control(
-                enc_control,
-                self.allow_bandwidth_switch,
-                n,
-                force_fs_khz,
-            );
+            self.channel_state[n as usize].common.allow_bandwidth_switch =
+                self.allow_bandwidth_switch;
+            ret = self.channel_state[n as usize].apply_control(enc_control, n, force_fs_khz);
             if ret != 0 {
                 return ret;
             }
             if self.channel_state[n as usize]
                 .common
                 .first_frame_after_reset
-                != 0
                 || transition != 0
             {
                 _i = 0;
                 while _i < self.channel_state[0].common.n_frames_per_packet {
-                    self.channel_state[n as usize].common.lbrr_flags[_i as usize] = 0;
+                    self.channel_state[n as usize].common.lbrr_flags[_i as usize] = false;
                     _i += 1;
                 }
             }
@@ -358,7 +354,7 @@ impl Encoder {
             }
             samples_in_off += (n_samples_from_input * enc_control.n_channels_api) as usize;
             n_samples_in -= n_samples_from_input;
-            self.allow_bandwidth_switch = 0;
+            self.allow_bandwidth_switch = false;
             if self.channel_state[0].common.input_buf_ix
                 < self.channel_state[0].common.frame_length as i32
             {
@@ -388,12 +384,12 @@ impl Encoder {
                     lbrr_symbol = 0;
                     _i = 0;
                     while _i < self.channel_state[n as usize].common.n_frames_per_packet {
-                        lbrr_symbol |=
-                            self.channel_state[n as usize].common.lbrr_flags[_i as usize] << _i;
+                        lbrr_symbol |= i32::from(
+                            self.channel_state[n as usize].common.lbrr_flags[_i as usize],
+                        ) << _i;
                         _i += 1;
                     }
-                    self.channel_state[n as usize].common.lbrr_flag =
-                        (if lbrr_symbol > 0 { 1 } else { 0 }) as i8;
+                    self.channel_state[n as usize].common.lbrr_flag = lbrr_symbol > 0;
                     if lbrr_symbol != 0
                         && self.channel_state[n as usize].common.n_frames_per_packet > 1
                     {
@@ -412,20 +408,16 @@ impl Encoder {
                 while _i < self.channel_state[0].common.n_frames_per_packet {
                     n = 0;
                     while n < enc_control.n_channels_internal {
-                        if self.channel_state[n as usize].common.lbrr_flags[_i as usize] != 0 {
+                        if self.channel_state[n as usize].common.lbrr_flags[_i as usize] {
                             if enc_control.n_channels_internal == 2 && n == 0 {
                                 encode_pred(ps_range_enc, &self.stereo.pred_ix[_i as usize]);
-                                if self.channel_state[1].common.lbrr_flags[_i as usize] == 0 {
-                                    encode_mid_only(
-                                        ps_range_enc,
-                                        self.stereo.mid_only_flags[_i as usize],
-                                    );
+                                if !self.channel_state[1].common.lbrr_flags[_i as usize] {
+                                    self.stereo.encode_mid_only(ps_range_enc, _i as usize);
                                 }
                             }
                             let cond_coding = if _i > 0
                                 && self.channel_state[n as usize].common.lbrr_flags
                                     [(_i - 1) as usize]
-                                    != 0
                             {
                                 CodingMode::Conditionally
                             } else {
@@ -453,7 +445,7 @@ impl Encoder {
                 }
                 n = 0;
                 while n < enc_control.n_channels_internal {
-                    self.channel_state[n as usize].common.lbrr_flags = [0; 3];
+                    self.channel_state[n as usize].common.lbrr_flags = [false; 3];
                     n += 1;
                 }
                 curr_n_bits_used_lbrr = ps_range_enc.tell() - curr_n_bits_used_lbrr;
@@ -500,6 +492,11 @@ impl Encoder {
                     let speech_activity = self.channel_state[0].common.speech_activity_q8;
                     let fs_khz = self.channel_state[0].common.fs_khz;
                     let frame_len_i32 = self.channel_state[0].common.frame_length as i32;
+                    let next_channels = if enc_control.to_mono {
+                        Channels::Mono
+                    } else {
+                        Channels::Stereo
+                    };
                     // We need separate mutable borrows for the two channels, so split the array
                     let [s0, s1] = &mut self.channel_state;
                     let x1 = &mut s0.common.input_buf[..frame_length + 2];
@@ -511,17 +508,15 @@ impl Encoder {
                         &mut mstarget_rates_bps,
                         target_rate_bps,
                         speech_activity,
-                        enc_control.to_mono,
+                        next_channels,
                         fs_khz,
                         frame_len_i32,
                     );
                 }
-                if i32::from(
-                    self.stereo.mid_only_flags
-                        [self.channel_state[0].common.n_frames_encoded as usize],
-                ) == 0
+                if !self.stereo.mid_only_flags
+                    [self.channel_state[0].common.n_frames_encoded as usize]
                 {
-                    if self.prev_decode_only_middle == 1 {
+                    if self.prev_decode_only_middle {
                         self.channel_state[1].shape = ShapeState::default();
                         self.channel_state[1].common.nsq = NsqState::default();
                         self.channel_state[1].common.prev_nlsfq_q15 = [0; 16];
@@ -531,18 +526,18 @@ impl Encoder {
                         self.channel_state[1].shape.last_gain_index = 10;
                         self.channel_state[1].common.prev_signal_type = SignalType::NoVoiceActivity;
                         self.channel_state[1].common.nsq.prev_gain_q16 = 65536;
-                        self.channel_state[1].common.first_frame_after_reset = 1;
+                        self.channel_state[1].common.first_frame_after_reset = true;
                     }
                     self.channel_state[1].detect_voice_activity(activity);
                 } else {
                     self.channel_state[1].common.vad_flags
-                        [self.channel_state[0].common.n_frames_encoded as usize] = 0;
+                        [self.channel_state[0].common.n_frames_encoded as usize] = false;
                 }
                 if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
                     let nfe = self.channel_state[0].common.n_frames_encoded as usize;
                     encode_pred(ps_range_enc, &self.stereo.pred_ix[nfe]);
-                    if i32::from(self.channel_state[1].common.vad_flags[nfe]) == 0 {
-                        encode_mid_only(ps_range_enc, self.stereo.mid_only_flags[nfe]);
+                    if !self.channel_state[1].common.vad_flags[nfe] {
+                        self.stereo.encode_mid_only(ps_range_enc, nfe);
                     }
                 }
             } else {
@@ -556,7 +551,7 @@ impl Encoder {
             n = 0;
             while n < enc_control.n_channels_internal {
                 let mut max_bits: i32;
-                let mut use_cbr: i32;
+                let mut rate_control: RateControl;
                 max_bits = enc_control.max_bits;
                 if tot_blocks == 2 && curr_block == 0 {
                     max_bits = max_bits * 3 / 5;
@@ -567,13 +562,17 @@ impl Encoder {
                         max_bits = max_bits * 3 / 4;
                     }
                 }
-                use_cbr = i32::from(enc_control.use_cbr != 0 && curr_block == tot_blocks - 1);
+                rate_control = if enc_control.use_cbr && curr_block == tot_blocks - 1 {
+                    RateControl::Cbr
+                } else {
+                    RateControl::Vbr
+                };
                 if enc_control.n_channels_internal == 1 {
                     channel_rate_bps = target_rate_bps;
                 } else {
                     channel_rate_bps = mstarget_rates_bps[n as usize];
                     if n == 0 && mstarget_rates_bps[1] > 0 {
-                        use_cbr = 0;
+                        rate_control = RateControl::Vbr;
                         max_bits -= enc_control.max_bits / (tot_blocks * 2);
                     }
                 }
@@ -584,7 +583,7 @@ impl Encoder {
                     let cond_coding_0: CodingMode =
                         if self.channel_state[0].common.n_frames_encoded - n <= 0 {
                             CodingMode::Independently
-                        } else if n > 0 && self.prev_decode_only_middle != 0 {
+                        } else if n > 0 && self.prev_decode_only_middle {
                             CodingMode::IndependentlyNoLtpScaling
                         } else {
                             CodingMode::Conditionally
@@ -595,20 +594,18 @@ impl Encoder {
                         ps_range_enc,
                         cond_coding_0,
                         max_bits,
-                        use_cbr,
+                        rate_control,
                     );
                 }
                 self.channel_state[n as usize]
                     .common
-                    .controlled_since_last_payload = 0;
+                    .controlled_since_last_payload = false;
                 self.channel_state[n as usize].common.input_buf_ix = 0;
                 self.channel_state[n as usize].common.n_frames_encoded += 1;
                 n += 1;
             }
-            self.prev_decode_only_middle = i32::from(
-                self.stereo.mid_only_flags
-                    [(self.channel_state[0].common.n_frames_encoded - 1) as usize],
-            );
+            self.prev_decode_only_middle = self.stereo.mid_only_flags
+                [(self.channel_state[0].common.n_frames_encoded - 1) as usize];
             if *n_bytes_out > 0
                 && self.channel_state[0].common.n_frames_encoded
                     == self.channel_state[0].common.n_frames_per_packet
@@ -634,9 +631,8 @@ impl Encoder {
                             * enc_control.n_channels_internal) as u32,
                     );
                 }
-                if self.channel_state[0].common.in_dtx != 0
-                    && (enc_control.n_channels_internal == 1
-                        || self.channel_state[1].common.in_dtx != 0)
+                if self.channel_state[0].common.in_dtx
+                    && (enc_control.n_channels_internal == 1 || self.channel_state[1].common.in_dtx)
                 {
                     *n_bytes_out = 0;
                 }
@@ -652,10 +648,10 @@ impl Encoder {
                     self.time_since_switch_allowed_ms,
                 );
                 if self.channel_state[0].common.speech_activity_q8 < speech_act_thr_for_switch_q8 {
-                    self.allow_bandwidth_switch = 1;
+                    self.allow_bandwidth_switch = true;
                     self.time_since_switch_allowed_ms = 0;
                 } else {
-                    self.allow_bandwidth_switch = 0;
+                    self.allow_bandwidth_switch = false;
                     self.time_since_switch_allowed_ms += enc_control.payload_size_ms;
                 }
             }
@@ -666,13 +662,11 @@ impl Encoder {
         }
         self.n_prev_channels_internal = enc_control.n_channels_internal;
         enc_control.allow_bandwidth_switch = self.allow_bandwidth_switch;
-        enc_control.in_wb_mode_without_variable_lp = i32::from(
-            self.channel_state[0].common.fs_khz == 16
-                && self.channel_state[0].common.low_pass.mode == 0,
-        );
+        enc_control.in_wb_mode_without_variable_lp = self.channel_state[0].common.fs_khz == 16
+            && self.channel_state[0].common.low_pass.mode == 0;
         enc_control.internal_sample_rate =
             i32::from(self.channel_state[0].common.fs_khz as i16) * 1000;
-        enc_control.stereo_width_q14 = if enc_control.to_mono != 0 {
+        enc_control.stereo_width_q14 = if enc_control.to_mono {
             0
         } else {
             i32::from(self.stereo.smth_width_q14)
@@ -684,8 +678,8 @@ impl Encoder {
             while n < enc_control.n_channels_internal {
                 self.channel_state[n as usize]
                     .common
-                    .controlled_since_last_payload = 0;
-                self.channel_state[n as usize].common.prefill_flag = 0;
+                    .controlled_since_last_payload = false;
+                self.channel_state[n as usize].common.prefill_flag = false;
                 n += 1;
             }
         }
@@ -709,20 +703,20 @@ pub(crate) struct EncoderControl {
     pub bit_rate: i32,
     pub packet_loss_percentage: i32,
     pub complexity: i32,
-    pub use_in_band_fec: i32,
-    pub use_dred: i32,
-    pub lbrr_coded: i32,
-    pub use_dtx: i32,
-    pub use_cbr: i32,
+    pub use_in_band_fec: bool,
+    pub use_dred: bool,
+    pub lbrr_coded: bool,
+    pub use_dtx: bool,
+    pub use_cbr: bool,
     pub max_bits: i32,
-    pub to_mono: i32,
-    pub opus_can_switch: i32,
-    pub reduced_dependency: i32,
+    pub to_mono: bool,
+    pub opus_can_switch: bool,
+    pub reduced_dependency: bool,
     pub internal_sample_rate: i32,
-    pub allow_bandwidth_switch: i32,
-    pub in_wb_mode_without_variable_lp: i32,
+    pub allow_bandwidth_switch: bool,
+    pub in_wb_mode_without_variable_lp: bool,
     pub stereo_width_q14: i32,
-    pub switch_ready: i32,
+    pub switch_ready: bool,
     pub signal_type: SignalType,
     pub offset: i32,
 }
@@ -756,15 +750,6 @@ impl EncoderControl {
         }
         if self.packet_loss_percentage < 0 || self.packet_loss_percentage > 100 {
             return ENC_INVALID_LOSS_RATE;
-        }
-        if self.use_dtx < 0 || self.use_dtx > 1 {
-            return ENC_INVALID_DTX_SETTING;
-        }
-        if self.use_cbr < 0 || self.use_cbr > 1 {
-            return ENC_INVALID_CBR_SETTING;
-        }
-        if self.use_in_band_fec < 0 || self.use_in_band_fec > 1 {
-            return ENC_INVALID_INBAND_FEC_SETTING;
         }
         if self.n_channels_api < 1 || self.n_channels_api > ENCODER_NUM_CHANNELS {
             return ENC_INVALID_NUMBER_OF_CHANNELS_ERROR;
@@ -816,20 +801,20 @@ mod tests {
             bit_rate: 24_000,
             packet_loss_percentage: 0,
             complexity: 10,
-            use_in_band_fec: 0,
-            use_dred: 0,
-            lbrr_coded: 0,
-            use_dtx: 0,
-            use_cbr: 0,
+            use_in_band_fec: false,
+            use_dred: false,
+            lbrr_coded: false,
+            use_dtx: false,
+            use_cbr: false,
             max_bits: 0,
-            to_mono: 0,
-            opus_can_switch: 0,
-            reduced_dependency: 0,
+            to_mono: false,
+            opus_can_switch: false,
+            reduced_dependency: false,
             internal_sample_rate: 0,
-            allow_bandwidth_switch: 0,
-            in_wb_mode_without_variable_lp: 0,
+            allow_bandwidth_switch: false,
+            in_wb_mode_without_variable_lp: false,
             stereo_width_q14: 0,
-            switch_ready: 0,
+            switch_ready: false,
             signal_type: SignalType::NoVoiceActivity,
             offset: 0,
         }

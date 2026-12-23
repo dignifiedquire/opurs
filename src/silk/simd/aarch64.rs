@@ -1351,7 +1351,7 @@ fn neon_scale_states(
         &mut x_sc_q10[..cfg.subfr_length],
     );
 
-    if nsq.rewhite_flag != 0 {
+    if nsq.rewhite_flag {
         if subfr == 0 {
             inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
         }
@@ -1369,7 +1369,7 @@ fn neon_scale_states(
         // s_ltp_shp_buf_idx and, when voiced, s_ltp_q15 up to s_ltp_buf_idx - decision_delay.
         assert!(nsq.s_ltp_shp_buf_idx >= cfg.ltp_mem_length as i32);
         assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
-        if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
+        if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
             assert!(nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2 >= 0);
             assert!(decision_delay >= 0 && nsq.s_ltp_buf_idx >= decision_delay);
             assert!((nsq.s_ltp_buf_idx - decision_delay) as usize <= s_ltp_q15.len());
@@ -1389,7 +1389,7 @@ fn neon_scale_states(
                 *v = smulww(gain_adj, *v);
             }
 
-            if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
+            if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
                 let ps = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
                 let pe = (nsq.s_ltp_buf_idx - decision_delay) as usize;
                 let mut ltp = s_ltp_q15[ps..pe].chunks_exact_mut(8);
@@ -1427,7 +1427,7 @@ fn neon_scale_states(
                 *v = smulww(gain_adj, *v);
             }
 
-            if signal_type == SignalType::Voiced && nsq.rewhite_flag == 0 {
+            if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
                 let ps = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
                 let pe = (nsq.s_ltp_buf_idx - decision_delay) as usize;
                 let mut ltp = s_ltp_q15[ps..pe].chunks_exact_mut(8);
@@ -1557,7 +1557,7 @@ pub(crate) fn nsq_del_dec_neon(
         let mut hsp = harm_shape_gain_q14[k as usize] >> 2;
         hsp |= (harm_shape_gain_q14[k as usize] >> 1) << 16;
 
-        nsq.rewhite_flag = 0;
+        nsq.rewhite_flag = false;
         if ps_indices.signal_type == SignalType::Voiced {
             lag = pitch_l[k as usize];
             if k & (3 - (lsf_interp << 1)) == 0 {
@@ -1600,7 +1600,7 @@ pub(crate) fn nsq_del_dec_neon(
                     a_q12,
                 );
                 nsq.s_ltp_buf_idx = ltp_mem_len as i32;
-                nsq.rewhite_flag = 1;
+                nsq.rewhite_flag = true;
             }
         }
 

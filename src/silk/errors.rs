@@ -15,9 +15,6 @@ pub(crate) const ENC_FS_NOT_SUPPORTED: i32 = -(102);
 pub(crate) const ENC_PACKET_SIZE_NOT_SUPPORTED: i32 = -(103);
 pub(crate) const ENC_INVALID_LOSS_RATE: i32 = -(105);
 pub(crate) const ENC_INVALID_COMPLEXITY_SETTING: i32 = -(106);
-pub(crate) const ENC_INVALID_INBAND_FEC_SETTING: i32 = -(107);
-pub(crate) const ENC_INVALID_DTX_SETTING: i32 = -(108);
-pub(crate) const ENC_INVALID_CBR_SETTING: i32 = -(109);
 pub(crate) const ENC_INVALID_NUMBER_OF_CHANNELS_ERROR: i32 = -(111);
 
 // Decoder errors.
