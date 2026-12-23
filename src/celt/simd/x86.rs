@@ -257,7 +257,11 @@ pub(crate) fn celt_pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len
 #[target_feature(enable = "sse")]
 #[must_use]
 pub(crate) fn inner_prods_sse<const N: usize>(pairs: [(&[f32], &[f32]); N], n: usize) -> [f32; N] {
-    let pairs = pairs.map(|(x, y)| (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>()));
+    // `map` is not inlined in every build, and the loop then checks every index.
+    let pairs: [_; N] = array::from_fn(|k| {
+        let (x, y) = pairs[k];
+        (x[..n].as_chunks::<4>(), y[..n].as_chunks::<4>())
+    });
     let mut sums = [_mm_setzero_ps(); N];
     for i in 0..n / 4 {
         for k in 0..N {

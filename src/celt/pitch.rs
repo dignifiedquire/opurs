@@ -126,7 +126,8 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
     pairs: [(&[f32], &[f32]); N],
     n: usize,
 ) -> [f32; N] {
-    let pairs = pairs.map(|(x, y)| (&x[..n], &y[..n]));
+    // `map` is not inlined in every build, and the loop then checks every index.
+    let pairs: [(&[f32], &[f32]); N] = array::from_fn(|k| (&pairs[k].0[..n], &pairs[k].1[..n]));
     let mut sums = [0.0f32; N];
     for i in 0..n {
         for k in 0..N {
