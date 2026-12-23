@@ -336,7 +336,7 @@ fn unext(u: &mut [u32], mut ui0: u32) {
     }
 }
 
-/// Upstream C (SMALL_FOOTPRINT): celt/cwrs.c:ncwrs_urow
+/// Upstream C: celt/cwrs.c:ncwrs_urow (SMALL_FOOTPRINT path)
 #[cold]
 #[inline(never)]
 fn pvq_u_fallback(n: u32, k: u32) -> u32 {

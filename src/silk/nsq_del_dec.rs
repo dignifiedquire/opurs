@@ -1,6 +1,6 @@
 //! Noise shaping quantizer with delayed decision.
 //!
-//! Upstream c: `silk/NSQ_del_dec.c`
+//! Upstream C: `silk/NSQ_del_dec.c`
 
 use crate::{
     arch::Arch,
@@ -251,7 +251,7 @@ pub fn silk_nsq_del_dec(
     );
 }
 
-/// Upstream c: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
+/// Upstream C: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_del_dec_c(
     ps_enc_c: &NsqConfig,
@@ -625,7 +625,7 @@ pub(crate) fn silk_nsq_del_dec_c(
         .copy_within(frame_len..frame_len + ltp_mem_len, 0);
 }
 
-/// Upstream c: silk/NSQ_del_dec.c:silk_noise_shape_quantizer_del_dec
+/// Upstream C: silk/NSQ_del_dec.c:silk_noise_shape_quantizer_del_dec
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_noise_shape_quantizer_del_dec(
@@ -986,7 +986,7 @@ fn silk_noise_shape_quantizer_del_dec(
     }
 }
 
-/// Upstream c: silk/NSQ_del_dec.c:silk_nsq_del_dec_scale_states
+/// Upstream C: silk/NSQ_del_dec.c:silk_nsq_del_dec_scale_states
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_nsq_del_dec_scale_states(

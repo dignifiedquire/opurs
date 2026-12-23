@@ -1,6 +1,6 @@
 //! 2/3 rate downsampler.
 //!
-//! Upstream c: `silk/resampler_down2_3.c`
+//! Upstream C: `silk/resampler_down2_3.c`
 
 use super::{ar2::silk_resampler_private_ar2, rom::SILK_RESAMPLER_2_3_COEFS_LQ};
 use crate::silk::{
@@ -12,7 +12,7 @@ const ORDER_FIR: usize = 4;
 
 ///
 /// Downsample by a factor 2/3, low quality
-/// Upstream c: silk/resampler_down2_3.c:silk_resampler_down2_3
+/// Upstream C: silk/resampler_down2_3.c:silk_resampler_down2_3
 pub(crate) fn silk_resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut in_0: &[i16]) {
     let mut n_samples_in: usize;
     let mut res_q6: i32;

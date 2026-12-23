@@ -1,6 +1,6 @@
 //! Excitation pulse decoding.
 //!
-//! Upstream c: `silk/decode_pulses.c`
+//! Upstream C: `silk/decode_pulses.c`
 
 use crate::{
     celt::entdec::{EcDec, ec_dec_icdf},
@@ -25,7 +25,7 @@ use crate::{
 /// quant_offset_type   _i     quant_offset_type
 /// frame_length      _i     Frame length
 /// ```
-/// Upstream c: silk/decode_pulses.c:silk_decode_pulses
+/// Upstream C: silk/decode_pulses.c:silk_decode_pulses
 #[inline]
 pub(crate) fn silk_decode_pulses(
     ps_range_dec: &mut EcDec<'_>,

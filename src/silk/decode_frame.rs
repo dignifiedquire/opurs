@@ -1,6 +1,6 @@
 //! SILK frame decoding.
 //!
-//! Upstream c: `silk/decode_frame.c`
+//! Upstream C: `silk/decode_frame.c`
 
 #[cfg(feature = "osce")]
 use crate::celt::entcode::ec_tell;
@@ -27,7 +27,7 @@ use crate::{
 ///
 /// Decodes a SILK frame, writing `ps_dec.frame_length` samples to `p_out`.
 /// Returns `(error_code, num_samples_written)`.
-/// Upstream c: silk/decode_frame.c:silk_decode_frame
+/// Upstream C: silk/decode_frame.c:silk_decode_frame
 #[inline]
 pub(crate) fn silk_decode_frame(
     ps_dec: &mut silk_decoder_state,

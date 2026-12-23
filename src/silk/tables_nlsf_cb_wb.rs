@@ -1,6 +1,6 @@
 //! NLSF codebook tables for wideband.
 //!
-//! Upstream c: `silk/tables_NLSF_CB_WB.c`
+//! Upstream C: `silk/tables_NLSF_CB_WB.c`
 
 use crate::silk::structs::silk_NLSF_CB_struct;
 

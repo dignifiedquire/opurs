@@ -1,6 +1,6 @@
 //! Floating-point sine window application.
 //!
-//! Upstream c: `silk/float/apply_sine_window_FLP.c`
+//! Upstream C: `silk/float/apply_sine_window_FLP.c`
 
 use std::{array, f32::consts::PI, iter};
 /// The longest slope of a window, 6 ms at 16 kHz.
@@ -57,7 +57,7 @@ impl SineSlope {
     }
 }
 
-/// Upstream c: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
+/// Upstream C: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
 pub(crate) fn silk_apply_sine_window_flp(
     px_win: &mut [f32],
     px: &[f32],

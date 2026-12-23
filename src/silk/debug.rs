@@ -1,3 +1,3 @@
 //! Debug utilities (stub).
 //!
-//! Upstream c: `silk/debug.c`
+//! Upstream C: `silk/debug.c`

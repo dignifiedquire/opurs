@@ -1,6 +1,6 @@
 //! Decoding of side-information indices.
 //!
-//! Upstream c: `silk/decode_indices.c`
+//! Upstream C: `silk/decode_indices.c`
 
 use crate::{
     celt::entdec::{EcDec, ec_dec_icdf},
@@ -32,7 +32,7 @@ use crate::{
 /// decode_lbrr   _i     Flag indicating LBRR data is being decoded
 /// cond_coding    _i     The type of conditional coding to use
 /// ```
-/// Upstream c: silk/decode_indices.c:silk_decode_indices
+/// Upstream C: silk/decode_indices.c:silk_decode_indices
 #[inline]
 pub(crate) fn silk_decode_indices(
     ps_dec: &mut silk_decoder_state,

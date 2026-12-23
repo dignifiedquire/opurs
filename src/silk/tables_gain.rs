@@ -1,6 +1,6 @@
 //! Gain quantization tables.
 //!
-//! Upstream c: `silk/tables_gain.c`
+//! Upstream C: `silk/tables_gain.c`
 
 pub(crate) const SILK_GAIN_ICDF: [[u8; 8]; 3] = [
     [224, 112, 44, 15, 3, 2, 1, 0],

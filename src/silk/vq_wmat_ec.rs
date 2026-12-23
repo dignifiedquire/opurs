@@ -1,6 +1,6 @@
 //! Weighted matrix vector quantization with entropy coding.
 //!
-//! Upstream c: `silk/VQ_WMat_EC.c`
+//! Upstream C: `silk/VQ_WMat_EC.c`
 
 use crate::silk::{define::LTP_ORDER, lin2log::silk_lin2log, typedefs::SILK_INT32_MAX};
 
@@ -29,7 +29,7 @@ pub struct SilkVqWmatEcResult {
     pub gain_q7: i32,
 }
 
-/// Upstream c: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
+/// Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
 #[must_use]
 pub fn silk_vq_wmat_ec_c(params: &SilkVqWmatEcParams<'_>) -> SilkVqWmatEcResult {
     let mut k: i32;

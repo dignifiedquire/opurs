@@ -1,6 +1,6 @@
 //! Noise shaping quantizer.
 //!
-//! Upstream c: `silk/nsq.c`
+//! Upstream C: `silk/NSQ.c`
 
 use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 
@@ -9,7 +9,7 @@ use crate::silk::typedefs::{SILK_INT16_MAX, SILK_INT16_MIN};
 /// `buf32[pos], buf32[pos-1], ..., buf32[pos-order+1]` and `coef16` has
 /// `order` entries. Here we take `buf32` as a slice ending at `pos+1`
 /// (_i.e. the element at `buf32[buf32.len()-1]` is `buf32[pos]`).
-/// Upstream c: silk/nsq.h:silk_noise_shape_quantizer_short_prediction_c
+/// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction_c
 #[inline(always)]
 #[must_use]
 pub fn silk_noise_shape_quantizer_short_prediction_c(
@@ -50,7 +50,7 @@ pub fn silk_noise_shape_quantizer_short_prediction_c(
 /// Noise shape feedback loop. `data0` is the new input value,
 /// `data1` is the shift register (length `order`), `coef` has `order` entries.
 /// Shifts new value into data1 while computing the weighted sum.
-/// Upstream c: silk/nsq.h:silk_NSQ_noise_shape_feedback_loop_c
+/// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop_c
 #[inline]
 pub fn silk_nsq_noise_shape_feedback_loop_c(
     data0: i32,
@@ -229,7 +229,7 @@ pub(crate) fn silk_nsq(
     );
 }
 
-/// Upstream c: silk/nsq.c:silk_NSQ_c
+/// Upstream C: silk/NSQ.c:silk_NSQ_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn silk_nsq_c(
     ps_enc_c: &NsqConfig,
@@ -360,7 +360,7 @@ pub(crate) fn silk_nsq_c(
 ///
 /// Core noise-shape quantizer inner loop. Processes one subframe of samples.
 /// `xq_off` is the offset into `nsq.xq` where output samples are written.
-/// Upstream c: silk/nsq.c:silk_noise_shape_quantizer
+/// Upstream C: silk/NSQ.c:silk_noise_shape_quantizer
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_noise_shape_quantizer(
@@ -625,7 +625,7 @@ fn silk_noise_shape_quantizer(
         .copy_within(length..length + NSQ_LPC_BUF_LENGTH, 0);
 }
 
-/// Upstream c: silk/nsq.c:silk_nsq_scale_states
+/// Upstream C: silk/NSQ.c:silk_nsq_scale_states
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn silk_nsq_scale_states(

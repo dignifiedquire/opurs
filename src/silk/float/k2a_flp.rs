@@ -1,8 +1,8 @@
 //! Floating-point reflection coefficients to LPC conversion.
 //!
-//! Upstream c: `silk/float/k2a_FLP.c`
+//! Upstream C: `silk/float/k2a_FLP.c`
 
-/// Upstream c: silk/float/k2a_FLP.c:silk_k2a_FLP
+/// Upstream C: silk/float/k2a_FLP.c:silk_k2a_FLP
 pub(crate) fn silk_k2a_flp(a: &mut [f32], rc: &[f32], order: i32) {
     for (k, &rck) in rc[..order as usize].iter().enumerate() {
         let (first, last) = a[..k].split_at_mut(k / 2);

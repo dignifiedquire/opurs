@@ -1,13 +1,13 @@
 //! Linear to log scale conversion.
 //!
-//! Upstream c: `silk/lin2log.c`
+//! Upstream C: `silk/lin2log.c`
 
 use crate::silk::inlines::silk_clz_frac;
 
 ///
 // Approximation of 128 * log2() (very close inverse of silk_log2lin())
 // Convert input to a log scale
-/// Upstream c: silk/lin2log.c:silk_lin2log
+/// Upstream C: silk/lin2log.c:silk_lin2log
 #[must_use]
 pub(crate) fn silk_lin2log(in_lin: i32) -> i32 {
     let mut lz: i32 = 0;

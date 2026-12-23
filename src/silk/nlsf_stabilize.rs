@@ -16,7 +16,7 @@ pub(crate) const MAX_LOOPS: i32 = 20;
 
 ///
 /// nlsf stabilizer, for a single input data vector
-/// Upstream c: silk/NLSF_stabilize.c:silk_NLSF_stabilize
+/// Upstream C: silk/NLSF_stabilize.c:silk_NLSF_stabilize
 pub(crate) fn silk_nlsf_stabilize(nlsf_q15: &mut [i16], ndelta_min_q15: &[i16]) {
     let mut i: usize;
     let mut i_min: usize;

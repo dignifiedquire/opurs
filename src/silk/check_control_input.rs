@@ -1,6 +1,6 @@
 //! Input validation for encoder control.
 //!
-//! Upstream c: `silk/check_control_input.c`
+//! Upstream C: `silk/check_control_input.c`
 
 pub(crate) use crate::silk::errors::{
     SILK_ENC_FS_NOT_SUPPORTED, SILK_ENC_INVALID_CBR_SETTING, SILK_ENC_INVALID_COMPLEXITY_SETTING,
@@ -9,7 +9,7 @@ pub(crate) use crate::silk::errors::{
 };
 use crate::silk::{define::ENCODER_NUM_CHANNELS, enc_api::silk_EncControlStruct};
 
-/// Upstream c: silk/check_control_input.c:check_control_input
+/// Upstream C: silk/check_control_input.c:check_control_input
 #[inline]
 fn api_sample_rate_supported(api_sample_rate: i32) -> bool {
     matches!(
@@ -27,7 +27,7 @@ fn api_sample_rate_supported(api_sample_rate: i32) -> bool {
     }
 }
 
-/// Upstream c: silk/check_control_input.c:check_control_input
+/// Upstream C: silk/check_control_input.c:check_control_input
 #[must_use]
 pub(crate) fn check_control_input(enc_control: &silk_EncControlStruct) -> i32 {
     if !api_sample_rate_supported(enc_control.api_sample_rate)

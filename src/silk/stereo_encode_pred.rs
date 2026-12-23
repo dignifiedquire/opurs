@@ -1,6 +1,6 @@
 //! Stereo predictor encoding.
 //!
-//! Upstream c: `silk/stereo_encode_pred.c`
+//! Upstream C: `silk/stereo_encode_pred.c`
 
 use crate::{
     celt::entenc::{EcEnc, ec_enc_icdf},
@@ -10,7 +10,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/stereo_encode_pred.c:silk_stereo_encode_pred
+/// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_pred
 pub(crate) fn silk_stereo_encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3]]) {
     let mut n: i32;
     n = 5 * i32::from(ix[0][2_usize]) + i32::from(ix[1][2_usize]);
@@ -35,7 +35,7 @@ pub(crate) fn silk_stereo_encode_pred(ps_range_enc: &mut EcEnc<'_>, ix: &[[i8; 3
         n += 1;
     }
 }
-/// Upstream c: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
+/// Upstream C: silk/stereo_encode_pred.c:silk_stereo_encode_mid_only
 pub(crate) fn silk_stereo_encode_mid_only(ps_range_enc: &mut EcEnc<'_>, mid_only_flag: i8) {
     ec_enc_icdf(
         ps_range_enc,

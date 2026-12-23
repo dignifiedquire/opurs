@@ -1,6 +1,6 @@
 //! Decoder initialization.
 //!
-//! Upstream c: `silk/init_decoder.c`
+//! Upstream C: `silk/init_decoder.c`
 
 #[cfg(feature = "osce")]
 use crate::dnn::osce::{OSCE_DEFAULT_METHOD, OsceBweState, OsceState};
@@ -17,7 +17,7 @@ use crate::{
 
 /// Reset decoder state, preserving model data (OSCE, etc.).
 ///
-/// Upstream c: silk/init_decoder.c:silk_reset_decoder
+/// Upstream C: silk/init_decoder.c:silk_reset_decoder
 pub(crate) fn silk_reset_decoder(dec: &mut silk_decoder_state) -> i32 {
     // Clear everything from prev_gain_q16 onward (SILK_DECODER_STATE_RESET_START)
     dec.prev_gain_q16 = 65536;
@@ -106,7 +106,7 @@ fn zeroed_decoder_state() -> silk_decoder_state {
 
 /// Initialize a decoder state in place.
 ///
-/// Upstream c: silk/init_decoder.c:silk_init_decoder
+/// Upstream C: silk/init_decoder.c:silk_init_decoder
 pub(crate) fn silk_init_decoder(dec: &mut silk_decoder_state) -> i32 {
     // The reset sets every other field, so clearing the OSCE states in place zeroes the whole state.
     #[cfg(feature = "osce")]

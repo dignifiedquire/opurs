@@ -1,9 +1,9 @@
 //! Second-Order AR filter for resampling.
 //!
-//! Upstream c: `silk/resampler_private_AR2.c`
+//! Upstream C: `silk/resampler_private_AR2.c`
 
 /* Second Order AR filter with single delay elements */
-/// Upstream c: silk/resampler_private_AR2.c:silk_resampler_private_AR2
+/// Upstream C: silk/resampler_private_AR2.c:silk_resampler_private_AR2
 pub(super) fn silk_resampler_private_ar2(
     state: &mut [i32; 2],
     out_q8: &mut [i32],

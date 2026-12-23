@@ -1,6 +1,6 @@
 //! LTP gain quantization.
 //!
-//! Upstream c: `silk/quant_LTP_gains.c`
+//! Upstream C: `silk/quant_LTP_gains.c`
 
 #[cfg(feature = "simd")]
 use crate::silk::simd::silk_vq_wmat_ec;
@@ -21,7 +21,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/quant_LTP_gains.c:silk_quant_LTP_gains
+/// Upstream C: silk/quant_LTP_gains.c:silk_quant_LTP_gains
 pub(crate) fn silk_quant_ltp_gains(
     b_q14: &mut [i16],
     cbk_index: &mut [i8],

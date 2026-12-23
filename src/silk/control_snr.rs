@@ -1,6 +1,6 @@
 //! SNR-based bitrate control.
 //!
-//! Upstream c: `silk/control_SNR.c`
+//! Upstream C: `silk/control_SNR.c`
 
 use crate::silk::structs::silk_encoder_state;
 
@@ -45,7 +45,7 @@ const SILK_TARGETRATE_WB_21: [u8; 191] = [
 ///
 /// ps_enc_c         I/O  Pointer to Silk encoder state
 /// target_rate_bps I    Target max bitrate (bps)
-/// Upstream c: silk/control_SNR.c:silk_control_SNR
+/// Upstream C: silk/control_SNR.c:silk_control_SNR
 pub(crate) fn silk_control_snr(ps_enc_c: &mut silk_encoder_state, mut target_rate_bps: i32) {
     ps_enc_c.target_rate_bps = target_rate_bps;
     if ps_enc_c.nb_subfr == 2 {

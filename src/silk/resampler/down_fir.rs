@@ -1,6 +1,6 @@
 //! FIR downsampling filter.
 //!
-//! Upstream c: `silk/resampler_private_down_FIR.c`
+//! Upstream C: `silk/resampler_private_down_FIR.c`
 
 use std::{array, iter};
 
@@ -88,7 +88,7 @@ fn downsample_symmetric<'a, const ORDER: usize, const HALF_ORDER: usize>(
     })
 }
 
-/// Upstream c: silk/resampler_private_down_FIR.c:silk_resampler_private_down_fir_interpol
+/// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR_INTERPOL
 #[inline]
 fn silk_resampler_private_down_fir_interpol<'a>(
     out: &'a mut [i16],
@@ -154,7 +154,7 @@ pub(super) type DownFirBuffer = [i32; RESAMPLER_MAX_BATCH_SIZE_IN + SILK_RESAMPL
 
 /// Downsamples `in_0` into `out`, and overwrites `buf`.
 ///
-/// Upstream c: silk/resampler_private_down_FIR.c:silk_resampler_private_down_fir
+/// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR
 pub(super) fn silk_resampler_private_down_fir(
     resampler_params: &ResamplerParams,
     params: &ResamplerDownFirParams,

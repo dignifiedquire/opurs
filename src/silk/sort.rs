@@ -1,8 +1,8 @@
 //! Sorting utilities.
 //!
-//! Upstream c: `silk/sort.c`
+//! Upstream C: `silk/sort.c`
 
-/// Upstream c: silk/sort.c:silk_insertion_sort_increasing
+/// Upstream C: silk/sort.c:silk_insertion_sort_increasing
 pub(crate) fn silk_insertion_sort_increasing(a: &mut [i32], idx: &mut [i32], l: i32, k: i32) {
     let mut value: i32;
     let mut _i: i32;

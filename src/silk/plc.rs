@@ -1,6 +1,6 @@
 //! Packet loss concealment.
 //!
-//! Upstream c: `silk/PLC.c`
+//! Upstream C: `silk/PLC.c`
 
 use std::cmp;
 
@@ -44,7 +44,7 @@ const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
 const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 
-/// Upstream c: silk/PLC.c:silk_PLC_Reset
+/// Upstream C: silk/PLC.c:silk_PLC_Reset
 pub(crate) fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
     ps_dec.s_plc.pitch_l_q8 = (ps_dec.frame_length as i32) << (8 - 1);
     ps_dec.s_plc.prev_gain_q16[0] = SILK_FIX_CONST!(1.0, 16);
@@ -53,7 +53,7 @@ pub(crate) fn silk_plc_reset(ps_dec: &mut silk_decoder_state) {
     ps_dec.s_plc.nb_subfr = 2;
 }
 
-/// Upstream c: silk/PLC.c:silk_PLC
+/// Upstream C: silk/PLC.c:silk_PLC
 #[inline]
 pub(crate) fn silk_plc(
     ps_dec: &mut silk_decoder_state,
@@ -167,7 +167,7 @@ fn silk_plc_update(ps_dec: &mut silk_decoder_state, ps_dec_ctrl: &mut silk_decod
     ps_plc.nb_subfr = ps_dec.nb_subfr as i32;
 }
 
-/// Upstream c: silk/PLC.c:silk_PLC_energy
+/// Upstream C: silk/PLC.c:silk_PLC_energy
 #[inline]
 fn silk_plc_energy(
     energy1: &mut i32,
@@ -194,7 +194,7 @@ fn silk_plc_energy(
     silk_sum_sqr_shift(energy2, shift2, &exc_buf[subfr_length..2 * subfr_length]);
 }
 
-/// Upstream c: silk/PLC.c:silk_PLC_conceal
+/// Upstream C: silk/PLC.c:silk_PLC_conceal
 #[inline]
 fn silk_plc_conceal(
     ps_dec: &mut silk_decoder_state,
@@ -451,7 +451,7 @@ fn silk_plc_conceal(
     ps_dec_ctrl.pitch_l.fill(lag);
 }
 
-/// Upstream c: silk/PLC.c:silk_PLC_glue_frames
+/// Upstream C: silk/PLC.c:silk_PLC_glue_frames
 pub(crate) fn silk_plc_glue_frames(
     ps_dec: &mut silk_decoder_state,
     frame: &mut [i16],

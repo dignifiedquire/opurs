@@ -1,6 +1,6 @@
 //! High-pass filter with variable cutoff.
 //!
-//! Upstream c: `silk/HP_variable_cutoff.c`
+//! Upstream C: `silk/HP_variable_cutoff.c`
 
 use crate::silk::{
     define::TYPE_VOICED,
@@ -13,7 +13,7 @@ use crate::silk::{
     },
 };
 
-/// Upstream c: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
+/// Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
 pub(crate) fn silk_hp_variable_cutoff(state_fxx: &mut [silk_encoder_state_FLP]) {
     let quality_q15: i32;
     let pitch_freq_hz_q16: i32;

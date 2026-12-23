@@ -1,6 +1,6 @@
 //! Floating-point noise shaping analysis.
 //!
-//! Upstream c: `silk/float/noise_shape_analysis_FLP.c`
+//! Upstream C: `silk/float/noise_shape_analysis_FLP.c`
 
 use crate::{
     celt::mathops::celt_sqrt,
@@ -31,7 +31,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/float/noise_shape_analysis_FLP.c:warped_gain
+/// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_gain
 #[inline]
 #[must_use]
 pub(crate) fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
@@ -46,7 +46,7 @@ pub(crate) fn warped_gain(coefs: &[f32], mut lambda: f32, order: i32) -> f32 {
     }
     1.0f32 / (1.0f32 - lambda * gain)
 }
-/// Upstream c: silk/float/noise_shape_analysis_FLP.c:warped_true2monic_coefs
+/// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_true2monic_coefs
 #[inline]
 pub(crate) fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: i32) {
     let mut _i: i32;
@@ -110,7 +110,7 @@ pub(crate) fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32
         iter += 1;
     }
 }
-/// Upstream c: silk/float/noise_shape_analysis_FLP.c:limit_coefs
+/// Upstream C: silk/float/noise_shape_analysis_FLP.c:limit_coefs
 #[inline]
 pub(crate) fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
     let mut _i: i32;
@@ -141,7 +141,7 @@ pub(crate) fn limit_coefs(coefs: &mut [f32], limit: f32, order: i32) {
     }
 }
 
-/// Upstream c: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
+/// Upstream C: silk/float/noise_shape_analysis_FLP.c:silk_noise_shape_analysis_FLP
 pub(crate) fn silk_noise_shape_analysis_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,

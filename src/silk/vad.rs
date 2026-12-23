@@ -1,6 +1,6 @@
 //! Voice activity detection.
 //!
-//! Upstream c: `silk/VAD.c`
+//! Upstream C: `silk/VAD.c`
 
 #[cfg(not(feature = "simd"))]
 use crate::arch::Arch;
@@ -31,7 +31,7 @@ fn silk_vad_energy(x: &[i16], _arch: Arch) -> i32 {
     sum
 }
 
-/// Upstream c: silk/VAD.c:silk_VAD_Init
+/// Upstream C: silk/VAD.c:silk_VAD_Init
 pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
     let mut b: i32;
     let ret: i32 = 0;
@@ -56,7 +56,7 @@ pub(crate) fn silk_vad_init(ps_silk_vad: &mut silk_VAD_state) -> i32 {
     ret
 }
 const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
-/// Upstream c: silk/VAD.c:silk_VAD_GetSA_Q8_c
+/// Upstream C: silk/VAD.c:silk_VAD_GetSA_Q8_c
 pub(crate) fn silk_vad_get_sa_q8_c(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]) -> i32 {
     let mut sa_q15: i32;
 
@@ -272,7 +272,7 @@ pub(crate) fn silk_vad_get_sa_q8(ps_enc_c: &mut silk_encoder_state, p_in: &[i16]
     silk_vad_get_sa_q8_c(ps_enc_c, p_in)
 }
 
-/// Upstream c: silk/VAD.c:silk_VAD_GetNoiseLevels
+/// Upstream C: silk/VAD.c:silk_VAD_GetNoiseLevels
 #[inline]
 fn silk_vad_get_noise_levels(p_x: &[i32; 4], ps_silk_vad: &mut silk_VAD_state) {
     let mut k: i32;

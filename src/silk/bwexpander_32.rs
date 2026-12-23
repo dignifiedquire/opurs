@@ -1,6 +1,6 @@
 //! Bandwidth expansion (32-bit precision).
 //!
-//! Upstream c: `silk/bwexpander_32.c`
+//! Upstream C: `silk/bwexpander_32.c`
 
 use crate::silk::{macros::silk_smulww, sigproc_fix::silk_rshift_round};
 
@@ -12,7 +12,7 @@ use crate::silk::{macros::silk_smulww, sigproc_fix::silk_rshift_round};
 /// d           I     Length of ar
 /// chirp_q16   I     Chirp factor in Q16
 /// ```
-/// Upstream c: silk/bwexpander_32.c:silk_bwexpander_32
+/// Upstream C: silk/bwexpander_32.c:silk_bwexpander_32
 pub(crate) fn silk_bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
     let d = ar.len();
 

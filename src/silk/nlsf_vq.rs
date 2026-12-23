@@ -1,12 +1,12 @@
 //! nlsf vector quantization.
 //!
-//! Upstream c: `silk/NLSF_VQ.c`
+//! Upstream C: `silk/NLSF_VQ.c`
 
 use crate::silk::define::MAX_LPC_ORDER;
 
 ///
 /// Compute quantization errors for an lpc_order element input vector for a VQ codebook
-/// Upstream c: silk/NLSF_VQ.c:silk_NLSF_VQ
+/// Upstream C: silk/NLSF_VQ.c:silk_NLSF_VQ
 pub(crate) fn silk_nlsf_vq(
     // Quantization errors [k]
     err_q24: &mut [i32],

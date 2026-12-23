@@ -1,6 +1,6 @@
 //! NLSF codebook tables for narrowband and mediumband.
 //!
-//! Upstream c: `silk/tables_NLSF_CB_NB_MB.c`
+//! Upstream C: `silk/tables_NLSF_CB_NB_MB.c`
 
 use crate::silk::structs::silk_NLSF_CB_struct;
 

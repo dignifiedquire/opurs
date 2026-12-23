@@ -1,6 +1,6 @@
 //! Second-Order biquad filter.
 //!
-//! Upstream c: `silk/biquad_alt.c`
+//! Upstream C: `silk/biquad_alt.c`
 
 use crate::silk::{
     macros::{silk_smlawb, silk_smulwb},
@@ -19,7 +19,7 @@ use crate::silk::{
 /// s      _i/O   State vector [2]
 /// in     _i/O   input/output signal, length must be even
 /// ```
-/// Upstream c: silk/biquad_alt.c:silk_biquad_alt_stride1
+/// Upstream C: silk/biquad_alt.c:silk_biquad_alt_stride1
 pub(crate) fn silk_biquad_alt_stride1(
     b_q28: &[i32; 3],
     a_q28: &[i32; 2],

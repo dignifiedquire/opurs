@@ -1,6 +1,6 @@
 //! SILK data structures.
 //!
-//! Upstream c: `silk/structs.h`
+//! Upstream C: `silk/structs.h`
 
 #[cfg(feature = "osce")]
 use crate::dnn::osce::{OsceBweState, OsceState};

@@ -1,6 +1,6 @@
 //! Floating-point inner product.
 //!
-//! Upstream c: `silk/float/inner_product_FLP.c`
+//! Upstream C: `silk/float/inner_product_FLP.c`
 
 use core::array;
 
@@ -11,7 +11,7 @@ use crate::silk::simd;
 ///
 /// Inner product of two silk_float arrays, with result as double.
 /// When the `simd` feature is enabled, dispatches to AVX2/NEON on supported platforms.
-/// Upstream c: silk/float/SigProc_FLP.h:silk_inner_product_FLP
+/// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(feature = "simd")]
 #[must_use]
 pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
@@ -20,7 +20,7 @@ pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
 
 ///
 /// Inner product of two silk_float arrays, with result as double (scalar-only build).
-/// Upstream c: silk/float/SigProc_FLP.h:silk_inner_product_FLP
+/// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(not(feature = "simd"))]
 #[must_use]
 pub fn silk_inner_product_flp(data1: &[f32], data2: &[f32], _arch: Arch) -> f64 {

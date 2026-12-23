@@ -1,6 +1,6 @@
 //! nlsf codebook decoding.
 //!
-//! Upstream c: `silk/NLSF_decode.c`
+//! Upstream C: `silk/NLSF_decode.c`
 
 use crate::silk::{
     nlsf_stabilize::silk_nlsf_stabilize, nlsf_unpack::silk_nlsf_unpack,
@@ -11,7 +11,7 @@ use crate::silk::{
 /// Predictive dequantizer for nlsf residuals
 ///
 /// Returns RD value in Q30
-/// Upstream c: silk/NLSF_decode.c:silk_NLSF_residual_dequant
+/// Upstream C: silk/NLSF_decode.c:silk_NLSF_residual_dequant
 #[inline]
 fn silk_nlsf_residual_dequant(
     x_q10: &mut [i16],
@@ -45,7 +45,7 @@ fn silk_nlsf_residual_dequant(
 
 ///
 /// nlsf vector decoder
-/// Upstream c: silk/NLSF_decode.c:silk_NLSF_decode
+/// Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
 pub(crate) fn silk_nlsf_decode(
     p_nlsf_q15: &mut [i16],
     nlsfindices: &[i8],

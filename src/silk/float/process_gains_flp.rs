@@ -1,6 +1,6 @@
 //! Floating-point gain processing.
 //!
-//! Upstream c: `silk/float/process_gains_FLP.c`
+//! Upstream C: `silk/float/process_gains_FLP.c`
 
 use crate::{
     celt::mathops::celt_sqrt,
@@ -19,7 +19,7 @@ use crate::{
     },
 };
 
-/// Upstream c: silk/float/process_gains_FLP.c:silk_process_gains_FLP
+/// Upstream C: silk/float/process_gains_FLP.c:silk_process_gains_FLP
 pub(crate) fn silk_process_gains_flp(
     ps_enc: &mut silk_encoder_state_FLP,
     ps_enc_ctrl: &mut silk_encoder_control_FLP,

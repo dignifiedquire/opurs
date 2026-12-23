@@ -1,9 +1,9 @@
 //! Parameter interpolation.
 //!
-//! Upstream c: `silk/interpolate.c`
+//! Upstream C: `silk/interpolate.c`
 
 // Interpolate two vectors
-/// Upstream c: silk/interpolate.c:silk_interpolate
+/// Upstream C: silk/interpolate.c:silk_interpolate
 pub(crate) fn silk_interpolate(
     xi: &mut [i16],
     x0: &[i16],

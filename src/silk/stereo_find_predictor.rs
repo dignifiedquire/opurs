@@ -1,6 +1,6 @@
 //! Stereo predictor search.
 //!
-//! Upstream c: `silk/stereo_find_predictor.c`
+//! Upstream C: `silk/stereo_find_predictor.c`
 
 use crate::silk::{
     inlines::{silk_div32_varq, silk_sqrt_approx},
@@ -9,7 +9,7 @@ use crate::silk::{
     sum_sqr_shift::silk_sum_sqr_shift,
 };
 
-/// Upstream c: silk/stereo_find_predictor.c:silk_stereo_find_predictor
+/// Upstream C: silk/stereo_find_predictor.c:silk_stereo_find_predictor
 pub(crate) fn silk_stereo_find_predictor(
     ratio_q14: &mut i32,
     x: &[i16],

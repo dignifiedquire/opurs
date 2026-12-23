@@ -1,6 +1,6 @@
 //! Pulse sign coding.
 //!
-//! Upstream c: `silk/code_signs.c`
+//! Upstream C: `silk/code_signs.c`
 
 use std::{cmp, iter};
 
@@ -34,7 +34,7 @@ fn silk_dec_map(a: i32) -> i16 {
 /// quant_offset_type                     I     Quantization offset type
 /// sum_pulses[ MAX_NB_SHELL_BLOCKS ]   I     Sum of absolute pulses per block
 /// ```
-/// Upstream c: silk/code_signs.c:silk_encode_signs
+/// Upstream C: silk/code_signs.c:silk_encode_signs
 pub(crate) fn silk_encode_signs(
     ps_range_enc: &mut EcEnc<'_>,
     pulses: &[i8],
@@ -70,7 +70,7 @@ pub(crate) fn silk_encode_signs(
 /// quant_offset_type                     I     Quantization offset type
 /// sum_pulses[ MAX_NB_SHELL_BLOCKS ]   I     Sum of absolute pulses per block
 /// ```
-/// Upstream c: silk/code_signs.c:silk_decode_signs
+/// Upstream C: silk/code_signs.c:silk_decode_signs
 #[inline]
 pub(crate) fn silk_decode_signs(
     ps_range_dec: &mut EcDec<'_>,

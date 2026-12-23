@@ -1,6 +1,6 @@
 //! Stereo predictor quantization.
 //!
-//! Upstream c: `silk/stereo_quant_pred.c`
+//! Upstream C: `silk/stereo_quant_pred.c`
 
 use crate::silk::{
     define::{STEREO_QUANT_SUB_STEPS, STEREO_QUANT_TAB_SIZE},
@@ -8,7 +8,7 @@ use crate::silk::{
     typedefs::SILK_INT32_MAX,
 };
 
-/// Upstream c: silk/stereo_quant_pred.c:silk_stereo_quant_pred
+/// Upstream C: silk/stereo_quant_pred.c:silk_stereo_quant_pred
 pub(crate) fn silk_stereo_quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
     let mut _i: i32;
     let mut j: i32;
