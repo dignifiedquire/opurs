@@ -4748,6 +4748,7 @@ static GRU_1_RECURRENT_BIAS: &[u8] = &[
 ];
 
 /// Return all weight arrays for this model.
+#[must_use]
 pub fn pitchdnn_arrays() -> Vec<WeightArray> {
     vec![
         WeightArray {

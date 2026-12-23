@@ -377,6 +377,7 @@ const FFT_TWIDDLES: [KissTwiddleCpx; 480] = {
 /// Factors: 320 = 5 × 4 × 4 × 4
 ///
 /// Upstream C: dnn/lpcnet_tables.c:kfft
+#[must_use]
 pub(crate) fn kfft() -> KissFftState<'static> {
     KissFftState {
         nfft: 320,

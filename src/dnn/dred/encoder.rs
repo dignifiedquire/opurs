@@ -33,8 +33,9 @@ const MAX_DOWNMIX_BUFFER: usize = 960 * 2;
 /// Full DRED encoder state.
 ///
 /// Upstream C: dnn/dred_encoder.h:DREDEnc
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct DredEncoder {
+    #[debug(skip)]
     pub model: Arc<RdovaeEnc>,
     pub lpcnet_enc_state: FeatureExtractor,
     pub rdovae_enc: RdovaeEncState,
@@ -43,18 +44,23 @@ pub struct DredEncoder {
     pub channels: i32,
 
     // Fields that get reset (DREDENC_RESET_START)
+    #[debug(skip)]
     pub input_buffer: Vec<f32>,
     pub input_buffer_fill: usize,
     pub dred_offset: i32,
     pub latent_offset: usize,
     pub last_extra_dred_offset: i32,
+    #[debug(skip)]
     pub latents_buffer: Vec<f32>,
     pub latents_buffer_fill: usize,
+    #[debug(skip)]
     pub state_buffer: Vec<f32>,
+    #[debug(skip)]
     pub resample_mem: Vec<f32>,
 }
 
 impl DredEncoder {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             model: Arc::default(),
@@ -595,15 +601,15 @@ fn encode_latents(
     let deadzone = &mut deadzone[..dim];
 
     for i in 0..dim {
-        let delta = dzone[i] as f32 * (1.0 / 256.0);
-        xq[i] = x[i] * scale[i] as f32 * (1.0 / 256.0);
+        let delta = f32::from(dzone[i]) * (1.0 / 256.0);
+        xq[i] = x[i] * f32::from(scale[i]) * (1.0 / 256.0);
         deadzone[i] = xq[i] / (delta + eps);
     }
     let mut input_copy = [0.0f32; MAX_DIM];
     input_copy[..dim].copy_from_slice(deadzone);
     compute_activation(deadzone, &input_copy[..dim], dim, ACTIVATION_TANH, arch);
     for i in 0..dim {
-        let delta = dzone[i] as f32 * (1.0 / 256.0);
+        let delta = f32::from(dzone[i]) * (1.0 / 256.0);
         xq[i] -= delta * deadzone[i];
     }
     let mut q = [0i32; MAX_DIM];
@@ -614,7 +620,7 @@ fn encode_latents(
         if r[i] == 0 || p0[i] == 255 {
             q[i] = 0;
         } else {
-            ec_laplace_encode_p0(ec, q[i], (p0[i] as u16) << 7, (r[i] as u16) << 7);
+            ec_laplace_encode_p0(ec, q[i], u16::from(p0[i]) << 7, u16::from(r[i]) << 7);
         }
     }
 }

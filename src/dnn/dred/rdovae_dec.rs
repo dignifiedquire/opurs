@@ -107,6 +107,7 @@ impl RdovaeDec {
     /// Initialize RDOVAE decoder model from weight arrays.
     ///
     /// Upstream C: dnn/dred_rdovae_dec_data.c:init_rdovaedec
+    #[must_use]
     pub fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
             dec_dense1: LinearLayer::from_weights(
@@ -500,21 +501,33 @@ impl RdovaeDec {
 /// RDOVAE decoder state.
 ///
 /// Upstream C: dnn/dred_rdovae_dec.h:RDOVAEDecStruct
+#[derive(derive_more::Debug)]
 pub(crate) struct RdovaeDecState {
     pub initialized: bool,
+    #[debug(skip)]
     pub gru1_state: [f32; DEC_GRU1_STATE_SIZE],
+    #[debug(skip)]
     pub gru2_state: [f32; DEC_GRU2_STATE_SIZE],
+    #[debug(skip)]
     pub gru3_state: [f32; DEC_GRU3_STATE_SIZE],
+    #[debug(skip)]
     pub gru4_state: [f32; DEC_GRU4_STATE_SIZE],
+    #[debug(skip)]
     pub gru5_state: [f32; DEC_GRU5_STATE_SIZE],
+    #[debug(skip)]
     pub conv1_state: [f32; DEC_CONV1_STATE_SIZE],
+    #[debug(skip)]
     pub conv2_state: [f32; DEC_CONV2_STATE_SIZE],
+    #[debug(skip)]
     pub conv3_state: [f32; DEC_CONV3_STATE_SIZE],
+    #[debug(skip)]
     pub conv4_state: [f32; DEC_CONV4_STATE_SIZE],
+    #[debug(skip)]
     pub conv5_state: [f32; DEC_CONV5_STATE_SIZE],
 }
 
 impl RdovaeDecState {
+    #[must_use]
     pub(crate) fn new() -> Self {
         Self {
             initialized: false,

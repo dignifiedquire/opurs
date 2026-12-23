@@ -13,7 +13,7 @@ use super::{
     layers::*,
     pitchdnn::{PITCH_MAX_PERIOD, PITCH_MIN_PERIOD},
     spectrum::{FRAME_SIZE as LPCNET_FRAME_SIZE, NB_BANDS, NB_FEATURES},
-    weights::{WeightArray, parse_weights},
+    weights::WeightArray,
 };
 use crate::arch::Arch;
 #[cfg(feature = "builtin-weights")]
@@ -87,6 +87,7 @@ impl Fargan {
     /// Initialize FARGAN model from weight arrays.
     ///
     /// Upstream C: dnn/fargan_data.c:init_fargan
+    #[must_use]
     pub(crate) fn from_weights(arrays: &[WeightArray]) -> Option<Self> {
         Some(Self {
             cond_net_pembed: LinearLayer::from_weights(
@@ -347,23 +348,32 @@ impl Fargan {
 /// FARGAN synthesizer state.
 ///
 /// Upstream C: dnn/fargan.h:FARGANState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct FarganState {
+    #[debug(skip)]
     pub model: Arc<Fargan>,
     pub cont_initialized: bool,
     pub deemph_mem: f32,
+    #[debug(skip)]
     pub pitch_buf: Vec<f32>,
+    #[debug(skip)]
     pub cond_conv1_state: Vec<f32>,
+    #[debug(skip)]
     pub fwc0_mem: Vec<f32>,
+    #[debug(skip)]
     pub gru1_state: Vec<f32>,
+    #[debug(skip)]
     pub gru2_state: Vec<f32>,
+    #[debug(skip)]
     pub gru3_state: Vec<f32>,
     pub last_period: i32,
     /// Scratch for the skip connections.
+    #[debug(skip)]
     skip_cat: Vec<f32>,
 }
 
 impl FarganState {
+    #[must_use]
     pub fn new() -> Self {
         let mut st = Self {
             model: Arc::default(),
@@ -415,20 +425,6 @@ impl FarganState {
             }
             None => false,
         }
-    }
-
-    /// Initialize from a serialized DNN weight blob in one call.
-    ///
-    /// Upstream C: dnn/fargan.c:fargan_load_model
-    #[cfg_attr(
-        not(feature = "internals"),
-        allow(dead_code, reason = "used through `internals`")
-    )]
-    pub fn load_blob(&mut self, data: &[u8]) -> bool {
-        let Some(arrays) = parse_weights(data) else {
-            return false;
-        };
-        self.load_model(&arrays)
     }
 
     /// Reset state without reloading model.
@@ -492,7 +488,7 @@ impl FarganState {
             .sig_net_cond_gain_dense
             .compute_dense(&mut gain, cond, ACTIVATION_LINEAR, arch);
         // C: gain = exp(gain) — float promoted to double, result truncated to float.
-        let gain = (gain[0] as f64).exp() as f32;
+        let gain = f64::from(gain[0]).exp() as f32;
         let gain_1 = 1.0 / (1e-5 + gain);
 
         // Build pitch prediction and previous samples
@@ -742,7 +738,7 @@ impl Default for FarganState {
 /// Returns the pitch period a feature frame selects.
 fn pitch_period(features: &[f32]) -> i32 {
     let period = (0.5
-        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((features[NB_BANDS] as f64 + 1.5) * 60.0)))
+        + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(features[NB_BANDS]) + 1.5) * 60.0)))
     .floor() as i32;
     // A period below 1 would read past the end of pitch_buf.
     if period < 1 {

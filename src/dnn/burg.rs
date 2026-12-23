@@ -19,13 +19,13 @@ fn energy(data: &[f32]) -> f64 {
     let chunks = data.chunks_exact(4);
     let remainder = chunks.remainder();
     for chunk in chunks {
-        result += chunk[0] as f64 * chunk[0] as f64
-            + chunk[1] as f64 * chunk[1] as f64
-            + chunk[2] as f64 * chunk[2] as f64
-            + chunk[3] as f64 * chunk[3] as f64;
+        result += f64::from(chunk[0]) * f64::from(chunk[0])
+            + f64::from(chunk[1]) * f64::from(chunk[1])
+            + f64::from(chunk[2]) * f64::from(chunk[2])
+            + f64::from(chunk[3]) * f64::from(chunk[3]);
     }
     for &x in remainder {
-        result += x as f64 * x as f64;
+        result += f64::from(x) * f64::from(x);
     }
     #[cfg(feature = "assertions")]
     assert!(result >= 0.0);
@@ -41,14 +41,14 @@ fn inner_product(data1: &[f32], data2: &[f32]) -> f64 {
     // 4x unrolled loop
     let mut i = 0;
     while i + 3 < n {
-        result += data1[i] as f64 * data2[i] as f64
-            + data1[i + 1] as f64 * data2[i + 1] as f64
-            + data1[i + 2] as f64 * data2[i + 2] as f64
-            + data1[i + 3] as f64 * data2[i + 3] as f64;
+        result += f64::from(data1[i]) * f64::from(data2[i])
+            + f64::from(data1[i + 1]) * f64::from(data2[i + 1])
+            + f64::from(data1[i + 2]) * f64::from(data2[i + 2])
+            + f64::from(data1[i + 3]) * f64::from(data2[i + 3]);
         i += 4;
     }
     while i < n {
-        result += data1[i] as f64 * data2[i] as f64;
+        result += f64::from(data1[i]) * f64::from(data2[i]);
         i += 1;
     }
     result
@@ -103,20 +103,20 @@ pub(crate) fn burg_analysis(
         // Update correlation matrices and C * Af / C * flipud(Af)
         for s in 0..nb_subfr {
             let x_ptr = &x[s * subfr_length..];
-            let mut tmp1 = x_ptr[n] as f64;
-            let mut tmp2 = x_ptr[subfr_length - n - 1] as f64;
+            let mut tmp1 = f64::from(x_ptr[n]);
+            let mut tmp2 = f64::from(x_ptr[subfr_length - n - 1]);
             for k in 0..n {
                 // Upstream multiplies these sample pairs in float.
                 c_first_row[k] -= f64::from(x_ptr[n] * x_ptr[n - k - 1]);
                 c_last_row[k] -=
                     f64::from(x_ptr[subfr_length - n - 1] * x_ptr[subfr_length - n + k]);
                 let atmp = af[k];
-                tmp1 += x_ptr[n - k - 1] as f64 * atmp;
-                tmp2 += x_ptr[subfr_length - n + k] as f64 * atmp;
+                tmp1 += f64::from(x_ptr[n - k - 1]) * atmp;
+                tmp2 += f64::from(x_ptr[subfr_length - n + k]) * atmp;
             }
             for k in 0..=n {
-                caf[k] -= tmp1 * x_ptr[n - k] as f64;
-                cab[k] -= tmp2 * x_ptr[subfr_length - n + k - 1] as f64;
+                caf[k] -= tmp1 * f64::from(x_ptr[n - k]);
+                cab[k] -= tmp2 * f64::from(x_ptr[subfr_length - n + k - 1]);
             }
         }
         let mut tmp1 = c_first_row[n];
@@ -151,13 +151,13 @@ pub(crate) fn burg_analysis(
 
         // Update inverse prediction gain
         let tmp1 = inv_gain * (1.0 - rc * rc);
-        if tmp1 <= min_inv_gain as f64 {
+        if tmp1 <= f64::from(min_inv_gain) {
             // Max prediction gain exceeded
-            rc = (1.0 - min_inv_gain as f64 / inv_gain).sqrt();
+            rc = (1.0 - f64::from(min_inv_gain) / inv_gain).sqrt();
             if num > 0.0 {
                 rc = -rc;
             }
-            inv_gain = min_inv_gain as f64;
+            inv_gain = f64::from(min_inv_gain);
             reached_max_gain = true;
         } else {
             inv_gain = tmp1;

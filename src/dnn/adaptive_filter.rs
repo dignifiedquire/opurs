@@ -32,9 +32,11 @@ macro_rules! kernel_index {
 }
 
 /// Upstream C: dnn/nndsp.h:AdaConvState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct AdaConvState {
+    #[debug(skip)]
     pub history: [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS],
+    #[debug(skip)]
     pub last_kernel:
         [f32; ADACONV_MAX_KERNEL_SIZE * ADACONV_MAX_INPUT_CHANNELS * ADACONV_MAX_OUTPUT_CHANNELS],
 }
@@ -167,9 +169,11 @@ impl Default for AdaConvState {
 }
 
 /// Upstream C: dnn/nndsp.h:AdaCombState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct AdaCombState {
+    #[debug(skip)]
     pub history: [f32; ADACOMB_MAX_KERNEL_SIZE + ADACOMB_MAX_LAG],
+    #[debug(skip)]
     pub last_kernel: [f32; ADACOMB_MAX_KERNEL_SIZE],
     pub last_global_gain: f32,
     pub last_pitch_lag: i32,
@@ -233,8 +237,8 @@ impl AdaCombState {
         );
 
         // C uses double-precision exp() and log()
-        gain = ((log_gain_limit - gain) as f64).exp() as f32;
-        global_gain = ((filter_gain_a * global_gain + filter_gain_b) as f64).exp() as f32;
+        gain = f64::from(log_gain_limit - gain).exp() as f32;
+        global_gain = f64::from(filter_gain_a * global_gain + filter_gain_b).exp() as f32;
         scale_kernel(&mut kernel_buffer, 1, 1, kernel_size, &[gain]);
 
         let mut kernel = [0.0f32; ADACOMB_MAX_KERNEL_SIZE];
@@ -299,11 +303,15 @@ impl Default for AdaCombState {
 }
 
 /// Upstream C: dnn/nndsp.h:AdaShapeState
-#[derive(Clone)]
+#[derive(Clone, derive_more::Debug)]
 pub struct AdaShapeState {
+    #[debug(skip)]
     pub conv_alpha1f_state: [f32; ADASHAPE_MAX_INPUT_DIM],
+    #[debug(skip)]
     pub conv_alpha1t_state: [f32; ADASHAPE_MAX_INPUT_DIM],
+    #[debug(skip)]
     pub conv_alpha2_state: [f32; ADASHAPE_MAX_FRAME_SIZE],
+    #[debug(skip)]
     pub interpolate_state: [f32; 1],
 }
 
@@ -388,7 +396,7 @@ impl AdaShapeState {
             in_buffer[i] = if tmp >= 0.0 {
                 tmp
             } else {
-                (0.2 * tmp as f64) as f32
+                (0.2 * f64::from(tmp)) as f32
             };
         }
 
@@ -478,7 +486,7 @@ pub(crate) fn transform_gains(
     for gain in gains.iter_mut().take(num_gains) {
         // C uses double-precision exp(): float promotes to double, exp in double, truncate back
         // black_box prevents LLVM auto-vectorization of exp() (see compute_overlap_window comment).
-        let val = (filter_gain_a * *gain + filter_gain_b) as f64;
+        let val = f64::from(filter_gain_a * *gain + filter_gain_b);
         *gain = hint::black_box(val).exp() as f32;
     }
 }

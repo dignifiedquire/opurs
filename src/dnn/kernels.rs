@@ -21,8 +21,9 @@ pub(crate) const MAX_INT8_COLS: usize = MAX_INPUTS - 20;
 /// For each group of 8 output rows the index lists the group's block count, then the first input
 /// column of each block. Every column is a multiple of 4 with 4 columns in range, so the sparse
 /// kernels can read inputs and weights without checking each block.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default, derive_more::Debug)]
 pub struct SparseIndex {
+    #[debug(skip)]
     idx: Vec<i32>,
     rows: usize,
     cols: usize,
@@ -32,6 +33,7 @@ pub struct SparseIndex {
 impl SparseIndex {
     /// Returns the index if it describes a matrix of `rows` outputs and `cols` inputs.
     // The sparse kernels would read out of bounds at a negative position.
+    #[must_use]
     pub fn new(idx: Vec<i32>, rows: usize, cols: usize) -> Option<Self> {
         let nb_inputs = i32::try_from(cols).ok()?;
         let mut remain = i32::try_from(idx.len()).ok()?;
@@ -71,26 +73,31 @@ impl SparseIndex {
     }
 
     /// Returns the raw index stream.
+    #[must_use]
     pub fn as_slice(&self) -> &[i32] {
         &self.idx
     }
 
     /// Returns the number of output rows.
+    #[must_use]
     pub fn rows(&self) -> usize {
         self.rows
     }
 
     /// Returns the number of input columns.
+    #[must_use]
     pub fn cols(&self) -> usize {
         self.cols
     }
 
     /// Returns the number of 8x4 blocks; the weights hold `32 * blocks` values.
+    #[must_use]
     pub fn blocks(&self) -> usize {
         self.blocks
     }
 
     /// Returns true when the index lists no groups.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.idx.is_empty()
     }
@@ -116,6 +123,7 @@ fn quantize_to_i8(x: f32) -> i8 {
 /// `127*x` in float and the sum wrapped into an `unsigned char`.
 #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
 #[inline]
+#[must_use]
 pub(super) fn quantize_to_u8(x: f32) -> u8 {
     127i32.wrapping_add(x86_f64_to_i32((0.5f64 + f64::from(127.0f32 * x)).floor())) as u8
 }
@@ -125,6 +133,7 @@ pub(super) fn quantize_to_u8(x: f32) -> u8 {
 ///
 /// Upstream C: dnn/vec.h:lpcnet_exp2
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
+#[must_use]
 pub(crate) fn exp2_approx(x: f32) -> f32 {
     let integer = x.floor() as i32;
     if integer < -50 {
@@ -147,6 +156,7 @@ pub(crate) fn exp2_approx(x: f32) -> f32 {
     clippy::excessive_precision,
     reason = "keeps the C literals"
 )]
+#[must_use]
 pub(crate) fn exp_approx(x: f32) -> f32 {
     exp2_approx(x * 1.44269504)
 }
@@ -155,6 +165,7 @@ pub(crate) fn exp_approx(x: f32) -> f32 {
 ///
 /// Upstream C: dnn/vec.h:tanh_approx
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
+#[must_use]
 pub(crate) fn tanh_approx(x: f32) -> f32 {
     const N0: f32 = 952.52801514;
     const N1: f32 = 96.39235687;
@@ -173,6 +184,7 @@ pub(crate) fn tanh_approx(x: f32) -> f32 {
 /// Fast sigmoid approximation: `0.5 + 0.5 * tanh(0.5 * x)`
 ///
 /// Upstream C: dnn/vec.h:sigmoid_approx
+#[must_use]
 pub(crate) fn sigmoid_approx(x: f32) -> f32 {
     0.5 + 0.5 * tanh_approx(0.5 * x)
 }
@@ -181,8 +193,8 @@ pub(crate) fn sigmoid_approx(x: f32) -> f32 {
 ///
 /// Upstream C: dnn/vec.h:softmax
 #[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
+    all(feature = "simd", target_arch = "aarch64"),
+    allow(dead_code, reason = "the NEON kernel replaces it")
 )]
 pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -195,8 +207,8 @@ pub fn softmax_scalar(y: &mut [f32], x: &[f32]) {
 ///
 /// Upstream C: dnn/vec.h:vec_tanh
 #[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
+    all(feature = "simd", target_arch = "aarch64"),
+    allow(dead_code, reason = "the NEON kernel replaces it")
 )]
 pub fn vec_tanh_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -209,8 +221,8 @@ pub fn vec_tanh_scalar(y: &mut [f32], x: &[f32]) {
 ///
 /// Upstream C: dnn/vec.h:vec_sigmoid
 #[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
+    all(feature = "simd", target_arch = "aarch64"),
+    allow(dead_code, reason = "the NEON kernel replaces it")
 )]
 pub fn vec_sigmoid_scalar(y: &mut [f32], x: &[f32]) {
     let n = x.len().min(y.len());
@@ -230,6 +242,7 @@ pub fn vec_sigmoid_scalar(y: &mut [f32], x: &[f32]) {
 /// Upstream C: dnn/vec_avx.h:USE_SU_BIAS
 #[cfg(feature = "simd")]
 #[inline]
+#[must_use]
 pub(crate) fn has_su_kernels(arch: Arch) -> bool {
     super::simd::has_su_kernels(arch)
 }
@@ -237,6 +250,7 @@ pub(crate) fn has_su_kernels(arch: Arch) -> bool {
 /// Scalar-only build: always `false` (scalar cgemv8x4 uses signed i8 quantization).
 #[cfg(not(feature = "simd"))]
 #[inline]
+#[must_use]
 pub(crate) fn has_su_kernels(_arch: Arch) -> bool {
     false
 }
@@ -392,8 +406,8 @@ pub fn sparse_cgemv8x4(
 ///
 /// Upstream C: dnn/vec.h:sgemv
 #[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
+    all(feature = "simd", target_arch = "aarch64"),
+    allow(dead_code, reason = "the NEON kernel replaces it")
 )]
 pub fn sgemv_scalar(
     out: &mut [f32],
@@ -444,8 +458,8 @@ pub fn sgemv_scalar(
 ///
 /// Upstream C: dnn/vec.h:sparse_sgemv8x4
 #[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
+    all(feature = "simd", target_arch = "aarch64"),
+    allow(dead_code, reason = "the NEON kernel replaces it")
 )]
 pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usize, x: &[f32]) {
     out[..rows].fill(0.0);
@@ -480,8 +494,11 @@ pub fn sparse_sgemv8x4_scalar(out: &mut [f32], w: &[f32], idx: &[i32], rows: usi
 ///
 /// Upstream C: dnn/vec.h:cgemv8x4 (non-USE_SU_BIAS path)
 #[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
+    all(
+        feature = "simd",
+        any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+    ),
+    allow(dead_code, reason = "the NEON and x86 kernels replace it")
 )]
 pub fn cgemv8x4_scalar(
     out: &mut [f32],
@@ -500,15 +517,15 @@ pub fn cgemv8x4_scalar(
     let mut w_pos = 0;
     for i in (0..rows).step_by(8) {
         for j in (0..cols).step_by(4) {
-            let xj0 = x[j] as f32;
-            let xj1 = x[j + 1] as f32;
-            let xj2 = x[j + 2] as f32;
-            let xj3 = x[j + 3] as f32;
+            let xj0 = f32::from(x[j]);
+            let xj1 = f32::from(x[j + 1]);
+            let xj2 = f32::from(x[j + 2]);
+            let xj3 = f32::from(x[j + 3]);
             for k in 0..8 {
-                out[i + k] += w[w_pos + k * 4] as f32 * xj0
-                    + w[w_pos + k * 4 + 1] as f32 * xj1
-                    + w[w_pos + k * 4 + 2] as f32 * xj2
-                    + w[w_pos + k * 4 + 3] as f32 * xj3;
+                out[i + k] += f32::from(w[w_pos + k * 4]) * xj0
+                    + f32::from(w[w_pos + k * 4 + 1]) * xj1
+                    + f32::from(w[w_pos + k * 4 + 2]) * xj2
+                    + f32::from(w[w_pos + k * 4 + 3]) * xj3;
             }
             w_pos += 32;
         }
@@ -541,15 +558,15 @@ pub(crate) fn cgemv8x4_scalar_su(
     for i in (0..rows).step_by(8) {
         let mut acc = [0i32; 8];
         for j in (0..cols).step_by(4) {
-            let xj0 = x[j] as i32;
-            let xj1 = x[j + 1] as i32;
-            let xj2 = x[j + 2] as i32;
-            let xj3 = x[j + 3] as i32;
+            let xj0 = i32::from(x[j]);
+            let xj1 = i32::from(x[j + 1]);
+            let xj2 = i32::from(x[j + 2]);
+            let xj3 = i32::from(x[j + 3]);
             for k in 0..8 {
-                acc[k] += w[w_pos + k * 4] as i32 * xj0
-                    + w[w_pos + k * 4 + 1] as i32 * xj1
-                    + w[w_pos + k * 4 + 2] as i32 * xj2
-                    + w[w_pos + k * 4 + 3] as i32 * xj3;
+                acc[k] += i32::from(w[w_pos + k * 4]) * xj0
+                    + i32::from(w[w_pos + k * 4 + 1]) * xj1
+                    + i32::from(w[w_pos + k * 4 + 2]) * xj2
+                    + i32::from(w[w_pos + k * 4 + 3]) * xj3;
             }
             w_pos += 32;
         }
@@ -565,8 +582,11 @@ pub(crate) fn cgemv8x4_scalar_su(
 ///
 /// Upstream C: dnn/vec.h:sparse_cgemv8x4 (non-USE_SU_BIAS path)
 #[cfg_attr(
-    not(feature = "internals"),
-    allow(dead_code, reason = "used through `internals`")
+    all(
+        feature = "simd",
+        any(target_arch = "aarch64", target_arch = "x86", target_arch = "x86_64")
+    ),
+    allow(dead_code, reason = "the NEON and x86 kernels replace it")
 )]
 pub fn sparse_cgemv8x4_scalar(
     out: &mut [f32],
@@ -591,15 +611,15 @@ pub fn sparse_cgemv8x4_scalar(
         for _j in 0..colblocks {
             let pos = idx[idx_pos] as usize;
             idx_pos += 1;
-            let xj0 = x[pos] as i32;
-            let xj1 = x[pos + 1] as i32;
-            let xj2 = x[pos + 2] as i32;
-            let xj3 = x[pos + 3] as i32;
+            let xj0 = i32::from(x[pos]);
+            let xj1 = i32::from(x[pos + 1]);
+            let xj2 = i32::from(x[pos + 2]);
+            let xj3 = i32::from(x[pos + 3]);
             for k in 0..8 {
-                out[i + k] += (w[w_pos + k * 4] as i32 * xj0
-                    + w[w_pos + k * 4 + 1] as i32 * xj1
-                    + w[w_pos + k * 4 + 2] as i32 * xj2
-                    + w[w_pos + k * 4 + 3] as i32 * xj3) as f32;
+                out[i + k] += (i32::from(w[w_pos + k * 4]) * xj0
+                    + i32::from(w[w_pos + k * 4 + 1]) * xj1
+                    + i32::from(w[w_pos + k * 4 + 2]) * xj2
+                    + i32::from(w[w_pos + k * 4 + 3]) * xj3) as f32;
             }
             w_pos += 32;
         }
@@ -638,15 +658,15 @@ pub(crate) fn sparse_cgemv8x4_scalar_su(
         for _j in 0..colblocks {
             let pos = idx[idx_pos] as usize;
             idx_pos += 1;
-            let xj0 = x[pos] as i32;
-            let xj1 = x[pos + 1] as i32;
-            let xj2 = x[pos + 2] as i32;
-            let xj3 = x[pos + 3] as i32;
+            let xj0 = i32::from(x[pos]);
+            let xj1 = i32::from(x[pos + 1]);
+            let xj2 = i32::from(x[pos + 2]);
+            let xj3 = i32::from(x[pos + 3]);
             for k in 0..8 {
-                acc[k] += w[w_pos + k * 4] as i32 * xj0
-                    + w[w_pos + k * 4 + 1] as i32 * xj1
-                    + w[w_pos + k * 4 + 2] as i32 * xj2
-                    + w[w_pos + k * 4 + 3] as i32 * xj3;
+                acc[k] += i32::from(w[w_pos + k * 4]) * xj0
+                    + i32::from(w[w_pos + k * 4 + 1]) * xj1
+                    + i32::from(w[w_pos + k * 4 + 2]) * xj2
+                    + i32::from(w[w_pos + k * 4 + 3]) * xj3;
             }
             w_pos += 32;
         }
@@ -700,7 +720,7 @@ mod tests {
             let mut y_scalar = vec![0.0f32; n];
             vec_tanh_scalar(&mut y_scalar, &x);
             for i in 0..n {
-                let reference = (x[i] as f64).tanh() as f32;
+                let reference = f64::from(x[i]).tanh() as f32;
                 assert!(
                     (y_scalar[i] - reference).abs() < 1e-4,
                     "vec_tanh_scalar vs f64 tanh at [{}]: scalar={} ref={} (n={})",
@@ -724,7 +744,7 @@ mod tests {
             let mut y_dispatch = vec![0.0f32; n];
             vec_tanh(&mut y_dispatch, &x, arch);
             for i in 0..n {
-                let reference = (x[i] as f64).tanh() as f32;
+                let reference = f64::from(x[i]).tanh() as f32;
                 assert!(
                     (y_dispatch[i] - reference).abs() < 2e-3,
                     "vec_tanh dispatch vs f64 tanh at [{}]: dispatch={} ref={} (n={})",
@@ -745,7 +765,7 @@ mod tests {
             let mut y_scalar = vec![0.0f32; n];
             vec_sigmoid_scalar(&mut y_scalar, &x);
             for i in 0..n {
-                let reference = (1.0 / (1.0 + (-(x[i] as f64)).exp())) as f32;
+                let reference = (1.0 / (1.0 + (-f64::from(x[i])).exp())) as f32;
                 assert!(
                     (y_scalar[i] - reference).abs() < 1e-4,
                     "vec_sigmoid_scalar vs f64 sigmoid at [{}]: scalar={} ref={} (n={})",
@@ -768,7 +788,7 @@ mod tests {
             let mut y_dispatch = vec![0.0f32; n];
             vec_sigmoid(&mut y_dispatch, &x, arch);
             for i in 0..n {
-                let reference = (1.0 / (1.0 + (-(x[i] as f64)).exp())) as f32;
+                let reference = (1.0 / (1.0 + (-f64::from(x[i])).exp())) as f32;
                 assert!(
                     (y_dispatch[i] - reference).abs() < 2e-3,
                     "vec_sigmoid dispatch vs f64 sigmoid at [{}]: dispatch={} ref={} (n={})",
