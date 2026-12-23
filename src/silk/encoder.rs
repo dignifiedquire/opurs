@@ -12,23 +12,31 @@ use crate::{
     arch::Arch,
     celt::{float_cast::float2int16, range_coder::RangeCoder},
     silk::{
-        constants::{
-            CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
-            ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS,
-        },
+        constants::{ENCODER_NUM_CHANNELS, MAX_API_FS_KHZ, MAX_FRAME_LENGTH_MS},
         errors::ENC_INPUT_INVALID_NO_OF_SAMPLES,
         fixed_point::smlawb,
         float::encoder_state::{EncoderState, ShapeState},
-        indices::{LBRR_FLAGS_ICDF_PTR, SignalType},
+        indices::{CodingMode, FrameCopy, LBRR_FLAGS_ICDF_PTR, SignalType},
         nsq::NsqState,
         pulses::encode_pulses,
         stereo::{StereoEncoderState, encode_mid_only, encode_pred},
         tuning_parameters::{
             BITRESERVOIR_DECAY_TIME_MS, MAX_BANDWIDTH_SWITCH_DELAY_MS, SPEECH_ACTIVITY_DTX_THRES,
         },
+        vad::OpusActivity,
         variable_cutoff::{LowPassState, hp_variable_cutoff},
     },
 };
+
+/// Whether a call only fills the buffers of the encoder.
+///
+/// Upstream C: silk/enc_API.c:silk_Encode
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Prefill {
+    Off,
+    On,
+    KeepLowPass,
+}
 
 /// Upstream C: silk/float/structs_FLP.h:silk_encoder
 #[derive(Copy, Clone, Debug, Default)]
@@ -89,8 +97,8 @@ impl Encoder {
         n_samples_in: i32,
         mut ps_range_enc: Option<&mut RangeCoder<'_>>,
         n_bytes_out: &mut i32,
-        prefill_flag: i32,
-        activity: i32,
+        prefill: Prefill,
+        activity: OpusActivity,
     ) -> i32 {
         let mut n: i32;
         let mut _i: i32;
@@ -108,7 +116,7 @@ impl Encoder {
         let mut samples_in_off: usize = 0;
         let mut n_samples_in = n_samples_in;
 
-        debug_assert_eq!(ps_range_enc.is_none(), prefill_flag != 0);
+        debug_assert_eq!(ps_range_enc.is_none(), prefill != Prefill::Off);
         debug_assert!(
             enc_control.n_channels_api >= enc_control.n_channels_internal
                 && enc_control.n_channels_api >= self.n_channels_internal
@@ -162,7 +170,7 @@ impl Encoder {
             1
         };
         let mut curr_block: i32 = 0;
-        if prefill_flag != 0 {
+        if prefill != Prefill::Off {
             let mut save_lp = LowPassState {
                 in_lp_state: [0; 2],
                 transition_frame_no: 0,
@@ -172,7 +180,7 @@ impl Encoder {
             if n_blocks_of_10ms != 1 {
                 return ENC_INPUT_INVALID_NO_OF_SAMPLES;
             }
-            if prefill_flag == 2 {
+            if prefill == Prefill::KeepLowPass {
                 save_lp = self.channel_state[0].common.low_pass;
                 save_lp.saved_fs_khz = self.channel_state[0].common.fs_khz;
             }
@@ -180,7 +188,7 @@ impl Encoder {
             while n < enc_control.n_channels_internal {
                 let arch = self.channel_state[n as usize].common.arch;
                 self.channel_state[n as usize].reset(arch);
-                if prefill_flag == 2 {
+                if prefill == Prefill::KeepLowPass {
                     self.channel_state[n as usize].common.low_pass = save_lp;
                 }
                 n += 1;
@@ -419,14 +427,14 @@ impl Encoder {
                                     [(_i - 1) as usize]
                                     != 0
                             {
-                                CODE_CONDITIONALLY
+                                CodingMode::Conditionally
                             } else {
-                                CODE_INDEPENDENTLY
+                                CodingMode::Independently
                             };
                             self.channel_state[n as usize].common.encode_indices(
                                 ps_range_enc,
                                 _i,
-                                1,
+                                FrameCopy::Lbrr,
                                 cond_coding,
                             );
                             encode_pulses(
@@ -452,7 +460,7 @@ impl Encoder {
             }
             hp_variable_cutoff(&mut self.channel_state);
             n_bits = enc_control.bit_rate * enc_control.payload_size_ms / 1000;
-            if prefill_flag == 0 {
+            if prefill == Prefill::Off {
                 // self.n_bits_used_lbrr is an exponential moving average of the LBRR usage,
                 // except that for the first LBRR frame it does no averaging and for the first
                 // frame after LBRR, it goes back to zero immediately.
@@ -573,13 +581,13 @@ impl Encoder {
                     self.channel_state[n as usize]
                         .common
                         .control_snr(channel_rate_bps);
-                    let cond_coding_0: i32 =
+                    let cond_coding_0: CodingMode =
                         if self.channel_state[0].common.n_frames_encoded - n <= 0 {
-                            CODE_INDEPENDENTLY
+                            CodingMode::Independently
                         } else if n > 0 && self.prev_decode_only_middle != 0 {
-                            CODE_INDEPENDENTLY_NO_LTP_SCALING
+                            CodingMode::IndependentlyNoLtpScaling
                         } else {
-                            CODE_CONDITIONALLY
+                            CodingMode::Conditionally
                         };
                     let ps_range_enc = ps_range_enc.as_deref_mut();
                     self.channel_state[n as usize].encode_frame(
@@ -669,7 +677,7 @@ impl Encoder {
         } else {
             i32::from(self.stereo.smth_width_q14)
         };
-        if prefill_flag != 0 {
+        if prefill != Prefill::Off {
             enc_control.payload_size_ms = tmp_payload_size_ms;
             enc_control.complexity = tmp_complexity;
             n = 0;

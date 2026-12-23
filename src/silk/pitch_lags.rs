@@ -41,9 +41,6 @@ pub(crate) const PE_LTP_MEM_LENGTH_MS: i32 = 4 * PE_SUBFR_LENGTH_MS;
 pub(crate) const PE_MAX_LAG_MS: i32 = 18;
 pub(crate) const PE_MIN_LAG_MS: i32 = 2;
 pub(crate) const PE_NB_CBKS_STAGE2: i32 = 3;
-pub(crate) const PE_MIN_COMPLEX: i32 = 0;
-pub(crate) const PE_MID_COMPLEX: i32 = 1;
-pub(crate) const PE_MAX_COMPLEX: usize = 2;
 pub(crate) const PE_SHORTLAG_BIAS: f32 = 0.2f32;
 pub(crate) const PE_PREVLAG_BIAS: f32 = 0.2f32;
 pub(crate) const PE_FLATCONTOUR_BIAS: f32 = 0.05f32;
@@ -68,17 +65,33 @@ pub(crate) const CB_LAGS_STAGE3: [i8; PE_MAX_NB_SUBFR * PE_NB_CBKS_STAGE3_MAX] =
     2, 3, -2, 3, -2, -2, 4, 4, -3, 5, -3, -4, 6, -4, 6, 5, -5, 8, -6, -5, -7, 9,
 ];
 
-pub(crate) const LAG_RANGE_STAGE3: [[[i8; 2]; PE_MAX_NB_SUBFR]; PE_MAX_COMPLEX + 1] = [
+pub(crate) const LAG_RANGE_STAGE3: [[[i8; 2]; PE_MAX_NB_SUBFR]; PitchComplexity::COUNT] = [
     [[-5, 8], [-1, 6], [-1, 6], [-4, 10]],
     [[-6, 10], [-2, 6], [-1, 6], [-5, 10]],
     [[-9, 12], [-3, 7], [-2, 7], [-7, 13]],
 ];
 
-pub(crate) const NB_CBK_SEARCHS_STAGE3: [i8; PE_MAX_COMPLEX + 1] = [
+pub(crate) const NB_CBK_SEARCHS_STAGE3: [i8; PitchComplexity::COUNT] = [
     PE_NB_CBKS_STAGE3_MIN as i8,
     PE_NB_CBKS_STAGE3_MID as i8,
     PE_NB_CBKS_STAGE3_MAX as i8,
 ];
+
+/// Effort of the pitch search.
+///
+/// Upstream C: silk/pitch_est_defines.h:SILK_PE_MIN_COMPLEX
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum PitchComplexity {
+    #[default]
+    Min,
+    Mid,
+    Max,
+}
+
+impl PitchComplexity {
+    const COUNT: usize = Self::Max as usize + 1;
+}
 
 ///
 /// Pitch analyzer function

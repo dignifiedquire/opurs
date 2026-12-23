@@ -5,7 +5,10 @@
 use crate::{
     arch::Arch,
     celt::{math::maxabs16, pitch::inner_prod},
-    silk::constants::{MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX},
+    silk::{
+        constants::{MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX},
+        vad::OpusActivity,
+    },
 };
 
 pub(crate) const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
@@ -33,13 +36,13 @@ pub(crate) fn compute_frame_energy(pcm: &[f32], frame_size: i32, channels: i32, 
 
 /// Upstream C: src/opus_encoder.c:decide_dtx_mode
 pub(crate) fn decide_dtx_mode(
-    activity: i32,
+    activity: OpusActivity,
     nb_no_activity_ms_q1: &mut i32,
     frame_size_ms_q1: i32,
     in_dtx: &mut bool,
 ) -> i32 {
     let mut dtx_drop = 0;
-    if activity == 0 {
+    if activity == OpusActivity::Inactive {
         *nb_no_activity_ms_q1 += frame_size_ms_q1;
         if *nb_no_activity_ms_q1 > NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2 {
             if *nb_no_activity_ms_q1 <= (NB_SPEECH_FRAMES_BEFORE_DTX + MAX_CONSECUTIVE_DTX) * 20 * 2

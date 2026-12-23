@@ -16,7 +16,7 @@ use crate::silk::{
         math::{exp2, vector_energy},
         wrappers::quant_ltp_gains_f32,
     },
-    indices::SignalType,
+    indices::{CodingMode, SignalType},
 };
 
 impl EncoderState {
@@ -26,7 +26,7 @@ impl EncoderState {
         ps_enc_ctrl: &mut EncoderFrameParams,
         res_pitch: &[f32],
         x: &[f32],
-        cond_coding: i32,
+        cond_coding: CodingMode,
     ) {
         let mut _i: i32;
         let mut xxltp: [f32; MAX_NB_SUBFR * LTP_ORDER * LTP_ORDER] = [0.; 100];

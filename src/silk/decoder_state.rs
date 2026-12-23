@@ -7,9 +7,9 @@
 //! Upstream C: `silk/decode_core.c`
 
 #[cfg(feature = "osce")]
-use crate::dnn::osce::OSCE_DEFAULT_METHOD;
-#[cfg(feature = "osce")]
 use crate::dnn::osce::OsceBweState;
+#[cfg(feature = "osce")]
+use crate::dnn::osce::OsceMethod;
 #[cfg(feature = "osce")]
 use crate::dnn::osce::OsceModel;
 #[cfg(feature = "osce")]
@@ -22,19 +22,18 @@ use crate::{
     silk::{
         cng::ComfortNoiseState,
         constants::{
-            BWE_AFTER_LOSS_Q16, CODE_CONDITIONALLY, LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER,
-            MAX_NB_SUBFR, MAX_SUB_FRAME_LENGTH, MIN_LPC_ORDER, QUANT_LEVEL_ADJUST_Q10,
-            SHELL_CODEC_FRAME_LENGTH,
+            BWE_AFTER_LOSS_Q16, LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_NB_SUBFR,
+            MAX_SUB_FRAME_LENGTH, MIN_LPC_ORDER, QUANT_LEVEL_ADJUST_Q10, SHELL_CODEC_FRAME_LENGTH,
         },
-        decoder::{FLAG_DECODE_LBRR, FLAG_DECODE_NORMAL},
+        decoder::DecodeMode,
         fixed_point::{
             div32_varq, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
             smulbb, smulwb, smulww,
         },
         gains::dequantize_gains,
         indices::{
-            LTP_SCALES_TABLE_Q14, SideInfoIndices, SignalType, UNIFORM4_ICDF, UNIFORM6_ICDF,
-            UNIFORM8_ICDF,
+            CodingMode, FrameCopy, LTP_SCALES_TABLE_Q14, SideInfoIndices, SignalType,
+            UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF,
         },
         lpc::{bwexpander, lpc_analysis_filter},
         ltp::LTP_VQ_PTRS_Q7,
@@ -141,7 +140,7 @@ impl DecoderState {
         self.plc = ConcealmentState::default();
         #[cfg(feature = "osce")]
         {
-            self.osce.reset(OSCE_DEFAULT_METHOD);
+            self.osce.reset(OsceMethod::DEFAULT);
         }
 
         self.reset_comfort_noise();
@@ -276,8 +275,8 @@ impl DecoderState {
         &mut self,
         ps_range_dec: &mut RangeCoder<'_>,
         p_out: &mut [i16],
-        lost_flag: i32,
-        cond_coding: i32,
+        mode: DecodeMode,
+        cond_coding: CodingMode,
         #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
         #[cfg(feature = "osce")] osce_model: &OsceModel,
         #[cfg(feature = "osce")] osce_scratch: &mut [f32],
@@ -294,8 +293,8 @@ impl DecoderState {
         debug_assert!(l > 0 && l <= 5 * 4 * 16);
         debug_assert!(p_out.len() >= l as usize);
         let p_out_slice = &mut p_out[..l as usize];
-        if lost_flag == FLAG_DECODE_NORMAL
-            || lost_flag == FLAG_DECODE_LBRR && self.lbrr_flags[self.n_frames_decoded as usize] == 1
+        if mode == DecodeMode::Normal
+            || mode == DecodeMode::Lbrr && self.lbrr_flags[self.n_frames_decoded as usize] == 1
         {
             #[cfg(feature = "osce")]
             let ec_start = ps_range_dec.tell();
@@ -304,7 +303,12 @@ impl DecoderState {
             // these samples are not _really_ part of the frame
             let padded_frame_length = (l as usize).next_multiple_of(SHELL_CODEC_FRAME_LENGTH);
             let mut pulses = [0i16; MAX_FRAME_LENGTH];
-            self.decode_indices(ps_range_dec, self.n_frames_decoded, lost_flag, cond_coding);
+            let copy = if mode == DecodeMode::Lbrr {
+                FrameCopy::Lbrr
+            } else {
+                FrameCopy::Primary
+            };
+            self.decode_indices(ps_range_dec, self.n_frames_decoded, copy, cond_coding);
             decode_pulses(
                 ps_range_dec,
                 &mut pulses[..padded_frame_length],
@@ -392,7 +396,7 @@ impl DecoderState {
     /// ```
     /// Upstream C: silk/decode_parameters.c:silk_decode_parameters
     #[inline]
-    fn decode_parameters(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, cond_coding: i32) {
+    fn decode_parameters(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, cond_coding: CodingMode) {
         let [pred_coef_q12_0, pred_coef_q12_1] = &mut ps_dec_ctrl.pred_coef_q12;
         let pred_coef_q12_0 = &mut pred_coef_q12_0[..self.lpc_order];
         let pred_coef_q12_1 = &mut pred_coef_q12_1[..self.lpc_order];
@@ -413,7 +417,7 @@ impl DecoderState {
             gains_q16,
             gains_indices,
             &mut self.last_gain_index,
-            cond_coding == CODE_CONDITIONALLY,
+            cond_coding,
         );
 
         /****************/

@@ -5,13 +5,12 @@
 use crate::{
     celt::math::sqrt,
     silk::{
-        constants::CODE_CONDITIONALLY,
         float::{
             encoder_state::{EncoderFrameParams, EncoderState},
             math::sigmoid,
         },
         gains::quantize_gains,
-        indices::{QuantOffsetType, SignalType},
+        indices::{CodingMode, QuantOffsetType, SignalType},
         tuning_parameters::{
             LAMBDA_CODING_QUALITY, LAMBDA_DELAYED_DECISIONS, LAMBDA_INPUT_QUALITY, LAMBDA_OFFSET,
             LAMBDA_QUANT_OFFSET, LAMBDA_SPEECH_ACT,
@@ -21,7 +20,11 @@ use crate::{
 
 impl EncoderState {
     /// Upstream C: silk/float/process_gains_FLP.c:silk_process_gains_FLP
-    pub(crate) fn process_gains(&mut self, ps_enc_ctrl: &mut EncoderFrameParams, cond_coding: i32) {
+    pub(crate) fn process_gains(
+        &mut self,
+        ps_enc_ctrl: &mut EncoderFrameParams,
+        cond_coding: CodingMode,
+    ) {
         let mut k: i32;
         let mut p_gains_q16: [i32; 4] = [0; 4];
         let s: f32;
@@ -59,7 +62,7 @@ impl EncoderState {
             &mut self.common.indices.gains_indices[..nb],
             &mut p_gains_q16[..nb],
             &mut self.shape.last_gain_index,
-            cond_coding == CODE_CONDITIONALLY,
+            cond_coding,
         );
         k = 0;
         while k < self.common.nb_subfr as i32 {

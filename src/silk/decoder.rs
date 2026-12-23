@@ -3,7 +3,7 @@
 //! Upstream C: `silk/dec_API.c`
 
 #[cfg(feature = "osce")]
-use crate::dnn::osce::OsceModel;
+use crate::dnn::osce::{OsceMethod, OsceMode, OsceModel};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 use crate::{
@@ -11,20 +11,25 @@ use crate::{
     celt::range_coder::RangeCoder,
     silk::{
         constants::{
-            CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
             MAX_API_FS_KHZ, MAX_FRAME_LENGTH, MAX_FRAME_LENGTH_MS, SHELL_CODEC_FRAME_LENGTH,
         },
         decoder_state::DecoderState,
         errors::{DEC_INVALID_FRAME_SIZE, DEC_INVALID_SAMPLING_FREQUENCY, NO_ERROR},
-        indices::{LBRR_FLAGS_ICDF_PTR, SignalType},
+        indices::{CodingMode, FrameCopy, LBRR_FLAGS_ICDF_PTR, SignalType},
         pulses::decode_pulses,
         stereo::{StereoDecoderState, decode_mid_only, decode_pred},
     },
 };
 
-pub(crate) const FLAG_DECODE_NORMAL: i32 = 0;
-pub(crate) const FLAG_DECODE_LBRR: i32 = 2;
-const FLAG_PACKET_LOST: i32 = 1;
+/// What the decoder has of a frame.
+///
+/// Upstream C: silk/control.h:FLAG_DECODE_NORMAL
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum DecodeMode {
+    Normal,
+    PacketLost,
+    Lbrr,
+}
 
 /// Upstream C: silk/control.h:silk_DecControlStruct
 #[derive(Copy, Clone, Debug)]
@@ -38,18 +43,18 @@ pub(crate) struct DecoderControl {
     pub prev_pitch_lag: i32,
     /// Whether Deep PLC is enabled (complexity >= 5)
     pub enable_deep_plc: bool,
-    /// OSCE enhancement method (0=none, 1=LACE, 2=NoLACE)
+    /// OSCE enhancement method
     #[cfg(feature = "osce")]
-    pub osce_method: i32,
+    pub osce_method: OsceMethod,
     /// Whether OSCE bandwidth extension is enabled
     #[cfg(feature = "osce")]
     pub enable_osce_bwe: bool,
     /// Current extended mode (from packet extensions)
     #[cfg(feature = "osce")]
-    pub osce_extended_mode: i32,
+    pub osce_extended_mode: Option<OsceMode>,
     /// Previous extended mode
     #[cfg(feature = "osce")]
-    pub prev_osce_extended_mode: i32,
+    pub prev_osce_extended_mode: Option<OsceMode>,
 }
 
 /// Upstream C: silk/dec_API.c:silk_decoder
@@ -107,7 +112,7 @@ impl Decoder {
     pub(crate) fn decode(
         &mut self,
         dec_control: &mut DecoderControl,
-        lost_flag: i32,
+        mode: DecodeMode,
         new_packet_flag: i32,
         ps_range_dec: &mut RangeCoder<'_>,
         samples_out: &mut [f32],
@@ -126,8 +131,8 @@ impl Decoder {
         // Enhancement and bandwidth extension get their scratch the first time they are enabled.
         #[cfg(feature = "osce")]
         {
-            use crate::dnn::osce::{OSCE_BWE_SCRATCH_SIZE, OSCE_METHOD_NONE, OSCE_SCRATCH_SIZE};
-            if dec_control.osce_method != OSCE_METHOD_NONE && ps_dec.osce_scratch.is_empty() {
+            use crate::dnn::osce::{OSCE_BWE_SCRATCH_SIZE, OSCE_SCRATCH_SIZE, OsceMethod};
+            if dec_control.osce_method != OsceMethod::None && ps_dec.osce_scratch.is_empty() {
                 ps_dec.osce_scratch = vec![0.0; OSCE_SCRATCH_SIZE];
             }
             if dec_control.enable_osce_bwe && ps_dec.osce_bwe_scratch.is_empty() {
@@ -193,7 +198,7 @@ impl Decoder {
             ret = DEC_INVALID_SAMPLING_FREQUENCY;
             return ret;
         }
-        if lost_flag != FLAG_PACKET_LOST && (channel_state[0]).n_frames_decoded == 0 {
+        if mode != DecodeMode::PacketLost && (channel_state[0]).n_frames_decoded == 0 {
             n = 0;
             while n < dec_control.n_channels_internal {
                 _i = 0;
@@ -227,7 +232,7 @@ impl Decoder {
                 }
                 n += 1;
             }
-            if lost_flag == FLAG_DECODE_NORMAL {
+            if mode == DecodeMode::Normal {
                 _i = 0;
                 while _i < channel_state[0].n_frames_per_packet {
                     n = 0;
@@ -240,17 +245,17 @@ impl Decoder {
                                     decode_mid_only(ps_range_dec, &mut decode_only_middle);
                                 }
                             }
-                            let cond_coding: i32 = if _i > 0
+                            let cond_coding: CodingMode = if _i > 0
                                 && channel_state[n as usize].lbrr_flags[(_i - 1) as usize] != 0
                             {
-                                CODE_CONDITIONALLY
+                                CodingMode::Conditionally
                             } else {
-                                CODE_INDEPENDENTLY
+                                CodingMode::Independently
                             };
                             channel_state[n as usize].decode_indices(
                                 ps_range_dec,
                                 _i,
-                                1,
+                                FrameCopy::Lbrr,
                                 cond_coding,
                             );
 
@@ -276,14 +281,14 @@ impl Decoder {
             }
         }
         if dec_control.n_channels_internal == 2 {
-            if lost_flag == FLAG_DECODE_NORMAL
-                || lost_flag == FLAG_DECODE_LBRR
+            if mode == DecodeMode::Normal
+                || mode == DecodeMode::Lbrr
                     && channel_state[0].lbrr_flags[channel_state[0].n_frames_decoded as usize] == 1
             {
                 decode_pred(ps_range_dec, &mut ms_pred_q13);
-                if lost_flag == FLAG_DECODE_NORMAL
+                if mode == DecodeMode::Normal
                     && channel_state[1].vad_flags[channel_state[0].n_frames_decoded as usize] == 0
-                    || lost_flag == FLAG_DECODE_LBRR
+                    || mode == DecodeMode::Lbrr
                         && channel_state[1].lbrr_flags[channel_state[0].n_frames_decoded as usize]
                             == 0
                 {
@@ -325,13 +330,13 @@ impl Decoder {
         let ch0_off: usize = 0;
         let ch1_off: usize = ch_buf_len;
 
-        let has_side: i32 = if lost_flag == FLAG_DECODE_NORMAL {
+        let has_side: i32 = if mode == DecodeMode::Normal {
             i32::from(!decode_only_middle)
         } else {
             i32::from(
                 !ps_dec.prev_decode_only_middle
                     || dec_control.n_channels_internal == 2
-                        && lost_flag == FLAG_DECODE_LBRR
+                        && mode == DecodeMode::Lbrr
                         && channel_state[1].lbrr_flags[channel_state[1].n_frames_decoded as usize]
                             == 1,
             )
@@ -341,18 +346,18 @@ impl Decoder {
         while n < dec_control.n_channels_internal {
             if n == 0 || has_side != 0 {
                 let frame_index: i32 = channel_state[0].n_frames_decoded - n;
-                let cond_coding_0: i32 = if frame_index <= 0 {
-                    CODE_INDEPENDENTLY
-                } else if lost_flag == FLAG_DECODE_LBRR {
+                let cond_coding_0: CodingMode = if frame_index <= 0 {
+                    CodingMode::Independently
+                } else if mode == DecodeMode::Lbrr {
                     if channel_state[n as usize].lbrr_flags[(frame_index - 1) as usize] != 0 {
-                        CODE_CONDITIONALLY
+                        CodingMode::Conditionally
                     } else {
-                        CODE_INDEPENDENTLY
+                        CodingMode::Independently
                     }
                 } else if n > 0 && ps_dec.prev_decode_only_middle {
-                    CODE_INDEPENDENTLY_NO_LTP_SCALING
+                    CodingMode::IndependentlyNoLtpScaling
                 } else {
-                    CODE_CONDITIONALLY
+                    CodingMode::Conditionally
                 };
                 let ch_off = if n == 0 { ch0_off } else { ch1_off };
                 let out_slice = &mut samples_out1_tmp_storage[ch_off + 2..ch_off + 2 + frame_len];
@@ -374,7 +379,7 @@ impl Decoder {
                 n_samples_out_dec = channel_state[n as usize].decode_frame(
                     ps_range_dec,
                     out_slice,
-                    lost_flag,
+                    mode,
                     cond_coding_0,
                     #[cfg(feature = "deep-plc")]
                     lpcnet_ch,
@@ -438,13 +443,10 @@ impl Decoder {
 
             #[cfg(feature = "osce")]
             {
-                use crate::dnn::osce::{
-                    OSCE_MODE_HYBRID, OSCE_MODE_SILK_BBWE, OSCE_MODE_SILK_ONLY,
-                    features::cross_fade_10ms_i16,
-                };
+                use crate::dnn::osce::{OsceMode, features::cross_fade_10ms_i16};
 
-                if dec_control.osce_extended_mode == OSCE_MODE_SILK_BBWE {
-                    if dec_control.prev_osce_extended_mode != OSCE_MODE_SILK_BBWE {
+                if dec_control.osce_extended_mode == Some(OsceMode::SilkBbwe) {
+                    if dec_control.prev_osce_extended_mode != Some(OsceMode::SilkBbwe) {
                         channel_state[n as usize].osce_bwe.reset();
                     }
 
@@ -457,8 +459,8 @@ impl Decoder {
                         arch,
                     );
 
-                    if dec_control.prev_osce_extended_mode == OSCE_MODE_SILK_ONLY
-                        || dec_control.prev_osce_extended_mode == OSCE_MODE_HYBRID
+                    if dec_control.prev_osce_extended_mode == Some(OsceMode::SilkOnly)
+                        || dec_control.prev_osce_extended_mode == Some(OsceMode::Hybrid)
                     {
                         // Cross-fade with upsampled signal
                         channel_state[n as usize]
@@ -470,7 +472,7 @@ impl Decoder {
                     channel_state[n as usize]
                         .resampler_state
                         .resample(resample_out, resample_input);
-                    if dec_control.prev_osce_extended_mode == OSCE_MODE_SILK_BBWE
+                    if dec_control.prev_osce_extended_mode == Some(OsceMode::SilkBbwe)
                         && dec_control.internal_sample_rate == 16000
                     {
                         // Fade out: run BWE into temp buffer and crossfade
@@ -543,7 +545,7 @@ impl Decoder {
             dec_control.prev_pitch_lag = 0;
         }
 
-        if lost_flag == FLAG_PACKET_LOST {
+        if mode == DecodeMode::PacketLost {
             _i = 0;
             while _i < ps_dec.n_channels_internal {
                 ps_dec.channel_state[_i as usize].last_gain_index = 10;
@@ -571,13 +573,13 @@ mod tests {
             prev_pitch_lag: 0,
             enable_deep_plc: false,
             #[cfg(feature = "osce")]
-            osce_method: 0,
+            osce_method: OsceMethod::None,
             #[cfg(feature = "osce")]
             enable_osce_bwe: false,
             #[cfg(feature = "osce")]
-            osce_extended_mode: 0,
+            osce_extended_mode: None,
             #[cfg(feature = "osce")]
-            prev_osce_extended_mode: 0,
+            prev_osce_extended_mode: None,
         }
     }
 
@@ -589,7 +591,7 @@ mod tests {
         {
             dec.decode(
                 ctrl,
-                FLAG_PACKET_LOST,
+                DecodeMode::PacketLost,
                 1,
                 &mut range_dec,
                 out,
@@ -602,7 +604,7 @@ mod tests {
         {
             dec.decode(
                 ctrl,
-                FLAG_PACKET_LOST,
+                DecodeMode::PacketLost,
                 1,
                 &mut range_dec,
                 out,

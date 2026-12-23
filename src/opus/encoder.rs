@@ -53,11 +53,12 @@ use crate::{
     },
     silk,
     silk::{
-        constants::{DTX_ACTIVITY_THRESHOLD, VAD_NO_DECISION},
-        encoder::EncoderControl,
+        constants::DTX_ACTIVITY_THRESHOLD,
+        encoder::{EncoderControl, Prefill},
         fixed_point::{lin2log, log2lin},
         indices::SignalType,
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
+        vad::OpusActivity,
     },
 };
 
@@ -685,7 +686,7 @@ impl Encoder {
         float_api: i32,
     ) -> Result<i32, Error> {
         let mut i: i32;
-        let mut prefill: i32 = 0;
+        let mut prefill = Prefill::Off;
         let mut redundancy: i32 = 0;
         let mut celt_to_silk: i32 = 0;
         let mut to_celt: i32 = 0;
@@ -977,7 +978,7 @@ impl Encoder {
         );
         if self.mode != Mode::CeltOnly && self.prev_mode == Some(Mode::CeltOnly) {
             init_silk_after_celt(self);
-            prefill = 1;
+            prefill = Prefill::On;
         }
         if self.mode == Mode::CeltOnly || self.first || self.silk_mode.allow_bandwidth_switch != 0 {
             let voice_bandwidth_thresholds: &[i32];
@@ -1306,7 +1307,7 @@ impl Encoder {
         is_silence: i32,
         mut redundancy: i32,
         mut celt_to_silk: i32,
-        mut prefill: i32,
+        mut prefill: Prefill,
         equiv_rate: i32,
         to_celt: i32,
     ) -> Result<i32, Error> {
@@ -1334,28 +1335,32 @@ impl Encoder {
         };
         let total_buffer: i32 = delay_compensation;
         let frame_rate: i32 = self.fs / frame_size;
-        let mut activity: i32 = VAD_NO_DECISION;
+        let mut activity = OpusActivity::Undecided;
         if is_silence != 0 {
-            activity = i32::from(is_silence == 0);
+            activity = OpusActivity::from(is_silence == 0);
         } else if analysis_info.valid != 0 {
-            activity = i32::from(analysis_info.activity_probability >= DTX_ACTIVITY_THRESHOLD);
-            if activity == 0 {
+            activity =
+                OpusActivity::from(analysis_info.activity_probability >= DTX_ACTIVITY_THRESHOLD);
+            if activity == OpusActivity::Inactive {
                 let noise_energy =
                     compute_frame_energy(pcm, frame_size, self.channels as i32, self.arch);
-                activity = i32::from(self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * noise_energy);
+                activity = OpusActivity::from(
+                    self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * noise_energy,
+                );
             }
         } else if self.mode == Mode::CeltOnly {
             let noise_energy =
                 compute_frame_energy(pcm, frame_size, self.channels as i32, self.arch);
             // Boosting peak energy a bit because we didn't just average the active frames.
-            activity =
-                i32::from(self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * 0.5 * noise_energy);
+            activity = OpusActivity::from(
+                self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * 0.5 * noise_energy,
+            );
         }
         if self.silk_bw_switch {
             redundancy = 1;
             celt_to_silk = 1;
             self.silk_bw_switch = false;
-            prefill = 2;
+            prefill = Prefill::KeepLowPass;
         }
         if self.mode == Mode::CeltOnly {
             redundancy = 0;
@@ -1627,7 +1632,7 @@ impl Encoder {
                 );
                 self.silk_mode.max_bits = bitrate_to_bits(max_bit_rate, self.fs, frame_size);
             }
-            if prefill != 0 && self.application != Application::RestrictedSilk {
+            if prefill != Prefill::Off && self.application != Application::RestrictedSilk {
                 let mut zero: i32 = 0;
                 let prefill_offset: i32 = self.channels as i32
                     * (self.encoder_buffer - self.delay_compensation - self.fs / 400);
@@ -1662,7 +1667,7 @@ impl Encoder {
                 frame_size,
                 Some(&mut enc),
                 &mut n_bytes,
-                0,
+                Prefill::Off,
                 activity,
             );
             if ret != 0 {
@@ -1682,8 +1687,9 @@ impl Encoder {
             self.silk_mode.opus_can_switch =
                 i32::from(self.silk_mode.switch_ready != 0 && !self.nonfinal_frame);
 
-            if activity == VAD_NO_DECISION {
-                activity = i32::from(self.silk_mode.signal_type != SignalType::NoVoiceActivity);
+            if activity == OpusActivity::Undecided {
+                activity =
+                    OpusActivity::from(self.silk_mode.signal_type != SignalType::NoVoiceActivity);
                 #[cfg(feature = "dred")]
                 for i in 0..(frame_size * 400 / self.fs) as usize {
                     self.activity_mem[i] = activity as u8;

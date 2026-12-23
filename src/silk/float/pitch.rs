@@ -15,16 +15,16 @@ use crate::{
                 autocorrelation, float2short_array, inner_product, log2, short2float_array,
                 vector_energy,
             },
-            noise_shaping::apply_sine_window,
+            noise_shaping::{Slope, apply_sine_window},
         },
         indices::SignalType,
         pitch_lags::{
             CB_LAGS_STAGE2, CB_LAGS_STAGE2_10_MS, CB_LAGS_STAGE3, CB_LAGS_STAGE3_10_MS,
             LAG_RANGE_STAGE3, LAG_RANGE_STAGE3_10_MS, NB_CBK_SEARCHS_STAGE3, PE_FLATCONTOUR_BIAS,
-            PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR, PE_MIN_COMPLEX, PE_MIN_LAG_MS,
-            PE_NB_CBKS_STAGE2, PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT,
-            PE_NB_CBKS_STAGE3_10MS, PE_NB_CBKS_STAGE3_MAX, PE_NB_STAGE3_LAGS, PE_PREVLAG_BIAS,
-            PE_SHORTLAG_BIAS, PE_SUBFR_LENGTH_MS,
+            PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR, PE_MIN_LAG_MS, PE_NB_CBKS_STAGE2,
+            PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT, PE_NB_CBKS_STAGE3_10MS,
+            PE_NB_CBKS_STAGE3_MAX, PE_NB_STAGE3_LAGS, PE_PREVLAG_BIAS, PE_SHORTLAG_BIAS,
+            PE_SUBFR_LENGTH_MS, PitchComplexity,
         },
         resampler::{resampler_down2, resampler_down2_3},
         tuning_parameters::{FIND_PITCH_BANDWIDTH_EXPANSION, FIND_PITCH_WHITE_NOISE_FRACTION},
@@ -43,7 +43,7 @@ fn pitch_analysis_core(
     search_thres1: f32,
     search_thres2: f32,
     fs_khz: i32,
-    complexity: i32,
+    complexity: PitchComplexity,
     nb_subfr: i32,
     arch: Arch,
 ) -> i32 {
@@ -89,8 +89,6 @@ fn pitch_analysis_core(
     let mut nb_cbk_search: i32;
     let lag_cb: &[i8];
     debug_assert!(fs_khz == 8 || fs_khz == 12 || fs_khz == 16);
-    debug_assert!(complexity >= 0);
-    debug_assert!(complexity <= 2);
     let frame_length: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * fs_khz;
     let frame_length_4khz: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * 4;
     let frame_length_8khz: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * 8;
@@ -202,7 +200,7 @@ fn pitch_analysis_core(
         c[0_usize][_i as usize] -= c[0_usize][_i as usize] * _i as f32 / 4096.0f32;
         _i -= 1;
     }
-    length_d_srch = 4 + 2 * complexity;
+    length_d_srch = 4 + 2 * complexity as i32;
     debug_assert!(3 * length_d_srch <= 24);
     insertion_sort_decreasing(
         &mut c[0][min_lag_4khz as usize..],
@@ -318,7 +316,7 @@ fn pitch_analysis_core(
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         cbk_size = PE_NB_CBKS_STAGE2_EXT as i32;
         lag_cb = &CB_LAGS_STAGE2;
-        if fs_khz == 8 && complexity > PE_MIN_COMPLEX {
+        if fs_khz == 8 && complexity != PitchComplexity::Min {
             nb_cbk_search = PE_NB_CBKS_STAGE2_EXT as i32;
         } else {
             nb_cbk_search = PE_NB_CBKS_STAGE2;
@@ -523,7 +521,7 @@ fn calc_corr_st3(
     start_lag: i32,
     sf_length: i32,
     nb_subfr: i32,
-    complexity: i32,
+    complexity: PitchComplexity,
     _arch: Arch,
 ) {
     let mut _i: i32;
@@ -540,8 +538,6 @@ fn calc_corr_st3(
     let mut xcorr: [f32; 22] = [0.; 22];
     let lag_range: &[[i8; 2]];
     let lag_cb: &[i8];
-    debug_assert!(complexity >= 0);
-    debug_assert!(complexity <= 2);
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         lag_range = &LAG_RANGE_STAGE3[complexity as usize];
         lag_cb = &CB_LAGS_STAGE3;
@@ -601,7 +597,7 @@ fn calc_energy_st3(
     start_lag: i32,
     sf_length: i32,
     nb_subfr: i32,
-    complexity: i32,
+    complexity: PitchComplexity,
 ) {
     let mut energy: f64;
     let mut k: i32;
@@ -616,8 +612,6 @@ fn calc_energy_st3(
     let mut scratch_mem: [f32; 22] = [0.; 22];
     let lag_range: &[[i8; 2]];
     let lag_cb: &[i8];
-    debug_assert!(complexity >= 0);
-    debug_assert!(complexity <= 2);
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         lag_range = &LAG_RANGE_STAGE3[complexity as usize];
         lag_cb = &CB_LAGS_STAGE3;
@@ -695,7 +689,7 @@ impl EncoderState {
         apply_sine_window(
             &mut wsig[..la],
             &x_buf[x_buf_off..x_buf_off + la],
-            1,
+            Slope::Rising,
             la as i32,
         );
         // Copy flat middle section
@@ -706,7 +700,7 @@ impl EncoderState {
         apply_sine_window(
             &mut wsig[shift..shift + la],
             &x_buf[x_buf_off + shift..x_buf_off + shift + la],
-            2,
+            Slope::Falling,
             la as i32,
         );
         autocorrelation(

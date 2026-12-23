@@ -6,17 +6,18 @@ use crate::{
     celt::range_coder::{RangeCoder, RangeCoderSnapshot},
     silk::{
         constants::{
-            CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
-            NB_SPEECH_FRAMES_BEFORE_DTX, VAD_NO_ACTIVITY,
+            LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
+            NB_SPEECH_FRAMES_BEFORE_DTX,
         },
         encoder_state::CommonEncoderState,
         fixed_point::smulwb,
         float::math::short2float_array,
         gains::{dequantize_gains, gain_indices_id, quantize_gains},
-        indices::{QuantOffsetType, SignalType},
+        indices::{CodingMode, FrameCopy, QuantOffsetType, SignalType},
         nsq::NsqState,
         pulses::encode_pulses,
         tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES},
+        vad::OpusActivity,
     },
 };
 
@@ -33,13 +34,15 @@ pub(crate) struct EncoderState {
 
 impl EncoderState {
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
-    pub(crate) fn detect_voice_activity(&mut self, activity: i32) {
+    pub(crate) fn detect_voice_activity(&mut self, activity: OpusActivity) {
         let activity_threshold: i32 =
             (f64::from(SPEECH_ACTIVITY_DTX_THRES * ((1) << 8) as f32) + 0.5f64) as i32;
         let mut vad_input = [0i16; 321];
         vad_input.copy_from_slice(&self.common.input_buf[1..]);
         self.common.estimate_speech_activity(&vad_input);
-        if activity == VAD_NO_ACTIVITY && self.common.speech_activity_q8 >= activity_threshold {
+        if activity == OpusActivity::Inactive
+            && self.common.speech_activity_q8 >= activity_threshold
+        {
             self.common.speech_activity_q8 = activity_threshold - 1;
         }
         if self.common.speech_activity_q8 < activity_threshold {
@@ -67,7 +70,7 @@ impl EncoderState {
         &mut self,
         pn_bytes_out: &mut i32,
         mut ps_range_enc: Option<&mut RangeCoder<'_>>,
-        cond_coding: i32,
+        cond_coding: CodingMode,
         max_bits: i32,
         use_cbr: i32,
     ) {
@@ -242,8 +245,12 @@ impl EncoderState {
                     }
                     {
                         let n_frames_encoded = self.common.n_frames_encoded;
-                        self.common
-                            .encode_indices(ps_range_enc, n_frames_encoded, 0, cond_coding);
+                        self.common.encode_indices(
+                            ps_range_enc,
+                            n_frames_encoded,
+                            FrameCopy::Primary,
+                            cond_coding,
+                        );
                     }
                     encode_pulses(
                         ps_range_enc,
@@ -261,7 +268,7 @@ impl EncoderState {
                             self.common.indices.gains_indices[_i as usize] = 4;
                             _i += 1;
                         }
-                        if cond_coding != CODE_CONDITIONALLY {
+                        if cond_coding != CodingMode::Conditionally {
                             self.common.indices.gains_indices[0_usize] =
                                 s_enc_ctrl.last_gain_index_prev;
                         }
@@ -277,7 +284,7 @@ impl EncoderState {
                             self.common.encode_indices(
                                 ps_range_enc,
                                 n_frames_encoded,
-                                0,
+                                FrameCopy::Primary,
                                 cond_coding,
                             );
                         }
@@ -426,7 +433,7 @@ impl EncoderState {
                         &mut (&mut self.common.indices.gains_indices)[..self.common.nb_subfr],
                         &mut p_gains_q16[..self.common.nb_subfr],
                         &mut self.shape.last_gain_index,
-                        cond_coding == CODE_CONDITIONALLY,
+                        cond_coding,
                     );
                     gains_id = gain_indices_id(
                         &(&self.common.indices.gains_indices)[..self.common.nb_subfr],
@@ -462,7 +469,7 @@ impl EncoderState {
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
         x_frame_off: usize,
-        cond_coding: i32,
+        cond_coding: CodingMode,
     ) {
         let mut k: i32;
         let mut gains_q16: [i32; 4] = [0; 4];
@@ -492,7 +499,7 @@ impl EncoderState {
                 &mut gains_q16[..nb_subfr],
                 &ps_indices_lbrr.gains_indices[..nb_subfr],
                 &mut self.common.lbrr_prev_last_gain_index,
-                cond_coding == CODE_CONDITIONALLY,
+                cond_coding,
             );
             k = 0;
             while k < nb_subfr as i32 {

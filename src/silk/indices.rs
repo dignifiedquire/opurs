@@ -8,8 +8,8 @@ use crate::{
     celt::range_coder::RangeCoder,
     silk::{
         constants::{
-            CODE_CONDITIONALLY, CODE_INDEPENDENTLY, MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE,
-            OFFSET_UVH_Q10, OFFSET_UVL_Q10, OFFSET_VH_Q10, OFFSET_VL_Q10,
+            MAX_NB_SUBFR, NLSF_QUANT_MAX_AMPLITUDE, OFFSET_UVH_Q10, OFFSET_UVL_Q10, OFFSET_VH_Q10,
+            OFFSET_VL_Q10,
         },
         decoder_state::DecoderState,
         encoder_state::CommonEncoderState,
@@ -64,6 +64,23 @@ pub enum QuantOffsetType {
     High,
 }
 
+/// Type of conditional coding of a frame.
+///
+/// Upstream C: silk/define.h:CODE_INDEPENDENTLY
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum CodingMode {
+    Independently,
+    IndependentlyNoLtpScaling,
+    Conditionally,
+}
+
+/// Which copy of a frame the side information belongs to.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum FrameCopy {
+    Primary,
+    Lbrr,
+}
+
 /// Upstream C: silk/structs.h:SideInfoIndices
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
@@ -98,8 +115,8 @@ impl CommonEncoderState {
         &mut self,
         ps_range_enc: &mut RangeCoder<'_>,
         frame_index: i32,
-        encode_lbrr: i32,
-        cond_coding: i32,
+        copy: FrameCopy,
+        cond_coding: CodingMode,
     ) {
         let mut _i: i32;
         let mut k: i32;
@@ -108,7 +125,7 @@ impl CommonEncoderState {
         let mut delta_lag_index: i32;
         let mut ec_ix: [i16; 16] = [0; 16];
         let mut pred_q8: [u8; 16] = [0; 16];
-        let ps_indices: SideInfoIndices = if encode_lbrr != 0 {
+        let ps_indices: SideInfoIndices = if copy == FrameCopy::Lbrr {
             self.indices_lbrr[frame_index as usize]
         } else {
             self.indices
@@ -116,13 +133,13 @@ impl CommonEncoderState {
         let type_offset: i32 =
             2 * ps_indices.signal_type as i32 + ps_indices.quant_offset_type as i32;
         debug_assert!((0..6).contains(&type_offset));
-        debug_assert!(encode_lbrr == 0 || type_offset >= 2);
-        if encode_lbrr != 0 || type_offset >= 2 {
+        debug_assert!(copy == FrameCopy::Primary || type_offset >= 2);
+        if copy == FrameCopy::Lbrr || type_offset >= 2 {
             ps_range_enc.encode_icdf(type_offset - 2, &TYPE_OFFSET_VAD_ICDF, 8);
         } else {
             ps_range_enc.encode_icdf(type_offset, &TYPE_OFFSET_NO_VAD_ICDF, 8);
         }
-        if cond_coding == CODE_CONDITIONALLY {
+        if cond_coding == CodingMode::Conditionally {
             ps_range_enc.encode_icdf(
                 i32::from(ps_indices.gains_indices[0_usize]),
                 &DELTA_GAIN_ICDF,
@@ -207,7 +224,9 @@ impl CommonEncoderState {
         }
         if ps_indices.signal_type == SignalType::Voiced {
             encode_absolute_lag_index = 1;
-            if cond_coding == CODE_CONDITIONALLY && self.ec_prev_signal_type == SignalType::Voiced {
+            if cond_coding == CodingMode::Conditionally
+                && self.ec_prev_signal_type == SignalType::Voiced
+            {
                 delta_lag_index =
                     i32::from(ps_indices.lag_index) - i32::from(self.ec_prev_lag_index);
                 if !(-(8)..=11).contains(&delta_lag_index) {
@@ -241,7 +260,7 @@ impl CommonEncoderState {
                 );
                 k += 1;
             }
-            if cond_coding == CODE_INDEPENDENTLY {
+            if cond_coding == CodingMode::Independently {
                 ps_range_enc.encode_icdf(i32::from(ps_indices.ltp_scale_index), &LTP_SCALE_ICDF, 8);
             }
         }
@@ -257,7 +276,7 @@ impl DecoderState {
     /// ```text
     /// ps_range_dec    _i/O   Compressor data structure
     /// frame_index    _i     Frame number
-    /// decode_lbrr   _i     Flag indicating LBRR data is being decoded
+    /// copy          _i     Copy of the frame that is being decoded
     /// cond_coding    _i     The type of conditional coding to use
     /// ```
     /// Upstream C: silk/decode_indices.c:silk_decode_indices
@@ -266,13 +285,13 @@ impl DecoderState {
         &mut self,
         ps_range_dec: &mut RangeCoder<'_>,
         frame_index: i32,
-        decode_lbrr: i32,
-        cond_coding: i32,
+        copy: FrameCopy,
+        cond_coding: CodingMode,
     ) {
         /*******************************************/
         /* Decode signal type and quantizer offset */
         /*******************************************/
-        let ix = if decode_lbrr != 0 || self.vad_flags[frame_index as usize] != 0 {
+        let ix = if copy == FrameCopy::Lbrr || self.vad_flags[frame_index as usize] != 0 {
             ps_range_dec.decode_icdf(&TYPE_OFFSET_VAD_ICDF, 8) + 2
         } else {
             ps_range_dec.decode_icdf(&TYPE_OFFSET_NO_VAD_ICDF, 8)
@@ -292,7 +311,7 @@ impl DecoderState {
         /* Decode gains */
         /****************/
         /* First subframe */
-        if cond_coding == CODE_CONDITIONALLY {
+        if cond_coding == CodingMode::Conditionally {
             /* Conditional coding */
             self.indices.gains_indices[0] = ps_range_dec.decode_icdf(&DELTA_GAIN_ICDF, 8) as i8;
         } else {
@@ -350,7 +369,9 @@ impl DecoderState {
             /*********************/
             /* Get lag index */
             let mut decode_absolute_lag_index = true;
-            if cond_coding == CODE_CONDITIONALLY && self.ec_prev_signal_type == SignalType::Voiced {
+            if cond_coding == CodingMode::Conditionally
+                && self.ec_prev_signal_type == SignalType::Voiced
+            {
                 /* Decode Delta index */
                 let delta_lag_index =
                     i32::from(ps_range_dec.decode_icdf(&PITCH_DELTA_ICDF, 8) as i16);
@@ -389,7 +410,7 @@ impl DecoderState {
             /**********************/
             /* Decode LTP scaling */
             /**********************/
-            if cond_coding == CODE_INDEPENDENTLY {
+            if cond_coding == CodingMode::Independently {
                 self.indices.ltp_scale_index = ps_range_dec.decode_icdf(&LTP_SCALE_ICDF, 8) as i8;
             } else {
                 self.indices.ltp_scale_index = 0;

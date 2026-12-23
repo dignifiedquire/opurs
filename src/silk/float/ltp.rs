@@ -8,13 +8,13 @@
 use crate::{
     arch::Arch,
     silk::{
-        constants::{CODE_INDEPENDENTLY, LTP_ORDER},
+        constants::LTP_ORDER,
         fixed_point::{log2lin, smulbb},
         float::{
             encoder_state::{EncoderFrameParams, EncoderState},
             math::{inner_product, vector_energy},
         },
-        indices::LTP_SCALES_TABLE_Q14,
+        indices::{CodingMode, LTP_SCALES_TABLE_Q14},
         tuning_parameters::LTP_CORR_INV_MAX,
     },
 };
@@ -187,9 +187,9 @@ impl EncoderState {
     pub(crate) fn control_ltp_scale(
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
-        cond_coding: i32,
+        cond_coding: CodingMode,
     ) {
-        if cond_coding == CODE_INDEPENDENTLY {
+        if cond_coding == CodingMode::Independently {
             /* Only scale if first frame in packet */
             let mut round_loss = self.common.packet_loss_perc * self.common.n_frames_per_packet;
             if self.common.lbrr_flag != 0 {

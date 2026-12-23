@@ -24,8 +24,8 @@ use crate::{
         nlsf_tables::{NLSF_CB_NB_MB, NLSF_CB_WB},
         nsq::{NsqConfig, NsqState},
         pitch_lags::{
-            PE_MAX_COMPLEX, PE_MID_COMPLEX, PE_MIN_COMPLEX, PITCH_CONTOUR_10_MS_ICDF,
-            PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF, PITCH_CONTOUR_NB_ICDF,
+            PITCH_CONTOUR_10_MS_ICDF, PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF,
+            PITCH_CONTOUR_NB_ICDF, PitchComplexity,
         },
         resampler::ResamplerState,
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, WARPING_MULTIPLIER},
@@ -114,7 +114,7 @@ pub(crate) struct CommonEncoderState {
     pub use_interpolated_nlsfs: i32,
     pub shaping_lpc_order: i32,
     pub predict_lpc_order: i32,
-    pub pitch_estimation_complexity: i32,
+    pub pitch_estimation_complexity: PitchComplexity,
     pub pitch_estimation_lpc_order: i32,
     pub pitch_estimation_threshold_q16: i32,
     pub sum_log_gain_q7: i32,
@@ -183,7 +183,7 @@ impl CommonEncoderState {
     fn setup_complexity(&mut self, complexity: i32) {
         debug_assert!((0..=10).contains(&complexity));
         if complexity < 1 {
-            self.pitch_estimation_complexity = PE_MIN_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Min;
             self.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 6;
             self.shaping_lpc_order = 12;
@@ -193,7 +193,7 @@ impl CommonEncoderState {
             self.nlsf_msvq_survivors = 2;
             self.warping_q16 = 0;
         } else if complexity < 2 {
-            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 8;
             self.shaping_lpc_order = 14;
@@ -203,7 +203,7 @@ impl CommonEncoderState {
             self.nlsf_msvq_survivors = 3;
             self.warping_q16 = 0;
         } else if complexity < 3 {
-            self.pitch_estimation_complexity = PE_MIN_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Min;
             self.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 6;
             self.shaping_lpc_order = 12;
@@ -213,7 +213,7 @@ impl CommonEncoderState {
             self.nlsf_msvq_survivors = 2;
             self.warping_q16 = 0;
         } else if complexity < 4 {
-            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 8;
             self.shaping_lpc_order = 14;
@@ -223,7 +223,7 @@ impl CommonEncoderState {
             self.nlsf_msvq_survivors = 4;
             self.warping_q16 = 0;
         } else if complexity < 6 {
-            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.74f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 10;
             self.shaping_lpc_order = 16;
@@ -234,7 +234,7 @@ impl CommonEncoderState {
             self.warping_q16 =
                 self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
         } else if complexity < 8 {
-            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.72f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 12;
             self.shaping_lpc_order = 20;
@@ -245,7 +245,7 @@ impl CommonEncoderState {
             self.warping_q16 =
                 self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
         } else {
-            self.pitch_estimation_complexity = PE_MAX_COMPLEX as i32;
+            self.pitch_estimation_complexity = PitchComplexity::Max;
             self.pitch_estimation_threshold_q16 = (0.7f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 16;
             self.shaping_lpc_order = 24;
@@ -427,7 +427,7 @@ impl Default for CommonEncoderState {
             use_interpolated_nlsfs: 0,
             shaping_lpc_order: 0,
             predict_lpc_order: 0,
-            pitch_estimation_complexity: 0,
+            pitch_estimation_complexity: PitchComplexity::Min,
             pitch_estimation_lpc_order: 0,
             pitch_estimation_threshold_q16: 0,
             sum_log_gain_q7: 0,

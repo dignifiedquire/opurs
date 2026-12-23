@@ -236,8 +236,8 @@ impl EncoderState {
         // All subframes have the same window.
         let flat_part = self.common.fs_khz as usize * 3;
         let slope_part = (length - flat_part) / 2;
-        let rising = SineSlope::new(1, slope_part);
-        let falling = SineSlope::new(2, slope_part);
+        let rising = SineSlope::new(Slope::Rising, slope_part);
+        let falling = SineSlope::new(Slope::Falling, slope_part);
         let auto_corr = &mut auto_corr[..self.common.nb_subfr];
         // A frame has two or four subframes.
         for auto_corr in auto_corr.as_chunks_mut::<2>().0 {
@@ -449,6 +449,15 @@ pub fn warped_autocorrelation(
     }
 }
 
+/// Direction of a sine window.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Slope {
+    /// From 0 to 1.
+    Rising,
+    /// From 1 to 0.
+    Falling,
+}
+
 /// Half of a sine window, for any number of signals.
 #[derive(derive_more::Debug)]
 struct SineSlope {
@@ -461,14 +470,13 @@ struct SineSlope {
 }
 
 impl SineSlope {
-    /// Computes a slope from 0 to 1 for `win_type` 1, and from 1 to 0 for `win_type` 2.
+    /// Computes a slope of `length` samples.
     #[must_use]
-    pub(super) fn new(win_type: i32, length: usize) -> Self {
-        debug_assert!(win_type == 1 || win_type == 2);
+    pub(super) fn new(slope: Slope, length: usize) -> Self {
         debug_assert!(length & 3 == 0);
         let freq: f32 = PI / (length + 1) as f32;
         let c: f32 = 2.0f32 - freq * freq;
-        let (mut s0, mut s1) = if win_type < 2 {
+        let (mut s0, mut s1) = if slope == Slope::Rising {
             (0.0f32, freq)
         } else {
             (1.0f32, 0.5f32 * c)
@@ -501,8 +509,8 @@ impl SineSlope {
 }
 
 /// Upstream C: silk/float/apply_sine_window_FLP.c:silk_apply_sine_window_FLP
-pub(crate) fn apply_sine_window(px_win: &mut [f32], px: &[f32], win_type: i32, length: i32) {
-    SineSlope::new(win_type, length as usize).apply(px_win, px);
+pub(crate) fn apply_sine_window(px_win: &mut [f32], px: &[f32], slope: Slope, length: i32) {
+    SineSlope::new(slope, length as usize).apply(px_win, px);
 }
 
 #[cfg(test)]
