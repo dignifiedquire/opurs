@@ -565,6 +565,8 @@ jobs:
   parity-harness:
     name: Parity harness (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    env:
+      PROPTEST_CASES: ${{ github.event_name == 'schedule' && '5000' || '256' }}
     strategy:
       matrix:
         include:
@@ -613,12 +615,21 @@ jobs:
       - name: Run the C parity harnesses and the demo without built-in weights
         if: matrix.name == 'linux-x86_64'
         run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dred,osce -E "binary(~c_parity) | binary(=opus_demo_backends) | kind(lib)"
+      # The release profile wraps on overflow, so a wrong index can go unnoticed without the checks.
+      - name: Run the C parity harnesses with overflow checks
+        if: matrix.name == 'linux-x86_64'
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: true
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: true
+        run: cargo nextest run -p opurs-tools --cargo-profile=release --target ${{ matrix.target }} --features dnn,qext --test "*c_parity*"
 
   parity-harness-macos-intel:
     # Runs on main and nightly only, so pull requests queue fewer macOS jobs.
     if: github.event_name != 'pull_request'
     name: Parity harness (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    env:
+      PROPTEST_CASES: ${{ github.event_name == 'schedule' && '5000' || '256' }}
     strategy:
       matrix:
         include:
