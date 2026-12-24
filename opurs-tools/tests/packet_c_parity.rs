@@ -1,4 +1,8 @@
-use opurs::{internals::ExtensionData, packet::SoftClip};
+use opurs::{
+    Error,
+    internals::ExtensionData,
+    packet::{Packet, SoftClip},
+};
 use opurs_tools::parity::{self, Divergence, PadMode, RepacketizerOp, RepacketizerPair};
 use proptest::{collection::vec, prelude::*, sample::Index, test_runner::TestCaseError};
 
@@ -332,6 +336,14 @@ proptest! {
         for (index, op) in ops.iter().enumerate() {
             pair.apply(op).map_err(|d| failure(&format!("op {index}"), d))?;
         }
+    }
+}
+
+#[test]
+fn packets_without_a_frame_count_are_rejected_as_in_c() {
+    for packet in [&[][..], &[0x03]] {
+        assert_eq!(parity::compare_queries(packet), Ok(()));
+        assert_eq!(Packet::parse(packet).err(), Some(Error::InvalidPacket));
     }
 }
 
