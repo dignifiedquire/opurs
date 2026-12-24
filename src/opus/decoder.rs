@@ -11,13 +11,7 @@ use crate::celt::mode::tables_96000::QEXT_EXTENSION_ID;
 #[cfg(feature = "dred")]
 use crate::dnn::dred::decoder::Dred;
 #[cfg(feature = "osce")]
-use crate::dnn::osce::OSCE_MODE_CELT_ONLY;
-#[cfg(feature = "osce")]
-use crate::dnn::osce::OSCE_MODE_HYBRID;
-#[cfg(feature = "osce")]
-use crate::dnn::osce::OSCE_MODE_SILK_BBWE;
-#[cfg(feature = "osce")]
-use crate::dnn::osce::OSCE_MODE_SILK_ONLY;
+use crate::dnn::osce::{OsceMethod, OsceMode};
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 #[cfg(feature = "deep-plc")]
@@ -49,7 +43,7 @@ use crate::{
         soft_clip::soft_clip,
     },
     silk,
-    silk::decoder::DecoderControl,
+    silk::decoder::{DecodeMode, DecoderControl, FramePosition},
 };
 
 /// The input of a decode call.
@@ -180,13 +174,13 @@ impl Decoder {
                 prev_pitch_lag: 0,
                 enable_deep_plc: false,
                 #[cfg(feature = "osce")]
-                osce_method: 0,
+                osce_method: OsceMethod::None,
                 #[cfg(feature = "osce")]
                 enable_osce_bwe: false,
                 #[cfg(feature = "osce")]
-                osce_extended_mode: 0,
+                osce_extended_mode: None,
                 #[cfg(feature = "osce")]
-                prev_osce_extended_mode: 0,
+                prev_osce_extended_mode: None,
             },
             decode_gain: 0,
             complexity: Complexity::saturating_from(0),
@@ -716,7 +710,6 @@ fn opus_decode_frame(
     #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
 ) -> Result<i32, Error> {
     let mut i: i32;
-    let mut silk_ret: i32;
     let mut celt_ret: i32 = 0;
     // The longest frames are 96 kHz stereo with QEXT, and 48 kHz stereo without it.
     #[cfg(feature = "qext")]
@@ -756,7 +749,6 @@ fn opus_decode_frame(
         rem: 0,
         error: 0,
     };
-    let mut silk_frame_size: i32 = 0;
 
     let mut audiosize: i32;
     let mode: Option<Mode>;
@@ -906,13 +898,11 @@ fn opus_decode_frame(
         st.dec_control.enable_deep_plc = st.complexity.get() >= 5;
         #[cfg(feature = "osce")]
         {
-            st.dec_control.osce_method = 0; // OSCE_METHOD_NONE
-            if st.complexity.get() >= 6 {
-                st.dec_control.osce_method = 1; // OSCE_METHOD_LACE
-            }
-            if st.complexity.get() >= 7 {
-                st.dec_control.osce_method = 2; // OSCE_METHOD_NOLACE
-            }
+            st.dec_control.osce_method = match st.complexity.get() {
+                0..=5 => OsceMethod::None,
+                6 => OsceMethod::Lace,
+                _ => OsceMethod::NoLace,
+            };
 
             // BWE mode selection
             if st.complexity.get() >= 4
@@ -922,49 +912,55 @@ fn opus_decode_frame(
                 && (mode == Some(Mode::SilkOnly) || data.is_none())
             {
                 // Request WB -> FB signal extension
-                st.dec_control.osce_extended_mode = OSCE_MODE_SILK_BBWE;
+                st.dec_control.osce_extended_mode = Some(OsceMode::SilkBbwe);
             } else {
                 // At this point, mode can only be Mode::SilkOnly or Mode::Hybrid
-                st.dec_control.osce_extended_mode = if mode == Some(Mode::SilkOnly) {
-                    OSCE_MODE_SILK_ONLY
+                st.dec_control.osce_extended_mode = Some(if mode == Some(Mode::SilkOnly) {
+                    OsceMode::SilkOnly
                 } else {
-                    OSCE_MODE_HYBRID
-                };
+                    OsceMode::Hybrid
+                });
             }
             if st.prev_mode == Some(Mode::CeltOnly) {
                 // Update extended mode for CELT->SILK transition
-                st.dec_control.prev_osce_extended_mode = OSCE_MODE_CELT_ONLY;
+                st.dec_control.prev_osce_extended_mode = Some(OsceMode::CeltOnly);
             }
         }
 
-        let lost_flag: i32 = if data.is_none() {
-            1
+        let decode_mode = if data.is_none() {
+            DecodeMode::PacketLost
+        } else if part == PacketPart::Fec {
+            DecodeMode::Lbrr
         } else {
-            2 * i32::from(part == PacketPart::Fec)
+            DecodeMode::Normal
         };
         decoded_samples = 0;
         loop {
-            let first_frame: i32 = i32::from(decoded_samples == 0);
+            let position = if decoded_samples == 0 {
+                FramePosition::First
+            } else {
+                FramePosition::Later
+            };
             // SILK decodes into pcm directly, or pcm_silk if frame is too small
             let silk_out: &mut [f32] = match &mut pcm_silk {
                 Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
                 None => &mut pcm[pcm_ptr_off..],
             };
-            silk_ret = st.silk_dec.decode(
+            let decoded = st.silk_dec.decode(
                 &mut st.dec_control,
-                lost_flag,
-                first_frame,
+                decode_mode,
+                position,
                 &mut dec,
                 silk_out,
-                &mut silk_frame_size,
                 #[cfg(feature = "deep-plc")]
                 Some(&mut st.lpcnet),
                 st.celt_dec.arch,
             );
-            if silk_ret != 0 {
-                if lost_flag != 0 {
+            let silk_frame_size = match decoded {
+                Ok(silk_frame_size) => silk_frame_size,
+                Err(_) if decode_mode != DecodeMode::Normal => {
                     // Earlier sub-frames already filled the start of the frame.
-                    silk_frame_size = frame_size - decoded_samples;
+                    let silk_frame_size = frame_size - decoded_samples;
                     let silk_out: &mut [f32] = match &mut pcm_silk {
                         Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
                         None => &mut pcm[pcm_ptr_off..],
@@ -972,10 +968,10 @@ fn opus_decode_frame(
                     for s in silk_out[..(silk_frame_size * channels) as usize].iter_mut() {
                         *s = 0.;
                     }
-                } else {
-                    return Err(Error::InternalError);
+                    silk_frame_size
                 }
-            }
+                Err(_) => return Err(Error::InternalError),
+            };
             pcm_ptr_off += (silk_frame_size * channels) as usize;
             decoded_samples += silk_frame_size;
             if decoded_samples >= frame_size {
@@ -1068,8 +1064,8 @@ fn opus_decode_frame(
     }
     celt_dec.start = start_band;
     #[cfg(feature = "osce")]
-    let celt_decode_enabled =
-        mode != Some(Mode::SilkOnly) && st.dec_control.osce_extended_mode != OSCE_MODE_SILK_BBWE;
+    let celt_decode_enabled = mode != Some(Mode::SilkOnly)
+        && st.dec_control.osce_extended_mode != Some(OsceMode::SilkBbwe);
     #[cfg(not(feature = "osce"))]
     let celt_decode_enabled = mode != Some(Mode::SilkOnly);
     if celt_decode_enabled {

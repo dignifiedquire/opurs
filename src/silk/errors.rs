@@ -1,25 +1,20 @@
-//! Shared SILK error codes.
-//!
-//! These constants mirror the encoder/decoder error values used across:
-//! - `silk/enc_API.c`
-//! - `silk/check_control_input.c`
-//! - `silk/control_codec.c`
-//! - `silk/dec_API.c`
+//! Errors of the SILK encoder and decoder.
 
-/// No error.
-pub(crate) const NO_ERROR: i32 = 0;
-
-// Encoder errors.
-pub(crate) const ENC_INPUT_INVALID_NO_OF_SAMPLES: i32 = -(101);
-pub(crate) const ENC_FS_NOT_SUPPORTED: i32 = -(102);
-pub(crate) const ENC_PACKET_SIZE_NOT_SUPPORTED: i32 = -(103);
-pub(crate) const ENC_INVALID_LOSS_RATE: i32 = -(105);
-pub(crate) const ENC_INVALID_COMPLEXITY_SETTING: i32 = -(106);
-pub(crate) const ENC_INVALID_INBAND_FEC_SETTING: i32 = -(107);
-pub(crate) const ENC_INVALID_DTX_SETTING: i32 = -(108);
-pub(crate) const ENC_INVALID_CBR_SETTING: i32 = -(109);
-pub(crate) const ENC_INVALID_NUMBER_OF_CHANNELS_ERROR: i32 = -(111);
-
-// Decoder errors.
-pub(crate) const DEC_INVALID_SAMPLING_FREQUENCY: i32 = -(200);
-pub(crate) const DEC_INVALID_FRAME_SIZE: i32 = -(203);
+/// Reason the SILK code rejects its input or its settings.
+///
+/// Upstream C: silk/errors.h:SILK_NO_ERROR
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum SilkError {
+    #[error("invalid number of samples")]
+    SampleCount,
+    #[error("unsupported sample rate")]
+    SampleRate,
+    #[error("unsupported packet duration")]
+    PacketDuration,
+    #[error("invalid packet loss percentage")]
+    PacketLoss,
+    #[error("invalid complexity")]
+    Complexity,
+    #[error("invalid number of channels")]
+    ChannelCount,
+}

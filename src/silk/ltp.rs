@@ -133,19 +133,19 @@ const LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
 
 const LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];
 
+/// Returns the periodicity index and the prediction gain in dB in Q7.
+///
 /// Upstream C: silk/quant_LTP_gains.c:silk_quant_LTP_gains
 pub(crate) fn quant_ltp_gains(
     b_q14: &mut [i16],
     cbk_index: &mut [i8],
-    periodicity_index: &mut i8,
     sum_log_gain_q7: &mut i32,
-    pred_gain_db_q7: &mut i32,
     xx_q17: &[i32],
     x_x_q17: &[i32],
     subfr_len: i32,
     nb_subfr: i32,
     _arch: Arch,
-) {
+) -> (i8, i32) {
     let mut j: i32;
     let mut k: i32;
     let mut cbk_size: i32;
@@ -158,6 +158,7 @@ pub(crate) fn quant_ltp_gains(
     let mut max_gain_q7: i32;
     min_rate_dist_q7 = i32::MAX;
     best_sum_log_gain_q7 = 0;
+    let mut periodicity_index = 0;
     k = 0;
     while k < 3 {
         let gain_safety: i32 = (0.4f64 * f64::from((1) << 7) + 0.5f64) as i32;
@@ -177,67 +178,40 @@ pub(crate) fn quant_ltp_gains(
                     - sum_log_gain_tmp_q7
                     + (f64::from(7 * ((1) << 7)) + 0.5f64) as i32,
             ) - gain_safety;
-            let (res_nrg_q15_subfr, rate_dist_q7_subfr, gain_q7) = {
-                #[cfg(feature = "simd")]
+            let params = VqWmatEcParams {
+                xx_q17: &xx_q17[xx_off..xx_off + LTP_ORDER * LTP_ORDER],
+                x_x_q17: &x_x_q17[xx_off_small..xx_off_small + LTP_ORDER],
+                cb_q7: &cbk_ptr_q7[..cbk_size as usize * LTP_ORDER],
+                cb_gain_q7: &cbk_gain_ptr_q7[..cbk_size as usize],
+                cl_q5: &cl_ptr_q5[..cbk_size as usize],
+                subfr_len,
+                max_gain_q7,
+                l: cbk_size,
+            };
+            #[cfg(feature = "simd")]
+            let vq = vq_wmat_ec(&params, _arch);
+            #[cfg(not(feature = "simd"))]
+            let vq = vq_wmat_ec_scalar(&params);
+            temp_idx[j as usize] = vq.ind;
+            res_nrg_q15 =
+                if (res_nrg_q15 as u32).wrapping_add(vq.res_nrg_q15 as u32) & 0x80000000_u32 != 0 {
+                    i32::MAX
+                } else {
+                    res_nrg_q15 + vq.res_nrg_q15
+                };
+            rate_dist_q7 =
+                if (rate_dist_q7 as u32).wrapping_add(vq.rate_dist_q8 as u32) & 0x80000000_u32 != 0
                 {
-                    let mut res_nrg_q15_subfr: i32 = 0;
-                    let mut rate_dist_q7_subfr: i32 = 0;
-                    let mut gain_q7: i32 = 0;
-                    vq_wmat_ec(
-                        &mut temp_idx[j as usize],
-                        &mut res_nrg_q15_subfr,
-                        &mut rate_dist_q7_subfr,
-                        &mut gain_q7,
-                        &xx_q17[xx_off..xx_off + LTP_ORDER * LTP_ORDER],
-                        &x_x_q17[xx_off_small..xx_off_small + LTP_ORDER],
-                        &cbk_ptr_q7[..cbk_size as usize * LTP_ORDER],
-                        &cbk_gain_ptr_q7[..cbk_size as usize],
-                        &cl_ptr_q5[..cbk_size as usize],
-                        subfr_len,
-                        max_gain_q7,
-                        cbk_size,
-                        _arch,
-                    );
-                    (res_nrg_q15_subfr, rate_dist_q7_subfr, gain_q7)
-                }
-                #[cfg(not(feature = "simd"))]
-                {
-                    let vq = vq_wmat_ec_scalar(&VqWmatEcParams {
-                        xx_q17: &xx_q17[xx_off..xx_off + LTP_ORDER * LTP_ORDER],
-                        x_x_q17: &x_x_q17[xx_off_small..xx_off_small + LTP_ORDER],
-                        cb_q7: &cbk_ptr_q7[..cbk_size as usize * LTP_ORDER],
-                        cb_gain_q7: &cbk_gain_ptr_q7[..cbk_size as usize],
-                        cl_q5: &cl_ptr_q5[..cbk_size as usize],
-                        subfr_len,
-                        max_gain_q7,
-                        l: cbk_size,
-                    });
-                    temp_idx[j as usize] = vq.ind;
-                    (vq.res_nrg_q15, vq.rate_dist_q8, vq.gain_q7)
-                }
-            };
-            res_nrg_q15 = if (res_nrg_q15 as u32).wrapping_add(res_nrg_q15_subfr as u32)
-                & 0x80000000_u32
-                != 0
-            {
-                i32::MAX
-            } else {
-                res_nrg_q15 + res_nrg_q15_subfr
-            };
-            rate_dist_q7 = if (rate_dist_q7 as u32).wrapping_add(rate_dist_q7_subfr as u32)
-                & 0x80000000_u32
-                != 0
-            {
-                i32::MAX
-            } else {
-                rate_dist_q7 + rate_dist_q7_subfr
-            };
-            sum_log_gain_tmp_q7 = if 0 > sum_log_gain_tmp_q7 + lin2log(gain_safety + gain_q7)
+                    i32::MAX
+                } else {
+                    rate_dist_q7 + vq.rate_dist_q8
+                };
+            sum_log_gain_tmp_q7 = if 0 > sum_log_gain_tmp_q7 + lin2log(gain_safety + vq.gain_q7)
                 - (f64::from(7 * ((1) << 7)) + 0.5f64) as i32
             {
                 0
             } else {
-                sum_log_gain_tmp_q7 + lin2log(gain_safety + gain_q7)
+                sum_log_gain_tmp_q7 + lin2log(gain_safety + vq.gain_q7)
                     - (f64::from(7 * ((1) << 7)) + 0.5f64) as i32
             };
             xx_off += LTP_ORDER * LTP_ORDER;
@@ -246,13 +220,13 @@ pub(crate) fn quant_ltp_gains(
         }
         if rate_dist_q7 <= min_rate_dist_q7 {
             min_rate_dist_q7 = rate_dist_q7;
-            *periodicity_index = k as i8;
+            periodicity_index = k as i8;
             cbk_index[..nb_subfr as usize].copy_from_slice(&temp_idx[..nb_subfr as usize]);
             best_sum_log_gain_q7 = sum_log_gain_tmp_q7;
         }
         k += 1;
     }
-    let best_cbk = LTP_VQ_PTRS_Q7[*periodicity_index as usize];
+    let best_cbk = LTP_VQ_PTRS_Q7[periodicity_index as usize];
     j = 0;
     while j < nb_subfr {
         k = 0;
@@ -269,7 +243,9 @@ pub(crate) fn quant_ltp_gains(
         res_nrg_q15 >>= 2;
     }
     *sum_log_gain_q7 = best_sum_log_gain_q7;
-    *pred_gain_db_q7 = i32::from(-3_i16) * i32::from((lin2log(res_nrg_q15) - ((15) << 7)) as i16);
+    let pred_gain_db_q7 =
+        i32::from(-3_i16) * i32::from((lin2log(res_nrg_q15) - ((15) << 7)) as i16);
+    (periodicity_index, pred_gain_db_q7)
 }
 
 #[derive(derive_more::Debug)]

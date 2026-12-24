@@ -4,18 +4,21 @@
 
 use crate::{
     celt::range_coder::{RangeCoder, RangeCoderSnapshot},
+    enums::RateControl,
     silk::{
         constants::{
-            CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
-            NB_SPEECH_FRAMES_BEFORE_DTX, TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, VAD_NO_ACTIVITY,
+            LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
+            NB_SPEECH_FRAMES_BEFORE_DTX,
         },
         encoder_state::CommonEncoderState,
         fixed_point::smulwb,
         float::math::short2float_array,
         gains::{dequantize_gains, gain_indices_id, quantize_gains},
+        indices::{CodingMode, FrameCopy, QuantOffsetType, SignalType},
         nsq::NsqState,
         pulses::encode_pulses,
         tuning_parameters::{LBRR_SPEECH_ACTIVITY_THRES, SPEECH_ACTIVITY_DTX_THRES},
+        vad::OpusActivity,
     },
 };
 
@@ -32,44 +35,45 @@ pub(crate) struct EncoderState {
 
 impl EncoderState {
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
-    pub(crate) fn detect_voice_activity(&mut self, activity: i32) {
+    pub(crate) fn detect_voice_activity(&mut self, activity: OpusActivity) {
         let activity_threshold: i32 =
             (f64::from(SPEECH_ACTIVITY_DTX_THRES * ((1) << 8) as f32) + 0.5f64) as i32;
         let mut vad_input = [0i16; 321];
         vad_input.copy_from_slice(&self.common.input_buf[1..]);
         self.common.estimate_speech_activity(&vad_input);
-        if activity == VAD_NO_ACTIVITY && self.common.speech_activity_q8 >= activity_threshold {
+        if activity == OpusActivity::Inactive
+            && self.common.speech_activity_q8 >= activity_threshold
+        {
             self.common.speech_activity_q8 = activity_threshold - 1;
         }
         if self.common.speech_activity_q8 < activity_threshold {
-            self.common.indices.signal_type = TYPE_NO_VOICE_ACTIVITY as i8;
+            self.common.indices.signal_type = SignalType::NoVoiceActivity;
             self.common.no_speech_counter += 1;
             if self.common.no_speech_counter <= NB_SPEECH_FRAMES_BEFORE_DTX {
-                self.common.in_dtx = 0;
+                self.common.in_dtx = false;
             } else if self.common.no_speech_counter
                 > MAX_CONSECUTIVE_DTX + NB_SPEECH_FRAMES_BEFORE_DTX
             {
                 self.common.no_speech_counter = NB_SPEECH_FRAMES_BEFORE_DTX;
-                self.common.in_dtx = 0;
+                self.common.in_dtx = false;
             }
-            self.common.vad_flags[self.common.n_frames_encoded as usize] = 0;
+            self.common.vad_flags[self.common.n_frames_encoded as usize] = false;
         } else {
             self.common.no_speech_counter = 0;
-            self.common.in_dtx = 0;
-            self.common.indices.signal_type = TYPE_UNVOICED as i8;
-            self.common.vad_flags[self.common.n_frames_encoded as usize] = 1;
+            self.common.in_dtx = false;
+            self.common.indices.signal_type = SignalType::Unvoiced;
+            self.common.vad_flags[self.common.n_frames_encoded as usize] = true;
         };
     }
 
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
     pub(crate) fn encode_frame(
         &mut self,
-        pn_bytes_out: &mut i32,
         mut ps_range_enc: Option<&mut RangeCoder<'_>>,
-        cond_coding: i32,
+        cond_coding: CodingMode,
         max_bits: i32,
-        use_cbr: i32,
-    ) {
+        rate_control: RateControl,
+    ) -> i32 {
         let mut s_enc_ctrl: EncoderFrameParams = EncoderFrameParams {
             gains: [0.; 4],
             pred_coef: [[0.; 16]; 2],
@@ -93,8 +97,8 @@ impl EncoderState {
         let mut _i: i32;
         let mut iter: i32;
         let max_iter: i32;
-        let mut found_upper: i32;
-        let mut found_lower: i32;
+        let mut found_upper: bool;
+        let mut found_lower: bool;
         let mut res_pitch: [f32; 672] = [0.; 672];
         let s_range_enc_copy: RangeCoderSnapshot;
         let mut s_range_enc_copy2 = RangeCoderSnapshot::default();
@@ -111,16 +115,20 @@ impl EncoderState {
         let mut gains_id_upper: i32;
         let mut gain_mult_q8: i16;
         let ec_prev_lag_index_copy: i16;
-        let ec_prev_signal_type_copy: i32;
+        let ec_prev_signal_type_copy: SignalType;
         let mut last_gain_index_copy2: i8;
         let mut p_gains_q16: [i32; 4] = [0; 4];
         let mut ec_buf_copy: Option<[u8; 1275]> = None;
-        let mut gain_lock: [i32; 4] = [0, 0, 0, 0];
+        let mut gain_lock = [false; 4];
         let mut best_gain_mult: [i16; 4] = [0; 4];
         let mut best_sum: [i32; 4] = [0; 4];
-        debug_assert_eq!(ps_range_enc.is_none(), self.common.prefill_flag != 0);
+        debug_assert_eq!(ps_range_enc.is_none(), self.common.prefill_flag);
         // For CBR, 5 bits below budget is close enough. For VBR, allow up to 25% below the cap.
-        let bits_margin: i32 = if use_cbr != 0 { 5 } else { max_bits / 4 };
+        let bits_margin: i32 = if rate_control == RateControl::Cbr {
+            5
+        } else {
+            max_bits / 4
+        };
         gain_mult_upper = 0;
         gain_mult_lower = gain_mult_upper;
         n_bits_upper = gain_mult_lower;
@@ -199,8 +207,8 @@ impl EncoderState {
             self.encode_lbrr(&mut s_enc_ctrl, x_frame_off, cond_coding);
             max_iter = 6;
             gain_mult_q8 = (f64::from((1) << 8) + 0.5f64) as i32 as i16;
-            found_lower = 0;
-            found_upper = 0;
+            found_lower = false;
+            found_upper = false;
             gains_id =
                 gain_indices_id(&(&self.common.indices.gains_indices)[..self.common.nb_subfr]);
             gains_id_lower = -1;
@@ -236,23 +244,27 @@ impl EncoderState {
                             &self.x_buf[x_frame_off..x_frame_off + frame_len],
                         );
                     }
-                    if iter == max_iter && found_lower == 0 {
+                    if iter == max_iter && !found_lower {
                         s_range_enc_copy2 = ps_range_enc.snapshot();
                     }
                     {
                         let n_frames_encoded = self.common.n_frames_encoded;
-                        self.common
-                            .encode_indices(ps_range_enc, n_frames_encoded, 0, cond_coding);
+                        self.common.encode_indices(
+                            ps_range_enc,
+                            n_frames_encoded,
+                            FrameCopy::Primary,
+                            cond_coding,
+                        );
                     }
                     encode_pulses(
                         ps_range_enc,
-                        i32::from(self.common.indices.signal_type),
-                        i32::from(self.common.indices.quant_offset_type),
+                        self.common.indices.signal_type,
+                        self.common.indices.quant_offset_type,
                         &mut self.common.pulses,
                         self.common.frame_length,
                     );
                     n_bits = ps_range_enc.tell();
-                    if iter == max_iter && found_lower == 0 && n_bits > max_bits {
+                    if iter == max_iter && !found_lower && n_bits > max_bits {
                         ps_range_enc.restore(s_range_enc_copy2);
                         self.shape.last_gain_index = s_enc_ctrl.last_gain_index_prev;
                         _i = 0;
@@ -260,7 +272,7 @@ impl EncoderState {
                             self.common.indices.gains_indices[_i as usize] = 4;
                             _i += 1;
                         }
-                        if cond_coding != CODE_CONDITIONALLY {
+                        if cond_coding != CodingMode::Conditionally {
                             self.common.indices.gains_indices[0_usize] =
                                 s_enc_ctrl.last_gain_index_prev;
                         }
@@ -276,25 +288,25 @@ impl EncoderState {
                             self.common.encode_indices(
                                 ps_range_enc,
                                 n_frames_encoded,
-                                0,
+                                FrameCopy::Primary,
                                 cond_coding,
                             );
                         }
                         encode_pulses(
                             ps_range_enc,
-                            i32::from(self.common.indices.signal_type),
-                            i32::from(self.common.indices.quant_offset_type),
+                            self.common.indices.signal_type,
+                            self.common.indices.quant_offset_type,
                             &mut self.common.pulses,
                             self.common.frame_length,
                         );
                         n_bits = ps_range_enc.tell();
                     }
-                    if use_cbr == 0 && iter == 0 && n_bits <= max_bits {
+                    if rate_control != RateControl::Cbr && iter == 0 && n_bits <= max_bits {
                         break;
                     }
                 }
                 if iter == max_iter {
-                    if found_lower != 0 && (gains_id == gains_id_lower || n_bits > max_bits) {
+                    if found_lower && (gains_id == gains_id_lower || n_bits > max_bits) {
                         ps_range_enc.restore(s_range_enc_copy2);
                         debug_assert!(s_range_enc_copy2.offs <= 1275);
                         let offs = s_range_enc_copy2.offs as usize;
@@ -308,17 +320,17 @@ impl EncoderState {
                     break;
                 } else {
                     if n_bits > max_bits {
-                        if found_lower == 0 && iter >= 2 {
+                        if !found_lower && iter >= 2 {
                             s_enc_ctrl.lambda = if s_enc_ctrl.lambda * 1.5f32 > 1.5f32 {
                                 s_enc_ctrl.lambda * 1.5f32
                             } else {
                                 1.5f32
                             };
-                            self.common.indices.quant_offset_type = 0;
-                            found_upper = 0;
+                            self.common.indices.quant_offset_type = QuantOffsetType::Low;
+                            found_upper = false;
                             gains_id_upper = -1;
                         } else {
-                            found_upper = 1;
+                            found_upper = true;
                             n_bits_upper = n_bits;
                             gain_mult_upper = i32::from(gain_mult_q8);
                             gains_id_upper = gains_id;
@@ -327,7 +339,7 @@ impl EncoderState {
                         if n_bits >= max_bits - bits_margin {
                             break;
                         }
-                        found_lower = 1;
+                        found_lower = true;
                         n_bits_lower = n_bits;
                         gain_mult_lower = i32::from(gain_mult_q8);
                         if gains_id != gains_id_lower {
@@ -341,7 +353,7 @@ impl EncoderState {
                             last_gain_index_copy2 = self.shape.last_gain_index;
                         }
                     }
-                    if found_lower == 0 && n_bits > max_bits {
+                    if !found_lower && n_bits > max_bits {
                         let mut j: i32;
                         _i = 0;
                         while _i < self.common.nb_subfr as i32 {
@@ -351,18 +363,16 @@ impl EncoderState {
                                 sum += i32::from(self.common.pulses[j as usize]).abs();
                                 j += 1;
                             }
-                            if iter == 0
-                                || sum < best_sum[_i as usize] && gain_lock[_i as usize] == 0
-                            {
+                            if iter == 0 || sum < best_sum[_i as usize] && !gain_lock[_i as usize] {
                                 best_sum[_i as usize] = sum;
                                 best_gain_mult[_i as usize] = gain_mult_q8;
                             } else {
-                                gain_lock[_i as usize] = 1;
+                                gain_lock[_i as usize] = true;
                             }
                             _i += 1;
                         }
                     }
-                    if found_lower & found_upper == 0 {
+                    if !(found_lower && found_upper) {
                         if n_bits > max_bits {
                             gain_mult_q8 = 1024i32.min(i32::from(gain_mult_q8) * 3 / 2) as i16;
                         } else {
@@ -389,7 +399,7 @@ impl EncoderState {
                     }
                     _i = 0;
                     while _i < self.common.nb_subfr as i32 {
-                        let tmp: i16 = if gain_lock[_i as usize] != 0 {
+                        let tmp: i16 = if gain_lock[_i as usize] {
                             best_gain_mult[_i as usize]
                         } else {
                             gain_mult_q8
@@ -425,7 +435,7 @@ impl EncoderState {
                         &mut (&mut self.common.indices.gains_indices)[..self.common.nb_subfr],
                         &mut p_gains_q16[..self.common.nb_subfr],
                         &mut self.shape.last_gain_index,
-                        cond_coding == CODE_CONDITIONALLY,
+                        cond_coding,
                     );
                     gains_id = gain_indices_id(
                         &(&self.common.indices.gains_indices)[..self.common.nb_subfr],
@@ -446,13 +456,12 @@ impl EncoderState {
                 .copy_within(frame_length..frame_length + shift_len, 0);
         }
         let Some(ps_range_enc) = ps_range_enc else {
-            *pn_bytes_out = 0;
-            return;
+            return 0;
         };
         self.common.prev_lag = s_enc_ctrl.pitch_l[self.common.nb_subfr - 1];
         self.common.prev_signal_type = self.common.indices.signal_type;
-        self.common.first_frame_after_reset = 0;
-        *pn_bytes_out = (ps_range_enc.tell() + 7) >> 3;
+        self.common.first_frame_after_reset = false;
+        (ps_range_enc.tell() + 7) >> 3
     }
 
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
@@ -461,24 +470,22 @@ impl EncoderState {
         &mut self,
         ps_enc_ctrl: &mut EncoderFrameParams,
         x_frame_off: usize,
-        cond_coding: i32,
+        cond_coding: CodingMode,
     ) {
         let mut k: i32;
         let mut gains_q16: [i32; 4] = [0; 4];
         let nb_subfr = self.common.nb_subfr;
         let n_frames_encoded = self.common.n_frames_encoded as usize;
         let mut s_nsq_lbrr: NsqState = self.common.nsq;
-        if self.common.lbrr_enabled != 0
+        if self.common.lbrr_enabled
             && self.common.speech_activity_q8
                 > (f64::from(LBRR_SPEECH_ACTIVITY_THRES * ((1) << 8) as f32) + 0.5f64) as i32
         {
-            self.common.lbrr_flags[n_frames_encoded] = 1;
+            self.common.lbrr_flags[n_frames_encoded] = true;
             self.common.indices_lbrr[n_frames_encoded] = self.common.indices;
             let temp_gains: [f32; 4] = ps_enc_ctrl.gains;
             let ps_indices_lbrr = &mut self.common.indices_lbrr[n_frames_encoded];
-            if self.common.n_frames_encoded == 0
-                || self.common.lbrr_flags[n_frames_encoded - 1] == 0
-            {
+            if self.common.n_frames_encoded == 0 || !self.common.lbrr_flags[n_frames_encoded - 1] {
                 self.common.lbrr_prev_last_gain_index = self.shape.last_gain_index;
                 ps_indices_lbrr.gains_indices[0] = (i32::from(ps_indices_lbrr.gains_indices[0])
                     + self.common.lbrr_gain_increases)
@@ -491,7 +498,7 @@ impl EncoderState {
                 &mut gains_q16[..nb_subfr],
                 &ps_indices_lbrr.gains_indices[..nb_subfr],
                 &mut self.common.lbrr_prev_last_gain_index,
-                cond_coding == CODE_CONDITIONALLY,
+                cond_coding,
             );
             k = 0;
             while k < nb_subfr as i32 {

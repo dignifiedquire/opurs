@@ -2,14 +2,12 @@
 //!
 //! Upstream C: `silk/define.h`
 
-pub(crate) const TYPE_NO_VOICE_ACTIVITY: i32 = 0;
 pub(crate) const MAX_LPC_ORDER: usize = 16;
 pub(crate) const MIN_LPC_ORDER: usize = 10;
 pub(crate) const MAX_NB_SUBFR: usize = 4;
 pub(crate) const SHELL_CODEC_FRAME_LENGTH: usize = 16;
 pub(crate) const N_RATE_LEVELS: usize = 10;
 pub(crate) const MAX_PULSES: usize = 16;
-pub(crate) const TYPE_VOICED: i32 = 2;
 pub(crate) const MAX_SHAPE_LPC_ORDER: i32 = 24;
 pub(crate) const HARM_SHAPE_FIR_TAPS: i32 = 3;
 pub(crate) const LTP_ORDER: usize = 5;
@@ -20,10 +18,7 @@ pub(crate) const STEREO_QUANT_SUB_STEPS: i32 = 5;
 pub(crate) const STEREO_QUANT_TAB_SIZE: i32 = 16;
 pub(crate) const MAX_DEL_DEC_STATES: i32 = 4;
 pub(crate) const SUB_FRAME_LENGTH_MS: usize = 5;
-pub(crate) const CODE_INDEPENDENTLY: i32 = 0;
-pub(crate) const CODE_CONDITIONALLY: i32 = 2;
 pub(crate) const NLSF_QUANT_MAX_AMPLITUDE: i32 = 4;
-pub(crate) const CODE_INDEPENDENTLY_NO_LTP_SCALING: i32 = 1;
 pub(crate) const MAX_FS_KHZ: usize = 16;
 pub(crate) const SHAPE_LPC_WIN_MAX: usize = 15 * MAX_FS_KHZ;
 
@@ -58,10 +53,8 @@ pub(crate) const TRANSITION_FRAMES: usize = TRANSITION_TIME_MS / MAX_FRAME_LENGT
 pub(crate) const LSF_COS_TAB_SZ_FIX: i32 = 128;
 pub(crate) const MAX_LPC_STABILIZE_ITERATIONS: i32 = 16;
 pub(crate) const MAX_PREDICTION_POWER_GAIN: f32 = 1e4f32;
-pub(crate) const TYPE_UNVOICED: i32 = 1;
 pub(crate) const NB_SPEECH_FRAMES_BEFORE_DTX: i32 = 10;
 pub(crate) const MAX_CONSECUTIVE_DTX: i32 = 20;
-pub(crate) const VAD_NO_ACTIVITY: i32 = 0;
 pub(crate) const BWE_AFTER_LOSS_Q16: i32 = 63570;
 pub(crate) const MAX_PREDICTION_POWER_GAIN_AFTER_RESET: f32 = 1e2f32;
 pub(crate) const VAD_N_BANDS: i32 = 4;
@@ -70,7 +63,6 @@ pub(crate) const VAD_NOISE_LEVEL_SMOOTH_COEF_Q16: i32 = 1024;
 const VAD_INTERNAL_SUBFRAMES_LOG2: i32 = 2;
 pub(crate) const VAD_INTERNAL_SUBFRAMES: i32 = (1) << VAD_INTERNAL_SUBFRAMES_LOG2;
 pub(crate) const USE_HARM_SHAPING: i32 = 1;
-pub(crate) const VAD_NO_DECISION: i32 = -1;
 pub(crate) const DTX_ACTIVITY_THRESHOLD: f32 = 0.1f32;
 
 // Defines for CN generation

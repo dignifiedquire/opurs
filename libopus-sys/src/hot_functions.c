@@ -5,6 +5,8 @@
 #include "config.h"
 #endif
 
+#include <stddef.h>
+
 #ifdef FIXED_POINT
 #error "hot_functions compares the float build"
 #endif
@@ -165,6 +167,12 @@ void opurs_hot_float2int16(const float *in, short *out, int count, int arch)
 {
    celt_float2int16(in, out, count, arch);
 }
+
+/* The benchmark passes its own structs with these layouts, and asserts the same numbers. */
+_Static_assert(sizeof(silk_nsq_state) == 4352 && offsetof(silk_nsq_state, lagPrev) == 4328,
+      "layout of silk_nsq_state");
+_Static_assert(sizeof(SideInfoIndices) == 36 && offsetof(SideInfoIndices, Seed) == 34,
+      "layout of SideInfoIndices");
 
 /* Quantizes a voiced 20 ms wideband frame as the encoder does at complexity 10. */
 void opurs_hot_nsq_del_dec(void *nsq, void *indices, const short *x16, signed char *pulses,

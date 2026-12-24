@@ -15,15 +15,14 @@ use crate::silk::simd::lpc_inverse_pred_gain;
 use crate::{
     arch::Arch,
     silk::{
-        constants::{
-            LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED,
-        },
+        constants::{LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH},
         decoder_state::{DecoderFrameParams, DecoderState},
-        energy::sum_sqr_shift,
+        energy::{ShiftedEnergy, sum_sqr_shift},
         fixed_point::{
             clz32, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
             smulbb, smulwb, smulww, sqrt_approx,
         },
+        indices::SignalType,
         lpc::{bwexpander, lpc_analysis_filter},
     },
 };
@@ -42,6 +41,13 @@ const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
 const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 
+/// Whether a frame arrived.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Reception {
+    Received,
+    Lost,
+}
+
 /// Struct for Packet Loss Concealment
 ///
 /// Upstream C: silk/structs.h:silk_PLC_struct
@@ -56,7 +62,7 @@ pub(crate) struct ConcealmentState {
     #[debug(skip)]
     pub prev_lpc_q12: [i16; MAX_LPC_ORDER],
     /// Was previous frame lost
-    pub last_frame_lost: i32,
+    pub last_frame_lost: bool,
     /// seed for unvoiced signal generation
     pub rand_seed: i32,
     /// Scaling of unvoiced random signal
@@ -88,7 +94,7 @@ impl DecoderState {
         &mut self,
         ps_dec_ctrl: &mut DecoderFrameParams,
         frame: &mut [i16],
-        lost: i32,
+        reception: Reception,
         #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
         arch: Arch,
     ) {
@@ -96,7 +102,7 @@ impl DecoderState {
             self.reset_concealment();
             self.plc.fs_khz = self.fs_khz;
         }
-        if lost != 0 {
+        if reception == Reception::Lost {
             self.conceal(
                 ps_dec_ctrl,
                 frame,
@@ -133,9 +139,9 @@ impl DecoderState {
         let ps_plc = &mut self.plc;
 
         /* Update parameters used in case of packet loss */
-        self.prev_signal_type = i32::from(self.indices.signal_type);
+        self.prev_signal_type = self.indices.signal_type;
         let mut ltp_gain_q14 = 0;
-        if i32::from(self.indices.signal_type) == TYPE_VOICED {
+        if self.indices.signal_type == SignalType::Voiced {
             /* Find the parameters for the last subframe which contains a pitch pulse */
 
             // I hope this translation is correct...
@@ -215,19 +221,11 @@ impl DecoderState {
             self.plc.prev_gain_q16[1] >> 6,
         ];
 
-        if self.first_frame_after_reset != 0 {
+        if self.first_frame_after_reset {
             self.plc.prev_lpc_q12.fill(0);
         }
 
-        let mut energy1: i32 = 0;
-        let mut shift1: i32 = 0;
-        let mut energy2: i32 = 0;
-        let mut shift2: i32 = 0;
-        plc_energy(
-            &mut energy1,
-            &mut shift1,
-            &mut energy2,
-            &mut shift2,
+        let [first, second] = plc_energy(
             &self.exc_q14,
             &prev_gain_q10,
             self.subfr_length,
@@ -235,7 +233,7 @@ impl DecoderState {
         );
 
         let ps_plc = &self.plc;
-        let rand_off = if energy1 >> shift2 < energy2 >> shift1 {
+        let rand_off = if first.energy >> second.shift < second.energy >> first.shift {
             /* First sub-frame has lowest energy */
             ((ps_plc.nb_subfr - 1) * ps_plc.subfr_length - RAND_BUF_SIZE).max(0) as usize
         } else {
@@ -249,7 +247,7 @@ impl DecoderState {
 
         /* Set up attenuation gains */
         let harm_gain_q15 = i32::from(HARM_ATT_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize]);
-        let mut rand_gain_q15 = if self.prev_signal_type == TYPE_VOICED {
+        let mut rand_gain_q15 = if self.prev_signal_type == SignalType::Voiced {
             i32::from(PLC_RAND_ATTENUATE_V_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize])
         } else {
             i32::from(PLC_RAND_ATTENUATE_UV_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize])
@@ -269,7 +267,7 @@ impl DecoderState {
         if self.loss_cnt == 0 {
             rand_scale_q14 = (1 << 14) as i16;
 
-            if self.prev_signal_type == TYPE_VOICED {
+            if self.prev_signal_type == SignalType::Voiced {
                 /* Reduce random noise Gain for voiced frames */
                 for b in &b_q14[..LTP_ORDER] {
                     rand_scale_q14 = (i32::from(rand_scale_q14) - i32::from(*b)) as i16;
@@ -448,23 +446,19 @@ impl DecoderState {
     /// Upstream C: silk/PLC.c:silk_PLC_glue_frames
     pub(crate) fn glue_frames(&mut self, frame: &mut [i16], length: i32) {
         let mut _i: i32;
-        let mut energy_shift: i32 = 0;
-        let mut energy: i32 = 0;
         let ps_plc = &mut self.plc;
         if self.loss_cnt != 0 {
-            sum_sqr_shift(
-                &mut ps_plc.conc_energy,
-                &mut ps_plc.conc_energy_shift,
-                &frame[..length as usize],
-            );
-            ps_plc.last_frame_lost = 1;
+            let concealed = sum_sqr_shift(&frame[..length as usize]);
+            ps_plc.conc_energy = concealed.energy;
+            ps_plc.conc_energy_shift = concealed.shift;
+            ps_plc.last_frame_lost = true;
         } else {
-            if ps_plc.last_frame_lost != 0 {
-                sum_sqr_shift(&mut energy, &mut energy_shift, &frame[..length as usize]);
-                if energy_shift > ps_plc.conc_energy_shift {
-                    ps_plc.conc_energy >>= energy_shift - ps_plc.conc_energy_shift;
-                } else if energy_shift < ps_plc.conc_energy_shift {
-                    energy >>= ps_plc.conc_energy_shift - energy_shift;
+            if ps_plc.last_frame_lost {
+                let ShiftedEnergy { mut energy, shift } = sum_sqr_shift(&frame[..length as usize]);
+                if shift > ps_plc.conc_energy_shift {
+                    ps_plc.conc_energy >>= shift - ps_plc.conc_energy_shift;
+                } else if shift < ps_plc.conc_energy_shift {
+                    energy >>= ps_plc.conc_energy_shift - shift;
                 }
                 if energy > ps_plc.conc_energy {
                     let mut gain_q16: i32;
@@ -499,7 +493,7 @@ impl DecoderState {
                     }
                 }
             }
-            ps_plc.last_frame_lost = 0;
+            ps_plc.last_frame_lost = false;
         };
     }
 }
@@ -507,15 +501,11 @@ impl DecoderState {
 /// Upstream C: silk/PLC.c:silk_PLC_energy
 #[inline]
 fn plc_energy(
-    energy1: &mut i32,
-    shift1: &mut i32,
-    energy2: &mut i32,
-    shift2: &mut i32,
     exc_q14: &[i32],
     prev_gain_q10: &[i32; 2],
     subfr_length: usize,
     nb_subfr: usize,
-) {
+) -> [ShiftedEnergy; 2] {
     // Max: 2 * subfr_length(80) = 160
     let mut exc_buf = [0i16; 2 * MAX_SUB_FRAME_LENGTH];
     for k in 0..2 {
@@ -526,6 +516,8 @@ fn plc_energy(
                 val.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }
     }
-    sum_sqr_shift(energy1, shift1, &exc_buf[..subfr_length]);
-    sum_sqr_shift(energy2, shift2, &exc_buf[subfr_length..2 * subfr_length]);
+    [
+        sum_sqr_shift(&exc_buf[..subfr_length]),
+        sum_sqr_shift(&exc_buf[subfr_length..2 * subfr_length]),
+    ]
 }

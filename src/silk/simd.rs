@@ -10,7 +10,10 @@
     reason = "calls target-feature kernels, and vector loads and stores take raw pointers"
 )]
 
-use crate::arch::Arch;
+use crate::{
+    arch::Arch,
+    silk::ltp::{VqWmatEcParams, VqWmatEcResult},
+};
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) mod x86;
@@ -118,60 +121,17 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
 ///
 /// Upstream C: silk/main.h:silk_VQ_WMat_EC
 #[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub fn vq_wmat_ec(
-    ind: &mut i8,
-    res_nrg_q15: &mut i32,
-    rate_dist_q8: &mut i32,
-    gain_q7: &mut i32,
-    xx_q17: &[i32],
-    x_x_q17: &[i32],
-    cb_q7: &[i8],
-    cb_gain_q7: &[u8],
-    cl_q5: &[u8],
-    subfr_len: i32,
-    max_gain_q7: i32,
-    l: i32,
-    arch: Arch,
-) {
+#[must_use]
+pub fn vq_wmat_ec(params: &VqWmatEcParams<'_>, arch: Arch) -> VqWmatEcResult {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse4_1() {
         // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        unsafe {
-            x86::vq_wmat_ec_sse4_1(
-                ind,
-                res_nrg_q15,
-                rate_dist_q8,
-                gain_q7,
-                xx_q17,
-                x_x_q17,
-                cb_q7,
-                cb_gain_q7,
-                cl_q5,
-                subfr_len,
-                max_gain_q7,
-                l,
-            );
-        }
-        return;
+        return unsafe { x86::vq_wmat_ec_sse4_1(params) };
     }
 
     let _ = arch;
-    let vq = super::ltp::vq_wmat_ec_scalar(&super::ltp::VqWmatEcParams {
-        xx_q17,
-        x_x_q17,
-        cb_q7,
-        cb_gain_q7,
-        cl_q5,
-        subfr_len,
-        max_gain_q7,
-        l,
-    });
-    *ind = vq.ind;
-    *res_nrg_q15 = vq.res_nrg_q15;
-    *rate_dist_q8 = vq.rate_dist_q8;
-    *gain_q7 = vq.gain_q7;
+    super::ltp::vq_wmat_ec_scalar(params)
 }
 
 /// SIMD-accelerated LPC inverse prediction gain.
@@ -325,7 +285,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     ltp_scale_q14: i32,
     gains_q16: &[i32],
     pitch_l: &[i32],
-    signal_type: i32,
+    signal_type: super::indices::SignalType,
     decision_delay: i32,
 ) {
     assert!(ps_enc_c.arch.has_sse4_1());
@@ -369,7 +329,7 @@ fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
 pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut super::nsq::NsqState,
     ps_del_dec: &mut [super::nsq_del_dec::NsqDelDecState],
-    signal_type: i32,
+    signal_type: super::indices::SignalType,
     x_q10: &[i32],
     pulses: &mut [i8],
     pulses_off: usize,

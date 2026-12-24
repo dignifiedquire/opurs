@@ -119,6 +119,7 @@ pub use crate::{
     },
     silk::{
         energy::inner_prod_aligned_scale,
+        errors::SilkError,
         fixed_point::MAX_FILTER_ORDER,
         float::{
             lpc::burg_modified,
@@ -184,10 +185,10 @@ pub mod hot_functions {
         },
         silk::{
             float::noise_shaping::warped_autocorrelation,
-            indices::SideInfoIndices,
+            indices::{QuantOffsetType, SideInfoIndices, SignalType},
             lpc::lpc_analysis_filter,
             nsq::{NsqConfig, NsqState},
-            resampler::ResamplerState,
+            resampler::{ResamplerState, ResamplerUser},
         },
     };
 

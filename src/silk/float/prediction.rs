@@ -7,7 +7,7 @@
 use crate::silk::{
     constants::{
         LTP_ORDER, MAX_LPC_ORDER, MAX_NB_SUBFR, MAX_PREDICTION_POWER_GAIN,
-        MAX_PREDICTION_POWER_GAIN_AFTER_RESET, TYPE_VOICED,
+        MAX_PREDICTION_POWER_GAIN_AFTER_RESET,
     },
     float::{
         encoder_state::{EncoderFrameParams, EncoderState},
@@ -16,6 +16,7 @@ use crate::silk::{
         math::{exp2, vector_energy},
         wrappers::quant_ltp_gains_f32,
     },
+    indices::{CodingMode, SignalType},
 };
 
 impl EncoderState {
@@ -25,7 +26,7 @@ impl EncoderState {
         ps_enc_ctrl: &mut EncoderFrameParams,
         res_pitch: &[f32],
         x: &[f32],
-        cond_coding: i32,
+        cond_coding: CodingMode,
     ) {
         let mut _i: i32;
         let mut xxltp: [f32; MAX_NB_SUBFR * LTP_ORDER * LTP_ORDER] = [0.; 100];
@@ -39,7 +40,7 @@ impl EncoderState {
             inv_gains[_i as usize] = 1.0f32 / ps_enc_ctrl.gains[_i as usize];
             _i += 1;
         }
-        if i32::from(self.common.indices.signal_type) == TYPE_VOICED {
+        if self.common.indices.signal_type == SignalType::Voiced {
             debug_assert!(
                 self.common.ltp_mem_length as i32 - self.common.predict_lpc_order
                     >= ps_enc_ctrl.pitch_l[0_usize] + 5 / 2
@@ -58,12 +59,10 @@ impl EncoderState {
                 subfr_length,
                 self.common.arch,
             );
-            quant_ltp_gains_f32(
+            (self.common.indices.per_index, ps_enc_ctrl.lt_pred_cod_gain) = quant_ltp_gains_f32(
                 &mut ps_enc_ctrl.ltp_coef,
                 &mut self.common.indices.ltp_index,
-                &mut self.common.indices.per_index,
                 &mut self.common.sum_log_gain_q7,
-                &mut ps_enc_ctrl.lt_pred_cod_gain,
                 &xxltp,
                 &x_xltp,
                 self.common.subfr_length as i32,
@@ -114,7 +113,7 @@ impl EncoderState {
             ps_enc_ctrl.lt_pred_cod_gain = 0.0f32;
             self.common.sum_log_gain_q7 = 0;
         }
-        if self.common.first_frame_after_reset != 0 {
+        if self.common.first_frame_after_reset {
             min_inv_gain = 1.0f32 / MAX_PREDICTION_POWER_GAIN_AFTER_RESET;
         } else {
             min_inv_gain = exp2(ps_enc_ctrl.lt_pred_cod_gain / 3.0) / MAX_PREDICTION_POWER_GAIN;

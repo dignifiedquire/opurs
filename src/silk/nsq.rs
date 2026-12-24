@@ -7,10 +7,9 @@ use crate::{
     silk::{
         constants::{
             HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
-            TYPE_VOICED,
         },
         fixed_point::{div32_varq, inverse32_varq, rand, smlawb, smlawt, smulbb, smulwb, smulww},
-        indices::{QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+        indices::{SideInfoIndices, SignalType},
         lpc::lpc_analysis_filter,
     },
 };
@@ -50,7 +49,7 @@ pub struct NsqState {
     pub s_ltp_shp_buf_idx: i32,
     pub rand_seed: i32,
     pub prev_gain_q16: i32,
-    pub rewhite_flag: i32,
+    pub rewhite_flag: bool,
 }
 
 impl NsqState {
@@ -80,10 +79,7 @@ impl NsqState {
 
         self.rand_seed = i32::from(ps_indices.seed);
         lag = self.lag_prev;
-        let offset_q10 = i32::from(
-            QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
-                [ps_indices.quant_offset_type as usize],
-        );
+        let offset_q10 = ps_indices.quant_offset_q10();
 
         let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsf_interp_coef_q2) == 4 {
             0
@@ -122,8 +118,8 @@ impl NsqState {
             harm_shape_fir_packed_q14 = harm_shape_gain_q14[k as usize] >> 2;
             harm_shape_fir_packed_q14 |= (harm_shape_gain_q14[k as usize] >> 1) << 16;
 
-            self.rewhite_flag = 0;
-            if i32::from(ps_indices.signal_type) == TYPE_VOICED {
+            self.rewhite_flag = false;
+            if ps_indices.signal_type == SignalType::Voiced {
                 lag = pitch_l[k as usize];
                 if k & (3 - (lsf_interpolation_flag << 1)) == 0 {
                     start_idx = ltp_mem_len as i32
@@ -137,7 +133,7 @@ impl NsqState {
                             [..(ltp_mem_len - start_idx as usize)],
                         a_q12,
                     );
-                    self.rewhite_flag = 1;
+                    self.rewhite_flag = true;
                     self.s_ltp_buf_idx = ltp_mem_len as i32;
                 }
             }
@@ -151,10 +147,10 @@ impl NsqState {
                 ltp_scale_q14,
                 gains_q16,
                 pitch_l,
-                i32::from(ps_indices.signal_type),
+                ps_indices.signal_type,
             );
             self.quantize_subframe(
-                i32::from(ps_indices.signal_type),
+                ps_indices.signal_type,
                 &x_sc_q10,
                 &mut pulses[pulses_off..pulses_off + subfr_len],
                 pxq_off,
@@ -192,7 +188,7 @@ impl NsqState {
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quantize_subframe(
         &mut self,
-        signal_type: i32,
+        signal_type: SignalType,
         x_sc_q10: &[i32],
         pulses: &mut [i8],
         xq_off: usize,
@@ -264,7 +260,7 @@ impl NsqState {
             );
 
             // LTP prediction
-            if signal_type == TYPE_VOICED {
+            if signal_type == SignalType::Voiced {
                 ltp_pred_q13 = 2;
                 ltp_pred_q13 = smlawb(ltp_pred_q13, s_ltp_q15[pred_lag_idx], i32::from(b_q14[0]));
                 ltp_pred_q13 = smlawb(
@@ -310,7 +306,7 @@ impl NsqState {
             );
             n_lf_q12 = smlawt(n_lf_q12, self.s_lf_ar_shp_q14, lf_shp_q14);
 
-            debug_assert!(lag > 0 || signal_type != 2);
+            debug_assert!(lag > 0 || signal_type != SignalType::Voiced);
 
             tmp1 = (lpc_pred_q10 << 2).wrapping_sub(n_ar_q12);
             tmp1 = tmp1.wrapping_sub(n_lf_q12);
@@ -466,7 +462,7 @@ impl NsqState {
         ltp_scale_q14: i32,
         gains_q16: &[i32],
         pitch_l: &[i32],
-        signal_type: i32,
+        signal_type: SignalType,
     ) {
         let lag = pitch_l[subfr as usize];
         let mut inv_gain_q31 = inverse32_varq(
@@ -487,7 +483,7 @@ impl NsqState {
             x_sc_q10[_i] = smulww(i32::from(x16[_i]), inv_gain_q26);
         }
 
-        if self.rewhite_flag != 0 {
+        if self.rewhite_flag {
             if subfr == 0 {
                 inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
             }
@@ -507,7 +503,7 @@ impl NsqState {
                 self.s_ltp_shp_q14[_i] = smulww(gain_adj_q16, self.s_ltp_shp_q14[_i]);
             }
 
-            if signal_type == TYPE_VOICED && self.rewhite_flag == 0 {
+            if signal_type == SignalType::Voiced && !self.rewhite_flag {
                 let start = (self.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
                 let end = self.s_ltp_buf_idx as usize;
                 for val in s_ltp_q15[start..end].iter_mut() {
@@ -544,7 +540,7 @@ impl Default for NsqState {
             s_ltp_shp_buf_idx: 0,
             rand_seed: 0,
             prev_gain_q16: 0,
-            rewhite_flag: 0,
+            rewhite_flag: false,
         }
     }
 }
