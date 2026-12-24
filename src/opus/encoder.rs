@@ -1915,7 +1915,7 @@ impl Encoder {
                     buf[0] = b'D';
                     buf[1] = DRED_EXPERIMENTAL_VERSION as u8;
                     // Upstream's activity scan can read 8 bytes past `activity_mem`, into the
-                    // `nonfinal_frame` and `range_final` fields that follow it in memory.
+                    // `nonfinal_frame` and `rangeFinal` fields that follow it in memory.
                     let len = self.activity_mem.len();
                     let mut activity = [0u8; DRED_MAX_FRAMES * 4 + 8];
                     activity[..len].copy_from_slice(&self.activity_mem);
