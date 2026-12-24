@@ -117,48 +117,32 @@ fn bench_comb_filter_const(c: &mut Criterion) {
         let total = n + t + 2;
         let x = generate_signal(total, 42);
         let label = format!("N{}_T{}", n, t);
-        group.bench_with_input(BenchmarkId::new("scalar", &label), &(n, t), |b, &(n, t)| {
+        group.bench_with_input(BenchmarkId::new("scalar", &label), &t, |b, &t| {
             let mut y = x.clone();
             let start = t + 2;
             b.iter(|| {
-                comb_filter_const_scalar(
-                    &mut y,
-                    start,
-                    black_box(&x),
-                    start,
-                    t as i32,
-                    n as i32,
-                    0.3,
-                    0.2,
-                    0.1,
-                );
+                comb_filter_const_scalar(&mut y[start..], black_box(&x), start, t, 0.3, 0.2, 0.1);
                 black_box(&y);
             });
         });
         #[cfg(feature = "simd")]
-        group.bench_with_input(
-            BenchmarkId::new("dispatch", &label),
-            &(n, t),
-            |b, &(n, t)| {
-                let mut y = x.clone();
-                let start = t + 2;
-                b.iter(|| {
-                    comb_filter_const(
-                        &mut y,
-                        start,
-                        black_box(&x),
-                        start,
-                        t as i32,
-                        n as i32,
-                        0.3,
-                        0.2,
-                        0.1,
-                        arch,
-                    );
-                    black_box(&y);
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("dispatch", &label), &t, |b, &t| {
+            let mut y = x.clone();
+            let start = t + 2;
+            b.iter(|| {
+                comb_filter_const(
+                    &mut y[start..],
+                    black_box(&x),
+                    start,
+                    t,
+                    0.3,
+                    0.2,
+                    0.1,
+                    arch,
+                );
+                black_box(&y);
+            });
+        });
     }
     group.finish();
 }

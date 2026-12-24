@@ -19,6 +19,31 @@ pub(crate) const PVQ_SCRATCH_LEN: usize = 176 + 3;
 /// Scratch values a PVQ search needs. It writes them before it reads them.
 pub(crate) const PVQ_SEARCH_SCRATCH_LEN: usize = 3 * PVQ_SCRATCH_LEN;
 
+/// Rotation of a band by [`exp_rotation`].
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Rotation {
+    /// Spreads the energy of a band before the pulse search.
+    Forward,
+    /// Undoes [`Rotation::Forward`] on the quantized band.
+    Inverse,
+}
+
+/// Whether an encoder also computes the band a decoder reconstructs.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Resynthesis {
+    Skip,
+    Run,
+}
+
+/// The two vectors a coded angle lies between.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Split {
+    /// The lower and the upper half of a band.
+    Halves,
+    /// The mid and the side of a band, computed from its left and right channel.
+    Stereo,
+}
+
 /// Dispatch wrapper for `pvq_search`.
 ///
 /// Upstream C: celt/vq.h:op_pvq_search
@@ -28,11 +53,10 @@ pub(crate) fn pvq_search(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
-    n: i32,
     arch: Arch,
     scratch: &mut [f32],
 ) -> f32 {
-    super::simd::pvq_search(x, iy, k, n, arch, scratch)
+    super::simd::pvq_search(x, iy, k, arch, scratch)
 }
 
 /// Dispatch wrapper for `pvq_search` (scalar-only build).
@@ -44,40 +68,34 @@ pub(crate) fn pvq_search(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
-    n: i32,
     _arch: Arch,
     scratch: &mut [f32],
 ) -> f32 {
-    pvq_search_scalar(x, iy, k, n, scratch)
+    pvq_search_scalar(x, iy, k, scratch)
 }
 
 /// Upstream C: celt/vq.c:exp_rotation1
 #[inline]
-fn exp_rotation1(x: &mut [f32], len: i32, stride: i32, c: f32, s: f32) {
+fn exp_rotation1(x: &mut [f32], stride: usize, c: f32, s: f32) {
     let ms: f32 = -s;
     if stride == 1 {
-        exp_rotation1_stride1(&mut x[..len as usize], c, s, ms);
+        exp_rotation1_stride1(x, c, s, ms);
         return;
     }
     // Forward pass
-    let fwd_end = len - stride;
-    if fwd_end > 0 {
-        for i in 0..fwd_end as usize {
-            let x1 = x[i];
-            let x2 = x[i + stride as usize];
-            x[i + stride as usize] = c * x2 + s * x1;
-            x[i] = c * x1 + ms * x2;
-        }
+    let len = x.len();
+    for i in 0..len.saturating_sub(stride) {
+        let x1 = x[i];
+        let x2 = x[i + stride];
+        x[i + stride] = c * x2 + s * x1;
+        x[i] = c * x1 + ms * x2;
     }
     // Backward pass
-    let bwd_end = len - 2 * stride - 1;
-    if bwd_end >= 0 {
-        for i in (0..=bwd_end as usize).rev() {
-            let x1 = x[i];
-            let x2 = x[i + stride as usize];
-            x[i + stride as usize] = c * x2 + s * x1;
-            x[i] = c * x1 + ms * x2;
-        }
+    for i in (0..len.saturating_sub(2 * stride)).rev() {
+        let x1 = x[i];
+        let x2 = x[i + stride];
+        x[i + stride] = c * x2 + s * x1;
+        x[i] = c * x1 + ms * x2;
     }
 }
 
@@ -115,36 +133,37 @@ fn exp_rotation1_stride1(x: &mut [f32], c: f32, s: f32, ms: f32) {
 
 /// Upstream C: celt/vq.c:exp_rotation
 #[inline]
-pub fn exp_rotation(x: &mut [f32], mut len: i32, dir: i32, stride: i32, k: i32, spread: i32) {
+pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, spread: i32) {
     const SPREAD_FACTOR: [i32; 3] = [15, 10, 5];
-    let mut stride2: i32 = 0;
-    if 2 * k >= len || spread == SPREAD_NONE {
+    let mut stride2 = 0;
+    let n = x.len() as i32;
+    if 2 * k >= n || spread == SPREAD_NONE {
         return;
     }
     let factor = SPREAD_FACTOR[(spread - 1) as usize];
-    let gain: f32 = 1.0f32 * len as f32 / (len + factor * k) as f32;
+    let gain: f32 = 1.0f32 * n as f32 / (n + factor * k) as f32;
     let theta: f32 = 0.5f32 * (gain * gain);
     let c = cos_norm(theta);
     let s = cos_norm(1.0f32 - theta);
+    let len = x.len();
     if len >= 8 * stride {
         stride2 = 1;
         while (stride2 * stride2 + stride2) * stride + (stride >> 2) < len {
             stride2 += 1;
         }
     }
-    len = udiv(len as u32, stride as u32) as i32;
+    let len = udiv(len as u32, stride as u32) as usize;
     for i in 0..stride {
-        let off = (i * len) as usize;
-        let sub = &mut x[off..off + len as usize];
-        if dir < 0 {
+        let sub = &mut x[i * len..][..len];
+        if rotation == Rotation::Inverse {
             if stride2 != 0 {
-                exp_rotation1(sub, len, stride2, s, c);
+                exp_rotation1(sub, stride2, s, c);
             }
-            exp_rotation1(sub, len, 1, c, s);
+            exp_rotation1(sub, 1, c, s);
         } else {
-            exp_rotation1(sub, len, 1, c, -s);
+            exp_rotation1(sub, 1, c, -s);
             if stride2 != 0 {
-                exp_rotation1(sub, len, stride2, s, -c);
+                exp_rotation1(sub, stride2, s, -c);
             }
         }
     }
@@ -152,24 +171,24 @@ pub fn exp_rotation(x: &mut [f32], mut len: i32, dir: i32, stride: i32, k: i32, 
 
 /// Upstream C: celt/vq.c:normalise_residual
 #[inline]
-fn normalise_residual(iy: &[i32], x: &mut [f32], n: i32, ryy: f32, gain: f32) {
+fn normalise_residual(iy: &[i32], x: &mut [f32], ryy: f32, gain: f32) {
     let g = rsqrt(ryy) * gain;
-    for i in 0..n as usize {
-        x[i] = g * iy[i] as f32;
+    for (x, &iy) in x.iter_mut().zip(iy) {
+        *x = g * iy as f32;
     }
 }
 
 /// Upstream C: celt/vq.c:extract_collapse_mask
-fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
+fn extract_collapse_mask(iy: &[i32], b: usize) -> u32 {
     if b <= 1 {
         return 1;
     }
-    let n0 = udiv(n as u32, b as u32) as i32;
+    let n0 = udiv(iy.len() as u32, b as u32) as usize;
     let mut collapse_mask: u32 = 0;
     for i in 0..b {
         let mut tmp: u32 = 0;
-        for j in 0..n0 {
-            tmp |= iy[(i * n0 + j) as usize] as u32;
+        for &iy in &iy[i * n0..][..n0] {
+            tmp |= iy as u32;
         }
         collapse_mask |= u32::from(tmp != 0) << i;
     }
@@ -179,21 +198,14 @@ fn extract_collapse_mask(iy: &[i32], n: i32, b: i32) -> u32 {
 /// Searches the pulse vector closest to `x`.
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_c
-pub(crate) fn pvq_search_scalar(
-    x: &mut [f32],
-    iy: &mut [i32],
-    k: i32,
-    n: i32,
-    scratch: &mut [f32],
-) -> f32 {
+pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: &mut [f32]) -> f32 {
     let mut sum: f32 = 0.0;
     let mut xy: f32;
     let mut yy: f32;
-    let n = n as usize;
+    let n = x.len();
     // Max CELT band size is 176.
     debug_assert!(n <= 176);
     // Pre-slice to hoist bounds checks out of the hot loops.
-    let x = &mut x[..n];
     let iy = &mut iy[..n];
     let (y, signx) = scratch.split_at_mut(PVQ_SCRATCH_LEN);
     let y = &mut y[..n];
@@ -277,22 +289,14 @@ pub(crate) fn pvq_search_scalar(
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_N2
 #[cfg(feature = "qext")]
-fn pvq_search_n2(
-    x: &[f32],
-    iy: &mut [i32],
-    up_iy: &mut [i32],
-    k: i32,
-    up: i32,
-    refine: &mut i32,
-) -> f32 {
+fn pvq_search_n2(x: &[f32], iy: &mut [i32], up_iy: &mut [i32], k: i32, up: i32) -> (f32, i32) {
     let sum = x[0].abs() + x[1].abs();
     if sum < EPSILON {
         iy[0] = k;
         up_iy[0] = up * k;
         iy[1] = 0;
         up_iy[1] = 0;
-        *refine = 0;
-        return k as f32 * k as f32 * up as f32 * up as f32;
+        return (k as f32 * k as f32 * up as f32 * up as f32, 0);
     }
     let rcp_sum = 1.0f32 / sum;
     iy[0] = (0.5 + k as f32 * x[0] * rcp_sum).floor() as i32;
@@ -302,15 +306,16 @@ fn pvq_search_n2(
     let offset = up_iy[0] - up * iy[0];
     iy[1] = k - iy[0].abs();
     up_iy[1] = up * k - up_iy[0].abs();
-    if x[1] < 0.0 {
+    let refine = if x[1] < 0.0 {
         iy[1] = -iy[1];
         up_iy[1] = -up_iy[1];
-        *refine = -offset;
+        -offset
     } else {
-        *refine = offset;
-    }
+        offset
+    };
     // `opus_val64` is a float in the float build.
-    up_iy[0] as f32 * up_iy[0] as f32 + up_iy[1] as f32 * up_iy[1] as f32
+    let yy = up_iy[0] as f32 * up_iy[0] as f32 + up_iy[1] as f32 * up_iy[1] as f32;
+    (yy, refine)
 }
 
 /// Refine PVQ quantization by adjusting integer pulse counts.
@@ -326,12 +331,11 @@ fn pvq_refine(
     k: i32,
     up: i32,
     margin: i32,
-    n: i32,
 ) -> bool {
     let mut rounding = [0.0f32; PVQ_SCRATCH_LEN];
-    let rounding = &mut rounding[..n as usize];
+    let rounding = &mut rounding[..xn.len()];
     // Upstream's loops run over N; `iy` can be longer scratch holding other bands' pulses.
-    let iy = &mut iy[..n as usize];
+    let iy = &mut iy[..xn.len()];
     let mut iysum: i32 = 0;
 
     for ((&x_n, iy_i), rounding_i) in xn.iter().zip(iy.iter_mut()).zip(rounding.iter_mut()) {
@@ -383,15 +387,13 @@ fn pvq_search_extra(
     k: i32,
     up: i32,
     refine: &mut [i32],
-    n: i32,
 ) -> f32 {
     let mut failed = false;
-    let n_i32 = n;
-    let n_usize = n_i32 as usize;
+    let n = x.len();
 
-    let sum: f32 = x.iter().take(n_usize).map(|x| x.abs()).sum();
+    let sum: f32 = x.iter().map(|x| x.abs()).sum();
     let mut xn = [0.0f32; PVQ_SCRATCH_LEN];
-    let xn = &mut xn[..n_usize];
+    let xn = &mut xn[..n];
     if sum < EPSILON {
         failed = true;
     } else {
@@ -401,8 +403,8 @@ fn pvq_search_extra(
         }
     }
     // Upstream refines `iy` against itself, then `up_iy` against the refined `iy`.
-    failed = failed || pvq_refine(xn, iy, None, k, 1, k + 1, n_i32);
-    failed = failed || pvq_refine(xn, up_iy, Some(&iy[..n_usize]), up * k, up, up, n_i32);
+    failed = failed || pvq_refine(xn, iy, None, k, 1, k + 1);
+    failed = failed || pvq_refine(xn, up_iy, Some(&iy[..n]), up * k, up, up);
     if failed {
         iy[0] = k;
         iy[1..].fill(0);
@@ -428,13 +430,16 @@ fn pvq_search_extra(
 }
 
 impl RangeCoder<'_> {
-    /// Encode refinement value with adaptive bit allocation.
+    /// Encodes the difference between a fine pulse count and `up` times the coarse one.
+    ///
+    /// A flag with a probability of `2^-large_logp` marks a magnitude above `up / 2`, and
+    /// `extra_bits` bits follow in both cases.
     ///
     /// Upstream C: celt/vq.c:ec_enc_refine
     #[cfg(feature = "qext")]
-    fn encode_refinement(&mut self, refine: i32, up: i32, extra_bits: i32, use_entropy: bool) {
+    fn encode_refinement(&mut self, refine: i32, up: i32, extra_bits: i32, large_logp: u32) {
         let large = refine.abs() > up / 2;
-        self.encode_bit_logp(i32::from(large), if use_entropy { 3 } else { 1 });
+        self.encode_bit_logp(i32::from(large), large_logp);
         if large {
             self.encode_bits(u32::from(refine < 0), 1);
             self.encode_bits((refine.abs() - up / 2 - 1) as u32, extra_bits as u32 - 1);
@@ -443,12 +448,12 @@ impl RangeCoder<'_> {
         }
     }
 
-    /// Decode refinement value with adaptive bit allocation.
+    /// Decodes a value coded by [`Self::encode_refinement`].
     ///
     /// Upstream C: celt/vq.c:ec_dec_refine
     #[cfg(feature = "qext")]
-    fn decode_refinement(&mut self, up: i32, extra_bits: i32, use_entropy: bool) -> i32 {
-        let large = self.decode_bit_logp(if use_entropy { 3 } else { 1 });
+    fn decode_refinement(&mut self, up: i32, extra_bits: i32, large_logp: u32) -> i32 {
+        let large = self.decode_bit_logp(large_logp);
         if large != 0 {
             let sign = self.decode_bits(1);
             let mut refine = self.decode_bits(extra_bits as u32 - 1) as i32 + up / 2 + 1;
@@ -462,21 +467,22 @@ impl RangeCoder<'_> {
     }
 }
 
-/// Reconstruct signal from cubic quantization.
+/// Writes the unit vector of a cube point to `x`, scaled by `gain`.
+///
+/// The point has the coordinate `face_value` at index `face`, either `k` or `-k`.
 ///
 /// Upstream C: celt/vq.c:cubic_synthesis
 #[cfg(feature = "qext")]
-fn cubic_synthesis(x: &mut [f32], iy: &[i32], n: i32, k: i32, face: usize, sign: bool, gain: f32) {
-    let n = n as usize;
-    for (x_i, &iy_i) in x.iter_mut().zip(iy.iter()).take(n) {
+fn cubic_synthesis(x: &mut [f32], iy: &[i32], k: i32, face: usize, face_value: f32, gain: f32) {
+    for (x_i, &iy_i) in x.iter_mut().zip(iy) {
         *x_i = (1 + 2 * iy_i) as f32 - k as f32;
     }
-    x[face] = if sign { -(k as f32) } else { k as f32 };
-    let sum: f32 = x.iter().take(n).map(|x| x * x).sum();
+    x[face] = face_value;
+    let sum: f32 = x.iter().map(|x| x * x).sum();
     // Match upstream float path semantics: C computes `1.f/sqrt(sum)` with `sqrt`
     // operating in double precision before rounding back to float.
     let mag = (1.0f64 / f64::from(sum).sqrt()) as f32;
-    for x_i in x.iter_mut().take(n) {
+    for x_i in x.iter_mut() {
         *x_i *= mag * gain;
     }
 }
@@ -487,50 +493,49 @@ fn cubic_synthesis(x: &mut [f32], iy: &[i32], n: i32, k: i32, face: usize, sign:
 #[cfg(feature = "qext")]
 pub(crate) fn cubic_quant(
     x: &mut [f32],
-    n: i32,
     res: i32,
-    b: i32,
+    b: usize,
     enc: &mut RangeCoder<'_>,
     gain: f32,
-    resynth: i32,
+    resynth: Resynthesis,
 ) -> u32 {
-    let n_i32 = n;
-    let n_usize = n_i32 as usize;
+    let n = x.len();
     let mut k = 1 << res;
     // Using odd k on transients to avoid adding pre-echo
     if b != 1 {
         k = 1.max(k - 1);
     }
     if k == 1 {
-        if resynth != 0 {
-            x[..n_usize].fill(0.0);
+        if resynth == Resynthesis::Run {
+            x.fill(0.0);
         }
         return 0;
     }
     let mut face: usize = 0;
     let mut faceval: f32 = -1.0;
-    for (i, &x_i) in x.iter().enumerate().take(n_usize) {
+    for (i, &x_i) in x.iter().enumerate() {
         if x_i.abs() > faceval {
             faceval = x_i.abs();
             face = i;
         }
     }
     let sign = x[face] < 0.0;
-    enc.encode_uint(face as u32, n_i32 as u32);
+    enc.encode_uint(face as u32, n as u32);
     enc.encode_bits(u32::from(sign), 1);
     let norm = 0.5 * k as f32 / (faceval + EPSILON);
     let mut iy = [0i32; PVQ_SCRATCH_LEN];
-    let iy = &mut iy[..n_usize];
-    for (iy_i, &x_i) in iy.iter_mut().zip(x.iter()).take(n_usize) {
+    let iy = &mut iy[..n];
+    for (iy_i, &x_i) in iy.iter_mut().zip(x.iter()) {
         *iy_i = (k - 1).min(((x_i + faceval) * norm).floor() as i32);
     }
-    for (i, &iy_i) in iy.iter().enumerate().take(n_usize) {
+    for (i, &iy_i) in iy.iter().enumerate() {
         if i != face {
             enc.encode_bits(iy_i as u32, res as u32);
         }
     }
-    if resynth != 0 {
-        cubic_synthesis(x, iy, n_i32, k, face, sign, gain);
+    if resynth == Resynthesis::Run {
+        let face_value = if sign { -(k as f32) } else { k as f32 };
+        cubic_synthesis(x, iy, k, face, face_value, gain);
     }
     (1u32 << b) - 1
 }
@@ -541,33 +546,32 @@ pub(crate) fn cubic_quant(
 #[cfg(feature = "qext")]
 pub(crate) fn cubic_unquant(
     x: &mut [f32],
-    n: i32,
     res: i32,
-    b: i32,
+    b: usize,
     dec: &mut RangeCoder<'_>,
     gain: f32,
 ) -> u32 {
-    let n_i32 = n;
-    let n_usize = n_i32 as usize;
+    let n = x.len();
     let mut k = 1 << res;
     if b != 1 {
         k = 1.max(k - 1);
     }
     if k == 1 {
-        x[..n_usize].fill(0.0);
+        x.fill(0.0);
         return 0;
     }
-    let face = dec.decode_uint(n_i32 as u32) as usize;
+    let face = dec.decode_uint(n as u32) as usize;
     let sign = dec.decode_bits(1) != 0;
     let mut iy = [0i32; PVQ_SCRATCH_LEN];
-    let iy = &mut iy[..n_usize];
-    for (i, iy_i) in iy.iter_mut().enumerate().take(n_usize) {
+    let iy = &mut iy[..n];
+    for (i, iy_i) in iy.iter_mut().enumerate() {
         if i != face {
             *iy_i = dec.decode_bits(res as u32) as i32;
         }
     }
     iy[face] = 0;
-    cubic_synthesis(x, iy, n_i32, k, face, sign, gain);
+    let face_value = if sign { -(k as f32) } else { k as f32 };
+    cubic_synthesis(x, iy, k, face, face_value, gain);
     (1u32 << b) - 1
 }
 
@@ -577,22 +581,22 @@ pub(crate) fn alg_quant(
     x: &mut [f32],
     iy: &mut [i32],
     search: &mut [f32],
-    n: i32,
     k: i32,
     spread: i32,
-    b: i32,
+    b: usize,
     enc: &mut RangeCoder<'_>,
     gain: f32,
-    resynth: i32,
+    resynth: Resynthesis,
     arch: Arch,
     #[cfg(feature = "qext")] ext_enc: &mut RangeCoder<'_>,
     #[cfg(feature = "qext")] extra_bits: i32,
 ) -> u32 {
+    let n = x.len();
     debug_assert!(k > 0);
     debug_assert!(n > 1);
     // Max CELT band size is 176; the SSE2 search writes up to n+3 pulses.
-    debug_assert!((n as usize + 3) <= iy.len());
-    exp_rotation(x, n, 1, b, k, spread);
+    debug_assert!(n + 3 <= iy.len());
+    exp_rotation(x, Rotation::Forward, b, k, spread);
 
     #[cfg(feature = "qext")]
     let collapse_mask;
@@ -603,57 +607,59 @@ pub(crate) fn alg_quant(
     {
         if n == 2 && extra_bits >= 2 {
             let mut up_iy = [0i32; 2];
-            let mut refine = 0i32;
             let up = (1 << extra_bits) - 1;
-            let yy = pvq_search_n2(x, iy, &mut up_iy, k, up, &mut refine);
-            collapse_mask = extract_collapse_mask(&up_iy, n, b);
-            encode_pulses(&iy[..n as usize], k, enc);
+            let (yy, refine) = pvq_search_n2(x, iy, &mut up_iy, k, up);
+            collapse_mask = extract_collapse_mask(&up_iy, b);
+            encode_pulses(&iy[..n], k, enc);
             ext_enc.encode_uint((refine + (up - 1) / 2) as u32, up as u32);
-            if resynth != 0 {
-                normalise_residual(&up_iy, x, n, yy, gain);
-                exp_rotation(x, n, -1, b, k, spread);
+            if resynth == Resynthesis::Run {
+                normalise_residual(&up_iy, x, yy, gain);
+                exp_rotation(x, Rotation::Inverse, b, k, spread);
             }
         } else if extra_bits >= 2 {
-            let n_usize = n as usize;
             let mut up_iy = [0i32; PVQ_SCRATCH_LEN];
-            let up_iy = &mut up_iy[..n_usize];
+            let up_iy = &mut up_iy[..n];
             let mut refine = [0i32; PVQ_SCRATCH_LEN];
-            let refine = &mut refine[..n_usize];
+            let refine = &mut refine[..n];
             let up = (1 << extra_bits) - 1;
-            let yy = pvq_search_extra(x, iy, up_iy, k, up, refine, n);
-            collapse_mask = extract_collapse_mask(up_iy, n, b);
-            encode_pulses(&iy[..n as usize], k, enc);
-            let use_entropy =
-                (ext_enc.storage as i32 * 8 - ext_enc.tell()) > (n - 1) * (extra_bits + 3) + 1;
-            for &refine_i in refine.iter().take(n_usize - 1) {
-                ext_enc.encode_refinement(refine_i, up, extra_bits, use_entropy);
+            let yy = pvq_search_extra(x, iy, up_iy, k, up, refine);
+            collapse_mask = extract_collapse_mask(up_iy, b);
+            encode_pulses(&iy[..n], k, enc);
+            let bits_left = ext_enc.storage as i32 * 8 - ext_enc.tell();
+            let large_logp = if bits_left > (n as i32 - 1) * (extra_bits + 3) + 1 {
+                3
+            } else {
+                1
+            };
+            for &refine_i in refine.iter().take(n - 1) {
+                ext_enc.encode_refinement(refine_i, up, extra_bits, large_logp);
             }
-            if iy[n_usize - 1] == 0 {
-                ext_enc.encode_bits(u32::from(up_iy[n_usize - 1] < 0), 1);
+            if iy[n - 1] == 0 {
+                ext_enc.encode_bits(u32::from(up_iy[n - 1] < 0), 1);
             }
-            if resynth != 0 {
-                normalise_residual(up_iy, x, n, yy, gain);
-                exp_rotation(x, n, -1, b, k, spread);
+            if resynth == Resynthesis::Run {
+                normalise_residual(up_iy, x, yy, gain);
+                exp_rotation(x, Rotation::Inverse, b, k, spread);
             }
         } else {
-            let yy = pvq_search(x, iy, k, n, arch, search);
-            collapse_mask = extract_collapse_mask(iy, n, b);
-            encode_pulses(&iy[..n as usize], k, enc);
-            if resynth != 0 {
-                normalise_residual(iy, x, n, yy, gain);
-                exp_rotation(x, n, -1, b, k, spread);
+            let yy = pvq_search(x, iy, k, arch, search);
+            collapse_mask = extract_collapse_mask(&iy[..n], b);
+            encode_pulses(&iy[..n], k, enc);
+            if resynth == Resynthesis::Run {
+                normalise_residual(iy, x, yy, gain);
+                exp_rotation(x, Rotation::Inverse, b, k, spread);
             }
         }
     }
 
     #[cfg(not(feature = "qext"))]
     {
-        let yy = pvq_search(x, iy, k, n, arch, search);
-        collapse_mask = extract_collapse_mask(iy, n, b);
-        encode_pulses(&iy[..n as usize], k, enc);
-        if resynth != 0 {
-            normalise_residual(iy, x, n, yy, gain);
-            exp_rotation(x, n, -1, b, k, spread);
+        let yy = pvq_search(x, iy, k, arch, search);
+        collapse_mask = extract_collapse_mask(&iy[..n], b);
+        encode_pulses(&iy[..n], k, enc);
+        if resynth == Resynthesis::Run {
+            normalise_residual(iy, x, yy, gain);
+            exp_rotation(x, Rotation::Inverse, b, k, spread);
         }
     }
 
@@ -667,21 +673,21 @@ pub(crate) fn alg_quant(
 pub(crate) fn alg_unquant(
     x: &mut [f32],
     iy: &mut [i32],
-    n: i32,
     k: i32,
     spread: i32,
-    b: i32,
+    b: usize,
     dec: &mut RangeCoder<'_>,
     gain: f32,
     #[cfg(feature = "qext")] ext_dec: &mut RangeCoder<'_>,
     #[cfg(feature = "qext")] extra_bits: i32,
 ) -> u32 {
+    let n = x.len();
     debug_assert!(k > 0);
     debug_assert!(n > 1);
     #[cfg(feature = "qext")]
-    let mut ryy = decode_pulses(&mut iy[..n as usize], k, dec);
+    let mut ryy = decode_pulses(&mut iy[..n], k, dec);
     #[cfg(not(feature = "qext"))]
-    let ryy = decode_pulses(&mut iy[..n as usize], k, dec);
+    let ryy = decode_pulses(&mut iy[..n], k, dec);
 
     #[cfg(feature = "qext")]
     {
@@ -706,71 +712,76 @@ pub(crate) fn alg_unquant(
             }
             ryy = iy[0] as f32 * iy[0] as f32 + iy[1] as f32 * iy[1] as f32;
         } else if extra_bits >= 2 {
-            let n_usize = n as usize;
             let up = (1 << extra_bits) - 1;
-            let use_entropy =
-                (ext_dec.storage as i32 * 8 - ext_dec.tell()) > (n - 1) * (extra_bits + 3) + 1;
+            let bits_left = ext_dec.storage as i32 * 8 - ext_dec.tell();
+            let large_logp = if bits_left > (n as i32 - 1) * (extra_bits + 3) + 1 {
+                3
+            } else {
+                1
+            };
             let mut refine = [0i32; PVQ_SCRATCH_LEN];
-            let refine = &mut refine[..n_usize];
-            for refine_i in refine.iter_mut().take(n_usize - 1) {
-                *refine_i = ext_dec.decode_refinement(up, extra_bits, use_entropy);
+            let refine = &mut refine[..n];
+            for refine_i in refine.iter_mut().take(n - 1) {
+                *refine_i = ext_dec.decode_refinement(up, extra_bits, large_logp);
             }
-            let sign = if iy[n_usize - 1] == 0 {
+            let sign = if iy[n - 1] == 0 {
                 ext_dec.decode_bits(1) != 0
             } else {
-                iy[n_usize - 1] < 0
+                iy[n - 1] < 0
             };
-            for (iy_i, &refine_i) in iy.iter_mut().zip(refine.iter()).take(n_usize - 1) {
+            for (iy_i, &refine_i) in iy.iter_mut().zip(refine.iter()).take(n - 1) {
                 *iy_i = *iy_i * up + refine_i;
             }
-            iy[n_usize - 1] = up * k;
-            let tail_abs_sum: i32 = iy.iter().take(n_usize - 1).map(|v| v.abs()).sum();
-            iy[n_usize - 1] -= tail_abs_sum;
+            iy[n - 1] = up * k;
+            let tail_abs_sum: i32 = iy.iter().take(n - 1).map(|v| v.abs()).sum();
+            iy[n - 1] -= tail_abs_sum;
             if sign {
-                iy[n_usize - 1] = -iy[n_usize - 1];
+                iy[n - 1] = -iy[n - 1];
             }
             let mut yy64: f32 = 0.0;
-            for iy_i in iy.iter().take(n_usize) {
+            for iy_i in iy.iter().take(n) {
                 yy64 += *iy_i as f32 * *iy_i as f32;
             }
             ryy = yy64;
         }
     }
 
-    normalise_residual(iy, x, n, ryy, gain);
-    exp_rotation(x, n, -1, b, k, spread);
-    extract_collapse_mask(iy, n, b)
+    normalise_residual(iy, x, ryy, gain);
+    exp_rotation(x, Rotation::Inverse, b, k, spread);
+    extract_collapse_mask(&iy[..n], b)
 }
 
 /// Upstream C: celt/vq.c:renormalise_vector
 #[inline]
-pub(crate) fn renormalise_vector(x: &mut [f32], n: i32, gain: f32, _arch: Arch) {
-    let energy = EPSILON + inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
+pub(crate) fn renormalise_vector(x: &mut [f32], gain: f32, _arch: Arch) {
+    let energy = EPSILON + inner_prod(x, x, x.len(), _arch);
     let g = rsqrt(energy) * gain;
-    for xi in x[..n as usize].iter_mut() {
+    for xi in x.iter_mut() {
         *xi *= g;
     }
 }
 
+/// Returns the angle between two vectors in Q30, from 0 for a silent second one to 2^30 for a
+/// silent first one.
 ///
-/// Returns Q30 value in range [0, 1073741824] (= 2^30).
-/// Callers that need Q14 should right-shift by 16.
 /// Upstream C: celt/vq.c:stereo_itheta
 #[inline(never)]
 #[must_use]
-pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], stereo: i32, n: i32, _arch: Arch) -> i32 {
+pub(crate) fn stereo_itheta(x: &[f32], y: &[f32], split: Split, _arch: Arch) -> i32 {
     let mut emid: f32 = 0.0;
     let mut eside: f32 = 0.0;
-    if stereo != 0 {
-        for i in 0..n as usize {
+    let n = x.len();
+    let y = &y[..n];
+    if split == Split::Stereo {
+        for i in 0..n {
             let m = x[i] + y[i];
             let s = x[i] - y[i];
             emid += m * m;
             eside += s * s;
         }
     } else {
-        emid += inner_prod(&x[..n as usize], &x[..n as usize], n as usize, _arch);
-        eside += inner_prod(&y[..n as usize], &y[..n as usize], n as usize, _arch);
+        emid += inner_prod(x, x, n, _arch);
+        eside += inner_prod(y, y, n, _arch);
     }
     let mid = sqrt(emid);
     let side = sqrt(eside);
@@ -784,7 +795,7 @@ mod tests {
     #[test]
     fn refine_rounds_halves_in_double_as_upstream_does() {
         let mut iy = [0i32; 3];
-        let failed = pvq_refine(&[0.49999997, 0.49999997, 6e-8], &mut iy, None, 1, 1, 2, 3);
+        let failed = pvq_refine(&[0.49999997, 0.49999997, 6e-8], &mut iy, None, 1, 1, 2);
         assert!(!failed);
         assert_eq!(iy, [1, 0, 0]);
     }
@@ -795,7 +806,7 @@ mod tests {
         let mut iy = [0i32; 5];
         let mut up_iy = [0i32; 5];
         let mut refine = [0i32; 5];
-        let yy = pvq_search_extra(&x, &mut iy, &mut up_iy, 5, 2047, &mut refine, 5);
+        let yy = pvq_search_extra(&x, &mut iy, &mut up_iy, 5, 2047, &mut refine);
         assert_eq!(up_iy, [2859, 3526, 1734, -809, -1307]);
         assert_eq!(yy, 25976040.0);
     }

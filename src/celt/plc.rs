@@ -17,7 +17,7 @@ use crate::dnn::spectrum::FRAME_SIZE;
 use crate::{
     arch::Arch,
     celt::{
-        comb_filter::{COMBFILTER_MINPERIOD, comb_filter, comb_filter_inplace},
+        comb_filter::{COMBFILTER_MINPERIOD, CombTaps, comb_filter, comb_filter_inplace},
         decoder::{
             DECODE_BUFFER_SIZE, Decoder, FRAME_PLC_NOISE, FRAME_PLC_PERIODIC,
             PLC_FILTER_SCRATCH_SIZE, synthesize,
@@ -136,11 +136,11 @@ fn plc_pitch_search(
     let mut pitch_index = pitch::pitch_search(
         &lp_pitch_buf[(PLC_PITCH_LAG_MAX >> 1) as usize..],
         &lp_pitch_buf,
-        DECODE_BUFFER_SIZE as i32 - PLC_PITCH_LAG_MAX,
-        PLC_PITCH_LAG_MAX - PLC_PITCH_LAG_MIN,
+        DECODE_BUFFER_SIZE - PLC_PITCH_LAG_MAX as usize,
+        (PLC_PITCH_LAG_MAX - PLC_PITCH_LAG_MIN) as usize,
         scratch,
         _arch,
-    );
+    ) as i32;
     pitch_index = PLC_PITCH_LAG_MAX - pitch_index;
     qext_scale * pitch_index
 }
@@ -158,6 +158,10 @@ impl Decoder {
         // The overlap is at most 240 samples, in the 96 kHz mode.
         let mut etmp = [0.0f32; 240];
         let etmp = &mut etmp[..overlap_u];
+        let [old, new] = self.postfilter_taps().map(|taps| CombTaps {
+            gain: -taps.gain,
+            ..taps
+        });
 
         let mut c = 0;
         loop {
@@ -167,18 +171,11 @@ impl Decoder {
             // the post-filter will be re-applied in the decoder after the MDCT overlap.
             comb_filter(
                 etmp,
-                0,
                 &self.decode_mem[ch_off..ch_off + chan_stride],
                 decode_buffer_size - n,
-                self.postfilter_period_old,
-                self.postfilter_period,
-                overlap,
-                -self.postfilter_gain_old,
-                -self.postfilter_gain,
-                self.postfilter_tapset_old,
-                self.postfilter_tapset,
+                old,
+                new,
                 &[],
-                0,
                 self.arch,
             );
 
@@ -304,7 +301,7 @@ impl Decoder {
                         x[boffs + j] = (seed as i32 >> 20) as f32;
                         j += 1;
                     }
-                    renormalise_vector(&mut x[boffs..boffs + blen], blen as i32, Q15ONE, self.arch);
+                    renormalise_vector(&mut x[boffs..boffs + blen], Q15ONE, self.arch);
                     i += 1;
                 }
                 c += 1;
@@ -343,39 +340,29 @@ impl Decoder {
             {
                 let mut c = 0;
                 loop {
-                    self.postfilter_period = self.postfilter_period.max(COMBFILTER_MINPERIOD);
+                    self.postfilter_period =
+                        self.postfilter_period.max(COMBFILTER_MINPERIOD as i32);
                     self.postfilter_period_old =
-                        self.postfilter_period_old.max(COMBFILTER_MINPERIOD);
+                        self.postfilter_period_old.max(COMBFILTER_MINPERIOD as i32);
                     let ch_off = c as usize * chan_stride;
                     let out_syn_off = decode_buffer_size - n;
+                    let [old, current] = self.postfilter_taps();
                     let dm_slice = &mut self.decode_mem[ch_off..ch_off + chan_stride];
                     comb_filter_inplace(
-                        dm_slice,
+                        &mut dm_slice[..out_syn_off + mode.short_mdct_size as usize],
                         out_syn_off,
-                        self.postfilter_period_old,
-                        self.postfilter_period,
-                        mode.short_mdct_size,
-                        self.postfilter_gain_old,
-                        self.postfilter_gain,
-                        self.postfilter_tapset_old,
-                        self.postfilter_tapset,
+                        old,
+                        current,
                         &mode.window[..overlap as usize],
-                        overlap,
                         self.arch,
                     );
                     if lm != 0 {
                         comb_filter_inplace(
-                            dm_slice,
+                            &mut dm_slice[..out_syn_off + n],
                             out_syn_off + mode.short_mdct_size as usize,
-                            self.postfilter_period,
-                            self.postfilter_period,
-                            n_i32 - mode.short_mdct_size,
-                            self.postfilter_gain,
-                            self.postfilter_gain,
-                            self.postfilter_tapset,
-                            self.postfilter_tapset,
+                            current,
+                            current,
                             &mode.window[..overlap as usize],
-                            overlap,
                             self.arch,
                         );
                     }

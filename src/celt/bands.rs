@@ -245,7 +245,7 @@ pub(crate) fn anti_collapse(
                 }
             }
             if renormalize != 0 {
-                renormalise_vector(&mut x_[x_off..x_off + x_len], n0 << lm, Q15ONE, arch);
+                renormalise_vector(&mut x_[x_off..x_off + x_len], Q15ONE, arch);
             }
             ch += 1;
             if ch >= channels {
