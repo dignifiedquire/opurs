@@ -112,7 +112,7 @@ fn test_entropy_encoder_overflow() {
     enc.finish();
 
     // The encoder should have errored (buffer overflow)
-    assert!(enc.error != 0, "Encoder should have set error on overflow");
+    assert!(enc.error, "Encoder should have set error on overflow");
 
     let mut dec = RangeCoder::new_decoder(&mut buf);
     // The raw bits should have been overwritten by range coder data
@@ -248,7 +248,7 @@ fn test_entropy_cross_method_compatibility() {
             match enc_method[j] {
                 0 => enc.encode(fl, fh, p),
                 1 => enc.encode_bin(fl, fh, logp1[j]),
-                2 => enc.encode_bit_logp(data[j] as i32, logp1[j]),
+                2 => enc.encode_bit_logp(data[j] != 0, logp1[j]),
                 3 => {
                     let icdf: [u8; 2] = [1, 0];
                     enc.encode_icdf(data[j] as i32, &icdf, logp1[j]);
@@ -300,7 +300,7 @@ fn test_entropy_cross_method_compatibility() {
                     );
                     s
                 }
-                2 => dec.decode_bit_logp(logp1[j]) as u32,
+                2 => u32::from(dec.decode_bit_logp(logp1[j])),
                 3 => {
                     let icdf: [u8; 2] = [1, 0];
                     dec.decode_icdf(&icdf, logp1[j]) as u32
@@ -333,18 +333,18 @@ fn test_entropy_patch_initial_bits() {
     // Test 1: patch 2 bits to value 3
     {
         let mut enc = RangeCoder::new_encoder(&mut buf);
-        enc.encode_bit_logp(0, 1);
-        enc.encode_bit_logp(0, 1);
-        enc.encode_bit_logp(0, 1);
-        enc.encode_bit_logp(0, 1);
-        enc.encode_bit_logp(0, 2);
+        enc.encode_bit_logp(false, 1);
+        enc.encode_bit_logp(false, 1);
+        enc.encode_bit_logp(false, 1);
+        enc.encode_bit_logp(false, 1);
+        enc.encode_bit_logp(false, 2);
         enc.patch_initial_bits(3, 2);
-        assert_eq!(enc.error, 0, "patch_initial_bits failed");
+        assert!(!enc.error, "patch_initial_bits failed");
 
         // Patching 5 bits should fail (not enough data)
         enc.patch_initial_bits(0, 5);
-        assert_ne!(
-            enc.error, 0,
+        assert!(
+            enc.error,
             "patch_initial_bits didn't fail when it should have"
         );
 
@@ -356,12 +356,12 @@ fn test_entropy_patch_initial_bits() {
     // Test 2: another patch scenario
     {
         let mut enc = RangeCoder::new_encoder(&mut buf);
-        enc.encode_bit_logp(0, 1);
-        enc.encode_bit_logp(0, 1);
-        enc.encode_bit_logp(1, 6);
-        enc.encode_bit_logp(0, 2);
+        enc.encode_bit_logp(false, 1);
+        enc.encode_bit_logp(false, 1);
+        enc.encode_bit_logp(true, 6);
+        enc.encode_bit_logp(false, 2);
         enc.patch_initial_bits(0, 2);
-        assert_eq!(enc.error, 0, "patch_initial_bits failed (test 2)");
+        assert!(!enc.error, "patch_initial_bits failed (test 2)");
 
         enc.finish();
         assert_eq!(enc.offs, 2, "Expected 2 bytes after patch_initial_bits");
@@ -379,13 +379,13 @@ fn test_entropy_raw_bits_overflow() {
     // Test 1: 48 raw bits + 1 range bit should overflow 2 bytes
     {
         let mut enc = RangeCoder::new_encoder(&mut buf);
-        enc.encode_bit_logp(0, 2);
+        enc.encode_bit_logp(false, 2);
         for _ in 0..48 {
             enc.encode_bits(0, 1);
         }
         enc.finish();
-        assert_ne!(
-            enc.error, 0,
+        assert!(
+            enc.error,
             "Raw bits overfill didn't fail when it should have"
         );
     }
@@ -397,9 +397,6 @@ fn test_entropy_raw_bits_overflow() {
             enc.encode_bits(0, 1);
         }
         enc.finish();
-        assert_ne!(
-            enc.error, 0,
-            "17 raw bits encoded in two bytes without error"
-        );
+        assert!(enc.error, "17 raw bits encoded in two bytes without error");
     }
 }

@@ -109,31 +109,52 @@ fn compute_mask_metrics<const C: usize>(
     })
 }
 
+/// Coding of weak transients.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum WeakTransients {
+    /// They code as short blocks, as all transients do.
+    ShortBlocks,
+    /// They code as a long block, to keep the energy stable at low bitrates.
+    LongBlock,
+}
+
+/// Result of [`transient_analysis`].
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct TransientAnalysis {
+    /// The frame codes as short blocks.
+    pub is_transient: bool,
+    /// The frame has a transient that codes as a long block.
+    pub is_weak: bool,
+    /// Strength of the transient, from 0 to 1.
+    pub tf_estimate: f32,
+    /// Channel with the strongest transient.
+    pub tf_chan: usize,
+}
+
 /// Decides whether a frame codes as short blocks. `scratch` holds at least `len` values.
 ///
 /// Upstream C: celt/celt_encoder.c:transient_analysis
+#[must_use]
 pub fn transient_analysis(
     in_0: &[f32],
     len: i32,
     channels: i32,
-    tf_estimate: &mut f32,
-    tf_chan: &mut i32,
-    allow_weak_transients: i32,
-    weak_transient: &mut i32,
+    weak_transients: WeakTransients,
     tone_freq: f32,
     toneishness: f32,
     scratch: &mut [f32],
-) -> i32 {
-    let mut is_transient: i32;
+) -> TransientAnalysis {
+    let mut is_transient: bool;
+    let mut is_weak = false;
     let mut mask_metric: i32 = 0;
+    let mut tf_chan = 0;
 
     // Forward masking: 6.7 dB/ms.
     let mut forward_decay: f32 = 0.0625f32;
-    *weak_transient = 0;
     // For lower bitrates, be more conservative (3.3 dB/ms forward masking).
     // This avoids coding weak transients at very low bitrate where they can
     // cause unstable energy and/or partial collapse.
-    if allow_weak_transients != 0 {
+    if weak_transients == WeakTransients::LongBlock {
         forward_decay = 0.03125f32;
     }
     let (first, second) = in_0.split_at(len as usize);
@@ -145,24 +166,24 @@ pub fn transient_analysis(
         let [metric] = compute_mask_metrics([first], forward_decay, scratch);
         [metric, 0]
     };
-    for (c, metric) in (0..).zip(metrics) {
+    for (c, metric) in metrics.into_iter().enumerate() {
         if metric > mask_metric {
-            *tf_chan = c;
+            tf_chan = c;
             mask_metric = metric;
         }
     }
-    is_transient = i32::from(mask_metric > 200);
+    is_transient = mask_metric > 200;
     // Prevent the transient detector from confusing the partial cycle of a
     // very low frequency tone with a transient.
     if toneishness > 0.98 && tone_freq < 0.026 {
-        is_transient = 0;
+        is_transient = false;
         mask_metric = 0;
     }
     // For low bitrates, classify weak transients separately so later stages
     // can avoid partial-collapse artifacts.
-    if allow_weak_transients != 0 && is_transient != 0 && mask_metric < 600 {
-        is_transient = 0;
-        *weak_transient = 1;
+    if weak_transients == WeakTransients::LongBlock && is_transient && mask_metric < 600 {
+        is_transient = false;
+        is_weak = true;
     }
     // Arbitrary metric used for VBR boost behavior.
     let tf_max: f32 = if 0 as f32 > sqrt((27 * mask_metric) as f32) - 42_f32 {
@@ -170,7 +191,7 @@ pub fn transient_analysis(
     } else {
         sqrt((27 * mask_metric) as f32) - 42_f32
     };
-    *tf_estimate = (if f64::from(0)
+    let tf_estimate = (if f64::from(0)
         > f64::from(0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) - 0.139f64
     {
         f64::from(0)
@@ -179,12 +200,16 @@ pub fn transient_analysis(
     })
     // here, a 64-bit sqrt __should__ be used
     .sqrt() as f32;
-    is_transient
+    TransientAnalysis {
+        is_transient,
+        is_weak,
+        tf_estimate,
+        tf_chan,
+    }
 }
 
+/// Returns whether the band energies rise as suddenly as in a transient.
 ///
-/// Looks for sudden increases in band energy to decide whether to patch
-/// the transient decision.
 /// Upstream C: celt/celt_encoder.c:patch_transient_decision
 #[must_use]
 pub(crate) fn patch_transient_decision(
@@ -194,7 +219,7 @@ pub(crate) fn patch_transient_decision(
     start: i32,
     end: i32,
     channels: i32,
-) -> i32 {
+) -> bool {
     let mut i: i32;
     let mut c: i32;
     let mut mean_diff: f32 = 0 as f32;
@@ -273,5 +298,5 @@ pub(crate) fn patch_transient_decision(
         }
     }
     mean_diff /= (channels * (end - 1 - (if 2 > start { 2 } else { start }))) as f32;
-    i32::from(mean_diff > 1.0f32)
+    mean_diff > 1.0f32
 }

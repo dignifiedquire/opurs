@@ -18,10 +18,13 @@ fn laplace_freq1(fs0: u32, decay: i32) -> u32 {
 }
 
 impl RangeCoder<'_> {
+    /// Encodes `value`, or the nearest value the model can code, and returns the coded value.
+    ///
     /// Upstream C: celt/laplace.c:ec_laplace_encode
-    pub fn encode_laplace(&mut self, value: &mut i32, mut fs: u32, decay: i32) {
+    #[must_use]
+    pub fn encode_laplace(&mut self, value: i32, mut fs: u32, decay: i32) -> i32 {
         let mut fl: u32;
-        let mut val: i32 = *value;
+        let mut val: i32 = value;
         fl = 0;
         if val != 0 {
             let mut i: i32;
@@ -55,15 +58,19 @@ impl RangeCoder<'_> {
                 } else {
                     32768_u32.wrapping_sub(fl)
                 };
-                *value = (i + di + s) ^ s;
-            } else {
-                fs = fs.wrapping_add(LAPLACE_MINP as u32);
-                fl = fl.wrapping_add(fs & !s as u32);
+                debug_assert!(fl.wrapping_add(fs) <= 32768);
+                debug_assert!(fs > 0);
+                // Without this return, the compiler computes this rare case for every value.
+                self.encode_bin(fl, fl.wrapping_add(fs), 15);
+                return (i + di + s) ^ s;
             }
+            fs = fs.wrapping_add(LAPLACE_MINP as u32);
+            fl = fl.wrapping_add(fs & !s as u32);
             debug_assert!(fl.wrapping_add(fs) <= 32768);
             debug_assert!(fs > 0);
         }
         self.encode_bin(fl, fl.wrapping_add(fs), 15);
+        value
     }
 
     /// Upstream C: celt/laplace.c:ec_laplace_decode

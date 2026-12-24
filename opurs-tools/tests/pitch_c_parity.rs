@@ -153,7 +153,7 @@ fn pitch_primitives_match_c_scalar() {
 
 #[test]
 fn comb_filter_matches_c_scalar() {
-    use opurs::internals::{Arch, CombTaps, comb_filter as rust_comb_filter};
+    use opurs::internals::{Arch, CombTaps, Tapset, comb_filter as rust_comb_filter};
 
     let mut rng = TestRng::from_iseed(0x9abc_def0);
     let c_arch = 0;
@@ -162,8 +162,9 @@ fn comb_filter_matches_c_scalar() {
         let overlap = (rng.next_u32() % 60) as i32;
         let t0 = 15 + (rng.next_u32() % 120) as i32;
         let t1 = 15 + (rng.next_u32() % 120) as i32;
-        let tapset0 = (rng.next_u32() % 3) as i32;
-        let tapset1 = (rng.next_u32() % 3) as i32;
+        let tapsets = [(Tapset::Wide, 0), (Tapset::Medium, 1), (Tapset::Narrow, 2)];
+        let (tapset0, c_tapset0) = tapsets[rng.next_u32() as usize % 3];
+        let (tapset1, c_tapset1) = tapsets[rng.next_u32() as usize % 3];
         let g0 = 0.95 * rng.next_f32();
         let g1 = 0.95 * rng.next_f32();
 
@@ -190,12 +191,12 @@ fn comb_filter_matches_c_scalar() {
             CombTaps {
                 period: t0 as usize,
                 gain: g0,
-                tapset: tapset0 as usize,
+                tapset: tapset0,
             },
             CombTaps {
                 period: t1 as usize,
                 gain: g1,
-                tapset: tapset1 as usize,
+                tapset: tapset1,
             },
             &window,
             Arch::Scalar,
@@ -214,8 +215,8 @@ fn comb_filter_matches_c_scalar() {
                 n,
                 g0,
                 g1,
-                tapset0,
-                tapset1,
+                c_tapset0,
+                c_tapset1,
                 if overlap > 0 {
                     window.as_ptr()
                 } else {
@@ -229,7 +230,7 @@ fn comb_filter_matches_c_scalar() {
         for i in 0..n as usize {
             assert!(
                 y_r[i].to_bits() == y_c[i].to_bits(),
-                "comb_filter mismatch at {i}: rust={} (0x{:08x}) c={} (0x{:08x}) params n={n} overlap={overlap} t0={t0} t1={t1} g0={g0} g1={g1} tap0={tapset0} tap1={tapset1}",
+                "comb_filter mismatch at {i}: rust={} (0x{:08x}) c={} (0x{:08x}) params n={n} overlap={overlap} t0={t0} t1={t1} g0={g0} g1={g1} tap0={c_tapset0} tap1={c_tapset1}",
                 y_r[i],
                 y_r[i].to_bits(),
                 y_c[i],

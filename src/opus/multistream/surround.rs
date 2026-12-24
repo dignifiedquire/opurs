@@ -6,7 +6,7 @@ use crate::{
     arch::Arch,
     celt::{
         bands::compute_band_energies,
-        encoder::preemphasis,
+        encoder::{InputClipping, preemphasis},
         energy_quantizer::amp2_log2,
         math::log2,
         mode::{CustomMode, resampling_factor},
@@ -108,7 +108,7 @@ pub(crate) fn surround_analysis(
             upsample,
             &mode.preemph,
             &mut preemph_mem[c],
-            0,
+            InputClipping::Pass,
         );
         // Upstream passes arch 0 here, selecting the C kernel on every target.
         let sum = inner_prod(input, input, frame_len + overlap, Arch::Scalar);

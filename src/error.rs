@@ -36,15 +36,6 @@ c_enum! {
     }
 }
 
-impl Error {
-    /// Returns the error for the negative status code of a ported C function.
-    #[must_use]
-    pub(crate) fn from_code(code: i32) -> Self {
-        // A ported function returns only upstream's codes, so any other value is an internal bug.
-        Self::from_i32(code).unwrap_or(Self::InternalError)
-    }
-}
-
 /// A [`Result`](std::result::Result) with an [`Error`].
 pub type Result<T> = result::Result<T, Error>;
 
@@ -55,25 +46,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn error_code_from_known_values() {
-        assert_eq!(Error::from_code(-1), Error::BadArg);
-        assert_eq!(Error::from_code(-2), Error::BufferTooSmall);
-        assert_eq!(Error::from_code(-3), Error::InternalError);
-        assert_eq!(Error::from_code(-4), Error::InvalidPacket);
-        assert_eq!(Error::from_code(-5), Error::Unimplemented);
-        assert_eq!(Error::from_code(-6), Error::InvalidState);
-        assert_eq!(Error::from_code(-7), Error::AllocFail);
+    fn error_codes_are_those_of_upstream() {
+        assert_eq!(Error::BadArg as i32, -1);
+        assert_eq!(Error::BufferTooSmall as i32, -2);
+        assert_eq!(Error::InternalError as i32, -3);
+        assert_eq!(Error::InvalidPacket as i32, -4);
+        assert_eq!(Error::Unimplemented as i32, -5);
+        assert_eq!(Error::InvalidState as i32, -6);
+        assert_eq!(Error::AllocFail as i32, -7);
     }
 
+    #[cfg(feature = "internals")]
     #[test]
     fn error_code_from_unknown_values() {
         for code in [0, 1, -8, -100, i32::MIN] {
-            assert_eq!(Error::from_code(code), Error::InternalError);
-            #[cfg(feature = "internals")]
             assert_eq!(Error::try_from(code), Err(code));
         }
     }
 
+    #[cfg(feature = "internals")]
     #[test]
     fn error_code_roundtrip() {
         let errors = [
@@ -86,8 +77,6 @@ mod tests {
             Error::AllocFail,
         ];
         for error in errors {
-            assert_eq!(Error::from_code(error as i32), error);
-            #[cfg(feature = "internals")]
             assert_eq!(Error::try_from(i32::from(error)), Ok(error));
         }
     }

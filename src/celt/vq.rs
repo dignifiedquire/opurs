@@ -5,7 +5,7 @@
 use crate::{
     arch::Arch,
     celt::{
-        bands::SPREAD_NONE,
+        bands::Spread,
         math::{EPSILON, atan2p_norm, cold_path, cos_norm, rsqrt, sqrt, udiv},
         pitch::inner_prod,
         pulses::{decode_pulses, encode_pulses},
@@ -143,14 +143,18 @@ fn exp_rotation1_stride1(x: &mut [f32], c: f32, s: f32, ms: f32) {
 
 /// Upstream C: celt/vq.c:exp_rotation
 #[inline]
-pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, spread: i32) {
-    const SPREAD_FACTOR: [i32; 3] = [15, 10, 5];
+pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, spread: Spread) {
     let mut stride2 = 0;
     let n = x.len() as i32;
-    if 2 * k >= n || spread == SPREAD_NONE {
+    if 2 * k >= n {
         return;
     }
-    let factor = SPREAD_FACTOR[(spread - 1) as usize];
+    let factor = match spread {
+        Spread::None => return,
+        Spread::Light => 15,
+        Spread::Normal => 10,
+        Spread::Aggressive => 5,
+    };
     let gain: f32 = 1.0f32 * n as f32 / (n + factor * k) as f32;
     let theta: f32 = 0.5f32 * (gain * gain);
     let c = cos_norm(theta);
@@ -451,7 +455,7 @@ impl RangeCoder<'_> {
         // A second call of `abs` can become a branch on the sign, and the sign is random.
         let magnitude = refine.abs();
         let large = magnitude > up / 2;
-        self.encode_bit_logp(i32::from(large), large_logp);
+        self.encode_bit_logp(large, large_logp);
         if large {
             self.encode_bits(u32::from(refine < 0), 1);
             self.encode_bits((magnitude - up / 2 - 1) as u32, extra_bits as u32 - 1);
@@ -465,8 +469,7 @@ impl RangeCoder<'_> {
     /// Upstream C: celt/vq.c:ec_dec_refine
     #[cfg(feature = "qext")]
     fn decode_refinement(&mut self, up: i32, extra_bits: i32, large_logp: u32) -> i32 {
-        let large = self.decode_bit_logp(large_logp);
-        if large != 0 {
+        if self.decode_bit_logp(large_logp) {
             let sign = self.decode_bits(1);
             let mut refine = self.decode_bits(extra_bits as u32 - 1) as i32 + up / 2 + 1;
             if sign != 0 {
@@ -594,7 +597,7 @@ pub(crate) fn alg_quant(
     iy: &mut [i32],
     search: &mut [f32],
     k: i32,
-    spread: i32,
+    spread: Spread,
     b: usize,
     enc: &mut RangeCoder<'_>,
     gain: f32,
@@ -686,7 +689,7 @@ pub(crate) fn alg_unquant(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
-    spread: i32,
+    spread: Spread,
     b: usize,
     dec: &mut RangeCoder<'_>,
     gain: f32,

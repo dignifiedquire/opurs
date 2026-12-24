@@ -64,7 +64,7 @@ pub struct RangeCoder<'a> {
     pub val: u32,
     pub ext: u32,
     pub rem: i32,
-    pub error: i32,
+    pub error: bool,
 }
 
 impl<'a> RangeCoder<'a> {
@@ -84,7 +84,7 @@ impl<'a> RangeCoder<'a> {
             val: 0,
             ext: 0,
             rem: -1,
-            error: 0,
+            error: false,
         }
     }
 
@@ -103,7 +103,7 @@ impl<'a> RangeCoder<'a> {
             val: 0,
             ext: 0,
             rem: 0,
-            error: 0,
+            error: false,
         };
 
         let rem = this.read_byte();
@@ -154,7 +154,7 @@ impl<'a> RangeCoder<'a> {
     /// Upstream C: celt/entcode.h:ec_get_error (macro in C)
     #[inline]
     #[must_use]
-    pub(crate) fn error(&self) -> i32 {
+    pub(crate) fn error(&self) -> bool {
         self.error
     }
 
@@ -260,15 +260,15 @@ impl<'a> RangeCoder<'a> {
 
     /// Upstream C: celt/entdec.c:ec_dec_bit_logp
     #[inline]
-    pub fn decode_bit_logp(&mut self, logp: u32) -> i32 {
+    pub fn decode_bit_logp(&mut self, logp: u32) -> bool {
         let r: u32 = self.rng;
         let d: u32 = self.val;
         let s: u32 = r >> logp;
-        let ret: i32 = i32::from(d < s);
-        if ret == 0 {
+        let ret = d < s;
+        if !ret {
             self.val = d.wrapping_sub(s);
         }
-        self.rng = if ret != 0 { s } else { r.wrapping_sub(s) };
+        self.rng = if ret { s } else { r.wrapping_sub(s) };
         self.normalize_decoder();
 
         ret
@@ -339,7 +339,7 @@ impl<'a> RangeCoder<'a> {
             if t <= last {
                 return t;
             }
-            self.error = 1;
+            self.error = true;
             last
         } else {
             let s = self.decode(ft);
@@ -375,37 +375,39 @@ impl<'a> RangeCoder<'a> {
         ret
     }
 
+    /// Writes a byte, or sets the error if the buffer is full.
+    ///
     /// Upstream C: celt/entenc.c:ec_write_byte
     #[inline]
-    fn write_byte(&mut self, value: u32) -> i32 {
+    fn write_byte(&mut self, value: u32) {
         #[cfg(feature = "ent-dump")]
         eprintln!("ec_write_byte(0x{:x} @ 0x{:x})", value, self.offs);
         if self.offs + self.end_offs >= self.storage {
-            return -1;
+            self.error = true;
+            return;
         }
 
         self.buf[self.offs as usize] = value as u8;
         self.offs += 1;
-
-        0
     }
 
+    /// Writes a byte before those at the end of the buffer, or sets the error if it is full.
+    ///
     /// Upstream C: celt/entenc.c:ec_write_byte_at_end
     #[inline]
-    fn write_byte_at_end(&mut self, value: u32) -> i32 {
+    fn write_byte_at_end(&mut self, value: u32) {
         #[cfg(feature = "ent-dump")]
         eprintln!(
             "ec_write_byte_at_end(0x{:x} @ 0x{:x})",
             value, self.end_offs
         );
         if self.offs + self.end_offs >= self.storage {
-            return -1;
+            self.error = true;
+            return;
         }
 
         self.end_offs += 1;
         self.buf[(self.storage - self.end_offs) as usize] = value as u8;
-
-        0
     }
 
     /// Upstream C: celt/entenc.c:ec_enc_carry_out
@@ -414,12 +416,12 @@ impl<'a> RangeCoder<'a> {
         if c as u32 != SYM_MAX {
             let carry: i32 = c >> SYM_BITS;
             if self.rem >= 0 {
-                self.error |= self.write_byte((self.rem + carry) as u32);
+                self.write_byte((self.rem + carry) as u32);
             }
             if self.ext > 0 {
                 let sym: u32 = SYM_MAX.wrapping_add(carry as u32) & SYM_MAX;
                 loop {
-                    self.error |= self.write_byte(sym);
+                    self.write_byte(sym);
                     self.ext -= 1;
                     if self.ext == 0 {
                         break;
@@ -484,19 +486,19 @@ impl<'a> RangeCoder<'a> {
 
     /// Upstream C: celt/entenc.c:ec_enc_bit_logp
     #[inline]
-    pub fn encode_bit_logp(&mut self, val: i32, logp: u32) {
+    pub fn encode_bit_logp(&mut self, val: bool, logp: u32) {
         #[cfg(feature = "ent-dump")]
-        eprintln!("ec_enc_bit_logp({}, {})", val, logp);
+        eprintln!("ec_enc_bit_logp({}, {})", i32::from(val), logp);
         let mut r: u32;
 
         r = self.rng;
         let l: u32 = self.val;
         let s: u32 = r >> logp;
         r = r.wrapping_sub(s);
-        if val != 0 {
+        if val {
             self.val = l.wrapping_add(r);
         }
-        self.rng = if val != 0 { s } else { r };
+        self.rng = if val { s } else { r };
         self.normalize_encoder();
     }
 
@@ -576,7 +578,7 @@ impl<'a> RangeCoder<'a> {
         debug_assert!(bits > 0);
         if (used as u32).wrapping_add(bits) > WINDOW_SIZE as u32 {
             loop {
-                self.error |= self.write_byte_at_end(window & SYM_MAX);
+                self.write_byte_at_end(window & SYM_MAX);
                 window >>= SYM_BITS;
                 used -= SYM_BITS;
                 if used < SYM_BITS {
@@ -606,7 +608,7 @@ impl<'a> RangeCoder<'a> {
         } else if self.rng <= CODE_TOP >> nbits {
             self.val = self.val & !(mask << CODE_SHIFT) | val << (CODE_SHIFT + shift);
         } else {
-            self.error = -1;
+            self.error = true;
         };
     }
 
@@ -653,24 +655,24 @@ impl<'a> RangeCoder<'a> {
         window = self.end_window;
         used = self.nend_bits;
         while used >= SYM_BITS {
-            self.error |= self.write_byte_at_end(window & SYM_MAX);
+            self.write_byte_at_end(window & SYM_MAX);
             window >>= SYM_BITS;
             used -= SYM_BITS;
         }
         /*Clear any excess space and add any remaining extra bits to the last byte.*/
-        if self.error == 0 {
+        if !self.error {
             self.buf[self.offs as usize..(self.storage - self.end_offs) as usize].fill(0);
             if used > 0 {
                 /*If there's no range coder data at all, give up.*/
                 if self.end_offs >= self.storage {
-                    self.error = -1;
+                    self.error = true;
                 } else {
                     /*If we've busted, don't add too many extra bits to the last byte; it
                     would corrupt the range coder data, and that's more important.*/
                     l = -l;
                     if (self.offs).wrapping_add(self.end_offs) >= self.storage && l < used {
                         window &= (((1) << l) - 1) as u32;
-                        self.error = -1;
+                        self.error = true;
                     }
                     let fresh1 = &mut self.buf[(self.storage - self.end_offs - 1) as usize];
                     *fresh1 = (i32::from(*fresh1) | i32::from(window as u8)) as u8;
@@ -702,5 +704,5 @@ pub struct RangeCoderSnapshot {
     pub val: u32,
     pub ext: u32,
     pub rem: i32,
-    pub error: i32,
+    pub error: bool,
 }

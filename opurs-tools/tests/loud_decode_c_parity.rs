@@ -32,25 +32,25 @@ impl LoudFrame {
         let end_band = [13, 17, 19, 21][usize::from(config >> 2 & 3)];
         let mut data = self.bytes.clone();
         let mut enc = RangeCoder::new_encoder(&mut data);
-        let silence = 0;
+        let silence = false;
         enc.encode_bit_logp(silence, 15);
-        enc.encode_bit_logp(i32::from(self.postfilter.is_some()), 1);
+        enc.encode_bit_logp(self.postfilter.is_some(), 1);
         if let Some(postfilter) = &self.postfilter {
             enc.encode_uint(postfilter.octave, 6);
             enc.encode_icdf(postfilter.tapset, &[2, 1, 0], 2);
         }
         if lm > 0 {
-            enc.encode_bit_logp(i32::from(self.is_transient), 3);
+            enc.encode_bit_logp(self.is_transient, 3);
         }
-        enc.encode_bit_logp(i32::from(self.is_intra), 3);
+        enc.encode_bit_logp(self.is_intra, 3);
         let model = &E_PROB_MODEL[lm][usize::from(self.is_intra)];
         let mut steps = self.energy_steps.iter().copied().cycle();
         for band in 0..end_band {
             for _ in 0..channels as usize {
-                let mut step = steps.next().expect("endless");
+                let step = steps.next().expect("endless");
                 let i = 2 * band.min(20);
                 let (fs, decay) = (u32::from(model[i]) << 7, i32::from(model[i + 1]) << 6);
-                enc.encode_laplace(&mut step, fs, decay);
+                let _ = enc.encode_laplace(step, fs, decay);
             }
         }
         let used = enc.tell() as usize / 8 + 1;

@@ -255,7 +255,7 @@ impl CustomEncoderPair {
         }
         let rust = CustomEncoderState {
             lsb_depth: i32::from(self.rust.lsb_depth().get()),
-            phase_inversion_disabled: self.rust.disable_inv(),
+            phase_inversion_disabled: i32::from(self.rust.disable_inv()),
             final_range: self.rust.final_range(),
         };
         let c = self.c.state();
@@ -362,8 +362,8 @@ impl CustomDecoderPair {
             lookahead: rust.overlap() as i32 / rust.downsample(),
             pitch: rust.postfilter_period(),
             final_range: rust.final_range(),
-            phase_inversion_disabled: rust.disable_inv(),
-            error: rust.take_error(),
+            phase_inversion_disabled: i32::from(rust.disable_inv()),
+            error: i32::from(rust.take_error()),
         };
         let c = self.c.state();
         if rust == c {

@@ -16,25 +16,30 @@ use crate::{
         allocation::{TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{BAND_ENCODE_SCRATCH_LEN, StereoCoding, quant_all_bands},
         bands::{
-            SPREAD_AGGRESSIVE, SPREAD_ICDF, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies,
-            hysteresis_decision, normalise_bands, spreading_decision,
+            SPREAD_ICDF, Spread, TapsetChoice, compute_band_energies, hysteresis_decision,
+            normalise_bands,
         },
-        comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, TAPSET_ICDF},
+        comb_filter::{COMBFILTER_MAXPERIOD, TAPSET_ICDF, Tapset},
         energy_quantizer::{
-            amp2_log2, quant_coarse_energy, quant_energy_finalise, quant_fine_energy,
+            PredictionChoice, amp2_log2, quant_coarse_energy, quant_energy_finalise,
+            quant_fine_energy,
         },
         float_cast::SIG_SCALE,
         math::{ilog, maxabs16},
         mode::{CustomMode, resampling_factor},
         pitch::{PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE},
+        prefilter::PitchSearch,
         range_coder::{BITRES, Direction, RangeCoder},
-        rate_control::{alloc_trim_analysis, compute_vbr, dynalloc_analysis, stereo_analysis},
-        time_frequency::{tf_analysis, tf_encode},
+        rate_control::{PitchTrack, alloc_trim_analysis, stereo_analysis},
+        time_frequency::{BlockSize, tf_analysis, tf_encode},
         tone::tone_detect,
-        transient::{patch_transient_decision, transient_analysis},
+        transient::{
+            TransientAnalysis, WeakTransients, patch_transient_decision, transient_analysis,
+        },
     },
-    enums::{Bitrate, OPUS_BITRATE_MAX, PhaseInversion},
+    enums::{Bitrate, Lfe, OPUS_BITRATE_MAX, PhaseInversion},
     error::Error,
+    silk::indices::SignalType,
 };
 
 /// Bands of every mode, without the bands of the quality extension.
@@ -75,7 +80,7 @@ pub(crate) struct AnalysisInfo {
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct SilkInfo {
-    pub signal_type: i32,
+    pub signal_type: SignalType,
     pub offset: i32,
 }
 
@@ -91,32 +96,32 @@ pub(crate) struct Encoder {
     pub(crate) mode: &'static CustomMode,
     pub(crate) channels: i32,
     pub(crate) stream_channels: i32,
-    pub(crate) force_intra: i32,
-    pub(crate) clip: i32,
-    pub(crate) disable_pf: i32,
+    pub(crate) force_intra: bool,
+    pub(crate) clip: bool,
+    pub(crate) disable_pf: bool,
     pub(crate) complexity: i32,
     pub(crate) upsample: i32,
     pub(crate) start: i32,
     pub(crate) end: i32,
     pub(crate) bitrate: i32,
-    pub(crate) vbr: i32,
-    pub(crate) signalling: i32,
-    pub(crate) constrained_vbr: i32,
+    pub(crate) vbr: bool,
+    pub(crate) signalling: bool,
+    pub(crate) constrained_vbr: bool,
     pub(crate) loss_rate: i32,
     pub(crate) lsb_depth: i32,
-    pub(crate) lfe: i32,
-    pub(crate) disable_inv: i32,
+    pub(crate) lfe: bool,
+    pub(crate) disable_inv: bool,
     pub(crate) arch: Arch,
     pub(crate) rng: u32,
-    pub(crate) spread_decision: i32,
+    pub(crate) spread_decision: Spread,
     pub(crate) delayed_intra: f32,
     pub(crate) tonal_average: i32,
     pub(crate) last_coded_bands: i32,
     pub(crate) hf_average: i32,
-    pub(crate) tapset_decision: i32,
+    pub(crate) tapset_decision: Tapset,
     pub(crate) prefilter_period: i32,
     pub(crate) prefilter_gain: f32,
-    pub(crate) prefilter_tapset: i32,
+    pub(crate) prefilter_tapset: Tapset,
     pub(crate) consec_transient: i32,
     pub(crate) analysis: AnalysisInfo,
     pub(crate) silk_info: SilkInfo,
@@ -162,7 +167,7 @@ pub(crate) struct Encoder {
     pub(crate) scratch: Vec<f32>,
     /// QEXT: enable quality extension encoding
     #[cfg(feature = "qext")]
-    pub(crate) enable_qext: i32,
+    pub(crate) enable_qext: bool,
     /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
     #[cfg(feature = "qext")]
     pub(crate) qext_scale: i32,
@@ -173,31 +178,35 @@ pub(crate) struct Encoder {
 }
 
 impl Encoder {
-    /// Create a new CELT encoder. Returns Err(Error::InternalError as i32) on failure.
+    /// Creates an encoder in its initial state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for more than two channels, and for a rate CELT cannot resample.
     ///
     /// Upstream C: celt/celt_encoder.c:celt_encoder_init
-    pub(crate) fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, i32> {
+    pub(crate) fn new(sampling_rate: i32, channels: i32, arch: Arch) -> Result<Self, Error> {
         if !(0..=2).contains(&channels) {
-            return Err(Error::BadArg as i32);
+            return Err(Error::BadArg);
         }
         #[cfg(feature = "qext")]
         let (mode, upsample) = if sampling_rate == 96000 {
-            (CustomMode::find(96000, 1920).map_err(|e| e as i32)?, 1)
+            (CustomMode::find(96000, 1920)?, 1)
         } else {
             (
-                CustomMode::find(48000, 960).map_err(|e| e as i32)?,
+                CustomMode::find(48000, 960)?,
                 resampling_factor(sampling_rate),
             )
         };
         #[cfg(not(feature = "qext"))]
         let (mode, upsample) = (
-            CustomMode::find(48000, 960).map_err(|e| e as i32)?,
+            CustomMode::find(48000, 960)?,
             resampling_factor(sampling_rate),
         );
         #[cfg(feature = "qext")]
         let qext_scale = mode.qext_scale();
         if upsample == 0 {
-            return Err(Error::BadArg as i32);
+            return Err(Error::BadArg);
         }
         #[cfg(feature = "qext")]
         let max_period = (COMBFILTER_MAXPERIOD as i32 * qext_scale) as usize;
@@ -208,32 +217,32 @@ impl Encoder {
             mode,
             channels,
             stream_channels: channels,
-            force_intra: 0,
-            clip: 1,
-            disable_pf: 0,
+            force_intra: false,
+            clip: true,
+            disable_pf: false,
             complexity: 5,
             upsample,
             start: 0,
             end: mode.eff_ebands,
             bitrate: OPUS_BITRATE_MAX,
-            vbr: 0,
-            signalling: 1,
-            constrained_vbr: 1,
+            vbr: false,
+            signalling: true,
+            constrained_vbr: true,
             loss_rate: 0,
             lsb_depth: 24,
-            lfe: 0,
-            disable_inv: 0,
+            lfe: false,
+            disable_inv: false,
             arch,
             rng: 0,
-            spread_decision: 0,
+            spread_decision: Spread::None,
             delayed_intra: 0.0,
             tonal_average: 0,
             last_coded_bands: 0,
             hf_average: 0,
-            tapset_decision: 0,
+            tapset_decision: Tapset::Wide,
             prefilter_period: 0,
             prefilter_gain: 0.0,
-            prefilter_tapset: 0,
+            prefilter_tapset: Tapset::Wide,
             consec_transient: 0,
             analysis: AnalysisInfo {
                 valid: false,
@@ -250,7 +259,7 @@ impl Encoder {
                 leak_boost: [0; 19],
             },
             silk_info: SilkInfo {
-                signal_type: 0,
+                signal_type: SignalType::NoVoiceActivity,
                 offset: 0,
             },
             preemph_mem_e: [0.0; 2],
@@ -273,7 +282,7 @@ impl Encoder {
             energy_error: [0.0; 2 * 21],
             scratch: vec![0.0; scratch_len(mode, channels as usize, max_period)],
             #[cfg(feature = "qext")]
-            enable_qext: 0,
+            enable_qext: false,
             #[cfg(feature = "qext")]
             qext_scale,
             #[cfg(feature = "qext")]
@@ -295,15 +304,15 @@ impl Encoder {
         let cc = self.channels as usize;
         let overlap = self.mode.overlap;
         self.rng = 0;
-        self.spread_decision = SPREAD_NORMAL;
+        self.spread_decision = Spread::Normal;
         self.delayed_intra = 1_f32;
         self.tonal_average = 256;
         self.last_coded_bands = 0;
         self.hf_average = 0;
-        self.tapset_decision = 0;
+        self.tapset_decision = Tapset::Wide;
         self.prefilter_period = 0;
         self.prefilter_gain = 0.0;
-        self.prefilter_tapset = 0;
+        self.prefilter_tapset = Tapset::Wide;
         self.consec_transient = 0;
         self.analysis = AnalysisInfo {
             valid: false,
@@ -320,7 +329,7 @@ impl Encoder {
             leak_boost: [0; 19],
         };
         self.silk_info = SilkInfo {
-            signal_type: 0,
+            signal_type: SignalType::NoVoiceActivity,
             offset: 0,
         };
         self.preemph_mem_e = [0.0; 2];
@@ -360,6 +369,15 @@ impl Encoder {
         Ok(())
     }
 
+    /// Encodes a frame of interleaved PCM and returns the bytes of its packet.
+    ///
+    /// The frame goes to `enc`, or to `compressed` without a coder.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] for an unsupported frame size and a packet of less than 2 bytes,
+    /// and [`Error::InternalError`] if the frame does not fit in the packet.
+    ///
     /// Upstream C: celt/celt_encoder.c:celt_encode_with_ec
     pub(crate) fn encode<'b>(
         &mut self,
@@ -369,7 +387,7 @@ impl Encoder {
         mut nb_compressed_bytes: i32,
         mut enc: Option<&mut RangeCoder<'b>>,
         #[cfg(feature = "qext")] mut toc: Option<&'b mut u8>,
-    ) -> i32 {
+    ) -> Result<usize, Error> {
         let mut i: i32;
         let mut c: i32;
 
@@ -386,16 +404,14 @@ impl Encoder {
             val: 0,
             ext: 0,
             rem: 0,
-            error: 0,
+            error: false,
         };
 
-        let mut short_blocks: i32;
-        let mut is_transient: i32;
         let coded_channels: i32 = self.channels;
         let channels: i32 = self.stream_channels;
         let mut lm: i32;
 
-        let tf_select: i32;
+        let tf_select: usize;
         let nb_filled_bytes: i32;
         let mut nb_available_bytes: i32;
 
@@ -403,41 +419,28 @@ impl Encoder {
         let mut eff_end: i32;
 
         let mut alloc_trim: i32;
-        let mut pitch_index: i32 = COMBFILTER_MINPERIOD as i32;
-        let mut gain1: f32 = 0 as f32;
-        let mut dual_stereo: i32 = 0;
+        let mut stereo_coding = StereoCoding::Joint;
         let mut effective_bytes: i32;
         let mut dynalloc_logp: i32;
         let mut vbr_rate: i32;
         let mut total_bits: i32;
         let mut total_boost: i32;
-        let mut balance: i32 = 0;
         let mut tell: i32;
         let tell0_frac: i32;
 
-        let pf_on: i32;
-
-        let anti_collapse_on: i32;
-        let mut silence: i32;
-        let mut tf_chan: i32 = 0;
-        let mut tf_estimate: f32;
+        let mut silence: bool;
 
         let mut toneishness: f32 = 0.0;
-        let mut pitch_change: i32 = 0;
-        let mut tot_boost: i32 = 0;
         let mut sample_max: f32;
 
         let mut wrote_custom_header = false;
         let mut compressed_offset = 0usize;
 
         let mut signal_bandwidth: i32;
-        let mut transient_got_disabled: i32 = 0;
-        let mut surround_masking: f32 = 0 as f32;
+        let mut transient_got_disabled = false;
         let mut temporal_vbr: f32 = 0 as f32;
         let mut surround_trim: f32 = 0 as f32;
         let mut equiv_rate: i32;
-
-        let mut weak_transient: i32 = 0;
 
         #[cfg(feature = "qext")]
         let qext_scale = self.qext_scale;
@@ -456,7 +459,7 @@ impl Encoder {
         #[cfg(feature = "qext")]
         let mut qext_intensity: i32 = 0;
         #[cfg(feature = "qext")]
-        let mut qext_dual_stereo: i32 = 0;
+        let mut qext_stereo_coding = StereoCoding::Joint;
         #[cfg(feature = "qext")]
         let mut qext_mode: Option<CustomMode> = None;
         #[cfg(feature = "qext")]
@@ -471,10 +474,21 @@ impl Encoder {
         let ebands: &[i16] = mode.ebands;
         let start: i32 = self.start;
         end = self.end;
-        let hybrid: i32 = i32::from(start != 0);
-        tf_estimate = 0 as f32;
+        let hybrid = start != 0;
+        let lfe = if self.lfe {
+            Lfe::Enabled
+        } else {
+            Lfe::Disabled
+        };
+        let prediction_choice = if self.force_intra {
+            PredictionChoice::Intra
+        } else if self.complexity >= 4 {
+            PredictionChoice::TwoPass
+        } else {
+            PredictionChoice::OnePass
+        };
         if nb_compressed_bytes < 2 || pcm.is_empty() {
-            return Error::BadArg as i32;
+            return Err(Error::BadArg);
         }
         frame_size *= self.upsample;
         lm = 0;
@@ -485,7 +499,7 @@ impl Encoder {
             lm += 1;
         }
         if lm > mode.max_lm {
-            return Error::BadArg as i32;
+            return Err(Error::BadArg);
         }
         let m_stride: i32 = (1) << lm;
         let n_i32: i32 = m_stride * mode.short_mdct_size;
@@ -498,17 +512,17 @@ impl Encoder {
             tell0_frac = tell;
             nb_filled_bytes = 0;
         }
-        if self.signalling != 0 && enc.is_none() {
+        if self.signalling && enc.is_none() {
             let tmp = (mode.eff_ebands - end) >> 1;
             end = 1.max(mode.eff_ebands - tmp);
             self.end = end;
             if nb_compressed_bytes < 2 || compressed.is_empty() {
-                return Error::BadArg as i32;
+                return Err(Error::BadArg);
             }
             let mut c0: u8 = ((tmp << 5) | (lm << 3) | (i32::from(channels == 2) << 2)) as u8;
             if mode.has_opus_header() {
                 let Some(opus_c0) = to_opus_header_byte(c0) else {
-                    return Error::BadArg as i32;
+                    return Err(Error::BadArg);
                 };
                 c0 = opus_c0;
             }
@@ -519,7 +533,7 @@ impl Encoder {
         }
         // The main payload has at most 1275 bytes, plus any QEXT data.
         #[cfg(feature = "qext")]
-        let packet_size_cap = if self.enable_qext != 0 {
+        let packet_size_cap = if self.enable_qext {
             QEXT_PACKET_SIZE_CAP
         } else {
             1275
@@ -527,9 +541,9 @@ impl Encoder {
         #[cfg(not(feature = "qext"))]
         let packet_size_cap = 1275;
         nb_compressed_bytes = nb_compressed_bytes.min(packet_size_cap);
-        if self.vbr != 0 && self.bitrate != OPUS_BITRATE_MAX {
+        if self.vbr && self.bitrate != OPUS_BITRATE_MAX {
             vbr_rate = (self.bitrate * 6 / (6 * mode.fs / frame_size)) << BITRES;
-            if self.signalling != 0 {
+            if self.signalling {
                 vbr_rate -= 8 << BITRES;
             }
             effective_bytes = vbr_rate >> (3 + BITRES);
@@ -544,7 +558,7 @@ impl Encoder {
             }
             if self.bitrate != OPUS_BITRATE_MAX {
                 let budget =
-                    tmp.wrapping_add(4 * mode.fs) / (8 * mode.fs) - i32::from(self.signalling != 0);
+                    tmp.wrapping_add(4 * mode.fs) / (8 * mode.fs) - i32::from(self.signalling);
                 // Upstream raises the budget to 2 bytes even when a custom header leaves 1, and then
                 // writes past the caller's buffer.
                 nb_compressed_bytes =
@@ -583,7 +597,7 @@ impl Encoder {
             _enc = RangeCoder::new_encoder(&mut body[..nb_compressed_bytes as usize]);
             &mut _enc
         };
-        if vbr_rate > 0 && self.constrained_vbr != 0 {
+        if vbr_rate > 0 && self.constrained_vbr {
             let vbr_bound: i32 = vbr_rate;
             let max_allowed: i32 = if (if (if tell == 1 { 2 } else { 0 })
                 > (vbr_rate + vbr_bound - self.vbr_reservoir) >> (3 + 3)
@@ -633,13 +647,13 @@ impl Encoder {
         } else {
             self.overlap_max
         };
-        silence = i32::from(sample_max <= 1_f32 / ((1) << self.lsb_depth) as f32);
+        silence = sample_max <= 1_f32 / ((1) << self.lsb_depth) as f32;
         if tell == 1 {
             enc.encode_bit_logp(silence, 15);
         } else {
-            silence = 0;
+            silence = false;
         }
-        if silence != 0 {
+        if silence {
             if vbr_rate > 0 {
                 nb_compressed_bytes = if nb_compressed_bytes < nb_filled_bytes + 2 {
                     nb_compressed_bytes
@@ -652,7 +666,7 @@ impl Encoder {
                 enc.shrink(nb_compressed_bytes as u32);
             }
             #[cfg(feature = "qext")]
-            if vbr_rate <= 0 && self.enable_qext != 0 {
+            if vbr_rate <= 0 && self.enable_qext {
                 nb_compressed_bytes = nb_compressed_bytes.min(1275);
                 nb_available_bytes = nb_compressed_bytes - nb_filled_bytes;
                 total_bits = nb_compressed_bytes * 8;
@@ -663,7 +677,11 @@ impl Encoder {
         }
         c = 0;
         loop {
-            let need_clip: i32 = i32::from(self.clip != 0 && sample_max > 65536.0f32);
+            let clipping = if self.clip && sample_max > 65536.0f32 {
+                InputClipping::Clip
+            } else {
+                InputClipping::Pass
+            };
             preemphasis(
                 &pcm[c as usize..],
                 &mut in_0[(c * (n_i32 + overlap) + overlap) as usize..],
@@ -672,7 +690,7 @@ impl Encoder {
                 self.upsample,
                 &mode.preemph,
                 &mut self.preemph_mem_e[c as usize],
-                need_clip,
+                clipping,
             );
             // Copy overlap from prefilter_mem into in_0 (must be before tone_detect/transient_analysis)
             let in_dst = (c * (n_i32 + overlap)) as usize;
@@ -694,82 +712,81 @@ impl Encoder {
             mode.fs,
             scratch_rest,
         );
-        is_transient = 0;
-        short_blocks = 0;
-        if self.complexity >= 1 && self.lfe == 0 {
-            let allow_weak_transients: i32 =
-                i32::from(hybrid != 0 && effective_bytes < 15 && self.silk_info.signal_type != 2);
-            is_transient = transient_analysis(
+        let is_low_rate_unvoiced =
+            hybrid && effective_bytes < 15 && self.silk_info.signal_type != SignalType::Voiced;
+        let TransientAnalysis {
+            is_transient,
+            is_weak: weak_transient,
+            mut tf_estimate,
+            mut tf_chan,
+        } = if self.complexity >= 1 && !self.lfe {
+            transient_analysis(
                 in_0,
                 n_i32 + overlap,
                 coded_channels,
-                &mut tf_estimate,
-                &mut tf_chan,
-                allow_weak_transients,
-                &mut weak_transient,
+                if is_low_rate_unvoiced {
+                    WeakTransients::LongBlock
+                } else {
+                    WeakTransients::ShortBlocks
+                },
                 tone_freq,
                 toneishness,
                 scratch_rest,
-            );
-        }
+            )
+        } else {
+            TransientAnalysis::default()
+        };
         toneishness = toneishness.min(1.0 - tf_estimate);
 
-        let mut qg: i32 = 0;
-        let enabled: i32 = i32::from(
-            (self.lfe != 0 && nb_available_bytes > 3 || nb_available_bytes > 12 * channels)
-                && hybrid == 0
-                && silence == 0
-                && tell + 16 <= total_bits
-                && self.disable_pf == 0,
+        let search = if (self.lfe && nb_available_bytes > 3 || nb_available_bytes > 12 * channels)
+            && !hybrid
+            && !silence
+            && tell + 16 <= total_bits
+            && !self.disable_pf
+        {
+            PitchSearch::Run
+        } else {
+            PitchSearch::Skip
+        };
+        let prefilter_tapset = self.tapset_decision;
+        let prefilter = self.run_prefilter(
+            in_0,
+            coded_channels,
+            n_i32,
+            search,
+            tf_estimate,
+            nb_available_bytes,
+            tone_freq,
+            toneishness,
+            scratch_rest,
         );
-        let prefilter_tapset: i32 = self.tapset_decision;
-        {
-            let analysis = self.analysis;
-            pf_on = self.run_prefilter(
-                in_0,
-                coded_channels,
-                n_i32,
-                prefilter_tapset,
-                &mut pitch_index,
-                &mut gain1,
-                &mut qg,
-                enabled,
-                tf_estimate,
-                nb_available_bytes,
-                &analysis,
-                tone_freq,
-                toneishness,
-                scratch_rest,
-            );
-        }
-        if (gain1 > 0.4f32 || self.prefilter_gain > 0.4f32)
+        let pitch = if (prefilter.gain > 0.4f32 || self.prefilter_gain > 0.4f32)
             && (!self.analysis.valid || f64::from(self.analysis.tonality) > 0.3f64)
-            && (f64::from(pitch_index) > 1.26f64 * f64::from(self.prefilter_period)
-                || f64::from(pitch_index) < 0.79f64 * f64::from(self.prefilter_period))
+            && (f64::from(prefilter.period) > 1.26f64 * f64::from(self.prefilter_period)
+                || f64::from(prefilter.period) < 0.79f64 * f64::from(self.prefilter_period))
         {
-            pitch_change = 1;
-        }
-        if pf_on == 0 {
-            if hybrid == 0 && tell + 16 <= total_bits {
-                enc.encode_bit_logp(0, 1);
-            }
+            PitchTrack::Changed
         } else {
-            enc.encode_bit_logp(1, 1);
-            pitch_index += 1;
-            let octave: i32 = ilog(pitch_index as u32) - 5;
+            PitchTrack::Steady
+        };
+        if prefilter.gain_index.is_some() || !hybrid && tell + 16 <= total_bits {
+            enc.encode_bit_logp(prefilter.gain_index.is_some(), 1);
+        }
+        if let Some(gain_index) = prefilter.gain_index {
+            let period = prefilter.period + 1;
+            let octave: i32 = ilog(period as u32) - 5;
             enc.encode_uint(octave as u32, 6);
-            enc.encode_bits((pitch_index - ((16) << octave)) as u32, (4 + octave) as u32);
-            pitch_index -= 1;
-            enc.encode_bits(qg as u32, 3);
-            enc.encode_icdf(prefilter_tapset, &TAPSET_ICDF, 2);
+            enc.encode_bits((period - ((16) << octave)) as u32, (4 + octave) as u32);
+            enc.encode_bits(gain_index, 3);
+            enc.encode_icdf(prefilter_tapset as i32, &TAPSET_ICDF, 2);
         }
+        let mut block_size = BlockSize::Long;
         if lm > 0 && enc.tell() + 3 <= total_bits {
-            if is_transient != 0 {
-                short_blocks = m_stride;
+            if is_transient {
+                block_size = BlockSize::Short;
             }
         } else {
-            is_transient = 0;
-            transient_got_disabled = 1;
+            transient_got_disabled = true;
         }
         // Allocate n_i32 + m_stride - 1 elements so that strided calls of `Mdct::forward`
         // can form slices freq[b..b + n_i32*B] for b in 0..B without going
@@ -778,12 +795,12 @@ impl Encoder {
             scratch_rest.split_at_mut((coded_channels * n_i32 + m_stride - 1) as usize);
         let mut band_e = [0.0f32; 2 * MAX_BANDS];
         let mut band_log_e = [0.0f32; 2 * MAX_BANDS];
-        let second_mdct: i32 = i32::from(short_blocks != 0 && self.complexity >= 8);
+        let second_mdct = block_size == BlockSize::Short && self.complexity >= 8;
         let mut band_log_e2 = [0.0f32; 2 * MAX_BANDS];
-        if second_mdct != 0 {
+        if second_mdct {
             compute_mdcts(
                 mode,
-                0,
+                BlockSize::Long,
                 in_0,
                 freq,
                 channels,
@@ -805,7 +822,7 @@ impl Encoder {
         }
         compute_mdcts(
             mode,
-            short_blocks,
+            block_size,
             in_0,
             freq,
             channels,
@@ -818,7 +835,7 @@ impl Encoder {
             tf_chan = 0;
         }
         compute_band_energies(mode, freq, &mut band_e, eff_end, channels, lm, self.arch);
-        if self.lfe != 0 {
+        if self.lfe {
             i = 2;
             while i < end {
                 band_e[i as usize] = if band_e[i as usize] < 1e-4f32 * band_e[0_usize] {
@@ -841,9 +858,10 @@ impl Encoder {
         } else {
             Some(&self.energy_mask[..(coded_channels * nb_ebands) as usize])
         };
+        let mut surround_masking = energy_mask.map(|_| 0.0f32);
         if let Some(energy_mask) = energy_mask
-            && hybrid == 0
-            && self.lfe == 0
+            && !hybrid
+            && !self.lfe
         {
             let mut midband: i32;
             let mut count_dynalloc: i32;
@@ -945,12 +963,12 @@ impl Encoder {
             }
             mask_avg += 0.2f32;
             surround_trim = 64_f32 * diff;
-            surround_masking = mask_avg;
+            surround_masking = Some(mask_avg);
         }
-        if self.lfe == 0 {
+        if !self.lfe {
             let mut follow: f32 = -10.0f32;
             let mut frame_avg: f32 = 0 as f32;
-            let offset: f32 = if short_blocks != 0 {
+            let offset: f32 = if block_size == BlockSize::Short {
                 0.5f32 * lm as f32
             } else {
                 0 as f32
@@ -988,16 +1006,16 @@ impl Encoder {
             };
             self.spec_avg += 0.02f32 * temporal_vbr;
         }
-        if second_mdct == 0 {
+        if !second_mdct {
             let len = (channels * nb_ebands) as usize;
             band_log_e2[..len].copy_from_slice(&band_log_e[..len]);
         }
         if lm > 0
             && enc.tell() + 3 <= total_bits
-            && is_transient == 0
+            && block_size == BlockSize::Long
             && self.complexity >= 5
-            && self.lfe == 0
-            && hybrid == 0
+            && !self.lfe
+            && !hybrid
             && patch_transient_decision(
                 &band_log_e,
                 &self.old_band_e[..(channels * nb_ebands) as usize],
@@ -1005,13 +1023,12 @@ impl Encoder {
                 start,
                 end,
                 channels,
-            ) != 0
+            )
         {
-            is_transient = 1;
-            short_blocks = m_stride;
+            block_size = BlockSize::Short;
             compute_mdcts(
                 mode,
-                short_blocks,
+                block_size,
                 in_0,
                 freq,
                 channels,
@@ -1033,50 +1050,35 @@ impl Encoder {
             tf_estimate = 0.2f32;
         }
         if lm > 0 && enc.tell() + 3 <= total_bits {
-            enc.encode_bit_logp(is_transient, 3);
+            enc.encode_bit_logp(block_size == BlockSize::Short, 3);
         }
         // Nothing reads the input after its last transform, so the normalized bands take its place.
         let x = &mut in_0[..(channels * n_i32) as usize];
         normalise_bands(mode, freq, x, &band_e, eff_end, channels, m_stride);
-        let enable_tf_analysis: i32 = i32::from(
-            effective_bytes >= 15 * channels
-                && hybrid == 0
-                && self.complexity >= 2
-                && self.lfe == 0
-                && toneishness < 0.98,
-        );
+        let enable_tf_analysis = effective_bytes >= 15 * channels
+            && !hybrid
+            && self.complexity >= 2
+            && !self.lfe
+            && toneishness < 0.98;
         let mut offsets = [0i32; MAX_BANDS];
         let mut importance = [0i32; MAX_BANDS];
         let mut spread_weight = [0i32; MAX_BANDS];
-        let max_depth: f32 = dynalloc_analysis(
+        let (max_depth, tot_boost) = self.dynalloc_analysis(
             &band_log_e,
             &band_log_e2,
-            &self.old_band_e,
-            nb_ebands,
-            start,
             end,
-            channels,
             &mut offsets,
-            self.lsb_depth,
-            mode.log_n,
-            is_transient,
-            self.vbr,
-            self.constrained_vbr,
-            mode.ebands,
+            block_size,
             lm,
             effective_bytes,
-            &mut tot_boost,
-            self.lfe,
             &surround_dynalloc,
-            &self.analysis,
             &mut importance,
             &mut spread_weight,
             tone_freq,
             toneishness,
-            qext_scale,
         );
         let mut tf_res = [0i32; MAX_BANDS];
-        if enable_tf_analysis != 0 {
+        if enable_tf_analysis {
             let lambda: i32 = if 80 > 20480 / effective_bytes + 2 {
                 80
             } else {
@@ -1085,7 +1087,7 @@ impl Encoder {
             tf_select = tf_analysis(
                 mode,
                 eff_end,
-                is_transient,
+                block_size,
                 &mut tf_res,
                 lambda,
                 x,
@@ -1101,24 +1103,24 @@ impl Encoder {
                 tf_res[i as usize] = tf_res[(eff_end - 1) as usize];
                 i += 1;
             }
-        } else if hybrid != 0 && weak_transient != 0 {
+        } else if hybrid && weak_transient {
             i = 0;
             while i < end {
                 tf_res[i as usize] = 1;
                 i += 1;
             }
             tf_select = 0;
-        } else if hybrid != 0 && effective_bytes < 15 && self.silk_info.signal_type != 2 {
+        } else if is_low_rate_unvoiced {
             i = 0;
             while i < end {
                 tf_res[i as usize] = 0;
                 i += 1;
             }
-            tf_select = is_transient;
+            tf_select = usize::from(block_size == BlockSize::Short);
         } else {
             i = 0;
             while i < end {
-                tf_res[i as usize] = is_transient;
+                tf_res[i as usize] = i32::from(block_size == BlockSize::Short);
                 i += 1;
             }
             tf_select = 0;
@@ -1152,52 +1154,47 @@ impl Encoder {
             channels,
             lm,
             nb_available_bytes,
-            self.force_intra,
+            prediction_choice,
             &mut self.delayed_intra,
-            i32::from(self.complexity >= 4),
             self.loss_rate,
-            self.lfe,
+            lfe,
         );
-        tf_encode(start, end, is_transient, &mut tf_res, lm, tf_select, enc);
+        tf_encode(start, end, block_size, &mut tf_res, lm, tf_select, enc);
         if enc.tell() + 4 <= total_bits {
-            if self.lfe != 0 {
-                self.tapset_decision = 0;
-                self.spread_decision = SPREAD_NORMAL;
-            } else if hybrid != 0 {
+            if self.lfe {
+                self.tapset_decision = Tapset::Wide;
+                self.spread_decision = Spread::Normal;
+            } else if hybrid {
                 if self.complexity == 0 {
-                    self.spread_decision = SPREAD_NONE;
-                } else if is_transient != 0 {
-                    self.spread_decision = SPREAD_NORMAL;
+                    self.spread_decision = Spread::None;
+                } else if block_size == BlockSize::Short {
+                    self.spread_decision = Spread::Normal;
                 } else {
-                    self.spread_decision = SPREAD_AGGRESSIVE;
+                    self.spread_decision = Spread::Aggressive;
                 }
-            } else if short_blocks != 0 || self.complexity < 3 || nb_available_bytes < 10 * channels
+            } else if block_size == BlockSize::Short
+                || self.complexity < 3
+                || nb_available_bytes < 10 * channels
             {
                 if self.complexity == 0 {
-                    self.spread_decision = SPREAD_NONE;
+                    self.spread_decision = Spread::None;
                 } else {
-                    self.spread_decision = SPREAD_NORMAL;
+                    self.spread_decision = Spread::Normal;
                 }
             } else {
-                self.spread_decision = spreading_decision(
-                    mode,
-                    x,
-                    &mut self.tonal_average,
-                    self.spread_decision,
-                    &mut self.hf_average,
-                    &mut self.tapset_decision,
-                    i32::from(pf_on != 0 && short_blocks == 0),
-                    eff_end,
-                    channels,
-                    m_stride,
-                    &spread_weight,
-                );
+                let tapset_choice = if prefilter.gain_index.is_some() {
+                    TapsetChoice::Update
+                } else {
+                    TapsetChoice::Keep
+                };
+                self.spread_decision =
+                    self.spreading_decision(x, tapset_choice, eff_end, m_stride, &spread_weight);
             }
-            enc.encode_icdf(self.spread_decision, &SPREAD_ICDF, 5);
+            enc.encode_icdf(self.spread_decision as i32, &SPREAD_ICDF, 5);
         } else {
-            self.spread_decision = SPREAD_NORMAL;
+            self.spread_decision = Spread::Normal;
         }
-        if self.lfe != 0 {
+        if self.lfe {
             offsets[0_usize] = if (8) < effective_bytes / 3 {
                 8
             } else {
@@ -1231,10 +1228,10 @@ impl Encoder {
             while tell + (dynalloc_loop_logp << BITRES) < total_bits - total_boost
                 && boost < cap[i as usize]
             {
-                let flag: i32 = i32::from(j < offsets[i as usize]);
+                let flag = j < offsets[i as usize];
                 enc.encode_bit_logp(flag, dynalloc_loop_logp as u32);
                 tell = enc.tell_frac() as i32;
-                if flag == 0 {
+                if !flag {
                     break;
                 }
                 boost += quanta;
@@ -1262,7 +1259,7 @@ impl Encoder {
                 2_f32, 2_f32, 3_f32, 3_f32, 4_f32, 5_f32, 6_f32, 8_f32, 8_f32,
             ];
             if lm != 0 {
-                dual_stereo = stereo_analysis(mode, x, lm, n_i32);
+                stereo_coding = stereo_analysis(mode, x, lm, n_i32);
             }
             self.intensity = hysteresis_decision(
                 (equiv_rate / 1000) as f32,
@@ -1286,7 +1283,7 @@ impl Encoder {
         }
         alloc_trim = 5;
         if tell + ((6) << BITRES) <= total_bits - total_boost {
-            if start > 0 || self.lfe != 0 {
+            if start > 0 || self.lfe {
                 self.stereo_saving = 0 as f32;
                 alloc_trim = 5;
             } else {
@@ -1314,7 +1311,7 @@ impl Encoder {
         // not triggered yet, and in hybrid mode the 37 bits that signal a redundant frame.
         let mut min_allowed: i32 =
             ((tell + total_boost + ((1) << (BITRES + 3)) - 1) >> (BITRES + 3)) + 2;
-        if hybrid != 0 {
+        if hybrid {
             min_allowed = min_allowed
                 .max((tell0_frac + ((37) << 3) + total_boost + ((1) << (3 + 3)) - 1) >> (3 + 3));
         }
@@ -1324,7 +1321,7 @@ impl Encoder {
             let mut base_target: i32;
             let lm_diff: i32 = mode.max_lm - lm;
             nb_compressed_bytes = nb_compressed_bytes.min(packet_size_cap >> (3 - lm));
-            if hybrid == 0 {
+            if !hybrid {
                 base_target = vbr_rate - ((40 * channels + 20) << BITRES);
             } else {
                 base_target = if 0 > vbr_rate - ((9 * channels + 4) << 3) {
@@ -1333,31 +1330,20 @@ impl Encoder {
                     vbr_rate - ((9 * channels + 4) << 3)
                 };
             }
-            if self.constrained_vbr != 0 {
+            if self.constrained_vbr {
                 base_target += self.vbr_offset >> lm_diff;
             }
-            if hybrid == 0 {
-                target = compute_vbr(
-                    mode,
-                    &self.analysis,
+            if !hybrid {
+                target = self.compute_vbr(
                     base_target,
                     lm,
                     equiv_rate,
-                    self.last_coded_bands,
-                    channels,
-                    self.intensity,
-                    self.constrained_vbr,
-                    self.stereo_saving,
                     tot_boost,
                     tf_estimate,
-                    pitch_change,
+                    pitch,
                     max_depth,
-                    self.lfe,
-                    i32::from(energy_mask.is_some()),
                     surround_masking,
                     temporal_vbr,
-                    #[cfg(feature = "qext")]
-                    self.enable_qext,
                 );
             } else {
                 target = base_target;
@@ -1390,7 +1376,7 @@ impl Encoder {
             };
             delta = target - vbr_rate;
             target = nb_available_bytes << (BITRES + 3);
-            if silence != 0 {
+            if silence {
                 nb_available_bytes = 2;
                 target = (2 * 8) << BITRES;
                 delta = 0;
@@ -1401,18 +1387,18 @@ impl Encoder {
             } else {
                 0.001f32
             };
-            if self.constrained_vbr != 0 {
+            if self.constrained_vbr {
                 self.vbr_reservoir += target - vbr_rate;
             }
-            if self.constrained_vbr != 0 {
+            if self.constrained_vbr {
                 self.vbr_drift += (alpha
                     * (delta * ((1) << lm_diff) - self.vbr_offset - self.vbr_drift) as f32)
                     as i32;
                 self.vbr_offset = -self.vbr_drift;
             }
-            if self.constrained_vbr != 0 && self.vbr_reservoir < 0 {
+            if self.constrained_vbr && self.vbr_reservoir < 0 {
                 let adjust: i32 = -self.vbr_reservoir / ((8) << BITRES);
-                nb_available_bytes += if silence != 0 { 0 } else { adjust };
+                nb_available_bytes += if silence { 0 } else { adjust };
                 self.vbr_reservoir = 0;
             }
             nb_compressed_bytes = if nb_compressed_bytes < nb_available_bytes {
@@ -1423,7 +1409,7 @@ impl Encoder {
             enc.shrink(nb_compressed_bytes as u32);
         }
         #[cfg(feature = "qext")]
-        if self.enable_qext != 0 {
+        if self.enable_qext {
             use crate::celt::{
                 mode::tables_96000::QEXT_EXTENSION_ID, rate_control::bitrate_to_bits,
             };
@@ -1437,26 +1423,16 @@ impl Encoder {
                 if vbr_rate == 0 {
                     target -= (40 * channels + 20) << BITRES;
                     let tf_estimate2 = 1.0f32.min(2.0 * tf_estimate);
-                    target = compute_vbr(
-                        mode,
-                        &self.analysis,
+                    target = self.compute_vbr(
                         target,
                         lm,
                         equiv_rate,
-                        self.last_coded_bands,
-                        channels,
-                        self.intensity,
-                        self.constrained_vbr,
-                        self.stereo_saving,
                         tot_boost,
                         tf_estimate2,
-                        pitch_change,
+                        pitch,
                         max_depth,
-                        self.lfe,
-                        i32::from(energy_mask.is_some()),
                         surround_masking,
                         temporal_vbr,
-                        self.enable_qext,
                     );
                     target += tell;
                 }
@@ -1509,7 +1485,7 @@ impl Encoder {
                     } else {
                         2
                     };
-                    ext_enc.encode_bit_logp(i32::from(qext_end == NB_QEXT_BANDS as i32), 1);
+                    ext_enc.encode_bit_logp(qext_end == NB_QEXT_BANDS as i32, 1);
                 }
             } else {
                 qext_bytes = 0;
@@ -1517,15 +1493,16 @@ impl Encoder {
         }
         let mut fine_quant = [0i32; MAX_BANDS];
         let mut pulses = [0i32; MAX_BANDS];
-        let mut fine_priority = [0i32; MAX_BANDS];
+        let mut fine_priority = [false; MAX_BANDS];
         bits = (((nb_compressed_bytes * 8) << BITRES) as u32)
             .wrapping_sub(enc.tell_frac())
             .wrapping_sub(1) as i32;
-        let anti_collapse_rsv: i32 = if is_transient != 0 && lm >= 2 && bits >= (lm + 2) << BITRES {
-            (1) << BITRES
-        } else {
-            0
-        };
+        let anti_collapse_rsv: i32 =
+            if block_size == BlockSize::Short && lm >= 2 && bits >= (lm + 2) << BITRES {
+                (1) << BITRES
+            } else {
+                0
+            };
         bits -= anti_collapse_rsv;
         signal_bandwidth = end - 1;
         if self.analysis.valid {
@@ -1542,30 +1519,31 @@ impl Encoder {
             };
             signal_bandwidth = min_bandwidth.max(self.analysis.bandwidth as i32);
         }
-        if self.lfe != 0 {
+        if self.lfe {
             signal_bandwidth = 1;
         }
-        let coded_bands: i32 = compute_allocation(
+        let allocation = compute_allocation(
             mode,
             start,
             end,
             &offsets,
             &cap,
             alloc_trim,
-            &mut self.intensity,
-            &mut dual_stereo,
+            self.intensity,
+            stereo_coding,
             bits,
-            &mut balance,
             &mut pulses,
             &mut fine_quant,
             &mut fine_priority,
             channels,
             lm,
             enc,
-            1,
+            Direction::Encode,
             self.last_coded_bands,
             signal_bandwidth,
         );
+        self.intensity = allocation.intensity;
+        let coded_bands = allocation.coded_bands;
         if self.last_coded_bands != 0 {
             self.last_coded_bands = if (self.last_coded_bands + 1)
                 < (if self.last_coded_bands - 1 > coded_bands {
@@ -1620,10 +1598,10 @@ impl Encoder {
                 // Encode stereo params for QEXT bands
                 if channels == 2 {
                     qext_intensity = qext_end;
-                    qext_dual_stereo = dual_stereo;
+                    qext_stereo_coding = allocation.stereo_coding;
                     ext_enc.encode_uint(qext_intensity as u32, (qext_end + 1) as u32);
                     if qext_intensity != 0 {
-                        ext_enc.encode_bit_logp(qext_dual_stereo, 1);
+                        ext_enc.encode_bit_logp(qext_stereo_coding == StereoCoding::Dual, 1);
                     }
                 }
 
@@ -1642,11 +1620,10 @@ impl Encoder {
                     channels,
                     lm,
                     qext_bytes,
-                    self.force_intra,
+                    prediction_choice,
                     &mut qext_delayed_intra,
-                    i32::from(self.complexity >= 4),
                     self.loss_rate,
-                    self.lfe,
+                    lfe,
                 );
             }
         }
@@ -1711,90 +1688,50 @@ impl Encoder {
             0
         };
 
-        let stereo_coding = if dual_stereo != 0 {
-            StereoCoding::Dual
-        } else {
-            StereoCoding::Joint
-        };
-        let phase_inversion = if self.disable_inv != 0 {
+        let phase_inversion = if self.disable_inv {
             PhaseInversion::Disabled
         } else {
             PhaseInversion::Enabled
         };
-        // A frame without short blocks is one long block.
-        let blocks = short_blocks.max(1) as usize;
-        if channels == 2 {
-            let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
-            quant_all_bands(
-                Direction::Encode,
-                mode,
-                start as usize,
-                end as usize,
-                x_part,
-                Some(y_part),
-                &mut collapse_masks,
-                &band_e,
-                &mut pulses,
-                blocks,
-                self.spread_decision,
-                stereo_coding,
-                self.intensity as usize,
-                &mut tf_res,
-                nb_compressed_bytes * ((8) << BITRES) - anti_collapse_rsv,
-                balance,
-                enc,
-                lm,
-                coded_bands as usize,
-                &mut self.rng,
-                self.complexity,
-                self.arch,
-                phase_inversion,
-                band_scratch,
-                #[cfg(feature = "qext")]
-                &mut ext_enc,
-                #[cfg(feature = "qext")]
-                &extra_pulses,
-                #[cfg(feature = "qext")]
-                ext_total_bits,
-                #[cfg(feature = "qext")]
-                &cap,
-            );
-        } else {
-            quant_all_bands(
-                Direction::Encode,
-                mode,
-                start as usize,
-                end as usize,
-                x,
-                None,
-                &mut collapse_masks,
-                &band_e,
-                &mut pulses,
-                blocks,
-                self.spread_decision,
-                stereo_coding,
-                self.intensity as usize,
-                &mut tf_res,
-                nb_compressed_bytes * ((8) << BITRES) - anti_collapse_rsv,
-                balance,
-                enc,
-                lm,
-                coded_bands as usize,
-                &mut self.rng,
-                self.complexity,
-                self.arch,
-                phase_inversion,
-                band_scratch,
-                #[cfg(feature = "qext")]
-                &mut ext_enc,
-                #[cfg(feature = "qext")]
-                &extra_pulses,
-                #[cfg(feature = "qext")]
-                ext_total_bits,
-                #[cfg(feature = "qext")]
-                &cap,
-            );
-        }
+        let blocks = match block_size {
+            BlockSize::Long => 1,
+            BlockSize::Short => m_stride as usize,
+        };
+        let (left, right) = x.split_at_mut(n_i32 as usize);
+        quant_all_bands(
+            Direction::Encode,
+            mode,
+            start as usize,
+            end as usize,
+            left,
+            (channels == 2).then_some(right),
+            &mut collapse_masks,
+            &band_e,
+            &mut pulses,
+            blocks,
+            self.spread_decision,
+            allocation.stereo_coding,
+            self.intensity as usize,
+            &mut tf_res,
+            nb_compressed_bytes * ((8) << BITRES) - anti_collapse_rsv,
+            allocation.balance,
+            enc,
+            lm,
+            coded_bands as usize,
+            &mut self.rng,
+            self.complexity,
+            self.arch,
+            phase_inversion,
+            band_scratch,
+            #[cfg(feature = "qext")]
+            &mut ext_enc,
+            #[cfg(feature = "qext")]
+            &extra_pulses,
+            #[cfg(feature = "qext")]
+            ext_total_bits,
+            #[cfg(feature = "qext")]
+            &cap,
+        );
 
         // QEXT: Second quant_all_bands for QEXT residual bands
         #[cfg(feature = "qext")]
@@ -1837,86 +1774,47 @@ impl Encoder {
                     val: 0,
                     ext: 0,
                     rem: 0,
-                    error: 0,
+                    error: false,
                 };
 
-                let qext_stereo_coding = if qext_dual_stereo != 0 {
-                    StereoCoding::Dual
-                } else {
-                    StereoCoding::Joint
-                };
-                if channels == 2 {
-                    let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
-                    quant_all_bands(
-                        Direction::Encode,
-                        qm,
-                        0,
-                        qext_end as usize,
-                        x_part,
-                        Some(y_part),
-                        &mut qext_collapse_masks,
-                        &qext_band_e,
-                        &mut extra_pulses[nb_ebands as usize..],
-                        blocks,
-                        self.spread_decision,
-                        qext_stereo_coding,
-                        qext_intensity as usize,
-                        &mut zeros.clone(),
-                        qext_bytes * (8 << BITRES),
-                        ext_balance,
-                        &mut ext_enc,
-                        lm,
-                        qext_end as usize,
-                        &mut self.rng,
-                        self.complexity,
-                        self.arch,
-                        phase_inversion,
-                        band_scratch,
-                        &mut dummy_enc,
-                        &zeros,
-                        0,
-                        &[],
-                    );
-                } else {
-                    quant_all_bands(
-                        Direction::Encode,
-                        qm,
-                        0,
-                        qext_end as usize,
-                        x,
-                        None,
-                        &mut qext_collapse_masks,
-                        &qext_band_e,
-                        &mut extra_pulses[nb_ebands as usize..],
-                        blocks,
-                        self.spread_decision,
-                        qext_stereo_coding,
-                        qext_intensity as usize,
-                        &mut zeros.clone(),
-                        qext_bytes * (8 << BITRES),
-                        ext_balance,
-                        &mut ext_enc,
-                        lm,
-                        qext_end as usize,
-                        &mut self.rng,
-                        self.complexity,
-                        self.arch,
-                        phase_inversion,
-                        band_scratch,
-                        &mut dummy_enc,
-                        &zeros,
-                        0,
-                        &[],
-                    );
-                }
+                let (left, right) = x.split_at_mut(n_i32 as usize);
+                quant_all_bands(
+                    Direction::Encode,
+                    qm,
+                    0,
+                    qext_end as usize,
+                    left,
+                    (channels == 2).then_some(right),
+                    &mut qext_collapse_masks,
+                    &qext_band_e,
+                    &mut extra_pulses[nb_ebands as usize..],
+                    blocks,
+                    self.spread_decision,
+                    qext_stereo_coding,
+                    qext_intensity as usize,
+                    &mut zeros.clone(),
+                    qext_bytes * (8 << BITRES),
+                    ext_balance,
+                    &mut ext_enc,
+                    lm,
+                    qext_end as usize,
+                    &mut self.rng,
+                    self.complexity,
+                    self.arch,
+                    phase_inversion,
+                    band_scratch,
+                    &mut dummy_enc,
+                    &zeros,
+                    0,
+                    &[],
+                );
             }
         }
 
         self.scratch = scratch;
 
         if anti_collapse_rsv > 0 {
-            anti_collapse_on = i32::from(self.consec_transient < 2);
-            enc.encode_bits(anti_collapse_on as u32, 1);
+            enc.encode_bits(u32::from(self.consec_transient < 2), 1);
         }
 
         // Energy finalisation: skip when QEXT is active (use error_bak instead)
@@ -1986,21 +1884,21 @@ impl Encoder {
                 );
             }
         }
-        if silence != 0 {
+        if silence {
             i = 0;
             while i < channels * nb_ebands {
                 self.old_band_e[i as usize] = -28.0f32;
                 i += 1;
             }
         }
-        self.prefilter_period = pitch_index;
-        self.prefilter_gain = gain1;
+        self.prefilter_period = prefilter.period;
+        self.prefilter_gain = prefilter.gain;
         self.prefilter_tapset = prefilter_tapset;
         if coded_channels == 2 && channels == 1 {
             let nb = nb_ebands as usize;
             self.old_band_e.copy_within(..nb, nb);
         }
-        if is_transient == 0 {
+        if block_size == BlockSize::Long {
             let len = (coded_channels * nb_ebands) as usize;
             self.old_log_e2[..len].copy_from_slice(&self.old_log_e[..len]);
             self.old_log_e[..len].copy_from_slice(&self.old_band_e[..len]);
@@ -2039,7 +1937,7 @@ impl Encoder {
                 break;
             }
         }
-        if is_transient != 0 || transient_got_disabled != 0 {
+        if block_size == BlockSize::Short || transient_got_disabled {
             self.consec_transient += 1;
         } else {
             self.consec_transient = 0;
@@ -2054,17 +1952,17 @@ impl Encoder {
                 nb_compressed_bytes += qext_padding_len_bytes + 2 + qext_bytes;
                 self.rng ^= ext_enc.rng;
             }
-            if ext_enc.error() != 0 {
-                return Error::InternalError as i32;
+            if ext_enc.error() {
+                return Err(Error::InternalError);
             }
         }
         if wrote_custom_header {
             nb_compressed_bytes += 1;
         }
-        if enc.error() != 0 {
-            Error::InternalError as i32
+        if enc.error() {
+            Err(Error::InternalError)
         } else {
-            nb_compressed_bytes
+            Ok(nb_compressed_bytes as usize)
         }
     }
 }
@@ -2106,7 +2004,7 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
 /// Upstream C: celt/celt_encoder.c:compute_mdcts
 fn compute_mdcts(
     mode: &CustomMode,
-    short_blocks: i32,
+    block_size: BlockSize,
     in_0: &mut [f32],
     out: &mut [f32],
     channels: i32,
@@ -2121,14 +2019,17 @@ fn compute_mdcts(
     let mut i: i32;
     let mut b: i32;
     let mut c: i32;
-    if short_blocks != 0 {
-        blocks = short_blocks;
-        n_i32 = mode.short_mdct_size;
-        shift = mode.max_lm;
-    } else {
-        blocks = 1;
-        n_i32 = mode.short_mdct_size << lm;
-        shift = mode.max_lm - lm;
+    match block_size {
+        BlockSize::Short => {
+            blocks = 1 << lm;
+            n_i32 = mode.short_mdct_size;
+            shift = mode.max_lm;
+        }
+        BlockSize::Long => {
+            blocks = 1;
+            n_i32 = mode.short_mdct_size << lm;
+            shift = mode.max_lm - lm;
+        }
     }
     c = 0;
     loop {
@@ -2183,6 +2084,15 @@ fn compute_mdcts(
     }
 }
 
+/// Whether [`preemphasis`] limits its input.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum InputClipping {
+    /// The input is used as it is.
+    Pass,
+    /// The input is limited to twice full scale.
+    Clip,
+}
+
 /// Upstream C: celt/celt_encoder.c:celt_preemphasis
 pub(crate) fn preemphasis(
     pcmp: &[f32],
@@ -2192,7 +2102,7 @@ pub(crate) fn preemphasis(
     upsample: i32,
     coef: &[f32],
     mem: &mut f32,
-    clip: i32,
+    clipping: InputClipping,
 ) {
     let mut i: i32;
 
@@ -2200,7 +2110,7 @@ pub(crate) fn preemphasis(
 
     let coef0: f32 = coef[0];
     m = *mem;
-    if coef[1] == 0 as f32 && upsample == 1 && clip == 0 {
+    if coef[1] == 0 as f32 && upsample == 1 && clipping == InputClipping::Pass {
         let inp = &mut inp[..n_i32 as usize];
         let mut filter = |out: &mut f32, pcm: f32| {
             let x = pcm * SIG_SCALE;
@@ -2233,7 +2143,7 @@ pub(crate) fn preemphasis(
         inp[(i * upsample) as usize] = pcmp[(coded_channels * i) as usize] * SIG_SCALE;
         i += 1;
     }
-    if clip != 0 {
+    if clipping == InputClipping::Clip {
         i = 0;
         while i < n_upsampled {
             inp[(i * upsample) as usize] = if -65536.0f32
@@ -2311,7 +2221,7 @@ mod tests {
     fn encoder_new_invalid_sampling_rate_returns_bad_arg() {
         assert!(matches!(
             Encoder::new(12345, 2, Arch::Scalar),
-            Err(code) if code == Error::BadArg as i32
+            Err(Error::BadArg)
         ));
     }
 
@@ -2319,7 +2229,7 @@ mod tests {
     fn encoder_new_invalid_channels_returns_bad_arg() {
         assert!(matches!(
             Encoder::new(48000, 3, Arch::Scalar),
-            Err(code) if code == Error::BadArg as i32
+            Err(Error::BadArg)
         ));
     }
 }

@@ -7,12 +7,13 @@ use libopus_sys as c;
 use opurs::{
     PhaseInversion,
     internals::{
-        AnalysisInput, CustomMode, DownmixInput, MixedChannels, RangeCoder, SPREAD_NORMAL,
+        AnalysisInput, CustomMode, DownmixInput, MixedChannels, RangeCoder, Spread,
         float2int16_slice,
         hot_functions::{
-            BAND_ENCODE_SCRATCH_LEN, Complex32, Direction, Prefilter, PvqSearch, StereoCoding,
-            bits2pulses, dc_reject, decode_pulses, deemphasis, encode_pulses, hp_cutoff,
-            preemphasis, pulses2bits, quant_all_bands, transient_analysis,
+            BAND_ENCODE_SCRATCH_LEN, Complex32, Direction, InputClipping, OutputMode, Prefilter,
+            PvqSearch, StereoCoding, WeakTransients, bits2pulses, dc_reject, decode_pulses,
+            deemphasis, encode_pulses, hp_cutoff, preemphasis, pulses2bits, quant_all_bands,
+            transient_analysis,
         },
         pitch_downsample, select_arch,
     },
@@ -272,8 +273,9 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let pcm = signal.to_float();
         let inputs: Vec<&[f32]> = signal.frames(&pcm);
-        let [n, channels, upsample, clip] =
+        let [n, channels, upsample, c_clip] =
             black_box([FRAME_SIZE as i32, signal.channels as i32, 1, 0]);
+        let clipping = black_box(InputClipping::Pass);
         let (mut rust_mem, mut c_mem) = (0.0, 0.0);
         compare(
             c,
@@ -283,7 +285,16 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
             vec![0.0; FRAME_SIZE],
             |input, out| {
                 let coef = black_box(&PREEMPHASIS);
-                preemphasis(input, out, n, channels, upsample, coef, &mut rust_mem, clip);
+                preemphasis(
+                    input,
+                    out,
+                    n,
+                    channels,
+                    upsample,
+                    coef,
+                    &mut rust_mem,
+                    clipping,
+                );
             },
             // SAFETY: `input` holds `n` samples of each of `channels` channels and the function
             // reads the first channel, `out` holds `n` samples, and the filter has 4 coefficients.
@@ -296,7 +307,7 @@ pub(crate) fn bench_celt_preemphasis(c: &mut Criterion) {
                     upsample,
                     PREEMPHASIS.as_ptr(),
                     &raw mut c_mem,
-                    clip,
+                    c_clip,
                 );
             },
         );
@@ -315,18 +326,18 @@ pub(crate) fn bench_transient_analysis(c: &mut Criterion) {
             &inputs,
             (0, 0.0, 0),
             |input, (is_transient, tf_estimate, tf_chan)| {
-                *is_transient = transient_analysis(
+                let analysis = transient_analysis(
                     input,
                     n,
                     channels,
-                    tf_estimate,
-                    tf_chan,
-                    0,
-                    &mut 0,
+                    WeakTransients::ShortBlocks,
                     -1.0,
                     0.0,
                     &mut scratch,
                 );
+                *is_transient = i32::from(analysis.is_transient);
+                *tf_estimate = analysis.tf_estimate;
+                *tf_chan = analysis.tf_chan as i32;
             },
             // SAFETY: `input` holds `n` samples of each channel, one channel after the other, and
             // both outputs are single values.
@@ -662,7 +673,7 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
                     start += n as usize;
                 }
                 enc.finish();
-                assert_eq!(enc.error, 0);
+                assert!(!enc.error);
                 packet
             })
             .collect();
@@ -777,7 +788,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             band_e,
             &mut { ALLOCATION },
             1,
-            SPREAD_NORMAL,
+            Spread::Normal,
             StereoCoding::Joint,
             INTENSITY,
             &mut [0; BANDS],
@@ -802,7 +813,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
         );
         if encode {
             ec.finish();
-            assert_eq!(ec.error, 0);
+            assert!(!ec.error);
         }
         seed ^ ec.rng
     };
@@ -871,7 +882,7 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
         let inputs: Vec<Vec<f32>> = interleave_windows(&signal.preemphasize());
         let stride = FRAME_SIZE + OVERLAP;
         let [n, channels] = black_box([FRAME_SIZE as i32, signal.channels as i32]);
-        let [downsample, accum] = black_box([1, 0]);
+        let (downsample, output_mode) = black_box((1, OutputMode::Overwrite));
         let (mut rust_mem, mut c_mem) = ([0.0; 2], [0.0; 2]);
         let mut scratch = [0.0; FRAME_SIZE];
         compare(
@@ -891,7 +902,7 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
                     downsample,
                     black_box(&PREEMPHASIS),
                     &mut rust_mem,
-                    accum,
+                    output_mode,
                     &mut scratch,
                 );
             },

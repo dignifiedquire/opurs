@@ -9,6 +9,7 @@ use crate::{
     arch::select_arch,
     celt,
     celt::{
+        decoder::OutputMode,
         float_cast::{float2int, float2int16},
         mode::STATIC_MODE_LIST,
     },
@@ -52,8 +53,7 @@ impl Encoder {
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
-        let celt = celt::Encoder::new(mode_rate(rate)?, i32::from(channels), select_arch())
-            .map_err(Error::from_code)?;
+        let celt = celt::Encoder::new(mode_rate(rate)?, i32::from(channels), select_arch())?;
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -104,7 +104,7 @@ impl Encoder {
     fn encode_native(celt: &mut celt::Encoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
         let frame_size = frame_size(pcm.len(), celt.channels as usize)?;
         let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
-        let ret = celt.encode(
+        celt.encode(
             pcm,
             frame_size,
             out,
@@ -112,8 +112,7 @@ impl Encoder {
             None,
             #[cfg(feature = "qext")]
             None,
-        );
-        usize::try_from(ret).map_err(|_| Error::from_code(ret))
+        )
     }
 
     /// Sets the bitrate, clamped to 750 kb/s per channel.
@@ -130,14 +129,14 @@ impl Encoder {
     /// [`RateControl::Cbr`] keeps the constraint of the previous mode, and QEXT reads it in CBR.
     pub fn set_rate_control(&mut self, rate_control: RateControl) {
         match rate_control {
-            RateControl::Cbr => self.celt.vbr = 0,
+            RateControl::Cbr => self.celt.vbr = false,
             RateControl::Vbr => {
-                self.celt.vbr = 1;
-                self.celt.constrained_vbr = 0;
+                self.celt.vbr = true;
+                self.celt.constrained_vbr = false;
             }
             RateControl::ConstrainedVbr => {
-                self.celt.vbr = 1;
-                self.celt.constrained_vbr = 1;
+                self.celt.vbr = true;
+                self.celt.constrained_vbr = true;
             }
         }
     }
@@ -166,12 +165,12 @@ impl Encoder {
     /// Enables or disables QEXT.
     #[cfg(feature = "qext")]
     pub fn set_qext(&mut self, qext: Qext) {
-        self.celt.enable_qext = i32::from(qext);
+        self.celt.enable_qext = qext == Qext::Enabled;
     }
 
     /// Sets whether packets start with an Opus TOC byte.
     pub fn set_header(&mut self, header: Header) {
-        self.celt.signalling = i32::from(header == Header::Enabled);
+        self.celt.signalling = header == Header::Enabled;
     }
 
     /// Returns the range coder state after the last packet.
@@ -188,7 +187,7 @@ impl Encoder {
     #[cfg(feature = "internals")]
     #[doc(hidden)]
     #[must_use]
-    pub fn disable_inv(&self) -> i32 {
+    pub fn disable_inv(&self) -> bool {
         self.celt.disable_inv
     }
 }
@@ -214,8 +213,7 @@ impl Decoder {
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
-        let celt =
-            celt::Decoder::new(mode_rate(rate)?, channels as usize).map_err(Error::from_code)?;
+        let celt = celt::Decoder::new(mode_rate(rate)?, channels as usize)?;
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -280,23 +278,22 @@ impl Decoder {
         } else {
             Some(packet)
         };
-        let ret = celt.decode(
+        celt.decode(
             packet,
             pcm,
             frame_size,
             None,
-            0,
+            OutputMode::Overwrite,
             #[cfg(feature = "deep-plc")]
             None,
             #[cfg(feature = "qext")]
             None,
-        );
-        usize::try_from(ret).map_err(|_| Error::from_code(ret))
+        )
     }
 
     /// Sets whether packets start with an Opus TOC byte.
     pub fn set_header(&mut self, header: Header) {
-        self.celt.signalling = i32::from(header == Header::Enabled);
+        self.celt.signalling = header == Header::Enabled;
     }
 
     /// Returns the range coder state after the last packet.
@@ -343,14 +340,14 @@ impl Decoder {
     #[cfg(feature = "internals")]
     #[doc(hidden)]
     #[must_use]
-    pub fn disable_inv(&self) -> i32 {
+    pub fn disable_inv(&self) -> bool {
         self.celt.disable_inv
     }
 
     /// Returns the error flag and clears it.
     #[cfg(feature = "internals")]
     #[doc(hidden)]
-    pub fn take_error(&mut self) -> i32 {
+    pub fn take_error(&mut self) -> bool {
         mem::take(&mut self.celt.error)
     }
 }

@@ -1,6 +1,6 @@
 //! The signals the benchmarks run on.
 
-use opurs::internals::hot_functions::{ResamplerState, ResamplerUser, preemphasis};
+use opurs::internals::hot_functions::{InputClipping, ResamplerState, ResamplerUser, preemphasis};
 
 use crate::clip::{mix_down, read_clip};
 
@@ -70,7 +70,7 @@ impl Signal {
                     1,
                     &PREEMPHASIS,
                     &mut 0.0,
-                    0,
+                    InputClipping::Pass,
                 );
                 out
             })

@@ -260,9 +260,8 @@ impl Encoder {
         silk_mode.reduced_dependency = false;
 
         // Build CELT encoder state
-        let mut celt_enc =
-            celt::Encoder::new(fs, channels as i32, arch).map_err(Error::from_code)?;
-        celt_enc.signalling = 0;
+        let mut celt_enc = celt::Encoder::new(fs, channels as i32, arch)?;
+        celt_enc.signalling = false;
         celt_enc.complexity = i32::from(silk_mode.complexity);
 
         // Build analysis state
@@ -1625,8 +1624,8 @@ impl Encoder {
                 celt_pred = 0 as f32;
             }
             let celt_pred_i = celt_pred as i32;
-            self.celt_enc.disable_pf = i32::from(celt_pred_i <= 1);
-            self.celt_enc.force_intra = i32::from(celt_pred_i == 0);
+            self.celt_enc.disable_pf = celt_pred_i <= 1;
+            self.celt_enc.force_intra = celt_pred_i == 0;
         }
         let vla_1 = (self.channels as i32 * self.fs / 400) as usize;
         let tmp_prefill = &mut self.tmp_prefill[..vla_1];
@@ -1706,10 +1705,10 @@ impl Encoder {
                 <= 8 * (max_data_bytes - 1)
         {
             if self.mode == Mode::Hybrid {
-                enc.encode_bit_logp(redundancy, 12);
+                enc.encode_bit_logp(redundancy != 0, 12);
             }
             if redundancy != 0 {
-                enc.encode_bit_logp(celt_to_silk, 1);
+                enc.encode_bit_logp(celt_to_silk != 0, 1);
                 let max_redundancy: i32 = if self.mode == Mode::Hybrid {
                     max_data_bytes - 1 - ((enc.tell() + 8 + 3 + 7) >> 3)
                 } else {
@@ -1774,13 +1773,10 @@ impl Encoder {
             self.celt_enc.analysis = *analysis_info;
         }
         if self.mode == Mode::Hybrid {
-            let mut info: SilkInfo = SilkInfo {
-                signal_type: 0,
-                offset: 0,
+            self.celt_enc.silk_info = SilkInfo {
+                signal_type: self.silk_mode.signal_type,
+                offset: self.silk_mode.offset,
             };
-            info.signal_type = self.silk_mode.signal_type as i32;
-            info.offset = self.silk_mode.offset;
-            self.celt_enc.silk_info = info;
         }
         // Temporary buffer for redundancy data, written back into data[] after enc is dropped.
         let mut redundancy_tmp = [0u8; MAX_REDUNDANCY_BYTES];
@@ -1800,26 +1796,26 @@ impl Encoder {
         self.celt_enc.start = start_band;
         if self.mode != Mode::SilkOnly {
             // C configures VBR before the prefill, so the prefill updates the VBR state.
-            self.celt_enc.vbr = i32::from(self.use_vbr);
+            self.celt_enc.vbr = self.use_vbr;
             if self.mode == Mode::Hybrid {
                 if self.use_vbr {
                     set_celt_bitrate(
                         &mut self.celt_enc,
                         self.bitrate_bps - self.silk_mode.bit_rate,
                     );
-                    self.celt_enc.constrained_vbr = 0;
+                    self.celt_enc.constrained_vbr = false;
                 }
             } else if self.use_vbr {
-                self.celt_enc.vbr = 1;
-                self.celt_enc.constrained_vbr = i32::from(self.vbr_constraint);
+                self.celt_enc.vbr = true;
+                self.celt_enc.constrained_vbr = self.vbr_constraint;
                 set_celt_bitrate(&mut self.celt_enc, self.bitrate_bps);
             }
             // With DRED in CBR mode, CELT runs VBR and DRED fills the remaining bytes.
             #[cfg(feature = "dred")]
             if !self.use_vbr && self.dred_duration > 0 {
                 let mut celt_bitrate = self.bitrate_bps;
-                self.celt_enc.vbr = 1;
-                self.celt_enc.constrained_vbr = 0;
+                self.celt_enc.vbr = true;
+                self.celt_enc.constrained_vbr = false;
                 if self.mode == Mode::Hybrid {
                     celt_bitrate -= self.silk_mode.bit_rate;
                 }
@@ -1831,7 +1827,8 @@ impl Encoder {
             {
                 let mut dummy_0: [u8; 2] = [0; 2];
                 self.celt_enc.reset();
-                self.celt_enc.encode(
+                // Upstream ignores the result of the prefill.
+                let _ = self.celt_enc.encode(
                     tmp_prefill,
                     self.fs / 400,
                     &mut dummy_0,
@@ -1840,15 +1837,15 @@ impl Encoder {
                     #[cfg(feature = "qext")]
                     None,
                 );
-                self.celt_enc.disable_pf = 1;
-                self.celt_enc.force_intra = 1;
+                self.celt_enc.disable_pf = true;
+                self.celt_enc.force_intra = true;
             }
             if enc.tell() <= 8 * nb_compr_bytes {
                 #[cfg(feature = "qext")]
                 if self.mode == Mode::CeltOnly {
-                    self.celt_enc.enable_qext = i32::from(self.enable_qext);
+                    self.celt_enc.enable_qext = self.enable_qext;
                 }
-                ret = self.celt_enc.encode(
+                let result = self.celt_enc.encode(
                     pcm_buf,
                     frame_size,
                     &mut [],
@@ -1859,11 +1856,9 @@ impl Encoder {
                 );
                 #[cfg(feature = "qext")]
                 {
-                    self.celt_enc.enable_qext = 0;
+                    self.celt_enc.enable_qext = false;
                 }
-                if ret < 0 {
-                    return Err(Error::InternalError);
-                }
+                ret = result.map_err(|_| Error::InternalError)? as i32;
                 if redundancy != 0
                     && celt_to_silk != 0
                     && self.mode == Mode::Hybrid
