@@ -31,12 +31,16 @@ pub use input::{
     MultistreamEncodeArgs, MultistreamLayout, SampleRate, parse_multistream_mapping,
 };
 use libopus_sys::{OPUS_AUTO, OPUS_FRAMESIZE_ARG, OPUS_UNIMPLEMENTED};
+use opurs::{internals::parse_extensions, packet::Packet};
 
 use self::backend::{OpusBackendTrait, RustLibopusBackend, UpstreamLibopusBackend};
 pub use self::{backend::OpusBackend, error::Error};
 
 pub const MAX_PACKET: usize = 1500;
 const MAX_FRAME_SIZE: usize = 48000 * 2;
+
+/// Upstream C: dnn/dred_config.h:DRED_EXTENSION_ID
+const DRED_EXTENSION_ID: u8 = 126;
 
 /// Reads an `opus_demo` packet header: the payload length and the encoder's final range.
 pub fn read_packet_header(r: &mut impl Read) -> io::Result<(u32, u32)> {
@@ -136,6 +140,29 @@ fn next_packet<'a>(stream: &mut &'a [u8]) -> Result<Option<(&'a [u8], u32)>, Err
     Ok(Some((packet, u32::from_be_bytes([f0, f1, f2, f3]))))
 }
 
+/// Returns how many packets of an `opus_demo` bitstream have DRED, and how many it has in all.
+///
+/// # Errors
+///
+/// If the bitstream ends inside a packet.
+pub fn count_dred_packets(mut stream: &[u8]) -> Result<(usize, usize), Error> {
+    let mut with_dred = 0;
+    let mut all = 0;
+    while let Some((packet, _)) = next_packet(&mut stream)? {
+        with_dred += usize::from(has_dred(packet));
+        all += 1;
+    }
+    Ok((with_dred, all))
+}
+
+/// Returns true if `packet` has a DRED extension in its padding.
+fn has_dred(packet: &[u8]) -> bool {
+    Packet::parse(packet).is_ok_and(|packet| {
+        parse_extensions(packet.padding(), usize::MAX, packet.frames().len())
+            .is_ok_and(|extensions| extensions.iter().any(|ext| ext.id == DRED_EXTENSION_ID))
+    })
+}
+
 fn opus_demo_encode_impl<B: OpusBackendTrait>(
     data: &[u8],
     EncodeArgs {
@@ -166,6 +193,7 @@ fn opus_demo_encode_impl<B: OpusBackendTrait>(
     B::enc_set_vbr_constraint(&mut enc, i32::from(options.cvbr));
     B::enc_set_complexity(&mut enc, i32::from(options.complexity));
     B::enc_set_force_channels(&mut enc, if options.forcemono { 1 } else { OPUS_AUTO });
+    B::enc_set_packet_loss_perc(&mut enc, options.expected_loss as i32);
     B::enc_set_dtx(&mut enc, i32::from(options.dtx));
     B::enc_set_qext(&mut enc, i32::from(options.qext));
     let skip = B::enc_get_lookahead(&mut enc);
@@ -502,7 +530,7 @@ fn opus_demo_encode_multistream_impl<B: OpusBackendTrait>(
     B::ms_enc_set_vbr_constraint(&mut enc, i32::from(options.cvbr));
     B::ms_enc_set_complexity(&mut enc, i32::from(options.complexity));
     B::ms_enc_set_inband_fec(&mut enc, i32::from(options.common.inbandfec));
-    B::ms_enc_set_packet_loss_perc(&mut enc, options.common.loss as i32);
+    B::ms_enc_set_packet_loss_perc(&mut enc, options.expected_loss as i32);
     B::ms_enc_set_force_channels(&mut enc, if options.forcemono { 1 } else { OPUS_AUTO });
     B::ms_enc_set_dtx(&mut enc, i32::from(options.dtx));
     B::ms_enc_set_qext(&mut enc, i32::from(options.qext));
