@@ -407,7 +407,7 @@ impl Decoder {
                 &mut ch1_slice[..n_samples_out_dec as usize + 2],
                 &ms_pred_q13,
                 channel_state[0].fs_khz as usize,
-                n_samples_out_dec,
+                n_samples_out_dec as usize,
             );
         } else {
             // Copy s_mid[0..2] to beginning of channel 0 buffer

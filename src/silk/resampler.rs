@@ -26,7 +26,7 @@ use crate::silk::{
     },
 };
 
-const RESAMPLER_MAX_BATCH_SIZE_MS: i32 = 10;
+const RESAMPLER_MAX_BATCH_SIZE_MS: usize = 10;
 
 #[cfg(feature = "qext")]
 const RESAMPLER_MAX_FS_KHZ: usize = 96;
@@ -35,7 +35,7 @@ const RESAMPLER_MAX_FS_KHZ: usize = 96;
 const RESAMPLER_MAX_FS_KHZ: usize = 48;
 
 pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
-    RESAMPLER_MAX_BATCH_SIZE_MS as usize * RESAMPLER_MAX_FS_KHZ;
+    RESAMPLER_MAX_BATCH_SIZE_MS * RESAMPLER_MAX_FS_KHZ;
 
 /*
  * Matrix of resampling methods used:
@@ -57,7 +57,7 @@ pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
 
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
-const DELAY_MATRIX_ENC: [[i8; 3]; 6] = [
+const DELAY_MATRIX_ENC: [[u8; 3]; 6] = [
     /* in  \ out  8  12  16 */
     /*  8 */   [  6,  0,  3 ],
     /* 12 */   [  0,  7,  3 ],
@@ -69,7 +69,7 @@ const DELAY_MATRIX_ENC: [[i8; 3]; 6] = [
 
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
-const DELAY_MATRIX_ENC: [[i8; 3]; 5] = [
+const DELAY_MATRIX_ENC: [[u8; 3]; 5] = [
     /* in  \ out  8  12  16 */
     /*  8 */   [  6,  0,  3 ],
     /* 12 */   [  0,  7,  3 ],
@@ -80,7 +80,7 @@ const DELAY_MATRIX_ENC: [[i8; 3]; 5] = [
 
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
-const DELAY_MATRIX_DEC: [[i8; 6]; 3] = [
+const DELAY_MATRIX_DEC: [[u8; 6]; 3] = [
     /* in  \ out  8  12  16  24  48  96 */
     /*  8 */   [  4,  0,  2,  0,  0,  0 ],
     /* 12 */   [  0,  9,  4,  7,  4,  4 ],
@@ -89,7 +89,7 @@ const DELAY_MATRIX_DEC: [[i8; 6]; 3] = [
 
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
-const DELAY_MATRIX_DEC: [[i8; 5]; 3] = [
+const DELAY_MATRIX_DEC: [[u8; 5]; 3] = [
     /* in  \ out  8  12  16  24  48 */
     /*  8 */   [  4,  0,  2,  0,  0 ],
     /* 12 */   [  0,  9,  4,  7,  4 ],
@@ -99,7 +99,7 @@ const DELAY_MATRIX_DEC: [[i8; 5]; 3] = [
 pub(crate) const RESAMPLER_MAX_FIR_ORDER: usize = 36;
 
 /* Simple way to make [8000, 12000, 16000, 24000, 48000, (96000)] into table IDs. */
-fn rate_id(r: i32) -> Option<usize> {
+fn rate_id(r: u32) -> Option<usize> {
     Some(match r {
         8000 => 0,
         12000 => 1,
@@ -132,8 +132,8 @@ impl ResamplerState {
     /// Upstream C: silk/resampler.c:silk_resampler_init
     pub fn init(
         &mut self,
-        fs_hz_in: i32,
-        fs_hz_out: i32,
+        fs_hz_in: u32,
+        fs_hz_out: u32,
         user: ResamplerUser,
     ) -> Result<(), SilkError> {
         *self = Self::default();
@@ -155,7 +155,7 @@ impl ResamplerState {
                 debug_assert!(false, "libopus: assert(0) called");
                 return Err(SilkError::SampleRate);
             };
-            i32::from(DELAY_MATRIX_ENC[in_id][out_id])
+            usize::from(DELAY_MATRIX_ENC[in_id][out_id])
         } else {
             #[cfg(feature = "qext")]
             let output_valid = matches!(fs_hz_out, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
@@ -173,11 +173,11 @@ impl ResamplerState {
                 debug_assert!(false, "libopus: assert(0) called");
                 return Err(SilkError::SampleRate);
             };
-            i32::from(DELAY_MATRIX_DEC[in_id][out_id])
+            usize::from(DELAY_MATRIX_DEC[in_id][out_id])
         };
 
-        let fs_in_khz = fs_hz_in / 1000;
-        let fs_out_khz = fs_hz_out / 1000;
+        let fs_in_khz = fs_hz_in as usize / 1000;
+        let fs_out_khz = fs_hz_out as usize / 1000;
         let batch_size = fs_in_khz * RESAMPLER_MAX_BATCH_SIZE_MS;
 
         let mut up2x = 0;
@@ -249,18 +249,18 @@ impl ResamplerState {
         };
 
         /* Ratio of input/output samples */
-        let mut inv_ratio_q16 = ((fs_hz_in << (14 + up2x)) / fs_hz_out) << 2;
+        let mut inv_ratio_q16 = (((fs_hz_in << (14 + up2x)) / fs_hz_out) << 2) as i32;
         /* Make sure the ratio is rounded up */
-        while smulww(inv_ratio_q16, fs_hz_out) < (fs_hz_in << up2x) {
+        while smulww(inv_ratio_q16, fs_hz_out as i32) < (fs_hz_in << up2x) as i32 {
             inv_ratio_q16 += 1;
         }
 
         let params = ResamplerParams {
-            batch_size: batch_size as usize,
+            batch_size,
             inv_ratio_q16,
-            fs_in_khz: fs_in_khz as usize,
-            fs_out_khz: fs_out_khz as usize,
-            input_delay: input_delay as usize,
+            fs_in_khz,
+            fs_out_khz,
+            input_delay,
         };
 
         *self = Self {

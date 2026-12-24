@@ -126,8 +126,7 @@ pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
                     .collect()
             })
             .collect();
-        let [size, subframes, order] =
-            black_box([STACKED_SIZE as i32, subframes as i32, LPC_ORDER as i32]);
+        let [size, subframes, order] = black_box([STACKED_SIZE, subframes, LPC_ORDER]);
         compare(
             c,
             "silk_burg_modified",
@@ -143,9 +142,9 @@ pub(crate) fn bench_silk_burg_modified(c: &mut Criterion) {
                     a.as_mut_ptr(),
                     x.as_ptr(),
                     MIN_INV_GAIN,
-                    size,
-                    subframes,
-                    order,
+                    size as i32,
+                    subframes as i32,
+                    order as i32,
                     c_arch,
                 );
             },

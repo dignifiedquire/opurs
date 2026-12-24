@@ -114,19 +114,16 @@ impl CommonEncoderState {
     pub(crate) fn encode_indices(
         &mut self,
         ps_range_enc: &mut RangeCoder<'_>,
-        frame_index: i32,
+        frame_index: usize,
         copy: FrameCopy,
         cond_coding: CodingMode,
     ) {
-        let mut _i: i32;
-        let mut k: i32;
-
         let mut encode_absolute_lag_index: bool;
         let mut delta_lag_index: i32;
         let mut ec_ix: [i16; 16] = [0; 16];
         let mut pred_q8: [u8; 16] = [0; 16];
         let ps_indices: SideInfoIndices = if copy == FrameCopy::Lbrr {
-            self.indices_lbrr[frame_index as usize]
+            self.indices_lbrr[frame_index]
         } else {
             self.indices
         };
@@ -157,14 +154,8 @@ impl CommonEncoderState {
                 8,
             );
         }
-        _i = 1;
-        while _i < self.nb_subfr as i32 {
-            ps_range_enc.encode_icdf(
-                i32::from(ps_indices.gains_indices[_i as usize]),
-                &DELTA_GAIN_ICDF,
-                8,
-            );
-            _i += 1;
+        for _i in 1..self.nb_subfr {
+            ps_range_enc.encode_icdf(i32::from(ps_indices.gains_indices[_i]), &DELTA_GAIN_ICDF, 8);
         }
         ps_range_enc.encode_icdf(
             i32::from(ps_indices.nlsf_indices[0_usize]),
@@ -174,46 +165,35 @@ impl CommonEncoderState {
         self.nlsf_codebook.unpack(
             &mut ec_ix,
             &mut pred_q8,
-            i32::from(ps_indices.nlsf_indices[0_usize]),
+            ps_indices.nlsf_indices[0] as usize,
         );
-        debug_assert!(i32::from(self.nlsf_codebook.order) == self.predict_lpc_order);
-        _i = 0;
-        while _i < i32::from(self.nlsf_codebook.order) {
-            if i32::from(ps_indices.nlsf_indices[(_i + 1) as usize]) >= NLSF_QUANT_MAX_AMPLITUDE {
+        debug_assert!(self.nlsf_codebook.order == self.predict_lpc_order);
+        for _i in 0..self.nlsf_codebook.order {
+            if i32::from(ps_indices.nlsf_indices[_i + 1]) >= NLSF_QUANT_MAX_AMPLITUDE {
                 ps_range_enc.encode_icdf(
                     2 * NLSF_QUANT_MAX_AMPLITUDE,
-                    &self.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
+                    &self.nlsf_codebook.ec_icdf[ec_ix[_i] as usize..],
                     8,
                 );
                 ps_range_enc.encode_icdf(
-                    i32::from(ps_indices.nlsf_indices[(_i + 1) as usize])
-                        - NLSF_QUANT_MAX_AMPLITUDE,
+                    i32::from(ps_indices.nlsf_indices[_i + 1]) - NLSF_QUANT_MAX_AMPLITUDE,
                     &NLSF_EXT_ICDF,
                     8,
                 );
-            } else if i32::from(ps_indices.nlsf_indices[(_i + 1) as usize])
-                <= -NLSF_QUANT_MAX_AMPLITUDE
-            {
+            } else if i32::from(ps_indices.nlsf_indices[_i + 1]) <= -NLSF_QUANT_MAX_AMPLITUDE {
+                ps_range_enc.encode_icdf(0, &self.nlsf_codebook.ec_icdf[ec_ix[_i] as usize..], 8);
                 ps_range_enc.encode_icdf(
-                    0,
-                    &self.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
-                    8,
-                );
-                ps_range_enc.encode_icdf(
-                    -i32::from(ps_indices.nlsf_indices[(_i + 1) as usize])
-                        - NLSF_QUANT_MAX_AMPLITUDE,
+                    -i32::from(ps_indices.nlsf_indices[_i + 1]) - NLSF_QUANT_MAX_AMPLITUDE,
                     &NLSF_EXT_ICDF,
                     8,
                 );
             } else {
                 ps_range_enc.encode_icdf(
-                    i32::from(ps_indices.nlsf_indices[(_i + 1) as usize])
-                        + NLSF_QUANT_MAX_AMPLITUDE,
-                    &self.nlsf_codebook.ec_icdf[ec_ix[_i as usize] as usize..],
+                    i32::from(ps_indices.nlsf_indices[_i + 1]) + NLSF_QUANT_MAX_AMPLITUDE,
+                    &self.nlsf_codebook.ec_icdf[ec_ix[_i] as usize..],
                     8,
                 );
             }
-            _i += 1;
         }
         if self.nb_subfr == MAX_NB_SUBFR {
             ps_range_enc.encode_icdf(
@@ -238,9 +218,10 @@ impl CommonEncoderState {
                 ps_range_enc.encode_icdf(delta_lag_index, &PITCH_DELTA_ICDF, 8);
             }
             if encode_absolute_lag_index {
-                let pitch_high_bits: i32 = i32::from(ps_indices.lag_index) / (self.fs_khz >> 1);
-                let pitch_low_bits: i32 =
-                    i32::from(ps_indices.lag_index) - smulbb(pitch_high_bits, self.fs_khz >> 1);
+                let half_fs_khz = self.fs_khz as i32 >> 1;
+                let pitch_high_bits = i32::from(ps_indices.lag_index) / half_fs_khz;
+                let pitch_low_bits =
+                    i32::from(ps_indices.lag_index) - smulbb(pitch_high_bits, half_fs_khz);
                 ps_range_enc.encode_icdf(pitch_high_bits, &PITCH_LAG_ICDF, 8);
                 ps_range_enc.encode_icdf(pitch_low_bits, self.pitch_lag_low_bits_icdf, 8);
             }
@@ -251,14 +232,12 @@ impl CommonEncoderState {
                 8,
             );
             ps_range_enc.encode_icdf(i32::from(ps_indices.per_index), &LTP_PER_INDEX_ICDF, 8);
-            k = 0;
-            while k < self.nb_subfr as i32 {
+            for k in 0..self.nb_subfr {
                 ps_range_enc.encode_icdf(
-                    i32::from(ps_indices.ltp_index[k as usize]),
+                    i32::from(ps_indices.ltp_index[k]),
                     LTP_GAIN_ICDF_PTRS[ps_indices.per_index as usize],
                     8,
                 );
-                k += 1;
             }
             if cond_coding == CodingMode::Independently {
                 ps_range_enc.encode_icdf(i32::from(ps_indices.ltp_scale_index), &LTP_SCALE_ICDF, 8);
@@ -338,14 +317,10 @@ impl DecoderState {
         self.nlsf_codebook.unpack(
             &mut ec_ix,
             &mut [0; 16],
-            i32::from(self.indices.nlsf_indices[0]),
+            self.indices.nlsf_indices[0] as usize,
         );
-        debug_assert_eq!(i32::from(self.nlsf_codebook.order), self.lpc_order as i32);
-        for (_i, &ec_ix) in ec_ix
-            .iter()
-            .enumerate()
-            .take(self.nlsf_codebook.order as usize)
-        {
+        debug_assert_eq!(self.nlsf_codebook.order, self.lpc_order);
+        for (_i, &ec_ix) in ec_ix.iter().enumerate().take(self.nlsf_codebook.order) {
             let mut ix = ps_range_dec.decode_icdf(&self.nlsf_codebook.ec_icdf[ec_ix as usize..], 8);
             if ix == 0 {
                 ix -= ps_range_dec.decode_icdf(&NLSF_EXT_ICDF, 8);

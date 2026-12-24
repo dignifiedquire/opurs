@@ -45,18 +45,19 @@ pub(crate) fn decide_dtx_mode(
     let mut dtx_drop = 0;
     if activity == OpusActivity::Inactive {
         *nb_no_activity_ms_q1 += frame_size_ms_q1;
-        if *nb_no_activity_ms_q1 > NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2 {
-            if *nb_no_activity_ms_q1 <= (NB_SPEECH_FRAMES_BEFORE_DTX + MAX_CONSECUTIVE_DTX) * 20 * 2
+        if *nb_no_activity_ms_q1 > (NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2) as i32 {
+            if *nb_no_activity_ms_q1
+                <= ((NB_SPEECH_FRAMES_BEFORE_DTX + MAX_CONSECUTIVE_DTX) * 20 * 2) as i32
             {
                 dtx_drop = 1;
             } else {
-                *nb_no_activity_ms_q1 = NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2;
+                *nb_no_activity_ms_q1 = (NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2) as i32;
             }
         }
     } else {
         *nb_no_activity_ms_q1 = 0;
     }
     // `in_dtx` is also set on frames sent during DTX, since the next inactive frame would be dropped.
-    *in_dtx = *nb_no_activity_ms_q1 >= NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2;
+    *in_dtx = *nb_no_activity_ms_q1 >= (NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2) as i32;
     dtx_drop
 }

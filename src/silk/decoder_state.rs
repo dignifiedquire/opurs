@@ -220,8 +220,8 @@ impl DecoderState {
         let frame_length: i32 = smulbb(self.nb_subfr as i32, self.subfr_length as i32);
         if self.fs_khz != fs_khz || self.fs_api_hz != fs_api_hz {
             result = self.resampler_state.init(
-                i32::from(fs_khz as i16) * 1000,
-                fs_api_hz,
+                fs_khz as u32 * 1000,
+                fs_api_hz as u32,
                 ResamplerUser::Decoder,
             );
             self.fs_api_hz = fs_api_hz;
@@ -407,7 +407,7 @@ impl DecoderState {
         let gains_q16 = &mut ps_dec_ctrl.gains_q16[..self.nb_subfr];
         let gains_indices = &self.indices.gains_indices[..self.nb_subfr];
 
-        let nlsf_indices = &self.indices.nlsf_indices[..self.nlsf_codebook.order as usize + 1];
+        let nlsf_indices = &self.indices.nlsf_indices[..self.nlsf_codebook.order + 1];
 
         let prev_nlsf_q15 = &mut self.prev_nlsf_q15[..self.lpc_order];
 

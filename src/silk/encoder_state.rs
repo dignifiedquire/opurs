@@ -14,7 +14,7 @@ use crate::{
         },
         encoder::EncoderControl,
         errors::SilkError,
-        fixed_point::{lin2log, smulbb, smulwb},
+        fixed_point::{lin2log, smulwb},
         float::{
             encoder_state::EncoderState,
             math::{float2short_array, short2float_array},
@@ -89,36 +89,36 @@ pub(crate) struct CommonEncoderState {
     pub allow_bandwidth_switch: bool,
     pub lbrr_prev_last_gain_index: i8,
     pub prev_signal_type: SignalType,
-    pub prev_lag: i32,
-    pub pitch_lpc_win_length: i32,
-    pub max_pitch_lag: i32,
-    pub api_fs_hz: i32,
-    pub prev_api_fs_hz: i32,
-    pub max_internal_fs_hz: i32,
-    pub min_internal_fs_hz: i32,
-    pub desired_internal_fs_hz: i32,
-    pub fs_khz: i32,
+    pub prev_lag: usize,
+    pub pitch_lpc_win_length: usize,
+    pub max_pitch_lag: usize,
+    pub api_fs_hz: u32,
+    pub prev_api_fs_hz: u32,
+    pub max_internal_fs_hz: u32,
+    pub min_internal_fs_hz: u32,
+    pub desired_internal_fs_hz: u32,
+    pub fs_khz: usize,
     pub nb_subfr: usize,
     pub frame_length: usize,
     pub subfr_length: usize,
     pub ltp_mem_length: usize,
-    pub la_pitch: i32,
-    pub la_shape: i32,
-    pub shape_win_length: i32,
+    pub la_pitch: usize,
+    pub la_shape: usize,
+    pub shape_win_length: usize,
     pub target_rate_bps: i32,
-    pub packet_size_ms: i32,
-    pub packet_loss_perc: i32,
-    pub frame_counter: i32,
-    pub complexity: i32,
-    pub n_states_delayed_decision: i32,
+    pub packet_size_ms: u32,
+    pub packet_loss_perc: u8,
+    pub frame_counter: u32,
+    pub complexity: u8,
+    pub n_states_delayed_decision: usize,
     pub use_interpolated_nlsfs: bool,
-    pub shaping_lpc_order: i32,
-    pub predict_lpc_order: i32,
+    pub shaping_lpc_order: usize,
+    pub predict_lpc_order: usize,
     pub pitch_estimation_complexity: PitchComplexity,
-    pub pitch_estimation_lpc_order: i32,
+    pub pitch_estimation_lpc_order: usize,
     pub pitch_estimation_threshold_q16: i32,
     pub sum_log_gain_q7: i32,
-    pub nlsf_msvq_survivors: i32,
+    pub nlsf_msvq_survivors: usize,
     pub first_frame_after_reset: bool,
     pub controlled_since_last_payload: bool,
     pub warping_q16: i32,
@@ -141,19 +141,19 @@ pub(crate) struct CommonEncoderState {
     pub arch: Arch,
     #[debug(skip)]
     pub input_buf: [i16; 322],
-    pub input_buf_ix: i32,
-    pub n_frames_per_packet: i32,
-    pub n_frames_encoded: i32,
-    pub n_channels_api: i32,
-    pub n_channels_internal: i32,
-    pub channel_nb: i32,
-    pub frames_since_onset: i32,
+    pub input_buf_ix: usize,
+    pub n_frames_per_packet: usize,
+    pub n_frames_encoded: usize,
+    pub n_channels_api: usize,
+    pub n_channels_internal: usize,
+    pub channel_nb: usize,
+    pub frames_since_onset: usize,
     pub ec_prev_signal_type: SignalType,
     pub ec_prev_lag_index: i16,
     pub resampler_state: ResamplerState,
     pub use_dtx: bool,
     pub in_dtx: bool,
-    pub no_speech_counter: i32,
+    pub no_speech_counter: usize,
     pub use_in_band_fec: bool,
     pub lbrr_enabled: bool,
     pub lbrr_gain_increases: i32,
@@ -171,17 +171,17 @@ impl CommonEncoderState {
             frame_length: self.frame_length,
             subfr_length: self.subfr_length,
             ltp_mem_length: self.ltp_mem_length,
-            predict_lpc_order: self.predict_lpc_order,
-            shaping_lpc_order: self.shaping_lpc_order,
-            n_states_delayed_decision: self.n_states_delayed_decision,
+            predict_lpc_order: self.predict_lpc_order as i32,
+            shaping_lpc_order: self.shaping_lpc_order as i32,
+            n_states_delayed_decision: self.n_states_delayed_decision as i32,
             warping_q16: self.warping_q16,
             arch: self.arch,
         }
     }
 
     /// Upstream C: silk/control_codec.c:silk_setup_complexity
-    fn setup_complexity(&mut self, complexity: i32) {
-        debug_assert!((0..=10).contains(&complexity));
+    fn setup_complexity(&mut self, complexity: u8) {
+        debug_assert!(complexity <= 10);
         if complexity < 1 {
             self.pitch_estimation_complexity = PitchComplexity::Min;
             self.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
@@ -231,8 +231,8 @@ impl CommonEncoderState {
             self.n_states_delayed_decision = 2;
             self.use_interpolated_nlsfs = true;
             self.nlsf_msvq_survivors = 6;
-            self.warping_q16 =
-                self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
+            self.warping_q16 = self.fs_khz as i32
+                * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
         } else if complexity < 8 {
             self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.72f64 * f64::from((1) << 16) + 0.5f64) as i32;
@@ -242,8 +242,8 @@ impl CommonEncoderState {
             self.n_states_delayed_decision = 3;
             self.use_interpolated_nlsfs = true;
             self.nlsf_msvq_survivors = 8;
-            self.warping_q16 =
-                self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
+            self.warping_q16 = self.fs_khz as i32
+                * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
         } else {
             self.pitch_estimation_complexity = PitchComplexity::Max;
             self.pitch_estimation_threshold_q16 = (0.7f64 * f64::from((1) << 16) + 0.5f64) as i32;
@@ -253,12 +253,12 @@ impl CommonEncoderState {
             self.n_states_delayed_decision = MAX_DEL_DEC_STATES;
             self.use_interpolated_nlsfs = true;
             self.nlsf_msvq_survivors = 16;
-            self.warping_q16 =
-                self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
+            self.warping_q16 = self.fs_khz as i32
+                * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
         }
         self.pitch_estimation_lpc_order =
             self.pitch_estimation_lpc_order.min(self.predict_lpc_order);
-        self.shape_win_length = SUB_FRAME_LENGTH_MS as i32 * self.fs_khz + 2 * self.la_shape;
+        self.shape_win_length = SUB_FRAME_LENGTH_MS * self.fs_khz + 2 * self.la_shape;
         self.complexity = complexity;
         debug_assert!(self.pitch_estimation_lpc_order <= 16);
         debug_assert!(self.shaping_lpc_order <= 24);
@@ -278,7 +278,7 @@ impl CommonEncoderState {
                 self.lbrr_gain_increases = 7;
             } else {
                 self.lbrr_gain_increases = (7 - smulwb(
-                    self.packet_loss_perc,
+                    i32::from(self.packet_loss_perc),
                     (0.2f64 * f64::from(1 << 16) + 0.5f64) as i32,
                 ))
                 .max(3);
@@ -287,23 +287,23 @@ impl CommonEncoderState {
     }
 
     /// Upstream C: silk/control_audio_bandwidth.c:silk_control_audio_bandwidth
-    fn control_audio_bandwidth(&mut self, enc_control: &mut EncoderControl) -> i32 {
-        let mut fs_khz: i32;
-        let mut orig_khz: i32;
-        let mut fs_hz: i32;
+    fn control_audio_bandwidth(&mut self, enc_control: &mut EncoderControl) -> usize {
+        let mut fs_khz: usize;
+        let mut orig_khz: usize;
+        let mut fs_hz: u32;
         orig_khz = self.fs_khz;
         if orig_khz == 0 {
             orig_khz = self.low_pass.saved_fs_khz;
         }
         fs_khz = orig_khz;
-        fs_hz = i32::from(fs_khz as i16) * 1000;
+        fs_hz = fs_khz as u32 * 1000;
         if fs_hz == 0 {
             fs_hz = if self.desired_internal_fs_hz < self.api_fs_hz {
                 self.desired_internal_fs_hz
             } else {
                 self.api_fs_hz
             };
-            fs_khz = fs_hz / 1000;
+            fs_khz = fs_hz as usize / 1000;
         } else if fs_hz > self.api_fs_hz
             || fs_hz > self.max_internal_fs_hz
             || fs_hz < self.min_internal_fs_hz
@@ -319,13 +319,13 @@ impl CommonEncoderState {
             } else {
                 self.min_internal_fs_hz
             };
-            fs_khz = fs_hz / 1000;
+            fs_khz = fs_hz as usize / 1000;
         } else {
             if self.low_pass.transition_frame_no >= TRANSITION_FRAMES as i32 {
                 self.low_pass.mode = 0;
             }
             if self.allow_bandwidth_switch || enc_control.opus_can_switch {
-                if i32::from(orig_khz as i16) * 1000 > self.desired_internal_fs_hz {
+                if orig_khz as u32 * 1000 > self.desired_internal_fs_hz {
                     if self.low_pass.mode == 0 {
                         self.low_pass.transition_frame_no = TRANSITION_FRAMES as i32;
                         self.low_pass.in_lp_state.fill(0);
@@ -336,11 +336,11 @@ impl CommonEncoderState {
                     } else if self.low_pass.transition_frame_no <= 0 {
                         enc_control.switch_ready = true;
                         enc_control.max_bits -=
-                            enc_control.max_bits * 5 / (enc_control.payload_size_ms + 5);
+                            enc_control.max_bits * 5 / (enc_control.payload_size_ms as i32 + 5);
                     } else {
                         self.low_pass.mode = -(2);
                     }
-                } else if (i32::from(orig_khz as i16) * 1000) < self.desired_internal_fs_hz {
+                } else if (orig_khz as u32 * 1000) < self.desired_internal_fs_hz {
                     if enc_control.opus_can_switch {
                         fs_khz = if orig_khz == 8 { 12 } else { 16 };
                         self.low_pass.transition_frame_no = 0;
@@ -349,7 +349,7 @@ impl CommonEncoderState {
                     } else if self.low_pass.mode == 0 {
                         enc_control.switch_ready = true;
                         enc_control.max_bits -=
-                            enc_control.max_bits * 5 / (enc_control.payload_size_ms + 5);
+                            enc_control.max_bits * 5 / (enc_control.payload_size_ms as i32 + 5);
                     } else {
                         self.low_pass.mode = 1;
                     }
@@ -369,7 +369,7 @@ impl CommonEncoderState {
     pub(crate) fn control_snr(&mut self, mut target_rate_bps: i32) {
         self.target_rate_bps = target_rate_bps;
         if self.nb_subfr == 2 {
-            target_rate_bps -= 2000 + self.fs_khz / 16;
+            target_rate_bps -= 2000 + self.fs_khz as i32 / 16;
         }
         let snr_table: &[u8] = if self.fs_khz == 8 {
             &TARGET_RATE_NB_21
@@ -477,10 +477,10 @@ impl EncoderState {
     pub(crate) fn apply_control(
         &mut self,
         enc_control: &mut EncoderControl,
-        channel_nb: i32,
-        force_fs_khz: i32,
+        channel_nb: usize,
+        force_fs_khz: usize,
     ) -> Result<(), SilkError> {
-        let mut fs_khz: i32;
+        let mut fs_khz: usize;
         self.common.use_dtx = enc_control.use_dtx;
         self.common.use_cbr = enc_control.use_cbr;
         self.common.api_fs_hz = enc_control.api_sample_rate;
@@ -512,62 +512,60 @@ impl EncoderState {
     }
 
     /// Upstream C: silk/control_codec.c:silk_setup_resamplers
-    fn setup_resamplers(&mut self, fs_khz: i32) -> Result<(), SilkError> {
+    fn setup_resamplers(&mut self, fs_khz: usize) -> Result<(), SilkError> {
         // Two 20 ms frames and the shaping lookahead.
-        const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS as usize;
+        const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS;
         let mut result = Ok(());
         if self.common.fs_khz != fs_khz || self.common.prev_api_fs_hz != self.common.api_fs_hz {
             if self.common.fs_khz == 0 {
                 result = self.common.resampler_state.init(
                     self.common.api_fs_hz,
-                    fs_khz * 1000,
+                    fs_khz as u32 * 1000,
                     ResamplerUser::Encoder,
                 );
             } else {
-                let buf_length_ms: i32 =
-                    (((self.common.nb_subfr * 5) as u32) << 1) as i32 + LA_SHAPE_MS;
-                let old_buf_samples: i32 = buf_length_ms * self.common.fs_khz;
-                let new_buf_samples: i32 = buf_length_ms * fs_khz;
-                let vla = (if old_buf_samples > new_buf_samples {
+                let buf_length_ms = ((self.common.nb_subfr * 5) << 1) + LA_SHAPE_MS;
+                let old_buf_samples = buf_length_ms * self.common.fs_khz;
+                let new_buf_samples = buf_length_ms * fs_khz;
+                let vla = if old_buf_samples > new_buf_samples {
                     old_buf_samples
                 } else {
                     new_buf_samples
-                }) as usize;
+                };
                 let mut x_buf_fix = [0i16; MAX_BUF_MS * MAX_FS_KHZ];
                 let x_buf_fix = &mut x_buf_fix[..vla];
                 float2short_array(
-                    &mut x_buf_fix[..old_buf_samples as usize],
-                    &self.x_buf[..old_buf_samples as usize],
+                    &mut x_buf_fix[..old_buf_samples],
+                    &self.x_buf[..old_buf_samples],
                 );
 
                 /* Initialize resampler for temporary resampling of x_buf data to api_fs_hz */
                 let mut temp_resampler_state = ResamplerState::default();
                 let upsampler = temp_resampler_state.init(
-                    i32::from(self.common.fs_khz as i16) * 1000,
+                    self.common.fs_khz as u32 * 1000,
                     self.common.api_fs_hz,
                     ResamplerUser::Decoder,
                 );
 
                 /* Calculate number of samples to temporarily upsample */
-                let api_buf_samples: i32 = buf_length_ms * (self.common.api_fs_hz / 1000);
+                let api_buf_samples = buf_length_ms * (self.common.api_fs_hz as usize / 1000);
 
                 /* Temporary resampling of x_buf data to api_fs_hz */
                 let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ as usize];
-                let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples as usize];
-                temp_resampler_state
-                    .resample(x_buf_api_fs_hz, &x_buf_fix[..old_buf_samples as usize]);
+                let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples];
+                temp_resampler_state.resample(x_buf_api_fs_hz, &x_buf_fix[..old_buf_samples]);
                 let downsampler = self.common.resampler_state.init(
                     self.common.api_fs_hz,
-                    i32::from(fs_khz as i16) * 1000,
+                    fs_khz as u32 * 1000,
                     ResamplerUser::Encoder,
                 );
                 result = upsampler.and(downsampler);
                 self.common
                     .resampler_state
-                    .resample(x_buf_fix, &x_buf_api_fs_hz[..api_buf_samples as usize]);
+                    .resample(x_buf_fix, &x_buf_api_fs_hz[..api_buf_samples]);
                 short2float_array(
-                    &mut self.x_buf[..new_buf_samples as usize],
-                    &x_buf_fix[..new_buf_samples as usize],
+                    &mut self.x_buf[..new_buf_samples],
+                    &x_buf_fix[..new_buf_samples],
                 );
             }
         }
@@ -576,7 +574,7 @@ impl EncoderState {
     }
 
     /// Upstream C: silk/control_codec.c:silk_setup_fs
-    fn setup_fs(&mut self, fs_khz: i32, packet_size_ms: i32) -> Result<(), SilkError> {
+    fn setup_fs(&mut self, fs_khz: usize, packet_size_ms: u32) -> Result<(), SilkError> {
         let mut result = Ok(());
         if packet_size_ms != self.common.packet_size_ms {
             if packet_size_ms != 10
@@ -589,18 +587,18 @@ impl EncoderState {
             if packet_size_ms <= 10 {
                 self.common.n_frames_per_packet = 1;
                 self.common.nb_subfr = if packet_size_ms == 10 { 2 } else { 1 };
-                self.common.frame_length = packet_size_ms as usize * fs_khz as usize;
-                self.common.pitch_lpc_win_length = smulbb(10 + (2 << 1), fs_khz);
+                self.common.frame_length = packet_size_ms as usize * fs_khz;
+                self.common.pitch_lpc_win_length = (10 + (2 << 1)) * fs_khz;
                 if self.common.fs_khz == 8 {
                     self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
                 } else {
                     self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
                 }
             } else {
-                self.common.n_frames_per_packet = packet_size_ms / (5 * 4);
+                self.common.n_frames_per_packet = packet_size_ms as usize / (5 * 4);
                 self.common.nb_subfr = MAX_NB_SUBFR;
-                self.common.frame_length = 20 * fs_khz as usize;
-                self.common.pitch_lpc_win_length = smulbb(20 + (2 << 1), fs_khz);
+                self.common.frame_length = 20 * fs_khz;
+                self.common.pitch_lpc_win_length = (20 + (2 << 1)) * fs_khz;
                 if self.common.fs_khz == 8 {
                     self.common.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
                 } else {
@@ -639,21 +637,21 @@ impl EncoderState {
                 self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
             }
             if self.common.fs_khz == 8 || self.common.fs_khz == 12 {
-                self.common.predict_lpc_order = MIN_LPC_ORDER as i32;
+                self.common.predict_lpc_order = MIN_LPC_ORDER;
                 self.common.nlsf_codebook = &NLSF_CB_NB_MB;
             } else {
-                self.common.predict_lpc_order = MAX_LPC_ORDER as i32;
+                self.common.predict_lpc_order = MAX_LPC_ORDER;
                 self.common.nlsf_codebook = &NLSF_CB_WB;
             }
-            self.common.subfr_length = SUB_FRAME_LENGTH_MS * fs_khz as usize;
+            self.common.subfr_length = SUB_FRAME_LENGTH_MS * fs_khz;
             self.common.frame_length = self.common.subfr_length * self.common.nb_subfr;
-            self.common.ltp_mem_length = 20 * fs_khz as usize;
-            self.common.la_pitch = 2 * i32::from(fs_khz as i16);
-            self.common.max_pitch_lag = 18 * i32::from(fs_khz as i16);
+            self.common.ltp_mem_length = 20 * fs_khz;
+            self.common.la_pitch = 2 * fs_khz;
+            self.common.max_pitch_lag = 18 * fs_khz;
             if self.common.nb_subfr == MAX_NB_SUBFR {
-                self.common.pitch_lpc_win_length = smulbb(20 + (2 << 1), fs_khz);
+                self.common.pitch_lpc_win_length = (20 + (2 << 1)) * fs_khz;
             } else {
-                self.common.pitch_lpc_win_length = smulbb(10 + (2 << 1), fs_khz);
+                self.common.pitch_lpc_win_length = (10 + (2 << 1)) * fs_khz;
             }
             if self.common.fs_khz == 16 {
                 self.common.pitch_lag_low_bits_icdf = &UNIFORM8_ICDF;

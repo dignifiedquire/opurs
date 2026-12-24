@@ -112,7 +112,7 @@ impl NsqState {
             let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order as usize];
             let b_q14_off = (k * LTP_ORDER as i32) as usize;
             let b_q14 = &ltp_coef_q14[b_q14_off..b_q14_off + LTP_ORDER];
-            let ar_shp_off = (k * MAX_SHAPE_LPC_ORDER) as usize;
+            let ar_shp_off = k as usize * MAX_SHAPE_LPC_ORDER;
             let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order as usize];
 
             harm_shape_fir_packed_q14 = harm_shape_gain_q14[k as usize] >> 2;
@@ -517,7 +517,7 @@ impl NsqState {
             for _i in 0..NSQ_LPC_BUF_LENGTH {
                 self.s_lpc_q14[_i] = smulww(gain_adj_q16, self.s_lpc_q14[_i]);
             }
-            for _i in 0..MAX_SHAPE_LPC_ORDER as usize {
+            for _i in 0..MAX_SHAPE_LPC_ORDER {
                 self.s_ar2_q14[_i] = smulww(gain_adj_q16, self.s_ar2_q14[_i]);
             }
 

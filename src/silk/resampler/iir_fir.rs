@@ -122,7 +122,7 @@ fn iir_fir_interpol<'a>(
 ///
 /// Only inputs of at most `MAX_FS_KHZ` are upsampled.
 pub(super) type IirFirBuffer =
-    [i16; 2 * MAX_FS_KHZ * RESAMPLER_MAX_BATCH_SIZE_MS as usize + RESAMPLER_ORDER_FIR_12];
+    [i16; 2 * MAX_FS_KHZ * RESAMPLER_MAX_BATCH_SIZE_MS + RESAMPLER_ORDER_FIR_12];
 
 #[derive(Default, Copy, Clone, derive_more::Debug)]
 pub(super) struct ResamplerUp2HqState {

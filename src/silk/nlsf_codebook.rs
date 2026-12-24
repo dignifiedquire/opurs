@@ -35,8 +35,8 @@ const OUTER_RATES_Q5: [i16; 21] = {
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct NlsfCodebook {
-    pub n_vectors: i16,
-    pub order: i16,
+    pub n_vectors: usize,
+    pub order: usize,
     pub quant_step_size_q16: i16,
     pub inv_quant_step_size_q6: i16,
     #[debug(skip)]
@@ -67,7 +67,7 @@ impl NlsfCodebook {
         } else {
             0
         };
-        &self.cb1_icdf[offset as usize..]
+        &self.cb1_icdf[offset..]
     }
 
     /// Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
@@ -77,13 +77,11 @@ impl NlsfCodebook {
         p_nlsf_q15: &mut [i16],
         p_w_q2: &[i16],
         nlsf_mu_q20: i32,
-        n_survivors: i32,
+        n_survivors: usize,
         signal_type: SignalType,
     ) -> i32 {
-        let mut _i: i32;
-        let mut s: i32;
-        let mut ind1: i32;
-        let mut best_index: i32 = 0;
+        let mut ind1: usize;
+        let mut best_index = 0;
         let mut prob_q8: i32;
         let mut bits_q7: i32;
         let mut w_tmp_q9: i32;
@@ -93,56 +91,48 @@ impl NlsfCodebook {
         let mut w_adj_q5: [i16; 16] = [0; 16];
         let mut pred_q8: [u8; 16] = [0; 16];
         let mut ec_ix: [i16; 16] = [0; 16];
-        let order = self.order as usize;
+        let order = self.order;
         nlsf_stabilize(&mut p_nlsf_q15[..order], self.delta_min_q15);
-        let vla = self.n_vectors as usize;
+        let vla = self.n_vectors;
         // n_vectors max: 32; n_survivors max: 16
         const MAX_VECTORS: usize = 32;
         const MAX_SURVIVORS: usize = 16;
         debug_assert!(vla <= MAX_VECTORS);
-        debug_assert!(n_survivors as usize <= MAX_SURVIVORS);
+        debug_assert!(n_survivors <= MAX_SURVIVORS);
         let mut err_q24 = [0i32; MAX_VECTORS];
         nlsf_vq(
             &mut err_q24,
             &p_nlsf_q15[..order],
             self.cb1_nlsf_q8,
             self.cb1_wght_q9,
-            self.n_vectors as usize,
+            self.n_vectors,
             order,
         );
-        let mut temp_indices1 = [0i32; MAX_SURVIVORS];
+        let mut temp_indices1 = [0; MAX_SURVIVORS];
         insertion_sort_increasing(
-            &mut err_q24,
+            &mut err_q24[..self.n_vectors],
             &mut temp_indices1,
-            i32::from(self.n_vectors),
             n_survivors,
         );
         let mut rd_q25 = [0i32; MAX_SURVIVORS];
         let mut temp_indices2 = [0i8; MAX_SURVIVORS * MAX_LPC_ORDER];
-        s = 0;
-        while s < n_survivors {
-            ind1 = temp_indices1[s as usize];
-            let p_cb_element = &self.cb1_nlsf_q8[(ind1 * i32::from(self.order)) as usize..];
-            let p_cb_wght_q9 = &self.cb1_wght_q9[(ind1 * i32::from(self.order)) as usize..];
-            _i = 0;
-            while _i < i32::from(self.order) {
-                nlsf_tmp_q15[_i as usize] =
-                    (i32::from(i16::from(p_cb_element[_i as usize]) as u16) << 7) as i16;
-                w_tmp_q9 = i32::from(p_cb_wght_q9[_i as usize]);
-                res_q10[_i as usize] = (smulbb(
-                    i32::from(p_nlsf_q15[_i as usize]) - i32::from(nlsf_tmp_q15[_i as usize]),
+        for s in 0..n_survivors {
+            ind1 = temp_indices1[s];
+            let p_cb_element = &self.cb1_nlsf_q8[ind1 * self.order..];
+            let p_cb_wght_q9 = &self.cb1_wght_q9[ind1 * self.order..];
+            for _i in 0..self.order {
+                nlsf_tmp_q15[_i] = (i32::from(i16::from(p_cb_element[_i]) as u16) << 7) as i16;
+                w_tmp_q9 = i32::from(p_cb_wght_q9[_i]);
+                res_q10[_i] = (smulbb(
+                    i32::from(p_nlsf_q15[_i]) - i32::from(nlsf_tmp_q15[_i]),
                     w_tmp_q9,
                 ) >> 14) as i16;
-                w_adj_q5[_i as usize] = div32_varq(
-                    i32::from(p_w_q2[_i as usize]),
-                    smulbb(w_tmp_q9, w_tmp_q9),
-                    21,
-                ) as i16;
-                _i += 1;
+                w_adj_q5[_i] =
+                    div32_varq(i32::from(p_w_q2[_i]), smulbb(w_tmp_q9, w_tmp_q9), 21) as i16;
             }
             self.unpack(&mut ec_ix, &mut pred_q8, ind1);
-            let idx_start = (s * MAX_LPC_ORDER as i32) as usize;
-            rd_q25[s as usize] = nlsf_del_dec_quant(
+            let idx_start = s * MAX_LPC_ORDER;
+            rd_q25[s] = nlsf_del_dec_quant(
                 &mut temp_indices2[idx_start..idx_start + MAX_LPC_ORDER],
                 &res_q10,
                 &w_adj_q5,
@@ -156,23 +146,20 @@ impl NlsfCodebook {
             );
             let icdf_ptr = self.stage1_icdf(signal_type);
             if ind1 == 0 {
-                prob_q8 = 256 - i32::from(icdf_ptr[ind1 as usize]);
+                prob_q8 = 256 - i32::from(icdf_ptr[ind1]);
             } else {
-                prob_q8 =
-                    i32::from(icdf_ptr[(ind1 - 1) as usize]) - i32::from(icdf_ptr[ind1 as usize]);
+                prob_q8 = i32::from(icdf_ptr[ind1 - 1]) - i32::from(icdf_ptr[ind1]);
             }
             bits_q7 = ((8) << 7) - lin2log(prob_q8);
-            rd_q25[s as usize] += smulbb(bits_q7, nlsf_mu_q20 >> 2);
-            s += 1;
+            rd_q25[s] += smulbb(bits_q7, nlsf_mu_q20 >> 2);
         }
         insertion_sort_increasing(
-            &mut rd_q25,
+            &mut rd_q25[..n_survivors],
             slice::from_mut(&mut best_index),
-            n_survivors,
             1,
         );
-        nlsf_indices[0] = temp_indices1[best_index as usize] as i8;
-        let best_start = (best_index * 16) as usize;
+        nlsf_indices[0] = temp_indices1[best_index] as i8;
+        let best_start = best_index * 16;
         nlsf_indices[1..1 + order].copy_from_slice(&temp_indices2[best_start..best_start + order]);
         self.decode(&mut p_nlsf_q15[..order], &nlsf_indices[..order + 1]);
         let ret: i32 = rd_q25[0];
@@ -183,8 +170,8 @@ impl NlsfCodebook {
     /// nlsf vector decoder
     /// Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
     pub(crate) fn decode(&self, p_nlsf_q15: &mut [i16], nlsf_indices: &[i8]) {
-        assert_eq!(p_nlsf_q15.len(), self.order as usize);
-        assert_eq!(nlsf_indices.len(), 1 + self.order as usize);
+        assert_eq!(p_nlsf_q15.len(), self.order);
+        assert_eq!(nlsf_indices.len(), 1 + self.order);
 
         let mut pred_q8: [u8; 16] = [0; 16];
         let mut ec_ix: [i16; 16] = [0; 16];
@@ -192,21 +179,20 @@ impl NlsfCodebook {
         let mut nlsf_q15_tmp: i32;
 
         // Unpack entropy table indices and predictor for current CB1 index
-        self.unpack(&mut ec_ix, &mut pred_q8, i32::from(nlsf_indices[0]));
+        let cb1_index = nlsf_indices[0] as usize;
+        self.unpack(&mut ec_ix, &mut pred_q8, cb1_index);
 
         // Predictive residual dequantizer
         nlsf_residual_dequant(
-            &mut res_q10[..self.order as usize],
+            &mut res_q10[..self.order],
             &nlsf_indices[1..],
-            &pred_q8[..self.order as usize],
+            &pred_q8[..self.order],
             i32::from(self.quant_step_size_q16),
         );
 
         // Apply inverse square-rooted weights to first stage and add to output
-        let p_cb_element =
-            &self.cb1_nlsf_q8[(i32::from(nlsf_indices[0]) * i32::from(self.order)) as usize..];
-        let p_cb_wght_q9 =
-            &self.cb1_wght_q9[(i32::from(nlsf_indices[0]) * i32::from(self.order)) as usize..];
+        let p_cb_element = &self.cb1_nlsf_q8[cb1_index * self.order..];
+        let p_cb_wght_q9 = &self.cb1_wght_q9[cb1_index * self.order..];
         for (out, ((&res_q10, &p_cb_wght_q9), &p_cb_element)) in p_nlsf_q15
             .iter_mut()
             .zip(res_q10.iter().zip(p_cb_wght_q9).zip(p_cb_element))
@@ -219,18 +205,17 @@ impl NlsfCodebook {
     }
 
     /// Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack
-    pub(crate) fn unpack(&self, ec_ix: &mut [i16], pred_q8: &mut [u8], cb1_index: i32) {
+    pub(crate) fn unpack(&self, ec_ix: &mut [i16], pred_q8: &mut [u8], cb1_index: usize) {
         let mut entry: u8;
-        let mut ec_sel_ptr = &self.ec_sel[(cb1_index * i32::from(self.order) / 2) as usize..];
-        let mut _i = 0usize;
-        while _i < self.order as usize {
+        let mut ec_sel_ptr = &self.ec_sel[cb1_index * self.order / 2..];
+        let mut _i = 0;
+        while _i < self.order {
             entry = ec_sel_ptr[0];
             ec_sel_ptr = &ec_sel_ptr[1..];
             ec_ix[_i] = smulbb(i32::from(entry) >> 1 & 7, 2 * 4 + 1) as i16;
-            pred_q8[_i] = self.pred_q8[_i + (entry as usize & 1) * (self.order as usize - 1)];
+            pred_q8[_i] = self.pred_q8[_i + (entry as usize & 1) * (self.order - 1)];
             ec_ix[_i + 1] = smulbb(i32::from(entry) >> 5 & 7, 2 * 4 + 1) as i16;
-            pred_q8[_i + 1] =
-                self.pred_q8[_i + (entry as usize >> 4 & 1) * (self.order as usize - 1) + 1];
+            pred_q8[_i + 1] = self.pred_q8[_i + (entry as usize >> 4 & 1) * (self.order - 1) + 1];
             _i += 2;
         }
     }
@@ -247,14 +232,12 @@ fn nlsf_del_dec_quant(
     quant_step_size_q16: i32,
     inv_quant_step_size_q6: i16,
     mu_q20: i32,
-    order: i16,
+    order: usize,
 ) -> i32 {
-    let mut _i: i32;
-    let mut j: i32;
-    let mut n_states: i32;
+    let mut n_states: usize;
     let mut ind_tmp: i32;
-    let mut ind_min_max: i32;
-    let mut ind_max_min: i32;
+    let mut ind_min_max: usize;
+    let mut ind_max_min: usize;
     let mut in_q10: i32;
     let mut res_q10: i32;
     let mut pred_q10: i32;
@@ -267,7 +250,7 @@ fn nlsf_del_dec_quant(
     let mut min_q25: i32;
     let mut min_max_q25: i32;
     let mut max_min_q25: i32;
-    let mut ind_sort: [i32; 4] = [0; 4];
+    let mut ind_sort = [0; 4];
     let mut ind: [[i8; 16]; 4] = [[0; 16]; 4];
     let mut prev_out_q10: [i16; 8] = [0; 8];
     let mut rd_q25: [i32; 8] = [0; 8];
@@ -275,8 +258,7 @@ fn nlsf_del_dec_quant(
     let mut rd_max_q25: [i32; 4] = [0; 4];
     let mut out0_q10_table: [i32; 20] = [0; 20];
     let mut out1_q10_table: [i32; 20] = [0; 20];
-    _i = -NLSF_QUANT_MAX_AMPLITUDE_EXT;
-    while _i < NLSF_QUANT_MAX_AMPLITUDE_EXT {
+    for _i in -NLSF_QUANT_MAX_AMPLITUDE_EXT..NLSF_QUANT_MAX_AMPLITUDE_EXT {
         out0_q10 = (_i << 10) as i16;
         out1_q10 = (i32::from(out0_q10) + 1024) as i16;
         if _i > 0 {
@@ -300,58 +282,47 @@ fn nlsf_del_dec_quant(
             (i32::from(out0_q10) * i32::from(quant_step_size_q16 as i16)) >> 16;
         out1_q10_table[(_i + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize] =
             (i32::from(out1_q10) * i32::from(quant_step_size_q16 as i16)) >> 16;
-        _i += 1;
     }
     n_states = 1;
     rd_q25[0_usize] = 0;
     prev_out_q10[0_usize] = 0;
-    _i = i32::from(order) - 1;
-    while _i >= 0 {
+    for _i in (0..order).rev() {
         let mut rates_q5 = OUTER_RATES_Q5;
-        let inner_rates_q5 = &ec_rates_q5[ec_ix[_i as usize] as usize..][1..8];
+        let inner_rates_q5 = &ec_rates_q5[ec_ix[_i] as usize..][1..8];
         for (rate_q5, &inner_rate_q5) in rates_q5[7..14].iter_mut().zip(inner_rates_q5) {
             *rate_q5 = i16::from(inner_rate_q5);
         }
-        in_q10 = i32::from(x_q10[_i as usize]);
-        j = 0;
-        while j < n_states {
-            pred_q10 = (i32::from(i16::from(pred_coef_q8[_i as usize]))
-                * i32::from(prev_out_q10[j as usize]))
-                >> 8;
+        in_q10 = i32::from(x_q10[_i]);
+        for j in 0..n_states {
+            pred_q10 = (i32::from(i16::from(pred_coef_q8[_i])) * i32::from(prev_out_q10[j])) >> 8;
             res_q10 = in_q10 - pred_q10;
             ind_tmp = (i32::from(inv_quant_step_size_q6) * i32::from(res_q10 as i16)) >> 16;
             ind_tmp = ind_tmp.clamp(-(10), 10 - 1);
-            ind[j as usize][_i as usize] = ind_tmp as i8;
+            ind[j][_i] = ind_tmp as i8;
             let level = (ind_tmp + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize;
             out0_q10 = (i32::from(out0_q10_table[level] as i16) + pred_q10) as i16;
             out1_q10 = (i32::from(out1_q10_table[level] as i16) + pred_q10) as i16;
-            prev_out_q10[j as usize] = out0_q10;
-            prev_out_q10[(j + n_states) as usize] = out1_q10;
+            prev_out_q10[j] = out0_q10;
+            prev_out_q10[j + n_states] = out1_q10;
             rate0_q5 = i32::from(rates_q5[level]);
             rate1_q5 = i32::from(rates_q5[level + 1]);
-            rd_tmp_q25 = rd_q25[j as usize];
+            rd_tmp_q25 = rd_q25[j];
             diff_q10 = in_q10 - i32::from(out0_q10);
-            rd_q25[j as usize] = rd_tmp_q25
-                + smulbb(diff_q10, diff_q10) * i32::from(w_q5[_i as usize])
+            rd_q25[j] = rd_tmp_q25
+                + smulbb(diff_q10, diff_q10) * i32::from(w_q5[_i])
                 + smulbb(mu_q20, rate0_q5);
             diff_q10 = in_q10 - i32::from(out1_q10);
-            rd_q25[(j + n_states) as usize] = rd_tmp_q25
-                + smulbb(diff_q10, diff_q10) * i32::from(w_q5[_i as usize])
+            rd_q25[j + n_states] = rd_tmp_q25
+                + smulbb(diff_q10, diff_q10) * i32::from(w_q5[_i])
                 + smulbb(mu_q20, rate1_q5);
-            j += 1;
         }
         if n_states <= NLSF_QUANT_DEL_DEC_STATES / 2 {
-            j = 0;
-            while j < n_states {
-                ind[(j + n_states) as usize][_i as usize] =
-                    (i32::from(ind[j as usize][_i as usize]) + 1) as i8;
-                j += 1;
+            for j in 0..n_states {
+                ind[j + n_states][_i] = (i32::from(ind[j][_i]) + 1) as i8;
             }
             n_states <<= 1;
-            j = n_states;
-            while j < NLSF_QUANT_DEL_DEC_STATES {
-                ind[j as usize][_i as usize] = ind[(j - n_states) as usize][_i as usize];
-                j += 1;
+            for j in n_states..NLSF_QUANT_DEL_DEC_STATES {
+                ind[j][_i] = ind[j - n_states][_i];
             }
         } else {
             // The better half is a coin toss, and a branch on it would mispredict.
@@ -367,64 +338,49 @@ fn nlsf_del_dec_quant(
                 rd_high_q25[j] = rd_max_q25[j];
                 prev_low_q10[j] = if is_swapped { prev1_q10 } else { prev0_q10 };
                 prev_high_q10[j] = if is_swapped { prev0_q10 } else { prev1_q10 };
-                ind_sort[j] = j as i32 + i32::from(is_swapped) * NLSF_QUANT_DEL_DEC_STATES;
+                ind_sort[j] = j + usize::from(is_swapped) * NLSF_QUANT_DEL_DEC_STATES;
             }
             loop {
                 min_max_q25 = i32::MAX;
                 max_min_q25 = 0;
                 ind_min_max = 0;
                 ind_max_min = 0;
-                j = 0;
-                while j < NLSF_QUANT_DEL_DEC_STATES {
-                    if min_max_q25 > rd_max_q25[j as usize] {
-                        min_max_q25 = rd_max_q25[j as usize];
+                for j in 0..NLSF_QUANT_DEL_DEC_STATES {
+                    if min_max_q25 > rd_max_q25[j] {
+                        min_max_q25 = rd_max_q25[j];
                         ind_min_max = j;
                     }
-                    if max_min_q25 < rd_min_q25[j as usize] {
-                        max_min_q25 = rd_min_q25[j as usize];
+                    if max_min_q25 < rd_min_q25[j] {
+                        max_min_q25 = rd_min_q25[j];
                         ind_max_min = j;
                     }
-                    j += 1;
                 }
                 if min_max_q25 >= max_min_q25 {
                     break;
                 }
-                ind_sort[ind_max_min as usize] =
-                    ind_sort[ind_min_max as usize] ^ NLSF_QUANT_DEL_DEC_STATES;
-                rd_q25[ind_max_min as usize] =
-                    rd_q25[(ind_min_max + NLSF_QUANT_DEL_DEC_STATES) as usize];
-                prev_out_q10[ind_max_min as usize] =
-                    prev_out_q10[(ind_min_max + NLSF_QUANT_DEL_DEC_STATES) as usize];
-                rd_min_q25[ind_max_min as usize] = 0;
-                rd_max_q25[ind_min_max as usize] = i32::MAX;
-                let tmp = ind[ind_min_max as usize];
-                ind[ind_max_min as usize] = tmp;
+                ind_sort[ind_max_min] = ind_sort[ind_min_max] ^ NLSF_QUANT_DEL_DEC_STATES;
+                rd_q25[ind_max_min] = rd_q25[ind_min_max + NLSF_QUANT_DEL_DEC_STATES];
+                prev_out_q10[ind_max_min] = prev_out_q10[ind_min_max + NLSF_QUANT_DEL_DEC_STATES];
+                rd_min_q25[ind_max_min] = 0;
+                rd_max_q25[ind_min_max] = i32::MAX;
+                let tmp = ind[ind_min_max];
+                ind[ind_max_min] = tmp;
             }
-            j = 0;
-            while j < NLSF_QUANT_DEL_DEC_STATES {
-                ind[j as usize][_i as usize] =
-                    (i32::from(ind[j as usize][_i as usize]) + (ind_sort[j as usize] >> 2)) as i8;
-                j += 1;
+            for j in 0..NLSF_QUANT_DEL_DEC_STATES {
+                ind[j][_i] = (i32::from(ind[j][_i]) + (ind_sort[j] >> 2) as i32) as i8;
             }
         }
-        _i -= 1;
     }
-    ind_tmp = 0;
+    let mut best_state = 0;
     min_q25 = i32::MAX;
-    j = 0;
-    while j < 2 * NLSF_QUANT_DEL_DEC_STATES {
-        if min_q25 > rd_q25[j as usize] {
-            min_q25 = rd_q25[j as usize];
-            ind_tmp = j;
+    for j in 0..2 * NLSF_QUANT_DEL_DEC_STATES {
+        if min_q25 > rd_q25[j] {
+            min_q25 = rd_q25[j];
+            best_state = j;
         }
-        j += 1;
     }
-    j = 0;
-    while j < i32::from(order) {
-        indices[j as usize] = ind[(ind_tmp & (NLSF_QUANT_DEL_DEC_STATES - 1)) as usize][j as usize];
-        j += 1;
-    }
-    indices[0] = (i32::from(indices[0]) + (ind_tmp >> 2)) as i8;
+    indices[..order].copy_from_slice(&ind[best_state & (NLSF_QUANT_DEL_DEC_STATES - 1)][..order]);
+    indices[0] = (i32::from(indices[0]) + (best_state >> 2) as i32) as i8;
     min_q25
 }
 

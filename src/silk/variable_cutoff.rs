@@ -40,7 +40,7 @@ pub(crate) struct LowPassState {
     pub in_lp_state: [i32; 2],
     pub transition_frame_no: i32,
     pub mode: i32,
-    pub saved_fs_khz: i32,
+    pub saved_fs_khz: usize,
 }
 
 impl LowPassState {
@@ -154,7 +154,7 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     let mut delta_freq_q7: i32;
     let ps_enc_c1: &mut CommonEncoderState = &mut channel_state[0].common;
     if ps_enc_c1.prev_signal_type == SignalType::Voiced {
-        pitch_freq_hz_q16 = ((ps_enc_c1.fs_khz * 1000) << 16) / ps_enc_c1.prev_lag;
+        pitch_freq_hz_q16 = ((ps_enc_c1.fs_khz as i32 * 1000) << 16) / ps_enc_c1.prev_lag as i32;
         pitch_freq_log_q7 = lin2log(pitch_freq_hz_q16) - ((16) << 7);
         quality_q15 = ps_enc_c1.input_quality_bands_q15[0_usize];
         pitch_freq_log_q7 = smlawb(

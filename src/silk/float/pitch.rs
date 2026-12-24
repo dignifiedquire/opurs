@@ -683,21 +683,19 @@ impl EncoderState {
         let mut a: [f32; 16] = [0.; 16];
         let mut refl_coef: [f32; 16] = [0.; 16];
         let mut wsig: [f32; 384] = [0.; 384];
-        let buf_len: i32 = self.common.la_pitch
-            + self.common.frame_length as i32
-            + self.common.ltp_mem_length as i32;
+        let buf_len = self.common.la_pitch + self.common.frame_length + self.common.ltp_mem_length;
         debug_assert!(buf_len >= self.common.pitch_lpc_win_length);
         // x starts at offset 0, covers ltp_mem_length + frame_length + la_pitch = buf_len
         let x_buf = x;
-        let la = self.common.la_pitch as usize;
-        let win_len = self.common.pitch_lpc_win_length as usize;
-        let x_buf_off = buf_len as usize - win_len;
+        let la = self.common.la_pitch;
+        let win_len = self.common.pitch_lpc_win_length;
+        let x_buf_off = buf_len - win_len;
         // Apply first half sine window
         apply_sine_window(
             &mut wsig[..la],
             &x_buf[x_buf_off..x_buf_off + la],
             Slope::Rising,
-            la as i32,
+            la,
         );
         // Copy flat middle section
         let flat_len = win_len - (la << 1);
@@ -708,11 +706,11 @@ impl EncoderState {
             &mut wsig[shift..shift + la],
             &x_buf[x_buf_off + shift..x_buf_off + shift + la],
             Slope::Falling,
-            la as i32,
+            la,
         );
         autocorrelation(
-            &mut auto_corr[..(self.common.pitch_estimation_lpc_order + 1) as usize],
-            &wsig[..self.common.pitch_lpc_win_length as usize],
+            &mut auto_corr[..=self.common.pitch_estimation_lpc_order],
+            &wsig[..self.common.pitch_lpc_win_length],
             arch,
         );
         auto_corr[0_usize] += auto_corr[0_usize] * FIND_PITCH_WHITE_NOISE_FRACTION + 1_f32;
@@ -730,7 +728,7 @@ impl EncoderState {
             FIND_PITCH_BANDWIDTH_EXPANSION,
         );
         lpc_analysis_filter(
-            &mut res[..buf_len as usize],
+            &mut res[..buf_len],
             &a,
             x_buf,
             buf_len,
@@ -749,10 +747,10 @@ impl EncoderState {
                 res,
                 &mut ps_enc_ctrl.pitch_l,
                 &mut self.ltp_corr,
-                self.common.prev_lag,
+                self.common.prev_lag as i32,
                 self.common.pitch_estimation_threshold_q16 as f32 / 65536.0f32,
                 thrhld,
-                self.common.fs_khz,
+                self.common.fs_khz as i32,
                 self.common.pitch_estimation_complexity,
                 self.common.nb_subfr as i32,
                 arch,

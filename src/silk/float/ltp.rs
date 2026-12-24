@@ -142,43 +142,30 @@ pub(crate) fn ltp_analysis_filter(
     b: &[f32],
     pitch_l: &[i32],
     inv_gains: &[f32],
-    subfr_length: i32,
-    nb_subfr: i32,
-    pre_length: i32,
+    subfr_length: usize,
+    nb_subfr: usize,
+    pre_length: usize,
 ) {
     let mut btmp: [f32; 5] = [0.; 5];
     let mut inv_gain: f32;
-    let mut k: i32;
-    let mut _i: i32;
-    let mut j: i32;
     let mut x_off: usize = x_offset;
     let mut res_off: usize = 0;
-    k = 0;
-    while k < nb_subfr {
-        let x_lag_base: usize = x_off - pitch_l[k as usize] as usize;
-        inv_gain = inv_gains[k as usize];
-        _i = 0;
-        while _i < LTP_ORDER as i32 {
-            btmp[_i as usize] = b[(k * LTP_ORDER as i32 + _i) as usize];
-            _i += 1;
+    for k in 0..nb_subfr {
+        let x_lag_base: usize = x_off - pitch_l[k] as usize;
+        inv_gain = inv_gains[k];
+        for _i in 0..LTP_ORDER {
+            btmp[_i] = b[k * LTP_ORDER + _i];
         }
-        _i = 0;
-        while _i < subfr_length + pre_length {
-            ltp_res[res_off + _i as usize] = x[x_off + _i as usize];
-            j = 0;
-            while j < LTP_ORDER as i32 {
-                let lag_idx = (x_lag_base as isize
-                    + _i as isize
-                    + (LTP_ORDER as i32 / 2 - j) as isize) as usize;
-                ltp_res[res_off + _i as usize] -= btmp[j as usize] * x[lag_idx];
-                j += 1;
+        for _i in 0..subfr_length + pre_length {
+            ltp_res[res_off + _i] = x[x_off + _i];
+            for j in 0..LTP_ORDER {
+                let lag_idx = x_lag_base + _i + LTP_ORDER / 2 - j;
+                ltp_res[res_off + _i] -= btmp[j] * x[lag_idx];
             }
-            ltp_res[res_off + _i as usize] *= inv_gain;
-            _i += 1;
+            ltp_res[res_off + _i] *= inv_gain;
         }
-        res_off += (subfr_length + pre_length) as usize;
-        x_off += subfr_length as usize;
-        k += 1;
+        res_off += subfr_length + pre_length;
+        x_off += subfr_length;
     }
 }
 
@@ -191,7 +178,8 @@ impl EncoderState {
     ) {
         if cond_coding == CodingMode::Independently {
             /* Only scale if first frame in packet */
-            let mut round_loss = self.common.packet_loss_perc * self.common.n_frames_per_packet;
+            let mut round_loss =
+                i32::from(self.common.packet_loss_perc) * self.common.n_frames_per_packet as i32;
             if self.common.lbrr_flag {
                 /* LBRR reduces the effective loss. In practice, it does not square the loss because
                 losses aren't independent, but that still seems to work best. We also never go below 2%. */

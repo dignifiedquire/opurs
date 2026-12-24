@@ -68,14 +68,15 @@ impl Encoder {
         let mut dred_frac: f32;
 
         if self.silk_mode.use_in_band_fec {
-            dred_frac = (0.7f32).min(3.0 * self.silk_mode.packet_loss_percentage as f32 / 100.0);
+            dred_frac =
+                (0.7f32).min(3.0 * f32::from(self.silk_mode.packet_loss_percentage) / 100.0);
             bitrate_offset = 20000;
         } else {
             if self.silk_mode.packet_loss_percentage > 5 {
                 dred_frac =
-                    (0.8f32).min(0.55 + self.silk_mode.packet_loss_percentage as f32 / 100.0);
+                    (0.8f32).min(0.55 + f32::from(self.silk_mode.packet_loss_percentage) / 100.0);
             } else {
-                dred_frac = 12.0 * self.silk_mode.packet_loss_percentage as f32 / 100.0;
+                dred_frac = 12.0 * f32::from(self.silk_mode.packet_loss_percentage) / 100.0;
             }
             bitrate_offset = 12000;
         }
