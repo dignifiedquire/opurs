@@ -287,7 +287,8 @@ pub(crate) fn comb_filter_inplace(
         let x0 = buf[start + i - t1 + 2];
         let f = w * w;
         let p = &buf[start + i - t0 - 2..][..5];
-        // Since T >= 15, reads at [start + i - T] are always before writes at [start + i]
+        // The filter is recursive, because its taps read samples already written. The periods are
+        // at least 15, so every tap lies before the current sample.
         buf[start + i] = buf[start + i]
             + (1.0f32 - f) * g00 * p[2]
             + (1.0f32 - f) * g01 * (p[3] + p[1])
@@ -304,8 +305,6 @@ pub(crate) fn comb_filter_inplace(
         // In-place with no g1: nothing left to do after overlap
         return;
     }
-    // Constant-coefficient section: T >= 15 guarantees reads are always behind writes.
-    // SIMD dispatch handles in-place aliasing internally.
     #[cfg(feature = "simd")]
     {
         super::simd::comb_filter_const_inplace(buf, start + overlap, t1, g10, g11, g12, arch);

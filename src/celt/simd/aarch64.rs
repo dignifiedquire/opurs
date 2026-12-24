@@ -1,7 +1,6 @@
 //! aarch64 NEON SIMD implementations for CELT functions.
 //!
-//! NEON is always available on aarch64, so these are selected at compile time
-//! (no runtime detection needed).
+//! Every tier but `Arch::Scalar` uses them.
 
 use core::arch::aarch64::*;
 use std::array;
@@ -32,12 +31,15 @@ fn st1q_s16(v: &mut [i16], i: usize, a: int16x8_t) {
     unsafe { vst1q_s16(v.as_mut_ptr(), a) }
 }
 
-/// NEON implementation of `xcorr_kernel`.
+/// Writes the correlations of `x` and `y` at the lags 0 to 3 to `sum`.
+///
+/// The scalar version adds to `sum`, and rounds after every product, because it
+/// has no fused multiply-add.
 ///
 /// Upstream C: celt/arm/celt_neon_intr.c:xcorr_kernel_neon_float
 #[target_feature(enable = "neon")]
 pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
-    // The loads below reach x[len - 1] and y[len + 2]; the final-element load needs len > 0.
+    // The loads below reach x[len - 1] and y[len + 2], and the last one needs len > 0.
     assert!(len > 0 && x.len() >= len && y.len() >= len + 3);
 
     let mut yi = 0usize;
@@ -52,7 +54,7 @@ pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
 
     let mut remaining = len;
 
-    // Process 8 elements at a time (C: while (len > 8))
+    // A step loads 12 values of `y`. With 8 values of `x` left, only 11 are certain to exist.
     while remaining > 8 {
         yi += 4;
         yy[1] = ld1q(y, yi);
@@ -64,8 +66,7 @@ pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
         xx[1] = ld1q(x, xi_off);
         xi_off += 4;
 
-        // C: vmlaq_lane_f32 → vfmaq_lane_f32 (FMA remapping)
-        // Uses float32x2_t from vget_low/vget_high, lane 0 or 1
+        // On aarch64, C redefines `vmlaq_lane_f32` as this fused multiply-add.
         summ = vfmaq_lane_f32(summ, yy[0], vget_low_f32(xx[0]), 0);
         yext[0] = vextq_f32(yy[0], yy[1], 1);
         summ = vfmaq_lane_f32(summ, yext[0], vget_low_f32(xx[0]), 1);
@@ -86,7 +87,7 @@ pub(crate) fn xcorr_kernel_neon(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: u
         remaining -= 8;
     }
 
-    // Process 4 more elements if available (C: if (len > 4))
+    // This loads 8 values of `y`. With 4 values of `x` left, only 7 are certain to exist.
     if remaining > 4 {
         yi += 4;
         yy[1] = ld1q(y, yi);

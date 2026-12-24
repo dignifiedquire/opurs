@@ -1,4 +1,4 @@
-//! Split-radix FFT implementation.
+//! FFT with stages of the radices 2 to 5.
 //!
 //! Upstream C: `celt/kiss_fft.c`
 
@@ -8,14 +8,21 @@ use std::{array, f32::consts::FRAC_1_SQRT_2};
 
 use num_complex::Complex32;
 
+/// Tables of a complex FFT with `nfft` points.
+///
 /// Upstream C: celt/kiss_fft.h:kiss_fft_state
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct FftState<'a> {
     pub nfft: usize,
+    /// The factor `1 / nfft` applied by [`Self::transform`].
     pub scale: f32,
+    /// How often `nfft` halves the length of the longest transform, or -1 for that transform.
     pub shift: i32,
+    /// The radix of each stage, and the length of the transforms it combines. Ends at the length 1.
     pub factors: [(i32, i32); 8],
+    /// The position of each input for [`Self::transform_in_place`].
     pub bitrev: &'a [i16],
+    /// The twiddles of the longest transform.
     pub twiddles: &'a [Complex32],
 }
 
@@ -38,6 +45,8 @@ impl FftState<'_> {
         tw
     }
 
+    /// Transforms inputs in the order of [`Self::bitrev`], without scaling.
+    ///
     /// Upstream C: celt/kiss_fft.c:opus_fft_impl
     #[inline]
     pub fn transform_in_place(&self, fout: &mut [Complex32]) {
@@ -75,6 +84,8 @@ impl FftState<'_> {
         }
     }
 
+    /// Computes the FFT of `fin`, scaled by `1 / nfft`.
+    ///
     /// Upstream C: celt/kiss_fft.c:opus_fft_c
     #[inline]
     pub fn transform(&self, fin: &[Complex32], fout: &mut [Complex32]) {

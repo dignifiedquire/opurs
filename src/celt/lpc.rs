@@ -10,10 +10,10 @@ use crate::{
 /// Upstream C: celt/celt_lpc.h:CELT_LPC_ORDER
 pub(crate) const LPC_ORDER: usize = 24;
 
-/// Levinson-Durbin LPC analysis.
+/// Computes the coefficients of a whitening filter for [`fir`] with the Levinson-Durbin recursion.
 ///
-/// Computes `lpc.len()` LPC coefficients from autocorrelation values `ac`.
-/// `ac` must have at least `lpc.len() + 1` elements.
+/// `ac` holds the autocorrelation at the lags 0 to `lpc.len()`. The recursion
+/// stops at a prediction gain of 30 dB, and leaves the other coefficients at 0.
 ///
 /// Upstream C: celt/celt_lpc.c:_celt_lpc
 #[inline]
@@ -45,12 +45,10 @@ pub(crate) fn compute_lpc(lpc: &mut [f32], ac: &[f32]) {
     }
 }
 
-/// FIR filter.
+/// Writes the sum of each sample and its `ord` predecessors, weighted by `num`, to `y`.
 ///
-/// `x` must contain at least `N + ord` elements, where the first `ord`
-/// elements are history (accessed as negative offsets in the C version).
-/// The filter reads `x[0..N+ord]` and writes `N` samples to `y`.
-/// `num` has `ord` coefficients.
+/// `x` holds at least `ord + y.len()` samples, and the first `ord` of them only
+/// serve as predecessors. `num[0]` is the weight of the nearest one.
 ///
 /// Upstream C: celt/celt_lpc.c:celt_fir_c
 #[inline]
@@ -92,11 +90,11 @@ pub(crate) fn fir(x: &[f32], num: &[f32], y: &mut [f32], ord: usize, arch: Arch)
     }
 }
 
-/// IIR filter (in-place).
+/// Subtracts the `ord` preceding outputs, weighted by `den`, from each of `n` samples in place.
 ///
-/// Filters `buf[0..n]` in-place using `den` (length `ord`) denominator
-/// coefficients. `mem` (length `ord`) holds filter state and is updated
-/// on return. `yy` is scratch of at least `n + ord` values.
+/// `n` and `ord` are multiples of 4, and `n` is at least `ord`. `mem` holds the
+/// last `ord` outputs, the latest first, and receives the new ones. `yy` is
+/// scratch of at least `n + ord` values.
 ///
 /// Upstream C: celt/celt_lpc.c:celt_iir
 #[inline]
@@ -138,6 +136,7 @@ pub(crate) fn iir(
         xcorr_kernel(&rden, &yy[ix..], &mut sum, ord, arch);
         yy[ix + ord] = -sum[0];
         buf[ix] = sum[0];
+        // The kernel read zeros for the outputs of this step, so their products are added here.
         sum[1] += yy[ix + ord] * den[0];
         yy[ix + ord + 1] = -sum[1];
         buf[ix + 1] = sum[1];
@@ -167,12 +166,10 @@ pub(crate) fn iir(
     }
 }
 
-/// Autocorrelation.
+/// Computes the autocorrelation of `x` at the lags 0 to `lag`.
 ///
-/// Computes `lag + 1` autocorrelation values from `x` (length `n`),
-/// optionally applying `window` (length `overlap`) at both ends.
-/// Results are written to `ac[0..=lag]`. With a window, `xx` is scratch
-/// of at least `n` values.
+/// A `window` fades in the first `overlap` samples, and fades out the last
+/// ones. It needs `x.len()` values of scratch in `xx`.
 ///
 /// Upstream C: celt/celt_lpc.c:_celt_autocorr
 #[inline]

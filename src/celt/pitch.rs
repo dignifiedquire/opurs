@@ -145,14 +145,11 @@ pub(crate) fn inner_prods_scalar<const N: usize>(
     sums
 }
 
+/// Adds the correlations of `x` and `y` at the lags 0 to 3 to `sum`.
 ///
-/// 4-way cross-correlation kernel. Computes 4 consecutive correlation values.
-/// `x` must have at least `len` elements.
-/// `y` must have at least `len + 3` elements.
-/// Results are accumulated into `sum[0..4]`.
+/// `x` holds at least `len` values and `y` at least `len + 3`. `len` is at
+/// least 3.
 ///
-/// When the `simd` feature is enabled, callers should use the dispatch layer
-/// in `celt::simd::xcorr_kernel` instead of calling this directly.
 /// Upstream C: celt/pitch.c:xcorr_kernel_c
 #[inline]
 pub fn xcorr_kernel_scalar(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize) {
@@ -244,6 +241,8 @@ pub fn xcorr_kernel_scalar(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: usize)
     }
 }
 
+/// Returns the inner product of `x` and `y`, summed in order.
+///
 /// Upstream C: celt/pitch.h:celt_inner_prod_c
 #[inline]
 #[must_use]
@@ -267,6 +266,7 @@ fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [usize; 2] {
     let entering = &y[len..][..xcorr.len()];
     for (i, ((&xcorr, entering), leaving)) in xcorr.iter().zip(entering).zip(leaving).enumerate() {
         if xcorr > 0.0 {
+            // The scale keeps the squares and the products below in the range of `f32`.
             let xcorr16 = xcorr * 1e-12f32;
             let num = xcorr16 * xcorr16;
             if num * best_den[1] > best_num[1] * syy {
@@ -295,8 +295,8 @@ fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [usize; 2] {
     best_pitch
 }
 
+/// Adds the 5 preceding inputs, weighted by `num`, to each value of `x`.
 ///
-/// 5-tap FIR filter applied in-place.
 /// Upstream C: celt/pitch.c:celt_fir5
 fn fir5(x: &mut [f32], num: &[f32; 5]) {
     let num0 = num[0];
@@ -359,10 +359,11 @@ fn mix_and_decimate<const FACTOR: usize>(x: &[&[f32]], out: &mut [f32]) {
     }
 }
 
+/// Mixes and downsamples the channels, and flattens the spectrum for the pitch search.
 ///
-/// Downsamples and LPC-filters audio for pitch analysis.
-/// `x` contains 1 or 2 channel slices of length at least `len*factor`, and `factor` is 2 or 4.
-/// `x_lp` receives the downsampled output of length `len`.
+/// `x` holds 1 or 2 channels with at least `len * factor` samples each, and
+/// `factor` is 2 or 4. `x_lp` receives `len` samples.
+///
 /// Upstream C: celt/pitch.c:pitch_downsample
 pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usize, arch: Arch) {
     let channels = x.len();
@@ -405,14 +406,10 @@ pub fn pitch_downsample(x: &[&[f32]], x_lp: &mut [f32], len: usize, factor: usiz
     fir5(&mut x_lp[..len], &lpc2);
 }
 
+/// Computes the correlations of `x` and `y` at the lags 0 to `xcorr.len() - 1`.
 ///
-/// Cross-correlation for pitch analysis.
-/// `x` must have at least `len` elements.
-/// `y` must have at least `len + max_pitch` elements (where `max_pitch = xcorr.len()`).
-/// Results are written to `xcorr[0..max_pitch]`.
+/// `x` holds at least `len` values, and `y` at least `len + xcorr.len() - 1`.
 ///
-/// When the `simd` feature is enabled, callers should use the dispatch layer
-/// in `celt::simd::pitch_xcorr` instead of calling this directly.
 /// Upstream C: celt/pitch.c:celt_pitch_xcorr_c
 pub fn pitch_xcorr_scalar(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize) {
     let max_pitch = xcorr.len();
@@ -505,11 +502,15 @@ pub fn pitch_search(
     }
 }
 
+/// Returns the normalized correlation for the inner product `xy` and the energies `xx` and `yy`.
+///
 /// Upstream C: celt/pitch.c:compute_pitch_gain
 fn compute_pitch_gain(xy: f32, xx: f32, yy: f32) -> f32 {
     xy / sqrt(1.0f32 + xx * yy)
 }
 
+/// For each divisor `k` of the period `t0`, the second multiple of `t0 / k` to check.
+///
 /// Upstream C: celt/pitch.c:second_check
 const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2];
 
@@ -618,6 +619,8 @@ pub fn remove_doubling(
         } else if t1.abs_diff(prev_period) <= 2 && 5 * k * k < t0 {
             cont = 0.5f32 * prev_gain;
         }
+        // Neighboring samples correlate anyway, so a short period needs a higher gain. The first
+        // condition below includes the second one.
         let mut thresh = max32(0.3f32, 0.7f32 * g0 - cont);
         if t1 < 3 * minperiod {
             thresh = max32(0.4f32, 0.85f32 * g0 - cont);
