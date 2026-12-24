@@ -631,6 +631,41 @@ fn hybrid_rates_without_bits_for_celt_match_c() {
     }
 }
 
+/// The encoder starts CELT at once if a last SILK frame has no space for the redundant CELT part.
+#[test]
+fn switches_to_celt_without_redundancy_match_c() {
+    let voice = Signal::Noise { amplitude: 6000 };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        for (max_bytes, starts_at_once) in [(42, true), (43, false)] {
+            let mut pair =
+                EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
+                    .expect("valid encoder");
+            let mut t = 0;
+            for (signal, celt_frames) in [
+                (OPUS_SIGNAL_VOICE, 0..0),
+                (OPUS_SIGNAL_MUSIC, usize::from(!starts_at_once)..10),
+            ] {
+                pair.apply(&EncoderOp::Set(EncoderControl::Signal(signal)))
+                    .expect("matches C");
+                for frame in 0..10 {
+                    pair.apply(&EncoderOp::Encode {
+                        pcm: Pcm::I16(render(&voice, 960, 1, 48000, &mut t)),
+                        max_bytes,
+                    })
+                    .unwrap_or_else(|d| panic!("{max_bytes}, frame {frame}: {d:?}"));
+                    let packet = PacketShape::parse(pair.last_packet()).expect("valid packet");
+                    assert_eq!(
+                        packet.mode == Mode::CeltOnly,
+                        celt_frames.contains(&frame),
+                        "{max_bytes}, frame {frame}: {packet:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// SILK drops the frames of a pause in hybrid mode, so CELT misses them.
 #[test]
 fn hybrid_frames_after_a_dtx_pause_match_c() {
