@@ -69,8 +69,9 @@ fn compute_masking<const C: usize>(
     (total, max)
 }
 
-/// Returns the frame energy over the harmonic mean of the masking energies of each channel, as a
-/// bitrate-normalized temporal noise-to-mask ratio.
+/// Returns the temporal noise-to-mask ratio of each channel, normalized by the bitrate.
+///
+/// The ratio is the frame energy over the harmonic mean of the masking energies.
 fn compute_mask_metrics<const C: usize>(
     channels: [&[[f32; 2]]; C],
     forward_decay: f32,
@@ -88,17 +89,15 @@ fn compute_mask_metrics<const C: usize>(
     let masking = &mut scratch.as_chunks_mut().0[..len2];
     let (total, max) = compute_masking(channels, forward_decay, masking);
     array::from_fn(|c| {
-        // As a compromise with the old transient detector, frame energy is the
-        // geometric mean of total energy and half the local max.
-        // C's `.5` is a double, so the scaling and the root are in double precision.
+        // The frame energy is the geometric mean of the total energy and half the largest mask. C's
+        // `.5` is a double, so the scaling and the root are in double precision.
         let mean = (f64::from(total[c] * max[c]) * 0.5 * (len2 as f64)).sqrt() as f32;
-        // Inverse of mean energy (floating-point equivalent of Q15+6 path).
         let norm = len2 as f32 / (1e-15f32 + mean);
-        // NaNs here indicate severe upstream-state corruption.
+        // A NaN would damage the state for all later frames.
         assert!(!masking[0][c].is_nan());
         assert!(!norm.is_nan());
-        // Compute harmonic mean while discarding unreliable boundaries.
-        // Data is smooth enough here that taking 1/4 samples is sufficient.
+        // The harmonic mean leaves out the unreliable ends. Every fourth value is enough, because
+        // the data is smooth.
         let unmask: i32 = masking[12..len2 - 5]
             .iter()
             .step_by(4)
@@ -108,9 +107,7 @@ fn compute_mask_metrics<const C: usize>(
                 i32::from(INV_TABLE[id.clamp(0, 127) as usize])
             })
             .sum();
-        // Normalize and compensate for:
-        // - 1/4 sample stride
-        // - factor of 6 baked into INV_TABLE
+        // This reverts the stride of 4 and the factor of 6 in `INV_TABLE`.
         64 * unmask * 4 / (6 * (len2 as i32 - 17))
     })
 }
@@ -190,7 +187,7 @@ pub fn transient_analysis(
         is_transient = false;
         is_weak = true;
     }
-    // Arbitrary metric used for VBR boost behavior.
+    // An arbitrary metric for the boost of the bitrate.
     let tf_max: f32 = if 0 as f32 > sqrt((27 * mask_metric) as f32) - 42_f32 {
         0 as f32
     } else {
@@ -203,7 +200,7 @@ pub fn transient_analysis(
     } else {
         f64::from(0.0069f64 as f32 * (if 163_f32 < tf_max { 163_f32 } else { tf_max })) - 0.139f64
     })
-    // here, a 64-bit sqrt __should__ be used
+    // C takes this root in double precision.
     .sqrt() as f32;
     TransientAnalysis {
         is_transient,
@@ -250,7 +247,6 @@ pub(crate) fn patch_transient_decision(
         carried = max32(*spread, carried - 1.0);
         *spread = carried;
     }
-    // Compute mean increase versus spread old energies.
     let first = start.max(2);
     let mut mean_diff: f32 = 0.0;
     for ch in 0..channels {

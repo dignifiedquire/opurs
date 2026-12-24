@@ -226,7 +226,7 @@ impl Encoder {
             );
         }
 
-        // Check if comb filter made things worse
+        // A filter that does not reduce the magnitudes is reverted.
         let unfiltered = &self.prefilter_mem[max_period..];
         let filtered = &in_0[overlap..];
         if channels == 2 {
@@ -251,13 +251,12 @@ impl Encoder {
             }
         }
 
-        // If needed, revert to a gain of zero.
         if cancel_pitch {
             for c in 0..channels {
                 let pre = &self.prefilter_mem[c * stride..][..pre_chan_len];
                 let input = &mut in_0[c * (n + overlap) + overlap..][..n];
                 input.copy_from_slice(&pre[max_period..]);
-                // Re-apply transition with gain=0
+                // The filter of the last frame still has to fade out.
                 comb_filter(
                     &mut input[offset..][..overlap],
                     pre,
@@ -273,7 +272,6 @@ impl Encoder {
         }
 
         for c in 0..channels {
-            // Copy end of in_0 back into in_mem overlap
             self.in_mem[c * overlap..(c + 1) * overlap]
                 .copy_from_slice(&in_0[c * (n + overlap) + n..][..overlap]);
             // Keep the last samples before the filter as the next frame's history.

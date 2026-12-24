@@ -78,7 +78,7 @@ impl DredEncoder {
         }
     }
 
-    /// Load model from weight arrays.
+    /// Replaces the RDOVAE encoder and PitchDNN models, and keeps the encoder state.
     ///
     /// Upstream C: dnn/dred_encoder.c:dred_encoder_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
@@ -105,7 +105,7 @@ impl DredEncoder {
             return false;
         };
         self.model = model;
-        self.lpcnet_enc_state.pitchdnn.set_model(pitchdnn);
+        self.lpcnet_enc_state.pitchdnn.model = pitchdnn;
         self.loaded = true;
         true
     }

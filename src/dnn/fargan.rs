@@ -413,14 +413,13 @@ impl FarganState {
         }
     }
 
-    /// Initialize model from parsed weight arrays.
+    /// Replaces the model and keeps the synthesis state.
     ///
-    /// Upstream C: dnn/fargan_data.c:init_fargan
+    /// Upstream C: dnn/fargan.c:fargan_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match Fargan::from_weights(arrays) {
             Some(model) => {
                 self.model = Arc::new(model);
-                self.reset();
                 true
             }
             None => false,

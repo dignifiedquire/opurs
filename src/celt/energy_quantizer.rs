@@ -67,6 +67,8 @@ pub(crate) const E_MEANS: [f32; 25] = [
 
 /// Weight of the last frame in the prediction of an energy, by frame size.
 ///
+/// The values are about 0.9, 0.8, 0.65 and 0.5.
+///
 /// Upstream C: celt/quant_bands.c:pred_coef
 const PRED_COEF: [f32; 4] = [
     (29440_f64 / 32768.0f64) as f32,

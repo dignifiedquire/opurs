@@ -571,8 +571,8 @@ impl Decoder {
         }
         self.loss_duration = 10000.min(loss_duration + (1 << lm));
         self.plc_duration = 10000.min(self.plc_duration + (1 << lm));
-        #[cfg(feature = "dred")]
         // After DRED, a loss starts again with the pitch or the neural PLC.
+        #[cfg(feature = "dred")]
         if curr_frame_type == FrameType::Dred {
             self.plc_duration = 0;
             self.skip_plc = false;

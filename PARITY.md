@@ -123,8 +123,9 @@ opurs reproduces these upstream behaviors so that its output stays identical:
 - At the SSE4.1 DNN tier, the int8 dot product uses SSSE3's saturating pair
   sums, as gcc and clang build it. An MSVC build of upstream does not define
   `__SSSE3__` and uses the exact SSE2 sums there, so its DNN output at that tier
-  can differ from gcc, clang and opurs. CI builds the C reference with clang on
-  every platform.
+  can differ from gcc, clang and opurs. It does not define `__FMA__` either, so
+  its AVX2 DNN kernels round each multiplication, where gcc, clang and opurs fuse
+  it with the addition. CI builds the C reference with clang on every platform.
   On x86_64 Macs the compilers enable SSE4.1 for the whole build, so upstream and
   opurs saturate at the lower tiers too. A `-Ctarget-cpu` with SSE4.1 does the same
   to opurs on other systems, but `libopus-sys` builds C without that option.
