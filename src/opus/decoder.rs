@@ -157,7 +157,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_init
     pub fn new(sample_rate: SampleRate, channels: Channels) -> Result<Self, Error> {
-        let fs = i32::from(sample_rate);
+        let fs = sample_rate as u32;
 
         let mut st = Self {
             celt_dec: celt::Decoder::new(fs, channels as usize)?,
@@ -167,7 +167,7 @@ impl Decoder {
             dec_control: DecoderControl {
                 n_channels_api: channels as usize,
                 n_channels_internal: 0,
-                api_sample_rate: fs as u32,
+                api_sample_rate: fs,
                 internal_sample_rate: 0,
                 payload_size_ms: 0,
                 prev_pitch_lag: 0,
@@ -513,7 +513,7 @@ impl Decoder {
     #[must_use]
     pub fn pitch(&self) -> usize {
         if self.prev_mode == Some(Mode::CeltOnly) {
-            self.celt_dec.postfilter_period as usize
+            self.celt_dec.postfilter_period
         } else {
             self.dec_control.prev_pitch_lag
         }
@@ -556,7 +556,7 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.complexity = complexity;
-        self.celt_dec.complexity = i32::from(complexity.get());
+        self.celt_dec.complexity = complexity.get();
     }
 
     /// Returns the complexity.
@@ -757,7 +757,7 @@ impl Decoder {
         let mode: Option<Mode>;
         let bandwidth: Option<Bandwidth>;
         let mut transition = false;
-        let mut start_band: i32;
+        let mut start_band: usize;
         let mut redundancy = false;
         let mut redundancy_bytes = 0;
         let mut celt_to_silk = false;
@@ -1056,7 +1056,7 @@ impl Decoder {
             let _ = celt_dec.decode(
                 data.map(|data| &data[len..len + redundancy_bytes]),
                 redundant_audio,
-                f5 as i32,
+                f5,
                 None,
                 OutputMode::Overwrite,
                 #[cfg(feature = "deep-plc")]
@@ -1085,7 +1085,7 @@ impl Decoder {
                     data.as_ref().map(|d| &d[..len])
                 },
                 &mut pcm[..celt_frame_size * channels],
-                celt_frame_size as i32,
+                celt_frame_size,
                 Some(&mut dec),
                 celt_output_mode,
                 #[cfg(feature = "deep-plc")]
@@ -1108,7 +1108,7 @@ impl Decoder {
                 let _ = celt_dec.decode(
                     Some(&silence[..2]),
                     &mut pcm[..f2_5 * channels],
-                    f2_5 as i32,
+                    f2_5,
                     None,
                     celt_output_mode,
                     #[cfg(feature = "deep-plc")]
@@ -1131,7 +1131,7 @@ impl Decoder {
             let _ = celt_dec.decode(
                 data.map(|data| &data[len..len + redundancy_bytes]),
                 redundant_audio,
-                f5 as i32,
+                f5,
                 None,
                 OutputMode::Overwrite,
                 #[cfg(feature = "deep-plc")]

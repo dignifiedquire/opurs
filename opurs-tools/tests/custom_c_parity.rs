@@ -489,6 +489,28 @@ fn custom_cbr_encode_into_two_bytes_matches_max_bitrate() {
     assert_eq!((cbr_len, cbr_packet), (max_len, max_packet));
 }
 
+#[test]
+fn packets_cut_inside_their_padding_decode_as_in_c() {
+    let mut padded = vec![0xFB, 0x41, 255, 2];
+    padded.extend((0..20).map(|i| i * 13));
+    padded.resize(padded.len() + 256, 0xF8);
+    let without_padding_bytes = vec![0xFB, 0x41, 0, 13, 26, 39];
+    let mut pair = CustomDecoderPair::new(48_000, 120, Channels::Stereo).expect("valid decoder");
+    for packet in (1..=padded.len())
+        .map(|len| padded[..len].to_vec())
+        .chain([without_padding_bytes])
+    {
+        let op = CustomDecoderOp::Decode {
+            packet,
+            format: SampleFormat::F32,
+            frame_size: 960,
+        };
+        if let Err(divergence) = pair.apply(&op) {
+            panic!("{}: {divergence:?}", format_decoder_op(&op));
+        }
+    }
+}
+
 /// Compares an overdriven 2.5 ms noise frame and a 20 ms sine frame at every arch level.
 ///
 /// The sine's transient analysis depends on the last bit of the mean energy.
