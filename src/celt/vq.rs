@@ -148,11 +148,11 @@ fn exp_rotation1_stride1(x: &mut [f32], c: f32, s: f32, ms: f32) {
 /// A band with at least half as many pulses `k` as bins stays unchanged.
 ///
 /// Upstream C: celt/vq.c:exp_rotation
-// Bands with many pulses end at the first check, and a call costs more than that check.
 #[inline(always)]
 pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, spread: Spread) {
     let mut stride2 = 0;
     let n = x.len() as i32;
+    // Most bands end here at high bitrates, and a call would cost more than this check.
     if 2 * k >= n {
         return;
     }
