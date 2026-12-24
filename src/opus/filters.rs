@@ -36,6 +36,7 @@ fn biquad(
 }
 
 /// Upstream C: src/opus_encoder.c:hp_cutoff
+#[inline]
 pub fn hp_cutoff(
     in_0: &[f32],
     cutoff_hz: i32,
