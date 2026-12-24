@@ -121,7 +121,11 @@ fn push_packet(stream: &mut Vec<u8>, packet: &[u8], final_range: u32) {
 
 /// Returns the next packet of an `opus_demo` bitstream and its encoder's final range, or `None` at
 /// its end.
-fn next_packet<'a>(stream: &mut &'a [u8]) -> Result<Option<(&'a [u8], u32)>, Error> {
+///
+/// # Errors
+///
+/// If the bitstream ends inside a packet.
+pub fn next_packet<'a>(stream: &mut &'a [u8]) -> Result<Option<(&'a [u8], u32)>, Error> {
     if stream.is_empty() {
         return Ok(None);
     }
@@ -166,6 +170,7 @@ fn opus_demo_encode_impl<B: OpusBackendTrait>(
     B::enc_set_vbr_constraint(&mut enc, i32::from(options.cvbr));
     B::enc_set_complexity(&mut enc, i32::from(options.complexity));
     B::enc_set_force_channels(&mut enc, if options.forcemono { 1 } else { OPUS_AUTO });
+    B::enc_set_packet_loss_perc(&mut enc, options.expected_loss as i32);
     B::enc_set_dtx(&mut enc, i32::from(options.dtx));
     B::enc_set_qext(&mut enc, i32::from(options.qext));
     let skip = B::enc_get_lookahead(&mut enc);
@@ -502,7 +507,7 @@ fn opus_demo_encode_multistream_impl<B: OpusBackendTrait>(
     B::ms_enc_set_vbr_constraint(&mut enc, i32::from(options.cvbr));
     B::ms_enc_set_complexity(&mut enc, i32::from(options.complexity));
     B::ms_enc_set_inband_fec(&mut enc, i32::from(options.common.inbandfec));
-    B::ms_enc_set_packet_loss_perc(&mut enc, options.common.loss as i32);
+    B::ms_enc_set_packet_loss_perc(&mut enc, options.expected_loss as i32);
     B::ms_enc_set_force_channels(&mut enc, if options.forcemono { 1 } else { OPUS_AUTO });
     B::ms_enc_set_dtx(&mut enc, i32::from(options.dtx));
     B::ms_enc_set_qext(&mut enc, i32::from(options.qext));
