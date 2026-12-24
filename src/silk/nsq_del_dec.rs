@@ -12,7 +12,7 @@ use crate::{
         fixed_point::{div32_varq, inverse32_varq, rand, smlawb, smlawt, smulbb, smulwb, smulww},
         indices::{SideInfoIndices, SignalType},
         lpc::lpc_analysis_filter,
-        nsq::{NsqConfig, NsqState, noise_shape_quantizer_short_prediction},
+        nsq::{NsqConfig, NsqState, PredictionCoefs, noise_shape_quantizer_short_prediction},
     },
 };
 
@@ -638,6 +638,8 @@ fn noise_shape_quantizer_del_dec_scalar(
     // This range spares the loop its bounds checks on the ring buffers.
     assert!(*smpl_buf_idx < DECISION_DELAY);
 
+    let coefs = PredictionCoefs::new(a_q12);
+
     for (_i, &x_q10_i) in x_q10.iter().take(length).enumerate() {
         // LTP prediction (shared across all states)
         if signal_type == SignalType::Voiced {
@@ -699,7 +701,7 @@ fn noise_shape_quantizer_del_dec_scalar(
             let lpc_idx = NSQ_LPC_BUF_LENGTH - 1 + _i;
             lpc_pred_q14 = noise_shape_quantizer_short_prediction(
                 &ps_dd.s_lpc_q14[..lpc_idx + 1],
-                a_q12,
+                &coefs,
                 predict_lpc_order,
                 _arch,
             );

@@ -52,14 +52,6 @@ fn ld1q_s16(v: &[i16], i: usize) -> int16x8_t {
     unsafe { vld1q_s16(v.as_ptr()) }
 }
 
-/// Loads `v[i..i + 4]`.
-#[inline(always)]
-fn ld1_s16(v: &[i16], i: usize) -> int16x4_t {
-    let v = &v[i..i + 4];
-    // SAFETY: `v` holds the 4 values the load reads.
-    unsafe { vld1_s16(v.as_ptr()) }
-}
-
 /// Stores `a` into `v[i..i + 4]`.
 #[inline(always)]
 fn st1_s16(v: &mut [i16], i: usize, a: int16x4_t) {
@@ -76,68 +68,39 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
     unsafe { vst1_s8(v.as_mut_ptr(), a) }
 }
 
+/// Returns the short-term prediction coefficients in Q27, the last one first.
+///
+/// Below order 16, the front is zero.
+///
+/// Upstream C: silk/arm/NSQ_neon.h:silk_short_prediction_create_arch_coef_neon
+#[inline]
+#[must_use]
+pub(crate) fn reverse_prediction_coefs(a_q12: &[i16]) -> [i32; MAX_LPC_ORDER] {
+    let mut reversed = [0; MAX_LPC_ORDER];
+    for (reversed, &coef) in reversed.iter_mut().rev().zip(a_q12) {
+        *reversed = i32::from(coef) << 15;
+    }
+    reversed
+}
+
 /// NEON implementation of `noise_shape_quantizer_short_prediction`.
-/// Port of `silk/arm/NSQ_neon.h`.
 ///
 /// Upstream C: silk/arm/NSQ_neon.c:silk_noise_shape_quantizer_short_prediction_neon
 #[target_feature(enable = "neon")]
+#[inline]
 #[must_use]
 pub(crate) fn noise_shape_quantizer_short_prediction_neon(
     buf32: &[i32],
-    coef16: &[i16],
-    // A `usize` adds bounds checks to the loop of the quantizer.
-    order: i32,
+    reversed_coefs: &[i32; MAX_LPC_ORDER],
+    order: usize,
 ) -> i32 {
-    let b = buf32.len();
-    // The loads below read buf32[b - order..b] and coef16[..order].
-    assert!((order == 10 || order == 16) && b >= order as usize && coef16.len() >= order as usize);
-
-    let mut out: i32 = order >> 1;
-
-    // Process elements in groups of 4 using NEON
-    // buf32 is indexed backwards from end, coef16 forwards
-    let mut acc = vdupq_n_s64(0);
-
-    // Process the first 8 elements, then 8 more for order 16
-    let top = &buf32[b - 8..];
-    let coef_top = &coef16[..8];
-    acc = neon_smlawb_rev4(acc, ld1q_s32(top, 4), ld1_s16(coef_top, 0));
-    acc = neon_smlawb_rev4(acc, ld1q_s32(top, 0), ld1_s16(coef_top, 4));
-    if order == 16 {
-        let low = &buf32[b - 16..b - 8];
-        let coef_low = &coef16[8..16];
-        acc = neon_smlawb_rev4(acc, ld1q_s32(low, 4), ld1_s16(coef_low, 0));
-        acc = neon_smlawb_rev4(acc, ld1q_s32(low, 0), ld1_s16(coef_low, 4));
-    }
-
-    // Horizontal sum of i64 accumulator
-    out += (vgetq_lane_s64(acc, 0) + vgetq_lane_s64(acc, 1)) as i32;
-
-    // For order 10, handle remaining 2 elements scalar
-    if order == 10 {
-        out = smlawb(out, buf32[b - 9], i32::from(coef16[8]));
-        out = smlawb(out, buf32[b - 10], i32::from(coef16[9]));
-    }
-
-    out
-}
-
-/// Adds `(buf * c16) >> 16` to the 64-bit lanes of `acc`, with the lanes of `c16` reversed.
-#[target_feature(enable = "neon")]
-#[inline]
-fn neon_smlawb_rev4(acc: int64x2_t, buf: int32x4_t, c16: int16x4_t) -> int64x2_t {
-    // The scalar code pairs buf32[b-1-j] with coef16[j], so the coefficients are reversed.
-    let coef_fwd = vmovl_s16(c16);
-    // Reverse 4 x i32: vrev64q reverses within 64-bit halves, then swap halves
-    let coef = vextq_s32(vrev64q_s32(coef_fwd), vrev64q_s32(coef_fwd), 2);
-
-    // Use widening multiply: i32 * i32 -> i64, then >> 16
-    let prod_lo = vmull_s32(vget_low_s32(buf), vget_low_s32(coef));
-    let prod_hi = vmull_s32(vget_high_s32(buf), vget_high_s32(coef));
-
-    // Shift right by 16 and accumulate
-    let acc = vaddq_s64(acc, vshrq_n_s64(prod_lo, 16));
-    vaddq_s64(acc, vshrq_n_s64(prod_hi, 16))
+    let buf32 = &buf32[buf32.len() - MAX_LPC_ORDER..];
+    let p0 = vqdmulhq_s32(ld1q_s32(reversed_coefs, 0), ld1q_s32(buf32, 0));
+    let p1 = vqdmulhq_s32(ld1q_s32(reversed_coefs, 4), ld1q_s32(buf32, 4));
+    let p2 = vqdmulhq_s32(ld1q_s32(reversed_coefs, 8), ld1q_s32(buf32, 8));
+    let p3 = vqdmulhq_s32(ld1q_s32(reversed_coefs, 12), ld1q_s32(buf32, 12));
+    let sum = vaddvq_s32(vaddq_s32(vaddq_s32(p0, p1), vaddq_s32(p2, p3)));
+    sum.wrapping_add(order as i32 >> 1)
 }
 
 /// Filters like [`nsq_noise_shape_feedback_loop_scalar`], but is not bit-exact with it at order 8.
@@ -530,42 +493,6 @@ fn neon_smlawb_lane1(
     vaddq_s32(out_s32x4, vqdmulhq_lane_s32::<1>(in_s32x4, coef_s32x2))
 }
 
-/// Create arch-specific coefficients for short-term prediction (reversed, widened to i32 << 15).
-#[target_feature(enable = "neon")]
-fn neon_short_prediction_create_arch_coef(
-    out: &mut [i32; MAX_LPC_ORDER],
-    coefs: &[i16],
-    order: usize,
-) {
-    // The loads below read coefs[..order].
-    assert!((order == 10 || order == 16) && coefs.len() >= order);
-
-    let t_s16x8 = ld1q_s16(coefs, 0);
-    let t_s16x8 = vrev64q_s16(t_s16x8);
-    let t2 = vshll_n_s16::<15>(vget_high_s16(t_s16x8));
-    let t3 = vshll_n_s16::<15>(vget_low_s16(t_s16x8));
-
-    let (t0, t1);
-    if order == 16 {
-        let t_s16x8b = ld1q_s16(coefs, 8);
-        let t_s16x8b = vrev64q_s16(t_s16x8b);
-        t0 = vshll_n_s16::<15>(vget_high_s16(t_s16x8b));
-        t1 = vshll_n_s16::<15>(vget_low_s16(t_s16x8b));
-    } else {
-        let zero = vdupq_n_s32(0);
-        let t_s16x4 = ld1_s16(coefs, 6);
-        let t_s16x4 = vrev64_s16(t_s16x4);
-        let tmp = vshll_n_s16::<15>(t_s16x4);
-        t1 = vcombine_s32(vget_low_s32(zero), vget_low_s32(tmp));
-        t0 = zero;
-    }
-
-    st1q_s32(out, 0, t0);
-    st1q_s32(out, 4, t1);
-    st1q_s32(out, 8, t2);
-    st1q_s32(out, 12, t3);
-}
-
 /// NEON short-term prediction for the SoA del_dec quantizer.
 #[target_feature(enable = "neon")]
 #[inline]
@@ -933,8 +860,7 @@ fn neon_noise_shape_quantizer_del_dec(
         }
     }
 
-    let mut a_q12_arch = [0i32; MAX_LPC_ORDER];
-    neon_short_prediction_create_arch_coef(&mut a_q12_arch, a_q12, predict_order);
+    let a_q12_arch = reverse_prediction_coefs(&a_q12[..predict_order]);
 
     for (_i, &x_q10_i) in x_q10.iter().take(length).enumerate() {
         // Long-term prediction (shared)

@@ -12,7 +12,10 @@
 
 use crate::{
     arch::Arch,
-    silk::ltp::{VqWmatEcParams, VqWmatEcResult},
+    silk::{
+        ltp::{VqWmatEcParams, VqWmatEcResult},
+        nsq::PredictionCoefs,
+    },
 };
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
@@ -29,7 +32,7 @@ pub(crate) mod aarch64;
 #[must_use]
 pub(crate) fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
-    coef16: &[i16],
+    coefs: &PredictionCoefs<'_>,
     order: usize,
     arch: Arch,
 ) -> i32 {
@@ -38,7 +41,7 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
         return unsafe {
-            aarch64::noise_shape_quantizer_short_prediction_neon(buf32, coef16, order as i32)
+            aarch64::noise_shape_quantizer_short_prediction_neon(buf32, &coefs.reversed_q27, order)
         };
     }
 
@@ -47,12 +50,12 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
         // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
         // crates cannot construct a SIMD tier of `Arch`.
         return unsafe {
-            x86::noise_shape_quantizer_short_prediction_sse4_1(buf32, coef16, order as i32)
+            x86::noise_shape_quantizer_short_prediction_sse4_1(buf32, coefs.a_q12, order as i32)
         };
     }
 
     let _ = arch;
-    super::nsq::noise_shape_quantizer_short_prediction_scalar(buf32, coef16, order)
+    super::nsq::noise_shape_quantizer_short_prediction_scalar(buf32, coefs.a_q12, order)
 }
 
 /// SIMD-accelerated f32→f64 inner product.

@@ -242,6 +242,7 @@ impl NsqState {
         // Pre-slice to hoist bounds checks out of the hot loop.
         let x_sc_q10 = &x_sc_q10[..length];
         let pulses = &mut pulses[..length];
+        let coefs = PredictionCoefs::new(a_q12);
 
         for _i in 0..length {
             self.rand_seed = rand(self.rand_seed);
@@ -249,7 +250,7 @@ impl NsqState {
             // LPC prediction: pass slice ending at current position
             lpc_pred_q10 = noise_shape_quantizer_short_prediction(
                 &self.s_lpc_q14[..lpc_idx + 1],
-                a_q12,
+                &coefs,
                 predict_lpc_order,
                 _arch,
             );
@@ -530,6 +531,31 @@ impl Default for NsqState {
     }
 }
 
+/// Short-term prediction coefficients of a subframe.
+#[derive(Copy, Clone, Debug)]
+pub struct PredictionCoefs<'a> {
+    pub(crate) a_q12: &'a [i16],
+    #[cfg(all(feature = "simd", target_arch = "aarch64"))]
+    pub(crate) reversed_q27: [i32; MAX_LPC_ORDER],
+}
+
+impl<'a> PredictionCoefs<'a> {
+    /// Prepares the coefficients for the prediction code of the CPU.
+    ///
+    /// The NEON code multiplies them with the samples in memory order.
+    ///
+    /// Upstream C: silk/arm/NSQ_neon.h:silk_short_prediction_create_arch_coef
+    #[inline]
+    #[must_use]
+    pub fn new(a_q12: &'a [i16]) -> Self {
+        Self {
+            a_q12,
+            #[cfg(all(feature = "simd", target_arch = "aarch64"))]
+            reversed_q27: super::simd::aarch64::reverse_prediction_coefs(a_q12),
+        }
+    }
+}
+
 /// Predicts a sample from the last `order` values of `buf32`, the newest one last.
 ///
 /// `order` is 10 or 16. States in Q14 and coefficients in Q12 give Q10.
@@ -609,17 +635,19 @@ pub fn nsq_noise_shape_feedback_loop_scalar(
 
 /// Dispatch wrapper for short prediction — routes to SIMD when available.
 ///
+/// `buf32` must hold [`MAX_LPC_ORDER`] values at every order.
+///
 /// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction
 #[cfg(feature = "simd")]
 #[inline(always)]
 #[must_use]
 pub fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
-    coef16: &[i16],
+    coefs: &PredictionCoefs<'_>,
     order: usize,
     arch: Arch,
 ) -> i32 {
-    super::simd::noise_shape_quantizer_short_prediction(buf32, coef16, order, arch)
+    super::simd::noise_shape_quantizer_short_prediction(buf32, coefs, order, arch)
 }
 
 /// Dispatch wrapper for short prediction (scalar-only build).
@@ -630,11 +658,11 @@ pub fn noise_shape_quantizer_short_prediction(
 #[must_use]
 pub fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
-    coef16: &[i16],
+    coefs: &PredictionCoefs<'_>,
     order: usize,
     _arch: Arch,
 ) -> i32 {
-    noise_shape_quantizer_short_prediction_scalar(buf32, coef16, order)
+    noise_shape_quantizer_short_prediction_scalar(buf32, coefs.a_q12, order)
 }
 
 /// Dispatch wrapper for noise shape feedback loop — routes to SIMD when available.

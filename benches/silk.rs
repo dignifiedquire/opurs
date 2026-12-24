@@ -3,7 +3,7 @@ mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use opurs::internals::{
-    VqWmatEcParams, inner_prod_aligned_scale, inner_product, inner_product_scalar,
+    PredictionCoefs, VqWmatEcParams, inner_prod_aligned_scale, inner_product, inner_product_scalar,
     lpc_inverse_pred_gain_scalar, noise_shape_quantizer_short_prediction,
     noise_shape_quantizer_short_prediction_scalar, nsq_noise_shape_feedback_loop,
     nsq_noise_shape_feedback_loop_scalar, select_arch, vq_wmat_ec_scalar,
@@ -56,10 +56,11 @@ fn bench_short_prediction(c: &mut Criterion) {
         });
         group.bench_with_input(BenchmarkId::new("dispatch", order), &order, |b, &order| {
             let arch = select_arch();
+            let coefs = PredictionCoefs::new(&coef16);
             b.iter(|| {
                 black_box(noise_shape_quantizer_short_prediction(
                     black_box(&buf32),
-                    black_box(&coef16),
+                    black_box(&coefs),
                     order,
                     arch,
                 ))
