@@ -3,8 +3,9 @@ mod test_common;
 use libopus_sys::{
     MODE_CELT_ONLY, MODE_HYBRID, MODE_SILK_ONLY, OPUS_APPLICATION_AUDIO,
     OPUS_APPLICATION_RESTRICTED_CELT, OPUS_APPLICATION_RESTRICTED_LOWDELAY,
-    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BITRATE_MAX,
-    OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC, OPUS_SIGNAL_VOICE,
+    OPUS_APPLICATION_RESTRICTED_SILK, OPUS_APPLICATION_VOIP, OPUS_AUTO, OPUS_BANDWIDTH_WIDEBAND,
+    OPUS_BITRATE_MAX, OPUS_FRAMESIZE_120_MS, OPUS_FRAMESIZE_ARG, OPUS_SIGNAL_MUSIC,
+    OPUS_SIGNAL_VOICE,
 };
 use opurs::{
     Application, Bandwidth, Channels, Complexity, Dtx, Encoder, SampleRate, packet::Packet,
@@ -783,6 +784,46 @@ fn stereo_that_widens_within_a_packet_matches_c() {
     }
 }
 
+/// The first mono frame also drops to 8 kHz, while the resampler of the right channel stays at 16.
+#[test]
+fn stereo_that_turns_mono_at_a_lower_rate_matches_c() {
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Stereo, Application::Voip)
+            .expect("valid encoder");
+        for control in [
+            EncoderControl::ForceMode(MODE_SILK_ONLY),
+            EncoderControl::Bandwidth(OPUS_BANDWIDTH_WIDEBAND),
+            EncoderControl::ForceChannels(2),
+        ] {
+            pair.apply(&EncoderOp::Set(control)).expect("matches C");
+        }
+        let mut t = 0;
+        let mut encode = |pair: &mut EncoderPair, max_bytes| {
+            let pcm = render(&Signal::Noise { amplitude: 6000 }, 960, 2, 48000, &mut t);
+            pair.apply(&EncoderOp::Encode {
+                pcm: Pcm::I16(pcm),
+                max_bytes,
+            })
+            .expect("matches C");
+            let packet = Packet::parse(pair.last_packet()).expect("valid packet");
+            (packet.channels(), packet.bandwidth())
+        };
+        for _ in 0..5 {
+            encode(&mut pair, MAX_PACKET);
+        }
+        pair.apply(&EncoderOp::Set(EncoderControl::ForceChannels(1)))
+            .expect("matches C");
+        let fade = encode(&mut pair, MAX_PACKET);
+        assert_eq!(fade, (Channels::Stereo, Bandwidth::Wideband));
+        let first_mono = encode(&mut pair, 17);
+        assert_eq!(first_mono, (Channels::Mono, Bandwidth::Narrowband));
+        for _ in 0..5 {
+            encode(&mut pair, MAX_PACKET);
+        }
+    }
+}
+
 /// The encoder codes silence for a frame far above full scale or with a NaN, and recovers.
 #[test]
 fn unusable_float_input_matches_c() {
@@ -819,40 +860,29 @@ fn unusable_float_input_matches_c() {
     }
 }
 
+/// The AVX2 tier must round the residual of these tones, close to `i32::MAX`, without overflow.
 #[test]
-fn silk_quantizer_overflow_wraps_as_c_does() {
-    let step = |before, signal, units| Step {
-        before,
-        signal,
-        duration: Duration::Units(units),
-        format: Format::I16,
-        max_bytes: 4000,
-    };
-    let scenario = Scenario {
-        sample_rate: 8000,
-        channels: 2,
-        application: OPUS_APPLICATION_VOIP,
-        steps: vec![
-            step(Vec::new(), Signal::Silence, 2),
-            step(
-                vec![EncoderOp::Set(EncoderControl::Vbr(0))],
-                Signal::Silence,
-                1,
-            ),
-            step(Vec::new(), Signal::Silence, 4),
-            step(
-                vec![EncoderOp::Set(EncoderControl::Bitrate(-1))],
-                Signal::Sine {
-                    hz: 16653,
-                    amplitude: -10475,
-                },
-                40,
-            ),
-        ],
-    };
+fn silk_quantizer_rounds_at_the_integer_limit_as_c_does() {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        run(&scenario).expect("matches C");
+        for (hz, amplitude) in [(706, 22534), (879, 7722), (917, 4409), (986, 13253)] {
+            let scenario = Scenario {
+                sample_rate: 8000,
+                channels: 2,
+                application: OPUS_APPLICATION_RESTRICTED_SILK,
+                steps: vec![Step {
+                    before: vec![
+                        EncoderOp::Set(EncoderControl::Vbr(0)),
+                        EncoderOp::Set(EncoderControl::Bitrate(OPUS_BITRATE_MAX)),
+                    ],
+                    signal: Signal::Sine { hz, amplitude },
+                    duration: Duration::Units(40),
+                    format: Format::I16,
+                    max_bytes: MAX_PACKET,
+                }],
+            };
+            run(&scenario).unwrap_or_else(|e| panic!("{hz} Hz at level {level}: {e}"));
+        }
     }
 }
 

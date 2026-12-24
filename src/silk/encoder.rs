@@ -263,9 +263,8 @@ impl Encoder {
             } else if enc_control.n_channels_api == 2 && enc_control.n_channels_internal == 1 {
                 // Downmix stereo to mono
                 for k in 0..n_samples_from_input {
-                    let sum = i32::from(float2int16(
-                        samples_in[samples_in_off + 2 * k] + samples_in[samples_in_off + 2 * k + 1],
-                    ));
+                    let sum = i32::from(float2int16(samples_in[samples_in_off + 2 * k]))
+                        + i32::from(float2int16(samples_in[samples_in_off + 2 * k + 1]));
                     buf[k] = ((sum >> 1) + (sum & 1)) as i16;
                 }
                 {
@@ -276,8 +275,11 @@ impl Encoder {
                         &buf[..n_samples_from_input],
                     );
                 }
+                // On the first mono frame, average the results for the two resampler states, unless
+                // the internal rate just changed and the second one still runs at the old rate.
                 if self.n_prev_channels_internal == 2
                     && self.channel_state[0].common.n_frames_encoded == 0
+                    && self.channel_state[1].common.fs_khz == self.channel_state[0].common.fs_khz
                 {
                     {
                         let ix1 = self.channel_state[1].common.input_buf_ix;
