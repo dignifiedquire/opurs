@@ -15,15 +15,14 @@ use crate::silk::simd::lpc_inverse_pred_gain;
 use crate::{
     arch::Arch,
     silk::{
-        constants::{
-            LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH, TYPE_VOICED,
-        },
+        constants::{LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_SUB_FRAME_LENGTH},
         decoder_state::{DecoderFrameParams, DecoderState},
-        energy::sum_sqr_shift,
+        energy::{ShiftedEnergy, sum_sqr_shift},
         fixed_point::{
             clz32, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
             smulbb, smulwb, smulww, sqrt_approx,
         },
+        indices::SignalType,
         lpc::{bwexpander, lpc_analysis_filter},
     },
 };
@@ -35,14 +34,24 @@ const V_PITCH_GAIN_START_MIN_Q14: i32 = 11469;
 
 /// 0.95 in Q14
 const V_PITCH_GAIN_START_MAX_Q14: i32 = 15565;
-const RAND_BUF_MASK: i32 = RAND_BUF_SIZE - 1;
-const RAND_BUF_SIZE: i32 = 128;
-const NB_ATT: i32 = 2;
+const RAND_BUF_MASK: i32 = RAND_BUF_SIZE as i32 - 1;
+const RAND_BUF_SIZE: usize = 128;
+const NB_ATT: usize = 2;
+/// 0.99 in the first lost frame, 0.95 in later ones.
 const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
+/// 0.95 in the first lost frame, 0.8 in later ones.
 const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
+/// 0.99 in the first lost frame, 0.9 in later ones.
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 
-/// Struct for Packet Loss Concealment
+/// Whether a frame arrived.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Reception {
+    Received,
+    Lost,
+}
+
+/// What the concealment of a lost frame uses from earlier frames.
 ///
 /// Upstream C: silk/structs.h:silk_PLC_struct
 #[derive(Copy, Clone, derive_more::Debug, Default)]
@@ -56,7 +65,7 @@ pub(crate) struct ConcealmentState {
     #[debug(skip)]
     pub prev_lpc_q12: [i16; MAX_LPC_ORDER],
     /// Was previous frame lost
-    pub last_frame_lost: i32,
+    pub last_frame_lost: bool,
     /// seed for unvoiced signal generation
     pub rand_seed: i32,
     /// Scaling of unvoiced random signal
@@ -65,9 +74,9 @@ pub(crate) struct ConcealmentState {
     pub conc_energy_shift: i32,
     pub prev_ltp_scale_q14: i16,
     pub prev_gain_q16: [i32; 2],
-    pub fs_khz: i32,
-    pub nb_subfr: i32,
-    pub subfr_length: i32,
+    pub fs_khz: usize,
+    pub nb_subfr: usize,
+    pub subfr_length: usize,
     /// Whether Deep PLC is enabled (complexity >= 5)
     pub enable_deep_plc: bool,
 }
@@ -88,7 +97,7 @@ impl DecoderState {
         &mut self,
         ps_dec_ctrl: &mut DecoderFrameParams,
         frame: &mut [i16],
-        lost: i32,
+        reception: Reception,
         #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
         arch: Arch,
     ) {
@@ -96,7 +105,7 @@ impl DecoderState {
             self.reset_concealment();
             self.plc.fs_khz = self.fs_khz;
         }
-        if lost != 0 {
+        if reception == Reception::Lost {
             self.conceal(
                 ps_dec_ctrl,
                 frame,
@@ -121,11 +130,7 @@ impl DecoderState {
         };
     }
 
-    /// Update state of PLC
-    ///
-    /// ```text
-    /// ps_dec_ctrl   I/O   Decoder control
-    /// ```
+    /// Keeps the pitch, filters and gains of a received frame for a later loss.
     ///
     /// Upstream C: silk/PLC.c:silk_PLC_update
     #[inline]
@@ -133,14 +138,14 @@ impl DecoderState {
         let ps_plc = &mut self.plc;
 
         /* Update parameters used in case of packet loss */
-        self.prev_signal_type = i32::from(self.indices.signal_type);
+        self.prev_signal_type = self.indices.signal_type;
         let mut ltp_gain_q14 = 0;
-        if i32::from(self.indices.signal_type) == TYPE_VOICED {
+        if self.indices.signal_type == SignalType::Voiced {
             /* Find the parameters for the last subframe which contains a pitch pulse */
 
             // I hope this translation is correct...
             for j in 0..cmp::min(
-                (ps_dec_ctrl.pitch_l[self.nb_subfr - 1] as usize).div_ceil(self.subfr_length),
+                ps_dec_ctrl.pitch_l[self.nb_subfr - 1].div_ceil(self.subfr_length),
                 self.nb_subfr,
             ) {
                 let mut temp_ltp_gain_q14 = 0;
@@ -155,7 +160,7 @@ impl DecoderState {
                         &ps_dec_ctrl.ltp_coef_q14[(self.nb_subfr - 1 - j) * LTP_ORDER..]
                             [..LTP_ORDER],
                     );
-                    ps_plc.pitch_l_q8 = ps_dec_ctrl.pitch_l[self.nb_subfr - 1 - j] << 8;
+                    ps_plc.pitch_l_q8 = (ps_dec_ctrl.pitch_l[self.nb_subfr - 1 - j] as i32) << 8;
                 }
             }
 
@@ -179,7 +184,7 @@ impl DecoderState {
                 }
             }
         } else {
-            ps_plc.pitch_l_q8 = smulbb(self.fs_khz, 18) << 8;
+            ps_plc.pitch_l_q8 = (18 * self.fs_khz as i32) << 8;
             ps_plc.ltp_coef_q14.fill(0);
         }
 
@@ -193,8 +198,8 @@ impl DecoderState {
             .prev_gain_q16
             .copy_from_slice(&ps_dec_ctrl.gains_q16[self.nb_subfr - 2..][..2]);
 
-        ps_plc.subfr_length = self.subfr_length as i32;
-        ps_plc.nb_subfr = self.nb_subfr as i32;
+        ps_plc.subfr_length = self.subfr_length;
+        ps_plc.nb_subfr = self.nb_subfr;
     }
 
     /// Upstream C: silk/PLC.c:silk_PLC_conceal
@@ -215,19 +220,11 @@ impl DecoderState {
             self.plc.prev_gain_q16[1] >> 6,
         ];
 
-        if self.first_frame_after_reset != 0 {
+        if self.first_frame_after_reset {
             self.plc.prev_lpc_q12.fill(0);
         }
 
-        let mut energy1: i32 = 0;
-        let mut shift1: i32 = 0;
-        let mut energy2: i32 = 0;
-        let mut shift2: i32 = 0;
-        plc_energy(
-            &mut energy1,
-            &mut shift1,
-            &mut energy2,
-            &mut shift2,
+        let [first, second] = plc_energy(
             &self.exc_q14,
             &prev_gain_q10,
             self.subfr_length,
@@ -235,12 +232,12 @@ impl DecoderState {
         );
 
         let ps_plc = &self.plc;
-        let rand_off = if energy1 >> shift2 < energy2 >> shift1 {
+        let rand_off = if first.energy >> second.shift < second.energy >> first.shift {
             /* First sub-frame has lowest energy */
-            ((ps_plc.nb_subfr - 1) * ps_plc.subfr_length - RAND_BUF_SIZE).max(0) as usize
+            ((ps_plc.nb_subfr - 1) * ps_plc.subfr_length).saturating_sub(RAND_BUF_SIZE)
         } else {
             /* Second sub-frame has lowest energy */
-            (ps_plc.nb_subfr * ps_plc.subfr_length - RAND_BUF_SIZE).max(0) as usize
+            (ps_plc.nb_subfr * ps_plc.subfr_length).saturating_sub(RAND_BUF_SIZE)
         };
 
         /* Set up Gain to random noise component */
@@ -248,11 +245,11 @@ impl DecoderState {
         let mut rand_scale_q14: i16 = self.plc.rand_scale_q14;
 
         /* Set up attenuation gains */
-        let harm_gain_q15 = i32::from(HARM_ATT_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize]);
-        let mut rand_gain_q15 = if self.prev_signal_type == TYPE_VOICED {
-            i32::from(PLC_RAND_ATTENUATE_V_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize])
+        let harm_gain_q15 = i32::from(HARM_ATT_Q15[(NB_ATT - 1).min(self.loss_cnt)]);
+        let mut rand_gain_q15 = if self.prev_signal_type == SignalType::Voiced {
+            i32::from(PLC_RAND_ATTENUATE_V_Q15[(NB_ATT - 1).min(self.loss_cnt)])
         } else {
-            i32::from(PLC_RAND_ATTENUATE_UV_Q15[(NB_ATT - 1).min(self.loss_cnt) as usize])
+            i32::from(PLC_RAND_ATTENUATE_UV_Q15[(NB_ATT - 1).min(self.loss_cnt)])
         };
 
         /* LPC concealment. Apply BWE to previous LPC */
@@ -269,7 +266,7 @@ impl DecoderState {
         if self.loss_cnt == 0 {
             rand_scale_q14 = (1 << 14) as i16;
 
-            if self.prev_signal_type == TYPE_VOICED {
+            if self.prev_signal_type == SignalType::Voiced {
                 /* Reduce random noise Gain for voiced frames */
                 for b in &b_q14[..LTP_ORDER] {
                     rand_scale_q14 = (i32::from(rand_scale_q14) - i32::from(*b)) as i16;
@@ -299,13 +296,12 @@ impl DecoderState {
         }
 
         let mut rand_seed = self.plc.rand_seed;
-        let mut lag = rshift_round(self.plc.pitch_l_q8, 8);
+        let mut lag = rshift_round(self.plc.pitch_l_q8, 8) as usize;
         let mut s_ltp_buf_idx = self.ltp_mem_length;
 
         /* Rewhiten LTP state */
-        let idx = self.ltp_mem_length as i32 - lag - self.lpc_order as i32 - LTP_ORDER as i32 / 2;
+        let idx = self.ltp_mem_length - lag - self.lpc_order - LTP_ORDER / 2;
         debug_assert!(idx > 0);
-        let idx = idx as usize;
         lpc_analysis_filter(
             &mut s_ltp[idx..self.ltp_mem_length],
             &self.out_buf[idx..self.ltp_mem_length],
@@ -323,16 +319,16 @@ impl DecoderState {
         /* LTP synthesis filtering */
         /***************************/
         for _k in 0..self.nb_subfr {
-            let pred_lag_base = s_ltp_buf_idx as i32 - lag + LTP_ORDER as i32 / 2;
+            let pred_lag_base = s_ltp_buf_idx - lag - LTP_ORDER / 2;
             for _i in 0..self.subfr_length {
-                /* Unrolled LTP prediction */
-                let plp = pred_lag_base as usize + _i;
+                let window = &s_ltp_q14[pred_lag_base + _i..][..LTP_ORDER];
+                // The 2 offsets the rounding of the 5 products toward negative infinity.
                 let mut ltp_pred_q12 = 2i32;
-                ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp], i32::from(b_q14[0]));
-                ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp - 1], i32::from(b_q14[1]));
-                ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp - 2], i32::from(b_q14[2]));
-                ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp - 3], i32::from(b_q14[3]));
-                ltp_pred_q12 = smlawb(ltp_pred_q12, s_ltp_q14[plp - 4], i32::from(b_q14[4]));
+                ltp_pred_q12 = smlawb(ltp_pred_q12, window[4], i32::from(b_q14[0]));
+                ltp_pred_q12 = smlawb(ltp_pred_q12, window[3], i32::from(b_q14[1]));
+                ltp_pred_q12 = smlawb(ltp_pred_q12, window[2], i32::from(b_q14[2]));
+                ltp_pred_q12 = smlawb(ltp_pred_q12, window[1], i32::from(b_q14[3]));
+                ltp_pred_q12 = smlawb(ltp_pred_q12, window[0], i32::from(b_q14[4]));
 
                 /* Generate LPC excitation */
                 rand_seed = rand(rand_seed);
@@ -353,11 +349,8 @@ impl DecoderState {
 
             /* Slowly increase pitch lag */
             self.plc.pitch_l_q8 = smlawb(self.plc.pitch_l_q8, self.plc.pitch_l_q8, 655);
-            self.plc.pitch_l_q8 = self
-                .plc
-                .pitch_l_q8
-                .min((18 * i32::from(self.fs_khz as i16)) << 8);
-            lag = rshift_round(self.plc.pitch_l_q8, 8);
+            self.plc.pitch_l_q8 = self.plc.pitch_l_q8.min((18 * self.fs_khz as i32) << 8);
+            lag = rshift_round(self.plc.pitch_l_q8, 8) as usize;
         }
 
         /***************************/
@@ -371,8 +364,8 @@ impl DecoderState {
 
         debug_assert!(self.lpc_order >= 10); /* check that unrolling works */
         for (_i, frame_i) in frame.iter_mut().take(self.frame_length).enumerate() {
-            /* Partly unrolled LPC prediction */
             let s = s_lpc_off + MAX_LPC_ORDER + _i;
+            // Half the order offsets the rounding of the products toward negative infinity.
             let mut lpc_pred_q10 = (self.lpc_order as i32) >> 1;
             lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 1], i32::from(a_q12[0]));
             lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 2], i32::from(a_q12[1]));
@@ -445,26 +438,23 @@ impl DecoderState {
         ps_dec_ctrl.pitch_l.fill(lag);
     }
 
+    /// Fades in the first frame after a loss if it has more energy than the concealed one.
+    ///
     /// Upstream C: silk/PLC.c:silk_PLC_glue_frames
-    pub(crate) fn glue_frames(&mut self, frame: &mut [i16], length: i32) {
-        let mut _i: i32;
-        let mut energy_shift: i32 = 0;
-        let mut energy: i32 = 0;
+    pub(crate) fn glue_frames(&mut self, frame: &mut [i16]) {
         let ps_plc = &mut self.plc;
         if self.loss_cnt != 0 {
-            sum_sqr_shift(
-                &mut ps_plc.conc_energy,
-                &mut ps_plc.conc_energy_shift,
-                &frame[..length as usize],
-            );
-            ps_plc.last_frame_lost = 1;
+            let concealed = sum_sqr_shift(frame);
+            ps_plc.conc_energy = concealed.energy;
+            ps_plc.conc_energy_shift = concealed.shift;
+            ps_plc.last_frame_lost = true;
         } else {
-            if ps_plc.last_frame_lost != 0 {
-                sum_sqr_shift(&mut energy, &mut energy_shift, &frame[..length as usize]);
-                if energy_shift > ps_plc.conc_energy_shift {
-                    ps_plc.conc_energy >>= energy_shift - ps_plc.conc_energy_shift;
-                } else if energy_shift < ps_plc.conc_energy_shift {
-                    energy >>= ps_plc.conc_energy_shift - energy_shift;
+            if ps_plc.last_frame_lost {
+                let ShiftedEnergy { mut energy, shift } = sum_sqr_shift(frame);
+                if shift > ps_plc.conc_energy_shift {
+                    ps_plc.conc_energy >>= shift - ps_plc.conc_energy_shift;
+                } else if shift < ps_plc.conc_energy_shift {
+                    energy >>= ps_plc.conc_energy_shift - shift;
                 }
                 if energy > ps_plc.conc_energy {
                     let mut gain_q16: i32;
@@ -474,32 +464,26 @@ impl DecoderState {
                     energy >>= (24 - lz).max(0);
                     let frac_q24 = ps_plc.conc_energy / (if energy > 1 { energy } else { 1 });
                     gain_q16 = sqrt_approx(frac_q24) << 4;
-                    slope_q16 = (((1) << 16) - gain_q16) / length;
+                    slope_q16 = (((1) << 16) - gain_q16) / frame.len() as i32;
+                    // A slope 4 times as steep keeps onsets after DTX.
                     slope_q16 <<= 2;
-                    // When deep-plc is compiled in, skip the energy fade-in for 16 kHz
-                    // SILK frames — the DNN PLC handles it. Matches upstream c behavior:
-                    //   #ifdef ENABLE_DEEP_PLC
-                    //   if ( psDec->sPLC.fs_kHz != 16 )
-                    //   #endif
+                    // Deep PLC builds never fade in frames at 16 kHz, even without a model.
                     #[cfg(feature = "deep-plc")]
                     let do_fade = ps_plc.fs_khz != 16;
                     #[cfg(not(feature = "deep-plc"))]
                     let do_fade = true;
                     if do_fade {
-                        _i = 0;
-                        while _i < length {
-                            frame[_i as usize] =
-                                smulwb(gain_q16, i32::from(frame[_i as usize])) as i16;
+                        for sample in frame {
+                            *sample = smulwb(gain_q16, i32::from(*sample)) as i16;
                             gain_q16 += slope_q16;
                             if gain_q16 > (1) << 16 {
                                 break;
                             }
-                            _i += 1;
                         }
                     }
                 }
             }
-            ps_plc.last_frame_lost = 0;
+            ps_plc.last_frame_lost = false;
         };
     }
 }
@@ -507,15 +491,11 @@ impl DecoderState {
 /// Upstream C: silk/PLC.c:silk_PLC_energy
 #[inline]
 fn plc_energy(
-    energy1: &mut i32,
-    shift1: &mut i32,
-    energy2: &mut i32,
-    shift2: &mut i32,
     exc_q14: &[i32],
     prev_gain_q10: &[i32; 2],
     subfr_length: usize,
     nb_subfr: usize,
-) {
+) -> [ShiftedEnergy; 2] {
     // Max: 2 * subfr_length(80) = 160
     let mut exc_buf = [0i16; 2 * MAX_SUB_FRAME_LENGTH];
     for k in 0..2 {
@@ -526,6 +506,8 @@ fn plc_energy(
                 val.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }
     }
-    sum_sqr_shift(energy1, shift1, &exc_buf[..subfr_length]);
-    sum_sqr_shift(energy2, shift2, &exc_buf[subfr_length..2 * subfr_length]);
+    [
+        sum_sqr_shift(&exc_buf[..subfr_length]),
+        sum_sqr_shift(&exc_buf[subfr_length..2 * subfr_length]),
+    ]
 }

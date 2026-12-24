@@ -676,7 +676,7 @@ pub fn remove_doubling(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{arch::opus_select_arch, test_rng::TestRng};
+    use crate::{arch::select_arch, test_rng::TestRng};
 
     fn gen_f32(len: usize, seed: u32) -> Vec<f32> {
         let mut v = Vec::with_capacity(len);
@@ -708,7 +708,7 @@ mod tests {
 
     #[test]
     fn test_celt_inner_prod_close_to_scalar() {
-        let arch = opus_select_arch();
+        let arch = select_arch();
         for &n in &[0, 1, 3, 4, 7, 8, 15, 16, 63, 64, 100, 240, 480, 960] {
             let x = gen_f32(n, 42);
             let y = gen_f32(n, 123);
@@ -720,7 +720,7 @@ mod tests {
 
     #[test]
     fn test_dual_inner_prod_close_to_scalar() {
-        let arch = opus_select_arch();
+        let arch = select_arch();
         for &n in &[0, 1, 3, 4, 7, 8, 15, 16, 63, 64, 100, 240, 480, 960] {
             let x = gen_f32(n, 42);
             let y01 = gen_f32(n, 123);
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn grouped_inner_products_equal_single_ones() {
-        for arch in [Arch::Scalar, opus_select_arch()] {
+        for arch in [Arch::Scalar, select_arch()] {
             for n in [0, 1, 3, 4, 7, 8, 15, 63, 240, 961] {
                 let x = gen_f32(n, 42);
                 let y = gen_f32(n + 4, 123);
@@ -747,7 +747,7 @@ mod tests {
 
     #[test]
     fn test_xcorr_kernel_close_to_scalar() {
-        let arch = opus_select_arch();
+        let arch = select_arch();
         for &n in &[3, 4, 7, 8, 15, 16, 63, 64, 100, 240, 480, 960] {
             let x = gen_f32(n, 42);
             let y = gen_f32(n + 3, 123);
@@ -770,7 +770,7 @@ mod tests {
 
     #[test]
     fn test_celt_pitch_xcorr_close_to_scalar() {
-        let arch = opus_select_arch();
+        let arch = select_arch();
         for &(len, max_pitch) in &[(64, 16), (240, 60), (480, 120), (960, 240)] {
             let x = gen_f32(len, 42);
             let y = gen_f32(len + max_pitch, 123);
@@ -793,7 +793,7 @@ mod tests {
 
     #[test]
     fn test_pitch_downsample_supports_factor4() {
-        let arch = opus_select_arch();
+        let arch = select_arch();
         let len = 128usize;
         let factor = 4usize;
         let x0 = gen_f32(len * factor, 7);

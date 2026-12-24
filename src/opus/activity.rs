@@ -5,9 +5,13 @@
 use crate::{
     arch::Arch,
     celt::{math::maxabs16, pitch::inner_prod},
-    silk::constants::{MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX},
+    silk::{
+        constants::{MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX},
+        vad::OpusActivity,
+    },
 };
 
+/// Upstream C: src/opus_encoder.c:PSEUDO_SNR_THRESHOLD
 pub(crate) const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
 
 /// Upstream C: src/analysis.c:is_digital_silence
@@ -33,26 +37,27 @@ pub(crate) fn compute_frame_energy(pcm: &[f32], frame_size: i32, channels: i32, 
 
 /// Upstream C: src/opus_encoder.c:decide_dtx_mode
 pub(crate) fn decide_dtx_mode(
-    activity: i32,
+    activity: OpusActivity,
     nb_no_activity_ms_q1: &mut i32,
     frame_size_ms_q1: i32,
     in_dtx: &mut bool,
 ) -> i32 {
     let mut dtx_drop = 0;
-    if activity == 0 {
+    if activity == OpusActivity::Inactive {
         *nb_no_activity_ms_q1 += frame_size_ms_q1;
-        if *nb_no_activity_ms_q1 > NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2 {
-            if *nb_no_activity_ms_q1 <= (NB_SPEECH_FRAMES_BEFORE_DTX + MAX_CONSECUTIVE_DTX) * 20 * 2
+        if *nb_no_activity_ms_q1 > (NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2) as i32 {
+            if *nb_no_activity_ms_q1
+                <= ((NB_SPEECH_FRAMES_BEFORE_DTX + MAX_CONSECUTIVE_DTX) * 20 * 2) as i32
             {
                 dtx_drop = 1;
             } else {
-                *nb_no_activity_ms_q1 = NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2;
+                *nb_no_activity_ms_q1 = (NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2) as i32;
             }
         }
     } else {
         *nb_no_activity_ms_q1 = 0;
     }
     // `in_dtx` is also set on frames sent during DTX, since the next inactive frame would be dropped.
-    *in_dtx = *nb_no_activity_ms_q1 >= NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2;
+    *in_dtx = *nb_no_activity_ms_q1 >= (NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2) as i32;
     dtx_drop
 }

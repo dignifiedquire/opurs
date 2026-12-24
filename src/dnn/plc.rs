@@ -15,7 +15,7 @@ use crate::{
     dnn::{
         fargan::{FARGAN_CONT_SAMPLES, FarganState},
         features::{FeatureExtractor, NB_TOTAL_FEATURES},
-        layers::{ACTIVATION_LINEAR, ACTIVATION_TANH, LinearLayer, compute_gru},
+        layers::{Activation, LinearLayer, compute_gru},
         spectrum::{FRAME_SIZE, NB_BANDS, NB_FEATURES, burg_cepstral_analysis},
         weights::WeightArray,
     },
@@ -184,12 +184,12 @@ pub struct PlcState {
     pub predict_pos: usize,
     #[debug(skip)]
     pub pcm: Vec<f32>,
-    pub blend: i32,
+    pub blend: bool,
     #[debug(skip)]
     pub features: Vec<f32>,
     #[debug(skip)]
     pub cont_features: Vec<f32>,
-    pub loss_count: i32,
+    pub loss_count: u32,
     plc_net: PlcModelState,
     plc_bak: [PlcModelState; 2],
 }
@@ -210,7 +210,7 @@ impl PlcState {
             analysis_pos: PLC_BUF_SIZE,
             predict_pos: PLC_BUF_SIZE,
             pcm: vec![0.0; PLC_BUF_SIZE],
-            blend: 0,
+            blend: false,
             features: vec![0.0; NB_TOTAL_FEATURES],
             cont_features: vec![0.0; CONT_VECTORS * NB_FEATURES],
             loss_count: 0,
@@ -233,7 +233,7 @@ impl PlcState {
         self.analysis_pos = PLC_BUF_SIZE;
         self.predict_pos = PLC_BUF_SIZE;
         self.pcm.fill(0.0);
-        self.blend = 0;
+        self.blend = false;
         self.features.fill(0.0);
         self.cont_features.fill(0.0);
         self.loss_count = 0;
@@ -320,7 +320,7 @@ impl PlcState {
         let mut tmp = [0.0f32; PLC_DENSE_IN_OUT_SIZE];
         self.model
             .plc_dense_in
-            .compute_dense(&mut tmp, input, ACTIVATION_TANH, arch);
+            .compute_dense(&mut tmp, input, Activation::Tanh, arch);
         compute_gru(
             &self.model.plc_gru1_input,
             &self.model.plc_gru1_recurrent,
@@ -338,7 +338,7 @@ impl PlcState {
         self.model.plc_dense_out.compute_dense(
             out,
             &self.plc_net.gru2_state,
-            ACTIVATION_LINEAR,
+            Activation::Linear,
             arch,
         );
     }
@@ -390,7 +390,7 @@ impl PlcState {
             *dst = f32::from(src) / 32768.0;
         }
         self.loss_count = 0;
-        self.blend = 0;
+        self.blend = false;
     }
 
     /// Conceal a lost frame using neural PLC.
@@ -399,7 +399,7 @@ impl PlcState {
     pub fn conceal(&mut self, pcm: &mut [i16], arch: Arch) {
         debug_assert!(self.loaded);
 
-        if self.blend == 0 {
+        if !self.blend {
             let mut count = 0;
             self.plc_net = self.plc_bak[0].clone();
 
@@ -429,7 +429,8 @@ impl PlcState {
                 count += 1;
             }
 
-            // Two prediction steps
+            // The history of the vocoder needs two feature vectors past the received audio. The
+            // lost frame gets a third one below.
             self.plc_bak[0] = self.plc_bak[1].clone();
             self.plc_bak[1] = self.plc_net.clone();
             let mut feat_tmp = [0.0f32; NB_FEATURES];
@@ -486,7 +487,7 @@ impl PlcState {
         {
             *dst = f32::from(src) / 32768.0;
         }
-        self.blend = 1;
+        self.blend = true;
     }
 }
 

@@ -259,7 +259,7 @@ impl FeatureExtractor {
 
         let pitch = (0.5
             + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(self.dnn_pitch) + 1.5) * 60.0)))
-        .floor() as i32;
+        .floor() as usize;
 
         // Frame correlation
         let xx = inner_prod(
@@ -268,16 +268,15 @@ impl FeatureExtractor {
             FRAME_SIZE,
             arch,
         );
-        let pitch_u = pitch as usize;
         let yy = inner_prod(
-            &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
-            &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
+            &self.lp_buf[PITCH_MAX_PERIOD - pitch..],
+            &self.lp_buf[PITCH_MAX_PERIOD - pitch..],
             FRAME_SIZE,
             arch,
         );
         let xy = inner_prod(
             &self.lp_buf[PITCH_MAX_PERIOD..],
-            &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
+            &self.lp_buf[PITCH_MAX_PERIOD - pitch..],
             FRAME_SIZE,
             arch,
         );
@@ -290,7 +289,9 @@ impl FeatureExtractor {
         self.features[NB_BANDS + 1] = frame_corr - 0.5;
     }
 
-    /// Compute features from float PCM.
+    /// Computes the [`NB_TOTAL_FEATURES`] features of a 10 ms frame.
+    ///
+    /// `pcm` is sampled at 16 kHz and has the range of `i16`.
     ///
     /// Upstream C: dnn/lpcnet_enc.c:lpcnet_compute_single_frame_features_float
     pub(crate) fn extract(&mut self, pcm: &[f32], features: &mut [f32], arch: Arch) {
@@ -330,6 +331,8 @@ fn biquad(y: &mut [f32], mem: &mut [f32; 2], x: &[f32], b: &[f32; 2], a: &[f32; 
         let xi = x[i];
         let yi = x[i] + mem0;
         let mem00 = mem0;
+        // Both updates expand `yi` to shorten the dependency chain. The 1e-30 is inaudible, but
+        // without it the output for silence changes.
         mem0 = (b[0] - a[0]) * xi + mem1 - a[0] * mem0;
         mem1 = (b[1] - a[1]) * xi + 1e-30 - a[1] * mem00;
         y[i] = yi;

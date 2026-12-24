@@ -13,7 +13,7 @@ use crate::celt::plc::PLC_UPDATE_SAMPLES;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
 use crate::{
-    arch::{Arch, opus_select_arch},
+    arch::{Arch, select_arch},
     celt::{
         allocation::{TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{BAND_SCRATCH_LEN, quant_all_bands},
@@ -201,7 +201,7 @@ impl Decoder {
             signalling: 1,
             disable_inv: i32::from(channels == 1),
             complexity: 0,
-            arch: opus_select_arch(),
+            arch: select_arch(),
 
             rng: 0,
             error: 0,
@@ -504,7 +504,7 @@ impl Decoder {
         // Upstream clears `blend` here so the Opus layer knows concealment has ended.
         #[cfg(feature = "deep-plc")]
         if let Some(lpcnet) = lpcnet {
-            lpcnet.blend = 0;
+            lpcnet.blend = false;
         }
         if self.loss_duration == 0 {
             self.skip_plc = 0;

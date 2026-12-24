@@ -5,8 +5,8 @@ mod test_common;
 
 use libopus_sys as _;
 use opurs::internals::{
-    Arch, comb_filter_const, comb_filter_const_inplace, dual_inner_prod, inner_prod,
-    opus_select_arch, pitch_xcorr, pvq_search, xcorr_kernel,
+    Arch, comb_filter_const, comb_filter_const_inplace, dual_inner_prod, inner_prod, pitch_xcorr,
+    pvq_search, select_arch, xcorr_kernel,
 };
 use rand_core::Rng;
 use test_common::TestRng;
@@ -56,7 +56,7 @@ fn draw_signal(rng: &mut TestRng, len: usize) -> Vec<f32> {
 fn setup_tiers() -> Vec<(Arch, usize)> {
     // SAFETY: opus_select_arch takes no arguments and only reads CPUID.
     let c_level = unsafe { c_opus_select_arch() };
-    let detected = opus_select_arch();
+    let detected = select_arch();
     assert_eq!(detected.level(), c_level);
     (0..=c_level)
         .map(|level| (detected.capped(level), level as usize))

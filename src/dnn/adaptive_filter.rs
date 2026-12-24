@@ -87,8 +87,8 @@ impl AdaConvState {
         let mut gain_buffer = [0.0f32; ADACONV_MAX_OUTPUT_CHANNELS];
 
         // Calculate new kernel and gain
-        kernel_layer.compute_dense(&mut kernel_buffer, features, ACTIVATION_LINEAR, arch);
-        gain_layer.compute_dense(&mut gain_buffer, features, ACTIVATION_TANH, arch);
+        kernel_layer.compute_dense(&mut kernel_buffer, features, Activation::Linear, arch);
+        gain_layer.compute_dense(&mut gain_buffer, features, Activation::Tanh, arch);
         transform_gains(&mut gain_buffer, out_channels, filter_gain_a, filter_gain_b);
         scale_kernel(
             &mut kernel_buffer,
@@ -162,7 +162,7 @@ pub struct AdaCombState {
     #[debug(skip)]
     pub last_kernel: [f32; ADACOMB_MAX_KERNEL_SIZE],
     pub last_global_gain: f32,
-    pub last_pitch_lag: i32,
+    pub last_pitch_lag: usize,
 }
 
 impl AdaCombState {
@@ -185,7 +185,7 @@ impl AdaCombState {
         kernel_layer: &LinearLayer,
         gain_layer: &LinearLayer,
         global_gain_layer: &LinearLayer,
-        pitch_lag: i32,
+        pitch_lag: usize,
         _feature_dim: usize,
         frame_size: usize,
         overlap_size: usize,
@@ -210,14 +210,14 @@ impl AdaCombState {
         let p_offset = kernel_size + ADACOMB_MAX_LAG; // p_input = input_buffer + p_offset
 
         // Calculate new kernel and gain
-        kernel_layer.compute_dense(&mut kernel_buffer, features, ACTIVATION_LINEAR, arch);
+        kernel_layer.compute_dense(&mut kernel_buffer, features, Activation::Linear, arch);
         let mut gain = 0.0f32;
-        gain_layer.compute_dense(slice::from_mut(&mut gain), features, ACTIVATION_RELU, arch);
+        gain_layer.compute_dense(slice::from_mut(&mut gain), features, Activation::Relu, arch);
         let mut global_gain = 0.0f32;
         global_gain_layer.compute_dense(
             slice::from_mut(&mut global_gain),
             features,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -232,7 +232,7 @@ impl AdaCombState {
         last_kernel[..kernel_size].copy_from_slice(&self.last_kernel[..kernel_size]);
 
         // Xcorr with last kernel (for overlap)
-        let last_lag = self.last_pitch_lag as usize;
+        let last_lag = self.last_pitch_lag;
         let xcorr_start_last = p_offset - left_padding - last_lag;
         pitch_xcorr(
             &last_kernel[..ADACOMB_MAX_KERNEL_SIZE],
@@ -243,7 +243,7 @@ impl AdaCombState {
         );
 
         // Xcorr with new kernel (full frame)
-        let xcorr_start = p_offset - left_padding - pitch_lag as usize;
+        let xcorr_start = p_offset - left_padding - pitch_lag;
         pitch_xcorr(
             &kernel[..ADACOMB_MAX_KERNEL_SIZE],
             &input_buffer[xcorr_start..],
@@ -359,7 +359,7 @@ impl AdaShapeState {
             &mut self.conv_alpha1f_state,
             &in_buffer,
             feature_dim,
-            ACTIVATION_LINEAR,
+            Activation::Linear,
             arch,
         );
         alpha1t.compute_conv1d(
@@ -367,7 +367,7 @@ impl AdaShapeState {
             &mut self.conv_alpha1t_state,
             &in_buffer[feature_dim..],
             tenv_size + 1,
-            ACTIVATION_LINEAR,
+            Activation::Linear,
             arch,
         );
 
@@ -386,7 +386,7 @@ impl AdaShapeState {
             &mut self.conv_alpha2_state,
             &in_buffer,
             hidden_dim,
-            ACTIVATION_LINEAR,
+            Activation::Linear,
             arch,
         );
 
@@ -403,7 +403,7 @@ impl AdaShapeState {
         self.interpolate_state[0] = tmp_buffer[hidden_dim - 1];
 
         // Shape signal
-        compute_activation(&mut out_buffer[..frame_size], ACTIVATION_EXP, arch);
+        compute_activation(&mut out_buffer[..frame_size], Activation::Exp, arch);
         for i in 0..frame_size {
             x[i] *= out_buffer[i];
         }

@@ -124,8 +124,11 @@ fn exp8_approx(x: __m256) -> __m256 {
     _mm256_castsi256_ps(_mm256_add_epi32(i, _mm256_castps_si256(y)))
 }
 
-/// AVX2 fast tanh approximation using Padé rational function.
-/// Port of `vec_avx.h:tanh8_approx`.
+/// Approximates tanh to within 5e-4.
+///
+/// The rational function is accurate to 7e-5, and `_mm256_rcp_ps` adds the rest.
+///
+/// Upstream C: dnn/vec_avx.h:tanh8_approx
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn tanh8_approx(x: __m256) -> __m256 {
@@ -147,8 +150,12 @@ fn tanh8_approx(x: __m256) -> __m256 {
     _mm256_max_ps(min_out, _mm256_min_ps(max_out, num))
 }
 
-/// AVX2 fast sigmoid approximation using Padé rational function.
-/// Port of `vec_avx.h:sigmoid8_approx`.
+/// Approximates the sigmoid function to within 3e-4.
+///
+/// The coefficients are those of [`tanh8_approx`], scaled for
+/// `0.5 + 0.5 * tanh(x / 2)`.
+///
+/// Upstream C: dnn/vec_avx.h:sigmoid8_approx
 #[target_feature(enable = "avx2", enable = "fma")]
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
 fn sigmoid8_approx(x: __m256) -> __m256 {

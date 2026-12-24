@@ -7,10 +7,9 @@ use crate::{
     silk::{
         constants::{
             HARM_SHAPE_FIR_TAPS, LTP_ORDER, MAX_LPC_ORDER, MAX_SHAPE_LPC_ORDER, NSQ_LPC_BUF_LENGTH,
-            TYPE_VOICED,
         },
         fixed_point::{div32_varq, inverse32_varq, rand, smlawb, smlawt, smulbb, smulwb, smulww},
-        indices::{QUANTIZATION_OFFSETS_Q10, SideInfoIndices},
+        indices::{SideInfoIndices, SignalType},
         lpc::lpc_analysis_filter,
     },
 };
@@ -24,9 +23,9 @@ pub struct NsqConfig {
     pub frame_length: usize,
     pub subfr_length: usize,
     pub ltp_mem_length: usize,
-    pub predict_lpc_order: i32,
-    pub shaping_lpc_order: i32,
-    pub n_states_delayed_decision: i32,
+    pub predict_lpc_order: usize,
+    pub shaping_lpc_order: usize,
+    pub n_states_delayed_decision: usize,
     pub warping_q16: i32,
     pub arch: Arch,
 }
@@ -35,6 +34,7 @@ pub struct NsqConfig {
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub struct NsqState {
+    /// The `ltp_mem_length` last samples, followed by the quantized output of the frame.
     #[debug(skip)]
     pub xq: [i16; 640],
     #[debug(skip)]
@@ -45,15 +45,22 @@ pub struct NsqState {
     pub s_ar2_q14: [i32; 24],
     pub s_lf_ar_shp_q14: i32,
     pub s_diff_shp_q14: i32,
-    pub lag_prev: i32,
-    pub s_ltp_buf_idx: i32,
-    pub s_ltp_shp_buf_idx: i32,
+    pub lag_prev: usize,
+    pub s_ltp_buf_idx: usize,
+    pub s_ltp_shp_buf_idx: usize,
     pub rand_seed: i32,
     pub prev_gain_q16: i32,
-    pub rewhite_flag: i32,
+    pub rewhite_flag: bool,
 }
 
 impl NsqState {
+    /// Quantizes a frame to `pulses`, and shapes the spectrum of the quantization noise.
+    ///
+    /// `gains_q16` holds the quantization step size of each subframe. `ar_q13`
+    /// holds the short-term shaping coefficients, [`MAX_SHAPE_LPC_ORDER`] per
+    /// subframe, and `harm_shape_gain_q14` the gains of the long-term shaping.
+    /// `lambda_q10` weighs the rate against the distortion.
+    ///
     /// Upstream C: silk/NSQ.c:silk_NSQ_c
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     #[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
@@ -70,22 +77,19 @@ impl NsqState {
         tilt_q14: &[i32],
         lf_shp_q14: &[i32],
         gains_q16: &[i32],
-        pitch_l: &[i32],
+        pitch_l: &[usize],
         lambda_q10: i32,
         ltp_scale_q14: i32,
     ) {
-        let mut lag: i32;
-        let mut start_idx: i32;
+        let mut lag: usize;
+        let mut start_idx: usize;
         let mut harm_shape_fir_packed_q14: i32;
 
         self.rand_seed = i32::from(ps_indices.seed);
         lag = self.lag_prev;
-        let offset_q10 = i32::from(
-            QUANTIZATION_OFFSETS_Q10[(i32::from(ps_indices.signal_type) >> 1) as usize]
-                [ps_indices.quant_offset_type as usize],
-        );
+        let offset_q10 = ps_indices.quant_offset_q10();
 
-        let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsf_interp_coef_q2) == 4 {
+        let lsf_interpolation_flag: usize = if i32::from(ps_indices.nlsf_interp_coef_q2) == 4 {
             0
         } else {
             1
@@ -104,41 +108,36 @@ impl NsqState {
         debug_assert!(subfr_len <= MAX_SUBFR);
         let mut x_sc_q10 = [0i32; MAX_SUBFR];
 
-        self.s_ltp_shp_buf_idx = ltp_mem_len as i32;
-        self.s_ltp_buf_idx = ltp_mem_len as i32;
+        self.s_ltp_shp_buf_idx = ltp_mem_len;
+        self.s_ltp_buf_idx = ltp_mem_len;
         let mut pxq_off: usize = ltp_mem_len;
         let mut x16_off: usize = 0;
         let mut pulses_off: usize = 0;
 
-        for k in 0..ps_enc_c.nb_subfr as i32 {
-            let a_q12_off =
-                (((k >> 1) | (1 - lsf_interpolation_flag)) * MAX_LPC_ORDER as i32) as usize;
-            let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order as usize];
-            let b_q14_off = (k * LTP_ORDER as i32) as usize;
+        for k in 0..ps_enc_c.nb_subfr {
+            let a_q12_off = ((k >> 1) | (1 - lsf_interpolation_flag)) * MAX_LPC_ORDER;
+            let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order];
+            let b_q14_off = k * LTP_ORDER;
             let b_q14 = &ltp_coef_q14[b_q14_off..b_q14_off + LTP_ORDER];
-            let ar_shp_off = (k * MAX_SHAPE_LPC_ORDER) as usize;
-            let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order as usize];
+            let ar_shp_off = k * MAX_SHAPE_LPC_ORDER;
+            let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order];
 
-            harm_shape_fir_packed_q14 = harm_shape_gain_q14[k as usize] >> 2;
-            harm_shape_fir_packed_q14 |= (harm_shape_gain_q14[k as usize] >> 1) << 16;
+            harm_shape_fir_packed_q14 = harm_shape_gain_q14[k] >> 2;
+            harm_shape_fir_packed_q14 |= (harm_shape_gain_q14[k] >> 1) << 16;
 
-            self.rewhite_flag = 0;
-            if i32::from(ps_indices.signal_type) == TYPE_VOICED {
-                lag = pitch_l[k as usize];
+            self.rewhite_flag = false;
+            if ps_indices.signal_type == SignalType::Voiced {
+                lag = pitch_l[k];
                 if k & (3 - (lsf_interpolation_flag << 1)) == 0 {
-                    start_idx = ltp_mem_len as i32
-                        - lag
-                        - ps_enc_c.predict_lpc_order
-                        - LTP_ORDER as i32 / 2;
+                    start_idx = ltp_mem_len - lag - ps_enc_c.predict_lpc_order - LTP_ORDER / 2;
                     debug_assert!(start_idx > 0);
                     lpc_analysis_filter(
-                        &mut s_ltp[start_idx as usize..ltp_mem_len],
-                        &self.xq[(start_idx + k * subfr_len as i32) as usize..]
-                            [..(ltp_mem_len - start_idx as usize)],
+                        &mut s_ltp[start_idx..ltp_mem_len],
+                        &self.xq[(start_idx + k * subfr_len)..][..(ltp_mem_len - start_idx)],
                         a_q12,
                     );
-                    self.rewhite_flag = 1;
-                    self.s_ltp_buf_idx = ltp_mem_len as i32;
+                    self.rewhite_flag = true;
+                    self.s_ltp_buf_idx = ltp_mem_len;
                 }
             }
             self.scale_states(
@@ -151,10 +150,10 @@ impl NsqState {
                 ltp_scale_q14,
                 gains_q16,
                 pitch_l,
-                i32::from(ps_indices.signal_type),
+                ps_indices.signal_type,
             );
             self.quantize_subframe(
-                i32::from(ps_indices.signal_type),
+                ps_indices.signal_type,
                 &x_sc_q10,
                 &mut pulses[pulses_off..pulses_off + subfr_len],
                 pxq_off,
@@ -164,12 +163,12 @@ impl NsqState {
                 ar_shp_q13,
                 lag,
                 harm_shape_fir_packed_q14,
-                tilt_q14[k as usize],
-                lf_shp_q14[k as usize],
-                gains_q16[k as usize],
+                tilt_q14[k],
+                lf_shp_q14[k],
+                gains_q16[k],
                 lambda_q10,
                 offset_q10,
-                subfr_len as i32,
+                subfr_len,
                 ps_enc_c.shaping_lpc_order,
                 ps_enc_c.predict_lpc_order,
                 ps_enc_c.arch,
@@ -184,15 +183,14 @@ impl NsqState {
             .copy_within(frame_len..frame_len + ltp_mem_len, 0);
     }
 
+    /// Quantizes a subframe, and writes the output to `self.xq` from `xq_off` on.
     ///
-    /// Core noise-shape quantizer inner loop. Processes one subframe of samples.
-    /// `xq_off` is the offset into `nsq.xq` where output samples are written.
     /// Upstream C: silk/NSQ.c:silk_noise_shape_quantizer
     #[inline]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quantize_subframe(
         &mut self,
-        signal_type: i32,
+        signal_type: SignalType,
         x_sc_q10: &[i32],
         pulses: &mut [i8],
         xq_off: usize,
@@ -200,16 +198,16 @@ impl NsqState {
         a_q12: &[i16],
         b_q14: &[i16],
         ar_shp_q13: &[i16],
-        lag: i32,
+        lag: usize,
         harm_shape_fir_packed_q14: i32,
         tilt_q14: i32,
         lf_shp_q14: i32,
         gain_q16: i32,
         lambda_q10: i32,
         offset_q10: i32,
-        length: i32,
-        shaping_lpc_order: i32,
-        predict_lpc_order: i32,
+        length: usize,
+        shaping_lpc_order: usize,
+        predict_lpc_order: usize,
         _arch: Arch,
     ) {
         let mut ltp_pred_q13: i32;
@@ -232,20 +230,13 @@ impl NsqState {
         let mut s_lf_ar_shp_q14: i32;
 
         let gain_q10: i32 = gain_q16 >> 6;
-        let length = length as usize;
 
-        // shp_lag_ptr starts at s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS/2
-        // and advances by 1 each iteration
-        let mut shp_lag_idx = (self.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
+        // The taps of both long-term filters are centered `lag` samples back.
+        let mut shp_lag_idx = self.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2;
 
-        // pred_lag_ptr starts at s_ltp_buf_idx - lag + LTP_ORDER/2
-        // and advances by 1 each iteration
-        let mut pred_lag_idx = (self.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2) as usize;
+        let pred_lag_base = self.s_ltp_buf_idx - lag - LTP_ORDER / 2;
 
-        // psLPC_Q14 starts at s_lpc_q14[NSQ_LPC_BUF_LENGTH - 1] and advances.
-        // In the original c code, psLPC_Q14 points into the middle of s_lpc_q14
-        // and is indexed backwards for prediction and forward for writing.
-        // We use an index `lpc_idx` that tracks the "current" position.
+        // This is the position of the newest sample in `s_lpc_q14`.
         let mut lpc_idx: usize = NSQ_LPC_BUF_LENGTH - 1;
 
         // Pre-slice to hoist bounds checks out of the hot loop.
@@ -264,30 +255,15 @@ impl NsqState {
             );
 
             // LTP prediction
-            if signal_type == TYPE_VOICED {
+            if signal_type == SignalType::Voiced {
+                let window = &s_ltp_q15[pred_lag_base + _i..][..LTP_ORDER];
+                // This offsets the bias of five `smlawb` calls, because each one rounds down.
                 ltp_pred_q13 = 2;
-                ltp_pred_q13 = smlawb(ltp_pred_q13, s_ltp_q15[pred_lag_idx], i32::from(b_q14[0]));
-                ltp_pred_q13 = smlawb(
-                    ltp_pred_q13,
-                    s_ltp_q15[pred_lag_idx - 1],
-                    i32::from(b_q14[1]),
-                );
-                ltp_pred_q13 = smlawb(
-                    ltp_pred_q13,
-                    s_ltp_q15[pred_lag_idx - 2],
-                    i32::from(b_q14[2]),
-                );
-                ltp_pred_q13 = smlawb(
-                    ltp_pred_q13,
-                    s_ltp_q15[pred_lag_idx - 3],
-                    i32::from(b_q14[3]),
-                );
-                ltp_pred_q13 = smlawb(
-                    ltp_pred_q13,
-                    s_ltp_q15[pred_lag_idx - 4],
-                    i32::from(b_q14[4]),
-                );
-                pred_lag_idx += 1;
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[4], i32::from(b_q14[0]));
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[3], i32::from(b_q14[1]));
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[2], i32::from(b_q14[2]));
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[1], i32::from(b_q14[3]));
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[0], i32::from(b_q14[4]));
             } else {
                 ltp_pred_q13 = 0;
             }
@@ -304,14 +280,12 @@ impl NsqState {
 
             n_ar_q12 = smlawb(n_ar_q12, self.s_lf_ar_shp_q14, tilt_q14);
 
-            n_lf_q12 = smulwb(
-                self.s_ltp_shp_q14[(self.s_ltp_shp_buf_idx - 1) as usize],
-                lf_shp_q14,
-            );
+            n_lf_q12 = smulwb(self.s_ltp_shp_q14[self.s_ltp_shp_buf_idx - 1], lf_shp_q14);
             n_lf_q12 = smlawt(n_lf_q12, self.s_lf_ar_shp_q14, lf_shp_q14);
 
-            debug_assert!(lag > 0 || signal_type != 2);
+            debug_assert!(lag > 0 || signal_type != SignalType::Voiced);
 
+            // `tmp1` is in Q12, or in Q13 with the long-term terms. The rounding shift gives Q10.
             tmp1 = (lpc_pred_q10 << 2).wrapping_sub(n_ar_q12);
             tmp1 = tmp1.wrapping_sub(n_lf_q12);
             if lag > 0 {
@@ -325,7 +299,7 @@ impl NsqState {
                     self.s_ltp_shp_q14[shp_lag_idx - 1],
                     harm_shape_fir_packed_q14,
                 );
-                n_ltp_q13 <<= 1;
+                n_ltp_q13 <<= 1; // Q12 -> Q13
                 shp_lag_idx += 1;
                 tmp2 = ltp_pred_q13 - n_ltp_q13;
                 tmp1 = tmp2.wrapping_add(tmp1 << 1);
@@ -352,6 +326,8 @@ impl NsqState {
             q1_q10 = r_q10 - offset_q10;
             q1_q0 = q1_q10 >> 10;
             if lambda_q10 > 2048 {
+                // The rate moves the best level towards zero by half of lambda. This is more than a
+                // pulse here, so without the offset the two candidates below could miss it.
                 let rdo_offset: i32 = lambda_q10 / 2 - 512;
                 if q1_q10 > rdo_offset {
                     q1_q0 = (q1_q10 - rdo_offset) >> 10;
@@ -438,9 +414,9 @@ impl NsqState {
             s_lf_ar_shp_q14 = self.s_diff_shp_q14.wrapping_sub(n_ar_q12 << 2);
             self.s_lf_ar_shp_q14 = s_lf_ar_shp_q14;
 
-            self.s_ltp_shp_q14[self.s_ltp_shp_buf_idx as usize] =
+            self.s_ltp_shp_q14[self.s_ltp_shp_buf_idx] =
                 s_lf_ar_shp_q14.wrapping_sub(n_lf_q12 << 2);
-            s_ltp_q15[self.s_ltp_buf_idx as usize] = lpc_exc_q14 << 1;
+            s_ltp_q15[self.s_ltp_buf_idx] = lpc_exc_q14 << 1;
             self.s_ltp_shp_buf_idx += 1;
             self.s_ltp_buf_idx += 1;
 
@@ -452,6 +428,11 @@ impl NsqState {
             .copy_within(length..length + NSQ_LPC_BUF_LENGTH, 0);
     }
 
+    /// Divides the input by the gain, and adapts the states to a changed gain.
+    ///
+    /// After a rewhitening, `s_ltp` holds the LTP state without a gain, and
+    /// `s_ltp_q15` receives it in the scale of the input.
+    ///
     /// Upstream C: silk/NSQ.c:silk_nsq_scale_states
     #[inline]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -462,16 +443,16 @@ impl NsqState {
         x_sc_q10: &mut [i32],
         s_ltp: &[i16],
         s_ltp_q15: &mut [i32],
-        subfr: i32,
+        subfr: usize,
         ltp_scale_q14: i32,
         gains_q16: &[i32],
-        pitch_l: &[i32],
-        signal_type: i32,
+        pitch_l: &[usize],
+        signal_type: SignalType,
     ) {
-        let lag = pitch_l[subfr as usize];
+        let lag = pitch_l[subfr];
         let mut inv_gain_q31 = inverse32_varq(
-            if gains_q16[subfr as usize] > 1 {
-                gains_q16[subfr as usize]
+            if gains_q16[subfr] > 1 {
+                gains_q16[subfr]
             } else {
                 1
             },
@@ -487,29 +468,29 @@ impl NsqState {
             x_sc_q10[_i] = smulww(i32::from(x16[_i]), inv_gain_q26);
         }
 
-        if self.rewhite_flag != 0 {
+        if self.rewhite_flag {
             if subfr == 0 {
                 inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
             }
-            let start = (self.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
-            let end = self.s_ltp_buf_idx as usize;
+            let start = self.s_ltp_buf_idx - lag - LTP_ORDER / 2;
+            let end = self.s_ltp_buf_idx;
             for _i in start..end {
                 s_ltp_q15[_i] = smulwb(inv_gain_q31, i32::from(s_ltp[_i]));
             }
         }
 
-        if gains_q16[subfr as usize] != self.prev_gain_q16 {
-            let gain_adj_q16 = div32_varq(self.prev_gain_q16, gains_q16[subfr as usize], 16);
+        if gains_q16[subfr] != self.prev_gain_q16 {
+            let gain_adj_q16 = div32_varq(self.prev_gain_q16, gains_q16[subfr], 16);
 
-            let shp_start = (self.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
-            let shp_end = self.s_ltp_shp_buf_idx as usize;
+            let shp_start = self.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length;
+            let shp_end = self.s_ltp_shp_buf_idx;
             for _i in shp_start..shp_end {
                 self.s_ltp_shp_q14[_i] = smulww(gain_adj_q16, self.s_ltp_shp_q14[_i]);
             }
 
-            if signal_type == TYPE_VOICED && self.rewhite_flag == 0 {
-                let start = (self.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
-                let end = self.s_ltp_buf_idx as usize;
+            if signal_type == SignalType::Voiced && !self.rewhite_flag {
+                let start = self.s_ltp_buf_idx - lag - LTP_ORDER / 2;
+                let end = self.s_ltp_buf_idx;
                 for val in s_ltp_q15[start..end].iter_mut() {
                     *val = smulww(gain_adj_q16, *val);
                 }
@@ -521,11 +502,11 @@ impl NsqState {
             for _i in 0..NSQ_LPC_BUF_LENGTH {
                 self.s_lpc_q14[_i] = smulww(gain_adj_q16, self.s_lpc_q14[_i]);
             }
-            for _i in 0..MAX_SHAPE_LPC_ORDER as usize {
+            for _i in 0..MAX_SHAPE_LPC_ORDER {
                 self.s_ar2_q14[_i] = smulww(gain_adj_q16, self.s_ar2_q14[_i]);
             }
 
-            self.prev_gain_q16 = gains_q16[subfr as usize];
+            self.prev_gain_q16 = gains_q16[subfr];
         }
     }
 }
@@ -544,30 +525,29 @@ impl Default for NsqState {
             s_ltp_shp_buf_idx: 0,
             rand_seed: 0,
             prev_gain_q16: 0,
-            rewhite_flag: 0,
+            rewhite_flag: false,
         }
     }
 }
 
+/// Predicts a sample from the last `order` values of `buf32`, the newest one last.
 ///
-/// Short-term prediction using LPC coefficients. `buf32` is indexed as
-/// `buf32[pos], buf32[pos-1], ..., buf32[pos-order+1]` and `coef16` has
-/// `order` entries. Here we take `buf32` as a slice ending at `pos+1`
-/// (_i.e. the element at `buf32[buf32.len()-1]` is `buf32[pos]`).
+/// `order` is 10 or 16. States in Q14 and coefficients in Q12 give Q10.
+///
 /// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction_c
 #[inline(always)]
 #[must_use]
 pub fn noise_shape_quantizer_short_prediction_scalar(
     buf32: &[i32],
     coef16: &[i16],
-    order: i32,
+    order: usize,
 ) -> i32 {
-    // buf32 is indexed backwards from the end: buf32[len-1] = pos, buf32[len-2] = pos-1, etc.
     // Pre-slice to the last 10 elements to hoist bounds checks.
     let b = buf32.len();
     let buf = &buf32[b - 10..];
     let coef = &coef16[..10];
-    let mut out: i32 = order >> 1;
+    // This offsets the bias of `order` calls of `smlawb`, because each one rounds down.
+    let mut out: i32 = order as i32 >> 1;
     out = smlawb(out, buf[9], i32::from(coef[0]));
     out = smlawb(out, buf[8], i32::from(coef[1]));
     out = smlawb(out, buf[7], i32::from(coef[2]));
@@ -591,25 +571,25 @@ pub fn noise_shape_quantizer_short_prediction_scalar(
     out
 }
 
+/// Shifts `data0` into the front of `data1`, and returns the sum weighted with `coef`.
 ///
-/// Noise shape feedback loop. `data0` is the new input value,
-/// `data1` is the shift register (length `order`), `coef` has `order` entries.
-/// Shifts new value into data1 while computing the weighted sum.
+/// `order` is even. States in Q14 and coefficients in Q13 give Q12.
+///
 /// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop_c
 #[inline]
 pub fn nsq_noise_shape_feedback_loop_scalar(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
-    order: i32,
+    order: usize,
 ) -> i32 {
-    let n = order as usize;
+    let n = order;
     let data1 = &mut data1[..n];
     let coef = &coef[..n];
     let mut tmp2 = data0;
     let mut tmp1 = data1[0];
     data1[0] = tmp2;
-    let mut out: i32 = order >> 1;
+    let mut out: i32 = order as i32 >> 1;
     out = smlawb(out, tmp2, i32::from(coef[0]));
     let mut j = 2usize;
     while j < n {
@@ -623,7 +603,7 @@ pub fn nsq_noise_shape_feedback_loop_scalar(
     }
     data1[n - 1] = tmp1;
     out = smlawb(out, tmp1, i32::from(coef[n - 1]));
-    out <<= 1;
+    out <<= 1; // Q11 -> Q12
     out
 }
 
@@ -636,7 +616,7 @@ pub fn nsq_noise_shape_feedback_loop_scalar(
 pub fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
-    order: i32,
+    order: usize,
     arch: Arch,
 ) -> i32 {
     super::simd::noise_shape_quantizer_short_prediction(buf32, coef16, order, arch)
@@ -651,7 +631,7 @@ pub fn noise_shape_quantizer_short_prediction(
 pub fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
-    order: i32,
+    order: usize,
     _arch: Arch,
 ) -> i32 {
     noise_shape_quantizer_short_prediction_scalar(buf32, coef16, order)
@@ -666,7 +646,7 @@ pub fn nsq_noise_shape_feedback_loop(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
-    order: i32,
+    order: usize,
     arch: Arch,
 ) -> i32 {
     super::simd::nsq_noise_shape_feedback_loop(data0, data1, coef, order, arch)
@@ -681,7 +661,7 @@ pub fn nsq_noise_shape_feedback_loop(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
-    order: i32,
+    order: usize,
     _arch: Arch,
 ) -> i32 {
     nsq_noise_shape_feedback_loop_scalar(data0, data1, coef, order)

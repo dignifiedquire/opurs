@@ -57,11 +57,7 @@ pub use crate::dnn::{
         sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar,
         vec_sigmoid, vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
     },
-    layers::{
-        ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,
-        ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
-        compute_gru,
-    },
+    layers::{Activation, Conv2dLayer, LinearLayer, compute_activation, compute_gru},
     pitchdnn::{NB_XCORR_FEATURES, PitchDnn, PitchDnnState},
     plc::{PlcModel, PlcState},
     spectrum::NB_FEATURES,
@@ -85,7 +81,7 @@ use crate::{
     celt::vq::{self, PVQ_SEARCH_SCRATCH_LEN},
 };
 pub use crate::{
-    arch::{Arch, detect_arch, opus_select_arch, set_arch_cap},
+    arch::{Arch, detect_arch, select_arch, set_arch_cap},
     celt::{
         allocation::get_pulses,
         band_quantizer::{bitexact_cos, bitexact_log2tan},
@@ -110,16 +106,16 @@ pub use crate::{
     opus::{
         downmix::DownmixInput,
         extensions::{
-            OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
-            opus_packet_extensions_generate, opus_packet_extensions_parse,
-            opus_packet_extensions_parse_ext,
+            ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
+            parse_extensions, parse_extensions_by_frame,
         },
-        packet::opus_packet_parse_impl,
+        packet::{Framing, parse_frames},
         projection::matrix::MappingMatrix,
-        repacketizer::opus_packet_pad_impl,
+        repacketizer::{Fill, pad_with_extensions},
     },
     silk::{
         energy::inner_prod_aligned_scale,
+        errors::SilkError,
         fixed_point::MAX_FILTER_ORDER,
         float::{
             lpc::burg_modified,
@@ -168,7 +164,7 @@ pub mod hot_functions {
     pub use num_complex::Complex32;
 
     use crate::{
-        arch::{Arch, opus_select_arch},
+        arch::{Arch, select_arch},
         celt::{encoder, encoder::Encoder, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
     };
     pub use crate::{
@@ -179,16 +175,13 @@ pub mod hot_functions {
             pulses::{decode_pulses, encode_pulses},
             transient::transient_analysis,
         },
-        opus::{
-            downmix::downmix_and_resample,
-            filters::{dc_reject, hp_cutoff},
-        },
+        opus::filters::{dc_reject, hp_cutoff},
         silk::{
             float::noise_shaping::warped_autocorrelation,
-            indices::SideInfoIndices,
+            indices::{QuantOffsetType, SideInfoIndices, SignalType},
             lpc::lpc_analysis_filter,
             nsq::{NsqConfig, NsqState},
-            resampler::ResamplerState,
+            resampler::{ResamplerState, ResamplerUser},
         },
     };
 
@@ -214,7 +207,7 @@ pub mod hot_functions {
         /// Creates the prefilter of a 48 kHz encoder, or returns `None` for a bad channel count.
         #[must_use]
         pub fn new(channels: i32) -> Option<Self> {
-            let encoder = Encoder::new(48000, channels, opus_select_arch()).ok()?;
+            let encoder = Encoder::new(48000, channels, select_arch()).ok()?;
             Some(Self(encoder))
         }
 

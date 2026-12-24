@@ -25,7 +25,7 @@ use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 use opurs::{
     dred::Processing,
     internals::{
-        DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID, OpusExtensionData, opus_packet_pad_impl,
+        DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID, ExtensionData, Fill, pad_with_extensions,
     },
 };
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
@@ -790,15 +790,16 @@ fn dred_decode_at_extreme_offsets_matches_c() {
 fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
     let mut dred = vec![b'D', DRED_EXPERIMENTAL_VERSION as u8];
     dred.extend([0xFF; 1000]);
-    let extension = OpusExtensionData {
+    let extension = ExtensionData {
         id: DRED_EXTENSION_ID,
         frame: 0,
         data: dred,
     };
     let mut packet = vec![0; 1100];
     packet[0] = 31 << 3;
-    let len = opus_packet_pad_impl(&mut packet, 1, 1100, false, &[extension]);
-    packet.truncate(usize::try_from(len).expect("valid carrier"));
+    let len = pad_with_extensions(&mut packet, 1, 1100, Fill::Extensions, &[extension])
+        .expect("valid carrier");
+    packet.truncate(len as usize);
 
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {

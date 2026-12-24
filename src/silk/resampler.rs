@@ -13,6 +13,7 @@ use std::cmp::Ordering;
 
 pub(crate) use crate::silk::resampler::decimate::{resampler_down2, resampler_down2_3};
 use crate::silk::{
+    errors::SilkError,
     fixed_point::smulww,
     resampler::{
         down_fir::{DownFirBuffer, ResamplerDownFirParams, ResamplerDownFirState},
@@ -25,7 +26,7 @@ use crate::silk::{
     },
 };
 
-const RESAMPLER_MAX_BATCH_SIZE_MS: i32 = 10;
+const RESAMPLER_MAX_BATCH_SIZE_MS: usize = 10;
 
 #[cfg(feature = "qext")]
 const RESAMPLER_MAX_FS_KHZ: usize = 96;
@@ -34,7 +35,7 @@ const RESAMPLER_MAX_FS_KHZ: usize = 96;
 const RESAMPLER_MAX_FS_KHZ: usize = 48;
 
 pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
-    RESAMPLER_MAX_BATCH_SIZE_MS as usize * RESAMPLER_MAX_FS_KHZ;
+    RESAMPLER_MAX_BATCH_SIZE_MS * RESAMPLER_MAX_FS_KHZ;
 
 /*
  * Matrix of resampling methods used:
@@ -56,7 +57,7 @@ pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
 
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
-const DELAY_MATRIX_ENC: [[i8; 3]; 6] = [
+const DELAY_MATRIX_ENC: [[u8; 3]; 6] = [
     /* in  \ out  8  12  16 */
     /*  8 */   [  6,  0,  3 ],
     /* 12 */   [  0,  7,  3 ],
@@ -68,7 +69,7 @@ const DELAY_MATRIX_ENC: [[i8; 3]; 6] = [
 
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
-const DELAY_MATRIX_ENC: [[i8; 3]; 5] = [
+const DELAY_MATRIX_ENC: [[u8; 3]; 5] = [
     /* in  \ out  8  12  16 */
     /*  8 */   [  6,  0,  3 ],
     /* 12 */   [  0,  7,  3 ],
@@ -79,7 +80,7 @@ const DELAY_MATRIX_ENC: [[i8; 3]; 5] = [
 
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
-const DELAY_MATRIX_DEC: [[i8; 6]; 3] = [
+const DELAY_MATRIX_DEC: [[u8; 6]; 3] = [
     /* in  \ out  8  12  16  24  48  96 */
     /*  8 */   [  4,  0,  2,  0,  0,  0 ],
     /* 12 */   [  0,  9,  4,  7,  4,  4 ],
@@ -88,7 +89,7 @@ const DELAY_MATRIX_DEC: [[i8; 6]; 3] = [
 
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
-const DELAY_MATRIX_DEC: [[i8; 5]; 3] = [
+const DELAY_MATRIX_DEC: [[u8; 5]; 3] = [
     /* in  \ out  8  12  16  24  48 */
     /*  8 */   [  4,  0,  2,  0,  0 ],
     /* 12 */   [  0,  9,  4,  7,  4 ],
@@ -96,10 +97,9 @@ const DELAY_MATRIX_DEC: [[i8; 5]; 3] = [
 ];
 
 pub(crate) const RESAMPLER_MAX_FIR_ORDER: usize = 36;
-const RESAMPLER_INVALID: i32 = -1;
 
 /* Simple way to make [8000, 12000, 16000, 24000, 48000, (96000)] into table IDs. */
-fn rate_id(r: i32) -> Option<usize> {
+fn rate_id(r: u32) -> Option<usize> {
     Some(match r {
         8000 => 0,
         12000 => 1,
@@ -110,6 +110,13 @@ fn rate_id(r: i32) -> Option<usize> {
         96000 => 5,
         _ => return None,
     })
+}
+
+/// Codec side a resampler belongs to.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum ResamplerUser {
+    Encoder,
+    Decoder,
 }
 
 /// Upstream C: silk/resampler_structs.h:silk_resampler_state_struct
@@ -123,27 +130,32 @@ pub struct ResamplerState {
 
 impl ResamplerState {
     /// Upstream C: silk/resampler.c:silk_resampler_init
-    pub fn init(&mut self, fs_hz_in: i32, fs_hz_out: i32, for_enc: i32) -> i32 {
+    pub fn init(
+        &mut self,
+        fs_hz_in: u32,
+        fs_hz_out: u32,
+        user: ResamplerUser,
+    ) -> Result<(), SilkError> {
         *self = Self::default();
 
-        let input_delay = if for_enc != 0 {
+        let input_delay = if user == ResamplerUser::Encoder {
             #[cfg(feature = "qext")]
             let input_valid = matches!(fs_hz_in, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
             #[cfg(not(feature = "qext"))]
             let input_valid = matches!(fs_hz_in, 8000 | 12000 | 16000 | 24000 | 48000);
             if !input_valid || !matches!(fs_hz_out, 8000 | 12000 | 16000) {
                 debug_assert!(false, "libopus: assert(0) called");
-                return RESAMPLER_INVALID;
+                return Err(SilkError::SampleRate);
             }
             let Some(in_id) = rate_id(fs_hz_in) else {
                 debug_assert!(false, "libopus: assert(0) called");
-                return RESAMPLER_INVALID;
+                return Err(SilkError::SampleRate);
             };
             let Some(out_id) = rate_id(fs_hz_out) else {
                 debug_assert!(false, "libopus: assert(0) called");
-                return RESAMPLER_INVALID;
+                return Err(SilkError::SampleRate);
             };
-            i32::from(DELAY_MATRIX_ENC[in_id][out_id])
+            usize::from(DELAY_MATRIX_ENC[in_id][out_id])
         } else {
             #[cfg(feature = "qext")]
             let output_valid = matches!(fs_hz_out, 8000 | 12000 | 16000 | 24000 | 48000 | 96000);
@@ -151,21 +163,21 @@ impl ResamplerState {
             let output_valid = matches!(fs_hz_out, 8000 | 12000 | 16000 | 24000 | 48000);
             if !matches!(fs_hz_in, 8000 | 12000 | 16000) || !output_valid {
                 debug_assert!(false, "libopus: assert(0) called");
-                return RESAMPLER_INVALID;
+                return Err(SilkError::SampleRate);
             }
             let Some(in_id) = rate_id(fs_hz_in) else {
                 debug_assert!(false, "libopus: assert(0) called");
-                return RESAMPLER_INVALID;
+                return Err(SilkError::SampleRate);
             };
             let Some(out_id) = rate_id(fs_hz_out) else {
                 debug_assert!(false, "libopus: assert(0) called");
-                return RESAMPLER_INVALID;
+                return Err(SilkError::SampleRate);
             };
-            i32::from(DELAY_MATRIX_DEC[in_id][out_id])
+            usize::from(DELAY_MATRIX_DEC[in_id][out_id])
         };
 
-        let fs_in_khz = fs_hz_in / 1000;
-        let fs_out_khz = fs_hz_out / 1000;
+        let fs_in_khz = fs_hz_in as usize / 1000;
+        let fs_out_khz = fs_hz_out as usize / 1000;
         let batch_size = fs_in_khz * RESAMPLER_MAX_BATCH_SIZE_MS;
 
         let mut up2x = 0;
@@ -228,7 +240,7 @@ impl ResamplerState {
                     }
                 } else {
                     debug_assert!(false, "libopus: assert(0) called");
-                    return RESAMPLER_INVALID;
+                    return Err(SilkError::SampleRate);
                 };
 
                 ResamplerMode::DownFir(params, ResamplerDownFirState::default())
@@ -237,18 +249,18 @@ impl ResamplerState {
         };
 
         /* Ratio of input/output samples */
-        let mut inv_ratio_q16 = ((fs_hz_in << (14 + up2x)) / fs_hz_out) << 2;
+        let mut inv_ratio_q16 = (((fs_hz_in << (14 + up2x)) / fs_hz_out) << 2) as i32;
         /* Make sure the ratio is rounded up */
-        while smulww(inv_ratio_q16, fs_hz_out) < (fs_hz_in << up2x) {
+        while smulww(inv_ratio_q16, fs_hz_out as i32) < (fs_hz_in << up2x) as i32 {
             inv_ratio_q16 += 1;
         }
 
         let params = ResamplerParams {
-            batch_size: batch_size as usize,
+            batch_size,
             inv_ratio_q16,
-            fs_in_khz: fs_in_khz as usize,
-            fs_out_khz: fs_out_khz as usize,
-            input_delay: input_delay as usize,
+            fs_in_khz,
+            fs_out_khz,
+            input_delay,
         };
 
         *self = Self {
@@ -256,11 +268,11 @@ impl ResamplerState {
             mode,
             delay_buf: [0; RESAMPLER_MAX_FS_KHZ],
         };
-        0
+        Ok(())
     }
 
-    /* Resampler: convert from one sampling rate to another */
-    /* Input and output sampling rate are at most 48000 Hz (96 kHz with QEXT). */
+    /// Converts `in_0`, at least 1 ms of samples, to the output rate.
+    ///
     /// Upstream C: silk/resampler.c:silk_resampler
     #[inline]
     pub fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
@@ -325,6 +337,7 @@ struct ResamplerParams {
     pub inv_ratio_q16: i32,
     pub fs_in_khz: usize,
     pub fs_out_khz: usize,
+    /// In samples at the input rate. It makes the total delay of all modes almost equal.
     pub input_delay: usize,
 }
 
@@ -345,7 +358,7 @@ mod tests {
     #[test]
     fn encoder_delay_table_matches_upstream_for_48k_to_16k() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(48000, 16000, 1), 0);
+        assert_eq!(state.init(48000, 16000, ResamplerUser::Encoder), Ok(()));
         assert_eq!(state.params.input_delay, 12);
     }
 
@@ -353,7 +366,7 @@ mod tests {
     #[test]
     fn qext_encoder_supports_96k_input() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(96000, 16000, 1), 0);
+        assert_eq!(state.init(96000, 16000, ResamplerUser::Encoder), Ok(()));
         assert_eq!(state.params.fs_in_khz, 96);
         assert_eq!(state.params.input_delay, 44);
         assert_eq!(state.delay_buf.len(), RESAMPLER_MAX_FS_KHZ);
@@ -363,7 +376,7 @@ mod tests {
     #[test]
     fn qext_decoder_supports_96k_output() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(16000, 96000, 0), 0);
+        assert_eq!(state.init(16000, 96000, ResamplerUser::Decoder), Ok(()));
         assert_eq!(state.params.fs_out_khz, 96);
         assert_eq!(state.params.input_delay, 7);
     }
@@ -373,7 +386,7 @@ mod tests {
     #[should_panic(expected = "libopus: assert(0) called")]
     fn invalid_encoder_rates_debug_assert() {
         let mut state = ResamplerState::default();
-        let _ = state.init(11025, 16000, 1);
+        let _ = state.init(11025, 16000, ResamplerUser::Encoder);
     }
 
     #[cfg(debug_assertions)]
@@ -381,22 +394,34 @@ mod tests {
     #[should_panic(expected = "libopus: assert(0) called")]
     fn invalid_decoder_rates_debug_assert() {
         let mut state = ResamplerState::default();
-        let _ = state.init(48000, 16000, 0);
+        let _ = state.init(48000, 16000, ResamplerUser::Decoder);
     }
 
     #[cfg(not(debug_assertions))]
     #[test]
     fn invalid_encoder_rates_return_error() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(11025, 16000, 1), -1);
-        assert_eq!(state.init(48000, 24000, 1), -1);
+        assert_eq!(
+            state.init(11025, 16000, ResamplerUser::Encoder),
+            Err(SilkError::SampleRate)
+        );
+        assert_eq!(
+            state.init(48000, 24000, ResamplerUser::Encoder),
+            Err(SilkError::SampleRate)
+        );
     }
 
     #[cfg(not(debug_assertions))]
     #[test]
     fn invalid_decoder_rates_return_error() {
         let mut state = ResamplerState::default();
-        assert_eq!(state.init(48000, 16000, 0), -1);
-        assert_eq!(state.init(16000, 44100, 0), -1);
+        assert_eq!(
+            state.init(48000, 16000, ResamplerUser::Decoder),
+            Err(SilkError::SampleRate)
+        );
+        assert_eq!(
+            state.init(16000, 44100, ResamplerUser::Decoder),
+            Err(SilkError::SampleRate)
+        );
     }
 }

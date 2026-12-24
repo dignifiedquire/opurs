@@ -6,11 +6,21 @@ use std::sync::Arc;
 
 use super::{config::*, quantizer::compute_quantizer, rdovae_dec::RdovaeDec, stats::*};
 use crate::{
-    arch::opus_select_arch,
+    arch::select_arch,
     celt::range_coder::RangeCoder,
     dnn::weights::parse_weights,
     error::{Error, Result},
 };
+
+/// Progress of a [`Dred`] from the packet to the features.
+///
+/// Upstream C: dnn/dred_decoder.h:OpusDRED
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DredStage {
+    Empty,
+    Parsed,
+    Processed,
+}
 
 /// Neural redundancy parsed from a packet, for concealing the audio lost before it.
 ///
@@ -23,8 +33,8 @@ pub struct Dred {
     pub(crate) state: [f32; DRED_STATE_DIM],
     #[debug(skip)]
     pub(crate) latents: [f32; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
-    pub(crate) nb_latents: i32,
-    pub(crate) process_stage: i32, // 0=empty, 1=parsed, 2=processed
+    pub(crate) nb_latents: usize,
+    pub(crate) process_stage: DredStage,
     pub(crate) dred_offset: i32,
 }
 
@@ -37,7 +47,7 @@ impl Dred {
             state: [0.0; DRED_STATE_DIM],
             latents: [0.0; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
             nb_latents: 0,
-            process_stage: 0,
+            process_stage: DredStage::Empty,
             dred_offset: 0,
         }
     }
@@ -53,7 +63,8 @@ impl Dred {
         num_bytes: usize,
         min_feature_frames: usize,
         dred_frame_offset: i32,
-    ) -> i32 {
+    ) -> usize {
+        // Each latent vector covers two of these frames.
         const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
 
         // The encoder writes at most DRED_MAX_DATA_SIZE bytes, so only longer payloads need the heap.
@@ -76,6 +87,7 @@ impl Dred {
         };
         self.dred_offset = 16 - ec.decode_uint(32) as i32 - extra_offset + dred_frame_offset;
 
+        // Half of the probability goes to a `qmax` of 15, and the rest evenly to `q0 + 1..15`.
         let mut qmax = 15i32;
         if q0 < 14 && dq > 0 {
             let nvals = (15 - (q0 + 1)) as u32;
@@ -104,6 +116,7 @@ impl Dred {
         let limit = DRED_NUM_REDUNDANCY_FRAMES.min(min_feature_frames.div_ceil(2));
         let mut i = 0;
         while i < limit {
+            // A last latent vector coded in fewer than 8 bits is lost.
             if 8 * num_bytes as i32 - ec.tell() <= 7 {
                 break;
             }
@@ -121,9 +134,9 @@ impl Dred {
             self.latents[latent_offset + DRED_LATENT_DIM] = q_level as f32 * 0.125 - 1.0;
             i += 2;
         }
-        self.process_stage = 1;
-        self.nb_latents = (i / 2) as i32;
-        (i / 2) as i32
+        self.process_stage = DredStage::Parsed;
+        self.nb_latents = i / 2;
+        self.nb_latents
     }
 }
 
@@ -218,22 +231,22 @@ impl DredDecoder {
         Ok(())
     }
 
-    /// Process parsed DRED data: run RDOVAE decoder to reconstruct features.
+    /// Decodes the features of `dred`, unless it is empty or already has them.
     ///
     /// Upstream C: src/opus_decoder.c:opus_dred_process
     pub(crate) fn decode_features(&self, dred: &mut Dred) {
         debug_assert!(self.loaded, "libopus: assert(dec->loaded) called");
-        if dred.process_stage != 1 {
+        if dred.process_stage != DredStage::Parsed {
             return;
         }
         self.model.decode_all(
             &mut dred.fec_features,
             &dred.state,
             &dred.latents,
-            dred.nb_latents as usize,
-            opus_select_arch(),
+            dred.nb_latents,
+            select_arch(),
         );
-        dred.process_stage = 2;
+        dred.process_stage = DredStage::Processed;
     }
 }
 

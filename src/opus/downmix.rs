@@ -112,6 +112,65 @@ impl<'a> DownmixInput<'a> {
             }
         }
     }
+
+    /// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
+    /// matter.
+    ///
+    /// Upstream C: src/analysis.c:downmix_and_resample
+    pub fn downmix_and_resample(
+        &self,
+        y: &mut [f32],
+        s: &mut [f32; 3],
+        buf: &mut [f32],
+        mut subframe: i32,
+        mut offset: i32,
+        c1: i32,
+        c2: i32,
+        c: i32,
+        fs: i32,
+    ) -> f32 {
+        let mut j: i32;
+        let mut ret: f32 = 0 as f32;
+        if subframe == 0 {
+            return 0 as f32;
+        }
+        debug_assert!(
+            matches!(fs, 16000 | 24000 | 48000),
+            "libopus: assert(fs == 48000 || fs == 24000 || fs == 16000) called"
+        );
+        if fs == 48000 {
+            subframe *= 2;
+            offset *= 2;
+        } else if fs == 16000 {
+            subframe = subframe * 2 / 3;
+            offset = offset * 2 / 3;
+        }
+        let tmp = &mut buf[..subframe as usize];
+        self.downmix(tmp, subframe, offset, c1, c2, c);
+        if (c2 == -2 && c == 2) || c2 > -1 {
+            j = 0;
+            while j < subframe {
+                tmp[j as usize] *= 0.5f32;
+                j += 1;
+            }
+        }
+        if fs == 48000 {
+            ret = resampler_down2_hp(s, y, tmp, subframe);
+        } else if fs == 24000 {
+            y[..subframe as usize].copy_from_slice(&tmp[..subframe as usize]);
+        } else if fs == 16000 {
+            // C copies each sample three times into a second buffer. This triples them in place, from
+            // the end, so every sample is read before it is overwritten.
+            let n = subframe as usize;
+            for j in (0..n).rev() {
+                let v = buf[j];
+                buf[3 * j..3 * j + 3].fill(v);
+            }
+            resampler_down2_hp(s, y, &buf[..3 * n], 3 * subframe);
+        }
+        ret *= 1.0f32 / 32768.0 / 32768.0;
+        ret
+    }
 }
 
 /// Downmixes interleaved 16-bit input, reading sample `i` as `x(i)`.
@@ -150,7 +209,8 @@ fn downmix_int(
     }
 }
 
-fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i32) -> f32 {
+/// Upstream C: src/analysis.c:silk_resampler_down2_hp
+fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i32) -> f32 {
     let len2: i32 = in_len / 2;
     let mut in32: f32;
     let mut out32: f32;
@@ -184,63 +244,6 @@ fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_l
     hp_ener
 }
 
-/// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
-/// matter.
-pub fn downmix_and_resample(
-    input: &DownmixInput<'_>,
-    y: &mut [f32],
-    s: &mut [f32; 3],
-    buf: &mut [f32],
-    mut subframe: i32,
-    mut offset: i32,
-    c1: i32,
-    c2: i32,
-    c: i32,
-    fs: i32,
-) -> f32 {
-    let mut j: i32;
-    let mut ret: f32 = 0 as f32;
-    if subframe == 0 {
-        return 0 as f32;
-    }
-    debug_assert!(
-        matches!(fs, 16000 | 24000 | 48000),
-        "libopus: assert(fs == 48000 || fs == 24000 || fs == 16000) called"
-    );
-    if fs == 48000 {
-        subframe *= 2;
-        offset *= 2;
-    } else if fs == 16000 {
-        subframe = subframe * 2 / 3;
-        offset = offset * 2 / 3;
-    }
-    let tmp = &mut buf[..subframe as usize];
-    input.downmix(tmp, subframe, offset, c1, c2, c);
-    if (c2 == -2 && c == 2) || c2 > -1 {
-        j = 0;
-        while j < subframe {
-            tmp[j as usize] *= 0.5f32;
-            j += 1;
-        }
-    }
-    if fs == 48000 {
-        ret = silk_resampler_down2_hp(s, y, tmp, subframe);
-    } else if fs == 24000 {
-        y[..subframe as usize].copy_from_slice(&tmp[..subframe as usize]);
-    } else if fs == 16000 {
-        // C copies each sample three times into a second buffer. This triples them in place, from
-        // the end, so every sample is read before it is overwritten.
-        let n = subframe as usize;
-        for j in (0..n).rev() {
-            let v = buf[j];
-            buf[3 * j..3 * j + 3].fill(v);
-        }
-        silk_resampler_down2_hp(s, y, &buf[..3 * n], 3 * subframe);
-    }
-    ret *= 1.0f32 / 32768.0 / 32768.0;
-    ret
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,8 +255,7 @@ mod tests {
         let mut y = vec![0.0f32; 8];
         let mut s = [0.0f32; 3];
 
-        let hp = downmix_and_resample(
-            &input,
+        let hp = input.downmix_and_resample(
             &mut y,
             &mut s,
             &mut [0.0; DOWNMIX_BUF_SIZE],
@@ -278,8 +280,7 @@ mod tests {
         let input = DownmixInput::Float(&input_pcm);
         let mut y = vec![0.0f32; 4];
         let mut s = [0.0f32; 3];
-        let _ = downmix_and_resample(
-            &input,
+        let _ = input.downmix_and_resample(
             &mut y,
             &mut s,
             &mut [0.0; DOWNMIX_BUF_SIZE],

@@ -6,7 +6,7 @@ use std::mem;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
-    arch::opus_select_arch,
+    arch::select_arch,
     celt,
     celt::{
         float_cast::{float2int, float2int16},
@@ -52,7 +52,7 @@ impl Encoder {
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
-        let celt = celt::Encoder::new(mode_rate(rate)?, i32::from(channels), opus_select_arch())
+        let celt = celt::Encoder::new(mode_rate(rate)?, i32::from(channels), select_arch())
             .map_err(Error::from_code)?;
         Ok(Self {
             celt,

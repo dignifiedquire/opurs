@@ -6,7 +6,7 @@ use opurs::internals::{
     VqWmatEcParams, inner_prod_aligned_scale, inner_product, inner_product_scalar,
     lpc_inverse_pred_gain_scalar, noise_shape_quantizer_short_prediction,
     noise_shape_quantizer_short_prediction_scalar, nsq_noise_shape_feedback_loop,
-    nsq_noise_shape_feedback_loop_scalar, opus_select_arch, vq_wmat_ec_scalar,
+    nsq_noise_shape_feedback_loop_scalar, select_arch, vq_wmat_ec_scalar,
 };
 #[cfg(feature = "simd")]
 use opurs::internals::{lpc_inverse_pred_gain, vad_energy, vad_energy_scalar, vq_wmat_ec};
@@ -50,17 +50,17 @@ fn bench_short_prediction(c: &mut Criterion) {
                 black_box(noise_shape_quantizer_short_prediction_scalar(
                     black_box(&buf32),
                     black_box(&coef16),
-                    order as i32,
+                    order,
                 ))
             });
         });
         group.bench_with_input(BenchmarkId::new("dispatch", order), &order, |b, &order| {
-            let arch = opus_select_arch();
+            let arch = select_arch();
             b.iter(|| {
                 black_box(noise_shape_quantizer_short_prediction(
                     black_box(&buf32),
                     black_box(&coef16),
-                    order as i32,
+                    order,
                     arch,
                 ))
             });
@@ -75,7 +75,7 @@ fn bench_inner_prod_aligned_scale(c: &mut Criterion) {
         let v1 = generate_i16_signal(n, 42);
         let v2 = generate_i16_signal(n, 123);
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            b.iter(|| black_box(inner_prod_aligned_scale(&v1, &v2, 4, n as i32)));
+            b.iter(|| black_box(inner_prod_aligned_scale(&v1, &v2, 4, n)));
         });
     }
     group.finish();
@@ -90,7 +90,7 @@ fn bench_inner_product_flp(c: &mut Criterion) {
             b.iter(|| black_box(inner_product_scalar(black_box(&d1), black_box(&d2))));
         });
         group.bench_with_input(BenchmarkId::new("dispatch", n), &n, |b, &_n| {
-            let arch = opus_select_arch();
+            let arch = select_arch();
             b.iter(|| black_box(inner_product(black_box(&d1), black_box(&d2), arch)));
         });
     }
@@ -108,19 +108,19 @@ fn bench_feedback_loop(c: &mut Criterion) {
                     black_box(12345),
                     &mut data1,
                     &coef,
-                    order as i32,
+                    order,
                 ))
             });
         });
         group.bench_with_input(BenchmarkId::new("dispatch", order), &order, |b, &order| {
-            let arch = opus_select_arch();
+            let arch = select_arch();
             let mut data1 = generate_i32_signal(order, 123);
             b.iter(|| {
                 black_box(nsq_noise_shape_feedback_loop(
                     black_box(12345),
                     &mut data1,
                     &coef,
-                    order as i32,
+                    order,
                     arch,
                 ))
             });
@@ -131,7 +131,7 @@ fn bench_feedback_loop(c: &mut Criterion) {
 
 fn bench_vq_wmat_ec(c: &mut Criterion) {
     #[cfg(feature = "simd")]
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("silk_vq_wmat_ec");
     // LTP_ORDER = 5, typical codebook sizes
     let ltp_order = 5;
@@ -145,48 +145,24 @@ fn bench_vq_wmat_ec(c: &mut Criterion) {
             .collect();
         let cb_gain_q7: Vec<u8> = (0..l).map(|i| (40 + i) as u8).collect();
         let cl_q5: Vec<u8> = (0..l).map(|i| (10 + i * 2) as u8).collect();
+        let params = VqWmatEcParams {
+            xx_q17: &xx_q17,
+            x_x_q17: &x_x_q17,
+            cb_q7: &cb_q7,
+            cb_gain_q7: &cb_gain_q7,
+            cl_q5: &cl_q5,
+            subfr_len: ltp_order,
+            max_gain_q7: 127,
+        };
         let label = format!("L{}", l);
 
         group.bench_with_input(BenchmarkId::new("scalar", &label), &l, |b, &_l| {
-            b.iter(|| {
-                let vq = vq_wmat_ec_scalar(&VqWmatEcParams {
-                    xx_q17: &xx_q17,
-                    x_x_q17: &x_x_q17,
-                    cb_q7: &cb_q7,
-                    cb_gain_q7: &cb_gain_q7,
-                    cl_q5: &cl_q5,
-                    subfr_len: ltp_order as i32,
-                    max_gain_q7: 127,
-                    l: l as i32,
-                });
-                black_box((vq.ind, vq.res_nrg_q15, vq.rate_dist_q8, vq.gain_q7))
-            });
+            b.iter(|| black_box(vq_wmat_ec_scalar(black_box(&params))));
         });
 
         #[cfg(feature = "simd")]
         group.bench_with_input(BenchmarkId::new("dispatch", &label), &l, |b, &_l| {
-            b.iter(|| {
-                let mut ind: i8 = 0;
-                let mut res_nrg_q15: i32 = 0;
-                let mut rate_dist_q8: i32 = 0;
-                let mut gain_q7: i32 = 0;
-                vq_wmat_ec(
-                    &mut ind,
-                    &mut res_nrg_q15,
-                    &mut rate_dist_q8,
-                    &mut gain_q7,
-                    &xx_q17,
-                    &x_x_q17,
-                    &cb_q7,
-                    &cb_gain_q7,
-                    &cl_q5,
-                    ltp_order as i32,
-                    127,
-                    l as i32,
-                    arch,
-                );
-                black_box((ind, res_nrg_q15, rate_dist_q8, gain_q7))
-            });
+            b.iter(|| black_box(vq_wmat_ec(black_box(&params), arch)));
         });
     }
     group.finish();
@@ -194,7 +170,7 @@ fn bench_vq_wmat_ec(c: &mut Criterion) {
 
 #[cfg(feature = "simd")]
 fn bench_vad_energy(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("silk_vad_energy");
     for &n in &[240, 480, 960] {
         let x = generate_i16_signal(n, 42);
@@ -221,7 +197,7 @@ fn bench_lpc_inverse_pred_gain(c: &mut Criterion) {
         });
         #[cfg(feature = "simd")]
         group.bench_with_input(BenchmarkId::new("dispatch", order), &order, |b, &_order| {
-            let arch = opus_select_arch();
+            let arch = select_arch();
             b.iter(|| black_box(lpc_inverse_pred_gain(black_box(&a_q12), arch)));
         });
     }

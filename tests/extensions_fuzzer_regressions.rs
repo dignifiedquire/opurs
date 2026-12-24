@@ -3,9 +3,8 @@ use std::panic;
 use opurs::{
     Channels, Decoder, Extensions, Input, SampleRate,
     internals::{
-        opus_packet_extensions_count, opus_packet_extensions_count_ext,
-        opus_packet_extensions_generate, opus_packet_extensions_parse,
-        opus_packet_extensions_parse_ext,
+        Fill, count_extensions, count_extensions_per_frame, generate_extensions, parse_extensions,
+        parse_extensions_by_frame,
     },
     packet::unpad,
 };
@@ -25,16 +24,14 @@ fn extensions_fuzzer_crash_i_zict_ea_does_not_panic() {
         let nb_frames = i32::from(data[0] % MAX_FRAMES as u8 + 1);
         let payload = &data[1..];
 
-        let _ = opus_packet_extensions_count(payload, nb_frames);
+        let _ = count_extensions(payload, nb_frames);
 
         let mut per_frame = [0i32; MAX_FRAMES];
-        if let Ok(total) = opus_packet_extensions_count_ext(
-            payload,
-            &mut per_frame[..nb_frames as usize],
-            nb_frames,
-        ) {
+        if let Ok(total) =
+            count_extensions_per_frame(payload, &mut per_frame[..nb_frames as usize], nb_frames)
+        {
             let max_ext = total.clamp(0, MAX_EXTENSIONS);
-            let _ = opus_packet_extensions_parse_ext(
+            let _ = parse_extensions_by_frame(
                 payload,
                 max_ext,
                 &per_frame[..nb_frames as usize],
@@ -42,9 +39,9 @@ fn extensions_fuzzer_crash_i_zict_ea_does_not_panic() {
             );
         }
 
-        if let Ok(exts) = opus_packet_extensions_parse(payload, MAX_EXTENSIONS, nb_frames) {
+        if let Ok(exts) = parse_extensions(payload, MAX_EXTENSIONS, nb_frames) {
             let mut out = vec![0u8; payload.len().saturating_add(64)];
-            let _ = opus_packet_extensions_generate(&mut out, &exts, nb_frames, true);
+            let _ = generate_extensions(&mut out, &exts, nb_frames, Fill::Length);
         }
 
         let packet = payload.to_vec();

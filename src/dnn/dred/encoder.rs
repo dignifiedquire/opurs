@@ -37,8 +37,8 @@ pub struct DredEncoder {
     pub lpcnet_enc_state: FeatureExtractor,
     pub rdovae_enc: RdovaeEncState,
     pub loaded: bool,
-    pub fs: i32,
-    pub channels: i32,
+    pub fs: u32,
+    pub channels: usize,
 
     // Fields that get reset (DREDENC_RESET_START)
     #[debug(skip)]
@@ -46,7 +46,7 @@ pub struct DredEncoder {
     pub input_buffer_fill: usize,
     pub dred_offset: i32,
     pub latent_offset: usize,
-    pub last_extra_dred_offset: i32,
+    pub last_extra_dred_offset: usize,
     #[debug(skip)]
     pub latents_buffer: Vec<f32>,
     pub latents_buffer_fill: usize,
@@ -115,7 +115,7 @@ impl DredEncoder {
     /// Upstream C: dnn/dred_encoder.c:dred_encoder_reset
     pub fn reset(&mut self) {
         self.input_buffer.fill(0.0);
-        self.input_buffer_fill = DRED_SILK_ENCODER_DELAY as usize;
+        self.input_buffer_fill = DRED_SILK_ENCODER_DELAY;
         self.dred_offset = 0;
         self.latent_offset = 0;
         self.last_extra_dred_offset = 0;
@@ -130,7 +130,7 @@ impl DredEncoder {
     /// Initialize encoder for given sample rate and channels.
     ///
     /// Upstream C: dnn/dred_encoder.c:dred_encoder_init
-    pub fn init(&mut self, fs: i32, channels: i32) {
+    pub fn init(&mut self, fs: u32, channels: usize) {
         self.fs = fs;
         self.channels = channels;
         self.loaded = false;
@@ -253,12 +253,13 @@ impl DredEncoder {
         arch: Arch,
     ) -> usize {
         let mut latent_offset = self.latent_offset;
-        let mut extra_dred_offset = 0i32;
+        let mut extra_dred_offset = 0;
         let mut delayed_dred = false;
 
-        // Delay new DRED data when just out of silence
+        // When speech resumes, the packet itself holds the new audio, so DRED starts as
+        // many latents back as the last call skipped.
         if activity_mem[0] != 0 && self.last_extra_dred_offset > 0 {
-            latent_offset = self.last_extra_dred_offset as usize;
+            latent_offset = self.last_extra_dred_offset;
             delayed_dred = true;
             self.last_extra_dred_offset = 0;
         }
@@ -276,7 +277,7 @@ impl DredEncoder {
         let mut ec_encoder = RangeCoder::new_encoder(&mut buf[..max_bytes]);
         ec_encoder.encode_uint(q0 as u32, 16);
         ec_encoder.encode_uint(dq as u32, 8);
-        let total_offset = 16 - (self.dred_offset - extra_dred_offset * 8);
+        let total_offset = 16 - (self.dred_offset - extra_dred_offset as i32 * 8);
         debug_assert!(total_offset >= 0);
         if total_offset > 31 {
             ec_encoder.encode_uint(1, 2);
@@ -290,6 +291,7 @@ impl DredEncoder {
         // Encode qmax
         debug_assert!(qmax >= q0);
         if q0 < 14 && dq > 0 {
+            // A caller that wants the same quantizer for every latent sets `dq` to 0 instead.
             debug_assert!(qmax > q0);
             let nvals = (15 - (q0 + 1)) as u32;
             if qmax >= 15 {
@@ -398,8 +400,8 @@ fn filter_df2t(
 #[inline(never)]
 // Out of line, as in C, so the feature analysis does not carry its buffer.
 fn convert_to_16k(
-    fs: i32,
-    channels: i32,
+    fs: u32,
+    channels: usize,
     resample_mem: &mut [f32],
     input: &[f32],
     in_len: usize,
@@ -602,7 +604,7 @@ fn encode_latents(
         xq[i] = x[i] * f32::from(scale[i]) * (1.0 / 256.0);
         deadzone[i] = xq[i] / (delta + eps);
     }
-    compute_activation(deadzone, ACTIVATION_TANH, arch);
+    compute_activation(deadzone, Activation::Tanh, arch);
     for i in 0..dim {
         let delta = f32::from(dzone[i]) * (1.0 / 256.0);
         xq[i] -= delta * deadzone[i];

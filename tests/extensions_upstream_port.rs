@@ -7,24 +7,24 @@ mod test_common;
 use opurs::{
     Application, Channels, Encoder, Error, SampleRate,
     internals::{
-        OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
-        opus_packet_extensions_generate, opus_packet_extensions_parse,
-        opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
+        ExtensionData, Fill, Framing, count_extensions, count_extensions_per_frame,
+        generate_extensions, pad_with_extensions, parse_extensions, parse_extensions_by_frame,
+        parse_frames,
     },
     packet::Repacketizer,
 };
 use rand_core::Rng;
 use test_common::TestRng;
 
-fn ext(id: i32, frame: i32, data: &[u8]) -> OpusExtensionData {
-    OpusExtensionData {
+fn ext(id: i32, frame: i32, data: &[u8]) -> ExtensionData {
+    ExtensionData {
         id,
         frame,
         data: data.to_vec(),
     }
 }
 
-fn check_ext_data(expected: &[OpusExtensionData], parsed: &[OpusExtensionData]) {
+fn check_ext_data(expected: &[ExtensionData], parsed: &[ExtensionData]) {
     let mut prev_frame = -1;
     let mut j = 0usize;
 
@@ -80,7 +80,7 @@ fn extensions_generate_success() {
     ];
 
     let mut packet = [0u8; 27];
-    let len = opus_packet_extensions_generate(&mut packet, &exts, 11, true).expect("generate");
+    let len = generate_extensions(&mut packet, &exts, 11, Fill::Length).expect("generate");
     assert_eq!(len, 27, "unexpected generated length");
 
     let p = &packet[..];
@@ -108,7 +108,7 @@ fn extensions_generate_success() {
 #[test]
 fn extensions_generate_zero() {
     let mut packet: [u8; 0] = [];
-    let len = opus_packet_extensions_generate(&mut packet, &[], 0, true).expect("generate");
+    let len = generate_extensions(&mut packet, &[], 0, Fill::Length).expect("generate");
     assert_eq!(len, 0);
 }
 
@@ -122,7 +122,7 @@ fn extensions_generate_no_padding() {
         ext(4, 4, b""),
     ];
     let mut packet = [0u8; 32];
-    let len = opus_packet_extensions_generate(&mut packet, &exts, 11, false).expect("generate");
+    let len = generate_extensions(&mut packet, &exts, 11, Fill::Extensions).expect("generate");
     assert_eq!(len, 23, "unexpected generated length");
 }
 
@@ -138,7 +138,7 @@ fn extensions_generate_fail() {
 
     for len in 0..23usize {
         let mut packet = [0xFEu8; 100];
-        let res = opus_packet_extensions_generate(&mut packet[..len], &exts, 11, true);
+        let res = generate_extensions(&mut packet[..len], &exts, 11, Fill::Length);
         assert_eq!(res, Err(Error::BufferTooSmall), "expected buffer-too-small");
         assert!(
             packet[len..].iter().all(|&x| x == 0xFE),
@@ -148,27 +148,27 @@ fn extensions_generate_fail() {
 
     let mut packet = [0u8; 100];
     assert_eq!(
-        opus_packet_extensions_generate(&mut packet, &[ext(256, 0, b"a")], 11, true),
+        generate_extensions(&mut packet, &[ext(256, 0, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        opus_packet_extensions_generate(&mut packet, &[ext(2, 0, b"a")], 11, true),
+        generate_extensions(&mut packet, &[ext(2, 0, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        opus_packet_extensions_generate(&mut packet, &[ext(33, 11, b"a")], 49, true),
+        generate_extensions(&mut packet, &[ext(33, 11, b"a")], 49, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        opus_packet_extensions_generate(&mut packet, &[ext(33, -1, b"a")], 11, true),
+        generate_extensions(&mut packet, &[ext(33, -1, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        opus_packet_extensions_generate(&mut packet, &[ext(33, 11, b"a")], 11, true),
+        generate_extensions(&mut packet, &[ext(33, 11, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        opus_packet_extensions_generate(&mut packet, &[ext(3, 0, b"abcd")], 1, true),
+        generate_extensions(&mut packet, &[ext(3, 0, b"abcd")], 1, Fill::Length),
         Err(Error::BadArg)
     );
 }
@@ -183,13 +183,13 @@ fn extensions_parse_success() {
         ext(4, 4, b""),
     ];
     let mut packet = [0u8; 32];
-    let len = opus_packet_extensions_generate(&mut packet, &exts, 11, true).expect("generate");
+    let len = generate_extensions(&mut packet, &exts, 11, Fill::Length).expect("generate");
     assert_eq!(len, 32);
 
-    let count = opus_packet_extensions_count(&packet[..len], 11).expect("count");
+    let count = count_extensions(&packet[..len], 11).expect("count");
     assert_eq!(count, 4);
 
-    let parsed = opus_packet_extensions_parse(&packet[..len], 10, 11).expect("parse");
+    let parsed = parse_extensions(&packet[..len], 10, 11).expect("parse");
     assert_eq!(parsed.len(), 4);
     assert_eq!(parsed[0].id, 3);
     assert_eq!(parsed[0].frame, 0);
@@ -210,10 +210,10 @@ fn extensions_parse_success() {
 fn extensions_parse_zero() {
     let exts = vec![ext(32, 1, b"DRED")];
     let mut packet = [0u8; 32];
-    let len = opus_packet_extensions_generate(&mut packet, &exts, 2, true).expect("generate");
+    let len = generate_extensions(&mut packet, &exts, 2, Fill::Length).expect("generate");
     assert_eq!(len, 32);
 
-    let parsed = opus_packet_extensions_parse(&packet[..len], 0, 2);
+    let parsed = parse_extensions(&packet[..len], 0, 2);
     assert!(
         matches!(parsed, Err(Error::BufferTooSmall)),
         "expected OPUS_BUFFER_TOO_SMALL, got {parsed:?}"
@@ -236,34 +236,34 @@ fn extensions_parse_fail() {
     let mut packet = [0u8; 64];
 
     let mut len =
-        opus_packet_extensions_generate(&mut packet, &exts[..4], 11, false).expect("generate");
+        generate_extensions(&mut packet, &exts[..4], 11, Fill::Extensions).expect("generate");
     packet[4] = 255;
     assert!(matches!(
-        opus_packet_extensions_parse(&packet[..len], 10, 11),
+        parse_extensions(&packet[..len], 10, 11),
         Err(Error::InvalidPacket)
     ));
 
-    len = opus_packet_extensions_generate(&mut packet, &exts[..4], 11, false).expect("generate");
+    len = generate_extensions(&mut packet, &exts[..4], 11, Fill::Extensions).expect("generate");
     assert!(matches!(
-        opus_packet_extensions_parse(&packet[..len], 10, 5),
+        parse_extensions(&packet[..len], 10, 5),
         Err(Error::InvalidPacket)
     ));
 
     packet[14] = 255;
     assert!(matches!(
-        opus_packet_extensions_parse(&packet[..len], 10, 11),
+        parse_extensions(&packet[..len], 10, 11),
         Err(Error::InvalidPacket)
     ));
 
-    len = opus_packet_extensions_generate(&mut packet, &exts[..4], 11, false).expect("generate");
+    len = generate_extensions(&mut packet, &exts[..4], 11, Fill::Extensions).expect("generate");
     assert!(matches!(
-        opus_packet_extensions_parse(&packet[..len], 1, 11),
+        parse_extensions(&packet[..len], 1, 11),
         Err(Error::BufferTooSmall)
     ));
 
-    len = opus_packet_extensions_generate(&mut packet, &exts, 11, false).expect("generate");
+    len = generate_extensions(&mut packet, &exts, 11, Fill::Extensions).expect("generate");
     len -= 5;
-    let tail_err = opus_packet_extensions_parse(&packet[..len], 10, 11);
+    let tail_err = parse_extensions(&packet[..len], 10, 11);
     assert!(
         matches!(
             tail_err,
@@ -297,16 +297,15 @@ fn extensions_repeating() {
         let expected = &exts[..nb_ext];
         let mut payload = vec![0u8; 96];
         let len =
-            opus_packet_extensions_generate(&mut payload, expected, 3, false).expect("generate");
+            generate_extensions(&mut payload, expected, 3, Fill::Extensions).expect("generate");
         assert_eq!(len, encoded_len[nb_ext], "encoded length mismatch");
         payload.truncate(len);
 
         let mut per_frame = [0i32; 48];
-        let count =
-            opus_packet_extensions_count_ext(&payload, &mut per_frame, 3).expect("count_ext");
+        let count = count_extensions_per_frame(&payload, &mut per_frame, 3).expect("count_ext");
         assert_eq!(count, nb_ext as i32, "count mismatch");
 
-        let parsed = opus_packet_extensions_parse_ext(&payload, 13, &per_frame, 3)
+        let parsed = parse_extensions_by_frame(&payload, 13, &per_frame, 3)
             .expect("parse_ext should succeed");
         assert_eq!(parsed.len(), nb_ext, "parsed extension count mismatch");
         check_ext_data(expected, &parsed);
@@ -330,10 +329,10 @@ fn extensions_repeating() {
         }
         if changed {
             let mut per_frame2 = [0i32; 48];
-            let count2 = opus_packet_extensions_count_ext(&payload2, &mut per_frame2, 3)
+            let count2 = count_extensions_per_frame(&payload2, &mut per_frame2, 3)
                 .expect("count_ext mutated");
             assert_eq!(count2, nb_ext as i32, "mutated count mismatch");
-            let parsed2 = opus_packet_extensions_parse_ext(&payload2, 13, &per_frame2, 3)
+            let parsed2 = parse_extensions_by_frame(&payload2, 13, &per_frame2, 3)
                 .expect("parse_ext mutated");
             assert_eq!(parsed2.len(), nb_ext, "mutated parsed count mismatch");
             check_ext_data(expected, &parsed2);
@@ -344,10 +343,10 @@ fn extensions_repeating() {
             payload3.insert(9, (2 << 1) | 1);
             payload3.insert(5, (2 << 1) | 1);
             let mut per_frame3 = [0i32; 48];
-            let count3 = opus_packet_extensions_count_ext(&payload3, &mut per_frame3, 3)
+            let count3 = count_extensions_per_frame(&payload3, &mut per_frame3, 3)
                 .expect("count_ext mutated 2");
             assert_eq!(count3, nb_ext as i32, "mutated-2 count mismatch");
-            let parsed3 = opus_packet_extensions_parse_ext(&payload3, 13, &per_frame3, 3)
+            let parsed3 = parse_extensions_by_frame(&payload3, 13, &per_frame3, 3)
                 .expect("parse_ext mutated 2");
             assert_eq!(parsed3.len(), nb_ext, "mutated-2 parsed count mismatch");
             check_ext_data(expected, &parsed3);
@@ -373,7 +372,7 @@ fn random_extensions_parse() {
         let max_ext = (rng.next_u32() % (MAX_NB_EXTENSIONS as u32 + 1)) as i32;
         let nb_frames = (rng.next_u32() % 48 + 1) as i32;
 
-        match opus_packet_extensions_parse(&payload, max_ext, nb_frames) {
+        match parse_extensions(&payload, max_ext, nb_frames) {
             Ok(parsed) => {
                 for e in &parsed {
                     assert!(
@@ -386,24 +385,20 @@ fn random_extensions_parse() {
 
                 let mut out = vec![0u8; MAX_EXTENSION_SIZE + 1];
                 let Ok(gen_len) =
-                    opus_packet_extensions_generate(&mut out, &parsed, nb_frames, false)
+                    generate_extensions(&mut out, &parsed, nb_frames, Fill::Extensions)
                 else {
                     continue;
                 };
                 out.truncate(gen_len);
 
                 let mut per_frame = [0i32; 48];
-                let count = opus_packet_extensions_count_ext(&out, &mut per_frame, nb_frames)
+                let count = count_extensions_per_frame(&out, &mut per_frame, nb_frames)
                     .expect("count_ext roundtrip");
                 assert_eq!(count as usize, parsed.len(), "roundtrip count mismatch");
 
-                let parsed2 = opus_packet_extensions_parse_ext(
-                    &out,
-                    MAX_NB_EXTENSIONS,
-                    &per_frame,
-                    nb_frames,
-                )
-                .expect("parse_ext roundtrip");
+                let parsed2 =
+                    parse_extensions_by_frame(&out, MAX_NB_EXTENSIONS, &per_frame, nb_frames)
+                        .expect("parse_ext roundtrip");
                 assert_eq!(parsed2.len(), parsed.len(), "roundtrip parsed len mismatch");
                 check_ext_data(&parsed, &parsed2);
             }
@@ -431,14 +426,28 @@ fn repacketizer_out_range_impl() {
     let mut p0_ext = vec![0u8; p0.len() + 64];
     p0_ext[..p0.len()].copy_from_slice(&p0);
     let p0_ext_cap = p0_ext.len() as i32;
-    let p0_len = opus_packet_pad_impl(&mut p0_ext, p0.len() as i32, p0_ext_cap, false, &exts);
-    assert!(p0_len > 0, "pad first packet failed: {p0_len}");
+    let p0_len = pad_with_extensions(
+        &mut p0_ext,
+        p0.len() as i32,
+        p0_ext_cap,
+        Fill::Extensions,
+        &exts,
+    )
+    .expect("pad packet");
+    assert!(p0_len > 0);
 
     let mut p2_ext = vec![0u8; p2.len() + 64];
     p2_ext[..p2.len()].copy_from_slice(&p2);
     let p2_ext_cap = p2_ext.len() as i32;
-    let p2_len = opus_packet_pad_impl(&mut p2_ext, p2.len() as i32, p2_ext_cap, false, &exts);
-    assert!(p2_len > 0, "pad third packet failed: {p2_len}");
+    let p2_len = pad_with_extensions(
+        &mut p2_ext,
+        p2.len() as i32,
+        p2_ext_cap,
+        Fill::Extensions,
+        &exts,
+    )
+    .expect("pad packet");
+    assert!(p2_len > 0);
 
     let mut rp = Repacketizer::new();
     rp.push(&p0_ext[..p0_len as usize]).unwrap();
@@ -452,22 +461,23 @@ fn repacketizer_out_range_impl() {
     let mut sizes = [0i16; 48];
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
-    let frame_count = opus_packet_parse_impl(
+    let frame_count = parse_frames(
         &packet_out[..out_len],
-        false,
+        Framing::Standard,
         None,
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
+    )
+    .expect("parse packet");
     assert_eq!(frame_count, 3, "expected 3 frames");
     assert!(padding_len > 0, "expected packet padding/extensions");
 
     let start = (packet_offset - padding_len) as usize;
     let end = packet_offset as usize;
-    let parsed = opus_packet_extensions_parse(&packet_out[start..end], 10, frame_count)
+    let parsed = parse_extensions(&packet_out[start..end], 10, frame_count)
         .expect("parse repacketized extensions");
     assert_eq!(parsed.len(), 4, "expected 4 extensions");
 

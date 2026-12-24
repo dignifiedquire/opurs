@@ -20,7 +20,7 @@ pub(crate) mod aarch64;
 
 // -- Dispatch functions --
 // Each function dispatches based on the `arch` parameter, which was detected
-// once at encoder/decoder init via `opus_select_arch()`.
+// once at encoder/decoder init via `select_arch()`.
 
 /// SIMD-accelerated 4-way cross-correlation kernel.
 /// Dispatches to SSE on x86 (arch >= SSE), with scalar fallback.

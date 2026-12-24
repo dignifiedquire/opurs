@@ -10,7 +10,7 @@ use crate::{
     opus::{
         decoder::{Clip, Input, PacketPart},
         multistream::layout::{Layout, frame_size},
-        packet::{MAX_FRAMES, opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
+        packet::{Framing, MAX_FRAMES, count_samples, parse_frames},
     },
 };
 
@@ -29,6 +29,7 @@ pub struct Decoder {
 }
 
 impl Decoder {
+    /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_decode_native
     #[inline]
     #[must_use]
     pub(crate) fn max_decode_frame_size(&self) -> i32 {
@@ -126,7 +127,6 @@ impl Decoder {
                 Ok(())
             },
         )
-        .map_err(Error::from_code)
     }
 
     /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
@@ -159,7 +159,6 @@ impl Decoder {
                 Ok(())
             },
         )
-        .map_err(Error::from_code)
     }
 
     /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
@@ -193,7 +192,6 @@ impl Decoder {
                 Ok(())
             },
         )
-        .map_err(Error::from_code)
     }
 
     /// Decodes every stream in turn, and passes each output channel to `copy_channel_out`.
@@ -209,22 +207,21 @@ impl Decoder {
         part: PacketPart,
         clip: Clip,
         mut copy_channel_out: impl FnMut(usize, Option<&[f32]>, usize, usize) -> Result<(), Error>,
-    ) -> Result<usize, i32> {
+    ) -> Result<usize, Error> {
         if frame_size <= 0 {
-            return Err(Error::BadArg as i32);
+            return Err(Error::BadArg);
         }
 
         let do_plc = data.is_empty();
         // Upstream limits the frame size to 120 ms before decoding any stream.
         let mut frame_size = frame_size.min(self.max_decode_frame_size());
         if !do_plc && data.len() < 2 * self.layout.streams() - 1 {
-            return Err(Error::InvalidPacket as i32);
+            return Err(Error::InvalidPacket);
         }
         if !do_plc {
-            let samples =
-                multistream_packet_validate(data, self.layout.streams() as i32, self.sample_rate)?;
+            let samples = validate_packet(data, self.layout.streams() as i32, self.sample_rate)?;
             if samples > frame_size {
-                return Err(Error::BufferTooSmall as i32);
+                return Err(Error::BufferTooSmall);
             }
         }
 
@@ -238,17 +235,21 @@ impl Decoder {
                 1usize
             };
             if !do_plc && remaining <= 0 {
-                return Err(Error::InternalError as i32);
+                return Err(Error::InternalError);
             }
             let buf = &mut self.buf[..frame_size as usize * stream_channels];
-            let self_delimited = stream_id + 1 != self.layout.streams();
+            let framing = if stream_id + 1 == self.layout.streams() {
+                Framing::Standard
+            } else {
+                Framing::SelfDelimited
+            };
             let mut packet_offset = 0i32;
-            let ret = match self.decoders[stream_id].decode_native(
+            let ret = self.decoders[stream_id].decode_native(
                 payload,
                 buf,
                 frame_size,
                 part,
-                self_delimited,
+                framing,
                 if data.is_empty() {
                     None
                 } else {
@@ -257,17 +258,14 @@ impl Decoder {
                 clip,
                 None,
                 0,
-            ) {
-                Ok(ret) => ret,
-                Err(err) => return Err(err.code()),
-            };
+            )?;
             if ret <= 0 {
-                return Err(ret);
+                return Err(Error::InternalError);
             }
 
             if !do_plc {
                 if packet_offset <= 0 || packet_offset > remaining {
-                    return Err(Error::InvalidPacket as i32);
+                    return Err(Error::InvalidPacket);
                 }
                 payload = &payload[packet_offset as usize..];
                 remaining -= packet_offset;
@@ -279,25 +277,25 @@ impl Decoder {
             if stream_channels == 2 {
                 let mut prev = -1;
                 while let Some(chan) = self.layout.left_channel(stream, prev) {
-                    copy_channel_out(chan, Some(&self.buf), 2, size).map_err(Error::code)?;
+                    copy_channel_out(chan, Some(&self.buf), 2, size)?;
                     prev = chan as i32;
                 }
                 let mut prev = -1;
                 while let Some(chan) = self.layout.right_channel(stream, prev) {
-                    copy_channel_out(chan, Some(&self.buf[1..]), 2, size).map_err(Error::code)?;
+                    copy_channel_out(chan, Some(&self.buf[1..]), 2, size)?;
                     prev = chan as i32;
                 }
             } else {
                 let mut prev = -1;
                 while let Some(chan) = self.layout.mono_channel(stream, prev) {
-                    copy_channel_out(chan, Some(&self.buf), 1, size).map_err(Error::code)?;
+                    copy_channel_out(chan, Some(&self.buf), 1, size)?;
                     prev = chan as i32;
                 }
             }
         }
         for (chan, &mapping) in self.layout.mapping().iter().enumerate() {
             if mapping == 255 {
-                copy_channel_out(chan, None, 0, frame_size as usize).map_err(Error::code)?;
+                copy_channel_out(chan, None, 0, frame_size as usize)?;
             }
         }
         Ok(frame_size as usize)
@@ -392,38 +390,40 @@ impl Decoder {
     }
 }
 
-fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<i32, i32> {
+/// Upstream C: src/opus_multistream_decoder.c:opus_multistream_packet_validate
+fn validate_packet(data: &[u8], nb_streams: i32, fs: i32) -> Result<i32, Error> {
     let mut payload = data;
     let mut remaining = data.len() as i32;
     let mut samples = 0i32;
 
     for stream_idx in 0..nb_streams {
         if remaining <= 0 {
-            return Err(Error::InvalidPacket as i32);
+            return Err(Error::InvalidPacket);
         }
 
         let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
-        let count = opus_packet_parse_impl(
+        parse_frames(
             payload,
-            stream_idx != nb_streams - 1,
+            if stream_idx == nb_streams - 1 {
+                Framing::Standard
+            } else {
+                Framing::SelfDelimited
+            },
             None,
             None,
             &mut size,
             None,
             Some(&mut packet_offset),
             None,
-        );
-        if count < 0 {
-            return Err(count);
-        }
+        )?;
         if packet_offset <= 0 || packet_offset > remaining {
-            return Err(Error::InvalidPacket as i32);
+            return Err(Error::InvalidPacket);
         }
 
-        let tmp_samples = opus_packet_get_nb_samples_raw(&payload[..packet_offset as usize], fs);
+        let tmp_samples = count_samples(&payload[..packet_offset as usize], fs)?;
         if stream_idx != 0 && samples != tmp_samples {
-            return Err(Error::InvalidPacket as i32);
+            return Err(Error::InvalidPacket);
         }
         samples = tmp_samples;
         payload = &payload[packet_offset as usize..];

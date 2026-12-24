@@ -10,17 +10,16 @@
     reason = "calls target-feature kernels, and vector loads and stores take raw pointers"
 )]
 
-use crate::arch::Arch;
+use crate::{
+    arch::Arch,
+    silk::ltp::{VqWmatEcParams, VqWmatEcResult},
+};
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) mod x86;
 
 #[cfg(target_arch = "aarch64")]
 pub(crate) mod aarch64;
-
-// -- Dispatch functions --
-// Placeholder dispatchers — implementations are added in later phases.
-// For now, all dispatch to scalar.
 
 /// SIMD-accelerated short-term prediction for noise shaping quantizer.
 /// Dispatches to NEON on aarch64, SSE4.1 on x86, with scalar fallback.
@@ -31,7 +30,7 @@ pub(crate) mod aarch64;
 pub(crate) fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
-    order: i32,
+    order: usize,
     arch: Arch,
 ) -> i32 {
     #[cfg(target_arch = "aarch64")]
@@ -39,7 +38,7 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
         return unsafe {
-            aarch64::noise_shape_quantizer_short_prediction_neon(buf32, coef16, order)
+            aarch64::noise_shape_quantizer_short_prediction_neon(buf32, coef16, order as i32)
         };
     }
 
@@ -47,7 +46,9 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
     if arch.has_sse4_1() {
         // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::noise_shape_quantizer_short_prediction_sse4_1(buf32, coef16, order) };
+        return unsafe {
+            x86::noise_shape_quantizer_short_prediction_sse4_1(buf32, coef16, order as i32)
+        };
     }
 
     let _ = arch;
@@ -74,8 +75,7 @@ pub(crate) fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     super::float::math::inner_product_scalar(data1, data2)
 }
 
-/// SIMD-accelerated VAD energy accumulation: sum of (X\[_i\] >> 3)^2.
-/// Dispatches to SSE2 on x86, with scalar fallback.
+/// Returns the sum of `(sample >> 3)^2`, with SSE2 on x86.
 #[inline]
 #[must_use]
 pub fn vad_energy(x: &[i16], arch: Arch) -> i32 {
@@ -99,7 +99,7 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
-    order: i32,
+    order: usize,
     arch: Arch,
 ) -> i32 {
     #[cfg(target_arch = "aarch64")]
@@ -118,60 +118,17 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
 ///
 /// Upstream C: silk/main.h:silk_VQ_WMat_EC
 #[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub fn vq_wmat_ec(
-    ind: &mut i8,
-    res_nrg_q15: &mut i32,
-    rate_dist_q8: &mut i32,
-    gain_q7: &mut i32,
-    xx_q17: &[i32],
-    x_x_q17: &[i32],
-    cb_q7: &[i8],
-    cb_gain_q7: &[u8],
-    cl_q5: &[u8],
-    subfr_len: i32,
-    max_gain_q7: i32,
-    l: i32,
-    arch: Arch,
-) {
+#[must_use]
+pub fn vq_wmat_ec(params: &VqWmatEcParams<'_>, arch: Arch) -> VqWmatEcResult {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse4_1() {
         // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        unsafe {
-            x86::vq_wmat_ec_sse4_1(
-                ind,
-                res_nrg_q15,
-                rate_dist_q8,
-                gain_q7,
-                xx_q17,
-                x_x_q17,
-                cb_q7,
-                cb_gain_q7,
-                cl_q5,
-                subfr_len,
-                max_gain_q7,
-                l,
-            );
-        }
-        return;
+        return unsafe { x86::vq_wmat_ec_sse4_1(params) };
     }
 
     let _ = arch;
-    let vq = super::ltp::vq_wmat_ec_scalar(&super::ltp::VqWmatEcParams {
-        xx_q17,
-        x_x_q17,
-        cb_q7,
-        cb_gain_q7,
-        cl_q5,
-        subfr_len,
-        max_gain_q7,
-        l,
-    });
-    *ind = vq.ind;
-    *res_nrg_q15 = vq.res_nrg_q15;
-    *rate_dist_q8 = vq.rate_dist_q8;
-    *gain_q7 = vq.gain_q7;
+    super::ltp::vq_wmat_ec_scalar(params)
 }
 
 /// SIMD-accelerated LPC inverse prediction gain.
@@ -225,7 +182,7 @@ pub(crate) fn nsq_del_dec(
     tilt_q14: &[i32],
     lf_shp_q14: &[i32],
     gains_q16: &[i32],
-    pitch_l: &[i32],
+    pitch_l: &[usize],
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
@@ -320,13 +277,13 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     x_sc_q10: &mut [i32],
     s_ltp: &[i16],
     s_ltp_q15: &mut [i32],
-    subfr: i32,
-    n_states_delayed_decision: i32,
+    subfr: usize,
+    n_states_delayed_decision: usize,
     ltp_scale_q14: i32,
     gains_q16: &[i32],
-    pitch_l: &[i32],
-    signal_type: i32,
-    decision_delay: i32,
+    pitch_l: &[usize],
+    signal_type: super::indices::SignalType,
+    decision_delay: usize,
 ) {
     assert!(ps_enc_c.arch.has_sse4_1());
     // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
@@ -356,7 +313,8 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[must_use]
-fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
+fn use_nsq_del_dec_avx2(arch: Arch, n_states: usize) -> bool {
+    // With one or two states, the AVX2 code can be slower on some AMD Zen CPUs.
     arch.has_avx2() && n_states > 2 && n_states <= 4
 }
 
@@ -369,7 +327,7 @@ fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
 pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     nsq: &mut super::nsq::NsqState,
     ps_del_dec: &mut [super::nsq_del_dec::NsqDelDecState],
-    signal_type: i32,
+    signal_type: super::indices::SignalType,
     x_q10: &[i32],
     pulses: &mut [i8],
     pulses_off: usize,
@@ -379,21 +337,21 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     a_q12: &[i16],
     b_q14: &[i16],
     ar_shp_q13: &[i16],
-    lag: i32,
+    lag: usize,
     harm_shape_fir_packed_q14: i32,
     tilt_q14: i32,
     lf_shp_q14: i32,
     gain_q16: i32,
     lambda_q10: i32,
     offset_q10: i32,
-    length: i32,
-    subfr: i32,
-    shaping_lpc_order: i32,
-    predict_lpc_order: i32,
+    length: usize,
+    subfr: usize,
+    shaping_lpc_order: usize,
+    predict_lpc_order: usize,
     warping_q16: i32,
-    n_states_delayed_decision: i32,
-    smpl_buf_idx: &mut i32,
-    decision_delay: i32,
+    n_states_delayed_decision: usize,
+    smpl_buf_idx: &mut usize,
+    decision_delay: usize,
     arch: Arch,
 ) {
     assert!(arch.has_sse4_1());
@@ -437,7 +395,8 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 #[cfg(target_arch = "aarch64")]
 #[inline]
 #[must_use]
-fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
+fn use_neon_nsq_del_dec(arch: Arch, n_states: usize) -> bool {
+    // The NEON code holds up to 4 states, and can be slower than the scalar code with one or two.
     arch.has_neon() && n_states > 2 && n_states <= 4
 }
 

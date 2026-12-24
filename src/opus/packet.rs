@@ -9,6 +9,8 @@ use crate::{
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
+///
+/// Upstream C: src/opus_private.h:OpusRepacketizer
 pub(crate) const MAX_FRAMES: usize = 48;
 
 /// Encode a frame size in Opus variable-length size format.
@@ -48,34 +50,13 @@ fn parse_size(data: &[u8], len: i32, size: &mut i16) -> i32 {
     }
 }
 
-/// Gets the number of samples per frame from an Opus packet.
-///
-/// - `data`: The first byte of an opus packet.
-/// - `fs`: Sampling rate in Hz.
-///   This must be a multiple of 400, or inaccurate results will be returned.
-///
-/// Returns the number of samples per frame.
-///
-/// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
-#[must_use]
-pub(crate) fn opus_packet_get_samples_per_frame(data: u8, fs: i32) -> i32 {
-    if data & 0x80 != 0 {
-        let audiosize = i32::from(data) >> 3 & 0x3;
-        (fs << audiosize) / 400
-    } else if i32::from(data) & 0x60 == 0x60 {
-        if i32::from(data) & 0x8 != 0 {
-            fs / 50
-        } else {
-            fs / 100
-        }
-    } else {
-        let audiosize = i32::from(data) >> 3 & 0x3;
-        if audiosize == 3 {
-            fs * 60 / 1000
-        } else {
-            (fs << audiosize) / 100
-        }
-    }
+/// Whether a packet codes the size of its last frame.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Framing {
+    /// The last frame ends with the packet's buffer.
+    Standard,
+    /// The packet codes the size, as every stream of a multistream packet but the last does.
+    SelfDelimited,
 }
 
 /// Parses internal opus packets according to
@@ -88,31 +69,29 @@ pub(crate) fn opus_packet_get_samples_per_frame(data: u8, fs: i32) -> i32 {
 /// - TOC code 3: N frames (CBR or VBR), optional padding, optional
 ///   self-delimited trailing length
 ///
-/// Returns:
-/// - positive frame count on success
-/// - negative `OPUS_*` code on invalid packet or bad arguments
+/// Returns the frame count.
 ///
 /// Upstream C: src/opus.c:opus_packet_parse_impl
-pub fn opus_packet_parse_impl(
+pub fn parse_frames(
     data: &[u8],
-    self_delimited: bool,
+    framing: Framing,
     out_toc: Option<&mut u8>,
     mut frames: Option<&mut [usize]>,
     size: &mut [i16],
     payload_offset: Option<&mut i32>,
     packet_offset: Option<&mut i32>,
     mut padding_out: Option<&mut i32>,
-) -> i32 {
+) -> Result<i32> {
     let len = data.len() as i32;
     if len < 0 {
-        return Error::BadArg as i32;
+        return Err(Error::BadArg);
     }
     if let Some(padding_out) = padding_out.as_mut() {
         **padding_out = 0;
     }
 
     if data.is_empty() || len == 0 {
-        return Error::InvalidPacket as i32;
+        return Err(Error::InvalidPacket);
     }
 
     // the number of encoded frames
@@ -121,7 +100,7 @@ pub fn opus_packet_parse_impl(
     // the number of padding bytes
     let mut pad: i32 = 0;
 
-    let framesize = opus_packet_get_samples_per_frame(data[0], 48000);
+    let framesize = Toc(data[0]).samples_per_frame(48000);
 
     // the table of content byte
     let toc = data[0];
@@ -140,9 +119,9 @@ pub fn opus_packet_parse_impl(
             // Two CBR frames
             count = 2;
             is_cbr = true;
-            if !self_delimited {
+            if framing == Framing::Standard {
                 if len & 0x1 != 0 {
-                    return Error::InvalidPacket as i32;
+                    return Err(Error::InvalidPacket);
                 }
                 last_size = len / 2;
                 // If last_size doesn't fit in size[0], we'll catch it later
@@ -155,7 +134,7 @@ pub fn opus_packet_parse_impl(
             let bytes = parse_size(data, len, &mut size[0]);
             len -= bytes;
             if size[0] < 0 || i32::from(size[0]) > len {
-                return Error::InvalidPacket as i32;
+                return Err(Error::InvalidPacket);
             }
             data = &data[bytes as usize..];
             offset += bytes as usize;
@@ -164,7 +143,7 @@ pub fn opus_packet_parse_impl(
         _ => {
             // Multiple CBR/VBR frames (from 0 to 120 ms)
             if len < 1 {
-                return Error::InvalidPacket as i32;
+                return Err(Error::InvalidPacket);
             }
             // Number of frames encoded in bits 0 to 5
             let ch = data[0];
@@ -172,7 +151,7 @@ pub fn opus_packet_parse_impl(
             offset += 1;
             count = i32::from(ch) & 0x3f;
             if count <= 0 || framesize * count > 5760 {
-                return Error::InvalidPacket as i32;
+                return Err(Error::InvalidPacket);
             }
             len -= 1;
 
@@ -181,7 +160,7 @@ pub fn opus_packet_parse_impl(
             if has_padding {
                 loop {
                     if len <= 0 {
-                        return Error::InvalidPacket as i32;
+                        return Err(Error::InvalidPacket);
                     }
                     let p = data[0].into();
                     data = &data[1..];
@@ -199,7 +178,7 @@ pub fn opus_packet_parse_impl(
                 }
             }
             if len < 0 {
-                return Error::InvalidPacket as i32;
+                return Err(Error::InvalidPacket);
             }
 
             // VBR flag is bit 7
@@ -211,20 +190,20 @@ pub fn opus_packet_parse_impl(
                     let bytes = parse_size(data, len, &mut size[i as usize]);
                     len -= bytes;
                     if i32::from(size[i as usize]) < 0 || i32::from(size[i as usize]) > len {
-                        return Error::InvalidPacket as i32;
+                        return Err(Error::InvalidPacket);
                     }
                     data = &data[bytes as usize..];
                     offset += bytes as usize;
                     last_size -= bytes + i32::from(size[i as usize]);
                 }
                 if last_size < 0 {
-                    return Error::InvalidPacket as i32;
+                    return Err(Error::InvalidPacket);
                 }
-            } else if !self_delimited {
+            } else if framing == Framing::Standard {
                 // CBR case
                 last_size = len / count;
                 if last_size * count != len {
-                    return Error::InvalidPacket as i32;
+                    return Err(Error::InvalidPacket);
                 }
                 for i in 0..count - 1 {
                     size[i as usize] = last_size as i16;
@@ -234,11 +213,11 @@ pub fn opus_packet_parse_impl(
     }
 
     // Self-delimited framing has an extra size for the last frame.
-    if self_delimited {
+    if framing == Framing::SelfDelimited {
         let bytes = parse_size(data, len, &mut size[count as usize - 1]);
         len -= bytes;
         if size[count as usize - 1] < 0 || i32::from(size[(count - 1) as usize]) > len {
-            return Error::InvalidPacket as i32;
+            return Err(Error::InvalidPacket);
         }
         data = &data[bytes as usize..];
         offset += bytes as usize;
@@ -246,20 +225,20 @@ pub fn opus_packet_parse_impl(
         // For CBR packets, apply the size to all the frames.
         if is_cbr {
             if i32::from(size[(count - 1) as usize]) * count > len {
-                return Error::InvalidPacket as i32;
+                return Err(Error::InvalidPacket);
             }
             for i in 0..count - 1 {
                 size[i as usize] = size[(count - 1) as usize];
             }
         } else if bytes + i32::from(size[(count - 1) as usize]) > last_size {
-            return Error::InvalidPacket as i32;
+            return Err(Error::InvalidPacket);
         }
     } else {
         // Because it's not encoded explicitly, it's possible the size of the
         // last packet (or all the packets, for the CBR case) is larger than
         // 1275. Reject them here.
         if last_size > 1275 {
-            return Error::InvalidPacket as i32;
+            return Err(Error::InvalidPacket);
         }
         size[(count - 1) as usize] = last_size as i16;
     }
@@ -274,7 +253,7 @@ pub fn opus_packet_parse_impl(
         }
         let size = size[i] as usize;
         if size > data.len() {
-            return Error::InvalidPacket as i32;
+            return Err(Error::InvalidPacket);
         }
         data = &data[size..];
         offset += size;
@@ -290,7 +269,7 @@ pub fn opus_packet_parse_impl(
         **padding_out = pad;
     }
 
-    count
+    Ok(count)
 }
 
 /// A single unit of transmitted Opus data, parsed into frames and padding borrowed from its bytes.
@@ -314,7 +293,8 @@ pub fn opus_packet_parse_impl(
 /// ```
 #[derive(Clone, derive_more::Debug)]
 pub struct Packet<'a> {
-    toc: u8,
+    #[debug("{:?}", toc.0)]
+    toc: Toc,
     #[debug("{:?}", frames.get(..*count).unwrap_or_default())]
     frames: [&'a [u8]; MAX_FRAMES],
     #[debug(skip)]
@@ -336,17 +316,16 @@ impl<'a> Packet<'a> {
         let mut sizes = [0; MAX_FRAMES];
         let mut packet_offset = 0;
         let mut padding_len = 0;
-        let count = opus_packet_parse_impl(
+        let count = parse_frames(
             data,
-            false,
+            Framing::Standard,
             Some(&mut toc),
             Some(&mut offsets),
             &mut sizes,
             None,
             Some(&mut packet_offset),
             Some(&mut padding_len),
-        );
-        let count = usize::try_from(count).map_err(|_| Error::from_code(count))?;
+        )? as usize;
         let mut frames: [&[u8]; MAX_FRAMES] = [&[]; MAX_FRAMES];
         for ((frame, &offset), &size) in frames.iter_mut().zip(&offsets).zip(&sizes).take(count) {
             let size = usize::try_from(size).map_err(|_| Error::InvalidPacket)?;
@@ -361,7 +340,7 @@ impl<'a> Packet<'a> {
             .and_then(|start| data.get(start..end))
             .ok_or(Error::InvalidPacket)?;
         Ok(Packet {
-            toc,
+            toc: Toc(toc),
             frames,
             count,
             padding,
@@ -373,7 +352,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
-        opus_packet_get_bandwidth(self.toc)
+        self.toc.bandwidth()
     }
 
     /// Returns the channel count of the packet.
@@ -381,7 +360,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
     #[must_use]
     pub fn channels(&self) -> Channels {
-        opus_packet_get_nb_channels(self.toc)
+        self.toc.channels()
     }
 
     /// Returns the codec mode of the packet.
@@ -389,7 +368,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
     #[must_use]
     pub fn mode(&self) -> Mode {
-        opus_packet_get_mode(self.toc)
+        self.toc.mode()
     }
 
     /// Returns the frames of the packet, in order.
@@ -402,8 +381,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
     pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
-        usize::try_from(opus_packet_get_samples_per_frame(self.toc, i32::from(rate)))
-            .unwrap_or_default()
+        usize::try_from(self.toc.samples_per_frame(i32::from(rate))).unwrap_or_default()
     }
 
     /// Returns the samples per channel in the packet at `rate`.
@@ -432,7 +410,7 @@ impl<'a> Packet<'a> {
             return false;
         };
         // The LBRR flags follow one VAD flag per 20 ms SILK frame.
-        let silk_frames = (opus_packet_get_samples_per_frame(self.toc, 48_000) / 960).max(1);
+        let silk_frames = (self.toc.samples_per_frame(48_000) / 960).max(1);
         let mut lbrr = first >> (7 - silk_frames) & 0x1;
         if self.channels() == Channels::Stereo {
             lbrr |= first >> (6 - 2 * silk_frames) & 0x1;
@@ -441,128 +419,156 @@ impl<'a> Packet<'a> {
     }
 }
 
-/// Returns the audio bandwidth the TOC byte `toc` signals.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
-#[must_use]
-pub(crate) fn opus_packet_get_bandwidth(toc: u8) -> Bandwidth {
-    if toc & 0x80 != 0 {
-        match toc >> 5 & 0x3 {
-            0 => Bandwidth::Narrowband,
-            1 => Bandwidth::Wideband,
-            2 => Bandwidth::Superwideband,
-            _ => Bandwidth::Fullband,
-        }
-    } else if toc & 0x60 == 0x60 {
-        if toc & 0x10 != 0 {
-            Bandwidth::Fullband
-        } else {
-            Bandwidth::Superwideband
-        }
-    } else {
-        match toc >> 5 & 0x3 {
-            0 => Bandwidth::Narrowband,
-            1 => Bandwidth::Mediumband,
-            _ => Bandwidth::Wideband,
-        }
-    }
-}
-
-/// Returns the channel count the TOC byte `toc` signals.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
-#[must_use]
-pub(crate) fn opus_packet_get_nb_channels(toc: u8) -> Channels {
-    if toc & 0x4 != 0 {
-        Channels::Stereo
-    } else {
-        Channels::Mono
-    }
-}
-
-/// Returns the codec mode the TOC byte `toc` signals.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_mode
-#[must_use]
-pub(crate) fn opus_packet_get_mode(toc: u8) -> Mode {
-    if toc & 0x80 != 0 {
-        Mode::CeltOnly
-    } else if toc & 0x60 == 0x60 {
-        Mode::Hybrid
-    } else {
-        Mode::SilkOnly
-    }
-}
-
-/// Returns the frame count the first two bytes of `packet` signal, or a negative `OPUS_*` code.
+/// Returns the frame count the first two bytes of `packet` signal.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
-#[must_use]
-pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
+pub(crate) fn count_frames(packet: &[u8]) -> Result<i32> {
     if packet.is_empty() {
-        return Error::BadArg as i32;
+        return Err(Error::BadArg);
     }
     let count = packet[0] & 0x3;
     if count == 0 {
-        1
+        Ok(1)
     } else if count != 3 {
-        2
+        Ok(2)
     } else if packet.len() < 2 {
-        Error::InvalidPacket as i32
+        Err(Error::InvalidPacket)
     } else {
-        i32::from(packet[1] & 0x3f)
+        Ok(i32::from(packet[1] & 0x3f))
     }
 }
 
-/// Returns the samples per channel `packet` decodes to at `fs` Hz, or a negative `OPUS_*` code.
+/// Returns the samples per channel `packet` decodes to at `fs` Hz.
 ///
 /// Reads only the first two bytes, and rejects packets longer than 120 ms.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-#[must_use]
-pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
-    let count: i32 = opus_packet_get_nb_frames(packet);
-    if count < 0 {
-        return count;
-    }
-    let samples = count * opus_packet_get_samples_per_frame(packet[0], fs);
+pub(crate) fn count_samples(packet: &[u8], fs: i32) -> Result<i32> {
+    let count = count_frames(packet)?;
+    let samples = count * Toc(packet[0]).samples_per_frame(fs);
     if samples * 25 > fs * 3 {
-        Error::InvalidPacket as i32
+        Err(Error::InvalidPacket)
     } else {
-        samples
+        Ok(samples)
     }
 }
 
-/// Upstream C: src/opus_encoder.c:gen_toc
-#[must_use]
-pub(crate) fn gen_toc(
-    mode: Mode,
-    mut framerate: i32,
-    bandwidth: Bandwidth,
-    channels: Channels,
-) -> u8 {
-    let mut period: i32 = 0;
-    let mut toc: u8;
-    while framerate < 400 {
-        framerate <<= 1;
-        period += 1;
-    }
-    if mode == Mode::SilkOnly {
-        toc = ((bandwidth as i32 - Bandwidth::Narrowband as i32) << 5) as u8;
-        toc = (i32::from(toc) | (period - 2) << 3) as u8;
-    } else if mode == Mode::CeltOnly {
-        let mut tmp: i32 = bandwidth as i32 - Bandwidth::Mediumband as i32;
-        if tmp < 0 {
-            tmp = 0;
+/// The first byte of a packet, which holds its mode, bandwidth, frame duration and channels.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct Toc(pub(crate) u8);
+
+impl Toc {
+    /// Encodes the mode, bandwidth, frame duration and channels of a packet.
+    ///
+    /// Upstream C: src/opus_encoder.c:gen_toc
+    #[must_use]
+    pub(crate) fn new(
+        mode: Mode,
+        mut framerate: i32,
+        bandwidth: Bandwidth,
+        channels: Channels,
+    ) -> Self {
+        let mut period: i32 = 0;
+        let mut toc: u8;
+        while framerate < 400 {
+            framerate <<= 1;
+            period += 1;
         }
-        toc = 0x80;
-        toc = (i32::from(toc) | tmp << 5) as u8;
-        toc = (i32::from(toc) | period << 3) as u8;
-    } else {
-        toc = 0x60;
-        toc = (i32::from(toc) | (bandwidth as i32 - Bandwidth::Superwideband as i32) << 4) as u8;
-        toc = (i32::from(toc) | (period - 2) << 3) as u8;
+        if mode == Mode::SilkOnly {
+            toc = ((bandwidth as i32 - Bandwidth::Narrowband as i32) << 5) as u8;
+            toc = (i32::from(toc) | (period - 2) << 3) as u8;
+        } else if mode == Mode::CeltOnly {
+            let mut tmp: i32 = bandwidth as i32 - Bandwidth::Mediumband as i32;
+            if tmp < 0 {
+                tmp = 0;
+            }
+            toc = 0x80;
+            toc = (i32::from(toc) | tmp << 5) as u8;
+            toc = (i32::from(toc) | period << 3) as u8;
+        } else {
+            toc = 0x60;
+            toc =
+                (i32::from(toc) | (bandwidth as i32 - Bandwidth::Superwideband as i32) << 4) as u8;
+            toc = (i32::from(toc) | (period - 2) << 3) as u8;
+        }
+        toc = (i32::from(toc) | i32::from(channels == Channels::Stereo) << 2) as u8;
+        Self(toc)
     }
-    toc = (i32::from(toc) | i32::from(channels == Channels::Stereo) << 2) as u8;
-    toc
+
+    /// Returns the samples per channel in each frame at `fs` Hz, which must be a multiple of 400.
+    ///
+    /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+    #[must_use]
+    pub(crate) fn samples_per_frame(self, fs: i32) -> i32 {
+        if self.0 & 0x80 != 0 {
+            let audiosize = i32::from(self.0) >> 3 & 0x3;
+            (fs << audiosize) / 400
+        } else if i32::from(self.0) & 0x60 == 0x60 {
+            if i32::from(self.0) & 0x8 != 0 {
+                fs / 50
+            } else {
+                fs / 100
+            }
+        } else {
+            let audiosize = i32::from(self.0) >> 3 & 0x3;
+            if audiosize == 3 {
+                fs * 60 / 1000
+            } else {
+                (fs << audiosize) / 100
+            }
+        }
+    }
+
+    /// Returns the audio bandwidth of the packet.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+    #[must_use]
+    pub(crate) fn bandwidth(self) -> Bandwidth {
+        if self.0 & 0x80 != 0 {
+            match self.0 >> 5 & 0x3 {
+                0 => Bandwidth::Narrowband,
+                1 => Bandwidth::Wideband,
+                2 => Bandwidth::Superwideband,
+                _ => Bandwidth::Fullband,
+            }
+        } else if self.0 & 0x60 == 0x60 {
+            if self.0 & 0x10 != 0 {
+                Bandwidth::Fullband
+            } else {
+                Bandwidth::Superwideband
+            }
+        } else {
+            match self.0 >> 5 & 0x3 {
+                0 => Bandwidth::Narrowband,
+                1 => Bandwidth::Mediumband,
+                _ => Bandwidth::Wideband,
+            }
+        }
+    }
+
+    /// Returns the channel count of the packet.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+    #[must_use]
+    pub(crate) fn channels(self) -> Channels {
+        if self.0 & 0x4 != 0 {
+            Channels::Stereo
+        } else {
+            Channels::Mono
+        }
+    }
+
+    /// Returns the codec mode of the packet.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+    #[must_use]
+    pub(crate) fn mode(self) -> Mode {
+        if self.0 & 0x80 != 0 {
+            Mode::CeltOnly
+        } else if self.0 & 0x60 == 0x60 {
+            Mode::Hybrid
+        } else {
+            Mode::SilkOnly
+        }
+    }
 }

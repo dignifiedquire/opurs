@@ -20,7 +20,7 @@ use crate::{
         },
         projection::{
             matrix::{DemixingMatrix, MappingMatrix},
-            tables::projection_matrices_for_order_plus_one,
+            tables::matrix_defs,
         },
     },
 };
@@ -38,7 +38,8 @@ pub struct Encoder {
     encoder: multistream::Encoder,
 }
 
-fn get_streams_from_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, i32), Error> {
+/// Upstream C: src/opus_projection_encoder.c:get_streams_from_channels
+fn streams_for_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, i32), Error> {
     if family != MappingFamily::AmbisonicsProjection {
         return Err(Error::BadArg);
     }
@@ -71,10 +72,8 @@ impl Encoder {
         // Upstream's create reports a layout its size calculation rejects as an allocation
         // failure.
         let (streams, coupled_streams, order_plus_one) =
-            get_streams_from_channels(channels, family).map_err(|_| Error::AllocFail)?;
-        let Some((mixing_matrix_def, demixing_matrix_def)) =
-            projection_matrices_for_order_plus_one(order_plus_one)
-        else {
+            streams_for_channels(channels, family).map_err(|_| Error::AllocFail)?;
+        let Some((mixing_matrix_def, demixing_matrix_def)) = matrix_defs(order_plus_one) else {
             return Err(Error::AllocFail);
         };
         let mixing_matrix = MappingMatrix::new(
@@ -150,19 +149,15 @@ impl Encoder {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
         let analysis_input = DownmixInput::Int(pcm);
-        let ret = self.encoder.encode_native(
+        let len = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Int(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             16,
             &analysis_input,
             0,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        )?;
+        Ok(len as usize)
     }
 
     /// Encodes a frame of interleaved `f32` samples into `data`, and returns the bytes written.
@@ -174,19 +169,15 @@ impl Encoder {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
         let analysis_input = DownmixInput::Float(pcm);
-        let ret = self.encoder.encode_native(
+        let len = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Float(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             24,
             &analysis_input,
             1,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        )?;
+        Ok(len as usize)
     }
 
     /// Encodes a frame of interleaved 24-bit samples in `i32` into `data`, and returns the bytes
@@ -201,19 +192,15 @@ impl Encoder {
         // Upstream analyzes this input with `downmix_int`, reading the 32-bit samples as
         // 16-bit halves in memory order.
         let analysis_input = DownmixInput::Int24AsInt(pcm);
-        let ret = self.encoder.encode_native(
+        let len = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Int24(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             24,
             &analysis_input,
             0,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        )?;
+        Ok(len as usize)
     }
 
     /// Sets the application of every stream.

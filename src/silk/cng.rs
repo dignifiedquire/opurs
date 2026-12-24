@@ -5,12 +5,13 @@
 use crate::silk::{
     constants::{
         CNG_BUF_MASK_MAX, CNG_GAIN_SMTH_Q16, CNG_GAIN_SMTH_THRESHOLD_Q16, CNG_NLSF_SMTH_Q16,
-        MAX_FRAME_LENGTH, MAX_LPC_ORDER, TYPE_NO_VOICE_ACTIVITY,
+        MAX_FRAME_LENGTH, MAX_LPC_ORDER,
     },
     decoder_state::{DecoderFrameParams, DecoderState},
     fixed_point::{
         lshift_sat32, rand, rshift_round, sat16, smlawb, smultt, smulwb, smulww, sqrt_approx,
     },
+    indices::SignalType,
     nlsf::nlsf2a,
 };
 
@@ -26,7 +27,7 @@ pub(crate) struct ComfortNoiseState {
     pub cng_synth_state: [i32; MAX_LPC_ORDER],
     pub cng_smth_gain_q16: i32,
     pub rand_seed: i32,
-    pub fs_khz: i32,
+    pub fs_khz: usize,
 }
 
 impl Default for ComfortNoiseState {
@@ -42,16 +43,10 @@ impl Default for ComfortNoiseState {
     }
 }
 
-/// Generates excitation for CNG LPC synthesis
+/// Fills `exc_q14` with samples drawn at random from the start of `exc_buf_q14`.
 ///
-/// ```text
-/// exc_q14[]       O     CNG excitation signal Q10
-/// exc_buf_q14[]   I     Random samples buffer Q10
-/// length          I     Length
-/// rand_seed       I/O   seed to random index generator
-/// ```
-#[inline]
 /// Upstream C: silk/CNG.c:silk_CNG_exc
+#[inline]
 fn cng_excitation(exc_q14: &mut [i32], exc_buf_q14: &[i32], rand_seed: &mut i32) {
     let mut exc_mask = CNG_BUF_MASK_MAX;
     while exc_mask > exc_q14.len() as i32 {
@@ -84,15 +79,10 @@ impl DecoderState {
         self.cng.rand_seed = 3176576;
     }
 
-    /// Updates CNG estimate, and applies the CNG when packet was lost
+    /// Updates the comfort noise in inactive frames, and adds it to a lost `frame`.
     ///
-    /// ```text
-    /// ps_dec_ctrl     I/O   Decoder control
-    /// frame[]       I/O   Signal
-    /// length        I     Length of residual
-    /// ```
-    #[inline]
     /// Upstream C: silk/CNG.c:silk_CNG
+    #[inline]
     pub(crate) fn add_comfort_noise(
         &mut self,
         ps_dec_ctrl: &mut DecoderFrameParams,
@@ -105,7 +95,7 @@ impl DecoderState {
             self.cng.fs_khz = self.fs_khz;
         }
         let ps_cng: &mut ComfortNoiseState = &mut self.cng;
-        if self.loss_cnt == 0 && self.prev_signal_type == TYPE_NO_VOICE_ACTIVITY {
+        if self.loss_cnt == 0 && self.prev_signal_type == SignalType::NoVoiceActivity {
             /* Update CNG parameters */
 
             /* Smoothing of LSF's  */

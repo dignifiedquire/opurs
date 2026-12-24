@@ -2,7 +2,7 @@
 mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
-use opurs::internals::{Arch, inner_prod, opus_select_arch, pvq_search};
+use opurs::internals::{Arch, inner_prod, pvq_search, select_arch};
 use test_rng::TestRng;
 
 fn generate_f32_signal(len: usize, seed: u32) -> Vec<f32> {
@@ -21,7 +21,7 @@ fn bench_celt_inner_prod_vq(c: &mut Criterion) {
         let x = generate_f32_signal(n, 42);
         let y = generate_f32_signal(n, 123);
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            let arch = opus_select_arch();
+            let arch = select_arch();
             b.iter(|| black_box(inner_prod(&x, &y, n, arch)));
         });
     }
@@ -29,7 +29,7 @@ fn bench_celt_inner_prod_vq(c: &mut Criterion) {
 }
 
 fn bench_op_pvq_search(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("op_pvq_search");
     for &(n, k) in &[(8, 4), (16, 8), (32, 16), (64, 32)] {
         let label = format!("N{}_K{}", n, k);

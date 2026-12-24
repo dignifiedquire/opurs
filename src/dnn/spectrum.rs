@@ -48,7 +48,7 @@ pub(crate) const NB_BANDS: usize = 18;
 /// Number of features per frame.
 pub const NB_FEATURES: usize = 20;
 
-/// Band edges in 5ms-unit frequency bins.
+/// The frequencies where the triangular bands peak, in steps of 200 Hz.
 ///
 /// Upstream C: dnn/freq.c:eband5ms
 const EBAND5MS: [usize; NB_BANDS] = [
@@ -197,9 +197,10 @@ fn idct(out: &mut [f32], input: &[f32]) {
 
 // --- LPC ---
 
-/// Levinson-Durbin LPC from autocorrelation.
+/// Computes LPC coefficients with the Levinson-Durbin recursion, and returns the prediction error.
 ///
-/// Returns prediction error.
+/// `ac` holds the autocorrelation at the lags 0 to `p`. `lpc` and `rc` receive
+/// `p` prediction and reflection coefficients.
 ///
 /// Upstream C: dnn/freq.c:lpcn_lpc
 fn lpc_from_autocorrelation(lpc: &mut [f32], rc: &mut [f32], ac: &[f32], p: usize) -> f32 {

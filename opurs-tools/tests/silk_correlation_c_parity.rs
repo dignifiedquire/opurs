@@ -6,7 +6,7 @@ mod test_common;
 use libopus_sys::SILK_INNER_PRODUCT_FLP_IMPL;
 use libopus_sys::silk_inner_product_FLP_c;
 use opurs::internals::{
-    Arch, burg_modified, corr_matrix, corr_vector, inner_product, opus_select_arch, vector_energy,
+    Arch, burg_modified, corr_matrix, corr_vector, inner_product, select_arch, vector_energy,
 };
 use test_common::TestRng;
 
@@ -33,7 +33,7 @@ unsafe extern "C" {
 }
 
 fn detect_tiers() -> Vec<Arch> {
-    let detected = opus_select_arch();
+    let detected = select_arch();
     (0..=4)
         .map(|level| (level, detected.capped(level)))
         .filter(|(level, arch)| arch.level() == *level)
@@ -103,15 +103,7 @@ fn burg_modified_matches_c_at_every_tier() {
             for _ in 0..500 {
                 let x = generate_speech(&mut rng, subfr_length * nb_subfr);
                 let (mut rust, mut c) = ([0.0f32; 24], [0.0f32; 24]);
-                let rust_nrg = burg_modified(
-                    &mut rust,
-                    &x,
-                    1e-4,
-                    subfr_length as i32,
-                    nb_subfr as i32,
-                    d,
-                    arch,
-                );
+                let rust_nrg = burg_modified(&mut rust, &x, 1e-4, subfr_length, nb_subfr, d, arch);
                 // SAFETY: `x` holds `subfr_length * nb_subfr` samples, `c` holds more than the `d`
                 // coefficients written, and `arch` is a level this CPU supports.
                 let c_nrg = unsafe {
@@ -121,7 +113,7 @@ fn burg_modified_matches_c_at_every_tier() {
                         1e-4,
                         subfr_length as i32,
                         nb_subfr as i32,
-                        d,
+                        d as i32,
                         arch.level(),
                     )
                 };

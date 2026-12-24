@@ -33,17 +33,31 @@ pub(crate) mod features;
 pub(crate) mod lace;
 pub(crate) mod nolace;
 
-pub(crate) const OSCE_METHOD_NONE: i32 = 0;
-pub(crate) const OSCE_METHOD_LACE: i32 = 1;
-pub(crate) const OSCE_METHOD_NOLACE: i32 = 2;
-pub(crate) const OSCE_DEFAULT_METHOD: i32 = OSCE_METHOD_NOLACE;
+/// Model that enhances decoded SILK frames.
+///
+/// Upstream C: dnn/osce.h:OSCE_METHOD_NONE
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum OsceMethod {
+    None,
+    Lace,
+    NoLace,
+}
 
-// ========== OSCE Extended Modes (osce.h) ==========
+impl OsceMethod {
+    /// Upstream C: dnn/osce.h:OSCE_DEFAULT_METHOD
+    pub(crate) const DEFAULT: Self = Self::NoLace;
+}
 
-pub(crate) const OSCE_MODE_SILK_ONLY: i32 = 1000;
-pub(crate) const OSCE_MODE_HYBRID: i32 = 1001;
-pub(crate) const OSCE_MODE_CELT_ONLY: i32 = 1002;
-pub(crate) const OSCE_MODE_SILK_BBWE: i32 = 1003;
+/// Mode of a frame, with the bandwidth extension as a mode of its own.
+///
+/// Upstream C: dnn/osce.h:OSCE_MODE_SILK_ONLY
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum OsceMode {
+    SilkOnly,
+    Hybrid,
+    CeltOnly,
+    SilkBbwe,
+}
 
 /// Floats in the scratch [`OsceModel::extend_bandwidth`] takes.
 pub(crate) const OSCE_BWE_SCRATCH_SIZE: usize =
@@ -79,7 +93,7 @@ impl OsceBweState {
     /// Upstream C: dnn/osce.c:osce_bwe_reset
     pub fn reset(&mut self) {
         *self = Self::ZERO;
-        // "weird python initialization: Fix eventually!" — matches C
+        // This is the spectrum `calculate_features` stores for a silent frame.
         for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
             self.features.last_spec[2 * k] = 1e-9;
         }
@@ -142,7 +156,7 @@ impl OsceModel {
             return;
         }
         // C computes the features here too. Switching the method on clears them, so nothing reads them.
-        if ps_dec.osce.method == OSCE_METHOD_NONE {
+        if ps_dec.osce.method == OsceMethod::None {
             for x in &mut xq[..320] {
                 *x = (*x).max(-i16::MAX);
             }
@@ -151,7 +165,7 @@ impl OsceModel {
 
         let mut features = [0.0f32; 4 * OSCE_FEATURE_DIM];
         let mut numbits = [0.0f32; 2];
-        let mut periods = [0i32; 4];
+        let mut periods = [0; 4];
 
         // Build pred_coef_q12 slices for feature extraction
         let pred_coef_refs: [&[i16]; 2] =
@@ -160,7 +174,7 @@ impl OsceModel {
         ps_dec.osce.features.calculate_features(
             ps_dec.nb_subfr,
             ps_dec.lpc_order,
-            i32::from(ps_dec.indices.signal_type),
+            ps_dec.indices.signal_type,
             &pred_coef_refs,
             &ps_dec_ctrl.pitch_l,
             &ps_dec_ctrl.ltp_coef_q14,
@@ -187,18 +201,21 @@ impl OsceModel {
                 DebugDump::new(|| File::create("/tmp/osce_rs_periods.bin"));
             append_to_dump(&FEAT_FILE, bytemuck::cast_slice(&features));
             append_to_dump(&NB_FILE, bytemuck::cast_slice(&numbits));
-            append_to_dump(&PER_FILE, bytemuck::cast_slice(&periods));
+            append_to_dump(
+                &PER_FILE,
+                bytemuck::cast_slice(&periods.map(|period| period as i32)),
+            );
         }
 
         let method = if self.loaded {
             ps_dec.osce.method
         } else {
-            OSCE_METHOD_NONE
+            OsceMethod::None
         };
 
         let mut out_buffer = [0.0f32; 320];
         match method {
-            OSCE_METHOD_LACE => {
+            OsceMethod::Lace => {
                 if let Some(ref lace) = self.lace {
                     ps_dec.osce.lace_state.process_20ms_frame(
                         lace,
@@ -214,7 +231,7 @@ impl OsceModel {
                     out_buffer.copy_from_slice(&in_buffer);
                 }
             }
-            OSCE_METHOD_NOLACE => {
+            OsceMethod::NoLace => {
                 if let Some(ref nolace) = self.nolace {
                     ps_dec.osce.nolace_state.process_20ms_frame(
                         nolace,
@@ -256,7 +273,10 @@ impl OsceModel {
         osce_float2int16(&out_buffer, &mut xq[..320]);
     }
 
-    /// Top-level BWE function: extract features, run BBWENet, scale/delay output.
+    /// Extends 10 or 20 ms of speech from a sample rate of 16 kHz to 48 kHz.
+    ///
+    /// `xq48` receives `3 * xq16_len` samples, delayed by
+    /// [`OSCE_BWE_OUTPUT_DELAY`] samples.
     ///
     /// Upstream C: dnn/osce.c:osce_bwe
     pub(crate) fn extend_bandwidth(
@@ -332,7 +352,7 @@ pub(crate) struct OsceState {
     pub features: OsceFeatureState,
     pub lace_state: LaceState,
     pub nolace_state: NoLaceState,
-    pub method: i32,
+    pub method: OsceMethod,
 }
 
 impl OsceState {
@@ -341,23 +361,22 @@ impl OsceState {
         features: OsceFeatureState::ZERO,
         lace_state: LaceState::ZERO,
         nolace_state: NoLaceState::ZERO,
-        method: OSCE_METHOD_NONE,
+        method: OsceMethod::None,
     };
 
     /// Reset OSCE state for given method.
     ///
     /// Upstream C: dnn/osce.c:osce_reset
-    pub(crate) fn reset(&mut self, method: i32) {
+    pub(crate) fn reset(&mut self, method: OsceMethod) {
         self.features = OsceFeatureState::ZERO;
         match method {
-            OSCE_METHOD_NONE => {}
-            OSCE_METHOD_LACE => {
+            OsceMethod::None => {}
+            OsceMethod::Lace => {
                 self.lace_state = LaceState::ZERO;
             }
-            OSCE_METHOD_NOLACE => {
+            OsceMethod::NoLace => {
                 self.nolace_state = NoLaceState::ZERO;
             }
-            _ => {}
         }
         self.method = method;
         self.features.reset = 2;

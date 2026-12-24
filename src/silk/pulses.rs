@@ -12,7 +12,10 @@ use std::{cmp, iter};
 
 use crate::{
     celt::range_coder::RangeCoder,
-    silk::constants::{MAX_FRAME_LENGTH, MAX_PULSES, N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH},
+    silk::{
+        constants::{MAX_FRAME_LENGTH, MAX_PULSES, N_RATE_LEVELS, SHELL_CODEC_FRAME_LENGTH},
+        indices::{QuantOffsetType, SignalType},
+    },
 };
 
 const LSB_ICDF: [u8; 2] = [120, 0];
@@ -141,6 +144,8 @@ const SIGN_ICDF: [u8; 42] = [
     14, 21, 32, 42, 51, 66, 255, 94, 104, 109, 112, 115, 118, 248, 53, 69, 80, 88, 95, 102,
 ];
 
+/// Adds neighboring pairs in place, or returns `None` if a sum is above `max_pulses`.
+///
 /// Upstream C: silk/encode_pulses.c:combine_and_check
 #[inline]
 fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i32]> {
@@ -157,13 +162,13 @@ fn combine_and_check(pulses_comb: &mut [i32], max_pulses: u8) -> Option<&mut [i3
     Some(&mut pulses_comb[..len])
 }
 
+/// Encodes the quantization indices of the excitation.
 ///
-/// Encode quantization indices of excitation
 /// Upstream C: silk/encode_pulses.c:silk_encode_pulses
 pub(crate) fn encode_pulses(
     ps_range_enc: &mut RangeCoder<'_>,
-    signal_type: i32,
-    quant_offset_type: i32,
+    signal_type: SignalType,
+    quant_offset_type: QuantOffsetType,
     pulses_buffer: &mut [i8],
     frame_length: usize,
 ) {
@@ -188,7 +193,6 @@ pub(crate) fn encode_pulses(
     let pulses_frame = if padded_frame_length <= pulses_buffer.len() {
         let pulses_frame = &mut pulses_buffer[..padded_frame_length];
         if frame_length < padded_frame_length {
-            // 10 ms @ 12 kHz uses a partial shell frame; upstream pads this region with zeros.
             pulses_frame[frame_length..].fill(0);
         }
         pulses_frame
@@ -265,7 +269,7 @@ pub(crate) fn encode_pulses(
 
         for (k, (n_bits_ptr, sum_bits_q5)) in PULSES_PER_BLOCK_BITS_Q5
             .iter()
-            .zip(RATE_LEVELS_BITS_Q5[(signal_type >> 1) as usize])
+            .zip(RATE_LEVELS_BITS_Q5[usize::from(signal_type == SignalType::Voiced)])
             .enumerate()
         {
             let mut sum_bits_q5 = i32::from(sum_bits_q5);
@@ -291,7 +295,7 @@ pub(crate) fn encode_pulses(
 
     ps_range_enc.encode_icdf(
         rate_level_index as i32,
-        &RATE_LEVELS_ICDF[(signal_type >> 1) as usize],
+        &RATE_LEVELS_ICDF[usize::from(signal_type == SignalType::Voiced)],
         8,
     );
 
@@ -364,31 +368,26 @@ pub(crate) fn encode_pulses(
     );
 }
 
+/// Decodes the quantization indices of the excitation.
 ///
-/// Decode quantization indices of excitation
+/// The bitstream has whole blocks of 16 pulses. Those after the end of `pulses`
+/// are dropped.
 ///
-/// NB: when operating on 10ms frame size @ 12 kHz, the `pulses` should be larger than the frame size (to make it contain a whole amount of shell frames)
-///
-/// ```text
-/// ps_range_dec        _i/O   Compressor data structure
-/// pulses[]          O     Excitation signal
-/// signal_type        _i     Sigtype
-/// quant_offset_type   _i     quant_offset_type
-/// frame_length      _i     Frame length
-/// ```
 /// Upstream C: silk/decode_pulses.c:silk_decode_pulses
 #[inline]
 pub(crate) fn decode_pulses(
     ps_range_dec: &mut RangeCoder<'_>,
     pulses: &mut [i16],
-    signal_type: i32,
-    quant_offset_type: i32,
+    signal_type: SignalType,
+    quant_offset_type: QuantOffsetType,
 ) {
     /*********************/
     /* Decode rate level */
     /*********************/
-    let rate_level_index =
-        ps_range_dec.decode_icdf(&(RATE_LEVELS_ICDF[(signal_type >> 1) as usize]), 8);
+    let rate_level_index = ps_range_dec.decode_icdf(
+        &RATE_LEVELS_ICDF[usize::from(signal_type == SignalType::Voiced)],
+        8,
+    );
     let frame_length = pulses.len();
     let mut iter = frame_length / SHELL_CODEC_FRAME_LENGTH;
     if iter * SHELL_CODEC_FRAME_LENGTH < frame_length {
@@ -520,8 +519,8 @@ fn decode_split(ps_range_dec: &mut RangeCoder<'_>, p: i16, shell_table: &[u8]) -
     [first, p - first]
 }
 
+/// Encodes the magnitudes of a block of 16 pulses.
 ///
-/// Shell encoder, operates on one shell code frame of 16 pulses
 /// Upstream C: silk/shell_coder.c:silk_shell_encoder
 fn encode_shell_block(ps_range_enc: &mut RangeCoder<'_>, pulses0: &[i32]) {
     let mut pulses1: [i32; 8] = [0; 8];
@@ -596,28 +595,21 @@ fn dec_map(a: i32) -> i16 {
     ((a << 1) - 1) as i16
 }
 
+/// Encodes the signs of the nonzero pulses.
 ///
-/// Encodes signs of excitation
+/// `sum_pulses` has the coded sum of magnitudes of each block of 16 pulses.
 ///
-/// ```text
-/// ps_range_enc                          I/O   Compressor data structure
-/// pulses[]                            I     pulse signal
-/// length                              I     length of input
-/// signal_type                          I     Signal type
-/// quant_offset_type                     I     Quantization offset type
-/// sum_pulses[ MAX_NB_SHELL_BLOCKS ]   I     Sum of absolute pulses per block
-/// ```
 /// Upstream C: silk/code_signs.c:silk_encode_signs
 fn encode_signs(
     ps_range_enc: &mut RangeCoder<'_>,
     pulses: &[i8],
-    signal_type: i32,
-    quant_offset_type: i32,
+    signal_type: SignalType,
+    quant_offset_type: QuantOffsetType,
     sum_pulses: &[i32],
 ) {
     assert_eq!(pulses.len(), sum_pulses.len() * SHELL_CODEC_FRAME_LENGTH);
 
-    let icdf_ix = 7 * (quant_offset_type + (signal_type << 1)) as usize;
+    let icdf_ix = 7 * (quant_offset_type as usize + 2 * signal_type as usize);
     let icdf_ptr = &SIGN_ICDF[icdf_ix..];
 
     for (&p, q_ptr) in iter::zip(sum_pulses, pulses.chunks(SHELL_CODEC_FRAME_LENGTH)) {
@@ -632,29 +624,23 @@ fn encode_signs(
     }
 }
 
+/// Decodes the signs of the nonzero pulses.
 ///
-/// Decodes signs of excitation
+/// The lower 5 bits of `sum_pulses` are the coded sum of magnitudes of each
+/// block of 16 pulses. The bits above them are set if the block has extra LSBs.
 ///
-/// ```text
-/// ps_range_dec                          I/O   Compressor data structure
-/// pulses[]                            I/O   pulse signal
-/// length                              I     length of input
-/// signal_type                          I     Signal type
-/// quant_offset_type                     I     Quantization offset type
-/// sum_pulses[ MAX_NB_SHELL_BLOCKS ]   I     Sum of absolute pulses per block
-/// ```
 /// Upstream C: silk/code_signs.c:silk_decode_signs
 #[inline]
 fn decode_signs(
     ps_range_dec: &mut RangeCoder<'_>,
     pulses: &mut [i16],
-    signal_type: i32,
-    quant_offset_type: i32,
+    signal_type: SignalType,
+    quant_offset_type: QuantOffsetType,
     sum_pulses: &[i32],
 ) {
     assert_eq!(pulses.len(), sum_pulses.len() * SHELL_CODEC_FRAME_LENGTH);
 
-    let icdf_ix = 7 * (quant_offset_type + (signal_type << 1)) as usize;
+    let icdf_ix = 7 * (quant_offset_type as usize + 2 * signal_type as usize);
     let icdf_ptr = &SIGN_ICDF[icdf_ix..];
 
     for (&p, q_ptr) in iter::zip(sum_pulses, pulses.chunks_mut(SHELL_CODEC_FRAME_LENGTH)) {

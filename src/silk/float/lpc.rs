@@ -24,20 +24,23 @@ use crate::{
     },
 };
 
+/// Computes `d` LPC coefficients with Burg's method, and returns the residual energy.
+///
+/// `x` holds `nb_subfr` subframes of `subfr_length` samples, and each one
+/// starts with the `d` samples preceding it. The recursion stops when the
+/// inverse prediction gain falls to `min_inv_gain`.
+///
 /// Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
 pub fn burg_modified(
     a: &mut [f32],
     x: &[f32],
     min_inv_gain: f32,
-    subfr_length: i32,
-    nb_subfr: i32,
-    d: i32,
+    subfr_length: usize,
+    nb_subfr: usize,
+    d: usize,
     arch: Arch,
 ) -> f32 {
-    let mut k: i32;
-    let mut n: i32;
-    let mut s: i32;
-    let mut reached_max_gain: i32;
+    let mut reached_max_gain: bool;
     let mut c0: f64;
     let mut inv_gain: f64;
     let mut num: f64;
@@ -53,31 +56,24 @@ pub fn burg_modified(
     let mut cab: [f64; 25] = [0.; 25];
     let mut af: [f64; 24] = [0.; 24];
     debug_assert!(subfr_length * nb_subfr <= 384);
-    let x = &x[..(nb_subfr * subfr_length) as usize];
+    let x = &x[..nb_subfr * subfr_length];
     c0 = vector_energy(x);
     c_first_row[..24].fill(0.0);
-    s = 0;
-    while s < nb_subfr {
-        let x_off = (s * subfr_length) as usize;
-        n = 1;
-        while n < d + 1 {
-            let size = (subfr_length - n) as usize;
-            c_first_row[(n - 1) as usize] += inner_product(
+    for s in 0..nb_subfr {
+        let x_off = s * subfr_length;
+        for n in 1..=d {
+            let size = subfr_length - n;
+            c_first_row[n - 1] += inner_product(
                 &x[x_off..x_off + size],
-                &x[x_off + n as usize..x_off + n as usize + size],
+                &x[x_off + n..x_off + n + size],
                 arch,
             );
-            n += 1;
         }
-        s += 1;
     }
     c_last_row.copy_from_slice(&c_first_row);
     // The start of every subframe backwards, so the loops below only run forwards.
     let mut x_reversed = [[0.0f32; MAX_FILTER_ORDER]; MAX_NB_SUBFR];
-    for (x_reversed, x) in x_reversed
-        .iter_mut()
-        .zip(x.chunks_exact(subfr_length as usize))
-    {
+    for (x_reversed, x) in x_reversed.iter_mut().zip(x.chunks_exact(subfr_length)) {
         for (reversed, &x) in x_reversed.iter_mut().rev().zip(x) {
             *reversed = x;
         }
@@ -85,13 +81,12 @@ pub fn burg_modified(
     caf[0_usize] = c0 + f64::from(FIND_LPC_COND_FAC) * c0 + f64::from(1e-9f32);
     cab[0_usize] = caf[0_usize];
     inv_gain = f64::from(1.0f32);
-    reached_max_gain = 0;
-    n = 0;
-    while n < d {
-        let length = n as usize + 1;
-        for (x, x_reversed) in x.chunks_exact(subfr_length as usize).zip(&x_reversed) {
+    reached_max_gain = false;
+    for n in 0..d {
+        let length = n + 1;
+        for (x, x_reversed) in x.chunks_exact(subfr_length).zip(&x_reversed) {
             let first = &x_reversed[MAX_FILTER_ORDER - length..];
-            let last = &x[subfr_length as usize - length..];
+            let last = &x[subfr_length - length..];
             (tmp1, tmp2) = (f64::from(first[0]), f64::from(last[0]));
             for ((((&x_first, &x_last), &af), c_first_row), c_last_row) in
                 iter::zip(&first[1..], &last[1..])
@@ -111,90 +106,74 @@ pub fn burg_modified(
                 *cab -= tmp2 * f64::from(x_last);
             }
         }
-        tmp1 = c_first_row[n as usize];
-        tmp2 = c_last_row[n as usize];
-        k = 0;
-        while k < n {
-            atmp = af[k as usize];
-            tmp1 += c_last_row[(n - k - 1) as usize] * atmp;
-            tmp2 += c_first_row[(n - k - 1) as usize] * atmp;
-            k += 1;
+        tmp1 = c_first_row[n];
+        tmp2 = c_last_row[n];
+        for k in 0..n {
+            atmp = af[k];
+            tmp1 += c_last_row[n - k - 1] * atmp;
+            tmp2 += c_first_row[n - k - 1] * atmp;
         }
-        caf[(n + 1) as usize] = tmp1;
-        cab[(n + 1) as usize] = tmp2;
-        num = cab[(n + 1) as usize];
+        caf[n + 1] = tmp1;
+        cab[n + 1] = tmp2;
+        num = cab[n + 1];
         nrg_b = cab[0_usize];
         nrg_f = caf[0_usize];
-        k = 0;
-        while k < n {
-            atmp = af[k as usize];
-            num += cab[(n - k) as usize] * atmp;
-            nrg_b += cab[(k + 1) as usize] * atmp;
-            nrg_f += caf[(k + 1) as usize] * atmp;
-            k += 1;
+        for k in 0..n {
+            atmp = af[k];
+            num += cab[n - k] * atmp;
+            nrg_b += cab[k + 1] * atmp;
+            nrg_f += caf[k + 1] * atmp;
         }
         rc = -2.0f64 * num / (nrg_f + nrg_b);
         tmp1 = inv_gain * (1.0f64 - rc * rc);
         if tmp1 <= f64::from(min_inv_gain) {
             rc = (1.0f64 - f64::from(min_inv_gain) / inv_gain).sqrt();
+            // The root is positive, and the coefficient has the opposite sign of `num`.
             if num > f64::from(0) {
                 rc = -rc;
             }
             inv_gain = f64::from(min_inv_gain);
-            reached_max_gain = 1;
+            reached_max_gain = true;
         } else {
             inv_gain = tmp1;
         }
-        k = 0;
-        while k < (n + 1) >> 1 {
-            tmp1 = af[k as usize];
-            tmp2 = af[(n - k - 1) as usize];
-            af[k as usize] = tmp1 + rc * tmp2;
-            af[(n - k - 1) as usize] = tmp2 + rc * tmp1;
-            k += 1;
+        for k in 0..(n + 1) >> 1 {
+            tmp1 = af[k];
+            tmp2 = af[n - k - 1];
+            af[k] = tmp1 + rc * tmp2;
+            af[n - k - 1] = tmp2 + rc * tmp1;
         }
-        af[n as usize] = rc;
-        if reached_max_gain != 0 {
-            k = n + 1;
-            while k < d {
-                af[k as usize] = 0.0f64;
-                k += 1;
+        af[n] = rc;
+        if reached_max_gain {
+            for k in n + 1..d {
+                af[k] = 0.0f64;
             }
             break;
         } else {
-            k = 0;
-            while k <= n + 1 {
-                tmp1 = caf[k as usize];
-                caf[k as usize] += rc * cab[(n - k + 1) as usize];
-                cab[(n - k + 1) as usize] += rc * tmp1;
-                k += 1;
+            for k in 0..=n + 1 {
+                tmp1 = caf[k];
+                caf[k] += rc * cab[n + 1 - k];
+                cab[n + 1 - k] += rc * tmp1;
             }
-            n += 1;
         }
     }
-    if reached_max_gain != 0 {
-        k = 0;
-        while k < d {
-            a[k as usize] = -af[k as usize] as f32;
-            k += 1;
+    if reached_max_gain {
+        for k in 0..d {
+            a[k] = -af[k] as f32;
         }
-        s = 0;
-        while s < nb_subfr {
-            let x_off = (s * subfr_length) as usize;
-            c0 -= vector_energy(&x[x_off..x_off + d as usize]);
-            s += 1;
+        for s in 0..nb_subfr {
+            let x_off = s * subfr_length;
+            c0 -= vector_energy(&x[x_off..x_off + d]);
         }
         nrg_f = c0 * inv_gain;
     } else {
         nrg_f = caf[0_usize];
         tmp1 = 1.0f64;
-        k = 0;
-        while k < d {
-            atmp = af[k as usize];
-            nrg_f += caf[(k + 1) as usize] * atmp;
+        for k in 0..d {
+            atmp = af[k];
+            nrg_f += caf[k + 1] * atmp;
             tmp1 += atmp * atmp;
-            a[k as usize] = -atmp as f32;
-            k += 1;
+            a[k] = -atmp as f32;
         }
         nrg_f -= f64::from(FIND_LPC_COND_FAC) * c0 * tmp1;
     }
@@ -202,6 +181,13 @@ pub fn burg_modified(
 }
 
 impl CommonEncoderState {
+    /// Computes NLSFs, and searches for an interpolation factor with less residual energy.
+    ///
+    /// The search stops when the energy rises, and can miss the lowest one.
+    ///
+    /// The subframes of `x` are laid out as for [`burg_modified`].
+    /// `min_inv_gain` is the inverse of the largest prediction gain.
+    ///
     /// Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
     pub(crate) fn find_lpc(&mut self, nlsf_q15: &mut [i16], x: &[f32], min_inv_gain: f32) {
         let mut k: i32;
@@ -213,28 +199,30 @@ impl CommonEncoderState {
         let mut nlsf0_q15: [i16; 16] = [0; 16];
         let mut a_tmp: [f32; 16] = [0.; 16];
         let mut lpc_res: [f32; 384] = [0.; 384];
-        let subfr_length: i32 = self.subfr_length as i32 + self.predict_lpc_order;
+        let subfr_length = self.subfr_length + self.predict_lpc_order;
         self.indices.nlsf_interp_coef_q2 = 4;
         res_nrg = burg_modified(
             &mut a,
             x,
             min_inv_gain,
             subfr_length,
-            self.nb_subfr as i32,
+            self.nb_subfr,
             self.predict_lpc_order,
             self.arch,
         );
-        if self.use_interpolated_nlsfs != 0
-            && self.first_frame_after_reset == 0
+        if self.use_interpolated_nlsfs
+            && !self.first_frame_after_reset
             && self.nb_subfr == MAX_NB_SUBFR
         {
-            let half_off = (MAX_NB_SUBFR as i32 / 2 * subfr_length) as usize;
+            let half_off = MAX_NB_SUBFR / 2 * subfr_length;
+            // The search below only measures the first half of the frame, so the energy of the
+            // second half is subtracted here.
             res_nrg -= burg_modified(
                 &mut a_tmp,
                 &x[half_off..],
                 min_inv_gain,
                 subfr_length,
-                MAX_NB_SUBFR as i32 / 2,
+                MAX_NB_SUBFR / 2,
                 self.predict_lpc_order,
                 self.arch,
             );
@@ -243,30 +231,30 @@ impl CommonEncoderState {
             k = 3;
             while k >= 0 {
                 interpolate(
-                    &mut nlsf0_q15[..self.predict_lpc_order as usize],
-                    &self.prev_nlsfq_q15[..self.predict_lpc_order as usize],
-                    &nlsf_q15[..self.predict_lpc_order as usize],
+                    &mut nlsf0_q15[..self.predict_lpc_order],
+                    &self.prev_nlsfq_q15[..self.predict_lpc_order],
+                    &nlsf_q15[..self.predict_lpc_order],
                     k,
                 );
                 nlsf2a_f32(&mut a_tmp, &nlsf0_q15, self.predict_lpc_order, self.arch);
                 lpc_analysis_filter(
                     &mut lpc_res,
                     &a_tmp,
-                    &x[..(2 * subfr_length) as usize],
+                    &x[..2 * subfr_length],
                     2 * subfr_length,
                     self.predict_lpc_order,
                 );
                 res_nrg_interp = (vector_energy(
-                    &lpc_res[self.predict_lpc_order as usize..]
-                        [..(subfr_length - self.predict_lpc_order) as usize],
+                    &lpc_res[self.predict_lpc_order..][..subfr_length - self.predict_lpc_order],
                 ) + vector_energy(
-                    &lpc_res[(self.predict_lpc_order + subfr_length) as usize..]
-                        [..(subfr_length - self.predict_lpc_order) as usize],
+                    &lpc_res[self.predict_lpc_order + subfr_length..]
+                        [..subfr_length - self.predict_lpc_order],
                 )) as f32;
                 if res_nrg_interp < res_nrg {
                     res_nrg = res_nrg_interp;
                     self.indices.nlsf_interp_coef_q2 = k as i8;
                 } else if res_nrg_interp > res_nrg_2nd {
+                    // The residual energy is expected to rise further.
                     break;
                 }
                 res_nrg_2nd = res_nrg_interp;
@@ -278,8 +266,8 @@ impl CommonEncoderState {
         }
         debug_assert!(
             i32::from(self.indices.nlsf_interp_coef_q2) == 4
-                || self.use_interpolated_nlsfs != 0
-                    && self.first_frame_after_reset == 0
+                || self.use_interpolated_nlsfs
+                    && !self.first_frame_after_reset
                     && self.nb_subfr == 4
         );
     }
@@ -331,17 +319,19 @@ fn filter<const ORDER: usize, const BLOCK: usize>(r_lpc: &mut [f32], pred_coef: 
     }
 }
 
+/// Writes the LPC residual of `s`, and zeros to the first `order` samples.
+///
 /// Upstream C: silk/float/LPC_analysis_filter_FLP.c:silk_LPC_analysis_filter_FLP
 pub(crate) fn lpc_analysis_filter(
     r_lpc: &mut [f32],
     pred_coef: &[f32],
     s: &[f32],
-    length: i32,
-    order: i32,
+    length: usize,
+    order: usize,
 ) {
     debug_assert!(order <= length);
-    let r_lpc = &mut r_lpc[..length as usize];
-    let s = &s[..length as usize];
+    let r_lpc = &mut r_lpc[..length];
+    let s = &s[..length];
     match order {
         6 => filter::<6, 8>(r_lpc, pred_coef, s),
         8 => filter::<8, 8>(r_lpc, pred_coef, s),
@@ -350,13 +340,16 @@ pub(crate) fn lpc_analysis_filter(
         16 => filter::<16, 16>(r_lpc, pred_coef, s),
         _ => debug_assert!(false, "libopus: assert(0) called"),
     }
-    r_lpc[..order as usize].fill(0.0);
+    r_lpc[..order].fill(0.0);
 }
 
+/// Computes reflection coefficients from the autocorrelation, and returns the residual energy.
+///
+/// `auto_corr` holds the lags 0 to `order`.
+///
 /// Upstream C: silk/float/schur_FLP.c:silk_schur_FLP
-pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32 {
-    debug_assert!((0..=24).contains(&order));
-    let order = order as usize;
+pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: usize) -> f32 {
+    debug_assert!(order <= 24);
     // C keeps these in one array of pairs, but as two arrays they are vectors.
     let mut forward = [0.0f64; 25];
     for (forward, &auto_corr) in forward.iter_mut().zip(&auto_corr[..=order]) {
@@ -375,9 +368,11 @@ pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: i32) -> f32
     backward[0] as f32
 }
 
+/// Converts `order` reflection coefficients to prediction coefficients.
+///
 /// Upstream C: silk/float/k2a_FLP.c:silk_k2a_FLP
-pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: i32) {
-    for (k, &rck) in rc[..order as usize].iter().enumerate() {
+pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: usize) {
+    for (k, &rck) in rc[..order].iter().enumerate() {
         let (first, last) = a[..k].split_at_mut(k / 2);
         for (first, last) in first.iter_mut().zip(last.iter_mut().rev()) {
             let (tmp1, tmp2) = (*first, *last);
@@ -391,15 +386,14 @@ pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: i32) {
     }
 }
 
+/// Expands the bandwidth of an LPC filter, by scaling each coefficient with a power of `chirp`.
+///
 /// Upstream C: silk/float/bwexpander_FLP.c:silk_bwexpander_FLP
-pub(crate) fn bwexpander(ar: &mut [f32], d: i32, chirp: f32) {
-    let mut _i: i32;
+pub(crate) fn bwexpander(ar: &mut [f32], d: usize, chirp: f32) {
     let mut cfac: f32 = chirp;
-    _i = 0;
-    while _i < d - 1 {
-        ar[_i as usize] *= cfac;
+    for ar in &mut ar[..d - 1] {
+        *ar *= cfac;
         cfac *= chirp;
-        _i += 1;
     }
-    ar[(d - 1) as usize] *= cfac;
+    ar[d - 1] *= cfac;
 }

@@ -474,7 +474,7 @@ impl RdovaeEncState {
         model.enc_dense1.compute_dense(
             &mut buffer[output_index..output_index + ENC_DENSE1_OUT_SIZE],
             input,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += ENC_DENSE1_OUT_SIZE;
@@ -492,7 +492,7 @@ impl RdovaeEncState {
         model.enc_conv_dense1.compute_dense(
             &mut conv_tmp[..ENC_CONV_DENSE1_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -506,7 +506,7 @@ impl RdovaeEncState {
             &mut self.conv1_state,
             &conv_tmp[..ENC_CONV_DENSE1_OUT_SIZE],
             ENC_CONV1_OUT_SIZE,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += ENC_CONV1_OUT_SIZE;
@@ -524,7 +524,7 @@ impl RdovaeEncState {
         model.enc_conv_dense2.compute_dense(
             &mut conv_tmp[..ENC_CONV_DENSE2_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -539,7 +539,7 @@ impl RdovaeEncState {
             &conv_tmp[..ENC_CONV_DENSE2_OUT_SIZE],
             ENC_CONV2_OUT_SIZE,
             2,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += ENC_CONV2_OUT_SIZE;
@@ -557,7 +557,7 @@ impl RdovaeEncState {
         model.enc_conv_dense3.compute_dense(
             &mut conv_tmp[..ENC_CONV_DENSE3_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -572,7 +572,7 @@ impl RdovaeEncState {
             &conv_tmp[..ENC_CONV_DENSE3_OUT_SIZE],
             ENC_CONV3_OUT_SIZE,
             2,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += ENC_CONV3_OUT_SIZE;
@@ -590,7 +590,7 @@ impl RdovaeEncState {
         model.enc_conv_dense4.compute_dense(
             &mut conv_tmp[..ENC_CONV_DENSE4_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -605,7 +605,7 @@ impl RdovaeEncState {
             &conv_tmp[..ENC_CONV_DENSE4_OUT_SIZE],
             ENC_CONV4_OUT_SIZE,
             2,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += ENC_CONV4_OUT_SIZE;
@@ -623,7 +623,7 @@ impl RdovaeEncState {
         model.enc_conv_dense5.compute_dense(
             &mut conv_tmp[..ENC_CONV_DENSE5_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -638,7 +638,7 @@ impl RdovaeEncState {
             &conv_tmp[..ENC_CONV_DENSE5_OUT_SIZE],
             ENC_CONV5_OUT_SIZE,
             2,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -646,19 +646,19 @@ impl RdovaeEncState {
         let mut padded_latents = [0.0f32; DRED_PADDED_LATENT_DIM];
         model
             .enc_zdense
-            .compute_dense(&mut padded_latents, &buffer, ACTIVATION_LINEAR, arch);
+            .compute_dense(&mut padded_latents, &buffer, Activation::Linear, arch);
         latents[..DRED_LATENT_DIM].copy_from_slice(&padded_latents[..DRED_LATENT_DIM]);
 
         // Initial state for decoder
         let mut state_hidden = [0.0f32; GDENSE1_OUT_SIZE];
         model
             .gdense1
-            .compute_dense(&mut state_hidden, &buffer, ACTIVATION_TANH, arch);
+            .compute_dense(&mut state_hidden, &buffer, Activation::Tanh, arch);
         let mut padded_state = [0.0f32; GDENSE2_OUT_SIZE];
         model.gdense2.compute_dense(
             &mut padded_state[..GDENSE2_OUT_SIZE],
             &state_hidden,
-            ACTIVATION_LINEAR,
+            Activation::Linear,
             arch,
         );
         initial_state[..DRED_STATE_DIM].copy_from_slice(&padded_state[..DRED_STATE_DIM]);

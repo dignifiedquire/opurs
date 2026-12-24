@@ -2,6 +2,7 @@
 //!
 //! Upstream C: `src/analysis.c`
 
+/// Upstream C: src/analysis.c:dct_table
 pub(crate) const DCT_TABLE: [f32; 128] = [
     0.250000f32,
     0.250000f32,
@@ -133,6 +134,7 @@ pub(crate) const DCT_TABLE: [f32; 128] = [
     -0.273300f32,
 ];
 
+/// Upstream C: src/analysis.c:analysis_window
 pub(crate) const ANALYSIS_WINDOW: [f32; 240] = [
     0.000043f32,
     0.000171f32,
@@ -376,10 +378,12 @@ pub(crate) const ANALYSIS_WINDOW: [f32; 240] = [
     1.000000f32,
 ];
 
+/// Upstream C: src/analysis.c:tbands
 pub(crate) const TBANDS: [i32; 19] = [
     4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 136, 160, 192, 240,
 ];
 
+/// Upstream C: src/analysis.c:std_feature_bias
 pub(crate) const STD_FEATURE_BIAS: [f32; 9] = [
     5.684947f32,
     3.475288f32,

@@ -1,9 +1,9 @@
 use opurs::{
     Application, Channels, Encoder, Error, SampleRate,
     internals::{
-        OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
-        opus_packet_extensions_generate, opus_packet_extensions_parse,
-        opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
+        ExtensionData, Fill, Framing, count_extensions, count_extensions_per_frame,
+        generate_extensions, pad_with_extensions, parse_extensions, parse_extensions_by_frame,
+        parse_frames,
     },
     packet::Repacketizer,
 };
@@ -22,17 +22,17 @@ fn encode_mono_packet(seed: i16) -> Vec<u8> {
 #[test]
 fn extension_repeat_roundtrip_count_parse_matches() {
     let exts = vec![
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 0,
             data: vec![0x10],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 1,
             data: vec![0x11],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 2,
             data: vec![0x12],
@@ -40,7 +40,7 @@ fn extension_repeat_roundtrip_count_parse_matches() {
     ];
 
     let mut buf = vec![0u8; 64];
-    let len = opus_packet_extensions_generate(&mut buf, &exts, 3, false).expect("generate");
+    let len = generate_extensions(&mut buf, &exts, 3, Fill::Extensions).expect("generate");
     let payload = &buf[..len];
 
     assert!(
@@ -48,16 +48,15 @@ fn extension_repeat_roundtrip_count_parse_matches() {
         "expected repeat-extension marker in generated payload"
     );
 
-    let total = opus_packet_extensions_count(payload, 3).expect("count");
+    let total = count_extensions(payload, 3).expect("count");
     assert_eq!(total, exts.len() as i32);
 
     let mut per_frame = [0i32; 3];
-    let total_ext =
-        opus_packet_extensions_count_ext(payload, &mut per_frame, 3).expect("count_ext");
+    let total_ext = count_extensions_per_frame(payload, &mut per_frame, 3).expect("count_ext");
     assert_eq!(total_ext, exts.len() as i32);
     assert_eq!(per_frame, [1, 1, 1]);
 
-    let parsed = opus_packet_extensions_parse(payload, 16, 3).expect("parse");
+    let parsed = parse_extensions(payload, 16, 3).expect("parse");
     assert_eq!(parsed.len(), exts.len());
     assert!(
         parsed
@@ -75,8 +74,7 @@ fn extension_repeat_roundtrip_count_parse_matches() {
             .any(|e| e.frame == 2 && e.id == 3 && e.data == vec![0x12])
     );
 
-    let parsed_ext =
-        opus_packet_extensions_parse_ext(payload, 16, &per_frame, 3).expect("parse_ext");
+    let parsed_ext = parse_extensions_by_frame(payload, 16, &per_frame, 3).expect("parse_ext");
     assert_eq!(parsed_ext.len(), exts.len());
     assert!(
         parsed_ext
@@ -103,33 +101,35 @@ fn repacketizer_preserves_extensions_across_concatenation() {
     let mut p0_ext = vec![0u8; p0.len() + 64];
     p0_ext[..p0.len()].copy_from_slice(&p0);
     let p0_ext_cap = p0_ext.len() as i32;
-    let p0_len = opus_packet_pad_impl(
+    let p0_len = pad_with_extensions(
         &mut p0_ext,
         p0.len() as i32,
         p0_ext_cap,
-        false,
-        &[OpusExtensionData {
+        Fill::Extensions,
+        &[ExtensionData {
             id: 3,
             frame: 0,
             data: vec![0xA1],
         }],
-    );
+    )
+    .expect("pad packet");
     assert!(p0_len > 0);
 
     let mut p1_ext = vec![0u8; p1.len() + 64];
     p1_ext[..p1.len()].copy_from_slice(&p1);
     let p1_ext_cap = p1_ext.len() as i32;
-    let p1_len = opus_packet_pad_impl(
+    let p1_len = pad_with_extensions(
         &mut p1_ext,
         p1.len() as i32,
         p1_ext_cap,
-        false,
-        &[OpusExtensionData {
+        Fill::Extensions,
+        &[ExtensionData {
             id: 4,
             frame: 0,
             data: vec![0xB2],
         }],
-    );
+    )
+    .expect("pad packet");
     assert!(p1_len > 0);
 
     let mut rp = Repacketizer::new();
@@ -144,16 +144,17 @@ fn repacketizer_preserves_extensions_across_concatenation() {
     let mut sizes = [0i16; 48];
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
-    let nb_frames = opus_packet_parse_impl(
+    let nb_frames = parse_frames(
         &out[..out_len],
-        false,
+        Framing::Standard,
         Some(&mut toc),
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
+    )
+    .expect("parse packet");
     assert!(nb_frames > 0);
     assert!(
         padding_len > 0,
@@ -162,8 +163,7 @@ fn repacketizer_preserves_extensions_across_concatenation() {
 
     let start = (packet_offset - padding_len) as usize;
     let end = packet_offset as usize;
-    let exts = opus_packet_extensions_parse(&out[start..end], 32, nb_frames)
-        .expect("parse output extensions");
+    let exts = parse_extensions(&out[start..end], 32, nb_frames).expect("parse output extensions");
 
     assert!(
         exts.iter()
@@ -178,16 +178,16 @@ fn repacketizer_preserves_extensions_across_concatenation() {
 }
 
 #[test]
-fn packet_pad_impl_rejects_len_beyond_buffer() {
+fn pad_with_extensions_rejects_len_beyond_buffer() {
     let mut packet = vec![0u8; 4];
-    let ret = opus_packet_pad_impl(&mut packet, 5, 6, true, &[]);
-    assert_eq!(ret, Error::BadArg as i32);
+    let ret = pad_with_extensions(&mut packet, 5, 6, Fill::Length, &[]);
+    assert_eq!(ret, Err(Error::BadArg));
 }
 
 #[test]
-fn packet_pad_impl_rejects_new_len_beyond_buffer() {
+fn pad_with_extensions_rejects_new_len_beyond_buffer() {
     let mut packet = vec![0u8; 4];
     packet[0] = 0xF8;
-    let ret = opus_packet_pad_impl(&mut packet, 1, 5, true, &[]);
-    assert_eq!(ret, Error::BadArg as i32);
+    let ret = pad_with_extensions(&mut packet, 1, 5, Fill::Length, &[]);
+    assert_eq!(ret, Err(Error::BadArg));
 }

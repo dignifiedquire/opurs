@@ -1,6 +1,6 @@
 //! The signals the benchmarks run on.
 
-use opurs::internals::hot_functions::{ResamplerState, preemphasis};
+use opurs::internals::hot_functions::{ResamplerState, ResamplerUser, preemphasis};
 
 use crate::clip::{mix_down, read_clip};
 
@@ -81,7 +81,7 @@ impl Signal {
     pub(crate) fn resample_to_wideband(&self) -> Vec<i16> {
         assert_eq!(self.channels, 1);
         let mut resampler = ResamplerState::default();
-        assert_eq!(resampler.init(48000, 16000, 1), 0);
+        assert!(resampler.init(48000, 16000, ResamplerUser::Encoder).is_ok());
         let mut out = vec![0; self.pcm.len() / 3];
         for (pcm, out) in self
             .pcm

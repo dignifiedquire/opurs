@@ -5,16 +5,22 @@
 //! Upstream C: `silk/biquad_alt.c`
 
 use crate::silk::{
-    constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB, TYPE_VOICED},
+    constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB},
     encoder_state::CommonEncoderState,
     fixed_point::{lin2log, rshift_round, sat16, smlawb, smulbb, smulwb},
     float::encoder_state::EncoderState,
+    indices::SignalType,
     tuning_parameters::{
         VARIABLE_HP_MAX_CUTOFF_HZ, VARIABLE_HP_MAX_DELTA_FREQ, VARIABLE_HP_MIN_CUTOFF_HZ,
         VARIABLE_HP_SMTH_COEF1,
     },
 };
 
+/// The numerators of the low-pass filters at the interpolation points of a bandwidth transition.
+///
+/// The elliptic filters have a passband ripple of 0.1 dB, and cutoff
+/// frequencies from 0.95 to 0.35 of the Nyquist frequency in steps of 0.15.
+/// They reach their attenuation of 80 dB close to the Nyquist frequency.
 const TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
     [250767114, 501534038, 250767114],
     [209867381, 419732057, 209867381],
@@ -23,6 +29,7 @@ const TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
     [89306658, 178584282, 89306658],
 ];
 
+/// The denominators for [`TRANSITION_LP_B_Q28`], without the leading 1.
 const TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
     [506393414, 239854379],
     [411067935, 169683996],
@@ -37,24 +44,22 @@ const TRANSITION_LP_A_Q28: [[i32; TRANSITION_NA]; TRANSITION_INT_NUM] = [
 pub(crate) struct LowPassState {
     #[debug(skip)]
     pub in_lp_state: [i32; 2],
+    /// From 0, the lowest cutoff frequency, to [`TRANSITION_FRAMES`], the highest one.
     pub transition_frame_no: i32,
+    /// The step of `transition_frame_no` per frame, negative before a switch to a lower rate.
+    ///
+    /// The filter is off at 0.
     pub mode: i32,
-    pub saved_fs_khz: i32,
+    /// The internal rate from before a reset that keeps this state, otherwise 0.
+    pub saved_fs_khz: usize,
 }
 
 impl LowPassState {
+    /// Filters `frame` in place, unless `mode` is 0.
     ///
-    /// Low-pass filter with variable cutoff frequency based on
-    /// piece-wise linear interpolation between elliptic filters
+    /// The cutoff frequency moves with each frame, by linear interpolation
+    /// between elliptic filters.
     ///
-    /// Start by setting ps_enc_c->mode <> 0;
-    /// Deactivate by setting ps_enc_c->mode = 0;
-    ///
-    /// ```text
-    /// ps_lp         _i/O  LP filter state
-    /// frame        _i/O  Low-pass filtered output signal
-    /// frame_length _i    Frame length
-    /// ```
     /// Upstream C: silk/LP_variable_cutoff.c:silk_LP_variable_cutoff
     pub(crate) fn filter(&mut self, frame: &mut [i16]) {
         assert!(
@@ -79,14 +84,8 @@ impl LowPassState {
     }
 }
 
-/*
-    Elliptic/Cauer filters designed with 0.1 dB passband ripple,
-    80 dB minimum stopband attenuation, and
-    [0.95 : 0.15 : 0.35] normalized cut off frequencies.
-*/
-
+/// Interpolates the filter coefficients between the points `ind` and `ind + 1`.
 ///
-/// Helper function, interpolates the filter taps
 /// Upstream C: silk/LP_variable_cutoff.c:silk_LP_interpolate_filter_taps
 #[inline]
 fn lp_interpolate_filter_taps(
@@ -145,6 +144,8 @@ fn lp_interpolate_filter_taps(
     };
 }
 
+/// Adapts the cutoff frequency of the high-pass filter to the low end of the pitch range.
+///
 /// Upstream C: silk/HP_variable_cutoff.c:silk_HP_variable_cutoff
 pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     let quality_q15: i32;
@@ -152,8 +153,8 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     let mut pitch_freq_log_q7: i32;
     let mut delta_freq_q7: i32;
     let ps_enc_c1: &mut CommonEncoderState = &mut channel_state[0].common;
-    if i32::from(ps_enc_c1.prev_signal_type) == TYPE_VOICED {
-        pitch_freq_hz_q16 = ((ps_enc_c1.fs_khz * 1000) << 16) / ps_enc_c1.prev_lag;
+    if ps_enc_c1.prev_signal_type == SignalType::Voiced {
+        pitch_freq_hz_q16 = ((ps_enc_c1.fs_khz as i32 * 1000) << 16) / ps_enc_c1.prev_lag as i32;
         pitch_freq_log_q7 = lin2log(pitch_freq_hz_q16) - ((16) << 7);
         quality_q15 = ps_enc_c1.input_quality_bands_q15[0_usize];
         pitch_freq_log_q7 = smlawb(
@@ -164,9 +165,11 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
                     - (16 << 7)),
         );
         delta_freq_q7 = pitch_freq_log_q7 - (ps_enc_c1.variable_hp_smth1_q15 >> 8);
+        // A falling pitch is followed faster, to stay close to the minimum.
         if delta_freq_q7 < 0 {
             delta_freq_q7 *= 3;
         }
+        // The limit reduces the impact of outliers of the pitch analysis.
         delta_freq_q7 = if -((f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64)
             as i32)
             > (f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32
@@ -218,18 +221,10 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     }
 }
 
+/// Filters `signal` in place with a second-order ARMA filter.
 ///
-/// Second Order ARMA filter, alternative implementation
+/// The length of `signal` must be even.
 ///
-/// Slower than biquad() but uses more precise coefficients.
-/// Can handle (slowly) varying coefficients.
-///
-/// ```text
-/// b_q28  _i     MA coefficients [3]
-/// a_q28  _i     AR coefficients [2]
-/// s      _i/O   State vector [2]
-/// in     _i/O   input/output signal, length must be even
-/// ```
 /// Upstream C: silk/biquad_alt.c:silk_biquad_alt_stride1
 fn biquad_alt_stride1(b_q28: &[i32; 3], a_q28: &[i32; 2], s: &mut [i32; 2], signal: &mut [i16]) {
     /* DIRECT FORM II TRANSPOSED (uses 2 element state vector) */

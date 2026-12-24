@@ -236,13 +236,13 @@ impl PitchDnnState {
         let mut if1_out = [0.0f32; DENSE_IF_UPSAMPLER_1_OUT_SIZE];
         model
             .dense_if_upsampler_1
-            .compute_dense(&mut if1_out, if_features, ACTIVATION_TANH, arch);
+            .compute_dense(&mut if1_out, if_features, Activation::Tanh, arch);
 
         let mut downsampler_in = [0.0f32; NB_XCORR_FEATURES + DENSE_IF_UPSAMPLER_2_OUT_SIZE];
         model.dense_if_upsampler_2.compute_dense(
             &mut downsampler_in[NB_XCORR_FEATURES..],
             &if1_out,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -259,7 +259,7 @@ impl PitchDnnState {
             conv1_tmp1,
             NB_XCORR_FEATURES,
             NB_XCORR_FEATURES + 2,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             &mut self.conv2d_in,
             arch,
         );
@@ -269,7 +269,7 @@ impl PitchDnnState {
             conv1_tmp2,
             NB_XCORR_FEATURES,
             NB_XCORR_FEATURES,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             &mut self.conv2d_in,
             arch,
         );
@@ -279,7 +279,7 @@ impl PitchDnnState {
         model.dense_downsampler.compute_dense(
             &mut downsampler_out,
             &downsampler_in,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -295,7 +295,7 @@ impl PitchDnnState {
         model.dense_final_upsampler.compute_dense(
             &mut output,
             &self.gru_state,
-            ACTIVATION_LINEAR,
+            Activation::Linear,
             arch,
         );
 
