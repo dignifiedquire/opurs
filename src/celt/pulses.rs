@@ -125,8 +125,8 @@ This allows us to derive O(N) encoding and O(N*log(K)) decoding routines for
 
 /// The values `U(n, k)` for `n <= k`, at `[n][k]`.
 ///
-/// They cover up to 176 dimensions and 128 pulses, as long as [`pvq_v`] fits
-/// in 32 bits.
+/// They suffice for the bands below 20 kHz. Some extra bands of the quality
+/// extension also need [`pvq_u_fallback`].
 const PVQ_U_DATA2: [&[u32]; 15] = [
     /*N=0, K=0...176:*/
     &[
