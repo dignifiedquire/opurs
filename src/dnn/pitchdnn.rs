@@ -170,8 +170,6 @@ pub struct PitchDnnState {
     pub xcorr_mem1: Vec<f32>,
     #[debug(skip)]
     pub xcorr_mem2: Vec<f32>,
-    #[debug(skip)]
-    pub xcorr_mem3: Vec<f32>,
     /// Scratch of [`PitchDnnState::estimate_pitch`].
     #[debug(skip)]
     conv1_tmp1: Vec<f32>,
@@ -189,7 +187,6 @@ impl PitchDnnState {
             gru_state: vec![0.0; GRU_1_STATE_SIZE],
             xcorr_mem1: vec![0.0; (NB_XCORR_FEATURES + 2) * 2],
             xcorr_mem2: vec![0.0; (NB_XCORR_FEATURES + 2) * 2 * 8],
-            xcorr_mem3: vec![0.0; (NB_XCORR_FEATURES + 2) * 2 * 8],
             conv1_tmp1: vec![0.0; (NB_XCORR_FEATURES + 2) * 8],
             conv1_tmp2: vec![0.0; (NB_XCORR_FEATURES + 2) * 8],
             // Three frames of the second layer's eight channels.
