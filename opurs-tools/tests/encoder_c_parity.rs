@@ -623,7 +623,7 @@ fn stereo_that_widens_within_a_packet_matches_c() {
                 let start = t as usize - pcm.len() / 2;
                 for (i, frame) in pcm.chunks_exact_mut(2).enumerate() {
                     // Both channels are equal for 220 of every 440 ms.
-                    if (start + i) / 3520 % 2 == 0 {
+                    if ((start + i) / 3520).is_multiple_of(2) {
                         frame[1] = frame[0];
                     }
                 }
