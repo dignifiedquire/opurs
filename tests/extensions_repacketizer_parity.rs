@@ -1,8 +1,9 @@
 use opurs::{
     Application, Channels, Encoder, Error, SampleRate,
     internals::{
-        ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
-        pad_with_extensions, parse_extensions, parse_extensions_by_frame, parse_frames,
+        ExtensionData, Fill, Framing, count_extensions, count_extensions_per_frame,
+        generate_extensions, pad_with_extensions, parse_extensions, parse_extensions_by_frame,
+        parse_frames,
     },
     packet::Repacketizer,
 };
@@ -39,7 +40,7 @@ fn extension_repeat_roundtrip_count_parse_matches() {
     ];
 
     let mut buf = vec![0u8; 64];
-    let len = generate_extensions(&mut buf, &exts, 3, false).expect("generate");
+    let len = generate_extensions(&mut buf, &exts, 3, Fill::Extensions).expect("generate");
     let payload = &buf[..len];
 
     assert!(
@@ -104,13 +105,14 @@ fn repacketizer_preserves_extensions_across_concatenation() {
         &mut p0_ext,
         p0.len() as i32,
         p0_ext_cap,
-        false,
+        Fill::Extensions,
         &[ExtensionData {
             id: 3,
             frame: 0,
             data: vec![0xA1],
         }],
-    );
+    )
+    .expect("pad packet");
     assert!(p0_len > 0);
 
     let mut p1_ext = vec![0u8; p1.len() + 64];
@@ -120,13 +122,14 @@ fn repacketizer_preserves_extensions_across_concatenation() {
         &mut p1_ext,
         p1.len() as i32,
         p1_ext_cap,
-        false,
+        Fill::Extensions,
         &[ExtensionData {
             id: 4,
             frame: 0,
             data: vec![0xB2],
         }],
-    );
+    )
+    .expect("pad packet");
     assert!(p1_len > 0);
 
     let mut rp = Repacketizer::new();
@@ -143,14 +146,15 @@ fn repacketizer_preserves_extensions_across_concatenation() {
     let mut padding_len = 0i32;
     let nb_frames = parse_frames(
         &out[..out_len],
-        false,
+        Framing::Standard,
         Some(&mut toc),
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
+    )
+    .expect("parse packet");
     assert!(nb_frames > 0);
     assert!(
         padding_len > 0,
@@ -176,14 +180,14 @@ fn repacketizer_preserves_extensions_across_concatenation() {
 #[test]
 fn pad_with_extensions_rejects_len_beyond_buffer() {
     let mut packet = vec![0u8; 4];
-    let ret = pad_with_extensions(&mut packet, 5, 6, true, &[]);
-    assert_eq!(ret, Error::BadArg as i32);
+    let ret = pad_with_extensions(&mut packet, 5, 6, Fill::Length, &[]);
+    assert_eq!(ret, Err(Error::BadArg));
 }
 
 #[test]
 fn pad_with_extensions_rejects_new_len_beyond_buffer() {
     let mut packet = vec![0u8; 4];
     packet[0] = 0xF8;
-    let ret = pad_with_extensions(&mut packet, 1, 5, true, &[]);
-    assert_eq!(ret, Error::BadArg as i32);
+    let ret = pad_with_extensions(&mut packet, 1, 5, Fill::Length, &[]);
+    assert_eq!(ret, Err(Error::BadArg));
 }

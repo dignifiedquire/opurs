@@ -49,8 +49,9 @@ use opurs::{
     Extensions, FrameDuration, InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion,
     Prediction, RateControl, SampleRate, Signal, internals,
     internals::{
-        ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
-        pad_with_extensions, parse_extensions, parse_extensions_by_frame, parse_frames,
+        ExtensionData, Fill, Framing, count_extensions, count_extensions_per_frame,
+        generate_extensions, pad_with_extensions, parse_extensions, parse_extensions_by_frame,
+        parse_frames,
     },
     packet::{Packet, Repacketizer, pad, pad_multistream, unpad, unpad_multistream},
 };
@@ -1775,7 +1776,18 @@ pub fn compare_pad_with_extensions(
     let len = c_len(packet);
     let mut rust = buffer_with(packet, new_len);
     let mut c = rust.clone();
-    let rust_ret = pad_with_extensions(&mut rust, len, new_len, mode == PadMode::Fill, extensions);
+    let rust_ret = pad_with_extensions(
+        &mut rust,
+        len,
+        new_len,
+        if mode == PadMode::Fill {
+            Fill::Length
+        } else {
+            Fill::Extensions
+        },
+        extensions,
+    )
+    .unwrap_or_else(i32::from);
     let c_extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
     // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes, and each entry of
     // `c_extensions` points to the `len` bytes of an extension in `extensions`.
@@ -1876,15 +1888,20 @@ fn rust_layout(packet: &[u8], parser: Parser) -> Result<PacketLayout, i32> {
     let mut padding_len = 0;
     let count = parse_frames(
         packet,
-        parser == Parser::SelfDelimited,
+        if parser == Parser::SelfDelimited {
+            Framing::SelfDelimited
+        } else {
+            Framing::Standard
+        },
         Some(&mut toc),
         Some(&mut offsets),
         &mut sizes,
         Some(&mut payload_offset),
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
-    let count = usize::try_from(count).map_err(|_| count)?;
+    )
+    .map_err(i32::from)?;
+    let count = count as usize;
     Ok(PacketLayout {
         toc,
         frames: offsets
@@ -2050,7 +2067,12 @@ fn compare_generate(
     let pad = mode == PadMode::Fill;
     let mut rust = vec![0u8; len];
     let mut c = vec![0u8; len];
-    let rust_ret = to_status(generate_extensions(&mut rust, extensions, nb_frames, pad));
+    let rust_ret = to_status(generate_extensions(
+        &mut rust,
+        extensions,
+        nb_frames,
+        if pad { Fill::Length } else { Fill::Extensions },
+    ));
     let c_extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
     // SAFETY: `c` holds the `len` bytes C may write, and each entry of `c_extensions` points to
     // the `len` bytes of an extension in `extensions`.

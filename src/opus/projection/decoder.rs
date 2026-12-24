@@ -80,31 +80,29 @@ impl Decoder {
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
         // Match upstream short-decode behavior: decode native streams with soft clipping enabled.
-        self.decoder
-            .decode_streams_native(
-                data,
-                frame_size as i32,
-                part,
-                Clip::Soft,
-                |input_row, src, src_stride, frame_size| {
-                    let output = &mut output[..frame_size * output_channels];
-                    if input_row == 0 {
-                        output.fill(0);
-                    }
-                    match src {
-                        Some(src) => matrix.multiply_channel_out_short(
-                            src,
-                            input_row,
-                            src_stride,
-                            output,
-                            output_channels,
-                            frame_size,
-                        ),
-                        None => Ok(()),
-                    }
-                },
-            )
-            .map_err(Error::from_code)
+        self.decoder.decode_streams_native(
+            data,
+            frame_size as i32,
+            part,
+            Clip::Soft,
+            |input_row, src, src_stride, frame_size| {
+                let output = &mut output[..frame_size * output_channels];
+                if input_row == 0 {
+                    output.fill(0);
+                }
+                match src {
+                    Some(src) => matrix.multiply_channel_out_short(
+                        src,
+                        input_row,
+                        src_stride,
+                        output,
+                        output_channels,
+                        frame_size,
+                    ),
+                    None => Ok(()),
+                }
+            },
+        )
     }
 
     /// Decodes `input` into interleaved `f32` samples, and returns the samples per channel written.
@@ -119,31 +117,29 @@ impl Decoder {
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
-        self.decoder
-            .decode_streams_native(
-                data,
-                frame_size as i32,
-                part,
-                Clip::None,
-                |input_row, src, src_stride, frame_size| {
-                    let output = &mut output[..frame_size * output_channels];
-                    if input_row == 0 {
-                        output.fill(0.0);
-                    }
-                    match src {
-                        Some(src) => matrix.multiply_channel_out_float(
-                            src,
-                            input_row,
-                            src_stride,
-                            output,
-                            output_channels,
-                            frame_size,
-                        ),
-                        None => Ok(()),
-                    }
-                },
-            )
-            .map_err(Error::from_code)
+        self.decoder.decode_streams_native(
+            data,
+            frame_size as i32,
+            part,
+            Clip::None,
+            |input_row, src, src_stride, frame_size| {
+                let output = &mut output[..frame_size * output_channels];
+                if input_row == 0 {
+                    output.fill(0.0);
+                }
+                match src {
+                    Some(src) => matrix.multiply_channel_out_float(
+                        src,
+                        input_row,
+                        src_stride,
+                        output,
+                        output_channels,
+                        frame_size,
+                    ),
+                    None => Ok(()),
+                }
+            },
+        )
     }
 
     /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
@@ -159,31 +155,29 @@ impl Decoder {
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
-        self.decoder
-            .decode_streams_native(
-                data,
-                frame_size as i32,
-                part,
-                Clip::None,
-                |input_row, src, src_stride, frame_size| {
-                    let output = &mut output[..frame_size * output_channels];
-                    if input_row == 0 {
-                        output.fill(0);
-                    }
-                    match src {
-                        Some(src) => matrix.multiply_channel_out_int24(
-                            src,
-                            input_row,
-                            src_stride,
-                            output,
-                            output_channels,
-                            frame_size,
-                        ),
-                        None => Ok(()),
-                    }
-                },
-            )
-            .map_err(Error::from_code)
+        self.decoder.decode_streams_native(
+            data,
+            frame_size as i32,
+            part,
+            Clip::None,
+            |input_row, src, src_stride, frame_size| {
+                let output = &mut output[..frame_size * output_channels];
+                if input_row == 0 {
+                    output.fill(0);
+                }
+                match src {
+                    Some(src) => matrix.multiply_channel_out_int24(
+                        src,
+                        input_row,
+                        src_stride,
+                        output,
+                        output_channels,
+                        frame_size,
+                    ),
+                    None => Ok(()),
+                }
+            },
+        )
     }
 
     /// Sets the output gain of every stream in Q8 dB, as [`crate::Decoder::set_gain`] does.

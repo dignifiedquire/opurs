@@ -35,7 +35,9 @@ use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::internals::RangeCoder;
 #[cfg(feature = "qext")]
-use opurs::internals::{ExtensionData, generate_extensions, parse_extensions, parse_frames};
+use opurs::internals::{
+    ExtensionData, Fill, Framing, generate_extensions, parse_extensions, parse_frames,
+};
 #[cfg(feature = "qext")]
 use opurs::packet::{pad, unpad, unpad_multistream};
 #[cfg(feature = "qext")]
@@ -156,15 +158,15 @@ fn parse_padding_extensions(packet: &[u8]) -> Vec<i32> {
 
     let nb_frames = parse_frames(
         packet,
-        false,
+        Framing::Standard,
         Some(&mut toc),
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
-    assert!(nb_frames > 0, "failed to parse opus packet");
+    )
+    .expect("parse opus packet");
     assert!(padding_len > 0, "packet has no padding/extensions");
 
     let padding_start = (packet_offset - padding_len) as usize;
@@ -183,15 +185,16 @@ fn first_qext_payload(packet: &[u8]) -> Option<Vec<u8>> {
     let mut padding_len = 0i32;
     let nb_frames = parse_frames(
         packet,
-        false,
+        Framing::Standard,
         Some(&mut toc),
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
-    if nb_frames <= 0 || padding_len <= 0 {
+    )
+    .ok()?;
+    if padding_len <= 0 {
         return None;
     }
     let padding_start = (packet_offset - padding_len) as usize;
@@ -210,15 +213,16 @@ fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
     let mut padding_len = 0i32;
     let nb_frames = parse_frames(
         packet,
-        false,
+        Framing::Standard,
         Some(&mut toc),
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
-    if nb_frames <= 0 || padding_len <= 0 {
+    )
+    .ok()?;
+    if padding_len <= 0 {
         return None;
     }
     let padding_start = (packet_offset - padding_len) as usize;
@@ -579,15 +583,16 @@ fn packet_padding_bounds(packet: &[u8]) -> Option<(usize, usize, i32)> {
     let mut padding_len = 0i32;
     let nb_frames = parse_frames(
         packet,
-        false,
+        Framing::Standard,
         Some(&mut toc),
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
-    if nb_frames <= 0 || padding_len <= 0 {
+    )
+    .ok()?;
+    if padding_len <= 0 {
         return None;
     }
 
@@ -663,17 +668,18 @@ fn locate_last_stream(packet: &[u8], nb_streams: i32) -> Option<(usize, usize)> 
         let mut toc = 0u8;
         let mut sizes = [0i16; 48];
         let mut packet_offset = 0i32;
-        let ret = parse_frames(
+        parse_frames(
             &packet[offset..offset + remaining as usize],
-            true,
+            Framing::SelfDelimited,
             Some(&mut toc),
             None,
             &mut sizes,
             None,
             Some(&mut packet_offset),
             None,
-        );
-        if ret < 0 || packet_offset <= 0 || packet_offset > remaining {
+        )
+        .ok()?;
+        if packet_offset <= 0 || packet_offset > remaining {
             return None;
         }
         offset += packet_offset as usize;
@@ -715,7 +721,7 @@ fn build_projection_packet_with_forced_qext(
         frame: 0,
         data: vec![0x11, 0x22, 0x33, 0x44],
     }];
-    if generate_extensions(padding, &exts, nb_frames, true).is_err() {
+    if generate_extensions(padding, &exts, nb_frames, Fill::Length).is_err() {
         return None;
     }
     let ids = parse_extensions(padding, 64, nb_frames)

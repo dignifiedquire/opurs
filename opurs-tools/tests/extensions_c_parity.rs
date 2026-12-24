@@ -4,7 +4,7 @@ use std::slice;
 
 use libopus_sys as _;
 use opurs::internals::{
-    ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
+    ExtensionData, Fill, count_extensions, count_extensions_per_frame, generate_extensions,
     parse_extensions, parse_extensions_by_frame,
 };
 
@@ -73,7 +73,8 @@ fn extension_count_parse_matches_upstream_c() {
     let nb_frames = 2;
 
     let mut payload = vec![0u8; 128];
-    let payload_len = generate_extensions(&mut payload, &exts, nb_frames, false).expect("generate");
+    let payload_len =
+        generate_extensions(&mut payload, &exts, nb_frames, Fill::Extensions).expect("generate");
     payload.truncate(payload_len);
 
     let rust_count = count_extensions(&payload, nb_frames).expect("rust count");
