@@ -744,6 +744,35 @@ proptest! {
     }
 }
 
+#[test]
+fn hybrid_packets_too_short_for_their_redundancy_decode_as_in_c() {
+    let redundancy_exceeds_the_packet = [
+        0x78, 0x14, 0x01, 0xa7, 0x9c, 0xb8, 0xec, 0xbf, 0x88, 0x0d, 0x3a, 0xfb, 0x82, 0x41, 0xa0,
+        0x8b, 0xc3, 0xfd, 0xb0, 0xf6, 0xfe, 0xbb, 0x66, 0xe6,
+    ];
+    let redundancy_overlaps_the_silk_data = [
+        0x78, 0x39, 0xcc, 0xb9, 0x88, 0xe1, 0x18, 0xff, 0x00, 0x05, 0xf9, 0x98, 0x09, 0x05, 0x3f,
+        0x43, 0x53, 0x93, 0xfa, 0x0e, 0xc0, 0xfa, 0x15, 0x89, 0xce, 0x32, 0xba, 0x3b, 0x03, 0xdf,
+        0x49, 0x03, 0x9b, 0x3d, 0x7e, 0x78, 0x90, 0xd5,
+    ];
+    for packet in [
+        &redundancy_exceeds_the_packet[..],
+        &redundancy_overlaps_the_silk_data[..],
+    ] {
+        let mut pair =
+            DecoderPair::new(SampleRate::Hz48000, Channels::Mono).expect("valid decoder");
+        for packet in [packet, &[]] {
+            let op = DecoderOp::Decode {
+                packet: packet.to_vec(),
+                part: PacketPart::Audio,
+                format: SampleFormat::F32,
+                frame_size: 960,
+            };
+            pair.apply(&op).expect("matches C");
+        }
+    }
+}
+
 #[cfg(feature = "dnn")]
 #[test]
 fn dred_decode_at_extreme_offsets_matches_c() {

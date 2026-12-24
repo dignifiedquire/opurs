@@ -226,7 +226,7 @@ impl Decoder {
         }
 
         let mut payload = data;
-        let mut remaining = data.len() as i32;
+        let mut remaining = data.len();
 
         for stream_id in 0..self.layout.streams() {
             let stream_channels = if stream_id < self.layout.coupled_streams() {
@@ -234,7 +234,7 @@ impl Decoder {
             } else {
                 1usize
             };
-            if !do_plc && remaining <= 0 {
+            if !do_plc && remaining == 0 {
                 return Err(Error::InternalError);
             }
             let buf = &mut self.buf[..frame_size as usize * stream_channels];
@@ -243,35 +243,28 @@ impl Decoder {
             } else {
                 Framing::SelfDelimited
             };
-            let mut packet_offset = 0i32;
-            let ret = self.decoders[stream_id].decode_native(
+            let (samples, packet_len) = self.decoders[stream_id].decode_native(
                 payload,
                 buf,
-                frame_size,
+                frame_size as usize,
                 part,
                 framing,
-                if data.is_empty() {
-                    None
-                } else {
-                    Some(&mut packet_offset)
-                },
                 clip,
                 None,
-                0,
             )?;
-            if ret <= 0 {
+            if samples == 0 {
                 return Err(Error::InternalError);
             }
 
             if !do_plc {
-                if packet_offset <= 0 || packet_offset > remaining {
+                if packet_len == 0 || packet_len > remaining {
                     return Err(Error::InvalidPacket);
                 }
-                payload = &payload[packet_offset as usize..];
-                remaining -= packet_offset;
+                payload = &payload[packet_len..];
+                remaining -= packet_len;
             }
 
-            frame_size = ret;
+            frame_size = samples as i32;
             let size = frame_size as usize;
             let stream = stream_id as i32;
             if stream_channels == 2 {
