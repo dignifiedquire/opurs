@@ -416,7 +416,8 @@ impl Decoder {
     ///
     /// Returns [`Error::BadArg`] for an unsupported frame size or packet length,
     /// [`Error::InvalidPacket`] and [`Error::BufferTooSmall`] for the header of a custom packet,
-    /// and [`Error::InternalError`] if the frame needs more bits than the packet has.
+    /// and [`Error::InternalError`] if the frame or its QEXT payload needs more bits than the packet
+    /// has.
     ///
     /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec / celt_decode_with_ec_dred
     pub(crate) fn decode(
@@ -1110,6 +1111,10 @@ impl Decoder {
         self.last_frame_type = FrameType::Normal;
         self.prefilter_and_fold = false;
         if dec.tell() > packet_bits {
+            return Err(Error::InternalError);
+        }
+        #[cfg(feature = "qext")]
+        if qext_packet_bits > 0 && ext_dec.tell() > qext_packet_bits {
             return Err(Error::InternalError);
         }
         if dec.error() {
