@@ -7,7 +7,7 @@ mod test_common;
 use opurs::{
     Application, Channels, Encoder, Error, SampleRate,
     internals::{
-        OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
+        ExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
@@ -16,15 +16,15 @@ use opurs::{
 use rand_core::Rng;
 use test_common::TestRng;
 
-fn ext(id: i32, frame: i32, data: &[u8]) -> OpusExtensionData {
-    OpusExtensionData {
+fn ext(id: i32, frame: i32, data: &[u8]) -> ExtensionData {
+    ExtensionData {
         id,
         frame,
         data: data.to_vec(),
     }
 }
 
-fn check_ext_data(expected: &[OpusExtensionData], parsed: &[OpusExtensionData]) {
+fn check_ext_data(expected: &[ExtensionData], parsed: &[ExtensionData]) {
     let mut prev_frame = -1;
     let mut j = 0usize;
 

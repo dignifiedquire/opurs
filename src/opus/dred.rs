@@ -195,7 +195,7 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, Error> 
     let padding_start = packet_len - padding_len as usize;
     let padding = &data[padding_start..packet_len];
     let frame_size = opus_packet_get_samples_per_frame(data[0], 48_000);
-    let mut iter = crate::opus::extensions::OpusExtensionIterator::new(padding, nb_frames);
+    let mut iter = crate::opus::extensions::ExtensionIterator::new(padding, nb_frames);
 
     loop {
         match iter.find(DRED_EXTENSION_ID)? {

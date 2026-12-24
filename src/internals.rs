@@ -110,7 +110,7 @@ pub use crate::{
     opus::{
         downmix::DownmixInput,
         extensions::{
-            OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
+            ExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
             opus_packet_extensions_generate, opus_packet_extensions_parse,
             opus_packet_extensions_parse_ext,
         },

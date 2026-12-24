@@ -3,7 +3,7 @@
 //! Upstream C: `src/mapping_matrix.c`
 
 #[derive(Clone, Copy, derive_more::Debug)]
-pub(crate) struct ProjectionMatrixDef {
+pub(crate) struct MatrixDef {
     pub rows: i32,
     pub cols: i32,
     pub gain: i16,
@@ -378,70 +378,70 @@ const FIFTHOA_DEMIXING_DATA: [i16; 1444] = [
     32767,
 ];
 
-const FOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const FOA_MIXING: MatrixDef = MatrixDef {
     rows: 6,
     cols: 6,
     gain: 0,
     data: &FOA_MIXING_DATA,
 };
 
-const SOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const SOA_MIXING: MatrixDef = MatrixDef {
     rows: 11,
     cols: 11,
     gain: 0,
     data: &SOA_MIXING_DATA,
 };
 
-const TOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const TOA_MIXING: MatrixDef = MatrixDef {
     rows: 18,
     cols: 18,
     gain: 0,
     data: &TOA_MIXING_DATA,
 };
 
-const FOURTHOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const FOURTHOA_MIXING: MatrixDef = MatrixDef {
     rows: 27,
     cols: 27,
     gain: 0,
     data: &FOURTHOA_MIXING_DATA,
 };
 
-const FIFTHOA_MIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const FIFTHOA_MIXING: MatrixDef = MatrixDef {
     rows: 38,
     cols: 38,
     gain: 0,
     data: &FIFTHOA_MIXING_DATA,
 };
 
-const FOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const FOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 6,
     cols: 6,
     gain: 0,
     data: &FOA_DEMIXING_DATA,
 };
 
-const SOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const SOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 11,
     cols: 11,
     gain: 3050,
     data: &SOA_DEMIXING_DATA,
 };
 
-const TOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const TOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 18,
     cols: 18,
     gain: 0,
     data: &TOA_DEMIXING_DATA,
 };
 
-const FOURTHOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const FOURTHOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 27,
     cols: 27,
     gain: 0,
     data: &FOURTHOA_DEMIXING_DATA,
 };
 
-const FIFTHOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
+const FIFTHOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 38,
     cols: 38,
     gain: 0,
@@ -451,7 +451,7 @@ const FIFTHOA_DEMIXING: ProjectionMatrixDef = ProjectionMatrixDef {
 #[must_use]
 pub(crate) fn projection_matrices_for_order_plus_one(
     order_plus_one: i32,
-) -> Option<(&'static ProjectionMatrixDef, &'static ProjectionMatrixDef)> {
+) -> Option<(&'static MatrixDef, &'static MatrixDef)> {
     match order_plus_one {
         2 => Some((&FOA_MIXING, &FOA_DEMIXING)),
         3 => Some((&SOA_MIXING, &SOA_DEMIXING)),

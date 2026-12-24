@@ -1,4 +1,4 @@
-use opurs::{internals::OpusExtensionData, packet::SoftClip};
+use opurs::{internals::ExtensionData, packet::SoftClip};
 use opurs_tools::parity::{self, Divergence, PadMode, RepacketizerOp, RepacketizerPair};
 use proptest::{collection::vec, prelude::*, sample::Index, test_runner::TestCaseError};
 
@@ -240,12 +240,12 @@ fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, usize)> {
     })
 }
 
-fn extensions() -> impl Strategy<Value = Vec<OpusExtensionData>> {
+fn extensions() -> impl Strategy<Value = Vec<ExtensionData>> {
     let id = prop_oneof![8 => 3i32..=127, 1 => -1i32..=2, 1 => 128i32..=200];
     let frame = prop_oneof![8 => 0i32..=5, 1 => -1i32..=49];
     let data = prop_oneof![4 => vec(any::<u8>(), 0..=4), 1 => vec(any::<u8>(), 0..=300)];
     vec(
-        (id, frame, data).prop_map(|(id, frame, data)| OpusExtensionData { id, frame, data }),
+        (id, frame, data).prop_map(|(id, frame, data)| ExtensionData { id, frame, data }),
         0..=6,
     )
 }

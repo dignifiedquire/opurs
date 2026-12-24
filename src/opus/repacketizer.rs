@@ -7,7 +7,7 @@ use std::{array, ops::Range};
 use crate::{
     error::{Error, Result},
     opus::{
-        extensions::OpusExtensionData,
+        extensions::ExtensionData,
         packet::{
             MAX_FRAMES, encode_size, opus_packet_get_nb_frames, opus_packet_get_samples_per_frame,
             opus_packet_parse_impl,
@@ -253,9 +253,9 @@ impl Repacketizer {
         data: &mut [u8],
         self_delimited: bool,
         pad: bool,
-        extensions: &[OpusExtensionData<D>],
+        extensions: &[ExtensionData<D>],
     ) -> i32 {
-        use crate::opus::extensions::{OpusExtensionIterator, generate_extensions_internal};
+        use crate::opus::extensions::{ExtensionIterator, generate_extensions_internal};
 
         if begin < 0 || begin >= end || end > self.nb_frames {
             return Error::BadArg as i32;
@@ -268,7 +268,7 @@ impl Repacketizer {
 
         // C borrows every payload in a stack array. The first extensions stay on the stack here,
         // and a packet with more moves them all to the heap.
-        let mut stack = [OpusExtensionData {
+        let mut stack = [ExtensionData {
             id: 0,
             frame: 0,
             data: &[][..],
@@ -287,7 +287,7 @@ impl Repacketizer {
             ext_count += 1;
         };
         for ext in extensions {
-            push(OpusExtensionData {
+            push(ExtensionData {
                 id: ext.id,
                 frame: ext.frame,
                 data: ext.data.as_ref(),
@@ -301,10 +301,10 @@ impl Repacketizer {
                 }
                 let padding = &self.data[padding];
                 let mut iter =
-                    OpusExtensionIterator::new(padding, i32::from(self.padding_nb_frames[slot]));
+                    ExtensionIterator::new(padding, i32::from(self.padding_nb_frames[slot]));
                 loop {
                     match iter.next() {
-                        Ok(Some(ext)) => push(OpusExtensionData {
+                        Ok(Some(ext)) => push(ExtensionData {
                             id: ext.id,
                             frame: ext.frame + frame_idx - begin,
                             data: &padding[ext.data_offset..ext.data_offset + ext.len],
@@ -505,7 +505,7 @@ impl Repacketizer {
         len: i32,
         new_len: i32,
         fill: Fill,
-        extensions: &[OpusExtensionData<D>],
+        extensions: &[ExtensionData<D>],
     ) -> i32 {
         if len < 1 {
             return Error::BadArg as i32;
@@ -553,7 +553,7 @@ pub fn opus_packet_pad_impl(
     len: i32,
     new_len: i32,
     pad: bool,
-    extensions: &[OpusExtensionData],
+    extensions: &[ExtensionData],
 ) -> i32 {
     let fill = if pad { Fill::Length } else { Fill::Extensions };
     Repacketizer::default().pad_packet(data, len, new_len, fill, extensions)

@@ -1,7 +1,7 @@
 use opurs::{
     Application, Channels, Encoder, Error, SampleRate,
     internals::{
-        OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
+        ExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
@@ -22,17 +22,17 @@ fn encode_mono_packet(seed: i16) -> Vec<u8> {
 #[test]
 fn extension_repeat_roundtrip_count_parse_matches() {
     let exts = vec![
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 0,
             data: vec![0x10],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 1,
             data: vec![0x11],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 2,
             data: vec![0x12],
@@ -108,7 +108,7 @@ fn repacketizer_preserves_extensions_across_concatenation() {
         p0.len() as i32,
         p0_ext_cap,
         false,
-        &[OpusExtensionData {
+        &[ExtensionData {
             id: 3,
             frame: 0,
             data: vec![0xA1],
@@ -124,7 +124,7 @@ fn repacketizer_preserves_extensions_across_concatenation() {
         p1.len() as i32,
         p1_ext_cap,
         false,
-        &[OpusExtensionData {
+        &[ExtensionData {
             id: 4,
             frame: 0,
             data: vec![0xB2],

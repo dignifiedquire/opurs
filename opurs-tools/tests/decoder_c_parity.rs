@@ -23,10 +23,8 @@ use opurs::OsceBwe;
 use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 #[cfg(feature = "dnn")]
 use opurs::{
-    dred::Processing,
-    internals::{
-        DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID, OpusExtensionData, opus_packet_pad_impl,
-    },
+    dred::Processing, internals::DRED_EXPERIMENTAL_VERSION, internals::DRED_EXTENSION_ID,
+    internals::ExtensionData, internals::opus_packet_pad_impl,
 };
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use proptest::{prelude::*, test_runner::TestCaseError};
@@ -790,7 +788,7 @@ fn dred_decode_at_extreme_offsets_matches_c() {
 fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
     let mut dred = vec![b'D', DRED_EXPERIMENTAL_VERSION as u8];
     dred.extend([0xFF; 1000]);
-    let extension = OpusExtensionData {
+    let extension = ExtensionData {
         id: DRED_EXTENSION_ID,
         frame: 0,
         data: dred,

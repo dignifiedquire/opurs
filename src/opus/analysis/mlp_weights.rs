@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/mlp_data.c`
 
-use crate::opus::analysis::mlp::{ActivationFunction, AnalysisDenseLayer, AnalysisGRULayer};
+use crate::opus::analysis::mlp::{ActivationFunction, DenseLayer, GruLayer};
 
 const LAYER0_WEIGHTS: [i8; 800] = [
     -30, -9, 2, -12, 5, -1, 8, 9, 9, 8, -13, 18, -17, -34, -5, 17, -11, 0, -4, 10, 2, 10, 15, -8,
@@ -255,19 +255,19 @@ const LAYER2_WEIGHTS: [i8; 48] = [
 
 const LAYER2_BIAS: [i8; 2] = [14, 117];
 
-pub(crate) const LAYER0: AnalysisDenseLayer = AnalysisDenseLayer {
+pub(crate) const LAYER0: DenseLayer = DenseLayer {
     bias: &LAYER0_BIAS,
     input_weights: &LAYER0_WEIGHTS,
     activation: ActivationFunction::Tansig,
 };
 
-pub(crate) const LAYER1: AnalysisGRULayer = AnalysisGRULayer {
+pub(crate) const LAYER1: GruLayer = GruLayer {
     bias: &LAYER1_BIAS,
     input_weights: &LAYER1_WEIGHTS,
     recurrent_weights: &LAYER1_RECUR_WEIGHTS,
 };
 
-pub(crate) const LAYER2: AnalysisDenseLayer = AnalysisDenseLayer {
+pub(crate) const LAYER2: DenseLayer = DenseLayer {
     bias: &LAYER2_BIAS,
     input_weights: &LAYER2_WEIGHTS,
     activation: ActivationFunction::Sigmoid,

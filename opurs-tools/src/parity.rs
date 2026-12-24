@@ -47,9 +47,9 @@ use opurs::dred::{Dred, DredDecoder, Processing};
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
     Extensions, FrameDuration, InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion,
-    Prediction, RateControl, SampleRate, Signal,
+    Prediction, RateControl, SampleRate, Signal, internals,
     internals::{
-        self, OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
+        ExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
         opus_packet_extensions_generate, opus_packet_extensions_parse,
         opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
     },
@@ -333,9 +333,9 @@ pub enum Divergence {
     /// The extension parser returned different extensions or error codes.
     Extensions {
         /// The opurs extensions or error code.
-        rust: Result<Vec<OpusExtensionData>, i32>,
+        rust: Result<Vec<ExtensionData>, i32>,
         /// The C extensions or error code.
-        c: Result<Vec<OpusExtensionData>, i32>,
+        c: Result<Vec<ExtensionData>, i32>,
     },
 }
 
@@ -1591,8 +1591,8 @@ impl CExtension {
 }
 
 /// Points at the extension's data, so the result is valid only while `extension` lives.
-impl From<&OpusExtensionData> for CExtension {
-    fn from(extension: &OpusExtensionData) -> Self {
+impl From<&ExtensionData> for CExtension {
+    fn from(extension: &ExtensionData) -> Self {
         Self {
             id: extension.id,
             frame: extension.frame,
@@ -1771,7 +1771,7 @@ pub fn compare_pad_with_extensions(
     packet: &[u8],
     new_len: i32,
     mode: PadMode,
-    extensions: &[OpusExtensionData],
+    extensions: &[ExtensionData],
 ) -> Result<(), Divergence> {
     let len = c_len(packet);
     let mut rust = buffer_with(packet, new_len);
@@ -2043,7 +2043,7 @@ pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), D
 
 /// Compares `opus_packet_extensions_generate` writing `extensions` into `len` bytes.
 fn compare_generate(
-    extensions: &[OpusExtensionData],
+    extensions: &[ExtensionData],
     nb_frames: i32,
     len: usize,
     mode: PadMode,
@@ -2077,7 +2077,7 @@ fn copy_c_extensions(
     c_ret: i32,
     parsed: &[CExtension],
     count: i32,
-) -> Result<Vec<OpusExtensionData>, i32> {
+) -> Result<Vec<ExtensionData>, i32> {
     if c_ret < 0 {
         return Err(c_ret);
     }
@@ -2092,7 +2092,7 @@ fn copy_c_extensions(
                 .checked_add(len)
                 .and_then(|end| payload.get(offset..end))
                 .map_or_else(Vec::new, <[u8]>::to_vec);
-            OpusExtensionData {
+            ExtensionData {
                 id: extension.id,
                 frame: extension.frame,
                 data,
@@ -2103,8 +2103,8 @@ fn copy_c_extensions(
 }
 
 fn compare_extension_lists(
-    rust: Result<Vec<OpusExtensionData>, i32>,
-    c: Result<Vec<OpusExtensionData>, i32>,
+    rust: Result<Vec<ExtensionData>, i32>,
+    c: Result<Vec<ExtensionData>, i32>,
 ) -> Result<(), Divergence> {
     if rust == c {
         Ok(())

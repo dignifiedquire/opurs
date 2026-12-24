@@ -1399,7 +1399,7 @@ impl Decoder {
         self.stream_channels = packet_stream_channels;
         #[cfg(feature = "qext")]
         let mut iter = if !padding_data.is_empty() && !self.ignore_extensions {
-            Some(crate::opus::extensions::OpusExtensionIterator::new(
+            Some(crate::opus::extensions::ExtensionIterator::new(
                 padding_data,
                 count,
             ))

@@ -4,7 +4,7 @@ use std::slice;
 
 use libopus_sys as _;
 use opurs::internals::{
-    OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
+    ExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
     opus_packet_extensions_generate, opus_packet_extensions_parse,
     opus_packet_extensions_parse_ext,
 };
@@ -50,22 +50,22 @@ unsafe extern "C" {
 #[test]
 fn extension_count_parse_matches_upstream_c() {
     let exts = vec![
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 0,
             data: vec![0x11],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 1,
             data: vec![0x22],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 35,
             frame: 0,
             data: vec![0x33, 0x44, 0x55],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 35,
             frame: 1,
             data: vec![0x66, 0x77, 0x88],

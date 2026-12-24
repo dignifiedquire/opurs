@@ -36,7 +36,7 @@ use opurs::OsceBwe;
 use opurs::internals::RangeCoder;
 #[cfg(feature = "qext")]
 use opurs::internals::{
-    OpusExtensionData, opus_packet_extensions_generate, opus_packet_extensions_parse,
+    ExtensionData, opus_packet_extensions_generate, opus_packet_extensions_parse,
     opus_packet_parse_impl,
 };
 #[cfg(feature = "qext")]
@@ -720,7 +720,7 @@ fn build_projection_packet_with_forced_qext(
 
     let (padding_start, padding_end, nb_frames) = packet_padding_bounds(&padded[last_off..])?;
     let padding = &mut padded[last_off + padding_start..last_off + padding_end];
-    let exts = [OpusExtensionData {
+    let exts = [ExtensionData {
         id: QEXT_EXTENSION_ID,
         frame: 0,
         data: vec![0x11, 0x22, 0x33, 0x44],

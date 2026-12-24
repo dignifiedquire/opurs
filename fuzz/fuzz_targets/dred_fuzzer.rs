@@ -14,7 +14,7 @@ use libfuzzer_sys::{
 use opurs::{
     Channels, SampleRate,
     dred::Processing,
-    internals::{OpusExtensionData, opus_packet_pad_impl},
+    internals::{ExtensionData, opus_packet_pad_impl},
 };
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
@@ -124,7 +124,7 @@ fn build_carrier(u: &mut Unstructured<'_>) -> Result<Option<Vec<u8>>> {
     };
     let dred_len = u.int_in_range(0..=MAX_DRED_BYTES)?;
     dred.extend_from_slice(u.bytes(dred_len)?);
-    let extension = OpusExtensionData {
+    let extension = ExtensionData {
         id: DRED_EXTENSION_ID,
         frame: u.int_in_range(0..=i32::from(frames) - 1)?,
         data: dred,

@@ -37,7 +37,7 @@ use crate::{
         },
         analysis::TonalityAnalysisState,
         downmix::DownmixInput,
-        extensions::OpusExtensionData,
+        extensions::ExtensionData,
         fades::{gain_fade, stereo_fade},
         filters::{dc_reject, hp_cutoff},
         packet::gen_toc,
@@ -68,7 +68,7 @@ const MAX_FRAME_PACKET: usize = 1276;
 const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 
 /// The extensions of a packet padded without any.
-const NO_EXTENSIONS: &[OpusExtensionData] = &[];
+const NO_EXTENSIONS: &[ExtensionData] = &[];
 
 const MONO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
@@ -2119,7 +2119,7 @@ impl Encoder {
                     if dred_bytes > 0 {
                         let total_dred_bytes = dred_bytes + DRED_EXPERIMENTAL_BYTES;
                         debug_assert!(total_dred_bytes <= dred_bytes_left as usize);
-                        let extension = OpusExtensionData {
+                        let extension = ExtensionData {
                             id: DRED_EXTENSION_ID,
                             frame: 0,
                             data: &buf[..total_dred_bytes],

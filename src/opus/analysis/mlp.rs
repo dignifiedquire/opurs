@@ -30,7 +30,7 @@ pub(super) enum ActivationFunction {
 }
 
 #[derive(Clone, Copy, derive_more::Debug)]
-pub(super) struct AnalysisDenseLayer {
+pub(super) struct DenseLayer {
     #[debug(skip)]
     pub bias: &'static [i8],
     #[debug(skip)]
@@ -38,7 +38,7 @@ pub(super) struct AnalysisDenseLayer {
     pub activation: ActivationFunction,
 }
 
-impl AnalysisDenseLayer {
+impl DenseLayer {
     #[must_use]
     pub(super) fn nb_inputs(&self) -> usize {
         self.input_weights.len() / self.nb_neurons()
@@ -82,7 +82,7 @@ impl AnalysisDenseLayer {
 }
 
 #[derive(Clone, Copy, derive_more::Debug)]
-pub(super) struct AnalysisGRULayer {
+pub(super) struct GruLayer {
     // `bias`, `input_weights` and `recurrent_weights` are three concatenated matrices for update, reset and output components
     #[debug(skip)]
     pub bias: &'static [i8],
@@ -92,7 +92,7 @@ pub(super) struct AnalysisGRULayer {
     pub recurrent_weights: &'static [i8],
 }
 
-impl AnalysisGRULayer {
+impl GruLayer {
     #[must_use]
     pub(super) fn nb_inputs(&self) -> usize {
         self.input_weights.len() / self.nb_neurons() / 3
@@ -229,7 +229,7 @@ mod tests {
         let input_weights = Box::leak(vec![0i8; 3 * N * M].into_boxed_slice());
         let recurrent_weights = Box::leak(vec![0i8; 3 * N * N].into_boxed_slice());
 
-        let layer = AnalysisGRULayer {
+        let layer = GruLayer {
             bias,
             input_weights,
             recurrent_weights,
