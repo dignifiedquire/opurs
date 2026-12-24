@@ -124,6 +124,10 @@ struct OpusEncoder {
     int          silk_bw_switch;
     /* Sampling rate (at the API level) */
     int          first;
+    /* Previous frame was dropped by DTX */
+    int          prev_dtx;
+    /* DTX is in progress: the next inactive frame would be dropped */
+    int          in_dtx;
     celt_glog * energy_masking;
     StereoWidthState width_mem;
 #ifndef DISABLE_FLOAT_API
@@ -842,6 +846,13 @@ opus_int32 frame_size_select(int application, opus_int32 frame_size, int variabl
       return -1;
    if (new_size>frame_size)
       return -1;
+   /* Every legal duration below is at most 6*Fs/50 (120 ms), so a caller
+      passing a frame_size large enough to overflow the multiplications
+      that follow can only be trying to smuggle through an out-of-range
+      value: new_size can't legitimately reach here already bigger than
+      Fs itself, so reject it before the overflow-prone checks run. */
+   if (new_size>Fs)
+      return -1;
    if (400*new_size!=Fs   && 200*new_size!=Fs   && 100*new_size!=Fs   &&
         50*new_size!=Fs   &&  25*new_size!=Fs   &&  50*new_size!=3*Fs &&
         50*new_size!=4*Fs &&  50*new_size!=5*Fs &&  50*new_size!=6*Fs)
@@ -1114,10 +1125,12 @@ static opus_val32 compute_frame_energy(const opus_val16 *pcm, int frame_size, in
 /* Decides if DTX should be turned on (=1) or off (=0) */
 static int decide_dtx_mode(opus_int activity,            /* indicates if this frame contains speech/music */
                            int *nb_no_activity_ms_Q1,    /* number of consecutive milliseconds with no activity, in Q1 */
-                           int frame_size_ms_Q1          /* number of milliseconds in this update, in Q1 */
+                           int frame_size_ms_Q1,         /* number of milliseconds in this update, in Q1 */
+                           int *in_dtx                   /* whether DTX is in progress after this frame */
                            )
 
 {
+   int dtx_drop = 0;
    if (!activity)
    {
       /* The number of consecutive DTX frames should be within the allowed bounds.
@@ -1129,14 +1142,17 @@ static int decide_dtx_mode(opus_int activity,            /* indicates if this fr
       {
          if (*nb_no_activity_ms_Q1 <= (NB_SPEECH_FRAMES_BEFORE_DTX + MAX_CONSECUTIVE_DTX)*20*2)
             /* Valid frame for DTX! */
-            return 1;
+            dtx_drop = 1;
          else
             (*nb_no_activity_ms_Q1) = NB_SPEECH_FRAMES_BEFORE_DTX*20*2;
       }
    } else
       (*nb_no_activity_ms_Q1) = 0;
 
-   return 0;
+   /* Also set on the frames sent during DTX (end of the hangover, refresh),
+      since the next inactive frame would be dropped. */
+   *in_dtx = *nb_no_activity_ms_Q1 >= NB_SPEECH_FRAMES_BEFORE_DTX*20*2;
+   return dtx_drop;
 }
 
 static int compute_redundancy_bytes(opus_int32 max_data_bytes, opus_int32 bitrate_bps, int frame_rate, int channels)
@@ -1522,6 +1538,10 @@ opus_int32 opus_encode_native(OpusEncoder *st, const opus_res *pcm, int frame_si
           st->mode = MODE_SILK_ONLY;
 #endif
 
+       /* Don't switch mode in the middle of DTX: the switch would be dropped. */
+       if (st->prev_mode > 0 && st->in_dtx)
+          st->mode = st->prev_mode == MODE_CELT_ONLY ? MODE_CELT_ONLY : MODE_SILK_ONLY;
+
        /* If max_data_bytes represents less than 6 kb/s, switch to CELT-only mode */
        if (max_data_bytes < bitrate_to_bits(frame_rate > 50 ? 9000 : 6000, st->Fs, frame_size)/8)
           st->mode = MODE_CELT_ONLY;
@@ -1546,8 +1566,10 @@ opus_int32 opus_encode_native(OpusEncoder *st, const opus_res *pcm, int frame_si
         celt_to_silk = (st->mode != MODE_CELT_ONLY);
         if (!celt_to_silk)
         {
-            /* Switch to SILK/hybrid if frame size is 10 ms or more*/
-            if (frame_size >= st->Fs/100)
+            /* Stay in SILK/hybrid for one more frame if it can carry the redundancy,
+               otherwise switch to CELT right away. */
+            if (frame_size >= st->Fs/100
+                  && compute_redundancy_bytes(max_data_bytes, st->bitrate_bps, frame_rate, st->stream_channels) != 0)
             {
                 st->mode = st->prev_mode;
                 to_celt = 1;
@@ -1693,6 +1715,21 @@ opus_int32 opus_encode_native(OpusEncoder *st, const opus_res *pcm, int frame_si
         st->mode = MODE_HYBRID;
     if (st->mode == MODE_HYBRID && curr_bandwidth <= OPUS_BANDWIDTH_WIDEBAND)
         st->mode = MODE_SILK_ONLY;
+    /* At very low bitrates, the hybrid rate split can leave CELT with less than
+       its minimum bitrate (500 b/s), in which case CELT's OPUS_SET_BITRATE
+       would fail and CELT would run uncontrolled. Use SILK-only instead. */
+    if (st->mode == MODE_HYBRID)
+    {
+        opus_int32 silk_rate;
+        silk_rate = compute_silk_rate_for_hybrid(st->bitrate_bps, curr_bandwidth,
+              st->Fs == 50 * frame_size, st->use_vbr, st->silk_mode.LBRR_coded,
+              st->stream_channels);
+        if (st->bitrate_bps - silk_rate <= 500)
+        {
+            st->mode = MODE_SILK_ONLY;
+            st->bandwidth = curr_bandwidth = OPUS_BANDWIDTH_WIDEBAND;
+        }
+    }
 
     /* Can't support higher than >60 ms frames, and >20 ms when in Hybrid or CELT-only modes */
     if ((frame_size > st->Fs/50 && (st->mode != MODE_SILK_ONLY)) || frame_size > 3*st->Fs/50)
@@ -1746,12 +1783,10 @@ opus_int32 opus_encode_native(OpusEncoder *st, const opus_res *pcm, int frame_si
        if (st->enable_qext) max_header_bytes += (nb_frames-1) + 1;
 #endif
 
-       if (st->use_vbr || st->user_bitrate_bps==OPUS_BITRATE_MAX)
-          repacketize_len = out_data_bytes;
-       else {
-          celt_assert(cbr_bytes>=0);
-          repacketize_len = IMIN(cbr_bytes, out_data_bytes);
-       }
+       /* max_data_bytes already accounts for the packet size cap and, in CBR
+          mode, for the bitrate, so there is no need to go back to the size of
+          the caller's buffer here. */
+       repacketize_len = max_data_bytes;
        max_len_sum = nb_frames + repacketize_len - max_header_bytes;
 
        ALLOC(tmp_data, max_len_sum, unsigned char);
@@ -1849,6 +1884,20 @@ opus_int32 opus_encode_native(OpusEncoder *st, const opus_res *pcm, int frame_si
           );
       RESTORE_STACK;
       return ret;
+    }
+}
+
+/* Keeps the end of the (delay-compensated) input for the next frame. */
+static void update_delay_buffer(OpusEncoder *st, const opus_res *pcm_buf, int frame_size, int total_buffer)
+{
+    if (st->channels*(st->encoder_buffer-(frame_size+total_buffer)) > 0)
+    {
+       OPUS_MOVE(st->delay_buffer, &st->delay_buffer[st->channels*frame_size], st->channels*(st->encoder_buffer-frame_size-total_buffer));
+       OPUS_COPY(&st->delay_buffer[st->channels*(st->encoder_buffer-frame_size-total_buffer)],
+             &pcm_buf[0],
+             (frame_size+total_buffer)*st->channels);
+    } else {
+       OPUS_COPY(st->delay_buffer, &pcm_buf[(frame_size+total_buffer-st->encoder_buffer)*st->channels], st->encoder_buffer*st->channels);
     }
 }
 
@@ -2230,7 +2279,8 @@ static opus_int32 opus_encode_frame_native(OpusEncoder *st, const opus_res *pcm,
             celt_assert( st->silk_mode.internalSampleRate == 16000 );
         }
 
-        st->silk_mode.opusCanSwitch = st->silk_mode.switchReady && !st->nonfinal_frame;
+        /* As for the mode, don't switch bandwidth in the middle of DTX. */
+        st->silk_mode.opusCanSwitch = st->silk_mode.switchReady && !st->nonfinal_frame && !st->in_dtx;
 
         if (activity == VAD_NO_DECISION) {
            activity = (st->silk_mode.signalType != TYPE_NO_VOICE_ACTIVITY);
@@ -2241,6 +2291,11 @@ static opus_int32 opus_encode_frame_native(OpusEncoder *st, const opus_res *pcm,
         }
         if (nBytes==0)
         {
+           /* CELT does not run on this frame: keep its input history current and
+              restart it on the next frame, as when switching from SILK-only. */
+           update_delay_buffer(st, pcm_buf, frame_size, total_buffer);
+           st->prev_mode = MODE_SILK_ONLY;
+           st->prev_dtx = 1;
            st->rangeFinal = 0;
            data[-1] = gen_toc(st->mode, st->Fs/frame_size, curr_bandwidth, st->stream_channels);
            RESTORE_STACK;
@@ -2291,6 +2346,10 @@ static opus_int32 opus_encode_frame_native(OpusEncoder *st, const opus_res *pcm,
         /* We may still decide to disable prediction later */
         if (st->silk_mode.reducedDependency)
            celt_pred = 0;
+        /* Don't predict from a frame the decoder won't have: at the start of the
+           stream, or when the previous frame was dropped by DTX. */
+        if (st->first || st->prev_dtx)
+           celt_pred = 0;
         celt_encoder_ctl(celt_enc, CELT_SET_PREDICTION(celt_pred));
     }
 
@@ -2301,15 +2360,7 @@ static opus_int32 opus_encode_frame_native(OpusEncoder *st, const opus_res *pcm,
        OPUS_COPY(tmp_prefill, &st->delay_buffer[(st->encoder_buffer-total_buffer-st->Fs/400)*st->channels], st->channels*st->Fs/400);
     }
 
-    if (st->channels*(st->encoder_buffer-(frame_size+total_buffer)) > 0)
-    {
-       OPUS_MOVE(st->delay_buffer, &st->delay_buffer[st->channels*frame_size], st->channels*(st->encoder_buffer-frame_size-total_buffer));
-       OPUS_COPY(&st->delay_buffer[st->channels*(st->encoder_buffer-frame_size-total_buffer)],
-             &pcm_buf[0],
-             (frame_size+total_buffer)*st->channels);
-    } else {
-       OPUS_COPY(st->delay_buffer, &pcm_buf[(frame_size+total_buffer-st->encoder_buffer)*st->channels], st->encoder_buffer*st->channels);
-    }
+    update_delay_buffer(st, pcm_buf, frame_size, total_buffer);
     /* gain_fade() and stereo_fade() need to be after the buffer copying
        because we don't want any of this to affect the SILK part */
     if( ( st->prev_HB_gain < Q15ONE || HB_gain < Q15ONE ) && celt_mode != NULL ) {
@@ -2451,7 +2502,8 @@ static opus_int32 opus_encode_frame_native(OpusEncoder *st, const opus_res *pcm,
         if (st->mode == MODE_HYBRID)
         {
             if( st->use_vbr ) {
-                celt_encoder_ctl(celt_enc, OPUS_SET_BITRATE(st->bitrate_bps-st->silk_mode.bitRate));
+                /* Never go below the minimum rate CELT accepts (the ctl would fail). */
+                celt_encoder_ctl(celt_enc, OPUS_SET_BITRATE(IMAX(501, st->bitrate_bps-st->silk_mode.bitRate)));
                 celt_encoder_ctl(celt_enc, OPUS_SET_VBR_CONSTRAINT(0));
             }
         } else {
@@ -2470,7 +2522,7 @@ static opus_int32 opus_encode_frame_native(OpusEncoder *st, const opus_res *pcm,
             celt_encoder_ctl(celt_enc, OPUS_SET_VBR(1));
             celt_encoder_ctl(celt_enc, OPUS_SET_VBR_CONSTRAINT(0));
             if (st->mode == MODE_HYBRID) {
-                celt_bitrate -= st->silk_mode.bitRate;
+                celt_bitrate = IMAX(501, celt_bitrate - st->silk_mode.bitRate);
             }
             celt_encoder_ctl(celt_enc, OPUS_SET_BITRATE(celt_bitrate));
         }
@@ -2560,12 +2612,14 @@ static opus_int32 opus_encode_frame_native(OpusEncoder *st, const opus_res *pcm,
     st->prev_framesize = frame_size;
 
     st->first = 0;
+    st->prev_dtx = 0;
 
     /* DTX decision */
     if (st->use_dtx && !st->silk_mode.useDTX)
     {
-       if (decide_dtx_mode(activity, &st->nb_no_activity_ms_Q1, 2*1000*frame_size/st->Fs))
+       if (decide_dtx_mode(activity, &st->nb_no_activity_ms_Q1, 2*1000*frame_size/st->Fs, &st->in_dtx))
        {
+          st->prev_dtx = 1;
           st->rangeFinal = 0;
           data[0] = gen_toc(st->mode, st->Fs/frame_size, curr_bandwidth, st->stream_channels);
           RESTORE_STACK;
@@ -2573,6 +2627,7 @@ static opus_int32 opus_encode_frame_native(OpusEncoder *st, const opus_res *pcm,
        }
     } else {
        st->nb_no_activity_ms_Q1 = 0;
+       st->in_dtx = 0;
     }
 
     /* In the unlikely case that the SILK encoder busted its target, tell
@@ -3314,7 +3369,7 @@ int opus_encoder_ctl(OpusEncoder *st, int request, ...)
             }
             else if (st->use_dtx) {
                 /* DTX determined by Opus. */
-                *value = st->nb_no_activity_ms_Q1 >= NB_SPEECH_FRAMES_BEFORE_DTX*20*2;
+                *value = st->in_dtx;
             }
             else {
                 *value = 0;

@@ -161,6 +161,33 @@ pub enum DecoderOp {
     },
 }
 
+/// The decisions of an encoder that a packet shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PacketShape {
+    /// The coding mode.
+    pub mode: Mode,
+    /// The audio bandwidth.
+    pub bandwidth: Bandwidth,
+    /// The coded channels.
+    pub channels: Channels,
+    /// The bytes of each frame.
+    pub frame_lens: Vec<usize>,
+}
+
+impl PacketShape {
+    /// Returns the shape of `packet`, or `None` if it is malformed.
+    #[must_use]
+    pub fn parse(packet: &[u8]) -> Option<Self> {
+        let packet = Packet::parse(packet).ok()?;
+        Some(Self {
+            mode: packet.mode(),
+            bandwidth: packet.bandwidth(),
+            channels: packet.channels(),
+            frame_lens: packet.frames().map(<[u8]>::len).collect(),
+        })
+    }
+}
+
 /// A decoder's state as its getters report it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecoderState {
@@ -255,6 +282,13 @@ pub enum Divergence {
         rust: u8,
         /// The C byte.
         c: u8,
+    },
+    /// Two encoders returned different packets.
+    Packet {
+        /// The opurs packet.
+        rust: PacketShape,
+        /// The C packet.
+        c: PacketShape,
     },
     /// The decoder getters reported different state after an operation.
     DecoderState {
@@ -1210,6 +1244,15 @@ impl EncoderPair {
             Pcm::F32(samples) => to_status(self.rust.encode_float(samples, &mut rust)),
         };
         let c_ret = self.c.encode_into(pcm, &mut c);
+        let shape = |packet: &[u8], len: i32| {
+            let len = usize::try_from(len).ok()?;
+            PacketShape::parse(&packet[..len])
+        };
+        if let (Some(rust), Some(c)) = (shape(&rust, rust_ret), shape(&c, c_ret))
+            && rust != c
+        {
+            return Err(Divergence::Packet { rust, c });
+        }
         compare_codes(rust_ret, c_ret)?;
         let len = usize::try_from(c_ret).unwrap_or(0);
         compare_bytes(&rust, &c, len)?;

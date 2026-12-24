@@ -8,11 +8,11 @@ use libopus_sys::{
     OPUS_SIGNAL_VOICE,
 };
 use opurs::{
-    Application, Bandwidth, Channels, Complexity, Dtx, Encoder, SampleRate, packet::Packet,
+    Application, Bandwidth, Channels, Complexity, Dtx, Encoder, Mode, SampleRate, packet::Packet,
 };
 use opurs_tools::parity::{
-    self, DecoderOp, DecoderPair, EncoderControl, EncoderOp, EncoderPair, PacketPart, Pcm,
-    SampleFormat,
+    self, DecoderOp, DecoderPair, EncoderControl, EncoderOp, EncoderPair, PacketPart, PacketShape,
+    Pcm, SampleFormat,
 };
 use proptest::{prelude::*, test_runner::TestCaseError};
 use test_common::{
@@ -706,6 +706,222 @@ fn skipped_frames(scenario: &Scenario, complexity: u8) -> usize {
             _ => false,
         })
         .count()
+}
+
+/// Applies `controls`, encodes 20 ms frames of `signal`, and returns the packets.
+fn encode_frames(
+    pair: &mut EncoderPair,
+    controls: &[EncoderControl],
+    signal: &Signal,
+    frames: usize,
+    t: &mut u64,
+) -> Vec<PacketShape> {
+    for &control in controls {
+        pair.apply(&EncoderOp::Set(control)).expect("matches C");
+    }
+    (0..frames)
+        .map(|frame| {
+            pair.apply(&EncoderOp::Encode {
+                pcm: Pcm::I16(render(signal, 960, 1, 48000, t)),
+                max_bytes: MAX_PACKET,
+            })
+            .unwrap_or_else(|d| panic!("{controls:?}, {signal:?}, frame {frame}: {d:?}"));
+            PacketShape::parse(pair.last_packet()).expect("valid packet")
+        })
+        .collect()
+}
+
+/// CELT needs more than 500 bits per second, and SILK takes almost all bits of a hybrid frame at
+/// low rates.
+#[test]
+fn hybrid_rates_without_bits_for_celt_match_c() {
+    let noise = Signal::Noise { amplitude: 6000 };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        for (bitrate, mode) in [
+            (4000, Mode::SilkOnly),
+            (4800, Mode::SilkOnly),
+            (4900, Mode::Hybrid),
+        ] {
+            let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
+                .expect("valid encoder");
+            let controls = [
+                EncoderControl::Bitrate(bitrate),
+                EncoderControl::ForceMode(MODE_SILK_ONLY),
+                EncoderControl::Bandwidth(i32::from(Bandwidth::Superwideband)),
+            ];
+            let packets = encode_frames(&mut pair, &controls, &noise, 20, &mut 0);
+            assert!(
+                packets.iter().all(|packet| packet.mode == mode),
+                "{bitrate}: {packets:?}"
+            );
+        }
+    }
+}
+
+/// The encoder starts CELT at once if a last SILK frame has no space for the redundant CELT part.
+#[test]
+fn switches_to_celt_without_redundancy_match_c() {
+    let voice = Signal::Noise { amplitude: 6000 };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        for (max_bytes, starts_at_once) in [(42, true), (43, false)] {
+            let mut pair =
+                EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Audio)
+                    .expect("valid encoder");
+            let mut t = 0;
+            for (signal, celt_frames) in [
+                (OPUS_SIGNAL_VOICE, 0..0),
+                (OPUS_SIGNAL_MUSIC, usize::from(!starts_at_once)..10),
+            ] {
+                pair.apply(&EncoderOp::Set(EncoderControl::Signal(signal)))
+                    .expect("matches C");
+                for frame in 0..10 {
+                    pair.apply(&EncoderOp::Encode {
+                        pcm: Pcm::I16(render(&voice, 960, 1, 48000, &mut t)),
+                        max_bytes,
+                    })
+                    .unwrap_or_else(|d| panic!("{max_bytes}, frame {frame}: {d:?}"));
+                    let packet = PacketShape::parse(pair.last_packet()).expect("valid packet");
+                    assert_eq!(
+                        packet.mode == Mode::CeltOnly,
+                        celt_frames.contains(&frame),
+                        "{max_bytes}, frame {frame}: {packet:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// SILK drops the frames of a pause in hybrid mode, so CELT misses them.
+#[test]
+fn hybrid_frames_after_a_dtx_pause_match_c() {
+    let voice = Signal::Noise { amplitude: 6000 };
+    let quiet = Signal::Noise { amplitude: 2 };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
+            .expect("valid encoder");
+        let mut t = 0;
+        let controls = [
+            EncoderControl::Dtx(1),
+            // SILK decides on DTX without the tonality analysis.
+            EncoderControl::Complexity(5),
+            EncoderControl::Bitrate(32000),
+            EncoderControl::ForceMode(MODE_SILK_ONLY),
+            EncoderControl::Bandwidth(i32::from(Bandwidth::Fullband)),
+        ];
+        let packets = encode_frames(&mut pair, &controls, &voice, 10, &mut t);
+        assert!(packets.iter().all(|packet| packet.mode == Mode::Hybrid));
+        for _ in 0..3 {
+            let pause = encode_frames(&mut pair, &[], &quiet, 40, &mut t);
+            assert!(pause.iter().any(|packet| packet.frame_lens == [0]));
+            encode_frames(&mut pair, &[], &voice, 5, &mut t);
+        }
+    }
+}
+
+/// The decoder misses a mode switch in a dropped frame, so the encoder waits until the pause ends.
+#[test]
+fn mode_changes_in_a_dtx_pause_match_c() {
+    let voice = Signal::Noise { amplitude: 6000 };
+    // At this bitrate the encoder codes voice with SILK and music with CELT.
+    let types = [OPUS_SIGNAL_VOICE, OPUS_SIGNAL_MUSIC];
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        for (before, after) in [(types[0], types[1]), (types[1], types[0])] {
+            let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
+                .expect("valid encoder");
+            let mut t = 0;
+            let controls = [
+                EncoderControl::Dtx(1),
+                EncoderControl::Complexity(10),
+                EncoderControl::Bitrate(32000),
+                EncoderControl::Signal(before),
+            ];
+            let voiced = encode_frames(&mut pair, &controls, &voice, 10, &mut t);
+            encode_frames(&mut pair, &[], &Signal::Silence, 15, &mut t);
+            let changed = [EncoderControl::Signal(after)];
+            let pause = encode_frames(&mut pair, &changed, &Signal::Silence, 40, &mut t);
+            assert!(pause.iter().any(|packet| packet.frame_lens == [0]));
+            let resumed = encode_frames(&mut pair, &[], &voice, 10, &mut t);
+            let is_celt = |packet: &PacketShape| packet.mode == Mode::CeltOnly;
+            let mode = is_celt(&voiced[9]);
+            assert!(pause.iter().all(|packet| is_celt(packet) == mode));
+            assert_ne!(is_celt(&resumed[9]), mode);
+        }
+    }
+}
+
+/// The decoder misses a bandwidth switch in a dropped frame, so SILK waits until the pause ends.
+#[test]
+fn bandwidth_changes_in_a_dtx_pause_match_c() {
+    let voice = Signal::Noise { amplitude: 6000 };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut pair = EncoderPair::new(SampleRate::Hz48000, Channels::Mono, Application::Voip)
+            .expect("valid encoder");
+        let mut t = 0;
+        let controls = [
+            EncoderControl::Dtx(1),
+            EncoderControl::Complexity(10),
+            EncoderControl::Bitrate(24000),
+            EncoderControl::ForceMode(MODE_SILK_ONLY),
+            EncoderControl::Bandwidth(i32::from(Bandwidth::Wideband)),
+        ];
+        encode_frames(&mut pair, &controls, &voice, 20, &mut t);
+        encode_frames(&mut pair, &[], &Signal::Silence, 15, &mut t);
+        let narrower = [EncoderControl::Bandwidth(i32::from(Bandwidth::Narrowband))];
+        // SILK fades the upper band out for 5 seconds before it is ready to switch.
+        let pause = encode_frames(&mut pair, &narrower, &Signal::Silence, 600, &mut t);
+        assert!(
+            pause
+                .iter()
+                .all(|packet| packet.bandwidth == Bandwidth::Wideband),
+            "{:?}",
+            pause
+                .iter()
+                .map(|packet| packet.bandwidth)
+                .collect::<Vec<_>>()
+        );
+        // SILK switches in breaks that are too short for DTX.
+        let switched = (0..20).any(|_| {
+            encode_frames(&mut pair, &[], &voice, 15, &mut t);
+            encode_frames(&mut pair, &[], &Signal::Silence, 5, &mut t)
+                .iter()
+                .any(|packet| packet.bandwidth != Bandwidth::Wideband)
+        });
+        assert!(switched);
+    }
+}
+
+/// A larger buffer does not raise the size limit of a packet with several frames.
+#[test]
+fn long_packets_in_a_large_buffer_match_c() {
+    for (sample_rate, channels) in [(48000, 2), (16000, 1)] {
+        for vbr in [1, 0] {
+            for bitrate in [OPUS_BITRATE_MAX, 64000] {
+                let step = |units| Step {
+                    before: vec![
+                        EncoderOp::Set(EncoderControl::Vbr(vbr)),
+                        EncoderOp::Set(EncoderControl::Bitrate(bitrate)),
+                    ],
+                    signal: Signal::Noise { amplitude: 6000 },
+                    duration: Duration::Units(units),
+                    format: Format::I16,
+                    max_bytes: u16::MAX,
+                };
+                run(&Scenario {
+                    sample_rate,
+                    channels,
+                    application: OPUS_APPLICATION_AUDIO,
+                    steps: [48, 16, 32, 8].map(step).to_vec(),
+                })
+                .expect("matches C");
+            }
+        }
+    }
 }
 
 /// SILK steps between 16, 12 and 8 kHz, and fades the upper band out for 2.5 seconds before each
