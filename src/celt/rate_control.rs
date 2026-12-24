@@ -10,7 +10,7 @@ use crate::celt::{
     energy_quantizer::E_MEANS,
     math::{EPSILON, exp2, log2, median_of_5},
     mode::{BandRange, CustomMode},
-    pitch::inner_prod,
+    pitch::{inner_prod, max32, min32},
     range_coder::BITRES,
     time_frequency::BlockSize,
 };
@@ -283,19 +283,15 @@ impl Encoder {
             }
         }
         sig[..end].copy_from_slice(&mask[..end]);
-        for i in 1..end {
-            mask[i] = if mask[i] > mask[i - 1] - 2.0f32 {
-                mask[i]
-            } else {
-                mask[i - 1] - 2.0f32
-            };
+        // A load overlapping the last store waits for it, so the loops carry the value in a local.
+        let mut carried = mask[0];
+        for mask in &mut mask[1..end] {
+            carried = max32(*mask, carried - 2.0f32);
+            *mask = carried;
         }
-        for i in (0..end - 1).rev() {
-            mask[i] = if mask[i] > mask[i + 1] - 3.0f32 {
-                mask[i]
-            } else {
-                mask[i + 1] - 3.0f32
-            };
+        for mask in mask[..end - 1].iter_mut().rev() {
+            carried = max32(*mask, carried - 3.0f32);
+            *mask = carried;
         }
         for i in 0..end {
             let smr: f32 = sig[i]
@@ -348,30 +344,19 @@ impl Encoder {
                         };
                     }
                 }
-                follower[fb] = band_log_e3[0];
+                let mut carried = band_log_e3[0];
+                follower[fb] = carried;
                 for i in 1..end {
                     if band_log_e3[i] > band_log_e3[i - 1] + 0.5f32 {
                         last = i;
                     }
-                    follower[fb + i] = if follower[fb + i - 1] + 1.5f32 < band_log_e3[i] {
-                        follower[fb + i - 1] + 1.5f32
-                    } else {
-                        band_log_e3[i]
-                    };
+                    carried = min32(carried + 1.5f32, band_log_e3[i]);
+                    follower[fb + i] = carried;
                 }
+                let mut carried = follower[fb + last];
                 for i in (0..last).rev() {
-                    follower[fb + i] = if follower[fb + i]
-                        < (if follower[fb + i + 1] + 2.0f32 < band_log_e3[i] {
-                            follower[fb + i + 1] + 2.0f32
-                        } else {
-                            band_log_e3[i]
-                        }) {
-                        follower[fb + i]
-                    } else if follower[fb + i + 1] + 2.0f32 < band_log_e3[i] {
-                        follower[fb + i + 1] + 2.0f32
-                    } else {
-                        band_log_e3[i]
-                    };
+                    carried = min32(follower[fb + i], min32(carried + 2.0f32, band_log_e3[i]));
+                    follower[fb + i] = carried;
                 }
                 let offset: f32 = 1.0f32;
                 for i in 2..end - 2 {

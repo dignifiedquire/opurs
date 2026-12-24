@@ -40,6 +40,15 @@ pub(crate) fn max32(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
+/// Returns the lesser of `a` and `b`, or `b` if either is NaN.
+///
+/// Upstream C: celt/arch.h:MIN32
+#[must_use]
+#[inline]
+pub(crate) fn min32(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
 // -- Dispatch wrappers --
 // When the `simd` feature is enabled, these route through the SIMD dispatch layer.
 // Otherwise, they call the scalar implementations directly.
