@@ -27,8 +27,9 @@ impl Encoder {
         let redundancy_bytes_cap: i32 =
             (available_bits * 240 / (240 + 48000 / frame_rate) + base_bits) / 8;
         let redundancy_bytes = (redundancy_rate / 1600).min(redundancy_bytes_cap);
-        if redundancy_bytes > 4 + 8 * channels {
-            (redundancy_bytes as usize).min(MAX_REDUNDANCY_BYTES)
+        let redundancy_bytes = usize::try_from(redundancy_bytes).unwrap_or(0);
+        if redundancy_bytes > 4 + 8 * self.stream_channels as usize {
+            redundancy_bytes.min(MAX_REDUNDANCY_BYTES)
         } else {
             // The concealment of the decoder does the job of a smaller frame.
             0

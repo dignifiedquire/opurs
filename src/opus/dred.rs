@@ -54,11 +54,12 @@ fn estimate_dred_bitrate(
     for i in 0..dred_chunks {
         let q = compute_quantizer(q0, dq, qmax, i);
         bits += DRED_BITS_TABLE[q];
-        if (bits as u32) < target_bits {
+        if bits < target_bits as f32 {
             target_chunks = i + 1;
         }
     }
-    ((0.5 + bits).floor() as u32, target_chunks)
+    let bits = (0.5 + bits).floor() as u32;
+    (bits, target_chunks)
 }
 
 impl Encoder {
@@ -66,8 +67,7 @@ impl Encoder {
     pub(crate) fn compute_dred_bitrate(&mut self, frame_size: usize) -> u32 {
         use crate::celt::math::ilog;
 
-        let bitrate_bps = self.bitrate_bps as i32;
-        let bitrate_offset: i32;
+        let bitrate_offset;
         let mut dred_frac: f32;
 
         if self.silk_mode.use_in_band_fec {
@@ -87,17 +87,13 @@ impl Encoder {
         dred_frac = dred_frac
             / (dred_frac + (1.0 - dred_frac) * (frame_size as f32 * 50.0) / self.fs as f32);
         // Approximate fit based on a few experiments.
-        let q0 = usize::try_from(51 - 3 * ilog(1.max(bitrate_bps - bitrate_offset) as u32))
+        let bitrate = self.bitrate_bps.saturating_sub(bitrate_offset);
+        let q0 = usize::try_from(51 - 3 * ilog(bitrate.max(1)))
             .unwrap_or(0)
             .clamp(4, 15);
-        let dq = if bitrate_bps - bitrate_offset > 36000 {
-            3
-        } else {
-            5
-        };
+        let dq = if bitrate > 36000 { 3 } else { 5 };
         let qmax = 15;
-        // The cast saturates a negative rate to 0.
-        let target_dred_bitrate = (dred_frac * (bitrate_bps - bitrate_offset) as f32) as u32;
+        let target_dred_bitrate = (dred_frac * bitrate as f32) as u32;
         let (max_dred_bits, target_chunks) = if self.dred_duration > 0 {
             let target_bits = bitrate_to_bits(target_dred_bitrate, self.fs, frame_size);
             estimate_dred_bitrate(q0, dq, qmax, self.dred_duration, target_bits)
@@ -141,8 +137,11 @@ impl Decoder {
         for i in 0..needed_feature_frames {
             // Floor matches upstream. The 5 ms overlap compensates for the 0.5 rounding.
             let feature_offset = init_frames - i - 2 + dred_frame_shift;
-            if feature_offset >= 0 && feature_offset < 4 * dred.nb_latents as i32 {
-                let start = feature_offset as usize * DRED_NUM_FEATURES;
+            let Ok(feature_offset) = usize::try_from(feature_offset) else {
+                continue;
+            };
+            if feature_offset < 4 * dred.nb_latents {
+                let start = feature_offset * DRED_NUM_FEATURES;
                 let end = start + DRED_NUM_FEATURES;
                 if end <= dred.fec_features.len() {
                     self.lpcnet.add_fec(Some(&dred.fec_features[start..end]));
@@ -154,7 +153,7 @@ impl Decoder {
                     );
                     self.lpcnet.add_fec(None);
                 }
-            } else if feature_offset >= 0 {
+            } else {
                 self.lpcnet.add_fec(None);
             }
         }
@@ -221,10 +220,9 @@ impl DredDecoder {
 
         // Upstream's int arithmetic wraps on extreme arguments.
         let offset = 100i32.wrapping_mul(max_dred_samples) / sampling_rate;
-        let min_feature_frames = 2i32
-            .wrapping_add(offset)
-            .min((2 * DRED_NUM_REDUNDANCY_FRAMES) as i32)
-            .max(0) as usize;
+        let min_feature_frames = usize::try_from(2i32.wrapping_add(offset))
+            .unwrap_or(0)
+            .min(2 * DRED_NUM_REDUNDANCY_FRAMES);
         dred.decode_payload(
             payload,
             payload.len(),
@@ -238,13 +236,13 @@ impl DredDecoder {
                 return Err(Error::BadArg);
             }
         }
-        let end = 0.max(dred.dred_offset.wrapping_neg().wrapping_mul(sampling_rate) / 400);
+        let end = dred.dred_offset.wrapping_neg().wrapping_mul(sampling_rate) / 400;
         let latent_samples = (dred.nb_latents as i32).wrapping_mul(sampling_rate) / 25;
         let offset_samples = dred.dred_offset.wrapping_mul(sampling_rate) / 400;
-        let available = 0.max(latent_samples.wrapping_sub(offset_samples));
+        let available = latent_samples.wrapping_sub(offset_samples);
         Ok(DredSpan {
-            available: available as usize,
-            end: end as usize,
+            available: usize::try_from(available).unwrap_or(0),
+            end: usize::try_from(end).unwrap_or(0),
         })
     }
 

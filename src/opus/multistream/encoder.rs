@@ -775,7 +775,7 @@ impl Encoder {
         let mut rate_sum = 0;
         for rate in rates {
             *rate = (*rate).max(500);
-            rate_sum += *rate as u32;
+            rate_sum += rate.unsigned_abs();
         }
         rate_sum
     }

@@ -682,7 +682,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:validate_opus_decoder
     fn validate(&self) {
-        debug_assert!(self.dec_control.api_sample_rate == i32::from(self.fs) as u32);
+        debug_assert!(self.dec_control.api_sample_rate == self.fs as u32);
         debug_assert!(
             self.dec_control.internal_sample_rate == 0
                 || self.dec_control.internal_sample_rate == 16000
@@ -968,7 +968,7 @@ impl Decoder {
                 redundancy_bytes = if mode == Some(Mode::Hybrid) {
                     dec.decode_uint(256) as usize + 2
                 } else {
-                    len - ((dec.tell() + 7) >> 3) as usize
+                    len - dec.used_bits().div_ceil(8)
                 };
                 // A damaged packet can claim more redundancy than it has bytes.
                 match len.checked_sub(redundancy_bytes) {
