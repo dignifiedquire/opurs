@@ -29,6 +29,7 @@ pub struct Decoder {
 }
 
 impl Decoder {
+    /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_decode_native
     #[inline]
     #[must_use]
     pub(crate) fn max_decode_frame_size(&self) -> i32 {
@@ -391,6 +392,7 @@ impl Decoder {
     }
 }
 
+/// Upstream C: src/opus_multistream_decoder.c:opus_multistream_packet_validate
 fn validate_packet(data: &[u8], nb_streams: i32, fs: i32) -> Result<i32, i32> {
     let mut payload = data;
     let mut remaining = data.len() as i32;

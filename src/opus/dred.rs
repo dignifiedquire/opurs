@@ -163,6 +163,7 @@ pub(crate) fn stage_dred_features_for_decode(
     }
 }
 
+/// Upstream C: src/opus_decoder.c:dred_find_payload
 fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, Error> {
     let mut sizes = [0i16; MAX_FRAMES];
     let mut packet_offset = 0i32;

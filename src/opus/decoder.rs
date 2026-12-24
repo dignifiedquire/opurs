@@ -642,6 +642,7 @@ impl Decoder {
         self.load_dnn_from_arrays(&arrays)
     }
 
+    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
     fn load_dnn_from_arrays(&mut self, arrays: &[WeightArray]) -> Result<(), Error> {
         let plc_loaded = self.lpcnet.load_model(arrays);

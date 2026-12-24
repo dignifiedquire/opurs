@@ -17,9 +17,12 @@ use crate::{
 };
 
 /// The longest CELT overlap.
+///
+/// Upstream C: src/opus_multistream_encoder.c:MAX_OVERLAP
 #[cfg(not(feature = "qext"))]
 pub(crate) const MAX_OVERLAP: usize = 120;
 
+/// Upstream C: src/opus_multistream_encoder.c:MAX_OVERLAP
 #[cfg(feature = "qext")]
 pub(crate) const MAX_OVERLAP: usize = 240;
 

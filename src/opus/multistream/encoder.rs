@@ -31,9 +31,12 @@ use crate::{
 };
 
 /// Bytes of the largest packet a single stream can produce.
+///
+/// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(not(feature = "qext"))]
 const MS_FRAME_TMP: i32 = 6 * 1275 + 12;
 
+/// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(feature = "qext")]
 const MS_FRAME_TMP: i32 = 6 * QEXT_PACKET_SIZE_CAP + 12;
 
@@ -50,6 +53,8 @@ enum MappingType {
 }
 
 /// The interleaved samples a multistream encode reads its channels from.
+///
+/// Upstream C: src/opus_private.h:opus_copy_channel_in_func
 #[derive(derive_more::Debug)]
 pub(crate) enum ChannelSource<'a> {
     Int(#[debug(skip)] &'a [i16]),

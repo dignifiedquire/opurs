@@ -38,6 +38,7 @@ pub struct Encoder {
     encoder: multistream::Encoder,
 }
 
+/// Upstream C: src/opus_projection_encoder.c:get_streams_from_channels
 fn streams_for_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, i32), Error> {
     if family != MappingFamily::AmbisonicsProjection {
         return Err(Error::BadArg);

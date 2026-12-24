@@ -150,6 +150,7 @@ fn downmix_int(
     }
 }
 
+/// Upstream C: src/analysis.c:silk_resampler_down2_hp
 fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i32) -> f32 {
     let len2: i32 = in_len / 2;
     let mut in32: f32;
@@ -186,6 +187,8 @@ fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i
 
 /// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
 /// matter.
+///
+/// Upstream C: src/analysis.c:downmix_and_resample
 pub fn downmix_and_resample(
     input: &DownmixInput<'_>,
     y: &mut [f32],

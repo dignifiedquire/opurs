@@ -9,6 +9,8 @@ use crate::{
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
+///
+/// Upstream C: src/opus_private.h:OpusRepacketizer
 pub(crate) const MAX_FRAMES: usize = 48;
 
 /// Encode a frame size in Opus variable-length size format.

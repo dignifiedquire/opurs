@@ -61,29 +61,39 @@ use crate::{
 };
 
 /// The largest packet a single frame can take.
+///
+/// Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(not(feature = "qext"))]
 const MAX_FRAME_PACKET: usize = 1276;
 
+/// Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(feature = "qext")]
 const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 
 /// The extensions of a packet padded without any.
 const NO_EXTENSIONS: &[ExtensionData] = &[];
 
+/// Upstream C: src/opus_encoder.c:mono_voice_bandwidth_thresholds
 const MONO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
+/// Upstream C: src/opus_encoder.c:mono_music_bandwidth_thresholds
 const MONO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
+/// Upstream C: src/opus_encoder.c:stereo_voice_bandwidth_thresholds
 const STEREO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
+/// Upstream C: src/opus_encoder.c:stereo_music_bandwidth_thresholds
 const STEREO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
+/// Upstream C: src/opus_encoder.c:stereo_voice_threshold
 const STEREO_VOICE_THRESHOLD: i32 = 19000;
 
+/// Upstream C: src/opus_encoder.c:stereo_music_threshold
 const STEREO_MUSIC_THRESHOLD: i32 = 17000;
 
+/// Upstream C: src/opus_encoder.c:mode_thresholds
 const MODE_THRESHOLDS: [[i32; 2]; 2] = [[64000, 10000], [44000, 10000]];
 
 #[derive(Clone, derive_more::Debug)]

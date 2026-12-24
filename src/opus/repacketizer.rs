@@ -17,6 +17,7 @@ use crate::{
 /// The most extensions a packet's output collects on the stack before it uses the heap.
 const STACK_EXTENSIONS: usize = 64;
 
+/// Upstream C: include/opus_defines.h:OPUS_OK
 pub(crate) const OPUS_OK: i32 = 0;
 
 /// The bytes padding adds to a packet.

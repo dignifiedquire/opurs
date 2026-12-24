@@ -11,11 +11,13 @@ pub(crate) struct MatrixDef {
     pub data: &'static [i16],
 }
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_foa_mixing_data
 const FOA_MIXING_DATA: [i16; 36] = [
     16384, 0, -16384, 23170, 0, 0, 16384, 23170, 16384, 0, 0, 0, 16384, 0, -16384, -23170, 0, 0,
     16384, -23170, 16384, 0, 0, 0, 0, 0, 0, 0, 32767, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_soa_mixing_data
 const SOA_MIXING_DATA: [i16; 121] = [
     10923, 7723, 13377, -13377, 11585, 9459, 7723, -16384, -6689, 0, 0, 10923, 7723, 13377, 13377,
     -11585, 9459, 7723, 16384, -6689, 0, 0, 10923, -15447, 13377, 0, 0, -18919, 7723, 0, 13377, 0,
@@ -26,6 +28,7 @@ const SOA_MIXING_DATA: [i16; 121] = [
     0, 0, 0, 0, 0, 0, 32767, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_toa_mixing_data
 const TOA_MIXING_DATA: [i16; 324] = [
     8208, 0, -881, 14369, 0, 0, -8192, -4163, 13218, 0, 0, 0, 11095, -8836, -6218, 14833, 0, 0,
     8208, -10161, 881, 10161, -13218, -2944, -8192, 2944, 0, -10488, -6218, 6248, -11095, -6248, 0,
@@ -48,6 +51,7 @@ const TOA_MIXING_DATA: [i16; 324] = [
     0, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_fourthoa_mixing_data
 const FOURTHOA_MIXING_DATA: [i16; 729] = [
     9243, 0, 16010, 0, 0, 0, 20669, 0, 0, 0, 0, 0, 24456, 0, 0, 0, 0, 0, 0, 0, 27731, 0, 0, 0, 0,
     0, 0, 9243, 0, 10884, 11741, 0, 0, 3995, 17849, 9626, 0, 0, 0, -5727, 14399, 17315, 7625, 0, 0,
@@ -98,6 +102,7 @@ const FOURTHOA_MIXING_DATA: [i16; 729] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_fifthoa_mixing_data
 const FIFTHOA_MIXING_DATA: [i16; 1444] = [
     9243, 0, 16010, 0, 0, 0, 20669, 0, 0, 0, 0, 0, 24456, 0, 0, 0, 0, 0, 0, 0, 27731, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 30657, 0, 0, 0, 0, 0, 0, 0, 9243, 0, -7023, 14387, 0, 0, -4369, -14112, 14455,
@@ -197,11 +202,13 @@ const FIFTHOA_MIXING_DATA: [i16; 1444] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_foa_demixing_data
 const FOA_DEMIXING_DATA: [i16; 36] = [
     16384, 16384, 16384, 16384, 0, 0, 0, 23170, 0, -23170, 0, 0, -16384, 16384, -16384, 16384, 0,
     0, 23170, 0, -23170, 0, 0, 0, 0, 0, 0, 0, 32767, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_soa_demixing_data
 const SOA_DEMIXING_DATA: [i16; 121] = [
     2771, 2771, 2771, 2771, 2771, 2771, 2771, 2771, 2771, 0, 0, 10033, 10033, -20066, 10033, 14189,
     14189, -28378, 10033, -20066, 0, 0, 3393, 3393, 3393, -3393, 0, 0, 0, -3393, -3393, 0, 0,
@@ -212,6 +219,7 @@ const SOA_DEMIXING_DATA: [i16; 121] = [
     0, 8312, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8312,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_toa_demixing_data
 const TOA_DEMIXING_DATA: [i16; 324] = [
     8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192, 8192,
     0, 0, 0, -9779, 9779, 6263, 8857, 0, 6263, 13829, 9779, -13829, 0, -6263, 0, -8857, -6263,
@@ -234,6 +242,7 @@ const TOA_DEMIXING_DATA: [i16; 324] = [
     32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_fourthoa_demixing_data
 const FOURTHOA_DEMIXING_DATA: [i16; 729] = [
     4870, 4484, 4870, 4347, 4440, 4726, 4683, 4821, 4883, 4842, 4603, 4484, 4683, 4698, 4234, 4368,
     4603, 4783, 4783, 4820, 4821, 4347, 4820, 4440, 4698, 0, 0, 101, 84, -7818, 4640, -7178, -5492,
@@ -283,6 +292,7 @@ const FOURTHOA_DEMIXING_DATA: [i16; 729] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_fifthoa_demixing_data
 const FIFTHOA_DEMIXING_DATA: [i16; 1444] = [
     3188, 3247, 3268, 3368, 3368, 3138, 3268, 3099, 3211, 3368, 3099, 3247, 3211, 3368, 3368, 3368,
     3149, 3268, 3247, 3211, 3099, 3188, 3138, 3149, 3099, 3188, 3368, 3149, 3188, 3247, 3268, 3138,
@@ -378,6 +388,7 @@ const FIFTHOA_DEMIXING_DATA: [i16; 1444] = [
     32767,
 ];
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_foa_mixing
 const FOA_MIXING: MatrixDef = MatrixDef {
     rows: 6,
     cols: 6,
@@ -385,6 +396,7 @@ const FOA_MIXING: MatrixDef = MatrixDef {
     data: &FOA_MIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_soa_mixing
 const SOA_MIXING: MatrixDef = MatrixDef {
     rows: 11,
     cols: 11,
@@ -392,6 +404,7 @@ const SOA_MIXING: MatrixDef = MatrixDef {
     data: &SOA_MIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_toa_mixing
 const TOA_MIXING: MatrixDef = MatrixDef {
     rows: 18,
     cols: 18,
@@ -399,6 +412,7 @@ const TOA_MIXING: MatrixDef = MatrixDef {
     data: &TOA_MIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_fourthoa_mixing
 const FOURTHOA_MIXING: MatrixDef = MatrixDef {
     rows: 27,
     cols: 27,
@@ -406,6 +420,7 @@ const FOURTHOA_MIXING: MatrixDef = MatrixDef {
     data: &FOURTHOA_MIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_fifthoa_mixing
 const FIFTHOA_MIXING: MatrixDef = MatrixDef {
     rows: 38,
     cols: 38,
@@ -413,6 +428,7 @@ const FIFTHOA_MIXING: MatrixDef = MatrixDef {
     data: &FIFTHOA_MIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_foa_demixing
 const FOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 6,
     cols: 6,
@@ -420,6 +436,7 @@ const FOA_DEMIXING: MatrixDef = MatrixDef {
     data: &FOA_DEMIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_soa_demixing
 const SOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 11,
     cols: 11,
@@ -427,6 +444,7 @@ const SOA_DEMIXING: MatrixDef = MatrixDef {
     data: &SOA_DEMIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_toa_demixing
 const TOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 18,
     cols: 18,
@@ -434,6 +452,7 @@ const TOA_DEMIXING: MatrixDef = MatrixDef {
     data: &TOA_DEMIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_fourthoa_demixing
 const FOURTHOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 27,
     cols: 27,
@@ -441,6 +460,7 @@ const FOURTHOA_DEMIXING: MatrixDef = MatrixDef {
     data: &FOURTHOA_DEMIXING_DATA,
 };
 
+/// Upstream C: src/mapping_matrix.c:mapping_matrix_fifthoa_demixing
 const FIFTHOA_DEMIXING: MatrixDef = MatrixDef {
     rows: 38,
     cols: 38,
@@ -448,6 +468,7 @@ const FIFTHOA_DEMIXING: MatrixDef = MatrixDef {
     data: &FIFTHOA_DEMIXING_DATA,
 };
 
+/// Upstream C: src/opus_projection_encoder.c:opus_projection_ambisonics_encoder_init
 #[must_use]
 pub(crate) fn matrices_for_order(
     order_plus_one: i32,

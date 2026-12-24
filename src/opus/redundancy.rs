@@ -5,6 +5,8 @@
 use crate::{celt, celt::range_coder::RangeCoder, enums::Mode, error::Error};
 
 /// The most bytes of a redundant CELT frame.
+///
+/// Upstream C: src/opus_encoder.c:compute_redundancy_bytes
 pub(crate) const MAX_REDUNDANCY_BYTES: usize = 257;
 
 /// Upstream C: src/opus_encoder.c:compute_redundancy_bytes

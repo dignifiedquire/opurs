@@ -10,9 +10,13 @@
 use crate::{error::Error, opus::packet::MAX_FRAMES};
 
 /// Extension ID 2: "Repeat These Extensions" indicator.
+///
+/// Upstream C: src/extensions.c:opus_extension_iterator_next
 const EXTENSION_ID_REPEAT: i32 = 2;
 
 /// Minimum valid user extension ID.
+///
+/// Upstream C: src/extensions.c:opus_packet_extensions_generate
 const EXTENSION_ID_MIN: i32 = 3;
 
 /// Extension data associated with a specific frame in an Opus packet.

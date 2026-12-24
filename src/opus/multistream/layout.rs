@@ -6,6 +6,8 @@
 use crate::{enums::c_enum, error::Error};
 
 /// The layout of each channel count, where the index is channels - 1.
+///
+/// Upstream C: src/opus_multistream_encoder.c:vorbis_mappings
 pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
     VorbisLayout {
         streams: 1,
@@ -255,6 +257,7 @@ fn find_mapping_channel(layout: &Layout, target: i32, prev: i32) -> Option<usize
         .map(|idx| start + idx)
 }
 
+/// Upstream C: src/opus_multistream_encoder.c:VorbisLayout
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct VorbisLayout {
     streams: u8,

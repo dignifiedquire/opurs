@@ -28,23 +28,31 @@ use crate::{
     },
 };
 
+/// Upstream C: src/analysis.h:ANALYSIS_BUF_SIZE
 pub(crate) const ANALYSIS_BUF_SIZE: i32 = 720;
 
+/// Upstream C: src/analysis.h:DETECT_SIZE
 const DETECT_SIZE: i32 = 100;
 
+/// Upstream C: src/analysis.h:NB_FRAMES
 const NB_FRAMES: i32 = 8;
 
+/// Upstream C: src/analysis.h:NB_TBANDS
 const NB_TBANDS: i32 = 18;
 
 #[allow(clippy::approx_constant, reason = "keeps the C literals")]
 const LOG2_E_UPSTREAM: f32 = 1.442695f32;
 
+/// Upstream C: src/analysis.c:NB_TONAL_SKIP_BANDS
 const NB_TONAL_SKIP_BANDS: i32 = 9;
 
+/// Upstream C: src/analysis.c:LEAKAGE_OFFSET
 const LEAKAGE_OFFSET: f32 = 2.5f32;
 
+/// Upstream C: src/analysis.c:LEAKAGE_SLOPE
 const LEAKAGE_SLOPE: f32 = 2.0f32;
 
+/// Upstream C: src/analysis.h:TonalityAnalysisState
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct TonalityAnalysisState {
@@ -142,12 +150,14 @@ impl Default for TonalityAnalysisState {
 }
 
 impl TonalityAnalysisState {
+    /// Upstream C: src/analysis.c:tonality_analysis_init
     pub(crate) fn init(&mut self, fs: i32) {
         self.arch = select_arch();
         self.fs = fs;
         self.reset();
     }
 
+    /// Upstream C: src/analysis.c:tonality_analysis_reset
     pub(crate) fn reset(&mut self) {
         // Zero everything from `angle` onwards, preserving arch, application, fs
         self.angle = [0.0; 240];
@@ -181,6 +191,7 @@ impl TonalityAnalysisState {
         self.info = [AnalysisInfo::default(); 100];
     }
 
+    /// Upstream C: src/analysis.c:tonality_get_info
     pub(crate) fn get_info(&mut self, info_out: &mut AnalysisInfo, len: i32) {
         let mut pos: i32;
         let mut curr_lookahead: i32;
@@ -384,6 +395,7 @@ impl TonalityAnalysisState {
     }
 }
 
+/// Upstream C: src/analysis.c:tonality_analysis
 fn tonality_analysis(
     tonal: &mut TonalityAnalysisState,
     celt_mode: &CustomMode,
@@ -1060,6 +1072,7 @@ fn tonality_analysis(
 }
 
 impl TonalityAnalysisState {
+    /// Upstream C: src/analysis.c:run_analysis
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn run(
         &mut self,
