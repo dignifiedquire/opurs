@@ -154,6 +154,24 @@ fn loss_distortion(
     dist.min(200.0)
 }
 
+/// Limits an energy step to what the remaining bits can code.
+#[cold]
+#[inline(never)]
+fn limit_to_bits(step: i32, bits_left: i32) -> i32 {
+    match bits_left {
+        24.. => step,
+        16..24 => step.min(1),
+        _ => step.clamp(-1, 1),
+    }
+}
+
+/// Limits the energy step of a band above the LFE range.
+#[cold]
+#[inline(never)]
+fn limit_lfe(step: i32) -> i32 {
+    step.min(0)
+}
+
 /// Upstream C: celt/quant_bands.c:quant_coarse_energy_impl
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn quant_coarse_energy_impl(
@@ -205,16 +223,13 @@ fn quant_coarse_energy_impl(
             let qi0 = qi;
             tell = enc.tell();
             let bits_left = budget - tell - 3 * channels * (end - i);
+            // Both limits are rare, and as calls they stay branches. As selects, they would make
+            // every step wait for the bit count of the step before.
             if i != start && bits_left < 30 {
-                if bits_left < 24 {
-                    qi = 1.min(qi);
-                }
-                if bits_left < 16 {
-                    qi = (-1).max(qi);
-                }
+                qi = limit_to_bits(qi, bits_left);
             }
             if lfe == Lfe::Enabled && i >= 2 {
-                qi = qi.min(0);
+                qi = limit_lfe(qi);
             }
             if budget - tell >= 15 {
                 let pi = 2 * (i.min(20));
