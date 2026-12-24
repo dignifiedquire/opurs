@@ -603,6 +603,24 @@ fn dred_of_long_stereo_frames_matches_c() {
 
 #[cfg(feature = "dnn")]
 #[test]
+fn dred_after_a_silent_first_frame_matches_c() {
+    let mut steps = repeat_frame(&Signal::Silence, 8, 1);
+    steps.extend(repeat_frame(&TONE, 8, 4));
+    assert_dred_matches_c(48000, 1, OPUS_APPLICATION_VOIP, OPUS_AUTO, steps);
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_of_the_oldest_latent_matches_c() {
+    let mut steps = repeat_frame(&Signal::Silence, 8, 40);
+    steps.extend(repeat_frame(&TONE, 8, 10));
+    steps.extend(repeat_frame(&Signal::Silence, 8, 5));
+    steps.extend(repeat_frame(&TONE, 24, 1));
+    assert_dred_matches_c(48000, 1, OPUS_APPLICATION_AUDIO, MODE_CELT_ONLY, steps);
+}
+
+#[cfg(feature = "dnn")]
+#[test]
 fn dred_restarted_after_silence_matches_c() {
     for units in [1, 4, 8] {
         let mut steps = repeat_frame(&TONE, 8, 10);

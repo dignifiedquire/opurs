@@ -264,7 +264,7 @@ impl DredEncoder {
             delayed_dred = true;
             self.last_extra_dred_offset = 0;
         }
-        while latent_offset < self.latents_buffer_fill
+        while latent_offset + 1 < self.latents_buffer_fill
             && !is_voice_active(activity_mem, latent_offset)
         {
             latent_offset += 1;
