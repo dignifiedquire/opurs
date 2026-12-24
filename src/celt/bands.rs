@@ -94,7 +94,7 @@ pub(crate) fn compute_band_energies(
     lm: i32,
     arch: Arch,
 ) {
-    let n = (m.short_mdct_size << lm) as usize;
+    let n = m.short_mdct_size << lm;
     for ch in 0..channels {
         for i in 0..end {
             let bins = m.band_bins(i, lm);
@@ -117,7 +117,7 @@ pub(crate) fn normalise_bands(
     channels: usize,
     lm: i32,
 ) {
-    let n = (m.short_mdct_size << lm) as usize;
+    let n = m.short_mdct_size << lm;
     for ch in 0..channels {
         for i in 0..end {
             let g = 1.0f32 / (1e-27f32 + band_e[i + ch * m.nb_ebands]);
@@ -151,7 +151,7 @@ pub(crate) fn denormalise_bands(
     let (first, end) = (limit(bands.start), limit(bands.end));
     let mut bound = end;
     if downsample != 1 {
-        bound = bound.min(blocks * m.short_mdct_size as usize / downsample);
+        bound = bound.min(blocks * m.short_mdct_size / downsample);
     }
     // The first QEXT band starts after the bands of the base mode, which stay.
     if bands.start != 0 {
@@ -202,7 +202,7 @@ pub(crate) fn anti_collapse(
         lm,
         channels,
     } = range;
-    let size = (short_mdct_size << lm) as usize;
+    let size = short_mdct_size << lm;
     for i in start..end {
         let first = ebands[i] as usize;
         let width = ebands[i + 1] as usize - first;
@@ -262,7 +262,7 @@ impl Encoder {
         let mut nb_bands: i32 = 0;
         let mut hf_sum: i32 = 0;
         debug_assert!(end > 0);
-        let size = (m.short_mdct_size << lm) as usize;
+        let size = m.short_mdct_size << lm;
         if m.band_width(end - 1) << lm <= 8 {
             return Spread::None;
         }

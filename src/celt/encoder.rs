@@ -507,17 +507,17 @@ impl Encoder {
         }
         let frame_size = frame_size * self.upsample;
         lm = 0;
-        while lm <= mode.max_lm {
-            if (mode.short_mdct_size as usize) << lm == frame_size {
+        while lm <= mode.max_lm as i32 {
+            if mode.short_mdct_size << lm == frame_size {
                 break;
             }
             lm += 1;
         }
-        if lm > mode.max_lm {
+        if lm > mode.max_lm as i32 {
             return Err(Error::BadArg);
         }
         let m_stride = 1usize << lm;
-        let n = m_stride * mode.short_mdct_size as usize;
+        let n = m_stride * mode.short_mdct_size;
         if let Some(enc) = enc.as_mut() {
             tell0_frac = enc.tell_frac();
             tell = enc.tell();
@@ -1146,7 +1146,7 @@ impl Encoder {
             let mut delta: i32;
             let mut target: i32;
             let mut base_target: i32;
-            let lm_diff: i32 = mode.max_lm - lm;
+            let lm_diff = mode.max_lm as i32 - lm;
             // Frames under 20 ms get no higher bitrate, because the allocation cannot use more.
             nb_compressed_bytes = nb_compressed_bytes.min(packet_size_cap >> (3 - lm));
             if !hybrid {
@@ -1303,8 +1303,8 @@ impl Encoder {
                 nb_compressed_bytes = new_compressed_bytes;
                 if end == nb_ebands
                     && (mode.fs == 48000 || mode.fs == 96000)
-                    && (mode.short_mdct_size == 120 * qext_scale as i32
-                        || mode.short_mdct_size == 90 * qext_scale as i32)
+                    && (mode.short_mdct_size == 120 * qext_scale
+                        || mode.short_mdct_size == 90 * qext_scale)
                 {
                     qext_mode = Some(mode.qext_mode());
                     ext_enc.encode_bit_logp(qext_scale == 2, 1);
@@ -1685,7 +1685,7 @@ impl Encoder {
 
 /// Returns the samples of the longest frame in `mode`.
 fn max_frame_len(mode: &CustomMode) -> usize {
-    (mode.short_mdct_size as usize) << mode.max_lm
+    mode.short_mdct_size << mode.max_lm
 }
 
 /// Returns the samples of each channel in the encoder's `prefilter_mem`.
@@ -1736,10 +1736,10 @@ fn compute_mdcts(
     upsample: usize,
 ) {
     let overlap = mode.overlap;
-    let short_len = mode.short_mdct_size as usize;
+    let short_len = mode.short_mdct_size;
     let (blocks, block_len, shift) = match block_size {
         BlockSize::Short => (1 << lm, short_len, mode.max_lm),
-        BlockSize::Long => (1, short_len << lm, mode.max_lm - lm),
+        BlockSize::Long => (1, short_len << lm, mode.max_lm - lm as usize),
     };
     let n = blocks * block_len;
     for c in 0..coded_channels {
@@ -1749,7 +1749,7 @@ fn compute_mdcts(
                 &mut out[b + c * n..][..n],
                 mode.window,
                 overlap,
-                shift as usize,
+                shift,
                 blocks,
             );
         }

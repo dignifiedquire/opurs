@@ -1630,9 +1630,10 @@ fn noise_shape_quantizer_del_dec_avx2(
         let last_smple_idx = (*smpl_buf_idx + decision_delay) % DECISION_DELAY;
 
         // Copy last sample fields to avoid borrow conflicts when mutating ps_del_dec.samples below
-        let last_origin = ps_del_dec.origins[last_smple_idx];
-        let last_rand_state =
-            _mm_shuffle_epi8(ps_del_dec.samples[last_smple_idx].rand_state, last_origin);
+        let last_rand_state = _mm_shuffle_epi8(
+            ps_del_dec.samples[last_smple_idx].rand_state,
+            ps_del_dec.origins[last_smple_idx],
+        );
         let last_q_q10 = ps_del_dec.samples[last_smple_idx].q_q10;
         let last_xq_q14 = ps_del_dec.samples[last_smple_idx].xq_q14;
         let last_shape_q14 = ps_del_dec.samples[last_smple_idx].shape_q14;
@@ -1702,7 +1703,9 @@ fn noise_shape_quantizer_del_dec_avx2(
 
         // Write samples from winner to output and long-term filter states
         if subfr > 0 || _i >= decision_delay {
-            let winner_selector = _mm_shuffle_epi8(last_origin, winner_selector);
+            // As in C, the origin is read after the replacement of a state.
+            let winner_selector =
+                _mm_shuffle_epi8(ps_del_dec.origins[last_smple_idx], winner_selector);
             pulses[pulses_off + _i - decision_delay] =
                 rshift_round(select_winner(last_q_q10, winner_selector), 10) as i8;
             nsq.xq[pxq_off + _i - decision_delay] = sat16(sar_round_smulww(

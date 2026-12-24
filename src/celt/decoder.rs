@@ -416,7 +416,8 @@ impl Decoder {
     ///
     /// Returns [`Error::BadArg`] for an unsupported frame size or packet length,
     /// [`Error::InvalidPacket`] and [`Error::BufferTooSmall`] for the header of a custom packet,
-    /// and [`Error::InternalError`] if the frame needs more bits than the packet has.
+    /// and [`Error::InternalError`] if the frame or its QEXT payload needs more bits than the packet
+    /// has.
     ///
     /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec / celt_decode_with_ec_dred
     pub(crate) fn decode(
@@ -433,7 +434,7 @@ impl Decoder {
         let mut qext_payload = qext_payload;
         self.validate();
         let mode = self.mode;
-        let short_mdct_size = mode.short_mdct_size as usize;
+        let short_mdct_size = mode.short_mdct_size;
         let frame_size = frame_size * self.downsample;
         let mut channels = self.stream_channels;
         let mut data = data;
@@ -481,7 +482,7 @@ impl Decoder {
                     }
                 }
             }
-            if lm > mode.max_lm {
+            if lm > mode.max_lm as i32 {
                 return Err(Error::InvalidPacket);
             }
             if frame_size < short_mdct_size << lm {
@@ -489,7 +490,7 @@ impl Decoder {
             }
             data = Some(frame);
         } else {
-            lm = (0..=mode.max_lm)
+            lm = (0..=mode.max_lm as i32)
                 .find(|&lm| short_mdct_size << lm == frame_size)
                 .ok_or(Error::BadArg)?;
         }
@@ -571,7 +572,7 @@ impl Decoder {
         let nb_ebands = mode.nb_ebands;
         let ebands = mode.ebands;
         let overlap = mode.overlap;
-        let short_mdct_size = mode.short_mdct_size as usize;
+        let short_mdct_size = mode.short_mdct_size;
         let n = short_mdct_size << lm;
         let coded_channels = self.channels;
         let (start, end) = (self.start, self.end);
@@ -1112,6 +1113,10 @@ impl Decoder {
         if dec.tell() > packet_bits {
             return Err(Error::InternalError);
         }
+        #[cfg(feature = "qext")]
+        if qext_packet_bits > 0 && ext_dec.tell() > qext_packet_bits {
+            return Err(Error::InternalError);
+        }
         if dec.error() {
             self.error = true;
         }
@@ -1121,7 +1126,7 @@ impl Decoder {
 
 /// Returns the values [`synthesize`] needs for the spectrum of a stereo frame in `mode`.
 fn spectrum_len(mode: &CustomMode) -> usize {
-    ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
+    ((2 * mode.short_mdct_size + 1) << mode.max_lm) - 1
 }
 
 /// Converts the TOC byte of an Opus packet to a custom header, or returns `None` without CELT.
@@ -1277,12 +1282,12 @@ pub(crate) fn synthesize(
         channels,
     } = range;
     let overlap = mode.overlap;
-    let short_mdct_size = mode.short_mdct_size as usize;
+    let short_mdct_size = mode.short_mdct_size;
     let n = short_mdct_size << lm;
     let m_stride = 1 << lm;
     let (blocks, nb, shift) = match block_size {
-        BlockSize::Short => (m_stride, short_mdct_size, mode.max_lm as usize),
-        BlockSize::Long => (1, n, (mode.max_lm - lm) as usize),
+        BlockSize::Short => (m_stride, short_mdct_size, mode.max_lm),
+        BlockSize::Long => (1, n, mode.max_lm - lm as usize),
     };
     let mdct_sub_len = (mode.mdct.n >> shift) / 2;
     // Nothing reads the normalized spectrum afterwards, so its bands are scaled in place.

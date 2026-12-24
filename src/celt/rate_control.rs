@@ -669,7 +669,7 @@ impl Encoder {
         let bins: i32 = i32::from(ebands[nb_ebands - 2]) << lm;
         #[cfg(feature = "qext")]
         let bins: i32 = if self.enable_qext {
-            mode.short_mdct_size << lm
+            (mode.short_mdct_size as i32) << lm
         } else {
             i32::from(ebands[nb_ebands - 2]) << lm
         };

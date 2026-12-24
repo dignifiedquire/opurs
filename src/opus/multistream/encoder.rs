@@ -300,7 +300,7 @@ impl Encoder {
             Some(encoder) if surround_channels > 0 => {
                 let mode = encoder.celt_enc.mode;
                 let frame = max_frame * resampling_factor(sample_rate as u32);
-                let freq = (mode.short_mdct_size << mode.max_lm) as usize;
+                let freq = mode.short_mdct_size << mode.max_lm;
                 frame + mode.overlap + max_frame + freq
             }
             _ => 0,
@@ -775,7 +775,7 @@ impl Encoder {
         let mut rate_sum = 0;
         for rate in rates {
             *rate = (*rate).max(500);
-            rate_sum += *rate as u32;
+            rate_sum += rate.unsigned_abs();
         }
         rate_sum
     }

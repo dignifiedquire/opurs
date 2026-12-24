@@ -247,9 +247,9 @@ impl DredEncoder {
         buf: &mut [u8],
         max_chunks: usize,
         max_bytes: usize,
-        q0: i32,
-        dq: i32,
-        qmax: i32,
+        q0: usize,
+        dq: usize,
+        qmax: usize,
         activity_mem: &[u8],
         arch: Arch,
     ) -> usize {
@@ -304,7 +304,7 @@ impl DredEncoder {
         }
 
         // Encode initial state
-        let state_qoffset = (q0 as usize) * DRED_STATE_DIM;
+        let state_qoffset = q0 * DRED_STATE_DIM;
         encode_latents(
             &mut ec_encoder,
             &self.state_buffer[latent_offset * DRED_STATE_DIM..],
@@ -326,8 +326,8 @@ impl DredEncoder {
             (2 * max_chunks as i32).min(self.latents_buffer_fill as i32 - latent_offset as i32 - 1);
         let mut i = 0usize;
         while (i as i32) < limit {
-            let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
-            let offset = q_level as usize * DRED_LATENT_DIM;
+            let q_level = compute_quantizer(q0, dq, qmax, i / 2);
+            let offset = q_level * DRED_LATENT_DIM;
             encode_latents(
                 &mut ec_encoder,
                 &self.latents_buffer[(i + latent_offset) * DRED_LATENT_DIM..],

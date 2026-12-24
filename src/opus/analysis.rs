@@ -734,11 +734,8 @@ impl TonalityAnalysisState {
                 band_log2[b] - (leakage_from[b] + 2.5f32)
             });
             self.info[info_idx].leak_boost[b] =
-                (if (255) < (0.5f64 + f64::from(64.0f32 * boost)).floor() as i32 {
-                    255
-                } else {
-                    (0.5f64 + f64::from(64.0f32 * boost)).floor() as i32
-                }) as u8;
+                u8::try_from((0.5f64 + f64::from(64.0f32 * boost)).floor() as i32)
+                    .unwrap_or(u8::MAX);
             b += 1;
         }
         while b < LEAK_BANDS {

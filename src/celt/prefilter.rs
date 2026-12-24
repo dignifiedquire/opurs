@@ -206,7 +206,7 @@ impl Encoder {
             gain: -gain1,
             tapset: self.tapset_decision,
         };
-        let offset = mode.short_mdct_size as usize - overlap;
+        let offset = mode.short_mdct_size - overlap;
         for c in 0..channels {
             let input = &mut in_0[c * (n + overlap)..][..n + overlap];
             input[..overlap].copy_from_slice(&self.in_mem[c * overlap..(c + 1) * overlap]);

@@ -55,7 +55,7 @@ pub fn hp_cutoff(
     let r_q28: i32 = (1.0f64 * f64::from((1) << 28) + 0.5f64) as i32
         - (0.92f64 * f64::from((1) << 9) + 0.5f64) as i32 * fc_q19;
     b_q28[0_usize] = r_q28;
-    b_q28[1_usize] = ((-r_q28 as u32) << 1) as i32;
+    b_q28[1_usize] = -r_q28 << 1;
     b_q28[2_usize] = r_q28;
     let r_q22: i32 = r_q28 >> 6;
     a_q28[0_usize] = ((i64::from(r_q22)

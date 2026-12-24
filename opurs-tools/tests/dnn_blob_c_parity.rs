@@ -230,9 +230,9 @@ mod dred {
 
     const MAX_CHUNKS: usize = 8;
     const MAX_BYTES: usize = 500;
-    const Q0: i32 = 4;
-    const DQ: i32 = 3;
-    const QMAX: i32 = 15;
+    const Q0: usize = 4;
+    const DQ: usize = 3;
+    const QMAX: usize = 15;
     /// More voice activity flags than a payload of `MAX_CHUNKS` chunks covers.
     const ACTIVITY: [u8; 512] = [1; 512];
 
@@ -306,9 +306,9 @@ mod dred {
                     payload.as_mut_ptr(),
                     MAX_CHUNKS as i32,
                     MAX_BYTES as i32,
-                    Q0,
-                    DQ,
-                    QMAX,
+                    Q0 as i32,
+                    DQ as i32,
+                    QMAX as i32,
                     activity.as_mut_ptr(),
                     arch,
                 )
