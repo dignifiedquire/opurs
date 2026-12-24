@@ -6,7 +6,10 @@ use std::hint;
 
 use num_complex::Complex32;
 
-use crate::dnn::spectrum::{NB_BANDS, dct, forward_transform};
+use crate::{
+    dnn::spectrum::{NB_BANDS, dct, forward_transform},
+    silk::indices::SignalType,
+};
 
 // ========== OSCE Config (osce_config.h) ==========
 
@@ -17,7 +20,7 @@ pub(crate) const OSCE_MAX_FEATURE_FRAMES: usize = 4;
 pub(crate) const OSCE_CLEAN_SPEC_NUM_BANDS: usize = 64;
 pub(crate) const OSCE_NOISY_SPEC_NUM_BANDS: usize = 18;
 
-pub(crate) const OSCE_NO_PITCH_VALUE: i32 = 7;
+pub(crate) const OSCE_NO_PITCH_VALUE: usize = 7;
 
 pub(crate) const OSCE_CLEAN_SPEC_START: usize = 0;
 pub(crate) const OSCE_CLEAN_SPEC_LENGTH: usize = 64;
@@ -219,11 +222,11 @@ const OSCE_WINDOW: [f32; 320] = [
 pub(crate) struct OsceFeatureState {
     pub numbits_smooth: f32,
     pub pitch_hangover_count: usize,
-    pub last_lag: i32,
-    pub last_type: i32,
+    pub last_lag: usize,
+    pub last_type: SignalType,
     #[debug(skip)]
     pub signal_history: [f32; OSCE_FEATURES_MAX_HISTORY],
-    pub reset: i32,
+    pub reset: u8,
 }
 
 impl OsceFeatureState {
@@ -232,7 +235,7 @@ impl OsceFeatureState {
         numbits_smooth: 0.0,
         pitch_hangover_count: 0,
         last_lag: 0,
-        last_type: 0,
+        last_type: SignalType::NoVoiceActivity,
         signal_history: [0.0; OSCE_FEATURES_MAX_HISTORY],
         reset: 0,
     };
@@ -240,11 +243,9 @@ impl OsceFeatureState {
     /// Pitch postprocessing with hangover.
     ///
     /// Upstream C: dnn/osce_features.c:pitch_postprocessing
-    fn postprocess_pitch(&mut self, lag: i32, signal_type: i32) -> i32 {
-        const TYPE_VOICED: i32 = 2;
-
+    fn postprocess_pitch(&mut self, lag: usize, signal_type: SignalType) -> usize {
         let new_lag;
-        if signal_type != TYPE_VOICED {
+        if signal_type != SignalType::Voiced {
             new_lag = OSCE_NO_PITCH_VALUE;
             self.pitch_hangover_count = 0;
         } else {
@@ -269,7 +270,7 @@ impl OsceFeatureState {
         &mut self,
         num_subframes: usize,
         lpc_order: usize,
-        signal_type: i32,
+        signal_type: SignalType,
         pred_coef_q12: &[&[i16]],
         pitch_l: &[usize],
         ltp_coef_q14: &[i16],
@@ -278,7 +279,7 @@ impl OsceFeatureState {
         num_bits: i32,
         features: &mut [f32],
         numbits: &mut [f32],
-        periods: &mut [i32],
+        periods: &mut [usize],
     ) {
         let num_samples = num_subframes * 80;
 
@@ -331,7 +332,7 @@ impl OsceFeatureState {
             }
 
             // Pitch postprocessing
-            periods[k] = self.postprocess_pitch(pitch_l[k] as i32, signal_type);
+            periods[k] = self.postprocess_pitch(pitch_l[k], signal_type);
 
             // Autocorrelation around pitch lag
             calculate_acorr(
@@ -597,25 +598,20 @@ fn calculate_cepstrum(cepstrum: &mut [f32], signal: &[f32]) {
 /// Calculate autocorrelation around pitch lag.
 ///
 /// Upstream C: dnn/osce_features.c:calculate_acorr
-fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag: i32) {
-    for k in -2i32..=2 {
+fn calculate_acorr(acorr: &mut [f32], signal: &[f32], signal_offset: usize, lag: usize) {
+    for k in 0..5 {
         let mut xx = 0.0f32;
         let mut xy = 0.0f32;
         let mut yy = 0.0f32;
         for n in 0..80 {
             let x = signal[signal_offset + n];
-            let y_idx = signal_offset as i32 + n as i32 - lag + k;
-            let y = if y_idx >= 0 && (y_idx as usize) < signal.len() {
-                signal[y_idx as usize]
-            } else {
-                0.0
-            };
+            let y = signal[signal_offset + n + k - 2 - lag];
             xx += x * x;
             yy += y * y;
             xy += x * y;
         }
         // C: xy / sqrt(xx * yy + 1e-9f) — xy promoted to double, entire expr in double
-        acorr[(k + 2) as usize] = (f64::from(xy) / f64::from(xx * yy + 1e-9).sqrt()) as f32;
+        acorr[k] = (f64::from(xy) / f64::from(xx * yy + 1e-9).sqrt()) as f32;
     }
 }
 

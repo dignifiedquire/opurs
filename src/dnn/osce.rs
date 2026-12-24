@@ -165,7 +165,7 @@ impl OsceModel {
 
         let mut features = [0.0f32; 4 * OSCE_FEATURE_DIM];
         let mut numbits = [0.0f32; 2];
-        let mut periods = [0i32; 4];
+        let mut periods = [0; 4];
 
         // Build pred_coef_q12 slices for feature extraction
         let pred_coef_refs: [&[i16]; 2] =
@@ -174,7 +174,7 @@ impl OsceModel {
         ps_dec.osce.features.calculate_features(
             ps_dec.nb_subfr,
             ps_dec.lpc_order,
-            ps_dec.indices.signal_type as i32,
+            ps_dec.indices.signal_type,
             &pred_coef_refs,
             &ps_dec_ctrl.pitch_l,
             &ps_dec_ctrl.ltp_coef_q14,
@@ -201,7 +201,10 @@ impl OsceModel {
                 DebugDump::new(|| File::create("/tmp/osce_rs_periods.bin"));
             append_to_dump(&FEAT_FILE, bytemuck::cast_slice(&features));
             append_to_dump(&NB_FILE, bytemuck::cast_slice(&numbits));
-            append_to_dump(&PER_FILE, bytemuck::cast_slice(&periods));
+            append_to_dump(
+                &PER_FILE,
+                bytemuck::cast_slice(&periods.map(|period| period as i32)),
+            );
         }
 
         let method = if self.loaded {

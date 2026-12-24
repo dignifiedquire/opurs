@@ -10,7 +10,7 @@ pub(crate) const DRED_EXPERIMENTAL_BYTES: usize = 2;
 
 pub(crate) const DRED_MIN_BYTES: usize = 8;
 
-pub(crate) const DRED_SILK_ENCODER_DELAY: i32 = 79 + 12 - 80;
+pub(crate) const DRED_SILK_ENCODER_DELAY: usize = 79 + 12 - 80;
 pub(crate) const DRED_FRAME_SIZE: usize = 160;
 pub(crate) const DRED_DFRAME_SIZE: usize = 2 * DRED_FRAME_SIZE;
 pub(crate) const DRED_MAX_DATA_SIZE: usize = 1000;

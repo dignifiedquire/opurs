@@ -366,7 +366,7 @@ pub struct FarganState {
     pub gru2_state: Vec<f32>,
     #[debug(skip)]
     pub gru3_state: Vec<f32>,
-    pub last_period: i32,
+    pub last_period: usize,
     /// Scratch for the skip connections.
     #[debug(skip)]
     skip_cat: Vec<f32>,
@@ -443,13 +443,13 @@ impl FarganState {
     /// Compute conditioning vector from features and pitch period.
     ///
     /// Upstream C: dnn/fargan.c:compute_fargan_cond
-    fn compute_cond(&mut self, cond: &mut [f32], features: &[f32], period: i32, arch: Arch) {
+    fn compute_cond(&mut self, cond: &mut [f32], features: &[f32], period: usize, arch: Arch) {
         let model = &self.model;
 
         // Build input: features + pitch embedding
         let mut dense_in = [0.0f32; NB_FEATURES + COND_NET_PEMBED_OUT_SIZE];
         dense_in[..NB_FEATURES].copy_from_slice(&features[..NB_FEATURES]);
-        let embed_idx = (period - 32).clamp(0, 223) as usize;
+        let embed_idx = period.saturating_sub(32).min(223);
         let embed_start = embed_idx * COND_NET_PEMBED_OUT_SIZE;
         let embed_end = embed_start + COND_NET_PEMBED_OUT_SIZE;
         dense_in[NB_FEATURES..NB_FEATURES + COND_NET_PEMBED_OUT_SIZE]
@@ -458,7 +458,7 @@ impl FarganState {
         let mut conv1_in = [0.0f32; COND_NET_FCONV1_IN_SIZE];
         model
             .cond_net_fdense1
-            .compute_dense(&mut conv1_in, &dense_in, ACTIVATION_TANH, arch);
+            .compute_dense(&mut conv1_in, &dense_in, Activation::Tanh, arch);
 
         let mut fdense2_in = [0.0f32; COND_NET_FCONV1_OUT_SIZE];
         model.cond_net_fconv1.compute_conv1d(
@@ -466,19 +466,19 @@ impl FarganState {
             &mut self.cond_conv1_state,
             &conv1_in,
             COND_NET_FCONV1_IN_SIZE,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
         model
             .cond_net_fdense2
-            .compute_dense(cond, &fdense2_in, ACTIVATION_TANH, arch);
+            .compute_dense(cond, &fdense2_in, Activation::Tanh, arch);
     }
 
     /// Run signal network for one subframe (40 samples).
     ///
     /// Upstream C: dnn/fargan.c:run_fargan_subframe
-    fn synthesize_subframe(&mut self, pcm: &mut [f32], cond: &[f32], period: i32, arch: Arch) {
+    fn synthesize_subframe(&mut self, pcm: &mut [f32], cond: &[f32], period: usize, arch: Arch) {
         debug_assert!(self.cont_initialized);
         let model = &self.model;
 
@@ -486,13 +486,14 @@ impl FarganState {
         let mut gain = [0.0f32; 1];
         model
             .sig_net_cond_gain_dense
-            .compute_dense(&mut gain, cond, ACTIVATION_LINEAR, arch);
+            .compute_dense(&mut gain, cond, Activation::Linear, arch);
         // C: gain = exp(gain) — float promoted to double, result truncated to float.
         let gain = f64::from(gain[0]).exp() as f32;
         let gain_1 = 1.0 / (1e-5 + gain);
 
         // Build pitch prediction and previous samples
         let mut pred = [0.0f32; FARGAN_SUBFRAME_SIZE + 4];
+        let period = period as i32;
         let mut pos = PITCH_MAX_PERIOD as i32 - period - 2;
         for pred_i in pred.iter_mut().take(FARGAN_SUBFRAME_SIZE + 4) {
             let p = pos.max(0) as usize;
@@ -523,7 +524,7 @@ impl FarganState {
             &mut self.fwc0_mem,
             &fwc0_in,
             SIG_NET_INPUT_SIZE,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         let gru1_in_glu = gru1_in;
@@ -538,7 +539,7 @@ impl FarganState {
         model.sig_net_gain_dense_out.compute_dense(
             &mut pitch_gate,
             &gru1_in,
-            ACTIVATION_SIGMOID,
+            Activation::Sigmoid,
             arch,
         );
 
@@ -629,7 +630,7 @@ impl FarganState {
         let mut skip_out = [0.0f32; SIG_NET_SKIP_DENSE_OUT_SIZE];
         model
             .sig_net_skip_dense
-            .compute_dense(&mut skip_out, skip_cat, ACTIVATION_TANH, arch);
+            .compute_dense(&mut skip_out, skip_cat, Activation::Tanh, arch);
         let skip_tmp = skip_out;
         model
             .sig_net_skip_glu_gate
@@ -638,7 +639,7 @@ impl FarganState {
         // Final output
         model
             .sig_net_sig_dense_out
-            .compute_dense(pcm, &skip_out, ACTIVATION_TANH, arch);
+            .compute_dense(pcm, &skip_out, Activation::Tanh, arch);
         for sample in pcm.iter_mut().take(FARGAN_SUBFRAME_SIZE) {
             *sample *= gain;
         }
@@ -656,7 +657,7 @@ impl FarganState {
     /// Upstream C: dnn/fargan.c:fargan_cont
     pub fn continue_from(&mut self, pcm0: &[f32], features0: &[f32], arch: Arch) {
         let mut cond = [0.0f32; COND_NET_FDENSE2_OUT_SIZE];
-        let mut period = 0i32;
+        let mut period = 0;
 
         // Pre-load features (5 frames)
         for i in 0..5 {
@@ -736,15 +737,15 @@ impl Default for FarganState {
 // --- Conditioning network ---
 
 /// Returns the pitch period a feature frame selects.
-fn pitch_period(features: &[f32]) -> i32 {
+fn pitch_period(features: &[f32]) -> usize {
     let period = (0.5
         + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(features[NB_BANDS]) + 1.5) * 60.0)))
     .floor() as i32;
     // A period below 1 would read past the end of pitch_buf.
     if period < 1 {
-        PITCH_MIN_PERIOD as i32
+        PITCH_MIN_PERIOD
     } else {
-        period
+        period as usize
     }
 }
 
@@ -784,11 +785,8 @@ mod tests {
 
     #[test]
     fn fargan_period_raises_periods_below_one_to_the_minimum() {
-        assert_eq!(pitch_period(&setup_features(8.0)), PITCH_MIN_PERIOD as i32);
-        assert_eq!(
-            pitch_period(&setup_features(f32::NAN)),
-            PITCH_MIN_PERIOD as i32
-        );
+        assert_eq!(pitch_period(&setup_features(8.0)), PITCH_MIN_PERIOD);
+        assert_eq!(pitch_period(&setup_features(f32::NAN)), PITCH_MIN_PERIOD);
     }
 
     #[test]

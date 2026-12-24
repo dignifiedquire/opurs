@@ -16,13 +16,24 @@ use crate::{
 
 // --- Activation types ---
 
-pub const ACTIVATION_LINEAR: i32 = 0;
-pub const ACTIVATION_SIGMOID: i32 = 1;
-pub const ACTIVATION_TANH: i32 = 2;
-pub const ACTIVATION_RELU: i32 = 3;
-pub const ACTIVATION_SOFTMAX: i32 = 4;
-pub const ACTIVATION_SWISH: i32 = 5;
-pub const ACTIVATION_EXP: i32 = 6;
+/// Function applied to the output of a layer.
+///
+/// Upstream C: dnn/nnet.h:ACTIVATION_LINEAR
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u8)]
+#[cfg_attr(
+    not(feature = "internals"),
+    allow(dead_code, reason = "no model uses softmax or swish")
+)]
+pub enum Activation {
+    Linear,
+    Sigmoid,
+    Tanh,
+    Relu,
+    Softmax,
+    Swish,
+    Exp,
+}
 
 // --- Layer types ---
 
@@ -116,7 +127,13 @@ impl LinearLayer {
     /// Dense layer: linear transform + activation.
     ///
     /// Upstream C: dnn/nnet.c:compute_generic_dense
-    pub fn compute_dense(&self, output: &mut [f32], input: &[f32], activation: i32, arch: Arch) {
+    pub fn compute_dense(
+        &self,
+        output: &mut [f32],
+        input: &[f32],
+        activation: Activation,
+        arch: Arch,
+    ) {
         self.compute(output, input, arch);
         compute_activation(&mut output[..self.nb_outputs], activation, arch);
     }
@@ -129,7 +146,7 @@ impl LinearLayer {
         let n = self.nb_outputs;
         // The gate goes into `output` first. The product is commutative, so this matches C.
         self.compute(output, input, arch);
-        compute_activation(&mut output[..n], ACTIVATION_SIGMOID, arch);
+        compute_activation(&mut output[..n], Activation::Sigmoid, arch);
         for i in 0..n {
             output[i] *= input[i];
         }
@@ -146,7 +163,7 @@ impl LinearLayer {
         mem: &mut [f32],
         input: &[f32],
         input_size: usize,
-        activation: i32,
+        activation: Activation,
         arch: Arch,
     ) {
         let hist_size = self.nb_inputs - input_size;
@@ -180,7 +197,7 @@ impl LinearLayer {
         input: &[f32],
         input_size: usize,
         dilation: usize,
-        activation: i32,
+        activation: Activation,
         arch: Arch,
     ) {
         let mut tmp = [0.0f32; MAX_DILATED_INPUTS];
@@ -317,7 +334,7 @@ impl Conv2dLayer {
         input: &[f32],
         height: usize,
         hstride: usize,
-        activation: i32,
+        activation: Activation,
         in_buf: &mut [f32],
         arch: Arch,
     ) {
@@ -425,22 +442,22 @@ fn vec_swish(x: &mut [f32], arch: Arch) {
 /// Applies an activation to `x` in place.
 ///
 /// Upstream C: dnn/nnet_arch.h:compute_activation_
-pub fn compute_activation(x: &mut [f32], activation: i32, arch: Arch) {
+pub fn compute_activation(x: &mut [f32], activation: Activation, arch: Arch) {
     match activation {
-        ACTIVATION_SIGMOID => vec_sigmoid(x, arch),
-        ACTIVATION_TANH => vec_tanh(x, arch),
-        ACTIVATION_SWISH => vec_swish(x, arch),
-        ACTIVATION_RELU => {
+        Activation::Sigmoid => vec_sigmoid(x, arch),
+        Activation::Tanh => vec_tanh(x, arch),
+        Activation::Swish => vec_swish(x, arch),
+        Activation::Relu => {
             for v in x {
                 *v = if *v < 0.0 { 0.0 } else { *v };
             }
         }
-        ACTIVATION_SOFTMAX => {
+        Activation::Softmax => {
             softmax(x, arch);
             normalize_softmax(x);
         }
-        ACTIVATION_EXP => softmax(x, arch),
-        _ => {}
+        Activation::Exp => softmax(x, arch),
+        Activation::Linear => {}
     }
 }
 
@@ -488,13 +505,13 @@ pub fn compute_gru(
     for i in 0..2 * n {
         zrh[i] += recur[i];
     }
-    compute_activation(&mut zrh[..2 * n], ACTIVATION_SIGMOID, arch);
+    compute_activation(&mut zrh[..2 * n], Activation::Sigmoid, arch);
 
     // h: add r-gated recurrent, then tanh
     for i in 0..n {
         zrh[2 * n + i] += recur[2 * n + i] * zrh[n + i]; // r[i] gates recurrent
     }
-    compute_activation(&mut zrh[2 * n..], ACTIVATION_TANH, arch);
+    compute_activation(&mut zrh[2 * n..], Activation::Tanh, arch);
 
     // state = z*state + (1-z)*h
     for i in 0..n {

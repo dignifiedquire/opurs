@@ -556,12 +556,12 @@ impl RdovaeDecState {
         let mut hidden = [0.0f32; DEC_HIDDEN_INIT_OUT_SIZE];
         model
             .dec_hidden_init
-            .compute_dense(&mut hidden, initial_state, ACTIVATION_TANH, arch);
+            .compute_dense(&mut hidden, initial_state, Activation::Tanh, arch);
 
         let mut state_init = [0.0f32; DEC_GRU_INIT_OUT_SIZE];
         model
             .dec_gru_init
-            .compute_dense(&mut state_init, &hidden, ACTIVATION_TANH, arch);
+            .compute_dense(&mut state_init, &hidden, Activation::Tanh, arch);
 
         let mut counter = 0;
         self.gru1_state[..DEC_GRU1_STATE_SIZE]
@@ -599,7 +599,7 @@ impl RdovaeDecState {
         model.dec_dense1.compute_dense(
             &mut buffer[output_index..output_index + DEC_DENSE1_OUT_SIZE],
             input,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += DEC_DENSE1_OUT_SIZE;
@@ -621,7 +621,7 @@ impl RdovaeDecState {
         model.dec_conv_dense1.compute_dense(
             &mut conv_tmp[..DEC_CONV_DENSE1_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -635,7 +635,7 @@ impl RdovaeDecState {
             &mut self.conv1_state,
             &conv_tmp[..DEC_CONV_DENSE1_OUT_SIZE],
             DEC_CONV1_OUT_SIZE,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += DEC_CONV1_OUT_SIZE;
@@ -657,7 +657,7 @@ impl RdovaeDecState {
         model.dec_conv_dense2.compute_dense(
             &mut conv_tmp[..DEC_CONV_DENSE2_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -671,7 +671,7 @@ impl RdovaeDecState {
             &mut self.conv2_state,
             &conv_tmp[..DEC_CONV_DENSE2_OUT_SIZE],
             DEC_CONV2_OUT_SIZE,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += DEC_CONV2_OUT_SIZE;
@@ -693,7 +693,7 @@ impl RdovaeDecState {
         model.dec_conv_dense3.compute_dense(
             &mut conv_tmp[..DEC_CONV_DENSE3_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -707,7 +707,7 @@ impl RdovaeDecState {
             &mut self.conv3_state,
             &conv_tmp[..DEC_CONV_DENSE3_OUT_SIZE],
             DEC_CONV3_OUT_SIZE,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += DEC_CONV3_OUT_SIZE;
@@ -729,7 +729,7 @@ impl RdovaeDecState {
         model.dec_conv_dense4.compute_dense(
             &mut conv_tmp[..DEC_CONV_DENSE4_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -743,7 +743,7 @@ impl RdovaeDecState {
             &mut self.conv4_state,
             &conv_tmp[..DEC_CONV_DENSE4_OUT_SIZE],
             DEC_CONV4_OUT_SIZE,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         output_index += DEC_CONV4_OUT_SIZE;
@@ -765,7 +765,7 @@ impl RdovaeDecState {
         model.dec_conv_dense5.compute_dense(
             &mut conv_tmp[..DEC_CONV_DENSE5_OUT_SIZE],
             &buffer[..output_index],
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
         init_conv1_mem(
@@ -779,7 +779,7 @@ impl RdovaeDecState {
             &mut self.conv5_state,
             &conv_tmp[..DEC_CONV_DENSE5_OUT_SIZE],
             DEC_CONV5_OUT_SIZE,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -787,7 +787,7 @@ impl RdovaeDecState {
         model.dec_output.compute_dense(
             &mut qframe[..DEC_OUTPUT_OUT_SIZE],
             &buffer,
-            ACTIVATION_LINEAR,
+            Activation::Linear,
             arch,
         );
     }

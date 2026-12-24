@@ -12,7 +12,7 @@ use crate::{
     arch::Arch,
     dnn::{
         adaptive_filter::{AdaCombState, AdaConvState, compute_overlap_window},
-        layers::{ACTIVATION_TANH, LinearLayer, compute_gru},
+        layers::{Activation, LinearLayer, compute_gru},
         weights::WeightArray,
     },
 };
@@ -329,7 +329,7 @@ impl LaceState {
         output: &mut [f32],
         features: &[f32],
         numbits: &[f32],
-        periods: &[i32],
+        periods: &[usize],
         scratch: &mut [f32],
         arch: Arch,
     ) {
@@ -366,7 +366,7 @@ impl LaceState {
             input_buffer[..LACE_NUM_FEATURES]
                 .copy_from_slice(&features[sf * LACE_NUM_FEATURES..(sf + 1) * LACE_NUM_FEATURES]);
             // Pitch embedding lookup
-            let pitch_idx = periods[sf] as usize;
+            let pitch_idx = periods[sf];
             let embed_start = pitch_idx * LACE_PITCH_EMBEDDING_DIM;
             let embed_end = embed_start + LACE_PITCH_EMBEDDING_DIM;
             if embed_end <= lace.layers.pitch_embedding.float_weights.len() {
@@ -385,7 +385,7 @@ impl LaceState {
                 &mut [], // NULL mem (no temporal state for conv1)
                 &input_buffer[..input_size],
                 input_size,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }
@@ -398,7 +398,7 @@ impl LaceState {
             &mut self.feature_net_conv2_state,
             input_buffer,
             4 * LACE_HIDDEN_FEATURE_DIM,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -407,7 +407,7 @@ impl LaceState {
         lace.layers.fnet_tconv.compute_dense(
             &mut *output_buffer,
             input_buffer,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -436,7 +436,7 @@ impl LaceState {
         x_in: &[f32],
         features: &[f32],
         numbits: &[f32],
-        periods: &[i32],
+        periods: &[usize],
         scratch: &mut [f32],
         arch: Arch,
     ) {
