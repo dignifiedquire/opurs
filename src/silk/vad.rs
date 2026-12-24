@@ -75,6 +75,7 @@ impl VadState {
     /// Upstream C: silk/VAD.c:silk_VAD_Init
     pub(crate) fn reset(&mut self) {
         *self = Default::default();
+        // The noise levels fall from band to band, roughly as in pink noise.
         for b in 0..VAD_N_BANDS {
             self.noise_level_bias[b] = (50 / (b as i32 + 1)).max(1);
         }

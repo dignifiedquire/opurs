@@ -434,6 +434,7 @@ fn nlsf_vq(
             diffw_q24.iter_mut().zip(in_q15).zip(cb_q8).zip(w_q9)
         {
             let diff_q15 = i32::from(in_q15) - (i32::from(cb_q8) << 7);
+            // The difference of two values from 0 to 32767 fits into 16 bits.
             *diffw_q24 = i32::from(diff_q15 as i16) * i32::from(w_q9);
         }
         *err = diffw_q24[..=lpc_order]

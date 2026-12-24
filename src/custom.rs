@@ -87,6 +87,9 @@ impl Encoder {
 
     /// Encodes an `f32` frame as [`Encoder::encode`] does.
     ///
+    /// Samples are nominally in `[-1.0, 1.0]`. The encoder keeps louder ones, but
+    /// [`Decoder::decode`] clips them.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::BadArg`] if `pcm` contains a NaN.

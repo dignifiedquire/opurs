@@ -224,7 +224,8 @@ impl DredEncoder {
                 let fill = self.input_buffer_fill;
                 self.input_buffer
                     .copy_within(2 * DRED_FRAME_SIZE..2 * DRED_FRAME_SIZE + fill, 0);
-                // 15 ms (6*2.5 ms) is the ideal offset for DRED
+                // The ideal offset is 15 ms, 6 units of 2.5 ms, because it is the look-ahead of the
+                // vocoder.
                 if self.dred_offset < 6 {
                     self.dred_offset += 8;
                 } else {

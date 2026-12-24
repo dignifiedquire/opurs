@@ -732,7 +732,8 @@ impl Encoder {
 
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
     ///
-    /// The frame size is as for [`encode`](Self::encode).
+    /// The frame size is as for [`encode`](Self::encode). Loud samples are treated as in
+    /// [`crate::Encoder::encode_float`].
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {

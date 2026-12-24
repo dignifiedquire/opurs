@@ -55,6 +55,10 @@ pub(crate) const RESAMPLER_MAX_BATCH_SIZE_IN: usize =
  * AF  -> AR2 filter followed by FIR interpolation
  */
 
+/// The delays of the input in samples, by input and output rate.
+///
+/// They make the delay of the resamplers in encoder and decoder together about the same for all
+/// rates, between 1.2 and 1.4 ms.
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
 const DELAY_MATRIX_ENC: [[u8; 3]; 6] = [
@@ -67,6 +71,10 @@ const DELAY_MATRIX_ENC: [[u8; 3]; 6] = [
     /* 96 */   [  0,  0, 44 ],
 ];
 
+/// The delays of the input in samples, by input and output rate.
+///
+/// They make the delay of the resamplers in encoder and decoder together about the same for all
+/// rates, between 1.2 and 1.4 ms.
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
 const DELAY_MATRIX_ENC: [[u8; 3]; 5] = [
@@ -78,6 +86,7 @@ const DELAY_MATRIX_ENC: [[u8; 3]; 5] = [
     /* 48 */   [ 18, 10, 12 ],
 ];
 
+/// The counterpart of [`DELAY_MATRIX_ENC`] for the decoder.
 #[rustfmt::skip]
 #[cfg(feature = "qext")]
 const DELAY_MATRIX_DEC: [[u8; 6]; 3] = [
@@ -87,6 +96,7 @@ const DELAY_MATRIX_DEC: [[u8; 6]; 3] = [
     /* 16 */   [  0,  3, 12,  7,  7,  7 ],
 ];
 
+/// The counterpart of [`DELAY_MATRIX_ENC`] for the decoder.
 #[rustfmt::skip]
 #[cfg(not(feature = "qext"))]
 const DELAY_MATRIX_DEC: [[u8; 5]; 3] = [
