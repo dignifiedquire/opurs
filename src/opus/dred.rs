@@ -142,7 +142,7 @@ pub(crate) fn stage_dred_features_for_decode(
     let dred_frame_shift = double_to_int(f64::from(dred_shift).floor());
 
     for i in 0..needed_feature_frames {
-        // Floor matches upstream; 5 ms overlap compensates for the 0.5 rounding.
+        // Floor matches upstream. The 5 ms overlap compensates for the 0.5 rounding.
         let feature_offset = init_frames - i - 2 + dred_frame_shift;
         if feature_offset >= 0 && feature_offset < 4 * dred.nb_latents {
             let start = feature_offset as usize * DRED_NUM_FEATURES;
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(dred_dec.process(&mut dred), Err(Error::Unimplemented));
     }
 
-    #[cfg(all(feature = "dred", feature = "builtin-weights"))]
+    #[cfg(feature = "builtin-weights")]
     #[test]
     fn dred_parse_empty_packet_is_invalid() {
         let dred_dec = DredDecoder::new().expect("dred decoder");
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(ret, Err(Error::InvalidPacket));
     }
 
-    #[cfg(all(feature = "dred", feature = "builtin-weights"))]
+    #[cfg(feature = "builtin-weights")]
     #[test]
     fn dred_process_keeps_a_processed_state() {
         let dred_dec = DredDecoder::new().expect("dred decoder");

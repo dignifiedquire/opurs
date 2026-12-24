@@ -5,7 +5,7 @@
 
 use crate::{enums::c_enum, error::Error};
 
-// Index is channels-1.
+/// The layout of each channel count, where the index is channels - 1.
 pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
     VorbisLayout {
         streams: 1,
