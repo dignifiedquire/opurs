@@ -77,15 +77,18 @@ pub enum Direction {
     Decode,
 }
 
-/// The state of an encoder or a decoder over the buffer of one packet.
+/// The state of an encoder or a decoder over the bytes of one packet.
 ///
-/// Symbols use the buffer from the front, and raw bits use it from the end. Each symbol narrows
+/// Symbols use the packet from the front, and raw bits use it from the end. Each symbol narrows
 /// the range to a part in proportion to its probability. Before each symbol, the range has more
 /// than 2^23 values, so the frequencies of a distribution add up to at most 2^23.
 ///
 /// An encoder drops the bytes that do not fit into the buffer and sets the error. This can happen
 /// as late as in [`Self::finish`], because the last bits wait in the state. A decoder reads zeros
 /// past the end without an error, so only [`Self::tell`] shows that a packet is too short.
+///
+/// The encoding methods write nothing on a decoder. They set the error there, at the latest in
+/// [`Self::finish`].
 ///
 /// Upstream C: celt/entcode.h:ec_ctx
 #[derive(derive_more::Debug)]
@@ -96,7 +99,7 @@ pub struct RangeCoder<'a> {
     /// The bytes to encode to. Empty in a decoder, where writing sets `error`.
     #[debug(skip)]
     buf: &'a mut [u8],
-    /// The number of bytes written or read at the end of the buffer.
+    /// The number of bytes written or read at the end of the packet.
     end_offs: usize,
     /// Raw bits that wait to be written or used, the next ones at the lowest position.
     end_window: Window,
@@ -104,7 +107,7 @@ pub struct RangeCoder<'a> {
     nend_bits: i32,
     /// The number of bits used so far plus the number of bits in `rng`.
     nbits_total: i32,
-    /// The number of bytes written or read at the front of the buffer.
+    /// The number of bytes written or read at the front of the packet.
     offs: usize,
     /// The number of values in the range.
     rng: u32,
@@ -149,9 +152,9 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Returns a decoder of the packet `buf`.
+    /// Returns a decoder of the packet `input`.
     ///
-    /// `buf` needs the exact length of the packet, because the raw bits start at its end.
+    /// `input` needs the exact length of the packet, because the raw bits start at its end.
     ///
     /// Upstream C: celt/entdec.c:ec_dec_init
     #[inline]
@@ -203,8 +206,8 @@ impl<'a> RangeCoder<'a> {
 
     /// Restores a state that [`snapshot`](Self::snapshot) of the same coder returned.
     ///
-    /// This does not restore the length of the buffer. A snapshot of another coder, a default
-    /// snapshot, or one from before the buffer got shorter leaves the coder in an invalid state.
+    /// This does not restore the length of the packet. A snapshot of another coder, a default
+    /// snapshot, or one from before the packet got shorter leaves the coder in an invalid state.
     pub fn restore(&mut self, saved: RangeCoderSnapshot) {
         self.end_offs = saved.end_offs;
         self.end_window = saved.end_window;
@@ -239,7 +242,7 @@ impl<'a> RangeCoder<'a> {
         self.rng
     }
 
-    /// Returns the number of bytes used at the front of the buffer.
+    /// Returns the number of bytes used at the front of the packet.
     ///
     /// Upstream C: celt/entcode.h:ec_range_bytes
     #[inline]
@@ -305,7 +308,7 @@ impl<'a> RangeCoder<'a> {
         (self.nbits_total << BITRES) - ((l << 3) + b)
     }
 
-    /// Reads the next byte at the front, or 0 past the end of the buffer.
+    /// Reads the next byte at the front, or 0 past the end of the input.
     ///
     /// Upstream C: celt/entdec.c:ec_read_byte
     #[inline]
@@ -319,7 +322,7 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Reads the next byte at the end, or 0 past the front of the buffer.
+    /// Reads the next byte at the end, or 0 past the front of the input.
     ///
     /// Upstream C: celt/entdec.c:ec_read_byte_from_end
     #[inline]
@@ -504,7 +507,7 @@ impl<'a> RangeCoder<'a> {
         }
     }
 
-    /// Reads `bits` raw bits from the end of the buffer.
+    /// Reads `bits` raw bits from the end of the input.
     ///
     /// `bits` is at most 25.
     ///
