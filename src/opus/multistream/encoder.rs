@@ -1032,8 +1032,7 @@ impl Encoder {
             let last = s == streams - 1;
             // Upstream does not check the result, since the budget above always leaves room.
             let len = rp.emit_framed(
-                0,
-                rp.frame_count() as i32,
+                0..rp.frame_count(),
                 &mut data[tot_size as usize..max_data_bytes as usize],
                 if last {
                     Framing::Standard
@@ -1046,7 +1045,7 @@ impl Encoder {
                     Fill::Extensions
                 },
             )?;
-            tot_size += len;
+            tot_size += len as i32;
         }
         Ok(tot_size)
     }

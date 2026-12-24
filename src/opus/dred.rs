@@ -20,7 +20,8 @@ use crate::{
     opus::{
         decoder::Decoder,
         encoder::Encoder,
-        packet::{Framing, MAX_FRAMES, Toc, parse_frames},
+        extensions::ExtensionIterator,
+        packet::{Framing, Toc, parse_frames},
     },
 };
 
@@ -164,59 +165,28 @@ impl Decoder {
     }
 }
 
+/// Finds the DRED payload of the packet `data`, and returns it with the offset of its frame in
+/// units of 2.5 ms.
+///
 /// Upstream C: src/opus_decoder.c:dred_find_payload
-fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, Error> {
-    let mut sizes = [0i16; MAX_FRAMES];
-    let mut packet_offset = 0i32;
-    let mut padding_len = 0i32;
-    let nb_frames = parse_frames(
-        data,
-        Framing::Standard,
-        None,
-        None,
-        &mut sizes,
-        None,
-        Some(&mut packet_offset),
-        Some(&mut padding_len),
-    )?;
-    if padding_len <= 0 {
-        return Ok(None);
-    }
-
-    let packet_len = if packet_offset > 0 {
-        packet_offset as usize
-    } else {
-        data.len()
-    };
-    if packet_len > data.len() || packet_len < padding_len as usize {
-        return Err(Error::InvalidPacket);
-    }
-    let padding_start = packet_len - padding_len as usize;
-    let padding = &data[padding_start..packet_len];
+fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], i32)>, Error> {
+    let layout = parse_frames(data, Framing::Standard)?;
     let frame_size = Toc(data[0]).samples_per_frame(48_000);
-    let mut iter = crate::opus::extensions::ExtensionIterator::new(padding, nb_frames);
+    let mut iter = ExtensionIterator::new(&data[layout.padding()], layout.count());
 
-    loop {
-        match iter.find(DRED_EXTENSION_ID)? {
-            None => return Ok(None),
-            Some(ext) => {
-                let payload_start = ext.data_offset;
-                let payload_end = payload_start + ext.len;
-                let payload = &padding[payload_start..payload_end];
-                if payload.len() > DRED_EXPERIMENTAL_BYTES
-                    && payload[0] == b'D'
-                    && payload[1] == DRED_EXPERIMENTAL_VERSION as u8
-                {
-                    let dred_frame_offset = ext.frame * frame_size / 120;
-                    return Ok(Some((
-                        padding_start + payload_start + DRED_EXPERIMENTAL_BYTES,
-                        payload.len() - DRED_EXPERIMENTAL_BYTES,
-                        dred_frame_offset,
-                    )));
-                }
-            }
+    while let Some(ext) = iter.find(DRED_EXTENSION_ID)? {
+        if ext.data.len() > DRED_EXPERIMENTAL_BYTES
+            && ext.data[0] == b'D'
+            && ext.data[1] == DRED_EXPERIMENTAL_VERSION as u8
+        {
+            let dred_frame_offset = ext.frame * frame_size / 120;
+            return Ok(Some((
+                &ext.data[DRED_EXPERIMENTAL_BYTES..],
+                dred_frame_offset as i32,
+            )));
         }
     }
+    Ok(None)
 }
 
 impl DredDecoder {
@@ -247,7 +217,7 @@ impl DredDecoder {
         let sampling_rate = i32::from(rate);
 
         dred.process_stage = DredStage::Empty;
-        let Some((start, payload_len, dred_frame_offset)) = dred_find_payload(packet)? else {
+        let Some((payload, dred_frame_offset)) = dred_find_payload(packet)? else {
             return Ok(DredSpan::default());
         };
 
@@ -258,8 +228,8 @@ impl DredDecoder {
             .min((2 * DRED_NUM_REDUNDANCY_FRAMES) as i32)
             .max(0) as usize;
         dred.decode_payload(
-            &packet[start..start + payload_len],
-            payload_len,
+            payload,
+            payload.len(),
             min_feature_frames,
             dred_frame_offset,
         );
