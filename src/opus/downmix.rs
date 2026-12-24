@@ -5,8 +5,10 @@
 
 use crate::{celt::float_cast::SIG_SCALE, opus::analysis::ANALYSIS_BUF_SIZE};
 
-/// At most `ANALYSIS_BUF_SIZE` samples at 24 kHz, so twice that at 48 kHz, and the same once the
-/// 16 kHz input is tripled.
+/// The scratch values [`AnalysisInput::downmix_and_resample`] needs.
+///
+/// A call produces at most `ANALYSIS_BUF_SIZE` samples at 24 kHz. Input at 48 kHz has twice as
+/// many, and so has input at 16 kHz after its samples are tripled.
 pub(crate) const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE;
 
 /// Interleaved PCM samples in one of the formats of the API.
@@ -64,13 +66,15 @@ impl AnalysisInput<'_> {
         self.samples.len() / self.channels
     }
 
-    /// Fills `y` with the mono downmix, starting at sample `offset` of each channel.
+    /// Fills `y` with the sum of the mixed channels, starting at sample `offset` of each channel.
+    ///
+    /// The sum has the scale of `i16` samples.
     pub fn downmix(&self, y: &mut [f32], offset: usize) {
         let (mixed, channels) = (self.mixed, self.channels);
         match self.samples {
             DownmixInput::Float(x) => {
                 mix(|i| x[i] * SIG_SCALE, y, offset, mixed, channels);
-                // Saturate and replace NaN to prevent downstream issues
+                // A sum above +6 dBFS or a NaN would cause problems in the analysis.
                 for sample in y.iter_mut() {
                     *sample = sample.clamp(-65536.0, 65536.0);
                     if sample.is_nan() {
@@ -95,11 +99,11 @@ impl AnalysisInput<'_> {
         }
     }
 
-    /// Fills `y` with the mono downmix at 24 kHz, and returns the energy above 12 kHz of 48 kHz
-    /// input.
+    /// Fills `y` with the mono downmix at 24 kHz, and returns the energy above 12 kHz.
     ///
-    /// `offset` counts samples at 24 kHz. `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`]
-    /// values, and its contents on entry do not matter.
+    /// The energy is 0 for input below 48 kHz. `offset` counts samples at 24 kHz, and `s` is the
+    /// state of the resampler. `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its
+    /// contents on entry do not matter.
     ///
     /// Upstream C: src/analysis.c:downmix_and_resample
     pub fn downmix_and_resample(
@@ -143,8 +147,9 @@ impl AnalysisInput<'_> {
         } else if fs == 24000 {
             y.copy_from_slice(tmp);
         } else if fs == 16000 {
-            // C copies each sample three times into a second buffer. This triples them in place, from
-            // the end, so every sample is read before it is overwritten.
+            // The repeats alias between 8 and 12 kHz, so the result is only good enough for the
+            // analysis. C copies each sample three times into a second buffer. This triples them in
+            // place, from the end, so every sample is read before it is overwritten.
             let n = subframe;
             for j in (0..n).rev() {
                 let v = buf[j];
@@ -182,6 +187,10 @@ fn mix(
     }
 }
 
+/// Halves the sample rate of `in_0` into `out`, and returns the energy of the upper half band.
+///
+/// The energy is measured at a gain of 2. `s` is the state of the three all-pass filters.
+///
 /// Upstream C: src/analysis.c:silk_resampler_down2_hp
 fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32]) -> f32 {
     let len2 = in_0.len() / 2;

@@ -30,10 +30,13 @@ impl Decoder {
     /// Channel `i` of `layout` must map to decoded channel `i`, as the layout of
     /// [`Encoder::layout`](crate::projection::Encoder::layout) does.
     ///
+    /// The decoder does not apply the gain of `matrix`. [`Decoder::set_gain`] takes the value of
+    /// [`DemixingMatrix::gain`].
+    ///
     /// # Errors
     ///
-    /// Returns [`Error::BadArg`] if the mapping of `layout` is not `0..channels`, or `matrix`
-    /// does not hold a coefficient per channel and decoded channel.
+    /// Returns [`Error::BadArg`] if the mapping of `layout` is not `0..channels`, or `matrix` does
+    /// not hold a coefficient per channel and decoded channel.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_create
     pub fn new(
@@ -54,7 +57,7 @@ impl Decoder {
         let demixing_matrix =
             MappingMatrix::from_bytes_le(channels, input_channels, 0, matrix.as_bytes())?;
 
-        // Decode to "input streams" channels first, then project to output channels.
+        // The matrix reads every decoded channel, and `layout` may map only some of them.
         let decoder = multistream::Decoder::new(sample_rate, &layout.decoded_channel_layout())?;
 
         Ok(Self {
@@ -77,7 +80,7 @@ impl Decoder {
         let (data, part) = input.into_parts();
         let output = &mut pcm[..frame_size * output_channels];
         let matrix = &self.demixing_matrix;
-        // Match upstream short-decode behavior: decode native streams with soft clipping enabled.
+        // Upstream soft-clips the decoded channels before it demixes them.
         self.decoder.decode_streams_native(
             data,
             frame_size,
@@ -85,6 +88,7 @@ impl Decoder {
             Clip::Soft,
             |input_row, src, src_stride, frame_size| {
                 let output = &mut output[..frame_size * output_channels];
+                // Each decoded channel adds to the output, and channel 0 comes first.
                 if input_row == 0 {
                     output.fill(0);
                 }
@@ -238,7 +242,7 @@ impl Decoder {
         self.decoder.complexity()
     }
 
-    /// Returns the bandwidth of the last packet, or `None` before the first packet.
+    /// Returns the bandwidth of the first stream's last packet, or `None` before the first packet.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]

@@ -7,6 +7,8 @@ use crate::{enums::c_enum, error::Error};
 
 /// The layout of each channel count, where the index is channels - 1.
 ///
+/// The entries are mono, stereo, left/center/right, quadraphonic, 5.0, 5.1, 6.1 and 7.1.
+///
 /// Upstream C: src/opus_multistream_encoder.c:vorbis_mappings
 pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
     VorbisLayout {
@@ -58,6 +60,10 @@ c_enum! {
         /// A single stream carries mono or stereo audio.
         Rtp = 0,
         /// Up to eight channels follow the Vorbis channel order.
+        ///
+        /// 5.1 surround is front left, center, front right, rear left, rear right and LFE. 7.1
+        /// surround is front left, center, front right, side left, side right, rear left, rear
+        /// right and LFE.
         Vorbis = 1,
         /// Each Ambisonics channel has a stream of its own.
         Ambisonics = 2,
@@ -70,8 +76,11 @@ c_enum! {
 
 /// A mapping of channels to the streams of a multistream packet.
 ///
-/// The streams decode to `streams + coupled_streams` channels: the left and right channels of
-/// each coupled stream, then one channel per mono stream.
+/// The streams decode to `streams + coupled_streams` channels: the left and right channels of each
+/// coupled stream, then one channel per mono stream.
+///
+/// A packet does not describe its layout, so a decoder needs it from elsewhere, such as the header
+/// of a file. With a single stream, the packets are ordinary Opus packets.
 ///
 /// Upstream C: src/opus_private.h:ChannelLayout
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,8 +93,9 @@ pub struct Layout {
 impl Layout {
     /// Creates a layout with one channel per entry of `mapping`.
     ///
-    /// Each entry is the decoded channel the channel carries, or 255 for a silent channel.
-    /// The first `coupled_streams` streams are stereo.
+    /// Each entry is the decoded channel the channel carries, or 255 for a silent channel. The
+    /// first `coupled_streams` streams are stereo. A decoder can reorder the entries to produce its
+    /// channels in another order.
     ///
     /// # Errors
     ///
@@ -151,6 +161,8 @@ impl Layout {
         }
     }
 
+    /// Returns whether every entry of the mapping is a decoded channel or 255.
+    ///
     /// Upstream C: src/opus_multistream.c:validate_layout
     fn validate_layout(&self) -> bool {
         let max_channel = self.streams() + self.coupled_streams();
@@ -213,7 +225,7 @@ impl Layout {
 ///
 /// # Errors
 ///
-/// [`Error::BadArg`] if `len` is 0 or not a multiple of `channels`.
+/// Returns [`Error::BadArg`] if `len` is 0 or not a multiple of `channels`.
 pub(crate) fn frame_size(len: usize, channels: usize) -> Result<usize, Error> {
     if len == 0 || channels == 0 || !len.is_multiple_of(channels) {
         return Err(Error::BadArg);
@@ -221,10 +233,9 @@ pub(crate) fn frame_size(len: usize, channels: usize) -> Result<usize, Error> {
     Ok(len / channels)
 }
 
-/// Returns the Ambisonics order of `channels` channels plus one, and whether two of them are
-/// non-diegetic.
+/// Returns the Ambisonics order plus one, and whether two of the channels are non-diegetic.
 ///
-/// `channels` has to be `(1 + n)^2 + 2 * j` with `n` up to 14 and `j` 0 or 1.
+/// The result is `None` unless `channels` is `(1 + n)^2 + 2 * j` with `n` up to 14 and `j` 0 or 1.
 ///
 /// Upstream C: src/opus_projection_encoder.c:get_order_plus_one_from_channels
 /// Upstream C: src/opus_multistream_encoder.c:validate_ambisonics
@@ -241,11 +252,14 @@ pub(crate) fn ambisonics_order(channels: u8) -> Option<(u8, bool)> {
     }
 }
 
+/// A [`Layout`] of up to eight channels.
+///
 /// Upstream C: src/opus_multistream_encoder.c:VorbisLayout
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct VorbisLayout {
     streams: u8,
     coupled_streams: u8,
+    /// The entries past the last channel are unused.
     mapping: [u8; 8],
 }
 
@@ -276,6 +290,7 @@ pub(crate) fn surround_layout(channels: u8, family: MappingFamily) -> Result<Lay
                 ambisonics_order(channels).ok_or(Error::BadArg)?;
             let coupled_streams = u8::from(has_nondiegetic);
             let streams = order_plus_one * order_plus_one + coupled_streams;
+            // The non-diegetic pair is last in the input, and stream 0 codes it in stereo.
             let coupled_channels = 2 * coupled_streams;
             let mapping: Vec<u8> = (0..streams - coupled_streams)
                 .map(|stream| coupled_channels + stream)

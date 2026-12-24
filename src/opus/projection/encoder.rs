@@ -36,6 +36,8 @@ pub struct Encoder {
     encoder: multistream::Encoder,
 }
 
+/// Returns the stream count, the coupled stream count and the Ambisonics order plus one.
+///
 /// Upstream C: src/opus_projection_encoder.c:get_streams_from_channels
 fn streams_for_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, u8), Error> {
     if family != MappingFamily::AmbisonicsProjection {
@@ -134,7 +136,12 @@ impl Encoder {
     /// Encodes a frame of interleaved `i16` samples into `data`, and returns the bytes written.
     ///
     /// The frame size is `pcm.len()` divided by the channel count, and must be a valid Opus frame
-    /// size at the encoder's sample rate.
+    /// size at the encoder's sample rate. The encoder fits the packet to `data`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `pcm` holds no valid frame, and [`Error::BufferTooSmall`] if
+    /// `data` has less than about two bytes per stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encode
     pub fn encode(&mut self, pcm: &[i16], data: &mut [u8]) -> Result<usize, Error> {
@@ -224,7 +231,7 @@ impl Encoder {
         self.encoder.set_max_bandwidth(bandwidth);
     }
 
-    /// Sets the signal type hint of every stream, or lets each detect it with `None`.
+    /// Sets the signal type hint of every stream, or lets each detect it with `None` (default).
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_signal(&mut self, signal: Option<Signal>) {
@@ -270,7 +277,7 @@ impl Encoder {
         self.encoder.set_lsb_depth(depth);
     }
 
-    /// Sets the duration of each coded frame, or follows the input with `None`.
+    /// Sets the duration of each coded frame, or follows the input with `None` (default).
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
@@ -301,7 +308,7 @@ impl Encoder {
         self.encoder.set_qext(qext);
     }
 
-    /// Resets every stream encoder and the analysis state.
+    /// Resets every stream, as [`crate::Encoder::reset`] does.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     pub fn reset(&mut self) {
@@ -332,6 +339,8 @@ impl Encoder {
     }
 
     /// Returns the sum of the streams' bitrates, in bits per second.
+    ///
+    /// A new [`Encoder::set_bitrate`] shows only after the next encode.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_encoder_ctl
     #[must_use]
