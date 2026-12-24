@@ -223,11 +223,11 @@ pub struct Encoder {
     #[cfg(feature = "dred")]
     pub(crate) dred_duration: usize,
     #[cfg(feature = "dred")]
-    pub(crate) dred_q0: i32,
+    pub(crate) dred_q0: usize,
     #[cfg(feature = "dred")]
-    pub(crate) dred_d_q: i32,
+    pub(crate) dred_d_q: usize,
     #[cfg(feature = "dred")]
-    pub(crate) dred_qmax: i32,
+    pub(crate) dred_qmax: usize,
     #[cfg(feature = "dred")]
     pub(crate) dred_target_chunks: usize,
     /// Activity memory for DRED encoder (2.5ms resolution).
@@ -422,7 +422,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
         let frame_size = frame_size_select(
             self.application,
             analysis_frame_size,
@@ -459,7 +459,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
         let Ok(frame_size) = frame_size_select(
             self.application,
             analysis_frame_size,
@@ -490,7 +490,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
         let frame_size = frame_size_select(
             self.application,
             analysis_frame_size,

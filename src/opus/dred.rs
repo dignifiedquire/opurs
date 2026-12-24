@@ -34,9 +34,9 @@ const DRED_BITS_TABLE: [f32; 16] = [
 ///
 /// Upstream C: src/opus_encoder.c:estimate_dred_bitrate
 fn estimate_dred_bitrate(
-    q0: i32,
-    dq: i32,
-    qmax: i32,
+    q0: usize,
+    dq: usize,
+    qmax: usize,
     duration: usize,
     target_bits: u32,
 ) -> (u32, usize) {
@@ -48,12 +48,12 @@ fn estimate_dred_bitrate(
     // Signaling DRED costs 3 bytes.
     let mut bits: f32 = 8.0 * (3 + DRED_EXPERIMENTAL_BYTES) as f32;
     // Approximation for the size of the IS.
-    bits += 50.0 + DRED_BITS_TABLE[q0 as usize];
+    bits += 50.0 + DRED_BITS_TABLE[q0];
     let dred_chunks = ((duration + 5) / 4).min(DRED_NUM_REDUNDANCY_FRAMES / 2);
     let mut target_chunks = 0;
     for i in 0..dred_chunks {
-        let q = compute_quantizer(q0, dq, qmax, i as i32);
-        bits += DRED_BITS_TABLE[q as usize];
+        let q = compute_quantizer(q0, dq, qmax, i);
+        bits += DRED_BITS_TABLE[q];
         if (bits as u32) < target_bits {
             target_chunks = i + 1;
         }
@@ -87,7 +87,9 @@ impl Encoder {
         dred_frac = dred_frac
             / (dred_frac + (1.0 - dred_frac) * (frame_size as f32 * 50.0) / self.fs as f32);
         // Approximate fit based on a few experiments.
-        let q0 = 15.min(4.max(51 - 3 * ilog(1.max(bitrate_bps - bitrate_offset) as u32)));
+        let q0 = usize::try_from(51 - 3 * ilog(1.max(bitrate_bps - bitrate_offset) as u32))
+            .unwrap_or(0)
+            .clamp(4, 15);
         let dq = if bitrate_bps - bitrate_offset > 36000 {
             3
         } else {

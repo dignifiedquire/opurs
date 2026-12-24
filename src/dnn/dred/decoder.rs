@@ -68,8 +68,8 @@ impl Dred {
         const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
 
         let mut ec = RangeCoder::new_decoder(&bytes[..num_bytes]);
-        let q0 = ec.decode_uint(16) as i32;
-        let dq = ec.decode_uint(8) as i32;
+        let q0 = ec.decode_uint(16) as usize;
+        let dq = ec.decode_uint(8) as usize;
         let extra_offset = if ec.decode_uint(2) != 0 {
             32 * ec.decode_uint(256) as i32
         } else {
@@ -78,13 +78,13 @@ impl Dred {
         self.dred_offset = 16 - ec.decode_uint(32) as i32 - extra_offset + dred_frame_offset;
 
         // Half of the probability goes to a `qmax` of 15, and the rest evenly to `q0 + 1..15`.
-        let mut qmax = 15i32;
+        let mut qmax = 15;
         if q0 < 14 && dq > 0 {
             let nvals = (15 - (q0 + 1)) as u32;
             let ft = 2 * nvals;
             let s = ec.decode(ft);
             if s >= nvals {
-                qmax = q0 + (s as i32 - nvals as i32) + 1;
+                qmax = q0 + (s - nvals) as usize + 1;
                 ec.update_decoder(s, s + 1, ft);
             } else {
                 ec.update_decoder(0, nvals, ft);
@@ -92,7 +92,7 @@ impl Dred {
         }
 
         // Decode initial state
-        let state_qoffset = q0 as usize * DRED_STATE_DIM;
+        let state_qoffset = q0 * DRED_STATE_DIM;
         decode_latents(
             &mut ec,
             &mut self.state,
@@ -110,8 +110,8 @@ impl Dred {
             if 8 * num_bytes as i32 - ec.tell() <= 7 {
                 break;
             }
-            let q_level = compute_quantizer(q0, dq, qmax, (i / 2) as i32);
-            let offset = q_level as usize * DRED_LATENT_DIM;
+            let q_level = compute_quantizer(q0, dq, qmax, i / 2);
+            let offset = q_level * DRED_LATENT_DIM;
             let latent_offset = (i / 2) * (DRED_LATENT_DIM + 1);
             decode_latents(
                 &mut ec,

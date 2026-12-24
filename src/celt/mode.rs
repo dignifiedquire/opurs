@@ -41,11 +41,11 @@ pub struct CustomMode {
     #[debug(skip)]
     pub(crate) ebands: &'static [i16],
     /// Base-2 logarithm of `nb_short_mdcts`.
-    pub(crate) max_lm: i32,
+    pub(crate) max_lm: usize,
     /// Short blocks in the longest frame.
     pub(crate) nb_short_mdcts: i32,
     /// Samples of a short block, 2.5 ms.
-    pub short_mdct_size: i32,
+    pub short_mdct_size: usize,
     pub(crate) nb_alloc_vectors: i32,
     /// Allocations from the lowest rate to the highest, in 1/32 bit for each bin of a band.
     #[debug(skip)]
@@ -98,7 +98,9 @@ impl CustomMode {
     pub fn find(fs: i32, frame_size: i32) -> Result<&'static Self, Error> {
         for mode in STATIC_MODE_LIST {
             for j in 0..4 {
-                if fs == mode.fs && frame_size << j == mode.short_mdct_size * mode.nb_short_mdcts {
+                if fs == mode.fs
+                    && frame_size << j == mode.short_mdct_size as i32 * mode.nb_short_mdcts
+                {
                     return Ok(mode);
                 }
             }
@@ -142,11 +144,11 @@ impl CustomMode {
     #[must_use]
     pub(crate) fn qext_mode(&self) -> Self {
         let mut qext = *self;
-        if self.short_mdct_size * 48000 == 120 * self.fs {
+        if self.short_mdct_size as i32 * 48000 == 120 * self.fs {
             qext.ebands = &QEXT_EBANDS_240;
             qext.log_n = &QEXT_LOGN_240;
         } else {
-            debug_assert_eq!(self.short_mdct_size * 48000, 90 * self.fs);
+            debug_assert_eq!(self.short_mdct_size as i32 * 48000, 90 * self.fs);
             qext.ebands = &QEXT_EBANDS_180;
             qext.log_n = &QEXT_LOGN_180;
         }

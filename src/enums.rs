@@ -135,12 +135,16 @@ impl Channels {
     ///
     /// [`Error::BadArg`] if `len` is not a multiple of the channel count, or the frame size does
     /// not fit `i32`.
-    pub(crate) fn frame_size(self, len: usize) -> Result<i32, Error> {
+    pub(crate) fn frame_size(self, len: usize) -> Result<usize, Error> {
         let channels = self as usize;
         if !len.is_multiple_of(channels) {
             return Err(Error::BadArg);
         }
-        i32::try_from(len / channels).map_err(|_| Error::BadArg)
+        let frame_size = len / channels;
+        if i32::try_from(frame_size).is_err() {
+            return Err(Error::BadArg);
+        }
+        Ok(frame_size)
     }
 }
 
