@@ -7,10 +7,9 @@
 //!
 //! Upstream C: `src/extensions.c`
 
-use crate::{
-    error::Error,
-    opus::{packet::MAX_FRAMES, repacketizer::Fill},
-};
+#[cfg(feature = "internals")]
+use crate::opus::repacketizer::Fill;
+use crate::{error::Error, opus::packet::MAX_FRAMES};
 
 /// Extension ID 2: "Repeat These Extensions" indicator.
 ///
@@ -21,6 +20,9 @@ const EXTENSION_ID_REPEAT: u8 = 2;
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
 const EXTENSION_ID_MIN: u8 = 3;
+
+/// The most frames the encoder joins in a packet, six of 20 ms.
+const MAX_ENCODED_FRAMES: usize = 6;
 
 /// Extension data associated with a specific frame in an Opus packet.
 ///
@@ -161,6 +163,11 @@ pub fn parse_extensions_by_frame(
 ///
 /// Returns the number of bytes written.
 ///
+/// # Errors
+///
+/// Returns [`Error::BadArg`] if `nb_frames` is zero or above 48, or if an extension is invalid, and
+/// [`Error::BufferTooSmall`] if the extensions do not fit in `output`.
+///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
 #[cfg(feature = "internals")]
 pub fn generate_extensions(
@@ -169,8 +176,15 @@ pub fn generate_extensions(
     nb_frames: usize,
     fill: Fill,
 ) -> Result<usize, Error> {
-    let len = output.len();
-    write_extensions(Some(output), len, extensions, nb_frames, fill)
+    let len = write_extensions(output, extensions, [], nb_frames)?;
+    if fill == Fill::Extensions {
+        return Ok(len);
+    }
+    // Zeros at the end would need a length for a last long extension, and it may not fit.
+    let padding = output.len() - len;
+    output.copy_within(..len, padding);
+    output[..padding].fill(0x01);
+    Ok(output.len())
 }
 
 /// Whether an extension of 32 or more codes the length of its payload.
@@ -184,64 +198,42 @@ enum PayloadLength {
 #[derive(derive_more::Debug)]
 struct ExtensionWriter<'a> {
     #[debug(skip)]
-    out: Option<&'a mut [u8]>,
-    len: usize,
+    out: &'a mut [u8],
     pos: usize,
 }
 
-impl<'a> ExtensionWriter<'a> {
-    /// Construct a writer of at most `len` bytes over an optional output buffer.
-    ///
-    /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-    fn new(out: Option<&'a mut [u8]>, len: usize) -> Self {
-        Self { out, len, pos: 0 }
-    }
-
-    /// Return the number of bytes emitted so far.
-    ///
-    /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-    fn pos(&self) -> usize {
-        self.pos
-    }
-
+impl ExtensionWriter<'_> {
     /// Write a single byte and advance the output cursor.
     ///
-    /// Upstream C: src/extensions.c:opus_packet_extensions_generate
+    /// Upstream C: src/extensions.c:write_extension
     fn put(&mut self, byte: u8) -> Result<(), Error> {
-        if self.pos >= self.len {
-            return Err(Error::BufferTooSmall);
-        }
-        if let Some(buf) = self.out.as_deref_mut() {
-            buf[self.pos] = byte;
-        }
+        *self.out.get_mut(self.pos).ok_or(Error::BufferTooSmall)? = byte;
         self.pos += 1;
         Ok(())
     }
 
     /// Write a byte slice and advance the output cursor.
     ///
-    /// Upstream C: src/extensions.c:opus_packet_extensions_generate
+    /// Upstream C: src/extensions.c:write_extension_payload
     fn put_slice(&mut self, data: &[u8]) -> Result<(), Error> {
-        if self.len.saturating_sub(self.pos) < data.len() {
-            return Err(Error::BufferTooSmall);
-        }
-        if let Some(buf) = self.out.as_deref_mut() {
-            buf[self.pos..self.pos + data.len()].copy_from_slice(data);
-        }
+        self.out
+            .get_mut(self.pos..self.pos + data.len())
+            .ok_or(Error::BufferTooSmall)?
+            .copy_from_slice(data);
         self.pos += data.len();
         Ok(())
     }
 
     /// Emit only the payload bytes for one extension.
     ///
-    /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-    fn put_payload<D: AsRef<[u8]>>(
+    /// Upstream C: src/extensions.c:write_extension_payload
+    fn put_payload(
         &mut self,
-        ext: &ExtensionData<D>,
+        ext: ExtensionData<&[u8]>,
         length: PayloadLength,
     ) -> Result<(), Error> {
         debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
-        let data = ext.data.as_ref();
+        let data = ext.data;
         if ext.id < 32 {
             if data.len() > 1 {
                 return Err(Error::BadArg);
@@ -263,15 +255,15 @@ impl<'a> ExtensionWriter<'a> {
 
     /// Emit one extension header and payload.
     ///
-    /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-    fn put_extension<D: AsRef<[u8]>>(
+    /// Upstream C: src/extensions.c:write_extension
+    fn put_extension(
         &mut self,
-        ext: &ExtensionData<D>,
+        ext: ExtensionData<&[u8]>,
         length: PayloadLength,
     ) -> Result<(), Error> {
         debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
         let l = if ext.id < 32 {
-            !ext.data.as_ref().is_empty()
+            !ext.data.is_empty()
         } else {
             length == PayloadLength::Coded
         };
@@ -280,168 +272,253 @@ impl<'a> ExtensionWriter<'a> {
     }
 }
 
-/// Writes `extensions` to `out` in at most `len` bytes, and returns their size.
+/// The extensions of a queued packet for a range of frames of a new packet.
 ///
-/// Without `out`, it only computes the size, and leaves out the padding of [`Fill::Length`].
+/// Upstream C: src/opus_private.h:opus_ext_iterator_range
+#[derive(Debug)]
+pub(crate) struct ExtensionRange<'a> {
+    /// The extensions of the queued packet up to the end of the range.
+    pub(crate) iter: ExtensionIterator<'a>,
+    /// The first frame of the range in the queued packet.
+    pub(crate) begin: usize,
+    /// The first frame of the range in the new packet.
+    pub(crate) output: usize,
+}
+
+/// The unread extensions of a single frame of a new packet.
 ///
-/// Upstream C: `src/extensions.c:opus_packet_extensions_generate`.
-pub(crate) fn write_extensions<D: AsRef<[u8]>>(
-    out: Option<&mut [u8]>,
-    len: usize,
-    extensions: &[ExtensionData<D>],
+/// Upstream C: src/extensions.c:OpusExtensionCursor
+#[derive(Clone, Debug)]
+struct ExtensionCursor<'a, D> {
+    frame: usize,
+    /// The next extension of the frame.
+    next: Option<ExtensionData<&'a [u8]>>,
+    /// The rest of the caller's extensions for all frames.
+    extensions: &'a [ExtensionData<D>],
+    /// The first extension of the queued packet, unless `next` has reached it.
+    first: Option<ExtensionData<&'a [u8]>>,
+    /// The queued packet after `first`, up to the end of the frame's extensions.
+    iter: Option<ExtensionIterator<'a>>,
+    /// The number of the frame's extensions left in `iter`.
+    iter_len: usize,
+}
+
+impl<'a, D: AsRef<[u8]>> ExtensionCursor<'a, D> {
+    const EMPTY: Self = Self {
+        frame: 0,
+        next: None,
+        extensions: &[],
+        first: None,
+        iter: None,
+        iter_len: 0,
+    };
+
+    /// Adds an extension of the frame in a queued packet, where `iter` has just returned `ext`.
+    fn append(&mut self, ext: ExtensionData<&'a [u8]>, iter: &ExtensionIterator<'a>) {
+        if self.iter.is_some() {
+            self.iter_len += 1;
+            return;
+        }
+        let mut iter = iter.clone();
+        iter.set_frame_max(ext.frame + 1);
+        self.iter = Some(iter);
+        if self.next.is_none() {
+            self.next = Some(ext);
+        } else {
+            self.first = Some(ext);
+        }
+    }
+
+    /// Moves to the frame's next extension, and returns the one before it.
+    ///
+    /// Upstream C: src/extensions.c:opus_ext_cursor_advance
+    fn advance(&mut self) -> Option<ExtensionData<&'a [u8]>> {
+        let current = self.next.take();
+        if let Some(index) = self
+            .extensions
+            .iter()
+            .position(|ext| ext.frame == self.frame)
+        {
+            let ext = &self.extensions[index];
+            self.extensions = &self.extensions[index + 1..];
+            self.next = Some(ExtensionData {
+                id: ext.id,
+                frame: ext.frame,
+                data: ext.data.as_ref(),
+            });
+        } else if let Some(first) = self.first.take() {
+            self.next = Some(first);
+        } else if let Some(iter) = self.iter.as_mut().filter(|_| self.iter_len > 0) {
+            // The end of the padding can be far behind the last extension of the frame.
+            self.iter_len -= 1;
+            // The packet was read to its end once already, so this does not fail.
+            while let Ok(Some(ext)) = iter.next() {
+                if ext.frame + 1 == iter.frame_max {
+                    self.next = Some(ext);
+                    break;
+                }
+            }
+        }
+        current
+    }
+}
+
+/// Returns whether a repeat of `ext` can code `later`.
+///
+/// Upstream C: src/extensions.c:opus_packet_extensions_generate_from_iterators
+fn can_repeat(ext: ExtensionData<&[u8]>, later: ExtensionData<&[u8]>) -> bool {
+    ext.id == later.id && (ext.id >= 32 || ext.data.len() == later.data.len())
+}
+
+/// Writes `extensions` and those of `ranges` to `out` for a packet of `nb_frames` frames, and
+/// returns their size.
+///
+/// The ranges are in the order of their frames in the new packet and do not overlap there. The
+/// extensions are all read before the first byte is written.
+///
+/// Upstream C: src/extensions.c:opus_packet_extensions_generate_from_iterators
+pub(crate) fn write_extensions<'a, D: AsRef<[u8]> + Clone>(
+    out: &mut [u8],
+    extensions: &'a [ExtensionData<D>],
+    ranges: impl IntoIterator<Item = ExtensionRange<'a>>,
     nb_frames: usize,
-    fill: Fill,
 ) -> Result<usize, Error> {
-    if nb_frames > MAX_FRAMES {
+    if !(1..=MAX_FRAMES).contains(&nb_frames) {
+        return Err(Error::BadArg);
+    }
+    if nb_frames <= MAX_ENCODED_FRAMES {
+        write_frames::<_, MAX_ENCODED_FRAMES>(out, extensions, ranges, nb_frames)
+    } else {
+        write_frames::<_, MAX_FRAMES>(out, extensions, ranges, nb_frames)
+    }
+}
+
+/// Implements [`write_extensions`] for packets of at most `N` frames.
+///
+/// The stack holds two cursors of about 200 bytes for each of the `N` frames.
+///
+/// Upstream C: src/extensions.c:opus_packet_extensions_generate_from_iterators
+#[inline(never)] // Keeps the cursors off the stack of packets without extensions.
+fn write_frames<'a, D: AsRef<[u8]> + Clone, const N: usize>(
+    out: &mut [u8],
+    extensions: &'a [ExtensionData<D>],
+    ranges: impl IntoIterator<Item = ExtensionRange<'a>>,
+    nb_frames: usize,
+) -> Result<usize, Error> {
+    if extensions
+        .iter()
+        .any(|ext| ext.frame >= nb_frames || !(EXTENSION_ID_MIN..=127).contains(&ext.id))
+    {
         return Err(Error::BadArg);
     }
 
-    let nb_extensions = extensions.len();
-    let mut writer = ExtensionWriter::new(out, len);
-
-    let mut frame_min_idx = [0; MAX_FRAMES];
-    let mut frame_max_idx = [0; MAX_FRAMES];
-    let mut frame_repeat_idx = [0; MAX_FRAMES];
-
-    // The index range of each frame keeps the loops short if the extensions are in frame order.
-    frame_min_idx[..nb_frames].fill(nb_extensions);
-    for (idx, ext) in extensions.iter().enumerate() {
-        let frame = ext.frame;
-        if frame >= nb_frames {
-            return Err(Error::BadArg);
-        }
-        if !(EXTENSION_ID_MIN..=127).contains(&ext.id) {
-            return Err(Error::BadArg);
-        }
-        frame_min_idx[frame] = frame_min_idx[frame].min(idx);
-        frame_max_idx[frame] = frame_max_idx[frame].max(idx + 1);
+    // `array::from_fn` and `clone` would take the stack of a third array.
+    let mut cursors = [ExtensionCursor::EMPTY; N];
+    for (frame, cursor) in cursors[..nb_frames].iter_mut().enumerate() {
+        cursor.frame = frame;
+        cursor.extensions = extensions;
+        cursor.advance();
     }
-    frame_repeat_idx[..nb_frames].copy_from_slice(&frame_min_idx[..nb_frames]);
+    let mut nb_extensions = extensions.len();
+    let mut prev_end = 0;
+    for ExtensionRange {
+        mut iter,
+        begin,
+        output,
+    } in ranges
+    {
+        if output < prev_end || begin >= iter.frame_max {
+            return Err(Error::BadArg);
+        }
+        prev_end = output + iter.frame_max - begin;
+        if prev_end > nb_frames {
+            return Err(Error::BadArg);
+        }
+        while let Some(ext) = iter.next()? {
+            if ext.frame < begin {
+                continue;
+            }
+            nb_extensions += 1;
+            cursors[output + ext.frame - begin].append(ext, &iter);
+        }
+    }
+    let mut ahead = [ExtensionCursor::EMPTY; N];
+    ahead.clone_from(&cursors);
 
+    let mut writer = ExtensionWriter { out, pos: 0 };
     let mut curr_frame = 0;
     let mut written = 0;
-
     for f in 0..nb_frames {
+        // Count the extensions that repeat in every later frame.
+        //
+        // A repeat can enlarge the output only if a payload of 255 bytes or more is then no longer
+        // the last one, and so needs a length. This is not checked.
         let mut repeat_count = 0;
-        let mut last_long_idx = None;
-
-        if f + 1 < nb_frames {
-            let mut i = frame_min_idx[f];
-            while i < frame_max_idx[f] {
-                let ext_i = &extensions[i];
-                if ext_i.frame == f {
-                    let mut g = f + 1;
-                    while g < nb_frames {
-                        if frame_repeat_idx[g] >= frame_max_idx[g] {
-                            break;
-                        }
-                        let candidate = &extensions[frame_repeat_idx[g]];
-                        debug_assert_eq!(candidate.frame, g);
-                        if candidate.id != ext_i.id {
-                            break;
-                        }
-                        if candidate.id < 32
-                            && candidate.data.as_ref().len() != ext_i.data.as_ref().len()
-                        {
-                            break;
-                        }
-                        g += 1;
-                    }
-                    if g < nb_frames {
-                        break;
-                    }
-                    // The last long extension needs no length if nothing follows it.
-                    if ext_i.id >= 32 {
-                        last_long_idx = Some(frame_repeat_idx[nb_frames - 1]);
-                    }
-
-                    // A repeat can enlarge the output only if a payload of 255 bytes or more is
-                    // then no longer the last one, and so needs a length. This is not checked.
-                    for g in f + 1..nb_frames {
-                        let mut j = frame_repeat_idx[g] + 1;
-                        while j < frame_max_idx[g] && extensions[j].frame != g {
-                            j += 1;
-                        }
-                        frame_repeat_idx[g] = j;
-                    }
-
-                    repeat_count += 1;
-                    frame_repeat_idx[f] = i;
-                }
-                i += 1;
+        // The last long extension needs no length if nothing follows it.
+        let mut last_long = None;
+        while f + 1 < nb_frames
+            && let Some(ext) = ahead[f].next
+            && ahead[f + 1..nb_frames]
+                .iter()
+                .all(|later| later.next.is_some_and(|later| can_repeat(ext, later)))
+        {
+            if ext.id >= 32 {
+                last_long = Some(repeat_count);
             }
+            for cursor in &mut ahead[f..nb_frames] {
+                cursor.advance();
+            }
+            repeat_count += 1;
         }
 
-        let mut i = frame_min_idx[f];
-        while i < frame_max_idx[f] {
-            if extensions[i].frame == f {
-                if f != curr_frame {
-                    let diff = f - curr_frame;
-                    if diff == 1 {
-                        writer.put(0x02)?;
-                    } else {
-                        writer.put(0x03)?;
-                        writer.put(diff as u8)?;
-                    }
-                    curr_frame = f;
-                }
-
-                let ext = &extensions[i];
-                let length = if written == nb_extensions - 1 {
-                    PayloadLength::Implied
+        let mut frame_written = 0;
+        while let Some(ext) = cursors[f].advance() {
+            if f != curr_frame {
+                let diff = f - curr_frame;
+                if diff == 1 {
+                    writer.put(0x02)?;
                 } else {
-                    PayloadLength::Coded
-                };
-                writer.put_extension(ext, length)?;
-                written += 1;
+                    writer.put(0x03)?;
+                    writer.put(diff as u8)?;
+                }
+                curr_frame = f;
+            }
 
-                if repeat_count > 0 && frame_repeat_idx[f] == i {
-                    let nb_repeated = repeat_count * (nb_frames - (f + 1));
-                    let last = written + nb_repeated == nb_extensions
-                        || (last_long_idx.is_none() && i + 1 >= frame_max_idx[f]);
-                    writer.put(0x04 + u8::from(!last))?;
+            let length = if written + 1 == nb_extensions {
+                PayloadLength::Implied
+            } else {
+                PayloadLength::Coded
+            };
+            writer.put_extension(ext, length)?;
+            written += 1;
+            frame_written += 1;
 
-                    for g in f + 1..nb_frames {
-                        let mut j = frame_min_idx[g];
-                        while j < frame_repeat_idx[g] {
-                            if extensions[j].frame == g {
-                                let ext = &extensions[j];
-                                let length = if last && last_long_idx == Some(j) {
-                                    PayloadLength::Implied
-                                } else {
-                                    PayloadLength::Coded
-                                };
-                                writer.put_payload(ext, length)?;
-                                written += 1;
-                            }
-                            j += 1;
-                        }
-                        frame_min_idx[g] = j;
-                    }
-                    if last {
-                        curr_frame += 1;
+            if frame_written == repeat_count {
+                let nb_repeated = repeat_count * (nb_frames - (f + 1));
+                let last = written + nb_repeated == nb_extensions
+                    || (last_long.is_none() && cursors[f].next.is_none());
+                writer.put(0x04 + u8::from(!last))?;
+
+                for (g, cursor) in cursors[..nb_frames].iter_mut().enumerate().skip(f + 1) {
+                    for index in 0..repeat_count {
+                        let Some(ext) = cursor.advance() else { break };
+                        let length = if last && g + 1 == nb_frames && last_long == Some(index) {
+                            PayloadLength::Implied
+                        } else {
+                            PayloadLength::Coded
+                        };
+                        writer.put_payload(ext, length)?;
+                        written += 1;
                     }
                 }
+                if last {
+                    curr_frame += 1;
+                }
             }
-            i += 1;
         }
     }
-
     debug_assert_eq!(written, nb_extensions);
-    if fill == Fill::Length
-        && let Some(buf) = writer.out.as_deref_mut()
-        && writer.pos < buf.len()
-    {
-        // Zeros at the end could need a length for the last long extension.
-        let padding = buf.len() - writer.pos;
-        buf.copy_within(0..writer.pos, padding);
-        for byte in &mut buf[..padding] {
-            *byte = 0x01;
-        }
-        writer.pos += padding;
-    }
-
-    Ok(writer.pos())
+    Ok(writer.pos)
 }
 
 /// Splits the payload of the extension with the first byte `id_byte` off the front of `data`, or
@@ -481,6 +558,20 @@ fn split_off_payload<'a>(
     data.split_off(..len)
 }
 
+/// The IDs of short extensions without a payload.
+#[derive(Clone, Copy, Debug, Default)]
+struct EmptyShortIds(u32);
+
+impl EmptyShortIds {
+    /// Adds `id`, and returns whether it is new.
+    fn insert(&mut self, id: u8) -> bool {
+        let bit = 1 << id;
+        let is_new = self.0 & bit == 0;
+        self.0 |= bit;
+        is_new
+    }
+}
+
 /// Stateful iterator over extensions in Opus packet padding.
 ///
 /// Supports the "Repeat These Extensions" (RTE, ID=2) mechanism for
@@ -502,8 +593,16 @@ pub(crate) struct ExtensionIterator<'a> {
     src: &'a [u8],
     /// The payload bytes of the short extensions after the last long one.
     trailing_short_len: usize,
+    /// The extensions the current frame has already.
+    curr_empty: EmptyShortIds,
+    /// The extensions the current repeated frame has already.
+    repeat_empty: EmptyShortIds,
+    /// The extensions that finished repeats gave every later frame.
+    future_empty: EmptyShortIds,
     /// Total number of frames in the packet.
     nb_frames: usize,
+    /// The end of the frames whose extensions are returned.
+    frame_max: usize,
     /// Current frame index.
     curr_frame: usize,
     /// Frame index during repeat iteration (0 = not repeating).
@@ -525,11 +624,22 @@ impl<'a> ExtensionIterator<'a> {
             after_last_long: None,
             src: &[],
             trailing_short_len: 0,
+            curr_empty: EmptyShortIds::default(),
+            repeat_empty: EmptyShortIds::default(),
+            future_empty: EmptyShortIds::default(),
             nb_frames,
+            frame_max: nb_frames,
             curr_frame: 0,
             repeat_frame: 0,
             repeat_l: false,
         }
+    }
+
+    /// Skips the extensions of `frame_max` and later frames.
+    ///
+    /// Upstream C: src/extensions.c:opus_extension_iterator_set_frame_max
+    pub(crate) fn set_frame_max(&mut self, frame_max: usize) {
+        self.frame_max = frame_max.min(self.nb_frames);
     }
 
     /// Return the next repeated extension, or `None` if repeat is finished.
@@ -548,6 +658,13 @@ impl<'a> ExtensionIterator<'a> {
                 if repeat_id_byte <= 3 {
                     continue;
                 }
+                // Ignore multiple instances of the same short zero-byte extension per frame.
+                if repeat_id_byte < 64
+                    && repeat_id_byte & 1 == 0
+                    && !self.repeat_empty.insert(repeat_id_byte >> 1)
+                {
+                    continue;
+                }
 
                 // If RTE had L==0 and this is the last repeated long extension
                 // in the last frame, force L=0.
@@ -561,6 +678,9 @@ impl<'a> ExtensionIterator<'a> {
                 };
                 let data = split_off_payload(&mut rest, id_byte, self.trailing_short_len)
                     .ok_or(Error::InvalidPacket)?;
+                if self.repeat_frame >= self.frame_max {
+                    continue;
+                }
                 self.rest = Some(rest);
                 return Ok(Some(ExtensionData {
                     id: id_byte >> 1,
@@ -571,6 +691,7 @@ impl<'a> ExtensionIterator<'a> {
             // Finished repeating extensions for this frame
             self.src = self.repeat;
             self.repeat_frame += 1;
+            self.repeat_empty = self.future_empty;
         }
 
         // Finished repeating entirely
@@ -580,12 +701,14 @@ impl<'a> ExtensionIterator<'a> {
         // Without the L bit, any data left belongs to the next frame.
         if !self.repeat_l {
             self.curr_frame += 1;
-            if self.curr_frame >= self.nb_frames {
+            // Ignore additional padding if we have reached frame_max.
+            if self.curr_frame >= self.frame_max {
                 rest = &[];
             }
         }
         self.rest = Some(rest);
         self.repeat_frame = 0;
+        self.future_empty = self.curr_empty;
         Ok(None)
     }
 
@@ -608,7 +731,7 @@ impl<'a> ExtensionIterator<'a> {
                 return Ok(ret);
             }
         }
-        if self.curr_frame >= self.nb_frames {
+        if self.curr_frame >= self.frame_max {
             return Ok(None);
         }
 
@@ -631,9 +754,12 @@ impl<'a> ExtensionIterator<'a> {
                     if self.curr_frame >= self.nb_frames {
                         return Err(Error::InvalidPacket);
                     }
+                    if self.curr_frame >= self.frame_max {
+                        rest = &[];
+                    }
                     self.repeat = rest;
                     self.after_last_long = None;
-                    self.trailing_short_len = 0;
+                    self.curr_empty = self.future_empty;
                 }
                 self.rest = Some(rest);
             } else if id == EXTENSION_ID_REPEAT {
@@ -644,6 +770,7 @@ impl<'a> ExtensionIterator<'a> {
                 self.repeat = &self.repeat[..self.repeat.len() - unread.len()];
                 self.after_last_long = self.after_last_long.map(|len| len - unread.len());
                 self.src = self.repeat;
+                self.repeat_empty = self.future_empty;
                 let ret = self.next_repeat()?;
                 if ret.is_some() {
                     return Ok(ret);
@@ -655,6 +782,11 @@ impl<'a> ExtensionIterator<'a> {
                     if id >= 32 {
                         self.after_last_long = Some(rest.len());
                         self.trailing_short_len = 0;
+                    } else if data.is_empty() {
+                        // Ignore multiple instances of the same short zero-byte extension per frame.
+                        if !self.curr_empty.insert(id) {
+                            continue;
+                        }
                     } else {
                         self.trailing_short_len += data.len();
                     }
@@ -685,7 +817,154 @@ impl<'a> ExtensionIterator<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::{array, ops::Range};
+
+    use rand_core::Rng;
+
     use super::*;
+    use crate::test_rng::TestRng;
+
+    /// Returns `frames` of a packet for the frames of a new packet from `output` on.
+    fn select(
+        padding: &[u8],
+        nb_frames: usize,
+        frames: Range<usize>,
+        output: usize,
+    ) -> ExtensionRange<'_> {
+        let mut iter = ExtensionIterator::new(padding, nb_frames);
+        iter.set_frame_max(frames.end);
+        ExtensionRange {
+            iter,
+            begin: frames.start,
+            output,
+        }
+    }
+
+    fn write_ranges<'a>(
+        ranges: impl IntoIterator<Item = ExtensionRange<'a>>,
+        nb_frames: usize,
+    ) -> Result<Vec<u8>, Error> {
+        let mut out = vec![0; 201 * MAX_FRAMES];
+        let len = write_extensions::<Vec<u8>>(&mut out, &[], ranges, nb_frames)?;
+        out.truncate(len);
+        Ok(out)
+    }
+
+    /// Returns the extensions in the order of their frames.
+    fn parse(padding: &[u8], nb_frames: usize) -> Result<Vec<ExtensionData<&[u8]>>, Error> {
+        let mut iter = ExtensionIterator::new(padding, nb_frames);
+        let mut extensions = Vec::new();
+        while let Some(ext) = iter.next()? {
+            extensions.push(ext);
+        }
+        extensions.sort_by_key(|ext| ext.frame);
+        Ok(extensions)
+    }
+
+    /// Upstream C: tests/test_opus_extensions.c:test_extensions_generate_from_iterators
+    #[test]
+    fn ranges_select_and_move_frames() {
+        let extensions = [(3, &b"a"[..]), (3, b""), (32, b"DRED"), (32, b"DRED2")];
+        let ext = |source: usize, frame| {
+            let (id, data) = extensions[source];
+            ExtensionData { id, frame, data }
+        };
+        let mut packet = [0; 64];
+        let list: [_; 4] = array::from_fn(|frame| ext(frame, frame));
+        let len = write_extensions(&mut packet, &list, [], 4).expect("generate");
+        let packet = &packet[..len];
+
+        let overlapping = [select(packet, 4, 0..3, 0), select(packet, 4, 2..4, 2)];
+        assert_eq!(write_ranges(overlapping, 4), Err(Error::BadArg));
+        let overlapping = [select(packet, 4, 0..3, 0), select(packet, 4, 3..4, 2)];
+        assert_eq!(write_ranges(overlapping, 4), Err(Error::BadArg));
+        let all = [select(packet, 4, 0..3, 0), select(packet, 4, 3..4, 3)];
+        assert_eq!(write_ranges(all, 4).as_deref(), Ok(packet));
+
+        for output0 in 0..4 {
+            for output1 in output0 + 1..4 {
+                for source0 in 0..4 {
+                    for source1 in 0..4 {
+                        let ranges = [
+                            select(packet, 4, source0..source0 + 1, output0),
+                            select(packet, 4, source1..source1 + 1, output1),
+                        ];
+                        let out = write_ranges(ranges, 4).expect("generate");
+                        let expected = vec![ext(source0, output0), ext(source1, output1)];
+                        assert_eq!(parse(&out, 4), Ok(expected));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Upstream C: tests/test_opus_extensions.c:test_random_extensions_parse
+    #[test]
+    fn random_ranges_keep_their_extensions() {
+        let mut rng = TestRng::from_iseed(0xC001_C0DE);
+        let mut valid = 0;
+        for _ in 0..20_000 {
+            let mut below = |end: usize| rng.next_u32() as usize % end;
+            let payload: Vec<u8> = (0..below(201)).map(|_| below(256) as u8).collect();
+            let nb_frames = below(MAX_FRAMES) + 1;
+            let Ok(extensions) = parse(&payload, nb_frames) else {
+                continue;
+            };
+            valid += 1;
+
+            let mut out = [0; 201];
+            let len = write_extensions(&mut out, &extensions, [], nb_frames).expect("generate");
+            let all = write_ranges([select(&payload, nb_frames, 0..nb_frames, 0)], nb_frames);
+            assert_eq!(all.as_deref(), Ok(&out[..len]));
+
+            let begin = below(nb_frames);
+            let end = begin + 1 + below(nb_frames - begin);
+            let output = below(MAX_FRAMES - (end - begin) + 1);
+            let used = output + end - begin;
+            let nb_output = used + below(MAX_FRAMES - used + 1);
+            let some = write_ranges([select(&payload, nb_frames, begin..end, output)], nb_output)
+                .expect("generate");
+            let expected: Vec<_> = extensions
+                .iter()
+                .filter(|ext| (begin..end).contains(&ext.frame))
+                .map(|ext| ExtensionData {
+                    frame: ext.frame - begin + output,
+                    ..*ext
+                })
+                .collect();
+            assert_eq!(parse(&some, nb_output), Ok(expected));
+        }
+        assert!(valid > 1000, "only {valid} valid payloads");
+    }
+
+    /// Upstream C: tests/test_opus_extensions.c:test_extension_iterator_frame_max
+    #[test]
+    fn iterator_stops_at_the_end_of_its_frames() {
+        let ids = |padding: &[u8], nb_frames, frame_max| {
+            let mut iter = ExtensionIterator::new(padding, nb_frames);
+            iter.set_frame_max(frame_max);
+            let mut ids = Vec::new();
+            while let Some(ext) = iter.next().expect("valid extensions") {
+                ids.push(ext.id);
+            }
+            ids
+        };
+        assert_eq!(ids(&[0x06, 0x04, 124 << 1], 3, 1), [3]);
+        assert_eq!(ids(&[0x02, 0x06, 0x04, 124 << 1], 2, 5), [3]);
+    }
+
+    #[test]
+    fn iterator_returns_an_empty_short_extension_once_per_frame() {
+        let frames = |padding: &[u8]| -> Vec<_> {
+            let extensions = parse(padding, 3).expect("valid extensions");
+            extensions.iter().map(|ext| (ext.frame, ext.id)).collect()
+        };
+        let once = [(0, 3), (1, 3), (2, 3)];
+        assert_eq!(frames(&[0x06, 0x06, 0x05, 0x06, 0x05]), once);
+        assert_eq!(frames(&[0x06, 0x05, 0x02, 0x06, 0x05]), once);
+        assert_eq!(frames(&[0x02, 0x06, 0x02, 0x06, 0x06]), once[1..]);
+        assert_eq!(frames(&[0x07, b'a', 0x07, b'b']), [(0, 3), (0, 3)]);
+    }
 
     #[test]
     fn iterator_stays_failed_after_a_malformed_repeated_extension() {
