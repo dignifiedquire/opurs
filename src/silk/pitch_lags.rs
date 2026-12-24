@@ -104,7 +104,12 @@ impl PitchComplexity {
 /// nb_subfr       I   number of sub frames
 /// ```
 /// Upstream C: silk/decode_pitch.c:silk_decode_pitch
-pub(crate) fn decode_pitch(lag_index: i16, contour_index: i8, pitch_lags: &mut [i32], fs_khz: i32) {
+pub(crate) fn decode_pitch(
+    lag_index: i16,
+    contour_index: i8,
+    pitch_lags: &mut [usize],
+    fs_khz: usize,
+) {
     let nb_subfr = pitch_lags.len();
 
     let (lag_cb_flat, ncols): (&[i8], usize) = if fs_khz == 8 {
@@ -121,13 +126,13 @@ pub(crate) fn decode_pitch(lag_index: i16, contour_index: i8, pitch_lags: &mut [
         (&CB_LAGS_STAGE3_10_MS, PE_NB_CBKS_STAGE3_10MS)
     };
 
-    let min_lag = PE_MIN_LAG_MS * i32::from(fs_khz as i16);
-    let max_lag = PE_MAX_LAG_MS * i32::from(fs_khz as i16);
+    let min_lag = PE_MIN_LAG_MS * fs_khz as i32;
+    let max_lag = PE_MAX_LAG_MS * fs_khz as i32;
     let lag = min_lag + i32::from(lag_index);
 
     for (k, out_lag) in pitch_lags.iter_mut().enumerate() {
         let lag_cb_row = &lag_cb_flat[k * ncols..][..ncols];
         let lag = lag + i32::from(lag_cb_row[contour_index as usize]);
-        *out_lag = limit(lag, min_lag, max_lag);
+        *out_lag = limit(lag, min_lag, max_lag) as usize;
     }
 }

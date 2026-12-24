@@ -271,7 +271,7 @@ impl OsceFeatureState {
         lpc_order: usize,
         signal_type: i32,
         pred_coef_q12: &[&[i16]],
-        pitch_l: &[i32],
+        pitch_l: &[usize],
         ltp_coef_q14: &[i16],
         gains_q16: &[i32],
         xq: &[i16],
@@ -331,7 +331,7 @@ impl OsceFeatureState {
             }
 
             // Pitch postprocessing
-            periods[k] = self.postprocess_pitch(pitch_l[k], signal_type);
+            periods[k] = self.postprocess_pitch(pitch_l[k] as i32, signal_type);
 
             // Autocorrelation around pitch lag
             calculate_acorr(

@@ -263,14 +263,14 @@ impl DecoderState {
     pub(crate) fn decode_indices(
         &mut self,
         ps_range_dec: &mut RangeCoder<'_>,
-        frame_index: i32,
+        frame_index: usize,
         copy: FrameCopy,
         cond_coding: CodingMode,
     ) {
         /*******************************************/
         /* Decode signal type and quantizer offset */
         /*******************************************/
-        let ix = if copy == FrameCopy::Lbrr || self.vad_flags[frame_index as usize] {
+        let ix = if copy == FrameCopy::Lbrr || self.vad_flags[frame_index] {
             ps_range_dec.decode_icdf(&TYPE_OFFSET_VAD_ICDF, 8) + 2
         } else {
             ps_range_dec.decode_icdf(&TYPE_OFFSET_NO_VAD_ICDF, 8)
@@ -361,7 +361,7 @@ impl DecoderState {
                 /* Absolute decoding */
                 self.indices.lag_index =
                     (i32::from(ps_range_dec.decode_icdf(&PITCH_LAG_ICDF, 8) as i16)
-                        * (self.fs_khz >> 1)) as i16;
+                        * (self.fs_khz as i32 >> 1)) as i16;
                 self.indices.lag_index = (i32::from(self.indices.lag_index)
                     + i32::from(ps_range_dec.decode_icdf(self.pitch_lag_low_bits_icdf, 8) as i16))
                     as i16;
