@@ -224,7 +224,7 @@ impl Repacketizer {
         let mut ext_count = 0;
         let mut push = |ext| {
             if ext_count < STACK_EXTENSIONS {
-                stack.get_or_insert_with(|| [ext; STACK_EXTENSIONS])[ext_count] = ext;
+                stack.get_or_insert([ext; STACK_EXTENSIONS])[ext_count] = ext;
             } else {
                 if ext_count == STACK_EXTENSIONS {
                     heap.extend(stack.iter().flatten().copied());
