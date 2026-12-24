@@ -1,7 +1,5 @@
-//! 96 kHz mode tables for QEXT support.
+//! Tables of the 96 kHz mode and of the QEXT bands.
 //!
-//!
-//! This file is auto-generated from the C static mode tables.
 //! Upstream C: `celt/static_modes_float.h` (ENABLE_QEXT sections)
 
 use num_complex::Complex32;
@@ -24,11 +22,13 @@ macro_rules! c {
         Complex32::new($re, $im)
     };
 }
-/// Extension ID for QEXT in packet headers.
+/// ID of the packet extension with the QEXT payload.
+///
 /// Upstream C: celt/celt.h:QEXT_EXTENSION_ID
 pub(crate) const QEXT_EXTENSION_ID: i32 = 124;
 
-/// Maximum QEXT packet size in bits.
+/// Size of the largest CELT packet with QEXT in bytes, without the header byte.
+///
 /// Upstream C: celt/modes.h:QEXT_PACKET_SIZE_CAP
 pub(crate) const QEXT_PACKET_SIZE_CAP: i32 = 3825;
 
@@ -37,25 +37,27 @@ pub(crate) const QEXT_PACKET_SIZE_CAP: i32 = 3825;
 pub(crate) const QEXT_PAYLOAD_SIZE_CAP: usize = (i32::MAX >> (3 + BITRES)) as usize;
 
 /// Number of extra frequency bands above 20 kHz.
+///
 /// Upstream C: celt/modes.h:NB_QEXT_BANDS
 pub(crate) const NB_QEXT_BANDS: usize = 14;
 
-/// QEXT ebands for short_mdct_size=240 (20ms @ 96kHz or 40ms @ 48kHz).
-/// 14 bands covering 20-48 kHz, each ~2 kHz wide.
+/// Limits of the QEXT bands for short blocks of 2.5 ms, 2 kHz each from 20 to 48 kHz.
 pub(crate) static QEXT_EBANDS_240: [i16; NB_QEXT_BANDS + 1] = [
     100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240,
 ];
 
-/// QEXT log_n for short_mdct_size=240.
+/// The values of [`CustomMode::log_n`] for [`QEXT_EBANDS_240`].
 pub(crate) static QEXT_LOGN_240: [i16; NB_QEXT_BANDS] =
     [27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27];
 
-/// QEXT ebands for short_mdct_size=180 (15ms @ 96kHz or 30ms @ 48kHz).
+/// Limits of the QEXT bands for short blocks of 1.875 ms, from 19.7 to 48 kHz.
+///
+/// No static mode has these blocks.
 pub(crate) static QEXT_EBANDS_180: [i16; NB_QEXT_BANDS + 1] = [
     74, 82, 90, 98, 106, 114, 122, 130, 138, 146, 154, 162, 168, 174, 180,
 ];
 
-/// QEXT log_n for short_mdct_size=180 (15 entries; last unused when eff_ebands==14).
+/// The values of [`CustomMode::log_n`] for [`QEXT_EBANDS_180`]. Nothing reads the last one.
 pub(crate) static QEXT_LOGN_180: [i16; 15] =
     [24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 21, 21, 21];
 

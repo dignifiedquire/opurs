@@ -559,7 +559,6 @@ pub fn remove_doubling(
     t0 /= 2;
     prev_period /= 2;
     n /= 2;
-    // x_off is the offset into the buffer (equivalent to x += maxperiod in C)
     let x_off = maxperiod;
     if t0 >= maxperiod {
         t0 = maxperiod - 1;
