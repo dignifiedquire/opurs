@@ -28,6 +28,8 @@ use crate::{
     },
 };
 
+/// The samples of a single analysis, 30 ms at 24 kHz.
+///
 /// Upstream C: src/analysis.h:ANALYSIS_BUF_SIZE
 pub(crate) const ANALYSIS_BUF_SIZE: usize = 720;
 
@@ -46,9 +48,13 @@ const LOG2_E_UPSTREAM: f32 = 1.442695f32;
 /// Upstream C: src/analysis.c:NB_TONAL_SKIP_BANDS
 const NB_TONAL_SKIP_BANDS: usize = 9;
 
+/// The distance of leakage below its source band, 15 dB as log2 of the amplitude.
+///
 /// Upstream C: src/analysis.c:LEAKAGE_OFFSET
 const LEAKAGE_OFFSET: f32 = 2.5f32;
 
+/// The fall of leakage per 200 Hz, 12 dB as log2 of the amplitude.
+///
 /// Upstream C: src/analysis.c:LEAKAGE_SLOPE
 const LEAKAGE_SLOPE: f32 = 2.0f32;
 
@@ -66,6 +72,7 @@ pub(crate) struct TonalityAnalysisState {
     pub d2_angle: [f32; 240],
     #[debug(skip)]
     pub inmem: [f32; 720],
+    /// The number of samples in `inmem`.
     pub mem_fill: usize,
     #[debug(skip)]
     pub prev_band_tonality: [f32; 18],
@@ -160,9 +167,10 @@ impl TonalityAnalysisState {
         self.reset();
     }
 
+    /// Clears all state but the sample rate, for a discontinuity of the input.
+    ///
     /// Upstream C: src/analysis.c:tonality_analysis_reset
     pub(crate) fn reset(&mut self) {
-        // Zero everything from `angle` onwards, preserving arch, fs
         self.angle = [0.0; 240];
         self.d_angle = [0.0; 240];
         self.d2_angle = [0.0; 240];
@@ -238,6 +246,7 @@ impl TonalityAnalysisState {
         tonality_max = tonality_avg;
         tonality_count = 1;
         bandwidth_span = 6;
+        // The tone detector lags, so the next positions count too.
         i = 0;
         while i < 3 {
             pos += 1;
@@ -275,6 +284,8 @@ impl TonalityAnalysisState {
         };
         vpos = pos0;
         mpos = vpos;
+        // With enough look-ahead, this compensates the delay of the two probabilities, about 5
+        // positions for music and 1 for activity.
         if curr_lookahead > 15 {
             mpos += 5;
             if mpos >= DETECT_SIZE {
@@ -285,6 +296,11 @@ impl TonalityAnalysisState {
                 vpos -= DETECT_SIZE;
             }
         }
+        // A switch from speech to music at position `k` costs 10 times the activity at `k`, plus
+        // the sum of `activity * (music_prob - threshold)` over the positions before `k`. Each `k`
+        // gives the threshold at which a switch now costs the same as one at `k`. `prob_min` is the
+        // lowest of them, so a switch now is the best choice for every threshold below it.
+        // `prob_max` is the counterpart for a switch from music to speech.
         prob_min = 1.0f32;
         prob_max = 0.0f32;
         let vad_prob: f32 = self.info[vpos].activity_probability;
@@ -321,6 +337,8 @@ impl TonalityAnalysisState {
                 (if 0.1f32 > pos_vad { 0.1f32 } else { pos_vad }) * self.info[mpos].music_prob;
         }
         info_out.music_prob = prob_avg / prob_count;
+        // With a threshold above the average, no switch to music is worth its cost, so the average
+        // caps `prob_min`. It limits `prob_max` from below for the same reason.
         prob_min = if prob_avg / prob_count < prob_min {
             prob_avg / prob_count
         } else {
@@ -352,6 +370,7 @@ impl TonalityAnalysisState {
                 };
                 i += 1;
             }
+            // Moves the limits apart, so that a switch is less likely during active audio.
             pmin = if 0.0f32 > pmin - 0.1f32 * vad_prob {
                 0.0f32
             } else {
@@ -418,6 +437,7 @@ impl TonalityAnalysisState {
         }
         let alpha: f32 = 1.0f32 / (1 + self.count).min(10) as f32;
         let alpha_e: f32 = 1.0f32 / (1 + self.count).min(25) as f32;
+        // From the 100th window on, the energies in `mean_e` fall by at most 2.2 dB per second.
         alpha_e2 = 1.0f32 / (1 + self.count).min(100) as f32;
         if self.count <= 1 {
             alpha_e2 = 1_f32;
@@ -429,6 +449,7 @@ impl TonalityAnalysisState {
             len = 3 * len / 2;
             offset = 3 * offset / 2;
         }
+        // `len` and `offset` count samples at 24 kHz from here on.
         let kfft = celt_mode.mdct.kfft[0];
         let sub = len.min(ANALYSIS_BUF_SIZE - self.mem_fill);
         self.hp_ener_accum += input.downmix_and_resample(
@@ -462,7 +483,7 @@ impl TonalityAnalysisState {
             in_0[n - i - 1].im = w * self.inmem[n + n2 - i - 1];
             i += 1;
         }
-        // memmove: copy last 240 samples (inmem[480..720]) to start (inmem[0..240])
+        // The last 10 ms start the next window.
         self.inmem.copy_within(480..720, 0);
         let remaining = self.mem_fill + len - ANALYSIS_BUF_SIZE;
         self.hp_ener_accum = input.downmix_and_resample(
@@ -479,6 +500,7 @@ impl TonalityAnalysisState {
             return;
         }
         kfft.transform(&in_0, &mut out);
+        // A NaN in the input reaches every output, so a single check is enough.
         if out[0].re.is_nan() {
             self.info[info_idx].valid = false;
             return;
@@ -506,6 +528,7 @@ impl TonalityAnalysisState {
             mod2 *= mod2;
             mod2 *= mod2;
             let avg_mod: f32 = 0.25f32 * (self.d2_angle[i] + mod1 + 2_f32 * mod2);
+            // `tonality` lags behind `tonality2`, but is more reliable.
             tonality[i] = 1.0f32 / (1.0f32 + 40.0f32 * 16.0f32 * pi4 * avg_mod) - 0.015f32;
             tonality2[i] = 1.0f32 / (1.0f32 + 40.0f32 * 16.0f32 * pi4 * mod2) - 0.015f32;
             self.angle[i] = angle2;
@@ -552,6 +575,7 @@ impl TonalityAnalysisState {
         frame_loudness = 0 as f32;
         let mut e: f32;
 
+        // The bins below `TBANDS[0]` are a band of their own, and DC needs another formula.
         let x1r_0: f32 = 2_f32 * out[0_usize].re;
         let x2r_0: f32 = 2_f32 * out[0_usize].im;
         e = x1r_0 * x1r_0 + x2r_0 * x2r_0;
@@ -592,6 +616,7 @@ impl TonalityAnalysisState {
                 n_e += bin_e_0 * 2.0f32 * (0.5f32 - noisiness[i]);
                 i += 1;
             }
+            // A higher energy could cause NaN later. The comparison also fails for NaN itself.
             if e_0.partial_cmp(&1e9f32) != Some(Ordering::Less) {
                 self.info[info_idx].valid = false;
                 return;
@@ -638,9 +663,7 @@ impl TonalityAnalysisState {
                 l2 += self.e[i][b];
                 i += 1;
             }
-            // NB:
-            //  because `1e-15` is specified without a suffix in the upstream,
-            //   this addition is performed as f64 and `sqrt` can't be used
+            // Upstream adds `1e-15` as a double, so the root is a double as well.
             stationarity =
                 0.99f32.min(l1 / (1e-15 + f64::from(NB_FRAMES as f32 * l2)).sqrt() as f32);
             stationarity *= stationarity;
@@ -696,6 +719,9 @@ impl TonalityAnalysisState {
                 leakage_to[b]
             };
         }
+        // The first term is the boost a weak band needs against the analysis leakage of louder
+        // neighbors. The second one is for a loud band, because its quantization noise leaks into
+        // weaker neighbors in the synthesis.
         b = 0;
         while b < NB_TBANDS + 1 {
             let boost: f32 = (if 0 as f32 > leakage_to[b] - band_log2[b] {
@@ -781,6 +807,9 @@ impl TonalityAnalysisState {
             } else {
                 self.mean_e[b]
             };
+            // A band is active if it is less than 90 dB below the loudest band so far, the most
+            // that masking can hide, and above the noise of the PCM quantization. `TBANDS` leaves
+            // out the first CELT band, so band `b` is band `b + 1` of CELT.
             if e_1 * 1e9f32 > max_e
                 && (em > 3_f32 * noise_floor * (band_end - band_start) as f32
                     || e_1 > noise_floor * (band_end - band_start) as f32)
@@ -793,6 +822,7 @@ impl TonalityAnalysisState {
                 } else {
                     0.05f32
                 }) * bandwidth_mask;
+            // The mask falls by 13 dB per band.
             bandwidth_mask = if 0.05f32 * bandwidth_mask > e_1 {
                 0.05f32 * bandwidth_mask
             } else {
@@ -802,6 +832,8 @@ impl TonalityAnalysisState {
         }
         if self.fs == 48000 {
             let e_2: f32 = hp_ener * (1.0f32 / (60 * 60) as f32);
+            // The last two bands have no spectrum here, only the energy above 12 kHz. Its high-pass
+            // leaks low frequencies, so the threshold is higher than for the other bands.
             let noise_ratio: f32 = if self.prev_bandwidth == 20 {
                 10.0f32
             } else {
@@ -835,6 +867,8 @@ impl TonalityAnalysisState {
         } else {
             self.info[info_idx].max_pitch_ratio = 1_f32;
         }
+        // The resampler can alias a little energy into the first band past the bandwidth of the
+        // input, so a masked last band does not count.
         if bandwidth == 20 && is_masked[NB_TBANDS] {
             bandwidth -= 2;
         } else if bandwidth > 0 && bandwidth <= NB_TBANDS && is_masked[bandwidth - 1] {
@@ -988,6 +1022,7 @@ impl TonalityAnalysisState {
     ) -> AnalysisInfo {
         let fs = self.fs as usize;
         let analysis_frame_size = input.frame_size() & !1;
+        // More input would overwrite results in `info` before they are read.
         let analysis_frame_size = analysis_frame_size.min((DETECT_SIZE - 5) * fs / 50);
         let mut offset = self.analysis_offset;
         let mut pcm_len = analysis_frame_size.saturating_sub(self.analysis_offset);

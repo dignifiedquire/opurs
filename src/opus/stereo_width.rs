@@ -18,6 +18,8 @@ pub(crate) struct StereoWidthState {
 }
 
 impl StereoWidthState {
+    /// Updates the state with a frame of stereo samples, and returns the stereo width from 0 to 1.
+    ///
     /// Upstream C: src/opus_encoder.c:compute_stereo_width
     #[inline(never)]
     pub(crate) fn update(&mut self, pcm: &[f32], fs: u32) -> f32 {
@@ -34,6 +36,7 @@ impl StereoWidthState {
         yy = 0 as f32;
         xy = yy;
         xx = xy;
+        // This skips the last two samples of 2.5 ms at 12 kHz, the only size not divisible by 4.
         for pcm in pcm.as_chunks::<8>().0 {
             let mut x: f32 = pcm[0];
             let mut y: f32 = pcm[1];
@@ -65,7 +68,7 @@ impl StereoWidthState {
             xy = xx;
         }
         self.xx += short_alpha * (xx - self.xx);
-        // Rewritten to avoid overflows on abrupt sign change.
+        // This form rounds differently from the updates of `xx` and `yy`.
         self.xy = (Q15ONE - short_alpha) * self.xy + short_alpha * xy;
         self.yy += short_alpha * (yy - self.yy);
         self.xx = if 0 as f32 > self.xx {

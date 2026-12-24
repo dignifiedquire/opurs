@@ -4,23 +4,9 @@
 
 use crate::arch::Arch;
 
-/// Applies soft-clipping to bring a float signal within `[-1, 1]`.
+/// Limits `frame_size` samples per channel of interleaved PCM smoothly to `[-1, 1]`.
 ///
-/// Upstream behavior notes (ported from `src/opus.c`):
-/// - Input is first clamped to `[-2, 2]`, the domain supported by the
-///   non-linearity.
-/// - The previous-frame `declip_mem` state is continued first to avoid
-///   derivative discontinuities between frames.
-/// - When clipping is needed, coefficient `a` is chosen so
-///   `maxval + a*maxval^2 = 1`, with a tiny safety boost to keep outputs
-///   within range under aggressive math optimizations.
-/// - A startup ramp is applied in the special no-initial-zero-crossing case to
-///   avoid a boundary discontinuity.
-///
-/// - `pcm`: Input PCM and modified PCM
-/// - `frame_size`: Number of samples per channel to process
-/// - `channels`: Number of channels
-/// - `softclip_mem`: State memory for the soft clipping process (one float per channel, initialized to zero)
+/// `softclip_mem` carries a value per channel from one frame to the next, and starts at zero.
 ///
 /// Upstream C: src/opus.c:opus_pcm_soft_clip_impl
 pub(crate) fn soft_clip(

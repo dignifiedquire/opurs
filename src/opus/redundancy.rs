@@ -18,8 +18,11 @@ impl Encoder {
         let channels = self.stream_channels as i32;
         let frame_rate = frame_rate as i32;
         let base_bits: i32 = 40 * channels + 20;
+        // The equivalent rate for frames of 5 ms.
         let mut redundancy_rate: i32 = self.bitrate_bps as i32 + base_bits * (200 - frame_rate);
+        // More bits for a frame this short cost little, and avoid artifacts.
         redundancy_rate = 3 * redundancy_rate / 2;
+        // The two frames share the bits of the packet by their durations.
         let available_bits: i32 = max_data_bytes as i32 * 8 - 2 * base_bits;
         let redundancy_bytes_cap: i32 =
             (available_bits * 240 / (240 + 48000 / frame_rate) + base_bits) / 8;
@@ -27,6 +30,7 @@ impl Encoder {
         if redundancy_bytes > 4 + 8 * channels {
             (redundancy_bytes as usize).min(MAX_REDUNDANCY_BYTES)
         } else {
+            // The concealment of the decoder does the job of a smaller frame.
             0
         }
     }
