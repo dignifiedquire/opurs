@@ -457,6 +457,8 @@ pub(crate) fn count_samples(packet: &[u8], fs: i32) -> i32 {
 pub(crate) struct Toc(pub(crate) u8);
 
 impl Toc {
+    /// Encodes the mode, bandwidth, frame duration and channels of a packet.
+    ///
     /// Upstream C: src/opus_encoder.c:gen_toc
     #[must_use]
     pub(crate) fn new(
@@ -492,13 +494,7 @@ impl Toc {
         Self(toc)
     }
 
-    /// Gets the number of samples per frame from an Opus packet.
-    ///
-    /// - `data`: The first byte of an opus packet.
-    /// - `fs`: Sampling rate in Hz.
-    ///   This must be a multiple of 400, or inaccurate results will be returned.
-    ///
-    /// Returns the number of samples per frame.
+    /// Returns the samples per channel in each frame at `fs` Hz, which must be a multiple of 400.
     ///
     /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
@@ -522,7 +518,7 @@ impl Toc {
         }
     }
 
-    /// Returns the audio bandwidth the TOC byte `toc` signals.
+    /// Returns the audio bandwidth of the packet.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
     #[must_use]
@@ -549,7 +545,7 @@ impl Toc {
         }
     }
 
-    /// Returns the channel count the TOC byte `toc` signals.
+    /// Returns the channel count of the packet.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
     #[must_use]
@@ -561,7 +557,7 @@ impl Toc {
         }
     }
 
-    /// Returns the codec mode the TOC byte `toc` signals.
+    /// Returns the codec mode of the packet.
     ///
     /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
     #[must_use]
