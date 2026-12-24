@@ -150,7 +150,8 @@ fn downmix_int(
     }
 }
 
-fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i32) -> f32 {
+/// Upstream C: src/analysis.c:silk_resampler_down2_hp
+fn resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i32) -> f32 {
     let len2: i32 = in_len / 2;
     let mut in32: f32;
     let mut out32: f32;
@@ -186,6 +187,8 @@ fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_l
 
 /// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
 /// matter.
+///
+/// Upstream C: src/analysis.c:downmix_and_resample
 pub fn downmix_and_resample(
     input: &DownmixInput<'_>,
     y: &mut [f32],
@@ -224,7 +227,7 @@ pub fn downmix_and_resample(
         }
     }
     if fs == 48000 {
-        ret = silk_resampler_down2_hp(s, y, tmp, subframe);
+        ret = resampler_down2_hp(s, y, tmp, subframe);
     } else if fs == 24000 {
         y[..subframe as usize].copy_from_slice(&tmp[..subframe as usize]);
     } else if fs == 16000 {
@@ -235,7 +238,7 @@ pub fn downmix_and_resample(
             let v = buf[j];
             buf[3 * j..3 * j + 3].fill(v);
         }
-        silk_resampler_down2_hp(s, y, &buf[..3 * n], 3 * subframe);
+        resampler_down2_hp(s, y, &buf[..3 * n], 3 * subframe);
     }
     ret *= 1.0f32 / 32768.0 / 32768.0;
     ret

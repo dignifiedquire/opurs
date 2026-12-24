@@ -5,6 +5,8 @@
 use crate::{celt, celt::range_coder::RangeCoder, enums::Mode, error::Error};
 
 /// The most bytes of a redundant CELT frame.
+///
+/// Upstream C: src/opus_encoder.c:compute_redundancy_bytes
 pub(crate) const MAX_REDUNDANCY_BYTES: usize = 257;
 
 /// Upstream C: src/opus_encoder.c:compute_redundancy_bytes
@@ -39,7 +41,8 @@ pub(crate) fn compute_redundancy_bytes(
     redundancy_bytes
 }
 
-/// Cold path: encode SILK→CELT redundancy frame.
+/// Cold path: encode the redundant frame of a switch from SILK to CELT.
+///
 /// Upstream C: src/opus_encoder.c:opus_encode_frame_native
 #[cold]
 #[inline(never)]
@@ -71,7 +74,8 @@ pub(crate) fn encode_silk_to_celt_redundancy(
     Ok((redundant_rng, 1 + nb_compr_bytes as usize))
 }
 
-/// Cold path: encode CELT→SILK redundancy frame (two CELT encode calls).
+/// Cold path: encode the redundant frame of a switch from CELT to SILK (two CELT encode calls).
+///
 /// Upstream C: src/opus_encoder.c:opus_encode_frame_native
 #[cold]
 #[inline(never)]

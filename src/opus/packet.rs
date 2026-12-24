@@ -9,6 +9,8 @@ use crate::{
 };
 
 /// The most frames a packet holds: 120 ms of 2.5 ms frames.
+///
+/// Upstream C: src/opus_private.h:OpusRepacketizer
 pub(crate) const MAX_FRAMES: usize = 48;
 
 /// Encode a frame size in Opus variable-length size format.
@@ -93,7 +95,7 @@ pub(crate) fn opus_packet_get_samples_per_frame(data: u8, fs: i32) -> i32 {
 /// - negative `OPUS_*` code on invalid packet or bad arguments
 ///
 /// Upstream C: src/opus.c:opus_packet_parse_impl
-pub fn opus_packet_parse_impl(
+pub fn parse_frames(
     data: &[u8],
     self_delimited: bool,
     out_toc: Option<&mut u8>,
@@ -336,7 +338,7 @@ impl<'a> Packet<'a> {
         let mut sizes = [0; MAX_FRAMES];
         let mut packet_offset = 0;
         let mut padding_len = 0;
-        let count = opus_packet_parse_impl(
+        let count = parse_frames(
             data,
             false,
             Some(&mut toc),
@@ -498,7 +500,7 @@ pub(crate) fn opus_packet_get_mode(toc: u8) -> Mode {
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
 #[must_use]
-pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
+pub(crate) fn count_frames(packet: &[u8]) -> i32 {
     if packet.is_empty() {
         return Error::BadArg as i32;
     }
@@ -520,8 +522,8 @@ pub(crate) fn opus_packet_get_nb_frames(packet: &[u8]) -> i32 {
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
 #[must_use]
-pub(crate) fn opus_packet_get_nb_samples_raw(packet: &[u8], fs: i32) -> i32 {
-    let count: i32 = opus_packet_get_nb_frames(packet);
+pub(crate) fn count_samples(packet: &[u8], fs: i32) -> i32 {
+    let count: i32 = count_frames(packet);
     if count < 0 {
         return count;
     }

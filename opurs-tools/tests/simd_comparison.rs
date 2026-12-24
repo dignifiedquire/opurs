@@ -24,7 +24,7 @@ use test_common::TestRng;
 
 /// Returns the detected arch tier, lowered to a C arch level.
 fn tier(level: i32) -> Arch {
-    internals::opus_select_arch().capped(level)
+    internals::select_arch().capped(level)
 }
 
 #[test]

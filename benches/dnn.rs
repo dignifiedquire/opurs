@@ -7,7 +7,7 @@ mod test_rng;
 
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
 use opurs::internals::{
-    SparseIndex, cgemv8x4, cgemv8x4_scalar, opus_select_arch, sgemv, sgemv_scalar, softmax,
+    SparseIndex, cgemv8x4, cgemv8x4_scalar, select_arch, sgemv, sgemv_scalar, softmax,
     softmax_scalar, sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4,
     sparse_sgemv8x4_scalar, vec_sigmoid, vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
 };
@@ -33,7 +33,7 @@ fn generate_weights_i8(n: usize, seed: u32) -> Vec<i8> {
 }
 
 fn bench_vec_tanh(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("dnn_vec_tanh");
     for &n in &[64, 128, 256, 512, 1024] {
         let x = generate_signal(n, 42);
@@ -60,7 +60,7 @@ fn bench_vec_tanh(c: &mut Criterion) {
 }
 
 fn bench_vec_sigmoid(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("dnn_vec_sigmoid");
     for &n in &[64, 128, 256, 512, 1024] {
         let x = generate_signal(n, 123);
@@ -87,7 +87,7 @@ fn bench_vec_sigmoid(c: &mut Criterion) {
 }
 
 fn bench_softmax(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("dnn_softmax");
     for &n in &[64, 128, 256, 512, 1024] {
         let x = generate_signal(n, 77);
@@ -114,7 +114,7 @@ fn bench_softmax(c: &mut Criterion) {
 }
 
 fn bench_sgemv(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("dnn_sgemv");
     for &(rows, cols) in &[(64, 64), (128, 64), (256, 128), (512, 256)] {
         let weights = generate_signal(rows * cols, 42);
@@ -164,7 +164,7 @@ fn bench_sgemv(c: &mut Criterion) {
 }
 
 fn bench_cgemv8x4(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("dnn_cgemv8x4");
     for &(rows, cols) in &[(64, 64), (128, 64), (256, 128), (512, 256)] {
         let w = generate_weights_i8(rows * cols, 42);
@@ -208,7 +208,7 @@ fn bench_cgemv8x4(c: &mut Criterion) {
 }
 
 fn bench_sparse_sgemv8x4(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("dnn_sparse_sgemv8x4");
     // Sparse format: for each 8-row block, idx has [cols_count, col0, col1, ...].
     // Each col entry indexes into x at groups of 4.
@@ -250,7 +250,7 @@ fn bench_sparse_sgemv8x4(c: &mut Criterion) {
 }
 
 fn bench_sparse_cgemv8x4(c: &mut Criterion) {
-    let arch = opus_select_arch();
+    let arch = select_arch();
     let mut group = c.benchmark_group("dnn_sparse_cgemv8x4");
     for &(rows, cols, density) in &[(64, 64, 4), (128, 64, 8), (256, 128, 8)] {
         let cols_per_block = density;

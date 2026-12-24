@@ -678,14 +678,7 @@ mod tests {
     use rand_core::Rng;
 
     use super::*;
-    use crate::{
-        arch::{Arch, opus_select_arch},
-        test_rng::TestRng,
-    };
-
-    fn select_arch() -> Arch {
-        opus_select_arch()
-    }
+    use crate::{arch::select_arch, test_rng::TestRng};
 
     fn gen_signal(len: usize, seed: u32) -> Vec<f32> {
         let mut v = Vec::with_capacity(len);

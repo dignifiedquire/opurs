@@ -31,7 +31,7 @@ use crate::opus::dred::stage_dred_features_for_decode;
 #[cfg(feature = "qext")]
 use crate::opus::extensions::ExtensionRef;
 use crate::{
-    arch::opus_select_arch,
+    arch::select_arch,
     celt,
     celt::{
         float_cast::{float2int, float2int16_slice},
@@ -43,11 +43,10 @@ use crate::{
     opus::{
         fades::smooth_fade,
         packet::{
-            MAX_FRAMES, opus_packet_get_bandwidth, opus_packet_get_mode,
-            opus_packet_get_nb_channels, opus_packet_get_nb_samples_raw,
-            opus_packet_get_samples_per_frame, opus_packet_parse_impl,
+            MAX_FRAMES, count_samples, opus_packet_get_bandwidth, opus_packet_get_mode,
+            opus_packet_get_nb_channels, opus_packet_get_samples_per_frame, parse_frames,
         },
-        soft_clip::opus_pcm_soft_clip_impl,
+        soft_clip::soft_clip,
     },
     silk,
     silk::decoder::DecoderControl,
@@ -208,7 +207,7 @@ impl Decoder {
         };
 
         st.celt_dec.signalling = 0;
-        st.celt_dec.arch = opus_select_arch();
+        st.celt_dec.arch = select_arch();
         // Upstream's init loads the built-in OSCE models in `silk_InitDecoder` and the PLC,
         // FARGAN and PitchDNN models in `lpcnet_plc_init`.
         #[cfg(feature = "builtin-weights")]
@@ -231,7 +230,7 @@ impl Decoder {
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
-            let nb_samples = opus_packet_get_nb_samples_raw(data, i32::from(self.fs));
+            let nb_samples = count_samples(data, i32::from(self.fs));
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
             } else {
@@ -297,7 +296,7 @@ impl Decoder {
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
-            let nb_samples = opus_packet_get_nb_samples_raw(data, i32::from(self.fs));
+            let nb_samples = count_samples(data, i32::from(self.fs));
             if nb_samples > 0 {
                 frame_size = frame_size.min(nb_samples);
             } else {
@@ -643,6 +642,7 @@ impl Decoder {
         self.load_dnn_from_arrays(&arrays)
     }
 
+    /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[cfg(feature = "deep-plc")]
     fn load_dnn_from_arrays(&mut self, arrays: &[WeightArray]) -> Result<(), Error> {
         let plc_loaded = self.lpcnet.load_model(arrays);
@@ -1302,7 +1302,7 @@ impl Decoder {
         let packet_stream_channels = opus_packet_get_nb_channels(data[0]);
         let mut padding_len: i32 = 0;
         let mut parsed_packet_offset: i32 = 0;
-        let count = opus_packet_parse_impl(
+        let count = parse_frames(
             data,
             self_delimited,
             None,
@@ -1399,7 +1399,7 @@ impl Decoder {
         self.stream_channels = packet_stream_channels;
         #[cfg(feature = "qext")]
         let mut iter = if !padding_data.is_empty() && !self.ignore_extensions {
-            Some(crate::opus::extensions::OpusExtensionIterator::new(
+            Some(crate::opus::extensions::ExtensionIterator::new(
                 padding_data,
                 count,
             ))
@@ -1461,7 +1461,7 @@ impl Decoder {
         }
         self.last_packet_duration = nb_samples as i32;
         if clip == Clip::Soft {
-            opus_pcm_soft_clip_impl(
+            soft_clip(
                 pcm,
                 nb_samples,
                 channels as usize,

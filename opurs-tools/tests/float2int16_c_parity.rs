@@ -1,7 +1,7 @@
 #![allow(unsafe_code, reason = "calls the C reference library")]
 
 use libopus_sys as _;
-use opurs::internals::{Arch, float2int16_slice, opus_select_arch};
+use opurs::internals::{Arch, float2int16_slice, select_arch};
 
 type Float2Int16Fn = unsafe extern "C" fn(input: *const f32, output: *mut i16, cnt: i32);
 
@@ -15,7 +15,7 @@ unsafe extern "C" {
 }
 
 fn setup_tiers() -> Vec<(Arch, Float2Int16Fn)> {
-    let detected = opus_select_arch();
+    let detected = select_arch();
     (0..=detected.level())
         .map(|level| {
             #[cfg(not(all(feature = "simd", target_arch = "aarch64")))]

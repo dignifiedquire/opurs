@@ -10,7 +10,7 @@ use crate::{
     opus::{
         decoder::{Clip, Input, PacketPart},
         multistream::layout::{Layout, frame_size},
-        packet::{MAX_FRAMES, opus_packet_get_nb_samples_raw, opus_packet_parse_impl},
+        packet::{MAX_FRAMES, count_samples, parse_frames},
     },
 };
 
@@ -29,6 +29,7 @@ pub struct Decoder {
 }
 
 impl Decoder {
+    /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_decode_native
     #[inline]
     #[must_use]
     pub(crate) fn max_decode_frame_size(&self) -> i32 {
@@ -221,8 +222,7 @@ impl Decoder {
             return Err(Error::InvalidPacket as i32);
         }
         if !do_plc {
-            let samples =
-                multistream_packet_validate(data, self.layout.streams() as i32, self.sample_rate)?;
+            let samples = validate_packet(data, self.layout.streams() as i32, self.sample_rate)?;
             if samples > frame_size {
                 return Err(Error::BufferTooSmall as i32);
             }
@@ -392,7 +392,8 @@ impl Decoder {
     }
 }
 
-fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<i32, i32> {
+/// Upstream C: src/opus_multistream_decoder.c:opus_multistream_packet_validate
+fn validate_packet(data: &[u8], nb_streams: i32, fs: i32) -> Result<i32, i32> {
     let mut payload = data;
     let mut remaining = data.len() as i32;
     let mut samples = 0i32;
@@ -404,7 +405,7 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
 
         let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
-        let count = opus_packet_parse_impl(
+        let count = parse_frames(
             payload,
             stream_idx != nb_streams - 1,
             None,
@@ -421,7 +422,7 @@ fn multistream_packet_validate(data: &[u8], nb_streams: i32, fs: i32) -> Result<
             return Err(Error::InvalidPacket as i32);
         }
 
-        let tmp_samples = opus_packet_get_nb_samples_raw(&payload[..packet_offset as usize], fs);
+        let tmp_samples = count_samples(&payload[..packet_offset as usize], fs);
         if stream_idx != 0 && samples != tmp_samples {
             return Err(Error::InvalidPacket as i32);
         }

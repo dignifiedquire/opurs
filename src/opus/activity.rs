@@ -8,6 +8,7 @@ use crate::{
     silk::constants::{MAX_CONSECUTIVE_DTX, NB_SPEECH_FRAMES_BEFORE_DTX},
 };
 
+/// Upstream C: src/opus_encoder.c:PSEUDO_SNR_THRESHOLD
 pub(crate) const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
 
 /// Upstream C: src/analysis.c:is_digital_silence

@@ -4,6 +4,7 @@
 
 use crate::opus::analysis::mlp_weights::{LAYER0, LAYER1, LAYER2};
 
+/// Upstream C: src/mlp.h:WEIGHTS_SCALE
 pub(super) const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
 
 /// Matrix-vector multiply-accumulate: out[i] += sum_j(weights[i + j * col_stride] * x[j])
@@ -13,6 +14,8 @@ pub(super) const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
 ///
 /// Note: accumulates directly into `out[i]` (not via a temporary), matching the upstream C
 /// accumulation order for bit-exact results.
+///
+/// Upstream C: src/mlp.c:gemm_accum
 fn gemm_accum(out: &mut [f32], weights: &[i8], n: usize, m: usize, col_stride: usize, x: &[f32]) {
     debug_assert_eq!(out.len(), n);
     debug_assert_eq!(x.len(), m);
@@ -29,8 +32,9 @@ pub(super) enum ActivationFunction {
     Sigmoid,
 }
 
+/// Upstream C: src/mlp.h:AnalysisDenseLayer
 #[derive(Clone, Copy, derive_more::Debug)]
-pub(super) struct AnalysisDenseLayer {
+pub(super) struct DenseLayer {
     #[debug(skip)]
     pub bias: &'static [i8],
     #[debug(skip)]
@@ -38,7 +42,7 @@ pub(super) struct AnalysisDenseLayer {
     pub activation: ActivationFunction,
 }
 
-impl AnalysisDenseLayer {
+impl DenseLayer {
     #[must_use]
     pub(super) fn nb_inputs(&self) -> usize {
         self.input_weights.len() / self.nb_neurons()
@@ -49,6 +53,7 @@ impl AnalysisDenseLayer {
         self.bias.len()
     }
 
+    /// Upstream C: src/mlp.c:analysis_compute_dense
     #[inline]
     pub(super) fn compute(&self, out: &mut [f32], input: &[f32]) {
         let n = self.nb_neurons();
@@ -81,8 +86,9 @@ impl AnalysisDenseLayer {
     }
 }
 
+/// Upstream C: src/mlp.h:AnalysisGRULayer
 #[derive(Clone, Copy, derive_more::Debug)]
-pub(super) struct AnalysisGRULayer {
+pub(super) struct GruLayer {
     // `bias`, `input_weights` and `recurrent_weights` are three concatenated matrices for update, reset and output components
     #[debug(skip)]
     pub bias: &'static [i8],
@@ -92,7 +98,7 @@ pub(super) struct AnalysisGRULayer {
     pub recurrent_weights: &'static [i8],
 }
 
-impl AnalysisGRULayer {
+impl GruLayer {
     #[must_use]
     pub(super) fn nb_inputs(&self) -> usize {
         self.input_weights.len() / self.nb_neurons() / 3
@@ -103,6 +109,7 @@ impl AnalysisGRULayer {
         self.bias.len() / 3
     }
 
+    /// Upstream C: src/mlp.c:analysis_compute_gru
     #[inline]
     pub(super) fn compute(&self, state: &mut [f32], input: &[f32]) {
         const MAX_NEURONS: usize = 32;
@@ -205,7 +212,7 @@ pub(super) fn sigmoid_approx(x: f32) -> f32 {
     0.5 + 0.5 * tansig_approx(0.5 * x)
 }
 
-pub(crate) fn run_analysis_mlp(features: &[f32; 25], rnn_state: &mut [f32; 24]) -> [f32; 2] {
+pub(crate) fn run_mlp(features: &[f32; 25], rnn_state: &mut [f32; 24]) -> [f32; 2] {
     let mut layer_out: [f32; 32] = [0.0; 32];
     let mut frame_probs: [f32; 2] = [0.0; 2];
 
@@ -229,7 +236,7 @@ mod tests {
         let input_weights = Box::leak(vec![0i8; 3 * N * M].into_boxed_slice());
         let recurrent_weights = Box::leak(vec![0i8; 3 * N * N].into_boxed_slice());
 
-        let layer = AnalysisGRULayer {
+        let layer = GruLayer {
             bias,
             input_weights,
             recurrent_weights,

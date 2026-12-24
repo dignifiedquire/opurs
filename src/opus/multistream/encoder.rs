@@ -7,7 +7,7 @@ use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
-    arch::{Arch, opus_select_arch},
+    arch::{Arch, select_arch},
     celt::{
         mode::resampling_factor,
         rate_control::{bitrate_to_bits, bits_to_bitrate},
@@ -31,9 +31,12 @@ use crate::{
 };
 
 /// Bytes of the largest packet a single stream can produce.
+///
+/// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(not(feature = "qext"))]
 const MS_FRAME_TMP: i32 = 6 * 1275 + 12;
 
+/// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(feature = "qext")]
 const MS_FRAME_TMP: i32 = 6 * QEXT_PACKET_SIZE_CAP + 12;
 
@@ -50,6 +53,8 @@ enum MappingType {
 }
 
 /// The interleaved samples a multistream encode reads its channels from.
+///
+/// Upstream C: src/opus_private.h:opus_copy_channel_in_func
 #[derive(derive_more::Debug)]
 pub(crate) enum ChannelSource<'a> {
     Int(#[debug(skip)] &'a [i16]),
@@ -305,7 +310,7 @@ impl Encoder {
             mapping_type,
             lfe_stream,
             variable_duration: None,
-            arch: opus_select_arch(),
+            arch: select_arch(),
             window_mem: vec![0.0; surround_channels * MAX_OVERLAP],
             preemph_mem: vec![0.0; surround_channels],
             buf: vec![0.0; 2 * max_frame],
@@ -1046,11 +1051,11 @@ impl Encoder {
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
             let rp = &mut self.rp;
             rp.clear();
-            if rp.cat_impl(&self.tmp_data[..len as usize], false) != OPUS_OK {
+            if rp.push_framed(&self.tmp_data[..len as usize], false) != OPUS_OK {
                 return Error::InternalError as i32;
             }
             let last = s == streams - 1;
-            let len = rp.out_range_impl(
+            let len = rp.emit_framed(
                 0,
                 rp.frame_count() as i32,
                 &mut data[tot_size as usize..max_data_bytes as usize],
