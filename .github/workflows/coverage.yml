@@ -1,0 +1,53 @@
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  coverage:
+    name: Coverage (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        # Each architecture has its own SIMD kernels.
+        include:
+          - arch: x86_64
+            os: ubuntu-latest
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: coverage-${{ matrix.arch }}
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: taiki-e/install-action@nextest
+      - name: Fetch test vectors
+        run: ./scripts/fetch_test_files.sh vectors
+      - name: Fetch DNN weight data
+        run: ./scripts/fetch_test_files.sh dnn
+      - name: Run the tests
+        run: >-
+          cargo llvm-cov nextest --workspace --release
+          --features opurs-tools/dnn,opurs-tools/qext
+          --codecov --output-path coverage.json
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: coverage.json
+          flags: ${{ matrix.arch }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false

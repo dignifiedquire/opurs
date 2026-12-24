@@ -62,6 +62,14 @@ CI coverage notes:
 - Non-major platforms run quick classic vectors.
 - libFuzzer jobs run `decode_fuzzer` and `extensions_fuzzer` for 60s on push/PR and 600s on daily scheduled CI.
 
+### Test coverage
+
+CI measures which lines of `src/` the tests run, on x86_64 and aarch64, and reports them to [Codecov](https://app.codecov.io/gh/dignifiedquire/opurs). To get the same report as HTML, with the test vectors and the DNN weights in place:
+
+```bash
+cargo llvm-cov nextest --workspace --release --features opurs-tools/dnn,opurs-tools/qext --html
+```
+
 ### Entropy coder debugging
 
 ```bash
