@@ -10,7 +10,7 @@ use crate::{
     arch::Arch,
     silk::{
         constants::LTP_ORDER,
-        fixed_point::{lin2log, log2lin, smlawb, smulbb},
+        fixed_point::{fix_const, lin2log, log2lin, smlawb, smulbb},
         tuning_parameters::MAX_SUM_LOG_GAIN_DB,
     },
 };
@@ -161,7 +161,7 @@ pub(crate) fn quant_ltp_gains(
     let mut periodicity_index = 0;
     for k in 0..3 {
         // This margin covers effects such as the rescaling and rewhitening of the LTP state.
-        let gain_safety: i32 = (0.4f64 * f64::from((1) << 7) + 0.5f64) as i32;
+        let gain_safety: i32 = fix_const!(0.4, 7);
         let cl_ptr_q5 = LTP_GAIN_BITS_Q5_PTRS[k];
         let cbk_ptr_q7 = LTP_VQ_PTRS_Q7[k].as_flattened();
         let cbk_gain_ptr_q7 = LTP_VQ_GAIN_PTRS_Q7[k];
@@ -173,9 +173,8 @@ pub(crate) fn quant_ltp_gains(
         sum_log_gain_tmp_q7 = *sum_log_gain_q7;
         for j in 0..nb_subfr {
             max_gain_q7 = log2lin(
-                (f64::from(MAX_SUM_LOG_GAIN_DB) / 6.0f64 * f64::from((1) << 7) + 0.5f64) as i32
-                    - sum_log_gain_tmp_q7
-                    + (f64::from(7 * ((1) << 7)) + 0.5f64) as i32,
+                fix_const!(f64::from(MAX_SUM_LOG_GAIN_DB) / 6.0, 7) - sum_log_gain_tmp_q7
+                    + fix_const!(7.0, 7),
             ) - gain_safety;
             let params = VqWmatEcParams {
                 xx_q17: &xx_q17[xx_off..xx_off + LTP_ORDER * LTP_ORDER],
@@ -205,12 +204,11 @@ pub(crate) fn quant_ltp_gains(
                     rate_dist_q7 + vq.rate_dist_q8
                 };
             sum_log_gain_tmp_q7 = if 0 > sum_log_gain_tmp_q7 + lin2log(gain_safety + vq.gain_q7)
-                - (f64::from(7 * ((1) << 7)) + 0.5f64) as i32
+                - fix_const!(7.0, 7)
             {
                 0
             } else {
-                sum_log_gain_tmp_q7 + lin2log(gain_safety + vq.gain_q7)
-                    - (f64::from(7 * ((1) << 7)) + 0.5f64) as i32
+                sum_log_gain_tmp_q7 + lin2log(gain_safety + vq.gain_q7) - fix_const!(7.0, 7)
             };
             xx_off += LTP_ORDER * LTP_ORDER;
             xx_off_small += LTP_ORDER;
@@ -295,7 +293,7 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
         let cb_row_q7 = &params.cb_q7[k * LTP_ORDER..][..LTP_ORDER];
         gain_tmp_q7 = i32::from(params.cb_gain_q7[k]);
         // This sums the error `1.001 - 2 * x_x * cb + cb * xx * cb`, one row of `xx` at a time.
-        sum1_q15 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
+        sum1_q15 = fix_const!(1.001, 15);
         let penalty: i32 = (if gain_tmp_q7 - params.max_gain_q7 > 0 {
             gain_tmp_q7 - params.max_gain_q7
         } else {

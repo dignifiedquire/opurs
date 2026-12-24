@@ -7,7 +7,7 @@
 use crate::silk::{
     constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB},
     encoder_state::CommonEncoderState,
-    fixed_point::{lin2log, rshift_round, sat16, smlawb, smulbb, smulwb},
+    fixed_point::{fix_const, lin2log, rshift_round, sat16, smlawb, smulbb, smulwb},
     float::encoder_state::EncoderState,
     indices::SignalType,
     tuning_parameters::{
@@ -161,8 +161,7 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
             pitch_freq_log_q7,
             smulwb((-quality_q15) << 2, quality_q15),
             pitch_freq_log_q7
-                - (lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * (1 << 16)) + 0.5f64) as i32)
-                    - (16 << 7)),
+                - (lin2log(fix_const!(f64::from(VARIABLE_HP_MIN_CUTOFF_HZ), 16)) - (16 << 7)),
         );
         delta_freq_q7 = pitch_freq_log_q7 - (ps_enc_c1.variable_hp_smth1_q15 >> 8);
         // A falling pitch is followed faster, to stay close to the minimum.
@@ -170,36 +169,27 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
             delta_freq_q7 *= 3;
         }
         // The limit reduces the impact of outliers of the pitch analysis.
-        delta_freq_q7 = if -((f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64)
-            as i32)
-            > (f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32
+        delta_freq_q7 = if -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
+            > fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
         {
-            if delta_freq_q7
-                > -((f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32)
-            {
-                -((f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32)
-            } else if delta_freq_q7
-                < (f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32
-            {
-                (f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32
+            if delta_freq_q7 > -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7) {
+                -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
+            } else if delta_freq_q7 < fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7) {
+                fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
             } else {
                 delta_freq_q7
             }
-        } else if delta_freq_q7
-            > (f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32
-        {
-            (f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32
-        } else if delta_freq_q7
-            < -((f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32)
-        {
-            -((f64::from(VARIABLE_HP_MAX_DELTA_FREQ * ((1) << 7) as f32) + 0.5f64) as i32)
+        } else if delta_freq_q7 > fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7) {
+            fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
+        } else if delta_freq_q7 < -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7) {
+            -fix_const!(f64::from(VARIABLE_HP_MAX_DELTA_FREQ), 7)
         } else {
             delta_freq_q7
         };
         ps_enc_c1.variable_hp_smth1_q15 = smlawb(
             ps_enc_c1.variable_hp_smth1_q15,
             smulbb(ps_enc_c1.speech_activity_q8, delta_freq_q7),
-            (f64::from(VARIABLE_HP_SMTH_COEF1 * (1 << 16) as f32) + 0.5f64) as i32,
+            fix_const!(f64::from(VARIABLE_HP_SMTH_COEF1), 16),
         );
         ps_enc_c1.variable_hp_smth1_q15 = if (lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) << 8)
             > (lin2log(VARIABLE_HP_MAX_CUTOFF_HZ) << 8)

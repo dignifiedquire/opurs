@@ -6,6 +6,7 @@ use crate::{
     celt::rate_control::bits_to_bitrate,
     enums::{Bandwidth, Bitrate, Channels, Mode},
     opus::encoder::Encoder,
+    silk::fixed_point::fix_const,
 };
 
 /// The equivalent bitrates FEC needs, each with its hysteresis, from narrowband to fullband.
@@ -52,7 +53,7 @@ impl Encoder {
                 lbrr_rate_thres_bps += hysteresis;
             }
             lbrr_rate_thres_bps = ((i64::from(lbrr_rate_thres_bps * (125 - packet_loss.min(25)))
-                * i64::from((0.01f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
+                * i64::from(fix_const!(0.01, 16) as i16))
                 >> 16) as i32;
             if rate > lbrr_rate_thres_bps {
                 return true;

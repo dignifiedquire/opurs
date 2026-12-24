@@ -13,7 +13,7 @@ use crate::silk::{
         MAX_LPC_ORDER, NLSF_QUANT_DEL_DEC_STATES, NLSF_QUANT_MAX_AMPLITUDE,
         NLSF_QUANT_MAX_AMPLITUDE_EXT,
     },
-    fixed_point::{div32_varq, lin2log, smlawb, smulbb},
+    fixed_point::{div32_varq, fix_const, lin2log, smlawb, smulbb},
     indices::SignalType,
     nlsf::{insertion_sort_increasing, nlsf_stabilize},
 };
@@ -276,21 +276,15 @@ fn nlsf_del_dec_quant(
         out0_q10 = (_i << 10) as i16;
         out1_q10 = (i32::from(out0_q10) + 1024) as i16;
         if _i > 0 {
-            out0_q10 =
-                (i32::from(out0_q10) - (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
-            out1_q10 =
-                (i32::from(out1_q10) - (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
+            out0_q10 = (i32::from(out0_q10) - fix_const!(0.1, 10)) as i16;
+            out1_q10 = (i32::from(out1_q10) - fix_const!(0.1, 10)) as i16;
         } else if _i == 0 {
-            out1_q10 =
-                (i32::from(out1_q10) - (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
+            out1_q10 = (i32::from(out1_q10) - fix_const!(0.1, 10)) as i16;
         } else if _i == -1 {
-            out0_q10 =
-                (i32::from(out0_q10) + (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
+            out0_q10 = (i32::from(out0_q10) + fix_const!(0.1, 10)) as i16;
         } else {
-            out0_q10 =
-                (i32::from(out0_q10) + (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
-            out1_q10 =
-                (i32::from(out1_q10) + (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32) as i16;
+            out0_q10 = (i32::from(out0_q10) + fix_const!(0.1, 10)) as i16;
+            out1_q10 = (i32::from(out1_q10) + fix_const!(0.1, 10)) as i16;
         }
         out0_q10_table[(_i + NLSF_QUANT_MAX_AMPLITUDE_EXT) as usize] =
             (i32::from(out0_q10) * i32::from(quant_step_size_q16 as i16)) >> 16;
@@ -467,9 +461,9 @@ fn nlsf_residual_dequant(
         let pred_q10 = (i32::from(out_q10 as i16) * i32::from(i16::from(pref_coef_q8))) >> 8;
         out_q10 = i32::from(index) << 10;
         if out_q10 > 0 {
-            out_q10 -= (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32;
+            out_q10 -= fix_const!(0.1, 10);
         } else if out_q10 < 0 {
-            out_q10 += (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32;
+            out_q10 += fix_const!(0.1, 10);
         }
         out_q10 = smlawb(pred_q10, out_q10, quant_step_size_q16);
         *x_q10 = out_q10 as i16;

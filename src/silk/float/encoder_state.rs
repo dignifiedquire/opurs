@@ -11,7 +11,7 @@ use crate::{
             NB_SPEECH_FRAMES_BEFORE_DTX,
         },
         encoder_state::CommonEncoderState,
-        fixed_point::smulwb,
+        fixed_point::{fix_const, smulwb},
         float::math::short2float_array,
         gains::{dequantize_gains, gain_indices_id, quantize_gains},
         indices::{CodingMode, FrameCopy, QuantOffsetType, SignalType},
@@ -38,8 +38,7 @@ pub(crate) struct EncoderState {
 impl EncoderState {
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_do_VAD_FLP
     pub(crate) fn detect_voice_activity(&mut self, activity: OpusActivity) {
-        let activity_threshold: i32 =
-            (f64::from(SPEECH_ACTIVITY_DTX_THRES * ((1) << 8) as f32) + 0.5f64) as i32;
+        let activity_threshold: i32 = fix_const!(f64::from(SPEECH_ACTIVITY_DTX_THRES), 8);
         let mut vad_input = [0i16; 321];
         vad_input.copy_from_slice(&self.common.input_buf[1..]);
         self.common.estimate_speech_activity(&vad_input);
@@ -210,7 +209,7 @@ impl EncoderState {
             self.process_gains(&mut s_enc_ctrl, cond_coding);
             self.encode_lbrr(&mut s_enc_ctrl, x_frame_off, cond_coding);
             max_iter = 6;
-            gain_mult_q8 = (f64::from((1) << 8) + 0.5f64) as i32 as i16;
+            gain_mult_q8 = fix_const!(1.0, 8) as i16;
             found_lower = false;
             found_upper = false;
             gains_id =
@@ -471,8 +470,7 @@ impl EncoderState {
         let n_frames_encoded = self.common.n_frames_encoded;
         let mut s_nsq_lbrr: NsqState = self.common.nsq;
         if self.common.lbrr_enabled
-            && self.common.speech_activity_q8
-                > (f64::from(LBRR_SPEECH_ACTIVITY_THRES * ((1) << 8) as f32) + 0.5f64) as i32
+            && self.common.speech_activity_q8 > fix_const!(f64::from(LBRR_SPEECH_ACTIVITY_THRES), 8)
         {
             self.common.lbrr_flags[n_frames_encoded] = true;
             self.common.indices_lbrr[n_frames_encoded] = self.common.indices;

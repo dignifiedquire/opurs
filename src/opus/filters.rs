@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `src/opus_encoder.c`
 
-use crate::celt::math::VERY_SMALL;
+use crate::{celt::math::VERY_SMALL, silk::fixed_point::fix_const};
 
 /// Filters every `stride`-th sample with a biquad in direct form II transposed.
 ///
@@ -48,21 +48,16 @@ pub fn hp_cutoff(
     let mut a_q28: [i32; 2] = [0; 2];
     #[allow(clippy::approx_constant, reason = "C writes pi as 3.14159")]
     let pi_approx = 3.14159f64;
-    let fc_q19: i32 =
-        i32::from((1.5f64 * pi_approx / 1000_f64 * f64::from((1) << 19) + 0.5f64) as i32 as i16)
-            * i32::from(cutoff_hz as i16)
-            / (fs / 1000) as i32;
-    let r_q28: i32 = (1.0f64 * f64::from((1) << 28) + 0.5f64) as i32
-        - (0.92f64 * f64::from((1) << 9) + 0.5f64) as i32 * fc_q19;
+    let fc_q19: i32 = i32::from(fix_const!(1.5 * pi_approx / 1000.0, 19) as i16)
+        * i32::from(cutoff_hz as i16)
+        / (fs / 1000) as i32;
+    let r_q28: i32 = fix_const!(1.0, 28) - fix_const!(0.92, 9) * fc_q19;
     b_q28[0_usize] = r_q28;
     b_q28[1_usize] = -r_q28 << 1;
     b_q28[2_usize] = r_q28;
     let r_q22: i32 = r_q28 >> 6;
     a_q28[0_usize] = ((i64::from(r_q22)
-        * i64::from(
-            ((i64::from(fc_q19) * i64::from(fc_q19)) >> 16) as i32
-                - (2.0f64 * f64::from((1) << 22) + 0.5f64) as i32,
-        ))
+        * i64::from(((i64::from(fc_q19) * i64::from(fc_q19)) >> 16) as i32 - fix_const!(2.0, 22)))
         >> 16) as i32;
     a_q28[1_usize] = ((i64::from(r_q22) * i64::from(r_q22)) >> 16) as i32;
     biquad(in_0, &b_q28, &a_q28, hp_mem, out, channels);
