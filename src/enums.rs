@@ -372,7 +372,8 @@ bounded_u8!(
     /// A complexity from 0 to 10, trading CPU time for quality.
     ///
     /// An [`Encoder`](crate::Encoder) starts at 9. A lower value makes it faster, and costs quality
-    /// at the same bitrate. From 7, it also analyzes its input for speech, music and bandwidth.
+    /// at the same bitrate. From 7, it also analyzes input at 16 to 48 kHz for speech, music and
+    /// bandwidth.
     ///
     /// A [`Decoder`](crate::Decoder) starts at 0, and its complexity only selects neural
     /// enhancements.
@@ -490,7 +491,8 @@ c_enum! {
     /// transmission, because [`Input::Lost`](crate::Input::Lost) fills their time
     /// with noise.
     ///
-    /// Below complexity 7, [`Mode::CeltOnly`] frames only save digital silence.
+    /// Below complexity 7, and for input at 8, 12 or 96 kHz, [`Mode::CeltOnly`]
+    /// frames only save digital silence.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
     pub enum Dtx {
         /// Every frame is sent (default).

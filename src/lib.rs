@@ -43,8 +43,9 @@
 //! also the [`Complexity`] and the [`Signal`]. A setting can change between any two packets,
 //! except the application.
 //!
-//! A packet buffer of 4000 bytes has room for 60 ms at any bitrate. A shorter buffer caps the
-//! bitrate, but [`Encoder::set_bitrate`] controls the bitrate better.
+//! A packet buffer of 4000 bytes has room for 60 ms at any bitrate, except with the quality
+//! extension. A shorter buffer caps the bitrate, but [`Encoder::set_bitrate`] controls the bitrate
+//! better.
 //!
 //! # Decoding
 //!
