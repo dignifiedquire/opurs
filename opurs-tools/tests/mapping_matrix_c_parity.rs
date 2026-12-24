@@ -13,6 +13,15 @@ unsafe extern "C" {
         data: *const i16,
         data_size: i32,
     );
+    fn mapping_matrix_init_transposed(
+        matrix: *mut i64,
+        rows: i32,
+        cols: i32,
+        gain: i32,
+        data: *const i16,
+        data_size: i32,
+    );
+    fn mapping_matrix_get_data(matrix: *const i64) -> *const i16;
     fn mapping_matrix_multiply_channel_out_int24(
         matrix: *const i64,
         input: *const f32,
@@ -76,4 +85,28 @@ fn int24_output_matches_c_over_all_exponents() {
         -limit.next_up(),
     ];
     assert_matches_c(&special);
+}
+
+#[test]
+fn transposed_matrix_matches_c() {
+    let coefficients = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+    // SAFETY: the function only computes a size from its arguments.
+    let size = unsafe { mapping_matrix_get_size(5, 3) };
+    let mut c_matrix = vec![0i64; usize::try_from(size).expect("valid size").div_ceil(8)];
+    let mut expected = [0; 15];
+    // SAFETY: `c_matrix` has the size and the alignment of a C matrix of five rows and three
+    // columns, and `coefficients` holds the 30 bytes of its 15 values. The returned pointer is to
+    // the 15 values inside `c_matrix`, and `expected` has space for them.
+    unsafe {
+        mapping_matrix_init_transposed(c_matrix.as_mut_ptr(), 5, 3, 256, coefficients.as_ptr(), 30);
+        let data = mapping_matrix_get_data(c_matrix.as_ptr());
+        data.copy_to_nonoverlapping(expected.as_mut_ptr(), 15);
+    }
+
+    let matrix = MappingMatrix::new(3, 5, 256, &coefficients)
+        .expect("valid matrix")
+        .transpose();
+    assert_eq!((matrix.rows(), matrix.cols(), matrix.gain()), (5, 3, 256));
+    assert_eq!(matrix.data(), expected);
 }

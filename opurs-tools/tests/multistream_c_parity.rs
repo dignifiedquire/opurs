@@ -549,6 +549,60 @@ proptest! {
 }
 
 #[test]
+fn every_projection_order_matches_c() {
+    let signal = Signal::Sine {
+        hz: 220,
+        amplitude: 8000,
+    };
+    for order in 1..=5 {
+        for non_diegetic_channels in [0, 2] {
+            let layout = EncoderLayout::Projection {
+                channels: (order + 1) * (order + 1) + non_diegetic_channels,
+            };
+            let steps = [Format::I16, Format::I24, Format::F32].map(|format| EncoderStep::Encode {
+                signal: signal.clone(),
+                frame_units: 8,
+                format,
+                max_bytes: MAX_PACKET,
+            });
+            run_encoder(&EncoderScenario {
+                sample_rate: 48_000,
+                layout: layout.clone(),
+                application: OPUS_APPLICATION_AUDIO,
+                steps: steps.to_vec(),
+            })
+            .expect("matches C");
+
+            let stream = Stream {
+                sample_rate: 48_000,
+                layout,
+                application: OPUS_APPLICATION_AUDIO,
+                segments: vec![Segment {
+                    controls: Vec::new(),
+                    signal: signal.clone(),
+                    frame_units: 8,
+                    frames: 3,
+                }],
+            };
+            let (encoder, packets) = encode(&stream).expect("supported order");
+            let formats = [SampleFormat::I16, SampleFormat::I24, SampleFormat::F32];
+            let steps = formats.map(|format| DecoderStep {
+                control: None,
+                reception: Reception::Received,
+                format,
+                size: DecodeSize::Exact,
+            });
+            let scenario = DecoderScenario {
+                stream,
+                decoder_rate: 48_000,
+                steps: steps.to_vec(),
+            };
+            decode(&scenario, &packets, encoder.layout()).expect("matches C");
+        }
+    }
+}
+
+#[test]
 fn output_above_twice_full_scale_matches_c_in_24_bits() {
     let layouts = [
         EncoderLayout::Surround {
