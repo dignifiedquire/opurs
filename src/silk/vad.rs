@@ -120,7 +120,7 @@ impl VadState {
             } else if nrg < nl {
                 coef = VAD_NOISE_LEVEL_SMOOTH_COEF_Q16;
             } else {
-                coef = smulwb(smulww(inv_nrg, nl), 1024 << 1);
+                coef = smulwb(smulww(inv_nrg, nl), VAD_NOISE_LEVEL_SMOOTH_COEF_Q16 << 1);
             }
             coef = coef.max(min_coef);
             self.inv_nl[k] = smlawb(self.inv_nl[k], inv_nrg - self.inv_nl[k], coef);

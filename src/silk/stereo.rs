@@ -294,7 +294,7 @@ impl StereoEncoderState {
         pred0_q13 = -i32::from(self.pred_prev_q13[0_usize]);
         pred1_q13 = -i32::from(self.pred_prev_q13[1_usize]);
         w_q24 = i32::from(self.width_prev_q14) << 10;
-        let denom_q16: i32 = ((1) << 16) / (8 * fs_khz as i32);
+        let denom_q16: i32 = ((1) << 16) / (STEREO_INTERP_LEN_MS * fs_khz) as i32;
         let delta0_q13: i32 = -(((smulbb(
             pred_q13[0_usize] - i32::from(self.pred_prev_q13[0_usize]),
             denom_q16,
@@ -376,7 +376,7 @@ impl StereoDecoderState {
         /* Interpolate predictors and add prediction to side channel */
         let mut pred0_q13 = i32::from(self.pred_prev_q13[0]);
         let mut pred1_q13 = i32::from(self.pred_prev_q13[1]);
-        let denom_q16 = ((1) << 16) / (8 * fs_khz) as i32;
+        let denom_q16 = ((1) << 16) / (STEREO_INTERP_LEN_MS * fs_khz) as i32;
         let delta0_q13 = rshift_round(
             smulbb(pred_q13[0] - i32::from(self.pred_prev_q13[0]), denom_q16),
             16,
