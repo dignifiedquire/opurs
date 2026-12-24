@@ -777,9 +777,9 @@ impl EncoderState {
     }
 }
 
-/// Moves the `k` largest of `l` values to the front, in decreasing order.
+/// Sorts the `k` largest of `l` values to the front of `a`, and writes their positions to `idx`.
 ///
-/// `idx` receives their positions. The other values are not sorted.
+/// Values displaced from the front are lost.
 ///
 /// Upstream C: silk/float/sort_FLP.c:silk_insertion_sort_decreasing_FLP
 fn insertion_sort_decreasing(a: &mut [f32], idx: &mut [usize], l: usize, k: usize) {
