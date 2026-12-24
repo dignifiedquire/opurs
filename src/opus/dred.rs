@@ -11,7 +11,7 @@ use crate::{
     dnn::dred::{
         config::{
             DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
-            DRED_NUM_FEATURES, DRED_NUM_REDUNDANCY_FRAMES,
+            DRED_NUM_FEATURES,
         },
         decoder::{Dred, DredDecoder, DredSpan, DredStage, Processing},
     },
@@ -227,14 +227,14 @@ impl DredDecoder {
         };
 
         // Upstream's int arithmetic wraps on extreme arguments.
-        let offset = 100i32.wrapping_mul(max_dred_samples) / sampling_rate;
-        let min_feature_frames = usize::try_from(2i32.wrapping_add(offset))
-            .unwrap_or(0)
-            .min(2 * DRED_NUM_REDUNDANCY_FRAMES);
+        let max_dred_features = 100i32
+            .wrapping_mul(max_dred_samples)
+            .wrapping_add(sampling_rate - 1)
+            / sampling_rate;
         dred.decode_payload(
             payload,
             payload.len(),
-            min_feature_frames,
+            max_dred_features,
             dred_frame_offset as i32,
         );
         if processing == Processing::Now {
