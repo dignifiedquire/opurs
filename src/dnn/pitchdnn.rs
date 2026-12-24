@@ -170,8 +170,6 @@ pub struct PitchDnnState {
     pub xcorr_mem1: Vec<f32>,
     #[debug(skip)]
     pub xcorr_mem2: Vec<f32>,
-    #[debug(skip)]
-    pub xcorr_mem3: Vec<f32>,
     /// Scratch of [`PitchDnnState::estimate_pitch`].
     #[debug(skip)]
     conv1_tmp1: Vec<f32>,
@@ -189,7 +187,6 @@ impl PitchDnnState {
             gru_state: vec![0.0; GRU_1_STATE_SIZE],
             xcorr_mem1: vec![0.0; (NB_XCORR_FEATURES + 2) * 2],
             xcorr_mem2: vec![0.0; (NB_XCORR_FEATURES + 2) * 2 * 8],
-            xcorr_mem3: vec![0.0; (NB_XCORR_FEATURES + 2) * 2 * 8],
             conv1_tmp1: vec![0.0; (NB_XCORR_FEATURES + 2) * 8],
             conv1_tmp2: vec![0.0; (NB_XCORR_FEATURES + 2) * 8],
             // Three frames of the second layer's eight channels.
@@ -197,26 +194,17 @@ impl PitchDnnState {
         }
     }
 
-    /// Initialize with pre-compiled weights (non-USE_WEIGHTS_FILE path).
+    /// Replaces the model and keeps the per-frame state.
     ///
-    /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
+    /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match PitchDnn::from_weights(arrays) {
             Some(model) => {
-                self.set_model(Arc::new(model));
+                self.model = Arc::new(model);
                 true
             }
             None => false,
         }
-    }
-
-    /// Installs `model` and clears the per-frame state.
-    pub(crate) fn set_model(&mut self, model: Arc<PitchDnn>) {
-        self.model = model;
-        self.gru_state.fill(0.0);
-        self.xcorr_mem1.fill(0.0);
-        self.xcorr_mem2.fill(0.0);
-        self.xcorr_mem3.fill(0.0);
     }
 
     /// Compute neural pitch estimate from IF and cross-correlation features.
