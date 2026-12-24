@@ -120,8 +120,10 @@ impl Encoder {
 
     /// Sets the coded bandwidth, or lets the encoder choose with `None` (default).
     ///
-    /// A fixed bandwidth stays the same at low bitrates, where a narrower one sounds better. If the
-    /// bandwidth of the input is known, [`Encoder::set_max_bandwidth`] is the better choice.
+    /// The encoder does not adapt a fixed bandwidth to the bitrate, although a narrower one sounds
+    /// better at low bitrates. The sample rate, very small packets and in-band FEC can still narrow
+    /// it. If the bandwidth of the input is known, [`Encoder::set_max_bandwidth`] is the better
+    /// choice.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_bandwidth(&mut self, bw: Option<Bandwidth>) {
