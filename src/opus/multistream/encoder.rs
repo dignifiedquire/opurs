@@ -104,25 +104,32 @@ impl ChannelSource<'_> {
                 Self::Mixed(..) => Err(Error::BadArg),
             };
         }
-        let dst = dst.iter_mut().step_by(dst_stride).take(frame_size);
+        // `for_each` needs one counter here, and a `for` loop two.
+        let dst = dst.chunks_mut(dst_stride);
         match self {
             Self::Int(src) => {
-                let src = src.iter().skip(src_channel).step_by(src_stride);
-                for (d, &s) in dst.zip(src) {
-                    *d = f32::from(s) * (1.0 / 32768.0);
-                }
+                let frames = dst.zip(src.chunks_exact(src_stride)).take(frame_size);
+                frames.for_each(|(d, s)| {
+                    if let (Some(d), Some(&s)) = (d.first_mut(), s.get(src_channel)) {
+                        *d = f32::from(s) * (1.0 / 32768.0);
+                    }
+                });
             }
             Self::Int24(src) => {
-                let src = src.iter().skip(src_channel).step_by(src_stride);
-                for (d, &s) in dst.zip(src) {
-                    *d = (1.0 / 32768.0 / 256.0) * s as f32;
-                }
+                let frames = dst.zip(src.chunks_exact(src_stride)).take(frame_size);
+                frames.for_each(|(d, s)| {
+                    if let (Some(d), Some(&s)) = (d.first_mut(), s.get(src_channel)) {
+                        *d = (1.0 / 32768.0 / 256.0) * s as f32;
+                    }
+                });
             }
             Self::Float(src) => {
-                let src = src.iter().skip(src_channel).step_by(src_stride);
-                for (d, &s) in dst.zip(src) {
-                    *d = s;
-                }
+                let frames = dst.zip(src.chunks_exact(src_stride)).take(frame_size);
+                frames.for_each(|(d, s)| {
+                    if let (Some(d), Some(&s)) = (d.first_mut(), s.get(src_channel)) {
+                        *d = s;
+                    }
+                });
             }
             Self::Mixed(..) => {}
         }
@@ -1057,5 +1064,35 @@ impl Encoder {
             tot_size += len;
         }
         tot_size
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_channel_in_fills_a_buffer_ending_inside_a_frame() {
+        let (channels, frame_size) = (3, 5);
+        let int: Vec<i16> = (1..=21).collect();
+        let int24: Vec<i32> = (1..=21).map(|x| x * 256).collect();
+        let float: Vec<f32> = (1..=21).map(|x| x as f32 / 32768.0).collect();
+        for source in [
+            ChannelSource::Int(&int),
+            ChannelSource::Int24(&int24),
+            ChannelSource::Float(&float),
+        ] {
+            for (channel, stride) in [(0, 1), (1, 2), (2, 2), (2, 3)] {
+                let mut dst = vec![-1.0; (frame_size - 1) * stride + 1];
+                let mut expected = dst.clone();
+                for i in 0..frame_size {
+                    expected[i * stride] = float[i * channels + channel];
+                }
+                source
+                    .copy_channel_in(&mut dst, stride, channels, channel, frame_size)
+                    .unwrap();
+                assert_eq!(dst, expected, "{source:?} {channel} {stride}");
+            }
+        }
     }
 }
