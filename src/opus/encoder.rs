@@ -47,7 +47,7 @@ use crate::{
     silk::{
         constants::DTX_ACTIVITY_THRESHOLD,
         encoder::{EncoderControl, Prefill},
-        fixed_point::{lin2log, log2lin},
+        fixed_point::{fix_const, lin2log, log2lin},
         indices::SignalType,
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, VARIABLE_HP_SMTH_COEF2},
         vad::OpusActivity,
@@ -1308,9 +1308,7 @@ impl Encoder {
         };
         self.variable_hp_smth2_q15 = (i64::from(self.variable_hp_smth2_q15)
             + ((i64::from(hp_freq_smth1 - self.variable_hp_smth2_q15)
-                * i64::from(
-                    (f64::from(VARIABLE_HP_SMTH_COEF2 * ((1) << 16) as f32) + 0.5f64) as i32 as i16,
-                ))
+                * i64::from(fix_const!(f64::from(VARIABLE_HP_SMTH_COEF2), 16) as i16))
                 >> 16)) as i32;
         let cutoff_hz: i32 = log2lin(self.variable_hp_smth2_q15 >> 8);
         {
