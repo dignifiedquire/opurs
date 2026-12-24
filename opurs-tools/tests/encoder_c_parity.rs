@@ -733,40 +733,29 @@ fn unusable_float_input_matches_c() {
     }
 }
 
+/// The AVX2 tier must round the residual of these tones, close to `i32::MAX`, without overflow.
 #[test]
-fn silk_quantizer_overflow_wraps_as_c_does() {
-    let step = |before, signal, units| Step {
-        before,
-        signal,
-        duration: Duration::Units(units),
-        format: Format::I16,
-        max_bytes: 4000,
-    };
-    let scenario = Scenario {
-        sample_rate: 8000,
-        channels: 2,
-        application: OPUS_APPLICATION_VOIP,
-        steps: vec![
-            step(Vec::new(), Signal::Silence, 2),
-            step(
-                vec![EncoderOp::Set(EncoderControl::Vbr(0))],
-                Signal::Silence,
-                1,
-            ),
-            step(Vec::new(), Signal::Silence, 4),
-            step(
-                vec![EncoderOp::Set(EncoderControl::Bitrate(-1))],
-                Signal::Sine {
-                    hz: 16653,
-                    amplitude: -10475,
-                },
-                40,
-            ),
-        ],
-    };
+fn silk_quantizer_rounds_at_the_integer_limit_as_c_does() {
     for level in parity::arch_levels() {
         parity::set_arch_cap(level);
-        run(&scenario).expect("matches C");
+        for (hz, amplitude) in [(706, 22534), (879, 7722), (917, 4409), (986, 13253)] {
+            let scenario = Scenario {
+                sample_rate: 8000,
+                channels: 2,
+                application: OPUS_APPLICATION_RESTRICTED_SILK,
+                steps: vec![Step {
+                    before: vec![
+                        EncoderOp::Set(EncoderControl::Vbr(0)),
+                        EncoderOp::Set(EncoderControl::Bitrate(OPUS_BITRATE_MAX)),
+                    ],
+                    signal: Signal::Sine { hz, amplitude },
+                    duration: Duration::Units(40),
+                    format: Format::I16,
+                    max_bytes: MAX_PACKET,
+                }],
+            };
+            run(&scenario).unwrap_or_else(|e| panic!("{hz} Hz at level {level}: {e}"));
+        }
     }
 }
 

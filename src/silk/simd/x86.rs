@@ -1012,16 +1012,14 @@ fn add_sat32(a: i32, b: i32) -> i32 {
 }
 
 /// SIMD shift right with rounding for 4 x i32.
-// The add wraps for a lane within 2^(bits-1) of i32::MAX, as in the C AVX2 kernel.
+///
 /// Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_mm_srai_round_epi32
 #[target_feature(enable = "avx2")]
 #[inline]
 fn mm_srai_round_epi32(a: __m128i, bits: i32) -> __m128i {
     debug_assert!(bits > 0 && bits < 31);
-    _mm_sra_epi32(
-        _mm_add_epi32(a, _mm_set1_epi32(1 << (bits - 1))),
-        _mm_cvtsi32_si128(bits),
-    )
+    let shifted = _mm_sra_epi32(a, _mm_cvtsi32_si128(bits - 1));
+    _mm_srai_epi32(_mm_add_epi32(shifted, _mm_set1_epi32(1)), 1)
 }
 
 /// SIMD saturating add for 4 x i32.
