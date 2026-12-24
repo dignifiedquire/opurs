@@ -28,6 +28,11 @@ const SAMPLE_RATES: &[i32] = &[8000, 12000, 16000, 24000, 48000, 96000];
 const FRAME_UNITS: &[usize] = &[1, 2, 4, 8, 16, 24, 32, 40, 48];
 /// Bytes of the largest output buffer.
 const MAX_PACKET: u16 = 4000;
+#[cfg(feature = "dnn")]
+const TONE: Signal = Signal::Sine {
+    hz: 440,
+    amplitude: 8000,
+};
 
 /// The sample format of an encode call.
 #[derive(Clone, Copy, Debug)]
@@ -506,6 +511,128 @@ fn dred_after_long_silence_matches_c() {
             max_bytes: MAX_PACKET,
         })
         .expect("matches C");
+    }
+}
+
+/// Encodes `steps` with the longest DRED at each arch level and compares the packets with C.
+#[cfg(feature = "dnn")]
+fn assert_dred_matches_c(
+    sample_rate: i32,
+    channels: i32,
+    application: i32,
+    mode: i32,
+    mut steps: Vec<Step>,
+) {
+    let setup = [
+        EncoderControl::ForceMode(mode),
+        EncoderControl::Bitrate(128_000),
+        EncoderControl::PacketLossPerc(25),
+        EncoderControl::DredDuration(104),
+    ];
+    steps[0].before.splice(0..0, setup.map(EncoderOp::Set));
+    let scenario = Scenario {
+        sample_rate,
+        channels,
+        application,
+        steps,
+    };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        run(&scenario).expect("encoder matches C");
+    }
+}
+
+/// Returns `count` steps that encode `signal` in frames of `units` times 2.5 ms.
+#[cfg(feature = "dnn")]
+fn repeat_frame(signal: &Signal, units: usize, count: usize) -> Vec<Step> {
+    let step = Step {
+        before: Vec::new(),
+        signal: signal.clone(),
+        duration: Duration::Units(units),
+        format: Format::I16,
+        max_bytes: MAX_PACKET,
+    };
+    vec![step; count]
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_of_loud_input_matches_c() {
+    let loud = Signal::Sine {
+        hz: 440,
+        amplitude: 32000,
+    };
+    for sample_rate in [8000, 12000, 24000] {
+        for channels in [1, 2] {
+            assert_dred_matches_c(
+                sample_rate,
+                channels,
+                OPUS_APPLICATION_VOIP,
+                OPUS_AUTO,
+                repeat_frame(&loud, 8, 6),
+            );
+        }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_with_few_latents_matches_c() {
+    assert_dred_matches_c(
+        48000,
+        1,
+        OPUS_APPLICATION_VOIP,
+        OPUS_AUTO,
+        repeat_frame(&TONE, 8, 6),
+    );
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_of_long_stereo_frames_matches_c() {
+    for units in [16, 24] {
+        assert_dred_matches_c(
+            16000,
+            2,
+            OPUS_APPLICATION_VOIP,
+            MODE_SILK_ONLY,
+            repeat_frame(&TONE, units, 6),
+        );
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_after_a_silent_first_frame_matches_c() {
+    let mut steps = repeat_frame(&Signal::Silence, 8, 1);
+    steps.extend(repeat_frame(&TONE, 8, 4));
+    assert_dred_matches_c(48000, 1, OPUS_APPLICATION_VOIP, OPUS_AUTO, steps);
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_of_the_oldest_latent_matches_c() {
+    let mut steps = repeat_frame(&Signal::Silence, 8, 40);
+    steps.extend(repeat_frame(&TONE, 8, 10));
+    steps.extend(repeat_frame(&Signal::Silence, 8, 5));
+    steps.extend(repeat_frame(&TONE, 24, 1));
+    assert_dred_matches_c(48000, 1, OPUS_APPLICATION_AUDIO, MODE_CELT_ONLY, steps);
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_restarted_after_silence_matches_c() {
+    for units in [1, 4, 8] {
+        let mut steps = repeat_frame(&TONE, 8, 10);
+        steps.extend(repeat_frame(&Signal::Silence, 8, 10));
+        let duration = |value| vec![EncoderOp::Set(EncoderControl::DredDuration(value))];
+        let mut off = repeat_frame(&Signal::Silence, 8, 1);
+        off[0].before = duration(0);
+        let mut on = repeat_frame(&TONE, units, 10);
+        on[0].before = duration(104);
+        steps.extend(off);
+        steps.extend(on);
+        assert_dred_matches_c(48000, 1, OPUS_APPLICATION_VOIP, OPUS_AUTO, steps);
     }
 }
 

@@ -232,7 +232,7 @@ impl DredEncoder {
                     self.latent_offset += 1;
                 }
             }
-            pcm_offset += process_size;
+            pcm_offset += process_size * self.channels;
             remaining16k -= process_size16k;
         }
     }
@@ -264,7 +264,7 @@ impl DredEncoder {
             delayed_dred = true;
             self.last_extra_dred_offset = 0;
         }
-        while latent_offset < self.latents_buffer_fill
+        while latent_offset + 1 < self.latents_buffer_fill
             && !is_voice_active(activity_mem, latent_offset)
         {
             latent_offset += 1;
@@ -323,7 +323,7 @@ impl DredEncoder {
         let mut prev_active = false;
         let mut dred_encoded = 0;
         let limit =
-            (2 * max_chunks as i32).min(self.latents_buffer_fill as i32 - latent_offset as i32 - 1);
+            (2 * max_chunks as i32).min(self.latents_buffer_fill as i32 - latent_offset as i32);
         let mut i = 0usize;
         while (i as i32) < limit {
             let q_level = compute_quantizer(q0, dq, qmax, i / 2);
@@ -426,12 +426,12 @@ fn convert_to_16k(
     let mut downmix = [0.0f32; MAX_DOWNMIX_BUFFER];
     if channels == 1 {
         for i in 0..in_len {
-            downmix[up * i] = f32::from(float2int16(up as f32 * input[i])) + VERY_SMALL;
+            downmix[up * i] = up as f32 * f32::from(float2int16(input[i])) + VERY_SMALL;
         }
     } else {
         for i in 0..in_len {
-            let mix = 0.5 * up as f32 * (input[2 * i] + input[2 * i + 1]);
-            downmix[up * i] = f32::from(float2int16(mix)) + VERY_SMALL;
+            let mix = 0.5 * (input[2 * i] + input[2 * i + 1]);
+            downmix[up * i] = up as f32 * f32::from(float2int16(mix)) + VERY_SMALL;
         }
     }
 
