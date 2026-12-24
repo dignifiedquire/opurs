@@ -123,6 +123,10 @@ This allows us to derive O(N) encoding and O(N*log(K)) decoding routines for
   year=1986
 }*/
 
+/// The values `U(n, k)` for `n <= k`, at `[n][k]`.
+///
+/// They suffice for the bands below 20 kHz. Some extra bands of the quality
+/// extension also need [`pvq_u_fallback`].
 const PVQ_U_DATA2: [&[u32]; 15] = [
     /*N=0, K=0...176:*/
     &[
@@ -319,6 +323,8 @@ fn load_pvq_u(n: usize, k: usize) -> u32 {
     pvq_u_fallback(n.min(k) as u32, n.max(k) as u32)
 }
 
+/// Replaces a row of `U` by the next one, with `ui0` as its first value.
+///
 /// Upstream C: celt/cwrs.c:unext
 #[inline]
 fn unext(u: &mut [u32], mut ui0: u32) {
@@ -334,6 +340,8 @@ fn unext(u: &mut [u32], mut ui0: u32) {
     }
 }
 
+/// Computes `U(n, k)` for values past the table.
+///
 /// Upstream C: celt/cwrs.c:ncwrs_urow (SMALL_FOOTPRINT path)
 #[cold]
 #[inline(never)]
@@ -379,6 +387,10 @@ fn pvq_u_fallback(n: u32, k: u32) -> u32 {
     u[k as usize]
 }
 
+/// Returns the number of pulse vectors with `n` dimensions and `k` pulses.
+///
+/// The number has to fit in 32 bits.
+///
 /// Upstream C: celt/cwrs.c:CELT_PVQ_V (macro)
 #[inline]
 #[must_use]
@@ -386,6 +398,8 @@ pub fn pvq_v(n: u32, k: u32) -> u32 {
     pvq_u(n, k) + pvq_u(n, k + 1)
 }
 
+/// Returns the index of `y` among the vectors with `n` dimensions and as many pulses.
+///
 /// Upstream C: celt/cwrs.c:icwrs
 #[must_use]
 pub fn icwrs(n: usize, y: &[i32]) -> u32 {
@@ -419,6 +433,8 @@ pub fn icwrs(n: usize, y: &[i32]) -> u32 {
     i
 }
 
+/// Encodes the vector `y` with `k` pulses as its index among [`pvq_v`] vectors.
+///
 /// Upstream C: celt/cwrs.c:encode_pulses
 pub fn encode_pulses(y: &[i32], k: i32, enc: &mut RangeCoder<'_>) {
     let n = y.len();
@@ -479,6 +495,8 @@ fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usiz
     (k, i, yy)
 }
 
+/// Writes the vector with the index `i` of [`icwrs`] to `y`, and returns its energy.
+///
 /// Upstream C: celt/cwrs.c:cwrsi
 pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     debug_assert!(k > 0);
@@ -525,6 +543,8 @@ pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     yy
 }
 
+/// Decodes a vector with `k` pulses into `y`, and returns its energy.
+///
 /// Upstream C: celt/cwrs.c:decode_pulses
 pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut RangeCoder<'_>) -> f32 {
     let n = y.len();

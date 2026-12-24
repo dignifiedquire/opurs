@@ -60,25 +60,36 @@ enum ThetaRounding {
     Up,
 }
 
-/// Band encoding/decoding context.
+/// State shared by the functions coding a band.
 ///
-/// Upstream C: celt/bands.c:struct BandCtx
+/// Amounts of bits are in eighths of a bit.
+///
+/// Upstream C: celt/bands.c:band_ctx
 #[derive(derive_more::Debug)]
 struct BandCtx<'a, 'b> {
     encode: bool,
     resynth: Resynthesis,
     m: &'a CustomMode,
+    /// The band being coded.
     i: usize,
+    /// The first band with intensity stereo.
     intensity: usize,
     spread: Spread,
+    /// Doublings of the frequency resolution, or of the time resolution if negative.
     tf_change: i32,
+    /// The bits left in the frame.
     remaining_bits: i32,
+    /// The amplitudes of the bands, with the second channel from `nb_ebands` on. Unused by the
+    /// decoder.
     #[debug(skip)]
     band_e: &'a [f32],
+    /// The state of the noise generator.
     seed: u32,
     arch: Arch,
     theta_rounding: ThetaRounding,
+    /// Turns phase inversion off, even if the stream contains it.
     disable_inv: bool,
+    /// Set for the first band of a frame with short blocks, because it has nothing to fold from.
     avoid_split_noise: bool,
     /// Scratch for the pulses of a partition, or for reordering the bins of a band.
     #[debug(skip)]
@@ -86,16 +97,21 @@ struct BandCtx<'a, 'b> {
     /// Scratch for the PVQ searches, present only when encoding.
     #[debug(skip)]
     search_scratch: Option<&'b mut [f32]>,
+    /// The coder of the quality extension.
     #[cfg(feature = "qext")]
     ext_ec: &'b mut RangeCoder<'a>,
     #[cfg(feature = "qext")]
     extra_bits: i32,
+    /// The size of the quality extension.
     #[cfg(feature = "qext")]
     ext_total_bits: i32,
+    /// Set for the bands coded only by the quality extension.
     #[cfg(feature = "qext")]
     extra_bands: bool,
+    /// The bits of the quality extension for this band.
     #[cfg(feature = "qext")]
     ext_b: i32,
+    /// The most bits of each band in the main stream, for all channels. Empty for the extra bands.
     #[cfg(feature = "qext")]
     cap: &'b [i32],
 }
@@ -150,11 +166,12 @@ impl BandCtx<'_, '_> {
         }
     }
 
-    /// Codes the angle between `x` and `y`, and returns the gains and the bit split it implies.
+    /// Codes the energy ratio of two vectors as an angle, and returns the gains and bits it gives.
     ///
-    /// Takes the bits it uses from `b`, and clears the blocks of a silent vector in `fill`. When it
-    /// encodes stereo, it replaces `x` and `y` by mid and side, or `x` by the downmix of intensity
-    /// stereo.
+    /// The vectors are `x` and `y`, or mid and side for stereo. Takes the bits
+    /// it uses from `b`, and clears the blocks of a silent vector in `fill`.
+    /// When it encodes stereo, it replaces `x` and `y` by mid and side, or `x`
+    /// by the downmix of intensity stereo.
     ///
     /// Upstream C: celt/bands.c:compute_theta
     #[inline(never)]
@@ -224,6 +241,7 @@ impl BandCtx<'_, '_> {
                             + i32::from(((n - 1) << 7) as i16)
                                 * i32::from(bitexact_log2tan(iside, imid) as i16))
                             >> 15;
+                        // Noise would fill a half without bits, so its energy becomes 0.
                         if delta > *b {
                             itheta = qn;
                         } else if delta < -*b {
@@ -231,6 +249,7 @@ impl BandCtx<'_, '_> {
                         }
                     }
                 } else {
+                    // The bias favors the two ends, where a single vector has all the energy.
                     let bias: i32 = if itheta > 8192 {
                         32767 / qn
                     } else {
@@ -255,6 +274,9 @@ impl BandCtx<'_, '_> {
                     }
                 }
             }
+            // In stereo, the lower half of the angles is 3 times as likely as the upper one. All
+            // angles are equally likely for a time split and for stereo with two samples. The
+            // middle is the most likely one for a frequency split.
             if stereo && n > 2 {
                 let p0: i32 = 3;
                 let mut x = itheta;
@@ -403,6 +425,7 @@ impl BandCtx<'_, '_> {
             } else {
                 inv = false;
             }
+            // The stream contains the flag even if it is ignored here, so it is always read above.
             if self.disable_inv {
                 inv = false;
             }
@@ -444,6 +467,8 @@ impl BandCtx<'_, '_> {
         }
     }
 
+    /// Codes the sign of each channel in a band with a single sample, while bits are left.
+    ///
     /// Upstream C: celt/bands.c:quant_band_n1
     #[inline]
     fn quant_band_n1(
@@ -492,6 +517,11 @@ impl BandCtx<'_, '_> {
         1
     }
 
+    /// Codes a band of a single channel, in halves if its bits exceed the largest codebook.
+    ///
+    /// `lm` falls by 1 with each split, down to -1. The other parameters and
+    /// the result are those of [`Self::quant_band`].
+    ///
     /// Upstream C: celt/bands.c:quant_partition
     #[inline]
     fn quant_partition(
@@ -511,6 +541,7 @@ impl BandCtx<'_, '_> {
         let i = self.i;
         let spread = self.spread;
         let cache = &m.cache.bits[m.cache.index[(lm + 1) as usize * m.nb_ebands + i] as usize..];
+        // A split pays off from 1.5 bits beyond the largest codebook.
         if lm != -1 && b > i32::from(cache[cache[0] as usize]) + 12 && x.len() > 2 {
             let n = x.len() / 2;
             lm -= 1;
@@ -556,6 +587,8 @@ impl BandCtx<'_, '_> {
                 mid = 1.0f32 / 32768.0f32 * imid as f32;
                 side = 1.0f32 / 32768.0f32 * iside as f32;
             }
+            // The quieter half of a time split gets more bits than its energy calls for. The first
+            // branch approximates pre-echo masking, and the second one forward masking.
             if b0 > 1 && itheta & 0x3fff != 0 {
                 if itheta > 8192 {
                     delta -= delta >> (4 - lm);
@@ -671,6 +704,7 @@ impl BandCtx<'_, '_> {
                 let mut q = bits2pulses(m, i, lm, b);
                 let mut curr_bits = pulses2bits(m, i, lm, q);
                 self.remaining_bits -= curr_bits;
+                // The nearest number of pulses can cost more than the bits left.
                 while self.remaining_bits < 0 && q > 0 {
                     self.remaining_bits += curr_bits;
                     q -= 1;
@@ -746,6 +780,7 @@ impl BandCtx<'_, '_> {
                         } else {
                             if let Some(lb) = lowband {
                                 for (x, &l) in x.iter_mut().zip(lb) {
+                                    // About 48 dB below the RMS of `lowband`.
                                     let mut tmp = 1.0f32 / 256.0f32;
                                     self.seed = lcg_rand(self.seed);
                                     tmp = if self.seed & 0x8000 != 0 { tmp } else { -tmp };
@@ -774,6 +809,7 @@ impl BandCtx<'_, '_> {
                         } else {
                             if let Some(lb) = lowband {
                                 for (x, &l) in x.iter_mut().zip(lb) {
+                                    // About 48 dB below the RMS of `lowband`.
                                     let mut tmp = 1.0f32 / 256.0f32;
                                     self.seed = lcg_rand(self.seed);
                                     tmp = if self.seed & 0x8000 != 0 { tmp } else { -tmp };
@@ -797,6 +833,9 @@ impl BandCtx<'_, '_> {
     }
 
     /// Codes a band of the quality extension with cubic quantization, for more bits than PVQ uses.
+    ///
+    /// Splits the band in halves down to `lm` 0, while it has more than 2 bits
+    /// per sample.
     ///
     /// Upstream C: celt/bands.c:cubic_quant_partition
     #[cfg(feature = "qext")]
@@ -864,6 +903,15 @@ impl BandCtx<'_, '_> {
         }
     }
 
+    /// Codes a band of a single channel, and returns a bit for each block with content.
+    ///
+    /// `b` is in eighths of a bit. `lowband` holds the values to fold from, and
+    /// only keeps them with a `lowband_scratch`. `fill` has a bit for each of
+    /// its blocks with content.
+    ///
+    /// The norm of the band becomes `gain`. `lowband_out` receives a copy to
+    /// fold from, scaled to an RMS of `gain`.
+    ///
     /// Upstream C: celt/bands.c:quant_band
     #[inline]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -1011,6 +1059,11 @@ impl BandCtx<'_, '_> {
         cm
     }
 
+    /// Codes a band of two channels as mid and side, or as the downmix of intensity stereo.
+    ///
+    /// The norm of each channel becomes 1. The other parameters and the result
+    /// are those of [`Self::quant_band`].
+    ///
     /// Upstream C: celt/bands.c:quant_band_stereo
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     fn quant_band_stereo(
@@ -1086,6 +1139,8 @@ impl BandCtx<'_, '_> {
             mid = 1.0f32 / 32768.0f32 * imid as f32;
             side = 1.0f32 / 32768.0f32 * iside as f32;
         }
+        // Mid and side are orthogonal. With two samples, a sign is enough to derive one of them
+        // from the other.
         if n == 2 {
             let mut sign: i32 = 0;
             mbits = b;
@@ -1096,8 +1151,6 @@ impl BandCtx<'_, '_> {
             mbits -= sbits;
             let c = i32::from(itheta > 8192);
             self.remaining_bits -= qalloc + sbits;
-            // When c != 0, x2=y,y2=x; otherwise x2=x,y2=y.
-            // We work with (x,y) directly and swap logic as needed.
             if sbits != 0 {
                 if encode {
                     sign = if c != 0 {
@@ -1111,7 +1164,8 @@ impl BandCtx<'_, '_> {
                 }
             }
             sign = 1 - 2 * sign;
-            // quant_band on x2 (the "primary" channel for this theta)
+            // `quant_band` codes the stronger of the two. An angle of 16384 clears the low bits of
+            // `fill`, but the band still folds from them.
             if c != 0 {
                 cm = self.quant_band(
                     y,
@@ -1125,7 +1179,6 @@ impl BandCtx<'_, '_> {
                     orig_fill,
                     ec,
                 );
-                // y2=x: x[0] = -sign * y[1], x[1] = sign * y[0]
                 x[0] = -sign as f32 * y[1];
                 x[1] = sign as f32 * y[0];
             } else {
@@ -1141,7 +1194,6 @@ impl BandCtx<'_, '_> {
                     orig_fill,
                     ec,
                 );
-                // y2=y: y[0] = -sign * x[1], y[1] = sign * x[0]
                 y[0] = -sign as f32 * x[1];
                 y[1] = sign as f32 * x[0];
             }
@@ -1175,6 +1227,8 @@ impl BandCtx<'_, '_> {
             let mut rebalance = self.remaining_bits;
             #[cfg(feature = "qext")]
             let saved_ext_b = self.ext_b;
+            // The mid keeps a norm of 1 for folding, and `stereo_merge` scales it. The side has no
+            // bits in `fill`, so nothing is folded into it.
             if mbits >= sbits {
                 #[cfg(feature = "qext")]
                 let qext_extra = {
@@ -1206,6 +1260,8 @@ impl BandCtx<'_, '_> {
                 if rebalance > (3) << BITRES && itheta != 0 {
                     sbits += rebalance - ((3) << BITRES);
                 }
+                // Cubic quantization of the mid can use more bits than planned, and the angle of
+                // the side has to fit in the rest.
                 #[cfg(feature = "qext")]
                 if self.extra_bands {
                     sbits = sbits.min(self.remaining_bits);
@@ -1292,6 +1348,7 @@ impl BandCtx<'_, '_> {
     }
 }
 
+/// The fields of [`BandCtx`] restored between the two roundings of theta.
 #[derive(Copy, Clone, Debug)]
 struct BandCtxSnapshot {
     encode: bool,
@@ -1316,19 +1373,35 @@ struct BandCtxSnapshot {
     ext_b: i32,
 }
 
-/// Upstream C: celt/bands.c:struct SplitCtx
+/// Gains and bits of mid and side, or of the two halves of a band.
+///
+/// The squares of the gains add up to 1, so the angle gives both.
+///
+/// Upstream C: celt/bands.c:split_ctx
 #[derive(Copy, Clone, Debug)]
 struct SplitCtx {
+    /// Set if intensity stereo inverts the right channel.
     inv: bool,
+    /// The gain of the first vector in Q15.
     imid: i32,
+    /// The gain of the second vector in Q15.
     iside: i32,
+    /// The extra bits of the second vector for the least squared error, in eighths of a bit.
     delta: i32,
+    /// From 0, with all energy in the first vector, to 16384, with all of it in the second.
     itheta: i32,
+    /// The size of the coded angle, in eighths of a bit.
     qalloc: i32,
+    /// [`Self::itheta`] refined by the quality extension, from 0 to `1 << 30`.
     #[cfg(feature = "qext")]
     itheta_q30: i32,
 }
 
+/// Approximates `cos(x * pi / 2)` in Q15, for an `x` in Q14 from 64 to 16383.
+///
+/// The bit allocation depends on the result, so it has to be the same on every
+/// platform.
+///
 /// Upstream C: celt/bands.c:bitexact_cos
 #[inline]
 #[must_use]
@@ -1352,6 +1425,8 @@ pub fn bitexact_cos(x: i16) -> i16 {
     (1 + i32::from(x2)) as i16
 }
 
+/// Approximates `log2(isin / icos)` in Q11, with the same result on every platform.
+///
 /// Upstream C: celt/bands.c:bitexact_log2tan
 #[must_use]
 pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
@@ -1374,8 +1449,12 @@ pub fn bitexact_log2tan(mut isin: i32, mut icos: i32) -> i32 {
             >> 15)
 }
 
+/// Computes the weights of two channels with the amplitudes `ex` and `ey` for adding distortions.
+///
 /// Upstream C: celt/bands.c:compute_channel_weights
 fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
+    // Amplitudes roughly match the masking between the ears. Squares would minimize the error of
+    // the signal. The smaller amplitude raises both weights, to bring them closer together.
     let min_e = if ex < ey { ex } else { ey };
     ex += min_e / 3.0f32;
     ey += min_e / 3.0f32;
@@ -1383,6 +1462,8 @@ fn compute_channel_weights(mut ex: f32, mut ey: f32, w: &mut [f32]) {
     w[1] = ey;
 }
 
+/// Replaces `x` by the sum of both channels, weighted by their amplitudes.
+///
 /// Upstream C: celt/bands.c:intensity_stereo
 #[inline]
 fn intensity_stereo(m: &CustomMode, x: &mut [f32], y: &[f32], band_e: &[f32], i: usize) {
@@ -1397,6 +1478,10 @@ fn intensity_stereo(m: &CustomMode, x: &mut [f32], y: &[f32], band_e: &[f32], i:
     }
 }
 
+/// Replaces left and right by mid and side, scaled by `sqrt(0.5)`.
+///
+/// The side is right minus left.
+///
 /// Upstream C: celt/bands.c:stereo_split
 #[inline]
 fn stereo_split(x: &mut [f32], y: &mut [f32]) {
@@ -1408,12 +1493,17 @@ fn stereo_split(x: &mut [f32], y: &mut [f32]) {
     }
 }
 
+/// Replaces mid and side by left and right, with a norm of 1 each.
+///
+/// `mid` is the gain of the mid. The one of the side is already applied.
+///
 /// Upstream C: celt/bands.c:stereo_merge
 #[inline]
 fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
     let (xp, side) = dual_inner_prod(y, x, y, x.len(), _arch);
     let xp = mid * xp;
     let mid2 = mid;
+    // The energies of left and right.
     let el = mid2 * mid2 + side - 2.0f32 * xp;
     let er = mid2 * mid2 + side + 2.0f32 * xp;
     if er < 6e-4f32 || el < 6e-4f32 {
@@ -1430,6 +1520,10 @@ fn stereo_merge(x: &mut [f32], y: &mut [f32], mid: f32, _arch: Arch) {
     }
 }
 
+/// Returns the steps of the angle, an even number up to 256, or 1 if the angle is not coded.
+///
+/// `b`, `offset` and `pulse_cap` are in eighths of a bit.
+///
 /// Upstream C: celt/bands.c:compute_qn
 #[inline]
 fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, split: Split) -> i32 {
@@ -1439,6 +1533,8 @@ fn compute_qn(n: i32, b: i32, offset: i32, pulse_cap: i32, split: Split) -> i32 
         n2 -= 1;
     }
     let mut qb = sudiv(b + n2 * offset, n2);
+    // The limit leaves enough bits for a pulse in the side at an angle of 16384. Nothing is folded
+    // into the side, so it would collapse without one.
     qb = if b - pulse_cap - ((4) << 3) < qb {
         b - pulse_cap - ((4) << 3)
     } else {
@@ -1558,11 +1654,24 @@ pub enum StereoCoding {
     Dual,
 }
 
-/// Codes the residual of every band.
+/// Codes the normalized spectrum of the bands `start` to `end - 1`.
 ///
-/// `scratch` holds at least [`BAND_SCRATCH_LEN`] values, or [`BAND_ENCODE_SCRATCH_LEN`] to encode,
-/// and its contents never affect the result. `blocks` is the number of short blocks of the frame,
-/// or 1 for a long block.
+/// Amounts of bits are in eighths of a bit. `pulses` holds the bits of each
+/// band, and `total_bits` those of the frame, including the ones already used.
+/// `balance` holds the bits left over by the allocation. The bands from
+/// `coded_bands` on get no bits. `intensity` is the first band with intensity
+/// stereo.
+///
+/// `blocks` is the number of short blocks of the frame, or 1 for a long block.
+/// `lm` is log2 of the number of short blocks fitting in the frame. `band_e`
+/// holds the amplitudes of the bands, and only the encoder reads it.
+///
+/// `collapse_masks` receives a mask for each band and channel, with a bit for
+/// each block with content.
+///
+/// `scratch` holds at least [`BAND_SCRATCH_LEN`] values, or
+/// [`BAND_ENCODE_SCRATCH_LEN`] to encode, and its contents never affect the
+/// result.
 ///
 /// Upstream C: celt/bands.c:quant_all_bands
 #[inline]
@@ -1625,6 +1734,7 @@ pub fn quant_all_bands<'a>(
     #[cfg(not(feature = "qext"))]
     let theta_rdo = theta_rdo_base;
     let resynth = !encode || theta_rdo;
+    // No band folds from the last one, so it needs no space.
     let norm_size = ((m.ebands[m.nb_ebands - 1] as usize) << lm) - norm_offset;
 
     let (norm, scratch) = scratch.split_at_mut(MAX_NORM);
@@ -1755,6 +1865,7 @@ pub fn quant_all_bands<'a>(
             while fold_end < i && first_bin(fold_end) < first + n {
                 fold_end += 1;
             }
+            // The source can overlap several bands, so this combines their masks.
             x_cm = 0;
             y_cm = 0;
             for masks in
@@ -1765,6 +1876,7 @@ pub fn quant_all_bands<'a>(
             }
             Some(lowband)
         } else {
+            // Without a source, noise fills all blocks.
             y_cm = (1 << blocks) - 1;
             x_cm = y_cm;
             None
@@ -1788,8 +1900,7 @@ pub fn quant_all_bands<'a>(
             }
             if channels == 2 {
                 if dual_stereo {
-                    // channels aliases X and Y to norm in this path; run both channel calls on the same
-                    // dummy band to preserve ordering without out-of-range x_/y_ access.
+                    // These bands have no bins in `x_` and `y_`, so both channels share a dummy.
                     let dummy = &mut norm[..n];
                     x_cm = ctx.quant_band(
                         dummy,
@@ -2041,6 +2152,7 @@ pub fn quant_all_bands<'a>(
         masks[0] = x_cm as u8;
         masks[channels - 1] = y_cm as u8;
         balance += pulses[i] + tell;
+        // Folding needs a source with more than 1 bit per sample.
         update_lowband = b > (n as i32) << BITRES;
         ctx.avoid_split_noise = false;
     }

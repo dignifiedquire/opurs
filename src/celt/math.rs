@@ -1,4 +1,4 @@
-//! Fixed-point and floating-point math operations.
+//! Floating-point and integer math operations.
 //!
 //! Upstream C: `celt/mathops.c`
 //! Upstream C: `celt/bands.c`
@@ -22,6 +22,8 @@ const C_C: f32 = 0.08595542f32;
 /// Upstream C: celt/mathops.h:cE
 const C_E: f32 = PI / 2_f32;
 
+/// Approximates `atan2(y, x)` in radians, or returns 0 if both are nearly 0.
+///
 /// Upstream C: celt/mathops.h:fast_atan2f
 #[inline]
 #[must_use]
@@ -41,10 +43,9 @@ pub(crate) fn fast_atan2f(y: f32, x: f32) -> f32 {
     }
 }
 
-/// Arctangent approximation normalized to return `(2/pi)*atan(x)` for x in [0, 1].
-/// Uses a 15th-order Remez polynomial (odd powers only).
+/// Approximates `2 / pi * atan(x)` for `x` from 0 to 1.
 ///
-/// Upstream C: celt/mathops.h:celt_atan_norm (new in 1.6.1)
+/// Upstream C: celt/mathops.h:celt_atan_norm
 #[inline]
 #[allow(
     clippy::approx_constant,
@@ -81,10 +82,11 @@ fn atan_norm(x: f32) -> f32 {
                                                         + x_sq * ATAN2_COEFF_A15)))))))
 }
 
-/// Arctangent of y/x for positive y, x, normalized to return `(2/pi)*atan2(y,x)`.
-/// Result is in [0, 1].
+/// Approximates `2 / pi * atan2(y, x)` for positive values, or returns 0 if both are nearly 0.
 ///
-/// Upstream C: celt/mathops.h:celt_atan2p_norm (new in 1.6.1)
+/// The result lies between 0 and 1.
+///
+/// Upstream C: celt/mathops.h:celt_atan2p_norm
 #[inline]
 #[must_use]
 pub fn atan2p_norm(y: f32, x: f32) -> f32 {
@@ -98,6 +100,8 @@ pub fn atan2p_norm(y: f32, x: f32) -> f32 {
     }
 }
 
+/// Returns the largest magnitude in `x`, or 0 if `x` is empty.
+///
 /// Upstream C: celt/mathops.h:celt_maxabs16
 #[inline]
 #[must_use]
@@ -122,9 +126,8 @@ pub(crate) fn maxabs16(x: &[f32]) -> f32 {
     if maxval > -minval { maxval } else { -minval }
 }
 
-// the functions below are analogous to the macros defined in mathops.h header.
-// importantly, some of them do conversion to f64 before doing the operation, to make sure the results will match the original implementation.
-// it uses the f64 math functions because they are more portable, so we are stuck with them too if we want reproducible bitcode.
+// C computes several of these functions in double precision, so they convert to `f64` for the same
+// rounding.
 
 /// Upstream C: celt/mathops.h:celt_sqrt
 #[inline]
@@ -149,10 +152,8 @@ pub(crate) fn rsqrt(x: f32) -> f32 {
     1.0f32 / sqrt(x)
 }
 
+/// Computes `cos(x * pi / 2)` in double precision.
 ///
-/// C definition: `((float)cos((.5f*PI)*(x)))` where PI is a double literal.
-/// In C, `.5f * PI` promotes to double (since PI is 3.1415926535897931, a double),
-/// then `* x` also promotes x to double. So the entire argument is computed in f64.
 /// Upstream C: celt/mathops.h:celt_cos_norm
 #[inline]
 #[must_use]
@@ -160,10 +161,10 @@ pub(crate) fn cos_norm(x: f32) -> f32 {
     (0.5 * f64::consts::PI * f64::from(x)).cos() as f32
 }
 
-/// Polynomial approximation of cos(PI/2 * x) using only even-powered terms.
+/// Approximates `cos(x * pi / 2)` with a polynomial of degree 8.
 ///
-/// This is NOT the same as `cos_norm` — it uses a Lolremez polynomial
-/// approximation that must match the C reference exactly for QEXT bit-exactness.
+/// The quality extension depends on the exact results, and `cos_norm` gives
+/// others.
 ///
 /// Upstream C: celt/mathops.h:celt_cos_norm2
 #[inline]
@@ -194,8 +195,8 @@ pub fn cos_norm2(x: f32) -> f32 {
                         * (COS_COEFF_A4 + x_norm_sq * (COS_COEFF_A6 + x_norm_sq * COS_COEFF_A8))))
 }
 
+/// Returns the natural logarithm, computed from [`log2`].
 ///
-/// Computed as `log2(x) * 0.6931471805599453f`, as C does.
 /// Upstream C: celt/mathops.h:celt_log
 #[cfg(feature = "osce")]
 #[inline]
@@ -216,9 +217,8 @@ pub(crate) fn log10(x: f32) -> f32 {
     f64::from(x).log10() as f32
 }
 
+/// Returns the base 2 logarithm, computed in double precision.
 ///
-/// We match the default non-FLOAT_APPROX float path:
-/// `((float)(1.442695040888963387*log(x)))`.
 /// Upstream C: celt/mathops.h:celt_log2
 #[inline]
 #[allow(
@@ -231,9 +231,8 @@ pub fn log2(x: f32) -> f32 {
     (1.442695040888963387_f64 * f64::from(x).ln()) as f32
 }
 
+/// Returns 2 to the power of `x`, computed in double precision.
 ///
-/// We match the default non-FLOAT_APPROX float path:
-/// `((float)exp(0.6931471805599453094*(x)))`.
 /// Upstream C: celt/mathops.h:celt_exp2
 #[inline]
 #[allow(
@@ -298,6 +297,8 @@ pub(crate) fn median_of_5(x: &[f32]) -> f32 {
 #[inline]
 pub(crate) fn cold_path() {}
 
+/// Returns the state after `seed` of a linear congruential generator.
+///
 /// Upstream C: celt/bands.c:celt_lcg_rand
 #[inline]
 #[must_use]

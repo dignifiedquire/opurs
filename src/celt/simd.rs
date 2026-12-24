@@ -22,13 +22,10 @@ pub(crate) mod aarch64;
 // Each function dispatches based on the `arch` parameter, which was detected
 // once at encoder/decoder init via `select_arch()`.
 
-/// SIMD-accelerated 4-way cross-correlation kernel.
-/// Dispatches to SSE on x86 (arch >= SSE), with scalar fallback.
+/// Runs the cross-correlation kernel with SSE on x86, and the scalar one elsewhere.
 ///
-/// On aarch64, the C reference only uses NEON for `pitch_xcorr`, not for
-/// the standalone `xcorr_kernel` (called from celt_lpc). The NEON version does
-/// NOT accumulate into `sum` (starts from zero), while the scalar version does.
-/// To match C behavior, we use scalar on aarch64 for this function.
+/// On aarch64, C uses the NEON kernel only inside of [`pitch_xcorr`]. That
+/// kernel overwrites `sum`, and the callers of this function need it to add.
 ///
 /// Upstream C: celt/pitch.h:xcorr_kernel
 #[inline(always)]
@@ -74,7 +71,7 @@ pub(crate) fn inner_prods<const N: usize>(
 /// SIMD-accelerated pitch cross-correlation.
 /// Dispatches to AVX2 on x86 or NEON on aarch64, with scalar fallback.
 ///
-/// Below AVX2, upstream x86 RTCD runs `pitch_xcorr_sse` with the SSE kernels.
+/// Below AVX2, x86 runs the scalar loop with the SSE kernels, as C does.
 ///
 /// Upstream C: celt/pitch.h:celt_pitch_xcorr
 #[inline(always)]

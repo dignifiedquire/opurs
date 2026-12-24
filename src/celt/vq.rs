@@ -74,6 +74,8 @@ pub(crate) fn pvq_search(
     pvq_search_scalar(x, iy, k, scratch)
 }
 
+/// Rotates all pairs of values `stride` apart by the angle with the cosine `c` and the sine `s`.
+///
 /// Upstream C: celt/vq.c:exp_rotation1
 #[inline]
 fn exp_rotation1(x: &mut [f32], stride: usize, c: f32, s: f32) {
@@ -109,10 +111,9 @@ fn exp_rotation1(x: &mut [f32], stride: usize, c: f32, s: f32) {
     }
 }
 
-/// Runs `exp_rotation1` with a stride of 1, carrying the value each step rewrites into the next.
-///
-/// Each step rotates `x[i]` with `x[i + 1]`, which the previous step just wrote. Keeping that value
-/// in a register spares a store-to-load round trip per step; the arithmetic is unchanged.
+/// Runs `exp_rotation1` with a stride of 1.
+// Every step reads a value of the previous one. Keeping it in a register spares a round trip
+// through memory.
 #[inline]
 fn exp_rotation1_stride1(x: &mut [f32], c: f32, s: f32, ms: f32) {
     let len = x.len();
@@ -141,6 +142,11 @@ fn exp_rotation1_stride1(x: &mut [f32], c: f32, s: f32, ms: f32) {
     x[0] = x2;
 }
 
+/// Spreads the energy of a band over its bins, or undoes that.
+///
+/// `stride` is the number of short blocks, and each one is rotated on its own.
+/// A band with at least half as many pulses `k` as bins stays unchanged.
+///
 /// Upstream C: celt/vq.c:exp_rotation
 #[inline]
 pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, spread: Spread) {
@@ -162,6 +168,7 @@ pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, sp
     let len = x.len();
     if len >= 8 * stride {
         stride2 = 1;
+        // Equivalent to rounding `sqrt(len / stride)`.
         while (stride2 * stride2 + stride2) * stride + (stride >> 2) < len {
             stride2 += 1;
         }
@@ -183,6 +190,8 @@ pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, sp
     }
 }
 
+/// Writes the pulses `iy` with the energy `ryy` to `x`, scaled to a norm of `gain`.
+///
 /// Upstream C: celt/vq.c:normalise_residual
 #[inline]
 fn normalise_residual(iy: &[i32], x: &mut [f32], ryy: f32, gain: f32) {
@@ -192,6 +201,8 @@ fn normalise_residual(iy: &[i32], x: &mut [f32], ryy: f32, gain: f32) {
     }
 }
 
+/// Returns a bit for each of the `b` blocks with pulses, or 1 for a single block.
+///
 /// Upstream C: celt/vq.c:extract_collapse_mask
 fn extract_collapse_mask(iy: &[i32], b: usize) -> u32 {
     if b <= 1 {
@@ -209,7 +220,10 @@ fn extract_collapse_mask(iy: &[i32], b: usize) -> u32 {
     collapse_mask
 }
 
-/// Searches the pulse vector closest to `x`.
+/// Searches the pulse vector closest to `x`, and returns its energy.
+///
+/// `iy` receives `k` pulses with the signs of `x`. The contents of `x` are
+/// lost.
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_c
 pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: &mut [f32]) -> f32 {
@@ -238,6 +252,8 @@ pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: 
         for xj in x.iter() {
             sum += xj;
         }
+        // Infinity or NaN would give too many pulses, and NaN fails both comparisons. The sum of a
+        // valid band is far below 64.
         if !(sum > EPSILON && sum < 64.0) {
             x[0] = 1.0;
             for xj in x[1..].iter_mut() {
@@ -245,16 +261,20 @@ pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: 
             }
             sum = 1.0;
         }
+        // An offset below 1 never gives more than `k` pulses.
         let rcp: f32 = (k as f32 + 0.8f32) * (1.0f32 / sum);
         for j in 0..n {
             iy[j] = (rcp * x[j]).floor() as i32;
             y[j] = iy[j] as f32;
             yy += y[j] * y[j];
             xy += x[j] * y[j];
+            // Another pulse at `j` adds `2 * iy[j] + 1` to the energy, so `y` holds twice the
+            // pulses from here on.
             y[j] *= 2.0;
             pulses_left -= iy[j];
         }
     }
+    // This is only a safeguard, because the steps above leave fewer pulses.
     if pulses_left > n as i32 + 3 {
         let tmp: f32 = pulses_left as f32;
         yy += tmp * tmp;
@@ -269,6 +289,8 @@ pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: 
         yy += 1.0;
         let rxy = xy + x[0];
         let ryy = yy + y[0];
+        // The best position maximizes `rxy / sqrt(ryy)`. Both are positive, so their squares have
+        // the same order.
         best_den = ryy;
         best_num = rxy * rxy;
         for j in 1..n {
@@ -299,7 +321,9 @@ pub(crate) fn pvq_search_scalar(x: &mut [f32], iy: &mut [i32], k: i32, scratch: 
 // QEXT PVQ extensions: upsampled search, refinement, cubic quantization
 // ---------------------------------------------------------------------------
 
-/// Optimized PVQ search for n=2 with upsampling.
+/// Searches `k` pulses and `up * k` pulses for a band with two samples.
+///
+/// Returns the energy of `up_iy`, and the refinement to code for it.
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_N2
 #[cfg(feature = "qext")]
@@ -315,7 +339,7 @@ fn pvq_search_n2(x: &[f32], iy: &mut [i32], up_iy: &mut [i32], k: i32, up: i32) 
     let rcp_sum = 1.0f32 / sum;
     iy[0] = (0.5 + k as f32 * x[0] * rcp_sum).floor() as i32;
     up_iy[0] = (0.5 + (up * k) as f32 * x[0] * rcp_sum).floor() as i32;
-    // Constrain up_iy within ±(up-1)/2 of up*iy
+    // The refinement is coded as one of `up` values, so its magnitude is at most `(up - 1) / 2`.
     up_iy[0] = (up * iy[0] - (up - 1) / 2).max((up * iy[0] + (up - 1) / 2).min(up_iy[0]));
     let offset = up_iy[0] - up * iy[0];
     iy[1] = k - iy[0].abs();
@@ -332,9 +356,11 @@ fn pvq_search_n2(x: &[f32], iy: &mut [i32], up_iy: &mut [i32], k: i32, up: i32) 
     (yy, refine)
 }
 
-/// Refine PVQ quantization by adjusting integer pulse counts.
+/// Rounds `k * xn` to integers with the sum `k`, and returns whether that failed.
 ///
-/// `iy0` is `None` where upstream passes `iy` as its own reference.
+/// `xn` holds absolute values with the sum 1. Every result is less than `up`
+/// away from `up * iy0`. `iy0` is `None` where upstream passes `iy` as its own
+/// reference.
 ///
 /// Upstream C: celt/vq.c:op_pvq_refine
 #[cfg(feature = "qext")]
@@ -348,7 +374,7 @@ fn pvq_refine(
 ) -> bool {
     let mut rounding = [0.0f32; PVQ_SCRATCH_LEN];
     let rounding = &mut rounding[..xn.len()];
-    // Upstream's loops run over N; `iy` can be longer scratch holding other bands' pulses.
+    // `iy` can be longer than the band, and holds pulses of other bands behind it.
     let iy = &mut iy[..xn.len()];
     let mut iysum: i32 = 0;
 
@@ -390,7 +416,9 @@ fn pvq_refine(
     false // success
 }
 
-/// General n-dimensional PVQ search with upsampling.
+/// Searches `k` pulses and `up * k` pulses for a band, and returns the energy of `up_iy`.
+///
+/// `refine` receives `up_iy - up * iy`.
 ///
 /// Upstream C: celt/vq.c:op_pvq_search_extra
 #[cfg(feature = "qext")]
@@ -502,7 +530,11 @@ fn cubic_synthesis(x: &mut [f32], iy: &[i32], k: i32, face: usize, face_value: f
     }
 }
 
-/// Encode cubic quantization for a band.
+/// Encodes a band as a point on the surface of a cube, and returns the collapse mask.
+///
+/// The largest value selects the face, and each of the others takes `res` bits.
+/// With [`Resynthesis::Run`], `x` becomes the decoded band with a norm of
+/// `gain`.
 ///
 /// Upstream C: celt/vq.c:cubic_quant
 #[cfg(feature = "qext")]
@@ -516,7 +548,7 @@ pub(crate) fn cubic_quant(
 ) -> u32 {
     let n = x.len();
     let mut k = 1 << res;
-    // Using odd k on transients to avoid adding pre-echo
+    // An odd number of steps includes 0, so silence before a transient stays silent.
     if b != 1 {
         k = 1.max(k - 1);
     }
@@ -555,7 +587,7 @@ pub(crate) fn cubic_quant(
     (1u32 << b) - 1
 }
 
-/// Decode cubic quantization for a band.
+/// Decodes a band coded by [`cubic_quant`], and returns the collapse mask.
 ///
 /// Upstream C: celt/vq.c:cubic_unquant
 #[cfg(feature = "qext")]
@@ -590,6 +622,12 @@ pub(crate) fn cubic_unquant(
     (1u32 << b) - 1
 }
 
+/// Encodes a band with `k` pulses, and returns a bit for each of the `b` blocks with pulses.
+///
+/// With [`Resynthesis::Run`], `x` becomes the decoded band with a norm of
+/// `gain`. Its contents are lost in any case. `iy` is scratch of at least
+/// `n + 3` values.
+///
 /// Upstream C: celt/vq.c:alg_quant
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn alg_quant(
@@ -609,7 +647,7 @@ pub(crate) fn alg_quant(
     let n = x.len();
     debug_assert!(k > 0);
     debug_assert!(n > 1);
-    // Max CELT band size is 176; the SSE2 search writes up to n+3 pulses.
+    // The SSE2 search writes groups of 4 pulses.
     debug_assert!(n + 3 <= iy.len());
     exp_rotation(x, Rotation::Forward, b, k, spread);
 
@@ -681,6 +719,8 @@ pub(crate) fn alg_quant(
     collapse_mask
 }
 
+/// Decodes a band coded by [`alg_quant`] to a norm of `gain`, and returns the collapse mask.
+///
 /// `iy` is scratch of at least `n` values, overwritten with the decoded pulses.
 ///
 /// Upstream C: celt/vq.c:alg_unquant
@@ -766,6 +806,8 @@ pub(crate) fn alg_unquant(
     extract_collapse_mask(&iy[..n], b)
 }
 
+/// Scales `x` to a norm of `gain`.
+///
 /// Upstream C: celt/vq.c:renormalise_vector
 #[inline]
 pub(crate) fn renormalise_vector(x: &mut [f32], gain: f32, _arch: Arch) {

@@ -143,9 +143,9 @@ pub(crate) fn xcorr_kernel_sse(x: &[f32], y: &[f32], sum: &mut [f32; 4], len: us
     storeu_ps(sum, 0, _mm_add_ps(xsum1, xsum2));
 }
 
-/// AVX2+FMA implementation of 8-wide `xcorr_kernel`.
-/// Computes 8 cross-correlation results simultaneously using 256-bit vectors.
-/// Uses FMA (`_mm256_fmadd_ps`) to match C reference exactly.
+/// Writes the correlations of `x` and `y` at the lags 0 to 7 to `sum`.
+///
+/// `x` holds at least `len` values and `y` at least `len + 7`.
 ///
 /// Upstream C: celt/x86/pitch_avx.c:xcorr_kernel_avx
 #[target_feature(enable = "avx2", enable = "fma")]
@@ -243,8 +243,7 @@ pub(crate) fn pitch_xcorr_avx2(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usi
         xcorr[i + 7] = sum[7];
         i += 8;
     }
-    // Handle remaining 1-7 with SSE inner products, matching C's
-    // `inner_prod(_x, _y+i, len, arch)` which dispatches to SSE.
+    // The last 1 to 7 lags use the SSE inner products, as in C.
     while i < max_pitch {
         // The last lag fills up the group, and computing it again gives the same value.
         let lags: [usize; 4] = array::from_fn(|k| (i + k).min(max_pitch - 1));
@@ -490,9 +489,7 @@ pub(crate) fn pvq_search_sse2(
 
 /// SSE implementation of `comb_filter_const`.
 ///
-/// Processes 4 samples at a time using shuffles to slide the pitch-tap window.
-/// The C version takes raw pointers with negative indexing; here we use explicit
-/// offsets into the buffer slices.
+/// Leaves out the last `y.len() % 4` samples, as C does without custom modes.
 ///
 /// Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
 #[target_feature(enable = "sse")]
@@ -548,6 +545,8 @@ pub(crate) fn comb_filter_const_sse(
 }
 
 /// SSE implementation of in-place `comb_filter_const`.
+///
+/// Leaves out the last samples like [`comb_filter_const_sse`].
 ///
 /// Upstream C: celt/x86/pitch_sse.c:comb_filter_const_sse
 #[target_feature(enable = "sse")]

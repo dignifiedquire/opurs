@@ -1,15 +1,18 @@
-//! Float/int conversion constants.
+//! Conversions between floating-point samples and integers.
 //!
 //! Upstream C: `celt/float_cast.h`
 
 use crate::arch::Arch;
 
+/// Ratio of the 16-bit range used internally to the range of -1 to 1 used by the API.
+///
 /// Upstream C: celt/float_cast.h:CELT_SIG_SCALE
 pub(crate) const SIG_SCALE: f32 = 32768.0f32;
 
+/// Converts a sample to 16 bits, rounds ties to even, and saturates.
 ///
-/// Per-sample scalar conversion. On all platforms, C uses `float2int` which is
-/// ties-to-even (aarch64: `vcvtns_s32_f32`, x86: `cvtss2si`, or `lrintf`).
+/// NaN becomes -32768.
+///
 /// Upstream C: celt/float_cast.h:FLOAT2INT16
 #[inline]
 #[must_use]
@@ -63,10 +66,10 @@ pub(crate) fn double_to_int(x: f64) -> i32 {
     }
 }
 
+/// Rounds to the nearest integer, with ties to even.
 ///
-/// Matches upstream conversion semantics by target:
-/// - x86/x86_64: use SSE `cvtss2si` (honors current MXCSR rounding mode)
-/// - other targets: round-to-nearest-even
+/// x86 gives `i32::MIN` for NaN and values out of range. Other targets
+/// saturate, with NaN as 0.
 ///
 /// Upstream C: celt/float_cast.h:float2int
 #[inline]

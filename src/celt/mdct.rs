@@ -15,9 +15,12 @@ use num_complex::Complex;
 
 use crate::celt::fft::FftState;
 
+/// Tables of the MDCT in several lengths, indexed by how often they halve the longest one.
+///
 /// Upstream C: celt/mdct.h:mdct_lookup
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Mdct<'a> {
+    /// The length of the longest transform, twice the number of its coefficients.
     pub n: usize,
     pub maxshift: i32,
     pub kfft: [&'a FftState<'a>; 4],
@@ -25,6 +28,11 @@ pub struct Mdct<'a> {
 }
 
 impl Mdct<'_> {
+    /// Computes the forward MDCT of the windowed `input`, scaled by `4 / n`.
+    ///
+    /// `n` is `self.n >> shift`. `input` holds at least `n / 2 + overlap`
+    /// samples, and `out` receives `n / 2` coefficients, `output_stride` apart.
+    ///
     /// Upstream C: celt/mdct.c:clt_mdct_forward_c
     #[inline]
     pub fn forward(
@@ -154,6 +162,13 @@ impl Mdct<'_> {
         }
     }
 
+    /// Computes the inverse MDCT without scaling, and overlaps it with the previous block.
+    ///
+    /// `n` is `self.n >> shift`. `input` holds `n / 2` coefficients,
+    /// `input_stride` apart, and `out` holds `n / 2 + overlap` samples. On
+    /// entry, `out` starts with the last `overlap / 2` samples written for the
+    /// previous block. The last `overlap / 2` samples of `out` stay unchanged.
+    ///
     /// Upstream C: celt/mdct.c:clt_mdct_backward_c
     #[inline]
     pub fn backward(
@@ -205,6 +220,8 @@ impl Mdct<'_> {
                 outmid[bitrev[i] as usize] = x * t;
             }
         }
+        // The rotation above swaps real and imaginary parts, so that a forward FFT acts as an
+        // inverse one.
         st.transform_in_place(outmid);
 
         /* Post-rotate and de-shuffle from both ends of the buffer at once to make
