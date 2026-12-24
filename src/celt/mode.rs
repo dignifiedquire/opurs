@@ -18,30 +18,46 @@ pub(crate) struct BandRange<'a> {
     pub channels: usize,
 }
 
+/// Sizes and tables of a CELT mode.
+///
+/// The widths of the bands count the bins of a 2.5 ms block, 200 Hz each.
+///
 /// Upstream C: celt/modes.h:OpusCustomMode
 #[derive(Copy, Clone, derive_more::Debug, PartialEq)]
 pub struct CustomMode {
     pub(crate) fs: i32,
+    /// Samples that two blocks have in common, 2.5 ms.
     pub overlap: usize,
+    /// Number of bands in the tables, and distance of the channels in arrays of bands.
     pub(crate) nb_ebands: usize,
+    /// Number of bands below half the sample rate.
     pub(crate) eff_ebands: i32,
+    /// Two coefficients of the pre-emphasis, its gain, and the inverse of the gain.
     pub(crate) preemph: [f32; 4],
+    /// Limits of the bands in bins.
     #[debug(skip)]
     pub(crate) ebands: &'static [i16],
+    /// Base-2 logarithm of `nb_short_mdcts`.
     pub(crate) max_lm: i32,
+    /// Short blocks in the longest frame.
     pub(crate) nb_short_mdcts: i32,
+    /// Samples of a short block, 2.5 ms.
     pub short_mdct_size: i32,
     pub(crate) nb_alloc_vectors: i32,
+    /// Allocations from the lowest rate to the highest, in 1/32 bit for each bin of a band.
     #[debug(skip)]
     pub(crate) alloc_vectors: &'static [u8],
+    /// Base-2 logarithm of the width of each band, in eighths and rounded up.
     #[debug(skip)]
     pub(crate) log_n: &'static [i16],
+    /// Rising half of the window, with `overlap` values.
     #[debug(skip)]
     pub window: &'static [f32],
     #[debug(skip)]
     pub mdct: Mdct<'static>,
     #[debug(skip)]
     pub(crate) cache: PulseCache,
+    /// Cache for the bands of [`Self::qext_mode`].
     #[cfg(feature = "qext")]
     #[debug(skip)]
     pub(crate) qext_cache: PulseCache,
@@ -69,6 +85,12 @@ impl CustomMode {
         (self.ebands[band] as usize) << lm..(self.ebands[band + 1] as usize) << lm
     }
 
+    /// Returns the static mode with frames of `frame_size` samples at `fs` Hz.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if there is no such mode.
+    ///
     /// Upstream C: celt/modes.c:opus_custom_mode_create
     pub fn find(fs: i32, frame_size: i32) -> Result<&'static Self, Error> {
         for mode in STATIC_MODE_LIST {
@@ -81,6 +103,7 @@ impl CustomMode {
         Err(Error::BadArg)
     }
 
+    /// Returns the rate of the mode in units of 48 kHz.
     #[cfg(feature = "qext")]
     #[inline]
     #[must_use]
@@ -92,6 +115,7 @@ impl CustomMode {
         }
     }
 
+    /// Returns whether the header byte of a custom packet is an Opus TOC byte.
     #[inline]
     #[must_use]
     pub(crate) fn has_opus_header(&self) -> bool {
@@ -106,11 +130,9 @@ impl CustomMode {
         }
     }
 
-    /// Build a temporary QEXT mode from the base mode.
+    /// Returns a mode with the QEXT bands in place of the bands of `self`.
     ///
-    /// Selects the appropriate ebands/log_n tables based on frame size,
-    /// sets nb_ebands/eff_ebands to NB_QEXT_BANDS, and copies the
-    /// pre-computed pulse cache from the base mode's qext_cache.
+    /// It has no allocation vectors.
     ///
     /// Upstream C: celt/modes.c:compute_qext_mode
     #[cfg(feature = "qext")]
@@ -127,7 +149,6 @@ impl CustomMode {
         }
         qext.nb_ebands = NB_QEXT_BANDS;
         qext.eff_ebands = NB_QEXT_BANDS as i32;
-        // Trim eff_ebands if last eBand exceeds short_mdct_size
         while qext.ebands[qext.eff_ebands as usize] > qext.short_mdct_size as i16 {
             qext.eff_ebands -= 1;
         }
@@ -147,13 +168,20 @@ impl CustomMode {
     }
 }
 
+/// Costs of the pulses in the bands of a mode.
+///
 /// Upstream C: celt/modes.h:PulseCache
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(crate) struct PulseCache {
     pub size: i32,
+    /// Start of the row in `bits`, by `lm + 1` and band. An `lm` of -1 is for half a band in a
+    /// frame of 2.5 ms, and has a start of -1 for the bands of a single bin.
     pub index: &'static [i16],
+    /// Rows of the costs minus one, in eighths of a bit. Each row starts with its length.
     pub bits: &'static [u8],
+    /// The result of [`compute_midpoints`] for `bits`.
     pub midpoints: &'static [u8],
+    /// Most bits of each band, in 1/32 bit for each bin and minus 64, by frame size and channels.
     pub caps: &'static [u8],
 }
 
@@ -162,7 +190,7 @@ pub(crate) const PULSE_SEARCH_LEN: usize = 64;
 
 /// Returns the midpoints between neighboring costs in the rows of [`PulseCache::bits`].
 ///
-/// Each row starts with its length, as in `bits`. `N` leaves room for a whole search after the last.
+/// Each row starts with its length, as in `bits`. `N` leaves room for a search in the last row.
 #[must_use]
 pub(crate) const fn compute_midpoints<const N: usize>(bits: &[u8]) -> [u8; N] {
     let mut midpoints = [0; N];
@@ -184,6 +212,8 @@ pub(crate) const fn compute_midpoints<const N: usize>(bits: &[u8]) -> [u8; N] {
     midpoints
 }
 
+/// The longest pitch period in samples at 48 kHz.
+///
 /// Upstream C: celt/modes.h:MAX_PERIOD
 pub(crate) const MAX_PERIOD: usize = 1024;
 
@@ -211,10 +241,14 @@ use crate::celt::mode::tables_96000::QEXT_LOGN_180;
 use crate::celt::mode::tables_96000::QEXT_LOGN_240;
 use crate::{celt::mdct::Mdct, error::Error};
 
+/// Limits of the 21 bands in units of 200 Hz.
+///
 /// Upstream C: celt/modes.c:eband5ms
 const EBAND5MS: [i16; 22] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100,
 ];
+/// The values of [`CustomMode::alloc_vectors`], 11 rows of 21 bands.
+///
 /// Upstream C: celt/modes.c:band_allocation
 const BAND_ALLOCATION: [u8; 231] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 90, 80, 75, 69, 63, 56, 49, 40,
@@ -230,6 +264,8 @@ const BAND_ALLOCATION: [u8; 231] = [
     104,
 ];
 
+/// Returns the samples of the mode for each one at `rate`, or 0 for a rate CELT cannot resample.
+///
 /// Upstream C: celt/celt.c:resampling_factor
 #[must_use]
 pub(crate) fn resampling_factor(rate: u32) -> usize {

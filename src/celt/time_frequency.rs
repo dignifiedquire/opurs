@@ -18,12 +18,18 @@ use crate::celt::{
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.
 const TF_LEVELS: usize = 5;
 
+/// Positions of the blocks in [`BlockOrder::Hadamard`], for 2, 4, 8 and then 16 blocks.
+///
+/// Each row is a bit-reversed Gray code from its end, so the lowest frequencies come last.
+///
 /// Upstream C: celt/bands.c:ordery_table
 const ORDERY_TABLE: [usize; 30] = [
     1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5,
 ];
 
 /// Change of the resolution of a band, by frame size, [`BlockSize`], `tf_select` and `tf_res`.
+///
+/// A step of 1 doubles the frequency resolution, and a step of -1 doubles the time resolution.
 ///
 /// Upstream C: celt/celt.c:tf_select_table
 const TF_SELECT_TABLE: [[[[i8; 2]; 2]; 2]; 4] = [
@@ -115,6 +121,8 @@ pub(crate) fn tf_analysis(
                 best_level = k + 1;
             }
         }
+        // The metric counts half steps. A narrow band lacks a level, so it gets the half-way point
+        // to that level and does not bias the choice.
         metric[i] = if is_transient {
             2 * best_level
         } else {
@@ -139,6 +147,7 @@ pub(crate) fn tf_analysis(
         }
         *selcost = cost0.min(cost1);
     }
+    // Upstream is conservative, and allows a `tf_select` of 1 only for transients.
     let tf_select = usize::from(selcost[1] < selcost[0] && is_transient);
     let changes = &changes[tf_select];
     // The best choice for the band before each band, if the band itself takes 0 or 1.
@@ -255,6 +264,8 @@ pub(crate) enum BlockOrder {
     Hadamard,
 }
 
+/// Groups the bins of `stride` interleaved blocks by block, with `n0` bins for each.
+///
 /// Upstream C: celt/bands.c:deinterleave_hadamard
 #[inline]
 pub(crate) fn deinterleave_hadamard(
@@ -287,6 +298,8 @@ pub(crate) fn deinterleave_hadamard(
     x[..n].copy_from_slice(tmp);
 }
 
+/// Interleaves the bins of the blocks again after [`deinterleave_hadamard`].
+///
 /// Upstream C: celt/bands.c:interleave_hadamard
 #[inline]
 pub(crate) fn interleave_hadamard(
@@ -318,6 +331,8 @@ pub(crate) fn interleave_hadamard(
     x[..n].copy_from_slice(tmp);
 }
 
+/// Replaces each pair of bins `stride` apart by their sum and difference, over the root of 2.
+///
 /// Upstream C: celt/bands.c:haar1
 #[inline]
 pub(crate) fn haar1(x: &mut [f32], stride: usize) {

@@ -52,126 +52,166 @@ const PITCH_SCRATCH_LEN: usize = if PITCH_SEARCH_SCRATCH_SIZE > REMOVE_DOUBLING_
     REMOVE_DOUBLING_SCRATCH_SIZE
 };
 
+/// Opus TOC byte of each custom header, both without the lower 3 bits.
+///
+/// An entry of 0 is for mediumband, because CELT does not have it.
+///
 /// Upstream C: celt/celt.h:toOpusTable
 const TO_OPUS_TABLE: [u8; 20] = [
     0xE0, 0xE8, 0xF0, 0xF8, 0xC0, 0xC8, 0xD0, 0xD8, 0xA0, 0xA8, 0xB0, 0xB8, 0x00, 0x00, 0x00, 0x00,
     0x80, 0x88, 0x90, 0x98,
 ];
 
+/// Number of bands with a boost in [`AnalysisInfo::leak_boost`], from the lowest band on.
+///
+/// Upstream C: celt/celt.h:LEAK_BANDS
 pub(crate) const LEAK_BANDS: usize = 19;
 
+/// Results of the signal analysis for a frame.
+///
+/// Upstream C: celt/celt.h:AnalysisInfo
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct AnalysisInfo {
+    /// The other fields hold results.
     pub valid: bool,
     pub tonality: f32,
+    /// Rises with the tonality of the upper bands, and falls with that of the lower ones.
     pub tonality_slope: f32,
     pub noisiness: f32,
     pub activity: f32,
     pub music_prob: f32,
+    /// The value for a frame after speech. It is low until a switch to music pays off.
     pub music_prob_min: f32,
+    /// The value for a frame after music. It is high until a switch to speech pays off.
     pub music_prob_max: f32,
+    /// Number of bands up to the highest audible one.
     pub bandwidth: usize,
     pub activity_probability: f32,
+    /// Energy below 3.2 kHz relative to the energy above, at most 1.
     pub max_pitch_ratio: f32,
+    /// Boosts against the leakage between bands, in 1/64 of an energy step of 6 dB.
     pub leak_boost: [u8; LEAK_BANDS],
 }
 
+/// Results of SILK for the CELT part of a hybrid frame.
+///
 /// Upstream C: celt/celt.h:SILKInfo
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub(crate) struct SilkInfo {
     pub signal_type: SignalType,
+    /// Quantization offset in Q10, below 100 for tonal frames and above it for noisy ones.
     pub offset: i32,
 }
 
+/// State of a CELT encoder.
 ///
-/// The C version uses a flexible array member (`in_mem[1]`) at the end of the struct
-/// to store overlap memory, prefilter memory, and band energy arrays in a contiguous
-/// allocation. This Rust version uses fixed-size arrays sized for the maximum case
-/// (2 channels, overlap=240 with QEXT 96 kHz, nb_ebands=21, COMBFILTER_MAXPERIOD=1024).
+/// The band energies have the unit of [`amp2_log2`], and each array of them holds the bands of two
+/// channels.
+///
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct Encoder {
     pub(crate) mode: &'static CustomMode,
     pub(crate) channels: usize,
+    /// Coded channels, 1 for a stereo input that becomes mono.
     pub(crate) stream_channels: usize,
     pub(crate) force_intra: bool,
     pub(crate) clip: bool,
     pub(crate) disable_pf: bool,
     pub(crate) complexity: u8,
+    /// Samples of the mode for each input sample.
     pub(crate) upsample: usize,
+    /// First coded band, 17 in a hybrid frame.
     pub(crate) start: usize,
+    /// First band after the coded ones.
     pub(crate) end: usize,
     pub(crate) bitrate: i32,
     pub(crate) vbr: bool,
+    /// Packets start with a header byte.
     pub(crate) signalling: bool,
+    /// `vbr_reservoir` limits the size of a VBR frame.
     pub(crate) constrained_vbr: bool,
+    /// Expected packet loss in percent.
     pub(crate) loss_rate: u8,
     pub(crate) lsb_depth: u8,
     pub(crate) lfe: bool,
     pub(crate) disable_inv: bool,
     pub(crate) arch: Arch,
+    /// Final range of the last frame, and the seed of the noise in the next one.
     pub(crate) rng: u32,
     pub(crate) spread_decision: Spread,
     pub(crate) delayed_intra: f32,
     pub(crate) tonal_average: i32,
+    /// Number of coded bands. The value follows the count of each frame in steps of 1.
     pub(crate) last_coded_bands: usize,
     pub(crate) hf_average: i32,
+    /// Taps for the prefilter of the next frame.
     pub(crate) tapset_decision: Tapset,
     pub(crate) prefilter_period: usize,
     pub(crate) prefilter_gain: f32,
     pub(crate) prefilter_tapset: Tapset,
+    /// Consecutive frames with short blocks, or without a choice of the block size.
     pub(crate) consec_transient: usize,
     pub(crate) analysis: AnalysisInfo,
     pub(crate) silk_info: SilkInfo,
+    /// State of the pre-emphasis filter of each channel.
     #[debug(skip)]
     pub(crate) preemph_mem_e: [f32; 2],
     #[debug(skip)]
     pub(crate) preemph_mem_d: [f32; 2],
+    /// Bits that earlier frames took beyond the target of constrained VBR, in eighths.
     pub(crate) vbr_reservoir: i32,
+    /// Average miss of the target without `vbr_offset`, in eighths of a bit for the longest frame.
     pub(crate) vbr_drift: i32,
+    /// Correction of the target in the unit of `vbr_drift`.
     pub(crate) vbr_offset: i32,
+    /// Frames in the average of `vbr_drift`, at most 970.
     pub(crate) vbr_count: usize,
+    /// Largest magnitude at the end of the last frame, in the part that overlaps the next one.
     pub(crate) overlap_max: f32,
+    /// Bits that the channel correlation saves for each stereo degree of freedom.
     pub(crate) stereo_saving: f32,
+    /// First band in intensity stereo.
     pub(crate) intensity: usize,
-    /// Energy mask for surround encoding (set by multistream encoder).
-    /// `energy_mask_len == 0` means no mask is active.
+    /// Band energies relative to the masking by the other surround channels.
+    ///
+    /// `energy_mask_len` is 0 without masking.
     #[debug(skip)]
     pub(crate) energy_mask: [f32; 2 * 21],
     pub(crate) energy_mask_len: usize,
+    /// Slow average of the level of the frames, in the unit of the band energies.
     pub(crate) spec_avg: f32,
-    /// Overlap memory, size = channels * overlap (max 2*240 = 480)
+    /// The last `overlap` samples of each channel after the prefilter.
     #[debug(skip)]
     pub(crate) in_mem: [f32; 2 * 240],
     /// For each channel, the last QEXT_SCALE(COMBFILTER_MAXPERIOD) samples before the prefilter
     /// and room for a frame after them.
     #[debug(skip)]
     pub(crate) prefilter_mem: Vec<f32>,
-    /// Old band energies, size = channels * nb_ebands (max 2*21 = 42)
+    /// Coded band energies of the last frame.
     #[debug(skip)]
     pub(crate) old_band_e: [f32; 2 * 21],
-    /// Old log energies, size = channels * nb_ebands (max 2*21 = 42)
+    /// Lowest band energies since the last long block, including that block.
     #[debug(skip)]
     pub(crate) old_log_e: [f32; 2 * 21],
-    /// Old log energies (2 frames ago), size = channels * nb_ebands (max 2*21 = 42)
+    /// The values `old_log_e` had before the last long block.
     #[debug(skip)]
     pub(crate) old_log_e2: [f32; 2 * 21],
-    /// Energy quantization error, size = channels * nb_ebands (max 2*21 = 42)
+    /// Errors of the coded energies in the last frame, at most half a step.
     #[debug(skip)]
     pub(crate) energy_error: [f32; 2 * 21],
     /// Scratch for a frame's input and its analysis, and then for its spectrum and the coding of
     /// its bands. Every user writes the values it reads.
     #[debug(skip)]
     pub(crate) scratch: Vec<f32>,
-    /// QEXT: enable quality extension encoding
     #[cfg(feature = "qext")]
     pub(crate) enable_qext: bool,
-    /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
+    /// Rate of the mode in units of 48 kHz.
     #[cfg(feature = "qext")]
     pub(crate) qext_scale: usize,
-    /// QEXT: old band energies for extension bands
+    /// Energies of the QEXT bands in the last frame.
     #[cfg(feature = "qext")]
     #[debug(skip)]
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
@@ -292,11 +332,7 @@ impl Encoder {
         Ok(st)
     }
 
-    /// Reset the encoder state to initial defaults.
-    ///
-    /// Zeros all transient state fields (rng, prefilter memory, band energies,
-    /// VBR state, etc.) while preserving configuration fields (mode, channels,
-    /// complexity, bitrate, etc.).
+    /// Clears the state a frame leaves for the next one, and keeps the settings.
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_ctl
     pub(crate) fn reset(&mut self) {
@@ -353,7 +389,7 @@ impl Encoder {
         self.qext_old_band_e.fill(0.0);
     }
 
-    /// Sets the bitrate, clamped to 750 kb/s per channel, as upstream's `OPUS_SET_BITRATE` does.
+    /// Sets the bitrate, clamped to 750 kb/s per channel.
     ///
     /// # Errors
     ///
@@ -536,8 +572,8 @@ impl Encoder {
             if self.bitrate != OPUS_BITRATE_MAX {
                 let budget =
                     tmp.wrapping_add(4 * mode.fs) / (8 * mode.fs) - i32::from(self.signalling);
-                // Upstream raises the budget to 2 bytes even when a custom header leaves 1, and then
-                // writes past the caller's buffer.
+                // Upstream raises the budget to 2 bytes even when a custom header leaves 1, and
+                // then writes past the caller's buffer.
                 nb_compressed_bytes =
                     nb_compressed_bytes.min(2.max(nb_compressed_bytes.min(budget)));
                 if let Some(enc) = enc.as_mut() {
@@ -570,6 +606,8 @@ impl Encoder {
             own_enc = RangeCoder::new_encoder(&mut body[..nb_compressed_bytes as usize]);
             &mut own_enc
         };
+        // The limit applies before the coding starts, so that the checks for the bits left use the
+        // real size. An empty packet keeps 2 bytes, and the CELT part of a hybrid packet can get 0.
         if vbr_rate > 0 && self.constrained_vbr {
             let vbr_bound: i32 = vbr_rate;
             let min_bytes = if tell == 1 { 2 } else { 0 };
@@ -596,7 +634,6 @@ impl Encoder {
         let (in_0, scratch_rest) = scratch.split_at_mut(coded_channels * (n + overlap));
         let main_len = channels * (n - overlap) / self.upsample;
         let overlap_len = channels * overlap / self.upsample;
-        // Upstream's MAX32 macro evaluates the maximum twice; once gives the same value.
         let main_max = maxabs16(&pcm[..main_len]);
         sample_max = if self.overlap_max > main_max {
             self.overlap_max
@@ -634,6 +671,7 @@ impl Encoder {
                 total_bits = nb_compressed_bytes * 8;
                 enc.shrink(nb_compressed_bytes as usize);
             }
+            // All other bits of the packet are zeros already, so they count as written.
             tell = nb_compressed_bytes * 8;
             enc.skip_to(tell);
         }
@@ -653,12 +691,13 @@ impl Encoder {
                 &mut self.preemph_mem_e[ch],
                 clipping,
             );
-            // Copy overlap from prefilter_mem into in_0 (must be before tone_detect/transient_analysis)
+            // The detection of tones and transients also needs the samples before the frame.
             let history_end = ch * prefilter_stride(mode, max_period) + max_period;
             history.copy_from_slice(&self.prefilter_mem[history_end - overlap..history_end]);
         }
-        // Tone detection — must be before transient_analysis and run_prefilter.
         let mut tone = tone_detect(in_0, coded_channels, n + overlap, mode.fs, scratch_rest);
+        // At low bitrates, short blocks can make the energies of fricatives unstable. Vowels still
+        // need them.
         let is_low_rate_unvoiced =
             hybrid && effective_bytes < 15 && self.silk_info.signal_type != SignalType::Voiced;
         let TransientAnalysis {
@@ -716,6 +755,7 @@ impl Encoder {
         if prefilter.gain_index.is_some() || !hybrid && tell + 16 <= total_bits {
             enc.encode_bit_logp(prefilter.gain_index.is_some(), 1);
         }
+        // The search only runs with enough bytes for these symbols.
         if let Some(gain_index) = prefilter.gain_index {
             let period = prefilter.period as u32 + 1;
             let octave = ilog(period) as u32 - 5;
@@ -732,9 +772,8 @@ impl Encoder {
         } else {
             transient_got_disabled = true;
         }
-        // Allocate n + m_stride - 1 elements so that strided calls of `Mdct::forward`
-        // can form slices freq[b..b + n*B] for b in 0..B without going
-        // out of bounds. The extra elements are never read (stride skips them).
+        // The transform of short block `b` takes the slice of `n` values from `b` on, so the buffer
+        // has `m_stride - 1` more values than the spectrum.
         let (freq, band_scratch) = scratch_rest.split_at_mut(coded_channels * n + m_stride - 1);
         let mut band_e = [0.0f32; 2 * MAX_BANDS];
         let mut band_log_e = [0.0f32; 2 * MAX_BANDS];
@@ -753,6 +792,7 @@ impl Encoder {
             );
             compute_band_energies(mode, freq, &mut band_e, eff_end, channels, lm, self.arch);
             amp2_log2(mode, eff_end, end, &band_e, &mut band_log_e2, channels);
+            // The scaling of the transforms gives short blocks 3 dB more energy for each halving.
             for band_log_e2 in band_log_e2.chunks_mut(nb_ebands).take(channels) {
                 for e in &mut band_log_e2[..end] {
                     *e += 0.5f32 * lm as f32;
@@ -769,6 +809,7 @@ impl Encoder {
             lm,
             self.upsample,
         );
+        // The public encoders remove or reject a NaN in the input.
         assert!(!freq[0].is_nan() && (channels == 1 || !freq[n].is_nan()));
         if coded_channels == 2 && channels == 1 {
             tf_chan = 0;
@@ -786,6 +827,8 @@ impl Encoder {
         } else {
             Some(&self.energy_mask[..coded_channels * nb_ebands])
         };
+        // The masking by the other surround channels lowers the rate, and tilts the allocation. The
+        // estimate is conservative, so a positive mask counts half, as does the slope.
         let mut surround_masking = energy_mask.map(|_| 0.0f32);
         if let Some(energy_mask) = energy_mask
             && !hybrid
@@ -831,8 +874,10 @@ impl Encoder {
                     count_dynalloc += 1;
                 }
             }
+            // With 3 or more boosts, the average was probably too low, so it rises by 1.5 dB.
             if count_dynalloc >= 3 {
                 mask_avg += 0.25f32;
+                // The estimate is wrong if the average is positive now.
                 if mask_avg > 0 as f32 {
                     mask_avg = 0 as f32;
                     diff = 0 as f32;
@@ -844,9 +889,11 @@ impl Encoder {
                 }
             }
             mask_avg += 0.2f32;
+            // The trim takes the slope in units of 1/64.
             surround_trim = 64_f32 * diff;
             surround_masking = Some(mask_avg);
         }
+        // In VBR below about 96 kb/s, a frame louder than the recent average gets more bits.
         if !self.lfe {
             let mut follow: f32 = -10.0f32;
             let mut frame_avg: f32 = 0 as f32;
@@ -870,6 +917,7 @@ impl Encoder {
             let len = channels * nb_ebands;
             band_log_e2[..len].copy_from_slice(&band_log_e[..len]);
         }
+        // The energies can show a transient that the analysis of the samples missed.
         if lm > 0
             && enc.tell() + 3 <= total_bits
             && block_size == BlockSize::Long
@@ -940,8 +988,11 @@ impl Encoder {
             tf_res[eff_end..end].fill(last);
             (tf_select, tf_res)
         } else if hybrid && weak_transient {
+            // The better time resolution in a long block is imperfect, so no energy collapses at
+            // low bitrates.
             (0, [1; MAX_BANDS])
         } else if is_low_rate_unvoiced {
+            // With short blocks, these frames have a time resolution of 5 ms instead of 2.5 ms.
             let tf_select = usize::from(block_size == BlockSize::Short);
             (tf_select, [0; MAX_BANDS])
         } else {
@@ -950,6 +1001,8 @@ impl Encoder {
         let mut error = [0.0f32; 2 * MAX_BANDS];
         for ch in 0..channels {
             for idx in ch * nb_ebands + start..ch * nb_ebands + end {
+                // A stable energy leans to the last error, because a constant error sounds better
+                // than one that fluctuates.
                 if (band_log_e[idx] - self.old_band_e[idx]).abs() < 2.0f32 {
                     band_log_e[idx] -= self.energy_error[idx] * 0.25f32;
                 }
@@ -1004,6 +1057,7 @@ impl Encoder {
         } else {
             self.spread_decision = Spread::Normal;
         }
+        // Everything of interest in an LFE channel is in the first band.
         if self.lfe {
             offsets[0] = 8.min(effective_bytes / 3);
         }
@@ -1037,6 +1091,7 @@ impl Encoder {
             offsets[i] = boost;
         }
         if channels == 2 {
+            // For each band, the bitrate in kb/s from which it is not in intensity stereo.
             const INTENSITY_THRESHOLDS: [f32; 21] = [
                 1_f32, 2_f32, 3_f32, 4_f32, 5_f32, 6_f32, 7_f32, 8_f32, 16_f32, 24_f32, 36_f32,
                 44_f32, 50_f32, 56_f32, 62_f32, 67_f32, 72_f32, 79_f32, 88_f32, 106_f32, 134_f32,
@@ -1045,6 +1100,7 @@ impl Encoder {
                 1_f32, 1_f32, 1_f32, 1_f32, 1_f32, 1_f32, 1_f32, 2_f32, 2_f32, 2_f32, 2_f32, 2_f32,
                 2_f32, 2_f32, 3_f32, 3_f32, 4_f32, 5_f32, 6_f32, 8_f32, 8_f32,
             ];
+            // The analysis is not good enough for frames of 2.5 ms, so they use mid-side stereo.
             if lm != 0 {
                 stereo_coding = stereo_analysis(mode, x, lm);
             }
@@ -1087,6 +1143,7 @@ impl Encoder {
             let mut target: i32;
             let mut base_target: i32;
             let lm_diff: i32 = mode.max_lm - lm;
+            // Frames under 20 ms get no higher bitrate, because the allocation cannot use more.
             nb_compressed_bytes = nb_compressed_bytes.min(packet_size_cap >> (3 - lm));
             if !hybrid {
                 base_target = vbr_rate - ((40 * c + 20) << BITRES);
@@ -1110,13 +1167,17 @@ impl Encoder {
                 );
             } else {
                 target = base_target;
+                // Tonal frames need more bits than noisy ones.
                 if self.silk_info.offset < 100 {
                     target += (12) << BITRES >> (3 - lm);
                 }
                 if self.silk_info.offset > 100 {
                     target -= (18) << BITRES >> (3 - lm);
                 }
+                // Transients need more bits, as do vowels with peaks in time.
                 target += ((tf_estimate - 0.25f32) * ((50) << 3) as f32) as i32;
+                // These bits code the first two bands of a strong transient, so that the others can
+                // repeat them instead of noise.
                 if tf_estimate > 0.7f32 {
                     target = if target > (50) << 3 {
                         target
@@ -1139,6 +1200,8 @@ impl Encoder {
             };
             delta = target - vbr_rate;
             target = nb_available_bytes << (BITRES + 3);
+            // The drift ignores silent frames, or the rate would be far too high after them. The
+            // reservoir still refills.
             if silence {
                 nb_available_bytes = 2;
                 target = (2 * 8) << BITRES;
@@ -1159,6 +1222,7 @@ impl Encoder {
                     as i32;
                 self.vbr_offset = -self.vbr_drift;
             }
+            // Later frames cannot use these bits, so this frame takes them unless it is silent.
             if self.constrained_vbr && self.vbr_reservoir < 0 {
                 let adjust: i32 = -self.vbr_reservoir / ((8) << BITRES);
                 nb_available_bytes += if silence { 0 } else { adjust };
@@ -1309,12 +1373,10 @@ impl Encoder {
             &allocation.fine_quant,
             enc,
         );
-        // QEXT: Compute band energies after first-pass fine energy
         #[cfg(feature = "qext")]
         {
             if let Some(qext_range) = &qext_range {
                 let qm = qext_range.mode;
-                // Compute band energies at higher frequency resolution
                 let qext_end = qext_range.end;
                 compute_band_energies(
                     qm,
@@ -1335,7 +1397,6 @@ impl Encoder {
                     channels,
                 );
 
-                // Encode stereo params for QEXT bands
                 if channels == 2 {
                     qext_intensity = qext_end;
                     qext_stereo_coding = allocation.stereo_coding;
@@ -1345,7 +1406,6 @@ impl Encoder {
                     }
                 }
 
-                // Coarse quantization of QEXT band energies
                 let mut qext_delayed_intra: f32 = 0.0;
                 quant_coarse_energy(
                     qext_range,
@@ -1364,7 +1424,6 @@ impl Encoder {
             }
         }
 
-        // QEXT: Compute extra allocation and second-pass fine energy
         self.energy_error[..nb_ebands * coded_channels].fill(0.0);
         #[cfg(feature = "qext")]
         let mut error_bak = [0.0f32; 2 * MAX_BANDS];
@@ -1400,7 +1459,6 @@ impl Encoder {
             }
         }
 
-        // Residual quantisation
         let mut collapse_masks = [0u8; 2 * MAX_BANDS];
 
         #[cfg(feature = "qext")]
@@ -1455,21 +1513,19 @@ impl Encoder {
             &cap,
         );
 
-        // QEXT: Second quant_all_bands for QEXT residual bands
         #[cfg(feature = "qext")]
         {
             if let Some(qext_range) = &qext_range {
                 let mut qext_collapse_masks = [0u8; 2 * NB_QEXT_BANDS];
                 let zeros = [0i32; MAX_BANDS];
 
-                // Compute ext_balance
+                // The decoder has to compute the same balance.
                 let mut ext_balance = qext_bytes * (8 << BITRES) - ext_enc.tell_frac();
                 for j in 0..qext_range.end {
                     ext_balance -= extra.pulses[nb_ebands + j]
                         + c * (extra.fine_quant[nb_ebands + 1] << BITRES);
                 }
 
-                // Fine energy for QEXT bands
                 quant_fine_energy(
                     qext_range,
                     &mut self.qext_old_band_e[..channels * NB_QEXT_BANDS],
@@ -1479,7 +1535,6 @@ impl Encoder {
                     &mut ext_enc,
                 );
 
-                // Dummy encoder for the nested ext_enc arg of quant_all_bands
                 let mut dummy_enc = RangeCoder::new_encoder(&mut []);
 
                 let (left, right) = x.split_at_mut(n);
@@ -1522,7 +1577,6 @@ impl Encoder {
             enc.encode_bits(u32::from(self.consec_transient < 2), 1);
         }
 
-        // Energy finalisation: skip when QEXT is active (use error_bak instead)
         #[cfg(feature = "qext")]
         {
             if qext_bytes == 0 {
@@ -1554,14 +1608,14 @@ impl Encoder {
             }
         }
 
-        // QEXT: When qext_bytes > 0, run finalise with error_bak (original error before QEXT fine energy)
         #[cfg(feature = "qext")]
         {
             if qext_bytes > 0 {
-                // Pass NULL for old_band_e (don't update), use error_bak
+                // Only a decoder without QEXT uses these bits. They refine the energies it has, and
+                // the state of the encoder follows the QEXT payload.
                 quant_energy_finalise(
                     &range,
-                    &mut [0.0f32; 42][..channels * nb_ebands], // dummy, won't be used meaningfully
+                    &mut [0.0f32; 42][..channels * nb_ebands],
                     &mut error_bak,
                     &allocation,
                     nb_compressed_bytes * 8 - enc.tell(),
@@ -1587,6 +1641,7 @@ impl Encoder {
                 self.old_log_e[i] = min32(self.old_log_e[i], self.old_band_e[i]);
             }
         }
+        // The next frame may code other bands.
         for ch in 0..coded_channels {
             for i in (0..start).chain(end..nb_ebands) {
                 let idx = ch * nb_ebands + i;
@@ -1602,7 +1657,6 @@ impl Encoder {
         }
         self.rng = enc.rng();
         enc.finish();
-        // QEXT: finalize the payload, count it in the packet and fold its range into the state.
         #[cfg(feature = "qext")]
         {
             ext_enc.finish();
@@ -1645,6 +1699,8 @@ fn scratch_len(mode: &CustomMode, channels: usize, max_period: usize) -> usize {
     input + prefilter.max(spectrum + BAND_ENCODE_SCRATCH_LEN)
 }
 
+/// Converts a custom header to an Opus TOC byte, or returns `None` for a bandwidth Opus lacks.
+///
 /// Upstream C: celt/celt.h:toOpus
 #[inline]
 fn to_opus_header_byte(c: u8) -> Option<u8> {
@@ -1659,6 +1715,11 @@ fn to_opus_header_byte(c: u8) -> Option<u8> {
     }
 }
 
+/// Transforms the input of each channel into a spectrum, with the bins of short blocks interleaved.
+///
+/// Stereo input becomes mono if `channels` is 1. The spectrum of upsampled input ends at the
+/// bandwidth of the input.
+///
 /// Upstream C: celt/celt_encoder.c:compute_mdcts
 fn compute_mdcts(
     mode: &CustomMode,
@@ -1679,7 +1740,6 @@ fn compute_mdcts(
     let n = blocks * block_len;
     for c in 0..coded_channels {
         for b in 0..blocks {
-            /* Interleaving the sub-frames while doing the MDCTs */
             mode.mdct.forward(
                 &in_0[c * (n + overlap) + b * block_len..][..block_len + overlap],
                 &mut out[b + c * n..][..n],
