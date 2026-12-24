@@ -8,10 +8,7 @@
 use std::{array, f32::consts::FRAC_1_SQRT_2};
 
 use crate::celt::{
-    band_quantizer::MAX_BAND,
-    encoder::MAX_BANDS,
-    mode::CustomMode,
-    range_coder::{EcDec, EcEnc, ec_dec_bit_logp, ec_enc_bit_logp, ec_tell},
+    band_quantizer::MAX_BAND, encoder::MAX_BANDS, mode::CustomMode, range_coder::RangeCoder,
 };
 
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.
@@ -257,7 +254,7 @@ pub(crate) fn tf_encode(
     tf_res: &mut [i32],
     lm: i32,
     mut tf_select: i32,
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
 ) {
     let mut curr: i32;
     let mut i: i32;
@@ -267,7 +264,7 @@ pub(crate) fn tf_encode(
     let mut budget: u32;
     let mut tell: u32;
     budget = enc.storage.wrapping_mul(8);
-    tell = ec_tell(enc) as u32;
+    tell = enc.tell() as u32;
     logp = if is_transient != 0 { 2 } else { 4 };
     let tf_select_rsv: i32 =
         i32::from(lm > 0 && tell.wrapping_add(logp as u32).wrapping_add(1) <= budget);
@@ -277,8 +274,8 @@ pub(crate) fn tf_encode(
     i = start;
     while i < end {
         if tell.wrapping_add(logp as u32) <= budget {
-            ec_enc_bit_logp(enc, tf_res[i as usize] ^ curr, logp as u32);
-            tell = ec_tell(enc) as u32;
+            enc.encode_bit_logp(tf_res[i as usize] ^ curr, logp as u32);
+            tell = enc.tell() as u32;
             curr = tf_res[i as usize];
             tf_changed |= curr;
         } else {
@@ -291,7 +288,7 @@ pub(crate) fn tf_encode(
         && i32::from(TF_SELECT_TABLE[lm as usize][((4 * is_transient) + tf_changed) as usize])
             != i32::from(TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 + tf_changed) as usize])
     {
-        ec_enc_bit_logp(enc, tf_select, 1);
+        enc.encode_bit_logp(tf_select, 1);
     } else {
         tf_select = 0;
     }
@@ -312,14 +309,14 @@ pub(crate) fn tf_decode(
     is_transient: i32,
     tf_res: &mut [i32],
     lm: i32,
-    dec: &mut EcDec<'_>,
+    dec: &mut RangeCoder<'_>,
 ) {
     let mut curr: i32;
     let mut tf_select: i32;
     let mut tf_changed: i32;
     let mut logp: i32;
     let mut budget: u32 = dec.storage.wrapping_mul(8);
-    let mut tell: u32 = ec_tell(dec) as u32;
+    let mut tell: u32 = dec.tell() as u32;
     logp = if is_transient != 0 { 2 } else { 4 };
     let tf_select_rsv: i32 =
         i32::from(lm > 0 && tell.wrapping_add(logp as u32).wrapping_add(1) <= budget);
@@ -329,8 +326,8 @@ pub(crate) fn tf_decode(
     let mut i = start;
     while i < end {
         if tell.wrapping_add(logp as u32) <= budget {
-            curr ^= ec_dec_bit_logp(dec, logp as u32);
-            tell = ec_tell(dec) as u32;
+            curr ^= dec.decode_bit_logp(logp as u32);
+            tell = dec.tell() as u32;
             tf_changed |= curr;
         }
         tf_res[i as usize] = curr;
@@ -342,7 +339,7 @@ pub(crate) fn tf_decode(
         && i32::from(TF_SELECT_TABLE[lm as usize][((4 * is_transient) + tf_changed) as usize])
             != i32::from(TF_SELECT_TABLE[lm as usize][(4 * is_transient + 2 + tf_changed) as usize])
     {
-        tf_select = ec_dec_bit_logp(dec, 1);
+        tf_select = dec.decode_bit_logp(1);
     }
     i = start;
     while i < end {

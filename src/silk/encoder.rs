@@ -10,10 +10,7 @@ pub(crate) use crate::silk::errors::{
 };
 use crate::{
     arch::Arch,
-    celt::{
-        float_cast::float2int16,
-        range_coder::{EcEnc, ec_enc_icdf, ec_enc_patch_initial_bits, ec_tell},
-    },
+    celt::{float_cast::float2int16, range_coder::RangeCoder},
     silk::{
         constants::{
             CODE_CONDITIONALLY, CODE_INDEPENDENTLY, CODE_INDEPENDENTLY_NO_LTP_SCALING,
@@ -89,7 +86,7 @@ impl Encoder {
         enc_control: &mut EncoderControl,
         samples_in: &[f32],
         n_samples_in: i32,
-        mut ps_range_enc: Option<&mut EcEnc<'_>>,
+        mut ps_range_enc: Option<&mut RangeCoder<'_>>,
         n_bytes_out: &mut i32,
         prefill_flag: i32,
         activity: i32,
@@ -375,8 +372,8 @@ impl Encoder {
                     - (256
                         >> ((self.channel_state[0].common.n_frames_per_packet + 1)
                             * enc_control.n_channels_internal))) as u8;
-                ec_enc_icdf(ps_range_enc, 0, &icdf, 8);
-                curr_n_bits_used_lbrr = ec_tell(ps_range_enc);
+                ps_range_enc.encode_icdf(0, &icdf, 8);
+                curr_n_bits_used_lbrr = ps_range_enc.tell();
                 n = 0;
                 while n < enc_control.n_channels_internal {
                     lbrr_symbol = 0;
@@ -392,8 +389,7 @@ impl Encoder {
                     if lbrr_symbol != 0
                         && self.channel_state[n as usize].common.n_frames_per_packet > 1
                     {
-                        ec_enc_icdf(
-                            ps_range_enc,
+                        ps_range_enc.encode_icdf(
                             lbrr_symbol - 1,
                             LBRR_FLAGS_ICDF_PTR[(self.channel_state[n as usize]
                                 .common
@@ -456,7 +452,7 @@ impl Encoder {
                     self.channel_state[n as usize].common.lbrr_flags = [0; 3];
                     n += 1;
                 }
-                curr_n_bits_used_lbrr = ec_tell(ps_range_enc) - curr_n_bits_used_lbrr;
+                curr_n_bits_used_lbrr = ps_range_enc.tell() - curr_n_bits_used_lbrr;
             }
             hp_variable_cutoff(&mut self.channel_state);
             n_bits = enc_control.bit_rate * enc_control.payload_size_ms / 1000;
@@ -483,7 +479,7 @@ impl Encoder {
             if self.channel_state[0].common.n_frames_encoded > 0
                 && let Some(ps_range_enc) = ps_range_enc.as_deref()
             {
-                let bits_balance = ec_tell(ps_range_enc)
+                let bits_balance = ps_range_enc.tell()
                     - self.n_bits_used_lbrr
                     - n_bits * self.channel_state[0].common.n_frames_encoded;
                 target_rate_bps -= bits_balance * 1000 / BITRESERVOIR_DECAY_TIME_MS;
@@ -629,8 +625,7 @@ impl Encoder {
                     n += 1;
                 }
                 if let Some(ps_range_enc) = ps_range_enc.as_deref_mut() {
-                    ec_enc_patch_initial_bits(
-                        ps_range_enc,
+                    ps_range_enc.patch_initial_bits(
                         flags as u32,
                         ((self.channel_state[0].common.n_frames_per_packet + 1)
                             * enc_control.n_channels_internal) as u32,

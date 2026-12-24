@@ -44,9 +44,7 @@ use crate::{
         encoder::SilkInfo,
         math::{exp2, maxabs16, sqrt},
         pitch::inner_prod,
-        range_coder::{
-            EcEnc, ec_enc_bit_logp, ec_enc_done, ec_enc_init, ec_enc_shrink, ec_enc_uint, ec_tell,
-        },
+        range_coder::RangeCoder,
     },
     opus::{
         analysis::{AnalysisInfo, DownmixInput, TonalityAnalysisState},
@@ -1150,7 +1148,6 @@ fn stereo_fade(
     mut g2: f32,
     overlap48: i32,
     frame_size: i32,
-    channels: i32,
     window: &[f32],
     fs: i32,
 ) {
@@ -1164,19 +1161,17 @@ fn stereo_fade(
     while i < overlap {
         let w: f32 = window[(i * inc) as usize] * window[(i * inc) as usize];
         let g: f32 = w * g2 + (1.0f32 - w) * g1;
-        let mut diff: f32 =
-            0.5f32 * (buf[(i * channels) as usize] - buf[(i * channels + 1) as usize]);
+        let mut diff: f32 = 0.5f32 * (buf[(i * 2) as usize] - buf[(i * 2 + 1) as usize]);
         diff *= g;
-        buf[(i * channels) as usize] -= diff;
-        buf[(i * channels + 1) as usize] += diff;
+        buf[(i * 2) as usize] -= diff;
+        buf[(i * 2 + 1) as usize] += diff;
         i += 1;
     }
     while i < frame_size {
-        let mut diff_0: f32 =
-            0.5f32 * (buf[(i * channels) as usize] - buf[(i * channels + 1) as usize]);
+        let mut diff_0: f32 = 0.5f32 * (buf[(i * 2) as usize] - buf[(i * 2 + 1) as usize]);
         diff_0 *= g2;
-        buf[(i * channels) as usize] -= diff_0;
-        buf[(i * channels + 1) as usize] += diff_0;
+        buf[(i * 2) as usize] -= diff_0;
+        buf[(i * 2 + 1) as usize] += diff_0;
         i += 1;
     }
 }
@@ -1195,7 +1190,6 @@ fn gain_fade(
     let mut i: i32;
     let inc: i32 = (48000 / fs).max(1);
     let overlap: i32 = overlap48 / inc;
-    let mut c: i32;
     if channels == 1 {
         i = 0;
         while i < overlap {
@@ -1214,17 +1208,8 @@ fn gain_fade(
             i += 1;
         }
     }
-    c = 0;
-    loop {
-        i = overlap;
-        while i < frame_size {
-            buf[(i * channels + c) as usize] *= g2;
-            i += 1;
-        }
-        c += 1;
-        if c >= channels {
-            break;
-        }
+    for x in &mut buf[(overlap * channels) as usize..(frame_size * channels) as usize] {
+        *x *= g2;
     }
 }
 
@@ -1822,7 +1807,7 @@ fn encode_celt_to_silk_redundancy(
     pcm_buf: &[f32],
     redundancy_tmp: &mut [u8],
     redundancy_bytes: i32,
-    enc: &mut EcEnc<'_>,
+    enc: &mut RangeCoder<'_>,
     nb_compr_bytes: &mut i32,
     ret: i32,
     frame_size: i32,
@@ -1841,7 +1826,7 @@ fn encode_celt_to_silk_redundancy(
     celt_enc.bitrate = -1;
     if mode == Mode::Hybrid {
         *nb_compr_bytes = ret;
-        ec_enc_shrink(enc, *nb_compr_bytes as u32);
+        enc.shrink(*nb_compr_bytes as u32);
     }
     celt_enc.encode(
         &pcm_buf[(channels * (frame_size - n2 - n4)) as usize..],
@@ -2610,7 +2595,7 @@ impl Encoder {
         // CELT sets the code 3 bits of the TOC byte when it adds QEXT data.
         let (toc, payload) = data[..orig_max_data_bytes as usize].split_at_mut(1);
         toc[0] = 0;
-        let mut enc = ec_enc_init(payload);
+        let mut enc = RangeCoder::new_encoder(payload);
         let vla = ((total_buffer + frame_size) * self.channels as i32) as usize;
         let pcm_buf = &mut self.pcm_buf[..vla];
         {
@@ -3030,25 +3015,24 @@ impl Encoder {
                 g2,
                 celt_mode.overlap as i32,
                 frame_size,
-                self.channels as i32,
                 celt_mode.window,
                 self.fs,
             );
             self.hybrid_stereo_width_q14 = self.silk_mode.stereo_width_q14 as i16;
         }
         if self.mode != Mode::CeltOnly
-            && ec_tell(&enc) + 17 + 20 * i32::from(self.mode == Mode::Hybrid)
+            && enc.tell() + 17 + 20 * i32::from(self.mode == Mode::Hybrid)
                 <= 8 * (max_data_bytes - 1)
         {
             if self.mode == Mode::Hybrid {
-                ec_enc_bit_logp(&mut enc, redundancy, 12);
+                enc.encode_bit_logp(redundancy, 12);
             }
             if redundancy != 0 {
-                ec_enc_bit_logp(&mut enc, celt_to_silk, 1);
+                enc.encode_bit_logp(celt_to_silk, 1);
                 let max_redundancy: i32 = if self.mode == Mode::Hybrid {
-                    max_data_bytes - 1 - ((ec_tell(&enc) + 8 + 3 + 7) >> 3)
+                    max_data_bytes - 1 - ((enc.tell() + 8 + 3 + 7) >> 3)
                 } else {
-                    max_data_bytes - 1 - ((ec_tell(&enc) + 7) >> 3)
+                    max_data_bytes - 1 - ((enc.tell() + 7) >> 3)
                 };
                 redundancy_bytes = if max_redundancy < redundancy_bytes {
                     max_redundancy
@@ -3068,7 +3052,7 @@ impl Encoder {
                     redundancy_bytes
                 };
                 if self.mode == Mode::Hybrid {
-                    ec_enc_uint(&mut enc, (redundancy_bytes - 2) as u32, 256);
+                    enc.encode_uint((redundancy_bytes - 2) as u32, 256);
                 }
             }
         } else {
@@ -3082,8 +3066,8 @@ impl Encoder {
             start_band = 17;
         }
         if self.mode == Mode::SilkOnly {
-            ret = (ec_tell(&enc) + 7) >> 3;
-            ec_enc_done(&mut enc);
+            ret = (enc.tell() + 7) >> 3;
+            enc.finish();
             nb_compr_bytes = ret;
         } else {
             nb_compr_bytes = max_data_bytes - 1 - redundancy_bytes;
@@ -3099,11 +3083,11 @@ impl Encoder {
                 let mut max_celt_bytes = nb_compr_bytes - dred_bytes * 3 / 4;
                 // But try to give CELT at least 5 bytes to prevent a mismatch with
                 // the redundancy signaling.
-                max_celt_bytes = max_celt_bytes.max((ec_tell(&enc) + 7) / 8 + 5);
+                max_celt_bytes = max_celt_bytes.max((enc.tell() + 7) / 8 + 5);
                 // Subject to the original max.
                 nb_compr_bytes = nb_compr_bytes.min(max_celt_bytes);
             }
-            ec_enc_shrink(&mut enc, nb_compr_bytes as u32);
+            enc.shrink(nb_compr_bytes as u32);
         }
         if redundancy != 0 || self.mode != Mode::SilkOnly {
             self.celt_enc.analysis = *analysis_info;
@@ -3178,7 +3162,7 @@ impl Encoder {
                 self.celt_enc.disable_pf = 1;
                 self.celt_enc.force_intra = 1;
             }
-            if ec_tell(&enc) <= 8 * nb_compr_bytes {
+            if enc.tell() <= 8 * nb_compr_bytes {
                 #[cfg(feature = "qext")]
                 if self.mode == Mode::CeltOnly {
                     self.celt_enc.enable_qext = i32::from(self.enable_qext);
@@ -3234,7 +3218,7 @@ impl Encoder {
             )?;
         }
         // Save enc state and drop it so we can write to data[] directly.
-        let enc_tell = ec_tell(&enc);
+        let enc_tell = enc.tell();
         // Move `enc` to a throwaway binding so it is dropped now, releasing
         // the mutable borrow of `data[1..]` before direct writes below.
         let _ = enc;

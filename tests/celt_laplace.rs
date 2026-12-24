@@ -7,17 +7,14 @@
 /// Upstream C: celt/tests/test_unit_laplace.c
 mod test_common;
 
-use opurs::internals::{
-    LAPLACE_MINP, LAPLACE_NMIN, ec_dec_init, ec_enc_done, ec_enc_init, ec_laplace_decode,
-    ec_laplace_encode,
-};
+use opurs::internals::{LAPLACE_MINP, LAPLACE_NMIN, RangeCoder};
 use rand_core::Rng;
 use test_common::TestRng;
 
 const DATA_SIZE: usize = 40_000;
 
 /// Matches upstream `ec_laplace_get_start_freq()`.
-fn ec_laplace_get_start_freq(decay: i32) -> i32 {
+fn laplace_start_freq(decay: i32) -> i32 {
     let ft: u32 = (32768 - LAPLACE_MINP * (2 * LAPLACE_NMIN + 1)) as u32;
     let fs = (i64::from(ft) * i64::from(16384 - decay) / i64::from(16384 + decay)) as i32;
     fs + LAPLACE_MINP
@@ -53,20 +50,20 @@ fn test_laplace_roundtrip() {
     let mut buf = vec![0u8; DATA_SIZE];
 
     // Encode
-    let mut enc = ec_enc_init(&mut buf);
+    let mut enc = RangeCoder::new_encoder(&mut buf);
     for i in 0..10_000 {
-        let fs = ec_laplace_get_start_freq(decay[i]) as u32;
-        ec_laplace_encode(&mut enc, &mut val[i], fs, decay[i]);
+        let fs = laplace_start_freq(decay[i]) as u32;
+        enc.encode_laplace(&mut val[i], fs, decay[i]);
     }
-    ec_enc_done(&mut enc);
+    enc.finish();
 
     let enc_bytes = enc.offs;
 
     // Decode
-    let mut dec = ec_dec_init(&mut buf[..enc_bytes as usize]);
+    let mut dec = RangeCoder::new_decoder(&mut buf[..enc_bytes as usize]);
     for i in 0..10_000 {
-        let fs = ec_laplace_get_start_freq(decay[i]) as u32;
-        let d = ec_laplace_decode(&mut dec, fs, decay[i]);
+        let fs = laplace_start_freq(decay[i]) as u32;
+        let d = dec.decode_laplace(fs, decay[i]);
         assert_eq!(
             d, val[i],
             "Laplace decode mismatch at index {i}: got {d}, expected {} (decay={}, seed={seed})",

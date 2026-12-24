@@ -3,7 +3,7 @@
 //! Upstream C: `silk/float/encode_frame_FLP.c`
 
 use crate::{
-    celt::range_coder::{EcCtxSaved, EcEnc, ec_tell},
+    celt::range_coder::{RangeCoder, RangeCoderSnapshot},
     silk::{
         constants::{
             CODE_CONDITIONALLY, LA_SHAPE_MS, LTP_ORDER, MAX_CONSECUTIVE_DTX, N_LEVELS_QGAIN,
@@ -64,7 +64,7 @@ impl EncoderState {
     pub(crate) fn encode_frame(
         &mut self,
         pn_bytes_out: &mut i32,
-        mut ps_range_enc: Option<&mut EcEnc<'_>>,
+        mut ps_range_enc: Option<&mut RangeCoder<'_>>,
         cond_coding: i32,
         max_bits: i32,
         use_cbr: i32,
@@ -95,8 +95,8 @@ impl EncoderState {
         let mut found_upper: i32;
         let mut found_lower: i32;
         let mut res_pitch: [f32; 672] = [0.; 672];
-        let s_range_enc_copy: EcCtxSaved;
-        let mut s_range_enc_copy2 = EcCtxSaved::default();
+        let s_range_enc_copy: RangeCoderSnapshot;
+        let mut s_range_enc_copy2 = RangeCoderSnapshot::default();
         let s_nsq_copy: NsqState;
         let mut s_nsq_copy2: Option<NsqState> = None;
         let seed_copy: i32;
@@ -204,7 +204,7 @@ impl EncoderState {
                 gain_indices_id(&(&self.common.indices.gains_indices)[..self.common.nb_subfr]);
             gains_id_lower = -1;
             gains_id_upper = -1;
-            s_range_enc_copy = ps_range_enc.save();
+            s_range_enc_copy = ps_range_enc.snapshot();
             s_nsq_copy = self.common.nsq;
             seed_copy = i32::from(self.common.indices.seed);
             ec_prev_lag_index_copy = self.common.ec_prev_lag_index;
@@ -236,7 +236,7 @@ impl EncoderState {
                         );
                     }
                     if iter == max_iter && found_lower == 0 {
-                        s_range_enc_copy2 = ps_range_enc.save();
+                        s_range_enc_copy2 = ps_range_enc.snapshot();
                     }
                     {
                         let n_frames_encoded = self.common.n_frames_encoded;
@@ -250,7 +250,7 @@ impl EncoderState {
                         &mut self.common.pulses,
                         self.common.frame_length,
                     );
-                    n_bits = ec_tell(ps_range_enc);
+                    n_bits = ps_range_enc.tell();
                     if iter == max_iter && found_lower == 0 && n_bits > max_bits {
                         ps_range_enc.restore(s_range_enc_copy2);
                         self.shape.last_gain_index = s_enc_ctrl.last_gain_index_prev;
@@ -286,7 +286,7 @@ impl EncoderState {
                             &mut self.common.pulses,
                             self.common.frame_length,
                         );
-                        n_bits = ec_tell(ps_range_enc);
+                        n_bits = ps_range_enc.tell();
                     }
                     if use_cbr == 0 && iter == 0 && n_bits <= max_bits {
                         break;
@@ -331,7 +331,7 @@ impl EncoderState {
                         gain_mult_lower = i32::from(gain_mult_q8);
                         if gains_id != gains_id_lower {
                             gains_id_lower = gains_id;
-                            s_range_enc_copy2 = ps_range_enc.save();
+                            s_range_enc_copy2 = ps_range_enc.snapshot();
                             debug_assert!(ps_range_enc.offs <= 1275);
                             let offs = ps_range_enc.offs as usize;
                             ec_buf_copy.get_or_insert([0; 1275])[..offs]
@@ -463,7 +463,7 @@ impl EncoderState {
         self.common.prev_lag = s_enc_ctrl.pitch_l[self.common.nb_subfr - 1];
         self.common.prev_signal_type = self.common.indices.signal_type;
         self.common.first_frame_after_reset = 0;
-        *pn_bytes_out = (ec_tell(ps_range_enc) + 7) >> 3;
+        *pn_bytes_out = (ps_range_enc.tell() + 7) >> 3;
     }
 
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
