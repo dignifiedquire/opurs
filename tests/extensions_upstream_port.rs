@@ -7,8 +7,9 @@ mod test_common;
 use opurs::{
     Application, Channels, Encoder, Error, SampleRate,
     internals::{
-        ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
-        pad_with_extensions, parse_extensions, parse_extensions_by_frame, parse_frames,
+        ExtensionData, Fill, Framing, count_extensions, count_extensions_per_frame,
+        generate_extensions, pad_with_extensions, parse_extensions, parse_extensions_by_frame,
+        parse_frames,
     },
     packet::Repacketizer,
 };
@@ -79,7 +80,7 @@ fn extensions_generate_success() {
     ];
 
     let mut packet = [0u8; 27];
-    let len = generate_extensions(&mut packet, &exts, 11, true).expect("generate");
+    let len = generate_extensions(&mut packet, &exts, 11, Fill::Length).expect("generate");
     assert_eq!(len, 27, "unexpected generated length");
 
     let p = &packet[..];
@@ -107,7 +108,7 @@ fn extensions_generate_success() {
 #[test]
 fn extensions_generate_zero() {
     let mut packet: [u8; 0] = [];
-    let len = generate_extensions(&mut packet, &[], 0, true).expect("generate");
+    let len = generate_extensions(&mut packet, &[], 0, Fill::Length).expect("generate");
     assert_eq!(len, 0);
 }
 
@@ -121,7 +122,7 @@ fn extensions_generate_no_padding() {
         ext(4, 4, b""),
     ];
     let mut packet = [0u8; 32];
-    let len = generate_extensions(&mut packet, &exts, 11, false).expect("generate");
+    let len = generate_extensions(&mut packet, &exts, 11, Fill::Extensions).expect("generate");
     assert_eq!(len, 23, "unexpected generated length");
 }
 
@@ -137,7 +138,7 @@ fn extensions_generate_fail() {
 
     for len in 0..23usize {
         let mut packet = [0xFEu8; 100];
-        let res = generate_extensions(&mut packet[..len], &exts, 11, true);
+        let res = generate_extensions(&mut packet[..len], &exts, 11, Fill::Length);
         assert_eq!(res, Err(Error::BufferTooSmall), "expected buffer-too-small");
         assert!(
             packet[len..].iter().all(|&x| x == 0xFE),
@@ -147,27 +148,27 @@ fn extensions_generate_fail() {
 
     let mut packet = [0u8; 100];
     assert_eq!(
-        generate_extensions(&mut packet, &[ext(256, 0, b"a")], 11, true),
+        generate_extensions(&mut packet, &[ext(256, 0, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        generate_extensions(&mut packet, &[ext(2, 0, b"a")], 11, true),
+        generate_extensions(&mut packet, &[ext(2, 0, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        generate_extensions(&mut packet, &[ext(33, 11, b"a")], 49, true),
+        generate_extensions(&mut packet, &[ext(33, 11, b"a")], 49, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        generate_extensions(&mut packet, &[ext(33, -1, b"a")], 11, true),
+        generate_extensions(&mut packet, &[ext(33, -1, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        generate_extensions(&mut packet, &[ext(33, 11, b"a")], 11, true),
+        generate_extensions(&mut packet, &[ext(33, 11, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
-        generate_extensions(&mut packet, &[ext(3, 0, b"abcd")], 1, true),
+        generate_extensions(&mut packet, &[ext(3, 0, b"abcd")], 1, Fill::Length),
         Err(Error::BadArg)
     );
 }
@@ -182,7 +183,7 @@ fn extensions_parse_success() {
         ext(4, 4, b""),
     ];
     let mut packet = [0u8; 32];
-    let len = generate_extensions(&mut packet, &exts, 11, true).expect("generate");
+    let len = generate_extensions(&mut packet, &exts, 11, Fill::Length).expect("generate");
     assert_eq!(len, 32);
 
     let count = count_extensions(&packet[..len], 11).expect("count");
@@ -209,7 +210,7 @@ fn extensions_parse_success() {
 fn extensions_parse_zero() {
     let exts = vec![ext(32, 1, b"DRED")];
     let mut packet = [0u8; 32];
-    let len = generate_extensions(&mut packet, &exts, 2, true).expect("generate");
+    let len = generate_extensions(&mut packet, &exts, 2, Fill::Length).expect("generate");
     assert_eq!(len, 32);
 
     let parsed = parse_extensions(&packet[..len], 0, 2);
@@ -234,14 +235,15 @@ fn extensions_parse_fail() {
 
     let mut packet = [0u8; 64];
 
-    let mut len = generate_extensions(&mut packet, &exts[..4], 11, false).expect("generate");
+    let mut len =
+        generate_extensions(&mut packet, &exts[..4], 11, Fill::Extensions).expect("generate");
     packet[4] = 255;
     assert!(matches!(
         parse_extensions(&packet[..len], 10, 11),
         Err(Error::InvalidPacket)
     ));
 
-    len = generate_extensions(&mut packet, &exts[..4], 11, false).expect("generate");
+    len = generate_extensions(&mut packet, &exts[..4], 11, Fill::Extensions).expect("generate");
     assert!(matches!(
         parse_extensions(&packet[..len], 10, 5),
         Err(Error::InvalidPacket)
@@ -253,13 +255,13 @@ fn extensions_parse_fail() {
         Err(Error::InvalidPacket)
     ));
 
-    len = generate_extensions(&mut packet, &exts[..4], 11, false).expect("generate");
+    len = generate_extensions(&mut packet, &exts[..4], 11, Fill::Extensions).expect("generate");
     assert!(matches!(
         parse_extensions(&packet[..len], 1, 11),
         Err(Error::BufferTooSmall)
     ));
 
-    len = generate_extensions(&mut packet, &exts, 11, false).expect("generate");
+    len = generate_extensions(&mut packet, &exts, 11, Fill::Extensions).expect("generate");
     len -= 5;
     let tail_err = parse_extensions(&packet[..len], 10, 11);
     assert!(
@@ -294,7 +296,8 @@ fn extensions_repeating() {
     for nb_ext in 0..=exts.len() {
         let expected = &exts[..nb_ext];
         let mut payload = vec![0u8; 96];
-        let len = generate_extensions(&mut payload, expected, 3, false).expect("generate");
+        let len =
+            generate_extensions(&mut payload, expected, 3, Fill::Extensions).expect("generate");
         assert_eq!(len, encoded_len[nb_ext], "encoded length mismatch");
         payload.truncate(len);
 
@@ -381,7 +384,9 @@ fn random_extensions_parse() {
                 }
 
                 let mut out = vec![0u8; MAX_EXTENSION_SIZE + 1];
-                let Ok(gen_len) = generate_extensions(&mut out, &parsed, nb_frames, false) else {
+                let Ok(gen_len) =
+                    generate_extensions(&mut out, &parsed, nb_frames, Fill::Extensions)
+                else {
                     continue;
                 };
                 out.truncate(gen_len);
@@ -421,14 +426,28 @@ fn repacketizer_out_range_impl() {
     let mut p0_ext = vec![0u8; p0.len() + 64];
     p0_ext[..p0.len()].copy_from_slice(&p0);
     let p0_ext_cap = p0_ext.len() as i32;
-    let p0_len = pad_with_extensions(&mut p0_ext, p0.len() as i32, p0_ext_cap, false, &exts);
-    assert!(p0_len > 0, "pad first packet failed: {p0_len}");
+    let p0_len = pad_with_extensions(
+        &mut p0_ext,
+        p0.len() as i32,
+        p0_ext_cap,
+        Fill::Extensions,
+        &exts,
+    )
+    .expect("pad packet");
+    assert!(p0_len > 0);
 
     let mut p2_ext = vec![0u8; p2.len() + 64];
     p2_ext[..p2.len()].copy_from_slice(&p2);
     let p2_ext_cap = p2_ext.len() as i32;
-    let p2_len = pad_with_extensions(&mut p2_ext, p2.len() as i32, p2_ext_cap, false, &exts);
-    assert!(p2_len > 0, "pad third packet failed: {p2_len}");
+    let p2_len = pad_with_extensions(
+        &mut p2_ext,
+        p2.len() as i32,
+        p2_ext_cap,
+        Fill::Extensions,
+        &exts,
+    )
+    .expect("pad packet");
+    assert!(p2_len > 0);
 
     let mut rp = Repacketizer::new();
     rp.push(&p0_ext[..p0_len as usize]).unwrap();
@@ -444,14 +463,15 @@ fn repacketizer_out_range_impl() {
     let mut padding_len = 0i32;
     let frame_count = parse_frames(
         &packet_out[..out_len],
-        false,
+        Framing::Standard,
         None,
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
+    )
+    .expect("parse packet");
     assert_eq!(frame_count, 3, "expected 3 frames");
     assert!(padding_len > 0, "expected packet padding/extensions");
 

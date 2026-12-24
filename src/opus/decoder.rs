@@ -34,7 +34,7 @@ use crate::{
     error::Error,
     opus::{
         fades::smooth_fade,
-        packet::{MAX_FRAMES, Toc, count_samples, parse_frames},
+        packet::{Framing, MAX_FRAMES, Toc, count_samples, parse_frames},
         soft_clip::soft_clip,
     },
     silk,
@@ -219,11 +219,9 @@ impl Decoder {
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
-            let nb_samples = count_samples(data, i32::from(self.fs));
-            if nb_samples > 0 {
-                frame_size = frame_size.min(nb_samples);
-            } else {
-                return Err(Error::InvalidPacket);
+            match count_samples(data, i32::from(self.fs)) {
+                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
+                _ => return Err(Error::InvalidPacket),
             }
         }
         let channels = i32::from(self.channels);
@@ -236,7 +234,7 @@ impl Decoder {
                     out,
                     frame_size,
                     part,
-                    false,
+                    Framing::Standard,
                     None,
                     Clip::Soft,
                     None,
@@ -263,7 +261,7 @@ impl Decoder {
             pcm,
             frame_size,
             part,
-            false,
+            Framing::Standard,
             None,
             Clip::None,
             None,
@@ -285,11 +283,9 @@ impl Decoder {
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
-            let nb_samples = count_samples(data, i32::from(self.fs));
-            if nb_samples > 0 {
-                frame_size = frame_size.min(nb_samples);
-            } else {
-                return Err(Error::InvalidPacket);
+            match count_samples(data, i32::from(self.fs)) {
+                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
+                _ => return Err(Error::InvalidPacket),
             }
         }
         let channels = i32::from(self.channels);
@@ -301,7 +297,7 @@ impl Decoder {
                     out,
                     frame_size,
                     part,
-                    false,
+                    Framing::Standard,
                     None,
                     Clip::None,
                     None,
@@ -346,7 +342,7 @@ impl Decoder {
                     out,
                     frame_size,
                     PacketPart::Audio,
-                    false,
+                    Framing::Standard,
                     None,
                     Clip::Soft,
                     Some(dred),
@@ -388,7 +384,7 @@ impl Decoder {
                     out,
                     frame_size,
                     PacketPart::Audio,
-                    false,
+                    Framing::Standard,
                     None,
                     Clip::Soft,
                     Some(dred),
@@ -425,7 +421,7 @@ impl Decoder {
             pcm,
             frame_size,
             PacketPart::Audio,
-            false,
+            Framing::Standard,
             None,
             Clip::None,
             Some(dred),
@@ -1236,7 +1232,7 @@ impl Decoder {
         pcm: &mut [f32],
         frame_size: i32,
         part: PacketPart,
-        self_delimited: bool,
+        framing: Framing,
         packet_offset: Option<&mut i32>,
         clip: Clip,
         #[cfg(feature = "dred")] dred: Option<&Dred>,
@@ -1290,25 +1286,22 @@ impl Decoder {
         let mut parsed_packet_offset: i32 = 0;
         let count = parse_frames(
             data,
-            self_delimited,
+            framing,
             None,
             None,
             &mut size,
             Some(&mut offset),
             Some(&mut parsed_packet_offset),
             Some(&mut padding_len),
-        );
+        )?;
         if let Some(out_offset) = packet_offset {
             *out_offset = parsed_packet_offset;
-        }
-        if count < 0 {
-            return Err(Error::from_code(count));
         }
         // For self-delimited multistream packets, extensions belong to the current
         // sub-packet, not the whole remaining payload.
         #[cfg(feature = "qext")]
         let padding_data: &[u8] = if padding_len > 0 && !self.ignore_extensions {
-            let packet_len = if self_delimited && parsed_packet_offset > 0 {
+            let packet_len = if framing == Framing::SelfDelimited && parsed_packet_offset > 0 {
                 parsed_packet_offset as usize
             } else {
                 data.len()
@@ -1333,7 +1326,7 @@ impl Decoder {
                     pcm,
                     frame_size,
                     PacketPart::Audio,
-                    false,
+                    Framing::Standard,
                     None,
                     clip,
                     None,
@@ -1346,7 +1339,7 @@ impl Decoder {
                     pcm,
                     frame_size - packet_frame_size,
                     PacketPart::Audio,
-                    false,
+                    Framing::Standard,
                     None,
                     clip,
                     None,

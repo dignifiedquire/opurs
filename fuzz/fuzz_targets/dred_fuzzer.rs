@@ -14,7 +14,7 @@ use libfuzzer_sys::{
 use opurs::{
     Channels, SampleRate,
     dred::Processing,
-    internals::{ExtensionData, pad_with_extensions},
+    internals::{ExtensionData, Fill, pad_with_extensions},
 };
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
@@ -133,11 +133,12 @@ fn build_carrier(u: &mut Unstructured<'_>) -> Result<Option<Vec<u8>>> {
     let len = i32::try_from(packet.len()).unwrap_or(i32::MAX);
     packet.resize(packet.len() + MAX_DRED_BYTES + 16, 0);
     let capacity = i32::try_from(packet.len()).unwrap_or(i32::MAX);
-    let ret = pad_with_extensions(&mut packet, len, capacity, false, &[extension]);
-    let Ok(padded_len) = usize::try_from(ret) else {
+    let Ok(padded_len) =
+        pad_with_extensions(&mut packet, len, capacity, Fill::Extensions, &[extension])
+    else {
         return Ok(None);
     };
-    packet.truncate(padded_len);
+    packet.truncate(padded_len as usize);
     Ok(Some(packet))
 }
 

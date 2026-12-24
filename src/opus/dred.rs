@@ -20,7 +20,7 @@ use crate::{
     opus::{
         decoder::Decoder,
         encoder::Encoder,
-        packet::{MAX_FRAMES, Toc, parse_frames},
+        packet::{Framing, MAX_FRAMES, Toc, parse_frames},
     },
 };
 
@@ -170,17 +170,14 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(usize, usize, i32)>, Error> 
     let mut padding_len = 0i32;
     let nb_frames = parse_frames(
         data,
-        false,
+        Framing::Standard,
         None,
         None,
         &mut sizes,
         None,
         Some(&mut packet_offset),
         Some(&mut padding_len),
-    );
-    if nb_frames < 0 {
-        return Err(Error::from_code(nb_frames));
-    }
+    )?;
     if padding_len <= 0 {
         return Ok(None);
     }

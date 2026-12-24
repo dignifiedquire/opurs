@@ -25,8 +25,9 @@ use crate::{
             layout::{Layout, MappingFamily, VORBIS_MAPPINGS, frame_size, surround_layout},
             surround::{MAX_OVERLAP, surround_analysis},
         },
+        packet::Framing,
         projection::matrix::MappingMatrix,
-        repacketizer::{OPUS_OK, Repacketizer},
+        repacketizer::{Fill, Repacketizer},
     },
 };
 
@@ -713,15 +714,15 @@ impl Encoder {
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
         let analysis = DownmixInput::Int(pcm);
-        let ret = self.encode_native(
+        let len = self.encode_native(
             &ChannelSource::Int(pcm),
             frame_size,
             output,
             16,
             &analysis,
             0,
-        );
-        usize::try_from(ret).map_err(|_| Error::from_code(ret))
+        )?;
+        Ok(len as usize)
     }
 
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
@@ -732,15 +733,15 @@ impl Encoder {
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
         let analysis = DownmixInput::Float(pcm);
-        let ret = self.encode_native(
+        let len = self.encode_native(
             &ChannelSource::Float(pcm),
             frame_size,
             output,
             24,
             &analysis,
             1,
-        );
-        usize::try_from(ret).map_err(|_| Error::from_code(ret))
+        )?;
+        Ok(len as usize)
     }
 
     /// Encodes a frame of interleaved 24-bit samples in `i32` into `output`, and returns the bytes
@@ -752,15 +753,15 @@ impl Encoder {
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
         let analysis = DownmixInput::Int24(pcm);
-        let ret = self.encode_native(
+        let len = self.encode_native(
             &ChannelSource::Int24(pcm),
             frame_size,
             output,
             24,
             &analysis,
             0,
-        );
-        usize::try_from(ret).map_err(|_| Error::from_code(ret))
+        )?;
+        Ok(len as usize)
     }
 
     /// Splits the bitrate across the streams into `rates`, and returns their sum.
@@ -845,7 +846,7 @@ impl Encoder {
         rates.fill(per_stream_rate);
     }
 
-    /// Encodes one frame of every stream and returns the packet length or an error code.
+    /// Encodes one frame of every stream and returns the packet length.
     ///
     /// `analysis` is the input of the streams' tonality analysis, and `float_api` is 1 when
     /// the caller passed floats.
@@ -859,24 +860,21 @@ impl Encoder {
         lsb_depth: i32,
         analysis: &DownmixInput<'_>,
         float_api: i32,
-    ) -> i32 {
+    ) -> Result<i32, Error> {
         let streams = self.layout.streams() as i32;
         let coupled = self.layout.coupled_streams() as i32;
         let channels = self.layout.channels() as i32;
         let application = self.application;
         let mut max_data_bytes = i32::try_from(data.len()).unwrap_or(i32::MAX);
         let Some(first) = self.encoders.first() else {
-            return Error::BadArg as i32;
+            return Err(Error::BadArg);
         };
         let fs = first.fs;
         let vbr = i32::from(first.use_vbr);
         let celt_mode = first.celt_enc.mode;
 
-        let Ok(frame_size) =
-            frame_size_select(application, analysis_frame_size, self.variable_duration, fs)
-        else {
-            return Error::BadArg as i32;
-        };
+        let frame_size =
+            frame_size_select(application, analysis_frame_size, self.variable_duration, fs)?;
 
         // The smallest packet the encoder can produce, with an extra ToC byte per stream for
         // 100 ms.
@@ -885,14 +883,14 @@ impl Encoder {
             smallest_packet += streams;
         }
         if max_data_bytes < smallest_packet {
-            return Error::BufferTooSmall as i32;
+            return Err(Error::BufferTooSmall);
         }
         let surround_masks = self.mapping_type == MappingType::Surround
             && application != Application::RestrictedSilk;
         // Surround layouts have at most 8 channels.
         let mut band_smr = [0f32; 21 * VORBIS_MAPPINGS.len()];
-        if surround_masks
-            && let Err(error) = surround_analysis(
+        if surround_masks {
+            surround_analysis(
                 celt_mode,
                 pcm,
                 &mut band_smr,
@@ -904,9 +902,7 @@ impl Encoder {
                 channels,
                 fs,
                 self.arch,
-            )
-        {
-            return error.code();
+            )?;
         }
 
         let mut bitrates = [0i32; 256];
@@ -972,18 +968,12 @@ impl Encoder {
                     self.layout.left_channel(s, -1),
                     self.layout.right_channel(s, -1),
                 ) else {
-                    return Error::BadArg as i32;
+                    return Err(Error::BadArg);
                 };
                 let channel_count = channels as usize;
                 let size = frame_size as usize;
-                let copied = pcm
-                    .copy_channel_in(&mut self.buf, 2, channel_count, left, size)
-                    .and_then(|()| {
-                        pcm.copy_channel_in(&mut self.buf[1..], 2, channel_count, right, size)
-                    });
-                if let Err(error) = copied {
-                    return error.code();
-                }
+                pcm.copy_channel_in(&mut self.buf, 2, channel_count, left, size)?;
+                pcm.copy_channel_in(&mut self.buf[1..], 2, channel_count, right, size)?;
                 if surround_masks {
                     band_log_e[..21].copy_from_slice(&band_smr[21 * left..21 * left + 21]);
                     band_log_e[21..].copy_from_slice(&band_smr[21 * right..21 * right + 21]);
@@ -991,18 +981,15 @@ impl Encoder {
                 (left as i32, right as i32)
             } else {
                 let Some(chan) = self.layout.mono_channel(s, -1) else {
-                    return Error::BadArg as i32;
+                    return Err(Error::BadArg);
                 };
-                let copied = pcm.copy_channel_in(
+                pcm.copy_channel_in(
                     &mut self.buf,
                     1,
                     channels as usize,
                     chan,
                     frame_size as usize,
-                );
-                if let Err(error) = copied {
-                    return error.code();
-                }
+                )?;
                 if surround_masks {
                     band_log_e[..21].copy_from_slice(&band_smr[21 * chan..21 * chan + 21]);
                 }
@@ -1032,7 +1019,7 @@ impl Encoder {
             {
                 encoder.set_bitrate(bitrate);
             }
-            let len = match encoder.encode_native(
+            let len = encoder.encode_native(
                 &self.buf[..frame_size as usize * stream_channels],
                 frame_size,
                 &mut self.tmp_data,
@@ -1044,31 +1031,32 @@ impl Encoder {
                 c2,
                 channels,
                 float_api,
-            ) {
-                Ok(len) => len,
-                Err(error) => return error.code(),
-            };
+            )?;
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
             let rp = &mut self.rp;
             rp.clear();
-            if rp.push_framed(&self.tmp_data[..len as usize], false) != OPUS_OK {
-                return Error::InternalError as i32;
-            }
+            rp.push_framed(&self.tmp_data[..len as usize], Framing::Standard)
+                .map_err(|_| Error::InternalError)?;
             let last = s == streams - 1;
+            // Upstream does not check the result, since the budget above always leaves room.
             let len = rp.emit_framed(
                 0,
                 rp.frame_count() as i32,
                 &mut data[tot_size as usize..max_data_bytes as usize],
-                !last,
-                vbr == 0 && last,
-            );
-            // Upstream does not check this, since the budget above always leaves room.
-            if len < 0 {
-                return len;
-            }
+                if last {
+                    Framing::Standard
+                } else {
+                    Framing::SelfDelimited
+                },
+                if vbr == 0 && last {
+                    Fill::Length
+                } else {
+                    Fill::Extensions
+                },
+            )?;
             tot_size += len;
         }
-        tot_size
+        Ok(tot_size)
     }
 }
 

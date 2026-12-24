@@ -7,7 +7,10 @@
 //!
 //! Upstream C: `src/extensions.c`
 
-use crate::{error::Error, opus::packet::MAX_FRAMES};
+use crate::{
+    error::Error,
+    opus::{packet::MAX_FRAMES, repacketizer::Fill},
+};
 
 /// Extension ID 2: "Repeat These Extensions" indicator.
 ///
@@ -163,8 +166,7 @@ pub fn parse_extensions_by_frame(
 
 /// Generate extension padding data.
 ///
-/// If `pad` is true, the output is padded to fill `len` bytes.
-/// Returns the number of bytes written, or a negative error code.
+/// Returns the number of bytes written.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
 #[cfg(feature = "internals")]
@@ -172,10 +174,18 @@ pub fn generate_extensions(
     output: &mut [u8],
     extensions: &[ExtensionData],
     nb_frames: i32,
-    pad: bool,
+    fill: Fill,
 ) -> Result<usize, Error> {
     let len = output.len();
-    write_extensions(Some(output), len, extensions, nb_frames, pad)
+    write_extensions(Some(output), len, extensions, nb_frames, fill)
+}
+
+/// Whether an extension of 32 or more codes the length of its payload.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PayloadLength {
+    Coded,
+    /// The payload ends with the padding.
+    Implied,
 }
 
 #[derive(derive_more::Debug)]
@@ -235,7 +245,7 @@ impl<'a> ExtensionWriter<'a> {
     fn put_payload<D: AsRef<[u8]>>(
         &mut self,
         ext: &ExtensionData<D>,
-        last: bool,
+        length: PayloadLength,
     ) -> Result<(), Error> {
         debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
         let data = ext.data.as_ref();
@@ -247,7 +257,7 @@ impl<'a> ExtensionWriter<'a> {
                 self.put(*first)?;
             }
         } else {
-            if !last {
+            if length == PayloadLength::Coded {
                 for _ in 0..data.len() / 255 {
                     self.put(255)?;
                 }
@@ -264,17 +274,17 @@ impl<'a> ExtensionWriter<'a> {
     fn put_extension<D: AsRef<[u8]>>(
         &mut self,
         ext: &ExtensionData<D>,
-        last: bool,
+        length: PayloadLength,
     ) -> Result<(), Error> {
         debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
         let header = ((ext.id << 1)
             + if ext.id < 32 {
                 ext.data.as_ref().len() as i32
             } else {
-                i32::from(!last)
+                i32::from(length == PayloadLength::Coded)
             }) as u8;
         self.put(header)?;
-        self.put_payload(ext, last)
+        self.put_payload(ext, length)
     }
 }
 
@@ -286,7 +296,7 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
     len: usize,
     extensions: &[ExtensionData<D>],
     nb_frames: i32,
-    pad: bool,
+    fill: Fill,
 ) -> Result<usize, Error> {
     if !(0..=MAX_FRAMES as i32).contains(&nb_frames) {
         return Err(Error::BadArg);
@@ -381,7 +391,12 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                 }
 
                 let ext = &extensions[i as usize];
-                writer.put_extension(ext, written == nb_extensions - 1)?;
+                let length = if written == nb_extensions - 1 {
+                    PayloadLength::Implied
+                } else {
+                    PayloadLength::Coded
+                };
+                writer.put_extension(ext, length)?;
                 written += 1;
 
                 if repeat_count > 0 && frame_repeat_idx[f as usize] == i {
@@ -395,7 +410,12 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                         while j < frame_repeat_idx[g as usize] {
                             if extensions[j as usize].frame == g {
                                 let ext = &extensions[j as usize];
-                                writer.put_payload(ext, last && j == last_long_idx)?;
+                                let length = if last && j == last_long_idx {
+                                    PayloadLength::Implied
+                                } else {
+                                    PayloadLength::Coded
+                                };
+                                writer.put_payload(ext, length)?;
                                 written += 1;
                             }
                             j += 1;
@@ -412,7 +432,7 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
     }
 
     debug_assert_eq!(written, nb_extensions);
-    if pad
+    if fill == Fill::Length
         && let Some(buf) = writer.out.as_deref_mut()
         && writer.pos < buf.len()
     {

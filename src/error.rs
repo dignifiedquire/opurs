@@ -43,12 +43,6 @@ impl Error {
         // A ported function returns only upstream's codes, so any other value is an internal bug.
         Self::from_i32(code).unwrap_or(Self::InternalError)
     }
-
-    /// Returns the upstream status code of the error.
-    #[must_use]
-    pub(crate) fn code(self) -> i32 {
-        self as i32
-    }
 }
 
 /// A [`Result`](std::result::Result) with an [`Error`].
@@ -92,7 +86,7 @@ mod tests {
             Error::AllocFail,
         ];
         for error in errors {
-            assert_eq!(Error::from_code(error.code()), error);
+            assert_eq!(Error::from_code(error as i32), error);
             #[cfg(feature = "internals")]
             assert_eq!(Error::try_from(i32::from(error)), Ok(error));
         }

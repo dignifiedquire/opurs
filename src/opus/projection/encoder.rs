@@ -149,19 +149,15 @@ impl Encoder {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
         let analysis_input = DownmixInput::Int(pcm);
-        let ret = self.encoder.encode_native(
+        let len = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Int(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             16,
             &analysis_input,
             0,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        )?;
+        Ok(len as usize)
     }
 
     /// Encodes a frame of interleaved `f32` samples into `data`, and returns the bytes written.
@@ -173,19 +169,15 @@ impl Encoder {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
         let analysis_input = DownmixInput::Float(pcm);
-        let ret = self.encoder.encode_native(
+        let len = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Float(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             24,
             &analysis_input,
             1,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        )?;
+        Ok(len as usize)
     }
 
     /// Encodes a frame of interleaved 24-bit samples in `i32` into `data`, and returns the bytes
@@ -200,19 +192,15 @@ impl Encoder {
         // Upstream analyzes this input with `downmix_int`, reading the 32-bit samples as
         // 16-bit halves in memory order.
         let analysis_input = DownmixInput::Int24AsInt(pcm);
-        let ret = self.encoder.encode_native(
+        let len = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Int24(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
             24,
             &analysis_input,
             0,
-        );
-        if ret < 0 {
-            Err(Error::from_code(ret))
-        } else {
-            Ok(ret as usize)
-        }
+        )?;
+        Ok(len as usize)
     }
 
     /// Sets the application of every stream.

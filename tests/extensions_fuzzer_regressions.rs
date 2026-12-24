@@ -3,7 +3,7 @@ use std::panic;
 use opurs::{
     Channels, Decoder, Extensions, Input, SampleRate,
     internals::{
-        count_extensions, count_extensions_per_frame, generate_extensions, parse_extensions,
+        Fill, count_extensions, count_extensions_per_frame, generate_extensions, parse_extensions,
         parse_extensions_by_frame,
     },
     packet::unpad,
@@ -41,7 +41,7 @@ fn extensions_fuzzer_crash_i_zict_ea_does_not_panic() {
 
         if let Ok(exts) = parse_extensions(payload, MAX_EXTENSIONS, nb_frames) {
             let mut out = vec![0u8; payload.len().saturating_add(64)];
-            let _ = generate_extensions(&mut out, &exts, nb_frames, true);
+            let _ = generate_extensions(&mut out, &exts, nb_frames, Fill::Length);
         }
 
         let packet = payload.to_vec();

@@ -38,7 +38,7 @@ use crate::{
         extensions::ExtensionData,
         fades::{gain_fade, stereo_fade},
         filters::{dc_reject, hp_cutoff},
-        packet::Toc,
+        packet::{Framing, Toc},
         rate_control::{compute_equiv_rate, compute_silk_rate_for_hybrid, decide_fec},
         redundancy::{
             MAX_REDUNDANCY_BYTES, compute_redundancy_bytes, encode_celt_to_silk_redundancy,
@@ -572,16 +572,15 @@ impl Encoder {
             data[1] = num_multiframes as u8;
         }
         if !self.use_vbr {
-            if self.pad_rp.pad_packet(
-                &mut data[..max_data_bytes as usize],
-                ret,
-                max_data_bytes,
-                Fill::Length,
-                NO_EXTENSIONS,
-            ) < 0
-            {
-                return Err(Error::InternalError);
-            }
+            self.pad_rp
+                .pad_packet(
+                    &mut data[..max_data_bytes as usize],
+                    ret,
+                    max_data_bytes,
+                    Fill::Length,
+                    NO_EXTENSIONS,
+                )
+                .map_err(|_| Error::InternalError)?;
             ret = max_data_bytes;
         }
         Ok(ret)
@@ -1192,7 +1191,7 @@ impl Encoder {
                         dtx_count += 1;
                     }
                     let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
-                    if self.rp.push_framed(frame, false) < 0 {
+                    if self.rp.push_framed(frame, Framing::Standard).is_err() {
                         break 'frames Err(Error::InternalError);
                     }
                     tot_size += tmp_len;
@@ -1205,14 +1204,15 @@ impl Encoder {
                 0,
                 nb_frames,
                 &mut data[..repacketize_len as usize],
-                false,
-                !self.use_vbr && dtx_count != nb_frames,
+                Framing::Standard,
+                if !self.use_vbr && dtx_count != nb_frames {
+                    Fill::Length
+                } else {
+                    Fill::Extensions
+                },
             );
             self.silk_mode.to_mono = bak_to_mono;
-            if ret < 0 {
-                return Err(Error::InternalError);
-            }
-            Ok(ret)
+            ret.map_err(|_| Error::InternalError)
         } else {
             self.encode_frame_native(
                 pcm,
@@ -2077,32 +2077,31 @@ impl Encoder {
                         } else {
                             Fill::Length
                         };
-                        ret = self.pad_rp.pad_packet(
-                            data,
-                            ret,
-                            orig_max_data_bytes,
-                            fill,
-                            slice::from_ref(&extension),
-                        );
-                        if ret < 0 {
-                            return Err(Error::InternalError);
-                        }
+                        ret = self
+                            .pad_rp
+                            .pad_packet(
+                                data,
+                                ret,
+                                orig_max_data_bytes,
+                                fill,
+                                slice::from_ref(&extension),
+                            )
+                            .map_err(|_| Error::InternalError)?;
                         apply_padding = false;
                     }
                 }
             }
         }
         if apply_padding {
-            if self.pad_rp.pad_packet(
-                &mut data[..orig_max_data_bytes as usize],
-                ret,
-                orig_max_data_bytes,
-                Fill::Length,
-                NO_EXTENSIONS,
-            ) < 0
-            {
-                return Err(Error::InternalError);
-            }
+            self.pad_rp
+                .pad_packet(
+                    &mut data[..orig_max_data_bytes as usize],
+                    ret,
+                    orig_max_data_bytes,
+                    Fill::Length,
+                    NO_EXTENSIONS,
+                )
+                .map_err(|_| Error::InternalError)?;
             ret = orig_max_data_bytes;
         }
         Ok(ret)
