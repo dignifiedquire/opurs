@@ -470,9 +470,7 @@ const FIFTHOA_DEMIXING: MatrixDef = MatrixDef {
 
 /// Upstream C: src/opus_projection_encoder.c:opus_projection_ambisonics_encoder_init
 #[must_use]
-pub(crate) fn matrices_for_order(
-    order_plus_one: i32,
-) -> Option<(&'static MatrixDef, &'static MatrixDef)> {
+pub(crate) fn matrix_defs(order_plus_one: i32) -> Option<(&'static MatrixDef, &'static MatrixDef)> {
     match order_plus_one {
         2 => Some((&FOA_MIXING, &FOA_DEMIXING)),
         3 => Some((&SOA_MIXING, &SOA_DEMIXING)),

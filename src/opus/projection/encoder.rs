@@ -20,7 +20,7 @@ use crate::{
         },
         projection::{
             matrix::{DemixingMatrix, MappingMatrix},
-            tables::matrices_for_order,
+            tables::matrix_defs,
         },
     },
 };
@@ -73,8 +73,7 @@ impl Encoder {
         // failure.
         let (streams, coupled_streams, order_plus_one) =
             streams_for_channels(channels, family).map_err(|_| Error::AllocFail)?;
-        let Some((mixing_matrix_def, demixing_matrix_def)) = matrices_for_order(order_plus_one)
-        else {
+        let Some((mixing_matrix_def, demixing_matrix_def)) = matrix_defs(order_plus_one) else {
             return Err(Error::AllocFail);
         };
         let mixing_matrix = MappingMatrix::new(
