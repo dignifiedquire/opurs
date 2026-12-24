@@ -1,8 +1,8 @@
 # Benchmarks
 
-This document compares opurs with the builds of libopus that people ship. The speed was
-measured in December 2026 at commit `f2786b8d`, and the memory and binary size at commit
-`b6dda65e`.
+This document compares opurs with the builds of libopus that people ship. The numbers were
+measured in December 2026 at commit `f04681b6`. Only those of the Xeon are from the older
+commit `f2786b8d`.
 
 All ratios are for opurs in Cargo's default release profile. An application that depends
 on opurs gets this profile unless it sets its own.
@@ -11,24 +11,24 @@ on opurs gets this profile unless it sets its own.
 
 A ratio is the number of CPU cycles that opurs takes, divided by the number that C
 takes. Below 1, opurs is faster. The table shows the lowest and the highest ratio of
-all cases, over both machines for x86_64.
+all cases, on the EPYC for x86_64.
 
 | C build | x86_64 | M4 |
 |---|---|---|
-| Chromium | 0.64 to 0.92 | 0.58 to 0.90 |
-| Firefox | 0.48 to 0.86 | 0.62 to 0.74 |
-| Debian, all cases except voice decoding | 0.55 to 0.77 | - |
-| Debian, voice decoding | 0.36 to 0.51 | - |
-| Arch, all cases except voice decoding | 0.56 to 0.77 | - |
-| Arch, voice decoding | 0.36 to 0.50 | - |
-| Homebrew | 0.59 to 0.81 | 0.55 to 0.76 |
-| CMake | 0.55 to 0.79 | 0.78 to 0.95 |
-| Android | - | 0.68 to 0.90 |
+| Chromium | 0.65 to 0.87 | 0.59 to 0.85 |
+| Firefox | 0.47 to 0.79 | 0.62 to 0.71 |
+| Debian, all cases except voice decoding | 0.58 to 0.75 | - |
+| Debian, voice decoding | 0.36 to 0.49 | - |
+| Arch, all cases except voice decoding | 0.58 to 0.75 | - |
+| Arch, voice decoding | 0.36 to 0.48 | - |
+| Homebrew | 0.58 to 0.76 | 0.55 to 0.74 |
+| CMake | 0.59 to 0.74 | 0.76 to 0.91 |
+| Android | - | 0.63 to 0.87 |
 
 - On all three machines, opurs is faster than every C build in every case.
-- The closest case on x86_64 is the decoding of 5.1 against Chromium, at 0.92 and 0.91.
-  With the DNN features, NoLACE is closer, at 0.93 and 0.92. On the M4, the closest case
-  is the decoding of projection against CMake, at 0.95.
+- The closest case on the EPYC is the decoding of 5.1 against Chromium, at 0.87. With the
+  DNN features, NoLACE is closer, at 0.92. On the M4, the closest case is the decoding of
+  projection against CMake, at 0.91.
 - Voice decoding against Debian and Arch is so far ahead because their libraries compute
   the features for the speech enhancement even while the enhancement is off. opurs skips
   them. The builds without speech enhancement show the codec itself. These are Chromium,
@@ -42,6 +42,8 @@ active. In all other cases it is built without DNN features. Firefox has no proj
 API.
 
 ### x86_64: Intel Xeon Platinum 8358P, rustc 1.100.0, gcc 14.2, clang 19.1
+
+This table is from the older commit `f2786b8d`.
 
 | Case | Complexity | Chromium | Firefox | Debian | Arch | Homebrew | CMake |
 |---|---|---|---|---|---|---|---|
@@ -66,30 +68,28 @@ API.
 
 ### x86_64: AMD EPYC 7302P, rustc 1.100.0, gcc 14.2, clang 19.1
 
-The EPYC runs the same programs as the Xeon.
-
 | Case | Complexity | Chromium | Firefox | Debian | Arch | Homebrew | CMake |
 |---|---|---|---|---|---|---|---|
-| Encode voice, 12 kbps | 5 | 0.77 | 0.69 | 0.70 | 0.69 | 0.68 | 0.73 |
-| Encode voice, 12 kbps | 10 | 0.67 | 0.48 | 0.61 | 0.59 | 0.59 | 0.63 |
-| Encode voice, 32 kbps | 5 | 0.78 | 0.70 | 0.71 | 0.70 | 0.69 | 0.74 |
-| Encode voice, 32 kbps | 10 | 0.69 | 0.51 | 0.63 | 0.61 | 0.61 | 0.64 |
-| Encode music, 64 kbps | 5 | 0.72 | 0.62 | 0.59 | 0.60 | 0.65 | 0.61 |
-| Encode music, 64 kbps | 10 | 0.77 | 0.68 | 0.66 | 0.66 | 0.69 | 0.68 |
-| Encode music, 128 kbps | 5 | 0.74 | 0.66 | 0.63 | 0.64 | 0.69 | 0.65 |
-| Encode music, 128 kbps | 10 | 0.79 | 0.72 | 0.69 | 0.70 | 0.72 | 0.72 |
-| Decode voice, 12 kbps | - | 0.67 | 0.69 | 0.36 | 0.36 | 0.65 | 0.68 |
-| Decode voice, 32 kbps | - | 0.77 | 0.75 | 0.49 | 0.49 | 0.72 | 0.76 |
-| Decode music, 64 kbps | - | 0.83 | 0.74 | 0.66 | 0.66 | 0.68 | 0.70 |
-| Decode music, 128 kbps | - | 0.86 | 0.78 | 0.72 | 0.72 | 0.72 | 0.74 |
-| Encode 5.1, 256 kbps | 5 | 0.79 | 0.68 | 0.66 | 0.67 | 0.73 | 0.69 |
-| Encode 5.1, 256 kbps | 10 | 0.81 | 0.72 | 0.70 | 0.70 | 0.74 | 0.73 |
-| Decode 5.1, 256 kbps | - | 0.91 | 0.83 | 0.74 | 0.75 | 0.76 | 0.78 |
-| Encode projection, 192 kbps | 5 | 0.74 | no API | 0.64 | 0.64 | 0.69 | 0.65 |
-| Encode projection, 192 kbps | 10 | 0.80 | no API | 0.69 | 0.70 | 0.72 | 0.72 |
-| Decode projection, 192 kbps | - | 0.86 | no API | 0.77 | 0.77 | 0.78 | 0.76 |
+| Encode voice, 12 kbps | 5 | 0.77 | 0.68 | 0.69 | 0.69 | 0.67 | 0.73 |
+| Encode voice, 12 kbps | 10 | 0.66 | 0.47 | 0.60 | 0.58 | 0.58 | 0.62 |
+| Encode voice, 32 kbps | 5 | 0.77 | 0.70 | 0.70 | 0.70 | 0.68 | 0.73 |
+| Encode voice, 32 kbps | 10 | 0.68 | 0.50 | 0.62 | 0.60 | 0.60 | 0.64 |
+| Encode music, 64 kbps | 5 | 0.70 | 0.60 | 0.58 | 0.58 | 0.64 | 0.59 |
+| Encode music, 64 kbps | 10 | 0.74 | 0.66 | 0.64 | 0.64 | 0.66 | 0.66 |
+| Encode music, 128 kbps | 5 | 0.72 | 0.64 | 0.61 | 0.62 | 0.67 | 0.63 |
+| Encode music, 128 kbps | 10 | 0.77 | 0.69 | 0.67 | 0.68 | 0.69 | 0.69 |
+| Decode voice, 12 kbps | - | 0.65 | 0.68 | 0.36 | 0.36 | 0.63 | 0.67 |
+| Decode voice, 32 kbps | - | 0.75 | 0.74 | 0.49 | 0.48 | 0.70 | 0.74 |
+| Decode music, 64 kbps | - | 0.81 | 0.72 | 0.63 | 0.64 | 0.66 | 0.68 |
+| Decode music, 128 kbps | - | 0.83 | 0.75 | 0.70 | 0.70 | 0.70 | 0.72 |
+| Encode 5.1, 256 kbps | 5 | 0.75 | 0.65 | 0.63 | 0.64 | 0.70 | 0.66 |
+| Encode 5.1, 256 kbps | 10 | 0.77 | 0.69 | 0.67 | 0.67 | 0.71 | 0.69 |
+| Decode 5.1, 256 kbps | - | 0.87 | 0.79 | 0.71 | 0.71 | 0.72 | 0.73 |
+| Encode projection, 192 kbps | 5 | 0.72 | no API | 0.62 | 0.62 | 0.68 | 0.63 |
+| Encode projection, 192 kbps | 10 | 0.77 | no API | 0.67 | 0.68 | 0.70 | 0.69 |
+| Decode projection, 192 kbps | - | 0.84 | no API | 0.75 | 0.75 | 0.76 | 0.74 |
 
-On i686, opurs takes 0.70 to 0.94 of the cycles of C, measured on the EPYC with Chromium's
+On i686, opurs takes 0.67 to 0.93 of the cycles of C, measured on the EPYC with Chromium's
 flags and clang 23.1.7. The highest value is for encoding voice at 12 kbps and
 complexity 2, which the tables leave out.
 
@@ -101,43 +101,44 @@ builds the Chromium column, and Apple clang the CMake and Android columns.
 
 | Case | Complexity | Chromium | Firefox | Homebrew | CMake | Android |
 |---|---|---|---|---|---|---|
-| Encode voice, 12 kbps | 5 | 0.79 | 0.65 | 0.75 | 0.83 | 0.87 |
-| Encode voice, 12 kbps | 10 | 0.75 | 0.69 | 0.55 | 0.78 | 0.84 |
-| Encode voice, 32 kbps | 5 | 0.78 | 0.66 | 0.74 | 0.83 | 0.87 |
-| Encode voice, 32 kbps | 10 | 0.74 | 0.68 | 0.57 | 0.78 | 0.83 |
-| Encode music, 64 kbps | 5 | 0.75 | 0.68 | 0.66 | 0.80 | 0.85 |
-| Encode music, 64 kbps | 10 | 0.80 | 0.69 | 0.69 | 0.86 | 0.84 |
-| Encode music, 128 kbps | 5 | 0.77 | 0.71 | 0.69 | 0.82 | 0.84 |
-| Encode music, 128 kbps | 10 | 0.82 | 0.72 | 0.72 | 0.88 | 0.82 |
-| Decode voice, 12 kbps | - | 0.58 | 0.62 | 0.73 | 0.79 | 0.76 |
-| Decode voice, 32 kbps | - | 0.71 | 0.69 | 0.76 | 0.87 | 0.74 |
-| Decode music, 64 kbps | - | 0.88 | 0.70 | 0.72 | 0.88 | 0.68 |
-| Decode music, 128 kbps | - | 0.87 | 0.73 | 0.75 | 0.89 | 0.72 |
-| Encode 5.1, 256 kbps | 5 | 0.80 | 0.74 | 0.72 | 0.85 | 0.90 |
-| Encode 5.1, 256 kbps | 10 | 0.83 | 0.74 | 0.74 | 0.89 | 0.87 |
-| Decode 5.1, 256 kbps | - | 0.90 | 0.73 | 0.76 | 0.90 | 0.71 |
-| Encode projection, 192 kbps | 5 | 0.77 | no API | 0.69 | 0.83 | 0.84 |
-| Encode projection, 192 kbps | 10 | 0.82 | no API | 0.71 | 0.88 | 0.82 |
-| Decode projection, 192 kbps | - | 0.86 | no API | 0.75 | 0.95 | 0.74 |
+| Encode voice, 12 kbps | 5 | 0.77 | 0.64 | 0.73 | 0.82 | 0.85 |
+| Encode voice, 12 kbps | 10 | 0.75 | 0.68 | 0.55 | 0.77 | 0.84 |
+| Encode voice, 32 kbps | 5 | 0.76 | 0.65 | 0.72 | 0.81 | 0.85 |
+| Encode voice, 32 kbps | 10 | 0.74 | 0.68 | 0.56 | 0.77 | 0.83 |
+| Encode music, 64 kbps | 5 | 0.72 | 0.65 | 0.64 | 0.77 | 0.82 |
+| Encode music, 64 kbps | 10 | 0.76 | 0.66 | 0.66 | 0.82 | 0.81 |
+| Encode music, 128 kbps | 5 | 0.75 | 0.69 | 0.68 | 0.80 | 0.82 |
+| Encode music, 128 kbps | 10 | 0.79 | 0.69 | 0.69 | 0.84 | 0.79 |
+| Decode voice, 12 kbps | - | 0.59 | 0.62 | 0.73 | 0.76 | 0.76 |
+| Decode voice, 32 kbps | - | 0.69 | 0.68 | 0.74 | 0.83 | 0.71 |
+| Decode music, 64 kbps | - | 0.81 | 0.66 | 0.67 | 0.82 | 0.63 |
+| Decode music, 128 kbps | - | 0.83 | 0.69 | 0.71 | 0.85 | 0.68 |
+| Encode 5.1, 256 kbps | 5 | 0.77 | 0.71 | 0.70 | 0.82 | 0.87 |
+| Encode 5.1, 256 kbps | 10 | 0.80 | 0.71 | 0.71 | 0.85 | 0.84 |
+| Decode 5.1, 256 kbps | - | 0.85 | 0.70 | 0.72 | 0.86 | 0.68 |
+| Encode projection, 192 kbps | 5 | 0.75 | no API | 0.67 | 0.81 | 0.81 |
+| Encode projection, 192 kbps | 10 | 0.78 | no API | 0.69 | 0.84 | 0.78 |
+| Decode projection, 192 kbps | - | 0.83 | no API | 0.71 | 0.91 | 0.71 |
 
 ### DNN features
 
 These ratios compare opurs with the libraries of Debian and Arch, and both sides have
 the same features on. All cases use voice at 12 kbps, except DRED. DRED encodes voice at
-32 kbps with 10 percent expected packet loss and 480 ms of redundancy.
+32 kbps with 10 percent expected packet loss and 480 ms of redundancy. The columns of the
+Xeon are from the older commit `f2786b8d`.
 
 | Case | Complexity | Xeon, Debian | Xeon, Arch | EPYC, Debian | EPYC, Arch |
 |---|---|---|---|---|---|
 | Speech enhancement off | 0 | 0.37 | 0.36 | 0.36 | 0.36 |
-| LACE | 6 | 0.84 | 0.82 | 0.83 | 0.82 |
+| LACE | 6 | 0.84 | 0.82 | 0.82 | 0.82 |
 | NoLACE | 7 | 0.93 | 0.93 | 0.92 | 0.92 |
-| Bandwidth extension | 4 | 0.78 | not built in | 0.81 | not built in |
+| Bandwidth extension | 4 | 0.78 | not built in | 0.79 | not built in |
 | Deep PLC, every fifth packet lost | 5 | 0.82 | 0.81 | 0.82 | 0.81 |
-| DRED encoding | 10 | not built in | 0.71 | not built in | 0.67 |
+| DRED encoding | 10 | not built in | 0.71 | not built in | 0.66 |
 
-- LACE makes the decoding of voice in opurs 3.9 to 4.1 times as expensive as with the
-  enhancement off, and NoLACE 9.8 to 10.3 times. In Debian's library it is 1.7 to 1.8 and
-  3.8 to 4.0 times, because that library computes the features in every case.
+- On the EPYC, LACE makes the decoding of voice in opurs 4.0 times as expensive as with the
+  enhancement off, and NoLACE 10.2 times. In Debian's library it is 1.8 and 4.0 times,
+  because that library computes the features in every case.
 - Debian's library has no DRED encoder, and Arch's no bandwidth extension.
 - There is no column with Chromium's flags, because Chromium and Firefox do not ship
   this code.
@@ -191,11 +192,15 @@ Firefox's does not report its version.
   the preparation are subtracted in every case. macOS cannot pin a program to a core. The
   tables therefore use the cycles per instruction on the performance cores, times all
   instructions.
-- On x86_64, every build runs four times per case, on one pinned core. On the Xeon, music
-  at 64 kbps and complexity 10 has eight runs. On the M4, every case has eight runs. The
-  builds take turns, and a ratio divides the median of opurs by the median of C.
-- On x86_64, the runs take four positions of the codec state on the heap in turn, 16
-  bytes apart, for opurs and C alike, and the tables report the median.
+- On the EPYC and the M4, every build runs eight times per case. On the Xeon, it runs four
+  times, and eight times for music at 64 kbps and complexity 10. On x86_64, the runs are
+  on one pinned core. The builds take turns, and a ratio divides the median of opurs by
+  the median of C.
+- The runs take four positions of the codec state on the heap in turn, 16 bytes apart, for
+  opurs and C alike.
+- The order of the functions in a program changes its speed as well. On the EPYC and the
+  M4, each of the eight runs therefore uses a program with another order, for opurs and
+  for C built with flags. The shipped libraries and the programs for i686 keep theirs.
 - A program can run slower for as long as its file stays in memory, depending on the
   memory pages it lands in. Each round of runs therefore uses fresh copies of the
   programs.
@@ -212,10 +217,10 @@ The same on aarch64 and x86_64, for the encoder and decoder of the Opus API:
 
 | Codec | opurs struct | opurs heap | opurs total | C float | C fixed-point |
 |---|---|---|---|---|---|
-| Encoder, mono | 49,120 B | 35,720 B | 84,840 B | 31,668 B | 29,276 B |
-| Encoder, stereo | 49,120 B | 52,296 B | 101,416 B | 48,684 B | 43,900 B |
-| Decoder, mono | 9,904 B | 22,792 B | 32,696 B | 18,468 B | 18,404 B |
-| Decoder, stereo | 9,904 B | 31,464 B | 41,368 B | 27,236 B | 27,124 B |
+| Encoder, mono | 49,344 B | 35,720 B | 85,064 B | 31,668 B | 29,276 B |
+| Encoder, stereo | 49,344 B | 52,296 B | 101,640 B | 48,684 B | 43,900 B |
+| Decoder, mono | 10,008 B | 22,792 B | 32,800 B | 18,468 B | 18,404 B |
+| Decoder, stereo | 10,008 B | 31,464 B | 41,472 B | 27,236 B | 27,124 B |
 
 The heap holds the codec's history and its scratch buffers. C keeps its scratch on
 the stack. An opurs encoder also has room for a second SILK channel and for a 96 kHz
@@ -233,14 +238,14 @@ opurs uses less stack than C, except to encode voice at 16 kbps and to decode mo
 
 | Operation | Configuration | opurs stack (aarch64) | C stack (aarch64) | opurs stack (x86_64) | C stack (x86_64) | opurs heap |
 |---|---|---|---|---|---|---|
-| Encode | 64 kbps stereo | 20,176 B | 58,592 B | 20,072 B | 59,040 B | 2 allocations on the first frame, 16,896 B kept |
-| Encode | 128 kbps stereo | 20,176 B | 58,592 B | 20,072 B | 59,040 B | 2 allocations on the first frame, 16,896 B kept |
-| Encode | 16 kbps mono VoIP | 67,424 B | 39,664 B | 57,440 B | 39,304 B | 2 allocations on the first frame, 8,448 B kept |
-| Encode | 64 kbps mono VoIP | 20,176 B | 32,352 B | 20,072 B | 32,408 B | 2 allocations on the first frame, 8,448 B kept |
-| Decode | 64 kbps stereo | 19,184 B | 24,912 B | 19,072 B | 24,704 B | 1 allocation on the first frame, 7,680 B kept |
-| Decode | 128 kbps stereo | 19,184 B | 24,992 B | 19,072 B | 24,864 B | 1 allocation on the first frame, 7,680 B kept |
-| Decode | 16 kbps mono VoIP | 19,224 B | 14,552 B | 19,200 B | 14,008 B | 1 allocation on the first frame, 3,840 B kept |
-| Decode | 64 kbps mono VoIP | 19,184 B | 14,552 B | 19,072 B | 14,272 B | 1 allocation on the first frame, 3,840 B kept |
+| Encode | 64 kbps stereo | 20,144 B | 58,592 B | 20,056 B | 59,040 B | 2 allocations on the first frame, 16,896 B kept |
+| Encode | 128 kbps stereo | 20,144 B | 58,592 B | 20,056 B | 59,040 B | 2 allocations on the first frame, 16,896 B kept |
+| Encode | 16 kbps mono VoIP | 68,832 B | 39,664 B | 58,304 B | 39,304 B | 2 allocations on the first frame, 8,448 B kept |
+| Encode | 64 kbps mono VoIP | 20,144 B | 32,352 B | 20,056 B | 32,408 B | 2 allocations on the first frame, 8,448 B kept |
+| Decode | 64 kbps stereo | 16,784 B | 24,912 B | 16,608 B | 24,704 B | 1 allocation on the first frame, 7,680 B kept |
+| Decode | 128 kbps stereo | 16,784 B | 24,992 B | 16,608 B | 24,864 B | 1 allocation on the first frame, 7,680 B kept |
+| Decode | 16 kbps mono VoIP | 16,784 B | 14,552 B | 18,128 B | 14,008 B | 1 allocation on the first frame, 3,840 B kept |
+| Decode | 64 kbps mono VoIP | 16,784 B | 14,552 B | 16,608 B | 14,272 B | 1 allocation on the first frame, 3,840 B kept |
 
 ## Binary size
 
@@ -254,17 +259,17 @@ that size.
 
 | Program | aarch64, release defaults | aarch64, size-optimized | x86_64, release defaults | x86_64, size-optimized |
 |---|---|---|---|---|
-| opurs, encode and decode | 696,320 B | 397,184 B | 879,808 B | 510,784 B |
-| libopus, encode and decode | 364,880 B | 265,920 B | 366,416 B | 280,888 B |
-| opurs, decode only | 249,104 B | 165,600 B | 332,968 B | 220,800 B |
-| libopus, decode only | 149,488 B | 116,576 B | 151,920 B | 120,008 B |
+| opurs, encode and decode | 679,776 B | 364,176 B | 844,504 B | 482,816 B |
+| libopus, encode and decode | 364,880 B | 265,920 B | 366,416 B | 280,984 B |
+| opurs, decode only | 249,152 B | 165,600 B | 323,600 B | 211,944 B |
+| libopus, decode only | 149,488 B | 116,576 B | 151,920 B | 120,040 B |
 
 ## SIMD Implementations
 
 ### x86/x86_64
 - **SSE**: xcorr_kernel, celt_inner_prod, dual_inner_prod, celt_pitch_xcorr, comb_filter_const
 - **SSE2**: silk_vad_energy, op_pvq_search, celt_float2int16
-- **SSE4.1**: silk_noise_shape_quantizer_short_prediction (also used by silk_NSQ), silk_NSQ_del_dec (quantizer + scale_states), silk_VQ_WMat_EC
+- **SSE4.1**: silk_noise_shape_quantizer_short_prediction (also used by silk_NSQ), silk_NSQ (scale_states), silk_NSQ_del_dec (quantizer + scale_states), silk_VQ_WMat_EC
 - **AVX2**: celt_pitch_xcorr (8 correlations/iter), silk_NSQ_del_dec (full quantizer, 4-state parallel, for 3 or 4 states)
 - **AVX2+FMA**: silk_inner_product_FLP (4-wide f64 with fused multiply-add)
 
@@ -282,6 +287,7 @@ comb_filter_const: SSE > scalar
 celt_float2int16:  SSE2 > scalar
 silk_inner_FLP:    AVX2+FMA > scalar
 silk_short_pred:   SSE4.1 > scalar
+silk_scale_states: SSE4.1 > scalar
 silk_NSQ_del_dec:  AVX2 > SSE4.1 > scalar
 silk_VQ_WMat_EC:   SSE4.1 > scalar
 silk_vad_energy:   SSE2 > scalar
