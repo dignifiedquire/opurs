@@ -228,9 +228,8 @@ impl NsqState {
         // and advances by 1 each iteration
         let mut shp_lag_idx = self.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2;
 
-        // pred_lag_ptr starts at s_ltp_buf_idx - lag + LTP_ORDER/2
-        // and advances by 1 each iteration
-        let mut pred_lag_idx = self.s_ltp_buf_idx - lag + LTP_ORDER / 2;
+        // The window of each sample ends at `pred_lag_ptr` of the C code.
+        let pred_lag_base = self.s_ltp_buf_idx - lag - LTP_ORDER / 2;
 
         // psLPC_Q14 starts at s_lpc_q14[NSQ_LPC_BUF_LENGTH - 1] and advances.
         // In the original c code, psLPC_Q14 points into the middle of s_lpc_q14
@@ -255,29 +254,13 @@ impl NsqState {
 
             // LTP prediction
             if signal_type == SignalType::Voiced {
+                let window = &s_ltp_q15[pred_lag_base + _i..][..LTP_ORDER];
                 ltp_pred_q13 = 2;
-                ltp_pred_q13 = smlawb(ltp_pred_q13, s_ltp_q15[pred_lag_idx], i32::from(b_q14[0]));
-                ltp_pred_q13 = smlawb(
-                    ltp_pred_q13,
-                    s_ltp_q15[pred_lag_idx - 1],
-                    i32::from(b_q14[1]),
-                );
-                ltp_pred_q13 = smlawb(
-                    ltp_pred_q13,
-                    s_ltp_q15[pred_lag_idx - 2],
-                    i32::from(b_q14[2]),
-                );
-                ltp_pred_q13 = smlawb(
-                    ltp_pred_q13,
-                    s_ltp_q15[pred_lag_idx - 3],
-                    i32::from(b_q14[3]),
-                );
-                ltp_pred_q13 = smlawb(
-                    ltp_pred_q13,
-                    s_ltp_q15[pred_lag_idx - 4],
-                    i32::from(b_q14[4]),
-                );
-                pred_lag_idx += 1;
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[4], i32::from(b_q14[0]));
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[3], i32::from(b_q14[1]));
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[2], i32::from(b_q14[2]));
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[1], i32::from(b_q14[3]));
+                ltp_pred_q13 = smlawb(ltp_pred_q13, window[0], i32::from(b_q14[4]));
             } else {
                 ltp_pred_q13 = 0;
             }

@@ -91,13 +91,14 @@ fn read_i32_i16(v: &[i16], i: usize) -> i32 {
 pub(crate) fn noise_shape_quantizer_short_prediction_sse4_1(
     buf32: &[i32],
     coef16: &[i16],
-    order: usize,
+    // A `usize` adds bounds checks to the loop of the quantizer.
+    order: i32,
 ) -> i32 {
     let b = buf32.len();
     // The loads below read buf32[b - order..b] and coef16[..order].
-    assert!((order == 10 || order == 16) && b >= order && coef16.len() >= order);
+    assert!((order == 10 || order == 16) && b >= order as usize && coef16.len() >= order as usize);
 
-    let mut out: i32 = order as i32 >> 1;
+    let mut out: i32 = order >> 1;
 
     // Process first 8 elements (always present for order 10 or 16)
     // buf32 is indexed backwards from end: buf32[b-1] pairs with coef16[0],
@@ -807,9 +808,9 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
         rate_dist_q8: i32::MAX,
         gain_q7: 0,
     };
-    let mut cb_row_off: usize = 0;
 
     for k in 0..l {
+        let cb_row_q7 = &cb_q7[k * LTP_ORDER..][..LTP_ORDER];
         let gain_tmp_q7 = i32::from(cb_gain_q7[k]);
         let mut sum1_q15: i32 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
 
@@ -821,8 +822,7 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
 
         // First row of XX_Q17 — SIMD accelerated
         // Sign-extend cb_row_Q7[1..5] from i8 to i32
-        let v_cb_row_31_q7 =
-            _mm_cvtepi8_epi32(_mm_cvtsi32_si128(read_i32_i8(cb_q7, cb_row_off + 1)));
+        let v_cb_row_31_q7 = _mm_cvtepi8_epi32(_mm_cvtsi32_si128(read_i32_i8(cb_row_q7, 1)));
         let v_cb_row_42_q7 = _mm_shuffle_epi32(v_cb_row_31_q7, 0x39);
 
         // Widening multiply: XX_Q17[_i] * cb_Q7[j] -> i64, then horizontal sum
@@ -835,31 +835,31 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
 
         sum2_q24 = neg_x_x_q24[0].wrapping_add(sum2_q24);
         sum2_q24 <<= 1;
-        sum2_q24 = sum2_q24.wrapping_add(xx_q17[0].wrapping_mul(i32::from(cb_q7[cb_row_off])));
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off]));
+        sum2_q24 = sum2_q24.wrapping_add(xx_q17[0].wrapping_mul(i32::from(cb_row_q7[0])));
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[0]));
 
         // Rows 2-5: scalar (same as scalar version)
-        sum2_q24 = neg_x_x_q24[1] + xx_q17[7] * i32::from(cb_q7[cb_row_off + 2]);
-        sum2_q24 += xx_q17[8] * i32::from(cb_q7[cb_row_off + 3]);
-        sum2_q24 += xx_q17[9] * i32::from(cb_q7[cb_row_off + 4]);
+        sum2_q24 = neg_x_x_q24[1] + xx_q17[7] * i32::from(cb_row_q7[2]);
+        sum2_q24 += xx_q17[8] * i32::from(cb_row_q7[3]);
+        sum2_q24 += xx_q17[9] * i32::from(cb_row_q7[4]);
         sum2_q24 <<= 1;
-        sum2_q24 += xx_q17[6] * i32::from(cb_q7[cb_row_off + 1]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 1]));
+        sum2_q24 += xx_q17[6] * i32::from(cb_row_q7[1]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[1]));
 
-        sum2_q24 = neg_x_x_q24[2] + xx_q17[13] * i32::from(cb_q7[cb_row_off + 3]);
-        sum2_q24 += xx_q17[14] * i32::from(cb_q7[cb_row_off + 4]);
+        sum2_q24 = neg_x_x_q24[2] + xx_q17[13] * i32::from(cb_row_q7[3]);
+        sum2_q24 += xx_q17[14] * i32::from(cb_row_q7[4]);
         sum2_q24 <<= 1;
-        sum2_q24 += xx_q17[12] * i32::from(cb_q7[cb_row_off + 2]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 2]));
+        sum2_q24 += xx_q17[12] * i32::from(cb_row_q7[2]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[2]));
 
-        sum2_q24 = neg_x_x_q24[3] + xx_q17[19] * i32::from(cb_q7[cb_row_off + 4]);
+        sum2_q24 = neg_x_x_q24[3] + xx_q17[19] * i32::from(cb_row_q7[4]);
         sum2_q24 <<= 1;
-        sum2_q24 += xx_q17[18] * i32::from(cb_q7[cb_row_off + 3]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 3]));
+        sum2_q24 += xx_q17[18] * i32::from(cb_row_q7[3]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[3]));
 
         sum2_q24 = neg_x_x_q24[4] << 1;
-        sum2_q24 += xx_q17[24] * i32::from(cb_q7[cb_row_off + 4]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 4]));
+        sum2_q24 += xx_q17[24] * i32::from(cb_row_q7[4]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[4]));
 
         if sum1_q15 >= 0 {
             let bits_res_q8 = smulbb(subfr_len as i32, lin2log(sum1_q15 + penalty) - (15 << 7));
@@ -871,7 +871,6 @@ pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
                 out.gain_q7 = gain_tmp_q7;
             }
         }
-        cb_row_off += LTP_ORDER;
     }
     out
 }

@@ -50,7 +50,9 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
     if arch.has_sse4_1() {
         // SAFETY: `arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::noise_shape_quantizer_short_prediction_sse4_1(buf32, coef16, order) };
+        return unsafe {
+            x86::noise_shape_quantizer_short_prediction_sse4_1(buf32, coef16, order as i32)
+        };
     }
 
     let _ = arch;

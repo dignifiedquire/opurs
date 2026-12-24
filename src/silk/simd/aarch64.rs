@@ -85,6 +85,7 @@ fn st1_s8(v: &mut [i8], i: usize, a: int8x8_t) {
 pub(crate) fn noise_shape_quantizer_short_prediction_neon(
     buf32: &[i32],
     coef16: &[i16],
+    // A `usize` adds bounds checks to the loop of the quantizer.
     order: i32,
 ) -> i32 {
     let b = buf32.len();
