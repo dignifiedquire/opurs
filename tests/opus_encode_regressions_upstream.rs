@@ -446,3 +446,23 @@ fn regression_qext_dred_combination() {
         "expected packet length in range, got {data_len}"
     );
 }
+
+/// Upstream C: tests/opus_encode_regressions.c:multiframe_large_buffer
+#[test]
+fn regression_multiframe_large_buffer() {
+    let mut enc = Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio)
+        .expect("encoder create failed");
+    let pcm: Vec<i16> = (0..5760 * 2)
+        .map(|i| {
+            let i = f64::from(i);
+            (8000.0 * (i * 0.01).sin() + 3000.0 * (i * 0.0037).sin()) as i16
+        })
+        .collect();
+    let mut data = vec![0u8; 100_000];
+    let len = enc.encode(&pcm, &mut data).expect("encode failed");
+    assert!(len <= 6 * 1276, "{len}");
+    enc.set_rate_control(RateControl::Cbr);
+    enc.set_bitrate(Bitrate::Max);
+    let len = enc.encode(&pcm, &mut data).expect("encode failed");
+    assert!(len <= 6 * 1276, "{len}");
+}

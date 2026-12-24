@@ -203,6 +203,8 @@ pub struct Encoder {
     pub(crate) first: bool,
     /// Whether the next inactive frame would be dropped by DTX.
     pub(crate) in_dtx: bool,
+    /// Whether DTX dropped the last frame.
+    pub(crate) prev_dtx: bool,
     /// Energy mask for surround encoding (set by multistream encoder).
     /// `energy_masking_len == 0` means no mask is active.
     #[debug(skip)]
@@ -271,6 +273,18 @@ fn initial_activity(pcm: &[f32], lsb_depth: u8) -> OpusActivity {
         OpusActivity::Inactive
     } else {
         OpusActivity::Undecided
+    }
+}
+
+/// Advances `delay_buffer` by a frame of `frame_len` samples, so that it ends as `pcm_buf` does.
+///
+/// Upstream C: src/opus_encoder.c:update_delay_buffer
+fn update_delay_buffer(delay_buffer: &mut [f32], pcm_buf: &[f32], frame_len: usize) {
+    if let Some(kept) = delay_buffer.len().checked_sub(pcm_buf.len()) {
+        delay_buffer.copy_within(frame_len..frame_len + kept, 0);
+        delay_buffer[kept..].copy_from_slice(pcm_buf);
+    } else {
+        delay_buffer.copy_from_slice(&pcm_buf[pcm_buf.len() - delay_buffer.len()..]);
     }
 }
 
@@ -366,6 +380,7 @@ impl Encoder {
             silk_bw_switch: false,
             first: true,
             in_dtx: false,
+            prev_dtx: false,
             energy_masking: [0.0; 2 * 21],
             energy_masking_len: 0,
             width_mem: StereoWidthState::default(),
@@ -534,6 +549,7 @@ impl Encoder {
         self.auto_bandwidth = None;
         self.silk_bw_switch = false;
         self.in_dtx = false;
+        self.prev_dtx = false;
         self.energy_masking = [0.0; 2 * 21];
         self.energy_masking_len = 0;
         self.width_mem = StereoWidthState::default();
@@ -687,7 +703,6 @@ impl Encoder {
         let mut equiv_rate: i32;
         let mut curr_bandwidth: Bandwidth;
         let mut max_data_bytes: usize;
-        let mut cbr_bytes = None;
         let mut analysis_info = AnalysisInfo::default();
         let mut analysis_read_bak = None;
 
@@ -779,7 +794,6 @@ impl Encoder {
             self.bitrate_bps = bits_to_bitrate(8 * bytes as u32, self.fs, frame_size);
             // A rate below one byte per packet still gets a packet.
             max_data_bytes = bytes.max(1);
-            cbr_bytes = Some(bytes);
         }
         // Allocate some of the bits to DRED if needed.
         #[cfg(feature = "dred")]
@@ -878,6 +892,16 @@ impl Encoder {
             if self.silk_mode.use_dtx && voice_est > 100 {
                 self.mode = Mode::SilkOnly;
             }
+            // DTX would drop the frame that switches the mode.
+            if let Some(prev_mode) = self.prev_mode
+                && self.in_dtx
+            {
+                self.mode = if prev_mode == Mode::CeltOnly {
+                    Mode::CeltOnly
+                } else {
+                    Mode::SilkOnly
+                };
+            }
             let min_rate = if frame_rate > 50 { 9000 } else { 6000 };
             if max_data_bytes < bitrate_to_bits(min_rate, self.fs, frame_size) as usize / 8 {
                 self.mode = Mode::CeltOnly;
@@ -896,7 +920,9 @@ impl Encoder {
         {
             if self.mode != Mode::CeltOnly {
                 switch = ModeSwitch::FromCelt;
-            } else if frame_size >= fs / 100 {
+            } else if frame_size >= fs / 100
+                && self.compute_redundancy_bytes(max_data_bytes, frame_rate) != 0
+            {
                 // The frame stays in its old mode, and its redundant part starts CELT.
                 self.mode = prev_mode;
                 switch = ModeSwitch::ToCelt;
@@ -1046,6 +1072,14 @@ impl Encoder {
         if self.mode == Mode::Hybrid && curr_bandwidth <= Bandwidth::Wideband {
             self.mode = Mode::SilkOnly;
         }
+        // CELT rejects a bitrate of 500 or less.
+        if self.mode == Mode::Hybrid {
+            let bitrate = self.bitrate_bps as i32;
+            if bitrate - self.compute_silk_rate_for_hybrid(bitrate, frame_size) <= 500 {
+                self.mode = Mode::SilkOnly;
+                self.bandwidth = Bandwidth::Wideband;
+            }
+        }
         // Frames over 60 ms, and hybrid or CELT frames over 20 ms, are coded as several frames.
         if frame_size > fs / 50 && self.mode != Mode::SilkOnly || frame_size > 3 * fs / 50 {
             // SILK codes 80 ms as 2 frames of 40 ms, 120 ms as 2 of 60 ms and 100 ms as 5 of 20 ms.
@@ -1078,11 +1112,7 @@ impl Encoder {
             } else {
                 max_header_bytes
             };
-            let repacketize_len = match cbr_bytes {
-                Some(cbr_bytes) if self.user_bitrate_bps != Bitrate::Max => cbr_bytes,
-                _ => data.len(),
-            };
-            let Some(max_len_sum) = (nb_frames + repacketize_len).checked_sub(max_header_bytes)
+            let Some(max_len_sum) = (nb_frames + max_data_bytes).checked_sub(max_header_bytes)
             else {
                 return Err(Error::InternalError);
             };
@@ -1175,7 +1205,7 @@ impl Encoder {
             frames?;
             let ret = self.rp.emit_framed(
                 0..nb_frames,
-                &mut data[..repacketize_len],
+                &mut data[..max_data_bytes],
                 Framing::Standard,
                 if !self.use_vbr && dtx_count != nb_frames {
                     Fill::Length
@@ -1561,7 +1591,9 @@ impl Encoder {
             } else {
                 debug_assert!(self.silk_mode.internal_sample_rate == 16000);
             };
-            self.silk_mode.opus_can_switch = self.silk_mode.switch_ready && !self.nonfinal_frame;
+            // DTX would drop the frame that switches the bandwidth.
+            self.silk_mode.opus_can_switch =
+                self.silk_mode.switch_ready && !self.nonfinal_frame && !self.in_dtx;
 
             if activity == OpusActivity::Undecided {
                 activity =
@@ -1572,6 +1604,14 @@ impl Encoder {
                 }
             }
             if n_bytes == 0 {
+                // CELT misses this frame, so the next one restarts it as after a SILK frame.
+                update_delay_buffer(
+                    &mut self.delay_buffer[..self.encoder_buffer * channels],
+                    &self.pcm_buf[..pcm_buf_len],
+                    frame_size * channels,
+                );
+                self.prev_mode = Some(Mode::SilkOnly);
+                self.prev_dtx = true;
                 self.range_final = 0;
                 data[0] = Toc::new(self.mode, frame_rate, curr_bandwidth, self.stream_channels).0;
                 return Ok(1);
@@ -1596,7 +1636,8 @@ impl Encoder {
         self.celt_enc.bitrate = -1;
         if self.mode != Mode::SilkOnly {
             let mut celt_pred: f32 = 2_f32;
-            if self.silk_mode.reduced_dependency {
+            // The decoder has no frame to predict from at the start and after a dropped frame.
+            if self.silk_mode.reduced_dependency || self.first || self.prev_dtx {
                 celt_pred = 0 as f32;
             }
             let celt_pred_i = celt_pred as i32;
@@ -1614,16 +1655,11 @@ impl Encoder {
             let src_off = (self.encoder_buffer - total_buffer - fs / 400) * channels;
             tmp_prefill.copy_from_slice(&self.delay_buffer[src_off..src_off + prefill_len]);
         }
-        let buffer_len = self.encoder_buffer * channels;
-        if buffer_len > pcm_buf.len() {
-            let src_off = frame_size * channels;
-            let kept = buffer_len - pcm_buf.len();
-            self.delay_buffer.copy_within(src_off..src_off + kept, 0);
-            self.delay_buffer[kept..buffer_len].copy_from_slice(pcm_buf);
-        } else {
-            let src_off = pcm_buf.len() - buffer_len;
-            self.delay_buffer[..buffer_len].copy_from_slice(&pcm_buf[src_off..]);
-        }
+        update_delay_buffer(
+            &mut self.delay_buffer[..self.encoder_buffer * channels],
+            pcm_buf,
+            frame_size * channels,
+        );
         // The fades come after the copy into `delay_buffer`, because they must not reach SILK.
         if self.prev_hb_gain < Q15ONE || hb_gain < Q15ONE {
             gain_fade(
@@ -1752,7 +1788,7 @@ impl Encoder {
                 if self.use_vbr {
                     set_celt_bitrate(
                         &mut self.celt_enc,
-                        self.bitrate_bps as i32 - self.silk_mode.bit_rate,
+                        (self.bitrate_bps as i32 - self.silk_mode.bit_rate).max(501),
                     );
                     self.celt_enc.constrained_vbr = false;
                 }
@@ -1768,7 +1804,7 @@ impl Encoder {
                 self.celt_enc.vbr = true;
                 self.celt_enc.constrained_vbr = false;
                 if self.mode == Mode::Hybrid {
-                    celt_bitrate -= self.silk_mode.bit_rate;
+                    celt_bitrate = (celt_bitrate - self.silk_mode.bit_rate).max(501);
                 }
                 set_celt_bitrate(&mut self.celt_enc, celt_bitrate);
             }
@@ -1857,8 +1893,10 @@ impl Encoder {
         self.prev_channels = Some(self.stream_channels);
         self.prev_framesize = frame_size;
         self.first = false;
+        self.prev_dtx = false;
         if self.use_dtx && !self.silk_mode.use_dtx {
             if self.decide_dtx_mode(activity, 2 * 1000 * frame_size as u32 / self.fs) {
+                self.prev_dtx = true;
                 self.range_final = 0;
                 data[0] = Toc::new(self.mode, frame_rate, curr_bandwidth, self.stream_channels).0;
                 return Ok(1);
