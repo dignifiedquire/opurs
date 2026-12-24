@@ -37,10 +37,8 @@ use crate::{
         fades::{gain_fade, stereo_fade},
         filters::{dc_reject, hp_cutoff},
         packet::{Framing, Toc},
-        rate_control::{compute_equiv_rate, compute_silk_rate_for_hybrid, decide_fec},
         redundancy::{
-            MAX_REDUNDANCY_BYTES, compute_redundancy_bytes, encode_celt_to_silk_redundancy,
-            encode_silk_to_celt_redundancy,
+            MAX_REDUNDANCY_BYTES, encode_celt_to_silk_redundancy, encode_silk_to_celt_redundancy,
         },
         repacketizer::{Fill, Repacketizer},
         stereo_width::StereoWidthState,
@@ -92,6 +90,29 @@ const STEREO_MUSIC_THRESHOLD: i32 = 17000;
 /// Upstream C: src/opus_encoder.c:mode_thresholds
 const MODE_THRESHOLDS: [[i32; 2]; 2] = [[64000, 10000], [44000, 10000]];
 
+/// Whether a frame with NaN or an energy of 1e9 or more is coded as it is, or as silence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LoudInput {
+    Keep,
+    Silence,
+}
+
+/// A switch between SILK and CELT, coded with a redundant CELT frame.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ModeSwitch {
+    None,
+    FromCelt,
+    ToCelt,
+}
+
+/// Whether a frame takes the DRED data of its packet.
+#[cfg(feature = "dred")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DredData {
+    Attach,
+    Omit,
+}
+
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 /// A codec state compressing mono or stereo audio into Opus packets.
@@ -123,21 +144,21 @@ pub struct Encoder {
     pub(crate) silk_mode: EncoderControl,
     pub(crate) application: Application,
     pub(crate) channels: Channels,
-    pub(crate) delay_compensation: i32,
+    pub(crate) delay_compensation: usize,
     pub(crate) force_channels: Option<Channels>,
     pub(crate) signal_type: Option<Signal>,
     pub(crate) user_bandwidth: Option<Bandwidth>,
     pub(crate) max_bandwidth: Bandwidth,
     pub(crate) user_forced_mode: Option<Mode>,
     pub(crate) voice_ratio: Option<u8>,
-    pub(crate) fs: i32,
+    pub(crate) fs: u32,
     pub(crate) use_vbr: bool,
     pub(crate) vbr_constraint: bool,
     pub(crate) variable_duration: Option<FrameDuration>,
-    pub(crate) bitrate_bps: i32,
+    pub(crate) bitrate_bps: u32,
     pub(crate) user_bitrate_bps: Bitrate,
     pub(crate) lsb_depth: u8,
-    pub(crate) encoder_buffer: i32,
+    pub(crate) encoder_buffer: usize,
     pub(crate) lfe: bool,
     pub(crate) arch: Arch,
     pub(crate) use_dtx: bool,
@@ -153,7 +174,7 @@ pub struct Encoder {
     pub(crate) mode: Mode,
     pub(crate) prev_mode: Option<Mode>,
     pub(crate) prev_channels: Option<Channels>,
-    pub(crate) prev_framesize: i32,
+    pub(crate) prev_framesize: usize,
     pub(crate) bandwidth: Bandwidth,
     pub(crate) auto_bandwidth: Option<Bandwidth>,
     pub(crate) silk_bw_switch: bool,
@@ -178,7 +199,7 @@ pub struct Encoder {
     #[debug(skip)]
     pub(crate) dred_encoder: DredEncoder,
     #[cfg(feature = "dred")]
-    pub(crate) dred_duration: i32,
+    pub(crate) dred_duration: usize,
     #[cfg(feature = "dred")]
     pub(crate) dred_q0: i32,
     #[cfg(feature = "dred")]
@@ -186,7 +207,7 @@ pub struct Encoder {
     #[cfg(feature = "dred")]
     pub(crate) dred_qmax: i32,
     #[cfg(feature = "dred")]
-    pub(crate) dred_target_chunks: i32,
+    pub(crate) dred_target_chunks: usize,
     /// Activity memory for DRED encoder (2.5ms resolution).
     /// Size: DRED_MAX_FRAMES * 4 = 416 bytes.
     #[cfg(feature = "dred")]
@@ -222,6 +243,15 @@ fn grow<T: Copy + Default>(buf: &mut Vec<T>, len: usize) {
     }
 }
 
+/// Returns the activity of a frame before its analysis, with digital silence as inactive.
+fn initial_activity(pcm: &[f32], lsb_depth: u8) -> OpusActivity {
+    if is_digital_silence(pcm, lsb_depth) {
+        OpusActivity::Inactive
+    } else {
+        OpusActivity::Undecided
+    }
+}
+
 /// Sets the CELT bitrate unless upstream's `OPUS_SET_BITRATE` rejects it.
 fn set_celt_bitrate(celt_enc: &mut celt::Encoder, bitrate: i32) {
     // Upstream ignores the status of the request.
@@ -237,7 +267,7 @@ impl Encoder {
         channels: Channels,
         application: Application,
     ) -> Result<Self, Error> {
-        let fs: i32 = sample_rate.into();
+        let fs = i32::from(sample_rate) as u32;
         let arch = select_arch();
         // Build silk encoder state
         let mut silk_enc = silk::Encoder::default();
@@ -245,7 +275,7 @@ impl Encoder {
         silk_enc.reset(arch, &mut silk_mode);
         silk_mode.n_channels_api = channels as usize;
         silk_mode.n_channels_internal = channels as usize;
-        silk_mode.api_sample_rate = fs as u32;
+        silk_mode.api_sample_rate = fs;
         silk_mode.max_internal_sample_rate = 16000;
         silk_mode.min_internal_sample_rate = 8000;
         silk_mode.desired_internal_sample_rate = 16000;
@@ -260,13 +290,13 @@ impl Encoder {
         silk_mode.reduced_dependency = false;
 
         // Build CELT encoder state
-        let mut celt_enc = celt::Encoder::new(fs, channels as i32, arch)?;
+        let mut celt_enc = celt::Encoder::new(fs as i32, channels as i32, arch)?;
         celt_enc.signalling = false;
         celt_enc.complexity = i32::from(silk_mode.complexity);
 
         // Build analysis state
         let mut analysis = TonalityAnalysisState::default();
-        analysis.init(fs as u32);
+        analysis.init(fs);
 
         let st = Self {
             silk_enc,
@@ -274,7 +304,7 @@ impl Encoder {
             silk_mode,
             application,
             channels,
-            delay_compensation: fs / 250,
+            delay_compensation: fs as usize / 250,
             force_channels: None,
             signal_type: None,
             user_bandwidth: None,
@@ -285,13 +315,13 @@ impl Encoder {
             use_vbr: true,
             vbr_constraint: true,
             variable_duration: None,
-            bitrate_bps: 3000 + fs * channels as i32,
+            bitrate_bps: 3000 + fs * channels as u32,
             user_bitrate_bps: Bitrate::Auto,
             lsb_depth: 24,
             encoder_buffer: if application != Application::RestrictedCelt
                 && application != Application::RestrictedSilk
             {
-                fs / 100
+                fs as usize / 100
             } else {
                 0
             },
@@ -343,7 +373,7 @@ impl Encoder {
             // coded, and the prefill always holds 2.5 ms.
             pcm_in: Vec::new(),
             pcm_buf: Vec::new(),
-            tmp_prefill: vec![0.0; (fs / 400 * channels as i32) as usize],
+            tmp_prefill: vec![0.0; fs as usize / 400 * channels as usize],
             tmp_data: Vec::new(),
             rp: Repacketizer::default(),
             pad_rp: Repacketizer::default(),
@@ -351,7 +381,7 @@ impl Encoder {
         #[cfg(feature = "dred")]
         let st = {
             let mut st = st;
-            st.dred_encoder.init(fs as u32, channels as usize);
+            st.dred_encoder.init(fs, channels as usize);
             st
         };
         Ok(st)
@@ -364,14 +394,14 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let analysis_frame_size = self.channels.frame_size(pcm.len())? as usize;
         let frame_size = frame_size_select(
             self.application,
             analysis_frame_size,
             self.variable_duration,
             self.fs,
         )?;
-        let vla = (frame_size * self.channels as i32) as usize;
+        let vla = frame_size * self.channels as usize;
         // The scratch leaves the encoder while the encoder reads it.
         let mut in_0 = mem::take(&mut self.pcm_in);
         grow(&mut in_0, vla);
@@ -380,18 +410,16 @@ impl Encoder {
         }
         let ret = self.encode_native(
             &in_0[..vla],
-            frame_size,
             output,
-            output.len() as i32,
             &AnalysisInput {
                 samples: DownmixInput::Int(pcm),
                 channels: self.channels as usize,
                 mixed: MixedChannels::All,
             },
-            0,
+            LoudInput::Keep,
         );
         self.pcm_in = in_0;
-        ret.map(|len| len as usize)
+        ret
     }
 
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
@@ -401,7 +429,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let analysis_frame_size = self.channels.frame_size(pcm.len())? as usize;
         let Ok(frame_size) = frame_size_select(
             self.application,
             analysis_frame_size,
@@ -413,18 +441,15 @@ impl Encoder {
             return Err(Error::BadArg);
         };
         self.encode_native(
-            pcm,
-            frame_size,
+            &pcm[..frame_size * self.channels as usize],
             output,
-            output.len() as i32,
             &AnalysisInput {
                 samples: DownmixInput::Float(pcm),
                 channels: self.channels as usize,
                 mixed: MixedChannels::All,
             },
-            1,
+            LoudInput::Silence,
         )
-        .map(|len| len as usize)
     }
 
     /// Encodes a frame of interleaved 24-bit samples in `i32` into `output`, and returns the bytes
@@ -434,14 +459,14 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
-        let analysis_frame_size = self.channels.frame_size(pcm.len())?;
+        let analysis_frame_size = self.channels.frame_size(pcm.len())? as usize;
         let frame_size = frame_size_select(
             self.application,
             analysis_frame_size,
             self.variable_duration,
             self.fs,
         )?;
-        let vla = (frame_size * self.channels as i32) as usize;
+        let vla = frame_size * self.channels as usize;
         // The scratch leaves the encoder while the encoder reads it.
         let mut in_0 = mem::take(&mut self.pcm_in);
         grow(&mut in_0, vla);
@@ -450,18 +475,16 @@ impl Encoder {
         }
         let ret = self.encode_native(
             &in_0[..vla],
-            frame_size,
             output,
-            output.len() as i32,
             &AnalysisInput {
                 samples: DownmixInput::Int24(pcm),
                 channels: self.channels as usize,
                 mixed: MixedChannels::All,
             },
-            1,
+            LoudInput::Silence,
         );
         self.pcm_in = in_0;
-        ret.map(|len| len as usize)
+        ret
     }
 
     /// Clears the state carried between frames and the DRED duration, keeping the other settings.
@@ -519,15 +542,14 @@ impl Encoder {
     fn encode_low_bitrate_frame(
         &mut self,
         data: &mut [u8],
-        max_data_bytes: i32,
-        mut frame_rate: i32,
-        out_data_bytes: i32,
-    ) -> Result<i32, Error> {
+        max_data_bytes: usize,
+        mut frame_rate: u32,
+    ) -> Result<usize, Error> {
         // Upstream also maps a mode and bandwidth of 0 here. Neither typed field can hold 0.
         let mut tocmode = self.mode;
         let mut bw = self.bandwidth;
-        let mut packet_code: i32 = 0;
-        let mut num_multiframes: i32 = 0;
+        let mut packet_code: u8 = 0;
+        let mut num_multiframes: u8 = 0;
         if frame_rate > 100 {
             tocmode = Mode::CeltOnly;
         }
@@ -536,12 +558,12 @@ impl Encoder {
             packet_code = 1;
         }
         if frame_rate <= 16 {
-            if out_data_bytes == 1 || tocmode == Mode::SilkOnly && frame_rate != 10 {
+            if data.len() == 1 || tocmode == Mode::SilkOnly && frame_rate != 10 {
                 tocmode = Mode::SilkOnly;
-                packet_code = i32::from(frame_rate <= 12);
+                packet_code = u8::from(frame_rate <= 12);
                 frame_rate = if frame_rate == 12 { 25 } else { 16 };
             } else {
-                num_multiframes = 50 / frame_rate;
+                num_multiframes = (50 / frame_rate) as u8;
                 frame_rate = 50;
                 packet_code = 3;
             }
@@ -553,23 +575,18 @@ impl Encoder {
         } else if tocmode == Mode::Hybrid && bw <= Bandwidth::Superwideband {
             bw = Bandwidth::Superwideband;
         }
-        data[0] = Toc::new(tocmode, frame_rate as u32, bw, self.stream_channels).0;
-        data[0] = (i32::from(data[0]) | packet_code) as u8;
+        data[0] = Toc::new(tocmode, frame_rate, bw, self.stream_channels).0 | packet_code;
         let mut ret = if packet_code <= 1 { 1 } else { 2 };
-        let max_data_bytes = if max_data_bytes > ret {
-            max_data_bytes
-        } else {
-            ret
-        };
+        let max_data_bytes = max_data_bytes.max(ret);
         if packet_code == 3 {
-            data[1] = num_multiframes as u8;
+            data[1] = num_multiframes;
         }
         if !self.use_vbr {
             self.pad_rp
                 .pad_packet(
-                    &mut data[..max_data_bytes as usize],
-                    ret as usize,
-                    max_data_bytes as usize,
+                    &mut data[..max_data_bytes],
+                    ret,
+                    max_data_bytes,
                     Fill::Length,
                     NO_EXTENSIONS,
                 )
@@ -590,18 +607,19 @@ impl Encoder {
 
     /// Grows the scratch to what a call of `frame_size` samples per channel can need in any mode,
     /// so later calls of that size never allocate.
-    fn reserve_scratch(&mut self, frame_size: i32, out_data_bytes: i32) {
+    fn reserve_scratch(&mut self, frame_size: usize, out_data_bytes: usize) {
         let channels = self.channels as usize;
+        let fs = self.fs as usize;
         // A single frame lasts at most 60 ms.
-        let frame = frame_size.min(self.fs / 50 * 3);
+        let frame = frame_size.min(fs / 50 * 3);
         grow(
             &mut self.pcm_buf,
-            (self.delay_compensation + frame) as usize * channels,
+            (self.delay_compensation + frame) * channels,
         );
         // A call over 20 ms can code several frames. At any bitrate they fit in the output buffer
         // and in `6 * MAX_FRAME_PACKET` bytes.
-        if frame_size > self.fs / 50 {
-            let budget = (out_data_bytes as usize).min(6 * MAX_FRAME_PACKET);
+        if frame_size > fs / 50 {
+            let budget = out_data_bytes.min(6 * MAX_FRAME_PACKET);
             grow(&mut self.tmp_data, budget);
             self.rp.reserve(budget);
         }
@@ -615,67 +633,62 @@ impl Encoder {
     }
 
     /// Upstream C: src/opus_encoder.c:opus_encode_native
-    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn encode_native(
         &mut self,
         pcm: &[f32],
-        frame_size: i32,
         data: &mut [u8],
-        out_data_bytes: i32,
         analysis_input: &AnalysisInput<'_>,
-        float_api: i32,
-    ) -> Result<i32, Error> {
-        let mut i: i32;
+        loud_input: LoudInput,
+    ) -> Result<usize, Error> {
+        let channels = self.channels as usize;
+        let frame_size = pcm.len() / channels;
+        let fs = self.fs as usize;
         let mut prefill = Prefill::Off;
-        let mut redundancy: i32 = 0;
-        let mut celt_to_silk: i32 = 0;
-        let mut to_celt: i32 = 0;
+        let mut switch = ModeSwitch::None;
         let mut voice_est: i32;
         let mut equiv_rate: i32;
         let mut curr_bandwidth: Bandwidth;
-        let mut max_data_bytes: i32;
-        let mut cbr_bytes: i32 = -1;
+        let mut max_data_bytes: usize;
+        let mut cbr_bytes = None;
         let mut analysis_info = AnalysisInfo::default();
         let mut analysis_read_bak = None;
 
         #[cfg(feature = "qext")]
         let packet_size_cap = if self.enable_qext {
-            QEXT_PACKET_SIZE_CAP
+            MAX_FRAME_PACKET
         } else {
             1276
         };
         #[cfg(not(feature = "qext"))]
-        let packet_size_cap = 1276;
-        max_data_bytes = (packet_size_cap * 6).min(out_data_bytes);
+        let packet_size_cap = MAX_FRAME_PACKET;
+        max_data_bytes = (packet_size_cap * 6).min(data.len());
         self.range_final = 0;
-        if frame_size <= 0 || max_data_bytes <= 0 {
+        if frame_size == 0 || max_data_bytes == 0 {
             return Err(Error::BadArg);
         }
-        if max_data_bytes == 1 && self.fs == frame_size * 10 {
+        if max_data_bytes == 1 && fs == frame_size * 10 {
             return Err(Error::BufferTooSmall);
         }
-        self.reserve_scratch(frame_size, out_data_bytes);
+        self.reserve_scratch(frame_size, data.len());
         let lsb_depth = analysis_input.samples.lsb_depth().min(self.lsb_depth);
         let celt_mode = self.celt_enc.mode;
-        let mut is_silence: i32 = i32::from(is_digital_silence(
-            &pcm[..(frame_size * self.channels as i32) as usize],
-            lsb_depth,
-        ));
+        let activity = initial_activity(pcm, lsb_depth);
+        let is_silence = activity == OpusActivity::Inactive;
         if self.silk_mode.complexity >= 7
             && self.fs >= 16000
             && self.fs <= 48000
             && self.application != Application::RestrictedSilk
         {
             analysis_read_bak = Some((self.analysis.read_pos, self.analysis.read_subframe));
-            analysis_info =
-                self.analysis
-                    .run(celt_mode, analysis_input, frame_size as usize, lsb_depth);
+            analysis_info = self
+                .analysis
+                .run(celt_mode, analysis_input, frame_size, lsb_depth);
         } else if self.analysis.initialized {
             self.analysis.reset();
         }
         // Reset voice_ratio if this frame is not silent or if analysis is disabled.
         // Otherwise, preserve voice_ratio from the last non-silent frame.
-        if is_silence == 0 {
+        if !is_silence {
             self.voice_ratio = None;
         }
         self.detected_bandwidth = None;
@@ -707,51 +720,43 @@ impl Encoder {
         }
         // Track the peak signal energy
         if (!analysis_info.valid || analysis_info.activity_probability > DTX_ACTIVITY_THRESHOLD)
-            && is_silence == 0
+            && !is_silence
         {
-            let pcm_slice = &pcm[..(frame_size * self.channels as i32) as usize];
-            let energy = compute_frame_energy(pcm_slice, self.arch);
+            let energy = compute_frame_energy(pcm, self.arch);
             let decayed = 0.999f32 * self.peak_signal_energy;
             self.peak_signal_energy = if decayed > energy { decayed } else { energy };
         }
         let stereo_width: f32 =
             if self.channels == Channels::Stereo && self.force_channels != Some(Channels::Mono) {
-                self.width_mem
-                    .update(&pcm[..(frame_size * 2) as usize], self.fs as u32)
+                self.width_mem.update(pcm, self.fs)
             } else {
                 0 as f32
             };
         self.bitrate_bps = self.user_bitrate(frame_size, max_data_bytes);
-        let frame_rate: i32 = self.fs / frame_size;
+        let frame_rate = self.fs / frame_size as u32;
         if !self.use_vbr {
-            cbr_bytes = ((bitrate_to_bits(self.bitrate_bps, self.fs, frame_size) + 4) / 8)
-                .min(max_data_bytes);
-            self.bitrate_bps = bits_to_bitrate(cbr_bytes * 8, self.fs, frame_size);
-            max_data_bytes = if 1 > cbr_bytes { 1 } else { cbr_bytes };
+            let bits = bitrate_to_bits(self.bitrate_bps, self.fs, frame_size);
+            let bytes = ((bits + 4) as usize / 8).min(max_data_bytes);
+            self.bitrate_bps = bits_to_bitrate(8 * bytes as u32, self.fs, frame_size);
+            max_data_bytes = bytes.max(1);
+            cbr_bytes = Some(bytes);
         }
         // Allocate some of the bits to DRED if needed.
         #[cfg(feature = "dred")]
         let dred_bitrate_bps = {
-            let dbr = self.compute_dred_bitrate(self.bitrate_bps, frame_size);
+            let dbr = self.compute_dred_bitrate(frame_size);
             self.bitrate_bps -= dbr;
             dbr
         };
         if max_data_bytes < 3
             || self.bitrate_bps < 3 * frame_rate * 8
-            || frame_rate < 50 && (max_data_bytes * frame_rate < 300 || self.bitrate_bps < 2400)
+            || frame_rate < 50
+                && (max_data_bytes as u32 * frame_rate < 300 || self.bitrate_bps < 2400)
         {
-            return self.encode_low_bitrate_frame(data, max_data_bytes, frame_rate, out_data_bytes);
+            return self.encode_low_bitrate_frame(data, max_data_bytes, frame_rate);
         }
-        let max_rate: i32 = bits_to_bitrate(max_data_bytes * 8, self.fs, frame_size);
-        equiv_rate = compute_equiv_rate(
-            self.bitrate_bps,
-            self.channels as i32,
-            self.fs / frame_size,
-            i32::from(self.use_vbr),
-            None,
-            i32::from(self.silk_mode.complexity),
-            i32::from(self.silk_mode.packet_loss_percentage),
-        );
+        let max_rate = bits_to_bitrate(8 * max_data_bytes as u32, self.fs, frame_size);
+        equiv_rate = self.compute_equiv_rate(self.channels, frame_rate, None);
         if self.signal_type == Some(Signal::Voice) {
             voice_est = 127;
         } else if self.signal_type == Some(Signal::Music) {
@@ -787,16 +792,8 @@ impl Encoder {
         } else {
             self.stream_channels = self.channels;
         }
-        equiv_rate = compute_equiv_rate(
-            self.bitrate_bps,
-            self.stream_channels as i32,
-            self.fs / frame_size,
-            i32::from(self.use_vbr),
-            None,
-            i32::from(self.silk_mode.complexity),
-            i32::from(self.silk_mode.packet_loss_percentage),
-        );
-        self.silk_mode.use_dtx = self.use_dtx && !(analysis_info.valid || is_silence != 0);
+        equiv_rate = self.compute_equiv_rate(self.stream_channels, frame_rate, None);
+        self.silk_mode.use_dtx = self.use_dtx && !(analysis_info.valid || is_silence);
         if self.application == Application::RestrictedSilk {
             self.mode = Mode::SilkOnly;
         } else if self.application == Application::RestrictedLowDelay
@@ -836,17 +833,12 @@ impl Encoder {
             if self.silk_mode.use_dtx && voice_est > 100 {
                 self.mode = Mode::SilkOnly;
             }
-            if max_data_bytes
-                < bitrate_to_bits(
-                    if frame_rate > 50 { 9000 } else { 6000 },
-                    self.fs,
-                    frame_size,
-                ) / 8
-            {
+            let min_rate = if frame_rate > 50 { 9000 } else { 6000 };
+            if max_data_bytes < bitrate_to_bits(min_rate, self.fs, frame_size) as usize / 8 {
                 self.mode = Mode::CeltOnly;
             }
         }
-        if self.mode != Mode::CeltOnly && frame_size < self.fs / 100 {
+        if self.mode != Mode::CeltOnly && frame_size < fs / 100 {
             self.mode = Mode::CeltOnly;
         }
         if self.lfe && self.application != Application::RestrictedSilk {
@@ -856,15 +848,11 @@ impl Encoder {
             && (self.mode != Mode::CeltOnly && prev_mode == Mode::CeltOnly
                 || self.mode == Mode::CeltOnly && prev_mode != Mode::CeltOnly)
         {
-            redundancy = 1;
-            celt_to_silk = i32::from(self.mode != Mode::CeltOnly);
-            if celt_to_silk == 0 {
-                if frame_size >= self.fs / 100 {
-                    self.mode = prev_mode;
-                    to_celt = 1;
-                } else {
-                    redundancy = 0;
-                }
+            if self.mode != Mode::CeltOnly {
+                switch = ModeSwitch::FromCelt;
+            } else if frame_size >= fs / 100 {
+                self.mode = prev_mode;
+                switch = ModeSwitch::ToCelt;
             }
         }
         if self.stream_channels == Channels::Mono
@@ -878,15 +866,7 @@ impl Encoder {
         } else {
             self.silk_mode.to_mono = false;
         }
-        equiv_rate = compute_equiv_rate(
-            self.bitrate_bps,
-            self.stream_channels as i32,
-            self.fs / frame_size,
-            i32::from(self.use_vbr),
-            Some(self.mode),
-            i32::from(self.silk_mode.complexity),
-            i32::from(self.silk_mode.packet_loss_percentage),
-        );
+        equiv_rate = self.compute_equiv_rate(self.stream_channels, frame_rate, Some(self.mode));
         if self.mode != Mode::CeltOnly && self.prev_mode == Some(Mode::CeltOnly) {
             self.init_silk_after_celt();
             prefill = Prefill::On;
@@ -903,21 +883,17 @@ impl Encoder {
                 voice_bandwidth_thresholds = &MONO_VOICE_BANDWIDTH_THRESHOLDS;
                 music_bandwidth_thresholds = &MONO_MUSIC_BANDWIDTH_THRESHOLDS;
             }
-            i = 0;
-            while i < 8 {
-                bandwidth_thresholds[i as usize] = music_bandwidth_thresholds[i as usize]
+            for i in 0..8 {
+                bandwidth_thresholds[i] = music_bandwidth_thresholds[i]
                     + ((voice_est
                         * voice_est
-                        * (voice_bandwidth_thresholds[i as usize]
-                            - music_bandwidth_thresholds[i as usize]))
+                        * (voice_bandwidth_thresholds[i] - music_bandwidth_thresholds[i]))
                         >> 14);
-                i += 1;
             }
             loop {
-                let mut threshold_0: i32 = bandwidth_thresholds
-                    [(2 * (bandwidth as i32 - Bandwidth::Mediumband as i32)) as usize];
-                let hysteresis: i32 = bandwidth_thresholds
-                    [(2 * (bandwidth as i32 - Bandwidth::Mediumband as i32) + 1) as usize];
+                let entry = 2 * (bandwidth as usize - Bandwidth::Mediumband as usize);
+                let mut threshold_0: i32 = bandwidth_thresholds[entry];
+                let hysteresis: i32 = bandwidth_thresholds[entry + 1];
                 if !self.first {
                     if self
                         .auto_bandwidth
@@ -993,14 +969,7 @@ impl Encoder {
             self.detected_bandwidth = Some(detected_bandwidth);
             self.bandwidth = self.bandwidth.min(detected_bandwidth);
         }
-        self.silk_mode.lbrr_coded = decide_fec(
-            i32::from(self.silk_mode.use_in_band_fec),
-            i32::from(self.silk_mode.packet_loss_percentage),
-            i32::from(self.silk_mode.lbrr_coded),
-            self.mode,
-            &mut self.bandwidth,
-            equiv_rate,
-        ) != 0;
+        self.silk_mode.lbrr_coded = self.decide_fec(equiv_rate);
         if self.application != Application::RestrictedSilk {
             self.celt_enc.lsb_depth = i32::from(lsb_depth);
         }
@@ -1022,26 +991,25 @@ impl Encoder {
             self.mode = Mode::SilkOnly;
         }
         // Frames over 60 ms, and hybrid or CELT frames over 20 ms, are coded as several frames.
-        if frame_size > self.fs / 50 && self.mode != Mode::SilkOnly || frame_size > 3 * self.fs / 50
-        {
-            let enc_frame_size: i32 = if self.mode == Mode::SilkOnly {
-                if frame_size == 2 * self.fs / 25 {
-                    self.fs / 25
-                } else if frame_size == 3 * self.fs / 25 {
-                    3 * self.fs / 50
+        if frame_size > fs / 50 && self.mode != Mode::SilkOnly || frame_size > 3 * fs / 50 {
+            let enc_frame_size = if self.mode == Mode::SilkOnly {
+                if frame_size == 2 * fs / 25 {
+                    fs / 25
+                } else if frame_size == 3 * fs / 25 {
+                    3 * fs / 50
                 } else {
-                    self.fs / 50
+                    fs / 50
                 }
             } else {
-                self.fs / 50
+                fs / 50
             };
-            let nb_frames: i32 = frame_size / enc_frame_size;
+            let nb_frames = frame_size / enc_frame_size;
             if let Some(bak) = analysis_read_bak {
                 // Rewind the analysis to the first frame, so it is read one frame at a time.
                 (self.analysis.read_pos, self.analysis.read_subframe) = bak;
             }
             // The worst cases are code 2 with different sizes for 2 frames, and code 3 VBR.
-            let max_header_bytes: i32 = if nb_frames == 2 {
+            let max_header_bytes = if nb_frames == 2 {
                 3
             } else {
                 2 + (nb_frames - 1) * 2
@@ -1053,17 +1021,16 @@ impl Encoder {
             } else {
                 max_header_bytes
             };
-            let repacketize_len: i32 = if self.use_vbr || self.user_bitrate_bps == Bitrate::Max {
-                out_data_bytes
-            } else {
-                cbr_bytes.min(out_data_bytes)
+            let repacketize_len = match cbr_bytes {
+                Some(cbr_bytes) if self.user_bitrate_bps != Bitrate::Max => cbr_bytes,
+                _ => data.len(),
             };
-            let max_len_sum: i32 = nb_frames + repacketize_len - max_header_bytes;
-            let Ok(tmp_data_len) = usize::try_from(max_len_sum) else {
+            let Some(max_len_sum) = (nb_frames + repacketize_len).checked_sub(max_header_bytes)
+            else {
                 return Err(Error::InternalError);
             };
             let mut scratch = mem::take(&mut self.tmp_data);
-            let tmp_data_len = tmp_data_len.min(scratch.len());
+            let tmp_data_len = max_len_sum.min(scratch.len());
             let tmp_data = &mut scratch[..tmp_data_len];
             self.rp.clear();
             let bak_to_mono = self.silk_mode.to_mono;
@@ -1073,28 +1040,34 @@ impl Encoder {
             } else {
                 self.prev_channels = Some(self.stream_channels);
             }
-            let mut tot_size: i32 = 0;
-            let mut dtx_count: i32 = 0;
+            let mut tot_size = 0;
+            let mut dtx_count = 0;
             // The scratch returns to the encoder on every exit from the loop.
             let frames = 'frames: {
                 for i in 0..nb_frames {
                     // DRED goes into the first non-DTX frame.
-                    let first_frame = i32::from(i == 0 || i == dtx_count);
+                    #[cfg(feature = "dred")]
+                    let dred_data = if i == 0 || i == dtx_count {
+                        DredData::Attach
+                    } else {
+                        DredData::Omit
+                    };
                     self.silk_mode.to_mono = false;
                     self.nonfinal_frame = i < nb_frames - 1;
-                    // A switch from SILK or hybrid to CELT happens on the last frame.
-                    let frame_to_celt = i32::from(to_celt != 0 && i == nb_frames - 1);
-                    let frame_redundancy = i32::from(
-                        redundancy != 0 && (frame_to_celt != 0 || (to_celt == 0 && i == 0)),
-                    );
-                    let mut curr_max = (bitrate_to_bits(self.bitrate_bps, self.fs, enc_frame_size)
-                        / 8)
-                    .min(max_len_sum / nb_frames);
+                    // A switch from CELT happens on the first frame, and one to CELT on the last.
+                    let frame_switch = match switch {
+                        ModeSwitch::FromCelt if i == 0 => switch,
+                        ModeSwitch::ToCelt if i == nb_frames - 1 => switch,
+                        _ => ModeSwitch::None,
+                    };
+                    let bits = bitrate_to_bits(self.bitrate_bps, self.fs, enc_frame_size);
+                    let mut curr_max = (bits as usize / 8).min(max_len_sum / nb_frames);
                     #[cfg(feature = "dred")]
                     {
-                        let dred_bytes = bitrate_to_bits(dred_bitrate_bps, self.fs, frame_size) / 8;
-                        curr_max = curr_max.min((max_len_sum - dred_bytes) / nb_frames);
-                        if first_frame != 0 {
+                        let dred_bits = bitrate_to_bits(dred_bitrate_bps, self.fs, frame_size);
+                        let dred_bytes = dred_bits as usize / 8;
+                        curr_max = curr_max.min(max_len_sum.saturating_sub(dred_bytes) / nb_frames);
+                        if dred_data == DredData::Attach {
                             curr_max += dred_bytes;
                         }
                     }
@@ -1105,35 +1078,27 @@ impl Encoder {
                     }
                     curr_max = curr_max.min(max_len_sum - tot_size);
                     // C has no defined behavior for a budget below one byte.
-                    if curr_max < 1 {
+                    if curr_max == 0 {
                         break 'frames Err(Error::InternalError);
                     }
                     if analysis_read_bak.is_some() {
-                        analysis_info = self.analysis.get_info(enc_frame_size as usize);
+                        analysis_info = self.analysis.get_info(enc_frame_size);
                     }
-                    let frame_pcm = &pcm[(i * self.channels as i32 * enc_frame_size) as usize..];
-                    is_silence = i32::from(is_digital_silence(
-                        &frame_pcm[..(enc_frame_size * self.channels as i32) as usize],
-                        lsb_depth,
-                    ));
-                    let curr_data =
-                        &mut tmp_data[tot_size as usize..(tot_size + curr_max) as usize];
+                    let frame_len = enc_frame_size * channels;
+                    let frame_pcm = &pcm[i * frame_len..(i + 1) * frame_len];
                     let Ok(tmp_len) = self.encode_frame_native(
                         frame_pcm,
-                        enc_frame_size,
-                        curr_data,
-                        curr_max,
-                        float_api,
-                        first_frame,
+                        &mut tmp_data[tot_size..tot_size + curr_max],
+                        loud_input,
+                        #[cfg(feature = "dred")]
+                        dred_data,
                         #[cfg(feature = "dred")]
                         dred_bitrate_bps,
                         &analysis_info,
-                        is_silence,
-                        frame_redundancy,
-                        celt_to_silk,
+                        initial_activity(frame_pcm, lsb_depth),
+                        frame_switch,
                         prefill,
                         equiv_rate,
-                        frame_to_celt,
                     ) else {
                         // Upstream reports any failure of a single frame as an internal error.
                         break 'frames Err(Error::InternalError);
@@ -1141,7 +1106,7 @@ impl Encoder {
                     if tmp_len == 1 {
                         dtx_count += 1;
                     }
-                    let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
+                    let frame = &tmp_data[tot_size..tot_size + tmp_len];
                     if self.rp.push_framed(frame, Framing::Standard).is_err() {
                         break 'frames Err(Error::InternalError);
                     }
@@ -1152,8 +1117,8 @@ impl Encoder {
             self.tmp_data = scratch;
             frames?;
             let ret = self.rp.emit_framed(
-                0..nb_frames as usize,
-                &mut data[..repacketize_len as usize],
+                0..nb_frames,
+                &mut data[..repacketize_len],
                 Framing::Standard,
                 if !self.use_vbr && dtx_count != nb_frames {
                     Fill::Length
@@ -1162,24 +1127,21 @@ impl Encoder {
                 },
             );
             self.silk_mode.to_mono = bak_to_mono;
-            ret.map(|len| len as i32).map_err(|_| Error::InternalError)
+            ret.map_err(|_| Error::InternalError)
         } else {
             self.encode_frame_native(
                 pcm,
-                frame_size,
-                data,
-                max_data_bytes,
-                float_api,
-                1,
+                &mut data[..max_data_bytes],
+                loud_input,
+                #[cfg(feature = "dred")]
+                DredData::Attach,
                 #[cfg(feature = "dred")]
                 dred_bitrate_bps,
                 &analysis_info,
-                is_silence,
-                redundancy,
-                celt_to_silk,
+                activity,
+                switch,
                 prefill,
                 equiv_rate,
-                to_celt,
             )
         }
     }
@@ -1189,34 +1151,33 @@ impl Encoder {
     fn encode_frame_native(
         &mut self,
         pcm: &[f32],
-        frame_size: i32,
         data: &mut [u8],
-        orig_max_data_bytes: i32,
-        float_api: i32,
-        first_frame: i32,
-        #[cfg(feature = "dred")] dred_bitrate_bps: i32,
+        loud_input: LoudInput,
+        #[cfg(feature = "dred")] dred_data: DredData,
+        #[cfg(feature = "dred")] dred_bitrate_bps: u32,
         analysis_info: &AnalysisInfo,
-        is_silence: i32,
-        mut redundancy: i32,
-        mut celt_to_silk: i32,
+        mut activity: OpusActivity,
+        switch: ModeSwitch,
         mut prefill: Prefill,
         equiv_rate: i32,
-        to_celt: i32,
-    ) -> Result<i32, Error> {
-        #[cfg(not(feature = "dred"))]
-        let _ = first_frame;
-        let mut i: i32;
-        let mut ret: i32 = 0;
+    ) -> Result<usize, Error> {
+        let channels = self.channels as usize;
+        let frame_size = pcm.len() / channels;
+        let fs = self.fs as usize;
+        let mut redundancy = switch != ModeSwitch::None;
+        let mut celt_to_silk = switch == ModeSwitch::FromCelt;
+        let mut ret = 0;
         let mut start_band: i32 = 0;
-        let mut redundancy_bytes: i32 = 0;
-        let mut nb_compr_bytes: i32;
+        let mut redundancy_bytes = 0;
+        let mut nb_compr_bytes: usize;
         let mut redundant_rng: u32 = 0;
         let mut hb_gain: f32;
-        let max_data_bytes: i32 = orig_max_data_bytes.min(1276);
+        let orig_max_data_bytes = data.len();
+        let max_data_bytes = orig_max_data_bytes.min(1276);
         self.range_final = 0;
         let celt_mode = self.celt_enc.mode;
         let mut curr_bandwidth = self.bandwidth;
-        let delay_compensation: i32 = if self.application == Application::RestrictedLowDelay
+        let delay_compensation = if self.application == Application::RestrictedLowDelay
             || self.application == Application::RestrictedCelt
             || self.application == Application::RestrictedSilk
         {
@@ -1224,72 +1185,63 @@ impl Encoder {
         } else {
             self.delay_compensation
         };
-        let total_buffer: i32 = delay_compensation;
-        let frame_rate: i32 = self.fs / frame_size;
-        let mut activity = OpusActivity::Undecided;
-        if is_silence != 0 {
-            activity = OpusActivity::from(is_silence == 0);
-        } else if analysis_info.valid {
-            activity =
-                OpusActivity::from(analysis_info.activity_probability >= DTX_ACTIVITY_THRESHOLD);
-            if activity == OpusActivity::Inactive {
-                let noise_energy = compute_frame_energy(
-                    &pcm[..(frame_size * self.channels as i32) as usize],
-                    self.arch,
-                );
+        let total_buffer = delay_compensation;
+        let frame_rate = self.fs / frame_size as u32;
+        // Digital silence is inactive already.
+        if activity == OpusActivity::Undecided {
+            if analysis_info.valid {
                 activity = OpusActivity::from(
-                    self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * noise_energy,
+                    analysis_info.activity_probability >= DTX_ACTIVITY_THRESHOLD,
+                );
+                if activity == OpusActivity::Inactive {
+                    let noise_energy = compute_frame_energy(pcm, self.arch);
+                    activity = OpusActivity::from(
+                        self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * noise_energy,
+                    );
+                }
+            } else if self.mode == Mode::CeltOnly {
+                let noise_energy = compute_frame_energy(pcm, self.arch);
+                // Boosting peak energy a bit because we didn't just average the active frames.
+                activity = OpusActivity::from(
+                    self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * 0.5 * noise_energy,
                 );
             }
-        } else if self.mode == Mode::CeltOnly {
-            let noise_energy = compute_frame_energy(
-                &pcm[..(frame_size * self.channels as i32) as usize],
-                self.arch,
-            );
-            // Boosting peak energy a bit because we didn't just average the active frames.
-            activity = OpusActivity::from(
-                self.peak_signal_energy < PSEUDO_SNR_THRESHOLD * 0.5 * noise_energy,
-            );
         }
         if self.silk_bw_switch {
-            redundancy = 1;
-            celt_to_silk = 1;
+            redundancy = true;
+            celt_to_silk = true;
             self.silk_bw_switch = false;
             prefill = Prefill::KeepLowPass;
         }
         if self.mode == Mode::CeltOnly {
-            redundancy = 0;
+            redundancy = false;
         }
-        if redundancy != 0 {
-            redundancy_bytes = compute_redundancy_bytes(
-                max_data_bytes,
-                self.bitrate_bps,
-                frame_rate,
-                self.stream_channels as i32,
-            );
-            if redundancy_bytes == 0 {
-                redundancy = 0;
-            }
+        if redundancy {
+            redundancy_bytes = self.compute_redundancy_bytes(max_data_bytes, frame_rate);
+            redundancy = redundancy_bytes != 0;
         }
         if self.application == Application::RestrictedSilk {
-            redundancy = 0;
+            redundancy = false;
             redundancy_bytes = 0;
         }
-        let bits_target: i32 = (8 * (max_data_bytes - redundancy_bytes)).min(bitrate_to_bits(
+        // This cannot go below 0. Every accepted bitrate gives a frame 24 bits or more, and a
+        // redundant frame leaves at least 19 bytes of the packet.
+        let bits_target = (8 * (max_data_bytes - redundancy_bytes) as u32).min(bitrate_to_bits(
             self.bitrate_bps,
             self.fs,
             frame_size,
         )) - 8;
         // CELT sets the code 3 bits of the TOC byte when it adds QEXT data.
-        let (toc, payload) = data[..orig_max_data_bytes as usize].split_at_mut(1);
+        let (toc, payload) = data.split_at_mut(1);
         toc[0] = 0;
         let mut enc = RangeCoder::new_encoder(payload);
-        let vla = ((total_buffer + frame_size) * self.channels as i32) as usize;
-        let pcm_buf = &mut self.pcm_buf[..vla];
+        let pcm_buf_len = (total_buffer + frame_size) * channels;
+        // The filtered input follows the samples of the delay buffer.
+        let out_off = total_buffer * channels;
+        let pcm_buf = &mut self.pcm_buf[..pcm_buf_len];
         {
-            let src_off = ((self.encoder_buffer - total_buffer) * self.channels as i32) as usize;
-            let len = (total_buffer * self.channels as i32) as usize;
-            pcm_buf[..len].copy_from_slice(&self.delay_buffer[src_off..src_off + len]);
+            let src_off = (self.encoder_buffer - total_buffer) * channels;
+            pcm_buf[..out_off].copy_from_slice(&self.delay_buffer[src_off..src_off + out_off]);
         }
         let hp_freq_smth1: i32 = if self.mode == Mode::CeltOnly {
             ((lin2log(VARIABLE_HP_MIN_CUTOFF_HZ) as u32) << 8) as i32
@@ -1304,49 +1256,38 @@ impl Encoder {
                 >> 16)) as i32;
         let cutoff_hz: i32 = log2lin(self.variable_hp_smth2_q15 >> 8);
         {
-            let pcm_slice = &pcm[..(frame_size * self.channels as i32) as usize];
-            let out_off = (total_buffer * self.channels as i32) as usize;
             #[cfg(feature = "qext")]
             let skip_hp = self.enable_qext;
             #[cfg(not(feature = "qext"))]
             let skip_hp = false;
             if self.application == Application::Voip {
                 hp_cutoff(
-                    pcm_slice,
+                    pcm,
                     cutoff_hz,
                     &mut pcm_buf[out_off..],
                     &mut self.hp_mem,
-                    self.channels as usize,
-                    self.fs as u32,
+                    channels,
+                    self.fs,
                 );
             } else if skip_hp {
                 // At 96 kHz with QEXT, skip DC rejection and copy directly.
-                let len = (frame_size * self.channels as i32) as usize;
-                pcm_buf[out_off..out_off + len].copy_from_slice(&pcm_slice[..len]);
+                pcm_buf[out_off..].copy_from_slice(pcm);
             } else {
                 dc_reject(
-                    pcm_slice,
+                    pcm,
                     3,
                     &mut pcm_buf[out_off..],
                     &mut self.hp_mem,
-                    self.channels as usize,
-                    self.fs as u32,
+                    channels,
+                    self.fs,
                 );
             }
         }
-        if float_api != 0 {
-            let sum: f32;
-            {
-                let off = (total_buffer * self.channels as i32) as usize;
-                let n = (frame_size * self.channels as i32) as usize;
-                sum = inner_prod(&pcm_buf[off..], &pcm_buf[off..], n, self.arch);
-            }
+        if loud_input == LoudInput::Silence {
+            let filtered = &mut pcm_buf[out_off..];
+            let sum: f32 = inner_prod(filtered, filtered, filtered.len(), self.arch);
             if sum >= 1e9f32 || sum.is_nan() {
-                {
-                    let off = (total_buffer * self.channels as i32) as usize;
-                    let len = (frame_size * self.channels as i32) as usize;
-                    pcm_buf[off..off + len].fill(0.0);
-                }
+                filtered.fill(0.0);
                 self.hp_mem[3_usize] = 0 as f32;
                 self.hp_mem[2_usize] = self.hp_mem[3_usize];
                 self.hp_mem[1_usize] = self.hp_mem[2_usize];
@@ -1357,11 +1298,11 @@ impl Encoder {
         #[cfg(feature = "dred")]
         {
             if self.dred_duration > 0 && self.dred_encoder.loaded {
-                let frame_size_400hz = (frame_size * 400 / self.fs) as usize;
+                let frame_size_400hz = frame_size * 400 / fs;
                 self.dred_encoder.compute_latents(
-                    &pcm_buf[(total_buffer * self.channels as i32) as usize..],
-                    frame_size as usize,
-                    total_buffer as usize,
+                    &pcm_buf[out_off..],
+                    frame_size,
+                    total_buffer,
                     self.arch,
                 );
                 // Shift activity memory and fill with current activity
@@ -1378,16 +1319,10 @@ impl Encoder {
         hb_gain = Q15ONE;
         if self.mode != Mode::CeltOnly {
             let celt_rate: i32;
-            let total_bit_rate: i32 = bits_to_bitrate(bits_target, self.fs, frame_size);
+            let total_bit_rate = bits_to_bitrate(bits_target, self.fs, frame_size) as i32;
             if self.mode == Mode::Hybrid {
-                self.silk_mode.bit_rate = compute_silk_rate_for_hybrid(
-                    total_bit_rate,
-                    curr_bandwidth,
-                    i32::from(self.fs == 50 * frame_size),
-                    i32::from(self.use_vbr),
-                    i32::from(self.silk_mode.lbrr_coded),
-                    self.stream_channels as i32,
-                );
+                self.silk_mode.bit_rate =
+                    self.compute_silk_rate_for_hybrid(total_bit_rate, frame_size);
                 if self.energy_masking_len == 0 {
                     celt_rate = total_bit_rate - self.silk_mode.bit_rate;
                     hb_gain = Q15ONE - exp2(-celt_rate as f32 * (1.0f32 / 1024f32));
@@ -1399,8 +1334,7 @@ impl Encoder {
                 let mut mask_sum: f32 = 0 as f32;
                 let mut masking_depth: f32;
                 let mut rate_offset: i32;
-                let mut c: i32;
-                let mut end: i32 = 17;
+                let mut end = 17;
                 let mut srate: i16 = 16000;
                 if self.bandwidth == Bandwidth::Narrowband {
                     end = 13;
@@ -1409,11 +1343,9 @@ impl Encoder {
                     end = 15;
                     srate = 12000;
                 }
-                c = 0;
-                while c < self.channels as i32 {
-                    i = 0;
-                    while i < end {
-                        let em_val = self.energy_masking[(21 * c + i) as usize];
+                for c in 0..channels {
+                    for i in 0..end {
+                        let em_val = self.energy_masking[21 * c + i];
                         let mut mask: f32 =
                             if (if em_val < 0.5f32 { em_val } else { 0.5f32 }) > -2.0f32 {
                                 if em_val < 0.5f32 { em_val } else { 0.5f32 }
@@ -1424,11 +1356,9 @@ impl Encoder {
                             mask *= 0.5f32;
                         }
                         mask_sum += mask;
-                        i += 1;
                     }
-                    c += 1;
                 }
-                masking_depth = mask_sum / end as f32 * self.channels as i32 as f32;
+                masking_depth = mask_sum / end as f32 * channels as f32;
                 masking_depth += 0.2f32;
                 rate_offset = (f32::from(srate) * masking_depth) as i32;
                 rate_offset = if rate_offset > -(2) * self.silk_mode.bit_rate / 3 {
@@ -1444,8 +1374,8 @@ impl Encoder {
                     self.silk_mode.bit_rate += rate_offset;
                 }
             }
-            self.silk_mode.payload_size_ms = (1000 * frame_size / self.fs) as u32;
-            self.silk_mode.n_channels_api = self.channels as usize;
+            self.silk_mode.payload_size_ms = 1000 * frame_size as u32 / self.fs;
+            self.silk_mode.n_channels_api = channels;
             self.silk_mode.n_channels_internal = self.stream_channels as usize;
             if curr_bandwidth == Bandwidth::Narrowband {
                 self.silk_mode.desired_internal_sample_rate = 8000;
@@ -1462,8 +1392,8 @@ impl Encoder {
             }
             self.silk_mode.max_internal_sample_rate = 16000;
             if self.mode == Mode::SilkOnly {
-                let mut effective_max_rate: i32 =
-                    bits_to_bitrate(max_data_bytes * 8, self.fs, frame_size);
+                let mut effective_max_rate =
+                    bits_to_bitrate(8 * max_data_bytes as u32, self.fs, frame_size);
                 if frame_rate > 50 {
                     effective_max_rate = effective_max_rate * 2 / 3;
                 }
@@ -1493,9 +1423,9 @@ impl Encoder {
                 }
             }
             self.silk_mode.use_cbr = !self.use_vbr;
-            self.silk_mode.max_bits = (max_data_bytes - 1) * 8;
-            if redundancy != 0 && redundancy_bytes >= 2 {
-                self.silk_mode.max_bits -= redundancy_bytes * 8 + 1;
+            self.silk_mode.max_bits = (max_data_bytes - 1) as i32 * 8;
+            if redundancy && redundancy_bytes >= 2 {
+                self.silk_mode.max_bits -= redundancy_bytes as i32 * 8 + 1;
                 if self.mode == Mode::Hybrid {
                     self.silk_mode.max_bits -= 20;
                 }
@@ -1508,44 +1438,36 @@ impl Encoder {
                 if switch_silk_to_vbr {
                     // When we have non-SILK data to encode, switch SILK to VBR with cap.
                     // Any variations will be absorbed by CELT and/or DRED.
-                    let other_bits = 0.max(
-                        self.silk_mode.max_bits - self.silk_mode.bit_rate * frame_size / self.fs,
-                    );
+                    let silk_bits = self.silk_mode.bit_rate * frame_size as i32 / self.fs as i32;
+                    let other_bits = 0.max(self.silk_mode.max_bits - silk_bits);
                     self.silk_mode.max_bits = 0.max(self.silk_mode.max_bits - other_bits * 3 / 4);
                     self.silk_mode.use_cbr = false;
                 }
             } else if self.mode == Mode::Hybrid {
-                let max_bit_rate: i32 = compute_silk_rate_for_hybrid(
-                    self.silk_mode.max_bits * self.fs / frame_size,
-                    curr_bandwidth,
-                    i32::from(self.fs == 50 * frame_size),
-                    i32::from(self.use_vbr),
-                    i32::from(self.silk_mode.lbrr_coded),
-                    self.stream_channels as i32,
+                let max_bit_rate = self.compute_silk_rate_for_hybrid(
+                    self.silk_mode.max_bits * self.fs as i32 / frame_size as i32,
+                    frame_size,
                 );
-                self.silk_mode.max_bits = bitrate_to_bits(max_bit_rate, self.fs, frame_size);
+                self.silk_mode.max_bits =
+                    bitrate_to_bits(max_bit_rate as u32, self.fs, frame_size) as i32;
             }
             if prefill != Prefill::Off && self.application != Application::RestrictedSilk {
-                let prefill_offset: i32 = self.channels as i32
-                    * (self.encoder_buffer - self.delay_compensation - self.fs / 400);
-                {
-                    let off = prefill_offset as usize;
-                    gain_fade(
-                        &mut self.delay_buffer
-                            [off..off + (self.fs / 400 * self.channels as i32) as usize],
-                        0 as f32,
-                        Q15ONE,
-                        self.channels as usize,
-                        celt_mode.window,
-                        self.fs as u32,
-                    );
-                }
-                self.delay_buffer[..prefill_offset as usize].fill(0.0);
+                let prefill_offset =
+                    channels * (self.encoder_buffer - self.delay_compensation - fs / 400);
+                gain_fade(
+                    &mut self.delay_buffer[prefill_offset..prefill_offset + fs / 400 * channels],
+                    0 as f32,
+                    Q15ONE,
+                    channels,
+                    celt_mode.window,
+                    self.fs,
+                );
+                self.delay_buffer[..prefill_offset].fill(0.0);
                 // As in C, an error of the prefill has no effect.
                 let _ = self.silk_enc.encode(
                     &mut self.silk_mode,
                     &self.delay_buffer,
-                    self.encoder_buffer as usize,
+                    self.encoder_buffer,
                     None,
                     prefill,
                     activity,
@@ -1556,8 +1478,8 @@ impl Encoder {
                 .silk_enc
                 .encode(
                     &mut self.silk_mode,
-                    &pcm_buf[(total_buffer * self.channels as i32) as usize..],
-                    frame_size as usize,
+                    &self.pcm_buf[out_off..pcm_buf_len],
+                    frame_size,
                     Some(&mut enc),
                     Prefill::Off,
                     activity,
@@ -1580,32 +1502,21 @@ impl Encoder {
                 activity =
                     OpusActivity::from(self.silk_mode.signal_type != SignalType::NoVoiceActivity);
                 #[cfg(feature = "dred")]
-                for i in 0..(frame_size * 400 / self.fs) as usize {
+                for i in 0..frame_size * 400 / fs {
                     self.activity_mem[i] = activity as u8;
                 }
             }
             if n_bytes == 0 {
                 self.range_final = 0;
-                data[0] = Toc::new(
-                    self.mode,
-                    (self.fs / frame_size) as u32,
-                    curr_bandwidth,
-                    self.stream_channels,
-                )
-                .0;
+                data[0] = Toc::new(self.mode, frame_rate, curr_bandwidth, self.stream_channels).0;
                 return Ok(1);
             }
             if self.silk_mode.opus_can_switch {
                 if self.application != Application::RestrictedSilk {
-                    redundancy_bytes = compute_redundancy_bytes(
-                        max_data_bytes,
-                        self.bitrate_bps,
-                        frame_rate,
-                        self.stream_channels as i32,
-                    );
-                    redundancy = i32::from(redundancy_bytes != 0);
+                    redundancy_bytes = self.compute_redundancy_bytes(max_data_bytes, frame_rate);
+                    redundancy = redundancy_bytes != 0;
                 }
-                celt_to_silk = 0;
+                celt_to_silk = false;
                 self.silk_bw_switch = true;
             }
         }
@@ -1627,50 +1538,35 @@ impl Encoder {
             self.celt_enc.disable_pf = celt_pred_i <= 1;
             self.celt_enc.force_intra = celt_pred_i == 0;
         }
-        let vla_1 = (self.channels as i32 * self.fs / 400) as usize;
-        let tmp_prefill = &mut self.tmp_prefill[..vla_1];
+        let pcm_buf = &mut self.pcm_buf[..pcm_buf_len];
+        let prefill_len = channels * fs / 400;
+        let tmp_prefill = &mut self.tmp_prefill[..prefill_len];
         if self.mode != Mode::SilkOnly
             && self
                 .prev_mode
                 .is_some_and(|prev_mode| prev_mode != self.mode)
         {
-            {
-                let src_off = ((self.encoder_buffer - total_buffer - self.fs / 400)
-                    * self.channels as i32) as usize;
-                let len = (self.channels as i32 * self.fs / 400) as usize;
-                tmp_prefill[..len].copy_from_slice(&self.delay_buffer[src_off..src_off + len]);
-            }
+            let src_off = (self.encoder_buffer - total_buffer - fs / 400) * channels;
+            tmp_prefill.copy_from_slice(&self.delay_buffer[src_off..src_off + prefill_len]);
         }
-        if self.channels as i32 * (self.encoder_buffer - (frame_size + total_buffer)) > 0 {
-            {
-                let src_off = (self.channels as i32 * frame_size) as usize;
-                let len = (self.channels as i32 * (self.encoder_buffer - frame_size - total_buffer))
-                    as usize;
-                self.delay_buffer.copy_within(src_off..src_off + len, 0);
-            }
-            {
-                let dst_off = (self.channels as i32
-                    * (self.encoder_buffer - frame_size - total_buffer))
-                    as usize;
-                let len = ((frame_size + total_buffer) * self.channels as i32) as usize;
-                self.delay_buffer[dst_off..dst_off + len].copy_from_slice(&pcm_buf[..len]);
-            }
+        let buffer_len = self.encoder_buffer * channels;
+        if buffer_len > pcm_buf.len() {
+            let src_off = frame_size * channels;
+            let kept = buffer_len - pcm_buf.len();
+            self.delay_buffer.copy_within(src_off..src_off + kept, 0);
+            self.delay_buffer[kept..buffer_len].copy_from_slice(pcm_buf);
         } else {
-            {
-                let src_off = ((frame_size + total_buffer - self.encoder_buffer)
-                    * self.channels as i32) as usize;
-                let len = (self.encoder_buffer * self.channels as i32) as usize;
-                self.delay_buffer[..len].copy_from_slice(&pcm_buf[src_off..src_off + len]);
-            }
+            let src_off = pcm_buf.len() - buffer_len;
+            self.delay_buffer[..buffer_len].copy_from_slice(&pcm_buf[src_off..]);
         }
         if self.prev_hb_gain < Q15ONE || hb_gain < Q15ONE {
             gain_fade(
-                &mut pcm_buf[..(frame_size * self.channels as i32) as usize],
+                &mut pcm_buf[..frame_size * channels],
                 self.prev_hb_gain,
                 hb_gain,
-                self.channels as usize,
+                channels,
                 celt_mode.window,
-                self.fs as u32,
+                self.fs,
             );
         }
         self.prev_hb_gain = hb_gain;
@@ -1692,53 +1588,40 @@ impl Encoder {
             let g1 = f32::from(self.hybrid_stereo_width_q14) * (1.0f32 / 16384_f32);
             let g2 = self.silk_mode.stereo_width_q14 as f32 * (1.0f32 / 16384_f32);
             stereo_fade(
-                &mut pcm_buf[..2 * frame_size as usize],
+                &mut pcm_buf[..2 * frame_size],
                 g1,
                 g2,
                 celt_mode.window,
-                self.fs as u32,
+                self.fs,
             );
             self.hybrid_stereo_width_q14 = self.silk_mode.stereo_width_q14 as i16;
         }
         if self.mode != Mode::CeltOnly
-            && enc.tell() + 17 + 20 * i32::from(self.mode == Mode::Hybrid)
+            && enc.tell() as usize + 17 + 20 * usize::from(self.mode == Mode::Hybrid)
                 <= 8 * (max_data_bytes - 1)
         {
             if self.mode == Mode::Hybrid {
-                enc.encode_bit_logp(redundancy != 0, 12);
+                enc.encode_bit_logp(redundancy, 12);
             }
-            if redundancy != 0 {
-                enc.encode_bit_logp(celt_to_silk != 0, 1);
-                let max_redundancy: i32 = if self.mode == Mode::Hybrid {
-                    max_data_bytes - 1 - ((enc.tell() + 8 + 3 + 7) >> 3)
+            if redundancy {
+                enc.encode_bit_logp(celt_to_silk, 1);
+                let tell = enc.tell() as usize;
+                let max_redundancy = if self.mode == Mode::Hybrid {
+                    max_data_bytes - 1 - ((tell + 8 + 3 + 7) >> 3)
                 } else {
-                    max_data_bytes - 1 - ((enc.tell() + 7) >> 3)
+                    max_data_bytes - 1 - ((tell + 7) >> 3)
                 };
-                redundancy_bytes = if max_redundancy < redundancy_bytes {
-                    max_redundancy
-                } else {
-                    redundancy_bytes
-                };
-                redundancy_bytes = if (257)
-                    < (if 2 > redundancy_bytes {
-                        2
-                    } else {
-                        redundancy_bytes
-                    }) {
-                    257
-                } else if 2 > redundancy_bytes {
-                    2
-                } else {
-                    redundancy_bytes
-                };
+                redundancy_bytes = redundancy_bytes
+                    .min(max_redundancy)
+                    .clamp(2, MAX_REDUNDANCY_BYTES);
                 if self.mode == Mode::Hybrid {
                     enc.encode_uint((redundancy_bytes - 2) as u32, 256);
                 }
             }
         } else {
-            redundancy = 0;
+            redundancy = false;
         }
-        if redundancy == 0 {
+        if !redundancy {
             self.silk_bw_switch = false;
             redundancy_bytes = 0;
         }
@@ -1746,7 +1629,7 @@ impl Encoder {
             start_band = 17;
         }
         if self.mode == Mode::SilkOnly {
-            ret = (enc.tell() + 7) >> 3;
+            ret = (enc.tell() as usize + 7) >> 3;
             enc.finish();
             nb_compr_bytes = ret;
         } else {
@@ -1758,18 +1641,19 @@ impl Encoder {
             }
             #[cfg(feature = "dred")]
             if self.dred_duration > 0 {
-                let dred_bytes = bitrate_to_bits(dred_bitrate_bps, self.fs, frame_size) / 8;
+                let dred_bits = bitrate_to_bits(dred_bitrate_bps, self.fs, frame_size);
+                let dred_bytes = dred_bits as usize / 8;
                 // Allow CELT to steal up to 25% of the remaining bits.
-                let mut max_celt_bytes = nb_compr_bytes - dred_bytes * 3 / 4;
+                let mut max_celt_bytes = nb_compr_bytes.saturating_sub(dred_bytes * 3 / 4);
                 // But try to give CELT at least 5 bytes to prevent a mismatch with
                 // the redundancy signaling.
-                max_celt_bytes = max_celt_bytes.max((enc.tell() + 7) / 8 + 5);
+                max_celt_bytes = max_celt_bytes.max((enc.tell() as usize).div_ceil(8) + 5);
                 // Subject to the original max.
                 nb_compr_bytes = nb_compr_bytes.min(max_celt_bytes);
             }
             enc.shrink(nb_compr_bytes as u32);
         }
-        if redundancy != 0 || self.mode != Mode::SilkOnly {
+        if redundancy || self.mode != Mode::SilkOnly {
             self.celt_enc.analysis = *analysis_info;
         }
         if self.mode == Mode::Hybrid {
@@ -1780,18 +1664,17 @@ impl Encoder {
         }
         // Temporary buffer for redundancy data, written back into data[] after enc is dropped.
         let mut redundancy_tmp = [0u8; MAX_REDUNDANCY_BYTES];
-        let redundancy_tmp = &mut redundancy_tmp[..redundancy_bytes.max(0) as usize];
+        let redundancy_tmp = &mut redundancy_tmp[..redundancy_bytes];
         // Where to copy redundancy_tmp into data[] (offset from data start). 0 = no copy needed.
         let mut redundancy_copy_off: usize = 0;
-        if redundancy != 0 && celt_to_silk != 0 {
-            (redundant_rng, redundancy_copy_off) = encode_silk_to_celt_redundancy(
+        if redundancy && celt_to_silk {
+            redundant_rng = encode_celt_to_silk_redundancy(
                 &mut self.celt_enc,
                 pcm_buf,
                 redundancy_tmp,
-                redundancy_bytes,
-                nb_compr_bytes,
                 self.fs,
             )?;
+            redundancy_copy_off = 1 + nb_compr_bytes;
         }
         self.celt_enc.start = start_band;
         if self.mode != Mode::SilkOnly {
@@ -1801,19 +1684,19 @@ impl Encoder {
                 if self.use_vbr {
                     set_celt_bitrate(
                         &mut self.celt_enc,
-                        self.bitrate_bps - self.silk_mode.bit_rate,
+                        self.bitrate_bps as i32 - self.silk_mode.bit_rate,
                     );
                     self.celt_enc.constrained_vbr = false;
                 }
             } else if self.use_vbr {
                 self.celt_enc.vbr = true;
                 self.celt_enc.constrained_vbr = self.vbr_constraint;
-                set_celt_bitrate(&mut self.celt_enc, self.bitrate_bps);
+                set_celt_bitrate(&mut self.celt_enc, self.bitrate_bps as i32);
             }
             // With DRED in CBR mode, CELT runs VBR and DRED fills the remaining bytes.
             #[cfg(feature = "dred")]
             if !self.use_vbr && self.dred_duration > 0 {
-                let mut celt_bitrate = self.bitrate_bps;
+                let mut celt_bitrate = self.bitrate_bps as i32;
                 self.celt_enc.vbr = true;
                 self.celt_enc.constrained_vbr = false;
                 if self.mode == Mode::Hybrid {
@@ -1830,7 +1713,7 @@ impl Encoder {
                 // Upstream ignores the result of the prefill.
                 let _ = self.celt_enc.encode(
                     tmp_prefill,
-                    self.fs / 400,
+                    self.fs as i32 / 400,
                     &mut dummy_0,
                     2,
                     None,
@@ -1840,16 +1723,16 @@ impl Encoder {
                 self.celt_enc.disable_pf = true;
                 self.celt_enc.force_intra = true;
             }
-            if enc.tell() <= 8 * nb_compr_bytes {
+            if enc.tell() as usize <= 8 * nb_compr_bytes {
                 #[cfg(feature = "qext")]
                 if self.mode == Mode::CeltOnly {
                     self.celt_enc.enable_qext = self.enable_qext;
                 }
                 let result = self.celt_enc.encode(
                     pcm_buf,
-                    frame_size,
+                    frame_size as i32,
                     &mut [],
-                    nb_compr_bytes,
+                    nb_compr_bytes as i32,
                     Some(&mut enc),
                     #[cfg(feature = "qext")]
                     Some(&mut toc[0]),
@@ -1858,16 +1741,12 @@ impl Encoder {
                 {
                     self.celt_enc.enable_qext = false;
                 }
-                ret = result.map_err(|_| Error::InternalError)? as i32;
-                if redundancy != 0
-                    && celt_to_silk != 0
-                    && self.mode == Mode::Hybrid
-                    && nb_compr_bytes != ret
+                ret = result.map_err(|_| Error::InternalError)?;
+                if redundancy && celt_to_silk && self.mode == Mode::Hybrid && nb_compr_bytes != ret
                 {
                     // Redundancy data will be copied from redundancy_tmp to data[1+ret..]
                     // after enc is dropped.
-                    redundancy_copy_off = 1 + ret as usize;
-                    nb_compr_bytes = ret + redundancy_bytes;
+                    redundancy_copy_off = 1 + ret;
                 }
             }
         }
@@ -1878,41 +1757,33 @@ impl Encoder {
         } else {
             self.celt_enc.rng
         };
-        if redundancy != 0 && celt_to_silk == 0 {
-            (redundant_rng, redundancy_copy_off) = encode_celt_to_silk_redundancy(
+        if redundancy && !celt_to_silk {
+            if self.mode == Mode::Hybrid {
+                nb_compr_bytes = ret;
+                enc.shrink(nb_compr_bytes as u32);
+            }
+            redundant_rng = encode_silk_to_celt_redundancy(
                 &mut self.celt_enc,
-                pcm_buf,
+                &pcm_buf[channels * (frame_size - fs / 200 - fs / 400)..],
                 redundancy_tmp,
-                redundancy_bytes,
-                &mut enc,
-                &mut nb_compr_bytes,
-                ret,
-                frame_size,
-                self.channels as i32,
+                channels,
                 self.fs,
-                self.mode,
             )?;
+            redundancy_copy_off = 1 + nb_compr_bytes;
         }
         // Save enc state and drop it so we can write to data[] directly.
-        let enc_tell = enc.tell();
+        let enc_tell = enc.tell() as usize;
         // Move `enc` to a throwaway binding so it is dropped now, releasing
         // the mutable borrow of `data[1..]` before direct writes below.
         let _ = enc;
         // Write redundancy data into the output buffer now that enc's borrow is released.
         if redundancy_copy_off > 0 {
-            let rb = redundancy_bytes as usize;
-            data[redundancy_copy_off..redundancy_copy_off + rb]
-                .copy_from_slice(&redundancy_tmp[..rb]);
+            data[redundancy_copy_off..redundancy_copy_off + redundancy_bytes]
+                .copy_from_slice(redundancy_tmp);
         }
-        data[0] |= Toc::new(
-            self.mode,
-            (self.fs / frame_size) as u32,
-            curr_bandwidth,
-            self.stream_channels,
-        )
-        .0;
+        data[0] |= Toc::new(self.mode, frame_rate, curr_bandwidth, self.stream_channels).0;
         self.range_final = frame_rng ^ redundant_rng;
-        if to_celt != 0 {
+        if switch == ModeSwitch::ToCelt {
             self.prev_mode = Some(Mode::CeltOnly);
         } else {
             self.prev_mode = Some(self.mode);
@@ -1921,15 +1792,9 @@ impl Encoder {
         self.prev_framesize = frame_size;
         self.first = false;
         if self.use_dtx && !self.silk_mode.use_dtx {
-            if self.decide_dtx_mode(activity, (2 * 1000 * frame_size / self.fs) as u32) {
+            if self.decide_dtx_mode(activity, 2 * 1000 * frame_size as u32 / self.fs) {
                 self.range_final = 0;
-                data[0] = Toc::new(
-                    self.mode,
-                    (self.fs / frame_size) as u32,
-                    curr_bandwidth,
-                    self.stream_channels,
-                )
-                .0;
+                data[0] = Toc::new(self.mode, frame_rate, curr_bandwidth, self.stream_channels).0;
                 return Ok(1);
             }
         } else {
@@ -1943,11 +1808,11 @@ impl Encoder {
             data[1] = 0;
             ret = 1;
             self.range_final = 0;
-        } else if self.mode == Mode::SilkOnly && redundancy == 0 {
+        } else if self.mode == Mode::SilkOnly && !redundancy {
             // ret is relative to data+1 (the body), so data.offset(ret) when data was
             // at +1 means data[1 + ret] in the original buffer. But after data.offset(-1),
             // data.offset(ret) = original data[ret]. We need to check data[ret] for trailing zeros.
-            while ret > 2 && i32::from(data[ret as usize]) == 0 {
+            while ret > 2 && data[ret] == 0 {
                 ret -= 1;
             }
         }
@@ -1963,23 +1828,21 @@ impl Encoder {
                 DRED_MAX_DATA_SIZE, DRED_MIN_BYTES, DRED_NUM_REDUNDANCY_FRAMES,
             };
 
-            if self.dred_duration > 0 && self.dred_encoder.loaded && first_frame != 0 {
+            if self.dred_duration > 0 && self.dred_encoder.loaded && dred_data == DredData::Attach {
                 let mut buf = [0u8; DRED_MAX_DATA_SIZE];
                 let mut dred_chunks =
-                    ((self.dred_duration + 5) / 4).min(DRED_NUM_REDUNDANCY_FRAMES as i32 / 2);
+                    ((self.dred_duration + 5) / 4).min(DRED_NUM_REDUNDANCY_FRAMES / 2);
                 if self.use_vbr {
                     dred_chunks = dred_chunks.min(self.dred_target_chunks);
                 }
                 // Remaining space for DRED, accounting for 3 extra bytes for code 3,
                 // padding length, and extension number.
                 let mut dred_bytes_left =
-                    (DRED_MAX_DATA_SIZE as i32).min(orig_max_data_bytes - ret - 3);
+                    DRED_MAX_DATA_SIZE.min(orig_max_data_bytes.saturating_sub(ret + 3));
                 // Account for the extra bytes required to signal large padding length.
-                dred_bytes_left -= (dred_bytes_left + 1 + DRED_EXPERIMENTAL_BYTES as i32) / 255;
+                dred_bytes_left -= (dred_bytes_left + 1 + DRED_EXPERIMENTAL_BYTES) / 255;
                 // Check whether we actually have something to encode.
-                if dred_chunks >= 1
-                    && dred_bytes_left >= (DRED_MIN_BYTES + DRED_EXPERIMENTAL_BYTES) as i32
-                {
+                if dred_chunks >= 1 && dred_bytes_left >= DRED_MIN_BYTES + DRED_EXPERIMENTAL_BYTES {
                     // Add temporary extension type and version bytes.
                     buf[0] = b'D';
                     buf[1] = DRED_EXPERIMENTAL_VERSION as u8;
@@ -1993,8 +1856,8 @@ impl Encoder {
                     activity[len + 4..].copy_from_slice(&self.range_final.to_ne_bytes());
                     let dred_bytes = self.dred_encoder.encode_payload(
                         &mut buf[DRED_EXPERIMENTAL_BYTES..],
-                        dred_chunks as usize,
-                        (dred_bytes_left - DRED_EXPERIMENTAL_BYTES as i32) as usize,
+                        dred_chunks,
+                        dred_bytes_left - DRED_EXPERIMENTAL_BYTES,
                         self.dred_q0,
                         self.dred_d_q,
                         self.dred_qmax,
@@ -2003,7 +1866,7 @@ impl Encoder {
                     );
                     if dred_bytes > 0 {
                         let total_dred_bytes = dred_bytes + DRED_EXPERIMENTAL_BYTES;
-                        debug_assert!(total_dred_bytes <= dred_bytes_left as usize);
+                        debug_assert!(total_dred_bytes <= dred_bytes_left);
                         let extension = ExtensionData {
                             id: DRED_EXTENSION_ID,
                             frame: 0,
@@ -2018,13 +1881,12 @@ impl Encoder {
                             .pad_rp
                             .pad_packet(
                                 data,
-                                ret as usize,
-                                orig_max_data_bytes as usize,
+                                ret,
+                                orig_max_data_bytes,
                                 fill,
                                 slice::from_ref(&extension),
                             )
-                            .map_err(|_| Error::InternalError)?
-                            as i32;
+                            .map_err(|_| Error::InternalError)?;
                         apply_padding = false;
                     }
                 }
@@ -2032,13 +1894,7 @@ impl Encoder {
         }
         if apply_padding {
             self.pad_rp
-                .pad_packet(
-                    &mut data[..orig_max_data_bytes as usize],
-                    ret as usize,
-                    orig_max_data_bytes as usize,
-                    Fill::Length,
-                    NO_EXTENSIONS,
-                )
+                .pad_packet(data, ret, orig_max_data_bytes, Fill::Length, NO_EXTENSIONS)
                 .map_err(|_| Error::InternalError)?;
             ret = orig_max_data_bytes;
         }
@@ -2049,17 +1905,18 @@ impl Encoder {
 /// Upstream C: src/opus_encoder.c:frame_size_select
 pub(crate) fn frame_size_select(
     application: Application,
-    frame_size: i32,
+    frame_size: usize,
     variable_duration: Option<FrameDuration>,
-    fs: i32,
-) -> Result<i32, Error> {
+    fs: u32,
+) -> Result<usize, Error> {
+    let fs = fs as usize;
     if frame_size < fs / 400 {
         return Err(Error::BadArg);
     }
     let new_size = match variable_duration {
         None => frame_size,
         Some(duration) => {
-            let steps = duration as i32 - FrameDuration::Ms2_5 as i32;
+            let steps = duration as usize - FrameDuration::Ms2_5 as usize;
             match duration {
                 FrameDuration::Ms2_5
                 | FrameDuration::Ms5

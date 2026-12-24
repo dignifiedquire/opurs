@@ -20,7 +20,7 @@ use crate::{
     opus,
     opus::{
         downmix::{AnalysisInput, DownmixInput, MixedChannels},
-        encoder::frame_size_select,
+        encoder::{LoudInput, frame_size_select},
         multistream::{
             layout::{Layout, MappingFamily, VORBIS_MAPPINGS, frame_size, surround_layout},
             surround::{MAX_OVERLAP, surround_analysis},
@@ -718,7 +718,7 @@ impl Encoder {
             frame_size,
             output,
             DownmixInput::Int(pcm),
-            0,
+            LoudInput::Keep,
         )?;
         Ok(len as usize)
     }
@@ -735,7 +735,7 @@ impl Encoder {
             frame_size,
             output,
             DownmixInput::Float(pcm),
-            1,
+            LoudInput::Silence,
         )?;
         Ok(len as usize)
     }
@@ -753,7 +753,7 @@ impl Encoder {
             frame_size,
             output,
             DownmixInput::Int24(pcm),
-            0,
+            LoudInput::Keep,
         )?;
         Ok(len as usize)
     }
@@ -842,8 +842,7 @@ impl Encoder {
 
     /// Encodes one frame of every stream and returns the packet length.
     ///
-    /// `samples` is the input of the streams' tonality analysis, and `float_api` is 1 when
-    /// the caller passed floats.
+    /// `samples` is the input of the streams' tonality analysis.
     ///
     /// Upstream C: src/opus_multistream_encoder.c:opus_multistream_encode_native
     pub(crate) fn encode_native(
@@ -852,7 +851,7 @@ impl Encoder {
         analysis_frame_size: i32,
         data: &mut [u8],
         samples: DownmixInput<'_>,
-        float_api: i32,
+        loud_input: LoudInput,
     ) -> Result<i32, Error> {
         let streams = self.layout.streams() as i32;
         let coupled = self.layout.coupled_streams() as i32;
@@ -862,12 +861,16 @@ impl Encoder {
         let Some(first) = self.encoders.first() else {
             return Err(Error::BadArg);
         };
-        let fs = first.fs;
+        let fs = first.fs as i32;
         let vbr = i32::from(first.use_vbr);
         let celt_mode = first.celt_enc.mode;
 
-        let frame_size =
-            frame_size_select(application, analysis_frame_size, self.variable_duration, fs)?;
+        let frame_size = frame_size_select(
+            application,
+            analysis_frame_size as usize,
+            self.variable_duration,
+            first.fs,
+        )? as i32;
 
         // The smallest packet the encoder can produce, with an extra ToC byte per stream for
         // 100 ms.
@@ -904,14 +907,13 @@ impl Encoder {
         if vbr == 0 {
             match self.requested_bitrate {
                 Bitrate::Auto => {
-                    max_data_bytes =
-                        max_data_bytes.min((bitrate_to_bits(rate_sum, fs, frame_size) + 4) / 8);
+                    let bits = bitrate_to_bits(rate_sum as u32, fs as u32, frame_size as usize);
+                    max_data_bytes = max_data_bytes.min((bits + 4) as i32 / 8);
                 }
                 Bitrate::Max => {}
-                Bitrate::BitsPerSecond(bits) => {
-                    let bits = i32::try_from(bits.get()).unwrap_or(i32::MAX);
-                    max_data_bytes = max_data_bytes
-                        .min(smallest_packet.max((bitrate_to_bits(bits, fs, frame_size) + 4) / 8));
+                Bitrate::BitsPerSecond(rate) => {
+                    let bits = bitrate_to_bits(rate.get(), fs as u32, frame_size as usize);
+                    max_data_bytes = max_data_bytes.min(smallest_packet.max((bits + 4) as i32 / 8));
                 }
             }
         }
@@ -1005,29 +1007,27 @@ impl Encoder {
             if s != streams - 1 {
                 curr_max -= if curr_max > 253 { 2 } else { 1 };
             }
-            if vbr == 0
-                && s == streams - 1
-                && let Ok(bitrate) =
-                    Bitrate::try_from(bits_to_bitrate(curr_max * 8, fs, frame_size))
-            {
-                encoder.set_bitrate(bitrate);
+            let curr_max = curr_max.max(0) as usize;
+            if vbr == 0 && s == streams - 1 {
+                let rate = bits_to_bitrate(8 * curr_max as u32, fs as u32, frame_size as usize);
+                if let Ok(bitrate) = Bitrate::try_from(rate as i32) {
+                    encoder.set_bitrate(bitrate);
+                }
             }
             let len = encoder.encode_native(
                 &self.buf[..frame_size as usize * stream_channels],
-                frame_size,
-                &mut self.tmp_data,
-                curr_max,
+                &mut self.tmp_data[..curr_max],
                 &AnalysisInput {
                     samples,
                     channels: channels as usize,
                     mixed,
                 },
-                float_api,
+                loud_input,
             )?;
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
             let rp = &mut self.rp;
             rp.clear();
-            rp.push_framed(&self.tmp_data[..len as usize], Framing::Standard)
+            rp.push_framed(&self.tmp_data[..len], Framing::Standard)
                 .map_err(|_| Error::InternalError)?;
             let last = s == streams - 1;
             // Upstream does not check the result, since the budget above always leaves room.

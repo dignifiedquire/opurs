@@ -30,15 +30,16 @@ const DRED_BITS_TABLE: [f32; 16] = [
     73.2, 68.1, 62.5, 57.0, 51.5, 45.7, 39.9, 32.4, 26.4, 20.4, 16.3, 13.0, 9.3, 8.2, 7.2, 6.4,
 ];
 
+/// Returns the bits for `duration` in 10 ms frames, and how many chunks fit in `target_bits`.
+///
 /// Upstream C: src/opus_encoder.c:estimate_dred_bitrate
 fn estimate_dred_bitrate(
     q0: i32,
     dq: i32,
     qmax: i32,
-    duration: i32,
-    target_bits: i32,
-    target_chunks: &mut i32,
-) -> i32 {
+    duration: usize,
+    target_bits: u32,
+) -> (u32, usize) {
     use crate::dnn::dred::{
         config::{DRED_EXPERIMENTAL_BYTES, DRED_NUM_REDUNDANCY_FRAMES},
         quantizer::compute_quantizer,
@@ -48,23 +49,24 @@ fn estimate_dred_bitrate(
     let mut bits: f32 = 8.0 * (3 + DRED_EXPERIMENTAL_BYTES) as f32;
     // Approximation for the size of the IS.
     bits += 50.0 + DRED_BITS_TABLE[q0 as usize];
-    let dred_chunks = ((duration + 5) / 4).min(DRED_NUM_REDUNDANCY_FRAMES as i32 / 2);
-    *target_chunks = 0;
+    let dred_chunks = ((duration + 5) / 4).min(DRED_NUM_REDUNDANCY_FRAMES / 2);
+    let mut target_chunks = 0;
     for i in 0..dred_chunks {
-        let q = compute_quantizer(q0, dq, qmax, i);
+        let q = compute_quantizer(q0, dq, qmax, i as i32);
         bits += DRED_BITS_TABLE[q as usize];
-        if (bits as i32) < target_bits {
-            *target_chunks = i + 1;
+        if (bits as u32) < target_bits {
+            target_chunks = i + 1;
         }
     }
-    (0.5 + bits).floor() as i32
+    ((0.5 + bits).floor() as u32, target_chunks)
 }
 
 impl Encoder {
     /// Upstream C: src/opus_encoder.c:compute_dred_bitrate
-    pub(crate) fn compute_dred_bitrate(&mut self, bitrate_bps: i32, frame_size: i32) -> i32 {
+    pub(crate) fn compute_dred_bitrate(&mut self, frame_size: usize) -> u32 {
         use crate::celt::math::ilog;
 
+        let bitrate_bps = self.bitrate_bps as i32;
         let bitrate_offset: i32;
         let mut dred_frac: f32;
 
@@ -92,23 +94,14 @@ impl Encoder {
             5
         };
         let qmax = 15;
-        let target_dred_bitrate = 0.max((dred_frac * (bitrate_bps - bitrate_offset) as f32) as i32);
-        let mut target_chunks: i32 = 0;
-        let max_dred_bits: i32;
-        if self.dred_duration > 0 {
+        // The cast saturates a negative rate to 0.
+        let target_dred_bitrate = (dred_frac * (bitrate_bps - bitrate_offset) as f32) as u32;
+        let (max_dred_bits, target_chunks) = if self.dred_duration > 0 {
             let target_bits = bitrate_to_bits(target_dred_bitrate, self.fs, frame_size);
-            max_dred_bits = estimate_dred_bitrate(
-                q0,
-                dq,
-                qmax,
-                self.dred_duration,
-                target_bits,
-                &mut target_chunks,
-            );
+            estimate_dred_bitrate(q0, dq, qmax, self.dred_duration, target_bits)
         } else {
-            max_dred_bits = 0;
-            target_chunks = 0;
-        }
+            (0, 0)
+        };
         let mut dred_bitrate =
             target_dred_bitrate.min(bits_to_bitrate(max_dred_bits, self.fs, frame_size));
         // If we can't afford enough bits, don't bother with DRED at all.

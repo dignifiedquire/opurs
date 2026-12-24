@@ -80,8 +80,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn bitrate(&self) -> u32 {
-        // Every bitrate setting gives a positive rate.
-        self.user_bitrate(self.prev_framesize, 1276) as u32
+        self.user_bitrate(self.prev_framesize, 1276)
     }
 
     /// Sets the complexity, trading CPU time for quality.
@@ -402,7 +401,7 @@ impl Encoder {
     #[must_use]
     pub fn sample_rate(&self) -> SampleRate {
         // `new` takes a `SampleRate`, so the fallback is never used.
-        SampleRate::try_from(self.fs).unwrap_or(SampleRate::Hz48000)
+        SampleRate::try_from(self.fs as i32).unwrap_or(SampleRate::Hz48000)
     }
 
     /// Returns the samples per channel the encoder delays its input by.
@@ -410,13 +409,13 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn lookahead(&self) -> usize {
-        let mut la = self.fs / 400;
+        let mut la = self.fs as usize / 400;
         if self.application != Application::RestrictedLowDelay
             && self.application != Application::RestrictedCelt
         {
             la += self.delay_compensation;
         }
-        la as usize
+        la
     }
 
     /// Returns the range coder state after the last packet.
@@ -460,9 +459,8 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
     pub fn set_dred_duration(&mut self, duration: DredDuration) {
-        let value = i32::from(duration.get());
-        self.dred_duration = value;
-        self.silk_mode.use_dred = value != 0;
+        self.dred_duration = usize::from(duration.get());
+        self.silk_mode.use_dred = self.dred_duration != 0;
     }
 
     /// Returns the DRED duration.
@@ -471,7 +469,7 @@ impl Encoder {
     #[cfg(feature = "dred")]
     #[must_use]
     pub fn dred_duration(&self) -> DredDuration {
-        DredDuration::saturating_from(self.dred_duration)
+        DredDuration::saturating_from(self.dred_duration as i32)
     }
 
     /// Loads the built-in DRED model, replacing any loaded from a blob.

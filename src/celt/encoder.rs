@@ -1415,7 +1415,8 @@ impl Encoder {
             };
 
             // QEXT gets no bits for the first 80 kb/s per channel, then 80% of the excess.
-            let offset = bitrate_to_bits(channels * 80000, mode.fs, frame_size) / 8;
+            let rate = channels as u32 * 80000;
+            let offset = bitrate_to_bits(rate, mode.fs as u32, frame_size as usize) as i32 / 8;
             qext_bytes =
                 (nb_compressed_bytes - 1275).max(0.max((nb_compressed_bytes - offset) * 4 / 5));
             if qext_bytes > 20 {
