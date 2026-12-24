@@ -291,7 +291,7 @@ impl DredEncoder {
         // Encode qmax
         debug_assert!(qmax >= q0);
         if q0 < 14 && dq > 0 {
-            // A `dq` of 0 already keeps every latent at `q0`.
+            // A caller that wants the same quantizer for every latent sets `dq` to 0 instead.
             debug_assert!(qmax > q0);
             let nvals = (15 - (q0 + 1)) as u32;
             if qmax >= 15 {
