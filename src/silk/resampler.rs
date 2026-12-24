@@ -337,7 +337,7 @@ struct ResamplerParams {
     pub inv_ratio_q16: i32,
     pub fs_in_khz: usize,
     pub fs_out_khz: usize,
-    /// In samples at the input rate. It makes the total delay of all modes equal.
+    /// In samples at the input rate. It makes the total delay of all modes almost equal.
     pub input_delay: usize,
 }
 
