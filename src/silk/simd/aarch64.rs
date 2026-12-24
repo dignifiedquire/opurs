@@ -860,6 +860,8 @@ fn neon_noise_shape_quantizer_del_dec(
         }
     }
 
+    // With only two orders possible, the compiler spills fewer registers in the loop for 3 states.
+    assert!(predict_order == 10 || predict_order == 16);
     let a_q12_arch = reverse_prediction_coefs(&a_q12[..predict_order]);
 
     for (_i, &x_q10_i) in x_q10.iter().take(length).enumerate() {
