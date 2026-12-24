@@ -438,11 +438,13 @@ impl RangeCoder<'_> {
     /// Upstream C: celt/vq.c:ec_enc_refine
     #[cfg(feature = "qext")]
     fn encode_refinement(&mut self, refine: i32, up: i32, extra_bits: i32, large_logp: u32) {
-        let large = refine.abs() > up / 2;
+        // A second call of `abs` can become a branch on the sign, and the sign is random.
+        let magnitude = refine.abs();
+        let large = magnitude > up / 2;
         self.encode_bit_logp(i32::from(large), large_logp);
         if large {
             self.encode_bits(u32::from(refine < 0), 1);
-            self.encode_bits((refine.abs() - up / 2 - 1) as u32, extra_bits as u32 - 1);
+            self.encode_bits((magnitude - up / 2 - 1) as u32, extra_bits as u32 - 1);
         } else {
             self.encode_bits((refine + up / 2) as u32, extra_bits as u32);
         }
