@@ -44,12 +44,14 @@ impl RangeCoder<'_> {
             fl = fs;
             fs = laplace_freq1(fs, decay);
             i = 1;
+            // The probability falls with each step, until only `LAPLACE_MINP` is left.
             while fs > 0 && i < val {
                 fs = fs.wrapping_mul(2);
                 fl = fl.wrapping_add(fs.wrapping_add((2 * LAPLACE_MINP) as u32));
                 fs = fs.wrapping_mul(decay as u32) >> 15;
                 i += 1;
             }
+            // Each value from here on has the probability `LAPLACE_MINP`, as long as any is left.
             if fs == 0 {
                 let mut ndi_max: i32;
                 ndi_max = (32768_u32
@@ -107,6 +109,7 @@ impl RangeCoder<'_> {
                 fs = fs.wrapping_add(LAPLACE_MINP as u32);
                 val += 1;
             }
+            // Each value from here on has the probability `LAPLACE_MINP`.
             if fs <= LAPLACE_MINP as u32 {
                 let di: i32 = (fm.wrapping_sub(fl) >> (LAPLACE_LOG_MINP + 1)) as i32;
                 val += di;

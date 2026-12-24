@@ -1,134 +1,33 @@
 //! Combinatorial pulse coding (Pyramid Vector Quantization).
 //!
+//! The number of pulses of a vector is the sum of its absolute values. A vector with `n`
+//! dimensions and `k` pulses is coded as its index among all such vectors. Two functions count
+//! them:
+//!
+//! - `V(n, k)` is the number of vectors with `n` dimensions and `k` pulses.
+//! - `U(n, k)` is the number of those with a negative first element.
+//!
+//! The first element of the others is 0 or more, and `U(n, k + 1)` is their number, so
+//! `V(n, k) = U(n, k) + U(n, k + 1)`.
+//!
+//! `U` is symmetric. `U(0, 0)` is 1, `U(0, k)` is 0 for all other `k`, and the rest follows from
+//! `U(n, k) = U(n - 1, k) + U(n, k - 1) + U(n - 1, k - 1)`.
+//!
+//! The coding is equivalent to the one in Thomas R. Fischer, "A Pyramid Vector Quantizer", IEEE
+//! Transactions on Information Theory, volume IT-32, number 4, pages 568 to 583, July 1986. An
+//! early version with another order of the vectors is described at
+//! <https://people.xiph.org/~tterribe/notes/cwrs.html>.
+//!
 //! Upstream C: `celt/cwrs.c`
 
 use crate::celt::range_coder::RangeCoder;
 
-/*Although derived separately, the pulse vector coding scheme is equivalent to
- a Pyramid Vector Quantizer \cite{Fis86}.
-Some additional notes about an early version appear at
- https://people.xiph.org/~tterribe/notes/cwrs.html, but the codebook ordering
- and the definitions of some terms have evolved since that was written.
-
-The conversion from a pulse vector to an integer index (encoding) and back
- (decoding) is governed by two related functions, V(N,K) and U(N,K).
-
-V(N,K) = the number of combinations, with replacement, of N items, taken K
- at a time, when a sign bit is added to each item taken at least once (i.e.,
- the number of N-dimensional unit pulse vectors with K pulses).
-One way to compute this is via
-  V(N,K) = K>0 ? sum(k=1...K,2**k*choose(N,k)*choose(K-1,k-1)) : 1,
- where choose() is the binomial function.
-A table of values for N<10 and K<10 looks like:
-V[10][10] = {
-  {1,  0,   0,    0,    0,     0,     0,      0,      0,       0},
-  {1,  2,   2,    2,    2,     2,     2,      2,      2,       2},
-  {1,  4,   8,   12,   16,    20,    24,     28,     32,      36},
-  {1,  6,  18,   38,   66,   102,   146,    198,    258,     326},
-  {1,  8,  32,   88,  192,   360,   608,    952,   1408,    1992},
-  {1, 10,  50,  170,  450,  1002,  1970,   3530,   5890,    9290},
-  {1, 12,  72,  292,  912,  2364,  5336,  10836,  20256,   35436},
-  {1, 14,  98,  462, 1666,  4942, 12642,  28814,  59906,  115598},
-  {1, 16, 128,  688, 2816,  9424, 27008,  68464, 157184,  332688},
-  {1, 18, 162,  978, 4482, 16722, 53154, 148626, 374274,  864146}
-};
-
-U(N,K) = the number of such combinations wherein N-1 objects are taken at
- most K-1 at a time.
-This is given by
-  U(N,K) = sum(k=0...K-1,V(N-1,k))
-         = K>0 ? (V(N-1,K-1) + V(N,K-1))/2 : 0.
-The latter expression also makes clear that U(N,K) is half the number of such
- combinations wherein the first object is taken at least once.
-Although it may not be clear from either of these definitions, U(N,K) is the
- natural function to work with when enumerating the pulse vector codebooks,
- not V(N,K).
-U(N,K) is not well-defined for N=0, but with the extension
-  U(0,K) = K>0 ? 0 : 1,
- the function becomes symmetric: U(N,K) = U(K,N), with a similar table:
-U[10][10] = {
-  {1, 0,  0,   0,    0,    0,     0,     0,      0,      0},
-  {0, 1,  1,   1,    1,    1,     1,     1,      1,      1},
-  {0, 1,  3,   5,    7,    9,    11,    13,     15,     17},
-  {0, 1,  5,  13,   25,   41,    61,    85,    113,    145},
-  {0, 1,  7,  25,   63,  129,   231,   377,    575,    833},
-  {0, 1,  9,  41,  129,  321,   681,  1289,   2241,   3649},
-  {0, 1, 11,  61,  231,  681,  1683,  3653,   7183,  13073},
-  {0, 1, 13,  85,  377, 1289,  3653,  8989,  19825,  40081},
-  {0, 1, 15, 113,  575, 2241,  7183, 19825,  48639, 108545},
-  {0, 1, 17, 145,  833, 3649, 13073, 40081, 108545, 265729}
-};
-
-With this extension, V(N,K) may be written in terms of U(N,K):
-  V(N,K) = U(N,K) + U(N,K+1)
- for all N>=0, K>=0.
-Thus U(N,K+1) represents the number of combinations where the first element
- is positive or zero, and U(N,K) represents the number of combinations where
- it is negative.
-With a large enough table of U(N,K) values, we could write O(N) encoding
- and O(min(N*log(K),N+K)) decoding routines, but such a table would be
- prohibitively large for small embedded devices (K may be as large as 32767
- for small N, and N may be as large as 200).
-
-Both functions obey the same recurrence relation:
-  V(N,K) = V(N-1,K) + V(N,K-1) + V(N-1,K-1),
-  U(N,K) = U(N-1,K) + U(N,K-1) + U(N-1,K-1),
- for all N>0, K>0, with different initial conditions at N=0 or K=0.
-This allows us to construct a row of one of the tables above given the
- previous row or the next row.
-Thus we can derive O(NK) encoding and decoding routines with O(K) memory
- using only addition and subtraction.
-
-When encoding, we build up from the U(2,K) row and work our way forwards.
-When decoding, we need to start at the U(N,K) row and work our way backwards,
- which requires a means of computing U(N,K).
-U(N,K) may be computed from two previous values with the same N:
-  U(N,K) = ((2*N-1)*U(N,K-1) - U(N,K-2))/(K-1) + U(N,K-2)
- for all N>1, and since U(N,K) is symmetric, a similar relation holds for two
- previous values with the same K:
-  U(N,K>1) = ((2*K-1)*U(N-1,K) - U(N-2,K))/(N-1) + U(N-2,K)
- for all K>1.
-This allows us to construct an arbitrary row of the U(N,K) table by starting
- with the first two values, which are constants.
-This saves roughly 2/3 the work in our O(NK) decoding routine, but costs O(K)
- multiplications.
-Similar relations can be derived for V(N,K), but are not used here.
-
-For N>0 and K>0, U(N,K) and V(N,K) take on the form of an (N-1)-degree
- polynomial for fixed N.
-The first few are
-  U(1,K) = 1,
-  U(2,K) = 2*K-1,
-  U(3,K) = (2*K-2)*K+1,
-  U(4,K) = (((4*K-6)*K+8)*K-3)/3,
-  U(5,K) = ((((2*K-4)*K+10)*K-8)*K+3)/3,
- and
-  V(1,K) = 2,
-  V(2,K) = 4*K,
-  V(3,K) = 4*K*K+2,
-  V(4,K) = 8*(K*K+2)*K/3,
-  V(5,K) = ((4*K*K+20)*K*K+6)/3,
- for all K>0.
-This allows us to derive O(N) encoding and O(N*log(K)) decoding routines for
- small N (and indeed decoding is also O(N) for N<3).
-
-@ARTICLE{Fis86,
-  author="Thomas R. Fischer",
-  title="A Pyramid Vector Quantizer",
-  journal="IEEE Transactions on Information Theory",
-  volume="IT-32",
-  number=4,
-  pages="568--583",
-  month=Jul,
-  year=1986
-}*/
-
 /// The values `U(n, k)` for `n <= k`, at `[n][k]`.
 ///
-/// They suffice for the bands below 20 kHz. Some extra bands of the quality
-/// extension also need [`pvq_u_fallback`].
+/// The rows suffice for the bands below 20 kHz with up to 128 pulses, as long as `V(n, k)` fits in
+/// 32 bits. Some extra bands of the quality extension also need [`pvq_u_fallback`].
 const PVQ_U_DATA2: [&[u32]; 15] = [
-    /*N=0, K=0...176:*/
+    // n = 0, k = 0..=176
     &[
         1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -137,7 +36,7 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ],
-    /*N=1, K=0...176:*/
+    // n = 1, k = 0..=176
     &[
         0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -146,7 +45,7 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     ],
-    /*N=2, K=0...176:*/
+    // n = 2, k = 0..=176
     &[
         0, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45,
         47, 49, 51, 53, 55, 57, 59, 61, 63, 65, 67, 69, 71, 73, 75, 77, 79, 81, 83, 85, 87, 89, 91,
@@ -159,7 +58,7 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
         311, 313, 315, 317, 319, 321, 323, 325, 327, 329, 331, 333, 335, 337, 339, 341, 343, 345,
         347, 349, 351,
     ],
-    /*N=3, K=0...176:*/
+    // n = 3, k = 0..=176
     &[
         0, 1, 5, 13, 25, 41, 61, 85, 113, 145, 181, 221, 265, 313, 365, 421, 481, 545, 613, 685,
         761, 841, 925, 1013, 1105, 1201, 1301, 1405, 1513, 1625, 1741, 1861, 1985, 2113, 2245,
@@ -175,7 +74,7 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
         48985, 49613, 50245, 50881, 51521, 52165, 52813, 53465, 54121, 54781, 55445, 56113, 56785,
         57461, 58141, 58825, 59513, 60205, 60901, 61601,
     ],
-    /*N=4, K=0...176:*/
+    // n = 4, k = 0..=176
     &[
         0, 1, 7, 25, 63, 129, 231, 377, 575, 833, 1159, 1561, 2047, 2625, 3303, 4089, 4991, 6017,
         7175, 8473, 9919, 11521, 13287, 15225, 17343, 19649, 22151, 24857, 27775, 30913, 34279,
@@ -194,7 +93,7 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
         5209575, 5309433, 5410559, 5512961, 5616647, 5721625, 5827903, 5935489, 6044391, 6154617,
         6266175, 6379073, 6493319, 6608921, 6725887, 6844225, 6963943, 7085049, 7207551,
     ],
-    /*N=5, K=0..176:*/
+    // n = 5, k = 0..=176
     &[
         0, 1, 9, 41, 129, 321, 681, 1289, 2241, 3649, 5641, 8361, 11969, 16641, 22569, 29961,
         39041, 50049, 63241, 78889, 97281, 118721, 143529, 172041, 204609, 241601, 283401, 330409,
@@ -216,7 +115,7 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
         442453761, 453583369, 464921641, 476471169, 488234561, 500214441, 512413449, 524834241,
         537479489, 550351881, 563454121, 576788929, 590359041, 604167209, 618216201, 632508801,
     ],
-    /*N=6, K=0...96:*/
+    // n = 6, k = 0..=96
     &[
         0, 1, 11, 61, 231, 681, 1683, 3653, 7183, 13073, 22363, 36365, 56695, 85305, 124515,
         177045, 246047, 335137, 448427, 590557, 766727, 982729, 1244979, 1560549, 1937199, 2383409,
@@ -230,7 +129,7 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
         1219676595, 1292660325, 1369097135, 1449108145, 1532817275, 1620351277, 1711839767,
         1807415257, 1907213187, 2011371957, 2120032959,
     ],
-    /*N=7, K=0...54*/
+    // n = 7, k = 0..=54
     &[
         0, 1, 13, 85, 377, 1289, 3653, 8989, 19825, 40081, 75517, 134245, 227305, 369305, 579125,
         880685, 1303777, 1884961, 2668525, 3707509, 5064793, 6814249, 9041957, 11847485, 15345233,
@@ -239,41 +138,41 @@ const PVQ_U_DATA2: [&[u32]; 15] = [
         457713341, 527810725, 606639529, 695049433, 793950709, 904317037, 1027188385, 1163673953,
         1314955181, 1482288821, 1667010073, 1870535785, 2094367717,
     ],
-    /*N=8, K=0...37*/
+    // n = 8, k = 0..=37
     &[
         0, 1, 15, 113, 575, 2241, 7183, 19825, 48639, 108545, 224143, 433905, 795455, 1392065,
         2340495, 3800305, 5984767, 9173505, 13726991, 20103025, 28875327, 40754369, 56610575,
         77500017, 104692735, 139703809, 184327311, 240673265, 311207743, 398796225, 506750351,
         638878193, 799538175, 993696769, 1226990095, 1505789553, 1837271615, 2229491905,
     ],
-    /*N=9, K=0...28:*/
+    // n = 9, k = 0..=28
     &[
         0, 1, 17, 145, 833, 3649, 13073, 40081, 108545, 265729, 598417, 1256465, 2485825, 4673345,
         8405905, 14546705, 24331777, 39490049, 62390545, 96220561, 145198913, 214828609, 312193553,
         446304145, 628496897, 872893441, 1196924561, 1621925137, 2173806145,
     ],
-    /*N=10, K=0...24:*/
+    // n = 10, k = 0..=24
     &[
         0, 1, 19, 181, 1159, 5641, 22363, 75517, 224143, 598417, 1462563, 3317445, 7059735,
         14218905, 27298155, 50250765, 89129247, 152951073, 254831667, 413442773, 654862247,
         1014889769, 1541911931, 2300409629, 3375210671,
     ],
-    /*N=11, K=0...19:*/
+    // n = 11, k = 0..=19
     &[
         0, 1, 21, 221, 1561, 8361, 36365, 134245, 433905, 1256465, 3317445, 8097453, 18474633,
         39753273, 81270333, 158819253, 298199265, 540279585, 948062325, 1616336765,
     ],
-    /*N=12, K=0...18:*/
+    // n = 12, k = 0..=18
     &[
         0, 1, 23, 265, 2047, 11969, 56695, 227305, 795455, 2485825, 7059735, 18474633, 45046719,
         103274625, 224298231, 464387817, 921406335, 1759885185, 3248227095,
     ],
-    /*N=13, K=0...16:*/
+    // n = 13, k = 0..=16
     &[
         0, 1, 25, 313, 2625, 16641, 85305, 369305, 1392065, 4673345, 14218905, 39753273, 103274625,
         251595969, 579168825, 1267854873, 2653649025,
     ],
-    /*N=14, K=0...14:*/
+    // n = 14, k = 0..=14
     &[
         0, 1, 27, 365, 3303, 22569, 124515, 579125, 2340495, 8405905, 27298155, 81270333,
         224298231, 579168825, 1409933619,
@@ -303,11 +202,11 @@ const fn compute_pvq_u_columns() -> [[u32; 16]; 177] {
     columns
 }
 
+/// Returns `U(n, k)`.
+///
 /// Upstream C: celt/cwrs.c:CELT_PVQ_U (macro table lookup)
 #[inline(always)]
 fn pvq_u(n: usize, k: usize) -> u32 {
-    // N = MIN(n, k)
-    // K = MAX(n, k)
     let (n, k) = if n < k { (n, k) } else { (k, n) };
     load_pvq_u(n, k)
 }
@@ -398,6 +297,9 @@ pub fn pvq_v(n: usize, k: usize) -> u32 {
 
 /// Returns the index of `y` among the vectors with as many dimensions and pulses.
 ///
+/// The first element that differs decides the order of two vectors. Values from 0 on come before
+/// negative ones, and among values of the same sign, larger absolute values come first.
+///
 /// Upstream C: celt/cwrs.c:icwrs
 #[must_use]
 pub fn icwrs(y: &[i32]) -> u32 {
@@ -455,7 +357,7 @@ fn decode_dimension(
     let k0 = *k;
     let q = u(k0 + 1);
     if k0 < n {
-        /*Are there any pulses in this dimension at all?*/
+        // An element of 0 is likely with fewer pulses than dimensions.
         let p = u(k0);
         if p <= *i && *i < q {
             *i -= p;
@@ -463,10 +365,10 @@ fn decode_dimension(
             return;
         }
     }
-    /*Are the pulses in this dimension negative?*/
+    // The first `q` vectors have an element of 0 or more here.
     let s = -i32::from(*i >= q);
     *i = i.wrapping_sub(q & s as u32);
-    /*Count how many pulses were placed in this dimension.*/
+    // The largest `k` with `U(n, k) <= i` is the number of pulses left for the dimensions below.
     if k0 < n {
         *k = k0.wrapping_sub(1);
     } else {
@@ -522,7 +424,7 @@ pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     } else {
         (k, i, yy) = decode_past_table(n, k, i, y);
     }
-    /*_n==2*/
+    // `p` is `U(2, k + 1)`.
     let p = (2 * k + 1) as u32;
     let s = -i32::from(i >= p);
     i = i.wrapping_sub(p & s as u32);
@@ -534,7 +436,7 @@ pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> f32 {
     let val = ((k0 - k + s) ^ s) as i16;
     last[0] = i32::from(val);
     yy += f32::from(val) * f32::from(val);
-    /*_n==1*/
+    // The last element takes all pulses left, and `i` is its sign.
     let s = -(i as i32);
     let val = ((k + s) ^ s) as i16;
     last[1] = i32::from(val);
