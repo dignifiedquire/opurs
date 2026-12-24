@@ -799,7 +799,7 @@ fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
     packet[0] = 31 << 3;
     let len = pad_with_extensions(&mut packet, 1, 1100, Fill::Extensions, &[extension])
         .expect("valid carrier");
-    packet.truncate(len as usize);
+    packet.truncate(len);
 
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {

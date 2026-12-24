@@ -241,8 +241,8 @@ fn multistream_packet() -> impl Strategy<Value = (Vec<u8>, usize)> {
 }
 
 fn extensions() -> impl Strategy<Value = Vec<ExtensionData>> {
-    let id = prop_oneof![8 => 3i32..=127, 1 => -1i32..=2, 1 => 128i32..=200];
-    let frame = prop_oneof![8 => 0i32..=5, 1 => -1i32..=49];
+    let id = prop_oneof![8 => 3u8..=127, 1 => 0u8..=2, 1 => 128u8..=200];
+    let frame = prop_oneof![8 => 0usize..=5, 1 => 0usize..=49];
     let data = prop_oneof![4 => vec(any::<u8>(), 0..=4), 1 => vec(any::<u8>(), 0..=300)];
     vec(
         (id, frame, data).prop_map(|(id, frame, data)| ExtensionData { id, frame, data }),

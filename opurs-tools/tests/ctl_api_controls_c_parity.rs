@@ -123,7 +123,7 @@ const SAMPLE_RATE_96K: i32 = 96_000;
 #[cfg(feature = "qext")]
 const FRAME_SIZE_20MS_96K: i32 = 1920;
 #[cfg(feature = "qext")]
-const QEXT_EXTENSION_ID: i32 = 124;
+const QEXT_EXTENSION_ID: u8 = 124;
 
 #[cfg(feature = "qext")]
 fn stereo_pcm(seed: u32) -> Vec<i16> {
@@ -150,56 +150,25 @@ fn quad_pcm(seed: u32) -> Vec<i16> {
 }
 
 #[cfg(feature = "qext")]
-fn parse_padding_extensions(packet: &[u8]) -> Vec<i32> {
-    let mut toc = 0u8;
-    let mut sizes = [0i16; 48];
-    let mut packet_offset = 0i32;
-    let mut padding_len = 0i32;
+fn parse_padding_extensions(packet: &[u8]) -> Vec<u8> {
+    let layout = parse_frames(packet, Framing::Standard).expect("parse opus packet");
+    let padding = &packet[layout.padding()];
+    assert!(!padding.is_empty(), "packet has no padding/extensions");
 
-    let nb_frames = parse_frames(
-        packet,
-        Framing::Standard,
-        Some(&mut toc),
-        None,
-        &mut sizes,
-        None,
-        Some(&mut packet_offset),
-        Some(&mut padding_len),
-    )
-    .expect("parse opus packet");
-    assert!(padding_len > 0, "packet has no padding/extensions");
-
-    let padding_start = (packet_offset - padding_len) as usize;
-    let padding_end = packet_offset as usize;
-    let exts = parse_extensions(&packet[padding_start..padding_end], 64, nb_frames)
-        .expect("failed to parse packet extensions");
+    let exts =
+        parse_extensions(padding, 64, layout.count()).expect("failed to parse packet extensions");
 
     exts.into_iter().map(|e| e.id).collect()
 }
 
 #[cfg(feature = "qext")]
 fn first_qext_payload(packet: &[u8]) -> Option<Vec<u8>> {
-    let mut toc = 0u8;
-    let mut sizes = [0i16; 48];
-    let mut packet_offset = 0i32;
-    let mut padding_len = 0i32;
-    let nb_frames = parse_frames(
-        packet,
-        Framing::Standard,
-        Some(&mut toc),
-        None,
-        &mut sizes,
-        None,
-        Some(&mut packet_offset),
-        Some(&mut padding_len),
-    )
-    .ok()?;
-    if padding_len <= 0 {
+    let layout = parse_frames(packet, Framing::Standard).ok()?;
+    let padding = &packet[layout.padding()];
+    if padding.is_empty() {
         return None;
     }
-    let padding_start = (packet_offset - padding_len) as usize;
-    let padding_end = packet_offset as usize;
-    let exts = parse_extensions(&packet[padding_start..padding_end], 64, nb_frames).ok()?;
+    let exts = parse_extensions(padding, 64, layout.count()).ok()?;
     exts.into_iter()
         .find(|e| e.id == QEXT_EXTENSION_ID && e.frame == 0)
         .map(|e| e.data)
@@ -207,27 +176,11 @@ fn first_qext_payload(packet: &[u8]) -> Option<Vec<u8>> {
 
 #[cfg(feature = "qext")]
 fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
-    let mut toc = 0u8;
-    let mut sizes = [0i16; 48];
-    let mut packet_offset = 0i32;
-    let mut padding_len = 0i32;
-    let nb_frames = parse_frames(
-        packet,
-        Framing::Standard,
-        Some(&mut toc),
-        None,
-        &mut sizes,
-        None,
-        Some(&mut packet_offset),
-        Some(&mut padding_len),
-    )
-    .ok()?;
-    if padding_len <= 0 {
+    let layout = parse_frames(packet, Framing::Standard).ok()?;
+    let padding = &packet[layout.padding()];
+    if padding.is_empty() {
         return None;
     }
-    let padding_start = (packet_offset - padding_len) as usize;
-    let padding_end = packet_offset as usize;
-    let padding = &packet[padding_start..padding_end];
     let mut exts = [COpusExtensionData::default(); 64];
     let mut nb_exts = exts.len() as i32;
     // SAFETY: `padding` is readable for its whole length, and C writes at most `nb_exts` entries,
@@ -238,14 +191,18 @@ fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
             padding.len() as i32,
             exts.as_mut_ptr(),
             &raw mut nb_exts,
-            nb_frames,
+            layout.count() as i32,
         )
     };
     if ret != 0 || nb_exts < 0 {
         return None;
     }
     for ext in exts.iter().take(nb_exts as usize) {
-        if ext.id == QEXT_EXTENSION_ID && ext.frame == 0 && !ext.data.is_null() && ext.len >= 0 {
+        if ext.id == i32::from(QEXT_EXTENSION_ID)
+            && ext.frame == 0
+            && !ext.data.is_null()
+            && ext.len >= 0
+        {
             // SAFETY: C set `ext.data` to `ext.len` bytes inside `padding`, which is still
             // borrowed, and the checks above exclude a null pointer and a negative length.
             let bytes = unsafe { slice::from_raw_parts(ext.data, ext.len as usize) }.to_vec();
@@ -576,32 +533,13 @@ fn decode_projection_c(
 }
 
 #[cfg(feature = "qext")]
-fn packet_padding_bounds(packet: &[u8]) -> Option<(usize, usize, i32)> {
-    let mut toc = 0u8;
-    let mut sizes = [0i16; 48];
-    let mut packet_offset = 0i32;
-    let mut padding_len = 0i32;
-    let nb_frames = parse_frames(
-        packet,
-        Framing::Standard,
-        Some(&mut toc),
-        None,
-        &mut sizes,
-        None,
-        Some(&mut packet_offset),
-        Some(&mut padding_len),
-    )
-    .ok()?;
-    if padding_len <= 0 {
+fn packet_padding_bounds(packet: &[u8]) -> Option<(usize, usize, usize)> {
+    let layout = parse_frames(packet, Framing::Standard).ok()?;
+    let padding = layout.padding();
+    if padding.is_empty() {
         return None;
     }
-
-    let start = (packet_offset - padding_len) as usize;
-    let end = packet_offset as usize;
-    if end <= start || end > packet.len() {
-        return None;
-    }
-    Some((start, end, nb_frames))
+    Some((padding.start, padding.end, layout.count()))
 }
 
 #[cfg(feature = "qext")]
@@ -659,31 +597,10 @@ fn mutate_extension_packet(packet: &[u8]) -> Option<Vec<u8>> {
 
 #[cfg(feature = "qext")]
 fn locate_last_stream(packet: &[u8], nb_streams: i32) -> Option<(usize, usize)> {
-    let mut offset = 0usize;
-    let mut remaining = packet.len() as i32;
+    let mut offset = 0;
     for _ in 0..nb_streams - 1 {
-        if remaining <= 0 {
-            return None;
-        }
-        let mut toc = 0u8;
-        let mut sizes = [0i16; 48];
-        let mut packet_offset = 0i32;
-        parse_frames(
-            &packet[offset..offset + remaining as usize],
-            Framing::SelfDelimited,
-            Some(&mut toc),
-            None,
-            &mut sizes,
-            None,
-            Some(&mut packet_offset),
-            None,
-        )
-        .ok()?;
-        if packet_offset <= 0 || packet_offset > remaining {
-            return None;
-        }
-        offset += packet_offset as usize;
-        remaining -= packet_offset;
+        let layout = parse_frames(&packet[offset..], Framing::SelfDelimited).ok()?;
+        offset += layout.packet_len();
     }
     Some((offset, packet.len()))
 }

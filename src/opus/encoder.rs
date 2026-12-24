@@ -560,7 +560,7 @@ impl Encoder {
         } else if tocmode == Mode::Hybrid && bw as i32 <= Bandwidth::Superwideband as i32 {
             bw = Bandwidth::Superwideband;
         }
-        data[0] = Toc::new(tocmode, frame_rate, bw, self.stream_channels).0;
+        data[0] = Toc::new(tocmode, frame_rate as u32, bw, self.stream_channels).0;
         data[0] = (i32::from(data[0]) | packet_code) as u8;
         let mut ret = if packet_code <= 1 { 1 } else { 2 };
         let max_data_bytes = if max_data_bytes > ret {
@@ -575,8 +575,8 @@ impl Encoder {
             self.pad_rp
                 .pad_packet(
                     &mut data[..max_data_bytes as usize],
-                    ret,
-                    max_data_bytes,
+                    ret as usize,
+                    max_data_bytes as usize,
                     Fill::Length,
                     NO_EXTENSIONS,
                 )
@@ -1201,8 +1201,7 @@ impl Encoder {
             self.tmp_data = scratch;
             frames?;
             let ret = self.rp.emit_framed(
-                0,
-                nb_frames,
+                0..nb_frames as usize,
                 &mut data[..repacketize_len as usize],
                 Framing::Standard,
                 if !self.use_vbr && dtx_count != nb_frames {
@@ -1212,7 +1211,7 @@ impl Encoder {
                 },
             );
             self.silk_mode.to_mono = bak_to_mono;
-            ret.map_err(|_| Error::InternalError)
+            ret.map(|len| len as i32).map_err(|_| Error::InternalError)
         } else {
             self.encode_frame_native(
                 pcm,
@@ -1637,7 +1636,7 @@ impl Encoder {
                 self.range_final = 0;
                 data[0] = Toc::new(
                     self.mode,
-                    self.fs / frame_size,
+                    (self.fs / frame_size) as u32,
                     curr_bandwidth,
                     self.stream_channels,
                 )
@@ -1963,7 +1962,7 @@ impl Encoder {
         }
         data[0] |= Toc::new(
             self.mode,
-            self.fs / frame_size,
+            (self.fs / frame_size) as u32,
             curr_bandwidth,
             self.stream_channels,
         )
@@ -1988,7 +1987,7 @@ impl Encoder {
                 self.range_final = 0;
                 data[0] = Toc::new(
                     self.mode,
-                    self.fs / frame_size,
+                    (self.fs / frame_size) as u32,
                     curr_bandwidth,
                     self.stream_channels,
                 )
@@ -2081,12 +2080,13 @@ impl Encoder {
                             .pad_rp
                             .pad_packet(
                                 data,
-                                ret,
-                                orig_max_data_bytes,
+                                ret as usize,
+                                orig_max_data_bytes as usize,
                                 fill,
                                 slice::from_ref(&extension),
                             )
-                            .map_err(|_| Error::InternalError)?;
+                            .map_err(|_| Error::InternalError)?
+                            as i32;
                         apply_padding = false;
                     }
                 }
@@ -2096,8 +2096,8 @@ impl Encoder {
             self.pad_rp
                 .pad_packet(
                     &mut data[..orig_max_data_bytes as usize],
-                    ret,
-                    orig_max_data_bytes,
+                    ret as usize,
+                    orig_max_data_bytes as usize,
                     Fill::Length,
                     NO_EXTENSIONS,
                 )

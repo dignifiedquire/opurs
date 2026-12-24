@@ -10,7 +10,7 @@ use opurs::{
 };
 
 const MAX_FRAMES: usize = 48;
-const MAX_EXTENSIONS: i32 = 256;
+const MAX_EXTENSIONS: usize = 256;
 const MAX_DECODE_FRAME_SIZE: i32 = 1920;
 
 #[test]
@@ -21,23 +21,14 @@ fn extensions_fuzzer_crash_i_zict_ea_does_not_panic() {
     let data = [137u8, 146, 2, 180, 64];
 
     let run = panic::catch_unwind(|| {
-        let nb_frames = i32::from(data[0] % MAX_FRAMES as u8 + 1);
+        let nb_frames = usize::from(data[0]) % MAX_FRAMES + 1;
         let payload = &data[1..];
 
         let _ = count_extensions(payload, nb_frames);
 
-        let mut per_frame = [0i32; MAX_FRAMES];
-        if let Ok(total) =
-            count_extensions_per_frame(payload, &mut per_frame[..nb_frames as usize], nb_frames)
-        {
-            let max_ext = total.clamp(0, MAX_EXTENSIONS);
-            let _ = parse_extensions_by_frame(
-                payload,
-                max_ext,
-                &per_frame[..nb_frames as usize],
-                nb_frames,
-            );
-        }
+        let mut per_frame = vec![0; nb_frames];
+        let total = count_extensions_per_frame(payload, &mut per_frame);
+        let _ = parse_extensions_by_frame(payload, total.min(MAX_EXTENSIONS), &per_frame);
 
         if let Ok(exts) = parse_extensions(payload, MAX_EXTENSIONS, nb_frames) {
             let mut out = vec![0u8; payload.len().saturating_add(64)];

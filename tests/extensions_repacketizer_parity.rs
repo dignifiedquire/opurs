@@ -48,12 +48,12 @@ fn extension_repeat_roundtrip_count_parse_matches() {
         "expected repeat-extension marker in generated payload"
     );
 
-    let total = count_extensions(payload, 3).expect("count");
-    assert_eq!(total, exts.len() as i32);
+    let total = count_extensions(payload, 3);
+    assert_eq!(total, exts.len());
 
-    let mut per_frame = [0i32; 3];
-    let total_ext = count_extensions_per_frame(payload, &mut per_frame, 3).expect("count_ext");
-    assert_eq!(total_ext, exts.len() as i32);
+    let mut per_frame = [0; 3];
+    let total_ext = count_extensions_per_frame(payload, &mut per_frame);
+    assert_eq!(total_ext, exts.len());
     assert_eq!(per_frame, [1, 1, 1]);
 
     let parsed = parse_extensions(payload, 16, 3).expect("parse");
@@ -74,7 +74,7 @@ fn extension_repeat_roundtrip_count_parse_matches() {
             .any(|e| e.frame == 2 && e.id == 3 && e.data == vec![0x12])
     );
 
-    let parsed_ext = parse_extensions_by_frame(payload, 16, &per_frame, 3).expect("parse_ext");
+    let parsed_ext = parse_extensions_by_frame(payload, 16, &per_frame).expect("parse_ext");
     assert_eq!(parsed_ext.len(), exts.len());
     assert!(
         parsed_ext
@@ -100,10 +100,10 @@ fn repacketizer_preserves_extensions_across_concatenation() {
 
     let mut p0_ext = vec![0u8; p0.len() + 64];
     p0_ext[..p0.len()].copy_from_slice(&p0);
-    let p0_ext_cap = p0_ext.len() as i32;
+    let p0_ext_cap = p0_ext.len();
     let p0_len = pad_with_extensions(
         &mut p0_ext,
-        p0.len() as i32,
+        p0.len(),
         p0_ext_cap,
         Fill::Extensions,
         &[ExtensionData {
@@ -117,10 +117,10 @@ fn repacketizer_preserves_extensions_across_concatenation() {
 
     let mut p1_ext = vec![0u8; p1.len() + 64];
     p1_ext[..p1.len()].copy_from_slice(&p1);
-    let p1_ext_cap = p1_ext.len() as i32;
+    let p1_ext_cap = p1_ext.len();
     let p1_len = pad_with_extensions(
         &mut p1_ext,
-        p1.len() as i32,
+        p1.len(),
         p1_ext_cap,
         Fill::Extensions,
         &[ExtensionData {
@@ -133,37 +133,21 @@ fn repacketizer_preserves_extensions_across_concatenation() {
     assert!(p1_len > 0);
 
     let mut rp = Repacketizer::new();
-    rp.push(&p0_ext[..p0_len as usize]).unwrap();
-    rp.push(&p1_ext[..p1_len as usize]).unwrap();
+    rp.push(&p0_ext[..p0_len]).unwrap();
+    rp.push(&p1_ext[..p1_len]).unwrap();
 
-    let mut out = vec![0u8; (p0_len + p1_len + 128) as usize];
+    let mut out = vec![0u8; p0_len + p1_len + 128];
     let out_len = rp.emit(0..rp.frame_count(), &mut out).unwrap();
     assert!(out_len > 0);
 
-    let mut toc = 0u8;
-    let mut sizes = [0i16; 48];
-    let mut packet_offset = 0i32;
-    let mut padding_len = 0i32;
-    let nb_frames = parse_frames(
-        &out[..out_len],
-        Framing::Standard,
-        Some(&mut toc),
-        None,
-        &mut sizes,
-        None,
-        Some(&mut packet_offset),
-        Some(&mut padding_len),
-    )
-    .expect("parse packet");
-    assert!(nb_frames > 0);
+    let layout = parse_frames(&out[..out_len], Framing::Standard).expect("parse packet");
+    let padding = &out[layout.padding()];
     assert!(
-        padding_len > 0,
+        !padding.is_empty(),
         "expected padding/extensions in repacketized output"
     );
 
-    let start = (packet_offset - padding_len) as usize;
-    let end = packet_offset as usize;
-    let exts = parse_extensions(&out[start..end], 32, nb_frames).expect("parse output extensions");
+    let exts = parse_extensions(padding, 32, layout.count()).expect("parse output extensions");
 
     assert!(
         exts.iter()

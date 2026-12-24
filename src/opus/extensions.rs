@@ -15,12 +15,12 @@ use crate::{
 /// Extension ID 2: "Repeat These Extensions" indicator.
 ///
 /// Upstream C: src/extensions.c:opus_extension_iterator_next
-const EXTENSION_ID_REPEAT: i32 = 2;
+const EXTENSION_ID_REPEAT: u8 = 2;
 
 /// Minimum valid user extension ID.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
-const EXTENSION_ID_MIN: i32 = 3;
+const EXTENSION_ID_MIN: u8 = 3;
 
 /// Extension data associated with a specific frame in an Opus packet.
 ///
@@ -29,9 +29,19 @@ const EXTENSION_ID_MIN: i32 = 3;
 /// Upstream C: src/opus_private.h:opus_extension_data
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtensionData<D = Vec<u8>> {
-    pub id: i32,
-    pub frame: i32,
+    pub id: u8,
+    pub frame: usize,
     pub data: D,
+}
+
+impl From<ExtensionData<&[u8]>> for ExtensionData {
+    fn from(ext: ExtensionData<&[u8]>) -> Self {
+        Self {
+            id: ext.id,
+            frame: ext.frame,
+            data: ext.data.to_vec(),
+        }
+    }
 }
 
 /// Count the number of extensions (excluding real padding, separators, and
@@ -41,16 +51,18 @@ pub struct ExtensionData<D = Vec<u8>> {
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count
 #[cfg(feature = "internals")]
-pub fn count_extensions(data: &[u8], nb_frames: i32) -> Result<i32, Error> {
+#[must_use]
+pub fn count_extensions(data: &[u8], nb_frames: usize) -> usize {
     let mut iter = ExtensionIterator::new(data, nb_frames);
     let mut count = 0;
     while let Ok(Some(_)) = iter.next() {
         count += 1;
     }
-    Ok(count)
+    count
 }
 
-/// Count the number of extensions for each frame.
+/// Counts the extensions of each frame into `nb_frame_exts`, with an entry per frame, and returns
+/// their sum.
 ///
 /// Counts exclude real padding, frame separators, and repeat indicators, but
 /// include repeated extension payloads. The count ends at the first malformed
@@ -58,25 +70,16 @@ pub fn count_extensions(data: &[u8], nb_frames: i32) -> Result<i32, Error> {
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count_ext
 #[cfg(feature = "internals")]
-pub fn count_extensions_per_frame(
-    data: &[u8],
-    nb_frame_exts: &mut [i32],
-    nb_frames: i32,
-) -> Result<i32, Error> {
-    if nb_frames < 0 || nb_frames as usize > nb_frame_exts.len() {
-        return Err(Error::BadArg);
-    }
-    for item in nb_frame_exts.iter_mut().take(nb_frames as usize) {
-        *item = 0;
-    }
+pub fn count_extensions_per_frame(data: &[u8], nb_frame_exts: &mut [usize]) -> usize {
+    nb_frame_exts.fill(0);
 
-    let mut iter = ExtensionIterator::new(data, nb_frames);
+    let mut iter = ExtensionIterator::new(data, nb_frame_exts.len());
     let mut count = 0;
     while let Ok(Some(ext)) = iter.next() {
-        nb_frame_exts[ext.frame as usize] += 1;
+        nb_frame_exts[ext.frame] += 1;
         count += 1;
     }
-    Ok(count)
+    count
 }
 
 /// Parse extensions from Opus padding data in bitstream order.
@@ -88,22 +91,16 @@ pub fn count_extensions_per_frame(
 #[cfg(feature = "internals")]
 pub fn parse_extensions(
     data: &[u8],
-    max_extensions: i32,
-    nb_frames: i32,
+    max_extensions: usize,
+    nb_frames: usize,
 ) -> Result<Vec<ExtensionData>, Error> {
     let mut iter = ExtensionIterator::new(data, nb_frames);
     let mut extensions = Vec::new();
     while let Some(ext) = iter.next()? {
-        if extensions.len() as i32 == max_extensions {
+        if extensions.len() == max_extensions {
             return Err(Error::BufferTooSmall);
         }
-        let start = ext.data_offset;
-        let end = start + ext.len;
-        extensions.push(ExtensionData {
-            id: ext.id,
-            frame: ext.frame,
-            data: data[start..end].to_vec(),
-        });
+        extensions.push(ext.into());
     }
     Ok(extensions)
 }
@@ -118,21 +115,20 @@ pub fn parse_extensions(
 #[cfg(feature = "internals")]
 pub fn parse_extensions_by_frame(
     data: &[u8],
-    max_extensions: i32,
-    nb_frame_exts: &[i32],
-    nb_frames: i32,
+    max_extensions: usize,
+    nb_frame_exts: &[usize],
 ) -> Result<Vec<ExtensionData>, Error> {
-    if !(0..=MAX_FRAMES as i32).contains(&nb_frames) || nb_frame_exts.len() < nb_frames as usize {
+    let nb_frames = nb_frame_exts.len();
+    if nb_frames > MAX_FRAMES {
         return Err(Error::BadArg);
     }
 
-    let mut frame_offsets = [0i32; MAX_FRAMES + 1];
-    let mut running = 0i32;
-    for frame in 0..nb_frames as usize {
-        frame_offsets[frame] = running;
-        running += nb_frame_exts[frame];
+    let mut frame_offsets = [0; MAX_FRAMES];
+    let mut running = 0;
+    for (offset, nb_exts) in frame_offsets.iter_mut().zip(nb_frame_exts) {
+        *offset = running;
+        running += nb_exts;
     }
-    frame_offsets[nb_frames as usize] = running;
 
     let mut out = vec![
         ExtensionData {
@@ -140,27 +136,21 @@ pub fn parse_extensions_by_frame(
             frame: 0,
             data: Vec::new(),
         };
-        max_extensions.max(0) as usize
+        max_extensions
     ];
 
     let mut iter = ExtensionIterator::new(data, nb_frames);
-    let mut count = 0i32;
+    let mut count = 0;
     while let Some(ext) = iter.next()? {
-        let idx = frame_offsets[ext.frame as usize];
+        let idx = frame_offsets[ext.frame];
         if idx >= max_extensions {
             return Err(Error::BufferTooSmall);
         }
-        frame_offsets[ext.frame as usize] += 1;
-        let start = ext.data_offset;
-        let end = start + ext.len;
-        out[idx as usize] = ExtensionData {
-            id: ext.id,
-            frame: ext.frame,
-            data: data[start..end].to_vec(),
-        };
+        frame_offsets[ext.frame] += 1;
+        out[idx] = ext.into();
         count += 1;
     }
-    out.truncate(count as usize);
+    out.truncate(count);
     Ok(out)
 }
 
@@ -173,7 +163,7 @@ pub fn parse_extensions_by_frame(
 pub fn generate_extensions(
     output: &mut [u8],
     extensions: &[ExtensionData],
-    nb_frames: i32,
+    nb_frames: usize,
     fill: Fill,
 ) -> Result<usize, Error> {
     let len = output.len();
@@ -277,13 +267,12 @@ impl<'a> ExtensionWriter<'a> {
         length: PayloadLength,
     ) -> Result<(), Error> {
         debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
-        let header = ((ext.id << 1)
-            + if ext.id < 32 {
-                ext.data.as_ref().len() as i32
-            } else {
-                i32::from(length == PayloadLength::Coded)
-            }) as u8;
-        self.put(header)?;
+        let l = if ext.id < 32 {
+            !ext.data.as_ref().is_empty()
+        } else {
+            length == PayloadLength::Coded
+        };
+        self.put((ext.id << 1) | u8::from(l))?;
         self.put_payload(ext, length)
     }
 }
@@ -295,54 +284,52 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
     out: Option<&mut [u8]>,
     len: usize,
     extensions: &[ExtensionData<D>],
-    nb_frames: i32,
+    nb_frames: usize,
     fill: Fill,
 ) -> Result<usize, Error> {
-    if !(0..=MAX_FRAMES as i32).contains(&nb_frames) {
+    if nb_frames > MAX_FRAMES {
         return Err(Error::BadArg);
     }
 
     let nb_extensions = extensions.len();
     let mut writer = ExtensionWriter::new(out, len);
 
-    let mut frame_min_idx = [0i32; MAX_FRAMES];
-    let mut frame_max_idx = [0i32; MAX_FRAMES];
-    let mut frame_repeat_idx = [0i32; MAX_FRAMES];
+    let mut frame_min_idx = [0; MAX_FRAMES];
+    let mut frame_max_idx = [0; MAX_FRAMES];
+    let mut frame_repeat_idx = [0; MAX_FRAMES];
 
-    for item in frame_min_idx.iter_mut().take(nb_frames as usize) {
-        *item = nb_extensions as i32;
-    }
+    frame_min_idx[..nb_frames].fill(nb_extensions);
     for (idx, ext) in extensions.iter().enumerate() {
         let frame = ext.frame;
-        if !(0..nb_frames).contains(&frame) {
+        if frame >= nb_frames {
             return Err(Error::BadArg);
         }
         if !(EXTENSION_ID_MIN..=127).contains(&ext.id) {
             return Err(Error::BadArg);
         }
-        frame_min_idx[frame as usize] = frame_min_idx[frame as usize].min(idx as i32);
-        frame_max_idx[frame as usize] = frame_max_idx[frame as usize].max(idx as i32 + 1);
+        frame_min_idx[frame] = frame_min_idx[frame].min(idx);
+        frame_max_idx[frame] = frame_max_idx[frame].max(idx + 1);
     }
-    frame_repeat_idx[..nb_frames as usize].copy_from_slice(&frame_min_idx[..nb_frames as usize]);
+    frame_repeat_idx[..nb_frames].copy_from_slice(&frame_min_idx[..nb_frames]);
 
-    let mut curr_frame = 0i32;
-    let mut written = 0usize;
+    let mut curr_frame = 0;
+    let mut written = 0;
 
     for f in 0..nb_frames {
-        let mut repeat_count = 0i32;
-        let mut last_long_idx = -1i32;
+        let mut repeat_count = 0;
+        let mut last_long_idx = None;
 
         if f + 1 < nb_frames {
-            let mut i = frame_min_idx[f as usize];
-            while i < frame_max_idx[f as usize] {
-                let ext_i = &extensions[i as usize];
+            let mut i = frame_min_idx[f];
+            while i < frame_max_idx[f] {
+                let ext_i = &extensions[i];
                 if ext_i.frame == f {
                     let mut g = f + 1;
                     while g < nb_frames {
-                        if frame_repeat_idx[g as usize] >= frame_max_idx[g as usize] {
+                        if frame_repeat_idx[g] >= frame_max_idx[g] {
                             break;
                         }
-                        let candidate = &extensions[frame_repeat_idx[g as usize] as usize];
+                        let candidate = &extensions[frame_repeat_idx[g]];
                         debug_assert_eq!(candidate.frame, g);
                         if candidate.id != ext_i.id {
                             break;
@@ -358,27 +345,27 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                         break;
                     }
                     if ext_i.id >= 32 {
-                        last_long_idx = frame_repeat_idx[(nb_frames - 1) as usize];
+                        last_long_idx = Some(frame_repeat_idx[nb_frames - 1]);
                     }
 
                     for g in f + 1..nb_frames {
-                        let mut j = frame_repeat_idx[g as usize] + 1;
-                        while j < frame_max_idx[g as usize] && extensions[j as usize].frame != g {
+                        let mut j = frame_repeat_idx[g] + 1;
+                        while j < frame_max_idx[g] && extensions[j].frame != g {
                             j += 1;
                         }
-                        frame_repeat_idx[g as usize] = j;
+                        frame_repeat_idx[g] = j;
                     }
 
                     repeat_count += 1;
-                    frame_repeat_idx[f as usize] = i;
+                    frame_repeat_idx[f] = i;
                 }
                 i += 1;
             }
         }
 
-        let mut i = frame_min_idx[f as usize];
-        while i < frame_max_idx[f as usize] {
-            if extensions[i as usize].frame == f {
+        let mut i = frame_min_idx[f];
+        while i < frame_max_idx[f] {
+            if extensions[i].frame == f {
                 if f != curr_frame {
                     let diff = f - curr_frame;
                     if diff == 1 {
@@ -390,7 +377,7 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                     curr_frame = f;
                 }
 
-                let ext = &extensions[i as usize];
+                let ext = &extensions[i];
                 let length = if written == nb_extensions - 1 {
                     PayloadLength::Implied
                 } else {
@@ -399,18 +386,18 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                 writer.put_extension(ext, length)?;
                 written += 1;
 
-                if repeat_count > 0 && frame_repeat_idx[f as usize] == i {
+                if repeat_count > 0 && frame_repeat_idx[f] == i {
                     let nb_repeated = repeat_count * (nb_frames - (f + 1));
-                    let last = written + nb_repeated as usize == nb_extensions
-                        || (last_long_idx < 0 && i + 1 >= frame_max_idx[f as usize]);
-                    writer.put((0x04 + i32::from(!last)) as u8)?;
+                    let last = written + nb_repeated == nb_extensions
+                        || (last_long_idx.is_none() && i + 1 >= frame_max_idx[f]);
+                    writer.put(0x04 + u8::from(!last))?;
 
                     for g in f + 1..nb_frames {
-                        let mut j = frame_min_idx[g as usize];
-                        while j < frame_repeat_idx[g as usize] {
-                            if extensions[j as usize].frame == g {
-                                let ext = &extensions[j as usize];
-                                let length = if last && j == last_long_idx {
+                        let mut j = frame_min_idx[g];
+                        while j < frame_repeat_idx[g] {
+                            if extensions[j].frame == g {
+                                let ext = &extensions[j];
+                                let length = if last && last_long_idx == Some(j) {
                                     PayloadLength::Implied
                                 } else {
                                     PayloadLength::Coded
@@ -420,7 +407,7 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                             }
                             j += 1;
                         }
-                        frame_min_idx[g as usize] = j;
+                        frame_min_idx[g] = j;
                     }
                     if last {
                         curr_frame += 1;
@@ -447,138 +434,71 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
     Ok(writer.pos())
 }
 
-/// Extension data referencing a slice of the original padding buffer.
+/// Splits the payload of the extension with the first byte `id_byte` off the front of `data`, or
+/// returns `None` if it is malformed.
 ///
-/// Like `ExtensionData` but borrows the payload instead of copying it.
-/// Upstream C: src/opus_private.h:opus_extension_data
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ExtensionRef {
-    pub id: i32,
-    pub frame: i32,
-    /// Byte offset into the original padding data where this extension's
-    /// payload begins.
-    pub data_offset: usize,
-    /// Length of the extension payload in bytes.
-    pub len: usize,
-}
-
-/// Skip an extension payload (excluding the initial ID byte which the caller
-/// has already read). Returns updated `(remaining_len, header_size)` or
-/// negative on error.
-///
-/// This is the inner helper matching C `skip_extension_payload`.
+/// `trailing_short_len` is the number of bytes kept behind a long extension without a length.
 ///
 /// Upstream C: src/extensions.c:skip_extension_payload
-fn skip_extension_payload(
-    data: &[u8],
-    mut pos: usize,
-    mut len: i32,
+fn split_off_payload<'a>(
+    data: &mut &'a [u8],
     id_byte: u8,
-    trailing_short_len: i32,
-) -> Result<(usize, i32, i32), Error> {
+    trailing_short_len: usize,
+) -> Option<&'a [u8]> {
     let id = id_byte >> 1;
     let l = id_byte & 1;
-    let mut header_size: i32 = 0;
-
-    if (id == 0 && l == 1) || id == EXTENSION_ID_REPEAT as u8 {
-        // Padding byte or RTE indicator -- nothing to skip
+    let len = if (id == 0 && l == 1) || id == EXTENSION_ID_REPEAT {
+        0
     } else if id > 0 && id < 32 {
-        if len < i32::from(l) {
-            return Err(Error::InvalidPacket);
-        }
-        pos += l as usize;
-        len -= i32::from(l);
+        usize::from(l)
+    } else if l == 0 {
+        data.len().checked_sub(trailing_short_len)?
     } else {
-        // Long extension (id >= 32)
-        if l == 0 {
-            if len < trailing_short_len {
-                return Err(Error::InvalidPacket);
+        let mut len = 0;
+        loop {
+            let lacing = *data.split_off_first()?;
+            len += usize::from(lacing);
+            if len > data.len() {
+                return None;
             }
-            pos += (len - trailing_short_len) as usize;
-            len = trailing_short_len;
-        } else {
-            let mut bytes: i32 = 0;
-            loop {
-                if len < 1 {
-                    return Err(Error::InvalidPacket);
-                }
-                let lacing = i32::from(data[pos]);
-                pos += 1;
-                bytes += lacing;
-                header_size += 1;
-                len -= lacing + 1;
-                if lacing != 255 {
-                    break;
-                }
+            if lacing != 255 {
+                break;
             }
-            if len < 0 {
-                return Err(Error::InvalidPacket);
-            }
-            pos += bytes as usize;
         }
-    }
-    Ok((pos, len, header_size))
-}
-
-/// Skip a full extension (ID byte + payload). Returns
-/// `(new_pos, remaining_len, header_size)` or negative on error.
-///
-/// Matches C `skip_extension` (the outer one that includes the ID byte).
-///
-/// Upstream C: src/extensions.c:skip_extension
-fn skip_extension(data: &[u8], pos: usize, len: i32) -> Result<(usize, i32, i32), Error> {
-    if len == 0 {
-        return Ok((pos, 0, 0));
-    }
-    if len < 1 {
-        return Err(Error::InvalidPacket);
-    }
-    let id_byte = data[pos];
-    let new_pos = pos + 1;
-    let new_len = len - 1;
-    let (final_pos, remaining, mut header_size) =
-        skip_extension_payload(data, new_pos, new_len, id_byte, 0)?;
-    header_size += 1; // account for the ID byte
-    Ok((final_pos, remaining, header_size))
+        len
+    };
+    data.split_off(..len)
 }
 
 /// Stateful iterator over extensions in Opus packet padding.
 ///
 /// Supports the "Repeat These Extensions" (RTE, ID=2) mechanism for
-/// multi-frame packets. Uses byte offsets into the original data slice
-/// rather than raw pointers.
+/// multi-frame packets.
 ///
 /// Upstream C: src/opus_private.h:OpusExtensionIterator
 #[derive(Clone, derive_more::Debug)]
 pub(crate) struct ExtensionIterator<'a> {
+    /// The unread padding, or `None` after a malformed extension.
     #[debug(skip)]
-    data: &'a [u8],
-    /// Current read position (byte offset into `data`).
-    curr_pos: usize,
-    /// Remaining bytes from curr_pos.
-    curr_len: i32,
-    /// Start of the region that will be repeated by RTE.
-    repeat_pos: usize,
-    /// Position of the last long extension seen (for L=0 fixup during repeat).
-    last_long_pos: Option<usize>,
-    /// Source position for repeat iteration.
-    src_pos: usize,
-    /// Remaining bytes in the repeat source.
-    src_len: i32,
-    /// Trailing short extension payload bytes after last long extension.
-    trailing_short_len: i32,
+    rest: Option<&'a [u8]>,
+    /// The padding from the start of the repeated extensions. An RTE cuts it off at its ID byte.
+    #[debug(skip)]
+    repeat: &'a [u8],
+    /// The number of bytes after the last long extension in `repeat`.
+    after_last_long: Option<usize>,
+    /// The unread part of `repeat` in the current repeated frame.
+    #[debug(skip)]
+    src: &'a [u8],
+    /// The payload bytes of the short extensions after the last long one.
+    trailing_short_len: usize,
     /// Total number of frames in the packet.
-    nb_frames: i32,
-    /// Maximum frame index to return (exclusive).
-    frame_max: i32,
+    nb_frames: usize,
     /// Current frame index.
-    curr_frame: i32,
+    curr_frame: usize,
     /// Frame index during repeat iteration (0 = not repeating).
-    repeat_frame: i32,
-    /// The L bit of the RTE extension.
-    repeat_l: u8,
-    /// Length of the repeat source region.
-    repeat_len: i32,
+    repeat_frame: usize,
+    /// Whether extensions follow the repeated ones, as the L bit of the RTE codes it.
+    repeat_l: bool,
 }
 
 impl<'a> ExtensionIterator<'a> {
@@ -586,43 +506,31 @@ impl<'a> ExtensionIterator<'a> {
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_init
     #[must_use]
-    pub(crate) fn new(data: &'a [u8], nb_frames: i32) -> Self {
-        debug_assert!((0..=MAX_FRAMES as i32).contains(&nb_frames));
-        let len = data.len() as i32;
+    pub(crate) fn new(data: &'a [u8], nb_frames: usize) -> Self {
+        debug_assert!(nb_frames <= MAX_FRAMES);
         ExtensionIterator {
-            data,
-            curr_pos: 0,
-            curr_len: len,
-            repeat_pos: 0,
-            last_long_pos: None,
-            src_pos: 0,
-            src_len: 0,
+            rest: Some(data),
+            repeat: data,
+            after_last_long: None,
+            src: &[],
             trailing_short_len: 0,
             nb_frames,
-            frame_max: nb_frames,
             curr_frame: 0,
             repeat_frame: 0,
-            repeat_l: 0,
-            repeat_len: 0,
+            repeat_l: false,
         }
     }
 
-    /// Return the next repeated extension, or 0 if repeat is finished,
-    /// or negative on error.
+    /// Return the next repeated extension, or `None` if repeat is finished.
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_next_repeat
-    fn next_repeat(&mut self) -> Result<Option<ExtensionRef>, Error> {
+    fn next_repeat(&mut self) -> Result<Option<ExtensionData<&'a [u8]>>, Error> {
         debug_assert!(self.repeat_frame > 0);
+        // A malformed extension leaves `rest` at `None`, so every later call fails as well.
+        let mut rest = self.rest.take().ok_or(Error::InvalidPacket)?;
         while self.repeat_frame < self.nb_frames {
-            while self.src_len > 0 {
-                let repeat_id_byte_raw = self.data[self.src_pos];
-                let mut repeat_id_byte = repeat_id_byte_raw;
-
-                // Skip in src
-                let (new_src_pos, new_src_len, _header_size) =
-                    skip_extension(self.data, self.src_pos, self.src_len)?;
-                self.src_pos = new_src_pos;
-                self.src_len = new_src_len;
+            while let Some(&repeat_id_byte) = self.src.split_off_first() {
+                split_off_payload(&mut self.src, repeat_id_byte, 0).ok_or(Error::InvalidPacket)?;
 
                 // Don't repeat padding or frame separators with a 0 increment
                 if repeat_id_byte <= 3 {
@@ -631,57 +539,40 @@ impl<'a> ExtensionIterator<'a> {
 
                 // If RTE had L==0 and this is the last repeated long extension
                 // in the last frame, force L=0.
-                if self.repeat_l == 0
+                let is_last = !self.repeat_l
                     && self.repeat_frame + 1 >= self.nb_frames
-                    && self.last_long_pos == Some(self.src_pos)
-                {
-                    repeat_id_byte &= !1;
-                }
-
-                let curr_data0 = self.curr_pos;
-                // C stores the negative length here, so every later call fails as well.
-                let (new_pos, new_len, header_size) = skip_extension_payload(
-                    self.data,
-                    self.curr_pos,
-                    self.curr_len,
-                    repeat_id_byte,
-                    self.trailing_short_len,
-                )
-                .inspect_err(|_| self.curr_len = -1)?;
-                self.curr_pos = new_pos;
-                self.curr_len = new_len;
-
-                // Skip extensions for frames past frame_max
-                if self.repeat_frame >= self.frame_max {
-                    continue;
-                }
-
-                let ext_data_start = curr_data0 + header_size as usize;
-                let ext_data_len = self.curr_pos - ext_data_start;
-                return Ok(Some(ExtensionRef {
-                    id: i32::from(repeat_id_byte >> 1),
+                    && self.after_last_long == Some(self.src.len());
+                let id_byte = if is_last {
+                    repeat_id_byte & !1
+                } else {
+                    repeat_id_byte
+                };
+                let data = split_off_payload(&mut rest, id_byte, self.trailing_short_len)
+                    .ok_or(Error::InvalidPacket)?;
+                self.rest = Some(rest);
+                return Ok(Some(ExtensionData {
+                    id: id_byte >> 1,
                     frame: self.repeat_frame,
-                    data_offset: ext_data_start,
-                    len: ext_data_len,
+                    data,
                 }));
             }
             // Finished repeating extensions for this frame
-            self.src_pos = self.repeat_pos;
-            self.src_len = self.repeat_len;
+            self.src = self.repeat;
             self.repeat_frame += 1;
         }
 
         // Finished repeating entirely
-        self.repeat_pos = self.curr_pos;
-        self.last_long_pos = None;
+        self.repeat = rest;
+        self.after_last_long = None;
 
         // If L==0, advance frame for unfinished L=0 long extension
-        if self.repeat_l == 0 {
+        if !self.repeat_l {
             self.curr_frame += 1;
             if self.curr_frame >= self.nb_frames {
-                self.curr_len = 0;
+                rest = &[];
             }
         }
+        self.rest = Some(rest);
         self.repeat_frame = 0;
         Ok(None)
     }
@@ -694,8 +585,8 @@ impl<'a> ExtensionIterator<'a> {
     /// or `Err(Error::InvalidPacket)` on parse error.
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_next
-    pub(crate) fn next(&mut self) -> Result<Option<ExtensionRef>, Error> {
-        if self.curr_len < 0 {
+    pub(crate) fn next(&mut self) -> Result<Option<ExtensionData<&'a [u8]>>, Error> {
+        if self.rest.is_none() {
             return Err(Error::InvalidPacket);
         }
         // If we're in the middle of repeating extensions
@@ -705,84 +596,71 @@ impl<'a> ExtensionIterator<'a> {
                 return Ok(ret);
             }
         }
-        // Check frame_max
-        if self.curr_frame >= self.frame_max {
+        if self.curr_frame >= self.nb_frames {
             return Ok(None);
         }
 
-        while self.curr_len > 0 {
-            let curr_data0 = self.curr_pos;
-            let id_byte = self.data[curr_data0];
+        loop {
+            // A malformed extension leaves `rest` at `None`, so every later call fails as well.
+            let unread = self.rest.take().ok_or(Error::InvalidPacket)?;
+            let mut rest = unread;
+            let Some(&id_byte) = rest.split_off_first() else {
+                self.rest = Some(rest);
+                return Ok(None);
+            };
             let id = id_byte >> 1;
-            let l = id_byte & 1;
-
-            let (new_pos, new_len, header_size) =
-                skip_extension(self.data, self.curr_pos, self.curr_len).map_err(|_| {
-                    self.curr_len = -1;
-                    Error::InvalidPacket
-                })?;
-            self.curr_pos = new_pos;
-            self.curr_len = new_len;
+            let data = split_off_payload(&mut rest, id_byte, 0).ok_or(Error::InvalidPacket)?;
 
             if id == 1 {
-                // Frame separator
-                if l == 0 {
-                    self.curr_frame += 1;
-                } else {
-                    let inc = self.data[curr_data0 + 1];
-                    if inc == 0 {
-                        continue;
+                // A frame separator without a payload moves on by a single frame.
+                let inc = data.first().map_or(1, |&inc| usize::from(inc));
+                if inc != 0 {
+                    self.curr_frame += inc;
+                    if self.curr_frame >= self.nb_frames {
+                        return Err(Error::InvalidPacket);
                     }
-                    self.curr_frame += i32::from(inc);
+                    self.repeat = rest;
+                    self.after_last_long = None;
+                    self.trailing_short_len = 0;
                 }
-                if self.curr_frame >= self.nb_frames {
-                    self.curr_len = -1;
-                    return Err(Error::InvalidPacket);
-                }
-                if self.curr_frame >= self.frame_max {
-                    self.curr_len = 0;
-                }
-                self.repeat_pos = self.curr_pos;
-                self.last_long_pos = None;
-                self.trailing_short_len = 0;
-            } else if id == EXTENSION_ID_REPEAT as u8 {
+                self.rest = Some(rest);
+            } else if id == EXTENSION_ID_REPEAT {
                 // Repeat These Extensions
-                self.repeat_l = l;
+                self.rest = Some(rest);
+                self.repeat_l = id_byte & 1 != 0;
                 self.repeat_frame = self.curr_frame + 1;
-                self.repeat_len = (curr_data0 - self.repeat_pos) as i32;
-                self.src_pos = self.repeat_pos;
-                self.src_len = self.repeat_len;
+                self.repeat = &self.repeat[..self.repeat.len() - unread.len()];
+                self.after_last_long = self.after_last_long.map(|len| len - unread.len());
+                self.src = self.repeat;
                 let ret = self.next_repeat()?;
                 if ret.is_some() {
                     return Ok(ret);
                 }
-            } else if id > EXTENSION_ID_REPEAT as u8 {
-                // Track last long extension position
-                if id >= 32 {
-                    self.last_long_pos = Some(self.curr_pos);
-                    self.trailing_short_len = 0;
-                } else {
-                    self.trailing_short_len += i32::from(l);
+            } else {
+                self.rest = Some(rest);
+                if id > EXTENSION_ID_REPEAT {
+                    // Track last long extension position
+                    if id >= 32 {
+                        self.after_last_long = Some(rest.len());
+                        self.trailing_short_len = 0;
+                    } else {
+                        self.trailing_short_len += data.len();
+                    }
+                    return Ok(Some(ExtensionData {
+                        id,
+                        frame: self.curr_frame,
+                        data,
+                    }));
                 }
-
-                let ext_data_start = curr_data0 + header_size as usize;
-                let ext_data_len = self.curr_pos - ext_data_start;
-                return Ok(Some(ExtensionRef {
-                    id: i32::from(id),
-                    frame: self.curr_frame,
-                    data_offset: ext_data_start,
-                    len: ext_data_len,
-                }));
             }
         }
-        Ok(None)
     }
 
     /// Find the next extension with the given ID.
     ///
     /// Upstream C: src/extensions.c:opus_extension_iterator_find
     #[cfg(any(feature = "qext", feature = "dred"))]
-    pub(crate) fn find(&mut self, target_id: i32) -> Result<Option<ExtensionRef>, Error> {
+    pub(crate) fn find(&mut self, target_id: u8) -> Result<Option<ExtensionData<&'a [u8]>>, Error> {
         loop {
             match self.next()? {
                 None => return Ok(None),
@@ -803,6 +681,16 @@ mod tests {
         let mut iter = ExtensionIterator::new(&padding, 3);
         assert_eq!(iter.next().map(|e| e.map(|e| e.frame)), Ok(Some(0)));
         assert!(matches!(iter.next(), Err(Error::InvalidPacket)));
+        assert!(matches!(iter.next(), Err(Error::InvalidPacket)));
+    }
+
+    // The coded length is 2^32 + 254, so a 32-bit sum compared only at its end would accept it.
+    #[test]
+    fn iterator_rejects_a_payload_length_above_32_bits() {
+        let mut padding = vec![255; 1 + 16_843_010];
+        padding[0] = 33 << 1 | 1;
+        padding.resize(padding.len() + 1 + 300, 0);
+        let mut iter = ExtensionIterator::new(&padding, 1);
         assert!(matches!(iter.next(), Err(Error::InvalidPacket)));
     }
 }

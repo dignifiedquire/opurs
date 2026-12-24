@@ -16,7 +16,7 @@ fuzz_target!(|data: &[u8]| {
     let Some((&first, payload)) = data.split_first() else {
         return;
     };
-    let nb_frames = i32::from(first % MAX_FRAMES + 1);
+    let nb_frames = usize::from(first % MAX_FRAMES + 1);
     check(
         "extension payload",
         parity::compare_extension_payload(payload, nb_frames),

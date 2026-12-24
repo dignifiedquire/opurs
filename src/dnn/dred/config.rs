@@ -3,7 +3,7 @@
 //! Upstream C: `dnn/dred_config.h`, `dnn/dred_rdovae_constants.h`
 
 /// Extension ID for DRED data in packet padding.
-pub const DRED_EXTENSION_ID: i32 = 126;
+pub const DRED_EXTENSION_ID: u8 = 126;
 
 pub const DRED_EXPERIMENTAL_VERSION: i32 = 12;
 pub(crate) const DRED_EXPERIMENTAL_BYTES: usize = 2;

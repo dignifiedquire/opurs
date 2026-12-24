@@ -34,14 +34,14 @@ pub enum Fill {
 #[derive(Clone, derive_more::Debug)]
 pub struct Repacketizer {
     toc: u8,
-    nb_frames: i32,
+    nb_frames: usize,
     // Each frame is an offset into `data`. `data` holds a copy of every packet queued since the
     // last `clear`, so output never reads the caller's buffers.
     frames: [usize; MAX_FRAMES],
     #[debug(skip)]
     data: Vec<u8>,
-    len: [i16; MAX_FRAMES],
-    framesize: i32,
+    len: [u16; MAX_FRAMES],
+    framesize: usize,
     // Each padding is a range of `data`.
     paddings: [Option<Range<usize>>; MAX_FRAMES],
     padding_nb_frames: [u8; MAX_FRAMES],
@@ -116,7 +116,7 @@ impl Repacketizer {
     /// Upstream C: src/repacketizer.c:opus_repacketizer_get_nb_frames
     #[must_use]
     pub fn frame_count(&self) -> usize {
-        usize::try_from(self.nb_frames).unwrap_or_default()
+        self.nb_frames
     }
 
     /// Writes the queued frames in `frames` as a single packet into `out`, and returns its length.
@@ -130,11 +130,7 @@ impl Repacketizer {
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range
     pub fn emit(&mut self, frames: Range<usize>, out: &mut [u8]) -> Result<usize> {
-        let (Ok(begin), Ok(end)) = (i32::try_from(frames.start), i32::try_from(frames.end)) else {
-            return Err(Error::BadArg);
-        };
-        let len = self.emit_framed(begin, end, out, Framing::Standard, Fill::Extensions)?;
-        Ok(len as usize)
+        self.emit_framed(frames, out, Framing::Standard, Fill::Extensions)
     }
 
     /// Internal packet enqueue path with optional self-delimited parsing.
@@ -152,7 +148,7 @@ impl Repacketizer {
             return Err(Error::InvalidPacket);
         }
         let curr_nb_frames = count_frames(data)?;
-        if curr_nb_frames < 1 {
+        if curr_nb_frames == 0 {
             return Err(Error::InvalidPacket);
         }
 
@@ -161,52 +157,25 @@ impl Repacketizer {
             return Err(Error::InvalidPacket);
         }
 
-        let mut packet_offset = 0i32;
-        let mut padding_len = 0i32;
-        let num_frames = parse_frames(
-            data,
-            framing,
-            None,
-            Some(&mut self.frames[self.nb_frames as usize..]),
-            &mut self.len[self.nb_frames as usize..],
-            None,
-            Some(&mut packet_offset),
-            Some(&mut padding_len),
-        )?;
-
-        let base = self.nb_frames as usize;
-        // The parser's offsets point into this packet, so they move with its copy.
+        let layout = parse_frames(data, framing)?;
+        // The positions in the layout move with the copy of the packet.
         let offset = self.data.len();
-        if padding_len > 0 {
-            if packet_offset < padding_len
-                || packet_offset < 0
-                || packet_offset as usize > data.len()
-            {
-                return Err(Error::InvalidPacket);
-            }
-            let end = packet_offset as usize;
-            let start = end - padding_len as usize;
-            self.paddings[base] = Some(offset + start..offset + end);
-        } else {
-            self.paddings[base] = None;
+        let base = self.nb_frames;
+        let slots = self.frames[base..].iter_mut().zip(&mut self.len[base..]);
+        for ((frame, len), range) in slots.zip(layout.frames()) {
+            *frame = offset + range.start;
+            *len = range.len() as u16;
         }
-        self.padding_nb_frames[base] = num_frames as u8;
-
-        let end = (packet_offset.max(0) as usize).min(data.len());
-        self.data.extend_from_slice(&data[..end]);
-        for frame in &mut self.frames[base..base + num_frames as usize] {
-            *frame += offset;
-        }
-
+        self.data.extend_from_slice(&data[..layout.packet_len()]);
         self.nb_frames += curr_nb_frames;
 
-        let mut idx = base + 1;
-        let mut remaining_frames = curr_nb_frames;
-        while remaining_frames > 1 {
-            self.paddings[idx] = None;
-            self.padding_nb_frames[idx] = 0;
-            idx += 1;
-            remaining_frames -= 1;
+        // The first frame of the packet holds the padding of all its frames.
+        self.paddings[base..self.nb_frames].fill(None);
+        self.padding_nb_frames[base..self.nb_frames].fill(0);
+        let padding = layout.padding();
+        if !padding.is_empty() {
+            self.paddings[base] = Some(offset + padding.start..offset + padding.end);
+            self.padding_nb_frames[base] = curr_nb_frames as u8;
         }
 
         Ok(())
@@ -217,13 +186,12 @@ impl Repacketizer {
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
     pub(crate) fn emit_framed(
         &mut self,
-        begin: i32,
-        end: i32,
+        range: Range<usize>,
         data: &mut [u8],
         framing: Framing,
         fill: Fill,
-    ) -> Result<i32> {
-        self.emit_with_extensions::<Vec<u8>>(begin, end, data, framing, fill, &[])
+    ) -> Result<usize> {
+        self.emit_with_extensions::<Vec<u8>>(range, data, framing, fill, &[])
     }
 
     /// Like `emit_framed` but also embeds extension data into the packet padding.
@@ -231,23 +199,22 @@ impl Repacketizer {
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
     pub(crate) fn emit_with_extensions<D: AsRef<[u8]>>(
         &mut self,
-        begin: i32,
-        end: i32,
+        range: Range<usize>,
         data: &mut [u8],
         framing: Framing,
         fill: Fill,
         extensions: &[ExtensionData<D>],
-    ) -> Result<i32> {
+    ) -> Result<usize> {
         use crate::opus::extensions::{ExtensionIterator, write_extensions};
 
-        if begin < 0 || begin >= end || end > self.nb_frames {
+        if range.is_empty() || range.end > self.nb_frames {
             return Err(Error::BadArg);
         }
 
-        let maxlen = data.len() as i32;
-        let count = end - begin;
-        let len = &self.len[begin as usize..];
-        let frames = &self.frames[begin as usize..];
+        let maxlen = data.len();
+        let count = range.len();
+        let len = &self.len[range.clone()];
+        let frames = &self.frames[range.clone()];
 
         // C borrows every payload in a stack array. The first extensions stay on the stack here,
         // and a packet with more moves them all to the heap.
@@ -276,21 +243,19 @@ impl Repacketizer {
                 data: ext.data.as_ref(),
             });
         }
-        for frame_idx in begin..end {
-            let slot = frame_idx as usize;
+        for (frame, slot) in range.enumerate() {
             if let Some(padding) = self.paddings[slot].clone() {
                 if self.padding_nb_frames[slot] == 0 {
                     continue;
                 }
                 let padding = &self.data[padding];
                 let mut iter =
-                    ExtensionIterator::new(padding, i32::from(self.padding_nb_frames[slot]));
+                    ExtensionIterator::new(padding, usize::from(self.padding_nb_frames[slot]));
                 loop {
                     match iter.next() {
                         Ok(Some(ext)) => push(ExtensionData {
-                            id: ext.id,
-                            frame: ext.frame + frame_idx - begin,
-                            data: &padding[ext.data_offset..ext.data_offset + ext.len],
+                            frame: frame + ext.frame,
+                            ..ext
                         }),
                         Ok(None) => break,
                         Err(_) => return Err(Error::InternalError),
@@ -306,13 +271,13 @@ impl Repacketizer {
 
         let mut tot_size = 0;
         if framing == Framing::SelfDelimited {
-            tot_size = 1 + i32::from(len[(count - 1) as usize] >= 252);
+            tot_size = 1 + usize::from(len[count - 1] >= 252);
         }
 
         let mut ptr = 0;
         if count == 1 {
             // Code 0
-            tot_size += i32::from(len[0]) + 1;
+            tot_size += usize::from(len[0]) + 1;
             if tot_size > maxlen {
                 return Err(Error::BufferTooSmall);
             }
@@ -321,7 +286,7 @@ impl Repacketizer {
         } else if count == 2 {
             if len[1] == len[0] {
                 // Code 1
-                tot_size += 2 * i32::from(len[0]) + 1;
+                tot_size += 2 * usize::from(len[0]) + 1;
                 if tot_size > maxlen {
                     return Err(Error::BufferTooSmall);
                 }
@@ -329,20 +294,20 @@ impl Repacketizer {
                 ptr += 1;
             } else {
                 // Code 2
-                tot_size += i32::from(len[0]) + i32::from(len[1]) + 2 + i32::from(len[0] >= 252);
+                tot_size +=
+                    usize::from(len[0]) + usize::from(len[1]) + 2 + usize::from(len[0] >= 252);
                 if tot_size > maxlen {
                     return Err(Error::BufferTooSmall);
                 }
                 data[ptr] = self.toc & 0xfc | 0x2;
                 ptr += 1;
-                ptr += encode_size(i32::from(len[0]), &mut data[ptr..]);
+                ptr += encode_size(usize::from(len[0]), &mut data[ptr..]);
             }
         }
         if count > 2 || (fill == Fill::Length && tot_size < maxlen) || ext_count > 0 {
             // Code 3
-            let mut vbr: i32 = 0;
-            let mut pad_amount: i32;
-            let mut ext_len: i32 = 0;
+            let mut pad_amount: usize;
+            let mut ext_len: usize = 0;
             let mut ext_begin: usize = 0;
             let mut ones_begin: usize = 0;
             let mut ones_end: usize = 0;
@@ -350,22 +315,17 @@ impl Repacketizer {
             // Restart the header sizing process for the Code 3 / padding path.
             ptr = 0;
             if framing == Framing::SelfDelimited {
-                tot_size = 1 + i32::from(len[(count - 1) as usize] >= 252);
+                tot_size = 1 + usize::from(len[count - 1] >= 252);
             } else {
                 tot_size = 0;
             }
-            for i in 1..count {
-                if len[i as usize] != len[0] {
-                    vbr = 1;
-                    break;
-                }
-            }
-            if vbr != 0 {
+            let is_vbr = len.iter().any(|&frame_len| frame_len != len[0]);
+            if is_vbr {
                 tot_size += 2;
-                for i in 0..count - 1 {
-                    tot_size += 1 + i32::from(len[i as usize] >= 252) + i32::from(len[i as usize]);
+                for &frame_len in &len[..count - 1] {
+                    tot_size += 1 + usize::from(frame_len >= 252) + usize::from(frame_len);
                 }
-                tot_size += i32::from(len[(count - 1) as usize]);
+                tot_size += usize::from(len[count - 1]);
                 if tot_size > maxlen {
                     return Err(Error::BufferTooSmall);
                 }
@@ -374,11 +334,11 @@ impl Repacketizer {
                 data[ptr] = (count | 0x80) as u8;
                 ptr += 1;
             } else {
-                tot_size += count * i32::from(len[0]) + 2;
+                tot_size += count * usize::from(len[0]) + 2;
                 if tot_size > maxlen {
                     return Err(Error::BufferTooSmall);
                 }
-                data[ptr] = (i32::from(self.toc) & 0xfc | 0x3) as u8;
+                data[ptr] = self.toc & 0xfc | 0x3;
                 ptr += 1;
                 data[ptr] = count as u8;
                 ptr += 1;
@@ -390,13 +350,12 @@ impl Repacketizer {
             };
             if ext_count > 0 {
                 // Figure out how much space we need for the extensions
-                let max_len = usize::try_from(maxlen - tot_size).unwrap_or(0);
-                ext_len = write_extensions(None, max_len, all_extensions, count, Fill::Extensions)?
-                    as i32;
+                let max_len = maxlen - tot_size;
+                ext_len = write_extensions(None, max_len, all_extensions, count, Fill::Extensions)?;
                 if fill == Fill::Extensions {
                     pad_amount = ext_len
                         + if ext_len > 0 {
-                            (ext_len + 253) / 254
+                            ext_len.div_ceil(254)
                         } else {
                             1
                         };
@@ -408,10 +367,10 @@ impl Repacketizer {
                 if tot_size + ext_len + nb_255s + 1 > maxlen {
                     return Err(Error::BufferTooSmall);
                 }
-                ext_begin = (tot_size + pad_amount - ext_len) as usize;
+                ext_begin = tot_size + pad_amount - ext_len;
                 // Prepend 0x01 padding
-                ones_begin = (tot_size + nb_255s + 1) as usize;
-                ones_end = (tot_size + pad_amount - ext_len) as usize;
+                ones_begin = tot_size + nb_255s + 1;
+                ones_end = tot_size + pad_amount - ext_len;
                 for _i in 0..nb_255s {
                     data[ptr] = 255;
                     ptr += 1;
@@ -420,19 +379,19 @@ impl Repacketizer {
                 ptr += 1;
                 tot_size += pad_amount;
             }
-            if vbr != 0 {
-                for i in 0..count - 1 {
-                    ptr += encode_size(i32::from(len[i as usize]), &mut data[ptr..]);
+            if is_vbr {
+                for &frame_len in &len[..count - 1] {
+                    ptr += encode_size(usize::from(frame_len), &mut data[ptr..]);
                 }
             }
 
             // Copy payload frames.
             if framing == Framing::SelfDelimited {
-                let sdlen = encode_size(i32::from(len[(count - 1) as usize]), &mut data[ptr..]);
+                let sdlen = encode_size(usize::from(len[count - 1]), &mut data[ptr..]);
                 ptr += sdlen;
             }
-            for (&len, &frame) in len.iter().zip(frames).take(count as _) {
-                let len = len as usize;
+            for (&len, &frame) in len.iter().zip(frames) {
+                let len = usize::from(len);
                 data[ptr..ptr + len].copy_from_slice(&self.data[frame..frame + len]);
                 ptr += len;
             }
@@ -440,13 +399,13 @@ impl Repacketizer {
             // Write extensions into the padding area
             if ext_len > 0 {
                 let written = write_extensions(
-                    Some(&mut data[ext_begin..ext_begin + ext_len as usize]),
-                    ext_len as usize,
+                    Some(&mut data[ext_begin..ext_begin + ext_len]),
+                    ext_len,
                     all_extensions,
                     count,
                     Fill::Extensions,
                 );
-                debug_assert_eq!(written, Ok(ext_len as usize));
+                debug_assert_eq!(written, Ok(ext_len));
             }
             // Fill 0x01 padding bytes between header and extensions
             data[ones_begin..ones_end].fill(0x01);
@@ -461,13 +420,13 @@ impl Repacketizer {
             return Ok(tot_size);
         }
         if framing == Framing::SelfDelimited {
-            let sdlen = encode_size(i32::from(len[(count - 1) as usize]), &mut data[ptr..]);
+            let sdlen = encode_size(usize::from(len[count - 1]), &mut data[ptr..]);
             ptr += sdlen;
         }
 
         // Copy payload frames (non-Code 3 path).
-        for (&len, &frame) in len.iter().zip(frames).take(count as _) {
-            let len = len as usize;
+        for (&len, &frame) in len.iter().zip(frames) {
+            let len = usize::from(len);
             data[ptr..ptr + len].copy_from_slice(&self.data[frame..frame + len]);
             ptr += len;
         }
@@ -488,12 +447,12 @@ impl Repacketizer {
     pub(crate) fn pad_packet<D: AsRef<[u8]>>(
         &mut self,
         data: &mut [u8],
-        len: i32,
-        new_len: i32,
+        len: usize,
+        new_len: usize,
         fill: Fill,
         extensions: &[ExtensionData<D>],
-    ) -> Result<i32> {
-        if len < 1 {
+    ) -> Result<usize> {
+        if len == 0 {
             return Err(Error::BadArg);
         }
         if len == new_len {
@@ -501,17 +460,16 @@ impl Repacketizer {
         } else if len > new_len {
             return Err(Error::BadArg);
         }
-        if len as usize > data.len() || new_len as usize > data.len() {
+        if new_len > data.len() {
             return Err(Error::BadArg);
         }
 
         self.clear();
-        self.push_framed(&data[..len as usize], Framing::Standard)?;
+        self.push_framed(&data[..len], Framing::Standard)?;
 
         self.emit_with_extensions(
-            0,
-            self.nb_frames,
-            &mut data[..new_len as usize],
+            0..self.nb_frames,
+            &mut data[..new_len],
             Framing::Standard,
             fill,
             extensions,
@@ -532,11 +490,11 @@ impl Repacketizer {
 /// Upstream C: src/repacketizer.c:opus_packet_pad_impl
 pub fn pad_with_extensions(
     data: &mut [u8],
-    len: i32,
-    new_len: i32,
+    len: usize,
+    new_len: usize,
     fill: Fill,
     extensions: &[ExtensionData],
-) -> Result<i32> {
+) -> Result<usize> {
     Repacketizer::default().pad_packet(data, len, new_len, fill, extensions)
 }
 
@@ -549,10 +507,7 @@ pub fn pad_with_extensions(
 ///
 /// Upstream C: src/repacketizer.c:opus_packet_pad
 pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
-    let (Ok(len), Ok(new_len)) = (i32::try_from(len), i32::try_from(buf.len())) else {
-        return Err(Error::BadArg);
-    };
-    pad_with_extensions(buf, len, new_len, Fill::Length, &[]).map(|_| ())
+    pad_with_extensions(buf, len, buf.len(), Fill::Length, &[]).map(|_| ())
 }
 
 /// Removes all padding from the packet in `buf`, and returns the packet's new length.
@@ -568,12 +523,10 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
     }
     let mut rp = Repacketizer::default();
     rp.push_framed(buf, Framing::Standard)?;
-    for i in 0..rp.nb_frames as usize {
-        rp.paddings[i] = None;
-    }
-    let len = rp.emit_framed(0, rp.nb_frames, buf, Framing::Standard, Fill::Extensions)?;
-    debug_assert!(len > 0 && len <= buf.len() as _);
-    Ok(len as usize)
+    rp.paddings[..rp.nb_frames].fill(None);
+    let len = rp.emit_framed(0..rp.nb_frames, buf, Framing::Standard, Fill::Extensions)?;
+    debug_assert!(len > 0 && len <= buf.len());
+    Ok(len)
 }
 
 /// Pads the last stream of the multistream packet of `streams` streams in `buf[..len]` to fill
@@ -586,47 +539,20 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
 ///
 /// Upstream C: src/repacketizer.c:opus_multistream_packet_pad
 pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()> {
-    let (Ok(len), Ok(new_len)) = (i32::try_from(len), i32::try_from(buf.len())) else {
-        return Err(Error::BadArg);
-    };
-    if len < 1 {
+    if len == 0 || len > buf.len() {
         return Err(Error::BadArg);
     }
-    if len == new_len {
+    if len == buf.len() {
         return Ok(());
-    } else if len > new_len {
-        return Err(Error::BadArg);
     }
-
-    let amount = new_len - len;
-    let mut offset = 0usize;
-    let mut remaining = len;
 
     // Seek to the final stream packet (self-delimited for all preceding streams).
+    let mut offset = 0;
     for _ in 1..streams {
-        if remaining <= 0 {
-            return Err(Error::InvalidPacket);
-        }
-        let mut size = [0i16; MAX_FRAMES];
-        let mut packet_offset = 0i32;
-        parse_frames(
-            &buf[offset..offset + remaining as usize],
-            Framing::SelfDelimited,
-            None,
-            None,
-            &mut size,
-            None,
-            Some(&mut packet_offset),
-            None,
-        )?;
-        offset += packet_offset as usize;
-        remaining -= packet_offset;
+        offset += parse_frames(&buf[offset..len], Framing::SelfDelimited)?.packet_len();
     }
 
-    pad(
-        &mut buf[offset..offset + (remaining + amount) as usize],
-        remaining as usize,
-    )
+    pad(&mut buf[offset..], len - offset)
 }
 
 /// Removes all padding from every stream of the multistream packet of `streams` streams in
@@ -638,16 +564,12 @@ pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()>
 ///
 /// Upstream C: src/repacketizer.c:opus_multistream_packet_unpad
 pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
-    let Ok(len) = i32::try_from(buf.len()) else {
-        return Err(Error::BadArg);
-    };
-    if len < 1 {
+    if buf.is_empty() {
         return Err(Error::BadArg);
     }
 
-    let mut src_offset = 0usize;
-    let mut dst_offset = 0usize;
-    let mut remaining = len;
+    let mut src_offset = 0;
+    let mut dst_offset = 0;
 
     for stream in 0..streams {
         let framing = if stream + 1 == streams {
@@ -655,41 +577,20 @@ pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
         } else {
             Framing::SelfDelimited
         };
-        if remaining <= 0 {
-            return Err(Error::InvalidPacket);
-        }
-
-        let mut size = [0i16; MAX_FRAMES];
-        let mut packet_offset = 0i32;
-        parse_frames(
-            &buf[src_offset..src_offset + remaining as usize],
-            framing,
-            None,
-            None,
-            &mut size,
-            None,
-            Some(&mut packet_offset),
-            None,
-        )?;
+        let packet_len = parse_frames(&buf[src_offset..], framing)?.packet_len();
 
         let mut rp = Repacketizer::default();
-        let packet = &buf[src_offset..src_offset + packet_offset as usize];
-        rp.push_framed(packet, framing)?;
-        for i in 0..rp.nb_frames as usize {
-            rp.paddings[i] = None;
-        }
+        rp.push_framed(&buf[src_offset..src_offset + packet_len], framing)?;
+        rp.paddings[..rp.nb_frames].fill(None);
 
-        let len = rp.emit_framed(
-            0,
-            rp.nb_frames,
-            &mut buf[dst_offset..dst_offset + remaining as usize],
+        let remaining = buf.len() - src_offset;
+        dst_offset += rp.emit_framed(
+            0..rp.nb_frames,
+            &mut buf[dst_offset..dst_offset + remaining],
             framing,
             Fill::Extensions,
         )?;
-
-        dst_offset += len as usize;
-        src_offset += packet_offset as usize;
-        remaining -= packet_offset;
+        src_offset += packet_len;
     }
 
     Ok(dst_offset)
