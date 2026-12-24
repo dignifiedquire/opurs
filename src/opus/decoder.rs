@@ -1385,6 +1385,19 @@ mod tests {
             Err(Error::BadArg)
         );
         assert_eq!(dec.decode24(Input::Lost, &mut [0; 961]), Err(Error::BadArg));
+        #[cfg(feature = "dred")]
+        {
+            let dred = Dred::new();
+            assert_eq!(dec.decode_dred(&dred, 0, &mut [0; 961]), Err(Error::BadArg));
+            assert_eq!(
+                dec.decode_dred24(&dred, 0, &mut [0; 961]),
+                Err(Error::BadArg)
+            );
+            assert_eq!(
+                dec.decode_dred_float(&dred, 0, &mut [0.0; 961]),
+                Err(Error::BadArg)
+            );
+        }
     }
 
     #[test]

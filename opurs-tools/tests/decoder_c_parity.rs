@@ -23,9 +23,10 @@ use opurs::OsceBwe;
 use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 #[cfg(feature = "dnn")]
 use opurs::{
-    dred::Processing,
+    dred::{Dred, DredDecoder, Processing},
     internals::{
-        DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID, ExtensionData, Fill, pad_with_extensions,
+        DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID, DredEncoder, ExtensionData, Fill,
+        pad_with_extensions, select_arch,
     },
 };
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
@@ -814,21 +815,94 @@ fn dred_decode_at_extreme_offsets_matches_c() {
     }
 }
 
+/// Returns a packet of one empty 20 ms CELT frame with the DRED `payload`.
 #[cfg(feature = "dnn")]
-#[test]
-fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
-    let mut dred = vec![b'D', DRED_EXPERIMENTAL_VERSION as u8];
-    dred.extend([0xFF; 1000]);
+fn dred_packet(payload: &[u8]) -> Vec<u8> {
+    let mut data = vec![b'D', DRED_EXPERIMENTAL_VERSION as u8];
+    data.extend(payload);
     let extension = ExtensionData {
         id: DRED_EXTENSION_ID,
         frame: 0,
-        data: dred,
+        data,
     };
     let mut packet = vec![0; 1100];
     packet[0] = 31 << 3;
     let len = pad_with_extensions(&mut packet, 1, 1100, Fill::Extensions, &[extension])
         .expect("valid carrier");
     packet.truncate(len);
+    packet
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn every_dred_quantizer_limit_decodes_like_c() {
+    const LATENT_SAMPLES: usize = 640;
+    let signal = Signal::Noise { amplitude: 8000 };
+    let packets = encode(&Stream {
+        sample_rate: 16_000,
+        channels: 1,
+        application: OPUS_APPLICATION_VOIP,
+        segments: vec![Segment {
+            controls: Vec::new(),
+            signal: signal.clone(),
+            frame_units: 8,
+            frames: 20,
+        }],
+    });
+    let arch = select_arch();
+    let mut encoder = DredEncoder::new();
+    encoder.init(16_000, 1);
+    let mut t = 0;
+    for _ in 0..60 {
+        let pcm = render(&signal, 320, 1, 16_000, &mut t);
+        let pcm: Vec<_> = pcm.iter().map(|&x| f32::from(x) / 32768.0).collect();
+        encoder.compute_latents(&pcm, 320, 0, arch);
+    }
+    let decoder = DredDecoder::new().expect("built-in model");
+
+    for qmax in 9..=15 {
+        let mut payload = [0; 500];
+        let len = encoder.encode_payload(&mut payload, 16, 500, 8, 7, qmax, &[1; 512], arch);
+        let packet = dred_packet(&payload[..len]);
+        let rate = SampleRate::Hz16000;
+        let span = decoder
+            .parse(&packet, 16_000, rate, Processing::Now, &mut Dred::new())
+            .expect("valid payload");
+        // With `dq` 7 the quantizer grows by 1 per latent vector, so the eighth one reaches 15.
+        assert!(span.available >= 8 * LATENT_SAMPLES);
+
+        let mut ops = vec![DecoderOp::SetComplexity(5)];
+        ops.extend(packets.iter().map(|packet| DecoderOp::Decode {
+            packet: packet.clone(),
+            part: PacketPart::Audio,
+            format: SampleFormat::F32,
+            frame_size: 320,
+        }));
+        ops.push(DecoderOp::DredParse {
+            packet,
+            max_dred_samples: 16_000,
+            sampling_rate: rate,
+            processing: Processing::Now,
+        });
+        let frames = span.available / 320;
+        ops.extend((1..=frames).rev().map(|frames| DecoderOp::DredDecode {
+            dred_offset: frames * 320,
+            format: SampleFormat::F32,
+            frame_size: 320,
+        }));
+        let mut pair = DecoderPair::new(rate, Channels::Mono).expect("valid decoder");
+        for op in &ops {
+            if let Err(divergence) = pair.apply(op) {
+                panic!("qmax {qmax}, {op:?}: {divergence:?}");
+            }
+        }
+    }
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
+    let packet = dred_packet(&[0xFF; 1000]);
 
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
