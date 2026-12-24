@@ -34,7 +34,7 @@ pub(crate) mod aarch64;
 pub(crate) fn noise_shape_quantizer_short_prediction(
     buf32: &[i32],
     coef16: &[i16],
-    order: i32,
+    order: usize,
     arch: Arch,
 ) -> i32 {
     #[cfg(target_arch = "aarch64")]
@@ -42,7 +42,7 @@ pub(crate) fn noise_shape_quantizer_short_prediction(
         // SAFETY: every aarch64 target includes NEON, and `arch.has_neon()` confirms the NEON tier
         // was selected.
         return unsafe {
-            aarch64::noise_shape_quantizer_short_prediction_neon(buf32, coef16, order)
+            aarch64::noise_shape_quantizer_short_prediction_neon(buf32, coef16, order as i32)
         };
     }
 
@@ -102,7 +102,7 @@ pub(crate) fn nsq_noise_shape_feedback_loop(
     data0: i32,
     data1: &mut [i32],
     coef: &[i16],
-    order: i32,
+    order: usize,
     arch: Arch,
 ) -> i32 {
     #[cfg(target_arch = "aarch64")]
@@ -185,7 +185,7 @@ pub(crate) fn nsq_del_dec(
     tilt_q14: &[i32],
     lf_shp_q14: &[i32],
     gains_q16: &[i32],
-    pitch_l: &[i32],
+    pitch_l: &[usize],
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
@@ -280,13 +280,13 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     x_sc_q10: &mut [i32],
     s_ltp: &[i16],
     s_ltp_q15: &mut [i32],
-    subfr: i32,
-    n_states_delayed_decision: i32,
+    subfr: usize,
+    n_states_delayed_decision: usize,
     ltp_scale_q14: i32,
     gains_q16: &[i32],
-    pitch_l: &[i32],
+    pitch_l: &[usize],
     signal_type: super::indices::SignalType,
-    decision_delay: i32,
+    decision_delay: usize,
 ) {
     assert!(ps_enc_c.arch.has_sse4_1());
     // SAFETY: `ps_enc_c.arch.has_sse4_1()` holds only when runtime detection found SSE4.1, because other
@@ -316,7 +316,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 #[inline]
 #[must_use]
-fn use_nsq_del_dec_avx2(arch: Arch, n_states: i32) -> bool {
+fn use_nsq_del_dec_avx2(arch: Arch, n_states: usize) -> bool {
     arch.has_avx2() && n_states > 2 && n_states <= 4
 }
 
@@ -339,21 +339,21 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     a_q12: &[i16],
     b_q14: &[i16],
     ar_shp_q13: &[i16],
-    lag: i32,
+    lag: usize,
     harm_shape_fir_packed_q14: i32,
     tilt_q14: i32,
     lf_shp_q14: i32,
     gain_q16: i32,
     lambda_q10: i32,
     offset_q10: i32,
-    length: i32,
-    subfr: i32,
-    shaping_lpc_order: i32,
-    predict_lpc_order: i32,
+    length: usize,
+    subfr: usize,
+    shaping_lpc_order: usize,
+    predict_lpc_order: usize,
     warping_q16: i32,
-    n_states_delayed_decision: i32,
-    smpl_buf_idx: &mut i32,
-    decision_delay: i32,
+    n_states_delayed_decision: usize,
+    smpl_buf_idx: &mut usize,
+    decision_delay: usize,
     arch: Arch,
 ) {
     assert!(arch.has_sse4_1());
@@ -397,7 +397,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 #[cfg(target_arch = "aarch64")]
 #[inline]
 #[must_use]
-fn use_neon_nsq_del_dec(arch: Arch, n_states: i32) -> bool {
+fn use_neon_nsq_del_dec(arch: Arch, n_states: usize) -> bool {
     arch.has_neon() && n_states > 2 && n_states <= 4
 }
 

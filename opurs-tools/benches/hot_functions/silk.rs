@@ -178,9 +178,9 @@ impl From<&NsqState> for CNsqState {
             s_ar2_q14: state.s_ar2_q14,
             s_lf_ar_shp_q14: state.s_lf_ar_shp_q14,
             s_diff_shp_q14: state.s_diff_shp_q14,
-            lag_prev: state.lag_prev,
-            s_ltp_buf_idx: state.s_ltp_buf_idx,
-            s_ltp_shp_buf_idx: state.s_ltp_shp_buf_idx,
+            lag_prev: state.lag_prev as i32,
+            s_ltp_buf_idx: state.s_ltp_buf_idx as i32,
+            s_ltp_shp_buf_idx: state.s_ltp_shp_buf_idx as i32,
             rand_seed: state.rand_seed,
             prev_gain_q16: state.prev_gain_q16,
             rewhite_flag: i32::from(state.rewhite_flag),
@@ -201,7 +201,7 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
         frame_length: FRAME_SIZE,
         subfr_length: SUBFRAME_SIZE,
         ltp_mem_length: FRAME_SIZE,
-        predict_lpc_order: LPC_ORDER as i32,
+        predict_lpc_order: LPC_ORDER,
         shaping_lpc_order: 24,
         n_states_delayed_decision: 4,
         warping_q16: 15728,
@@ -213,6 +213,7 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
         seed: voiced_frame::SEED,
         ..SideInfoIndices::default()
     };
+    let pitch_lags = voiced_frame::PITCH_LAGS.map(|lag| lag as usize);
     let quantize =
         |state: &mut NsqState, indices: &mut SideInfoIndices, x16: &[i16], pulses: &mut [i8]| {
             state.quantize_del_dec(
@@ -227,7 +228,7 @@ pub(crate) fn bench_silk_nsq_del_dec(c: &mut Criterion) {
                 &voiced_frame::TILT_Q14,
                 &voiced_frame::LF_SHP_Q14,
                 &voiced_frame::GAINS_Q16,
-                &voiced_frame::PITCH_LAGS,
+                &pitch_lags,
                 voiced_frame::LAMBDA_Q10,
                 voiced_frame::LTP_SCALE_Q14,
             );

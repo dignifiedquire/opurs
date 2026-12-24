@@ -171,9 +171,9 @@ impl CommonEncoderState {
             frame_length: self.frame_length,
             subfr_length: self.subfr_length,
             ltp_mem_length: self.ltp_mem_length,
-            predict_lpc_order: self.predict_lpc_order as i32,
-            shaping_lpc_order: self.shaping_lpc_order as i32,
-            n_states_delayed_decision: self.n_states_delayed_decision as i32,
+            predict_lpc_order: self.predict_lpc_order,
+            shaping_lpc_order: self.shaping_lpc_order,
+            n_states_delayed_decision: self.n_states_delayed_decision,
             warping_q16: self.warping_q16,
             arch: self.arch,
         }

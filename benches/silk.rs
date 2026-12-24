@@ -50,7 +50,7 @@ fn bench_short_prediction(c: &mut Criterion) {
                 black_box(noise_shape_quantizer_short_prediction_scalar(
                     black_box(&buf32),
                     black_box(&coef16),
-                    order as i32,
+                    order,
                 ))
             });
         });
@@ -60,7 +60,7 @@ fn bench_short_prediction(c: &mut Criterion) {
                 black_box(noise_shape_quantizer_short_prediction(
                     black_box(&buf32),
                     black_box(&coef16),
-                    order as i32,
+                    order,
                     arch,
                 ))
             });
@@ -108,7 +108,7 @@ fn bench_feedback_loop(c: &mut Criterion) {
                     black_box(12345),
                     &mut data1,
                     &coef,
-                    order as i32,
+                    order,
                 ))
             });
         });
@@ -120,7 +120,7 @@ fn bench_feedback_loop(c: &mut Criterion) {
                     black_box(12345),
                     &mut data1,
                     &coef,
-                    order as i32,
+                    order,
                     arch,
                 ))
             });

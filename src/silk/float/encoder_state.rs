@@ -440,7 +440,7 @@ impl EncoderState {
         let Some(ps_range_enc) = ps_range_enc else {
             return 0;
         };
-        self.common.prev_lag = s_enc_ctrl.pitch_l[self.common.nb_subfr - 1] as usize;
+        self.common.prev_lag = s_enc_ctrl.pitch_l[self.common.nb_subfr - 1];
         self.common.prev_signal_type = self.common.indices.signal_type;
         self.common.first_frame_after_reset = false;
         (ps_range_enc.tell() + 7) >> 3
@@ -531,7 +531,7 @@ pub(crate) struct EncoderFrameParams {
     #[debug(skip)]
     pub ltp_coef: [f32; 20],
     pub ltp_scale: f32,
-    pub pitch_l: [i32; 4],
+    pub pitch_l: [usize; 4],
     #[debug(skip)]
     pub ar: [f32; 96],
     pub lf_ma_shp: [f32; 4],

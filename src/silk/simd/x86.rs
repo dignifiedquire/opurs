@@ -91,13 +91,13 @@ fn read_i32_i16(v: &[i16], i: usize) -> i32 {
 pub(crate) fn noise_shape_quantizer_short_prediction_sse4_1(
     buf32: &[i32],
     coef16: &[i16],
-    order: i32,
+    order: usize,
 ) -> i32 {
     let b = buf32.len();
     // The loads below read buf32[b - order..b] and coef16[..order].
-    assert!((order == 10 || order == 16) && b >= order as usize && coef16.len() >= order as usize);
+    assert!((order == 10 || order == 16) && b >= order && coef16.len() >= order);
 
-    let mut out: i32 = order >> 1;
+    let mut out: i32 = order as i32 >> 1;
 
     // Process first 8 elements (always present for order 10 or 16)
     // buf32 is indexed backwards from end: buf32[b-1] pairs with coef16[0],
@@ -284,18 +284,18 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     x_sc_q10: &mut [i32],
     s_ltp: &[i16],
     s_ltp_q15: &mut [i32],
-    subfr: i32,
-    n_states_delayed_decision: i32,
+    subfr: usize,
+    n_states_delayed_decision: usize,
     ltp_scale_q14: i32,
     gains_q16: &[i32],
-    pitch_l: &[i32],
+    pitch_l: &[usize],
     signal_type: SignalType,
-    decision_delay: i32,
+    decision_delay: usize,
 ) {
     // The raw loads and stores below cover x16[..subfr_length] and x_sc_q10[..subfr_length].
     assert!(x16.len() >= ps_enc_c.subfr_length && x_sc_q10.len() >= ps_enc_c.subfr_length);
-    let lag = pitch_l[subfr as usize];
-    let mut inv_gain_q31 = inverse32_varq(gains_q16[subfr as usize].max(1), 47);
+    let lag = pitch_l[subfr];
+    let mut inv_gain_q31 = inverse32_varq(gains_q16[subfr].max(1), 47);
 
     let inv_gain_q26 = ((inv_gain_q31 >> 4) + 1) >> 1;
 
@@ -323,23 +323,23 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
         if subfr == 0 {
             inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
         }
-        let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
-        let end = nsq.s_ltp_buf_idx as usize;
+        let start = nsq.s_ltp_buf_idx - lag - LTP_ORDER / 2;
+        let end = nsq.s_ltp_buf_idx;
         for j in start..end {
             s_ltp_q15[j] = smulwb(inv_gain_q31, i32::from(s_ltp[j]));
         }
     }
 
     // Gain adjustment
-    if gains_q16[subfr as usize] != nsq.prev_gain_q16 {
-        let gain_adj_q16 = div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
+    if gains_q16[subfr] != nsq.prev_gain_q16 {
+        let gain_adj_q16 = div32_varq(nsq.prev_gain_q16, gains_q16[subfr], 16);
 
         // SIMD scaling of s_ltp_shp_q14
         let xmm_gain_adj = _mm_set1_epi32(gain_adj_q16);
-        assert!(nsq.s_ltp_shp_buf_idx >= ps_enc_c.ltp_mem_length as i32);
-        assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
-        let shp_start = (nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
-        let shp_end = nsq.s_ltp_shp_buf_idx as usize;
+        assert!(nsq.s_ltp_shp_buf_idx >= ps_enc_c.ltp_mem_length);
+        assert!(nsq.s_ltp_shp_buf_idx <= nsq.s_ltp_shp_q14.len());
+        let shp_start = nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length;
+        let shp_end = nsq.s_ltp_shp_buf_idx;
         let mut shp = nsq.s_ltp_shp_q14[shp_start..shp_end].chunks_exact_mut(4);
         for v4 in shp.by_ref() {
             let vals = loadu_i32x4(v4, 0);
@@ -357,15 +357,15 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
 
         // Scale LTP prediction state
         if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
-            let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
-            let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
+            let start = nsq.s_ltp_buf_idx - lag - LTP_ORDER / 2;
+            let end = nsq.s_ltp_buf_idx - decision_delay;
             for val in s_ltp_q15[start..end].iter_mut() {
                 *val = smulww(gain_adj_q16, *val);
             }
         }
 
         // Per-state scaling
-        for ps_dd in ps_del_dec[..n_states_delayed_decision as usize].iter_mut() {
+        for ps_dd in ps_del_dec[..n_states_delayed_decision].iter_mut() {
             ps_dd.lf_ar_q14 = smulww(gain_adj_q16, ps_dd.lf_ar_q14);
             ps_dd.diff_q14 = smulww(gain_adj_q16, ps_dd.diff_q14);
             for j in 0..NSQ_LPC_BUF_LENGTH {
@@ -374,13 +374,13 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
             for j in 0..MAX_SHAPE_LPC_ORDER {
                 ps_dd.s_ar2_q14[j] = smulww(gain_adj_q16, ps_dd.s_ar2_q14[j]);
             }
-            for j in 0..DECISION_DELAY as usize {
+            for j in 0..DECISION_DELAY {
                 ps_dd.pred_q15[j] = smulww(gain_adj_q16, ps_dd.pred_q15[j]);
                 ps_dd.shape_q14[j] = smulww(gain_adj_q16, ps_dd.shape_q14[j]);
             }
         }
 
-        nsq.prev_gain_q16 = gains_q16[subfr as usize];
+        nsq.prev_gain_q16 = gains_q16[subfr];
     }
 }
 
@@ -403,39 +403,39 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
     a_q12: &[i16],
     b_q14: &[i16],
     ar_shp_q13: &[i16],
-    lag: i32,
+    lag: usize,
     harm_shape_fir_packed_q14: i32,
     tilt_q14: i32,
     lf_shp_q14: i32,
     gain_q16: i32,
     lambda_q10: i32,
     offset_q10: i32,
-    length: i32,
-    subfr: i32,
-    shaping_lpc_order: i32,
-    predict_lpc_order: i32,
+    length: usize,
+    subfr: usize,
+    shaping_lpc_order: usize,
+    predict_lpc_order: usize,
     warping_q16: i32,
-    n_states_delayed_decision: i32,
-    smpl_buf_idx: &mut i32,
-    decision_delay: i32,
+    n_states_delayed_decision: usize,
+    smpl_buf_idx: &mut usize,
+    decision_delay: usize,
 ) {
-    let n_states = n_states_delayed_decision as usize;
+    let n_states = n_states_delayed_decision;
     let mut ps_sample_state: [NsqSamplePair; MAX_DEL_DEC_STATES] =
         [[NsqSample::default(); 2]; MAX_DEL_DEC_STATES];
     let ps_sample_state = &mut ps_sample_state[..n_states];
 
-    let mut shp_lag_idx = (nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
-    let mut pred_lag_idx = (nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2) as usize;
+    let mut shp_lag_idx = nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2;
+    let mut pred_lag_idx = nsq.s_ltp_buf_idx - lag + LTP_ORDER / 2;
     let gain_q10: i32 = gain_q16 >> 6;
 
     // The raw loads below read a_q12[..8] (a_q12[..16] at order 16), b_q14[..4] and, when voiced,
     // s_ltp_q15 from p0 - 3 to p0 + length - 1; each state's s_lpc_q14 rows reach length + 14.
-    assert!(a_q12.len() >= 8 && a_q12.len() >= predict_lpc_order as usize);
-    assert!(length >= 0 && length as usize <= MAX_SUB_FRAME_LENGTH);
+    assert!(a_q12.len() >= 8 && a_q12.len() >= predict_lpc_order);
+    assert!(length <= MAX_SUB_FRAME_LENGTH);
     if signal_type == SignalType::Voiced {
-        let p0 = nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2;
-        assert!(b_q14.len() >= LTP_ORDER && p0 >= 4);
-        assert!(p0 as usize + length as usize <= s_ltp_q15.len());
+        assert!(b_q14.len() >= LTP_ORDER && nsq.s_ltp_buf_idx + LTP_ORDER / 2 >= lag + 4);
+        let p0 = nsq.s_ltp_buf_idx - lag + LTP_ORDER / 2;
+        assert!(p0 + length <= s_ltp_q15.len());
     }
     let rdo_offset = (lambda_q10 >> 1) - 512;
 
@@ -458,7 +458,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
         _mm_setzero_si128()
     };
 
-    for (_i, &x_q10_i) in x_q10.iter().take(length as usize).enumerate() {
+    for (_i, &x_q10_i) in x_q10.iter().take(length).enumerate() {
         // ---- LTP prediction (SIMD for 4 taps + 1 scalar) ----
         let mut ltp_pred_q14: i32;
         if signal_type == SignalType::Voiced {
@@ -506,7 +506,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 
         let n_ar_q11 = apply_shaping_filters(
             &mut ps_del_dec[..n_states],
-            &ar_shp_q13[..shaping_lpc_order as usize],
+            &ar_shp_q13[..shaping_lpc_order],
             warping_q16,
         );
 
@@ -518,7 +518,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             // ---- SIMD LPC prediction ----
             // The 16 LPC states ending at index NSQ_LPC_BUF_LENGTH - 1 + _i.
             let lpc = &ps_dd.s_lpc_q14[_i..NSQ_LPC_BUF_LENGTH + _i];
-            let mut lpc_pred_q14: i32 = predict_lpc_order >> 1;
+            let mut lpc_pred_q14: i32 = predict_lpc_order as i32 >> 1;
 
             let mut acc = _mm_setzero_si128();
 
@@ -575,7 +575,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             n_ar_q14 <<= 2;
 
             let n_lf_q14: i32 = {
-                let t1 = smulwb(ps_dd.shape_q14[*smpl_buf_idx as usize], lf_shp_q14);
+                let t1 = smulwb(ps_dd.shape_q14[*smpl_buf_idx], lf_shp_q14);
                 let t2 = smlawt(t1, ps_dd.lf_ar_q14, lf_shp_q14);
                 t2 << 2
             };
@@ -676,24 +676,21 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
         }
 
         // ---- Winner selection, pruning, output ----
-        *smpl_buf_idx = (*smpl_buf_idx - 1) % DECISION_DELAY;
-        if *smpl_buf_idx < 0 {
-            *smpl_buf_idx += DECISION_DELAY;
-        }
+        *smpl_buf_idx = (*smpl_buf_idx + DECISION_DELAY - 1) % DECISION_DELAY;
         let last_smple_idx = (*smpl_buf_idx + decision_delay) % DECISION_DELAY;
 
         let mut rdmin_q10 = ps_sample_state[0][0].rd_q10;
-        let mut winner_ind: i32 = 0;
+        let mut winner_ind: usize = 0;
         for (k, sample_state) in ps_sample_state.iter().take(n_states).enumerate().skip(1) {
             if sample_state[0].rd_q10 < rdmin_q10 {
                 rdmin_q10 = sample_state[0].rd_q10;
-                winner_ind = k as i32;
+                winner_ind = k;
             }
         }
 
-        let winner_rand_state = ps_del_dec[winner_ind as usize].rand_state[last_smple_idx as usize];
+        let winner_rand_state = ps_del_dec[winner_ind].rand_state[last_smple_idx];
         for k in 0..n_states {
-            if ps_del_dec[k].rand_state[last_smple_idx as usize] != winner_rand_state {
+            if ps_del_dec[k].rand_state[last_smple_idx] != winner_rand_state {
                 ps_sample_state[k][0].rd_q10 += 0x7fffffff >> 4;
                 ps_sample_state[k][1].rd_q10 += 0x7fffffff >> 4;
             }
@@ -701,46 +698,45 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 
         let mut rdmax_q10 = ps_sample_state[0][0].rd_q10;
         rdmin_q10 = ps_sample_state[0][1].rd_q10;
-        let mut rdmax_ind: i32 = 0;
-        let mut rdmin_ind: i32 = 0;
+        let mut rdmax_ind: usize = 0;
+        let mut rdmin_ind: usize = 0;
         for (k, sample_state) in ps_sample_state.iter().take(n_states).enumerate().skip(1) {
             if sample_state[0].rd_q10 > rdmax_q10 {
                 rdmax_q10 = sample_state[0].rd_q10;
-                rdmax_ind = k as i32;
+                rdmax_ind = k;
             }
             if sample_state[1].rd_q10 < rdmin_q10 {
                 rdmin_q10 = sample_state[1].rd_q10;
-                rdmin_ind = k as i32;
+                rdmin_ind = k;
             }
         }
 
         if rdmin_q10 < rdmax_q10 {
             if rdmax_ind != rdmin_ind {
                 let (left, right) = if rdmax_ind < rdmin_ind {
-                    let (left_states, right_states) = ps_del_dec.split_at_mut(rdmin_ind as usize);
-                    (&mut left_states[rdmax_ind as usize], &right_states[0])
+                    let (left_states, right_states) = ps_del_dec.split_at_mut(rdmin_ind);
+                    (&mut left_states[rdmax_ind], &right_states[0])
                 } else {
-                    let (left_states, right_states) = ps_del_dec.split_at_mut(rdmax_ind as usize);
-                    (&mut right_states[0], &left_states[rdmin_ind as usize])
+                    let (left_states, right_states) = ps_del_dec.split_at_mut(rdmax_ind);
+                    (&mut right_states[0], &left_states[rdmin_ind])
                 };
                 left.copy_partial_from(right, _i);
             }
-            ps_sample_state[rdmax_ind as usize][0] = ps_sample_state[rdmin_ind as usize][1];
+            ps_sample_state[rdmax_ind][0] = ps_sample_state[rdmin_ind][1];
         }
 
-        if subfr > 0 || _i as i32 >= decision_delay {
-            let ps_dd_w = &ps_del_dec[winner_ind as usize];
-            let out_idx = pulses_off + _i - decision_delay as usize;
-            pulses[out_idx] = (((ps_dd_w.q_q10[last_smple_idx as usize] >> 9) + 1) >> 1) as i8;
-            let xq_val = (i64::from(ps_dd_w.xq_q14[last_smple_idx as usize])
-                * i64::from(delayed_gain_q10[last_smple_idx as usize]))
+        if subfr > 0 || _i >= decision_delay {
+            let ps_dd_w = &ps_del_dec[winner_ind];
+            let out_idx = pulses_off + _i - decision_delay;
+            pulses[out_idx] = (((ps_dd_w.q_q10[last_smple_idx] >> 9) + 1) >> 1) as i8;
+            let xq_val = (i64::from(ps_dd_w.xq_q14[last_smple_idx])
+                * i64::from(delayed_gain_q10[last_smple_idx]))
                 >> 16;
             let rounded = ((xq_val as i32 >> 7) + 1) >> 1;
-            nsq.xq[xq_off + _i - decision_delay as usize] = rounded.clamp(-32768, 32767) as i16;
-            nsq.s_ltp_shp_q14[(nsq.s_ltp_shp_buf_idx - decision_delay) as usize] =
-                ps_dd_w.shape_q14[last_smple_idx as usize];
-            s_ltp_q15[(nsq.s_ltp_buf_idx - decision_delay) as usize] =
-                ps_dd_w.pred_q15[last_smple_idx as usize];
+            nsq.xq[xq_off + _i - decision_delay] = rounded.clamp(-32768, 32767) as i16;
+            nsq.s_ltp_shp_q14[nsq.s_ltp_shp_buf_idx - decision_delay] =
+                ps_dd_w.shape_q14[last_smple_idx];
+            s_ltp_q15[nsq.s_ltp_buf_idx - decision_delay] = ps_dd_w.pred_q15[last_smple_idx];
         }
         nsq.s_ltp_shp_buf_idx += 1;
         nsq.s_ltp_buf_idx += 1;
@@ -751,20 +747,20 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             ps_dd.lf_ar_q14 = ps_ss.lf_ar_q14;
             ps_dd.diff_q14 = ps_ss.diff_q14;
             ps_dd.s_lpc_q14[NSQ_LPC_BUF_LENGTH + _i] = ps_ss.xq_q14;
-            ps_dd.xq_q14[*smpl_buf_idx as usize] = ps_ss.xq_q14;
-            ps_dd.q_q10[*smpl_buf_idx as usize] = ps_ss.q_q10;
-            ps_dd.pred_q15[*smpl_buf_idx as usize] = ps_ss.lpc_exc_q14 << 1;
-            ps_dd.shape_q14[*smpl_buf_idx as usize] = ps_ss.s_ltp_shp_q14;
+            ps_dd.xq_q14[*smpl_buf_idx] = ps_ss.xq_q14;
+            ps_dd.q_q10[*smpl_buf_idx] = ps_ss.q_q10;
+            ps_dd.pred_q15[*smpl_buf_idx] = ps_ss.lpc_exc_q14 << 1;
+            ps_dd.shape_q14[*smpl_buf_idx] = ps_ss.s_ltp_shp_q14;
             ps_dd.seed = ps_dd.seed.wrapping_add(((ps_ss.q_q10 >> 9) + 1) >> 1);
-            ps_dd.rand_state[*smpl_buf_idx as usize] = ps_dd.seed;
+            ps_dd.rand_state[*smpl_buf_idx] = ps_dd.seed;
             ps_dd.rd_q10 = ps_ss.rd_q10;
         }
-        delayed_gain_q10[*smpl_buf_idx as usize] = gain_q10;
+        delayed_gain_q10[*smpl_buf_idx] = gain_q10;
     }
 
     for dd in ps_del_dec[..n_states].iter_mut() {
         dd.s_lpc_q14
-            .copy_within(length as usize..length as usize + NSQ_LPC_BUF_LENGTH, 0);
+            .copy_within(length..length + NSQ_LPC_BUF_LENGTH, 0);
     }
 }
 
@@ -1240,13 +1236,13 @@ fn noise_shape_quantizer_short_prediction_x4(
 ///
 /// Upstream C: silk/x86/NSQ_del_dec_avx2.c:silk_LPC_analysis_filter_avx2
 #[target_feature(enable = "avx2")]
-fn lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: i32, order: i32) {
+fn lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: usize, order: usize) {
     // The loads below read input[i - order..=i] for i < len, and b[..order].
-    assert!((order == 10 || order == 16) && b.len() >= order as usize);
-    assert!(len <= order || len as usize <= input.len());
+    assert!((order == 10 || order == 16) && b.len() >= order);
+    assert!(len <= order || len <= input.len());
 
     for _i in order..len {
-        let i = _i as usize;
+        let i = _i;
 
         let in_v = _mm256_cvtepi16_epi32(loadu_i16x8(input, i - 8));
         let b_v = _mm256_cvtepi16_epi32(loadu_i16x8(b, 0));
@@ -1274,11 +1270,11 @@ fn lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: i32,
         let out32 = rshift_round(out32_q12, 12);
 
         // Saturate output
-        out[_i as usize] = sat16(out32);
+        out[_i] = sat16(out32);
     }
 
     // Set first d output samples to zero
-    for val in out.iter_mut().take(order as usize) {
+    for val in out.iter_mut().take(order) {
         *val = 0;
     }
 }
@@ -1331,12 +1327,12 @@ struct NsqDelDecAvx2 {
     #[debug(skip)]
     s_ar2_q14: [__m256i; MAX_SHAPE_LPC_ORDER],
     #[debug(skip)]
-    samples: [NsqDelDecSampleAvx2; DECISION_DELAY as usize],
+    samples: [NsqDelDecSampleAvx2; DECISION_DELAY],
     /// For each delayed sample, the byte selector from its lanes to the current states.
     ///
     /// The delayed samples stay in place when a state is replaced, and only these change.
     #[debug(skip)]
-    origins: [__m128i; DECISION_DELAY as usize],
+    origins: [__m128i; DECISION_DELAY],
 }
 
 impl NsqDelDecAvx2 {
@@ -1350,8 +1346,8 @@ impl NsqDelDecAvx2 {
             rd_q10: _mm_setzero_si128(),
             diff_q14: _mm_setzero_si128(),
             s_ar2_q14: [_mm256_setzero_si256(); MAX_SHAPE_LPC_ORDER],
-            samples: [NsqDelDecSampleAvx2::new_zeroed(); DECISION_DELAY as usize],
-            origins: [identity_selector(); DECISION_DELAY as usize],
+            samples: [NsqDelDecSampleAvx2::new_zeroed(); DECISION_DELAY],
+            origins: [identity_selector(); DECISION_DELAY],
         }
     }
 }
@@ -1370,32 +1366,32 @@ fn noise_shape_quantizer_del_dec_avx2(
     pulses_off: usize,
     pxq_off: usize,
     s_ltp_q15: &mut [i32],
-    delayed_gain_q10: &mut [i32; DECISION_DELAY as usize],
+    delayed_gain_q10: &mut [i32; DECISION_DELAY],
     a_q12: &[i16],
     b_q14: &[i16],
     ar_shp_q13: &[i16],
-    lag: i32,
+    lag: usize,
     harm_shape_fir_packed_q14: i32,
     tilt_q14: i32,
     lf_shp_q14: i32,
     gain_q16: i32,
     lambda_q10: i32,
     offset_q10: i32,
-    length: i32,
-    subfr: i32,
-    shaping_lpc_order: i32,
-    predict_lpc_order: i32,
+    length: usize,
+    subfr: usize,
+    shaping_lpc_order: usize,
+    predict_lpc_order: usize,
     warping_q16: i32,
     mask_del_dec: __m128i,
-    smpl_buf_idx: &mut i32,
-    decision_delay: i32,
+    smpl_buf_idx: &mut usize,
+    decision_delay: usize,
 ) {
-    let mut shp_lag_ptr_idx = (nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2) as usize;
-    let mut pred_lag_ptr_idx = (nsq.s_ltp_buf_idx - lag + LTP_ORDER as i32 / 2) as usize;
+    let mut shp_lag_ptr_idx = nsq.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2;
+    let mut pred_lag_ptr_idx = nsq.s_ltp_buf_idx - lag + LTP_ORDER / 2;
     let gain_q10 = gain_q16 >> 6;
     let warping_q32 = _mm256_set1_epi32(warping_q16 << 16);
     let mut a_q28 = [_mm256_setzero_si256(); NSQ_LPC_BUF_LENGTH];
-    let a_q28 = &mut a_q28[..predict_lpc_order as usize];
+    let a_q28 = &mut a_q28[..predict_lpc_order];
     for (shifted, &a_q12) in a_q28.iter_mut().zip(a_q12.iter().rev()) {
         *shifted = _mm256_set1_epi32(i32::from(a_q12) << 16);
     }
@@ -1404,7 +1400,7 @@ fn noise_shape_quantizer_del_dec_avx2(
         *shifted = _mm256_set1_epi32(i32::from(ar_shp_q13) << 16);
     }
 
-    for (_i, &x_q10_i) in x_q10.iter().take(length as usize).enumerate() {
+    for (_i, &x_q10_i) in x_q10.iter().take(length).enumerate() {
         // Long-term prediction
         let ltp_pred_q14: i32;
         if signal_type == SignalType::Voiced {
@@ -1461,8 +1457,8 @@ fn noise_shape_quantizer_del_dec_avx2(
             mm256_smulwb_epi64(ps_del_dec.s_ar2_q14[0], warping_q32),
         );
         // The products are summed in the high halves of the lanes
-        let mut n_ar_q11 = _mm256_set1_epi32(shaping_lpc_order >> 1);
-        for j in 0..shaping_lpc_order as usize - 1 {
+        let mut n_ar_q11 = _mm256_set1_epi32(shaping_lpc_order as i32 >> 1);
+        for j in 0..shaping_lpc_order - 1 {
             let tmp1 = ps_del_dec.s_ar2_q14[j];
             ps_del_dec.s_ar2_q14[j] = tmp0;
             n_ar_q11 = _mm256_add_epi32(n_ar_q11, _mm256_mul_epi32(tmp0, ar_shp_q29[j]));
@@ -1474,10 +1470,10 @@ fn noise_shape_quantizer_del_dec_avx2(
                 ),
             );
         }
-        ps_del_dec.s_ar2_q14[shaping_lpc_order as usize - 1] = tmp0;
+        ps_del_dec.s_ar2_q14[shaping_lpc_order - 1] = tmp0;
         n_ar_q11 = _mm256_add_epi32(
             n_ar_q11,
-            _mm256_mul_epi32(tmp0, ar_shp_q29[shaping_lpc_order as usize - 1]),
+            _mm256_mul_epi32(tmp0, ar_shp_q29[shaping_lpc_order - 1]),
         );
 
         let mut n_ar_q14 = cvtepi64_epi32_high(n_ar_q11);
@@ -1485,10 +1481,7 @@ fn noise_shape_quantizer_del_dec_avx2(
         n_ar_q14 = _mm_add_epi32(n_ar_q14, mm_smulwb_epi32(ps_del_dec.lf_ar_q14, tilt_q14)); // Q12
         n_ar_q14 = _mm_slli_epi32(n_ar_q14, 2); // Q12 -> Q14
 
-        let tmp0_lf = mm_smulwb_epi32(
-            ps_del_dec.samples[*smpl_buf_idx as usize].shape_q14,
-            lf_shp_q14,
-        );
+        let tmp0_lf = mm_smulwb_epi32(ps_del_dec.samples[*smpl_buf_idx].shape_q14, lf_shp_q14);
         let tmp1_lf = mm_smulwb_epi32(ps_del_dec.lf_ar_q14, lf_shp_q14 >> 16);
         let n_lf_q14 = _mm_add_epi32(tmp0_lf, tmp1_lf); // Q12
         let n_lf_q14 = _mm_slli_epi32(n_lf_q14, 2); // Q12 -> Q14
@@ -1572,15 +1565,13 @@ fn noise_shape_quantizer_del_dec_avx2(
         let last_smple_idx = (*smpl_buf_idx + decision_delay) % DECISION_DELAY;
 
         // Copy last sample fields to avoid borrow conflicts when mutating ps_del_dec.samples below
-        let last_origin = ps_del_dec.origins[last_smple_idx as usize];
-        let last_rand_state = _mm_shuffle_epi8(
-            ps_del_dec.samples[last_smple_idx as usize].rand_state,
-            last_origin,
-        );
-        let last_q_q10 = ps_del_dec.samples[last_smple_idx as usize].q_q10;
-        let last_xq_q14 = ps_del_dec.samples[last_smple_idx as usize].xq_q14;
-        let last_shape_q14 = ps_del_dec.samples[last_smple_idx as usize].shape_q14;
-        let last_pred_q15 = ps_del_dec.samples[last_smple_idx as usize].pred_q15;
+        let last_origin = ps_del_dec.origins[last_smple_idx];
+        let last_rand_state =
+            _mm_shuffle_epi8(ps_del_dec.samples[last_smple_idx].rand_state, last_origin);
+        let last_q_q10 = ps_del_dec.samples[last_smple_idx].q_q10;
+        let last_xq_q14 = ps_del_dec.samples[last_smple_idx].xq_q14;
+        let last_shape_q14 = ps_del_dec.samples[last_smple_idx].shape_q14;
+        let last_pred_q15 = ps_del_dec.samples[last_smple_idx].pred_q15;
 
         // Find winner
         let rdmin_q10 = mm_mask_hmin_epi32(_mm256_castsi256_si128(ss_rd_q10), mask_del_dec);
@@ -1645,25 +1636,25 @@ fn noise_shape_quantizer_del_dec_avx2(
         }
 
         // Write samples from winner to output and long-term filter states
-        if subfr > 0 || _i as i32 >= decision_delay {
+        if subfr > 0 || _i >= decision_delay {
             let winner_selector = _mm_shuffle_epi8(last_origin, winner_selector);
-            pulses[pulses_off + _i - decision_delay as usize] =
+            pulses[pulses_off + _i - decision_delay] =
                 rshift_round(select_winner(last_q_q10, winner_selector), 10) as i8;
-            nsq.xq[pxq_off + _i - decision_delay as usize] = sat16(sar_round_smulww(
+            nsq.xq[pxq_off + _i - decision_delay] = sat16(sar_round_smulww(
                 select_winner(last_xq_q14, winner_selector),
-                delayed_gain_q10[last_smple_idx as usize],
+                delayed_gain_q10[last_smple_idx],
                 8,
             ) as i32);
-            nsq.s_ltp_shp_q14[(nsq.s_ltp_shp_buf_idx - decision_delay) as usize] =
+            nsq.s_ltp_shp_q14[nsq.s_ltp_shp_buf_idx - decision_delay] =
                 select_winner(last_shape_q14, winner_selector);
-            s_ltp_q15[(nsq.s_ltp_buf_idx - decision_delay) as usize] =
+            s_ltp_q15[nsq.s_ltp_buf_idx - decision_delay] =
                 select_winner(last_pred_q15, winner_selector);
         }
         nsq.s_ltp_shp_buf_idx += 1;
         nsq.s_ltp_buf_idx += 1;
 
         // Update states
-        let ps_sample = &mut ps_del_dec.samples[*smpl_buf_idx as usize];
+        let ps_sample = &mut ps_del_dec.samples[*smpl_buf_idx];
         ps_del_dec.seed = _mm_add_epi32(
             ps_del_dec.seed,
             mm_srai_round_epi32(_mm256_castsi256_si128(ss_q_q10), 10),
@@ -1677,13 +1668,13 @@ fn noise_shape_quantizer_del_dec_avx2(
         ps_sample.pred_q15 = _mm256_castsi256_si128(ss_lpc_exc_q14);
         ps_sample.shape_q14 = _mm256_castsi256_si128(ss_s_ltp_shp_q14);
         ps_sample.rand_state = ps_del_dec.seed;
-        ps_del_dec.origins[*smpl_buf_idx as usize] = identity_selector();
-        delayed_gain_q10[*smpl_buf_idx as usize] = gain_q10;
+        ps_del_dec.origins[*smpl_buf_idx] = identity_selector();
+        delayed_gain_q10[*smpl_buf_idx] = gain_q10;
     }
 
     // Update LPC states
     for ii in 0..NSQ_LPC_BUF_LENGTH {
-        ps_del_dec.s_lpc_q14[ii] = ps_del_dec.s_lpc_q14[length as usize + ii];
+        ps_del_dec.s_lpc_q14[ii] = ps_del_dec.s_lpc_q14[length + ii];
     }
 }
 
@@ -1700,17 +1691,17 @@ fn nsq_del_dec_scale_states_avx2(
     x_sc_q10: &mut [i32],
     s_ltp: &[i16],
     s_ltp_q15: &mut [i32],
-    subfr: i32,
+    subfr: usize,
     ltp_scale_q14: i32,
     gains_q16: &[i32],
-    pitch_l: &[i32],
+    pitch_l: &[usize],
     signal_type: SignalType,
-    decision_delay: i32,
+    decision_delay: usize,
 ) {
     // The raw loads and stores below cover x16[..subfr_length] and x_sc_q10[..subfr_length].
     assert!(x16.len() >= ps_enc_c.subfr_length && x_sc_q10.len() >= ps_enc_c.subfr_length);
-    let lag = pitch_l[subfr as usize];
-    let mut inv_gain_q31 = inverse32_varq(gains_q16[subfr as usize].max(1), 47);
+    let lag = pitch_l[subfr];
+    let mut inv_gain_q31 = inverse32_varq(gains_q16[subfr].max(1), 47);
 
     // Scale input
     let inv_gain_q26 = rshift_round(inv_gain_q31, 5);
@@ -1733,22 +1724,22 @@ fn nsq_del_dec_scale_states_avx2(
             // silk_LSHIFT(smulwb(inv_gain_q31, ltp_scale_q14), 2)
             inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
         }
-        let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
-        let end = nsq.s_ltp_buf_idx as usize;
+        let start = nsq.s_ltp_buf_idx - lag - LTP_ORDER / 2;
+        let end = nsq.s_ltp_buf_idx;
         for jj in start..end {
             s_ltp_q15[jj] = smulwb(inv_gain_q31, i32::from(s_ltp[jj]));
         }
     }
 
     // Adjust for changing gain
-    if gains_q16[subfr as usize] != nsq.prev_gain_q16 {
-        let gain_adj_q16 = div32_varq(nsq.prev_gain_q16, gains_q16[subfr as usize], 16);
+    if gains_q16[subfr] != nsq.prev_gain_q16 {
+        let gain_adj_q16 = div32_varq(nsq.prev_gain_q16, gains_q16[subfr], 16);
 
         // Scale long-term shaping state
-        assert!(nsq.s_ltp_shp_buf_idx >= ps_enc_c.ltp_mem_length as i32);
-        assert!(nsq.s_ltp_shp_buf_idx as usize <= nsq.s_ltp_shp_q14.len());
-        let shp_start = (nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length as i32) as usize;
-        let shp_end = nsq.s_ltp_shp_buf_idx as usize;
+        assert!(nsq.s_ltp_shp_buf_idx >= ps_enc_c.ltp_mem_length);
+        assert!(nsq.s_ltp_shp_buf_idx <= nsq.s_ltp_shp_q14.len());
+        let shp_start = nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length;
+        let shp_end = nsq.s_ltp_shp_buf_idx;
         let mut shp = nsq.s_ltp_shp_q14[shp_start..shp_end].chunks_exact_mut(4);
         for v4 in shp.by_ref() {
             storeu_i32x4(v4, 0, mm_smulww_epi32(loadu_i32x4(v4, 0), gain_adj_q16));
@@ -1759,8 +1750,8 @@ fn nsq_del_dec_scale_states_avx2(
 
         // Scale long-term prediction state
         if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
-            let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
-            let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
+            let start = nsq.s_ltp_buf_idx - lag - LTP_ORDER / 2;
+            let end = nsq.s_ltp_buf_idx - decision_delay;
             for val in s_ltp_q15[start..end].iter_mut() {
                 *val = smulww(*val, gain_adj_q16);
             }
@@ -1774,7 +1765,7 @@ fn nsq_del_dec_scale_states_avx2(
         for jj in 0..NSQ_LPC_BUF_LENGTH {
             ps_del_dec.s_lpc_q14[jj] = mm_smulww_epi32(ps_del_dec.s_lpc_q14[jj], gain_adj_q16);
         }
-        for jj in 0..DECISION_DELAY as usize {
+        for jj in 0..DECISION_DELAY {
             ps_del_dec.samples[jj].pred_q15 =
                 mm_smulww_epi32(ps_del_dec.samples[jj].pred_q15, gain_adj_q16);
             ps_del_dec.samples[jj].shape_q14 =
@@ -1788,7 +1779,7 @@ fn nsq_del_dec_scale_states_avx2(
         }
 
         // Save inverse gain
-        nsq.prev_gain_q16 = gains_q16[subfr as usize];
+        nsq.prev_gain_q16 = gains_q16[subfr];
     }
 }
 
@@ -1811,7 +1802,7 @@ pub(crate) fn nsq_del_dec_avx2(
     tilt_q14: &[i32],
     lf_shp_q14: &[i32],
     gains_q16: &[i32],
-    pitch_l: &[i32],
+    pitch_l: &[usize],
     lambda_q10: i32,
     ltp_scale_q14: i32,
 ) {
@@ -1852,20 +1843,20 @@ pub(crate) fn nsq_del_dec_avx2(
     }
 
     let offset_q10 = ps_indices.quant_offset_q10();
-    let mut smpl_buf_idx: i32 = 0;
+    let mut smpl_buf_idx: usize = 0;
 
-    let mut decision_delay = DECISION_DELAY.min(subfr_len as i32);
+    let mut decision_delay = DECISION_DELAY.min(subfr_len);
 
     // For voiced frames limit the decision delay
     if ps_indices.signal_type == SignalType::Voiced {
         for &pl in pitch_l.iter().take(ps_enc_c.nb_subfr) {
-            decision_delay = decision_delay.min(pl - LTP_ORDER as i32 / 2 - 1);
+            decision_delay = decision_delay.min(pl - LTP_ORDER / 2 - 1);
         }
     } else if lag > 0 {
-        decision_delay = decision_delay.min(lag - LTP_ORDER as i32 / 2 - 1);
+        decision_delay = decision_delay.min(lag - LTP_ORDER / 2 - 1);
     }
 
-    let lsf_interpolation_flag: i32 = if i32::from(ps_indices.nlsf_interp_coef_q2) == 4 {
+    let lsf_interpolation_flag: usize = if i32::from(ps_indices.nlsf_interp_coef_q2) == 4 {
         0
     } else {
         1
@@ -1876,22 +1867,22 @@ pub(crate) fn nsq_del_dec_avx2(
     let mut s_ltp = [0i16; 2 * MAX_FRAME_LENGTH];
     let s_ltp = &mut s_ltp[..ltp_mem_len + frame_len];
     let mut x_sc_q10 = [0i32; MAX_SUB_FRAME_LENGTH];
-    let mut delayed_gain_q10 = [0i32; DECISION_DELAY as usize];
+    let mut delayed_gain_q10 = [0i32; DECISION_DELAY];
 
     let mut pxq_off: usize = ltp_mem_len;
-    nsq.s_ltp_shp_buf_idx = ltp_mem_len as i32;
-    nsq.s_ltp_buf_idx = ltp_mem_len as i32;
-    let mut subfr: i32 = 0;
+    nsq.s_ltp_shp_buf_idx = ltp_mem_len;
+    nsq.s_ltp_buf_idx = ltp_mem_len;
+    let mut subfr: usize = 0;
     let mut x16_off: usize = 0;
     let mut pulses_off: usize = 0;
 
     for k in 0..ps_enc_c.nb_subfr {
-        let a_q12_off = ((k >> 1) | ((1 - lsf_interpolation_flag) as usize)) * MAX_LPC_ORDER;
-        let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order as usize];
+        let a_q12_off = ((k >> 1) | (1 - lsf_interpolation_flag)) * MAX_LPC_ORDER;
+        let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order];
         let b_q14_off = k * LTP_ORDER;
         let b_q14 = &ltp_coef_q14[b_q14_off..b_q14_off + LTP_ORDER];
         let ar_shp_off = k * MAX_SHAPE_LPC_ORDER;
-        let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order as usize];
+        let ar_shp_q13 = &ar_q13[ar_shp_off..ar_shp_off + ps_enc_c.shaping_lpc_order];
 
         // Noise shape parameters
         debug_assert!(harm_shape_gain_q14[k] >= 0);
@@ -1903,7 +1894,7 @@ pub(crate) fn nsq_del_dec_avx2(
             lag = pitch_l[k];
 
             // Re-whitening
-            if (k as i32) & (3 ^ (lsf_interpolation_flag << 1)) == 0 {
+            if k & (3 ^ (lsf_interpolation_flag << 1)) == 0 {
                 if k == 2 {
                     // RESET DELAYED DECISIONS
                     let rdmin_q10 = mm_mask_hmin_epi32(ps_del_dec.rd_q10, mask_del_dec);
@@ -1924,20 +1915,18 @@ pub(crate) fn nsq_del_dec_avx2(
                     let mut last_smple_idx = smpl_buf_idx + decision_delay;
                     for ii in 0..decision_delay {
                         last_smple_idx = (last_smple_idx + DECISION_DELAY - 1) % DECISION_DELAY;
-                        let ps_sample = &ps_del_dec.samples[last_smple_idx as usize];
-                        let winner_selector = _mm_shuffle_epi8(
-                            ps_del_dec.origins[last_smple_idx as usize],
-                            winner_selector,
-                        );
-                        pulses[(pulses_off as isize + (ii - decision_delay) as isize) as usize] =
+                        let ps_sample = &ps_del_dec.samples[last_smple_idx];
+                        let winner_selector =
+                            _mm_shuffle_epi8(ps_del_dec.origins[last_smple_idx], winner_selector);
+                        pulses[pulses_off + ii - decision_delay] =
                             rshift_round(select_winner(ps_sample.q_q10, winner_selector), 10) as i8;
-                        nsq.xq[(pxq_off as isize + (ii - decision_delay) as isize) as usize] =
-                            sat16(sar_round_smulww(
-                                select_winner(ps_sample.xq_q14, winner_selector),
-                                gains_q16[1],
-                                14,
-                            ) as i32);
-                        nsq.s_ltp_shp_q14[(nsq.s_ltp_shp_buf_idx - decision_delay + ii) as usize] =
+                        nsq.xq[pxq_off + ii - decision_delay] = sat16(sar_round_smulww(
+                            select_winner(ps_sample.xq_q14, winner_selector),
+                            gains_q16[1],
+                            14,
+                        )
+                            as i32);
+                        nsq.s_ltp_shp_q14[nsq.s_ltp_shp_buf_idx + ii - decision_delay] =
                             select_winner(ps_sample.shape_q14, winner_selector);
                     }
 
@@ -1945,19 +1934,18 @@ pub(crate) fn nsq_del_dec_avx2(
                 }
 
                 // Rewhiten with new a coefs
-                let start_idx =
-                    ltp_mem_len as i32 - lag - ps_enc_c.predict_lpc_order - LTP_ORDER as i32 / 2;
+                let start_idx = ltp_mem_len - lag - ps_enc_c.predict_lpc_order - LTP_ORDER / 2;
                 debug_assert!(start_idx > 0);
 
                 lpc_analysis_filter_avx2(
-                    &mut s_ltp[start_idx as usize..],
-                    &nsq.xq[(start_idx + k as i32 * subfr_len as i32) as usize..],
+                    &mut s_ltp[start_idx..],
+                    &nsq.xq[(start_idx + k * subfr_len)..],
                     a_q12,
-                    ltp_mem_len as i32 - start_idx,
+                    ltp_mem_len - start_idx,
                     ps_enc_c.predict_lpc_order,
                 );
 
-                nsq.s_ltp_buf_idx = ltp_mem_len as i32;
+                nsq.s_ltp_buf_idx = ltp_mem_len;
                 nsq.rewhite_flag = true;
             }
         }
@@ -1970,7 +1958,7 @@ pub(crate) fn nsq_del_dec_avx2(
             &mut x_sc_q10[..subfr_len],
             s_ltp,
             s_ltp_q15,
-            k as i32,
+            k,
             ltp_scale_q14,
             gains_q16,
             pitch_l,
@@ -2001,7 +1989,7 @@ pub(crate) fn nsq_del_dec_avx2(
             gains_q16[k],
             lambda_q10,
             offset_q10,
-            subfr_len as i32,
+            subfr_len,
             fresh_subfr,
             ps_enc_c.shaping_lpc_order,
             ps_enc_c.predict_lpc_order,
@@ -2027,19 +2015,17 @@ pub(crate) fn nsq_del_dec_avx2(
     let gain_q10 = gains_q16[ps_enc_c.nb_subfr - 1] >> 6;
     for ii in 0..decision_delay {
         last_smple_idx = (last_smple_idx + DECISION_DELAY - 1) % DECISION_DELAY;
-        let ps_sample = &ps_del_dec.samples[last_smple_idx as usize];
-        let winner_selector =
-            _mm_shuffle_epi8(ps_del_dec.origins[last_smple_idx as usize], winner_selector);
+        let ps_sample = &ps_del_dec.samples[last_smple_idx];
+        let winner_selector = _mm_shuffle_epi8(ps_del_dec.origins[last_smple_idx], winner_selector);
 
-        pulses[(pulses_off as isize + (ii - decision_delay) as isize) as usize] =
+        pulses[pulses_off + ii - decision_delay] =
             rshift_round(select_winner(ps_sample.q_q10, winner_selector), 10) as i8;
-        nsq.xq[(pxq_off as isize + (ii - decision_delay) as isize) as usize] =
-            sat16(sar_round_smulww(
-                select_winner(ps_sample.xq_q14, winner_selector),
-                gain_q10,
-                8,
-            ) as i32);
-        nsq.s_ltp_shp_q14[(nsq.s_ltp_shp_buf_idx - decision_delay + ii) as usize] =
+        nsq.xq[pxq_off + ii - decision_delay] = sat16(sar_round_smulww(
+            select_winner(ps_sample.xq_q14, winner_selector),
+            gain_q10,
+            8,
+        ) as i32);
+        nsq.s_ltp_shp_q14[nsq.s_ltp_shp_buf_idx + ii - decision_delay] =
             select_winner(ps_sample.shape_q14, winner_selector);
     }
     for ii in 0..NSQ_LPC_BUF_LENGTH {

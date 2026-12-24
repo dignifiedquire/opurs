@@ -72,7 +72,7 @@ impl NsqState {
         let mut tilt_q14: [i32; 4] = [0; 4];
         let mut harm_shape_gain_q14: [i32; 4] = [0; 4];
         for _i in 0..ps_enc_c.nb_subfr {
-            for j in 0..ps_enc_c.shaping_lpc_order as usize {
+            for j in 0..ps_enc_c.shaping_lpc_order {
                 ar_q13[_i * MAX_SHAPE_LPC_ORDER + j] =
                     float2int(ps_enc_ctrl.ar[_i * MAX_SHAPE_LPC_ORDER + j] * 8192.0f32) as i16;
             }
@@ -88,7 +88,7 @@ impl NsqState {
             ltp_coef_q14[_i] = float2int(ps_enc_ctrl.ltp_coef[_i] * 16384.0f32) as i16;
         }
         for j in 0..2 {
-            for _i in 0..ps_enc_c.predict_lpc_order as usize {
+            for _i in 0..ps_enc_c.predict_lpc_order {
                 pred_coef_q12[j][_i] = float2int(ps_enc_ctrl.pred_coef[j][_i] * 4096.0f32) as i16;
             }
         }

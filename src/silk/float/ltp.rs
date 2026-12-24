@@ -98,7 +98,7 @@ pub(crate) fn find_ltp(
     x_x: &mut [f32],
     r: &[f32],
     mut r_ptr: usize,
-    lag: &[i32],
+    lag: &[usize],
     subfr_length: usize,
     arch: Arch,
 ) {
@@ -112,7 +112,7 @@ pub(crate) fn find_ltp(
         .zip(lag)
     {
         let r_frame = &r[r_ptr..][..subfr_length];
-        let lag_frame = &r[r_ptr - lag as usize - LTP_ORDER / 2..][..subfr_length + LTP_ORDER - 1];
+        let lag_frame = &r[r_ptr - lag - LTP_ORDER / 2..][..subfr_length + LTP_ORDER - 1];
 
         corr_matrix(lag_frame, subfr_length, xx_ptr, LTP_ORDER, arch);
         corr_vector(lag_frame, r_frame, x_x_ptr, arch);
@@ -140,7 +140,7 @@ pub(crate) fn ltp_analysis_filter(
     x: &[f32],
     x_offset: usize,
     b: &[f32],
-    pitch_l: &[i32],
+    pitch_l: &[usize],
     inv_gains: &[f32],
     subfr_length: usize,
     nb_subfr: usize,
@@ -151,7 +151,7 @@ pub(crate) fn ltp_analysis_filter(
     let mut x_off: usize = x_offset;
     let mut res_off: usize = 0;
     for k in 0..nb_subfr {
-        let x_lag_base: usize = x_off - pitch_l[k] as usize;
+        let x_lag_base: usize = x_off - pitch_l[k];
         inv_gain = inv_gains[k];
         for _i in 0..LTP_ORDER {
             btmp[_i] = b[k * LTP_ORDER + _i];
