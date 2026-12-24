@@ -78,7 +78,8 @@ pub fn burg_modified(
             *reversed = x;
         }
     }
-    caf[0_usize] = c0 + f64::from(FIND_LPC_COND_FAC) * c0 + f64::from(1e-9f32);
+    // The noise corresponds to at least a unit pulse.
+    caf[0_usize] = c0 + f64::from(FIND_LPC_COND_FAC) * c0 + 1e-1;
     cab[0_usize] = caf[0_usize];
     inv_gain = f64::from(1.0f32);
     reached_max_gain = false;
