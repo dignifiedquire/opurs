@@ -177,6 +177,12 @@ foreach opt : feat
   set_variable('opt_' + opt[0].underscorify(), opt_foo)
 endforeach
 
+# DRED requires deep PLC
+if opt_dred.enabled()
+  opus_conf.set('ENABLE_DEEP_PLC', 1)
+  opt_deep_plc = opt_dred
+endif
+
 opt_asm = get_option('asm')
 opt_rtcd = get_option('rtcd')
 opt_intrinsics = get_option('intrinsics')
@@ -453,9 +459,9 @@ if not opt_intrinsics.disabled()
 
     if opus_arm_may_have_aarch64_neon_intr
       intrinsics_support += [intrin_name]
-      opus_conf.set('OPUS_X86_MAY_HAVE_AARCH64_NEON_INTR', 1)
+      opus_conf.set('OPUS_ARM_MAY_HAVE_AARCH64_NEON_INTR', 1)
       if opus_arm_presume_aarch64_neon_intr
-        opus_conf.set('OPUS_X86_PRESUME_AARCH64_NEON_INTR', 1)
+        opus_conf.set('OPUS_ARM_PRESUME_AARCH64_NEON_INTR', 1)
       endif
     else
       message('Compiler does not support @0@ intrinsics'.format(intrin_name))

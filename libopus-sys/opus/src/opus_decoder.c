@@ -479,9 +479,10 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
                                 st->arch );
         if( silk_ret ) {
            if (lost_flag) {
-              /* PLC failure should not be fatal */
-              silk_frame_size = frame_size;
-              for (i=0;i<frame_size*st->channels;i++)
+              /* PLC failure should not be fatal. Only fill what is left of
+                 the frame since pcm_ptr has already been advanced. */
+              silk_frame_size = frame_size - decoded_samples;
+              for (i=0;i<silk_frame_size*st->channels;i++)
                  pcm_ptr[i] = 0;
            } else {
              RESTORE_STACK;
@@ -624,7 +625,8 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
          MUST_SUCCEED(celt_decoder_ctl(celt_dec, CELT_SET_START_BAND(0)));
          celt_decode_with_ec(celt_dec, silence, 2, pcm, F2_5, NULL, celt_accum);
       }
-      st->rangeFinal = dec.rng;
+      /* The range decoder is not initialised when concealing (data == NULL). */
+      st->rangeFinal = data != NULL ? dec.rng : 0;
    }
 
    {
@@ -687,10 +689,12 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
          opus_val32 x;
 #ifdef ENABLE_RES24
          x = MULT32_32_Q16(pcm[i],gain);
+         /* Same headroom as the rest of the fixed-point pipeline. */
+         pcm[i] = SATURATE(x, SIG_SAT>>(SIG_SHIFT-RES_SHIFT));
 #else
          x = MULT16_32_P16(pcm[i],gain);
-#endif
          pcm[i] = SATURATE(x, 32767);
+#endif
       }
    }
 
@@ -1224,7 +1228,8 @@ int opus_decoder_ctl(OpusDecoder *st, int request, ...)
           goto bad_arg;
        }
        ret = lpcnet_plc_load_model(&st->lpcnet, data, len);
-       ret = silk_LoadOSCEModels(silk_dec, data, len) || ret;
+       if (silk_LoadOSCEModels(silk_dec, data, len) != 0 || ret != 0)
+          ret = OPUS_BAD_ARG;
    }
    break;
 #endif
@@ -1370,7 +1375,7 @@ int dred_decoder_load_model(OpusDREDDecoder *dec, const unsigned char *data, int
 {
     WeightArray *list;
     int ret;
-    parse_weights(&list, data, len);
+    if (parse_weights(&list, data, len) < 0) return OPUS_BAD_ARG;
     ret = init_rdovaedec(&dec->model, list);
     opus_free(list);
     if (ret == 0) dec->loaded = 1;
@@ -1439,7 +1444,7 @@ int opus_dred_decoder_ctl(OpusDREDDecoder *dred_dec, int request, ...)
       {
          goto bad_arg;
       }
-      return dred_decoder_load_model(dred_dec, data, len);
+      ret = dred_decoder_load_model(dred_dec, data, len);
    }
    break;
 # endif
@@ -1528,6 +1533,7 @@ OpusDRED *opus_dred_alloc(int *error)
       *error = OPUS_ALLOC_FAIL;
     return NULL;
   }
+  OPUS_CLEAR(dec, 1);
   return dec;
 #else
   if (error)
@@ -1595,6 +1601,7 @@ int opus_dred_process(OpusDREDDecoder *dred_dec, const OpusDRED *src, OpusDRED *
       OPUS_COPY(dst, src, 1);
    if (dst->process_stage == 2)
       return OPUS_OK;
+   celt_assert(dst->nb_latents >= 0 && dst->nb_latents <= DRED_NUM_REDUNDANCY_FRAMES/2);
    DRED_rdovae_decode_all(&dred_dec->model, dst->fec_features, dst->state, dst->latents, dst->nb_latents, dred_dec->arch);
    dst->process_stage = 2;
    return OPUS_OK;

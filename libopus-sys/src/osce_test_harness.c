@@ -10,13 +10,15 @@
 #include "config.h"
 
 #ifdef ENABLE_OSCE
+/* vec.h redefines __m256 without AVX, and float_cast.h includes intrin.h on Windows,
+ * which needs the real type. */
+#include "float_cast.h"
 #include "osce.h"
 #include "nndsp.h"
 #include "nnet.h"
 #include "vec.h"
 #include "pitch.h"
 #include "cpu_support.h"
-#include "float_cast.h"
 #include "os_support.h"
 #include "lace_data.h"
 #include "nolace_data.h"

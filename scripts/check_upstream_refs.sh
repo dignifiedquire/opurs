@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-UPSTREAM_ROOT="${1:-../libopus/opus}"
 VENDORED_ROOT="libopus-sys/opus"
+UPSTREAM_ROOT="${1:-$VENDORED_ROOT}"
 
 if [ ! -d "$UPSTREAM_ROOT" ]; then
   echo "error: upstream root not found: $UPSTREAM_ROOT" >&2
