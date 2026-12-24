@@ -112,7 +112,7 @@ fn test_entropy_encoder_overflow() {
     enc.finish();
 
     // The encoder should have errored (buffer overflow)
-    assert!(enc.error, "Encoder should have set error on overflow");
+    assert!(enc.error(), "Encoder should have set error on overflow");
 
     let mut dec = RangeCoder::new_decoder(&mut buf);
     // The raw bits should have been overwritten by range coder data
@@ -146,7 +146,7 @@ fn test_entropy_random_streams() {
         let sz = (crand(&mut rng) / ((RAND_MAX >> (crand(&mut rng) % 9)) + 1)) as usize;
 
         let mut data = vec![0u32; sz];
-        let mut tell = vec![0u32; sz + 1];
+        let mut tell = vec![0; sz + 1];
 
         let mut enc = RangeCoder::new_encoder(&mut buf);
         let zeros = crand(&mut rng).is_multiple_of(13);
@@ -168,18 +168,18 @@ fn test_entropy_random_streams() {
             }
         }
 
-        let tell_bits = enc.tell() as u32;
+        let tell_bits = enc.tell() as usize;
         enc.finish();
 
         assert_eq!(
-            enc.tell() as u32,
+            enc.tell() as usize,
             tell_bits,
             "tell() changed after finish(): {} instead of {} (seed: {seed}, iter: {i})",
             enc.tell(),
             tell_bits,
         );
 
-        let range_bytes = enc.offs;
+        let range_bytes = enc.range_bytes();
         assert!(
             tell_bits.div_ceil(8) >= range_bytes,
             "tell() lied, there's {range_bytes} bytes instead of {} (seed: {seed}, iter: {i})",
@@ -230,7 +230,7 @@ fn test_entropy_cross_method_compatibility() {
 
         let mut logp1 = vec![0u32; sz];
         let mut data = vec![0u32; sz];
-        let mut tell = vec![0u32; sz + 1];
+        let mut tell = vec![0; sz + 1];
         let mut enc_method = vec![0u32; sz];
 
         let mut enc = RangeCoder::new_encoder(&mut buf);
@@ -260,8 +260,8 @@ fn test_entropy_cross_method_compatibility() {
 
         enc.finish();
 
-        let range_bytes = enc.offs;
-        let tell_bits = enc.tell() as u32;
+        let range_bytes = enc.range_bytes();
+        let tell_bits = enc.tell() as usize;
         assert!(
             tell_bits.div_ceil(8) >= range_bytes,
             "tell() lied, there's {range_bytes} bytes instead of {} (seed: {seed}, iter: {i})",
@@ -339,17 +339,21 @@ fn test_entropy_patch_initial_bits() {
         enc.encode_bit_logp(false, 1);
         enc.encode_bit_logp(false, 2);
         enc.patch_initial_bits(3, 2);
-        assert!(!enc.error, "patch_initial_bits failed");
+        assert!(!enc.error(), "patch_initial_bits failed");
 
         // Patching 5 bits should fail (not enough data)
         enc.patch_initial_bits(0, 5);
         assert!(
-            enc.error,
+            enc.error(),
             "patch_initial_bits didn't fail when it should have"
         );
 
         enc.finish();
-        assert_eq!(enc.offs, 1, "Expected 1 byte after patch_initial_bits");
+        assert_eq!(
+            enc.range_bytes(),
+            1,
+            "Expected 1 byte after patch_initial_bits"
+        );
         assert_eq!(buf[0], 192, "Got {} when expecting 192", buf[0]);
     }
 
@@ -361,10 +365,14 @@ fn test_entropy_patch_initial_bits() {
         enc.encode_bit_logp(true, 6);
         enc.encode_bit_logp(false, 2);
         enc.patch_initial_bits(0, 2);
-        assert!(!enc.error, "patch_initial_bits failed (test 2)");
+        assert!(!enc.error(), "patch_initial_bits failed (test 2)");
 
         enc.finish();
-        assert_eq!(enc.offs, 2, "Expected 2 bytes after patch_initial_bits");
+        assert_eq!(
+            enc.range_bytes(),
+            2,
+            "Expected 2 bytes after patch_initial_bits"
+        );
         assert_eq!(buf[0], 63, "Got {} when expecting 63", buf[0]);
     }
 }
@@ -385,7 +393,7 @@ fn test_entropy_raw_bits_overflow() {
         }
         enc.finish();
         assert!(
-            enc.error,
+            enc.error(),
             "Raw bits overfill didn't fail when it should have"
         );
     }
@@ -397,6 +405,9 @@ fn test_entropy_raw_bits_overflow() {
             enc.encode_bits(0, 1);
         }
         enc.finish();
-        assert!(enc.error, "17 raw bits encoded in two bytes without error");
+        assert!(
+            enc.error(),
+            "17 raw bits encoded in two bytes without error"
+        );
     }
 }

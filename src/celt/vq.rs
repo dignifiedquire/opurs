@@ -148,10 +148,11 @@ fn exp_rotation1_stride1(x: &mut [f32], c: f32, s: f32, ms: f32) {
 /// A band with at least half as many pulses `k` as bins stays unchanged.
 ///
 /// Upstream C: celt/vq.c:exp_rotation
-#[inline]
+#[inline(always)]
 pub fn exp_rotation(x: &mut [f32], rotation: Rotation, stride: usize, k: i32, spread: Spread) {
     let mut stride2 = 0;
     let n = x.len() as i32;
+    // Most bands end here at high bitrates, and a call would cost more than this check.
     if 2 * k >= n {
         return;
     }
@@ -678,7 +679,7 @@ pub(crate) fn alg_quant(
             let yy = pvq_search_extra(x, iy, up_iy, k, up, refine);
             collapse_mask = extract_collapse_mask(up_iy, b);
             encode_pulses(&iy[..n], k, enc);
-            let bits_left = ext_enc.storage as i32 * 8 - ext_enc.tell();
+            let bits_left = ext_enc.buffer_bits() - ext_enc.tell();
             let large_logp = if bits_left > (n as i32 - 1) * (extra_bits + 3) + 1 {
                 3
             } else {
@@ -768,7 +769,7 @@ pub(crate) fn alg_unquant(
             ryy = iy[0] as f32 * iy[0] as f32 + iy[1] as f32 * iy[1] as f32;
         } else if extra_bits >= 2 {
             let up = (1 << extra_bits) - 1;
-            let bits_left = ext_dec.storage as i32 * 8 - ext_dec.tell();
+            let bits_left = ext_dec.buffer_bits() - ext_dec.tell();
             let large_logp = if bits_left > (n as i32 - 1) * (extra_bits + 3) + 1 {
                 3
             } else {

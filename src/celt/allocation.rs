@@ -737,7 +737,7 @@ pub(crate) fn compute_extra_allocation(
         }
 
         for i in start..tot_bands {
-            if ec.tell_frac() + 80 < (ec.storage * 8) << BITRES {
+            if ec.tell_frac() + 80 < ec.buffer_bits() << BITRES {
                 let clamped = (flat_e[i] - fill).max(min_arr[i]).min(cap[i] as f32);
                 // Upstream rounds with the double `.5`.
                 depth[i] = (0.5 + f64::from(4.0 * clamped)).floor() as i32;
@@ -746,7 +746,7 @@ pub(crate) fn compute_extra_allocation(
         }
     } else {
         for i in start..tot_bands {
-            if ec.tell_frac() + 80 < (ec.storage * 8) << BITRES {
+            if ec.tell_frac() + 80 < ec.buffer_bits() << BITRES {
                 depth[i] = ec.decode_depth(4 * cap[i], &mut last);
             }
         }

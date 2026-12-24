@@ -11,7 +11,7 @@ const NMAX: usize = 240;
 
 /// Test dimensions — matches upstream non-CUSTOM_MODES set (standard Opus).
 /// Using the standard set which covers all dimensions used in practice.
-const PN: &[i32] = &[
+const PN: &[usize] = &[
     2, 3, 4, 6, 8, 9, 11, 12, 16, 18, 22, 24, 32, 36, 44, 48, 64, 72, 88, 96, 144, 176,
 ];
 const PKMAX: &[i32] = &[
@@ -32,33 +32,34 @@ fn test_cwrs_encode_decode_roundtrip() {
                 break;
             }
 
-            let nc = pvq_v(n as u32, k as u32);
+            let nc = pvq_v(n, k as usize);
             // Sample up to ~20000 evenly-spaced indices
             let inc = (nc / 20_000).max(1);
 
             let mut i = 0u32;
             while i < nc {
                 let mut y = [0i32; NMAX];
+                let y = &mut y[..n];
 
                 // Index → pulse vector
-                cwrsi(n as usize, k, i, &mut y);
+                cwrsi(k, i, y);
 
                 // Verify pulse count: sum of absolute values == K
-                let sy: i32 = y[..n as usize].iter().map(|v| v.abs()).sum();
+                let sy: i32 = y.iter().map(|v| v.abs()).sum();
                 assert_eq!(
                     sy, k,
                     "N={n} K={k} i={i}: pulse count mismatch (sum |y| = {sy} != {k})"
                 );
 
                 // Vector → index (roundtrip)
-                let ii = icwrs(n as usize, &y);
+                let ii = icwrs(y);
                 assert_eq!(
                     ii, i,
                     "N={n} K={k}: combination index mismatch ({ii} != {i})"
                 );
 
                 // Verify combination count
-                let v = pvq_v(n as u32, k as u32);
+                let v = pvq_v(n, k as usize);
                 assert_eq!(
                     v, nc,
                     "N={n} K={k}: combination count mismatch ({v} != {nc})"

@@ -358,7 +358,7 @@ impl DredEncoder {
         ec_encoder.restore(ec_bak);
 
         let ec_buffer_fill = ((ec_encoder.tell() + 7) / 8) as usize;
-        ec_encoder.shrink(ec_buffer_fill as u32);
+        ec_encoder.shrink(ec_buffer_fill);
         ec_encoder.finish();
         ec_buffer_fill
     }

@@ -738,20 +738,7 @@ impl Decoder {
             }
             None => 0,
         };
-        let mut dec: RangeCoder<'_> = RangeCoder {
-            buf: &mut [],
-            storage: 0,
-            end_offs: 0,
-            end_window: 0,
-            nend_bits: 0,
-            nbits_total: 0,
-            offs: 0,
-            rng: 0,
-            val: 0,
-            ext: 0,
-            rem: 0,
-            error: false,
-        };
+        let mut dec = RangeCoder::new_decoder(&mut data_copy[..data_copy_len]);
 
         let mut audiosize: usize;
         let mode: Option<Mode>;
@@ -793,7 +780,6 @@ impl Decoder {
             audiosize = self.frame_size;
             mode = self.mode;
             bandwidth = self.bandwidth;
-            dec = RangeCoder::new_decoder(&mut data_copy[..data_copy_len]);
         } else {
             audiosize = frame_size;
             mode = if self.prev_redundancy {
@@ -1003,14 +989,16 @@ impl Decoder {
                 };
                 // A damaged packet can claim more redundancy than it has bytes.
                 match len.checked_sub(redundancy_bytes) {
-                    Some(rest) if 8 * rest as i32 >= dec.tell() => len = rest,
+                    Some(rest) if 8 * rest as i32 >= dec.tell() => {
+                        len = rest;
+                        dec.truncate(len);
+                    }
                     _ => {
                         len = 0;
                         redundancy_bytes = 0;
                         redundancy = false;
                     }
                 }
-                dec.storage = dec.storage.wrapping_sub(redundancy_bytes as u32);
             }
         }
         if mode != Some(Mode::CeltOnly) {
@@ -1117,7 +1105,7 @@ impl Decoder {
                     None,
                 );
             }
-            self.range_final = dec.rng;
+            self.range_final = dec.rng();
         }
         // SILK decodes into `pcm` and CELT accumulates on top of it, so nothing is mixed here.
         let celt_mode = celt_dec.mode;

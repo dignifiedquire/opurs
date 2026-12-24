@@ -646,7 +646,7 @@ pub(crate) fn bench_encode_pulses(c: &mut Criterion) {
                     start += n as usize;
                 }
                 enc.finish();
-                *range = enc.rng;
+                *range = enc.rng();
             },
             // SAFETY: `pulses` holds a vector of each size in `case.sizes`, `case.pulses` holds
             // the pulse count of each, and `packet` is writable for its length.
@@ -678,7 +678,7 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
                     start += n as usize;
                 }
                 enc.finish();
-                assert!(!enc.error);
+                assert!(!enc.error());
                 packet
             })
             .collect();
@@ -818,9 +818,9 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
         );
         if encode {
             ec.finish();
-            assert!(!ec.error);
+            assert!(!ec.error());
         }
-        seed ^ ec.rng
+        seed ^ ec.rng()
     };
 
     let signal = Signal::read_music().preemphasize();
