@@ -1007,6 +1007,7 @@ impl Encoder {
             if s != streams - 1 {
                 curr_max -= if curr_max > 253 { 2 } else { 1 };
             }
+            let curr_max = curr_max.max(0) as usize;
             if vbr == 0 && s == streams - 1 {
                 let rate = bits_to_bitrate(8 * curr_max as u32, fs as u32, frame_size as usize);
                 if let Ok(bitrate) = Bitrate::try_from(rate as i32) {
@@ -1015,7 +1016,7 @@ impl Encoder {
             }
             let len = encoder.encode_native(
                 &self.buf[..frame_size as usize * stream_channels],
-                &mut self.tmp_data[..curr_max.max(0) as usize],
+                &mut self.tmp_data[..curr_max],
                 &AnalysisInput {
                     samples,
                     channels: channels as usize,

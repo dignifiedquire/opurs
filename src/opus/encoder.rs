@@ -1224,6 +1224,8 @@ impl Encoder {
             redundancy = false;
             redundancy_bytes = 0;
         }
+        // This cannot go below 0. Every accepted bitrate gives a frame 24 bits or more, and a
+        // redundant frame leaves at least 19 bytes of the packet.
         let bits_target = (8 * (max_data_bytes - redundancy_bytes) as u32).min(bitrate_to_bits(
             self.bitrate_bps,
             self.fs,
