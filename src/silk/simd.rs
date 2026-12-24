@@ -266,6 +266,45 @@ pub(crate) fn nsq_del_dec(
     );
 }
 
+/// Scales the input and the states of the single-state quantizer with SSE4.1.
+///
+/// Upstream C: silk/x86/NSQ_sse4_1.c:silk_nsq_scale_states_sse4_1
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[inline]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+pub(crate) fn nsq_scale_states_sse4_1(
+    ps_enc_c: &super::nsq::NsqConfig,
+    nsq: &mut super::nsq::NsqState,
+    x16: &[i16],
+    x_sc_q10: &mut [i32],
+    s_ltp: &[i16],
+    s_ltp_q15: &mut [i32],
+    subfr: usize,
+    ltp_scale_q14: i32,
+    gains_q16: &[i32],
+    pitch_l: &[usize],
+    signal_type: super::indices::SignalType,
+) {
+    assert!(ps_enc_c.arch.has_sse4_1());
+    // SAFETY: the callee has no precondition besides SSE4.1. The assertion above holds only when
+    // runtime detection found it, because other crates cannot construct a SIMD tier of `Arch`.
+    unsafe {
+        x86::nsq_scale_states_sse4_1(
+            ps_enc_c,
+            nsq,
+            x16,
+            x_sc_q10,
+            s_ltp,
+            s_ltp_q15,
+            subfr,
+            ltp_scale_q14,
+            gains_q16,
+            pitch_l,
+            signal_type,
+        );
+    }
+}
+
 /// Run the SSE4.1 nsq del_dec scale_states.
 ///
 /// Upstream C: silk/x86/NSQ_del_dec_sse4_1.c:silk_nsq_del_dec_scale_states_sse4_1

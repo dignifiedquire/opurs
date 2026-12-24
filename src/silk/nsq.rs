@@ -114,6 +114,11 @@ impl NsqState {
         let mut x16_off: usize = 0;
         let mut pulses_off: usize = 0;
 
+        #[cfg(feature = "simd")]
+        let use_simd = super::simd::use_nsq_sse4_1(ps_enc_c.arch);
+        #[cfg(not(feature = "simd"))]
+        let use_simd = false;
+
         for k in 0..ps_enc_c.nb_subfr {
             let a_q12_off = ((k >> 1) | (1 - lsf_interpolation_flag)) * MAX_LPC_ORDER;
             let a_q12 = &pred_coef_q12[a_q12_off..a_q12_off + ps_enc_c.predict_lpc_order];
@@ -140,18 +145,35 @@ impl NsqState {
                     self.s_ltp_buf_idx = ltp_mem_len;
                 }
             }
-            self.scale_states(
-                ps_enc_c,
-                &x16[x16_off..x16_off + subfr_len],
-                &mut x_sc_q10,
-                &s_ltp,
-                &mut s_ltp_q15,
-                k,
-                ltp_scale_q14,
-                gains_q16,
-                pitch_l,
-                ps_indices.signal_type,
-            );
+            if use_simd {
+                #[cfg(all(feature = "simd", any(target_arch = "x86", target_arch = "x86_64")))]
+                super::simd::nsq_scale_states_sse4_1(
+                    ps_enc_c,
+                    self,
+                    &x16[x16_off..x16_off + subfr_len],
+                    &mut x_sc_q10,
+                    &s_ltp,
+                    &mut s_ltp_q15,
+                    k,
+                    ltp_scale_q14,
+                    gains_q16,
+                    pitch_l,
+                    ps_indices.signal_type,
+                );
+            } else {
+                self.scale_states(
+                    ps_enc_c,
+                    &x16[x16_off..x16_off + subfr_len],
+                    &mut x_sc_q10,
+                    &s_ltp,
+                    &mut s_ltp_q15,
+                    k,
+                    ltp_scale_q14,
+                    gains_q16,
+                    pitch_l,
+                    ps_indices.signal_type,
+                );
+            }
             self.quantize_subframe(
                 ps_indices.signal_type,
                 &x_sc_q10,
@@ -693,4 +715,103 @@ pub fn nsq_noise_shape_feedback_loop(
     _arch: Arch,
 ) -> i32 {
     nsq_noise_shape_feedback_loop_scalar(data0, data1, coef, order)
+}
+
+#[cfg(all(
+    test,
+    feature = "simd",
+    any(target_arch = "x86", target_arch = "x86_64")
+))]
+mod tests {
+    use std::array;
+
+    use super::*;
+    use crate::{arch::select_arch, silk::simd::nsq_scale_states_sse4_1};
+
+    fn assert_same_scaling(scalar: &NsqState, sse4_1: &NsqState, case: usize) {
+        assert_eq!(scalar.s_ltp_shp_q14, sse4_1.s_ltp_shp_q14, "case {case}");
+        assert_eq!(scalar.s_lpc_q14, sse4_1.s_lpc_q14, "case {case}");
+        assert_eq!(scalar.s_ar2_q14, sse4_1.s_ar2_q14, "case {case}");
+        let single = |s: &NsqState| (s.s_lf_ar_shp_q14, s.s_diff_shp_q14, s.prev_gain_q16);
+        assert_eq!(single(scalar), single(sse4_1), "case {case}");
+    }
+
+    #[test]
+    fn sse4_1_scale_states_matches_the_scalar_code() {
+        let arch = select_arch();
+        if !arch.has_sse4_1() {
+            return;
+        }
+        let mut seed = 1;
+        let mut next = || {
+            seed = rand(seed);
+            seed
+        };
+        for case in 0..1000 {
+            let config = NsqConfig {
+                nb_subfr: 4,
+                frame_length: 320,
+                subfr_length: [40, 60, 78, 80][case / 4 % 4],
+                ltp_mem_length: 320 - case % 6,
+                predict_lpc_order: 16,
+                shaping_lpc_order: 16,
+                n_states_delayed_decision: 1,
+                warping_q16: 0,
+                arch,
+            };
+            let subfr = case % 4;
+            let signal_type = [SignalType::Unvoiced, SignalType::Voiced][case / 5 % 2];
+            let pitch_l: [usize; 4] = array::from_fn(|_| 16 + next().unsigned_abs() as usize % 272);
+            let gains_q16: [i32; 4] = array::from_fn(|_| 81_920 + (next() >> 1).abs());
+            let mut scalar = NsqState {
+                s_ltp_shp_q14: array::from_fn(|_| next()),
+                s_lpc_q14: array::from_fn(|_| next()),
+                s_ar2_q14: array::from_fn(|_| next()),
+                s_lf_ar_shp_q14: next(),
+                s_diff_shp_q14: next(),
+                s_ltp_buf_idx: 320,
+                s_ltp_shp_buf_idx: 320,
+                prev_gain_q16: gains_q16[case % 7 % 4],
+                rewhite_flag: case % 3 == 0,
+                ..Default::default()
+            };
+            let mut sse4_1 = scalar;
+            let x16: [i16; 80] = array::from_fn(|_| (next() >> 16) as i16);
+            let s_ltp: [i16; 640] = array::from_fn(|_| (next() >> 16) as i16);
+            let mut scalar_x = [0; 80];
+            let mut sse4_1_x = [0; 80];
+            let mut scalar_ltp: [i32; 640] = array::from_fn(|_| next());
+            let mut sse4_1_ltp = scalar_ltp;
+
+            scalar.scale_states(
+                &config,
+                &x16,
+                &mut scalar_x,
+                &s_ltp,
+                &mut scalar_ltp,
+                subfr,
+                15_565,
+                &gains_q16,
+                &pitch_l,
+                signal_type,
+            );
+            nsq_scale_states_sse4_1(
+                &config,
+                &mut sse4_1,
+                &x16,
+                &mut sse4_1_x,
+                &s_ltp,
+                &mut sse4_1_ltp,
+                subfr,
+                15_565,
+                &gains_q16,
+                &pitch_l,
+                signal_type,
+            );
+
+            assert_eq!(scalar_x, sse4_1_x, "case {case}");
+            assert_eq!(scalar_ltp, sse4_1_ltp, "case {case}");
+            assert_same_scaling(&scalar, &sse4_1, case);
+        }
+    }
 }
