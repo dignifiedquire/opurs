@@ -5,7 +5,7 @@
 use std::mem;
 
 #[cfg(feature = "qext")]
-use crate::celt::allocation::compute_extra_allocation;
+use crate::celt::allocation::{DepthAnalysis, compute_extra_allocation};
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
 #[cfg(feature = "qext")]
@@ -13,7 +13,7 @@ use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 use crate::{
     arch::Arch,
     celt::{
-        allocation::{TRIM_ICDF, compute_allocation, init_caps},
+        allocation::{AllocationChoices, TRIM_ICDF, compute_allocation, init_caps},
         band_quantizer::{BAND_ENCODE_SCRATCH_LEN, StereoCoding, quant_all_bands},
         bands::{
             SPREAD_ICDF, Spread, TapsetChoice, compute_band_energies, hysteresis_decision,
@@ -26,11 +26,11 @@ use crate::{
         },
         float_cast::SIG_SCALE,
         math::{ilog, maxabs16},
-        mode::{CustomMode, resampling_factor},
+        mode::{BandRange, CustomMode, resampling_factor},
         pitch::{PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE},
         prefilter::PitchSearch,
         range_coder::{BITRES, Direction, RangeCoder},
-        rate_control::{PitchTrack, alloc_trim_analysis, stereo_analysis},
+        rate_control::{DynamicAllocation, PitchTrack, stereo_analysis},
         time_frequency::{BlockSize, tf_analysis, tf_encode},
         tone::tone_detect,
         transient::{
@@ -116,7 +116,7 @@ pub(crate) struct Encoder {
     pub(crate) spread_decision: Spread,
     pub(crate) delayed_intra: f32,
     pub(crate) tonal_average: i32,
-    pub(crate) last_coded_bands: i32,
+    pub(crate) last_coded_bands: usize,
     pub(crate) hf_average: i32,
     pub(crate) tapset_decision: Tapset,
     pub(crate) prefilter_period: i32,
@@ -135,7 +135,7 @@ pub(crate) struct Encoder {
     pub(crate) vbr_count: i32,
     pub(crate) overlap_max: f32,
     pub(crate) stereo_saving: f32,
-    pub(crate) intensity: i32,
+    pub(crate) intensity: usize,
     /// Energy mask for surround encoding (set by multistream encoder).
     /// `energy_mask_len == 0` means no mask is active.
     #[debug(skip)]
@@ -809,7 +809,14 @@ impl Encoder {
                 self.upsample,
             );
             compute_band_energies(mode, freq, &mut band_e, eff_end, channels, lm, self.arch);
-            amp2_log2(mode, eff_end, end, &band_e, &mut band_log_e2, channels);
+            amp2_log2(
+                mode,
+                eff_end as usize,
+                end as usize,
+                &band_e,
+                &mut band_log_e2,
+                channels as usize,
+            );
             c = 0;
             while c < channels {
                 i = 0;
@@ -851,7 +858,14 @@ impl Encoder {
                 i += 1;
             }
         }
-        amp2_log2(mode, eff_end, end, &band_e, &mut band_log_e, channels);
+        amp2_log2(
+            mode,
+            eff_end as usize,
+            end as usize,
+            &band_e,
+            &mut band_log_e,
+            channels as usize,
+        );
         let mut surround_dynalloc = [0.0f32; MAX_BANDS];
         let energy_mask: Option<&[f32]> = if self.energy_mask_len == 0 {
             None
@@ -868,11 +882,7 @@ impl Encoder {
             let mut mask_avg: f32 = 0 as f32;
             let mut diff: f32 = 0 as f32;
             let mut count: i32 = 0;
-            let mask_end: i32 = if 2 > self.last_coded_bands {
-                2
-            } else {
-                self.last_coded_bands
-            };
+            let mask_end = self.last_coded_bands.max(2) as i32;
             c = 0;
             while c < channels {
                 i = 0;
@@ -1037,7 +1047,14 @@ impl Encoder {
                 self.upsample,
             );
             compute_band_energies(mode, freq, &mut band_e, eff_end, channels, lm, self.arch);
-            amp2_log2(mode, eff_end, end, &band_e, &mut band_log_e, channels);
+            amp2_log2(
+                mode,
+                eff_end as usize,
+                end as usize,
+                &band_e,
+                &mut band_log_e,
+                channels as usize,
+            );
             c = 0;
             while c < channels {
                 i = 0;
@@ -1060,20 +1077,26 @@ impl Encoder {
             && self.complexity >= 2
             && !self.lfe
             && toneishness < 0.98;
-        let mut offsets = [0i32; MAX_BANDS];
-        let mut importance = [0i32; MAX_BANDS];
-        let mut spread_weight = [0i32; MAX_BANDS];
-        let (max_depth, tot_boost) = self.dynalloc_analysis(
+        let range = BandRange {
+            mode,
+            start: start as usize,
+            end: end as usize,
+            lm,
+            channels: channels as usize,
+        };
+        let DynamicAllocation {
+            max_depth,
+            mut offsets,
+            tot_boost,
+            importance,
+            spread_weight,
+        } = self.dynalloc_analysis(
+            &range,
             &band_log_e,
             &band_log_e2,
-            end,
-            &mut offsets,
             block_size,
-            lm,
             effective_bytes,
             &surround_dynalloc,
-            &mut importance,
-            &mut spread_weight,
             tone_freq,
             toneishness,
         );
@@ -1142,17 +1165,13 @@ impl Encoder {
             }
         }
         quant_coarse_energy(
-            mode,
-            start,
-            end,
-            eff_end,
+            &range,
+            eff_end as usize,
             &band_log_e,
             &mut self.old_band_e[..(channels * nb_ebands) as usize],
             total_bits as u32,
             &mut error,
             enc,
-            channels,
-            lm,
             nb_available_bytes,
             prediction_choice,
             &mut self.delayed_intra,
@@ -1201,8 +1220,7 @@ impl Encoder {
                 effective_bytes / 3
             };
         }
-        let mut cap = [0i32; MAX_BANDS];
-        init_caps(mode, &mut cap, lm, channels);
+        let cap = init_caps(&range);
         dynalloc_logp = 6;
         total_bits <<= BITRES;
         total_boost = 0;
@@ -1259,27 +1277,15 @@ impl Encoder {
                 2_f32, 2_f32, 3_f32, 3_f32, 4_f32, 5_f32, 6_f32, 8_f32, 8_f32,
             ];
             if lm != 0 {
-                stereo_coding = stereo_analysis(mode, x, lm, n_i32);
+                stereo_coding = stereo_analysis(mode, x, lm);
             }
             self.intensity = hysteresis_decision(
                 (equiv_rate / 1000) as f32,
                 &INTENSITY_THRESHOLDS,
                 &INTENSITY_HISTERESIS,
-                21,
                 self.intensity,
             );
-            self.intensity = if end
-                < (if start > self.intensity {
-                    start
-                } else {
-                    self.intensity
-                }) {
-                end
-            } else if start > self.intensity {
-                start
-            } else {
-                self.intensity
-            };
+            self.intensity = self.intensity.max(range.start).min(range.end);
         }
         alloc_trim = 5;
         if tell + ((6) << BITRES) <= total_bits - total_boost {
@@ -1287,21 +1293,13 @@ impl Encoder {
                 self.stereo_saving = 0 as f32;
                 alloc_trim = 5;
             } else {
-                alloc_trim = alloc_trim_analysis(
-                    mode,
+                alloc_trim = self.alloc_trim_analysis(
+                    &range,
                     x,
                     &band_log_e,
-                    end,
-                    lm,
-                    channels,
-                    n_i32,
-                    &self.analysis,
-                    &mut self.stereo_saving,
                     tf_estimate,
-                    self.intensity,
                     surround_trim,
                     equiv_rate,
-                    self.arch,
                 );
             }
             enc.encode_icdf(alloc_trim, &TRIM_ICDF, 7);
@@ -1492,9 +1490,13 @@ impl Encoder {
                 qext_bytes = 0;
             }
         }
-        let mut fine_quant = [0i32; MAX_BANDS];
-        let mut pulses = [0i32; MAX_BANDS];
-        let mut fine_priority = [false; MAX_BANDS];
+        #[cfg(feature = "qext")]
+        let qext_range = qext_mode.as_ref().map(|mode| BandRange {
+            mode,
+            start: 0,
+            end: qext_end as usize,
+            ..range
+        });
         bits = (((nb_compressed_bytes * 8) << BITRES) as u32)
             .wrapping_sub(enc.tell_frac())
             .wrapping_sub(1) as i32;
@@ -1523,59 +1525,42 @@ impl Encoder {
         if self.lfe {
             signal_bandwidth = 1;
         }
-        let allocation = compute_allocation(
-            mode,
-            start,
-            end,
+        let mut allocation = compute_allocation(
+            &range,
             &offsets,
             &cap,
             alloc_trim,
-            self.intensity,
-            stereo_coding,
             bits,
-            &mut pulses,
-            &mut fine_quant,
-            &mut fine_priority,
-            channels,
-            lm,
+            Some(&AllocationChoices {
+                intensity: self.intensity,
+                stereo_coding,
+                prev_coded_bands: self.last_coded_bands,
+                signal_bandwidth: signal_bandwidth as usize,
+            }),
             enc,
-            Direction::Encode,
-            self.last_coded_bands,
-            signal_bandwidth,
         );
         self.intensity = allocation.intensity;
         let coded_bands = allocation.coded_bands;
-        if self.last_coded_bands != 0 {
-            self.last_coded_bands = if (self.last_coded_bands + 1)
-                < (if self.last_coded_bands - 1 > coded_bands {
-                    self.last_coded_bands - 1
-                } else {
-                    coded_bands
-                }) {
-                self.last_coded_bands + 1
-            } else if self.last_coded_bands - 1 > coded_bands {
-                self.last_coded_bands - 1
-            } else {
-                coded_bands
-            };
+        self.last_coded_bands = if self.last_coded_bands == 0 {
+            coded_bands
         } else {
-            self.last_coded_bands = coded_bands;
-        }
+            coded_bands
+                .max(self.last_coded_bands - 1)
+                .min(self.last_coded_bands + 1)
+        };
         quant_fine_energy(
-            mode,
-            start,
-            end,
+            &range,
             &mut self.old_band_e[..(channels * nb_ebands) as usize],
             &mut error,
             None,
-            &fine_quant,
+            &allocation.fine_quant,
             enc,
-            channels,
         );
         // QEXT: Compute band energies after first-pass fine energy
         #[cfg(feature = "qext")]
         {
-            if let Some(ref qm) = qext_mode {
+            if let Some(qext_range) = &qext_range {
+                let qm = qext_range.mode;
                 // Compute band energies at higher frequency resolution
                 compute_band_energies(
                     qm,
@@ -1589,11 +1574,11 @@ impl Encoder {
                 normalise_bands(qm, freq, x, &qext_band_e, qext_end, channels, m_stride);
                 amp2_log2(
                     qm,
-                    qext_end,
-                    qext_end,
+                    qext_range.end,
+                    qext_range.end,
                     &qext_band_e,
                     &mut qext_band_log_e,
-                    channels,
+                    channels as usize,
                 );
 
                 // Encode stereo params for QEXT bands
@@ -1609,17 +1594,13 @@ impl Encoder {
                 // Coarse quantization of QEXT band energies
                 let mut qext_delayed_intra: f32 = 0.0;
                 quant_coarse_energy(
-                    qm,
-                    0,
-                    qext_end,
-                    qext_end,
+                    qext_range,
+                    qext_range.end,
                     &qext_band_log_e,
                     &mut self.qext_old_band_e,
                     (qext_bytes * 8) as u32,
                     &mut qext_error,
                     &mut ext_enc,
-                    channels,
-                    lm,
                     qext_bytes,
                     prediction_choice,
                     &mut qext_delayed_intra,
@@ -1632,49 +1613,37 @@ impl Encoder {
         // QEXT: Compute extra allocation and second-pass fine energy
         self.energy_error[..(nb_ebands * coded_channels) as usize].fill(0.0);
         #[cfg(feature = "qext")]
-        let mut extra_pulses = [0i32; MAX_BANDS + NB_QEXT_BANDS];
-        #[cfg(feature = "qext")]
-        let mut extra_quant = [0i32; MAX_BANDS + NB_QEXT_BANDS];
-        #[cfg(feature = "qext")]
         let mut error_bak = [0.0f32; 2 * MAX_BANDS];
         #[cfg(feature = "qext")]
-        {
+        let mut extra = {
             // Upstream subtracts the main coder's position, as the decoder does.
             let qext_bits = ((qext_bytes * 8) << BITRES) - enc.tell_frac() as i32 - 1;
-            compute_extra_allocation(
-                mode,
-                qext_mode.as_ref(),
-                start,
-                end,
-                qext_end,
-                Some(&band_log_e),
-                if qext_mode.is_some() {
-                    Some(&qext_band_log_e)
-                } else {
-                    None
-                },
-                qext_bits,
-                &mut extra_pulses,
-                &mut extra_quant,
-                channels,
-                lm,
-                &mut ext_enc,
+            let analysis = DepthAnalysis {
+                band_log_e: &band_log_e,
+                qext_band_log_e: &qext_band_log_e,
                 tone_freq,
                 toneishness,
-            );
+            };
+            compute_extra_allocation(
+                &range,
+                qext_range.as_ref(),
+                Some(&analysis),
+                qext_bits,
+                &mut ext_enc,
+            )
+        };
+        #[cfg(feature = "qext")]
+        {
             error_bak[..(channels * nb_ebands) as usize]
                 .copy_from_slice(&error[..(channels * nb_ebands) as usize]);
             if qext_bytes > 0 {
                 quant_fine_energy(
-                    mode,
-                    start,
-                    end,
+                    &range,
                     &mut self.old_band_e[..(channels * nb_ebands) as usize],
                     &mut error,
-                    Some(&fine_quant),
-                    &extra_quant[..nb_ebands as usize],
+                    Some(&allocation.fine_quant),
+                    &extra.fine_quant,
                     &mut ext_enc,
-                    channels,
                 );
             }
         }
@@ -1708,17 +1677,17 @@ impl Encoder {
             (channels == 2).then_some(right),
             &mut collapse_masks,
             &band_e,
-            &mut pulses,
+            &mut allocation.pulses,
             blocks,
             self.spread_decision,
             allocation.stereo_coding,
-            self.intensity as usize,
+            self.intensity,
             &mut tf_res,
             nb_compressed_bytes * ((8) << BITRES) - anti_collapse_rsv,
             allocation.balance,
             enc,
             lm,
-            coded_bands as usize,
+            coded_bands,
             &mut self.rng,
             self.complexity,
             self.arch,
@@ -1727,7 +1696,7 @@ impl Encoder {
             #[cfg(feature = "qext")]
             &mut ext_enc,
             #[cfg(feature = "qext")]
-            &extra_pulses,
+            &extra.pulses,
             #[cfg(feature = "qext")]
             ext_total_bits,
             #[cfg(feature = "qext")]
@@ -1737,28 +1706,25 @@ impl Encoder {
         // QEXT: Second quant_all_bands for QEXT residual bands
         #[cfg(feature = "qext")]
         {
-            if let Some(ref qm) = qext_mode {
+            if let Some(qext_range) = &qext_range {
                 let mut qext_collapse_masks = [0u8; 2 * NB_QEXT_BANDS];
                 let zeros = [0i32; MAX_BANDS];
 
                 // Compute ext_balance
                 let mut ext_balance = qext_bytes * (8 << BITRES) - ext_enc.tell_frac() as i32;
-                for j in 0..qext_end {
-                    ext_balance -= extra_pulses[nb_ebands as usize + j as usize]
-                        + channels * (extra_quant[nb_ebands as usize + 1] << BITRES);
+                for j in 0..qext_range.end {
+                    ext_balance -= extra.pulses[nb_ebands as usize + j]
+                        + channels * (extra.fine_quant[nb_ebands as usize + 1] << BITRES);
                 }
 
                 // Fine energy for QEXT bands
                 quant_fine_energy(
-                    qm,
-                    0,
-                    qext_end,
+                    qext_range,
                     &mut self.qext_old_band_e[..(channels * NB_QEXT_BANDS as i32) as usize],
                     &mut qext_error,
                     None,
-                    &extra_quant[nb_ebands as usize..],
+                    &extra.fine_quant[nb_ebands as usize..],
                     &mut ext_enc,
-                    channels,
                 );
 
                 // Dummy encoder for the nested ext_enc arg of quant_all_bands
@@ -1781,14 +1747,14 @@ impl Encoder {
                 let (left, right) = x.split_at_mut(n_i32 as usize);
                 quant_all_bands(
                     Direction::Encode,
-                    qm,
+                    qext_range.mode,
                     0,
-                    qext_end as usize,
+                    qext_range.end,
                     left,
                     (channels == 2).then_some(right),
                     &mut qext_collapse_masks,
                     &qext_band_e,
-                    &mut extra_pulses[nb_ebands as usize..],
+                    &mut extra.pulses[nb_ebands as usize..],
                     blocks,
                     self.spread_decision,
                     qext_stereo_coding,
@@ -1823,32 +1789,24 @@ impl Encoder {
         {
             if qext_bytes == 0 {
                 quant_energy_finalise(
-                    mode,
-                    start,
-                    end,
+                    &range,
                     &mut self.old_band_e[..(channels * nb_ebands) as usize],
                     &mut error,
-                    &fine_quant,
-                    &fine_priority,
+                    &allocation,
                     nb_compressed_bytes * 8 - enc.tell(),
                     enc,
-                    channels,
                 );
             }
         }
         #[cfg(not(feature = "qext"))]
         {
             quant_energy_finalise(
-                mode,
-                start,
-                end,
+                &range,
                 &mut self.old_band_e[..(channels * nb_ebands) as usize],
                 &mut error,
-                &fine_quant,
-                &fine_priority,
+                &allocation,
                 nb_compressed_bytes * 8 - enc.tell(),
                 enc,
-                channels,
             );
         }
 
@@ -1872,16 +1830,12 @@ impl Encoder {
             if qext_bytes > 0 {
                 // Pass NULL for old_band_e (don't update), use error_bak
                 quant_energy_finalise(
-                    mode,
-                    start,
-                    end,
+                    &range,
                     &mut [0.0f32; 42][..(channels * nb_ebands) as usize], // dummy, won't be used meaningfully
                     &mut error_bak,
-                    &fine_quant,
-                    &fine_priority,
+                    &allocation,
                     nb_compressed_bytes * 8 - enc.tell(),
                     enc,
-                    channels,
                 );
             }
         }

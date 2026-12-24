@@ -3,6 +3,21 @@
 //! Upstream C: `celt/modes.c`, `celt/modes.h`
 //! Upstream C: `celt/celt.c`
 
+use std::ops::Range;
+
+/// Coded bands of a frame.
+// Loops copy the fields of `mode` they read into locals, or the compiler loads them for every band.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct BandRange<'a> {
+    pub mode: &'a CustomMode,
+    pub start: usize,
+    /// First band after the coded ones.
+    pub end: usize,
+    /// Base-2 logarithm of the frame size in units of 2.5 ms.
+    pub lm: i32,
+    pub channels: usize,
+}
+
 /// Upstream C: celt/modes.h:OpusCustomMode
 #[derive(Copy, Clone, derive_more::Debug, PartialEq)]
 pub struct CustomMode {
@@ -33,6 +48,20 @@ pub struct CustomMode {
 }
 
 impl CustomMode {
+    /// Returns the bins between two band limits, for one channel and a frame of 2.5 ms.
+    #[inline]
+    #[must_use]
+    pub(crate) fn bins(&self, bands: Range<usize>) -> i32 {
+        i32::from(self.ebands[bands.end]) - i32::from(self.ebands[bands.start])
+    }
+
+    /// Returns the bins of a band, for one channel and a frame of 2.5 ms.
+    #[inline]
+    #[must_use]
+    pub(crate) fn band_width(&self, band: usize) -> i32 {
+        self.bins(band..band + 1)
+    }
+
     /// Upstream C: celt/modes.c:opus_custom_mode_create
     pub fn find(fs: i32, frame_size: i32) -> Result<&'static Self, Error> {
         for mode in STATIC_MODE_LIST {
