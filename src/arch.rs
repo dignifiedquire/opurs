@@ -1,7 +1,7 @@
 //! CPU architecture detection and SIMD dispatch support.
 //!
 //! Mirrors upstream C RTCD (Run-Time Code Dispatch) architecture levels.
-//! Detection happens once at encoder/decoder init via [`opus_select_arch()`],
+//! Detection happens once at encoder/decoder init via [`select_arch()`],
 //! and the result is stored in state and threaded through all dispatch calls.
 //!
 //! Upstream C: `celt/cpu_support.h`, `celt/x86/x86cpu.c`, `celt/arm/armcpu.c`
@@ -11,7 +11,7 @@ use std::fs;
 #[cfg(feature = "internals")]
 use std::sync::atomic::{AtomicI32, Ordering};
 
-/// The highest C arch level [`opus_select_arch`] returns, or -1 for no cap.
+/// The highest C arch level [`select_arch`] returns, or -1 for no cap.
 #[cfg(feature = "internals")]
 static ARCH_CAP: AtomicI32 = AtomicI32::new(-1);
 
@@ -32,7 +32,7 @@ cpufeatures::new!(cpuid_dotprod, "dotprod");
 /// ARM variants only on aarch64. [`Scalar`](Arch::Scalar) is always available.
 ///
 /// A value other than `Scalar` proves that runtime detection found its CPU features, because only
-/// [`opus_select_arch`] and [`Arch::capped`] produce one outside this crate. Each tier's features
+/// [`select_arch`] and [`Arch::capped`] produce one outside this crate. Each tier's features
 /// include those of every lower tier.
 ///
 /// ```compile_fail,E0639
@@ -238,13 +238,13 @@ impl Arch {
 
 /// Detect the highest supported SIMD architecture at runtime.
 ///
-/// Mirrors upstream C `opus_select_arch()` from `celt/x86/x86cpu.c` and
+/// Mirrors upstream C `select_arch()` from `celt/x86/x86cpu.c` and
 /// `celt/arm/armcpu.c`. Called once at encoder/decoder initialization;
 /// the result is stored in state and passed through dispatch calls.
 ///
 /// When the `simd` feature is disabled, always returns [`Arch::Scalar`].
 #[must_use]
-pub fn opus_select_arch() -> Arch {
+pub fn select_arch() -> Arch {
     let arch = detect_arch();
     #[cfg(feature = "internals")]
     let arch = match ARCH_CAP.load(Ordering::Relaxed) {
@@ -254,7 +254,7 @@ pub fn opus_select_arch() -> Arch {
     arch
 }
 
-/// Caps the tier [`opus_select_arch`] returns at a C arch level, or removes the cap when negative.
+/// Caps the tier [`select_arch`] returns at a C arch level, or removes the cap when negative.
 ///
 /// Encoders and decoders select their tier when created, so the cap applies to those created
 /// afterwards.

@@ -10,6 +10,7 @@ use crate::{
 /// The most rows or columns of a matrix.
 const MAX_CHANNELS: usize = 255;
 
+/// Upstream C: src/mapping_matrix.c:MATRIX_INDEX
 #[inline]
 fn matrix_index(rows: usize, row: usize, col: usize) -> usize {
     rows * col + row
@@ -50,6 +51,7 @@ impl DemixingMatrix {
     }
 }
 
+/// Upstream C: src/mapping_matrix.h:MappingMatrix
 #[derive(Clone, derive_more::Debug)]
 pub struct MappingMatrix {
     rows: usize,
@@ -87,6 +89,7 @@ impl MappingMatrix {
         })
     }
 
+    /// Upstream C: src/opus_projection_decoder.c:opus_projection_decoder_init
     pub fn from_bytes_le(rows: i32, cols: i32, gain: i16, data: &[u8]) -> Result<Self, Error> {
         if !data.len().is_multiple_of(2) {
             return Err(Error::BadArg);
@@ -113,6 +116,7 @@ impl MappingMatrix {
         self.gain
     }
 
+    /// Upstream C: src/mapping_matrix.c:mapping_matrix_get_data
     #[must_use]
     pub fn data(&self) -> &[i16] {
         &self.data

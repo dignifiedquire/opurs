@@ -17,7 +17,7 @@ use libopus_sys::CELT_PITCH_XCORR_IMPL;
 use libopus_sys::{PITCH_XCORR_IMPL, SILK_INNER_PRODUCT_FLP_IMPL};
 use libopus_sys::{celt_pitch_xcorr_c, silk_inner_product_FLP_c};
 use opurs::internals::{
-    inner_product, inner_product_scalar, opus_select_arch, pitch_xcorr, pitch_xcorr_scalar,
+    inner_product, inner_product_scalar, pitch_xcorr, pitch_xcorr_scalar, select_arch,
 };
 use test_rng::TestRng;
 
@@ -53,7 +53,7 @@ fn bench_pitch_xcorr_comparison(c: &mut Criterion) {
             BenchmarkId::new("rust_dispatch", &label),
             &(len, max_pitch),
             |b, &(len, max_pitch)| {
-                let arch = opus_select_arch();
+                let arch = select_arch();
                 let mut xcorr = vec![0.0f32; max_pitch];
                 b.iter(|| {
                     pitch_xcorr(&x[..len], &y, &mut xcorr, len, arch);
@@ -158,7 +158,7 @@ fn bench_silk_inner_product_flp_comparison(c: &mut Criterion) {
         });
 
         group.bench_with_input(BenchmarkId::new("rust_dispatch", n), &n, |b, &_n| {
-            let arch = opus_select_arch();
+            let arch = select_arch();
             b.iter(|| black_box(inner_product(&d1, &d2, arch)));
         });
 

@@ -13,7 +13,7 @@ use std::{
 use opurs::internals::bitexact_cos;
 use opurs::internals::{
     atan2p_norm, bitexact_log2tan, cos_norm2, exp2, float2int16, float2int16_slice, log2,
-    opus_select_arch, sqrt,
+    select_arch, sqrt,
 };
 
 ///
@@ -248,7 +248,7 @@ fn float2int16_slice_converts_like_float2int16_and_writes_only_cnt_samples() {
         }
 
         let mut output = [42i16; MAX_BUFFER_SIZE];
-        float2int16_slice(&input, &mut output, input.len(), opus_select_arch());
+        float2int16_slice(&input, &mut output, input.len(), select_arch());
 
         for (i, (&x, &converted)) in input.iter().zip(&output).enumerate() {
             assert_eq!(

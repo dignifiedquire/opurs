@@ -7,7 +7,7 @@ use crate::celt::mode::tables_96000::QEXT_PACKET_SIZE_CAP;
 #[cfg(feature = "qext")]
 use crate::enums::Qext;
 use crate::{
-    arch::{Arch, opus_select_arch},
+    arch::{Arch, select_arch},
     celt::{
         mode::resampling_factor,
         rate_control::{bitrate_to_bits, bits_to_bitrate},
@@ -31,9 +31,12 @@ use crate::{
 };
 
 /// Bytes of the largest packet a single stream can produce.
+///
+/// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(not(feature = "qext"))]
 const MS_FRAME_TMP: i32 = 6 * 1275 + 12;
 
+/// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(feature = "qext")]
 const MS_FRAME_TMP: i32 = 6 * QEXT_PACKET_SIZE_CAP + 12;
 
@@ -50,6 +53,8 @@ enum MappingType {
 }
 
 /// The interleaved samples a multistream encode reads its channels from.
+///
+/// Upstream C: src/opus_private.h:opus_copy_channel_in_func
 #[derive(derive_more::Debug)]
 pub(crate) enum ChannelSource<'a> {
     Int(#[debug(skip)] &'a [i16]),
@@ -104,25 +109,32 @@ impl ChannelSource<'_> {
                 Self::Mixed(..) => Err(Error::BadArg),
             };
         }
-        let dst = dst.iter_mut().step_by(dst_stride).take(frame_size);
+        // `for_each` needs one counter here, and a `for` loop two.
+        let dst = dst.chunks_mut(dst_stride);
         match self {
             Self::Int(src) => {
-                let src = src.iter().skip(src_channel).step_by(src_stride);
-                for (d, &s) in dst.zip(src) {
-                    *d = f32::from(s) * (1.0 / 32768.0);
-                }
+                let frames = dst.zip(src.chunks_exact(src_stride)).take(frame_size);
+                frames.for_each(|(d, s)| {
+                    if let (Some(d), Some(&s)) = (d.first_mut(), s.get(src_channel)) {
+                        *d = f32::from(s) * (1.0 / 32768.0);
+                    }
+                });
             }
             Self::Int24(src) => {
-                let src = src.iter().skip(src_channel).step_by(src_stride);
-                for (d, &s) in dst.zip(src) {
-                    *d = (1.0 / 32768.0 / 256.0) * s as f32;
-                }
+                let frames = dst.zip(src.chunks_exact(src_stride)).take(frame_size);
+                frames.for_each(|(d, s)| {
+                    if let (Some(d), Some(&s)) = (d.first_mut(), s.get(src_channel)) {
+                        *d = (1.0 / 32768.0 / 256.0) * s as f32;
+                    }
+                });
             }
             Self::Float(src) => {
-                let src = src.iter().skip(src_channel).step_by(src_stride);
-                for (d, &s) in dst.zip(src) {
-                    *d = s;
-                }
+                let frames = dst.zip(src.chunks_exact(src_stride)).take(frame_size);
+                frames.for_each(|(d, s)| {
+                    if let (Some(d), Some(&s)) = (d.first_mut(), s.get(src_channel)) {
+                        *d = s;
+                    }
+                });
             }
             Self::Mixed(..) => {}
         }
@@ -298,7 +310,7 @@ impl Encoder {
             mapping_type,
             lfe_stream,
             variable_duration: None,
-            arch: opus_select_arch(),
+            arch: select_arch(),
             window_mem: vec![0.0; surround_channels * MAX_OVERLAP],
             preemph_mem: vec![0.0; surround_channels],
             buf: vec![0.0; 2 * max_frame],
@@ -1039,11 +1051,11 @@ impl Encoder {
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
             let rp = &mut self.rp;
             rp.clear();
-            if rp.cat_impl(&self.tmp_data[..len as usize], false) != OPUS_OK {
+            if rp.push_framed(&self.tmp_data[..len as usize], false) != OPUS_OK {
                 return Error::InternalError as i32;
             }
             let last = s == streams - 1;
-            let len = rp.out_range_impl(
+            let len = rp.emit_framed(
                 0,
                 rp.frame_count() as i32,
                 &mut data[tot_size as usize..max_data_bytes as usize],
@@ -1057,5 +1069,35 @@ impl Encoder {
             tot_size += len;
         }
         tot_size
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copy_channel_in_fills_a_buffer_ending_inside_a_frame() {
+        let (channels, frame_size) = (3, 5);
+        let int: Vec<i16> = (1..=21).collect();
+        let int24: Vec<i32> = (1..=21).map(|x| x * 256).collect();
+        let float: Vec<f32> = (1..=21).map(|x| x as f32 / 32768.0).collect();
+        for source in [
+            ChannelSource::Int(&int),
+            ChannelSource::Int24(&int24),
+            ChannelSource::Float(&float),
+        ] {
+            for (channel, stride) in [(0, 1), (1, 2), (2, 2), (2, 3)] {
+                let mut dst = vec![-1.0; (frame_size - 1) * stride + 1];
+                let mut expected = dst.clone();
+                for i in 0..frame_size {
+                    expected[i * stride] = float[i * channels + channel];
+                }
+                source
+                    .copy_channel_in(&mut dst, stride, channels, channel, frame_size)
+                    .unwrap();
+                assert_eq!(dst, expected, "{source:?} {channel} {stride}");
+            }
+        }
     }
 }

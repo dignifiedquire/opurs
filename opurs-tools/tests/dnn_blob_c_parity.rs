@@ -6,8 +6,8 @@ mod test_common;
 use std::{array, f32::consts::TAU, ptr};
 
 use opurs::internals::{
-    Arch, LinearLayer, PlcState, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, opus_select_arch,
-    parse_weights, write_weights,
+    Arch, LinearLayer, PlcState, SparseIndex, WEIGHT_TYPE_FLOAT, WeightArray, parse_weights,
+    select_arch, write_weights,
 };
 use test_common::TestRng;
 
@@ -89,7 +89,7 @@ fn conceal_with_rust(blob: &[u8]) -> Vec<i16> {
     for frame in 0..FRAMES {
         let mut pcm = generate_frame(frame);
         if is_lost(frame) {
-            st.conceal(&mut pcm, opus_select_arch());
+            st.conceal(&mut pcm, select_arch());
             concealed.extend(pcm);
         } else {
             st.update(&pcm);
@@ -148,7 +148,7 @@ fn caller_blob_with_float_copies_conceals_like_c() {
 }
 
 fn detect_tiers() -> Vec<Arch> {
-    let detected = opus_select_arch();
+    let detected = select_arch();
     (0..=detected.level())
         .map(|level| detected.capped(level))
         .collect()

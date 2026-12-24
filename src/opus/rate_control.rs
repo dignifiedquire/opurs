@@ -8,6 +8,7 @@ use crate::{
     opus::encoder::Encoder,
 };
 
+/// Upstream C: src/opus_encoder.c:fec_thresholds
 const FEC_THRESHOLDS: [i32; 10] = [
     12000, 1000, 14000, 1000, 16000, 1000, 20000, 1000, 22000, 1000,
 ];

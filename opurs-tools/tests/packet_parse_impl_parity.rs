@@ -4,7 +4,7 @@ use std::ptr::{self, NonNull};
 
 use libopus_sys as _;
 use libopus_sys::OPUS_INVALID_PACKET;
-use opurs::internals::opus_packet_parse_impl;
+use opurs::internals::parse_frames;
 
 unsafe extern "C" {
     #[link_name = "opus_packet_parse_impl"]
@@ -60,7 +60,7 @@ fn packet_parse_impl_clears_padding_output_on_error_like_c() {
 
         let mut size = [0i16; 48];
         let mut rust_padding_len = 777i32;
-        let rust_ret = opus_packet_parse_impl(
+        let rust_ret = parse_frames(
             &data,
             false,
             None,

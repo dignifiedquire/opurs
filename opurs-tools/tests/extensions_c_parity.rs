@@ -4,9 +4,8 @@ use std::slice;
 
 use libopus_sys as _;
 use opurs::internals::{
-    OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
-    opus_packet_extensions_generate, opus_packet_extensions_parse,
-    opus_packet_extensions_parse_ext,
+    ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
+    parse_extensions, parse_extensions_by_frame,
 };
 
 #[repr(C)]
@@ -50,22 +49,22 @@ unsafe extern "C" {
 #[test]
 fn extension_count_parse_matches_upstream_c() {
     let exts = vec![
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 0,
             data: vec![0x11],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 3,
             frame: 1,
             data: vec![0x22],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 35,
             frame: 0,
             data: vec![0x33, 0x44, 0x55],
         },
-        OpusExtensionData {
+        ExtensionData {
             id: 35,
             frame: 1,
             data: vec![0x66, 0x77, 0x88],
@@ -74,11 +73,10 @@ fn extension_count_parse_matches_upstream_c() {
     let nb_frames = 2;
 
     let mut payload = vec![0u8; 128];
-    let payload_len =
-        opus_packet_extensions_generate(&mut payload, &exts, nb_frames, false).expect("generate");
+    let payload_len = generate_extensions(&mut payload, &exts, nb_frames, false).expect("generate");
     payload.truncate(payload_len);
 
-    let rust_count = opus_packet_extensions_count(&payload, nb_frames).expect("rust count");
+    let rust_count = count_extensions(&payload, nb_frames).expect("rust count");
     // SAFETY: C reads at most the `payload.len()` bytes of `payload`.
     let c_count = unsafe {
         c_opus_packet_extensions_count(payload.as_ptr(), payload.len() as i32, nb_frames)
@@ -86,7 +84,7 @@ fn extension_count_parse_matches_upstream_c() {
     assert_eq!(rust_count, c_count, "count mismatch");
 
     let mut rust_per_frame = [0i32; 2];
-    let rust_count_ext = opus_packet_extensions_count_ext(&payload, &mut rust_per_frame, nb_frames)
+    let rust_count_ext = count_extensions_per_frame(&payload, &mut rust_per_frame, nb_frames)
         .expect("rust count_ext");
     let mut c_per_frame = [0i32; 2];
     // SAFETY: C reads at most the `payload.len()` bytes of `payload`, and `c_per_frame` has one
@@ -105,7 +103,7 @@ fn extension_count_parse_matches_upstream_c() {
         "count_ext frame counts mismatch"
     );
 
-    let rust_parsed = opus_packet_extensions_parse(&payload, 64, nb_frames).expect("rust parse");
+    let rust_parsed = parse_extensions(&payload, 64, nb_frames).expect("rust parse");
     let mut c_parsed = vec![COpusExtensionData::default(); 64];
     let mut c_nb_extensions = c_parsed.len() as i32;
     // SAFETY: C reads at most the `payload.len()` bytes of `payload`, and it writes at most
@@ -132,9 +130,8 @@ fn extension_count_parse_matches_upstream_c() {
         assert_eq!(r.data.as_slice(), c_data);
     }
 
-    let rust_parsed_ext =
-        opus_packet_extensions_parse_ext(&payload, 64, &rust_per_frame, nb_frames)
-            .expect("rust parse_ext");
+    let rust_parsed_ext = parse_extensions_by_frame(&payload, 64, &rust_per_frame, nb_frames)
+        .expect("rust parse_ext");
     let mut c_parsed_ext = vec![COpusExtensionData::default(); 64];
     let mut c_nb_extensions_ext = c_parsed_ext.len() as i32;
     // SAFETY: C reads at most the `payload.len()` bytes of `payload`, `c_per_frame` has one entry

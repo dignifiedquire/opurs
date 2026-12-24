@@ -47,11 +47,10 @@ use opurs::dred::{Dred, DredDecoder, Processing};
 use opurs::{
     Application, Bandwidth, Bitrate, Channels, Complexity, Decoder, Dtx, Encoder, Error,
     Extensions, FrameDuration, InbandFec, Input, LsbDepth, Mode, PacketLoss, PhaseInversion,
-    Prediction, RateControl, SampleRate, Signal,
+    Prediction, RateControl, SampleRate, Signal, internals,
     internals::{
-        self, OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
-        opus_packet_extensions_generate, opus_packet_extensions_parse,
-        opus_packet_extensions_parse_ext, opus_packet_pad_impl, opus_packet_parse_impl,
+        ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
+        pad_with_extensions, parse_extensions, parse_extensions_by_frame, parse_frames,
     },
     packet::{Packet, Repacketizer, pad, pad_multistream, unpad, unpad_multistream},
 };
@@ -333,9 +332,9 @@ pub enum Divergence {
     /// The extension parser returned different extensions or error codes.
     Extensions {
         /// The opurs extensions or error code.
-        rust: Result<Vec<OpusExtensionData>, i32>,
+        rust: Result<Vec<ExtensionData>, i32>,
         /// The C extensions or error code.
-        c: Result<Vec<OpusExtensionData>, i32>,
+        c: Result<Vec<ExtensionData>, i32>,
     },
 }
 
@@ -1349,7 +1348,7 @@ impl Drop for CEncoder {
 /// A value a packet or repacketizer query returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Query {
-    /// `opus_packet_get_nb_frames`.
+    /// `count_frames`.
     NbFrames,
     /// `opus_packet_get_nb_samples` at the given sample rate.
     NbSamples(i32),
@@ -1361,13 +1360,13 @@ pub enum Query {
     Channels,
     /// `opus_packet_has_lbrr`.
     HasLbrr,
-    /// The offset just past the padding, as `opus_packet_parse_impl` reports it.
+    /// The offset just past the padding, as `parse_frames` reports it.
     PaddingEnd,
-    /// The padding length, as `opus_packet_parse_impl` reports it.
+    /// The padding length, as `parse_frames` reports it.
     PaddingLen,
-    /// `opus_packet_extensions_count` on the packet's padding.
+    /// `count_extensions` on the packet's padding.
     ExtensionCount,
-    /// The count `opus_packet_extensions_count_ext` reports for the given frame.
+    /// The count `count_extensions_per_frame` reports for the given frame.
     FrameExtensionCount(usize),
     /// `opus_repacketizer_get_nb_frames`.
     QueuedFrames,
@@ -1378,9 +1377,9 @@ pub enum Query {
 pub enum Parser {
     /// `opus_packet_parse`.
     Public,
-    /// `opus_packet_parse_impl` on a packet ending where its buffer ends.
+    /// `parse_frames` on a packet ending where its buffer ends.
     Undelimited,
-    /// `opus_packet_parse_impl` on a self-delimited packet, as multistream packets carry them.
+    /// `parse_frames` on a self-delimited packet, as multistream packets carry them.
     SelfDelimited,
 }
 
@@ -1399,7 +1398,7 @@ pub struct PacketLayout {
     pub padding_len: i32,
 }
 
-/// The padding `opus_packet_pad_impl` or `opus_packet_extensions_generate` adds.
+/// The padding `pad_with_extensions` or `generate_extensions` adds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadMode {
     /// Pads to the requested length, as CBR encoding does.
@@ -1591,8 +1590,8 @@ impl CExtension {
 }
 
 /// Points at the extension's data, so the result is valid only while `extension` lives.
-impl From<&OpusExtensionData> for CExtension {
-    fn from(extension: &OpusExtensionData) -> Self {
+impl From<&ExtensionData> for CExtension {
+    fn from(extension: &ExtensionData) -> Self {
         Self {
             id: extension.id,
             frame: extension.frame,
@@ -1679,10 +1678,10 @@ pub fn selected_arch_levels() -> (i32, i32) {
     // SAFETY: the call takes no arguments and only reads CPU features and the cap.
     #[cfg(feature = "simd")]
     let c = unsafe { c::opus_select_arch() };
-    // Without SIMD, the C build has no runtime detection, and `opus_select_arch` returns 0.
+    // Without SIMD, the C build has no runtime detection, and `select_arch` returns 0.
     #[cfg(not(feature = "simd"))]
     let c = 0;
-    (internals::opus_select_arch().level(), c)
+    (internals::select_arch().level(), c)
 }
 
 /// Returns the C arch levels both sides can run on this machine, lowest first.
@@ -1766,17 +1765,17 @@ pub fn compare_pad(packet: &[u8], new_len: i32) -> Result<(), Divergence> {
     compare_bytes(&rust, &c, written)
 }
 
-/// Compares `opus_packet_pad_impl` growing `packet` to `new_len` bytes with `extensions`.
+/// Compares `pad_with_extensions` growing `packet` to `new_len` bytes with `extensions`.
 pub fn compare_pad_with_extensions(
     packet: &[u8],
     new_len: i32,
     mode: PadMode,
-    extensions: &[OpusExtensionData],
+    extensions: &[ExtensionData],
 ) -> Result<(), Divergence> {
     let len = c_len(packet);
     let mut rust = buffer_with(packet, new_len);
     let mut c = rust.clone();
-    let rust_ret = opus_packet_pad_impl(&mut rust, len, new_len, mode == PadMode::Fill, extensions);
+    let rust_ret = pad_with_extensions(&mut rust, len, new_len, mode == PadMode::Fill, extensions);
     let c_extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
     // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes, and each entry of
     // `c_extensions` points to the `len` bytes of an extension in `extensions`.
@@ -1875,7 +1874,7 @@ fn rust_layout(packet: &[u8], parser: Parser) -> Result<PacketLayout, i32> {
     let mut payload_offset = 0;
     let mut packet_offset = 0;
     let mut padding_len = 0;
-    let count = opus_packet_parse_impl(
+    let count = parse_frames(
         packet,
         parser == Parser::SelfDelimited,
         Some(&mut toc),
@@ -1975,14 +1974,14 @@ pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), D
     }
     let data = payload.as_ptr();
     let len = c_len(payload);
-    let rust_count = to_status(opus_packet_extensions_count(payload, nb_frames));
+    let rust_count = to_status(count_extensions(payload, nb_frames));
     // SAFETY: `payload` holds the `len` bytes C reads.
     let c_count = unsafe { c_packet_extensions_count(data, len, nb_frames) };
     compare_query(Query::ExtensionCount, rust_count, c_count)?;
 
     let mut rust_frame_counts = [0i32; 48];
     let mut frame_counts = [0i32; 48];
-    let rust_count = to_status(opus_packet_extensions_count_ext(
+    let rust_count = to_status(count_extensions_per_frame(
         payload,
         &mut rust_frame_counts,
         nb_frames,
@@ -1997,7 +1996,7 @@ pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), D
     }
 
     let capacity = c_count.max(0);
-    let rust = opus_packet_extensions_parse(payload, capacity, nb_frames).map_err(i32::from);
+    let rust = parse_extensions(payload, capacity, nb_frames).map_err(i32::from);
     let mut parsed = vec![CExtension::EMPTY; usize::try_from(capacity).unwrap_or(0)];
     let mut nb_parsed = capacity;
     // SAFETY: `payload` holds the `len` bytes C reads, and `parsed` holds the `nb_parsed`
@@ -2013,8 +2012,8 @@ pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), D
     };
     compare_extension_lists(rust, copy_c_extensions(payload, c_ret, &parsed, nb_parsed))?;
 
-    let rust = opus_packet_extensions_parse_ext(payload, capacity, &frame_counts, nb_frames)
-        .map_err(i32::from);
+    let rust =
+        parse_extensions_by_frame(payload, capacity, &frame_counts, nb_frames).map_err(i32::from);
     let mut parsed = vec![CExtension::EMPTY; usize::try_from(capacity).unwrap_or(0)];
     let mut nb_parsed = capacity;
     // SAFETY: `payload` holds the `len` bytes C reads, `parsed` the `nb_parsed` entries C may
@@ -2041,9 +2040,9 @@ pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), D
     Ok(())
 }
 
-/// Compares `opus_packet_extensions_generate` writing `extensions` into `len` bytes.
+/// Compares `generate_extensions` writing `extensions` into `len` bytes.
 fn compare_generate(
-    extensions: &[OpusExtensionData],
+    extensions: &[ExtensionData],
     nb_frames: i32,
     len: usize,
     mode: PadMode,
@@ -2051,9 +2050,7 @@ fn compare_generate(
     let pad = mode == PadMode::Fill;
     let mut rust = vec![0u8; len];
     let mut c = vec![0u8; len];
-    let rust_ret = to_status(opus_packet_extensions_generate(
-        &mut rust, extensions, nb_frames, pad,
-    ));
+    let rust_ret = to_status(generate_extensions(&mut rust, extensions, nb_frames, pad));
     let c_extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
     // SAFETY: `c` holds the `len` bytes C may write, and each entry of `c_extensions` points to
     // the `len` bytes of an extension in `extensions`.
@@ -2077,7 +2074,7 @@ fn copy_c_extensions(
     c_ret: i32,
     parsed: &[CExtension],
     count: i32,
-) -> Result<Vec<OpusExtensionData>, i32> {
+) -> Result<Vec<ExtensionData>, i32> {
     if c_ret < 0 {
         return Err(c_ret);
     }
@@ -2092,7 +2089,7 @@ fn copy_c_extensions(
                 .checked_add(len)
                 .and_then(|end| payload.get(offset..end))
                 .map_or_else(Vec::new, <[u8]>::to_vec);
-            OpusExtensionData {
+            ExtensionData {
                 id: extension.id,
                 frame: extension.frame,
                 data,
@@ -2103,8 +2100,8 @@ fn copy_c_extensions(
 }
 
 fn compare_extension_lists(
-    rust: Result<Vec<OpusExtensionData>, i32>,
-    c: Result<Vec<OpusExtensionData>, i32>,
+    rust: Result<Vec<ExtensionData>, i32>,
+    c: Result<Vec<ExtensionData>, i32>,
 ) -> Result<(), Divergence> {
     if rust == c {
         Ok(())

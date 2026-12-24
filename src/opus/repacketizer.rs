@@ -7,10 +7,9 @@ use std::{array, ops::Range};
 use crate::{
     error::{Error, Result},
     opus::{
-        extensions::OpusExtensionData,
+        extensions::ExtensionData,
         packet::{
-            MAX_FRAMES, encode_size, opus_packet_get_nb_frames, opus_packet_get_samples_per_frame,
-            opus_packet_parse_impl,
+            MAX_FRAMES, count_frames, encode_size, opus_packet_get_samples_per_frame, parse_frames,
         },
     },
 };
@@ -18,6 +17,7 @@ use crate::{
 /// The most extensions a packet's output collects on the stack before it uses the heap.
 const STACK_EXTENSIONS: usize = 64;
 
+/// Upstream C: include/opus_defines.h:OPUS_OK
 pub(crate) const OPUS_OK: i32 = 0;
 
 /// The bytes padding adds to a packet.
@@ -113,7 +113,7 @@ impl Repacketizer {
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_cat
     pub fn push(&mut self, packet: &[u8]) -> Result<()> {
-        let ret = self.cat_impl(packet, false);
+        let ret = self.push_framed(packet, false);
         if ret < 0 {
             Err(Error::from_code(ret))
         } else {
@@ -143,7 +143,7 @@ impl Repacketizer {
         let (Ok(begin), Ok(end)) = (i32::try_from(frames.start), i32::try_from(frames.end)) else {
             return Err(Error::BadArg);
         };
-        let ret = self.out_range_impl(begin, end, out, false, false);
+        let ret = self.emit_framed(begin, end, out, false, false);
         if ret < 0 {
             Err(Error::from_code(ret))
         } else {
@@ -154,7 +154,7 @@ impl Repacketizer {
     /// Internal packet enqueue path with optional self-delimited parsing.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_cat_impl
-    pub(crate) fn cat_impl(&mut self, data: &[u8], self_delimited: bool) -> i32 {
+    pub(crate) fn push_framed(&mut self, data: &[u8], self_delimited: bool) -> i32 {
         // Validate TOC compatibility with previously queued frames.
         if data.is_empty() {
             return Error::InvalidPacket as i32;
@@ -165,7 +165,7 @@ impl Repacketizer {
         } else if self.toc & 0xfc != data[0] & 0xfc {
             return Error::InvalidPacket as i32;
         }
-        let curr_nb_frames = opus_packet_get_nb_frames(data);
+        let curr_nb_frames = count_frames(data);
         if curr_nb_frames < 1 {
             return Error::InvalidPacket as i32;
         }
@@ -177,7 +177,7 @@ impl Repacketizer {
 
         let mut packet_offset = 0i32;
         let mut padding_len = 0i32;
-        let num_frames = opus_packet_parse_impl(
+        let num_frames = parse_frames(
             data,
             self_delimited,
             None,
@@ -229,10 +229,10 @@ impl Repacketizer {
         OPUS_OK
     }
 
-    /// Internal wrapper for `out_range_impl_ext` when no extensions are supplied.
+    /// Internal wrapper for `emit_with_extensions` when no extensions are supplied.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
-    pub(crate) fn out_range_impl(
+    pub(crate) fn emit_framed(
         &mut self,
         begin: i32,
         end: i32,
@@ -240,22 +240,22 @@ impl Repacketizer {
         self_delimited: bool,
         pad: bool,
     ) -> i32 {
-        self.out_range_impl_ext::<Vec<u8>>(begin, end, data, self_delimited, pad, &[])
+        self.emit_with_extensions::<Vec<u8>>(begin, end, data, self_delimited, pad, &[])
     }
 
-    /// Like `out_range_impl` but also embeds extension data into the packet padding.
+    /// Like `emit_framed` but also embeds extension data into the packet padding.
     ///
     /// Upstream C: src/repacketizer.c:opus_repacketizer_out_range_impl
-    pub(crate) fn out_range_impl_ext<D: AsRef<[u8]>>(
+    pub(crate) fn emit_with_extensions<D: AsRef<[u8]>>(
         &mut self,
         begin: i32,
         end: i32,
         data: &mut [u8],
         self_delimited: bool,
         pad: bool,
-        extensions: &[OpusExtensionData<D>],
+        extensions: &[ExtensionData<D>],
     ) -> i32 {
-        use crate::opus::extensions::{OpusExtensionIterator, generate_extensions_internal};
+        use crate::opus::extensions::{ExtensionIterator, write_extensions};
 
         if begin < 0 || begin >= end || end > self.nb_frames {
             return Error::BadArg as i32;
@@ -268,7 +268,7 @@ impl Repacketizer {
 
         // C borrows every payload in a stack array. The first extensions stay on the stack here,
         // and a packet with more moves them all to the heap.
-        let mut stack = [OpusExtensionData {
+        let mut stack = [ExtensionData {
             id: 0,
             frame: 0,
             data: &[][..],
@@ -287,7 +287,7 @@ impl Repacketizer {
             ext_count += 1;
         };
         for ext in extensions {
-            push(OpusExtensionData {
+            push(ExtensionData {
                 id: ext.id,
                 frame: ext.frame,
                 data: ext.data.as_ref(),
@@ -301,10 +301,10 @@ impl Repacketizer {
                 }
                 let padding = &self.data[padding];
                 let mut iter =
-                    OpusExtensionIterator::new(padding, i32::from(self.padding_nb_frames[slot]));
+                    ExtensionIterator::new(padding, i32::from(self.padding_nb_frames[slot]));
                 loop {
                     match iter.next() {
-                        Ok(Some(ext)) => push(OpusExtensionData {
+                        Ok(Some(ext)) => push(ExtensionData {
                             id: ext.id,
                             frame: ext.frame + frame_idx - begin,
                             data: &padding[ext.data_offset..ext.data_offset + ext.len],
@@ -404,7 +404,7 @@ impl Repacketizer {
             if ext_count > 0 {
                 // Figure out how much space we need for the extensions
                 let max_len = usize::try_from(maxlen - tot_size).unwrap_or(0);
-                match generate_extensions_internal(None, max_len, all_extensions, count, false) {
+                match write_extensions(None, max_len, all_extensions, count, false) {
                     Ok(size) => ext_len = size as i32,
                     Err(e) => return e.code(),
                 }
@@ -454,7 +454,7 @@ impl Repacketizer {
 
             // Write extensions into the padding area
             if ext_len > 0 {
-                let _ = generate_extensions_internal(
+                let _ = write_extensions(
                     Some(&mut data[ext_begin..ext_begin + ext_len as usize]),
                     ext_len as usize,
                     all_extensions,
@@ -505,7 +505,7 @@ impl Repacketizer {
         len: i32,
         new_len: i32,
         fill: Fill,
-        extensions: &[OpusExtensionData<D>],
+        extensions: &[ExtensionData<D>],
     ) -> i32 {
         if len < 1 {
             return Error::BadArg as i32;
@@ -520,12 +520,12 @@ impl Repacketizer {
         }
 
         self.clear();
-        let ret = self.cat_impl(&data[..len as usize], false);
+        let ret = self.push_framed(&data[..len as usize], false);
         if ret != OPUS_OK {
             return ret;
         }
 
-        self.out_range_impl_ext(
+        self.emit_with_extensions(
             0,
             self.nb_frames,
             &mut data[..new_len as usize],
@@ -548,12 +548,12 @@ impl Repacketizer {
 /// Returns the new packet size on success, or a negative error code.
 ///
 /// Upstream C: src/repacketizer.c:opus_packet_pad_impl
-pub fn opus_packet_pad_impl(
+pub fn pad_with_extensions(
     data: &mut [u8],
     len: i32,
     new_len: i32,
     pad: bool,
-    extensions: &[OpusExtensionData],
+    extensions: &[ExtensionData],
 ) -> i32 {
     let fill = if pad { Fill::Length } else { Fill::Extensions };
     Repacketizer::default().pad_packet(data, len, new_len, fill, extensions)
@@ -571,7 +571,7 @@ pub fn pad(buf: &mut [u8], len: usize) -> Result<()> {
     let (Ok(len), Ok(new_len)) = (i32::try_from(len), i32::try_from(buf.len())) else {
         return Err(Error::BadArg);
     };
-    let ret = opus_packet_pad_impl(buf, len, new_len, true, &[]);
+    let ret = pad_with_extensions(buf, len, new_len, true, &[]);
     if ret >= 0 {
         Ok(())
     } else {
@@ -591,14 +591,14 @@ pub fn unpad(buf: &mut [u8]) -> Result<usize> {
         return Err(Error::BadArg);
     }
     let mut rp = Repacketizer::default();
-    let ret = rp.cat_impl(buf, false);
+    let ret = rp.push_framed(buf, false);
     if ret < 0 {
         return Err(Error::from_code(ret));
     }
     for i in 0..rp.nb_frames as usize {
         rp.paddings[i] = None;
     }
-    let ret = rp.out_range_impl(0, rp.nb_frames, buf, false, false);
+    let ret = rp.emit_framed(0, rp.nb_frames, buf, false, false);
     debug_assert!(ret > 0 && ret <= buf.len() as _);
     Ok(ret as usize)
 }
@@ -636,7 +636,7 @@ pub fn pad_multistream(buf: &mut [u8], len: usize, streams: usize) -> Result<()>
         }
         let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
-        let count = opus_packet_parse_impl(
+        let count = parse_frames(
             &buf[offset..offset + remaining as usize],
             true,
             None,
@@ -687,7 +687,7 @@ pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
 
         let mut size = [0i16; MAX_FRAMES];
         let mut packet_offset = 0i32;
-        let ret = opus_packet_parse_impl(
+        let ret = parse_frames(
             &buf[src_offset..src_offset + remaining as usize],
             self_delimited,
             None,
@@ -703,7 +703,7 @@ pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
 
         let mut rp = Repacketizer::default();
         let packet = &buf[src_offset..src_offset + packet_offset as usize];
-        let ret = rp.cat_impl(packet, self_delimited);
+        let ret = rp.push_framed(packet, self_delimited);
         if ret < 0 {
             return Err(Error::from_code(ret));
         }
@@ -711,7 +711,7 @@ pub fn unpad_multistream(buf: &mut [u8], streams: usize) -> Result<usize> {
             rp.paddings[i] = None;
         }
 
-        let ret = rp.out_range_impl(
+        let ret = rp.emit_framed(
             0,
             rp.nb_frames,
             &mut buf[dst_offset..dst_offset + remaining as usize],

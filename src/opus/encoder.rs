@@ -17,7 +17,7 @@ use crate::dnn::dred::encoder::DredEncoder;
 #[cfg(feature = "dred")]
 use crate::opus::dred::compute_dred_bitrate;
 use crate::{
-    arch::{Arch, opus_select_arch},
+    arch::{Arch, select_arch},
     celt,
     celt::{
         encoder::{AnalysisInfo, SilkInfo},
@@ -37,7 +37,7 @@ use crate::{
         },
         analysis::TonalityAnalysisState,
         downmix::DownmixInput,
-        extensions::OpusExtensionData,
+        extensions::ExtensionData,
         fades::{gain_fade, stereo_fade},
         filters::{dc_reject, hp_cutoff},
         packet::gen_toc,
@@ -63,29 +63,39 @@ use crate::{
 };
 
 /// The largest packet a single frame can take.
+///
+/// Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(not(feature = "qext"))]
 const MAX_FRAME_PACKET: usize = 1276;
 
+/// Upstream C: src/opus_encoder.c:packet_size_cap
 #[cfg(feature = "qext")]
 const MAX_FRAME_PACKET: usize = QEXT_PACKET_SIZE_CAP as usize;
 
 /// The extensions of a packet padded without any.
-const NO_EXTENSIONS: &[OpusExtensionData] = &[];
+const NO_EXTENSIONS: &[ExtensionData] = &[];
 
+/// Upstream C: src/opus_encoder.c:mono_voice_bandwidth_thresholds
 const MONO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
+/// Upstream C: src/opus_encoder.c:mono_music_bandwidth_thresholds
 const MONO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] = [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
+/// Upstream C: src/opus_encoder.c:stereo_voice_bandwidth_thresholds
 const STEREO_VOICE_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 13500, 1000, 14000, 2000];
 
+/// Upstream C: src/opus_encoder.c:stereo_music_bandwidth_thresholds
 const STEREO_MUSIC_BANDWIDTH_THRESHOLDS: [i32; 8] =
     [9000, 700, 9000, 700, 11000, 1000, 12000, 2000];
 
+/// Upstream C: src/opus_encoder.c:stereo_voice_threshold
 const STEREO_VOICE_THRESHOLD: i32 = 19000;
 
+/// Upstream C: src/opus_encoder.c:stereo_music_threshold
 const STEREO_MUSIC_THRESHOLD: i32 = 17000;
 
+/// Upstream C: src/opus_encoder.c:mode_thresholds
 const MODE_THRESHOLDS: [[i32; 2]; 2] = [[64000, 10000], [44000, 10000]];
 
 #[derive(Clone, derive_more::Debug)]
@@ -234,7 +244,7 @@ impl Encoder {
         application: Application,
     ) -> Result<Self, Error> {
         let fs: i32 = sample_rate.into();
-        let arch = opus_select_arch();
+        let arch = select_arch();
         // Build silk encoder state
         let mut silk_enc = silk::Encoder::default();
         let mut silk_mode = EncoderControl::default();
@@ -735,7 +745,7 @@ impl Encoder {
         {
             analysis_read_pos_bak = self.analysis.read_pos;
             analysis_read_subframe_bak = self.analysis.read_subframe;
-            self.analysis.run_analysis(
+            self.analysis.run(
                 celt_mode,
                 analysis_pcm,
                 analysis_size,
@@ -1249,7 +1259,7 @@ impl Encoder {
                         dtx_count += 1;
                     }
                     let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
-                    if self.rp.cat_impl(frame, false) < 0 {
+                    if self.rp.push_framed(frame, false) < 0 {
                         break 'frames Err(Error::InternalError);
                     }
                     tot_size += tmp_len;
@@ -1258,7 +1268,7 @@ impl Encoder {
             };
             self.tmp_data = scratch;
             frames?;
-            let ret = self.rp.out_range_impl(
+            let ret = self.rp.emit_framed(
                 0,
                 nb_frames,
                 &mut data[..repacketize_len as usize],
@@ -2121,7 +2131,7 @@ impl Encoder {
                     if dred_bytes > 0 {
                         let total_dred_bytes = dred_bytes + DRED_EXPERIMENTAL_BYTES;
                         debug_assert!(total_dred_bytes <= dred_bytes_left as usize);
-                        let extension = OpusExtensionData {
+                        let extension = ExtensionData {
                             id: DRED_EXTENSION_ID,
                             frame: 0,
                             data: &buf[..total_dred_bytes],

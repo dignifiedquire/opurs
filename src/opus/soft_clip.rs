@@ -23,7 +23,7 @@ use crate::arch::Arch;
 /// - `softclip_mem`: State memory for the soft clipping process (one float per channel, initialized to zero)
 ///
 /// Upstream C: src/opus.c:opus_pcm_soft_clip_impl
-pub(crate) fn opus_pcm_soft_clip_impl(
+pub(crate) fn soft_clip(
     pcm: &mut [f32],
     frame_size: usize,
     channels: usize,
@@ -164,6 +164,6 @@ impl SoftClip {
     pub fn apply(&mut self, pcm: &mut [f32]) {
         let channels = self.mem.len();
         let frame_size = pcm.len().checked_div(channels).unwrap_or(0);
-        opus_pcm_soft_clip_impl(pcm, frame_size, channels, &mut self.mem, Arch::default());
+        soft_clip(pcm, frame_size, channels, &mut self.mem, Arch::default());
     }
 }

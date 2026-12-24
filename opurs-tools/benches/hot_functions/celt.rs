@@ -12,7 +12,7 @@ use opurs::{
             decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff, preemphasis,
             pulses2bits, quant_all_bands, transient_analysis,
         },
-        opus_select_arch, pitch_downsample,
+        pitch_downsample, select_arch,
     },
     packet::SoftClip,
 };
@@ -104,7 +104,7 @@ impl PvqCase {
                 let mut pulses = Vec::new();
                 for (x, &k) in split(x, self.sizes).zip(self.pulses) {
                     let mut iy = vec![0; x.len() + 3];
-                    search.search(x, &mut iy, k, x.len() as i32, opus_select_arch());
+                    search.search(x, &mut iy, k, x.len() as i32, select_arch());
                     pulses.extend_from_slice(&iy[..x.len()]);
                 }
                 pulses
@@ -354,7 +354,7 @@ fn interleave_windows(signal: &[Vec<f32>]) -> Vec<Vec<f32>> {
 }
 
 pub(crate) fn bench_pitch_downsample(c: &mut Criterion) {
-    let (arch, c_arch) = (opus_select_arch(), select_c_arch());
+    let (arch, c_arch) = (select_arch(), select_c_arch());
     let len = black_box((MAX_PERIOD + FRAME_SIZE) / 2);
     let factor = black_box(2);
     for signal in [Signal::read_music(), Signal::read_speech()] {
@@ -562,7 +562,7 @@ pub(crate) fn bench_mdct_backward(c: &mut Criterion) {
 }
 
 pub(crate) fn bench_op_pvq_search(c: &mut Criterion) {
-    let (arch, c_arch) = (opus_select_arch(), select_c_arch());
+    let (arch, c_arch) = (select_arch(), select_c_arch());
     for case in PVQ_CASES {
         let inputs = case.unit_vectors();
         let mut search = PvqSearch::default();
@@ -744,7 +744,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
     const CODED_BANDS: i32 = 20;
 
     let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
-    let (c_mode, arch, c_arch) = (create_c_mode(), opus_select_arch(), select_c_arch());
+    let (c_mode, arch, c_arch) = (create_c_mode(), select_arch(), select_c_arch());
 
     let mut scratch = vec![0.0; BAND_ENCODE_SCRATCH_LEN];
     let mut run = |encode: i32,
@@ -940,7 +940,7 @@ pub(crate) fn bench_soft_clip(c: &mut Criterion) {
 }
 
 pub(crate) fn bench_float2int16(c: &mut Criterion) {
-    let (arch, c_arch) = (opus_select_arch(), select_c_arch());
+    let (arch, c_arch) = (select_arch(), select_c_arch());
     for signal in [Signal::read_music(), Signal::read_speech()] {
         // The decoder's samples are not whole numbers of 16-bit steps.
         let pcm: Vec<f32> = signal.to_float().iter().map(|x| 0.793 * x).collect();

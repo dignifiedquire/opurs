@@ -14,7 +14,7 @@ use libfuzzer_sys::{
 use opurs::{
     Channels, SampleRate,
     dred::Processing,
-    internals::{OpusExtensionData, opus_packet_pad_impl},
+    internals::{ExtensionData, pad_with_extensions},
 };
 use opurs_tools::parity::{self, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 
@@ -108,7 +108,7 @@ fn run(u: &mut Unstructured<'_>) -> Result<()> {
 
 /// Returns a packet of one or two frames with a DRED extension in its padding.
 ///
-/// Returns `None` if `opus_packet_pad_impl` rejects the packet or the extension.
+/// Returns `None` if `pad_with_extensions` rejects the packet or the extension.
 fn build_carrier(u: &mut Unstructured<'_>) -> Result<Option<Vec<u8>>> {
     let frames: u8 = u.int_in_range(1..=2)?;
     let config: u8 = u.int_in_range(0..=31)?;
@@ -124,7 +124,7 @@ fn build_carrier(u: &mut Unstructured<'_>) -> Result<Option<Vec<u8>>> {
     };
     let dred_len = u.int_in_range(0..=MAX_DRED_BYTES)?;
     dred.extend_from_slice(u.bytes(dred_len)?);
-    let extension = OpusExtensionData {
+    let extension = ExtensionData {
         id: DRED_EXTENSION_ID,
         frame: u.int_in_range(0..=i32::from(frames) - 1)?,
         data: dred,
@@ -133,7 +133,7 @@ fn build_carrier(u: &mut Unstructured<'_>) -> Result<Option<Vec<u8>>> {
     let len = i32::try_from(packet.len()).unwrap_or(i32::MAX);
     packet.resize(packet.len() + MAX_DRED_BYTES + 16, 0);
     let capacity = i32::try_from(packet.len()).unwrap_or(i32::MAX);
-    let ret = opus_packet_pad_impl(&mut packet, len, capacity, false, &[extension]);
+    let ret = pad_with_extensions(&mut packet, len, capacity, false, &[extension]);
     let Ok(padded_len) = usize::try_from(ret) else {
         return Ok(None);
     };

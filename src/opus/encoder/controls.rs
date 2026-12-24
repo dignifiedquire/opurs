@@ -501,6 +501,7 @@ impl Encoder {
         self.load_dnn_from_arrays(&arrays)
     }
 
+    /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[cfg(feature = "dred")]
     fn load_dnn_from_arrays(&mut self, arrays: &[WeightArray]) -> Result<(), Error> {
         if !self.dred_encoder.load_model(arrays) {

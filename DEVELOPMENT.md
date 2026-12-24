@@ -138,6 +138,24 @@ cargo run --release -p opurs-tools --bin opus_demo -- \
 
 `--backend c` runs the C reference instead of opurs. The options are upstream's as `--` long options, so `-max_payload` is `--max-payload`, and `-16`, `-24` and `-f32` are `--format 16`, `--format 24` and `--format f32`.
 
+### codec_cycles
+
+Code 5 seconds of a test vector with opurs or libopus, for a tool that counts the CPU cycles of the process. The same run with `--passes 0` gives the cycles of the preparation, to subtract.
+
+```bash
+CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+  ./scripts/shipped_flags.sh chromium cargo build --release -p opurs-tools --bin codec_cycles
+cd target/bench-chromium/release
+
+# Linux
+perf stat -e cycles:u ./codec_cycles opurs encode music64k 10 --vectors ../../../opus_newvectors
+perf stat -e cycles:u ./codec_cycles libopus encode music64k 10 --vectors ../../../opus_newvectors
+
+# macOS, with a shared library in place of the libopus built above
+/usr/bin/time -l ./codec_cycles libopus --library /opt/homebrew/lib/libopus.dylib \
+  encode music64k 10 --vectors ../../../opus_newvectors
+```
+
 ### opus_multistream_demo
 
 Encode and/or decode multichannel raw PCM audio through the multistream API.

@@ -6,7 +6,7 @@ mod test_common;
 use libopus_sys::SILK_INNER_PRODUCT_FLP_IMPL;
 use libopus_sys::silk_inner_product_FLP_c;
 use opurs::internals::{
-    Arch, burg_modified, corr_matrix, corr_vector, inner_product, opus_select_arch, vector_energy,
+    Arch, burg_modified, corr_matrix, corr_vector, inner_product, select_arch, vector_energy,
 };
 use test_common::TestRng;
 
@@ -33,7 +33,7 @@ unsafe extern "C" {
 }
 
 fn detect_tiers() -> Vec<Arch> {
-    let detected = opus_select_arch();
+    let detected = select_arch();
     (0..=4)
         .map(|level| (level, detected.capped(level)))
         .filter(|(level, arch)| arch.level() == *level)
