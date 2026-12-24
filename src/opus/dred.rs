@@ -120,7 +120,7 @@ impl Decoder {
     /// Queue DRED features for decode-time PLC/FEC synthesis.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_native
-    pub(crate) fn stage_dred_features(&mut self, frame_size: i32, dred: &Dred, dred_offset: i32) {
+    pub(crate) fn stage_dred_features(&mut self, frame_size: usize, dred: &Dred, dred_offset: i32) {
         // Upstream C: src/opus_decoder.c:opus_decode_native (ENABLE_DRED block)
         if dred.process_stage != DredStage::Processed {
             return;
@@ -129,7 +129,7 @@ impl Decoder {
         self.lpcnet.clear_fec();
         let f10 = i32::from(self.fs) / 100;
         let init_frames = if !self.lpcnet.blend { 2 } else { 0 };
-        let features_per_frame = 1.max(frame_size / f10);
+        let features_per_frame = 1.max(frame_size as i32 / f10);
         let needed_feature_frames = init_frames + features_per_frame;
         // Upstream adds in float, so offsets beyond 2^24 samples round.
         let dred_shift = (dred_offset as f32 + (dred.dred_offset * f10 / 4) as f32) / f10 as f32;
@@ -162,7 +162,7 @@ impl Decoder {
 /// units of 2.5 ms.
 ///
 /// Upstream C: src/opus_decoder.c:dred_find_payload
-fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], i32)>, Error> {
+fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], usize)>, Error> {
     let layout = parse_frames(data, Framing::Standard)?;
     let frame_size = Toc(data[0]).samples_per_frame(48_000);
     let mut iter = ExtensionIterator::new(&data[layout.padding()], layout.count());
@@ -175,7 +175,7 @@ fn dred_find_payload(data: &[u8]) -> Result<Option<(&[u8], i32)>, Error> {
             let dred_frame_offset = ext.frame * frame_size / 120;
             return Ok(Some((
                 &ext.data[DRED_EXPERIMENTAL_BYTES..],
-                dred_frame_offset as i32,
+                dred_frame_offset,
             )));
         }
     }
@@ -224,7 +224,7 @@ impl DredDecoder {
             payload,
             payload.len(),
             min_feature_frames,
-            dred_frame_offset,
+            dred_frame_offset as i32,
         );
         if processing == Processing::Now {
             if dred.process_stage == DredStage::Parsed {

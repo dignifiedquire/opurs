@@ -141,8 +141,13 @@ pub(crate) fn soft_clip(
 
 /// A smooth limiter keeping interleaved float PCM within `[-1, 1]`.
 ///
+/// It bends the signal around each peak, with less distortion than a hard limit. Decoded audio can
+/// exceed the range, so the output of [`Decoder::decode_float`](crate::Decoder::decode_float) needs
+/// it before a conversion to integers. [`Decoder::decode`](crate::Decoder::decode) already applies
+/// it.
+///
 /// Each channel's curve carries over from one [`SoftClip::apply`] call to the next, so
-/// consecutive frames join without a discontinuity.
+/// consecutive frames join without a discontinuity. Each stream needs a clipper of its own.
 #[derive(Clone, Debug)]
 pub struct SoftClip {
     // The clipping coefficient of each channel at the end of the last frame, C's `softclip_mem`.
@@ -159,6 +164,9 @@ impl SoftClip {
     }
 
     /// Clips the whole frames in `pcm` in place, leaving any trailing partial frame unchanged.
+    ///
+    /// A signal within the range stays as it is, once the curve of the last call has ended. The
+    /// clipper limits samples to `[-2, 2]` first, so louder peaks are distorted.
     ///
     /// Upstream C: include/opus.h:opus_pcm_soft_clip
     pub fn apply(&mut self, pcm: &mut [f32]) {

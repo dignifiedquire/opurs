@@ -1,6 +1,4 @@
 //! Error types for the Opus codec.
-//!
-//! See: <https://opus-codec.org/docs/opus_api-1.3.1/group__opus__errorcodes.html>
 
 use std::result;
 
@@ -10,12 +8,19 @@ c_enum! {
     #[cfg(feature = "internals")]
     impl TryFrom<i32, Error = i32> else |code| code;
     /// An error of an Opus call, one per upstream `OPUS_*` error code.
+    ///
+    /// A decoder can conceal a packet it rejects as a lost one, and go on with the
+    /// next packet.
     #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, thiserror::Error)]
     pub enum Error {
         /// An argument is invalid or out of range.
+        ///
+        /// An encode or decode call returns it for PCM without a valid frame size.
         #[error("invalid argument")]
         BadArg = -1,
         /// An output buffer is too small.
+        ///
+        /// PCM for 120 ms, the longest packet, always suffices for a decode call.
         #[error("buffer too small")]
         BufferTooSmall = -2,
         /// A packet is malformed.
@@ -25,9 +30,12 @@ c_enum! {
         #[error("internal error")]
         InternalError = -3,
         /// The operation is not supported.
+        ///
+        /// Surround encoders return it for a channel count without a layout, and DRED
+        /// decoders until a model is loaded.
         #[error("request not implemented")]
         Unimplemented = -5,
-        /// A codec state is invalid.
+        /// A codec state is invalid. No call of this crate returns it.
         #[error("invalid state")]
         InvalidState = -6,
         /// A projection encoder has no matrix for the channel count or mapping family.
