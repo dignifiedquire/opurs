@@ -230,17 +230,26 @@ mod dred {
 
     const MAX_CHUNKS: usize = 8;
     const MAX_BYTES: usize = 500;
-    const Q0: usize = 4;
-    const DQ: usize = 3;
-    const QMAX: usize = 15;
     /// More voice activity flags than a payload of `MAX_CHUNKS` chunks covers.
     const ACTIVITY: [u8; 512] = [1; 512];
+
+    /// The quantizer of the initial state, its growth per latent, and its largest value.
+    #[derive(Clone, Copy, Debug)]
+    struct Quantizer {
+        q0: usize,
+        dq: usize,
+        qmax: usize,
+    }
 
     fn generate_float_frame(frame: usize) -> [f32; FRAME_SIZE] {
         generate_frame(frame).map(|x| f32::from(x) / 32768.0)
     }
 
-    fn encode_with_rust(weights: Weights<'_>, loads: &[usize]) -> Vec<Vec<u8>> {
+    fn encode_with_rust(
+        weights: Weights<'_>,
+        loads: &[usize],
+        quantizer: Quantizer,
+    ) -> Vec<Vec<u8>> {
         let arch = select_arch();
         let mut enc = DredEncoder::new();
         enc.init(16000, 1);
@@ -259,9 +268,9 @@ mod dred {
                 &mut payload,
                 MAX_CHUNKS,
                 MAX_BYTES,
-                Q0,
-                DQ,
-                QMAX,
+                quantizer.q0,
+                quantizer.dq,
+                quantizer.qmax,
                 &ACTIVITY,
                 arch,
             );
@@ -271,7 +280,7 @@ mod dred {
         (0..FRAMES).map(encode).collect()
     }
 
-    fn encode_with_c(blob: &[u8], loads: &[usize]) -> Vec<Vec<u8>> {
+    fn encode_with_c(blob: &[u8], loads: &[usize], quantizer: Quantizer) -> Vec<Vec<u8>> {
         // C reads the weights in place.
         assert!(blob.as_ptr().cast::<f32>().is_aligned());
         let arch = select_arch().level();
@@ -306,9 +315,9 @@ mod dred {
                     payload.as_mut_ptr(),
                     MAX_CHUNKS as i32,
                     MAX_BYTES as i32,
-                    Q0 as i32,
-                    DQ as i32,
-                    QMAX as i32,
+                    quantizer.q0 as i32,
+                    quantizer.dq as i32,
+                    quantizer.qmax as i32,
                     activity.as_mut_ptr(),
                     arch,
                 )
@@ -323,15 +332,43 @@ mod dred {
     fn loading_weights_keeps_the_dred_encoder_state_like_c() {
         let blob = write_weights(&read_c_weights());
         let loads = [0, FRAMES / 2];
-        let expected = encode_with_c(&blob, &loads);
+        let quantizer = Quantizer {
+            q0: 4,
+            dq: 3,
+            qmax: 15,
+        };
+        let expected = encode_with_c(&blob, &loads, quantizer);
         assert!(
             expected[FRAMES / 2..]
                 .iter()
                 .all(|payload| !payload.is_empty())
         );
-        assert_eq!(encode_with_rust(Weights::Blob(&blob), &loads), expected);
+        assert_eq!(
+            encode_with_rust(Weights::Blob(&blob), &loads, quantizer),
+            expected
+        );
         #[cfg(feature = "builtin-weights")]
-        assert_eq!(encode_with_rust(Weights::Builtin, &loads), expected);
+        assert_eq!(
+            encode_with_rust(Weights::Builtin, &loads, quantizer),
+            expected
+        );
+    }
+
+    #[test]
+    fn every_quantizer_limit_encodes_like_c() {
+        let blob = write_weights(&read_c_weights());
+        // With `dq` 7 the quantizer grows by 1 per latent, so the last of `MAX_CHUNKS` reaches 15.
+        const { assert!(MAX_CHUNKS == 8) };
+        for qmax in 9..=15 {
+            let quantizer = Quantizer { q0: 8, dq: 7, qmax };
+            let expected = encode_with_c(&blob, &[0], quantizer);
+            assert!(!expected[FRAMES - 1].is_empty());
+            assert_eq!(
+                encode_with_rust(Weights::Blob(&blob), &[0], quantizer),
+                expected,
+                "{quantizer:?}"
+            );
+        }
     }
 }
 

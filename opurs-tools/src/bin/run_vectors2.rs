@@ -271,7 +271,11 @@ enum TestKind {
         frame_size: FrameSize,
     },
     /// Encode with DRED redundancy, compare Rust vs C bitstreams.
-    ParityEncodeDred { bitrate: u32, dred_duration: i32 },
+    ParityEncodeDred {
+        bitrate: u32,
+        dred_duration: i32,
+        expected_loss: u32,
+    },
     /// Decode at elevated complexity to exercise Deep PLC / OSCE, compare Rust vs C.
     ParityDecodeDnn {
         channels: Channels,
@@ -481,8 +485,12 @@ fn kind_label(kind: TestKind) -> String {
         TestKind::ParityEncodeDred {
             bitrate,
             dred_duration,
+            expected_loss,
         } => {
-            format!("DRED ENC {:03}kbps d={}", bitrate / 1000, dred_duration)
+            format!(
+                "DRED ENC {:03}kbps d={dred_duration} loss={expected_loss}",
+                bitrate / 1000
+            )
         }
         TestKind::ParityDecodeDnn {
             channels,
@@ -1533,14 +1541,17 @@ fn build_dnn_kinds(ignore_extensions: bool, matrix: MatrixMode) -> Vec<TestKind>
         MatrixMode::Quick => &[32_000, 64_000, 128_000],
         MatrixMode::Full => &[24_000, 32_000, 48_000, 64_000, 96_000, 128_000],
     };
-    let dred_durations: &[i32] = match matrix {
-        MatrixMode::Quick => &[5, 10],
-        MatrixMode::Full => &[2, 5, 10, 20],
+    // Pairs of a duration and an expected loss. C computes the share of DRED with one formula up to
+    // 5 percent, and with another above. At 3 percent, 24 and 32 kbps have no room for DRED.
+    let dred_settings: &[(i32, u32)] = match matrix {
+        MatrixMode::Quick => &[(5, 5), (10, 20)],
+        MatrixMode::Full => &[(2, 5), (5, 20), (10, 5), (20, 20)],
     };
-    kinds.extend(iproduct!(dred_bitrates.iter(), dred_durations.iter()).map(
-        |(&bitrate, &dred_duration)| TestKind::ParityEncodeDred {
+    kinds.extend(iproduct!(dred_bitrates.iter(), dred_settings.iter()).map(
+        |(&bitrate, &(dred_duration, expected_loss))| TestKind::ParityEncodeDred {
             bitrate,
             dred_duration,
+            expected_loss,
         },
     ));
 
@@ -2043,6 +2054,7 @@ fn run_test(
         TestKind::ParityEncodeDred {
             bitrate,
             dred_duration,
+            expected_loss,
         } => {
             let Some(true_decoded) = test_vector.decoded_stereo.as_deref() else {
                 return Ok(TestResult::skip(
@@ -2057,6 +2069,7 @@ fn run_test(
                 bitrate,
                 options: EncoderOptions {
                     dred_duration,
+                    expected_loss,
                     ..Default::default()
                 },
             };
@@ -2076,11 +2089,12 @@ fn run_test(
 
             if let Some(dump_directory) = dump_directory {
                 let name_base = format!(
-                    "{}_dred_enc_{}_{}_d{}",
+                    "{}_dred_enc_{}_{}_d{}_l{}",
                     test_vector.suite.as_str(),
                     test_vector.name,
                     bitrate,
-                    dred_duration
+                    dred_duration,
+                    expected_loss
                 );
                 write_file(
                     dump_directory.join(format!("{}_upstream.enc", name_base)),
@@ -2092,15 +2106,22 @@ fn run_test(
                 )?;
             }
 
-            if upstream_encoded == rust_encoded {
-                Ok(TestResult::pass("exact bitstream"))
-            } else {
+            if upstream_encoded != rust_encoded {
                 let detail = first_mux_packet_diff(&upstream_encoded, &rust_encoded).map_or_else(
                     || "different bitstream".to_string(),
                     |d| format!("different bitstream: {d}"),
                 );
-                Ok(TestResult::fail(detail))
+                return Ok(TestResult::fail(detail));
             }
+            let (dred_packets, packets) = demo::count_dred_packets(&upstream_encoded)?;
+            if dred_packets == 0 {
+                return Ok(TestResult::fail(format!(
+                    "none of the {packets} packets has DRED, so the DRED encoder is not compared"
+                )));
+            }
+            Ok(TestResult::pass(format!(
+                "exact bitstream, {dred_packets} of {packets} packets have DRED"
+            )))
         }
         TestKind::ParityDecodeDnn {
             sample_rate,
