@@ -1125,8 +1125,7 @@ impl Decoder {
             smooth_fade(
                 &in1_copy,
                 &redundant_audio[red_off..],
-                &mut pcm[fade_off..],
-                f2_5,
+                &mut pcm[fade_off..fade_off + copy_len],
                 self.channels,
                 window,
                 self.fs,
@@ -1154,8 +1153,7 @@ impl Decoder {
             smooth_fade(
                 &redundant_audio[red_off..],
                 &in2_copy[..copy_len2],
-                &mut pcm[red_off..],
-                f2_5,
+                &mut pcm[red_off..red_off + copy_len2],
                 self.channels,
                 window,
                 self.fs,
@@ -1172,8 +1170,7 @@ impl Decoder {
                 smooth_fade(
                     &pcm_transition[ch_f2_5..],
                     &in2_copy,
-                    &mut pcm[ch_f2_5..],
-                    f2_5,
+                    &mut pcm[ch_f2_5..ch_f2_5 * 2],
                     self.channels,
                     window,
                     self.fs,
@@ -1187,8 +1184,7 @@ impl Decoder {
                 smooth_fade(
                     pcm_transition,
                     &in2_copy[..fade_len],
-                    pcm,
-                    f2_5,
+                    &mut pcm[..fade_len],
                     self.channels,
                     window,
                     self.fs,

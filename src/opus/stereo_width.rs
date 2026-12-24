@@ -20,7 +20,7 @@ pub(crate) struct StereoWidthState {
 impl StereoWidthState {
     /// Upstream C: src/opus_encoder.c:compute_stereo_width
     #[inline(never)]
-    pub(crate) fn update(&mut self, pcm: &[f32], frame_size: i32, fs: i32) -> f32 {
+    pub(crate) fn update(&mut self, pcm: &[f32], fs: u32) -> f32 {
         let mut xx: f32;
         let mut xy: f32;
         let mut yy: f32;
@@ -28,38 +28,36 @@ impl StereoWidthState {
         let sqrt_yy: f32;
         let qrrt_xx: f32;
         let qrrt_yy: f32;
-        let frame_rate: i32 = fs / frame_size;
+        let frame_rate = fs / (pcm.len() / 2) as u32;
         let short_alpha: f32 =
             25_f32 * 1.0f32 / (if 50 > frame_rate { 50 } else { frame_rate }) as f32;
         yy = 0 as f32;
         xy = yy;
         xx = xy;
-        let mut i: i32 = 0;
-        while i < frame_size - 3 {
-            let mut x: f32 = pcm[(2 * i) as usize];
-            let mut y: f32 = pcm[(2 * i + 1) as usize];
+        for pcm in pcm.as_chunks::<8>().0 {
+            let mut x: f32 = pcm[0];
+            let mut y: f32 = pcm[1];
             let mut pxx: f32 = x * x;
             let mut pxy: f32 = x * y;
             let mut pyy: f32 = y * y;
-            x = pcm[(2 * i + 2) as usize];
-            y = pcm[(2 * i + 3) as usize];
+            x = pcm[2];
+            y = pcm[3];
             pxx += x * x;
             pxy += x * y;
             pyy += y * y;
-            x = pcm[(2 * i + 4) as usize];
-            y = pcm[(2 * i + 5) as usize];
+            x = pcm[4];
+            y = pcm[5];
             pxx += x * x;
             pxy += x * y;
             pyy += y * y;
-            x = pcm[(2 * i + 6) as usize];
-            y = pcm[(2 * i + 7) as usize];
+            x = pcm[6];
+            y = pcm[7];
             pxx += x * x;
             pxy += x * y;
             pyy += y * y;
             xx += pxx;
             xy += pxy;
             yy += pyy;
-            i += 4;
         }
         if xx >= 1e9f32 || xx.is_nan() || yy >= 1e9f32 || yy.is_nan() {
             yy = 0 as f32;

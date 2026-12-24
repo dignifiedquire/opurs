@@ -104,7 +104,7 @@ pub use crate::{
     },
     enums::Lfe,
     opus::{
-        downmix::DownmixInput,
+        downmix::{AnalysisInput, DownmixInput, MixedChannels},
         extensions::{
             ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
             parse_extensions, parse_extensions_by_frame,
