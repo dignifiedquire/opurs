@@ -24,6 +24,12 @@ use crate::{
     },
 };
 
+/// Computes `d` LPC coefficients with Burg's method, and returns the residual energy.
+///
+/// `x` holds `nb_subfr` subframes of `subfr_length` samples, and each one
+/// starts with the `d` samples preceding it. The recursion stops when the
+/// inverse prediction gain falls to `min_inv_gain`.
+///
 /// Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
 pub fn burg_modified(
     a: &mut [f32],
@@ -122,6 +128,7 @@ pub fn burg_modified(
         tmp1 = inv_gain * (1.0f64 - rc * rc);
         if tmp1 <= f64::from(min_inv_gain) {
             rc = (1.0f64 - f64::from(min_inv_gain) / inv_gain).sqrt();
+            // The root is positive, and the coefficient has the opposite sign of `num`.
             if num > f64::from(0) {
                 rc = -rc;
             }
@@ -174,6 +181,13 @@ pub fn burg_modified(
 }
 
 impl CommonEncoderState {
+    /// Computes NLSFs, and searches for an interpolation factor with less residual energy.
+    ///
+    /// The search stops when the energy rises, and can miss the lowest one.
+    ///
+    /// The subframes of `x` are laid out as for [`burg_modified`].
+    /// `min_inv_gain` is the inverse of the largest prediction gain.
+    ///
     /// Upstream C: silk/float/find_LPC_FLP.c:silk_find_LPC_FLP
     pub(crate) fn find_lpc(&mut self, nlsf_q15: &mut [i16], x: &[f32], min_inv_gain: f32) {
         let mut k: i32;
@@ -201,6 +215,8 @@ impl CommonEncoderState {
             && self.nb_subfr == MAX_NB_SUBFR
         {
             let half_off = MAX_NB_SUBFR / 2 * subfr_length;
+            // The search below only measures the first half of the frame, so the energy of the
+            // second half is subtracted here.
             res_nrg -= burg_modified(
                 &mut a_tmp,
                 &x[half_off..],
@@ -238,6 +254,7 @@ impl CommonEncoderState {
                     res_nrg = res_nrg_interp;
                     self.indices.nlsf_interp_coef_q2 = k as i8;
                 } else if res_nrg_interp > res_nrg_2nd {
+                    // The residual energy is expected to rise further.
                     break;
                 }
                 res_nrg_2nd = res_nrg_interp;
@@ -302,6 +319,8 @@ fn filter<const ORDER: usize, const BLOCK: usize>(r_lpc: &mut [f32], pred_coef: 
     }
 }
 
+/// Writes the LPC residual of `s`, and zeros to the first `order` samples.
+///
 /// Upstream C: silk/float/LPC_analysis_filter_FLP.c:silk_LPC_analysis_filter_FLP
 pub(crate) fn lpc_analysis_filter(
     r_lpc: &mut [f32],
@@ -324,6 +343,10 @@ pub(crate) fn lpc_analysis_filter(
     r_lpc[..order].fill(0.0);
 }
 
+/// Computes reflection coefficients from the autocorrelation, and returns the residual energy.
+///
+/// `auto_corr` holds the lags 0 to `order`.
+///
 /// Upstream C: silk/float/schur_FLP.c:silk_schur_FLP
 pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: usize) -> f32 {
     debug_assert!(order <= 24);
@@ -345,6 +368,8 @@ pub(crate) fn schur(refl_coef: &mut [f32], auto_corr: &[f32], order: usize) -> f
     backward[0] as f32
 }
 
+/// Converts `order` reflection coefficients to prediction coefficients.
+///
 /// Upstream C: silk/float/k2a_FLP.c:silk_k2a_FLP
 pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: usize) {
     for (k, &rck) in rc[..order].iter().enumerate() {
@@ -361,6 +386,8 @@ pub(crate) fn k2a(a: &mut [f32], rc: &[f32], order: usize) {
     }
 }
 
+/// Expands the bandwidth of an LPC filter, by scaling each coefficient with a power of `chirp`.
+///
 /// Upstream C: silk/float/bwexpander_FLP.c:silk_bwexpander_FLP
 pub(crate) fn bwexpander(ar: &mut [f32], d: usize, chirp: f32) {
     let mut cfac: f32 = chirp;

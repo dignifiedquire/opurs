@@ -21,10 +21,6 @@ pub(crate) mod x86;
 #[cfg(target_arch = "aarch64")]
 pub(crate) mod aarch64;
 
-// -- Dispatch functions --
-// Placeholder dispatchers — implementations are added in later phases.
-// For now, all dispatch to scalar.
-
 /// SIMD-accelerated short-term prediction for noise shaping quantizer.
 /// Dispatches to NEON on aarch64, SSE4.1 on x86, with scalar fallback.
 ///
@@ -79,8 +75,7 @@ pub(crate) fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     super::float::math::inner_product_scalar(data1, data2)
 }
 
-/// SIMD-accelerated VAD energy accumulation: sum of (X\[_i\] >> 3)^2.
-/// Dispatches to SSE2 on x86, with scalar fallback.
+/// Returns the sum of `(sample >> 3)^2`, with SSE2 on x86.
 #[inline]
 #[must_use]
 pub fn vad_energy(x: &[i16], arch: Arch) -> i32 {
@@ -319,6 +314,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
 #[inline]
 #[must_use]
 fn use_nsq_del_dec_avx2(arch: Arch, n_states: usize) -> bool {
+    // With one or two states, the AVX2 code can be slower on some AMD Zen CPUs.
     arch.has_avx2() && n_states > 2 && n_states <= 4
 }
 
@@ -400,6 +396,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 #[inline]
 #[must_use]
 fn use_neon_nsq_del_dec(arch: Arch, n_states: usize) -> bool {
+    // The NEON code holds up to 4 states, and can be slower than the scalar code with one or two.
     arch.has_neon() && n_states > 2 && n_states <= 4
 }
 

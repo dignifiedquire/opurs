@@ -114,12 +114,15 @@ const LTP_GAIN_VQ_2: [[i8; 5]; 32] = [
 
 pub(crate) const LTP_VQ_PTRS_Q7: [&[[i8; 5]]; 3] = [&LTP_GAIN_VQ_0, &LTP_GAIN_VQ_1, &LTP_GAIN_VQ_2];
 
+/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
 const LTP_GAIN_VQ_0_GAIN: [u8; 8] = [46, 2, 90, 87, 93, 91, 82, 98];
 
+/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
 const LTP_GAIN_VQ_1_GAIN: [u8; 16] = [
     109, 120, 118, 12, 113, 115, 117, 119, 99, 59, 87, 111, 63, 111, 112, 80,
 ];
 
+/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
 const LTP_GAIN_VQ_2_GAIN: [u8; 32] = [
     126, 124, 125, 124, 129, 121, 126, 23, 132, 127, 127, 127, 126, 127, 122, 133, 130, 134, 101,
     118, 119, 145, 126, 86, 124, 120, 123, 119, 170, 173, 107, 109,
@@ -157,6 +160,7 @@ pub(crate) fn quant_ltp_gains(
     best_sum_log_gain_q7 = 0;
     let mut periodicity_index = 0;
     for k in 0..3 {
+        // This margin covers effects such as the rescaling and rewhitening of the LTP state.
         let gain_safety: i32 = (0.4f64 * f64::from((1) << 7) + 0.5f64) as i32;
         let cl_ptr_q5 = LTP_GAIN_BITS_Q5_PTRS[k];
         let cbk_ptr_q7 = LTP_VQ_PTRS_Q7[k].as_flattened();
@@ -237,17 +241,23 @@ pub(crate) fn quant_ltp_gains(
 
 #[derive(derive_more::Debug)]
 pub struct VqWmatEcParams<'a> {
+    /// The symmetric correlation matrix. Only its upper triangle is read.
     #[debug(skip)]
     pub xx_q17: &'a [i32],
+    /// The correlation vector.
     #[debug(skip)]
     pub x_x_q17: &'a [i32],
+    /// The codebook, with `LTP_ORDER` coefficients per vector.
     #[debug(skip)]
     pub cb_q7: &'a [i8],
+    /// The largest magnitude of the frequency response of each vector.
     #[debug(skip)]
     pub cb_gain_q7: &'a [u8],
+    /// The code length of each vector in bits.
     #[debug(skip)]
     pub cl_q5: &'a [u8],
     pub subfr_len: usize,
+    /// Vectors with a larger gain get a penalty.
     pub max_gain_q7: i32,
 }
 
@@ -259,6 +269,8 @@ pub struct VqWmatEcResult {
     pub gain_q7: i32,
 }
 
+/// Finds the codebook vector with the least rate and distortion for a subframe.
+///
 /// Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
 #[must_use]
 pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
@@ -282,6 +294,7 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     for k in 0..params.cl_q5.len() {
         let cb_row_q7 = &params.cb_q7[k * LTP_ORDER..][..LTP_ORDER];
         gain_tmp_q7 = i32::from(params.cb_gain_q7[k]);
+        // This sums the error `1.001 - 2 * x_x * cb + cb * xx * cb`, one row of `xx` at a time.
         sum1_q15 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
         let penalty: i32 = (if gain_tmp_q7 - params.max_gain_q7 > 0 {
             gain_tmp_q7 - params.max_gain_q7
@@ -314,10 +327,13 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
         sum2_q24 += params.xx_q17[24] * i32::from(cb_row_q7[4]);
         sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[4]));
         if sum1_q15 >= 0 {
+            // A bit per sample stands for 6 dB of residual energy, or 2 in log2. The logarithm in
+            // Q7 therefore gives bits in Q8.
             bits_res_q8 = smulbb(
                 params.subfr_len as i32,
                 lin2log(sum1_q15 + penalty) - (15 << 7),
             );
+            // Only half of the code length counts, to improve the quality slightly.
             bits_tot_q8 = bits_res_q8 + (u32::from(params.cl_q5[k]) << (3 - 1)) as i32;
             if bits_tot_q8 <= out.rate_dist_q8 {
                 out.rate_dist_q8 = bits_tot_q8;

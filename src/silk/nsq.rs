@@ -34,6 +34,7 @@ pub struct NsqConfig {
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub struct NsqState {
+    /// The `ltp_mem_length` last samples, followed by the quantized output of the frame.
     #[debug(skip)]
     pub xq: [i16; 640],
     #[debug(skip)]
@@ -53,6 +54,13 @@ pub struct NsqState {
 }
 
 impl NsqState {
+    /// Quantizes a frame to `pulses`, and shapes the spectrum of the quantization noise.
+    ///
+    /// `gains_q16` holds the quantization step size of each subframe. `ar_q13`
+    /// holds the short-term shaping coefficients, [`MAX_SHAPE_LPC_ORDER`] per
+    /// subframe, and `harm_shape_gain_q14` the gains of the long-term shaping.
+    /// `lambda_q10` weighs the rate against the distortion.
+    ///
     /// Upstream C: silk/NSQ.c:silk_NSQ_c
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     #[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
@@ -175,9 +183,8 @@ impl NsqState {
             .copy_within(frame_len..frame_len + ltp_mem_len, 0);
     }
 
+    /// Quantizes a subframe, and writes the output to `self.xq` from `xq_off` on.
     ///
-    /// Core noise-shape quantizer inner loop. Processes one subframe of samples.
-    /// `xq_off` is the offset into `nsq.xq` where output samples are written.
     /// Upstream C: silk/NSQ.c:silk_noise_shape_quantizer
     #[inline]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -224,17 +231,12 @@ impl NsqState {
 
         let gain_q10: i32 = gain_q16 >> 6;
 
-        // shp_lag_ptr starts at s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS/2
-        // and advances by 1 each iteration
+        // The taps of both long-term filters are centered `lag` samples back.
         let mut shp_lag_idx = self.s_ltp_shp_buf_idx - lag + HARM_SHAPE_FIR_TAPS / 2;
 
-        // The window of each sample ends at `pred_lag_ptr` of the C code.
         let pred_lag_base = self.s_ltp_buf_idx - lag - LTP_ORDER / 2;
 
-        // psLPC_Q14 starts at s_lpc_q14[NSQ_LPC_BUF_LENGTH - 1] and advances.
-        // In the original c code, psLPC_Q14 points into the middle of s_lpc_q14
-        // and is indexed backwards for prediction and forward for writing.
-        // We use an index `lpc_idx` that tracks the "current" position.
+        // This is the position of the newest sample in `s_lpc_q14`.
         let mut lpc_idx: usize = NSQ_LPC_BUF_LENGTH - 1;
 
         // Pre-slice to hoist bounds checks out of the hot loop.
@@ -255,6 +257,7 @@ impl NsqState {
             // LTP prediction
             if signal_type == SignalType::Voiced {
                 let window = &s_ltp_q15[pred_lag_base + _i..][..LTP_ORDER];
+                // This offsets the bias of five `smlawb` calls, because each one rounds down.
                 ltp_pred_q13 = 2;
                 ltp_pred_q13 = smlawb(ltp_pred_q13, window[4], i32::from(b_q14[0]));
                 ltp_pred_q13 = smlawb(ltp_pred_q13, window[3], i32::from(b_q14[1]));
@@ -282,6 +285,7 @@ impl NsqState {
 
             debug_assert!(lag > 0 || signal_type != SignalType::Voiced);
 
+            // `tmp1` is in Q12, or in Q13 with the long-term terms. The rounding shift gives Q10.
             tmp1 = (lpc_pred_q10 << 2).wrapping_sub(n_ar_q12);
             tmp1 = tmp1.wrapping_sub(n_lf_q12);
             if lag > 0 {
@@ -295,7 +299,7 @@ impl NsqState {
                     self.s_ltp_shp_q14[shp_lag_idx - 1],
                     harm_shape_fir_packed_q14,
                 );
-                n_ltp_q13 <<= 1;
+                n_ltp_q13 <<= 1; // Q12 -> Q13
                 shp_lag_idx += 1;
                 tmp2 = ltp_pred_q13 - n_ltp_q13;
                 tmp1 = tmp2.wrapping_add(tmp1 << 1);
@@ -322,6 +326,8 @@ impl NsqState {
             q1_q10 = r_q10 - offset_q10;
             q1_q0 = q1_q10 >> 10;
             if lambda_q10 > 2048 {
+                // The rate moves the best level towards zero by half of lambda. This is more than a
+                // pulse here, so without the offset the two candidates below could miss it.
                 let rdo_offset: i32 = lambda_q10 / 2 - 512;
                 if q1_q10 > rdo_offset {
                     q1_q0 = (q1_q10 - rdo_offset) >> 10;
@@ -422,6 +428,11 @@ impl NsqState {
             .copy_within(length..length + NSQ_LPC_BUF_LENGTH, 0);
     }
 
+    /// Divides the input by the gain, and adapts the states to a changed gain.
+    ///
+    /// After a rewhitening, `s_ltp` holds the LTP state without a gain, and
+    /// `s_ltp_q15` receives it in the scale of the input.
+    ///
     /// Upstream C: silk/NSQ.c:silk_nsq_scale_states
     #[inline]
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -519,11 +530,10 @@ impl Default for NsqState {
     }
 }
 
+/// Predicts a sample from the last `order` values of `buf32`, the newest one last.
 ///
-/// Short-term prediction using LPC coefficients. `buf32` is indexed as
-/// `buf32[pos], buf32[pos-1], ..., buf32[pos-order+1]` and `coef16` has
-/// `order` entries. Here we take `buf32` as a slice ending at `pos+1`
-/// (_i.e. the element at `buf32[buf32.len()-1]` is `buf32[pos]`).
+/// `order` is 10 or 16. States in Q14 and coefficients in Q12 give Q10.
+///
 /// Upstream C: silk/NSQ.h:silk_noise_shape_quantizer_short_prediction_c
 #[inline(always)]
 #[must_use]
@@ -532,11 +542,11 @@ pub fn noise_shape_quantizer_short_prediction_scalar(
     coef16: &[i16],
     order: usize,
 ) -> i32 {
-    // buf32 is indexed backwards from the end: buf32[len-1] = pos, buf32[len-2] = pos-1, etc.
     // Pre-slice to the last 10 elements to hoist bounds checks.
     let b = buf32.len();
     let buf = &buf32[b - 10..];
     let coef = &coef16[..10];
+    // This offsets the bias of `order` calls of `smlawb`, because each one rounds down.
     let mut out: i32 = order as i32 >> 1;
     out = smlawb(out, buf[9], i32::from(coef[0]));
     out = smlawb(out, buf[8], i32::from(coef[1]));
@@ -561,10 +571,10 @@ pub fn noise_shape_quantizer_short_prediction_scalar(
     out
 }
 
+/// Shifts `data0` into the front of `data1`, and returns the sum weighted with `coef`.
 ///
-/// Noise shape feedback loop. `data0` is the new input value,
-/// `data1` is the shift register (length `order`), `coef` has `order` entries.
-/// Shifts new value into data1 while computing the weighted sum.
+/// `order` is even. States in Q14 and coefficients in Q13 give Q12.
+///
 /// Upstream C: silk/NSQ.h:silk_NSQ_noise_shape_feedback_loop_c
 #[inline]
 pub fn nsq_noise_shape_feedback_loop_scalar(
@@ -593,7 +603,7 @@ pub fn nsq_noise_shape_feedback_loop_scalar(
     }
     data1[n - 1] = tmp1;
     out = smlawb(out, tmp1, i32::from(coef[n - 1]));
-    out <<= 1;
+    out <<= 1; // Q11 -> Q12
     out
 }
 

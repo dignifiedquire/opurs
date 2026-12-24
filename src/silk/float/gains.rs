@@ -40,6 +40,8 @@ impl EncoderState {
         let inv_max_sqr_val: f32 = (2f64.powf(f64::from(
             0.33f32 * (21.0f32 - self.common.snr_db_q7 as f32 * (1.0 / 128.0)),
         )) / self.common.subfr_length as f64) as f32;
+        // The ratio of residual energy to squared gain is at most `1 / inv_max_sqr_val`, unless the
+        // gain reaches its upper limit.
         for k in 0..self.common.nb_subfr {
             gain = ps_enc_ctrl.gains[k];
             gain = sqrt(gain * gain + ps_enc_ctrl.res_nrg[k] * inv_max_sqr_val);
@@ -61,6 +63,7 @@ impl EncoderState {
             ps_enc_ctrl.gains[k] = p_gains_q16[k] as f32 / 65536.0f32;
         }
         if self.common.indices.signal_type == SignalType::Voiced {
+            // A low-pass input has a positive tilt, so it needs less LTP gain for the low offset.
             if ps_enc_ctrl.lt_pred_cod_gain
                 + self.common.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32)
                 > 1.0f32

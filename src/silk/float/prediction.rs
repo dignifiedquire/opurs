@@ -113,6 +113,8 @@ impl EncoderState {
             min_inv_gain = exp2(ps_enc_ctrl.lt_pred_cod_gain / 3.0) / MAX_PREDICTION_POWER_GAIN;
             min_inv_gain /= 0.25f32 + 0.75f32 * ps_enc_ctrl.coding_quality;
         }
+        // `lpc_in_pre` holds the LTP residual of voiced frames and the input of the others, divided
+        // by the gains.
         self.common
             .find_lpc(&mut nlsf_q15, &lpc_in_pre, min_inv_gain);
         let prev_nlsfq_q15 = self.common.prev_nlsfq_q15;
@@ -131,6 +133,11 @@ impl EncoderState {
     }
 }
 
+/// Computes the LPC residual energy of each subframe times its squared gain.
+///
+/// Each subframe of `x` starts with the `lpc_order` samples preceding it. `a`
+/// holds the coefficients for both halves of the frame.
+///
 /// Upstream C: silk/float/residual_energy_FLP.c:silk_residual_energy_FLP
 fn residual_energy(
     nrgs: &mut [f32],
