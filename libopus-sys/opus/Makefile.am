@@ -164,6 +164,7 @@ noinst_PROGRAMS = celt/tests/test_unit_cwrs32 \
                   celt/tests/test_unit_rotation \
                   celt/tests/test_unit_types \
                   opus_compare \
+                  osce_compare \
                   opus_demo \
                   repacketizer_demo \
                   silk/tests/test_unit_LPC_inv_pred_gain \
@@ -206,6 +207,9 @@ repacketizer_demo_LDADD = libopus.la $(NE10_LIBS) $(LIBM)
 
 opus_compare_SOURCES = src/opus_compare.c
 opus_compare_LDADD = $(LIBM)
+
+osce_compare_SOURCES = src/osce_compare.c
+osce_compare_LDADD = $(LIBM)
 
 trivial_example_SOURCES = doc/trivial_example.c
 trivial_example_LDADD = libopus.la $(LIBM)
@@ -347,6 +351,10 @@ endif
 
 
 EXTRA_DIST = opus.pc.in \
+             scripts/osce/run_osce_tests.py \
+             scripts/osce/README.md \
+             scripts/osce/requirements.txt \
+             scripts/osce/test_run_osce_tests.py \
              opus-uninstalled.pc.in \
              opus.m4 \
              Makefile.unix \
@@ -380,6 +388,7 @@ EXTRA_DIST = opus.pc.in \
              tests/meson.build \
              doc/meson.build \
              tests/run_vectors.sh \
+             tests/dred_vectors.sh \
              celt/mini_kfft.c \
              celt/arm/meson.build \
              celt/arm/arm2gnu.pl \
