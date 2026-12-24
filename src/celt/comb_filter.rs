@@ -3,19 +3,16 @@
 //! Upstream C: `celt/celt.c`
 //! Upstream C: `celt/celt.h`
 
-#[cfg(feature = "qext")]
-use std::ptr;
-
 use crate::arch::Arch;
 
 /// Upstream C: celt/celt.h:tapset_icdf
 pub(crate) const TAPSET_ICDF: [u8; 3] = [2, 1, 0];
 
 /// Upstream C: celt/celt.h:COMBFILTER_MAXPERIOD
-pub(crate) const COMBFILTER_MAXPERIOD: i32 = 1024;
+pub(crate) const COMBFILTER_MAXPERIOD: usize = 1024;
 
 /// Upstream C: celt/celt.h:COMBFILTER_MINPERIOD
-pub(crate) const COMBFILTER_MINPERIOD: i32 = 15;
+pub(crate) const COMBFILTER_MINPERIOD: usize = 15;
 
 /// Half of QEXT's 240-sample overlap.
 #[cfg(feature = "qext")]
@@ -32,82 +29,86 @@ const GAINS: [[f32; 3]; 3] = [
     [0.799_804_7_f32, 0.100_097_656_f32, 0.0f32],
 ];
 
+/// Period, gain and tap shape of a comb filter.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct CombTaps {
+    /// Distance between a sample and the center tap, in samples or in pairs of samples at 96 kHz.
+    pub period: usize,
+    pub gain: f32,
+    /// Row of the table of tap gains, from 0 to 2.
+    pub tapset: usize,
+}
+
+impl CombTaps {
+    /// Limits the period to the range the filters support.
+    // A filter without gain can come with a period of 0. The upper limit lets the compiler
+    // vectorize the loops.
+    fn clamp_period(self) -> Self {
+        let period = self
+            .period
+            .clamp(COMBFILTER_MINPERIOD, COMBFILTER_MAXPERIOD);
+        Self { period, ..self }
+    }
+
+    /// Returns the gains of the center tap and of the pairs one and two samples away from it.
+    fn gains(self) -> [f32; 3] {
+        GAINS[self.tapset].map(|tap| self.gain * tap)
+    }
+}
+
+/// Filters the even and the odd samples of a 96 kHz signal in place, each as a signal of 48 kHz.
 #[cfg(feature = "qext")]
 #[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn comb_filter_qext_inplace(
     buf: &mut [f32],
     start: usize,
-    t0: i32,
-    t1: i32,
-    n: i32,
-    g0: f32,
-    g1: f32,
-    tapset0: i32,
-    tapset1: i32,
+    old: CombTaps,
+    new: CombTaps,
     window: &[f32],
-    overlap: i32,
     arch: Arch,
 ) {
-    let n2 = (n / 2) as usize;
-    let overlap2 = (overlap / 2) as usize;
+    let n2 = (buf.len() - start) / 2;
+    let overlap2 = window.len() / 2;
     let mut new_window = [0.0f32; QEXT_MAX_OVERLAP2];
     let new_window = &mut new_window[..overlap2];
-    let mut mem_buf = [0.0f32; COMBFILTER_MAXPERIOD as usize + QEXT_MAX_N2];
-    let mem_buf = &mut mem_buf[..COMBFILTER_MAXPERIOD as usize + n2];
+    let mut mem_buf = [0.0f32; COMBFILTER_MAXPERIOD + QEXT_MAX_N2];
+    let mem_buf = &mut mem_buf[..COMBFILTER_MAXPERIOD + n2];
     for s in 0..2usize {
         for i in 0..overlap2 {
             new_window[i] = window[2 * i + s];
         }
         for (i, mem) in mem_buf.iter_mut().enumerate() {
-            let src_idx = start as isize + (2 * i + s) as isize - 2 * COMBFILTER_MAXPERIOD as isize;
-            *mem = buf[src_idx as usize];
+            *mem = buf[start + 2 * i + s - 2 * COMBFILTER_MAXPERIOD];
         }
-        let cf_start = COMBFILTER_MAXPERIOD as usize;
-        comb_filter_inplace(
-            mem_buf,
-            cf_start,
-            t0,
-            t1,
-            n2 as i32,
-            g0,
-            g1,
-            tapset0,
-            tapset1,
-            new_window,
-            overlap2 as i32,
-            arch,
-        );
+        comb_filter_inplace(mem_buf, COMBFILTER_MAXPERIOD, old, new, new_window, arch);
         for i in 0..n2 {
-            buf[start + 2 * i + s] = mem_buf[cf_start + i];
+            buf[start + 2 * i + s] = mem_buf[COMBFILTER_MAXPERIOD + i];
         }
     }
 }
 
+/// Filters `x` from `x_start` on with constant gains into `y`, one sample at a time.
 ///
-/// Constant-coefficient comb filter inner loop.
-/// `x` must contain at least `T+2` samples before `x_start` for lookback.
+/// `x` holds at least `t + 2` samples before `x_start`.
+///
 /// Upstream C: celt/celt.c:comb_filter_const_c
 #[inline]
 pub fn comb_filter_const_scalar(
     y: &mut [f32],
-    y_start: usize,
     x: &[f32],
     x_start: usize,
-    t: i32,
-    n: i32,
+    t: usize,
     g10: f32,
     g11: f32,
     g12: f32,
 ) {
-    let t = t as usize;
     let mut x4 = x[x_start - t - 2];
     let mut x3 = x[x_start - t - 1];
     let mut x2 = x[x_start - t];
     let mut x1 = x[x_start - t + 1];
-    for i in 0..n as usize {
+    for (i, y) in y.iter_mut().enumerate() {
         let x0 = x[x_start + i - t + 2];
-        y[y_start + i] = x[x_start + i] + g10 * x2 + g11 * (x1 + x3) + g12 * (x0 + x4);
+        *y = x[x_start + i] + g10 * x2 + g11 * (x1 + x3) + g12 * (x0 + x4);
         x4 = x3;
         x3 = x2;
         x2 = x1;
@@ -115,69 +116,53 @@ pub fn comb_filter_const_scalar(
     }
 }
 
+/// Filters `x` from `x_start` on into `y`, and fades from `old` to `new` over the length of
+/// `window`.
 ///
-/// Comb filter with separate input/output buffers. The input buffer `x`
-/// must have lookback data: `x[x_start - T - 2]` through `x[x_start + N - 1]`
-/// must be valid. Output is written to `y[y_start..y_start + N]`.
-/// `window` may be empty if `overlap` is 0.
+/// `x` holds at least the longer period plus 2 samples before `x_start`. An empty `window` applies
+/// `new` from the first sample on.
+///
 /// Upstream C: celt/celt.c:comb_filter
 #[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub fn comb_filter(
     y: &mut [f32],
-    y_start: usize,
     x: &[f32],
     x_start: usize,
-    mut t0: i32,
-    mut t1: i32,
-    n: i32,
-    g0: f32,
-    g1: f32,
-    tapset0: i32,
-    tapset1: i32,
-    window: &[f32],
-    mut overlap: i32,
-    _arch: Arch,
+    old: CombTaps,
+    new: CombTaps,
+    mut window: &[f32],
+    arch: Arch,
 ) {
     #[cfg(feature = "qext")]
-    if overlap == 240 {
-        comb_filter_qext(
-            y, y_start, x, x_start, t0, t1, n, g0, g1, tapset0, tapset1, window, overlap, _arch,
-        );
+    if window.len() == 240 {
+        comb_filter_qext(y, x, x_start, old, new, window, arch);
         return;
     }
-    if g0 == 0.0f32 && g1 == 0.0f32 {
-        y[y_start..y_start + n as usize].copy_from_slice(&x[x_start..x_start + n as usize]);
+    if old.gain == 0.0f32 && new.gain == 0.0f32 {
+        y.copy_from_slice(&x[x_start..x_start + y.len()]);
         return;
     }
-    t0 = if t0 > 15 { t0 } else { 15 };
-    t1 = if t1 > 15 { t1 } else { 15 };
-    let g00 = g0 * GAINS[tapset0 as usize][0];
-    let g01 = g0 * GAINS[tapset0 as usize][1];
-    let g02 = g0 * GAINS[tapset0 as usize][2];
-    let g10 = g1 * GAINS[tapset1 as usize][0];
-    let g11 = g1 * GAINS[tapset1 as usize][1];
-    let g12 = g1 * GAINS[tapset1 as usize][2];
-    let mut x1 = x[x_start - t1 as usize + 1];
-    let mut x2 = x[x_start - t1 as usize];
-    let mut x3 = x[x_start - t1 as usize - 1];
-    let mut x4 = x[x_start - t1 as usize - 2];
-    if g0 == g1 && t0 == t1 && tapset0 == tapset1 {
-        overlap = 0;
+    let old = old.clamp_period();
+    let new = new.clamp_period();
+    let (t0, t1) = (old.period, new.period);
+    let [g00, g01, g02] = old.gains();
+    let [g10, g11, g12] = new.gains();
+    let mut x1 = x[x_start - t1 + 1];
+    let mut x2 = x[x_start - t1];
+    let mut x3 = x[x_start - t1 - 1];
+    let mut x4 = x[x_start - t1 - 2];
+    if old == new {
+        window = &[];
     }
-    let mut i = 0;
-    while i < overlap {
-        let iu = i as usize;
-        let x0 = x[x_start + iu - t1 as usize + 2];
-        let f = window[iu] * window[iu];
-        y[y_start + iu] = x[x_start + iu]
-            + (1.0f32 - f) * g00 * x[x_start + iu - t0 as usize]
-            + (1.0f32 - f)
-                * g01
-                * (x[x_start + iu - t0 as usize + 1] + x[x_start + iu - t0 as usize - 1])
-            + (1.0f32 - f)
-                * g02
-                * (x[x_start + iu - t0 as usize + 2] + x[x_start + iu - t0 as usize - 2])
+    let overlap = window.len();
+    for (i, w) in window.iter().enumerate() {
+        let x0 = x[x_start + i - t1 + 2];
+        let f = w * w;
+        let p = &x[x_start + i - t0 - 2..][..5];
+        y[i] = x[x_start + i]
+            + (1.0f32 - f) * g00 * p[2]
+            + (1.0f32 - f) * g01 * (p[3] + p[1])
+            + (1.0f32 - f) * g02 * (p[4] + p[0])
             + f * g10 * x2
             + f * g11 * (x1 + x3)
             + f * g12 * (x0 + x4);
@@ -185,42 +170,29 @@ pub fn comb_filter(
         x3 = x2;
         x2 = x1;
         x1 = x0;
-        i += 1;
     }
-    if g1 == 0.0f32 {
-        let ov = overlap as usize;
-        y[y_start + ov..y_start + n as usize]
-            .copy_from_slice(&x[x_start + ov..x_start + n as usize]);
+    if new.gain == 0.0f32 {
+        let n = y.len();
+        y[overlap..].copy_from_slice(&x[x_start + overlap..x_start + n]);
         return;
     }
     #[cfg(feature = "simd")]
     {
         super::simd::comb_filter_const(
-            y,
-            y_start + i as usize,
+            &mut y[overlap..],
             x,
-            x_start + i as usize,
+            x_start + overlap,
             t1,
-            n - i,
             g10,
             g11,
             g12,
-            _arch,
+            arch,
         );
     }
     #[cfg(not(feature = "simd"))]
     {
-        comb_filter_const_scalar(
-            y,
-            y_start + i as usize,
-            x,
-            x_start + i as usize,
-            t1,
-            n - i,
-            g10,
-            g11,
-            g12,
-        );
+        let _ = arch;
+        comb_filter_const_scalar(&mut y[overlap..], x, x_start + overlap, t1, g10, g11, g12);
     }
 }
 
@@ -231,21 +203,18 @@ pub fn comb_filter(
 pub(crate) fn comb_filter_const_inplace_scalar(
     buf: &mut [f32],
     start: usize,
-    t: i32,
-    n: i32,
+    t: usize,
     g10: f32,
     g11: f32,
     g12: f32,
 ) {
-    let t_usize = t as usize;
-    let n_usize = n as usize;
-    let mut x4 = buf[start - t_usize - 2];
-    let mut x3 = buf[start - t_usize - 1];
-    let mut x2 = buf[start - t_usize];
-    let mut x1 = buf[start - t_usize + 1];
-    for i in 0..n_usize {
-        let x0 = buf[start + i - t_usize + 2];
-        buf[start + i] = buf[start + i] + g10 * x2 + g11 * (x1 + x3) + g12 * (x0 + x4);
+    let mut x4 = buf[start - t - 2];
+    let mut x3 = buf[start - t - 1];
+    let mut x2 = buf[start - t];
+    let mut x1 = buf[start - t + 1];
+    for i in start..buf.len() {
+        let x0 = buf[i - t + 2];
+        buf[i] = buf[i] + g10 * x2 + g11 * (x1 + x3) + g12 * (x0 + x4);
         x4 = x3;
         x3 = x2;
         x2 = x1;
@@ -253,66 +222,52 @@ pub(crate) fn comb_filter_const_inplace_scalar(
     }
 }
 
+/// Filters `buf` from `start` on in place, and fades from `old` to `new` over the length of
+/// `window`.
 ///
-/// In-place comb filter where input and output are in the same buffer.
-/// The buffer must have lookback data before `start`. Reads from
-/// `buf[start - T - 2..]` and writes to `buf[start..start + N]`.
-/// Upstream C: celt/celt.c:comb_filter (in-place variant)
+/// `buf` holds at least the longer period plus 2 samples before `start`.
+///
+/// Upstream C: celt/celt.c:comb_filter
 #[inline]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn comb_filter_inplace(
     buf: &mut [f32],
     start: usize,
-    mut t0: i32,
-    mut t1: i32,
-    n: i32,
-    g0: f32,
-    g1: f32,
-    tapset0: i32,
-    tapset1: i32,
-    window: &[f32],
-    mut overlap: i32,
-    _arch: Arch,
+    old: CombTaps,
+    new: CombTaps,
+    mut window: &[f32],
+    arch: Arch,
 ) {
     #[cfg(feature = "qext")]
-    if overlap == 240 {
-        comb_filter_qext_inplace(
-            buf, start, t0, t1, n, g0, g1, tapset0, tapset1, window, overlap, _arch,
-        );
+    if window.len() == 240 {
+        comb_filter_qext_inplace(buf, start, old, new, window, arch);
         return;
     }
-    if g0 == 0.0f32 && g1 == 0.0f32 {
+    if old.gain == 0.0f32 && new.gain == 0.0f32 {
         // In-place with no filtering: nothing to do
         return;
     }
-    t0 = if t0 > 15 { t0 } else { 15 };
-    t1 = if t1 > 15 { t1 } else { 15 };
-    let g00 = g0 * GAINS[tapset0 as usize][0];
-    let g01 = g0 * GAINS[tapset0 as usize][1];
-    let g02 = g0 * GAINS[tapset0 as usize][2];
-    let g10 = g1 * GAINS[tapset1 as usize][0];
-    let g11 = g1 * GAINS[tapset1 as usize][1];
-    let g12 = g1 * GAINS[tapset1 as usize][2];
-    let mut x1 = buf[start - t1 as usize + 1];
-    let mut x2 = buf[start - t1 as usize];
-    let mut x3 = buf[start - t1 as usize - 1];
-    let mut x4 = buf[start - t1 as usize - 2];
-    if g0 == g1 && t0 == t1 && tapset0 == tapset1 {
-        overlap = 0;
+    let old = old.clamp_period();
+    let new = new.clamp_period();
+    let (t0, t1) = (old.period, new.period);
+    let [g00, g01, g02] = old.gains();
+    let [g10, g11, g12] = new.gains();
+    let mut x1 = buf[start - t1 + 1];
+    let mut x2 = buf[start - t1];
+    let mut x3 = buf[start - t1 - 1];
+    let mut x4 = buf[start - t1 - 2];
+    if old == new {
+        window = &[];
     }
-    let mut i: usize = 0;
-    while i < overlap as usize {
-        let x0 = buf[start + i - t1 as usize + 2];
-        let f = window[i] * window[i];
+    let overlap = window.len();
+    for (i, w) in window.iter().enumerate() {
+        let x0 = buf[start + i - t1 + 2];
+        let f = w * w;
+        let p = &buf[start + i - t0 - 2..][..5];
         // Since T >= 15, reads at [start + i - T] are always before writes at [start + i]
         buf[start + i] = buf[start + i]
-            + (1.0f32 - f) * g00 * buf[start + i - t0 as usize]
-            + (1.0f32 - f)
-                * g01
-                * (buf[start + i - t0 as usize + 1] + buf[start + i - t0 as usize - 1])
-            + (1.0f32 - f)
-                * g02
-                * (buf[start + i - t0 as usize + 2] + buf[start + i - t0 as usize - 2])
+            + (1.0f32 - f) * g00 * p[2]
+            + (1.0f32 - f) * g01 * (p[3] + p[1])
+            + (1.0f32 - f) * g02 * (p[4] + p[0])
             + f * g10 * x2
             + f * g11 * (x1 + x3)
             + f * g12 * (x0 + x4);
@@ -320,9 +275,8 @@ pub(crate) fn comb_filter_inplace(
         x3 = x2;
         x2 = x1;
         x1 = x0;
-        i += 1;
     }
-    if g1 == 0.0f32 {
+    if new.gain == 0.0f32 {
         // In-place with no g1: nothing left to do after overlap
         return;
     }
@@ -330,113 +284,60 @@ pub(crate) fn comb_filter_inplace(
     // SIMD dispatch handles in-place aliasing internally.
     #[cfg(feature = "simd")]
     {
-        let pos = start + i;
-        let remain = (n as usize) - i;
-        super::simd::comb_filter_const_inplace(buf, pos, t1, remain as i32, g10, g11, g12, _arch);
+        super::simd::comb_filter_const_inplace(buf, start + overlap, t1, g10, g11, g12, arch);
     }
     #[cfg(not(feature = "simd"))]
-    comb_filter_const_inplace_scalar(buf, start + i, t1, n - i as i32, g10, g11, g12);
+    {
+        let _ = arch;
+        comb_filter_const_inplace_scalar(buf, start + overlap, t1, g10, g11, g12);
+    }
 }
 
-/// Comb filter for 96 kHz QEXT operation.
+/// Filters the even and the odd samples of a 96 kHz signal, each as a signal of 48 kHz.
 ///
-/// At 96 kHz, we double the period and the spacing between taps, which is equivalent
-/// to creating a mirror image of the filter around 24 kHz. Even and odd samples
-/// are processed completely independently.
+/// This doubles the distance between the taps and mirrors the frequency response around 24 kHz.
 ///
 /// Upstream C: celt/celt.c:comb_filter_qext
 #[cfg(feature = "qext")]
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn comb_filter_qext(
     y: &mut [f32],
-    y_start: usize,
     x: &[f32],
     x_start: usize,
-    t0: i32,
-    t1: i32,
-    n: i32,
-    g0: f32,
-    g1: f32,
-    tapset0: i32,
-    tapset1: i32,
+    old: CombTaps,
+    new: CombTaps,
     window: &[f32],
-    overlap: i32,
     arch: Arch,
 ) {
-    let n2 = (n / 2) as usize;
-    let overlap2 = (overlap / 2) as usize;
+    let n2 = y.len() / 2;
+    let overlap2 = window.len() / 2;
     let mut new_window = [0.0f32; QEXT_MAX_OVERLAP2];
     let new_window = &mut new_window[..overlap2];
-    let mut mem_buf = [0.0f32; COMBFILTER_MAXPERIOD as usize + QEXT_MAX_N2];
-    let mem_buf = &mut mem_buf[..COMBFILTER_MAXPERIOD as usize + n2];
+    let mut mem_buf = [0.0f32; COMBFILTER_MAXPERIOD + QEXT_MAX_N2];
+    let mem_buf = &mut mem_buf[..COMBFILTER_MAXPERIOD + n2];
     let mut buf = [0.0f32; QEXT_MAX_N2];
     let buf = &mut buf[..n2];
 
-    // Process even (s=0) and odd (s=1) samples independently.
     for s in 0..2usize {
         for i in 0..overlap2 {
             new_window[i] = window[2 * i + s];
         }
-
-        // Build deinterleaved memory buffer: mem_buf[0..COMBFILTER_MAXPERIOD + N2]
         for (i, mem) in mem_buf.iter_mut().enumerate() {
-            // x[x_start + 2*i + s - 2*COMBFILTER_MAXPERIOD]
-            let src_idx =
-                x_start as isize + (2 * i + s) as isize - 2 * COMBFILTER_MAXPERIOD as isize;
-            *mem = x[src_idx as usize];
+            *mem = x[x_start + 2 * i + s - 2 * COMBFILTER_MAXPERIOD];
         }
-
-        let in_place = ptr::eq(
-            y.as_ptr().wrapping_add(y_start),
-            x.as_ptr().wrapping_add(x_start),
+        for i in 0..n2 {
+            buf[i] = y[2 * i + s];
+        }
+        comb_filter(
+            buf,
+            mem_buf,
+            COMBFILTER_MAXPERIOD,
+            old,
+            new,
+            new_window,
+            arch,
         );
-
-        if in_place {
-            // In-place: work in mem_buf directly, matching x==y C behavior.
-            let cf_start = COMBFILTER_MAXPERIOD as usize;
-            comb_filter_inplace(
-                mem_buf,
-                cf_start,
-                t0,
-                t1,
-                n2 as i32,
-                g0,
-                g1,
-                tapset0,
-                tapset1,
-                new_window,
-                overlap2 as i32,
-                arch,
-            );
-            // Write back interleaved
-            for i in 0..n2 {
-                y[y_start + 2 * i + s] = mem_buf[cf_start + i];
-            }
-        } else {
-            // Separate output: deinterleave y into buf, apply filter, reinterleave
-            for i in 0..n2 {
-                buf[i] = y[y_start + 2 * i + s];
-            }
-            let cf_start = COMBFILTER_MAXPERIOD as usize;
-            comb_filter(
-                buf,
-                0,
-                mem_buf,
-                cf_start,
-                t0,
-                t1,
-                n2 as i32,
-                g0,
-                g1,
-                tapset0,
-                tapset1,
-                new_window,
-                overlap2 as i32,
-                arch,
-            );
-            for i in 0..n2 {
-                y[y_start + 2 * i + s] = buf[i];
-            }
+        for i in 0..n2 {
+            y[2 * i + s] = buf[i];
         }
     }
 }

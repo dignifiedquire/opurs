@@ -37,7 +37,7 @@ fn bench_op_pvq_search(c: &mut Criterion) {
             b.iter(|| {
                 let mut x = generate_f32_signal(n, 42);
                 let mut iy = vec![0i32; n];
-                black_box(pvq_search(&mut x, &mut iy, k, n as i32, Arch::Scalar))
+                black_box(pvq_search(&mut x, &mut iy, k, Arch::Scalar))
             });
         });
         group.bench_with_input(
@@ -47,7 +47,7 @@ fn bench_op_pvq_search(c: &mut Criterion) {
                 b.iter(|| {
                     let mut x = generate_f32_signal(n, 42);
                     let mut iy = vec![0i32; n];
-                    black_box(pvq_search(&mut x, &mut iy, k, n as i32, arch))
+                    black_box(pvq_search(&mut x, &mut iy, k, arch))
                 });
             },
         );

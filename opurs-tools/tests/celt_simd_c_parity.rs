@@ -94,7 +94,7 @@ fn pvq_search_matches_c_at_every_tier() {
                         level as i32,
                     )
                 };
-                let yy_r = pvq_search(&mut x_r, &mut iy_r, k, n as i32, arch);
+                let yy_r = pvq_search(&mut x_r, &mut iy_r, k, arch);
 
                 assert_eq!(
                     yy_r.to_bits(),
@@ -215,7 +215,16 @@ fn xcorr_inner_dual_comb_match_c_at_every_tier() {
                     g12,
                 );
             };
-            comb_filter_const(&mut out_r, 0, &src, x_start, t, n, g10, g11, g12, arch);
+            comb_filter_const(
+                &mut out_r[..n as usize],
+                &src,
+                x_start,
+                t as usize,
+                g10,
+                g11,
+                g12,
+                arch,
+            );
             for i in 0..n as usize {
                 assert_eq!(
                     out_r[i].to_bits(),
@@ -241,7 +250,15 @@ fn xcorr_inner_dual_comb_match_c_at_every_tier() {
                     g12,
                 );
             };
-            comb_filter_const_inplace(&mut buf_r, x_start, t, n, g10, g11, g12, arch);
+            comb_filter_const_inplace(
+                &mut buf_r[..x_start + n as usize],
+                x_start,
+                t as usize,
+                g10,
+                g11,
+                g12,
+                arch,
+            );
             for i in x_start..x_start + n as usize {
                 assert_eq!(
                     buf_r[i].to_bits(),

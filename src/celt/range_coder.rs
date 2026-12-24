@@ -42,6 +42,13 @@ pub(crate) const BITRES: i32 = 3;
 /// Upstream C: celt/entcode.h:ec_window
 type Window = u32;
 
+/// Whether a function that shares its code between encoder and decoder writes or reads symbols.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Direction {
+    Encode,
+    Decode,
+}
+
 /// Upstream C: celt/entcode.h:ec_ctx
 #[derive(derive_more::Debug)]
 pub struct RangeCoder<'a> {

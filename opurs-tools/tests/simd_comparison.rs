@@ -196,12 +196,10 @@ fn compare_comb_filter_const_sse() {
             // Rust version
             let mut rust_y = vec![0.0f32; total];
             comb_filter_const(
-                &mut rust_y,
-                x_start,
+                &mut rust_y[x_start..][..N],
                 &x,
                 x_start,
-                T as i32,
-                N as i32,
+                T,
                 g10,
                 g11,
                 g12,
@@ -266,7 +264,7 @@ fn compare_op_pvq_search_sse2() {
                 let mut rust_iy = vec![0i32; N];
                 let mut c_iy = vec![0i32; N];
 
-                let rust_yy = pvq_search(&mut rust_X, &mut rust_iy, K, N as i32, tier(2));
+                let rust_yy = pvq_search(&mut rust_X, &mut rust_iy, K, tier(2));
                 // SAFETY: the test returned early unless the CPU has SSE2. C reads the `N` values
                 // of `c_X` and writes the `N` entries of `c_iy`, and `N` is a multiple of 4, its
                 // block size.

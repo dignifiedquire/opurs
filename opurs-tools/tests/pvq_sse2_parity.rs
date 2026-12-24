@@ -28,7 +28,7 @@ fn pvq_sse2_matches_c() {
                 // values of `x_c`, and it rounds the `n` entries of `iy_c` it writes up to a
                 // multiple of 4, which the 4 spare entries cover.
                 unsafe { op_pvq_search_sse2(x_c.as_mut_ptr(), iy_c.as_mut_ptr(), k, n as i32, 2) };
-            let yy_r = pvq_search(&mut x_r, &mut iy_r, k, n as i32, select_arch().capped(2));
+            let yy_r = pvq_search(&mut x_r, &mut iy_r, k, select_arch().capped(2));
 
             assert!(
                 yy_c.to_bits() == yy_r.to_bits() && iy_c[..n] == iy_r[..n],
