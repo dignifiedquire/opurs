@@ -22,6 +22,7 @@ use crate::celt::{
 #[must_use]
 pub(crate) fn stereo_analysis(m: &CustomMode, x: &[f32], lm: i32) -> StereoCoding {
     let mut thetas: i32;
+    // The L1 norm models the bits a signal takes.
     let mut sum_lr: f32 = EPSILON;
     let mut sum_ms: f32 = EPSILON;
     let bins = (m.ebands[13] as usize) << lm;
@@ -33,6 +34,7 @@ pub(crate) fn stereo_analysis(m: &CustomMode, x: &[f32], lm: i32) -> StereoCodin
     #[allow(clippy::approx_constant, reason = "C writes 1/sqrt(2) as 0.707107")]
     let frac_1_sqrt_2 = 0.707107f32;
     sum_ms *= frac_1_sqrt_2;
+    // The angle of a band is a degree of freedom, except for the lower 8 bands up to 5 ms.
     thetas = 13;
     if lm <= 1 {
         thetas -= 8;
@@ -45,6 +47,8 @@ pub(crate) fn stereo_analysis(m: &CustomMode, x: &[f32], lm: i32) -> StereoCodin
     }
 }
 
+/// Returns the median of the first 3 values.
+///
 /// Upstream C: celt/celt_encoder.c:median_of_3
 fn median_of_3(x: &[f32]) -> f32 {
     let t0: f32;
@@ -79,7 +83,7 @@ pub(crate) enum PitchTrack {
 pub(crate) struct DynamicAllocation {
     /// Largest band energy above the noise floor.
     pub max_depth: f32,
-    /// Number of boosts the packet codes for each band.
+    /// Number of boost steps the packet codes for each band.
     pub offsets: [i32; MAX_BANDS],
     /// Sum of all boosts, in eighths of a bit.
     pub tot_boost: i32,
@@ -90,6 +94,10 @@ pub(crate) struct DynamicAllocation {
 }
 
 impl Encoder {
+    /// Returns the allocation trim, from 0 to 10, and updates `stereo_saving`.
+    ///
+    /// A higher trim gives more bits to the low bands.
+    ///
     /// Upstream C: celt/celt_encoder.c:alloc_trim_analysis
     pub(crate) fn alloc_trim_analysis(
         &mut self,
@@ -113,6 +121,7 @@ impl Encoder {
         let mut trim: f32 = 5.0f32;
         let log_xc: f32;
         let log_xc2: f32;
+        // A smaller trim seems to help at low bitrates.
         if equiv_rate < 64000 {
             trim = 4.0f32;
         } else if equiv_rate < 80000 {
@@ -156,6 +165,8 @@ impl Encoder {
             } else {
                 (min_xc).abs()
             };
+            // The savings of mid-side coding, by the mean correlation of the 8 lowest bands and by
+            // the smallest correlation.
             log_xc = log2(1.001f32 - sum * sum);
             log_xc2 = if 0.5f32 * log_xc > log2(1.001f32 - min_xc * min_xc) {
                 0.5f32 * log_xc
@@ -254,6 +265,8 @@ impl Encoder {
         let mut follower = [0.0f32; 2 * MAX_BANDS];
         let mut noise_floor = [0.0f32; MAX_BANDS];
         max_depth = -31.9f32;
+        // The noise floor depends on the band width, the sample depth, `E_MEANS` and the
+        // pre-emphasis. The square approximates the pre-emphasis on the Bark scale.
         for i in 0..end {
             noise_floor[i] =
                 0.0625f32 * f32::from(log_n[i]) + 0.5f32 + (9 - i32::from(self.lsb_depth)) as f32
@@ -269,6 +282,7 @@ impl Encoder {
                 };
             }
         }
+        // A simple masking model keeps masked bands out of the choice of the spreading.
         let mut mask = [0.0f32; MAX_BANDS];
         let mut sig = [0.0f32; MAX_BANDS];
         for i in 0..end {
@@ -295,6 +309,7 @@ impl Encoder {
             *mask = carried;
         }
         for i in 0..end {
+            // The mask is at most 72 dB below the peak, and not below the noise floor.
             let smr: f32 = sig[i]
                 - (if (if 0 as f32 > max_depth - 12.0f32 {
                     0 as f32
@@ -326,6 +341,8 @@ impl Encoder {
         }
         // There are at most 21 bands, so the buffer is on the stack.
         let mut band_log_e3 = [0.0_f32; MAX_BANDS];
+        // Boosts could exceed a smaller budget. They start at 18 kb/s in frames of 20 ms, and at
+        // 96 kb/s in frames of 2.5 ms.
         if effective_bytes >= (30 + 5 * lm) && !self.lfe {
             let mut last = 0;
             for c in 0..channels {
@@ -347,6 +364,8 @@ impl Encoder {
                 }
                 let mut carried = band_log_e3[0];
                 follower[fb] = carried;
+                // Only the bands up to the last rise of 3 dB limit those below them. Otherwise,
+                // bandlimited signals cause problems.
                 for i in 1..end {
                     if band_log_e3[i] > band_log_e3[i - 1] + 0.5f32 {
                         last = i;
@@ -359,6 +378,7 @@ impl Encoder {
                     carried = min32(follower[fb + i], min32(carried + 2.0f32, band_log_e3[i]));
                     follower[fb + i] = carried;
                 }
+                // A median filter avoids needless boosts. A higher offset reduces its effect.
                 let offset: f32 = 1.0f32;
                 for i in 2..end - 2 {
                     let med = median_of_5(&band_log_e3[i - 2..i + 3]) - offset;
@@ -399,6 +419,7 @@ impl Encoder {
                 }
             }
             if channels == 2 {
+                // Each channel masks the other one 24 dB below itself.
                 for i in start..end {
                     follower[nb_ebands + i] = if follower[nb_ebands + i] > follower[i] - 4.0f32 {
                         follower[nb_ebands + i]
@@ -462,7 +483,7 @@ impl Encoder {
             }
             // Compensate for Opus' under-allocation on tones.
             if tone.toneishness > 0.98 {
-                // C multiplies in float, then divides by `M_PI` in double.
+                // Upstream multiplies in float, and then divides by pi in double.
                 let freq_bin =
                     (0.5 + f64::from(qext_scale as f32 * tone.freq * 120.0) / PI).floor() as i32;
                 for i in start..end {
@@ -514,6 +535,8 @@ impl Encoder {
                     boost = (follower[i] * width as f32 / 6_f32) as i32;
                     (boost * 6) << BITRES
                 };
+                // The boosts get at most 2/3 of a CBR frame, or of a constrained VBR frame without
+                // a transient.
                 if (!self.vbr || self.constrained_vbr && !is_transient)
                     && (tot_boost + boost_bits) >> BITRES >> 3 > 2 * effective_bytes / 3
                 {
@@ -694,13 +717,18 @@ impl Encoder {
     }
 }
 
+/// Returns the bitrate of frames with `bits` bits.
+///
 /// Upstream C: celt/celt.h:bits_to_bitrate
 #[inline]
 #[must_use]
 pub(crate) fn bits_to_bitrate(bits: u32, fs: u32, frame_size: usize) -> u32 {
+    // 6 times the frame rate is an integer for every frame size.
     bits * (6 * fs / frame_size as u32) / 6
 }
 
+/// Returns the bits of a frame at `bitrate`, rounded down.
+///
 /// Upstream C: celt/celt.h:bitrate_to_bits
 #[inline]
 #[must_use]

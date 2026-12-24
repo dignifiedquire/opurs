@@ -39,6 +39,8 @@ use crate::{
     error::Error,
 };
 
+/// Samples of decoded audio each channel keeps at 48 kHz.
+///
 /// Upstream C: celt/celt_decoder.c:DECODE_BUFFER_SIZE
 pub(crate) const DECODE_BUFFER_SIZE: usize = 2048;
 
@@ -57,6 +59,8 @@ const PLC_SCRATCH_SIZE: usize = if pitch::PITCH_SEARCH_SCRATCH_SIZE > PLC_FILTER
     PLC_FILTER_SCRATCH_SIZE
 };
 
+/// Custom header of each CELT configuration in an Opus TOC byte, without the lower 3 bits.
+///
 /// Upstream C: celt/celt.h:fromOpusTable
 const FROM_OPUS_TABLE: [u8; 16] = [
     0x80, 0x88, 0x90, 0x98, 0x40, 0x48, 0x50, 0x58, 0x20, 0x28, 0x30, 0x38, 0x00, 0x08, 0x10, 0x18,
@@ -114,29 +118,44 @@ pub(crate) enum FrameContent {
     Silence,
 }
 
+/// State of a CELT decoder.
+///
+/// The band energies have the unit of [`amp2_log2`](crate::celt::energy_quantizer::amp2_log2), and
+/// each array of them holds the bands of two channels. A mono frame sets both, but only the first
+/// one for the QEXT bands.
+///
 /// Upstream C: celt/celt_decoder.c:OpusCustomDecoder
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct Decoder {
-    // TODO: a lot of the stuff from the mode should become constants
-    // we only have one "opus custom mode" after all
     pub(crate) mode: &'static CustomMode,
     pub(crate) overlap: usize,
     pub(crate) channels: usize,
     pub(crate) stream_channels: usize,
+    /// Samples of the mode for each output sample.
     pub(crate) downsample: usize,
+    /// First coded band, 17 in a hybrid frame.
     pub(crate) start: usize,
+    /// First band after the coded ones.
     pub(crate) end: usize,
+    /// Packets start with a header byte.
     pub(crate) signalling: bool,
     pub(crate) disable_inv: bool,
+    /// A loaded model conceals losses at 5 or more.
     pub(crate) complexity: u8,
     pub(crate) arch: Arch,
+    /// Final range of the last frame, and the seed of the noise in the next one.
     pub(crate) rng: u32,
+    /// The range coder reported an error in a frame.
     pub(crate) error: bool,
+    /// Pitch lag of the concealment in samples.
     pub(crate) last_pitch_index: usize,
+    /// Time since the last packet in units of 2.5 ms, at most 10000.
     pub(crate) loss_duration: usize,
+    /// Time since the last packet or DRED frame, in the same unit.
     pub(crate) plc_duration: usize,
     pub(crate) last_frame_type: FrameType,
+    /// Noise conceals a loss. A DRED frame or a packet without a loss before it clears the flag.
     pub(crate) skip_plc: bool,
     pub(crate) postfilter_period: usize,
     pub(crate) postfilter_period_old: usize,
@@ -144,47 +163,57 @@ pub(crate) struct Decoder {
     pub(crate) postfilter_gain_old: f32,
     pub(crate) postfilter_tapset: Tapset,
     pub(crate) postfilter_tapset_old: Tapset,
+    /// The next frame calls [`Self::prefilter_and_fold`] first.
     pub(crate) prefilter_and_fold: bool,
+    /// State of the deemphasis filter of each channel.
     #[debug(skip)]
     pub(crate) preemph_mem_d: [f32; 2],
     /// 16 kHz neural PLC output not yet resampled.
     #[cfg(feature = "deep-plc")]
     #[debug(skip)]
     pub(crate) plc_pcm: [i16; PLC_UPDATE_SAMPLES],
+    /// Number of samples in `plc_pcm`.
     #[cfg(feature = "deep-plc")]
     pub(crate) plc_fill: usize,
+    /// Last sample before the pre-emphasis of the neural concealment.
     #[cfg(feature = "deep-plc")]
     #[debug(skip)]
     pub(crate) plc_preemphasis_mem: f32,
 
+    /// For each channel, the last [`Self::buffer_size`] samples before the deemphasis, and then the
+    /// overlap with the next frame.
     #[debug(skip)]
-    pub(crate) decode_mem: Vec<f32>, /* Size = channels*(QEXT_SCALE(DECODE_BUFFER_SIZE)+mode->overlap) */
+    pub(crate) decode_mem: Vec<f32>,
+    /// Coefficients of the concealment, [`LPC_ORDER`] for each channel.
     #[debug(skip)]
-    pub(crate) lpc: [f32; 2 * LPC_ORDER], /* Size = channels*LPC_ORDER */
+    pub(crate) lpc: [f32; 2 * LPC_ORDER],
+    /// Band energies of the last frame.
     #[debug(skip)]
-    pub(crate) old_ebands: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
+    pub(crate) old_ebands: [f32; 2 * 21],
+    /// Lowest band energies since the last long block, including that block.
     #[debug(skip)]
-    pub(crate) old_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
+    pub(crate) old_log_e: [f32; 2 * 21],
+    /// The values `old_log_e` had before the last long block.
     #[debug(skip)]
-    pub(crate) old_log_e2: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
+    pub(crate) old_log_e2: [f32; 2 * 21],
+    /// Band energies of the background noise.
     #[debug(skip)]
-    pub(crate) background_log_e: [f32; 2 * 21], /* Size = 2*mode->nb_ebands */
+    pub(crate) background_log_e: [f32; 2 * 21],
     /// Scratch for a frame's spectrum and the decoding of its bands, for the concealment's pitch
     /// search and excitation filters, or for deemphasis. Every user writes the values it reads.
     #[debug(skip)]
     pub(crate) scratch: Vec<f32>,
-    /// QEXT: scaling factor (1 for 48 kHz, 2 for 96 kHz)
+    /// Rate of the mode in units of 48 kHz.
     #[cfg(feature = "qext")]
     pub(crate) qext_scale: usize,
-    /// QEXT: old band energies for extension bands
+    /// Energies of the QEXT bands in the last frame.
     #[cfg(feature = "qext")]
     #[debug(skip)]
     pub(crate) qext_old_band_e: [f32; 2 * NB_QEXT_BANDS],
 }
 
 impl Decoder {
-    /// Initialize a CELT decoder in the standard Opus configuration and derive the
-    /// output downsampling factor from the caller sample rate.
+    /// Creates a decoder of the Opus mode with output at `sampling_rate`.
     ///
     /// # Errors
     ///
@@ -205,12 +234,7 @@ impl Decoder {
         Ok(st)
     }
 
-    /// Initialize a CELT decoder for a specific custom mode.
-    ///
-    /// Mirrors the upstream flow:
-    /// 1. Validate channel count.
-    /// 2. Fill static configuration from `mode`.
-    /// 3. Reset dynamic decode state.
+    /// Creates a decoder of `mode` with output at the rate of the mode.
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_init
     #[inline]
@@ -276,6 +300,7 @@ impl Decoder {
         Ok(st)
     }
 
+    /// Returns the rate of the mode in units of 48 kHz.
     #[inline]
     #[must_use]
     pub(crate) fn qext_scale(&self) -> usize {
@@ -290,20 +315,21 @@ impl Decoder {
         }
     }
 
+    /// Returns the samples of decoded audio each channel keeps.
     #[inline]
     #[must_use]
     pub(crate) fn buffer_size(&self) -> usize {
         DECODE_BUFFER_SIZE * self.qext_scale()
     }
 
+    /// Returns the longest pitch period in samples.
     #[inline]
     #[must_use]
     pub(crate) fn max_period(&self) -> usize {
         MAX_PERIOD * self.qext_scale()
     }
 
-    /// Make basic checks on the CELT state to ensure we don't end up writing all
-    /// over memory.
+    /// Checks the settings and the pitch periods in debug builds.
     ///
     /// Upstream C: celt/celt_decoder.c:validate_celt_decoder
     fn validate(&self) {
@@ -318,7 +344,6 @@ impl Decoder {
         debug_assert!(self.start == 0 || self.start == 17);
         debug_assert!(self.start < self.end);
         debug_assert!(self.end <= self.mode.eff_ebands as usize);
-        // arch is now an enum — no range check needed
         debug_assert!(self.last_pitch_index <= PLC_PITCH_LAG_MAX * self.qext_scale());
         debug_assert!(
             self.last_pitch_index >= PLC_PITCH_LAG_MIN * self.qext_scale()
@@ -331,7 +356,7 @@ impl Decoder {
         debug_assert!(self.postfilter_period_old >= 15 || self.postfilter_period_old == 0);
     }
 
-    /// Returns the postfilter settings of the last two frames, the older one first.
+    /// Returns the postfilter settings the next 2.5 ms start with and those they end with.
     #[must_use]
     pub(crate) fn postfilter_taps(&self) -> [CombTaps; 2] {
         [
@@ -348,11 +373,7 @@ impl Decoder {
         ]
     }
 
-    /// Reset the decoder state to initial defaults.
-    ///
-    /// Zeros all transient state fields (rng, error, postfilter, decode memory,
-    /// LPC, band energies, etc.) while preserving configuration fields (mode,
-    /// channels, overlap, downsample, start, end, signalling, disable_inv, arch).
+    /// Clears the state a frame leaves for the next one, and keeps the settings.
     ///
     /// Upstream C: celt/celt_decoder.c:opus_custom_decoder_ctl (OPUS_RESET_STATE path)
     pub(crate) fn reset(&mut self) {
@@ -506,9 +527,7 @@ impl Decoder {
         if self.loss_duration == 0 {
             self.skip_plc = false;
         }
-        // When the caller provides a dec, use it; otherwise create a local one.
-        // These are separate scopes to avoid lifetime unification between the
-        // caller-provided coder and the locally-owned one (self-referential borrow).
+        // The two coders borrow for different lifetimes, so each has a call of its own.
         if let Some(dec) = dec {
             return self.decode_body(
                 pcm,
@@ -521,8 +540,7 @@ impl Decoder {
                 qext_payload,
             );
         }
-        // Copy data into a stack buffer so `RangeCoder::new_decoder` can take &mut [u8] without
-        // a const-to-mut cast. Max 1275 bytes per validation above.
+        // `RangeCoder` needs a mutable buffer. The packet has at most 1275 bytes here.
         let mut data_copy = [0u8; 1275];
         data_copy[..data.len()].copy_from_slice(data);
         let mut dec = RangeCoder::new_decoder(&mut data_copy[..data.len()]);
@@ -538,9 +556,7 @@ impl Decoder {
         )
     }
 
-    /// Core entropy decode path shared by packet and external-decoder entry points.
-    ///
-    /// Extracted from the main upstream decode routine.
+    /// Decodes a frame of `len` bytes from `dec`, and returns the samples per channel.
     ///
     /// Upstream C: celt/celt_decoder.c:celt_decode_with_ec_dred
     #[inline]
@@ -567,6 +583,7 @@ impl Decoder {
         let out_syn_off = decode_buffer_size - n;
         let packet_bits = 8 * len as i32;
 
+        // The energies of a mono frame are predicted from the louder channel.
         if channels == 1 {
             for i in 0..nb_ebands {
                 self.old_ebands[i] = if self.old_ebands[i] > self.old_ebands[nb_ebands + i] {
@@ -606,14 +623,13 @@ impl Decoder {
             }
             tell = dec.tell();
         }
-        // Decode the global flags (first symbols in the stream).
         let energy_prediction = if tell + 3 <= total_bits && dec.decode_bit_logp(3) {
             EnergyPrediction::Intra
         } else {
             EnergyPrediction::Inter
         };
-        // If recovering from packet loss, make sure we make the energy prediction safe to reduce the
-        // risk of getting loud artifacts.
+        // A prediction from energies that are too high causes loud artifacts, so the energies fall
+        // before the first frame after a loss.
         if energy_prediction == EnergyPrediction::Inter && self.loss_duration != 0 {
             let safety = match lm {
                 0 => 1.5f32,
@@ -631,7 +647,7 @@ impl Decoder {
                             self.old_log_e2[idx]
                         }
                     {
-                        // If energy is going down already, continue the trend.
+                        // The energy was already falling, so it continues with the same slope.
                         let e0 = self.old_ebands[idx];
                         let e1 = self.old_log_e[idx];
                         let e2 = self.old_log_e2[idx];
@@ -649,17 +665,15 @@ impl Decoder {
                             });
                         self.old_ebands[idx] = if -20.0f32 > new_e { -20.0f32 } else { new_e };
                     } else {
-                        // Otherwise take the min of the last frames.
                         self.old_ebands[idx] = self.old_ebands[idx]
                             .min(self.old_log_e[idx])
                             .min(self.old_log_e2[idx]);
                     }
-                    // Shorter frames have more natural fluctuations -- play it safe.
+                    // The energies of short frames vary more.
                     self.old_ebands[idx] -= safety;
                 }
             }
         }
-        // Get band energies.
         let range = BandRange {
             mode,
             start,
@@ -674,7 +688,6 @@ impl Decoder {
             dec,
         );
 
-        // QEXT: Set up extension decoder and decode QEXT band energies
         #[cfg(feature = "qext")]
         let mut qext_end = 0;
         #[cfg(feature = "qext")]
@@ -757,6 +770,7 @@ impl Decoder {
         for i in start..end {
             let bins = i32::from(ebands[i + 1]) - i32::from(ebands[i]);
             let width = (channels as i32 * bins) << lm;
+            // A step of a boost has 6 bits, but at most 1 bit and at least 1/8 bit for each bin.
             let quanta = (width << BITRES).min((6 << BITRES).max(width));
             let mut dynalloc_loop_logp = dynalloc_logp;
             let mut boost = 0;
@@ -798,7 +812,6 @@ impl Decoder {
             dec,
         );
 
-        // QEXT: Compute extra allocation and decode QEXT fine energy
         #[cfg(feature = "qext")]
         let mut extra = {
             let qext_bits = (qext_packet_bits << BITRES) - dec.tell_frac() as i32 - 1;
@@ -868,7 +881,6 @@ impl Decoder {
             #[cfg(feature = "qext")]
             &cap,
         );
-        // QEXT: Decode high-frequency band residuals
         #[cfg(feature = "qext")]
         {
             if let Some(qext_range) = &qext_range {
@@ -882,6 +894,7 @@ impl Decoder {
                 let ext_balance = {
                     let mut bal = (qext_packet_bits << BITRES) - ext_dec.tell_frac() as i32;
                     for j in 0..qext_range.end {
+                        // The format counts the fine bits of the second band for every band.
                         bal -= extra.pulses[nb_ebands + j]
                             + channels as i32 * (extra.fine_quant[nb_ebands + 1] << BITRES);
                     }
@@ -936,8 +949,7 @@ impl Decoder {
         #[cfg(feature = "qext")]
         {
             if qext_packet_bits > 0 {
-                // Upstream passes NULL old_band_e when QEXT payload is present:
-                // keep base-band history unchanged during finalise.
+                // The QEXT payload refined the energies already, so these bits have no effect.
                 let mut dummy_old = [0.0f32; 2 * 21];
                 unquant_energy_finalise(
                     &range,
@@ -1006,6 +1018,8 @@ impl Decoder {
             &self.qext_old_band_e,
         );
         for c in 0..coded_channels {
+            // The output lags the input of the encoder by the overlap, so the settings of a frame
+            // apply after its first 2.5 ms.
             self.postfilter_period = self.postfilter_period.max(COMBFILTER_MINPERIOD);
             self.postfilter_period_old = self.postfilter_period_old.max(COMBFILTER_MINPERIOD);
             let [old, current] = self.postfilter_taps();
@@ -1059,6 +1073,8 @@ impl Decoder {
                 };
             }
         }
+        // The background noise rises by at most 2.4 dB per second. A frame after a loss or DTX also
+        // covers the time without packets, up to 400 ms.
         let max_background_increase = 160.min(self.loss_duration + (1 << lm)) as f32 * 0.001f32;
         for i in 0..2 * nb_ebands {
             self.background_log_e[i] =
@@ -1068,6 +1084,7 @@ impl Decoder {
                     self.old_ebands[i]
                 };
         }
+        // The next frame may code other bands.
         for c in 0..2 {
             for i in (0..start).chain(end..nb_ebands) {
                 self.old_ebands[c * nb_ebands + i] = 0.0;
@@ -1112,6 +1129,11 @@ fn spectrum_len(mode: &CustomMode) -> usize {
     ((2 * mode.short_mdct_size as usize + 1) << mode.max_lm) - 1
 }
 
+/// Converts the TOC byte of an Opus packet to a custom header, or returns `None` without CELT.
+///
+/// The header has half the number of missing bands in bits 5 to 7, the base-2 logarithm of the
+/// frame size in units of 2.5 ms in bits 3 and 4, and a stereo flag in bit 2.
+///
 /// Upstream C: celt/celt.h:fromOpus
 #[inline]
 fn from_opus_header_byte(c: u8) -> Option<u8> {
@@ -1122,6 +1144,8 @@ fn from_opus_header_byte(c: u8) -> Option<u8> {
     }
 }
 
+/// Runs [`deemphasis`] on two channels in one loop, because each sample waits for the last one.
+///
 /// Upstream C: celt/celt_decoder.c:deemphasis_stereo_simple
 #[inline]
 fn deemphasis_stereo_simple(
@@ -1136,6 +1160,7 @@ fn deemphasis_stereo_simple(
     let n = ch0.len();
     let (frames, _) = pcm.as_chunks_mut::<2>();
     for ((&c0, &c1), out) in ch0.iter().zip(&ch1[..n]).zip(&mut frames[..n]) {
+        // Only the second sum waits for the last sample.
         let tmp0: f32 = c0 + VERY_SMALL + m0;
         let tmp1: f32 = c1 + VERY_SMALL + m1;
         m0 = coef0 * tmp0;
@@ -1147,6 +1172,8 @@ fn deemphasis_stereo_simple(
     mem[1] = m1;
 }
 
+/// Reverts the pre-emphasis of the encoder, and writes the output to the interleaved `pcm`.
+///
 /// Channel `c` of the input starts at `c * chan_stride + offset` in `decode_mem`, and it has
 /// `downsample` samples for each one of the output. `scratch` holds at least as many values.
 ///
