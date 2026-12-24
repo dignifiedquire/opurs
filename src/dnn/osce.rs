@@ -93,7 +93,7 @@ impl OsceBweState {
     /// Upstream C: dnn/osce.c:osce_bwe_reset
     pub fn reset(&mut self) {
         *self = Self::ZERO;
-        // "weird python initialization: Fix eventually!" — matches C
+        // This is the spectrum `calculate_features` stores for a silent frame.
         for k in 0..=OSCE_BWE_MAX_INSTAFREQ_BIN {
             self.features.last_spec[2 * k] = 1e-9;
         }
@@ -273,7 +273,10 @@ impl OsceModel {
         osce_float2int16(&out_buffer, &mut xq[..320]);
     }
 
-    /// Top-level BWE function: extract features, run BBWENet, scale/delay output.
+    /// Extends 10 or 20 ms of speech from a sample rate of 16 kHz to 48 kHz.
+    ///
+    /// `xq48` receives `3 * xq16_len` samples, delayed by
+    /// [`OSCE_BWE_OUTPUT_DELAY`] samples.
     ///
     /// Upstream C: dnn/osce.c:osce_bwe
     pub(crate) fn extend_bandwidth(

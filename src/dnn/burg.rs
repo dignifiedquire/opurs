@@ -5,12 +5,13 @@
 //!
 //! Upstream C: `dnn/burg.c`
 
+/// Room for 4 subframes of 5 ms at 16 kHz, each with 16 preceding samples.
 const MAX_FRAME_SIZE: usize = 384;
 const SILK_MAX_ORDER_LPC: usize = 16;
 /// Upstream defines this as the float `1e-5f`.
 const FIND_LPC_COND_FAC: f32 = 1e-5;
 
-/// Sum of squares of a float array, computed in double precision.
+/// Returns the sum of squares in double precision.
 ///
 /// Upstream C: dnn/burg.c:silk_energy_FLP
 fn energy(data: &[f32]) -> f64 {
@@ -32,7 +33,7 @@ fn energy(data: &[f32]) -> f64 {
     result
 }
 
-/// Inner product of two float arrays, computed in double precision.
+/// Returns the inner product in double precision.
 ///
 /// Upstream C: dnn/burg.c:silk_inner_product_FLP
 fn inner_product(data1: &[f32], data2: &[f32]) -> f64 {
@@ -54,17 +55,11 @@ fn inner_product(data1: &[f32], data2: &[f32]) -> f64 {
     result
 }
 
-/// Compute LPC coefficients using Burg's method.
+/// Computes `d` LPC coefficients with Burg's method, and returns the residual energy.
 ///
-/// Returns the residual energy (prediction error).
-///
-/// # Arguments
-/// * `a` - Output: prediction coefficients (length `d`)
-/// * `x` - Input signal, length: `nb_subfr * subfr_length`
-/// * `min_inv_gain` - Minimum inverse prediction gain
-/// * `subfr_length` - Input signal subframe length (incl. D preceding samples)
-/// * `nb_subfr` - Number of subframes stacked in x
-/// * `d` - LPC order
+/// `x` holds `nb_subfr` subframes of `subfr_length` samples, and each one starts
+/// with the `d` samples preceding it. The inverse prediction gain never falls
+/// below `min_inv_gain`.
 ///
 /// Upstream C: dnn/burg.c:silk_burg_analysis
 pub(crate) fn burg_analysis(
@@ -154,6 +149,7 @@ pub(crate) fn burg_analysis(
         if tmp1 <= f64::from(min_inv_gain) {
             // Max prediction gain exceeded
             rc = (1.0 - f64::from(min_inv_gain) / inv_gain).sqrt();
+            // The root is positive, and the coefficient has the opposite sign of `num`.
             if num > 0.0 {
                 rc = -rc;
             }

@@ -429,7 +429,8 @@ impl PlcState {
                 count += 1;
             }
 
-            // Two prediction steps
+            // The history of the vocoder needs two feature vectors past the received audio. The
+            // lost frame gets a third one below.
             self.plc_bak[0] = self.plc_bak[1].clone();
             self.plc_bak[1] = self.plc_net.clone();
             let mut feat_tmp = [0.0f32; NB_FEATURES];

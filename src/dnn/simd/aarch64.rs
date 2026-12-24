@@ -468,10 +468,7 @@ pub(super) fn cgemv8x4_neon(
     }
 }
 
-/// DOTPROD dispatch entry for dense int8 GEMV on aarch64.
-///
-/// Upstream has distinct RTCD slots for NEON vs DOTPROD. The Rust path keeps
-/// a dedicated dispatch target and currently reuses the same implementation.
+/// Multiplies like [`cgemv8x4_neon`], with the `sdot` instruction.
 #[target_feature(enable = "dotprod")]
 pub(super) fn cgemv8x4_dotprod(
     out: &mut [f32],
@@ -566,10 +563,7 @@ pub(super) fn sparse_cgemv8x4_neon(
     }
 }
 
-/// DOTPROD dispatch entry for sparse int8 GEMV on aarch64.
-///
-/// Upstream has distinct RTCD slots for NEON vs DOTPROD. The Rust path keeps
-/// a dedicated dispatch target and currently reuses the same implementation.
+/// Multiplies like [`sparse_cgemv8x4_neon`], with the `sdot` instruction.
 #[target_feature(enable = "dotprod")]
 pub(super) fn sparse_cgemv8x4_dotprod(
     out: &mut [f32],

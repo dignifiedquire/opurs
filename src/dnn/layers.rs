@@ -100,9 +100,7 @@ impl LinearLayer {
         }
 
         let bias = if used_int8_path && has_su_kernels(arch) && !self.subias.is_empty() {
-            // USE_SU_BIAS: x86 AVX2 cgemv8x4 uses unsigned u8 quantization,
-            // so subias compensates for the +127 offset. NEON and scalar use
-            // signed i8 quantization and need regular bias.
+            // These kernels add 127 to the quantized input, and `subias` compensates for it.
             &self.subias
         } else {
             &self.bias
@@ -533,7 +531,11 @@ const MAX_RNN_NEURONS_ALL: usize = 192;
 
 const MAX_CONV2D_INPUTS: usize = 8192;
 
-/// 2D convolution (generic kernel size).
+/// Convolves `input` with `weights` without padding, and writes one frame.
+///
+/// `input` holds `ktime` frames with `height + kheight - 1` values for each input
+/// channel. `weights` holds a kernel of `ktime * kheight` values for each pair of
+/// an output and an input channel. The output channels are `hstride` values apart.
 ///
 /// Upstream C: dnn/nnet_arch.h:conv2d_float
 fn conv2d(
