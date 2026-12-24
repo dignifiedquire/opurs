@@ -28,11 +28,21 @@ const MAX_FRAME_SAMPLES: usize = 2 * 1920;
 pub enum Header {
     /// Each packet starts with an Opus TOC byte and decodes as an Opus packet (default).
     Enabled,
-    /// Packets hold the CELT frame alone.
+    /// Packets hold the CELT frame alone, so an Opus decoder cannot read them.
+    ///
+    /// The decoder needs the channel count and the frame size of the encoder.
     Disabled,
 }
 
 /// A CELT-only coder turning PCM into Opus Custom packets.
+///
+/// This type is for programs with a peer that uses Opus Custom. [`crate::Encoder`] suits others
+/// better. Its [`RestrictedLowDelay`](crate::Application::RestrictedLowDelay) application adds the
+/// same delay of 2.5 ms, and this type has no speech modes, FEC, DTX, adaptive bandwidth, frames
+/// above 20 ms or custom frame sizes.
+///
+/// Both sides need the same sample rate and the same [`Header`] setting. Every packet holds a
+/// single frame, and the transport has to deliver its length.
 ///
 /// Upstream C: celt/celt_encoder.c:OpusCustomEncoder
 #[derive(Clone, derive_more::Debug)]
@@ -62,7 +72,8 @@ impl Encoder {
 
     /// Encodes the interleaved `i16` frame `pcm` into `out` and returns the bytes written.
     ///
-    /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms.
+    /// `pcm` holds a single frame of 2.5, 5, 10 or 20 ms. With the default settings, the packet
+    /// fills `out` up to 1276 bytes.
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encode
     pub fn encode(&mut self, pcm: &[i16], out: &mut [u8]) -> Result<usize> {
@@ -115,7 +126,7 @@ impl Encoder {
         )
     }
 
-    /// Sets the bitrate, clamped to 750 kb/s per channel.
+    /// Sets the bitrate, clamped to 750 kb/s per channel (default [`Bitrate::Max`]).
     ///
     /// # Errors
     ///
@@ -124,7 +135,7 @@ impl Encoder {
         self.celt.set_bitrate(bitrate)
     }
 
-    /// Sets the bitrate control mode.
+    /// Sets the bitrate control mode, [`RateControl::Cbr`] by default.
     ///
     /// [`RateControl::Cbr`] keeps the constraint of the previous mode, and QEXT reads it in CBR.
     pub fn set_rate_control(&mut self, rate_control: RateControl) {
@@ -141,7 +152,7 @@ impl Encoder {
         }
     }
 
-    /// Sets the complexity.
+    /// Sets the complexity, 5 by default.
     pub fn set_complexity(&mut self, complexity: Complexity) {
         self.celt.complexity = complexity.get();
     }

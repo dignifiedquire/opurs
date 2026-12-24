@@ -20,22 +20,36 @@ use crate::celt::{
     range_coder::{BITRES, RangeCoder},
 };
 
+/// Bits subtracted from the share of the fine energy, in eighths.
+///
 /// Upstream C: celt/rate.h:FINE_OFFSET
 const FINE_OFFSET: i32 = 21;
+/// The most fine energy bits of a band in one channel, because the shape is no more precise.
+///
 /// Upstream C: celt/rate.h:MAX_FINE_BITS
 pub(crate) const MAX_FINE_BITS: i32 = 8;
+/// The value of [`QTHETA_OFFSET`] for a stereo band of two bins.
+///
 /// Upstream C: celt/rate.h:QTHETA_OFFSET_TWOPHASE
 pub(crate) const QTHETA_OFFSET_TWOPHASE: i32 = 16;
+/// Bits subtracted from the resolution of the angle in a split band, in eighths.
+///
 /// Upstream C: celt/rate.h:QTHETA_OFFSET
 pub(crate) const QTHETA_OFFSET: i32 = 4;
+/// Base-2 logarithm of the interpolation steps between two allocation vectors.
+///
 /// Upstream C: celt/rate.c:ALLOC_STEPS
 const ALLOC_STEPS: i32 = 6;
 
+/// Bits of a uniform choice between `i + 1` values, in eighths and rounded up.
+///
 /// Upstream C: celt/rate.c:LOG2_FRAC_TABLE
 const LOG2_FRAC_TABLE: [u8; 24] = [
     0, 8, 13, 16, 19, 21, 23, 24, 26, 27, 28, 29, 30, 31, 32, 32, 33, 34, 34, 35, 36, 36, 37, 37,
 ];
 
+/// Distribution of the allocation trim, from 0 to 10. The most likely value is 5.
+///
 /// Upstream C: celt/celt.h:trim_icdf
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
 
@@ -62,13 +76,19 @@ pub(crate) struct Allocation {
     pub fine_priority: [bool; MAX_BANDS],
     /// Bands with bits for more than their energy.
     pub coded_bands: usize,
-    /// Bits left over, in eighths.
+    /// Bits left over for the shapes, in eighths.
     pub balance: i32,
     /// First band in intensity stereo.
     pub intensity: usize,
     pub stereo_coding: StereoCoding,
 }
 
+/// Returns the pulses at index `i` in a row of [`PulseCache::bits`].
+///
+/// The row holds every number up to 16, and 8 numbers for each octave above.
+///
+/// [`PulseCache::bits`]: crate::celt::mode::PulseCache::bits
+///
 /// Upstream C: celt/rate.h:get_pulses
 #[inline]
 #[must_use]
@@ -81,6 +101,10 @@ pub fn get_pulses(i: usize) -> i32 {
     }
 }
 
+/// Returns the index of the pulses that cost closest to `bits` eighths of a bit.
+///
+/// `lm` is -1 for half the bins of a band in a frame of 2.5 ms.
+///
 /// Upstream C: celt/rate.h:bits2pulses
 #[inline]
 #[must_use]
@@ -100,6 +124,8 @@ pub fn bits2pulses(m: &CustomMode, band: usize, lm: i32, bits: i32) -> usize {
     q
 }
 
+/// Returns the cost of the pulses at an index of [`bits2pulses`], in eighths of a bit.
+///
 /// Upstream C: celt/rate.h:pulses2bits
 #[inline]
 #[must_use]
@@ -113,6 +139,12 @@ pub fn pulses2bits(m: &CustomMode, band: usize, lm: i32, pulses: usize) -> i32 {
     }
 }
 
+/// Fits an allocation between `bits1` and `bits1 + bits2` into `total`, and divides the bits of
+/// each band between its shape and its fine energy.
+///
+/// All amounts are in eighths of a bit. The bands up to `skip_start` are never skipped. Above them,
+/// the last band with shape bits reaches its `thresh`. `skip_rsv` pays for the end of the skipping.
+///
 /// Upstream C: celt/rate.c:interp_bits2pulses
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -187,18 +219,24 @@ fn interp_bits2pulses(
     let mut bins = i32::from(ebands[end]) - i32::from(ebands[start]);
     loop {
         let j = coded_bands - 1;
+        // Without the first band, no band could use the bits. A boosted band stays, because the
+        // packet just gave it extra bits.
         if j <= skip_start {
             total += skip_rsv;
             break;
         }
+        // The bits this band would get, with those of the skipped bands above it.
         let mut left = total - psum;
         let percoeff = udiv(left as u32, bins as u32) as i32;
         left -= bins * percoeff;
         let width = band_width(j);
         let rem = (left - (bins - width)).max(0);
         let mut band_bits = bits[j] + percoeff * width + rem;
+        // Below the threshold, the band is skipped without a flag, so there are bits for each flag.
         if band_bits >= thresh[j].max(alloc_floor + (1 << BITRES)) {
             if let Some(choices) = choices {
+                // The packet codes this choice, so any rule works. In sixteenths of a bit for each
+                // bin, the thresholds have a hysteresis that keeps bands from toggling.
                 let depth_threshold = match coded_bands {
                     ..=17 => 0,
                     _ if j < choices.prev_coded_bands => 7,
@@ -278,14 +316,18 @@ fn interp_bits2pulses(
         if n > 1 {
             excess = (bit - cap[j]).max(0);
             bits[j] = bit - excess;
+            // The angle between mid and side is one more degree of freedom.
             let has_theta =
                 channels == 2 && n > 2 && stereo_coding == StereoCoding::Joint && j < intensity;
             let den = c * n + i32::from(has_theta);
             let nc_log_n = den * (i32::from(log_n[j]) + log_m);
+            // The fine energy gets `log2(n) / 2` bits more than a bin, less `FINE_OFFSET`. Two bins
+            // are the only size that does not match this curve.
             let mut offset = (nc_log_n >> 1) - den * FINE_OFFSET;
             if n == 2 {
                 offset += den << BITRES >> 2;
             }
+            // The second and the third fine energy bit start at lower rates.
             if bits[j] + offset < (den * 2) << BITRES {
                 offset += nc_log_n >> 2;
             } else if bits[j] + offset < (den * 3) << BITRES {
@@ -300,11 +342,14 @@ fn interp_bits2pulses(
             fine_priority[j] = ebits[j] * (den << BITRES) >= bits[j] + offset;
             bits[j] -= (c * ebits[j]) << BITRES;
         } else {
+            // A single bin has only a sign, so all other bits go to the fine energy.
             excess = (bit - (c << BITRES)).max(0);
             bits[j] = bit - excess;
             ebits[j] = 0;
             fine_priority[j] = true;
         }
+        // Bits above the cap go to the fine energy first, because `quant_all_bands` moves the
+        // balance between shapes only.
         if excess > 0 {
             let extra_fine = (excess >> (stereo + BITRES)).min(MAX_FINE_BITS - ebits[j]);
             ebits[j] += extra_fine;
@@ -335,7 +380,8 @@ fn interp_bits2pulses(
 
 /// Computes the bits of each band, and codes the parameters the decoder cannot derive.
 ///
-/// The encoder passes its `choices`. `None` reads them from the packet.
+/// The encoder passes its `choices`. `None` reads them from the packet. `offsets` holds the boost
+/// of each band, `cap` the result of [`init_caps`], and all amounts are in eighths of a bit.
 ///
 /// Upstream C: celt/rate.c:clt_compute_allocation
 pub(crate) fn compute_allocation(
@@ -379,7 +425,10 @@ pub(crate) fn compute_allocation(
     for j in start..end {
         let width = m.band_width(j);
         bins[j] = c * width;
+        // The last band with shape bits needs this many.
         thresh[j] = (c << BITRES).max((3 * width) << lm << BITRES >> 4);
+        // The trim tilts the allocation. A band of one bin gets less, because a coarse energy for
+        // each bin is worth more.
         trim_offset[j] =
             (bins[j] * (alloc_trim - 5 - lm) * (end - j - 1) as i32 * (1 << (lm + BITRES))) >> 6;
         if width << lm == 1 {
@@ -460,22 +509,24 @@ pub(crate) fn compute_allocation(
     )
 }
 
-// ---------------------------------------------------------------------------
-// QEXT extra allocation — depth-based bit allocation for extended bands
-// ---------------------------------------------------------------------------
-
+/// Distribution of the depth after a depth of 0: 0, the cap, or another one.
+///
 /// Upstream C: celt/rate.c:last_zero
 #[cfg(feature = "qext")]
 const LAST_ZERO: [u8; 3] = [64, 50, 0];
+/// Distribution of the depth after one at the cap: 0, the cap, or another one.
+///
 /// Upstream C: celt/rate.c:last_cap
 #[cfg(feature = "qext")]
 const LAST_CAP: [u8; 3] = [110, 60, 0];
+/// Distribution of the depth after any other one: 0, the cap, the last one, or another one.
+///
 /// Upstream C: celt/rate.c:last_other
 #[cfg(feature = "qext")]
 const LAST_OTHER: [u8; 4] = [120, 112, 70, 0];
 
 impl RangeCoder<'_> {
-    /// Context-adaptive entropy encoding of a depth value.
+    /// Codes the depth of a band in quarters of a bit. The context is the depth in `last`.
     ///
     /// Upstream C: celt/rate.c:ec_enc_depth
     #[cfg(feature = "qext")]
@@ -497,13 +548,14 @@ impl RangeCoder<'_> {
         } else {
             self.encode_icdf(sym, &LAST_OTHER, 7);
         }
+        // The code has some redundancy, because this range includes `last` and `cap`.
         if sym == 3 {
             self.encode_uint((depth - 1) as u32, cap as u32);
         }
         *last = depth;
     }
 
-    /// Context-adaptive entropy decoding of a depth value.
+    /// Reads a depth of [`Self::encode_depth`].
     ///
     /// Upstream C: celt/rate.c:ec_dec_depth
     #[cfg(feature = "qext")]
@@ -604,7 +656,7 @@ pub(crate) fn compute_extra_allocation(
         let mut min_arr = [0.0f32; MAX_EXTRA_BANDS];
         let mut ncoef = [0; MAX_EXTRA_BANDS];
 
-        // Remove the effect of band width, E_MEANS and pre-emphasis to compute flat spectrum.
+        // The energies without the effects of the band width, `E_MEANS` and the pre-emphasis.
         let flat = |energy: f32, m: &CustomMode, band: usize, i: usize| {
             energy - 0.0625 * f32::from(m.log_n[band]) + E_MEANS[band]
                 - 0.0062 * (i + 5) as f32 * (i + 5) as f32
@@ -622,7 +674,8 @@ pub(crate) fn compute_extra_allocation(
         flat_e[end - 1] += 2.0;
 
         if let Some(r) = qext_range {
-            // If we have enough bits, give at least 1 bit of depth to all higher bands.
+            // A budget of 3 bits for each of their bins gives the QEXT bands a depth of at least 1
+            // bit, except in a frame with a low tone.
             let has_min_depth = total >= ((3 * c * r.mode.bins(start..qext_end)) << lm) << BITRES
                 && (analysis.tone.toneishness < 0.98 || analysis.tone.freq > 1.33);
             for i in 0..qext_end {
@@ -639,7 +692,7 @@ pub(crate) fn compute_extra_allocation(
             }
         }
 
-        // Median filter to smooth spectrum
+        // The follower is a smooth envelope that changes by at most 6 dB from band to band.
         let mut follower = [0.0f32; MAX_EXTRA_BANDS];
         for i in start + 2..tot_bands - 2 {
             follower[i] = median_of_5(&flat_e[i - 2..]);
@@ -649,35 +702,31 @@ pub(crate) fn compute_extra_allocation(
         follower[tot_bands - 1] = follower[tot_bands - 3];
         follower[tot_bands - 2] = follower[tot_bands - 3];
 
-        // Monotonic increase from left
         for i in start + 1..tot_bands {
             follower[i] = follower[i].max(follower[i - 1] - 1.0);
         }
-        // Monotonic increase from right
         for i in (start..tot_bands - 1).rev() {
             follower[i] = follower[i].max(follower[i + 1] - 1.0);
         }
 
-        // Blend out the follower based on tone content
+        // Noise loses its envelope, and a tone keeps its peaks.
         for i in start..tot_bands {
             flat_e[i] -= (1.0 - analysis.tone.toneishness) * follower[i];
         }
-        // QEXT boost
         for i in 0..qext_end {
             flat_e[end + i] = flat_e[end + i] + 3.0 + 0.2 * i as f32;
         }
 
-        // Approximate fill level assuming all bands contribute fully.
+        // The depth of a band is its energy above a level, limited by `min_arr` and `cap`. Each
+        // pass moves the level closer to the one that spends the budget.
         let mut sum: f32 = 0.0;
         for i in start..tot_bands {
             sum += ncoef[i] as f32 * flat_e[i];
         }
-        // The float build's `SHL32(x, 10)` leaves `x` unscaled, so the budget and caps stay in
-        // whole bits here.
+        // The budget and the caps are in whole bits here.
         let total_shifted = total >> BITRES;
         let mut fill: f32 = (total_shifted as f32 + sum) / tot_samples as f32;
 
-        // Iteratively refine the fill level considering depth min and cap.
         for _ in 0..10 {
             sum = 0.0;
             for i in start..tot_bands {
@@ -687,7 +736,6 @@ pub(crate) fn compute_extra_allocation(
             fill -= (total_shifted as f32 - sum) / tot_samples as f32;
         }
 
-        // Convert fill level to depth and encode
         for i in start..tot_bands {
             if ec.tell_frac() + 80 < (ec.storage * 8) << BITRES {
                 let clamped = (flat_e[i] - fill).max(min_arr[i]).min(cap[i] as f32);

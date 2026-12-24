@@ -27,9 +27,13 @@ use crate::{
     },
 };
 
+/// The longest pitch lag of the concealment in samples at 48 kHz, for a pitch of 66.7 Hz.
+///
 /// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MAX
 pub(crate) const PLC_PITCH_LAG_MAX: usize = 720;
 
+/// The shortest pitch lag of the concealment in samples at 48 kHz, for a pitch of 480 Hz.
+///
 /// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MIN
 pub(crate) const PLC_PITCH_LAG_MIN: usize = 100;
 
@@ -48,6 +52,8 @@ pub(crate) const PLC_UPDATE_SAMPLES: usize = PLC_UPDATE_FRAMES * FRAME_SIZE;
 const SINC_ORDER: usize = 48;
 
 /// The 3:1 resampling filter between 48 kHz and 16 kHz.
+///
+/// The taps sum to 1, so upsampling multiplies by 3.
 ///
 /// Upstream C: celt/celt_decoder.c:sinc_filter
 #[cfg(feature = "deep-plc")]
@@ -103,6 +109,10 @@ const SINC_FILTER: [f32; SINC_ORDER + 1] = [
     4.2931e-05,
 ];
 
+/// Returns the pitch lag of the last decoded audio in samples.
+///
+/// A 96 kHz signal is searched like one at 48 kHz, so `qext_scale` 2 only gives even lags.
+///
 /// Upstream C: celt/celt_decoder.c:celt_plc_pitch_search
 fn plc_pitch_search(
     ch0: &[f32],
@@ -143,6 +153,8 @@ fn plc_pitch_search(
 }
 
 impl Decoder {
+    /// Prepares the end of the concealed audio for the overlap with the next frame of `n` samples.
+    ///
     /// Upstream C: celt/celt_decoder.c:prefilter_and_fold
     pub(crate) fn prefilter_and_fold(&mut self, n: usize) {
         let mode = self.mode;
@@ -181,6 +193,11 @@ impl Decoder {
         }
     }
 
+    /// Conceals a lost frame of `short_mdct_size << lm` samples.
+    ///
+    /// The pitch of the last audio is repeated for up to 100 ms, and noise follows. A loaded model
+    /// replaces both for up to 200 ms at complexity 5 or more, and for as long as DRED lasts.
+    ///
     /// Upstream C: celt/celt_decoder.c:celt_decode_lost
     #[cold]
     #[inline(never)]
@@ -203,6 +220,8 @@ impl Decoder {
 
         let loss_duration = self.loss_duration;
         let start = self.start;
+        // The durations count short MDCTs of 2.5 ms. In a hybrid frame, `start` is above 0, and
+        // SILK conceals the bands below it.
         let mut curr_frame_type = FrameType::PlcPeriodic;
         if self.plc_duration >= 40 || start != 0 || self.skip_plc {
             curr_frame_type = FrameType::PlcNoise;
@@ -224,7 +243,6 @@ impl Decoder {
         if curr_frame_type == FrameType::PlcNoise {
             let end = self.end;
             let eff_end = start.max(end.min(mode.eff_ebands as usize));
-            // Shift decode_mem for each channel (before energy decay)
             for c in 0..channels {
                 let ch_off = c * chan_stride;
                 self.decode_mem
@@ -235,6 +253,8 @@ impl Decoder {
                 self.prefilter_and_fold(n);
             }
 
+            // The energies fall by 9 dB in the first lost frame and by 3 dB in each later frame,
+            // but not below the background noise.
             let decay: f32 = if loss_duration == 0 { 1.5f32 } else { 0.5f32 };
             for c in 0..channels {
                 for i in start..end {
@@ -282,7 +302,7 @@ impl Decoder {
                 #[cfg(feature = "qext")]
                 &[],
             );
-            // Run the postfilter with the last parameters
+            // Run the postfilter with the last parameters.
             for c in 0..channels {
                 self.postfilter_period = self.postfilter_period.max(COMBFILTER_MINPERIOD);
                 self.postfilter_period_old = self.postfilter_period_old.max(COMBFILTER_MINPERIOD);
@@ -311,7 +331,7 @@ impl Decoder {
             self.postfilter_gain_old = self.postfilter_gain;
             self.postfilter_tapset_old = self.postfilter_tapset;
             self.prefilter_and_fold = false;
-            // Skip regular PLC until we get two consecutive packets.
+            // The periodic and the neural concealment wait for two consecutive packets.
             self.skip_plc = true;
         } else {
             let mut fade: f32 = Q15ONE;
@@ -320,6 +340,7 @@ impl Decoder {
             let curr_neural = curr_frame_type.is_neural();
             #[cfg(feature = "deep-plc")]
             let last_neural = self.last_frame_type.is_neural();
+            // Consecutive frames of the same concealment keep the lag and the LPC coefficients.
             let need_pitch_search = {
                 #[cfg(feature = "deep-plc")]
                 {
@@ -361,8 +382,9 @@ impl Decoder {
                     channels,
                 );
             }
+            // The energies of two pitch periods show whether the signal decays.
             let exc_length = (2 * pitch_index).min(max_period);
-            // max_period: 1024 (std) or 2048 (QEXT). LPC_ORDER=24. Max: 2048+24=2072.
+            // `max_period` is at most 2048 samples, at 96 kHz.
             const MAX_EXC: usize = 2072;
             debug_assert!(max_period + LPC_ORDER <= MAX_EXC);
             let mut exc_buf = [0.0f32; MAX_EXC];
@@ -387,7 +409,9 @@ impl Decoder {
                         fir_tmp,
                         self.arch,
                     );
+                    // This adds a noise floor of -40 dB.
                     ac[0] *= 1.0001f32;
+                    // Lag windowing stabilizes the recursion of `compute_lpc`.
                     for i in 1..=LPC_ORDER {
                         ac[i] -= ac[i] * (0.008f32 * 0.008f32) * i as f32 * i as f32;
                     }
@@ -411,14 +435,17 @@ impl Decoder {
                     let e = exc[max_period - 2 * decay_length + i];
                     e2 += e * e;
                 }
+                // A signal that decays keeps its decay, so that the concealment adds no energy.
                 e1 = if e1 < e2 { e1 } else { e2 };
                 let decay_0: f32 = sqrt(e1 / e2);
                 self.decode_mem
                     .copy_within(ch_off + n..ch_off + decode_buffer_size, ch_off);
                 let extrapolation_offset = max_period - pitch_index;
+                // The next frame overlaps the last `overlap` samples.
                 let extrapolation_len = n + overlap;
                 let mut attenuation: f32 = fade * decay_0;
                 let mut j = 0;
+                // The energy of the decoded audio the excitation comes from.
                 let mut s1: f32 = 0.0;
                 for i in 0..extrapolation_len {
                     if j >= pitch_index {
@@ -451,6 +478,8 @@ impl Decoder {
                 for &sample in &*out {
                     s2 += sample * sample;
                 }
+                // The synthesis has too much energy if the signal changed within the last periods.
+                // A NaN from the filter takes the first branch.
                 if s1.partial_cmp(&(0.2f32 * s2)) != Some(Ordering::Greater) {
                     out.fill(0.0);
                 } else if s1 < s2 {
@@ -543,6 +572,7 @@ impl Decoder {
         self.loss_duration = 10000.min(loss_duration + (1 << lm));
         self.plc_duration = 10000.min(self.plc_duration + (1 << lm));
         #[cfg(feature = "dred")]
+        // After DRED, a loss starts again with the pitch or the neural PLC.
         if curr_frame_type == FrameType::Dred {
             self.plc_duration = 0;
             self.skip_plc = false;
