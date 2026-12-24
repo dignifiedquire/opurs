@@ -20,6 +20,7 @@ use crate::{
         },
         lpc::{LPC_ORDER, autocorrelation, compute_lpc, fir, iir},
         math::{Q15ONE, lcg_rand, sqrt},
+        mode::BandRange,
         pitch,
         time_frequency::BlockSize,
         vq::renormalise_vector,
@@ -27,10 +28,10 @@ use crate::{
 };
 
 /// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MAX
-pub(crate) const PLC_PITCH_LAG_MAX: i32 = 720;
+pub(crate) const PLC_PITCH_LAG_MAX: usize = 720;
 
 /// Upstream C: celt/celt_decoder.c:PLC_PITCH_LAG_MIN
-pub(crate) const PLC_PITCH_LAG_MIN: i32 = 100;
+pub(crate) const PLC_PITCH_LAG_MIN: usize = 100;
 
 /// 10 ms frames of 16 kHz audio fed to the neural PLC when it takes over.
 ///
@@ -106,13 +107,13 @@ const SINC_FILTER: [f32; SINC_ORDER + 1] = [
 fn plc_pitch_search(
     ch0: &[f32],
     ch1: Option<&[f32]>,
-    qext_scale: i32,
+    qext_scale: usize,
     scratch: &mut [f32],
     _arch: Arch,
-) -> i32 {
+) -> usize {
     let mut lp_pitch_buf: [f32; DECODE_BUFFER_SIZE >> 1] = [0.; DECODE_BUFFER_SIZE >> 1];
     let ds_len = DECODE_BUFFER_SIZE >> 1;
-    let factor = (2 * qext_scale) as usize;
+    let factor = 2 * qext_scale;
     if let Some(ch1) = ch1 {
         pitch::pitch_downsample(
             &[&ch0[..ds_len * factor], &ch1[..ds_len * factor]],
@@ -130,39 +131,34 @@ fn plc_pitch_search(
             _arch,
         );
     }
-    let mut pitch_index = pitch::pitch_search(
-        &lp_pitch_buf[(PLC_PITCH_LAG_MAX >> 1) as usize..],
+    let pitch_index = pitch::pitch_search(
+        &lp_pitch_buf[PLC_PITCH_LAG_MAX >> 1..],
         &lp_pitch_buf,
-        DECODE_BUFFER_SIZE - PLC_PITCH_LAG_MAX as usize,
-        (PLC_PITCH_LAG_MAX - PLC_PITCH_LAG_MIN) as usize,
+        DECODE_BUFFER_SIZE - PLC_PITCH_LAG_MAX,
+        PLC_PITCH_LAG_MAX - PLC_PITCH_LAG_MIN,
         scratch,
         _arch,
-    ) as i32;
-    pitch_index = PLC_PITCH_LAG_MAX - pitch_index;
-    qext_scale * pitch_index
+    );
+    qext_scale * (PLC_PITCH_LAG_MAX - pitch_index)
 }
 
 impl Decoder {
     /// Upstream C: celt/celt_decoder.c:prefilter_and_fold
-    pub(crate) fn prefilter_and_fold(&mut self, n_i32: i32) {
-        let coded_channels = self.channels as i32;
+    pub(crate) fn prefilter_and_fold(&mut self, n: usize) {
         let mode = self.mode;
-        let overlap = mode.overlap as i32;
-        let overlap_u = overlap as usize;
+        let overlap = mode.overlap;
         let decode_buffer_size = self.buffer_size();
-        let chan_stride = decode_buffer_size + overlap_u;
-        let n = n_i32 as usize;
+        let chan_stride = decode_buffer_size + overlap;
         // The overlap is at most 240 samples, in the 96 kHz mode.
         let mut etmp = [0.0f32; 240];
-        let etmp = &mut etmp[..overlap_u];
+        let etmp = &mut etmp[..overlap];
         let [old, new] = self.postfilter_taps().map(|taps| CombTaps {
             gain: -taps.gain,
             ..taps
         });
 
-        let mut c = 0;
-        loop {
-            let ch_off = c as usize * chan_stride;
+        for c in 0..self.channels {
+            let ch_off = c * chan_stride;
 
             // Apply the pre-filter to the MDCT overlap for the next frame because
             // the post-filter will be re-applied in the decoder after the MDCT overlap.
@@ -178,15 +174,9 @@ impl Decoder {
 
             // Simulate TDAC on the concealed audio so that it blends with the
             // MDCT of the next frame.
-            for i in 0..overlap_u / 2 {
-                self.decode_mem[ch_off + decode_buffer_size - n + i] = mode.window[i]
-                    * etmp[overlap_u - 1 - i]
-                    + mode.window[overlap_u - i - 1] * etmp[i];
-            }
-
-            c += 1;
-            if c >= coded_channels {
-                break;
+            for i in 0..overlap / 2 {
+                self.decode_mem[ch_off + decode_buffer_size - n + i] =
+                    mode.window[i] * etmp[overlap - 1 - i] + mode.window[overlap - i - 1] * etmp[i];
             }
         }
     }
@@ -196,21 +186,20 @@ impl Decoder {
     #[inline(never)]
     pub(crate) fn decode_lost(
         &mut self,
-        n_i32: i32,
         lm: i32,
         #[cfg(feature = "deep-plc")] mut lpcnet: Option<&mut PlcState>,
     ) {
-        let channels: i32 = self.channels as i32;
+        let channels = self.channels;
         let mode = self.mode;
-        let nb_ebands = mode.nb_ebands as i32;
-        let overlap = mode.overlap as i32;
-        let overlap_u = overlap as usize;
-        let ebands = &mode.ebands;
+        let nb_ebands = mode.nb_ebands;
+        let overlap = mode.overlap;
+        let ebands = mode.ebands;
         let decode_buffer_size = self.buffer_size();
         let max_period = self.max_period();
         let qext_scale = self.qext_scale();
-        let chan_stride = decode_buffer_size + overlap_u;
-        let n = n_i32 as usize;
+        let chan_stride = decode_buffer_size + overlap;
+        let short_mdct_size = mode.short_mdct_size as usize;
+        let n = short_mdct_size << lm;
 
         let loss_duration = self.loss_duration;
         let start = self.start;
@@ -234,150 +223,99 @@ impl Decoder {
         }
         if curr_frame_type == FrameType::PlcNoise {
             let end = self.end;
-            let eff_end = if start
-                > (if end < mode.eff_ebands {
-                    end
-                } else {
-                    mode.eff_ebands
-                }) {
-                start
-            } else if end < mode.eff_ebands {
-                end
-            } else {
-                mode.eff_ebands
-            };
+            let eff_end = start.max(end.min(mode.eff_ebands as usize));
             // Shift decode_mem for each channel (before energy decay)
-            let mut c = 0;
-            loop {
-                let ch_off = c as usize * chan_stride;
-                let shift_len = decode_buffer_size - n + overlap_u;
+            for c in 0..channels {
+                let ch_off = c * chan_stride;
                 self.decode_mem
-                    .copy_within(ch_off + n..ch_off + n + shift_len, ch_off);
-                c += 1;
-                if c >= channels {
-                    break;
-                }
+                    .copy_within(ch_off + n..ch_off + chan_stride, ch_off);
             }
 
             if self.prefilter_and_fold {
-                self.prefilter_and_fold(n_i32);
+                self.prefilter_and_fold(n);
             }
 
             let decay: f32 = if loss_duration == 0 { 1.5f32 } else { 0.5f32 };
-            c = 0;
-            loop {
-                let mut i = start;
-                while i < end {
-                    let idx = (c * nb_ebands + i) as usize;
+            for c in 0..channels {
+                for i in start..end {
+                    let idx = c * nb_ebands + i;
                     self.old_ebands[idx] =
                         if self.background_log_e[idx] > self.old_ebands[idx] - decay {
                             self.background_log_e[idx]
                         } else {
                             self.old_ebands[idx] - decay
                         };
-                    i += 1;
-                }
-                c += 1;
-                if c >= channels {
-                    break;
                 }
             }
             let mut seed = self.rng;
-            let x = &mut self.scratch[..(channels * n_i32) as usize];
-            c = 0;
-            while c < channels {
-                let mut i = start;
-                while i < eff_end {
-                    let boffs = (n_i32 * c + (i32::from(ebands[i as usize]) << lm)) as usize;
-                    let blen = ((i32::from(ebands[(i + 1) as usize])
-                        - i32::from(ebands[i as usize]))
-                        << lm) as usize;
-                    let mut j = 0;
-                    while j < blen {
+            for channel in self.scratch[..channels * n].chunks_exact_mut(n) {
+                for i in start..eff_end {
+                    let band =
+                        &mut channel[(ebands[i] as usize) << lm..(ebands[i + 1] as usize) << lm];
+                    for sample in &mut *band {
                         seed = lcg_rand(seed);
-                        x[boffs + j] = (seed as i32 >> 20) as f32;
-                        j += 1;
+                        *sample = (seed as i32 >> 20) as f32;
                     }
-                    renormalise_vector(&mut x[boffs..boffs + blen], Q15ONE, self.arch);
-                    i += 1;
+                    renormalise_vector(band, Q15ONE, self.arch);
                 }
-                c += 1;
             }
             self.rng = seed;
-            {
-                let out_syn_off = decode_buffer_size - n;
-                let (ch0, ch1_region) = self.decode_mem.split_at_mut(chan_stride);
-                synthesize(
+            let out_syn_off = decode_buffer_size - n;
+            let (ch0, ch1) = self.decode_mem.split_at_mut(chan_stride);
+            synthesize(
+                &BandRange {
                     mode,
-                    &mut self.scratch,
-                    &mut ch0[out_syn_off..],
-                    if channels >= 2 {
-                        &mut ch1_region[out_syn_off..chan_stride]
-                    } else {
-                        &mut []
-                    },
-                    &self.old_ebands[..(channels * nb_ebands) as usize],
                     start,
-                    eff_end,
-                    channels,
-                    channels,
-                    BlockSize::Long,
+                    end: eff_end,
                     lm,
-                    self.downsample,
-                    FrameContent::Bands,
-                    #[cfg(feature = "qext")]
-                    None,
-                    #[cfg(feature = "qext")]
-                    &[],
-                    #[cfg(feature = "qext")]
-                    0,
-                );
-            }
+                    channels,
+                },
+                &mut self.scratch,
+                &mut ch0[out_syn_off..],
+                (channels == 2).then(|| &mut ch1[out_syn_off..]),
+                &self.old_ebands,
+                BlockSize::Long,
+                self.downsample,
+                FrameContent::Bands,
+                #[cfg(feature = "qext")]
+                None,
+                #[cfg(feature = "qext")]
+                &[],
+            );
             // Run the postfilter with the last parameters
-            {
-                let mut c = 0;
-                loop {
-                    self.postfilter_period =
-                        self.postfilter_period.max(COMBFILTER_MINPERIOD as i32);
-                    self.postfilter_period_old =
-                        self.postfilter_period_old.max(COMBFILTER_MINPERIOD as i32);
-                    let ch_off = c as usize * chan_stride;
-                    let out_syn_off = decode_buffer_size - n;
-                    let [old, current] = self.postfilter_taps();
-                    let dm_slice = &mut self.decode_mem[ch_off..ch_off + chan_stride];
+            for c in 0..channels {
+                self.postfilter_period = self.postfilter_period.max(COMBFILTER_MINPERIOD);
+                self.postfilter_period_old = self.postfilter_period_old.max(COMBFILTER_MINPERIOD);
+                let [old, current] = self.postfilter_taps();
+                let channel = &mut self.decode_mem[c * chan_stride..(c + 1) * chan_stride];
+                comb_filter_inplace(
+                    &mut channel[..out_syn_off + short_mdct_size],
+                    out_syn_off,
+                    old,
+                    current,
+                    &mode.window[..overlap],
+                    self.arch,
+                );
+                if lm != 0 {
                     comb_filter_inplace(
-                        &mut dm_slice[..out_syn_off + mode.short_mdct_size as usize],
-                        out_syn_off,
-                        old,
+                        &mut channel[..out_syn_off + n],
+                        out_syn_off + short_mdct_size,
                         current,
-                        &mode.window[..overlap as usize],
+                        current,
+                        &mode.window[..overlap],
                         self.arch,
                     );
-                    if lm != 0 {
-                        comb_filter_inplace(
-                            &mut dm_slice[..out_syn_off + n],
-                            out_syn_off + mode.short_mdct_size as usize,
-                            current,
-                            current,
-                            &mode.window[..overlap as usize],
-                            self.arch,
-                        );
-                    }
-                    c += 1;
-                    if c >= channels {
-                        break;
-                    }
                 }
-                self.postfilter_period_old = self.postfilter_period;
-                self.postfilter_gain_old = self.postfilter_gain;
-                self.postfilter_tapset_old = self.postfilter_tapset;
             }
+            self.postfilter_period_old = self.postfilter_period;
+            self.postfilter_gain_old = self.postfilter_gain;
+            self.postfilter_tapset_old = self.postfilter_tapset;
             self.prefilter_and_fold = false;
             // Skip regular PLC until we get two consecutive packets.
             self.skip_plc = true;
         } else {
             let mut fade: f32 = Q15ONE;
-            let pitch_index: i32;
+            let pitch_index;
             #[cfg(feature = "deep-plc")]
             let curr_neural = curr_frame_type.is_neural();
             #[cfg(feature = "deep-plc")]
@@ -420,169 +358,111 @@ impl Decoder {
                     &self.decode_mem,
                     chan_stride,
                     &mut self.plc_preemphasis_mem,
-                    channels as usize,
+                    channels,
                 );
             }
-            let exc_length: i32 = if 2 * pitch_index < max_period {
-                2 * pitch_index
-            } else {
-                max_period
-            };
+            let exc_length = (2 * pitch_index).min(max_period);
             // max_period: 1024 (std) or 2048 (QEXT). LPC_ORDER=24. Max: 2048+24=2072.
             const MAX_EXC: usize = 2072;
-            debug_assert!((max_period as usize) + LPC_ORDER <= MAX_EXC);
-            let mut _exc = [0.0f32; MAX_EXC];
-            debug_assert!((exc_length as usize) <= MAX_EXC);
+            debug_assert!(max_period + LPC_ORDER <= MAX_EXC);
+            let mut exc_buf = [0.0f32; MAX_EXC];
             let fir_tmp = &mut self.scratch[..PLC_FILTER_SCRATCH_SIZE];
-            // exc = _exc[LPC_ORDER..], so exc[i] = _exc[LPC_ORDER + i]
-            let exc_off = LPC_ORDER;
             let window = mode.window;
-            let mut c = 0;
-            loop {
-                let ch_off = c as usize * chan_stride;
-                // Copy exc data from decode_mem channel
-                {
-                    let mut i = 0;
-                    while i < max_period as usize + LPC_ORDER {
-                        _exc[i] = self.decode_mem
-                            [ch_off + decode_buffer_size - max_period as usize - LPC_ORDER + i];
-                        i += 1;
-                    }
-                }
+            for c in 0..channels {
+                let ch_off = c * chan_stride;
+                let lpc = &mut self.lpc[c * LPC_ORDER..(c + 1) * LPC_ORDER];
+                let exc_buf = &mut exc_buf[..LPC_ORDER + max_period];
+                exc_buf.copy_from_slice(
+                    &self.decode_mem[ch_off + decode_buffer_size - max_period - LPC_ORDER
+                        ..ch_off + decode_buffer_size],
+                );
                 if need_pitch_search {
                     let mut ac: [f32; 25] = [0.; 25];
                     autocorrelation(
-                        &_exc[exc_off..exc_off + max_period as usize],
+                        &exc_buf[LPC_ORDER..],
                         &mut ac,
-                        Some(&window[..overlap_u]),
-                        overlap_u,
+                        Some(&window[..overlap]),
+                        overlap,
                         LPC_ORDER,
                         fir_tmp,
                         self.arch,
                     );
                     ac[0] *= 1.0001f32;
-                    let mut i = 1i32;
-                    while i <= LPC_ORDER as i32 {
-                        ac[i as usize] -=
-                            ac[i as usize] * (0.008f32 * 0.008f32) * i as f32 * i as f32;
-                        i += 1;
+                    for i in 1..=LPC_ORDER {
+                        ac[i] -= ac[i] * (0.008f32 * 0.008f32) * i as f32 * i as f32;
                     }
-                    let lpc_start = c as usize * LPC_ORDER;
-                    compute_lpc(&mut self.lpc[lpc_start..lpc_start + LPC_ORDER], &ac);
+                    compute_lpc(lpc, &ac);
                 }
-                {
-                    let fir_n = exc_length as usize;
-                    let fir_start = max_period as usize - fir_n;
-                    let fir_x = &_exc[fir_start..fir_start + LPC_ORDER + fir_n];
-                    let lpc_start = c as usize * LPC_ORDER;
-                    fir(
-                        fir_x,
-                        &self.lpc[lpc_start..lpc_start + LPC_ORDER],
-                        &mut fir_tmp[..fir_n],
-                        LPC_ORDER,
-                        self.arch,
-                    );
-                }
-                // Copy filtered result back to exc buffer
-                {
-                    let dst_start = exc_off + max_period as usize - exc_length as usize;
-                    _exc[dst_start..dst_start + exc_length as usize]
-                        .copy_from_slice(&fir_tmp[..exc_length as usize]);
-                }
+                fir(
+                    &exc_buf[max_period - exc_length..],
+                    lpc,
+                    &mut fir_tmp[..exc_length],
+                    LPC_ORDER,
+                    self.arch,
+                );
+                let exc = &mut exc_buf[LPC_ORDER..];
+                exc[max_period - exc_length..].copy_from_slice(&fir_tmp[..exc_length]);
                 let mut e1: f32 = 1.0;
                 let mut e2: f32 = 1.0;
                 let decay_length = exc_length >> 1;
-                {
-                    let mut i = 0;
-                    while i < decay_length {
-                        let e = _exc[exc_off + (max_period - decay_length + i) as usize];
-                        e1 += e * e;
-                        let e = _exc[exc_off + (max_period - 2 * decay_length + i) as usize];
-                        e2 += e * e;
-                        i += 1;
-                    }
+                for i in 0..decay_length {
+                    let e = exc[max_period - decay_length + i];
+                    e1 += e * e;
+                    let e = exc[max_period - 2 * decay_length + i];
+                    e2 += e * e;
                 }
                 e1 = if e1 < e2 { e1 } else { e2 };
                 let decay_0: f32 = sqrt(e1 / e2);
                 self.decode_mem
                     .copy_within(ch_off + n..ch_off + decode_buffer_size, ch_off);
                 let extrapolation_offset = max_period - pitch_index;
-                let extrapolation_len = n_i32 + overlap;
+                let extrapolation_len = n + overlap;
                 let mut attenuation: f32 = fade * decay_0;
-                let mut j_0 = 0i32;
-                let mut i = j_0;
+                let mut j = 0;
                 let mut s1: f32 = 0.0;
-                while i < extrapolation_len {
-                    if j_0 >= pitch_index {
-                        j_0 -= pitch_index;
+                for i in 0..extrapolation_len {
+                    if j >= pitch_index {
+                        j -= pitch_index;
                         attenuation *= decay_0;
                     }
-                    self.decode_mem[ch_off + decode_buffer_size - n + i as usize] =
-                        attenuation * _exc[exc_off + (extrapolation_offset + j_0) as usize];
-                    let tmp =
-                        self.decode_mem[ch_off + decode_buffer_size - max_period as usize - n
-                            + (extrapolation_offset + j_0) as usize];
+                    self.decode_mem[ch_off + decode_buffer_size - n + i] =
+                        attenuation * exc[extrapolation_offset + j];
+                    let tmp = self.decode_mem
+                        [ch_off + decode_buffer_size - max_period - n + extrapolation_offset + j];
                     s1 += tmp * tmp;
-                    i += 1;
-                    j_0 += 1;
+                    j += 1;
                 }
                 let mut lpc_mem: [f32; 24] = [0.; 24];
-                {
-                    let mut i = 0;
-                    while i < LPC_ORDER {
-                        lpc_mem[i] = self.decode_mem[ch_off + decode_buffer_size - n - 1 - i];
-                        i += 1;
-                    }
+                for (i, mem) in lpc_mem.iter_mut().enumerate() {
+                    *mem = self.decode_mem[ch_off + decode_buffer_size - n - 1 - i];
                 }
-                {
-                    let lpc_start = c as usize * LPC_ORDER;
-                    let iir_start = ch_off + decode_buffer_size - n;
-                    let iir_buf =
-                        &mut self.decode_mem[iir_start..iir_start + extrapolation_len as usize];
-                    iir(
-                        iir_buf,
-                        extrapolation_len as usize,
-                        &self.lpc[lpc_start..lpc_start + LPC_ORDER],
-                        LPC_ORDER,
-                        &mut lpc_mem,
-                        fir_tmp,
-                        self.arch,
-                    );
-                }
+                let out =
+                    &mut self.decode_mem[ch_off + decode_buffer_size - n..][..extrapolation_len];
+                iir(
+                    out,
+                    extrapolation_len,
+                    lpc,
+                    LPC_ORDER,
+                    &mut lpc_mem,
+                    fir_tmp,
+                    self.arch,
+                );
                 let mut s2: f32 = 0.0;
-                {
-                    let mut i = 0;
-                    while i < extrapolation_len {
-                        let tmp_0: f32 =
-                            self.decode_mem[ch_off + decode_buffer_size - n + i as usize];
-                        s2 += tmp_0 * tmp_0;
-                        i += 1;
-                    }
+                for &sample in &*out {
+                    s2 += sample * sample;
                 }
                 if s1.partial_cmp(&(0.2f32 * s2)) != Some(Ordering::Greater) {
-                    let mut i = 0;
-                    while i < extrapolation_len {
-                        self.decode_mem[ch_off + decode_buffer_size - n + i as usize] = 0.0;
-                        i += 1;
-                    }
+                    out.fill(0.0);
                 } else if s1 < s2 {
                     // Upstream's SHR32(S1,1) is a no-op in the float build.
                     let ratio: f32 = sqrt((s1 + 1.0) / (s2 + 1.0));
-                    let mut i = 0;
-                    while i < overlap {
-                        let tmp_g: f32 = Q15ONE - window[i as usize] * (1.0f32 - ratio);
-                        self.decode_mem[ch_off + decode_buffer_size - n + i as usize] *= tmp_g;
-                        i += 1;
+                    let (faded, rest) = out.split_at_mut(overlap);
+                    for (sample, &w) in faded.iter_mut().zip(window) {
+                        *sample *= Q15ONE - w * (1.0f32 - ratio);
                     }
-                    i = overlap;
-                    while i < extrapolation_len {
-                        self.decode_mem[ch_off + decode_buffer_size - n + i as usize] *= ratio;
-                        i += 1;
+                    for sample in rest {
+                        *sample *= ratio;
                     }
-                }
-                c += 1;
-                if c >= channels {
-                    break;
                 }
             }
             #[cfg(feature = "deep-plc")]
@@ -592,13 +472,13 @@ impl Decoder {
                 let base = decode_buffer_size - n;
                 // The periodic concealment's first `overlap` samples, kept for the cross-fade.
                 let mut buf_copy = [0f32; 2 * 240];
-                for c in 0..channels as usize {
+                for c in 0..channels {
                     let start = c * chan_stride + base;
-                    buf_copy[c * overlap_u..(c + 1) * overlap_u]
-                        .copy_from_slice(&self.decode_mem[start..start + overlap_u]);
+                    buf_copy[c * overlap..(c + 1) * overlap]
+                        .copy_from_slice(&self.decode_mem[start..start + overlap]);
                 }
                 // The PLC covers the frame, the resampling delay and the overlap at the end.
-                let samples_needed16k = (n + SINC_ORDER + overlap_u) / 3;
+                let samples_needed16k = (n + SINC_ORDER + overlap) / 3;
                 if !last_neural {
                     self.plc_fill = 0;
                 }
@@ -610,7 +490,7 @@ impl Decoder {
                 let buf = &mut self.decode_mem[..chan_stride];
                 let pcm16k = &self.plc_pcm;
                 let tap = |pcm: i16, coef: f32| (3 * i32::from(pcm)) as f32 * coef;
-                for i in 0..(n + overlap_u) / 3 {
+                for i in 0..(n + overlap) / 3 {
                     let mut sum = 0f32;
                     for j in 0..17 {
                         sum += tap(pcm16k[i + j], SINC_FILTER[3 * j]);
@@ -636,7 +516,7 @@ impl Decoder {
                     self.plc_preemphasis_mem = tmp;
                 }
                 let mut overlap_mem = self.plc_preemphasis_mem;
-                for sample in &mut buf[decode_buffer_size..decode_buffer_size + overlap_u] {
+                for sample in &mut buf[decode_buffer_size..decode_buffer_size + overlap] {
                     let tmp = *sample;
                     *sample -= PREEMPHASIS * overlap_mem;
                     overlap_mem = tmp;
@@ -644,15 +524,15 @@ impl Decoder {
                 // The neural PLC is mono, so both channels get its output.
                 if channels == 2 {
                     self.decode_mem
-                        .copy_within(..decode_buffer_size + overlap_u, chan_stride);
+                        .copy_within(..decode_buffer_size + overlap, chan_stride);
                 }
                 // The first neural frame fades in from the periodic concealment over 2.5 ms.
                 if !last_neural {
-                    for c in 0..channels as usize {
+                    for c in 0..channels {
                         let start = c * chan_stride + base;
-                        for i in 0..overlap_u {
+                        for i in 0..overlap {
                             self.decode_mem[start + i] = (1.0 - window[i])
-                                * buf_copy[c * overlap_u + i]
+                                * buf_copy[c * overlap + i]
                                 + window[i] * self.decode_mem[start + i];
                         }
                     }
@@ -660,8 +540,8 @@ impl Decoder {
             }
             self.prefilter_and_fold = true;
         }
-        self.loss_duration = 10000_i32.min(loss_duration + (1 << lm));
-        self.plc_duration = 10000_i32.min(self.plc_duration + (1 << lm));
+        self.loss_duration = 10000.min(loss_duration + (1 << lm));
+        self.plc_duration = 10000.min(self.plc_duration + (1 << lm));
         #[cfg(feature = "dred")]
         if curr_frame_type == FrameType::Dred {
             self.plc_duration = 0;

@@ -881,7 +881,7 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
     for signal in [Signal::read_music(), Signal::read_speech()] {
         let inputs: Vec<Vec<f32>> = interleave_windows(&signal.preemphasize());
         let stride = FRAME_SIZE + OVERLAP;
-        let [n, channels] = black_box([FRAME_SIZE as i32, signal.channels as i32]);
+        let [n, channels] = black_box([FRAME_SIZE, signal.channels]);
         let (downsample, output_mode) = black_box((1, OutputMode::Overwrite));
         let (mut rust_mem, mut c_mem) = ([0.0; 2], [0.0; 2]);
         let mut scratch = [0.0; FRAME_SIZE];
@@ -897,7 +897,6 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
                     stride,
                     0,
                     out,
-                    n,
                     channels,
                     downsample,
                     black_box(&PREEMPHASIS),
@@ -915,8 +914,8 @@ pub(crate) fn bench_deemphasis(c: &mut Criterion) {
                     input.as_ptr().cast_mut(),
                     second.cast_mut(),
                     out.as_mut_ptr(),
-                    n,
-                    channels,
+                    n as i32,
+                    channels as i32,
                     PREEMPHASIS.as_ptr(),
                     c_mem.as_mut_ptr(),
                 );
