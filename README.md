@@ -5,15 +5,18 @@
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89+-blue.svg)](https://www.rust-lang.org)
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
 
-opurs is a Rust port of libopus 1.6.1, the reference implementation of the
+opurs is a Rust port of libopus, the reference implementation of the
 [Opus audio codec](https://opus-codec.org/). Its encoder bytes and decoder
 samples equal those of the C reference's float build, including the DNN
 features and the quality extension. It runs SIMD kernels on x86, x86_64 and
 aarch64, chosen at run time as libopus chooses them, and needs no C compiler.
 
-The C reference is float libopus without `FLOAT_APPROX` and without fused
-multiply-adds, as Meson, CMake and Chromium build it. Debian, Fedora and
-Homebrew ship autotools builds with `FLOAT_APPROX`, so their output differs.
+The C reference is libopus 1.6.1 plus the later upstream commits that
+[`PARITY.md`](PARITY.md) lists. Some of them change output, so the packets of
+opurs can differ from those of 1.6.1. The reference is a float build without
+`FLOAT_APPROX` and without fused multiply-adds, as Meson, CMake and Chromium
+build libopus. Debian, Fedora and Homebrew ship autotools builds with
+`FLOAT_APPROX`, which changes the output further.
 
 ## Install
 

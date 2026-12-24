@@ -168,6 +168,8 @@ Firefox's does not report its version.
   complexity 10. On aarch64, clang fuses multiply-adds unless `-ffp-contract=off` is
   given. On the M4, only the build with Chromium's flags gives the output of opurs in
   every case.
+  This is the output of libopus 1.6.1. Later versions of opurs also follow the upstream
+  commits that change it, which [PARITY.md](PARITY.md) lists.
 - **Output of the DNN features:** with deep PLC, both Debian and Arch differ from opurs.
   Arch also differs with DRED, and Debian with NoLACE. opurs matches libopus built with
   strict floating-point flags. See [PARITY.md](PARITY.md).

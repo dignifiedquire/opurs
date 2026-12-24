@@ -7,7 +7,7 @@ compared yet.
 
 ## Reference
 
-The C reference is libopus 1.6.1 with the 45 upstream commits listed below. It is
+The C reference is libopus 1.6.1 with the 49 upstream commits listed below. It is
 vendored in `libopus-sys/opus`, and `libopus-sys` builds it with:
 
 - float build, without `FIXED_POINT` or `FLOAT_APPROX`
@@ -16,8 +16,9 @@ vendored in `libopus-sys/opus`, and `libopus-sys` builds it with:
 - `ENABLE_QEXT` with the `qext` feature
 - deep PLC, DRED and OSCE (including BWE) with the `dnn` feature of `opurs-tools`
 
-These upstream commits newer than 1.6.1 are in the reference. None of them changes
-a packet or a decoded sample that 1.6.1 defines, and opurs behaves like all of them.
+The upstream commits in the next two tables are newer than 1.6.1 and in the
+reference, and opurs behaves like all of them. These change no packet and no
+decoded sample that 1.6.1 defines:
 
 | Upstream | What it changes |
 |---|---|
@@ -35,6 +36,15 @@ a packet or a decoded sample that 1.6.1 defines, and opurs behaves like all of t
 | 2f289b57, 6dcfcbe9, 3a9d586a, 0d716545 | Upstream's tests. |
 | fdc1e89b, 779f1c4c, f18e26e6, 88759a22, 5481f9d2, 92f45ba8, 8f39f972, 328079cf, a8b2545e | Demos and tools for training and evaluation. |
 | a262b501, a6128f40, 31b4b362 | Upstream's CI and scripts, which are not vendored. |
+
+These change packets or decoded samples, so the output differs from that of 1.6.1:
+
+| Upstream | What it changes |
+|---|---|
+| a3f0ec02 | The CELT encoder looks for silence and clipping in the whole frame when it codes stereo input as mono, where 1.6.1 reads only the first half. |
+| 2825044c | The CELT encoder drops the pitch gain of a very short period when a shorter lag correlates as well, as low-frequency noise does. |
+| f8f99516 | Above 320 bytes per frame, the CELT encoder allocates more bits to the lowest band. |
+| 02ba31e1 | The de-emphasis adds the constant against denormals before the filter memory in every loop. |
 
 The vendored tree leaves out upstream's `.github`, `doc`, `scripts` and `training`
 folders and the files `.gitignore`, `.gitmodules` and `update_version`.
