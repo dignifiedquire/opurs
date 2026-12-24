@@ -13,23 +13,21 @@ const FEC_THRESHOLDS: [i32; 10] = [
     12000, 1000, 14000, 1000, 16000, 1000, 20000, 1000, 22000, 1000,
 ];
 
-/// Upstream C: src/opus_encoder.c:user_bitrate_to_bitrate
-#[must_use]
-pub(crate) fn user_bitrate_to_bitrate(
-    st: &Encoder,
-    mut frame_size: i32,
-    max_data_bytes: i32,
-) -> i32 {
-    if frame_size == 0 {
-        frame_size = st.fs / 400;
+impl Encoder {
+    /// Upstream C: src/opus_encoder.c:user_bitrate_to_bitrate
+    #[must_use]
+    pub(crate) fn user_bitrate(&self, mut frame_size: i32, max_data_bytes: i32) -> i32 {
+        if frame_size == 0 {
+            frame_size = self.fs / 400;
+        }
+        let max_bitrate = bits_to_bitrate(max_data_bytes * 8, self.fs, frame_size);
+        let user_bitrate = match self.user_bitrate_bps {
+            Bitrate::Auto => 60 * self.fs / frame_size + self.fs * self.channels as i32,
+            Bitrate::Max => 1_500_000,
+            bitrate @ Bitrate::BitsPerSecond(_) => i32::from(bitrate),
+        };
+        user_bitrate.min(max_bitrate)
     }
-    let max_bitrate = bits_to_bitrate(max_data_bytes * 8, st.fs, frame_size);
-    let user_bitrate = match st.user_bitrate_bps {
-        Bitrate::Auto => 60 * st.fs / frame_size + st.fs * st.channels as i32,
-        Bitrate::Max => 1_500_000,
-        bitrate @ Bitrate::BitsPerSecond(_) => i32::from(bitrate),
-    };
-    user_bitrate.min(max_bitrate)
 }
 
 /// Upstream C: src/opus_encoder.c:decide_fec
