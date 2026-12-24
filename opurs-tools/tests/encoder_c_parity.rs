@@ -729,6 +729,28 @@ fn silk_quantizer_overflow_wraps_as_c_does() {
     }
 }
 
+/// Each frame after the first one is silent except for a click in its second half.
+#[test]
+fn late_clicks_in_stereo_coded_as_mono_match_c() {
+    let step = Step {
+        before: vec![EncoderOp::Set(EncoderControl::ForceChannels(1))],
+        signal: Signal::Impulses {
+            period: 900,
+            amplitude: 200,
+        },
+        duration: Duration::Units(8),
+        format: Format::I16,
+        max_bytes: MAX_PACKET,
+    };
+    let scenario = Scenario {
+        sample_rate: 48000,
+        channels: 2,
+        application: OPUS_APPLICATION_RESTRICTED_LOWDELAY,
+        steps: vec![step; 6],
+    };
+    run(&scenario).expect("matches C");
+}
+
 /// The packet lengths of these tones depend on the last bit of the CELT noise floor.
 #[test]
 fn celt_rate_at_the_noise_floor_matches_c() {

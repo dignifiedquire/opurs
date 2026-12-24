@@ -634,8 +634,8 @@ impl Encoder {
         // The scratch leaves the encoder while the encoder writes it.
         let mut scratch = mem::take(&mut self.scratch);
         let (in_0, scratch_rest) = scratch.split_at_mut(coded_channels * (n + overlap));
-        let main_len = channels * (n - overlap) / self.upsample;
-        let overlap_len = channels * overlap / self.upsample;
+        let main_len = coded_channels * (n - overlap) / self.upsample;
+        let overlap_len = coded_channels * overlap / self.upsample;
         let main_max = maxabs16(&pcm[..main_len]);
         sample_max = if self.overlap_max > main_max {
             self.overlap_max

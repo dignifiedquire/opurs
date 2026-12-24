@@ -516,6 +516,10 @@ impl Encoder {
                     follower[i] += 1.0f32 / 64.0f32 * i32::from(analysis.leak_boost[i]) as f32;
                 }
             }
+            // At a high bitrate, quantization noise can accumulate close to DC.
+            if effective_bytes > 320 {
+                follower[0] += (1e-3 * (effective_bytes - 320) as f32).min(1.5);
+            }
             for i in start..end {
                 let boost: i32;
 

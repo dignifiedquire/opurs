@@ -2,19 +2,57 @@
 
 mod test_common;
 
-use std::ptr;
+use std::{f32::consts::TAU, ptr};
 
 use opurs::internals::{
-    pitch_downsample as rust_pitch_downsample, pitch_search as rust_pitch_search,
+    Arch, pitch_downsample as rust_pitch_downsample, pitch_search as rust_pitch_search,
     remove_doubling as rust_remove_doubling,
 };
 use rand_core::Rng;
 use test_common::TestRng;
 
+const MAX_PERIOD: usize = 1024;
+const MIN_PERIOD: usize = 15;
+const FRAME: usize = 960;
+
+/// Returns the gain of the pitch period near `t0`, after checking that C finds the same.
+fn remove_doubling_like_c(x: &[f32], t0: usize, prev_period: usize, prev_gain: f32) -> f32 {
+    assert_eq!(x.len(), (MAX_PERIOD + FRAME) / 2);
+    let mut x_c = x.to_vec();
+    let mut t0_c = t0 as i32;
+    let (gain, period) = rust_remove_doubling(
+        x,
+        MAX_PERIOD,
+        MIN_PERIOD,
+        FRAME,
+        t0,
+        prev_period,
+        prev_gain,
+        // NaN must never reach a result.
+        &mut [f32::NAN; 4096],
+        Arch::Scalar,
+    );
+    // SAFETY: C reads `(MAX_PERIOD + FRAME) / 2` samples of `x_c`, which is its length. `t0_c` is
+    // a live local, and arch 0 is the scalar tier.
+    let gain_c = unsafe {
+        libopus_sys::remove_doubling(
+            x_c.as_mut_ptr(),
+            MAX_PERIOD as i32,
+            MIN_PERIOD as i32,
+            FRAME as i32,
+            &raw mut t0_c,
+            prev_period as i32,
+            prev_gain,
+            0,
+        )
+    };
+    assert_eq!(gain.to_bits(), gain_c.to_bits(), "gain {gain}, C {gain_c}");
+    assert_eq!(period as i32, t0_c);
+    gain
+}
+
 #[test]
 fn pitch_primitives_match_c_scalar() {
-    use opurs::internals::Arch;
-
     let mut rng = TestRng::from_iseed(0xdecafbad);
     let c_arch = 0;
     let arch = Arch::Scalar;
@@ -29,9 +67,9 @@ fn pitch_primitives_match_c_scalar() {
         };
         let len = 2048usize;
         let half = len / 2;
-        let maxperiod = 1024i32;
-        let minperiod = 15i32;
-        let n = 960i32;
+        let maxperiod = MAX_PERIOD as i32;
+        let minperiod = MIN_PERIOD as i32;
+        let n = FRAME as i32;
         let lag = (n + maxperiod) as usize / 2;
         let max_pitch = maxperiod - 3 * minperiod;
 
@@ -104,50 +142,33 @@ fn pitch_primitives_match_c_scalar() {
             "pitch_search mismatch rust={pitch_r} c={pitch_c}"
         );
 
-        let t0 = maxperiod - pitch_r;
-        let mut t0_c = t0;
-        let prev_period = 120 + (rng.next_u32() % 200) as i32;
+        let t0 = (maxperiod - pitch_r) as usize;
+        let prev_period = 120 + rng.next_u32() % 200;
         let prev_gain = (rng.next_u32() as f32 / u32::MAX as f32).min(1.0);
+        remove_doubling_like_c(&x_lp_r[..lag], t0, prev_period as usize, prev_gain);
+    }
+}
 
-        let (g_r, t0_r) = rust_remove_doubling(
-            &x_lp_r[..lag],
-            maxperiod as usize,
-            minperiod as usize,
-            n as usize,
-            t0 as usize,
-            prev_period as usize,
-            prev_gain,
-            &mut scratch,
-            arch,
+#[test]
+fn only_a_real_short_period_has_a_gain_as_in_c() {
+    let mut rng = TestRng::from_iseed(0xdecafbad);
+    for period in [10, 11, 12, 13] {
+        let tone: Vec<f32> = (0..992)
+            .map(|i| (TAU * i as f32 / period as f32).sin())
+            .collect();
+        assert!(
+            remove_doubling_like_c(&tone, 8 * period, 0, 0.0) > 0.9,
+            "period {period}"
         );
-        // SAFETY: C reads `(maxperiod + n) / 2` samples of `y_c`, which holds 1024. `t0_c` is a
-        // live local, and `c_arch` is 0, the scalar tier.
-        let g_c = unsafe {
-            libopus_sys::remove_doubling(
-                y_c.as_mut_ptr(),
-                maxperiod,
-                minperiod,
-                n,
-                &raw mut t0_c,
-                prev_period,
-                prev_gain,
-                c_arch,
-            )
-        };
 
-        assert_eq!(
-            g_r.to_bits(),
-            g_c.to_bits(),
-            "remove_doubling gain mismatch rust={} (0x{:08x}) c={} (0x{:08x})",
-            g_r,
-            g_r.to_bits(),
-            g_c,
-            g_c.to_bits()
-        );
-        assert_eq!(
-            t0_r as i32, t0_c,
-            "remove_doubling T0 mismatch rust={t0_r} c={t0_c}"
-        );
+        let mut last = 0.0;
+        let noise: Vec<f32> = (0..992)
+            .map(|_| {
+                last = 0.99 * last + rng.next_u32() as f32 / u32::MAX as f32 - 0.5;
+                last
+            })
+            .collect();
+        assert_eq!(remove_doubling_like_c(&noise, 8 * period, 0, 0.0), 0.0);
     }
 }
 

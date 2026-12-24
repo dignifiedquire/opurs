@@ -644,6 +644,16 @@ pub fn remove_doubling(
             g = g1;
         }
     }
+    // A real short period fits better than the lags below it, and low-frequency noise does not.
+    if t < 2 * minperiod {
+        let (t1, t2) = (t * 5 / 8, t * 6 / 8);
+        let [xy1, xy2] = inner_prods([at_lag(t1), at_lag(t2)], n, arch);
+        let g1 = compute_pitch_gain(xy1, xx, yy_lookup[t1]);
+        let g2 = compute_pitch_gain(xy2, xx, yy_lookup[t2]);
+        if g1 >= g || g2 >= g {
+            g = 0.0;
+        }
+    }
     best_xy = max32(0.0f32, best_xy);
     if best_yy <= best_xy {
         pg = 1.0;

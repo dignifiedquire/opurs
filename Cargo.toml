@@ -6,7 +6,7 @@ edition = "2024"
 rust-version = "1.89"
 
 repository = "https://github.com/dignifiedquire/opurs"
-description = "Pure Rust Opus codec, bit-exact with libopus 1.6.1"
+description = "Pure Rust Opus codec, bit-exact with libopus 1.6.1 plus later upstream commits"
 
 license = "BSD-3-Clause"
 

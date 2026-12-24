@@ -1216,7 +1216,7 @@ pub fn deemphasis(
             let coef1: f32 = coef[1];
             let coef3: f32 = coef.get(3).copied().unwrap_or(0.0);
             for (out, &x) in scratch.iter_mut().zip(x) {
-                let tmp: f32 = x + m + VERY_SMALL;
+                let tmp: f32 = x + VERY_SMALL + m;
                 m = coef0 * tmp - coef1 * x;
                 *out = coef3 * tmp;
             }
@@ -1228,7 +1228,7 @@ pub fn deemphasis(
             }
         } else if output_mode == OutputMode::Add {
             for (frame, &x) in pcm.chunks_exact_mut(channels).zip(x) {
-                let tmp: f32 = x + m + VERY_SMALL;
+                let tmp: f32 = x + VERY_SMALL + m;
                 m = coef0 * tmp;
                 frame[c] += tmp * (1_f32 / SIG_SCALE);
             }
@@ -1408,6 +1408,30 @@ mod tests {
     }
 
     #[test]
+    fn deemphasis_is_silent_where_a_sample_cancels_the_filter() {
+        for (coef, output_mode) in [
+            ([0.85, 0.0, 0.0, 0.0], OutputMode::Add),
+            ([0.85, 0.1, 0.0, 0.5], OutputMode::Overwrite),
+        ] {
+            let filtered: f32 = coef[0] - coef[1];
+            let mut pcm = [0.0; 2];
+            deemphasis(
+                &[1.0, -filtered],
+                2,
+                0,
+                &mut pcm,
+                1,
+                1,
+                &coef,
+                &mut [0.0; 2],
+                output_mode,
+                &mut [f32::NAN; 2],
+            );
+            assert_eq!(pcm[1], 0.0, "{output_mode:?}, {coef:?}");
+        }
+    }
+
+    #[test]
     fn deemphasis_uses_qext_custom_iir_branch() {
         let x = [1000.0f32, -500.0, 250.0, -125.0];
         let mut pcm = [0.0f32; 4];
@@ -1430,7 +1454,7 @@ mod tests {
         let mut m = 0.0f32;
         let mut expected = [0.0f32; 4];
         for (i, &xi) in x.iter().enumerate() {
-            let tmp = xi + m + VERY_SMALL;
+            let tmp = xi + VERY_SMALL + m;
             m = coef[0] * tmp - coef[1] * xi;
             let scratch = coef[3] * tmp;
             expected[i] = scratch * (1.0 / SIG_SCALE);
