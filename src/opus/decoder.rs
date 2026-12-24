@@ -27,7 +27,7 @@ use crate::{
     celt,
     celt::{
         decoder::OutputMode,
-        float_cast::{float2int, float2int16_slice},
+        float_cast::{float2int16_slice, float2int24},
         math::exp2,
         range_coder::RangeCoder,
     },
@@ -284,8 +284,8 @@ impl Decoder {
     /// Decodes `input` into interleaved 24-bit samples in `i32`, and returns the samples per
     /// channel written.
     ///
-    /// The frame size and the errors are as for [`decode`](Self::decode). Loud samples can exceed
-    /// 24 bits, because this output is not clipped.
+    /// The frame size and the errors are as for [`decode`](Self::decode). Samples are limited to
+    /// twice full scale, -16777216 to 16777216, so loud ones can exceed 24 bits.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
@@ -317,7 +317,7 @@ impl Decoder {
             |out, samples| {
                 let n = samples * channels;
                 for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                    *sample = float2int(32768.0f32 * 256.0f32 * x);
+                    *sample = float2int24(x);
                 }
             },
         )
@@ -403,7 +403,7 @@ impl Decoder {
             |out, samples| {
                 let n = samples * channels;
                 for (sample, &x) in pcm[..n].iter_mut().zip(&out[..n]) {
-                    *sample = float2int(32768.0f32 * 256.0f32 * x);
+                    *sample = float2int24(x);
                 }
             },
         )

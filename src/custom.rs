@@ -10,7 +10,7 @@ use crate::{
     celt,
     celt::{
         decoder::OutputMode,
-        float_cast::{float2int, float2int16},
+        float_cast::{float2int16, float2int24},
         mode::STATIC_MODE_LIST,
     },
     enums::{Bitrate, Channels, Complexity, LsbDepth, PacketLoss, RateControl, SampleRate},
@@ -276,7 +276,7 @@ impl Decoder {
         let out = &self.buf;
         let n = samples * self.celt.channels;
         for (sample, &x) in pcm.iter_mut().zip(out).take(n) {
-            *sample = float2int(32768.0f32 * 256.0f32 * x);
+            *sample = float2int24(x);
         }
         Ok(samples)
     }
