@@ -189,6 +189,8 @@ impl DredDecoder {
     /// rate. The parse decodes no more redundancy than `max_samples` needs, and a packet without
     /// DRED returns an empty span. A `max_samples` above `i32::MAX` returns [`Error::BadArg`].
     ///
+    /// The decoder keeps nothing between packets, so a single one can serve several streams.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::Unimplemented`] if no model is loaded, and [`Error::InvalidPacket`] if

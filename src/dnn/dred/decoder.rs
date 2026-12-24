@@ -251,6 +251,9 @@ impl DredDecoder {
 }
 
 /// The step decoding the features of a DRED parse.
+///
+/// The features take most of the CPU time. A deferred step saves it for the packets without a loss
+/// before them.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Processing {
     /// The parse decodes them.

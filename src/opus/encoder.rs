@@ -390,7 +390,13 @@ impl Encoder {
     /// Encodes a frame of interleaved `i16` samples into `output`, and returns the bytes written.
     ///
     /// The frame size is `pcm.len()` divided by the channel count, and must be a valid Opus frame
-    /// size at the encoder's sample rate.
+    /// size at the encoder's sample rate. [`FrameDuration`](crate::FrameDuration) lists the
+    /// durations. The encoder fits the packet to `output`, and lowers the quality if it is short.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `pcm` holds no valid frame or `output` is empty, and
+    /// [`Error::BufferTooSmall`] for a 100 ms frame with a single byte of `output`.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
@@ -424,8 +430,9 @@ impl Encoder {
 
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
     ///
-    /// The frame size is as for [`encode`](Self::encode). Samples are nominally in `[-1.0, 1.0]`,
-    /// and the decoder clips louder ones.
+    /// The frame size and the errors are as for [`encode`](Self::encode). Samples are nominally in
+    /// `[-1.0, 1.0]`. The encoder keeps louder ones, but a decoder with `i16` output clips them. A
+    /// frame with a NaN is coded as silence.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
@@ -455,7 +462,8 @@ impl Encoder {
     /// Encodes a frame of interleaved 24-bit samples in `i32` into `output`, and returns the bytes
     /// written.
     ///
-    /// The frame size is as for [`encode`](Self::encode).
+    /// The frame size and the errors are as for [`encode`](Self::encode). Samples can exceed 24
+    /// bits slightly, as the output of [`Decoder::decode24`](crate::Decoder::decode24) does.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
@@ -488,6 +496,9 @@ impl Encoder {
     }
 
     /// Clears the state carried between frames and the DRED duration, keeping the other settings.
+    ///
+    /// The next frame starts a new stream, and [`Encoder::set_application`] can change the
+    /// application before it.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn reset(&mut self) {
