@@ -2,7 +2,7 @@
 //!
 //! Upstream C: `celt/bands.c`
 
-use std::{f32::consts::FRAC_1_SQRT_2, hint::select_unpredictable};
+use std::f32::consts::FRAC_1_SQRT_2;
 
 #[cfg(feature = "qext")]
 use crate::celt::math::cos_norm2;
@@ -296,14 +296,16 @@ impl BandCtx<'_, '_> {
                 let fs_0: i32;
                 let ft_0 = ((qn >> 1) + 1) * ((qn >> 1) + 1);
                 if encode {
-                    // The CPU cannot predict a branch on the angle, because the signal decides it.
-                    let is_lower_half = itheta <= qn >> 1;
-                    fs_0 = select_unpredictable(is_lower_half, itheta + 1, qn + 1 - itheta);
-                    let fl = select_unpredictable(
-                        is_lower_half,
-                        (itheta * (itheta + 1)) >> 1,
-                        ft_0 - (((qn + 1 - itheta) * (qn + 2 - itheta)) >> 1),
-                    );
+                    fs_0 = if itheta <= qn >> 1 {
+                        itheta + 1
+                    } else {
+                        qn + 1 - itheta
+                    };
+                    let fl = if itheta <= qn >> 1 {
+                        (itheta * (itheta + 1)) >> 1
+                    } else {
+                        ft_0 - (((qn + 1 - itheta) * (qn + 2 - itheta)) >> 1)
+                    };
                     ec.encode(fl as u32, (fl + fs_0) as u32, ft_0 as u32);
                 } else {
                     let fm = ec.decode(ft_0 as u32) as i32;
