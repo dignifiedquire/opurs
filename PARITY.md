@@ -57,8 +57,11 @@ The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
     custom encoders. **lockstep**
 - [x] Multistream encoder and decoder, mapping families 1 (surround),
   2 (ambisonics) and 255. **lockstep**, **vectors**
+  - [x] Decoder layouts with repeated, missing and silent channels.
+    **lockstep**
 - [x] Projection encoder and decoder (ambisonics with mixing matrices, mapping
   family 3). **lockstep**, **vectors**
+  - [x] Decoding to fewer channels than the streams carry. **lockstep**
 - [x] Packet parsing, padding, repacketizer and extensions. **lockstep**
   (`opurs-tools/tests/packet_c_parity.rs`)
 - [x] Custom API (`custom::Encoder`, `custom::Decoder`) for the static

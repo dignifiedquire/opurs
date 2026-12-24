@@ -378,7 +378,7 @@ impl MultistreamDecoderPair {
     /// Decodes on both sides and compares return values and output samples.
     ///
     /// The C decoder writes up to `frame_size * channels` samples, so every output buffer
-    /// holds that many.
+    /// holds that many. They start at one, so a silent channel left unwritten differs from C.
     fn decode(
         &mut self,
         packet: &[u8],
@@ -397,8 +397,8 @@ impl MultistreamDecoderPair {
         let channels = self.channels;
         match format {
             SampleFormat::I16 => {
-                let mut rust = vec![0i16; len];
-                let mut c = vec![0i16; len];
+                let mut rust = vec![1i16; len];
+                let mut c = vec![1i16; len];
                 let rust_ret = self.rust.decode_i16(input, &mut rust);
                 let c_ret = self.c.decode_i16(packet, &mut c, frame_size, fec);
                 compare_output(rust_ret, c_ret, &rust, &c, channels, |s| {
@@ -406,15 +406,15 @@ impl MultistreamDecoderPair {
                 })
             }
             SampleFormat::I24 => {
-                let mut rust = vec![0i32; len];
-                let mut c = vec![0i32; len];
+                let mut rust = vec![1i32; len];
+                let mut c = vec![1i32; len];
                 let rust_ret = self.rust.decode_i24(input, &mut rust);
                 let c_ret = self.c.decode_i24(packet, &mut c, frame_size, fec);
                 compare_output(rust_ret, c_ret, &rust, &c, channels, i32::cast_unsigned)
             }
             SampleFormat::F32 => {
-                let mut rust = vec![0f32; len];
-                let mut c = vec![0f32; len];
+                let mut rust = vec![1f32; len];
+                let mut c = vec![1f32; len];
                 let rust_ret = self.rust.decode_f32(input, &mut rust);
                 let c_ret = self.c.decode_f32(packet, &mut c, frame_size, fec);
                 compare_output(rust_ret, c_ret, &rust, &c, channels, f32::to_bits)

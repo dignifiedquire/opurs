@@ -149,18 +149,6 @@ impl Layout {
         &self.mapping
     }
 
-    /// Returns a layout of the same streams with channel `i` carrying decoded channel `i`.
-    ///
-    /// Upstream C: src/opus_projection_decoder.c:opus_projection_decoder_init
-    #[must_use]
-    pub(crate) fn decoded_channel_layout(&self) -> Self {
-        Self {
-            nb_streams: self.nb_streams,
-            nb_coupled_streams: self.nb_coupled_streams,
-            mapping: (0..self.nb_streams + self.nb_coupled_streams).collect(),
-        }
-    }
-
     /// Returns whether every entry of the mapping is a decoded channel or 255.
     ///
     /// Upstream C: src/opus_multistream.c:validate_layout

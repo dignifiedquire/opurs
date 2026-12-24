@@ -9,10 +9,10 @@ use libopus_sys::{
 };
 use opurs::{Application, Extensions, PhaseInversion, SampleRate};
 use opurs_tools::parity::{
-    self, CMultistreamEncoder, DecoderOp, EncoderControl, EncoderLayout, EncoderOp,
-    MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, SampleFormat,
+    self, CMultistreamEncoder, ChannelMap, DecoderOp, EncoderControl, EncoderLayout, EncoderOp,
+    MultistreamDecoderPair, MultistreamEncoderPair, PacketPart, Pcm, SampleFormat, StreamLayout,
 };
-use proptest::{prelude::*, test_runner::TestCaseError};
+use proptest::{prelude::*, sample::Index, test_runner::TestCaseError};
 use test_common::{
     CONTROL_PROBES, encoder_controls,
     signal::{Signal, render, signal},
@@ -111,6 +111,55 @@ struct DecoderScenario {
     stream: Stream,
     decoder_rate: i32,
     steps: Vec<DecoderStep>,
+}
+
+/// Output channels of a decoder, for the streams of any encoder.
+#[derive(Clone, Debug)]
+enum OutputLayout {
+    /// The decoded channel for each output channel, or `None` for silence.
+    Table(Vec<Option<Index>>),
+    /// At most one output channel per decoded channel, demixed with `coefficients` in turn.
+    Demixing {
+        channels: Index,
+        coefficients: Vec<i16>,
+    },
+}
+
+impl OutputLayout {
+    /// Returns the layout decoding the streams of `encoded` to these channels.
+    fn stream_layout(&self, encoded: &StreamLayout) -> StreamLayout {
+        let decoded = usize::try_from(encoded.streams + encoded.coupled_streams)
+            .expect("positive channel count");
+        let (channels, mapping) = match self {
+            Self::Table(entries) => {
+                let mapping = entries.iter().map(|entry| {
+                    entry.map_or(255, |index| {
+                        u8::try_from(index.index(decoded)).expect("at most 255 decoded channels")
+                    })
+                });
+                (entries.len(), ChannelMap::Table(mapping.collect()))
+            }
+            Self::Demixing {
+                channels,
+                coefficients,
+            } => {
+                let channels = channels.index(decoded) + 1;
+                let matrix = coefficients
+                    .iter()
+                    .cycle()
+                    .take(channels * decoded)
+                    .flat_map(|coefficient| coefficient.to_le_bytes())
+                    .collect();
+                (channels, ChannelMap::Demixing { matrix, gain: 0 })
+            }
+        };
+        StreamLayout {
+            channels: i32::try_from(channels).expect("few channels"),
+            streams: encoded.streams,
+            coupled_streams: encoded.coupled_streams,
+            mapping,
+        }
+    }
 }
 
 fn explicit_layout() -> impl Strategy<Value = EncoderLayout> {
@@ -324,6 +373,19 @@ fn decoder_scenario() -> impl Strategy<Value = DecoderScenario> {
         })
 }
 
+fn output_layout() -> impl Strategy<Value = OutputLayout> {
+    let entry = prop::option::weighted(0.8, any::<Index>());
+    prop_oneof![
+        prop::collection::vec(entry, 1..=12).prop_map(OutputLayout::Table),
+        (any::<Index>(), prop::collection::vec(any::<i16>(), 1..=16)).prop_map(
+            |(channels, coefficients)| OutputLayout::Demixing {
+                channels,
+                coefficients,
+            }
+        ),
+    ]
+}
+
 fn arch_level() -> impl Strategy<Value = i32> {
     prop::sample::select(parity::arch_levels())
 }
@@ -404,16 +466,26 @@ fn encode(stream: &Stream) -> Option<(CMultistreamEncoder, Vec<TimedPacket>)> {
     Some((encoder, packets))
 }
 
-fn run_decoder(scenario: &DecoderScenario) -> Result<(), TestCaseError> {
+fn run_decoder(scenario: &DecoderScenario, output: &OutputLayout) -> Result<(), TestCaseError> {
     let Some((encoder, packets)) = encode(&scenario.stream) else {
         return Ok(());
     };
     if packets.is_empty() {
         return Ok(());
     }
+    let encoded = encoder.layout();
+    decode(scenario, &packets, encoded)?;
+    decode(scenario, &packets, &output.stream_layout(encoded))
+}
+
+fn decode(
+    scenario: &DecoderScenario,
+    packets: &[TimedPacket],
+    layout: &StreamLayout,
+) -> Result<(), TestCaseError> {
     let sample_rate = SampleRate::try_from(scenario.decoder_rate).expect("valid rate");
-    let Some(mut pair) = MultistreamDecoderPair::new(sample_rate, encoder.layout())
-        .map_err(|d| fail("create", d))?
+    let Some(mut pair) = MultistreamDecoderPair::new(sample_rate, layout)
+        .map_err(|d| fail(&format!("create {layout:?}"), d))?
     else {
         return Ok(());
     };
@@ -453,7 +525,7 @@ fn run_decoder(scenario: &DecoderScenario) -> Result<(), TestCaseError> {
             frame_size,
         };
         pair.apply(&op)
-            .map_err(|d| fail(&format!("decode {index}"), d))?;
+            .map_err(|d| fail(&format!("decode {index} to {layout:?}"), d))?;
     }
     Ok(())
 }
@@ -466,9 +538,13 @@ proptest! {
     }
 
     #[test]
-    fn multistream_decoder_matches_c(scenario in decoder_scenario(), level in arch_level()) {
+    fn multistream_decoder_matches_c(
+        scenario in decoder_scenario(),
+        level in arch_level(),
+        output in output_layout(),
+    ) {
         parity::set_arch_cap(level);
-        run_decoder(&scenario)?;
+        run_decoder(&scenario, &output)?;
     }
 }
 

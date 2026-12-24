@@ -28,7 +28,8 @@ impl Decoder {
     /// Creates a decoder for the channels and streams of `layout`, demixed by `matrix`.
     ///
     /// Channel `i` of `layout` must map to decoded channel `i`, as the layout of
-    /// [`Encoder::layout`](crate::projection::Encoder::layout) does.
+    /// [`Encoder::layout`](crate::projection::Encoder::layout) does. The output leaves out any
+    /// decoded channel missing from `layout`.
     ///
     /// The decoder does not apply the gain of `matrix`. [`Decoder::set_gain`] takes the value of
     /// [`DemixingMatrix::gain`].
@@ -56,9 +57,7 @@ impl Decoder {
 
         let demixing_matrix =
             MappingMatrix::from_bytes_le(channels, input_channels, 0, matrix.as_bytes())?;
-
-        // The matrix reads every decoded channel, and `layout` may map only some of them.
-        let decoder = multistream::Decoder::new(sample_rate, &layout.decoded_channel_layout())?;
+        let decoder = multistream::Decoder::new(sample_rate, layout)?;
 
         Ok(Self {
             channels,
