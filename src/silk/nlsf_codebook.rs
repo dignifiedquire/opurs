@@ -109,7 +109,11 @@ impl NlsfCodebook {
             order,
         );
         let mut temp_indices1 = [0; MAX_SURVIVORS];
-        insertion_sort_increasing(&mut err_q24, &mut temp_indices1, n_survivors);
+        insertion_sort_increasing(
+            &mut err_q24[..self.n_vectors],
+            &mut temp_indices1,
+            n_survivors,
+        );
         let mut rd_q25 = [0i32; MAX_SURVIVORS];
         let mut temp_indices2 = [0i8; MAX_SURVIVORS * MAX_LPC_ORDER];
         for s in 0..n_survivors {
