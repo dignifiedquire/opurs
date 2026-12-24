@@ -515,7 +515,7 @@ const SECOND_CHECK: [usize; 16] = [0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 
 
 /// Checks whether a fraction of the period `t0` fits as well, and returns the gain and the period.
 ///
-/// The frame starts at `maxperiod / 2` in `x`, which has half the rate of the lengths and periods.
+/// `x` has half the rate of the lengths and periods, so the frame starts at `maxperiod / 2`.
 /// `scratch` holds at least [`REMOVE_DOUBLING_SCRATCH_SIZE`] values, and its contents on entry do
 /// not matter.
 ///
