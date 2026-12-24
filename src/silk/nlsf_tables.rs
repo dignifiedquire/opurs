@@ -221,7 +221,7 @@ pub(crate) const NLSF_CB_NB_MB: NlsfCodebook = NlsfCodebook {
     delta_min_q15: &NLSF_DELTA_MIN_NB_MB_Q15,
 };
 
-/// `2 * cos(PI * i / 128)` at index `i`, rounded to even numbers.
+/// `2 * cos(PI * i / 128)` at index `i`, approximated by even numbers.
 pub(crate) const LSF_COS_TAB_FIX_Q12: [i16; 129] = [
     8192, 8190, 8182, 8170, 8152, 8130, 8104, 8072, 8034, 7994, 7946, 7896, 7840, 7778, 7714, 7644,
     7568, 7490, 7406, 7318, 7226, 7128, 7026, 6922, 6812, 6698, 6580, 6458, 6332, 6204, 6070, 5934,

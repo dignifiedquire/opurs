@@ -118,9 +118,9 @@ impl CommonEncoderState {
     }
 }
 
-/// Converts the coefficients `p` of `cos(n * f)` to those of the powers of `2 * cos(f)`.
+/// Converts `p` from coefficients of `2 * cos(n * f)` to those of the powers of `2 * cos(f)`.
 ///
-/// `dd` is half the filter order.
+/// `p[0]` is the constant term in both forms. `dd` is half the filter order.
 ///
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_trans_poly
 #[inline]
