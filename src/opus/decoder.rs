@@ -550,9 +550,10 @@ impl Decoder {
 
     /// Sets the complexity.
     ///
-    /// With the DNN features, 5 enables deep PLC for better concealment, 6 adds the speech
-    /// enhancement LACE, and 7 replaces LACE with the stronger NoLACE. Each step costs more CPU
-    /// time. Without these features, the setting has no effect.
+    /// With the DNN features, 4 allows the bandwidth extension of `Decoder::set_osce_bwe`, 5
+    /// enables deep PLC for better concealment, 6 adds the speech enhancement LACE, and 7 replaces
+    /// LACE with the stronger NoLACE. All of them cost CPU time. Without these features, the
+    /// setting has no effect.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_complexity(&mut self, complexity: Complexity) {
