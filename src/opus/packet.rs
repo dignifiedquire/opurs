@@ -50,36 +50,6 @@ fn parse_size(data: &[u8], len: i32, size: &mut i16) -> i32 {
     }
 }
 
-/// Gets the number of samples per frame from an Opus packet.
-///
-/// - `data`: The first byte of an opus packet.
-/// - `fs`: Sampling rate in Hz.
-///   This must be a multiple of 400, or inaccurate results will be returned.
-///
-/// Returns the number of samples per frame.
-///
-/// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
-#[must_use]
-pub(crate) fn opus_packet_get_samples_per_frame(data: u8, fs: i32) -> i32 {
-    if data & 0x80 != 0 {
-        let audiosize = i32::from(data) >> 3 & 0x3;
-        (fs << audiosize) / 400
-    } else if i32::from(data) & 0x60 == 0x60 {
-        if i32::from(data) & 0x8 != 0 {
-            fs / 50
-        } else {
-            fs / 100
-        }
-    } else {
-        let audiosize = i32::from(data) >> 3 & 0x3;
-        if audiosize == 3 {
-            fs * 60 / 1000
-        } else {
-            (fs << audiosize) / 100
-        }
-    }
-}
-
 /// Parses internal opus packets according to
 /// <https://www.rfc-editor.org/rfc/rfc6716#section-3>
 ///
@@ -123,7 +93,7 @@ pub fn parse_frames(
     // the number of padding bytes
     let mut pad: i32 = 0;
 
-    let framesize = opus_packet_get_samples_per_frame(data[0], 48000);
+    let framesize = Toc(data[0]).samples_per_frame(48000);
 
     // the table of content byte
     let toc = data[0];
@@ -375,7 +345,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
-        opus_packet_get_bandwidth(self.toc)
+        Toc(self.toc).bandwidth()
     }
 
     /// Returns the channel count of the packet.
@@ -383,7 +353,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
     #[must_use]
     pub fn channels(&self) -> Channels {
-        opus_packet_get_nb_channels(self.toc)
+        Toc(self.toc).channels()
     }
 
     /// Returns the codec mode of the packet.
@@ -391,7 +361,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
     #[must_use]
     pub fn mode(&self) -> Mode {
-        opus_packet_get_mode(self.toc)
+        Toc(self.toc).mode()
     }
 
     /// Returns the frames of the packet, in order.
@@ -404,8 +374,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
     pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
-        usize::try_from(opus_packet_get_samples_per_frame(self.toc, i32::from(rate)))
-            .unwrap_or_default()
+        usize::try_from(Toc(self.toc).samples_per_frame(i32::from(rate))).unwrap_or_default()
     }
 
     /// Returns the samples per channel in the packet at `rate`.
@@ -434,65 +403,12 @@ impl<'a> Packet<'a> {
             return false;
         };
         // The LBRR flags follow one VAD flag per 20 ms SILK frame.
-        let silk_frames = (opus_packet_get_samples_per_frame(self.toc, 48_000) / 960).max(1);
+        let silk_frames = (Toc(self.toc).samples_per_frame(48_000) / 960).max(1);
         let mut lbrr = first >> (7 - silk_frames) & 0x1;
         if self.channels() == Channels::Stereo {
             lbrr |= first >> (6 - 2 * silk_frames) & 0x1;
         }
         lbrr != 0
-    }
-}
-
-/// Returns the audio bandwidth the TOC byte `toc` signals.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
-#[must_use]
-pub(crate) fn opus_packet_get_bandwidth(toc: u8) -> Bandwidth {
-    if toc & 0x80 != 0 {
-        match toc >> 5 & 0x3 {
-            0 => Bandwidth::Narrowband,
-            1 => Bandwidth::Wideband,
-            2 => Bandwidth::Superwideband,
-            _ => Bandwidth::Fullband,
-        }
-    } else if toc & 0x60 == 0x60 {
-        if toc & 0x10 != 0 {
-            Bandwidth::Fullband
-        } else {
-            Bandwidth::Superwideband
-        }
-    } else {
-        match toc >> 5 & 0x3 {
-            0 => Bandwidth::Narrowband,
-            1 => Bandwidth::Mediumband,
-            _ => Bandwidth::Wideband,
-        }
-    }
-}
-
-/// Returns the channel count the TOC byte `toc` signals.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
-#[must_use]
-pub(crate) fn opus_packet_get_nb_channels(toc: u8) -> Channels {
-    if toc & 0x4 != 0 {
-        Channels::Stereo
-    } else {
-        Channels::Mono
-    }
-}
-
-/// Returns the codec mode the TOC byte `toc` signals.
-///
-/// Upstream C: src/opus_decoder.c:opus_packet_get_mode
-#[must_use]
-pub(crate) fn opus_packet_get_mode(toc: u8) -> Mode {
-    if toc & 0x80 != 0 {
-        Mode::CeltOnly
-    } else if toc & 0x60 == 0x60 {
-        Mode::Hybrid
-    } else {
-        Mode::SilkOnly
     }
 }
 
@@ -527,7 +443,7 @@ pub(crate) fn count_samples(packet: &[u8], fs: i32) -> i32 {
     if count < 0 {
         return count;
     }
-    let samples = count * opus_packet_get_samples_per_frame(packet[0], fs);
+    let samples = count * Toc(packet[0]).samples_per_frame(fs);
     if samples * 25 > fs * 3 {
         Error::InvalidPacket as i32
     } else {
@@ -535,36 +451,126 @@ pub(crate) fn count_samples(packet: &[u8], fs: i32) -> i32 {
     }
 }
 
-/// Upstream C: src/opus_encoder.c:gen_toc
-#[must_use]
-pub(crate) fn gen_toc(
-    mode: Mode,
-    mut framerate: i32,
-    bandwidth: Bandwidth,
-    channels: Channels,
-) -> u8 {
-    let mut period: i32 = 0;
-    let mut toc: u8;
-    while framerate < 400 {
-        framerate <<= 1;
-        period += 1;
-    }
-    if mode == Mode::SilkOnly {
-        toc = ((bandwidth as i32 - Bandwidth::Narrowband as i32) << 5) as u8;
-        toc = (i32::from(toc) | (period - 2) << 3) as u8;
-    } else if mode == Mode::CeltOnly {
-        let mut tmp: i32 = bandwidth as i32 - Bandwidth::Mediumband as i32;
-        if tmp < 0 {
-            tmp = 0;
+/// The first byte of a packet, which holds its mode, bandwidth, frame duration and channels.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct Toc(pub(crate) u8);
+
+impl Toc {
+    /// Upstream C: src/opus_encoder.c:gen_toc
+    #[must_use]
+    pub(crate) fn new(
+        mode: Mode,
+        mut framerate: i32,
+        bandwidth: Bandwidth,
+        channels: Channels,
+    ) -> Self {
+        let mut period: i32 = 0;
+        let mut toc: u8;
+        while framerate < 400 {
+            framerate <<= 1;
+            period += 1;
         }
-        toc = 0x80;
-        toc = (i32::from(toc) | tmp << 5) as u8;
-        toc = (i32::from(toc) | period << 3) as u8;
-    } else {
-        toc = 0x60;
-        toc = (i32::from(toc) | (bandwidth as i32 - Bandwidth::Superwideband as i32) << 4) as u8;
-        toc = (i32::from(toc) | (period - 2) << 3) as u8;
+        if mode == Mode::SilkOnly {
+            toc = ((bandwidth as i32 - Bandwidth::Narrowband as i32) << 5) as u8;
+            toc = (i32::from(toc) | (period - 2) << 3) as u8;
+        } else if mode == Mode::CeltOnly {
+            let mut tmp: i32 = bandwidth as i32 - Bandwidth::Mediumband as i32;
+            if tmp < 0 {
+                tmp = 0;
+            }
+            toc = 0x80;
+            toc = (i32::from(toc) | tmp << 5) as u8;
+            toc = (i32::from(toc) | period << 3) as u8;
+        } else {
+            toc = 0x60;
+            toc =
+                (i32::from(toc) | (bandwidth as i32 - Bandwidth::Superwideband as i32) << 4) as u8;
+            toc = (i32::from(toc) | (period - 2) << 3) as u8;
+        }
+        toc = (i32::from(toc) | i32::from(channels == Channels::Stereo) << 2) as u8;
+        Self(toc)
     }
-    toc = (i32::from(toc) | i32::from(channels == Channels::Stereo) << 2) as u8;
-    toc
+
+    /// Gets the number of samples per frame from an Opus packet.
+    ///
+    /// - `data`: The first byte of an opus packet.
+    /// - `fs`: Sampling rate in Hz.
+    ///   This must be a multiple of 400, or inaccurate results will be returned.
+    ///
+    /// Returns the number of samples per frame.
+    ///
+    /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
+    #[must_use]
+    pub(crate) fn samples_per_frame(self, fs: i32) -> i32 {
+        if self.0 & 0x80 != 0 {
+            let audiosize = i32::from(self.0) >> 3 & 0x3;
+            (fs << audiosize) / 400
+        } else if i32::from(self.0) & 0x60 == 0x60 {
+            if i32::from(self.0) & 0x8 != 0 {
+                fs / 50
+            } else {
+                fs / 100
+            }
+        } else {
+            let audiosize = i32::from(self.0) >> 3 & 0x3;
+            if audiosize == 3 {
+                fs * 60 / 1000
+            } else {
+                (fs << audiosize) / 100
+            }
+        }
+    }
+
+    /// Returns the audio bandwidth the TOC byte `toc` signals.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
+    #[must_use]
+    pub(crate) fn bandwidth(self) -> Bandwidth {
+        if self.0 & 0x80 != 0 {
+            match self.0 >> 5 & 0x3 {
+                0 => Bandwidth::Narrowband,
+                1 => Bandwidth::Wideband,
+                2 => Bandwidth::Superwideband,
+                _ => Bandwidth::Fullband,
+            }
+        } else if self.0 & 0x60 == 0x60 {
+            if self.0 & 0x10 != 0 {
+                Bandwidth::Fullband
+            } else {
+                Bandwidth::Superwideband
+            }
+        } else {
+            match self.0 >> 5 & 0x3 {
+                0 => Bandwidth::Narrowband,
+                1 => Bandwidth::Mediumband,
+                _ => Bandwidth::Wideband,
+            }
+        }
+    }
+
+    /// Returns the channel count the TOC byte `toc` signals.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
+    #[must_use]
+    pub(crate) fn channels(self) -> Channels {
+        if self.0 & 0x4 != 0 {
+            Channels::Stereo
+        } else {
+            Channels::Mono
+        }
+    }
+
+    /// Returns the codec mode the TOC byte `toc` signals.
+    ///
+    /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
+    #[must_use]
+    pub(crate) fn mode(self) -> Mode {
+        if self.0 & 0x80 != 0 {
+            Mode::CeltOnly
+        } else if self.0 & 0x60 == 0x60 {
+            Mode::Hybrid
+        } else {
+            Mode::SilkOnly
+        }
+    }
 }

@@ -26,8 +26,6 @@ use crate::dnn::weights::WeightArray;
 use crate::dnn::weights::parse_weights;
 #[cfg(feature = "osce")]
 use crate::enums::OsceBwe;
-#[cfg(feature = "dred")]
-use crate::opus::dred::stage_dred_features_for_decode;
 #[cfg(feature = "qext")]
 use crate::opus::extensions::ExtensionRef;
 use crate::{
@@ -42,10 +40,7 @@ use crate::{
     error::Error,
     opus::{
         fades::smooth_fade,
-        packet::{
-            MAX_FRAMES, count_samples, opus_packet_get_bandwidth, opus_packet_get_mode,
-            opus_packet_get_nb_channels, opus_packet_get_samples_per_frame, parse_frames,
-        },
+        packet::{MAX_FRAMES, Toc, count_samples, parse_frames},
         soft_clip::soft_clip,
     },
     silk,
@@ -678,569 +673,564 @@ impl Decoder {
         self.softclip_mem = [0.0; 2];
         self.range_final = 0;
     }
-}
 
-/// Internal decoder invariant checks used in debug builds.
-///
-/// Upstream C: src/opus_decoder.c:validate_opus_decoder
-fn validate_opus_decoder(st: &Decoder) {
-    debug_assert!(st.dec_control.api_sample_rate == i32::from(st.fs));
-    debug_assert!(
-        st.dec_control.internal_sample_rate == 0
-            || st.dec_control.internal_sample_rate == 16000
-            || st.dec_control.internal_sample_rate == 12000
-            || st.dec_control.internal_sample_rate == 8000
-    );
-    debug_assert!(st.dec_control.n_channels_api == st.channels as usize);
-    debug_assert!(
-        st.dec_control.n_channels_internal == 0
-            || st.dec_control.n_channels_internal == 1
-            || st.dec_control.n_channels_internal == 2
-    );
-    debug_assert!(
-        st.dec_control.payload_size_ms == 0
-            || st.dec_control.payload_size_ms == 10
-            || st.dec_control.payload_size_ms == 20
-            || st.dec_control.payload_size_ms == 40
-            || st.dec_control.payload_size_ms == 60
-    );
-}
-
-/// Upstream C: src/opus_decoder.c:opus_decode_frame
-fn opus_decode_frame(
-    st: &mut Decoder,
-    data: Option<&[u8]>,
-    pcm: &mut [f32],
-    mut frame_size: i32,
-    part: PacketPart,
-    #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
-) -> Result<i32, Error> {
-    let mut i: i32;
-    let mut silk_ret: i32;
-    let mut celt_ret: i32 = 0;
-    // The longest frames are 96 kHz stereo with QEXT, and 48 kHz stereo without it.
-    #[cfg(feature = "qext")]
-    const MAX_F2_5_CH: usize = 480;
-    #[cfg(not(feature = "qext"))]
-    const MAX_F2_5_CH: usize = 240;
-    const MAX_F5_CH: usize = 2 * MAX_F2_5_CH;
-    const MAX_F10_CH: usize = 4 * MAX_F2_5_CH;
-    // data_copy must be declared before dec so it outlives the borrow.
-    // `RangeCoder::new_decoder` takes a `&mut [u8]` and only reads from it.
-    // Use stack buffer to avoid heap allocation. Max 1275 bytes per standard packet,
-    // up to QEXT_PACKET_SIZE_CAP (3825) with QEXT.
-    #[cfg(feature = "qext")]
-    const MAX_DATA_COPY: usize = 3825; // QEXT_PACKET_SIZE_CAP
-    #[cfg(not(feature = "qext"))]
-    const MAX_DATA_COPY: usize = 1275;
-    let mut data_copy = [0u8; MAX_DATA_COPY];
-    let data_copy_len = match data {
-        Some(d) if d.len() > MAX_DATA_COPY => return Err(Error::InvalidPacket),
-        Some(d) => {
-            data_copy[..d.len()].copy_from_slice(d);
-            d.len()
-        }
-        None => 0,
-    };
-    let mut dec: RangeCoder<'_> = RangeCoder {
-        buf: &mut [],
-        storage: 0,
-        end_offs: 0,
-        end_window: 0,
-        nend_bits: 0,
-        nbits_total: 0,
-        offs: 0,
-        rng: 0,
-        val: 0,
-        ext: 0,
-        rem: 0,
-        error: 0,
-    };
-    let mut silk_frame_size: i32 = 0;
-
-    let mut audiosize: i32;
-    let mode: Option<Mode>;
-    let bandwidth: Option<Bandwidth>;
-    let mut transition: i32 = 0;
-    let mut start_band: i32;
-    let mut redundancy: i32 = 0;
-    let mut redundancy_bytes: i32 = 0;
-    let mut celt_to_silk: i32 = 0;
-    let mut c: i32;
-
-    let mut redundant_rng: u32 = 0;
-
-    let mut len = data.map_or(0i32, |d| d.len() as i32);
-    let data = if len <= 1 { None } else { data };
-    let channels = i32::from(st.channels);
-    let fs = i32::from(st.fs);
-    let f20: i32 = fs / 50;
-    let f10: i32 = f20 >> 1;
-    let f5: i32 = f10 >> 1;
-    let f2_5: i32 = f5 >> 1;
-    if frame_size < f2_5 {
-        return Err(Error::BufferTooSmall);
+    /// Internal decoder invariant checks used in debug builds.
+    ///
+    /// Upstream C: src/opus_decoder.c:validate_opus_decoder
+    fn validate(&self) {
+        debug_assert!(self.dec_control.api_sample_rate == i32::from(self.fs));
+        debug_assert!(
+            self.dec_control.internal_sample_rate == 0
+                || self.dec_control.internal_sample_rate == 16000
+                || self.dec_control.internal_sample_rate == 12000
+                || self.dec_control.internal_sample_rate == 8000
+        );
+        debug_assert!(self.dec_control.n_channels_api == self.channels as usize);
+        debug_assert!(
+            self.dec_control.n_channels_internal == 0
+                || self.dec_control.n_channels_internal == 1
+                || self.dec_control.n_channels_internal == 2
+        );
+        debug_assert!(
+            self.dec_control.payload_size_ms == 0
+                || self.dec_control.payload_size_ms == 10
+                || self.dec_control.payload_size_ms == 20
+                || self.dec_control.payload_size_ms == 40
+                || self.dec_control.payload_size_ms == 60
+        );
     }
-    frame_size = if frame_size < fs / 25 * 3 {
-        frame_size
-    } else {
-        fs / 25 * 3
-    };
-    if data.is_none() {
-        frame_size = if frame_size < st.frame_size {
+
+    /// Upstream C: src/opus_decoder.c:opus_decode_frame
+    fn decode_frame(
+        &mut self,
+        data: Option<&[u8]>,
+        pcm: &mut [f32],
+        mut frame_size: i32,
+        part: PacketPart,
+        #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
+    ) -> Result<i32, Error> {
+        let mut i: i32;
+        let mut silk_ret: i32;
+        let mut celt_ret: i32 = 0;
+        // The longest frames are 96 kHz stereo with QEXT, and 48 kHz stereo without it.
+        #[cfg(feature = "qext")]
+        const MAX_F2_5_CH: usize = 480;
+        #[cfg(not(feature = "qext"))]
+        const MAX_F2_5_CH: usize = 240;
+        const MAX_F5_CH: usize = 2 * MAX_F2_5_CH;
+        const MAX_F10_CH: usize = 4 * MAX_F2_5_CH;
+        // data_copy must be declared before dec so it outlives the borrow.
+        // `RangeCoder::new_decoder` takes a `&mut [u8]` and only reads from it.
+        // Use stack buffer to avoid heap allocation. Max 1275 bytes per standard packet,
+        // up to QEXT_PACKET_SIZE_CAP (3825) with QEXT.
+        #[cfg(feature = "qext")]
+        const MAX_DATA_COPY: usize = 3825; // QEXT_PACKET_SIZE_CAP
+        #[cfg(not(feature = "qext"))]
+        const MAX_DATA_COPY: usize = 1275;
+        let mut data_copy = [0u8; MAX_DATA_COPY];
+        let data_copy_len = match data {
+            Some(d) if d.len() > MAX_DATA_COPY => return Err(Error::InvalidPacket),
+            Some(d) => {
+                data_copy[..d.len()].copy_from_slice(d);
+                d.len()
+            }
+            None => 0,
+        };
+        let mut dec: RangeCoder<'_> = RangeCoder {
+            buf: &mut [],
+            storage: 0,
+            end_offs: 0,
+            end_window: 0,
+            nend_bits: 0,
+            nbits_total: 0,
+            offs: 0,
+            rng: 0,
+            val: 0,
+            ext: 0,
+            rem: 0,
+            error: 0,
+        };
+        let mut silk_frame_size: i32 = 0;
+
+        let mut audiosize: i32;
+        let mode: Option<Mode>;
+        let bandwidth: Option<Bandwidth>;
+        let mut transition: i32 = 0;
+        let mut start_band: i32;
+        let mut redundancy: i32 = 0;
+        let mut redundancy_bytes: i32 = 0;
+        let mut celt_to_silk: i32 = 0;
+        let mut c: i32;
+
+        let mut redundant_rng: u32 = 0;
+
+        let mut len = data.map_or(0i32, |d| d.len() as i32);
+        let data = if len <= 1 { None } else { data };
+        let channels = i32::from(self.channels);
+        let fs = i32::from(self.fs);
+        let f20: i32 = fs / 50;
+        let f10: i32 = f20 >> 1;
+        let f5: i32 = f10 >> 1;
+        let f2_5: i32 = f5 >> 1;
+        if frame_size < f2_5 {
+            return Err(Error::BufferTooSmall);
+        }
+        frame_size = if frame_size < fs / 25 * 3 {
             frame_size
         } else {
-            st.frame_size
+            fs / 25 * 3
         };
-    }
-    if data.is_some() {
-        audiosize = st.frame_size;
-        mode = st.mode;
-        bandwidth = st.bandwidth;
-        dec = RangeCoder::new_decoder(&mut data_copy[..data_copy_len]);
-    } else {
-        audiosize = frame_size;
-        mode = if st.prev_redundancy {
-            Some(Mode::CeltOnly)
-        } else {
-            st.prev_mode
-        };
-        bandwidth = None;
-        if mode.is_none() {
-            for sample in pcm[..(audiosize * channels) as usize].iter_mut() {
-                *sample = 0 as f32;
-            }
-            return Ok(audiosize);
+        if data.is_none() {
+            frame_size = if frame_size < self.frame_size {
+                frame_size
+            } else {
+                self.frame_size
+            };
         }
-        if audiosize > f20 {
-            let mut pcm_off: usize = 0;
+        if data.is_some() {
+            audiosize = self.frame_size;
+            mode = self.mode;
+            bandwidth = self.bandwidth;
+            dec = RangeCoder::new_decoder(&mut data_copy[..data_copy_len]);
+        } else {
+            audiosize = frame_size;
+            mode = if self.prev_redundancy {
+                Some(Mode::CeltOnly)
+            } else {
+                self.prev_mode
+            };
+            bandwidth = None;
+            if mode.is_none() {
+                for sample in pcm[..(audiosize * channels) as usize].iter_mut() {
+                    *sample = 0 as f32;
+                }
+                return Ok(audiosize);
+            }
+            if audiosize > f20 {
+                let mut pcm_off: usize = 0;
+                loop {
+                    let ret: i32 = self.decode_frame(
+                        None,
+                        &mut pcm[pcm_off..],
+                        if audiosize < f20 { audiosize } else { f20 },
+                        PacketPart::Audio,
+                        #[cfg(feature = "qext")]
+                        None,
+                    )?;
+                    pcm_off += (ret * channels) as usize;
+                    audiosize -= ret;
+                    if audiosize <= 0 {
+                        break;
+                    }
+                }
+                return Ok(frame_size);
+            } else if audiosize < f20 {
+                if audiosize > f10 {
+                    audiosize = f10;
+                } else if mode != Some(Mode::SilkOnly) && audiosize > f5 && audiosize < f10 {
+                    audiosize = f5;
+                }
+            }
+        }
+        let celt_accum: i32 = i32::from(mode != Some(Mode::CeltOnly));
+        if data.is_some()
+            && self.prev_mode.is_some()
+            && (mode == Some(Mode::CeltOnly)
+                && self.prev_mode != Some(Mode::CeltOnly)
+                && !self.prev_redundancy
+                || mode != Some(Mode::CeltOnly) && self.prev_mode == Some(Mode::CeltOnly))
+        {
+            transition = 1;
+        }
+        let mut pcm_transition = None;
+        if transition != 0 && mode == Some(Mode::CeltOnly) {
+            // Upstream ignores the result of the transition frame.
+            let _ = self.decode_frame(
+                None,
+                pcm_transition.insert([0.0f32; MAX_F5_CH]),
+                if f5 < audiosize { f5 } else { audiosize },
+                PacketPart::Audio,
+                #[cfg(feature = "qext")]
+                None,
+            );
+        }
+        if audiosize > frame_size {
+            return Err(Error::BadArg);
+        } else {
+            frame_size = audiosize;
+        }
+        // In hybrid/SILK mode, SILK decodes directly into pcm (float).
+        // If frame_size < f10, we need a temp buffer since SILK needs at least f10.
+        let pcm_too_small = frame_size < f10;
+        if mode != Some(Mode::CeltOnly) {
+            let mut pcm_silk = if pcm_too_small {
+                Some([0.0f32; MAX_F10_CH])
+            } else {
+                None
+            };
+            let mut decoded_samples: i32;
+            let mut pcm_ptr_off: usize = 0;
+            if self.prev_mode == Some(Mode::CeltOnly) {
+                self.silk_dec.reset();
+            }
+            self.dec_control.payload_size_ms = if 10 > 1000 * audiosize / fs {
+                10
+            } else {
+                1000 * audiosize / fs
+            };
+            if data.is_some() {
+                self.dec_control.n_channels_internal = i32::from(self.stream_channels);
+                if mode == Some(Mode::SilkOnly) {
+                    self.dec_control.internal_sample_rate = match bandwidth {
+                        Some(Bandwidth::Narrowband) => 8000,
+                        Some(Bandwidth::Mediumband) => 12000,
+                        Some(Bandwidth::Wideband) => 16000,
+                        _ => {
+                            debug_assert!(false, "libopus: assert(0) called");
+                            16000
+                        }
+                    };
+                } else {
+                    self.dec_control.internal_sample_rate = 16000;
+                }
+            }
+            // Set DNN control parameters based on complexity
+            self.dec_control.enable_deep_plc = self.complexity.get() >= 5;
+            #[cfg(feature = "osce")]
+            {
+                self.dec_control.osce_method = 0; // OSCE_METHOD_NONE
+                if self.complexity.get() >= 6 {
+                    self.dec_control.osce_method = 1; // OSCE_METHOD_LACE
+                }
+                if self.complexity.get() >= 7 {
+                    self.dec_control.osce_method = 2; // OSCE_METHOD_NOLACE
+                }
+
+                // BWE mode selection
+                if self.complexity.get() >= 4
+                    && self.dec_control.enable_osce_bwe
+                    && fs == 48000
+                    && self.dec_control.internal_sample_rate == 16000
+                    && (mode == Some(Mode::SilkOnly) || data.is_none())
+                {
+                    // Request WB -> FB signal extension
+                    self.dec_control.osce_extended_mode = OSCE_MODE_SILK_BBWE;
+                } else {
+                    // At this point, mode can only be Mode::SilkOnly or Mode::Hybrid
+                    self.dec_control.osce_extended_mode = if mode == Some(Mode::SilkOnly) {
+                        OSCE_MODE_SILK_ONLY
+                    } else {
+                        OSCE_MODE_HYBRID
+                    };
+                }
+                if self.prev_mode == Some(Mode::CeltOnly) {
+                    // Update extended mode for CELT->SILK transition
+                    self.dec_control.prev_osce_extended_mode = OSCE_MODE_CELT_ONLY;
+                }
+            }
+
+            let lost_flag: i32 = if data.is_none() {
+                1
+            } else {
+                2 * i32::from(part == PacketPart::Fec)
+            };
+            decoded_samples = 0;
             loop {
-                let ret: i32 = opus_decode_frame(
-                    st,
-                    None,
-                    &mut pcm[pcm_off..],
-                    if audiosize < f20 { audiosize } else { f20 },
-                    PacketPart::Audio,
-                    #[cfg(feature = "qext")]
-                    None,
-                )?;
-                pcm_off += (ret * channels) as usize;
-                audiosize -= ret;
-                if audiosize <= 0 {
+                let first_frame: i32 = i32::from(decoded_samples == 0);
+                // SILK decodes into pcm directly, or pcm_silk if frame is too small
+                let silk_out: &mut [f32] = match &mut pcm_silk {
+                    Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
+                    None => &mut pcm[pcm_ptr_off..],
+                };
+                silk_ret = self.silk_dec.decode(
+                    &mut self.dec_control,
+                    lost_flag,
+                    first_frame,
+                    &mut dec,
+                    silk_out,
+                    &mut silk_frame_size,
+                    #[cfg(feature = "deep-plc")]
+                    Some(&mut self.lpcnet),
+                    self.celt_dec.arch,
+                );
+                if silk_ret != 0 {
+                    if lost_flag != 0 {
+                        // Earlier sub-frames already filled the start of the frame.
+                        silk_frame_size = frame_size - decoded_samples;
+                        let silk_out: &mut [f32] = match &mut pcm_silk {
+                            Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
+                            None => &mut pcm[pcm_ptr_off..],
+                        };
+                        for s in silk_out[..(silk_frame_size * channels) as usize].iter_mut() {
+                            *s = 0.;
+                        }
+                    } else {
+                        return Err(Error::InternalError);
+                    }
+                }
+                pcm_ptr_off += (silk_frame_size * channels) as usize;
+                decoded_samples += silk_frame_size;
+                if decoded_samples >= frame_size {
                     break;
                 }
             }
-            return Ok(frame_size);
-        } else if audiosize < f20 {
-            if audiosize > f10 {
-                audiosize = f10;
-            } else if mode != Some(Mode::SilkOnly) && audiosize > f5 && audiosize < f10 {
-                audiosize = f5;
+            if let Some(pcm_silk) = &pcm_silk {
+                pcm[..(frame_size * channels) as usize]
+                    .copy_from_slice(&pcm_silk[..(frame_size * channels) as usize]);
             }
         }
-    }
-    let celt_accum: i32 = i32::from(mode != Some(Mode::CeltOnly));
-    if data.is_some()
-        && st.prev_mode.is_some()
-        && (mode == Some(Mode::CeltOnly)
-            && st.prev_mode != Some(Mode::CeltOnly)
-            && !st.prev_redundancy
-            || mode != Some(Mode::CeltOnly) && st.prev_mode == Some(Mode::CeltOnly))
-    {
-        transition = 1;
-    }
-    let mut pcm_transition = None;
-    if transition != 0 && mode == Some(Mode::CeltOnly) {
-        // Upstream ignores the result of the transition frame.
-        let _ = opus_decode_frame(
-            st,
-            None,
-            pcm_transition.insert([0.0f32; MAX_F5_CH]),
-            if f5 < audiosize { f5 } else { audiosize },
-            PacketPart::Audio,
-            #[cfg(feature = "qext")]
-            None,
-        );
-    }
-    if audiosize > frame_size {
-        return Err(Error::BadArg);
-    } else {
-        frame_size = audiosize;
-    }
-    // In hybrid/SILK mode, SILK decodes directly into pcm (float).
-    // If frame_size < f10, we need a temp buffer since SILK needs at least f10.
-    let pcm_too_small = frame_size < f10;
-    if mode != Some(Mode::CeltOnly) {
-        let mut pcm_silk = if pcm_too_small {
-            Some([0.0f32; MAX_F10_CH])
+        start_band = 0;
+        if part == PacketPart::Audio
+            && mode != Some(Mode::CeltOnly)
+            && data.is_some()
+            && dec.tell() + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
+        {
+            if mode == Some(Mode::Hybrid) {
+                redundancy = dec.decode_bit_logp(12);
+            } else {
+                redundancy = 1;
+            }
+            if redundancy != 0 {
+                celt_to_silk = dec.decode_bit_logp(1);
+                redundancy_bytes = if mode == Some(Mode::Hybrid) {
+                    dec.decode_uint(256) as i32 + 2
+                } else {
+                    len - ((dec.tell() + 7) >> 3)
+                };
+                len -= redundancy_bytes;
+                if (len * 8) < dec.tell() {
+                    len = 0;
+                    redundancy_bytes = 0;
+                    redundancy = 0;
+                }
+                dec.storage = dec.storage.wrapping_sub(redundancy_bytes as u32);
+            }
+        }
+        if mode != Some(Mode::CeltOnly) {
+            start_band = 17;
+        }
+        if redundancy != 0 {
+            transition = 0;
+        }
+        if transition != 0 && mode != Some(Mode::CeltOnly) {
+            // Upstream ignores the result of the transition frame.
+            let _ = self.decode_frame(
+                None,
+                pcm_transition.insert([0.0f32; MAX_F5_CH]),
+                if f5 < audiosize { f5 } else { audiosize },
+                PacketPart::Audio,
+                #[cfg(feature = "qext")]
+                None,
+            );
+        }
+
+        let celt_dec = &mut self.celt_dec;
+
+        if let Some(bandwidth) = bandwidth {
+            celt_dec.end = match bandwidth {
+                Bandwidth::Narrowband => 13,
+                Bandwidth::Mediumband | Bandwidth::Wideband => 17,
+                Bandwidth::Superwideband => 19,
+                Bandwidth::Fullband => 21,
+            };
+        }
+        celt_dec.stream_channels = self.stream_channels as usize;
+        let mut redundant_audio = if redundancy != 0 {
+            Some([0.0f32; MAX_F5_CH])
         } else {
             None
         };
-        let mut decoded_samples: i32;
-        let mut pcm_ptr_off: usize = 0;
-        if st.prev_mode == Some(Mode::CeltOnly) {
-            st.silk_dec.reset();
-        }
-        st.dec_control.payload_size_ms = if 10 > 1000 * audiosize / fs {
-            10
-        } else {
-            1000 * audiosize / fs
-        };
-        if data.is_some() {
-            st.dec_control.n_channels_internal = i32::from(st.stream_channels);
-            if mode == Some(Mode::SilkOnly) {
-                st.dec_control.internal_sample_rate = match bandwidth {
-                    Some(Bandwidth::Narrowband) => 8000,
-                    Some(Bandwidth::Mediumband) => 12000,
-                    Some(Bandwidth::Wideband) => 16000,
-                    _ => {
-                        debug_assert!(false, "libopus: assert(0) called");
-                        16000
-                    }
-                };
-            } else {
-                st.dec_control.internal_sample_rate = 16000;
-            }
-        }
-        // Set DNN control parameters based on complexity
-        st.dec_control.enable_deep_plc = st.complexity.get() >= 5;
-        #[cfg(feature = "osce")]
-        {
-            st.dec_control.osce_method = 0; // OSCE_METHOD_NONE
-            if st.complexity.get() >= 6 {
-                st.dec_control.osce_method = 1; // OSCE_METHOD_LACE
-            }
-            if st.complexity.get() >= 7 {
-                st.dec_control.osce_method = 2; // OSCE_METHOD_NOLACE
-            }
-
-            // BWE mode selection
-            if st.complexity.get() >= 4
-                && st.dec_control.enable_osce_bwe
-                && fs == 48000
-                && st.dec_control.internal_sample_rate == 16000
-                && (mode == Some(Mode::SilkOnly) || data.is_none())
-            {
-                // Request WB -> FB signal extension
-                st.dec_control.osce_extended_mode = OSCE_MODE_SILK_BBWE;
-            } else {
-                // At this point, mode can only be Mode::SilkOnly or Mode::Hybrid
-                st.dec_control.osce_extended_mode = if mode == Some(Mode::SilkOnly) {
-                    OSCE_MODE_SILK_ONLY
-                } else {
-                    OSCE_MODE_HYBRID
-                };
-            }
-            if st.prev_mode == Some(Mode::CeltOnly) {
-                // Update extended mode for CELT->SILK transition
-                st.dec_control.prev_osce_extended_mode = OSCE_MODE_CELT_ONLY;
-            }
-        }
-
-        let lost_flag: i32 = if data.is_none() {
-            1
-        } else {
-            2 * i32::from(part == PacketPart::Fec)
-        };
-        decoded_samples = 0;
-        loop {
-            let first_frame: i32 = i32::from(decoded_samples == 0);
-            // SILK decodes into pcm directly, or pcm_silk if frame is too small
-            let silk_out: &mut [f32] = match &mut pcm_silk {
-                Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
-                None => &mut pcm[pcm_ptr_off..],
-            };
-            silk_ret = st.silk_dec.decode(
-                &mut st.dec_control,
-                lost_flag,
-                first_frame,
-                &mut dec,
-                silk_out,
-                &mut silk_frame_size,
-                #[cfg(feature = "deep-plc")]
-                Some(&mut st.lpcnet),
-                st.celt_dec.arch,
-            );
-            if silk_ret != 0 {
-                if lost_flag != 0 {
-                    // Earlier sub-frames already filled the start of the frame.
-                    silk_frame_size = frame_size - decoded_samples;
-                    let silk_out: &mut [f32] = match &mut pcm_silk {
-                        Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
-                        None => &mut pcm[pcm_ptr_off..],
-                    };
-                    for s in silk_out[..(silk_frame_size * channels) as usize].iter_mut() {
-                        *s = 0.;
-                    }
-                } else {
-                    return Err(Error::InternalError);
-                }
-            }
-            pcm_ptr_off += (silk_frame_size * channels) as usize;
-            decoded_samples += silk_frame_size;
-            if decoded_samples >= frame_size {
-                break;
-            }
-        }
-        if let Some(pcm_silk) = &pcm_silk {
-            pcm[..(frame_size * channels) as usize]
-                .copy_from_slice(&pcm_silk[..(frame_size * channels) as usize]);
-        }
-    }
-    start_band = 0;
-    if part == PacketPart::Audio
-        && mode != Some(Mode::CeltOnly)
-        && data.is_some()
-        && dec.tell() + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
-    {
-        if mode == Some(Mode::Hybrid) {
-            redundancy = dec.decode_bit_logp(12);
-        } else {
-            redundancy = 1;
-        }
-        if redundancy != 0 {
-            celt_to_silk = dec.decode_bit_logp(1);
-            redundancy_bytes = if mode == Some(Mode::Hybrid) {
-                dec.decode_uint(256) as i32 + 2
-            } else {
-                len - ((dec.tell() + 7) >> 3)
-            };
-            len -= redundancy_bytes;
-            if (len * 8) < dec.tell() {
-                len = 0;
-                redundancy_bytes = 0;
-                redundancy = 0;
-            }
-            dec.storage = dec.storage.wrapping_sub(redundancy_bytes as u32);
-        }
-    }
-    if mode != Some(Mode::CeltOnly) {
-        start_band = 17;
-    }
-    if redundancy != 0 {
-        transition = 0;
-    }
-    if transition != 0 && mode != Some(Mode::CeltOnly) {
-        // Upstream ignores the result of the transition frame.
-        let _ = opus_decode_frame(
-            st,
-            None,
-            pcm_transition.insert([0.0f32; MAX_F5_CH]),
-            if f5 < audiosize { f5 } else { audiosize },
-            PacketPart::Audio,
-            #[cfg(feature = "qext")]
-            None,
-        );
-    }
-
-    let celt_dec = &mut st.celt_dec;
-
-    if let Some(bandwidth) = bandwidth {
-        celt_dec.end = match bandwidth {
-            Bandwidth::Narrowband => 13,
-            Bandwidth::Mediumband | Bandwidth::Wideband => 17,
-            Bandwidth::Superwideband => 19,
-            Bandwidth::Fullband => 21,
-        };
-    }
-    celt_dec.stream_channels = st.stream_channels as usize;
-    let mut redundant_audio = if redundancy != 0 {
-        Some([0.0f32; MAX_F5_CH])
-    } else {
-        None
-    };
-    if let Some(redundant_audio) = &mut redundant_audio
-        && celt_to_silk != 0
-    {
-        celt_dec.start = 0;
-        celt_dec.decode(
-            data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
-            redundant_audio,
-            f5,
-            None,
-            0,
-            #[cfg(feature = "deep-plc")]
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        );
-        redundant_rng = celt_dec.rng;
-    }
-    celt_dec.start = start_band;
-    #[cfg(feature = "osce")]
-    let celt_decode_enabled =
-        mode != Some(Mode::SilkOnly) && st.dec_control.osce_extended_mode != OSCE_MODE_SILK_BBWE;
-    #[cfg(not(feature = "osce"))]
-    let celt_decode_enabled = mode != Some(Mode::SilkOnly);
-    if celt_decode_enabled {
-        let celt_frame_size: i32 = if f20 < frame_size { f20 } else { frame_size };
-        if mode != st.prev_mode && st.prev_mode.is_some() && !st.prev_redundancy {
-            celt_dec.reset();
-        }
-        celt_ret = celt_dec.decode(
-            if part == PacketPart::Fec {
-                None
-            } else {
-                data.as_ref().map(|d| &d[..len as usize])
-            },
-            &mut pcm[..(celt_frame_size * channels) as usize],
-            celt_frame_size,
-            Some(&mut dec),
-            celt_accum,
-            #[cfg(feature = "deep-plc")]
-            Some(&mut st.lpcnet),
-            #[cfg(feature = "qext")]
-            qext_payload,
-        );
-        st.range_final = celt_dec.rng;
-    } else {
-        let silence: [u8; 2] = [0xff, 0xff];
-        if celt_accum == 0 {
-            for sample in pcm[..(frame_size * channels) as usize].iter_mut() {
-                *sample = 0 as f32;
-            }
-        }
-        if st.prev_mode == Some(Mode::Hybrid)
-            && !(redundancy != 0 && celt_to_silk != 0 && st.prev_redundancy)
+        if let Some(redundant_audio) = &mut redundant_audio
+            && celt_to_silk != 0
         {
             celt_dec.start = 0;
             celt_dec.decode(
-                Some(&silence[..2]),
-                &mut pcm[..(f2_5 * channels) as usize],
-                f2_5,
+                data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
+                redundant_audio,
+                f5,
                 None,
-                celt_accum,
+                0,
                 #[cfg(feature = "deep-plc")]
                 None,
                 #[cfg(feature = "qext")]
                 None,
             );
+            redundant_rng = celt_dec.rng;
         }
-        st.range_final = dec.rng;
-    }
-    // SILK decodes into `pcm` and CELT accumulates on top of it, so nothing is mixed here.
-    let celt_mode = celt_dec.mode;
-    let window = &celt_mode.window;
-    if let Some(redundant_audio) = &mut redundant_audio
-        && celt_to_silk == 0
-    {
-        celt_dec.reset();
-        celt_dec.start = 0;
-        celt_dec.decode(
-            data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
-            redundant_audio,
-            f5,
-            None,
-            0,
-            #[cfg(feature = "deep-plc")]
-            None,
-            #[cfg(feature = "qext")]
-            None,
-        );
-        redundant_rng = celt_dec.rng;
-        let fade_off = (channels * (frame_size - f2_5)) as usize;
-        let red_off = (channels * f2_5) as usize;
-        // Need a temporary copy for the in1 argument since pcm is also out
-        let copy_len = (f2_5 * channels) as usize;
-        debug_assert!(copy_len <= MAX_F2_5_CH);
-        let mut in1_copy = [0.0f32; MAX_F2_5_CH];
-        in1_copy[..copy_len].copy_from_slice(&pcm[fade_off..fade_off + copy_len]);
-        smooth_fade(
-            &in1_copy,
-            &redundant_audio[red_off..],
-            &mut pcm[fade_off..],
-            f2_5,
-            st.channels,
-            window,
-            st.fs,
-        );
-    }
-    if let Some(redundant_audio) = &redundant_audio
-        && celt_to_silk != 0
-        && (st.prev_mode != Some(Mode::SilkOnly) || st.prev_redundancy)
-    {
-        c = 0;
-        while c < channels {
+        celt_dec.start = start_band;
+        #[cfg(feature = "osce")]
+        let celt_decode_enabled = mode != Some(Mode::SilkOnly)
+            && self.dec_control.osce_extended_mode != OSCE_MODE_SILK_BBWE;
+        #[cfg(not(feature = "osce"))]
+        let celt_decode_enabled = mode != Some(Mode::SilkOnly);
+        if celt_decode_enabled {
+            let celt_frame_size: i32 = if f20 < frame_size { f20 } else { frame_size };
+            if mode != self.prev_mode && self.prev_mode.is_some() && !self.prev_redundancy {
+                celt_dec.reset();
+            }
+            celt_ret = celt_dec.decode(
+                if part == PacketPart::Fec {
+                    None
+                } else {
+                    data.as_ref().map(|d| &d[..len as usize])
+                },
+                &mut pcm[..(celt_frame_size * channels) as usize],
+                celt_frame_size,
+                Some(&mut dec),
+                celt_accum,
+                #[cfg(feature = "deep-plc")]
+                Some(&mut self.lpcnet),
+                #[cfg(feature = "qext")]
+                qext_payload,
+            );
+            self.range_final = celt_dec.rng;
+        } else {
+            let silence: [u8; 2] = [0xff, 0xff];
+            if celt_accum == 0 {
+                for sample in pcm[..(frame_size * channels) as usize].iter_mut() {
+                    *sample = 0 as f32;
+                }
+            }
+            if self.prev_mode == Some(Mode::Hybrid)
+                && !(redundancy != 0 && celt_to_silk != 0 && self.prev_redundancy)
+            {
+                celt_dec.start = 0;
+                celt_dec.decode(
+                    Some(&silence[..2]),
+                    &mut pcm[..(f2_5 * channels) as usize],
+                    f2_5,
+                    None,
+                    celt_accum,
+                    #[cfg(feature = "deep-plc")]
+                    None,
+                    #[cfg(feature = "qext")]
+                    None,
+                );
+            }
+            self.range_final = dec.rng;
+        }
+        // SILK decodes into `pcm` and CELT accumulates on top of it, so nothing is mixed here.
+        let celt_mode = celt_dec.mode;
+        let window = &celt_mode.window;
+        if let Some(redundant_audio) = &mut redundant_audio
+            && celt_to_silk == 0
+        {
+            celt_dec.reset();
+            celt_dec.start = 0;
+            celt_dec.decode(
+                data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
+                redundant_audio,
+                f5,
+                None,
+                0,
+                #[cfg(feature = "deep-plc")]
+                None,
+                #[cfg(feature = "qext")]
+                None,
+            );
+            redundant_rng = celt_dec.rng;
+            let fade_off = (channels * (frame_size - f2_5)) as usize;
+            let red_off = (channels * f2_5) as usize;
+            // Need a temporary copy for the in1 argument since pcm is also out
+            let copy_len = (f2_5 * channels) as usize;
+            debug_assert!(copy_len <= MAX_F2_5_CH);
+            let mut in1_copy = [0.0f32; MAX_F2_5_CH];
+            in1_copy[..copy_len].copy_from_slice(&pcm[fade_off..fade_off + copy_len]);
+            smooth_fade(
+                &in1_copy,
+                &redundant_audio[red_off..],
+                &mut pcm[fade_off..],
+                f2_5,
+                self.channels,
+                window,
+                self.fs,
+            );
+        }
+        if let Some(redundant_audio) = &redundant_audio
+            && celt_to_silk != 0
+            && (self.prev_mode != Some(Mode::SilkOnly) || self.prev_redundancy)
+        {
+            c = 0;
+            while c < channels {
+                i = 0;
+                while i < f2_5 {
+                    pcm[(channels * i + c) as usize] = redundant_audio[(channels * i + c) as usize];
+                    i += 1;
+                }
+                c += 1;
+            }
+            let red_off = (channels * f2_5) as usize;
+            // Need a temporary copy for the in2 argument since pcm is also out
+            let copy_len2 = (f2_5 * channels) as usize;
+            debug_assert!(copy_len2 <= MAX_F2_5_CH);
+            let mut in2_copy = [0.0f32; MAX_F2_5_CH];
+            in2_copy[..copy_len2].copy_from_slice(&pcm[red_off..red_off + copy_len2]);
+            smooth_fade(
+                &redundant_audio[red_off..],
+                &in2_copy[..copy_len2],
+                &mut pcm[red_off..],
+                f2_5,
+                self.channels,
+                window,
+                self.fs,
+            );
+        }
+        if let Some(pcm_transition) = &pcm_transition {
+            if audiosize >= f5 {
+                let ch_f2_5 = (channels * f2_5) as usize;
+                pcm[..ch_f2_5].copy_from_slice(&pcm_transition[..ch_f2_5]);
+                // Need a temporary copy for the in2 argument since pcm is also out
+                debug_assert!(ch_f2_5 <= MAX_F2_5_CH);
+                let mut in2_copy = [0.0f32; MAX_F2_5_CH];
+                in2_copy[..ch_f2_5].copy_from_slice(&pcm[ch_f2_5..ch_f2_5 * 2]);
+                smooth_fade(
+                    &pcm_transition[ch_f2_5..],
+                    &in2_copy,
+                    &mut pcm[ch_f2_5..],
+                    f2_5,
+                    self.channels,
+                    window,
+                    self.fs,
+                );
+            } else {
+                // Need a temporary copy since pcm is both in2 and out
+                let fade_len = (f2_5 * channels) as usize;
+                debug_assert!(fade_len <= MAX_F2_5_CH);
+                let mut in2_copy = [0.0f32; MAX_F2_5_CH];
+                in2_copy[..fade_len].copy_from_slice(&pcm[..fade_len]);
+                smooth_fade(
+                    pcm_transition,
+                    &in2_copy[..fade_len],
+                    pcm,
+                    f2_5,
+                    self.channels,
+                    window,
+                    self.fs,
+                );
+            }
+        }
+        if self.decode_gain != 0 {
+            let gain: f32 = exp2(6.488_141e-4_f32 * self.decode_gain as f32);
             i = 0;
-            while i < f2_5 {
-                pcm[(channels * i + c) as usize] = redundant_audio[(channels * i + c) as usize];
+            while i < frame_size * channels {
+                pcm[i as usize] *= gain;
                 i += 1;
             }
-            c += 1;
         }
-        let red_off = (channels * f2_5) as usize;
-        // Need a temporary copy for the in2 argument since pcm is also out
-        let copy_len2 = (f2_5 * channels) as usize;
-        debug_assert!(copy_len2 <= MAX_F2_5_CH);
-        let mut in2_copy = [0.0f32; MAX_F2_5_CH];
-        in2_copy[..copy_len2].copy_from_slice(&pcm[red_off..red_off + copy_len2]);
-        smooth_fade(
-            &redundant_audio[red_off..],
-            &in2_copy[..copy_len2],
-            &mut pcm[red_off..],
-            f2_5,
-            st.channels,
-            window,
-            st.fs,
-        );
-    }
-    if let Some(pcm_transition) = &pcm_transition {
-        if audiosize >= f5 {
-            let ch_f2_5 = (channels * f2_5) as usize;
-            pcm[..ch_f2_5].copy_from_slice(&pcm_transition[..ch_f2_5]);
-            // Need a temporary copy for the in2 argument since pcm is also out
-            debug_assert!(ch_f2_5 <= MAX_F2_5_CH);
-            let mut in2_copy = [0.0f32; MAX_F2_5_CH];
-            in2_copy[..ch_f2_5].copy_from_slice(&pcm[ch_f2_5..ch_f2_5 * 2]);
-            smooth_fade(
-                &pcm_transition[ch_f2_5..],
-                &in2_copy,
-                &mut pcm[ch_f2_5..],
-                f2_5,
-                st.channels,
-                window,
-                st.fs,
-            );
+        if len <= 1 {
+            self.range_final = 0;
         } else {
-            // Need a temporary copy since pcm is both in2 and out
-            let fade_len = (f2_5 * channels) as usize;
-            debug_assert!(fade_len <= MAX_F2_5_CH);
-            let mut in2_copy = [0.0f32; MAX_F2_5_CH];
-            in2_copy[..fade_len].copy_from_slice(&pcm[..fade_len]);
-            smooth_fade(
-                pcm_transition,
-                &in2_copy[..fade_len],
-                pcm,
-                f2_5,
-                st.channels,
-                window,
-                st.fs,
-            );
+            self.range_final ^= redundant_rng;
+        }
+        self.prev_mode = mode;
+        self.prev_redundancy = redundancy != 0 && celt_to_silk == 0;
+        if celt_ret < 0 {
+            Err(Error::from_code(celt_ret))
+        } else {
+            Ok(audiosize)
         }
     }
-    if st.decode_gain != 0 {
-        let gain: f32 = exp2(6.488_141e-4_f32 * st.decode_gain as f32);
-        i = 0;
-        while i < frame_size * channels {
-            pcm[i as usize] *= gain;
-            i += 1;
-        }
-    }
-    if len <= 1 {
-        st.range_final = 0;
-    } else {
-        st.range_final ^= redundant_rng;
-    }
-    st.prev_mode = mode;
-    st.prev_redundancy = redundancy != 0 && celt_to_silk == 0;
-    if celt_ret < 0 {
-        Err(Error::from_code(celt_ret))
-    } else {
-        Ok(audiosize)
-    }
-}
 
-impl Decoder {
     /// Core decode path shared by the typed decode entry points.
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_native
@@ -1261,7 +1251,7 @@ impl Decoder {
         let mut nb_samples: usize = 0;
         let mut offset: i32 = 0;
         let mut size: [i16; MAX_FRAMES] = [0; MAX_FRAMES];
-        validate_opus_decoder(&*self);
+        self.validate();
         let channels = i32::from(self.channels);
         let fs = i32::from(self.fs);
         if (part == PacketPart::Fec || data.is_empty()) && frame_size % (fs / 400) != 0 {
@@ -1269,7 +1259,7 @@ impl Decoder {
         }
         #[cfg(feature = "dred")]
         if let Some(dred) = dred {
-            stage_dred_features_for_decode(self, frame_size, dred, dred_offset);
+            self.stage_dred_features(frame_size, dred, dred_offset);
         }
         #[cfg(not(feature = "dred"))]
         let _ = dred_offset;
@@ -1277,8 +1267,7 @@ impl Decoder {
         if data.is_empty() {
             let mut pcm_count: i32 = 0;
             loop {
-                let ret = opus_decode_frame(
-                    self,
+                let ret = self.decode_frame(
                     None,
                     &mut pcm[(pcm_count * channels) as usize..],
                     frame_size - pcm_count,
@@ -1296,10 +1285,10 @@ impl Decoder {
             return Ok(pcm_count);
         }
 
-        let packet_mode = opus_packet_get_mode(data[0]);
-        let packet_bandwidth = opus_packet_get_bandwidth(data[0]);
-        let packet_frame_size = opus_packet_get_samples_per_frame(data[0], fs);
-        let packet_stream_channels = opus_packet_get_nb_channels(data[0]);
+        let packet_mode = Toc(data[0]).mode();
+        let packet_bandwidth = Toc(data[0]).bandwidth();
+        let packet_frame_size = Toc(data[0]).samples_per_frame(fs);
+        let packet_stream_channels = Toc(data[0]).channels();
         let mut padding_len: i32 = 0;
         let mut parsed_packet_offset: i32 = 0;
         let count = parse_frames(
@@ -1378,8 +1367,7 @@ impl Decoder {
             self.bandwidth = Some(packet_bandwidth);
             self.frame_size = packet_frame_size;
             self.stream_channels = packet_stream_channels;
-            opus_decode_frame(
-                self,
+            self.decode_frame(
                 Some(&data[..size[0] as usize]),
                 &mut pcm[(channels * (frame_size - packet_frame_size)) as usize..],
                 packet_frame_size,
@@ -1445,8 +1433,7 @@ impl Decoder {
                     }
                 });
             }
-            let ret_1 = opus_decode_frame(
-                self,
+            let ret_1 = self.decode_frame(
                 Some(&data[..size[i as usize] as usize]),
                 &mut pcm[(nb_samples * channels as usize)..],
                 frame_size - nb_samples as i32,
