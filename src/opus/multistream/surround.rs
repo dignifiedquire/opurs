@@ -65,9 +65,12 @@ fn log_sum(a: f32, b: f32) -> f32 {
     if diff.is_nan() || diff >= 8.0 {
         return max;
     }
-    let low = (2.0 * diff).floor() as i32;
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "`diff` is at least 0 and below 8 here"
+    )]
+    let low = (2.0 * diff).floor() as usize;
     let frac = 2.0 * diff - low as f32;
-    let low = low as usize;
     max + DIFF_TABLE[low] + frac * (DIFF_TABLE[low + 1] - DIFF_TABLE[low])
 }
 
@@ -93,12 +96,12 @@ impl Encoder {
         // Frames longer than 20 ms take several MDCTs of 20 ms.
         let mut lm = 0;
         while lm < mode.max_lm {
-            if (mode.short_mdct_size << lm) as usize == frame_len {
+            if mode.short_mdct_size << lm == frame_len {
                 break;
             }
             lm += 1;
         }
-        let freq_size = (mode.short_mdct_size << lm) as usize;
+        let freq_size = mode.short_mdct_size << lm;
 
         let (input, scratch) = self.surround_buf.split_at_mut(frame_len + overlap);
         let (x, scratch) = scratch.split_at_mut(frame_size);
@@ -136,7 +139,7 @@ impl Encoder {
                     freq,
                     mode.window,
                     overlap,
-                    (mode.max_lm - lm) as usize,
+                    mode.max_lm - lm,
                     1,
                 );
                 // The zeros inserted by the upsampling lower the level, and repeat the spectrum
@@ -148,7 +151,7 @@ impl Encoder {
                     }
                     freq[bound..].fill(0.0);
                 }
-                compute_band_energies(mode, freq, &mut tmp_e, 21, 1, lm, self.arch);
+                compute_band_energies(mode, freq, &mut tmp_e, 21, 1, lm as i32, self.arch);
                 // Of several MDCTs, each band keeps the highest energy.
                 for (e, &t) in band_e.iter_mut().zip(&tmp_e) {
                     *e = max32(*e, t);

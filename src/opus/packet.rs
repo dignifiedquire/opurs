@@ -379,31 +379,18 @@ impl Toc {
         bandwidth: Bandwidth,
         channels: Channels,
     ) -> Self {
-        let mut period: i32 = 0;
-        let mut toc: u8;
+        let mut period: u32 = 0;
         while framerate < 400 {
             framerate <<= 1;
             period += 1;
         }
-        if mode == Mode::SilkOnly {
-            toc = ((bandwidth as i32 - Bandwidth::Narrowband as i32) << 5) as u8;
-            toc = (i32::from(toc) | (period - 2) << 3) as u8;
-        } else if mode == Mode::CeltOnly {
-            let mut tmp: i32 = bandwidth as i32 - Bandwidth::Mediumband as i32;
-            if tmp < 0 {
-                tmp = 0;
-            }
-            toc = 0x80;
-            toc = (i32::from(toc) | tmp << 5) as u8;
-            toc = (i32::from(toc) | period << 3) as u8;
-        } else {
-            toc = 0x60;
-            toc =
-                (i32::from(toc) | (bandwidth as i32 - Bandwidth::Superwideband as i32) << 4) as u8;
-            toc = (i32::from(toc) | (period - 2) << 3) as u8;
-        }
-        toc = (i32::from(toc) | i32::from(channels == Channels::Stereo) << 2) as u8;
-        Self(toc)
+        let above = |lowest: Bandwidth| (bandwidth as u32).saturating_sub(lowest as u32);
+        let toc = match mode {
+            Mode::SilkOnly => above(Bandwidth::Narrowband) << 5 | (period - 2) << 3,
+            Mode::CeltOnly => 0x80 | above(Bandwidth::Mediumband) << 5 | period << 3,
+            Mode::Hybrid => 0x60 | above(Bandwidth::Superwideband) << 4 | (period - 2) << 3,
+        };
+        Self((toc | u32::from(channels == Channels::Stereo) << 2) as u8)
     }
 
     /// Returns the samples per channel in each frame at `fs` Hz, which must be a multiple of 400.

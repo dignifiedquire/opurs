@@ -215,7 +215,7 @@ impl Decoder {
         let max_period = self.max_period();
         let qext_scale = self.qext_scale();
         let chan_stride = decode_buffer_size + overlap;
-        let short_mdct_size = mode.short_mdct_size as usize;
+        let short_mdct_size = mode.short_mdct_size;
         let n = short_mdct_size << lm;
 
         let loss_duration = self.loss_duration;

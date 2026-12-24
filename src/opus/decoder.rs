@@ -227,7 +227,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode
     pub fn decode(&mut self, input: Input<'_>, pcm: &mut [i16]) -> Result<usize, Error> {
-        let mut frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
@@ -264,7 +264,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode_float
     pub fn decode_float(&mut self, input: Input<'_>, pcm: &mut [f32]) -> Result<usize, Error> {
-        let frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
@@ -289,7 +289,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decode24
     pub fn decode24(&mut self, input: Input<'_>, pcm: &mut [i32]) -> Result<usize, Error> {
-        let mut frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let mut frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
@@ -342,7 +342,7 @@ impl Decoder {
         pcm: &mut [i16],
     ) -> Result<usize, Error> {
         let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
@@ -382,7 +382,7 @@ impl Decoder {
         pcm: &mut [i32],
     ) -> Result<usize, Error> {
         let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
@@ -421,7 +421,7 @@ impl Decoder {
         pcm: &mut [f32],
     ) -> Result<usize, Error> {
         let dred_offset = i32::try_from(offset).map_err(|_| Error::BadArg)?;
-        let frame_size = self.channels.frame_size(pcm.len())? as usize;
+        let frame_size = self.channels.frame_size(pcm.len())?;
         if frame_size == 0 {
             return Err(Error::BadArg);
         }
@@ -682,7 +682,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:validate_opus_decoder
     fn validate(&self) {
-        debug_assert!(self.dec_control.api_sample_rate == i32::from(self.fs) as u32);
+        debug_assert!(self.dec_control.api_sample_rate == self.fs as u32);
         debug_assert!(
             self.dec_control.internal_sample_rate == 0
                 || self.dec_control.internal_sample_rate == 16000
@@ -968,7 +968,7 @@ impl Decoder {
                 redundancy_bytes = if mode == Some(Mode::Hybrid) {
                     dec.decode_uint(256) as usize + 2
                 } else {
-                    len - ((dec.tell() + 7) >> 3) as usize
+                    len - dec.used_bits().div_ceil(8)
                 };
                 // A damaged packet can claim more redundancy than it has bytes.
                 match len.checked_sub(redundancy_bytes) {

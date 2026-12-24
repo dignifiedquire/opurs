@@ -287,6 +287,13 @@ impl<'a> RangeCoder<'a> {
         self.nbits_total - ilog(self.rng)
     }
 
+    /// Returns the value of [`Self::tell`] as a `usize`.
+    #[inline]
+    #[must_use]
+    pub(crate) fn used_bits(&self) -> usize {
+        self.tell() as usize
+    }
+
     /// Marks bits as used until [`Self::tell`] returns `bits`.
     pub(crate) fn skip_to(&mut self, bits: i32) {
         self.nbits_total += bits - self.tell();
