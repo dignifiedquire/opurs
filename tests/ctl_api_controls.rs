@@ -3,7 +3,7 @@ use opurs::Encoder;
 #[cfg(feature = "qext")]
 use opurs::Qext;
 use opurs::{
-    Application, Channels, Decoder, Extensions, SampleRate,
+    Application, Bandwidth, Channels, Decoder, Extensions, SampleRate,
     multistream::{self, Layout, MappingFamily},
     projection,
 };
@@ -255,4 +255,28 @@ fn osce_bwe_is_preserved_across_reset_on_all_decoder_types() {
         .set_osce_bwe(OsceBwe::Enabled);
     proj_dec.reset();
     assert_eq!(proj_dec.stream(0).unwrap().osce_bwe(), OsceBwe::Enabled);
+}
+
+#[test]
+fn encoders_report_the_settings_of_the_first_stream() {
+    let layout = Layout::new(1, 0, &[0]).expect("layout");
+    let mut multistream =
+        multistream::Encoder::new(SampleRate::Hz24000, &layout, Application::Audio)
+            .expect("ms encoder create");
+    multistream.set_max_bandwidth(Bandwidth::Wideband);
+    assert_eq!(multistream.sample_rate(), SampleRate::Hz24000);
+    assert_eq!(multistream.max_bandwidth(), Bandwidth::Wideband);
+
+    let mut projection = projection::Encoder::new(
+        SampleRate::Hz24000,
+        4,
+        MappingFamily::AmbisonicsProjection,
+        Application::Audio,
+    )
+    .expect("projection encoder create");
+    projection.set_max_bandwidth(Bandwidth::Wideband);
+    assert_eq!(projection.max_bandwidth(), Bandwidth::Wideband);
+    let first = projection.stream(0).expect("a projection has streams");
+    assert_eq!(first.max_bandwidth(), Bandwidth::Wideband);
+    assert!(projection.stream(4).is_none());
 }
