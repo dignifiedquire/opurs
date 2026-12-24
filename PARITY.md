@@ -1,20 +1,43 @@
 # Parity with libopus
 
-opurs aims to match libopus 1.6.1 exactly: identical encoder bytes and decoder
+opurs aims to match its C reference exactly: identical encoder bytes and decoder
 samples for every public API path, feature and SIMD tier. This file records what
 is ported, how each part is compared with the C reference, and what is not
 compared yet.
 
 ## Reference
 
-The C reference is libopus 1.6.1, vendored in `libopus-sys/opus` and built by
-`libopus-sys`:
+The C reference is libopus 1.6.1 with the 45 upstream commits listed below. It is
+vendored in `libopus-sys/opus`, and `libopus-sys` builds it with:
 
 - float build, without `FIXED_POINT` or `FLOAT_APPROX`
 - `-ffp-contract=off` and a strict floating-point model (`/fp:strict` on MSVC)
 - runtime CPU detection, `ENABLE_HARDENING` and `ENABLE_OPUS_CUSTOM_API`
 - `ENABLE_QEXT` with the `qext` feature
 - deep PLC, DRED and OSCE (including BWE) with the `dnn` feature of `opurs-tools`
+
+These upstream commits newer than 1.6.1 are in the reference. None of them changes
+a packet or a decoded sample that 1.6.1 defines, and opurs behaves like all of them.
+
+| Upstream | What it changes |
+|---|---|
+| e4f35662, 36cd617b | A DNN weight blob is rejected when a sparse index holds a negative, unaligned or out-of-range position, or a layer takes more than 2048 inputs. No model layer takes more than 768. |
+| 0c2f9921, bc52f708, 7c798a7a | Loading a weight blob that cannot be parsed fails, and the decoder reports `OPUS_BAD_ARG`. |
+| 2fdc185d | After a failed SILK PLC, the decoder zero-fills only the rest of the frame. |
+| 51bd2e64 | SILK concealment does not read the uninitialized range decoder. |
+| d92690db, 1bf29187 | The state of DRED is cleared completely at the start. |
+| 5f74436d | Custom modes above 1024 samples per frame are limited to 1440 and 1920 samples at 96 kHz. |
+| e6ea66c2, 241cd242 | Checks of the DNN code that only the `assertions` feature and hardened builds run. |
+| 774cb40f, c6f8d82f, ca2d60aa, a6c78b2c | Handling of memory and variable arguments in C. |
+| c42ef851, 788cc89c, c2043238 | Comments, a compiler warning and dead code. |
+| 70a4886c, a8193003, a949ea00, 084bb732 | The fixed-point and MIPS builds. |
+| 3704fb81, 475cbc5d, 2d862ea1, fed7c79c, 4e56a2e2, 2afd6616 | Upstream's build files, the MSVC build for ARM64 and a checksum. |
+| 2f289b57, 6dcfcbe9, 3a9d586a, 0d716545 | Upstream's tests. |
+| fdc1e89b, 779f1c4c, f18e26e6, 88759a22, 5481f9d2, 92f45ba8, 8f39f972, 328079cf, a8b2545e | Demos and tools for training and evaluation. |
+| a262b501, a6128f40, 31b4b362 | Upstream's CI and scripts, which are not vendored. |
+
+The vendored tree leaves out upstream's `.github`, `doc`, `scripts` and `training`
+folders and the files `.gitignore`, `.gitmodules` and `update_version`.
 
 ## Legend
 
@@ -130,31 +153,28 @@ opurs reproduces these upstream behaviors so that its output stays identical:
   opurs saturate at the lower tiers too. A `-Ctarget-cpu` with SSE4.1 does the same
   to opurs on other systems, but `libopus-sys` builds C without that option.
 
-## Upstream fixes beyond 1.6.1
+## Upstream fixes beyond the reference
 
-opurs carries these fixes from upstream libopus commits newer than 1.6.1. Each
-changes behavior only where 1.6.1 reads out of bounds, overflows or aborts, so
-output is unchanged wherever 1.6.1 is defined.
+opurs carries these fixes from upstream commits that are not in the reference.
+Each changes behavior only where the reference reads out of bounds, overflows or
+aborts, so output is unchanged wherever the reference is defined.
 
 | Upstream | What it guards |
 |---|---|
-| e4f35662, 36cd617b | A DNN weight blob is rejected when a sparse index holds a negative, unaligned or out-of-range position, or a layer takes more than 2048 inputs. No model layer takes more than 768. |
 | 28796b57, part | A FARGAN pitch period below 1 becomes 32, so the pitch loop stays inside its buffer. |
-| e6ea66c2 | The DNN Burg analysis checks its energies and reflection coefficients only with the `assertions` feature. |
 | 93ac0e06, part | The decoder ignores a QEXT payload of 2^25 bytes or more, where the bit budget overflows 32 bits. |
 | 212d66c2, part | The AVX2 delayed-decision quantizer rounds its scalar shifts as `silk_RSHIFT_ROUND` does, without overflow. |
 | 677070ed | The encoder rejects a frame size above the sample rate, where its duration checks overflow. |
-| 2fdc185d | After a failed SILK PLC, the decoder zero-fills only the rest of the frame. |
 | 18d0565b | `in_dtx()` reads a flag the DTX decision sets, which changes no output. |
 
-These upstream fixes are not in opurs yet:
+These upstream fixes are in neither yet:
 
 | Upstream | Why |
 |---|---|
-| 28796b57, rest | It also clamps FARGAN pitch periods from 1 to 31 and above 256, which 1.6.1 handles. |
-| 4f9a2708 | It clamps decoded DRED latents to -1024 to 1024, where 1.6.1 decodes crafted values up to about 32767. |
-| 431e82cf | It changes the generic `lpcnet_exp2` at -50 and from 50 to 256, where 1.6.1 is defined. |
+| 28796b57, rest | It also clamps FARGAN pitch periods from 1 to 31 and above 256, which the reference handles. |
+| 4f9a2708 | It clamps decoded DRED latents to -1024 to 1024, where the reference decodes crafted values up to about 32767. |
+| 431e82cf | It changes the generic `lpcnet_exp2` at -50 and from 50 to 256, where the reference is defined. |
 | a47aa584 | It ends the DRED encoder's silence scan one latent early, which changes the coded offset for a partly filled buffer. |
-| 831277c0 | It stops `dred_voice_active` at the end of `activity_mem`. 1.6.1 reads the 8 bytes after it, and opurs reproduces that read until a47aa584 lands. |
-| 93ac0e06, rest | It ignores QEXT payloads over 12000 bytes, which 1.6.1 decodes. |
-| 212d66c2, rest | Its SIMD shift rounds without overflow. In 1.6.1 that shift wraps a lane within 2^(bits-1) of `i32::MAX`, so a saturated residual quantizes differently at the AVX2 tier. |
+| 831277c0 | It stops `dred_voice_active` at the end of `activity_mem`. The reference reads the 8 bytes after it, and opurs reproduces that read until a47aa584 lands. |
+| 93ac0e06, rest | It ignores QEXT payloads over 12000 bytes, which the reference decodes. |
+| 212d66c2, rest | Its SIMD shift rounds without overflow. In the reference that shift wraps a lane within 2^(bits-1) of `i32::MAX`, so a saturated residual quantizes differently at the AVX2 tier. |
