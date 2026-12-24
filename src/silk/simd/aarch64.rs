@@ -801,7 +801,7 @@ fn neon_copy_winner_state(
 
     let mut _i = 0;
     // First vectorized loop
-    while _i + 7 < decision_delay && last_idx >= 7 {
+    while _i + 7 < decision_delay && (7..DECISION_DELAY).contains(&last_idx) {
         neon_copy_winner_kernel(
             dd,
             _i,
@@ -832,10 +832,7 @@ fn neon_copy_winner_state(
         nsq.s_ltp_shp_q14[nsq.s_ltp_shp_buf_idx + _i - decision_delay] =
             dd.shape_q14[last_idx][origins[last_idx] as usize];
         _i += 1;
-        if last_idx == 0 {
-            break;
-        }
-        last_idx -= 1;
+        last_idx = last_idx.wrapping_sub(1);
     }
 
     // After wrap-around
@@ -1703,4 +1700,87 @@ pub(crate) fn nsq_del_dec_neon(
     nsq.xq.copy_within(frame_len..frame_len + ltp_mem_len, 0);
     nsq.s_ltp_shp_q14
         .copy_within(frame_len..frame_len + ltp_mem_len, 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::silk::fixed_point::{rshift_round, sat16};
+
+    const WINNER: usize = 2;
+    const GAIN_Q10: i32 = 1536;
+    const SHIFT: i32 = 8;
+
+    fn setup_states() -> NeonDelDecStates {
+        let mut dd = NeonDelDecStates::new_zeroed();
+        for row in 0..DECISION_DELAY {
+            for lane in 0..NEON_MAX_DEL_DEC_STATES {
+                let value = (row * NEON_MAX_DEL_DEC_STATES + lane) as i32 - 80;
+                dd.q_q10[row][lane] = value << 10;
+                dd.xq_q14[row][lane] = value * 1_900_009;
+                dd.shape_q14[row][lane] = value * 7919;
+            }
+            dd.origins[WINNER][row] = (row % NEON_MAX_DEL_DEC_STATES) as u8;
+        }
+        dd
+    }
+
+    fn assert_newest_sample_is_last(dd: &NeonDelDecStates, smpl_buf_idx: usize, delay: usize) {
+        let mut nsq = NsqState {
+            s_ltp_shp_buf_idx: delay,
+            ..Default::default()
+        };
+        let mut pulses = [0; DECISION_DELAY];
+        // SAFETY: NEON, the only feature this function enables, is part of every aarch64 target.
+        unsafe {
+            neon_copy_winner_state(
+                dd,
+                delay,
+                smpl_buf_idx,
+                WINNER,
+                GAIN_Q10,
+                SHIFT,
+                &mut pulses,
+                delay,
+                delay,
+                &mut nsq,
+            );
+        }
+        for i in 0..delay {
+            let row = (smpl_buf_idx + delay - 1 - i) % DECISION_DELAY;
+            let lane = usize::from(dd.origins[WINNER][row]);
+            let xq = rshift_round(smulww(dd.xq_q14[row][lane], GAIN_Q10), SHIFT);
+            let position = (smpl_buf_idx, delay, i);
+            assert_eq!(
+                i32::from(pulses[i]),
+                rshift_round(dd.q_q10[row][lane], 10),
+                "{position:?}"
+            );
+            assert_eq!(i32::from(nsq.xq[i]), sat16(xq), "{position:?}");
+            assert_eq!(
+                nsq.s_ltp_shp_q14[i], dd.shape_q14[row][lane],
+                "{position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn neon_copy_winner_state_wraps_in_the_scalar_loop() {
+        assert_newest_sample_is_last(&setup_states(), 5, DECISION_DELAY);
+    }
+
+    #[test]
+    fn neon_copy_winner_state_wraps_in_the_vector_loop() {
+        assert_newest_sample_is_last(&setup_states(), 8, DECISION_DELAY);
+    }
+
+    #[test]
+    fn neon_copy_winner_state_reads_every_ring_position() {
+        let dd = setup_states();
+        for smpl_buf_idx in 0..DECISION_DELAY {
+            for delay in 1..=DECISION_DELAY {
+                assert_newest_sample_is_last(&dd, smpl_buf_idx, delay);
+            }
+        }
+    }
 }
