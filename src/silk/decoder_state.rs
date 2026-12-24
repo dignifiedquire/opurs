@@ -484,9 +484,6 @@ impl DecoderState {
             for k in 0..self.nb_subfr {
                 let ix = self.indices.ltp_index[k] as usize;
                 for _i in 0..LTP_ORDER {
-                    // ugh, I tried making it into a 2D array, but stuff broke
-                    // no idea why
-                    // ltp_coef_q14[k * LTP_ORDER as usize + _i] = (cbk_ptr_q7[ix][_i] as i16) << 7;
                     ltp_coef_q14[k * LTP_ORDER + _i] = i16::from(cbk_ptr_q7[ix][_i]) << 7;
                 }
             }
@@ -550,7 +547,6 @@ impl DecoderState {
         s_lpc_q14[..MAX_LPC_ORDER].copy_from_slice(&self.s_lpc_q14_buf);
 
         let mut pexc_q14 = self.exc_q14.as_mut_slice();
-        // let mut pxq = xq;
         let mut s_ltp_buf_idx = self.ltp_mem_length;
         /* Loop over subframes */
         let mut k = 0;
@@ -682,7 +678,6 @@ impl DecoderState {
             /* Update LPC filter state */
             s_lpc_q14.copy_within(self.subfr_length..self.subfr_length + MAX_LPC_ORDER, 0);
             pexc_q14 = &mut pexc_q14[self.subfr_length..];
-            // pxq = &mut pxq[self.subfr_length..];
             k += 1;
         }
 

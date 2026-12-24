@@ -142,8 +142,6 @@ impl DecoderState {
         let mut ltp_gain_q14 = 0;
         if self.indices.signal_type == SignalType::Voiced {
             /* Find the parameters for the last subframe which contains a pitch pulse */
-
-            // I hope this translation is correct...
             for j in 0..cmp::min(
                 ps_dec_ctrl.pitch_l[self.nb_subfr - 1].div_ceil(self.subfr_length),
                 self.nb_subfr,

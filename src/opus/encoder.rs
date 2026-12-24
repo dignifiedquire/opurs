@@ -453,8 +453,9 @@ impl Encoder {
     /// Encodes a frame of interleaved `f32` samples into `output`, and returns the bytes written.
     ///
     /// The frame size and the errors are as for [`encode`](Self::encode). Samples are nominally in
-    /// `[-1.0, 1.0]`. The encoder keeps louder ones, but a decoder with `i16` output clips them. A
-    /// frame with a NaN is coded as silence.
+    /// `[-1.0, 1.0]`. SILK and hybrid frames clip louder ones at 1.0, and CELT frames keep them. A
+    /// decoder with `i16` output clips them in any case. A frame with a NaN, or with a sum of
+    /// squares of 1e9 or more, is coded as silence.
     ///
     /// Upstream C: src/opus_encoder.c:opus_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
