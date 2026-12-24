@@ -511,6 +511,29 @@ fn packets_cut_inside_their_padding_decode_as_in_c() {
     }
 }
 
+#[test]
+fn output_above_twice_full_scale_matches_c_in_24_bits() {
+    let mut encoder = CCustomEncoder::new(48_000, 960, 1).expect("valid mode");
+    let mut decoder = CustomDecoderPair::new(48_000, 960, Channels::Mono).expect("valid mode");
+    let signal = Signal::Square {
+        hz: 440,
+        amplitude: 32_767,
+    };
+    let mut t = 0;
+    for _ in 0..5 {
+        let samples = render(&signal, 960, 1, 48_000, &mut t);
+        let mut packet = vec![0; 100];
+        let len = encoder.encode_into(&convert(samples, Format::F32(4.0)), &mut packet);
+        packet.truncate(usize::try_from(len).expect("encodes"));
+        let op = CustomDecoderOp::Decode {
+            packet,
+            format: SampleFormat::I24,
+            frame_size: 960,
+        };
+        decoder.apply(&op).expect("matches C");
+    }
+}
+
 /// Compares an overdriven 2.5 ms noise frame and a 20 ms sine frame at every arch level.
 ///
 /// The sine's transient analysis depends on the last bit of the mean energy.
