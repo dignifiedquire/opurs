@@ -53,7 +53,7 @@ impl Encoder {
     ///
     /// Upstream C: celt/celt_encoder.c:opus_custom_encoder_create
     pub fn new(rate: SampleRate, channels: Channels) -> Result<Self> {
-        let celt = celt::Encoder::new(mode_rate(rate)?, i32::from(channels), select_arch())?;
+        let celt = celt::Encoder::new(mode_rate(rate)? as u32, channels as usize, select_arch())?;
         Ok(Self {
             celt,
             buf: vec![0.0; MAX_FRAME_SAMPLES],
@@ -102,7 +102,7 @@ impl Encoder {
     }
 
     fn encode_native(celt: &mut celt::Encoder, pcm: &[f32], out: &mut [u8]) -> Result<usize> {
-        let frame_size = frame_size(pcm.len(), celt.channels as usize)?;
+        let frame_size = frame_size(pcm.len(), celt.channels)? as usize;
         let max_bytes = i32::try_from(out.len()).unwrap_or(i32::MAX);
         celt.encode(
             pcm,
@@ -143,23 +143,23 @@ impl Encoder {
 
     /// Sets the complexity.
     pub fn set_complexity(&mut self, complexity: Complexity) {
-        self.celt.complexity = i32::from(complexity.get());
+        self.celt.complexity = complexity.get();
     }
 
     /// Sets the expected packet loss.
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
-        self.celt.loss_rate = i32::from(loss.get());
+        self.celt.loss_rate = loss.get();
     }
 
     /// Sets the input bit depth.
     pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
-        self.celt.lsb_depth = i32::from(depth.get());
+        self.celt.lsb_depth = depth.get();
     }
 
     /// Returns the input bit depth.
     #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
-        LsbDepth::saturating_from(self.celt.lsb_depth)
+        LsbDepth::saturating_from(i32::from(self.celt.lsb_depth))
     }
 
     /// Enables or disables QEXT.

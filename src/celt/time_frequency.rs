@@ -8,7 +8,11 @@
 use std::{array, f32::consts::FRAC_1_SQRT_2};
 
 use crate::celt::{
-    band_quantizer::MAX_BAND, encoder::MAX_BANDS, mode::CustomMode, range_coder::RangeCoder,
+    band_quantizer::MAX_BAND,
+    encoder::MAX_BANDS,
+    mode::{BandRange, CustomMode},
+    pitch::max32,
+    range_coder::RangeCoder,
 };
 
 /// Levels of time-frequency resolution [`tf_analysis`] compares at most.
@@ -53,52 +57,35 @@ pub(crate) fn sum_magnitudes<const N: usize>(signals: [&[f32]; N], len: usize) -
     sums
 }
 
-/// Chooses the time-frequency resolution of each band, and returns `tf_select`. `scratch` holds at
-/// least `TF_LEVELS * MAX_BAND` values.
+/// Chooses the time-frequency resolution of the first `len` bands.
+///
+/// Returns `tf_select`, and 0 or 1 for each band. `x` holds the bins of a single channel, and
+/// `scratch` at least `TF_LEVELS * MAX_BAND` values.
 ///
 /// Upstream C: celt/celt_encoder.c:tf_analysis
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+#[must_use]
 pub(crate) fn tf_analysis(
     m: &CustomMode,
-    len: i32,
+    len: usize,
     block_size: BlockSize,
-    tf_res: &mut [i32],
     lambda: i32,
     x: &[f32],
-    n0: i32,
     lm: i32,
     tf_estimate: f32,
-    tf_chan: usize,
-    importance: &[i32],
+    importance: &[i32; MAX_BANDS],
     scratch: &mut [f32],
-) -> usize {
-    let mut i: i32;
-    let mut cost0: i32;
-    let mut cost1: i32;
-    let mut selcost: [i32; 2] = [0; 2];
+) -> (usize, [i32; MAX_BANDS]) {
     let is_transient = block_size == BlockSize::Short;
-
-    let bias: f32 = 0.04f32
-        * (if -0.25f32 > 0.5f32 - tf_estimate {
-            -0.25f32
-        } else {
-            0.5f32 - tf_estimate
-        });
+    let bias = 0.04f32 * max32(-0.25, 0.5 - tf_estimate);
     let mut metric = [0i32; MAX_BANDS];
     let levels = &mut scratch.as_chunks_mut::<MAX_BAND>().0[..TF_LEVELS];
-    let mut path0 = [0i32; MAX_BANDS];
-    let mut path1 = [0i32; MAX_BANDS];
-    let first_bin = tf_chan * n0 as usize;
-    i = 0;
-    while i < len {
+    for i in 0..len {
         let mut best_level: i32 = 0;
-        let n_i32: i32 =
-            (i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize])) << lm;
-        let narrow = i32::from(m.ebands[(i + 1) as usize]) - i32::from(m.ebands[i as usize]) == 1;
-        let x_offset = first_bin + (i32::from(m.ebands[i as usize]) << lm) as usize;
-        let n = n_i32 as usize;
-        levels[0][..n].copy_from_slice(&x[x_offset..x_offset + n]);
-        let halvings = (lm + i32::from(!(is_transient || narrow))) as usize;
+        let narrow = m.band_width(i) == 1;
+        let band = &x[m.band_bins(i, lm)];
+        let n = band.len();
+        levels[0][..n].copy_from_slice(band);
+        let halvings = lm as usize + usize::from(!(is_transient || narrow));
         for k in 0..halvings {
             let (done, next) = levels.split_at_mut(k + 1);
             next[0][..n].copy_from_slice(&done[k][..n]);
@@ -128,126 +115,84 @@ pub(crate) fn tf_analysis(
                 best_level = k + 1;
             }
         }
-        if is_transient {
-            metric[i as usize] = 2 * best_level;
+        metric[i] = if is_transient {
+            2 * best_level
         } else {
-            metric[i as usize] = -(2) * best_level;
+            -2 * best_level
+        };
+        if narrow && (metric[i] == 0 || metric[i] == -2 * lm) {
+            metric[i] -= 1;
         }
-        if narrow && (metric[i as usize] == 0 || metric[i as usize] == -(2) * lm) {
-            metric[i as usize] -= 1;
-        }
-        i += 1;
     }
     let changes = &TF_SELECT_TABLE[lm as usize][block_size as usize];
-    let cost = |i: i32, change: i8| {
-        importance[i as usize] * (metric[i as usize] - 2 * i32::from(change)).abs()
-    };
+    let cost = |i: usize, change: i8| importance[i] * (metric[i] - 2 * i32::from(change)).abs();
     let first_lambda = if is_transient { 0 } else { lambda };
+    let mut selcost = [0; 2];
     for (changes, selcost) in changes.iter().zip(&mut selcost) {
-        cost0 = cost(0, changes[0]);
-        cost1 = cost(0, changes[1]) + first_lambda;
-        i = 1;
-        while i < len {
-            let curr0: i32 = if cost0 < cost1 + lambda {
-                cost0
-            } else {
-                cost1 + lambda
-            };
-            let curr1: i32 = if cost0 + lambda < cost1 {
-                cost0 + lambda
-            } else {
-                cost1
-            };
+        let mut cost0 = cost(0, changes[0]);
+        let mut cost1 = cost(0, changes[1]) + first_lambda;
+        for i in 1..len {
+            let curr0 = cost0.min(cost1 + lambda);
+            let curr1 = (cost0 + lambda).min(cost1);
             cost0 = curr0 + cost(i, changes[0]);
             cost1 = curr1 + cost(i, changes[1]);
-            i += 1;
         }
-        cost0 = if cost0 < cost1 { cost0 } else { cost1 };
-        *selcost = cost0;
+        *selcost = cost0.min(cost1);
     }
     let tf_select = usize::from(selcost[1] < selcost[0] && is_transient);
     let changes = &changes[tf_select];
-    cost0 = cost(0, changes[0]);
-    cost1 = cost(0, changes[1]) + first_lambda;
-    i = 1;
-    while i < len {
-        let curr0_0: i32;
-        let curr1_0: i32;
-        let mut from0: i32;
-        let mut from1: i32;
-        from0 = cost0;
-        from1 = cost1 + lambda;
-        if from0 < from1 {
-            curr0_0 = from0;
-            path0[i as usize] = 0;
-        } else {
-            curr0_0 = from1;
-            path0[i as usize] = 1;
-        }
-        from0 = cost0 + lambda;
-        from1 = cost1;
-        if from0 < from1 {
-            curr1_0 = from0;
-            path1[i as usize] = 0;
-        } else {
-            curr1_0 = from1;
-            path1[i as usize] = 1;
-        }
-        cost0 = curr0_0 + cost(i, changes[0]);
-        cost1 = curr1_0 + cost(i, changes[1]);
-        i += 1;
+    // The best choice for the band before each band, if the band itself takes 0 or 1.
+    let mut path0 = [0; MAX_BANDS];
+    let mut path1 = [0; MAX_BANDS];
+    let mut cost0 = cost(0, changes[0]);
+    let mut cost1 = cost(0, changes[1]) + first_lambda;
+    for i in 1..len {
+        path0[i] = i32::from(cost0 >= cost1 + lambda);
+        path1[i] = i32::from(cost0 + lambda >= cost1);
+        let curr0 = cost0.min(cost1 + lambda);
+        let curr1 = (cost0 + lambda).min(cost1);
+        cost0 = curr0 + cost(i, changes[0]);
+        cost1 = curr1 + cost(i, changes[1]);
     }
-    tf_res[(len - 1) as usize] = if cost0 < cost1 { 0 } else { 1 };
-    i = len - 2;
-    while i >= 0 {
-        if tf_res[(i + 1) as usize] == 1 {
-            tf_res[i as usize] = path1[(i + 1) as usize];
-        } else {
-            tf_res[i as usize] = path0[(i + 1) as usize];
-        }
-        i -= 1;
+    let mut tf_res = [0; MAX_BANDS];
+    tf_res[len - 1] = i32::from(cost0 >= cost1);
+    for i in (1..len).rev() {
+        tf_res[i - 1] = if tf_res[i] == 1 { path1[i] } else { path0[i] };
     }
-    tf_select
+    (tf_select, tf_res)
 }
 
 /// Encodes `tf_res`, 0 or 1 for each band, and replaces it with the changes of the resolution.
 ///
 /// Upstream C: celt/celt_encoder.c:tf_encode
 pub(crate) fn tf_encode(
-    start: i32,
-    end: i32,
+    range: &BandRange<'_>,
     block_size: BlockSize,
-    tf_res: &mut [i32],
-    lm: i32,
+    tf_res: &mut [i32; MAX_BANDS],
     mut tf_select: usize,
     enc: &mut RangeCoder<'_>,
 ) {
+    let &BandRange { start, end, lm, .. } = range;
     let is_transient = block_size == BlockSize::Short;
     let changes = &TF_SELECT_TABLE[lm as usize][block_size as usize];
-    let mut i: i32;
-    let mut logp: i32;
-    let mut budget: u32;
-    let mut tell: u32;
-    budget = enc.storage.wrapping_mul(8);
-    tell = enc.tell() as u32;
-    logp = if is_transient { 2 } else { 4 };
-    let reserves_tf_select = lm > 0 && tell.wrapping_add(logp as u32).wrapping_add(1) <= budget;
+    let mut budget: u32 = enc.storage.wrapping_mul(8);
+    let mut tell = enc.tell() as u32;
+    let mut logp: u32 = if is_transient { 2 } else { 4 };
+    let reserves_tf_select = lm > 0 && tell.wrapping_add(logp).wrapping_add(1) <= budget;
     budget = budget.wrapping_sub(u32::from(reserves_tf_select));
     let mut tf_changed = false;
     let mut curr = false;
-    i = start;
-    while i < end {
-        if tell.wrapping_add(logp as u32) <= budget {
-            let res = tf_res[i as usize] != 0;
-            enc.encode_bit_logp(res != curr, logp as u32);
+    for res in &mut tf_res[start..end] {
+        if tell.wrapping_add(logp) <= budget {
+            let is_changed = *res != 0;
+            enc.encode_bit_logp(is_changed != curr, logp);
             tell = enc.tell() as u32;
-            curr = res;
+            curr = is_changed;
             tf_changed |= curr;
         } else {
-            tf_res[i as usize] = i32::from(curr);
+            *res = i32::from(curr);
         }
         logp = if is_transient { 4 } else { 5 };
-        i += 1;
     }
     let tf_changed = usize::from(tf_changed);
     if reserves_tf_select && changes[0][tf_changed] != changes[1][tf_changed] {
@@ -255,44 +200,39 @@ pub(crate) fn tf_encode(
     } else {
         tf_select = 0;
     }
-    i = start;
-    while i < end {
-        tf_res[i as usize] = i32::from(changes[tf_select][tf_res[i as usize] as usize]);
-        i += 1;
+    for res in &mut tf_res[start..end] {
+        *res = i32::from(changes[tf_select][*res as usize]);
     }
 }
 
-/// Decodes the change of the resolution of each band into `tf_res`.
+/// Decodes the change of the resolution of each band.
 ///
 /// Upstream C: celt/celt_decoder.c:tf_decode
+#[must_use]
 pub(crate) fn tf_decode(
-    start: i32,
-    end: i32,
+    range: &BandRange<'_>,
     block_size: BlockSize,
-    tf_res: &mut [i32],
-    lm: i32,
     dec: &mut RangeCoder<'_>,
-) {
+) -> [i32; MAX_BANDS] {
+    let &BandRange { start, end, lm, .. } = range;
     let is_transient = block_size == BlockSize::Short;
     let changes = &TF_SELECT_TABLE[lm as usize][block_size as usize];
-    let mut logp: i32;
     let mut budget: u32 = dec.storage.wrapping_mul(8);
-    let mut tell: u32 = dec.tell() as u32;
-    logp = if is_transient { 2 } else { 4 };
-    let reserves_tf_select = lm > 0 && tell.wrapping_add(logp as u32).wrapping_add(1) <= budget;
+    let mut tell = dec.tell() as u32;
+    let mut logp: u32 = if is_transient { 2 } else { 4 };
+    let reserves_tf_select = lm > 0 && tell.wrapping_add(logp).wrapping_add(1) <= budget;
     budget = budget.wrapping_sub(u32::from(reserves_tf_select));
     let mut curr = false;
     let mut tf_changed = false;
-    let mut i = start;
-    while i < end {
-        if tell.wrapping_add(logp as u32) <= budget {
-            curr ^= dec.decode_bit_logp(logp as u32);
+    let mut tf_res = [0; MAX_BANDS];
+    for res in &mut tf_res[start..end] {
+        if tell.wrapping_add(logp) <= budget {
+            curr ^= dec.decode_bit_logp(logp);
             tell = dec.tell() as u32;
             tf_changed |= curr;
         }
-        tf_res[i as usize] = i32::from(curr);
+        *res = i32::from(curr);
         logp = if is_transient { 4 } else { 5 };
-        i += 1;
     }
     let tf_changed = usize::from(tf_changed);
     let tf_select = usize::from(
@@ -300,11 +240,10 @@ pub(crate) fn tf_decode(
             && changes[0][tf_changed] != changes[1][tf_changed]
             && dec.decode_bit_logp(1),
     );
-    i = start;
-    while i < end {
-        tf_res[i as usize] = i32::from(changes[tf_select][tf_res[i as usize] as usize]);
-        i += 1;
+    for res in &mut tf_res[start..end] {
+        *res = i32::from(changes[tf_select][*res as usize]);
     }
+    tf_res
 }
 
 /// Order of the short blocks in a band after [`deinterleave_hadamard`].

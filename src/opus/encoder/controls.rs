@@ -92,7 +92,7 @@ impl Encoder {
     pub fn set_complexity(&mut self, complexity: Complexity) {
         let complexity = complexity.get();
         self.silk_mode.complexity = complexity;
-        self.celt_enc.complexity = i32::from(complexity);
+        self.celt_enc.complexity = complexity;
     }
 
     /// Returns the complexity.
@@ -272,7 +272,7 @@ impl Encoder {
     pub fn set_packet_loss(&mut self, loss: PacketLoss) {
         let pct = loss.get();
         self.silk_mode.packet_loss_percentage = pct;
-        self.celt_enc.loss_rate = i32::from(pct);
+        self.celt_enc.loss_rate = pct;
     }
 
     /// Returns the expected packet loss percentage.

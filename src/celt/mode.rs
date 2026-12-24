@@ -62,6 +62,13 @@ impl CustomMode {
         self.bins(band..band + 1)
     }
 
+    /// Returns the positions of a band in the spectrum of a channel.
+    #[inline]
+    #[must_use]
+    pub(crate) fn band_bins(&self, band: usize, lm: i32) -> Range<usize> {
+        (self.ebands[band] as usize) << lm..(self.ebands[band + 1] as usize) << lm
+    }
+
     /// Upstream C: celt/modes.c:opus_custom_mode_create
     pub fn find(fs: i32, frame_size: i32) -> Result<&'static Self, Error> {
         for mode in STATIC_MODE_LIST {
@@ -77,7 +84,7 @@ impl CustomMode {
     #[cfg(feature = "qext")]
     #[inline]
     #[must_use]
-    pub(crate) fn qext_scale(&self) -> i32 {
+    pub(crate) fn qext_scale(&self) -> usize {
         if self.fs == 96000 && (self.short_mdct_size == 240 || self.short_mdct_size == 180) {
             2
         } else {
@@ -225,7 +232,7 @@ const BAND_ALLOCATION: [u8; 231] = [
 
 /// Upstream C: celt/celt.c:resampling_factor
 #[must_use]
-pub(crate) fn resampling_factor(rate: i32) -> i32 {
+pub(crate) fn resampling_factor(rate: u32) -> usize {
     match rate {
         #[cfg(feature = "qext")]
         96000 => 1,

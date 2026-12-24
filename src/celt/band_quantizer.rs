@@ -1697,7 +1697,7 @@ pub fn quant_all_bands<'a>(
     lm: i32,
     coded_bands: usize,
     seed: &mut u32,
-    complexity: i32,
+    complexity: u8,
     arch: Arch,
     phase_inversion: PhaseInversion,
     scratch: &mut [f32],

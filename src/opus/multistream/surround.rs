@@ -87,8 +87,8 @@ impl Encoder {
     ) -> Result<(), Error> {
         let channels = self.layout.channels();
         let overlap = mode.overlap;
-        let upsample = resampling_factor(self.sample_rate.into());
-        let frame_len = frame_size * upsample as usize;
+        let upsample = resampling_factor(self.sample_rate as u32);
+        let frame_len = frame_size * upsample;
 
         // Frames longer than 20 ms take several MDCTs of 20 ms.
         let mut lm = 0;
@@ -114,7 +114,6 @@ impl Encoder {
             preemphasis(
                 x,
                 &mut input[overlap..],
-                frame_len as i32,
                 1,
                 upsample,
                 &mode.preemph,
@@ -143,7 +142,7 @@ impl Encoder {
                 // The zeros inserted by the upsampling lower the level, and repeat the spectrum
                 // above `bound`.
                 if upsample != 1 {
-                    let bound = freq_size / upsample as usize;
+                    let bound = freq_size / upsample;
                     for f in &mut freq[..bound] {
                         *f *= upsample as f32;
                     }

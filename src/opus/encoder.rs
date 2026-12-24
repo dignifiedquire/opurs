@@ -312,9 +312,9 @@ impl Encoder {
         silk_mode.reduced_dependency = false;
 
         // Build CELT encoder state
-        let mut celt_enc = celt::Encoder::new(fs as i32, channels as i32, arch)?;
+        let mut celt_enc = celt::Encoder::new(fs, channels as usize, arch)?;
         celt_enc.signalling = false;
-        celt_enc.complexity = i32::from(silk_mode.complexity);
+        celt_enc.complexity = silk_mode.complexity;
 
         // Build analysis state
         let mut analysis = TonalityAnalysisState::default();
@@ -1024,7 +1024,7 @@ impl Encoder {
         }
         self.silk_mode.lbrr_coded = self.decide_fec(equiv_rate);
         if self.application != Application::RestrictedSilk {
-            self.celt_enc.lsb_depth = i32::from(lsb_depth);
+            self.celt_enc.lsb_depth = lsb_depth;
         }
         // CELT has no mediumband.
         if self.mode == Mode::CeltOnly && self.bandwidth == Bandwidth::Mediumband {
@@ -1223,7 +1223,7 @@ impl Encoder {
         let mut redundancy = switch != ModeSwitch::None;
         let mut celt_to_silk = switch == ModeSwitch::FromCelt;
         let mut ret = 0;
-        let mut start_band: i32 = 0;
+        let mut start_band = 0;
         let mut redundancy_bytes = 0;
         let mut nb_compr_bytes: usize;
         let mut redundant_rng: u32 = 0;
@@ -1586,14 +1586,14 @@ impl Encoder {
                 self.silk_bw_switch = true;
             }
         }
-        let endband: i32 = match curr_bandwidth {
+        let endband = match curr_bandwidth {
             Bandwidth::Narrowband => 13,
             Bandwidth::Mediumband | Bandwidth::Wideband => 17,
             Bandwidth::Superwideband => 19,
             Bandwidth::Fullband => 21,
         };
         self.celt_enc.end = endband;
-        self.celt_enc.stream_channels = self.stream_channels as i32;
+        self.celt_enc.stream_channels = self.stream_channels as usize;
         self.celt_enc.bitrate = -1;
         if self.mode != Mode::SilkOnly {
             let mut celt_pred: f32 = 2_f32;
@@ -1782,7 +1782,7 @@ impl Encoder {
                 // Upstream ignores the result of the prefill.
                 let _ = self.celt_enc.encode(
                     tmp_prefill,
-                    self.fs as i32 / 400,
+                    fs / 400,
                     &mut dummy_0,
                     2,
                     None,
@@ -1800,7 +1800,7 @@ impl Encoder {
                 }
                 let result = self.celt_enc.encode(
                     pcm_buf,
-                    frame_size as i32,
+                    frame_size,
                     &mut [],
                     nb_compr_bytes as i32,
                     Some(&mut enc),

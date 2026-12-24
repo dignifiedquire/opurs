@@ -299,7 +299,7 @@ impl Encoder {
         let surround_len = match encoders.first() {
             Some(encoder) if surround_channels > 0 => {
                 let mode = encoder.celt_enc.mode;
-                let frame = max_frame * resampling_factor(sample_rate.into()) as usize;
+                let frame = max_frame * resampling_factor(sample_rate as u32);
                 let freq = (mode.short_mdct_size << mode.max_lm) as usize;
                 frame + mode.overlap + max_frame + freq
             }
