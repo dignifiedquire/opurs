@@ -10,7 +10,7 @@ use crate::{
     opus::{
         decoder::{Clip, Input, PacketPart},
         multistream::layout::{Layout, frame_size},
-        packet::{Framing, MAX_FRAMES, count_samples, parse_frames},
+        packet::{Framing, count_samples, parse_frames},
     },
 };
 
@@ -219,8 +219,8 @@ impl Decoder {
             return Err(Error::InvalidPacket);
         }
         if !do_plc {
-            let samples = validate_packet(data, self.layout.streams() as i32, self.sample_rate)?;
-            if samples > frame_size {
+            let samples = validate_packet(data, self.layout.streams(), self.sample_rate as u32)?;
+            if samples > frame_size as usize {
                 return Err(Error::BufferTooSmall);
             }
         }
@@ -391,43 +391,24 @@ impl Decoder {
 }
 
 /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_packet_validate
-fn validate_packet(data: &[u8], nb_streams: i32, fs: i32) -> Result<i32, Error> {
+fn validate_packet(data: &[u8], nb_streams: usize, fs: u32) -> Result<usize, Error> {
     let mut payload = data;
-    let mut remaining = data.len() as i32;
-    let mut samples = 0i32;
+    let mut samples = 0;
 
     for stream_idx in 0..nb_streams {
-        if remaining <= 0 {
-            return Err(Error::InvalidPacket);
-        }
+        let framing = if stream_idx + 1 == nb_streams {
+            Framing::Standard
+        } else {
+            Framing::SelfDelimited
+        };
+        let (packet, rest) = payload.split_at(parse_frames(payload, framing)?.packet_len());
 
-        let mut size = [0i16; MAX_FRAMES];
-        let mut packet_offset = 0i32;
-        parse_frames(
-            payload,
-            if stream_idx == nb_streams - 1 {
-                Framing::Standard
-            } else {
-                Framing::SelfDelimited
-            },
-            None,
-            None,
-            &mut size,
-            None,
-            Some(&mut packet_offset),
-            None,
-        )?;
-        if packet_offset <= 0 || packet_offset > remaining {
-            return Err(Error::InvalidPacket);
-        }
-
-        let tmp_samples = count_samples(&payload[..packet_offset as usize], fs)?;
+        let tmp_samples = count_samples(packet, fs)?;
         if stream_idx != 0 && samples != tmp_samples {
             return Err(Error::InvalidPacket);
         }
         samples = tmp_samples;
-        payload = &payload[packet_offset as usize..];
-        remaining -= packet_offset;
+        payload = rest;
     }
 
     Ok(samples)

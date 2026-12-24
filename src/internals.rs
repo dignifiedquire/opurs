@@ -109,7 +109,7 @@ pub use crate::{
             ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
             parse_extensions, parse_extensions_by_frame,
         },
-        packet::{Framing, parse_frames},
+        packet::{FrameLayout, Framing, parse_frames},
         projection::matrix::MappingMatrix,
         repacketizer::{Fill, pad_with_extensions},
     },

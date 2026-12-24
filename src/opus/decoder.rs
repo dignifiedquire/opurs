@@ -21,7 +21,7 @@ use crate::dnn::weights::parse_weights;
 #[cfg(feature = "osce")]
 use crate::enums::OsceBwe;
 #[cfg(feature = "qext")]
-use crate::opus::extensions::ExtensionRef;
+use crate::opus::extensions::ExtensionIterator;
 use crate::{
     arch::select_arch,
     celt,
@@ -35,7 +35,7 @@ use crate::{
     error::Error,
     opus::{
         fades::smooth_fade,
-        packet::{Framing, MAX_FRAMES, Toc, count_samples, parse_frames},
+        packet::{Framing, Toc, count_samples, parse_frames},
         soft_clip::soft_clip,
     },
     silk,
@@ -220,8 +220,8 @@ impl Decoder {
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
-            match count_samples(data, i32::from(self.fs)) {
-                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
+            match count_samples(data, self.fs as u32) {
+                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples as i32),
                 _ => return Err(Error::InvalidPacket),
             }
         }
@@ -284,8 +284,8 @@ impl Decoder {
         }
         let (data, part) = input.into_parts();
         if !data.is_empty() && part == PacketPart::Audio {
-            match count_samples(data, i32::from(self.fs)) {
-                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples),
+            match count_samples(data, self.fs as u32) {
+                Ok(samples) if samples > 0 => frame_size = frame_size.min(samples as i32),
                 _ => return Err(Error::InvalidPacket),
             }
         }
@@ -1233,10 +1233,7 @@ impl Decoder {
         #[cfg(not(feature = "dred"))] _dred: Option<&()>,
         dred_offset: i32,
     ) -> Result<i32, Error> {
-        let mut i: i32;
         let mut nb_samples: usize = 0;
-        let mut offset: i32 = 0;
-        let mut size: [i16; MAX_FRAMES] = [0; MAX_FRAMES];
         self.validate();
         let channels = i32::from(self.channels);
         let fs = i32::from(self.fs);
@@ -1274,41 +1271,12 @@ impl Decoder {
         let toc = Toc(data[0]);
         let packet_mode = toc.mode();
         let packet_bandwidth = toc.bandwidth();
-        let packet_frame_size = toc.samples_per_frame(fs);
+        let packet_frame_size = toc.samples_per_frame(self.fs as u32) as i32;
         let packet_stream_channels = toc.channels();
-        let mut padding_len: i32 = 0;
-        let mut parsed_packet_offset: i32 = 0;
-        let count = parse_frames(
-            data,
-            framing,
-            None,
-            None,
-            &mut size,
-            Some(&mut offset),
-            Some(&mut parsed_packet_offset),
-            Some(&mut padding_len),
-        )?;
+        let layout = parse_frames(data, framing)?;
         if let Some(out_offset) = packet_offset {
-            *out_offset = parsed_packet_offset;
+            *out_offset = layout.packet_len() as i32;
         }
-        // For self-delimited multistream packets, extensions belong to the current
-        // sub-packet, not the whole remaining payload.
-        #[cfg(feature = "qext")]
-        let padding_data: &[u8] = if padding_len > 0 && !self.ignore_extensions {
-            let packet_len = if framing == Framing::SelfDelimited && parsed_packet_offset > 0 {
-                parsed_packet_offset as usize
-            } else {
-                data.len()
-            };
-            if packet_len >= padding_len as usize && packet_len <= data.len() {
-                &data[packet_len - padding_len as usize..packet_len]
-            } else {
-                &[]
-            }
-        } else {
-            &[]
-        };
-        let mut data = &data[offset as usize..];
         if part == PacketPart::Fec {
             let duration_copy: i32 = self.last_packet_duration;
             if frame_size < packet_frame_size
@@ -1352,7 +1320,7 @@ impl Decoder {
             self.frame_size = packet_frame_size;
             self.stream_channels = packet_stream_channels;
             self.decode_frame(
-                Some(&data[..size[0] as usize]),
+                layout.frames().next().map(|frame| &data[frame]),
                 &mut pcm[(channels * (frame_size - packet_frame_size)) as usize..],
                 packet_frame_size,
                 PacketPart::Fec,
@@ -1362,7 +1330,7 @@ impl Decoder {
             self.last_packet_duration = frame_size;
             return Ok(frame_size);
         }
-        if count * packet_frame_size > frame_size {
+        if layout.count() as i32 * packet_frame_size > frame_size {
             return Err(Error::BufferTooSmall);
         }
         self.mode = Some(packet_mode);
@@ -1370,55 +1338,32 @@ impl Decoder {
         self.frame_size = packet_frame_size;
         self.stream_channels = packet_stream_channels;
         #[cfg(feature = "qext")]
-        let mut iter = if !padding_data.is_empty() && !self.ignore_extensions {
-            Some(crate::opus::extensions::ExtensionIterator::new(
-                padding_data,
-                count,
-            ))
-        } else {
-            None
-        };
-        i = 0;
-        while i < count {
+        let mut iter = (!self.ignore_extensions)
+            .then(|| ExtensionIterator::new(&data[layout.padding()], layout.count()));
+        for (i, frame) in layout.frames().enumerate() {
+            #[cfg(not(feature = "qext"))]
+            let _ = i;
             // Per-frame QEXT extension lookup
             #[cfg(feature = "qext")]
-            let qext_payload: Option<&[u8]>;
+            let mut qext_payload = None;
             #[cfg(feature = "qext")]
-            {
-                let mut ext_data: Option<ExtensionRef> = None;
-                if let Some(ref mut it) = iter {
-                    // Search forward until we find an extension for frame >= i,
-                    // matching the C pattern of saving/restoring iterator state.
-                    loop {
-                        let frame_of_ext = ext_data.as_ref().map_or(-1, |e| e.frame);
-                        if frame_of_ext >= i {
+            if let Some(iter) = &mut iter {
+                while qext_payload.is_none() {
+                    let saved = iter.clone();
+                    match iter.find(QEXT_EXTENSION_ID as u8) {
+                        Ok(Some(ext)) if ext.frame < i => {}
+                        Ok(Some(ext)) if ext.frame == i => qext_payload = Some(ext.data),
+                        Ok(Some(_)) => {
+                            // A later frame has to find this extension again.
+                            *iter = saved;
                             break;
                         }
-                        let it_copy = it.clone();
-                        match it.find(QEXT_EXTENSION_ID) {
-                            Ok(Some(ext)) => {
-                                if ext.frame > i {
-                                    // Went past our frame — restore iterator
-                                    *it = it_copy;
-                                    ext_data = Some(ext);
-                                    break;
-                                }
-                                ext_data = Some(ext);
-                            }
-                            _ => break,
-                        }
+                        _ => break,
                     }
                 }
-                qext_payload = ext_data.and_then(|ext| {
-                    if ext.frame == i {
-                        Some(&padding_data[ext.data_offset..ext.data_offset + ext.len])
-                    } else {
-                        None
-                    }
-                });
             }
             let ret_1 = self.decode_frame(
-                Some(&data[..size[i as usize] as usize]),
+                Some(&data[frame]),
                 &mut pcm[(nb_samples * channels as usize)..],
                 frame_size - nb_samples as i32,
                 PacketPart::Audio,
@@ -1426,9 +1371,7 @@ impl Decoder {
                 qext_payload,
             )?;
             debug_assert_eq!(ret_1, packet_frame_size);
-            data = &data[size[i as usize] as usize..];
             nb_samples += ret_1 as usize;
-            i += 1;
         }
         self.last_packet_duration = nb_samples as i32;
         if clip == Clip::Soft {

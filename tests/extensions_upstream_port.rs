@@ -16,7 +16,7 @@ use opurs::{
 use rand_core::Rng;
 use test_common::TestRng;
 
-fn ext(id: i32, frame: i32, data: &[u8]) -> ExtensionData {
+fn ext(id: u8, frame: usize, data: &[u8]) -> ExtensionData {
     ExtensionData {
         id,
         frame,
@@ -25,7 +25,7 @@ fn ext(id: i32, frame: i32, data: &[u8]) -> ExtensionData {
 }
 
 fn check_ext_data(expected: &[ExtensionData], parsed: &[ExtensionData]) {
-    let mut prev_frame = -1;
+    let mut prev_frame = 0;
     let mut j = 0usize;
 
     for out in parsed {
@@ -148,7 +148,7 @@ fn extensions_generate_fail() {
 
     let mut packet = [0u8; 100];
     assert_eq!(
-        generate_extensions(&mut packet, &[ext(256, 0, b"a")], 11, Fill::Length),
+        generate_extensions(&mut packet, &[ext(255, 0, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
@@ -157,10 +157,6 @@ fn extensions_generate_fail() {
     );
     assert_eq!(
         generate_extensions(&mut packet, &[ext(33, 11, b"a")], 49, Fill::Length),
-        Err(Error::BadArg)
-    );
-    assert_eq!(
-        generate_extensions(&mut packet, &[ext(33, -1, b"a")], 11, Fill::Length),
         Err(Error::BadArg)
     );
     assert_eq!(
@@ -186,7 +182,7 @@ fn extensions_parse_success() {
     let len = generate_extensions(&mut packet, &exts, 11, Fill::Length).expect("generate");
     assert_eq!(len, 32);
 
-    let count = count_extensions(&packet[..len], 11).expect("count");
+    let count = count_extensions(&packet[..len], 11);
     assert_eq!(count, 4);
 
     let parsed = parse_extensions(&packet[..len], 10, 11).expect("parse");
@@ -301,12 +297,12 @@ fn extensions_repeating() {
         assert_eq!(len, encoded_len[nb_ext], "encoded length mismatch");
         payload.truncate(len);
 
-        let mut per_frame = [0i32; 48];
-        let count = count_extensions_per_frame(&payload, &mut per_frame, 3).expect("count_ext");
-        assert_eq!(count, nb_ext as i32, "count mismatch");
+        let mut per_frame = [0; 3];
+        let count = count_extensions_per_frame(&payload, &mut per_frame);
+        assert_eq!(count, nb_ext, "count mismatch");
 
-        let parsed = parse_extensions_by_frame(&payload, 13, &per_frame, 3)
-            .expect("parse_ext should succeed");
+        let parsed =
+            parse_extensions_by_frame(&payload, 13, &per_frame).expect("parse_ext should succeed");
         assert_eq!(parsed.len(), nb_ext, "parsed extension count mismatch");
         check_ext_data(expected, &parsed);
 
@@ -328,12 +324,11 @@ fn extensions_repeating() {
             changed = true;
         }
         if changed {
-            let mut per_frame2 = [0i32; 48];
-            let count2 = count_extensions_per_frame(&payload2, &mut per_frame2, 3)
-                .expect("count_ext mutated");
-            assert_eq!(count2, nb_ext as i32, "mutated count mismatch");
-            let parsed2 = parse_extensions_by_frame(&payload2, 13, &per_frame2, 3)
-                .expect("parse_ext mutated");
+            let mut per_frame2 = [0; 3];
+            let count2 = count_extensions_per_frame(&payload2, &mut per_frame2);
+            assert_eq!(count2, nb_ext, "mutated count mismatch");
+            let parsed2 =
+                parse_extensions_by_frame(&payload2, 13, &per_frame2).expect("parse_ext mutated");
             assert_eq!(parsed2.len(), nb_ext, "mutated parsed count mismatch");
             check_ext_data(expected, &parsed2);
         }
@@ -342,12 +337,11 @@ fn extensions_repeating() {
             let mut payload3 = payload2.clone();
             payload3.insert(9, (2 << 1) | 1);
             payload3.insert(5, (2 << 1) | 1);
-            let mut per_frame3 = [0i32; 48];
-            let count3 = count_extensions_per_frame(&payload3, &mut per_frame3, 3)
-                .expect("count_ext mutated 2");
-            assert_eq!(count3, nb_ext as i32, "mutated-2 count mismatch");
-            let parsed3 = parse_extensions_by_frame(&payload3, 13, &per_frame3, 3)
-                .expect("parse_ext mutated 2");
+            let mut per_frame3 = [0; 3];
+            let count3 = count_extensions_per_frame(&payload3, &mut per_frame3);
+            assert_eq!(count3, nb_ext, "mutated-2 count mismatch");
+            let parsed3 =
+                parse_extensions_by_frame(&payload3, 13, &per_frame3).expect("parse_ext mutated 2");
             assert_eq!(parsed3.len(), nb_ext, "mutated-2 parsed count mismatch");
             check_ext_data(expected, &parsed3);
         }
@@ -359,7 +353,7 @@ fn extensions_repeating() {
 fn random_extensions_parse() {
     const ITERATIONS: usize = 20_000;
     const MAX_EXTENSION_SIZE: usize = 200;
-    const MAX_NB_EXTENSIONS: i32 = ((MAX_EXTENSION_SIZE - 1) * 48) as i32;
+    const MAX_NB_EXTENSIONS: usize = (MAX_EXTENSION_SIZE - 1) * 48;
 
     let mut rng = TestRng::from_iseed(0xC001_C0DE);
     for _ in 0..ITERATIONS {
@@ -369,17 +363,13 @@ fn random_extensions_parse() {
             *byte = (rng.next_u32() & 0xFF) as u8;
         }
 
-        let max_ext = (rng.next_u32() % (MAX_NB_EXTENSIONS as u32 + 1)) as i32;
-        let nb_frames = (rng.next_u32() % 48 + 1) as i32;
+        let max_ext = rng.next_u32() as usize % (MAX_NB_EXTENSIONS + 1);
+        let nb_frames = rng.next_u32() as usize % 48 + 1;
 
         match parse_extensions(&payload, max_ext, nb_frames) {
             Ok(parsed) => {
                 for e in &parsed {
-                    assert!(
-                        (0..nb_frames).contains(&e.frame),
-                        "frame out of range: {}",
-                        e.frame
-                    );
+                    assert!(e.frame < nb_frames, "frame out of range: {}", e.frame);
                     assert!((2..=127).contains(&e.id), "id out of range: {}", e.id);
                 }
 
@@ -391,14 +381,12 @@ fn random_extensions_parse() {
                 };
                 out.truncate(gen_len);
 
-                let mut per_frame = [0i32; 48];
-                let count = count_extensions_per_frame(&out, &mut per_frame, nb_frames)
-                    .expect("count_ext roundtrip");
-                assert_eq!(count as usize, parsed.len(), "roundtrip count mismatch");
+                let mut per_frame = vec![0; nb_frames];
+                let count = count_extensions_per_frame(&out, &mut per_frame);
+                assert_eq!(count, parsed.len(), "roundtrip count mismatch");
 
-                let parsed2 =
-                    parse_extensions_by_frame(&out, MAX_NB_EXTENSIONS, &per_frame, nb_frames)
-                        .expect("parse_ext roundtrip");
+                let parsed2 = parse_extensions_by_frame(&out, MAX_NB_EXTENSIONS, &per_frame)
+                    .expect("parse_ext roundtrip");
                 assert_eq!(parsed2.len(), parsed.len(), "roundtrip parsed len mismatch");
                 check_ext_data(&parsed, &parsed2);
             }
@@ -425,60 +413,34 @@ fn repacketizer_out_range_impl() {
 
     let mut p0_ext = vec![0u8; p0.len() + 64];
     p0_ext[..p0.len()].copy_from_slice(&p0);
-    let p0_ext_cap = p0_ext.len() as i32;
-    let p0_len = pad_with_extensions(
-        &mut p0_ext,
-        p0.len() as i32,
-        p0_ext_cap,
-        Fill::Extensions,
-        &exts,
-    )
-    .expect("pad packet");
+    let p0_ext_cap = p0_ext.len();
+    let p0_len = pad_with_extensions(&mut p0_ext, p0.len(), p0_ext_cap, Fill::Extensions, &exts)
+        .expect("pad packet");
     assert!(p0_len > 0);
 
     let mut p2_ext = vec![0u8; p2.len() + 64];
     p2_ext[..p2.len()].copy_from_slice(&p2);
-    let p2_ext_cap = p2_ext.len() as i32;
-    let p2_len = pad_with_extensions(
-        &mut p2_ext,
-        p2.len() as i32,
-        p2_ext_cap,
-        Fill::Extensions,
-        &exts,
-    )
-    .expect("pad packet");
+    let p2_ext_cap = p2_ext.len();
+    let p2_len = pad_with_extensions(&mut p2_ext, p2.len(), p2_ext_cap, Fill::Extensions, &exts)
+        .expect("pad packet");
     assert!(p2_len > 0);
 
     let mut rp = Repacketizer::new();
-    rp.push(&p0_ext[..p0_len as usize]).unwrap();
+    rp.push(&p0_ext[..p0_len]).unwrap();
     rp.push(&p1).unwrap();
-    rp.push(&p2_ext[..p2_len as usize]).unwrap();
+    rp.push(&p2_ext[..p2_len]).unwrap();
 
     let mut packet_out = vec![0u8; 2048];
     let out_len = rp.emit(0..3, &mut packet_out).unwrap();
     assert!(out_len > 0, "emit returned zero");
 
-    let mut sizes = [0i16; 48];
-    let mut packet_offset = 0i32;
-    let mut padding_len = 0i32;
-    let frame_count = parse_frames(
-        &packet_out[..out_len],
-        Framing::Standard,
-        None,
-        None,
-        &mut sizes,
-        None,
-        Some(&mut packet_offset),
-        Some(&mut padding_len),
-    )
-    .expect("parse packet");
-    assert_eq!(frame_count, 3, "expected 3 frames");
-    assert!(padding_len > 0, "expected packet padding/extensions");
+    let layout = parse_frames(&packet_out[..out_len], Framing::Standard).expect("parse packet");
+    assert_eq!(layout.count(), 3, "expected 3 frames");
+    let padding = &packet_out[layout.padding()];
+    assert!(!padding.is_empty(), "expected packet padding/extensions");
 
-    let start = (packet_offset - padding_len) as usize;
-    let end = packet_offset as usize;
-    let parsed = parse_extensions(&packet_out[start..end], 10, frame_count)
-        .expect("parse repacketized extensions");
+    let parsed =
+        parse_extensions(padding, 10, layout.count()).expect("parse repacketized extensions");
     assert_eq!(parsed.len(), 4, "expected 4 extensions");
 
     let mut id33 = 0;
