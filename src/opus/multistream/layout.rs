@@ -1,8 +1,53 @@
 //! Multistream channel layouts and mapping families.
 //!
 //! Upstream C: `src/opus_multistream.c`
+//! Upstream C: `src/opus_multistream_encoder.c`
 
 use crate::{enums::c_enum, error::Error};
+
+// Index is channels-1.
+pub(crate) const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
+    VorbisLayout {
+        streams: 1,
+        coupled_streams: 0,
+        mapping: [0, 0, 0, 0, 0, 0, 0, 0],
+    },
+    VorbisLayout {
+        streams: 1,
+        coupled_streams: 1,
+        mapping: [0, 1, 0, 0, 0, 0, 0, 0],
+    },
+    VorbisLayout {
+        streams: 2,
+        coupled_streams: 1,
+        mapping: [0, 2, 1, 0, 0, 0, 0, 0],
+    },
+    VorbisLayout {
+        streams: 2,
+        coupled_streams: 2,
+        mapping: [0, 1, 2, 3, 0, 0, 0, 0],
+    },
+    VorbisLayout {
+        streams: 3,
+        coupled_streams: 2,
+        mapping: [0, 4, 1, 2, 3, 0, 0, 0],
+    },
+    VorbisLayout {
+        streams: 4,
+        coupled_streams: 2,
+        mapping: [0, 4, 1, 2, 3, 5, 0, 0],
+    },
+    VorbisLayout {
+        streams: 4,
+        coupled_streams: 3,
+        mapping: [0, 4, 1, 2, 3, 5, 6, 0],
+    },
+    VorbisLayout {
+        streams: 5,
+        coupled_streams: 3,
+        mapping: [0, 6, 1, 2, 3, 4, 5, 7],
+    },
+];
 
 c_enum! {
     /// Channel mapping family of a multistream encoder, as Ogg Opus numbers them.
@@ -208,6 +253,55 @@ fn find_mapping_channel(layout: &Layout, target: i32, prev: i32) -> Option<usize
         .iter()
         .position(|&m| i32::from(m) == target)
         .map(|idx| start + idx)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct VorbisLayout {
+    streams: u8,
+    coupled_streams: u8,
+    mapping: [u8; 8],
+}
+
+/// Returns the layout `family` defines for `channels` channels.
+///
+/// Upstream C: src/opus_multistream_encoder.c:opus_multistream_surround_encoder_init
+pub(crate) fn surround_layout(channels: u8, family: MappingFamily) -> Result<Layout, Error> {
+    if channels == 0 {
+        return Err(Error::BadArg);
+    }
+    let len = usize::from(channels);
+    match family {
+        MappingFamily::Rtp => match channels {
+            1 => Layout::new(1, 0, &[0]),
+            2 => Layout::new(1, 1, &[0, 1]),
+            _ => Err(Error::Unimplemented),
+        },
+        MappingFamily::Vorbis => {
+            let vorbis = VORBIS_MAPPINGS.get(len - 1).ok_or(Error::Unimplemented)?;
+            Layout::new(
+                vorbis.streams,
+                vorbis.coupled_streams,
+                &vorbis.mapping[..len],
+            )
+        }
+        MappingFamily::Ambisonics => {
+            let (order_plus_one, has_nondiegetic) =
+                ambisonics_order(channels).ok_or(Error::BadArg)?;
+            let coupled_streams = u8::from(has_nondiegetic);
+            let streams = order_plus_one * order_plus_one + coupled_streams;
+            let coupled_channels = 2 * coupled_streams;
+            let mapping: Vec<u8> = (0..streams - coupled_streams)
+                .map(|stream| coupled_channels + stream)
+                .chain(0..coupled_channels)
+                .collect();
+            Layout::new(streams, coupled_streams, &mapping)
+        }
+        MappingFamily::Discrete => {
+            let mapping: Vec<u8> = (0..channels).collect();
+            Layout::new(channels, 0, &mapping)
+        }
+        MappingFamily::AmbisonicsProjection => Err(Error::Unimplemented),
+    }
 }
 
 #[cfg(test)]

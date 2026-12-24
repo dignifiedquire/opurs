@@ -5,11 +5,12 @@
 use crate::{
     enums::{Bandwidth, Complexity, PhaseInversion, SampleRate},
     error::Error,
+    opus,
     opus::{
-        mapping_matrix::{DemixingMatrix, MappingMatrix},
-        opus_decoder::{self, Clip, Input},
-        opus_multistream::{Layout, frame_size},
-        opus_multistream_decoder,
+        decoder::{Clip, Input},
+        multistream,
+        multistream::layout::{Layout, frame_size},
+        projection::matrix::{DemixingMatrix, MappingMatrix},
     },
 };
 
@@ -20,7 +21,7 @@ use crate::{
 pub struct Decoder {
     channels: i32,
     demixing_matrix: MappingMatrix,
-    decoder: opus_multistream_decoder::Decoder,
+    decoder: multistream::Decoder,
 }
 
 impl Decoder {
@@ -56,8 +57,7 @@ impl Decoder {
             MappingMatrix::from_bytes_le(channels, input_channels, 0, matrix.as_bytes())?;
 
         // Decode to "input streams" channels first, then project to output channels.
-        let decoder =
-            opus_multistream_decoder::Decoder::new(sample_rate, &layout.decoded_channel_layout())?;
+        let decoder = multistream::Decoder::new(sample_rate, &layout.decoded_channel_layout())?;
 
         Ok(Self {
             channels,
@@ -274,14 +274,14 @@ impl Decoder {
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
     #[must_use]
-    pub fn stream(&self, index: usize) -> Option<&opus_decoder::Decoder> {
+    pub fn stream(&self, index: usize) -> Option<&opus::Decoder> {
         self.decoder.stream(index)
     }
 
     /// Returns the decoder of stream `index` to change, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_projection.h:opus_projection_decoder_ctl
-    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus_decoder::Decoder> {
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Decoder> {
         self.decoder.stream_mut(index)
     }
 }

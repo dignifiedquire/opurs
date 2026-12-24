@@ -2,164 +2,48 @@
 //!
 //! Upstream C: `src/analysis.c`
 
-#[derive(Copy, Clone, Debug, Default)]
-#[repr(C)]
-pub(crate) struct AnalysisInfo {
-    pub valid: i32,
-    pub tonality: f32,
-    pub tonality_slope: f32,
-    pub noisiness: f32,
-    pub activity: f32,
-    pub music_prob: f32,
-    pub music_prob_min: f32,
-    pub music_prob_max: f32,
-    pub bandwidth: i32,
-    pub activity_probability: f32,
-    pub max_pitch_ratio: f32,
-    pub leak_boost: [u8; 19],
-}
-pub(crate) const LEAK_BANDS: i32 = 19;
+mod mlp;
+mod mlp_weights;
+mod tables;
 
-/// Safe representation of interleaved PCM input for downmixing.
-#[derive(derive_more::Debug)]
-pub enum DownmixInput<'a> {
-    Float(#[debug(skip)] &'a [f32]),
-    Int(#[debug(skip)] &'a [i16]),
-    Int24(#[debug(skip)] &'a [i32]),
-    /// 24-bit samples read as 16-bit samples in memory order, two per sample.
-    Int24AsInt(#[debug(skip)] &'a [i32]),
-}
+use std::{cmp::Ordering, f64::consts::PI};
 
-impl<'a> DownmixInput<'a> {
-    /// Downmix interleaved input into a mono output buffer.
-    ///
-    /// - `y`: output buffer (length >= `subframe`)
-    /// - `subframe`: number of output samples to produce
-    /// - `offset`: sample offset into the interleaved input
-    /// - `c1`: first channel index
-    /// - `c2`: second channel index (-1 = none, -2 = all channels)
-    /// - `channels`: total number of channels
-    pub fn downmix(
-        &self,
-        y: &mut [f32],
-        subframe: i32,
-        offset: i32,
-        c1: i32,
-        c2: i32,
-        channels: i32,
-    ) {
-        match self {
-            DownmixInput::Float(x) => {
-                let mut j = 0;
-                while j < subframe {
-                    y[j as usize] = x[((j + offset) * channels + c1) as usize] * SIG_SCALE;
-                    j += 1;
-                }
-                if c2 > -1 {
-                    j = 0;
-                    while j < subframe {
-                        y[j as usize] += x[((j + offset) * channels + c2) as usize] * SIG_SCALE;
-                        j += 1;
-                    }
-                } else if c2 == -2 {
-                    let mut c_idx = 1;
-                    while c_idx < channels {
-                        j = 0;
-                        while j < subframe {
-                            y[j as usize] +=
-                                x[((j + offset) * channels + c_idx) as usize] * SIG_SCALE;
-                            j += 1;
-                        }
-                        c_idx += 1;
-                    }
-                }
-                // Saturate and replace NaN to prevent downstream issues
-                for sample in y.iter_mut().take(subframe as usize) {
-                    *sample = sample.clamp(-65536.0, 65536.0);
-                    if sample.is_nan() {
-                        *sample = 0.0;
-                    }
-                }
-            }
-            DownmixInput::Int(x) => {
-                downmix_int(|i| x[i], y, subframe, offset, c1, c2, channels);
-            }
-            DownmixInput::Int24AsInt(x) => {
-                let x = |i: usize| {
-                    let [b0, b1, b2, b3] = x[i / 2].to_ne_bytes();
-                    let half = if i.is_multiple_of(2) {
-                        [b0, b1]
-                    } else {
-                        [b2, b3]
-                    };
-                    i16::from_ne_bytes(half)
-                };
-                downmix_int(x, y, subframe, offset, c1, c2, channels);
-            }
-            DownmixInput::Int24(x) => {
-                let mut j = 0;
-                while j < subframe {
-                    y[j as usize] = x[((j + offset) * channels + c1) as usize] as f32 / 256.0;
-                    j += 1;
-                }
-                if c2 > -1 {
-                    j = 0;
-                    while j < subframe {
-                        y[j as usize] += x[((j + offset) * channels + c2) as usize] as f32 / 256.0;
-                        j += 1;
-                    }
-                } else if c2 == -2 {
-                    let mut c_idx = 1;
-                    while c_idx < channels {
-                        j = 0;
-                        while j < subframe {
-                            y[j as usize] +=
-                                x[((j + offset) * channels + c_idx) as usize] as f32 / 256.0;
-                            j += 1;
-                        }
-                        c_idx += 1;
-                    }
-                }
-            }
-        }
-    }
-}
+use num_complex::Complex32;
 
-/// Downmixes interleaved 16-bit input, reading sample `i` as `x(i)`.
-///
-/// Upstream C: src/opus_encoder.c:downmix_int
-fn downmix_int(
-    x: impl Fn(usize) -> i16,
-    y: &mut [f32],
-    subframe: i32,
-    offset: i32,
-    c1: i32,
-    c2: i32,
-    channels: i32,
-) {
-    let mut j = 0;
-    while j < subframe {
-        y[j as usize] = f32::from(x(((j + offset) * channels + c1) as usize));
-        j += 1;
-    }
-    if c2 > -1 {
-        j = 0;
-        while j < subframe {
-            y[j as usize] += i32::from(x(((j + offset) * channels + c2) as usize)) as f32;
-            j += 1;
-        }
-    } else if c2 == -2 {
-        let mut c_idx = 1;
-        while c_idx < channels {
-            j = 0;
-            while j < subframe {
-                y[j as usize] += i32::from(x(((j + offset) * channels + c_idx) as usize)) as f32;
-                j += 1;
-            }
-            c_idx += 1;
-        }
-    }
-}
+use crate::{
+    arch::{Arch, opus_select_arch},
+    celt::{
+        encoder::{AnalysisInfo, LEAK_BANDS},
+        float_cast::float2int,
+        math::{fast_atan2f, log10, sqrt},
+        mode::CustomMode,
+    },
+    opus::{
+        activity::is_digital_silence,
+        analysis::{
+            mlp::run_analysis_mlp,
+            tables::{ANALYSIS_WINDOW, DCT_TABLE, STD_FEATURE_BIAS, TBANDS},
+        },
+        downmix::{DOWNMIX_BUF_SIZE, DownmixInput, downmix_and_resample},
+    },
+};
+
+pub(crate) const ANALYSIS_BUF_SIZE: i32 = 720;
+
+const DETECT_SIZE: i32 = 100;
+
+const NB_FRAMES: i32 = 8;
+
+const NB_TBANDS: i32 = 18;
+
+#[allow(clippy::approx_constant, reason = "keeps the C literals")]
+const LOG2_E_UPSTREAM: f32 = 1.442695f32;
+
+const NB_TONAL_SKIP_BANDS: i32 = 9;
+
+const LEAKAGE_OFFSET: f32 = 2.5f32;
+
+const LEAKAGE_SLOPE: f32 = 2.0f32;
 
 #[derive(Clone, derive_more::Debug)]
 #[repr(C)]
@@ -216,6 +100,7 @@ pub(crate) struct TonalityAnalysisState {
     #[debug(skip)]
     pub downmix_buf: Vec<f32>,
 }
+
 impl Default for TonalityAnalysisState {
     fn default() -> Self {
         Self {
@@ -255,496 +140,7 @@ impl Default for TonalityAnalysisState {
         }
     }
 }
-pub(crate) const ANALYSIS_BUF_SIZE: i32 = 720;
-/// At most `ANALYSIS_BUF_SIZE` samples at 24 kHz, so twice that at 48 kHz, and the same once the
-/// 16 kHz input is tripled.
-const DOWNMIX_BUF_SIZE: usize = 2 * ANALYSIS_BUF_SIZE as usize;
-pub(crate) const DETECT_SIZE: i32 = 100;
-pub(crate) const NB_FRAMES: i32 = 8;
-pub(crate) const NB_TBANDS: i32 = 18;
-use std::{cmp::Ordering, f64::consts::PI};
 
-use num_complex::Complex32;
-
-use crate::{
-    arch::{Arch, opus_select_arch},
-    celt::{
-        float_cast::{SIG_SCALE, float2int},
-        math::{fast_atan2f, log10, sqrt},
-        mode::CustomMode,
-    },
-    opus::mlp::analysis_mlp::run_analysis_mlp,
-};
-
-#[allow(clippy::approx_constant, reason = "keeps the C literals")]
-const LOG2_E_UPSTREAM: f32 = 1.442695f32;
-use crate::opus::opus_encoder::is_digital_silence;
-
-const DCT_TABLE: [f32; 128] = [
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.250000f32,
-    0.351851f32,
-    0.338330f32,
-    0.311806f32,
-    0.273300f32,
-    0.224292f32,
-    0.166664f32,
-    0.102631f32,
-    0.034654f32,
-    -0.034654f32,
-    -0.102631f32,
-    -0.166664f32,
-    -0.224292f32,
-    -0.273300f32,
-    -0.311806f32,
-    -0.338330f32,
-    -0.351851f32,
-    0.346760f32,
-    0.293969f32,
-    0.196424f32,
-    0.068975f32,
-    -0.068975f32,
-    -0.196424f32,
-    -0.293969f32,
-    -0.346760f32,
-    -0.346760f32,
-    -0.293969f32,
-    -0.196424f32,
-    -0.068975f32,
-    0.068975f32,
-    0.196424f32,
-    0.293969f32,
-    0.346760f32,
-    0.338330f32,
-    0.224292f32,
-    0.034654f32,
-    -0.166664f32,
-    -0.311806f32,
-    -0.351851f32,
-    -0.273300f32,
-    -0.102631f32,
-    0.102631f32,
-    0.273300f32,
-    0.351851f32,
-    0.311806f32,
-    0.166664f32,
-    -0.034654f32,
-    -0.224292f32,
-    -0.338330f32,
-    0.326641f32,
-    0.135299f32,
-    -0.135299f32,
-    -0.326641f32,
-    -0.326641f32,
-    -0.135299f32,
-    0.135299f32,
-    0.326641f32,
-    0.326641f32,
-    0.135299f32,
-    -0.135299f32,
-    -0.326641f32,
-    -0.326641f32,
-    -0.135299f32,
-    0.135299f32,
-    0.326641f32,
-    0.311806f32,
-    0.034654f32,
-    -0.273300f32,
-    -0.338330f32,
-    -0.102631f32,
-    0.224292f32,
-    0.351851f32,
-    0.166664f32,
-    -0.166664f32,
-    -0.351851f32,
-    -0.224292f32,
-    0.102631f32,
-    0.338330f32,
-    0.273300f32,
-    -0.034654f32,
-    -0.311806f32,
-    0.293969f32,
-    -0.068975f32,
-    -0.346760f32,
-    -0.196424f32,
-    0.196424f32,
-    0.346760f32,
-    0.068975f32,
-    -0.293969f32,
-    -0.293969f32,
-    0.068975f32,
-    0.346760f32,
-    0.196424f32,
-    -0.196424f32,
-    -0.346760f32,
-    -0.068975f32,
-    0.293969f32,
-    0.273300f32,
-    -0.166664f32,
-    -0.338330f32,
-    0.034654f32,
-    0.351851f32,
-    0.102631f32,
-    -0.311806f32,
-    -0.224292f32,
-    0.224292f32,
-    0.311806f32,
-    -0.102631f32,
-    -0.351851f32,
-    -0.034654f32,
-    0.338330f32,
-    0.166664f32,
-    -0.273300f32,
-];
-const ANALYSIS_WINDOW: [f32; 240] = [
-    0.000043f32,
-    0.000171f32,
-    0.000385f32,
-    0.000685f32,
-    0.001071f32,
-    0.001541f32,
-    0.002098f32,
-    0.002739f32,
-    0.003466f32,
-    0.004278f32,
-    0.005174f32,
-    0.006156f32,
-    0.007222f32,
-    0.008373f32,
-    0.009607f32,
-    0.010926f32,
-    0.012329f32,
-    0.013815f32,
-    0.015385f32,
-    0.017037f32,
-    0.018772f32,
-    0.020590f32,
-    0.022490f32,
-    0.024472f32,
-    0.026535f32,
-    0.028679f32,
-    0.030904f32,
-    0.033210f32,
-    0.035595f32,
-    0.038060f32,
-    0.040604f32,
-    0.043227f32,
-    0.045928f32,
-    0.048707f32,
-    0.051564f32,
-    0.054497f32,
-    0.057506f32,
-    0.060591f32,
-    0.063752f32,
-    0.066987f32,
-    0.070297f32,
-    0.073680f32,
-    0.077136f32,
-    0.080665f32,
-    0.084265f32,
-    0.087937f32,
-    0.091679f32,
-    0.095492f32,
-    0.099373f32,
-    0.103323f32,
-    0.107342f32,
-    0.111427f32,
-    0.115579f32,
-    0.119797f32,
-    0.124080f32,
-    0.128428f32,
-    0.132839f32,
-    0.137313f32,
-    0.141849f32,
-    0.146447f32,
-    0.151105f32,
-    0.155823f32,
-    0.160600f32,
-    0.165435f32,
-    0.170327f32,
-    0.175276f32,
-    0.180280f32,
-    0.185340f32,
-    0.190453f32,
-    0.195619f32,
-    0.200838f32,
-    0.206107f32,
-    0.211427f32,
-    0.216797f32,
-    0.222215f32,
-    0.227680f32,
-    0.233193f32,
-    0.238751f32,
-    0.244353f32,
-    0.250000f32,
-    0.255689f32,
-    0.261421f32,
-    0.267193f32,
-    0.273005f32,
-    0.278856f32,
-    0.284744f32,
-    0.290670f32,
-    0.296632f32,
-    0.302628f32,
-    0.308658f32,
-    0.314721f32,
-    0.320816f32,
-    0.326941f32,
-    0.333097f32,
-    0.339280f32,
-    0.345492f32,
-    0.351729f32,
-    0.357992f32,
-    0.364280f32,
-    0.370590f32,
-    0.376923f32,
-    0.383277f32,
-    0.389651f32,
-    0.396044f32,
-    0.402455f32,
-    0.408882f32,
-    0.415325f32,
-    0.421783f32,
-    0.428254f32,
-    0.434737f32,
-    0.441231f32,
-    0.447736f32,
-    0.454249f32,
-    0.460770f32,
-    0.467298f32,
-    0.473832f32,
-    0.480370f32,
-    0.486912f32,
-    0.493455f32,
-    0.500000f32,
-    0.506545f32,
-    0.513088f32,
-    0.519630f32,
-    0.526168f32,
-    0.532702f32,
-    0.539230f32,
-    0.545751f32,
-    0.552264f32,
-    0.558769f32,
-    0.565263f32,
-    0.571746f32,
-    0.578217f32,
-    0.584675f32,
-    0.591118f32,
-    0.597545f32,
-    0.603956f32,
-    0.610349f32,
-    0.616723f32,
-    0.623077f32,
-    0.629410f32,
-    0.635720f32,
-    0.642008f32,
-    0.648271f32,
-    0.654508f32,
-    0.660720f32,
-    0.666903f32,
-    0.673059f32,
-    0.679184f32,
-    0.685279f32,
-    0.691342f32,
-    0.697372f32,
-    0.703368f32,
-    0.709330f32,
-    0.715256f32,
-    0.721144f32,
-    0.726995f32,
-    0.732807f32,
-    0.738579f32,
-    0.744311f32,
-    0.750000f32,
-    0.755647f32,
-    0.761249f32,
-    0.766807f32,
-    0.772320f32,
-    0.777785f32,
-    0.783203f32,
-    0.788573f32,
-    0.793893f32,
-    0.799162f32,
-    0.804381f32,
-    0.809547f32,
-    0.814660f32,
-    0.819720f32,
-    0.824724f32,
-    0.829673f32,
-    0.834565f32,
-    0.839400f32,
-    0.844177f32,
-    0.848895f32,
-    0.853553f32,
-    0.858151f32,
-    0.862687f32,
-    0.867161f32,
-    0.871572f32,
-    0.875920f32,
-    0.880203f32,
-    0.884421f32,
-    0.888573f32,
-    0.892658f32,
-    0.896677f32,
-    0.900627f32,
-    0.904508f32,
-    0.908321f32,
-    0.912063f32,
-    0.915735f32,
-    0.919335f32,
-    0.922864f32,
-    0.926320f32,
-    0.929703f32,
-    0.933013f32,
-    0.936248f32,
-    0.939409f32,
-    0.942494f32,
-    0.945503f32,
-    0.948436f32,
-    0.951293f32,
-    0.954072f32,
-    0.956773f32,
-    0.959396f32,
-    0.961940f32,
-    0.964405f32,
-    0.966790f32,
-    0.969096f32,
-    0.971321f32,
-    0.973465f32,
-    0.975528f32,
-    0.977510f32,
-    0.979410f32,
-    0.981228f32,
-    0.982963f32,
-    0.984615f32,
-    0.986185f32,
-    0.987671f32,
-    0.989074f32,
-    0.990393f32,
-    0.991627f32,
-    0.992778f32,
-    0.993844f32,
-    0.994826f32,
-    0.995722f32,
-    0.996534f32,
-    0.997261f32,
-    0.997902f32,
-    0.998459f32,
-    0.998929f32,
-    0.999315f32,
-    0.999615f32,
-    0.999829f32,
-    0.999957f32,
-    1.000000f32,
-];
-const TBANDS: [i32; 19] = [
-    4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 136, 160, 192, 240,
-];
-pub(crate) const NB_TONAL_SKIP_BANDS: i32 = 9;
-fn silk_resampler_down2_hp(s: &mut [f32; 3], out: &mut [f32], in_0: &[f32], in_len: i32) -> f32 {
-    let len2: i32 = in_len / 2;
-    let mut in32: f32;
-    let mut out32: f32;
-    let mut out32_hp: f32;
-    let mut y: f32;
-    let mut x: f32;
-    let mut hp_ener: f32 = 0 as f32;
-    let mut k = 0;
-    while k < len2 {
-        in32 = in_0[(2 * k) as usize];
-        y = in32 - s[0];
-        x = 0.6074371f32 * y;
-        out32 = s[0] + x;
-        s[0] = in32 + x;
-        out32_hp = out32;
-        in32 = in_0[(2 * k + 1) as usize];
-        y = in32 - s[1];
-        x = 0.15063f32 * y;
-        out32 += s[1];
-        out32 += x;
-        s[1] = in32 + x;
-        y = -in32 - s[2];
-        x = 0.15063f32 * y;
-        out32_hp += s[2];
-        out32_hp += x;
-        s[2] = -in32 + x;
-        hp_ener += out32_hp * out32_hp;
-        out[k as usize] = 0.5f32 * out32;
-        k += 1;
-    }
-    hp_ener
-}
-/// `buf` is scratch of at least [`DOWNMIX_BUF_SIZE`] values, and its contents on entry do not
-/// matter.
-pub fn downmix_and_resample(
-    input: &DownmixInput<'_>,
-    y: &mut [f32],
-    s: &mut [f32; 3],
-    buf: &mut [f32],
-    mut subframe: i32,
-    mut offset: i32,
-    c1: i32,
-    c2: i32,
-    c: i32,
-    fs: i32,
-) -> f32 {
-    let mut j: i32;
-    let mut ret: f32 = 0 as f32;
-    if subframe == 0 {
-        return 0 as f32;
-    }
-    debug_assert!(
-        matches!(fs, 16000 | 24000 | 48000),
-        "libopus: assert(fs == 48000 || fs == 24000 || fs == 16000) called"
-    );
-    if fs == 48000 {
-        subframe *= 2;
-        offset *= 2;
-    } else if fs == 16000 {
-        subframe = subframe * 2 / 3;
-        offset = offset * 2 / 3;
-    }
-    let tmp = &mut buf[..subframe as usize];
-    input.downmix(tmp, subframe, offset, c1, c2, c);
-    if (c2 == -2 && c == 2) || c2 > -1 {
-        j = 0;
-        while j < subframe {
-            tmp[j as usize] *= 0.5f32;
-            j += 1;
-        }
-    }
-    if fs == 48000 {
-        ret = silk_resampler_down2_hp(s, y, tmp, subframe);
-    } else if fs == 24000 {
-        y[..subframe as usize].copy_from_slice(&tmp[..subframe as usize]);
-    } else if fs == 16000 {
-        // C copies each sample three times into a second buffer. This triples them in place, from
-        // the end, so every sample is read before it is overwritten.
-        let n = subframe as usize;
-        for j in (0..n).rev() {
-            let v = buf[j];
-            buf[3 * j..3 * j + 3].fill(v);
-        }
-        silk_resampler_down2_hp(s, y, &buf[..3 * n], 3 * subframe);
-    }
-    ret *= 1.0f32 / 32768.0 / 32768.0;
-    ret
-}
 impl TonalityAnalysisState {
     pub(crate) fn init(&mut self, fs: i32) {
         self.arch = opus_select_arch();
@@ -987,20 +383,6 @@ impl TonalityAnalysisState {
         info_out.music_prob_max = prob_max;
     }
 }
-
-const STD_FEATURE_BIAS: [f32; 9] = [
-    5.684947f32,
-    3.475288f32,
-    1.770634f32,
-    1.599784f32,
-    3.773215f32,
-    2.163313f32,
-    1.260756f32,
-    1.116868f32,
-    1.918795f32,
-];
-pub(crate) const LEAKAGE_OFFSET: f32 = 2.5f32;
-pub(crate) const LEAKAGE_SLOPE: f32 = 2.0f32;
 
 fn tonality_analysis(
     tonal: &mut TonalityAnalysisState,
@@ -1676,6 +1058,7 @@ fn tonality_analysis(
         tonal.info[info_idx].max_pitch_ratio.to_bits()
     );
 }
+
 impl TonalityAnalysisState {
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn run_analysis(
@@ -1725,57 +1108,5 @@ impl TonalityAnalysisState {
             self.analysis_offset -= frame_size;
         }
         self.get_info(analysis_info, frame_size);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn downmix_and_resample_24k_passthrough_matches_downmix_scale() {
-        let input_pcm = vec![0.25f32; 16];
-        let input = DownmixInput::Float(&input_pcm);
-        let mut y = vec![0.0f32; 8];
-        let mut s = [0.0f32; 3];
-
-        let hp = downmix_and_resample(
-            &input,
-            &mut y,
-            &mut s,
-            &mut [0.0; DOWNMIX_BUF_SIZE],
-            8,
-            0,
-            0,
-            -1,
-            1,
-            24000,
-        );
-        assert_eq!(hp, 0.0);
-        for &v in &y {
-            assert!((v - 8192.0).abs() < 1e-3, "unexpected sample {v}");
-        }
-    }
-
-    #[cfg(debug_assertions)]
-    #[test]
-    #[should_panic]
-    fn downmix_and_resample_unsupported_fs_triggers_debug_assert() {
-        let input_pcm = vec![0.25f32; 8];
-        let input = DownmixInput::Float(&input_pcm);
-        let mut y = vec![0.0f32; 4];
-        let mut s = [0.0f32; 3];
-        let _ = downmix_and_resample(
-            &input,
-            &mut y,
-            &mut s,
-            &mut [0.0; DOWNMIX_BUF_SIZE],
-            4,
-            0,
-            0,
-            -1,
-            1,
-            44100,
-        );
     }
 }

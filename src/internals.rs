@@ -108,14 +108,14 @@ pub use crate::{
     },
     enums::Lfe,
     opus::{
-        analysis::DownmixInput,
+        downmix::DownmixInput,
         extensions::{
             OpusExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
             opus_packet_extensions_generate, opus_packet_extensions_parse,
             opus_packet_extensions_parse_ext,
         },
-        mapping_matrix::MappingMatrix,
         packet::opus_packet_parse_impl,
+        projection::matrix::MappingMatrix,
         repacketizer::opus_packet_pad_impl,
     },
     silk::{
@@ -180,8 +180,8 @@ pub mod hot_functions {
             transient::transient_analysis,
         },
         opus::{
-            analysis::downmix_and_resample,
-            opus_encoder::{dc_reject, hp_cutoff},
+            downmix::downmix_and_resample,
+            filters::{dc_reject, hp_cutoff},
         },
         silk::{
             float::noise_shaping::warped_autocorrelation,

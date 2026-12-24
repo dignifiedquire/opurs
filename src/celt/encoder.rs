@@ -33,9 +33,8 @@ use crate::{
         tone::tone_detect,
         transient::{patch_transient_decision, transient_analysis},
     },
-    enums::Bitrate,
+    enums::{Bitrate, OPUS_BITRATE_MAX},
     error::Error,
-    opus::{analysis::AnalysisInfo, opus_defines::OPUS_BITRATE_MAX},
 };
 
 /// Bands of every mode, without the bands of the quality extension.
@@ -53,6 +52,25 @@ const TO_OPUS_TABLE: [u8; 20] = [
     0xE0, 0xE8, 0xF0, 0xF8, 0xC0, 0xC8, 0xD0, 0xD8, 0xA0, 0xA8, 0xB0, 0xB8, 0x00, 0x00, 0x00, 0x00,
     0x80, 0x88, 0x90, 0x98,
 ];
+
+pub(crate) const LEAK_BANDS: i32 = 19;
+
+#[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
+pub(crate) struct AnalysisInfo {
+    pub valid: i32,
+    pub tonality: f32,
+    pub tonality_slope: f32,
+    pub noisiness: f32,
+    pub activity: f32,
+    pub music_prob: f32,
+    pub music_prob_min: f32,
+    pub music_prob_max: f32,
+    pub bandwidth: i32,
+    pub activity_probability: f32,
+    pub max_pitch_ratio: f32,
+    pub leak_boost: [u8; 19],
+}
 
 /// Upstream C: celt/celt.h:SILKInfo
 #[derive(Copy, Clone, Debug)]
@@ -1407,8 +1425,8 @@ impl Encoder {
         }
         #[cfg(feature = "qext")]
         if self.enable_qext != 0 {
-            use crate::{
-                celt::mode::tables_96000::QEXT_EXTENSION_ID, opus::opus_encoder::bitrate_to_bits,
+            use crate::celt::{
+                mode::tables_96000::QEXT_EXTENSION_ID, rate_control::bitrate_to_bits,
             };
 
             // QEXT gets no bits for the first 80 kb/s per channel, then 80% of the excess.

@@ -89,8 +89,8 @@ pub use error::{Error, Result};
 
 pub use crate::{
     opus::{
-        opus_decoder::{Decoder, Input},
-        opus_encoder::Encoder,
+        decoder::{Decoder, Input},
+        encoder::Encoder,
     },
     version::opus_get_version_string as version,
 };

@@ -4,14 +4,11 @@
 
 use std::f64::consts::PI;
 
-use crate::{
-    celt::{
-        comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, comb_filter},
-        encoder::{Encoder, prefilter_stride},
-        pitch::{pitch_downsample, pitch_search, remove_doubling},
-        time_frequency::sum_magnitudes,
-    },
-    opus::analysis::AnalysisInfo,
+use crate::celt::{
+    comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, comb_filter},
+    encoder::{AnalysisInfo, Encoder, prefilter_stride},
+    pitch::{pitch_downsample, pitch_search, remove_doubling},
+    time_frequency::sum_magnitudes,
 };
 
 impl Encoder {

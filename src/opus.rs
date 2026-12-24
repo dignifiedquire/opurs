@@ -2,19 +2,26 @@
 //!
 //! Upstream C: `src/`
 
+#![forbid(unsafe_code)]
+
+pub(crate) mod activity;
 pub(crate) mod analysis;
+pub(crate) mod decoder;
+pub(crate) mod downmix;
+#[cfg(feature = "dred")]
+pub(crate) mod dred;
+pub(crate) mod encoder;
 pub(crate) mod extensions;
-pub(crate) mod mapping_matrix;
-pub(crate) mod mlp;
-pub(crate) mod opus_decoder;
-pub(crate) mod opus_encoder;
-pub(crate) mod opus_multistream;
-pub(crate) mod opus_multistream_decoder;
-pub(crate) mod opus_multistream_encoder;
-pub(crate) mod opus_projection_decoder;
-pub(crate) mod opus_projection_encoder;
+pub(crate) mod fades;
+pub(crate) mod filters;
+pub(crate) mod multistream;
 pub(crate) mod packet;
-pub(crate) mod projection_matrices;
+pub(crate) mod projection;
+pub(crate) mod rate_control;
+pub(crate) mod redundancy;
 pub(crate) mod repacketizer;
-// stuff for structs that do not have a clear home, named after the header files
-pub(crate) mod opus_defines;
+pub(crate) mod soft_clip;
+pub(crate) mod stereo_width;
+
+pub(crate) use decoder::Decoder;
+pub(crate) use encoder::Encoder;

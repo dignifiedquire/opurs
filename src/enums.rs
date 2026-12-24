@@ -9,10 +9,7 @@
 
 use std::num::NonZeroU32;
 
-use crate::{
-    error::Error,
-    opus::opus_defines::{OPUS_AUTO, OPUS_BITRATE_MAX},
-};
+use crate::error::Error;
 
 /// Defines an enum with upstream's `i32` values as its discriminants, and its `i32` conversions.
 ///
@@ -78,6 +75,10 @@ macro_rules! c_enum {
     };
 }
 pub(crate) use c_enum;
+
+const OPUS_AUTO: i32 = -1000;
+
+pub(crate) const OPUS_BITRATE_MAX: i32 = -1;
 
 c_enum! {
     /// An application profile, the use an encoder tunes its mode decisions for.
