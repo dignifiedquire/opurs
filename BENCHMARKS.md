@@ -15,19 +15,20 @@ all cases, over both machines for x86_64.
 
 | C build | x86_64 | M4 |
 |---|---|---|
-| Chromium | 0.64 to 0.92 | @@ |
-| Firefox | 0.48 to 0.86 | @@ |
+| Chromium | 0.64 to 0.92 | 0.58 to 0.90 |
+| Firefox | 0.48 to 0.86 | 0.62 to 0.74 |
 | Debian, all cases except voice decoding | 0.55 to 0.77 | - |
 | Debian, voice decoding | 0.36 to 0.51 | - |
 | Arch, all cases except voice decoding | 0.56 to 0.77 | - |
 | Arch, voice decoding | 0.36 to 0.50 | - |
-| Homebrew | 0.59 to 0.81 | @@ |
-| CMake | 0.55 to 0.79 | @@ |
-| Android | - | @@ |
+| Homebrew | 0.59 to 0.81 | 0.55 to 0.76 |
+| CMake | 0.55 to 0.79 | 0.78 to 0.95 |
+| Android | - | 0.68 to 0.90 |
 
-- On both x86_64 machines, opurs is faster than every C build in every case. @@M4@@
-- The closest case on both is the decoding of 5.1 against Chromium, at 0.92 and 0.91. With
-  the DNN features, NoLACE is closer, at 0.93 and 0.92.
+- On all three machines, opurs is faster than every C build in every case.
+- The closest case on x86_64 is the decoding of 5.1 against Chromium, at 0.92 and 0.91.
+  With the DNN features, NoLACE is closer, at 0.93 and 0.92. On the M4, the closest case
+  is the decoding of projection against CMake, at 0.95.
 - Voice decoding against Debian and Arch is so far ahead because their libraries compute
   the features for the speech enhancement even while the enhancement is off. opurs skips
   them. The builds without speech enhancement show the codec itself. These are Chromium,
@@ -100,24 +101,24 @@ builds the Chromium column, and Apple clang the CMake and Android columns.
 
 | Case | Complexity | Chromium | Firefox | Homebrew | CMake | Android |
 |---|---|---|---|---|---|---|
-| Encode voice, 12 kbps | 5 | @@ | @@ | @@ | @@ | @@ |
-| Encode voice, 12 kbps | 10 | @@ | @@ | @@ | @@ | @@ |
-| Encode voice, 32 kbps | 5 | @@ | @@ | @@ | @@ | @@ |
-| Encode voice, 32 kbps | 10 | @@ | @@ | @@ | @@ | @@ |
-| Encode music, 64 kbps | 5 | @@ | @@ | @@ | @@ | @@ |
-| Encode music, 64 kbps | 10 | @@ | @@ | @@ | @@ | @@ |
-| Encode music, 128 kbps | 5 | @@ | @@ | @@ | @@ | @@ |
-| Encode music, 128 kbps | 10 | @@ | @@ | @@ | @@ | @@ |
-| Decode voice, 12 kbps | - | @@ | @@ | @@ | @@ | @@ |
-| Decode voice, 32 kbps | - | @@ | @@ | @@ | @@ | @@ |
-| Decode music, 64 kbps | - | @@ | @@ | @@ | @@ | @@ |
-| Decode music, 128 kbps | - | @@ | @@ | @@ | @@ | @@ |
-| Encode 5.1, 256 kbps | 5 | @@ | @@ | @@ | @@ | @@ |
-| Encode 5.1, 256 kbps | 10 | @@ | @@ | @@ | @@ | @@ |
-| Decode 5.1, 256 kbps | - | @@ | @@ | @@ | @@ | @@ |
-| Encode projection, 192 kbps | 5 | @@ | no API | @@ | @@ | @@ |
-| Encode projection, 192 kbps | 10 | @@ | no API | @@ | @@ | @@ |
-| Decode projection, 192 kbps | - | @@ | no API | @@ | @@ | @@ |
+| Encode voice, 12 kbps | 5 | 0.79 | 0.65 | 0.75 | 0.83 | 0.87 |
+| Encode voice, 12 kbps | 10 | 0.75 | 0.69 | 0.55 | 0.78 | 0.84 |
+| Encode voice, 32 kbps | 5 | 0.78 | 0.66 | 0.74 | 0.83 | 0.87 |
+| Encode voice, 32 kbps | 10 | 0.74 | 0.68 | 0.57 | 0.78 | 0.83 |
+| Encode music, 64 kbps | 5 | 0.75 | 0.68 | 0.66 | 0.80 | 0.85 |
+| Encode music, 64 kbps | 10 | 0.80 | 0.69 | 0.69 | 0.86 | 0.84 |
+| Encode music, 128 kbps | 5 | 0.77 | 0.71 | 0.69 | 0.82 | 0.84 |
+| Encode music, 128 kbps | 10 | 0.82 | 0.72 | 0.72 | 0.88 | 0.82 |
+| Decode voice, 12 kbps | - | 0.58 | 0.62 | 0.73 | 0.79 | 0.76 |
+| Decode voice, 32 kbps | - | 0.71 | 0.69 | 0.76 | 0.87 | 0.74 |
+| Decode music, 64 kbps | - | 0.88 | 0.70 | 0.72 | 0.88 | 0.68 |
+| Decode music, 128 kbps | - | 0.87 | 0.73 | 0.75 | 0.89 | 0.72 |
+| Encode 5.1, 256 kbps | 5 | 0.80 | 0.74 | 0.72 | 0.85 | 0.90 |
+| Encode 5.1, 256 kbps | 10 | 0.83 | 0.74 | 0.74 | 0.89 | 0.87 |
+| Decode 5.1, 256 kbps | - | 0.90 | 0.73 | 0.76 | 0.90 | 0.71 |
+| Encode projection, 192 kbps | 5 | 0.77 | no API | 0.69 | 0.83 | 0.84 |
+| Encode projection, 192 kbps | 10 | 0.82 | no API | 0.71 | 0.88 | 0.82 |
+| Decode projection, 192 kbps | - | 0.86 | no API | 0.75 | 0.95 | 0.74 |
 
 ### DNN features
 
