@@ -327,7 +327,7 @@ impl NsqState {
             q1_q0 = q1_q10 >> 10;
             if lambda_q10 > 2048 {
                 // The rate moves the best level towards zero by half of lambda. This is more than a
-                // pulse here, so without the offset the two candidates below would miss it.
+                // pulse here, so without the offset the two candidates below could miss it.
                 let rdo_offset: i32 = lambda_q10 / 2 - 512;
                 if q1_q10 > rdo_offset {
                     q1_q0 = (q1_q10 - rdo_offset) >> 10;

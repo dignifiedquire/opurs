@@ -27,8 +27,8 @@ use crate::{
 /// Computes `d` LPC coefficients with Burg's method, and returns the residual energy.
 ///
 /// `x` holds `nb_subfr` subframes of `subfr_length` samples, and each one
-/// starts with the `d` samples preceding it. The inverse prediction gain never
-/// falls below `min_inv_gain`.
+/// starts with the `d` samples preceding it. The recursion stops when the
+/// inverse prediction gain falls to `min_inv_gain`.
 ///
 /// Upstream C: silk/float/burg_modified_FLP.c:silk_burg_modified_FLP
 pub fn burg_modified(
@@ -181,7 +181,9 @@ pub fn burg_modified(
 }
 
 impl CommonEncoderState {
-    /// Computes NLSFs, and picks the interpolation factor with the lowest residual energy.
+    /// Computes NLSFs, and searches for an interpolation factor with less residual energy.
+    ///
+    /// The search stops when the energy rises, and can miss the lowest one.
     ///
     /// The subframes of `x` are laid out as for [`burg_modified`].
     /// `min_inv_gain` is the inverse of the largest prediction gain.

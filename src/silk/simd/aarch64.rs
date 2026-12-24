@@ -204,7 +204,7 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
     rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
-/// Returns the inverse prediction gain in Q30, or 0 for an unstable filter.
+/// Returns the inverse prediction gain in Q30, or 0 for an unstable filter or too much gain.
 ///
 /// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:LPC_inverse_pred_gain_QA_neon
 #[target_feature(enable = "neon")]

@@ -114,15 +114,15 @@ const LTP_GAIN_VQ_2: [[i8; 5]; 32] = [
 
 pub(crate) const LTP_VQ_PTRS_Q7: [&[[i8; 5]]; 3] = [&LTP_GAIN_VQ_0, &LTP_GAIN_VQ_1, &LTP_GAIN_VQ_2];
 
-/// The largest magnitude of the frequency response of each vector above, in Q7.
+/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
 const LTP_GAIN_VQ_0_GAIN: [u8; 8] = [46, 2, 90, 87, 93, 91, 82, 98];
 
-/// The largest magnitude of the frequency response of each vector above, in Q7.
+/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
 const LTP_GAIN_VQ_1_GAIN: [u8; 16] = [
     109, 120, 118, 12, 113, 115, 117, 119, 99, 59, 87, 111, 63, 111, 112, 80,
 ];
 
-/// The largest magnitude of the frequency response of each vector above, in Q7.
+/// The largest magnitude of the frequency response of each vector above, rounded up in Q7.
 const LTP_GAIN_VQ_2_GAIN: [u8; 32] = [
     126, 124, 125, 124, 129, 121, 126, 23, 132, 127, 127, 127, 126, 127, 122, 133, 130, 134, 101,
     118, 119, 145, 126, 86, 124, 120, 123, 119, 170, 173, 107, 109,
@@ -333,7 +333,7 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
                 params.subfr_len as i32,
                 lin2log(sum1_q15 + penalty) - (15 << 7),
             );
-            // Only half of the code length counts, because that improves the quality slightly.
+            // Only half of the code length counts, to improve the quality slightly.
             bits_tot_q8 = bits_res_q8 + (u32::from(params.cl_q5[k]) << (3 - 1)) as i32;
             if bits_tot_q8 <= out.rate_dist_q8 {
                 out.rate_dist_q8 = bits_tot_q8;

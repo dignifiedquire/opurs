@@ -41,7 +41,8 @@ const MAX_LENGTH: usize = 96;
 
 /// Returns the gain that gives a warped filter a zero-mean log response in linear frequency.
 ///
-/// `coefs` leaves out the leading 1 of the monic filter.
+/// `coefs` holds the prediction coefficients of the monic filter, without its
+/// leading 1.
 ///
 /// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_gain
 #[inline]
@@ -56,9 +57,10 @@ fn warped_gain(coefs: &[f32], mut lambda: f32, order: usize) -> f32 {
     1.0f32 / (1.0f32 - lambda * gain)
 }
 
-/// Converts true warped coefficients to monic ones, and limits their magnitude to `limit`.
+/// Converts true warped coefficients to monic ones, and reduces magnitudes above `limit`.
 ///
-/// Up to 10 steps expand the bandwidth of the true coefficients for the limit.
+/// Up to 10 steps expand the bandwidth of the true coefficients. The result of
+/// the last one is not checked.
 ///
 /// Upstream C: silk/float/noise_shape_analysis_FLP.c:warped_true2monic_coefs
 #[inline]
@@ -182,7 +184,7 @@ impl EncoderState {
         if self.common.indices.signal_type == SignalType::Voiced {
             snr_adj_db += HARM_SNR_INCR_DB * self.ltp_corr;
         } else {
-            // The noisier the input, the less the SNR follows its target. At 15 dB they are equal.
+            // The noisier the input, the less the SNR follows its target. At 15 dB this adds 0.
             snr_adj_db += (-0.4f32 * self.common.snr_db_q7 as f32 * (1_f32 / 128.0f32) + 6.0f32)
                 * (1.0f32 - ps_enc_ctrl.input_quality);
         }
@@ -190,8 +192,7 @@ impl EncoderState {
             // `process_gains` makes the final choice.
             self.common.indices.quant_offset_type = QuantOffsetType::Low;
         } else {
-            // The energy of a sparse residual varies between segments of 2 ms, and the low offset
-            // suits it better.
+            // The energy of a sparse residual varies between segments of 2 ms.
             n_samples = 2 * self.common.fs_khz;
             energy_variation = 0.0f32;
             log_energy_prev = 0.0f32;
@@ -212,12 +213,12 @@ impl EncoderState {
                 self.common.indices.quant_offset_type = QuantOffsetType::High;
             }
         }
-        // The pitch analysis adds the same fraction of white noise, so `strength` never gets much
-        // larger than 1.
+        // The pitch analysis adds the same fraction of white noise, so `strength` is at most
+        // about 1.
         strength = FIND_PITCH_WHITE_NOISE_FRACTION * ps_enc_ctrl.pred_gain;
         let bwexp: f32 = BANDWIDTH_EXPANSION / (1.0f32 + strength * strength);
-        // Slightly more warping than in the quantizer moves the noise up in frequency, where it is
-        // masked better.
+        // This warps slightly more than the quantizer, to move the noise up in frequency and mask
+        // it better.
         let warping: f32 =
             self.common.warping_q16 as f32 / 65536.0f32 + 0.01f32 * ps_enc_ctrl.coding_quality;
         let length = self.common.shape_win_length;
@@ -409,7 +410,7 @@ pub fn warped_autocorrelation(
             last = *state;
             let mut warped_output = warping * last;
             for ((output, warped), &sample) in outputs.iter_mut().zip(&mut warped).zip(samples) {
-                // The dependency chain would be longer with `warping` factored out.
+                // The result would round differently with `warping` factored out.
                 let next = input + warped_output - *warped;
                 *sum = *sum + sample * next;
                 input = mem::replace(output, next);

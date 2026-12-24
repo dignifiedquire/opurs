@@ -314,7 +314,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
 #[inline]
 #[must_use]
 fn use_nsq_del_dec_avx2(arch: Arch, n_states: usize) -> bool {
-    // With one or two states, the AVX2 code is slower on some AMD Zen CPUs.
+    // With one or two states, the AVX2 code can be slower on some AMD Zen CPUs.
     arch.has_avx2() && n_states > 2 && n_states <= 4
 }
 
@@ -396,7 +396,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 #[inline]
 #[must_use]
 fn use_neon_nsq_del_dec(arch: Arch, n_states: usize) -> bool {
-    // The NEON code holds up to 4 states, and is slower than the scalar code with one or two.
+    // The NEON code holds up to 4 states, and can be slower than the scalar code with one or two.
     arch.has_neon() && n_states > 2 && n_states <= 4
 }
 

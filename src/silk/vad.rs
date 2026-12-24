@@ -65,7 +65,9 @@ pub(crate) struct VadState {
     /// The smoothed inverse of `nl`, scaled to `i32::MAX / nl`.
     pub inv_nl: [i32; 4],
     pub noise_level_bias: [i32; 4],
-    /// Counts up to 1000 frames, 20 s at 20 ms each. Until then, the noise levels adapt faster.
+    /// Counts up to 1000 frames, 20 s at 20 ms each.
+    ///
+    /// Until then, the adaptation of the noise levels has a minimum speed.
     pub counter: i32,
 }
 
@@ -73,7 +75,6 @@ impl VadState {
     /// Upstream C: silk/VAD.c:silk_VAD_Init
     pub(crate) fn reset(&mut self) {
         *self = Default::default();
-        // The first noise estimate is roughly pink, with a density inverse to the frequency.
         for b in 0..VAD_N_BANDS {
             self.noise_level_bias[b] = (50 / (b as i32 + 1)).max(1);
         }
@@ -112,7 +113,8 @@ impl VadState {
                 p_x[k] + self.noise_level_bias[k]
             };
             inv_nrg = 0x7fffffff / nrg;
-            // A band with much more energy than the noise holds speech, so its level adapts less.
+            // A band with much more energy than the noise probably holds speech, so its level
+            // adapts less.
             if nrg > (nl << 3) {
                 coef = VAD_NOISE_LEVEL_SMOOTH_COEF_Q16 >> 3;
             } else if nrg < nl {

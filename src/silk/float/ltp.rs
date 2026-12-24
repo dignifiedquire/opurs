@@ -75,7 +75,8 @@ pub fn corr_matrix(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Ar
 ///
 /// `lag` holds a lag per subframe. `r` is the LPC residual with the first
 /// subframe at `r_ptr`, and reaches [`LTP_ORDER`] samples past the last one.
-/// The correlations are normalized with the energy of the subframe.
+/// The correlations are divided by the energy of the subframe, or by a lower
+/// limit from the matrix.
 ///
 /// Upstream C: silk/float/find_LTP_FLP.c:silk_find_LTP_FLP
 pub(crate) fn find_ltp(

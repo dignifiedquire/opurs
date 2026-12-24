@@ -18,9 +18,9 @@ use crate::silk::{
 
 /// The numerators of the low-pass filters at the interpolation points of a bandwidth transition.
 ///
-/// The elliptic filters have a passband ripple of 0.1 dB, a stopband
-/// attenuation of 80 dB, and normalized cutoff frequencies from 0.95 to 0.35 in
-/// steps of 0.15.
+/// The elliptic filters have a passband ripple of 0.1 dB, and cutoff
+/// frequencies from 0.95 to 0.35 of the Nyquist frequency in steps of 0.15.
+/// They reach their attenuation of 80 dB close to the Nyquist frequency.
 const TRANSITION_LP_B_Q28: [[i32; TRANSITION_NB]; TRANSITION_INT_NUM] = [
     [250767114, 501534038, 250767114],
     [209867381, 419732057, 209867381],
@@ -223,8 +223,7 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
 
 /// Filters `signal` in place with a second-order ARMA filter.
 ///
-/// The length of `signal` must be even. The coefficients may vary slowly
-/// between calls.
+/// The length of `signal` must be even.
 ///
 /// Upstream C: silk/biquad_alt.c:silk_biquad_alt_stride1
 fn biquad_alt_stride1(b_q28: &[i32; 3], a_q28: &[i32; 2], s: &mut [i32; 2], signal: &mut [i16]) {

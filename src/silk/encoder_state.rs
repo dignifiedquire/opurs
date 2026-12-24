@@ -286,8 +286,8 @@ impl CommonEncoderState {
         self.lbrr_enabled = enc_control.lbrr_coded;
         if self.lbrr_enabled {
             if !lbrr_in_previous_packet {
-                // The previous packet left no redundancy for this one, so the frames get more bits
-                // and smaller gains. Their redundant copies need a larger increase.
+                // The previous packet left no redundancy for this one, so the frames can get more
+                // bits and smaller gains. Their redundant copies need a larger increase.
                 self.lbrr_gain_increases = 7;
             } else {
                 self.lbrr_gain_increases = (7 - smulwb(

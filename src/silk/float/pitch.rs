@@ -45,9 +45,9 @@ struct PitchIndices {
 ///
 /// `ltp_corr` is the normalized correlation of the previous frame, and receives
 /// the new one. `prev_lag` is 0 after an unvoiced frame. The first stage drops
-/// lags with less than `search_thres1` times the best correlation, and a voiced
-/// frame has a normalized correlation above `search_thres2`. Both lie between 0
-/// and 1.
+/// lags with less than `search_thres1` times the best correlation. The
+/// normalized correlation of a voiced frame, averaged over the subframes, is
+/// above `search_thres2`. Both lie between 0 and 1.
 ///
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]

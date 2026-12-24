@@ -40,7 +40,8 @@ impl EncoderState {
         let inv_max_sqr_val: f32 = (2f64.powf(f64::from(
             0.33f32 * (21.0f32 - self.common.snr_db_q7 as f32 * (1.0 / 128.0)),
         )) / self.common.subfr_length as f64) as f32;
-        // The ratio of residual energy to squared gain stays below `1 / inv_max_sqr_val`.
+        // The ratio of residual energy to squared gain is at most `1 / inv_max_sqr_val`, unless the
+        // gain reaches its upper limit.
         for k in 0..self.common.nb_subfr {
             gain = ps_enc_ctrl.gains[k];
             gain = sqrt(gain * gain + ps_enc_ctrl.res_nrg[k] * inv_max_sqr_val);
