@@ -408,7 +408,7 @@ pub fn warped_autocorrelation(
         }
         // Each section filters the outputs of the section before it for all samples of the pass.
         let mut outputs = *samples;
-        let mut warped = samples.map(|sample| warping * sample);
+        let mut warped: [_; SAMPLES_PER_PASS] = array::from_fn(|n| warping * samples[n]);
         let mut last = mem::replace(&mut last_input, samples[SAMPLES_PER_PASS - 1]);
         for (state, sum) in state[..order].iter_mut().zip(&mut sums[..order]) {
             let mut input = last;
