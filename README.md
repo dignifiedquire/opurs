@@ -1,6 +1,7 @@
 # opurs
 
 [![CI](https://github.com/dignifiedquire/opurs/actions/workflows/ci.yml/badge.svg)](https://github.com/dignifiedquire/opurs/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/dignifiedquire/opurs/branch/main/graph/badge.svg)](https://app.codecov.io/gh/dignifiedquire/opurs)
 [![Rust 1.89+](https://img.shields.io/badge/rust-1.89+-blue.svg)](https://www.rust-lang.org)
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](LICENSE)
 
