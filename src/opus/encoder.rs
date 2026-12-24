@@ -412,8 +412,8 @@ impl Encoder {
     /// Encodes a frame of interleaved `i16` samples into `output`, and returns the bytes written.
     ///
     /// The frame size is `pcm.len()` divided by the channel count, and must be a valid Opus frame
-    /// size at the encoder's sample rate. [`FrameDuration`](crate::FrameDuration) lists the
-    /// durations. The encoder fits the packet to `output`, and lowers the quality if it is short.
+    /// size at the encoder's sample rate. [`FrameDuration`] lists the durations. The encoder fits
+    /// the packet to `output`, and lowers the quality if it is short.
     ///
     /// # Errors
     ///

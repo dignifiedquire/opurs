@@ -1,7 +1,11 @@
-//! Precomputed ambisonics projection matrices copied from upstream libopus.
+//! Mixing and demixing matrices for the Ambisonics orders 1 to 5.
+//!
+//! Each matrix covers the channels of its order and a non-diegetic pair. An encoder without the
+//! pair reads only the rows and columns of its channels.
 //!
 //! Upstream C: `src/mapping_matrix.c`
 
+/// The arguments of [`MappingMatrix::new`](super::matrix::MappingMatrix::new).
 #[derive(Clone, Copy, derive_more::Debug)]
 pub(crate) struct MatrixDef {
     pub rows: usize,
@@ -468,6 +472,8 @@ const FIFTHOA_DEMIXING: MatrixDef = MatrixDef {
     data: &FIFTHOA_DEMIXING_DATA,
 };
 
+/// Returns the mixing and the demixing matrix, or `None` outside the orders 1 to 5.
+///
 /// Upstream C: src/opus_projection_encoder.c:opus_projection_ambisonics_encoder_init
 #[must_use]
 pub(crate) fn matrix_defs(order_plus_one: u8) -> Option<(&'static MatrixDef, &'static MatrixDef)> {

@@ -29,6 +29,7 @@ pub(crate) const MAX_OVERLAP: usize = 240;
 /// The position of a channel in a surround mix.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Position {
+    /// The LFE, left out of the masking.
     Unmixed,
     Left,
     Center,
@@ -49,7 +50,9 @@ fn channel_positions(channels: usize) -> [Position; 8] {
     }
 }
 
-/// Returns a rough approximation of `log2(2^a + 2^b)`.
+/// Returns an approximation of `log2(4^a + 4^b) / 2`, the sum of two energies.
+///
+/// `a` and `b` are the log2 of amplitudes, and the error is below 0.011.
 ///
 /// Upstream C: src/opus_multistream_encoder.c:logSum
 #[allow(clippy::excessive_precision, reason = "keeps the C literals")]
@@ -69,7 +72,10 @@ fn log_sum(a: f32, b: f32) -> f32 {
 }
 
 impl Encoder {
-    /// Computes each channel's band energies relative to the masking of the other channels.
+    /// Computes each channel's band energies relative to the masking of its side.
+    ///
+    /// `band_log_e` holds 21 bands per channel, in log2 of the amplitude. The LFE gets 0. A side is
+    /// masked by its channels and the center at -3 dB, and the center by the weaker side.
     ///
     /// Upstream C: src/opus_multistream_encoder.c:surround_analysis
     pub(super) fn surround_analysis(
@@ -84,7 +90,7 @@ impl Encoder {
         let upsample = resampling_factor(self.sample_rate.into());
         let frame_len = frame_size * upsample as usize;
 
-        // LM = log2(frame_len / 120)
+        // Frames longer than 20 ms take several MDCTs of 20 ms.
         let mut lm = 0;
         while lm < mode.max_lm {
             if (mode.short_mdct_size << lm) as usize == frame_len {
@@ -134,6 +140,8 @@ impl Encoder {
                     (mode.max_lm - lm) as usize,
                     1,
                 );
+                // The zeros inserted by the upsampling lower the level, and repeat the spectrum
+                // above `bound`.
                 if upsample != 1 {
                     let bound = freq_size / upsample as usize;
                     for f in &mut freq[..bound] {
@@ -142,7 +150,7 @@ impl Encoder {
                     freq[bound..].fill(0.0);
                 }
                 compute_band_energies(mode, freq, &mut tmp_e, 21, 1, lm, self.arch);
-                // With several frames, take the highest energy.
+                // Of several MDCTs, each band keeps the highest energy.
                 for (e, &t) in band_e.iter_mut().zip(&tmp_e) {
                     *e = max32(*e, t);
                 }
@@ -182,6 +190,7 @@ impl Encoder {
             let (left, right) = (mask_log_e[0][i], mask_log_e[2][i]);
             mask_log_e[1][i] = if left < right { left } else { right };
         }
+        // This turns the sum of a side into the mean of `(channels - 1) / 2` channels.
         let channel_offset = 0.5f32 * log2(2.0f32 / (channels - 1) as f32);
         for mask in &mut mask_log_e {
             for m in mask.iter_mut() {

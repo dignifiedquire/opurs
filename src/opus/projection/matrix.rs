@@ -1,4 +1,4 @@
-//! Mapping matrix utilities used by projection/ambisonics paths.
+//! Matrices mixing and demixing the channels of a projection codec.
 //!
 //! Upstream C: `src/mapping_matrix.c`
 
@@ -28,8 +28,8 @@ pub struct DemixingMatrix {
 impl DemixingMatrix {
     /// Creates a matrix from its coefficients and its output gain in Q8 dB.
     ///
-    /// `bytes` holds a little-endian `i16` coefficient per output channel and decoded channel,
-    /// each decoded channel's output channels in turn.
+    /// `bytes` holds a little-endian `i16` coefficient in Q15 per output channel and decoded
+    /// channel, each decoded channel's output channels in turn.
     #[must_use]
     pub fn new(bytes: &[u8], gain: i16) -> Self {
         Self {
@@ -51,13 +51,15 @@ impl DemixingMatrix {
     }
 }
 
+/// A matrix turning `cols` input channels into `rows` output channels.
+///
 /// Upstream C: src/mapping_matrix.h:MappingMatrix
 #[derive(Clone, derive_more::Debug)]
 pub struct MappingMatrix {
     rows: usize,
     cols: usize,
+    /// The multiplications do not apply the gain.
     gain: i16,
-    // Col-wise ordering: rows*col + row.
     #[debug(skip)]
     data: Vec<i16>,
 }
@@ -67,9 +69,13 @@ impl MappingMatrix {
     ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_get_size
     fn is_supported_size(rows: usize, cols: usize) -> bool {
+        // The coefficients have to fit an Ogg page of 65025 bytes, next to the 21 other bytes of
+        // the Opus header.
         rows <= MAX_CHANNELS && cols <= MAX_CHANNELS && 2 * rows * cols <= 65004
     }
 
+    /// Creates a matrix from its Q15 coefficients, column by column, and its gain in Q8 dB.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_init
     pub fn new(rows: usize, cols: usize, gain: i16, data: &[i16]) -> Result<Self, Error> {
         if !Self::is_supported_size(rows, cols) {
@@ -86,6 +92,8 @@ impl MappingMatrix {
         })
     }
 
+    /// Creates a matrix from little-endian coefficients, in the order of [`new`](Self::new).
+    ///
     /// Upstream C: src/opus_projection_decoder.c:opus_projection_decoder_init
     pub fn from_bytes_le(rows: usize, cols: usize, gain: i16, data: &[u8]) -> Result<Self, Error> {
         if !data.len().is_multiple_of(2) {
@@ -135,6 +143,10 @@ impl MappingMatrix {
         Ok(())
     }
 
+    /// Writes row `output_row` of the mixed `input` into every `output_rows`-th value of `output`.
+    ///
+    /// `input` is interleaved and has `input_rows` channels.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_multiply_channel_in_float
     pub fn multiply_channel_in_float(
         &self,
@@ -171,6 +183,11 @@ impl MappingMatrix {
         Ok(())
     }
 
+    /// Adds the share of column `input_row` to each channel of `output`.
+    ///
+    /// `input` holds the samples of that column in every `input_rows`-th value. `output` is
+    /// interleaved and has `output_rows` channels.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_multiply_channel_out_float
     pub fn multiply_channel_out_float(
         &self,
@@ -208,6 +225,8 @@ impl MappingMatrix {
         Ok(())
     }
 
+    /// Mixes `i16` input as [`multiply_channel_in_float`](Self::multiply_channel_in_float) does.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_multiply_channel_in_short
     pub fn multiply_channel_in_short(
         &self,
@@ -244,6 +263,10 @@ impl MappingMatrix {
         Ok(())
     }
 
+    /// Adds shares as [`multiply_channel_out_float`](Self::multiply_channel_out_float) does.
+    ///
+    /// Each share is rounded, and the sums wrap.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_multiply_channel_out_short
     pub fn multiply_channel_out_short(
         &self,
@@ -276,6 +299,8 @@ impl MappingMatrix {
         Ok(())
     }
 
+    /// Mixes 24-bit input as [`multiply_channel_in_float`](Self::multiply_channel_in_float) does.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_multiply_channel_in_int24
     pub fn multiply_channel_in_int24(
         &self,
@@ -312,6 +337,8 @@ impl MappingMatrix {
         Ok(())
     }
 
+    /// Adds shares as [`multiply_channel_out_short`](Self::multiply_channel_out_short) does.
+    ///
     /// Upstream C: src/mapping_matrix.c:mapping_matrix_multiply_channel_out_int24
     pub fn multiply_channel_out_int24(
         &self,

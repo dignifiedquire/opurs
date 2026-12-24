@@ -327,7 +327,7 @@ impl Decoder {
         self.decoders.first().map_or(0, opus::Decoder::gain)
     }
 
-    /// Returns the bandwidth of the last packet, or `None` before the first packet.
+    /// Returns the bandwidth of the first stream's last packet, or `None` before the first packet.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_decoder_ctl
     #[must_use]
@@ -371,6 +371,12 @@ fn max_frame_size(sample_rate: SampleRate) -> usize {
     sample_rate as usize / 25 * 3
 }
 
+/// Returns the samples per channel of a multistream packet.
+///
+/// # Errors
+///
+/// Returns [`Error::InvalidPacket`] if a stream is malformed or the streams differ in duration.
+///
 /// Upstream C: src/opus_multistream_decoder.c:opus_multistream_packet_validate
 fn validate_packet(data: &[u8], nb_streams: usize, fs: u32) -> Result<usize, Error> {
     let mut payload = data;

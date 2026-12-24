@@ -31,7 +31,7 @@ use crate::{
     },
 };
 
-/// Bytes of the largest packet a single stream can produce.
+/// Bytes of the largest packet a single stream can produce, six frames of 20 ms.
 ///
 /// Upstream C: src/opus_multistream_encoder.c:MS_FRAME_TMP
 #[cfg(not(feature = "qext"))]
@@ -67,6 +67,8 @@ pub(crate) enum ChannelSource<'a> {
 
 impl ChannelSource<'_> {
     /// Copies `frame_size` samples of `src_channel` into every `dst_stride`-th entry of `dst`.
+    ///
+    /// Full scale is 1.0 in `dst`.
     ///
     /// # Errors
     ///
@@ -149,13 +151,14 @@ impl ChannelSource<'_> {
 ///
 /// ```
 /// use opurs::{
-///     Application, Input, SampleRate,
+///     Application, Bitrate, Input, SampleRate,
 ///     multistream::{Decoder, Encoder, MappingFamily},
 /// };
 ///
 /// // 5.1 surround in the Vorbis channel order.
 /// let rate = SampleRate::Hz48000;
 /// let mut encoder = Encoder::surround(rate, 6, MappingFamily::Vorbis, Application::Audio)?;
+/// encoder.set_bitrate(Bitrate::try_from(256_000)?);
 /// let mut decoder = Decoder::new(rate, encoder.layout())?;
 ///
 /// let mut packet = [0u8; 4000];
@@ -227,8 +230,12 @@ impl Encoder {
     /// Creates an encoder for `channels` channels in the layout `family` defines for them.
     ///
     /// Vorbis layouts of three or more channels mask each channel by the others, and Ambisonics
-    /// layouts code every stream with CELT at equal rates. [`Encoder::layout`] returns the
-    /// streams and mapping a decoder needs.
+    /// layouts code every stream with CELT at equal rates. [`Encoder::layout`] returns the streams
+    /// and mapping a decoder needs.
+    ///
+    /// The Vorbis layouts with masking need an explicit bitrate from [`Encoder::set_bitrate`]. They
+    /// code every channel in narrowband with [`Bitrate::Auto`] (default) and [`Bitrate::Max`].
+    /// Above about 10 kb/s per channel, they code every channel except the LFE in fullband.
     ///
     /// # Errors
     ///
@@ -346,7 +353,7 @@ impl Encoder {
             .map_or(self.application, opus::Encoder::application)
     }
 
-    /// Resets every stream encoder and the surround analysis state.
+    /// Resets the surround analysis, and every stream as [`crate::Encoder::reset`] does.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn reset(&mut self) {
@@ -434,7 +441,7 @@ impl Encoder {
         }
     }
 
-    /// Sets the signal type hint of every stream, or lets each detect it with `None`.
+    /// Sets the signal type hint of every stream, or lets each detect it with `None` (default).
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_signal(&mut self, signal: Option<Signal>) {
@@ -495,7 +502,7 @@ impl Encoder {
         }
     }
 
-    /// Sets the duration of each coded frame, or follows the input with `None`.
+    /// Sets the duration of each coded frame, or follows the input with `None` (default).
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     pub fn set_frame_duration(&mut self, duration: Option<FrameDuration>) {
@@ -695,6 +702,8 @@ impl Encoder {
 
     /// Returns the sum of the streams' bitrates, in bits per second.
     ///
+    /// A new [`Encoder::set_bitrate`] shows only after the next encode.
+    ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn bitrate(&self) -> u32 {
@@ -704,7 +713,12 @@ impl Encoder {
     /// Encodes a frame of interleaved `i16` samples into `output`, and returns the bytes written.
     ///
     /// The frame size is `pcm.len()` divided by the channel count, and must be a valid Opus frame
-    /// size at the encoder's sample rate.
+    /// size at the encoder's sample rate. The encoder fits the packet to `output`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BadArg`] if `pcm` holds no valid frame, and [`Error::BufferTooSmall`] if
+    /// `output` has less than about two bytes per stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
@@ -747,6 +761,8 @@ impl Encoder {
 
     /// Splits the bitrate across the streams into `rates`, and returns their sum.
     ///
+    /// Every stream gets at least 500 bits per second. The sum can exceed a low bitrate.
+    ///
     /// Upstream C: src/opus_multistream_encoder.c:rate_allocation
     fn rate_allocation(&self, frame_size: usize, rates: &mut [i32]) -> u32 {
         let rates = &mut rates[..self.layout.streams()];
@@ -763,6 +779,8 @@ impl Encoder {
         rate_sum
     }
 
+    /// Gives each stream a rate for its band energies, and splits the rest by the type of stream.
+    ///
     /// Upstream C: src/opus_multistream_encoder.c:surround_rate_allocation
     fn surround_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
         let fs = i32::from(self.sample_rate);
@@ -782,7 +800,8 @@ impl Encoder {
             Bitrate::BitsPerSecond(bits) => i32::try_from(bits.get()).unwrap_or(i32::MAX),
         };
 
-        // The LFE gets a basic allocation, at most 1/20 of the rate beyond band energies.
+        // The LFE gets a basic allocation beyond its band energies. The limit of 1/20 of the
+        // bitrate avoids problems at very low rates.
         let lfe_offset = (bitrate / 20).min(3000) + 15 * frame_rate.max(50);
 
         // A starting bitrate per stream models the saving of coupled channels.
@@ -801,6 +820,7 @@ impl Encoder {
             - channel_offset * nb_normal;
         let channel_rate = (256 * i64::from(remaining) / i64::from(total)) as i32;
 
+        // The products with `channel_rate` wrap if many channels share a stream at a high bitrate.
         for (i, rate) in rates.iter_mut().enumerate() {
             *rate = if i < self.layout.coupled_streams() {
                 2 * channel_offset
@@ -813,6 +833,8 @@ impl Encoder {
         }
     }
 
+    /// Gives every stream the same rate, the coupled non-diegetic stream included.
+    ///
     /// Upstream C: src/opus_multistream_encoder.c:ambisonics_rate_allocation
     fn ambisonics_rate_allocation(&self, frame_size: usize, rates: &mut [i32]) {
         let fs = i32::from(self.sample_rate);
@@ -826,7 +848,6 @@ impl Encoder {
             Bitrate::Max => nb_channels * 750000,
             Bitrate::BitsPerSecond(bits) => i32::try_from(bits.get()).unwrap_or(i32::MAX),
         };
-        // Ambisonic (uncoupled) and non-diegetic (coupled) streams get equal rates.
         let per_stream_rate = total_rate / streams;
         rates.fill(per_stream_rate);
     }
