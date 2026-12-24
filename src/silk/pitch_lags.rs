@@ -27,20 +27,20 @@ pub(crate) const PITCH_CONTOUR_10_MS_ICDF: [u8; 12] =
 
 pub(crate) const PITCH_CONTOUR_10_MS_NB_ICDF: [u8; 3] = [113, 63, 0];
 
-const PE_NB_CBKS_STAGE3_MIN: i32 = 16;
-const PE_NB_CBKS_STAGE3_MID: i32 = 24;
+const PE_NB_CBKS_STAGE3_MIN: usize = 16;
+const PE_NB_CBKS_STAGE3_MID: usize = 24;
 pub(crate) const PE_NB_CBKS_STAGE3_MAX: usize = 34;
 pub(crate) const PE_NB_CBKS_STAGE3_10MS: usize = 12;
-pub(crate) const PE_NB_STAGE3_LAGS: i32 = 5;
+pub(crate) const PE_NB_STAGE3_LAGS: usize = 5;
 pub(crate) const PE_NB_CBKS_STAGE2_EXT: usize = 11;
 pub(crate) const PE_NB_CBKS_STAGE2_10MS: usize = 3;
 pub(crate) const PE_MAX_NB_SUBFR: usize = 4;
 const PE_MAX_NB_SUBFR_OVER_2: usize = PE_MAX_NB_SUBFR / 2;
-pub(crate) const PE_SUBFR_LENGTH_MS: i32 = 5;
-pub(crate) const PE_LTP_MEM_LENGTH_MS: i32 = 4 * PE_SUBFR_LENGTH_MS;
-pub(crate) const PE_MAX_LAG_MS: i32 = 18;
-pub(crate) const PE_MIN_LAG_MS: i32 = 2;
-pub(crate) const PE_NB_CBKS_STAGE2: i32 = 3;
+pub(crate) const PE_SUBFR_LENGTH_MS: usize = 5;
+pub(crate) const PE_LTP_MEM_LENGTH_MS: usize = 4 * PE_SUBFR_LENGTH_MS;
+pub(crate) const PE_MAX_LAG_MS: usize = 18;
+pub(crate) const PE_MIN_LAG_MS: usize = 2;
+pub(crate) const PE_NB_CBKS_STAGE2: usize = 3;
 pub(crate) const PE_SHORTLAG_BIAS: f32 = 0.2f32;
 pub(crate) const PE_PREVLAG_BIAS: f32 = 0.2f32;
 pub(crate) const PE_FLATCONTOUR_BIAS: f32 = 0.05f32;
@@ -126,8 +126,8 @@ pub(crate) fn decode_pitch(
         (&CB_LAGS_STAGE3_10_MS, PE_NB_CBKS_STAGE3_10MS)
     };
 
-    let min_lag = PE_MIN_LAG_MS * fs_khz as i32;
-    let max_lag = PE_MAX_LAG_MS * fs_khz as i32;
+    let min_lag = (PE_MIN_LAG_MS * fs_khz) as i32;
+    let max_lag = (PE_MAX_LAG_MS * fs_khz) as i32;
     let lag = min_lag + i32::from(lag_index);
 
     for (k, out_lag) in pitch_lags.iter_mut().enumerate() {

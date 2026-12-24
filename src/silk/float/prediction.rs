@@ -40,7 +40,7 @@ impl EncoderState {
         if self.common.indices.signal_type == SignalType::Voiced {
             debug_assert!(
                 self.common.ltp_mem_length - self.common.predict_lpc_order
-                    >= ps_enc_ctrl.pitch_l[0] as usize + 5 / 2
+                    >= ps_enc_ctrl.pitch_l[0] + 5 / 2
             );
             let nb_subfr = self.common.nb_subfr;
             let subfr_length = self.common.subfr_length;

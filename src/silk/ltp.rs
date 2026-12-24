@@ -131,7 +131,7 @@ const LTP_VQ_GAIN_PTRS_Q7: [&[u8]; 3] = [
     &LTP_GAIN_VQ_2_GAIN,
 ];
 
-const LTP_VQ_SIZES: [i8; 3] = [8, 16, 32];
+const LTP_VQ_SIZES: [usize; 3] = [8, 16, 32];
 
 /// Returns the periodicity index and the prediction gain in dB in Q7.
 ///
@@ -142,13 +142,10 @@ pub(crate) fn quant_ltp_gains(
     sum_log_gain_q7: &mut i32,
     xx_q17: &[i32],
     x_x_q17: &[i32],
-    subfr_len: i32,
-    nb_subfr: i32,
+    subfr_len: usize,
+    nb_subfr: usize,
     _arch: Arch,
 ) -> (i8, i32) {
-    let mut j: i32;
-    let mut k: i32;
-    let mut cbk_size: i32;
     let mut temp_idx: [i8; 4] = [0; 4];
     let mut res_nrg_q15: i32 = 0;
     let mut rate_dist_q7: i32;
@@ -159,20 +156,18 @@ pub(crate) fn quant_ltp_gains(
     min_rate_dist_q7 = i32::MAX;
     best_sum_log_gain_q7 = 0;
     let mut periodicity_index = 0;
-    k = 0;
-    while k < 3 {
+    for k in 0..3 {
         let gain_safety: i32 = (0.4f64 * f64::from((1) << 7) + 0.5f64) as i32;
-        let cl_ptr_q5 = LTP_GAIN_BITS_Q5_PTRS[k as usize];
-        let cbk_ptr_q7 = LTP_VQ_PTRS_Q7[k as usize].as_flattened();
-        let cbk_gain_ptr_q7 = LTP_VQ_GAIN_PTRS_Q7[k as usize];
-        cbk_size = i32::from(LTP_VQ_SIZES[k as usize]);
+        let cl_ptr_q5 = LTP_GAIN_BITS_Q5_PTRS[k];
+        let cbk_ptr_q7 = LTP_VQ_PTRS_Q7[k].as_flattened();
+        let cbk_gain_ptr_q7 = LTP_VQ_GAIN_PTRS_Q7[k];
+        let cbk_size = LTP_VQ_SIZES[k];
         let mut xx_off: usize = 0;
         let mut xx_off_small: usize = 0;
         res_nrg_q15 = 0;
         rate_dist_q7 = 0;
         sum_log_gain_tmp_q7 = *sum_log_gain_q7;
-        j = 0;
-        while j < nb_subfr {
+        for j in 0..nb_subfr {
             max_gain_q7 = log2lin(
                 (f64::from(MAX_SUM_LOG_GAIN_DB) / 6.0f64 * f64::from((1) << 7) + 0.5f64) as i32
                     - sum_log_gain_tmp_q7
@@ -181,18 +176,17 @@ pub(crate) fn quant_ltp_gains(
             let params = VqWmatEcParams {
                 xx_q17: &xx_q17[xx_off..xx_off + LTP_ORDER * LTP_ORDER],
                 x_x_q17: &x_x_q17[xx_off_small..xx_off_small + LTP_ORDER],
-                cb_q7: &cbk_ptr_q7[..cbk_size as usize * LTP_ORDER],
-                cb_gain_q7: &cbk_gain_ptr_q7[..cbk_size as usize],
-                cl_q5: &cl_ptr_q5[..cbk_size as usize],
+                cb_q7: &cbk_ptr_q7[..cbk_size * LTP_ORDER],
+                cb_gain_q7: &cbk_gain_ptr_q7[..cbk_size],
+                cl_q5: &cl_ptr_q5[..cbk_size],
                 subfr_len,
                 max_gain_q7,
-                l: cbk_size,
             };
             #[cfg(feature = "simd")]
             let vq = vq_wmat_ec(&params, _arch);
             #[cfg(not(feature = "simd"))]
             let vq = vq_wmat_ec_scalar(&params);
-            temp_idx[j as usize] = vq.ind;
+            temp_idx[j] = vq.ind;
             res_nrg_q15 =
                 if (res_nrg_q15 as u32).wrapping_add(vq.res_nrg_q15 as u32) & 0x80000000_u32 != 0 {
                     i32::MAX
@@ -216,26 +210,19 @@ pub(crate) fn quant_ltp_gains(
             };
             xx_off += LTP_ORDER * LTP_ORDER;
             xx_off_small += LTP_ORDER;
-            j += 1;
         }
         if rate_dist_q7 <= min_rate_dist_q7 {
             min_rate_dist_q7 = rate_dist_q7;
             periodicity_index = k as i8;
-            cbk_index[..nb_subfr as usize].copy_from_slice(&temp_idx[..nb_subfr as usize]);
+            cbk_index[..nb_subfr].copy_from_slice(&temp_idx[..nb_subfr]);
             best_sum_log_gain_q7 = sum_log_gain_tmp_q7;
         }
-        k += 1;
     }
     let best_cbk = LTP_VQ_PTRS_Q7[periodicity_index as usize];
-    j = 0;
-    while j < nb_subfr {
-        k = 0;
-        while k < LTP_ORDER as i32 {
-            b_q14[(j * LTP_ORDER as i32 + k) as usize] =
-                i16::from(best_cbk[cbk_index[j as usize] as usize][k as usize]) << 7;
-            k += 1;
+    for j in 0..nb_subfr {
+        for k in 0..LTP_ORDER {
+            b_q14[j * LTP_ORDER + k] = i16::from(best_cbk[cbk_index[j] as usize][k]) << 7;
         }
-        j += 1;
     }
     if nb_subfr == 2 {
         res_nrg_q15 >>= 1;
@@ -260,9 +247,8 @@ pub struct VqWmatEcParams<'a> {
     pub cb_gain_q7: &'a [u8],
     #[debug(skip)]
     pub cl_q5: &'a [u8],
-    pub subfr_len: i32,
+    pub subfr_len: usize,
     pub max_gain_q7: i32,
-    pub l: i32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -276,9 +262,7 @@ pub struct VqWmatEcResult {
 /// Upstream C: silk/VQ_WMat_EC.c:silk_VQ_WMat_EC_c
 #[must_use]
 pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
-    let mut k: i32;
     let mut gain_tmp_q7: i32;
-    let mut cb_row_off: usize;
     let mut neg_x_x_q24: [i32; 5] = [0; 5];
     let mut sum1_q15: i32;
     let mut sum2_q24: i32;
@@ -295,48 +279,46 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
         rate_dist_q8: i32::MAX,
         gain_q7: 0,
     };
-    cb_row_off = 0;
-    k = 0;
-    while k < params.l {
-        gain_tmp_q7 = i32::from(params.cb_gain_q7[k as usize]);
+    for k in 0..params.cl_q5.len() {
+        let cb_row_q7 = &params.cb_q7[k * LTP_ORDER..][..LTP_ORDER];
+        gain_tmp_q7 = i32::from(params.cb_gain_q7[k]);
         sum1_q15 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
         let penalty: i32 = (if gain_tmp_q7 - params.max_gain_q7 > 0 {
             gain_tmp_q7 - params.max_gain_q7
         } else {
             0
         }) << 11;
-        sum2_q24 =
-            neg_x_x_q24[0_usize] + params.xx_q17[1] * i32::from(params.cb_q7[cb_row_off + 1]);
-        sum2_q24 += params.xx_q17[2] * i32::from(params.cb_q7[cb_row_off + 2]);
-        sum2_q24 += params.xx_q17[3] * i32::from(params.cb_q7[cb_row_off + 3]);
-        sum2_q24 += params.xx_q17[4] * i32::from(params.cb_q7[cb_row_off + 4]);
+        sum2_q24 = neg_x_x_q24[0_usize] + params.xx_q17[1] * i32::from(cb_row_q7[1]);
+        sum2_q24 += params.xx_q17[2] * i32::from(cb_row_q7[2]);
+        sum2_q24 += params.xx_q17[3] * i32::from(cb_row_q7[3]);
+        sum2_q24 += params.xx_q17[4] * i32::from(cb_row_q7[4]);
         sum2_q24 <<= 1;
-        sum2_q24 += params.xx_q17[0] * i32::from(params.cb_q7[cb_row_off]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off]));
-        sum2_q24 =
-            neg_x_x_q24[1_usize] + params.xx_q17[7] * i32::from(params.cb_q7[cb_row_off + 2]);
-        sum2_q24 += params.xx_q17[8] * i32::from(params.cb_q7[cb_row_off + 3]);
-        sum2_q24 += params.xx_q17[9] * i32::from(params.cb_q7[cb_row_off + 4]);
+        sum2_q24 += params.xx_q17[0] * i32::from(cb_row_q7[0]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[0]));
+        sum2_q24 = neg_x_x_q24[1_usize] + params.xx_q17[7] * i32::from(cb_row_q7[2]);
+        sum2_q24 += params.xx_q17[8] * i32::from(cb_row_q7[3]);
+        sum2_q24 += params.xx_q17[9] * i32::from(cb_row_q7[4]);
         sum2_q24 <<= 1;
-        sum2_q24 += params.xx_q17[6] * i32::from(params.cb_q7[cb_row_off + 1]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off + 1]));
-        sum2_q24 =
-            neg_x_x_q24[2_usize] + params.xx_q17[13] * i32::from(params.cb_q7[cb_row_off + 3]);
-        sum2_q24 += params.xx_q17[14] * i32::from(params.cb_q7[cb_row_off + 4]);
+        sum2_q24 += params.xx_q17[6] * i32::from(cb_row_q7[1]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[1]));
+        sum2_q24 = neg_x_x_q24[2_usize] + params.xx_q17[13] * i32::from(cb_row_q7[3]);
+        sum2_q24 += params.xx_q17[14] * i32::from(cb_row_q7[4]);
         sum2_q24 <<= 1;
-        sum2_q24 += params.xx_q17[12] * i32::from(params.cb_q7[cb_row_off + 2]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off + 2]));
-        sum2_q24 =
-            neg_x_x_q24[3_usize] + params.xx_q17[19] * i32::from(params.cb_q7[cb_row_off + 4]);
+        sum2_q24 += params.xx_q17[12] * i32::from(cb_row_q7[2]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[2]));
+        sum2_q24 = neg_x_x_q24[3_usize] + params.xx_q17[19] * i32::from(cb_row_q7[4]);
         sum2_q24 <<= 1;
-        sum2_q24 += params.xx_q17[18] * i32::from(params.cb_q7[cb_row_off + 3]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off + 3]));
+        sum2_q24 += params.xx_q17[18] * i32::from(cb_row_q7[3]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[3]));
         sum2_q24 = neg_x_x_q24[4_usize] << 1;
-        sum2_q24 += params.xx_q17[24] * i32::from(params.cb_q7[cb_row_off + 4]);
-        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(params.cb_q7[cb_row_off + 4]));
+        sum2_q24 += params.xx_q17[24] * i32::from(cb_row_q7[4]);
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_row_q7[4]));
         if sum1_q15 >= 0 {
-            bits_res_q8 = smulbb(params.subfr_len, lin2log(sum1_q15 + penalty) - (15 << 7));
-            bits_tot_q8 = bits_res_q8 + (u32::from(params.cl_q5[k as usize]) << (3 - 1)) as i32;
+            bits_res_q8 = smulbb(
+                params.subfr_len as i32,
+                lin2log(sum1_q15 + penalty) - (15 << 7),
+            );
+            bits_tot_q8 = bits_res_q8 + (u32::from(params.cl_q5[k]) << (3 - 1)) as i32;
             if bits_tot_q8 <= out.rate_dist_q8 {
                 out.rate_dist_q8 = bits_tot_q8;
                 out.res_nrg_q15 = sum1_q15 + penalty;
@@ -344,8 +326,6 @@ pub fn vq_wmat_ec_scalar(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
                 out.gain_q7 = gain_tmp_q7;
             }
         }
-        cb_row_off += LTP_ORDER;
-        k += 1;
     }
     out
 }

@@ -50,7 +50,7 @@ fn bench_short_prediction(c: &mut Criterion) {
                 black_box(noise_shape_quantizer_short_prediction_scalar(
                     black_box(&buf32),
                     black_box(&coef16),
-                    order as i32,
+                    order,
                 ))
             });
         });
@@ -60,7 +60,7 @@ fn bench_short_prediction(c: &mut Criterion) {
                 black_box(noise_shape_quantizer_short_prediction(
                     black_box(&buf32),
                     black_box(&coef16),
-                    order as i32,
+                    order,
                     arch,
                 ))
             });
@@ -75,7 +75,7 @@ fn bench_inner_prod_aligned_scale(c: &mut Criterion) {
         let v1 = generate_i16_signal(n, 42);
         let v2 = generate_i16_signal(n, 123);
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            b.iter(|| black_box(inner_prod_aligned_scale(&v1, &v2, 4, n as i32)));
+            b.iter(|| black_box(inner_prod_aligned_scale(&v1, &v2, 4, n)));
         });
     }
     group.finish();
@@ -108,7 +108,7 @@ fn bench_feedback_loop(c: &mut Criterion) {
                     black_box(12345),
                     &mut data1,
                     &coef,
-                    order as i32,
+                    order,
                 ))
             });
         });
@@ -120,7 +120,7 @@ fn bench_feedback_loop(c: &mut Criterion) {
                     black_box(12345),
                     &mut data1,
                     &coef,
-                    order as i32,
+                    order,
                     arch,
                 ))
             });
@@ -151,9 +151,8 @@ fn bench_vq_wmat_ec(c: &mut Criterion) {
             cb_q7: &cb_q7,
             cb_gain_q7: &cb_gain_q7,
             cl_q5: &cl_q5,
-            subfr_len: ltp_order as i32,
+            subfr_len: ltp_order,
             max_gain_q7: 127,
-            l: l as i32,
         };
         let label = format!("L{}", l);
 

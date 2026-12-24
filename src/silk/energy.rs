@@ -55,13 +55,10 @@ pub(crate) fn sum_sqr_shift(x: &[i16]) -> ShiftedEnergy {
 
 /// Upstream C: silk/inner_prod_aligned.c:silk_inner_prod_aligned_scale
 #[must_use]
-pub fn inner_prod_aligned_scale(in_vec1: &[i16], in_vec2: &[i16], scale: i32, len: i32) -> i32 {
-    let mut _i: i32;
+pub fn inner_prod_aligned_scale(in_vec1: &[i16], in_vec2: &[i16], scale: i32, len: usize) -> i32 {
     let mut sum: i32 = 0;
-    _i = 0;
-    while _i < len {
-        sum += (i32::from(in_vec1[_i as usize]) * i32::from(in_vec2[_i as usize])) >> scale;
-        _i += 1;
+    for _i in 0..len {
+        sum += (i32::from(in_vec1[_i]) * i32::from(in_vec2[_i])) >> scale;
     }
     sum
 }
