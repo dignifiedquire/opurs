@@ -1240,9 +1240,7 @@ fn lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: usiz
     assert!((order == 10 || order == 16) && b.len() >= order);
     assert!(len <= order || len <= input.len());
 
-    for _i in order..len {
-        let i = _i;
-
+    for i in order..len {
         let in_v = _mm256_cvtepi16_epi32(loadu_i16x8(input, i - 8));
         let b_v = _mm256_cvtepi16_epi32(loadu_i16x8(b, 0));
         let mut sum = _mm256_mullo_epi32(in_v, mm256_reverse_epi32(b_v));
@@ -1262,14 +1260,14 @@ fn lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: usiz
 
         let out32_q12 = mm256_hsum_epi32(sum);
 
-        // Subtract prediction: silk_LSHIFT(in[_i], 12) - out32_q12
+        // Subtract prediction: silk_LSHIFT(in[i], 12) - out32_q12
         let out32_q12 = (i32::from(input[i]) << 12).wrapping_sub(out32_q12);
 
         // Scale to Q0 with rounding
         let out32 = rshift_round(out32_q12, 12);
 
         // Saturate output
-        out[_i] = sat16(out32);
+        out[i] = sat16(out32);
     }
 
     // Set first d output samples to zero
