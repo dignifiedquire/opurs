@@ -16,7 +16,7 @@ use crate::{
     silk::{
         constants::{LSF_COS_TAB_SZ_FIX, MAX_LPC_STABILIZE_ITERATIONS},
         encoder_state::CommonEncoderState,
-        fixed_point::{MAX_FILTER_ORDER, rshift_round, rshift_round64, smulww},
+        fixed_point::{MAX_FILTER_ORDER, rshift_round, rshift_round64, smlawb, smulbb, smulww},
         lpc::{bwexpander_32, lpc_fit},
         nlsf_tables::LSF_COS_TAB_FIX_Q12,
     },
@@ -50,10 +50,11 @@ impl CommonEncoderState {
             self.use_interpolated_nlsfs == 1
                 || i32::from(self.indices.nlsf_interp_coef_q2) == (1) << 2
         );
-        nlsf_mu_q20 = (i64::from((0.003f64 * f64::from((1) << 20) + 0.5f64) as i32)
-            + ((i64::from((-0.001f64 * f64::from((1) << 28) + 0.5f64) as i32)
-                * i64::from(self.speech_activity_q8 as i16))
-                >> 16)) as i32;
+        nlsf_mu_q20 = smlawb(
+            (0.003f64 * f64::from(1 << 20) + 0.5f64) as i32,
+            (-0.001f64 * f64::from(1 << 28) + 0.5f64) as i32,
+            self.speech_activity_q8,
+        );
         if self.nb_subfr == 2 {
             nlsf_mu_q20 = nlsf_mu_q20 + (nlsf_mu_q20 >> 1);
         }
@@ -76,10 +77,9 @@ impl CommonEncoderState {
                 &mut p_nlsfw0_temp_qw[..self.predict_lpc_order as usize],
                 &p_nlsf0_temp_q15[..self.predict_lpc_order as usize],
             );
-            i_sqr_q15 = (((i32::from(i16::from(self.indices.nlsf_interp_coef_q2))
+            i_sqr_q15 = ((i32::from(i16::from(self.indices.nlsf_interp_coef_q2))
                 * i32::from(i16::from(self.indices.nlsf_interp_coef_q2)))
-                as u32)
-                << 11) as i32 as i16;
+                << 11) as i16;
             _i = 0;
             while _i < self.predict_lpc_order {
                 p_nlsfw_qw[_i as usize] = ((i32::from(p_nlsfw_qw[_i as usize]) >> 1)
@@ -134,7 +134,7 @@ fn a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
             p[(n - 2) as usize] -= p[n as usize];
             n -= 1;
         }
-        p[(k - 2) as usize] -= ((p[k as usize] as u32) << 1) as i32;
+        p[(k - 2) as usize] -= p[k as usize] << 1;
         k += 1;
     }
 }
@@ -142,7 +142,7 @@ fn a2nlsf_trans_poly(p: &mut [i32], dd: i32) {
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF_eval_poly
 #[inline]
 fn a2nlsf_eval_poly(p: &[i32; MAX_FILTER_ORDER / 2 + 1], x: i32, dd: i32) -> i32 {
-    let x_q16 = ((x as u32) << 4) as i32;
+    let x_q16 = x << 4;
     let evaluate = |p: &[i32]| {
         p.iter()
             .rev()
@@ -241,22 +241,21 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32], d: i32) {
             }
             if (if ylo > 0 { ylo } else { -ylo }) < 65536 {
                 den = ylo - yhi;
-                nom = ((ylo as u32) << (8 - 3)) as i32 + (den >> 1);
+                nom = (ylo << (8 - 3)) + (den >> 1);
                 if den != 0 {
                     ffrac += nom / den;
                 }
             } else {
                 ffrac += ylo / ((ylo - yhi) >> (8 - 3));
             }
-            nlsf[root_ix as usize] =
-                (((k as u32) << 8) as i32 + ffrac).min(i32::from(i16::MAX)) as i16;
+            nlsf[root_ix as usize] = ((k << 8) + ffrac).min(i32::from(i16::MAX)) as i16;
             root_ix += 1;
             if root_ix >= d {
                 break;
             }
             use_q = (root_ix & 1) != 0;
             xlo = i32::from(LSF_COS_TAB_FIX_Q12[(k - 1) as usize]);
-            ylo = (((1 - (root_ix & 2)) as u32) << 12) as i32;
+            ylo = (1 - (root_ix & 2)) << 12;
         } else {
             k += 1;
             xlo = xhi;
@@ -612,7 +611,7 @@ pub(crate) fn interpolate(
     for ((xi, &x0), &x1) in xi.iter_mut().zip(x0.iter()).zip(x1.iter()) {
         let x0 = i32::from(x0);
         let x1 = i32::from(x1);
-        *xi = (x0 + ((i32::from((x1 - x0) as i16) * i32::from(ifact_q2 as i16)) >> 2)) as i16;
+        *xi = (x0 + (smulbb(x1 - x0, ifact_q2) >> 2)) as i16;
     }
 }
 

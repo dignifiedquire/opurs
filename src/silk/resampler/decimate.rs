@@ -4,9 +4,12 @@
 //! Upstream C: `silk/resampler_down2.c`
 //! Upstream C: `silk/resampler_private_AR2.c`
 
-use crate::silk::resampler::{
-    RESAMPLER_MAX_BATCH_SIZE_IN,
-    tables::{RESAMPLER_2_3_COEFS_LQ, RESAMPLER_DOWN2_0, RESAMPLER_DOWN2_1},
+use crate::silk::{
+    fixed_point::{smlawb, smulwb},
+    resampler::{
+        RESAMPLER_MAX_BATCH_SIZE_IN,
+        tables::{RESAMPLER_2_3_COEFS_LQ, RESAMPLER_DOWN2_0, RESAMPLER_DOWN2_1},
+    },
 };
 
 const ORDER_FIR: usize = 4;
@@ -36,16 +39,10 @@ pub(crate) fn resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut i
         let mut buf_ptr = buf.as_mut_slice();
         let mut counter = n_samples_in;
         while counter > 2 {
-            res_q6 = ((i64::from(buf_ptr[0]) * i64::from(RESAMPLER_2_3_COEFS_LQ[2])) >> 16) as i32;
-            res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[1]) * i64::from(RESAMPLER_2_3_COEFS_LQ[3])) >> 16))
-                as i32;
-            res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[2]) * i64::from(RESAMPLER_2_3_COEFS_LQ[5])) >> 16))
-                as i32;
-            res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[3]) * i64::from(RESAMPLER_2_3_COEFS_LQ[4])) >> 16))
-                as i32;
+            res_q6 = smulwb(buf_ptr[0], i32::from(RESAMPLER_2_3_COEFS_LQ[2]));
+            res_q6 = smlawb(res_q6, buf_ptr[1], i32::from(RESAMPLER_2_3_COEFS_LQ[3]));
+            res_q6 = smlawb(res_q6, buf_ptr[2], i32::from(RESAMPLER_2_3_COEFS_LQ[5]));
+            res_q6 = smlawb(res_q6, buf_ptr[3], i32::from(RESAMPLER_2_3_COEFS_LQ[4]));
 
             out[0] = (if (if 6 == 1 {
                 (res_q6 >> 1) + (res_q6 & 1)
@@ -68,16 +65,10 @@ pub(crate) fn resampler_down2_3(state: &mut [i32; 6], mut out: &mut [i16], mut i
             }) as i16;
             out = &mut out[1..];
 
-            res_q6 = ((i64::from(buf_ptr[1]) * i64::from(RESAMPLER_2_3_COEFS_LQ[4])) >> 16) as i32;
-            res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[2]) * i64::from(RESAMPLER_2_3_COEFS_LQ[5])) >> 16))
-                as i32;
-            res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[3]) * i64::from(RESAMPLER_2_3_COEFS_LQ[3])) >> 16))
-                as i32;
-            res_q6 = (i64::from(res_q6)
-                + ((i64::from(buf_ptr[4]) * i64::from(RESAMPLER_2_3_COEFS_LQ[2])) >> 16))
-                as i32;
+            res_q6 = smulwb(buf_ptr[1], i32::from(RESAMPLER_2_3_COEFS_LQ[4]));
+            res_q6 = smlawb(res_q6, buf_ptr[2], i32::from(RESAMPLER_2_3_COEFS_LQ[5]));
+            res_q6 = smlawb(res_q6, buf_ptr[3], i32::from(RESAMPLER_2_3_COEFS_LQ[3]));
+            res_q6 = smlawb(res_q6, buf_ptr[4], i32::from(RESAMPLER_2_3_COEFS_LQ[2]));
 
             out[0] = (if (if 6 == 1 {
                 (res_q6 >> 1) + (res_q6 & 1)
@@ -122,15 +113,15 @@ pub(crate) fn resampler_down2(s: &mut [i32; 2], out: &mut [i16], in_0: &[i16]) {
     debug_assert!(i32::from(RESAMPLER_DOWN2_0) > 0);
     debug_assert!(i32::from(RESAMPLER_DOWN2_1) < 0);
     for k in 0..out.len() {
-        let in32 = ((i32::from(in_0[2 * k]) as u32) << 10) as i32;
+        let in32 = i32::from(in_0[2 * k]) << 10;
         let y = in32 - s[0];
-        let x = (i64::from(y) + ((i64::from(y) * i64::from(RESAMPLER_DOWN2_1)) >> 16)) as i32;
+        let x = smlawb(y, y, i32::from(RESAMPLER_DOWN2_1));
         let mut out32 = s[0] + x;
         s[0] = in32 + x;
 
-        let in32 = ((i32::from(in_0[2 * k + 1]) as u32) << 10) as i32;
+        let in32 = i32::from(in_0[2 * k + 1]) << 10;
         let y = in32 - s[1];
-        let x = ((i64::from(y) * i64::from(RESAMPLER_DOWN2_0)) >> 16) as i32;
+        let x = smulwb(y, i32::from(RESAMPLER_DOWN2_0));
         out32 += s[1];
         out32 += x;
         s[1] = in32 + x;
@@ -163,11 +154,11 @@ pub(super) fn ar2(state: &mut [i32; 2], out_q8: &mut [i32], in_0: &[i16], a_q14:
     assert_eq!(out_q8.len(), in_0.len());
 
     for k in 0..in_0.len() {
-        let out32 = state[0] + ((i32::from(in_0[k]) as u32) << 8) as i32;
+        let out32 = state[0] + (i32::from(in_0[k]) << 8);
         out_q8[k] = out32;
 
-        let out32 = ((out32 as u32) << 2) as i32;
-        state[0] = (i64::from(state[1]) + ((i64::from(out32) * i64::from(a_q14[0])) >> 16)) as i32;
-        state[1] = ((i64::from(out32) * i64::from(a_q14[1])) >> 16) as i32;
+        let out32 = out32 << 2;
+        state[0] = smlawb(state[1], out32, i32::from(a_q14[0]));
+        state[1] = smulwb(out32, i32::from(a_q14[1]));
     }
 }

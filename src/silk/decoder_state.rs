@@ -29,7 +29,7 @@ use crate::{
         decoder::{FLAG_DECODE_LBRR, FLAG_DECODE_NORMAL},
         fixed_point::{
             div32_varq, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
-            smulwb, smulww,
+            smulbb, smulwb, smulww,
         },
         gains::dequantize_gains,
         indices::{
@@ -217,8 +217,7 @@ impl DecoderState {
         debug_assert!(fs_khz == 8 || fs_khz == 12 || fs_khz == 16);
         debug_assert!(self.nb_subfr == 4 || self.nb_subfr == 4 / 2);
         self.subfr_length = 5 * fs_khz as usize;
-        let frame_length: i32 =
-            i32::from(self.nb_subfr as i16) * i32::from(self.subfr_length as i16);
+        let frame_length: i32 = smulbb(self.nb_subfr as i32, self.subfr_length as i32);
         if self.fs_khz != fs_khz || self.fs_api_hz != fs_api_hz {
             ret += self
                 .resampler_state

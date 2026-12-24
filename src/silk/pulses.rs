@@ -451,7 +451,7 @@ pub(crate) fn decode_pulses(
                     let mut abs_q = i32::from(*pulse);
 
                     for _ in 0..n_lshifts {
-                        abs_q = ((abs_q as u32) << 1) as i32;
+                        abs_q <<= 1;
                         abs_q += ps_range_dec.decode_icdf(&LSB_ICDF, 8);
                     }
 

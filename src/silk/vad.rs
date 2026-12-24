@@ -13,7 +13,9 @@ use crate::silk::{
         VAD_NOISE_LEVEL_SMOOTH_COEF_Q16,
     },
     encoder_state::CommonEncoderState,
-    fixed_point::{lin2log, rshift_round, sat16, sigm_q15, smlawb, smulwb, sqrt_approx},
+    fixed_point::{
+        lin2log, rshift_round, sat16, sigm_q15, smlawb, smulbb, smulwb, smulww, sqrt_approx,
+    },
 };
 
 const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
@@ -92,19 +94,19 @@ impl VadState {
                 p_x[k as usize] + self.noise_level_bias[k as usize]
             };
             inv_nrg = 0x7fffffff / nrg;
-            if nrg > ((nl as u32) << 3) as i32 {
+            if nrg > (nl << 3) {
                 coef = VAD_NOISE_LEVEL_SMOOTH_COEF_Q16 >> 3;
             } else if nrg < nl {
                 coef = VAD_NOISE_LEVEL_SMOOTH_COEF_Q16;
             } else {
-                coef = ((i64::from(((i64::from(inv_nrg) * i64::from(nl)) >> 16) as i32)
-                    * i64::from(((1024) << 1) as i16))
-                    >> 16) as i32;
+                coef = smulwb(smulww(inv_nrg, nl), 1024 << 1);
             }
             coef = coef.max(min_coef);
-            self.inv_nl[k as usize] = (i64::from(self.inv_nl[k as usize])
-                + ((i64::from(inv_nrg - self.inv_nl[k as usize]) * i64::from(coef as i16)) >> 16))
-                as i32;
+            self.inv_nl[k as usize] = smlawb(
+                self.inv_nl[k as usize],
+                inv_nrg - self.inv_nl[k as usize],
+                coef,
+            );
             nl = 0x7fffffff / self.inv_nl[k as usize];
             nl = if nl < 0xffffff { nl } else { 0xffffff };
             self.nl[k as usize] = nl;
@@ -119,7 +121,7 @@ pub fn vad_energy_scalar(x: &[i16]) -> i32 {
     let mut sum: i32 = 0;
     for &sample in x {
         let x_tmp = i32::from(sample) >> 3;
-        sum += i32::from(x_tmp as i16) * i32::from(x_tmp as i16);
+        sum += smulbb(x_tmp, x_tmp);
     }
     sum
 }
@@ -267,21 +269,17 @@ impl CommonEncoderState {
             if speech_nrg > 0 {
                 if xnrg[b as usize] as u32 & 0xff800000_u32 == 0 {
                     nrg_to_noise_ratio_q8[b as usize] =
-                        ((xnrg[b as usize] as u32) << 8) as i32 / (ps_silk_vad.nl[b as usize] + 1);
+                        (xnrg[b as usize] << 8) / (ps_silk_vad.nl[b as usize] + 1);
                 } else {
                     nrg_to_noise_ratio_q8[b as usize] =
                         xnrg[b as usize] / ((ps_silk_vad.nl[b as usize] >> 8) + 1);
                 }
                 snr_q7 = lin2log(nrg_to_noise_ratio_q8[b as usize]) - 8 * 128;
-                sum_squared += i32::from(snr_q7 as i16) * i32::from(snr_q7 as i16);
+                sum_squared += smulbb(snr_q7, snr_q7);
                 if speech_nrg < (1) << 20 {
-                    snr_q7 = ((i64::from(((sqrt_approx(speech_nrg) as u32) << 6) as i32)
-                        * i64::from(snr_q7 as i16))
-                        >> 16) as i32;
+                    snr_q7 = smulwb(sqrt_approx(speech_nrg) << 6, snr_q7);
                 }
-                input_tilt = (i64::from(input_tilt)
-                    + ((i64::from(TILT_WEIGHTS[b as usize]) * i64::from(snr_q7 as i16)) >> 16))
-                    as i32;
+                input_tilt = smlawb(input_tilt, TILT_WEIGHTS[b as usize], snr_q7);
             } else {
                 nrg_to_noise_ratio_q8[b as usize] = 256;
             }
@@ -289,10 +287,8 @@ impl CommonEncoderState {
         }
         sum_squared /= 4;
         let p_snr_db_q7: i32 = i32::from((3 * sqrt_approx(sum_squared)) as i16);
-        sa_q15 = sigm_q15(
-            ((45000 * i64::from(p_snr_db_q7 as i16)) >> 16) as i32 - VAD_NEGATIVE_OFFSET_Q5,
-        );
-        self.input_tilt_q15 = (((sigm_q15(input_tilt) - 16384) as u32) << 1) as i32;
+        sa_q15 = sigm_q15(smulwb(45000, p_snr_db_q7) - VAD_NEGATIVE_OFFSET_Q5);
+        self.input_tilt_q15 = (sigm_q15(input_tilt) - 16384) << 1;
         speech_nrg = 0;
         b = 0;
         while b < VAD_N_BANDS {
@@ -305,26 +301,22 @@ impl CommonEncoderState {
         if speech_nrg <= 0 {
             sa_q15 >>= 1;
         } else if speech_nrg < 16384 {
-            speech_nrg = ((speech_nrg as u32) << 16) as i32;
+            speech_nrg <<= 16;
             speech_nrg = sqrt_approx(speech_nrg);
-            sa_q15 = ((i64::from(32768 + speech_nrg) * i64::from(sa_q15 as i16)) >> 16) as i32;
+            sa_q15 = smulwb(32768 + speech_nrg, sa_q15);
         }
         self.speech_activity_q8 = (sa_q15 >> 7).min(i32::from(u8::MAX));
-        smooth_coef_q16 = ((4096
-            * i64::from(((i64::from(sa_q15) * i64::from(sa_q15 as i16)) >> 16) as i32 as i16))
-            >> 16) as i32;
+        smooth_coef_q16 = smulwb(4096, smulwb(sa_q15, sa_q15));
         if self.frame_length as i32 == 10 * self.fs_khz {
             smooth_coef_q16 >>= 1;
         }
         b = 0;
         while b < VAD_N_BANDS {
-            ps_silk_vad.nrg_ratio_smth_q8[b as usize] =
-                (i64::from(ps_silk_vad.nrg_ratio_smth_q8[b as usize])
-                    + ((i64::from(
-                        nrg_to_noise_ratio_q8[b as usize]
-                            - ps_silk_vad.nrg_ratio_smth_q8[b as usize],
-                    ) * i64::from(smooth_coef_q16 as i16))
-                        >> 16)) as i32;
+            ps_silk_vad.nrg_ratio_smth_q8[b as usize] = smlawb(
+                ps_silk_vad.nrg_ratio_smth_q8[b as usize],
+                nrg_to_noise_ratio_q8[b as usize] - ps_silk_vad.nrg_ratio_smth_q8[b as usize],
+                smooth_coef_q16,
+            );
             snr_q7 = 3 * (lin2log(ps_silk_vad.nrg_ratio_smth_q8[b as usize]) - 8 * 128);
             self.input_quality_bands_q15[b as usize] = sigm_q15((snr_q7 - 16 * 128) >> 4);
             b += 1;

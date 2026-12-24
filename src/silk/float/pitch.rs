@@ -222,7 +222,7 @@ fn pitch_analysis_core(
     _i = 0;
     while _i < length_d_srch {
         if c[0_usize][(min_lag_4khz + _i) as usize] > threshold {
-            d_srch[_i as usize] = (((d_srch[_i as usize] + min_lag_4khz) as u32) << 1) as i32;
+            d_srch[_i as usize] = (d_srch[_i as usize] + min_lag_4khz) << 1;
             _i += 1;
         } else {
             length_d_srch = _i;
@@ -307,7 +307,7 @@ fn pitch_analysis_core(
     lag = -1;
     let prev_lag_log2: f32 = if prev_lag > 0 {
         if fs_khz == 12 {
-            prev_lag = ((prev_lag as u32) << 1) as i32 / 3;
+            prev_lag = (prev_lag << 1) / 3;
         } else if fs_khz == 16 {
             prev_lag >>= 1;
         }
@@ -380,7 +380,7 @@ fn pitch_analysis_core(
         if fs_khz == 12 {
             lag = ((i32::from(lag as i16) * 3) >> 1) + ((i32::from(lag as i16) * 3) & 1);
         } else {
-            lag = ((lag as u32) << 1) as i32;
+            lag <<= 1;
         }
         lag = if min_lag > max_lag {
             if lag > min_lag {

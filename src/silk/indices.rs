@@ -13,6 +13,7 @@ use crate::{
         },
         decoder_state::DecoderState,
         encoder_state::CommonEncoderState,
+        fixed_point::smulbb,
         gains::{DELTA_GAIN_ICDF, GAIN_ICDF},
         ltp::{LTP_GAIN_ICDF_PTRS, LTP_PER_INDEX_ICDF},
         pitch_lags::{PITCH_DELTA_ICDF, PITCH_LAG_ICDF},
@@ -187,8 +188,8 @@ impl CommonEncoderState {
             }
             if encode_absolute_lag_index != 0 {
                 let pitch_high_bits: i32 = i32::from(ps_indices.lag_index) / (self.fs_khz >> 1);
-                let pitch_low_bits: i32 = i32::from(ps_indices.lag_index)
-                    - i32::from(pitch_high_bits as i16) * i32::from((self.fs_khz >> 1) as i16);
+                let pitch_low_bits: i32 =
+                    i32::from(ps_indices.lag_index) - smulbb(pitch_high_bits, self.fs_khz >> 1);
                 ps_range_enc.encode_icdf(pitch_high_bits, &PITCH_LAG_ICDF, 8);
                 ps_range_enc.encode_icdf(pitch_low_bits, self.pitch_lag_low_bits_icdf, 8);
             }
