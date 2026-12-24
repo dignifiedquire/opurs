@@ -219,8 +219,7 @@ fn ilog_u32(v: u32) -> i32 {
 
 #[cfg(feature = "qext")]
 fn decode_qext_header_rust(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
-    let mut buf = payload.to_vec();
-    let mut dec = RangeCoder::new_decoder(&mut buf);
+    let mut dec = RangeCoder::new_decoder(payload);
     let qext_end = if dec.decode_bit_logp(1) { 14 } else { 2 };
     let qext_intensity = dec.decode_uint((qext_end + 1) as u32) as i32;
     let qext_dual = i32::from(qext_intensity != 0 && dec.decode_bit_logp(1));

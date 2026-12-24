@@ -28,6 +28,20 @@ fn read_pcm16(raw_data: &[u8], nchannels: usize) -> Result<(Vec<f32>, usize), Co
     Ok((samples, len / nchannels))
 }
 
+/// Returns the cosine of `x`, computed in `f64` and rounded once.
+///
+/// Upstream C: src/opus_compare.c:OPUS_COSF
+fn cos(x: f32) -> f32 {
+    f64::from(x).cos() as f32
+}
+
+/// Returns the sine of `x`, computed in `f64` and rounded once.
+///
+/// Upstream C: src/opus_compare.c:OPUS_SINF
+fn sin(x: f32) -> f32 {
+    f64::from(x).sin() as f32
+}
+
 struct BandEnergyParams<'a> {
     bands: &'a [usize],
     input: &'a [f32],
@@ -56,15 +70,15 @@ fn band_energy(mut out: Option<&mut [f32]>, ps: &mut [f32], params: BandEnergyPa
     let ps_sz = window_size / 2;
 
     for (xj, win) in window.iter_mut().enumerate() {
-        *win = 0.5 - 0.5 * ((2.0 * PI / (window_size - 1) as f32) * xj as f32).cos();
+        *win = 0.5 - 0.5 * cos((2.0 * PI / (window_size - 1) as f32) * xj as f32);
     }
 
     for (xj, c_val) in c.iter_mut().enumerate() {
-        *c_val = (2.0 * PI / window_size as f32 * xj as f32).cos();
+        *c_val = cos(2.0 * PI / window_size as f32 * xj as f32);
     }
 
     for (xj, s_val) in s.iter_mut().enumerate() {
-        *s_val = (2.0 * PI / window_size as f32 * xj as f32).sin();
+        *s_val = sin(2.0 * PI / window_size as f32 * xj as f32);
     }
 
     for xi in 0..frames {
@@ -339,7 +353,7 @@ pub fn opus_compare(
                 for ci in 0..nchannels {
                     let re = y_bands[(xi * yfreqs + xj) * nchannels + ci]
                         / x_bands[(xi * NFREQS + xj) * nchannels + ci];
-                    let mut im = re - re.ln() - 1.0;
+                    let mut im = (f64::from(re) - f64::from(re).ln() - 1.0) as f32;
 
                     // Make comparison less sensitive around the SILK/CELT cross-over to
                     //             allow for mode freedom in the filters
@@ -368,4 +382,29 @@ pub fn opus_compare(
     let quality = 100.0 * (1.0 - 0.5 * (1.0 + error).ln() / 1.13f64.ln());
 
     Ok(CompareResult { error, quality })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weighted_error_equals_that_of_c() {
+        let sample = |i: usize| ((i * i * 31 + i * 7919) % 20011) as i16 - 10005;
+        let noise = |i: usize| (i % 7) as i16 * 40 - 120;
+        let to_bytes =
+            |pcm: Vec<i16>| -> Vec<u8> { pcm.into_iter().flat_map(i16::to_le_bytes).collect() };
+        let reference = to_bytes((0..4800).map(sample).collect());
+        let tested = to_bytes((0..4800).map(|i| sample(i) + noise(i)).collect());
+        let params = CompareParams {
+            sample_rate: SampleRate::R48000,
+            channels: Channels::Stereo,
+        };
+
+        let result = opus_compare(params, &reference, &tested).expect("equal lengths");
+
+        // Upstream's `opus_compare -s` gives this value, up to the last bits of `log` and `pow`.
+        let c_error = 0.013_527_457_474_126_02;
+        assert!((result.error - c_error).abs() < 1e-12, "{}", result.error);
+    }
 }

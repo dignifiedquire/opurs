@@ -52,19 +52,14 @@ void osce_test_libm_values(float *out)
     }
 }
 
-/* Simple deterministic PRNG (xorshift32) for reproducible test data */
-static unsigned int prng_state = 12345;
-
-static float prng_float(void) {
-    prng_state ^= prng_state << 13;
-    prng_state ^= prng_state >> 17;
-    prng_state ^= prng_state << 5;
+/* Simple deterministic PRNG (xorshift32) for reproducible test data. The caller holds the state,
+ * because tests run in parallel. */
+static float prng_float(unsigned int *state) {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
     /* Map to [-1, 1] */
-    return ((float)(prng_state & 0xFFFF) / 32768.0f) - 1.0f;
-}
-
-static void prng_reset(unsigned int seed) {
-    prng_state = seed;
+    return ((float)(*state & 0xFFFF) / 32768.0f) - 1.0f;
 }
 
 extern const WeightArray lacelayers_arrays[];
@@ -156,14 +151,12 @@ int osce_test_adaconv(
     init_adaconv_state(&hAdaConv);
     compute_overlap_window(window, overlap_size);
 
-    prng_reset(seed);
-
     for (i_frame = 0; i_frame < num_frames; i_frame++) {
         for (i = 0; i < feature_dim; i++) {
-            features[i] = prng_float() * 0.1f;
+            features[i] = prng_float(&seed) * 0.1f;
         }
         for (i = 0; i < frame_size * in_channels; i++) {
-            x_in[i] = prng_float() * 0.5f;
+            x_in[i] = prng_float(&seed) * 0.5f;
         }
 
         adaconv_process_frame(&hAdaConv, x_out, x_in, features,
@@ -255,17 +248,15 @@ int osce_test_adacomb(
     init_adacomb_state(&hAdaComb);
     compute_overlap_window(window, overlap_size);
 
-    prng_reset(seed);
-
     for (i_frame = 0; i_frame < num_frames; i_frame++) {
         for (i = 0; i < feature_dim; i++) {
-            features[i] = prng_float() * 0.1f;
+            features[i] = prng_float(&seed) * 0.1f;
         }
         for (i = 0; i < frame_size; i++) {
-            x_in[i] = prng_float() * 0.5f;
+            x_in[i] = prng_float(&seed) * 0.5f;
         }
         /* pitch lag between kernel_size and 250 */
-        pitch_lag = kernel_size + (int)((unsigned int)(prng_float() * 32768.0f + 32768.0f) % (250 - kernel_size));
+        pitch_lag = kernel_size + (int)((unsigned int)(prng_float(&seed) * 32768.0f + 32768.0f) % (250 - kernel_size));
 
         adacomb_process_frame(&hAdaComb, x_out, x_in, features,
             kernel_layer, gain_layer, global_gain_layer,
@@ -303,14 +294,12 @@ int osce_test_adashape(
 
     init_adashape_state(&hAdaShape);
 
-    prng_reset(seed);
-
     for (i_frame = 0; i_frame < num_frames; i_frame++) {
         for (i = 0; i < feature_dim; i++) {
-            features[i] = prng_float() * 0.1f;
+            features[i] = prng_float(&seed) * 0.1f;
         }
         for (i = 0; i < frame_size; i++) {
-            x_in[i] = prng_float() * 0.5f;
+            x_in[i] = prng_float(&seed) * 0.5f;
         }
 
         adashape_process_frame(&hAdaShape, x_out, x_in, features,
@@ -339,9 +328,8 @@ int osce_test_compute_linear(
 
     init_lacelayers(&hLACE, lacelayers_arrays);
 
-    prng_reset(seed);
     for (i = 0; i < hLACE.lace_af1_kernel.nb_inputs; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
 
     compute_linear(&hLACE.lace_af1_kernel, out, input, opus_select_arch());
@@ -361,9 +349,8 @@ int osce_test_dense_tanh(
 
     init_lacelayers(&hLACE, lacelayers_arrays);
 
-    prng_reset(seed);
     for (i = 0; i < hLACE.lace_af1_gain.nb_inputs; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
 
     compute_generic_dense(&hLACE.lace_af1_gain, out, input, ACTIVATION_TANH, opus_select_arch());
@@ -383,9 +370,8 @@ int osce_test_compute_linear_gain(
 
     init_lacelayers(&hLACE, lacelayers_arrays);
 
-    prng_reset(seed);
     for (i = 0; i < hLACE.lace_af1_gain.nb_inputs; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
 
     compute_linear(&hLACE.lace_af1_gain, out, input, opus_select_arch());
@@ -448,14 +434,12 @@ int osce_test_adashape_intermediates(
 
     init_adashape_state(&hAdaShape);
 
-    prng_reset(seed);
-
     /* Generate one frame of inputs */
     for (i = 0; i < feature_dim; i++) {
-        features[i] = prng_float() * 0.1f;
+        features[i] = prng_float(&seed) * 0.1f;
     }
     for (i = 0; i < frame_size; i++) {
-        x_in[i] = prng_float() * 0.5f;
+        x_in[i] = prng_float(&seed) * 0.5f;
     }
 
     /* Replicate adashape_process_frame logic manually */
@@ -518,9 +502,8 @@ int osce_test_compute_linear_nolace_tdshape(
 
     init_nolacelayers(&hNoLACE, nolacelayers_arrays);
 
-    prng_reset(seed);
     for (i = 0; i < hNoLACE.nolace_tdshape1_alpha1_f.nb_inputs; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
 
     compute_linear(&hNoLACE.nolace_tdshape1_alpha1_f, out, input, opus_select_arch());
@@ -541,9 +524,8 @@ int osce_test_compute_linear_nolace_af2(
 
     init_nolacelayers(&hNoLACE, nolacelayers_arrays);
 
-    prng_reset(seed);
     for (i = 0; i < hNoLACE.nolace_af2_kernel.nb_inputs; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
 
     compute_linear(&hNoLACE.nolace_af2_kernel, out, input, opus_select_arch());
@@ -567,12 +549,11 @@ int osce_test_celt_pitch_xcorr(
     int i;
     int len = ADACONV_MAX_KERNEL_SIZE;
 
-    prng_reset(seed);
     for (i = 0; i < len; i++) {
-        kernel[i] = prng_float() * 0.1f;
+        kernel[i] = prng_float(&seed) * 0.1f;
     }
     for (i = 0; i < max_pitch + len; i++) {
-        signal[i] = prng_float() * 0.5f;
+        signal[i] = prng_float(&seed) * 0.5f;
     }
 
     celt_pitch_xcorr(kernel, signal, out, len, max_pitch, opus_select_arch());
@@ -592,9 +573,8 @@ int osce_test_compute_linear_int8(
 
     init_lacelayers(&hLACE, lacelayers_arrays);
 
-    prng_reset(seed);
     for (i = 0; i < hLACE.lace_fnet_conv2.nb_inputs; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
 
     compute_linear(&hLACE.lace_fnet_conv2, out, input, opus_select_arch());
@@ -614,9 +594,8 @@ int osce_test_compute_linear_int8_arch(
 
     init_lacelayers(&hLACE, lacelayers_arrays);
 
-    prng_reset(seed);
     for (i = 0; i < hLACE.lace_fnet_conv2.nb_inputs; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
 
     compute_linear(&hLACE.lace_fnet_conv2, out, input, arch);
@@ -635,9 +614,8 @@ int osce_test_compute_activation_exp_arch(
     float input[23];
     int i;
 
-    prng_reset(seed);
     for (i = 0; i < n; i++) {
-        input[i] = prng_float() * 8.0f;
+        input[i] = prng_float(&seed) * 8.0f;
     }
 
     compute_activation(out, input, n, ACTIVATION_EXP, arch);
@@ -697,11 +675,9 @@ int osce_test_gru_lace_fnet(
     /* Zero initial state */
     OPUS_CLEAR(state, 128);
 
-    prng_reset(seed);
-
     /* Step 1 */
     for (i = 0; i < 128; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
     compute_generic_gru(
         &hLACE.lace_fnet_gru_input,
@@ -711,7 +687,7 @@ int osce_test_gru_lace_fnet(
 
     /* Step 2 */
     for (i = 0; i < 128; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
     compute_generic_gru(
         &hLACE.lace_fnet_gru_input,
@@ -735,9 +711,8 @@ int osce_test_dense_tanh_lace_tconv(
 
     init_lacelayers(&hLACE, lacelayers_arrays);
 
-    prng_reset(seed);
     for (i = 0; i < hLACE.lace_fnet_tconv.nb_inputs; i++) {
-        input[i] = prng_float() * 0.1f;
+        input[i] = prng_float(&seed) * 0.1f;
     }
 
     compute_generic_dense(&hLACE.lace_fnet_tconv, out, input, ACTIVATION_TANH, opus_select_arch());
@@ -775,18 +750,17 @@ int osce_test_compute_conv2d_3x3(
     conv.ktime = ktime;
     conv.kheight = kheight;
 
-    prng_reset(seed);
     for (i = 0; i < w_size; i++) {
-        weights[i] = prng_float() * 0.25f;
+        weights[i] = prng_float(&seed) * 0.25f;
     }
     for (i = 0; i < out_channels; i++) {
-        bias[i] = prng_float() * 0.1f;
+        bias[i] = prng_float(&seed) * 0.1f;
     }
     for (i = 0; i < hist_size; i++) {
-        mem[i] = prng_float() * 0.05f;
+        mem[i] = prng_float(&seed) * 0.05f;
     }
     for (i = 0; i < time_stride; i++) {
-        in[i] = prng_float() * 0.5f;
+        in[i] = prng_float(&seed) * 0.5f;
     }
 
     compute_conv2d(&conv, out, mem, in, height, hstride, ACTIVATION_TANH, opus_select_arch());
@@ -830,6 +804,7 @@ int osce_test_adacomb_intermediates(
     float x_out[512];
     int i;
     int pitch_lag;
+    unsigned int state = seed;
 
     float kernel_buffer[ADACOMB_MAX_KERNEL_SIZE];
     float gain, global_gain;
@@ -853,16 +828,14 @@ int osce_test_adacomb_intermediates(
     init_adacomb_state(&hAdaComb);
     compute_overlap_window(window, overlap_size);
 
-    prng_reset(seed);
-
     /* Generate one frame of inputs */
     for (i = 0; i < feature_dim; i++) {
-        features[i] = prng_float() * 0.1f;
+        features[i] = prng_float(&state) * 0.1f;
     }
     for (i = 0; i < frame_size; i++) {
-        x_in[i] = prng_float() * 0.5f;
+        x_in[i] = prng_float(&state) * 0.5f;
     }
-    pitch_lag = kernel_size + (int)((unsigned int)(prng_float() * 32768.0f + 32768.0f) % (250 - kernel_size));
+    pitch_lag = kernel_size + (int)((unsigned int)(prng_float(&state) * 32768.0f + 32768.0f) % (250 - kernel_size));
 
     /* Step 1: compute_generic_dense on kernel */
     compute_generic_dense(&hLACE.lace_cf1_kernel, kernel_buffer, features, ACTIVATION_LINEAR, opus_select_arch());
@@ -941,14 +914,14 @@ int osce_test_adacomb_intermediates(
 
     /* Step 8: Run actual adacomb_process_frame for cross-check */
     init_adacomb_state(&hAdaComb);
-    prng_reset(seed);
+    state = seed;
     for (i = 0; i < feature_dim; i++) {
-        features[i] = prng_float() * 0.1f;
+        features[i] = prng_float(&state) * 0.1f;
     }
     for (i = 0; i < frame_size; i++) {
-        x_in[i] = prng_float() * 0.5f;
+        x_in[i] = prng_float(&state) * 0.5f;
     }
-    pitch_lag = kernel_size + (int)((unsigned int)(prng_float() * 32768.0f + 32768.0f) % (250 - kernel_size));
+    pitch_lag = kernel_size + (int)((unsigned int)(prng_float(&state) * 32768.0f + 32768.0f) % (250 - kernel_size));
 
     adacomb_process_frame(&hAdaComb, x_out, x_in, features,
         &hLACE.lace_cf1_kernel, &hLACE.lace_cf1_gain, &hLACE.lace_cf1_global_gain,

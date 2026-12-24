@@ -294,6 +294,25 @@ proptest! {
     }
 }
 
+#[cfg(feature = "qext")]
+proptest! {
+    // QEXT payloads start at 80 kbit/s per channel. Few of the scenarios above reach that in
+    // stereo at 96 kHz.
+    #[test]
+    fn stereo_qext_encoder_matches_c(
+        mut scenario in scenario(),
+        level in arch_level(),
+        bitrate in 180_000..=1_500_000i32,
+    ) {
+        scenario.sample_rate = 96000;
+        scenario.channels = 2;
+        let setup = [EncoderControl::Bitrate(bitrate), EncoderControl::Qext(1)];
+        scenario.steps[0].before.splice(0..0, setup.map(EncoderOp::Set));
+        parity::set_arch_cap(level);
+        run(&scenario)?;
+    }
+}
+
 #[test]
 fn typed_controls_reject_the_values_c_rejects() {
     let frame = EncoderOp::Encode {
@@ -732,6 +751,51 @@ fn celt_rate_at_the_noise_floor_matches_c() {
         for level in parity::arch_levels() {
             parity::set_arch_cap(level);
             run(&scenario).expect("matches C");
+        }
+    }
+}
+
+#[cfg(feature = "qext")]
+#[test]
+fn stereo_qext_at_96_khz_matches_c() {
+    const FRAME_SIZE: u16 = 1920;
+    let noise = Signal::Noise {
+        amplitude: i16::MAX,
+    };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        let mut encoders =
+            EncoderPair::new(SampleRate::Hz96000, Channels::Stereo, Application::Audio)
+                .expect("valid encoder");
+        let mut decoders =
+            DecoderPair::new(SampleRate::Hz96000, Channels::Stereo).expect("valid decoder");
+        for control in [
+            EncoderControl::Bitrate(256_000),
+            EncoderControl::Complexity(10),
+            EncoderControl::Qext(1),
+        ] {
+            encoders.apply(&EncoderOp::Set(control)).expect("matches C");
+        }
+        let mut t = 0;
+        for _ in 0..4 {
+            let pcm = Pcm::I16(render(&noise, FRAME_SIZE.into(), 2, 96000, &mut t));
+            encoders
+                .apply(&EncoderOp::Encode {
+                    pcm,
+                    max_bytes: MAX_PACKET,
+                })
+                .expect("matches C");
+            let packet = encoders.last_packet().to_vec();
+            let padding = Packet::parse(&packet).expect("valid packet").padding();
+            assert!(!padding.is_empty(), "no QEXT in the packet");
+            decoders
+                .apply(&DecoderOp::Decode {
+                    packet,
+                    part: PacketPart::Audio,
+                    format: SampleFormat::I16,
+                    frame_size: FRAME_SIZE,
+                })
+                .expect("matches C");
         }
     }
 }

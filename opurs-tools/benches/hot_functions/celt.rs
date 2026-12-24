@@ -689,8 +689,8 @@ pub(crate) fn bench_decode_pulses(c: &mut Criterion) {
             &inputs,
             (vectors[0].clone(), 0.0),
             |packet, (pulses, energy)| {
-                let mut packet = *packet;
-                let mut dec = RangeCoder::new_decoder(&mut packet);
+                let packet = *packet;
+                let mut dec = RangeCoder::new_decoder(&packet);
                 *energy = 0.0;
                 for (pulses, &k) in split(pulses, case.sizes).zip(case.pulses) {
                     *energy += decode_pulses(pulses, k, &mut dec);
@@ -808,7 +808,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             PhaseInversion::Enabled,
             &mut scratch,
             #[cfg(feature = "qext")]
-            &mut RangeCoder::new_decoder(&mut []),
+            &mut RangeCoder::new_decoder(&[]),
             #[cfg(feature = "qext")]
             &zeros,
             #[cfg(feature = "qext")]
