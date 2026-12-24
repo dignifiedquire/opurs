@@ -1,0 +1,59 @@
+codecov:
+  require_ci_to_pass: false
+
+coverage:
+  precision: 2
+  round: down
+  range: "50...90"
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+        informational: true
+    patch:
+      default:
+        target: 80%
+        informational: true
+
+flags:
+  x86_64:
+    paths:
+      - src/
+    carryforward: true
+  aarch64:
+    paths:
+      - src/
+    carryforward: true
+
+component_management:
+  individual_components:
+    - component_id: celt
+      paths:
+        - src/celt/**
+        - src/celt.rs
+    - component_id: silk
+      paths:
+        - src/silk/**
+        - src/silk.rs
+    - component_id: opus
+      paths:
+        - src/opus/**
+        - src/opus.rs
+    - component_id: dnn
+      paths:
+        - src/dnn/**
+        - src/dnn.rs
+
+comment:
+  layout: "header, diff, flags, components"
+  behavior: default
+  require_changes: false
+
+ignore:
+  - "benches/"
+  - "examples/"
+  - "fuzz/"
+  - "libopus-sys/"
+  - "opurs-tools/"
+  - "tests/"

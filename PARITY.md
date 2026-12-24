@@ -90,14 +90,14 @@ Without the `simd` feature, the codec matches C at level 0. The DNN features do 
 
 | Where | What |
 |---|---|
-| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
+| CI, every pull request | lockstep harnesses with `dnn` and `qext` on Linux x86_64, macOS arm64, Windows x86_64 and Linux i686 (gcc), 256 cases each, on Linux x86_64 also with overflow checks and debug assertions. Vectors on Linux x86_64, macOS arm64 and Windows x86_64 (classic with and without `qext`, multistream, projection, qext, qext-fuzz, dred-opus). Quick vectors on i686 Linux and Windows. The lockstep harnesses also run unoptimized on Linux x86_64 and aarch64, against C built by clang, in the coverage job. The four fuzzers (`fuzz/`) with `dnn` and `qext` for 60 s each on Linux x86_64 |
 | CI, main and nightly | the above, plus Intel macOS (lockstep harnesses, tests and quick vectors) and the macOS DNN jobs. Nightly, the harnesses run 5,000 cases each and the fuzzers 10 min each |
 | Before each merge, by hand | lockstep harnesses at 3,000 to 10,000 cases on aarch64, on x86 levels 0 to 3 under Rosetta, and on a Linux AVX2 host for level 4, with and without `qext` and `dnn` |
 
 ## Not compared yet
 
-- aarch64 on Linux, Android, iOS and Windows. CI checks or builds these targets
-  and compares aarch64 with C on macOS only.
+- aarch64 on Android, iOS and Windows. CI checks or builds these targets, and
+  compares aarch64 with C on macOS and Linux.
 
 ## Upstream behavior kept for exactness
 
@@ -106,7 +106,8 @@ opurs reproduces these upstream behaviors so that its output stays identical:
 - The projection encoder's 24-bit entry point analyzes its input through
   `downmix_int`, which reads 32-bit samples as 16-bit halves.
 - The NEON delayed-decision quantizer sums two harmonic shaping taps with
-  `silk_ADD32`; the overflow is evaluated in 64 bits, as optimized C builds do.
+  `silk_ADD32`; the overflow is evaluated in 64 bits, as clang's optimized
+  builds do. gcc wraps to 32 bits, so its output can differ there on aarch64.
 - Where upstream's 32-bit arithmetic overflows (for example the CBR budget at
   96 kHz), opurs wraps, as optimized C builds do.
 - On crafted QEXT payloads, upstream's decoder uses a band of its output as
