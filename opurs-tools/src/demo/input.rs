@@ -276,6 +276,8 @@ pub struct EncoderOptions {
     pub common: CommonOptions,
     /// DRED duration in frames (0 = disabled). Requires `dred` feature.
     pub dred_duration: i32,
+    /// Packet loss the encoder expects, in percent (0-100). At 0, VBR packets have no DRED.
+    pub expected_loss: u32,
     /// Enable QEXT (96 kHz Opus HD path). Requires `qext` feature.
     pub qext: bool,
 }
@@ -294,6 +296,7 @@ impl Default for EncoderOptions {
             dtx: false,
             common: CommonOptions::default(),
             dred_duration: 0,
+            expected_loss: 0,
             qext: false,
         }
     }
