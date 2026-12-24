@@ -15,11 +15,6 @@ pub(super) const RESAMPLER_DOWN2_1: i16 = (39809 - 65536) as i16;
 pub(super) const RESAMPLER_UP2_HQ_0: [i16; 3] = [1746, 14986, (39083 - 65536) as i16];
 pub(super) const RESAMPLER_UP2_HQ_1: [i16; 3] = [6854, 25769, (55542 - 65536) as i16];
 
-/* Matlab code for the notch filter coefficients: */
-/* b = [1, 0.147, 1];  a = [1, 0.107, 0.89]; G = 0.93; freqz(G * b, a, 2^14, 16e3); axis([0, 8000, -10, 1]) */
-/* fprintf('\t%6d, %6d, %6d, %6d\n', round(b(2)*2^16), round(-a(2)*2^16), round((1-a(3))*2^16), round(G*2^15)) */
-/* const opus_int16 silk_resampler_up2_hq_notch[ 4 ] = { 9634,  -7012,   7209,  30474 }; */
-
 /* Tables with IIR and FIR coefficients for fractional downsamplers (123 Words) */
 
 pub(super) const RESAMPLER_3_4_COEFS: [i16; 29] = [
@@ -52,7 +47,7 @@ pub(super) const RESAMPLER_1_6_COEFS: [i16; 20] = [
 
 pub(super) const RESAMPLER_2_3_COEFS_LQ: [i16; 6] = [-2797, -6507, 4697, 10739, 1567, 8276];
 
-/* Table with interplation fractions of 1/24, 3/24, ..., 23/24 */
+/// First halves of the interpolation filters in Q15, for the fractions 1/24, 3/24, ..., 23/24.
 pub(super) const RESAMPLER_FRAC_FIR_12: [[i16; 4]; 12] = [
     [189, -600, 617, 30567],
     [117, -159, -1070, 29704],

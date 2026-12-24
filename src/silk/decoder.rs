@@ -37,9 +37,13 @@ pub(crate) enum DecodeMode {
 pub(crate) struct DecoderControl {
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
+    /// In Hz: 8000, 12000, 16000, 24000 or 48000, and 96000 with the `qext` feature.
     pub api_sample_rate: u32,
+    /// In Hz: 8000, 12000 or 16000.
     pub internal_sample_rate: u32,
+    /// 10, 20, 40 or 60. A value of 0 counts as 10.
     pub payload_size_ms: u32,
+    /// In samples at 48 kHz, or 0 if the last frame was not voiced.
     pub prev_pitch_lag: usize,
     /// Whether Deep PLC is enabled (complexity >= 5)
     pub enable_deep_plc: bool,
@@ -332,6 +336,7 @@ impl Decoder {
                         CodingMode::Independently
                     }
                 } else if n > 0 && ps_dec.prev_decode_only_middle {
+                    // The LTP state was cleared after the skipped frames, so it needs no scaling.
                     CodingMode::IndependentlyNoLtpScaling
                 } else {
                     CodingMode::Conditionally
@@ -392,7 +397,7 @@ impl Decoder {
         let n_samples_out = n_samples_out_dec * dec_control.api_sample_rate as usize
             / (channel_state[0].fs_khz * 1000);
 
-        // Upstream sizes this to `*nSamplesOut`, at most a 20 ms frame at the API rate.
+        // A frame has at most 20 ms at the API rate.
         let mut samples_out2_tmp = [0i16; MAX_FRAME_LENGTH_MS * MAX_API_FS_KHZ];
 
         #[cfg(feature = "osce")]
@@ -464,7 +469,7 @@ impl Decoder {
                     .resample(resample_out, resample_input);
             }
 
-            // Interleave if stereo output, or copy for mono; convert int16→float
+            // Interleave stereo output, and convert to `f32`.
             let resampled = &samples_out2_tmp[..n_samples_out];
             if dec_control.n_channels_api == 2 {
                 for (frame, &sample) in samples_out.chunks_exact_mut(2).zip(resampled) {
@@ -485,6 +490,7 @@ impl Decoder {
         // Create two channel output from mono stream
         if dec_control.n_channels_api == 2 && dec_control.n_channels_internal == 1 {
             if stereo_to_mono {
+                // The resampler of the right channel still holds samples of the stereo frame.
                 let resample_input =
                     &samples_out1_tmp_storage[ch0_off + 1..ch0_off + 1 + n_samples_out_dec];
                 channel_state[1]
@@ -510,6 +516,8 @@ impl Decoder {
         }
 
         if mode == DecodeMode::PacketLost {
+            // `dequantize_gains` limits how far a gain falls below the last index. From 10 it can
+            // fall to any level, so the energy does not bounce back after the loss.
             for _i in 0..ps_dec.n_channels_internal {
                 ps_dec.channel_state[_i].last_gain_index = 10;
             }

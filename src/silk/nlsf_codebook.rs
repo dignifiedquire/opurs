@@ -70,6 +70,12 @@ impl NlsfCodebook {
         &self.cb1_icdf[offset..]
     }
 
+    /// Quantizes the NLSFs in place, and returns the rate-distortion cost in Q25.
+    ///
+    /// `nlsf_indices` gets the index of the first stage, and then a residual index
+    /// for each NLSF. `nlsf_mu_q20` is the weight of the rate. The second stage
+    /// tries the best `n_survivors` vectors of the first one.
+    ///
     /// Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
     pub(crate) fn encode(
         &self,
@@ -94,7 +100,6 @@ impl NlsfCodebook {
         let order = self.order;
         nlsf_stabilize(&mut p_nlsf_q15[..order], self.delta_min_q15);
         let vla = self.n_vectors;
-        // n_vectors max: 32; n_survivors max: 16
         const MAX_VECTORS: usize = 32;
         const MAX_SURVIVORS: usize = 16;
         debug_assert!(vla <= MAX_VECTORS);
@@ -166,8 +171,8 @@ impl NlsfCodebook {
         ret
     }
 
+    /// Restores the NLSFs from the indices of [`Self::encode`].
     ///
-    /// nlsf vector decoder
     /// Upstream C: silk/NLSF_decode.c:silk_NLSF_decode
     pub(crate) fn decode(&self, p_nlsf_q15: &mut [i16], nlsf_indices: &[i8]) {
         assert_eq!(p_nlsf_q15.len(), self.order);
@@ -204,6 +209,10 @@ impl NlsfCodebook {
         nlsf_stabilize(p_nlsf_q15, self.delta_min_q15);
     }
 
+    /// Looks up the entropy tables and the predictors of the first-stage vector `cb1_index`.
+    ///
+    /// `ec_ix` gets an offset into `ec_icdf` and `ec_rates_q5` for each NLSF.
+    ///
     /// Upstream C: silk/NLSF_unpack.c:silk_NLSF_unpack
     pub(crate) fn unpack(&self, ec_ix: &mut [i16], pred_q8: &mut [u8], cb1_index: usize) {
         let mut entry: u8;
@@ -221,6 +230,11 @@ impl NlsfCodebook {
     }
 }
 
+/// Quantizes an NLSF residual with delayed decisions, and returns its cost in Q25.
+///
+/// `pred_coef_q8` predicts each element from the next one. `mu_q20` is the
+/// weight of the rate.
+///
 /// Upstream C: silk/NLSF_del_dec_quant.c:silk_NLSF_del_dec_quant
 fn nlsf_del_dec_quant(
     indices: &mut [i8],
@@ -340,6 +354,7 @@ fn nlsf_del_dec_quant(
                 prev_high_q10[j] = if is_swapped { prev0_q10 } else { prev1_q10 };
                 ind_sort[j] = j + usize::from(is_swapped) * NLSF_QUANT_DEL_DEC_STATES;
             }
+            // Replace the worst winner with the best loser until no loser is better.
             loop {
                 min_max_q25 = i32::MAX;
                 max_min_q25 = 0;
@@ -384,8 +399,8 @@ fn nlsf_del_dec_quant(
     min_q25
 }
 
+/// Computes the weighted quantization error of `in_q15` for each codebook vector.
 ///
-/// Compute quantization errors for an lpc_order element input vector for a VQ codebook
 /// Upstream C: silk/NLSF_VQ.c:silk_NLSF_VQ
 fn nlsf_vq(
     // Quantization errors [k]
@@ -428,10 +443,8 @@ fn nlsf_vq(
     }
 }
 
+/// Restores an NLSF residual from the last element to the first, each predicted from the next.
 ///
-/// Predictive dequantizer for nlsf residuals
-///
-/// Returns RD value in Q30
 /// Upstream C: silk/NLSF_decode.c:silk_NLSF_residual_dequant
 #[inline]
 fn nlsf_residual_dequant(

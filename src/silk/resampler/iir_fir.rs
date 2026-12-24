@@ -44,10 +44,9 @@ pub(super) struct ResamplerIirFirState {
 }
 
 impl ResamplerIirFirState {
-    /// Upsamples `in_0` into `out`, and overwrites `buf`.
+    /// Upsamples `in_0` into `out` by 2 and then with FIR interpolation, and overwrites `buf`.
     ///
     /// Upstream C: silk/resampler_private_IIR_FIR.c:silk_resampler_private_IIR_FIR
-    /* Upsample using a combination of allpass-based 2x upsampling and FIR interpolation */
     pub(super) fn resample(
         &mut self,
         resampler_params: &ResamplerParams,
@@ -76,7 +75,7 @@ impl ResamplerIirFirState {
                 break;
             }
 
-            /* More iterations to do; copy last part of filtered signal to beginning of buffer */
+            // The end of this batch is the history of the next one.
             buf.copy_within(
                 n_samples_in * 2..n_samples_in * 2 + RESAMPLER_ORDER_FIR_12,
                 0,
@@ -131,10 +130,9 @@ pub(super) struct ResamplerUp2HqState {
 }
 
 impl ResamplerUp2HqState {
+    /// Upsamples by 2 with high quality, with three allpass sections for each output phase.
+    ///
     /// Upstream C: silk/resampler_private_up2_HQ.c:silk_resampler_private_up2_HQ
-    /* Upsample by a factor 2, high quality */
-    /* Uses 2nd Order allpass filters for the 2x upsampling, followed by a      */
-    /* notch filter just above Nyquist.                                         */
     pub(super) fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
         debug_assert_eq!(out.len(), 2 * in_0.len());
         debug_assert!(RESAMPLER_UP2_HQ_0[0] > 0);
@@ -169,7 +167,7 @@ impl ResamplerUp2HqState {
             let out32_1 = s[2] + x;
             s[2] = out32_2 + x;
 
-            /* Apply gain in Q15, convert back to int16 and store to output */
+            // Convert back from Q10.
             out[2 * k] = (if (if 10 == 1 {
                 (out32_1 >> 1) + (out32_1 & 1)
             } else {
@@ -208,7 +206,7 @@ impl ResamplerUp2HqState {
             let out32_1 = s[5] + x;
             s[5] = out32_2 + x;
 
-            /* Apply gain in Q15, convert back to int16 and store to output */
+            // Convert back from Q10.
             out[2 * k + 1] = (if (if 10 == 1 {
                 (out32_1 >> 1) + (out32_1 & 1)
             } else {

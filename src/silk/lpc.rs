@@ -24,14 +24,8 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
     rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
+/// Returns the result of [`lpc_inverse_pred_gain_scalar`], and overwrites `a_qa`.
 ///
-/// Compute inverse of LPC prediction gain, and test if LPC coefficients are stable (all poles within unit circle)
-///
-/// ```text
-///                            O   Returns inverse prediction gain in energy domain, Q30
-/// a_qa[ MAX_FILTER_ORDER ]   I   Prediction coefficients
-/// order                      I   Prediction order
-/// ```
 /// Upstream C: silk/LPC_inv_pred_gain.c:LPC_inverse_pred_gain_QA_c
 fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
     let order = a_qa.len();
@@ -112,14 +106,11 @@ fn lpc_inverse_pred_gain_qa_scalar(a_qa: &mut [i32]) -> i32 {
     }
 }
 
+/// Returns the inverse of the prediction gain in Q30, in the energy domain.
 ///
-/// Compute inverse of LPC prediction gain, and test if LPC coefficients are stable (all poles within unit circle).
+/// The result is 0 if the filter is unstable, or if its gain is above
+/// `MAX_PREDICTION_POWER_GAIN`.
 ///
-/// ```text
-///         O   Returns inverse prediction gain in energy domain, Q30
-/// a_q12   I   Prediction coefficients, Q12 [order]
-/// order   I   Prediction order
-/// ```
 /// Upstream C: silk/LPC_inv_pred_gain.c:silk_LPC_inverse_pred_gain_c
 #[inline]
 #[must_use]
@@ -143,20 +134,11 @@ pub fn lpc_inverse_pred_gain_scalar(a_q12: &[i16]) -> i32 {
     lpc_inverse_pred_gain_qa_scalar(atmp_qa)
 }
 
+/// Writes the prediction error of the LPC coefficients `b` in Q12 to `out`.
 ///
-/// LPC analysis filter
+/// The first `b.len()` samples of `out` are 0, because `input` has no samples
+/// to predict them from.
 ///
-/// NB! State is kept internally and the
-/// filter always starts with zero state
-/// first d output samples are set to zero
-///
-/// ```text
-/// out   O   Output signal
-/// in    I   Input signal
-/// b     I   MA prediction coefficients, Q12 [Order]
-/// len   I   Signal length
-/// d     I   Filter Order
-/// ```
 /// Upstream C: silk/LPC_analysis_filter.c:silk_LPC_analysis_filter
 #[inline]
 pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
@@ -196,16 +178,11 @@ pub fn lpc_analysis_filter(out: &mut [i16], input: &[i16], b: &[i16]) {
     out[..d].fill(0);
 }
 
+/// Converts LPC coefficients from Q`qin` to Q`qout`, and makes them fit in an `i16`.
 ///
-/// Convert int32 coefficients to int16 coefs and make sure there's no wrap-around
+/// If a coefficient is too large, the bandwidth of `a_qin` is expanded. What is
+/// still too large after 10 rounds is clipped.
 ///
-/// ```text
-/// a_qout   O     Output signal
-/// a_qin    I/O   Input signal
-/// qout     I     Input Q domain
-/// qin      I     Input Q domain
-/// d        I     Filter Order
-/// ```
 /// Upstream C: silk/LPC_fit.c:silk_LPC_fit
 #[inline]
 pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32) {
@@ -255,12 +232,10 @@ pub(crate) fn lpc_fit(a_qout: &mut [i16], a_qin: &mut [i32], qout: i32, qin: i32
     };
 }
 
+/// Expands the bandwidth of an LPC filter by scaling `ar[i]` with `chirp^(i + 1)`.
 ///
-/// Chirp (bandwidth expand) LP AR filter
+/// `ar` has no leading 1. The chirp factor is usually between 0 and 1.
 ///
-/// `ar`:        I/O  AR filter to be expanded (without leading 1)
-/// `d`:         I    number of parameters in the AR filter
-/// `chirp_q16`: I    chirp factor (typically in the range 0 to 1)
 /// Upstream C: silk/bwexpander.c:silk_bwexpander
 pub(crate) fn bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     let d = ar.len();
@@ -277,14 +252,8 @@ pub(crate) fn bwexpander(ar: &mut [i16], mut chirp_q16: i32) {
     ar[d - 1] = rshift_round(chirp_q16 * i32::from(ar[d - 1]), 16) as i16;
 }
 
+/// Expands the bandwidth of a 32-bit LPC filter as in [`bwexpander`].
 ///
-/// Chirp (bandwidth expand) LP AR filter
-///
-/// ```text
-/// ar          I/O   AR filter to be expanded (without leading 1)
-/// d           I     Length of ar
-/// chirp_q16   I     Chirp factor in Q16
-/// ```
 /// Upstream C: silk/bwexpander_32.c:silk_bwexpander_32
 pub(crate) fn bwexpander_32(ar: &mut [i32], mut chirp_q16: i32) {
     let d = ar.len();

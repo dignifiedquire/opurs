@@ -271,8 +271,8 @@ impl ResamplerState {
         Ok(())
     }
 
-    /* Resampler: convert from one sampling rate to another */
-    /* Input and output sampling rate are at most 48000 Hz (96 kHz with QEXT). */
+    /// Converts `in_0`, at least 1 ms of samples, to the output rate.
+    ///
     /// Upstream C: silk/resampler.c:silk_resampler
     #[inline]
     pub fn resample(&mut self, out: &mut [i16], in_0: &[i16]) {
@@ -337,6 +337,7 @@ struct ResamplerParams {
     pub inv_ratio_q16: i32,
     pub fs_in_khz: usize,
     pub fs_out_khz: usize,
+    /// In samples at the input rate. It makes the total delay of all modes equal.
     pub input_delay: usize,
 }
 

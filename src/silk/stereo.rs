@@ -62,10 +62,11 @@ impl StereoEncoderState {
         ps_range_enc.encode_icdf(mid_only, &STEREO_ONLY_CODE_MID_ICDF, 8);
     }
 
+    /// Converts `x1` and `x2` from left and right to mid and side, and splits the rate.
     ///
-    /// `x1` and `x2` are slices starting 2 samples before the frame data
-    /// (_i.e., they include 2 history samples at index 0..1, frame at 2..frame_length+1).
-    /// Total length must be `frame_length + 2`.
+    /// Both start 2 samples before the frame, and the outputs are at
+    /// `1..=frame_length`. The side output is what the prediction from mid leaves.
+    ///
     /// Upstream C: silk/stereo_LR_to_MS.c:silk_stereo_LR_to_MS
     #[inline(never)] // Out of line, as in C, so mono encodes do not carry its buffers.
     pub(crate) fn convert_to_mid_side(
@@ -175,12 +176,14 @@ impl StereoEncoderState {
         } else {
             (f64::from((1) << 16) + 0.5f64) as i32
         };
+        // The stereo parameters take about 12 bits per frame.
         total_rate_bps -= if is10ms_frame { 1200 } else { 600 };
         if total_rate_bps < 1 {
             total_rate_bps = 1;
         }
         let min_mid_rate_bps: i32 = 2000 + fs_khz as i32 * 600;
         let frac_3_q16: i32 = 3 * frac_q16;
+        // Mid gets 8 parts of the rate, and side gets 5 + 3 * frac parts.
         mid_side_rates_bps[0] = div32_varq(
             total_rate_bps,
             ((i64::from(8 + 5) * ((1) << 16)) as f64 + 0.5f64) as i32 + frac_3_q16,
@@ -189,6 +192,7 @@ impl StereoEncoderState {
         if mid_side_rates_bps[0] < min_mid_rate_bps {
             mid_side_rates_bps[0] = min_mid_rate_bps;
             mid_side_rates_bps[1] = total_rate_bps - mid_side_rates_bps[0];
+            // width = 4 * (2 * side_rate - min_rate) / ((1 + 3 * frac) * min_rate)
             width_q14 = div32_varq(
                 (mid_side_rates_bps[1] << 1) - min_mid_rate_bps,
                 smulwb(
@@ -223,6 +227,7 @@ impl StereoEncoderState {
         ) as i16;
         self.mid_only_flags[frame_idx] = false;
         if next_channels == Channels::Mono {
+            // The last frame before mono collapses the stereo width.
             width_q14 = 0;
             pred_q13[0_usize] = 0;
             pred_q13[1_usize] = 0;
@@ -232,6 +237,7 @@ impl StereoEncoderState {
                 || smulwb(frac_q16, i32::from(self.smth_width_q14))
                     < (0.05f64 * f64::from((1) << 14) + 0.5f64) as i32)
         {
+            // At very low rates, or for almost amplitude-panned input, only mid is coded.
             pred_q13[0_usize] =
                 (i32::from(self.smth_width_q14) * i32::from(pred_q13[0_usize] as i16)) >> 14;
             pred_q13[1_usize] =
@@ -272,6 +278,7 @@ impl StereoEncoderState {
             self.silent_side_len = (i32::from(self.silent_side_len)
                 + (frame_length - STEREO_INTERP_LEN_MS * fs_khz) as i32)
                 as i16;
+            // Side is coded until its tapered output has been transmitted.
             if i32::from(self.silent_side_len) < (LA_SHAPE_MS * fs_khz) as i32 {
                 self.mid_only_flags[frame_idx] = false;
             } else {
@@ -302,40 +309,14 @@ impl StereoEncoderState {
             >> 1);
         let deltaw_q24: i32 = smulwb(width_q14 - i32::from(self.width_prev_q14), denom_q16) << 10;
 
-        // Interpolation loop: reconstruct x2 (side channel) from mid and side
-        // mid = x1 (in-place), x2 is overwritten with the reconstructed side signal
+        // Interpolate the predictors and the width, and subtract the prediction from side.
         for n in 0..STEREO_INTERP_LEN_MS * fs_khz {
             pred0_q13 += delta0_q13;
             pred1_q13 += delta1_q13;
             w_q24 += deltaw_q24;
-            sum = (i32::from(x1[n]) + i32::from(x1[n + 2]) + (i32::from(x1[n + 1]) << 1)) << 9;
-            sum = smlawb(smulwb(w_q24, i32::from(side[n + 1])), sum, pred0_q13);
-            sum = smlawb(sum, i32::from(x1[n + 1]) << 11, pred1_q13);
-            // x2 output is at offset n-1 relative to mid; but since our slices start 2 before frame,
-            // x2[n-1] in the original code with mid=x1-2 corresponds to x2[n-1] here
-            // Original: *x2.offset((n-1) as isize) where x2 starts at frame data
-            // But our x2 slice also starts 2 before frame data, same as x1.
-            // In the c code, x2 was pointing at frame start (offset 2 in input_buf).
-            // mid was x1-2 = pointing 2 before frame start.
-            // The output was *x2.offset((n-1) as isize) = x2[n-1] relative to frame start.
-            // But in our caller, x2 also starts 2 before frame start (same offset as x1).
-            // So we need x2[n-1+2] = x2[n+1] to match.
-            // Wait, let me re-examine...
-            // In the c caller (enc_API.rs): x1 = &input_buf[2], x2 = &input_buf[2]
-            // In c original: mid = x1 - 2 = &input_buf[0]
-            // Output: x2[n-1] where n goes from 0..interp_len
-            // But our x1 starts at input_buf[0] (caller passes &input_buf[0..frame_length+2])
-            // so mid = x1 directly (no offset needed)
-            // x2 also starts at input_buf[0], so output x2[n-1]... but n starts at 0, giving x2[-1]?
-            //
-            // Actually in the original, the caller passes &input_buf[2] for both x1 and x2.
-            // mid = x1 - 2 = &input_buf[0], and mid[n] for n=0..frame_length+2 covers input_buf[0..frame_length+2]
-            // x2[n-1] for n=0 gives x2[-1] = input_buf[1], which is the last history sample.
-            //
-            // For our safe version, we'll change the caller to pass &input_buf[0..frame_length+2]
-            // for both x1 and x2, and adjust the x2 write index accordingly.
-            // x2 output index: in c, x2.offset(n-1) = input_buf[2 + n - 1] = input_buf[n+1]
-            // In our version with x2 starting at input_buf[0]: x2[n+1]
+            sum = (i32::from(x1[n]) + i32::from(x1[n + 2]) + (i32::from(x1[n + 1]) << 1)) << 9; // Q11
+            sum = smlawb(smulwb(w_q24, i32::from(side[n + 1])), sum, pred0_q13); // Q8
+            sum = smlawb(sum, i32::from(x1[n + 1]) << 11, pred1_q13); // Q8
             x2[n + 1] = (((sum >> (8 - 1)) + 1) >> 1)
                 .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }
@@ -343,9 +324,9 @@ impl StereoEncoderState {
         pred1_q13 = -pred_q13[1_usize];
         w_q24 = width_q14 << 10;
         for n in STEREO_INTERP_LEN_MS * fs_khz..frame_length {
-            sum = (i32::from(x1[n]) + i32::from(x1[n + 2]) + (i32::from(x1[n + 1]) << 1)) << 9;
-            sum = smlawb(smulwb(w_q24, i32::from(side[n + 1])), sum, pred0_q13);
-            sum = smlawb(sum, i32::from(x1[n + 1]) << 11, pred1_q13);
+            sum = (i32::from(x1[n]) + i32::from(x1[n + 2]) + (i32::from(x1[n + 1]) << 1)) << 9; // Q11
+            sum = smlawb(smulwb(w_q24, i32::from(side[n + 1])), sum, pred0_q13); // Q8
+            sum = smlawb(sum, i32::from(x1[n + 1]) << 11, pred1_q13); // Q8
             x2[n + 1] = (((sum >> (8 - 1)) + 1) >> 1)
                 .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }
@@ -367,15 +348,11 @@ pub(crate) struct StereoDecoderState {
 }
 
 impl StereoDecoderState {
-    /// Convert adaptive Mid/Side representation to Left/Right stereo signal
+    /// Converts `x1` and `x2` from mid and side to left and right.
     ///
-    /// ```text
-    /// x1[]           I/O   Left input signal, becomes mid signal
-    /// x2[]           I/O   Right input signal, becomes side signal
-    /// pred_q13[]     I     Predictors
-    /// fs_khz         I     Samples rate (kHz)
-    /// frame_length   I     Number of samples
-    /// ```
+    /// Both have room for 2 samples of the last frame before the input. The outputs
+    /// are at `1..=frame_length`.
+    ///
     /// Upstream C: silk/stereo_MS_to_LR.c:silk_stereo_MS_to_LR
     pub(crate) fn convert_to_left_right(
         &mut self,
@@ -437,7 +414,10 @@ impl StereoDecoderState {
     }
 }
 
-/// Returns the predictor in Q13 and the ratio of the residual to the mid signal in Q14.
+/// Returns the predictor of `y` from `x` in Q13, and the ratio of the residual to `x` in Q14.
+///
+/// The predictor minimizes the squared error. `mid_res_amp_q0` has the smoothed
+/// norms of `x` and of the residual.
 ///
 /// Upstream C: silk/stereo_find_predictor.c:silk_stereo_find_predictor
 fn find_predictor(
@@ -468,6 +448,7 @@ fn find_predictor(
     pred_q13 = div32_varq(corr, nrgx, 13);
     pred_q13 = pred_q13.clamp(-((1) << 14), (1) << 14);
     let pred2_q10: i32 = smulwb(pred_q13, pred_q13);
+    // Large predictors adapt faster.
     smooth_coef_q16 = smooth_coef_q16.max(if pred2_q10 > 0 { pred2_q10 } else { -pred2_q10 });
     scale >>= 1;
     mid_res_amp_q0[0] = smlawb(
@@ -475,6 +456,7 @@ fn find_predictor(
         (sqrt_approx(nrgx) << scale) - mid_res_amp_q0[0],
         smooth_coef_q16,
     );
+    // nrgy - 2 * pred * corr + pred^2 * nrgx
     nrgy -= smulwb(corr, pred_q13) << (3 + 1);
     nrgy += smulwb(nrgx, pred2_q10) << 6;
     mid_res_amp_q0[1] = smlawb(
@@ -518,6 +500,7 @@ fn quant_pred(pred_q13: &mut [i32], ix: &mut [[i8; 3]]) {
                     -(pred_q13[n] - lvl_q13)
                 };
                 if err_q13 >= err_min_q13 {
+                    // The levels increase, so the error only grows from here on.
                     break 's_18;
                 }
                 err_min_q13 = err_q13;
@@ -546,12 +529,7 @@ pub(crate) fn encode_pred(ps_range_enc: &mut RangeCoder<'_>, ix: &[[i8; 3]]) {
     }
 }
 
-/// Decode mid/side predictors
-///
-/// ```text
-/// ps_range_dec    I/O   Compressor data structure
-/// pred_q13[]    O     Predictors
-/// ```
+/// Decodes the predictors of the side channel to `pred_q13`.
 ///
 /// Upstream C: silk/stereo_decode_pred.c:silk_stereo_decode_pred
 pub(crate) fn decode_pred(ps_range_dec: &mut RangeCoder<'_>, pred_q13: &mut [i32; 2]) {

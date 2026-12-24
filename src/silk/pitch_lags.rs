@@ -38,10 +38,14 @@ pub(crate) const PE_MAX_NB_SUBFR: usize = 4;
 const PE_MAX_NB_SUBFR_OVER_2: usize = PE_MAX_NB_SUBFR / 2;
 pub(crate) const PE_SUBFR_LENGTH_MS: usize = 5;
 pub(crate) const PE_LTP_MEM_LENGTH_MS: usize = 4 * PE_SUBFR_LENGTH_MS;
+/// A pitch of 56 Hz.
 pub(crate) const PE_MAX_LAG_MS: usize = 18;
+/// A pitch of 500 Hz.
 pub(crate) const PE_MIN_LAG_MS: usize = 2;
 pub(crate) const PE_NB_CBKS_STAGE2: usize = 3;
+/// The penalty of a lag per subframe and octave, in units of the normalized correlation.
 pub(crate) const PE_SHORTLAG_BIAS: f32 = 0.2f32;
+/// The largest penalty per subframe of a lag far from the previous one.
 pub(crate) const PE_PREVLAG_BIAS: f32 = 0.2f32;
 pub(crate) const PE_FLATCONTOUR_BIAS: f32 = 0.05f32;
 pub(crate) const CB_LAGS_STAGE2_10_MS: [i8; PE_MAX_NB_SUBFR / 2 * 3] = [0, 1, 0, 0, 0, 1];
@@ -65,6 +69,7 @@ pub(crate) const CB_LAGS_STAGE3: [i8; PE_MAX_NB_SUBFR * PE_NB_CBKS_STAGE3_MAX] =
     2, 3, -2, 3, -2, -2, 4, 4, -3, 5, -3, -4, 6, -4, 6, 5, -5, 8, -6, -5, -7, 9,
 ];
 
+/// The first and the last lag to search in each subframe, relative to the start lag.
 pub(crate) const LAG_RANGE_STAGE3: [[[i8; 2]; PE_MAX_NB_SUBFR]; PitchComplexity::COUNT] = [
     [[-5, 8], [-1, 6], [-1, 6], [-4, 10]],
     [[-6, 10], [-2, 6], [-1, 6], [-5, 10]],
@@ -93,16 +98,11 @@ impl PitchComplexity {
     const COUNT: usize = Self::Max as usize + 1;
 }
 
+/// Restores the pitch lag of each subframe in samples, limited to between 2 ms and 18 ms.
 ///
-/// Pitch analyzer function
+/// `lag_index` counts from a lag of 2 ms. `contour_index` selects the offsets of
+/// the subframes from the common lag.
 ///
-/// ```text
-/// lag_index       I
-/// contour_index   O
-/// pitch_lags[]   O   4 pitch values
-/// fs_khz         I   sampling frequency (kHz)
-/// nb_subfr       I   number of sub frames
-/// ```
 /// Upstream C: silk/decode_pitch.c:silk_decode_pitch
 pub(crate) fn decode_pitch(
     lag_index: i16,

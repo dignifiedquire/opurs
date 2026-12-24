@@ -33,7 +33,7 @@ pub(super) struct ResamplerDownFirState {
 }
 
 impl ResamplerDownFirState {
-    /// Downsamples `in_0` into `out`, and overwrites `buf`.
+    /// Downsamples `in_0` into `out` with an AR filter and FIR interpolation, and overwrites `buf`.
     ///
     /// Upstream C: silk/resampler_private_down_FIR.c:silk_resampler_private_down_FIR
     pub(super) fn resample(
@@ -102,7 +102,7 @@ fn downsample<'a, const ORDER: usize>(
 ) -> &'a mut [i16] {
     let mut index_q16 = 0;
     while index_q16 < max_index_q16 {
-        /* Integer part gives pointer to buffered input */
+        // The integer part selects the first sample of the window.
         let window = &buf[(index_q16 >> 16) as usize..][..ORDER];
         let res_q6 = filter(window, index_q16 & 0xffff);
 
@@ -196,5 +196,5 @@ fn down_fir_interpol<'a>(
     }
 }
 
-/// The filter's history followed by a batch of input samples.
+/// The filter's history followed by a batch of input samples after the AR filter, in Q8.
 pub(super) type DownFirBuffer = [i32; RESAMPLER_MAX_BATCH_SIZE_IN + RESAMPLER_MAX_FIR_ORDER];
