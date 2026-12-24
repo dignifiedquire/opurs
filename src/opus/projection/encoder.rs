@@ -20,7 +20,7 @@ use crate::{
         },
         projection::{
             matrix::{DemixingMatrix, MappingMatrix},
-            tables::projection_matrices_for_order_plus_one,
+            tables::matrices_for_order,
         },
     },
 };
@@ -38,7 +38,7 @@ pub struct Encoder {
     encoder: multistream::Encoder,
 }
 
-fn get_streams_from_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, i32), Error> {
+fn streams_for_channels(channels: u8, family: MappingFamily) -> Result<(u8, u8, i32), Error> {
     if family != MappingFamily::AmbisonicsProjection {
         return Err(Error::BadArg);
     }
@@ -71,9 +71,8 @@ impl Encoder {
         // Upstream's create reports a layout its size calculation rejects as an allocation
         // failure.
         let (streams, coupled_streams, order_plus_one) =
-            get_streams_from_channels(channels, family).map_err(|_| Error::AllocFail)?;
-        let Some((mixing_matrix_def, demixing_matrix_def)) =
-            projection_matrices_for_order_plus_one(order_plus_one)
+            streams_for_channels(channels, family).map_err(|_| Error::AllocFail)?;
+        let Some((mixing_matrix_def, demixing_matrix_def)) = matrices_for_order(order_plus_one)
         else {
             return Err(Error::AllocFail);
         };

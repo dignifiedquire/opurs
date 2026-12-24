@@ -1039,11 +1039,11 @@ impl Encoder {
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
             let rp = &mut self.rp;
             rp.clear();
-            if rp.cat_impl(&self.tmp_data[..len as usize], false) != OPUS_OK {
+            if rp.push_framed(&self.tmp_data[..len as usize], false) != OPUS_OK {
                 return Error::InternalError as i32;
             }
             let last = s == streams - 1;
-            let len = rp.out_range_impl(
+            let len = rp.emit_framed(
                 0,
                 rp.frame_count() as i32,
                 &mut data[tot_size as usize..max_data_bytes as usize],

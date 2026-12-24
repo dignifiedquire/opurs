@@ -5,7 +5,7 @@
 use crate::celt::math::VERY_SMALL;
 
 /// Upstream C: src/opus_encoder.c:silk_biquad_res
-fn silk_biquad_float(
+fn biquad(
     in_0: &[f32],
     b_q28: &[i32],
     a_q28: &[i32],
@@ -66,9 +66,9 @@ pub fn hp_cutoff(
         ))
         >> 16) as i32;
     a_q28[1_usize] = ((i64::from(r_q22) * i64::from(r_q22)) >> 16) as i32;
-    silk_biquad_float(in_0, &b_q28, &a_q28, hp_mem, out, len, channels);
+    biquad(in_0, &b_q28, &a_q28, hp_mem, out, len, channels);
     if channels == 2 {
-        silk_biquad_float(
+        biquad(
             &in_0[1..],
             &b_q28,
             &a_q28,

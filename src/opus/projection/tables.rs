@@ -449,7 +449,7 @@ const FIFTHOA_DEMIXING: MatrixDef = MatrixDef {
 };
 
 #[must_use]
-pub(crate) fn projection_matrices_for_order_plus_one(
+pub(crate) fn matrices_for_order(
     order_plus_one: i32,
 ) -> Option<(&'static MatrixDef, &'static MatrixDef)> {
     match order_plus_one {

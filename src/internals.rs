@@ -110,13 +110,12 @@ pub use crate::{
     opus::{
         downmix::DownmixInput,
         extensions::{
-            ExtensionData, opus_packet_extensions_count, opus_packet_extensions_count_ext,
-            opus_packet_extensions_generate, opus_packet_extensions_parse,
-            opus_packet_extensions_parse_ext,
+            ExtensionData, count_extensions, count_extensions_per_frame, generate_extensions,
+            parse_extensions, parse_extensions_by_frame,
         },
-        packet::opus_packet_parse_impl,
+        packet::parse_frames,
         projection::matrix::MappingMatrix,
-        repacketizer::opus_packet_pad_impl,
+        repacketizer::pad_with_extensions,
     },
     silk::{
         energy::inner_prod_aligned_scale,

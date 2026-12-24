@@ -34,7 +34,7 @@ pub struct ExtensionData<D = Vec<u8>> {
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count
 #[cfg(feature = "internals")]
-pub fn opus_packet_extensions_count(data: &[u8], nb_frames: i32) -> Result<i32, Error> {
+pub fn count_extensions(data: &[u8], nb_frames: i32) -> Result<i32, Error> {
     let mut iter = ExtensionIterator::new(data, nb_frames);
     let mut count = 0;
     while let Ok(Some(_)) = iter.next() {
@@ -51,7 +51,7 @@ pub fn opus_packet_extensions_count(data: &[u8], nb_frames: i32) -> Result<i32, 
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_count_ext
 #[cfg(feature = "internals")]
-pub fn opus_packet_extensions_count_ext(
+pub fn count_extensions_per_frame(
     data: &[u8],
     nb_frame_exts: &mut [i32],
     nb_frames: i32,
@@ -79,7 +79,7 @@ pub fn opus_packet_extensions_count_ext(
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_parse
 #[cfg(feature = "internals")]
-pub fn opus_packet_extensions_parse(
+pub fn parse_extensions(
     data: &[u8],
     max_extensions: i32,
     nb_frames: i32,
@@ -104,12 +104,12 @@ pub fn opus_packet_extensions_parse(
 /// Parse extensions from Opus padding data in frame order.
 ///
 /// `nb_frame_exts` must contain the output of
-/// [`opus_packet_extensions_count_ext`].
+/// [`count_extensions_per_frame`].
 /// Like the C API, this excludes padding/separator/repeat-indicator entries.
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_parse_ext
 #[cfg(feature = "internals")]
-pub fn opus_packet_extensions_parse_ext(
+pub fn parse_extensions_by_frame(
     data: &[u8],
     max_extensions: i32,
     nb_frame_exts: &[i32],
@@ -164,14 +164,14 @@ pub fn opus_packet_extensions_parse_ext(
 ///
 /// Upstream C: src/extensions.c:opus_packet_extensions_generate
 #[cfg(feature = "internals")]
-pub fn opus_packet_extensions_generate(
+pub fn generate_extensions(
     output: &mut [u8],
     extensions: &[ExtensionData],
     nb_frames: i32,
     pad: bool,
 ) -> Result<usize, Error> {
     let len = output.len();
-    generate_extensions_internal(Some(output), len, extensions, nb_frames, pad)
+    write_extensions(Some(output), len, extensions, nb_frames, pad)
 }
 
 #[derive(derive_more::Debug)]
@@ -277,7 +277,7 @@ fn write_extension<D: AsRef<[u8]>>(
 /// Internal generator used for both size-only and write modes.
 ///
 /// Upstream C: `src/extensions.c:opus_packet_extensions_generate`.
-pub(crate) fn generate_extensions_internal<D: AsRef<[u8]>>(
+pub(crate) fn write_extensions<D: AsRef<[u8]>>(
     out: Option<&mut [u8]>,
     len: usize,
     extensions: &[ExtensionData<D>],
@@ -506,7 +506,7 @@ fn skip_extension_payload(
 /// Matches C `skip_extension` (the outer one that includes the ID byte).
 ///
 /// Upstream C: src/extensions.c:skip_extension
-fn skip_extension_full(data: &[u8], pos: usize, len: i32) -> Result<(usize, i32, i32), Error> {
+fn skip_extension(data: &[u8], pos: usize, len: i32) -> Result<(usize, i32, i32), Error> {
     if len == 0 {
         return Ok((pos, 0, 0));
     }
@@ -600,7 +600,7 @@ impl<'a> ExtensionIterator<'a> {
 
                 // Skip in src
                 let (new_src_pos, new_src_len, _header_size) =
-                    skip_extension_full(self.data, self.src_pos, self.src_len)?;
+                    skip_extension(self.data, self.src_pos, self.src_len)?;
                 self.src_pos = new_src_pos;
                 self.src_len = new_src_len;
 
@@ -697,7 +697,7 @@ impl<'a> ExtensionIterator<'a> {
             let l = id_byte & 1;
 
             let (new_pos, new_len, header_size) =
-                skip_extension_full(self.data, self.curr_pos, self.curr_len).map_err(|_| {
+                skip_extension(self.data, self.curr_pos, self.curr_len).map_err(|_| {
                     self.curr_len = -1;
                     Error::InvalidPacket
                 })?;

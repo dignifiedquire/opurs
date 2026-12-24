@@ -21,7 +21,7 @@ use crate::{
     opus::{
         activity::is_digital_silence,
         analysis::{
-            mlp::run_analysis_mlp,
+            mlp::run_mlp,
             tables::{ANALYSIS_WINDOW, DCT_TABLE, STD_FEATURE_BIAS, TBANDS},
         },
         downmix::{DOWNMIX_BUF_SIZE, DownmixInput, downmix_and_resample},
@@ -1033,7 +1033,7 @@ fn tonality_analysis(
     features[23] = tonal.info[info_idx].tonality_slope + 0.069216f32;
     features[24] = tonal.low_e_count - 0.067930f32;
 
-    let frame_probs = run_analysis_mlp(&features, &mut tonal.rnn_state);
+    let frame_probs = run_mlp(&features, &mut tonal.rnn_state);
 
     tonal.info[info_idx].activity_probability = frame_probs[1];
     tonal.info[info_idx].music_prob = frame_probs[0];
@@ -1061,7 +1061,7 @@ fn tonality_analysis(
 
 impl TonalityAnalysisState {
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-    pub(crate) fn run_analysis(
+    pub(crate) fn run(
         &mut self,
         celt_mode: &CustomMode,
         input: Option<&DownmixInput<'_>>,

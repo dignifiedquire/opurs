@@ -733,7 +733,7 @@ impl Encoder {
         {
             analysis_read_pos_bak = self.analysis.read_pos;
             analysis_read_subframe_bak = self.analysis.read_subframe;
-            self.analysis.run_analysis(
+            self.analysis.run(
                 celt_mode,
                 analysis_pcm,
                 analysis_size,
@@ -1248,7 +1248,7 @@ impl Encoder {
                         dtx_count += 1;
                     }
                     let frame = &tmp_data[tot_size as usize..(tot_size + tmp_len) as usize];
-                    if self.rp.cat_impl(frame, false) < 0 {
+                    if self.rp.push_framed(frame, false) < 0 {
                         break 'frames Err(Error::InternalError);
                     }
                     tot_size += tmp_len;
@@ -1257,7 +1257,7 @@ impl Encoder {
             };
             self.tmp_data = scratch;
             frames?;
-            let ret = self.rp.out_range_impl(
+            let ret = self.rp.emit_framed(
                 0,
                 nb_frames,
                 &mut data[..repacketize_len as usize],

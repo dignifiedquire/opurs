@@ -24,7 +24,7 @@ use opurs::{Channels, Extensions, PhaseInversion, SampleRate, packet::Packet};
 #[cfg(feature = "dnn")]
 use opurs::{
     dred::Processing, internals::DRED_EXPERIMENTAL_VERSION, internals::DRED_EXTENSION_ID,
-    internals::ExtensionData, internals::opus_packet_pad_impl,
+    internals::ExtensionData, internals::pad_with_extensions,
 };
 use opurs_tools::parity::{self, CEncoder, DecoderOp, DecoderPair, PacketPart, SampleFormat};
 use proptest::{prelude::*, test_runner::TestCaseError};
@@ -795,7 +795,7 @@ fn dred_parse_ends_a_laplace_run_past_the_payload_end_as_c_does() {
     };
     let mut packet = vec![0; 1100];
     packet[0] = 31 << 3;
-    let len = opus_packet_pad_impl(&mut packet, 1, 1100, false, &[extension]);
+    let len = pad_with_extensions(&mut packet, 1, 1100, false, &[extension]);
     packet.truncate(usize::try_from(len).expect("valid carrier"));
 
     let (sender, receiver) = mpsc::channel();

@@ -205,7 +205,7 @@ pub(super) fn sigmoid_approx(x: f32) -> f32 {
     0.5 + 0.5 * tansig_approx(0.5 * x)
 }
 
-pub(crate) fn run_analysis_mlp(features: &[f32; 25], rnn_state: &mut [f32; 24]) -> [f32; 2] {
+pub(crate) fn run_mlp(features: &[f32; 25], rnn_state: &mut [f32; 24]) -> [f32; 2] {
     let mut layer_out: [f32; 32] = [0.0; 32];
     let mut frame_probs: [f32; 2] = [0.0; 2];
 

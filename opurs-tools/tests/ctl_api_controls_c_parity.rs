@@ -35,10 +35,7 @@ use opurs::OsceBwe;
 #[cfg(feature = "qext")]
 use opurs::internals::RangeCoder;
 #[cfg(feature = "qext")]
-use opurs::internals::{
-    ExtensionData, opus_packet_extensions_generate, opus_packet_extensions_parse,
-    opus_packet_parse_impl,
-};
+use opurs::internals::{ExtensionData, generate_extensions, parse_extensions, parse_frames};
 #[cfg(feature = "qext")]
 use opurs::packet::{pad, unpad, unpad_multistream};
 #[cfg(feature = "qext")]
@@ -157,7 +154,7 @@ fn parse_padding_extensions(packet: &[u8]) -> Vec<i32> {
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
 
-    let nb_frames = opus_packet_parse_impl(
+    let nb_frames = parse_frames(
         packet,
         false,
         Some(&mut toc),
@@ -172,7 +169,7 @@ fn parse_padding_extensions(packet: &[u8]) -> Vec<i32> {
 
     let padding_start = (packet_offset - padding_len) as usize;
     let padding_end = packet_offset as usize;
-    let exts = opus_packet_extensions_parse(&packet[padding_start..padding_end], 64, nb_frames)
+    let exts = parse_extensions(&packet[padding_start..padding_end], 64, nb_frames)
         .expect("failed to parse packet extensions");
 
     exts.into_iter().map(|e| e.id).collect()
@@ -184,7 +181,7 @@ fn first_qext_payload(packet: &[u8]) -> Option<Vec<u8>> {
     let mut sizes = [0i16; 48];
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
-    let nb_frames = opus_packet_parse_impl(
+    let nb_frames = parse_frames(
         packet,
         false,
         Some(&mut toc),
@@ -199,8 +196,7 @@ fn first_qext_payload(packet: &[u8]) -> Option<Vec<u8>> {
     }
     let padding_start = (packet_offset - padding_len) as usize;
     let padding_end = packet_offset as usize;
-    let exts =
-        opus_packet_extensions_parse(&packet[padding_start..padding_end], 64, nb_frames).ok()?;
+    let exts = parse_extensions(&packet[padding_start..padding_end], 64, nb_frames).ok()?;
     exts.into_iter()
         .find(|e| e.id == QEXT_EXTENSION_ID && e.frame == 0)
         .map(|e| e.data)
@@ -212,7 +208,7 @@ fn first_qext_payload_c(packet: &[u8]) -> Option<Vec<u8>> {
     let mut sizes = [0i16; 48];
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
-    let nb_frames = opus_packet_parse_impl(
+    let nb_frames = parse_frames(
         packet,
         false,
         Some(&mut toc),
@@ -581,7 +577,7 @@ fn packet_padding_bounds(packet: &[u8]) -> Option<(usize, usize, i32)> {
     let mut sizes = [0i16; 48];
     let mut packet_offset = 0i32;
     let mut padding_len = 0i32;
-    let nb_frames = opus_packet_parse_impl(
+    let nb_frames = parse_frames(
         packet,
         false,
         Some(&mut toc),
@@ -617,9 +613,7 @@ fn find_malformed_extension_packet(packet: &[u8]) -> Option<Vec<u8>> {
             if mutated[idx] == packet[idx] {
                 continue;
             }
-            if opus_packet_extensions_parse(&mutated[padding_start..padding_end], 64, nb_frames)
-                .is_err()
-            {
+            if parse_extensions(&mutated[padding_start..padding_end], 64, nb_frames).is_err() {
                 return Some(mutated);
             }
         }
@@ -629,9 +623,7 @@ fn find_malformed_extension_packet(packet: &[u8]) -> Option<Vec<u8>> {
             }
             let mut mutated = packet.to_vec();
             mutated[idx] = value;
-            if opus_packet_extensions_parse(&mutated[padding_start..padding_end], 64, nb_frames)
-                .is_err()
-            {
+            if parse_extensions(&mutated[padding_start..padding_end], 64, nb_frames).is_err() {
                 return Some(mutated);
             }
         }
@@ -640,9 +632,7 @@ fn find_malformed_extension_packet(packet: &[u8]) -> Option<Vec<u8>> {
                 let mut mutated = packet.to_vec();
                 mutated[idx] = a;
                 mutated[idx + 1] = b;
-                if opus_packet_extensions_parse(&mutated[padding_start..padding_end], 64, nb_frames)
-                    .is_err()
-                {
+                if parse_extensions(&mutated[padding_start..padding_end], 64, nb_frames).is_err() {
                     return Some(mutated);
                 }
             }
@@ -673,7 +663,7 @@ fn locate_last_stream(packet: &[u8], nb_streams: i32) -> Option<(usize, usize)> 
         let mut toc = 0u8;
         let mut sizes = [0i16; 48];
         let mut packet_offset = 0i32;
-        let ret = opus_packet_parse_impl(
+        let ret = parse_frames(
             &packet[offset..offset + remaining as usize],
             true,
             Some(&mut toc),
@@ -725,10 +715,10 @@ fn build_projection_packet_with_forced_qext(
         frame: 0,
         data: vec![0x11, 0x22, 0x33, 0x44],
     }];
-    if opus_packet_extensions_generate(padding, &exts, nb_frames, true).is_err() {
+    if generate_extensions(padding, &exts, nb_frames, true).is_err() {
         return None;
     }
-    let ids = opus_packet_extensions_parse(padding, 64, nb_frames)
+    let ids = parse_extensions(padding, 64, nb_frames)
         .ok()?
         .into_iter()
         .map(|e| e.id)
