@@ -128,6 +128,7 @@ impl Decoder {
 
         self.lpcnet.clear_fec();
         let f10 = i32::from(self.fs) / 100;
+        // Without `blend`, concealment first takes two feature vectors for the vocoder's history.
         let init_frames = if !self.lpcnet.blend { 2 } else { 0 };
         let features_per_frame = 1.max(frame_size as i32 / f10);
         let needed_feature_frames = init_frames + features_per_frame;

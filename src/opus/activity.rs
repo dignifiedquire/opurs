@@ -12,6 +12,8 @@ use crate::{
     },
 };
 
+/// 25 dB as a ratio of energies.
+///
 /// Upstream C: src/opus_encoder.c:PSEUDO_SNR_THRESHOLD
 pub(crate) const PSEUDO_SNR_THRESHOLD: f32 = 316.23f32;
 
@@ -39,6 +41,7 @@ impl Encoder {
     ) -> bool {
         let mut dtx_drop = false;
         if activity == OpusActivity::Inactive {
+            // The limits count frames of 20 ms, but a frame can have any duration.
             self.nb_no_activity_ms_q1 += frame_size_ms_q1;
             if self.nb_no_activity_ms_q1 > (NB_SPEECH_FRAMES_BEFORE_DTX * 20 * 2) as u32 {
                 if self.nb_no_activity_ms_q1

@@ -15,9 +15,7 @@ use crate::{
 /// Upstream C: src/opus_private.h:OpusRepacketizer
 pub(crate) const MAX_FRAMES: usize = 48;
 
-/// Encode a frame size in Opus variable-length size format.
-///
-/// Uses the same 1-byte / 2-byte encoding rules as upstream packet parsing.
+/// Writes a frame size of at most 1275 to `data`, and returns the 1 or 2 bytes it takes.
 ///
 /// Upstream C: src/opus.c:encode_size
 pub(crate) fn encode_size(size: usize, data: &mut [u8]) -> usize {

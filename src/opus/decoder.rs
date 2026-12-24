@@ -460,8 +460,6 @@ impl Decoder {
         result.map(|(decoded, _)| decoded)
     }
 
-    // -- Type-safe CTL getters and setters --
-
     /// Sets the output gain in Q8 dB, so 256 raises the output by 1 dB (default 0).
     ///
     /// The gain comes before the clipping of [`decode`](Self::decode).
@@ -767,6 +765,7 @@ impl Decoder {
         let mut redundant_rng: u32 = 0;
 
         let mut len = data.map_or(0, <[u8]>::len);
+        // A payload of at most one byte is a lost frame or DTX.
         let data = if len <= 1 { None } else { data };
         let channels = self.channels as usize;
         let fs = self.fs as usize;
@@ -782,6 +781,7 @@ impl Decoder {
         } else {
             fs / 25 * 3
         };
+        // Concealment covers at most a frame of the last packet's size.
         if data.is_none() {
             frame_size = if frame_size < self.frame_size {
                 frame_size
@@ -825,6 +825,7 @@ impl Decoder {
                 }
                 return Ok(frame_size);
             } else if audiosize < f20 {
+                // Concealment works on 10 and 20 ms, and with CELT also on 2.5 and 5 ms.
                 if audiosize > f10 {
                     audiosize = f10;
                 } else if mode != Some(Mode::SilkOnly) && audiosize > f5 && audiosize < f10 {
@@ -959,7 +960,8 @@ impl Decoder {
                 let silk_frame_size = match decoded {
                     Ok(silk_frame_size) => silk_frame_size,
                     Err(_) if decode_mode != DecodeMode::Normal => {
-                        // Earlier sub-frames already filled the start of the frame.
+                        // A failed concealment is not an error, and gives silence. Earlier
+                        // sub-frames already filled the start of the frame.
                         let silk_frame_size = frame_size - decoded_samples;
                         let silk_out: &mut [f32] = match &mut pcm_silk {
                             Some(pcm_silk) => &mut pcm_silk[pcm_ptr_off..],
@@ -993,6 +995,7 @@ impl Decoder {
             }
             if redundancy {
                 celt_to_silk = dec.decode_bit_logp(1);
+                // At least 2 bytes, because the check above leaves at least 16 bits.
                 redundancy_bytes = if mode == Some(Mode::Hybrid) {
                     dec.decode_uint(256) as usize + 2
                 } else {
@@ -1044,6 +1047,7 @@ impl Decoder {
         } else {
             None
         };
+        // The final range needs this frame even if its audio is not used below.
         if let Some(redundant_audio) = &mut redundant_audio
             && celt_to_silk
         {
@@ -1062,6 +1066,7 @@ impl Decoder {
             );
             redundant_rng = celt_dec.rng;
         }
+        // The concealment of the transition above changes this field.
         celt_dec.start = start_band;
         #[cfg(feature = "osce")]
         let celt_decode_enabled = mode != Some(Mode::SilkOnly)
@@ -1094,6 +1099,7 @@ impl Decoder {
             if celt_output_mode == OutputMode::Overwrite {
                 pcm[..frame_size * channels].fill(0.0);
             }
+            // After a hybrid frame, a silent CELT frame fades out the high band.
             if self.prev_mode == Some(Mode::Hybrid)
                 && !(redundancy && celt_to_silk && self.prev_redundancy)
             {
@@ -1150,6 +1156,7 @@ impl Decoder {
                 self.fs,
             );
         }
+        // If the last frame had no CELT part, CELT had stale state, and the audio is not usable.
         if let Some(redundant_audio) = &redundant_audio
             && celt_to_silk
             && (self.prev_mode != Some(Mode::SilkOnly) || self.prev_redundancy)
@@ -1187,6 +1194,8 @@ impl Decoder {
                     self.fs,
                 );
             } else {
+                // This is too short for a clean transition. It changes the amplitude a little, and
+                // can cause some aliasing.
                 // Need a temporary copy since pcm is both in2 and out
                 let fade_len = f2_5 * channels;
                 debug_assert!(fade_len <= MAX_F2_5_CH);
@@ -1325,6 +1334,7 @@ impl Decoder {
         if layout.count() * packet_frame_size > frame_size {
             return Err(Error::BufferTooSmall);
         }
+        // The checks come first, so a rejected packet leaves the state as it was.
         self.mode = Some(packet_mode);
         self.bandwidth = Some(packet_bandwidth);
         self.frame_size = packet_frame_size;
