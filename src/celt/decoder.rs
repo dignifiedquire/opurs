@@ -504,7 +504,7 @@ impl Decoder {
         // Upstream clears `blend` here so the Opus layer knows concealment has ended.
         #[cfg(feature = "deep-plc")]
         if let Some(lpcnet) = lpcnet {
-            lpcnet.blend = 0;
+            lpcnet.blend = false;
         }
         if self.loss_duration == 0 {
             self.skip_plc = 0;

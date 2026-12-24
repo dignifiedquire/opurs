@@ -13,7 +13,7 @@ use crate::{
             DRED_EXPERIMENTAL_BYTES, DRED_EXPERIMENTAL_VERSION, DRED_EXTENSION_ID,
             DRED_NUM_FEATURES, DRED_NUM_REDUNDANCY_FRAMES,
         },
-        decoder::{Dred, DredDecoder, DredSpan, Processing},
+        decoder::{Dred, DredDecoder, DredSpan, DredStage, Processing},
     },
     enums::SampleRate,
     error::Error,
@@ -128,13 +128,13 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decode_native
     pub(crate) fn stage_dred_features(&mut self, frame_size: i32, dred: &Dred, dred_offset: i32) {
         // Upstream C: src/opus_decoder.c:opus_decode_native (ENABLE_DRED block)
-        if dred.process_stage != 2 {
+        if dred.process_stage != DredStage::Processed {
             return;
         }
 
         self.lpcnet.clear_fec();
         let f10 = i32::from(self.fs) / 100;
-        let init_frames = if self.lpcnet.blend == 0 { 2 } else { 0 };
+        let init_frames = if !self.lpcnet.blend { 2 } else { 0 };
         let features_per_frame = 1.max(frame_size / f10);
         let needed_feature_frames = init_frames + features_per_frame;
         // Upstream adds in float, so offsets beyond 2^24 samples round.
@@ -144,7 +144,7 @@ impl Decoder {
         for i in 0..needed_feature_frames {
             // Floor matches upstream. The 5 ms overlap compensates for the 0.5 rounding.
             let feature_offset = init_frames - i - 2 + dred_frame_shift;
-            if feature_offset >= 0 && feature_offset < 4 * dred.nb_latents {
+            if feature_offset >= 0 && feature_offset < 4 * dred.nb_latents as i32 {
                 let start = feature_offset as usize * DRED_NUM_FEATURES;
                 let end = start + DRED_NUM_FEATURES;
                 if end <= dred.fec_features.len() {
@@ -246,7 +246,7 @@ impl DredDecoder {
         }
         let sampling_rate = i32::from(rate);
 
-        dred.process_stage = -1;
+        dred.process_stage = DredStage::Empty;
         let Some((start, payload_len, dred_frame_offset)) = dred_find_payload(packet)? else {
             return Ok(DredSpan::default());
         };
@@ -264,14 +264,14 @@ impl DredDecoder {
             dred_frame_offset,
         );
         if processing == Processing::Now {
-            if dred.process_stage == 1 {
+            if dred.process_stage == DredStage::Parsed {
                 self.decode_features(dred);
-            } else if dred.process_stage != 2 {
+            } else if dred.process_stage != DredStage::Processed {
                 return Err(Error::BadArg);
             }
         }
         let end = 0.max(dred.dred_offset.wrapping_neg().wrapping_mul(sampling_rate) / 400);
-        let latent_samples = dred.nb_latents.wrapping_mul(sampling_rate) / 25;
+        let latent_samples = (dred.nb_latents as i32).wrapping_mul(sampling_rate) / 25;
         let offset_samples = dred.dred_offset.wrapping_mul(sampling_rate) / 400;
         let available = 0.max(latent_samples.wrapping_sub(offset_samples));
         Ok(DredSpan {
@@ -291,7 +291,7 @@ impl DredDecoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_dred_process
     pub fn process(&self, dred: &mut Dred) -> Result<(), Error> {
-        if dred.process_stage != 1 && dred.process_stage != 2 {
+        if dred.process_stage == DredStage::Empty {
             return Err(Error::BadArg);
         }
         if !self.loaded {
@@ -312,10 +312,10 @@ mod tests {
     #[test]
     fn stage_dred_features_blend_zero_queues_expected_frames() {
         let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
-        dec.lpcnet.blend = 0;
+        dec.lpcnet.blend = false;
 
         let mut dred = Dred::new();
-        dred.process_stage = 2;
+        dred.process_stage = DredStage::Processed;
         dred.nb_latents = 1;
         for frame_idx in 0..4 {
             let start = frame_idx * DRED_NUM_FEATURES;
@@ -334,11 +334,11 @@ mod tests {
     #[test]
     fn stage_dred_features_queues_every_frame_of_a_full_packet() {
         let mut dec = Decoder::new(SampleRate::Hz48000, Channels::Mono).expect("decoder");
-        dec.lpcnet.blend = 0;
+        dec.lpcnet.blend = false;
 
         let mut dred = Dred::new();
-        dred.process_stage = 2;
-        dred.nb_latents = DRED_MAX_LATENTS as i32;
+        dred.process_stage = DredStage::Processed;
+        dred.nb_latents = DRED_MAX_LATENTS;
         for frame_idx in 0..4 * DRED_MAX_LATENTS {
             dred.fec_features[frame_idx * DRED_NUM_FEATURES] = frame_idx as f32;
         }
@@ -417,7 +417,7 @@ mod tests {
             loaded: false,
         };
         let mut dred = Dred::new();
-        dred.process_stage = 2;
+        dred.process_stage = DredStage::Processed;
         assert_eq!(dred_dec.process(&mut dred), Err(Error::Unimplemented));
     }
 
@@ -435,14 +435,14 @@ mod tests {
     fn dred_process_keeps_a_processed_state() {
         let dred_dec = DredDecoder::new().expect("dred decoder");
         let mut dred = Dred::new();
-        dred.process_stage = 2;
+        dred.process_stage = DredStage::Processed;
         dred.nb_latents = 3;
         dred.dred_offset = -7;
         dred.fec_features[0] = 1.5;
         dred.state[0] = -2.0;
 
         assert_eq!(dred_dec.process(&mut dred), Ok(()));
-        assert_eq!(dred.process_stage, 2);
+        assert_eq!(dred.process_stage, DredStage::Processed);
         assert_eq!(dred.nb_latents, 3);
         assert_eq!(dred.dred_offset, -7);
         assert_eq!(dred.fec_features[0], 1.5);

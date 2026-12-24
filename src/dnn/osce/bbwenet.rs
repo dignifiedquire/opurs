@@ -291,7 +291,7 @@ impl BbweNetState {
         scratch: &mut [f32],
         arch: Arch,
     ) {
-        use crate::dnn::layers::{ACTIVATION_TANH, compute_gru};
+        use crate::dnn::layers::{Activation, compute_gru};
 
         debug_assert_eq!(BBWENET_FNET_GRU_STATE_SIZE, BBWENET_FNET_TCONV_OUT_CHANNELS);
         debug_assert_eq!(BBWENET_FNET_TCONV_OUT_CHANNELS, BBWENET_FNET_CONV2_OUT_SIZE);
@@ -310,7 +310,7 @@ impl BbweNetState {
                 &mut self.feature_net_conv1_state,
                 &features[i_frame * BBWENET_FEATURE_DIM..(i_frame + 1) * BBWENET_FEATURE_DIM],
                 BBWENET_FEATURE_DIM,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }
@@ -326,7 +326,7 @@ impl BbweNetState {
                 &input_buffer[i_frame * BBWENET_FNET_CONV1_OUT_SIZE
                     ..(i_frame + 1) * BBWENET_FNET_CONV1_OUT_SIZE],
                 BBWENET_FNET_CONV1_OUT_SIZE,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }
@@ -343,7 +343,7 @@ impl BbweNetState {
                 &mut output_buffer[out_offset
                     ..out_offset + BBWENET_FNET_TCONV_OUT_CHANNELS * BBWENET_FNET_TCONV_STRIDE],
                 &input_buffer[in_offset..in_offset + BBWENET_FNET_CONV2_OUT_SIZE],
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }

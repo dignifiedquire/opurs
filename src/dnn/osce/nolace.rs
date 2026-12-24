@@ -11,7 +11,7 @@ use crate::{
     arch::Arch,
     dnn::{
         adaptive_filter::{AdaCombState, AdaConvState, AdaShapeState, compute_overlap_window},
-        layers::{ACTIVATION_TANH, LinearLayer, compute_gru},
+        layers::{Activation, LinearLayer, compute_gru},
         osce::lace::compute_numbits_embedding,
         weights::WeightArray,
     },
@@ -652,7 +652,7 @@ impl NoLaceState {
         output: &mut [f32],
         features: &[f32],
         numbits: &[f32],
-        periods: &[i32],
+        periods: &[usize],
         scratch: &mut [f32],
         arch: Arch,
     ) {
@@ -688,7 +688,7 @@ impl NoLaceState {
             input_buffer[..NOLACE_NUM_FEATURES].copy_from_slice(
                 &features[sf * NOLACE_NUM_FEATURES..(sf + 1) * NOLACE_NUM_FEATURES],
             );
-            let pitch_idx = periods[sf] as usize;
+            let pitch_idx = periods[sf];
             let embed_start = pitch_idx * NOLACE_PITCH_EMBEDDING_DIM;
             let embed_end = embed_start + NOLACE_PITCH_EMBEDDING_DIM;
             if embed_end <= nolace.layers.pitch_embedding.float_weights.len() {
@@ -709,7 +709,7 @@ impl NoLaceState {
                 &mut [],
                 &input_buffer[..input_size],
                 input_size,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }
@@ -721,7 +721,7 @@ impl NoLaceState {
             &mut self.feature_net_conv2_state,
             input_buffer,
             4 * NOLACE_HIDDEN_FEATURE_DIM,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -729,7 +729,7 @@ impl NoLaceState {
         nolace.layers.fnet_tconv.compute_dense(
             &mut *output_buffer,
             input_buffer,
-            ACTIVATION_TANH,
+            Activation::Tanh,
             arch,
         );
 
@@ -757,7 +757,7 @@ impl NoLaceState {
         x_in: &[f32],
         features: &[f32],
         numbits: &[f32],
-        periods: &[i32],
+        periods: &[usize],
         scratch: &mut [f32],
         arch: Arch,
     ) {
@@ -813,7 +813,7 @@ impl NoLaceState {
                 &mut self.post_cf1_state,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 NOLACE_COND_DIM,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }
@@ -846,7 +846,7 @@ impl NoLaceState {
                 &mut self.post_cf2_state,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 NOLACE_COND_DIM,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }
@@ -881,7 +881,7 @@ impl NoLaceState {
                 &mut self.post_af1_state,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 NOLACE_COND_DIM,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }
@@ -930,7 +930,7 @@ impl NoLaceState {
                 &mut self.post_af2_state,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 NOLACE_COND_DIM,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }
@@ -979,7 +979,7 @@ impl NoLaceState {
                 &mut self.post_af3_state,
                 &feature_buffer[sf * NOLACE_COND_DIM..],
                 NOLACE_COND_DIM,
-                ACTIVATION_TANH,
+                Activation::Tanh,
                 arch,
             );
         }

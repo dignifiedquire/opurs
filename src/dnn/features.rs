@@ -259,7 +259,7 @@ impl FeatureExtractor {
 
         let pitch = (0.5
             + 256.0 / 2.0f64.powf((1.0 / 60.0) * ((f64::from(self.dnn_pitch) + 1.5) * 60.0)))
-        .floor() as i32;
+        .floor() as usize;
 
         // Frame correlation
         let xx = inner_prod(
@@ -268,16 +268,15 @@ impl FeatureExtractor {
             FRAME_SIZE,
             arch,
         );
-        let pitch_u = pitch as usize;
         let yy = inner_prod(
-            &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
-            &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
+            &self.lp_buf[PITCH_MAX_PERIOD - pitch..],
+            &self.lp_buf[PITCH_MAX_PERIOD - pitch..],
             FRAME_SIZE,
             arch,
         );
         let xy = inner_prod(
             &self.lp_buf[PITCH_MAX_PERIOD..],
-            &self.lp_buf[PITCH_MAX_PERIOD - pitch_u..],
+            &self.lp_buf[PITCH_MAX_PERIOD - pitch..],
             FRAME_SIZE,
             arch,
         );

@@ -57,11 +57,7 @@ pub use crate::dnn::{
         sparse_cgemv8x4, sparse_cgemv8x4_scalar, sparse_sgemv8x4, sparse_sgemv8x4_scalar,
         vec_sigmoid, vec_sigmoid_scalar, vec_tanh, vec_tanh_scalar,
     },
-    layers::{
-        ACTIVATION_EXP, ACTIVATION_LINEAR, ACTIVATION_RELU, ACTIVATION_SIGMOID, ACTIVATION_SOFTMAX,
-        ACTIVATION_SWISH, ACTIVATION_TANH, Conv2dLayer, LinearLayer, compute_activation,
-        compute_gru,
-    },
+    layers::{Activation, Conv2dLayer, LinearLayer, compute_activation, compute_gru},
     pitchdnn::{NB_XCORR_FEATURES, PitchDnn, PitchDnnState},
     plc::{PlcModel, PlcState},
     spectrum::NB_FEATURES,

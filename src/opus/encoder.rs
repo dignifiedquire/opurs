@@ -355,7 +355,7 @@ impl Encoder {
         #[cfg(feature = "dred")]
         let st = {
             let mut st = st;
-            st.dred_encoder.init(fs, channels as i32);
+            st.dred_encoder.init(fs as u32, channels as usize);
             st
         };
         Ok(st)

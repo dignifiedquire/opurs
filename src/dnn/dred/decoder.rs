@@ -12,6 +12,16 @@ use crate::{
     error::{Error, Result},
 };
 
+/// Progress of a [`Dred`] from the packet to the features.
+///
+/// Upstream C: dnn/dred_decoder.h:OpusDRED
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DredStage {
+    Empty,
+    Parsed,
+    Processed,
+}
+
 /// Neural redundancy parsed from a packet, for concealing the audio lost before it.
 ///
 /// Upstream C: dnn/dred_decoder.h:OpusDRED
@@ -23,8 +33,8 @@ pub struct Dred {
     pub(crate) state: [f32; DRED_STATE_DIM],
     #[debug(skip)]
     pub(crate) latents: [f32; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
-    pub(crate) nb_latents: i32,
-    pub(crate) process_stage: i32, // 0=empty, 1=parsed, 2=processed
+    pub(crate) nb_latents: usize,
+    pub(crate) process_stage: DredStage,
     pub(crate) dred_offset: i32,
 }
 
@@ -37,7 +47,7 @@ impl Dred {
             state: [0.0; DRED_STATE_DIM],
             latents: [0.0; (DRED_NUM_REDUNDANCY_FRAMES / 2) * (DRED_LATENT_DIM + 1)],
             nb_latents: 0,
-            process_stage: 0,
+            process_stage: DredStage::Empty,
             dred_offset: 0,
         }
     }
@@ -53,7 +63,7 @@ impl Dred {
         num_bytes: usize,
         min_feature_frames: usize,
         dred_frame_offset: i32,
-    ) -> i32 {
+    ) -> usize {
         const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
 
         // The encoder writes at most DRED_MAX_DATA_SIZE bytes, so only longer payloads need the heap.
@@ -121,9 +131,9 @@ impl Dred {
             self.latents[latent_offset + DRED_LATENT_DIM] = q_level as f32 * 0.125 - 1.0;
             i += 2;
         }
-        self.process_stage = 1;
-        self.nb_latents = (i / 2) as i32;
-        (i / 2) as i32
+        self.process_stage = DredStage::Parsed;
+        self.nb_latents = i / 2;
+        self.nb_latents
     }
 }
 
@@ -223,17 +233,17 @@ impl DredDecoder {
     /// Upstream C: src/opus_decoder.c:opus_dred_process
     pub(crate) fn decode_features(&self, dred: &mut Dred) {
         debug_assert!(self.loaded, "libopus: assert(dec->loaded) called");
-        if dred.process_stage != 1 {
+        if dred.process_stage != DredStage::Parsed {
             return;
         }
         self.model.decode_all(
             &mut dred.fec_features,
             &dred.state,
             &dred.latents,
-            dred.nb_latents as usize,
+            dred.nb_latents,
             select_arch(),
         );
-        dred.process_stage = 2;
+        dred.process_stage = DredStage::Processed;
     }
 }
 
