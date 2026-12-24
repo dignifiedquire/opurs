@@ -22,7 +22,7 @@ impl RangeCoder<'_> {
     ///
     /// Upstream C: celt/laplace.c:ec_laplace_encode
     #[must_use]
-    pub fn encode_laplace(&mut self, mut value: i32, mut fs: u32, decay: i32) -> i32 {
+    pub fn encode_laplace(&mut self, value: i32, mut fs: u32, decay: i32) -> i32 {
         let mut fl: u32;
         let mut val: i32 = value;
         fl = 0;
@@ -58,11 +58,14 @@ impl RangeCoder<'_> {
                 } else {
                     32768_u32.wrapping_sub(fl)
                 };
-                value = (i + di + s) ^ s;
-            } else {
-                fs = fs.wrapping_add(LAPLACE_MINP as u32);
-                fl = fl.wrapping_add(fs & !s as u32);
+                debug_assert!(fl.wrapping_add(fs) <= 32768);
+                debug_assert!(fs > 0);
+                // Without this return, the compiler computes this rare case for every value.
+                self.encode_bin(fl, fl.wrapping_add(fs), 15);
+                return (i + di + s) ^ s;
             }
+            fs = fs.wrapping_add(LAPLACE_MINP as u32);
+            fl = fl.wrapping_add(fs & !s as u32);
             debug_assert!(fl.wrapping_add(fs) <= 32768);
             debug_assert!(fs > 0);
         }
