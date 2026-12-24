@@ -7,9 +7,9 @@
 //! Upstream C: `silk/decode_core.c`
 
 #[cfg(feature = "osce")]
-use crate::dnn::osce::OSCE_DEFAULT_METHOD;
-#[cfg(feature = "osce")]
 use crate::dnn::osce::OsceBweState;
+#[cfg(feature = "osce")]
+use crate::dnn::osce::OsceMethod;
 #[cfg(feature = "osce")]
 use crate::dnn::osce::OsceModel;
 #[cfg(feature = "osce")]
@@ -22,19 +22,19 @@ use crate::{
     silk::{
         cng::ComfortNoiseState,
         constants::{
-            BWE_AFTER_LOSS_Q16, CODE_CONDITIONALLY, LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER,
-            MAX_NB_SUBFR, MAX_SUB_FRAME_LENGTH, MIN_LPC_ORDER, QUANT_LEVEL_ADJUST_Q10,
-            SHELL_CODEC_FRAME_LENGTH, TYPE_NO_VOICE_ACTIVITY, TYPE_VOICED,
+            BWE_AFTER_LOSS_Q16, LTP_ORDER, MAX_FRAME_LENGTH, MAX_LPC_ORDER, MAX_NB_SUBFR,
+            MAX_SUB_FRAME_LENGTH, MIN_LPC_ORDER, QUANT_LEVEL_ADJUST_Q10, SHELL_CODEC_FRAME_LENGTH,
         },
-        decoder::{FLAG_DECODE_LBRR, FLAG_DECODE_NORMAL},
+        decoder::DecodeMode,
+        errors::SilkError,
         fixed_point::{
             div32_varq, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
             smulbb, smulwb, smulww,
         },
         gains::dequantize_gains,
         indices::{
-            LTP_SCALES_TABLE_Q14, QUANTIZATION_OFFSETS_Q10, SideInfoIndices, UNIFORM4_ICDF,
-            UNIFORM6_ICDF, UNIFORM8_ICDF,
+            CodingMode, FrameCopy, LTP_SCALES_TABLE_Q14, SideInfoIndices, SignalType,
+            UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF,
         },
         lpc::{bwexpander, lpc_analysis_filter},
         ltp::LTP_VQ_PTRS_Q7,
@@ -45,9 +45,9 @@ use crate::{
             PITCH_CONTOUR_10_MS_ICDF, PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF,
             PITCH_CONTOUR_NB_ICDF, decode_pitch,
         },
-        plc::ConcealmentState,
+        plc::{ConcealmentState, Reception},
         pulses::decode_pulses,
-        resampler::ResamplerState,
+        resampler::{ResamplerState, ResamplerUser},
     },
 };
 
@@ -73,24 +73,24 @@ pub(crate) struct DecoderState {
     pub lpc_order: usize,
     #[debug(skip)]
     pub prev_nlsf_q15: [i16; MAX_LPC_ORDER],
-    pub first_frame_after_reset: i32,
+    pub first_frame_after_reset: bool,
     #[debug(skip)]
     pub pitch_lag_low_bits_icdf: &'static [u8],
     #[debug(skip)]
     pub pitch_contour_icdf: &'static [u8],
     pub n_frames_decoded: i32,
     pub n_frames_per_packet: i32,
-    pub ec_prev_signal_type: i32,
+    pub ec_prev_signal_type: SignalType,
     pub ec_prev_lag_index: i16,
-    pub vad_flags: [i32; 3],
-    pub lbrr_flag: i32,
-    pub lbrr_flags: [i32; 3],
+    pub vad_flags: [bool; 3],
+    pub lbrr_flag: bool,
+    pub lbrr_flags: [bool; 3],
     pub resampler_state: ResamplerState,
     pub nlsf_codebook: &'static NlsfCodebook,
     pub indices: SideInfoIndices,
     pub cng: ComfortNoiseState,
     pub loss_cnt: i32,
-    pub prev_signal_type: i32,
+    pub prev_signal_type: SignalType,
     pub arch: Arch,
     pub plc: ConcealmentState,
     // The OSCE states are boxed to keep the decoder small enough to build on the stack.
@@ -121,27 +121,27 @@ impl DecoderState {
         self.ltp_mem_length = 0;
         self.lpc_order = 0;
         self.prev_nlsf_q15 = [0; 16];
-        self.first_frame_after_reset = 1;
+        self.first_frame_after_reset = true;
         self.pitch_lag_low_bits_icdf = &[];
         self.pitch_contour_icdf = &[];
         self.n_frames_decoded = 0;
         self.n_frames_per_packet = 0;
-        self.ec_prev_signal_type = 0;
+        self.ec_prev_signal_type = SignalType::NoVoiceActivity;
         self.ec_prev_lag_index = 0;
-        self.vad_flags = [0; 3];
-        self.lbrr_flag = 0;
-        self.lbrr_flags = [0; 3];
+        self.vad_flags = [false; 3];
+        self.lbrr_flag = false;
+        self.lbrr_flags = [false; 3];
         self.resampler_state = ResamplerState::default();
         self.nlsf_codebook = &NLSF_CB_WB;
         self.indices = SideInfoIndices::default();
         self.cng = ComfortNoiseState::default();
         self.loss_cnt = 0;
-        self.prev_signal_type = 0;
+        self.prev_signal_type = SignalType::NoVoiceActivity;
         self.arch = select_arch();
         self.plc = ConcealmentState::default();
         #[cfg(feature = "osce")]
         {
-            self.osce.reset(OSCE_DEFAULT_METHOD);
+            self.osce.reset(OsceMethod::DEFAULT);
         }
 
         self.reset_comfort_noise();
@@ -164,22 +164,22 @@ impl DecoderState {
             ltp_mem_length: 0,
             lpc_order: 0,
             prev_nlsf_q15: [0; 16],
-            first_frame_after_reset: 0,
+            first_frame_after_reset: false,
             pitch_lag_low_bits_icdf: &[],
             pitch_contour_icdf: &[],
             n_frames_decoded: 0,
             n_frames_per_packet: 0,
-            ec_prev_signal_type: 0,
+            ec_prev_signal_type: SignalType::NoVoiceActivity,
             ec_prev_lag_index: 0,
-            vad_flags: [0; 3],
-            lbrr_flag: 0,
-            lbrr_flags: [0; 3],
+            vad_flags: [false; 3],
+            lbrr_flag: false,
+            lbrr_flags: [false; 3],
             resampler_state: ResamplerState::default(),
             nlsf_codebook: &NLSF_CB_WB,
             indices: SideInfoIndices::default(),
             cng: ComfortNoiseState::default(),
             loss_cnt: 0,
-            prev_signal_type: 0,
+            prev_signal_type: SignalType::NoVoiceActivity,
             arch: Arch::Scalar,
             plc: ConcealmentState::default(),
             #[cfg(feature = "osce")]
@@ -211,17 +211,19 @@ impl DecoderState {
     }
 
     /// Upstream C: silk/decoder_set_fs.c:silk_decoder_set_fs
-    pub(crate) fn set_fs(&mut self, fs_khz: i32, fs_api_hz: i32) -> i32 {
-        let mut ret: i32 = 0;
+    pub(crate) fn set_fs(&mut self, fs_khz: i32, fs_api_hz: i32) -> Result<(), SilkError> {
+        let mut result = Ok(());
 
         debug_assert!(fs_khz == 8 || fs_khz == 12 || fs_khz == 16);
         debug_assert!(self.nb_subfr == 4 || self.nb_subfr == 4 / 2);
         self.subfr_length = 5 * fs_khz as usize;
         let frame_length: i32 = smulbb(self.nb_subfr as i32, self.subfr_length as i32);
         if self.fs_khz != fs_khz || self.fs_api_hz != fs_api_hz {
-            ret += self
-                .resampler_state
-                .init(i32::from(fs_khz as i16) * 1000, fs_api_hz, 0);
+            result = self.resampler_state.init(
+                i32::from(fs_khz as i16) * 1000,
+                fs_api_hz,
+                ResamplerUser::Decoder,
+            );
             self.fs_api_hz = fs_api_hz;
         }
         if self.fs_khz != fs_khz || frame_length != self.frame_length as i32 {
@@ -254,10 +256,10 @@ impl DecoderState {
                 } else {
                     debug_assert!(false, "libopus: assert(0) called");
                 }
-                self.first_frame_after_reset = 1;
+                self.first_frame_after_reset = true;
                 self.lag_prev = 100;
                 self.last_gain_index = 10;
-                self.prev_signal_type = TYPE_NO_VOICE_ACTIVITY;
+                self.prev_signal_type = SignalType::NoVoiceActivity;
                 self.out_buf.fill(0);
                 self.s_lpc_q14_buf.fill(0);
             }
@@ -266,7 +268,7 @@ impl DecoderState {
         }
         debug_assert!(self.frame_length > 0 && self.frame_length <= 5 * 4 * 16);
 
-        ret
+        result
     }
 
     /// Decodes a SILK frame to `p_out`, and returns the number of samples written.
@@ -276,8 +278,8 @@ impl DecoderState {
         &mut self,
         ps_range_dec: &mut RangeCoder<'_>,
         p_out: &mut [i16],
-        lost_flag: i32,
-        cond_coding: i32,
+        mode: DecodeMode,
+        cond_coding: CodingMode,
         #[cfg(feature = "deep-plc")] lpcnet: Option<&mut PlcState>,
         #[cfg(feature = "osce")] osce_model: &OsceModel,
         #[cfg(feature = "osce")] osce_scratch: &mut [f32],
@@ -294,8 +296,8 @@ impl DecoderState {
         debug_assert!(l > 0 && l <= 5 * 4 * 16);
         debug_assert!(p_out.len() >= l as usize);
         let p_out_slice = &mut p_out[..l as usize];
-        if lost_flag == FLAG_DECODE_NORMAL
-            || lost_flag == FLAG_DECODE_LBRR && self.lbrr_flags[self.n_frames_decoded as usize] == 1
+        if mode == DecodeMode::Normal
+            || mode == DecodeMode::Lbrr && self.lbrr_flags[self.n_frames_decoded as usize]
         {
             #[cfg(feature = "osce")]
             let ec_start = ps_range_dec.tell();
@@ -304,12 +306,17 @@ impl DecoderState {
             // these samples are not _really_ part of the frame
             let padded_frame_length = (l as usize).next_multiple_of(SHELL_CODEC_FRAME_LENGTH);
             let mut pulses = [0i16; MAX_FRAME_LENGTH];
-            self.decode_indices(ps_range_dec, self.n_frames_decoded, lost_flag, cond_coding);
+            let copy = if mode == DecodeMode::Lbrr {
+                FrameCopy::Lbrr
+            } else {
+                FrameCopy::Primary
+            };
+            self.decode_indices(ps_range_dec, self.n_frames_decoded, copy, cond_coding);
             decode_pulses(
                 ps_range_dec,
                 &mut pulses[..padded_frame_length],
-                i32::from(self.indices.signal_type),
-                i32::from(self.indices.quant_offset_type),
+                self.indices.signal_type,
+                self.indices.quant_offset_type,
             );
             self.decode_parameters(&mut ps_dec_ctrl, cond_coding);
             self.synthesize(
@@ -343,21 +350,20 @@ impl DecoderState {
             self.conceal_or_update(
                 &mut ps_dec_ctrl,
                 p_out_slice,
-                0,
+                Reception::Received,
                 #[cfg(feature = "deep-plc")]
                 lpcnet,
                 arch,
             );
             self.loss_cnt = 0;
-            self.prev_signal_type = i32::from(self.indices.signal_type);
-            debug_assert!(self.prev_signal_type >= 0 && self.prev_signal_type <= 2);
-            self.first_frame_after_reset = 0;
+            self.prev_signal_type = self.indices.signal_type;
+            self.first_frame_after_reset = false;
         } else {
-            self.indices.signal_type = self.prev_signal_type as i8;
+            self.indices.signal_type = self.prev_signal_type;
             self.conceal_or_update(
                 &mut ps_dec_ctrl,
                 p_out_slice,
-                1,
+                Reception::Lost,
                 #[cfg(feature = "deep-plc")]
                 lpcnet,
                 arch,
@@ -393,7 +399,7 @@ impl DecoderState {
     /// ```
     /// Upstream C: silk/decode_parameters.c:silk_decode_parameters
     #[inline]
-    fn decode_parameters(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, cond_coding: i32) {
+    fn decode_parameters(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, cond_coding: CodingMode) {
         let [pred_coef_q12_0, pred_coef_q12_1] = &mut ps_dec_ctrl.pred_coef_q12;
         let pred_coef_q12_0 = &mut pred_coef_q12_0[..self.lpc_order];
         let pred_coef_q12_1 = &mut pred_coef_q12_1[..self.lpc_order];
@@ -414,7 +420,7 @@ impl DecoderState {
             gains_q16,
             gains_indices,
             &mut self.last_gain_index,
-            cond_coding == CODE_CONDITIONALLY,
+            cond_coding,
         );
 
         /****************/
@@ -429,7 +435,7 @@ impl DecoderState {
 
         /* If just reset, e.g., because internal fs changed, do not allow interpolation */
         /* improves the case of packet loss in the first frame after a switch           */
-        if self.first_frame_after_reset == 1 {
+        if self.first_frame_after_reset {
             self.indices.nlsf_interp_coef_q2 = 4;
         }
         if i32::from(self.indices.nlsf_interp_coef_q2) < 4 {
@@ -460,7 +466,7 @@ impl DecoderState {
             bwexpander(pred_coef_q12_1, BWE_AFTER_LOSS_Q16);
         }
 
-        if i32::from(self.indices.signal_type) == TYPE_VOICED {
+        if self.indices.signal_type == SignalType::Voiced {
             /*********************/
             /* Decode pitch lags */
             /*********************/
@@ -514,8 +520,8 @@ impl DecoderState {
     fn synthesize(&mut self, ps_dec_ctrl: &mut DecoderFrameParams, xq: &mut [i16], pulses: &[i16]) {
         // Only voiced subframes use the long-term prediction buffers, including the first two after a
         // loss in voiced speech.
-        let is_voiced = i32::from(self.indices.signal_type) == TYPE_VOICED
-            || self.loss_cnt != 0 && self.prev_signal_type == TYPE_VOICED;
+        let is_voiced = self.indices.signal_type == SignalType::Voiced
+            || self.loss_cnt != 0 && self.prev_signal_type == SignalType::Voiced;
         // Max sizes: ltp_mem_length=320, frame_length=320, subfr_length=80
         let mut ltp_buffers;
         let (s_ltp, s_ltp_q15): (&mut [i16], &mut [i32]) = if is_voiced {
@@ -527,34 +533,25 @@ impl DecoderState {
         let mut res_q14 = [0i32; MAX_SUB_FRAME_LENGTH];
         let mut s_lpc_q14 = [0i32; MAX_SUB_FRAME_LENGTH + MAX_LPC_ORDER];
 
-        let offset_q10 = i32::from(
-            QUANTIZATION_OFFSETS_Q10[(i32::from(self.indices.signal_type) >> 1) as usize]
-                [self.indices.quant_offset_type as usize],
-        );
+        let offset_q10 = self.indices.quant_offset_q10();
 
-        let nlsf_interpolation_flag = if i32::from(self.indices.nlsf_interp_coef_q2) < (1) << 2 {
-            1
-        } else {
-            0
-        };
+        let interpolates_nlsfs = i32::from(self.indices.nlsf_interp_coef_q2) < (1) << 2;
 
         /* Decode excitation */
         let mut rand_seed = i32::from(self.indices.seed);
-        let mut _i = 0;
-        while _i < self.frame_length {
+        let pulses = &pulses[..self.frame_length];
+        for (exc_q14, &pulse) in self.exc_q14[..self.frame_length].iter_mut().zip(pulses) {
             rand_seed = rand(rand_seed);
-            self.exc_q14[_i] = i32::from(pulses[_i]) << 14;
-            if self.exc_q14[_i] > 0 {
-                self.exc_q14[_i] -= QUANT_LEVEL_ADJUST_Q10 << 4;
-            } else if self.exc_q14[_i] < 0 {
-                self.exc_q14[_i] += QUANT_LEVEL_ADJUST_Q10 << 4;
+            let pulse = i32::from(pulse);
+            let mut exc = pulse << 14;
+            if exc > 0 {
+                exc -= QUANT_LEVEL_ADJUST_Q10 << 4;
+            } else if exc < 0 {
+                exc += QUANT_LEVEL_ADJUST_Q10 << 4;
             }
-            self.exc_q14[_i] += offset_q10 << 4;
-            if rand_seed < 0 {
-                self.exc_q14[_i] = -self.exc_q14[_i];
-            }
-            rand_seed = rand_seed.wrapping_add(i32::from(pulses[_i]));
-            _i += 1;
+            exc += offset_q10 << 4;
+            *exc_q14 = if rand_seed < 0 { -exc } else { exc };
+            rand_seed = rand_seed.wrapping_add(pulse);
         }
 
         /* Copy LPC state */
@@ -570,7 +567,7 @@ impl DecoderState {
             let a_q12 = &ps_dec_ctrl.pred_coef_q12[k >> 1][..self.lpc_order];
 
             let b_q14 = &mut ps_dec_ctrl.ltp_coef_q14[k * LTP_ORDER..];
-            let mut signal_type = i32::from(self.indices.signal_type);
+            let mut signal_type = self.indices.signal_type;
 
             let gain_q10 = ps_dec_ctrl.gains_q16[k] >> 6;
             let mut inv_gain_q31 = inverse32_varq(ps_dec_ctrl.gains_q16[k], 47);
@@ -595,24 +592,24 @@ impl DecoderState {
 
             /* Avoid abrupt transition from voiced PLC to unvoiced normal decoding */
             if self.loss_cnt != 0
-                && self.prev_signal_type == TYPE_VOICED
-                && i32::from(self.indices.signal_type) != TYPE_VOICED
+                && self.prev_signal_type == SignalType::Voiced
+                && self.indices.signal_type != SignalType::Voiced
                 && k < MAX_NB_SUBFR / 2
             {
                 b_q14[..LTP_ORDER].fill(0);
                 b_q14[LTP_ORDER / 2] = fix_const!(0.25, 14) as i16;
 
-                signal_type = TYPE_VOICED;
+                signal_type = SignalType::Voiced;
                 ps_dec_ctrl.pitch_l[k] = self.lag_prev;
             }
 
             let mut lag = 0;
-            if signal_type == TYPE_VOICED {
+            if signal_type == SignalType::Voiced {
                 /* Voiced */
                 lag = ps_dec_ctrl.pitch_l[k] as usize;
 
                 /* Re-whitening */
-                if k == 0 || k == 2 && nlsf_interpolation_flag != 0 {
+                if k == 0 || k == 2 && interpolates_nlsfs {
                     /* Rewhiten with new a coefs */
                     let start_idx = self.ltp_mem_length - lag - self.lpc_order - LTP_ORDER / 2;
                     debug_assert!(start_idx > 0);
@@ -652,7 +649,7 @@ impl DecoderState {
             }
 
             /* Long-term prediction */
-            if signal_type == TYPE_VOICED {
+            if signal_type == SignalType::Voiced {
                 let mut b_q14_oldest_first = [0i16; LTP_ORDER];
                 b_q14_oldest_first.copy_from_slice(&b_q14[..LTP_ORDER]);
                 b_q14_oldest_first.reverse();
@@ -763,10 +760,10 @@ mod tests {
     fn reset_decoder_returns_success_and_sets_defaults() {
         let mut dec = DecoderState::zeroed();
         dec.prev_gain_q16 = 123;
-        dec.first_frame_after_reset = 0;
+        dec.first_frame_after_reset = false;
         dec.reset();
         assert_eq!(dec.prev_gain_q16, 65536);
-        assert_eq!(dec.first_frame_after_reset, 1);
+        assert!(dec.first_frame_after_reset);
     }
 
     #[cfg(feature = "osce")]
@@ -795,11 +792,11 @@ mod tests {
     fn init_decoder_in_place_returns_success() {
         let mut dec = DecoderState::zeroed();
         dec.n_frames_decoded = 7;
-        dec.prev_signal_type = 2;
+        dec.prev_signal_type = SignalType::Voiced;
         dec.reset_all();
         assert_eq!(dec.n_frames_decoded, 0);
-        assert_eq!(dec.prev_signal_type, 0);
+        assert_eq!(dec.prev_signal_type, SignalType::NoVoiceActivity);
         assert_eq!(dec.prev_gain_q16, 65536);
-        assert_eq!(dec.first_frame_after_reset, 1);
+        assert!(dec.first_frame_after_reset);
     }
 }

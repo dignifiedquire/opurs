@@ -5,10 +5,11 @@
 //! Upstream C: `silk/biquad_alt.c`
 
 use crate::silk::{
-    constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB, TYPE_VOICED},
+    constants::{TRANSITION_FRAMES, TRANSITION_INT_NUM, TRANSITION_NA, TRANSITION_NB},
     encoder_state::CommonEncoderState,
     fixed_point::{lin2log, rshift_round, sat16, smlawb, smulbb, smulwb},
     float::encoder_state::EncoderState,
+    indices::SignalType,
     tuning_parameters::{
         VARIABLE_HP_MAX_CUTOFF_HZ, VARIABLE_HP_MAX_DELTA_FREQ, VARIABLE_HP_MIN_CUTOFF_HZ,
         VARIABLE_HP_SMTH_COEF1,
@@ -152,7 +153,7 @@ pub(crate) fn hp_variable_cutoff(channel_state: &mut [EncoderState]) {
     let mut pitch_freq_log_q7: i32;
     let mut delta_freq_q7: i32;
     let ps_enc_c1: &mut CommonEncoderState = &mut channel_state[0].common;
-    if i32::from(ps_enc_c1.prev_signal_type) == TYPE_VOICED {
+    if ps_enc_c1.prev_signal_type == SignalType::Voiced {
         pitch_freq_hz_q16 = ((ps_enc_c1.fs_khz * 1000) << 16) / ps_enc_c1.prev_lag;
         pitch_freq_log_q7 = lin2log(pitch_freq_hz_q16) - ((16) << 7);
         quality_q15 = ps_enc_c1.input_quality_bands_q15[0_usize];

@@ -14,6 +14,7 @@ use crate::silk::{
         NLSF_QUANT_MAX_AMPLITUDE_EXT,
     },
     fixed_point::{div32_varq, lin2log, smlawb, smulbb},
+    indices::SignalType,
     nlsf::{insertion_sort_increasing, nlsf_stabilize},
 };
 
@@ -57,6 +58,18 @@ pub(crate) struct NlsfCodebook {
 }
 
 impl NlsfCodebook {
+    /// Returns the iCDF of the first-stage codebook index.
+    #[inline]
+    #[must_use]
+    pub(crate) fn stage1_icdf(&self, signal_type: SignalType) -> &'static [u8] {
+        let offset = if signal_type == SignalType::Voiced {
+            self.n_vectors
+        } else {
+            0
+        };
+        &self.cb1_icdf[offset as usize..]
+    }
+
     /// Upstream C: silk/NLSF_encode.c:silk_NLSF_encode
     pub(crate) fn encode(
         &self,
@@ -65,7 +78,7 @@ impl NlsfCodebook {
         p_w_q2: &[i16],
         nlsf_mu_q20: i32,
         n_survivors: i32,
-        signal_type: i32,
+        signal_type: SignalType,
     ) -> i32 {
         let mut _i: i32;
         let mut s: i32;
@@ -81,7 +94,6 @@ impl NlsfCodebook {
         let mut pred_q8: [u8; 16] = [0; 16];
         let mut ec_ix: [i16; 16] = [0; 16];
         let order = self.order as usize;
-        assert!((0..=2).contains(&signal_type));
         nlsf_stabilize(&mut p_nlsf_q15[..order], self.delta_min_q15);
         let vla = self.n_vectors as usize;
         // n_vectors max: 32; n_survivors max: 16
@@ -142,8 +154,7 @@ impl NlsfCodebook {
                 nlsf_mu_q20,
                 self.order,
             );
-            let icdf_ptr =
-                &(self.cb1_icdf)[((signal_type >> 1) * i32::from(self.n_vectors)) as usize..];
+            let icdf_ptr = self.stage1_icdf(signal_type);
             if ind1 == 0 {
                 prob_q8 = 256 - i32::from(icdf_ptr[ind1 as usize]);
             } else {

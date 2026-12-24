@@ -67,7 +67,7 @@ impl Encoder {
         let bitrate_offset: i32;
         let mut dred_frac: f32;
 
-        if self.silk_mode.use_in_band_fec != 0 {
+        if self.silk_mode.use_in_band_fec {
             dred_frac = (0.7f32).min(3.0 * self.silk_mode.packet_loss_percentage as f32 / 100.0);
             bitrate_offset = 20000;
         } else {

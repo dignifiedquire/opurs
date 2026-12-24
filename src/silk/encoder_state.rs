@@ -11,24 +11,23 @@ use crate::{
         constants::{
             LA_SHAPE_MS, MAX_API_FS_KHZ, MAX_DEL_DEC_STATES, MAX_FS_KHZ, MAX_LPC_ORDER,
             MAX_NB_SUBFR, MIN_LPC_ORDER, SUB_FRAME_LENGTH_MS, TRANSITION_FRAMES,
-            TYPE_NO_VOICE_ACTIVITY,
         },
         encoder::EncoderControl,
-        errors::{ENC_PACKET_SIZE_NOT_SUPPORTED, NO_ERROR},
+        errors::SilkError,
         fixed_point::{lin2log, smulbb, smulwb},
         float::{
             encoder_state::EncoderState,
             math::{float2short_array, short2float_array},
         },
-        indices::{SideInfoIndices, UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF},
+        indices::{SideInfoIndices, SignalType, UNIFORM4_ICDF, UNIFORM6_ICDF, UNIFORM8_ICDF},
         nlsf_codebook::NlsfCodebook,
         nlsf_tables::{NLSF_CB_NB_MB, NLSF_CB_WB},
         nsq::{NsqConfig, NsqState},
         pitch_lags::{
-            PE_MAX_COMPLEX, PE_MID_COMPLEX, PE_MIN_COMPLEX, PITCH_CONTOUR_10_MS_ICDF,
-            PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF, PITCH_CONTOUR_NB_ICDF,
+            PITCH_CONTOUR_10_MS_ICDF, PITCH_CONTOUR_10_MS_NB_ICDF, PITCH_CONTOUR_ICDF,
+            PITCH_CONTOUR_NB_ICDF, PitchComplexity,
         },
-        resampler::ResamplerState,
+        resampler::{ResamplerState, ResamplerUser},
         tuning_parameters::{VARIABLE_HP_MIN_CUTOFF_HZ, WARPING_MULTIPLIER},
         vad::VadState,
         variable_cutoff::LowPassState,
@@ -87,9 +86,9 @@ pub(crate) struct CommonEncoderState {
     #[debug(skip)]
     pub prev_nlsfq_q15: [i16; 16],
     pub speech_activity_q8: i32,
-    pub allow_bandwidth_switch: i32,
+    pub allow_bandwidth_switch: bool,
     pub lbrr_prev_last_gain_index: i8,
-    pub prev_signal_type: i8,
+    pub prev_signal_type: SignalType,
     pub prev_lag: i32,
     pub pitch_lpc_win_length: i32,
     pub max_pitch_lag: i32,
@@ -112,19 +111,19 @@ pub(crate) struct CommonEncoderState {
     pub frame_counter: i32,
     pub complexity: i32,
     pub n_states_delayed_decision: i32,
-    pub use_interpolated_nlsfs: i32,
+    pub use_interpolated_nlsfs: bool,
     pub shaping_lpc_order: i32,
     pub predict_lpc_order: i32,
-    pub pitch_estimation_complexity: i32,
+    pub pitch_estimation_complexity: PitchComplexity,
     pub pitch_estimation_lpc_order: i32,
     pub pitch_estimation_threshold_q16: i32,
     pub sum_log_gain_q7: i32,
     pub nlsf_msvq_survivors: i32,
-    pub first_frame_after_reset: i32,
-    pub controlled_since_last_payload: i32,
+    pub first_frame_after_reset: bool,
+    pub controlled_since_last_payload: bool,
     pub warping_q16: i32,
-    pub use_cbr: i32,
-    pub prefill_flag: i32,
+    pub use_cbr: bool,
+    pub prefill_flag: bool,
     #[debug(skip)]
     pub pitch_lag_low_bits_icdf: &'static [u8],
     #[debug(skip)]
@@ -133,9 +132,9 @@ pub(crate) struct CommonEncoderState {
     pub input_quality_bands_q15: [i32; 4],
     pub input_tilt_q15: i32,
     pub snr_db_q7: i32,
-    pub vad_flags: [i8; 3],
-    pub lbrr_flag: i8,
-    pub lbrr_flags: [i32; 3],
+    pub vad_flags: [bool; 3],
+    pub lbrr_flag: bool,
+    pub lbrr_flags: [bool; 3],
     pub indices: SideInfoIndices,
     #[debug(skip)]
     pub pulses: [i8; 320],
@@ -149,14 +148,14 @@ pub(crate) struct CommonEncoderState {
     pub n_channels_internal: i32,
     pub channel_nb: i32,
     pub frames_since_onset: i32,
-    pub ec_prev_signal_type: i32,
+    pub ec_prev_signal_type: SignalType,
     pub ec_prev_lag_index: i16,
     pub resampler_state: ResamplerState,
-    pub use_dtx: i32,
-    pub in_dtx: i32,
+    pub use_dtx: bool,
+    pub in_dtx: bool,
     pub no_speech_counter: i32,
-    pub use_in_band_fec: i32,
-    pub lbrr_enabled: i32,
+    pub use_in_band_fec: bool,
+    pub lbrr_enabled: bool,
     pub lbrr_gain_increases: i32,
     pub indices_lbrr: [SideInfoIndices; 3],
     #[debug(skip)]
@@ -184,75 +183,75 @@ impl CommonEncoderState {
     fn setup_complexity(&mut self, complexity: i32) {
         debug_assert!((0..=10).contains(&complexity));
         if complexity < 1 {
-            self.pitch_estimation_complexity = PE_MIN_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Min;
             self.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 6;
             self.shaping_lpc_order = 12;
             self.la_shape = 3 * self.fs_khz;
             self.n_states_delayed_decision = 1;
-            self.use_interpolated_nlsfs = 0;
+            self.use_interpolated_nlsfs = false;
             self.nlsf_msvq_survivors = 2;
             self.warping_q16 = 0;
         } else if complexity < 2 {
-            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 8;
             self.shaping_lpc_order = 14;
             self.la_shape = 5 * self.fs_khz;
             self.n_states_delayed_decision = 1;
-            self.use_interpolated_nlsfs = 0;
+            self.use_interpolated_nlsfs = false;
             self.nlsf_msvq_survivors = 3;
             self.warping_q16 = 0;
         } else if complexity < 3 {
-            self.pitch_estimation_complexity = PE_MIN_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Min;
             self.pitch_estimation_threshold_q16 = (0.8f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 6;
             self.shaping_lpc_order = 12;
             self.la_shape = 3 * self.fs_khz;
             self.n_states_delayed_decision = 2;
-            self.use_interpolated_nlsfs = 0;
+            self.use_interpolated_nlsfs = false;
             self.nlsf_msvq_survivors = 2;
             self.warping_q16 = 0;
         } else if complexity < 4 {
-            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.76f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 8;
             self.shaping_lpc_order = 14;
             self.la_shape = 5 * self.fs_khz;
             self.n_states_delayed_decision = 2;
-            self.use_interpolated_nlsfs = 0;
+            self.use_interpolated_nlsfs = false;
             self.nlsf_msvq_survivors = 4;
             self.warping_q16 = 0;
         } else if complexity < 6 {
-            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.74f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 10;
             self.shaping_lpc_order = 16;
             self.la_shape = 5 * self.fs_khz;
             self.n_states_delayed_decision = 2;
-            self.use_interpolated_nlsfs = 1;
+            self.use_interpolated_nlsfs = true;
             self.nlsf_msvq_survivors = 6;
             self.warping_q16 =
                 self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
         } else if complexity < 8 {
-            self.pitch_estimation_complexity = PE_MID_COMPLEX;
+            self.pitch_estimation_complexity = PitchComplexity::Mid;
             self.pitch_estimation_threshold_q16 = (0.72f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 12;
             self.shaping_lpc_order = 20;
             self.la_shape = 5 * self.fs_khz;
             self.n_states_delayed_decision = 3;
-            self.use_interpolated_nlsfs = 1;
+            self.use_interpolated_nlsfs = true;
             self.nlsf_msvq_survivors = 8;
             self.warping_q16 =
                 self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
         } else {
-            self.pitch_estimation_complexity = PE_MAX_COMPLEX as i32;
+            self.pitch_estimation_complexity = PitchComplexity::Max;
             self.pitch_estimation_threshold_q16 = (0.7f64 * f64::from((1) << 16) + 0.5f64) as i32;
             self.pitch_estimation_lpc_order = 16;
             self.shaping_lpc_order = 24;
             self.la_shape = 5 * self.fs_khz;
             self.n_states_delayed_decision = MAX_DEL_DEC_STATES;
-            self.use_interpolated_nlsfs = 1;
+            self.use_interpolated_nlsfs = true;
             self.nlsf_msvq_survivors = 16;
             self.warping_q16 =
                 self.fs_khz * (f64::from(WARPING_MULTIPLIER * ((1) << 16) as f32) + 0.5f64) as i32;
@@ -272,10 +271,10 @@ impl CommonEncoderState {
     /// Upstream C: silk/control_codec.c:silk_setup_LBRR
     #[inline]
     fn setup_lbrr(&mut self, enc_control: &EncoderControl) {
-        let lbrr_in_previous_packet: i32 = self.lbrr_enabled;
+        let lbrr_in_previous_packet = self.lbrr_enabled;
         self.lbrr_enabled = enc_control.lbrr_coded;
-        if self.lbrr_enabled != 0 {
-            if lbrr_in_previous_packet == 0 {
+        if self.lbrr_enabled {
+            if !lbrr_in_previous_packet {
                 self.lbrr_gain_increases = 7;
             } else {
                 self.lbrr_gain_increases = (7 - smulwb(
@@ -325,30 +324,30 @@ impl CommonEncoderState {
             if self.low_pass.transition_frame_no >= TRANSITION_FRAMES as i32 {
                 self.low_pass.mode = 0;
             }
-            if self.allow_bandwidth_switch != 0 || enc_control.opus_can_switch != 0 {
+            if self.allow_bandwidth_switch || enc_control.opus_can_switch {
                 if i32::from(orig_khz as i16) * 1000 > self.desired_internal_fs_hz {
                     if self.low_pass.mode == 0 {
                         self.low_pass.transition_frame_no = TRANSITION_FRAMES as i32;
                         self.low_pass.in_lp_state.fill(0);
                     }
-                    if enc_control.opus_can_switch != 0 {
+                    if enc_control.opus_can_switch {
                         self.low_pass.mode = 0;
                         fs_khz = if orig_khz == 16 { 12 } else { 8 };
                     } else if self.low_pass.transition_frame_no <= 0 {
-                        enc_control.switch_ready = 1;
+                        enc_control.switch_ready = true;
                         enc_control.max_bits -=
                             enc_control.max_bits * 5 / (enc_control.payload_size_ms + 5);
                     } else {
                         self.low_pass.mode = -(2);
                     }
                 } else if (i32::from(orig_khz as i16) * 1000) < self.desired_internal_fs_hz {
-                    if enc_control.opus_can_switch != 0 {
+                    if enc_control.opus_can_switch {
                         fs_khz = if orig_khz == 8 { 12 } else { 16 };
                         self.low_pass.transition_frame_no = 0;
                         self.low_pass.in_lp_state.fill(0);
                         self.low_pass.mode = 1;
                     } else if self.low_pass.mode == 0 {
-                        enc_control.switch_ready = 1;
+                        enc_control.switch_ready = true;
                         enc_control.max_bits -=
                             enc_control.max_bits * 5 / (enc_control.payload_size_ms + 5);
                     } else {
@@ -400,9 +399,9 @@ impl Default for CommonEncoderState {
             nsq: Default::default(),
             prev_nlsfq_q15: [0; 16],
             speech_activity_q8: 0,
-            allow_bandwidth_switch: 0,
+            allow_bandwidth_switch: false,
             lbrr_prev_last_gain_index: 0,
-            prev_signal_type: 0,
+            prev_signal_type: SignalType::NoVoiceActivity,
             prev_lag: 0,
             pitch_lpc_win_length: 0,
             max_pitch_lag: 0,
@@ -425,28 +424,28 @@ impl Default for CommonEncoderState {
             frame_counter: 0,
             complexity: 0,
             n_states_delayed_decision: 0,
-            use_interpolated_nlsfs: 0,
+            use_interpolated_nlsfs: false,
             shaping_lpc_order: 0,
             predict_lpc_order: 0,
-            pitch_estimation_complexity: 0,
+            pitch_estimation_complexity: PitchComplexity::Min,
             pitch_estimation_lpc_order: 0,
             pitch_estimation_threshold_q16: 0,
             sum_log_gain_q7: 0,
             nlsf_msvq_survivors: 0,
-            first_frame_after_reset: 0,
-            controlled_since_last_payload: 0,
+            first_frame_after_reset: false,
+            controlled_since_last_payload: false,
             warping_q16: 0,
-            use_cbr: 0,
-            prefill_flag: 0,
+            use_cbr: false,
+            prefill_flag: false,
             pitch_lag_low_bits_icdf: &[],
             pitch_contour_icdf: &[],
             nlsf_codebook: &NLSF_CB_NB_MB,
             input_quality_bands_q15: [0; 4],
             input_tilt_q15: 0,
             snr_db_q7: 0,
-            vad_flags: [0; 3],
-            lbrr_flag: 0,
-            lbrr_flags: [0; 3],
+            vad_flags: [false; 3],
+            lbrr_flag: false,
+            lbrr_flags: [false; 3],
             indices: Default::default(),
             pulses: [0; 320],
             arch: Arch::default(),
@@ -458,14 +457,14 @@ impl Default for CommonEncoderState {
             n_channels_internal: 0,
             channel_nb: 0,
             frames_since_onset: 0,
-            ec_prev_signal_type: 0,
+            ec_prev_signal_type: SignalType::NoVoiceActivity,
             ec_prev_lag_index: 0,
             resampler_state: Default::default(),
-            use_dtx: 0,
-            in_dtx: 0,
+            use_dtx: false,
+            in_dtx: false,
             no_speech_counter: 0,
-            use_in_band_fec: 0,
-            lbrr_enabled: 0,
+            use_in_band_fec: false,
+            lbrr_enabled: false,
             lbrr_gain_increases: 0,
             indices_lbrr: [Default::default(); 3],
             pulses_lbrr: [[0; 320]; 3],
@@ -478,12 +477,10 @@ impl EncoderState {
     pub(crate) fn apply_control(
         &mut self,
         enc_control: &mut EncoderControl,
-        allow_bw_switch: i32,
         channel_nb: i32,
         force_fs_khz: i32,
-    ) -> i32 {
+    ) -> Result<(), SilkError> {
         let mut fs_khz: i32;
-        let mut ret: i32 = 0;
         self.common.use_dtx = enc_control.use_dtx;
         self.common.use_cbr = enc_control.use_cbr;
         self.common.api_fs_hz = enc_control.api_sample_rate;
@@ -493,38 +490,39 @@ impl EncoderState {
         self.common.use_in_band_fec = enc_control.use_in_band_fec;
         self.common.n_channels_api = enc_control.n_channels_api;
         self.common.n_channels_internal = enc_control.n_channels_internal;
-        self.common.allow_bandwidth_switch = allow_bw_switch;
         self.common.channel_nb = channel_nb;
-        if self.common.controlled_since_last_payload != 0 && self.common.prefill_flag == 0 {
+        if self.common.controlled_since_last_payload && !self.common.prefill_flag {
             if self.common.api_fs_hz != self.common.prev_api_fs_hz && self.common.fs_khz > 0 {
-                ret += self.setup_resamplers(self.common.fs_khz);
+                self.setup_resamplers(self.common.fs_khz)?;
             }
-            return ret;
+            return Ok(());
         }
         fs_khz = self.common.control_audio_bandwidth(enc_control);
         if force_fs_khz != 0 {
             fs_khz = force_fs_khz;
         }
-        ret += self.setup_resamplers(fs_khz);
-        ret += self.setup_fs(fs_khz, enc_control.payload_size_ms);
+        // As in C, an error does not stop the setup.
+        let resamplers = self.setup_resamplers(fs_khz);
+        let rates = self.setup_fs(fs_khz, enc_control.payload_size_ms);
         self.common.setup_complexity(enc_control.complexity);
         self.common.packet_loss_perc = enc_control.packet_loss_percentage;
         self.common.setup_lbrr(enc_control);
-        self.common.controlled_since_last_payload = 1;
-        ret
+        self.common.controlled_since_last_payload = true;
+        resamplers.and(rates)
     }
 
     /// Upstream C: silk/control_codec.c:silk_setup_resamplers
-    fn setup_resamplers(&mut self, fs_khz: i32) -> i32 {
+    fn setup_resamplers(&mut self, fs_khz: i32) -> Result<(), SilkError> {
         // Two 20 ms frames and the shaping lookahead.
         const MAX_BUF_MS: usize = 2 * MAX_NB_SUBFR * SUB_FRAME_LENGTH_MS + LA_SHAPE_MS as usize;
-        let mut ret: i32 = NO_ERROR;
+        let mut result = Ok(());
         if self.common.fs_khz != fs_khz || self.common.prev_api_fs_hz != self.common.api_fs_hz {
             if self.common.fs_khz == 0 {
-                ret += self
-                    .common
-                    .resampler_state
-                    .init(self.common.api_fs_hz, fs_khz * 1000, 1);
+                result = self.common.resampler_state.init(
+                    self.common.api_fs_hz,
+                    fs_khz * 1000,
+                    ResamplerUser::Encoder,
+                );
             } else {
                 let buf_length_ms: i32 =
                     (((self.common.nb_subfr * 5) as u32) << 1) as i32 + LA_SHAPE_MS;
@@ -544,10 +542,10 @@ impl EncoderState {
 
                 /* Initialize resampler for temporary resampling of x_buf data to api_fs_hz */
                 let mut temp_resampler_state = ResamplerState::default();
-                ret += temp_resampler_state.init(
+                let upsampler = temp_resampler_state.init(
                     i32::from(self.common.fs_khz as i16) * 1000,
                     self.common.api_fs_hz,
-                    0,
+                    ResamplerUser::Decoder,
                 );
 
                 /* Calculate number of samples to temporarily upsample */
@@ -558,11 +556,12 @@ impl EncoderState {
                 let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples as usize];
                 temp_resampler_state
                     .resample(x_buf_api_fs_hz, &x_buf_fix[..old_buf_samples as usize]);
-                ret += self.common.resampler_state.init(
+                let downsampler = self.common.resampler_state.init(
                     self.common.api_fs_hz,
                     i32::from(fs_khz as i16) * 1000,
-                    1,
+                    ResamplerUser::Encoder,
                 );
+                result = upsampler.and(downsampler);
                 self.common
                     .resampler_state
                     .resample(x_buf_fix, &x_buf_api_fs_hz[..api_buf_samples as usize]);
@@ -573,19 +572,19 @@ impl EncoderState {
             }
         }
         self.common.prev_api_fs_hz = self.common.api_fs_hz;
-        ret
+        result
     }
 
     /// Upstream C: silk/control_codec.c:silk_setup_fs
-    fn setup_fs(&mut self, fs_khz: i32, packet_size_ms: i32) -> i32 {
-        let mut ret: i32 = NO_ERROR;
+    fn setup_fs(&mut self, fs_khz: i32, packet_size_ms: i32) -> Result<(), SilkError> {
+        let mut result = Ok(());
         if packet_size_ms != self.common.packet_size_ms {
             if packet_size_ms != 10
                 && packet_size_ms != 20
                 && packet_size_ms != 40
                 && packet_size_ms != 60
             {
-                ret = ENC_PACKET_SIZE_NOT_SUPPORTED;
+                result = Err(SilkError::PacketDuration);
             }
             if packet_size_ms <= 10 {
                 self.common.n_frames_per_packet = 1;
@@ -622,11 +621,11 @@ impl EncoderState {
             self.common.n_frames_encoded = 0;
             self.common.target_rate_bps = 0;
             self.common.prev_lag = 100;
-            self.common.first_frame_after_reset = 1;
+            self.common.first_frame_after_reset = true;
             self.shape.last_gain_index = 10;
             self.common.nsq.lag_prev = 100;
             self.common.nsq.prev_gain_q16 = 65536;
-            self.common.prev_signal_type = TYPE_NO_VOICE_ACTIVITY as i8;
+            self.common.prev_signal_type = SignalType::NoVoiceActivity;
             self.common.fs_khz = fs_khz;
             if self.common.fs_khz == 8 {
                 if self.common.nb_subfr == MAX_NB_SUBFR {
@@ -665,7 +664,7 @@ impl EncoderState {
             }
         }
         debug_assert!(self.common.subfr_length * self.common.nb_subfr == self.common.frame_length);
-        ret
+        result
     }
 
     /// Upstream C: silk/init_encoder.c:silk_init_encoder
@@ -677,7 +676,7 @@ impl EncoderState {
                 - (16 << 7))
                 << 8;
         self.common.variable_hp_smth2_q15 = self.common.variable_hp_smth1_q15;
-        self.common.first_frame_after_reset = 1;
+        self.common.first_frame_after_reset = true;
         self.common.vad.reset();
     }
 }

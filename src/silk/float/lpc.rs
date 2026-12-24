@@ -37,7 +37,7 @@ pub fn burg_modified(
     let mut k: i32;
     let mut n: i32;
     let mut s: i32;
-    let mut reached_max_gain: i32;
+    let mut reached_max_gain: bool;
     let mut c0: f64;
     let mut inv_gain: f64;
     let mut num: f64;
@@ -85,7 +85,7 @@ pub fn burg_modified(
     caf[0_usize] = c0 + f64::from(FIND_LPC_COND_FAC) * c0 + f64::from(1e-9f32);
     cab[0_usize] = caf[0_usize];
     inv_gain = f64::from(1.0f32);
-    reached_max_gain = 0;
+    reached_max_gain = false;
     n = 0;
     while n < d {
         let length = n as usize + 1;
@@ -141,7 +141,7 @@ pub fn burg_modified(
                 rc = -rc;
             }
             inv_gain = f64::from(min_inv_gain);
-            reached_max_gain = 1;
+            reached_max_gain = true;
         } else {
             inv_gain = tmp1;
         }
@@ -154,7 +154,7 @@ pub fn burg_modified(
             k += 1;
         }
         af[n as usize] = rc;
-        if reached_max_gain != 0 {
+        if reached_max_gain {
             k = n + 1;
             while k < d {
                 af[k as usize] = 0.0f64;
@@ -172,7 +172,7 @@ pub fn burg_modified(
             n += 1;
         }
     }
-    if reached_max_gain != 0 {
+    if reached_max_gain {
         k = 0;
         while k < d {
             a[k as usize] = -af[k as usize] as f32;
@@ -224,8 +224,8 @@ impl CommonEncoderState {
             self.predict_lpc_order,
             self.arch,
         );
-        if self.use_interpolated_nlsfs != 0
-            && self.first_frame_after_reset == 0
+        if self.use_interpolated_nlsfs
+            && !self.first_frame_after_reset
             && self.nb_subfr == MAX_NB_SUBFR
         {
             let half_off = (MAX_NB_SUBFR as i32 / 2 * subfr_length) as usize;
@@ -278,8 +278,8 @@ impl CommonEncoderState {
         }
         debug_assert!(
             i32::from(self.indices.nlsf_interp_coef_q2) == 4
-                || self.use_interpolated_nlsfs != 0
-                    && self.first_frame_after_reset == 0
+                || self.use_interpolated_nlsfs
+                    && !self.first_frame_after_reset
                     && self.nb_subfr == 4
         );
     }

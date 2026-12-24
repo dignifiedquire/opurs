@@ -8,7 +8,6 @@ use crate::{
     arch::Arch,
     celt::pitch::pitch_xcorr,
     silk::{
-        constants::{TYPE_NO_VOICE_ACTIVITY, TYPE_UNVOICED, TYPE_VOICED},
         float::{
             encoder_state::{EncoderFrameParams, EncoderState},
             lpc::{bwexpander, k2a, lpc_analysis_filter, schur},
@@ -16,37 +15,45 @@ use crate::{
                 autocorrelation, float2short_array, inner_product, log2, short2float_array,
                 vector_energy,
             },
-            noise_shaping::apply_sine_window,
+            noise_shaping::{Slope, apply_sine_window},
         },
+        indices::SignalType,
         pitch_lags::{
             CB_LAGS_STAGE2, CB_LAGS_STAGE2_10_MS, CB_LAGS_STAGE3, CB_LAGS_STAGE3_10_MS,
             LAG_RANGE_STAGE3, LAG_RANGE_STAGE3_10_MS, NB_CBK_SEARCHS_STAGE3, PE_FLATCONTOUR_BIAS,
-            PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR, PE_MIN_COMPLEX, PE_MIN_LAG_MS,
-            PE_NB_CBKS_STAGE2, PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT,
-            PE_NB_CBKS_STAGE3_10MS, PE_NB_CBKS_STAGE3_MAX, PE_NB_STAGE3_LAGS, PE_PREVLAG_BIAS,
-            PE_SHORTLAG_BIAS, PE_SUBFR_LENGTH_MS,
+            PE_LTP_MEM_LENGTH_MS, PE_MAX_LAG_MS, PE_MAX_NB_SUBFR, PE_MIN_LAG_MS, PE_NB_CBKS_STAGE2,
+            PE_NB_CBKS_STAGE2_10MS, PE_NB_CBKS_STAGE2_EXT, PE_NB_CBKS_STAGE3_10MS,
+            PE_NB_CBKS_STAGE3_MAX, PE_NB_STAGE3_LAGS, PE_PREVLAG_BIAS, PE_SHORTLAG_BIAS,
+            PE_SUBFR_LENGTH_MS, PitchComplexity,
         },
         resampler::{resampler_down2, resampler_down2_3},
         tuning_parameters::{FIND_PITCH_BANDWIDTH_EXPANSION, FIND_PITCH_WHITE_NOISE_FRACTION},
     },
 };
 
+/// Pitch lags of a voiced frame, as indices for the entropy coder.
+#[derive(Copy, Clone, Debug, Default)]
+struct PitchIndices {
+    lag: i16,
+    contour: i8,
+}
+
+/// Returns `None` for an unvoiced frame.
+///
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_pitch_analysis_core_FLP
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 fn pitch_analysis_core(
     frame: &[f32],
     pitch_out: &mut [i32],
-    lag_index: &mut i16,
-    contour_index: &mut i8,
     ltp_corr: &mut f32,
     mut prev_lag: i32,
     search_thres1: f32,
     search_thres2: f32,
     fs_khz: i32,
-    complexity: i32,
+    complexity: PitchComplexity,
     nb_subfr: i32,
     arch: Arch,
-) -> i32 {
+) -> Option<PitchIndices> {
     let mut _i: i32;
     let mut k: i32;
     let mut d: i32;
@@ -89,8 +96,6 @@ fn pitch_analysis_core(
     let mut nb_cbk_search: i32;
     let lag_cb: &[i8];
     debug_assert!(fs_khz == 8 || fs_khz == 12 || fs_khz == 16);
-    debug_assert!(complexity >= 0);
-    debug_assert!(complexity <= 2);
     let frame_length: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * fs_khz;
     let frame_length_4khz: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * 4;
     let frame_length_8khz: i32 = (PE_LTP_MEM_LENGTH_MS + nb_subfr * PE_SUBFR_LENGTH_MS) * 8;
@@ -202,7 +207,7 @@ fn pitch_analysis_core(
         c[0_usize][_i as usize] -= c[0_usize][_i as usize] * _i as f32 / 4096.0f32;
         _i -= 1;
     }
-    length_d_srch = 4 + 2 * complexity;
+    length_d_srch = 4 + 2 * complexity as i32;
     debug_assert!(3 * length_d_srch <= 24);
     insertion_sort_decreasing(
         &mut c[0][min_lag_4khz as usize..],
@@ -214,9 +219,7 @@ fn pitch_analysis_core(
     if cmax < 0.2f32 {
         pitch_out[..nb_subfr as usize].fill(0);
         *ltp_corr = 0.0f32;
-        *lag_index = 0;
-        *contour_index = 0;
-        return 1;
+        return None;
     }
     let threshold: f32 = search_thres1 * cmax;
     _i = 0;
@@ -318,7 +321,7 @@ fn pitch_analysis_core(
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         cbk_size = PE_NB_CBKS_STAGE2_EXT as i32;
         lag_cb = &CB_LAGS_STAGE2;
-        if fs_khz == 8 && complexity > PE_MIN_COMPLEX {
+        if fs_khz == 8 && complexity != PitchComplexity::Min {
             nb_cbk_search = PE_NB_CBKS_STAGE2_EXT as i32;
         } else {
             nb_cbk_search = PE_NB_CBKS_STAGE2;
@@ -371,12 +374,10 @@ fn pitch_analysis_core(
     if lag == -1 {
         pitch_out[..nb_subfr as usize].fill(0);
         *ltp_corr = 0.0f32;
-        *lag_index = 0;
-        *contour_index = 0;
-        return 1;
+        return None;
     }
     *ltp_corr = ccmax / nb_subfr as f32;
-    if fs_khz > 8 {
+    let indices = if fs_khz > 8 {
         if fs_khz == 12 {
             lag = ((i32::from(lag as i16) * 3) >> 1) + ((i32::from(lag as i16) * 3) & 1);
         } else {
@@ -486,8 +487,10 @@ fn pitch_analysis_core(
             };
             k += 1;
         }
-        *lag_index = (lag_new - min_lag) as i16;
-        *contour_index = cbimax as i8;
+        PitchIndices {
+            lag: (lag_new - min_lag) as i16,
+            contour: cbimax as i8,
+        }
     } else {
         k = 0;
         while k < nb_subfr {
@@ -509,11 +512,13 @@ fn pitch_analysis_core(
             };
             k += 1;
         }
-        *lag_index = (lag - min_lag_8khz) as i16;
-        *contour_index = cbimax as i8;
-    }
-    debug_assert!(i32::from(*lag_index) >= 0);
-    0
+        PitchIndices {
+            lag: (lag - min_lag_8khz) as i16,
+            contour: cbimax as i8,
+        }
+    };
+    debug_assert!(indices.lag >= 0);
+    Some(indices)
 }
 
 /// Upstream C: silk/float/pitch_analysis_core_FLP.c:silk_P_Ana_calc_corr_st3
@@ -523,7 +528,7 @@ fn calc_corr_st3(
     start_lag: i32,
     sf_length: i32,
     nb_subfr: i32,
-    complexity: i32,
+    complexity: PitchComplexity,
     _arch: Arch,
 ) {
     let mut _i: i32;
@@ -540,8 +545,6 @@ fn calc_corr_st3(
     let mut xcorr: [f32; 22] = [0.; 22];
     let lag_range: &[[i8; 2]];
     let lag_cb: &[i8];
-    debug_assert!(complexity >= 0);
-    debug_assert!(complexity <= 2);
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         lag_range = &LAG_RANGE_STAGE3[complexity as usize];
         lag_cb = &CB_LAGS_STAGE3;
@@ -601,7 +604,7 @@ fn calc_energy_st3(
     start_lag: i32,
     sf_length: i32,
     nb_subfr: i32,
-    complexity: i32,
+    complexity: PitchComplexity,
 ) {
     let mut energy: f64;
     let mut k: i32;
@@ -616,8 +619,6 @@ fn calc_energy_st3(
     let mut scratch_mem: [f32; 22] = [0.; 22];
     let lag_range: &[[i8; 2]];
     let lag_cb: &[i8];
-    debug_assert!(complexity >= 0);
-    debug_assert!(complexity <= 2);
     if nb_subfr == PE_MAX_NB_SUBFR as i32 {
         lag_range = &LAG_RANGE_STAGE3[complexity as usize];
         lag_cb = &CB_LAGS_STAGE3;
@@ -695,7 +696,7 @@ impl EncoderState {
         apply_sine_window(
             &mut wsig[..la],
             &x_buf[x_buf_off..x_buf_off + la],
-            1,
+            Slope::Rising,
             la as i32,
         );
         // Copy flat middle section
@@ -706,7 +707,7 @@ impl EncoderState {
         apply_sine_window(
             &mut wsig[shift..shift + la],
             &x_buf[x_buf_off + shift..x_buf_off + shift + la],
-            2,
+            Slope::Falling,
             la as i32,
         );
         autocorrelation(
@@ -735,19 +736,18 @@ impl EncoderState {
             buf_len,
             self.common.pitch_estimation_lpc_order,
         );
-        if i32::from(self.common.indices.signal_type) != TYPE_NO_VOICE_ACTIVITY
-            && self.common.first_frame_after_reset == 0
+        if self.common.indices.signal_type != SignalType::NoVoiceActivity
+            && !self.common.first_frame_after_reset
         {
             thrhld = 0.6f32;
             thrhld -= 0.004f32 * self.common.pitch_estimation_lpc_order as f32;
             thrhld -= 0.1f32 * self.common.speech_activity_q8 as f32 * (1.0f32 / 256.0f32);
-            thrhld -= 0.15f32 * (i32::from(self.common.prev_signal_type) >> 1) as f32;
+            thrhld -=
+                0.15f32 * f32::from(u8::from(self.common.prev_signal_type == SignalType::Voiced));
             thrhld -= 0.1f32 * self.common.input_tilt_q15 as f32 * (1.0f32 / 32768.0f32);
-            if pitch_analysis_core(
+            let indices = pitch_analysis_core(
                 res,
                 &mut ps_enc_ctrl.pitch_l,
-                &mut self.common.indices.lag_index,
-                &mut self.common.indices.contour_index,
                 &mut self.ltp_corr,
                 self.common.prev_lag,
                 self.common.pitch_estimation_threshold_q16 as f32 / 65536.0f32,
@@ -756,12 +756,15 @@ impl EncoderState {
                 self.common.pitch_estimation_complexity,
                 self.common.nb_subfr as i32,
                 arch,
-            ) == 0
-            {
-                self.common.indices.signal_type = TYPE_VOICED as i8;
+            );
+            self.common.indices.signal_type = if indices.is_some() {
+                SignalType::Voiced
             } else {
-                self.common.indices.signal_type = TYPE_UNVOICED as i8;
-            }
+                SignalType::Unvoiced
+            };
+            let indices = indices.unwrap_or_default();
+            self.common.indices.lag_index = indices.lag;
+            self.common.indices.contour_index = indices.contour;
         } else {
             ps_enc_ctrl.pitch_l.fill(0);
             self.common.indices.lag_index = 0;

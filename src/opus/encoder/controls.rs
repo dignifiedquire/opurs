@@ -191,7 +191,7 @@ impl Encoder {
             RateControl::ConstrainedVbr => (true, true),
         };
         self.use_vbr = use_vbr;
-        self.silk_mode.use_cbr = i32::from(!use_vbr);
+        self.silk_mode.use_cbr = !use_vbr;
         self.vbr_constraint = vbr_constraint;
     }
 
@@ -239,7 +239,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_inband_fec(&mut self, fec: InbandFec) {
         self.fec_config = fec;
-        self.silk_mode.use_in_band_fec = i32::from(fec != InbandFec::Disabled);
+        self.silk_mode.use_in_band_fec = fec != InbandFec::Disabled;
     }
 
     /// Returns the in-band FEC setting.
@@ -323,7 +323,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_prediction(&mut self, prediction: Prediction) {
-        self.silk_mode.reduced_dependency = i32::from(prediction);
+        self.silk_mode.reduced_dependency = prediction == Prediction::Disabled;
     }
 
     /// Returns the inter-frame prediction setting.
@@ -331,7 +331,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn prediction(&self) -> Prediction {
-        if self.silk_mode.reduced_dependency != 0 {
+        if self.silk_mode.reduced_dependency {
             Prediction::Disabled
         } else {
             Prediction::Enabled
@@ -433,7 +433,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn in_dtx(&self) -> bool {
-        if self.silk_mode.use_dtx != 0
+        if self.silk_mode.use_dtx
             && (self.prev_mode == Some(Mode::SilkOnly) || self.prev_mode == Some(Mode::Hybrid))
         {
             let silk_enc = &self.silk_enc;
@@ -441,7 +441,7 @@ impl Encoder {
                 return false;
             }
             if self.silk_mode.n_channels_internal == 2
-                && silk_enc.prev_decode_only_middle == 0
+                && !silk_enc.prev_decode_only_middle
                 && silk_enc.channel_state[1].common.no_speech_counter < NB_SPEECH_FRAMES_BEFORE_DTX
             {
                 return false;
@@ -463,7 +463,7 @@ impl Encoder {
     pub fn set_dred_duration(&mut self, duration: DredDuration) {
         let value = i32::from(duration.get());
         self.dred_duration = value;
-        self.silk_mode.use_dred = if value != 0 { 1 } else { 0 };
+        self.silk_mode.use_dred = value != 0;
     }
 
     /// Returns the DRED duration.
