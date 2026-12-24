@@ -64,7 +64,7 @@ fn test_entropy_raw_encoding_decoding() {
     enc.finish();
 
     // Decode: frequency tables
-    let mut dec = RangeCoder::new_decoder(&mut buf);
+    let mut dec = RangeCoder::new_decoder(&buf);
     for ft in 2u32..1024 {
         for i in 0..ft {
             let sym = dec.decode_uint(ft);
@@ -114,7 +114,7 @@ fn test_entropy_encoder_overflow() {
     // The encoder should have errored (buffer overflow)
     assert!(enc.error(), "Encoder should have set error on overflow");
 
-    let mut dec = RangeCoder::new_decoder(&mut buf);
+    let mut dec = RangeCoder::new_decoder(&buf);
     // The raw bits should have been overwritten by range coder data
     assert_eq!(
         dec.decode_bits(7),
@@ -186,7 +186,7 @@ fn test_entropy_random_streams() {
             tell_bits.div_ceil(8),
         );
 
-        let mut dec = RangeCoder::new_decoder(&mut buf);
+        let mut dec = RangeCoder::new_decoder(&buf);
         assert_eq!(
             dec.tell_frac(),
             tell[0],
@@ -268,7 +268,7 @@ fn test_entropy_cross_method_compatibility() {
             tell_bits.div_ceil(8),
         );
 
-        let mut dec = RangeCoder::new_decoder(&mut buf);
+        let mut dec = RangeCoder::new_decoder(&buf);
         assert_eq!(
             dec.tell_frac(),
             tell[0],
@@ -410,4 +410,38 @@ fn test_entropy_raw_bits_overflow() {
             "17 raw bits encoded in two bytes without error"
         );
     }
+}
+
+#[test]
+fn encoding_with_a_decoder_sets_the_error() {
+    let encode: [fn(&mut RangeCoder<'_>); 4] = [
+        |dec| (0..8).for_each(|_| dec.encode_bit_logp(true, 8)),
+        |dec| (0..8).for_each(|_| dec.encode_bits(1, 8)),
+        |dec| dec.patch_initial_bits(1, 1),
+        |dec| dec.finish(),
+    ];
+    for (i, encode) in encode.iter().enumerate() {
+        let mut dec = RangeCoder::new_decoder(&[0x55; 16]);
+        assert!(!dec.error());
+        encode(&mut dec);
+        assert!(dec.error(), "case {i}");
+    }
+}
+
+#[test]
+fn decoding_past_the_end_reads_zeros() {
+    let data = [0xa5, 0x3c, 0x71];
+    let mut padded = [0; 64];
+    padded[..data.len()].copy_from_slice(&data);
+
+    let mut dec = RangeCoder::new_decoder(&data);
+    let mut dec_padded = RangeCoder::new_decoder(&padded);
+    for _ in 0..40 {
+        assert_eq!(dec.decode_uint(200), dec_padded.decode_uint(200));
+    }
+    assert_eq!(dec.rng(), dec_padded.rng());
+
+    let mut dec = RangeCoder::new_decoder(&data);
+    let raw = [0; 6].map(|_| dec.decode_bits(8));
+    assert_eq!(raw, [0x71, 0x3c, 0xa5, 0, 0, 0]);
 }

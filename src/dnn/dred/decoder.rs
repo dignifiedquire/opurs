@@ -67,17 +67,7 @@ impl Dred {
         // Each latent vector covers two of these frames.
         const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
 
-        // The encoder writes at most DRED_MAX_DATA_SIZE bytes, so only longer payloads need the heap.
-        let mut stack_buf = [0u8; DRED_MAX_DATA_SIZE];
-        let mut heap_buf;
-        let bytes_buf = if num_bytes <= DRED_MAX_DATA_SIZE {
-            stack_buf[..num_bytes].copy_from_slice(&bytes[..num_bytes]);
-            &mut stack_buf[..num_bytes]
-        } else {
-            heap_buf = bytes[..num_bytes].to_vec();
-            &mut heap_buf[..]
-        };
-        let mut ec = RangeCoder::new_decoder(bytes_buf);
+        let mut ec = RangeCoder::new_decoder(&bytes[..num_bytes]);
         let q0 = ec.decode_uint(16) as i32;
         let dq = ec.decode_uint(8) as i32;
         let extra_offset = if ec.decode_uint(2) != 0 {

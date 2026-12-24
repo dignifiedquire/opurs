@@ -540,10 +540,7 @@ impl Decoder {
                 qext_payload,
             );
         }
-        // `RangeCoder` needs a mutable buffer. The packet has at most 1275 bytes here.
-        let mut data_copy = [0u8; 1275];
-        data_copy[..data.len()].copy_from_slice(data);
-        let mut dec = RangeCoder::new_decoder(&mut data_copy[..data.len()]);
+        let mut dec = RangeCoder::new_decoder(data);
         self.decode_body(
             pcm,
             &mut dec,
@@ -695,14 +692,13 @@ impl Decoder {
         #[cfg(feature = "qext")]
         let mut qext_stereo_coding = StereoCoding::Joint;
         #[cfg(feature = "qext")]
-        let mut ext_dec_buf = qext_payload
+        let ext_payload = qext_payload
             .filter(|payload| payload.len() <= QEXT_PAYLOAD_SIZE_CAP)
-            .unwrap_or_default()
-            .to_vec();
+            .unwrap_or_default();
         #[cfg(feature = "qext")]
-        let qext_packet_bits = 8 * ext_dec_buf.len() as i32;
+        let qext_packet_bits = 8 * ext_payload.len() as i32;
         #[cfg(feature = "qext")]
-        let mut ext_dec = RangeCoder::new_decoder(&mut ext_dec_buf);
+        let mut ext_dec = RangeCoder::new_decoder(ext_payload);
         #[cfg(feature = "qext")]
         let qext_mode: Option<CustomMode>;
         #[cfg(feature = "qext")]
@@ -885,7 +881,7 @@ impl Decoder {
         {
             if let Some(qext_range) = &qext_range {
                 let mut qext_collapse_masks = [0u8; 2 * NB_QEXT_BANDS];
-                let mut dummy_dec = RangeCoder::new_decoder(&mut []);
+                let mut dummy_dec = RangeCoder::new_decoder(&[]);
                 let zeros = [0i32; 21];
                 let zeros = &zeros[..nb_ebands];
                 let mut tf_res = [0i32; 21];

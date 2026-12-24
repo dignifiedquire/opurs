@@ -54,6 +54,10 @@ pub enum Direction {
 /// Upstream C: celt/entcode.h:ec_ctx
 #[derive(derive_more::Debug)]
 pub struct RangeCoder<'a> {
+    /// The bytes to decode. Empty in an encoder.
+    #[debug(skip)]
+    input: &'a [u8],
+    /// The bytes to encode to. Empty in a decoder, where writing sets `error`.
     #[debug(skip)]
     buf: &'a mut [u8],
     end_offs: usize,
@@ -74,6 +78,7 @@ impl<'a> RangeCoder<'a> {
         #[cfg(feature = "ent-dump")]
         eprintln!("ec_enc_init()");
         RangeCoder {
+            input: &[],
             buf,
             end_offs: 0,
             end_window: 0,
@@ -90,9 +95,11 @@ impl<'a> RangeCoder<'a> {
 
     /// Upstream C: celt/entdec.c:ec_dec_init
     #[inline]
-    pub fn new_decoder(buf: &'a mut [u8]) -> Self {
+    #[must_use]
+    pub fn new_decoder(input: &'a [u8]) -> Self {
         let mut this = Self {
-            buf,
+            input,
+            buf: &mut [],
             end_offs: 0,
             end_window: 0,
             nend_bits: 0,
@@ -174,7 +181,7 @@ impl<'a> RangeCoder<'a> {
         self.offs
     }
 
-    /// Returns the buffer, with the coded bytes at the front and the raw bits at the end.
+    /// Returns the buffer of an encoder, with the coded bytes first and the raw bits last.
     ///
     /// Upstream C: celt/entcode.h:ec_get_buffer
     #[inline]
@@ -190,11 +197,11 @@ impl<'a> RangeCoder<'a> {
         self.buf
     }
 
-    /// Returns the size of the buffer in bits.
+    /// Returns the size of the input or of the buffer in bits.
     #[inline]
     #[must_use]
     pub(crate) fn buffer_bits(&self) -> i32 {
-        self.buf.len() as i32 * 8
+        (self.input.len() + self.buf.len()) as i32 * 8
     }
 
     /// Upstream C: celt/entcode.h:ec_tell (macro in C)
@@ -224,7 +231,7 @@ impl<'a> RangeCoder<'a> {
     /// Upstream C: celt/entdec.c:ec_read_byte
     #[inline]
     fn read_byte(&mut self) -> i32 {
-        if let Some(&byte) = self.buf.get(self.offs) {
+        if let Some(&byte) = self.input.get(self.offs) {
             self.offs += 1;
 
             i32::from(byte)
@@ -236,10 +243,10 @@ impl<'a> RangeCoder<'a> {
     /// Upstream C: celt/entdec.c:ec_read_byte_from_end
     #[inline]
     fn read_byte_from_end(&mut self) -> i32 {
-        if self.end_offs < self.buf.len() {
+        if self.end_offs < self.input.len() {
             self.end_offs += 1;
 
-            i32::from(self.buf[self.buf.len() - self.end_offs])
+            i32::from(self.input[self.input.len() - self.end_offs])
         } else {
             0
         }
@@ -651,7 +658,10 @@ impl<'a> RangeCoder<'a> {
         let shift: i32 = (SYM_BITS as u32).wrapping_sub(nbits) as i32;
         let mask: u32 = ((((1) << nbits) - 1) << shift) as u32;
         if self.offs > 0 {
-            self.buf[0] = (u32::from(self.buf[0]) & !mask | val << shift) as u8;
+            match self.buf.first_mut() {
+                Some(byte) => *byte = (u32::from(*byte) & !mask | val << shift) as u8,
+                None => self.error = true,
+            }
         } else if self.rem >= 0 {
             self.rem = (self.rem as u32 & !mask | val << shift) as i32;
         } else if self.rng <= CODE_TOP >> nbits {
@@ -669,12 +679,12 @@ impl<'a> RangeCoder<'a> {
 
         let end = self.buf.len() - self.end_offs;
         self.buf.copy_within(end.., new_size - self.end_offs);
-        self.truncate(new_size);
+        self.buf = &mut mem::take(&mut self.buf)[..new_size];
     }
 
-    /// Shortens the buffer to `new_size` bytes.
+    /// Shortens the input of a decoder to `new_size` bytes.
     pub(crate) fn truncate(&mut self, new_size: usize) {
-        self.buf = &mut mem::take(&mut self.buf)[..new_size];
+        self.input = &self.input[..new_size];
     }
 
     /// Shrinks the buffer to `new_size` bytes and moves it `front` bytes up in memory.
