@@ -269,6 +269,103 @@ pub(crate) fn inner_product_avx2(data1: &[f32], data2: &[f32]) -> f64 {
     result
 }
 
+/// Returns `smulww(v, gain)` per lane, with one gain for all lanes.
+#[target_feature(enable = "sse4.1")]
+#[inline]
+fn smulww_sse4_1(v: __m128i, gain: __m128i) -> __m128i {
+    let odd = _mm_shuffle_epi32(v, 0x39);
+    let even = _mm_srli_epi64(_mm_mul_epi32(v, gain), 16);
+    let odd = _mm_slli_epi64(_mm_mul_epi32(odd, gain), 16);
+    _mm_blend_epi16(even, odd, 0xCC)
+}
+
+/// Writes `smulww(x, gain)` of every value to `out`.
+#[target_feature(enable = "sse4.1")]
+#[inline]
+fn scale_i16_sse4_1(out: &mut [i32], x: &[i16], gain: i32) {
+    let gains = _mm_set1_epi32(gain);
+    let mut xs = x.chunks_exact(4);
+    let mut outs = out.chunks_exact_mut(4);
+    for (x4, out4) in xs.by_ref().zip(outs.by_ref()) {
+        let x4 = _mm_cvtepi16_epi32(loadl_i16x4(x4, 0));
+        storeu_i32x4(out4, 0, smulww_sse4_1(x4, gains));
+    }
+    for (x, out) in xs.remainder().iter().zip(outs.into_remainder()) {
+        *out = smulww(i32::from(*x), gain);
+    }
+}
+
+/// Replaces every value with `smulww(value, gain)`.
+#[target_feature(enable = "sse4.1")]
+#[inline]
+fn scale_i32_sse4_1(values: &mut [i32], gain: i32) {
+    let gains = _mm_set1_epi32(gain);
+    let mut chunks = values.chunks_exact_mut(4);
+    for v4 in chunks.by_ref() {
+        let scaled = smulww_sse4_1(loadu_i32x4(v4, 0), gains);
+        storeu_i32x4(v4, 0, scaled);
+    }
+    for value in chunks.into_remainder() {
+        *value = smulww(*value, gain);
+    }
+}
+
+/// SSE4.1 implementation of `NsqState::scale_states`.
+///
+/// Upstream C: silk/x86/NSQ_sse4_1.c:silk_nsq_scale_states_sse4_1
+#[target_feature(enable = "sse4.1")]
+#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
+pub(crate) fn nsq_scale_states_sse4_1(
+    ps_enc_c: &NsqConfig,
+    nsq: &mut NsqState,
+    x16: &[i16],
+    x_sc_q10: &mut [i32],
+    s_ltp: &[i16],
+    s_ltp_q15: &mut [i32],
+    subfr: usize,
+    ltp_scale_q14: i32,
+    gains_q16: &[i32],
+    pitch_l: &[usize],
+    signal_type: SignalType,
+) {
+    let lag = pitch_l[subfr];
+    let mut inv_gain_q31 = inverse32_varq(gains_q16[subfr].max(1), 47);
+    let inv_gain_q26 = ((inv_gain_q31 >> 4) + 1) >> 1;
+
+    let subfr_len = ps_enc_c.subfr_length;
+    scale_i16_sse4_1(&mut x_sc_q10[..subfr_len], &x16[..subfr_len], inv_gain_q26);
+
+    if nsq.rewhite_flag {
+        if subfr == 0 {
+            inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
+        }
+        let end = nsq.s_ltp_buf_idx;
+        let start = end - lag - LTP_ORDER / 2;
+        scale_i16_sse4_1(&mut s_ltp_q15[start..end], &s_ltp[start..end], inv_gain_q31);
+    }
+
+    if gains_q16[subfr] != nsq.prev_gain_q16 {
+        let gain_adj_q16 = div32_varq(nsq.prev_gain_q16, gains_q16[subfr], 16);
+
+        let shp_start = nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length;
+        let shp_end = nsq.s_ltp_shp_buf_idx;
+        scale_i32_sse4_1(&mut nsq.s_ltp_shp_q14[shp_start..shp_end], gain_adj_q16);
+
+        if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
+            let end = nsq.s_ltp_buf_idx;
+            let start = end - lag - LTP_ORDER / 2;
+            scale_i32_sse4_1(&mut s_ltp_q15[start..end], gain_adj_q16);
+        }
+
+        nsq.s_lf_ar_shp_q14 = smulww(gain_adj_q16, nsq.s_lf_ar_shp_q14);
+        nsq.s_diff_shp_q14 = smulww(gain_adj_q16, nsq.s_diff_shp_q14);
+        scale_i32_sse4_1(&mut nsq.s_lpc_q14[..NSQ_LPC_BUF_LENGTH], gain_adj_q16);
+        scale_i32_sse4_1(&mut nsq.s_ar2_q14, gain_adj_q16);
+
+        nsq.prev_gain_q16 = gains_q16[subfr];
+    }
+}
+
 /// SSE4.1 implementation of `nsq_del_dec_scale_states_scalar`.
 /// SIMD-accelerated input scaling and gain adjustment loops.
 ///
@@ -298,24 +395,8 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
 
     let inv_gain_q26 = ((inv_gain_q31 >> 4) + 1) >> 1;
 
-    // SIMD input scaling: x_sc_q10[_i] = smulww(x16[_i], inv_gain_q26)
-    let xmm_inv_gain = _mm_set1_epi32(inv_gain_q26);
     let subfr_len = ps_enc_c.subfr_length;
-    let mut xs = x16[..subfr_len].chunks_exact(4);
-    let mut outs = x_sc_q10[..subfr_len].chunks_exact_mut(4);
-    for (x4, out4) in xs.by_ref().zip(outs.by_ref()) {
-        let xmm_x16 = _mm_cvtepi16_epi32(loadl_i16x4(x4, 0));
-        let xmm_odd = _mm_shuffle_epi32(xmm_x16, 0x39);
-        let mut r_even = _mm_mul_epi32(xmm_x16, xmm_inv_gain);
-        let r_odd = _mm_mul_epi32(xmm_odd, xmm_inv_gain);
-        r_even = _mm_srli_epi64(r_even, 16);
-        let r_odd_s = _mm_slli_epi64(r_odd, 16);
-        let result = _mm_blend_epi16(r_even, r_odd_s, 0xCC);
-        storeu_i32x4(out4, 0, result);
-    }
-    for (x, out) in xs.remainder().iter().zip(outs.into_remainder()) {
-        *out = smulww(i32::from(*x), inv_gain_q26);
-    }
+    scale_i16_sse4_1(&mut x_sc_q10[..subfr_len], &x16[..subfr_len], inv_gain_q26);
 
     // LTP state rewhitening (scalar)
     if nsq.rewhite_flag {
@@ -333,26 +414,9 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
     if gains_q16[subfr] != nsq.prev_gain_q16 {
         let gain_adj_q16 = div32_varq(nsq.prev_gain_q16, gains_q16[subfr], 16);
 
-        // SIMD scaling of s_ltp_shp_q14
-        let xmm_gain_adj = _mm_set1_epi32(gain_adj_q16);
-        assert!(nsq.s_ltp_shp_buf_idx >= ps_enc_c.ltp_mem_length);
-        assert!(nsq.s_ltp_shp_buf_idx <= nsq.s_ltp_shp_q14.len());
         let shp_start = nsq.s_ltp_shp_buf_idx - ps_enc_c.ltp_mem_length;
         let shp_end = nsq.s_ltp_shp_buf_idx;
-        let mut shp = nsq.s_ltp_shp_q14[shp_start..shp_end].chunks_exact_mut(4);
-        for v4 in shp.by_ref() {
-            let vals = loadu_i32x4(v4, 0);
-            let vals_odd = _mm_shuffle_epi32(vals, 0x39);
-            let mut r_even = _mm_mul_epi32(vals, xmm_gain_adj);
-            let r_odd = _mm_mul_epi32(vals_odd, xmm_gain_adj);
-            r_even = _mm_srli_epi64(r_even, 16);
-            let r_odd_s = _mm_slli_epi64(r_odd, 16);
-            let result = _mm_blend_epi16(r_even, r_odd_s, 0xCC);
-            storeu_i32x4(v4, 0, result);
-        }
-        for v in shp.into_remainder() {
-            *v = smulww(gain_adj_q16, *v);
-        }
+        scale_i32_sse4_1(&mut nsq.s_ltp_shp_q14[shp_start..shp_end], gain_adj_q16);
 
         // Scale LTP prediction state
         if signal_type == SignalType::Voiced && !nsq.rewhite_flag {
