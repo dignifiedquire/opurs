@@ -11,9 +11,10 @@ use crate::celt::math::median_of_5;
 #[cfg(feature = "qext")]
 use crate::celt::mode::tables_96000::NB_QEXT_BANDS;
 use crate::celt::{
+    band_quantizer::StereoCoding,
     math::udiv,
     mode::{CustomMode, PULSE_SEARCH_LEN},
-    range_coder::{BITRES, RangeCoder},
+    range_coder::{BITRES, Direction, RangeCoder},
 };
 
 /// Upstream C: celt/rate.h:FINE_OFFSET
@@ -34,6 +35,18 @@ const LOG2_FRAC_TABLE: [u8; 24] = [
 
 /// Upstream C: celt/celt.h:trim_icdf
 pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
+
+/// Result of [`compute_allocation`], besides the bits of each band.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct Allocation {
+    /// Bands with bits for more than their energy.
+    pub coded_bands: i32,
+    /// Bits left over, in eighths.
+    pub balance: i32,
+    /// First band in intensity stereo.
+    pub intensity: i32,
+    pub stereo_coding: StereoCoding,
+}
 
 /// Upstream C: celt/rate.h:get_pulses
 #[inline]
@@ -92,22 +105,22 @@ fn interp_bits2pulses(
     thresh: &[i32],
     cap: &[i32],
     mut total: i32,
-    _balance: &mut i32,
     skip_rsv: i32,
-    intensity: &mut i32,
+    mut intensity: i32,
     mut intensity_rsv: i32,
-    dual_stereo: &mut i32,
+    stereo_coding: StereoCoding,
     mut dual_stereo_rsv: i32,
     bits: &mut [i32],
     ebits: &mut [i32],
-    fine_priority: &mut [i32],
+    fine_priority: &mut [bool],
     c: i32,
     lm: i32,
     ec: &mut RangeCoder<'_>,
-    encode: i32,
+    direction: Direction,
     prev: i32,
     signal_bandwidth: i32,
-) -> i32 {
+) -> Allocation {
+    let encode = direction == Direction::Encode;
     let mut psum: i32;
     let mut j: i32;
     let stereo: i32 = i32::from(c > 1);
@@ -116,14 +129,14 @@ fn interp_bits2pulses(
     let alloc_floor: i32 = c << BITRES;
     let mut left: i32;
     let mut percoeff: i32;
-    let mut done: i32;
+    let mut done: bool;
     let mut balance: i32;
     let mut lo: i32 = 0;
     let mut hi: i32 = (1) << ALLOC_STEPS;
     for _ in 0..ALLOC_STEPS {
         let mid: i32 = (lo + hi) >> 1;
         psum = 0;
-        done = 0;
+        done = false;
         j = end;
         loop {
             let fresh0 = j;
@@ -132,8 +145,8 @@ fn interp_bits2pulses(
                 break;
             }
             let tmp: i32 = bits1[j as usize] + ((mid * bits2[j as usize]) >> ALLOC_STEPS);
-            if tmp >= thresh[j as usize] || done != 0 {
-                done = 1;
+            if tmp >= thresh[j as usize] || done {
+                done = true;
                 psum += tmp.min(cap[j as usize]);
             } else if tmp >= alloc_floor {
                 psum += alloc_floor;
@@ -146,7 +159,7 @@ fn interp_bits2pulses(
         }
     }
     psum = 0;
-    done = 0;
+    done = false;
     j = end;
     loop {
         let fresh1 = j;
@@ -155,14 +168,14 @@ fn interp_bits2pulses(
             break;
         }
         let mut tmp_0: i32 = bits1[j as usize] + ((lo * bits2[j as usize]) >> ALLOC_STEPS);
-        if tmp_0 < thresh[j as usize] && done == 0 {
+        if tmp_0 < thresh[j as usize] && !done {
             if tmp_0 >= alloc_floor {
                 tmp_0 = alloc_floor;
             } else {
                 tmp_0 = 0;
             }
         } else {
-            done = 1;
+            done = true;
         }
         tmp_0 = tmp_0.min(cap[j as usize]);
         bits[j as usize] = tmp_0;
@@ -193,21 +206,19 @@ fn interp_bits2pulses(
                 i32::from(m.ebands[coded_bands as usize]) - i32::from(m.ebands[j as usize]);
             band_bits = bits[j as usize] + percoeff * band_width + rem;
             if band_bits >= thresh[j as usize].max(alloc_floor + ((1) << 3)) {
-                if encode != 0 {
+                if encode {
                     let mut depth_threshold: i32 = 0;
                     if coded_bands > 17 {
                         depth_threshold = if j < prev { 7 } else { 9 };
                     }
-                    if coded_bands <= start + 2
+                    let is_last = coded_bands <= start + 2
                         || band_bits > (depth_threshold * band_width) << lm << BITRES >> 4
-                            && j <= signal_bandwidth
-                    {
-                        ec.encode_bit_logp(1, 1);
+                            && j <= signal_bandwidth;
+                    ec.encode_bit_logp(is_last, 1);
+                    if is_last {
                         break;
-                    } else {
-                        ec.encode_bit_logp(0, 1);
                     }
-                } else if ec.decode_bit_logp(1) != 0 {
+                } else if ec.decode_bit_logp(1) {
                     break;
                 }
                 psum += (1) << BITRES;
@@ -229,32 +240,29 @@ fn interp_bits2pulses(
     }
     debug_assert!(coded_bands > start);
     if intensity_rsv > 0 {
-        if encode != 0 {
-            *intensity = (*intensity).min(coded_bands);
-            ec.encode_uint(
-                (*intensity - start) as u32,
-                (coded_bands + 1 - start) as u32,
-            );
+        if encode {
+            intensity = intensity.min(coded_bands);
+            ec.encode_uint((intensity - start) as u32, (coded_bands + 1 - start) as u32);
         } else {
-            *intensity = (start as u32)
+            intensity = (start as u32)
                 .wrapping_add(ec.decode_uint((coded_bands + 1 - start) as u32))
                 as i32;
         }
     } else {
-        *intensity = 0;
+        intensity = 0;
     }
-    if *intensity <= start {
+    if intensity <= start {
         total += dual_stereo_rsv;
         dual_stereo_rsv = 0;
     }
+    let mut dual_stereo = false;
     if dual_stereo_rsv > 0 {
-        if encode != 0 {
-            ec.encode_bit_logp(*dual_stereo, 1);
+        if encode {
+            dual_stereo = stereo_coding == StereoCoding::Dual;
+            ec.encode_bit_logp(dual_stereo, 1);
         } else {
-            *dual_stereo = ec.decode_bit_logp(1);
+            dual_stereo = ec.decode_bit_logp(1);
         }
-    } else {
-        *dual_stereo = 0;
     }
     left = total - psum;
     percoeff = udiv(
@@ -293,7 +301,7 @@ fn interp_bits2pulses(
             excess = (bit - cap[j as usize]).max(0);
             bits[j as usize] = bit - excess;
             den = c * n
-                + (if c == 2 && n > 2 && *dual_stereo == 0 && j < *intensity {
+                + (if c == 2 && n > 2 && !dual_stereo && j < intensity {
                     1
                 } else {
                     0
@@ -315,20 +323,20 @@ fn interp_bits2pulses(
             }
             ebits[j as usize] = ebits[j as usize].min(8);
             fine_priority[j as usize] =
-                i32::from(ebits[j as usize] * (den << BITRES) >= bits[j as usize] + offset);
+                ebits[j as usize] * (den << BITRES) >= bits[j as usize] + offset;
             bits[j as usize] -= (c * ebits[j as usize]) << BITRES;
         } else {
             excess = (bit - (c << 3)).max(0);
             bits[j as usize] = bit - excess;
             ebits[j as usize] = 0;
-            fine_priority[j as usize] = 1;
+            fine_priority[j as usize] = true;
         }
         if excess > 0 {
             let extra_fine: i32 =
                 (excess >> (stereo + BITRES)).min(MAX_FINE_BITS - ebits[j as usize]);
             ebits[j as usize] += extra_fine;
             let extra_bits: i32 = (extra_fine * c) << BITRES;
-            fine_priority[j as usize] = i32::from(extra_bits >= excess - balance);
+            fine_priority[j as usize] = extra_bits >= excess - balance;
             excess -= extra_bits;
         }
         balance = excess;
@@ -336,17 +344,30 @@ fn interp_bits2pulses(
         debug_assert!(ebits[j as usize] >= 0);
         j += 1;
     }
-    *_balance = balance;
     while j < end {
         ebits[j as usize] = bits[j as usize] >> stereo >> BITRES;
         debug_assert!((c * ebits[j as usize]) << 3 == bits[j as usize]);
         bits[j as usize] = 0;
-        fine_priority[j as usize] = i32::from(ebits[j as usize] < 1);
+        fine_priority[j as usize] = ebits[j as usize] < 1;
         j += 1;
     }
-    coded_bands
+    Allocation {
+        coded_bands,
+        balance,
+        intensity,
+        stereo_coding: if dual_stereo {
+            StereoCoding::Dual
+        } else {
+            StereoCoding::Joint
+        },
+    }
 }
 
+/// Computes the bits of each band, and codes the parameters the decoder cannot derive.
+///
+/// The encoder passes its choice in `intensity` and `stereo_coding`, and the decoder reads both
+/// from the packet.
+///
 /// Upstream C: celt/rate.c:clt_compute_allocation
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 pub(crate) fn compute_allocation(
@@ -356,20 +377,19 @@ pub(crate) fn compute_allocation(
     offsets: &[i32],
     cap: &[i32],
     alloc_trim: i32,
-    intensity: &mut i32,
-    dual_stereo: &mut i32,
+    intensity: i32,
+    stereo_coding: StereoCoding,
     mut total: i32,
-    balance: &mut i32,
     pulses: &mut [i32],
     ebits: &mut [i32],
-    fine_priority: &mut [i32],
+    fine_priority: &mut [bool],
     c: i32,
     lm: i32,
     ec: &mut RangeCoder<'_>,
-    encode: i32,
+    direction: Direction,
     prev: i32,
     signal_bandwidth: i32,
-) -> i32 {
+) -> Allocation {
     let mut j: i32;
     let len: i32 = m.nb_ebands as i32;
     let mut skip_start: i32;
@@ -426,7 +446,7 @@ pub(crate) fn compute_allocation(
     let mut lo: i32 = 1;
     let mut hi: i32 = m.nb_alloc_vectors - 1;
     loop {
-        let mut done: i32 = 0;
+        let mut done = false;
         let mut psum: i32 = 0;
         let mid: i32 = (lo + hi) >> 1;
         j = end;
@@ -443,8 +463,8 @@ pub(crate) fn compute_allocation(
                 bitsj = (bitsj + trim_offset[j as usize]).max(0);
             }
             bitsj += offsets[j as usize];
-            if bitsj >= thresh[j as usize] || done != 0 {
-                done = 1;
+            if bitsj >= thresh[j as usize] || done {
+                done = true;
                 psum += bitsj.min(cap[j as usize]);
             } else if bitsj >= c << BITRES {
                 psum += c << BITRES;
@@ -501,11 +521,10 @@ pub(crate) fn compute_allocation(
         &thresh,
         cap,
         total,
-        balance,
         skip_rsv,
         intensity,
         intensity_rsv,
-        dual_stereo,
+        stereo_coding,
         dual_stereo_rsv,
         pulses,
         ebits,
@@ -513,7 +532,7 @@ pub(crate) fn compute_allocation(
         c,
         lm,
         ec,
-        encode,
+        direction,
         prev,
         signal_bandwidth,
     )

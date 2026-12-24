@@ -8,6 +8,8 @@ use std::f32::consts::SQRT_2;
 use crate::{
     arch::Arch,
     celt::{
+        comb_filter::Tapset,
+        encoder::Encoder,
         energy_quantizer::E_MEANS,
         math::{Q15ONE, exp2, lcg_rand, rsqrt, sqrt, udiv},
         mode::CustomMode,
@@ -16,17 +18,36 @@ use crate::{
     },
 };
 
+/// Strength of the rotation that spreads the pulses of a band over its bins.
+///
 /// Upstream C: celt/bands.h:SPREAD_NONE
-pub(crate) const SPREAD_NONE: i32 = 0;
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Spread {
+    None,
+    Light,
+    Normal,
+    Aggressive,
+}
 
-/// Upstream C: celt/bands.h:SPREAD_LIGHT
-const SPREAD_LIGHT: i32 = 1;
+impl Spread {
+    /// Returns the strength for a symbol of [`SPREAD_ICDF`].
+    #[must_use]
+    pub(crate) fn from_symbol(symbol: i32) -> Self {
+        match symbol {
+            0 => Self::None,
+            1 => Self::Light,
+            2 => Self::Normal,
+            _ => Self::Aggressive,
+        }
+    }
+}
 
-/// Upstream C: celt/bands.h:SPREAD_NORMAL
-pub const SPREAD_NORMAL: i32 = 2;
-
-/// Upstream C: celt/bands.h:SPREAD_AGGRESSIVE
-pub(crate) const SPREAD_AGGRESSIVE: i32 = 3;
+/// Whether [`Encoder::spreading_decision`] also chooses the taps of the prefilter.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum TapsetChoice {
+    Keep,
+    Update,
+}
 
 /// Upstream C: celt/celt.h:spread_icdf
 pub(crate) const SPREAD_ICDF: [u8; 4] = [25, 23, 2, 0];
@@ -134,11 +155,10 @@ pub(crate) fn denormalise_bands(
     m: &CustomMode,
     freq: &mut [f32],
     band_log_e: &[f32],
-    mut start: i32,
-    mut end: i32,
+    start: i32,
+    end: i32,
     m_blocks: i32,
     downsample: i32,
-    silence: i32,
 ) {
     let ebands = &m.ebands;
     let n = m_blocks * m.short_mdct_size;
@@ -149,11 +169,6 @@ pub(crate) fn denormalise_bands(
         } else {
             n / downsample
         };
-    }
-    if silence != 0 {
-        bound = 0;
-        end = 0;
-        start = end;
     }
     let start_bin = (m_blocks * i32::from(ebands[start as usize])) as usize;
     if start != 0 {
@@ -194,7 +209,6 @@ pub(crate) fn anti_collapse(
     prev2log_e: &[f32],
     pulses: &[i32],
     mut seed: u32,
-    encode: i32,
     arch: Arch,
 ) {
     let mut i = start;
@@ -210,7 +224,7 @@ pub(crate) fn anti_collapse(
         loop {
             let mut prev1 = prev1log_e[(ch * m.nb_ebands as i32 + i) as usize];
             let mut prev2 = prev2log_e[(ch * m.nb_ebands as i32 + i) as usize];
-            if encode == 0 && channels == 1 {
+            if channels == 1 {
                 prev1 = if prev1 > prev1log_e[(m.nb_ebands as i32 + i) as usize] {
                     prev1
                 } else {
@@ -233,7 +247,7 @@ pub(crate) fn anti_collapse(
             r *= sqrt_1;
             let x_off = (ch * size + (i32::from(m.ebands[i as usize]) << lm)) as usize;
             let x_len = (n0 << lm) as usize;
-            let mut renormalize = 0;
+            let mut renormalize = false;
             let x_sub = &mut x_[x_off..x_off + x_len];
             for k in 0..(1i32 << lm) {
                 if i32::from(collapse_masks[(i * channels + ch) as usize]) & (1) << k == 0 {
@@ -241,10 +255,10 @@ pub(crate) fn anti_collapse(
                         seed = lcg_rand(seed);
                         x_sub[((j << lm) + k) as usize] = if seed & 0x8000 != 0 { r } else { -r };
                     }
-                    renormalize = 1;
+                    renormalize = true;
                 }
             }
-            if renormalize != 0 {
+            if renormalize {
                 renormalise_vector(&mut x_[x_off..x_off + x_len], Q15ONE, arch);
             }
             ch += 1;
@@ -256,105 +270,106 @@ pub(crate) fn anti_collapse(
     }
 }
 
-/// Upstream C: celt/bands.c:spreading_decision
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-pub(crate) fn spreading_decision(
-    m: &CustomMode,
-    x: &[f32],
-    average: &mut i32,
-    last_decision: i32,
-    hf_average: &mut i32,
-    tapset_decision: &mut i32,
-    update_hf: i32,
-    end: i32,
-    channels: i32,
-    m_blocks: i32,
-    spread_weight: &[i32],
-) -> i32 {
-    let mut sum: i32 = 0;
-    let mut nb_bands: i32 = 0;
-    let ebands = &m.ebands;
-    let mut hf_sum: i32 = 0;
-    debug_assert!(end > 0);
-    let n0 = m_blocks * m.short_mdct_size;
-    if m_blocks * (i32::from(ebands[end as usize]) - i32::from(ebands[(end - 1) as usize])) <= 8 {
-        return SPREAD_NONE;
-    }
-    let mut ch = 0;
-    loop {
-        let mut i = 0;
-        while i < end {
-            let n =
-                m_blocks * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize]));
-            if n > 8 {
-                let x_off = (m_blocks * i32::from(ebands[i as usize]) + ch * n0) as usize;
-                let mut tcount: [i32; 3] = [0, 0, 0];
-                let x_band = &x[x_off..x_off + n as usize];
-                for &xv in x_band {
-                    let x2_n = xv * xv * n as f32;
-                    if x2_n < 0.25f32 {
-                        tcount[0] += 1;
+impl Encoder {
+    /// Chooses the spread of a frame from the peaks of its normalized bands in `x`.
+    ///
+    /// Upstream C: celt/bands.c:spreading_decision
+    pub(crate) fn spreading_decision(
+        &mut self,
+        x: &[f32],
+        tapset_choice: TapsetChoice,
+        end: i32,
+        m_blocks: i32,
+        spread_weight: &[i32],
+    ) -> Spread {
+        let m = self.mode;
+        let channels = self.stream_channels;
+        let mut sum: i32 = 0;
+        let mut nb_bands: i32 = 0;
+        let ebands = &m.ebands;
+        let mut hf_sum: i32 = 0;
+        debug_assert!(end > 0);
+        let n0 = m_blocks * m.short_mdct_size;
+        if m_blocks * (i32::from(ebands[end as usize]) - i32::from(ebands[(end - 1) as usize])) <= 8
+        {
+            return Spread::None;
+        }
+        let mut ch = 0;
+        loop {
+            let mut i = 0;
+            while i < end {
+                let n = m_blocks
+                    * (i32::from(ebands[(i + 1) as usize]) - i32::from(ebands[i as usize]));
+                if n > 8 {
+                    let x_off = (m_blocks * i32::from(ebands[i as usize]) + ch * n0) as usize;
+                    let mut tcount: [i32; 3] = [0, 0, 0];
+                    let x_band = &x[x_off..x_off + n as usize];
+                    for &xv in x_band {
+                        let x2_n = xv * xv * n as f32;
+                        if x2_n < 0.25f32 {
+                            tcount[0] += 1;
+                        }
+                        if x2_n < 0.0625f32 {
+                            tcount[1] += 1;
+                        }
+                        if x2_n < 0.015625f32 {
+                            tcount[2] += 1;
+                        }
                     }
-                    if x2_n < 0.0625f32 {
-                        tcount[1] += 1;
+                    if i > m.nb_ebands as i32 - 4 {
+                        hf_sum = (hf_sum as u32)
+                            .wrapping_add(udiv((32 * (tcount[1] + tcount[0])) as u32, n as u32))
+                            as i32;
                     }
-                    if x2_n < 0.015625f32 {
-                        tcount[2] += 1;
-                    }
+                    let tmp = i32::from(2 * tcount[2] >= n)
+                        + i32::from(2 * tcount[1] >= n)
+                        + i32::from(2 * tcount[0] >= n);
+                    sum += tmp * spread_weight[i as usize];
+                    nb_bands += spread_weight[i as usize];
                 }
-                if i > m.nb_ebands as i32 - 4 {
-                    hf_sum = (hf_sum as u32)
-                        .wrapping_add(udiv((32 * (tcount[1] + tcount[0])) as u32, n as u32))
-                        as i32;
-                }
-                let tmp = i32::from(2 * tcount[2] >= n)
-                    + i32::from(2 * tcount[1] >= n)
-                    + i32::from(2 * tcount[0] >= n);
-                sum += tmp * spread_weight[i as usize];
-                nb_bands += spread_weight[i as usize];
+                i += 1;
             }
-            i += 1;
+            ch += 1;
+            if ch >= channels {
+                break;
+            }
         }
-        ch += 1;
-        if ch >= channels {
-            break;
+        if tapset_choice == TapsetChoice::Update {
+            if hf_sum != 0 {
+                hf_sum = udiv(
+                    hf_sum as u32,
+                    (channels * (4 - m.nb_ebands as i32 + end)) as u32,
+                ) as i32;
+            }
+            self.hf_average = (self.hf_average + hf_sum) >> 1;
+            hf_sum = self.hf_average;
+            if self.tapset_decision == Tapset::Narrow {
+                hf_sum += 4;
+            } else if self.tapset_decision == Tapset::Wide {
+                hf_sum -= 4;
+            }
+            self.tapset_decision = if hf_sum > 22 {
+                Tapset::Narrow
+            } else if hf_sum > 18 {
+                Tapset::Medium
+            } else {
+                Tapset::Wide
+            };
         }
-    }
-    if update_hf != 0 {
-        if hf_sum != 0 {
-            hf_sum = udiv(
-                hf_sum as u32,
-                (channels * (4 - m.nb_ebands as i32 + end)) as u32,
-            ) as i32;
-        }
-        *hf_average = (*hf_average + hf_sum) >> 1;
-        hf_sum = *hf_average;
-        if *tapset_decision == 2 {
-            hf_sum += 4;
-        } else if *tapset_decision == 0 {
-            hf_sum -= 4;
-        }
-        if hf_sum > 22 {
-            *tapset_decision = 2;
-        } else if hf_sum > 18 {
-            *tapset_decision = 1;
+        debug_assert!(nb_bands > 0);
+        debug_assert!(sum >= 0);
+        sum = udiv((sum << 8) as u32, nb_bands as u32) as i32;
+        sum = (sum + self.tonal_average) >> 1;
+        self.tonal_average = sum;
+        sum = (3 * sum + (((3 - self.spread_decision as i32) << 7) + 64) + 2) >> 2;
+        if sum < 80 {
+            Spread::Aggressive
+        } else if sum < 256 {
+            Spread::Normal
+        } else if sum < 384 {
+            Spread::Light
         } else {
-            *tapset_decision = 0;
+            Spread::None
         }
-    }
-    debug_assert!(nb_bands > 0);
-    debug_assert!(sum >= 0);
-    sum = udiv((sum << 8) as u32, nb_bands as u32) as i32;
-    sum = (sum + *average) >> 1;
-    *average = sum;
-    sum = (3 * sum + (((3 - last_decision) << 7) + 64) + 2) >> 2;
-    if sum < 80 {
-        SPREAD_AGGRESSIVE
-    } else if sum < 256 {
-        SPREAD_NORMAL
-    } else if sum < 384 {
-        SPREAD_LIGHT
-    } else {
-        SPREAD_NONE
     }
 }

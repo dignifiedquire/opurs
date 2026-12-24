@@ -6,13 +6,30 @@ use std::f64::consts::PI;
 
 use crate::celt::{
     comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, CombTaps, comb_filter},
-    encoder::{AnalysisInfo, Encoder, prefilter_stride},
+    encoder::{Encoder, prefilter_stride},
     pitch::{pitch_downsample, pitch_search, remove_doubling},
     time_frequency::sum_magnitudes,
 };
 
+/// Whether [`Encoder::run_prefilter`] looks for a pitch.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum PitchSearch {
+    Skip,
+    Run,
+}
+
+/// Settings of the prefilter for a frame.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(crate) struct Prefilter {
+    pub period: i32,
+    /// Gain the packet codes, or 0 without a filter.
+    pub gain: f32,
+    /// Index of the gain in the packet, or `None` without a filter.
+    pub gain_index: Option<u32>,
+}
+
 impl Encoder {
-    /// Searches the pitch of a frame and filters it in place.
+    /// Searches the pitch of a frame, filters the frame in place, and returns the settings.
     ///
     /// `scratch` holds the values `encoder::scratch_len` counts for the prefilter.
     ///
@@ -24,18 +41,13 @@ impl Encoder {
         in_0: &mut [f32],
         coded_channels: i32,
         n_i32: i32,
-        prefilter_tapset: i32,
-        pitch: &mut i32,
-        gain: &mut f32,
-        qgain: &mut i32,
-        enabled: i32,
+        search: PitchSearch,
         tf_estimate: f32,
         nb_available_bytes: i32,
-        analysis: &AnalysisInfo,
         tone_freq: f32,
         toneishness: f32,
         scratch: &mut [f32],
-    ) -> i32 {
+    ) -> Prefilter {
         #[cfg(feature = "qext")]
         let qext_scale = self.qext_scale;
         #[cfg(not(feature = "qext"))]
@@ -43,8 +55,7 @@ impl Encoder {
         let mut pitch_index: i32;
         let mut gain1: f32;
         let mut pf_threshold: f32;
-        let mut pf_on: i32;
-        let mut qg: i32;
+        let mut gain_index: Option<u32>;
         let mode = self.mode;
         let overlap = mode.overlap as i32;
         let max_period = COMBFILTER_MAXPERIOD as i32 * qext_scale;
@@ -62,7 +73,7 @@ impl Encoder {
             pre[max_period as usize..pre_chan_len]
                 .copy_from_slice(&in_0[in_src..in_src + n_i32 as usize]);
         }
-        if enabled != 0 && toneishness > 0.99 {
+        if search == PitchSearch::Run && toneishness > 0.99 {
             // If we detect that the signal is dominated by a single tone, don't rely
             // on the standard pitch estimator, as it can become unreliable.
             let mut multiple = 1i32;
@@ -87,7 +98,7 @@ impl Encoder {
                 pitch_index = COMBFILTER_MINPERIOD as i32;
             }
             gain1 = 0.75;
-        } else if enabled != 0 && self.complexity >= 5 {
+        } else if search == PitchSearch::Run && self.complexity >= 5 {
             let pitch_buf_len = pre_chan_len >> 1;
             let (pitch_buf, pitch_scratch) = scratch.split_at_mut(pitch_buf_len);
             {
@@ -141,8 +152,8 @@ impl Encoder {
             gain1 = 0 as f32;
             pitch_index = COMBFILTER_MINPERIOD as i32;
         }
-        if analysis.valid {
-            gain1 *= analysis.max_pitch_ratio;
+        if self.analysis.valid {
+            gain1 *= self.analysis.max_pitch_ratio;
         }
         pf_threshold = 0.2f32;
         if (pitch_index - self.prefilter_period).abs() * 10 > pitch_index {
@@ -171,8 +182,7 @@ impl Encoder {
         };
         if gain1 < pf_threshold {
             gain1 = 0 as f32;
-            pf_on = 0;
-            qg = 0;
+            gain_index = None;
         } else {
             // This block is intentionally not additionally gated by a total-bits
             // check because the `nb_available_bytes` thresholding above already
@@ -180,7 +190,7 @@ impl Encoder {
             if ((gain1 - self.prefilter_gain).abs()) < 0.1f32 {
                 gain1 = self.prefilter_gain;
             }
-            qg = (0.5f32 + gain1 * 32_f32 / 3_f32).floor() as i32 - 1;
+            let mut qg = (0.5f32 + gain1 * 32_f32 / 3_f32).floor() as i32 - 1;
             qg = if 0 > (if (7) < qg { 7 } else { qg }) {
                 0
             } else if (7) < qg {
@@ -189,7 +199,7 @@ impl Encoder {
                 qg
             };
             gain1 = 0.09375f32 * (qg + 1) as f32;
-            pf_on = 1;
+            gain_index = Some(qg as u32);
         }
         let mut cancel_pitch = false;
 
@@ -198,12 +208,12 @@ impl Encoder {
         let old = CombTaps {
             period: self.prefilter_period as usize,
             gain: -self.prefilter_gain,
-            tapset: self.prefilter_tapset as usize,
+            tapset: self.prefilter_tapset,
         };
         let new = CombTaps {
             period: pitch_index as usize,
             gain: -gain1,
-            tapset: prefilter_tapset as usize,
+            tapset: self.tapset_decision,
         };
         for c in 0..coded_channels as usize {
             let offset: i32 = mode.short_mdct_size - overlap;
@@ -291,8 +301,7 @@ impl Encoder {
                 );
             }
             gain1 = 0.;
-            pf_on = 0;
-            qg = 0;
+            gain_index = None;
         }
 
         for c in 0..coded_channels as usize {
@@ -305,9 +314,10 @@ impl Encoder {
             self.prefilter_mem
                 .copy_within(pre + n_i32 as usize..pre + pre_chan_len, pre);
         }
-        *gain = gain1;
-        *pitch = pitch_index;
-        *qgain = qg;
-        pf_on
+        Prefilter {
+            period: pitch_index,
+            gain: gain1,
+            gain_index,
+        }
     }
 }

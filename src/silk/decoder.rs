@@ -205,9 +205,9 @@ impl Decoder {
         if mode != DecodeMode::PacketLost && (channel_state[0]).n_frames_decoded == 0 {
             for n in 0..dec_control.n_channels_internal {
                 for _i in 0..channel_state[n].n_frames_per_packet {
-                    channel_state[n].vad_flags[_i] = ps_range_dec.decode_bit_logp(1) != 0;
+                    channel_state[n].vad_flags[_i] = ps_range_dec.decode_bit_logp(1);
                 }
-                channel_state[n].lbrr_flag = ps_range_dec.decode_bit_logp(1) != 0;
+                channel_state[n].lbrr_flag = ps_range_dec.decode_bit_logp(1);
             }
             for n in 0..dec_control.n_channels_internal {
                 channel_state[n].lbrr_flags.fill(false);

@@ -55,9 +55,9 @@ pub(crate) fn encode_silk_to_celt_redundancy(
     fs: i32,
 ) -> Result<(u32, usize), Error> {
     celt_enc.start = 0;
-    celt_enc.vbr = 0;
+    celt_enc.vbr = false;
     celt_enc.bitrate = -1;
-    let err = celt_enc.encode(
+    let result = celt_enc.encode(
         pcm_buf,
         fs / 200,
         redundancy_tmp,
@@ -66,9 +66,7 @@ pub(crate) fn encode_silk_to_celt_redundancy(
         #[cfg(feature = "qext")]
         None,
     );
-    if err < 0 {
-        return Err(Error::InternalError);
-    }
+    result.map_err(|_| Error::InternalError)?;
     let redundant_rng = celt_enc.rng;
     celt_enc.reset();
     Ok((redundant_rng, 1 + nb_compr_bytes as usize))
@@ -98,15 +96,16 @@ pub(crate) fn encode_celt_to_silk_redundancy(
     let n4 = fs / 400;
     celt_enc.reset();
     celt_enc.start = 0;
-    celt_enc.disable_pf = 1;
-    celt_enc.force_intra = 1;
-    celt_enc.vbr = 0;
+    celt_enc.disable_pf = true;
+    celt_enc.force_intra = true;
+    celt_enc.vbr = false;
     celt_enc.bitrate = -1;
     if mode == Mode::Hybrid {
         *nb_compr_bytes = ret;
         enc.shrink(*nb_compr_bytes as u32);
     }
-    celt_enc.encode(
+    // Upstream ignores the result of the prefill.
+    let _ = celt_enc.encode(
         &pcm_buf[(channels * (frame_size - n2 - n4)) as usize..],
         n4,
         &mut dummy_1,
@@ -115,7 +114,7 @@ pub(crate) fn encode_celt_to_silk_redundancy(
         #[cfg(feature = "qext")]
         None,
     );
-    let err_0 = celt_enc.encode(
+    let result = celt_enc.encode(
         &pcm_buf[(channels * (frame_size - n2)) as usize..],
         n2,
         redundancy_tmp,
@@ -124,9 +123,7 @@ pub(crate) fn encode_celt_to_silk_redundancy(
         #[cfg(feature = "qext")]
         None,
     );
-    if err_0 < 0 {
-        return Err(Error::InternalError);
-    }
+    result.map_err(|_| Error::InternalError)?;
     let redundant_rng = celt_enc.rng;
     Ok((redundant_rng, 1 + *nb_compr_bytes as usize))
 }

@@ -24,7 +24,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[inline]
     pub(super) fn sync_celt_controls(&mut self) {
-        self.celt_enc.lfe = i32::from(self.lfe);
+        self.celt_enc.lfe = self.lfe;
         self.celt_enc.energy_mask_len = self.energy_masking_len;
         if self.energy_masking_len > 0 {
             self.celt_enc.energy_mask[..self.energy_masking_len]
@@ -344,7 +344,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
         if self.application != Application::RestrictedSilk {
-            self.celt_enc.disable_inv = i32::from(phase_inversion);
+            self.celt_enc.disable_inv = phase_inversion == PhaseInversion::Disabled;
         }
     }
 
@@ -353,7 +353,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
-        if self.application != Application::RestrictedSilk && self.celt_enc.disable_inv != 0 {
+        if self.application != Application::RestrictedSilk && self.celt_enc.disable_inv {
             PhaseInversion::Disabled
         } else {
             PhaseInversion::Enabled

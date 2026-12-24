@@ -53,7 +53,7 @@ fn test_laplace_roundtrip() {
     let mut enc = RangeCoder::new_encoder(&mut buf);
     for i in 0..10_000 {
         let fs = laplace_start_freq(decay[i]) as u32;
-        enc.encode_laplace(&mut val[i], fs, decay[i]);
+        val[i] = enc.encode_laplace(val[i], fs, decay[i]);
     }
     enc.finish();
 

@@ -18,7 +18,7 @@ use crate::{
     arch::Arch,
     celt::{
         allocation::{QTHETA_OFFSET, QTHETA_OFFSET_TWOPHASE, bits2pulses, get_pulses, pulses2bits},
-        bands::SPREAD_AGGRESSIVE,
+        bands::Spread,
         math::{EPSILON, Q15ONE, ilog, lcg_rand, rsqrt, sqrt, sudiv, udiv},
         mode::CustomMode,
         pitch::{dual_inner_prod, inner_prod},
@@ -50,6 +50,16 @@ pub(crate) const BAND_SCRATCH_LEN: usize = MAX_NORM + PVQ_SCRATCH_LEN + MAX_BAND
 pub const BAND_ENCODE_SCRATCH_LEN: usize =
     BAND_SCRATCH_LEN + PVQ_SEARCH_SCRATCH_LEN + ThetaRdoScratch::LEN;
 
+/// Rounding of the angle between mid and side when encoding.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+enum ThetaRounding {
+    Nearest,
+    /// Rounds down, so that the encoder can compare the result with [`Up`](Self::Up).
+    Down,
+    /// Rounds to the step after that of [`Down`](Self::Down).
+    Up,
+}
+
 /// Band encoding/decoding context.
 ///
 /// Upstream C: celt/bands.c:struct BandCtx
@@ -60,14 +70,14 @@ struct BandCtx<'a, 'b> {
     m: &'a CustomMode,
     i: usize,
     intensity: usize,
-    spread: i32,
+    spread: Spread,
     tf_change: i32,
     remaining_bits: i32,
     #[debug(skip)]
     band_e: &'a [f32],
     seed: u32,
     arch: Arch,
-    theta_round: i32,
+    theta_rounding: ThetaRounding,
     disable_inv: bool,
     avoid_split_noise: bool,
     /// Scratch for the pulses of a partition, or for reordering the bins of a band.
@@ -103,7 +113,7 @@ impl BandCtx<'_, '_> {
             remaining_bits: self.remaining_bits,
             seed: self.seed,
             arch: self.arch,
-            theta_round: self.theta_round,
+            theta_rounding: self.theta_rounding,
             disable_inv: self.disable_inv,
             avoid_split_noise: self.avoid_split_noise,
             #[cfg(feature = "qext")]
@@ -128,7 +138,7 @@ impl BandCtx<'_, '_> {
         self.remaining_bits = snapshot.remaining_bits;
         self.seed = snapshot.seed;
         self.arch = snapshot.arch;
-        self.theta_round = snapshot.theta_round;
+        self.theta_rounding = snapshot.theta_rounding;
         self.disable_inv = snapshot.disable_inv;
         self.avoid_split_noise = snapshot.avoid_split_noise;
         #[cfg(feature = "qext")]
@@ -204,7 +214,7 @@ impl BandCtx<'_, '_> {
         let tell = ec.tell_frac() as i32;
         if qn != 1 {
             if encode {
-                if !stereo || self.theta_round == 0 {
+                if !stereo || self.theta_rounding == ThetaRounding::Nearest {
                     itheta = (itheta * qn + 8192) >> 14;
                     if !stereo && self.avoid_split_noise && itheta > 0 && itheta < qn {
                         let unquantized = udiv((itheta * 16384) as u32, qn as u32) as i32;
@@ -238,7 +248,7 @@ impl BandCtx<'_, '_> {
                     } else {
                         (itheta * qn + bias) >> 14
                     };
-                    if self.theta_round < 0 {
+                    if self.theta_rounding == ThetaRounding::Down {
                         itheta = down;
                     } else {
                         itheta = down + 1;
@@ -386,9 +396,9 @@ impl BandCtx<'_, '_> {
             }
             if *b > (2) << BITRES && self.remaining_bits > (2) << BITRES {
                 if encode {
-                    ec.encode_bit_logp(i32::from(inv), 2);
+                    ec.encode_bit_logp(inv, 2);
                 } else {
-                    inv = ec.decode_bit_logp(2) != 0;
+                    inv = ec.decode_bit_logp(2);
                 }
             } else {
                 inv = false;
@@ -1288,12 +1298,12 @@ struct BandCtxSnapshot {
     resynth: Resynthesis,
     i: usize,
     intensity: usize,
-    spread: i32,
+    spread: Spread,
     tf_change: i32,
     remaining_bits: i32,
     seed: u32,
     arch: Arch,
-    theta_round: i32,
+    theta_rounding: ThetaRounding,
     disable_inv: bool,
     avoid_split_noise: bool,
     #[cfg(feature = "qext")]
@@ -1568,7 +1578,7 @@ pub fn quant_all_bands<'a>(
     band_e: &'a [f32],
     pulses: &mut [i32],
     blocks: usize,
-    spread: i32,
+    spread: Spread,
     stereo_coding: StereoCoding,
     intensity: usize,
     tf_res: &mut [i32],
@@ -1652,7 +1662,7 @@ pub fn quant_all_bands<'a>(
         seed: *seed,
         arch,
         disable_inv: phase_inversion == PhaseInversion::Disabled,
-        theta_round: 0,
+        theta_rounding: ThetaRounding::Nearest,
         avoid_split_noise: blocks > 1,
         scratch: ctx_scratch,
         search_scratch,
@@ -1732,7 +1742,7 @@ pub fn quant_all_bands<'a>(
         let mut y_cm: u32;
         // `lowband` is where the band's folding source starts in the norm buffer.
         let lowband = if lowband_offset != 0
-            && (spread != SPREAD_AGGRESSIVE || blocks > 1 || tf_change < 0)
+            && (spread != Spread::Aggressive || blocks > 1 || tf_change < 0)
         {
             // This ensures we never repeat spectral content within one band.
             let lowband = (first_bin(lowband_offset) - norm_offset).saturating_sub(n);
@@ -1902,8 +1912,7 @@ pub fn quant_all_bands<'a>(
                     let ctx_save = ctx.snapshot();
                     rdo.x[..n].copy_from_slice(x_band);
                     rdo.y[..n].copy_from_slice(y_band);
-                    // Try theta_round = -1
-                    ctx.theta_round = -1;
+                    ctx.theta_rounding = ThetaRounding::Down;
                     let (lowband_x, scratch, lowband_out) =
                         split_norm(norm, lowband_scratch, lowband, out, n);
                     x_cm = ctx.quant_band_stereo(
@@ -1939,7 +1948,7 @@ pub fn quant_all_bands<'a>(
                     let ext_bytes_save = &mut rdo.ext_bytes[..ext_bytes.len()];
                     #[cfg(feature = "qext")]
                     ext_bytes_save.copy_from_slice(&ctx.ext_ec.buf[ext_bytes.clone()]);
-                    // Restore state for round +1
+                    // Restore the state to round up.
                     ec.restore(ec_save);
                     #[cfg(feature = "qext")]
                     ctx.ext_ec.restore(ext_ec_save);
@@ -1955,7 +1964,7 @@ pub fn quant_all_bands<'a>(
                             1 << lm,
                         );
                     }
-                    ctx.theta_round = 1;
+                    ctx.theta_rounding = ThetaRounding::Up;
                     #[cfg(feature = "qext")]
                     {
                         ctx.ext_b = ext_b;
@@ -1993,7 +2002,7 @@ pub fn quant_all_bands<'a>(
                         }
                     }
                 } else {
-                    ctx.theta_round = 0;
+                    ctx.theta_rounding = ThetaRounding::Nearest;
                     let (lowband_x, scratch, lowband_out) =
                         split_norm(norm, lowband_scratch, lowband, out, n);
                     x_cm = ctx.quant_band_stereo(

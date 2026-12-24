@@ -85,8 +85,8 @@ pub use crate::{
     celt::{
         allocation::get_pulses,
         band_quantizer::{bitexact_cos, bitexact_log2tan},
-        bands::SPREAD_NORMAL,
-        comb_filter::{CombTaps, comb_filter, comb_filter_const_scalar},
+        bands::Spread,
+        comb_filter::{CombTaps, Tapset, comb_filter, comb_filter_const_scalar},
         energy_quantizer::E_PROB_MODEL,
         fft::FftState,
         float_cast::{float2int16, float2int16_slice},
@@ -166,16 +166,17 @@ pub mod hot_functions {
 
     use crate::{
         arch::{Arch, select_arch},
-        celt::{encoder, encoder::Encoder, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
+        celt::{encoder, encoder::Encoder, prefilter::PitchSearch, vq, vq::PVQ_SEARCH_SCRATCH_LEN},
     };
     pub use crate::{
         celt::{
             allocation::{bits2pulses, pulses2bits},
             band_quantizer::{BAND_ENCODE_SCRATCH_LEN, StereoCoding, quant_all_bands},
-            decoder::deemphasis,
+            decoder::{OutputMode, deemphasis},
+            encoder::InputClipping,
             pulses::{decode_pulses, encode_pulses},
             range_coder::Direction,
-            transient::transient_analysis,
+            transient::{TransientAnalysis, WeakTransients, transient_analysis},
         },
         opus::filters::{dc_reject, hp_cutoff},
         silk::{
@@ -196,9 +197,9 @@ pub mod hot_functions {
         upsample: i32,
         coef: &[f32],
         mem: &mut f32,
-        clip: i32,
+        clipping: InputClipping,
     ) {
-        encoder::preemphasis(pcm, out, n, channels, upsample, coef, mem, clip);
+        encoder::preemphasis(pcm, out, n, channels, upsample, coef, mem, clipping);
     }
 
     /// The pitch prefilter of a CELT encoder, with the state it keeps between frames.
@@ -216,29 +217,22 @@ pub mod hot_functions {
         /// Filters a frame of `n` samples per channel in place, and returns its pitch and gain.
         pub fn run(&mut self, frame: &mut [f32], n: i32) -> (i32, f32) {
             let encoder = &mut self.0;
-            let analysis = encoder.analysis;
             let mut scratch = mem::take(&mut encoder.scratch);
-            let (mut pitch, mut gain, mut quantized_gain) = (0, 0.0, 0);
-            encoder.run_prefilter(
+            let prefilter = encoder.run_prefilter(
                 frame,
                 encoder.channels,
                 n,
-                0,
-                &mut pitch,
-                &mut gain,
-                &mut quantized_gain,
-                1,
+                PitchSearch::Run,
                 0.0,
                 160,
-                &analysis,
                 -1.0,
                 0.0,
                 &mut scratch,
             );
             encoder.scratch = scratch;
-            encoder.prefilter_period = pitch;
-            encoder.prefilter_gain = gain;
-            (pitch, gain)
+            encoder.prefilter_period = prefilter.period;
+            encoder.prefilter_gain = prefilter.gain;
+            (prefilter.period, prefilter.gain)
         }
     }
 

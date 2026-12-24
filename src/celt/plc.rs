@@ -5,10 +5,6 @@
 use std::cmp::Ordering;
 
 #[cfg(feature = "deep-plc")]
-use crate::celt::decoder::FRAME_DRED;
-#[cfg(feature = "deep-plc")]
-use crate::celt::decoder::FRAME_PLC_NEURAL;
-#[cfg(feature = "deep-plc")]
 use crate::celt::float_cast::float2int;
 #[cfg(feature = "deep-plc")]
 use crate::dnn::plc::PlcState;
@@ -19,12 +15,13 @@ use crate::{
     celt::{
         comb_filter::{COMBFILTER_MINPERIOD, CombTaps, comb_filter, comb_filter_inplace},
         decoder::{
-            DECODE_BUFFER_SIZE, Decoder, FRAME_PLC_NOISE, FRAME_PLC_PERIODIC,
-            PLC_FILTER_SCRATCH_SIZE, synthesize,
+            DECODE_BUFFER_SIZE, Decoder, FrameContent, FrameType, PLC_FILTER_SCRATCH_SIZE,
+            synthesize,
         },
         lpc::{LPC_ORDER, autocorrelation, compute_lpc, fir, iir},
         math::{Q15ONE, lcg_rand, sqrt},
         pitch,
+        time_frequency::BlockSize,
         vq::renormalise_vector,
     },
 };
@@ -217,9 +214,9 @@ impl Decoder {
 
         let loss_duration = self.loss_duration;
         let start = self.start;
-        let mut curr_frame_type = FRAME_PLC_PERIODIC;
-        if self.plc_duration >= 40 || start != 0 || self.skip_plc != 0 {
-            curr_frame_type = FRAME_PLC_NOISE;
+        let mut curr_frame_type = FrameType::PlcPeriodic;
+        if self.plc_duration >= 40 || start != 0 || self.skip_plc {
+            curr_frame_type = FrameType::PlcNoise;
         }
         #[cfg(feature = "deep-plc")]
         if start == 0
@@ -227,15 +224,15 @@ impl Decoder {
             && lpcnet.loaded
             && mode.fs != 96000
         {
-            if self.complexity >= 5 && self.plc_duration < 80 && self.skip_plc == 0 {
-                curr_frame_type = FRAME_PLC_NEURAL;
+            if self.complexity >= 5 && self.plc_duration < 80 && !self.skip_plc {
+                curr_frame_type = FrameType::PlcNeural;
             }
             #[cfg(feature = "dred")]
             if lpcnet.fec_fill_pos > lpcnet.fec_read_pos {
-                curr_frame_type = FRAME_DRED;
+                curr_frame_type = FrameType::Dred;
             }
         }
-        if curr_frame_type == FRAME_PLC_NOISE {
+        if curr_frame_type == FrameType::PlcNoise {
             let end = self.end;
             let eff_end = if start
                 > (if end < mode.eff_ebands {
@@ -262,7 +259,7 @@ impl Decoder {
                 }
             }
 
-            if self.prefilter_and_fold != 0 {
+            if self.prefilter_and_fold {
                 self.prefilter_and_fold(n_i32);
             }
 
@@ -324,10 +321,10 @@ impl Decoder {
                     eff_end,
                     channels,
                     channels,
-                    0,
+                    BlockSize::Long,
                     lm,
                     self.downsample,
-                    0,
+                    FrameContent::Bands,
                     #[cfg(feature = "qext")]
                     None,
                     #[cfg(feature = "qext")]
@@ -375,25 +372,24 @@ impl Decoder {
                 self.postfilter_gain_old = self.postfilter_gain;
                 self.postfilter_tapset_old = self.postfilter_tapset;
             }
-            self.prefilter_and_fold = 0;
+            self.prefilter_and_fold = false;
             // Skip regular PLC until we get two consecutive packets.
-            self.skip_plc = 1;
+            self.skip_plc = true;
         } else {
             let mut fade: f32 = Q15ONE;
             let pitch_index: i32;
             #[cfg(feature = "deep-plc")]
-            let curr_neural = curr_frame_type == FRAME_PLC_NEURAL || curr_frame_type == FRAME_DRED;
+            let curr_neural = curr_frame_type.is_neural();
             #[cfg(feature = "deep-plc")]
-            let last_neural =
-                self.last_frame_type == FRAME_PLC_NEURAL || self.last_frame_type == FRAME_DRED;
+            let last_neural = self.last_frame_type.is_neural();
             let need_pitch_search = {
                 #[cfg(feature = "deep-plc")]
                 {
-                    self.last_frame_type != FRAME_PLC_PERIODIC && !(last_neural && curr_neural)
+                    self.last_frame_type != FrameType::PlcPeriodic && !(last_neural && curr_neural)
                 }
                 #[cfg(not(feature = "deep-plc"))]
                 {
-                    self.last_frame_type != FRAME_PLC_PERIODIC
+                    self.last_frame_type != FrameType::PlcPeriodic
                 }
             };
             if need_pitch_search {
@@ -662,14 +658,14 @@ impl Decoder {
                     }
                 }
             }
-            self.prefilter_and_fold = 1;
+            self.prefilter_and_fold = true;
         }
         self.loss_duration = 10000_i32.min(loss_duration + (1 << lm));
         self.plc_duration = 10000_i32.min(self.plc_duration + (1 << lm));
         #[cfg(feature = "dred")]
-        if curr_frame_type == FRAME_DRED {
+        if curr_frame_type == FrameType::Dred {
             self.plc_duration = 0;
-            self.skip_plc = 0;
+            self.skip_plc = false;
         }
         self.last_frame_type = curr_frame_type;
     }

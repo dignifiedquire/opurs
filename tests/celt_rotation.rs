@@ -7,7 +7,7 @@
 /// Upstream C: celt/tests/test_unit_rotation.c
 mod test_common;
 
-use opurs::internals::{Rotation, SPREAD_NORMAL, exp_rotation};
+use opurs::internals::{Rotation, Spread, exp_rotation};
 use rand_core::Rng;
 use test_common::TestRng;
 
@@ -27,7 +27,7 @@ fn check_rotation(n: usize, k: i32, rng: &mut TestRng) {
     }
 
     // Forward rotation
-    exp_rotation(&mut x1, Rotation::Forward, 1, k, SPREAD_NORMAL);
+    exp_rotation(&mut x1, Rotation::Forward, 1, k, Spread::Normal);
 
     let mut err = 0.0f64;
     let mut ener = 0.0f64;
@@ -38,7 +38,7 @@ fn check_rotation(n: usize, k: i32, rng: &mut TestRng) {
     let snr0 = 20.0 * (ener / err).log10();
 
     // Inverse rotation (should recover original)
-    exp_rotation(&mut x1, Rotation::Inverse, 1, k, SPREAD_NORMAL);
+    exp_rotation(&mut x1, Rotation::Inverse, 1, k, Spread::Normal);
 
     err = 0.0;
     ener = 0.0;

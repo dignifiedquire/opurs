@@ -42,6 +42,7 @@ macro_rules! c_enum {
 
         impl $name {
             /// Returns the variant with upstream's value `value`, or `None` for any other value.
+            $(#[$conversion])*
             fn from_i32(value: i32) -> ::core::option::Option<Self> {
                 match value {
                     $($(#[cfg($cfg)])? $c_value => Some(Self::$variant),)+

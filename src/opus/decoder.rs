@@ -26,6 +26,7 @@ use crate::{
     arch::select_arch,
     celt,
     celt::{
+        decoder::OutputMode,
         float_cast::{float2int, float2int16_slice},
         math::exp2,
         range_coder::RangeCoder,
@@ -156,7 +157,7 @@ impl Decoder {
         let fs = i32::from(sample_rate);
 
         let mut st = Self {
-            celt_dec: celt::Decoder::new(fs, channels as usize).map_err(Error::from_code)?,
+            celt_dec: celt::Decoder::new(fs, channels as usize)?,
             silk_dec: silk::Decoder::new(),
             channels,
             fs: sample_rate,
@@ -195,7 +196,7 @@ impl Decoder {
             pcm_out: Vec::new(),
         };
 
-        st.celt_dec.signalling = 0;
+        st.celt_dec.signalling = false;
         st.celt_dec.arch = select_arch();
         // Upstream's init loads the built-in OSCE models in `silk_InitDecoder` and the PLC,
         // FARGAN and PitchDNN models in `lpcnet_plc_init`.
@@ -520,7 +521,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     pub fn set_phase_inversion(&mut self, phase_inversion: PhaseInversion) {
-        self.celt_dec.disable_inv = i32::from(phase_inversion);
+        self.celt_dec.disable_inv = phase_inversion == PhaseInversion::Disabled;
     }
 
     /// Returns the phase inversion setting.
@@ -528,7 +529,7 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
-        if self.celt_dec.disable_inv != 0 {
+        if self.celt_dec.disable_inv {
             PhaseInversion::Disabled
         } else {
             PhaseInversion::Enabled
@@ -698,7 +699,7 @@ impl Decoder {
         #[cfg(feature = "qext")] qext_payload: Option<&[u8]>,
     ) -> Result<i32, Error> {
         let mut i: i32;
-        let mut celt_ret: i32 = 0;
+        let mut celt_ret = Ok(0);
         // The longest frames are 96 kHz stereo with QEXT, and 48 kHz stereo without it.
         #[cfg(feature = "qext")]
         const MAX_F2_5_CH: usize = 480;
@@ -735,7 +736,7 @@ impl Decoder {
             val: 0,
             ext: 0,
             rem: 0,
-            error: 0,
+            error: false,
         };
 
         let mut audiosize: i32;
@@ -818,7 +819,11 @@ impl Decoder {
                 }
             }
         }
-        let celt_accum: i32 = i32::from(mode != Some(Mode::CeltOnly));
+        let celt_output_mode = if mode == Some(Mode::CeltOnly) {
+            OutputMode::Overwrite
+        } else {
+            OutputMode::Add
+        };
         if data.is_some()
             && self.prev_mode.is_some()
             && (mode == Some(Mode::CeltOnly)
@@ -972,12 +977,12 @@ impl Decoder {
             && dec.tell() + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
         {
             if mode == Some(Mode::Hybrid) {
-                redundancy = dec.decode_bit_logp(12);
+                redundancy = i32::from(dec.decode_bit_logp(12));
             } else {
                 redundancy = 1;
             }
             if redundancy != 0 {
-                celt_to_silk = dec.decode_bit_logp(1);
+                celt_to_silk = i32::from(dec.decode_bit_logp(1));
                 redundancy_bytes = if mode == Some(Mode::Hybrid) {
                     dec.decode_uint(256) as i32 + 2
                 } else {
@@ -1030,12 +1035,13 @@ impl Decoder {
             && celt_to_silk != 0
         {
             celt_dec.start = 0;
-            celt_dec.decode(
+            // Upstream ignores the result of the redundant frame.
+            let _ = celt_dec.decode(
                 data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
                 redundant_audio,
                 f5,
                 None,
-                0,
+                OutputMode::Overwrite,
                 #[cfg(feature = "deep-plc")]
                 None,
                 #[cfg(feature = "qext")]
@@ -1063,7 +1069,7 @@ impl Decoder {
                 &mut pcm[..(celt_frame_size * channels) as usize],
                 celt_frame_size,
                 Some(&mut dec),
-                celt_accum,
+                celt_output_mode,
                 #[cfg(feature = "deep-plc")]
                 Some(&mut self.lpcnet),
                 #[cfg(feature = "qext")]
@@ -1072,7 +1078,7 @@ impl Decoder {
             self.range_final = celt_dec.rng;
         } else {
             let silence: [u8; 2] = [0xff, 0xff];
-            if celt_accum == 0 {
+            if celt_output_mode == OutputMode::Overwrite {
                 for sample in pcm[..(frame_size * channels) as usize].iter_mut() {
                     *sample = 0 as f32;
                 }
@@ -1081,12 +1087,13 @@ impl Decoder {
                 && !(redundancy != 0 && celt_to_silk != 0 && self.prev_redundancy)
             {
                 celt_dec.start = 0;
-                celt_dec.decode(
+                // Upstream ignores the result of the silent frame.
+                let _ = celt_dec.decode(
                     Some(&silence[..2]),
                     &mut pcm[..(f2_5 * channels) as usize],
                     f2_5,
                     None,
-                    celt_accum,
+                    celt_output_mode,
                     #[cfg(feature = "deep-plc")]
                     None,
                     #[cfg(feature = "qext")]
@@ -1103,12 +1110,13 @@ impl Decoder {
         {
             celt_dec.reset();
             celt_dec.start = 0;
-            celt_dec.decode(
+            // Upstream ignores the result of the redundant frame.
+            let _ = celt_dec.decode(
                 data.map(|data| &data[len as usize..len as usize + redundancy_bytes as usize]),
                 redundant_audio,
                 f5,
                 None,
-                0,
+                OutputMode::Overwrite,
                 #[cfg(feature = "deep-plc")]
                 None,
                 #[cfg(feature = "qext")]
@@ -1206,11 +1214,7 @@ impl Decoder {
         }
         self.prev_mode = mode;
         self.prev_redundancy = redundancy != 0 && celt_to_silk == 0;
-        if celt_ret < 0 {
-            Err(Error::from_code(celt_ret))
-        } else {
-            Ok(audiosize)
-        }
+        celt_ret.map(|_| audiosize)
     }
 
     /// Core decode path shared by the typed decode entry points.

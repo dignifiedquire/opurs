@@ -22,6 +22,8 @@ const QEXT_MAX_OVERLAP2: usize = 120;
 #[cfg(feature = "qext")]
 const QEXT_MAX_N2: usize = 960;
 
+/// Gains of the taps for each [`Tapset`].
+///
 /// Upstream C: celt/celt.c:gains
 const GAINS: [[f32; 3]; 3] = [
     [0.306_640_63_f32, 0.217_041_02_f32, 0.129_638_67_f32],
@@ -29,14 +31,36 @@ const GAINS: [[f32; 3]; 3] = [
     [0.799_804_7_f32, 0.100_097_656_f32, 0.0f32],
 ];
 
+/// Tap shape of a comb filter.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Tapset {
+    /// Five taps.
+    Wide,
+    /// Three taps with about half of the gain in the center tap.
+    Medium,
+    /// Three taps with most of the gain in the center tap.
+    Narrow,
+}
+
+impl Tapset {
+    /// Returns the tap shape for a symbol of [`TAPSET_ICDF`].
+    #[must_use]
+    pub(crate) fn from_symbol(symbol: i32) -> Self {
+        match symbol {
+            0 => Self::Wide,
+            1 => Self::Medium,
+            _ => Self::Narrow,
+        }
+    }
+}
+
 /// Period, gain and tap shape of a comb filter.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct CombTaps {
     /// Distance between a sample and the center tap, in samples or in pairs of samples at 96 kHz.
     pub period: usize,
     pub gain: f32,
-    /// Row of the table of tap gains, from 0 to 2.
-    pub tapset: usize,
+    pub tapset: Tapset,
 }
 
 impl CombTaps {
@@ -52,7 +76,7 @@ impl CombTaps {
 
     /// Returns the gains of the center tap and of the pairs one and two samples away from it.
     fn gains(self) -> [f32; 3] {
-        GAINS[self.tapset].map(|tap| self.gain * tap)
+        GAINS[self.tapset as usize].map(|tap| self.gain * tap)
     }
 }
 
