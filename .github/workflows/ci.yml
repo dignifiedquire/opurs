@@ -707,6 +707,10 @@ jobs:
       - name: Run test vectors (full matrix on major platforms)
         if: matrix.major_platform
         run: cargo run --release -p opurs-tools --target ${{ matrix.target }} --bin run_vectors2 -- --suite classic --matrix full opus_newvectors
+      # The other rates take minutes, and the parity runs compare them with C exactly.
+      - name: Compare the 48 kHz output with the reference of the test vectors
+        if: matrix.name == 'linux-x86_64'
+        run: cargo run --release -p opurs-tools --target ${{ matrix.target }} --bin run_vectors2 -- --suite classic --mode compliance --kind-name 48k opus_newvectors
       - name: Run multistream strict full-matrix vectors (major platforms)
         if: matrix.major_platform
         run: cargo run --release -p opurs-tools --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors --suite multistream --mode parity --matrix full --strict-bitexact
@@ -721,7 +725,7 @@ jobs:
           compgen -G "opus_newvectors/vector*_opus.bit" > /dev/null
       - name: Run dred-opus full-matrix vectors (major platforms)
         if: matrix.major_platform
-        run: cargo run --release -p opurs-tools --features dnn --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors --suite dred-opus --mode compliance --matrix full
+        run: cargo run --release -p opurs-tools --features dnn --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors --suite dred-opus --mode parity --matrix full
       - name: Run test vectors (quick matrix on non-major platforms)
         if: ${{ !matrix.major_platform }}
         run: cargo run --release -p opurs-tools --target ${{ matrix.target }} --bin run_vectors2 -- opus_newvectors

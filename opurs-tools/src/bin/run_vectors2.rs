@@ -106,7 +106,7 @@ struct Cli {
     #[arg(long)]
     strict_bitexact: bool,
 
-    /// Restrict suites. Repeat `--suite` or pass none for auto-discovery.
+    /// Restrict suites. Repeat `--suite` or pass none for every suite with vectors.
     #[arg(long = "suite", value_enum)]
     suites: Vec<SuiteArg>,
 
@@ -175,6 +175,9 @@ struct SuiteDefinition {
     build_standard_kinds: fn(&Cli, bool, &[TestKind]) -> Vec<TestKind>,
     include_dnn_kinds: bool,
 }
+
+/// The number of test vectors in RFC 8251.
+const CLASSIC_VECTORS: usize = 12;
 
 const SUITE_DEFINITIONS: [SuiteDefinition; 6] = [
     SuiteDefinition {
@@ -361,6 +364,8 @@ enum Error {
     },
     #[error("projection vector manifest {path} has no usable rows")]
     EmptyManifest { path: PathBuf },
+    #[error("no vectors for the suite {0}, check the files and the features of this build")]
+    NoVectors(&'static str),
     #[error("building the thread pool: {0}")]
     ThreadPool(#[from] rayon::ThreadPoolBuildError),
     #[error(transparent)]
@@ -562,45 +567,26 @@ fn write_file(path: PathBuf, data: &[u8]) -> Result<(), Error> {
     fs::write(&path, data).map_err(|source| Error::Write { path, source })
 }
 
+/// Loads the test vectors of RFC 8251.
+///
+/// # Errors
+///
+/// If one of the files is missing.
 fn load_classic_vectors(vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
-    let mut stems = BTreeSet::new();
-
-    for file_name in file_names(vector_dir)? {
-        if !file_name.starts_with("testvector") || !file_name.ends_with(".bit") {
-            continue;
-        }
-
-        let stem = file_name.trim_end_matches(".bit");
-        let suffix = stem.trim_start_matches("testvector");
-        if !is_ascii_digits(suffix) {
-            continue;
-        }
-
-        stems.insert(stem.to_string());
-    }
-
-    let mut vectors = Vec::new();
-    for stem in stems {
-        let encoded_path = vector_dir.join(format!("{stem}.bit"));
-        let decoded_stereo_path = vector_dir.join(format!("{stem}.dec"));
-        let decoded_mono_path = vector_dir.join(format!("{stem}m.dec"));
-
-        if !encoded_path.exists() || !decoded_stereo_path.exists() || !decoded_mono_path.exists() {
-            continue;
-        }
-
-        vectors.push(TestVector {
-            suite: VectorSuite::Classic,
-            name: stem,
-            encoded: read_file(&encoded_path)?,
-            decoded_stereo: Some(read_file(&decoded_stereo_path)?),
-            decoded_mono: Some(read_file(&decoded_mono_path)?),
-            multistream_case: None,
-            projection_case: None,
-        });
-    }
-
-    Ok(vectors)
+    (1..=CLASSIC_VECTORS)
+        .map(|number| {
+            let stem = format!("testvector{number:02}");
+            Ok(TestVector {
+                suite: VectorSuite::Classic,
+                encoded: read_file(&vector_dir.join(format!("{stem}.bit")))?,
+                decoded_stereo: Some(read_file(&vector_dir.join(format!("{stem}.dec")))?),
+                decoded_mono: Some(read_file(&vector_dir.join(format!("{stem}m.dec")))?),
+                name: stem,
+                multistream_case: None,
+                projection_case: None,
+            })
+        })
+        .collect()
 }
 
 fn load_qext_vectors(vector_dir: &Path, fuzz: bool) -> Result<Vec<TestVector>, Error> {
@@ -694,19 +680,13 @@ fn load_dred_opus_vectors(vector_dir: &Path) -> Result<Vec<TestVector>, Error> {
         if !encoded_path.exists() {
             continue;
         }
-        let decoded_path = vector_dir.join(format!("{}_orig.sw", stem.trim_end_matches("_opus")));
-        let decoded_mono = if decoded_path.exists() {
-            Some(read_file(&decoded_path)?)
-        } else {
-            None
-        };
 
         vectors.push(TestVector {
             suite: VectorSuite::DredOpus,
             name: stem,
             encoded: read_file(&encoded_path)?,
             decoded_stereo: None,
-            decoded_mono,
+            decoded_mono: None,
             multistream_case: None,
             projection_case: None,
         });
@@ -1425,29 +1405,36 @@ fn load_projection_vectors(vector_dir: &Path) -> Result<Vec<TestVector>, Error> 
     Ok(vectors)
 }
 
+/// Loads the vectors of the `requested` suites, or of every suite with vectors.
+///
+/// # Errors
+///
+/// If a file of the classic suite is missing, or a suite asked for has no vectors.
 fn load_vectors_by_suite(
     vector_dir: &Path,
+    requested: &[SuiteArg],
 ) -> Result<BTreeMap<VectorSuite, Vec<TestVector>>, Error> {
+    let all = requested.is_empty() || requested.contains(&SuiteArg::All);
     let mut suites = BTreeMap::new();
 
     for definition in SUITE_DEFINITIONS {
-        if !suite_supported(definition.suite) {
+        let is_requested = requested.contains(&definition.arg);
+        if !all && !is_requested {
             continue;
         }
-        let vectors = (definition.discover)(vector_dir)?;
+        let vectors = if suite_supported(definition.suite) {
+            (definition.discover)(vector_dir)?
+        } else {
+            Vec::new()
+        };
         if !vectors.is_empty() {
             suites.insert(definition.suite, vectors);
+        } else if is_requested {
+            return Err(Error::NoVectors(definition.suite.as_str()));
         }
     }
 
     Ok(suites)
-}
-
-fn suite_from_arg(suite_arg: SuiteArg) -> Option<VectorSuite> {
-    SUITE_DEFINITIONS
-        .iter()
-        .find(|definition| definition.arg == suite_arg)
-        .map(|definition| definition.suite)
 }
 
 fn suite_definition_for_suite(suite: VectorSuite) -> Option<SuiteDefinition> {
@@ -1455,33 +1442,6 @@ fn suite_definition_for_suite(suite: VectorSuite) -> Option<SuiteDefinition> {
         .iter()
         .copied()
         .find(|definition| definition.suite == suite)
-}
-
-fn resolve_selected_suites(
-    requested: &[SuiteArg],
-    discovered: &BTreeMap<VectorSuite, Vec<TestVector>>,
-) -> Vec<VectorSuite> {
-    let discovered_all = discovered.keys().copied().collect::<Vec<_>>();
-
-    if requested.is_empty() || requested.contains(&SuiteArg::All) {
-        return discovered_all;
-    }
-
-    let mut output = Vec::new();
-    for &suite in requested {
-        let suite = if suite == SuiteArg::All {
-            None
-        } else {
-            suite_from_arg(suite)
-        };
-        if let Some(suite) = suite {
-            output.push(suite);
-        }
-    }
-
-    output.sort();
-    output.dedup();
-    output
 }
 
 fn build_classic_standard_kinds(
@@ -1662,8 +1622,8 @@ fn build_standard_kinds_dred_opus(
     run_standard: bool,
     _unused: &[TestKind],
 ) -> Vec<TestKind> {
-    if run_standard && matches!(args.mode, RunMode::Compliance | RunMode::Both) {
-        vec![TestKind::ComplianceDecode {
+    if run_standard && matches!(args.mode, RunMode::Parity | RunMode::Both) {
+        vec![TestKind::ParityDecode {
             sample_rate: SampleRate::R16000,
             channels: Channels::Mono,
             ignore_extensions: args.ignore_extensions,
@@ -1854,24 +1814,6 @@ fn first_mux_packet_diff(upstream: &[u8], rust: &[u8]) -> Option<String> {
     None
 }
 
-fn dred_compare_reference(reference_mono_16k: &[u8]) -> Vec<u8> {
-    assert!(
-        reference_mono_16k.len().is_multiple_of(2),
-        "DRED reference PCM must be 16-bit mono"
-    );
-    // `opus_compare` expects the reference at 48 kHz stereo and the tested signal
-    // at the requested output rate/channels. DRED refs are 16 kHz mono, so we
-    // synthesize a reference stream by 3x sample replication and mono->stereo copy.
-    let mut out = Vec::with_capacity(reference_mono_16k.len() * 6);
-    for sample in reference_mono_16k.chunks_exact(2) {
-        for _ in 0..3 {
-            out.extend_from_slice(sample);
-            out.extend_from_slice(sample);
-        }
-    }
-    out
-}
-
 fn run_test(
     test_vector: &TestVector,
     test_kind: TestKind,
@@ -1973,108 +1915,6 @@ fn run_test(
                 decode_args,
                 &no_dnn,
             )?;
-
-            if test_vector.suite == VectorSuite::DredOpus {
-                if !matches!(channels, Channels::Mono) || usize::from(sample_rate) != 16_000 {
-                    return Ok(TestResult::skip(
-                        "dred-opus compliance expects mono 16k decode configuration",
-                    ));
-                }
-                if !rust_decoded.len().is_multiple_of(2) || !true_ref.len().is_multiple_of(2) {
-                    return Ok(TestResult::fail(
-                        "invalid PCM byte alignment for dred-opus comparison",
-                    ));
-                }
-
-                let upstream_decoded = opus_demo_decode(
-                    OpusBackend::Upstream,
-                    &test_vector.encoded,
-                    decode_args,
-                    &no_dnn,
-                )?;
-                if !upstream_decoded.len().is_multiple_of(2) {
-                    return Ok(TestResult::fail(
-                        "invalid upstream PCM byte alignment for dred-opus comparison",
-                    ));
-                }
-
-                let ref_samples = true_ref.len() / 2;
-                let rust_samples = rust_decoded.len() / 2;
-                let upstream_samples = upstream_decoded.len() / 2;
-                let max_extra_samples = 320usize;
-
-                if rust_samples < ref_samples || upstream_samples < ref_samples {
-                    return Ok(TestResult::fail(format!(
-                        "decoded audio too short for dred-opus reference: rust/upstream/ref={}/{}/{} samples",
-                        rust_samples, upstream_samples, ref_samples
-                    )));
-                }
-                if rust_samples > ref_samples + max_extra_samples
-                    || upstream_samples > ref_samples + max_extra_samples
-                {
-                    return Ok(TestResult::fail(format!(
-                        "decoded audio too long for dred-opus reference: rust/upstream/ref={}/{}/{} samples",
-                        rust_samples, upstream_samples, ref_samples
-                    )));
-                }
-
-                let compare_ref = dred_compare_reference(true_ref);
-                let rust_trimmed = &rust_decoded[..ref_samples * 2];
-                let upstream_trimmed = &upstream_decoded[..ref_samples * 2];
-                let params = CompareParams {
-                    sample_rate,
-                    channels,
-                };
-                let cmp_rust = match opus_compare(params, &compare_ref, rust_trimmed) {
-                    Ok(cmp) => cmp,
-                    Err(err) => {
-                        return Ok(TestResult::fail(format!("comparing rust output: {err}")));
-                    }
-                };
-                let cmp_upstream = match opus_compare(params, &compare_ref, upstream_trimmed) {
-                    Ok(cmp) => cmp,
-                    Err(err) => {
-                        return Ok(TestResult::fail(format!(
-                            "comparing upstream output: {err}"
-                        )));
-                    }
-                };
-
-                if let Some(dump_directory) = dump_directory {
-                    let name_base = format!(
-                        "{}_cmp_{}_{}_{}",
-                        test_vector.suite.as_str(),
-                        test_vector.name,
-                        usize::from(sample_rate),
-                        "mono"
-                    );
-                    write_file(
-                        dump_directory.join(format!("{}_rust.dec", name_base)),
-                        &rust_decoded,
-                    )?;
-                    write_file(
-                        dump_directory.join(format!("{}_upstream.dec", name_base)),
-                        &upstream_decoded,
-                    )?;
-                }
-
-                let max_quality_drop = 64.0;
-                let pass = cmp_rust.quality + max_quality_drop >= cmp_upstream.quality;
-                let detail = format!(
-                    "quality rust/upstream={:.2}%/{:.2}% (delta={:.2}, max_drop={:.2}) rust/upstream/ref_samples={}/{}/{}",
-                    cmp_rust.quality,
-                    cmp_upstream.quality,
-                    cmp_rust.quality - cmp_upstream.quality,
-                    max_quality_drop,
-                    rust_samples,
-                    upstream_samples,
-                    ref_samples
-                );
-                if pass {
-                    return Ok(TestResult::pass(detail));
-                }
-                return Ok(TestResult::fail(detail));
-            }
 
             if let Some(dump_directory) = dump_directory {
                 let name_base = format!(
@@ -2395,12 +2235,10 @@ fn run_test(
                         "decoded size mismatch on upstream multistream bitstream",
                     ));
                 };
-                if max_diff > 512 {
-                    return Ok(TestResult::fail(format!(
-                        "decoded mismatch on upstream multistream bitstream: max_diff={} mean_diff={:.2}",
-                        max_diff, mean_diff
-                    )));
-                }
+                return Ok(TestResult::fail(format!(
+                    "decoded mismatch on upstream multistream bitstream: max_diff={} mean_diff={:.2}",
+                    max_diff, mean_diff
+                )));
             }
 
             let upstream_decoded_from_rust = opus_demo_decode_multistream(
@@ -2418,12 +2256,10 @@ fn run_test(
                         "decoded size mismatch on rust multistream bitstream",
                     ));
                 };
-                if max_diff > 512 {
-                    return Ok(TestResult::fail(format!(
-                        "decoded mismatch on rust multistream bitstream: max_diff={} mean_diff={:.2}",
-                        max_diff, mean_diff
-                    )));
-                }
+                return Ok(TestResult::fail(format!(
+                    "decoded mismatch on rust multistream bitstream: max_diff={} mean_diff={:.2}",
+                    max_diff, mean_diff
+                )));
             }
 
             if let Some(dump_directory) = dump_directory {
@@ -2446,12 +2282,6 @@ fn run_test(
                 )?;
             }
 
-            let (max_diff_up, mean_diff_up) =
-                pcm_i16_diff_stats(&upstream_decoded, &rust_decoded).unwrap_or((0, 0.0));
-            let (max_diff_rust, mean_diff_rust) =
-                pcm_i16_diff_stats(&upstream_decoded_from_rust, &rust_decoded_from_rust)
-                    .unwrap_or((0, 0.0));
-
             let mismatch_detail = if bitstream_exact {
                 "bit_mismatch_bytes=0".to_string()
             } else {
@@ -2465,15 +2295,11 @@ fn run_test(
             };
 
             let detail = format!(
-                "decoder parity on both bitstreams; bitexact={} {} bytes(upstream/rust)={}/{} diff_up(max/mean)={}/{:.2} diff_rust(max/mean)={}/{:.2}",
+                "decoder parity on both bitstreams; bitexact={} {} bytes(upstream/rust)={}/{}",
                 bitstream_exact,
                 mismatch_detail,
                 upstream_encoded.len(),
-                rust_encoded.len(),
-                max_diff_up,
-                mean_diff_up,
-                max_diff_rust,
-                mean_diff_rust
+                rust_encoded.len()
             );
 
             if strict_bitexact && !bitstream_exact {
@@ -2704,12 +2530,6 @@ fn run_test(
                 let mut bitstream_mismatch_packets = 0usize;
                 let mut first_mismatch_packet: Option<usize> = None;
                 let mut first_mismatch_byte: Option<usize> = None;
-                let mut max_diff_upstream = 0i32;
-                let mut max_diff_rust = 0i32;
-                let mut sum_diff_upstream = 0f64;
-                let mut sum_diff_rust = 0f64;
-                let mut diff_samples_upstream = 0usize;
-                let mut diff_samples_rust = 0usize;
                 let mut upstream_total_bytes = 0usize;
                 let mut rust_total_bytes = 0usize;
 
@@ -2808,14 +2628,11 @@ fn run_test(
                     ) else {
                         return Ok(TestResult::fail("invalid upstream decode diff dimensions"));
                     };
-                    if packet_max > 1 {
+                    if packet_max > 0 {
                         return Ok(TestResult::fail(format!(
-                            "upstream decode diff too large at packet {packet_idx}: max={packet_max} mean={packet_mean:.3}"
+                            "upstream decode differs at packet {packet_idx}: max={packet_max} mean={packet_mean:.3}"
                         )));
                     }
-                    max_diff_upstream = max_diff_upstream.max(packet_max);
-                    sum_diff_upstream += packet_mean * decoded_samples as f64;
-                    diff_samples_upstream += decoded_samples;
 
                     let mut c_out_rust = vec![0i16; samples_per_packet];
                     // SAFETY: `c_dec_rust` is a live C projection decoder, `rust_packet` holds
@@ -2850,14 +2667,11 @@ fn run_test(
                     ) else {
                         return Ok(TestResult::fail("invalid rust decode diff dimensions"));
                     };
-                    if packet_max > 1 {
+                    if packet_max > 0 {
                         return Ok(TestResult::fail(format!(
-                            "rust decode diff too large at packet {packet_idx}: max={packet_max} mean={packet_mean:.3}"
+                            "rust decode differs at packet {packet_idx}: max={packet_max} mean={packet_mean:.3}"
                         )));
                     }
-                    max_diff_rust = max_diff_rust.max(packet_max);
-                    sum_diff_rust += packet_mean * decoded_samples as f64;
-                    diff_samples_rust += decoded_samples;
 
                     if dump_directory.is_some() {
                         upstream_dump
@@ -2895,17 +2709,6 @@ fn run_test(
                     )?;
                 }
 
-                let mean_diff_upstream = if diff_samples_upstream == 0 {
-                    0.0
-                } else {
-                    sum_diff_upstream / diff_samples_upstream as f64
-                };
-                let mean_diff_rust = if diff_samples_rust == 0 {
-                    0.0
-                } else {
-                    sum_diff_rust / diff_samples_rust as f64
-                };
-
                 let mismatch_detail = if bitstream_exact {
                     "bit_mismatch_packets=0".to_string()
                 } else {
@@ -2919,16 +2722,12 @@ fn run_test(
                 };
 
                 let detail = format!(
-                    "projection parity packets={} bitexact={} {} bytes(upstream/rust)={}/{} diff_up(max/mean)={}/{:.3} diff_rust(max/mean)={}/{:.3}",
+                    "projection parity packets={} bitexact={} {} bytes(upstream/rust)={}/{}",
                     projection_case.packet_count,
                     bitstream_exact,
                     mismatch_detail,
                     upstream_total_bytes,
-                    rust_total_bytes,
-                    max_diff_upstream,
-                    mean_diff_upstream,
-                    max_diff_rust,
-                    mean_diff_rust
+                    rust_total_bytes
                 );
 
                 if strict_bitexact && !bitstream_exact {
@@ -3074,7 +2873,7 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
     let (rust_level, c_level) = parity::selected_arch_levels();
     println!("Arch levels: opurs {rust_level}, C {c_level}");
 
-    let mut vectors_by_suite = load_vectors_by_suite(&args.vector_path)?;
+    let mut vectors_by_suite = load_vectors_by_suite(&args.vector_path, &args.suites)?;
 
     if let Some(limit) = args.vector_limit {
         for vectors in vectors_by_suite.values_mut() {
@@ -3084,12 +2883,6 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
 
     if vectors_by_suite.is_empty() {
         eprintln!("No vectors found in {}", args.vector_path.display());
-        return Ok(ExitCode::FAILURE);
-    }
-
-    let selected_suites = resolve_selected_suites(&args.suites, &vectors_by_suite);
-    if selected_suites.is_empty() {
-        eprintln!("No suites selected");
         return Ok(ExitCode::FAILURE);
     }
 
@@ -3119,11 +2912,7 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
 
     let mut tests = Vec::<(&TestVector, TestKind)>::new();
 
-    for &suite in &selected_suites {
-        let Some(vectors) = vectors_by_suite.get(&suite) else {
-            eprintln!("Requested suite '{}' was not discovered", suite.as_str());
-            continue;
-        };
+    for (&suite, vectors) in &vectors_by_suite {
         let Some(suite_definition) = suite_definition_for_suite(suite) else {
             eprintln!("No suite definition for '{}'", suite.as_str());
             continue;
@@ -3167,10 +2956,8 @@ fn run(args: &Cli) -> Result<ExitCode, Error> {
         Some(workers) => println!("Running {} tests in parallel (jobs={workers})", tests.len()),
         None => println!("Running {} tests in parallel", tests.len()),
     }
-    for &suite in &selected_suites {
-        if let Some(vectors) = vectors_by_suite.get(&suite) {
-            println!("  suite={} vectors={}", suite.as_str(), vectors.len());
-        }
+    for (suite, vectors) in &vectors_by_suite {
+        println!("  suite={} vectors={}", suite.as_str(), vectors.len());
     }
 
     let start_time = Instant::now();
