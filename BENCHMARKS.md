@@ -320,7 +320,7 @@ cycles=target/bench-chromium/release/codec_cycles
 perf stat -e cycles:u $cycles opurs encode music64k 10
 perf stat -e cycles:u $cycles opurs encode music64k 10 --passes 0
 perf stat -e cycles:u $cycles libopus encode music64k 10
-perf stat -e cycles:u $cycles libopus --library /usr/lib/libopus.so.0 encode music64k 10
+perf stat -e cycles:u $cycles libopus --library libopus.so.0 encode music64k 10
 
 # Voice and music against each shipped build, timed with Criterion
 for build in chromium firefox debian fedora arch homebrew cmake fixed; do
@@ -357,7 +357,8 @@ cargo bench --features "dnn,builtin-weights" --bench dnn_codec
 
 On Linux the default `cc` is gcc. On macOS it is Apple clang. The script sets
 `CC=clang` for Chromium and Firefox. On macOS, `/usr/bin/time -l` takes the place of
-`perf stat`. Firefox's library there needs its directory in `DYLD_LIBRARY_PATH`.
+`perf stat`. Firefox's library there needs its directory in `DYLD_LIBRARY_PATH`. `time`
+does not pass this variable on, so put `env DYLD_LIBRARY_PATH=<directory>` after it.
 
 ## Notes
 
