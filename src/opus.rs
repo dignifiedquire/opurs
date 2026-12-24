@@ -2,6 +2,8 @@
 //!
 //! Upstream C: `src/`
 
+#![forbid(unsafe_code)]
+
 pub(crate) mod activity;
 pub(crate) mod analysis;
 pub(crate) mod decoder;
