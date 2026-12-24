@@ -3,6 +3,7 @@
 //! Upstream C: `src/`
 
 #![forbid(unsafe_code)]
+#![warn(clippy::cast_sign_loss)]
 
 pub(crate) mod activity;
 pub(crate) mod analysis;

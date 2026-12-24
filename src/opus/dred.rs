@@ -58,6 +58,10 @@ fn estimate_dred_bitrate(
             target_chunks = i + 1;
         }
     }
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "`bits` is a sum of positive values, below 1500"
+    )]
     let bits = (0.5 + bits).floor() as u32;
     (bits, target_chunks)
 }
@@ -93,6 +97,10 @@ impl Encoder {
             .clamp(4, 15);
         let dq = if bitrate > 36000 { 3 } else { 5 };
         let qmax = 15;
+        #[expect(
+            clippy::cast_sign_loss,
+            reason = "the product is at least 0 and at most `bitrate`"
+        )]
         let target_dred_bitrate = (dred_frac * bitrate as f32) as u32;
         let (max_dred_bits, target_chunks) = if self.dred_duration > 0 {
             let target_bits = bitrate_to_bits(target_dred_bitrate, self.fs, frame_size);
