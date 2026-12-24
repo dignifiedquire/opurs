@@ -4,30 +4,30 @@ This document compares opurs with the builds of libopus that people ship. The sp
 measured in December 2026 at commit `f2786b8d`, and the memory and binary size at commit
 `b6dda65e`.
 
-All ratios are for opurs in Cargo's default release profile. An application that depends
-on opurs gets this profile unless it sets its own.
+All ratios except the one for i686 are for opurs in Cargo's default release profile. An
+application that depends on opurs gets this profile unless it sets its own.
 
 ## Summary
 
 A ratio is the number of CPU cycles that opurs takes, divided by the number that C
 takes. Below 1, opurs is faster. The table shows the lowest and the highest ratio of
-all cases.
+all cases, over both machines for x86_64.
 
-| C build | Xeon | EPYC | M4 |
-|---|---|---|---|
-| Chromium | 0.64 to 0.92 | @@ | @@ |
-| Firefox | 0.50 to 0.86 | @@ | @@ |
-| Debian, all cases except voice decoding | 0.55 to 0.77 | @@ | - |
-| Debian, voice decoding | 0.37 and 0.51 | @@ | - |
-| Arch, all cases except voice decoding | 0.56 to 0.75 | @@ | - |
-| Arch, voice decoding | 0.36 and 0.50 | @@ | - |
-| Homebrew | 0.59 to 0.81 | @@ | @@ |
-| CMake | 0.55 to 0.79 | @@ | @@ |
-| Android | - | - | @@ |
+| C build | x86_64 | M4 |
+|---|---|---|
+| Chromium | 0.64 to 0.92 | @@ |
+| Firefox | 0.48 to 0.86 | @@ |
+| Debian, all cases except voice decoding | 0.55 to 0.77 | - |
+| Debian, voice decoding | 0.36 to 0.51 | - |
+| Arch, all cases except voice decoding | 0.56 to 0.77 | - |
+| Arch, voice decoding | 0.36 to 0.50 | - |
+| Homebrew | 0.59 to 0.81 | @@ |
+| CMake | 0.55 to 0.79 | @@ |
+| Android | - | @@ |
 
-- On the Xeon, opurs is faster than every C build in every case. @@EPYC and M4@@
-- The closest case on the Xeon is the decoding of 5.1 against Chromium. With the DNN
-  features, NoLACE is closer, at 0.93.
+- On both x86_64 machines, opurs is faster than every C build in every case. @@M4@@
+- The closest case on both is the decoding of 5.1 against Chromium, at 0.92 and 0.91. With
+  the DNN features, NoLACE is closer, at 0.93 and 0.92.
 - Voice decoding against Debian and Arch is so far ahead because their libraries compute
   the features for the speech enhancement even while the enhancement is off. opurs skips
   them. The builds without speech enhancement show the codec itself. These are Chromium,
@@ -69,24 +69,29 @@ The EPYC runs the same programs as the Xeon.
 
 | Case | Complexity | Chromium | Firefox | Debian | Arch | Homebrew | CMake |
 |---|---|---|---|---|---|---|---|
-| Encode voice, 12 kbps | 5 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode voice, 12 kbps | 10 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode voice, 32 kbps | 5 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode voice, 32 kbps | 10 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode music, 64 kbps | 5 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode music, 64 kbps | 10 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode music, 128 kbps | 5 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode music, 128 kbps | 10 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Decode voice, 12 kbps | - | @@ | @@ | @@ | @@ | @@ | @@ |
-| Decode voice, 32 kbps | - | @@ | @@ | @@ | @@ | @@ | @@ |
-| Decode music, 64 kbps | - | @@ | @@ | @@ | @@ | @@ | @@ |
-| Decode music, 128 kbps | - | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode 5.1, 256 kbps | 5 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode 5.1, 256 kbps | 10 | @@ | @@ | @@ | @@ | @@ | @@ |
-| Decode 5.1, 256 kbps | - | @@ | @@ | @@ | @@ | @@ | @@ |
-| Encode projection, 192 kbps | 5 | @@ | no API | @@ | @@ | @@ | @@ |
-| Encode projection, 192 kbps | 10 | @@ | no API | @@ | @@ | @@ | @@ |
-| Decode projection, 192 kbps | - | @@ | no API | @@ | @@ | @@ | @@ |
+| Encode voice, 12 kbps | 5 | 0.77 | 0.69 | 0.70 | 0.69 | 0.68 | 0.73 |
+| Encode voice, 12 kbps | 10 | 0.67 | 0.48 | 0.61 | 0.59 | 0.59 | 0.63 |
+| Encode voice, 32 kbps | 5 | 0.78 | 0.70 | 0.71 | 0.70 | 0.69 | 0.74 |
+| Encode voice, 32 kbps | 10 | 0.69 | 0.51 | 0.63 | 0.61 | 0.61 | 0.64 |
+| Encode music, 64 kbps | 5 | 0.72 | 0.62 | 0.59 | 0.60 | 0.65 | 0.61 |
+| Encode music, 64 kbps | 10 | 0.77 | 0.68 | 0.66 | 0.66 | 0.69 | 0.68 |
+| Encode music, 128 kbps | 5 | 0.74 | 0.66 | 0.63 | 0.64 | 0.69 | 0.65 |
+| Encode music, 128 kbps | 10 | 0.79 | 0.72 | 0.69 | 0.70 | 0.72 | 0.72 |
+| Decode voice, 12 kbps | - | 0.67 | 0.69 | 0.36 | 0.36 | 0.65 | 0.68 |
+| Decode voice, 32 kbps | - | 0.77 | 0.75 | 0.49 | 0.49 | 0.72 | 0.76 |
+| Decode music, 64 kbps | - | 0.83 | 0.74 | 0.66 | 0.66 | 0.68 | 0.70 |
+| Decode music, 128 kbps | - | 0.86 | 0.78 | 0.72 | 0.72 | 0.72 | 0.74 |
+| Encode 5.1, 256 kbps | 5 | 0.79 | 0.68 | 0.66 | 0.67 | 0.73 | 0.69 |
+| Encode 5.1, 256 kbps | 10 | 0.81 | 0.72 | 0.70 | 0.70 | 0.74 | 0.73 |
+| Decode 5.1, 256 kbps | - | 0.91 | 0.83 | 0.74 | 0.75 | 0.76 | 0.78 |
+| Encode projection, 192 kbps | 5 | 0.74 | no API | 0.64 | 0.64 | 0.69 | 0.65 |
+| Encode projection, 192 kbps | 10 | 0.80 | no API | 0.69 | 0.70 | 0.72 | 0.72 |
+| Decode projection, 192 kbps | - | 0.86 | no API | 0.77 | 0.77 | 0.78 | 0.76 |
+
+On i686, opurs takes 0.69 to 0.95 of the cycles of C, measured on the EPYC with Chromium's
+flags. Here opurs is built with this repository's profile, which has thin LTO and one
+codegen unit. The highest value is for encoding voice at 12 kbps and complexity 2,
+which the tables leave out.
 
 ### aarch64: Apple M4 Max, rustc 1.100.0, clang 23.1.7, Apple clang 21
 
@@ -123,16 +128,16 @@ the same features on. All cases use voice at 12 kbps, except DRED. DRED encodes 
 
 | Case | Complexity | Xeon, Debian | Xeon, Arch | EPYC, Debian | EPYC, Arch |
 |---|---|---|---|---|---|
-| Speech enhancement off | 0 | 0.37 | 0.36 | @@ | @@ |
-| LACE | 6 | 0.84 | 0.82 | @@ | @@ |
-| NoLACE | 7 | 0.93 | 0.93 | @@ | @@ |
-| Bandwidth extension | 4 | 0.78 | not built in | @@ | not built in |
-| Deep PLC, every fifth packet lost | 5 | 0.82 | 0.81 | @@ | @@ |
-| DRED encoding | 10 | not built in | 0.71 | not built in | @@ |
+| Speech enhancement off | 0 | 0.37 | 0.36 | 0.36 | 0.36 |
+| LACE | 6 | 0.84 | 0.82 | 0.83 | 0.82 |
+| NoLACE | 7 | 0.93 | 0.93 | 0.92 | 0.92 |
+| Bandwidth extension | 4 | 0.78 | not built in | 0.81 | not built in |
+| Deep PLC, every fifth packet lost | 5 | 0.82 | 0.81 | 0.82 | 0.81 |
+| DRED encoding | 10 | not built in | 0.71 | not built in | 0.67 |
 
-- On the Xeon, LACE makes the decoding of voice in opurs 3.9 times as expensive as with
-  the enhancement off, and NoLACE 9.8 times. In Debian's library it is 1.7 and 3.8
-  times, because that library computes the features in every case.
+- LACE makes the decoding of voice in opurs 3.9 to 4.1 times as expensive as with the
+  enhancement off, and NoLACE 9.8 to 10.3 times. In Debian's library it is 1.7 to 1.8 and
+  3.8 to 4.0 times, because that library computes the features in every case.
 - Debian's library has no DRED encoder, and Arch's no bandwidth extension.
 - There is no column with Chromium's flags, because Chromium and Firefox do not ship
   this code.
@@ -155,8 +160,8 @@ files they come from. The libraries of Debian, Arch and Homebrew are libopus 1.6
 Firefox's does not report its version.
 
 - **Output:** opurs reproduces float libopus without `FLOAT_APPROX` and without fused
-  multiply-adds. On the Xeon, the builds of Chromium, Firefox, Arch and CMake give the
-  output of opurs in every case of the speed table. `FLOAT_APPROX` replaces `celt_log2`
+  multiply-adds. On x86_64, the builds of Chromium, Firefox, Arch and CMake give the
+  output of opurs in every case of the speed tables. `FLOAT_APPROX` replaces `celt_log2`
   and `celt_exp2` with polynomial approximations. With it, Debian and Homebrew differ
   when they decode music, 5.1 and projection, and when they encode projection at
   complexity 10. On aarch64, clang fuses multiply-adds unless `-ffp-contract=off` is
@@ -186,9 +191,9 @@ Firefox's does not report its version.
   the preparation are subtracted in every case. macOS cannot pin a program to a core. The
   tables therefore use the cycles per instruction on the performance cores, times all
   instructions.
-- On x86_64, every build runs four times per case, on one pinned core. Music at 64 kbps
-  and complexity 10 has eight runs. On the M4, every case has eight runs. The builds take
-  turns, and a ratio divides the median of opurs by the median of C.
+- On x86_64, every build runs four times per case, on one pinned core. On the Xeon, music
+  at 64 kbps and complexity 10 has eight runs. On the M4, every case has eight runs. The
+  builds take turns, and a ratio divides the median of opurs by the median of C.
 - On x86_64, the runs take four positions of the codec state on the heap in turn, 16
   bytes apart, for opurs and C alike, and the tables report the median.
 - A program can run slower for as long as its file stays in memory, depending on the
