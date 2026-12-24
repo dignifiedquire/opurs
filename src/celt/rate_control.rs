@@ -142,7 +142,7 @@ pub(crate) fn alloc_trim_analysis(
     };
     trim -= surround_trim;
     trim -= 2_f32 * tf_estimate;
-    if analysis.valid != 0 {
+    if analysis.valid {
         trim -= if -2.0f32
             > (if 2.0f32 < 2.0f32 * (analysis.tonality_slope + 0.05f32) {
                 2.0f32
@@ -568,7 +568,7 @@ pub(crate) fn dynalloc_analysis(
                 follower[(end - 2) as usize] += 1.0;
             }
         }
-        if analysis.valid != 0 {
+        if analysis.valid {
             i = start;
             while i < (if (19) < end { 19 } else { end }) {
                 follower[i as usize] +=
@@ -671,7 +671,7 @@ pub(crate) fn compute_vbr(
         ) << lm;
     }
     target = base_target;
-    if analysis.valid != 0 && f64::from(analysis.activity) < 0.4f64 {
+    if analysis.valid && f64::from(analysis.activity) < 0.4f64 {
         target -= ((coded_bins << BITRES) as f32 * (0.4f32 - analysis.activity)) as i32;
     }
     // Stereo savings.
@@ -703,7 +703,7 @@ pub(crate) fn compute_vbr(
     // Apply transient boost, compensating for average boost.
     let tf_calibration: f32 = 0.044f32;
     target += ((tf_estimate - tf_calibration) * target as f32) as i32;
-    if analysis.valid != 0 && lfe == 0 {
+    if analysis.valid && lfe == 0 {
         let mut tonal_target: i32;
 
         // Tonality boost (compensating for the average).

@@ -24,27 +24,27 @@ use crate::{
             mlp::run_mlp,
             tables::{ANALYSIS_WINDOW, DCT_TABLE, STD_FEATURE_BIAS, TBANDS},
         },
-        downmix::{DOWNMIX_BUF_SIZE, DownmixInput},
+        downmix::{AnalysisInput, DOWNMIX_BUF_SIZE},
     },
 };
 
 /// Upstream C: src/analysis.h:ANALYSIS_BUF_SIZE
-pub(crate) const ANALYSIS_BUF_SIZE: i32 = 720;
+pub(crate) const ANALYSIS_BUF_SIZE: usize = 720;
 
 /// Upstream C: src/analysis.h:DETECT_SIZE
-const DETECT_SIZE: i32 = 100;
+const DETECT_SIZE: usize = 100;
 
 /// Upstream C: src/analysis.h:NB_FRAMES
-const NB_FRAMES: i32 = 8;
+const NB_FRAMES: usize = 8;
 
 /// Upstream C: src/analysis.h:NB_TBANDS
-const NB_TBANDS: i32 = 18;
+const NB_TBANDS: usize = 18;
 
 #[allow(clippy::approx_constant, reason = "keeps the C literals")]
 const LOG2_E_UPSTREAM: f32 = 1.442695f32;
 
 /// Upstream C: src/analysis.c:NB_TONAL_SKIP_BANDS
-const NB_TONAL_SKIP_BANDS: i32 = 9;
+const NB_TONAL_SKIP_BANDS: usize = 9;
 
 /// Upstream C: src/analysis.c:LEAKAGE_OFFSET
 const LEAKAGE_OFFSET: f32 = 2.5f32;
@@ -57,8 +57,7 @@ const LEAKAGE_SLOPE: f32 = 2.0f32;
 #[repr(C)]
 pub(crate) struct TonalityAnalysisState {
     pub arch: Arch,
-    pub application: i32,
-    pub fs: i32,
+    pub fs: u32,
     #[debug(skip)]
     pub angle: [f32; 240],
     #[debug(skip)]
@@ -67,11 +66,11 @@ pub(crate) struct TonalityAnalysisState {
     pub d2_angle: [f32; 240],
     #[debug(skip)]
     pub inmem: [f32; 720],
-    pub mem_fill: i32,
+    pub mem_fill: usize,
     #[debug(skip)]
     pub prev_band_tonality: [f32; 18],
     pub prev_tonality: f32,
-    pub prev_bandwidth: i32,
+    pub prev_bandwidth: usize,
     #[debug(skip)]
     pub e: [[f32; 18]; 8],
     #[debug(skip)]
@@ -90,14 +89,14 @@ pub(crate) struct TonalityAnalysisState {
     pub std: [f32; 9],
     pub e_tracker: f32,
     pub low_e_count: f32,
-    pub e_count: i32,
-    pub count: i32,
-    pub analysis_offset: i32,
-    pub write_pos: i32,
-    pub read_pos: i32,
-    pub read_subframe: i32,
+    pub e_count: usize,
+    pub count: usize,
+    pub analysis_offset: usize,
+    pub write_pos: usize,
+    pub read_pos: usize,
+    pub read_subframe: usize,
     pub hp_ener_accum: f32,
-    pub initialized: i32,
+    pub initialized: bool,
     #[debug(skip)]
     pub rnn_state: [f32; 24],
     #[debug(skip)]
@@ -113,7 +112,6 @@ impl Default for TonalityAnalysisState {
     fn default() -> Self {
         Self {
             arch: Arch::default(),
-            application: 0,
             fs: 0,
             angle: [0.0; 240],
             d_angle: [0.0; 240],
@@ -140,7 +138,7 @@ impl Default for TonalityAnalysisState {
             read_pos: 0,
             read_subframe: 0,
             hp_ener_accum: 0.0,
-            initialized: 0,
+            initialized: false,
             rnn_state: [0.0; 24],
             downmix_state: [0.0; 3],
             info: [AnalysisInfo::default(); 100],
@@ -149,9 +147,14 @@ impl Default for TonalityAnalysisState {
     }
 }
 
+/// Returns the position before `pos` in the ring of [`TonalityAnalysisState::info`].
+fn position_before(pos: usize) -> usize {
+    pos.checked_sub(1).unwrap_or(DETECT_SIZE - 1)
+}
+
 impl TonalityAnalysisState {
     /// Upstream C: src/analysis.c:tonality_analysis_init
-    pub(crate) fn init(&mut self, fs: i32) {
+    pub(crate) fn init(&mut self, fs: u32) {
         self.arch = select_arch();
         self.fs = fs;
         self.reset();
@@ -159,7 +162,7 @@ impl TonalityAnalysisState {
 
     /// Upstream C: src/analysis.c:tonality_analysis_reset
     pub(crate) fn reset(&mut self) {
-        // Zero everything from `angle` onwards, preserving arch, application, fs
+        // Zero everything from `angle` onwards, preserving arch, fs
         self.angle = [0.0; 240];
         self.d_angle = [0.0; 240];
         self.d2_angle = [0.0; 240];
@@ -185,35 +188,31 @@ impl TonalityAnalysisState {
         self.read_pos = 0;
         self.read_subframe = 0;
         self.hp_ener_accum = 0.0;
-        self.initialized = 0;
+        self.initialized = false;
         self.rnn_state = [0.0; 24];
         self.downmix_state = [0.0; 3];
         self.info = [AnalysisInfo::default(); 100];
     }
 
     /// Upstream C: src/analysis.c:tonality_get_info
-    pub(crate) fn get_info(&mut self, info_out: &mut AnalysisInfo, len: i32) {
-        let mut pos: i32;
-        let mut curr_lookahead: i32;
+    pub(crate) fn get_info(&mut self, len: usize) -> AnalysisInfo {
         let mut tonality_max: f32;
         let mut tonality_avg: f32;
-        let mut tonality_count: i32;
-        let mut i: i32;
+        let mut tonality_count: usize;
+        let mut i: usize;
 
         let mut prob_avg: f32;
         let mut prob_count: f32;
         let mut prob_min: f32;
         let mut prob_max: f32;
 
-        let mut mpos: i32;
-        let mut vpos: i32;
-        let mut bandwidth_span: i32;
-        pos = self.read_pos;
-        curr_lookahead = self.write_pos - self.read_pos;
-        if curr_lookahead < 0 {
-            curr_lookahead += DETECT_SIZE;
-        }
-        self.read_subframe += len / (self.fs / 400);
+        let mut mpos: usize;
+        let mut vpos: usize;
+        let mut bandwidth_span: usize;
+        let fs = self.fs as usize;
+        let mut pos = self.read_pos;
+        let curr_lookahead = (self.write_pos + DETECT_SIZE - self.read_pos) % DETECT_SIZE;
+        self.read_subframe += len / (fs / 400);
         while self.read_subframe >= 8 {
             self.read_subframe -= 8;
             self.read_pos += 1;
@@ -221,22 +220,19 @@ impl TonalityAnalysisState {
         if self.read_pos >= DETECT_SIZE {
             self.read_pos -= DETECT_SIZE;
         }
-        if len > self.fs / 50 && pos != self.write_pos {
+        if len > fs / 50 && pos != self.write_pos {
             pos += 1;
             if pos == DETECT_SIZE {
                 pos = 0;
             }
         }
         if pos == self.write_pos {
-            pos -= 1;
+            pos = position_before(pos);
         }
-        if pos < 0 {
-            pos = DETECT_SIZE - 1;
-        }
-        let pos0: i32 = pos;
-        *info_out = self.info[pos as usize];
-        if info_out.valid == 0 {
-            return;
+        let pos0 = pos;
+        let mut info_out = self.info[pos];
+        if !info_out.valid {
+            return info_out;
         }
         tonality_avg = info_out.tonality;
         tonality_max = tonality_avg;
@@ -251,36 +247,25 @@ impl TonalityAnalysisState {
             if pos == self.write_pos {
                 break;
             }
-            tonality_max = if tonality_max > self.info[pos as usize].tonality {
+            tonality_max = if tonality_max > self.info[pos].tonality {
                 tonality_max
             } else {
-                self.info[pos as usize].tonality
+                self.info[pos].tonality
             };
-            tonality_avg += self.info[pos as usize].tonality;
+            tonality_avg += self.info[pos].tonality;
             tonality_count += 1;
-            info_out.bandwidth = if info_out.bandwidth > self.info[pos as usize].bandwidth {
-                info_out.bandwidth
-            } else {
-                self.info[pos as usize].bandwidth
-            };
+            info_out.bandwidth = info_out.bandwidth.max(self.info[pos].bandwidth);
             bandwidth_span -= 1;
             i += 1;
         }
         pos = pos0;
         i = 0;
         while i < bandwidth_span {
-            pos -= 1;
-            if pos < 0 {
-                pos = DETECT_SIZE - 1;
-            }
+            pos = position_before(pos);
             if pos == self.write_pos {
                 break;
             }
-            info_out.bandwidth = if info_out.bandwidth > self.info[pos as usize].bandwidth {
-                info_out.bandwidth
-            } else {
-                self.info[pos as usize].bandwidth
-            };
+            info_out.bandwidth = info_out.bandwidth.max(self.info[pos].bandwidth);
             i += 1;
         }
         info_out.tonality = if tonality_avg / tonality_count as f32 > tonality_max - 0.2f32 {
@@ -302,10 +287,9 @@ impl TonalityAnalysisState {
         }
         prob_min = 1.0f32;
         prob_max = 0.0f32;
-        let vad_prob: f32 = self.info[vpos as usize].activity_probability;
+        let vad_prob: f32 = self.info[vpos].activity_probability;
         prob_count = if 0.1f32 > vad_prob { 0.1f32 } else { vad_prob };
-        prob_avg = (if 0.1f32 > vad_prob { 0.1f32 } else { vad_prob })
-            * self.info[mpos as usize].music_prob;
+        prob_avg = (if 0.1f32 > vad_prob { 0.1f32 } else { vad_prob }) * self.info[mpos].music_prob;
         loop {
             mpos += 1;
             if mpos == DETECT_SIZE {
@@ -321,7 +305,7 @@ impl TonalityAnalysisState {
             if vpos == self.write_pos {
                 break;
             }
-            let pos_vad = self.info[vpos as usize].activity_probability;
+            let pos_vad = self.info[vpos].activity_probability;
             prob_min = if (prob_avg - 10_f32 * (vad_prob - pos_vad)) / prob_count < prob_min {
                 (prob_avg - 10_f32 * (vad_prob - pos_vad)) / prob_count
             } else {
@@ -333,8 +317,8 @@ impl TonalityAnalysisState {
                 prob_max
             };
             prob_count += if 0.1f32 > pos_vad { 0.1f32 } else { pos_vad };
-            prob_avg += (if 0.1f32 > pos_vad { 0.1f32 } else { pos_vad })
-                * self.info[mpos as usize].music_prob;
+            prob_avg +=
+                (if 0.1f32 > pos_vad { 0.1f32 } else { pos_vad }) * self.info[mpos].music_prob;
         }
         info_out.music_prob = prob_avg / prob_count;
         prob_min = if prob_avg / prob_count < prob_min {
@@ -354,26 +338,17 @@ impl TonalityAnalysisState {
             let mut pmax: f32 = prob_max;
             pos = pos0;
             i = 0;
-            while i
-                < (if (self.count - 1) < 15 {
-                    self.count - 1
-                } else {
-                    15
-                })
-            {
-                pos -= 1;
-                if pos < 0 {
-                    pos = DETECT_SIZE - 1;
-                }
-                pmin = if pmin < self.info[pos as usize].music_prob {
+            while i < self.count.saturating_sub(1).min(15) {
+                pos = position_before(pos);
+                pmin = if pmin < self.info[pos].music_prob {
                     pmin
                 } else {
-                    self.info[pos as usize].music_prob
+                    self.info[pos].music_prob
                 };
-                pmax = if pmax > self.info[pos as usize].music_prob {
+                pmax = if pmax > self.info[pos].music_prob {
                     pmax
                 } else {
-                    self.info[pos as usize].music_prob
+                    self.info[pos].music_prob
                 };
                 i += 1;
             }
@@ -392,24 +367,22 @@ impl TonalityAnalysisState {
         }
         info_out.music_prob_min = prob_min;
         info_out.music_prob_max = prob_max;
+        info_out
     }
 
     /// Upstream C: src/analysis.c:tonality_analysis
     fn analyze(
         &mut self,
         celt_mode: &CustomMode,
-        input: &DownmixInput<'_>,
-        mut len: i32,
-        mut offset: i32,
-        c1: i32,
-        c2: i32,
-        c: i32,
-        lsb_depth: i32,
+        input: &AnalysisInput<'_>,
+        mut len: usize,
+        mut offset: usize,
+        lsb_depth: u8,
     ) {
-        let mut i: i32;
-        let mut b: i32;
-        let n: i32 = 480;
-        let n2: i32 = 240;
+        let mut i: usize;
+        let mut b: usize;
+        let n: usize = 480;
+        let n2: usize = 240;
         let mut band_tonality: [f32; 18] = [0.; 18];
         let mut log_e: [f32; 18] = [0.; 18];
         let mut bfcc: [f32; 8] = [0.; 8];
@@ -425,8 +398,8 @@ impl TonalityAnalysisState {
         let mut alpha_e2: f32;
         let mut frame_loudness: f32;
         let mut bandwidth_mask: f32;
-        let mut is_masked: [i32; 19] = [0; 19];
-        let mut bandwidth: i32;
+        let mut is_masked = [false; 19];
+        let mut bandwidth: usize;
         let mut max_e: f32;
         let mut noise_floor: f32;
 
@@ -439,28 +412,13 @@ impl TonalityAnalysisState {
         let mut below_max_pitch: f32;
         let mut above_max_pitch: f32;
 
-        if self.initialized == 0 {
+        if !self.initialized {
             self.mem_fill = 240;
-            self.initialized = 1;
+            self.initialized = true;
         }
-        let alpha: f32 = 1.0f32
-            / (if (10) < 1 + self.count {
-                10
-            } else {
-                1 + self.count
-            }) as f32;
-        let alpha_e: f32 = 1.0f32
-            / (if (25) < 1 + self.count {
-                25
-            } else {
-                1 + self.count
-            }) as f32;
-        alpha_e2 = 1.0f32
-            / (if (100) < 1 + self.count {
-                100
-            } else {
-                1 + self.count
-            }) as f32;
+        let alpha: f32 = 1.0f32 / (1 + self.count).min(10) as f32;
+        let alpha_e: f32 = 1.0f32 / (1 + self.count).min(25) as f32;
+        alpha_e2 = 1.0f32 / (1 + self.count).min(100) as f32;
         if self.count <= 1 {
             alpha_e2 = 1_f32;
         }
@@ -472,130 +430,106 @@ impl TonalityAnalysisState {
             offset = 3 * offset / 2;
         }
         let kfft = celt_mode.mdct.kfft[0];
-        {
-            let fill = self.mem_fill as usize;
-            let fs = self.fs;
-            let sub = if len < 720 - self.mem_fill {
-                len
-            } else {
-                720 - self.mem_fill
-            };
-            let ret = input.downmix_and_resample(
-                &mut self.inmem[fill..],
-                &mut self.downmix_state,
-                &mut self.downmix_buf,
-                sub,
-                offset,
-                c1,
-                c2,
-                c,
-                fs,
-            );
-            self.hp_ener_accum += ret;
-        }
+        let sub = len.min(ANALYSIS_BUF_SIZE - self.mem_fill);
+        self.hp_ener_accum += input.downmix_and_resample(
+            &mut self.inmem[self.mem_fill..self.mem_fill + sub],
+            &mut self.downmix_state,
+            &mut self.downmix_buf,
+            offset,
+            self.fs,
+        );
         if self.mem_fill + len < ANALYSIS_BUF_SIZE {
             self.mem_fill += len;
             return;
         }
         let hp_ener: f32 = self.hp_ener_accum;
-        let info_idx: usize = self.write_pos as usize;
+        let info_idx: usize = self.write_pos;
         self.write_pos += 1;
         if self.write_pos >= DETECT_SIZE {
             self.write_pos -= DETECT_SIZE;
         }
-        let is_silence: i32 = is_digital_silence(&self.inmem, 720, 1, lsb_depth);
+        let is_silence = is_digital_silence(&self.inmem, lsb_depth);
         let mut in_0: [Complex32; 480] = [Complex32::ZERO; 480];
         let mut out: [Complex32; 480] = [Complex32::ZERO; 480];
         let mut tonality: [f32; 240] = [0.; 240];
         let mut noisiness: [f32; 240] = [0.; 240];
         i = 0;
         while i < n2 {
-            let w: f32 = ANALYSIS_WINDOW[i as usize];
-            in_0[i as usize].re = w * self.inmem[i as usize];
-            in_0[i as usize].im = w * self.inmem[(n2 + i) as usize];
-            in_0[(n - i - 1) as usize].re = w * self.inmem[(n - i - 1) as usize];
-            in_0[(n - i - 1) as usize].im = w * self.inmem[(n + n2 - i - 1) as usize];
+            let w: f32 = ANALYSIS_WINDOW[i];
+            in_0[i].re = w * self.inmem[i];
+            in_0[i].im = w * self.inmem[n2 + i];
+            in_0[n - i - 1].re = w * self.inmem[n - i - 1];
+            in_0[n - i - 1].im = w * self.inmem[n + n2 - i - 1];
             i += 1;
         }
         // memmove: copy last 240 samples (inmem[480..720]) to start (inmem[0..240])
         self.inmem.copy_within(480..720, 0);
-        let remaining: i32 = len - (ANALYSIS_BUF_SIZE - self.mem_fill);
-        {
-            let fs = self.fs;
-            let off = offset + ANALYSIS_BUF_SIZE - self.mem_fill;
-            self.hp_ener_accum = input.downmix_and_resample(
-                &mut self.inmem[240..],
-                &mut self.downmix_state,
-                &mut self.downmix_buf,
-                remaining,
-                off,
-                c1,
-                c2,
-                c,
-                fs,
-            );
-        }
+        let remaining = self.mem_fill + len - ANALYSIS_BUF_SIZE;
+        self.hp_ener_accum = input.downmix_and_resample(
+            &mut self.inmem[240..240 + remaining],
+            &mut self.downmix_state,
+            &mut self.downmix_buf,
+            offset + ANALYSIS_BUF_SIZE - self.mem_fill,
+            self.fs,
+        );
         self.mem_fill = 240 + remaining;
-        if is_silence != 0 {
-            let mut prev_pos: i32 = self.write_pos - 2;
-            if prev_pos < 0 {
-                prev_pos += DETECT_SIZE;
-            }
-            self.info[info_idx] = self.info[prev_pos as usize];
+        if is_silence {
+            let prev_pos = position_before(position_before(self.write_pos));
+            self.info[info_idx] = self.info[prev_pos];
             return;
         }
         kfft.transform(&in_0, &mut out);
         if out[0].re.is_nan() {
-            self.info[info_idx].valid = 0;
+            self.info[info_idx].valid = false;
             return;
         }
         i = 1;
         while i < n2 {
             let mut mod1: f32;
             let mut mod2: f32;
-            let x1r: f32 = out[i as usize].re + out[(n - i) as usize].re;
-            let x1i: f32 = out[i as usize].im - out[(n - i) as usize].im;
-            let x2r: f32 = out[i as usize].im + out[(n - i) as usize].im;
-            let x2i: f32 = out[(n - i) as usize].re - out[i as usize].re;
+            let x1r: f32 = out[i].re + out[n - i].re;
+            let x1i: f32 = out[i].im - out[n - i].im;
+            let x2r: f32 = out[i].im + out[n - i].im;
+            let x2i: f32 = out[n - i].re - out[i].re;
             let angle: f32 = (f64::from(0.5f32) / PI) as f32 * fast_atan2f(x1i, x1r);
-            let d_angle: f32 = angle - self.angle[i as usize];
-            let d2_angle: f32 = d_angle - self.d_angle[i as usize];
+            let d_angle: f32 = angle - self.angle[i];
+            let d2_angle: f32 = d_angle - self.d_angle[i];
             let angle2: f32 = (f64::from(0.5f32) / PI) as f32 * fast_atan2f(x2i, x2r);
             let d_angle2: f32 = angle2 - angle;
             let d2_angle2: f32 = d_angle2 - d_angle;
             mod1 = d2_angle - float2int(d2_angle) as f32;
-            noisiness[i as usize] = (mod1).abs();
+            noisiness[i] = (mod1).abs();
             mod1 *= mod1;
             mod1 *= mod1;
             mod2 = d2_angle2 - float2int(d2_angle2) as f32;
-            noisiness[i as usize] += (mod2).abs();
+            noisiness[i] += (mod2).abs();
             mod2 *= mod2;
             mod2 *= mod2;
-            let avg_mod: f32 = 0.25f32 * (self.d2_angle[i as usize] + mod1 + 2_f32 * mod2);
-            tonality[i as usize] = 1.0f32 / (1.0f32 + 40.0f32 * 16.0f32 * pi4 * avg_mod) - 0.015f32;
-            tonality2[i as usize] = 1.0f32 / (1.0f32 + 40.0f32 * 16.0f32 * pi4 * mod2) - 0.015f32;
-            self.angle[i as usize] = angle2;
-            self.d_angle[i as usize] = d_angle2;
-            self.d2_angle[i as usize] = mod2;
+            let avg_mod: f32 = 0.25f32 * (self.d2_angle[i] + mod1 + 2_f32 * mod2);
+            tonality[i] = 1.0f32 / (1.0f32 + 40.0f32 * 16.0f32 * pi4 * avg_mod) - 0.015f32;
+            tonality2[i] = 1.0f32 / (1.0f32 + 40.0f32 * 16.0f32 * pi4 * mod2) - 0.015f32;
+            self.angle[i] = angle2;
+            self.d_angle[i] = d_angle2;
+            self.d2_angle[i] = mod2;
             i += 1;
         }
         i = 2;
         while i < n2 - 1 {
-            let tt: f32 = if tonality2[i as usize]
-                < (if tonality2[(i - 1) as usize] > tonality2[(i + 1) as usize] {
-                    tonality2[(i - 1) as usize]
+            let tt: f32 = if tonality2[i]
+                < (if tonality2[i - 1] > tonality2[i + 1] {
+                    tonality2[i - 1]
                 } else {
-                    tonality2[(i + 1) as usize]
+                    tonality2[i + 1]
                 }) {
-                tonality2[i as usize]
-            } else if tonality2[(i - 1) as usize] > tonality2[(i + 1) as usize] {
-                tonality2[(i - 1) as usize]
+                tonality2[i]
+            } else if tonality2[i - 1] > tonality2[i + 1] {
+                tonality2[i - 1]
             } else {
-                tonality2[(i + 1) as usize]
+                tonality2[i + 1]
             };
-            tonality[i as usize] = 0.9f32
-                * (if tonality[i as usize] > tt - 0.1f32 {
-                    tonality[i as usize]
+            tonality[i] = 0.9f32
+                * (if tonality[i] > tt - 0.1f32 {
+                    tonality[i]
                 } else {
                     tt - 0.1f32
                 });
@@ -609,8 +543,8 @@ impl TonalityAnalysisState {
         if self.count == 0 {
             b = 0;
             while b < NB_TBANDS {
-                self.low_e[b as usize] = 1e10f64 as f32;
-                self.high_e[b as usize] = -1e10f64 as f32;
+                self.low_e[b] = 1e10f64 as f32;
+                self.high_e[b] = -1e10f64 as f32;
                 b += 1;
             }
         }
@@ -623,10 +557,10 @@ impl TonalityAnalysisState {
         e = x1r_0 * x1r_0 + x2r_0 * x2r_0;
         i = 1;
         while i < 4 {
-            let bin_e: f32 = out[i as usize].re * out[i as usize].re
-                + out[(n - i) as usize].re * out[(n - i) as usize].re
-                + out[i as usize].im * out[i as usize].im
-                + out[(n - i) as usize].im * out[(n - i) as usize].im;
+            let bin_e: f32 = out[i].re * out[i].re
+                + out[n - i].re * out[n - i].re
+                + out[i].im * out[i].im
+                + out[n - i].im * out[n - i].im;
             e += bin_e;
             i += 1;
         }
@@ -641,72 +575,67 @@ impl TonalityAnalysisState {
             let mut l1: f32;
             let mut l2: f32;
             let mut stationarity: f32;
-            i = TBANDS[b as usize];
-            while i < TBANDS[(b + 1) as usize] {
-                let bin_e_0: f32 = out[i as usize].re * out[i as usize].re
-                    + out[(n - i) as usize].re * out[(n - i) as usize].re
-                    + out[i as usize].im * out[i as usize].im
-                    + out[(n - i) as usize].im * out[(n - i) as usize].im;
+            i = TBANDS[b];
+            while i < TBANDS[b + 1] {
+                let bin_e_0: f32 = out[i].re * out[i].re
+                    + out[n - i].re * out[n - i].re
+                    + out[i].im * out[i].im
+                    + out[n - i].im * out[n - i].im;
                 let bin_e_0 = bin_e_0 * (1.0f32 / 32768.0 / 32768.0);
                 e_0 += bin_e_0;
                 t_e += bin_e_0
-                    * (if 0 as f32 > tonality[i as usize] {
+                    * (if 0 as f32 > tonality[i] {
                         0 as f32
                     } else {
-                        tonality[i as usize]
+                        tonality[i]
                     });
-                n_e += bin_e_0 * 2.0f32 * (0.5f32 - noisiness[i as usize]);
+                n_e += bin_e_0 * 2.0f32 * (0.5f32 - noisiness[i]);
                 i += 1;
             }
             if e_0.partial_cmp(&1e9f32) != Some(Ordering::Less) {
-                self.info[info_idx].valid = 0;
+                self.info[info_idx].valid = false;
                 return;
             }
-            self.e[self.e_count as usize][b as usize] = e_0;
+            self.e[self.e_count][b] = e_0;
             frame_noisiness += n_e / (1e-15f32 + e_0);
             frame_loudness += sqrt(e_0 + 1e-10f32);
             loge0 = f64::from(e_0 + 1e-10f32).ln() as f32;
-            log_e[b as usize] = loge0;
-            band_log2[(b + 1) as usize] = 0.5f32 * LOG2_E_UPSTREAM * loge0;
-            self.log_e[self.e_count as usize][b as usize] = log_e[b as usize];
+            log_e[b] = loge0;
+            band_log2[b + 1] = 0.5f32 * LOG2_E_UPSTREAM * loge0;
+            self.log_e[self.e_count][b] = log_e[b];
             if self.count == 0 {
-                self.low_e[b as usize] = log_e[b as usize];
-                self.high_e[b as usize] = self.low_e[b as usize];
+                self.low_e[b] = log_e[b];
+                self.high_e[b] = self.low_e[b];
             }
-            if f64::from(self.high_e[b as usize]) > f64::from(self.low_e[b as usize]) + 7.5f64 {
-                if self.high_e[b as usize] - log_e[b as usize]
-                    > log_e[b as usize] - self.low_e[b as usize]
-                {
-                    self.high_e[b as usize] -= 0.01f32;
+            if f64::from(self.high_e[b]) > f64::from(self.low_e[b]) + 7.5f64 {
+                if self.high_e[b] - log_e[b] > log_e[b] - self.low_e[b] {
+                    self.high_e[b] -= 0.01f32;
                 } else {
-                    self.low_e[b as usize] += 0.01f32;
+                    self.low_e[b] += 0.01f32;
                 }
             }
-            if log_e[b as usize] > self.high_e[b as usize] {
-                self.high_e[b as usize] = log_e[b as usize];
-                self.low_e[b as usize] =
-                    if self.high_e[b as usize] - 15_f32 > self.low_e[b as usize] {
-                        self.high_e[b as usize] - 15_f32
-                    } else {
-                        self.low_e[b as usize]
-                    };
-            } else if log_e[b as usize] < self.low_e[b as usize] {
-                self.low_e[b as usize] = log_e[b as usize];
-                self.high_e[b as usize] =
-                    if (self.low_e[b as usize] + 15_f32) < self.high_e[b as usize] {
-                        self.low_e[b as usize] + 15_f32
-                    } else {
-                        self.high_e[b as usize]
-                    };
+            if log_e[b] > self.high_e[b] {
+                self.high_e[b] = log_e[b];
+                self.low_e[b] = if self.high_e[b] - 15_f32 > self.low_e[b] {
+                    self.high_e[b] - 15_f32
+                } else {
+                    self.low_e[b]
+                };
+            } else if log_e[b] < self.low_e[b] {
+                self.low_e[b] = log_e[b];
+                self.high_e[b] = if (self.low_e[b] + 15_f32) < self.high_e[b] {
+                    self.low_e[b] + 15_f32
+                } else {
+                    self.high_e[b]
+                };
             }
-            relative_e += (log_e[b as usize] - self.low_e[b as usize])
-                / (1e-5f32 + (self.high_e[b as usize] - self.low_e[b as usize]));
+            relative_e += (log_e[b] - self.low_e[b]) / (1e-5f32 + (self.high_e[b] - self.low_e[b]));
             l2 = 0 as f32;
             l1 = l2;
             i = 0;
             while i < NB_FRAMES {
-                l1 += sqrt(self.e[i as usize][b as usize]);
-                l2 += self.e[i as usize][b as usize];
+                l1 += sqrt(self.e[i][b]);
+                l2 += self.e[i][b];
                 i += 1;
             }
             // NB:
@@ -717,77 +646,68 @@ impl TonalityAnalysisState {
             stationarity *= stationarity;
             stationarity *= stationarity;
             frame_stationarity += stationarity;
-            band_tonality[b as usize] =
-                if t_e / (1e-15f32 + e_0) > stationarity * self.prev_band_tonality[b as usize] {
-                    t_e / (1e-15f32 + e_0)
-                } else {
-                    stationarity * self.prev_band_tonality[b as usize]
-                };
-            frame_tonality += band_tonality[b as usize];
+            band_tonality[b] = if t_e / (1e-15f32 + e_0) > stationarity * self.prev_band_tonality[b]
+            {
+                t_e / (1e-15f32 + e_0)
+            } else {
+                stationarity * self.prev_band_tonality[b]
+            };
+            frame_tonality += band_tonality[b];
             if b >= NB_TBANDS - NB_TONAL_SKIP_BANDS {
-                frame_tonality -= band_tonality[(b - NB_TBANDS + NB_TONAL_SKIP_BANDS) as usize];
+                frame_tonality -= band_tonality[b + NB_TONAL_SKIP_BANDS - NB_TBANDS];
             }
             max_frame_tonality =
-                if max_frame_tonality > (1.0f32 + 0.03f32 * (b - 18) as f32) * frame_tonality {
+                if max_frame_tonality > (1.0f32 + 0.03f32 * (b as f32 - 18.0)) * frame_tonality {
                     max_frame_tonality
                 } else {
-                    (1.0f32 + 0.03f32 * (b - 18) as f32) * frame_tonality
+                    (1.0f32 + 0.03f32 * (b as f32 - 18.0)) * frame_tonality
                 };
-            slope += band_tonality[b as usize] * (b - 8) as f32;
-            self.prev_band_tonality[b as usize] = band_tonality[b as usize];
+            slope += band_tonality[b] * (b as f32 - 8.0);
+            self.prev_band_tonality[b] = band_tonality[b];
             b += 1;
         }
         leakage_from[0_usize] = band_log2[0_usize];
         leakage_to[0_usize] = band_log2[0_usize] - LEAKAGE_OFFSET;
         b = 1;
         while b < NB_TBANDS + 1 {
-            let leak_slope: f32 =
-                LEAKAGE_SLOPE * (TBANDS[b as usize] - TBANDS[(b - 1) as usize]) as f32 / 4_f32;
-            leakage_from[b as usize] =
-                if leakage_from[(b - 1) as usize] + leak_slope < band_log2[b as usize] {
-                    leakage_from[(b - 1) as usize] + leak_slope
-                } else {
-                    band_log2[b as usize]
-                };
-            leakage_to[b as usize] =
-                if leakage_to[(b - 1) as usize] - leak_slope > band_log2[b as usize] - 2.5f32 {
-                    leakage_to[(b - 1) as usize] - leak_slope
-                } else {
-                    band_log2[b as usize] - 2.5f32
-                };
+            let leak_slope: f32 = LEAKAGE_SLOPE * (TBANDS[b] - TBANDS[b - 1]) as f32 / 4_f32;
+            leakage_from[b] = if leakage_from[b - 1] + leak_slope < band_log2[b] {
+                leakage_from[b - 1] + leak_slope
+            } else {
+                band_log2[b]
+            };
+            leakage_to[b] = if leakage_to[b - 1] - leak_slope > band_log2[b] - 2.5f32 {
+                leakage_to[b - 1] - leak_slope
+            } else {
+                band_log2[b] - 2.5f32
+            };
             b += 1;
         }
-        b = NB_TBANDS - 2;
-        while b >= 0 {
-            let leak_slope_0: f32 =
-                LEAKAGE_SLOPE * (TBANDS[(b + 1) as usize] - TBANDS[b as usize]) as f32 / 4_f32;
-            leakage_from[b as usize] =
-                if leakage_from[(b + 1) as usize] + leak_slope_0 < leakage_from[b as usize] {
-                    leakage_from[(b + 1) as usize] + leak_slope_0
-                } else {
-                    leakage_from[b as usize]
-                };
-            leakage_to[b as usize] =
-                if leakage_to[(b + 1) as usize] - leak_slope_0 > leakage_to[b as usize] {
-                    leakage_to[(b + 1) as usize] - leak_slope_0
-                } else {
-                    leakage_to[b as usize]
-                };
-            b -= 1;
+        for b in (0..NB_TBANDS - 1).rev() {
+            let leak_slope_0: f32 = LEAKAGE_SLOPE * (TBANDS[b + 1] - TBANDS[b]) as f32 / 4_f32;
+            leakage_from[b] = if leakage_from[b + 1] + leak_slope_0 < leakage_from[b] {
+                leakage_from[b + 1] + leak_slope_0
+            } else {
+                leakage_from[b]
+            };
+            leakage_to[b] = if leakage_to[b + 1] - leak_slope_0 > leakage_to[b] {
+                leakage_to[b + 1] - leak_slope_0
+            } else {
+                leakage_to[b]
+            };
         }
         b = 0;
         while b < NB_TBANDS + 1 {
-            let boost: f32 =
-                (if 0 as f32 > leakage_to[b as usize] - band_log2[b as usize] {
-                    0 as f32
-                } else {
-                    leakage_to[b as usize] - band_log2[b as usize]
-                }) + (if 0 as f32 > band_log2[b as usize] - (leakage_from[b as usize] + 2.5f32) {
-                    0 as f32
-                } else {
-                    band_log2[b as usize] - (leakage_from[b as usize] + 2.5f32)
-                });
-            self.info[info_idx].leak_boost[b as usize] =
+            let boost: f32 = (if 0 as f32 > leakage_to[b] - band_log2[b] {
+                0 as f32
+            } else {
+                leakage_to[b] - band_log2[b]
+            }) + (if 0 as f32 > band_log2[b] - (leakage_from[b] + 2.5f32) {
+                0 as f32
+            } else {
+                band_log2[b] - (leakage_from[b] + 2.5f32)
+            });
+            self.info[info_idx].leak_boost[b] =
                 (if (255) < (0.5f64 + f64::from(64.0f32 * boost)).floor() as i32 {
                     255
                 } else {
@@ -795,22 +715,21 @@ impl TonalityAnalysisState {
                 }) as u8;
             b += 1;
         }
-        while b < LEAK_BANDS {
-            self.info[info_idx].leak_boost[b as usize] = 0;
+        while b < LEAK_BANDS as usize {
+            self.info[info_idx].leak_boost[b] = 0;
             b += 1;
         }
         i = 0;
         while i < NB_FRAMES {
-            let mut j: i32;
+            let mut j: usize;
             let mut mindist: f32 = 1e15f32;
             j = 0;
             while j < NB_FRAMES {
-                let mut k: i32;
+                let mut k: usize;
                 let mut dist: f32 = 0 as f32;
                 k = 0;
                 while k < NB_TBANDS {
-                    let tmp: f32 =
-                        self.log_e[i as usize][k as usize] - self.log_e[j as usize][k as usize];
+                    let tmp: f32 = self.log_e[i][k] - self.log_e[j][k];
                     dist += tmp * tmp;
                     k += 1;
                 }
@@ -826,8 +745,7 @@ impl TonalityAnalysisState {
         bandwidth_mask = 0 as f32;
         bandwidth = 0;
         max_e = 0 as f32;
-        noise_floor =
-            5.7e-4f32 / ((1) << (if 0 > lsb_depth - 8 { 0 } else { lsb_depth - 8 })) as f32;
+        noise_floor = 5.7e-4f32 / (1_i32 << lsb_depth.saturating_sub(8)) as f32;
         noise_floor *= noise_floor;
         below_max_pitch = 0 as f32;
         above_max_pitch = 0 as f32;
@@ -835,14 +753,14 @@ impl TonalityAnalysisState {
         while b < NB_TBANDS {
             let mut e_1: f32 = 0 as f32;
 
-            let band_start: i32 = TBANDS[b as usize];
-            let band_end: i32 = TBANDS[(b + 1) as usize];
+            let band_start: usize = TBANDS[b];
+            let band_end: usize = TBANDS[b + 1];
             i = band_start;
             while i < band_end {
-                let bin_e_1: f32 = out[i as usize].re * out[i as usize].re
-                    + out[(n - i) as usize].re * out[(n - i) as usize].re
-                    + out[i as usize].im * out[i as usize].im
-                    + out[(n - i) as usize].im * out[(n - i) as usize].im;
+                let bin_e_1: f32 = out[i].re * out[i].re
+                    + out[n - i].re * out[n - i].re
+                    + out[i].im * out[i].im
+                    + out[n - i].im * out[n - i].im;
                 e_1 += bin_e_1;
                 i += 1;
             }
@@ -853,15 +771,15 @@ impl TonalityAnalysisState {
             } else {
                 above_max_pitch += e_1;
             }
-            self.mean_e[b as usize] = if (1_f32 - alpha_e2) * self.mean_e[b as usize] > e_1 {
-                (1_f32 - alpha_e2) * self.mean_e[b as usize]
+            self.mean_e[b] = if (1_f32 - alpha_e2) * self.mean_e[b] > e_1 {
+                (1_f32 - alpha_e2) * self.mean_e[b]
             } else {
                 e_1
             };
-            let em: f32 = if e_1 > self.mean_e[b as usize] {
+            let em: f32 = if e_1 > self.mean_e[b] {
                 e_1
             } else {
-                self.mean_e[b as usize]
+                self.mean_e[b]
             };
             if e_1 * 1e9f32 > max_e
                 && (em > 3_f32 * noise_floor * (band_end - band_start) as f32
@@ -869,13 +787,12 @@ impl TonalityAnalysisState {
             {
                 bandwidth = b + 1;
             }
-            is_masked[b as usize] = i32::from(
-                e_1 < (if self.prev_bandwidth > b {
+            is_masked[b] = e_1
+                < (if self.prev_bandwidth > b {
                     0.01f32
                 } else {
                     0.05f32
-                }) * bandwidth_mask,
-            );
+                }) * bandwidth_mask;
             bandwidth_mask = if 0.05f32 * bandwidth_mask > e_1 {
                 0.05f32 * bandwidth_mask
             } else {
@@ -891,40 +808,36 @@ impl TonalityAnalysisState {
                 30.0f32
             };
             above_max_pitch += e_2;
-            self.mean_e[b as usize] = if (1_f32 - alpha_e2) * self.mean_e[b as usize] > e_2 {
-                (1_f32 - alpha_e2) * self.mean_e[b as usize]
+            self.mean_e[b] = if (1_f32 - alpha_e2) * self.mean_e[b] > e_2 {
+                (1_f32 - alpha_e2) * self.mean_e[b]
             } else {
                 e_2
             };
-            let em_0: f32 = if e_2 > self.mean_e[b as usize] {
+            let em_0: f32 = if e_2 > self.mean_e[b] {
                 e_2
             } else {
-                self.mean_e[b as usize]
+                self.mean_e[b]
             };
             if em_0 > 3_f32 * noise_ratio * noise_floor * 160_f32
                 || e_2 > noise_ratio * noise_floor * 160_f32
             {
                 bandwidth = 20;
             }
-            is_masked[b as usize] = i32::from(
-                e_2 < (if self.prev_bandwidth == 20 {
+            is_masked[b] = e_2
+                < (if self.prev_bandwidth == 20 {
                     0.01f32
                 } else {
                     0.05f32
-                }) * bandwidth_mask,
-            );
+                }) * bandwidth_mask;
         }
         if above_max_pitch > below_max_pitch {
             self.info[info_idx].max_pitch_ratio = below_max_pitch / above_max_pitch;
         } else {
             self.info[info_idx].max_pitch_ratio = 1_f32;
         }
-        if bandwidth == 20 && is_masked[NB_TBANDS as usize] != 0 {
+        if bandwidth == 20 && is_masked[NB_TBANDS] {
             bandwidth -= 2;
-        } else if bandwidth > 0
-            && bandwidth <= NB_TBANDS
-            && is_masked[(bandwidth - 1) as usize] != 0
-        {
+        } else if bandwidth > 0 && bandwidth <= NB_TBANDS && is_masked[bandwidth - 1] {
             bandwidth -= 1;
         }
         if self.count <= 2 {
@@ -945,10 +858,10 @@ impl TonalityAnalysisState {
             let mut sum: f32 = 0 as f32;
             b = 0;
             while b < 16 {
-                sum += DCT_TABLE[(i * 16 + b) as usize] * log_e[b as usize];
+                sum += DCT_TABLE[i * 16 + b] * log_e[b];
                 b += 1;
             }
-            bfcc[i as usize] = sum;
+            bfcc[i] = sum;
             i += 1;
         }
         i = 0;
@@ -956,12 +869,10 @@ impl TonalityAnalysisState {
             let mut sum_0: f32 = 0 as f32;
             b = 0;
             while b < 16 {
-                sum_0 += DCT_TABLE[(i * 16 + b) as usize]
-                    * 0.5f32
-                    * (self.high_e[b as usize] + self.low_e[b as usize]);
+                sum_0 += DCT_TABLE[i * 16 + b] * 0.5f32 * (self.high_e[b] + self.low_e[b]);
                 b += 1;
             }
-            mid_e[i as usize] = sum_0;
+            mid_e[i] = sum_0;
             i += 1;
         }
         frame_stationarity /= NB_TBANDS as f32;
@@ -981,65 +892,57 @@ impl TonalityAnalysisState {
         slope /= (8 * 8) as f32;
         self.info[info_idx].tonality_slope = slope;
         self.e_count = (self.e_count + 1) % NB_FRAMES;
-        self.count = if (self.count + 1) < 10000 {
-            self.count + 1
-        } else {
-            10000
-        };
+        self.count = (self.count + 1).min(10000);
         self.info[info_idx].tonality = frame_tonality;
         i = 0;
         while i < 4 {
-            features[i as usize] = -0.12299f32 * (bfcc[i as usize] + self.mem[(i + 24) as usize])
-                + 0.49195f32 * (self.mem[i as usize] + self.mem[(i + 16) as usize])
-                + 0.69693f32 * self.mem[(i + 8) as usize]
-                - 1.4349f32 * self.cmean[i as usize];
+            features[i] = -0.12299f32 * (bfcc[i] + self.mem[i + 24])
+                + 0.49195f32 * (self.mem[i] + self.mem[i + 16])
+                + 0.69693f32 * self.mem[i + 8]
+                - 1.4349f32 * self.cmean[i];
             i += 1;
         }
         i = 0;
         while i < 4 {
-            self.cmean[i as usize] =
-                (1_f32 - alpha) * self.cmean[i as usize] + alpha * bfcc[i as usize];
+            self.cmean[i] = (1_f32 - alpha) * self.cmean[i] + alpha * bfcc[i];
             i += 1;
         }
         i = 0;
         while i < 4 {
-            features[(4 + i) as usize] = 0.63246f32
-                * (bfcc[i as usize] - self.mem[(i + 24) as usize])
-                + 0.31623f32 * (self.mem[i as usize] - self.mem[(i + 16) as usize]);
+            features[4 + i] = 0.63246f32 * (bfcc[i] - self.mem[i + 24])
+                + 0.31623f32 * (self.mem[i] - self.mem[i + 16]);
             i += 1;
         }
         i = 0;
         while i < 3 {
-            features[(8 + i) as usize] = 0.53452f32
-                * (bfcc[i as usize] + self.mem[(i + 24) as usize])
-                - 0.26726f32 * (self.mem[i as usize] + self.mem[(i + 16) as usize])
-                - 0.53452f32 * self.mem[(i + 8) as usize];
+            features[8 + i] = 0.53452f32 * (bfcc[i] + self.mem[i + 24])
+                - 0.26726f32 * (self.mem[i] + self.mem[i + 16])
+                - 0.53452f32 * self.mem[i + 8];
             i += 1;
         }
         if self.count > 5 {
             i = 0;
             while i < 9 {
-                self.std[i as usize] = (1_f32 - alpha) * self.std[i as usize]
-                    + alpha * features[i as usize] * features[i as usize];
+                self.std[i] = (1_f32 - alpha) * self.std[i] + alpha * features[i] * features[i];
                 i += 1;
             }
         }
         i = 0;
         while i < 4 {
-            features[i as usize] = bfcc[i as usize] - mid_e[i as usize];
+            features[i] = bfcc[i] - mid_e[i];
             i += 1;
         }
         i = 0;
         while i < 8 {
-            self.mem[(i + 24) as usize] = self.mem[(i + 16) as usize];
-            self.mem[(i + 16) as usize] = self.mem[(i + 8) as usize];
-            self.mem[(i + 8) as usize] = self.mem[i as usize];
-            self.mem[i as usize] = bfcc[i as usize];
+            self.mem[i + 24] = self.mem[i + 16];
+            self.mem[i + 16] = self.mem[i + 8];
+            self.mem[i + 8] = self.mem[i];
+            self.mem[i] = bfcc[i];
             i += 1;
         }
         i = 0;
         while i < 9 {
-            features[(11 + i) as usize] = sqrt(self.std[i as usize]) - STD_FEATURE_BIAS[i as usize];
+            features[11 + i] = sqrt(self.std[i]) - STD_FEATURE_BIAS[i];
             i += 1;
         }
         features[18] = spec_variability - 0.78f32;
@@ -1056,7 +959,7 @@ impl TonalityAnalysisState {
         self.info[info_idx].bandwidth = bandwidth;
         self.prev_bandwidth = bandwidth;
         self.info[info_idx].noisiness = frame_noisiness;
-        self.info[info_idx].valid = 1;
+        self.info[info_idx].valid = true;
 
         #[cfg(feature = "ent-dump")]
         eprintln!(
@@ -1076,52 +979,24 @@ impl TonalityAnalysisState {
     }
 
     /// Upstream C: src/analysis.c:run_analysis
-    #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
     pub(crate) fn run(
         &mut self,
         celt_mode: &CustomMode,
-        input: Option<&DownmixInput<'_>>,
-        mut analysis_frame_size: i32,
-        frame_size: i32,
-        c1: i32,
-        c2: i32,
-        c: i32,
-        fs: i32,
-        lsb_depth: i32,
-        analysis_info: &mut AnalysisInfo,
-    ) {
-        analysis_frame_size -= analysis_frame_size & 1;
-        if let Some(input) = input {
-            let mut offset: i32;
-            let mut pcm_len: i32;
-            analysis_frame_size = if ((100 - 5) * fs / 50) < analysis_frame_size {
-                (100 - 5) * fs / 50
-            } else {
-                analysis_frame_size
-            };
-            pcm_len = analysis_frame_size - self.analysis_offset;
-            offset = self.analysis_offset;
-            while pcm_len > 0 {
-                self.analyze(
-                    celt_mode,
-                    input,
-                    if (fs / 50) < pcm_len {
-                        fs / 50
-                    } else {
-                        pcm_len
-                    },
-                    offset,
-                    c1,
-                    c2,
-                    c,
-                    lsb_depth,
-                );
-                offset += fs / 50;
-                pcm_len -= fs / 50;
-            }
-            self.analysis_offset = analysis_frame_size;
-            self.analysis_offset -= frame_size;
+        input: &AnalysisInput<'_>,
+        frame_size: usize,
+        lsb_depth: u8,
+    ) -> AnalysisInfo {
+        let fs = self.fs as usize;
+        let analysis_frame_size = input.frame_size() & !1;
+        let analysis_frame_size = analysis_frame_size.min((DETECT_SIZE - 5) * fs / 50);
+        let mut offset = self.analysis_offset;
+        let mut pcm_len = analysis_frame_size.saturating_sub(self.analysis_offset);
+        while pcm_len > 0 {
+            self.analyze(celt_mode, input, pcm_len.min(fs / 50), offset, lsb_depth);
+            offset += fs / 50;
+            pcm_len = pcm_len.saturating_sub(fs / 50);
         }
-        self.get_info(analysis_info, frame_size);
+        self.analysis_offset = analysis_frame_size - frame_size;
+        self.get_info(frame_size)
     }
 }

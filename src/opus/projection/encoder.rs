@@ -148,13 +148,11 @@ impl Encoder {
     pub fn encode(&mut self, pcm: &[i16], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
-        let analysis_input = DownmixInput::Int(pcm);
         let len = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Int(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
-            16,
-            &analysis_input,
+            DownmixInput::Int(pcm),
             0,
         )?;
         Ok(len as usize)
@@ -168,13 +166,11 @@ impl Encoder {
     pub fn encode_float(&mut self, pcm: &[f32], data: &mut [u8]) -> Result<usize, Error> {
         let channels = self.channels as usize;
         let analysis_frame_size = frame_size(pcm.len(), channels)?;
-        let analysis_input = DownmixInput::Float(pcm);
         let len = self.encoder.encode_native(
             &ChannelSource::Mixed(&ChannelSource::Float(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
-            24,
-            &analysis_input,
+            DownmixInput::Float(pcm),
             1,
         )?;
         Ok(len as usize)
@@ -196,8 +192,7 @@ impl Encoder {
             &ChannelSource::Mixed(&ChannelSource::Int24(pcm), &self.mixing_matrix),
             analysis_frame_size,
             data,
-            24,
-            &analysis_input,
+            analysis_input,
             0,
         )?;
         Ok(len as usize)

@@ -379,7 +379,7 @@ pub(crate) const ANALYSIS_WINDOW: [f32; 240] = [
 ];
 
 /// Upstream C: src/analysis.c:tbands
-pub(crate) const TBANDS: [i32; 19] = [
+pub(crate) const TBANDS: [usize; 19] = [
     4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 136, 160, 192, 240,
 ];
 
