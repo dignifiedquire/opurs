@@ -9,38 +9,31 @@ use crate::enums::Qext;
 use crate::{
     arch::{Arch, opus_select_arch},
     celt::{
-        bands::compute_band_energies,
-        encoder::preemphasis,
-        energy_quantizer::amp2_log2,
-        math::log2,
-        mode::{CustomMode, resampling_factor},
-        pitch::inner_prod,
+        mode::resampling_factor,
+        rate_control::{bitrate_to_bits, bits_to_bitrate},
     },
     enums::{
         Application, Bandwidth, Bitrate, Channels, Complexity, Dtx, FrameDuration, InbandFec, Lfe,
         LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
     },
     error::Error,
+    opus,
     opus::{
-        analysis::DownmixInput,
-        mapping_matrix::MappingMatrix,
-        opus_defines::OPUS_OK,
-        opus_encoder,
-        opus_encoder::{bitrate_to_bits, bits_to_bitrate, frame_size_select},
-        opus_multistream::{Layout, MappingFamily, ambisonics_order, frame_size},
-        repacketizer::Repacketizer,
+        downmix::DownmixInput,
+        encoder::frame_size_select,
+        multistream::{
+            layout::{Layout, MappingFamily, VORBIS_MAPPINGS, frame_size, surround_layout},
+            surround::{MAX_OVERLAP, surround_analysis},
+        },
+        projection::matrix::MappingMatrix,
+        repacketizer::{OPUS_OK, Repacketizer},
     },
 };
-
-/// The longest CELT overlap.
-#[cfg(not(feature = "qext"))]
-const MAX_OVERLAP: usize = 120;
-#[cfg(feature = "qext")]
-const MAX_OVERLAP: usize = 240;
 
 /// Bytes of the largest packet a single stream can produce.
 #[cfg(not(feature = "qext"))]
 const MS_FRAME_TMP: i32 = 6 * 1275 + 12;
+
 #[cfg(feature = "qext")]
 const MS_FRAME_TMP: i32 = 6 * QEXT_PACKET_SIZE_CAP + 12;
 
@@ -74,7 +67,7 @@ impl ChannelSource<'_> {
     /// Returns [`Error::BadArg`] if a mixing matrix does not fit the samples.
     ///
     /// Upstream C: src/opus_multistream_encoder.c:opus_copy_channel_in_short, src/opus_multistream_encoder.c:opus_copy_channel_in_int24, src/opus_multistream_encoder.c:opus_copy_channel_in_float, src/opus_projection_encoder.c:opus_projection_copy_channel_in_short, src/opus_projection_encoder.c:opus_projection_copy_channel_in_int24, src/opus_projection_encoder.c:opus_projection_copy_channel_in_float
-    fn copy_channel_in(
+    pub(crate) fn copy_channel_in(
         &self,
         dst: &mut [f32],
         dst_stride: usize,
@@ -168,7 +161,7 @@ pub struct Encoder {
     /// Frame sizes and surround masking follow the application given at creation.
     application: Application,
     #[debug(skip)]
-    encoders: Vec<opus_encoder::Encoder>,
+    encoders: Vec<opus::Encoder>,
     requested_bitrate: Bitrate,
     mapping_type: MappingType,
     /// The stream carrying the LFE channel, or -1.
@@ -194,57 +187,6 @@ pub struct Encoder {
     #[debug(skip)]
     rp: Repacketizer,
 }
-
-#[derive(Clone, Copy, Debug)]
-struct VorbisLayout {
-    streams: u8,
-    coupled_streams: u8,
-    mapping: [u8; 8],
-}
-
-// Index is channels-1.
-const VORBIS_MAPPINGS: [VorbisLayout; 8] = [
-    VorbisLayout {
-        streams: 1,
-        coupled_streams: 0,
-        mapping: [0, 0, 0, 0, 0, 0, 0, 0],
-    },
-    VorbisLayout {
-        streams: 1,
-        coupled_streams: 1,
-        mapping: [0, 1, 0, 0, 0, 0, 0, 0],
-    },
-    VorbisLayout {
-        streams: 2,
-        coupled_streams: 1,
-        mapping: [0, 2, 1, 0, 0, 0, 0, 0],
-    },
-    VorbisLayout {
-        streams: 2,
-        coupled_streams: 2,
-        mapping: [0, 1, 2, 3, 0, 0, 0, 0],
-    },
-    VorbisLayout {
-        streams: 3,
-        coupled_streams: 2,
-        mapping: [0, 4, 1, 2, 3, 0, 0, 0],
-    },
-    VorbisLayout {
-        streams: 4,
-        coupled_streams: 2,
-        mapping: [0, 4, 1, 2, 3, 5, 0, 0],
-    },
-    VorbisLayout {
-        streams: 4,
-        coupled_streams: 3,
-        mapping: [0, 4, 1, 2, 3, 5, 6, 0],
-    },
-    VorbisLayout {
-        streams: 5,
-        coupled_streams: 3,
-        mapping: [0, 6, 1, 2, 3, 4, 5, 7],
-    },
-];
 
 impl Encoder {
     /// Creates an encoder for the channels and streams of `layout`.
@@ -324,8 +266,7 @@ impl Encoder {
             } else {
                 Channels::Mono
             };
-            let mut encoder =
-                opus_encoder::Encoder::new(sample_rate, stream_channels, application)?;
+            let mut encoder = opus::Encoder::new(sample_rate, stream_channels, application)?;
             if stream as i32 == lfe_stream {
                 encoder.set_lfe(Lfe::Enabled);
             }
@@ -393,7 +334,7 @@ impl Encoder {
     pub fn application(&self) -> Application {
         self.encoders
             .first()
-            .map_or(self.application, opus_encoder::Encoder::application)
+            .map_or(self.application, opus::Encoder::application)
     }
 
     /// Resets every stream encoder and the surround analysis state.
@@ -411,14 +352,14 @@ impl Encoder {
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
-    pub fn stream(&self, index: usize) -> Option<&opus_encoder::Encoder> {
+    pub fn stream(&self, index: usize) -> Option<&opus::Encoder> {
         self.encoders.get(index)
     }
 
     /// Returns the encoder of stream `index` to change, or `None` past the last stream.
     ///
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
-    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus_encoder::Encoder> {
+    pub fn stream_mut(&mut self, index: usize) -> Option<&mut opus::Encoder> {
         self.encoders.get_mut(index)
     }
 
@@ -600,7 +541,7 @@ impl Encoder {
     pub fn lookahead(&self) -> usize {
         self.encoders
             .iter()
-            .map(opus_encoder::Encoder::lookahead)
+            .map(opus::Encoder::lookahead)
             .max()
             .unwrap_or(0)
     }
@@ -610,10 +551,9 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn complexity(&self) -> Complexity {
-        self.encoders.first().map_or_else(
-            || Complexity::saturating_from(0),
-            opus_encoder::Encoder::complexity,
-        )
+        self.encoders
+            .first()
+            .map_or_else(|| Complexity::saturating_from(0), opus::Encoder::complexity)
     }
 
     /// Returns the bitrate control mode of the first stream.
@@ -623,7 +563,7 @@ impl Encoder {
     pub fn rate_control(&self) -> RateControl {
         self.encoders
             .first()
-            .map_or(RateControl::Cbr, opus_encoder::Encoder::rate_control)
+            .map_or(RateControl::Cbr, opus::Encoder::rate_control)
     }
 
     /// Returns the first stream's bandwidth.
@@ -633,7 +573,7 @@ impl Encoder {
     pub fn bandwidth(&self) -> Bandwidth {
         self.encoders
             .first()
-            .map_or(Bandwidth::Fullband, opus_encoder::Encoder::bandwidth)
+            .map_or(Bandwidth::Fullband, opus::Encoder::bandwidth)
     }
 
     /// Returns the widest bandwidth the first stream may choose.
@@ -643,7 +583,7 @@ impl Encoder {
     pub fn max_bandwidth(&self) -> Bandwidth {
         self.encoders
             .first()
-            .map_or(Bandwidth::Fullband, opus_encoder::Encoder::max_bandwidth)
+            .map_or(Bandwidth::Fullband, opus::Encoder::max_bandwidth)
     }
 
     /// Returns the signal type hint of the first stream.
@@ -651,9 +591,7 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn signal(&self) -> Option<Signal> {
-        self.encoders
-            .first()
-            .and_then(opus_encoder::Encoder::signal)
+        self.encoders.first().and_then(opus::Encoder::signal)
     }
 
     /// Returns the in-band FEC setting of the first stream.
@@ -663,7 +601,7 @@ impl Encoder {
     pub fn inband_fec(&self) -> InbandFec {
         self.encoders
             .first()
-            .map_or(InbandFec::Disabled, opus_encoder::Encoder::inband_fec)
+            .map_or(InbandFec::Disabled, opus::Encoder::inband_fec)
     }
 
     /// Returns the expected packet loss percentage of the first stream.
@@ -673,7 +611,7 @@ impl Encoder {
     pub fn packet_loss(&self) -> PacketLoss {
         self.encoders.first().map_or_else(
             || PacketLoss::saturating_from(0),
-            opus_encoder::Encoder::packet_loss,
+            opus::Encoder::packet_loss,
         )
     }
 
@@ -684,7 +622,7 @@ impl Encoder {
     pub fn dtx(&self) -> Dtx {
         self.encoders
             .first()
-            .map_or(Dtx::Disabled, opus_encoder::Encoder::dtx)
+            .map_or(Dtx::Disabled, opus::Encoder::dtx)
     }
 
     /// Returns the forced channel count of the first stream.
@@ -694,7 +632,7 @@ impl Encoder {
     pub fn force_channels(&self) -> Option<Channels> {
         self.encoders
             .first()
-            .and_then(opus_encoder::Encoder::force_channels)
+            .and_then(opus::Encoder::force_channels)
     }
 
     /// Returns the input bit depth of the first stream.
@@ -702,10 +640,9 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
-        self.encoders.first().map_or_else(
-            || LsbDepth::saturating_from(24),
-            opus_encoder::Encoder::lsb_depth,
-        )
+        self.encoders
+            .first()
+            .map_or_else(|| LsbDepth::saturating_from(24), opus::Encoder::lsb_depth)
     }
 
     /// Returns the frame duration setting.
@@ -723,7 +660,7 @@ impl Encoder {
     pub fn prediction(&self) -> Prediction {
         self.encoders
             .first()
-            .map_or(Prediction::Enabled, opus_encoder::Encoder::prediction)
+            .map_or(Prediction::Enabled, opus::Encoder::prediction)
     }
 
     /// Returns the phase inversion setting of the first stream.
@@ -731,10 +668,9 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn phase_inversion(&self) -> PhaseInversion {
-        self.encoders.first().map_or(
-            PhaseInversion::Enabled,
-            opus_encoder::Encoder::phase_inversion,
-        )
+        self.encoders
+            .first()
+            .map_or(PhaseInversion::Enabled, opus::Encoder::phase_inversion)
     }
 
     /// Returns the quality extension setting of the first stream.
@@ -745,7 +681,7 @@ impl Encoder {
     pub fn qext(&self) -> Qext {
         self.encoders
             .first()
-            .map_or(Qext::Disabled, opus_encoder::Encoder::qext)
+            .map_or(Qext::Disabled, opus::Encoder::qext)
     }
 
     /// Returns the sum of the streams' bitrates, in bits per second.
@@ -753,10 +689,7 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encoder_ctl
     #[must_use]
     pub fn bitrate(&self) -> u32 {
-        self.encoders
-            .iter()
-            .map(opus_encoder::Encoder::bitrate)
-            .sum()
+        self.encoders.iter().map(opus::Encoder::bitrate).sum()
     }
 
     /// Encodes a frame of interleaved `i16` samples into `output`, and returns the bytes written.
@@ -1124,225 +1057,5 @@ impl Encoder {
             tot_size += len;
         }
         tot_size
-    }
-}
-
-/// Returns each channel's position in a surround mix: 0 not mixed, 1 left, 2 center, 3 right.
-///
-/// Upstream C: src/opus_multistream_encoder.c:channel_pos
-fn channel_pos(channels: i32) -> [i32; 8] {
-    match channels {
-        4 => [1, 3, 1, 3, 0, 0, 0, 0],
-        3 | 5 | 6 => [1, 2, 3, 1, 3, 0, 0, 0],
-        7 => [1, 2, 3, 1, 3, 2, 0, 0],
-        8 => [1, 2, 3, 1, 3, 1, 3, 0],
-        _ => [0; 8],
-    }
-}
-
-/// Returns a rough approximation of `log2(2^a + 2^b)`.
-///
-/// Upstream C: src/opus_multistream_encoder.c:logSum
-#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
-fn log_sum(a: f32, b: f32) -> f32 {
-    const DIFF_TABLE: [f32; 17] = [
-        0.5000000, 0.2924813, 0.1609640, 0.0849625, 0.0437314, 0.0221971, 0.0111839, 0.0056136,
-        0.0028123, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-    ];
-    let (max, diff) = if a > b { (a, a - b) } else { (b, b - a) };
-    if diff.is_nan() || diff >= 8.0 {
-        return max;
-    }
-    let low = (2.0 * diff).floor() as i32;
-    let frac = 2.0 * diff - low as f32;
-    let low = low as usize;
-    max + DIFF_TABLE[low] + frac * (DIFF_TABLE[low + 1] - DIFF_TABLE[low])
-}
-
-/// Returns the greater of `a` and `b`, or `b` if either is NaN.
-///
-/// Upstream C: celt/arch.h:MAX32
-fn max32(a: f32, b: f32) -> f32 {
-    if a > b { a } else { b }
-}
-
-/// Computes each channel's band energies relative to the masking of the other channels.
-///
-/// Upstream C: src/opus_multistream_encoder.c:surround_analysis
-#[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
-fn surround_analysis(
-    mode: &CustomMode,
-    pcm: &ChannelSource<'_>,
-    band_log_e: &mut [f32],
-    mem: &mut [f32],
-    preemph_mem: &mut [f32],
-    scratch: &mut [f32],
-    len: i32,
-    overlap: usize,
-    channels: i32,
-    rate: i32,
-    arch: Arch,
-) -> Result<(), Error> {
-    let upsample = resampling_factor(rate);
-    let frame_size = len * upsample;
-
-    // LM = log2(frame_size / 120)
-    let mut lm = 0;
-    while lm < mode.max_lm {
-        if mode.short_mdct_size << lm == frame_size {
-            break;
-        }
-        lm += 1;
-    }
-    let freq_size = (mode.short_mdct_size << lm) as usize;
-    let frame_len = frame_size as usize;
-
-    let (input, scratch) = scratch.split_at_mut(frame_len + overlap);
-    let (x, scratch) = scratch.split_at_mut(len as usize);
-    let freq = &mut scratch[..freq_size];
-
-    let pos = channel_pos(channels);
-    let mut mask_log_e = [[-28.0f32; 21]; 3];
-
-    for c in 0..channels as usize {
-        let nb_frames = frame_len / freq_size;
-        input[..overlap].copy_from_slice(&mem[c * overlap..c * overlap + overlap]);
-        pcm.copy_channel_in(x, 1, channels as usize, c, len as usize)?;
-        preemphasis(
-            x,
-            &mut input[overlap..],
-            frame_size,
-            1,
-            upsample,
-            &mode.preemph,
-            &mut preemph_mem[c],
-            0,
-        );
-        // Upstream passes arch 0 here, selecting the C kernel on every target.
-        let sum = inner_prod(input, input, frame_len + overlap, Arch::Scalar);
-        // NaNs and signals large enough to cause them further down are dropped.
-        if sum.is_nan() || sum >= 1e18 {
-            input.fill(0.0);
-            preemph_mem[c] = 0.0;
-        }
-        let mut band_e = [0f32; 21];
-        for frame in 0..nb_frames {
-            let mut tmp_e = [0f32; 21];
-            let start = freq_size * frame;
-            mode.mdct.forward(
-                &input[start..start + freq_size + overlap],
-                freq,
-                mode.window,
-                overlap,
-                (mode.max_lm - lm) as usize,
-                1,
-            );
-            if upsample != 1 {
-                let bound = freq_size / upsample as usize;
-                for f in &mut freq[..bound] {
-                    *f *= upsample as f32;
-                }
-                freq[bound..].fill(0.0);
-            }
-            compute_band_energies(mode, freq, &mut tmp_e, 21, 1, lm, arch);
-            // With several frames, take the highest energy.
-            for (e, &t) in band_e.iter_mut().zip(&tmp_e) {
-                *e = max32(*e, t);
-            }
-        }
-        let log_e = &mut band_log_e[21 * c..21 * c + 21];
-        amp2_log2(mode, 21, 21, &band_e, log_e, 1);
-        // Spread by -6 dB per band going up and -12 dB per band going down.
-        for i in 1..21 {
-            log_e[i] = max32(log_e[i], log_e[i - 1] - 1.0);
-        }
-        for i in (0..20).rev() {
-            log_e[i] = max32(log_e[i], log_e[i + 1] - 2.0);
-        }
-        match pos[c] {
-            1 => {
-                for (m, &e) in mask_log_e[0].iter_mut().zip(log_e.iter()) {
-                    *m = log_sum(*m, e);
-                }
-            }
-            3 => {
-                for (m, &e) in mask_log_e[2].iter_mut().zip(log_e.iter()) {
-                    *m = log_sum(*m, e);
-                }
-            }
-            2 => {
-                for (i, &e) in log_e.iter().enumerate() {
-                    mask_log_e[0][i] = log_sum(mask_log_e[0][i], e - 0.5);
-                    mask_log_e[2][i] = log_sum(mask_log_e[2][i], e - 0.5);
-                }
-            }
-            _ => {}
-        }
-        mem[c * overlap..c * overlap + overlap]
-            .copy_from_slice(&input[frame_len..frame_len + overlap]);
-    }
-    for i in 0..21 {
-        let (left, right) = (mask_log_e[0][i], mask_log_e[2][i]);
-        mask_log_e[1][i] = if left < right { left } else { right };
-    }
-    let channel_offset = 0.5f32 * log2(2.0f32 / (channels - 1) as f32);
-    for mask in &mut mask_log_e {
-        for m in mask.iter_mut() {
-            *m += channel_offset;
-        }
-    }
-    for c in 0..channels as usize {
-        let log_e = &mut band_log_e[21 * c..21 * c + 21];
-        if pos[c] != 0 {
-            let mask = &mask_log_e[(pos[c] - 1) as usize];
-            for (e, &m) in log_e.iter_mut().zip(mask) {
-                *e -= m;
-            }
-        } else {
-            log_e.fill(0.0);
-        }
-    }
-    Ok(())
-}
-
-/// Returns the layout `family` defines for `channels` channels.
-///
-/// Upstream C: src/opus_multistream_encoder.c:opus_multistream_surround_encoder_init
-fn surround_layout(channels: u8, family: MappingFamily) -> Result<Layout, Error> {
-    if channels == 0 {
-        return Err(Error::BadArg);
-    }
-    let len = usize::from(channels);
-    match family {
-        MappingFamily::Rtp => match channels {
-            1 => Layout::new(1, 0, &[0]),
-            2 => Layout::new(1, 1, &[0, 1]),
-            _ => Err(Error::Unimplemented),
-        },
-        MappingFamily::Vorbis => {
-            let vorbis = VORBIS_MAPPINGS.get(len - 1).ok_or(Error::Unimplemented)?;
-            Layout::new(
-                vorbis.streams,
-                vorbis.coupled_streams,
-                &vorbis.mapping[..len],
-            )
-        }
-        MappingFamily::Ambisonics => {
-            let (order_plus_one, has_nondiegetic) =
-                ambisonics_order(channels).ok_or(Error::BadArg)?;
-            let coupled_streams = u8::from(has_nondiegetic);
-            let streams = order_plus_one * order_plus_one + coupled_streams;
-            let coupled_channels = 2 * coupled_streams;
-            let mapping: Vec<u8> = (0..streams - coupled_streams)
-                .map(|stream| coupled_channels + stream)
-                .chain(0..coupled_channels)
-                .collect();
-            Layout::new(streams, coupled_streams, &mapping)
-        }
-        MappingFamily::Discrete => {
-            let mapping: Vec<u8> = (0..channels).collect();
-            Layout::new(channels, 0, &mapping)
-        }
-        MappingFamily::AmbisonicsProjection => Err(Error::Unimplemented),
     }
 }

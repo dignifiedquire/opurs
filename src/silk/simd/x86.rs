@@ -16,6 +16,7 @@ use crate::silk::{
     },
     fixed_point::{
         RAND_INCREMENT, RAND_MULTIPLIER, div32_varq, inverse32_varq, lin2log, rand, rshift_round,
+        smlawb, smlawt, smulbb, smulwb, smulww,
     },
     indices::SideInfoIndices,
     nsq::{NsqConfig, NsqState},
@@ -179,8 +180,8 @@ pub(crate) fn noise_shape_quantizer_short_prediction_sse4_1(
         out += _mm_cvtsi128_si32(sum);
 
         // Remaining 2 elements (indices 8, 9)
-        out = (i64::from(out) + ((i64::from(buf32[b - 9]) * i64::from(coef16[8])) >> 16)) as i32;
-        out = (i64::from(out) + ((i64::from(buf32[b - 10]) * i64::from(coef16[9])) >> 16)) as i32;
+        out = smlawb(out, buf32[b - 9], i32::from(coef16[8]));
+        out = smlawb(out, buf32[b - 10], i32::from(coef16[9]));
     }
 
     out
@@ -215,7 +216,7 @@ pub(crate) fn vad_energy_sse2(x: &[i16]) -> i32 {
     // Handle remaining elements
     for &xi in tail {
         let x_tmp = i32::from(xi) >> 3;
-        result += i32::from(x_tmp as i16) * i32::from(x_tmp as i16);
+        result += smulbb(x_tmp, x_tmp);
     }
 
     result
@@ -314,20 +315,18 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
         storeu_i32x4(out4, 0, result);
     }
     for (x, out) in xs.remainder().iter().zip(outs.into_remainder()) {
-        *out = ((i64::from(*x) * i64::from(inv_gain_q26)) >> 16) as i32;
+        *out = smulww(i32::from(*x), inv_gain_q26);
     }
 
     // LTP state rewhitening (scalar)
     if nsq.rewhite_flag != 0 {
         if subfr == 0 {
-            inv_gain_q31 = ((((i64::from(inv_gain_q31) * i64::from(ltp_scale_q14 as i16)) >> 16)
-                as i32 as u32)
-                << 2) as i32;
+            inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
         }
         let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
         let end = nsq.s_ltp_buf_idx as usize;
         for j in start..end {
-            s_ltp_q15[j] = ((i64::from(inv_gain_q31) * i64::from(s_ltp[j])) >> 16) as i32;
+            s_ltp_q15[j] = smulwb(inv_gain_q31, i32::from(s_ltp[j]));
         }
     }
 
@@ -353,7 +352,7 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
             storeu_i32x4(v4, 0, result);
         }
         for v in shp.into_remainder() {
-            *v = ((i64::from(gain_adj_q16) * i64::from(*v)) >> 16) as i32;
+            *v = smulww(gain_adj_q16, *v);
         }
 
         // Scale LTP prediction state
@@ -361,27 +360,23 @@ pub(crate) fn nsq_del_dec_scale_states_sse4_1(
             let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
             let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
             for val in s_ltp_q15[start..end].iter_mut() {
-                *val = ((i64::from(gain_adj_q16) * i64::from(*val)) >> 16) as i32;
+                *val = smulww(gain_adj_q16, *val);
             }
         }
 
         // Per-state scaling
         for ps_dd in ps_del_dec[..n_states_delayed_decision as usize].iter_mut() {
-            ps_dd.lf_ar_q14 = ((i64::from(gain_adj_q16) * i64::from(ps_dd.lf_ar_q14)) >> 16) as i32;
-            ps_dd.diff_q14 = ((i64::from(gain_adj_q16) * i64::from(ps_dd.diff_q14)) >> 16) as i32;
+            ps_dd.lf_ar_q14 = smulww(gain_adj_q16, ps_dd.lf_ar_q14);
+            ps_dd.diff_q14 = smulww(gain_adj_q16, ps_dd.diff_q14);
             for j in 0..NSQ_LPC_BUF_LENGTH {
-                ps_dd.s_lpc_q14[j] =
-                    ((i64::from(gain_adj_q16) * i64::from(ps_dd.s_lpc_q14[j])) >> 16) as i32;
+                ps_dd.s_lpc_q14[j] = smulww(gain_adj_q16, ps_dd.s_lpc_q14[j]);
             }
             for j in 0..MAX_SHAPE_LPC_ORDER as usize {
-                ps_dd.s_ar2_q14[j] =
-                    ((i64::from(gain_adj_q16) * i64::from(ps_dd.s_ar2_q14[j])) >> 16) as i32;
+                ps_dd.s_ar2_q14[j] = smulww(gain_adj_q16, ps_dd.s_ar2_q14[j]);
             }
             for j in 0..DECISION_DELAY as usize {
-                ps_dd.pred_q15[j] =
-                    ((i64::from(gain_adj_q16) * i64::from(ps_dd.pred_q15[j])) >> 16) as i32;
-                ps_dd.shape_q14[j] =
-                    ((i64::from(gain_adj_q16) * i64::from(ps_dd.shape_q14[j])) >> 16) as i32;
+                ps_dd.pred_q15[j] = smulww(gain_adj_q16, ps_dd.pred_q15[j]);
+                ps_dd.shape_q14[j] = smulww(gain_adj_q16, ps_dd.shape_q14[j]);
             }
         }
 
@@ -477,10 +472,12 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             let sum4 = _mm_add_epi32(tmpa, tmpb);
             let sum2 = _mm_add_epi32(sum4, _mm_shuffle_epi32(sum4, 0x0E));
             ltp_pred_q14 += _mm_cvtsi128_si32(sum2);
-            ltp_pred_q14 = (i64::from(ltp_pred_q14)
-                + ((i64::from(s_ltp_q15[pred_lag_idx - 4]) * i64::from(b_q14[4])) >> 16))
-                as i32;
-            ltp_pred_q14 = ((ltp_pred_q14 as u32) << 1) as i32;
+            ltp_pred_q14 = smlawb(
+                ltp_pred_q14,
+                s_ltp_q15[pred_lag_idx - 4],
+                i32::from(b_q14[4]),
+            );
+            ltp_pred_q14 <<= 1;
             pred_lag_idx += 1;
         } else {
             ltp_pred_q14 = 0;
@@ -490,16 +487,17 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
         let n_ltp_q14: i32;
         if lag > 0 {
             n_ltp_q14 = {
-                let t = (i64::from(
+                let t1 = smulwb(
                     nsq.s_ltp_shp_q14[shp_lag_idx]
                         .saturating_add(nsq.s_ltp_shp_q14[shp_lag_idx - 2]),
-                ) * i64::from(harm_shape_fir_packed_q14 as i16))
-                    >> 16;
-                let t2 = (t
-                    + ((i64::from(nsq.s_ltp_shp_q14[shp_lag_idx - 1])
-                        * (i64::from(harm_shape_fir_packed_q14) >> 16))
-                        >> 16)) as i32;
-                ltp_pred_q14 - ((t2 as u32) << 2) as i32
+                    harm_shape_fir_packed_q14,
+                );
+                let t2 = smlawt(
+                    t1,
+                    nsq.s_ltp_shp_q14[shp_lag_idx - 1],
+                    harm_shape_fir_packed_q14,
+                );
+                ltp_pred_q14 - (t2 << 2)
             };
             shp_lag_idx += 1;
         } else {
@@ -564,32 +562,22 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
                 let hi = _mm_shuffle_epi32(acc, 0x0E);
                 acc = _mm_add_epi32(acc, hi);
                 lpc_pred_q14 += _mm_cvtsi128_si32(acc);
-                lpc_pred_q14 = (i64::from(lpc_pred_q14)
-                    + ((i64::from(lpc[7]) * i64::from(a_q12[8])) >> 16))
-                    as i32;
-                lpc_pred_q14 = (i64::from(lpc_pred_q14)
-                    + ((i64::from(lpc[6]) * i64::from(a_q12[9])) >> 16))
-                    as i32;
+                lpc_pred_q14 = smlawb(lpc_pred_q14, lpc[7], i32::from(a_q12[8]));
+                lpc_pred_q14 = smlawb(lpc_pred_q14, lpc[6], i32::from(a_q12[9]));
             }
 
-            lpc_pred_q14 = ((lpc_pred_q14 as u32) << 4) as i32;
+            lpc_pred_q14 <<= 4;
 
             // ---- Noise shaping with warping (scalar) ----
             let mut n_ar_q14 = n_ar_q11[k];
-            n_ar_q14 = ((n_ar_q14 as u32) << 1) as i32;
-            n_ar_q14 = (i64::from(n_ar_q14)
-                + ((i64::from(ps_dd.lf_ar_q14) * i64::from(tilt_q14 as i16)) >> 16))
-                as i32;
-            n_ar_q14 = ((n_ar_q14 as u32) << 2) as i32;
+            n_ar_q14 <<= 1;
+            n_ar_q14 = smlawb(n_ar_q14, ps_dd.lf_ar_q14, tilt_q14);
+            n_ar_q14 <<= 2;
 
             let n_lf_q14: i32 = {
-                let t1 = ((i64::from(ps_dd.shape_q14[*smpl_buf_idx as usize])
-                    * i64::from(lf_shp_q14 as i16))
-                    >> 16) as i32;
-                let t2 = (i64::from(t1)
-                    + ((i64::from(ps_dd.lf_ar_q14) * (i64::from(lf_shp_q14) >> 16)) >> 16))
-                    as i32;
-                ((t2 as u32) << 2) as i32
+                let t1 = smulwb(ps_dd.shape_q14[*smpl_buf_idx as usize], lf_shp_q14);
+                let t2 = smlawt(t1, ps_dd.lf_ar_q14, lf_shp_q14);
+                t2 << 2
             };
 
             // ---- Combine prediction and noise feedback ----
@@ -622,30 +610,30 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             let rd1_q10: i32;
             let rd2_q10: i32;
             if q1_q0 > 0 {
-                q1_q10 = ((q1_q0 as u32) << 10) as i32 - 80 + offset_q10;
+                q1_q10 = (q1_q0 << 10) - 80 + offset_q10;
                 q2_q10 = q1_q10 + 1024;
-                rd1_q10 = i32::from(q1_q10 as i16) * i32::from(lambda_q10 as i16);
-                rd2_q10 = i32::from(q2_q10 as i16) * i32::from(lambda_q10 as i16);
+                rd1_q10 = smulbb(q1_q10, lambda_q10);
+                rd2_q10 = smulbb(q2_q10, lambda_q10);
             } else if q1_q0 == 0 {
                 q1_q10 = offset_q10;
                 q2_q10 = q1_q10 + (1024 - 80);
-                rd1_q10 = i32::from(q1_q10 as i16) * i32::from(lambda_q10 as i16);
-                rd2_q10 = i32::from(q2_q10 as i16) * i32::from(lambda_q10 as i16);
+                rd1_q10 = smulbb(q1_q10, lambda_q10);
+                rd2_q10 = smulbb(q2_q10, lambda_q10);
             } else if q1_q0 == -1 {
                 q2_q10 = offset_q10;
                 q1_q10 = q2_q10 - (1024 - 80);
-                rd1_q10 = i32::from(-q1_q10 as i16) * i32::from(lambda_q10 as i16);
-                rd2_q10 = i32::from(q2_q10 as i16) * i32::from(lambda_q10 as i16);
+                rd1_q10 = smulbb(-q1_q10, lambda_q10);
+                rd2_q10 = smulbb(q2_q10, lambda_q10);
             } else {
-                q1_q10 = ((q1_q0 as u32) << 10) as i32 + 80 + offset_q10;
+                q1_q10 = (q1_q0 << 10) + 80 + offset_q10;
                 q2_q10 = q1_q10 + 1024;
-                rd1_q10 = i32::from(-q1_q10 as i16) * i32::from(lambda_q10 as i16);
-                rd2_q10 = i32::from(-q2_q10 as i16) * i32::from(lambda_q10 as i16);
+                rd1_q10 = smulbb(-q1_q10, lambda_q10);
+                rd2_q10 = smulbb(-q2_q10, lambda_q10);
             }
             let mut rr_q10 = r_q10 - q1_q10;
-            let rd1_q10 = (rd1_q10 + i32::from(rr_q10 as i16) * i32::from(rr_q10 as i16)) >> 10;
+            let rd1_q10 = (rd1_q10 + smulbb(rr_q10, rr_q10)) >> 10;
             rr_q10 = r_q10 - q2_q10;
-            let rd2_q10 = (rd2_q10 + i32::from(rr_q10 as i16) * i32::from(rr_q10 as i16)) >> 10;
+            let rd2_q10 = (rd2_q10 + smulbb(rr_q10, rr_q10)) >> 10;
 
             if rd1_q10 < rd2_q10 {
                 ps_sample_state[k][0].rd_q10 = ps_dd.rd_q10 + rd1_q10;
@@ -660,26 +648,26 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             }
 
             // Compute outputs for best and second-best
-            let mut exc_q14 = ((ps_sample_state[k][0].q_q10 as u32) << 4) as i32;
+            let mut exc_q14 = ps_sample_state[k][0].q_q10 << 4;
             if ps_dd.seed < 0 {
                 exc_q14 = -exc_q14;
             }
             let mut lpc_exc_q14 = exc_q14 + ltp_pred_q14;
             let mut xq_q14 = lpc_exc_q14.wrapping_add(lpc_pred_q14);
-            ps_sample_state[k][0].diff_q14 = xq_q14.wrapping_sub(((x_q10_i as u32) << 4) as i32);
+            ps_sample_state[k][0].diff_q14 = xq_q14.wrapping_sub(x_q10_i << 4);
             let mut s_lf_ar_shp_q14 = ps_sample_state[k][0].diff_q14.wrapping_sub(n_ar_q14);
             ps_sample_state[k][0].s_ltp_shp_q14 = s_lf_ar_shp_q14.saturating_sub(n_lf_q14);
             ps_sample_state[k][0].lf_ar_q14 = s_lf_ar_shp_q14;
             ps_sample_state[k][0].lpc_exc_q14 = lpc_exc_q14;
             ps_sample_state[k][0].xq_q14 = xq_q14;
 
-            exc_q14 = ((ps_sample_state[k][1].q_q10 as u32) << 4) as i32;
+            exc_q14 = ps_sample_state[k][1].q_q10 << 4;
             if ps_dd.seed < 0 {
                 exc_q14 = -exc_q14;
             }
             lpc_exc_q14 = exc_q14 + ltp_pred_q14;
             xq_q14 = lpc_exc_q14.wrapping_add(lpc_pred_q14);
-            ps_sample_state[k][1].diff_q14 = xq_q14.wrapping_sub(((x_q10_i as u32) << 4) as i32);
+            ps_sample_state[k][1].diff_q14 = xq_q14.wrapping_sub(x_q10_i << 4);
             s_lf_ar_shp_q14 = ps_sample_state[k][1].diff_q14.wrapping_sub(n_ar_q14);
             ps_sample_state[k][1].s_ltp_shp_q14 = s_lf_ar_shp_q14.saturating_sub(n_lf_q14);
             ps_sample_state[k][1].lf_ar_q14 = s_lf_ar_shp_q14;
@@ -765,10 +753,9 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
             ps_dd.s_lpc_q14[NSQ_LPC_BUF_LENGTH + _i] = ps_ss.xq_q14;
             ps_dd.xq_q14[*smpl_buf_idx as usize] = ps_ss.xq_q14;
             ps_dd.q_q10[*smpl_buf_idx as usize] = ps_ss.q_q10;
-            ps_dd.pred_q15[*smpl_buf_idx as usize] = ((ps_ss.lpc_exc_q14 as u32) << 1) as i32;
+            ps_dd.pred_q15[*smpl_buf_idx as usize] = ps_ss.lpc_exc_q14 << 1;
             ps_dd.shape_q14[*smpl_buf_idx as usize] = ps_ss.s_ltp_shp_q14;
-            ps_dd.seed =
-                (ps_dd.seed as u32).wrapping_add((((ps_ss.q_q10 >> 9) + 1) >> 1) as u32) as i32;
+            ps_dd.seed = ps_dd.seed.wrapping_add(((ps_ss.q_q10 >> 9) + 1) >> 1);
             ps_dd.rand_state[*smpl_buf_idx as usize] = ps_dd.seed;
             ps_dd.rd_q10 = ps_ss.rd_q10;
         }
@@ -806,11 +793,11 @@ pub(crate) fn vq_wmat_ec_sse4_1(
     l: i32,
 ) {
     let mut neg_x_x_q24: [i32; 5] = [0; 5];
-    neg_x_x_q24[0] = -(((x_x_q17[0] as u32) << 7) as i32);
-    neg_x_x_q24[1] = -(((x_x_q17[1] as u32) << 7) as i32);
-    neg_x_x_q24[2] = -(((x_x_q17[2] as u32) << 7) as i32);
-    neg_x_x_q24[3] = -(((x_x_q17[3] as u32) << 7) as i32);
-    neg_x_x_q24[4] = -(((x_x_q17[4] as u32) << 7) as i32);
+    neg_x_x_q24[0] = -(x_x_q17[0] << 7);
+    neg_x_x_q24[1] = -(x_x_q17[1] << 7);
+    neg_x_x_q24[2] = -(x_x_q17[2] << 7);
+    neg_x_x_q24[3] = -(x_x_q17[3] << 7);
+    neg_x_x_q24[4] = -(x_x_q17[4] << 7);
 
     // The raw loads below read xx_q17[1..5] and cb_q7 up to row l - 1.
     assert!(l >= 0 && xx_q17.len() >= LTP_ORDER * LTP_ORDER);
@@ -830,12 +817,11 @@ pub(crate) fn vq_wmat_ec_sse4_1(
         let gain_tmp_q7 = i32::from(cb_gain_q7[k]);
         let mut sum1_q15: i32 = (1.001f64 * f64::from((1) << 15) + 0.5f64) as i32;
 
-        let penalty: i32 = (((if gain_tmp_q7 - max_gain_q7 > 0 {
+        let penalty: i32 = (if gain_tmp_q7 - max_gain_q7 > 0 {
             gain_tmp_q7 - max_gain_q7
         } else {
             0
-        }) as u32)
-            << 11) as i32;
+        }) << 11;
 
         // First row of XX_Q17 — SIMD accelerated
         // Sign-extend cb_row_Q7[1..5] from i8 to i32
@@ -852,46 +838,35 @@ pub(crate) fn vq_wmat_ec_sse4_1(
         let mut sum2_q24: i32 = _mm_cvtsi128_si32(v_acc1);
 
         sum2_q24 = neg_x_x_q24[0].wrapping_add(sum2_q24);
-        sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
+        sum2_q24 <<= 1;
         sum2_q24 = sum2_q24.wrapping_add(xx_q17[0].wrapping_mul(i32::from(cb_q7[cb_row_off])));
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(cb_q7[cb_row_off]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off]));
 
         // Rows 2-5: scalar (same as scalar version)
         sum2_q24 = neg_x_x_q24[1] + xx_q17[7] * i32::from(cb_q7[cb_row_off + 2]);
         sum2_q24 += xx_q17[8] * i32::from(cb_q7[cb_row_off + 3]);
         sum2_q24 += xx_q17[9] * i32::from(cb_q7[cb_row_off + 4]);
-        sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
+        sum2_q24 <<= 1;
         sum2_q24 += xx_q17[6] * i32::from(cb_q7[cb_row_off + 1]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(cb_q7[cb_row_off + 1]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 1]));
 
         sum2_q24 = neg_x_x_q24[2] + xx_q17[13] * i32::from(cb_q7[cb_row_off + 3]);
         sum2_q24 += xx_q17[14] * i32::from(cb_q7[cb_row_off + 4]);
-        sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
+        sum2_q24 <<= 1;
         sum2_q24 += xx_q17[12] * i32::from(cb_q7[cb_row_off + 2]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(cb_q7[cb_row_off + 2]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 2]));
 
         sum2_q24 = neg_x_x_q24[3] + xx_q17[19] * i32::from(cb_q7[cb_row_off + 4]);
-        sum2_q24 = ((sum2_q24 as u32) << 1) as i32;
+        sum2_q24 <<= 1;
         sum2_q24 += xx_q17[18] * i32::from(cb_q7[cb_row_off + 3]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(cb_q7[cb_row_off + 3]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 3]));
 
-        sum2_q24 = ((neg_x_x_q24[4] as u32) << 1) as i32;
+        sum2_q24 = neg_x_x_q24[4] << 1;
         sum2_q24 += xx_q17[24] * i32::from(cb_q7[cb_row_off + 4]);
-        sum1_q15 = (i64::from(sum1_q15)
-            + ((i64::from(sum2_q24) * i64::from(i16::from(cb_q7[cb_row_off + 4]))) >> 16))
-            as i32;
+        sum1_q15 = smlawb(sum1_q15, sum2_q24, i32::from(cb_q7[cb_row_off + 4]));
 
         if sum1_q15 >= 0 {
-            let bits_res_q8 = i32::from(subfr_len as i16)
-                * i32::from((lin2log(sum1_q15 + penalty) - ((15) << 7)) as i16);
+            let bits_res_q8 = smulbb(subfr_len, lin2log(sum1_q15 + penalty) - (15 << 7));
             let bits_tot_q8 = bits_res_q8 + (u32::from(cl_q5[k]) << (3 - 1)) as i32;
             if bits_tot_q8 <= *rate_dist_q8 {
                 *rate_dist_q8 = bits_tot_q8;
@@ -1075,7 +1050,7 @@ fn mm_smulww_epi32(a: __m128i, b: i32) -> __m128i {
 fn mm_smulwb_epi32(a: __m128i, b: i32) -> __m128i {
     cvtepi64_epi32_high(_mm256_mul_epi32(
         _mm256_cvtepi32_epi64(a),
-        _mm256_set1_epi32((b as u32).wrapping_shl(16) as i32),
+        _mm256_set1_epi32(b << 16),
     ))
 }
 
@@ -1292,7 +1267,7 @@ fn lpc_analysis_filter_avx2(out: &mut [i16], input: &[i16], b: &[i16], len: i32,
         let out32_q12 = mm256_hsum_epi32(sum);
 
         // Subtract prediction: silk_LSHIFT(in[_i], 12) - out32_q12
-        let out32_q12 = (((i32::from(input[i]) as u32) << 12) as i32).wrapping_sub(out32_q12);
+        let out32_q12 = (i32::from(input[i]) << 12).wrapping_sub(out32_q12);
 
         // Scale to Q0 with rounding
         let out32 = rshift_round(out32_q12, 12);
@@ -1434,22 +1409,12 @@ fn noise_shape_quantizer_del_dec_avx2(
         if signal_type == TYPE_VOICED {
             let mut ltp = 2i32;
             // smulwb = (a * (i16)b) >> 16
-            ltp = (i64::from(ltp)
-                + ((i64::from(s_ltp_q15[pred_lag_ptr_idx]) * i64::from(b_q14[0])) >> 16))
-                as i32;
-            ltp = (i64::from(ltp)
-                + ((i64::from(s_ltp_q15[pred_lag_ptr_idx - 1]) * i64::from(b_q14[1])) >> 16))
-                as i32;
-            ltp = (i64::from(ltp)
-                + ((i64::from(s_ltp_q15[pred_lag_ptr_idx - 2]) * i64::from(b_q14[2])) >> 16))
-                as i32;
-            ltp = (i64::from(ltp)
-                + ((i64::from(s_ltp_q15[pred_lag_ptr_idx - 3]) * i64::from(b_q14[3])) >> 16))
-                as i32;
-            ltp = (i64::from(ltp)
-                + ((i64::from(s_ltp_q15[pred_lag_ptr_idx - 4]) * i64::from(b_q14[4])) >> 16))
-                as i32;
-            ltp_pred_q14 = ((ltp as u32) << 1) as i32; // Q13 -> Q14
+            ltp = smlawb(ltp, s_ltp_q15[pred_lag_ptr_idx], i32::from(b_q14[0]));
+            ltp = smlawb(ltp, s_ltp_q15[pred_lag_ptr_idx - 1], i32::from(b_q14[1]));
+            ltp = smlawb(ltp, s_ltp_q15[pred_lag_ptr_idx - 2], i32::from(b_q14[2]));
+            ltp = smlawb(ltp, s_ltp_q15[pred_lag_ptr_idx - 3], i32::from(b_q14[3]));
+            ltp = smlawb(ltp, s_ltp_q15[pred_lag_ptr_idx - 4], i32::from(b_q14[4]));
+            ltp_pred_q14 = ltp << 1; // Q13 -> Q14
             pred_lag_ptr_idx += 1;
         } else {
             ltp_pred_q14 = 0;
@@ -1463,13 +1428,14 @@ fn noise_shape_quantizer_del_dec_avx2(
                 nsq.s_ltp_shp_q14[shp_lag_ptr_idx - 2],
             );
             // smulwb
-            n = ((i64::from(n) * i64::from(harm_shape_fir_packed_q14 as i16)) >> 16) as i32;
+            n = smulwb(n, harm_shape_fir_packed_q14);
             // silk_SMULWT
-            n = (i64::from(n)
-                + ((i64::from(nsq.s_ltp_shp_q14[shp_lag_ptr_idx - 1])
-                    * (i64::from(harm_shape_fir_packed_q14) >> 16))
-                    >> 16)) as i32;
-            n_ltp_q14 = ltp_pred_q14 - ((n as u32) << 2) as i32; // Q12 -> Q14
+            n = smlawt(
+                n,
+                nsq.s_ltp_shp_q14[shp_lag_ptr_idx - 1],
+                harm_shape_fir_packed_q14,
+            );
+            n_ltp_q14 = ltp_pred_q14 - (n << 2); // Q12 -> Q14
             shp_lag_ptr_idx += 1;
         } else {
             n_ltp_q14 = 0;
@@ -1595,8 +1561,7 @@ fn noise_shape_quantizer_del_dec_avx2(
         let mut ss_xq_q14 = _mm256_add_epi32(exc_q14, _mm256_broadcastsi128_si256(lpc_pred_q14));
 
         // Update states
-        let mut ss_diff_q14 =
-            _mm256_sub_epi32(ss_xq_q14, _mm256_set1_epi32(((x_q10_i as u32) << 4) as i32));
+        let mut ss_diff_q14 = _mm256_sub_epi32(ss_xq_q14, _mm256_set1_epi32(x_q10_i << 4));
         let mut ss_lf_ar_q14 = _mm256_sub_epi32(ss_diff_q14, _mm256_broadcastsi128_si256(n_ar_q14));
         let mut ss_s_ltp_shp_q14 =
             mm256_sub_sat_epi32(ss_lf_ar_q14, _mm256_broadcastsi128_si256(n_lf_q14));
@@ -1757,7 +1722,7 @@ fn nsq_del_dec_scale_states_avx2(
         storeu_i32x4(out4, 0, cvtepi64_epi32_high(x));
     }
     for (x, out) in xs.remainder().iter().zip(outs.into_remainder()) {
-        *out = ((i64::from(*x) * i64::from(inv_gain_q26)) >> 16) as i32;
+        *out = smulww(i32::from(*x), inv_gain_q26);
     }
 
     // After rewhitening the LTP state is un-scaled, so scale with inv_gain_Q16
@@ -1765,14 +1730,12 @@ fn nsq_del_dec_scale_states_avx2(
         if subfr == 0 {
             // Do LTP downscaling
             // silk_LSHIFT(smulwb(inv_gain_q31, ltp_scale_q14), 2)
-            inv_gain_q31 = ((((i64::from(inv_gain_q31) * i64::from(ltp_scale_q14 as i16)) >> 16)
-                as i32 as u32)
-                << 2) as i32;
+            inv_gain_q31 = smulwb(inv_gain_q31, ltp_scale_q14) << 2;
         }
         let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
         let end = nsq.s_ltp_buf_idx as usize;
         for jj in start..end {
-            s_ltp_q15[jj] = ((i64::from(inv_gain_q31) * i64::from(s_ltp[jj])) >> 16) as i32;
+            s_ltp_q15[jj] = smulwb(inv_gain_q31, i32::from(s_ltp[jj]));
         }
     }
 
@@ -1790,7 +1753,7 @@ fn nsq_del_dec_scale_states_avx2(
             storeu_i32x4(v4, 0, mm_smulww_epi32(loadu_i32x4(v4, 0), gain_adj_q16));
         }
         for v in shp.into_remainder() {
-            *v = ((i64::from(*v) * i64::from(gain_adj_q16)) >> 16) as i32;
+            *v = smulww(*v, gain_adj_q16);
         }
 
         // Scale long-term prediction state
@@ -1798,7 +1761,7 @@ fn nsq_del_dec_scale_states_avx2(
             let start = (nsq.s_ltp_buf_idx - lag - LTP_ORDER as i32 / 2) as usize;
             let end = (nsq.s_ltp_buf_idx - decision_delay) as usize;
             for val in s_ltp_q15[start..end].iter_mut() {
-                *val = ((i64::from(*val) * i64::from(gain_adj_q16)) >> 16) as i32;
+                *val = smulww(*val, gain_adj_q16);
             }
         }
 
@@ -1935,7 +1898,7 @@ pub(crate) fn nsq_del_dec_avx2(
         // Noise shape parameters
         debug_assert!(harm_shape_gain_q14[k] >= 0);
         let mut harm_shape_fir_packed_q14: i32 = harm_shape_gain_q14[k] >> 2;
-        harm_shape_fir_packed_q14 |= (((harm_shape_gain_q14[k] >> 1) as u32) << 16) as i32;
+        harm_shape_fir_packed_q14 |= (harm_shape_gain_q14[k] >> 1) << 16;
 
         nsq.rewhite_flag = 0;
         if i32::from(ps_indices.signal_type) == TYPE_VOICED {

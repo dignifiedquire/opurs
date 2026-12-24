@@ -13,7 +13,7 @@ use crate::silk::{
         MAX_LPC_ORDER, NLSF_QUANT_DEL_DEC_STATES, NLSF_QUANT_MAX_AMPLITUDE,
         NLSF_QUANT_MAX_AMPLITUDE_EXT,
     },
-    fixed_point::{div32_varq, lin2log},
+    fixed_point::{div32_varq, lin2log, smlawb, smulbb},
     nlsf::{insertion_sort_increasing, nlsf_stabilize},
 };
 
@@ -117,14 +117,13 @@ impl NlsfCodebook {
                 nlsf_tmp_q15[_i as usize] =
                     (i32::from(i16::from(p_cb_element[_i as usize]) as u16) << 7) as i16;
                 w_tmp_q9 = i32::from(p_cb_wght_q9[_i as usize]);
-                res_q10[_i as usize] = ((i32::from(
-                    (i32::from(p_nlsf_q15[_i as usize]) - i32::from(nlsf_tmp_q15[_i as usize]))
-                        as i16,
-                ) * i32::from(w_tmp_q9 as i16))
-                    >> 14) as i16;
+                res_q10[_i as usize] = (smulbb(
+                    i32::from(p_nlsf_q15[_i as usize]) - i32::from(nlsf_tmp_q15[_i as usize]),
+                    w_tmp_q9,
+                ) >> 14) as i16;
                 w_adj_q5[_i as usize] = div32_varq(
                     i32::from(p_w_q2[_i as usize]),
-                    i32::from(w_tmp_q9 as i16) * i32::from(w_tmp_q9 as i16),
+                    smulbb(w_tmp_q9, w_tmp_q9),
                     21,
                 ) as i16;
                 _i += 1;
@@ -152,7 +151,7 @@ impl NlsfCodebook {
                     i32::from(icdf_ptr[(ind1 - 1) as usize]) - i32::from(icdf_ptr[ind1 as usize]);
             }
             bits_q7 = ((8) << 7) - lin2log(prob_q8);
-            rd_q25[s as usize] += i32::from(bits_q7 as i16) * i32::from((nlsf_mu_q20 >> 2) as i16);
+            rd_q25[s as usize] += smulbb(bits_q7, nlsf_mu_q20 >> 2);
             s += 1;
         }
         insertion_sort_increasing(
@@ -201,8 +200,8 @@ impl NlsfCodebook {
             .iter_mut()
             .zip(res_q10.iter().zip(p_cb_wght_q9).zip(p_cb_element))
         {
-            nlsf_q15_tmp = ((i32::from(res_q10) as u32) << 14) as i32 / i32::from(p_cb_wght_q9)
-                + ((i16::from(p_cb_element) as u32) << 7) as i32;
+            nlsf_q15_tmp = (i32::from(res_q10) << 14) / i32::from(p_cb_wght_q9)
+                + (i32::from(p_cb_element) << 7);
             *out = nlsf_q15_tmp.clamp(0, 32767) as i16;
         }
         nlsf_stabilize(p_nlsf_q15, self.delta_min_q15);
@@ -216,11 +215,9 @@ impl NlsfCodebook {
         while _i < self.order as usize {
             entry = ec_sel_ptr[0];
             ec_sel_ptr = &ec_sel_ptr[1..];
-            ec_ix[_i] = (i32::from((i32::from(entry) >> 1 & 7) as i16)
-                * i32::from((2 * 4 + 1) as i16)) as i16;
+            ec_ix[_i] = smulbb(i32::from(entry) >> 1 & 7, 2 * 4 + 1) as i16;
             pred_q8[_i] = self.pred_q8[_i + (entry as usize & 1) * (self.order as usize - 1)];
-            ec_ix[_i + 1] = (i32::from((i32::from(entry) >> 5 & 7) as i16)
-                * i32::from((2 * 4 + 1) as i16)) as i16;
+            ec_ix[_i + 1] = smulbb(i32::from(entry) >> 5 & 7, 2 * 4 + 1) as i16;
             pred_q8[_i + 1] =
                 self.pred_q8[_i + (entry as usize >> 4 & 1) * (self.order as usize - 1) + 1];
             _i += 2;
@@ -269,7 +266,7 @@ fn nlsf_del_dec_quant(
     let mut out1_q10_table: [i32; 20] = [0; 20];
     _i = -NLSF_QUANT_MAX_AMPLITUDE_EXT;
     while _i < NLSF_QUANT_MAX_AMPLITUDE_EXT {
-        out0_q10 = ((_i as u32) << 10) as i32 as i16;
+        out0_q10 = (_i << 10) as i16;
         out1_q10 = (i32::from(out0_q10) + 1024) as i16;
         if _i > 0 {
             out0_q10 =
@@ -324,16 +321,12 @@ fn nlsf_del_dec_quant(
             rd_tmp_q25 = rd_q25[j as usize];
             diff_q10 = in_q10 - i32::from(out0_q10);
             rd_q25[j as usize] = rd_tmp_q25
-                + i32::from(diff_q10 as i16)
-                    * i32::from(diff_q10 as i16)
-                    * i32::from(w_q5[_i as usize])
-                + i32::from(mu_q20 as i16) * i32::from(rate0_q5 as i16);
+                + smulbb(diff_q10, diff_q10) * i32::from(w_q5[_i as usize])
+                + smulbb(mu_q20, rate0_q5);
             diff_q10 = in_q10 - i32::from(out1_q10);
             rd_q25[(j + n_states) as usize] = rd_tmp_q25
-                + i32::from(diff_q10 as i16)
-                    * i32::from(diff_q10 as i16)
-                    * i32::from(w_q5[_i as usize])
-                + i32::from(mu_q20 as i16) * i32::from(rate1_q5 as i16);
+                + smulbb(diff_q10, diff_q10) * i32::from(w_q5[_i as usize])
+                + smulbb(mu_q20, rate1_q5);
             j += 1;
         }
         if n_states <= NLSF_QUANT_DEL_DEC_STATES / 2 {
@@ -343,7 +336,7 @@ fn nlsf_del_dec_quant(
                     (i32::from(ind[j as usize][_i as usize]) + 1) as i8;
                 j += 1;
             }
-            n_states = ((n_states as u32) << 1) as i32;
+            n_states <<= 1;
             j = n_states;
             while j < NLSF_QUANT_DEL_DEC_STATES {
                 ind[j as usize][_i as usize] = ind[(j - n_states) as usize][_i as usize];
@@ -491,15 +484,13 @@ fn nlsf_residual_dequant(
         .rev()
     {
         let pred_q10 = (i32::from(out_q10 as i16) * i32::from(i16::from(pref_coef_q8))) >> 8;
-        out_q10 = ((index as u32) << 10) as i32;
+        out_q10 = i32::from(index) << 10;
         if out_q10 > 0 {
             out_q10 -= (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32;
         } else if out_q10 < 0 {
             out_q10 += (0.1f64 * f64::from((1) << 10) + 0.5f64) as i32;
         }
-        out_q10 = (i64::from(pred_q10)
-            + ((i64::from(out_q10) * i64::from(quant_step_size_q16 as i16)) >> 16))
-            as i32;
+        out_q10 = smlawb(pred_q10, out_q10, quant_step_size_q16);
         *x_q10 = out_q10 as i16;
     }
 }

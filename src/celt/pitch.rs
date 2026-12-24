@@ -32,8 +32,12 @@ pub(crate) const PITCH_SEARCH_SCRATCH_SIZE: usize =
 /// Scratch values [`remove_doubling`] needs for the longest period.
 pub(crate) const REMOVE_DOUBLING_SCRATCH_SIZE: usize = MAX_DOUBLING_PERIOD / 2 + 1;
 
+/// Returns the greater of `a` and `b`, or `b` if either is NaN.
+///
+/// Upstream C: celt/arch.h:MAX32
+#[must_use]
 #[inline]
-fn max32(a: f32, b: f32) -> f32 {
+pub(crate) fn max32(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 

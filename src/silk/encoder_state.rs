@@ -15,7 +15,7 @@ use crate::{
         },
         encoder::EncoderControl,
         errors::{ENC_PACKET_SIZE_NOT_SUPPORTED, NO_ERROR},
-        fixed_point::lin2log,
+        fixed_point::{lin2log, smulbb, smulwb},
         float::{
             encoder_state::EncoderState,
             math::{float2short_array, short2float_array},
@@ -278,11 +278,11 @@ impl CommonEncoderState {
             if lbrr_in_previous_packet == 0 {
                 self.lbrr_gain_increases = 7;
             } else {
-                self.lbrr_gain_increases = (7
-                    - ((i64::from(self.packet_loss_perc)
-                        * i64::from((0.2f64 * f64::from((1) << 16) + 0.5f64) as i32 as i16))
-                        >> 16) as i32)
-                    .max(3);
+                self.lbrr_gain_increases = (7 - smulwb(
+                    self.packet_loss_perc,
+                    (0.2f64 * f64::from(1 << 16) + 0.5f64) as i32,
+                ))
+                .max(3);
             }
         }
     }
@@ -591,8 +591,7 @@ impl EncoderState {
                 self.common.n_frames_per_packet = 1;
                 self.common.nb_subfr = if packet_size_ms == 10 { 2 } else { 1 };
                 self.common.frame_length = packet_size_ms as usize * fs_khz as usize;
-                self.common.pitch_lpc_win_length =
-                    i32::from((10 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
+                self.common.pitch_lpc_win_length = smulbb(10 + (2 << 1), fs_khz);
                 if self.common.fs_khz == 8 {
                     self.common.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_NB_ICDF;
                 } else {
@@ -602,8 +601,7 @@ impl EncoderState {
                 self.common.n_frames_per_packet = packet_size_ms / (5 * 4);
                 self.common.nb_subfr = MAX_NB_SUBFR;
                 self.common.frame_length = 20 * fs_khz as usize;
-                self.common.pitch_lpc_win_length =
-                    i32::from((20 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
+                self.common.pitch_lpc_win_length = smulbb(20 + (2 << 1), fs_khz);
                 if self.common.fs_khz == 8 {
                     self.common.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
                 } else {
@@ -654,11 +652,9 @@ impl EncoderState {
             self.common.la_pitch = 2 * i32::from(fs_khz as i16);
             self.common.max_pitch_lag = 18 * i32::from(fs_khz as i16);
             if self.common.nb_subfr == MAX_NB_SUBFR {
-                self.common.pitch_lpc_win_length =
-                    i32::from((20 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
+                self.common.pitch_lpc_win_length = smulbb(20 + (2 << 1), fs_khz);
             } else {
-                self.common.pitch_lpc_win_length =
-                    i32::from((10 + ((2) << 1)) as i16) * i32::from(fs_khz as i16);
+                self.common.pitch_lpc_win_length = smulbb(10 + (2 << 1), fs_khz);
             }
             if self.common.fs_khz == 16 {
                 self.common.pitch_lag_low_bits_icdf = &UNIFORM8_ICDF;
@@ -677,9 +673,9 @@ impl EncoderState {
         *self = Default::default();
         self.common.arch = arch;
         self.common.variable_hp_smth1_q15 =
-            (((lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * ((1) << 16)) + 0.5f64) as i32)
-                - ((16) << 7)) as u32)
-                << 8) as i32;
+            (lin2log((f64::from(VARIABLE_HP_MIN_CUTOFF_HZ * (1 << 16)) + 0.5f64) as i32)
+                - (16 << 7))
+                << 8;
         self.common.variable_hp_smth2_q15 = self.common.variable_hp_smth1_q15;
         self.common.first_frame_after_reset = 1;
         self.common.vad.reset();

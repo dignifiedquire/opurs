@@ -1,8 +1,8 @@
-//! MLP layer implementations.
+//! Neural network of the tonality analysis.
 //!
 //! Upstream C: `src/mlp.c`
 
-use crate::opus::mlp::tansig::{sigmoid_approx, tansig_approx};
+use crate::opus::analysis::mlp_weights::{LAYER0, LAYER1, LAYER2};
 
 pub(super) const WEIGHTS_SCALE: f32 = 1.0f32 / 128f32;
 
@@ -174,6 +174,46 @@ impl AnalysisGRULayer {
             *state = h;
         }
     }
+}
+
+/// Returns a rational approximation of tanh(x).
+///
+/// Upstream C: `src/mlp.c:tansig_approx`
+#[inline]
+#[allow(clippy::excessive_precision, reason = "keeps the C literals")]
+#[must_use]
+pub(super) fn tansig_approx(x: f32) -> f32 {
+    const N0: f32 = 952.528_015_14;
+    const N1: f32 = 96.392_356_87;
+    const N2: f32 = 0.608_630_4;
+    const D0: f32 = 952.723_999_02;
+    const D1: f32 = 413.368_011_47;
+    const D2: f32 = 11.886_009_22;
+
+    let x2 = x * x;
+    // fmadd(a, b, c) = a*b + c
+    let num = (N2 * x2 + N1) * x2 + N0;
+    let den = (D2 * x2 + D1) * x2 + D0;
+    let num = num * x / den;
+    (-1.0f32).max(1.0f32.min(num))
+}
+
+/// Upstream C: `src/mlp.c:sigmoid_approx`
+#[inline]
+#[must_use]
+pub(super) fn sigmoid_approx(x: f32) -> f32 {
+    0.5 + 0.5 * tansig_approx(0.5 * x)
+}
+
+pub(crate) fn run_analysis_mlp(features: &[f32; 25], rnn_state: &mut [f32; 24]) -> [f32; 2] {
+    let mut layer_out: [f32; 32] = [0.0; 32];
+    let mut frame_probs: [f32; 2] = [0.0; 2];
+
+    LAYER0.compute(&mut layer_out, features);
+    LAYER1.compute(rnn_state, &layer_out);
+    LAYER2.compute(&mut frame_probs, rnn_state);
+
+    frame_probs
 }
 
 #[cfg(test)]

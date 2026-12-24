@@ -1,9 +1,6 @@
 //! Ambisonics coded as multistream Opus through mixing and demixing matrices.
 
-pub use crate::opus::{
-    mapping_matrix::DemixingMatrix, opus_projection_decoder::Decoder,
-    opus_projection_encoder::Encoder,
-};
+pub use crate::opus::projection::{decoder::Decoder, encoder::Encoder, matrix::DemixingMatrix};
 
 #[cfg(test)]
 mod tests {
