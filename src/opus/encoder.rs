@@ -1720,7 +1720,7 @@ impl Encoder {
                 // Subject to the original max.
                 nb_compr_bytes = nb_compr_bytes.min(max_celt_bytes);
             }
-            enc.shrink(nb_compr_bytes as u32);
+            enc.shrink(nb_compr_bytes);
         }
         if redundancy || self.mode != Mode::SilkOnly {
             self.celt_enc.analysis = *analysis_info;
@@ -1823,14 +1823,14 @@ impl Encoder {
         // Outside the SILK-only mode upstream reports CELT's final range, with the QEXT coder's
         // range folded in. It keeps CELT's previous range when no budget was left for CELT.
         let frame_rng = if self.mode == Mode::SilkOnly {
-            enc.rng
+            enc.rng()
         } else {
             self.celt_enc.rng
         };
         if redundancy && !celt_to_silk {
             if self.mode == Mode::Hybrid {
                 nb_compr_bytes = ret;
-                enc.shrink(nb_compr_bytes as u32);
+                enc.shrink(nb_compr_bytes);
             }
             redundant_rng = encode_silk_to_celt_redundancy(
                 &mut self.celt_enc,

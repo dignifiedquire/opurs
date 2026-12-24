@@ -224,15 +224,15 @@ fn decode_qext_header_rust(payload: &[u8]) -> (i32, i32, i32, i32, i32, u32) {
     let qext_end = if dec.decode_bit_logp(1) { 14 } else { 2 };
     let qext_intensity = dec.decode_uint((qext_end + 1) as u32) as i32;
     let qext_dual = i32::from(qext_intensity != 0 && dec.decode_bit_logp(1));
-    let tell = dec.nbits_total - ilog_u32(dec.rng);
-    let qext_intra = i32::from(tell + 3 <= payload.len() as i32 * 8 && dec.decode_bit_logp(3));
+    let qext_intra =
+        i32::from(dec.tell() + 3 <= payload.len() as i32 * 8 && dec.decode_bit_logp(3));
     (
         qext_end,
         qext_intensity,
         qext_dual,
         qext_intra,
-        dec.tell_frac() as i32,
-        dec.rng,
+        dec.tell_frac(),
+        dec.rng(),
     )
 }
 

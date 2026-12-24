@@ -307,6 +307,7 @@ pub(crate) fn quant_coarse_energy(
         max_decay = 3.0f32;
     }
     let enc_start_state = enc.snapshot();
+    let nstart_bytes = enc.range_bytes();
     // A frame has at most 2 * 21 = 42 band energies, so the buffers are on the stack.
     const MAX_BAND_SIZE: usize = 48;
     debug_assert!(band_size <= MAX_BAND_SIZE);
@@ -329,10 +330,9 @@ pub(crate) fn quant_coarse_energy(
         );
     }
     if !intra {
-        let tell_intra = enc.tell_frac() as i32;
+        let tell_intra = enc.tell_frac();
         let enc_intra_state = enc.snapshot();
-        let nstart_bytes = enc_start_state.offs as usize;
-        let nintra_bytes = enc_intra_state.offs as usize;
+        let nintra_bytes = enc.range_bytes();
         let save_bytes = if nintra_bytes - nstart_bytes == 0 {
             1
         } else {
@@ -343,7 +343,7 @@ pub(crate) fn quant_coarse_energy(
         debug_assert!(save_bytes <= MAX_SAVE);
         let mut intra_bits = [0u8; MAX_SAVE];
         intra_bits[..nintra_bytes - nstart_bytes]
-            .copy_from_slice(&enc.buf[nstart_bytes..nintra_bytes]);
+            .copy_from_slice(&enc.buffer()[nstart_bytes..nintra_bytes]);
 
         enc.restore(enc_start_state);
         let badness2 = quant_coarse_energy_impl(
@@ -360,10 +360,10 @@ pub(crate) fn quant_coarse_energy(
         );
         if two_pass
             && (badness1 < badness2
-                || badness1 == badness2 && enc.tell_frac() as i32 + intra_bias > tell_intra)
+                || badness1 == badness2 && enc.tell_frac() + intra_bias > tell_intra)
         {
             enc.restore(enc_intra_state);
-            enc.buf[nstart_bytes..nintra_bytes]
+            enc.buffer_mut()[nstart_bytes..nintra_bytes]
                 .copy_from_slice(&intra_bits[..nintra_bytes - nstart_bytes]);
             old_ebands[..band_size].copy_from_slice(&old_ebands_intra[..band_size]);
             error[..band_size].copy_from_slice(&error_intra[..band_size]);
@@ -403,7 +403,7 @@ pub(crate) fn quant_fine_energy(
             continue;
         }
         let extra = 1i32 << extra_bits;
-        if enc.tell() + channels as i32 * extra_bits > enc.storage as i32 * 8 {
+        if enc.tell() + channels as i32 * extra_bits > enc.buffer_bits() {
             continue;
         }
         let prev = prev_quant.map_or(0, |pq| pq[i]);
@@ -496,7 +496,7 @@ pub(crate) fn unquant_coarse_energy(
         beta = BETA_COEF[lm as usize];
         coef = PRED_COEF[lm as usize];
     }
-    let budget = dec.storage.wrapping_mul(8) as i32;
+    let budget = dec.buffer_bits();
     for i in start..end {
         for ch in 0..channels {
             let tell = dec.tell();
@@ -540,7 +540,7 @@ pub(crate) fn unquant_fine_energy(
     } = range;
     for i in start..end {
         let extra = extra_quant[i];
-        if extra <= 0 || dec.tell() + channels as i32 * extra > dec.storage as i32 * 8 {
+        if extra <= 0 || dec.tell() + channels as i32 * extra > dec.buffer_bits() {
             continue;
         }
         let prev = prev_quant.map_or(0, |pq| pq[i]);

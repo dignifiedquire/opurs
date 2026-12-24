@@ -308,11 +308,10 @@ impl EncoderState {
                 if iter == max_iter {
                     if found_lower && (gains_id == gains_id_lower || n_bits > max_bits) {
                         ps_range_enc.restore(s_range_enc_copy2);
-                        debug_assert!(s_range_enc_copy2.offs <= 1275);
-                        let offs = s_range_enc_copy2.offs as usize;
+                        let offs = ps_range_enc.range_bytes();
                         if let (Some(ec_buf_copy), Some(s_nsq_copy2)) = (&ec_buf_copy, &s_nsq_copy2)
                         {
-                            ps_range_enc.buf[..offs].copy_from_slice(&ec_buf_copy[..offs]);
+                            ps_range_enc.buffer_mut()[..offs].copy_from_slice(&ec_buf_copy[..offs]);
                             self.common.nsq = *s_nsq_copy2;
                         }
                         self.shape.last_gain_index = last_gain_index_copy2;
@@ -346,10 +345,9 @@ impl EncoderState {
                         if gains_id != gains_id_lower {
                             gains_id_lower = gains_id;
                             s_range_enc_copy2 = ps_range_enc.snapshot();
-                            debug_assert!(ps_range_enc.offs <= 1275);
-                            let offs = ps_range_enc.offs as usize;
+                            let offs = ps_range_enc.range_bytes();
                             ec_buf_copy.get_or_insert([0; 1275])[..offs]
-                                .copy_from_slice(&ps_range_enc.buf[..offs]);
+                                .copy_from_slice(&ps_range_enc.buffer()[..offs]);
                             s_nsq_copy2 = Some(self.common.nsq);
                             last_gain_index_copy2 = self.shape.last_gain_index;
                         }

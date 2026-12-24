@@ -305,11 +305,11 @@ const fn compute_pvq_u_columns() -> [[u32; 16]; 177] {
 
 /// Upstream C: celt/cwrs.c:CELT_PVQ_U (macro table lookup)
 #[inline(always)]
-fn pvq_u(n: u32, k: u32) -> u32 {
+fn pvq_u(n: usize, k: usize) -> u32 {
     // N = MIN(n, k)
     // K = MAX(n, k)
     let (n, k) = if n < k { (n, k) } else { (k, n) };
-    load_pvq_u(n as usize, k as usize)
+    load_pvq_u(n, k)
 }
 
 /// Returns `U(n, k)` for `n <= k`, or for any pair whose row `n` of the table holds `k`.
@@ -320,7 +320,7 @@ fn load_pvq_u(n: usize, k: usize) -> u32 {
     {
         return *value;
     }
-    pvq_u_fallback(n.min(k) as u32, n.max(k) as u32)
+    pvq_u_fallback(n.min(k), n.max(k))
 }
 
 /// Replaces a row of `U` by the next one, with `ui0` as its first value.
@@ -345,7 +345,7 @@ fn unext(u: &mut [u32], mut ui0: u32) {
 /// Upstream C: celt/cwrs.c:ncwrs_urow (SMALL_FOOTPRINT path)
 #[cold]
 #[inline(never)]
-fn pvq_u_fallback(n: u32, k: u32) -> u32 {
+fn pvq_u_fallback(n: usize, k: usize) -> u32 {
     if n == 0 {
         return u32::from(k == 0);
     }
@@ -356,7 +356,7 @@ fn pvq_u_fallback(n: u32, k: u32) -> u32 {
         return 1;
     }
 
-    let len = k as usize + 1;
+    let len = k + 1;
     // Use a stack buffer for common sizes, falling back to heap for very large K.
     const STACK_MAX: usize = 256;
     let mut stack_buf = [0u32; STACK_MAX];
@@ -379,12 +379,10 @@ fn pvq_u_fallback(n: u32, k: u32) -> u32 {
         idx += 1;
     }
 
-    let mut row = 2u32;
-    while row < n {
+    for _ in 2..n {
         unext(&mut u[1..], 1);
-        row += 1;
     }
-    u[k as usize]
+    u[k]
 }
 
 /// Returns the number of pulse vectors with `n` dimensions and `k` pulses.
@@ -394,17 +392,17 @@ fn pvq_u_fallback(n: u32, k: u32) -> u32 {
 /// Upstream C: celt/cwrs.c:CELT_PVQ_V (macro)
 #[inline]
 #[must_use]
-pub fn pvq_v(n: u32, k: u32) -> u32 {
+pub fn pvq_v(n: usize, k: usize) -> u32 {
     pvq_u(n, k) + pvq_u(n, k + 1)
 }
 
-/// Returns the index of `y` among the vectors with `n` dimensions and as many pulses.
+/// Returns the index of `y` among the vectors with as many dimensions and pulses.
 ///
 /// Upstream C: celt/cwrs.c:icwrs
 #[must_use]
-pub fn icwrs(n: usize, y: &[i32]) -> u32 {
-    debug_assert!(n >= 2);
-    let (y, last) = y[..n].split_at(n - 1);
+pub fn icwrs(y: &[i32]) -> u32 {
+    debug_assert!(y.len() >= 2);
+    let (y, last) = y.split_at(y.len() - 1);
     let mut i = u32::from(last[0] < 0);
     let mut k = last[0].unsigned_abs() as usize;
     // Pulses are signed at random, so a mask adds the negative half without a branch.
@@ -416,7 +414,7 @@ pub fn icwrs(n: usize, y: &[i32]) -> u32 {
         let (row, y) = (rows[j], y[dimensions - 1 - j]);
         let u = |k: usize| match row.get(k) {
             Some(value) => *value,
-            None => pvq_u_fallback((j + 2).min(k) as u32, (j + 2).max(k) as u32),
+            None => pvq_u_fallback((j + 2).min(k), (j + 2).max(k)),
         };
         i = i.wrapping_add(u(k));
         k += y.unsigned_abs() as usize;
@@ -436,10 +434,10 @@ pub fn icwrs(n: usize, y: &[i32]) -> u32 {
 /// Encodes the vector `y` with `k` pulses as its index among [`pvq_v`] vectors.
 ///
 /// Upstream C: celt/cwrs.c:encode_pulses
+#[inline]
 pub fn encode_pulses(y: &[i32], k: i32, enc: &mut RangeCoder<'_>) {
-    let n = y.len();
     debug_assert!(k > 0);
-    enc.encode_uint(icwrs(n, y), pvq_v(n as u32, k as u32));
+    enc.encode_uint(icwrs(y), pvq_v(y.len(), k as usize));
 }
 
 /// Decodes the pulses of dimension `n` into `y`, and leaves `k` and `i` for the dimensions below.
@@ -490,7 +488,7 @@ fn decode_dimension(
 fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usize, u32, f32) {
     let mut yy = 0.0;
     for (n, y) in (3..=n).rev().zip(y) {
-        decode_dimension(|k| pvq_u(n as u32, k as u32), n, &mut k, &mut i, y, &mut yy);
+        decode_dimension(|k| pvq_u(n, k), n, &mut k, &mut i, y, &mut yy);
     }
     (k, i, yy)
 }
@@ -498,12 +496,13 @@ fn decode_past_table(n: usize, mut k: usize, mut i: u32, y: &mut [i32]) -> (usiz
 /// Writes the vector with the index `i` of [`icwrs`] to `y`, and returns its energy.
 ///
 /// Upstream C: celt/cwrs.c:cwrsi
-pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
+pub fn cwrsi(k: i32, mut i: u32, y: &mut [i32]) -> f32 {
+    let n = y.len();
     debug_assert!(k > 0);
     debug_assert!(n > 1);
     let mut k = k as usize;
     let mut yy: f32 = 0.0;
-    let Some((y, last)) = y[..n].split_last_chunk_mut::<2>() else {
+    let Some((y, last)) = y.split_last_chunk_mut::<2>() else {
         return yy;
     };
     // No dimension below needs a value past `U(n, k + 1)`.
@@ -546,9 +545,9 @@ pub fn cwrsi(n: usize, k: i32, mut i: u32, y: &mut [i32]) -> f32 {
 /// Decodes a vector with `k` pulses into `y`, and returns its energy.
 ///
 /// Upstream C: celt/cwrs.c:decode_pulses
+#[inline]
 pub fn decode_pulses(y: &mut [i32], k: i32, dec: &mut RangeCoder<'_>) -> f32 {
-    let n = y.len();
-    cwrsi(n, k, dec.decode_uint(pvq_v(n as u32, k as u32)), y)
+    cwrsi(k, dec.decode_uint(pvq_v(y.len(), k as usize)), y)
 }
 
 #[cfg(test)]
@@ -594,11 +593,11 @@ mod test {
                 .step_by(count as usize / 500 + 1)
                 .chain([count - 1])
             {
-                let mut y = vec![0; n as usize];
-                let energy = cwrsi(n as usize, k as i32, i, &mut y);
-                assert_eq!(y.iter().map(|y| y.unsigned_abs()).sum::<u32>(), k);
+                let mut y = vec![0; n];
+                let energy = cwrsi(k as i32, i, &mut y);
+                assert_eq!(y.iter().map(|y| y.unsigned_abs()).sum::<u32>(), k as u32);
                 assert_eq!(energy, y.iter().map(|y| (y * y) as f32).sum::<f32>());
-                assert_eq!(icwrs(n as usize, &y), i, "n {n}, k {k}");
+                assert_eq!(icwrs(&y), i, "n {n}, k {k}");
             }
         }
     }
@@ -625,7 +624,6 @@ mod test {
 
         let mut table = String::new();
         for (n, kk) in nk.iter().enumerate() {
-            let n = n as u32;
             for k in kk.clone() {
                 writeln!(table, "({}, {}) = {},", n, k, super::pvq_u(n, k)).unwrap();
             }

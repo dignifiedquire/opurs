@@ -582,7 +582,7 @@ impl Decoder {
         if silence {
             // Pretend we've read all the remaining bits.
             tell = packet_bits;
-            dec.nbits_total += tell - dec.tell();
+            dec.skip_to(tell);
         }
         let mut postfilter_gain = 0.0;
         let mut postfilter_pitch = 0;
@@ -753,7 +753,7 @@ impl Decoder {
         let mut offsets = [0i32; 21];
         let mut dynalloc_logp = 6;
         total_bits <<= BITRES;
-        tell = dec.tell_frac() as i32;
+        tell = dec.tell_frac();
         for i in start..end {
             let bins = i32::from(ebands[i + 1]) - i32::from(ebands[i]);
             let width = (channels as i32 * bins) << lm;
@@ -762,7 +762,7 @@ impl Decoder {
             let mut boost = 0;
             while tell + (dynalloc_loop_logp << BITRES) < total_bits && boost < cap[i] {
                 let flag = dec.decode_bit_logp(dynalloc_loop_logp as u32);
-                tell = dec.tell_frac() as i32;
+                tell = dec.tell_frac();
                 if !flag {
                     break;
                 }
@@ -780,7 +780,7 @@ impl Decoder {
         } else {
             5
         };
-        let mut bits = (packet_bits << BITRES) - dec.tell_frac() as i32 - 1;
+        let mut bits = (packet_bits << BITRES) - dec.tell_frac() - 1;
         let anti_collapse_rsv: i32 =
             if block_size == BlockSize::Short && lm >= 2 && bits >= (lm + 2) << BITRES {
                 (1) << BITRES
@@ -801,7 +801,7 @@ impl Decoder {
         // QEXT: Compute extra allocation and decode QEXT fine energy
         #[cfg(feature = "qext")]
         let mut extra = {
-            let qext_bits = (qext_packet_bits << BITRES) - dec.tell_frac() as i32 - 1;
+            let qext_bits = (qext_packet_bits << BITRES) - dec.tell_frac() - 1;
             compute_extra_allocation(&range, qext_range.as_ref(), None, qext_bits, &mut ext_dec)
         };
         #[cfg(feature = "qext")]
@@ -873,14 +873,13 @@ impl Decoder {
         {
             if let Some(qext_range) = &qext_range {
                 let mut qext_collapse_masks = [0u8; 2 * NB_QEXT_BANDS];
-                let mut dummy_buf = [0u8; 0];
-                let mut dummy_dec = RangeCoder::new_decoder(&mut dummy_buf);
+                let mut dummy_dec = RangeCoder::new_decoder(&mut []);
                 let zeros = [0i32; 21];
                 let zeros = &zeros[..nb_ebands];
                 let mut tf_res = [0i32; 21];
                 let tf_res = &mut tf_res[..nb_ebands];
                 let ext_balance = {
-                    let mut bal = (qext_packet_bits << BITRES) - ext_dec.tell_frac() as i32;
+                    let mut bal = (qext_packet_bits << BITRES) - ext_dec.tell_frac();
                     for j in 0..qext_range.end {
                         bal -= extra.pulses[nb_ebands + j]
                             + channels as i32 * (extra.fine_quant[nb_ebands + 1] << BITRES);
@@ -1075,10 +1074,10 @@ impl Decoder {
                 self.old_log_e[c * nb_ebands + i] = -28.0;
             }
         }
-        self.rng = dec.rng;
+        self.rng = dec.rng();
         #[cfg(feature = "qext")]
         if qext_packet_bits > 0 {
-            self.rng ^= ext_dec.rng;
+            self.rng ^= ext_dec.rng();
         }
         let samples = n / self.downsample;
         deemphasis(

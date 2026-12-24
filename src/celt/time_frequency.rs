@@ -175,7 +175,7 @@ pub(crate) fn tf_encode(
     let &BandRange { start, end, lm, .. } = range;
     let is_transient = block_size == BlockSize::Short;
     let changes = &TF_SELECT_TABLE[lm as usize][block_size as usize];
-    let mut budget: u32 = enc.storage.wrapping_mul(8);
+    let mut budget: u32 = enc.buffer_bits() as u32;
     let mut tell = enc.tell() as u32;
     let mut logp: u32 = if is_transient { 2 } else { 4 };
     let reserves_tf_select = lm > 0 && tell.wrapping_add(logp).wrapping_add(1) <= budget;
@@ -217,7 +217,7 @@ pub(crate) fn tf_decode(
     let &BandRange { start, end, lm, .. } = range;
     let is_transient = block_size == BlockSize::Short;
     let changes = &TF_SELECT_TABLE[lm as usize][block_size as usize];
-    let mut budget: u32 = dec.storage.wrapping_mul(8);
+    let mut budget: u32 = dec.buffer_bits() as u32;
     let mut tell = dec.tell() as u32;
     let mut logp: u32 = if is_transient { 2 } else { 4 };
     let reserves_tf_select = lm > 0 && tell.wrapping_add(logp).wrapping_add(1) <= budget;
