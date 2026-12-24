@@ -12,9 +12,8 @@ use std::f64::consts::LOG2_10;
 use crate::silk::simd;
 use crate::{arch::Arch, celt::float_cast::float2int, silk::fixed_point::sat16};
 
+/// Returns the inner product, with AVX2 and FMA if the CPU has them.
 ///
-/// Inner product of two silk_float arrays, with result as double.
-/// When the `simd` feature is enabled, dispatches to AVX2/NEON on supported platforms.
 /// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(feature = "simd")]
 #[must_use]
@@ -22,8 +21,8 @@ pub fn inner_product(data1: &[f32], data2: &[f32], arch: Arch) -> f64 {
     simd::inner_product(data1, data2, arch)
 }
 
+/// Returns the inner product.
 ///
-/// Inner product of two silk_float arrays, with result as double (scalar-only build).
 /// Upstream C: silk/float/SigProc_FLP.h:silk_inner_product_FLP
 #[cfg(not(feature = "simd"))]
 #[must_use]
@@ -60,6 +59,8 @@ pub fn inner_product_scalar(data1: &[f32], data2: &[f32]) -> f64 {
     result
 }
 
+/// Rounds to the nearest integers, and saturates them to `i16`.
+///
 /// Upstream C: silk/float/SigProc_FLP.h:silk_float2short_array
 #[inline]
 pub(crate) fn float2short_array(out: &mut [i16], input: &[f32]) {
@@ -96,15 +97,10 @@ pub(crate) fn sigmoid(x: f32) -> f32 {
     (1.0f64 / (1.0f64 + f64::from(-x).exp())) as f32
 }
 
+/// Computes the autocorrelation at the lags 0 to `results.len() - 1`.
 ///
-/// Compute autocorrelation
+/// The results for lags beyond the input keep their values.
 ///
-/// ```text
-/// results          O  result (length correlationCount)
-/// inputData        I  input data to correlate
-/// inputDataSize    I  length of input
-/// correlationCount I  number of correlation taps to compute
-/// ```
 /// Upstream C: silk/float/autocorrelation_FLP.c:silk_autocorrelation_FLP
 pub(crate) fn autocorrelation(results: &mut [f32], input: &[f32], arch: Arch) {
     let results = if results.len() > input.len() {

@@ -20,7 +20,9 @@ use crate::silk::{
 
 const TILT_WEIGHTS: [i32; 4] = [30000, 6000, -(12000), -(12000)];
 
+/// The allpass coefficient for odd input samples in Q16.
 const A_FB1_20: i16 = ((5394) << 1) as i16;
+/// The allpass coefficient for even input samples in Q16, less 1 to fit into 16 bits.
 const A_FB1_21: i16 = -24290_i16;
 
 /// Decision of the voice activity detector of the Opus encoder.
@@ -44,19 +46,26 @@ impl From<bool> for OpusActivity {
 #[derive(Copy, Clone, derive_more::Debug, Default)]
 #[repr(C)]
 pub(crate) struct VadState {
+    /// The filter bank state for the full band.
     #[debug(skip)]
     pub ana_state: [i32; 2],
+    /// The filter bank state for the lower half of the band.
     #[debug(skip)]
     pub ana_state1: [i32; 2],
+    /// The filter bank state for the lowest quarter of the band.
     #[debug(skip)]
     pub ana_state2: [i32; 2],
     pub x_nrg_subfr: [i32; 4],
     pub nrg_ratio_smth_q8: [i32; 4],
+    /// The state of the differentiator in the lowest band.
     #[debug(skip)]
     pub hp_state: i16,
+    /// The noise energy of each band.
     pub nl: [i32; 4],
+    /// The smoothed inverse of `nl`, scaled to `i32::MAX / nl`.
     pub inv_nl: [i32; 4],
     pub noise_level_bias: [i32; 4],
+    /// Counts up to 1000 frames, 20 s at 20 ms each. Until then, the noise levels adapt faster.
     pub counter: i32,
 }
 
@@ -64,6 +73,7 @@ impl VadState {
     /// Upstream C: silk/VAD.c:silk_VAD_Init
     pub(crate) fn reset(&mut self) {
         *self = Default::default();
+        // The first noise estimate is roughly pink, with a density inverse to the frequency.
         for b in 0..VAD_N_BANDS {
             self.noise_level_bias[b] = (50 / (b as i32 + 1)).max(1);
         }
@@ -73,6 +83,7 @@ impl VadState {
         }
         self.counter = 15;
         for b in 0..VAD_N_BANDS {
+            // This is 20 dB.
             self.nrg_ratio_smth_q8[b] = 100 * 256;
         }
     }
@@ -101,6 +112,7 @@ impl VadState {
                 p_x[k] + self.noise_level_bias[k]
             };
             inv_nrg = 0x7fffffff / nrg;
+            // A band with much more energy than the noise holds speech, so its level adapts less.
             if nrg > (nl << 3) {
                 coef = VAD_NOISE_LEVEL_SMOOTH_COEF_Q16 >> 3;
             } else if nrg < nl {
@@ -111,13 +123,14 @@ impl VadState {
             coef = coef.max(min_coef);
             self.inv_nl[k] = smlawb(self.inv_nl[k], inv_nrg - self.inv_nl[k], coef);
             nl = 0x7fffffff / self.inv_nl[k];
+            // Leaves 7 bits of headroom.
             nl = if nl < 0xffffff { nl } else { 0xffffff };
             self.nl[k] = nl;
         }
     }
 }
 
-/// Scalar implementation of VAD energy accumulation.
+/// Returns the sum of `(sample >> 3)^2`, without overflow for up to 127 samples.
 #[must_use]
 pub fn vad_energy_scalar(x: &[i16]) -> i32 {
     let mut sum: i32 = 0;
@@ -158,6 +171,8 @@ impl CommonEncoderState {
         let decimated_framelength1 = self.frame_length / 2;
         let decimated_framelength2 = self.frame_length / 4;
         decimated_framelength = self.frame_length / 8;
+        // At 16 kHz, the bands are 0 to 1, 1 to 2, 2 to 4 and 4 to 8 kHz. The gap after the first
+        // one is scratch space for the earlier splits.
         x_offset[0_usize] = 0;
         x_offset[1_usize] = decimated_framelength + decimated_framelength2;
         x_offset[2_usize] = x_offset[1_usize] + decimated_framelength;
@@ -266,6 +281,7 @@ impl CommonEncoderState {
                 nrg_to_noise_ratio_q8[b] = 256;
             }
         }
+        // The sum is in Q14, so its root is in Q7. A factor of 2 in energy is 3 dB.
         sum_squared /= 4;
         let p_snr_db_q7: i32 = i32::from((3 * sqrt_approx(sum_squared)) as i16);
         sa_q15 = sigm_q15(smulwb(45000, p_snr_db_q7) - VAD_NEGATIVE_OFFSET_Q5);
@@ -301,6 +317,10 @@ impl CommonEncoderState {
     }
 }
 
+/// Splits the signal into two bands at half the sample rate, with first-order allpass filters.
+///
+/// `s` holds the state in Q10.
+///
 /// Upstream C: silk/ana_filt_bank_1.c:silk_ana_filt_bank_1
 fn ana_filt_bank_1(in_0: &[i16], s: &mut [i32], out_l: &mut [i16], out_h: &mut [i16]) {
     let (mut s0, mut s1) = (s[0], s[1]);

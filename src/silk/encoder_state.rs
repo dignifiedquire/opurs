@@ -72,6 +72,10 @@ const TARGET_RATE_WB_21: [u8; 191] = [
     243, 243, 244, 245, 246, 246, 247, 248, 249, 249, 250, 251, 252, 253, 255,
 ];
 
+/// The part of a channel's state without floating-point values.
+///
+/// Lengths, lags and lookaheads are in samples at the internal rate `fs_khz`.
+///
 /// Upstream C: silk/structs.h:silk_encoder_state
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
@@ -98,6 +102,7 @@ pub(crate) struct CommonEncoderState {
     pub min_internal_fs_hz: u32,
     pub desired_internal_fs_hz: u32,
     pub fs_khz: usize,
+    /// The subframes of 5 ms in a frame, 2 or 4.
     pub nb_subfr: usize,
     pub frame_length: usize,
     pub subfr_length: usize,
@@ -117,9 +122,12 @@ pub(crate) struct CommonEncoderState {
     pub pitch_estimation_complexity: PitchComplexity,
     pub pitch_estimation_lpc_order: usize,
     pub pitch_estimation_threshold_q16: i32,
+    /// Accumulates log2 of the LTP gains of voiced subframes, to limit the next ones.
     pub sum_log_gain_q7: i32,
     pub nlsf_msvq_survivors: usize,
+    /// Restricts prediction until a frame is coded.
     pub first_frame_after_reset: bool,
+    /// Keeps the settings of [`EncoderState::apply_control`] until a frame is coded.
     pub controlled_since_last_payload: bool,
     pub warping_q16: i32,
     pub use_cbr: bool,
@@ -143,6 +151,7 @@ pub(crate) struct CommonEncoderState {
     pub input_buf: [i16; 322],
     pub input_buf_ix: usize,
     pub n_frames_per_packet: usize,
+    /// The coded frames of the current packet.
     pub n_frames_encoded: usize,
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
@@ -153,7 +162,9 @@ pub(crate) struct CommonEncoderState {
     pub resampler_state: ResamplerState,
     pub use_dtx: bool,
     pub in_dtx: bool,
+    /// Counts consecutive frames without speech for DTX.
     pub no_speech_counter: usize,
+    /// Only stored for queries. [`Self::lbrr_enabled`] turns the redundancy on.
     pub use_in_band_fec: bool,
     pub lbrr_enabled: bool,
     pub lbrr_gain_increases: i32,
@@ -275,6 +286,8 @@ impl CommonEncoderState {
         self.lbrr_enabled = enc_control.lbrr_coded;
         if self.lbrr_enabled {
             if !lbrr_in_previous_packet {
+                // The previous packet left no redundancy for this one, so the frames get more bits
+                // and smaller gains. Their redundant copies need a larger increase.
                 self.lbrr_gain_increases = 7;
             } else {
                 self.lbrr_gain_increases = (7 - smulwb(
@@ -293,6 +306,7 @@ impl CommonEncoderState {
         let mut fs_hz: u32;
         orig_khz = self.fs_khz;
         if orig_khz == 0 {
+            // A prefill resets the rate, and saves it here to continue a bandwidth transition.
             orig_khz = self.low_pass.saved_fs_khz;
         }
         fs_khz = orig_khz;
@@ -361,10 +375,8 @@ impl CommonEncoderState {
         fs_khz
     }
 
+    /// Sets the SNR of the residual quantizer for a target bitrate.
     ///
-    /// Control SNR of residual quantizer
-    ///
-    /// target_rate_bps I    Target max bitrate (bps)
     /// Upstream C: silk/control_SNR.c:silk_control_SNR
     pub(crate) fn control_snr(&mut self, mut target_rate_bps: i32) {
         self.target_rate_bps = target_rate_bps;
@@ -497,6 +509,7 @@ impl EncoderState {
             }
             return Ok(());
         }
+        // No frame of the packet is coded yet, so the rate and the frame size can change.
         fs_khz = self.common.control_audio_bandwidth(enc_control);
         if force_fs_khz != 0 {
             fs_khz = force_fs_khz;

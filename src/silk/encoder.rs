@@ -24,13 +24,14 @@ use crate::{
     },
 };
 
-/// Whether a call only fills the buffers of the encoder.
+/// Whether a call only fills the buffers of the encoder, with 10 ms of audio.
 ///
 /// Upstream C: silk/enc_API.c:silk_Encode
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Prefill {
     Off,
     On,
+    /// Also continues a bandwidth transition across the reset.
     KeepLowPass,
 }
 
@@ -165,6 +166,7 @@ impl Encoder {
             }
             if prefill == Prefill::KeepLowPass {
                 save_lp = self.channel_state[0].common.low_pass;
+                // The reset clears the rate, but the transition needs it to continue.
                 save_lp.saved_fs_khz = self.channel_state[0].common.fs_khz;
             }
             for n in 0..enc_control.n_channels_internal {
@@ -361,6 +363,8 @@ impl Encoder {
                         if self.channel_state[n].common.lbrr_flags[_i] {
                             if enc_control.n_channels_internal == 2 && n == 0 {
                                 encode_pred(ps_range_enc, &self.stereo.pred_ix[_i]);
+                                // Otherwise the LBRR flag of the side channel tells the decoder
+                                // that the side is coded.
                                 if !self.channel_state[1].common.lbrr_flags[_i] {
                                     self.stereo.encode_mid_only(ps_range_enc, _i);
                                 }
@@ -520,6 +524,8 @@ impl Encoder {
                         if self.channel_state[0].common.n_frames_encoded <= n {
                             CodingMode::Independently
                         } else if n > 0 && self.prev_decode_only_middle {
+                            // The previous frame of this packet had no side channel. Encoder and
+                            // decoder both reset its state, so LTP needs no scaling.
                             CodingMode::IndependentlyNoLtpScaling
                         } else {
                             CodingMode::Conditionally
@@ -612,35 +618,53 @@ impl Encoder {
     }
 }
 
+/// Settings of [`Encoder::encode`], and its results from `internal_sample_rate` on.
+///
+/// Sample rates are in Hz. The internal ones are 8000, 12000 or 16000.
+///
 /// Upstream C: silk/control.h:silk_EncControlStruct
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub(crate) struct EncoderControl {
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
+    /// A rate accepted by [`api_sample_rate_supported`].
     pub api_sample_rate: u32,
     pub max_internal_sample_rate: u32,
     pub min_internal_sample_rate: u32,
+    /// Waits for [`Self::opus_can_switch`] while the current rate is within the two limits.
     pub desired_internal_sample_rate: u32,
+    /// Either 10, 20, 40 or 60.
     pub payload_size_ms: u32,
+    /// In bits per second for all channels together.
     pub bit_rate: i32,
     pub packet_loss_percentage: u8,
+    /// From 0, the fastest, to 10.
     pub complexity: u8,
     pub use_in_band_fec: bool,
     pub use_dred: bool,
+    /// Whether the frames of this packet are also coded as redundancy for the next one.
     pub lbrr_coded: bool,
     pub use_dtx: bool,
     pub use_cbr: bool,
+    /// The limit for the whole packet. The encoder lowers it when a bandwidth switch is pending.
     pub max_bits: i32,
+    /// Fades out the side channel, so that the next packet can be mono.
     pub to_mono: bool,
+    /// Permits the bandwidth switch announced by [`Self::switch_ready`].
     pub opus_can_switch: bool,
+    /// Codes the first frame of every packet like the first one after a reset.
     pub reduced_dependency: bool,
     pub internal_sample_rate: u32,
+    /// Set when the speech activity is low enough for a bandwidth switch.
     pub allow_bandwidth_switch: bool,
+    /// Set at 16 kHz outside of a bandwidth transition.
     pub in_wb_mode_without_variable_lp: bool,
     pub stereo_width_q14: i32,
+    /// Set when a bandwidth switch only waits for [`Self::opus_can_switch`].
     pub switch_ready: bool,
     pub signal_type: SignalType,
+    /// The quantization offset in Q10.
     pub offset: i32,
 }
 

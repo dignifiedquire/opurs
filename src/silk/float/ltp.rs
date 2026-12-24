@@ -21,16 +21,10 @@ use crate::{
 
 // Correlation matrix computations for LS estimate.
 
+/// Correlates `t` with `x` at the lags 0 to `xt.len() - 1`.
 ///
-/// Calculates correlation vector x'*t
+/// `x` starts `xt.len() - 1` samples before the window at lag 0.
 ///
-/// ```text
-/// x       _i    x vector [L+Order-1] used to create x
-/// t       _i    Target vector [L]
-/// L       _i    Length of vectors
-/// Order   _i    Max lag for correlation
-/// xt      O    x'*t correlation vector [Order]
-/// ```
 /// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrVector_FLP
 pub fn corr_vector(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
     let len = t.len();
@@ -42,15 +36,11 @@ pub fn corr_vector(x: &[f32], t: &[f32], xt: &mut [f32], arch: Arch) {
     }
 }
 
+/// Correlates the windows of `x` at the lags 0 to `order - 1` with each other.
 ///
-/// Calculates correlation matrix x'*x
+/// A window has `len` samples, and `x` starts `order - 1` samples before the
+/// one at lag 0. `xx` receives a symmetric matrix of `order * order` values.
 ///
-/// ```text
-/// x       _i   x vector [ L+Order-1 ] used to create x
-/// L       _i   Length of vectors
-/// Order   _i   Max lag for correlation
-/// xx      O   x'*x correlation matrix [Order x Order]
-/// ```
 /// Upstream C: silk/float/corrMatrix_FLP.c:silk_corrMatrix_FLP
 pub fn corr_matrix(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Arch) {
     assert_eq!(x.len(), len + order - 1);
@@ -81,17 +71,12 @@ pub fn corr_matrix(x: &[f32], len: usize, xx: &mut [f32], order: usize, arch: Ar
     }
 }
 
+/// Computes the correlation matrix and vector of each subframe for quantizing the LTP gains.
 ///
-/// LTP analysis
+/// `lag` holds a lag per subframe. `r` is the LPC residual with the first
+/// subframe at `r_ptr`, and reaches [`LTP_ORDER`] samples past the last one.
+/// The correlations are normalized with the energy of the subframe.
 ///
-/// ```text
-/// xx[ MAX_NB_SUBFR * LTP_ORDER * LTP_ORDER ]  /* O    Weight for LTP quantization
-/// x_x[ MAX_NB_SUBFR * LTP_ORDER ]              /* O    Weight for LTP quantization
-/// r_ptr[]                                     /* I    LPC residual
-/// lag[ MAX_NB_SUBFR ]                         /* I    LTP lags
-/// subfr_length                                /* I    Subframe length
-/// nb_subfr                                    /* I    number of subframes
-/// ```
 /// Upstream C: silk/float/find_LTP_FLP.c:silk_find_LTP_FLP
 pub(crate) fn find_ltp(
     xx: &mut [f32],
@@ -129,11 +114,12 @@ pub(crate) fn find_ltp(
     }
 }
 
+/// Computes the LTP residual of each subframe and the `pre_length` samples before it.
 ///
-/// `x_offset` is the index within `x` where the first subframe's data starts
-/// (corresponding to the `x` pointer in the original c code). The slice `x`
-/// must extend backwards from `x_offset` by at least `max(pitch_l) + LTP_ORDER/2`
-/// samples to cover pitch lag history.
+/// `x_offset` is the position in `x` of the samples before the first subframe.
+/// The longest lag plus `LTP_ORDER / 2` samples have to precede it. `b` holds
+/// [`LTP_ORDER`] coefficients per subframe, and `inv_gains` scales the result.
+///
 /// Upstream C: silk/float/LTP_analysis_filter_FLP.c:silk_LTP_analysis_filter_FLP
 pub(crate) fn ltp_analysis_filter(
     ltp_res: &mut [f32],

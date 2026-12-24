@@ -122,7 +122,7 @@ pub(crate) fn noise_shape_quantizer_short_prediction_neon(
     out
 }
 
-/// Adds `(buf[_i] * c16[3 - _i]) >> 16` for the 4 lanes into the 64-bit lanes of `acc`.
+/// Adds `(buf * c16) >> 16` to the 64-bit lanes of `acc`, with the lanes of `c16` reversed.
 #[target_feature(enable = "neon")]
 #[inline]
 fn neon_smlawb_rev4(acc: int64x2_t, buf: int32x4_t, c16: int16x4_t) -> int64x2_t {
@@ -140,14 +140,11 @@ fn neon_smlawb_rev4(acc: int64x2_t, buf: int32x4_t, c16: int16x4_t) -> int64x2_t
     vaddq_s64(acc, vshrq_n_s64(prod_hi, 16))
 }
 
-/// NEON implementation of `nsq_noise_shape_feedback_loop`.
-/// Port of `silk/arm/NSQ_neon.c:silk_nsq_noise_shape_feedback_loop_neon`.
+/// Filters like [`nsq_noise_shape_feedback_loop_scalar`], but is not bit-exact with it at order 8.
 ///
-/// Only handles order == 8 with NEON. Other orders fall through to scalar.
-/// NOTE: This is intentionally NOT bit-exact with the scalar c version. As
-/// the c code comments: "we do not drop the lower 16 bits of each multiply,
-/// but wait until the end to truncate precision". This is encoder-only and
-/// does not affect decoder output.
+/// The products keep all bits, and only their sum is rounded. The decoder does
+/// not run this filter, so the encoder is free to differ. Other orders use the
+/// scalar code.
 ///
 /// Upstream C: silk/arm/NSQ_neon.c:silk_NSQ_noise_shape_feedback_loop_neon
 #[target_feature(enable = "neon")]
@@ -207,11 +204,7 @@ fn mul32_frac_q(a32: i32, b32: i32, q: i32) -> i32 {
     rshift_round64(i64::from(a32) * i64::from(b32), q) as i32
 }
 
-/// NEON-accelerated inner function for LPC inverse prediction gain.
-/// Port of `silk/arm/LPC_inv_pred_gain_neon_intr.c:lpc_inverse_pred_gain_qa_neon`.
-///
-/// The NEON version processes 4 AR coefficients at a time and uses a clever
-/// overflow detection scheme based on narrowing shifts.
+/// Returns the inverse prediction gain in Q30, or 0 for an unstable filter.
 ///
 /// Upstream C: silk/arm/LPC_inv_pred_gain_neon_intr.c:LPC_inverse_pred_gain_QA_neon
 #[target_feature(enable = "neon")]
@@ -286,8 +279,8 @@ fn lpc_inverse_pred_gain_qa_neon(a_qa: &mut [i32; MAX_FILTER_ORDER], order: usiz
             let r0_s32x4 = vcombine_s32(vmovn_s64(t0_s64x2), vmovn_s64(t1_s64x2));
             let r1_s32x4 = vcombine_s32(vmovn_s64(t2_s64x2), vmovn_s64(t3_s64x2));
 
-            // Overflow detection: narrowing shift right by 31
-            // If tmp64 fits in 32 bits, then (tmp64 << 1) >> 32 is 0 or -1
+            // NEON has no 64-bit minimum. `mult2_q` is at least 1, so bits 62 and 63 are equal, and
+            // a value fits into 32 bits if the narrowing shift by 31 gives 0 or -1.
             let s0_s32x4 = vcombine_s32(vshrn_n_s64(t0_s64x2, 31), vshrn_n_s64(t1_s64x2, 31));
             let s1_s32x4 = vcombine_s32(vshrn_n_s64(t2_s64x2, 31), vshrn_n_s64(t3_s64x2, 31));
             max_s32x4 = vmaxq_s32(max_s32x4, s0_s32x4);
@@ -629,6 +622,8 @@ fn neon_smulww_small_4(a: &mut [i32; 4], b: int32x2_t) {
 }
 
 /// SMULWW with small b applied to 8 elements in-place.
+///
+/// Lane 0 holds `b << 15`, so this only works for `-65536 <= b < 65536`.
 #[target_feature(enable = "neon")]
 #[inline]
 fn neon_smulww_small_8(a: &mut [i32], b: int32x2_t) {
@@ -663,7 +658,7 @@ fn neon_smulww_8(a: &mut [i32], b: int32x2_t) {
     st1q_s32(a, 4, o1);
 }
 
-/// SMULWW loop: compute o[_i] = smulww(a[_i], b) using NEON.
+/// Writes `smulww(a, b)` for each value of `a` to `o`.
 #[target_feature(enable = "neon")]
 fn neon_smulww_loop(a: &[i16], b: i32, o: &mut [i32]) {
     let b_v = vdup_n_s32(b);

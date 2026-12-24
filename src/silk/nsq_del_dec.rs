@@ -42,9 +42,7 @@ pub(crate) struct NsqDelDecState {
 }
 
 impl NsqDelDecState {
-    /// Copy all fields of src into dst except s_lpc_q14[0..keep].
-    /// This matches the c pattern: memcpy(dst+_i, src+_i, sizeof(struct)-_i*sizeof(i32))
-    /// which copies s_lpc_q14[_i..] and all fields after s_lpc_q14.
+    /// Copies `src`, except for the first `keep` samples of `s_lpc_q14`.
     #[inline]
     pub(crate) fn copy_partial_from(&mut self, src: &Self, keep: usize) {
         self.s_lpc_q14[keep..].copy_from_slice(&src.s_lpc_q14[keep..]);
@@ -253,6 +251,11 @@ impl NsqState {
     }
 }
 
+/// Quantizes a frame like [`NsqState::quantize`], with several candidate states.
+///
+/// Each pulse is taken from the state that is the best one up to
+/// [`DECISION_DELAY`] samples later.
+///
 /// Upstream C: silk/NSQ_del_dec.c:silk_NSQ_del_dec_c
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
 #[cfg_attr(target_arch = "x86_64", inline(never))] // Inlining costs 2 percent at complexity 2.
@@ -309,6 +312,7 @@ pub(crate) fn nsq_del_dec_scalar(
 
     let offset_q10 = ps_indices.quant_offset_q10();
     smpl_buf_idx = 0;
+    // The LTP filter reads samples from `lag - LTP_ORDER / 2` back, and these must be decided.
     decision_delay = DECISION_DELAY.min(subfr_len);
     if ps_indices.signal_type == SignalType::Voiced {
         for k in 0..ps_enc_c.nb_subfr {
@@ -637,6 +641,7 @@ fn noise_shape_quantizer_del_dec_scalar(
     for (_i, &x_q10_i) in x_q10.iter().take(length).enumerate() {
         // LTP prediction (shared across all states)
         if signal_type == SignalType::Voiced {
+            // This offsets the bias of five `smlawb` calls, because each one rounds down.
             ltp_pred_q14 = 2;
             ltp_pred_q14 = smlawb(ltp_pred_q14, s_ltp_q15[pred_lag_idx], i32::from(b_q14[0]));
             ltp_pred_q14 = smlawb(
@@ -659,7 +664,7 @@ fn noise_shape_quantizer_del_dec_scalar(
                 s_ltp_q15[pred_lag_idx - 4],
                 i32::from(b_q14[4]),
             );
-            ltp_pred_q14 <<= 1;
+            ltp_pred_q14 <<= 1; // Q13 -> Q14
             pred_lag_idx += 1;
         } else {
             ltp_pred_q14 = 0;
@@ -676,7 +681,7 @@ fn noise_shape_quantizer_del_dec_scalar(
                 nsq.s_ltp_shp_q14[shp_lag_idx - 1],
                 harm_shape_fir_packed_q14,
             );
-            n_ltp_q14 = ltp_pred_q14 - (n_ltp_q14 << 2);
+            n_ltp_q14 = ltp_pred_q14 - (n_ltp_q14 << 2); // Q12 -> Q14
             shp_lag_idx += 1;
         } else {
             n_ltp_q14 = 0;
@@ -698,18 +703,20 @@ fn noise_shape_quantizer_del_dec_scalar(
                 predict_lpc_order,
                 _arch,
             );
-            lpc_pred_q14 <<= 4;
+            lpc_pred_q14 <<= 4; // Q10 -> Q14
 
             // Noise shaping with warping
             n_ar_q14 = n_ar_q11[k];
-            n_ar_q14 <<= 1;
+            n_ar_q14 <<= 1; // Q11 -> Q12
             n_ar_q14 = smlawb(n_ar_q14, ps_dd.lf_ar_q14, tilt_q14);
-            n_ar_q14 <<= 2;
+            n_ar_q14 <<= 2; // Q12 -> Q14
 
             n_lf_q14 = smulwb(ps_dd.shape_q14[*smpl_buf_idx], lf_shp_q14);
             n_lf_q14 = smlawt(n_lf_q14, ps_dd.lf_ar_q14, lf_shp_q14);
-            n_lf_q14 <<= 2;
+            n_lf_q14 <<= 2; // Q12 -> Q14
 
+            // r = x - LTP_pred - LPC_pred + n_AR + n_tilt + n_LF + n_LTP. The terms are in Q14, and
+            // the rounding shift gives Q10.
             tmp1 = n_ar_q14.saturating_add(n_lf_q14);
             tmp2 = n_ltp_q14.wrapping_add(lpc_pred_q14);
             tmp1 = tmp2.saturating_sub(tmp1);
@@ -729,6 +736,7 @@ fn noise_shape_quantizer_del_dec_scalar(
             q1_q10 = r_q10 - offset_q10;
             q1_q0 = q1_q10 >> 10;
             if lambda_q10 > 2048 {
+                // Half of lambda is more than a pulse here, as in `NsqState::quantize_subframe`.
                 let rdo_offset: i32 = lambda_q10 / 2 - 512;
                 if q1_q10 > rdo_offset {
                     q1_q0 = (q1_q10 - rdo_offset) >> 10;
@@ -849,8 +857,7 @@ fn noise_shape_quantizer_del_dec_scalar(
 
         // Replace worst-best with best-second if beneficial
         if rdmin_q10 < rdmax_q10 {
-            // Copy state: equivalent to c memcpy from offset _i
-            // which copies s_lpc_q14[_i..] and all subsequent fields
+            // The prediction does not read the LPC samples before `_i` any more.
             if rdmax_ind != rdmin_ind {
                 let (left, right) = if rdmax_ind < rdmin_ind {
                     let (l, r) = ps_del_dec.split_at_mut(rdmin_ind);
@@ -913,6 +920,8 @@ fn noise_shape_quantizer_del_dec_scalar(
     }
 }
 
+/// Scales the input and all states like [`NsqState::scale_states`].
+///
 /// Upstream C: silk/NSQ_del_dec.c:silk_nsq_del_dec_scale_states
 #[inline]
 #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]

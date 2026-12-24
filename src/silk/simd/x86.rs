@@ -188,9 +188,7 @@ pub(crate) fn noise_shape_quantizer_short_prediction_sse4_1(
     out
 }
 
-/// SSE2 implementation of VAD energy accumulation.
-/// Computes sum of (X[_i] >> 3)^2 for _i in 0..len.
-/// Port of `silk/x86/VAD_sse4_1.c` inner loop (uses only SSE2 instructions).
+/// Returns the sum of `(sample >> 3)^2`.
 #[target_feature(enable = "sse2")]
 #[must_use]
 pub(crate) fn vad_energy_sse2(x: &[i16]) -> i32 {
@@ -924,6 +922,8 @@ fn sat16(num: i32) -> i16 {
 #[inline]
 fn sar_round_smulww(a: i32, b: i32, bits: i32) -> i64 {
     debug_assert!(bits > 0 && bits < 63);
+    // The scalar code truncates the product to 32 bits before it rounds, so the results differ when
+    // that overflows.
     let t: i64 = i64::from(a) * i64::from(b);
     let total_bits = bits + 16;
     let round = (1u64 as i64) << (total_bits - 1);
@@ -967,6 +967,7 @@ fn mm_srai_round_epi32(a: __m128i, bits: i32) -> __m128i {
 #[inline]
 fn mm_add_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
     let r = _mm_add_epi32(a, b);
+    // The sum overflows if its sign differs from both terms. `sat` is the limit on the side of `a`.
     let of = _mm_and_si128(_mm_xor_si128(a, r), _mm_xor_si128(b, r));
     let sat = _mm_add_epi32(_mm_srli_epi32(a, 31), _mm_set1_epi32(0x7FFFFFFF));
     _mm_blendv_epi8(r, sat, _mm_srai_epi32(of, 31))
@@ -979,6 +980,7 @@ fn mm_add_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
 #[inline]
 fn mm_sub_sat_epi32(a: __m128i, b: __m128i) -> __m128i {
     let r = _mm_sub_epi32(a, b);
+    // The difference overflows if its sign differs from `a` but not from `b`.
     let of = _mm_andnot_si128(_mm_xor_si128(b, r), _mm_xor_si128(a, r));
     let sat = _mm_add_epi32(_mm_srli_epi32(a, 31), _mm_set1_epi32(0x7FFFFFFF));
     _mm_blendv_epi8(r, sat, _mm_srai_epi32(of, 31))
@@ -1533,6 +1535,8 @@ fn noise_shape_quantizer_del_dec_avx2(
             _mm256_extracti128_si256(rd_q10, 0),
             _mm256_extracti128_si256(rd_q10, 1),
         ));
+        // The low half of each `ss` vector holds the better candidate of every state, and the high
+        // half the other one.
         let mut ss_rd_q10 = _mm256_add_epi32(
             _mm256_broadcastsi128_si256(ps_del_dec.rd_q10),
             _mm256_blendv_epi8(_mm256_permute2x128_si256(rd_q10, rd_q10, 0x1), rd_q10, mask),
@@ -1714,7 +1718,7 @@ fn nsq_del_dec_scale_states_avx2(
         *out = smulww(i32::from(*x), inv_gain_q26);
     }
 
-    // After rewhitening the LTP state is un-scaled, so scale with inv_gain_Q16
+    // After a rewhitening, the LTP state has no gain yet.
     if nsq.rewhite_flag {
         if subfr == 0 {
             // Do LTP downscaling

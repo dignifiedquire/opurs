@@ -28,8 +28,10 @@ use crate::{
 pub(crate) struct EncoderState {
     pub common: CommonEncoderState,
     pub shape: ShapeState,
+    /// Holds the LTP history, the frame and the lookahead of the noise shape analysis.
     #[debug(skip)]
     pub x_buf: [f32; 720],
+    /// The normalized correlation at the lags of the last pitch analysis.
     pub ltp_corr: f32,
 }
 
@@ -66,6 +68,12 @@ impl EncoderState {
         };
     }
 
+    /// Encodes a frame, and returns the size of the packet so far in bytes.
+    ///
+    /// `max_bits` limits the bits in the range coder, including those of
+    /// earlier frames. Without a range coder, only the input buffers are filled
+    /// and the result is 0.
+    ///
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_encode_frame_FLP
     pub(crate) fn encode_frame(
         &mut self,
@@ -150,6 +158,7 @@ impl EncoderState {
                 &self.common.input_buf[1..1 + frame_length],
             );
         }
+        // Silence would otherwise lead to denormal numbers and slow the filters down.
         for _i in 0..8 {
             let idx = x_frame_off + LA_SHAPE_MS * self.common.fs_khz + _i * (frame_length >> 3);
             self.x_buf[idx] += (1 - (_i & 2) as i32) as f32 * 1e-6f32;
@@ -317,6 +326,7 @@ impl EncoderState {
                             } else {
                                 1.5f32
                             };
+                            // The low offset dithers less, and can help to reach the target.
                             self.common.indices.quant_offset_type = QuantOffsetType::Low;
                             found_upper = false;
                             gains_id_upper = -1;
@@ -371,6 +381,8 @@ impl EncoderState {
                             + (gain_mult_upper - gain_mult_lower) * (max_bits - n_bits_lower)
                                 / (n_bits_upper - n_bits_lower))
                             as i16;
+                        // The new multiplier stays in the middle half of the range. More bits go
+                        // with a smaller multiplier, so `gain_mult_upper < gain_mult_lower`.
                         if i32::from(gain_mult_q8)
                             > gain_mult_lower + ((gain_mult_upper - gain_mult_lower) >> 2)
                         {
@@ -446,6 +458,8 @@ impl EncoderState {
         (ps_range_enc.tell() + 7) >> 3
     }
 
+    /// Codes the frame again at a lower bitrate, as redundancy for the next packet.
+    ///
     /// Upstream C: silk/float/encode_frame_FLP.c:silk_LBRR_encode_FLP
     #[inline]
     fn encode_lbrr(
@@ -526,6 +540,7 @@ pub(crate) struct ShapeState {
 #[repr(C)]
 pub(crate) struct EncoderFrameParams {
     pub gains: [f32; 4],
+    /// LPC coefficients, interpolated for the first half of the frame and final for the second.
     #[debug(skip)]
     pub pred_coef: [[f32; 16]; 2],
     #[debug(skip)]
@@ -540,8 +555,10 @@ pub(crate) struct EncoderFrameParams {
     pub harm_shape_gain: [f32; 4],
     pub lambda: f32,
     pub input_quality: f32,
+    /// From 0 to 1, rising with the target SNR.
     pub coding_quality: f32,
     pub pred_gain: f32,
+    /// The prediction gain of LTP in dB.
     pub lt_pred_cod_gain: f32,
     pub res_nrg: [f32; 4],
     pub gains_unq_q16: [i32; 4],
