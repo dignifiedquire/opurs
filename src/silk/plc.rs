@@ -37,8 +37,11 @@ const V_PITCH_GAIN_START_MAX_Q14: i32 = 15565;
 const RAND_BUF_MASK: i32 = RAND_BUF_SIZE as i32 - 1;
 const RAND_BUF_SIZE: usize = 128;
 const NB_ATT: usize = 2;
+/// 0.99 in the first lost frame, 0.95 in later ones.
 const HARM_ATT_Q15: [i16; 2] = [32440, 31130];
+/// 0.95 in the first lost frame, 0.8 in later ones.
 const PLC_RAND_ATTENUATE_V_Q15: [i16; 2] = [31130, 26214];
+/// 0.99 in the first lost frame, 0.9 in later ones.
 const PLC_RAND_ATTENUATE_UV_Q15: [i16; 2] = [32440, 29491];
 
 /// Whether a frame arrived.
@@ -48,7 +51,7 @@ pub(crate) enum Reception {
     Lost,
 }
 
-/// Struct for Packet Loss Concealment
+/// What the concealment of a lost frame uses from earlier frames.
 ///
 /// Upstream C: silk/structs.h:silk_PLC_struct
 #[derive(Copy, Clone, derive_more::Debug, Default)]
@@ -127,11 +130,7 @@ impl DecoderState {
         };
     }
 
-    /// Update state of PLC
-    ///
-    /// ```text
-    /// ps_dec_ctrl   I/O   Decoder control
-    /// ```
+    /// Keeps the pitch, filters and gains of a received frame for a later loss.
     ///
     /// Upstream C: silk/PLC.c:silk_PLC_update
     #[inline]
@@ -322,8 +321,8 @@ impl DecoderState {
         for _k in 0..self.nb_subfr {
             let pred_lag_base = s_ltp_buf_idx - lag - LTP_ORDER / 2;
             for _i in 0..self.subfr_length {
-                /* Unrolled LTP prediction */
                 let window = &s_ltp_q14[pred_lag_base + _i..][..LTP_ORDER];
+                // The 2 offsets the rounding of the 5 products toward negative infinity.
                 let mut ltp_pred_q12 = 2i32;
                 ltp_pred_q12 = smlawb(ltp_pred_q12, window[4], i32::from(b_q14[0]));
                 ltp_pred_q12 = smlawb(ltp_pred_q12, window[3], i32::from(b_q14[1]));
@@ -365,8 +364,8 @@ impl DecoderState {
 
         debug_assert!(self.lpc_order >= 10); /* check that unrolling works */
         for (_i, frame_i) in frame.iter_mut().take(self.frame_length).enumerate() {
-            /* Partly unrolled LPC prediction */
             let s = s_lpc_off + MAX_LPC_ORDER + _i;
+            // Half the order offsets the rounding of the products toward negative infinity.
             let mut lpc_pred_q10 = (self.lpc_order as i32) >> 1;
             lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 1], i32::from(a_q12[0]));
             lpc_pred_q10 = smlawb(lpc_pred_q10, s_ltp_q14[s - 2], i32::from(a_q12[1]));
@@ -439,6 +438,8 @@ impl DecoderState {
         ps_dec_ctrl.pitch_l.fill(lag);
     }
 
+    /// Fades in the first frame after a loss if it has more energy than the concealed one.
+    ///
     /// Upstream C: silk/PLC.c:silk_PLC_glue_frames
     pub(crate) fn glue_frames(&mut self, frame: &mut [i16]) {
         let ps_plc = &mut self.plc;
@@ -464,12 +465,9 @@ impl DecoderState {
                     let frac_q24 = ps_plc.conc_energy / (if energy > 1 { energy } else { 1 });
                     gain_q16 = sqrt_approx(frac_q24) << 4;
                     slope_q16 = (((1) << 16) - gain_q16) / frame.len() as i32;
+                    // A slope 4 times as steep keeps onsets after DTX.
                     slope_q16 <<= 2;
-                    // When deep-plc is compiled in, skip the energy fade-in for 16 kHz
-                    // SILK frames — the DNN PLC handles it. Matches upstream c behavior:
-                    //   #ifdef ENABLE_DEEP_PLC
-                    //   if ( psDec->sPLC.fs_kHz != 16 )
-                    //   #endif
+                    // Deep PLC builds never fade in frames at 16 kHz, even without a model.
                     #[cfg(feature = "deep-plc")]
                     let do_fade = ps_plc.fs_khz != 16;
                     #[cfg(not(feature = "deep-plc"))]

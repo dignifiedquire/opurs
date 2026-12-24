@@ -249,15 +249,8 @@ impl CommonEncoderState {
 }
 
 impl DecoderState {
+    /// Decodes the side information of frame `frame_index` in the packet to `self.indices`.
     ///
-    /// Decode side-information parameters from payload
-    ///
-    /// ```text
-    /// ps_range_dec    _i/O   Compressor data structure
-    /// frame_index    _i     Frame number
-    /// copy          _i     Copy of the frame that is being decoded
-    /// cond_coding    _i     The type of conditional coding to use
-    /// ```
     /// Upstream C: silk/decode_indices.c:silk_decode_indices
     #[inline]
     pub(crate) fn decode_indices(
