@@ -373,7 +373,7 @@ impl Encoder {
             spread_weight[i as usize] = 32 >> shift;
             i += 1;
         }
-        // nb_ebands max is 21; use stack buffer.
+        // There are at most 21 bands, so the buffer is on the stack.
         let mut band_log_e3 = [0.0_f32; MAX_BANDS];
         if effective_bytes >= (30 + 5 * lm) && !self.lfe {
             let mut last: i32 = 0;

@@ -162,7 +162,6 @@ fn comb_filter_matches_c_scalar() {
         let overlap = (rng.next_u32() % 60) as i32;
         let t0 = 15 + (rng.next_u32() % 120) as i32;
         let t1 = 15 + (rng.next_u32() % 120) as i32;
-        // Tap shapes and their index in C.
         let tapsets = [(Tapset::Wide, 0), (Tapset::Medium, 1), (Tapset::Narrow, 2)];
         let (tapset0, c_tapset0) = tapsets[rng.next_u32() as usize % 3];
         let (tapset1, c_tapset1) = tapsets[rng.next_u32() as usize % 3];
