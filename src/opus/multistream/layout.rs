@@ -191,7 +191,7 @@ impl Layout {
     #[must_use]
     pub(crate) fn left_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
         let target = stream_id.checked_mul(2)?;
-        find_mapping_channel(self, target, prev)
+        self.find_channel(target, prev)
     }
 
     /// Find channel index mapped as right channel for coupled stream `stream_id`.
@@ -200,7 +200,7 @@ impl Layout {
     #[must_use]
     pub(crate) fn right_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
         let target = stream_id.checked_mul(2)?.checked_add(1)?;
-        find_mapping_channel(self, target, prev)
+        self.find_channel(target, prev)
     }
 
     /// Find channel index mapped as mono channel for stream `stream_id`.
@@ -209,7 +209,18 @@ impl Layout {
     #[must_use]
     pub(crate) fn mono_channel(&self, stream_id: i32, prev: i32) -> Option<usize> {
         let target = stream_id.checked_add(i32::from(self.nb_coupled_streams))?;
-        find_mapping_channel(self, target, prev)
+        self.find_channel(target, prev)
+    }
+
+    fn find_channel(&self, target: i32, prev: i32) -> Option<usize> {
+        if target < 0 {
+            return None;
+        }
+        let start = if prev < 0 { 0 } else { prev as usize + 1 };
+        self.mapping[start..]
+            .iter()
+            .position(|&m| i32::from(m) == target)
+            .map(|idx| start + idx)
     }
 }
 
@@ -244,17 +255,6 @@ pub(crate) fn ambisonics_order(channels: u8) -> Option<(u8, bool)> {
         2 => Some((order_plus_one, true)),
         _ => None,
     }
-}
-
-fn find_mapping_channel(layout: &Layout, target: i32, prev: i32) -> Option<usize> {
-    if target < 0 {
-        return None;
-    }
-    let start = if prev < 0 { 0 } else { prev as usize + 1 };
-    layout.mapping[start..]
-        .iter()
-        .position(|&m| i32::from(m) == target)
-        .map(|idx| start + idx)
 }
 
 /// Upstream C: src/opus_multistream_encoder.c:VorbisLayout

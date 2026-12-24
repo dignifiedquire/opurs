@@ -228,54 +228,54 @@ impl<'a> ExtensionWriter<'a> {
         self.pos += data.len();
         Ok(())
     }
-}
 
-/// Emit only the payload bytes for one extension.
-///
-/// Upstream C: src/extensions.c:opus_packet_extensions_generate
-fn write_extension_payload<D: AsRef<[u8]>>(
-    writer: &mut ExtensionWriter<'_>,
-    ext: &ExtensionData<D>,
-    last: bool,
-) -> Result<(), Error> {
-    debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
-    let data = ext.data.as_ref();
-    if ext.id < 32 {
-        if data.len() > 1 {
-            return Err(Error::BadArg);
-        }
-        if let Some(first) = data.first() {
-            writer.put(*first)?;
-        }
-    } else {
-        if !last {
-            for _ in 0..data.len() / 255 {
-                writer.put(255)?;
+    /// Emit only the payload bytes for one extension.
+    ///
+    /// Upstream C: src/extensions.c:opus_packet_extensions_generate
+    fn put_payload<D: AsRef<[u8]>>(
+        &mut self,
+        ext: &ExtensionData<D>,
+        last: bool,
+    ) -> Result<(), Error> {
+        debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
+        let data = ext.data.as_ref();
+        if ext.id < 32 {
+            if data.len() > 1 {
+                return Err(Error::BadArg);
             }
-            writer.put((data.len() % 255) as u8)?;
-        }
-        writer.put_slice(data)?;
-    }
-    Ok(())
-}
-
-/// Emit one extension header and payload.
-///
-/// Upstream C: src/extensions.c:opus_packet_extensions_generate
-fn write_extension<D: AsRef<[u8]>>(
-    writer: &mut ExtensionWriter<'_>,
-    ext: &ExtensionData<D>,
-    last: bool,
-) -> Result<(), Error> {
-    debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
-    let header = ((ext.id << 1)
-        + if ext.id < 32 {
-            ext.data.as_ref().len() as i32
+            if let Some(first) = data.first() {
+                self.put(*first)?;
+            }
         } else {
-            i32::from(!last)
-        }) as u8;
-    writer.put(header)?;
-    write_extension_payload(writer, ext, last)
+            if !last {
+                for _ in 0..data.len() / 255 {
+                    self.put(255)?;
+                }
+                self.put((data.len() % 255) as u8)?;
+            }
+            self.put_slice(data)?;
+        }
+        Ok(())
+    }
+
+    /// Emit one extension header and payload.
+    ///
+    /// Upstream C: src/extensions.c:opus_packet_extensions_generate
+    fn put_extension<D: AsRef<[u8]>>(
+        &mut self,
+        ext: &ExtensionData<D>,
+        last: bool,
+    ) -> Result<(), Error> {
+        debug_assert!((EXTENSION_ID_MIN..=127).contains(&ext.id));
+        let header = ((ext.id << 1)
+            + if ext.id < 32 {
+                ext.data.as_ref().len() as i32
+            } else {
+                i32::from(!last)
+            }) as u8;
+        self.put(header)?;
+        self.put_payload(ext, last)
+    }
 }
 
 /// Internal generator used for both size-only and write modes.
@@ -381,7 +381,7 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                 }
 
                 let ext = &extensions[i as usize];
-                write_extension(&mut writer, ext, written == nb_extensions - 1)?;
+                writer.put_extension(ext, written == nb_extensions - 1)?;
                 written += 1;
 
                 if repeat_count > 0 && frame_repeat_idx[f as usize] == i {
@@ -395,11 +395,7 @@ pub(crate) fn write_extensions<D: AsRef<[u8]>>(
                         while j < frame_repeat_idx[g as usize] {
                             if extensions[j as usize].frame == g {
                                 let ext = &extensions[j as usize];
-                                write_extension_payload(
-                                    &mut writer,
-                                    ext,
-                                    last && j == last_long_idx,
-                                )?;
+                                writer.put_payload(ext, last && j == last_long_idx)?;
                                 written += 1;
                             }
                             j += 1;

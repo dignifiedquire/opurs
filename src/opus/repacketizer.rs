@@ -8,9 +8,7 @@ use crate::{
     error::{Error, Result},
     opus::{
         extensions::ExtensionData,
-        packet::{
-            MAX_FRAMES, count_frames, encode_size, opus_packet_get_samples_per_frame, parse_frames,
-        },
+        packet::{MAX_FRAMES, Toc, count_frames, encode_size, parse_frames},
     },
 };
 
@@ -161,7 +159,7 @@ impl Repacketizer {
         }
         if self.nb_frames == 0 {
             self.toc = data[0];
-            self.framesize = opus_packet_get_samples_per_frame(data[0], 8000);
+            self.framesize = Toc(data[0]).samples_per_frame(8000);
         } else if self.toc & 0xfc != data[0] & 0xfc {
             return Error::InvalidPacket as i32;
         }

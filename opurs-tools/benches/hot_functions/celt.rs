@@ -9,8 +9,8 @@ use opurs::{
         CustomMode, DownmixInput, RangeCoder, SPREAD_NORMAL, float2int16_slice,
         hot_functions::{
             BAND_ENCODE_SCRATCH_LEN, Complex32, Prefilter, PvqSearch, bits2pulses, dc_reject,
-            decode_pulses, deemphasis, downmix_and_resample, encode_pulses, hp_cutoff, preemphasis,
-            pulses2bits, quant_all_bands, transient_analysis,
+            decode_pulses, deemphasis, encode_pulses, hp_cutoff, preemphasis, pulses2bits,
+            quant_all_bands, transient_analysis,
         },
         pitch_downsample, select_arch,
     },
@@ -237,8 +237,7 @@ pub(crate) fn bench_downmix_and_resample(c: &mut Criterion) {
             &inputs,
             (vec![0.0; FRAME_SIZE / 2], 0.0),
             |input, (out, energy)| {
-                *energy = downmix_and_resample(
-                    &DownmixInput::Int(input),
+                *energy = DownmixInput::Int(input).downmix_and_resample(
                     out,
                     &mut rust_state,
                     &mut scratch,

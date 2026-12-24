@@ -179,10 +179,7 @@ pub mod hot_functions {
             pulses::{decode_pulses, encode_pulses},
             transient::transient_analysis,
         },
-        opus::{
-            downmix::downmix_and_resample,
-            filters::{dc_reject, hp_cutoff},
-        },
+        opus::filters::{dc_reject, hp_cutoff},
         silk::{
             float::noise_shaping::warped_autocorrelation,
             indices::{QuantOffsetType, SideInfoIndices, SignalType},

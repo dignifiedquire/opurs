@@ -16,7 +16,7 @@ use crate::{
         LsbDepth, Mode, PacketLoss, PhaseInversion, Prediction, RateControl, SampleRate, Signal,
     },
     error::Error,
-    opus::{encoder::Encoder, rate_control::user_bitrate_to_bitrate},
+    opus::encoder::Encoder,
     silk::constants::NB_SPEECH_FRAMES_BEFORE_DTX,
 };
 
@@ -82,7 +82,7 @@ impl Encoder {
     #[must_use]
     pub fn bitrate(&self) -> u32 {
         // Every bitrate setting gives a positive rate.
-        user_bitrate_to_bitrate(self, self.prev_framesize, 1276) as u32
+        self.user_bitrate(self.prev_framesize, 1276) as u32
     }
 
     /// Sets the complexity, trading CPU time for quality.
