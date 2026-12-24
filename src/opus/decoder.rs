@@ -744,9 +744,9 @@ impl Decoder {
         let bandwidth: Option<Bandwidth>;
         let mut transition: i32 = 0;
         let mut start_band: i32;
-        let mut redundancy: i32 = 0;
+        let mut redundancy = false;
         let mut redundancy_bytes: i32 = 0;
-        let mut celt_to_silk: i32 = 0;
+        let mut celt_to_silk = false;
         let mut c: i32;
 
         let mut redundant_rng: u32 = 0;
@@ -977,12 +977,12 @@ impl Decoder {
             && dec.tell() + 17 + 20 * i32::from(mode == Some(Mode::Hybrid)) <= 8 * len
         {
             if mode == Some(Mode::Hybrid) {
-                redundancy = i32::from(dec.decode_bit_logp(12));
+                redundancy = dec.decode_bit_logp(12);
             } else {
-                redundancy = 1;
+                redundancy = true;
             }
-            if redundancy != 0 {
-                celt_to_silk = i32::from(dec.decode_bit_logp(1));
+            if redundancy {
+                celt_to_silk = dec.decode_bit_logp(1);
                 redundancy_bytes = if mode == Some(Mode::Hybrid) {
                     dec.decode_uint(256) as i32 + 2
                 } else {
@@ -992,7 +992,7 @@ impl Decoder {
                 if (len * 8) < dec.tell() {
                     len = 0;
                     redundancy_bytes = 0;
-                    redundancy = 0;
+                    redundancy = false;
                 }
                 dec.storage = dec.storage.wrapping_sub(redundancy_bytes as u32);
             }
@@ -1000,7 +1000,7 @@ impl Decoder {
         if mode != Some(Mode::CeltOnly) {
             start_band = 17;
         }
-        if redundancy != 0 {
+        if redundancy {
             transition = 0;
         }
         if transition != 0 && mode != Some(Mode::CeltOnly) {
@@ -1026,13 +1026,13 @@ impl Decoder {
             };
         }
         celt_dec.stream_channels = self.stream_channels as usize;
-        let mut redundant_audio = if redundancy != 0 {
+        let mut redundant_audio = if redundancy {
             Some([0.0f32; MAX_F5_CH])
         } else {
             None
         };
         if let Some(redundant_audio) = &mut redundant_audio
-            && celt_to_silk != 0
+            && celt_to_silk
         {
             celt_dec.start = 0;
             // Upstream ignores the result of the redundant frame.
@@ -1084,7 +1084,7 @@ impl Decoder {
                 }
             }
             if self.prev_mode == Some(Mode::Hybrid)
-                && !(redundancy != 0 && celt_to_silk != 0 && self.prev_redundancy)
+                && !(redundancy && celt_to_silk && self.prev_redundancy)
             {
                 celt_dec.start = 0;
                 // Upstream ignores the result of the silent frame.
@@ -1106,7 +1106,7 @@ impl Decoder {
         let celt_mode = celt_dec.mode;
         let window = &celt_mode.window;
         if let Some(redundant_audio) = &mut redundant_audio
-            && celt_to_silk == 0
+            && !celt_to_silk
         {
             celt_dec.reset();
             celt_dec.start = 0;
@@ -1140,7 +1140,7 @@ impl Decoder {
             );
         }
         if let Some(redundant_audio) = &redundant_audio
-            && celt_to_silk != 0
+            && celt_to_silk
             && (self.prev_mode != Some(Mode::SilkOnly) || self.prev_redundancy)
         {
             c = 0;
@@ -1213,7 +1213,7 @@ impl Decoder {
             self.range_final ^= redundant_rng;
         }
         self.prev_mode = mode;
-        self.prev_redundancy = redundancy != 0 && celt_to_silk == 0;
+        self.prev_redundancy = redundancy && !celt_to_silk;
         celt_ret.map(|_| audiosize)
     }
 

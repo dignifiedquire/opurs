@@ -129,28 +129,26 @@ fn interp_bits2pulses(
     let alloc_floor: i32 = c << BITRES;
     let mut left: i32;
     let mut percoeff: i32;
-    let mut done: bool;
     let mut balance: i32;
     let mut lo: i32 = 0;
     let mut hi: i32 = (1) << ALLOC_STEPS;
     for _ in 0..ALLOC_STEPS {
         let mid: i32 = (lo + hi) >> 1;
         psum = 0;
-        done = false;
-        j = end;
-        loop {
-            let fresh0 = j;
-            j -= 1;
-            if fresh0 <= start {
+        let bits_of = |j: usize| bits1[j] + ((mid * bits2[j]) >> ALLOC_STEPS);
+        let mut bands = (start as usize..end as usize).rev();
+        for j in bands.by_ref() {
+            let tmp = bits_of(j);
+            if tmp >= thresh[j] {
+                psum += tmp.min(cap[j]);
                 break;
-            }
-            let tmp: i32 = bits1[j as usize] + ((mid * bits2[j as usize]) >> ALLOC_STEPS);
-            if tmp >= thresh[j as usize] || done {
-                done = true;
-                psum += tmp.min(cap[j as usize]);
             } else if tmp >= alloc_floor {
                 psum += alloc_floor;
             }
+        }
+        // Below a band that reaches its threshold, every band counts in full.
+        for j in bands {
+            psum += bits_of(j).min(cap[j]);
         }
         if psum > total {
             hi = mid;
@@ -159,7 +157,7 @@ fn interp_bits2pulses(
         }
     }
     psum = 0;
-    done = false;
+    let mut done = false;
     j = end;
     loop {
         let fresh1 = j;
@@ -168,14 +166,13 @@ fn interp_bits2pulses(
             break;
         }
         let mut tmp_0: i32 = bits1[j as usize] + ((lo * bits2[j as usize]) >> ALLOC_STEPS);
-        if tmp_0 < thresh[j as usize] && !done {
+        done |= tmp_0 >= thresh[j as usize];
+        if !done {
             if tmp_0 >= alloc_floor {
                 tmp_0 = alloc_floor;
             } else {
                 tmp_0 = 0;
             }
-        } else {
-            done = true;
         }
         tmp_0 = tmp_0.min(cap[j as usize]);
         bits[j as usize] = tmp_0;
@@ -446,29 +443,30 @@ pub(crate) fn compute_allocation(
     let mut lo: i32 = 1;
     let mut hi: i32 = m.nb_alloc_vectors - 1;
     loop {
-        let mut done = false;
         let mut psum: i32 = 0;
         let mid: i32 = (lo + hi) >> 1;
-        j = end;
-        loop {
-            let fresh2 = j;
-            j -= 1;
-            if fresh2 <= start {
-                break;
-            }
-            let n: i32 = i32::from(m.ebands[(j + 1) as usize]) - i32::from(m.ebands[j as usize]);
+        let bits_of = |j: usize| {
+            let n: i32 = i32::from(m.ebands[j + 1]) - i32::from(m.ebands[j]);
             let mut bitsj: i32 =
-                (c * n * i32::from(m.alloc_vectors[(mid * len + j) as usize])) << lm >> 2;
+                (c * n * i32::from(m.alloc_vectors[mid as usize * m.nb_ebands + j])) << lm >> 2;
             if bitsj > 0 {
-                bitsj = (bitsj + trim_offset[j as usize]).max(0);
+                bitsj = (bitsj + trim_offset[j]).max(0);
             }
-            bitsj += offsets[j as usize];
-            if bitsj >= thresh[j as usize] || done {
-                done = true;
-                psum += bitsj.min(cap[j as usize]);
+            bitsj + offsets[j]
+        };
+        let mut bands = (start as usize..end as usize).rev();
+        for j in bands.by_ref() {
+            let bitsj = bits_of(j);
+            if bitsj >= thresh[j] {
+                psum += bitsj.min(cap[j]);
+                break;
             } else if bitsj >= c << BITRES {
                 psum += c << BITRES;
             }
+        }
+        // Below a band that reaches its threshold, every band counts in full.
+        for j in bands {
+            psum += bits_of(j).min(cap[j]);
         }
         if psum > total {
             hi = mid - 1;
