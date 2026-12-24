@@ -777,6 +777,7 @@ pub(crate) fn noise_shape_quantizer_del_dec_sse4_1(
 ///
 /// Upstream C: silk/x86/VQ_WMat_EC_sse4_1.c:silk_VQ_WMat_EC_sse4_1
 #[target_feature(enable = "sse4.1")]
+#[must_use]
 pub(crate) fn vq_wmat_ec_sse4_1(params: &VqWmatEcParams<'_>) -> VqWmatEcResult {
     let &VqWmatEcParams {
         xx_q17,
