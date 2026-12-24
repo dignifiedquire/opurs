@@ -30,6 +30,7 @@ impl DownmixInput<'_> {
     }
 
     /// Returns the number of samples in all channels.
+    #[must_use]
     pub(crate) fn len(&self) -> usize {
         match self {
             DownmixInput::Float(x) => x.len(),
