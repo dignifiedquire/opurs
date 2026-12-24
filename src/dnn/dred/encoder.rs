@@ -426,12 +426,12 @@ fn convert_to_16k(
     let mut downmix = [0.0f32; MAX_DOWNMIX_BUFFER];
     if channels == 1 {
         for i in 0..in_len {
-            downmix[up * i] = f32::from(float2int16(up as f32 * input[i])) + VERY_SMALL;
+            downmix[up * i] = up as f32 * f32::from(float2int16(input[i])) + VERY_SMALL;
         }
     } else {
         for i in 0..in_len {
-            let mix = 0.5 * up as f32 * (input[2 * i] + input[2 * i + 1]);
-            downmix[up * i] = f32::from(float2int16(mix)) + VERY_SMALL;
+            let mix = 0.5 * (input[2 * i] + input[2 * i + 1]);
+            downmix[up * i] = up as f32 * f32::from(float2int16(mix)) + VERY_SMALL;
         }
     }
 

@@ -509,6 +509,67 @@ fn dred_after_long_silence_matches_c() {
     }
 }
 
+/// Encodes `steps` with the longest DRED at each arch level and compares the packets with C.
+#[cfg(feature = "dnn")]
+fn assert_dred_matches_c(
+    sample_rate: i32,
+    channels: i32,
+    application: i32,
+    mode: i32,
+    mut steps: Vec<Step>,
+) {
+    let setup = [
+        EncoderControl::ForceMode(mode),
+        EncoderControl::Bitrate(128_000),
+        EncoderControl::PacketLossPerc(25),
+        EncoderControl::DredDuration(104),
+    ];
+    steps[0].before.splice(0..0, setup.map(EncoderOp::Set));
+    let scenario = Scenario {
+        sample_rate,
+        channels,
+        application,
+        steps,
+    };
+    for level in parity::arch_levels() {
+        parity::set_arch_cap(level);
+        run(&scenario).expect("encoder matches C");
+    }
+}
+
+/// Returns `count` steps that encode `signal` in frames of `units` times 2.5 ms.
+#[cfg(feature = "dnn")]
+fn repeat_frame(signal: &Signal, units: usize, count: usize) -> Vec<Step> {
+    let step = Step {
+        before: Vec::new(),
+        signal: signal.clone(),
+        duration: Duration::Units(units),
+        format: Format::I16,
+        max_bytes: MAX_PACKET,
+    };
+    vec![step; count]
+}
+
+#[cfg(feature = "dnn")]
+#[test]
+fn dred_of_loud_input_matches_c() {
+    let loud = Signal::Sine {
+        hz: 440,
+        amplitude: 32000,
+    };
+    for sample_rate in [8000, 12000, 24000] {
+        for channels in [1, 2] {
+            assert_dred_matches_c(
+                sample_rate,
+                channels,
+                OPUS_APPLICATION_VOIP,
+                OPUS_AUTO,
+                repeat_frame(&loud, 8, 6),
+            );
+        }
+    }
+}
+
 #[test]
 fn dtx_packets_match_c() {
     let quiet_noise = Signal::Noise { amplitude: 2 };
