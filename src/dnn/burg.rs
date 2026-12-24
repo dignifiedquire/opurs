@@ -212,11 +212,10 @@ pub(crate) fn burg_analysis(
     if 0.0 > nrg_f { 0.0 } else { nrg_f }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "assertions")))]
 mod tests {
     use super::*;
 
-    #[cfg(not(feature = "assertions"))]
     #[test]
     fn silk_burg_analysis_accepts_nan_input() {
         let mut a = [0.0; SILK_MAX_ORDER_LPC];
