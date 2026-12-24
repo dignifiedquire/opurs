@@ -1222,6 +1222,7 @@ unsafe extern "C" {
 
 #[cfg(feature = "dred")]
 unsafe extern "C" {
+    pub fn opus_dnn_dred_encoder_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_rdovaeenc_blob_size() -> ::std::os::raw::c_int;
     pub fn opus_dnn_rdovaeenc_write(buf: *mut ::std::os::raw::c_uchar) -> ::std::os::raw::c_int;
     pub fn opus_dnn_rdovaedec_blob_size() -> ::std::os::raw::c_int;

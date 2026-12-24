@@ -105,7 +105,9 @@ impl FeatureExtractor {
         self.pitchdnn.model = model;
     }
 
-    /// Load model weights.
+    /// Replaces the PitchDNN model and keeps the analysis state.
+    ///
+    /// Upstream C: dnn/lpcnet_enc.c:lpcnet_encoder_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         self.pitchdnn.load_model(arrays)
     }

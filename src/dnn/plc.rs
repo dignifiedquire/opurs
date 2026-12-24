@@ -242,7 +242,7 @@ impl PlcState {
         self.enc.reset_and_load_builtin();
     }
 
-    /// Load model weights.
+    /// Replaces the PLC, FARGAN and PitchDNN models, and keeps the concealment state.
     ///
     /// Upstream C: dnn/lpcnet_plc.c:lpcnet_plc_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
@@ -274,9 +274,8 @@ impl PlcState {
             return false;
         };
         self.model = model;
-        self.enc.pitchdnn.set_model(pitchdnn);
+        self.enc.pitchdnn.model = pitchdnn;
         self.fargan.model = fargan;
-        self.fargan.reset();
         self.loaded = true;
         true
     }

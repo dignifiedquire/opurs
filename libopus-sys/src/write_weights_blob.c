@@ -15,6 +15,9 @@
 #include <string.h>
 #include "lpcnet_private.h"
 #include "nnet.h"
+#ifdef ENABLE_DRED
+#include "dred_encoder.h"
+#endif
 
 #ifdef ENABLE_OSCE
 extern const WeightArray lacelayers_arrays[];
@@ -141,6 +144,11 @@ int opus_dnn_write_weights_blob(unsigned char *buf)
 
 /* Returns the size of a PLC state. */
 int opus_dnn_plc_state_size(void) { return sizeof(LPCNetPLCState); }
+
+#ifdef ENABLE_DRED
+/* Returns the size of a DRED encoder. */
+int opus_dnn_dred_encoder_size(void) { return sizeof(DREDEnc); }
+#endif
 
 /* Runs a layer with float weights through the kernel for `arch`. A null `idx` makes it dense. */
 void opus_dnn_compute_float_layer(float *out, const float *weights, const int *idx,

@@ -50,6 +50,14 @@ fn generate_frame(frame: usize) -> [i16; FRAME_SIZE] {
     })
 }
 
+/// The weights opurs loads. C has only the blob.
+#[derive(Clone, Copy)]
+enum Weights<'a> {
+    Blob(&'a [u8]),
+    #[cfg(feature = "builtin-weights")]
+    Builtin,
+}
+
 fn read_c_weights() -> Vec<WeightArray> {
     // SAFETY: the size function takes no arguments, and the write function fills exactly that many
     // bytes, the length of `blob`.
@@ -82,11 +90,19 @@ fn add_float_copies(arrays: &mut Vec<WeightArray>) {
     arrays.extend(copies);
 }
 
-fn conceal_with_rust(blob: &[u8]) -> Vec<i16> {
+/// Conceals with opurs, loading `weights` before each frame of `loads`.
+fn conceal_with_rust(weights: Weights<'_>, loads: &[usize]) -> Vec<i16> {
     let mut st = PlcState::new();
-    assert!(st.load_model(&parse_weights(blob).unwrap()));
     let mut concealed = Vec::new();
     for frame in 0..FRAMES {
+        if loads.contains(&frame) {
+            let loaded = match weights {
+                Weights::Blob(blob) => st.load_model(&parse_weights(blob).unwrap()),
+                #[cfg(feature = "builtin-weights")]
+                Weights::Builtin => st.load_builtin(),
+            };
+            assert!(loaded);
+        }
         let mut pcm = generate_frame(frame);
         if is_lost(frame) {
             st.conceal(&mut pcm, select_arch());
@@ -98,7 +114,8 @@ fn conceal_with_rust(blob: &[u8]) -> Vec<i16> {
     concealed
 }
 
-fn conceal_with_c(blob: &[u8]) -> Vec<i16> {
+/// Conceals with C, loading `blob` before each frame of `loads`.
+fn conceal_with_c(blob: &[u8], loads: &[usize]) -> Vec<i16> {
     // C reads the weights in place.
     assert!(blob.as_ptr().cast::<f32>().is_aligned());
     // SAFETY: the function takes no arguments.
@@ -108,12 +125,15 @@ fn conceal_with_c(blob: &[u8]) -> Vec<i16> {
     // SAFETY: `st` points to a live allocation of at least the size of C's PLC state, aligned for
     // its pointers, and `init` sets it up before any other use.
     assert_eq!(unsafe { c::lpcnet_plc_init(st) }, 0);
-    // SAFETY: `st` is an initialized PLC state. `blob` holds the length passed, is aligned for the
-    // floats in it, and outlives the state that keeps pointers into it.
-    let ret = unsafe { c::lpcnet_plc_load_model(st, blob.as_ptr().cast(), blob.len() as i32) };
-    assert_eq!(ret, 0);
     let mut concealed = Vec::new();
     for frame in 0..FRAMES {
+        if loads.contains(&frame) {
+            // SAFETY: `st` is an initialized PLC state. `blob` holds the length passed, is aligned
+            // for the floats in it, and outlives the state that keeps pointers into it.
+            let ret =
+                unsafe { c::lpcnet_plc_load_model(st, blob.as_ptr().cast(), blob.len() as i32) };
+            assert_eq!(ret, 0);
+        }
         let mut pcm = generate_frame(frame);
         if is_lost(frame) {
             // SAFETY: `st` is an initialized PLC state with its models loaded, and `pcm` has room
@@ -132,19 +152,187 @@ fn conceal_with_c(blob: &[u8]) -> Vec<i16> {
 #[test]
 fn caller_blob_conceals_like_c() {
     let blob = write_weights(&read_c_weights());
-    assert_eq!(conceal_with_rust(&blob), conceal_with_c(&blob));
+    assert_eq!(
+        conceal_with_rust(Weights::Blob(&blob), &[0]),
+        conceal_with_c(&blob, &[0])
+    );
 }
 
 #[test]
 fn caller_blob_with_float_copies_conceals_like_c() {
     let mut arrays = read_c_weights();
-    let quantized = conceal_with_c(&write_weights(&arrays));
+    let quantized = conceal_with_c(&write_weights(&arrays), &[0]);
     add_float_copies(&mut arrays);
     let blob = write_weights(&arrays);
 
-    let expected = conceal_with_c(&blob);
+    let expected = conceal_with_c(&blob, &[0]);
     assert_ne!(expected, quantized, "C uses the float copies");
-    assert_eq!(conceal_with_rust(&blob), expected);
+    assert_eq!(conceal_with_rust(Weights::Blob(&blob), &[0]), expected);
+}
+
+#[test]
+fn loading_weights_keeps_the_concealment_state_like_c() {
+    const FIRST: usize = 0;
+    const BETWEEN_RECEIVED: usize = 27;
+    const BETWEEN_LOST: usize = 37;
+    const { assert!(FRAMES > BETWEEN_LOST) };
+    assert!(!is_lost(BETWEEN_RECEIVED - 1) && !is_lost(BETWEEN_RECEIVED));
+    assert!(is_lost(BETWEEN_LOST - 1) && is_lost(BETWEEN_LOST));
+
+    let blob = write_weights(&read_c_weights());
+    for loads in [[FIRST, BETWEEN_RECEIVED], [FIRST, BETWEEN_LOST]] {
+        let expected = conceal_with_c(&blob, &loads);
+        assert_eq!(
+            conceal_with_rust(Weights::Blob(&blob), &loads),
+            expected,
+            "blob before frames {loads:?}"
+        );
+        #[cfg(feature = "builtin-weights")]
+        assert_eq!(
+            conceal_with_rust(Weights::Builtin, &loads),
+            expected,
+            "built-in weights before frames {loads:?}"
+        );
+    }
+}
+
+#[cfg(feature = "dred")]
+mod dred {
+    use std::ffi::{c_int, c_uchar, c_void};
+
+    use libopus_sys::opus_dnn_dred_encoder_size;
+    use opurs::internals::DredEncoder;
+
+    use super::*;
+
+    unsafe extern "C" {
+        fn dred_encoder_init(enc: *mut c_void, fs: i32, channels: c_int);
+        fn dred_encoder_load_model(enc: *mut c_void, data: *const c_void, len: c_int) -> c_int;
+        fn dred_compute_latents(
+            enc: *mut c_void,
+            pcm: *const f32,
+            frame_size: c_int,
+            extra_delay: c_int,
+            arch: c_int,
+        );
+        fn dred_encode_silk_frame(
+            enc: *mut c_void,
+            buf: *mut c_uchar,
+            max_chunks: c_int,
+            max_bytes: c_int,
+            q0: c_int,
+            dq: c_int,
+            qmax: c_int,
+            activity_mem: *mut c_uchar,
+            arch: c_int,
+        ) -> c_int;
+    }
+
+    const MAX_CHUNKS: usize = 8;
+    const MAX_BYTES: usize = 500;
+    const Q0: i32 = 4;
+    const DQ: i32 = 3;
+    const QMAX: i32 = 15;
+    /// More voice activity flags than a payload of `MAX_CHUNKS` chunks covers.
+    const ACTIVITY: [u8; 512] = [1; 512];
+
+    fn generate_float_frame(frame: usize) -> [f32; FRAME_SIZE] {
+        generate_frame(frame).map(|x| f32::from(x) / 32768.0)
+    }
+
+    fn encode_with_rust(weights: Weights<'_>, loads: &[usize]) -> Vec<Vec<u8>> {
+        let arch = select_arch();
+        let mut enc = DredEncoder::new();
+        enc.init(16000, 1);
+        let encode = |frame| {
+            if loads.contains(&frame) {
+                let loaded = match weights {
+                    Weights::Blob(blob) => enc.load_model(&parse_weights(blob).unwrap()),
+                    #[cfg(feature = "builtin-weights")]
+                    Weights::Builtin => enc.load_builtin(),
+                };
+                assert!(loaded);
+            }
+            enc.compute_latents(&generate_float_frame(frame), FRAME_SIZE, 0, arch);
+            let mut payload = vec![0; MAX_BYTES];
+            let len = enc.encode_payload(
+                &mut payload,
+                MAX_CHUNKS,
+                MAX_BYTES,
+                Q0,
+                DQ,
+                QMAX,
+                &ACTIVITY,
+                arch,
+            );
+            payload.truncate(len);
+            payload
+        };
+        (0..FRAMES).map(encode).collect()
+    }
+
+    fn encode_with_c(blob: &[u8], loads: &[usize]) -> Vec<Vec<u8>> {
+        // C reads the weights in place.
+        assert!(blob.as_ptr().cast::<f32>().is_aligned());
+        let arch = select_arch().level();
+        // SAFETY: the function takes no arguments.
+        let size = unsafe { opus_dnn_dred_encoder_size() } as usize;
+        let mut state = vec![0u64; size.div_ceil(8)];
+        let enc = state.as_mut_ptr().cast();
+        // SAFETY: `enc` points to a live allocation of at least the size of C's DRED encoder,
+        // aligned for its pointers.
+        unsafe { dred_encoder_init(enc, 16000, 1) };
+        let encode = |frame| {
+            if loads.contains(&frame) {
+                // SAFETY: `enc` is an initialized encoder. `blob` holds the length passed, is
+                // aligned for the floats in it, and outlives the encoder that keeps pointers into
+                // it.
+                let ret = unsafe {
+                    dred_encoder_load_model(enc, blob.as_ptr().cast(), blob.len() as i32)
+                };
+                assert_eq!(ret, 0);
+            }
+            let pcm = generate_float_frame(frame);
+            let mut activity = ACTIVITY;
+            let mut payload = vec![0; MAX_BYTES];
+            // SAFETY: `enc` is an initialized encoder with its models loaded, and `pcm` holds the
+            // `FRAME_SIZE` samples C reads. `payload` has room for the `MAX_BYTES` bytes C writes,
+            // and `activity` holds the 16 flags from flag `8 * i` on that C reads for each latent
+            // `i` up to `MAX_CHUNKS` past the current one. This CPU supports `arch`.
+            let len = unsafe {
+                dred_compute_latents(enc, pcm.as_ptr(), FRAME_SIZE as i32, 0, arch);
+                dred_encode_silk_frame(
+                    enc,
+                    payload.as_mut_ptr(),
+                    MAX_CHUNKS as i32,
+                    MAX_BYTES as i32,
+                    Q0,
+                    DQ,
+                    QMAX,
+                    activity.as_mut_ptr(),
+                    arch,
+                )
+            };
+            payload.truncate(len as usize);
+            payload
+        };
+        (0..FRAMES).map(encode).collect()
+    }
+
+    #[test]
+    fn loading_weights_keeps_the_dred_encoder_state_like_c() {
+        let blob = write_weights(&read_c_weights());
+        let loads = [0, FRAMES / 2];
+        let expected = encode_with_c(&blob, &loads);
+        assert!(
+            expected[FRAMES / 2..]
+                .iter()
+                .all(|payload| !payload.is_empty())
+        );
+        assert_eq!(encode_with_rust(Weights::Blob(&blob), &loads), expected);
+        #[cfg(feature = "builtin-weights")]
+        assert_eq!(encode_with_rust(Weights::Builtin, &loads), expected);
+    }
 }
 
 fn detect_tiers() -> Vec<Arch> {

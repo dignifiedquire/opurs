@@ -197,26 +197,17 @@ impl PitchDnnState {
         }
     }
 
-    /// Initialize with pre-compiled weights (non-USE_WEIGHTS_FILE path).
+    /// Replaces the model and keeps the per-frame state.
     ///
-    /// Upstream C: dnn/pitchdnn.c:pitchdnn_init
+    /// Upstream C: dnn/pitchdnn.c:pitchdnn_load_model
     pub fn load_model(&mut self, arrays: &[WeightArray]) -> bool {
         match PitchDnn::from_weights(arrays) {
             Some(model) => {
-                self.set_model(Arc::new(model));
+                self.model = Arc::new(model);
                 true
             }
             None => false,
         }
-    }
-
-    /// Installs `model` and clears the per-frame state.
-    pub(crate) fn set_model(&mut self, model: Arc<PitchDnn>) {
-        self.model = model;
-        self.gru_state.fill(0.0);
-        self.xcorr_mem1.fill(0.0);
-        self.xcorr_mem2.fill(0.0);
-        self.xcorr_mem3.fill(0.0);
     }
 
     /// Compute neural pitch estimate from IF and cross-correlation features.
