@@ -265,7 +265,7 @@ fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [usize; 2] {
     }
     let leaving = &y[..xcorr.len()];
     let entering = &y[len..][..xcorr.len()];
-    for (i, &xcorr) in xcorr.iter().enumerate() {
+    for (i, ((&xcorr, entering), leaving)) in xcorr.iter().zip(entering).zip(leaving).enumerate() {
         if xcorr > 0.0 {
             let xcorr16 = xcorr * 1e-12f32;
             let num = xcorr16 * xcorr16;
@@ -285,7 +285,7 @@ fn find_best_pitch(xcorr: &[f32], y: &[f32], len: usize) -> [usize; 2] {
             }
         }
         // C: syy += A - B, i.e. syy + (A - B), not (syy + A) - B.
-        syy += entering[i] * entering[i] - leaving[i] * leaving[i];
+        syy += entering * entering - leaving * leaving;
         // A rare branch keeps the clamp out of the chain of sums.
         if syy < 1.0 {
             cold_path();
