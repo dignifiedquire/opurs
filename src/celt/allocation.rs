@@ -720,10 +720,11 @@ pub(crate) fn init_caps(range: &BandRange<'_>) -> [i32; MAX_BANDS] {
         channels,
         ..
     } = range;
-    let caps = &m.cache.caps[m.nb_ebands * (2 * lm as usize + channels - 1)..];
+    let caps = &m.cache.caps[m.nb_ebands * (2 * lm as usize + channels - 1)..][..m.nb_ebands];
     let mut cap = [0; MAX_BANDS];
-    for (i, cap) in cap.iter_mut().enumerate().take(m.nb_ebands) {
-        *cap = ((i32::from(caps[i]) + 64) * channels as i32 * (m.band_width(i) << lm)) >> 2;
+    for ((cap, &bits), limits) in cap.iter_mut().zip(caps).zip(m.ebands.windows(2)) {
+        let width = i32::from(limits[1]) - i32::from(limits[0]);
+        *cap = ((i32::from(bits) + 64) * channels as i32 * (width << lm)) >> 2;
     }
     cap
 }
