@@ -31,11 +31,11 @@ const FFT_BITREV: [i16; 320] = [
     143, 207, 271, 31, 95, 159, 223, 287, 47, 111, 175, 239, 303, 63, 127, 191, 255, 319,
 ];
 
-/// Twiddle factors of the 320-point FFT. The last 160 entries are zero and unused.
+/// Twiddle factors of the 320-point FFT.
 ///
 /// Upstream C: dnn/lpcnet_tables.c:fft_twiddles
-const FFT_TWIDDLES: [Complex32; 480] = {
-    let mut t = [Complex32 { re: 0.0, im: 0.0 }; 480];
+const FFT_TWIDDLES: [Complex32; 320] = {
+    let mut t = [Complex32 { re: 0.0, im: 0.0 }; 320];
     let src: [(f32, f32); 320] = [
         (1.00000000, -0.00000000),
         (0.999807239, -0.0196336918),

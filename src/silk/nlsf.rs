@@ -236,13 +236,13 @@ pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32]) {
             }
             if (if ylo > 0 { ylo } else { -ylo }) < 65536 {
                 den = ylo - yhi;
-                nom = (ylo << (8 - 3)) + (den >> 1);
+                nom = (ylo << (8 - BIN_DIV_STEPS_A2NLSF_FIX)) + (den >> 1);
                 if den != 0 {
                     ffrac += nom / den;
                 }
             } else {
                 // `yhi` is 0 or has the opposite sign, so the divisor cannot be 0.
-                ffrac += ylo / ((ylo - yhi) >> (8 - 3));
+                ffrac += ylo / ((ylo - yhi) >> (8 - BIN_DIV_STEPS_A2NLSF_FIX));
             }
             nlsf[root_ix] = (((k as i32) << 8) + ffrac).min(i32::from(i16::MAX)) as i16;
             root_ix += 1;

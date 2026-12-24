@@ -95,7 +95,6 @@ pub(crate) struct CommonEncoderState {
     pub prev_signal_type: SignalType,
     pub prev_lag: usize,
     pub pitch_lpc_win_length: usize,
-    pub max_pitch_lag: usize,
     pub api_fs_hz: u32,
     pub prev_api_fs_hz: u32,
     pub max_internal_fs_hz: u32,
@@ -156,7 +155,6 @@ pub(crate) struct CommonEncoderState {
     pub n_channels_api: usize,
     pub n_channels_internal: usize,
     pub channel_nb: usize,
-    pub frames_since_onset: usize,
     pub ec_prev_signal_type: SignalType,
     pub ec_prev_lag_index: i16,
     pub resampler_state: ResamplerState,
@@ -416,7 +414,6 @@ impl Default for CommonEncoderState {
             prev_signal_type: SignalType::NoVoiceActivity,
             prev_lag: 0,
             pitch_lpc_win_length: 0,
-            max_pitch_lag: 0,
             api_fs_hz: 0,
             prev_api_fs_hz: 0,
             max_internal_fs_hz: 0,
@@ -468,7 +465,6 @@ impl Default for CommonEncoderState {
             n_channels_api: 0,
             n_channels_internal: 0,
             channel_nb: 0,
-            frames_since_onset: 0,
             ec_prev_signal_type: SignalType::NoVoiceActivity,
             ec_prev_lag_index: 0,
             resampler_state: Default::default(),
@@ -660,7 +656,6 @@ impl EncoderState {
             self.common.frame_length = self.common.subfr_length * self.common.nb_subfr;
             self.common.ltp_mem_length = 20 * fs_khz;
             self.common.la_pitch = 2 * fs_khz;
-            self.common.max_pitch_lag = 18 * fs_khz;
             if self.common.nb_subfr == MAX_NB_SUBFR {
                 self.common.pitch_lpc_win_length = (20 + (2 << 1)) * fs_khz;
             } else {
