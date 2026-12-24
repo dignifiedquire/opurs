@@ -10,8 +10,9 @@ use libopus_sys as c;
 use libopus_sys::OPUS_SET_OSCE_BWE_REQUEST;
 use libopus_sys::{
     OPUS_AUTO, OPUS_BAD_ARG, OPUS_FRAMESIZE_ARG, OPUS_GET_BANDWIDTH_REQUEST,
-    OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_FINAL_RANGE_REQUEST,
-    OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST, OPUS_GET_LOOKAHEAD_REQUEST,
+    OPUS_GET_BITRATE_REQUEST, OPUS_GET_COMPLEXITY_REQUEST, OPUS_GET_EXPERT_FRAME_DURATION_REQUEST,
+    OPUS_GET_FINAL_RANGE_REQUEST, OPUS_GET_GAIN_REQUEST, OPUS_GET_LAST_PACKET_DURATION_REQUEST,
+    OPUS_GET_LOOKAHEAD_REQUEST, OPUS_GET_LSB_DEPTH_REQUEST,
     OPUS_GET_PHASE_INVERSION_DISABLED_REQUEST, OPUS_OK,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_GAIN_REQUEST, OPUS_PROJECTION_GET_DEMIXING_MATRIX_REQUEST,
     OPUS_PROJECTION_GET_DEMIXING_MATRIX_SIZE_REQUEST, OPUS_RESET_STATE,
@@ -117,6 +118,10 @@ pub struct MultistreamEncoderState {
     pub complexity: i32,
     /// The first stream's bandwidth.
     pub bandwidth: i32,
+    /// The first stream's input bit depth.
+    pub lsb_depth: i32,
+    /// The expert frame duration setting.
+    pub expert_frame_duration: i32,
 }
 
 /// A multistream or projection decoder's state as its getters report it.
@@ -573,6 +578,10 @@ impl RustEncoder {
                 lookahead: saturate(encoder.lookahead()),
                 complexity: i32::from(encoder.complexity().get()),
                 bandwidth: i32::from(encoder.bandwidth()),
+                lsb_depth: i32::from(encoder.lsb_depth().get()),
+                expert_frame_duration: encoder
+                    .frame_duration()
+                    .map_or(OPUS_FRAMESIZE_ARG, i32::from),
             },
             Self::Projection(encoder) => MultistreamEncoderState {
                 final_range: encoder.final_range(),
@@ -580,6 +589,10 @@ impl RustEncoder {
                 lookahead: saturate(encoder.lookahead()),
                 complexity: i32::from(encoder.complexity().get()),
                 bandwidth: i32::from(encoder.bandwidth()),
+                lsb_depth: i32::from(encoder.lsb_depth().get()),
+                expert_frame_duration: encoder
+                    .frame_duration()
+                    .map_or(OPUS_FRAMESIZE_ARG, i32::from),
             },
         }
     }
@@ -804,6 +817,8 @@ impl CEncoder {
             lookahead: self.get(OPUS_GET_LOOKAHEAD_REQUEST),
             complexity: self.get(OPUS_GET_COMPLEXITY_REQUEST),
             bandwidth: self.get(OPUS_GET_BANDWIDTH_REQUEST),
+            lsb_depth: self.get(OPUS_GET_LSB_DEPTH_REQUEST),
+            expert_frame_duration: self.get(OPUS_GET_EXPERT_FRAME_DURATION_REQUEST),
         }
     }
 

@@ -33,7 +33,7 @@ const MAX_DRED_BYTES: usize = 600;
 /// The largest `max_dred_samples` and `dred_offset` C takes as an `opus_int32`.
 const C_INT_MAX: usize = i32::MAX as usize;
 // The extension id and header of DRED in libopus 1.6.1, from dnn/dred_config.h.
-const DRED_EXTENSION_ID: i32 = 126;
+const DRED_EXTENSION_ID: u8 = 126;
 const DRED_HEADER: [u8; 2] = [b'D', 12];
 
 fuzz_target!(|data: &[u8]| {
@@ -126,19 +126,19 @@ fn build_carrier(u: &mut Unstructured<'_>) -> Result<Option<Vec<u8>>> {
     dred.extend_from_slice(u.bytes(dred_len)?);
     let extension = ExtensionData {
         id: DRED_EXTENSION_ID,
-        frame: u.int_in_range(0..=i32::from(frames) - 1)?,
+        frame: u.int_in_range(0..=usize::from(frames) - 1)?,
         data: dred,
     };
 
-    let len = i32::try_from(packet.len()).unwrap_or(i32::MAX);
-    packet.resize(packet.len() + MAX_DRED_BYTES + 16, 0);
-    let capacity = i32::try_from(packet.len()).unwrap_or(i32::MAX);
+    let len = packet.len();
+    let capacity = len + MAX_DRED_BYTES + 16;
+    packet.resize(capacity, 0);
     let Ok(padded_len) =
         pad_with_extensions(&mut packet, len, capacity, Fill::Extensions, &[extension])
     else {
         return Ok(None);
     };
-    packet.truncate(padded_len as usize);
+    packet.truncate(padded_len);
     Ok(Some(packet))
 }
 

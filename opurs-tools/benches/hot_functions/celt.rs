@@ -5,12 +5,14 @@ use std::{hint::black_box, ptr};
 use criterion::Criterion;
 use libopus_sys as c;
 use opurs::{
+    PhaseInversion,
     internals::{
-        CustomMode, DownmixInput, RangeCoder, SPREAD_NORMAL, float2int16_slice,
+        AnalysisInput, CustomMode, DownmixInput, MixedChannels, RangeCoder, SPREAD_NORMAL,
+        float2int16_slice,
         hot_functions::{
-            BAND_ENCODE_SCRATCH_LEN, Complex32, Prefilter, PvqSearch, bits2pulses, dc_reject,
-            decode_pulses, deemphasis, encode_pulses, hp_cutoff, preemphasis, pulses2bits,
-            quant_all_bands, transient_analysis,
+            BAND_ENCODE_SCRATCH_LEN, Complex32, Direction, Prefilter, PvqSearch, StereoCoding,
+            bits2pulses, dc_reject, decode_pulses, deemphasis, encode_pulses, hp_cutoff,
+            preemphasis, pulses2bits, quant_all_bands, transient_analysis,
         },
         pitch_downsample, select_arch,
     },
@@ -104,7 +106,7 @@ impl PvqCase {
                 let mut pulses = Vec::new();
                 for (x, &k) in split(x, self.sizes).zip(self.pulses) {
                     let mut iy = vec![0; x.len() + 3];
-                    search.search(x, &mut iy, k, x.len() as i32, select_arch());
+                    search.search(x, &mut iy, k, select_arch());
                     pulses.extend_from_slice(&iy[..x.len()]);
                 }
                 pulses
@@ -174,7 +176,7 @@ pub(crate) fn bench_dc_reject(c: &mut Criterion) {
             signal.label,
             &inputs,
             vec![0.0; FRAME_SIZE * signal.channels],
-            |input, out| dc_reject(input, 3, out, &mut rust_mem, n, channels, 48000),
+            |input, out| dc_reject(input, 3, out, &mut rust_mem, channels as usize, 48000),
             // SAFETY: `input` and `out` hold `n` samples of each channel, and `c_mem` holds the 4
             // values of the filter state.
             |input, out| unsafe {
@@ -204,7 +206,14 @@ pub(crate) fn bench_hp_cutoff(c: &mut Criterion) {
             &inputs,
             vec![0.0; FRAME_SIZE * signal.channels],
             |input, out| {
-                hp_cutoff(input, cutoff_hz, out, &mut rust_mem, n, channels, 48000);
+                hp_cutoff(
+                    input,
+                    cutoff_hz,
+                    out,
+                    &mut rust_mem,
+                    channels as usize,
+                    48000,
+                );
             },
             // SAFETY: `input` and `out` hold `n` samples of each channel, and `c_mem` holds the 4
             // values of the filter state.
@@ -237,17 +246,12 @@ pub(crate) fn bench_downmix_and_resample(c: &mut Criterion) {
             &inputs,
             (vec![0.0; FRAME_SIZE / 2], 0.0),
             |input, (out, energy)| {
-                *energy = DownmixInput::Int(input).downmix_and_resample(
-                    out,
-                    &mut rust_state,
-                    &mut scratch,
-                    n,
-                    0,
-                    0,
-                    -2,
-                    channels,
-                    48000,
-                );
+                let input = AnalysisInput {
+                    samples: DownmixInput::Int(input),
+                    channels: channels as usize,
+                    mixed: MixedChannels::All,
+                };
+                *energy = input.downmix_and_resample(out, &mut rust_state, &mut scratch, 0, 48000);
             },
             // SAFETY: `input` holds `2 * n` samples of each channel, `out` holds `n` samples, and
             // `c_state` holds the 3 values of the resampler state.
@@ -581,7 +585,8 @@ pub(crate) fn bench_op_pvq_search(c: &mut Criterion) {
                 *energy = 0.0;
                 let mut start = 0;
                 for (&n, &k) in case.sizes.iter().zip(case.pulses) {
-                    *energy += search.search(&mut x[start..], &mut iy[start..], k, n, arch);
+                    *energy +=
+                        search.search(&mut x[start..start + n as usize], &mut iy[start..], k, arch);
                     start += n as usize;
                 }
             },
@@ -719,8 +724,8 @@ pub(crate) fn bench_bits2pulses(c: &mut Criterion) {
             *sum = 0;
             for (band, budgets) in input.chunks_exact(BUDGETS).enumerate() {
                 for &bits in budgets {
-                    let q = bits2pulses(mode, band as i32, lm, bits);
-                    *sum += pulses2bits(mode, band as i32, lm, q);
+                    let q = bits2pulses(mode, band, lm, bits);
+                    *sum += pulses2bits(mode, band, lm, q);
                 }
             }
         },
@@ -739,20 +744,21 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
         643, 614, 0,
     ];
     const PACKET_LEN: usize = 175;
-    const INTENSITY: i32 = 14;
-    const CODED_BANDS: i32 = 20;
+    const INTENSITY: usize = 14;
+    const CODED_BANDS: usize = 20;
 
     let mode = CustomMode::find(48000, FRAME_SIZE as i32).unwrap();
     let (c_mode, arch, c_arch) = (create_c_mode(), select_arch(), select_c_arch());
 
     let mut scratch = vec![0.0; BAND_ENCODE_SCRATCH_LEN];
-    let mut run = |encode: i32,
+    let mut run = |direction: Direction,
                    [x, y]: &mut [Vec<f32>; 2],
                    masks: &mut [u8; 2 * BANDS],
                    band_e: &[f32],
                    packet: &mut [u8; PACKET_LEN]| {
-        let complexity = if encode == 1 { 10 } else { 0 };
-        let mut ec = if encode == 1 {
+        let encode = direction == Direction::Encode;
+        let complexity = if encode { 10 } else { 0 };
+        let mut ec = if encode {
             RangeCoder::new_encoder(packet)
         } else {
             RangeCoder::new_decoder(packet)
@@ -761,18 +767,18 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
         #[cfg(feature = "qext")]
         let zeros = [0; 2 * BANDS];
         quant_all_bands(
-            encode,
+            direction,
             mode,
             0,
-            BANDS as i32,
+            BANDS,
             x,
             Some(y),
             masks,
             band_e,
             &mut { ALLOCATION },
-            0,
+            1,
             SPREAD_NORMAL,
-            0,
+            StereoCoding::Joint,
             INTENSITY,
             &mut [0; BANDS],
             (PACKET_LEN * 64) as i32,
@@ -783,7 +789,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             &mut seed,
             complexity,
             arch,
-            0,
+            PhaseInversion::Enabled,
             &mut scratch,
             #[cfg(feature = "qext")]
             &mut RangeCoder::new_decoder(&mut []),
@@ -794,7 +800,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
             #[cfg(feature = "qext")]
             &zeros,
         );
-        if encode == 1 {
+        if encode {
             ec.finish();
             assert_eq!(ec.error, 0);
         }
@@ -814,7 +820,13 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
                 }
             }
             let mut packet = [0; PACKET_LEN];
-            run(1, &mut spectrum, &mut [0; 2 * BANDS], &band_e, &mut packet);
+            run(
+                Direction::Encode,
+                &mut spectrum,
+                &mut [0; 2 * BANDS],
+                &band_e,
+                &mut packet,
+            );
             packet
         })
         .collect();
@@ -827,7 +839,7 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
         &inputs,
         (spectrum, [0; 2 * BANDS], 0),
         |packet, (spectrum, masks, range)| {
-            *range = run(0, spectrum, masks, &[], &mut { *packet });
+            *range = run(Direction::Decode, spectrum, masks, &[], &mut { *packet });
         },
         |packet, (spectrum, masks, range)| {
             let mut packet = *packet;
@@ -842,9 +854,9 @@ pub(crate) fn bench_quant_all_bands(c: &mut Criterion) {
                     y.as_mut_ptr(),
                     masks.as_mut_ptr(),
                     { ALLOCATION }.as_mut_ptr(),
-                    INTENSITY,
+                    INTENSITY as i32,
                     [0; BANDS].as_mut_ptr(),
-                    CODED_BANDS,
+                    CODED_BANDS as i32,
                     packet.as_mut_ptr(),
                     PACKET_LEN as i32,
                     c_arch,

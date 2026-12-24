@@ -55,7 +55,6 @@ impl Encoder {
             return Err(Error::BadArg);
         }
         self.application = app;
-        self.analysis.application = app as i32;
         Ok(())
     }
 
@@ -290,7 +289,7 @@ impl Encoder {
     ///
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     pub fn set_lsb_depth(&mut self, depth: LsbDepth) {
-        self.lsb_depth = i32::from(depth.get());
+        self.lsb_depth = depth.get();
     }
 
     /// Returns the bit depth of the input signal.
@@ -298,7 +297,7 @@ impl Encoder {
     /// Upstream C: src/opus_encoder.c:opus_encoder_ctl
     #[must_use]
     pub fn lsb_depth(&self) -> LsbDepth {
-        LsbDepth::saturating_from(self.lsb_depth)
+        LsbDepth::saturating_from(i32::from(self.lsb_depth))
     }
 
     /// Sets the duration of each coded frame, or follows the input with `None`.

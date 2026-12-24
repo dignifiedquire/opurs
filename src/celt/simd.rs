@@ -129,11 +129,9 @@ fn pitch_xcorr_sse(x: &[f32], y: &[f32], xcorr: &mut [f32], len: usize, arch: Ar
 #[inline(always)]
 pub fn comb_filter_const(
     y: &mut [f32],
-    y_start: usize,
     x: &[f32],
     x_start: usize,
-    t: i32,
-    n: i32,
+    t: usize,
     g10: f32,
     g11: f32,
     g12: f32,
@@ -143,11 +141,11 @@ pub fn comb_filter_const(
     if arch.has_sse() {
         // SAFETY: `arch.has_sse()` holds only when runtime detection found SSE, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::comb_filter_const_sse(y, y_start, x, x_start, t, n, g10, g11, g12) };
+        return unsafe { x86::comb_filter_const_sse(y, x, x_start, t, g10, g11, g12) };
     }
 
     let _ = arch;
-    super::comb_filter::comb_filter_const_scalar(y, y_start, x, x_start, t, n, g10, g11, g12);
+    super::comb_filter::comb_filter_const_scalar(y, x, x_start, t, g10, g11, g12);
 }
 
 /// SIMD-accelerated constant-coefficient in-place comb filter.
@@ -158,8 +156,7 @@ pub fn comb_filter_const(
 pub fn comb_filter_const_inplace(
     buf: &mut [f32],
     start: usize,
-    t: i32,
-    n: i32,
+    t: usize,
     g10: f32,
     g11: f32,
     g12: f32,
@@ -169,11 +166,11 @@ pub fn comb_filter_const_inplace(
     if arch.has_sse() {
         // SAFETY: `arch.has_sse()` holds only when runtime detection found SSE, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::comb_filter_const_inplace_sse(buf, start, t, n, g10, g11, g12) };
+        return unsafe { x86::comb_filter_const_inplace_sse(buf, start, t, g10, g11, g12) };
     }
 
     let _ = arch;
-    super::comb_filter::comb_filter_const_inplace_scalar(buf, start, t, n, g10, g11, g12);
+    super::comb_filter::comb_filter_const_inplace_scalar(buf, start, t, g10, g11, g12);
 }
 
 /// SIMD-accelerated conversion of samples to 16 bits.
@@ -210,25 +207,24 @@ pub(crate) fn pvq_search(
     x: &mut [f32],
     iy: &mut [i32],
     k: i32,
-    n: i32,
     arch: Arch,
     scratch: &mut [f32],
 ) -> f32 {
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if arch.has_sse2() {
-        let len = (n as usize).saturating_add(3);
+        let len = x.len().saturating_add(3);
         if len > super::vq::PVQ_SCRATCH_LEN {
             // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
             // crates cannot construct a SIMD tier of `Arch`.
-            return unsafe { x86::pvq_search_sse2_large(x, iy, k, n) };
+            return unsafe { x86::pvq_search_sse2_large(x, iy, k) };
         }
         let (x_copy, rest) = scratch.split_at_mut(len);
         let (y, signy) = rest.split_at_mut(len);
         // SAFETY: `arch.has_sse2()` holds only when runtime detection found SSE2, because other
         // crates cannot construct a SIMD tier of `Arch`.
-        return unsafe { x86::pvq_search_sse2(x, iy, k, n, x_copy, y, &mut signy[..len]) };
+        return unsafe { x86::pvq_search_sse2(x, iy, k, x_copy, y, &mut signy[..len]) };
     }
 
     let _ = arch;
-    super::vq::pvq_search_scalar(x, iy, k, n, scratch)
+    super::vq::pvq_search_scalar(x, iy, k, scratch)
 }

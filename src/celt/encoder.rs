@@ -14,7 +14,7 @@ use crate::{
     arch::Arch,
     celt::{
         allocation::{TRIM_ICDF, compute_allocation, init_caps},
-        band_quantizer::{BAND_ENCODE_SCRATCH_LEN, quant_all_bands},
+        band_quantizer::{BAND_ENCODE_SCRATCH_LEN, StereoCoding, quant_all_bands},
         bands::{
             SPREAD_AGGRESSIVE, SPREAD_ICDF, SPREAD_NONE, SPREAD_NORMAL, compute_band_energies,
             hysteresis_decision, normalise_bands, spreading_decision,
@@ -27,13 +27,13 @@ use crate::{
         math::{ilog, maxabs16},
         mode::{CustomMode, resampling_factor},
         pitch::{PITCH_SEARCH_SCRATCH_SIZE, REMOVE_DOUBLING_SCRATCH_SIZE},
-        range_coder::{BITRES, RangeCoder},
+        range_coder::{BITRES, Direction, RangeCoder},
         rate_control::{alloc_trim_analysis, compute_vbr, dynalloc_analysis, stereo_analysis},
         time_frequency::{tf_analysis, tf_encode},
         tone::tone_detect,
         transient::{patch_transient_decision, transient_analysis},
     },
-    enums::{Bitrate, OPUS_BITRATE_MAX},
+    enums::{Bitrate, OPUS_BITRATE_MAX, PhaseInversion},
     error::Error,
 };
 
@@ -56,9 +56,8 @@ const TO_OPUS_TABLE: [u8; 20] = [
 pub(crate) const LEAK_BANDS: i32 = 19;
 
 #[derive(Copy, Clone, Debug, Default)]
-#[repr(C)]
 pub(crate) struct AnalysisInfo {
-    pub valid: i32,
+    pub valid: bool,
     pub tonality: f32,
     pub tonality_slope: f32,
     pub noisiness: f32,
@@ -66,7 +65,7 @@ pub(crate) struct AnalysisInfo {
     pub music_prob: f32,
     pub music_prob_min: f32,
     pub music_prob_max: f32,
-    pub bandwidth: i32,
+    pub bandwidth: usize,
     pub activity_probability: f32,
     pub max_pitch_ratio: f32,
     pub leak_boost: [u8; 19],
@@ -201,9 +200,9 @@ impl Encoder {
             return Err(Error::BadArg as i32);
         }
         #[cfg(feature = "qext")]
-        let max_period = (COMBFILTER_MAXPERIOD * qext_scale) as usize;
+        let max_period = (COMBFILTER_MAXPERIOD as i32 * qext_scale) as usize;
         #[cfg(not(feature = "qext"))]
-        let max_period = COMBFILTER_MAXPERIOD as usize;
+        let max_period = COMBFILTER_MAXPERIOD;
 
         let mut st = Self {
             mode,
@@ -237,7 +236,7 @@ impl Encoder {
             prefilter_tapset: 0,
             consec_transient: 0,
             analysis: AnalysisInfo {
-                valid: 0,
+                valid: false,
                 tonality: 0.0,
                 tonality_slope: 0.0,
                 noisiness: 0.0,
@@ -307,7 +306,7 @@ impl Encoder {
         self.prefilter_tapset = 0;
         self.consec_transient = 0;
         self.analysis = AnalysisInfo {
-            valid: 0,
+            valid: false,
             tonality: 0.0,
             tonality_slope: 0.0,
             noisiness: 0.0,
@@ -404,7 +403,7 @@ impl Encoder {
         let mut eff_end: i32;
 
         let mut alloc_trim: i32;
-        let mut pitch_index: i32 = COMBFILTER_MINPERIOD;
+        let mut pitch_index: i32 = COMBFILTER_MINPERIOD as i32;
         let mut gain1: f32 = 0 as f32;
         let mut dual_stereo: i32 = 0;
         let mut effective_bytes: i32;
@@ -444,7 +443,7 @@ impl Encoder {
         let qext_scale = self.qext_scale;
         #[cfg(not(feature = "qext"))]
         let qext_scale = 1;
-        let max_period = COMBFILTER_MAXPERIOD * qext_scale;
+        let max_period = COMBFILTER_MAXPERIOD as i32 * qext_scale;
         // The QEXT payload coder stays empty until the QEXT budget is known.
         #[cfg(feature = "qext")]
         let mut ext_enc = RangeCoder::new_encoder(&mut []);
@@ -744,7 +743,7 @@ impl Encoder {
             );
         }
         if (gain1 > 0.4f32 || self.prefilter_gain > 0.4f32)
-            && (self.analysis.valid == 0 || f64::from(self.analysis.tonality) > 0.3f64)
+            && (!self.analysis.valid || f64::from(self.analysis.tonality) > 0.3f64)
             && (f64::from(pitch_index) > 1.26f64 * f64::from(self.prefilter_period)
                 || f64::from(pitch_index) < 0.79f64 * f64::from(self.prefilter_period))
         {
@@ -1529,7 +1528,7 @@ impl Encoder {
         };
         bits -= anti_collapse_rsv;
         signal_bandwidth = end - 1;
-        if self.analysis.valid != 0 {
+        if self.analysis.valid {
             let min_bandwidth: i32 = if equiv_rate < 32000 * channels {
                 13
             } else if equiv_rate < 48000 * channels {
@@ -1541,11 +1540,7 @@ impl Encoder {
             } else {
                 20
             };
-            signal_bandwidth = if self.analysis.bandwidth > min_bandwidth {
-                self.analysis.bandwidth
-            } else {
-                min_bandwidth
-            };
+            signal_bandwidth = min_bandwidth.max(self.analysis.bandwidth as i32);
         }
         if self.lfe != 0 {
             signal_bandwidth = 1;
@@ -1716,32 +1711,44 @@ impl Encoder {
             0
         };
 
+        let stereo_coding = if dual_stereo != 0 {
+            StereoCoding::Dual
+        } else {
+            StereoCoding::Joint
+        };
+        let phase_inversion = if self.disable_inv != 0 {
+            PhaseInversion::Disabled
+        } else {
+            PhaseInversion::Enabled
+        };
+        // A frame without short blocks is one long block.
+        let blocks = short_blocks.max(1) as usize;
         if channels == 2 {
             let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
             quant_all_bands(
-                1,
+                Direction::Encode,
                 mode,
-                start,
-                end,
+                start as usize,
+                end as usize,
                 x_part,
                 Some(y_part),
                 &mut collapse_masks,
                 &band_e,
                 &mut pulses,
-                short_blocks,
+                blocks,
                 self.spread_decision,
-                dual_stereo,
-                self.intensity,
+                stereo_coding,
+                self.intensity as usize,
                 &mut tf_res,
                 nb_compressed_bytes * ((8) << BITRES) - anti_collapse_rsv,
                 balance,
                 enc,
                 lm,
-                coded_bands,
+                coded_bands as usize,
                 &mut self.rng,
                 self.complexity,
                 self.arch,
-                self.disable_inv,
+                phase_inversion,
                 band_scratch,
                 #[cfg(feature = "qext")]
                 &mut ext_enc,
@@ -1754,29 +1761,29 @@ impl Encoder {
             );
         } else {
             quant_all_bands(
-                1,
+                Direction::Encode,
                 mode,
-                start,
-                end,
+                start as usize,
+                end as usize,
                 x,
                 None,
                 &mut collapse_masks,
                 &band_e,
                 &mut pulses,
-                short_blocks,
+                blocks,
                 self.spread_decision,
-                dual_stereo,
-                self.intensity,
+                stereo_coding,
+                self.intensity as usize,
                 &mut tf_res,
                 nb_compressed_bytes * ((8) << BITRES) - anti_collapse_rsv,
                 balance,
                 enc,
                 lm,
-                coded_bands,
+                coded_bands as usize,
                 &mut self.rng,
                 self.complexity,
                 self.arch,
-                self.disable_inv,
+                phase_inversion,
                 band_scratch,
                 #[cfg(feature = "qext")]
                 &mut ext_enc,
@@ -1833,32 +1840,37 @@ impl Encoder {
                     error: 0,
                 };
 
+                let qext_stereo_coding = if qext_dual_stereo != 0 {
+                    StereoCoding::Dual
+                } else {
+                    StereoCoding::Joint
+                };
                 if channels == 2 {
                     let (x_part, y_part) = x.split_at_mut(n_i32 as usize);
                     quant_all_bands(
-                        1,
+                        Direction::Encode,
                         qm,
                         0,
-                        qext_end,
+                        qext_end as usize,
                         x_part,
                         Some(y_part),
                         &mut qext_collapse_masks,
                         &qext_band_e,
                         &mut extra_pulses[nb_ebands as usize..],
-                        short_blocks,
+                        blocks,
                         self.spread_decision,
-                        qext_dual_stereo,
-                        qext_intensity,
+                        qext_stereo_coding,
+                        qext_intensity as usize,
                         &mut zeros.clone(),
                         qext_bytes * (8 << BITRES),
                         ext_balance,
                         &mut ext_enc,
                         lm,
-                        qext_end,
+                        qext_end as usize,
                         &mut self.rng,
                         self.complexity,
                         self.arch,
-                        self.disable_inv,
+                        phase_inversion,
                         band_scratch,
                         &mut dummy_enc,
                         &zeros,
@@ -1867,29 +1879,29 @@ impl Encoder {
                     );
                 } else {
                     quant_all_bands(
-                        1,
+                        Direction::Encode,
                         qm,
                         0,
-                        qext_end,
+                        qext_end as usize,
                         x,
                         None,
                         &mut qext_collapse_masks,
                         &qext_band_e,
                         &mut extra_pulses[nb_ebands as usize..],
-                        short_blocks,
+                        blocks,
                         self.spread_decision,
-                        qext_dual_stereo,
-                        qext_intensity,
+                        qext_stereo_coding,
+                        qext_intensity as usize,
                         &mut zeros.clone(),
                         qext_bytes * (8 << BITRES),
                         ext_balance,
                         &mut ext_enc,
                         lm,
-                        qext_end,
+                        qext_end as usize,
                         &mut self.rng,
                         self.complexity,
                         self.arch,
-                        self.disable_inv,
+                        phase_inversion,
                         band_scratch,
                         &mut dummy_enc,
                         &zeros,
@@ -2286,12 +2298,12 @@ mod tests {
     fn encoder_prefilter_mem_capacity_scales_for_qext() {
         let enc_96k = Encoder::new(96000, 2, Arch::Scalar).unwrap();
         let needed_96k =
-            (COMBFILTER_MAXPERIOD * enc_96k.qext_scale) as usize * enc_96k.channels as usize;
+            (COMBFILTER_MAXPERIOD as i32 * enc_96k.qext_scale) as usize * enc_96k.channels as usize;
         assert!(enc_96k.prefilter_mem.len() >= needed_96k);
 
         let enc_48k = Encoder::new(48000, 2, Arch::Scalar).unwrap();
         let needed_48k =
-            (COMBFILTER_MAXPERIOD * enc_48k.qext_scale) as usize * enc_48k.channels as usize;
+            (COMBFILTER_MAXPERIOD as i32 * enc_48k.qext_scale) as usize * enc_48k.channels as usize;
         assert!(enc_48k.prefilter_mem.len() >= needed_48k);
     }
 

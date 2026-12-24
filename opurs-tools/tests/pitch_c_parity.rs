@@ -81,11 +81,11 @@ fn pitch_primitives_match_c_scalar() {
         let pitch_r = rust_pitch_search(
             &x_lp_r[(maxperiod as usize / 2)..(maxperiod as usize / 2 + (n / 2) as usize)],
             &y_r[..lag],
-            n,
-            max_pitch,
+            n as usize,
+            max_pitch as usize,
             &mut scratch,
             arch,
-        );
+        ) as i32;
         // SAFETY: C reads `n / 2` samples from index `maxperiod / 2` of `x_lp_c` and
         // `(n + max_pitch) / 2` samples of `y_c`, and both hold 1024. `pitch_c` is a live local,
         // and `c_arch` is 0, the scalar tier.
@@ -104,18 +104,18 @@ fn pitch_primitives_match_c_scalar() {
             "pitch_search mismatch rust={pitch_r} c={pitch_c}"
         );
 
-        let mut t0_r = maxperiod - pitch_r;
-        let mut t0_c = t0_r;
+        let t0 = maxperiod - pitch_r;
+        let mut t0_c = t0;
         let prev_period = 120 + (rng.next_u32() % 200) as i32;
         let prev_gain = (rng.next_u32() as f32 / u32::MAX as f32).min(1.0);
 
-        let g_r = rust_remove_doubling(
+        let (g_r, t0_r) = rust_remove_doubling(
             &x_lp_r[..lag],
-            maxperiod,
-            minperiod,
-            n,
-            &mut t0_r,
-            prev_period,
+            maxperiod as usize,
+            minperiod as usize,
+            n as usize,
+            t0 as usize,
+            prev_period as usize,
             prev_gain,
             &mut scratch,
             arch,
@@ -145,7 +145,7 @@ fn pitch_primitives_match_c_scalar() {
             g_c.to_bits()
         );
         assert_eq!(
-            t0_r, t0_c,
+            t0_r as i32, t0_c,
             "remove_doubling T0 mismatch rust={t0_r} c={t0_c}"
         );
     }
@@ -153,7 +153,7 @@ fn pitch_primitives_match_c_scalar() {
 
 #[test]
 fn comb_filter_matches_c_scalar() {
-    use opurs::internals::{Arch, comb_filter as rust_comb_filter};
+    use opurs::internals::{Arch, CombTaps, comb_filter as rust_comb_filter};
 
     let mut rng = TestRng::from_iseed(0x9abc_def0);
     let c_arch = 0;
@@ -171,7 +171,6 @@ fn comb_filter_matches_c_scalar() {
         let lookback = (t0.max(t1) + 4) as usize;
         let x_len = lookback + n as usize + 8;
         let x_start = lookback;
-        let y_start = 0usize;
 
         let mut x = vec![0.0f32; x_len];
         for v in &mut x {
@@ -186,18 +185,19 @@ fn comb_filter_matches_c_scalar() {
 
         rust_comb_filter(
             &mut y_r,
-            y_start,
             &x,
             x_start,
-            t0,
-            t1,
-            n,
-            g0,
-            g1,
-            tapset0,
-            tapset1,
+            CombTaps {
+                period: t0 as usize,
+                gain: g0,
+                tapset: tapset0 as usize,
+            },
+            CombTaps {
+                period: t1 as usize,
+                gain: g1,
+                tapset: tapset1 as usize,
+            },
             &window,
-            overlap,
             Arch::Scalar,
         );
 
@@ -207,7 +207,7 @@ fn comb_filter_matches_c_scalar() {
         // tier.
         unsafe {
             libopus_sys::comb_filter(
-                y_c.as_mut_ptr().add(y_start),
+                y_c.as_mut_ptr(),
                 x.as_mut_ptr().add(x_start),
                 t0,
                 t1,

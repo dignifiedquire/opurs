@@ -3,6 +3,8 @@
 //! Upstream C: `src/opus.c`
 //! Upstream C: `src/opus_decoder.c`
 
+use std::ops::Range;
+
 use crate::{
     enums::{Bandwidth, Channels, Mode, SampleRate},
     error::{Error, Result},
@@ -18,36 +20,27 @@ pub(crate) const MAX_FRAMES: usize = 48;
 /// Uses the same 1-byte / 2-byte encoding rules as upstream packet parsing.
 ///
 /// Upstream C: src/opus.c:encode_size
-pub(crate) fn encode_size(size: i32, data: &mut [u8]) -> usize {
+pub(crate) fn encode_size(size: usize, data: &mut [u8]) -> usize {
     if size < 252 {
         data[0] = size as u8;
         1
     } else {
         data[0] = (252 + (size & 0x3)) as u8;
-        data[1] = ((size - i32::from(data[0])) >> 2) as u8;
+        data[1] = ((size - usize::from(data[0])) >> 2) as u8;
         2
     }
 }
 
-/// Parse a variable-length frame size field.
-///
-/// Returns bytes consumed (`1` or `2`) or `-1` on malformed/truncated input.
+/// Splits a frame size field off the front of `data`, or returns `None` if it is cut short.
 ///
 /// Upstream C: src/opus.c:parse_size
-fn parse_size(data: &[u8], len: i32, size: &mut i16) -> i32 {
-    if len < 1 {
-        *size = -1;
-        -1
-    } else if data[0] < 252 {
-        *size = data[0].into();
-        1
-    } else if len < 2 {
-        *size = -1;
-        -1
-    } else {
-        *size = 4 * i16::from(data[1]) + i16::from(data[0]);
-        2
+fn split_off_size(data: &mut &[u8]) -> Option<usize> {
+    let first = usize::from(*data.split_off_first()?);
+    if first < 252 {
+        return Some(first);
     }
+    let second = usize::from(*data.split_off_first()?);
+    Some(4 * second + first)
 }
 
 /// Whether a packet codes the size of its last frame.
@@ -59,217 +52,137 @@ pub enum Framing {
     SelfDelimited,
 }
 
-/// Parses internal opus packets according to
-/// <https://www.rfc-editor.org/rfc/rfc6716#section-3>
+/// The most bytes in a single frame.
+const MAX_FRAME_LEN: usize = 1275;
+
+/// The positions of the frames and the padding in the bytes of a packet.
+#[derive(Clone, Copy, Debug)]
+pub struct FrameLayout {
+    count: usize,
+    // Every size is at most `MAX_FRAME_LEN`, and a larger type makes parsing slower.
+    sizes: [u16; MAX_FRAMES],
+    /// The start of the first frame.
+    start: usize,
+    /// The end of the last frame, where the padding starts.
+    end: usize,
+    padding_len: usize,
+}
+
+impl FrameLayout {
+    /// Returns the number of frames.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// Returns the range of each frame, in order.
+    pub fn frames(&self) -> impl Iterator<Item = Range<usize>> {
+        let mut end = self.start;
+        self.sizes.iter().take(self.count).map(move |&size| {
+            let start = end;
+            end += usize::from(size);
+            start..end
+        })
+    }
+
+    /// Returns the range of the padding.
+    #[must_use]
+    pub fn padding(&self) -> Range<usize> {
+        self.end..self.packet_len()
+    }
+
+    /// Returns the length of the packet, with its padding.
+    #[must_use]
+    pub fn packet_len(&self) -> usize {
+        self.end + self.padding_len
+    }
+}
+
+/// Finds the frames of the packet at the start of `data`, laid out as RFC 6716 section 3
+/// describes.
 ///
-/// Upstream parsing structure (`src/opus.c:opus_packet_parse_impl`):
-/// - TOC code 0: one frame
-/// - TOC code 1: two CBR frames
-/// - TOC code 2: two VBR frames
-/// - TOC code 3: N frames (CBR or VBR), optional padding, optional
-///   self-delimited trailing length
+/// # Errors
 ///
-/// Returns the frame count.
+/// Returns [`Error::InvalidPacket`] if `data` does not start with a valid packet.
 ///
 /// Upstream C: src/opus.c:opus_packet_parse_impl
-pub fn parse_frames(
-    data: &[u8],
-    framing: Framing,
-    out_toc: Option<&mut u8>,
-    mut frames: Option<&mut [usize]>,
-    size: &mut [i16],
-    payload_offset: Option<&mut i32>,
-    packet_offset: Option<&mut i32>,
-    mut padding_out: Option<&mut i32>,
-) -> Result<i32> {
-    let len = data.len() as i32;
-    if len < 0 {
-        return Err(Error::BadArg);
-    }
-    if let Some(padding_out) = padding_out.as_mut() {
-        **padding_out = 0;
-    }
-
-    if data.is_empty() || len == 0 {
-        return Err(Error::InvalidPacket);
-    }
-
-    // the number of encoded frames
-    let count: i32;
-    let mut is_cbr = false;
-    // the number of padding bytes
-    let mut pad: i32 = 0;
-
-    let framesize = Toc(data[0]).samples_per_frame(48000);
-
-    // the table of content byte
-    let toc = data[0];
-
-    let mut data = &data[1..];
-    let mut len = len - 1;
-    let mut offset = 1;
-    let mut last_size = len;
-
-    match i32::from(toc) & 0x3 {
-        0 => {
-            // One frame
-            count = 1;
-        }
-        1 => {
-            // Two CBR frames
-            count = 2;
-            is_cbr = true;
-            if framing == Framing::Standard {
-                if len & 0x1 != 0 {
-                    return Err(Error::InvalidPacket);
-                }
-                last_size = len / 2;
-                // If last_size doesn't fit in size[0], we'll catch it later
-                size[0] = last_size as i16;
-            }
-        }
-        2 => {
-            // Two VBR frames
-            count = 2;
-            let bytes = parse_size(data, len, &mut size[0]);
-            len -= bytes;
-            if size[0] < 0 || i32::from(size[0]) > len {
-                return Err(Error::InvalidPacket);
-            }
-            data = &data[bytes as usize..];
-            offset += bytes as usize;
-            last_size = len - i32::from(size[0]);
-        }
+pub fn parse_frames(data: &[u8], framing: Framing) -> Result<FrameLayout> {
+    let mut rest = data;
+    let toc = *rest.split_off_first().ok_or(Error::InvalidPacket)?;
+    let mut padding_len = 0;
+    // Frames of a CBR packet have the same size.
+    let (count, is_cbr) = match toc & 0x3 {
+        0 => (1, false),
+        1 => (2, true),
+        2 => (2, false),
         _ => {
-            // Multiple CBR/VBR frames (from 0 to 120 ms)
-            if len < 1 {
+            // The frame count is in bits 0 to 5, the padding flag in bit 6 and the VBR flag in
+            // bit 7.
+            let header = *rest.split_off_first().ok_or(Error::InvalidPacket)?;
+            let count = usize::from(header & 0x3f);
+            if count == 0 || Toc(toc).samples_per_frame(48_000) * count > 5760 {
                 return Err(Error::InvalidPacket);
             }
-            // Number of frames encoded in bits 0 to 5
-            let ch = data[0];
-            data = &data[1..];
-            offset += 1;
-            count = i32::from(ch) & 0x3f;
-            if count <= 0 || framesize * count > 5760 {
-                return Err(Error::InvalidPacket);
-            }
-            len -= 1;
-
-            // Padding flag is bit 6
-            let has_padding = ch & 0x40 != 0;
-            if has_padding {
+            if header & 0x40 != 0 {
                 loop {
-                    if len <= 0 {
+                    let bytes = *rest.split_off_first().ok_or(Error::InvalidPacket)?;
+                    padding_len += usize::from(bytes.min(254));
+                    // The sum of a long packet can overflow `usize` on 32-bit targets, so every
+                    // step compares it.
+                    if padding_len > rest.len() {
                         return Err(Error::InvalidPacket);
                     }
-                    let p = data[0].into();
-                    data = &data[1..];
-                    offset += 1;
-                    len -= 1;
-
-                    let padding_bytes = if p == 255 { 254 } else { p };
-                    len -= padding_bytes;
-                    pad += padding_bytes;
-
-                    // any padding length < 255 indicates the last padding length
-                    if p < 255 {
+                    // Any padding length below 255 is the last one.
+                    if bytes < 255 {
                         break;
                     }
                 }
             }
-            if len < 0 {
-                return Err(Error::InvalidPacket);
-            }
+            (count, header & 0x80 == 0)
+        }
+    };
+    let mut rest = &rest[..rest.len() - padding_len];
 
-            // VBR flag is bit 7
-            is_cbr = i32::from(ch) & 0x80 == 0;
-            if !is_cbr {
-                // VBR case
-                last_size = len;
-                for i in 0..count - 1 {
-                    let bytes = parse_size(data, len, &mut size[i as usize]);
-                    len -= bytes;
-                    if i32::from(size[i as usize]) < 0 || i32::from(size[i as usize]) > len {
-                        return Err(Error::InvalidPacket);
-                    }
-                    data = &data[bytes as usize..];
-                    offset += bytes as usize;
-                    last_size -= bytes + i32::from(size[i as usize]);
-                }
-                if last_size < 0 {
-                    return Err(Error::InvalidPacket);
-                }
-            } else if framing == Framing::Standard {
-                // CBR case
-                last_size = len / count;
-                if last_size * count != len {
-                    return Err(Error::InvalidPacket);
-                }
-                for i in 0..count - 1 {
-                    size[i as usize] = last_size as i16;
-                }
-            }
+    let mut sizes = [0; MAX_FRAMES];
+    let mut coded_len = 0;
+    if !is_cbr {
+        for size in &mut sizes[..count - 1] {
+            let len = split_off_size(&mut rest).ok_or(Error::InvalidPacket)?;
+            *size = len as u16;
+            coded_len += len;
         }
     }
-
-    // Self-delimited framing has an extra size for the last frame.
-    if framing == Framing::SelfDelimited {
-        let bytes = parse_size(data, len, &mut size[count as usize - 1]);
-        len -= bytes;
-        if size[count as usize - 1] < 0 || i32::from(size[(count - 1) as usize]) > len {
-            return Err(Error::InvalidPacket);
+    let last = match framing {
+        Framing::SelfDelimited => split_off_size(&mut rest),
+        Framing::Standard if is_cbr => {
+            let is_divisible = rest.len().is_multiple_of(count);
+            is_divisible.then(|| rest.len() / count)
         }
-        data = &data[bytes as usize..];
-        offset += bytes as usize;
-
-        // For CBR packets, apply the size to all the frames.
-        if is_cbr {
-            if i32::from(size[(count - 1) as usize]) * count > len {
-                return Err(Error::InvalidPacket);
-            }
-            for i in 0..count - 1 {
-                size[i as usize] = size[(count - 1) as usize];
-            }
-        } else if bytes + i32::from(size[(count - 1) as usize]) > last_size {
-            return Err(Error::InvalidPacket);
-        }
+        Framing::Standard => rest.len().checked_sub(coded_len),
+    }
+    .ok_or(Error::InvalidPacket)?;
+    let frames_len = if is_cbr {
+        last * count
     } else {
-        // Because it's not encoded explicitly, it's possible the size of the
-        // last packet (or all the packets, for the CBR case) is larger than
-        // 1275. Reject them here.
-        if last_size > 1275 {
-            return Err(Error::InvalidPacket);
-        }
-        size[(count - 1) as usize] = last_size as i16;
+        coded_len + last
+    };
+    // The standard framing does not code the size of the last frame, so it can exceed the limit.
+    if last > MAX_FRAME_LEN || frames_len > rest.len() {
+        return Err(Error::InvalidPacket);
     }
-    if let Some(payload_offset) = payload_offset {
-        *payload_offset = offset as i32;
+    if is_cbr {
+        sizes[..count].fill(last as u16);
+    } else {
+        sizes[count - 1] = last as u16;
     }
-
-    // Store the offsets to the individual frames in `self.frames`
-    for i in 0..count as usize {
-        if let Some(ref mut frames) = frames {
-            frames[i] = offset;
-        }
-        let size = size[i] as usize;
-        if size > data.len() {
-            return Err(Error::InvalidPacket);
-        }
-        data = &data[size..];
-        offset += size;
-    }
-
-    if let Some(packet_offset) = packet_offset {
-        *packet_offset = pad + offset as i32;
-    }
-    if let Some(out_toc) = out_toc {
-        *out_toc = toc;
-    }
-    if let Some(padding_out) = padding_out.as_mut() {
-        **padding_out = pad;
-    }
-
-    Ok(count)
+    let start = data.len() - padding_len - rest.len();
+    Ok(FrameLayout {
+        count,
+        sizes,
+        start,
+        end: start + frames_len,
+        padding_len,
+    })
 }
 
 /// A single unit of transmitted Opus data, parsed into frames and padding borrowed from its bytes.
@@ -311,39 +224,16 @@ impl<'a> Packet<'a> {
     ///
     /// Upstream C: include/opus.h:opus_packet_parse
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        let mut toc = 0;
-        let mut offsets = [0; MAX_FRAMES];
-        let mut sizes = [0; MAX_FRAMES];
-        let mut packet_offset = 0;
-        let mut padding_len = 0;
-        let count = parse_frames(
-            data,
-            Framing::Standard,
-            Some(&mut toc),
-            Some(&mut offsets),
-            &mut sizes,
-            None,
-            Some(&mut packet_offset),
-            Some(&mut padding_len),
-        )? as usize;
+        let layout = parse_frames(data, Framing::Standard)?;
         let mut frames: [&[u8]; MAX_FRAMES] = [&[]; MAX_FRAMES];
-        for ((frame, &offset), &size) in frames.iter_mut().zip(&offsets).zip(&sizes).take(count) {
-            let size = usize::try_from(size).map_err(|_| Error::InvalidPacket)?;
-            *frame = data
-                .get(offset..offset + size)
-                .ok_or(Error::InvalidPacket)?;
+        for (frame, range) in frames.iter_mut().zip(layout.frames()) {
+            *frame = &data[range];
         }
-        let end = usize::try_from(packet_offset).map_err(|_| Error::InvalidPacket)?;
-        let len = usize::try_from(padding_len).map_err(|_| Error::InvalidPacket)?;
-        let padding = end
-            .checked_sub(len)
-            .and_then(|start| data.get(start..end))
-            .ok_or(Error::InvalidPacket)?;
         Ok(Packet {
-            toc: Toc(toc),
+            toc: Toc(data[0]),
             frames,
-            count,
-            padding,
+            count: layout.count(),
+            padding: &data[layout.padding()],
         })
     }
 
@@ -381,7 +271,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
     pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
-        usize::try_from(self.toc.samples_per_frame(i32::from(rate))).unwrap_or_default()
+        self.toc.samples_per_frame(rate as u32)
     }
 
     /// Returns the samples per channel in the packet at `rate`.
@@ -422,7 +312,7 @@ impl<'a> Packet<'a> {
 /// Returns the frame count the first two bytes of `packet` signal.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_frames
-pub(crate) fn count_frames(packet: &[u8]) -> Result<i32> {
+pub(crate) fn count_frames(packet: &[u8]) -> Result<usize> {
     if packet.is_empty() {
         return Err(Error::BadArg);
     }
@@ -434,7 +324,7 @@ pub(crate) fn count_frames(packet: &[u8]) -> Result<i32> {
     } else if packet.len() < 2 {
         Err(Error::InvalidPacket)
     } else {
-        Ok(i32::from(packet[1] & 0x3f))
+        Ok(usize::from(packet[1] & 0x3f))
     }
 }
 
@@ -443,10 +333,10 @@ pub(crate) fn count_frames(packet: &[u8]) -> Result<i32> {
 /// Reads only the first two bytes, and rejects packets longer than 120 ms.
 ///
 /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_samples
-pub(crate) fn count_samples(packet: &[u8], fs: i32) -> Result<i32> {
+pub(crate) fn count_samples(packet: &[u8], fs: u32) -> Result<usize> {
     let count = count_frames(packet)?;
     let samples = count * Toc(packet[0]).samples_per_frame(fs);
-    if samples * 25 > fs * 3 {
+    if samples * 25 > fs as usize * 3 {
         Err(Error::InvalidPacket)
     } else {
         Ok(samples)
@@ -464,7 +354,7 @@ impl Toc {
     #[must_use]
     pub(crate) fn new(
         mode: Mode,
-        mut framerate: i32,
+        mut framerate: u32,
         bandwidth: Bandwidth,
         channels: Channels,
     ) -> Self {
@@ -499,18 +389,15 @@ impl Toc {
     ///
     /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
-    pub(crate) fn samples_per_frame(self, fs: i32) -> i32 {
+    pub(crate) fn samples_per_frame(self, fs: u32) -> usize {
+        let fs = fs as usize;
         if self.0 & 0x80 != 0 {
-            let audiosize = i32::from(self.0) >> 3 & 0x3;
+            let audiosize = self.0 >> 3 & 0x3;
             (fs << audiosize) / 400
-        } else if i32::from(self.0) & 0x60 == 0x60 {
-            if i32::from(self.0) & 0x8 != 0 {
-                fs / 50
-            } else {
-                fs / 100
-            }
+        } else if self.0 & 0x60 == 0x60 {
+            if self.0 & 0x8 != 0 { fs / 50 } else { fs / 100 }
         } else {
-            let audiosize = i32::from(self.0) >> 3 & 0x3;
+            let audiosize = self.0 >> 3 & 0x3;
             if audiosize == 3 {
                 fs * 60 / 1000
             } else {
@@ -570,5 +457,22 @@ impl Toc {
         } else {
             Mode::SilkOnly
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The coded length is 2^32 + 238, so a 32-bit sum compared only at its end would accept it.
+    #[test]
+    fn parse_frames_rejects_a_padding_length_above_32_bits() {
+        let mut packet = vec![255; 2 + 16_909_321];
+        packet[..2].copy_from_slice(&[0x03, 0x41]);
+        packet.resize(packet.len() + 1 + 300, 0);
+        assert!(matches!(
+            parse_frames(&packet, Framing::Standard),
+            Err(Error::InvalidPacket)
+        ));
     }
 }

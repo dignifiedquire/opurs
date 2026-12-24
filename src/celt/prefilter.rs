@@ -5,7 +5,7 @@
 use std::f64::consts::PI;
 
 use crate::celt::{
-    comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, comb_filter},
+    comb_filter::{COMBFILTER_MAXPERIOD, COMBFILTER_MINPERIOD, CombTaps, comb_filter},
     encoder::{AnalysisInfo, Encoder, prefilter_stride},
     pitch::{pitch_downsample, pitch_search, remove_doubling},
     time_frequency::sum_magnitudes,
@@ -47,8 +47,8 @@ impl Encoder {
         let mut qg: i32;
         let mode = self.mode;
         let overlap = mode.overlap as i32;
-        let max_period = COMBFILTER_MAXPERIOD * qext_scale;
-        let min_period = COMBFILTER_MINPERIOD * qext_scale;
+        let max_period = COMBFILTER_MAXPERIOD as i32 * qext_scale;
+        let min_period = COMBFILTER_MINPERIOD as i32 * qext_scale;
         let pre_chan_len = (n_i32 + max_period) as usize;
         // The frame joins its history, so that each channel is contiguous before the filter.
         let stride = prefilter_stride(mode, max_period as usize);
@@ -80,11 +80,11 @@ impl Encoder {
             }
             if tf > 0.006148 {
                 pitch_index = ((0.5 + 2.0 * PI * f64::from(multiple) / f64::from(tf)) as i32)
-                    .min(COMBFILTER_MAXPERIOD - 2);
+                    .min(COMBFILTER_MAXPERIOD as i32 - 2);
             } else {
                 // If the pitch is too low, using a very high pitch will actually give
                 // us an improvement due to the DC component of the filter.
-                pitch_index = COMBFILTER_MINPERIOD;
+                pitch_index = COMBFILTER_MINPERIOD as i32;
             }
             gain1 = 0.75;
         } else if enabled != 0 && self.complexity >= 5 {
@@ -104,23 +104,25 @@ impl Encoder {
             pitch_index = pitch_search(
                 &pitch_buf[(max_period >> 1) as usize..],
                 pitch_buf,
-                n_i32,
-                max_period - 3 * min_period,
+                n_i32 as usize,
+                (max_period - 3 * min_period) as usize,
                 pitch_scratch,
                 self.arch,
-            );
+            ) as i32;
             pitch_index = max_period - pitch_index;
-            gain1 = remove_doubling(
+            let period;
+            (gain1, period) = remove_doubling(
                 pitch_buf,
-                max_period,
-                min_period,
-                n_i32,
-                &mut pitch_index,
-                self.prefilter_period,
+                max_period as usize,
+                min_period as usize,
+                n_i32 as usize,
+                pitch_index as usize,
+                self.prefilter_period as usize,
                 self.prefilter_gain,
                 pitch_scratch,
                 self.arch,
             );
+            pitch_index = period as i32;
             if pitch_index > max_period - 2 * qext_scale {
                 pitch_index = max_period - 2 * qext_scale;
             }
@@ -137,9 +139,9 @@ impl Encoder {
             }
         } else {
             gain1 = 0 as f32;
-            pitch_index = COMBFILTER_MINPERIOD;
+            pitch_index = COMBFILTER_MINPERIOD as i32;
         }
-        if analysis.valid != 0 {
+        if analysis.valid {
             gain1 *= analysis.max_pitch_ratio;
         }
         pf_threshold = 0.2f32;
@@ -191,9 +193,20 @@ impl Encoder {
         }
         let mut cancel_pitch = false;
 
+        self.prefilter_period = self.prefilter_period.max(COMBFILTER_MINPERIOD as i32);
+        // The prefilter subtracts what the postfilter of the decoder adds.
+        let old = CombTaps {
+            period: self.prefilter_period as usize,
+            gain: -self.prefilter_gain,
+            tapset: self.prefilter_tapset as usize,
+        };
+        let new = CombTaps {
+            period: pitch_index as usize,
+            gain: -gain1,
+            tapset: prefilter_tapset as usize,
+        };
         for c in 0..coded_channels as usize {
             let offset: i32 = mode.short_mdct_size - overlap;
-            self.prefilter_period = self.prefilter_period.max(COMBFILTER_MINPERIOD);
             // Copy in_mem overlap into in_0
             let in_dst = c * (n_i32 + overlap) as usize;
             in_0[in_dst..in_dst + overlap as usize]
@@ -204,36 +217,22 @@ impl Encoder {
                 let pre_slice = &self.prefilter_mem[c * stride..][..pre_chan_len];
                 if offset != 0 {
                     comb_filter(
-                        in_slice,
-                        0,
+                        &mut in_slice[..offset as usize],
                         pre_slice,
                         max_period as usize,
-                        self.prefilter_period,
-                        self.prefilter_period,
-                        offset,
-                        -self.prefilter_gain,
-                        -self.prefilter_gain,
-                        self.prefilter_tapset,
-                        self.prefilter_tapset,
+                        old,
+                        old,
                         &[],
-                        0,
                         self.arch,
                     );
                 }
                 comb_filter(
-                    in_slice,
-                    offset as usize,
+                    &mut in_slice[offset as usize..],
                     pre_slice,
                     (max_period + offset) as usize,
-                    self.prefilter_period,
-                    pitch_index,
-                    n_i32 - offset,
-                    -self.prefilter_gain,
-                    -gain1,
-                    self.prefilter_tapset,
-                    prefilter_tapset,
+                    old,
+                    new,
                     mode.window,
-                    overlap,
                     self.arch,
                 );
             }
@@ -282,19 +281,12 @@ impl Encoder {
                 // Re-apply transition with gain=0
                 let in_slice = &mut in_0[in_base..in_base + n_i32 as usize];
                 comb_filter(
-                    in_slice,
-                    offset as usize,
+                    &mut in_slice[offset as usize..][..overlap as usize],
                     pre_slice,
                     (max_period + offset) as usize,
-                    self.prefilter_period,
-                    pitch_index,
-                    overlap,
-                    -self.prefilter_gain,
-                    -0.,
-                    self.prefilter_tapset,
-                    prefilter_tapset,
+                    old,
+                    CombTaps { gain: -0., ..new },
                     mode.window,
-                    overlap,
                     self.arch,
                 );
             }

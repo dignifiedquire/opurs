@@ -37,25 +37,14 @@ fn pitch_xcorr_rejects_short_input() {
 fn pvq_search_rejects_short_pulses() {
     let mut x = [1.0; 8];
     let mut iy = [0; 4];
-    pvq_search(&mut x, &mut iy, 4, 8, select_arch());
+    pvq_search(&mut x, &mut iy, 4, select_arch());
 }
 
 #[test]
 #[should_panic]
 fn comb_filter_const_rejects_short_history() {
-    let mut y = [0.0; 64];
-    comb_filter_const(
-        &mut y,
-        0,
-        &[1.0; 64],
-        10,
-        15,
-        32,
-        0.5,
-        0.25,
-        0.125,
-        select_arch(),
-    );
+    let mut y = [0.0; 32];
+    comb_filter_const(&mut y, &[1.0; 64], 10, 15, 0.5, 0.25, 0.125, select_arch());
 }
 
 #[test]

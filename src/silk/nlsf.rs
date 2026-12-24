@@ -176,7 +176,7 @@ fn a2nlsf_init(a_q16: &[i32], p: &mut [i32], q: &mut [i32], dd: usize) {
 /// expanded in place. After 16 rounds, the NLSFs are evenly spaced instead.
 ///
 /// Upstream C: silk/A2NLSF.c:silk_A2NLSF
-pub(crate) fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32]) {
+pub fn a2nlsf(nlsf: &mut [i16], a_q16: &mut [i32]) {
     let mut _i: i32;
     let mut k: usize;
 

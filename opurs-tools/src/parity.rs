@@ -1044,6 +1044,7 @@ pub struct EncoderPair {
     rust: Box<Encoder>,
     c: CEncoder,
     vbr: VbrFlags,
+    last_packet: Vec<u8>,
 }
 
 impl EncoderPair {
@@ -1060,12 +1061,19 @@ impl EncoderPair {
                 rust,
                 c,
                 vbr: VbrFlags::new(1),
+                last_packet: Vec::new(),
             }),
             (rust, c) => Err(Divergence::Creation {
                 rust: rust.map_or_else(i32::from, |_| OPUS_OK),
                 c: c.map_or_else(|code| code, |_| OPUS_OK),
             }),
         }
+    }
+
+    /// Returns the last packet, empty before the first and after a failed encode.
+    #[must_use]
+    pub fn last_packet(&self) -> &[u8] {
+        &self.last_packet
     }
 
     /// Applies `op` to both encoders and compares results and state.
@@ -1203,7 +1211,11 @@ impl EncoderPair {
         };
         let c_ret = self.c.encode_into(pcm, &mut c);
         compare_codes(rust_ret, c_ret)?;
-        compare_bytes(&rust, &c, usize::try_from(c_ret).unwrap_or(0))
+        let len = usize::try_from(c_ret).unwrap_or(0);
+        compare_bytes(&rust, &c, len)?;
+        rust.truncate(len);
+        self.last_packet = rust;
+        Ok(())
     }
 }
 
@@ -1594,8 +1606,8 @@ impl CExtension {
 impl From<&ExtensionData> for CExtension {
     fn from(extension: &ExtensionData) -> Self {
         Self {
-            id: extension.id,
-            frame: extension.frame,
+            id: i32::from(extension.id),
+            frame: c_count(extension.frame),
             data: extension.data.as_ptr(),
             len: c_len(&extension.data),
         }
@@ -1776,18 +1788,22 @@ pub fn compare_pad_with_extensions(
     let len = c_len(packet);
     let mut rust = buffer_with(packet, new_len);
     let mut c = rust.clone();
-    let rust_ret = pad_with_extensions(
-        &mut rust,
-        len,
-        new_len,
-        if mode == PadMode::Fill {
-            Fill::Length
-        } else {
-            Fill::Extensions
-        },
-        extensions,
-    )
-    .unwrap_or_else(i32::from);
+    let fill = if mode == PadMode::Fill {
+        Fill::Length
+    } else {
+        Fill::Extensions
+    };
+    let rust_ret = match usize::try_from(new_len) {
+        Ok(new_len) => to_status(pad_with_extensions(
+            &mut rust,
+            packet.len(),
+            new_len,
+            fill,
+            extensions,
+        )),
+        // C rejects a negative length as shorter than the packet.
+        Err(_) => i32::from(Error::BadArg),
+    };
     let c_extensions: Vec<CExtension> = extensions.iter().map(CExtension::from).collect();
     // SAFETY: `c` holds `max(len, new_len)` bytes, all C reads or writes, and each entry of
     // `c_extensions` points to the `len` bytes of an extension in `extensions`.
@@ -1880,39 +1896,22 @@ fn rust_layout(packet: &[u8], parser: Parser) -> Result<PacketLayout, i32> {
             padding_len: 0,
         });
     }
-    let mut toc = 0u8;
-    let mut offsets = [0usize; 48];
-    let mut sizes = [0i16; 48];
-    let mut payload_offset = 0;
-    let mut packet_offset = 0;
-    let mut padding_len = 0;
-    let count = parse_frames(
-        packet,
-        if parser == Parser::SelfDelimited {
-            Framing::SelfDelimited
-        } else {
-            Framing::Standard
-        },
-        Some(&mut toc),
-        Some(&mut offsets),
-        &mut sizes,
-        Some(&mut payload_offset),
-        Some(&mut packet_offset),
-        Some(&mut padding_len),
-    )
-    .map_err(i32::from)?;
-    let count = count as usize;
+    let framing = if parser == Parser::SelfDelimited {
+        Framing::SelfDelimited
+    } else {
+        Framing::Standard
+    };
+    let layout = parse_frames(packet, framing).map_err(i32::from)?;
+    let frames: Vec<(usize, i32)> = layout
+        .frames()
+        .map(|frame| (frame.start, c_count(frame.len())))
+        .collect();
     Ok(PacketLayout {
-        toc,
-        frames: offsets
-            .iter()
-            .zip(sizes)
-            .take(count)
-            .map(|(&offset, size)| (offset, i32::from(size)))
-            .collect(),
-        payload_offset,
-        packet_offset,
-        padding_len,
+        toc: packet[0],
+        payload_offset: frames.first().map_or(0, |&(offset, _)| c_count(offset)),
+        frames,
+        packet_offset: c_count(layout.packet_len()),
+        padding_len: c_count(layout.padding().len()),
     })
 }
 
@@ -1979,43 +1978,40 @@ fn compare_extensions(packet: &[u8]) -> Result<(), Divergence> {
     let end = usize::try_from(layout.packet_offset).unwrap_or(0);
     let start = end.saturating_sub(usize::try_from(layout.padding_len).unwrap_or(0));
     let padding = packet.get(start..end).unwrap_or_default();
-    compare_extension_payload(padding, c_len(&layout.frames))
+    compare_extension_payload(padding, layout.frames.len())
 }
 
 /// Compares the extension counters, parsers and generator on the extensions of `nb_frames` frames.
 ///
-/// C asserts that `nb_frames` is in 0..=48, so this compares nothing outside that range.
-pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), Divergence> {
-    if !(0..=48).contains(&nb_frames) {
+/// C asserts that `nb_frames` is at most 48, so this compares nothing above that.
+pub fn compare_extension_payload(payload: &[u8], nb_frames: usize) -> Result<(), Divergence> {
+    if nb_frames > 48 {
         return Ok(());
     }
+    let c_nb_frames = c_count(nb_frames);
     let data = payload.as_ptr();
     let len = c_len(payload);
-    let rust_count = to_status(count_extensions(payload, nb_frames));
+    let rust_count = c_count(count_extensions(payload, nb_frames));
     // SAFETY: `payload` holds the `len` bytes C reads.
-    let c_count = unsafe { c_packet_extensions_count(data, len, nb_frames) };
-    compare_query(Query::ExtensionCount, rust_count, c_count)?;
+    let c_total = unsafe { c_packet_extensions_count(data, len, c_nb_frames) };
+    compare_query(Query::ExtensionCount, rust_count, c_total)?;
 
-    let mut rust_frame_counts = [0i32; 48];
+    let mut rust_frame_counts = vec![0; nb_frames];
     let mut frame_counts = [0i32; 48];
-    let rust_count = to_status(count_extensions_per_frame(
-        payload,
-        &mut rust_frame_counts,
-        nb_frames,
-    ));
+    let rust_count = c_count(count_extensions_per_frame(payload, &mut rust_frame_counts));
     // SAFETY: `payload` holds the `len` bytes C reads, and `frame_counts` holds 48 counts, of
     // which C writes only the first `nb_frames`.
-    let c_count =
-        unsafe { c_packet_extensions_count_ext(data, len, frame_counts.as_mut_ptr(), nb_frames) };
-    compare_query(Query::ExtensionCount, rust_count, c_count)?;
+    let c_total =
+        unsafe { c_packet_extensions_count_ext(data, len, frame_counts.as_mut_ptr(), c_nb_frames) };
+    compare_query(Query::ExtensionCount, rust_count, c_total)?;
     for (frame, (&rust, &c)) in rust_frame_counts.iter().zip(&frame_counts).enumerate() {
-        compare_query(Query::FrameExtensionCount(frame), rust, c)?;
+        compare_query(Query::FrameExtensionCount(frame), c_count(rust), c)?;
     }
 
-    let capacity = c_count.max(0);
+    let capacity = usize::try_from(c_total).unwrap_or(0);
     let rust = parse_extensions(payload, capacity, nb_frames).map_err(i32::from);
-    let mut parsed = vec![CExtension::EMPTY; usize::try_from(capacity).unwrap_or(0)];
-    let mut nb_parsed = capacity;
+    let mut parsed = vec![CExtension::EMPTY; capacity];
+    let mut nb_parsed = c_count(capacity);
     // SAFETY: `payload` holds the `len` bytes C reads, and `parsed` holds the `nb_parsed`
     // entries C may write.
     let c_ret = unsafe {
@@ -2024,15 +2020,14 @@ pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), D
             len,
             parsed.as_mut_ptr(),
             &raw mut nb_parsed,
-            nb_frames,
+            c_nb_frames,
         )
     };
     compare_extension_lists(rust, copy_c_extensions(payload, c_ret, &parsed, nb_parsed))?;
 
-    let rust =
-        parse_extensions_by_frame(payload, capacity, &frame_counts, nb_frames).map_err(i32::from);
-    let mut parsed = vec![CExtension::EMPTY; usize::try_from(capacity).unwrap_or(0)];
-    let mut nb_parsed = capacity;
+    let rust = parse_extensions_by_frame(payload, capacity, &rust_frame_counts).map_err(i32::from);
+    let mut parsed = vec![CExtension::EMPTY; capacity];
+    let mut nb_parsed = c_count(capacity);
     // SAFETY: `payload` holds the `len` bytes C reads, `parsed` the `nb_parsed` entries C may
     // write, and `frame_counts` the counts of all `nb_frames` frames C reads.
     let c_ret = unsafe {
@@ -2042,7 +2037,7 @@ pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), D
             parsed.as_mut_ptr(),
             &raw mut nb_parsed,
             frame_counts.as_ptr(),
-            nb_frames,
+            c_nb_frames,
         )
     };
     let c = copy_c_extensions(payload, c_ret, &parsed, nb_parsed);
@@ -2060,7 +2055,7 @@ pub fn compare_extension_payload(payload: &[u8], nb_frames: i32) -> Result<(), D
 /// Compares `generate_extensions` writing `extensions` into `len` bytes.
 fn compare_generate(
     extensions: &[ExtensionData],
-    nb_frames: i32,
+    nb_frames: usize,
     len: usize,
     mode: PadMode,
 ) -> Result<(), Divergence> {
@@ -2082,7 +2077,7 @@ fn compare_generate(
             c_len(&c),
             c_extensions.as_ptr(),
             c_len(&c_extensions),
-            nb_frames,
+            c_count(nb_frames),
             i32::from(pad),
         )
     };
@@ -2111,9 +2106,10 @@ fn copy_c_extensions(
                 .checked_add(len)
                 .and_then(|end| payload.get(offset..end))
                 .map_or_else(Vec::new, <[u8]>::to_vec);
+            // The parsers accept only smaller ids and frames, so the defaults never match.
             ExtensionData {
-                id: extension.id,
-                frame: extension.frame,
+                id: u8::try_from(extension.id).unwrap_or(u8::MAX),
+                frame: usize::try_from(extension.frame).unwrap_or(usize::MAX),
                 data,
             }
         })

@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 
 use libopus_sys as _;
-use opurs::internals::DownmixInput;
+use opurs::internals::{AnalysisInput, DownmixInput, MixedChannels};
 
 unsafe extern "C" {
     fn downmix_float(
@@ -35,10 +35,18 @@ fn downmix_float_matches_upstream_c_nan_and_clamp_behavior() {
         };
     }
 
-    for &(c1, c2) in &[(0, -1), (0, 1), (0, -2)] {
-        let input = DownmixInput::Float(&pcm);
+    for (mixed, c1, c2) in [
+        (MixedChannels::One(0), 0, -1),
+        (MixedChannels::Two(0, 1), 0, 1),
+        (MixedChannels::All, 0, -2),
+    ] {
+        let input = AnalysisInput {
+            samples: DownmixInput::Float(&pcm),
+            channels: c as usize,
+            mixed,
+        };
         let mut rust_out = vec![0.0f32; subframe as usize];
-        input.downmix(&mut rust_out, subframe, offset, c1, c2, c);
+        input.downmix(&mut rust_out, offset as usize);
 
         let mut c_out = vec![0.0f32; subframe as usize];
         // SAFETY: pcm holds (offset + subframe) * c floats, all the frames the C function reads,
@@ -59,7 +67,7 @@ fn downmix_float_matches_upstream_c_nan_and_clamp_behavior() {
             assert_eq!(
                 rust_out[i].to_bits(),
                 c_out[i].to_bits(),
-                "sample mismatch c1={c1} c2={c2} i={i}"
+                "sample mismatch {mixed:?} i={i}"
             );
         }
     }

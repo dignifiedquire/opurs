@@ -38,7 +38,8 @@ pub(crate) const TRIM_ICDF: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2,
 /// Upstream C: celt/rate.h:get_pulses
 #[inline]
 #[must_use]
-pub fn get_pulses(i: i32) -> i32 {
+pub fn get_pulses(i: usize) -> i32 {
+    let i = i as i32;
     if i < 8 {
         i
     } else {
@@ -49,8 +50,8 @@ pub fn get_pulses(i: i32) -> i32 {
 /// Upstream C: celt/rate.h:bits2pulses
 #[inline]
 #[must_use]
-pub fn bits2pulses(m: &CustomMode, band: i32, lm: i32, bits: i32) -> i32 {
-    let offset = m.cache.index[((lm + 1) * m.nb_ebands as i32 + band) as usize] as usize;
+pub fn bits2pulses(m: &CustomMode, band: usize, lm: i32, bits: i32) -> usize {
+    let offset = m.cache.index[(lm + 1) as usize * m.nb_ebands + band] as usize;
     let midpoints = &m.cache.midpoints[offset..][..PULSE_SEARCH_LEN];
     let max = midpoints[0] as usize;
     let mut q = 0;
@@ -62,20 +63,19 @@ pub fn bits2pulses(m: &CustomMode, band: i32, lm: i32, bits: i32) -> i32 {
             .count()
             * step;
     }
-    q as i32
+    q
 }
 
 /// Upstream C: celt/rate.h:pulses2bits
 #[inline]
 #[must_use]
-pub fn pulses2bits(m: &CustomMode, band: i32, mut lm: i32, pulses: i32) -> i32 {
-    lm += 1;
-    let cache_off = m.cache.index[(lm * m.nb_ebands as i32 + band) as usize] as usize;
+pub fn pulses2bits(m: &CustomMode, band: usize, lm: i32, pulses: usize) -> i32 {
+    let cache_off = m.cache.index[(lm + 1) as usize * m.nb_ebands + band] as usize;
     let cache = &m.cache.bits[cache_off..];
     if pulses == 0 {
         0
     } else {
-        i32::from(cache[pulses as usize]) + 1
+        i32::from(cache[pulses]) + 1
     }
 }
 
@@ -881,7 +881,7 @@ mod test {
             let costs = &m.cache.bits[start as usize..];
             for budget in -300..2000 {
                 let expected = search_costs(costs, budget);
-                let q = bits2pulses(m, band, lm, budget);
+                let q = bits2pulses(m, band as usize, lm, budget) as i32;
                 assert_eq!(q, expected, "band {band}, lm {lm}, budget {budget}");
             }
         }

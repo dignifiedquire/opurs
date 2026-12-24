@@ -19,7 +19,7 @@ use crate::{
     error::Error,
     opus,
     opus::{
-        downmix::DownmixInput,
+        downmix::{AnalysisInput, DownmixInput, MixedChannels},
         encoder::frame_size_select,
         multistream::{
             layout::{Layout, MappingFamily, VORBIS_MAPPINGS, frame_size, surround_layout},
@@ -713,13 +713,11 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode
     pub fn encode(&mut self, pcm: &[i16], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        let analysis = DownmixInput::Int(pcm);
         let len = self.encode_native(
             &ChannelSource::Int(pcm),
             frame_size,
             output,
-            16,
-            &analysis,
+            DownmixInput::Int(pcm),
             0,
         )?;
         Ok(len as usize)
@@ -732,13 +730,11 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode_float
     pub fn encode_float(&mut self, pcm: &[f32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        let analysis = DownmixInput::Float(pcm);
         let len = self.encode_native(
             &ChannelSource::Float(pcm),
             frame_size,
             output,
-            24,
-            &analysis,
+            DownmixInput::Float(pcm),
             1,
         )?;
         Ok(len as usize)
@@ -752,13 +748,11 @@ impl Encoder {
     /// Upstream C: include/opus_multistream.h:opus_multistream_encode24
     pub fn encode24(&mut self, pcm: &[i32], output: &mut [u8]) -> Result<usize, Error> {
         let frame_size = frame_size(pcm.len(), self.layout.channels())?;
-        let analysis = DownmixInput::Int24(pcm);
         let len = self.encode_native(
             &ChannelSource::Int24(pcm),
             frame_size,
             output,
-            24,
-            &analysis,
+            DownmixInput::Int24(pcm),
             0,
         )?;
         Ok(len as usize)
@@ -848,7 +842,7 @@ impl Encoder {
 
     /// Encodes one frame of every stream and returns the packet length.
     ///
-    /// `analysis` is the input of the streams' tonality analysis, and `float_api` is 1 when
+    /// `samples` is the input of the streams' tonality analysis, and `float_api` is 1 when
     /// the caller passed floats.
     ///
     /// Upstream C: src/opus_multistream_encoder.c:opus_multistream_encode_native
@@ -857,8 +851,7 @@ impl Encoder {
         pcm: &ChannelSource<'_>,
         analysis_frame_size: i32,
         data: &mut [u8],
-        lsb_depth: i32,
-        analysis: &DownmixInput<'_>,
+        samples: DownmixInput<'_>,
         float_api: i32,
     ) -> Result<i32, Error> {
         let streams = self.layout.streams() as i32;
@@ -963,7 +956,7 @@ impl Encoder {
         let mut band_log_e = [0f32; 42];
         let mut tot_size = 0i32;
         for s in 0..streams {
-            let (c1, c2) = if s < coupled {
+            let mixed = if s < coupled {
                 let (Some(left), Some(right)) = (
                     self.layout.left_channel(s, -1),
                     self.layout.right_channel(s, -1),
@@ -978,7 +971,7 @@ impl Encoder {
                     band_log_e[..21].copy_from_slice(&band_smr[21 * left..21 * left + 21]);
                     band_log_e[21..].copy_from_slice(&band_smr[21 * right..21 * right + 21]);
                 }
-                (left as i32, right as i32)
+                MixedChannels::Two(left, right)
             } else {
                 let Some(chan) = self.layout.mono_channel(s, -1) else {
                     return Err(Error::BadArg);
@@ -993,7 +986,7 @@ impl Encoder {
                 if surround_masks {
                     band_log_e[..21].copy_from_slice(&band_smr[21 * chan..21 * chan + 21]);
                 }
-                (chan as i32, -1)
+                MixedChannels::One(chan)
             };
             let stream_channels: usize = if s < coupled { 2 } else { 1 };
             let encoder = &mut self.encoders[s as usize];
@@ -1024,12 +1017,11 @@ impl Encoder {
                 frame_size,
                 &mut self.tmp_data,
                 curr_max,
-                lsb_depth,
-                Some(analysis),
-                analysis_frame_size,
-                c1,
-                c2,
-                channels,
+                &AnalysisInput {
+                    samples,
+                    channels: channels as usize,
+                    mixed,
+                },
                 float_api,
             )?;
             // A repacketizer handles packets of several frames, as 60 ms CELT produces.
@@ -1040,8 +1032,7 @@ impl Encoder {
             let last = s == streams - 1;
             // Upstream does not check the result, since the budget above always leaves room.
             let len = rp.emit_framed(
-                0,
-                rp.frame_count() as i32,
+                0..rp.frame_count(),
                 &mut data[tot_size as usize..max_data_bytes as usize],
                 if last {
                     Framing::Standard
@@ -1054,7 +1045,7 @@ impl Encoder {
                     Fill::Extensions
                 },
             )?;
-            tot_size += len;
+            tot_size += len as i32;
         }
         Ok(tot_size)
     }
