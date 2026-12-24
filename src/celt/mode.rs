@@ -33,6 +33,9 @@ pub struct CustomMode {
     /// Number of bands below half the sample rate.
     pub(crate) eff_ebands: i32,
     /// Two coefficients of the pre-emphasis, its gain, and the inverse of the gain.
+    ///
+    /// The filter at 48 kHz is `1 - 0.85 / z`. The one at 96 kHz has nearly the same response up
+    /// to 20 kHz.
     pub(crate) preemph: [f32; 4],
     /// Limits of the bands in bins.
     #[debug(skip)]

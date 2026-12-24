@@ -1,5 +1,7 @@
 //! Modified Discrete Cosine Transform.
 //!
+//! A complex FFT of a quarter of the length does most of the work.
+//!
 //! Upstream C: `celt/mdct.c`
 
 #![forbid(
@@ -92,7 +94,9 @@ impl Mdct<'_> {
             f2[rev as usize] = pre_scale * (x * t);
         };
 
-        /* Consider the input to be composed of four blocks: [a, b, c, d] */
+        // The MDCT takes four blocks `[a, b, c, d]` of `n4` samples, and `input` holds only the
+        // samples where the window is above 0. With R for a reversed block, the FFT takes every
+        // other value of `(d + cR) + i(b - aR)`, and then of `(bR - a) + i(c + dR)`.
         /* Window, shuffle, fold, pre-rotate */
         {
             let (wh, wt) = window.split_at(o2);

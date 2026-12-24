@@ -82,6 +82,8 @@ pub(crate) fn tf_analysis(
     scratch: &mut [f32],
 ) -> (usize, [i32; MAX_BANDS]) {
     let is_transient = block_size == BlockSize::Short;
+    // A frame with small changes in time leans to a better frequency resolution, and one with a
+    // `tf_estimate` above 0.5 to a better time resolution.
     let bias = 0.04f32 * max32(-0.25, 0.5 - tf_estimate);
     let mut metric = [0i32; MAX_BANDS];
     let levels = &mut scratch.as_chunks_mut::<MAX_BAND>().0[..TF_LEVELS];

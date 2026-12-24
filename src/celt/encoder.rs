@@ -117,8 +117,10 @@ pub(crate) struct Encoder {
     pub(crate) channels: usize,
     /// Coded channels, 1 for a stereo input that becomes mono.
     pub(crate) stream_channels: usize,
+    /// Codes the band energies without prediction from earlier frames.
     pub(crate) force_intra: bool,
     pub(crate) clip: bool,
+    /// Turns off the pitch prefilter, because its postfilter reads the output of earlier frames.
     pub(crate) disable_pf: bool,
     pub(crate) complexity: u8,
     /// Samples of the mode for each input sample.
