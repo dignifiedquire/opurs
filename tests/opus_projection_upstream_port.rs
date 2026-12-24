@@ -18,8 +18,8 @@ const MAX_DATA_BYTES: usize = 32768;
 const MAX_FRAME_SAMPLES: usize = 5760;
 const ERROR_TOLERANCE: i32 = 1;
 
-const SIMPLE_MATRIX_ROWS: i32 = 4;
-const SIMPLE_MATRIX_COLS: i32 = 3;
+const SIMPLE_MATRIX_ROWS: usize = 4;
+const SIMPLE_MATRIX_COLS: usize = 3;
 const SIMPLE_MATRIX_SIZE: usize = 12;
 const SIMPLE_MATRIX_FRAME_SIZE: usize = 10;
 const SIMPLE_MATRIX_INPUT_SIZE: usize = 30;
@@ -90,14 +90,14 @@ fn projection_upstream_simple_matrix() {
         .collect::<Vec<_>>();
 
     let mut out_in_short = vec![0f32; SIMPLE_MATRIX_OUTPUT_SIZE];
-    for row in 0..SIMPLE_MATRIX_ROWS as usize {
+    for row in 0..SIMPLE_MATRIX_ROWS {
         matrix
             .multiply_channel_in_short(
                 &SIMPLE_MATRIX_INPUT_I16,
-                SIMPLE_MATRIX_COLS as usize,
+                SIMPLE_MATRIX_COLS,
                 &mut out_in_short[row..],
                 row,
-                SIMPLE_MATRIX_ROWS as usize,
+                SIMPLE_MATRIX_ROWS,
                 SIMPLE_MATRIX_FRAME_SIZE,
             )
             .expect("multiply_channel_in_short");
@@ -110,14 +110,14 @@ fn projection_upstream_simple_matrix() {
     );
 
     let mut out_short = vec![0i16; SIMPLE_MATRIX_OUTPUT_SIZE];
-    for col in 0..SIMPLE_MATRIX_COLS as usize {
+    for col in 0..SIMPLE_MATRIX_COLS {
         matrix
             .multiply_channel_out_short(
                 &input_res[col..],
                 col,
-                SIMPLE_MATRIX_COLS as usize,
+                SIMPLE_MATRIX_COLS,
                 &mut out_short,
-                SIMPLE_MATRIX_ROWS as usize,
+                SIMPLE_MATRIX_ROWS,
                 SIMPLE_MATRIX_FRAME_SIZE,
             )
             .expect("multiply_channel_out_short");
@@ -130,14 +130,14 @@ fn projection_upstream_simple_matrix() {
     );
 
     let mut out_in_float = vec![0f32; SIMPLE_MATRIX_OUTPUT_SIZE];
-    for row in 0..SIMPLE_MATRIX_ROWS as usize {
+    for row in 0..SIMPLE_MATRIX_ROWS {
         matrix
             .multiply_channel_in_float(
                 &input_res,
-                SIMPLE_MATRIX_COLS as usize,
+                SIMPLE_MATRIX_COLS,
                 &mut out_in_float[row..],
                 row,
-                SIMPLE_MATRIX_ROWS as usize,
+                SIMPLE_MATRIX_ROWS,
                 SIMPLE_MATRIX_FRAME_SIZE,
             )
             .expect("multiply_channel_in_float");
@@ -150,14 +150,14 @@ fn projection_upstream_simple_matrix() {
     );
 
     let mut out_out_float = vec![0f32; SIMPLE_MATRIX_OUTPUT_SIZE];
-    for col in 0..SIMPLE_MATRIX_COLS as usize {
+    for col in 0..SIMPLE_MATRIX_COLS {
         matrix
             .multiply_channel_out_float(
                 &input_res[col..],
                 col,
-                SIMPLE_MATRIX_COLS as usize,
+                SIMPLE_MATRIX_COLS,
                 &mut out_out_float,
-                SIMPLE_MATRIX_ROWS as usize,
+                SIMPLE_MATRIX_ROWS,
                 SIMPLE_MATRIX_FRAME_SIZE,
             )
             .expect("mapping_matrix_multiply_channel_out_float");

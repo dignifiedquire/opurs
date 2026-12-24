@@ -361,8 +361,8 @@ fn bench_projection_matrix_apply(c: &mut Criterion) {
             let input_channels = (streams + coupled_streams) as usize;
             let demixing_matrix = enc.demixing_matrix().as_bytes().to_vec();
             let matrix = MappingMatrix::from_bytes_le(
-                channels,
-                streams + coupled_streams,
+                channels as usize,
+                input_channels,
                 0,
                 &demixing_matrix,
             )
