@@ -4,8 +4,8 @@ This document compares opurs with the builds of libopus that people ship. The sp
 measured in December 2026 at commit `f2786b8d`, and the memory and binary size at commit
 `b6dda65e`.
 
-All ratios except the one for i686 are for opurs in Cargo's default release profile. An
-application that depends on opurs gets this profile unless it sets its own.
+All ratios are for opurs in Cargo's default release profile. An application that depends
+on opurs gets this profile unless it sets its own.
 
 ## Summary
 
@@ -88,10 +88,9 @@ The EPYC runs the same programs as the Xeon.
 | Encode projection, 192 kbps | 10 | 0.80 | no API | 0.69 | 0.70 | 0.72 | 0.72 |
 | Decode projection, 192 kbps | - | 0.86 | no API | 0.77 | 0.77 | 0.78 | 0.76 |
 
-On i686, opurs takes 0.69 to 0.95 of the cycles of C, measured on the EPYC with Chromium's
-flags. Here opurs is built with this repository's profile, which has thin LTO and one
-codegen unit. The highest value is for encoding voice at 12 kbps and complexity 2,
-which the tables leave out.
+On i686, opurs takes 0.70 to 0.94 of the cycles of C, measured on the EPYC with Chromium's
+flags and clang 23.1.7. The highest value is for encoding voice at 12 kbps and
+complexity 2, which the tables leave out.
 
 ### aarch64: Apple M4 Max, rustc 1.100.0, clang 23.1.7, Apple clang 21
 
