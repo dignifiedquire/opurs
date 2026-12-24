@@ -551,7 +551,7 @@ impl EncoderState {
                 let api_buf_samples = buf_length_ms * (self.common.api_fs_hz as usize / 1000);
 
                 /* Temporary resampling of x_buf data to api_fs_hz */
-                let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ as usize];
+                let mut x_buf_api_fs_hz = [0i16; MAX_BUF_MS * MAX_API_FS_KHZ];
                 let x_buf_api_fs_hz = &mut x_buf_api_fs_hz[..api_buf_samples];
                 temp_resampler_state.resample(x_buf_api_fs_hz, &x_buf_fix[..old_buf_samples]);
                 let downsampler = self.common.resampler_state.init(

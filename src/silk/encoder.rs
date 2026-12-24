@@ -211,7 +211,7 @@ impl Encoder {
         );
         let n_samples_to_buffer_max = 10 * n_blocks_of_10ms * self.channel_state[0].common.fs_khz;
         // Every pass of the loop reads at most one frame from the input.
-        let mut buf = [0i16; MAX_FRAME_LENGTH_MS * MAX_API_FS_KHZ as usize];
+        let mut buf = [0i16; MAX_FRAME_LENGTH_MS * MAX_API_FS_KHZ];
         loop {
             let mut curr_n_bits_used_lbrr: i32 = 0;
             n_samples_to_buffer = self.channel_state[0].common.frame_length

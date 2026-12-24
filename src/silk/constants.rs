@@ -23,10 +23,10 @@ pub(crate) const MAX_FS_KHZ: usize = 16;
 pub(crate) const SHAPE_LPC_WIN_MAX: usize = 15 * MAX_FS_KHZ;
 
 #[cfg(feature = "qext")]
-pub(crate) const MAX_API_FS_KHZ: i32 = 96;
+pub(crate) const MAX_API_FS_KHZ: usize = 96;
 
 #[cfg(not(feature = "qext"))]
-pub(crate) const MAX_API_FS_KHZ: i32 = 48;
+pub(crate) const MAX_API_FS_KHZ: usize = 48;
 pub(crate) const ENCODER_NUM_CHANNELS: usize = 2;
 pub(crate) const QUANT_LEVEL_ADJUST_Q10: i32 = 80;
 pub(crate) const MIN_QGAIN_DB: i32 = 2;

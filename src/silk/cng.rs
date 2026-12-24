@@ -27,7 +27,7 @@ pub(crate) struct ComfortNoiseState {
     pub cng_synth_state: [i32; MAX_LPC_ORDER],
     pub cng_smth_gain_q16: i32,
     pub rand_seed: i32,
-    pub fs_khz: i32,
+    pub fs_khz: usize,
 }
 
 impl Default for ComfortNoiseState {

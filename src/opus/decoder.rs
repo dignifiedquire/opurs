@@ -163,7 +163,7 @@ impl Decoder {
             dec_control: DecoderControl {
                 n_channels_api: channels as usize,
                 n_channels_internal: 0,
-                api_sample_rate: fs,
+                api_sample_rate: fs as u32,
                 internal_sample_rate: 0,
                 payload_size_ms: 0,
                 prev_pitch_lag: 0,
@@ -500,13 +500,11 @@ impl Decoder {
     /// Upstream C: src/opus_decoder.c:opus_decoder_ctl
     #[must_use]
     pub fn pitch(&self) -> usize {
-        let pitch = if self.prev_mode == Some(Mode::CeltOnly) {
-            self.celt_dec.postfilter_period
+        if self.prev_mode == Some(Mode::CeltOnly) {
+            self.celt_dec.postfilter_period as usize
         } else {
             self.dec_control.prev_pitch_lag
-        };
-        // Both periods are lengths, never negative.
-        pitch as usize
+        }
     }
 
     /// Returns the samples per channel of the last packet decoded or concealed.
@@ -668,7 +666,7 @@ impl Decoder {
     ///
     /// Upstream C: src/opus_decoder.c:validate_opus_decoder
     fn validate(&self) {
-        debug_assert!(self.dec_control.api_sample_rate == i32::from(self.fs));
+        debug_assert!(self.dec_control.api_sample_rate == i32::from(self.fs) as u32);
         debug_assert!(
             self.dec_control.internal_sample_rate == 0
                 || self.dec_control.internal_sample_rate == 16000
@@ -861,13 +859,9 @@ impl Decoder {
             if self.prev_mode == Some(Mode::CeltOnly) {
                 self.silk_dec.reset();
             }
-            self.dec_control.payload_size_ms = if 10 > 1000 * audiosize / fs {
-                10
-            } else {
-                1000 * audiosize / fs
-            };
+            self.dec_control.payload_size_ms = (1000 * audiosize / fs).max(10) as u32;
             if data.is_some() {
-                self.dec_control.n_channels_internal = i32::from(self.stream_channels);
+                self.dec_control.n_channels_internal = self.stream_channels as usize;
                 if mode == Some(Mode::SilkOnly) {
                     self.dec_control.internal_sample_rate = match bandwidth {
                         Some(Bandwidth::Narrowband) => 8000,
@@ -945,7 +939,7 @@ impl Decoder {
                     self.celt_dec.arch,
                 );
                 let silk_frame_size = match decoded {
-                    Ok(silk_frame_size) => silk_frame_size,
+                    Ok(silk_frame_size) => silk_frame_size as i32,
                     Err(_) if decode_mode != DecodeMode::Normal => {
                         // Earlier sub-frames already filled the start of the frame.
                         let silk_frame_size = frame_size - decoded_samples;

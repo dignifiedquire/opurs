@@ -29,7 +29,7 @@ use crate::{
         errors::SilkError,
         fixed_point::{
             div32_varq, fix_const, inverse32_varq, lshift_sat32, rand, rshift_round, sat16, smlawb,
-            smulbb, smulwb, smulww,
+            smulwb, smulww,
         },
         gains::dequantize_gains,
         indices::{
@@ -62,10 +62,10 @@ pub(crate) struct DecoderState {
     pub s_lpc_q14_buf: [i32; MAX_LPC_ORDER],
     #[debug(skip)]
     pub out_buf: [i16; 480],
-    pub lag_prev: i32,
+    pub lag_prev: usize,
     pub last_gain_index: i8,
-    pub fs_khz: i32,
-    pub fs_api_hz: i32,
+    pub fs_khz: usize,
+    pub fs_api_hz: u32,
     pub nb_subfr: usize,
     pub frame_length: usize,
     pub subfr_length: usize,
@@ -78,8 +78,8 @@ pub(crate) struct DecoderState {
     pub pitch_lag_low_bits_icdf: &'static [u8],
     #[debug(skip)]
     pub pitch_contour_icdf: &'static [u8],
-    pub n_frames_decoded: i32,
-    pub n_frames_per_packet: i32,
+    pub n_frames_decoded: usize,
+    pub n_frames_per_packet: usize,
     pub ec_prev_signal_type: SignalType,
     pub ec_prev_lag_index: i16,
     pub vad_flags: [bool; 3],
@@ -89,7 +89,7 @@ pub(crate) struct DecoderState {
     pub nlsf_codebook: &'static NlsfCodebook,
     pub indices: SideInfoIndices,
     pub cng: ComfortNoiseState,
-    pub loss_cnt: i32,
+    pub loss_cnt: usize,
     pub prev_signal_type: SignalType,
     pub arch: Arch,
     pub plc: ConcealmentState,
@@ -211,22 +211,20 @@ impl DecoderState {
     }
 
     /// Upstream C: silk/decoder_set_fs.c:silk_decoder_set_fs
-    pub(crate) fn set_fs(&mut self, fs_khz: i32, fs_api_hz: i32) -> Result<(), SilkError> {
+    pub(crate) fn set_fs(&mut self, fs_khz: usize, fs_api_hz: u32) -> Result<(), SilkError> {
         let mut result = Ok(());
 
         debug_assert!(fs_khz == 8 || fs_khz == 12 || fs_khz == 16);
         debug_assert!(self.nb_subfr == 4 || self.nb_subfr == 4 / 2);
-        self.subfr_length = 5 * fs_khz as usize;
-        let frame_length: i32 = smulbb(self.nb_subfr as i32, self.subfr_length as i32);
+        self.subfr_length = 5 * fs_khz;
+        let frame_length = self.nb_subfr * self.subfr_length;
         if self.fs_khz != fs_khz || self.fs_api_hz != fs_api_hz {
-            result = self.resampler_state.init(
-                fs_khz as u32 * 1000,
-                fs_api_hz as u32,
-                ResamplerUser::Decoder,
-            );
+            result =
+                self.resampler_state
+                    .init(fs_khz as u32 * 1000, fs_api_hz, ResamplerUser::Decoder);
             self.fs_api_hz = fs_api_hz;
         }
-        if self.fs_khz != fs_khz || frame_length != self.frame_length as i32 {
+        if self.fs_khz != fs_khz || frame_length != self.frame_length {
             if fs_khz == 8 {
                 if self.nb_subfr == MAX_NB_SUBFR {
                     self.pitch_contour_icdf = &PITCH_CONTOUR_NB_ICDF;
@@ -239,7 +237,7 @@ impl DecoderState {
                 self.pitch_contour_icdf = &PITCH_CONTOUR_10_MS_ICDF;
             }
             if self.fs_khz != fs_khz {
-                self.ltp_mem_length = 20 * fs_khz as i16 as usize;
+                self.ltp_mem_length = 20 * fs_khz;
                 if fs_khz == 8 || fs_khz == 12 {
                     self.lpc_order = MIN_LPC_ORDER;
                     self.nlsf_codebook = &NLSF_CB_NB_MB;
@@ -264,7 +262,7 @@ impl DecoderState {
                 self.s_lpc_q14_buf.fill(0);
             }
             self.fs_khz = fs_khz;
-            self.frame_length = frame_length as usize;
+            self.frame_length = frame_length;
         }
         debug_assert!(self.frame_length > 0 && self.frame_length <= 5 * 4 * 16);
 
@@ -284,8 +282,8 @@ impl DecoderState {
         #[cfg(feature = "osce")] osce_model: &OsceModel,
         #[cfg(feature = "osce")] osce_scratch: &mut [f32],
         arch: Arch,
-    ) -> i32 {
-        let l = self.frame_length as i32;
+    ) -> usize {
+        let l = self.frame_length;
         let mut ps_dec_ctrl = DecoderFrameParams {
             pitch_l: [0; 4],
             gains_q16: [0; 4],
@@ -294,17 +292,17 @@ impl DecoderState {
             ltp_scale_q14: 0,
         };
         debug_assert!(l > 0 && l <= 5 * 4 * 16);
-        debug_assert!(p_out.len() >= l as usize);
-        let p_out_slice = &mut p_out[..l as usize];
+        debug_assert!(p_out.len() >= l);
+        let p_out_slice = &mut p_out[..l];
         if mode == DecodeMode::Normal
-            || mode == DecodeMode::Lbrr && self.lbrr_flags[self.n_frames_decoded as usize]
+            || mode == DecodeMode::Lbrr && self.lbrr_flags[self.n_frames_decoded]
         {
             #[cfg(feature = "osce")]
             let ec_start = ps_range_dec.tell();
 
             // add room for padding samples so that the samples are a multiple of 16
             // these samples are not _really_ part of the frame
-            let padded_frame_length = (l as usize).next_multiple_of(SHELL_CODEC_FRAME_LENGTH);
+            let padded_frame_length = l.next_multiple_of(SHELL_CODEC_FRAME_LENGTH);
             let mut pulses = [0i16; MAX_FRAME_LENGTH];
             let copy = if mode == DecodeMode::Lbrr {
                 FrameCopy::Lbrr
@@ -385,7 +383,7 @@ impl DecoderState {
                 .copy_from_slice(&p_out_slice[..self.frame_length]);
         }
         self.add_comfort_noise(&mut ps_dec_ctrl, p_out_slice);
-        self.glue_frames(p_out_slice, l);
+        self.glue_frames(p_out_slice);
         self.lag_prev = ps_dec_ctrl.pitch_l[self.nb_subfr - 1];
         l
     }
@@ -606,7 +604,7 @@ impl DecoderState {
             let mut lag = 0;
             if signal_type == SignalType::Voiced {
                 /* Voiced */
-                lag = ps_dec_ctrl.pitch_l[k] as usize;
+                lag = ps_dec_ctrl.pitch_l[k];
 
                 /* Re-whitening */
                 if k == 0 || k == 2 && interpolates_nlsfs {
@@ -704,7 +702,7 @@ impl DecoderState {
 #[derive(Copy, Clone, derive_more::Debug)]
 #[repr(C)]
 pub(crate) struct DecoderFrameParams {
-    pub pitch_l: [i32; MAX_NB_SUBFR],
+    pub pitch_l: [usize; MAX_NB_SUBFR],
     pub gains_q16: [i32; MAX_NB_SUBFR],
     #[debug(skip)]
     pub pred_coef_q12: [[i16; MAX_LPC_ORDER]; 2],
