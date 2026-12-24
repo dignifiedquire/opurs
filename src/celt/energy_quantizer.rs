@@ -187,7 +187,7 @@ fn quant_coarse_energy_impl(
     lfe: Lfe,
 ) -> i32 {
     let &BandRange {
-        mode: m,
+        mode: &CustomMode { nb_ebands, .. },
         start,
         end,
         lm,
@@ -210,7 +210,7 @@ fn quant_coarse_energy_impl(
     }
     for i in start..end {
         for ch in 0..channels {
-            let band = i + ch * m.nb_ebands;
+            let band = i + ch * nb_ebands;
             let x = ebands[band];
             let old_e = (-9.0f32).max(old_ebands[band]);
             let f = x - coef * old_e - prev[ch];
@@ -276,14 +276,14 @@ pub(crate) fn quant_coarse_energy(
     lfe: Lfe,
 ) {
     let &BandRange {
-        mode: m,
+        mode: &CustomMode { nb_ebands, .. },
         start,
         end,
         lm,
         channels,
     } = range;
     let mut badness1: i32 = 0;
-    let band_size = channels * m.nb_ebands;
+    let band_size = channels * nb_ebands;
     let coded_values = (channels * (end - start)) as i32;
 
     let mut two_pass = choice == PredictionChoice::TwoPass;
@@ -293,7 +293,7 @@ pub(crate) fn quant_coarse_energy(
             && nb_available_bytes > coded_values;
     let intra_bias =
         (budget as f32 * *delayed_intra * loss_rate as f32 / (channels * 512) as f32) as i32;
-    let new_distortion = loss_distortion(ebands, old_ebands, start..eff_end, m.nb_ebands, channels);
+    let new_distortion = loss_distortion(ebands, old_ebands, start..eff_end, nb_ebands, channels);
     let tell = enc.tell() as u32;
     if tell.wrapping_add(3) > budget {
         intra = false;
@@ -391,7 +391,7 @@ pub(crate) fn quant_fine_energy(
     enc: &mut RangeCoder<'_>,
 ) {
     let &BandRange {
-        mode: m,
+        mode: &CustomMode { nb_ebands, .. },
         start,
         end,
         channels,
@@ -411,7 +411,7 @@ pub(crate) fn quant_fine_energy(
             continue;
         }
         for ch in 0..channels {
-            let band = i + ch * m.nb_ebands;
+            let band = i + ch * nb_ebands;
             let mut q2 =
                 ((error[band] * (1 << prev) as f32 + 0.5f32) * extra as f32).floor() as i32;
             if q2 > extra - 1 {
@@ -441,7 +441,7 @@ pub(crate) fn quant_energy_finalise(
     enc: &mut RangeCoder<'_>,
 ) {
     let &BandRange {
-        mode: m,
+        mode: &CustomMode { nb_ebands, .. },
         start,
         end,
         channels,
@@ -457,7 +457,7 @@ pub(crate) fn quant_energy_finalise(
                 continue;
             }
             for ch in 0..channels {
-                let band = i + ch * m.nb_ebands;
+                let band = i + ch * nb_ebands;
                 let q2 = if error[band] < 0.0 { 0 } else { 1 };
                 enc.encode_bits(q2 as u32, 1);
                 let offset =
@@ -479,7 +479,7 @@ pub(crate) fn unquant_coarse_energy(
     dec: &mut RangeCoder<'_>,
 ) {
     let &BandRange {
-        mode: m,
+        mode: &CustomMode { nb_ebands, .. },
         start,
         end,
         lm,
@@ -515,7 +515,7 @@ pub(crate) fn unquant_coarse_energy(
                 -1
             };
             let q = qi as f32;
-            let old_e = &mut old_ebands[i + ch * m.nb_ebands];
+            let old_e = &mut old_ebands[i + ch * nb_ebands];
             *old_e = coef * (-9.0f32).max(*old_e) + prev[ch] + q;
             prev[ch] = prev[ch] + q - beta * q;
         }
@@ -532,7 +532,7 @@ pub(crate) fn unquant_fine_energy(
     dec: &mut RangeCoder<'_>,
 ) {
     let &BandRange {
-        mode: m,
+        mode: &CustomMode { nb_ebands, .. },
         start,
         end,
         channels,
@@ -549,7 +549,7 @@ pub(crate) fn unquant_fine_energy(
             let mut offset =
                 (q2 as f32 + 0.5f32) * ((1) << (14 - extra)) as f32 * (1.0f32 / 16384.0) - 0.5f32;
             offset *= (1 << (14 - prev)) as f32 * (1.0f32 / 16384.0);
-            old_ebands[i + ch * m.nb_ebands] += offset;
+            old_ebands[i + ch * nb_ebands] += offset;
         }
     }
 }
@@ -564,7 +564,7 @@ pub(crate) fn unquant_energy_finalise(
     dec: &mut RangeCoder<'_>,
 ) {
     let &BandRange {
-        mode: m,
+        mode: &CustomMode { nb_ebands, .. },
         start,
         end,
         channels,
@@ -583,7 +583,7 @@ pub(crate) fn unquant_energy_finalise(
                 let q2 = dec.decode_bits(1) as i32;
                 let offset =
                     (q2 as f32 - 0.5f32) * (1 << (14 - fine_quant - 1)) as f32 * (1.0f32 / 16384.0);
-                old_ebands[i + ch * m.nb_ebands] += offset;
+                old_ebands[i + ch * nb_ebands] += offset;
                 bits_left -= 1;
             }
         }

@@ -120,7 +120,7 @@ fn interp_bits2pulses(
     bits1: &[i32; MAX_BANDS],
     bits2: &[i32; MAX_BANDS],
     thresh: &[i32; MAX_BANDS],
-    cap: &[i32],
+    cap: &[i32; MAX_BANDS],
     mut total: i32,
     skip_rsv: i32,
     mut intensity_rsv: i32,
@@ -129,12 +129,13 @@ fn interp_bits2pulses(
     ec: &mut RangeCoder<'_>,
 ) -> Allocation {
     let &BandRange {
-        mode: m,
+        mode: &CustomMode { ebands, log_n, .. },
         start,
         end,
         lm,
         channels,
     } = range;
+    let band_width = |j: usize| i32::from(ebands[j + 1]) - i32::from(ebands[j]);
     let c = channels as i32;
     let stereo = i32::from(channels > 1);
     let log_m = lm << BITRES;
@@ -181,19 +182,19 @@ fn interp_bits2pulses(
     }
 
     let mut coded_bands = end;
+    let mut bins = i32::from(ebands[end]) - i32::from(ebands[start]);
     loop {
         let j = coded_bands - 1;
         if j <= skip_start {
             total += skip_rsv;
             break;
         }
-        let bins = m.bins(start..coded_bands);
         let mut left = total - psum;
         let percoeff = udiv(left as u32, bins as u32) as i32;
         left -= bins * percoeff;
-        let rem = (left - m.bins(start..j)).max(0);
-        let band_width = m.band_width(j);
-        let mut band_bits = bits[j] + percoeff * band_width + rem;
+        let width = band_width(j);
+        let rem = (left - (bins - width)).max(0);
+        let mut band_bits = bits[j] + percoeff * width + rem;
         if band_bits >= thresh[j].max(alloc_floor + (1 << BITRES)) {
             if let Some(choices) = choices {
                 let depth_threshold = match coded_bands {
@@ -202,7 +203,7 @@ fn interp_bits2pulses(
                     _ => 9,
                 };
                 let is_last = coded_bands <= start + 2
-                    || band_bits > (depth_threshold * band_width) << lm << BITRES >> 4
+                    || band_bits > (depth_threshold * width) << lm << BITRES >> 4
                         && j <= choices.signal_bandwidth;
                 ec.encode_bit_logp(is_last, 1);
                 if is_last {
@@ -225,6 +226,7 @@ fn interp_bits2pulses(
             0
         };
         psum += bits[j];
+        bins -= width;
         coded_bands -= 1;
     }
     debug_assert!(coded_bands > start);
@@ -253,15 +255,14 @@ fn interp_bits2pulses(
         }
     }
 
-    let bins = m.bins(start..coded_bands);
     let mut left = total - psum;
     let percoeff = udiv(left as u32, bins as u32) as i32;
     left -= bins * percoeff;
     for j in start..coded_bands {
-        bits[j] += percoeff * m.band_width(j);
+        bits[j] += percoeff * band_width(j);
     }
     for j in start..coded_bands {
-        let extra = left.min(m.band_width(j));
+        let extra = left.min(band_width(j));
         bits[j] += extra;
         left -= extra;
     }
@@ -269,7 +270,7 @@ fn interp_bits2pulses(
     let mut balance = 0;
     for j in start..coded_bands {
         debug_assert!(bits[j] >= 0);
-        let n = m.band_width(j) << lm;
+        let n = band_width(j) << lm;
         let bit = bits[j] + balance;
         let mut excess;
         if n > 1 {
@@ -278,7 +279,7 @@ fn interp_bits2pulses(
             let has_theta =
                 channels == 2 && n > 2 && stereo_coding == StereoCoding::Joint && j < intensity;
             let den = c * n + i32::from(has_theta);
-            let nc_log_n = den * (i32::from(m.log_n[j]) + log_m);
+            let nc_log_n = den * (i32::from(log_n[j]) + log_m);
             let mut offset = (nc_log_n >> 1) - den * FINE_OFFSET;
             if n == 2 {
                 offset += den << BITRES >> 2;
@@ -338,7 +339,7 @@ fn interp_bits2pulses(
 pub(crate) fn compute_allocation(
     range: &BandRange<'_>,
     offsets: &[i32; MAX_BANDS],
-    cap: &[i32],
+    cap: &[i32; MAX_BANDS],
     alloc_trim: i32,
     total: i32,
     choices: Option<&AllocationChoices>,
@@ -372,18 +373,22 @@ pub(crate) fn compute_allocation(
     let mut bits2 = [0; MAX_BANDS];
     let mut thresh = [0; MAX_BANDS];
     let mut trim_offset = [0; MAX_BANDS];
+    let mut bins = [0; MAX_BANDS];
     for j in start..end {
         let width = m.band_width(j);
+        bins[j] = c * width;
         thresh[j] = (c << BITRES).max((3 * width) << lm << BITRES >> 4);
         trim_offset[j] =
-            (c * width * (alloc_trim - 5 - lm) * (end - j - 1) as i32 * (1 << (lm + BITRES))) >> 6;
+            (bins[j] * (alloc_trim - 5 - lm) * (end - j - 1) as i32 * (1 << (lm + BITRES))) >> 6;
         if width << lm == 1 {
             trim_offset[j] -= c << BITRES;
         }
     }
-    let vector_bits = |vector: usize, j: usize| {
-        let bits =
-            (c * m.band_width(j) * i32::from(m.alloc_vectors[vector * m.nb_ebands + j])) << lm >> 2;
+    let nb_vectors = m.nb_alloc_vectors as usize;
+    let (alloc_vectors, nb_ebands) = (m.alloc_vectors, m.nb_ebands);
+    let vector = |index: usize| &alloc_vectors[index * nb_ebands..][..end];
+    let vector_bits = |vector: &[u8], j: usize| {
+        let bits = (bins[j] * i32::from(vector[j])) << lm >> 2;
         if bits > 0 {
             (bits + trim_offset[j]).max(0)
         } else {
@@ -391,11 +396,12 @@ pub(crate) fn compute_allocation(
         }
     };
     let mut lo = 1;
-    let mut hi = m.nb_alloc_vectors as usize - 1;
+    let mut hi = nb_vectors - 1;
     while lo <= hi {
         let mut psum = 0;
         let mid = (lo + hi) >> 1;
-        let bits_of = |j: usize| vector_bits(mid, j) + offsets[j];
+        let mid_vector = vector(mid);
+        let bits_of = |j: usize| vector_bits(mid_vector, j) + offsets[j];
         let mut bands = (start..end).rev();
         for j in bands.by_ref() {
             let bits = bits_of(j);
@@ -417,16 +423,15 @@ pub(crate) fn compute_allocation(
         }
     }
     // `lo` is now the first vector that needs too many bits.
-    let (lo, hi) = (lo - 1, lo);
+    let (low_vector, high_vector) = (vector(lo - 1), (lo < nb_vectors).then(|| vector(lo)));
     let mut skip_start = start;
     for j in start..end {
-        let mut low_bits = vector_bits(lo, j);
-        let mut high_bits = if hi >= m.nb_alloc_vectors as usize {
-            (cap[j] + trim_offset[j]).max(0)
-        } else {
-            vector_bits(hi, j)
+        let mut low_bits = vector_bits(low_vector, j);
+        let mut high_bits = match high_vector {
+            Some(vector) => vector_bits(vector, j),
+            None => (cap[j] + trim_offset[j]).max(0),
         };
-        if lo > 0 {
+        if lo > 1 {
             low_bits += offsets[j];
         }
         high_bits += offsets[j];

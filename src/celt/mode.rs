@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 /// Coded bands of a frame.
+// Loops copy the fields of `mode` they read into locals, or the compiler loads them for every band.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct BandRange<'a> {
     pub mode: &'a CustomMode,
