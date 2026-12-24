@@ -70,8 +70,11 @@ fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: us
     let mut maxabs: f32;
     let mut chirp: f32;
     let mut gain: f32;
-    for _i in (1..order).rev() {
-        coefs[_i - 1] -= lambda * coefs[_i];
+    // A load overlapping the last store waits for it, so the loops carry the value in a local.
+    let mut carried = coefs[order - 1];
+    for coef in coefs[..order - 1].iter_mut().rev() {
+        *coef -= lambda * carried;
+        carried = *coef;
     }
     gain = (1.0f32 - lambda * lambda) / (1.0f32 + lambda * coefs[0]);
     for _i in 0..order {
@@ -99,8 +102,10 @@ fn warped_true2monic_coefs(coefs: &mut [f32], lambda: f32, limit: f32, order: us
         chirp = 0.99f32
             - (0.8f32 + 0.1f32 * iter as f32) * (maxabs - limit) / (maxabs * (ind + 1) as f32);
         bwexpander(coefs, order, chirp);
-        for _i in (1..order).rev() {
-            coefs[_i - 1] -= lambda * coefs[_i];
+        let mut carried = coefs[order - 1];
+        for coef in coefs[..order - 1].iter_mut().rev() {
+            *coef -= lambda * carried;
+            carried = *coef;
         }
         gain = (1.0f32 - lambda * lambda) / (1.0f32 + lambda * coefs[0]);
         for _i in 0..order {
