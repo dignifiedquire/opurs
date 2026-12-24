@@ -256,7 +256,8 @@ impl DredEncoder {
         let mut extra_dred_offset = 0;
         let mut delayed_dred = false;
 
-        // Delay new DRED data when just out of silence
+        // When speech resumes, the packet itself holds the new audio, so DRED starts as
+        // many latents back as the last call skipped.
         if activity_mem[0] != 0 && self.last_extra_dred_offset > 0 {
             latent_offset = self.last_extra_dred_offset;
             delayed_dred = true;
@@ -290,6 +291,7 @@ impl DredEncoder {
         // Encode qmax
         debug_assert!(qmax >= q0);
         if q0 < 14 && dq > 0 {
+            // A caller that wants the same quantizer for every latent sets `dq` to 0 instead.
             debug_assert!(qmax > q0);
             let nvals = (15 - (q0 + 1)) as u32;
             if qmax >= 15 {

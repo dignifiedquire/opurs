@@ -581,7 +581,7 @@ impl RdovaeDecState {
         self.initialized = false;
     }
 
-    /// Decode one quadruple feature frame from a latent vector.
+    /// Decodes a latent vector into four frames of [`DRED_NUM_FEATURES`] features, newest first.
     ///
     /// Upstream C: dnn/dred_rdovae_dec.c:dred_rdovae_decode_qframe
     pub(crate) fn decode_qframe(

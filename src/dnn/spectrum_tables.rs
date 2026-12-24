@@ -31,9 +31,7 @@ const FFT_BITREV: [i16; 320] = [
     143, 207, 271, 31, 95, 159, 223, 287, 47, 111, 175, 239, 303, 63, 127, 191, 255, 319,
 ];
 
-/// Twiddle factors for the 320-point FFT, padded to 480 entries for reuse
-/// of the existing `kiss_fft_state` struct (which requires a `[_; 480]` array).
-/// Only the first 320 entries are used.
+/// Twiddle factors of the 320-point FFT. The last 160 entries are zero and unused.
 ///
 /// Upstream C: dnn/lpcnet_tables.c:fft_twiddles
 const FFT_TWIDDLES: [Complex32; 480] = {
@@ -368,7 +366,6 @@ const FFT_TWIDDLES: [Complex32; 480] = {
         };
         i += 1;
     }
-    // Entries 320..480 remain zero (padding for kiss_fft_state compatibility)
     t
 };
 

@@ -240,7 +240,7 @@ impl OsceFeatureState {
         reset: 0,
     };
 
-    /// Pitch postprocessing with hangover.
+    /// Returns `lag` for voiced speech, and [`OSCE_NO_PITCH_VALUE`] otherwise.
     ///
     /// Upstream C: dnn/osce_features.c:pitch_postprocessing
     fn postprocess_pitch(&mut self, lag: usize, signal_type: SignalType) -> usize {
@@ -258,11 +258,11 @@ impl OsceFeatureState {
         new_lag
     }
 
-    /// Calculate OSCE features from decoded SILK frame.
+    /// Calculates OSCE features from a decoded SILK frame.
     ///
     /// `xq` is decoded speech (i16), `pred_coef_q12` is \[num_subframes/2\]\[lpc_order\],
     /// `pitch_l` is per-subframe pitch lags, `ltp_coef_q14` is [num_subframes * 5],
-    /// `gains_q16` is per-subframe gains.
+    /// `gains_q16` is per-subframe gains. `numbits` receives `num_bits` and its smoothed value.
     ///
     /// Upstream C: dnn/osce_features.c:osce_calculate_features
     #[allow(clippy::too_many_arguments, reason = "mirrors the C function")]
@@ -388,6 +388,7 @@ impl OsceBweFeatureState {
     /// Upstream C: dnn/osce_features.c:osce_bwe_calculate_features
     pub fn calculate_features(&mut self, features: &mut [f32], xq: &[i16], num_samples: usize) {
         debug_assert!(num_samples.is_multiple_of(OSCE_BWE_HALF_WINDOW_SIZE));
+        // `forward_transform` is a 320-point FFT.
         debug_assert_eq!(OSCE_BWE_WINDOW_SIZE, 320);
 
         let osce_window = &OSCE_WINDOW;

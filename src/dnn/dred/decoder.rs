@@ -64,6 +64,7 @@ impl Dred {
         min_feature_frames: usize,
         dred_frame_offset: i32,
     ) -> usize {
+        // Each latent vector covers two of these frames.
         const { assert!(DRED_NUM_REDUNDANCY_FRAMES.is_multiple_of(2)) };
 
         // The encoder writes at most DRED_MAX_DATA_SIZE bytes, so only longer payloads need the heap.
@@ -86,6 +87,7 @@ impl Dred {
         };
         self.dred_offset = 16 - ec.decode_uint(32) as i32 - extra_offset + dred_frame_offset;
 
+        // Half of the probability goes to a `qmax` of 15, and the rest evenly to `q0 + 1..15`.
         let mut qmax = 15i32;
         if q0 < 14 && dq > 0 {
             let nvals = (15 - (q0 + 1)) as u32;
@@ -114,6 +116,7 @@ impl Dred {
         let limit = DRED_NUM_REDUNDANCY_FRAMES.min(min_feature_frames.div_ceil(2));
         let mut i = 0;
         while i < limit {
+            // A last latent vector coded in fewer than 8 bits is lost.
             if 8 * num_bytes as i32 - ec.tell() <= 7 {
                 break;
             }
@@ -228,7 +231,7 @@ impl DredDecoder {
         Ok(())
     }
 
-    /// Process parsed DRED data: run RDOVAE decoder to reconstruct features.
+    /// Decodes the features of `dred`, unless it is empty or already has them.
     ///
     /// Upstream C: src/opus_decoder.c:opus_dred_process
     pub(crate) fn decode_features(&self, dred: &mut Dred) {

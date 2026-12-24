@@ -867,6 +867,7 @@ const FRAC_09_24: [f32; 8] = [
     -0.00326538,
 ];
 
+/// The input samples kept for the next call, one more than the filters need.
 const DELAY_SAMPLES: usize = 8;
 
 /// Valin activation: x *= sin(log(|x| + eps)).
