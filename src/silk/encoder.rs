@@ -263,9 +263,8 @@ impl Encoder {
             } else if enc_control.n_channels_api == 2 && enc_control.n_channels_internal == 1 {
                 // Downmix stereo to mono
                 for k in 0..n_samples_from_input {
-                    let sum = i32::from(float2int16(
-                        samples_in[samples_in_off + 2 * k] + samples_in[samples_in_off + 2 * k + 1],
-                    ));
+                    let sum = i32::from(float2int16(samples_in[samples_in_off + 2 * k]))
+                        + i32::from(float2int16(samples_in[samples_in_off + 2 * k + 1]));
                     buf[k] = ((sum >> 1) + (sum & 1)) as i16;
                 }
                 {
