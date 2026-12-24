@@ -1285,10 +1285,11 @@ impl Decoder {
             return Ok(pcm_count);
         }
 
-        let packet_mode = Toc(data[0]).mode();
-        let packet_bandwidth = Toc(data[0]).bandwidth();
-        let packet_frame_size = Toc(data[0]).samples_per_frame(fs);
-        let packet_stream_channels = Toc(data[0]).channels();
+        let toc = Toc(data[0]);
+        let packet_mode = toc.mode();
+        let packet_bandwidth = toc.bandwidth();
+        let packet_frame_size = toc.samples_per_frame(fs);
+        let packet_stream_channels = toc.channels();
         let mut padding_len: i32 = 0;
         let mut parsed_packet_offset: i32 = 0;
         let count = parse_frames(

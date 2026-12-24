@@ -286,7 +286,8 @@ pub fn parse_frames(
 /// ```
 #[derive(Clone, derive_more::Debug)]
 pub struct Packet<'a> {
-    toc: u8,
+    #[debug("{:?}", toc.0)]
+    toc: Toc,
     #[debug("{:?}", frames.get(..*count).unwrap_or_default())]
     frames: [&'a [u8]; MAX_FRAMES],
     #[debug(skip)]
@@ -333,7 +334,7 @@ impl<'a> Packet<'a> {
             .and_then(|start| data.get(start..end))
             .ok_or(Error::InvalidPacket)?;
         Ok(Packet {
-            toc,
+            toc: Toc(toc),
             frames,
             count,
             padding,
@@ -345,7 +346,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_bandwidth
     #[must_use]
     pub fn bandwidth(&self) -> Bandwidth {
-        Toc(self.toc).bandwidth()
+        self.toc.bandwidth()
     }
 
     /// Returns the channel count of the packet.
@@ -353,7 +354,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_nb_channels
     #[must_use]
     pub fn channels(&self) -> Channels {
-        Toc(self.toc).channels()
+        self.toc.channels()
     }
 
     /// Returns the codec mode of the packet.
@@ -361,7 +362,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: src/opus_decoder.c:opus_packet_get_mode
     #[must_use]
     pub fn mode(&self) -> Mode {
-        Toc(self.toc).mode()
+        self.toc.mode()
     }
 
     /// Returns the frames of the packet, in order.
@@ -374,7 +375,7 @@ impl<'a> Packet<'a> {
     /// Upstream C: include/opus.h:opus_packet_get_samples_per_frame
     #[must_use]
     pub fn samples_per_frame(&self, rate: SampleRate) -> usize {
-        usize::try_from(Toc(self.toc).samples_per_frame(i32::from(rate))).unwrap_or_default()
+        usize::try_from(self.toc.samples_per_frame(i32::from(rate))).unwrap_or_default()
     }
 
     /// Returns the samples per channel in the packet at `rate`.
@@ -403,7 +404,7 @@ impl<'a> Packet<'a> {
             return false;
         };
         // The LBRR flags follow one VAD flag per 20 ms SILK frame.
-        let silk_frames = (Toc(self.toc).samples_per_frame(48_000) / 960).max(1);
+        let silk_frames = (self.toc.samples_per_frame(48_000) / 960).max(1);
         let mut lbrr = first >> (7 - silk_frames) & 0x1;
         if self.channels() == Channels::Stereo {
             lbrr |= first >> (6 - 2 * silk_frames) & 0x1;
